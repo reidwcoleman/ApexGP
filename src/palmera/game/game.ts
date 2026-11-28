@@ -7,7 +7,8 @@ import { clamp, damp } from '../core/math';
 import { setCarEnv, setCarNight, type CarType } from '../entities/carModels';
 import { Human, HumanRenderer } from '../entities/humans';
 import { Vehicle, collideVehicles, type VehicleEvents } from '../entities/vehicle';
-import { carModel } from '../entities/carModels';
+import { SPECS, carModel } from '../entities/carModels';
+import { hullShadeGeo, hullShadeMat } from '../world/hullshade';
 import { Hud } from '../ui/hud';
 import { City } from '../world/city';
 import { BEACH, CityMap, WATER_Y, groundAt, groundBase, isWater, regionAt, type Box } from '../world/map';
@@ -294,6 +295,18 @@ export class Game {
     });
     moored.castShadow = true;
     this.scene.add(moored);
+    // the dark water round each moored hull
+    {
+      const sh = new THREE.InstancedMesh(hullShadeGeo(), hullShadeMat(), this.map.moored.length);
+      const sp = SPECS.boat;
+      this.map.moored.forEach((b, i) => {
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), b.h);
+        m4.compose(new THREE.Vector3(b.x, WATER_Y + 0.035, b.z), q, new THREE.Vector3(sp.wid * 1.5, 1, sp.len * 1.12));
+        sh.setMatrixAt(i, m4);
+      });
+      sh.renderOrder = 1;
+      this.scene.add(sh);
+    }
     void this.modelMooredBoats(moored);
 
     window.addEventListener('resize', () => this.resize());

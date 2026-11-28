@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp, damp, pick } from '../core/math';
 import { WATER_Y, groundAt, groundBase, isWater, type Box, type ColliderGrid } from '../world/map';
 import { waveHeight } from '../world/water';
+import { hullShadeGeo, hullShadeMat } from '../world/hullshade';
 import { SPECS, carMats, carModel, paintMat, type CarSpec, type CarType } from './carModels';
 import { alloyWheel, kitModel, ownBoat } from './carKit';
 
@@ -147,6 +148,17 @@ export class Vehicle {
     this.body.castShadow = true;
     this.body.receiveShadow = true;
     this.root.add(this.body);
+    if (type === 'boat' || type === 'jetski') {
+      // the dark water round the hull, kept on the surface as the boat bobs and rolls
+      const sh = new THREE.Mesh(hullShadeGeo(), hullShadeMat());
+      sh.scale.set(this.spec.wid * 1.5, 1, this.spec.len * 1.12);
+      sh.renderOrder = 1;
+      sh.onBeforeRender = () => {
+        sh.position.y = WATER_Y + 0.035 - this.root.position.y;
+        sh.updateMatrixWorld();
+      };
+      this.root.add(sh);
+    }
     if (kitM) this.seat = kitM.seat;
     if (kitM?.lodGeo) {
       this.fullGeo = kitM.geo;
