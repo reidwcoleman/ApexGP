@@ -542,6 +542,17 @@ function assemble(groups: (THREE.BufferGeometry | null)[], sx: number, sy: numbe
   return geo;
 }
 
+/** the front bottom edge of the windscreen (model space): the glass's frontmost points, lowest of them */
+function screenBase(glass: THREE.BufferGeometry | undefined): { y: number; z: number } | null {
+  if (!glass) return null;
+  const p = glass.getAttribute('position');
+  let zMax = -Infinity;
+  for (let i = 0; i < p.count; i++) zMax = Math.max(zMax, p.getZ(i));
+  let y = Infinity;
+  for (let i = 0; i < p.count; i++) if (p.getZ(i) > zMax - 0.08) y = Math.min(y, p.getY(i));
+  return Number.isFinite(y) ? { y, z: zMax } : null;
+}
+
 const cache = new Map<string, KitModel>();
 
 export function kitModel(type: CarType, spec: CarSpec, variant: number): KitModel | null {
@@ -567,7 +578,12 @@ export function kitModel(type: CarType, spec: CarSpec, variant: number): KitMode
   const lamps = extra.length ? mergeColored([heads, tails, ...extra]) : mergeColored([heads, tails]);
   // a cabin behind the glass: tub, dash, seat backs, headlining (so the see-through glass shows a car, not a hollow shell)
   const cab: THREE.BufferGeometry[] = [];
-  const cw = b.W * 0.8, belt = b.H * 0.6;
+  const cw = b.W * 0.8;
+  // where the windscreen meets the body, from the glass itself: the dash sits under it and the wheel
+  // behind it (placed by fixed fractions of the height, the dash came up through the bonnet of the
+  // low cars)
+  const screen = screenBase(p.glass);
+  const belt = screen ? Math.min(b.H * 0.6, screen.y - 0.2) : b.H * 0.6;
   const boxAt = (w: number, h: number, d: number, x: number, y: number, z: number, c: [number, number, number]) => {
     const q = new THREE.BoxGeometry(w, h, d);
     q.translate(x, y, z);
@@ -580,7 +596,7 @@ export function kitModel(type: CarType, spec: CarSpec, variant: number): KitMode
     const yC = Math.max(0.42, b.H - 0.98);
     const k = Math.min(1, Math.max(0.6, (b.H - 0.1 - yC) / 0.9));
     const floorY = yC - 0.3 * k;
-    const dashZ = b.L * 0.16 - 0.2;
+    const dashZ = screen ? Math.min(b.L * 0.16 - 0.2, screen.z - 0.3) : b.L * 0.16 - 0.2;
     const zF = -b.L * 0.05;
     boxAt(cw, 0.06, b.L * 0.42, 0, floorY, -b.L * 0.06, [tint[0] * 0.5, tint[1] * 0.5, tint[2] * 0.5]);
     for (const sx of [-1, 1]) boxAt(0.05, belt - 0.03 - floorY, b.L * 0.42, sx * (cw / 2 + 0.02), (belt - 0.03 + floorY) / 2, -b.L * 0.06, [tint[0] * 0.7, tint[1] * 0.7, tint[2] * 0.7]);
@@ -607,6 +623,13 @@ export function kitModel(type: CarType, spec: CarSpec, variant: number): KitMode
     boxAt(b.W * 0.8, 0.22, 0.03, 0, b.H * 0.52, -b.L / 2 - 0.012, [0.78, 0.06, 0.08]);
     boxAt(b.W * 0.7, 0.1, 0.34, 0, b.H + 0.03, b.L * 0.12, [0.85, 0.85, 0.85]);
   }
+  // a cabin under a roof is in shade: seen through the glass by day it's dark, not lit like the paint
+  // outside (the seats glowed in full sun and the side windows read as open frames)
+  if (id !== 'bus' && id !== 'bike')
+    for (const g of cab) {
+      const c = g.getAttribute('color');
+      for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * 0.42, c.getY(i) * 0.42, c.getZ(i) * 0.42);
+    }
   const detail = (id === 'bus' || id === 'bike') && p.trim ? p.trim : p.trim ? mergeColored([...cab, p.trim]) : mergeColored(cab);
   const geo = assemble([body, detail, lamps, glass], sx, sy, m4);
   // the distance version (tools/palmera/cars_lod.py): decimated body, glass, lamps and trim, no cabin

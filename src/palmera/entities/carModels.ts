@@ -547,10 +547,33 @@ function wheelMaterial() {
   return m;
 }
 
+/**
+ * Car glass: tinted, and like real glass more mirror than window at a glancing angle - seen square on
+ * you look into the cabin, along the side it's mostly the street it reflects. At one even opacity the
+ * side windows read as open frames, the seats standing out bright behind them.
+ */
+function glassMaterial() {
+  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, color: 0xffffff, roughness: 0.04, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.8, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <color_fragment>', '#include <color_fragment>\n  diffuseColor.rgb *= 0.7;')
+      .replace(
+        '#include <opaque_fragment>',
+        `#include <opaque_fragment>
+{
+  float ndv = clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0);
+  gl_FragColor.a = mix(0.97, 0.64, pow(ndv, 0.7));
+}`,
+      );
+  };
+  m.customProgramCacheKey = () => 'palmera-carglass-v1';
+  return m;
+}
+
 // shared materials
 export const carMats = {
   detail: addLampLight(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.35, side: THREE.DoubleSide })),
-  glass: new THREE.MeshPhysicalMaterial({ vertexColors: true, color: 0xffffff, roughness: 0.04, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.8, transparent: true, opacity: 0.55, depthWrite: false }),
+  glass: glassMaterial(),
   lamps: lampMaterial(),
   /** a bus's windows: its strip lights glow through them after dark (setCarNight) */
   busGlass: busGlassMaterial(),
