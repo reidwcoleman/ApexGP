@@ -1358,7 +1358,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
       pond: { mb: new MB(), mat: pondMaterial(), y: 0.04, rep: 8 },
       court: { mb: new MB(), mat: new THREE.MeshStandardMaterial({ map: T.courtTexture(), roughness: 0.9 }), y: 0.04, rep: 1 },
       lot: { mb: new MB(), mat: D(new THREE.MeshStandardMaterial({ map: T.lotTexture(), roughness: 0.92  }), 'asphalt_02', { scale: 6, albedo: 0.7, normal: 0.9, rough: [0.55, 0.95] }), y: 0.03, rep: 10 },
-      plaza: { mb: new MB(), mat: D(new THREE.MeshStandardMaterial({ map: T.concreteTexture(), color: 0xf7e2c8, roughness: 0.85 }), 'terrazzo_tiles', { aligned: true, scale: 3, albedo: 0.8, normal: 0.6, rough: [0.3, 0.7] }), y: 0.04, rep: 3 },
+      plaza: { mb: new MB(), mat: D(plazaPaving(this.map.flats.find((f) => f.kind === 'plaza')), 'terrazzo_tiles', { aligned: true, scale: 3, albedo: 0.8, normal: 0.6, rough: [0.3, 0.7] }), y: 0.04, rep: 3 },
       grass: { mb: new MB(), mat: D(new THREE.MeshStandardMaterial({ map: T.grassTexture(), roughness: 0.95 }), 'leafy_grass', { scale: 2.5, albedo: 0.9, normal: 0.9, rough: [0.75, 1] }), y: 0.035, rep: 20 },
     };
     for (const f of this.map.flats) {
@@ -2215,6 +2215,55 @@ if (!gl_FrontFacing) diffuseColor.rgb *= 0.82;`,
       );
   };
   m.customProgramCacheKey = () => 'palmera-awning-v1';
+  return m;
+}
+
+/**
+ * The plaza's paving laid out like a civic square, not one even field of beige tiles: a border band of
+ * darker stone set in from the edge, squares of two stones a shade apart on an 8 m grid, and a
+ * little weathering - darker where feet don't scuff it clean.
+ */
+function plazaPaving(f: { x: number; z: number; w: number; d: number } | undefined): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ map: T.concreteTexture(), color: 0xf7e2c8, roughness: 0.85 });
+  if (!f) return m;
+  const box = new THREE.Vector4(f.x, f.z, f.w / 2, f.d / 2);
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uPlaza = { value: box };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vPlW;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvPlW = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec2 vPlW; uniform vec4 uPlaza;
+float plH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float plN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(plH(i), plH(i + vec2(1, 0)), f.x), mix(plH(i + vec2(0, 1)), plH(i + vec2(1, 1)), f.x), f.y); }`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+{
+  vec2 pl = vPlW - uPlaza.xy;
+  float edge = min(uPlaza.z - abs(pl.x), uPlaza.w - abs(pl.y));
+  float aa = fwidth(edge) + 0.02;
+  float border = smoothstep(0.7 - aa, 0.7 + aa, edge) * (1.0 - smoothstep(1.9 - aa, 1.9 + aa, edge));
+  vec2 gq = abs(fract(pl / 8.0 + 0.5) - 0.5) * 8.0;
+  float ga = fwidth(gq.x) + fwidth(gq.y) + 0.02;
+  float grid = (1.0 - smoothstep(0.12 - ga, 0.12 + ga, min(gq.x, gq.y))) * step(2.5, edge);
+  // alternate squares in a second stone, a shade apart (a court's lines read as a court)
+  vec2 sq = floor(pl / 8.0 + 0.5);
+  float alt = mod(sq.x + sq.y, 2.0) * step(2.5, edge);
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.93, 0.92, 0.9), alt);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.66, 0.62, 0.6), border);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.8, 0.77, 0.75), grid);
+  float wear = plN(pl * 0.09) * 0.6 + plN(pl * 0.31 + 7.0) * 0.4;
+  diffuseColor.rgb *= 0.93 + 0.1 * wear;
+}`,
+      );
+  };
+  m.customProgramCacheKey = () => 'palmera-plaza-v2';
   return m;
 }
 
