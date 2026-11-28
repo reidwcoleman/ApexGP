@@ -1191,6 +1191,12 @@ export class Renderer {
     this.ao.configuration.depthAwareUpsampling = true;
     this.ao.configuration.color = new THREE.Color(0x0a0a0c);
     this.ao.setQualityMode('Medium');
+    // (2026-11-28) not transparency-aware: N8AO turns that on by itself as soon as any material in the
+    // scene is transparent, and then every frame walks the scene graph five times and renders the whole
+    // scene twice more (once per depth-write state) to mask the AO behind glass and smoke — a CPU-bound
+    // pass that dwarfed the AO itself (a 17k-object race scene). Its AO is contact shadow a metre wide;
+    // under the few transparent things (smoke, spray, glazing) the difference doesn't show
+    this.ao.autoDetectTransparency = false;
     this.composer.addPass(this.ao);
 
     // (before the motion blur, as UE4 orders it: the blur then smears an image without stair-steps)
