@@ -1255,11 +1255,22 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
       z0 = b;
     }
     runs.push([z0, MAIN.z1]);
+    // a painted steel seafront railing: posts every 2 m on little base plates, a top rail and a mid rail
+    // (it was a post every 4 m under a single bar, in the sea wall's coral stone)
+    const rail: THREE.BufferGeometry[] = [];
+    const rx = MAIN.x1 - 0.3;
     for (const [a, b] of runs) {
-      for (let z = a; z <= b; z += 4) sw.push(box(0.1, 1.0, 0.1, MAIN.x1 - 0.3, 0.5, z, 0xffffff));
-      sw.push(box(0.12, 0.08, b - a, MAIN.x1 - 0.3, 1.0, (a + b) / 2, 0xffffff));
+      const n = Math.max(1, Math.round((b - a) / 2));
+      for (let i = 0; i <= n; i++) {
+        const z = a + ((b - a) * i) / n;
+        const y0 = groundAt(rx, z);
+        rail.push(box(0.06, 1.06, 0.06, rx, y0 + 0.53, z, 0xeef0ee), box(0.14, 0.02, 0.14, rx, y0 + 0.01, z, 0xd8dbd8));
+      }
+      const y0 = groundAt(rx, (a + b) / 2);
+      rail.push(box(0.07, 0.06, b - a, rx, y0 + 1.06, (a + b) / 2, 0xf4f5f3), box(0.04, 0.04, b - a, rx, y0 + 0.56, (a + b) / 2, 0xeef0ee));
       this.map.colliders.add(MAIN.x1 - 0.5, a, MAIN.x1 - 0.1, b, -0.5, 1.1);
     }
+    this.add(merge(rail), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.25 }), true);
     this.add(merge(sw), D(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), 'coral_stone_wall', { aligned: true, scale: 2.5, albedo: 0.8, normal: 1 }));
   }
 
