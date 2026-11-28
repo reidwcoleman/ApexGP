@@ -147,20 +147,24 @@ def bin_():
 
 
 def hydrant():
-    Y = 0xd8b21c
-    cyl(0.18, 0.18, 0.05, (0, 0.025, 0), 0xb0920e, seg=8)
+    # a sun-faded yellow barrel with its bonnet and nozzle caps painted green (the flow-class colour) -
+    # all one bright yellow, it read as a toy - on a weathered flange with rusty bolts
+    Y, YD, G, GD = 0xcfa92a, 0xb8952a, 0x2e6f45, 0x24563a
+    cyl(0.18, 0.18, 0.05, (0, 0.025, 0), 0x6e6250, seg=8)
     for i in range(4):
         a = i / 4 * math.tau + 0.4
-        cyl(0.012, 0.012, 0.03, (math.sin(a) * 0.15, 0.06, math.cos(a) * 0.15), 0x7a6a20, seg=6)
+        cyl(0.012, 0.012, 0.03, (math.sin(a) * 0.15, 0.06, math.cos(a) * 0.15), 0x6a4a2a, seg=6)
     smooth_cyl(cyl(0.12, 0.13, 0.5, (0, 0.3, 0), Y, seg=20))
-    torus(0.125, 0.018, (0, 0.53, 0), hexc(0xc49e10))
-    sphere(0.14, (0, 0.6, 0), hexc(Y), scale=(1, 0.75, 1))
-    cyl(0.04, 0.045, 0.07, (0, 0.73, 0), 0xb39012, seg=5)
+    torus(0.125, 0.018, (0, 0.53, 0), hexc(YD))
+    sphere(0.14, (0, 0.6, 0), hexc(G), scale=(1, 0.75, 1))
+    cyl(0.04, 0.045, 0.07, (0, 0.73, 0), GD, seg=5)
     for sx in (-1, 1):
-        smooth_cyl(cyl(0.05, 0.05, 0.12, (sx * 0.16, 0.42, 0), 0xc49e10, axis='x'))
-        cyl(0.064, 0.064, 0.035, (sx * 0.235, 0.42, 0), 0x9a7c0c, seg=6, axis='x')
-    smooth_cyl(cyl(0.07, 0.07, 0.12, (0, 0.38, 0.16), 0xc49e10, axis='z'))
-    cyl(0.085, 0.085, 0.04, (0, 0.38, 0.235), 0x9a7c0c, seg=6, axis='z')
+        smooth_cyl(cyl(0.05, 0.05, 0.12, (sx * 0.16, 0.42, 0), YD, axis='x'))
+        cyl(0.064, 0.064, 0.035, (sx * 0.235, 0.42, 0), G, seg=6, axis='x')
+        cyl(0.02, 0.02, 0.02, (sx * 0.262, 0.42, 0), GD, seg=5, axis='x')
+    smooth_cyl(cyl(0.07, 0.07, 0.12, (0, 0.38, 0.16), YD, axis='z'))
+    cyl(0.085, 0.085, 0.04, (0, 0.38, 0.235), G, seg=6, axis='z')
+    cyl(0.025, 0.025, 0.02, (0, 0.38, 0.265), GD, seg=5, axis='z')
 
 
 def news():
@@ -535,7 +539,7 @@ for name, fn in (('bench', bench), ('bin', bin_), ('hydrant', hydrant), ('news',
     # triangles (the bevels and round sections are where the count went; the silhouettes stay)
     me.calc_loop_triangles()
     before = len(me.loop_triangles)
-    target = {'sign': 1500, 'shelter': 420, 'signal': 380, 'lamp': 300, 'umbrella': 1500, 'lounger': 700, 'lifeguard': 2600, 'mailbox': 420}.get(name, 260)
+    target = {'sign': 1500, 'hydrant': 520, 'shelter': 420, 'signal': 380, 'lamp': 300, 'umbrella': 1500, 'lounger': 700, 'lifeguard': 2600, 'mailbox': 420}.get(name, 260)
     if before > target:
         m = o.modifiers.new('d', 'DECIMATE')
         m.ratio = target / before
