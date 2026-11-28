@@ -312,11 +312,11 @@ export function placePlants(map: CityMap): { shrubs: PlantInst[]; hedges: PlantI
   let s = 4242;
   const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-  const put = (list: PlantInst[], x: number, z: number, sc: number, sy = sc, c?: THREE.Color) => {
-    q.setFromAxisAngle(up, r() * Math.PI * 2);
+  const put = (list: PlantInst[], x: number, z: number, sc: number, sy = sc, c?: THREE.Color, yaw?: number, sz = sc) => {
+    q.setFromAxisAngle(up, yaw ?? r() * Math.PI * 2);
     // not across a front path or a driveway (world/houses.ts lays them before the plants go in)
     for (const pv of map.paved) if (x > pv.x0 - 0.8 && x < pv.x1 + 0.8 && z > pv.z0 - 0.8 && z < pv.z1 + 0.8) return;
-    list.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, 0.03, z), q, new THREE.Vector3(sc, sy, sc)), c });
+    list.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, 0.03, z), q, new THREE.Vector3(sc, sy, sz)), c });
   };
   const bed = (x: number, z: number) => {
     const col = new THREE.Color(FLOWER_COLS[Math.floor(r() * FLOWER_COLS.length)]);
@@ -341,11 +341,15 @@ export function placePlants(map: CityMap): { shrubs: PlantInst[]; hedges: PlantI
       if (r() < 0.45) continue;
       const len = Math.hypot(sd.x1 - sd.x0, sd.z1 - sd.z0);
       const hedge = r() < 0.4;
-      const step = hedge ? 1.0 : 2.2 + r();
-      for (let t = 0.8; t < len - 0.8; t += step) {
+      const step = hedge ? 0.85 : 2.2 + r();
+      // a hedge is one clipped mass: each piece faces along the run and is stretched along it so the
+      // pieces merge, its height and depth wandering a little (it read as a row of identical balls)
+      const yaw = Math.atan2(sd.x1 - sd.x0, sd.z1 - sd.z0);
+      const hh = 0.68 + r() * 0.2;
+      for (let t = 0.8; t < len - 0.8; t += hedge ? step * (0.9 + r() * 0.2) : step) {
         const x = sd.x0 + ((sd.x1 - sd.x0) * t) / len, z = sd.z0 + ((sd.z1 - sd.z0) * t) / len;
         if (!free(x, z)) continue;
-        if (hedge) put(hedges, x, z, 0.62, 0.7 + r() * 0.1);
+        if (hedge) put(hedges, x + sd.ox * (r() - 0.5) * 0.1, z + sd.oz * (r() - 0.5) * 0.1, 0.6 + r() * 0.08, hh * (0.94 + r() * 0.12), undefined, yaw, 0.95 + r() * 0.15);
         else put(shrubs, x, z, 0.45 + r() * 0.3);
         if (!hedge && r() < 0.6) bed(x + sd.ox * 1.0, z + sd.oz * 1.0);
       }
