@@ -12,6 +12,8 @@ them like the other kit bodies. Vertex colours: white = paint, dark = trim.
   muscle  - a long-hooded two-door fastback with one long side window and a full-width tail bar
   super   - a mid-engined wedge: low nose, the cabin far forward, a long engine cover, a thin tail bar
   coupe   - a compact two-door GT with a fastback and a short tail
+  police / policeSuv - the cruiser (a long sedan) and the patrol SUV, with navy doors, a light bar
+            and a push bar
 
 The body is lofted, not a bevelled box: 150 stations along the car, each a 30-point half section
 from the underbody round the rocker, the door's belly, a crisp shoulder crease and over the hood -
@@ -107,7 +109,34 @@ SPECS = {
         HEAD=(0.42, 0.46, 0.6, 0.065), TAIL=(0.4, 0.5, 0.14, 0.085), BAR=False,
         GRILLE=(0.5, 0.35, 0.13), UPPER=(0.34, 0.56, 0.05), INTAKE=(0.6, 0.36), PLATES=(0.44, 0.6),
         MIRROR=0.3, HANDLES=(-0.3,), BELT=(0.42, -1.05), FIN=-0.45),
+    'police': dict(
+        L=5.1, HW=0.95, H=1.48, WB=3.05, R=0.35,
+        TOP=[(-2.55, 0.88), (-2.535, 0.97), (-2.49, 1.02), (-2.3, 1.05), (-1.9, 1.055), (-1.6, 1.045), (-0.7, 1.01), (0.3, 0.995),
+             (1.0, 0.975), (1.4, 0.94), (1.9, 0.9), (2.25, 0.86), (2.42, 0.83), (2.51, 0.79), (2.55, 0.73)],
+        YB=0.2, RISE_F=0.22, RISE_R=0.28, FRONT_RND=(0.6, 3.0), REAR_RND=(0.5, 3.0),
+        CAB=(1.0, 0.18, -0.95, -1.62), YROOF=1.475, TUMBLE=0.15, RAKE=1.4, BACK=1.6,
+        SIDE=[(-0.12, 0.82), (-1.1, -0.22)], PILLARS=[(-0.22, -0.12)],
+        HEAD=(0.38, 0.52, 0.66, 0.08), TAIL=(0.36, 0.56, 0.15, 0.1), BAR=False,
+        GRILLE=(0.52, 0.38, 0.15), UPPER=(0.38, 0.6, 0.05), INTAKE=(0.62, 0.39), PLATES=(0.47, 0.63),
+        MIRROR=0.48, HANDLES=(0.1, -0.75), BELT=(0.44, -1.12), FIN=-1.0, LIVERY=True, LIGHTBAR=True, PUSHBAR=True),
 }
+
+
+def _scaled(src, L, HW, H, WB, R, **kw):
+    """another model from one's numbers, stretched along the car to a new length"""
+    sp = dict(SPECS[src])
+    k = L / sp['L']
+    sp.update(L=L, HW=HW, H=H, WB=WB, R=R)
+    sp['TOP'] = [(z * k, y) for z, y in sp['TOP']]
+    sp['CAB'] = tuple(z * k for z in sp['CAB'])
+    sp['SIDE'] = [(a * k, b * k) for a, b in sp['SIDE']]
+    sp['PILLARS'] = [(a * k, b * k) for a, b in sp['PILLARS']]
+    sp['BELT'] = tuple(z * k for z in sp['BELT'])
+    sp.update(kw)
+    return sp
+
+
+SPECS['policeSuv'] = _scaled('suv', 5.05, 1.0, 1.8, 3.02, 0.38, YROOF=1.785, RAILS=False, LIVERY=True, LIGHTBAR=True, PUSHBAR=True)
 
 
 def use(cid):
@@ -614,6 +643,40 @@ def make_car(cid):
                     q.append((sd * (surf_x(z, y) + 0.006), y, z))
                 clad.quad(*orient(q, (0.0, 0.6, (za + zb) / 2)), CL)
         K.parts.append(clad.make('clad', 40))
+    # police: dark doors in a gloss navy, a light bar on the roof (the game's siren lamps sit on it) and a
+    # push bar across the front
+    sp = SPECS[CID]
+    if sp.get('LIVERY'):
+        liv = Mesh()
+        NAVY = (0.02, 0.03, 0.07)
+        y_lo = ybot(0.0) + (0.2 if sp.get('CLAD') else 0.13)
+        for sd in (1, -1):
+            z0, z1 = AXLES[1] + ARCH + 0.06, AXLES[0] - ARCH - 0.06
+            N = 30
+            M = 8
+            for k in range(N):
+                za, zb = z0 + (z1 - z0) * k / N, z0 + (z1 - z0) * (k + 1) / N
+                for m in range(M):
+                    yy = lambda z, f: y_lo + (ytop(z) - 0.2 - y_lo) * f
+                    q = []
+                    for z, f in ((za, m / M), (zb, m / M), (zb, (m + 1) / M), (za, (m + 1) / M)):
+                        y = yy(z, f)
+                        q.append((sd * (surf_x(z, y) + 0.005), y, z))
+                    liv.quad(*orient(q, (0.0, 0.6, (za + zb) / 2)), NAVY)
+        K.parts.append(liv.make('livery', 40))
+    if sp.get('LIGHTBAR'):
+        zb, yb = -0.25, ycen(-0.25)
+        K.box((1.15, 0.05, 0.26), (0, yb + 0.025, zb), (0.04, 0.04, 0.045), bevel=0.012)
+        for sx, col in ((-1, (0.5, 0.03, 0.03)), (1, (0.03, 0.08, 0.5))):
+            K.box((0.42, 0.05, 0.22), (sx * 0.3, yb + 0.06, zb), col, bevel=0.015)
+        for sx in (-1, 1):
+            K.box((0.06, 0.03, 0.04), (sx * 0.5, yb + 0.005, zb), (0.04, 0.04, 0.045), bevel=0.005)
+    if sp.get('PUSHBAR'):
+        zp = ZF + 0.09
+        for sx in (-1, 1):
+            K.path([(sx * 0.34, YB + 0.18, zp - 0.05), (sx * 0.34, YB + 0.62, zp), (sx * 0.28, YB + 0.7, zp - 0.02)], 0.022, BLACK, sides=8)
+        K.path([(-0.34, YB + 0.62, zp), (0.34, YB + 0.62, zp)], 0.02, BLACK, sides=8)
+        K.path([(-0.34, YB + 0.4, zp - 0.02), (0.34, YB + 0.4, zp - 0.02)], 0.018, BLACK, sides=8)
     # badges
     K.cyl(0.04, 0.04, 0.01, (0, uy + uh / 2, ZF - 0.005), CHROME, seg=16, axis='z')
     K.cyl(0.035, 0.035, 0.01, (0, ytop(ZR + 0.02) - 0.06, ZR + 0.003), CHROME, seg=16, axis='z')
