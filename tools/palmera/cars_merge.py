@@ -4,6 +4,11 @@ Run: blender -b --python tools/palmera/cars_merge.py -- <cars.glb> <models.glb> 
 
 Every car_<id>_* object in models.glb replaces the base file's car_<id>_* objects (all of them, so
 a model without a _trim part loses the old one); the other models are left as they are.
+
+Blender reads the compressed kit fine, but writes it uncompressed: after this and cars_lod.py,
+compress both for the game (the loader decodes meshopt):
+  npx -y @gltf-transform/cli@4 meshopt <out.glb> public/palmera/cars.glb --level medium
+  npx -y @gltf-transform/cli@4 meshopt <lod.glb> public/palmera/cars_lod.glb --level medium
 """
 import sys
 import bpy

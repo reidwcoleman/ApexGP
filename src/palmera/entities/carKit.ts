@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { CarSpec, CarType } from './carModels';
 
 /**
@@ -45,16 +46,38 @@ const kit = new Map<string, Parts>();
 /** the decimated distance versions, by the same ids */
 const kitLod = new Map<string, Parts>();
 
+/** the car files are meshopt-compressed (gltf-transform meshopt): a loader that can read them */
+function carLoader() {
+  return new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+}
+
+/**
+ * Compressed meshes come in as packed integers (positions, normals, colours quantised); the kit
+ * transforms and merges geometry in place, which would clamp them - so every attribute goes back to
+ * plain floats first.
+ */
+function unpacked(src: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = src.clone();
+  for (const name of Object.keys(g.attributes)) {
+    const a = g.getAttribute(name) as THREE.BufferAttribute;
+    if (a.array instanceof Float32Array && !a.normalized) continue;
+    const f = new Float32Array(a.count * a.itemSize);
+    for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) f[i * a.itemSize + c] = a.getComponent(i, c);
+    g.setAttribute(name, new THREE.BufferAttribute(f, a.itemSize));
+  }
+  return g;
+}
+
 export async function loadCarKit(): Promise<void> {
   try {
-    const gl = await new GLTFLoader().loadAsync(BASE + 'cars.glb');
+    const gl = await carLoader().loadAsync(BASE + 'cars.glb');
     gl.scene.updateMatrixWorld(true);
     gl.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       // _trim: parts modelled separately in Blender (tools/palmera/cars_exhausts.py: the exhaust tips)
       const r = /^car_(\w+?)_(body|glass|heads|tails|trim)$/.exec(o.name);
       if (!m.isMesh || !r) return;
-      const g = m.geometry.clone();
+      const g = unpacked(m.geometry);
       g.applyMatrix4(m.matrixWorld);
       if (!kit.has(r[1])) kit.set(r[1], {} as Parts);
       (kit.get(r[1]) as Record<string, THREE.BufferGeometry>)[r[2]] = g;
@@ -63,13 +86,13 @@ export async function loadCarKit(): Promise<void> {
     console.warn('palmera: cars.glb failed, using the blocky cars', e);
   }
   try {
-    const gl = await new GLTFLoader().loadAsync(BASE + 'cars_lod.glb');
+    const gl = await carLoader().loadAsync(BASE + 'cars_lod.glb');
     gl.scene.updateMatrixWorld(true);
     gl.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       const r = /^car_(\w+?)_(body|glass|heads|tails|trim)$/.exec(o.name);
       if (!m.isMesh || !r) return;
-      const g = m.geometry.clone();
+      const g = unpacked(m.geometry);
       g.applyMatrix4(m.matrixWorld);
       if (!kitLod.has(r[1])) kitLod.set(r[1], {} as Parts);
       (kitLod.get(r[1]) as Record<string, THREE.BufferGeometry>)[r[2]] = g;
