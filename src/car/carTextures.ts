@@ -1238,14 +1238,17 @@ export function driverTexture(teamIn: Team, driverIn: Driver): THREE.Texture {
     // the title sponsor on the halo's front arc, in the ink that reads on the hoop's fairing (PC.halo)
     // (the strip is ~16:1 on the car, as the cell)
     const haloPaint = haloPaintOf(team);
-    drawInRect(g, R_HALO_SPON, team.sponsor, contrastOn(haloPaint), null, 0.94, 1.05, 900, false);
+    // (2026-11-28: three-quarter height, a weight lighter — the real hoops' names are a band of type across
+    // the fairing, not block capitals filling it; ours read as painted on with a roller next to AC's T-cam)
+    drawInRect(g, R_HALO_SPON, team.sponsor, contrastOn(haloPaint), null, 0.74, 1.05, 800, false);
     drawInRect(g, R_DECK_SPON, team.sponsor, contrastOn(team.primary), null, 0.8, 1.25, 900, false);
     // the side arms: the two principal partners (TeamPartners); the arm strip is ~8:1 on the car against the
     // cell's 16:1, so the letters are drawn ~2× wide to come out upright
     {
       const P = partnersOf(team.id);
-      drawInRect(g, R_HALO_ARM_L, P.principal[0].name, contrastOn(haloPaint), null, 0.86, 1.95, 800, false);
-      drawInRect(g, R_HALO_ARM_R, P.principal[1].name, contrastOn(haloPaint), null, 0.86, 1.95, 800, false);
+      // (~2.3 cm letters on the 4.2 cm crown, as the real arms' partner names: 0.86 filled it edge to edge)
+      drawInRect(g, R_HALO_ARM_L, P.principal[0].name, contrastOn(haloPaint), null, 0.55, 1.95, 700, false);
+      drawInRect(g, R_HALO_ARM_R, P.principal[1].name, contrastOn(haloPaint), null, 0.55, 1.95, 700, false);
       // (the cowl patch is ~38 × 12 cm on the cell's 4:1: x-scale 1.37 for upright letters)
       drawInRect(g, R_COWL_SPON, P.tech[0].name, contrastOn(team.primary), null, 0.66, 1.37, 900, false);
     }

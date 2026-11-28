@@ -432,7 +432,11 @@ float tsRub = 0.0;       // rubber on the line (it sheds water: a smoother sheen
         float c0 = (h / 0.05 - 1.0) * max(0.0, hw - 0.4 - pw * 0.5);
         float e = max(max(s0 - sv, sv - s0 - len), abs(lat - c0) - pw * 0.5);   // < 0 inside
         float inP = 1.0 - smoothstep(-px, px, e);
-        float seam = (1.0 - smoothstep(0.025, 0.025 + px * 1.5, abs(e - 0.03))) * (1.0 - smoothstep(0.02, 0.07, px));
+        // (the sealant is poured by hand: a band that wanders a few cm off the saw cut, thick in places and
+        // worn thin in others — a ruled, even outline read as a decal box laid on the road)
+        float eW = e + (m3.b - 0.5) * 0.05 + (m24.g - 0.5) * 0.03;
+        float seam = (1.0 - smoothstep(0.02 + 0.025 * m3.g, 0.02 + 0.025 * m3.g + px * 1.5, abs(eW - 0.03))) * (1.0 - smoothstep(0.02, 0.07, px));
+        seam *= 0.35 + 0.65 * smoothstep(0.3, 0.7, m24.b);
         float newer = step(0.45, h3);
         col *= 1.0 + inP * mix(0.08, -0.11, newer) * (0.85 + 0.3 * m3.b);
         rough += inP * mix(0.05, -0.04, newer);
@@ -1105,7 +1109,7 @@ export function asphaltMaterial(t: GroundTextures, opts: AsphaltOptions = {}): T
     roughness: 1,
     metalness: 0,
   });
-  patchGround(m, 'apex-ts-asphalt-22', t, ASPHALT_FRAG, (sh) => {
+  patchGround(m, 'apex-ts-asphalt-23', t, ASPHALT_FRAG, (sh) => {
     sh.uniforms.uAsph = { value: t.asphalt };
     // the aggregate's anisotropic filtering ratio (what the driver grants: 16 on desktop GPUs)
     sh.uniforms.uAniso = { value: Math.max(1, t.asphalt.anisotropy) };
