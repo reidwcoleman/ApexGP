@@ -1125,9 +1125,10 @@ export class Game {
     // (compile walks `scene` for the materials and `targetScene` for the lights: a stand-in whose walk
     // yields just these objects; the scene's lights light them)
     const some = { traverse: (cb: (o: THREE.Object3D) => void) => seen.forEach(cb), traverseVisible: () => undefined } as unknown as THREE.Object3D;
-    const built = this.compileQueued(some, this.scene, 20000, camera);
-    // their textures onto the GPU now, while the driver builds the programs (the first frame
-    // uploaded them itself: ≈0.3–0.6 s of the garage's atlases and canvases in one frame)
+    // their textures onto the GPU first (the first frame uploaded them itself: ≈0.3–0.6 s of the
+    // garage's atlases and canvases in one frame) — before the programs are queued: behind a queue
+    // of compiles each big upload waited for the GPU process to take it (the crew's 2048 × 1024 body
+    // maps ~120 ms apiece, 0.7 s in all on an M1; ~3 ms each with the GPU process idle)
     const r = this.gfx.renderer;
     const textures = new Set<THREE.Texture>();
     for (const o of seen)
@@ -1144,7 +1145,7 @@ export class Game {
         /* a texture whose image isn't ready yet uploads when it is */
       }
     }
-    return built;
+    return this.compileQueued(some, this.scene, 20000, camera);
   }
 
   /** a 1 × 1 linear target: programs compiled with it bound get the post chain's keys */
