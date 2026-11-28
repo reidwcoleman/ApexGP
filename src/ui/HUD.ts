@@ -272,8 +272,10 @@ export class HUD {
       const fill = el('i', '', block);
       const txt = el('div', 'tyt', c);
       const temp = el('b', '', txt, '');
-      const psi = el('span', '', txt, '');
-      const wear = el('span', 'tw', txt, '');
+      // (pressure and life share a line: four stacked lines spilled out of the panel)
+      const line = el('div', 'tyl', txt);
+      const psi = el('span', '', line, '');
+      const wear = el('span', 'tw', line, '');
       // the carbon brake's temperature at this corner (blue cold, white working, red cooked)
       const brake = el('span', 'tbk', txt, '');
       this.tyres.push({ block, fill, temp, psi, wear, brake });
@@ -743,7 +745,8 @@ export class HUD {
       this.setText(this.estEl, fmtTime(p.bestLap + dl));
     } else {
       this.setText(this.deltaEl, !p.lapValid ? 'Invalid' : '−.---');
-      this.setClass(this.deltaWrap, 'deltabar glass' + (!p.lapValid ? ' invalid' : ''));
+      // (nothing to compare against yet: the bar stays out of the picture rather than an empty box)
+      this.setClass(this.deltaWrap, 'deltabar glass' + (!p.lapValid ? ' invalid' : ' idle'));
       this.setScale(this.deltaL, 0);
       this.setScale(this.deltaR, 0);
       this.setText(this.estEl, '—');

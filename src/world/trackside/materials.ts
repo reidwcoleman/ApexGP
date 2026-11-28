@@ -469,8 +469,10 @@ float tsRub = 0.0;       // rubber on the line (it sheds water: a smoother sheen
     // show the whole way round, two tyre tracks inside a darker band, not only in the corners)
     rub = max(rub, 0.62 * exp(-dd * dd / 2.6) + 0.4 * exp(-qB * qB));
     // (laid by thousands of tyres on slightly different lines: long streaks along the lap, not a smooth band)
-    float rStreak = texture2D(uMacro, vec2(lat * 1.9, sv * 0.007) + vec2(0.43, 0.12)).b;
-    rub *= 0.7 + 0.6 * smoothstep(0.25, 0.75, rStreak);
+    // (soft and broken every few tens of metres: a steady high-contrast comb down every straight read as
+    // ruled lines, where the footage shows a mottled band)
+    float rStreak = texture2D(uMacro, vec2(lat * 1.3, sv * 0.016) + vec2(0.43, 0.12)).b;
+    rub *= 0.84 + 0.32 * smoothstep(0.25, 0.75, rStreak);
     rub = clamp(rub, 0.0, 1.0) * (zone < 0.5 ? 1.0 : 0.0) * mix(0.8, 1.0, uRaceRubber);
     tsRub = rub;
     // rubber on new asphalt: darker and a little more matte-satin (it fills the micro-texture)
@@ -524,6 +526,9 @@ float tsRub = 0.0;       // rubber on the line (it sheds water: a smoother sheen
         float h1 = tsHash(vec2(cid, fk * 17.0 + 1.0));
         float h2 = tsHash(vec2(cid + 3.1, fk * 5.0 + 2.0));
         float h3 = tsHash(vec2(cid + 7.7, fk * 9.0 + 3.0));
+        // (only some cars lock up, and not every lap: most cells carry no mark at all)
+        float h4 = tsHash(vec2(cid + 1.3, fk * 3.0 + 11.0));
+        if (h4 < 0.55) continue;
         float f = fract(sv / L);
         float len = 0.35 + 0.6 * h2;
         float st = h3 * (1.0 - len);
@@ -532,14 +537,15 @@ float tsRub = 0.0;       // rubber on the line (it sheds water: a smoother sheen
         float off = (h1 - 0.5) * 2.2 + (along - 0.5) * (h2 - 0.5) * 0.9 + sin(along * 9.0 + h1 * 6.0) * 0.04;
         float x = d - off;
         float tr = min(abs(x - 0.8), abs(x + 0.8));
-        float w = 0.1 + 0.07 * h3 + px * 0.5;
-        float m = 1.0 - smoothstep(w * 0.5, w, tr);
+        // (a flat-spotted front: the tread's width, densest down the middle, soft at the shoulders)
+        float w = 0.17 + 0.08 * h3 + px * 0.5;
+        float m = 1.0 - smoothstep(w * 0.15, w, tr);
         float fade = smoothstep(0.0, 0.1, along) * (1.0 - smoothstep(0.6, 1.0, along));
         sk = max(sk, m * fade * inSeg * (0.45 + 0.55 * h1));
       }
       float brk = smoothstep(0.2, 0.6, texture2D(uMacro, vec2(lat * 0.4, sv * 0.05)).b);
       sk *= skAmt * brk;
-      col = mix(col, vec3(0.01, 0.01, 0.011), sk * 0.8);
+      col = mix(col, vec3(0.012, 0.012, 0.013), sk * 0.6);
       rough = mix(rough, 0.66, sk * 0.5);
       tsDetail *= 1.0 - sk * 0.5;
     }
@@ -1099,7 +1105,7 @@ export function asphaltMaterial(t: GroundTextures, opts: AsphaltOptions = {}): T
     roughness: 1,
     metalness: 0,
   });
-  patchGround(m, 'apex-ts-asphalt-21', t, ASPHALT_FRAG, (sh) => {
+  patchGround(m, 'apex-ts-asphalt-22', t, ASPHALT_FRAG, (sh) => {
     sh.uniforms.uAsph = { value: t.asphalt };
     // the aggregate's anisotropic filtering ratio (what the driver grants: 16 on desktop GPUs)
     sh.uniforms.uAniso = { value: Math.max(1, t.asphalt.anisotropy) };

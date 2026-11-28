@@ -185,6 +185,7 @@
   color: var(--ink3);
 }
 .deltabar.faster .dnum { color: var(--green); }
+#hud .deltabar.idle { opacity: 0; }
 .deltabar.slower .dnum { color: var(--accent); }
 .deltabar.invalid .dnum {
   color: var(--accent);
@@ -667,7 +668,7 @@
 /* the dash and the tyres read as one strip: the same height */
 .cluster,
 .carstatus {
-  /* (162: the tyres' four lines — temperature, pressure, wear, brake — spilled 16 px out of 146) */
+  /* (162: the dash's rows; the tyres' three lines — temperature, pressure + life, brake — sit in it) */
   height: 162px;
   box-sizing: border-box;
 }
@@ -761,6 +762,11 @@
   line-height: 14px;
   color: var(--ink2);
 }
+.tyt .tyl {
+  display: flex;
+  gap: 6px;
+}
+.tyc.r .tyl { justify-content: flex-end; }
 .tyt .tw { color: var(--ink3); }
 .tyt .tbk { font-size: 0.82em; color: var(--ink3); }
 .tyt .tbk.cold { color: #7fb4ff; }

@@ -2716,6 +2716,9 @@ export class Game {
       if (this.race.phase === 'grid') this.race.startLights();
       this.state = 'race';
       this.hud.setHint(null);
+      // (straight into the race: no title card or intro film left over it)
+      this.hideIntroCard(true);
+      this.hud.root.classList.remove('intro-hide');
       const dt = 1 / 60;
       for (let t = 0; t < skip; t += dt) {
         this.driveInput(dt);
