@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { generateCircuit, type CircuitData, type CircuitDef, type CornerInfo, type RunoffKind } from './CircuitGen.ts';
+import { storedOr, generatorKey, pixelKey } from '../core/pixelCache.ts';
 
 /**
  * The circuit as the rest of the game sees it.
@@ -251,7 +252,31 @@ export class Track {
     this.buildKerbs();
     this.buildRunoff();
     this.buildBarriers();
-    this.buildRacingLine();
+    // the racing line (~0.25 s of relaxation on an M1 at every boot) kept between visits: stored with a
+    // hash of exactly what it was solved from, so a stored line never outlives a change to the circuit
+    const inHash = this.lineInputsHash();
+    const bytes = storedOr(racingLineKey(def), (n + 1) * 4, () => {
+      this.buildRacingLine();
+      const out = new Float32Array(n + 1);
+      out.set(this.racingLine, 1);
+      new Uint32Array(out.buffer)[0] = inHash;
+      return new Uint8Array(out.buffer);
+    });
+    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + (n + 1) * 4);
+    if (new Uint32Array(ab, 0, 1)[0] === inHash) this.racingLine.set(new Float32Array(ab, 4, n));
+    else this.buildRacingLine();
+  }
+
+  /** FNV-1a over everything buildRacingLine reads (the centreline, its frame, the widths, the kerbs) */
+  private lineInputsHash(): number {
+    let h = 2166136261 >>> 0;
+    for (const arr of [this.px, this.pz, this.rx, this.rz, this.halfWidth, this.kerbL, this.kerbR]) {
+      const f = Float32Array.from(arr as ArrayLike<number>);
+      const u = new Uint32Array(f.buffer);
+      h = Math.imul(h ^ u.length, 16777619) >>> 0;
+      for (let i = 0; i < u.length; i++) h = Math.imul(h ^ u[i], 16777619) >>> 0;
+    }
+    return h;
   }
 
   // ---------------------------------------------------------------- queries
@@ -862,6 +887,11 @@ export class Track {
     const sm = smoothCircular(full, 3, 2);
     for (let i = 0; i < n; i++) this.racingLine[i] = sm[i];
   }
+}
+
+/** the stored racing line's key: the circuit's definition and the code that solves it */
+export function racingLineKey(def: CircuitDef): string {
+  return generatorKey('racingLine:' + def.id + ':' + pixelKey(JSON.stringify(def)), Track as unknown as () => unknown, smoothCircular);
 }
 
 export function smoothCircular(src: Float32Array | Float64Array, radius: number, passes: number): Float32Array {

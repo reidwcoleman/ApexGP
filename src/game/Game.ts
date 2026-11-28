@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { MOTION_CARS, Renderer, type QualityLevel } from '../core/Renderer.ts';
 import { Input } from '../core/Input.ts';
 import { GameAudio } from '../core/Audio.ts';
-import { Track, SURF } from '../world/Track.ts';
+import { Track, SURF, racingLineKey } from '../world/Track.ts';
 import { ALL_CIRCUITS, CIRCUITS, MONZA, layoutPoints } from '../world/Circuits.ts';
 import type { CircuitDef } from '../world/CircuitGen.ts';
 import { collectDeep, collectResources, disposeTree, holdMaterials, releaseHeldMaterials, sweepGpu, trackGpuUploads } from '../core/dispose.ts';
@@ -67,7 +67,7 @@ import { SPOT_ORDER, type SpotId } from './GarageDressing.ts';
 import { GarageTourUI } from '../ui/GarageTour.ts';
 import { uiScale } from '../ui/scale.ts';
 import { setCarAORenderer, CAR_FILL } from '../car/carAO.ts';
-import { keepData, loadData, pixelKey, preloadPixels } from '../core/pixelCache.ts';
+import { keepData, loadData, pixelKey, preloadPixels, preloadData } from '../core/pixelCache.ts';
 import { peopleKit } from '../people/Humans.ts';
 import { prebakeFans, prepareFanAtlas } from '../people/Crowd.ts';
 import { crowdReactions } from '../people/reactions.ts';
@@ -486,8 +486,11 @@ export class Game {
     const picked = this.career.isUnlocked(this.menu.setup.track) ? this.menu.setup.track : null;
     const next = this.dc.nextTrack ?? picked ?? this.career.nextRound() ?? unlocked[unlocked.length - 1]?.id ?? MONZA.id;
     const want = new URLSearchParams(location.search).get('track') ?? next;
+    const wantDef = ALL_CIRCUITS.find((c) => c.id === want) ?? MONZA;
+    // (its racing line as an earlier visit solved it, read before the Track is made)
+    await preloadData([racingLineKey(wantDef)], 300);
     await this.buildWorld(
-      ALL_CIRCUITS.find((c) => c.id === want) ?? MONZA,
+      wantDef,
       async (f, step) => {
         progress(0.06 + f * 0.56, step);
         await tick();
@@ -3572,6 +3575,7 @@ export class Game {
         holdMaterials();
         this.disposeWorld();
         const tDispose = Math.round(performance.now() - tp);
+        await preloadData([racingLineKey(dest)], 300);
         await this.buildWorld(dest, async (f, label) => {
           set(0.06 + f * 0.8, label);
           await paint();
