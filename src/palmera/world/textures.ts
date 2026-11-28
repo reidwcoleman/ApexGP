@@ -84,9 +84,10 @@ export function crosswalkTexture(): THREE.CanvasTexture {
     const shade = 0.9 + rng.next() * 0.1;
     for (let y = 0; y < H; y++) {
       // ragged ends and sides, a few px either way
-      const ey = 6 + n1(bar * 7.1 + y * 0.09) * 6, eyb = H - 6 - n1(bar * 3.3 + y * 0.11 + 20) * 6;
+      // the ends and sides chip a little, a few cm - not torn paper (it was +-12 cm at the ends)
       for (let x = x0 - 4; x < x1 + 4; x++) {
-        const l = x0 + (n1(bar * 5 + y * 0.12) - 0.5) * 5, r = x1 + (n1(bar * 9 + y * 0.12 + 30) - 0.5) * 5;
+        const ey = 5 + n1(bar * 7.1 + x * 0.35) * 2.2, eyb = H - 5 - n1(bar * 3.3 + x * 0.35 + 20) * 2.2;
+        const l = x0 + (n1(bar * 5 + y * 0.5) - 0.5) * 1.6, r = x1 + (n1(bar * 9 + y * 0.5 + 30) - 0.5) * 1.6;
         const ins = Math.min(x - l, r - x, y - ey, eyb - y);
         if (ins <= 0) continue;
         const u = x / W;
