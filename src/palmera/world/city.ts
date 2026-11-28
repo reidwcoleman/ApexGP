@@ -688,6 +688,17 @@ if (bn.y > 0.5) {
     diffuseColor.rgb *= mix(tone, 1.0, wmask);
     diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.4, 0.36, 0.31), dirt);
     diffuseColor.rgb *= mix(1.0, 1.04, smoothstep(10.0, 40.0, v));
+    // a house stands on its slab: the bottom 25 cm is the slab's edge and stem wall in bare grey
+    // concrete, stained by the sprinklers and the soil, under a shadowed drip line where the stucco
+    // stops (the walls ran straight down into the lawn)
+    if (bStyle > 1.5 && bStyle < 2.5) {
+      float sh = 0.25 + 0.02 * bvn(vec2(u * 0.8, sd + 2.0));
+      float stem = 1.0 - smoothstep(sh - 0.006, sh + 0.006, v);
+      vec3 conc = vec3(0.5, 0.49, 0.46) * (0.86 + 0.22 * bvn(vec2(u * 2.3, v * 9.0 + sd)));
+      conc *= mix(0.62, 1.0, smoothstep(0.0, 0.16, v));
+      diffuseColor.rgb = mix(diffuseColor.rgb, conc, stem * (1.0 - wmask));
+      diffuseColor.rgb *= 1.0 - 0.35 * smoothstep(0.05, 0.0, abs(v - sh - 0.03)) * (1.0 - wmask);
+    }
   }
 } else if (bn.y > -0.5 && bStyle > 3.5 && bStyle < 4.5 && uShedOn > 0.5) {
   // sheds and warehouses (the marina boat sheds, swamp shacks, rooftop plant rooms): corrugated
@@ -795,7 +806,7 @@ metalnessFactor = mix(metalnessFactor, bStyle < 0.5 ? 0.8 : 0.0, bFrame);`,
 }`,
       );
   };
-  mat.customProgramCacheKey = () => 'palmera-building-v24';
+  mat.customProgramCacheKey = () => 'palmera-building-v25';
   return mat;
 }
 
