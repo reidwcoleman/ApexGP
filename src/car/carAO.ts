@@ -285,7 +285,14 @@ export const CAR_FILL_GLSL = '#include <lights_fragment_maps>\niblIrradiance *= 
  * Hook a car material up to the baked occlusion: ambient light and reflections are attenuated
  * by it (and a little of the direct light, for the crevices the shadow map is too coarse for).
  */
-export function withCarAO<T extends THREE.Material>(mat: T): T {
+/**
+ * `sheen`: the lacquer's reflection of the sky, scaled (the paint and the carbon). The sky the camera
+ * shows is lifted in the grade (FILM.skyHot) but the environment map the car reflects isn't, so the
+ * clearcoat mirrored a duller sky than the one above it: the halo a flat black where the real T-cam's
+ * hoop reads a mid grey under cloud, the bodywork without the overcast's sheen. Only the reflection —
+ * the diffuse sky fill keeps CAR_FILL's level.
+ */
+export function withCarAO<T extends THREE.Material>(mat: T, sheen = 1): T {
   const prev = mat.onBeforeCompile.bind(mat);
   const prevKey = mat.customProgramCacheKey.bind(mat);
   mat.onBeforeCompile = (sh, r) => {
@@ -294,7 +301,8 @@ export function withCarAO<T extends THREE.Material>(mat: T): T {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aOcc;\nvarying float vOcc;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOcc = aOcc;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vOcc;\nuniform float uCarFill;').replace('#include <lights_fragment_maps>', CAR_FILL_GLSL).replace(
+    const sheenGlsl = sheen === 1 ? '' : `\nradiance *= ${sheen.toFixed(3)};\n#ifdef USE_CLEARCOAT\nclearcoatRadiance *= ${sheen.toFixed(3)};\n#endif`;
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vOcc;\nuniform float uCarFill;').replace('#include <lights_fragment_maps>', CAR_FILL_GLSL + sheenGlsl).replace(
       '#include <aomap_fragment>',
       `#include <aomap_fragment>
       {
@@ -311,6 +319,6 @@ export function withCarAO<T extends THREE.Material>(mat: T): T {
       }`,
     );
   };
-  mat.customProgramCacheKey = () => prevKey() + '-ao2';
+  mat.customProgramCacheKey = () => prevKey() + '-ao2' + (sheen === 1 ? '' : '-s' + sheen);
   return mat;
 }

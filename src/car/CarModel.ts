@@ -123,6 +123,8 @@ export function preloadCarAssets(): Promise<void> {
 }
 
 // ------------------------------------------------------------------------------------ shared geometry
+/** the lacquered surfaces' sky reflection ×this (withCarAO): matched to the real T-cam's halo and bodywork sheen */
+const CAR_SHEEN = 1.6;
 let GEO: CarGeoLevel[] | null = null;
 let geoRefs = 0;
 /** the geometry built ahead by preloadCarAO, for the first acquireGeo */
@@ -1005,8 +1007,8 @@ export function createCar(team: Team, driver: Driver, seat: 0 | 1, opts: { envMa
   const paint = paintBase.mat.clone();
   paint.name = `car-paint-${team.id}`;
   patchPaint(paint, paintBase.mask, carbonTextures().map, grime, paintBase.flake);
-  withCarAO(paint);
-  const carbon = withCarAO(makeCarbon(grime));
+  withCarAO(paint, CAR_SHEEN);
+  const carbon = withCarAO(makeCarbon(grime), CAR_SHEEN);
   let compound: Compound = 'soft';
   // one wheel material per corner (FL FR RL RR): each tyre shows its own wear; one shared program
   const tyres = [0, 1, 2, 3].map((i) => createTyreMaterial(compound, `car-wheel-${['FL', 'FR', 'RL', 'RR'][i]}`));
