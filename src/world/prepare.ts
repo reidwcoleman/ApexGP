@@ -136,7 +136,6 @@ export class ScenePrep {
 
   /** prepare's first half: the programs queued and the textures uploaded, spread over frames; the driver may still be linking */
   async queue(roots: THREE.Object3D[], o: PrepareOpts = {}): Promise<void> {
-    const t0 = performance.now();
     const budget = o.budget ?? 6;
     const modes = o.modes?.length ? o.modes : [asIs];
     // (one object per program key: the trackside's hundreds of chunks share a few materials)
@@ -154,8 +153,12 @@ export class ScenePrep {
     // the lights inside roots not yet in the scene (compile counts the target scene's own once)
     const extraLights: THREE.Object3D[] = [];
     for (const root of roots) if (!this.inScene(root)) root.traverseVisible((x) => (x as THREE.Light).isLight && extraLights.push(x));
+    // the textures up first, a few a frame: behind a queue of compiles each big upload waits for the
+    // GPU process to take it (~100–125 ms per 1024² image in the landscape's build on an M1, ~1.1–1.5 s
+    // of the main thread in all; a few ms apiece with the GPU process free)
+    if (o.textures) await this.uploadTextures(list, budget, o.cancelled);
     let i = 0;
-    let ts = t0;
+    let ts = performance.now();
     while (i < list.length) {
       if (o.cancelled?.()) return;
       const start = i;
@@ -176,7 +179,6 @@ export class ScenePrep {
         ts = performance.now();
       }
     }
-    if (o.textures) await this.uploadTextures(list, budget, o.cancelled);
   }
 
   /**
