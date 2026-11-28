@@ -436,9 +436,10 @@ export class Traffic {
           const x = n.x - dx * (ROAD_HALF + 1.2) + rx * (ROAD_HALF + 0.7);
           const z = n.z - dz * (ROAD_HALF + 1.2) + rz * (ROAD_HALF + 0.7);
           q.setFromAxisAngle(up, Math.atan2(-dx, -dz));
-          m.compose(new THREE.Vector3(x, 0, z), q, one);
+          // on the corner's sidewalk, whose top is 0.12 m up (at 0 the pole's base plate was buried)
+          m.compose(new THREE.Vector3(x, 0.12, z), q, one);
           this.poles.setMatrixAt(k, m);
-          this.lampSlots.push({ node: n, ns: Math.abs(dz) > Math.abs(dx), x: x - dx * 0.2, y: 0, z: z - dz * 0.2 });
+          this.lampSlots.push({ node: n, ns: Math.abs(dz) > Math.abs(dx), x: x - dx * 0.2, y: 0.12, z: z - dz * 0.2 });
           k++;
         }
       }
@@ -449,7 +450,7 @@ export class Traffic {
     let i = 0;
     for (const s of this.lampSlots) {
       const st = lightState(s.node, s.ns, g.elapsed);
-      const y = st === 'r' ? 5.1 : st === 'y' ? 4.75 : 4.4;
+      const y = s.y + (st === 'r' ? 5.1 : st === 'y' ? 4.75 : 4.4);
       m.makeTranslation(s.x, y, s.z);
       this.lamps.setMatrixAt(i, m);
       this.lamps.setColorAt(i, this.lampCols[st]);
