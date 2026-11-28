@@ -1,0 +1,50 @@
+[
+ [
+  0.4,
+  5.4,
+  "title",
+  "IRONCLAD|The Foundling Star"
+ ],
+ [
+  6.6,
+  11.4,
+  null,
+  "The Outer Reach. Twelve years after the fall of the Dominion."
+ ],
+ [
+  26.6,
+  30.8,
+  "holt",
+  "Kael. Your contract: Overseer Kreel, the last Dominion warlord out here."
+ ],
+ [
+  30.9,
+  35.4,
+  "holt",
+  "He's dug into a foundry past Dusthaven, and he's paying for anything with a psionic signature."
+ ],
+ [
+  35.5,
+  37.0,
+  "kael",
+  "Anything."
+ ],
+ [
+  37.1,
+  39.0,
+  "holt",
+  "Anyone. Keep the little one close."
+ ],
+ [
+  39.9,
+  43.0,
+  "pip",
+  "*curious chirp*"
+ ],
+ [
+  44.5,
+  49.0,
+  "kael",
+  "Come on, Pip. We've got work."
+ ]
+]
