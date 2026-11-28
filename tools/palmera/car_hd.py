@@ -10,6 +10,8 @@ them like the other kit bodies. Vertex colours: white = paint, dark = trim.
   suv     - a tall five-door: upright screen, three side windows, a big grille, vertical tail lamps
   gwagon  - a square off-roader: near-vertical screen and tailgate, flat roof, three side windows
   muscle  - a long-hooded two-door fastback with one long side window and a full-width tail bar
+  super   - a mid-engined wedge: low nose, the cabin far forward, a long engine cover, a thin tail bar
+  coupe   - a compact two-door GT with a fastback and a short tail
 
 The body is lofted, not a bevelled box: 150 stations along the car, each a 30-point half section
 from the underbody round the rocker, the door's belly, a crisp shoulder crease and over the hood -
@@ -85,6 +87,26 @@ SPECS = {
         HEAD=(0.42, 0.46, 0.6, 0.065), TAIL=(0.22, 0.68, 0.13, 0.075), BAR=True,
         GRILLE=(0.56, 0.36, 0.13), UPPER=(0.4, 0.55, 0.08), INTAKE=(0.64, 0.35), PLATES=(0.44, 0.62),
         MIRROR=0.32, HANDLES=(-0.32,), BELT=(0.45, -1.2), FIN=-0.6),
+    'super': dict(
+        L=4.62, HW=1.01, H=1.14, WB=2.7, R=0.36,
+        TOP=[(-2.31, 0.84), (-2.295, 0.92), (-2.25, 0.96), (-2.0, 0.985), (-1.7, 0.975), (-1.2, 0.93), (-0.4, 0.86),
+             (0.3, 0.8), (0.75, 0.8), (1.1, 0.835), (1.4, 0.84), (1.75, 0.8), (2.05, 0.7), (2.22, 0.645), (2.3, 0.61), (2.31, 0.57)],
+        YB=0.13, RISE_F=0.15, RISE_R=0.22, FRONT_RND=(0.55, 2.6), REAR_RND=(0.3, 3.5),
+        CAB=(0.78, 0.02, -0.42, -1.72), YROOF=1.13, TUMBLE=0.26, RAKE=1.6, BACK=1.15,
+        SIDE=[(-0.56, 0.56)], PILLARS=[],
+        HEAD=(0.46, 0.44, 0.53, 0.05), TAIL=(0.2, 0.74, 0.11, 0.05), BAR=True,
+        GRILLE=(0.6, 0.24, 0.11), UPPER=(0.3, 0.44, 0.035), INTAKE=(0.62, 0.25), PLATES=(0.34, 0.5),
+        MIRROR=0.48, HANDLES=(-0.22,), BELT=(0.55, -0.62), FIN=-0.25),
+    'coupe': dict(
+        L=4.52, HW=0.95, H=1.3, WB=2.45, R=0.34,
+        TOP=[(-2.26, 0.88), (-2.245, 0.95), (-2.2, 0.985), (-1.9, 1.0), (-1.5, 0.99), (-0.9, 0.96), (-0.2, 0.93),
+             (0.7, 0.905), (1.2, 0.87), (1.7, 0.82), (2.05, 0.77), (2.2, 0.74), (2.25, 0.71), (2.26, 0.67)],
+        YB=0.16, RISE_F=0.2, RISE_R=0.26, FRONT_RND=(0.5, 3.0), REAR_RND=(0.4, 3.2),
+        CAB=(0.7, -0.1, -0.55, -1.42), YROOF=1.285, TUMBLE=0.2, RAKE=1.5, BACK=1.3,
+        SIDE=[(-1.02, 0.45)], PILLARS=[],
+        HEAD=(0.42, 0.46, 0.6, 0.065), TAIL=(0.4, 0.5, 0.14, 0.085), BAR=False,
+        GRILLE=(0.5, 0.35, 0.13), UPPER=(0.34, 0.56, 0.05), INTAKE=(0.6, 0.36), PLATES=(0.44, 0.6),
+        MIRROR=0.3, HANDLES=(-0.3,), BELT=(0.42, -1.05), FIN=-0.45),
 }
 
 
