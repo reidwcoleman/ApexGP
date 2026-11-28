@@ -245,7 +245,7 @@ export class SpaceLevel {
     };
     g.pip = null;
     // asteroid belt
-    this.rockMat = terrainMaterial(A.tex, { sand: 0x5e5048, rockA: 0x5a4c44, rockB: 0x5e5048, rockC: 0x544840 });
+    this.rockMat = terrainMaterial(A.tex, { sand: 0x5e5048, rockA: 0x5a4c44, rockB: 0x5e5048, rockC: 0x544840, strata: 0 });
     let seed = 11; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     for (let k = 0; k < 5; k++) {
       const src = A.props['Rock' + k].children[0];

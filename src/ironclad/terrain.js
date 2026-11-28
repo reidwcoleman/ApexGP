@@ -186,6 +186,7 @@ export function terrainMaterial(tex, palette = {}) {
     rockA: { value: new THREE.Color(palette.rockA ?? 0xb0643a) },
     rockB: { value: new THREE.Color(palette.rockB ?? 0xe0b083) },
     rockC: { value: new THREE.Color(palette.rockC ?? 0x7a3f24) },
+    uStrata: { value: palette.strata ?? 1 },
   };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
@@ -196,7 +197,7 @@ export function terrainMaterial(tex, palette = {}) {
       .replace('#include <common>', `#include <common>
 varying vec3 vWP; varying vec3 vWN;
 uniform sampler2D sandMap, sandNor, rockMap, rockNor;
-uniform vec3 sandTint, rockA, rockB, rockC;
+uniform vec3 sandTint, rockA, rockB, rockC; uniform float uStrata;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
 float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
@@ -212,7 +213,7 @@ float vn3(vec3 p){ vec3 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
 float rockH(vec3 p){
   float n = vn3(p * 0.35) * 0.9 + vn3(p * 1.1) * 0.35 + vn3(p * 3.3) * 0.1;
   float strata = abs(fract(p.y * 0.55 + vn3(p * 0.08) * 1.5) - 0.5) * 0.7;
-  return n + strata;
+  return n + strata * uStrata;
 }
 float gSlope; float gSand;`)
       .replace('#include <map_fragment>', `
