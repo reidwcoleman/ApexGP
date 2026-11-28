@@ -50,11 +50,6 @@ export function propGeometry(name: string): THREE.BufferGeometry | null {
  * (vertex coloured), placed along the curbs of every block, front toward the road (+z).
  */
 
-/** everything here stands on a block's sidewalk, whose top is 0.12 m above the ground (City.buildSidewalks);
- * placed at groundAt it stood 12 cm sunk into the paving, a hydrant's flange and a bench's feet buried */
-const SIDEWALK_TOP = 0.12;
-const onWalk = (x: number, z: number) => groundAt(x, z) + SIDEWALK_TOP;
-
 export type FurnitureKind = 'bench' | 'bin' | 'hydrant' | 'news' | 'meter' | 'planter' | 'sign' | 'shelter';
 
 export function furnitureGeometry(kind: FurnitureKind, modelledOk = true): THREE.BufferGeometry {
@@ -205,14 +200,14 @@ export function placeFurniture(map: CityMap): FurnitureItem[] {
       // a street sign at one corner
       if (ei === 0) {
         const x = e.x0 + dx * 2.2, z = e.z0 + dz * 2.2;
-        out.push({ kind: 'sign', m: new THREE.Matrix4().compose(new THREE.Vector3(x, onWalk(x, z), z), q.setFromAxisAngle(up, e.yaw), new THREE.Vector3(1, 1, 1)) });
+        out.push({ kind: 'sign', m: new THREE.Matrix4().compose(new THREE.Vector3(x, groundAt(x, z), z), q.setFromAxisAngle(up, e.yaw), new THREE.Vector3(1, 1, 1)) });
       }
       // a bus shelter on some blocks
       if (ei === 2 && blockN % 3 === 0 && len > 40) {
         const t = len * 0.5;
         const x = e.x0 + dx * t + (e.yaw === Math.PI ? 0 : 0), z = e.z0 + dz * t + 0.6 * (e.yaw === Math.PI ? 1 : -1);
         if (clear(x, z)) {
-          out.push({ kind: 'shelter', m: new THREE.Matrix4().compose(new THREE.Vector3(x, onWalk(x, z), z), q.setFromAxisAngle(up, e.yaw), new THREE.Vector3(1, 1, 1)) });
+          out.push({ kind: 'shelter', m: new THREE.Matrix4().compose(new THREE.Vector3(x, groundAt(x, z), z), q.setFromAxisAngle(up, e.yaw), new THREE.Vector3(1, 1, 1)) });
           return;
         }
       }
@@ -227,7 +222,7 @@ export function placeFurniture(map: CityMap): FurnitureItem[] {
         const iz = e.yaw === Math.PI ? inset : e.yaw === 0 ? -inset : 0;
         const px = x + ix, pz = z + iz;
         void SIDEWALK;
-        out.push({ kind, m: new THREE.Matrix4().compose(new THREE.Vector3(px, onWalk(px, pz), pz), q.setFromAxisAngle(up, e.yaw + (kind === 'bench' ? 0 : rnd() * 0.2 - 0.1)), new THREE.Vector3(1, 1, 1)) });
+        out.push({ kind, m: new THREE.Matrix4().compose(new THREE.Vector3(px, groundAt(px, pz), pz), q.setFromAxisAngle(up, e.yaw + (kind === 'bench' ? 0 : rnd() * 0.2 - 0.1)), new THREE.Vector3(1, 1, 1)) });
       }
     });
   }

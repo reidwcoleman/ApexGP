@@ -1710,11 +1710,8 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
     const lampHeads: Inst[] = [], pools: Inst[] = [];
     const lampPts: { x: number; z: number }[] = [];
     const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    // props on a block's sidewalk stand on its top (0.12 m up, see buildSidewalks), not buried at road level
-    const onWalk = (x: number, z: number) =>
-      this.map.blocks.some((b) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && (x < b.x0 + SIDEWALK || x > b.x1 - SIDEWALK || z < b.z0 + SIDEWALK || z > b.z1 - SIDEWALK));
     for (const p of this.map.props) {
-      const y = groundAt(p.x, p.z) + (onWalk(p.x, p.z) ? 0.12 : 0);
+      const y = groundAt(p.x, p.z);
       q.setFromAxisAngle(up, p.r);
       const m = new THREE.Matrix4().compose(new THREE.Vector3(p.x, y, p.z), q, new THREE.Vector3(p.s, p.s, p.s));
       let list = groups.get(p.kind);
@@ -1746,7 +1743,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
         const onPlaza = this.map.flats.some((f) => f.kind === 'plaza' && Math.abs(p.x - f.x) < f.w / 2 && Math.abs(p.z - f.z) < f.d / 2);
         const m = new THREE.Matrix4().compose(new THREE.Vector3(p.x, y, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.r), new THREE.Vector3(1, 1, 1));
         if (onPlaza) { rings.push({ m }); continue; }
-        // a sidewalk palm: within the sidewalk of some road (the sidewalk's 0.12 m isn't in groundAt)
+        // a sidewalk palm: within the sidewalk of some road
         let best = 1e9;
         for (const e of this.map.edges) {
           const A = this.map.nodes[e.a], B = this.map.nodes[e.b];
@@ -1756,7 +1753,6 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
         }
         const reg = regionAt(p.x, p.z);
         if (best > ROAD_HALF && best < ROAD_HALF + SIDEWALK + 0.3 && (reg === 'downtown' || reg === 'harbor' || reg === 'marina')) {
-          m.elements[13] = y + 0.12;
           grates.push({ m });
         }
       }

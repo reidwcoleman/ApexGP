@@ -145,6 +145,37 @@ function hash2(x: number, z: number): number {
   return s - Math.floor(s);
 }
 
+/**
+ * The sidewalks round every block stand 0.12 m proud of the road (City.buildSidewalks lays them so).
+ * groundAt left them out, so everyone and everything on a sidewalk stood 12 cm sunk into the paving -
+ * shoes, bench feet, hydrant flanges and lamp bases buried. A coarse grid of the blocks finds the band.
+ */
+export const SIDEWALK_TOP = 0.12;
+const WALK_CELL = 16;
+let walkCells: Map<number, { x0: number; z0: number; x1: number; z1: number }[]> | null = null;
+const walkKey = (cx: number, cz: number) => (cx + 4096) * 8192 + (cz + 4096);
+export function setSidewalks(blocks: { x0: number; z0: number; x1: number; z1: number }[]) {
+  walkCells = new Map();
+  for (const b of blocks)
+    for (let cx = Math.floor(b.x0 / WALK_CELL); cx <= Math.floor(b.x1 / WALK_CELL); cx++)
+      for (let cz = Math.floor(b.z0 / WALK_CELL); cz <= Math.floor(b.z1 / WALK_CELL); cz++) {
+        const k = walkKey(cx, cz);
+        const l = walkCells.get(k);
+        if (l) l.push(b);
+        else walkCells.set(k, [b]);
+      }
+}
+export function onSidewalk(x: number, z: number): boolean {
+  const l = walkCells?.get(walkKey(Math.floor(x / WALK_CELL), Math.floor(z / WALK_CELL)));
+  if (!l) return false;
+  for (let i = 0; i < l.length; i++) {
+    const b = l[i];
+    if (x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) continue;
+    return x < b.x0 + SIDEWALK || x > b.x1 - SIDEWALK || z < b.z0 + SIDEWALK || z > b.z1 - SIDEWALK;
+  }
+  return false;
+}
+
 export function groundAt(x: number, z: number, refY = 1e9): number {
   let g = groundBase(x, z);
   if (x < -470) g += pondDip(x, z);
@@ -152,6 +183,7 @@ export function groundAt(x: number, z: number, refY = 1e9): number {
     const d = bridgeDeckY(x);
     if (refY > d - 2.2) g = Math.max(g, d);
   }
+  if (walkCells && onSidewalk(x, z)) g = Math.max(g, SIDEWALK_TOP);
   const base = g;
   for (let i = 0; i < platforms.length; i++) {
     const p = platforms[i];
@@ -435,6 +467,7 @@ export class CityMap {
   constructor() {
     this.buildGraph();
     this.buildBlocks();
+    setSidewalks(this.blocks);
     const rng = new Rng(20261125);
     this.buildMarina(rng);
     for (const b of this.blocks) this.fillBlock(b, rng);
