@@ -1,10 +1,13 @@
-"""Palmera's detailed sedan (an original mid-size four-door, the 'Marlin'), modelled for close-up.
+"""Palmera's detailed car bodies, modelled for close-up: all original designs.
 
-Run: blender -b --python tools/palmera/car_hd.py -- <out.glb> [preview_dir]
+Run: blender -b --python tools/palmera/car_hd.py -- <out.glb> <id,id,...> [preview_dir]
 
-Writes car_sedan_body / _glass / _heads / _tails / _trim in the kit's frame (game x right, y up,
-z forward, ground at y = 0; 4.85 x 1.84 x 1.45 m, wheelbase 2.83, wheel radius 0.33 - carKit.ts BODY)
-so the game's loader takes it like the other kit bodies. Vertex colours: white = paint, dark = trim.
+For each id in SPECS writes car_<id>_body / _glass / _heads / _tails / _trim in the kit's frame (game
+x right, y up, z forward, ground at y = 0; the sizes in carKit.ts BODY) so the game's loader takes
+them like the other kit bodies. Vertex colours: white = paint, dark = trim.
+  sedan   - the 'Marlin', a mid-size four-door with a fastback rear window
+  compact - a five-door hatch: short hood, steep tailgate
+  suv     - a tall five-door: upright screen, three side windows, a big grille, vertical tail lamps
 
 The body is lofted, not a bevelled box: 150 stations along the car, each a 30-point half section
 from the underbody round the rocker, the door's belly, a crisp shoulder crease and over the hood -
@@ -25,14 +28,58 @@ import kitlib as K
 
 args = sys.argv[sys.argv.index('--') + 1:]
 OUT = args[0]
-PREV = args[1] if len(args) > 1 else None
+IDS = args[1].split(',') if len(args) > 1 else ['sedan']
+PREV = args[2] if len(args) > 2 else None
 bpy.ops.wm.read_factory_settings(use_empty=True)
-K.PREFIX = 'car_sedan_'
 
-L, HW, H, WB, R = 4.85, 0.92, 1.45, 2.83, 0.33
-ZF, ZR = L / 2, -L / 2
-AXLES = (WB / 2, -WB / 2)
-ARCH = R + 0.05
+SPECS = {
+    'sedan': dict(
+        L=4.85, HW=0.92, H=1.45, WB=2.83, R=0.33,
+        TOP=[(-2.425, 0.86), (-2.405, 0.95), (-2.36, 1.005), (-2.2, 1.035), (-1.8, 1.04), (-1.5, 1.03), (-0.6, 1.0), (0.3, 0.985),
+             (0.92, 0.965), (1.3, 0.93), (1.8, 0.89), (2.15, 0.85), (2.32, 0.82), (2.4, 0.78), (2.425, 0.72)],
+        YB=0.2, RISE_F=0.22, RISE_R=0.28, FRONT_RND=(0.62, 3.0), REAR_RND=(0.5, 2.8),
+        CAB=(0.92, 0.1, -0.86, -1.5), YROOF=1.445, TUMBLE=0.16, RAKE=1.45, BACK=1.7,
+        SIDE=[(-0.12, 0.74), (-1.02, -0.22)], PILLARS=[(-0.22, -0.12)],
+        HEAD=(0.38, 0.5, 0.66, 0.075), TAIL=(0.36, 0.54, 0.15, 0.1), BAR=True,
+        GRILLE=(0.5, 0.375, 0.15), UPPER=(0.37, 0.612, 0.04), INTAKE=(0.6, 0.39), PLATES=(0.47, 0.62),
+        MIRROR=0.4, HANDLES=(0.05, -0.68), BELT=(0.36, -1.05), FIN=-0.78),
+    'compact': dict(
+        L=4.3, HW=0.89, H=1.46, WB=2.64, R=0.31,
+        TOP=[(-2.15, 0.9), (-2.135, 0.98), (-2.1, 1.0), (-2.0, 1.005), (-1.6, 1.0), (-0.6, 0.99), (0.2, 0.975),
+             (0.8, 0.955), (1.2, 0.92), (1.65, 0.875), (1.95, 0.835), (2.08, 0.79), (2.13, 0.75), (2.15, 0.7)],
+        YB=0.19, RISE_F=0.22, RISE_R=0.3, FRONT_RND=(0.55, 3.0), REAR_RND=(0.4, 3.2),
+        CAB=(0.82, 0.12, -1.55, -2.04), YROOF=1.455, TUMBLE=0.15, RAKE=1.4, BACK=1.25,
+        SIDE=[(-0.1, 0.64), (-1.3, -0.2)], PILLARS=[(-0.2, -0.1)],
+        HEAD=(0.36, 0.48, 0.66, 0.08), TAIL=(0.4, 0.46, 0.2, 0.13), BAR=False,
+        GRILLE=(0.46, 0.38, 0.14), UPPER=(0.33, 0.62, 0.035), INTAKE=(0.56, 0.4), PLATES=(0.47, 0.66),
+        MIRROR=0.32, HANDLES=(0.0, -0.75), BELT=(0.3, -1.3), FIN=-1.3, TAILGATE=True),
+    'suv': dict(
+        L=4.95, HW=0.99, H=1.78, WB=2.95, R=0.38,
+        TOP=[(-2.475, 1.0), (-2.46, 1.08), (-2.43, 1.12), (-2.3, 1.13), (-1.6, 1.14), (-0.6, 1.13), (0.4, 1.12),
+             (1.05, 1.115), (1.5, 1.105), (1.95, 1.09), (2.25, 1.07), (2.4, 1.05), (2.455, 1.02), (2.475, 0.97)],
+        YB=0.3, RISE_F=0.25, RISE_R=0.3, FRONT_RND=(0.5, 3.6), REAR_RND=(0.3, 3.6),
+        CAB=(1.05, 0.38, -1.95, -2.38), YROOF=1.765, TUMBLE=0.13, RAKE=1.25, BACK=0.5,
+        SIDE=[(0.02, 0.9), (-0.92, -0.08), (-1.86, -1.02)], PILLARS=[(-0.08, 0.02), (-1.02, -0.92)],
+        HEAD=(0.44, 0.5, 0.88, 0.075), TAIL=(0.66, 0.3, 0.42, 0.34), BAR=False,
+        GRILLE=(0.55, 0.47, 0.18), UPPER=(0.42, 0.72, 0.15), INTAKE=(0.66, 0.5), PLATES=(0.6, 0.85),
+        MIRROR=0.55, HANDLES=(0.2, -0.7), BELT=(0.95, -1.9), FIN=-1.55, CLAD=True, RAILS=True),
+}
+
+
+def use(cid):
+    """make one model's numbers the current ones (the functions below read them as globals)"""
+    sp = SPECS[cid]
+    g = globals()
+    g.update(sp)
+    g['CID'] = cid
+    g['ZF'], g['ZR'] = sp['L'] / 2, -sp['L'] / 2
+    g['AXLES'] = (sp['WB'] / 2, -sp['WB'] / 2)
+    g['ARCH'] = sp['R'] + 0.05
+    g['ZW0'], g['ZWR'], g['ZRR'], g['ZR0'] = sp['CAB']
+    g['WS'] = dict(z0=g['ZWR'] + 0.05, z1=g['ZW0'] - 0.04, s0=0.08)
+    g['RW'] = dict(z0=g['ZR0'] + 0.05, z1=g['ZRR'] - 0.05, s0=0.09)
+    g['SIDE'] = [dict(z0=a, z1=b, s0=0.07, s1=0.9) for a, b in sp['SIDE']]
+    K.PREFIX = 'car_' + cid + '_'
 PAINT = (1.0, 1.0, 1.0)
 BLACK = (0.035, 0.035, 0.038)
 GLOSSBLK = (0.02, 0.02, 0.022)
@@ -62,8 +109,6 @@ def spline(pts, x):
 
 
 # ---------------------------------------------------------------- profiles
-TOP = [(-2.425, 0.86), (-2.405, 0.95), (-2.36, 1.005), (-2.2, 1.035), (-1.8, 1.04), (-1.5, 1.03), (-0.6, 1.0), (0.3, 0.985),
-       (0.92, 0.965), (1.3, 0.93), (1.8, 0.89), (2.15, 0.85), (2.32, 0.82), (2.4, 0.78), (2.425, 0.72)]
 
 
 def ytop(z):
@@ -71,11 +116,11 @@ def ytop(z):
 
 
 def ybot(z):
-    y = 0.2
+    y = YB
     if z > AXLES[0] + 0.4:
-        y += (z - AXLES[0] - 0.4) * 0.22
+        y += (z - AXLES[0] - 0.4) * RISE_F
     if z < AXLES[1] - 0.4:
-        y += (AXLES[1] - 0.4 - z) * 0.28
+        y += (AXLES[1] - 0.4 - z) * RISE_R
     return y
 
 
@@ -84,21 +129,21 @@ def half_w(z):
     # a little more over the wheels, a little less mid-door
     for a in AXLES:
         w += 0.008 * math.exp(-((z - a) / 0.55) ** 2)
-    f0 = ZF - 0.62
+    f0 = ZF - FRONT_RND[0]
     if z > f0:
         f = min(1.0, (z - f0) / (ZF - f0))
-        w *= (1 - f ** 3.0) ** (1 / 3.0)
-    r0 = ZR + 0.5
+        w *= (1 - f ** FRONT_RND[1]) ** (1 / FRONT_RND[1])
+    r0 = ZR + REAR_RND[0]
     if z < r0:
         f = min(1.0, (r0 - z) / (r0 - ZR))
-        w *= (1 - f ** 2.8) ** (1 / 2.8)
+        w *= (1 - f ** REAR_RND[1]) ** (1 / REAR_RND[1])
     return max(w, 0.0)
 
 
 def section(z):
     """the half section at z: list of (x, y) from the bottom centre to the top centre"""
     w, yb, yt = half_w(z), ybot(z), ytop(z)
-    ysh = yt - (0.115 if z > -1.3 else 0.13)
+    ysh = yt - (0.115 if z > ZR0 + 0.2 else 0.13)
     ysill = yb + 0.12
     ymid = (ysill + ysh) / 2 - 0.03
     pts = [
@@ -121,8 +166,6 @@ def stations():
 
 
 # ---------------------------------------------------------------- cabin (greenhouse) profile
-ZW0, ZWR, ZRR, ZR0 = 0.92, 0.1, -0.86, -1.5
-YROOF = 1.445
 
 
 def ycen(z):
@@ -130,14 +173,14 @@ def ycen(z):
         return ytop(z)
     if z >= ZWR:
         t = (ZW0 - z) / (ZW0 - ZWR)
-        t = 1 - (1 - t) ** 1.45
+        t = 1 - (1 - t) ** RAKE
         return ytop(ZW0) + (YROOF - ytop(ZW0)) * t
     if z >= ZRR:
         m = (ZWR + ZRR) / 2
         return YROOF - 0.018 * ((z - m) / ((ZWR - ZRR) / 2)) ** 2 + 0.018 * 0.0
     t = (ZRR - z) / (ZRR - ZR0)
     y0 = YROOF - 0.018
-    return ytop(ZR0) + (y0 - ytop(ZR0)) * (1 - t ** 1.7)
+    return ytop(ZR0) + (y0 - ytop(ZR0)) * (1 - t ** BACK)
 
 
 def gh_point(z, part, s):
@@ -148,7 +191,7 @@ def gh_point(z, part, s):
     hf = min(1.0, h / max(1e-4, YROOF - yt))
     yre = yt + max(0.0, h - 0.05 * min(1.0, h / 0.2))
     wb = half_w(z) * 0.86
-    wre = wb - 0.16 * hf
+    wre = wb - TUMBLE * hf
     if part == 0:
         return (wb + (wre - wb) * s ** 1.12, yt + (yre - yt) * s)
     x = wre * (1 - s)
@@ -156,12 +199,9 @@ def gh_point(z, part, s):
     return (x, y)
 
 
-# window domains in (z, part, s)
+# window domains in (z, part, s): windscreen WS and rear window RW on the top part, SIDE panes, and
+# the gloss-black PILLARS between them (set by use())
 SEAL = 0.028
-WS = dict(z0=ZWR + 0.05, z1=ZW0 - 0.04, s0=0.08)          # windscreen: top part, s >= s0
-RW = dict(z0=ZR0 + 0.05, z1=ZRR - 0.05, s0=0.09)          # rear window
-SIDE = [dict(z0=-0.12, z1=0.74, s0=0.07, s1=0.9), dict(z0=-1.02, z1=-0.22, s0=0.07, s1=0.9)]
-BPIL = (-0.22, -0.12)
 
 
 def cabin_class(z, part, s):
@@ -176,7 +216,7 @@ def cabin_class(z, part, s):
     for d in SIDE:
         if d['z0'] <= z <= d['z1'] and d['s0'] <= s <= d['s1']:
             return 'glass'
-    if BPIL[0] <= z <= BPIL[1] and 0.03 <= s <= 0.96:
+    if any(a <= z <= b for a, b in PILLARS) and 0.03 <= s <= 0.96:
         return 'bpillar'
     for d in SIDE:
         if d['z0'] - SEAL <= z <= d['z1'] + SEAL and d['s0'] - 0.05 <= s <= d['s1'] + 0.05:
@@ -218,12 +258,7 @@ class Mesh:
         return o
 
 
-# ---------------------------------------------------------------- lower body grid
-ZS = stations()
-GRID = [section(z) for z in ZS]
-NS = len(GRID[0])
-
-
+# ---------------------------------------------------------------- building one car
 def in_arch(z, y):
     for a in AXLES:
         if (z - a) ** 2 + (y - R) ** 2 < ARCH ** 2:
@@ -271,15 +306,12 @@ def body_black(x, y, z, n):
     ax = abs(x)
     if y < ybot(z) + 0.03:
         return True  # underbody
-    if z < ZR + 0.25 and y < 0.43 and n[2] < -0.3:
+    if z < ZR + 0.25 and y < YB + 0.23 and n[2] < -0.3:
         return True  # diffuser
+
     return False
 
 
-body = Mesh()
-heads = Mesh()
-tails = Mesh()
-glass = Mesh()
 
 
 def orient(pts, centre):
@@ -297,63 +329,9 @@ def face_normal(p):
     return n.normalized() if n.length > 1e-9 else Vector((0, 0, 0))
 
 
-for side in (1, -1):
-    for i in range(len(ZS) - 1):
-        za, zb = ZS[i], ZS[i + 1]
-        for j in range(NS - 1):
-            # skip the top under the cabin
-            zc = (za + zb) / 2
-            if j >= 22 and ZR0 + 0.01 < zc < ZW0 - 0.01:
-                continue
-            pts, moved = [], []
-            for (z, (x, y)) in ((za, GRID[i][j]), (zb, GRID[i + 1][j]), (zb, GRID[i + 1][j + 1]), (za, GRID[i][j + 1])):
-                (z2, x2, y2), m = snap_arch(z, x, y)
-                pts.append((side * x2, y2, z2))
-                moved.append(m)
-            if all(moved):
-                continue
-            pts = orient(pts, (0.0, 0.62, max(-1.7, min(1.7, (za + zb) / 2))))
-            cx = sum(p[0] for p in pts) / 4
-            cy = sum(p[1] for p in pts) / 4
-            cz = sum(p[2] for p in pts) / 4
-            n = face_normal(pts)
-            body.quad(*pts, BLACK if body_black(cx, cy, cz, n) else PAINT)
-
-# the wheel wells: a dark liner round the top of each arch
-for a in AXLES:
-    for side in (1, -1):
-        N = 28
-        for k in range(N):
-            t0 = math.radians(-12 + 204 * k / N)
-            t1 = math.radians(-12 + 204 * (k + 1) / N)
-            p0 = (a + ARCH * math.cos(t0), R + ARCH * math.sin(t0))
-            p1 = (a + ARCH * math.cos(t1), R + ARCH * math.sin(t1))
-            xo = half_w(a) * 0.995
-            xi = xo - 0.34
-            q = [(side * xo, p0[1], p0[0]), (side * xo, p1[1], p1[0]), (side * xi, p1[1], p1[0]), (side * xi, p0[1], p0[0])]
-            # facing down and out of the arch, toward the wheel
-            q = orient(q, (side * (xo - 0.17), R + ARCH * 3, a))
-            body.quad(*q, BLACK)
-
-# the inner wall of each wheel well, closing the arch off from the body's inside
-for a in AXLES:
-    for side in (1, -1):
-        xi = side * (half_w(a) * 0.995 - 0.34)
-        N = 28
-        for k in range(N):
-            t0 = math.radians(-12 + 204 * k / N)
-            t1 = math.radians(-12 + 204 * (k + 1) / N)
-            p0 = (a + ARCH * math.cos(t0), R + ARCH * math.sin(t0))
-            p1 = (a + ARCH * math.cos(t1), R + ARCH * math.sin(t1))
-            q = [(xi, R - 0.02, a), (xi, R - 0.02, a), (xi, p1[1], p1[0]), (xi, p0[1], p0[0])]
-            q = [(xi, max(0.1, R - ARCH * 0.2), a), (xi, max(0.1, R - ARCH * 0.2), a + 0.0001), (xi, p1[1], p1[0]), (xi, p0[1], p0[0])]
-            q = orient(q, (xi - side, R, a))
-            body.quad(*q, BLACK)
-
-
 def surf_x(z, y):
     """x of the body's side surface at station z and height y (0 if y is above or below the side)"""
-    sec = section(z)[3:19]
+    sec = section(z)[3:]
     for (x0, y0), (x1, y1) in zip(sec, sec[1:]):
         if y0 <= y <= y1 and y1 > y0:
             return x0 + (x1 - x0) * (y - y0) / (y1 - y0)
@@ -362,7 +340,7 @@ def surf_x(z, y):
 
 def end_z(x, y, front):
     """the z where the nose (or tail) surface passes through (x, y): bisection toward the end"""
-    lo, hi = (ZF - 0.7, ZF) if front else (ZR + 0.7, ZR)
+    lo, hi = (ZF - 0.32, ZF) if front else (ZR + 0.32, ZR)
     if surf_x(lo, y) < x:
         return lo
     for _ in range(40):
@@ -383,8 +361,8 @@ def end_panel(mesh, pts_fn, nu, nv, col, front, off, mirror=True):
                 q = []
                 for (u, v) in ((i / nu, j / nv), ((i + 1) / nu, j / nv), ((i + 1) / nu, (j + 1) / nv), (i / nu, (j + 1) / nv)):
                     x, y = pts_fn(u, v)
-                    # never past the side: wrap round the corner as far as 0.7 m back, no further
-                    lim = surf_x(ZF - 0.7 if front else ZR + 0.7, y) * 0.985
+                    # never past the side: round the corner as far as 0.3 m back, no further
+                    lim = surf_x(ZF - 0.3 if front else ZR + 0.3, y) * 0.975
                     x = max(-lim, min(lim, x))
                     z = end_z(abs(x), y, front)
                     # out along the surface's rough normal: forward at the middle, sideways at the corner
@@ -396,109 +374,227 @@ def end_panel(mesh, pts_fn, nu, nv, col, front, off, mirror=True):
                 mesh.quad(*q, col)
 
 
-trimE = Mesh()
-# lower grille: a wide trapezoid, its corners rounded off
-end_panel(trimE, lambda u, v: (0.5 * (u * 2 - 1) * (0.92 + 0.08 * v), 0.375 + 0.15 * v), 24, 4, BLACK, True, 0.003, mirror=False)
-# the slim upper grille between the lamps
-end_panel(trimE, lambda u, v: (0.37 * (u * 2 - 1), 0.612 + 0.04 * v), 18, 2, BLACK, True, 0.003, mirror=False)
-# corner intakes, slanted
-end_panel(trimE, lambda u, v: (0.6 + 0.18 * u + 0.03 * v, 0.39 + 0.09 * v - 0.02 * u), 6, 3, BLACK, True, 0.003)
-# headlamps: swept, narrow at the middle, taller at the corner; a black bezel just larger behind each
-lamp = lambda u, v, e=0.0: (0.38 - e + (0.5 + 2 * e) * u, (0.66 + 0.012 * u - e) + ((0.075 + 0.03 * u + 2 * e) * v))
-end_panel(trimE, lambda u, v: lamp(u, v, 0.012), 14, 3, GLOSSBLK, True, 0.002)
-end_panel(heads, lambda u, v: lamp(u, v), 14, 3, (1.0, 0.97, 0.9), True, 0.0045)
-# fog lamps in the intakes
-end_panel(heads, lambda u, v: (0.66 + 0.08 * u, 0.415 + 0.03 * v), 4, 2, (0.95, 0.95, 0.92), True, 0.006)
-# tail lamps round the rear corners and a light bar between them
-YT = ytop(ZR + 0.1)
-tl = lambda u, v, e=0.0: (0.36 - e + (0.54 + 2 * e) * u, YT - 0.15 - e + (0.1 + 0.02 * u + 2 * e) * v)
-end_panel(trimE, lambda u, v: tl(u, v, 0.01), 16, 3, GLOSSBLK, False, 0.002)
-end_panel(tails, lambda u, v: tl(u, v), 16, 3, (0.8, 0.03, 0.02), False, 0.0045)
-end_panel(tails, lambda u, v: (0.36 * (u * 2 - 1), YT - 0.09 + 0.018 * v), 16, 1, (0.8, 0.03, 0.02), False, 0.004, mirror=False)
-# the diffuser's fins and the reflectors low on the bumper corners
-end_panel(tails, lambda u, v: (0.62 + 0.14 * u, 0.48 + 0.025 * v), 4, 1, (0.7, 0.04, 0.03), False, 0.004)
 
-# ---------------------------------------------------------------- the cabin
-GZ = sorted(set([ZR0, ZW0, WS['z0'], WS['z1'], RW['z0'], RW['z1'], BPIL[0], BPIL[1]]
-               + [d[k] for d in SIDE for k in ('z0', 'z1')]
-               + [d[k] + e for d in SIDE for k, e in (('z0', -SEAL), ('z1', SEAL))]
-               + [WS['z0'] - SEAL, WS['z1'] + SEAL, RW['z0'] - SEAL, RW['z1'] + SEAL]
-               + [ZR0 + (ZW0 - ZR0) * k / 70 for k in range(71)]))
-GZ = [z for z in GZ if ZR0 <= z <= ZW0]
-S0 = sorted(set([0.0, 0.03, 0.02, 0.07, 0.9, 0.95, 0.96, 1.0] + [0.07 + 0.83 * k / 8 for k in range(9)]))
-S1 = sorted(set([0.0, 0.04, 0.05, 0.08, 0.09, 0.13, 0.2, 0.3, 0.42, 0.56, 0.7, 0.85, 1.0]))
+def make_car(cid):
+    use(cid)
+    global ZS, GRID, NS, body, heads, tails, glass
+    ZS = stations()
+    GRID = [section(z) for z in ZS]
+    NS = len(GRID[0])
+    body, heads, tails, glass = Mesh(), Mesh(), Mesh(), Mesh()
+    # ---------------------------------------------------------------- lower body grid
 
-for side in (1, -1):
-    for part, SG in ((0, S0), (1, S1)):
-        for i in range(len(GZ) - 1):
-            za, zb = GZ[i], GZ[i + 1]
-            for j in range(len(SG) - 1):
-                sa, sb = SG[j], SG[j + 1]
-                cls = cabin_class((za + zb) / 2, part, (sa + sb) / 2)
-                P = lambda z, s: (lambda xy: (side * xy[0], xy[1], z))(gh_point(z, part, s))
-                pts = [P(za, sa), P(zb, sa), P(zb, sb), P(za, sb)]
-                if face_normal(pts).length < 0.5:
+
+    for side in (1, -1):
+        for i in range(len(ZS) - 1):
+            za, zb = ZS[i], ZS[i + 1]
+            for j in range(NS - 1):
+                # skip the top under the cabin
+                zc = (za + zb) / 2
+                if j >= 22 and ZR0 + 0.01 < zc < ZW0 - 0.01:
                     continue
-                pts = orient(pts, (0.0, 0.9, max(-0.75, min(0.0, (za + zb) / 2))))
-                if cls == 'glass':
-                    n = face_normal(pts)
-                    off = [(p[0] + n[0] * 0.003, p[1] + n[1] * 0.003, p[2] + n[2] * 0.003) for p in pts]
-                    glass.quad(*off, (0.1, 0.115, 0.125))
+                pts, moved = [], []
+                for (z, (x, y)) in ((za, GRID[i][j]), (zb, GRID[i + 1][j]), (zb, GRID[i + 1][j + 1]), (za, GRID[i][j + 1])):
+                    (z2, x2, y2), m = snap_arch(z, x, y)
+                    pts.append((side * x2, y2, z2))
+                    moved.append(m)
+                if all(moved):
                     continue
-                body.quad(*pts, {'seal': BLACK, 'bpillar': GLOSSBLK, 'paint': PAINT}[cls])
+                pts = orient(pts, (0.0, 0.62, max(-1.7, min(1.7, (za + zb) / 2))))
+                cx = sum(p[0] for p in pts) / 4
+                cy = sum(p[1] for p in pts) / 4
+                cz = sum(p[2] for p in pts) / 4
+                n = face_normal(pts)
+                body.quad(*pts, BLACK if body_black(cx, cy, cz, n) else PAINT)
 
-bodyO = body.make('bodyloft')
-K.parts.append(bodyO)
-# mirrors: a painted cap on a black arm at the front of each door
-zm = 0.4
-for s in (-1, 1):
-    xm = half_w(zm) * 0.86 + 0.13
-    K.soft((0.2, 0.12, 0.1), (s * xm, ytop(zm) + 0.12, zm - 0.02), PAINT, bev=0.4, lv=2, taper=(0.85, 0.9))
-    K.box((0.12, 0.03, 0.06), (s * (xm - 0.1), ytop(zm) + 0.08, zm), BLACK, bevel=0.01)
-# a shark-fin aerial
-K.soft((0.06, 0.06, 0.2), (0, YROOF + 0.02, ZRR + 0.08), PAINT, bev=0.45, lv=2, taper=(0.4, 0.3))
-for o in K.parts:
-    if o is not bodyO:
-        K.smooth(o, 40)
-bodyFinal = K.build('body')
+    # the wheel wells: a dark liner round the top of each arch
+    for a in AXLES:
+        for side in (1, -1):
+            N = 28
+            for k in range(N):
+                t0 = math.radians(-12 + 204 * k / N)
+                t1 = math.radians(-12 + 204 * (k + 1) / N)
+                p0 = (a + ARCH * math.cos(t0), R + ARCH * math.sin(t0))
+                p1 = (a + ARCH * math.cos(t1), R + ARCH * math.sin(t1))
+                xo = half_w(a) * 0.995
+                xi = xo - 0.34
+                q = [(side * xo, p0[1], p0[0]), (side * xo, p1[1], p1[0]), (side * xi, p1[1], p1[0]), (side * xi, p0[1], p0[0])]
+                # facing down and out of the arch, toward the wheel
+                q = orient(q, (side * (xo - 0.17), R + ARCH * 3, a))
+                body.quad(*q, BLACK)
 
-# ---------------------------------------------------------------- trim: separate parts in their own colours
-CHROME, PLATE, INK = (0.62, 0.63, 0.65), (0.86, 0.86, 0.84), (0.08, 0.12, 0.3)
-for s in (-1, 1):
-    # door handles, flush, in a chrome strip
-    for zh in (0.05, -0.68):
-        x = half_w(zh) * 0.998 + 0.004
-        K.box((0.012, 0.025, 0.17), (s * x, ytop(zh) - 0.2, zh), CHROME, bevel=0.006)
-    # the chrome strip along the bottom of the side windows
-    pts = []
-    for k in range(13):
-        z = 0.36 + (-1.05 - 0.36) * k / 12
-        x, y = gh_point(z, 0, 0.0)
-        pts.append((s * (x + 0.006), y + 0.008, z))
-    K.path(pts, 0.007, CHROME, sides=6)
-# number plates, front and back, with a band of dark lettering
-for zp, yp, sgn in ((ZF + 0.004, 0.47, 1), (ZR - 0.004, 0.62, -1)):
-    K.box((0.52, 0.11, 0.008), (0, yp, zp + sgn * 0.006), PLATE, bevel=0.004)
-    K.box((0.4, 0.05, 0.004), (0, yp - 0.005, zp + sgn * 0.011), INK, bevel=0.0)
-# wipers lying at the base of the windscreen
-for xw in (-0.35, 0.25):
-    z0 = ZW0 - 0.06
-    K.path([(xw, ytop(z0) + 0.03, z0), (xw + 0.55, ytop(z0) + 0.06, z0 - 0.06)], 0.008, BLACK, sides=5)
-# badges
-K.cyl(0.04, 0.04, 0.01, (0, 0.63, ZF - 0.005), CHROME, seg=16, axis='z')
-K.cyl(0.035, 0.035, 0.01, (0, ytop(ZR + 0.02) - 0.06, ZR + 0.003), CHROME, seg=16, axis='z')
-trimEO = trimE.make('trimend', 50)
-K.parts.append(trimEO)
-trim = K.build('trim')
+    # the inner wall of each wheel well, closing the arch off from the body's inside
+    for a in AXLES:
+        for side in (1, -1):
+            xi = side * (half_w(a) * 0.995 - 0.34)
+            N = 28
+            for k in range(N):
+                t0 = math.radians(-12 + 204 * k / N)
+                t1 = math.radians(-12 + 204 * (k + 1) / N)
+                p0 = (a + ARCH * math.cos(t0), R + ARCH * math.sin(t0))
+                p1 = (a + ARCH * math.cos(t1), R + ARCH * math.sin(t1))
+                q = [(xi, R - 0.02, a), (xi, R - 0.02, a), (xi, p1[1], p1[0]), (xi, p0[1], p0[0])]
+                q = [(xi, max(0.1, R - ARCH * 0.2), a), (xi, max(0.1, R - ARCH * 0.2), a + 0.0001), (xi, p1[1], p1[0]), (xi, p0[1], p0[0])]
+                q = orient(q, (xi - side, R, a))
+                body.quad(*q, BLACK)
 
-gO = glass.make('car_sedan_glass', 60)
-hO = heads.make('car_sedan_heads', 60)
-tO = tails.make('car_sedan_tails', 60)
 
-for o in [bodyFinal, trim, gO, hO, tO]:
-    o.data.calc_loop_triangles()
-    print('tris', o.name, len(o.data.loop_triangles))
+    trimE = Mesh()
+    # lower grille: a wide trapezoid, its corners rounded off
+    gw, gy, gh = GRILLE
+    end_panel(trimE, lambda u, v: (gw * (u * 2 - 1) * (0.92 + 0.08 * v), gy + gh * v), 24, 4, BLACK, True, 0.003, mirror=False)
+    # the slim upper grille between the lamps
+    uw, uy, uh = UPPER
+    end_panel(trimE, lambda u, v: (uw * (u * 2 - 1), uy + uh * v), 18, max(2, int(uh / 0.02)), BLACK, True, 0.003, mirror=False)
+    # corner intakes, slanted
+    ix, iy = INTAKE
+    end_panel(trimE, lambda u, v: (ix + 0.18 * u + 0.03 * v, iy + 0.09 * v - 0.02 * u), 6, 3, BLACK, True, 0.003)
+    # headlamps: swept, narrow at the middle, taller at the corner; a black bezel just larger behind each
+    hx, hwid, hy, hh = HEAD
+    lamp = lambda u, v, e=0.0: (hx - e + (hwid + 2 * e) * u, (hy + 0.012 * u - e) + ((hh + 0.03 * u + 2 * e) * v))
+    end_panel(trimE, lambda u, v: lamp(u, v, 0.012), 14, 3, GLOSSBLK, True, 0.002)
+    end_panel(heads, lambda u, v: lamp(u, v), 14, 3, (1.0, 0.97, 0.9), True, 0.0045)
+    # fog lamps in the intakes
+    end_panel(heads, lambda u, v: (ix + 0.06 + 0.08 * u, iy + 0.025 + 0.03 * v), 4, 2, (0.95, 0.95, 0.92), True, 0.006)
+    # tail lamps round the rear corners and a light bar between them
+    YT = ytop(ZR + 0.1)
+    tx, twid, tdrop, th = TAIL
+    tl = lambda u, v, e=0.0: (tx - e + (twid + 2 * e) * u, YT - tdrop - e + (th + 0.02 * u + 2 * e) * v)
+    end_panel(trimE, lambda u, v: tl(u, v, 0.01), 16, 3, GLOSSBLK, False, 0.002)
+    end_panel(tails, lambda u, v: tl(u, v), 16, 3, (0.8, 0.03, 0.02), False, 0.0045)
+    if BAR:
+        end_panel(tails, lambda u, v: (tx * (u * 2 - 1), YT - tdrop + th * 0.6 + 0.018 * v), 16, 1, (0.8, 0.03, 0.02), False, 0.004, mirror=False)
+    # the diffuser's fins and the reflectors low on the bumper corners
+    end_panel(tails, lambda u, v: (HW * 0.68 + 0.14 * u, YB + 0.28 + 0.025 * v), 4, 1, (0.7, 0.04, 0.03), False, 0.004)
+
+    # ---------------------------------------------------------------- the cabin
+    GZ = sorted(set([ZR0, ZW0, WS['z0'], WS['z1'], RW['z0'], RW['z1']] + [z for pl in PILLARS for z in pl]
+                   + [d[k] for d in SIDE for k in ('z0', 'z1')]
+                   + [d[k] + e for d in SIDE for k, e in (('z0', -SEAL), ('z1', SEAL))]
+                   + [WS['z0'] - SEAL, WS['z1'] + SEAL, RW['z0'] - SEAL, RW['z1'] + SEAL]
+                   + [ZR0 + (ZW0 - ZR0) * k / 70 for k in range(71)]))
+    GZ = [z for z in GZ if ZR0 <= z <= ZW0]
+    S0 = sorted(set([0.0, 0.03, 0.02, 0.07, 0.9, 0.95, 0.96, 1.0] + [0.07 + 0.83 * k / 8 for k in range(9)]))
+    S1 = sorted(set([0.0, 0.04, 0.05, 0.08, 0.09, 0.13, 0.2, 0.3, 0.42, 0.56, 0.7, 0.85, 1.0]))
+
+    for side in (1, -1):
+        for part, SG in ((0, S0), (1, S1)):
+            for i in range(len(GZ) - 1):
+                za, zb = GZ[i], GZ[i + 1]
+                for j in range(len(SG) - 1):
+                    sa, sb = SG[j], SG[j + 1]
+                    cls = cabin_class((za + zb) / 2, part, (sa + sb) / 2)
+                    P = lambda z, s: (lambda xy: (side * xy[0], xy[1], z))(gh_point(z, part, s))
+                    pts = [P(za, sa), P(zb, sa), P(zb, sb), P(za, sb)]
+                    if face_normal(pts).length < 0.5:
+                        continue
+                    pts = orient(pts, (0.0, 0.9, max(-0.75, min(0.0, (za + zb) / 2))))
+                    if cls == 'glass':
+                        n = face_normal(pts)
+                        off = [(p[0] + n[0] * 0.003, p[1] + n[1] * 0.003, p[2] + n[2] * 0.003) for p in pts]
+                        glass.quad(*off, (0.1, 0.115, 0.125))
+                        continue
+                    body.quad(*pts, {'seal': BLACK, 'bpillar': GLOSSBLK, 'paint': PAINT}[cls])
+
+    bodyO = body.make('bodyloft')
+    K.parts.append(bodyO)
+    # mirrors: a painted cap on a black arm at the front of each door
+    zm = MIRROR
+    for s in (-1, 1):
+        xm = half_w(zm) * 0.86 + 0.13
+        K.soft((0.2, 0.12, 0.1), (s * xm, ytop(zm) + 0.12, zm - 0.02), PAINT, bev=0.4, lv=2, taper=(0.85, 0.9))
+        K.box((0.12, 0.03, 0.06), (s * (xm - 0.1), ytop(zm) + 0.08, zm), BLACK, bevel=0.01)
+    # a shark-fin aerial
+    K.soft((0.06, 0.06, 0.2), (0, ycen(FIN) + 0.03, FIN), PAINT, bev=0.45, lv=2, taper=(0.4, 0.3))
+    for o in K.parts:
+        if o is not bodyO:
+            K.smooth(o, 40)
+    bodyFinal = K.build('body')
+
+    # ---------------------------------------------------------------- trim: separate parts in their own colours
+    CHROME, PLATE, INK = (0.62, 0.63, 0.65), (0.86, 0.86, 0.84), (0.08, 0.12, 0.3)
+    for s in (-1, 1):
+        # door handles, flush, in a chrome strip
+        for zh in HANDLES:
+            x = half_w(zh) * 0.998 + 0.004
+            K.box((0.012, 0.025, 0.17), (s * x, ytop(zh) - 0.2, zh), CHROME, bevel=0.006)
+        # the chrome strip along the bottom of the side windows
+        pts = []
+        for k in range(13):
+            z = BELT[0] + (BELT[1] - BELT[0]) * k / 12
+            x, y = gh_point(z, 0, 0.0)
+            pts.append((s * (x + 0.006), y + 0.008, z))
+        K.path(pts, 0.007, CHROME, sides=6)
+    # number plates, front and back, with a band of dark lettering
+    for zp, yp, sgn in ((ZF + 0.004, PLATES[0], 1), (ZR - 0.004, PLATES[1], -1)):
+        K.box((0.52, 0.11, 0.008), (0, yp, zp + sgn * 0.006), PLATE, bevel=0.004)
+        K.box((0.4, 0.05, 0.004), (0, yp - 0.005, zp + sgn * 0.011), INK, bevel=0.0)
+    # wipers lying at the base of the windscreen
+    for xw in (-0.35, 0.25):
+        z0 = ZW0 - 0.06
+        K.path([(xw, ytop(z0) + 0.03, z0), (xw + 0.55, ytop(z0) + 0.06, z0 - 0.06)], 0.008, BLACK, sides=5)
+    # roof rails on low feet
+    if SPECS[CID].get('RAILS'):
+        for sd in (-1, 1):
+            rp = []
+            for k in range(9):
+                z = ZWR - 0.05 + (ZRR + 0.08 - (ZWR - 0.05)) * k / 8
+                x, y = gh_point(z, 1, 0.22)
+                rp.append((sd * x, y + 0.055, z))
+            K.path(rp, 0.016, (0.12, 0.12, 0.13), sides=6)
+            for z in (ZWR - 0.05, (ZWR + ZRR) / 2, ZRR + 0.08):
+                x, y = gh_point(z, 1, 0.22)
+                K.box((0.04, 0.06, 0.08), (sd * x, y + 0.025, z), (0.12, 0.12, 0.13), bevel=0.01)
+    # unpainted plastic cladding: a band round each arch and a strip along the sill between them, laid
+    # on the side surface (as faces of the body grid it came out in stair-steps)
+    if SPECS[CID].get('CLAD'):
+        clad = Mesh()
+        CL = (0.05, 0.05, 0.055)
+        for sd in (1, -1):
+            for a in AXLES:
+                N = 30
+                for k in range(N):
+                    t0, t1 = math.radians(-8 + 196 * k / N), math.radians(-8 + 196 * (k + 1) / N)
+                    q = []
+                    for t, r in ((t0, ARCH - 0.002), (t1, ARCH - 0.002), (t1, ARCH + 0.075), (t0, ARCH + 0.075)):
+                        z, y = a + r * math.cos(t), R + r * math.sin(t)
+                        q.append((sd * (surf_x(z, y) + 0.006), y, z))
+                    clad.quad(*orient(q, (0.0, R, a)), CL)
+            z0, z1 = AXLES[1] + ARCH + 0.02, AXLES[0] - ARCH - 0.02
+            N = 24
+            for k in range(N):
+                za, zb = z0 + (z1 - z0) * k / N, z0 + (z1 - z0) * (k + 1) / N
+                q = []
+                for z, dy in ((za, 0.035), (zb, 0.035), (zb, 0.17), (za, 0.17)):
+                    y = ybot(z) + dy
+                    q.append((sd * (surf_x(z, y) + 0.006), y, z))
+                clad.quad(*orient(q, (0.0, 0.6, (za + zb) / 2)), CL)
+        K.parts.append(clad.make('clad', 40))
+    # badges
+    K.cyl(0.04, 0.04, 0.01, (0, uy + uh / 2, ZF - 0.005), CHROME, seg=16, axis='z')
+    K.cyl(0.035, 0.035, 0.01, (0, ytop(ZR + 0.02) - 0.06, ZR + 0.003), CHROME, seg=16, axis='z')
+    trimEO = trimE.make('trimend', 50)
+    K.parts.append(trimEO)
+    trim = K.build('trim')
+
+    gO = glass.make(K.PREFIX + 'glass', 60)
+    hO = heads.make(K.PREFIX + 'heads', 60)
+    tO = tails.make(K.PREFIX + 'tails', 60)
+    for o in [bodyFinal, trim, gO, hO, tO]:
+        o.data.calc_loop_triangles()
+        print('tris', o.name, len(o.data.loop_triangles))
+    return [bodyFinal, trim, gO, hO, tO]
+
+
+made = {cid: make_car(cid) for cid in IDS}
 if PREV:
-    K.render_preview(PREV, 'sedan_hd', [], [('fq', (4.2, -5.2, 1.6), (0, 0, 0.6)), ('rq', (-4.0, 5.0, 1.8), (0, 0, 0.6)), ('side', (6.5, 0.0, 1.0), (0, 0, 0.7))])
+    # each car alone in its preview
+    for cid, objs in made.items():
+        for o2 in bpy.data.objects:
+            if o2.type == 'MESH':
+                o2.hide_render = o2 not in objs
+        K.render_preview(PREV, cid + '_hd', [], [('fq', (4.4, -5.4, 1.8), (0, 0, 0.7)), ('rq', (-4.2, 5.2, 2.0), (0, 0, 0.7)), ('side', (7.0, 0.0, 1.1), (0, 0, 0.8))])
+    for o2 in bpy.data.objects:
+        o2.hide_render = False
 K.export(OUT)
 print('exported', OUT)
