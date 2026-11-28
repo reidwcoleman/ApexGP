@@ -815,6 +815,72 @@ function buildPaddock(p: PitPlan, ts: TrackSpace, atlas: PrintAtlas, o: Building
       }
     }
   });
+  // the rest of the slab (2026-11-28: from the heli and the aerials the F1 teams' block sat in the middle
+  // of hundreds of metres of bare asphalt; a real paddock is packed to its fences): the support
+  // series' paddock either side — transporters parked in pairs, an awning stretched between each
+  // pair, a few tyre racks and a scooter or two — and the staff car park at the back
+  {
+    const hsh = (x: number) => {
+      const v = Math.sin(x * 127.1 + 311.7) * 43758.5453;
+      return v - Math.floor(v);
+    };
+    const blockA = p.mid + (0 - 4.5) * 28 - 14, blockB = p.mid + (TEAMS.length - 1 - 4.5) * 28 + 14;
+    const LIV = [0xf2f2f0, 0x14161a, 0x1d2f5e, 0xb3201f, 0xc4c8cc, 0xe0661c, 0x1f6b3d, 0x2a2c30, 0x0f4c8a, 0xf2f2f0];
+    const pairW = 13.5;
+    // (the slab runs from 30 m past the lane's ends, beyond the building's ends too: ground.ts padA/padB)
+    const padA = p.sStart + 36, padB = p.sEnd - 36;
+    for (let s = padA; s + pairW < padB; s += pairW + 2.5) {
+      if (s + pairW > blockA - 4 && s < blockB + 4) continue;
+      const h = hsh(s);
+      if (trucks && h < 0.86) {
+        const col = new THREE.Color(LIV[Math.floor(hsh(s + 7.3) * LIV.length)]);
+        for (const ds of [1.3, pairW - 1.3]) {
+          const st = s + ds;
+          // trailer (13.6 m), the cab toward the paddock street, its wheels
+          solid.color(col).mat(0.35, 0.35, 0, 1);
+          ts.box(solid, st - 1.27, st + 1.27, 66.4, 80.0, 1.0, 4.0, 63);
+          ts.box(solid, st - 1.25, st + 1.25, 63.8, 66.2, 0.7, 3.5, 63);
+          solid.color(0x101215).mat(0.15, 0.6, 0, 1);
+          ts.box(solid, st - 1.2, st + 1.2, 63.75, 64.1, 2.0, 3.2, 16);
+          solid.color(0x151618).mat(0.9, 0, 0, 1);
+          for (const l of [65.0, 74.3, 75.7, 77.1]) {
+            fr.at(ts, st, l, 0.5);
+            fr.cyl(solid, 0, 0, 0, 'x', 0.5, 2.5, 10, true);
+          }
+        }
+        // the awning between the pair: a pale membrane on its legs, the team's floor under it
+        detail.color(0xe9eaea).mat(0.85, 0, 0, 1);
+        ts.box(detail, s + 2.6, s + pairW - 2.6, 67.0, 79.5, 3.85, 3.95, 63);
+        detail.color(0x8d9095).mat(0.4, 0.7, 0, 1);
+        for (const ss of [s + 2.8, s + pairW - 2.8]) for (const l of [67.2, 79.3]) ts.box(detail, ss - 0.05, ss + 0.05, l - 0.05, l + 0.05, 0, 3.85, 1 | 2 | 16 | 32);
+        detail.color(col.clone().multiplyScalar(0.35).add(new THREE.Color(0x2a2c2f))).mat(0.8, 0, 0, 1);
+        ts.box(detail, s + 2.7, s + pairW - 2.7, 67.1, 79.4, 0.0, 0.06, 8);
+        // tyre racks and a couple of people-sized crates in the awning
+        solid.color(0x161719).mat(0.9, 0, 0, 1);
+        if (h > 0.25) for (let k = 0; k < 3; k++) ts.box(solid, s + 3.4 + k * 2.4, s + 4.6 + k * 2.4, 76.6, 78.8, 0.0, 1.5, 63);
+        detail.color(0x3b3f45).mat(0.6, 0.2, 0, 1);
+        ts.box(detail, s + pairW - 4.6, s + pairW - 3.4, 70, 71.2, 0, 0.9, 63);
+      } else {
+        // a hospitality tent instead: a white marquee with a pitched roof line
+        detail.color(0xf1f1ee).mat(0.85, 0, 0, 1);
+        ts.box(detail, s + 0.5, s + pairW - 0.5, 64, 78, 0, 3.0, 63);
+        ts.box(detail, s + 0.3, s + pairW - 0.3, 63.8, 78.2, 3.0, 3.6, 63);
+      }
+    }
+    // the staff car park behind, two rows facing each other, a few gaps
+    if (room >= 124) {
+      const CAR = [0x1b1c1f, 0xd8d9db, 0x7a7e84, 0x23314f, 0x5a1716, 0xb9bcc0, 0x2e3032, 0xeeeeec];
+      for (let s = padA; s < padB; s += 2.7) {
+        for (const [l0c, l1c] of [[104.2, 108.8], [110.6, 115.2], [117.0, 121.6]] as [number, number][]) {
+          const h = hsh(s * 1.7 + l0c);
+          if (h < 0.2) continue;
+          solid.color(CAR[Math.floor(hsh(s + l0c * 3.1) * CAR.length)]).mat(0.3, 0.45, 0, 1);
+          ts.box(solid, s - 0.9, s + 0.9, l0c, l1c, 0.3, 0.95, 63 & ~4);
+          ts.box(solid, s - 0.82, s + 0.82, l0c + 1.2, l1c - 1.0, 0.95, 1.42, 63 & ~4);
+        }
+      }
+    }
+  }
   // lamp posts along the paddock street
   for (let s = p.bldgS0 + 10; s < p.bldgS1; s += 32) {
     fr.at(ts, s, 54, 0);
