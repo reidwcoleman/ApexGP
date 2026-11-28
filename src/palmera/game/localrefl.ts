@@ -1,0 +1,62 @@
+// What the cars' paint and glass reflect: the street round the player, not just the sky photo. A small
+// cube capture (128 px faces, HDR) taken from just above the player with the player's own car hidden.
+// Each face still draws most of the city (a million triangles - the merged chunks don't cull by
+// distance), so it's spread thin: one face every third frame while the player moves (a fresh set about
+// every 0.3 s), and while they stand still only a refresh every 3 s. Close by, a car's flanks now
+// mirror the buildings, palms, kerbs and other cars actually beside it, the horizon line and the lit
+// shop windows at night, which is most of what makes paint read as glossy.
+import * as THREE from 'three';
+
+export class LocalReflection {
+  readonly rt: THREE.WebGLCubeRenderTarget;
+  private cam: THREE.CubeCamera;
+  private face = 0;
+  private tick = 0;
+  private setAt = new THREE.Vector3(1e9, 0, 0);
+  private idle = 0;
+  ready = false;
+
+  constructor(size = 128) {
+    this.rt = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
+    this.cam = new THREE.CubeCamera(0.4, 140, this.rt);
+  }
+
+  /** render the next face of the capture; `hide` are objects to leave out of it (the player's car) */
+  update(renderer: THREE.WebGLRenderer, scene: THREE.Scene, at: THREE.Vector3, hide: THREE.Object3D | null, dt = 1 / 60) {
+    if (this.face === 0) {
+      // between sets: wait while nothing has moved (a refresh every 3 s for the light and traffic)
+      const still = this.ready && at.distanceToSquared(this.setAt) < 0.25;
+      this.idle = still ? this.idle + dt : 0;
+      if (still && this.idle < 3) return;
+      this.idle = 0;
+    }
+    if (++this.tick % 3) return;
+    const cam = this.cam;
+    if (cam.coordinateSystem !== renderer.coordinateSystem) {
+      cam.coordinateSystem = renderer.coordinateSystem;
+      cam.updateCoordinateSystem();
+    }
+    // a new set starts where the player is now
+    if (this.face === 0) {
+      cam.position.copy(at);
+      cam.updateMatrixWorld(true);
+      this.setAt.copy(at);
+    }
+    const faces = cam.children as THREE.PerspectiveCamera[];
+    const prev = renderer.getRenderTarget();
+    const autoShadow = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    const wasVisible = hide ? hide.visible : false;
+    if (hide) hide.visible = false;
+    renderer.setRenderTarget(this.rt, this.face);
+    renderer.render(scene, faces[this.face]);
+    renderer.setRenderTarget(prev);
+    if (hide) hide.visible = wasVisible;
+    renderer.shadowMap.autoUpdate = autoShadow;
+    this.face = (this.face + 1) % 6;
+    if (this.face === 0) {
+      this.rt.texture.needsPMREMUpdate = true;
+      this.ready = true;
+    }
+  }
+}

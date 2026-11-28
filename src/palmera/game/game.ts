@@ -43,6 +43,7 @@ import { Parts } from './parts';
 import { Garages } from './garage';
 import { Properties } from './properties';
 import { Delivery } from './delivery';
+import { LocalReflection } from './localrefl';
 import { Fishing } from './fishing';
 import { CashVan } from './cashvan';
 import { Flamingos } from './flamingos';
@@ -101,6 +102,8 @@ export class Game {
   elapsed = 0;
   cameraKick = 0;
   focus = new THREE.Vector3();
+  localRefl = new LocalReflection(128);
+  private reflAt = new THREE.Vector3();
   boat!: Vehicle;
   private frustum = new THREE.Frustum();
   private projView = new THREE.Matrix4();
@@ -1024,7 +1027,9 @@ export class Game {
       this.beamMat.color.setRGB(k, k * 0.95, k * 0.82);
     }
     setCarNight(night);
-    setCarEnv(this.sky.refl, this.scene.environmentIntensity);
+    // the local capture is already lit like the scene, so it goes in at its own brightness
+    if (this.localRefl.ready) setCarEnv(this.localRefl.rt.texture, 1);
+    else setCarEnv(this.sky.refl, this.scene.environmentIntensity);
     // the player's headlights
     const pv = this.player.vehicle;
     if (pv && night > 0.1 && !pv.isBoat && !pv.wrecked) {
@@ -1256,6 +1261,13 @@ export class Game {
   }
 
   private render() {
+    // the street round the player, for the cars' paint and glass to reflect (a face a frame)
+    {
+      const pv = this.player.vehicle;
+      this.reflAt.copy(this.focus);
+      this.reflAt.y = (pv ? pv.pos.y + 1.7 : this.player.pos.y + 2.3);
+      this.localRefl.update(this.renderer, this.scene, this.reflAt, pv ? pv.root : null);
+    }
     this.post.shafts.set(this.camera, this.sky.sunDir, this.sky.sunColor, this.sky.day, this.sky.sunset);
     Marker.fadeNear();
     // speed blur from about 50 mph, full by 110
