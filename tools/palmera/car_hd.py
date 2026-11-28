@@ -12,6 +12,8 @@ them like the other kit bodies. Vertex colours: white = paint, dark = trim.
   muscle  - a long-hooded two-door fastback with one long side window and a full-width tail bar
   super   - a mid-engined wedge: low nose, the cabin far forward, a long engine cover, a thin tail bar
   coupe   - a compact two-door GT with a fastback and a short tail
+  pickup  - a crew-cab pickup: tall square nose, a lined load bed behind the cab
+  van     - a high-roofed cargo van: short hood, a raked screen, the box flush with the body
   police / policeSuv - the cruiser (a long sedan) and the patrol SUV, with navy doors, a light bar
             and a push bar
 
@@ -119,6 +121,26 @@ SPECS = {
         HEAD=(0.38, 0.52, 0.66, 0.08), TAIL=(0.36, 0.56, 0.15, 0.1), BAR=False,
         GRILLE=(0.52, 0.38, 0.15), UPPER=(0.38, 0.6, 0.05), INTAKE=(0.62, 0.39), PLATES=(0.47, 0.63),
         MIRROR=0.48, HANDLES=(0.1, -0.75), BELT=(0.44, -1.12), FIN=-1.0, LIVERY=True, LIGHTBAR=True, PUSHBAR=True),
+    'pickup': dict(
+        L=5.9, HW=1.015, H=1.95, WB=3.68, R=0.42,
+        TOP=[(-2.95, 1.12), (-2.94, 1.17), (-2.9, 1.2), (-2.0, 1.21), (-1.0, 1.22), (-0.45, 1.22), (0.5, 1.22),
+             (1.25, 1.215), (1.8, 1.2), (2.3, 1.18), (2.7, 1.15), (2.88, 1.11), (2.94, 1.06), (2.95, 1.0)],
+        YB=0.38, RISE_F=0.22, RISE_R=0.2, FRONT_RND=(0.32, 5.0), REAR_RND=(0.14, 6.0),
+        CAB=(1.25, 0.58, -0.28, -0.42), YROOF=1.93, TUMBLE=0.07, RAKE=1.2, BACK=1.0,
+        SIDE=[(0.14, 1.06), (-0.34, 0.04)], PILLARS=[(0.04, 0.14)],
+        HEAD=(0.53, 0.42, 0.95, 0.11), TAIL=(0.88, 0.12, 0.5, 0.36), BAR=False,
+        GRILLE=(0.62, 0.55, 0.3), UPPER=(0.48, 0.92, 0.17), INTAKE=(0.74, 0.5), PLATES=(0.62, 0.74),
+        MIRROR=1.05, HANDLES=(0.62, -0.12), BELT=(1.1, -0.36), FIN=None, CLAD=True, BED=(-0.56, -2.86, 0.84)),
+    'van': dict(
+        L=5.4, HW=1.025, H=2.35, WB=3.13, R=0.37,
+        TOP=[(-2.7, 1.08), (-2.69, 1.12), (-2.66, 1.14), (-2.0, 1.15), (0.0, 1.15), (1.9, 1.15),
+             (2.2, 1.1), (2.45, 1.02), (2.6, 0.94), (2.67, 0.88), (2.7, 0.82)],
+        YB=0.3, RISE_F=0.2, RISE_R=0.15, FRONT_RND=(0.45, 3.2), REAR_RND=(0.12, 6.0),
+        CAB=(1.9, 1.12, -2.6, -2.68), YROOF=2.33, TUMBLE=0.04, RAKE=1.35, BACK=1.0, GH_W=0.95,
+        SIDE=[(0.62, 1.55)], PILLARS=[],
+        HEAD=(0.55, 0.4, 0.88, 0.1), TAIL=(0.88, 0.12, 0.46, 0.36), BAR=False,
+        GRILLE=(0.56, 0.48, 0.22), UPPER=(0.5, 0.76, 0.09), INTAKE=(0.72, 0.43), PLATES=(0.6, 0.62),
+        MIRROR=1.75, HANDLES=(1.05,), BELT=(1.85, 0.58), FIN=None),
 }
 
 
@@ -263,7 +285,7 @@ def gh_point(z, part, s):
     h = max(0.0, yc - yt)
     hf = min(1.0, h / max(1e-4, YROOF - yt))
     yre = yt + max(0.0, h - 0.05 * min(1.0, h / 0.2))
-    wb = half_w(z) * 0.86
+    wb = half_w(z) * SPECS[CID].get('GH_W', 0.86)
     wre = wb - TUMBLE * hf
     if part == 0:
         return (wb + (wre - wb) * s ** 1.12, yt + (yre - yt) * s)
@@ -455,6 +477,13 @@ def make_car(cid):
     GRID = [section(z) for z in ZS]
     NS = len(GRID[0])
     body, heads, tails, glass = Mesh(), Mesh(), Mesh(), Mesh()
+    # a pickup's load bed: the stations inside it, front (cab end) first
+    global BEDZ
+    BEDZ = None
+    if SPECS[cid].get('BED'):
+        b0, b1, _ = SPECS[cid]['BED']
+        inside = [z for z in ZS if b1 <= z <= b0]
+        BEDZ = (max(inside), min(inside))
     # ---------------------------------------------------------------- lower body grid
 
 
@@ -465,6 +494,8 @@ def make_car(cid):
                 # skip the top under the cabin
                 zc = (za + zb) / 2
                 if j >= 22 and ZR0 + 0.01 < zc < ZW0 - 0.01:
+                    continue
+                if BEDZ and j >= 22 and za >= BEDZ[1] - 1e-6 and zb <= BEDZ[0] + 1e-6:
                     continue
                 pts, moved = [], []
                 for (z, (x, y)) in ((za, GRID[i][j]), (zb, GRID[i + 1][j]), (zb, GRID[i + 1][j + 1]), (za, GRID[i][j + 1])):
@@ -479,6 +510,26 @@ def make_car(cid):
                 cz = sum(p[2] for p in pts) / 4
                 n = face_normal(pts)
                 body.quad(*pts, BLACK if body_black(cx, cy, cz, n) else PAINT)
+
+    # the load bed: a ribbed liner floor, the sides' inner walls and the cab's back and the tailgate inside
+    if BEDZ:
+        yfl = SPECS[cid]['BED'][2]
+        LINER = (0.08, 0.08, 0.085)
+        zin = [z for z in ZS if BEDZ[1] <= z <= BEDZ[0]]
+        xi = lambda z: half_w(z) * 0.86
+        for za, zb in zip(zin, zin[1:]):
+            for sd in (1, -1):
+                q = [(sd * xi(za), ytop(za), za), (sd * xi(zb), ytop(zb), zb), (sd * xi(zb), yfl, zb), (sd * xi(za), yfl, za)]
+                body.quad(*orient(q, (sd * 3.0, yfl, (za + zb) / 2)), LINER)
+            for k in range(8):
+                x0, x1 = -1 + 2 * k / 8, -1 + 2 * (k + 1) / 8
+                q = [(x0 * xi(za), yfl, za), (x1 * xi(za), yfl, za), (x1 * xi(zb), yfl, zb), (x0 * xi(zb), yfl, zb)]
+                body.quad(*orient(q, (0.0, -5.0, (za + zb) / 2)), LINER)
+        for z, toward in ((BEDZ[0], -1), (BEDZ[1], 1)):
+            for k in range(8):
+                x0, x1 = -1 + 2 * k / 8, -1 + 2 * (k + 1) / 8
+                q = [(x0 * xi(z), yfl, z), (x1 * xi(z), yfl, z), (x1 * xi(z), ytop(z), z), (x0 * xi(z), ytop(z), z)]
+                body.quad(*orient(q, (0.0, yfl, z - toward * 3.0)), LINER)
 
     # the wheel wells: a dark liner round the top of each arch
     for a in AXLES:
@@ -578,7 +629,8 @@ def make_car(cid):
         K.soft((0.2, 0.12, 0.1), (s * xm, ytop(zm) + 0.12, zm - 0.02), PAINT, bev=0.4, lv=2, taper=(0.85, 0.9))
         K.box((0.12, 0.03, 0.06), (s * (xm - 0.1), ytop(zm) + 0.08, zm), BLACK, bevel=0.01)
     # a shark-fin aerial
-    K.soft((0.06, 0.06, 0.2), (0, ycen(FIN) + 0.03, FIN), PAINT, bev=0.45, lv=2, taper=(0.4, 0.3))
+    if FIN is not None:
+        K.soft((0.06, 0.06, 0.2), (0, ycen(FIN) + 0.03, FIN), PAINT, bev=0.45, lv=2, taper=(0.4, 0.3))
     for o in K.parts:
         if o is not bodyO:
             K.smooth(o, 40)

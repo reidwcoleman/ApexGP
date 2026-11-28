@@ -20,7 +20,7 @@ SRC, DST = argv[0], argv[1]
 BODY = {
     'sedan': (2.83, 0.33), 'compact': (2.64, 0.31), 'suv': (2.95, 0.38), 'gwagon': (2.89, 0.39),
     'pickup': (3.68, 0.42), 'coupe': (2.45, 0.34), 'super': (2.7, 0.36), 'muscle': (2.86, 0.36),
-    'police': (3.05, 0.35), 'policeSuv': (3.02, 0.38), 'taxi': (2.83, 0.33),
+    'police': (3.05, 0.35), 'policeSuv': (3.02, 0.38), 'taxi': (2.83, 0.33), 'van': (3.13, 0.37),
 }
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
