@@ -54,6 +54,77 @@ function fibonacci(n: number): THREE.Vector3[] {
   return out;
 }
 
+/**
+ * The meshes the bake writes `aOcc` into, in a fixed order (the bake's own receivers): what the
+ * between-visits cache stores and restores (carAOKey / carAOData / applyCarAOData).
+ */
+export function carAOReceivers(L: CarGeoLevel): THREE.BufferGeometry[] {
+  const B = L.body;
+  const out: (THREE.BufferGeometry | null | undefined)[] = [B.paint, B.carbon, B.pillar, B.trim, B.driver, B.head];
+  for (const k of Object.keys(L.parts) as (keyof typeof L.parts)[]) out.push(L.parts[k].paint, L.parts[k].carbon, L.parts[k].trim);
+  out.push(L.flap, ...L.fwFlaps);
+  return out.filter((g): g is THREE.BufferGeometry => !!g);
+}
+
+/**
+ * A key for the bake of these meshes: their vertices and normals hashed (FNV-1a over the float bits),
+ * with everything else the result depends on — the bake's settings, the pivots the moving parts are
+ * baked at, the wheels and the axles. Any change to the car's shape gives a new key, so a stored bake
+ * is never applied to a different car (the generated-image cache's build id doesn't cover car code).
+ */
+export function carAOKey(levels: CarGeoLevel[]): string {
+  let h = 2166136261 >>> 0;
+  const mix = (x: number) => (h = Math.imul(h ^ x, 16777619) >>> 0);
+  const consts = [2, DIRS, RES, RADIUS, TILE, GROUND_BOUNCE, ...NECK_PIVOT, ...FLAP_PIVOT, ...FW_FLAP_PIVOT, TRACK_F, TRACK_R, TYRE_W_F, TYRE_W_R, WHEEL_R, Z_FRONT_AXLE, Z_REAR_AXLE];
+  const cv = new Uint32Array(new Float32Array(consts).buffer);
+  for (let i = 0; i < cv.length; i++) mix(cv[i]);
+  for (const L of levels)
+    for (const g of carAOReceivers(L)) {
+      mix(0x9e3779b9);
+      for (const name of ['position', 'normal']) {
+        const a = g.attributes[name] as THREE.BufferAttribute | undefined;
+        if (!a) continue;
+        const arr = a.array as Float32Array;
+        const u = new Uint32Array(arr.buffer, arr.byteOffset, arr.length);
+        mix(u.length);
+        for (let i = 0; i < u.length; i++) mix(u[i]);
+      }
+    }
+  return h.toString(36);
+}
+
+/** every receiver's `aOcc`, end to end (null if any is missing: the bake didn't run) */
+export function carAOData(levels: CarGeoLevel[]): Float32Array | null {
+  const parts: Float32Array[] = [];
+  for (const L of levels)
+    for (const g of carAOReceivers(L)) {
+      const a = g.attributes.aOcc as THREE.BufferAttribute | undefined;
+      if (!a) return null;
+      parts.push(a.array as Float32Array);
+    }
+  const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
+
+/** puts a stored bake back on the meshes; false (and nothing changed) if it doesn't fit them */
+export function applyCarAOData(levels: CarGeoLevel[], data: Float32Array): boolean {
+  const recv = levels.flatMap((L) => carAOReceivers(L));
+  const total = recv.reduce((n, g) => n + g.attributes.position.count, 0);
+  if (total !== data.length) return false;
+  let o = 0;
+  for (const g of recv) {
+    const n = g.attributes.position.count;
+    g.setAttribute('aOcc', new THREE.BufferAttribute(data.slice(o, o + n), 1));
+    o += n;
+  }
+  return true;
+}
+
 export function bakeCarAO(L: CarGeoLevel): number {
   if (!renderer) return 0;
   const t0 = performance.now();

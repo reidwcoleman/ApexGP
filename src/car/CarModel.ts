@@ -13,7 +13,8 @@
  *
  * Geometry is built once per detail level and shared by every car; materials are per team/driver.
  */
-import { bakeCarAO, withCarAO, CAR_FILL } from './carAO.ts';
+import { bakeCarAO, withCarAO, CAR_FILL, carAOKey, carAOData, applyCarAOData } from './carAO.ts';
+import { loadData, keepData } from '../core/pixelCache.ts';
 import * as THREE from 'three';
 import type { Team, Driver } from '../race/Teams.ts';
 import { buildCarGeometry, FLAP_PIVOT, FW_FLAP_PIVOT, SUSP_LEGS, STEER_PIVOT, STEER_TILT, HELMET_C, HELMET_R, NECK_PIVOT, PART_IDS, PART_HINGE, type CarGeoLevel, type PartId } from './carGeometry.ts';
@@ -118,18 +119,55 @@ export interface CarRig {
 
 /** resolves when the livery fonts are loaded (textures repaint automatically either way) */
 export function preloadCarAssets(): Promise<void> {
-  return fontsLoaded.then(() => undefined);
+  return Promise.all([fontsLoaded, preloadCarAO()]).then(() => undefined);
 }
 
 // ------------------------------------------------------------------------------------ shared geometry
 let GEO: CarGeoLevel[] | null = null;
 let geoRefs = 0;
+/** the geometry built ahead by preloadCarAO, for the first acquireGeo */
+let geoAhead: CarGeoLevel[] | null = null;
+/** ambient-occlusion bakes by geometry key: this page's, and the one an earlier visit stored */
+const aoBakes = new Map<string, Float32Array>();
+let aoPreload: Promise<void> | null = null;
+/**
+ * The car's ambient-occlusion bake from an earlier visit, read before the first car is made: the
+ * bake is ~0.7–1.8 s of GPU readbacks and per-vertex work on an M1 at every boot otherwise, right on
+ * the way to the garage. The geometry is built here (it would be in the first acquireGeo anyway) to
+ * key the stored bake by its exact shape.
+ */
+function preloadCarAO(): Promise<void> {
+  if (!aoPreload)
+    aoPreload = (async () => {
+      if (GEO) return;
+      const levels = [buildCarGeometry(0), buildCarGeometry(1), buildCarGeometry(2)];
+      const key = carAOKey(levels);
+      const buf = await loadData('carAO|' + key);
+      if (buf) aoBakes.set(key, new Float32Array(buf));
+      if (!GEO) geoAhead = levels;
+    })().catch(() => undefined);
+  return aoPreload;
+}
 function acquireGeo(): CarGeoLevel[] {
   if (!GEO) {
-    GEO = [buildCarGeometry(0), buildCarGeometry(1), buildCarGeometry(2)];
-    // ambient occlusion baked into the shared geometry (needs the game's renderer: setCarAORenderer)
-    const ms = GEO.map((l) => bakeCarAO(l));
-    if (ms[0]) console.info(`[car] AO baked in ${ms.join(' / ')} ms`);
+    GEO = geoAhead ?? [buildCarGeometry(0), buildCarGeometry(1), buildCarGeometry(2)];
+    geoAhead = null;
+    // ambient occlusion baked into the shared geometry (needs the game's renderer: setCarAORenderer),
+    // or put back from a bake of the same shape (this page's, or an earlier visit's)
+    const key = carAOKey(GEO);
+    const stored = aoBakes.get(key);
+    if (stored && applyCarAOData(GEO, stored)) console.info('[car] AO from the cache');
+    else {
+      const ms = GEO.map((l) => bakeCarAO(l));
+      if (ms[0]) {
+        console.info(`[car] AO baked in ${ms.join(' / ')} ms`);
+        const data = carAOData(GEO);
+        if (data) {
+          aoBakes.set(key, data);
+          keepData('carAO|' + key, data.slice().buffer);
+        }
+      }
+    }
   }
   geoRefs++;
   return GEO;
