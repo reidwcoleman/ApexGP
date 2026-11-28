@@ -155,6 +155,34 @@ export function keepData(key: string, data: ArrayBuffer) {
   );
 }
 
+const dataReady = new Map<string, ArrayBuffer>();
+/**
+ * Reads the bytes stored for these keys into memory, so code that must run synchronously (a
+ * constructor, a texture made on first use) can take them with storedOr. Never waits past `cap` ms.
+ */
+export function preloadData(keys: string[], cap = 600): Promise<void> {
+  if (!enabled) return Promise.resolve();
+  const all = Promise.all(keys.map((k) => loadData(k).then((b) => void (b && dataReady.set(k, b)))));
+  return Promise.race([all.then(() => undefined), new Promise<void>((r) => setTimeout(r, cap))]);
+}
+/**
+ * The bytes an earlier visit stored under `key` (read ahead by preloadData), or failing that what
+ * `make()` returns — then stored for the next visit. For generated data that is the same every load:
+ * key it by what makes it (generatorKey), so a code change makes it afresh.
+ */
+export function storedOr(key: string, bytes: number, make: () => Uint8Array): Uint8Array {
+  const b = dataReady.get(key);
+  dataReady.delete(key);
+  if (b && b.byteLength === bytes) return new Uint8Array(b);
+  const d = make();
+  keepData(key, d.slice().buffer);
+  return d;
+}
+/** a cache key for data made by these functions (their source: an edit to any of them changes it) */
+export function generatorKey(name: string, ...fns: ((...a: never[]) => unknown)[]): string {
+  return name + '|' + pixelKey(...fns.map((f) => f.toString()));
+}
+
 /** a short stable hash for cache keys */
 export function pixelKey(...parts: unknown[]): string {
   const s = JSON.stringify(parts);

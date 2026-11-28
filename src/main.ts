@@ -16,7 +16,9 @@ import './ui/research.css';
 import { Game } from './game/Game.ts';
 import { initUiScale } from './ui/scale.ts';
 import { loadPeople, setPeopleRestGate } from './people/Humans.ts';
-import { preloadPixels } from './core/pixelCache.ts';
+import { preloadPixels, preloadData } from './core/pixelCache.ts';
+import { tyreDetailDataKey } from './car/carTyres.ts';
+import { puffAtlasDataKey } from './fx/fxTextures.ts';
 import { loadAsphaltScan } from './world/trackside/textures.ts';
 import { BRAND_FONTS, loadBrandArt } from './world/brands.ts';
 import { loadTreeKit } from './world/env/treeproto.ts';
@@ -99,7 +101,10 @@ const painted = new Promise<void>((r) => {
   }
   setTimeout(start, 300);
 });
-const game = await painted.then(() => new Game(canvas, ui));
+// (the generated textures an earlier visit kept, read before the Game makes them: ~0.35 s of per-texel
+// noise on an M1, several times that on a slow laptop; capped, a miss just makes them as before)
+const stored = preloadData([tyreDetailDataKey(), puffAtlasDataKey()]);
+const game = await Promise.all([painted, stored]).then(() => new Game(canvas, ui));
 window.__game = game;
 
 game

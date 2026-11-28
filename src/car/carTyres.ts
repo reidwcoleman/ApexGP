@@ -19,6 +19,7 @@ import * as THREE from 'three';
 import { WET_PARS, wetUniforms } from './carWet.ts';
 import { wheelTextures, type Compound } from './carTextures.ts';
 import { CAR_FILL, CAR_FILL_GLSL } from './carAO.ts';
+import { storedOr, generatorKey } from '../core/pixelCache.ts';
 
 export interface TyreLook {
   wear: number;
@@ -76,6 +77,23 @@ let detailTex: THREE.DataTexture | null = null;
  */
 export function tyreDetailTexture(): THREE.DataTexture {
   if (detailTex) return detailTex;
+  const W = 1024;
+  const H = 256;
+  const data = storedOr(tyreDetailDataKey(), W * H * 4, tyreDetailData);
+  const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.UnsignedByteType);
+  t.colorSpace = THREE.NoColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.anisotropy = 16;
+  t.needsUpdate = true;
+  detailTex = t;
+  return t;
+}
+
+/** the bytes of tyreDetailTexture (made once; kept between visits: storedOr) */
+function tyreDetailData(): Uint8Array {
   const W = 1024;
   const H = 256;
   const data = new Uint8Array(W * H * 4);
@@ -159,17 +177,9 @@ export function tyreDetailTexture(): THREE.DataTexture {
         }
       }
   }
-  const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.UnsignedByteType);
-  t.colorSpace = THREE.NoColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.generateMipmaps = true;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.magFilter = THREE.LinearFilter;
-  t.anisotropy = 16;
-  t.needsUpdate = true;
-  detailTex = t;
-  return t;
+  return data;
 }
+export const tyreDetailDataKey = () => generatorKey('tyreDetailData', tyreDetailData);
 
 // ------------------------------------------------------------------------------------ glsl
 const VERT_PARS = /* glsl */ `
