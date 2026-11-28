@@ -403,25 +403,46 @@ export function alloyWheel(r: number, w: number): THREE.BufferGeometry {
   ];
   const tyre = new THREE.LatheGeometry(prof, 32);
   parts.push(paint(tyre, [0.035, 0.035, 0.038]));
-  // rim barrel and face on both sides
+  // inside the rim: a dark barrel you see through the spokes, and the brake disc in the middle with
+  // its hub (there used to be a flat black disc 3 cm behind the spokes, so the wheel read as a white
+  // star stuck on a black plate)
+  const barrel = new THREE.CylinderGeometry(r * 0.66, r * 0.66, w * 0.9, 28, 1, true);
+  parts.push(paint(barrel, [0.05, 0.05, 0.052]));
+  const disc = new THREE.CylinderGeometry(r * 0.56, r * 0.56, 0.028, 28);
+  parts.push(paint(disc, [0.3, 0.295, 0.29]));
+  const bell = new THREE.CylinderGeometry(r * 0.24, r * 0.24, w * 0.6, 14);
+  parts.push(paint(bell, [0.16, 0.16, 0.17]));
   for (const s of [-1, 1]) {
-    const face = new THREE.CylinderGeometry(r * 0.68, r * 0.68, 0.02, 28, 1, true);
-    face.translate(0, s * (hw - 0.03), 0);
-    parts.push(paint(face, [0.6, 0.61, 0.63]));
-    const hub = new THREE.CylinderGeometry(r * 0.17, r * 0.2, 0.06, 12);
-    hub.translate(0, s * (hw - 0.04), 0);
-    parts.push(paint(hub, [0.75, 0.76, 0.78]));
+    const face = hw - 0.03;
+    // the polished lip round the outside of the rim
+    const lip = new THREE.CylinderGeometry(r * 0.7, r * 0.7, 0.03, 32, 1, true);
+    lip.translate(0, s * face, 0);
+    parts.push(paint(lip, [0.82, 0.83, 0.85]));
+    const lipFace = new THREE.RingGeometry(r * 0.63, r * 0.7, 32);
+    lipFace.rotateX(s > 0 ? -Math.PI / 2 : Math.PI / 2);
+    lipFace.translate(0, s * (face + 0.015), 0);
+    parts.push(paint(lipFace, [0.8, 0.81, 0.83]));
+    // five twin spokes, dished: proud at the hub, sinking toward the rim
+    for (let k = 0; k < 5; k++)
+      for (const t of [-1, 1]) {
+        const sp = new THREE.BoxGeometry(r * 0.075, 0.03, r * 0.5);
+        sp.rotateX(s * 0.22);
+        sp.translate(0, s * (face - 0.008), r * 0.42);
+        sp.rotateY((k / 5) * Math.PI * 2 + t * 0.11);
+        parts.push(paint(sp, [0.7, 0.71, 0.73]));
+      }
+    const hub = new THREE.CylinderGeometry(r * 0.2, r * 0.22, 0.05, 16);
+    hub.translate(0, s * (face + 0.005), 0);
+    parts.push(paint(hub, [0.68, 0.69, 0.71]));
+    // the centre cap and five wheel nuts
+    const cap = new THREE.CylinderGeometry(r * 0.09, r * 0.09, 0.02, 12);
+    cap.translate(0, s * (face + 0.035), 0);
+    parts.push(paint(cap, [0.12, 0.12, 0.13]));
     for (let k = 0; k < 5; k++) {
-      const sp = new THREE.BoxGeometry(r * 0.13, 0.03, r * 0.52);
-      sp.translate(0, s * (hw - 0.035), r * 0.4);
-      sp.rotateY((k / 5) * Math.PI * 2);
-      parts.push(paint(sp, [0.78, 0.79, 0.81]));
+      const nut = new THREE.CylinderGeometry(r * 0.03, r * 0.03, 0.03, 6);
+      nut.translate(r * 0.145 * Math.cos((k / 5) * Math.PI * 2 + 0.31), s * (face + 0.028), r * 0.145 * Math.sin((k / 5) * Math.PI * 2 + 0.31));
+      parts.push(paint(nut, [0.55, 0.56, 0.58]));
     }
-    // dark well behind the spokes
-    const well = new THREE.CircleGeometry(r * 0.67, 24);
-    well.rotateX(s > 0 ? -Math.PI / 2 : Math.PI / 2);
-    well.translate(0, s * (hw - 0.06), 0);
-    parts.push(paint(well, [0.05, 0.05, 0.05]));
   }
   const g = mergeColored(parts);
   g.rotateZ(Math.PI / 2);

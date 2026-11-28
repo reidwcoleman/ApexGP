@@ -524,6 +524,29 @@ float grime = 0.0;`)
   m.customProgramCacheKey = () => 'palmera-paint-grime-v4';
 }
 
+/**
+ * Wheels: the rim parts (the lighter vertex colours) are polished or painted alloy - metallic, picking
+ * up the sky and street - the disc a duller cast metal, and the tyre a matte rubber (the whole wheel
+ * used to share one half-shiny grey plastic, so rims read as white paint)
+ */
+function wheelMaterial() {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.3, side: THREE.DoubleSide });
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nfloat wLum = 0.0;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n  wLum = max(vColor.r, max(vColor.g, vColor.b));')
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+  float wMetal = smoothstep(0.2, 0.28, wLum);
+  roughnessFactor = mix(0.9, mix(0.55, 0.2, smoothstep(0.35, 0.75, wLum)), wMetal);`,
+      )
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = wMetal * 0.9;');
+  };
+  m.customProgramCacheKey = () => 'palmera-wheel-v1';
+  return m;
+}
+
 // shared materials
 export const carMats = {
   detail: addLampLight(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.35, side: THREE.DoubleSide })),
@@ -531,7 +554,7 @@ export const carMats = {
   lamps: lampMaterial(),
   /** a bus's windows: its strip lights glow through them after dark (setCarNight) */
   busGlass: busGlassMaterial(),
-  wheel: addLampLight(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.3, side: THREE.DoubleSide })),
+  wheel: addLampLight(wheelMaterial()),
   burnt: new THREE.MeshStandardMaterial({ color: 0x1e1b19, roughness: 1, metalness: 0 }),
   sirenRed: new THREE.MeshBasicMaterial({ color: 0xff2020 }),
   sirenBlue: new THREE.MeshBasicMaterial({ color: 0x2050ff }),
