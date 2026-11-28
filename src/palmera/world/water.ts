@@ -230,9 +230,23 @@ void main() {
     float out_ = 1.0 - smoothstep(733.2, 737.5, x);
     c = vec4(mix(wcol, vec3(0.96, 0.98, 0.98) * light, fm), max(a, fm * 0.95) * out_);
   } else if (x > reach) {
-    // wet sand where the last waves reached, drying toward the top
-    float w = smoothstep(reach, reach + 1.2, x) * (0.55 + 0.45 * smoothstep(edge - 4.0, edge, x));
-    c = vec4(vec3(0.05, 0.04, 0.02), 0.45 * w);
+    // wet sand where the last waves reached: a good shade darker and browner than the dry sand (it was a
+    // faint grey wash that the bright noon sand swallowed), drying unevenly at the top, and just behind
+    // the draining water still glassy - a sheet of mirrored sky that dulls as it soaks in
+    float dry = wNoise(vec2(x * 1.3, z * 0.9)) * 0.6 + wNoise(vec2(x * 3.7, z * 2.9 + 4.0)) * 0.4;
+    float w = smoothstep(reach - 0.4 + dry * 1.4, reach + 1.6 + dry * 1.4, x) * (0.72 + 0.28 * smoothstep(edge - 4.0, edge, x));
+    vec3 wet = vec3(0.2, 0.15, 0.09) * light;
+    vec3 V = normalize(cameraPosition - vWPos);
+    float fres = 0.02 + 0.98 * pow(1.0 - max(V.y, 0.0), 5.0);
+    vec2 rip = vec2(wNoise(vec2(x * 5.0, z * 4.0)), wNoise(vec2(z * 4.6, x * 4.0 + 3.0))) - 0.5;
+    vec3 R = reflect(-V, normalize(vec3(rip.x * 0.12, 1.0, rip.y * 0.12)));
+    vec3 sky = mix(uHorizon, uZenith, pow(clamp(R.y, 0.0, 1.0), 0.5));
+    if (uHasPhoto > 0.5) sky = mix(skyPhoto(tA, R, uRotA), skyPhoto(tB, R, uRotB), uMix) * uLevel;
+    float glint = pow(max(dot(R, normalize(uSunDir)), 0.0), 220.0) * 3.0 * uDay;
+    // glassy for a couple of metres behind the backwash, while it drains
+    float gloss = smoothstep(edge - 2.6, edge - 0.2, x) * step(0.2, u) * 0.8 + 0.08 * smoothstep(edge - 5.0, edge, x);
+    vec3 col = mix(wet, sky, clamp(fres * gloss, 0.0, 0.5)) + glint * gloss;
+    c = vec4(col, clamp(0.62 * w + fres * gloss * 0.15 + glint * gloss * 0.3, 0.0, 0.85));
   }
   if (c.a < 0.005) discard;
   gl_FragColor = c;
