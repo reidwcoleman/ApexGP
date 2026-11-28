@@ -676,7 +676,10 @@ if (bn.y > 0.5) {
     float streak = underWin * smoothstep(0.15 + 0.6 * bvn(vec2(u * 7.0, sd + 1.0)), 0.0, fall) * runs;
     // runs from the roof edge reach no more than a fifth of the way down (a bungalow isn't striped top to toe)
     float runLen = min(1.2 + 4.0 * bvn(vec2(u * 6.0, sd + 3.0)), vBS.y * 0.2);
-    float roofRun = smoothstep(runLen, 0.0, vBS.y - v) * smoothstep(0.5, 0.85, bvn(vec2(u * 9.0, v * 0.1 + sd + 9.0)));
+    // and they gather where the water does - under a gutter joint, a downspout, a corner - in a few
+    // patches along the wall, not an even comb all the way along it (it read as a barcode)
+    float runZone = smoothstep(0.5, 0.78, bvn(vec2(u * 0.42, sd + 21.0)));
+    float roofRun = smoothstep(runLen, 0.0, vBS.y - v) * smoothstep(0.52, 0.86, bvn(vec2(u * 5.0, v * 0.1 + sd + 9.0))) * runZone;
     float corner = 1.0 - smoothstep(0.0, 1.1, halfW - abs(u));
     float dirt = clamp(ground * 0.55 + streak * 0.5 + roofRun * 0.35 + corner * 0.2, 0.0, 0.8) * (1.0 - wmask);
     // real white paint reflects ~80%: keep the brightest walls from clipping in full sun
@@ -792,7 +795,7 @@ metalnessFactor = mix(metalnessFactor, bStyle < 0.5 ? 0.8 : 0.0, bFrame);`,
 }`,
       );
   };
-  mat.customProgramCacheKey = () => 'palmera-building-v23';
+  mat.customProgramCacheKey = () => 'palmera-building-v24';
   return mat;
 }
 
