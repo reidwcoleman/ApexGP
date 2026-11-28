@@ -33,9 +33,30 @@ export function roadTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#5b5a5c';
   ctx.fillRect(0, 0, 128, 256);
   speckle(ctx, 128, 256, 5000, rng, ['#525154', '#636265', '#6b6a6c', '#4a494b', '#5f5d5b']);
-  // tyre wear in lanes
-  ctx.fillStyle = 'rgba(40,40,42,0.18)';
+  // tyre wear in lanes: the wheel paths polished a shade paler, and down the middle of each lane,
+  // between them, the dark band cars drip oil and coolant into - soft-edged, blotchy along its length
+  ctx.fillStyle = 'rgba(150,150,152,0.07)';
   for (const x of [22, 42, 86, 106]) ctx.fillRect(x - 5, 0, 10, 256);
+  for (const cx of [32, 96]) {
+    const band = ctx.createLinearGradient(cx - 7, 0, cx + 7, 0);
+    band.addColorStop(0, 'rgba(24,23,22,0)');
+    band.addColorStop(0.5, 'rgba(24,23,22,0.13)');
+    band.addColorStop(1, 'rgba(24,23,22,0)');
+    ctx.fillStyle = band;
+    ctx.fillRect(cx - 7, 0, 14, 256);
+    for (let i = 0; i < 70; i++) {
+      const y = rng.next() * 256, rx = 1.5 + rng.next() * 3.5, ry = rx * (1.2 + rng.next() * 1.6);
+      ctx.fillStyle = `rgba(18,17,16,${(0.04 + rng.next() * 0.09).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(cx + (rng.next() - 0.5) * 7, y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (y < 12 || y > 244) {
+        ctx.beginPath();
+        ctx.ellipse(cx + (rng.next() - 0.5) * 7, y < 12 ? y + 256 : y - 256, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
   // edge lines
   ctx.fillStyle = '#e9e6dc';
   ctx.fillRect(5, 0, 3, 256);
