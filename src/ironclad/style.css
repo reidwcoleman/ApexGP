@@ -152,7 +152,17 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #space-ui .sm.projector, #space-ui .sm.hangar { text-indent: 30px; white-space: nowrap; color: var(--amber); line-height: 18px; }
 #space-ui .sm.hangar { border-color: var(--teal); color: var(--teal); }
 #space-ui .sm.aim { box-shadow: 0 0 10px rgba(255,255,255,.6); }
-body.space-mode #ab-pulse, body.space-mode #vitals .bar.fuel span { display: none; }
+body.space-mode #ab-pulse, body.space-mode #ab-charge, body.space-mode #vitals .bar.fuel span { display: none; }
 body.space-mode #ab-rockets .lbl { font-size: 0; }
 body.space-mode #ab-rockets .lbl::after { content: 'Missiles'; font-size: 12px; }
 body.space-mode #vitals .who::after { content: ' — KESTREL'; }
+
+/* kill feed: combos, headshots, dodges */
+#feed { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }
+#feed .f { font: 700 18px/1 'Barlow Condensed', sans-serif; letter-spacing: .16em; color: #ffe9c4; text-shadow: 0 2px 8px rgba(0,0,0,.7); animation: feed 1.4s ease-out forwards; }
+#feed .f.combo { font-size: 26px; color: #ffcf6e; }
+#feed .f.head { color: #ff8a6a; }
+#feed .f.dodge { color: #8fe9ff; font-size: 15px; }
+#feed .f.slow { color: #fff; font-size: 14px; opacity: .8; }
+@keyframes feed { 0% { opacity: 0; transform: translateY(10px) scale(1.25); } 12% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
+body.slowmo #game, body.slowmo canvas { filter: saturate(.75) contrast(1.08); }

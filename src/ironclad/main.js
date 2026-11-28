@@ -224,7 +224,9 @@ class Game {
     this.villagers = [];
     this.dyn = [];
     // props
+    this.fires = [];
     for (const [name, x, z, rot = 0, s = 1] of def.props) this.placeProp(name, x, z, rot, s);
+    for (const [x, z, size] of def.fires ?? []) this.fireColumn(new THREE.Vector3(x, this.terrain.height(x, z), z), size, Infinity);
     for (const [x, z, yaw] of def.villagers ?? []) {
       const v = character('villager');
       v.obj.position.set(x, this.world.ground(x, z), z);
@@ -334,12 +336,70 @@ class Game {
       return o;
     }
     if (name === 'Door') { this.door = o; this.world.addFromObject(o); return o; }
+    if (name === 'Barrel') return this.fuelDrum(o, x, y, z);
     if (/Rock/.test(name)) { this.rockMat ??= terrainMaterial(A.tex, this.def.palette); o.traverse((m) => { if (m.isMesh) m.material = this.rockMat; }); this.world.addFromObject(o, 'cyl', 0.75); }
     else if (name === 'Condenser' || name === 'Lamp' || name === 'Antenna') this.world.addCyl(x, z, name === 'Condenser' ? 0.45 : 0.2, y, y + 5);
     else if (name === 'Awning') { /* walk under it */ }
     else if (name.startsWith('Hut')) this.world.addFromObject(o, 'cyl', name === 'Hut' ? 0.86 : 0.95);
     else this.world.addFromObject(o, 'box', name === 'Wreck' ? 0.75 : 0.98);
     if (name === 'Tower') o.userData.top = y + 10.5 * s;
+    return o;
+  }
+  // burning wreckage: licking flames, embers and a tall smoke column that leans with the wind
+  fireColumn(p, size = 2, life = 14) {
+    const f = { p: p.clone(), size, life, t: 0, light: null };
+    if (this.fires.filter((x) => x.light).length < 4) {
+      f.light = new THREE.PointLight(0xff7a30, 0, 10 + size * 4, 2);
+      f.light.position.copy(p).add(new THREE.Vector3(0, 1 + size * 0.3, 0));
+      this.scene.add(f.light);
+    }
+    this.fires.push(f);
+  }
+  updateFires(dt) {
+    const fx = this.fx, v = new THREE.Vector3();
+    for (let i = this.fires.length - 1; i >= 0; i--) {
+      const f = this.fires[i];
+      f.t += dt; f.life -= dt;
+      const k = Math.min(1, f.life / 3) * Math.min(1, f.t * 3);
+      const s = f.size * k;
+      if (s > 0.05) {
+        const n = Math.random() < s * dt * 14 ? 1 + Math.floor(s) : 0;
+        for (let j = 0; j < n; j++) {
+          const q = f.p.clone().add(v.set((Math.random() - 0.5) * s, 0.1, (Math.random() - 0.5) * s));
+          fx.spawn(true, q, new THREE.Vector3((Math.random() - 0.5) * 0.6, 1.6 + Math.random() * 1.8 * s, (Math.random() - 0.5) * 0.6), 0.5 + Math.random() * 0.5, 0.35 * s + 0.3, [4, 1.3 + Math.random() * 0.8, 0.3], { size1: 0.12, drag: 0.6 });
+        }
+        if (Math.random() < dt * (3 + s * 4)) {
+          const g = 0.07 + Math.random() * 0.06;
+          fx.spawn(false, f.p.clone().setY(f.p.y + 1 + s * 0.6), new THREE.Vector3(0.6 + Math.random() * 0.5, 1.4 + s * 0.5, 0.25), 7 + s * 2.5, 0.8 + s * 0.5, [g, g * 0.95, g * 0.9], { size1: 4 + s * 3.5, a: 0.6, drag: 0.15 });
+        }
+        if (Math.random() < dt * 4) fx.spawn(true, f.p.clone().setY(f.p.y + 0.5), new THREE.Vector3((Math.random() - 0.5) * 2, 3 + Math.random() * 4, (Math.random() - 0.5) * 2), 1.6, 0.05, [5, 2, 0.4], { size1: 0.02, drag: 0.5 });
+      }
+      if (f.light) f.light.intensity = (8 + f.size * 6) * k * (0.75 + Math.random() * 0.4);
+      if (f.life <= 0) { if (f.light) this.scene.remove(f.light); this.fires.splice(i, 1); }
+    }
+  }
+  // red fuel drums: shoot one and it goes up, taking anything nearby (and other drums) with it
+  fuelDrum(o, x, y, z) {
+    const bb = new THREE.Box3().setFromObject(o), h = bb.max.y - bb.min.y, r = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) / 2;
+    o.traverse((m) => { if (m.isMesh) { m.material = m.material.clone(); m.material.color?.multiply(new THREE.Color(1.25, 0.42, 0.32)); } });
+    for (const k of [0.3, 0.72]) {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.02, r * 1.02, h * 0.07, 20, 1, true), new THREE.MeshStandardMaterial({ color: 0xe8c23a, roughness: 0.6, side: THREE.DoubleSide }));
+      band.position.y = bb.min.y - o.position.y + h * k;
+      o.add(band);
+    }
+    const col = this.world.addCyl(x, z, r * 0.95, y, y + h);
+    const tg = { team: 'drum', pos: new THREE.Vector3(x, y, z), y0: 0, y1: h, r, alive: true, hp: 22, noLock: true };
+    tg.hit = (d) => {
+      if (!tg.alive) return;
+      tg.hp -= d;
+      if (tg.hp > 0) { this.fx.sparks(tg.pos.clone().setY(y + h * 0.6), 6, [1, 0.6, 0.2], 5); return; }
+      tg.alive = false; col.on = false; o.visible = false;
+      this.world.targets.delete(tg);
+      // a beat of fire, then the blast
+      this.fx.spawn(true, tg.pos.clone().setY(y + h), new THREE.Vector3(0, 3, 0), 0.25, 1.2, [4, 1.6, 0.3]);
+      setTimeout(() => { if (this.scene) { this.combat.blast(tg.pos.clone().setY(y + h * 0.5), 7, 130, { from: 'player', playerScale: 0.45 }); this.fireColumn?.(tg.pos.clone().setY(y), 6); } }, 90);
+    };
+    this.world.targets.add(tg);
     return o;
   }
   unloadLevel() {
@@ -384,7 +444,26 @@ class Game {
     this.scene.add(m);
     this.pickups.push(m);
   }
-  onKill(e) { this.kills = (this.kills ?? 0) + 1; }
+  onKill(e, o = {}) {
+    this.kills = (this.kills ?? 0) + 1;
+    const st = (this.stats ??= { kills: 0, heads: 0, best: 0, blasts: 0 });
+    st.kills++;
+    const now = performance.now() / 1000;
+    this.combo = now - (this.lastKillT ?? -9) < 4 ? (this.combo ?? 0) + 1 : 1;
+    this.lastKillT = now;
+    st.best = Math.max(st.best, this.combo);
+    if (o.head) { st.heads++; this.hud.feed('HEADSHOT', 'head'); }
+    if (o.blast) { st.blasts++; if (!o.head) this.hud.feed('BLOWN AWAY', 'head'); }
+    const names = ['', '', 'DOUBLE', 'TRIPLE', 'QUAD', 'RAMPAGE', 'UNSTOPPABLE'];
+    if (this.combo >= 2) this.hud.feed(`${names[Math.min(this.combo, 6)]}  x${this.combo}`, 'combo');
+    // last soldier of a fight goes down in slow motion
+    const P = this.player;
+    if (P && e?.pos && this.enemies.length > 1) {
+      const rest = this.enemies.filter((x) => x.alive && x !== e && x.pos.distanceTo(P.pos) < 60);
+      if (!rest.length && (this.fightKills ?? 0) >= 2) { this.slowT = 0.75; this.audio.whoosh?.(0.4, 300, 120, 0.6); }
+      this.fightKills = rest.length ? (this.fightKills ?? 0) + 1 : 0;
+    }
+  }
   onAlert() {}
   onPlayerDeath() {
     this.hud.toast('Kael is down', 'Back to the last checkpoint');
@@ -422,8 +501,13 @@ class Game {
   loop() {
     requestAnimationFrame(() => this.loop());
     let dt = Math.min(0.05, this.clock.getDelta());
+    // bullet time after the last kill of a fight
+    this.slowT = Math.max(0, (this.slowT ?? 0) - dt);
+    const ts = this.slowT > 0 ? 0.28 : 1;
+    this.timeScale = (this.timeScale ?? 1) + (ts - (this.timeScale ?? 1)) * Math.min(1, dt * 12);
+    document.body.classList.toggle('slowmo', this.slowT > 0);
     if (this.state === 'play' && this.scene) {
-      this.update(dt);
+      this.update(dt * this.timeScale);
       this.composer.render(dt);
     } else if (this.state === 'paused' && this.scene) {
       this.composer.render(0);
@@ -481,6 +565,7 @@ class Game {
       mp.setXYZ(i, x, y, z);
     }
     mp.needsUpdate = true;
+    this.updateFires(dt);
     this.fx.update(dt, this.camera);
     this.director.update(dt);
     this.hud.update(dt, this);
@@ -596,7 +681,12 @@ class Director {
   complete(next) {
     if (this.dead) return;
     this.dead = true;
-    this.g.startAt(next);
+    const st = this.g.stats;
+    this.g.stats = null;
+    if (st && st.kills > 0 && !this.g.space) {
+      this.g.hud.toast('Chapter complete', `${st.kills} kills &nbsp;·&nbsp; ${st.heads} headshots &nbsp;·&nbsp; best combo x${st.best}${st.blasts ? ` &nbsp;·&nbsp; ${st.blasts} blown away` : ''}`);
+      setTimeout(() => this.g.startAt(next), 2600);
+    } else this.g.startAt(next);
   }
 }
 

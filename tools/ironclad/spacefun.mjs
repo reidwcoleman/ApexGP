@@ -1,0 +1,25 @@
+// Space toys: Lancer breaking apart, barrel roll, battle-damage smoke. node tools/ironclad/spacefun.mjs
+import { chromium } from 'playwright-core';
+import { CHROME, ANGLE } from './chrome.mjs';
+const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const errs = [];
+page.on('pageerror', (e) => { if (!/Pointer Lock/.test(e.message)) { errs.push(e.message); console.log('[pageerror]', e.message); } });
+await page.goto('http://127.0.0.1:5190/ironclad.html?play=orbit', { waitUntil: 'domcontentloaded' });
+await page.waitForFunction(() => window.__game?.state === 'play' && window.__game.space, null, { timeout: 90000 });
+await page.evaluate(() => { const g = window.__game; g.noPauseOnUnlock = true; Object.defineProperty(g.input, 'locked', { get: () => true, set() {} });
+  const S = g.space, V3 = S.pos.constructor; S.pos.set(0, 300, 200); S.camPos.copy(S.pos);
+  const L = S.spawnLancers(1, S.pos.clone().add(new V3(6, 2, 60)), 1)[0]; L.mode = 'break'; L.modeT = 99; L.evadeDir.set(0, 0, 1); L.q.copy(S.quat);
+  window.__L = L; });
+await page.waitForTimeout(600);
+await page.evaluate(() => { const S = window.__game.space; S.hitTarget(window.__L, 999, window.__L.p); });
+await page.waitForTimeout(350);
+await page.screenshot({ path: 'shots/ironclad/space-debris.jpg', quality: 80 });
+await page.evaluate(() => { const S = window.__game.space; S.hull = 25; });
+const tap = async () => { await page.keyboard.down('KeyD'); await page.waitForTimeout(60); await page.keyboard.up('KeyD'); };
+await tap(); await page.waitForTimeout(80); await tap();
+await page.waitForTimeout(120);
+const r = await page.evaluate(() => ({ roll: window.__game.space.rollT, chunks: window.__game.space.chunks?.length, kills: window.__game.kills }));
+await page.screenshot({ path: 'shots/ironclad/space-roll.jpg', quality: 80 });
+console.log(r, 'errors', errs.length);
+await browser.close();

@@ -462,7 +462,37 @@ export class SpaceLevel {
       this.g.audio.explosion(t.p.distanceTo(this.g.camera.position) * 0.15, 1.2);
       if (t.kind === 'lancer') { t.dieT = 0; t.spinAx = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(); }
       if (t.kind === 'projector') { t.light.intensity = 0; t.node.visible = false; this.g.onProjector?.(this.projectors.filter((x) => !x.alive).length); }
-      if (byPlayer) this.g.kills = (this.g.kills ?? 0) + 1;
+      if (t.kind === 'lancer') this.debris(t);
+      if (byPlayer) this.g.onKill?.(t, {});
+    }
+  }
+
+  // a fighter coming apart: hull chunks tumbling out of the fireball, each trailing smoke
+  debris(t) {
+    let mat = null;
+    t.obj.traverse((m) => { if (!mat && m.isMesh && m.material?.map) mat = m.material; });
+    this.chunks ??= [];
+    for (let i = 0; i < 9; i++) {
+      const s = 0.4 + Math.random() * 1.1;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(s * (0.6 + Math.random()), s * 0.25, s * (0.5 + Math.random())), mat ?? new THREE.MeshStandardMaterial({ color: 0x222226, metalness: 0.7, roughness: 0.5 }));
+      m.position.copy(t.p); this.g.scene.add(m);
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(20 + Math.random() * 40).add(t.vel ?? V());
+      this.chunks.push({ m, v, spin: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(10), life: 2.5 + Math.random() * 2, burn: Math.random() < 0.6 });
+    }
+    this.g.fx.flash(t.p, 0xffa040, 600, 0.3, 80);
+  }
+  updateChunks(dt) {
+    if (!this.chunks) return;
+    for (let i = this.chunks.length - 1; i >= 0; i--) {
+      const c = this.chunks[i];
+      c.life -= dt;
+      c.m.position.addScaledVector(c.v, dt); c.v.multiplyScalar(1 - dt * 0.3);
+      c.m.rotation.x += c.spin.x * dt; c.m.rotation.y += c.spin.y * dt; c.m.rotation.z += c.spin.z * dt;
+      if (c.burn && Math.random() < 0.7) {
+        this.g.fx.spawn(true, c.m.position, V(), 0.25, 0.9, [4, 1.5, 0.4], { size1: 0.2 });
+        this.g.fx.spawn(false, c.m.position, V(), 1.6, 1.0, [0.1, 0.1, 0.1], { size1: 3.5, a: 0.6 });
+      }
+      if (c.life <= 0) { this.g.scene.remove(c.m); c.m.geometry.dispose(); this.chunks.splice(i, 1); }
     }
   }
 
@@ -479,7 +509,16 @@ export class SpaceLevel {
     if (this.aim.length() > 1) this.aim.normalize();
     this.aim.multiplyScalar(Math.max(0, 1 - dt * 0.6));
     const dz = (v) => Math.sign(v) * Math.max(0, Math.abs(v) - 0.04) / 0.96;
-    const roll = ctrl ? (input.key('KeyA') ? 1 : 0) - (input.key('KeyD') ? 1 : 0) : 0;
+    let roll = ctrl ? (input.key('KeyA') ? 1 : 0) - (input.key('KeyD') ? 1 : 0) : 0;
+    // double-tap A or D: barrel roll, a hard sideways jink that nothing can hit
+    this.rollCd = Math.max(0, (this.rollCd ?? 0) - dt);
+    for (const [k, sd] of [['KeyA', 1], ['KeyD', -1]]) {
+      if (ctrl && input.pressed(k)) {
+        if (this.t - (this.tap?.[k] ?? -9) < 0.3 && this.rollCd <= 0) { this.rollT = 0.62; this.rollSide = sd; this.rollCd = 1.4; g.audio.whoosh?.(0.5, 400, 2200, 0.3); }
+        (this.tap ??= {})[k] = this.t;
+      }
+    }
+    if (this.rollT > 0) { this.rollT = Math.max(0, this.rollT - dt); roll = 0; }
     if (ctrl && input.key('KeyW')) this.throttle = Math.min(1, this.throttle + dt * 0.6);
     if (ctrl && input.key('KeyS')) this.throttle = Math.max(0.15, this.throttle - dt * 0.6);
     const boosting = ctrl && input.key('ShiftLeft') && this.boost > 0;
@@ -488,11 +527,16 @@ export class SpaceLevel {
     this.speed += (want - this.speed) * Math.min(1, dt * 1.6);
     const tr = new THREE.Vector3(-dz(this.aim.y) * 1.25, -dz(this.aim.x) * 1.35, roll * 1.9);
     this.rates.lerp(tr, Math.min(1, dt * 5));
+    if (this.rollT > 0) this.rates.z = this.rollSide * Math.PI * 2 / 0.62 * Math.sin(Math.PI * this.rollT / 0.62) * 1.57;
     _q.setFromEuler(new THREE.Euler(this.rates.x * dt, this.rates.y * dt, this.rates.z * dt, 'XYZ'));
     this.quat.multiply(_q).normalize();
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(this.quat);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.quat);
     this.vel.lerp(fwd.clone().multiplyScalar(this.speed), Math.min(1, dt * 2.5));
+    if (this.rollT > 0) {
+      const sideV = new THREE.Vector3(-1, 0, 0).applyQuaternion(this.camQ).multiplyScalar(this.rollSide * 55 * Math.sin(Math.PI * this.rollT / 0.62));
+      this.pos.addScaledVector(sideV, dt);
+    }
     this.pos.addScaledVector(this.vel, dt);
     // collisions: asteroids + cruiser hull + shield bubble
     for (const a of this.asteroids) {
@@ -663,6 +707,14 @@ export class SpaceLevel {
     // ---- Lancers
     for (const L of this.lancers) this.updateLancer(L, dt);
     for (const W of this.wrens) this.updateWren(W, dt);
+    this.updateChunks(dt);
+    // battle damage: smoke from a hurt engine, then fire
+    if (!this.dead && this.hull < 60 && this.nozzles.length) {
+      const nz = this.nozzles[Math.floor(this.t * 3) % this.nozzles.length].clone().applyQuaternion(this.quat).add(this.pos);
+      if (Math.random() < (this.hull < 30 ? 0.9 : 0.45)) g.fx.spawn(false, nz, this.vel.clone().multiplyScalar(0.2), 1.4, 1.0, [0.12, 0.12, 0.12], { size1: 4, a: 0.55 });
+      if (this.hull < 30 && Math.random() < 0.6) g.fx.spawn(true, nz, V(), 0.2, 0.8, [4, 1.4, 0.3], { size1: 0.3 });
+      if (this.hull < 30 && Math.random() < dt * 2) g.fx.sparks(nz, 6, [1, 0.6, 0.2], 10);
+    }
     const br = 0.85 + Math.sin(this.t * 7) * 0.05 + Math.random() * 0.06;
     this.pm.amber.uniforms.uI.value = br; this.pm.blue.uniforms.uI.value = br; this.pm.red.uniforms.uI.value = 0.9 + Math.random() * 0.15;
     // ---- turrets (flak at the player within range)
@@ -777,6 +829,7 @@ export class SpaceLevel {
   }
   damage(d, at) {
     if (this.dead || this.g.godMode) return;
+    if (this.rollT > 0) { this.g.hud.feed?.('EVADED', 'dodge'); return; }
     this.lastHit = this.t;
     const s = Math.min(this.shield, d);
     this.shield -= s; d -= s;

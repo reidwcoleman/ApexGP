@@ -390,7 +390,7 @@ def _nearest_s(H, y, c, s0, s1, n=12):
 
 
 def plates(K, H, y0, y1, s0, s1, ny, ns, mi, gap=0.06, off=0.0, thick=0.08, skip=0.12, rnd=None, jitter=0.25,
-           trench=None, holes=None, raise_var=0.5):
+           trench=None, holes=None, raise_var=0.5, xf=None):
     """Lay a grid of armour plates; return list of open cells (y0,y1,s0,s1) for kitbash.
     trench: list of (s_centre, s_halfwidth) strips kept open along the full length."""
     rnd = rnd or random.Random(1)
@@ -432,12 +432,12 @@ def plates(K, H, y0, y1, s0, s1, ny, ns, mi, gap=0.06, off=0.0, thick=0.08, skip
                 if (cell[1] - cell[0]) < 0.08 or (p1 - p0) * per < 0.08:
                     continue
                 r_ = rnd.choice(mi) if isinstance(mi, (list, tuple)) else mi
-                K.merge(patch(H, cell[0], cell[1], p0, p1, off=off, thick=t, mi=0), role=r_)
+                K.merge(patch(H, cell[0], cell[1], p0, p1, off=off, thick=t, mi=0), xf, role=r_)
                 # a few plates get a second, smaller doubler plate
                 if rnd.random() < 0.18 and (cell[1] - cell[0]) > 0.8:
                     m0 = cell[0] + (cell[1] - cell[0]) * 0.2; m1 = cell[1] - (cell[1] - cell[0]) * 0.2
                     q0 = p0 + (p1 - p0) * 0.2; q1 = p1 - (p1 - p0) * 0.2
-                    K.merge(patch(H, m0, m1, q0, q1, off=off + t, thick=t * 0.5, mi=0), role=r_)
+                    K.merge(patch(H, m0, m1, q0, q1, off=off + t, thick=t * 0.5, mi=0), xf, role=r_)
     if holes is not None:
         holes.extend(open_cells)
     return open_cells
@@ -502,7 +502,7 @@ def greeble_piece(kind, s, rnd, dark=1, metal=2, light=None):
 KINDS = ('boxes', 'boxes', 'boxes', 'pipes', 'pipes', 'vent', 'vent', 'tank', 'dome', 'fins', 'fins', 'hatch', 'rcs', 'conduit')
 
 
-def scatter(K, H, cells, density, size, rnd, roles, kinds=KINDS, off=0.0, max_n=4000, along=True):
+def scatter(K, H, cells, density, size, rnd, roles, kinds=KINDS, off=0.0, max_n=4000, along=True, xf=None):
     """Fill open cells with kit pieces aligned to the hull. roles: (dark, metal)."""
     dark, metal = K.role(roles[0]), K.role(roles[1])
     n_total = 0
@@ -526,7 +526,7 @@ def scatter(K, H, cells, density, size, rnd, roles, kinds=KINDS, off=0.0, max_n=
             M = HH.matrix(y, s, off, spin=0 if along else rnd.choice((0, math.pi / 2)))
             if not along and rnd.random() < 0.5:
                 M = M @ T(rz=math.pi / 2)
-            K.merge(sb, M)
+            K.merge(sb, (xf @ M) if xf is not None else M)
             n_total += 1
 
 

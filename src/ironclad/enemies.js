@@ -91,7 +91,7 @@ export class Soldier {
     this.play('Death', 0.1, 1, true);
     if (dir) { this.vel.copy(dir).setY(0).multiplyScalar(o?.rocket || o?.splash ? 7 : 2.5); if (o?.rocket || o?.splash) { this.vel.y = 4; this.air = true; } }
     this.deadT = 0;
-    this.g.onKill?.(this);
+    this.g.onKill?.(this, o);
     if (Math.random() < (this.kind === 'warden' ? 0.8 : 0.28)) this.g.dropPickup?.(this.pos.clone());
   }
   update(dt) {
@@ -420,6 +420,7 @@ export class Generator {
       for (const m of this.core) { m.emissiveIntensity = 0; m.color.setRGB(0.05, 0.05, 0.05); }
       this.light.intensity = 0;
       this.smoke = 60;
+      this.g.fireColumn?.(this.pos.clone().add(new THREE.Vector3(0, 0.5, 0)), 2.4, 90);
       this.g.onKill?.(this);
     }
   }

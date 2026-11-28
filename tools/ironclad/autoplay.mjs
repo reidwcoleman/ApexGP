@@ -66,6 +66,6 @@ while (Date.now() - t0 < (+process.env.MAXT || 300) * 1000) {
   if (s.obj !== lastObj) { console.log(new Date().toISOString().slice(14, 19), 'OBJ', JSON.stringify(s)); lastObj = s.obj; await page.screenshot({ path: `shots/auto/${level}-${n++}.jpg`, quality: 70 }); }
   await page.waitForTimeout(s.mode === 'fight' ? 200 : 150);
 }
-console.log('final', await page.evaluate(() => ({ state: window.__game.state, kills: window.__game.kills, cheats: window.__cheats, left: window.__game.enemies.filter((e) => e.alive).map((e) => [e.constructor.name, Math.round(e.pos.x), Math.round(e.pos.y), Math.round(e.pos.z), e.hp, e.state]), P: window.__game.player.pos.toArray().map(Math.round) })), 'errors', errs.length);
+console.log('final', await page.evaluate(() => ({ state: window.__game.state, kills: window.__game.kills, cheats: window.__cheats, left: window.__game.enemies.filter((e) => e.alive).map((e) => [e.constructor.name, Math.round(e.pos.x), Math.round(e.pos.y), Math.round(e.pos.z), e.hp, e.state]), P: window.__game.player?.pos.toArray().map(Math.round) })), 'errors', errs.length);
 await page.screenshot({ path: `shots/auto/${level}-end.jpg`, quality: 70 });
 await browser.close();

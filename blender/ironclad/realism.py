@@ -134,7 +134,7 @@ def weather(m, kind='paint', scale=1.0, grime=0.6, wear=0.6, dust=0.35, stripe=N
     # streaks running down from crevices (stretched noise)
     smap = _n(nt, 'ShaderNodeMapping'); smap.inputs['Scale'].default_value = (9.0 * s, 9.0 * s, 0.6 * s); L(obj, smap.inputs['Vector'])
     st = _n(nt, 'ShaderNodeTexNoise', **{'Scale': 2.0, 'Detail': 4.0}); L(smap.outputs[0], st.inputs['Vector'])
-    stm = _n(nt, 'ShaderNodeMapRange', **{'From Min': 0.55, 'From Max': 0.75, 'To Max': grime * 0.5}); L(st.outputs['Fac'], stm.inputs['Value'])
+    stm = _n(nt, 'ShaderNodeMapRange', **{'From Min': 0.55, 'From Max': 0.75, 'To Max': grime * (0.5 if kind in ('paint', 'bare', 'armor') else 0.1)}); L(st.outputs['Fac'], stm.inputs['Value'])
     gsum = _n(nt, 'ShaderNodeMath', operation='ADD', use_clamp=True); L(gmask.outputs[0], gsum.inputs[0]); L(stm.outputs[0], gsum.inputs[1])
     # edges: bevel normal vs true normal
     bev = _n(nt, 'ShaderNodeBevel', **{'Radius': 0.015 * scale ** 0.5}); bev.samples = 8
@@ -145,7 +145,7 @@ def weather(m, kind='paint', scale=1.0, grime=0.6, wear=0.6, dust=0.35, stripe=N
     # scratches: thin stretched noise
     scm = _n(nt, 'ShaderNodeMapping'); scm.inputs['Scale'].default_value = (60.0 * s, 3.0 * s, 3.0 * s); scm.inputs['Rotation'].default_value = (0.3, 0.7, 0.4); L(obj, scm.inputs['Vector'])
     sc = _n(nt, 'ShaderNodeTexNoise', **{'Scale': 1.0, 'Detail': 2.0}); L(scm.outputs[0], sc.inputs['Vector'])
-    scr = _n(nt, 'ShaderNodeMapRange', **{'From Min': 0.62, 'From Max': 0.66, 'To Max': wear * 0.7}); L(sc.outputs['Fac'], scr.inputs['Value'])
+    scr = _n(nt, 'ShaderNodeMapRange', **{'From Min': 0.62, 'From Max': 0.66, 'To Max': wear * (0.7 if kind in ('paint', 'bare', 'armor') else 0.0)}); L(sc.outputs['Fac'], scr.inputs['Value'])
     worn = _n(nt, 'ShaderNodeMath', operation='MAXIMUM'); L(ewm.outputs[0], worn.inputs[0]); L(scr.outputs[0], worn.inputs[1])
     # dust on upward faces
     sep = _n(nt, 'ShaderNodeSeparateXYZ'); L(geo.outputs['Normal'], sep.inputs[0])

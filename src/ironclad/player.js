@@ -30,8 +30,9 @@ export class Player {
     this.vel = new THREE.Vector3();
     this.yaw = 0; this.camYaw = 0; this.camPitch = -0.08;
     this.hp = 100; this.armor = 100; this.fuel = 100; this.heat = 0; this.over = false;
-    this.cd = { rockets: 0, pulse: 0 };
-    this.CD = { rockets: 9, pulse: 10 };
+    this.cd = { rockets: 0, pulse: 0, charge: 0, roll: 0, melee: 0 };
+    this.CD = { rockets: 9, pulse: 10, charge: 6, roll: 1.1, melee: 0.7 };
+    this.rollT = 0; this.rollDir = new THREE.Vector3();
     this.grounded = true; this.jetting = false;
     this.lastShot = -10; this.lastDmg = -10; this.lastGround = 0; this.t = 0;
     this.fireT = 0; this.stepT = 0;
@@ -73,6 +74,7 @@ export class Player {
   }
   damage(d, p, dir) {
     if (this.dead || this.g.godMode) return;
+    if (this.rollT > 0.05) { this.g.hud.feed?.('DODGED', 'dodge'); return; }
     d *= this.g.difficulty ?? 1;
     this.lastDmg = this.t;
     const a = Math.min(this.armor, d);
@@ -120,6 +122,19 @@ export class Player {
     const want = wish.clone().multiplyScalar(speed);
     hv.lerp(want, Math.min(1, acc * dt / Math.max(1, hv.distanceTo(want))));
     this.vel.x = hv.x; this.vel.z = hv.z;
+    // ---- dodge roll: a fast tumble with a moment of invulnerability
+    this.cd.roll = Math.max(0, this.cd.roll - dt);
+    if (ctrl && this.grounded && this.cd.roll <= 0 && input.pressed('KeyC')) {
+      this.rollDir.copy(wish.lengthSq() > 0 ? wish : fwd).normalize();
+      this.rollT = 0.42; this.cd.roll = this.CD.roll;
+      this.g.audio.whoosh(0.3, 500, 1600, 0.25);
+      this.g.fx.puff(this.pos.clone().setY(this.pos.y + 0.1), 6, [0.72, 0.58, 0.42], 0.5, 0.3);
+    }
+    if (this.rollT > 0) {
+      this.rollT = Math.max(0, this.rollT - dt);
+      const k = 11.5 * (0.45 + 0.55 * (this.rollT / 0.42));
+      this.vel.x = this.rollDir.x * k; this.vel.z = this.rollDir.z * k;
+    }
     // knockback
     if (this.knock.lengthSq() > 0.01) { this.vel.add(this.knock); this.knock.set(0, 0, 0); }
     // ---- jump + jetpack
@@ -147,13 +162,22 @@ export class Player {
     // ---- facing
     const hs = Math.hypot(this.vel.x, this.vel.z);
     let targetYaw = this.yaw;
-    if (combatPose) targetYaw = this.camYaw;
+    if (this.rollT > 0) targetYaw = Math.atan2(this.rollDir.x, this.rollDir.z);
+    else if (combatPose) targetYaw = this.camYaw;
     else if (hs > 0.5) targetYaw = Math.atan2(this.vel.x, this.vel.z);
     let dy = targetYaw - this.yaw;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    this.yaw += dy * Math.min(1, dt * (combatPose ? 16 : 10));
+    this.yaw += dy * Math.min(1, dt * (this.rollT > 0 ? 30 : combatPose ? 16 : 10));
     this.obj.position.copy(p);
-    this.obj.rotation.y = this.yaw;
+    this.obj.rotation.set(0, this.yaw, 0, 'YXZ');
+    if (this.rollT > 0) {
+      // tumble forward around the waist
+      const a = (1 - this.rollT / 0.42) * Math.PI * 2;
+      this.obj.rotation.x = a;
+      const piv = 0.55;
+      this.obj.position.y += piv - piv * Math.cos(a) - 0.25 * Math.sin(a * 0.5);
+      this.obj.position.addScaledVector(this.rollDir, -piv * Math.sin(a) * 0.4);
+    }
     // ---- animation
     if (!this.dead) {
       const local = new THREE.Vector3(this.vel.x, 0, this.vel.z).applyAxisAngle(UP, -this.yaw);
@@ -222,6 +246,10 @@ export class Player {
     this.fireT -= dt;
     if (firing && !this.over && this.fireT <= 0) this.shoot(hs);
     if (ctrl && input.pressed('KeyQ')) this.rockets();
+    this.cd.charge = Math.max(0, this.cd.charge - dt);
+    this.cd.melee = Math.max(0, this.cd.melee - dt);
+    if (ctrl && input.pressed('KeyV') && this.cd.melee <= 0) this.strike();
+    if (ctrl && input.pressed('KeyG') && this.cd.charge <= 0) this.throwCharge();
     if (ctrl && input.pressed('KeyF')) this.g.pip.tryPulse();
     // armour regen
     if (this.t - this.lastDmg > 4 && !this.dead) this.armor = Math.min(100, this.armor + 28 * dt);
@@ -258,6 +286,46 @@ export class Player {
     this.g.audio.blaster('player');
     this.g.fx.spawn(true, from, new THREE.Vector3(), 0.05, 0.35, [1, 5, 4]);
     this.g.hud.kick();
+  }
+  // close-range strike: a gauntlet blow that sends a soldier flying
+  strike() {
+    this.cd.melee = this.CD.melee;
+    this.lastShot = this.t;
+    const f = new THREE.Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+    let best = null, bd = 2.9;
+    for (const tg of this.g.world.targets) {
+      if (!tg.alive || tg.team !== 'enemy') continue;
+      const d = tg.pos.clone().sub(this.pos); d.y = 0;
+      const L = d.length();
+      if (L < bd && d.normalize().dot(f) > 0.25) { bd = L; best = tg; }
+    }
+    this.g.audio.whoosh(0.18, 900, 300, 0.25);
+    this.knock.add(f.clone().multiplyScalar(best ? 4 : 6));
+    if (!best) return;
+    const at = best.pos.clone().setY(best.pos.y + 1.2);
+    const dir = f.clone().setY(0.35).normalize();
+    best.hit(75, at, dir, { splash: true, melee: true, team: 'player' });
+    if (best.owner?.vel && best.owner.alive) { best.owner.vel.copy(dir).multiplyScalar(9); best.owner.air = true; best.owner.stunT = Math.max(best.owner.stunT ?? 0, 1.2); }
+    this.g.fx.sparks(at, 14, [1, 0.8, 0.5], 6);
+    this.g.fx.shake = Math.max(this.g.fx.shake, 0.45);
+    this.g.audio.clank(0.6);
+    this.g.hud.kick();
+  }
+  throwCharge() {
+    this.cd.charge = this.CD.charge;
+    this.lastShot = this.t;
+    const from = this.bones.handL.getWorldPosition(new THREE.Vector3());
+    from.y += 0.25;
+    const to = this.aimPoint.clone();
+    const flat = to.clone().sub(from).setY(0);
+    const d = Math.min(26, Math.max(4, flat.length()));
+    flat.normalize();
+    // lob: pick a flight time from the distance, solve the launch speed
+    const T = 0.45 + d / 24;
+    const dy = THREE.MathUtils.clamp(to.y - from.y, -6, 6);
+    const v = flat.multiplyScalar(d / T); v.y = (dy + 0.5 * 18 * T * T) / T;
+    this.g.combat.throwCharge(from, v.add(new THREE.Vector3(this.vel.x, 0, this.vel.z).multiplyScalar(0.5)));
+    this.g.audio.whoosh(0.25, 700, 1800, 0.2);
   }
   rockets() {
     if (this.cd.rockets > 0) return;

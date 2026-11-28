@@ -23,6 +23,7 @@ export const DUSTHAVEN = {
     // canyon dressing
     ['Rock0', -14, 10, 0, 2.2], ['Rock1', 18, 30, 1, 1.6], ['Rock2', -8, 70, 2, 2.6], ['Rock3', 20, 92, 0.5, 1.4], ['Wreck', 6, 22, 0.7, 1],
     ['Rock4', -12, 128, 1.2, 1.8], ['Barrel', 4, 60, 0], ['Barrel', 5.2, 61, 0], ['Crate', -3, 85, 0.3],
+    ['Barrel', 2, 96, 0], ['Barrel', 3.1, 96.8, 0], ['Barrel', -9, 101, 0],
     // Dusthaven
     ['Hut', -30, 160, R(80)], ['Hut', 28, 150, R(-70)], ['HutTall', -18, 198, R(150)], ['Hut', 24, 196, R(-140)], ['Hut', -36, 186, R(110)],
     ['HutTall', 34, 175, R(-100)], ['Awning', -12, 160, R(10)], ['Awning', 12, 182, R(-170)],
@@ -30,6 +31,7 @@ export const DUSTHAVEN = {
     ['Crate', -8, 172, 0.2], ['Crate', -6.8, 173.4, 0.9], ['CrateLong', 6, 152, R(80)], ['Barrel', 10, 156, 0], ['Barrel', -20, 164, 0],
     ['Barricade', 0, 142, 0], ['Barricade', -14, 190, R(30)], ['Barricade', 16, 188, R(-30)], ['Wreck', 2, 186, 2.1, 1.2],
     ['Crate', 20, 162, 0.5], ['Crate', -24, 176, 1.1], ['CrateLong', -2, 205, R(10)], ['Barrel', 22, 170, 0],
+    ['Barrel', -9, 159, 0], ['Barrel', 14, 177, 0], ['Barrel', 15, 178.2, 0], ['Barrel', 1, 194, 0], ['Barrel', 28, 230, 0], ['Barrel', 32, 236, 0],
     ['Rock0', 40, 140, 1, 2.5], ['Rock2', -44, 140, 2.4, 2.2],
     // north pass
     ['Barricade', 52, 262, R(-55)], ['Crate', 62, 268, 0.3], ['Rock1', 70, 255, 0.4, 2], ['Rock3', 96, 290, 1.7, 2.4],
@@ -37,8 +39,11 @@ export const DUSTHAVEN = {
     ['Rock4', 120, 300, 0.2, 1.6], ['Wreck', 168, 318, 0.9, 1.3], ['Rock0', 186, 350, 2.2, 2],
     ['Wall', 196, 420, R(90)], ['Wall', 214, 420, R(90)], ['Tower', 188, 410, 0], ['Lamp', 198, 404, 0], ['Lamp', 212, 404, 0],
     ['Crate', 200, 395, 0.4], ['Barricade', 210, 392, R(5)], ['CrateLong', 194, 380, R(80)],
+    ['Barrel', 203, 402, 0], ['Barrel', 204, 403.2, 0], ['Barrel', 148, 298, 0], ['Barrel', 64, 268, 0],
   ],
   villagers: [[-26, 168, R(70)], [-24, 170, R(90)], [26, 158, R(-60)], [-14, 200, R(160)], [20, 192, R(-150)]],
+  // the Legion torched the village before Kael arrived
+  fires: [[-27, 158, 2.6], [31, 152, 2.2], [2, 186, 1.4], [-33, 188, 1.8], [168, 318, 1.2]],
 };
 
 export async function dusthavenScript(D) {
@@ -64,9 +69,11 @@ export async function dusthavenScript(D) {
   await D.cleared(amb);
   D.checkpoint(4, 100, 0);
   D.prompt('<b>F</b> — Pip\'s pulse knocks soldiers flat &nbsp; <b>Q</b> — wrist rockets', 7);
+  await D.wait(7.5);
+  D.prompt('<b>G</b> thermal charge &nbsp; <b>C</b> dodge roll &nbsp; <b>V</b> gauntlet strike &nbsp; shoot the <b>red fuel drums</b>', 8);
   await D.reach(0, 130, 18);
   D.objective('Drive the Legion out of Dusthaven', true);
-  D.say([['holt', "Those are Legion colors. Kreel's men."], ['kael', 'Not for long.']]);
+  D.say([['holt', "Those are Legion colors. Kreel's men."], ['kael', 'Not for long.'], ['kael', 'They parked their fuel next to the huts. Careless.']]);
   const v1 = D.spawn([
     ['grunt', -10, 158], ['grunt', 12, 160, { patrol: [[12, 160], [-4, 166]] }], ['grunt', -22, 176], ['grunt', 18, 178],
     ['grunt', 2, 196], ['warden', -2, 180], ['probe', 10, 170], ['grunt', -30, 194], ['grunt', 30, 186],
@@ -141,6 +148,7 @@ export const FOUNDRY = {
     ['Tower', -40, 10, 0], ['Tower', 44, -6, 0], ['Tower', 10, 72, 0],
     ['CrateLong', -20, -30, R(10)], ['CrateLong', 24, -26, R(-20)], ['Crate', -8, -12, 0.2], ['Crate', 12, 6, 0.7], ['Crate', 13.2, 7.4, 0.1],
     ['Barricade', -28, 20, R(70)], ['Barricade', 30, 34, R(-60)], ['Barricade', 0, -50, 0], ['Barrel', -12, 30, 0], ['Barrel', -11, 31, 0],
+    ['Barrel', -36, -20, 0], ['Barrel', -35, -18.8, 0], ['Barrel', 40, 12, 0], ['Barrel', 6, -108, 0], ['Barrel', -7, -86, 0], ['Barrel', 20, 40, 0],
     ['CrateLong', 26, 58, R(40)], ['Crate', -30, 62, 0.4], ['Lamp', -20, -60, 0], ['Lamp', 20, -60, 0], ['Lamp', -50, 0, 0], ['Lamp', 50, 10, 0],
     ['Lamp', -30, 70, 0], ['Lamp', 34, 72, 0], ['Antenna', 70, 0, 0], ['Antenna', -72, 8, 0],
     ['Door', 0, 86, 0, 2.2],

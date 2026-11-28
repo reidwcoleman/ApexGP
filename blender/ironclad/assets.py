@@ -4,13 +4,16 @@ import bpy, sys, os, math
 sys.path.insert(0, os.path.dirname(__file__))
 import importlib, lib, realism as RZ
 importlib.reload(lib)
+import chars
+# v2 characters (chars.py) replace the v1 builders; rig, joints and animations are unchanged
+lib.build_hunter, lib.build_legion, lib.build_villager, lib.build_officer = chars.build_hunter, chars.build_legion, chars.build_villager, chars.build_officer
 BAKE = '--nobake' not in (sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [])
 from mathutils import Vector
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 PUB = os.path.join(ROOT, 'public', 'ironclad')
 RENDER = os.path.expanduser('~/Ironclad/render')
-OUT = os.path.join(PUB, 'models')
+OUT = os.environ.get('SHIPS_OUT') or os.path.join(PUB, 'models')
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 PREVIEW = '--preview' in argv
 only = [a for a in argv if not a.startswith('--')]
@@ -45,7 +48,7 @@ def preview(name, target_h=1.9, dist=3.6, action=None, frame=1, center_z=None):
     w.node_tree.nodes['Background'].inputs[1].default_value = 0.6
     cz = center_z if center_z is not None else target_h * 0.55
     cam = bpy.data.objects.new('Cam', bpy.data.cameras.new('Cam')); lib.link(cam)
-    cam.location = (dist * 0.55, -dist, cz + 0.25)
+    cam.location = (dist * 0.32, -dist * 0.62, cz + 0.2)
     d = Vector((0, 0, cz)) - cam.location
     cam.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
     cam.data.lens = 50
@@ -57,18 +60,23 @@ def preview(name, target_h=1.9, dist=3.6, action=None, frame=1, center_z=None):
     sc.frame_set(frame)
     sc.render.filepath = os.path.join(RENDER, 'preview', name + '.png')
     bpy.ops.render.render(write_still=True)
+    # a close three-quarter back view too (the game camera sits behind the shoulder)
+    cam.location = (-dist * 0.35, dist * 0.45, cz + 0.35)
+    cam.rotation_euler = (Vector((0, 0, cz + 0.1)) - cam.location).to_track_quat('-Z', 'Y').to_euler()
+    sc.render.filepath = os.path.join(RENDER, 'preview', name + '_back.png')
+    bpy.ops.render.render(write_still=True)
 
 
 KINDS = {
     'hunter': {'Starsteel': 'armor', 'StarsteelDark': 'armor', 'Copper': 'armor', 'FlightSuit': 'cloth', 'Leather': 'leather', 'Boots': 'leather',
                'Poncho': 'cloth', 'GunMetal': 'bare', 'Visor': 'skip', 'TealGlow': 'skip'},
-    'legion': {'LegionArmor': 'armor', 'LegionPlate': 'armor', 'BodyGlove': 'cloth', 'Tabard': 'cloth', 'GunMetal': 'bare', 'RedSlit': 'skip'},
+    'legion': {'Boots': 'leather', 'LegionArmor': 'armor', 'LegionPlate': 'armor', 'BodyGlove': 'cloth', 'Tabard': 'cloth', 'GunMetal': 'bare', 'RedSlit': 'skip'},
     'villager': {'Cloth': 'cloth', 'ClothDark': 'cloth', 'Leather': 'leather', 'RustMetal': 'bare', 'Visor': 'skip'},
-    'warlord': {'OfficerGrey': 'cloth', 'Boots': 'leather', 'WalkerDark': 'armor', 'WarlordRed': 'cloth', 'RedGlow': 'skip'},
-    'marshal': {'PilotBlue': 'cloth', 'VestWhite': 'cloth', 'Boots': 'leather', 'Visor': 'skip'},
+    'warlord': {'OfficerGrey': 'cloth', 'StarsteelDark': 'armor', 'GunMetal': 'bare', 'Copper': 'armor', 'Boots': 'leather', 'WalkerDark': 'armor', 'WarlordRed': 'cloth', 'RedGlow': 'skip'},
+    'marshal': {'PilotBlue': 'cloth', 'MarshalNavy': 'cloth', 'Leather': 'leather', 'GunMetal': 'bare', 'Copper': 'armor', 'VestWhite': 'cloth', 'Boots': 'leather', 'Visor': 'skip'},
     'pip': {'PipFur': 'fur', 'PipFurTip': 'fur', 'PipNose': 'leather', 'PipEye': 'skip', 'PipPupil': 'skip', 'PsiGlow': 'skip'},
     '*': {'WalkerPaint': 'paint', 'WalkerDark': 'armor', 'GunMetal': 'bare', 'Metal': 'bare', 'RustMetal': 'bare', 'WarlordRed': 'paint',
-          'Adobe': 'leather', 'AdobeDark': 'leather', 'Cloth': 'cloth', 'ClothDark': 'cloth', 'CrateGreen': 'paint', 'DominionPanel': 'paint',
+          'Adobe': 'leather', 'AdobeDark': 'leather', 'Wood': 'leather', 'Cloth': 'cloth', 'ClothDark': 'cloth', 'CrateGreen': 'paint', 'DominionPanel': 'paint',
           'DominionLight': 'paint', 'Sandstone': 'leather', 'RedGlow': 'skip', 'PanelLight': 'skip', 'EngineGlow': 'skip', 'Canopy': 'skip',
           'PsiGlow': 'skip', 'TealGlow': 'skip', '*': 'paint'},
 }
@@ -98,7 +106,7 @@ def humanoid(kind, arms='free'):
     lib.reset(); lib._MATS.clear()
     rig, body = lib.build_humanoid(kind)
     acts = lib.humanoid_actions(rig, arms)
-    realize(body, KINDS[kind], 0.6, kind, 1024)
+    realize(body, KINDS[kind], 0.6, kind, 2048 if kind == 'hunter' else 1024)
     if PREVIEW:
         preview(kind)
     export(kind, [rig])
@@ -136,7 +144,8 @@ jobs['walker'] = walker
 
 def props():
     lib.reset(); lib._MATS.clear()
-    out = lib.build_props()
+    import props2
+    out = props2.build_props()
     for k, root in out.items():
         if k.startswith('Rock'):
             continue

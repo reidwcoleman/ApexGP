@@ -5,29 +5,37 @@ const MAX = 4000;
 
 function particleSystem(additive) {
   const g = new THREE.BufferGeometry();
-  const pos = new Float32Array(MAX * 3), col = new Float32Array(MAX * 4), size = new Float32Array(MAX);
+  const pos = new Float32Array(MAX * 3), col = new Float32Array(MAX * 4), size = new Float32Array(MAX), seed = new Float32Array(MAX * 2);
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
   g.setAttribute('color', new THREE.BufferAttribute(col, 4).setUsage(THREE.DynamicDrawUsage));
   g.setAttribute('size', new THREE.BufferAttribute(size, 1).setUsage(THREE.DynamicDrawUsage));
+  g.setAttribute('seed', new THREE.BufferAttribute(seed, 2).setUsage(THREE.DynamicDrawUsage));
   const m = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
     uniforms: { uScale: { value: 600 }, uFogColor: { value: new THREE.Color() }, uFogDensity: { value: 0 } },
-    vertexShader: `attribute vec4 color; attribute float size; varying vec4 vC; varying float vFog;
+    vertexShader: `attribute vec4 color; attribute float size; attribute vec2 seed; varying vec4 vC; varying float vFog; varying vec2 vS; varying float vBig;
       uniform float uScale; uniform float uFogDensity;
-      void main(){ vC = color; vec4 mv = modelViewMatrix*vec4(position,1.0);
+      void main(){ vC = color; vS = seed; vBig = step(0.25, size); vec4 mv = modelViewMatrix*vec4(position,1.0);
         gl_PointSize = size * uScale / max(0.1, -mv.z); gl_Position = projectionMatrix*mv;
         float d = -mv.z; vFog = 1.0 - exp(-uFogDensity*uFogDensity*d*d); }`,
-    fragmentShader: `varying vec4 vC; varying float vFog; uniform vec3 uFogColor;
+    fragmentShader: `varying vec4 vC; varying float vFog; varying vec2 vS; varying float vBig; uniform vec3 uFogColor;
+      float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+        return mix(mix(hh(i), hh(i+vec2(1,0)), f.x), mix(hh(i+vec2(0,1)), hh(i+vec2(1,1)), f.x), f.y); }
       void main(){ vec2 p = gl_PointCoord*2.0-1.0; float r = dot(p,p); if(r>1.0) discard;
-        float a = ${additive ? 'pow(1.0-r, 1.6)' : 'smoothstep(1.0, 0.2, r)'} * vC.a;
+        // billows: rotated, slowly churning value noise per particle (big puffs only; sparks stay round)
+        float an = vS.x * 6.283 + vS.y * 1.5;
+        vec2 q = mat2(cos(an), -sin(an), sin(an), cos(an)) * p;
+        float n = vn(q * 2.2 + vS.x * 17.0 + vS.y * 0.8) * 0.6 + vn(q * 5.0 - vS.x * 9.0 - vS.y * 1.3) * 0.4;
+        float a = ${additive ? 'pow(1.0-r, 1.6) * mix(1.0, smoothstep(0.15, 0.75, n + 0.45 * (1.0 - r) - 0.1), vBig)' : 'mix(smoothstep(1.0, 0.2, r), smoothstep(0.0, 0.55, n * (1.15 - r) - vS.y * 0.25 + 0.05) * smoothstep(1.0, 0.6, r), vBig)'} * vC.a;
         vec3 c = ${additive ? 'vC.rgb' : 'mix(vC.rgb, uFogColor, vFog)'};
         gl_FragColor = vec4(c, a${additive ? ' * (1.0-vFog)' : ''}); }`,
   });
   const pts = new THREE.Points(g, m);
   pts.frustumCulled = false;
   pts.renderOrder = additive ? 10 : 9;
-  return { pts, pos, col, size, g, list: [] };
+  return { pts, pos, col, size, seed, g, list: [] };
 }
 
 export class FX {
@@ -66,7 +74,7 @@ export class FX {
   spawn(add, p, v, life, size, color, opts = {}) {
     const S = add ? this.add : this.alpha;
     if (S.list.length >= MAX) S.list.shift();
-    S.list.push({ p: p.clone(), v: v.clone(), life, t: 0, size, size1: opts.size1 ?? size, c: color, a: opts.a ?? 1, drag: opts.drag ?? 0.5, g: opts.g ?? 0, fadeIn: opts.fadeIn ?? 0 });
+    S.list.push({ p: p.clone(), v: v.clone(), life, t: 0, size, size1: opts.size1 ?? size, c: color, a: opts.a ?? 1, drag: opts.drag ?? 0.5, g: opts.g ?? 0, fadeIn: opts.fadeIn ?? 0, seed: Math.random() });
   }
   flash(p, color, intensity = 30, dur = 0.12, dist = 12) {
     let l = this.lights.reduce((a, b) => (a.userData.t < b.userData.t ? a : b));
@@ -94,14 +102,17 @@ export class FX {
   }
   explosion(p, scale = 1) {
     const v = new THREE.Vector3();
-    for (let i = 0; i < 40 * scale; i++) {
-      v.set(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).normalize().multiplyScalar((3 + Math.random() * 7) * scale);
-      this.spawn(true, p, v, 0.4 + Math.random() * 0.5, 0.9 * scale, [4, 1.6 + Math.random(), 0.4], { size1: 1.8 * scale, drag: 3 });
+    // white-hot core, then rolling orange fire that cools to red
+    for (let i = 0; i < 6; i++) this.spawn(true, p, v.set(0, 0, 0), 0.12 + Math.random() * 0.08, 1.4 * scale, [3, 2.2, 1.2], { size1: 2.6 * scale, drag: 4 });
+    for (let i = 0; i < 26 * scale; i++) {
+      v.set(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).normalize().multiplyScalar((2.5 + Math.random() * 6) * scale);
+      const hot = Math.random();
+      this.spawn(true, p, v, 0.45 + Math.random() * 0.55, 1.0 * scale, [1.6 + hot, 0.45 + hot * 0.6, 0.08], { size1: 2.2 * scale, drag: 3.2, g: 1.5 });
     }
     for (let i = 0; i < 26 * scale; i++) {
       v.set(Math.random() - 0.5, 0.3 + Math.random(), Math.random() - 0.5).multiplyScalar(4 * scale);
-      const g = 0.12 + Math.random() * 0.1;
-      this.spawn(false, p, v, 2.5 + Math.random() * 2, 1.2 * scale, [g, g * 0.9, g * 0.8], { size1: 4.5 * scale, a: 0.75, drag: 1.6, g: 0.6 });
+      const g = 0.06 + Math.random() * 0.08;
+      this.spawn(false, p.clone().add(v.clone().multiplyScalar(0.08)), v, 2.8 + Math.random() * 2.5, 1.4 * scale, [g, g * 0.9, g * 0.82], { size1: 5.5 * scale, a: 0.85, drag: 1.6, g: 0.8, fadeIn: 0.15 });
     }
     this.sparks(p, 30 * scale, [1, 0.6, 0.2], 14 * scale);
     this.flash(p, 0xffa040, 220 * scale, 0.35, 30 * scale);
@@ -145,10 +156,11 @@ export class FX {
         const fade = (1 - k) * (q.fadeIn ? Math.min(1, q.t / q.fadeIn) : 1);
         S.col[n * 4] = q.c[0]; S.col[n * 4 + 1] = q.c[1]; S.col[n * 4 + 2] = q.c[2]; S.col[n * 4 + 3] = q.a * fade;
         S.size[n] = q.size + (q.size1 - q.size) * k;
+        S.seed[n * 2] = q.seed; S.seed[n * 2 + 1] = k;
         n++;
       }
       S.g.setDrawRange(0, n);
-      S.g.attributes.position.needsUpdate = S.g.attributes.color.needsUpdate = S.g.attributes.size.needsUpdate = true;
+      S.g.attributes.position.needsUpdate = S.g.attributes.color.needsUpdate = S.g.attributes.size.needsUpdate = S.g.attributes.seed.needsUpdate = true;
     }
     for (const l of this.lights) {
       if (l.userData.t > 0) { l.userData.t -= dt; l.intensity = l.userData.i0 * Math.max(0, l.userData.t / l.userData.d); }
