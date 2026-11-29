@@ -759,7 +759,9 @@ export function kitModel(type: CarType, spec: CarSpec, variant: number): KitMode
   if (p.tails && id !== 'bike') {
     p.tails.computeBoundingBox();
     const tb = p.tails.boundingBox!;
-    if (Number.isFinite(tb.min.y)) tail = { y: ((tb.min.y + tb.max.y) / 2) * sy, x: Math.max(0.2, (tb.max.x - (tb.max.x - Math.max(0, tb.min.x)) * 0.25) * sx * 0.92), z: tb.min.z * sz };
+    // (the lamp band near the top of the red parts: the box's middle fell between the lamps and the bumper
+    // reflectors, and the brake glows hung on the bumper under the lamps)
+    if (Number.isFinite(tb.min.y)) tail = { y: Math.max((tb.min.y + tb.max.y) / 2, tb.max.y - 0.07) * sy, x: Math.max(0.2, (tb.max.x - (tb.max.x - Math.max(0, tb.min.x)) * 0.25) * sx * 0.92), z: tb.min.z * sz };
   }
   const out: KitModel = { geo, wheels, wheelR: r, roofY: b.H * sy, seat, tail, lodGeo };
   const ow = ownWheel.get(id);

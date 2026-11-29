@@ -128,6 +128,12 @@ function glowTex(): THREE.Texture {
 }
 const gt = glowTex();
 const brakeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.25, 0.15), map: gt, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+/** the glows bloom round a lit lamp after dark; in sunshine a brake light is the lamp lit, barely a halo */
+export function setLampGlowNight(night: number) {
+  const k = Math.min(1, Math.max(0, night));
+  brakeMat.opacity = 0.15 + 0.85 * k;
+  blinkMat.opacity = 0.35 + 0.65 * k;
+}
 const blinkMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 1.6, 0.1), map: gt, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
 
 export class Vehicle {

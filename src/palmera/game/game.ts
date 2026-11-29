@@ -6,7 +6,7 @@ import { Input } from '../core/input';
 import { clamp, damp } from '../core/math';
 import { setCarEnv, setCarNight, type CarType } from '../entities/carModels';
 import { Human, HumanRenderer } from '../entities/humans';
-import { Vehicle, collideVehicles, type VehicleEvents } from '../entities/vehicle';
+import { Vehicle, collideVehicles, setLampGlowNight, type VehicleEvents } from '../entities/vehicle';
 import { SPECS, carModel } from '../entities/carModels';
 import { hullShadeGeo, hullShadeMat } from '../world/hullshade';
 import { Hud } from '../ui/hud';
@@ -1041,6 +1041,7 @@ export class Game {
       this.beamMat.color.setRGB(k, k * 0.95, k * 0.82);
     }
     setCarNight(night);
+    setLampGlowNight(night);
     setRearGlow(night);
     // the local capture is already lit like the scene, so it goes in at its own brightness
     if (this.localRefl.ready) setCarEnv(this.localRefl.rt.texture, 1, true);
