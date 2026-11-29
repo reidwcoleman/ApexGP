@@ -3,6 +3,8 @@ import { type AudioBuffers, biquad, chain, clamp, forget, gainNode, loopSource, 
 
 /** level of the exhaust rasp (gated turbulence noise) — the main source of "buzz" */
 const RASP = 1.25;
+/** the hull layer's level at full load and revs (balanced against the helmet-cam recording: tools/audiocheck.mjs) */
+const HULL = 0.5;
 
 /**
  * Gearbox whine geometry. Teeth on the input-shaft gear of each pair, 1st … 8th: a constant
@@ -208,6 +210,8 @@ export interface EngineMix {
   gear: number;
   /** MGU-K motor-generator whine */
   ers: number;
+  /** structure-borne low engine orders heard through the tub, the seat and the helmet */
+  hull: number;
 }
 
 export interface EngineDrive {
@@ -262,6 +266,8 @@ export class PlayerEngine {
   private ersOsc2: OscillatorNode;
   private ersG: GainNode;
   private clackOut: GainNode;
+  private hullOsc: OscillatorNode;
+  private hullG: GainNode;
   private bufs: AudioBuffers;
   private mix: EngineMix;
   private bangCount = 0;
@@ -395,6 +401,33 @@ export class PlayerEngine {
     this.ersOsc.start();
     this.ersOsc2.start();
 
+    // --- the hull: what the driver hears of the engine through the tub, the seat and the helmet. A
+    // helmet-cam recording on a straight (Spa 2025, ~11,700 rpm) has its strongest line at the crank
+    // order (rpm/60, ~195 Hz), order 1.5 at −4 dB and order 2 at −12 dB, the firing order (rpm/20)
+    // not among its top peaks — the 1.6 L V6 bolted to the tub a few cm behind the driver's back shakes
+    // at its rotating imbalance and its bank-to-bank half orders, and the carbon and the helmet pass the
+    // low orders and soak up the rest. The exhaust model has almost nothing at order 1 (its pulses
+    // alternate strong/weak cylinder by cylinder: order 1.5), so this carries it. One oscillator at the
+    // half order (rpm/120) with the orders as its harmonics, wandering slightly in pitch and level
+    // (combustion to combustion, the mounts flexing): not a synth's steady line.
+    const hw = ctx.createPeriodicWave(
+      new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0]),
+      //                 ½    1    1½    2     2½    3     3½    4
+      new Float32Array([0, 0.12, 1.0, 0.62, 0.3, 0.11, 0.16, 0.05, 0.06]),
+    );
+    this.hullOsc = new OscillatorNode(ctx, { frequency: 90 });
+    this.hullOsc.setPeriodicWave(hw);
+    const hWob = loopSource(ctx, bufs.wander, 1.3);
+    const hWobG = gainNode(ctx, 9);
+    hWob.connect(hWobG).connect(this.hullOsc.detune);
+    const hAm = gainNode(ctx, 1);
+    const hAmSrc = loopSource(ctx, bufs.wander, 2.9);
+    hAmSrc.connect(gainNode(ctx, 0.16)).connect(hAm.gain);
+    const hLP = biquad(ctx, 'lowpass', 900, 0.7);
+    this.hullG = gainNode(ctx, 0);
+    chain(this.hullOsc, hAm, hLP, this.hullG, near);
+    this.hullOsc.start();
+
     this.clackOut = gainNode(ctx, 1);
     this.clackOut.connect(near);
 
@@ -410,6 +443,7 @@ export class PlayerEngine {
       gear: [this.gearG, near],
       ers: [this.ersG, near],
       clack: [this.clackOut, near],
+      hull: [this.hullG, near],
     };
   }
 
@@ -482,6 +516,11 @@ export class PlayerEngine {
     setT(this.fdOsc.frequency, Math.max(20, (sp / (2 * Math.PI * WHEEL_R)) * CROWN_TEETH) * d.dop, now, 0.03);
     const coast = 0.2 + 0.4 * (1 - smoothstep(0.02, 0.12, thr)) * smoothstep(5500, 6500, d.rpm);
     setT(this.gearG.gain, 0.022 * (0.3 + 0.7 * Math.max(thr, coast)) * smoothstep(3, 30, sp) * m.gear, now, 0.05);
+
+    // the hull: shaking with the engine's torque (firm on the throttle, a lighter shudder on the overrun)
+    setT(this.hullOsc.frequency, Math.max(4, d.rpm / 120) * d.dop, now, 0.012);
+    const hullLoad = cutting ? 0.3 : 0.28 + 0.72 * thr;
+    setT(this.hullG.gain, HULL * hullLoad * (0.35 + 0.65 * R) * (d.rpm < 300 ? 0 : 1) * m.hull, now, 0.03);
 
     // MGU-K: the whine's level is the torque it carries, deploying or harvesting
     setT(this.ersOsc.frequency, Math.max(40, d.rpm * K_ORDER) * d.dop, now, 0.03);
