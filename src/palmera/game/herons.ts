@@ -3,6 +3,7 @@
 // foot (25 m in anything with an engine) and one takes off with slow wingbeats, climbs, glides over
 // to another pond nearby and lands again. Low-poly and original; drawn within 180 m.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Rng, clamp, wrapAngle } from '../core/math';
 import { groundAt, pondShape } from '../world/map';
 import type { Game } from './game';
@@ -31,6 +32,8 @@ interface Bird {
   u: number;
   len: number;
   ph: number;
+  /** which of SPECIES */
+  sp: number;
 }
 
 const SPECIES = [
@@ -109,12 +112,84 @@ export class Herons {
     for (let i = 0; i < 26; i++) {
       const p = this.ponds[Math.floor(this.rng.next() * this.ponds.length)];
       const [x, z] = shallow(p, this.rng.range(0, Math.PI * 2));
-      const { g, neck, wings, legs } = build(SPECIES[i % 5 === 4 ? 2 : i % 2]);
+      const sp = i % 5 === 4 ? 2 : i % 2;
+      const { g, neck, wings, legs } = build(SPECIES[sp]);
       game.scene.add(g);
       const y = groundAt(x, z);
-      this.list.push({ g, neck, wings, legs, x, y, z, h: this.rng.range(0, Math.PI * 2), state: 'stand', t: this.rng.range(0, 10), next: this.rng.range(2, 8), fx: x, fz: z, fy: y, tx: x, tz: z, ty: y, u: 0, len: 1, ph: this.rng.range(0, 6.28) });
+      this.list.push({ g, neck, wings, legs, x, y, z, h: this.rng.range(0, Math.PI * 2), state: 'stand', t: this.rng.range(0, 10), next: this.rng.range(2, 8), fx: x, fz: z, fy: y, tx: x, tz: z, ty: y, u: 0, len: 1, ph: this.rng.range(0, 6.28), sp });
+    }
+    void this.model();
+  }
+
+  /**
+   * The modelled wader (tools/palmera/heron.glb): a teardrop body with the wings folded along the back
+   * and plumes past the tail, an S-curved neck with a crested head and an eye, a dagger bill (a flat
+   * spatulate one for the spoonbills), long legs with the backward ankle and spread toes, and a fingered
+   * wing for flight - swapped in for the built one (spheres, cones and box wings) once loaded, tinted
+   * per species. The neck, wings and legs keep their pivots for the fishing dip and the wingbeats.
+   */
+  private async model() {
+    try {
+      const base = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + 'palmera/';
+      const gl = await new GLTFLoader().loadAsync(base + 'heron.glb');
+      gl.scene.updateMatrixWorld(true);
+      const geo: Record<string, THREE.BufferGeometry> = {};
+      gl.scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && o.name.startsWith('heron_')) {
+          const gg = m.geometry.clone();
+          gg.applyMatrix4(m.matrixWorld);
+          geo[o.name.slice(6)] = gg;
+        }
+      });
+      for (const k of ['body', 'neck', 'beak', 'spoon', 'legs', 'wing']) if (!geo[k]) return;
+      const mats = SPECIES.map((sp) => {
+        const m = (c: number, r = 0.8) => new THREE.MeshStandardMaterial({ color: c, roughness: r, vertexColors: true });
+        return { body: m(sp.body), wing: m(sp.wing), beak: m(sp.beak, 0.45), leg: m(sp.leg, 0.6) };
+      });
+      const mesh = (g: THREE.BufferGeometry, m: THREE.Material, shadow = true) => {
+        const o = new THREE.Mesh(g, m);
+        o.castShadow = shadow;
+        return o;
+      };
+      for (const b of this.list) {
+        const M = mats[b.sp];
+        const s = b.g.scale.x;
+        b.g.clear();
+        b.g.scale.setScalar(s);
+        b.g.add(mesh(geo.body, M.body));
+        // the neck pivots at the shoulders; the neck and bill were modelled in the pivot's frame
+        const neck = new THREE.Group();
+        neck.position.set(0, 0.82, 0.18);
+        const nk = mesh(geo.neck, M.body);
+        const bk = mesh(b.sp === 2 ? geo.spoon : geo.beak, M.beak, false);
+        neck.add(nk, bk);
+        b.g.add(neck);
+        const legs = new THREE.Group();
+        legs.add(mesh(geo.legs, M.leg, false));
+        b.g.add(legs);
+        const wings: THREE.Group[] = [];
+        for (const sx of [-1, 1]) {
+          const pv = new THREE.Group();
+          pv.position.set(sx * 0.12, 0.8, 0.02);
+          const w = mesh(geo.wing, M.wing);
+          // (modelled from its root out along +x; mirrored for the left)
+          if (sx < 0) w.scale.x = -1;
+          pv.add(w);
+          pv.visible = false;
+          b.g.add(pv);
+          wings.push(pv);
+        }
+        b.neck = neck;
+        b.legs = legs;
+        b.wings = wings;
+      }
+      this.modelled = true;
+    } catch (e) {
+      console.warn('palmera: heron.glb failed, keeping the built birds', e);
     }
   }
+  private modelled = false;
 
   private takeOff(b: Bird, awayX: number, awayZ: number) {
     // somewhere else: a pond 40-160 m off, preferring the far side from whatever scared it
@@ -164,6 +239,8 @@ export class Herons {
         for (const w of b.wings) {
           w.rotation.z = 0;
           w.scale.x = 0.35;
+          // (the model's wings fold along its back; the spread ones are only for flight)
+          w.visible = !this.modelled;
         }
         b.legs.visible = true;
       } else {
@@ -178,6 +255,7 @@ export class Herons {
         for (let k = 0; k < 2; k++) {
           const s = k ? 1 : -1;
           b.wings[k].scale.x = 1;
+          b.wings[k].visible = true;
           b.wings[k].rotation.z = s * (glide ? 0.08 : Math.sin(b.t * 6.5 + b.ph) * 0.7);
         }
         b.neck.rotation.x = 0.9;
