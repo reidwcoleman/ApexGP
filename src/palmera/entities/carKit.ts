@@ -419,13 +419,30 @@ export function alloyWheel(r: number, w: number): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const hw = w / 2;
   // tyre: a lathe of the profile around y, turned to the x axis
+  // (two grooves running round the tread)
+  const gd = 0.007;
   const prof = [
     new THREE.Vector2(r * 0.7, -hw), new THREE.Vector2(r * 0.93, -hw), new THREE.Vector2(r * 0.99, -hw * 0.8),
-    new THREE.Vector2(r, -hw * 0.4), new THREE.Vector2(r, hw * 0.4), new THREE.Vector2(r * 0.99, hw * 0.8),
+    new THREE.Vector2(r, -hw * 0.4), new THREE.Vector2(r, -hw * 0.24), new THREE.Vector2(r - gd, -hw * 0.22), new THREE.Vector2(r - gd, -hw * 0.12),
+    new THREE.Vector2(r, -hw * 0.1), new THREE.Vector2(r, hw * 0.1), new THREE.Vector2(r - gd, hw * 0.12), new THREE.Vector2(r - gd, hw * 0.22),
+    new THREE.Vector2(r, hw * 0.24), new THREE.Vector2(r, hw * 0.4), new THREE.Vector2(r * 0.99, hw * 0.8),
     new THREE.Vector2(r * 0.93, hw), new THREE.Vector2(r * 0.7, hw),
   ];
   const tyre = new THREE.LatheGeometry(prof, 32);
   parts.push(paint(tyre, [0.035, 0.035, 0.038]));
+  // raised lettering on the outer sidewall: two words of block letters round the bead, opposite each
+  // other, a shade lighter than the rubber (a tyre read as a plain black ring)
+  for (const a0 of [0.4, 0.4 + Math.PI]) {
+    let a = a0;
+    for (let k = 0; k < 9; k++) {
+      const tall = k % 3 === 1 ? 0.024 : 0.03;
+      const L = new THREE.BoxGeometry(r * 0.03, 0.004, tall);
+      L.translate(0, -hw - 0.001, r * 0.835);
+      L.rotateY(a);
+      parts.push(paint(L, [0.075, 0.075, 0.078]));
+      a += k === 4 ? 0.16 : 0.07;
+    }
+  }
   // inside the rim: a dark barrel you see through the spokes, and the brake disc in the middle with
   // its hub (there used to be a flat black disc 3 cm behind the spokes, so the wheel read as a white
   // star stuck on a black plate)
