@@ -31,10 +31,10 @@ class GradeEffect extends Effect {
         // touch cooler and the colour a little richer (AgX had muted the orange sun to cream)
         float gm = smoothstep( 0.22, 0.68, l );
         c *= mix( vec3( 1.0 ), mix( vec3( 0.94, 0.98, 1.06 ), vec3( 1.15, 0.98, 0.78 ), gm ), uGold );
-        c = mix( vec3( l ), c, 1.04 + 0.12 * uGold );
+        c = mix( vec3( l ), c, 1.09 + 0.1 * uGold );
         // contrast about mid-grey, eased off in the deepest shade (it pushed everything under ~3% to black)
         // (night keeps its deep blacks)
-        c = mix( c, ( c - 0.5 ) * 1.06 + 0.5, max( smoothstep( 0.03, 0.25, l ), uNight ) );
+        c = mix( c, ( c - 0.5 ) * 1.12 + 0.5, max( smoothstep( 0.03, 0.25, l ), uNight ) );
         float g = gh( uv * vec2( 1931.0, 1171.0 ) + fract( uTime * 13.7 ) * 97.0 ) - 0.5;
         c += g * 0.01;
         outputColor = vec4( clamp( c, 0.0, 1.0 ), inputColor.a );

@@ -920,21 +920,23 @@ float sdN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   // wind ripples: a 22 cm swell, warped, ~6 mm high
   vec2 dir = normalize(vec2(0.8, 0.6));
   float ph = dot(sp, dir) * 28.56 + sdN(sp * 0.35) * 5.0 + sdN(sp * 1.1) * 1.2;
-  float rf = 1.0 - smoothstep(0.2, 0.6, fwidth(ph) / 6.2832);
+  // (only where each swell spans several pixels: thinner than that, they beat into a diagonal grid)
+  float rf = 1.0 - smoothstep(0.06, 0.16, fwidth(ph) / 6.2832);
   vec2 g = cos(ph) * dir * 0.28 * rf * (1.0 - sdTram) * (0.55 + 0.45 * sdN(sp * 0.5));
   // footprints: a dimple in most 38 cm cells of the trampled stretches
   vec2 cp = sp / 0.38;
   vec2 ci = floor(cp);
-  vec2 cf = fract(cp) - 0.5 - (vec2(sdH(ci), sdH(ci + 7.3)) - 0.5) * 0.5;
+  vec2 cf = fract(cp) - 0.5 - (vec2(sdH(ci), sdH(ci + 7.3)) - 0.5) * 0.36;
   float d = length(cf);
-  float pf = 1.0 - smoothstep(0.15, 0.5, fwidth(cp.x));
-  float pk = sdTram * pf * step(0.3, sdH(ci + 2.1));
+  // (only close by: further off the cells lined up into a grid that read as paving)
+  float pf = 1.0 - smoothstep(0.05, 0.16, fwidth(cp.x));
+  float pk = sdTram * pf * step(0.62, sdH(ci + 2.1));
   if (d < 0.32) g += (cf / max(d, 1e-3)) * sin(d / 0.32 * 3.1416) * 0.3 * pk;
   normal = normalize(normal + (viewMatrix * vec4(-g.x, 0.0, -g.y, 0.0)).xyz);
 }`,
       );
   };
-  m.customProgramCacheKey = () => prevKey() + '|sand3';
+  m.customProgramCacheKey = () => prevKey() + '|sand5';
   return m;
 }
 
