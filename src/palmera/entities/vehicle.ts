@@ -7,7 +7,7 @@ import { waveHeight } from '../world/water';
 import { hullShadeGeo, hullShadeMat } from '../world/hullshade';
 import { carShadeGeo, carShadeMat } from './carshade';
 import { SPECS, carMats, carModel, paintMat, type CarSpec, type CarType } from './carModels';
-import { alloyWheel, kitModel, ownBoat } from './carKit';
+import { alloyWheel, kitModel, ownBoat, type RimStyle } from './carKit';
 
 const wheelCache = new Map<string, THREE.BufferGeometry>();
 const lowWheels = new Map<number, THREE.BufferGeometry>();
@@ -75,11 +75,19 @@ function caliperGeo(r: number, wid: number) {
 const caliperRed = new THREE.MeshStandardMaterial({ color: 0xa3140f, roughness: 0.35, metalness: 0.1 });
 const caliperDark = new THREE.MeshStandardMaterial({ color: 0x2a2b2e, roughness: 0.5, metalness: 0.4 });
 
-function wheelFor(r: number, wid: number) {
-  const k = r.toFixed(3) + ':' + wid;
+function wheelFor(r: number, wid: number, style: RimStyle = 'twin') {
+  const k = r.toFixed(3) + ':' + wid + ':' + style;
   let g = wheelCache.get(k);
-  if (!g) wheelCache.set(k, (g = alloyWheel(r, wid < 1 ? 0.16 : wid > 1.95 ? 0.3 : 0.25)));
+  if (!g) wheelCache.set(k, (g = alloyWheel(r, wid < 1 ? 0.16 : wid > 1.95 ? 0.3 : 0.25, style)));
   return g;
+}
+
+/** which rims a car gets: working vehicles ride on steel, sports cars on dark Y-spokes, the rest a mix */
+function rimFor(type: CarType, k: number): RimStyle {
+  if (type === 'van' || type === 'pickup' || type === 'police' || type === 'ambulance' || type === 'taxi') return k < 0.75 ? 'steel' : 'ten';
+  if (type === 'sports') return k < 0.7 ? 'sport' : 'twin';
+  if (type === 'suv') return k < 0.5 ? 'twin' : k < 0.85 ? 'ten' : 'sport';
+  return k < 0.45 ? 'ten' : k < 0.85 ? 'twin' : 'steel';
 }
 
 export interface VehicleInput {
@@ -249,7 +257,7 @@ export class Vehicle {
     if (kitM) {
       model.sirenRed && (this.sirenPos = [new THREE.Vector3(-0.3, kitM.roofY + 0.07, -0.25), new THREE.Vector3(0.3, kitM.roofY + 0.07, -0.25)]);
     }
-    const wheelGeo = kitM ? (kitM.wheelGeo ?? wheelFor(kitM.wheelR, this.spec.wid)) : model.wheelGeo;
+    const wheelGeo = kitM ? (kitM.wheelGeo ?? wheelFor(kitM.wheelR, this.spec.wid, rimFor(type, Math.random()))) : model.wheelGeo;
     if (kitM && !kitM.wheelGeo) this.caliperR = kitM.wheelR;
     if (wheelGeo) {
       for (const w of kitM ? kitM.wheels : model.wheels) {

@@ -415,7 +415,11 @@ function withColor(g: THREE.BufferGeometry, rgb: [number, number, number] | null
 }
 
 /** a wheel: tyre with rounded shoulders and a five-spoke alloy, axis along x, centred */
-export function alloyWheel(r: number, w: number): THREE.BufferGeometry {
+/** rim styles: twin five-spoke alloy, a ten-spoke for saloons, a pressed steel wheel behind a slotted
+ * trim for working vans, pickups and police cars, a dark seven Y-spoke for the sports cars (every car in
+ * town had the same twin five-spoke, the one thing that most gave the traffic away as copies) */
+export type RimStyle = 'twin' | 'ten' | 'steel' | 'sport';
+export function alloyWheel(r: number, w: number, style: RimStyle = 'twin'): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const hw = w / 2;
   // tyre: a lathe of the profile around y, turned to the x axis
@@ -475,18 +479,63 @@ export function alloyWheel(r: number, w: number): THREE.BufferGeometry {
     lipFace.rotateX(s > 0 ? -Math.PI / 2 : Math.PI / 2);
     lipFace.translate(0, s * (face + 0.015), 0);
     parts.push(paint(lipFace, [0.8, 0.81, 0.83]));
-    // five twin spokes, dished: proud at the hub, sinking toward the rim
-    for (let k = 0; k < 5; k++)
-      for (const t of [-1, 1]) {
-        const sp = new THREE.BoxGeometry(r * 0.075, 0.03, r * 0.5);
-        sp.rotateX(s * 0.22);
-        sp.translate(0, s * (face - 0.008), r * 0.42);
-        sp.rotateY((k / 5) * Math.PI * 2 + t * 0.11);
-        parts.push(paint(sp, [0.7, 0.71, 0.73]));
+    const spokeCol: [number, number, number] = style === 'sport' ? [0.3, 0.305, 0.32] : [0.7, 0.71, 0.73];
+    if (style === 'twin') {
+      // five twin spokes, dished: proud at the hub, sinking toward the rim
+      for (let k = 0; k < 5; k++)
+        for (const t of [-1, 1]) {
+          const sp = new THREE.BoxGeometry(r * 0.075, 0.03, r * 0.5);
+          sp.rotateX(s * 0.22);
+          sp.translate(0, s * (face - 0.008), r * 0.42);
+          sp.rotateY((k / 5) * Math.PI * 2 + t * 0.11);
+          parts.push(paint(sp, spokeCol));
+        }
+    } else if (style === 'ten') {
+      // ten slim straight spokes, a little dished
+      for (let k = 0; k < 10; k++) {
+        const sp = new THREE.BoxGeometry(r * 0.05, 0.026, r * 0.5);
+        sp.rotateX(s * 0.16);
+        sp.translate(0, s * (face - 0.006), r * 0.42);
+        sp.rotateY((k / 10) * Math.PI * 2);
+        parts.push(paint(sp, spokeCol));
       }
+    } else if (style === 'sport') {
+      // seven Y-spokes in dark gunmetal: a stem from the hub that forks toward the rim
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * Math.PI * 2;
+        const st = new THREE.BoxGeometry(r * 0.07, 0.028, r * 0.24);
+        st.rotateX(s * 0.18);
+        st.translate(0, s * (face - 0.004), r * 0.3);
+        st.rotateY(a);
+        parts.push(paint(st, spokeCol));
+        for (const t of [-1, 1]) {
+          const br = new THREE.BoxGeometry(r * 0.045, 0.026, r * 0.24);
+          br.rotateY(t * 0.32);
+          br.translate(t * r * 0.035, s * (face - 0.012), r * 0.52);
+          br.rotateY(a);
+          parts.push(paint(br, spokeCol));
+        }
+      }
+    } else {
+      // a pressed steel wheel behind a slotted trim: a near-flat silver dish across the whole rim with a
+      // ring of dark cooling slots and a raised centre
+      const dish = new THREE.CylinderGeometry(r * 0.62, r * 0.66, 0.02, 32);
+      dish.translate(0, s * (face - 0.012), 0);
+      parts.push(paint(dish, [0.6, 0.61, 0.63]));
+      for (let k = 0; k < 12; k++) {
+        const sl = new THREE.BoxGeometry(r * 0.07, 0.004, r * 0.16);
+        sl.translate(0, s * (face - 0.001), r * 0.45);
+        sl.rotateY((k / 12) * Math.PI * 2);
+        parts.push(paint(sl, [0.04, 0.04, 0.045]));
+      }
+      const ring = new THREE.TorusGeometry(r * 0.32, r * 0.018, 6, 28);
+      ring.rotateX(Math.PI / 2);
+      ring.translate(0, s * (face + 0.0), 0);
+      parts.push(paint(ring, [0.72, 0.73, 0.75]));
+    }
     const hub = new THREE.CylinderGeometry(r * 0.2, r * 0.22, 0.05, 16);
     hub.translate(0, s * (face + 0.005), 0);
-    parts.push(paint(hub, [0.68, 0.69, 0.71]));
+    parts.push(paint(hub, style === 'sport' ? [0.32, 0.33, 0.345] : [0.68, 0.69, 0.71]));
     // the centre cap and five wheel nuts
     const cap = new THREE.CylinderGeometry(r * 0.09, r * 0.09, 0.02, 12);
     cap.translate(0, s * (face + 0.035), 0);
