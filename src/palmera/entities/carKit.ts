@@ -714,11 +714,32 @@ export function kitModel(type: CarType, spec: CarSpec, variant: number): KitMode
     const [hc, hl] = clipZ(-b.L * 0.2, b.L * 0.02);
     boxAt(cw * 0.8, 0.03, hl, 0, b.H - 0.18, hc, [0.12, 0.12, 0.115]);
   }
+  // livery and roof gear: kept out of the cabin's shade (below)
+  const livery: THREE.BufferGeometry[] = [];
   if (type === 'ambulance') {
-    // a red band round the body and a white light bar
-    for (const s of [-1, 1]) boxAt(0.03, 0.22, b.L * 0.86, s * (b.W / 2 + 0.012), b.H * 0.52, -b.L * 0.04, [0.78, 0.06, 0.08]);
-    boxAt(b.W * 0.8, 0.22, 0.03, 0, b.H * 0.52, -b.L / 2 - 0.012, [0.78, 0.06, 0.08]);
-    boxAt(b.W * 0.7, 0.1, 0.34, 0, b.H + 0.03, b.L * 0.12, [0.85, 0.85, 0.85]);
+    // a red stripe painted round the lower body, above the wheel arches and under the shoulder line. It
+    // was a 3 cm slab hung off the measured width (the mirrors') above the belt, where the box is narrower,
+    // and darkened like the cabin: now it sits on the body's own side at that height
+    const pos = p.body.getAttribute('position');
+    let hw = 0, zMin = Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i), z = pos.getZ(i);
+      if (y > 0.86 && y < 1.02 && Math.abs(z) < b.L * 0.3) hw = Math.max(hw, Math.abs(pos.getX(i)));
+      if (y > 0.86 && y < 1.02 && Math.abs(pos.getX(i)) < 0.5) zMin = Math.min(zMin, z);
+    }
+    if (!hw) hw = b.W / 2;
+    if (!Number.isFinite(zMin)) zMin = -b.L / 2;
+    const lv = (w: number, h: number, d: number, x: number, y: number, z: number, c: [number, number, number]) => {
+      const q = new THREE.BoxGeometry(w, h, d);
+      q.translate(x, y, z);
+      livery.push(withColor(q, c));
+    };
+    const RED: [number, number, number] = [0.72, 0.05, 0.06];
+    for (const sd of [-1, 1]) lv(0.008, 0.15, b.L * 0.7, sd * (hw + 0.003), 0.94, -b.L * 0.09, RED);
+    lv(hw * 1.6, 0.15, 0.008, 0, 0.94, zMin - 0.003, RED);
+    // the light bar: a white housing with red lenses at each end
+    lv(b.W * 0.62, 0.09, 0.3, 0, b.H + 0.045, b.L * 0.12, [0.88, 0.88, 0.86]);
+    for (const sd of [-1, 1]) lv(b.W * 0.14, 0.1, 0.31, sd * b.W * 0.24, b.H + 0.05, b.L * 0.12, [0.8, 0.04, 0.04]);
   }
   // wipers parked along the foot of the windscreen: two black arms, the driver's a little higher where
   // it lies over the passenger's (no car looked like it had any)
@@ -741,6 +762,7 @@ export function kitModel(type: CarType, spec: CarSpec, variant: number): KitMode
       const c = g.getAttribute('color');
       for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * 0.42, c.getY(i) * 0.42, c.getZ(i) * 0.42);
     }
+  cab.push(...livery);
   const detail = (id === 'bus' || id === 'bike') && p.trim ? p.trim : p.trim ? mergeColored([...cab, p.trim]) : mergeColored(cab);
   const geo = assemble([body, detail, lamps, glass], sx, sy, m4);
   // the distance version (tools/palmera/cars_lod.py): decimated body, glass, lamps and trim, no cabin
