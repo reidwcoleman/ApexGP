@@ -428,14 +428,22 @@ function lampMaterial() {
       float d2 = sz.x > sz.y * 2.6 ? length(m - (c1 - vec2(r * 2.4, 0.0))) : 99.0;
       float d = min(d1, d2);
       float lens = smoothstep(r, r * 0.85, d);
-      float bezel = smoothstep(r * 1.25, r * 1.1, d) * (1.0 - lens);
+      float bezel = smoothstep(r * 1.12, r * 1.04, d) * (1.0 - lens);
       float drl = smoothstep(0.012, 0.004, abs(m.y - (sz.y - 0.025))) * step(0.03, m.x) * step(m.x, sz.x - 0.02);
       float fins = 0.5 + 0.5 * sin(m.x * 160.0);
       diffuseColor.rgb = vec3(0.13, 0.135, 0.14) + fins * 0.04;
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.75, 0.76, 0.78), bezel);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92) - smoothstep(0.0, r, d) * 0.4, lens);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.38, 0.39, 0.4), bezel);
+      // the projector by day: dark glass over a chrome cup - brighter toward its rim, a dark centre, a
+      // small hot highlight up and in - not a lit white ball; it only blazes once the lights are on
+      vec2 cn = d1 < d2 ? c1 : c1 - vec2(r * 2.4, 0.0);
+      // (a bright rim round a dark middle with a dot of highlight read as an eyeball: keep the glass
+      // evenly dark, a broad soft sheen over its upper half, a thin satin ring round it)
+      float sheen = smoothstep(-0.2, 0.9, (m.y - cn.y) / r) * 0.1;
+      vec3 glassC = vec3(0.05, 0.055, 0.065) + sheen;
+      diffuseColor.rgb = mix(diffuseColor.rgb, glassC, lens);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), drl);
-      lampMask = max(drl, lens * 0.5) + 0.04;
+      float nk = clamp((uLampGlow - 0.35) / 2.6, 0.0, 1.0);
+      lampMask = max(drl, lens * mix(0.05, 1.0, nk)) + 0.04;
     } else if (tail) {
       // LED light bars behind a red lens, dark gaps between
       float f = fract(lp.y * 24.0);
@@ -455,7 +463,7 @@ function lampMaterial() {
   }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor.rgb * vColor.rgb * uLampGlow * lampMask;');
   };
-  m.customProgramCacheKey = () => 'palmera-lamp-v5';
+  m.customProgramCacheKey = () => 'palmera-lamp-v7';
   return m;
 }
 
