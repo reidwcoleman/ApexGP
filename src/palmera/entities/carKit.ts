@@ -737,6 +737,47 @@ export function kitModel(type: CarType, spec: CarSpec, variant: number): KitMode
     const RED: [number, number, number] = [0.72, 0.05, 0.06];
     for (const sd of [-1, 1]) lv(0.008, 0.15, b.L * 0.7, sd * (hw + 0.003), 0.94, -b.L * 0.09, RED);
     lv(hw * 1.6, 0.15, 0.008, 0, 0.94, zMin - 0.003, RED);
+    // AMBULANCE in red block letters along both upper sides, and a blue six-armed star of life behind
+    // the cab (it was a white van with a stripe), laid on the side as measured up there; each side reads
+    // left to right from outside it
+    {
+      let hu = 0;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i), z = pos.getZ(i);
+        if (y > 1.3 && y < 1.6 && Math.abs(z) < b.L * 0.25) hu = Math.max(hu, Math.abs(pos.getX(i)));
+      }
+      if (hu < 0.5) hu = hw;
+      const GL: Record<string, string[]> = {
+        A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+        M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'],
+        B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
+        U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
+        L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+        N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
+        C: ['01111', '10000', '10000', '10000', '10000', '10000', '01111'],
+        E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+      };
+      const word = 'AMBULANCE', px = 0.036, yTop = 1.62, zc = -b.L * 0.1;
+      const width = word.length * 6 * px - px;
+      for (const sd of [-1, 1]) {
+        for (let li = 0; li < word.length; li++) {
+          const g = GL[word[li]];
+          for (let r = 0; r < 7; r++)
+            for (let c = 0; c < 5; c++) {
+              if (g[r][c] !== '1') continue;
+              const u = li * 6 * px + c * px + px / 2 - width / 2;
+              lv(0.006, px * 0.96, px * 0.96, sd * (hu + 0.004), yTop - r * px - px / 2, zc - sd * u, RED);
+            }
+        }
+        // the star of life: three blue bars crossing at 60 degrees
+        for (let k = 0; k < 3; k++) {
+          const q = new THREE.BoxGeometry(0.006, 0.4, 0.12);
+          q.rotateX((k * Math.PI) / 3);
+          q.translate(sd * (hu + 0.005), 1.5, zc - width / 2 - 0.4);
+          livery.push(withColor(q, [0.06, 0.24, 0.72]));
+        }
+      }
+    }
     // the light bar: a white housing with red lenses at each end
     lv(b.W * 0.62, 0.09, 0.3, 0, b.H + 0.045, b.L * 0.12, [0.88, 0.88, 0.86]);
     for (const sd of [-1, 1]) lv(b.W * 0.14, 0.1, 0.31, sd * b.W * 0.24, b.H + 0.05, b.L * 0.12, [0.8, 0.04, 0.04]);
