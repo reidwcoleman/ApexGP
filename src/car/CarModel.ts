@@ -15,9 +15,10 @@
  */
 import { bakeCarAO, withCarAO, CAR_FILL, carAOKey, carAOData, applyCarAOData } from './carAO.ts';
 import { loadData, keepData } from '../core/pixelCache.ts';
+import { packCarGeo, unpackCarGeo } from './carGeoCache.ts';
 import * as THREE from 'three';
 import type { Team, Driver } from '../race/Teams.ts';
-import { buildCarGeometry, FLAP_PIVOT, FW_FLAP_PIVOT, SUSP_LEGS, STEER_PIVOT, STEER_TILT, HELMET_C, HELMET_R, NECK_PIVOT, PART_IDS, PART_HINGE, type CarGeoLevel, type PartId } from './carGeometry.ts';
+import { buildCarGeometry, CAR_GEO_SRC, FLAP_PIVOT, FW_FLAP_PIVOT, SUSP_LEGS, STEER_PIVOT, STEER_TILT, HELMET_C, HELMET_R, NECK_PIVOT, PART_IDS, PART_HINGE, type CarGeoLevel, type PartId } from './carGeometry.ts';
 import { ARM, ARM_REST, WRIST_LOCAL, solveElbow } from './carHands.ts';
 export type { PartId } from './carGeometry.ts';
 import { acquireLivery, releaseLivery } from './Livery.ts';
@@ -142,7 +143,17 @@ function preloadCarAO(): Promise<void> {
   if (!aoPreload)
     aoPreload = (async () => {
       if (GEO) return;
-      const levels = [buildCarGeometry(0), buildCarGeometry(1), buildCarGeometry(2)];
+      // the meshes themselves as an earlier visit of this build made them (~0.3–0.4 s to make)
+      const geoKey = 'carGeo|' + CAR_GEO_SRC;
+      const stored = await loadData(geoKey);
+      let levels = stored ? unpackCarGeo(stored) : null;
+      if (levels?.length === 3) console.info('[car] geometry from the cache');
+      else {
+        levels = [buildCarGeometry(0), buildCarGeometry(1), buildCarGeometry(2)];
+        const packed = packCarGeo(levels);
+        if (packed) keepData(geoKey, packed);
+      }
+      if (GEO) return;
       const key = carAOKey(levels);
       const buf = await loadData('carAO|' + key);
       if (buf) aoBakes.set(key, new Float32Array(buf));

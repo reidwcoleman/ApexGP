@@ -1762,6 +1762,12 @@ function blurDisc(mb: MB, w: number) {
 }
 
 // ================================================================================================ public
+/**
+ * Where this module was loaded from: in a build, its chunk's content-hashed URL — new whenever this
+ * code or anything it imports changes (the hashes cascade through imports). Keys the stored geometry.
+ */
+export const CAR_GEO_SRC = import.meta.url;
+
 export interface CarGeoLevel {
   body: { paint: THREE.BufferGeometry; carbon: THREE.BufferGeometry; trim: THREE.BufferGeometry; driver: THREE.BufferGeometry | null; head: THREE.BufferGeometry | null; decals: THREE.BufferGeometry | null; mirror: THREE.BufferGeometry | null; pillar: THREE.BufferGeometry | null };
   /** breakable parts, body space */
