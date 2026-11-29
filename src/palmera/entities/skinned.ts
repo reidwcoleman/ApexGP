@@ -95,6 +95,11 @@ export class SkinnedCrowd {
     return !!kit;
   }
 
+  /** the drawn body of this human, if it is one of the skinned ones now */
+  rootOf(id: number): THREE.Object3D | null {
+    return this.slots.get(id)?.p.root ?? null;
+  }
+
   /** people sitting in the cars near you: the driver (you, too), and two officers in a cruiser */
   private seated = new Map<Vehicle, { p: Person[]; key: string }>();
   private seatT = 0;

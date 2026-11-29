@@ -21,8 +21,12 @@ export class LocalReflection {
     this.cam = new THREE.CubeCamera(0.4, 140, this.rt);
   }
 
-  /** render the next face of the capture; `hide` are objects to leave out of it (the player's car) */
-  update(renderer: THREE.WebGLRenderer, scene: THREE.Scene, at: THREE.Vector3, hide: THREE.Object3D | null, dt = 1 / 60) {
+  /**
+   * render the next face of the capture; `hide` are objects to leave out of it: the player's car, and
+   * the player on foot (the capture is taken from just above their head, so the downward face was
+   * mostly the top of their own head and shirt, mirrored in the lower half of every car close by)
+   */
+  update(renderer: THREE.WebGLRenderer, scene: THREE.Scene, at: THREE.Vector3, hide: (THREE.Object3D | null)[], dt = 1 / 60) {
     if (this.face === 0) {
       // between sets: wait while nothing has moved (a refresh every 3 s for the light and traffic)
       const still = this.ready && at.distanceToSquared(this.setAt) < 0.25;
@@ -46,12 +50,13 @@ export class LocalReflection {
     const prev = renderer.getRenderTarget();
     const autoShadow = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
-    const wasVisible = hide ? hide.visible : false;
-    if (hide) hide.visible = false;
+    const objs = hide.filter((o): o is THREE.Object3D => !!o);
+    const was = objs.map((o) => o.visible);
+    for (const o of objs) o.visible = false;
     renderer.setRenderTarget(this.rt, this.face);
     renderer.render(scene, faces[this.face]);
     renderer.setRenderTarget(prev);
-    if (hide) hide.visible = wasVisible;
+    objs.forEach((o, i) => (o.visible = was[i]));
     renderer.shadowMap.autoUpdate = autoShadow;
     this.face = (this.face + 1) % 6;
     if (this.face === 0) {

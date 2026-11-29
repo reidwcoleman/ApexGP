@@ -1266,7 +1266,7 @@ export class Game {
       const pv = this.player.vehicle;
       this.reflAt.copy(this.focus);
       this.reflAt.y = (pv ? pv.pos.y + 1.7 : this.player.pos.y + 2.3);
-      this.localRefl.update(this.renderer, this.scene, this.reflAt, pv ? pv.root : null);
+      this.localRefl.update(this.renderer, this.scene, this.reflAt, [pv ? pv.root : null, this.skinned.rootOf(this.player.id)]);
     }
     this.post.shafts.set(this.camera, this.sky.sunDir, this.sky.sunColor, this.sky.day, this.sky.sunset);
     Marker.fadeNear();
