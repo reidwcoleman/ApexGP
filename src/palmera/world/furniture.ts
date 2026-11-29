@@ -52,9 +52,78 @@ export function propGeometry(name: string): THREE.BufferGeometry | null {
 
 export type FurnitureKind = 'bench' | 'bin' | 'hydrant' | 'news' | 'meter' | 'planter' | 'sign' | 'shelter';
 
+// a 5x7 block font for the street-name blades (only the letters the names use)
+const FONT: Record<string, string[]> = {
+  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'], E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+  I: ['01110', '00100', '00100', '00100', '00100', '00100', '01110'], L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+  M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'], N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
+  O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'], P: ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
+  R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'], S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'],
+  T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'], V: ['10001', '10001', '10001', '10001', '10001', '01010', '00100'],
+  Y: ['10001', '10001', '01010', '00100', '00100', '00100', '00100'], ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000'],
+};
+
+/**
+ * The street names on a sign's two blades, in white block letters on each face, laid out to read left to
+ * right from either side. They used to be blocks of letter widths that ran through the blade, so close
+ * up they were nonsense and from behind they read mirrored. Flat quads (each letter merged into a few
+ * rectangles), added after the Blender prop is decimated so they stay crisp.
+ */
+function signLettering(): THREE.BufferGeometry {
+  const out: THREE.BufferGeometry[] = [];
+  const px = 0.0132;
+  const rects = (name: string) => {
+    // runs of lit cells per row, merged down the rows while they repeat
+    const r: { u0: number; u1: number; v0: number; v1: number }[] = [];
+    let u = -((name.length * 6 - 1) * px) / 2;
+    for (const ch of name) {
+      const g = FONT[ch] ?? FONT[' '];
+      const open = new Map<string, { u0: number; u1: number; v0: number; v1: number }>();
+      for (let row = 0; row < 7; row++) {
+        const seen = new Set<string>();
+        let c = 0;
+        while (c < 5) {
+          if (g[row][c] !== '1') { c++; continue; }
+          let e = c;
+          while (e < 5 && g[row][e] === '1') e++;
+          const k = c + '-' + e;
+          seen.add(k);
+          const top = (3.5 - row) * px, bot = (2.5 - row) * px;
+          const o = open.get(k);
+          if (o) o.v0 = bot;
+          else { const nr = { u0: u + c * px, u1: u + e * px, v0: bot, v1: top }; open.set(k, nr); r.push(nr); }
+          c = e;
+        }
+        for (const k of [...open.keys()]) if (!seen.has(k)) open.delete(k);
+      }
+      u += 6 * px;
+    }
+    return r;
+  };
+  const W = 0xf4f4ef;
+  // blade along x at y 3.0 (faces +-z), blade along z at y 2.7 (faces +-x); green faces 0.017 off centre
+  for (const [alongX, y, name] of [[true, 3.0, 'MARLIN AVE'], [false, 2.7, 'OSPREY ST']] as [boolean, number, string][]) {
+    for (const sd of [1, -1]) {
+      for (const q of rects(name)) {
+        const g = new THREE.PlaneGeometry(q.u1 - q.u0, q.v1 - q.v0);
+        const uc = (q.u0 + q.u1) / 2, vc = y + (q.v0 + q.v1) / 2;
+        if (alongX) {
+          if (sd < 0) g.rotateY(Math.PI);
+          g.translate(sd * uc, vc, sd * 0.0188);
+        } else {
+          g.rotateY(sd * Math.PI / 2);
+          g.translate(sd * 0.0188, vc, -sd * uc);
+        }
+        out.push(prep(g, W));
+      }
+    }
+  }
+  return merge(out);
+}
+
 export function furnitureGeometry(kind: FurnitureKind, modelledOk = true): THREE.BufferGeometry {
   const modelled = modelledOk ? propGeometry(kind) : null;
-  if (modelled) return modelled;
+  if (modelled) return kind === 'sign' ? merge([modelled, signLettering()]) : modelled;
   const P: THREE.BufferGeometry[] = [];
   switch (kind) {
     case 'bench':
@@ -121,7 +190,8 @@ export function furnitureGeometry(kind: FurnitureKind, modelledOk = true): THREE
       }
       break;
     case 'sign': {
-      P.push(cyl(0.035, 0.035, 3.2, 8, 0, 1.6, 0, 0x3a3d40));
+      // the post stops under the blades; they stand on it in clamps
+      P.push(cyl(0.035, 0.035, 2.57, 8, 0, 1.285, 0, 0x3a3d40), box(0.07, 0.035, 0.07, 0, 2.575, 0, 0x3a3d40), box(0.06, 0.07, 0.06, 0, 2.85, 0, 0x3a3d40));
       // two street-name blades, green with a white border and a white name along them (blocks of
       // letter widths: at the distance you read a sign from, that's what lettering is)
       const W = 0xf2f2ee;
@@ -129,18 +199,11 @@ export function furnitureGeometry(kind: FurnitureKind, modelledOk = true): THREE
         const b = (l: number, h: number, t: number, a: number, yy: number) => (alongX ? box(l, h, t, a, yy, 0, W) : box(t, h, l, 0, yy, a, W));
         P.push(alongX ? box(1.1, 0.24, 0.03, 0, y, 0, 0x1d6b3e) : box(0.03, 0.24, 1.1, 0, y, 0, 0x1d6b3e));
         for (const s of [-1, 1]) P.push(b(1.04, 0.012, 0.034, 0, y + s * 0.1), b(0.012, 0.2, 0.034, s * 0.514, y));
-        let x = -0.4;
-        let r = seed;
-        while (x < 0.38) {
-          r = (r * 9301 + 49297) % 233280;
-          const w = 0.035 + (r / 233280) * 0.035;
-          if (r % 7 === 0 && x > -0.3) { x += 0.05; continue; } // a word space
-          P.push(b(w, r % 5 === 0 ? 0.075 : 0.1, 0.034, x + w / 2, y - (r % 5 === 0 ? 0.0125 : 0)));
-          x += w + 0.018;
-        }
+        void seed;
       };
       blade(true, 3.0, 17);
       blade(false, 2.7, 91);
+      if (modelledOk) P.push(signLettering());
       // below them, a no-parking sign: a white plate, a black P in a red ring struck through
       P.push(box(0.46, 0.62, 0.03, 0, 2.12, 0.02, W));
       const ring = new THREE.TorusGeometry(0.155, 0.024, 6, 28);

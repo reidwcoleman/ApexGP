@@ -190,39 +190,15 @@ def meter():
 
 
 def sign():
-    smooth_cyl(cyl(0.035, 0.035, 3.2, (0, 1.6, 0), 0x3a3d40))
-    sphere(0.045, (0, 3.22, 0), hexc(0x3a3d40))
+    # the post stops under the blades and they stand on it in clamps, the upper on the lower (the post
+    # used to run up through both, across the middle of the names)
+    smooth_cyl(cyl(0.035, 0.035, 2.57, (0, 1.285, 0), 0x3a3d40))
+    box((0.07, 0.035, 0.07), (0, 2.575, 0), 0x3a3d40, bevel=0.006)
+    box((0.06, 0.07, 0.06), (0, 2.85, 0), 0x3a3d40, bevel=0.006)
     for p, s in (((0, 3.0, 0), (1.1, 0.24, 0.03)), ((0, 2.7, 0), (0.03, 0.24, 1.1))):
         box((s[0] + (0.02 if s[0] > 0.5 else 0), s[1] + 0.02, s[2] + (0.02 if s[2] > 0.5 else 0)), p, 0xf2f2ee, bevel=0.01)
         box((s[0] - 0.02 if s[0] > 0.5 else s[0] + 0.004, s[1] - 0.025, s[2] - 0.02 if s[2] > 0.5 else s[2] + 0.004), p, 0x1d6b3e, bevel=0.005)
-    # the street name along each blade, both faces: blocks of letter widths, a word space or two
-    for along, y, seed in ((True, 3.0, 17), (False, 2.7, 91)):
-        x, r = -0.4, seed
-        while x < 0.38:
-            r = (r * 9301 + 49297) % 233280
-            w = 0.035 + (r / 233280) * 0.035
-            if r % 7 == 0 and x > -0.3:
-                x += 0.05
-                continue
-            h, dy = (0.068, -0.0105) if r % 5 == 0 else (0.089, 0.0)
-            narrow = w < 0.047
-            if narrow:
-                w = 0.016
-            # wider letters get a green counter cut in them - open at the foot (n), the top (u) or
-            # closed (o) - so they read as letters, not a row of white windows
-            cw, ch, cy = w - 0.028, h - 0.03, y + dy
-            if r % 3 == 0:
-                ch, cy = h - 0.014, y + dy - 0.008
-            elif r % 3 == 1:
-                ch, cy = h - 0.014, y + dy + 0.008
-            for sz, cc, col in (((w, h, 0.036), (x + w / 2, y + dy), 0xf2f2ee), ((cw, ch, 0.04), (x + w / 2, cy), 0x1d6b3e)):
-                if col != 0xf2f2ee and narrow:
-                    continue
-                if along:
-                    box(sz, (cc[0], cc[1], 0), col, bevel=0)
-                else:
-                    box((sz[2], sz[1], sz[0]), (0, cc[1], cc[0]), col, bevel=0)
-            x += w + 0.016
+    # (the street names are added in the game, as flat lettering on each face: furniture.ts signLettering)
     # below them a no-parking sign (it was a blank red panel): a white plate, a black P in a red
     # ring struck through, two lines of small print
     box((0.46, 0.62, 0.03), (0, 2.12, 0.02), 0xf2f2ee, bevel=0.008)
