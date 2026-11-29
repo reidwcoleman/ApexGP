@@ -56,7 +56,21 @@ export function buildHouseFronts(scene: THREE.Scene, map: CityMap) {
     // middle): anywhere else the door, its frame or a porch post stood in front of the glass
     const doorAl = (rnd() - 0.5) * 0.12;
     // door, frame and step
-    hb(doorAl, 1.08, front + 0.05, 1.0, 2.1, 0.1, DOORS[Math.floor(rnd() * DOORS.length)]);
+    const doorCol = DOORS[Math.floor(rnd() * DOORS.length)];
+    hb(doorAl, 1.08, front + 0.05, 1.0, 2.1, 0.1, doorCol);
+    // a six-panel door, not a flat slab: raised panels a shade lighter catching the light, a brass knob,
+    // and a mat on the step
+    {
+      const dc = new THREE.Color(doorCol);
+      const pc = (dc.r + dc.g + dc.b > 2.1 ? dc.clone().multiplyScalar(0.88) : dc.clone().multiplyScalar(0.84)).getHex();
+      for (const s of [-1, 1]) {
+        hb(doorAl + s * 0.22, 1.72, front + 0.105, 0.34, 0.5, 0.014, pc);
+        hb(doorAl + s * 0.22, 1.18, front + 0.105, 0.34, 0.28, 0.014, pc);
+        hb(doorAl + s * 0.22, 0.58, front + 0.105, 0.34, 0.6, 0.014, pc);
+      }
+      hb(doorAl + 0.38, 1.05, front + 0.125, 0.06, 0.06, 0.05, 0xb8964a);
+      hb(doorAl, 0.166, front + 0.42, 0.85, 0.012, 0.5, 0x4a3e32);
+    }
     hb(doorAl, 1.15, front + 0.03, 1.25, 2.3, 0.06, 0xf4f1ea);
     hb(doorAl, 0.08, front + 0.7, 2.0, 0.16, 1.4, 0xcfc9bd);
     // a porch lantern beside the door (on two houses in three, the side by the drive), and the pool of
