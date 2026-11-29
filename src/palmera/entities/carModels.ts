@@ -585,10 +585,12 @@ export const carMats = {
   busGlass: busGlassMaterial(),
   wheel: addLampLight(wheelMaterial()),
   burnt: new THREE.MeshStandardMaterial({ color: 0x1e1b19, roughness: 1, metalness: 0 }),
-  sirenRed: new THREE.MeshBasicMaterial({ color: 0xff2020 }),
-  sirenBlue: new THREE.MeshBasicMaterial({ color: 0x2050ff }),
-  sirenOff: new THREE.MeshBasicMaterial({ color: 0x331111 }),
-  sirenOffB: new THREE.MeshBasicMaterial({ color: 0x111133 }),
+  // the light bar's lenses: smoked red / blue plastic, glossy enough to carry the sky when they're
+  // off, and glowing past the bloom threshold when they flash (flat colours never bloomed)
+  sirenRed: new THREE.MeshStandardMaterial({ color: 0x3a0606, roughness: 0.2, emissive: 0xff2418, emissiveIntensity: 6 }),
+  sirenBlue: new THREE.MeshStandardMaterial({ color: 0x06103a, roughness: 0.2, emissive: 0x2a5cff, emissiveIntensity: 7 }),
+  sirenOff: new THREE.MeshStandardMaterial({ color: 0x5c0d0b, roughness: 0.12, metalness: 0.1 }),
+  sirenOffB: new THREE.MeshStandardMaterial({ color: 0x0d1a5c, roughness: 0.12, metalness: 0.1 }),
 };
 
 const paintCache = new Map<number, THREE.MeshStandardMaterial>();

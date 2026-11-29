@@ -1,3 +1,5 @@
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as THREE from 'three';
 import { clamp, damp, pick } from '../core/math';
 import { WATER_Y, groundAt, groundBase, isWater, type Box, type ColliderGrid } from '../world/map';
@@ -27,6 +29,24 @@ function lowWheel(r: number) {
   tn.setAttribute('color', new THREE.BufferAttribute(c, 3));
   lowWheels.set(k, (g = tn));
   return g;
+}
+
+/**
+ * One half of a light bar: four rounded lens modules in a row, with narrow gaps where the dark bar
+ * shows through (it was one plain box a colour) - 0.5 m long, sitting on the bar's base
+ */
+let sirenGeo: THREE.BufferGeometry | null = null;
+function sirenHalf(): THREE.BufferGeometry {
+  if (sirenGeo) return sirenGeo;
+  const parts: THREE.BufferGeometry[] = [];
+  const n = 4, gap = 0.016, w = (0.5 - gap * (n - 1)) / n;
+  for (let i = 0; i < n; i++) {
+    const m = new RoundedBoxGeometry(w, 0.085, 0.22, 2, 0.022);
+    m.translate(-0.25 + w / 2 + i * (w + gap), -0.02, 0);
+    parts.push(m.index ? m.toNonIndexed() : m);
+  }
+  sirenGeo = mergeGeometries(parts)!;
+  return sirenGeo;
 }
 
 function wheelFor(r: number, wid: number) {
@@ -196,7 +216,7 @@ export class Vehicle {
       }
     }
     if (model.sirenRed && model.sirenBlue) {
-      const g = new THREE.BoxGeometry(0.5, 0.14, 0.26);
+      const g = sirenHalf();
       this.sirenRed = new THREE.Mesh(g, carMats.sirenOff);
       this.sirenRed.position.copy(this.sirenPos ? this.sirenPos[0] : model.sirenRed);
       this.sirenBlue = new THREE.Mesh(g, carMats.sirenOffB);
