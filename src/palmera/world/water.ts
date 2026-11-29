@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WATER_Y, WORLD, MAIN, ISLAND } from './map';
+import { WATER_Y, WORLD, MAIN, ISLAND, SHORE_GLSL, shoreOff } from './map';
 import type { SkySystem } from './sky';
 
 const vert = /* glsl */ `
@@ -41,6 +41,7 @@ float wHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 float wNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
   return mix(mix(wHash(i), wHash(i+vec2(1,0)), f.x), mix(wHash(i+vec2(0,1)), wHash(i+vec2(1,1)), f.x), f.y); }
 #include <fog_pars_fragment>
+${SHORE_GLSL}
 vec2 wv(vec2 p, vec2 dir, float f, float a, float s) {
   float ph = dot(p, dir) * f + uTime * s;
   return dir * (a * f * cos(ph));
@@ -98,10 +99,11 @@ void main() {
   col = mix(col, vec3(0.92, 0.95, 0.95) * light, clamp(foam, 0.0, 1.0) * 0.35);
   // the surf on the beach: the sand shelves down evenly, so the depth here is known exactly
   if (p.x > ${ISLAND.x1.toFixed(1)} && p.y > ${(ISLAND.z0 + 4).toFixed(1)} && p.y < ${(ISLAND.z1 - 4).toFixed(1)}) {
-    float depth = -0.8 + 3.2 * (p.x - ${ISLAND.x1.toFixed(1)}) / 88.0;
+    float so = shoreOff(p.y);
+    float depth = -0.8 + 3.2 * max(0.0, p.x - ${ISLAND.x1.toFixed(1)} - so) / 88.0;
     if (depth < 3.0) {
       float nz = wNoise(vec2(p.y * 0.05, 0.0)) * 6.0 + wNoise(vec2(p.y * 0.19, 3.0)) * 1.6;
-      float ph = (p.x - 734.0) * 0.38 + uTime * 1.2 + nz;
+      float ph = (p.x - 734.0 - so) * 0.38 + uTime * 1.2 + nz;
       float crest = pow(max(sin(ph), 0.0), 14.0);
       // waves break over the bar, not across 60 m of sea
       float breakZone = smoothstep(1.6, 0.8, depth) * smoothstep(0.12, 0.4, depth);
@@ -138,7 +140,7 @@ export function makeLandMask(): THREE.CanvasTexture {
   ctx.filter = 'blur(5px)';
   ctx.fillStyle = '#fff';
   ctx.fillRect(tx(MAIN.x0), tz(MAIN.z0), tx(MAIN.x1) - tx(MAIN.x0), tz(MAIN.z1) - tz(MAIN.z0));
-  ctx.fillRect(tx(ISLAND.x0), tz(ISLAND.z0), tx(735) - tx(ISLAND.x0), tz(ISLAND.z1) - tz(ISLAND.z0));
+  ctx.fillRect(tx(ISLAND.x0), tz(ISLAND.z0), tx(ISLAND.x1) - tx(ISLAND.x0), tz(ISLAND.z1) - tz(ISLAND.z0));
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.NoColorSpace;
   t.flipY = false;
@@ -185,6 +187,7 @@ float worley(vec2 p){ vec2 i = floor(p), f = fract(p); float d = 1.0;
     vec2 o = vec2(wHash(i + g), wHash(i + g + 17.3)); d = min(d, length(g + o - f)); }
   return d; }
 #include <fog_pars_fragment>
+${SHORE_GLSL}
 void main() {
   float x = vWPos.x, z = vWPos.z;
   float off = wNoise(vec2(z * 0.025, 0.0)) * 1.7;
@@ -192,8 +195,9 @@ void main() {
   float cyc = floor(uTime / 7.0 + off);
   float up = smoothstep(0.0, 0.2, u) * (1.0 - smoothstep(0.2, 1.0, u));
   float A = 4.5 + 3.0 * wNoise(vec2(z * 0.07, cyc * 3.1));
-  float edge = 734.0 - A * up - (wNoise(vec2(z * 0.5, cyc)) - 0.5) * 0.9;
-  float reach = 734.0 - 7.6 - wNoise(vec2(z * 0.05, 7.0)) * 1.2;
+  float so = shoreOff(z);
+  float edge = 734.0 + so - A * up - (wNoise(vec2(z * 0.5, cyc)) - 0.5) * 0.9;
+  float reach = 734.0 + so - 7.6 - wNoise(vec2(z * 0.05, 7.0)) * 1.2;
   float light = 0.08 + 0.92 * uDay;
   vec4 c = vec4(0.0);
   if (x > edge) {
@@ -221,13 +225,13 @@ void main() {
     vec3 wcol = mix(tint, sky, clamp(fres, 0.0, 0.7)) + glint;
     float a = clamp(0.3 + fres * 0.4 + min(k, 3.0) * 0.04 + glint * 0.3, 0.0, 0.75);
     // where it deepens into the sea, the sea's own sandy-turquoise edge colour, so the two meet without a seam
-    float sea = smoothstep(730.5, 734.0, x);
+    float sea = smoothstep(730.5 + so, 734.0 + so, x);
     wcol = mix(wcol, mix(vec3(0.6, 0.58, 0.42), vec3(0.16, 0.5, 0.48), 0.25) * light + sky * 0.05, sea * 0.75);
     a = mix(a, 0.32, sea);
     float fm = clamp(foam, 0.0, 1.0);
     // past the waterline the sea itself takes over: fade the film out over 6 m (the strip runs to x = 741,
     // and its end drew a straight pale edge on the water out to the horizon)
-    float out_ = 1.0 - smoothstep(733.2, 737.5, x);
+    float out_ = 1.0 - smoothstep(733.2 + so, 737.5 + so, x);
     c = vec4(mix(wcol, vec3(0.96, 0.98, 0.98) * light, fm), max(a, fm * 0.95) * out_);
   } else if (x > reach) {
     // wet sand where the last waves reached: a good shade darker and browner than the dry sand (it was a
@@ -282,13 +286,14 @@ export class Water {
     this.mesh.receiveShadow = false;
     scene.add(this.mesh);
     // swash strip lying on the sand slope
-    const x0 = 724, x1 = 741, nx = 17;
-    const sg = new THREE.PlaneGeometry(x1 - x0, ISLAND.z1 - ISLAND.z0 - 8, nx, 1);
+    const x0 = 724, x1 = 751, nx = 27;
+    const sg = new THREE.PlaneGeometry(x1 - x0, ISLAND.z1 - ISLAND.z0 - 8, nx, Math.round((ISLAND.z1 - ISLAND.z0) / 4));
     sg.rotateX(-Math.PI / 2);
     const sp = sg.getAttribute('position') as THREE.BufferAttribute;
     for (let i = 0; i < sp.count; i++) {
       const x = sp.getX(i) + (x0 + x1) / 2;
-      sp.setXYZ(i, x, (-3.2 * (x - ISLAND.x1)) / 88 + 0.025, sp.getZ(i) + (ISLAND.z0 + ISLAND.z1) / 2);
+      const z = sp.getZ(i) + (ISLAND.z0 + ISLAND.z1) / 2;
+      sp.setXYZ(i, x, (-3.2 * Math.max(0, x - ISLAND.x1 - shoreOff(z))) / 88 + 0.025, z);
     }
     sg.computeBoundingSphere();
     const smat = new THREE.ShaderMaterial({

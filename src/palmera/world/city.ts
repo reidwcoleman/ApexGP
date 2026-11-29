@@ -1414,11 +1414,21 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
     this.add(g3.geo(), D(marsh, 'leafy_grass', { scale: 3, albedo: 0.45, normal: 0.8 }));
     // beach: flat sand then a slope into the sea
     const b = new MB();
-    const xs = [BEACH.x0, ISLAND.x1, 735, 770, 860];
-    for (let i = 0; i < xs.length - 1; i++) {
-      const xa = xs[i], xb = xs[i + 1];
-      const ya = groundBase(xa, 0) + 0.01, yb = groundBase(Math.min(xb, 859), 0) + 0.01;
-      b.quad([xa, ya, ISLAND.z1], [xb, yb, ISLAND.z1], [xb, yb, ISLAND.z0], [xa, ya, ISLAND.z0], [xa / 16, -ISLAND.z1 / 16], [xb / 16, -ISLAND.z1 / 16], [xb / 16, -ISLAND.z0 / 16], [xa / 16, -ISLAND.z0 / 16]);
+    // (the slope's top wanders seaward along the shore - shoreOff - so the strip is cut every 4 m along
+    // z and finely across the waterline)
+    {
+      const xs = [BEACH.x0, ISLAND.x1];
+      for (let x = ISLAND.x1 + 2; x < 760; x += 2) xs.push(x);
+      xs.push(770, 800, 860);
+      const nz = Math.round((ISLAND.z1 - ISLAND.z0) / 4);
+      const y = (x: number, z: number) => groundBase(Math.min(x, 859), z) + 0.01;
+      for (let i = 0; i < xs.length - 1; i++) {
+        const xa = xs[i], xb = xs[i + 1];
+        for (let j = 0; j < nz; j++) {
+          const za = ISLAND.z0 + ((ISLAND.z1 - ISLAND.z0) * j) / nz, zb = ISLAND.z0 + ((ISLAND.z1 - ISLAND.z0) * (j + 1)) / nz;
+          b.quad([xa, y(xa, zb), zb], [xb, y(xb, zb), zb], [xb, y(xb, za), za], [xa, y(xa, za), za], [xa / 16, -zb / 16], [xb / 16, -zb / 16], [xb / 16, -za / 16], [xa / 16, -za / 16]);
+        }
+      }
     }
     // sand around the island tips
     b.flat(ISLAND.x0, ISLAND.z1 - 1, BEACH.x0, ISLAND.z1, 0.005, 16);

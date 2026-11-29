@@ -65,18 +65,28 @@ export function pondShape(f: { x: number; z: number }, a: number): number {
   return 0.86 + 0.12 * Math.sin(a * 2 + p1) + 0.08 * Math.sin(a * 3 + p2) + 0.04 * Math.sin(a * 5 + p1 * 2);
 }
 
+/**
+ * How far seaward the beach's slope starts at z (metres, 0..~9.5): the waterline wanders in and out
+ * along the shore instead of running dead straight (one even slope made the sea meet the sand along a
+ * ruler line, x = 734, all the way up the beach). The water shaders build the same sum (SHORE_GLSL).
+ */
+export function shoreOff(z: number): number {
+  return 4.6 + 2.8 * Math.sin(z * 0.021 + 1.3) + 1.5 * Math.sin(z * 0.057 + 0.4) + 0.6 * Math.sin(z * 0.13 + 2.1);
+}
+export const SHORE_GLSL = `float shoreOff(float z) { return 4.6 + 2.8 * sin(z * 0.021 + 1.3) + 1.5 * sin(z * 0.057 + 0.4) + 0.6 * sin(z * 0.13 + 2.1); }`;
+
 export function groundBase(x: number, z: number): number {
   if (x >= MAIN.x0 && x <= MAIN.x1 && z >= MAIN.z0 && z <= MAIN.z1) return 0;
   if (z >= ISLAND.z0 && z <= ISLAND.z1 && x >= ISLAND.x0) {
     if (x <= ISLAND.x1) return 0;
-    if (x <= BEACH.x1 + 60) return lerp(0, -3.2, (x - ISLAND.x1) / (BEACH.x1 - ISLAND.x1));
+    if (x <= BEACH.x1 + 60) return lerp(0, -3.2, Math.max(0, x - ISLAND.x1 - shoreOff(z)) / (BEACH.x1 - ISLAND.x1));
   }
   // the beach runs on round the island's ends as a sand spit sloping into the sea (it was cut off
   // square, the sand dropping straight into deep water)
   if (x > ISLAND.x1 && x <= BEACH.x1 + 60) {
     const out = z < ISLAND.z0 ? ISLAND.z0 - z : z - ISLAND.z1;
     if (out > 0 && out < SPIT) {
-      const h = lerp(0, -3.2, (x - ISLAND.x1) / (BEACH.x1 - ISLAND.x1));
+      const h = lerp(0, -3.2, Math.max(0, x - ISLAND.x1 - shoreOff(z < ISLAND.z0 ? ISLAND.z0 : ISLAND.z1)) / (BEACH.x1 - ISLAND.x1));
       return h - Math.max(0, h + 4.5) * (out / SPIT);
     }
   }
