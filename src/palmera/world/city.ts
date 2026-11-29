@@ -816,13 +816,16 @@ metalnessFactor = mix(metalnessFactor, bStyle < 0.5 ? 0.8 : 0.0, bFrame);`,
   totalEmissiveRadiance += bInterior * wmask * (1.0 - bF * 0.85 * dayLight) * (dayLight * (bStyle < 0.5 ? 0.12 : 0.075) + uNight * 0.04);
   // lit rooms at night: the lamp falls off across walls, floor and furniture, so it reads as a room
   totalEmissiveRadiance += bInterior * litCol * wlit * uNight * (0.28 + bLamp * 1.35);
+  // shops are lit inside all day: by day their displays read through the glass (they shared the flats'
+  // dim daylight rooms and every shopfront was a dark grey slab at noon), well under the sunlit street
+  totalEmissiveRadiance += bInterior * wmask * bShopG * dayLight * (1.0 - bF * 0.85) * uLitShop * vec3(1.0, 0.97, 0.9) * 0.35;
   // shops shut for the night keep a dim night light on at the back, so the display still reads
   // through the glass instead of a black hole in the shopfront
   totalEmissiveRadiance += bInterior * wmask * (1.0 - wlit) * bShopG * uNight * vec3(0.62, 0.72, 0.9) * 0.1;
 }`,
       );
   };
-  mat.customProgramCacheKey = () => 'palmera-building-v29';
+  mat.customProgramCacheKey = () => 'palmera-building-v30';
   return mat;
 }
 
