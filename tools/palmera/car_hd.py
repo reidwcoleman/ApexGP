@@ -742,6 +742,25 @@ def make_car(cid):
                     cc = run
             u += (len(g[0]) + 1) * px
     K.parts.append(pm.make('plates', 40))
+    if CID == 'pickup' and BEDZ:
+        # the bed's working parts: black plastic caps along both rails and over the tailgate, and the
+        # tailgate's handle in a dark recess near its top (the tailgate was a blank panel)
+        cm = Mesh()
+        zin = [z for z in ZS if BEDZ[1] - 0.02 <= z <= BEDZ[0]]
+        for za, zb in zip(zin, zin[1:]):
+            for sd in (1, -1):
+                ya, yb2 = ytop(za) + 0.014, ytop(zb) + 0.014
+                q = [(sd * half_w(za) * 0.85, ya, za), (sd * half_w(zb) * 0.85, yb2, zb), (sd * half_w(zb) * 0.99, yb2, zb), (sd * half_w(za) * 0.99, ya, za)]
+                cm.quad(*orient(q, (sd * half_w((za + zb) / 2) * 0.92, (ya + yb2) / 2 - 1.0, (za + zb) / 2)), BLACK)
+        zt = BEDZ[1]
+        yt = ytop(zt) + 0.014
+        q = [(-half_w(zt) * 0.86, yt, zt + 0.0), (half_w(zt) * 0.86, yt, zt + 0.0), (half_w(zt) * 0.86, yt, zt - 0.07), (-half_w(zt) * 0.86, yt, zt - 0.07)]
+        cm.quad(*orient(q, (0.0, yt - 1.0, zt - 0.035)), BLACK)
+        K.parts.append(cm.make('bedcaps', 40))
+        yh = ytop(ZR + 0.1) - 0.09
+        zh = end_z(0.0, yh, False)
+        K.box((0.24, 0.07, 0.03), (0.0, yh, zh + 0.008), BLACK, bevel=0.01)
+        K.box((0.16, 0.025, 0.02), (0.0, yh - 0.008, zh - 0.004), CHROME, bevel=0.006)
     if CID == 'van':
         YT0 = ytop(ZR + 0.1)
         # the van's back is a pair of doors, not a slab with one dark pane: the split between them full
