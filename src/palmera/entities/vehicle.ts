@@ -5,6 +5,7 @@ import { clamp, damp, pick } from '../core/math';
 import { WATER_Y, groundAt, groundBase, isWater, type Box, type ColliderGrid } from '../world/map';
 import { waveHeight } from '../world/water';
 import { hullShadeGeo, hullShadeMat } from '../world/hullshade';
+import { carShadeGeo, carShadeMat } from './carshade';
 import { SPECS, carMats, carModel, paintMat, type CarSpec, type CarType } from './carModels';
 import { alloyWheel, kitModel, ownBoat } from './carKit';
 
@@ -132,6 +133,7 @@ export class Vehicle {
   missionTag = '';
   lastPlayerHit = 0;
   airborne = false;
+  groundShade: THREE.Mesh | null = null;
   slip = 0;
   rpm = 0;
   gear = 1;
@@ -178,6 +180,18 @@ export class Vehicle {
         sh.updateMatrixWorld();
       };
       this.root.add(sh);
+    } else {
+      // the dark ground under the car, kept on the road under it and gone once it leaves the ground
+      const sh = new THREE.Mesh(carShadeGeo(), carShadeMat());
+      sh.scale.set(this.spec.wid * 1.6, 1, this.spec.len * 1.3);
+      sh.renderOrder = 1;
+      sh.onBeforeRender = () => {
+        const h = this.root.position.y - groundAt(this.root.position.x, this.root.position.z);
+        sh.position.y = 0.03 - h;
+        sh.updateMatrixWorld();
+      };
+      this.root.add(sh);
+      this.groundShade = sh;
     }
     if (kitM) this.seat = kitM.seat;
     if (kitM?.lodGeo) {
@@ -775,6 +789,7 @@ export class Vehicle {
     const s = this.spec;
     this.root.position.copy(this.pos);
     this.root.rotation.set(0, this.heading, 0);
+    if (this.groundShade) this.groundShade.visible = !this.sinking && this.root.position.y - groundAt(this.pos.x, this.pos.z) < 1.2;
     // pitch from terrain and acceleration, roll from cornering
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     let tp = 0;
