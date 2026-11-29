@@ -464,8 +464,12 @@ function lampMaterial() {
  * little browner, fading out by the waist line - so the paint isn't showroom-perfect all the way
  * down. Works in the body's own space (ground at y = 0).
  */
+/** 1 while the paint reflects the sky photo (fake the street below the horizon), 0 with the street capture */
+const skyHz = { value: 1 };
+
 function addGrime(m: THREE.MeshPhysicalMaterial) {
   m.onBeforeCompile = (sh) => {
+    sh.uniforms.uSkyHz = skyHz;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vBodyPos;\nvarying vec3 vBodyN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vBodyPos = position;\n  vBodyN = normal;');
@@ -477,7 +481,8 @@ float trim = 0.0;
 float gHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float gNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(gHash(i), gHash(i + vec2(1, 0)), f.x), mix(gHash(i + vec2(0, 1)), gHash(i + vec2(1, 1)), f.x), f.y); }
-float grime = 0.0;`)
+float grime = 0.0;
+uniform float uSkyHz;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
   {
     // streaky, uneven: noise stretched along the car, stronger at the very bottom
@@ -512,8 +517,9 @@ float grime = 0.0;`)
     vec3 ccR = inverseTransformDirection(reflect(-geometryViewDir, geometryClearcoatNormal), viewMatrix);
     vec3 hz = normalize(vec3(ccR.x, 0.05, ccR.z) + 1e-5);
     vec3 hzCol = textureCubeUV(envMap, envMapRotation * hz, 0.2).rgb * envMapIntensity;
-    float below = 1.0 - smoothstep(-0.06, 0.0, ccR.y);
-    float band = smoothstep(-0.01, 0.015, ccR.y) * (1.0 - smoothstep(0.04, 0.2, ccR.y));
+    // (only for the sky photo: the street capture already holds the real street and skyline)
+    float below = (1.0 - smoothstep(-0.06, 0.0, ccR.y)) * uSkyHz;
+    float band = smoothstep(-0.01, 0.015, ccR.y) * (1.0 - smoothstep(0.04, 0.2, ccR.y)) * uSkyHz;
     clearcoatRadiance = mix(clearcoatRadiance, hzCol * 0.32, band * 0.75);
     clearcoatRadiance = mix(clearcoatRadiance, hzCol * 0.05, below);
     radiance = mix(radiance, radiance * 0.45, below * 0.8);
@@ -664,7 +670,8 @@ function busGlassMaterial() {
  * Car paint and glass reflect the sky's own reflection map (a skyline and a crisp horizon), not the
  * flattened lighting environment; they're scaled the way the scene's environment is
  */
-export function setCarEnv(env: THREE.Texture | null, k: number) {
+export function setCarEnv(env: THREE.Texture | null, k: number, street = false) {
+  skyHz.value = street ? 0 : 1;
   const mats: THREE.MeshStandardMaterial[] = [...paintCache.values(), carMats.glass, carMats.busGlass];
   for (const m of mats) {
     if (m.envMap !== env) {

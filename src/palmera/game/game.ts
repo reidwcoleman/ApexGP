@@ -1028,7 +1028,7 @@ export class Game {
     }
     setCarNight(night);
     // the local capture is already lit like the scene, so it goes in at its own brightness
-    if (this.localRefl.ready) setCarEnv(this.localRefl.rt.texture, 1);
+    if (this.localRefl.ready) setCarEnv(this.localRefl.rt.texture, 1, true);
     else setCarEnv(this.sky.refl, this.scene.environmentIntensity);
     // the player's headlights
     const pv = this.player.vehicle;
