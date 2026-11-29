@@ -56,7 +56,7 @@ function carLoader() {
  * transforms and merges geometry in place, which would clamp them - so every attribute goes back to
  * plain floats first.
  */
-function unpacked(src: THREE.BufferGeometry): THREE.BufferGeometry {
+export function unpacked(src: THREE.BufferGeometry): THREE.BufferGeometry {
   const g = src.clone();
   for (const name of Object.keys(g.attributes)) {
     const a = g.getAttribute(name) as THREE.BufferAttribute;

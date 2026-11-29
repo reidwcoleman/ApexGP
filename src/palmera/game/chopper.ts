@@ -2,6 +2,9 @@
 // rooftop helipad. F to climb in (and, landed, to climb out). W/S nose forward/back, A/D turn,
 // Space climbs, Shift sinks. Land on the ground or any roof; fly into a wall and it throws you off it.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { unpacked } from '../entities/carKit';
 import { BEACH, groundAt, isWater, WATER_Y } from '../world/map';
 import type { Game } from './game';
 
@@ -96,6 +99,57 @@ export class Chopper {
       game.scene.add(m.root);
       this.sync(c, 0);
       this.crafts.push(c);
+    }
+    void this.loadModel();
+  }
+
+  /**
+   * The modelled Skylark (tools/palmera/heli.py -> heli.glb): a lofted fuselage with its cabin glass,
+   * cheat-line, boom, fin, skids and cowling, and the rotors on their own hubs. Swapped in for the
+   * built stand-in (an egg with a stripe) once it has loaded; the stand-in stays if it can't be had.
+   */
+  private async loadModel() {
+    try {
+      const base = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + 'palmera/';
+      const gl = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(base + 'heli.glb');
+      gl.scene.updateMatrixWorld(true);
+      const get = (name: string) => {
+        let out: THREE.BufferGeometry | null = null;
+        gl.scene.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh && o.name === name) {
+            // (meshopt keeps positions as normalised ints: unpack to floats before moving them out of +-1)
+            out = unpacked(m.geometry);
+            out.applyMatrix4(m.matrixWorld);
+          }
+        });
+        return out as THREE.BufferGeometry | null;
+      };
+      const body = get('heli_body'), glass = get('heli_glass'), rotor = get('heli_rotor'), tail = get('heli_tail');
+      if (!body || !glass || !rotor || !tail) return;
+      const bodyMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05 });
+      const glassMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.04, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.4 });
+      const darkMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.5 });
+      for (const c of this.crafts) {
+        c.root.clear();
+        const r = new THREE.Group();
+        r.position.y = 1.6;
+        r.add(new THREE.Mesh(rotor, darkMat));
+        const t = new THREE.Group();
+        t.position.set(0.2, 1.05, -5.72);
+        t.add(new THREE.Mesh(tail, darkMat));
+        c.root.add(new THREE.Mesh(body, bodyMat), new THREE.Mesh(glass, glassMat), r, t);
+        c.root.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) {
+            (o as THREE.Mesh).castShadow = true;
+            (o as THREE.Mesh).receiveShadow = true;
+          }
+        });
+        c.rotor = r;
+        c.tail = t;
+      }
+    } catch (e) {
+      console.warn('palmera: heli.glb failed, keeping the built Skylark', e);
     }
   }
 
