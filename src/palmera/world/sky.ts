@@ -17,6 +17,8 @@ const PHOTOS = ['kloofendal_48d_partly_cloudy_puresky', 'qwantani_late_afternoon
 interface Photo {
   tex: THREE.DataTexture;
   env: THREE.Texture;
+  /** (the dusk photo only) its light for full night: see loadPhoto */
+  envNight?: THREE.Texture;
   /** what shiny things (car paint, glass) see: the photo's sky, a skyline of buildings, a crisp horizon over dark ground */
   refl: THREE.Texture;
   /** the photo's own sun azimuth (rad, in the equirect's frame) */
@@ -260,10 +262,42 @@ async function loadPhoto(renderer: THREE.WebGLRenderer, name: string): Promise<P
   const pm = new THREE.PMREMGenerator(renderer);
   const env = pm.fromEquirectangular(ibl).texture;
   const refl = pm.fromEquirectangular(rt).texture;
+  // full night from the dusk photo: the day IBL's warm city band and warm ground bounce lit every wall
+  // like dusk long after dark (white and pink facades their full colour to the roof). At night the
+  // ground is dark but for the lamps and the sky's light is cool: keep more of the sky's own colour,
+  // tint it cool, no warm band, a ground bounce a third as strong, and 85% of the light from above, so
+  // lit streets and lamp-lit walls stand out from the unlit facades
+  let envNight: THREE.Texture | undefined;
+  if (night) {
+    const nout = new Uint16Array(data.length);
+    const tint = [0.85, 0.95, 1.15], tl = 0.2126 * 0.85 + 0.7152 * 0.95 + 0.0722 * 1.15;
+    for (let y = 0; y < h; y++) {
+      const lower = y >= h / 2;
+      for (let x = 0; x < w; x++) {
+        const o = (y * w + x) * 4;
+        if (lower) {
+          for (let c = 0; c < 3; c++) nout[o + c] = toH([hor.r, hor.g, hor.b][c] * 0.12 * [0.95, 1, 1.1][c]);
+        } else {
+          const r = Math.min(6, half(data[o])), g = Math.min(6, half(data[o + 1])), b = Math.min(6, half(data[o + 2]));
+          const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          const rgb = [r, g, b].map((v) => L + (v - L) * 0.6);
+          for (let c = 0; c < 3; c++) nout[o + c] = toH(((rgb[c] * tint[c]) / tl) * 0.85);
+        }
+        nout[o + 3] = toH(1);
+      }
+    }
+    const nt = new THREE.DataTexture(nout, w, h, THREE.RGBAFormat, THREE.HalfFloatType);
+    nt.mapping = THREE.EquirectangularReflectionMapping;
+    nt.colorSpace = tex.colorSpace;
+    nt.flipY = tex.flipY;
+    nt.needsUpdate = true;
+    envNight = pm.fromEquirectangular(nt).texture;
+    nt.dispose();
+  }
   pm.dispose();
   ibl.dispose();
   rt.dispose();
-  return { tex, env, refl, sunAz, sunEl, lum: lum(all), horizon: hor, zenith: zen };
+  return { tex, env, envNight, refl, sunAz, sunEl, lum: lum(all), horizon: hor, zenith: zen };
 }
 
 function frac(v: number) {
@@ -417,7 +451,9 @@ export class SkySystem {
       const k = u.uLevel.value as number;
       this.horizon.copy(pa.horizon).lerp(pb.horizon, m).multiplyScalar(k);
       this.zenith.copy(pa.zenith).lerp(pb.zenith, m).multiplyScalar(k);
-      const env = m < 0.5 ? pa.env : pb.env;
+      // once the sun is well down (night ~0.97), the dusk photo's night light (a small step in colour
+      // at a level of a few percent)
+      const env = e < -0.1 && pb.envNight ? pb.envNight : m < 0.5 ? pa.env : pb.env;
       if (env !== this.curEnv) {
         this.curEnv = env;
         this.scene.environment = env;
