@@ -742,6 +742,27 @@ def make_car(cid):
                     cc = run
             u += (len(g[0]) + 1) * px
     K.parts.append(pm.make('plates', 40))
+    if CID == 'van':
+        YT0 = ytop(ZR + 0.1)
+        # the van's back is a pair of doors, not a slab with one dark pane: the split between them full
+        # height, a black mullion dividing the glass into the two door windows, a handle on the right
+        # door and two hinges at each outer edge. Each laid on the
+        # surface: the lower body through end_z, the glazed upper back leaning in 8 cm to the roof
+        yb0, yt0 = YB + 0.16, ytop(ZR + 0.1) - 0.03
+        gz = lambda y: CAB[3] + (y - YT0) / (YROOF - YT0) * (CAB[2] - CAB[3])
+        end_panel(trimE, lambda u, v: (-0.007 + 0.014 * u, yb0 + (yt0 - yb0) * v), 1, 8, BLACK, False, 0.005, mirror=False)
+        vm = Mesh()
+        ya, yz = YT0 + 0.06, YROOF - 0.2
+        for k in range(6):
+            y0, y1 = ya + (yz - ya) * k / 6, ya + (yz - ya) * (k + 1) / 6
+            q = [(-0.027, y0, gz(y0) - 0.008), (0.027, y0, gz(y0) - 0.008), (0.027, y1, gz(y1) - 0.008), (-0.027, y1, gz(y1) - 0.008)]
+            vm.quad(*orient(q, (0.0, (y0 + y1) / 2, gz((y0 + y1) / 2) + 1.0)), BLACK)
+        K.parts.append(vm.make('vanmullion', 40))
+        K.box((0.13, 0.032, 0.03), (-0.13, yt0 - 0.09, end_z(0.13, yt0 - 0.09, False) - 0.008), CHROME, bevel=0.008)
+        for sx in (1, -1):
+            xh = HW * 0.9
+            K.box((0.045, 0.1, 0.03), (sx * xh, YB + 0.42, end_z(xh, YB + 0.42, False) - 0.006), BLACK, bevel=0.005)
+            K.box((0.045, 0.1, 0.03), (sx * xh, YT0 + 0.5, gz(YT0 + 0.5) - 0.01), BLACK, bevel=0.005)
     # wipers lying at the base of the windscreen
     for xw in (-0.35, 0.25):
         z0 = ZW0 - 0.06
