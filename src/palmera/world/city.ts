@@ -1148,7 +1148,7 @@ function pitchedRoofMaterial(): THREE.MeshStandardMaterial {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRW;\nvarying vec3 vRL;\nvarying vec3 vRN;\nattribute vec3 aWall;\nvarying vec3 vWall;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRW;\nvarying vec3 vRL;\nvarying vec3 vRN;\nattribute vec3 aWall;\nvarying vec3 vWall;\nvarying float vRY;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -1166,10 +1166,11 @@ function pitchedRoofMaterial(): THREE.MeshStandardMaterial {
   vRL = rw.xyz - (rm * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
   vRN = normalize(transpose(inverse(mat3(rm))) * objectNormal);
   vWall = aWall;
+  vRY = transformed.y;
 }`,
       );
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRW; varying vec3 vRL; varying vec3 vRN; varying vec3 vWall; uniform sampler2D uRoofTex; uniform float uRoofOn;\nvec3 rN; vec3 rT; vec3 rB; vec2 rUv; float rOn; float rCol;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRW; varying vec3 vRL; varying vec3 vRN; varying vec3 vWall; varying float vRY; uniform sampler2D uRoofTex; uniform float uRoofOn;\nvec3 rN; vec3 rT; vec3 rB; vec2 rUv; float rOn; float rCol;')
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
@@ -1197,7 +1198,9 @@ if (rOn > 0.5) {
 // the triangular gable ends are wall, in the building's colour (after the roof's instance colour is applied)
 if (rN.y < 0.2 && dot(vWall, vec3(1.0)) > 0.0) diffuseColor.rgb = vWall * 0.92;
 // the soffit (the only flat face): painted board, a little shaded
-if (rN.y > 0.985) diffuseColor.rgb = vec3(0.8, 0.79, 0.76);`,
+if (rN.y > 0.985) diffuseColor.rgb = vec3(0.8, 0.79, 0.76);
+// the fascia round the eaves: painted trim
+if (vRY < -0.002 && rN.y < 0.2) diffuseColor.rgb = vec3(0.9, 0.89, 0.86);`,
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -1211,12 +1214,13 @@ if (rOn > 0.5) {
 }`,
       );
   };
-  m.customProgramCacheKey = () => 'palmera-roof-v8';
+  m.customProgramCacheKey = () => 'palmera-roof-v9';
   return m;
 }
 
 function roofGeometry(): THREE.BufferGeometry {
-  // unit gable prism, ridge along x, base at y=0
+  // unit gable prism, ridge along x, base at y=0 (F: the fascia's depth, in roof heights - ~18 cm)
+  const F = 0.075;
   const pos = [
     // front slope (z+)
     -0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 1, 0, -0.5, 0, 0.5, 0.5, 1, 0, -0.5, 1, 0,
@@ -1225,9 +1229,19 @@ function roofGeometry(): THREE.BufferGeometry {
     // gables
     -0.5, 0, -0.5, -0.5, 0, 0.5, -0.5, 1, 0,
     0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 1, 0,
-    // soffit: the underside, so the eaves are closed (you saw sky and trees through them from the street)
-    -0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 0, 0.5, -0.5, 0, -0.5, 0.5, 0, 0.5, -0.5, 0, 0.5,
+    // soffit: the underside, so the eaves are closed (you saw sky and trees through them from the street),
+    // at the foot of the fascia
+    -0.5, -F, -0.5, 0.5, -F, -0.5, 0.5, -F, 0.5, -0.5, -F, -0.5, 0.5, -F, 0.5, -0.5, -F, 0.5,
   ];
+  // the fascia: a board round the eaves under the edge of the slopes (the roof was a sheet with a
+  // knife edge, no thickness to it at all)
+  const q = (a: number[], b: number[]) => {
+    pos.push(a[0], 0, a[1], b[0], 0, b[1], b[0], -F, b[1], a[0], 0, a[1], b[0], -F, b[1], a[0], -F, a[1]);
+  };
+  q([0.5, 0.5], [-0.5, 0.5]);
+  q([-0.5, -0.5], [0.5, -0.5]);
+  q([-0.5, 0.5], [-0.5, -0.5]);
+  q([0.5, -0.5], [0.5, 0.5]);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.computeVertexNormals();
