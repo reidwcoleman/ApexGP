@@ -45,6 +45,8 @@ export class CarEffects {
   readonly fireLight = new THREE.PointLight(0xff7a2a, 0, 40, 1.6);
   /** a heavy hit on some car this frame (audio, camera shake) */
   onImpact: ((carId: number, imp: Impact, isPlayer: boolean) => void) | null = null;
+  /** the player's plank struck the road since the game last read it (0..1: how hard) — for its sound */
+  plankHit = 0;
   /** a car went up in flames */
   onExplosion: ((carId: number, pos: THREE.Vector3) => void) | null = null;
   private fireBest = 0;
@@ -328,6 +330,7 @@ export class CarEffects {
         const along = car.ax < -25 && Math.random() < 0.6 ? 0.9 : -0.2 - Math.random() * 0.7;
         this.tmp.set(root.x + Math.sin(car.yaw) * along, g, root.z + Math.cos(car.yaw) * along);
         P.plankSparks(this.tmp, vel.set(wx, 0, wz), 3 + Math.floor(Math.random() * (3 + 7 * Math.min(1, strike))), Math.min(1, strike), g);
+        if (c.isPlayer) this.plankHit = Math.max(this.plankHit, Math.min(1, strike));
       }
       // sparks: walls, contact
       if ((car.contact.wallHit > 1 && emit(0.6)) || (c.contactTimer > 0 && speed > 20 && emit(0.35))) {

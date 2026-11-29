@@ -4241,6 +4241,10 @@ export class Game {
 
   private effects(dt: number) {
     this.carFx.update(dt, this.race, this.rigs, this.camera.position, this.race.weather.state);
+    if (this.carFx.plankHit > 0) {
+      if (this.audioReady) this.audio.plank(this.carFx.plankHit);
+      this.carFx.plankHit = 0;
+    }
     if (dt > 0) this.skids.update(this.race.cars, this.race.weather.state.wetness);
   }
 

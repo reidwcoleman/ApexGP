@@ -429,6 +429,58 @@ export class Crowd {
 
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * The plank on the road: the titanium skid blocks scraping (a short gritty hiss, the grains of the
+ * asphalt in it) and, struck hard — the bottom of Eau Rouge, a bump under braking — the floor's thud
+ * through the tub, which the driver feels as much as hears (`tub`: how much of it this view hears).
+ */
+export function plankSound(ctx: BaseAudioContext, b: AudioBuffers, out: AudioNode, strength: number, tub: number, now: number): void {
+  const s = clamp(strength, 0, 1);
+  if (s < 0.02) return;
+  const r = Math.random;
+  const dur = 0.05 + 0.12 * s * (0.5 + r());
+  // scrape: a hiss roughened by the stone grains (the blocks skipping over the chips), through a
+  // metal-on-stone band
+  const sc = new AudioBufferSourceNode(ctx, { buffer: b.white });
+  const grit = new AudioBufferSourceNode(ctx, { buffer: b.crunch, playbackRate: 2 + r() });
+  const scAM = gainNode(ctx, 0.45);
+  grit.connect(gainNode(ctx, 2.2)).connect(scAM.gain);
+  const scHP = biquad(ctx, 'highpass', 1500, 0.7);
+  const scBP = biquad(ctx, 'peaking', 3400 + 1400 * r(), 1.0, 7);
+  const scG = gainNode(ctx, 0);
+  chain(sc, scAM, scHP, scBP, biquad(ctx, 'lowpass', 8000, 0.6), scG, out);
+  grit.start(now, r() * 1.5, dur + 0.1);
+  const pk = 0.32 * (0.35 + 0.65 * s);
+  scG.gain.setValueAtTime(0, now);
+  scG.gain.linearRampToValueAtTime(pk, now + 0.003);
+  scG.gain.setTargetAtTime(pk * 0.5, now + 0.006, dur * 0.4);
+  scG.gain.setTargetAtTime(0, now + dur, 0.015);
+  sc.start(now, r() * 1.5, dur + 0.1);
+  // the thud through the floor and the tub
+  if (s > 0.25 && tub > 0.05) {
+    const th = new OscillatorNode(ctx, { type: 'sine', frequency: 80 });
+    const f0 = 62 + 30 * r();
+    th.frequency.setValueAtTime(f0, now);
+    th.frequency.exponentialRampToValueAtTime(f0 * 0.55, now + 0.09);
+    const thG = gainNode(ctx, 0);
+    chain(th, thG, out);
+    const tp = 0.5 * smoothstep(0.25, 0.9, s) * Math.min(1, tub);
+    thG.gain.setValueAtTime(0, now);
+    thG.gain.linearRampToValueAtTime(tp, now + 0.004);
+    thG.gain.setTargetAtTime(0, now + 0.01, 0.035);
+    th.start(now);
+    th.stop(now + 0.25);
+    // (and the carbon's knock on top of it: a short dull click)
+    const kn = new AudioBufferSourceNode(ctx, { buffer: b.white });
+    const knG = gainNode(ctx, 0);
+    chain(kn, biquad(ctx, 'bandpass', 520 + 200 * r(), 1.4), knG, out);
+    knG.gain.setValueAtTime(0, now);
+    knG.gain.linearRampToValueAtTime(tp * 0.5, now + 0.002);
+    knG.gain.setTargetAtTime(0, now + 0.004, 0.012);
+    kn.start(now, r() * 2, 0.08);
+  }
+}
+
 /** Carbon crunch + thump + scrape + debris tinkle. */
 export function impactSound(ctx: BaseAudioContext, b: AudioBuffers, out: AudioNode, strength: number, now: number): void {
   const s = clamp(strength, 0, 1);

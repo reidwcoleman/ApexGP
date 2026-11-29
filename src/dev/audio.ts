@@ -255,6 +255,8 @@ interface RenderResult {
 
 class RenderScript {
   car = new SimCar(1.9);
+  // the plank striking: the nose diving under the big stop, then a compression flat out
+  private planks: [number, number][] = [[5.04, 0.9], [5.16, 0.45], [5.31, 0.3], [12.2, 1.0], [12.27, 0.55]];
   constructor() {
     this.car.v = 21;
     this.car.gear = 2;
@@ -287,10 +289,20 @@ class RenderScript {
       const d = Math.hypot(x, 3.5);
       opps.push({ id: 7, rpm: 11600, throttle: 1, distance: d, relVel: (-x * 60) / d, pan: clamp(-3.5 / d, -1, 1) * 0.9 });
     }
+    let act: ((a: GameAudio) => void) | undefined;
+    while (this.planks.length && t >= this.planks[0][0]) {
+      const k = this.planks.shift()![1];
+      const prev = act;
+      act = (a) => {
+        prev?.(a);
+        a.plank(k);
+      };
+    }
     return {
       player: { rpm: car.rpm, throttle: thr, brake, speed: car.v, gear: car.gear, slip, surface, onKerb, drs, ers, limiter: car.limiter },
       shift,
       opps,
+      act,
     };
   }
 }

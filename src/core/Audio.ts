@@ -26,7 +26,7 @@
  */
 import { type AudioBuffers, biquad, chain, clamp, gainNode, loopSource, makeBuffers, setT, softClipCurve } from './audio/dsp.ts';
 import { createEngineSource, type EngineMix, loadEngineWorklet, OpponentVoice, PlayerEngine } from './audio/engine.ts';
-import { beepSound, CarFx, type CarFxMix, Crowd, impactSound, explosionSound, radioSound, uiSound, WeatherSound } from './audio/fx.ts';
+import { beepSound, CarFx, type CarFxMix, Crowd, impactSound, plankSound, explosionSound, radioSound, uiSound, WeatherSound } from './audio/fx.ts';
 import { DistantField, type FarCar, TreeWind, WallReflections } from './audio/ambience.ts';
 import { LofiMusic } from './audio/music.ts';
 
@@ -577,6 +577,12 @@ export class GameAudio {
   impact(strength: number): void {
     if (!this.live()) return;
     impactSound(this.ctx!, this.b, this.fxBus, strength, this.now());
+  }
+
+  /** the player's plank and skid blocks striking the road (0..1) */
+  plank(strength: number): void {
+    if (!this.live()) return;
+    plankSound(this.ctx!, this.b, this.fxBus, strength, VIEWS[this.view].hull, this.now());
   }
 
   /** a car exploding; near 0..1 by distance */
