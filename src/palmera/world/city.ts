@@ -698,6 +698,16 @@ if (bn.y > 0.5) {
       conc *= mix(0.62, 1.0, smoothstep(0.0, 0.16, v));
       diffuseColor.rgb = mix(diffuseColor.rgb, conc, stem * (1.0 - wmask));
       diffuseColor.rgb *= 1.0 - 0.35 * smoothstep(0.05, 0.0, abs(v - sh - 0.03)) * (1.0 - wmask);
+      // nearly half the houses are clad in lap siding rather than stucco: 18 cm boards, each lapped
+      // over the one below with a thin shadow under its edge and a face that catches a little more
+      // light toward its foot; it fades out before the lines get thinner than a pixel
+      if (fract(vStyle.y * 6.71) < 0.45) {
+        float bs = (v - sh) / 0.18;
+        float sf = fract(bs);
+        float sk = (1.0 - smoothstep(0.22, 0.5, fwidth(bs))) * step(sh, v) * (1.0 - wmask) * (1.0 - hTrim) * (1.0 - hShut);
+        float lap = mix(0.6, 1.0, smoothstep(0.0, 0.13, sf)) * mix(0.95, 1.04, sf);
+        diffuseColor.rgb *= mix(1.0, lap, sk);
+      }
     }
   }
 } else if (bn.y > -0.5 && bStyle > 3.5 && bStyle < 4.5 && uShedOn > 0.5) {
@@ -811,7 +821,7 @@ metalnessFactor = mix(metalnessFactor, bStyle < 0.5 ? 0.8 : 0.0, bFrame);`,
 }`,
       );
   };
-  mat.customProgramCacheKey = () => 'palmera-building-v26';
+  mat.customProgramCacheKey = () => 'palmera-building-v28';
   return mat;
 }
 
