@@ -1707,8 +1707,9 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
         // the yellow tactile pad on the sidewalk at each end of the crossing: 0.6 m of raised domes across
         // the full width the crossing meets the kerb (the walk met a bare kerb edge)
         for (const sd of [-1, 1]) {
-          const ux = -dz, uz = dx, o0 = sd * (ROAD_HALF + 0.08), o1 = sd * (ROAD_HALF + 0.68), gx = dx * 1.2, gz = dz * 1.2, ty = 0.126;
-          const P = (o: number, g: number) => [cx + ux * o + gx * g, ty, cz + uz * o + gz * g];
+          const ux = -dz, uz = dx, o0 = sd * (ROAD_HALF + 0.08), o1 = sd * (ROAD_HALF + 0.68), gx = dx * 1.2, gz = dz * 1.2;
+          // laid on the dropped kerb's slope (it ramps from the road, 0.03 m, up to the walk over 1.3 m)
+          const P = (o: number, g: number) => [cx + ux * o + gx * g, 0.03 + (Math.abs(o) - ROAD_HALF) / 1.3 * 0.09 + 0.006, cz + uz * o + gz * g];
           const q = [P(o0, -0.8), P(o1, -0.8), P(o1, 1), P(o0, 1)];
           if (sd > 0) tact.quad(q[0], q[1], q[2], q[3], [0, 0], [1, 0], [1, 1], [0, 1]);
           else tact.quad(q[0], q[3], q[2], q[1], [0, 0], [0, 1], [1, 1], [1, 0]);
@@ -1796,16 +1797,73 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
         up([kx, 0.021, kz], P(i, 0.021), P(i + 1, 0.021), cornerFill, 12);
       }
     };
+    // dropped kerbs: where a crossing meets the sidewalk the kerb ramps down to the road over RAMP m, the
+    // cut ends of the slab standing as its returns (every crossing met a full-height kerb). The crossings'
+    // ends (see the crossings in the road build: ROAD_HALF + 1.8 out along each street from a lit junction)
+    const RAMP = 1.3, RAMP_Y = 0.03;
+    const ends: { x: number; z: number; alongX: boolean }[] = [];
+    for (const n of this.map.nodes) {
+      if (!n.light) continue;
+      for (const eid of n.edges) {
+        const e = this.map.edges[eid];
+        let dx = e.dx, dz = e.dz;
+        if (e.b === n.id) { dx = -dx; dz = -dz; }
+        if (Math.abs(dx) > 0.99 || Math.abs(dz) > 0.99) {
+          const cx = n.x + dx * (ROAD_HALF + 1.8), cz = n.z + dz * (ROAD_HALF + 1.8);
+          for (const sd of [-1, 1]) ends.push({ x: cx - dz * ROAD_HALF * sd, z: cz + dx * ROAD_HALF * sd, alongX: Math.abs(dx) > 0.99 });
+        }
+      }
+    }
+    const ramp = (ax: number, az: number, bx: number, bz: number, ox: number, oz: number, dep = RAMP) => {
+      // a sloped slab from the road edge a-b up to the sidewalk dep m in (o: the inward unit offset)
+      const A = [ax, RAMP_Y, az], B = [bx, RAMP_Y, bz], C = [bx + ox * dep, y, bz + oz * dep], D_ = [ax + ox * dep, y, az + oz * dep];
+      const ny = (B[2] - A[2]) * (D_[0] - A[0]) - (B[0] - A[0]) * (D_[2] - A[2]);
+      if (ny >= 0) mb.quad(A, B, C, D_, [A[0] / 4, -A[2] / 4], [B[0] / 4, -B[2] / 4], [C[0] / 4, -C[2] / 4], [D_[0] / 4, -D_[2] / 4]);
+      else mb.quad(A, D_, C, B, [A[0] / 4, -A[2] / 4], [D_[0] / 4, -D_[2] / 4], [C[0] / 4, -C[2] / 4], [B[0] / 4, -B[2] / 4]);
+    };
+    // a strip along x (road edge at z = edgeZ, the walk inward toward +oz) or along z, split round its ramps
+    const stripX = (x0: number, x1: number, edgeZ: number, oz: number) => {
+      const cuts = ends.filter((q) => q.alongX && Math.abs(q.z - edgeZ) < 0.6 && q.x + 1.5 > x0 && q.x - 1.5 < x1)
+        .map((q) => [Math.max(x0, q.x - 1.5), Math.min(x1, q.x + 1.5)]).sort((p, q) => p[0] - q[0]);
+      let at = x0;
+      const zIn = edgeZ + oz * SIDEWALK;
+      for (const [r0, r1] of cuts) {
+        if (r1 - r0 < 0.4 || r0 < at) continue;
+        if (r0 > at) side(at, Math.min(edgeZ, zIn), r0, Math.max(edgeZ, zIn));
+        const zr = edgeZ + oz * RAMP;
+        side(r0, Math.min(zr, zIn), r1, Math.max(zr, zIn));
+        ramp(r0, edgeZ, r1, edgeZ, 0, oz);
+        at = r1;
+      }
+      if (x1 > at) side(at, Math.min(edgeZ, zIn), x1, Math.max(edgeZ, zIn));
+    };
+    const stripZ = (z0: number, z1: number, edgeX: number, ox: number, width = SIDEWALK) => {
+      const cuts = ends.filter((q) => !q.alongX && Math.abs(q.x - edgeX) < 0.6 && q.z + 1.5 > z0 && q.z - 1.5 < z1)
+        .map((q) => [Math.max(z0, q.z - 1.5), Math.min(z1, q.z + 1.5)]).sort((p, q) => p[0] - q[0]);
+      let at = z0;
+      const xIn = edgeX + ox * width;
+      for (const [r0, r1] of cuts) {
+        if (r1 - r0 < 0.4 || r0 < at) continue;
+        if (r0 > at) side(Math.min(edgeX, xIn), at, Math.max(edgeX, xIn), r0);
+        // (the corner pieces are narrower than the ramp: there it runs the piece's full width)
+        const dep = Math.min(RAMP, width);
+        const xr = edgeX + ox * dep;
+        if (width > dep + 0.01) side(Math.min(xr, xIn), r0, Math.max(xr, xIn), r1);
+        ramp(edgeX, r0, edgeX, r1, ox, 0, dep);
+        at = r1;
+      }
+      if (z1 > at) side(Math.min(edgeX, xIn), at, Math.max(edgeX, xIn), z1);
+    };
     for (const b of this.map.blocks) {
       const s = SIDEWALK;
-      side(b.x0 + R, b.z0, b.x1 - R, b.z0 + s);
-      side(b.x0 + R, b.z1 - s, b.x1 - R, b.z1);
-      side(b.x0, b.z0 + R, b.x0 + R, b.z0 + s);
-      side(b.x1 - R, b.z0 + R, b.x1, b.z0 + s);
-      side(b.x0, b.z1 - s, b.x0 + R, b.z1 - R);
-      side(b.x1 - R, b.z1 - s, b.x1, b.z1 - R);
-      side(b.x0, b.z0 + s, b.x0 + s, b.z1 - s);
-      side(b.x1 - s, b.z0 + s, b.x1, b.z1 - s);
+      stripX(b.x0 + R, b.x1 - R, b.z0, 1);
+      stripX(b.x0 + R, b.x1 - R, b.z1, -1);
+      stripZ(b.z0 + R, b.z0 + s, b.x0, 1, R);
+      stripZ(b.z0 + R, b.z0 + s, b.x1, -1, R);
+      stripZ(b.z1 - s, b.z1 - R, b.x0, 1, R);
+      stripZ(b.z1 - s, b.z1 - R, b.x1, -1, R);
+      stripZ(b.z0 + s, b.z1 - s, b.x0, 1);
+      stripZ(b.z0 + s, b.z1 - s, b.x1, -1);
       corner(b.x0, b.z0, 1, 1);
       corner(b.x1, b.z0, -1, 1);
       corner(b.x0, b.z1, 1, -1);
