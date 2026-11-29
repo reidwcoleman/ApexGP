@@ -26,8 +26,9 @@ function trunkGeo(radial: number, rows: number): THREE.BufferGeometry {
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
   for (let j = 0; j <= rows; j++) {
     const t = j / rows, y = t * (H + 0.25);
-    // a swollen foot, a slim neck, and the leaf-scar rings
-    const ring = 1 + 0.06 * Math.max(0, Math.sin(y * 18)) ** 4;
+    // a swollen foot, a slim neck, and a faint swell every other row (the fine leaf scars are in the
+    // bark picture: rings sampled finer than the rows aliased into random lumps on the silhouette)
+    const ring = 1 + 0.025 * (j % 2) * (j > 1 && j < rows ? 1 : 0);
     const r = (0.17 + 0.1 * (1 - t) + 0.1 * Math.max(0, 0.12 - t) * 8) * ring;
     for (let i = 0; i <= radial; i++) {
       const a = (i / radial) * Math.PI * 2;
@@ -161,8 +162,8 @@ export function palmKit(): PalmKit {
   });
   const dryMat = new THREE.MeshStandardMaterial({ map: tex('palm_frond_dry.webp', true), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.9 });
   return {
-    trunk: trunkGeo(10, 18),
-    trunkLo: trunkGeo(5, 4),
+    trunk: trunkGeo(16, 26),
+    trunkLo: trunkGeo(7, 5),
     crown: crownGeo(20, 9, 7),
     crownLo: crownGeo(9, 3, 7),
     trunkMat,
