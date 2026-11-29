@@ -31,6 +31,15 @@ PAINT = (1.0, 1.0, 1.0)
 WHITE, DARK, BLACK, GREY, METAL, RUBBER = 0xeceeee, 0x16181b, 0x0c0d0e, 0x5b5f64, 0xb8bcc0, 0x0a0a0b
 GL = (0.03, 0.04, 0.05)
 YB, YM, YT = 0.32, 1.18, 2.98   # body bottom, belt line, roof
+RAKE = 0.22
+
+
+def rake(y):
+    """how far the nose leans back at height y (0 at the belt line, RAKE at the roof)"""
+    return RAKE * max(0.0, (y - YM) / (YT - YM))
+
+
+RAKE_A = math.atan2(RAKE, YT - YM)
 
 
 def arch_cutters():
@@ -50,6 +59,15 @@ K.build('body')
 
 # ---------------------------------------------------------------- trim
 up = K.rounded_box((W, YT - YM, L), (0, (YM + YT) / 2, 0), 0.2, 4)
+# the front raked back toward the roof (it stood bolt upright, a slab): every vertex of the nose moves
+# back with its height (Blender y is game -z, Blender z is game y)
+MW = up.matrix_world.copy()
+MI = MW.inverted()
+for v in up.data.vertices:
+    wv = MW @ v.co
+    if -wv.y > ZF - 0.6:
+        wv.y += rake(wv.z)
+        v.co = MI @ wv
 K.finish(up, WHITE)
 # arch liners: dark half-tubes inside the arches
 for z in (AX, -AX):
@@ -92,7 +110,7 @@ for z0, z1 in ((4.0, 5.15), (-0.45, 0.95)):
     K.box((0.025, 2.3, 0.05), (-(W / 2 + 0.025), 1.5, zc), BLACK, bevel=0)
     K.box((0.012, 2.3, zw - 0.06), (-(W / 2 + 0.008), 1.5, zc), DARK, bevel=0)
 # front: black mask round the windscreen and sign, bumper, lower grille
-K.box((W - 0.3, 2.0, 0.01), (0, 1.95, ZF + 0.004), DARK, bevel=0)
+K.box((W - 0.3, 2.0, 0.01), (0, 1.95, ZF + 0.004 - rake(1.95)), DARK, bevel=0, rot=(-RAKE_A, 0, 0))
 K.box((W - 0.06, 0.32, 0.22), (0, 0.42, ZF + 0.04), DARK, bevel=0.04)
 for i in range(5):
     K.box((1.1, 0.025, 0.02), (0, 0.66 + i * 0.05, ZF + 0.012), BLACK, bevel=0)
@@ -108,8 +126,19 @@ for z in (2.2, 0.0):
     K.box((0.8, 0.06, 0.7), (0, YT + 0.03, z), 0xd2d4d6, bevel=0.02)
 # mirrors: arms curving out and forward from the front corners, heads hanging in front of the screen
 for s in (-1, 1):
-    K.path([(s * (W / 2 - 0.05), 2.75, ZF - 0.1), (s * (W / 2 + 0.25), 2.85, ZF + 0.15), (s * (W / 2 + 0.2), 2.75, ZF + 0.42)], 0.025, BLACK)
-    K.soft((0.2, 0.36, 0.08), (s * (W / 2 + 0.2), 2.5, ZF + 0.44), BLACK, bev=0.3, lv=1)
+    K.path([(s * (W / 2 - 0.05), 2.75, ZF - 0.1 - rake(2.75)), (s * (W / 2 + 0.25), 2.85, ZF + 0.15 - rake(2.75)), (s * (W / 2 + 0.2), 2.75, ZF + 0.42 - rake(2.75))], 0.025, BLACK)
+    K.soft((0.2, 0.36, 0.08), (s * (W / 2 + 0.2), 2.5, ZF + 0.44 - rake(2.75)), BLACK, bev=0.3, lv=1)
+# wipers: two long arms parked along the foot of the windscreen
+for s in (-1, 1):
+    K.box((0.9, 0.025, 0.02), (s * 0.5, 1.2, ZF + 0.035 - rake(1.2)), BLACK, bevel=0, rot=(0, 0, s * 0.12))
+# the folded bike rack on the front bumper: a tube frame standing up against the nose, its two cradles
+for s in (-1, 1):
+    K.path([(s * 0.5, 0.42, ZF + 0.16), (s * 0.5, 0.5, ZF + 0.3), (s * 0.5, 1.12, ZF + 0.3)], 0.022, GREY, sides=8)
+K.path([(-0.5, 1.12, ZF + 0.3), (0.5, 1.12, ZF + 0.3)], 0.022, GREY, sides=8)
+for yy in (0.62, 0.86):
+    K.path([(-0.5, yy, ZF + 0.3), (0.5, yy, ZF + 0.3)], 0.016, GREY, sides=6)
+for s in (-1, 1):
+    K.box((0.08, 0.42, 0.06), (s * 0.22, 0.9, ZF + 0.33), BLACK, bevel=0.01)
 up_trim = K.build('trim')
 
 # ---------------------------------------------------------------- glass
@@ -133,11 +162,11 @@ for z0, z1 in ((4.0, 5.15), (-0.45, 0.95)):
         zb = za + (z1 - z0) / 2 - 0.1
         K.box((0.01, 1.05, zb - za), (-(W / 2 + 0.03), 2.0, (za + zb) / 2), GL, bevel=0)
         K.box((0.01, 0.85, zb - za), (-(W / 2 + 0.03), 0.85, (za + zb) / 2), GL, bevel=0)
-K.box((W - 0.42, 1.55, 0.012), (0, 1.85, ZF + 0.012), GL, bevel=0)
+K.box((W - 0.42, 1.55, 0.012), (0, 1.85, ZF + 0.012 - rake(1.85)), GL, bevel=0, rot=(-RAKE_A, 0, 0))
 K.box((W - 0.7, 0.85, 0.012), (0, 2.2, ZR - 0.012), GL, bevel=0)
 K.build('glass')
 # ---------------------------------------------------------------- lamps
-K.box((W - 0.7, 0.24, 0.02), (0, 2.8, ZF + 0.012), (1.0, 0.62, 0.12), bevel=0)
+K.box((W - 0.7, 0.24, 0.02), (0, 2.8, ZF + 0.012 - rake(2.8)), (1.0, 0.62, 0.12), bevel=0, rot=(-RAKE_A, 0, 0))
 for s in (-1, 1):
     K.box((0.36, 0.16, 0.03), (s * (W / 2 - 0.34), 0.72, ZF + 0.012), (1, 0.96, 0.88), bevel=0.01)
 K.build('heads')
