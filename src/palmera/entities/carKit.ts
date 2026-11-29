@@ -431,11 +431,22 @@ export function alloyWheel(r: number, w: number): THREE.BufferGeometry {
   // star stuck on a black plate)
   const barrel = new THREE.CylinderGeometry(r * 0.66, r * 0.66, w * 0.9, 28, 1, true);
   parts.push(paint(barrel, [0.05, 0.05, 0.052]));
-  const disc = new THREE.CylinderGeometry(r * 0.56, r * 0.56, 0.028, 28);
-  parts.push(paint(disc, [0.3, 0.295, 0.29]));
+  // the disc is dull cast iron in the shade of the wheel arch (it was coloured just above the wheel
+  // shader's metal threshold, so it shone pale grey and filled every gap between the spokes - the wheel
+  // read as a solid grey dish)
+  const disc = new THREE.CylinderGeometry(r * 0.5, r * 0.5, 0.028, 28);
+  parts.push(paint(disc, [0.075, 0.072, 0.07]));
   const bell = new THREE.CylinderGeometry(r * 0.24, r * 0.24, w * 0.6, 14);
-  parts.push(paint(bell, [0.16, 0.16, 0.17]));
-  for (const s of [-1, 1]) {
+  parts.push(paint(bell, [0.08, 0.08, 0.085]));
+  // the face is on +x (s = -1 once turned); the inside of the wheel, toward the car, is the dark back of
+  // the rim - spokes on both faces meant the far set showed pale grey through every gap
+  {
+    const back = new THREE.CircleGeometry(r * 0.66, 28);
+    back.rotateX(Math.PI / 2);
+    back.translate(0, hw * 0.45, 0);
+    parts.push(paint(back, [0.03, 0.03, 0.032]));
+  }
+  for (const s of [-1]) {
     const face = hw - 0.03;
     // the polished lip round the outside of the rim
     const lip = new THREE.CylinderGeometry(r * 0.7, r * 0.7, 0.03, 32, 1, true);
