@@ -7,6 +7,9 @@ import * as THREE from 'three';
 
 const X0 = -1000, Z0 = -1000, SIZE = 2000, PX = 1000;
 
+/** where each street lamp's head hangs (its light source), for the wet road to mirror after dark */
+export const lampHeads: THREE.Vector3[] = [];
+
 export const lampUniforms = {
   uLampMap: { value: null as THREE.Texture | null },
   uLampBox: { value: new THREE.Vector4(X0, Z0, SIZE, SIZE) },

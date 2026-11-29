@@ -12,7 +12,7 @@ import {
 } from './map';
 import * as T from './textures';
 import { addDetail as D } from '../render/detail';
-import { addLampLight, bakeLampField, lampUniforms } from './lamplight';
+import { addLampLight, bakeLampField, lampHeads as lampHeads_, lampUniforms } from './lamplight';
 import { palmKit } from './palms';
 import { Grass, moundGeometry, crownGeometry, leafTexture, trunkGeometry, cypressBase, blossomGeometry, hedgeGeometry, placePlants, shrubGeometry, foliageMaterial, foliageGeometry } from './vegetation';
 import { furnitureGeometry, placeFurniture, type FurnitureKind, propGeometry } from './furniture';
@@ -1961,6 +1961,8 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
   private buildProps() {
     const groups = new Map<PropSpec['kind'], Inst[]>();
     const lampHeads: Inst[] = [], pools: Inst[] = [];
+    const lampHeadPts = lampHeads_;
+    lampHeadPts.length = 0;
     const lampPts: { x: number; z: number }[] = [];
     const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     for (const p of this.map.props) {
@@ -1973,6 +1975,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
       if (p.kind === 'lamp') {
         const hx = p.x + Math.sin(p.r) * 1.6, hz = p.z + Math.cos(p.r) * 1.6;
         lampHeads.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(hx, y + 6.95, hz), q, new THREE.Vector3(0.34, 0.06, 0.6)) });
+        lampHeadPts.push(new THREE.Vector3(hx, y + 6.9, hz));
         const px = p.x + Math.sin(p.r) * 2.6, pz = p.z + Math.cos(p.r) * 2.6;
         lampPts.push({ x: px, z: pz });
         const pq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);

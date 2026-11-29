@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BloomEffect, BlendFunction, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { TAAPass } from '../../marbles/post-taa.ts';
+import { lampHeads, lampUniforms } from '../world/lamplight';
 
 /**
  * The camera: HDR render → contact AO (where walls meet pavement, under cars and awnings) →
@@ -160,6 +161,9 @@ class WetReflectEffect extends Effect {
       uniform mat4 uProjInv;
       uniform mat4 uView;
       uniform mat4 uViewInv;
+      uniform vec3 uLamps[24];
+      uniform int uLampN;
+      uniform float uLampOn;
       float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(wh(i), wh(i + vec2(1, 0)), f.x), mix(wh(i + vec2(0, 1)), wh(i + vec2(1, 1)), f.x), f.y); }
@@ -171,7 +175,7 @@ class WetReflectEffect extends Effect {
         vec4 cp = uProjInv * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
         vec3 vp = cp.xyz / cp.w;
         vec3 wp = (uViewInv * vec4(vp, 1.0)).xyz;
-        if (wp.y > 0.2 || wp.y < -0.3) return;
+        if (wp.y > 0.3 || wp.y < -0.3) return;
         // not the beach, not lawns: tarmac, paving and concrete
         if (wp.x > 676.0) return;
         if (inputColor.g > inputColor.r * 1.12 && inputColor.g > inputColor.b * 1.1) return;
@@ -182,6 +186,29 @@ class WetReflectEffect extends Effect {
         vec3 N = normalize(vec3((wn(rp) - 0.5) * 0.05, 1.0, (wn(rp + 9.1) - 0.5) * 0.05));
         vec3 R = reflect(V, N);
         float pud = mix(0.4, 1.0, smoothstep(0.52, 0.7, wn(wp.xz * 0.12 + 7.0)));
+        float fres = 0.04 + 0.96 * pow(1.0 - max(dot(-V, vec3(0.0, 1.0, 0.0)), 0.0), 5.0);
+        // the street lamps mirrored in the wet road: each lamp head is a glossy highlight, narrow across
+        // and drawn out toward you (a rough wet surface spreads a reflection along the view, not across
+        // it) - worked out from where the lamps are, so they show whether or not the head is on screen
+        vec3 lampAdd = vec3(0.0);
+        if (uLampOn > 0.01 && uLampN > 0) {
+          // a calmer surface for the lamps than for the SSR: the full ripple bent their narrow highlight
+          // into wriggling snakes near the camera
+          vec3 Rl = reflect(V, normalize(vec3(N.x * 0.3, 1.0, N.z * 0.3)));
+          vec3 T = normalize(cross(Rl, vec3(0.0, 1.0, 0.0)));
+          vec3 B = cross(T, Rl);
+          float acc = 0.0;
+          for (int i = 0; i < 24; i++) {
+            if (i >= uLampN) break;
+            vec3 L = uLamps[i] - wp;
+            float dl = length(L);
+            vec3 Ld = L / dl;
+            if (dot(Ld, Rl) < 0.85) continue;
+            float a = dot(Ld, T), b = dot(Ld, B);
+            acc += exp(-a * a / 0.00028 - b * b / 0.008) * (1.0 - smoothstep(90.0, 150.0, dl));
+          }
+          lampAdd = vec3(1.0, 0.72, 0.42) * acc * uLampOn * uWet * pud * (0.2 + 0.8 * fres) * 1.8 * (1.0 - smoothstep(150.0, 260.0, vz));
+        }
         float t = 0.4;
         float j = fract(wh(floor(uv * resolution)) + uT * 0.618034);
         vec3 hit = vec3(0.0);
@@ -211,10 +238,8 @@ class WetReflectEffect extends Effect {
           }
           t *= 1.28;
         }
-        if (found <= 0.0) return;
-        float fres = 0.04 + 0.96 * pow(1.0 - max(dot(-V, vec3(0.0, 1.0, 0.0)), 0.0), 5.0);
         float k = clamp(fres * 1.4, 0.0, 1.0) * uWet * pud * found * (1.0 - smoothstep(150.0, 260.0, vz));
-        outputColor = vec4(mix(inputColor.rgb, hit, k * 0.85) + hit * k * 0.15, inputColor.a);
+        outputColor = vec4(mix(inputColor.rgb, hit, k * 0.85) + hit * k * 0.15 + lampAdd, inputColor.a);
       }`,
       {
         attributes: EffectAttribute.DEPTH,
@@ -225,13 +250,30 @@ class WetReflectEffect extends Effect {
           ['uProjInv', new THREE.Uniform(new THREE.Matrix4())],
           ['uView', new THREE.Uniform(new THREE.Matrix4())],
           ['uViewInv', new THREE.Uniform(new THREE.Matrix4())],
+          ['uLamps', new THREE.Uniform(Array.from({ length: 24 }, () => new THREE.Vector3()))],
+          ['uLampN', new THREE.Uniform(0)],
+          ['uLampOn', lampUniforms.uLampOn as unknown as THREE.Uniform],
         ]),
       },
     );
   }
   private frame = 0;
+  private lampAt = new THREE.Vector3(1e9, 0, 0);
   set(camera: THREE.PerspectiveCamera, wet: number) {
     this.uniforms.get('uWet')!.value = wet;
+    // the 24 lamps nearest the camera, re-picked when it has moved 8 m
+    if (wet > 0.02 && lampHeads.length && camera.position.distanceToSquared(this.lampAt) > 64) {
+      this.lampAt.copy(camera.position);
+      const c = camera.position;
+      const near = lampHeads
+        .map((l) => ({ l, d: (l.x - c.x) ** 2 + (l.z - c.z) ** 2 }))
+        .filter((o) => o.d < 150 * 150)
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 24);
+      const arr = this.uniforms.get('uLamps')!.value as THREE.Vector3[];
+      near.forEach((o, i) => arr[i].copy(o.l));
+      this.uniforms.get('uLampN')!.value = near.length;
+    }
     this.uniforms.get('uT')!.value = this.frame++ % 64;
     (this.uniforms.get('uProj')!.value as THREE.Matrix4).copy(camera.projectionMatrix);
     (this.uniforms.get('uProjInv')!.value as THREE.Matrix4).copy(camera.projectionMatrixInverse);
