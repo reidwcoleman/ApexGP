@@ -987,6 +987,9 @@ export class WorldMap {
     if (this.venue === 'austin') return clamp(austinForest(this, x, z, dT) * this.clearingKeep(x, z), 0, 1);
     // (the Ardennes villages stand in their own clearings: meadows and gardens round the houses)
     if (this.venue === 'ardennes') f *= 1 - smoothstep(0.08, 0.4, this.urban(x, z));
+    // (2026-11-28) and pastures and hay meadows between the woods away from the circuit: the Ardennes
+    // from the air is a patchwork, not one unbroken canopy (the trackside woods are left as they are)
+    if (this.venue === 'ardennes') f *= 1 - smoothstep(0.52, 0.68, fbm2(x / 600 - 5.1, z / 600 + 3.3, 3) * 0.5 + 0.5) * smoothstep(220, 520, dT);
     f *= this.clearingKeep(x, z);
     const out = this.outsidePark(x, z);
     if (out > 0) {
