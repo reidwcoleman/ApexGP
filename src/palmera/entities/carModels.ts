@@ -513,7 +513,11 @@ uniform float uSkyHz;`)
       }
     }
   }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(mix(roughnessFactor, 0.75, grime * 0.7), 0.62, trim);')
+      // black trim is plastic, never metal (on the metallic paints it kept 0.72 metalness, and rough
+      // metal mirroring the street capture turned the van's and SUVs' blacked-out back glass a grainy
+      // brown); high up on the body and near vertical, it is glazing: smooth, clear-coated black glass
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  float glaze = trim * step(1.25, vBodyPos.y) * (1.0 - step(0.6, abs(normalize(vBodyN).y)));\n  roughnessFactor = mix(mix(mix(roughnessFactor, 0.75, grime * 0.7), 0.62, trim), 0.1, glaze);')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor *= 1.0 - trim;')
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
@@ -528,7 +532,7 @@ uniform float uSkyHz;`)
     normal = normalize(normal + rn * 0.22 * ff * (1.0 - trim) * (1.0 - grime));
   }`,
       )
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n  material.clearcoat *= (1.0 - grime * 0.75) * (1.0 - trim);')
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n  material.clearcoat *= (1.0 - grime * 0.75) * (1.0 - trim * (1.0 - glaze));')
       .replace(
         '#include <lights_fragment_maps>',
         `#include <lights_fragment_maps>
@@ -556,7 +560,7 @@ uniform float uSkyHz;`)
 #endif`,
       );
   };
-  m.customProgramCacheKey = () => 'palmera-paint-grime-v8';
+  m.customProgramCacheKey = () => 'palmera-paint-grime-v9';
 }
 
 /**
