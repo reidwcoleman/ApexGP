@@ -452,16 +452,37 @@ vec3 bRoom(vec2 pin, vec2 cellSz, float depth, vec3 rd, float seed, float office
       if (tp > 0.0 && tp < t) {
         vec3 hp = ro + rd * tp;
         if (kind < 1.5) {
+          // a dressed mannequin in profile: oval head and neck, rounded shoulders, a waist, hips and a dress
+          // flaring to the hem, arms hanging at the sides, legs to a dark stand - each part shaded as a
+          // round body (it was a ball on a block on a triangle on a pole: a popsicle in every window)
           float mx = cellSz.x * (0.3 + 0.4 * step(0.5, fract(seed * 3.3)));
-          float dx = abs(hp.x - mx);
-          bool head = length(vec2(dx, hp.y - 1.64)) < 0.1;
-          bool torso = hp.y > 0.95 && hp.y < 1.5 && dx < 0.19 - (1.5 - hp.y) * 0.08;
-          bool skirt = hp.y > 0.45 && hp.y <= 0.95 && dx < 0.12 + (0.95 - hp.y) * 0.22;
-          bool pole = hp.y > 0.05 && hp.y <= 0.45 && dx < 0.02;
-          if (head || torso || skirt || pole) tCut = tp;
-          if (head) col = vec3(0.86, 0.84, 0.8);
-          else if (torso || skirt) col = 0.45 + 0.4 * cos(6.2832 * (fract(seed * 9.1) + vec3(0.0, 0.33, 0.67)));
-          else if (pole) col = vec3(0.2);
+          float dx = abs(hp.x - mx), y = hp.y;
+          float wHead = 0.085 * sqrt(max(0.0, 1.0 - pow((y - 1.66) / 0.11, 2.0)));
+          float wNeck = (y > 1.5 && y < 1.58) ? 0.034 : 0.0;
+          float shY = 1.45;
+          float wBody = 0.0;
+          if (y > 1.1 && y <= shY) wBody = mix(0.12, 0.175, smoothstep(1.1, 1.38, y));
+          if (y > shY && y < shY + 0.07) wBody = 0.175 * sqrt(max(0.0, 1.0 - pow((y - shY) / 0.07, 2.0)));
+          if (y > 0.92 && y <= 1.1) wBody = mix(0.165, 0.12, smoothstep(0.92, 1.1, y));
+          float hemY = 0.5 + 0.08 * fract(seed * 4.7);
+          float wDress = (y > hemY && y <= 0.92) ? mix(0.235, 0.165, smoothstep(hemY, 0.92, y)) : 0.0;
+          float armX = abs(dx - 0.2);
+          bool arm = y > 0.88 && y < 1.43 && armX < 0.034 - (1.43 - y) * 0.012;
+          bool leg = y > 0.04 && y <= hemY && abs(dx - 0.065) < 0.038 - (hemY - y) * 0.02;
+          bool stand = y <= 0.04 && dx < 0.16;
+          float w = max(max(wHead, wNeck), max(wBody, wDress));
+          bool fig = dx < w || arm || leg || stand;
+          if (fig) {
+            tCut = tp;
+            vec3 skin = vec3(0.86, 0.84, 0.8);
+            vec3 cloth = 0.42 + 0.38 * cos(6.2832 * (fract(seed * 9.1) + vec3(0.0, 0.33, 0.67)));
+            float ww = arm ? 0.034 : leg ? 0.038 : max(w, 1e-3);
+            float r = arm ? armX / ww : leg ? abs(dx - 0.065) / ww : dx / ww;
+            float mRnd = 0.55 + 0.45 * sqrt(max(0.0, 1.0 - r * r));
+            if (stand) col = vec3(0.12);
+            else if (arm || leg || wHead > dx || wNeck > dx) col = skin * mRnd;
+            else col = cloth * mRnd * (1.0 - 0.15 * smoothstep(0.05, 0.0, abs(y - 1.1)));
+          }
         } else if (hp.y < 1.05 && hp.x > cellSz.x * 0.12 && hp.x < cellSz.x * 0.88) {
           tCut = tp;
           col = vec3(0.36, 0.22, 0.13) * (0.8 + 0.25 * step(0.5, fract(hp.x * 3.0)));
@@ -868,7 +889,7 @@ metalnessFactor = mix(metalnessFactor, bStyle < 0.5 ? 0.8 : 0.0, bFrame);`,
 }`,
       );
   };
-  mat.customProgramCacheKey = () => 'palmera-building-v34';
+  mat.customProgramCacheKey = () => 'palmera-building-v35';
   return mat;
 }
 
