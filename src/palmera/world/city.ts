@@ -815,6 +815,45 @@ metalnessFactor = mix(metalnessFactor, bStyle < 0.5 ? 0.8 : 0.0, bFrame);`,
   return mat;
 }
 
+/**
+ * Balcony balusters: one alpha-cut panel per railing, a slim painted bar every 12 cm on a bottom rail -
+ * the texture repeats along the panel by the instance's length (scale x)
+ */
+function balusterMaterial(): THREE.MeshStandardMaterial {
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 128;
+  const x = c.getContext('2d')!;
+  x.clearRect(0, 0, 32, 128);
+  const g = x.createLinearGradient(12, 0, 20, 0);
+  g.addColorStop(0, '#cfcbc3');
+  g.addColorStop(0.4, '#f7f5f0');
+  g.addColorStop(1, '#bdb9b1');
+  x.fillStyle = g;
+  x.fillRect(12, 0, 8, 128);
+  x.fillStyle = '#e6e2da';
+  x.fillRect(0, 118, 32, 10);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  const m = addLampLight(new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.55, metalness: 0.2 }));
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    prev.call(m, sh, r);
+    sh.vertexShader = sh.vertexShader.replace(
+      '#include <uv_vertex>',
+      `#include <uv_vertex>
+#ifdef USE_INSTANCING
+  vMapUv.x *= length(instanceMatrix[0].xyz) / 0.12;
+#endif`,
+    );
+  };
+  const k = m.customProgramCacheKey.bind(m);
+  m.customProgramCacheKey = () => k() + '|balus1';
+  return m;
+}
+
 function swayMaterial(base: THREE.MeshStandardMaterial, height: number): THREE.MeshStandardMaterial {
   base.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = cityUniforms.uTime;
@@ -1540,7 +1579,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
   }
 
   private buildBuildingDetail() {
-    const trim: Inst[] = [], balc: Inst[] = [], rail: Inst[] = [], plant: Inst[] = [], awn: Inst[] = [], signs: Inst[] = [];
+    const trim: Inst[] = [], balc: Inst[] = [], rail: Inst[] = [], balus: Inst[] = [], plant: Inst[] = [], awn: Inst[] = [], signs: Inst[] = [];
     const tanks: Inst[] = [], acs: Inst[] = [], vents: Inst[] = [], masts: Inst[] = [];
     const roofThing = (list: Inst[], x: number, y: number, z: number, yaw: number, s = 1) =>
       list.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(s, s, s)) });
@@ -1636,12 +1675,19 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
             if (b.style === 3 && k === 1) continue; // shops below
             const y = y0 + k * cy - 0.12;
             const off = (alongZ ? b.w : b.d) / 2;
+            // a railing you see through: a painted handrail on slim balusters (it was a solid white
+            // 95 cm slab, so every balcony read as a plain shelf)
+            const rq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), alongZ ? Math.PI / 2 : 0);
             if (alongZ) {
               put(balc, b.x + sgn * (off + 0.65), y, b.z, 1.3, 0.18, bl, light);
-              put(rail, b.x + sgn * (off + 1.27), y + 0.5, b.z, 0.07, 0.95, bl, white);
+              put(rail, b.x + sgn * (off + 1.26), y + 1.0, b.z, 0.08, 0.06, bl, white);
+              for (const e of [-1, 1]) put(rail, b.x + sgn * (off + 1.26), y + 0.55, b.z + e * (bl / 2 - 0.04), 0.06, 0.9, 0.06, white);
+              put(balus, b.x + sgn * (off + 1.26), y + 0.54, b.z, bl, 0.92, 1, white, rq);
             } else {
               put(balc, b.x, y, b.z + sgn * (off + 0.65), bl, 0.18, 1.3, light);
-              put(rail, b.x, y + 0.5, b.z + sgn * (off + 1.27), bl, 0.95, 0.07, white);
+              put(rail, b.x, y + 1.0, b.z + sgn * (off + 1.26), bl, 0.06, 0.08, white);
+              for (const e of [-1, 1]) put(rail, b.x + e * (bl / 2 - 0.04), y + 0.55, b.z + sgn * (off + 1.26), 0.06, 0.9, 0.06, white);
+              put(balus, b.x, y + 0.54, b.z + sgn * (off + 1.26), bl, 0.92, 1, white, rq);
             }
           }
         }
@@ -1704,6 +1750,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
     chunked(this.scene, this.chunks, trim, box1, stucco, { far: 1400, shadow: true });
     chunked(this.scene, this.chunks, balc, box1, stucco, { far: 600, shadow: true });
     chunked(this.scene, this.chunks, rail, box1, stucco, { far: 450, shadow: true });
+    chunked(this.scene, this.chunks, balus, new THREE.PlaneGeometry(1, 1), balusterMaterial(), { far: 320, shadow: false });
     const metal = new THREE.MeshStandardMaterial({ roughness: 0.5, metalness: 0.5 });
     chunked(this.scene, this.chunks, plant, box1, metal, { far: 900, shadow: true });
     // tower crowns: glass caps and wedges, and the lit edges
