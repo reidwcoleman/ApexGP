@@ -1625,6 +1625,35 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
     this.add(inter.geo(), addLampLight(D(new THREE.MeshStandardMaterial({ map: T.intersectionTexture(), roughness: 0.92  }), 'asphalt_02', asph), 1.3, 2.0));
     const cw = this.add(cross.geo(), new THREE.MeshStandardMaterial({ map: T.crosswalkTexture(), transparent: true, roughness: 0.9, depthWrite: false }));
     this.add(tact.geo(), new THREE.MeshStandardMaterial({ map: tactileTexture(), roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    // storm drains: a cast-iron grate in the gutter near each end of every street, both sides, with the
+    // dark intake slot in the kerb face above it
+    {
+      const grt = new MB(), slot = new MB();
+      for (const e of m.edges) {
+        if (e.bridge || e.swamp || e.len < 2 * ROAD_HALF + 16) continue;
+        const A = m.nodes[e.a];
+        const rx = -e.dz, rz = e.dx;
+        for (const t of [ROAD_HALF + 5.2, e.len - ROAD_HALF - 5.2]) {
+          for (const sd of [-1, 1]) {
+            const at = (tt: number, o: number, yy: number) => [A.x + e.dx * tt + rx * o * sd, yy, A.z + e.dz * tt + rz * o * sd];
+            const o0 = ROAD_HALF - 0.47, o1 = ROAD_HALF - 0.03, gy = 0.032;
+            const q = [at(t - 0.45, o0, gy), at(t + 0.45, o0, gy), at(t + 0.45, o1, gy), at(t - 0.45, o1, gy)];
+            // facing up whichever side it is on
+            const ny = (q[1][2] - q[0][2]) * (q[3][0] - q[0][0]) - (q[1][0] - q[0][0]) * (q[3][2] - q[0][2]);
+            if (ny >= 0) grt.quad(q[0], q[1], q[2], q[3], [0, 0], [0, 1], [1, 1], [1, 0]);
+            else grt.quad(q[0], q[3], q[2], q[1], [0, 0], [1, 0], [1, 1], [0, 1]);
+            // the slot, just proud of the kerb face, facing the road
+            const ko = ROAD_HALF - 0.004;
+            const w = [at(t - 0.55, ko, 0.025), at(t + 0.55, ko, 0.025), at(t + 0.55, ko, 0.095), at(t - 0.55, ko, 0.095)];
+            const ex = w[1][0] - w[0][0], ez = w[1][2] - w[0][2];
+            if ((-ez) * (-rx * sd) + ex * (-rz * sd) >= 0) slot.quad(w[0], w[1], w[2], w[3], [0, 0], [1, 0], [1, 1], [0, 1]);
+            else slot.quad(w[1], w[0], w[3], w[2], [0, 0], [1, 0], [1, 1], [0, 1]);
+          }
+        }
+      }
+      this.add(grt.geo(), addLampLight(new THREE.MeshStandardMaterial({ map: drainGrateTexture(), roughness: 0.55, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), 1.3, 2.0));
+      this.add(slot.geo(), new THREE.MeshStandardMaterial({ color: 0x0b0b0b, roughness: 1 }));
+    }
     cw.renderOrder = 1;
     // the stop bars worn like the crossings: scuffed in the lane's wheel tracks, ragged, pitted
     this.add(bars.geo(), new THREE.MeshStandardMaterial({ map: T.stopBarTexture(), transparent: true, depthWrite: false, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
@@ -3039,6 +3068,28 @@ function tactileTexture(): THREE.Texture {
   x.fillStyle = '#3a3226';
   for (let k = 0; k < 40; k++) x.fillRect(Math.random() * 96, Math.random() * 384, 4 + Math.random() * 14, 3 + Math.random() * 10);
   x.globalAlpha = 1;
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** a kerb inlet's cast-iron grate: bars across the flow on a frame, black water-dark gaps (u across 0.44 m, v along 0.9 m) */
+function drainGrateTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const x = c.getContext('2d')!;
+  x.fillStyle = '#3a3835';
+  x.fillRect(0, 0, 64, 128);
+  x.fillStyle = '#060606';
+  for (let y = 10; y < 118; y += 9) x.fillRect(8, y, 48, 5);
+  // worn bright edges on the bars, rust at the frame
+  x.fillStyle = 'rgba(150,146,140,0.35)';
+  for (let y = 15; y < 118; y += 9) x.fillRect(8, y, 48, 1);
+  x.strokeStyle = 'rgba(110,70,40,0.45)';
+  x.lineWidth = 3;
+  x.strokeRect(2, 2, 60, 124);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
