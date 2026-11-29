@@ -358,6 +358,22 @@ class Mesh:
 
 
 # ---------------------------------------------------------------- building one car
+def door_handles():
+    """each door's handle just ahead of its rear edge, from the same rule cars_seams.py cuts the shut lines
+    by (the hand-placed ones had drifted onto the seams: a coupe's straddled its door's edge)"""
+    if CID in ('pickup', 'van'):
+        return HANDLES
+    fz, rz = AXLES
+    wb = fz - rz
+    front_edge = fz - (R + 0.22)
+    two = CID in ('coupe', 'super', 'muscle')
+    rear_edge = fz - wb * 0.62 if two else rz + R + 0.18
+    if two:
+        return (rear_edge + 0.2,)
+    b = (front_edge + rear_edge) / 2 - 0.07
+    return (b + 0.2, rear_edge + 0.2)
+
+
 def in_arch(z, y):
     for a in AXLES:
         if (z - a) ** 2 + (y - R) ** 2 < ARCH ** 2:
@@ -644,8 +660,11 @@ def make_car(cid):
     CHROME, PLATE, INK = (0.62, 0.63, 0.65), (0.86, 0.86, 0.84), (0.08, 0.12, 0.3)
     for s in (-1, 1):
         # door handles, flush, in a chrome strip
-        for zh in HANDLES:
+        for zh in door_handles():
             x = half_w(zh) * 0.998 + 0.004
+            # the finger well behind it: a dark pocket a little bigger than the handle, so it reads as a
+            # handle set into the door rather than a pale bar stuck on it
+            K.box((0.006, 0.038, 0.19), (s * (x - 0.004), ytop(zh) - 0.204, zh), (0.075, 0.075, 0.08), bevel=0.016)
             K.box((0.012, 0.025, 0.17), (s * x, ytop(zh) - 0.2, zh), CHROME, bevel=0.006)
         # the chrome strip along the bottom of the side windows
         pts = []
