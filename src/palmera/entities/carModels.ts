@@ -505,7 +505,9 @@ uniform float uSkyHz;`)
       diffuseColor.rgb = vec3(0.035);
       // (the nose only: across the tail it put a sports diffuser's mesh under every saloon, van and
       // pickup - there the lower bumper is plain black plastic)
-      if (vBodyN.z > 0.55 && vBodyPos.y < 0.95) {
+      // and the intake in the middle of the nose only: out at the corners, ahead of the wheels, the mesh
+      // spread over the under-bumper apron as a brown diamond pattern on every SUV and pickup
+      if (vBodyN.z > 0.55 && vBodyPos.y < 0.95 && vBodyPos.y > 0.2 && abs(vBodyPos.x) < 0.6) {
         vec2 q = vBodyPos.xy * 26.0;
         vec2 d = abs(fract(vec2(q.x + q.y, q.x - q.y) * 0.5) - 0.5);
         float rib = smoothstep(0.09, 0.04, min(d.x, d.y));
@@ -560,7 +562,7 @@ uniform float uSkyHz;`)
 #endif`,
       );
   };
-  m.customProgramCacheKey = () => 'palmera-paint-grime-v9';
+  m.customProgramCacheKey = () => 'palmera-paint-grime-v10';
 }
 
 /**
