@@ -470,8 +470,11 @@ export class SkySystem {
         this.curEnv = env;
         this.scene.environment = env;
       }
-      // never fully dark: the city's glow and the moon keep a little light in the reflections
-      this.scene.environmentIntensity = Math.max(target / Math.max(1e-4, (m < 0.5 ? pa.lum : pb.lum) / base), 0.08 * this.night);
+      // never fully dark: the city's glow and the moon keep a little light in the reflections - but only a
+      // little: this sky light is even, top to bottom, and at 0.08 it lit every facade a flat lavender up
+      // to the roof, as bright as the lamp pools; at 0.05 the walls go dusky and the lamps and lit windows
+      // carry the street
+      this.scene.environmentIntensity = Math.max(target / Math.max(1e-4, (m < 0.5 ? pa.lum : pb.lum) / base), 0.05 * this.night);
       this.refl = m < 0.5 ? pa.refl : pb.refl;
     } else {
       const dayZ = new THREE.Color(0.1, 0.32, 0.78), dayH = new THREE.Color(0.6, 0.76, 0.9);
