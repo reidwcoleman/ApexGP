@@ -460,10 +460,17 @@ function lampMaterial() {
     }
     // at night the whole lamp floods with light
     lampMask = mix(lampMask, 1.0, clamp((uLampGlow - 0.35) / 2.6, 0.0, 1.0) * 0.55);
+    // the lamp's own sides that face into the car are the housing's back, inside the body: seen through
+    // the side windows they glowed red-orange across the cabin (the SUV's tall tail lamps filled its
+    // rear side glass), so they're dark and unlit
+    if (dot(vBodyN.xz, vBodyPos.xz) < 0.0 && abs(vBodyN.y) < 0.6) {
+      diffuseColor.rgb = vec3(0.03, 0.03, 0.032);
+      lampMask = 0.0;
+    }
   }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor.rgb * vColor.rgb * uLampGlow * lampMask;');
   };
-  m.customProgramCacheKey = () => 'palmera-lamp-v7';
+  m.customProgramCacheKey = () => 'palmera-lamp-v8';
   return m;
 }
 
