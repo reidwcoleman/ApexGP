@@ -2,6 +2,7 @@
 // and a little behind them, tail going. If the owner bolts (a fight, gunfire) or goes down, the dog
 // runs off. Simple low-poly dogs with legs that swing with their pace.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Human } from '../entities/humans';
 import { groundAt } from '../world/map';
 import type { Game } from './game';
@@ -22,7 +23,81 @@ interface Dog {
   runT: number;
 }
 
+/** the modelled dog's parts (tools/palmera/dog.py -> dog.glb), shared by every dog once loaded */
+let dogParts: { body: THREE.BufferGeometry; legs: THREE.BufferGeometry[]; tail: THREE.BufferGeometry } | null = null;
+let dogLoad: Promise<void> | null = null;
+function loadDog(): Promise<void> {
+  if (dogLoad) return dogLoad;
+  dogLoad = (async () => {
+    try {
+      const base = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + 'palmera/';
+      const gl = await new GLTFLoader().loadAsync(base + 'dog.glb');
+      gl.scene.updateMatrixWorld(true);
+      const get = (name: string) => {
+        let out: THREE.BufferGeometry | null = null;
+        gl.scene.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh && o.name === name) {
+            out = m.geometry.clone();
+            out.applyMatrix4(m.matrixWorld);
+          }
+        });
+        return out as THREE.BufferGeometry | null;
+      };
+      const body = get('dog_body'), tail = get('dog_tail');
+      const legs = [0, 1, 2, 3].map((k) => get('dog_leg' + k));
+      if (body && tail && legs.every(Boolean)) dogParts = { body, tail, legs: legs as THREE.BufferGeometry[] };
+    } catch (e) {
+      console.warn('palmera: dog.glb failed, keeping the built dogs', e);
+    }
+  })();
+  return dogLoad;
+}
+
+// (hips a little inside the chest's width, so the tops of the legs stay under the coat)
+const LEG_AT: [number, number][] = [[-0.062, 0.2], [0.062, 0.2], [-0.066, -0.2], [0.066, -0.2]];
+
+/**
+ * A modelled dog: one smooth body (deep chest, tucked waist, a domed head with a muzzle and soft ears, a
+ * paler muzzle, chest and belly), legs with elbows and hocks on their hip pivots, a tapering tail - in
+ * the coat colour. It replaces a capsule on four sticks.
+ */
+function makeModelDog(coat: number, size: number) {
+  const p = dogParts!;
+  const root = new THREE.Group();
+  const fur = new THREE.MeshStandardMaterial({ color: coat, vertexColors: true, roughness: 0.88 });
+  const shared = (g: THREE.BufferGeometry) => {
+    const m = new THREE.Mesh(g, fur);
+    m.userData.shared = true;
+    return m;
+  };
+  root.add(shared(p.body));
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.011, 6, 16), new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.5 }));
+  collar.position.set(0, 0.545, 0.29);
+  collar.rotation.x = Math.PI / 2.4;
+  root.add(collar);
+  const legs: THREE.Object3D[] = [];
+  LEG_AT.forEach(([x, z], k) => {
+    const hip = new THREE.Group();
+    hip.position.set(x, 0.38, z);
+    hip.add(shared(p.legs[k]));
+    root.add(hip);
+    legs.push(hip);
+  });
+  const tail = new THREE.Group();
+  tail.position.set(0, 0.5, -0.32);
+  tail.add(shared(p.tail));
+  tail.rotation.x = -0.7;
+  root.add(tail);
+  root.scale.setScalar(size);
+  root.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = true;
+  });
+  return { root, legs, tail };
+}
+
 function makeDog(coat: number, size: number): Omit<Dog, 'owner' | 'pos' | 'yaw' | 'speed' | 'phase' | 'size' | 'runT' | 'leash'> {
+  if (dogParts) return makeModelDog(coat, size);
   const root = new THREE.Group();
   const fur = new THREE.MeshStandardMaterial({ color: coat, roughness: 0.9 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x141312, roughness: 0.6 });
@@ -82,6 +157,7 @@ export class Dogs {
 
   constructor(private game: Game) {
     this.leashGeo.translate(0, 0.5, 0);
+    void loadDog();
   }
 
   private adopt(owner: Human) {
@@ -101,7 +177,7 @@ export class Dogs {
     d.root.traverse((o) => {
       const m = o as THREE.Mesh;
       if (m.isMesh) {
-        m.geometry.dispose();
+        if (!m.userData.shared) m.geometry.dispose();
         (m.material as THREE.Material).dispose();
       }
     });
