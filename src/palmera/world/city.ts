@@ -767,7 +767,7 @@ if (bn.y > 0.5) {
     // a small shed (a swamp shack, a plant room on a roof) gets a door in its first bay on about half
     // its walls - they had none at all, a closed box of siding
     float sFace = sideX ? sign(bn.x) : 2.0 * sign(bn.z);
-    if (storey < 0.5 && halfW <= 4.0 && bay < 0.5 && fract(sin(sFace * 41.7 + vStyle.y * 91.3) * 43758.5453) < 0.55) door = 1.0;
+    if (storey < 0.5 && halfW <= 4.0 && bay < 0.5 && bStyle < 4.2 && fract(sin(sFace * 41.7 + vStyle.y * 91.3) * 43758.5453) < 0.55) door = 1.0;
     vec3 t = texture2D(uShed, vec2((clamp(fu, 0.004, 0.996) + door) * 0.5, clamp(fv, 0.004, 0.996))).rgb;
     // the ribs catch the light a little
     float rib = 0.94 + 0.06 * cos(u / 0.15 * 6.2832);
@@ -868,7 +868,7 @@ metalnessFactor = mix(metalnessFactor, bStyle < 0.5 ? 0.8 : 0.0, bFrame);`,
 }`,
       );
   };
-  mat.customProgramCacheKey = () => 'palmera-building-v33';
+  mat.customProgramCacheKey = () => 'palmera-building-v34';
   return mat;
 }
 
@@ -1816,7 +1816,8 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
         }
       }
       const m = new THREE.Matrix4().compose(new THREE.Vector3(b.x, b.y0, b.z), q, new THREE.Vector3(b.w, b.h, b.d));
-      const it: Inst = { m, c: col, a: [b.style, b.seed] };
+      // (the swamp shacks marked 4.25: still sheds to the shader, but no roller door - they have a real door and a porch)
+      const it: Inst = { m, c: col, a: [b.style === 4 && b.roof && b.y0 > 0.5 && b.h < 5 ? 4.25 : b.style, b.seed] };
       (b.h + b.y0 > 18 || b.style === 0 ? big : small).push(it);
       if (b.roof) this.pushRoof(b, roofs);
       if (b.style === 1 && b.y0 === 0 && b.h > 10) {
