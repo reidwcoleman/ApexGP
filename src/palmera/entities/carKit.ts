@@ -429,7 +429,9 @@ export function alloyWheel(r: number, w: number): THREE.BufferGeometry {
     new THREE.Vector2(r * 0.93, hw), new THREE.Vector2(r * 0.7, hw),
   ];
   const tyre = new THREE.LatheGeometry(prof, 32);
-  parts.push(paint(tyre, [0.035, 0.035, 0.038]));
+  // rubber is nearly black (0.035 was a dark grey: a low sun on the sidewall lit it up tan, brighter than
+  // the paint beside it)
+  parts.push(paint(tyre, [0.017, 0.017, 0.018]));
   // raised lettering on the outer sidewall: two words of block letters round the bead, opposite each
   // other, a shade lighter than the rubber (a tyre read as a plain black ring)
   for (const a0 of [0.4, 0.4 + Math.PI]) {
@@ -439,7 +441,7 @@ export function alloyWheel(r: number, w: number): THREE.BufferGeometry {
       const L = new THREE.BoxGeometry(r * 0.03, 0.004, tall);
       L.translate(0, -hw - 0.001, r * 0.835);
       L.rotateY(a);
-      parts.push(paint(L, [0.075, 0.075, 0.078]));
+      parts.push(paint(L, [0.04, 0.04, 0.042]));
       a += k === 4 ? 0.16 : 0.07;
     }
   }

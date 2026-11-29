@@ -558,11 +558,22 @@ function wheelMaterial() {
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
   float wMetal = smoothstep(0.2, 0.28, wLum);
-  roughnessFactor = mix(0.9, mix(0.55, 0.2, smoothstep(0.35, 0.75, wLum)), wMetal);`,
+  // polished alloy: bright and glossy against the rubber (the rims came out a dull mid grey, barely
+  // lighter than the tyre, and the wheel read as one grey disc)
+  roughnessFactor = mix(0.9, mix(0.5, 0.12, smoothstep(0.35, 0.75, wLum)), wMetal);
+  diffuseColor.rgb *= mix(1.0, 1.22, wMetal * smoothstep(0.5, 0.7, wLum));`,
       )
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = wMetal * 0.9;');
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor = wMetal * 0.9;')
+      // rubber's sheen: a tyre is dusty and moulded, its little cavities shade most of the sky it would
+      // mirror - left at full strength a sunset sky lit the sidewalls tan, brighter than the paint
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+  reflectedLight.indirectSpecular *= mix(0.25, 1.0, wMetal);
+  reflectedLight.directSpecular *= mix(0.45, 1.0, wMetal);`,
+      );
   };
-  m.customProgramCacheKey = () => 'palmera-wheel-v1';
+  m.customProgramCacheKey = () => 'palmera-wheel-v3';
   return m;
 }
 
