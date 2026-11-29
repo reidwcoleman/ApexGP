@@ -722,22 +722,61 @@ def make_car(cid):
     # push bar across the front
     sp = SPECS[CID]
     if sp.get('LIVERY'):
+        # an original livery: a navy band along the lower half of the doors with a raked front edge, a
+        # thin gold pinstripe along its top, and POLICE in white block capitals on the band, reading left
+        # to right from either side (it was one plain navy panel over the whole door, like a box stuck on)
         liv = Mesh()
-        NAVY = (0.02, 0.03, 0.07)
+        NAVY, GOLD, WHITE = (0.02, 0.03, 0.075), (0.8, 0.6, 0.14), (0.9, 0.9, 0.9)
         y_lo = ybot(0.0) + (0.2 if sp.get('CLAD') else 0.13)
+        z0, z1 = AXLES[1] + ARCH + 0.06, AXLES[0] - ARCH - 0.06
+        yy = lambda z, f: y_lo + (ytop(z) - 0.2 - y_lo) * f
+        # the band's top: 0.52 of the door height, raked down over the last 0.35 m toward the front
+        top = lambda z: 0.52 - 0.3 * max(0.0, (z - (z1 - 0.35)) / 0.35)
+        N, M = 30, 6
         for sd in (1, -1):
-            z0, z1 = AXLES[1] + ARCH + 0.06, AXLES[0] - ARCH - 0.06
-            N = 30
-            M = 8
             for k in range(N):
                 za, zb = z0 + (z1 - z0) * k / N, z0 + (z1 - z0) * (k + 1) / N
                 for m in range(M):
-                    yy = lambda z, f: y_lo + (ytop(z) - 0.2 - y_lo) * f
                     q = []
-                    for z, f in ((za, m / M), (zb, m / M), (zb, (m + 1) / M), (za, (m + 1) / M)):
-                        y = yy(z, f)
+                    for z, mm in ((za, m), (zb, m), (zb, m + 1), (za, m + 1)):
+                        y = yy(z, top(z) * mm / M)
                         q.append((sd * (surf_x(z, y) + 0.005), y, z))
                     liv.quad(*orient(q, (0.0, 0.6, (za + zb) / 2)), NAVY)
+                # the pinstripe just above it
+                q = []
+                for z, f in ((za, top(za) + 0.03), (zb, top(zb) + 0.03), (zb, top(zb) + 0.075), (za, top(za) + 0.075)):
+                    y = yy(z, f)
+                    q.append((sd * (surf_x(z, y) + 0.005), y, z))
+                liv.quad(*orient(q, (0.0, 0.6, (za + zb) / 2)), GOLD)
+            # the lettering: a 5x7 block font, each lit cell a small square a hair proud of the band
+            FONT = {
+                'P': ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
+                'O': ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
+                'L': ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+                'I': ['111', '010', '010', '010', '010', '010', '111'],
+                'C': ['01111', '10000', '10000', '10000', '10000', '10000', '01111'],
+                'E': ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+            }
+            word = 'POLICE'
+            ymid = yy((z0 + z1) / 2, 0.26)
+            px = min(0.024, (yy((z0 + z1) / 2, 0.44) - yy((z0 + z1) / 2, 0.08)) / 7)
+            cols = sum(len(FONT[c][0]) + 1 for c in word) - 1
+            zc = (z0 + z1) / 2 - 0.05
+            u0 = -cols * px / 2
+            for c in word:
+                g = FONT[c]
+                for r, row in enumerate(g):
+                    for cc, bit in enumerate(row):
+                        if bit != '1':
+                            continue
+                        # viewer's right is -z on the +x side, +z on the -x side
+                        ua, ub = u0 + cc * px, u0 + (cc + 1) * px
+                        za_, zb_ = zc - sd * ua, zc - sd * ub
+                        ya, yb2 = ymid + (3.5 - r) * px, ymid + (2.5 - r) * px
+                        q = [(sd * (surf_x(za_, ya) + 0.008), ya, za_), (sd * (surf_x(zb_, ya) + 0.008), ya, zb_),
+                             (sd * (surf_x(zb_, yb2) + 0.008), yb2, zb_), (sd * (surf_x(za_, yb2) + 0.008), yb2, za_)]
+                        liv.quad(*orient(q, (0.0, ya, za_)), WHITE)
+                u0 += (len(g[0]) + 1) * px
         K.parts.append(liv.make('livery', 40))
     if sp.get('LIGHTBAR'):
         zb, yb = -0.25, ycen(-0.25)
