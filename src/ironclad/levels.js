@@ -72,13 +72,16 @@ export async function dusthavenScript(D) {
   await D.wait(7.5);
   D.prompt('<b>G</b> thermal charge &nbsp; <b>C</b> dodge roll &nbsp; <b>V</b> gauntlet strike &nbsp; shoot the <b>red fuel drums</b>', 8);
   await D.reach(0, 130, 18);
+  D.objective('Save the old man', true);
+  const guards = await D.standoff();
   D.objective('Drive the Legion out of Dusthaven', true);
   D.say([['holt', "Those are Legion colors. Kreel's men."], ['kael', 'Not for long.'], ['kael', 'They parked their fuel next to the huts. Careless.']]);
   const v1 = D.spawn([
-    ['grunt', -10, 158], ['grunt', 12, 160, { patrol: [[12, 160], [-4, 166]] }], ['grunt', -22, 176], ['grunt', 18, 178],
+    ['grunt', -10, 166], ['grunt', 12, 164, { patrol: [[12, 164], [-4, 170]] }], ['grunt', -22, 176], ['grunt', 18, 178],
     ['grunt', 2, 196], ['warden', -2, 180], ['probe', 10, 170], ['grunt', -30, 194], ['grunt', 30, 186],
   ]);
   D.combatMusic(true);
+  v1.push(...guards);
   await D.until(() => D.alive(v1) <= 2);
   D.say([['kael', 'More coming down the north pass.']]);
   const v2 = D.spawn([['grunt', 26, 228, { alert: true }], ['grunt', 34, 232, { alert: true }], ['warden', 30, 238, { alert: true }], ['grunt', 20, 240, { alert: true }]]);
@@ -89,16 +92,28 @@ export async function dusthavenScript(D) {
   D.villagersCheer();
   D.pip('Happy', 3);
   await D.wait(2.5);
-  await D.say([
+  // Maro, face to face
+  const M = D.maro.obj.position;
+  const P = D.g.player;
+  D.g.hud.clearSubs();
+  P.spawn(new THREE.Vector3(M.x + 0.6, 0, M.z - 3.0), Math.atan2(-0.6, 3.0));
+  D.g.pip.place(P.pos.clone().add(new THREE.Vector3(-0.8, 1.7, -0.3)));
+  D.maro.obj.rotation.y = Math.atan2(P.pos.x - M.x, P.pos.z - M.z);
+  D.maro.actions.Gesture.stop(); D.maro.actions.Idle.reset().play();
+  await D.talk([
     ['maro', 'You wear the old iron. An Ironclad. I thought your kind were all ash.'],
     ['kael', 'Not all of us.'],
     ['maro', 'They took our water. And they kept asking about a child. A little one that floats, and glows when it is afraid.'],
+    ['pip', '*small, worried trill*'],
     ['maro', 'I built machines for Kreel, once. He is hunting a Lumen, the last of the star-singers. He needs one to wake the Choir.'],
     ['kael', 'The Choir.'],
     ['maro', 'The weapon that burned Teshra. Your world, Ironclad. I know that iron.'],
+    ['maro', 'Kreel took my sons to dig his Foundry. Whatever he is building up there, it is almost finished.'],
     ['pip', '*small, unhappy trill*'],
-    ['kael', 'Then he does not get this one.'],
-  ], true);
+    ['kael', 'Then he does not get this one. Or your sons.'],
+  ], P.pos.clone(), M.clone());
+  D.cineOff();
+  D.g.lockControls = false;
   D.objective('Follow the north pass to Kreel\'s Foundry', true);
   await D.reach(50, 258, 22);
   const s1 = D.spawn([['turret', 66, 248, { y: 'ledge' }], ['grunt', 62, 270], ['grunt', 74, 262], ['grunt', 86, 280]]);
@@ -107,13 +122,31 @@ export async function dusthavenScript(D) {
   await D.cleared(s1);
   D.combatMusic(false);
   D.checkpoint(90, 280, R(70));
+  // the token: set up here, paid off in the finale
+  await D.wait(2);
+  D.say([
+    ['pip', '*curious chirp*'],
+    ['kael', "Hands off. That's not a toy."],
+    ['kael', "It's from Teshra. When they pulled me out of the ash, someone put it in my hand. I never found out who."],
+    ['pip', '*soft trill*'],
+    ['kael', 'Fine. You can hold it. Just until we are out of this canyon.'],
+  ]);
   await D.reach(125, 292, 20);
   const s2 = D.spawn([['grunt', 145, 302, { alert: true }], ['grunt', 152, 296, { alert: true }], ['warden', 156, 312], ['probe', 140, 318], ['probe', 150, 290], ['grunt', 135, 318]]);
   D.combatMusic(true);
+  let tS = 0;
+  await D.until((dt) => (tS += dt) > 7 || D.g.player.hp < 55);
+  await D.pipSaves();
   await D.cleared(s2);
   D.combatMusic(false);
   D.checkpoint(170, 322, R(40));
-  D.say([['kael', 'You were hiding that glow from me the whole time.'], ['pip', '*guilty chirp*'], ['kael', 'Smart. Keep doing it.']]);
+  D.say([
+    ['kael', 'You were hiding that from me the whole time.'],
+    ['pip', '*guilty chirp*'],
+    ['kael', 'Thanks, kid.'],
+    ['holt', 'Kael, something just lit up every sensor in the Reach. What was that?'],
+    ['kael', 'Trouble. Kreel knows exactly where we are now.'],
+  ]);
   await D.reach(198, 370, 20);
   D.objective('Break through the Foundry checkpoint', true);
   const s3 = D.spawn([['turret', 188, 410, { y: 'tower' }], ['warden', 200, 400, { alert: true }], ['warden', 210, 404, { alert: true }], ['grunt', 194, 396, { alert: true }], ['grunt', 214, 394, { alert: true }], ['grunt', 206, 410]]);
@@ -223,4 +256,4 @@ async function bossFight(D) {
 import { ORBIT, orbitScript } from './space.js';
 export const LEVELS = { dusthaven: [DUSTHAVEN, dusthavenScript], foundry: [FOUNDRY, foundryScript], orbit: [ORBIT, orbitScript] };
 
-export const SPEAKERS = { kael: 'Kael', holt: 'Marshal Holt', kreel: 'Overseer Kreel', pip: 'Pip', maro: 'Old Maro' };
+export const SPEAKERS = { kael: 'Kael', holt: 'Marshal Holt', kreel: 'Overseer Kreel', pip: 'Pip', maro: 'Old Maro', sarge: 'Legion Sergeant' };

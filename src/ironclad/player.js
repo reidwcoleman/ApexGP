@@ -75,6 +75,7 @@ export class Player {
   damage(d, p, dir) {
     if (this.dead || this.g.godMode) return;
     if (this.rollT > 0.05) { this.g.hud.feed?.('DODGED', 'dodge'); return; }
+    if (this.shieldT > 0) { const q = p ? p.clone().sub(this.pos).setY(0).normalize() : new THREE.Vector3(1, 0, 0); this.g.fx.sparks(this.pos.clone().addScaledVector(q, 2.1).setY(this.pos.y + 1.2), 8, [0.5, 2.5, 2.3], 4); this.g.pip.bubbleHit = 0.25; return; }
     d *= this.g.difficulty ?? 1;
     this.lastDmg = this.t;
     const a = Math.min(this.armor, d);
@@ -153,7 +154,12 @@ export class Player {
     p.y += this.vel.y * dt;
     const gh = W.ground(p.x, p.z, p.y);
     if (p.y <= gh + 0.02 && this.vel.y <= 0) {
-      if (!this.grounded && this.vel.y < -9) { this.g.fx.puff(p.clone().setY(gh + 0.1), 8, [0.7, 0.55, 0.4], 0.5); this.g.audio.step(0.3); }
+      if (!this.grounded && this.vel.y < -6) {
+        // landing: a ring of dust kicked out from the boots
+        const k = Math.min(1, (-this.vel.y - 6) / 10);
+        for (let i = 0; i < 14; i++) { const a = i / 14 * 6.283; this.g.fx.spawn(false, p.clone().setY(gh + 0.15), new THREE.Vector3(Math.cos(a) * (2.5 + k * 3), 0.4 + Math.random() * 0.6, Math.sin(a) * (2.5 + k * 3)), 0.9 + k * 0.6, 0.5 + k * 0.5, [0.62, 0.5, 0.38], { drag: 3 }); }
+        this.g.audio.step(0.3);
+      }
       p.y = gh; this.vel.y = 0;
       if (!this.grounded) this.lastGround = this.t;
       this.grounded = true;
@@ -188,7 +194,12 @@ export class Player {
       // footsteps
       if (this.grounded && hs > 1) {
         this.stepT -= dt * hs / (hs > 4.2 ? 2.6 : 1.4);
-        if (this.stepT <= 0) { this.stepT = 1; this.g.audio.step(hs > 6 ? 0.12 : 0.07); if (hs > 6 && Math.random() < 0.5) this.g.fx.puff(p.clone().setY(p.y + 0.05), 1, [0.72, 0.58, 0.42], 0.25, 0.2); }
+        if (this.stepT <= 0) {
+          this.stepT = 1; this.g.audio.step(hs > 6 ? 0.12 : 0.07);
+          // every footfall lifts a little sand
+          const back = new THREE.Vector3(-this.vel.x, 0, -this.vel.z).multiplyScalar(0.08);
+          this.g.fx.spawn(false, p.clone().setY(p.y + 0.06), back.add(new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.25 + Math.random() * 0.2, (Math.random() - 0.5) * 0.4)), 0.7 + hs * 0.06, 0.18 + hs * 0.035, [0.66, 0.54, 0.41], { drag: 2.5 });
+        }
       }
     }
     this.mixer.update(dt);
@@ -216,11 +227,21 @@ export class Player {
     if (hit) want2 = pivot.clone().lerp(want2, Math.max(0.1, hit.t - 0.08));
     const th = W.T.height(want2.x, want2.z) + 0.35;
     if (want2.y < th) want2.y = th;
-    this.camPos.lerp(want2, Math.min(1, dt * 22));
-    cam.position.copy(this.camPos);
+    const C = this.g.cine;
+    if (C) {
+      // staged story shot: the director owns the camera
+      if (C.cut) { this.camPos.copy(C.pos); C.cut = false; } else this.camPos.lerp(C.pos, Math.min(1, dt * 2.5));
+      C.lk ??= C.look.clone(); C.lk.lerp(C.look, Math.min(1, dt * 3));
+      cam.position.copy(this.camPos);
+      if (C.drift) cam.position.addScaledVector(C.drift, Math.min(C.t = (C.t ?? 0) + dt, 8));
+      cam.lookAt(C.lk);
+    } else {
+      this.camPos.lerp(want2, Math.min(1, dt * 22));
+      cam.position.copy(this.camPos);
+      cam.lookAt(this.camPos.clone().add(cf));
+    }
     if (this.g.fx.shake > 0) cam.position.add(new THREE.Vector3((Math.random() - 0.5), (Math.random() - 0.5), (Math.random() - 0.5)).multiplyScalar(this.g.fx.shake * 0.25));
-    cam.lookAt(this.camPos.clone().add(cf));
-    const fovT = THREE.MathUtils.lerp(sprint ? 76 : 70, 52, this.zoom);
+    const fovT = C ? C.fov : THREE.MathUtils.lerp(sprint ? 76 : 70, 52, this.zoom);
     if (Math.abs(cam.fov - fovT) > 0.05) { cam.fov += (fovT - cam.fov) * Math.min(1, dt * 10); cam.updateProjectionMatrix(); }
     // ---- aim point
     const far = this.camPos.clone().addScaledVector(cf, 220);
@@ -247,6 +268,7 @@ export class Player {
     if (firing && !this.over && this.fireT <= 0) this.shoot(hs);
     if (ctrl && input.pressed('KeyQ')) this.rockets();
     this.cd.charge = Math.max(0, this.cd.charge - dt);
+    this.shieldT = Math.max(0, (this.shieldT ?? 0) - dt);
     this.cd.melee = Math.max(0, this.cd.melee - dt);
     if (ctrl && input.pressed('KeyV') && this.cd.melee <= 0) this.strike();
     if (ctrl && input.pressed('KeyG') && this.cd.charge <= 0) this.throwCharge();

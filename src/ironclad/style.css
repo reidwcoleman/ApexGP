@@ -166,3 +166,12 @@ body.space-mode #vitals .who::after { content: ' — KESTREL'; }
 #feed .f.slow { color: #fff; font-size: 14px; opacity: .8; }
 @keyframes feed { 0% { opacity: 0; transform: translateY(10px) scale(1.25); } 12% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
 body.slowmo #game, body.slowmo canvas { filter: saturate(.75) contrast(1.08); }
+
+/* staged story scenes: letterbox, HUD steps aside */
+#subs .who.sarge, #cut-subs .who.sarge { color: #d9a441; }
+#subs .who.maro, #cut-subs .who.maro { color: #e8d2a8; }
+body::before, body::after { content: ''; position: fixed; left: 0; right: 0; height: 0; background: #000; z-index: 30; pointer-events: none; transition: height .6s cubic-bezier(.2,.7,.2,1); }
+body::before { top: 0; } body::after { bottom: 0; }
+body.cine::before, body.cine::after { height: 10.5vh; }
+body.cine #hud > :not(#subs):not(#toast) { opacity: 0; transition: opacity .4s; }
+body.cine #subs { bottom: 13vh; }

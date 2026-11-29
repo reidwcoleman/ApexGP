@@ -12,6 +12,29 @@ import { Pip } from './pip.js';
 import { Soldier, Probe, Turret, Generator } from './enemies.js';
 import { Walker } from './boss.js';
 import { HUD } from './hud.js';
+import { Scrub } from './scrub.js';
+import { Effect, BlendFunction } from 'postprocessing';
+import { Uniform } from 'three';
+
+// filmic grade after tone mapping: cool shadows, warm highlights, a gentle S-curve and fine grain
+class GradeEffect extends Effect {
+  constructor() {
+    super('Grade', `
+      uniform float uTime; uniform float uGrain;
+      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+        vec3 c = clamp(inputColor.rgb, 0.0, 1.0);
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c += mix(vec3(-0.010, 0.004, 0.016), vec3(0.016, 0.006, -0.014), smoothstep(0.08, 0.75, l));
+        c = mix(c, c * c * (3.0 - 2.0 * c), 0.16);
+        c = mix(vec3(l), c, 1.04);
+        vec2 q = uv * resolution + fract(uTime * 13.7) * 117.0;
+        float n = fract(sin(dot(q, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+        c += n * uGrain * (1.0 - l * 0.7);
+        outputColor = vec4(c, inputColor.a);
+      }`, { blendFunction: BlendFunction.NORMAL, uniforms: new Map([['uTime', new Uniform(0)], ['uGrain', new Uniform(0.032)]]) });
+  }
+  update(r, i, dt) { this.uniforms.get('uTime').value += dt ?? 0.016; }
+}
 import { LEVELS } from './levels.js';
 import { playCutscene } from './cutscene.js';
 import { SpaceLevel } from './space.js';
@@ -239,6 +262,8 @@ class Game {
     }
     this.rockMat = null;
     this.scatterRocks();
+    const big = { Hut: 4.2, HutTall: 3.4, Bunker: 6, Wall: 5, Tower: 3, Door: 8, ship: 9, Generator: 2.5, CrateLong: 2, Awning: 2.2 };
+    this.scrub = new Scrub(scene, this.terrain, def.bounds, def.palette, def.props.map(([n, x, z]) => [x, z, big[n] ?? 1.2]).concat((def.villagers ?? []).map(([x, z]) => [x, z, 1])));
     this.gens = [];
     // dust motes in the air
     this.motes = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({ size: 0.05, color: 0xffe0b0, transparent: true, opacity: 0.5, depthWrite: false }));
@@ -306,7 +331,7 @@ class Game {
     const tm = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
     this.renderer.toneMappingExposure = this.def.exposure;
     const vig = new VignetteEffect({ offset: 0.3, darkness: 0.55 });
-    c.addPass(new EffectPass(this.camera, bloom, tm, vig));
+    c.addPass(new EffectPass(this.camera, bloom, tm, new GradeEffect(), vig));
     c.addPass(new EffectPass(this.camera, new SMAAEffect({ preset: SMAAPreset.HIGH })));
     this.resize();
   }
@@ -483,11 +508,15 @@ class Game {
   onBossRecover() { this.hud.prompt('Shield is back up — get Pip close again (<b>F</b>)', 4); }
   onBossPhase(n) {
     if (n === 2) {
-      this.director.say([['kreel', 'Garrison! To the arena — all of you!']]);
+      this.director.say([
+        ['kreel', 'Teshra was mine, hunter. I gave the order. One song from the Choir, and a forty year war was over by morning.'],
+        ['kael', 'You burned a world.'],
+        ['kreel', 'I ended a war. The Reach has been quiet ever since. Garrison! To the arena, all of you!'],
+      ]);
       for (const [t, x, z] of [['grunt', -12, 74], ['grunt', 12, 74], ['grunt', -4, 78], ['warden', 6, 80]]) this.spawnEnemy(t, x, z, { alert: true });
     }
     if (n === 3) {
-      this.director.say([['kreel', 'Enough! Tear him apart!'], ['kael', 'Pip — one more time.']]);
+      this.director.say([['kreel', 'Your Concord knew, Ironclad. They signed my peace with Teshra still burning.'], ['kael', 'Pip. One more time.'], ['kreel', 'Enough! Tear him apart!']]);
       for (const [t, x, z] of [['warden', -10, 74], ['warden', 10, 74], ['grunt', 0, 78], ['probe', 0, 60]]) this.spawnEnemy(t, x, z, { alert: true });
     }
   }
@@ -566,6 +595,7 @@ class Game {
     }
     mp.needsUpdate = true;
     this.updateFires(dt);
+    this.scrub?.update(this.time);
     this.fx.update(dt, this.camera);
     this.director.update(dt);
     this.hud.update(dt, this);
@@ -615,6 +645,120 @@ class Director {
   music(m) { this.g.audio.music(true, m); }
   combatMusic(on) { this.g.audio.bossMode = false; }
   pip(anim, sec) { const P = this.g.pip; P.play(anim); setTimeout(() => P.play('Idle'), sec * 1000); this.g.audio.pip('happy'); }
+  // ---- staged story scenes: letterboxed camera shots the director cuts between
+  cine(pos, look, fov = 36, opts = {}) {
+    this.g.cine = { pos: pos.clone(), look: look.clone(), fov, cut: opts.cut ?? true, drift: opts.drift ?? null };
+    document.body.classList.add('cine');
+  }
+  cineOff() { this.g.cine = null; document.body.classList.remove('cine'); }
+  // a two-hander: over-the-shoulder shots that cut to whoever is speaking
+  async talk(lines, A, B, extra = {}) {
+    const g = this.g, up = new THREE.Vector3(0, 1, 0);
+    const ab = B.clone().sub(A).setY(0).normalize(), right = new THREE.Vector3().crossVectors(ab, up).normalize();
+    const shots = {
+      onB: [A.clone().addScaledVector(ab, -1.15).addScaledVector(right, 0.75).setY(A.y + 1.78), B.clone().setY(B.y + 1.45), 32],
+      onA: [B.clone().addScaledVector(ab, 1.15).addScaledVector(right, -0.7).setY(B.y + 1.7), A.clone().setY(A.y + 1.55), 32],
+      pip: [A.clone().addScaledVector(ab, 1.6).addScaledVector(right, -1.9).setY(A.y + 1.85), A.clone().addScaledVector(right, -0.85).setY(A.y + 1.75), 30],
+      ...extra,
+    };
+    let last = null;
+    const set = (who) => {
+      const k = who === 'kael' ? 'onA' : who === 'pip' ? 'pip' : shots[who] ? who : 'onB';
+      if (k === last) return; last = k;
+      const s = shots[k];
+      this.cine(s[0], s[1], s[2], { drift: right.clone().multiplyScalar(k === 'onA' ? -0.03 : 0.03) });
+    };
+    g.lockControls = true;
+    set(lines[0][0]);
+    await g.hud.say(lines, (who, text) => { set(who); if (who === 'pip') g.audio.pip(/worr|unhappy|guilty|frighten/.test(text) ? 'worry' : 'happy'); });
+    if (this.dead) throw 'abort';
+  }
+  actor(kind, x, z, yaw, anim = 'Idle') {
+    const g = this.g;
+    const v = character(kind);
+    v.obj.position.set(x, g.world.ground(x, z), z);
+    v.obj.rotation.y = yaw;
+    const a = v.actions[anim]; a.setLoop(THREE.LoopRepeat); a.play();
+    g.scene.add(v.obj);
+    g.villagers.push(v);
+    return v;
+  }
+  // Dusthaven square: a Legion sergeant has Old Maro on his knees, asking about the child
+  async standoff() {
+    const g = this.g, P = g.player;
+    const maro = this.actor('villager', -0.8, 151, Math.PI / 2, 'Gesture');
+    maro.obj.scale.setScalar(0.97);
+    const [sarge, ga, gb] = this.spawn([['warden', 1.5, 151.4], ['grunt', -6, 157], ['grunt', 7.5, 156.5]]);
+    sarge.hold = -Math.PI / 2; ga.hold = Math.atan2(5, -6); gb.hold = Math.atan2(-7, -5.5);
+    sarge.tag = 'sarge';
+    g.lockControls = true;
+    // Kael steps up to the edge of the square, ten metres out
+    const S = sarge.pos, M = maro.obj.position, mid = S.clone().lerp(M, 0.5);
+    P.spawn(new THREE.Vector3(mid.x - 1.5, 0, mid.z - 10), Math.atan2(1.5, 10));
+    P.vel?.set(0, 0, 0);
+    P.camYaw = Math.atan2(mid.x - P.pos.x, mid.z - P.pos.z); P.camPitch = 0.02;
+    const fw = new THREE.Vector3(Math.sin(P.camYaw), 0, Math.cos(P.camYaw)), rt = new THREE.Vector3(-fw.z, 0, fw.x);
+    g.pip.place(P.pos.clone().addScaledVector(fw, -1.2).addScaledVector(rt, 0.9).setY(P.pos.y + 1.7));
+    const sm = S.clone().sub(M).setY(0).normalize(), side = new THREE.Vector3(-sm.z, 0, sm.x);
+    if (side.dot(fw) > 0) side.negate(); // the side facing Kael
+    // wide: low behind Kael, the hostage framed beyond him
+    this.cine(P.pos.clone().addScaledVector(fw, -2.8).addScaledVector(rt, -1.1).setY(P.pos.y + 1.35), mid.clone().setY(mid.y + 1.2), 34, { drift: fw.clone().multiplyScalar(0.25) });
+    await this.g.hud.say([['sarge', 'The child, old man. The one that floats. Where is it?']]);
+    // over the sergeant's shoulder onto Maro
+    this.cine(S.clone().addScaledVector(sm, 1.1).addScaledVector(side, 0.75).setY(S.y + 1.75), M.clone().setY(M.y + 1.35), 32, { drift: side.clone().multiplyScalar(0.04) });
+    await this.g.hud.say([['maro', 'There is no child here. Only dust, and old men.']]);
+    // low, from beside Maro, up at the sergeant
+    this.cine(M.clone().addScaledVector(sm, -0.9).addScaledVector(side, 1.0).setY(M.y + 1.05), S.clone().setY(S.y + 1.65), 30);
+    await this.g.hud.say([['sarge', 'Then you are no use to me.']]);
+    const back = fw;
+    g.hud.say([['kael', 'Hey.']]);
+    await this.wait(1.4);
+    if (this.dead) throw 'abort';
+    // quickdraw: control comes back in slow motion, Kael already turned toward the gun
+    P.camYaw = Math.atan2(S.x - P.pos.x, S.z - P.pos.z) - 0.06; P.camPitch = 0.0;
+    this.cineOff();
+    g.lockControls = false;
+    g.slowT = 3.2;
+    this.prompt('<b>QUICKDRAW</b> — shoot the sergeant', 3);
+    const t0 = performance.now();
+    await this.until(() => !sarge.alive || performance.now() - t0 > 3200);
+    if (sarge.alive) {
+      // too slow: Pip doesn't wait
+      g.pip.setLook(S, 2);
+      g.pip.play('Pulse', 0.1); g.audio.pulse();
+      g.fx.flash(S.clone().setY(S.y + 1.2), 0x66ffe8, 60, 0.4, 16);
+      sarge.target.hit(999, S.clone().setY(S.y + 1.2), S.clone().sub(P.pos).setY(0.3).normalize(), { splash: true, team: 'player' });
+    } else g.hud.feed?.('QUICKDRAW', 'combo');
+    g.slowT = 0;
+    ga.hold = null; gb.hold = null; ga.alert(); gb.alert();
+    maro.actions.Gesture.fadeOut(0.4); maro.actions.Idle.reset().fadeIn(0.4).play();
+    this.maro = maro;
+    return [ga, gb];
+  }
+  // a warden's grenade puts Kael on the ground, and Pip stops hiding what he is
+  async pipSaves() {
+    const g = this.g, P = g.player;
+    const f = new THREE.Vector3(Math.sin(P.camYaw), 0, Math.cos(P.camYaw));
+    const at = P.pos.clone().addScaledVector(f, 1.6).add(new THREE.Vector3(f.z * 1.2, 0, -f.x * 1.2));
+    g.fx.explosion(at, 1.1); g.audio.explosion(2, 1.2);
+    g.fx.shake = Math.max(g.fx.shake, 0.9);
+    P.armor = 0; P.hp = Math.min(P.hp, 26);
+    P.knock?.add(f.clone().multiplyScalar(-7));
+    g.slowT = 2.2;
+    g.pip.shield(7);
+    this.say([['kael', 'Pip...?'], ['pip', '*fierce chirp*']], false);
+    let t = 0;
+    await this.until((dt) => (t += dt) > 1.4);
+    // the field bursts: everything within twenty metres goes flat
+    g.pip.ringT = 0; g.pip.ring.position.copy(g.pip.pos);
+    g.audio.pulse(); g.fx.flash(g.pip.pos, 0x66ffe8, 120, 0.6, 30); g.fx.shake = 0.6;
+    for (const tg of g.world.targets) {
+      if (!tg.alive || tg.team !== 'enemy' || !tg.owner?.pulse) continue;
+      const d = tg.pos.distanceTo(P.pos);
+      if (d < 22) tg.owner.pulse(tg.pos.clone().sub(P.pos).setY(0).normalize(), d);
+    }
+    P.cd.pulse = 0;
+  }
   villagersCheer() {
     for (const v of this.g.villagers) {
       const a = v.actions.Gesture; a.reset().setLoop(THREE.LoopRepeat).play(); v.actions.Idle.crossFadeTo(a, 0.4, false);

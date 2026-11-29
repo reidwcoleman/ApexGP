@@ -118,6 +118,14 @@ export class Soldier {
       m.userData.c0 ??= m.color.clone();
       if (this.flashT > 0) m.color.copy(m.userData.c0).multiplyScalar(2.2); else m.color.copy(m.userData.c0);
     }
+    if (this.hold !== undefined && this.hold !== null) {
+      this.yaw = this.hold;
+      this.play(this.holdAnim ?? 'Idle', 0.3);
+      this.mixer.update(dt);
+      this.obj.position.copy(this.pos);
+      this.obj.rotation.y = this.yaw;
+      return;
+    }
     const toP = P.pos.clone().sub(this.pos);
     const dist = toP.length();
     const eye = this.pos.clone().setY(this.pos.y + 1.6 * this.scale);

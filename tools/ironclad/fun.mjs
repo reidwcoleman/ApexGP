@@ -40,7 +40,7 @@ await page.evaluate(() => { const g = window.__game, P = g.player; const f = new
 await page.waitForTimeout(300);
 await page.keyboard.down('KeyV'); await page.waitForTimeout(60); await page.keyboard.up('KeyV');
 await page.waitForTimeout(400);
-console.log('strike', await page.evaluate(() => ({ hp: window.__e.hp, alive: window.__e.alive, air: window.__e.air })));
+console.log('strike', await page.evaluate(() => ({ hp: window.__e.hp, alive: window.__e.alive, lock: window.__game.lockControls, cine: !!window.__game.cine, obj: document.querySelector('.obj-text').textContent })));
 await page.screenshot({ path: 'shots/ironclad/fun-strike.jpg', quality: 80 });
 console.log('end', await st(), 'errors', errs.length);
 await browser.close();

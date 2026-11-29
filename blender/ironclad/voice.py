@@ -12,9 +12,10 @@ VOICES = {
     'kael': ('en-US-ChristopherNeural', '-6%', '-8Hz', 'asetrate=44100*0.93,aresample=44100,atempo=1.0753,highpass=f=110,lowpass=f=6000,aecho=0.8:0.5:9:0.22,acompressor=threshold=-18dB:ratio=3'),
     'holt': ('en-GB-SoniaNeural', '+0%', '-2Hz', 'highpass=f=280,lowpass=f=3600,acrusher=bits=10:mix=0.12,acompressor=threshold=-20dB:ratio=4'),
     'kreel': ('en-GB-ThomasNeural', '-10%', '-14Hz', 'asetrate=44100*0.9,aresample=44100,atempo=1.1111,lowpass=f=5000,aecho=0.8:0.6:45:0.25,acompressor=threshold=-18dB:ratio=3'),
+    'sarge': ('en-US-GuyNeural', '-4%', '-10Hz', 'highpass=f=200,lowpass=f=3800,acrusher=bits=9:mix=0.18,aecho=0.8:0.4:6:0.3,acompressor=threshold=-20dB:ratio=4'),
     'maro': ('en-IE-ConnorNeural', '-14%', '-12Hz', 'asetrate=44100*0.95,aresample=44100,atempo=1.0526,lowpass=f=7000'),
 }
-LINE = re.compile(r"""\[\s*'(kael|holt|kreel|maro)'\s*,\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")""")
+LINE = re.compile(r"""\[\s*'(kael|holt|kreel|maro|sarge)'\s*,\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")""")
 
 def key(who, text):
     # djb2, same as src/ironclad/hud.js voiceKey
