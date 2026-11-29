@@ -277,7 +277,7 @@ export function renderResearch(p: HTMLElement, ctx: ResearchCtx) {
       `<polygon class="riv" points="${poly((id) => c.rivalLevel(id))}"/><polygon class="next" points="${poly(nx)}"/><polygon class="now" points="${poly(lv)}"/>` +
       ax.map(({ u, x, y }) => `<circle class="pt${u.id === pick ? ' on' : ''}" cx="${(x * rr(lv(u.id))).toFixed(1)}" cy="${(y * rr(lv(u.id))).toFixed(1)}" r="2.6"/>`).join('') +
       ax.map(({ u, x, y }) => `<text class="${u.id === pick ? 'on' : ''}" x="${(x * 72).toFixed(1)}" y="${(y * 72 + 3).toFixed(1)}" text-anchor="${Math.abs(x) < 0.2 ? 'middle' : x > 0 ? 'start' : 'end'}">${AXIS[u.id]}</text>`).join('') +
-      `</svg` +
+      `</svg>` +
       `<div class="lgd"><i class="l-you"></i>You<i class="l-riv"></i>Rivals<i class="l-nx"></i>Next tier</div>`;
   };
 
