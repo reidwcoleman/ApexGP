@@ -77,6 +77,9 @@ const ceilTo = (v: number, k: number) => Math.ceil(v / k) * k;
 
 export type Venue = 'park' | 'ardennes' | 'airfield' | 'suzuka' | 'interlagos' | 'montreal' | 'zandvoort' | 'spielberg' | 'austin' | 'melbourne' | 'sakhir' | 'yasmarina' | 'mexico' | 'hungaroring' | ScenicVenue;
 
+/** this module's chunk URL in a build (content-hashed): a change to the land's shape changes it — keys caches of what stands on it */
+export const WORLDMAP_SRC = import.meta.url;
+
 export class WorldMap {
   readonly track: Track;
   readonly dfFar: DistanceField;
@@ -417,6 +420,10 @@ export class WorldMap {
     if (this.venue === 'ardennes') {
       // wooded valley sides near the circuit, rolling ridges of 100–200 m further out
       h += (0.3 + 0.7 * far) * (14 * fbm2(x / 700 + 2.3, z / 700 - 4.1, 4) + 4 * fbm2(x / 180 - 3.3, z / 180 + 1.9, 2));
+      // (2026-11-28) the circuit runs along the valley floors: the wooded sides climb away from it,
+      // 40–110 m within a kilometre, so the straights look out at hillsides above the trees as on the
+      // onboards — not a flat tree line until the ridges 1.5 km off
+      h += smoothstep(90, 900, dT) * (40 + 70 * (fbm2(x / 1500 - 0.4, z / 1500 + 2.2, 3) * 0.5 + 0.5));
       const Rh = Math.hypot(x - center.x, z - center.z);
       const hills = smoothstep(1400, 6000, Rh);
       const m = ridged2(x / 3800 + 0.7, z / 3800 - 2.9, 4, 2.0, 0.5);

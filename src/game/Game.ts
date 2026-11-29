@@ -3,6 +3,7 @@ import { MOTION_CARS, Renderer, type QualityLevel } from '../core/Renderer.ts';
 import { Input } from '../core/Input.ts';
 import { GameAudio } from '../core/Audio.ts';
 import { Track, SURF, racingLineKey } from '../world/Track.ts';
+import { WORLDMAP_SRC } from '../world/env/worldmap.ts';
 import { ALL_CIRCUITS, CIRCUITS, MONZA, layoutPoints } from '../world/Circuits.ts';
 import type { CircuitDef } from '../world/CircuitGen.ts';
 import { collectDeep, collectResources, disposeTree, holdMaterials, releaseHeldMaterials, sweepGpu, trackGpuUploads } from '../core/dispose.ts';
@@ -1037,7 +1038,8 @@ export class Game {
         meshes++;
         verts += m.geometry?.attributes.position?.count ?? 0;
       });
-    const key = pixelKey('sightlines', this.track.def.id, meshes, verts);
+    // (and the land's code: the same counts over reshaped ground would read back a stale grid)
+    const key = pixelKey('sightlines', this.track.def.id, meshes, verts, WORLDMAP_SRC);
     const t1 = performance.now();
     const cached = await loadData(key);
     this.worldTimes.sightKey = Math.round(t1 - t0);
