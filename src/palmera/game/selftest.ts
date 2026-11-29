@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 // Scripted self-test of the core loop: move, act (jump, punch, shoot, drive), and HUD.
 import { Human } from '../entities/humans';
-import { groundAt } from '../world/map';
+import { groundAt, isWater } from '../world/map';
 import type { Game } from './game';
 
 export interface SelfTestResult {
@@ -36,8 +36,18 @@ export async function runSelfTest(game: Game): Promise<SelfTestResult> {
   };
   clearTraffic();
 
-  // ---- move: walk forward
+  // ---- move: walk forward (the way with no water in the next 12 m: started by the bay, the walk
+  // sometimes went straight into it)
   const sx = p.pos.x, sz = p.pos.z;
+  for (const turn of [0, Math.PI / 2, -Math.PI / 2, Math.PI]) {
+    const yaw = p.yaw + turn;
+    let wet = false;
+    for (let d = 1; d <= 12; d++) if (isWater(sx + Math.sin(yaw) * d, sz + Math.cos(yaw) * d)) wet = true;
+    if (!wet) {
+      p.yaw = yaw;
+      break;
+    }
+  }
   game.playerCtl.camYaw = p.yaw;
   inp.virtual.add('KeyW');
   await waitGame(game, 1.5);
@@ -47,6 +57,12 @@ export async function runSelfTest(game: Game): Promise<SelfTestResult> {
   steps.push({ step: 'move', passed: walked > 2, detail: `walked ${walked.toFixed(1)} m forward in 1.5 s${downAtStart > 0 ? ' (was knocked down at the start)' : ''}` });
 
   clearTraffic();
+  // (and back on dry land: started by the bay, the walk forward sometimes ended in the water, where
+  // nobody can jump, punch or shoot)
+  if (p.swimming) {
+    game.teleport(sx, sz);
+    await waitGame(game, 0.5);
+  }
   // ---- act: jump, punch a pedestrian, drive a car
   let maxY = p.pos.y;
   const y0 = p.pos.y;
