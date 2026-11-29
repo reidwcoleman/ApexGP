@@ -590,6 +590,23 @@ def make_car(cid):
     # the slim upper grille between the lamps
     uw, uy, uh = UPPER
     end_panel(trimE, lambda u, v: (uw * (u * 2 - 1), uy + uh * v), 18, max(2, int(uh / 0.02)), BLACK, True, 0.003, mirror=False)
+    # slats across both grilles, standing proud of the black opening behind them: each a lit upper face
+    # and a shaded lower one, so they read as bars with depth (the grilles were flat matt-black blocks).
+    # Silver on the trucks and SUVs, dark gloss on the cars.
+    tall = CID in ('suv', 'gwagon', 'pickup', 'van', 'policeSuv')
+    s_hi, s_lo = ((0.5, 0.51, 0.53), (0.2, 0.205, 0.215)) if tall else ((0.1, 0.1, 0.105), (0.03, 0.03, 0.032))
+    for (w_, y_, h_, taper) in ((gw, gy, gh, True), (uw, uy, uh, False)):
+        n = int(h_ / 0.034)
+        if n < 2:
+            continue
+        pitch = h_ / (n + 0.3)
+        for k in range(n):
+            ya = y_ + pitch * (k + 0.55)
+            for (va, vb, col_) in ((0.0, 0.45, s_lo), (0.45, 1.0, s_hi)):
+                bar = lambda u, v, ya=ya, va=va, vb=vb: (
+                    w_ * 0.97 * (u * 2 - 1) * ((0.92 + 0.08 * (ya - y_) / h_) if taper else 1.0),
+                    ya + 0.013 * (va + (vb - va) * v))
+                end_panel(trimE, bar, 16, 1, col_, True, 0.011 + 0.003 * (va > 0), mirror=False)
     # corner intakes, slanted
     ix, iy = INTAKE
     end_panel(trimE, lambda u, v: (ix + 0.18 * u + 0.03 * v, iy + 0.09 * v - 0.02 * u), 6, 3, BLACK, True, 0.003)
