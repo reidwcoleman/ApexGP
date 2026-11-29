@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Human } from '../entities/humans';
 import { groundAt, WATER_Y } from '../world/map';
 import type { Game } from './game';
+import { skylarkModel, skylarkParts } from './chopper';
 
 export class Heli {
   root = new THREE.Group();
@@ -88,10 +89,12 @@ export class Heli {
     x.fillText('POLICE', 128, 34);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
+    this.labelTex = tex;
     for (const sx of [-1, 1]) {
       const lab = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.45), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
       lab.position.set(sx * 1.27, 0.1, -0.2);
       lab.rotation.y = sx * Math.PI / 2;
+      lab.userData.policeLabel = true;
       this.root.add(lab);
     }
     this.root.add(body, belly, canopy, boom, fin, stab, mast, rg, tr);
@@ -106,7 +109,50 @@ export class Heli {
     this.root.visible = false;
     game.scene.add(this.root);
     this.shooter.weapon = 'rifle';
+    void this.model([body, belly, canopy, boom, fin, stab, mast, rg, tr, ...this.root.children.filter((o) => (o as THREE.Mesh).isMesh && o !== body)], disc);
   }
+
+  /**
+   * The modelled Skylark in police colours, once heli.glb has loaded: navy above the cheat-line, white
+   * below it, a white line where the civilian one is red, a navy fin, POLICE on the doors - in place of
+   * the built stand-in (a navy egg). The searchlight, the rotor's blur disc and the marksman stay.
+   */
+  private async model(stand: THREE.Object3D[], disc: THREE.Mesh) {
+    const parts = await skylarkParts();
+    if (!parts) return;
+    const body = parts.body.clone();
+    const pos = body.getAttribute('position'), col = body.getAttribute('color');
+    const NAVY = new THREE.Color(0x16233f).convertSRGBToLinear(), WHITE = new THREE.Color(0xf2f2f0).convertSRGBToLinear();
+    for (let i = 0; i < col.count; i++) {
+      const r = col.getX(i), g = col.getY(i), b = col.getZ(i);
+      const y = pos.getY(i);
+      // (the cheat-line and the fin: not the red nav light or the beacon)
+      const red = r > 0.4 && g < 0.15 && ((y > -0.9 && y < 0.0) || pos.getZ(i) < -4.6), white = r > 0.7 && g > 0.7 && b > 0.7;
+      if (red) col.setXYZ(i, WHITE.r, WHITE.g, WHITE.b);
+      else if (white && pos.getY(i) > -0.53) col.setXYZ(i, NAVY.r, NAVY.g, NAVY.b);
+    }
+    // the fin and its end plates were red: navy (the cheat-line test above whitened them)
+    for (let i = 0; i < col.count; i++)
+      if (pos.getZ(i) < -4.6 && col.getX(i) > 0.7 && pos.getY(i) > -0.53) col.setXYZ(i, NAVY.r, NAVY.g, NAVY.b);
+    const m = skylarkModel(parts, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 }), body);
+    for (const o of stand) o.removeFromParent();
+    this.root.add(...m.children);
+    m.rotor.add(disc);
+    disc.position.set(0, 0, 0);
+    this.rotor = m.rotor as unknown as THREE.Mesh;
+    this.tailRotor = m.tail as unknown as THREE.Mesh;
+    // POLICE on the cabin's lower sides
+    for (const o of this.root.children) if (o.userData.policeLabel) o.removeFromParent();
+    const tex = this.labelTex;
+    if (tex)
+      for (const sx of [-1, 1]) {
+        const lab = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.3), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+        lab.position.set(sx * 0.815, -0.33, -0.15);
+        lab.rotation.y = sx * Math.PI / 2;
+        this.root.add(lab);
+      }
+  }
+  private labelTex: THREE.Texture | null = null;
 
   /** ray against the helicopter (a sphere), for the bullets */
   hit(o: THREE.Vector3, d: THREE.Vector3, maxT: number): number | null {
