@@ -52,6 +52,7 @@ SPECS = {
         GRILLE=(0.5, 0.375, 0.15), UPPER=(0.37, 0.612, 0.04), INTAKE=(0.6, 0.39), PLATES=(0.47, 0.62),
         MIRROR=0.4, HANDLES=(0.05, -0.68), BELT=(0.36, -1.05), FIN=-0.78),
     'compact': dict(
+        DRL='bar',
         EXH='single',
         L=4.3, HW=0.89, H=1.46, WB=2.64, R=0.31,
         TOP=[(-2.15, 0.9), (-2.135, 0.98), (-2.1, 1.0), (-2.0, 1.005), (-1.6, 1.0), (-0.6, 0.99), (0.2, 0.975),
@@ -63,6 +64,7 @@ SPECS = {
         GRILLE=(0.46, 0.38, 0.14), UPPER=(0.33, 0.62, 0.035), INTAKE=(0.56, 0.4), PLATES=(0.47, 0.66),
         MIRROR=0.32, HANDLES=(0.0, -0.75), BELT=(0.3, -1.3), FIN=-1.3, TAILGATE=True),
     'suv': dict(
+        DRL='L', SURROUND=True,
         L=4.95, HW=0.99, H=1.78, WB=2.95, R=0.38,
         TOP=[(-2.475, 1.0), (-2.46, 1.08), (-2.43, 1.12), (-2.3, 1.13), (-1.6, 1.14), (-0.6, 1.13), (0.4, 1.12),
              (1.05, 1.115), (1.5, 1.105), (1.95, 1.09), (2.25, 1.07), (2.4, 1.05), (2.455, 1.02), (2.475, 0.97)],
@@ -73,6 +75,7 @@ SPECS = {
         GRILLE=(0.55, 0.47, 0.18), UPPER=(0.42, 0.72, 0.15), INTAKE=(0.66, 0.5), PLATES=(0.6, 0.85),
         MIRROR=0.55, HANDLES=(0.2, -0.7), BELT=(0.95, -1.9), FIN=-1.55, CLAD=True, RAILS=True),
     'gwagon': dict(
+        DRL='C', SURROUND=True,
         L=4.85, HW=0.99, H=1.97, WB=2.89, R=0.39,
         TOP=[(-2.425, 1.12), (-2.415, 1.17), (-2.39, 1.19), (-2.2, 1.2), (-1.0, 1.2), (0.0, 1.2), (0.9, 1.2),
              (1.6, 1.19), (2.2, 1.17), (2.38, 1.15), (2.415, 1.12), (2.425, 1.08)],
@@ -83,6 +86,7 @@ SPECS = {
         GRILLE=(0.52, 0.58, 0.24), UPPER=(0.48, 0.92, 0.17), INTAKE=(0.66, 0.46), PLATES=(0.62, 0.78),
         MIRROR=0.75, HANDLES=(0.35, -0.62), BELT=(0.85, -2.15), FIN=-1.7, CLAD=True, RAILS=True),
     'muscle': dict(
+        DRL=None,
         L=4.92, HW=0.98, H=1.34, WB=2.86, R=0.36,
         TOP=[(-2.46, 0.9), (-2.445, 0.97), (-2.4, 1.0), (-2.1, 1.01), (-1.6, 1.0), (-1.0, 0.975), (-0.3, 0.93),
              (0.6, 0.905), (1.2, 0.87), (1.8, 0.82), (2.2, 0.78), (2.4, 0.75), (2.45, 0.72), (2.46, 0.68)],
@@ -104,6 +108,7 @@ SPECS = {
         GRILLE=(0.6, 0.24, 0.11), UPPER=(0.3, 0.44, 0.035), INTAKE=(0.62, 0.25), PLATES=(0.34, 0.5),
         MIRROR=0.48, HANDLES=(-0.22,), BELT=(0.55, -0.62), FIN=-0.25),
     'coupe': dict(
+        DRL='L',
         L=4.52, HW=0.95, H=1.3, WB=2.45, R=0.34,
         TOP=[(-2.26, 0.88), (-2.245, 0.95), (-2.2, 0.985), (-1.9, 1.0), (-1.5, 0.99), (-0.9, 0.96), (-0.2, 0.93),
              (0.7, 0.905), (1.2, 0.87), (1.7, 0.82), (2.05, 0.77), (2.2, 0.74), (2.25, 0.71), (2.26, 0.67)],
@@ -124,6 +129,7 @@ SPECS = {
         GRILLE=(0.52, 0.38, 0.15), UPPER=(0.38, 0.6, 0.05), INTAKE=(0.62, 0.39), PLATES=(0.47, 0.63),
         MIRROR=0.48, HANDLES=(0.1, -0.75), BELT=(0.44, -1.12), FIN=-1.0, LIVERY=True, LIGHTBAR=True, PUSHBAR=True),
     'pickup': dict(
+        DRL='C', SURROUND=True,
         EXH='single',
         L=5.9, HW=1.015, H=1.95, WB=3.68, R=0.42,
         TOP=[(-2.95, 1.12), (-2.94, 1.17), (-2.9, 1.2), (-2.0, 1.21), (-1.0, 1.22), (-0.45, 1.22), (0.5, 1.22),
@@ -135,6 +141,7 @@ SPECS = {
         GRILLE=(0.62, 0.55, 0.3), UPPER=(0.48, 0.92, 0.17), INTAKE=(0.74, 0.5), PLATES=(0.62, 0.74),
         MIRROR=1.05, HANDLES=(0.62, -0.12), BELT=(1.1, -0.36), FIN=None, CLAD=True, BED=(-0.56, -2.86, 0.84)),
     'van': dict(
+        DRL='bar',
         EXH='single',
         L=5.4, HW=1.025, H=2.35, WB=3.13, R=0.37,
         # a short, near-flat hood ending in a tall square nose (it ran down to a low rounded dome)
@@ -612,6 +619,12 @@ def make_car(cid):
                     w_ * 0.97 * (u * 2 - 1) * ((0.92 + 0.08 * (ya - y_) / h_) if taper else 1.0),
                     ya + 0.013 * (va + (vb - va) * v))
                 end_panel(trimE, bar, 16, 1, col_, True, 0.011 + 0.003 * (va > 0), mirror=False)
+    # the trucks and SUVs wear a bright surround round the lower grille, proud of the bumper
+    if SPECS[CID].get('SURROUND'):
+        CH = (0.62, 0.63, 0.66)
+        for (yb, yh) in ((gy + gh + 0.004, 0.026), (gy - 0.03, 0.026)):
+            end_panel(trimE, lambda u, v, yb=yb, yh=yh: (gw * 1.04 * (u * 2 - 1) * (0.92 + 0.08 * (yb - gy) / gh), yb + yh * v), 24, 1, CH, True, 0.014, mirror=False)
+        end_panel(trimE, lambda u, v: (gw * (0.92 + 0.08 * v) * 0.985 + 0.034 * u, gy - 0.02 + (gh + 0.04) * v), 1, 6, CH, True, 0.014)
     # corner intakes, slanted
     ix, iy = INTAKE
     end_panel(trimE, lambda u, v: (ix + 0.18 * u + 0.03 * v, iy + 0.09 * v - 0.02 * u), 6, 3, BLACK, True, 0.003)
@@ -620,6 +633,23 @@ def make_car(cid):
     lamp = lambda u, v, e=0.0: (hx - e + (hwid + 2 * e) * u, (hy + 0.012 * u - e) + ((hh + 0.03 * u + 2 * e) * v))
     end_panel(trimE, lambda u, v: lamp(u, v, 0.012), 14, 3, GLOSSBLK, True, 0.002)
     end_panel(heads, lambda u, v: lamp(u, v), 14, 3, (1.0, 0.97, 0.9), True, 0.0045)
+    # each model's daytime-running-light signature in the lamp, standing just proud of its lens - the shape
+    # that tells one maker's face from another (every front end shared one plain lamp): a line along the
+    # top, an L round the outer corner, a C bracketing the lamp, or a bar running in to the grille
+    drl = SPECS[CID].get('DRL', 'top')
+    DW = (1.0, 1.0, 1.0)
+    if drl:
+        top = lambda u, v: lamp(u, 0.8 + 0.17 * v)
+        end_panel(heads, top, 14, 1, DW, True, 0.0062)
+        if drl in ('L', 'C'):
+            end_panel(heads, lambda u, v: lamp(0.88 + 0.09 * u, 0.1 + 0.8 * v), 2, 4, DW, True, 0.0062)
+        if drl == 'C':
+            end_panel(heads, lambda u, v: lamp(u * 0.97, 0.04 + 0.15 * v), 14, 1, DW, True, 0.0062)
+        if drl == 'bar':
+            uw_ = UPPER[0]
+            ytb = hy + hh * 0.92
+            end_panel(trimE, lambda u, v: (uw_ * 0.9 + (hx - uw_ * 0.9 + 0.02) * u, ytb - 0.006 + 0.03 * v), 8, 1, GLOSSBLK, True, 0.003)
+            end_panel(heads, lambda u, v: (uw_ * 0.92 + (hx - uw_ * 0.92 + 0.02) * u, ytb + 0.004 + 0.012 * v), 8, 1, DW, True, 0.0062)
     # fog lamps in the intakes
     end_panel(heads, lambda u, v: (ix + 0.06 + 0.08 * u, iy + 0.025 + 0.03 * v), 4, 2, (0.95, 0.95, 0.92), True, 0.006)
     # tail lamps round the rear corners and a light bar between them
