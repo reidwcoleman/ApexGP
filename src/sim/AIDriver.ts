@@ -269,7 +269,8 @@ export class AIDriver {
     if (this.startTimer === 0 && car.vx > 3) this.startTimer = 15;
     this.startTimer += dt;
     if (this.startTimer < this.reaction) {
-      inp.throttle = 0.55;
+      // (still holding the revs up until the reaction lands: no dip before the launch)
+      inp.throttle = 0.82;
       inp.brake = 0;
       inp.hold = true;
       return false;

@@ -844,6 +844,15 @@ export class Race {
         } else if (c.ai) {
           const aiRacing = this.phase === 'racing' || this.phase === 'finished';
           const reset = c.ai.update(h, c.car, this.track, this.profile, aiRacing, this.neighbours, c.id);
+          // on the grid with the lights coming on, every driver holds the revs up on the clutch (~10,000
+          // rpm: the scream before the lights go out), each at their own level, the right foot never
+          // quite still — not twenty cars idling
+          if (this.phase === 'lights' && !aiRacing) {
+            const lt = this.raceTime + this.lightsTimer;
+            const own = 0.7 + 0.18 * ((c.id * 0.6180339) % 1);
+            const foot = 0.05 * Math.sin(lt * (2.1 + (c.id % 5) * 0.37) + c.id * 1.7) + 0.03 * Math.sin(lt * (5.3 + (c.id % 3)) + c.id);
+            c.ai.input.throttle = Math.min(1, Math.max(0, (own + foot) * Math.min(1, this.lightsTimer * 1.5)));
+          }
           if (reset && !c.retired) this.resetCar(c);
           c.car.drsOpen = inZone && this.inRange(c.lapDist, zone!.start + 10, zone!.end - 60);
           c.car.step(h, c.ai.input, this.track, inZone);
