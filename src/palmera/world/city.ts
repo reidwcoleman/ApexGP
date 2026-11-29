@@ -864,6 +864,70 @@ function balusterMaterial(): THREE.MeshStandardMaterial {
   return m;
 }
 
+/**
+ * The dry beach at a larger scale than its scanned texture: broad paler and darker drifts, wind ripples
+ * combed across the untouched sand, and trampled stretches pocked with footprints where people walk -
+ * it read as one even cream sheet. Ripples and pocks are bent into the normal and fade out before
+ * they're smaller than a pixel.
+ */
+function sandDetail<M extends THREE.MeshStandardMaterial>(m: M): M {
+  const prev = m.onBeforeCompile;
+  const prevKey = m.customProgramCacheKey.bind(m);
+  m.onBeforeCompile = (sh, r) => {
+    prev.call(m, sh, r);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSandW;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  vSandW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vSandW;
+float sdTram = 0.0;
+float sdH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float sdN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(sdH(i), sdH(i + vec2(1.0, 0.0)), f.x), mix(sdH(i + vec2(0.0, 1.0)), sdH(i + vec2(1.0, 1.0)), f.x), f.y); }`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  vec2 sp = vSandW.xz;
+  float mac = sdN(sp * 0.04) * 0.6 + sdN(sp * 0.17) * 0.4;
+  diffuseColor.rgb *= 0.86 + 0.28 * mac;
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.03, 0.99, 0.94), sdN(sp * 0.023 + 5.0));
+  sdTram = smoothstep(0.48, 0.7, sdN(sp * 0.07 + 3.1));
+  // churned sand is a little darker (its own little shadows)
+  diffuseColor.rgb *= 1.0 - 0.08 * sdTram;
+}`,
+      )
+      .replace(
+        // after every normal map (the detail layer rebuilds the normal from scratch), before the lights
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+{
+  vec2 sp = vSandW.xz;
+  // wind ripples: a 22 cm swell, warped, ~6 mm high
+  vec2 dir = normalize(vec2(0.8, 0.6));
+  float ph = dot(sp, dir) * 28.56 + sdN(sp * 0.35) * 5.0 + sdN(sp * 1.1) * 1.2;
+  float rf = 1.0 - smoothstep(0.2, 0.6, fwidth(ph) / 6.2832);
+  vec2 g = cos(ph) * dir * 0.28 * rf * (1.0 - sdTram) * (0.55 + 0.45 * sdN(sp * 0.5));
+  // footprints: a dimple in most 38 cm cells of the trampled stretches
+  vec2 cp = sp / 0.38;
+  vec2 ci = floor(cp);
+  vec2 cf = fract(cp) - 0.5 - (vec2(sdH(ci), sdH(ci + 7.3)) - 0.5) * 0.5;
+  float d = length(cf);
+  float pf = 1.0 - smoothstep(0.15, 0.5, fwidth(cp.x));
+  float pk = sdTram * pf * step(0.3, sdH(ci + 2.1));
+  if (d < 0.32) g += (cf / max(d, 1e-3)) * sin(d / 0.32 * 3.1416) * 0.3 * pk;
+  normal = normalize(normal + (viewMatrix * vec4(-g.x, 0.0, -g.y, 0.0)).xyz);
+}`,
+      );
+  };
+  m.customProgramCacheKey = () => prevKey() + '|sand2';
+  return m;
+}
+
 function swayMaterial(base: THREE.MeshStandardMaterial, height: number): THREE.MeshStandardMaterial {
   base.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = cityUniforms.uTime;
@@ -1273,7 +1337,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
           }
       }
     }
-    this.add(b.geo(), D(new THREE.MeshStandardMaterial({ map: sand, roughness: 1 }), 'coast_sand_01', { scale: 3, albedo: 0.9, normal: 1.0, rough: [0.8, 1] }));
+    this.add(b.geo(), sandDetail(D(new THREE.MeshStandardMaterial({ map: sand, roughness: 1 }), 'coast_sand_01', { scale: 3, albedo: 0.9, normal: 1.0, rough: [0.8, 1] })));
     // the beach road's edge: a low concrete kerb along the sand (gaps for the beach paths), and sand
     // blown off the beach lying across the outer lane in drifts and fingers. The sand used to meet the
     // asphalt along a ruled line
