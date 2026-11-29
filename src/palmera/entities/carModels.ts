@@ -545,11 +545,16 @@ uniform float uSkyHz;`)
     clearcoatRadiance = mix(clearcoatRadiance, hzCol * 0.32, band * 0.75);
     clearcoatRadiance = mix(clearcoatRadiance, hzCol * 0.05, below);
     radiance = mix(radiance, radiance * 0.45, below * 0.8);
+    // the panels that face the ground - the sills' undersides, under the bumpers - see only the shaded
+    // street under the car itself, whatever the capture holds (a sports car's sills glowed teal)
+    float under = smoothstep(-0.12, -0.55, normalize(vBodyN).y);
+    clearcoatRadiance *= 1.0 - 0.9 * under;
+    radiance *= 1.0 - 0.85 * under;
   }
 #endif`,
       );
   };
-  m.customProgramCacheKey = () => 'palmera-paint-grime-v6';
+  m.customProgramCacheKey = () => 'palmera-paint-grime-v7';
 }
 
 /**
