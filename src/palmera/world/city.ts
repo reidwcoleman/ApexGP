@@ -1840,9 +1840,18 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
       }
       if (!b.roof && b.style !== 2) {
         // cornice slab and a parapet round the roof
-        put(trim, b.x, top - 0.25, b.z, b.w + 0.5, 0.42, b.d + 0.5, light);
+        // (a slimmer band than it was - 0.42 m deep standing 0.25 m proud - and the parapet over it in the
+        // building's own colour under a thin coping: a white parapet on every roof read as a lid)
+        put(trim, b.x, top - 0.2, b.z, b.w + 0.26, 0.28, b.d + 0.26, light);
         const t = 0.25, ph = crown === 0 ? 5.5 : b.style === 0 ? 1.4 : 1.0;
-        const pc = crown === 0 ? screenCol : light;
+        const pc = crown === 0 ? screenCol : base.clone().lerp(white, 0.1);
+        if (crown !== 0) {
+          const cy = top + ph + 0.035, ct = t + 0.08;
+          put(trim, b.x, cy, b.z - b.d / 2 + t / 2, b.w + 0.08, 0.07, ct, light);
+          put(trim, b.x, cy, b.z + b.d / 2 - t / 2, b.w + 0.08, 0.07, ct, light);
+          put(trim, b.x - b.w / 2 + t / 2, cy, b.z, ct, 0.07, b.d - 2 * t, light);
+          put(trim, b.x + b.w / 2 - t / 2, cy, b.z, ct, 0.07, b.d - 2 * t, light);
+        }
         if (crown === 0) {
           // the screen's top edge lit at night (a thin frame just proud of the wall)
           const y = top + ph + 0.06;
