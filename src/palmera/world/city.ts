@@ -983,6 +983,8 @@ function sandDetail<M extends THREE.MeshStandardMaterial>(m: M): M {
         `#include <common>
 varying vec3 vSandW;
 float sdTram = 0.0;
+float sdWet = 0.0;
+float sdFilm = 0.0;
 float sdH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float sdN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(sdH(i), sdH(i + vec2(1.0, 0.0)), f.x), mix(sdH(i + vec2(0.0, 1.0)), sdH(i + vec2(1.0, 1.0)), f.x), f.y); }`,
@@ -998,7 +1000,23 @@ float sdN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   sdTram = smoothstep(0.4, 0.6, sdN(sp * 0.07 + 3.1));
   // churned sand is a little darker (its own little shadows)
   diffuseColor.rgb *= 1.0 - 0.08 * sdTram;
+  // the swash zone: the last ~10 m down to the sea (at y = ${WATER_Y}) is wet - darker, greyer, packed
+  // smooth - with a wandering upper edge, a glossy film where the last wave ran back, and a broken line
+  // of washed-up weed and shell at the high-water mark. Dry sand ran bright right into the water.
+  float wy = vSandW.y - (${WATER_Y.toFixed(2)});
+  float edge = 0.38 + (sdN(sp * 0.09) - 0.5) * 0.12 + (sdN(sp * 0.6) - 0.5) * 0.03;
+  sdWet = smoothstep(edge + 0.04, edge - 0.06, wy) * step(-0.6, wy);
+  sdFilm = smoothstep(0.12 + (sdN(sp * 0.25 + 7.0) - 0.5) * 0.08, 0.02, wy) * step(-0.6, wy);
+  vec3 wetC = diffuseColor.rgb * vec3(0.4, 0.38, 0.35);
+  diffuseColor.rgb = mix(diffuseColor.rgb, wetC, sdWet);
+  float wrack = smoothstep(0.035, 0.0, abs(wy - edge - 0.05)) * step(0.45, sdN(sp * 0.8 + 2.0)) * (0.6 + 0.4 * sdN(sp * 6.0));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.11, 0.07), wrack * 0.7);
+  sdTram *= 1.0 - sdWet;
 }`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, mix(0.5, 0.2, sdFilm), max(sdWet, sdFilm));',
       )
       .replace(
         // after every normal map (the detail layer rebuilds the normal from scratch), before the lights
@@ -1012,7 +1030,7 @@ float sdN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   // (only where each swell spans several pixels: thinner than that, they beat into a diagonal grid)
   // (gone by ~12 px a swell: from 6 px down they still aliased into a diagonal brick pattern mid-distance)
   float rf = 1.0 - smoothstep(0.03, 0.08, fwidth(ph) / 6.2832);
-  vec2 g = cos(ph) * dir * 0.28 * rf * (1.0 - sdTram) * (0.55 + 0.45 * sdN(sp * 0.5));
+  vec2 g = cos(ph) * dir * 0.28 * rf * (1.0 - sdTram) * (0.55 + 0.45 * sdN(sp * 0.5)) * (1.0 - 0.85 * sdWet);
   // footprints: a dimple in most 38 cm cells of the trampled stretches
   vec2 cp = sp / 0.38;
   vec2 ci = floor(cp);
@@ -1029,7 +1047,7 @@ float sdN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
 }`,
       );
   };
-  m.customProgramCacheKey = () => prevKey() + '|sand6';
+  m.customProgramCacheKey = () => prevKey() + '|sand8';
   return m;
 }
 
