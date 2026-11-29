@@ -4,7 +4,7 @@
 // curb, a white picket fence along some fronts and an AC unit on the side wall. Merged per band
 // along z so each band frustum-culls; nothing collides (all low or slim).
 import * as THREE from 'three';
-import { box, merge } from '../core/geo';
+import { box, merge, prep } from '../core/geo';
 import { groundBase, type CityMap } from './map';
 import { glowTexture } from './textures';
 import { propGeometry } from './furniture';
@@ -19,7 +19,11 @@ export function buildHouseFronts(scene: THREE.Scene, map: CityMap) {
   const cells = new Map<string, { x: number; z: number; list: THREE.BufferGeometry[]; pickets: number[]; slabs: number[]; lamps: THREE.BufferGeometry[]; pools: number[]; washes: number[] }>();
   // each house's wall height, from its building (the houses list only has the footprint)
   const wallH = new Map<string, number>();
-  for (const b of map.buildings) if (b.style === 2 && b.y0 === 0) wallH.set(Math.round(b.x * 10) + ',' + Math.round(b.z * 10), b.h);
+  const roofC = new Map<string, number>();
+  for (const b of map.buildings) if (b.style === 2 && b.y0 === 0) {
+    wallH.set(Math.round(b.x * 10) + ',' + Math.round(b.z * 10), b.h);
+    roofC.set(Math.round(b.x * 10) + ',' + Math.round(b.z * 10), b.roofColor);
+  }
   for (const h of map.houses) {
     const cx = Math.floor(h.x / CELL), cz = Math.floor(h.z / CELL), key = cx + ',' + cz;
     let cell = cells.get(key);
@@ -87,10 +91,54 @@ export function buildHouseFronts(scene: THREE.Scene, map: CityMap) {
       // the wash of light on the wall round it, facing out from the front
       cell.washes.push(x - h.nx * 0.07, y0 + 1.85, z - h.nz * 0.07, Math.atan2(h.nx, h.nz));
     }
-    // a porch canopy on two posts
+    // a geometry made in house space (x along the street, y up, z out from the front wall) put in place;
+    // where that frame is mirrored its triangles are rewound so they still face out
+    const inPlace = (g: THREE.BufferGeometry) => {
+      const m = new THREE.Matrix4().set(h.ax, 0, h.nx, h.x, 0, 1, 0, y0, h.az, 0, h.nz, h.z, 0, 0, 0, 1);
+      g.applyMatrix4(m);
+      if (m.determinant() < 0) {
+        for (const name of ['position', 'normal', 'color']) {
+          const at = g.getAttribute(name) as THREE.BufferAttribute;
+          for (let t = 0; t < at.count; t += 3) {
+            const a1 = [at.getX(t + 1), at.getY(t + 1), at.getZ(t + 1)];
+            at.setXYZ(t + 1, at.getX(t + 2), at.getY(t + 2), at.getZ(t + 2));
+            at.setXYZ(t + 2, a1[0], a1[1], a1[2]);
+          }
+        }
+      }
+      return g;
+    };
+    // a concrete foundation band along the front wall: the walls stood straight on the lawn
+    hb(0, 0.12, front + 0.025, 2 * h.hw + 0.05, 0.36, 0.05, 0xb3ada2);
+    // a porch on two posts under its own little gabled roof: two pitched shingle planes overhanging the
+    // posts, a white pediment facing the street and a fascia board (it was a flat white slab, and from the
+    // street only its thin edge showed - two posts and a beam)
     if (rnd() < 0.5) {
-      hb(doorAl, 2.62, front + 0.85, 1.6, 0.14, 1.8, 0xf4f1ea);
-      for (const s of [-1, 1]) hb(doorAl + s * 0.62, 1.3, front + 1.65, 0.12, 2.6, 0.12, 0xf4f1ea);
+      // in the house's own roof colour (a touch darker: the main roof's shader weathers and shades it)
+      const rk = roofC.get(Math.round(h.x * 10) + ',' + Math.round(h.z * 10));
+      const shingle = rk !== undefined ? new THREE.Color(rk).multiplyScalar(0.85).getHex() : [0x5d5f63, 0x6e5446, 0x4f5a62][Math.floor(rnd() * 3)];
+      const eave = 2.62, ridge = 3.08, half = 1.02, deep = 1.95;
+      const ang = Math.atan2(ridge - eave, half), slope = Math.hypot(half, ridge - eave) + 0.06;
+      for (const sd of [-1, 1]) {
+        const g = box(slope, 0.06, deep, 0, 0, 0, shingle);
+        g.rotateZ(-sd * ang);
+        g.translate(doorAl + sd * half / 2, (eave + ridge) / 2 + 0.03, front + deep / 2);
+        out.push(inPlace(g));
+      }
+      // the pediment: a triangle of trim boards under the roof's front edge, both faces
+      {
+        const tri = new THREE.BufferGeometry();
+        const zf = front + deep - 0.04;
+        const A = [doorAl - half + 0.05, eave, zf], B = [doorAl + half - 0.05, eave, zf], C = [doorAl, ridge - 0.02, zf];
+        tri.setAttribute('position', new THREE.Float32BufferAttribute([...A, ...B, ...C, ...A, ...C, ...B], 3));
+        tri.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, -1, 0, 0, -1], 3));
+        out.push(inPlace(prep(tri, 0xf4f1ea)));
+      }
+      hb(doorAl, eave - 0.06, front + deep - 0.03, 2 * half, 0.14, 0.05, 0xf4f1ea);
+      hb(doorAl, eave - 0.06, front + 0.95, 0.05, 0.12, deep - 0.1, 0xf4f1ea);
+      for (const s of [-1, 1]) hb(doorAl + s * 0.72, 1.28, front + 1.75, 0.13, 2.56, 0.13, 0xf4f1ea);
+      // and a soffit under it, so from the step the porch has a ceiling
+      hb(doorAl, eave - 0.13, front + deep / 2, 2 * half - 0.1, 0.02, deep - 0.1, 0xe9e5dc);
     }
     // a paved path to the sidewalk
     hb(doorAl, 0.025, front + (setback + 1.4) / 2, 1.2, 0.05, setback - 1.4, 0xd8d2c6, true);
