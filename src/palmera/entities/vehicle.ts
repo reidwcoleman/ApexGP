@@ -142,6 +142,11 @@ export class Vehicle {
   sirenRed: THREE.Mesh | null = null;
   sirenBlue: THREE.Mesh | null = null;
   beam: THREE.Mesh | null = null;
+  rearGlow: THREE.Mesh | null = null;
+  /** brake lights on this frame */
+  get brakeLit(): boolean {
+    return !!this.lights?.brake.visible;
+  }
   smokeT = 0;
   stuckT = 0;
   age = 0;

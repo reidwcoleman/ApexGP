@@ -44,6 +44,7 @@ import { Garages } from './garage';
 import { Properties } from './properties';
 import { Delivery } from './delivery';
 import { LocalReflection } from './localrefl';
+import { brakeGlowMat, rearGlowGeo, setRearGlow, tailGlowMat } from './rearglow';
 import { Fishing } from './fishing';
 import { CashVan } from './cashvan';
 import { Flamingos } from './flamingos';
@@ -1020,6 +1021,18 @@ export class Game {
         v.root.add(v.beam);
       }
       if (v.beam) v.beam.visible = beamOn;
+      // and the tail lights' red on the road behind, brighter under braking
+      if (beamOn && !v.rearGlow) {
+        v.rearGlow = new THREE.Mesh(rearGlowGeo, tailGlowMat);
+        v.rearGlow.scale.set(v.spec.wid + 1.6, 1, 4.2);
+        v.rearGlow.position.set(0, 0.07, -v.spec.len / 2 - 2.0);
+        v.rearGlow.renderOrder = 3;
+        v.root.add(v.rearGlow);
+      }
+      if (v.rearGlow) {
+        v.rearGlow.visible = beamOn && d < 110;
+        v.rearGlow.material = v.brakeLit ? brakeGlowMat : tailGlowMat;
+      }
     }
     collideVehicles(this.vehicles, this.events);
     {
@@ -1027,6 +1040,7 @@ export class Game {
       this.beamMat.color.setRGB(k, k * 0.95, k * 0.82);
     }
     setCarNight(night);
+    setRearGlow(night);
     // the local capture is already lit like the scene, so it goes in at its own brightness
     if (this.localRefl.ready) setCarEnv(this.localRefl.rt.texture, 1, true);
     else setCarEnv(this.sky.refl, this.scene.environmentIntensity);
