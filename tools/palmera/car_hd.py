@@ -663,12 +663,17 @@ def make_car(cid):
 
     bodyO = body.make('bodyloft')
     K.parts.append(bodyO)
-    # mirrors: a painted cap on a black arm at the front of each door
+    # mirrors: an aero housing - a rounded painted nose narrowing forward, the full flat back carrying the
+    # dark glass - on a black arm from a sail mount at the window's front corner (a squat round cap on a
+    # stick read as a ball stuck to the door)
     zm = MIRROR
     for s in (-1, 1):
-        xm = half_w(zm) * 0.86 + 0.13
-        K.soft((0.2, 0.12, 0.1), (s * xm, ytop(zm) + 0.12, zm - 0.02), PAINT, bev=0.4, lv=2, taper=(0.85, 0.9))
-        K.box((0.12, 0.03, 0.06), (s * (xm - 0.1), ytop(zm) + 0.08, zm), BLACK, bevel=0.01)
+        xm = half_w(zm) * 0.86 + 0.14
+        ym = ytop(zm) + 0.13
+        K.soft((0.23, 0.13, 0.11), (s * xm, ym, zm - 0.02), PAINT, bev=0.3, lv=2, front=(0.82, 0.78))
+        K.box((0.2, 0.104, 0.008), (s * xm, ym, zm - 0.02 - 0.056), (0.07, 0.075, 0.08), bevel=0.004)
+        K.box((0.13, 0.04, 0.075), (s * (xm - 0.11), ym - 0.035, zm - 0.01), BLACK, bevel=0.012)
+        K.box((0.022, 0.075, 0.12), (s * (half_w(zm) * 0.86 + 0.01), ytop(zm) + 0.055, zm + 0.015), BLACK, bevel=0.008)
     # a shark-fin aerial
     if FIN is not None:
         K.soft((0.06, 0.06, 0.2), (0, ycen(FIN) + 0.03, FIN), PAINT, bev=0.45, lv=2, taper=(0.4, 0.3))
