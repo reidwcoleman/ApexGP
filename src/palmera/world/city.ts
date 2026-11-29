@@ -604,7 +604,18 @@ if (bn.y > 0.5) {
     bFrame = max(bFrame, max(transom, max(jamb, bar)) * aa);
   }
   float sill = (1.0 - inside) * inCols * step(d.x, hw.x + 0.03) * step(f.y, 0.5 - hw.y) * step(0.5 - hw.y - 0.035, f.y) * step(0.5, bStyle) * (shop ? 0.0 : 1.0);
-  wmask = inside * (1.0 - bFrame);
+  // flats and hotels: the window set back in the wall - an 11 cm reveal of wall inside the opening, the
+  // frame at its inner edge (the glass sat flush with the face, a sticker on the stucco)
+  float rvB = 0.0, rvTop = 0.0, rvBot = 0.0;
+  if (!shop && (bStyle > 0.5 && bStyle < 1.5 || bStyle > 2.5)) {
+    float ex = (hw.x - d.x) * cell.x, ey = (hw.y - d.y) * cell.y;
+    float rvA = 1.0 - smoothstep(0.012, 0.03, fwidth(u));
+    rvB = inside * step(min(ex, ey), 0.11) * rvA;
+    rvTop = rvB * step(0.5, f.y) * step(ey, ex);
+    rvBot = rvB * step(f.y, 0.5) * step(ey, ex);
+    bFrame = mix(bFrame, inside * (1.0 - rvB) * step(min(ex, ey), 0.11 + fw), rvA);
+  }
+  wmask = inside * (1.0 - bFrame) * (1.0 - rvB);
   float r = bhash(vec3(id, face * 7.0 + vStyle.y * 91.0));
   // by the hour: offices emptying through the evening, homes busiest after dinner and dark by the small
   // hours, shops shut by late evening (a fixed 35-42% left every office tower blazing at 2 am)
@@ -664,6 +675,8 @@ if (bn.y > 0.5) {
   // the opening's reveal: a shadow along the top and one side of each window
   float reveal = inside * (smoothstep(hw.y - 0.07, hw.y, f.y - 0.5) * 0.5 + smoothstep(hw.x - 0.05, hw.x, f.x - 0.5) * 0.3);
   diffuseColor.rgb *= 1.0 - reveal * (1.0 - wmask * 0.6);
+  // the reveal in shade: darkest under the lintel, the jambs, the sill-side lightest
+  diffuseColor.rgb *= 1.0 - rvB * (rvTop > 0.5 ? 0.5 : rvBot > 0.5 ? 0.12 : 0.3);
   if (bStyle > 0.5 && bStyle < 1.5) {
     float band = step(fract(vv), 0.09) * step(0.0, vv) * (shop ? 0.0 : 1.0);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.95, 0.9), band * (1.0 - wmask));
@@ -839,7 +852,7 @@ metalnessFactor = mix(metalnessFactor, bStyle < 0.5 ? 0.8 : 0.0, bFrame);`,
 }`,
       );
   };
-  mat.customProgramCacheKey = () => 'palmera-building-v31';
+  mat.customProgramCacheKey = () => 'palmera-building-v32';
   return mat;
 }
 
