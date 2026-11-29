@@ -434,8 +434,8 @@ float tsRub = 0.0;       // rubber on the line (it sheds water: a smoother sheen
         float inP = 1.0 - smoothstep(-px, px, e);
         // (the sealant is poured by hand: a band that wanders a few cm off the saw cut, thick in places and
         // worn thin in others — a ruled, even outline read as a decal box laid on the road)
-        float eW = e + (m3.b - 0.5) * 0.05 + (m24.g - 0.5) * 0.03;
-        float seam = (1.0 - smoothstep(0.02 + 0.025 * m3.g, 0.02 + 0.025 * m3.g + px * 1.5, abs(eW - 0.03))) * (1.0 - smoothstep(0.02, 0.07, px));
+        float eW = e + (m3.b - 0.5) * 0.05 + (m24.a - 0.5) * 0.03;
+        float seam = (1.0 - smoothstep(0.02 + 0.025 * m3.r, 0.02 + 0.025 * m3.r + px * 1.5, abs(eW - 0.03))) * (1.0 - smoothstep(0.02, 0.07, px));
         seam *= 0.35 + 0.65 * smoothstep(0.3, 0.7, m24.b);
         float newer = step(0.45, h3);
         col *= 1.0 + inP * mix(0.08, -0.11, newer) * (0.85 + 0.3 * m3.b);
@@ -443,6 +443,96 @@ float tsRub = 0.0;       // rubber on the line (it sheds water: a smoother sheen
         tsDetail *= 1.0 + inP * mix(0.25, -0.3, newer);
         col = mix(col, vec3(0.03, 0.03, 0.032), seam * 0.6);
         rough = mix(rough, 0.36, seam * 0.6);
+      }
+    }
+    // ---- a season of racing on it (2026-11-28, "the road doesn't look right, it's too clean"): the
+    // onboards show a surface of many ages and accidents, not one even grey from verge to verge
+    if (zone < 0.5) {
+      // weathering: the binder oxidised pale in places, darkened by oil and standing water in others —
+      // irregular blotches metres across
+      float wb = m24.a * 0.6 + mN2.b * 0.55 + (m3.r - 0.5) * 0.25;   // (.g is the crack map: not for blotches)
+      col *= 1.0 + 0.28 * smoothstep(0.58, 0.85, wb) - 0.22 * (1.0 - smoothstep(0.18, 0.45, wb));
+      // resurfaced stretches: relaid newer (darker, finer) or left older (paler, open), now and then only
+      // one half of the road, with a sealed joint round them
+      {
+        const float rL = 170.0;
+        float rc = floor(sv / rL);
+        float r1 = tsHash(vec2(rc, 41.7)), r2 = tsHash(vec2(rc, 13.9)), r3 = tsHash(vec2(rc, 77.1));
+        if (r1 < 0.6) {
+          float len = 40.0 + 110.0 * r2;
+          float s0 = rc * rL + r3 * (rL - len);
+          float side = r2 < 0.35 ? -1.0 : r2 > 0.7 ? 1.0 : 0.0;
+          float jo = (tsHash(vec2(rc, 5.5)) - 0.5) * 2.0;
+          float eS = max(s0 - sv, sv - s0 - len);
+          float eL = side == 0.0 ? -1.0 : jo - side * lat;
+          float e = max(eS, eL);
+          float inR = 1.0 - smoothstep(-px, px, e);
+          float newer = step(0.5, r3);
+          col *= 1.0 + inR * mix(0.24, -0.25, newer);
+          rough += inR * mix(0.05, -0.05, newer);
+          tsDetail *= 1.0 + inR * mix(0.2, -0.25, newer);
+          float jw = 0.03 + 0.03 * m3.r;
+          float seamR = (1.0 - smoothstep(jw, jw + px * 1.5, abs(e))) * (1.0 - smoothstep(0.02, 0.08, px));
+          col = mix(col, vec3(0.028, 0.028, 0.03), seamR * (0.4 + 0.3 * m24.b));
+          rough = mix(rough, 0.38, seamR * 0.5);
+        }
+      }
+      // oil and coolant drops: dark, glossy spots, densest where cars brake
+      {
+        vec2 oi = floor(vec2(sv / 5.0, lat / 2.5));
+        float oh = tsHash(oi + vec2(3.7, 9.1));
+        if (oh < 0.1 + 0.3 * vA0.z) {
+          vec2 ctr = (oi + vec2(0.2 + 0.6 * tsHash(oi + 1.3), 0.2 + 0.6 * tsHash(oi + 7.7))) * vec2(5.0, 2.5);
+          // (drips from a moving car: drawn out along the road, a few small, the odd bigger pool)
+          float hz = tsHash(oi + 4.4);
+          float rad = 0.08 + 0.18 * hz + 0.5 * hz * hz * hz;
+          float stretch = mix(0.3, 0.9, tsHash(oi + 2.9));
+          float rr = length((vec2(sv, lat) - ctr) * vec2(stretch, 1.4)) / rad + (m3.b - 0.5) * 0.9 + (mN.b - 0.5) * 0.5 + (texture2D(uMacro, vTrk * 1.7).r - 0.5) * 0.6;
+          float spot = 1.0 - smoothstep(0.6, 1.0, rr);
+          col = mix(col, col * 0.5, spot * 0.75);
+          // (a satin film, not a mirror: glossier ones flared white in the low sun down a straight)
+          rough = mix(rough, 0.46, spot * 0.5);
+          tsDetail *= 1.0 - spot * 0.4;
+        }
+      }
+      // cement dust thrown on a spill and swept: pale, ragged patches a few metres across
+      {
+        const float cL = 150.0;
+        float ci = floor(sv / cL);
+        float ch = tsHash(vec2(ci, 61.3));
+        if (ch < 0.55) {
+          float cs = ci * cL + 20.0 + tsHash(vec2(ci, 2.2)) * (cL - 40.0);
+          float cl = (tsHash(vec2(ci, 8.8)) - 0.5) * 1.4 * hw;
+          vec4 mC = texture2D(uMacro, vTrk * (1.0 / 1.3) + vec2(0.61, 0.13));
+          float rr = length(vec2((sv - cs) / (3.0 + 5.0 * ch), (lat - cl) / 1.9)) + (m3.b - 0.5) * 1.1 + (mN.b - 0.5) * 0.7 + (mC.r - 0.5) * 0.6;
+          // (swept with a broom afterwards: streaky, thick in places and down to a grey film in others)
+          float cem = (1.0 - smoothstep(0.45, 1.0, rr)) * (0.25 + 0.75 * smoothstep(0.3, 0.7, mC.b * 0.7 + m3.r * 0.5));
+          col = mix(col, vec3(0.2, 0.197, 0.188), cem * 0.7);
+          rough = mix(rough, 0.9, cem * 0.6);
+          tsDetail *= 1.0 - cem * 0.4;
+        }
+      }
+      // slides: a car stepping out through a corner draws two arcs a few degrees off the road's line
+      float cornerK = smoothstep(0.15, 0.6, abs(vA2.w));
+      if (cornerK > 0.01) {
+        float sl = 0.0;
+        for (int k = 0; k < 2; k++) {
+          float fk = float(k);
+          float L = 23.0 + fk * 17.0;
+          float cid = floor(sv / L);
+          float h1 = tsHash(vec2(cid, 91.0 + fk)), h2 = tsHash(vec2(cid, 37.0 + fk)), h3 = tsHash(vec2(cid, 53.0 + fk));
+          if (h3 < 0.45) continue;
+          float f = fract(sv / L);
+          float off = (h1 - 0.5) * 1.5 * hw + (f - 0.5) * L * (h2 - 0.5) * 0.22;
+          float x = lat - off;
+          float tr = min(abs(x - 0.8), abs(x + 0.8));
+          float w = 0.17 + px * 0.5;
+          float m = 1.0 - smoothstep(w * 0.2, w, tr);
+          sl = max(sl, m * smoothstep(0.0, 0.25, f) * (1.0 - smoothstep(0.6, 1.0, f)) * (0.35 + 0.5 * h3));
+        }
+        sl *= cornerK * mix(0.55, 1.0, uRaceRubber) * smoothstep(0.25, 0.6, m24.b + 0.15);
+        col = mix(col, vec3(0.014, 0.014, 0.015), sl * 0.55);
+        rough = mix(rough, 0.62, sl * 0.4);
       }
     }
     // metre-scale relief between the grain and the long undulations: breaks the sun's glare into streaks
@@ -490,8 +580,10 @@ float tsRub = 0.0;       // rubber on the line (it sheds water: a smoother sheen
     tsSpecOcc = mix(tsSpecOcc, 0.8, rub * 0.55);
     // off the line the surface sees no rubber: dust and fines settle, a lighter, greyer road
     if (zone < 0.5) {
-      float offLine = smoothstep(2.6, 5.0, abs(d)) * (0.55 + 0.45 * m24.b);
-      col = mix(col, col * 1.2 + vec3(0.0035, 0.0034, 0.003), offLine * 0.5);
+      // (2026-11-28: a stronger step — on the onboards the swept, rubbered line and the dusty grey either
+      // side of it are the road's clearest feature; here it read as one even surface)
+      float offLine = smoothstep(2.2, 4.4, abs(d)) * (0.55 + 0.45 * m24.b);
+      col = mix(col, col * 1.32 + vec3(0.005, 0.0048, 0.0042), offLine * 0.7);
       rough = mix(rough, rough + 0.05, offLine);
       // (unswept: the chips stand proud and open, a coarser grain)
       tsDetail *= 1.0 + 0.15 * offLine;
@@ -532,7 +624,7 @@ float tsRub = 0.0;       // rubber on the line (it sheds water: a smoother sheen
         float h3 = tsHash(vec2(cid + 7.7, fk * 9.0 + 3.0));
         // (only some cars lock up, and not every lap: most cells carry no mark at all)
         float h4 = tsHash(vec2(cid + 1.3, fk * 3.0 + 11.0));
-        if (h4 < 0.55) continue;
+        if (h4 < 0.3) continue;
         float f = fract(sv / L);
         float len = 0.35 + 0.6 * h2;
         float st = h3 * (1.0 - len);
@@ -549,7 +641,7 @@ float tsRub = 0.0;       // rubber on the line (it sheds water: a smoother sheen
       }
       float brk = smoothstep(0.2, 0.6, texture2D(uMacro, vec2(lat * 0.4, sv * 0.05)).b);
       sk *= skAmt * brk;
-      col = mix(col, vec3(0.012, 0.012, 0.013), sk * 0.6);
+      col = mix(col, vec3(0.012, 0.012, 0.013), sk * 0.7);
       rough = mix(rough, 0.66, sk * 0.5);
       tsDetail *= 1.0 - sk * 0.5;
     }
@@ -1109,7 +1201,7 @@ export function asphaltMaterial(t: GroundTextures, opts: AsphaltOptions = {}): T
     roughness: 1,
     metalness: 0,
   });
-  patchGround(m, 'apex-ts-asphalt-23', t, ASPHALT_FRAG, (sh) => {
+  patchGround(m, 'apex-ts-asphalt-30', t, ASPHALT_FRAG, (sh) => {
     sh.uniforms.uAsph = { value: t.asphalt };
     // the aggregate's anisotropic filtering ratio (what the driver grants: 16 on desktop GPUs)
     sh.uniforms.uAniso = { value: Math.max(1, t.asphalt.anisotropy) };
