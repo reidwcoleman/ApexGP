@@ -2019,10 +2019,24 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
         if (g.getAttribute('uv')) g.deleteAttribute('uv');
         return g.index ? g.toNonIndexed() : g;
       };
-      const lip = new THREE.LatheGeometry([new THREE.Vector2(0.8, 0), new THREE.Vector2(0.97, 0), new THREE.Vector2(0.97, 0.31), new THREE.Vector2(0.94, 0.36), new THREE.Vector2(0.83, 0.36), new THREE.Vector2(0.8, 0.31), new THREE.Vector2(0.8, 0)], 22);
-      const soil = new THREE.CircleGeometry(0.81, 22).rotateX(-Math.PI / 2).translate(0, 0.27, 0);
-      const ring = mergeGeometries([paint(lip, 0xd9d1c2), paint(soil, 0x3b2b1d)])!;
-      ring.computeVertexNormals();
+      // the cast concrete ring: smooth all the way round (48 sides) with crisp edges between its faces
+      // and rounded arrises on top - each band lathed on its own so the shading creases where the
+      // profile turns. It used to be 22 flat facets, shaded flat, plainly a polygon up close
+      const SEG = 48;
+      const arc = (cx: number, cy: number, r: number, a0: number, a1: number, n = 4) =>
+        Array.from({ length: n + 1 }, (_, i) => {
+          const t = a0 + ((a1 - a0) * i) / n;
+          return new THREE.Vector2(cx + Math.cos(t) * r, cy + Math.sin(t) * r);
+        });
+      const band = (pts: THREE.Vector2[]) => paint(new THREE.LatheGeometry(pts, SEG), 0xd9d1c2);
+      const R0 = 0.8, R1 = 0.97, TOP = 0.36, RR = 0.035;
+      const lip = [
+        band([new THREE.Vector2(R1, -0.02), new THREE.Vector2(R1 - 0.004, TOP - RR)]),
+        band([...arc(R1 - RR, TOP - RR, RR, 0, Math.PI / 2), ...arc(R0 + RR, TOP - RR, RR, Math.PI / 2, Math.PI).slice(0)]),
+        band([new THREE.Vector2(R0, TOP - RR), new THREE.Vector2(R0 + 0.004, 0.2)]),
+      ];
+      const soil = new THREE.CircleGeometry(R0 + 0.01, SEG).rotateX(-Math.PI / 2).translate(0, 0.27, 0);
+      const ring = mergeGeometries([...lip, paint(soil, 0x3b2b1d)])!;
       if (rings.length) chunked(this.scene, this.chunks, rings, ring, addLampLight(std({ roughness: 0.85 })), { far: 260, shadow: true });
       if (grates.length) {
         const gm = new THREE.MeshStandardMaterial({ map: T.treeGrateTexture(), roughness: 0.62, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
