@@ -2288,6 +2288,31 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
         pools.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(n.x, groundAt(n.x, n.z) + 0.16, n.z), pq, new THREE.Vector3(22, 22, 1)) });
       }
     }
+    // the marina's docks and piers lit at night by knee-high bollard lamps along their edges, alternating
+    // sides every 11 m: each a dark post with a glowing head, a small pool on the boards, and a light on
+    // the hulls moored beside it (the piers were pitch black, the boats black shapes on black water)
+    const bollards: Inst[] = [], bollardHeads: Inst[] = [];
+    {
+      const pq = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
+      const id = new THREE.Quaternion();
+      for (const d of this.map.docks) {
+        const alongX = d.x1 - d.x0 > d.z1 - d.z0;
+        const len = alongX ? d.x1 - d.x0 : d.z1 - d.z0;
+        const n = Math.max(1, Math.floor(len / 11));
+        for (let i = 0; i <= n; i++) {
+          const t = 3 + ((len - 6) * i) / n;
+          const side = i % 2 ? 1 : -1;
+          const x = alongX ? d.x0 + t : side < 0 ? d.x0 + 0.3 : d.x1 - 0.3;
+          const z = alongX ? (side < 0 ? d.z0 + 0.3 : d.z1 - 0.3) : d.z0 + t;
+          const y = d.y + 0.08;
+          bollards.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y + 0.42, z), id, new THREE.Vector3(1, 1, 1)) });
+          bollardHeads.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y + 0.92, z), id, new THREE.Vector3(1, 1, 1)) });
+          lampHeadPts.push(new THREE.Vector3(x, y + 0.92, z));
+          lampPts.push({ x, z });
+          pools.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y + 0.03, z), pq, new THREE.Vector3(6.5, 6.5, 1)) });
+        }
+      }
+    }
     bakeLampField(lampPts);
     const tm = addLampLight(swayMaterial(pk.trunkMat, 8)), fm = addLampLight(swayMaterial(pk.frondMat, 8)), dm = addLampLight(swayMaterial(pk.dryMat, 8));
     this.palmMats.push(tm, fm, dm);
@@ -2329,6 +2354,10 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
     this.grass = new Grass(this.scene, this.map);
     chunked(this.scene, this.chunks, groups.get('lamp') ?? [], lampGeometry(), addLampLight(std({ roughness: 0.5, metalness: 0.5 })), { far: 380, shadow: true, shadowGeo: lampGeometry(false) });
     chunked(this.scene, this.chunks, lampHeads, new THREE.BoxGeometry(1, 1, 1), this.lampHeadMat, { far: 600, shadow: false, receive: false });
+    if (bollards.length) {
+      chunked(this.scene, this.chunks, bollards, new THREE.CylinderGeometry(0.09, 0.11, 0.84, 10), new THREE.MeshStandardMaterial({ color: 0x2a2c2e, roughness: 0.55, metalness: 0.5 }), { far: 220, shadow: true });
+      chunked(this.scene, this.chunks, bollardHeads, new THREE.CylinderGeometry(0.1, 0.1, 0.16, 12), this.lampHeadMat, { far: 400, shadow: false, receive: false });
+    }
     const poolGeo = new THREE.PlaneGeometry(1, 1);
     const pm = chunked(this.scene, this.chunks, pools, poolGeo, this.poolMat, { far: 260, shadow: false, receive: false });
     pm.forEach((m) => (m.renderOrder = 2));
