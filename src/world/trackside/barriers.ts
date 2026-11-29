@@ -416,9 +416,18 @@ function buildSide(ctx: Ctx, atlas: PrintAtlas, P: SidePlan) {
     frameAt(rf, 0.48, 0);
     FR.yaw((hash2(Math.floor(p * 10), sd, 3) - 0.5) * 0.03);
     const hl = 0.7, hd = 0.47, c = 0.12;
-    prism(props, FR, [
-      [-hd + c, -hl], [hd - c, -hl], [hd, -hl + c], [hd, hl - c], [hd - c, hl], [-hd + c, hl], [-hd, hl - c], [-hd, -hl + c],
-    ], 0, 1.1);
+    // (moulded, not a box: the two strap channels recessed round the block and the top edge stepped
+    // in — a sharp-edged prism read as a toy brick in the intro's kerb shot)
+    const oct = (d: number, l: number, cc: number): [number, number][] => [
+      [-d + cc, -l], [d - cc, -l], [d, -l + cc], [d, l - cc], [d - cc, l], [-d + cc, l], [-d, l - cc], [-d, -l + cc],
+    ];
+    const O = oct(hd, hl, c), G = oct(hd - 0.025, hl - 0.025, c), T = oct(hd - 0.045, hl - 0.045, c * 0.9);
+    prism(props, FR, O, 0, 0.27);
+    prism(props, FR, G, 0.27, 0.37, false);
+    prism(props, FR, O, 0.37, 0.77);
+    prism(props, FR, G, 0.77, 0.87, false);
+    prism(props, FR, O, 0.87, 1.06);
+    prism(props, FR, T, 1.06, 1.1);
     // lashing straps
     props.color(0x1c1c1c).mat(0.7, 0, 0);
     box(props, FR, 0, 0.32, 0, hd * 2 + 0.01, 0.05, hl * 2 + 0.01, 0b110011);
