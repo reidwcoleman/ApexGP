@@ -1611,7 +1611,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
         for (const sd of [-1, 1]) {
           const ux = -dz, uz = dx, o0 = sd * (ROAD_HALF + 0.08), o1 = sd * (ROAD_HALF + 0.68), gx = dx * 1.2, gz = dz * 1.2, ty = 0.126;
           const P = (o: number, g: number) => [cx + ux * o + gx * g, ty, cz + uz * o + gz * g];
-          const q = [P(o0, -1), P(o1, -1), P(o1, 1), P(o0, 1)];
+          const q = [P(o0, -0.8), P(o1, -0.8), P(o1, 1), P(o0, 1)];
           if (sd > 0) tact.quad(q[0], q[1], q[2], q[3], [0, 0], [1, 0], [1, 1], [0, 1]);
           else tact.quad(q[0], q[3], q[2], q[1], [0, 0], [0, 1], [1, 1], [1, 0]);
         }
@@ -1631,7 +1631,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
   }
 
   private buildSidewalks() {
-    const mb = new MB();
+    const mb = new MB(), cornerFill = new MB();
     const y = 0.12;
     const side = (x0: number, z0: number, x1: number, z1: number) => {
       mb.flat(x0, z0, x1, z1, y, 4);
@@ -1641,13 +1641,49 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
       mb.quad([x1, 0, z1], [x1, 0, z0], [x1, y, z0], [x1, y, z1], [0, 0], [1, 0], [1, 0.03], [0, 0.03]);
       mb.quad([x0, 0, z0], [x0, 0, z1], [x0, y, z1], [x0, y, z0], [0, 0], [1, 0], [1, 0.03], [0, 0.03]);
     };
+    // the block corners are rounded (1.2 m): a quarter disc of sidewalk with the kerb face following it,
+    // and the junction's asphalt filling the corner it leaves - every street corner was a sharp 90 degree
+    // box edge
+    const R = 1.2, NA = 8;
+    const up = (a: number[], b_: number[], c: number[], target: MB, uvk: number) => {
+      const ny = (b_[2] - a[2]) * (c[0] - a[0]) - (b_[0] - a[0]) * (c[2] - a[2]);
+      const [p1, p2] = ny >= 0 ? [b_, c] : [c, b_];
+      target.quad(a, p1, p2, p2, [a[0] / uvk, -a[2] / uvk], [p1[0] / uvk, -p1[2] / uvk], [p2[0] / uvk, -p2[2] / uvk], [p2[0] / uvk, -p2[2] / uvk]);
+    };
+    const corner = (kx: number, kz: number, sx: number, sz: number) => {
+      const cx = kx + sx * R, cz = kz + sz * R;
+      const P = (i: number, yy: number) => {
+        const t = (i / NA) * Math.PI / 2;
+        return [cx - sx * R * Math.cos(t), yy, cz - sz * R * Math.sin(t)];
+      };
+      for (let i = 0; i < NA; i++) {
+        up([cx, y, cz], P(i, y), P(i + 1, y), mb, 4);
+        // the kerb face, out from the centre
+        const a0 = P(i, 0), a1 = P(i + 1, 0), b1 = P(i + 1, y), b0 = P(i, y);
+        const mx = (a0[0] + a1[0]) / 2 - cx, mz = (a0[2] + a1[2]) / 2 - cz;
+        const ex = a1[0] - a0[0], ez = a1[2] - a0[2];
+        // normal of a0-a1-b1-b0 is (e x up): (-ez, 0, ex) up to sign
+        if (-ez * mx + ex * mz > 0) mb.quad(a0, a1, b1, b0, [0, 0], [1, 0], [1, 0.03], [0, 0.03]);
+        else mb.quad(a1, a0, b0, b1, [0, 0], [1, 0], [1, 0.03], [0, 0.03]);
+        up([kx, 0.021, kz], P(i, 0.021), P(i + 1, 0.021), cornerFill, 12);
+      }
+    };
     for (const b of this.map.blocks) {
       const s = SIDEWALK;
-      side(b.x0, b.z0, b.x1, b.z0 + s);
-      side(b.x0, b.z1 - s, b.x1, b.z1);
+      side(b.x0 + R, b.z0, b.x1 - R, b.z0 + s);
+      side(b.x0 + R, b.z1 - s, b.x1 - R, b.z1);
+      side(b.x0, b.z0 + R, b.x0 + R, b.z0 + s);
+      side(b.x1 - R, b.z0 + R, b.x1, b.z0 + s);
+      side(b.x0, b.z1 - s, b.x0 + R, b.z1 - R);
+      side(b.x1 - R, b.z1 - s, b.x1, b.z1 - R);
       side(b.x0, b.z0 + s, b.x0 + s, b.z1 - s);
       side(b.x1 - s, b.z0 + s, b.x1, b.z1 - s);
+      corner(b.x0, b.z0, 1, 1);
+      corner(b.x1, b.z0, -1, 1);
+      corner(b.x0, b.z1, 1, -1);
+      corner(b.x1, b.z1, -1, -1);
     }
+    this.add(cornerFill.geo(), addLampLight(D(new THREE.MeshStandardMaterial({ map: T.intersectionTexture(), roughness: 0.92 }), 'asphalt_02', { scale: 6, albedo: 0.7, normal: 0.9, rough: [0.8, 1.0] }), 1.3, 2.0));
     // the scan is exposed-aggregate concrete close up: at 2.2 m a tile and 80% of its contrast every
     // sidewalk read as coarse gravel, pebbles centimetres across. At 0.9 m and half the contrast it is
     // a fine-grained poured slab
