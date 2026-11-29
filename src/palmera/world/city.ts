@@ -1648,7 +1648,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
   }
 
   private buildBuildings() {
-    const mat = addLampLight(D(buildingMaterial(), 'white_stucco_02', { scale: 2.0, albedo: 0.55, normal: 0.55, faces: 'side' }));
+    const mat = addLampLight(D(buildingMaterial(), 'white_stucco_02', { scale: 1.2, albedo: 0.5, normal: 0.35, faces: 'side' }));
     const geo = new THREE.BoxGeometry(1, 1, 1);
     geo.translate(0, 0.5, 0);
     const big: Inst[] = [], small: Inst[] = [], roofs: Inst[] = [], neon: Inst[] = [];
