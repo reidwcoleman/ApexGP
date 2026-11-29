@@ -811,8 +811,9 @@ metalnessFactor = mix(metalnessFactor, bStyle < 0.5 ? 0.8 : 0.0, bFrame);`,
     refl = mix(refl, reflN, uNight);
     totalEmissiveRadiance += refl * bF * 0.85;
   }
-  // the room as the daylight shows it, and lamps on in some rooms at night
-  totalEmissiveRadiance += bInterior * wmask * (1.0 - bF * 0.85 * dayLight) * (dayLight * (bStyle < 0.5 ? 0.22 : 0.15) + uNight * 0.04);
+  // the room as the daylight shows it - well below the sunlit wall outside, as a room is (lit near as
+  // bright as the facade, every window read as an open grey box) - and lamps on in some rooms at night
+  totalEmissiveRadiance += bInterior * wmask * (1.0 - bF * 0.85 * dayLight) * (dayLight * (bStyle < 0.5 ? 0.12 : 0.075) + uNight * 0.04);
   // lit rooms at night: the lamp falls off across walls, floor and furniture, so it reads as a room
   totalEmissiveRadiance += bInterior * litCol * wlit * uNight * (0.28 + bLamp * 1.35);
   // shops shut for the night keep a dim night light on at the back, so the display still reads
@@ -821,7 +822,7 @@ metalnessFactor = mix(metalnessFactor, bStyle < 0.5 ? 0.8 : 0.0, bFrame);`,
 }`,
       );
   };
-  mat.customProgramCacheKey = () => 'palmera-building-v28';
+  mat.customProgramCacheKey = () => 'palmera-building-v29';
   return mat;
 }
 
