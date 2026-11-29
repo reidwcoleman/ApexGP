@@ -19,7 +19,7 @@ function poleGeometry(): THREE.BufferGeometry {
     return g.index ? g.toNonIndexed() : g;
   };
   // the pole (x across the road, z along it), weathered grey-brown timber
-  parts.push(col(new THREE.CylinderGeometry(0.1, 0.14, H, 8).translate(0, H / 2, 0), 0x5e5043));
+  parts.push(col(new THREE.CylinderGeometry(0.1, 0.14, H, 14).translate(0, H / 2, 0), 0x5e5043));
   // crossarm across the road and its two braces
   parts.push(col(new THREE.BoxGeometry(2.0, 0.1, 0.1).translate(0, H - 0.75, 0), 0x6a5a4a));
   for (const s of [-1, 1]) {
@@ -30,9 +30,8 @@ function poleGeometry(): THREE.BufferGeometry {
   }
   // insulators
   for (const x of [-0.85, 0, 0.85]) parts.push(col(new THREE.CylinderGeometry(0.035, 0.05, 0.16, 6).translate(x, H - 0.62, 0), 0x9aa3a8));
-  const merged = mergeAll(parts);
-  merged.computeVertexNormals();
-  return merged;
+  // (each part keeps its own normals: recomputed on the merged soup they came out flat, a faceted pole)
+  return mergeAll(parts);
 }
 
 function transformerGeometry(): THREE.BufferGeometry {
@@ -41,18 +40,66 @@ function transformerGeometry(): THREE.BufferGeometry {
 }
 
 function mergeAll(list: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const pos: number[] = [], col: number[] = [];
+  const pos: number[] = [], col: number[] = [], nor: number[] = [];
   for (const g of list) {
-    const p = g.getAttribute('position'), c = g.getAttribute('color');
+    const p = g.getAttribute('position'), c = g.getAttribute('color'), n = g.getAttribute('normal');
     for (let i = 0; i < p.count; i++) {
       pos.push(p.getX(i), p.getY(i), p.getZ(i));
       col.push(c.getX(i), c.getY(i), c.getZ(i));
+      nor.push(n.getX(i), n.getY(i), n.getZ(i));
     }
   }
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   return out;
+}
+
+/**
+ * Weathered pole timber, worked out in the pole's own space: fine grain running up the trunk, long
+ * drying checks (dark splits) a few to a pole, the creosote-dark band at the foot where it meets the
+ * soil, a greyer sun-bleached top, and the odd metal tag at head height. Close up the poles were smooth
+ * grey cylinders. (The insulators and transformer keep their own plain look.)
+ */
+function timberMaterial(): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vPole;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vPole = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vPole;
+float tH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float tN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(tH(i), tH(i + vec2(1, 0)), f.x), mix(tH(i + vec2(0, 1)), tH(i + vec2(1, 1)), f.x), f.y); }`)
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+  // wood only (the grey insulators are bluer than they are red)
+  if (vColor.r > vColor.b * 1.05) {
+    float a = atan(vPole.z, vPole.x);
+    float r = length(vPole.xz);
+    // round the trunk in metres, so the grain is the same size on the thick foot and the thin top
+    float u = a * max(r, 0.05);
+    float grain = tN(vec2(u * 60.0, vPole.y * 1.2)) * 0.6 + tN(vec2(u * 180.0, vPole.y * 4.0)) * 0.4;
+    vec3 c = diffuseColor.rgb * (0.78 + 0.4 * grain);
+    // drying checks: a few long dark splits running up the trunk, wandering a little
+    float ck = abs(fract(a * 0.95 + tN(vec2(vPole.y * 0.35, 3.1)) * 0.25) - 0.5);
+    float check = smoothstep(0.012, 0.0, ck) * step(0.35, tN(vec2(a * 3.0, vPole.y * 0.25))) * step(0.5, r * 10.0);
+    c *= 1.0 - 0.6 * check;
+    // the creosote-dark foot where it stood in the soil, and the greyer, sun-bleached top
+    c *= mix(0.55, 1.0, smoothstep(0.4, 1.4, vPole.y + (grain - 0.5) * 0.3));
+    c = mix(c, vec3(dot(c, vec3(0.33))) * 1.15, smoothstep(4.0, 9.0, vPole.y) * 0.45);
+    // an aluminium number tag at head height, facing the street
+    if (abs(vPole.y - 1.85) < 0.05 && abs(a - 1.5708) < 0.18) c = vec3(0.55, 0.56, 0.57);
+    diffuseColor.rgb = c;
+  }`,
+      );
+  };
+  m.customProgramCacheKey = () => 'palmera-pole-timber-v1';
+  return m;
 }
 
 export function buildUtilityLines(scene: THREE.Scene, map: CityMap) {
@@ -96,7 +143,7 @@ export function buildUtilityLines(scene: THREE.Scene, map: CityMap) {
       prev = { x, y, z };
     }
   }
-  const poleMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+  const poleMat = timberMaterial();
   const trMat = new THREE.MeshStandardMaterial({ color: 0x8e979c, roughness: 0.5, metalness: 0.4 });
   const pg = poleGeometry(), tg = transformerGeometry();
   const im = new THREE.InstancedMesh(pg, poleMat, poles.length);
