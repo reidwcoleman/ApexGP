@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WATER_Y, WORLD, MAIN, ISLAND, SHORE_GLSL, shoreOff } from './map';
+import { WATER_Y, WORLD, MAIN, ISLAND, BEACH, SPIT, SHORE_GLSL, shoreOff } from './map';
 import type { SkySystem } from './sky';
 
 const vert = /* glsl */ `
@@ -98,9 +98,14 @@ void main() {
   float foam = foamBand * (0.55 + 0.45 * sin(dot(p, vec2(0.06, 0.9)) * 0.7 + uTime * 1.6 + mask * 9.0));
   col = mix(col, vec3(0.92, 0.95, 0.95) * light, clamp(foam, 0.0, 1.0) * 0.35);
   // the surf on the beach: the sand shelves down evenly, so the depth here is known exactly
-  if (p.x > ${ISLAND.x1.toFixed(1)} && p.y > ${(ISLAND.z0 + 4).toFixed(1)} && p.y < ${(ISLAND.z1 - 4).toFixed(1)}) {
-    float so = shoreOff(p.y);
-    float depth = -0.8 + 3.2 * max(0.0, p.x - ${ISLAND.x1.toFixed(1)} - so) / 88.0;
+  if (p.x > ${BEACH.x0.toFixed(1)} && p.y > ${(ISLAND.z0 - SPIT).toFixed(1)} && p.y < ${(ISLAND.z1 + SPIT).toFixed(1)}) {
+    // the ground under the water, as groundBase has it: the beach's wandering slope, and past the island's
+    // ends the spit falling away (the surf used to stop along a straight line 4 m short of the ends)
+    float so = shoreOff(clamp(p.y, ${ISLAND.z0.toFixed(1)}, ${ISLAND.z1.toFixed(1)}));
+    float gh = -3.2 * max(0.0, p.x - ${ISLAND.x1.toFixed(1)} - so) / 88.0;
+    float outZ = max(${ISLAND.z0.toFixed(1)} - p.y, p.y - ${ISLAND.z1.toFixed(1)});
+    if (outZ > 0.0) gh -= max(0.0, gh + 4.5) * min(outZ / ${SPIT.toFixed(1)}, 1.0);
+    float depth = -0.8 - gh;
     if (depth < 3.0) {
       float nz = wNoise(vec2(p.y * 0.05, 0.0)) * 6.0 + wNoise(vec2(p.y * 0.19, 3.0)) * 1.6;
       float ph = (p.x - 734.0 - so) * 0.38 + uTime * 1.2 + nz;

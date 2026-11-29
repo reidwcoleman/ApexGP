@@ -1434,7 +1434,9 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
     b.flat(ISLAND.x0, ISLAND.z1 - 1, BEACH.x0, ISLAND.z1, 0.005, 16);
     // the spits at both ends of the beach, sloping away into the sea
     {
-      const sx = [ISLAND.x1, 720, 735, 750, 770, 800, 830, 859];
+      const sx = [BEACH.x0];
+      for (let x = BEACH.x0 + 4; x < 760; x += 4) sx.push(x);
+      sx.push(770, 800, 830, 859);
       for (const side of [-1, 1]) {
         const edge = side < 0 ? ISLAND.z0 : ISLAND.z1;
         for (let i = 0; i < sx.length - 1; i++)
@@ -1482,8 +1484,8 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
     wall(MAIN.x0 - 0.3, MAIN.z0, MAIN.x0 + 0.3, MAIN.z1);
     wall(MAIN.x1 - 0.3, MAIN.z0, MAIN.x1 + 0.3, MAIN.z1);
     wall(ISLAND.x0 - 0.3, ISLAND.z0, ISLAND.x0 + 0.3, ISLAND.z1);
-    wall(ISLAND.x0, ISLAND.z0 - 0.3, ISLAND.x1, ISLAND.z0 + 0.3);
-    wall(ISLAND.x0, ISLAND.z1 - 0.3, ISLAND.x1, ISLAND.z1 + 0.3);
+    wall(ISLAND.x0, ISLAND.z0 - 0.3, BEACH.x0, ISLAND.z0 + 0.3);
+    wall(ISLAND.x0, ISLAND.z1 - 0.3, BEACH.x0, ISLAND.z1 + 0.3);
     // bayfront railing
     // railing with gaps for the causeway and the marina boardwalk
     const gaps: [number, number][] = [[BRIDGE.z - BRIDGE.half - 1, BRIDGE.z + BRIDGE.half + 1], [96, 364]];

@@ -81,9 +81,9 @@ export function groundBase(x: number, z: number): number {
     if (x <= ISLAND.x1) return 0;
     if (x <= BEACH.x1 + 60) return lerp(0, -3.2, Math.max(0, x - ISLAND.x1 - shoreOff(z)) / (BEACH.x1 - ISLAND.x1));
   }
-  // the beach runs on round the island's ends as a sand spit sloping into the sea (it was cut off
-  // square, the sand dropping straight into deep water)
-  if (x > ISLAND.x1 && x <= BEACH.x1 + 60) {
+  // the beach runs on round the island's ends as a sand spit sloping into the sea, the whole width of
+  // the sand (it was cut off square, the flat sand above the slope dropping straight into deep water)
+  if (x > BEACH.x0 && x <= BEACH.x1 + 60) {
     const out = z < ISLAND.z0 ? ISLAND.z0 - z : z - ISLAND.z1;
     if (out > 0 && out < SPIT) {
       const h = lerp(0, -3.2, Math.max(0, x - ISLAND.x1 - shoreOff(z < ISLAND.z0 ? ISLAND.z0 : ISLAND.z1)) / (BEACH.x1 - ISLAND.x1));
