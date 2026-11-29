@@ -773,7 +773,12 @@ metalnessFactor = mix(metalnessFactor, bStyle < 0.5 ? 0.8 : 0.0, bFrame);`,
     bF = 0.06 + 0.94 * pow(1.0 - cosT, 4.0);
     float az = atan(bR.z, bR.x);
     float roofE = 0.1 + 0.16 * fract(sin(floor(az * 7.0) * 91.7) * 4375.85);
-    vec3 skyR = mix(vec3(0.62, 0.7, 0.8), vec3(0.42, 0.55, 0.75), clamp(bR.y * 1.6, 0.0, 1.0));
+    // the sky in the glass: pale at the horizon, a deeper blue overhead, with a few soft clouds - and
+    // a room is far darker than the day outside, so from the street the panes read as dark glass with
+    // the sky in them, not milky panels (the rooms used to be lit near as bright as the wall)
+    vec3 skyR = mix(vec3(0.6, 0.68, 0.78), vec3(0.24, 0.4, 0.66), clamp(bR.y * 1.8, 0.0, 1.0));
+    float cl = sin(az * 9.0 + bR.y * 13.0) * sin(az * 4.0 - bR.y * 21.0 + 1.7);
+    skyR = mix(skyR, vec3(0.82, 0.84, 0.86), smoothstep(0.35, 0.8, cl) * 0.55 * step(roofE, bR.y));
     float rows = step(0.5, fract(bR.y * 34.0)) * step(0.35, fract(az * 22.0));
     vec3 facR = mix(vec3(0.5, 0.47, 0.42), vec3(0.16, 0.18, 0.2), rows * 0.8);
     vec3 refl = bR.y < -0.02 ? vec3(0.17, 0.17, 0.18) : bR.y < roofE ? facR : skyR;
@@ -797,7 +802,7 @@ metalnessFactor = mix(metalnessFactor, bStyle < 0.5 ? 0.8 : 0.0, bFrame);`,
     totalEmissiveRadiance += refl * bF * 0.85;
   }
   // the room as the daylight shows it, and lamps on in some rooms at night
-  totalEmissiveRadiance += bInterior * wmask * (1.0 - bF * 0.85 * dayLight) * (dayLight * (bStyle < 0.5 ? 0.22 : 0.32) + uNight * 0.04);
+  totalEmissiveRadiance += bInterior * wmask * (1.0 - bF * 0.85 * dayLight) * (dayLight * (bStyle < 0.5 ? 0.22 : 0.15) + uNight * 0.04);
   // lit rooms at night: the lamp falls off across walls, floor and furniture, so it reads as a room
   totalEmissiveRadiance += bInterior * litCol * wlit * uNight * (0.28 + bLamp * 1.35);
   // shops shut for the night keep a dim night light on at the back, so the display still reads
@@ -806,7 +811,7 @@ metalnessFactor = mix(metalnessFactor, bStyle < 0.5 ? 0.8 : 0.0, bFrame);`,
 }`,
       );
   };
-  mat.customProgramCacheKey = () => 'palmera-building-v25';
+  mat.customProgramCacheKey = () => 'palmera-building-v26';
   return mat;
 }
 
