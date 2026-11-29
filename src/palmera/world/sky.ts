@@ -343,6 +343,9 @@ export class SkySystem {
   private photos: Photo[] = [];
   private shadowSize = 70;
   private curEnv: THREE.Texture | null = null;
+  /** dusk -> night: the two light maps mixed into this (a hard swap was a visible step at 18:27) */
+  private envBlend: { rt: THREE.WebGLRenderTarget; mat: THREE.ShaderMaterial; scene: THREE.Scene; cam: THREE.OrthographicCamera; k: number } | null = null;
+  private wantBlend: { a: THREE.Texture; b: THREE.Texture; k: number } | null = null;
 
   constructor(private scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     this.uniforms = {
@@ -451,9 +454,18 @@ export class SkySystem {
       const k = u.uLevel.value as number;
       this.horizon.copy(pa.horizon).lerp(pb.horizon, m).multiplyScalar(k);
       this.zenith.copy(pa.zenith).lerp(pb.zenith, m).multiplyScalar(k);
-      // once the sun is well down (night ~0.97), the dusk photo's night light (a small step in colour
-      // at a level of a few percent)
-      const env = e < -0.1 && pb.envNight ? pb.envNight : m < 0.5 ? pa.env : pb.env;
+      // as the sun goes from 0.06 to 0.16 below the horizon the dusk photo's light gives way to its
+      // night light, the two mixed in between
+      let env = m < 0.5 ? pa.env : pb.env;
+      this.wantBlend = null;
+      if (pb.envNight && ia === ib) {
+        const nk = smoothstep(-0.06, -0.16, e);
+        if (nk >= 0.999) env = pb.envNight;
+        else if (nk > 0.001) {
+          this.wantBlend = { a: pb.env, b: pb.envNight, k: nk };
+          env = this.blendTarget(pb.envNight).texture;
+        }
+      }
       if (env !== this.curEnv) {
         this.curEnv = env;
         this.scene.environment = env;
@@ -473,6 +485,46 @@ export class SkySystem {
   mist = 0;
   forceMist = false;
 
+  /** the render target the dusk and night light maps are mixed into (the PMREM layout, same size) */
+  private blendTarget(like: THREE.Texture): THREE.WebGLRenderTarget {
+    if (!this.envBlend) {
+      const img = like.image as { width: number; height: number };
+      const rt = new THREE.WebGLRenderTarget(img.width, img.height, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+      rt.texture.mapping = THREE.CubeUVReflectionMapping;
+      rt.texture.name = 'PMREM.blend';
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { tA: { value: null }, tB: { value: null }, k: { value: 0 } },
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: 'uniform sampler2D tA; uniform sampler2D tB; uniform float k; varying vec2 vUv; void main() { gl_FragColor = mix(texture2D(tA, vUv), texture2D(tB, vUv), k); }',
+        depthTest: false,
+        depthWrite: false,
+        blending: THREE.NoBlending,
+        toneMapped: false,
+      });
+      const scene = new THREE.Scene();
+      scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+      this.envBlend = { rt, mat, scene, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), k: -1 };
+    }
+    return this.envBlend.rt;
+  }
+
+  /** mix the light maps when the blend has moved on */
+  private renderBlend(renderer: THREE.WebGLRenderer) {
+    const w = this.wantBlend, b = this.envBlend;
+    if (!w || !b || (Math.abs(w.k - b.k) < 0.004 && b.mat.uniforms.tA.value === w.a)) return;
+    b.mat.uniforms.tA.value = w.a;
+    b.mat.uniforms.tB.value = w.b;
+    b.mat.uniforms.k.value = w.k;
+    b.k = w.k;
+    const prev = renderer.getRenderTarget();
+    const xr = renderer.xr.enabled;
+    renderer.xr.enabled = false;
+    renderer.setRenderTarget(b.rt);
+    renderer.render(b.scene, b.cam);
+    renderer.setRenderTarget(prev);
+    renderer.xr.enabled = xr;
+  }
+
   update(dt: number, focus: THREE.Vector3, camPos: THREE.Vector3, _renderer: THREE.WebGLRenderer, elapsed: number) {
     const before = this.time;
     this.time = (this.time + dt * this.rate) % 24;
@@ -482,6 +534,7 @@ export class SkySystem {
     // it rises before dawn, lies thickest from 6 to 7:30 and burns off by about 9
     this.mist = (this.mistDay * smoothstep(4.8, 6.0, this.time) * (1 - smoothstep(7.4, 9.2, this.time)));
     this.compute();
+    this.renderBlend(_renderer);
     const u = this.uniforms;
     u.uNight.value = this.night;
     u.uTime.value = elapsed;
