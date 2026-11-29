@@ -170,16 +170,46 @@ class WetReflectEffect extends Effect {
       float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         return mix(mix(wh(i), wh(i + vec2(1, 0)), f.x), mix(wh(i + vec2(0, 1)), wh(i + vec2(1, 1)), f.x), f.y); }
+      // after dark, the lit city mirrored in the harbour as long streaks running down the water toward you:
+      // ripples tilt each glint's reflection up or down, so one window or lamp is smeared vertically over a
+      // band of the water below it. Gathered straight up the screen from the reflection angle of flat
+      // water toward the horizon, keeping only what's brighter than the night sky; a glint pattern drawn
+      // out across the view breaks each streak into flecks. (The water up close used to be plain black
+      // with the whole skyline lit beyond it.)
+      vec3 nightStreaks(vec3 wp, vec3 V, vec3 cam, float j) {
+        float e0 = max(-V.y, 0.0);
+        vec2 hd = normalize(V.xz);
+        vec3 acc = vec3(0.0);
+        for (int i = 0; i < 12; i++) {
+          float e = max(0.0015, e0 - 0.22 + 0.25 * (float(i) + j) / 12.0);
+          vec4 cs = uProj * uView * vec4(cam + normalize(vec3(hd.x, e, hd.y)) * 600.0, 1.0);
+          if (cs.w <= 0.0) continue;
+          vec2 suv = cs.xy / cs.w * 0.5 + 0.5;
+          if (suv.y > 0.999 || suv.x < 0.0 || suv.x > 1.0) continue;
+          acc += max(texture2D(inputBuffer, suv).rgb - 0.16, 0.0);
+        }
+        vec2 q = vec2(dot(wp.xz, vec2(-hd.y, hd.x)) * 0.55, dot(wp.xz, hd) * 5.0);
+        float glint = smoothstep(0.35, 0.85, wn(q)) * 1.6 + 0.15;
+        return min(acc / 12.0 * 5.0, vec3(1.2)) * glint * uLampOn;
+      }
       void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
         outputColor = inputColor;
         float vz = -getViewZ(depth);
-        if (vz > 260.0) return;
+        if (vz > 300.0) return;
         vec4 cp = uProjInv * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
         vec3 vp = cp.xyz / cp.w;
         vec3 wp = (uViewInv * vec4(vp, 1.0)).xyz;
         // the sea, rain or shine: the boats, piers and waterfront mirrored in it (it only ever mirrored
         // the sky, so every hull sat on plain bright water)
-        bool sea = abs(wp.y + 0.8) < 0.12 && vz < 200.0;
+        bool seaAny = abs(wp.y + 0.8) < 0.12;
+        bool sea = seaAny && vz < 200.0;
+        if (seaAny && uLampOn > 0.01) {
+          vec3 cam0 = (uViewInv * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          float jj = fract(wh(floor(uv * resolution)) + uT * 0.618034);
+          outputColor.rgb += nightStreaks(wp, normalize(wp - cam0), cam0, jj) * (1.0 - smoothstep(220.0, 300.0, vz));
+          if (!sea) return;
+        }
+        if (vz > 260.0) return;
         float wetK = sea ? 1.0 : uWet;
         if (wetK < 0.02) return;
         if (!sea) {
@@ -252,7 +282,7 @@ class WetReflectEffect extends Effect {
         // water: a reflection about as strong as the sky's in it already, so a hull mirrors as a darker or
         // brighter shape in the water rather than a second picture pasted on
         if (sea) k = clamp(0.12 + fres * 1.1, 0.0, 0.8) * found * (1.0 - smoothstep(120.0, 200.0, vz));
-        outputColor = vec4(mix(inputColor.rgb, hit, k * 0.85) + hit * k * 0.15 + lampAdd, inputColor.a);
+        outputColor = vec4(mix(outputColor.rgb, hit, k * 0.85) + hit * k * 0.15 + lampAdd, inputColor.a);
       }`,
       {
         attributes: EffectAttribute.DEPTH,
