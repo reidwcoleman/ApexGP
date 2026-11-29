@@ -1591,7 +1591,10 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
       side(b.x0, b.z0 + s, b.x0 + s, b.z1 - s);
       side(b.x1 - s, b.z0 + s, b.x1, b.z1 - s);
     }
-    this.add(mb.geo(), D(new THREE.MeshStandardMaterial({ map: T.concreteTexture(), roughness: 0.88, color: 0xe9e3d8 }), 'concrete_floor_01', { scale: 2.2, albedo: 0.8, normal: 1, rough: [0.55, 0.95] }));
+    // the scan is exposed-aggregate concrete close up: at 2.2 m a tile and 80% of its contrast every
+    // sidewalk read as coarse gravel, pebbles centimetres across. At 0.9 m and half the contrast it is
+    // a fine-grained poured slab
+    this.add(mb.geo(), D(new THREE.MeshStandardMaterial({ map: T.concreteTexture(), roughness: 0.88, color: 0xe9e3d8 }), 'concrete_floor_01', { scale: 0.9, albedo: 0.38, normal: 0.55, rough: [0.6, 0.95] }));
   }
 
   private buildFlats() {
