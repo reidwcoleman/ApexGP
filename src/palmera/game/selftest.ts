@@ -27,6 +27,14 @@ export async function runSelfTest(game: Game): Promise<SelfTestResult> {
   const inp = game.input;
   const p = game.player;
   await waitGame(game, 0.6);
+  // (a quiet start: about one run in three a passing car knocked the player down - and while down they
+  // can't walk, jump or punch - so the traffic close by is cleared and the player stood up first)
+  const downAtStart = p.down;
+  const clearTraffic = () => {
+    for (const v of [...game.vehicles]) if (v !== p.vehicle && !v.persistent && v.pos.distanceTo(p.pos) < 30) game.removeVehicle(v);
+    p.down = 0;
+  };
+  clearTraffic();
 
   // ---- move: walk forward
   const sx = p.pos.x, sz = p.pos.z;
@@ -36,8 +44,9 @@ export async function runSelfTest(game: Game): Promise<SelfTestResult> {
   inp.virtual.delete('KeyW');
   await waitGame(game, 0.2);
   const walked = Math.hypot(p.pos.x - sx, p.pos.z - sz);
-  steps.push({ step: 'move', passed: walked > 2, detail: `walked ${walked.toFixed(1)} m forward in 1.5 s` });
+  steps.push({ step: 'move', passed: walked > 2, detail: `walked ${walked.toFixed(1)} m forward in 1.5 s${downAtStart > 0 ? ' (was knocked down at the start)' : ''}` });
 
+  clearTraffic();
   // ---- act: jump, punch a pedestrian, drive a car
   let maxY = p.pos.y;
   const y0 = p.pos.y;
