@@ -790,6 +790,10 @@ export class CityMap {
         const pitch = 17;
         const setback = 6;
         const hw = 11, hd = 9;
+        // trees in the back yards behind the houses (from the air the blocks' middles were open lawn)
+        const backTrees: { x: number; z: number; kind: 'tree' | 'palm' }[] = [];
+        // (their own generator, so the rest of the map draws the same numbers it always did)
+        const tr = new Rng(((cx * 7919 + cz * 104729) | 0) ^ 0x5eed);
         const doSide = (horiz: boolean, fixed: number, a0: number, a1: number, dir: number) => {
           const n = Math.floor((a1 - a0 - 4) / pitch);
           const off = (a1 - a0 - n * pitch) / 2;
@@ -809,6 +813,12 @@ export class CityMap {
               if (horiz) this.parking.push({ x: da, z: dc, h: dir > 0 ? 0 : Math.PI, region: 'suburb' });
               else this.parking.push({ x: dc, z: da, h: dir > 0 ? Math.PI / 2 : -Math.PI / 2, region: 'suburb' });
             }
+            for (let k = tr.chance(0.6) ? 2 : 1; k > 0; k--) {
+              if (!tr.chance(0.88)) continue;
+              const bc = fixed + dir * (setback + hd + tr.range(2.5, 7.5));
+              const ba = a + tr.range(-pitch / 2 + 2, pitch / 2 - 2);
+              backTrees.push({ x: horiz ? ba : bc, z: horiz ? bc : ba, kind: tr.chance(0.78) ? 'tree' : 'palm' });
+            }
             // yard tree / palm
             if (rng.chance(0.6)) {
               const tc = fixed + dir * rng.range(1.5, 3.5);
@@ -827,6 +837,11 @@ export class CityMap {
         const pools = rng.int(1, 3);
         for (let i = 0; i < pools; i++) this.flats.push({ x: rng.range(cx - 12, cx + 12), z: rng.range(cz - 12, cz + 12), w: rng.range(4, 7), d: rng.range(6, 9), kind: 'pool' });
         for (let i = 0; i < 4; i++) this.props.push({ x: rng.range(cx - 16, cx + 16), z: rng.range(cz - 16, cz + 16), s: rng.range(0.8, 1.3), r: rng.range(0, 6), kind: 'tree' });
+        for (const t of backTrees) {
+          if (this.flats.some((f) => f.kind === 'pool' && Math.abs(t.x - f.x) < f.w / 2 + 2 && Math.abs(t.z - f.z) < f.d / 2 + 2)) continue;
+          // (big shade trees: a back-yard oak spreads wider than the yard tree out front)
+          this.props.push({ x: t.x, z: t.z, s: t.kind === 'tree' ? tr.range(1.15, 1.7) : tr.range(0.9, 1.25), r: tr.range(0, 6), kind: t.kind });
+        }
         return;
       }
       case 'island': {
