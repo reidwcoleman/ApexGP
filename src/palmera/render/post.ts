@@ -169,23 +169,30 @@ class WetReflectEffect extends Effect {
         return mix(mix(wh(i), wh(i + vec2(1, 0)), f.x), mix(wh(i + vec2(0, 1)), wh(i + vec2(1, 1)), f.x), f.y); }
       void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
         outputColor = inputColor;
-        if (uWet < 0.02) return;
         float vz = -getViewZ(depth);
         if (vz > 260.0) return;
         vec4 cp = uProjInv * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
         vec3 vp = cp.xyz / cp.w;
         vec3 wp = (uViewInv * vec4(vp, 1.0)).xyz;
-        if (wp.y > 0.3 || wp.y < -0.3) return;
-        // not the beach, not lawns: tarmac, paving and concrete
-        if (wp.x > 676.0) return;
-        if (inputColor.g > inputColor.r * 1.12 && inputColor.g > inputColor.b * 1.1) return;
+        // the sea, rain or shine: the boats, piers and waterfront mirrored in it (it only ever mirrored
+        // the sky, so every hull sat on plain bright water)
+        bool sea = abs(wp.y + 0.8) < 0.12 && vz < 200.0;
+        float wetK = sea ? 1.0 : uWet;
+        if (wetK < 0.02) return;
+        if (!sea) {
+          if (wp.y > 0.3 || wp.y < -0.3) return;
+          // not the beach, not lawns: tarmac, paving and concrete
+          if (wp.x > 676.0) return;
+          if (inputColor.g > inputColor.r * 1.12 && inputColor.g > inputColor.b * 1.1) return;
+        }
         vec3 cam = (uViewInv * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
         vec3 V = normalize(wp - cam);
-        // a touch of ripple so the reflection isn't a perfect mirror
-        vec2 rp = wp.xz * 3.0;
-        vec3 N = normalize(vec3((wn(rp) - 0.5) * 0.05, 1.0, (wn(rp + 9.1) - 0.5) * 0.05));
+        // a touch of ripple so the reflection isn't a perfect mirror (more on the open water)
+        vec2 rp = wp.xz * (sea ? 1.4 : 3.0);
+        float rk = sea ? 0.11 : 0.05;
+        vec3 N = normalize(vec3((wn(rp) - 0.5) * rk, 1.0, (wn(rp + 9.1) - 0.5) * rk));
         vec3 R = reflect(V, N);
-        float pud = mix(0.4, 1.0, smoothstep(0.52, 0.7, wn(wp.xz * 0.12 + 7.0)));
+        float pud = sea ? 1.0 : mix(0.4, 1.0, smoothstep(0.52, 0.7, wn(wp.xz * 0.12 + 7.0)));
         float fres = 0.04 + 0.96 * pow(1.0 - max(dot(-V, vec3(0.0, 1.0, 0.0)), 0.0), 5.0);
         // the street lamps mirrored in the wet road: each lamp head is a glossy highlight, narrow across
         // and drawn out toward you (a rough wet surface spreads a reflection along the view, not across
@@ -207,7 +214,7 @@ class WetReflectEffect extends Effect {
             float a = dot(Ld, T), b = dot(Ld, B);
             acc += exp(-a * a / 0.00028 - b * b / 0.008) * (1.0 - smoothstep(90.0, 150.0, dl));
           }
-          lampAdd = vec3(1.0, 0.72, 0.42) * acc * uLampOn * uWet * pud * (0.2 + 0.8 * fres) * 1.8 * (1.0 - smoothstep(150.0, 260.0, vz));
+          lampAdd = vec3(1.0, 0.72, 0.42) * acc * uLampOn * wetK * pud * (0.2 + 0.8 * fres) * 1.8 * (1.0 - smoothstep(150.0, 260.0, vz));
         }
         float t = 0.4;
         float j = fract(wh(floor(uv * resolution)) + uT * 0.618034);
@@ -238,7 +245,10 @@ class WetReflectEffect extends Effect {
           }
           t *= 1.28;
         }
-        float k = clamp(fres * 1.4, 0.0, 1.0) * uWet * pud * found * (1.0 - smoothstep(150.0, 260.0, vz));
+        float k = clamp(fres * 1.4, 0.0, 1.0) * wetK * pud * found * (1.0 - smoothstep(150.0, 260.0, vz));
+        // water: a reflection about as strong as the sky's in it already, so a hull mirrors as a darker or
+        // brighter shape in the water rather than a second picture pasted on
+        if (sea) k = clamp(0.12 + fres * 1.1, 0.0, 0.8) * found * (1.0 - smoothstep(120.0, 200.0, vz));
         outputColor = vec4(mix(inputColor.rgb, hit, k * 0.85) + hit * k * 0.15 + lampAdd, inputColor.a);
       }`,
       {
@@ -262,7 +272,7 @@ class WetReflectEffect extends Effect {
   set(camera: THREE.PerspectiveCamera, wet: number) {
     this.uniforms.get('uWet')!.value = wet;
     // the 24 lamps nearest the camera, re-picked when it has moved 8 m
-    if (wet > 0.02 && lampHeads.length && camera.position.distanceToSquared(this.lampAt) > 64) {
+    if (lampHeads.length && camera.position.distanceToSquared(this.lampAt) > 64) {
       this.lampAt.copy(camera.position);
       const c = camera.position;
       const near = lampHeads
