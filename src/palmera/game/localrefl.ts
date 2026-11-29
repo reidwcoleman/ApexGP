@@ -7,6 +7,17 @@
 // shop windows at night, which is most of what makes paint read as glossy.
 import * as THREE from 'three';
 
+// Every built-in material's last step, guarded: in the street capture some pixels came out NaN (only with
+// the whole scene drawn - no single mesh does it on its own), and the light map blurred from it spread
+// them over every texel, so the shaded side of every car in the open went pitch black. A NaN pixel
+// becomes black here instead, and the capture (and the screen) stay finite.
+if (!THREE.ShaderChunk.opaque_fragment.includes('palmera-nan')) {
+  THREE.ShaderChunk.opaque_fragment = THREE.ShaderChunk.opaque_fragment.replace(
+    'gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+    '// palmera-nan\nif ( any( isnan( outgoingLight ) ) || any( isinf( outgoingLight ) ) ) outgoingLight = vec3( 0.0 );\ngl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+  );
+}
+
 export class LocalReflection {
   readonly rt: THREE.WebGLCubeRenderTarget;
   private cam: THREE.CubeCamera;
@@ -54,6 +65,11 @@ export class LocalReflection {
     const was = objs.map((o) => o.visible);
     for (const o of objs) o.visible = false;
     renderer.setRenderTarget(this.rt, this.face);
+    // cleared by hand: the post chain's composer turns the renderer's autoClear off, so each face kept
+    // whatever was in it - uninitialised memory at first, NaN in places, and its stale depth stopped the
+    // sky (drawn at the far plane) from covering it. Blurred into the light map, a few NaN texels made
+    // the shaded side of every car pitch black out in the open, and it never went away
+    renderer.clear(true, true, true);
     renderer.render(scene, faces[this.face]);
     renderer.setRenderTarget(prev);
     objs.forEach((o, i) => (o.visible = was[i]));
