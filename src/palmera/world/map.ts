@@ -445,6 +445,8 @@ export interface ParkingSpot {
   z: number;
   h: number;
   region: Region;
+  /** along a street's kerb (not in a lot or a drive) */
+  kerb?: boolean;
 }
 
 export interface PoolSpec {
@@ -484,6 +486,7 @@ export class CityMap {
     this.buildSwamp(rng);
     this.buildStreetProps(rng);
     this.buildBeach(rng);
+    this.addKerbParking();
     this.buildBridgeColliders();
     for (const b of this.buildings) if (b.collide) this.colliders.add(b.x - b.w / 2, b.z - b.d / 2, b.x + b.w / 2, b.z + b.d / 2, b.y0 - 1, b.y0 + b.h);
     for (const p of this.props) {
@@ -635,6 +638,32 @@ export class CityMap {
    * two rows (z 0-4 and 6-10 of every 10 m), so a spot goes in the middle of a stall, nose in; about
    * 40% of the stalls are taken, at most 18 a lot
    */
+  /**
+   * cars parked along the kerb downtown, at the harbour and the marina: the streets ran empty from
+   * kerb to kerb between the moving cars. A quarter of the 6.2 m bays along every street 50 m or longer,
+   * kept 18 m back from the junctions, nose with the traffic on that side; centred 5.15 m out (body just over the kerb, wheels on the road), between
+   * the lane (2-4 m) and the kerb (6 m). Its own random stream, so nothing else moves.
+   */
+  private addKerbParking() {
+    const rng = new Rng(77123);
+    for (const e of this.edges) {
+      if (e.bridge || e.swamp || e.len < 50) continue;
+      const A = this.nodes[e.a];
+      for (const side of [-1, 1]) {
+        const rx = -e.dz * side, rz = e.dx * side;
+        const h = side > 0 ? Math.atan2(e.dx, e.dz) : Math.atan2(-e.dx, -e.dz);
+        for (let t = 18; t < e.len - 18; t += 6.2) {
+          if (rng.next() > 0.25) continue;
+          const off = 5.15 + (rng.next() - 0.5) * 0.1;
+          const x = A.x + e.dx * t + rx * off, z = A.z + e.dz * t + rz * off;
+          const region = regionAt(x, z);
+          if (region !== 'downtown' && region !== 'harbor' && region !== 'marina') continue;
+          this.parking.push({ x, z, h: h + (rng.next() - 0.5) * 0.04, region, kerb: true });
+        }
+      }
+    }
+  }
+
   private fillLot(cx: number, cz: number, w: number, d: number, region: Region) {
     // its own stream, so the rest of the map draws the same numbers as before
     const rng = new Rng(Math.round(cx * 7.3 + cz * 13.1 + 9001));
