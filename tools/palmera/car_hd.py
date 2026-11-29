@@ -42,6 +42,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 
 SPECS = {
     'sedan': dict(
+        CREASE=0.7,
         L=4.85, HW=0.92, H=1.45, WB=2.83, R=0.33,
         TOP=[(-2.425, 0.86), (-2.405, 0.95), (-2.36, 1.005), (-2.2, 1.035), (-1.8, 1.04), (-1.5, 1.03), (-0.6, 1.0), (0.3, 0.985),
              (0.92, 0.965), (1.3, 0.93), (1.8, 0.89), (2.15, 0.85), (2.32, 0.82), (2.4, 0.78), (2.425, 0.72)],
@@ -64,6 +65,7 @@ SPECS = {
         GRILLE=(0.46, 0.38, 0.14), UPPER=(0.33, 0.62, 0.035), INTAKE=(0.56, 0.4), PLATES=(0.47, 0.66),
         MIRROR=0.32, HANDLES=(0.0, -0.75), BELT=(0.3, -1.3), FIN=-1.3, TAILGATE=True),
     'suv': dict(
+        CROWN=2.0, CREASE=1.0,
         DRL='L', SURROUND=True,
         L=4.95, HW=0.99, H=1.78, WB=2.95, R=0.38,
         TOP=[(-2.475, 1.0), (-2.46, 1.08), (-2.43, 1.12), (-2.3, 1.13), (-1.6, 1.14), (-0.6, 1.13), (0.4, 1.12),
@@ -75,6 +77,7 @@ SPECS = {
         GRILLE=(0.55, 0.47, 0.18), UPPER=(0.42, 0.72, 0.15), INTAKE=(0.66, 0.5), PLATES=(0.6, 0.85),
         MIRROR=0.55, HANDLES=(0.2, -0.7), BELT=(0.95, -1.9), FIN=-1.55, CLAD=True, RAILS=True),
     'gwagon': dict(
+        CROWN=0.7,
         DRL='C', SURROUND=True,
         L=4.85, HW=0.99, H=1.97, WB=2.89, R=0.39,
         TOP=[(-2.425, 1.12), (-2.415, 1.17), (-2.39, 1.19), (-2.2, 1.2), (-1.0, 1.2), (0.0, 1.2), (0.9, 1.2),
@@ -86,6 +89,7 @@ SPECS = {
         GRILLE=(0.52, 0.58, 0.24), UPPER=(0.48, 0.92, 0.17), INTAKE=(0.66, 0.46), PLATES=(0.62, 0.78),
         MIRROR=0.75, HANDLES=(0.35, -0.62), BELT=(0.85, -2.15), FIN=-1.7, CLAD=True, RAILS=True),
     'muscle': dict(
+        CREASE=1.0,
         DRL=None,
         L=4.92, HW=0.98, H=1.34, WB=2.86, R=0.36,
         TOP=[(-2.46, 0.9), (-2.445, 0.97), (-2.4, 1.0), (-2.1, 1.01), (-1.6, 1.0), (-1.0, 0.975), (-0.3, 0.93),
@@ -129,6 +133,7 @@ SPECS = {
         GRILLE=(0.52, 0.38, 0.15), UPPER=(0.38, 0.6, 0.05), INTAKE=(0.62, 0.39), PLATES=(0.47, 0.63),
         MIRROR=0.48, HANDLES=(0.1, -0.75), BELT=(0.44, -1.12), FIN=-1.0, LIVERY=True, LIGHTBAR=True, PUSHBAR=True),
     'pickup': dict(
+        CROWN=1.8, CREASE=1.0,
         DRL='C', SURROUND=True,
         EXH='single',
         L=5.9, HW=1.015, H=1.95, WB=3.68, R=0.42,
@@ -141,6 +146,7 @@ SPECS = {
         GRILLE=(0.62, 0.55, 0.3), UPPER=(0.48, 0.92, 0.17), INTAKE=(0.74, 0.5), PLATES=(0.62, 0.74),
         MIRROR=1.05, HANDLES=(0.62, -0.12), BELT=(1.1, -0.36), FIN=None, CLAD=True, BED=(-0.56, -2.86, 0.84)),
     'van': dict(
+        CROWN=1.6,
         DRL='bar',
         EXH='single',
         L=5.4, HW=1.025, H=2.35, WB=3.13, R=0.37,
@@ -262,9 +268,15 @@ def section(z):
         (0.999, ymid + (ysh - ymid) * 0.3), (0.998, (ymid + ysh) / 2), (0.9975, ysh - 0.09), (0.9985, ysh - 0.066),
         (1.0035, ysh - 0.06), (0.9945, ysh - 0.052), (0.991, ysh - 0.03),
         (0.988, ysh - 0.012), (0.985, ysh), (0.975, ysh + 0.02), (0.962, ysh + 0.045), (0.945, yt - 0.03),
-        (0.925, yt - 0.014), (0.9, yt - 0.005), (0.86, yt), (0.75, yt + 0.008), (0.6, yt + 0.014), (0.42, yt + 0.019),
-        (0.22, yt + 0.022), (0.0, yt + 0.023),
+        (0.925, yt - 0.014), (0.9, yt - 0.005), (0.86, yt),
     ]
+    # the top's crown across the car, per model (a wide SUV's bonnet with a sedan's 2 cm crown read as a
+    # flat white plank), and on some a pair of shallow creases running down the bonnet - a 6 mm ridge whose
+    # top edge catches the light
+    cr, ck = SPECS[CID].get('CROWN', 1.0), SPECS[CID].get('CREASE', 0.0)
+    pts += [(0.75, yt + 0.008 * cr), (0.6, yt + 0.014 * cr), (0.53, yt + 0.0165 * cr),
+            (0.5, yt + 0.0172 * cr + 0.006 * ck), (0.47, yt + 0.0178 * cr + 0.002 * ck), (0.42, yt + 0.019 * cr),
+            (0.22, yt + 0.022 * cr), (0.0, yt + 0.023 * cr)]
     return [(px * w, py) for px, py in pts]
 
 
