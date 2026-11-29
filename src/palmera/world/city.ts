@@ -2381,7 +2381,7 @@ if (max(vColor.r, max(vColor.g, vColor.b)) < 0.08) totalEmissiveRadiance += vec3
     }
     lampUniforms.uLampOn.value = clamp((night - 0.15) / 0.5, 0, 1);
     // dims as the shops shut for the night
-    this.spillMat.opacity = clamp(night * 0.9, 0, 0.9) * clamp(cityUniforms.uLitShop.value / 0.85, 0.15, 1);
+    this.spillMat.opacity = clamp(night * 1.0, 0, 1.0) * clamp(cityUniforms.uLitShop.value / 0.85, 0.15, 1);
     const n = 0.7 + night * 1.8;
     this.neonMat.color.setRGB(n, n, n);
     const sn = 0.55 + night * 3.2;
@@ -2678,7 +2678,9 @@ function spillTexture(): THREE.CanvasTexture {
   }
   x.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
+  // a falloff, not a picture: read as linear (taken as sRGB it was squared on the way in, and the pool
+  // shrank to a thin bright line along the foot of the glass)
+  t.colorSpace = THREE.NoColorSpace;
   return t;
 }
 
