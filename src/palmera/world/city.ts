@@ -928,6 +928,38 @@ float sdN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   return m;
 }
 
+/**
+ * No lawn is one even green, and it shows most from a distance where the mowing stripes fade: dry
+ * straw-coloured patches where the sprinklers don't reach, darker lusher stretches, a mottle. Needs
+ * vLawnW (world position) and lnN (value noise) in the fragment shader.
+ */
+const LAWN_PATCHES = `{
+  vec2 lw = vLawnW.xz;
+  float mA = lnN(lw / 19.0) * 0.7 + lnN(lw / 5.0 + 3.0) * 0.3, mB = lnN(lw / 6.5 + 11.0), mC = lnN(lw / 43.0 - 5.0);
+  vec3 tint = vec3(1.0);
+  tint = mix(tint, vec3(1.2, 1.05, 0.58), smoothstep(0.46, 0.66, mA) * 0.8);
+  tint = mix(tint, vec3(0.74, 0.88, 0.72), smoothstep(0.42, 0.62, mC) * 0.7);
+  diffuseColor.rgb *= tint * (0.82 + 0.36 * mB);
+}`;
+const LAWN_NOISE = `varying vec3 vLawnW;
+float lnH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float lnN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(lnH(i), lnH(i + vec2(1.0, 0.0)), f.x), mix(lnH(i + vec2(0.0, 1.0)), lnH(i + vec2(1.0, 1.0)), f.x), f.y); }`;
+
+/** the yards' own grass (laid over the ground) gets the same patches as the lawn under it */
+function lawnPatches<M extends THREE.MeshStandardMaterial>(m: M): M {
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLawnW;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLawnW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + LAWN_NOISE)
+      .replace('#include <map_fragment>', '#include <map_fragment>\n' + LAWN_PATCHES);
+  };
+  m.customProgramCacheKey = () => 'palmera-yardgrass-v2';
+  return m;
+}
+
 function swayMaterial(base: THREE.MeshStandardMaterial, height: number): THREE.MeshStandardMaterial {
   base.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = cityUniforms.uTime;
@@ -1255,10 +1287,14 @@ export class City {
         .replace('#include <common>', '#include <common>\nvarying vec3 vLawnW;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLawnW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vLawnW;')
+        .replace(
+          '#include <common>',
+          '#include <common>\n' + LAWN_NOISE,
+        )
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
+${LAWN_PATCHES}
 {
   vec2 lp = vLawnW.xz;
   vec2 yc = floor(lp / vec2(17.0, 15.0));
@@ -1271,6 +1307,7 @@ export class City {
 }`,
         );
     };
+    lawn.customProgramCacheKey = () => 'palmera-lawn-v3';
     this.add(g1.geo(), D(lawn, 'leafy_grass', { scale: 2.5, albedo: 0.9, normal: 0.9, rough: [0.75, 1] }));
     const g2 = new MB();
     g2.flat(80, MAIN.z0, MAIN.x1, MAIN.z1, 0, 8);
@@ -1488,7 +1525,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
       court: { mb: new MB(), mat: new THREE.MeshStandardMaterial({ map: T.courtTexture(), roughness: 0.9 }), y: 0.04, rep: 1 },
       lot: { mb: new MB(), mat: D(new THREE.MeshStandardMaterial({ map: T.lotTexture(), roughness: 0.92  }), 'asphalt_02', { scale: 6, albedo: 0.7, normal: 0.9, rough: [0.55, 0.95] }), y: 0.03, rep: 10 },
       plaza: { mb: new MB(), mat: D(plazaPaving(this.map.flats.find((f) => f.kind === 'plaza')), 'terrazzo_tiles', { aligned: true, scale: 3, albedo: 0.8, normal: 0.6, rough: [0.3, 0.7] }), y: 0.04, rep: 3 },
-      grass: { mb: new MB(), mat: D(new THREE.MeshStandardMaterial({ map: T.grassTexture(), roughness: 0.95 }), 'leafy_grass', { scale: 2.5, albedo: 0.9, normal: 0.9, rough: [0.75, 1] }), y: 0.035, rep: 20 },
+      grass: { mb: new MB(), mat: D(lawnPatches(new THREE.MeshStandardMaterial({ map: T.grassTexture(), roughness: 0.95 })), 'leafy_grass', { scale: 2.5, albedo: 0.9, normal: 0.9, rough: [0.75, 1] }), y: 0.035, rep: 20 },
     };
     for (const f of this.map.flats) {
       const k = kinds[f.kind];
