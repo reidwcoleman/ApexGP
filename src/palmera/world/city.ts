@@ -972,6 +972,43 @@ function lawnPatches<M extends THREE.MeshStandardMaterial>(m: M): M {
   return m;
 }
 
+/**
+ * A soft rounded-rectangle shade that darkens what it lies on (dst x (1 - a)): the falloff is worked
+ * out in the shader from the quad's own coordinates (a canvas texture's alpha never came through)
+ */
+function contactShadeMaterial(): THREE.MeshBasicMaterial {
+  const m = new THREE.MeshBasicMaterial({
+    color: 0x000000,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.ZeroFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vCs;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCs = position.xz * 2.0;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vCs;')
+      .replace(
+        '#include <opaque_fragment>',
+        `{
+  vec2 q = abs(vCs);
+  float d = pow(pow(q.x, 4.0) + pow(q.y, 4.0), 0.25);
+  diffuseColor.a = (1.0 - smoothstep(0.35, 1.0, d)) * 0.5;
+}
+#include <opaque_fragment>`,
+      );
+  };
+  m.customProgramCacheKey = () => 'palmera-contactshade-v1';
+  return m;
+}
+
 function swayMaterial(base: THREE.MeshStandardMaterial, height: number): THREE.MeshStandardMaterial {
   base.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = cityUniforms.uTime;
@@ -2109,6 +2146,23 @@ if (max(vColor.r, max(vColor.g, vColor.b)) < 0.08) totalEmissiveRadiance += vec3
       pv.setFromMatrixPosition(it.m);
       const r = sz[0];
       this.map.colliders.add(pv.x - r, pv.z - r, pv.x + r, pv.z + r, pv.y - 0.2, pv.y + sz[1], true);
+    }
+    // contact shade: a soft dark patch on the paving under each piece, the size of its own footprint -
+    // benches, bins and hydrants stood on the pavement as if pasted on (the sun's shadow falls off to
+    // one side; under the thing itself, where no light reaches, nothing darkened)
+    {
+      const ao: Inst[] = [];
+      const off = new THREE.Matrix4().makeTranslation(0, 0.018, 0), sc = new THREE.Matrix4();
+      for (const [kind, list] of by) {
+        const g = furnitureGeometry(kind);
+        g.computeBoundingBox();
+        const bb = g.boundingBox!;
+        const sx = (bb.max.x - bb.min.x) * 1.25 + 0.3, sz = (bb.max.z - bb.min.z) * 1.25 + 0.3;
+        if (!Number.isFinite(sx) || sx > 6 || sz > 6) continue;
+        const cx = (bb.max.x + bb.min.x) / 2, cz = (bb.max.z + bb.min.z) / 2;
+        for (const it of list) ao.push({ m: it.m.clone().multiply(off).multiply(sc.makeTranslation(cx, 0, cz)).multiply(new THREE.Matrix4().makeScale(sx, 1, sz)) });
+      }
+      chunked(this.scene, this.chunks, ao, new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), contactShadeMaterial(), { far: 160, shadow: false, receive: false });
     }
     for (const [kind, list] of by) {
       chunked(this.scene, this.chunks, list, furnitureGeometry(kind), kind === 'shelter' ? glassy : mat, { far: kind === 'shelter' || kind === 'sign' ? 380 : 220, shadow: true, shadowGeo: propGeometry(kind) ? furnitureGeometry(kind, false) : undefined });
