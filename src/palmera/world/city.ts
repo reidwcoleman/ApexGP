@@ -1440,6 +1440,7 @@ export class City {
   spillMat: THREE.MeshBasicMaterial;
   neonMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: true });
   signMat = neonSignMaterial();
+  shopSignMat = shopSignMaterial();
   palmMats: THREE.MeshStandardMaterial[] = [];
   private beaconMat = new THREE.MeshBasicMaterial({ color: 0xffeeaa });
 
@@ -2073,6 +2074,33 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
    * Light from the shop windows on the pavement: a soft fan in front of every street-floor shop
    * window (the same 4.6 m bays the facade shader draws), warm mostly, cool for a few, on at night.
    */
+  /**
+   * A fascia sign over about half the shop bays: the shop's trade lettered on a painted board just
+   * above the glass, under the awning line (the shopfronts were glass in bare stucco, a street of
+   * anonymous units); lit as the shops are, at night.
+   */
+  private buildShopSigns() {
+    const out: Inst[] = [];
+    const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    for (const b of this.map.buildings) {
+      if (b.y0 !== 0 || !(b.style === 1 || b.style === 3) || b.h < 4) continue;
+      for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const halfW = nx !== 0 ? b.d / 2 : b.w / 2;
+        const nCols = Math.max(Math.floor((2 * halfW - 1.2) / 4.6), 0);
+        const off = (2 * halfW - nCols * 4.6) / 2;
+        for (let i = 0; i < nCols; i++) {
+          const h = Math.abs(Math.sin(b.x * 7.31 + b.z * 19.17 + i * 5.3 + nx * 3 + nz * 13) * 24634.6345) % 1;
+          if (h > 0.55) continue;
+          const u = -halfW + off + (i + 0.5) * 4.6;
+          const x = b.x + nx * (b.w / 2 + 0.035) + (nx !== 0 ? 0 : u), z = b.z + nz * (b.d / 2 + 0.035) + (nx !== 0 ? u : 0);
+          q.setFromAxisAngle(up, Math.atan2(nx, nz));
+          out.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, 3.2, z), q, new THREE.Vector3(3.7, 0.5, 1)), a: [Math.floor((h / 0.55) * SHOP_NAMES.length) % SHOP_NAMES.length] });
+        }
+      }
+    }
+    chunked(this.scene, this.chunks, out, new THREE.PlaneGeometry(1, 1), this.shopSignMat, { far: 260, shadow: false, receive: true, attr: { name: 'aCell', size: 1 } });
+  }
+
   private buildSpill() {
     const out: Inst[] = [];
     const tmp: ReturnType<typeof this.map.colliders.query> = [];
@@ -2549,6 +2577,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
     pm.forEach((m) => (m.renderOrder = 2));
     chunked(this.scene, this.chunks, pools, poolGeo, this.poolAddMat, { far: 260, shadow: false, receive: false }).forEach((m) => (m.renderOrder = 3));
     this.buildSpill();
+    this.buildShopSigns();
     chunked(this.scene, this.chunks, groups.get('umbrella') ?? [], propGeometry('umbrella') ?? umbrellaGeometry(), std({ side: THREE.DoubleSide, roughness: 0.85 }), { far: 300, shadow: true, lodGeo: umbrellaGeometry(), lodDist: 70, shadowGeo: umbrellaGeometry() });
     chunked(this.scene, this.chunks, groups.get('lounger') ?? [], propGeometry('lounger') ?? loungerGeometry(), std({ roughness: 0.5 }), { far: 160, shadow: false, lodGeo: loungerGeometry(), lodDist: 50 });
     // the hut's windows (its near-black parts) are glass, glossy, mirroring the sky and the sea - they
@@ -2801,6 +2830,7 @@ if (max(vColor.r, max(vColor.g, vColor.b)) < 0.08) totalEmissiveRadiance += vec3
     lampUniforms.uLampOn.value = clamp((night - 0.15) / 0.5, 0, 1);
     // dims as the shops shut for the night
     this.spillMat.opacity = clamp(night * 1.0, 0, 1.0) * clamp(cityUniforms.uLitShop.value / 0.85, 0.15, 1);
+    this.shopSignMat.emissiveIntensity = clamp(night, 0, 1) * 0.9 * clamp(cityUniforms.uLitShop.value / 0.85, 0.1, 1);
     const n = 0.7 + night * 1.8;
     this.neonMat.color.setRGB(n, n, n);
     const sn = 0.55 + night * 3.2;
@@ -2809,6 +2839,64 @@ if (max(vColor.r, max(vColor.g, vColor.b)) < 0.08) totalEmissiveRadiance += vec3
     const bk = (0.6 + night * 3) * blink;
     this.beaconMat.color.setRGB(bk * 1.0, bk * 0.25, bk * 0.2);
   }
+}
+
+// ------------------------------------------------------------ shop fascia signs
+const SHOP_NAMES = ['COFFEE', 'BAKERY', 'PHARMACY', 'TACOS', 'SURF SHOP', 'BOOKS', 'DELI', 'NAILS', 'OPTICAL', 'FLORIST', 'GELATO', 'HARDWARE', 'LAUNDRY', 'BARBER', 'PIZZA', 'MARKET'];
+const SHOP_STYLES: [string, string, string][] = [
+  // board, lettering, font
+  ['#1f3a2e', '#f3ead2', 'bold 40px Georgia, serif'],
+  ['#f4efe4', '#b2312a', 'bold 42px system-ui, sans-serif'],
+  ['#14233d', '#ffffff', '600 40px system-ui, sans-serif'],
+  ['#b8452f', '#fff4dc', 'bold 42px system-ui, sans-serif'],
+  ['#e9d9b8', '#2a2622', 'italic bold 40px Georgia, serif'],
+  ['#2b2b2e', '#f2c14e', 'bold 40px system-ui, sans-serif'],
+  ['#ffffff', '#1d5c8f', '800 40px system-ui, sans-serif'],
+  ['#6d2a4a', '#f7e6ee', 'bold 40px Georgia, serif'],
+];
+
+/** one atlas, 4 x 4 boards of 512 x 64 px (the 3.7 x 0.5 m board's shape), each a trade in its own
+ *  paint and lettering; the instances pick their board with aCell */
+function shopSignMaterial(): THREE.MeshStandardMaterial {
+  const cw = 512, ch = 64;
+  const c = document.createElement('canvas');
+  c.width = cw * 4;
+  c.height = ch * 4;
+  const x = c.getContext('2d')!;
+  SHOP_NAMES.forEach((name, i) => {
+    const [bg, fg, font] = SHOP_STYLES[(i * 5) % SHOP_STYLES.length];
+    const ox = (i % 4) * cw, oy = Math.floor(i / 4) * ch;
+    x.fillStyle = bg;
+    x.fillRect(ox, oy, cw, ch);
+    // a thin inset rule and a darker lower lip: a painted board, not a printed sticker
+    x.strokeStyle = fg;
+    x.globalAlpha = 0.55;
+    x.lineWidth = 2;
+    x.strokeRect(ox + 7, oy + 6, cw - 14, ch - 12);
+    x.globalAlpha = 0.25;
+    x.fillStyle = '#000';
+    x.fillRect(ox, oy + ch - 4, cw, 4);
+    x.globalAlpha = 1;
+    x.font = font;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillStyle = fg;
+    const spaced = name.split('').join(String.fromCharCode(8202));
+    x.fillText(spaced, ox + cw / 2, oy + ch / 2 + 2, cw - 60);
+  });
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  t.generateMipmaps = true;
+  const m = new THREE.MeshStandardMaterial({ map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  m.onBeforeCompile = (sh) => {
+    const cell = (v: string) => `${v} = (${v} + vec2(mod(aCell, 4.0), 3.0 - floor(aCell / 4.0))) / 4.0;`;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aCell;')
+      .replace('#include <uv_vertex>', `#include <uv_vertex>\n${cell('vMapUv')}\n#ifdef USE_EMISSIVEMAP\n${cell('vEmissiveMapUv')}\n#endif`);
+  };
+  m.customProgramCacheKey = () => 'palmera-shop-sign';
+  return m;
 }
 
 // ------------------------------------------------------------ neon hotel signs
