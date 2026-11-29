@@ -7,7 +7,7 @@ import { box, cyl, merge, prep } from '../core/geo';
 import { Rng, clamp } from '../core/math';
 import {
   BEACH,
-  SPIT, BRIDGE, CityMap, ISLAND, MAIN, ROAD_HALF, SIDEWALK, WATER_Y, bridgeDeckY, groundAt, groundBase, pondShape, regionAt,
+  SPIT, BRIDGE, CityMap, ISLAND, MAIN, ROAD_HALF, LANE_OFF, SIDEWALK, WATER_Y, bridgeDeckY, groundAt, groundBase, pondShape, regionAt,
   type BuildingSpec, type PropSpec,
 } from './map';
 import * as T from './textures';
@@ -1564,7 +1564,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
 
   private buildRoads() {
     const roadTex = T.roadTexture();
-    const roads = new MB(), swamp = new MB(), inter = new MB(), cross = new MB(), bars = new MB(), tact = new MB();
+    const roads = new MB(), swamp = new MB(), inter = new MB(), cross = new MB(), bars = new MB(), tact = new MB(), arrows = new MB();
     const m = this.map;
     // at a signalled junction the lane lines stop short: the crossing (ROAD_HALF+0.3 .. +3.3 from the
     // node) and a stop bar across the inbound lane just behind it sit on plain asphalt, not painted through
@@ -1588,6 +1588,19 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
         rect(inter, ROAD_HALF, ta, -ROAD_HALF, ROAD_HALF, y, world);
         // traffic into A drives on A's side of the road's right: offsets < 0
         rect(bars, ROAD_HALF + 3.6, ROAD_HALF + 4.05, -ROAD_HALF + 0.35, -0.2, 0.03, (t, o) => [(o + ROAD_HALF - 0.35) / (ROAD_HALF - 0.55), (t - ROAD_HALF - 3.6) / 0.45]);
+      }
+      // lane arrows painted 8-14 m back from a signalled junction: straight on, or straight-and-left on
+      // about a third (head toward the junction, the left branch to the driver's left)
+      if (!e.swamp && e.len > 2 * ROAD_HALF + 30) {
+        const AL = 6.0, AW = 1.4;
+        if (A.light) {
+          const t0 = ROAD_HALF + 8, var_ = (e.id * 7 + 1) % 3 === 0 ? 0.5 : 0;
+          rect(arrows, t0, t0 + AL, -LANE_OFF - AW / 2, -LANE_OFF + AW / 2, 0.031, (t, o) => [var_ + 0.5 * (-LANE_OFF + AW / 2 - o) / AW, 1 - (t - t0) / AL]);
+        }
+        if (B.light) {
+          const t0 = e.len - ROAD_HALF - 8 - AL, var_ = (e.id * 5 + 2) % 3 === 0 ? 0.5 : 0;
+          rect(arrows, t0, t0 + AL, LANE_OFF - AW / 2, LANE_OFF + AW / 2, 0.031, (t, o) => [var_ + 0.5 * (o - (LANE_OFF - AW / 2)) / AW, (t - t0) / AL]);
+        }
       }
       if (tb < e.len - ROAD_HALF) {
         rect(inter, tb, e.len - ROAD_HALF, -ROAD_HALF, ROAD_HALF, y, world);
@@ -1625,6 +1638,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
     this.add(inter.geo(), addLampLight(D(new THREE.MeshStandardMaterial({ map: T.intersectionTexture(), roughness: 0.92  }), 'asphalt_02', asph), 1.3, 2.0));
     const cw = this.add(cross.geo(), new THREE.MeshStandardMaterial({ map: T.crosswalkTexture(), transparent: true, roughness: 0.9, depthWrite: false }));
     this.add(tact.geo(), new THREE.MeshStandardMaterial({ map: tactileTexture(), roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    this.add(arrows.geo(), new THREE.MeshStandardMaterial({ map: laneArrowTexture(), transparent: true, depthWrite: false, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     // storm drains: a cast-iron grate in the gutter near each end of every street, both sides, with the
     // dark intake slot in the kerb face above it
     {
@@ -3119,5 +3133,50 @@ function drainGrateTexture(): THREE.Texture {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
+  return t;
+}
+
+/** worn white lane arrows: straight on (left half) and straight-and-left (right half), head at the top */
+function laneArrowTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const x = c.getContext('2d')!;
+  x.clearRect(0, 0, 256, 512);
+  x.fillStyle = '#ecebe4';
+  for (const ox of [0, 128]) {
+    // the stem and head of the straight arrow
+    x.fillRect(ox + 54, 150, 20, 350);
+    x.beginPath();
+    x.moveTo(ox + 64, 8);
+    x.lineTo(ox + 100, 160);
+    x.lineTo(ox + 28, 160);
+    x.closePath();
+    x.fill();
+  }
+  // the left branch: a curve off the stem to a head pointing left
+  x.lineWidth = 18;
+  x.strokeStyle = '#ecebe4';
+  x.beginPath();
+  x.moveTo(128 + 64, 400);
+  x.quadraticCurveTo(128 + 64, 280, 128 + 28, 270);
+  x.stroke();
+  x.beginPath();
+  x.moveTo(128 + 2, 266);
+  x.lineTo(128 + 36, 236);
+  x.lineTo(128 + 36, 300);
+  x.closePath();
+  x.fill();
+  // worn: tyre-scuffed gaps and grime
+  x.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 900; i++) {
+    x.globalAlpha = 0.15 + Math.random() * 0.5;
+    x.fillRect(Math.random() * 256, Math.random() * 512, 1 + Math.random() * 3, 1 + Math.random() * 4);
+  }
+  x.globalAlpha = 1;
+  x.globalCompositeOperation = 'source-over';
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
   return t;
 }
