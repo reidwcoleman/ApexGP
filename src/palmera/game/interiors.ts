@@ -7,6 +7,66 @@ import { platforms } from '../world/map';
 import type { Game } from './game';
 
 const IY = -40; // floor height of the rooms
+
+/**
+ * Packaging on the shelf stock, worked out in each product's own space from its instance colour: boxes
+ * get a front panel with a brand block and lines of small print, cans a printed band between silver
+ * rims, bottles a paper label and a coloured cap. They were plain blocks of colour - a toy shop.
+ */
+function packaging(m: THREE.MeshStandardMaterial, kind: 'box' | 'can' | 'bottle') {
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vObj = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nfloat pkH(float n) { return fract(sin(n * 91.7) * 43758.5); }')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  vec3 base = diffuseColor.rgb;
+  float id = dot(base, vec3(13.1, 71.7, 37.3));
+  vec3 ink = mix(vec3(0.97, 0.96, 0.92), vec3(0.08, 0.08, 0.1), step(0.5, pkH(id + 3.0)));
+  vec3 accent = vec3(pkH(id + 1.0), pkH(id + 2.0), pkH(id + 5.0));
+  accent = mix(accent, vec3(0.95, 0.8, 0.2), 0.35);
+  float y = vObj.y;
+  ${kind === 'box' ? `
+  // the face out to the aisle is +-x; the panel and the print run across z
+  float face = step(0.45, abs(vObj.x));
+  float u = vObj.z;
+  float panel = step(0.42, y) * step(y, 0.8) * step(abs(u), 0.4);
+  float logo = step(0.52, y) * step(y, 0.7) * step(abs(u - 0.05 * (pkH(id) - 0.5)), 0.28);
+  float print = step(0.16, y) * step(y, 0.34) * step(abs(u), 0.36) * step(0.5, fract(y * 28.0)) * step(0.3, fract(u * 3.0 + pkH(id + 7.0)));
+  vec3 c = base;
+  c = mix(c, ink, panel * face);
+  c = mix(c, accent, logo * face);
+  c = mix(c, ink * 0.6 + base * 0.4, print * face * 0.8);
+  // a darker band along the top edge, the flap of the carton
+  c *= 1.0 - 0.18 * step(0.94, y);
+  diffuseColor.rgb = c;` : kind === 'can' ? `
+  float rim = step(y, 0.06) + step(0.94, y);
+  float band = step(0.3, y) * step(y, 0.72);
+  float stripe = step(0.46, y) * step(y, 0.56);
+  vec3 c = base;
+  c = mix(c, ink, band * 0.85);
+  c = mix(c, base * 1.15, stripe);
+  c = mix(c, vec3(0.75, 0.76, 0.78), min(rim, 1.0));
+  diffuseColor.rgb = c;` : `
+  // bottle: a cap at the neck, a paper label round the body, the plastic tinted by the drink
+  float cap = step(0.9, y);
+  float label = step(0.22, y) * step(y, 0.55);
+  float lstripe = step(0.33, y) * step(y, 0.43);
+  vec3 c = base * 0.75;
+  c = mix(c, ink, label);
+  c = mix(c, base * 1.1, lstripe);
+  c = mix(c, accent * 0.9, cap);
+  diffuseColor.rgb = c;`}
+}`,
+      );
+  };
+  m.customProgramCacheKey = () => 'palmera-pack-' + kind;
+  return m;
+}
 const W = 10, D = 8.5, H = 3.4;
 
 interface Room {
@@ -107,7 +167,9 @@ export class Interiors {
       const x = -3.6 + k * 2.4;
       add(new THREE.BoxGeometry(2.2, 2.3, 0.8), mat(0x2b2f33, { metalness: 0.4 }), x, 1.15, -D / 2 + 0.4, true);
       add(new THREE.PlaneGeometry(2.0, 1.9), fridgeGlow, x, 1.2, -D / 2 + 0.81);
-      for (let r = 0; r < 4; r++) for (let b = 0; b < 8; b++) add(new THREE.BoxGeometry(0.16, 0.3, 0.05), mat([0xd62828, 0x1f6fd1, 0xf2b705, 0x2a9d4a, 0xff7ac0][(b + r + k) % 5], { roughness: 0.3 }), x - 0.85 + b * 0.24, 0.45 + r * 0.46, -D / 2 + 0.83);
+      // a glass door over the stock, catching the strip lights
+      add(new THREE.PlaneGeometry(2.04, 2.0), new THREE.MeshPhysicalMaterial({ color: 0xdfeef2, transparent: true, opacity: 0.14, roughness: 0.04, metalness: 0, clearcoat: 1, depthWrite: false }), x, 1.2, -D / 2 + 1.06).castShadow = false;
+      for (let r = 0; r < 4; r++) add(new THREE.BoxGeometry(2.0, 0.02, 0.24), mat(0xc9ced2, { metalness: 0.5 }), x, 0.29 + r * 0.46, -D / 2 + 0.93).castShadow = false;
     }
     // two gondolas: plinth, back panel, four shelf boards a side with price strips, and stock in
     // blocks of one product the way stores face them up (cereal boxes, cans, bottles, snack bags)
@@ -123,12 +185,12 @@ export class Interiors {
     );
     const boxG = new THREE.BoxGeometry(1, 1, 1);
     boxG.translate(0, 0.5, 0);
-    const prodMat = new THREE.MeshStandardMaterial({ roughness: 0.55 });
+    const prodMat = packaging(new THREE.MeshStandardMaterial({ roughness: 0.55 }), 'box');
     const MAX = 1400;
     const kinds = {
       box: new THREE.InstancedMesh(boxG, prodMat, MAX),
-      can: new THREE.InstancedMesh(cyl, new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.55 }), MAX),
-      bottle: new THREE.InstancedMesh(bottleG, new THREE.MeshStandardMaterial({ roughness: 0.15, metalness: 0.05 }), MAX),
+      can: new THREE.InstancedMesh(cyl, packaging(new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0.55 }), 'can'), MAX),
+      bottle: new THREE.InstancedMesh(bottleG, packaging(new THREE.MeshStandardMaterial({ roughness: 0.15, metalness: 0.05 }), 'bottle'), MAX),
     };
     const count = { box: 0, can: 0, bottle: 0 };
     const m4 = new THREE.Matrix4(), col = new THREE.Color();
@@ -141,6 +203,26 @@ export class Interiors {
       col.set(c).multiplyScalar(0.85 + rnd() * 0.25);
       kinds[k].setColorAt(count[k]++, col);
     };
+    // the fridges' stock: bottles and cans in rows on the four shelves, backlit by the glow
+    const drinks = [0xd62828, 0x1f6fd1, 0xf2b705, 0x2a9d4a, 0xff7ac0, 0xf28c28, 0x7fd3e0];
+    for (let k = 0; k < 4; k++) {
+      const fx = -3.6 + k * 2.4;
+      for (let r = 0; r < 4; r++) {
+        const y = 0.3 + r * 0.46;
+        let q = fx - 0.92;
+        while (q < fx + 0.86) {
+          const c = drinks[Math.floor(rnd() * drinks.length)];
+          const can = rnd() < 0.4;
+          const n = 2 + Math.floor(rnd() * 3);
+          for (let i = 0; i < n && q < fx + 0.9; i++) {
+            if (can) put('can', q + 0.033, y, -D / 2 + 0.93, 0.033, 0.12, 0.033, c);
+            else put('bottle', q + 0.037, y, -D / 2 + 0.93, 0.037, 0.27, 0.037, c);
+            q += can ? 0.072 : 0.08;
+          }
+          q += 0.02;
+        }
+      }
+    }
     const Z0 = -2.7, Z1 = 1.5;
     const levels = [0.14, 0.54, 0.94, 1.34];
     for (const gx of [-1.6, 1.6]) {
