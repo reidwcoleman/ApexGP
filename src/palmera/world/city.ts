@@ -896,7 +896,7 @@ float sdN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
   float mac = sdN(sp * 0.04) * 0.6 + sdN(sp * 0.17) * 0.4;
   diffuseColor.rgb *= 0.86 + 0.28 * mac;
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.03, 0.99, 0.94), sdN(sp * 0.023 + 5.0));
-  sdTram = smoothstep(0.48, 0.7, sdN(sp * 0.07 + 3.1));
+  sdTram = smoothstep(0.4, 0.6, sdN(sp * 0.07 + 3.1));
   // churned sand is a little darker (its own little shadows)
   diffuseColor.rgb *= 1.0 - 0.08 * sdTram;
 }`,
@@ -924,7 +924,7 @@ float sdN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f)
 }`,
       );
   };
-  m.customProgramCacheKey = () => prevKey() + '|sand2';
+  m.customProgramCacheKey = () => prevKey() + '|sand3';
   return m;
 }
 
