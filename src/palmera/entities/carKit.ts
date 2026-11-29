@@ -638,6 +638,32 @@ function screenBase(glass: THREE.BufferGeometry | undefined): { y: number; z: nu
 
 const cache = new Map<string, KitModel>();
 
+/** 5x7 block letters for painted lettering (rows top to bottom, '1' = ink) */
+const GLYPHS: Record<string, string[]> = {
+  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+  M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'],
+  B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
+  U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
+  L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+  N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
+  C: ['01111', '10000', '10000', '10000', '10000', '10000', '01111'],
+  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+  T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
+  X: ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
+  I: ['11111', '00100', '00100', '00100', '00100', '00100', '11111'],
+};
+
+/** calls ink(u, v) for every inked cell of a word in GLYPHS: u across from the word's centre (left to
+ *  right as read), v down from its top, both at a cell's centre, for cells px wide */
+function eachInk(word: string, px: number, ink: (u: number, v: number) => void) {
+  const width = word.length * 6 * px - px;
+  for (let li = 0; li < word.length; li++) {
+    const g = GLYPHS[word[li]];
+    for (let r = 0; r < 7; r++)
+      for (let c = 0; c < 5; c++) if (g[r][c] === '1') ink(li * 6 * px + c * px + px / 2 - width / 2, r * px + px / 2);
+  }
+}
+
 export function kitModel(type: CarType, spec: CarSpec, variant: number): KitModel | null {
   const ids = VARIANTS[type];
   if (!ids || !hasKit(type)) return null;
@@ -654,9 +680,20 @@ export function kitModel(type: CarType, spec: CarSpec, variant: number): KitMode
   const tails = withColor(p.tails, [0.85, 0.03, 0.02], true);
   const extra: THREE.BufferGeometry[] = [];
   if (type === 'taxi') {
+    // the roof sign: a cream housing lit from inside (it glows with the lamps at night) on a black
+    // plinth, TAXI in black on its front and back (it was a blank box, dark from the front)
     const sign = new THREE.BoxGeometry(0.62, 0.2, 0.26);
-    sign.translate(0, b.H + 0.1, -0.15);
-    extra.push(withColor(sign, [1, 0.88, 0.45]));
+    // (centred on z = 0: the lamp shader blacks out faces turned toward the car's centre - lamp
+    // housings inside the body - and set 15 cm back the sign's front face was one of them)
+    sign.translate(0, b.H + 0.135, 0);
+    extra.push(withColor(sign, [1, 0.93, 0.7]));
+    const ink: [number, number, number] = [0.02, 0.02, 0.02];
+    for (const f of [1, -1])
+      eachInk('TAXI', 0.021, (u, v) => {
+        const q = new THREE.BoxGeometry(0.02, 0.02, 0.006);
+        q.translate(f * u, b.H + 0.135 + 0.074 - v, f * 0.132);
+        extra.push(withColor(q, ink));
+      });
   }
   const lamps = extra.length ? mergeColored([heads, tails, ...extra]) : mergeColored([heads, tails]);
   // a cabin behind the glass: tub, dash, seat backs, headlining (so the see-through glass shows a car, not a hollow shell)
@@ -716,6 +753,30 @@ export function kitModel(type: CarType, spec: CarSpec, variant: number): KitMode
   }
   // livery and roof gear: kept out of the cabin's shade (below)
   const livery: THREE.BufferGeometry[] = [];
+  if (type === 'taxi') {
+    const base = new THREE.BoxGeometry(0.66, 0.035, 0.3);
+    base.translate(0, b.H + 0.018, 0);
+    livery.push(withColor(base, [0.03, 0.03, 0.03]));
+    // a black checker band along both sides at door-handle height, two rows of squares, each square on
+    // the body's side as measured at its own station (the flanks curve in toward the ends)
+    const pos = p.body.getAttribute('position');
+    const yb = b.H * 0.56, sq = 0.05;
+    for (let k = 0; k < 44; k++) {
+      const zc = -b.L * 0.31 + (k + 0.5) * sq;
+      let hw = 0;
+      for (let i = 0; i < pos.count; i++)
+        if (Math.abs(pos.getY(i) - yb) < 0.06 && Math.abs(pos.getZ(i) - zc) < 0.06) hw = Math.max(hw, Math.abs(pos.getX(i)));
+      if (!hw) continue;
+      for (let r = 0; r < 2; r++) {
+        if ((k + r) % 2) continue;
+        for (const sd of [-1, 1]) {
+          const q = new THREE.BoxGeometry(0.006, sq, sq);
+          q.translate(sd * (hw + 0.003), yb + (r - 0.5) * sq, zc);
+          livery.push(withColor(q, [0.03, 0.03, 0.03]));
+        }
+      }
+    }
+  }
   if (type === 'ambulance') {
     // a red stripe painted round the lower body, above the wheel arches and under the shoulder line. It
     // was a 3 cm slab hung off the measured width (the mirrors') above the belt, where the box is narrower,
@@ -747,21 +808,11 @@ export function kitModel(type: CarType, spec: CarSpec, variant: number): KitMode
         if (y > 1.3 && y < 1.6 && Math.abs(z) < b.L * 0.25) hu = Math.max(hu, Math.abs(pos.getX(i)));
       }
       if (hu < 0.5) hu = hw;
-      const GL: Record<string, string[]> = {
-        A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
-        M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'],
-        B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
-        U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
-        L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
-        N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
-        C: ['01111', '10000', '10000', '10000', '10000', '10000', '01111'],
-        E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
-      };
       const word = 'AMBULANCE', px = 0.036, yTop = 1.62, zc = -b.L * 0.1;
       const width = word.length * 6 * px - px;
       for (const sd of [-1, 1]) {
         for (let li = 0; li < word.length; li++) {
-          const g = GL[word[li]];
+          const g = GLYPHS[word[li]];
           for (let r = 0; r < 7; r++)
             for (let c = 0; c < 5; c++) {
               if (g[r][c] !== '1') continue;
