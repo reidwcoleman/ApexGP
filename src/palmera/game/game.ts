@@ -1037,7 +1037,7 @@ export class Game {
     }
     collideVehicles(this.vehicles, this.events);
     {
-      const k = clamp((night - 0.1) / 0.6, 0, 1) * 5.5;
+      const k = clamp((night - 0.1) / 0.6, 0, 1) * 3.2;
       this.beamMat.color.setRGB(k, k * 0.95, k * 0.82);
     }
     setCarNight(night);
@@ -1344,7 +1344,9 @@ function beamTexture(): THREE.Texture {
   const img = x.createImageData(W, H);
   for (let j = 0; j < H; j++) {
     const d = ((j + 0.5) / H) * 22; // metres ahead of the bumper (canvas top = v 1 = the car)
-    const along = Math.min(1, d / 2.2) ** 1.5 / (1 + (d / 9) ** 2);
+    // dipped beams: dim at the bumper, building over the first few metres and carrying well up the
+    // road (it used to peak 3 m out - a torch disc in front of the car)
+    const along = (1 - Math.exp(-d / 3.2)) ** 2 / (1 + (d / 15) ** 2);
     const half = 0.9 + d * 0.28; // half-width of the fan
     for (let i = 0; i < W; i++) {
       const xm = ((i + 0.5) / W - 0.5) * 7;
@@ -1359,6 +1361,7 @@ function beamTexture(): THREE.Texture {
   }
   x.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
+  // a falloff, read as linear (as sRGB it was squared and the pool died out 8 m ahead)
+  t.colorSpace = THREE.NoColorSpace;
   return t;
 }
