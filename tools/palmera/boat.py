@@ -24,7 +24,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 K.PREFIX = 'boat_'
 
 L, HW = 7.0, 1.2
-N = 24
+N = 60
 
 
 def ss(a, b, x):
@@ -56,21 +56,24 @@ def mesh(verts, faces, col):
 
 
 # ---------------------------------------------------------------- topsides (painted)
+TP = 5
 top_v, top_f = [], []
 bot_v, bot_f = [], []
 for i in range(N + 1):
     z, hw, sh, cy, kl = section(i / N)
     cw = hw * 0.9
-    # topsides: chine -> two flare points -> sheer, both sides
+    # topsides: chine -> a curved flare -> sheer, both sides (five points: three made a faceted, slab-sided hull)
     for s in (-1, 1):
-        top_v += [(s * cw, cy, z), (s * hw * 0.97, cy + (sh - cy) * 0.45, z), (s * hw, sh, z)]
+        for k in range(TP):
+            f = k / (TP - 1)
+            top_v.append((s * (cw + (hw - cw) * math.sin(f * math.pi / 2)), cy + (sh - cy) * f, z))
     # bottom: chine -> half -> keel -> half -> chine
     bot_v += [(-cw, cy, z), (-cw * 0.5, (cy + kl) / 2 - 0.03, z), (0, kl, z), (cw * 0.5, (cy + kl) / 2 - 0.03, z), (cw, cy, z)]
 for i in range(N):
     for s in range(2):
-        for j in range(2):
-            a = i * 6 + s * 3 + j
-            b = a + 6
+        for j in range(TP - 1):
+            a = i * 2 * TP + s * TP + j
+            b = a + 2 * TP
             f = (a, a + 1, b + 1, b) if s == 1 else (a, b, b + 1, a + 1)
             top_f.append(f)
     for j in range(4):
@@ -103,12 +106,37 @@ for s in (-1, 1):
         z, hw, sh, cy, kl = section(i / N)
         pts.append((s * max(0.02, hw - 0.04), sh + 0.02, z))
     K.path(pts[::2] + [pts[-1]], 0.045, CAP, sides=6)
+    # a dark rubber rub rail just below the sheer, the hull's one strong line
+    rr = []
+    for i in range(0, N + 1, 2):
+        z, hw, sh, cy, kl = section(i / N)
+        rr.append((s * (hw + 0.018), sh - 0.06, z))
+    K.path(rr, 0.03, 0x2a2d30, sides=6)
 # centre console, windscreen, leaning post, stern bench
 K.soft((0.95, 1.0, 0.85), (0, 0.6 + 0.5, 0.35), CAP, bev=0.12, lv=1)
 K.box((0.85, 0.06, 0.55), (0, 1.62, 0.42), 0x3a3f44, bevel=0.01, rot=(-0.35, 0, 0))
 K.box((0.95, 0.42, 0.03), (0, 1.75, 0.82), GLASS, bevel=0.01, rot=(-0.45, 0, 0))
 K.path([(-0.48, 1.6, 0.78), (-0.48, 1.98, 0.62), (0.48, 1.98, 0.62), (0.48, 1.6, 0.78)], 0.018, STEEL, sides=6)
 K.cyl(0.11, 0.11, 0.04, (0.0, 1.66, 0.12), 0x222222, seg=16, axis='z')
+# the dash: a chart plotter in a dark bezel, the throttle box on the starboard side, and a stainless grab
+# rail round the console's shoulders
+K.box((0.36, 0.22, 0.04), (-0.18, 1.7, 0.5), 0x111417, bevel=0.012, rot=(-0.35, 0, 0))
+K.box((0.31, 0.17, 0.01), (-0.18, 1.705, 0.525), 0x23384a, bevel=0.003, rot=(-0.35, 0, 0))
+K.box((0.12, 0.1, 0.18), (0.56, 1.42, 0.25), 0x26292c, bevel=0.02)
+K.tube((0.56, 1.47, 0.25), (0.56, 1.66, 0.33), 0.012, STEEL, sides=6)
+for s in (-1, 1):
+    K.path([(s * 0.5, 1.15, 0.72), (s * 0.55, 1.45, 0.62), (s * 0.55, 1.45, 0.0), (s * 0.5, 1.15, -0.05)], 0.016, STEEL, sides=6)
+# the T-top: four aluminium legs from the deck beside the console and the leaning post to a frame, and a
+# canvas sunshade over the helm
+TOPY = 2.42
+for x in (-0.52, 0.52):
+    for z in (0.62, -0.78):
+        K.path([(x, 0.62, z), (x * 1.04, 1.6, z - 0.06), (x * 1.08, TOPY, z - 0.12)], 0.024, STEEL, sides=8)
+    K.path([(x * 1.08, TOPY, 0.5), (x * 1.08, TOPY, -0.9)], 0.024, STEEL, sides=8)
+for z in (0.5, -0.9):
+    K.path([(-0.56, TOPY, z), (0.56, TOPY, z)], 0.022, STEEL, sides=8)
+K.soft((1.5, 0.07, 1.85), (0, TOPY + 0.05, -0.2), 0xe4e0d4, bev=0.4, lv=1)
+K.soft((1.42, 0.05, 1.75), (0, TOPY + 0.09, -0.2), 0x2c4a64, bev=0.4, lv=1)
 K.soft((0.9, 0.55, 0.45), (0, 0.85, -0.65), CAP, bev=0.1, lv=1)
 K.soft((0.85, 0.16, 0.42), (0, 1.18, -0.65), CUSH, bev=0.06, lv=1)
 K.soft((0.85, 0.4, 0.12), (0, 1.45, -0.86), CUSH, bev=0.05, lv=1)
@@ -129,18 +157,19 @@ for s in (-1, 1):
 zb, hwb, shb, _, _ = section(0.995)
 K.box((0.06, 0.06, 0.24), (0, shb + 0.04, zb - 0.25), STEEL, bevel=0.015)
 # the outboard: cowling, a lower unit down into the water, the bracket on the transom
-K.soft((0.55, 0.75, 0.62), (0, 1.05, -3.72), MOTOR, bev=0.22, lv=2)
-K.box((0.5, 0.05, 0.58), (0, 0.69, -3.72), 0x2b2b2b, bevel=0.01)
+K.soft((0.52, 0.72, 0.66), (0, 1.07, -3.74), MOTOR, taper=(0.82, 0.9), front=(0.95, 1.0), bev=0.38, lv=2)
+K.soft((0.5, 0.12, 0.64), (0, 0.74, -3.74), 0x2b2b2b, taper=(0.9, 1.0), bev=0.3, lv=1)
+K.soft((0.5, 0.06, 0.62), (0, 1.2, -3.73), 0x1d2a3a, taper=(0.86, 1.0), bev=0.3, lv=1)
 K.soft((0.16, 0.95, 0.3), (0, 0.15, -3.78), 0x2b2b2b, bev=0.3, lv=1)
 K.soft((0.22, 0.16, 0.55), (0, -0.32, -3.74), 0x2b2b2b, bev=0.3, lv=1)
 K.box((0.3, 0.35, 0.15), (0, 0.7, -3.52), 0x5a5a5a, bevel=0.01)
 rest = K.build('rest')
 
-# moored by the dozen: hold the rest to ~2400 triangles (the bevels and rounded cushions are where it went)
+# moored by the dozen: hold the rest to ~6000 triangles (the bevels and rounded cushions are where it went)
 rest.data.calc_loop_triangles()
-if len(rest.data.loop_triangles) > 2400:
+if len(rest.data.loop_triangles) > 6000:
     m = rest.modifiers.new('d', 'DECIMATE')
-    m.ratio = 2400 / len(rest.data.loop_triangles)
+    m.ratio = 6000 / len(rest.data.loop_triangles)
     m.use_collapse_triangulate = True
     bpy.context.view_layer.objects.active = rest
     bpy.ops.object.modifier_apply(modifier='d')
