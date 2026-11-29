@@ -554,14 +554,18 @@ function assemble(groups: (THREE.BufferGeometry | null)[], sx: number, sy: numbe
 }
 
 /** the front bottom edge of the windscreen (model space): the glass's frontmost points, lowest of them */
-function screenBase(glass: THREE.BufferGeometry | undefined): { y: number; z: number } | null {
+function screenBase(glass: THREE.BufferGeometry | undefined): { y: number; z: number; hw: number } | null {
   if (!glass) return null;
   const p = glass.getAttribute('position');
   let zMax = -Infinity;
   for (let i = 0; i < p.count; i++) zMax = Math.max(zMax, p.getZ(i));
-  let y = Infinity;
-  for (let i = 0; i < p.count; i++) if (p.getZ(i) > zMax - 0.08) y = Math.min(y, p.getY(i));
-  return Number.isFinite(y) ? { y, z: zMax } : null;
+  let y = Infinity, hw = 0;
+  for (let i = 0; i < p.count; i++)
+    if (p.getZ(i) > zMax - 0.08) {
+      y = Math.min(y, p.getY(i));
+      hw = Math.max(hw, Math.abs(p.getX(i)));
+    }
+  return Number.isFinite(y) ? { y, z: zMax, hw } : null;
 }
 
 const cache = new Map<string, KitModel>();
@@ -633,6 +637,20 @@ export function kitModel(type: CarType, spec: CarSpec, variant: number): KitMode
     for (const s of [-1, 1]) boxAt(0.03, 0.22, b.L * 0.86, s * (b.W / 2 + 0.012), b.H * 0.52, -b.L * 0.04, [0.78, 0.06, 0.08]);
     boxAt(b.W * 0.8, 0.22, 0.03, 0, b.H * 0.52, -b.L / 2 - 0.012, [0.78, 0.06, 0.08]);
     boxAt(b.W * 0.7, 0.1, 0.34, 0, b.H + 0.03, b.L * 0.12, [0.85, 0.85, 0.85]);
+  }
+  // wipers parked along the foot of the windscreen: two black arms, the driver's a little higher where
+  // it lies over the passenger's (no car looked like it had any)
+  if (screen && id !== 'bus' && id !== 'bike' && screen.hw > 0.3) {
+    const L = screen.hw * 0.86;
+    for (const [sx, dy] of [[-1, 0], [1, 0.012]] as [number, number][]) {
+      const q = new THREE.BoxGeometry(L, 0.018, 0.028);
+      q.rotateZ(sx * 0.035);
+      q.translate(sx * screen.hw * 0.46, screen.y + 0.035 + dy, screen.z - 0.05);
+      cab.push(withColor(q, [0.05, 0.05, 0.055]));
+      const piv = new THREE.CylinderGeometry(0.018, 0.022, 0.03, 8);
+      piv.translate(sx * screen.hw * 0.86, screen.y + 0.03, screen.z - 0.035);
+      cab.push(withColor(piv, [0.05, 0.05, 0.055]));
+    }
   }
   // a cabin under a roof is in shade: seen through the glass by day it's dark, not lit like the paint
   // outside (the seats glowed in full sun and the side windows read as open frames)
