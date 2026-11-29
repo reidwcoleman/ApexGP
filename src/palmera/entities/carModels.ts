@@ -570,6 +570,13 @@ uniform float uSkyHz;`)
     radiance = mix(radiance, radiance * 0.45, below * 0.8);
     // the panels that face the ground - the sills' undersides, under the bumpers - see only the shaded
     // street under the car itself, whatever the capture holds (a sports car's sills glowed teal)
+    // with the street capture too, the ground mirrored low on the flanks is dimmer than the capture's:
+    // that is the sunlit pavement seen from above the player's head, where a car's lower doors see the
+    // ground beside and under it - partly in its own shadow, at a grazing angle - so a navy SUV went
+    // two-tone, blue above the waist and pavement-tan below it
+    float belowSt = (1.0 - smoothstep(-0.3, 0.0, ccR.y)) * (1.0 - uSkyHz);
+    clearcoatRadiance *= 1.0 - 0.7 * belowSt;
+    radiance *= 1.0 - 0.7 * belowSt;
     float under = smoothstep(-0.12, -0.55, normalize(vBodyN).y);
     clearcoatRadiance *= 1.0 - 0.9 * under;
     radiance *= 1.0 - 0.85 * under;
@@ -577,7 +584,7 @@ uniform float uSkyHz;`)
 #endif`,
       );
   };
-  m.customProgramCacheKey = () => 'palmera-paint-grime-v12';
+  m.customProgramCacheKey = () => 'palmera-paint-grime-v14';
 }
 
 /**
