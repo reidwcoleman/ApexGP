@@ -159,7 +159,19 @@ export function buildUtilityLines(scene: THREE.Scene, map: CityMap) {
     m.computeBoundingSphere();
     scene.add(m);
   }
-  const wireMat = new THREE.LineBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.85 });
+  // a line is always a full pixel wide, so far off the wires drew as heavy black strokes across the sky;
+  // a 2 cm cable covers only a fraction of a pixel past ~20 m (about 19 / distance at this field of view),
+  // so it fades with distance the way a real one thins out
+  const wireMat = new THREE.LineBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: 0.85, depthWrite: false });
+  wireMat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vWireD;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  vWireD = -mvPosition.z;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vWireD;')
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n  gl_FragColor.a *= clamp(22.0 / max(vWireD, 1.0), 0.12, 1.0);');
+  };
+  wireMat.customProgramCacheKey = () => 'palmera-wire-fade';
   const wires: { m: THREE.LineSegments; x: number; z: number }[] = [];
   for (const c of cells.values()) {
     const g = new THREE.BufferGeometry();
