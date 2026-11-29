@@ -42,7 +42,9 @@ export function bakeLampField(pts: { x: number; z: number }[]) {
 }
 
 /** after dark, add the lamps' warm light to this material where the map says it falls */
-export function addLampLight<M extends THREE.Material>(m: M, k = 2.6, pw = 1.35): M {
+/** `up` (0..1): how much the light depends on the surface facing up toward the lamp heads overhead (for a
+ * car's body: the roof and bonnet catch it, the flanks less, the undersides none) */
+export function addLampLight<M extends THREE.Material>(m: M, k = 2.6, pw = 1.35, up = 0): M {
   const prev = m.onBeforeCompile;
   const prevKey = m.customProgramCacheKey.bind(m);
   m.onBeforeCompile = (sh, r) => {
@@ -71,11 +73,12 @@ export function addLampLight<M extends THREE.Material>(m: M, k = 2.6, pw = 1.35)
   // pools round each lamp rather than one even wash (a whole facade used to glow to the roof)
   float lv = 1.0 - smoothstep(0.0, 7.5, vLampW.y);
   float lf = pow(texture2D(uLampMap, luv).r, ${pw.toFixed(2)}) * lv * sqrt(lv);
+  ${up > 0 ? `lf *= mix(${(1 - up).toFixed(2)}, 1.0, smoothstep(-0.3, 0.9, dot(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz))));` : ''}
   outgoingLight += diffuseColor.rgb * vec3(1.0, 0.7, 0.42) * uLampOn * lf * ${k.toFixed(2)};
 }
 #include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => prevKey() + '|lamp2-' + k + '-' + pw;
+  m.customProgramCacheKey = () => prevKey() + '|lamp2-' + k + '-' + pw + '-' + up;
   return m;
 }
