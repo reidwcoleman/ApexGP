@@ -469,6 +469,8 @@ export class CityMap {
   /** paved ground the grass shouldn't come up through (driveways, paths) */
   paved: { x0: number; z0: number; x1: number; z1: number }[] = [];
   houses: { x: number; z: number; hw: number; hd: number; nx: number; nz: number; ax: number; az: number; drive: boolean; seed: number }[] = [];
+  /** the suburbs' wooden privacy fences round the back yards: straight runs along x or z */
+  fences: { x0: number; z0: number; x1: number; z1: number }[] = [];
   flats: PoolSpec[] = [];
   colliders = new ColliderGrid();
   docks: Platform[] = [];
@@ -489,6 +491,7 @@ export class CityMap {
     this.addKerbParking();
     this.buildBridgeColliders();
     for (const b of this.buildings) if (b.collide) this.colliders.add(b.x - b.w / 2, b.z - b.d / 2, b.x + b.w / 2, b.z + b.d / 2, b.y0 - 1, b.y0 + b.h);
+    for (const f of this.fences) this.colliders.add(Math.min(f.x0, f.x1) - 0.05, Math.min(f.z0, f.z1) - 0.05, Math.max(f.x0, f.x1) + 0.05, Math.max(f.z0, f.z1) + 0.05, -1, 1.8);
     for (const p of this.props) {
       if (p.kind === 'palm' || p.kind === 'tree' || p.kind === 'lamp' || p.kind === 'cypress' || p.kind === 'tower') {
         const r = p.kind === 'tower' ? 1.6 : p.kind === 'lamp' ? 0.18 : 0.3 * p.s;
@@ -794,9 +797,23 @@ export class CityMap {
         const backTrees: { x: number; z: number; kind: 'tree' | 'palm' }[] = [];
         // (their own generator, so the rest of the map draws the same numbers it always did)
         const tr = new Rng(((cx * 7919 + cz * 104729) | 0) ^ 0x5eed);
+        // privacy fences round the back yards: one down each boundary between neighbours, from beside the
+        // house back to the rear line, and one along the rear line of each row of lots
+        const fenceRuns: { x0: number; z0: number; x1: number; z1: number }[] = [];
+        const yardBack = setback + hd + 8.5;
         const doSide = (horiz: boolean, fixed: number, a0: number, a1: number, dir: number) => {
           const n = Math.floor((a1 - a0 - 4) / pitch);
           const off = (a1 - a0 - n * pitch) / 2;
+          if (n > 0) {
+            const run = (pa: number, pc0: number, pb: number, pc1: number) =>
+              fenceRuns.push(horiz ? { x0: pa, z0: pc0, x1: pb, z1: pc1 } : { x0: pc0, z0: pa, x1: pc1, z1: pb });
+            const back = fixed + dir * yardBack, beside = fixed + dir * (setback + hd * 0.55);
+            for (let i = 0; i <= n; i++) {
+              const b = a0 + off + pitch * i;
+              run(b, beside, b, back);
+            }
+            run(a0 + off, back, a0 + off + pitch * n, back);
+          }
           for (let i = 0; i < n; i++) {
             const a = a0 + off + pitch * (i + 0.5);
             const c = fixed + dir * (setback + hd / 2);
@@ -837,6 +854,21 @@ export class CityMap {
         const pools = rng.int(1, 3);
         for (let i = 0; i < pools; i++) this.flats.push({ x: rng.range(cx - 12, cx + 12), z: rng.range(cz - 12, cz + 12), w: rng.range(4, 7), d: rng.range(6, 9), kind: 'pool' });
         for (let i = 0; i < 4; i++) this.props.push({ x: rng.range(cx - 16, cx + 16), z: rng.range(cz - 16, cz + 16), s: rng.range(0.8, 1.3), r: rng.range(0, 6), kind: 'tree' });
+        // (cut where a run would cross a pool: split it round the pool instead)
+        for (const f of fenceRuns) {
+          const horizRun = f.z0 === f.z1;
+          const lo = horizRun ? Math.min(f.x0, f.x1) : Math.min(f.z0, f.z1), hi = horizRun ? Math.max(f.x0, f.x1) : Math.max(f.z0, f.z1);
+          const fixedC = horizRun ? f.z0 : f.x0;
+          let cuts: [number, number][] = [[lo, hi]];
+          for (const p of this.flats) {
+            if (p.kind !== 'pool') continue;
+            const pc = horizRun ? p.z : p.x, ph = (horizRun ? p.d : p.w) / 2 + 0.6;
+            if (Math.abs(fixedC - pc) > ph) continue;
+            const pa = horizRun ? p.x : p.z, pw = (horizRun ? p.w : p.d) / 2 + 0.6;
+            cuts = cuts.flatMap(([u, v]) => (pa + pw <= u || pa - pw >= v ? [[u, v]] : [[u, pa - pw], [pa + pw, v]]).filter(([x, y]) => y - x > 0.8) as [number, number][]);
+          }
+          for (const [u, v] of cuts) this.fences.push(horizRun ? { x0: u, z0: fixedC, x1: v, z1: fixedC } : { x0: fixedC, z0: u, x1: fixedC, z1: v });
+        }
         for (const t of backTrees) {
           if (this.flats.some((f) => f.kind === 'pool' && Math.abs(t.x - f.x) < f.w / 2 + 2 && Math.abs(t.z - f.z) < f.d / 2 + 2)) continue;
           // (big shade trees: a back-yard oak spreads wider than the yard tree out front)

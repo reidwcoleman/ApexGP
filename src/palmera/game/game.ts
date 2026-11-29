@@ -63,6 +63,7 @@ import { MarshPlants } from '../world/marsh';
 import { Pier } from '../world/pier';
 import { buildHouseFronts } from '../world/houses';
 import { buildUtilityLines } from '../world/utility';
+import { buildFences } from '../world/fences';
 import { Fireworks } from './fireworks';
 import { Phone } from '../ui/phone';
 import { Rain } from '../world/rain';
@@ -189,6 +190,7 @@ export class Game {
     // before the city: the grass map leaves out the driveways and paths it lays down
     this.houseFronts = buildHouseFronts(this.scene, this.map);
     this.utilityLines = buildUtilityLines(this.scene, this.map);
+    buildFences(this.scene, this.map);
     this.city = new City(this.scene, this.map);
     this.sky = new SkySystem(this.scene, this.renderer);
     this.post = new Post(this.renderer, this.scene, this.camera);
