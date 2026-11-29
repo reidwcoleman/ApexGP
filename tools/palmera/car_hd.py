@@ -248,7 +248,11 @@ def section(z):
     pts = [
         (0.0, yb), (0.5, yb), (0.84, yb + 0.004), (0.93, yb + 0.025), (0.97, yb + 0.07), (0.985, ysill),
         (0.991, ysill + 0.035), (0.995, ysill + 0.07), (0.998, (ysill + ymid) / 2 + 0.035), (1.0, ymid),
-        (0.999, ymid + (ysh - ymid) * 0.3), (0.998, (ymid + ysh) / 2), (0.996, ymid + (ysh - ymid) * 0.72), (0.993, ysh - 0.06), (0.99, ysh - 0.03),
+        # the shoulder's character line, 6 cm under it: a 4 mm lip whose top catches the sky as a bright
+        # line and whose underside throws a thin shadow the length of the car (the flanks were one soft
+        # barrel curve, a bar of soap side on)
+        (0.999, ymid + (ysh - ymid) * 0.3), (0.998, (ymid + ysh) / 2), (0.9975, ysh - 0.09), (0.9985, ysh - 0.066),
+        (1.0035, ysh - 0.06), (0.9945, ysh - 0.052), (0.991, ysh - 0.03),
         (0.988, ysh - 0.012), (0.985, ysh), (0.975, ysh + 0.02), (0.962, ysh + 0.045), (0.945, yt - 0.03),
         (0.925, yt - 0.014), (0.9, yt - 0.005), (0.86, yt), (0.75, yt + 0.008), (0.6, yt + 0.014), (0.42, yt + 0.019),
         (0.22, yt + 0.022), (0.0, yt + 0.023),
