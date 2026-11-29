@@ -97,8 +97,16 @@ function crowdAtlas(): { tex: THREE.Texture; variants: number } {
   return { tex: drawnCrowdAtlas(), variants: 8 };
 }
 function hasInk(cv: HTMLCanvasElement): boolean {
-  const d = cv.getContext('2d')!.getImageData(0, 0, cv.width, cv.height).data;
-  for (let i = 3; i < d.length; i += 400) if (d[i] > 0) return true;
+  // (a 128-px-wide copy, read back once: a second full readback of the atlas — bleedAlpha reads it
+  // next — was the boot's one "multiple readbacks" canvas, read from the GPU both times)
+  const w = 128, h = Math.max(1, Math.round((128 * cv.height) / Math.max(1, cv.width)));
+  const small = document.createElement('canvas');
+  small.width = w;
+  small.height = h;
+  const g = small.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(cv, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return true;
   return false;
 }
 
