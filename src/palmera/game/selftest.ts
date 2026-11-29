@@ -49,9 +49,12 @@ export async function runSelfTest(game: Game): Promise<SelfTestResult> {
   const jumped = maxY - y0;
   await waitGame(game, 0.6);
 
+  // (at the player's own height and with nobody else within reach: the jump sometimes lands the player
+  // on a step or a planter, and a target put at street level below was out of the punch's reach)
+  for (const h of [...game.npcs]) if (Math.hypot(h.pos.x - p.pos.x, h.pos.z - p.pos.z) < 4) game.removeNpc(h);
   const ped = new Human('ped');
   const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
-  ped.pos.set(p.pos.x + fx * 1.0, groundAt(p.pos.x + fx, p.pos.z + fz), p.pos.z + fz * 1.0);
+  ped.pos.set(p.pos.x + fx * 1.0, p.pos.y, p.pos.z + fz * 1.0);
   ped.state = 'idle';
   ped.health = ped.maxHealth = 60;
   game.addNpc(ped);
@@ -59,6 +62,7 @@ export async function runSelfTest(game: Game): Promise<SelfTestResult> {
   inp.press('Mouse0');
   await waitGame(game, 0.3);
   const punched = ped.health < h0;
+  const pState = `swim ${p.swimming} ground ${p.onGround} y ${p.pos.y.toFixed(2)} ped ${ped.pos.y.toFixed(2)} d ${Math.hypot(ped.pos.x - p.pos.x, ped.pos.z - p.pos.z).toFixed(2)} at ${p.pos.x.toFixed(0)},${p.pos.z.toFixed(0)}`;
   // some people swing back now (reactions); take this one away so the rest of the test is deterministic
   game.removeNpc(ped);
 
@@ -127,7 +131,7 @@ export async function runSelfTest(game: Game): Promise<SelfTestResult> {
   steps.push({
     step: 'act',
     passed: jumped > 0.4 && punched && fired && entered && drove > 5,
-    detail: `${[jumped > 0.4 ? '' : 'jump', punched ? '' : 'punch', fired ? '' : 'pistol', entered ? '' : 'enter', drove > 5 ? '' : 'drive'].filter(Boolean).map((x) => 'FAILED-' + x + ' ').join('')}jumped ${jumped.toFixed(2)} m, punch ${punched ? 'hit' : 'missed'} (ped hp ${h0}->${Math.round(ped.health)}), pistol ${fired ? 'fired' : 'did not fire'}, entered car ${entered}, drove ${drove.toFixed(1)} m reaching ${(topSpeed * 2.237).toFixed(0)} mph, exited ${exited}${drove > 5 ? '' : ' ' + mid}`,
+    detail: `${[jumped > 0.4 ? '' : 'jump', punched ? '' : 'punch', fired ? '' : 'pistol', entered ? '' : 'enter', drove > 5 ? '' : 'drive'].filter(Boolean).map((x) => 'FAILED-' + x + ' ').join('')}jumped ${jumped.toFixed(2)} m, punch ${punched ? 'hit' : 'missed [' + pState + ']'} (ped hp ${h0}->${Math.round(ped.health)}), pistol ${fired ? 'fired' : 'did not fire'}, entered car ${entered}, drove ${drove.toFixed(1)} m reaching ${(topSpeed * 2.237).toFixed(0)} mph, exited ${exited}${drove > 5 ? '' : ' ' + mid}`,
   });
 
   // ---- wanted: punching raised heat?
