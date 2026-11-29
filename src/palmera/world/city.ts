@@ -589,6 +589,20 @@ if (bn.y > 0.5) {
       hShut = sm;
     }
   }
+  // shopfronts: a transom bar across each bay at door height, and in most bays a glass entrance door
+  // to one side - its frame and a push bar (the street floor was runs of identical plate glass with
+  // no way in)
+  if (shop && inside > 0.5) {
+    float lx = (f.x - 0.5) * cell.x, ly = (f.y - (0.5 - hw.y)) * cell.y;
+    float aa = 1.0 - smoothstep(0.03, 0.08, fwidth(lx));
+    float rd = bhash(vec3(id, face * 3.0 + vStyle.y * 17.0 + 5.0));
+    float dc = (rd < 0.3 ? -1.0 : rd < 0.6 ? 1.0 : 0.0) * (hw.x * cell.x - 0.75);
+    float hasDoor = step(rd, 0.6);
+    float transom = step(abs(ly - 2.3), 0.035);
+    float jamb = step(abs(abs(lx - dc) - 0.55), 0.035) * step(ly, 2.3) * hasDoor;
+    float bar = step(abs(ly - 1.05), 0.022) * step(abs(lx - dc), 0.42) * hasDoor;
+    bFrame = max(bFrame, max(transom, max(jamb, bar)) * aa);
+  }
   float sill = (1.0 - inside) * inCols * step(d.x, hw.x + 0.03) * step(f.y, 0.5 - hw.y) * step(0.5 - hw.y - 0.035, f.y) * step(0.5, bStyle) * (shop ? 0.0 : 1.0);
   wmask = inside * (1.0 - bFrame);
   float r = bhash(vec3(id, face * 7.0 + vStyle.y * 91.0));
@@ -825,7 +839,7 @@ metalnessFactor = mix(metalnessFactor, bStyle < 0.5 ? 0.8 : 0.0, bFrame);`,
 }`,
       );
   };
-  mat.customProgramCacheKey = () => 'palmera-building-v30';
+  mat.customProgramCacheKey = () => 'palmera-building-v31';
   return mat;
 }
 
