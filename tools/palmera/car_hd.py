@@ -137,13 +137,14 @@ SPECS = {
     'van': dict(
         EXH='single',
         L=5.4, HW=1.025, H=2.35, WB=3.13, R=0.37,
+        # a short, near-flat hood ending in a tall square nose (it ran down to a low rounded dome)
         TOP=[(-2.7, 1.08), (-2.69, 1.12), (-2.66, 1.14), (-2.0, 1.15), (0.0, 1.15), (1.9, 1.15),
-             (2.2, 1.1), (2.45, 1.02), (2.6, 0.94), (2.67, 0.88), (2.7, 0.82)],
-        YB=0.3, RISE_F=0.2, RISE_R=0.15, FRONT_RND=(0.45, 3.2), REAR_RND=(0.12, 6.0),
+             (2.2, 1.135), (2.45, 1.105), (2.6, 1.07), (2.67, 1.03), (2.7, 0.97)],
+        YB=0.3, RISE_F=0.1, RISE_R=0.15, FRONT_RND=(0.28, 4.6), REAR_RND=(0.12, 6.0),
         CAB=(1.9, 1.12, -2.6, -2.68), YROOF=2.33, TUMBLE=0.04, RAKE=1.35, BACK=1.0, GH_W=0.95,
         SIDE=[(0.62, 1.55)], PILLARS=[],
-        HEAD=(0.55, 0.4, 0.88, 0.1), TAIL=(0.88, 0.12, 0.46, 0.36), BAR=False,
-        GRILLE=(0.56, 0.48, 0.22), UPPER=(0.5, 0.76, 0.09), INTAKE=(0.72, 0.43), PLATES=(0.6, 0.62),
+        HEAD=(0.52, 0.4, 0.8, 0.13), TAIL=(0.88, 0.12, 0.46, 0.36), BAR=False,
+        GRILLE=(0.6, 0.5, 0.26), UPPER=(0.48, 0.84, 0.1), INTAKE=(0.74, 0.4), PLATES=(0.56, 0.62),
         MIRROR=1.75, HANDLES=(1.05,), BELT=(1.85, 0.58), FIN=None),
 }
 
