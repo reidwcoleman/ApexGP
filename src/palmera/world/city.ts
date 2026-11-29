@@ -848,9 +848,19 @@ function balusterMaterial(): THREE.MeshStandardMaterial {
   vMapUv.x *= length(instanceMatrix[0].xyz) / 0.12;
 #endif`,
     );
+    // once the bars are thinner than a pixel the hard cut shimmered (moire up the facade): there the
+    // panel goes to a fine screen-door at the bars' average coverage instead
+    sh.fragmentShader = sh.fragmentShader.replace(
+      '#include <alphatest_fragment>',
+      `{
+  float bFar = smoothstep(0.22, 0.55, fwidth(vMapUv.x));
+  float bT = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  if (mix(diffuseColor.a, 0.3, bFar) < mix(0.5, bT, bFar)) discard;
+}`,
+    );
   };
   const k = m.customProgramCacheKey.bind(m);
-  m.customProgramCacheKey = () => k() + '|balus1';
+  m.customProgramCacheKey = () => k() + '|balus2';
   return m;
 }
 
