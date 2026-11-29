@@ -1889,6 +1889,20 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
           put(crownGlow, b.x - b.w / 2 + 0.05, y, b.z, 0.14, 0.12, b.d, warmGlow);
           put(crownGlow, b.x + b.w / 2 - 0.05, y, b.z, 0.14, 0.12, b.d, warmGlow);
         }
+        // the flats' and hotels' downpipes: square pipes on two opposite corners, from a hopper head under
+        // the cornice to a shoe kicked out at the pavement, held by a bracket every 2.4 m, painted a shade
+        // darker than the wall (the blocks were bare boxes with nothing to take the roof's water away)
+        if ((b.style === 1 || b.style === 3) && b.h < 45 && b.w > 6 && b.d > 6) {
+          const pcol = base.clone().multiplyScalar(0.8);
+          for (const sd of [-1, 1]) {
+            const px = b.x + sd * (b.w / 2 - 0.35), fz = b.z + sd * (b.d / 2 + 0.07);
+            const y0 = b.y0 + 0.12, y1 = top - 0.5;
+            put(trim, px, (y0 + y1) / 2, fz, 0.1, y1 - y0, 0.1, pcol);
+            put(trim, px, y1 + 0.12, b.z + sd * (b.d / 2 + 0.11), 0.24, 0.26, 0.2, pcol);
+            put(trim, px, y0 + 0.04, b.z + sd * (b.d / 2 + 0.14), 0.12, 0.08, 0.2, pcol);
+            for (let y = y0 + 1.6; y < y1 - 0.4; y += 2.4) put(trim, px, y, b.z + sd * (b.d / 2 + 0.04), 0.15, 0.05, 0.08, pcol);
+          }
+        }
         put(trim, b.x, top + ph / 2, b.z - b.d / 2 + t / 2, b.w, ph, t, pc);
         put(trim, b.x, top + ph / 2, b.z + b.d / 2 - t / 2, b.w, ph, t, pc);
         put(trim, b.x - b.w / 2 + t / 2, top + ph / 2, b.z, t, ph, b.d - 2 * t, pc);
