@@ -2,7 +2,7 @@ import * as THREE from 'three';
 // Scripted self-test of the core loop: move, act (jump, punch, shoot, drive), and HUD.
 import { Human } from '../entities/humans';
 import { groundAt, isWater } from '../world/map';
-import type { Game } from './game';
+import { START, type Game } from './game';
 
 export interface SelfTestResult {
   version: 1;
@@ -35,6 +35,14 @@ export async function runSelfTest(game: Game): Promise<SelfTestResult> {
     p.down = 0;
   };
   clearTraffic();
+  // (some runs began in the bay - swimming from the first frame, and the rescue below put the player
+  // back at that same wet start, where nobody can jump, punch or fire: start on dry land instead)
+  if (p.swimming || isWater(p.pos.x, p.pos.z)) {
+    game.teleport(START.x, START.z);
+    p.yaw = START.yaw;
+    await waitGame(game, 0.5);
+    clearTraffic();
+  }
 
   // ---- move: walk forward (the way with no water in the next 12 m: started by the bay, the walk
   // sometimes went straight into it)
@@ -60,7 +68,7 @@ export async function runSelfTest(game: Game): Promise<SelfTestResult> {
   // (and back on dry land: started by the bay, the walk forward sometimes ended in the water, where
   // nobody can jump, punch or shoot)
   if (p.swimming) {
-    game.teleport(sx, sz);
+    game.teleport(isWater(sx, sz) ? START.x : sx, isWater(sx, sz) ? START.z : sz);
     await waitGame(game, 0.5);
   }
   // ---- act: jump, punch a pedestrian, drive a car
