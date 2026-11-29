@@ -500,7 +500,13 @@ uniform float uSkyHz;`)
     diffuseColor.rgb = mix(diffuseColor.rgb, dust * (0.7 + 0.3 * n), grime * 0.42);
     // the body's black parts are plastic, not paint: matte, and the grilles and diffusers facing
     // front or back get a diamond mesh with dark holes behind
-    if (vColor.r < 0.2 && vColor.g < 0.2) {
+    // the shell seen from inside (through the glass: the pickup's cab back wall, the far door skins) is
+    // trim, not paint - it was drawn in the paint colour with the outside's gloss and sun, a bright
+    // orange slab behind every pickup's windscreen
+    if (!gl_FrontFacing) {
+      trim = 1.0;
+      diffuseColor.rgb = vec3(0.05, 0.048, 0.045);
+    } else if (vColor.r < 0.2 && vColor.g < 0.2) {
       trim = 1.0;
       diffuseColor.rgb = vec3(0.035);
       // (the nose only: across the tail it put a sports diffuser's mesh under every saloon, van and
@@ -518,7 +524,7 @@ uniform float uSkyHz;`)
       // black trim is plastic, never metal (on the metallic paints it kept 0.72 metalness, and rough
       // metal mirroring the street capture turned the van's and SUVs' blacked-out back glass a grainy
       // brown); high up on the body and near vertical, it is glazing: smooth, clear-coated black glass
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  float glaze = trim * step(1.25, vBodyPos.y) * (1.0 - step(0.6, abs(normalize(vBodyN).y)));\n  roughnessFactor = mix(mix(mix(roughnessFactor, 0.75, grime * 0.7), 0.62, trim), 0.1, glaze);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  float glaze = trim * float(gl_FrontFacing) * step(1.25, vBodyPos.y) * (1.0 - step(0.6, abs(normalize(vBodyN).y)));\n  roughnessFactor = mix(mix(mix(roughnessFactor, 0.75, grime * 0.7), 0.62, trim), 0.1, glaze);')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n  metalnessFactor *= 1.0 - trim;')
       .replace(
         '#include <normal_fragment_maps>',
@@ -562,7 +568,7 @@ uniform float uSkyHz;`)
 #endif`,
       );
   };
-  m.customProgramCacheKey = () => 'palmera-paint-grime-v10';
+  m.customProgramCacheKey = () => 'palmera-paint-grime-v11';
 }
 
 /**

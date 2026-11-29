@@ -1281,7 +1281,14 @@ export class Game {
       const pv = this.player.vehicle;
       this.reflAt.copy(this.focus);
       this.reflAt.y = (pv ? pv.pos.y + 1.7 : this.player.pos.y + 2.3);
-      this.localRefl.update(this.renderer, this.scene, this.reflAt, [pv ? pv.root : null, this.skinned.rootOf(this.player.id)]);
+      // and the cars close round it: a car a few metres off filled half the capture and then mirrored
+      // itself - its own red bonnet as an orange slab in its own windscreen - and loomed huge in every
+      // other car's flank
+      const hide: (THREE.Object3D | null)[] = [pv ? pv.root : null, this.skinned.rootOf(this.player.id)];
+      for (const v of this.vehicles) {
+        if (v !== pv && (v.pos.x - this.reflAt.x) ** 2 + (v.pos.z - this.reflAt.z) ** 2 < 144) hide.push(v.root);
+      }
+      this.localRefl.update(this.renderer, this.scene, this.reflAt, hide);
     }
     this.post.shafts.set(this.camera, this.sky.sunDir, this.sky.sunColor, this.sky.day, this.sky.sunset);
     Marker.fadeNear();
