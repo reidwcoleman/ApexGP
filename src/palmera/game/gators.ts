@@ -3,6 +3,7 @@
 // Walk within 9 m and a basking one swings round to face you, jaws open; closer than 2.8 m and it
 // lunges and bites, then settles back. Low-poly and original; drawn only within 150 m.
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { Rng, clamp, damp, wrapAngle } from '../core/math';
 import { groundAt, pondShape } from '../world/map';
 import type { Game } from './game';
@@ -137,6 +138,64 @@ export class Gators {
       game.scene.add(g);
       const y = swim ? -0.16 : groundAt(x, z);
       this.list.push({ g, jaw, tail, x, z, y, h, hx: x, hz: z, hh: h, swim, pond: swim ? { x: f.x, z: f.z, rx: (f.w / 2) * 0.5, rz: (f.d / 2) * 0.5, a } : undefined, state: 'bask', t: rng.range(0, 10), cd: 0, open: 0, ph: rng.range(0, 6.28) });
+    }
+    void this.model();
+  }
+
+  /**
+   * The modelled alligator (tools/palmera/gator.py -> gator.glb): a flat broad body with rows of
+   * scutes down the back, a long toothed snout, eye knobs, splayed legs with toes, a cream belly, and a
+   * laterally flattened tail with its double crest - swapped in for the built one (a squashed sphere,
+   * a cone tail and box jaws) once loaded. The jaw and the tail stay on their own pivots for the gape
+   * and the sway; the eyes keep their glint.
+   */
+  private async model() {
+    try {
+      const base = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + 'palmera/';
+      const gl = await new GLTFLoader().loadAsync(base + 'gator.glb');
+      gl.scene.updateMatrixWorld(true);
+      const get = (name: string) => {
+        let out: THREE.BufferGeometry | null = null;
+        gl.scene.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh && o.name === name) {
+            out = m.geometry.clone();
+            out.applyMatrix4(m.matrixWorld);
+          }
+        });
+        return out as THREE.BufferGeometry | null;
+      };
+      const body = get('gator_body'), upper = get('gator_jaw'), tailG = get('gator_tail');
+      if (!body || !upper || !tailG) return;
+      const k = kit();
+      const skin = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 });
+      const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material = skin) => {
+        const o = new THREE.Mesh(geo, mat);
+        o.castShadow = true;
+        return o;
+      };
+      for (const a of this.list) {
+        a.g.clear();
+        a.g.add(mesh(body));
+        for (const sx of [-1, 1]) {
+          const e = mesh(k.eyeG, k.eye);
+          e.scale.setScalar(0.7);
+          e.position.set(sx * 0.13, 0.35, 1.27);
+          a.g.add(e);
+        }
+        const jaw = new THREE.Group();
+        jaw.position.set(0, 0.22, 1.35);
+        jaw.add(mesh(upper));
+        a.g.add(jaw);
+        const tail = new THREE.Group();
+        tail.position.set(0, 0.18, -0.95);
+        tail.add(mesh(tailG));
+        a.g.add(tail);
+        a.jaw = jaw;
+        a.tail = tail;
+      }
+    } catch (e) {
+      console.warn('palmera: gator.glb failed, keeping the built alligators', e);
     }
   }
 
