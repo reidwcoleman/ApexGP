@@ -57,6 +57,24 @@ export function roadTexture(): THREE.CanvasTexture {
       }
     }
   }
+  // the concrete gutter pan along each kerb: a strip of pale poured concrete, 0.37 m, grimier against
+  // the kerb where the water runs, a dark seam where it meets the asphalt (the asphalt ran straight
+  // into the kerb face)
+  for (const [x0, kerb] of [[0, 0], [124, 127]] as const) {
+    ctx.fillStyle = '#8b8780';
+    ctx.fillRect(x0, 0, 4, 256);
+    for (let i = 0; i < 260; i++) {
+      ctx.fillStyle = rng.next() < 0.5 ? 'rgba(70,66,60,0.25)' : 'rgba(170,166,158,0.25)';
+      ctx.fillRect(x0 + Math.floor(rng.next() * 4), Math.floor(rng.next() * 256), 1, 1 + Math.floor(rng.next() * 3));
+    }
+    ctx.fillStyle = 'rgba(52,48,42,0.35)';
+    ctx.fillRect(kerb, 0, 1, 256);
+    ctx.fillStyle = 'rgba(28,27,26,0.5)';
+    ctx.fillRect(x0 === 0 ? 4 : 123, 0, 1, 256);
+    // its joints every couple of metres
+    ctx.fillStyle = 'rgba(40,38,36,0.4)';
+    for (let y = 10; y < 256; y += 21) ctx.fillRect(x0, y, 4, 1);
+  }
   // edge lines
   ctx.fillStyle = '#e9e6dc';
   ctx.fillRect(5, 0, 3, 256);
