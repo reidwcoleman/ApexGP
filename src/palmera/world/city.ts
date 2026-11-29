@@ -1942,6 +1942,31 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
         put(crownGlow, b.x, top + 0.04, b.z, b.w - 0.2, 0.1, b.d - 0.2, warmGlow);
         continue;
       }
+      // the swamp shacks: up on stilts, a porch on the road side (west) with its own lean-to roof, steps
+      // down to the grass, a door and two shuttered windows, a stovepipe (they were plain boxes on the grass)
+      if (b.style === 4 && b.roof && b.y0 > 0.5 && b.h < 5) {
+        const wood = new THREE.Color(0x5a4a3a), deck = new THREE.Color(0x7a6650), dark = new THREE.Color(0x2e261e);
+        const x0 = b.x - b.w / 2, y0 = b.y0, hd = b.d / 2;
+        for (const px of [x0 + 0.2, b.x, b.x + b.w / 2 - 0.2]) for (const pz of [-hd + 0.2, 0, hd - 0.2]) put(trim, px, y0 / 2, b.z + pz, 0.2, y0, 0.2, wood);
+        const pd = 2.2;
+        put(trim, x0 - pd / 2, y0 - 0.06, b.z, pd, 0.12, b.d * 0.8, deck);
+        for (const pz of [-1, 1]) {
+          put(trim, x0 - pd + 0.12, y0 / 2, b.z + pz * (b.d * 0.4 - 0.12), 0.18, y0, 0.18, wood);
+          put(trim, x0 - pd + 0.12, y0 + 1.2, b.z + pz * (b.d * 0.4 - 0.12), 0.14, 2.4, 0.14, wood);
+        }
+        put(trim, x0 - pd / 2 + 0.1, y0 + 2.45, b.z, pd + 0.4, 0.1, b.d * 0.86, new THREE.Color(b.roofColor));
+        // a rail along the porch's front, open in the middle for the steps
+        for (const pz of [-1, 1]) put(trim, x0 - pd + 0.12, y0 + 0.9, b.z + pz * b.d * 0.24, 0.06, 0.06, b.d * 0.32, wood);
+        for (let k = 1; k <= 3; k++) put(trim, x0 - pd - 0.3 * k + 0.15, y0 - (y0 / 4) * k, b.z, 0.3, 0.08, 1.2, deck);
+        // door and windows on the west wall
+        put(trim, x0 - 0.03, y0 + 1.0, b.z, 0.06, 2.0, 0.92, dark);
+        for (const wz of [-1, 1]) {
+          put(trim, x0 - 0.04, y0 + 1.55, b.z + wz * 2.1, 0.06, 0.95, 1.0, new THREE.Color(0xd8d0c0));
+          put(trim, x0 - 0.06, y0 + 1.55, b.z + wz * 2.1, 0.06, 0.8, 0.85, new THREE.Color(0x1c2226));
+          for (const sz of [-1, 1]) put(trim, x0 - 0.05, y0 + 1.55, b.z + wz * 2.1 + sz * 0.72, 0.05, 0.95, 0.4, new THREE.Color(0x4f6b57));
+        }
+        put(plant, b.x + b.w * 0.25, b.y0 + b.h + 1.3, b.z + hd * 0.4, 0.18, 1.6, 0.18, new THREE.Color(0x3a3a3a));
+      }
       if (!b.roof && b.style !== 2) {
         // cornice slab and a parapet round the roof
         // (a slimmer band than it was - 0.42 m deep standing 0.25 m proud - and the parapet over it in the
