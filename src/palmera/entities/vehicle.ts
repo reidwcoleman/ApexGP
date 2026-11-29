@@ -50,6 +50,31 @@ function sirenHalf(): THREE.BufferGeometry {
   return sirenGeo;
 }
 
+/**
+ * A brake caliper: a curved block straddling the top-rear of the disc, between the disc and the spokes,
+ * in the wheel's frame (face on +x, like the alloy). It's its own mesh because it turns with the steering
+ * but doesn't spin with the wheel
+ */
+const caliperCache = new Map<string, THREE.BufferGeometry>();
+function caliperGeo(r: number, wid: number) {
+  const k = r.toFixed(3) + ':' + wid;
+  let g = caliperCache.get(k);
+  if (g) return g;
+  const w = wid < 1 ? 0.16 : wid > 1.95 ? 0.3 : 0.25;
+  const r0 = r * 0.4, r1 = r * 0.585, a0 = 0.25, a1 = 1.25;
+  const sh = new THREE.Shape();
+  sh.absarc(0, 0, r1, a0, a1, false);
+  sh.absarc(0, 0, r0, a1, a0, true);
+  g = new THREE.ExtrudeGeometry(sh, { depth: w * 0.3, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 1, curveSegments: 6 });
+  // the shape is in the wheel's plane (x forward-ish, y up); extruded toward the outer face (+x after turning)
+  g.rotateY(Math.PI / 2);
+  g.translate(-0.012, 0, 0);
+  caliperCache.set(k, g);
+  return g;
+}
+const caliperRed = new THREE.MeshStandardMaterial({ color: 0xa3140f, roughness: 0.35, metalness: 0.1 });
+const caliperDark = new THREE.MeshStandardMaterial({ color: 0x2a2b2e, roughness: 0.5, metalness: 0.4 });
+
 function wheelFor(r: number, wid: number) {
   const k = r.toFixed(3) + ':' + wid;
   let g = wheelCache.get(k);
@@ -104,6 +129,9 @@ export class Vehicle {
   root = new THREE.Group();
   body: THREE.Mesh;
   wheels: THREE.Mesh[] = [];
+  /** brake calipers, made for cars near the camera only (four draw calls a car) */
+  calipers: THREE.Mesh[] | null = null;
+  private caliperR = 0;
   paint: THREE.MeshStandardMaterial;
   color: number;
   pos = new THREE.Vector3();
@@ -222,6 +250,7 @@ export class Vehicle {
       model.sirenRed && (this.sirenPos = [new THREE.Vector3(-0.3, kitM.roofY + 0.07, -0.25), new THREE.Vector3(0.3, kitM.roofY + 0.07, -0.25)]);
     }
     const wheelGeo = kitM ? (kitM.wheelGeo ?? wheelFor(kitM.wheelR, this.spec.wid)) : model.wheelGeo;
+    if (kitM && !kitM.wheelGeo) this.caliperR = kitM.wheelR;
     if (wheelGeo) {
       for (const w of kitM ? kitM.wheels : model.wheels) {
         const m = new THREE.Mesh(wheelGeo, carMats.wheel);
@@ -823,6 +852,7 @@ export class Vehicle {
       for (let i = 0; i < this.wheels.length; i++) {
         const w = this.wheels[i];
         w.rotation.set(this.wheelSpin, w.position.z > 0 ? this.steerAngle : 0, 0, 'YXZ');
+        if (this.calipers) this.calipers[i].rotation.set(0, w.position.z > 0 ? this.steerAngle : 0, 0);
       }
     }
     // rpm for audio
@@ -832,6 +862,23 @@ export class Vehicle {
     const within = frac * gears - (this.gear - 1);
     const target = 0.18 + 0.72 * within + Math.abs(this.input.thr) * 0.1;
     this.rpm = dt > 0 ? damp(this.rpm, target, 8, dt) : target;
+  }
+
+  /** brake calipers behind the spokes, for a car close enough to see them */
+  showCalipers(on: boolean) {
+    if (!this.caliperR || this.wrecked) on = false;
+    if (on && !this.calipers) {
+      const g = caliperGeo(this.caliperR, this.spec.wid);
+      const mat = this.type === 'sports' ? caliperRed : caliperDark;
+      this.calipers = this.wheels.map((w) => {
+        const m = new THREE.Mesh(g, mat);
+        m.position.copy(w.position);
+        if (w.scale.x < 0) m.scale.x = -1;
+        this.body.add(m);
+        return m;
+      });
+    }
+    if (this.calipers) for (const c of this.calipers) c.visible = on && this.wheels[0].visible;
   }
 
   setSirenVisual(t: number) {

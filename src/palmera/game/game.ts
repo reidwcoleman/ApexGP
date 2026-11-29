@@ -1013,6 +1013,7 @@ export class Game {
       // beyond 60 m the wheels (four draw calls a car, mostly hidden under the body) aren't drawn at all
       const wheelsOn = d < 60 || v.driver === 'player' || v.airborne || v.wrecked;
       if (v.wheels.length && v.wheels[0].visible !== wheelsOn) for (const wm of v.wheels) wm.visible = wheelsOn;
+      v.showCalipers(d < 30 || v.driver === 'player');
       const beamOn = night > 0.15 && !v.wrecked && v.driver !== null && d < 160 && !v.isBoat;
       if (beamOn && !v.beam) {
         v.beam = new THREE.Mesh(this.beamGeo, this.beamMat);
