@@ -618,6 +618,16 @@ export function kitModel(type: CarType, spec: CarSpec, variant: number): KitMode
   // low cars)
   const screen = screenBase(p.glass);
   const belt = screen ? Math.min(b.H * 0.6, screen.y - 0.2) : b.H * 0.6;
+  // the cabin's back: the rearmost glass. The tub and headliner were sized by fractions of the car's
+  // length, and on the pickup (a long car, a short cab) the headliner stuck out a metre behind the cab
+  // over the bed as a grey plank
+  p.glass.computeBoundingBox();
+  const cabBack = p.glass.boundingBox ? p.glass.boundingBox.min.z + 0.04 : -b.L;
+  // a span [z0, z1] clipped at the cabin's back: [centre, length]
+  const clipZ = (z0: number, z1: number): [number, number] => {
+    const a = Math.max(z0, cabBack);
+    return [(a + z1) / 2, Math.max(0.1, z1 - a)];
+  };
   const boxAt = (w: number, h: number, d: number, x: number, y: number, z: number, c: [number, number, number]) => {
     const q = new THREE.BoxGeometry(w, h, d);
     q.translate(x, y, z);
@@ -632,8 +642,9 @@ export function kitModel(type: CarType, spec: CarSpec, variant: number): KitMode
     const floorY = yC - 0.3 * k;
     const dashZ = screen ? Math.min(b.L * 0.16 - 0.2, screen.z - 0.3) : b.L * 0.16 - 0.2;
     const zF = -b.L * 0.05;
-    boxAt(cw, 0.06, b.L * 0.42, 0, floorY, -b.L * 0.06, [tint[0] * 0.5, tint[1] * 0.5, tint[2] * 0.5]);
-    for (const sx of [-1, 1]) boxAt(0.05, belt - 0.03 - floorY, b.L * 0.42, sx * (cw / 2 + 0.02), (belt - 0.03 + floorY) / 2, -b.L * 0.06, [tint[0] * 0.7, tint[1] * 0.7, tint[2] * 0.7]);
+    const [tc, tl] = clipZ(-b.L * 0.27, b.L * 0.15);
+    boxAt(cw, 0.06, tl, 0, floorY, tc, [tint[0] * 0.5, tint[1] * 0.5, tint[2] * 0.5]);
+    for (const sx of [-1, 1]) boxAt(0.05, belt - 0.03 - floorY, tl, sx * (cw / 2 + 0.02), (belt - 0.03 + floorY) / 2, tc, [tint[0] * 0.7, tint[1] * 0.7, tint[2] * 0.7]);
     const parts = [
       cabinPart('seat', cw * 0.25, yC, zF, [1, k, 1], tint),
       cabinPart('seat', -cw * 0.25, yC, zF, [1, k, 1], tint),
@@ -650,7 +661,10 @@ export function kitModel(type: CarType, spec: CarSpec, variant: number): KitMode
   }
   // headliner: kept inside the roof (it used to poke out through the raked windscreen)
   // (dark: on the SUVs and the pickup it shows through a glass sunroof, and a light one read as a grey panel)
-  boxAt(cw * 0.8, 0.03, b.L * 0.22, 0, b.H - 0.18, -b.L * 0.09, [0.12, 0.12, 0.115]);
+  {
+    const [hc, hl] = clipZ(-b.L * 0.2, b.L * 0.02);
+    boxAt(cw * 0.8, 0.03, hl, 0, b.H - 0.18, hc, [0.12, 0.12, 0.115]);
+  }
   if (type === 'ambulance') {
     // a red band round the body and a white light bar
     for (const s of [-1, 1]) boxAt(0.03, 0.22, b.L * 0.86, s * (b.W / 2 + 0.012), b.H * 0.52, -b.L * 0.04, [0.78, 0.06, 0.08]);
