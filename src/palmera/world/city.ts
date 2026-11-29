@@ -1704,6 +1704,14 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
     chunked(this.scene, this.chunks, small, geo, mat, { far: 750, shadow: true, attr });
     const roofMat = pitchedRoofMaterial();
     chunked(this.scene, this.chunks, roofs, roofGeometry(), roofMat, { far: 700, shadow: true, attr: { name: 'aWall', size: 3 } });
+    {
+      const gm = addLampLight(new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.1 }));
+      // a half-round gutter would do as well; a 7-sided tube reads as one from the street
+      const gg = new THREE.CylinderGeometry(0.06, 0.06, 1, 7, 1).rotateZ(Math.PI / 2);
+      const pg = new THREE.CylinderGeometry(0.042, 0.042, 1, 7, 1);
+      if (this.gutters.length) chunked(this.scene, this.chunks, this.gutters, gg, gm, { far: 260, shadow: true });
+      if (this.pipes.length) chunked(this.scene, this.chunks, this.pipes, pg, gm, { far: 220, shadow: true });
+    }
     const ng = new THREE.BoxGeometry(1, 1, 1);
     chunked(this.scene, this.chunks, neon, ng, this.neonMat, { far: 1500, shadow: false, receive: false });
   }
@@ -1956,7 +1964,30 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
     // the gable ends are wall: the building's own colour rides along (linear, like instance colours)
     const wall = new THREE.Color(b.color);
     out.push({ m, c: new THREE.Color(b.roofColor), a: [wall.r, wall.g, wall.b] });
+    // gutters under both eaves, and a downpipe from each, on opposite corners: off the end of the gutter,
+    // a swan neck back to the wall and down it to the ground (a plain wall meeting a knife-edge roof was
+    // most of what made the houses read as boxes)
+    if (b.style !== 2) return;
+    const roofH = Math.min(2.6, sz * 0.3), top = b.y0 + b.h;
+    const gy = top - 0.075 * roofH * 0.55, gz = sz / 2 + 0.03, wz = (alongX ? b.d : b.w) / 2 + 0.05;
+    const half = (alongX ? b.w : b.d) / 2;
+    const col = new THREE.Color((b.seed * 7.31) % 1 < 0.72 ? 0xe9e6de : 0x4a3d31);
+    const v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), qq = new THREE.Quaternion();
+    const world = (x: number, y: number, z: number) => v.set(x, y, z).applyQuaternion(q).add(new THREE.Vector3(b.x, 0, b.z)).clone();
+    for (const sd of [1, -1]) {
+      this.gutters.push({ m: new THREE.Matrix4().compose(world(0, gy, sd * gz), q, new THREE.Vector3(sx, 1, 1)), c: col });
+      // the downpipe at one end of this eave (the other eave's at the far end)
+      const px = sd * (half - 0.12);
+      const a = world(px, gy - 0.04, sd * gz), bb = world(px, gy - 0.42, sd * wz);
+      const dir = bb.clone().sub(a);
+      qq.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+      this.pipes.push({ m: new THREE.Matrix4().compose(a.clone().add(bb).multiplyScalar(0.5), qq, new THREE.Vector3(1, dir.length(), 1)), c: col });
+      const foot = world(px, b.y0, sd * wz);
+      this.pipes.push({ m: new THREE.Matrix4().compose(foot.clone().setY((b.y0 + gy - 0.42) / 2), new THREE.Quaternion(), new THREE.Vector3(1, gy - 0.42 - b.y0, 1).max(one.clone().multiplyScalar(0.01))), c: col });
+    }
   }
+  private gutters: Inst[] = [];
+  private pipes: Inst[] = [];
 
   private buildProps() {
     const groups = new Map<PropSpec['kind'], Inst[]>();
