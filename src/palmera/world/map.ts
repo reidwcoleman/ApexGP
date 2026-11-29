@@ -465,6 +465,8 @@ export class CityMap {
   buildings: BuildingSpec[] = [];
   props: PropSpec[] = [];
   parking: ParkingSpot[] = [];
+  /** precast wheel stops at the head of every lot stall */
+  wheelStops: { x: number; z: number }[] = [];
   /** suburban houses: centre, half sizes along the street (hw) and back from it (hd), the way the front faces (n), along the street (a), a driveway beside it */
   /** paved ground the grass shouldn't come up through (driveways, paths) */
   paved: { x0: number; z0: number; x1: number; z1: number }[] = [];
@@ -686,6 +688,8 @@ export class CityMap {
         for (let xc = Math.floor(x0 / 2.5) * 2.5 + 1.25; xc < x1; xc += 2.5) {
           if (xc - 1.1 < x0 || xc + 1.1 > x1) continue;
           spots.push({ x: xc, z: zc, h: rng.next() < 0.85 ? h : h + Math.PI, region });
+          // the concrete wheel stop across the head of the stall (by the line the cars nose up to)
+          this.wheelStops.push({ x: xc, z: h === Math.PI ? zb + 0.55 : zb + 9.45 });
         }
       }
     }

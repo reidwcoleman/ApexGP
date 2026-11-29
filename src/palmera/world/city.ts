@@ -1849,6 +1849,29 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
       if (f.kind === 'pool') kinds.rim.mb.flat(x0 - 0.8, z0 - 0.8, x1 + 0.8, z1 + 0.8, kinds.rim.y, 4);
     }
     for (const k of Object.values(kinds)) if (k.mb.pos.length) this.add(k.mb.geo(), k.mat);
+    // precast concrete wheel stops at the head of every lot stall: a bevelled kerb log on two pins, the
+    // odd one chipped or shoved askew (the lots were bare paint on asphalt)
+    if (this.map.wheelStops.length) {
+      const g = new THREE.BoxGeometry(1.8, 0.13, 0.2, 1, 1, 1);
+      // a trapezoid section: the top narrower than the base
+      const pa = g.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < pa.count; i++) if (pa.getY(i) > 0) pa.setZ(i, pa.getZ(i) * 0.6);
+      g.computeVertexNormals();
+      g.translate(0, 0.065 + 0.03, 0);
+      const im = new THREE.InstancedMesh(g, addLampLight(new THREE.MeshStandardMaterial({ color: 0xbdb7ac, roughness: 0.9 }), 1.3, 2.0), this.map.wheelStops.length);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);
+      const col = new THREE.Color();
+      this.map.wheelStops.forEach((w, i) => {
+        const hh = Math.sin(w.x * 12.9898 + w.z * 78.233) * 43758.5453;
+        const r = hh - Math.floor(hh);
+        im.setMatrixAt(i, m4.compose(v.set(w.x + (r - 0.5) * 0.12, 0, w.z), q.setFromAxisAngle(up, (r - 0.5) * (r > 0.85 ? 0.35 : 0.05)), sc));
+        im.setColorAt(i, col.setScalar(0.82 + 0.3 * r));
+      });
+      im.castShadow = true;
+      im.receiveShadow = true;
+      im.computeBoundingSphere();
+      this.scene.add(im);
+    }
     // back-yard pools: each its own quad carrying its position in metres from the pool's centre and its
     // half-size, for water with depth to it (it was one flat sheet of bright cyan)
     {
