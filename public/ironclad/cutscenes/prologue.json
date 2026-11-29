@@ -6,45 +6,57 @@
   "IRONCLAD|The Foundling Star"
  ],
  [
-  6.6,
-  11.4,
+  6.5,
+  12.95,
   null,
-  "The Outer Reach. Twelve years after the fall of the Dominion."
+  "The Outer Reach. Twelve years after the Dominion fell, its warlords still hold the edge of the map."
  ],
  [
-  26.6,
-  30.8,
+  26.5,
+  34.87,
   "holt",
-  "Kael. Your contract: Overseer Kreel, the last Dominion warlord out here."
+  "Kael. The contract is Overseer Kreel, the last Dominion warlord out here. The Concord wants him in irons."
  ],
  [
-  30.9,
-  35.4,
+  35.12,
+  36.56,
+  "kael",
+  "What did he do?"
+ ],
+ [
+  36.81,
+  44.43,
   "holt",
-  "He's dug into a foundry past Dusthaven, and he's paying for anything with a psionic signature."
+  "He built the Choir. The weapon that burned Teshra. Now he is buying anything with a psionic signature."
  ],
  [
-  35.5,
-  37.0,
+  44.68,
+  46.12,
   "kael",
   "Anything."
  ],
  [
-  37.1,
-  39.0,
+  46.37,
+  50.2,
   "holt",
-  "Anyone. Keep the little one close."
+  "Or anyone. Keep the little one close."
  ],
  [
-  39.9,
-  43.0,
+  50.45,
+  52.85,
   "pip",
   "*curious chirp*"
  ],
  [
-  44.5,
-  49.0,
+  50.45,
+  53.6,
   "kael",
-  "Come on, Pip. We've got work."
+  "Don't look at me like that. We get paid, we leave."
+ ],
+ [
+  53.85,
+  56.3,
+  "kael",
+  "Smoke. Come on, Pip."
  ]
 ]

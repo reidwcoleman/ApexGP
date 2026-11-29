@@ -1,37 +1,43 @@
 [
  [
   0.6,
-  5.0,
+  3.52,
   null,
-  "Nightfall. The Foundry gate."
+  "Nightfall. The gate of the Foundry."
  ],
  [
-  8.8,
-  12.4,
+  9.0,
+  13.4,
   "kreel",
-  "The famous Kael Varr. And the foundling, floating at your shoulder like a little lantern."
+  "Kael Varr. Ironclad. The foundling they pulled out of the ashes of Teshra."
  ],
  [
-  12.5,
-  15.9,
+  14.2,
+  19.42,
   "kreel",
-  "Give it to me, and you may leave this world alive."
+  "Do you know who signed your contract? Your Concord. They sold me the Lumen for a seat at the peace table."
  ],
  [
-  16.6,
-  19.4,
+  20.2,
+  22.6,
+  "kreel",
+  "Ask your Marshal why she stopped answering."
+ ],
+ [
+  23.8,
+  25.24,
   "kael",
-  "No."
+  "You're lying."
  ],
  [
-  20.1,
-  21.7,
+  27.6,
+  30.0,
   "pip",
   "*fierce chirp*"
  ],
  [
-  26.5,
-  30.5,
+  34.0,
+  35.82,
   "kael",
   "Stay close, Pip."
  ]

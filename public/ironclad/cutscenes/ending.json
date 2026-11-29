@@ -1,37 +1,43 @@
 [
  [
   0.6,
-  4.8,
+  3.0,
   null,
-  "The Ravager falls."
+  "Dusthaven. Morning."
  ],
  [
-  6.0,
-  9.6,
-  "kreel",
-  "You don't know what that creature is. What it will become."
- ],
- [
-  10.0,
-  13.8,
-  "kael",
-  "Neither do you. That's the point."
+  6.8,
+  10.86,
+  "maro",
+  "A new star. The old songs say the Lumen sing one when they find their way home."
  ],
  [
   14.6,
-  17.4,
+  17.98,
   "holt",
-  "Marshals are inbound for Kreel. Good work, Kael. Both of you."
+  "The council wants a statement, Kael."
  ],
  [
-  17.6,
-  20.6,
+  18.23,
+  20.19,
+  "kael",
+  "Tell them the contract's closed."
+ ],
+ [
+  20.44,
+  22.72,
+  "holt",
+  "Take care of him."
+ ],
+ [
+  26.4,
+  28.8,
   "pip",
   "*happy trill*"
  ],
  [
-  23.5,
-  28.8,
+  34.0,
+  39.0,
   "title",
   "IRONCLAD|Thanks for playing"
  ]
