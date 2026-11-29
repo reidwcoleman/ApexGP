@@ -1564,7 +1564,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
 
   private buildRoads() {
     const roadTex = T.roadTexture();
-    const roads = new MB(), swamp = new MB(), inter = new MB(), cross = new MB(), bars = new MB();
+    const roads = new MB(), swamp = new MB(), inter = new MB(), cross = new MB(), bars = new MB(), tact = new MB();
     const m = this.map;
     // at a signalled junction the lane lines stop short: the crossing (ROAD_HALF+0.3 .. +3.3 from the
     // node) and a stop bar across the inbound lane just behind it sit on plain asphalt, not painted through
@@ -1606,6 +1606,15 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
         const rx = -dz * ROAD_HALF, rz = dx * ROAD_HALF;
         const fx = dx * 1.5, fz = dz * 1.5, y = 0.03;
         cross.quad([cx - rx - fx, y, cz - rz - fz], [cx + rx - fx, y, cz + rz - fz], [cx + rx + fx, y, cz + rz + fz], [cx - rx + fx, y, cz - rz + fz], [0, 0], [1, 0], [1, 1], [0, 1]);
+        // the yellow tactile pad on the sidewalk at each end of the crossing: 0.6 m of raised domes across
+        // the full width the crossing meets the kerb (the walk met a bare kerb edge)
+        for (const sd of [-1, 1]) {
+          const ux = -dz, uz = dx, o0 = sd * (ROAD_HALF + 0.08), o1 = sd * (ROAD_HALF + 0.68), gx = dx * 1.2, gz = dz * 1.2, ty = 0.126;
+          const P = (o: number, g: number) => [cx + ux * o + gx * g, ty, cz + uz * o + gz * g];
+          const q = [P(o0, -1), P(o1, -1), P(o1, 1), P(o0, 1)];
+          if (sd > 0) tact.quad(q[0], q[1], q[2], q[3], [0, 0], [1, 0], [1, 1], [0, 1]);
+          else tact.quad(q[0], q[3], q[2], q[1], [0, 0], [0, 1], [1, 1], [1, 0]);
+        }
       }
     }
     const asph = { scale: 6, albedo: 0.7, normal: 0.9, rough: [0.8, 1.0] as [number, number] };
@@ -1615,6 +1624,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
     this.add(swamp.geo(), D(new THREE.MeshStandardMaterial({ map: roadTex, roughness: 1, color: 0xb8a888 }), 'asphalt_02', asph));
     this.add(inter.geo(), addLampLight(D(new THREE.MeshStandardMaterial({ map: T.intersectionTexture(), roughness: 0.92  }), 'asphalt_02', asph), 1.3, 2.0));
     const cw = this.add(cross.geo(), new THREE.MeshStandardMaterial({ map: T.crosswalkTexture(), transparent: true, roughness: 0.9, depthWrite: false }));
+    this.add(tact.geo(), new THREE.MeshStandardMaterial({ map: tactileTexture(), roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
     cw.renderOrder = 1;
     // the stop bars worn like the crossings: scuffed in the lane's wheel tracks, ragged, pitted
     this.add(bars.geo(), new THREE.MeshStandardMaterial({ map: T.stopBarTexture(), transparent: true, depthWrite: false, roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
@@ -2963,6 +2973,38 @@ function sandDriftTexture(): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** a tactile warning pad: truncated domes on a 5 cm grid in safety yellow, weathered (u 0.6 m across, v 2.4 m along) */
+function tactileTexture(): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = 96;
+  c.height = 384;
+  const x = c.getContext('2d')!;
+  x.fillStyle = '#b8952a';
+  x.fillRect(0, 0, 96, 384);
+  // 12 x 48 domes
+  for (let i = 0; i < 12; i++)
+    for (let j = 0; j < 48; j++) {
+      const px = 4 + i * 8, py = 4 + j * 8;
+      const g = x.createRadialGradient(px - 1, py - 1, 0.3, px, py, 3.4);
+      g.addColorStop(0, '#f0d25a');
+      g.addColorStop(0.7, '#d4b13c');
+      g.addColorStop(1, '#8a6e1c');
+      x.fillStyle = g;
+      x.beginPath();
+      x.arc(px, py, 3.2, 0, Math.PI * 2);
+      x.fill();
+    }
+  // grime: the walked middle darker, a few scuffs
+  x.globalAlpha = 0.18;
+  x.fillStyle = '#3a3226';
+  for (let k = 0; k < 40; k++) x.fillRect(Math.random() * 96, Math.random() * 384, 4 + Math.random() * 14, 3 + Math.random() * 10);
+  x.globalAlpha = 1;
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   return t;
 }
