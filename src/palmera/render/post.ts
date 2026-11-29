@@ -108,7 +108,12 @@ class ShaftsEffect extends Effect {
         float f = skyN / float(N);
         add *= mix(0.3, 1.0, clamp(4.0 * f * (1.0 - f) + (1.0 - f), 0.0, 1.0));
         // the shafts show in the air in front of things, not as a glow on open sky
-        add *= mix(1.0, 0.35, step(1500.0, -getViewZ(depth)));
+        float vz = -getViewZ(depth);
+        add *= mix(1.0, 0.35, step(1500.0, vz));
+        // and the light scattered toward you grows with the depth of air in front of the surface: a house
+        // 40 m off keeps its contrast, the skyline a kilometre away softens (the whole street used to go
+        // a flat milky beige facing a low sun)
+        add *= mix(0.18, 1.0, 1.0 - exp(-vz / 140.0));
         outputColor = vec4(inputColor.rgb + add, inputColor.a);
       }`,
       {
@@ -134,7 +139,7 @@ class ShaftsEffect extends Effect {
     // shafts are a ground-level thing, broken up by buildings; from a roof or a helicopter they'd lay a
     // milky veil over the whole city, so they fade out with height
     const high = 1 / (1 + Math.max(0, camera.position.y - 15) / 20);
-    this.uniforms.get('uStrength')!.value = 1.1 * day * facing * onScreen * (0.35 + 0.65 * Math.max(lowSun, sunset)) * high;
+    this.uniforms.get('uStrength')!.value = 0.95 * day * facing * onScreen * (0.35 + 0.65 * Math.max(lowSun, sunset)) * high;
   }
 }
 
