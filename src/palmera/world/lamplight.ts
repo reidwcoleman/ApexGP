@@ -39,7 +39,7 @@ export function bakeLampField(pts: { x: number; z: number }[]) {
 }
 
 /** after dark, add the lamps' warm light to this material where the map says it falls */
-export function addLampLight<M extends THREE.Material>(m: M): M {
+export function addLampLight<M extends THREE.Material>(m: M, k = 2.6, pw = 1.35): M {
   const prev = m.onBeforeCompile;
   const prevKey = m.customProgramCacheKey.bind(m);
   m.onBeforeCompile = (sh, r) => {
@@ -67,12 +67,12 @@ export function addLampLight<M extends THREE.Material>(m: M): M {
   // strongest at street level, falling off up the wall toward the lamp head and gone above it, and in
   // pools round each lamp rather than one even wash (a whole facade used to glow to the roof)
   float lv = 1.0 - smoothstep(0.0, 7.5, vLampW.y);
-  float lf = pow(texture2D(uLampMap, luv).r, 1.35) * lv * sqrt(lv);
-  outgoingLight += diffuseColor.rgb * vec3(1.0, 0.7, 0.42) * uLampOn * lf * 2.6;
+  float lf = pow(texture2D(uLampMap, luv).r, ${pw.toFixed(2)}) * lv * sqrt(lv);
+  outgoingLight += diffuseColor.rgb * vec3(1.0, 0.7, 0.42) * uLampOn * lf * ${k.toFixed(2)};
 }
 #include <opaque_fragment>`,
       );
   };
-  m.customProgramCacheKey = () => prevKey() + '|lamp2';
+  m.customProgramCacheKey = () => prevKey() + '|lamp2-' + k + '-' + pw;
   return m;
 }

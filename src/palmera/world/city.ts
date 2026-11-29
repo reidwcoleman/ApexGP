@@ -1511,9 +1511,11 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
       }
     }
     const asph = { scale: 6, albedo: 0.7, normal: 0.9, rough: [0.8, 1.0] as [number, number] };
-    this.add(roads.geo(), D(new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.92  }), 'asphalt_02', asph));
+    // (the street lamps' light lands on the asphalt itself too, not only in the pool decals: the
+    // roads stayed near black between lamps a few metres apart)
+    this.add(roads.geo(), addLampLight(D(new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.92  }), 'asphalt_02', asph), 1.3, 2.0));
     this.add(swamp.geo(), D(new THREE.MeshStandardMaterial({ map: roadTex, roughness: 1, color: 0xb8a888 }), 'asphalt_02', asph));
-    this.add(inter.geo(), D(new THREE.MeshStandardMaterial({ map: T.intersectionTexture(), roughness: 0.92  }), 'asphalt_02', asph));
+    this.add(inter.geo(), addLampLight(D(new THREE.MeshStandardMaterial({ map: T.intersectionTexture(), roughness: 0.92  }), 'asphalt_02', asph), 1.3, 2.0));
     const cw = this.add(cross.geo(), new THREE.MeshStandardMaterial({ map: T.crosswalkTexture(), transparent: true, roughness: 0.9, depthWrite: false }));
     cw.renderOrder = 1;
     // the stop bars worn like the crossings: scuffed in the lane's wheel tracks, ragged, pitted
@@ -1547,7 +1549,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
       rim: { mb: new MB(), mat: new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.8 }), y: 0.05, rep: 4 },
       pond: { mb: new MB(), mat: pondMaterial(), y: 0.04, rep: 8 },
       court: { mb: new MB(), mat: new THREE.MeshStandardMaterial({ map: T.courtTexture(), roughness: 0.9 }), y: 0.04, rep: 1 },
-      lot: { mb: new MB(), mat: D(new THREE.MeshStandardMaterial({ map: T.lotTexture(), roughness: 0.92  }), 'asphalt_02', { scale: 6, albedo: 0.7, normal: 0.9, rough: [0.55, 0.95] }), y: 0.03, rep: 10 },
+      lot: { mb: new MB(), mat: addLampLight(D(new THREE.MeshStandardMaterial({ map: T.lotTexture(), roughness: 0.92  }), 'asphalt_02', { scale: 6, albedo: 0.7, normal: 0.9, rough: [0.55, 0.95] }), 1.3, 2.0), y: 0.03, rep: 10 },
       plaza: { mb: new MB(), mat: D(plazaPaving(this.map.flats.find((f) => f.kind === 'plaza')), 'terrazzo_tiles', { aligned: true, scale: 3, albedo: 0.8, normal: 0.6, rough: [0.3, 0.7] }), y: 0.04, rep: 3 },
       grass: { mb: new MB(), mat: D(lawnPatches(new THREE.MeshStandardMaterial({ map: T.grassTexture(), roughness: 0.95 })), 'leafy_grass', { scale: 2.5, albedo: 0.9, normal: 0.9, rough: [0.75, 1] }), y: 0.035, rep: 20 },
     };
