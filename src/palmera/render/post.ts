@@ -115,6 +115,9 @@ class ShaftsEffect extends Effect {
         // 40 m off keeps its contrast, the skyline a kilometre away softens (the whole street used to go
         // a flat milky beige facing a low sun)
         add *= mix(0.18, 1.0, 1.0 - exp(-vz / 140.0));
+        // (and a street 10-40 m off still went milky toward a low afternoon sun: there's barely any air
+        // between you and it - most of the veil belongs to the far blocks and the skyline)
+        add *= mix(0.3, 1.0, smoothstep(15.0, 160.0, vz));
         outputColor = vec4(inputColor.rgb + add, inputColor.a);
       }`,
       {
