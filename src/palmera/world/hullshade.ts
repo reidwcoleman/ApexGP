@@ -15,27 +15,8 @@ export function hullShadeGeo(): THREE.BufferGeometry {
 
 export function hullShadeMat(): THREE.MeshBasicMaterial {
   if (mat) return mat;
-  const W = 64, H = 128;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const x = c.getContext('2d')!;
-  const img = x.createImageData(W, H);
-  for (let j = 0; j < H; j++)
-    for (let i = 0; i < W; i++) {
-      const u = ((i + 0.5) / W) * 2 - 1, v = ((j + 0.5) / H) * 2 - 1;
-      // a hull's plan: full amidships, narrowing to the bow (+v) more than the stern
-      const half = v > 0 ? Math.sqrt(Math.max(0, 1 - Math.pow(v, 2.2))) : Math.sqrt(Math.max(0, 1 - Math.pow(-v, 6)));
-      const r = Math.hypot(u / Math.max(0.05, half), v * 0.35);
-      const a = (1 - smooth(0.45, 1.0, Math.abs(u) / Math.max(0.05, half))) * (1 - smooth(0.8, 1.0, Math.abs(v))) * 0.72 * (1 - 0.25 * Math.min(1, r));
-      const k = (j * W + i) * 4;
-      img.data[k] = img.data[k + 1] = img.data[k + 2] = 0;
-      img.data[k + 3] = Math.round(Math.max(0, a) * 255);
-    }
-  x.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
   mat = new THREE.MeshBasicMaterial({
-    map: t,
+    color: 0x000000,
     transparent: true,
     depthWrite: false,
     blending: THREE.CustomBlending,
@@ -46,10 +27,27 @@ export function hullShadeMat(): THREE.MeshBasicMaterial {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  return mat;
+  // the hull's plan worked out in the shader from the patch's own coordinates (u across, v along, bow
+  // at +v): it used to come from a canvas texture whose alpha never reached the screen, so the boats
+  // sat on unshaded water after all
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vHs;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHs = position.xz * 2.0;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vHs;')
+      .replace(
+        '#include <opaque_fragment>',
+        `{
+  float u = vHs.x, v = vHs.y;
+  // full amidships, narrowing to the bow (+v) more than the stern
+  float hw = v > 0.0 ? sqrt(max(0.0, 1.0 - pow(v, 2.2))) : sqrt(max(0.0, 1.0 - pow(-v, 6.0)));
+  float r = length(vec2(u / max(0.05, hw), v * 0.35));
+  diffuseColor.a = max(0.0, (1.0 - smoothstep(0.45, 1.0, abs(u) / max(0.05, hw))) * (1.0 - smoothstep(0.8, 1.0, abs(v))) * 0.72 * (1.0 - 0.25 * min(1.0, r)));
 }
-
-function smooth(a: number, b: number, x: number) {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
+#include <opaque_fragment>`,
+      );
+  };
+  mat.customProgramCacheKey = () => 'palmera-hullshade-v2';
+  return mat;
 }
