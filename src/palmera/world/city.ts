@@ -927,6 +927,48 @@ function balusterMaterial(): THREE.MeshStandardMaterial {
  * it read as one even cream sheet. Ripples and pocks are bent into the normal and fade out before
  * they're smaller than a pixel.
  */
+/**
+ * Pool water: shallow at the edges and at the shallow end, deepening toward the deep end (pale turquoise
+ * to deep blue), a band of dark tiles at the waterline, a lane line on the floor, a soft network of
+ * caustics in the shallows, and a smooth surface that mirrors the sky at a glancing angle.
+ */
+function poolWaterMaterial(): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.04, metalness: 0.0, envMapIntensity: 1.1 });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aPool;\nattribute vec2 aHalf;\nvarying vec2 vPool;\nvarying vec2 vHalf;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vPool = aPool;\n  vHalf = aHalf;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vPool;\nvarying vec2 vHalf;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  vec2 q = vPool;
+  float edge = min(vHalf.x - abs(q.x), vHalf.y - abs(q.y));
+  // the long axis runs shallow end to deep end
+  float along = vHalf.x > vHalf.y ? q.x / vHalf.x : q.y / vHalf.y;
+  float deep = smoothstep(0.0, 1.4, edge) * mix(0.45, 1.0, smoothstep(-0.3, 0.6, along));
+  // (linear: the sRGB turquoise and blue squared)
+  vec3 shallow = vec3(0.16, 0.6, 0.68), deepC = vec3(0.01, 0.13, 0.36);
+  vec3 c = mix(shallow, deepC, deep);
+  // caustics on the floor where it's shallow enough to see them
+  vec2 cp = q * 2.1;
+  float ca = abs(sin(cp.x + sin(cp.y * 1.3) * 1.2)) * abs(sin(cp.y * 1.1 + sin(cp.x * 0.9) * 1.4));
+  c += vec3(0.16, 0.22, 0.2) * pow(1.0 - ca, 6.0) * (1.0 - deep * 0.7);
+  // a lane line of dark tiles down the middle of the floor
+  float lane = (vHalf.x > vHalf.y ? step(abs(q.y), 0.1) * step(abs(q.x), vHalf.x - 0.9) : step(abs(q.x), 0.1) * step(abs(q.y), vHalf.y - 0.9));
+  c = mix(c, c * 0.45, lane * 0.7);
+  // the waterline tiles
+  c = mix(c, vec3(0.008, 0.04, 0.12), step(edge, 0.16));
+  diffuseColor.rgb = c;
+}`,
+      );
+  };
+  m.customProgramCacheKey = () => 'palmera-pool-v2';
+  return m;
+}
+
 function sandDetail<M extends THREE.MeshStandardMaterial>(m: M): M {
   const prev = m.onBeforeCompile;
   const prevKey = m.customProgramCacheKey.bind(m);
@@ -1739,7 +1781,8 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
 
   private buildFlats() {
     const kinds: Record<string, { mb: MB; mat: THREE.Material; y: number; rep: number }> = {
-      pool: { mb: new MB(), mat: new THREE.MeshStandardMaterial({ color: 0x38c6e6, roughness: 0.05, metalness: 0.1, emissive: 0x0a3a48 }), y: 0.07, rep: 4 },
+      // (the pools themselves are drawn on their own below, with water that has depth to it)
+      pool: { mb: new MB(), mat: new THREE.MeshStandardMaterial(), y: 0.07, rep: 4 },
       rim: { mb: new MB(), mat: new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.8 }), y: 0.05, rep: 4 },
       pond: { mb: new MB(), mat: pondMaterial(), y: 0.04, rep: 8 },
       court: { mb: new MB(), mat: new THREE.MeshStandardMaterial({ map: T.courtTexture(), roughness: 0.9 }), y: 0.04, rep: 1 },
@@ -1763,10 +1806,33 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
           const p = pt(i), q = pt(i + 1);
           k.mb.quad(c, p, q, q, [0, 0], [0, 0], [0, 0], [0, 0]);
         }
-      } else k.mb.flat(x0, z0, x1, z1, k.y, k.rep);
+      } else if (f.kind !== 'pool') k.mb.flat(x0, z0, x1, z1, k.y, k.rep);
       if (f.kind === 'pool') kinds.rim.mb.flat(x0 - 0.8, z0 - 0.8, x1 + 0.8, z1 + 0.8, kinds.rim.y, 4);
     }
     for (const k of Object.values(kinds)) if (k.mb.pos.length) this.add(k.mb.geo(), k.mat);
+    // back-yard pools: each its own quad carrying its position in metres from the pool's centre and its
+    // half-size, for water with depth to it (it was one flat sheet of bright cyan)
+    {
+      const pos: number[] = [], pl: number[] = [], half: number[] = [];
+      for (const f of this.map.flats) {
+        if (f.kind !== 'pool') continue;
+        const hx = f.w / 2, hz = f.d / 2, y = kinds.pool.y;
+        const c: [number, number][] = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, -hz], [hx, hz], [-hx, hz]];
+        for (const [u, v] of [c[0], c[2], c[1], c[3], c[5], c[4]]) {
+          pos.push(f.x + u, y, f.z + v);
+          pl.push(u, v);
+          half.push(hx, hz);
+        }
+      }
+      if (pos.length) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+        g.setAttribute('aPool', new THREE.Float32BufferAttribute(pl, 2));
+        g.setAttribute('aHalf', new THREE.Float32BufferAttribute(half, 2));
+        this.add(g, poolWaterMaterial());
+      }
+    }
   }
 
   private buildBuildings() {

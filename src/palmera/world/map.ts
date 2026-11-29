@@ -491,6 +491,14 @@ export class CityMap {
     this.addKerbParking();
     this.buildBridgeColliders();
     for (const b of this.buildings) if (b.collide) this.colliders.add(b.x - b.w / 2, b.z - b.d / 2, b.x + b.w / 2, b.z + b.d / 2, b.y0 - 1, b.y0 + b.h);
+    // no tree or palm left standing in a pool, whichever pass planted it (front-yard trees, street props)
+    {
+      const pools = this.flats.filter((f) => f.kind === 'pool');
+      for (let i = this.props.length - 1; i >= 0; i--) {
+        const p = this.props[i];
+        if ((p.kind === 'tree' || p.kind === 'palm') && pools.some((f) => Math.abs(p.x - f.x) < f.w / 2 + 1.5 && Math.abs(p.z - f.z) < f.d / 2 + 1.5)) this.props.splice(i, 1);
+      }
+    }
     for (const f of this.fences) this.colliders.add(Math.min(f.x0, f.x1) - 0.05, Math.min(f.z0, f.z1) - 0.05, Math.max(f.x0, f.x1) + 0.05, Math.max(f.z0, f.z1) + 0.05, -1, 1.8);
     for (const p of this.props) {
       if (p.kind === 'palm' || p.kind === 'tree' || p.kind === 'lamp' || p.kind === 'cypress' || p.kind === 'tower') {
@@ -852,8 +860,23 @@ export class CityMap {
         doSide(false, ix1, iz0 + 24, iz1 - 24, -1);
         // backyards: pools and trees
         const pools = rng.int(1, 3);
-        for (let i = 0; i < pools; i++) this.flats.push({ x: rng.range(cx - 12, cx + 12), z: rng.range(cz - 12, cz + 12), w: rng.range(4, 7), d: rng.range(6, 9), kind: 'pool' });
-        for (let i = 0; i < 4; i++) this.props.push({ x: rng.range(cx - 16, cx + 16), z: rng.range(cz - 16, cz + 16), s: rng.range(0.8, 1.3), r: rng.range(0, 6), kind: 'tree' });
+        for (let i = 0; i < pools; i++) {
+          const pool = { x: rng.range(cx - 12, cx + 12), z: rng.range(cz - 12, cz + 12), w: rng.range(4, 7), d: rng.range(6, 9), kind: 'pool' as const };
+          // (a second pool that would overlap the first, two shapes merged into one, is left out; the numbers
+          // are still drawn, so the rest of the map comes out the same)
+          if (this.flats.some((f) => f.kind === 'pool' && Math.abs(f.x - pool.x) < (f.w + pool.w) / 2 + 2 && Math.abs(f.z - pool.z) < (f.d + pool.d) / 2 + 2)) continue;
+          // (and only in a back yard, behind the houses: on a small block one could land out front, in a
+          // driveway with the car parked in it)
+          const back = setback + hd + 1;
+          if (pool.x - pool.w / 2 < ix0 + back || pool.x + pool.w / 2 > ix1 - back || pool.z - pool.d / 2 < iz0 + back || pool.z + pool.d / 2 > iz1 - back) continue;
+          this.flats.push(pool);
+        }
+        for (let i = 0; i < 4; i++) {
+          const t = { x: rng.range(cx - 16, cx + 16), z: rng.range(cz - 16, cz + 16), s: rng.range(0.8, 1.3), r: rng.range(0, 6), kind: 'tree' as const };
+          // (not standing in a pool)
+          if (this.flats.some((f) => f.kind === 'pool' && Math.abs(t.x - f.x) < f.w / 2 + 1.5 && Math.abs(t.z - f.z) < f.d / 2 + 1.5)) continue;
+          this.props.push(t);
+        }
         // (cut where a run would cross a pool: split it round the pool instead)
         for (const f of fenceRuns) {
           const horizRun = f.z0 === f.z1;
