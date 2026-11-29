@@ -495,7 +495,7 @@ vec3 bRoom(vec2 pin, vec2 cellSz, float depth, vec3 rd, float seed, float office
         `#include <color_fragment>
 vec3 bn = normalize(vBN);
 float bStyle = vStyle.x;
-float wmask = 0.0; float wlit = 0.0; vec3 bInterior = vec3(0.0); float bFrame = 0.0; float bLamp = 0.0; float bShopG = 0.0;
+float wmask = 0.0; float wlit = 0.0; vec3 bInterior = vec3(0.0); float bFrame = 0.0; float bLamp = 0.0; float bShopG = 0.0; float bCover = 0.0;
 vec3 litCol = vec3(1.0, 0.78, 0.5);
 if (bn.y > 0.5) {
   // a flat roof is a roof, not the walls' paint: white membrane, grey cap sheet or gravel ballast by
@@ -640,7 +640,20 @@ if (bn.y > 0.5) {
     bLamp = lampK;
     // blinds: some windows half shut
     float blind = step(0.55, fract(r * 13.3)) * (0.25 + 0.6 * fract(r * 5.1));
-    if (!shop && wq.y > 1.0 - blind) room = mix(vec3(0.85, 0.8, 0.68), vec3(0.6, 0.66, 0.7), step(0.7, fract(r * 3.3))) * (0.7 + 0.12 * step(0.5, fract(wq.y * 18.0)));
+    if (!shop && wq.y > 1.0 - blind) {
+      room = mix(vec3(0.85, 0.8, 0.68), vec3(0.6, 0.66, 0.7), step(0.7, fract(r * 3.3))) * (0.7 + 0.12 * step(0.5, fract(wq.y * 18.0)));
+      bCover = 1.0;
+    } else if (!shop && bStyle > 0.5 && blind < 0.01 && fract(r * 7.7) < 0.5) {
+      // curtains drawn back to either side, soft folds catching the light
+      float cw = 0.16 + 0.14 * fract(r * 17.3);
+      float side = max(step(wq.x, cw), step(1.0 - cw, wq.x));
+      if (side > 0.5) {
+        int cc = int(floor(fract(r * 29.1) * 5.0));
+        vec3 cloth = cc == 0 ? vec3(0.88, 0.85, 0.78) : cc == 1 ? vec3(0.78, 0.7, 0.55) : cc == 2 ? vec3(0.55, 0.62, 0.68) : cc == 3 ? vec3(0.72, 0.5, 0.45) : vec3(0.9, 0.9, 0.88);
+        room = cloth * (0.72 + 0.28 * (0.5 + 0.5 * sin(wq.x * 95.0 + r * 9.0)));
+        bCover = 1.0;
+      }
+    }
     bInterior = room;
   }
   vec3 glassCol = bStyle < 0.5 ? vec3(0.06, 0.1, 0.12) : vec3(0.02, 0.025, 0.03);
@@ -843,6 +856,9 @@ metalnessFactor = mix(metalnessFactor, bStyle < 0.5 ? 0.8 : 0.0, bFrame);`,
   totalEmissiveRadiance += bInterior * wmask * (1.0 - bF * 0.85 * dayLight) * (dayLight * (bStyle < 0.5 ? 0.12 : 0.075) + uNight * 0.04);
   // lit rooms at night: the lamp falls off across walls, floor and furniture, so it reads as a room
   totalEmissiveRadiance += bInterior * litCol * wlit * uNight * (0.28 + bLamp * 1.35);
+  // blinds and curtains hang just behind the glass in the daylight, far brighter than the room behind
+  // them (they shared its dim level and read as dark grey bands)
+  totalEmissiveRadiance += bInterior * wmask * bCover * dayLight * (1.0 - bF * 0.85) * 0.32;
   // shops are lit inside all day: by day their displays read through the glass (they shared the flats'
   // dim daylight rooms and every shopfront was a dark grey slab at noon), well under the sunlit street
   totalEmissiveRadiance += bInterior * wmask * bShopG * dayLight * (1.0 - bF * 0.85) * uLitShop * vec3(1.0, 0.97, 0.9) * 0.35;
@@ -852,7 +868,7 @@ metalnessFactor = mix(metalnessFactor, bStyle < 0.5 ? 0.8 : 0.0, bFrame);`,
 }`,
       );
   };
-  mat.customProgramCacheKey = () => 'palmera-building-v32';
+  mat.customProgramCacheKey = () => 'palmera-building-v33';
   return mat;
 }
 
