@@ -1873,7 +1873,7 @@ float mhF(vec2 p) { return mhN(p) * 0.55 + mhN(p * 2.07 + 3.1) * 0.3 + mhN(p * 4
     // the scan is exposed-aggregate concrete close up: at 2.2 m a tile and 80% of its contrast every
     // sidewalk read as coarse gravel, pebbles centimetres across. At 0.9 m and half the contrast it is
     // a fine-grained poured slab
-    this.add(mb.geo(), D(new THREE.MeshStandardMaterial({ map: T.concreteTexture(), roughness: 0.88, color: 0xe9e3d8 }), 'concrete_floor_01', { scale: 0.9, albedo: 0.38, normal: 0.55, rough: [0.6, 0.95] }));
+    this.add(mb.geo(), D(sidewalkWear(new THREE.MeshStandardMaterial({ map: T.concreteTexture(), roughness: 0.88, color: 0xe9e3d8 })), 'concrete_floor_01', { scale: 0.9, albedo: 0.38, normal: 0.55, rough: [0.6, 0.95] }));
   }
 
   private buildFlats() {
@@ -3398,4 +3398,46 @@ function laneArrowTexture(): THREE.Texture {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   return t;
+}
+
+/** the sidewalks' wear: every slab poured on its own day (a tone of its own, now and then a paler
+ *  replacement), a hairline crack across the odd one, faint broad water stains, and sparse flattened
+ *  gum - they were one even, spotless grey from kerb to wall */
+function sidewalkWear(m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSwW;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n  vSwW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vSwW;
+float swHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float swNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(swHash(i), swHash(i + vec2(1.0, 0.0)), f.x), mix(swHash(i + vec2(0.0, 1.0)), swHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+  {
+    // the texture's joints are 4 to a tile: one slab per cell
+    vec2 sl = floor(vMapUv * 4.0), sf = fract(vMapUv * 4.0);
+    float h = swHash(sl), h2 = fract(h * 91.7);
+    float tone = 1.0 + (h - 0.5) * 0.16;
+    if (h2 > 0.93) tone *= 1.1;
+    if (h2 < 0.06) {
+      float d = abs(sf.y - (0.15 + 0.7 * h) - (h - 0.5) * 1.4 * (sf.x - 0.5) - 0.025 * sin(sf.x * 37.0 + h * 20.0));
+      tone *= 1.0 - 0.4 * smoothstep(0.012, 0.0, d) * step(0.03, sf.x) * step(sf.x, 0.97);
+    }
+    float n = swNoise(vSwW.xz * 0.35) * 0.6 + swNoise(vSwW.xz * 1.3) * 0.4;
+    tone *= 1.0 - 0.16 * smoothstep(0.5, 0.85, n);
+    vec2 gq = vSwW.xz / 0.45, gc = floor(gq), gf = fract(gq) - 0.5;
+    float gh = swHash(gc + 17.0);
+    vec2 go = vec2(fract(gh * 13.1), fract(gh * 7.7)) - 0.5;
+    float gum = step(0.94, gh) * smoothstep(0.065, 0.035, length(gf - go * 0.6));
+    diffuseColor.rgb *= tone;
+    diffuseColor.rgb *= 1.0 - 0.5 * gum;
+  }`);
+  };
+  m.customProgramCacheKey = () => 'palmera-sidewalk-wear-v2';
+  return m;
 }
