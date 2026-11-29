@@ -507,14 +507,15 @@ uniform float uSkyHz;`)
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-  // metallic paint's flakes: ~4 mm aluminium flecks under the clear coat, each tilted its own way, so
+  // metallic paint's flakes: ~1.4 mm aluminium flecks under the clear coat, each tilted its own way, so
   // the base layer glitters in the sun instead of shading like smooth plastic (the clear coat keeps its
   // own smooth normal); they fade out before they're smaller than a pixel
   if (metalnessFactor > 0.5) {
-    vec3 fp = floor(vBodyPos * 260.0);
+    vec3 fp = floor(vBodyPos * 700.0);
     vec3 rn = vec3(fract(sin(dot(fp, vec3(12.99, 78.23, 37.71))) * 43758.55), fract(sin(dot(fp, vec3(39.35, 11.13, 83.17))) * 24634.63), fract(sin(dot(fp, vec3(73.16, 52.27, 19.89))) * 56445.26)) - 0.5;
-    float ff = 1.0 - smoothstep(0.35, 0.9, fwidth(vBodyPos.x * 260.0) + fwidth(vBodyPos.y * 260.0));
-    normal = normalize(normal + rn * 0.45 * ff * (1.0 - trim) * (1.0 - grime));
+    float ff = 1.0 - smoothstep(0.35, 0.9, fwidth(vBodyPos.x * 700.0) + fwidth(vBodyPos.y * 700.0));
+    // fine and gentle: at 4 mm and a strong tilt the panels read as sandpaper from a metre or two
+    normal = normalize(normal + rn * 0.22 * ff * (1.0 - trim) * (1.0 - grime));
   }`,
       )
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n  material.clearcoat *= (1.0 - grime * 0.75) * (1.0 - trim);')
@@ -540,7 +541,7 @@ uniform float uSkyHz;`)
 #endif`,
       );
   };
-  m.customProgramCacheKey = () => 'palmera-paint-grime-v5';
+  m.customProgramCacheKey = () => 'palmera-paint-grime-v6';
 }
 
 /**
