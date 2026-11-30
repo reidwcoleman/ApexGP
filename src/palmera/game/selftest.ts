@@ -37,9 +37,20 @@ export async function runSelfTest(game: Game): Promise<SelfTestResult> {
   clearTraffic();
   // (some runs began in the bay - swimming from the first frame, and the rescue below put the player
   // back at that same wet start, where nobody can jump, punch or fire: start on dry land instead)
+  // (the nearest dry road node: the game's START spot sits by a trigger that holds the player
+  // controller, and from there the punch never landed)
+  const dry = () => {
+    let best = { x: START.x, z: START.z }, bd = Infinity;
+    for (const n of game.map.nodes) {
+      if (isWater(n.x, n.z) || Math.hypot(n.x - START.x, n.z - START.z) < 60) continue;
+      const d = Math.hypot(n.x - p.pos.x, n.z - p.pos.z);
+      if (d < bd) (bd = d), (best = { x: n.x, z: n.z });
+    }
+    return best;
+  };
   if (p.swimming || isWater(p.pos.x, p.pos.z)) {
-    game.teleport(START.x, START.z);
-    p.yaw = START.yaw;
+    const d0 = dry();
+    game.teleport(d0.x, d0.z);
     await waitGame(game, 0.5);
     clearTraffic();
   }
@@ -68,7 +79,8 @@ export async function runSelfTest(game: Game): Promise<SelfTestResult> {
   // (and back on dry land: started by the bay, the walk forward sometimes ended in the water, where
   // nobody can jump, punch or shoot)
   if (p.swimming) {
-    game.teleport(isWater(sx, sz) ? START.x : sx, isWater(sx, sz) ? START.z : sz);
+    const d1 = isWater(sx, sz) ? dry() : { x: sx, z: sz };
+    game.teleport(d1.x, d1.z);
     await waitGame(game, 0.5);
   }
   // ---- act: jump, punch a pedestrian, drive a car
@@ -87,15 +99,24 @@ export async function runSelfTest(game: Game): Promise<SelfTestResult> {
   for (const h of [...game.npcs]) if (Math.hypot(h.pos.x - p.pos.x, h.pos.z - p.pos.z) < 4) game.removeNpc(h);
   const ped = new Human('ped');
   const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
-  ped.pos.set(p.pos.x + fx * 1.0, p.pos.y, p.pos.z + fz * 1.0);
+  // (0.8 m: at 1.0 the two bodies pushed apart to ~1.4 m before the swing landed, out of reach)
+  ped.pos.set(p.pos.x + fx * 0.8, p.pos.y, p.pos.z + fz * 0.8);
   ped.state = 'idle';
   ped.health = ped.maxHealth = 60;
   game.addNpc(ped);
+  // (face them square, camera too: the player turns toward the camera's heading when idle, and from
+  // the start spot that swung them off the target - the punch needs it within ~60 degrees ahead)
+  p.yaw = Math.atan2(ped.pos.x - p.pos.x, ped.pos.z - p.pos.z);
+  game.playerCtl.camYaw = p.yaw;
   const h0 = ped.health;
+  // (a swing still cooling down ignores the click: the jump's landing, or a vault, can leave one running)
+  (game.playerCtl as unknown as { punchCd: number }).punchCd = 0;
+  const near0 = game.humans.filter((h) => h !== p && Math.hypot(h.pos.x - p.pos.x, h.pos.z - p.pos.z) < 3).map((h) => [h, h.health] as const);
   inp.press('Mouse0');
   await waitGame(game, 0.3);
   const punched = ped.health < h0;
-  const pState = `swim ${p.swimming} ground ${p.onGround} y ${p.pos.y.toFixed(2)} ped ${ped.pos.y.toFixed(2)} d ${Math.hypot(ped.pos.x - p.pos.x, ped.pos.z - p.pos.z).toFixed(2)} at ${p.pos.x.toFixed(0)},${p.pos.z.toFixed(0)}`;
+  const nearS = near0.map(([h, hp]) => `${h === ped ? 'PED' : h.kind}:${Math.hypot(h.pos.x - p.pos.x, h.pos.z - p.pos.z).toFixed(1)}:${hp}->${h.health}`).join(',');
+  const pState = `near ${nearS} w ${p.weapon} cd ${((game.playerCtl as unknown as { punchCd: number }).punchCd ?? 0).toFixed(2)} dot ${((Math.sin(p.yaw) * (ped.pos.x - p.pos.x) + Math.cos(p.yaw) * (ped.pos.z - p.pos.z)) / Math.max(0.01, Math.hypot(ped.pos.x - p.pos.x, ped.pos.z - p.pos.z))).toFixed(2)} dy ${(ped.pos.y - p.pos.y).toFixed(2)} down ${ped.down.toFixed(1)} swim ${p.swimming} ground ${p.onGround} y ${p.pos.y.toFixed(2)} ped ${ped.pos.y.toFixed(2)} d ${Math.hypot(ped.pos.x - p.pos.x, ped.pos.z - p.pos.z).toFixed(2)} at ${p.pos.x.toFixed(0)},${p.pos.z.toFixed(0)}`;
   // some people swing back now (reactions); take this one away so the rest of the test is deterministic
   game.removeNpc(ped);
 
