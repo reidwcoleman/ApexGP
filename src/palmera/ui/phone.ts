@@ -117,10 +117,16 @@ export class Phone {
           title: 'Contacts',
           rows: MISSIONS.map((m) => ({
             label: m.contact,
-            sub: g.missions.done.has(m.id) ? `${m.title} · done` : `${m.title} · $${m.reward.toLocaleString()}`,
+            sub: g.missions.done.has(m.id) ? `${m.title} · done` : g.missions.next === m ? `${m.title} · $${m.reward.toLocaleString()}` : 'Not returning your calls yet',
             act: () => {
               if (g.missions.done.has(m.id)) {
                 g.hud.subtitle(`${m.contact.split(' ')[0].toUpperCase()}: We're square. Call me if I need you.`, 4);
+                this.toggle();
+                return;
+              }
+              if (g.missions.next !== m) {
+                // the story runs in order: a contact further down it doesn't know you yet
+                g.hud.subtitle(`${m.contact.split(' ')[0].toUpperCase()}: Who is this? How did you get this number?`, 4);
                 this.toggle();
                 return;
               }

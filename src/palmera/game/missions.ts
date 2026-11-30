@@ -24,6 +24,10 @@ interface MissionDef {
   reward: number;
   color: string;
   intro: string[];
+  /** the call after the job is done: where the story goes next */
+  outro?: string[];
+  /** the act this job opens, shown on its title card */
+  act?: string;
   create(game: Game, m: Missions): ActiveMission;
 }
 
@@ -159,9 +163,16 @@ export const MISSIONS: MissionDef[] = [
     reward: 2500,
     color: '#ff6fa5',
     intro: [
-      'MARISOL: My cousin’s crew is about to walk out of Bayline Savings with a bag that isn’t theirs.',
-      'MARISOL: Their driver got cold feet. The green sedan on the corner is yours. Don’t scratch the paint.',
+      'MARISOL: Cousin! Welcome to Port Palmera. You said you can drive. Everyone says they can drive.',
+      'MARISOL: The catering job? Today we cater to a crew leaving Bayline Savings with a bag. Small event. Very exclusive.',
+      'MARISOL: Green sedan on the corner. Their usual driver got food poisoning. From us, sadly.',
     ],
+    outro: [
+      'MARISOL: The bag was not money. It was one page from a book. A ledger: names, numbers, debts.',
+      'MARISOL: Harlan Gage’s ledger. He owns the hotel, the tower, the bank and most of the people. My friends are all on page one.',
+      'MARISOL: I will make some calls. My friends will want to meet a driver who does not panic.',
+    ],
+    act: 'ACT I · CATERING',
     create(game, m) {
       const car = new Vehicle('sedan', 0x2f6b47);
       car.place(157, 100, 0);
@@ -192,7 +203,7 @@ export const MISSIONS: MissionDef[] = [
               step = 1;
               dest.visible = true;
               dest.at(bank.x, bank.z);
-              game.hud.subtitle('MARISOL: Bayline Savings, downtown on 3rd. Pull up out front and wait for them.');
+              game.hud.subtitle('MARISOL: Bayline Savings, downtown on 3rd. Park out front, engine running, and look innocent. You have the face for it.');
             }
           } else if (step === 1) {
             a.objective = 'Drive to Bayline Savings downtown';
@@ -204,7 +215,7 @@ export const MISSIONS: MissionDef[] = [
               if (wait > 3) {
                 step = 2;
                 game.wanted.setLevel(2);
-                game.hud.subtitle('CREW: GO GO GO! Silent alarm tripped — lose the cops!');
+                game.hud.subtitle('CREW: GO GO GO! Silent alarm. Lose the cops, and please, no sharp lefts, I get carsick.');
                 dest.visible = false;
               }
             } else wait = 0;
@@ -214,7 +225,7 @@ export const MISSIONS: MissionDef[] = [
               step = 3;
               dest.at(lockup.x, lockup.z);
               dest.visible = true;
-              game.hud.subtitle('CREW: Nice driving. Take us to the lockup in Sabal Heights.');
+              game.hud.subtitle('CREW: Nice driving, cousin. Lockup in Sabal Heights. Marisol said you were good. She said it like a warning.');
             }
           } else if (step === 3) {
             a.objective = game.wanted.level > 0 ? 'Lose the cops before going to the lockup' : 'Drop the crew at the Sabal Heights lockup';
@@ -241,8 +252,13 @@ export const MISSIONS: MissionDef[] = [
     reward: 3000,
     color: '#5fd3ff',
     intro: [
-      'RAY: A guy named Dutch Pell is meeting the feds tonight. He’s leaving the garage right now in a yellow sports car.',
-      'RAY: I don’t want him hurt. I want his ride turned into scrap so he misses that meeting. Take the SUV.',
+      'RAY: Ray Ortega. Thirty years in insurance, and now I insure the uninsurable. Marisol says you drive like a claim waiting to happen.',
+      'RAY: Dutch Pell is on Gage’s page one, and tonight he trades it to the feds for a deal. He’s leaving the garage in a yellow coupe.',
+      'RAY: Nobody gets hurt. Cars get hurt. Cars are insured. Take the SUV and turn that coupe into a write-off.',
+    ],
+    outro: [
+      'RAY: Dutch took a cab to the meeting. The cab was ours. He is now very lost and very safe.',
+      'RAY: Funny thing. He said the ledger came into town by boat. Lou Abernathy’s boat. Go see Lou. Bring a towel.',
     ],
     create(game) {
       const suv = new Vehicle('suv', 0x1d1f22);
@@ -313,7 +329,7 @@ export const MISSIONS: MissionDef[] = [
           if (dutch.ai === ai) dutch.ai = null;
         },
       };
-      game.hud.subtitle('RAY: There he goes — yellow coupe. Ram him till it stops running.');
+      game.hud.subtitle('RAY: Yellow coupe, there he goes. Hit him where the paperwork hurts.');
       return a;
     },
   },
@@ -325,8 +341,13 @@ export const MISSIONS: MissionDef[] = [
     reward: 4000,
     color: '#7dff9a',
     intro: [
-      'LOU: The Coral Crown Hotel ordered sixty pounds of stone crab and a cooler of something they won’t name.',
-      'LOU: The ice is already melting. Get my pickup across the causeway to their kitchen door. Gently.',
+      'LOU: Captain Lou Abernathy, forty years of charter fishing. I am not a smuggler. I am logistics with a tan.',
+      'LOU: Gage’s gala at the Coral Crown wants sixty pounds of stone crab, and a cooler I am legally unaware of.',
+      'LOU: The ice is melting and the crab is judging you. Pickup, causeway, hotel kitchen door. Gently.',
+    ],
+    outro: [
+      'LOU: Kitchen took the crab. The cooler had a microphone in it, so Gage’s own waiter is now carrying our bug round his gala.',
+      'LOU: Nina Calloway is listening in. She’s a paralegal. Terrifying people, paralegals.',
     ],
     create(game) {
       const truck = new Vehicle('pickup', 0xece8dc);
@@ -354,7 +375,7 @@ export const MISSIONS: MissionDef[] = [
             a.blips = [{ x: truck.pos.x, z: truck.pos.z, color: '#4dd2ff', label: 'Pickup', kind: 'car' }];
             if (p.vehicle === truck) {
               started = true;
-              game.hud.subtitle('LOU: Clock’s running. Every bump costs me money.');
+              game.hud.subtitle('LOU: Every pothole is a crab claw off my retirement. Drive like you are carrying soup.');
             }
             return 'running';
           }
@@ -387,9 +408,15 @@ export const MISSIONS: MissionDef[] = [
     reward: 2200,
     color: '#ffb020',
     intro: [
-      'NINA: Envelope for a lawyer across Sabal Heights. Signed by noon or the deal dies.',
-      'NINA: Take the bike. Hit every drop point, and don’t drop the bike — the envelope’s in the tail.',
+      'NINA: Nina Calloway. I’m the paralegal. The lawyers just take the credit.',
+      'NINA: Off the gala tape: Gage moves his money at noon. I have a court order to freeze it, and it needs four signatures first.',
+      'NINA: Take the bike and hit every drop point. The envelope is in the tail, so if you drop the bike you drop the case. Literally.',
     ],
+    outro: [
+      'NINA: Signed, stamped, filed. Gage’s accounts are frozen for one business day. Lawyers call that forever.',
+      'NINA: His accountant is already running. Teo Brandt can follow anyone. Mostly he follows birds, but still.',
+    ],
+    act: 'ACT II · PAPERWORK',
     create(game) {
       const bike = new Vehicle('bike', 0xf2b705);
       bike.place(-237, 76, 0);
@@ -456,8 +483,13 @@ export const MISSIONS: MissionDef[] = [
     reward: 3500,
     color: '#c77dff',
     intro: [
-      'TEO: My client thinks her business partner is cooking the books. He drives a silver sedan.',
-      'TEO: Follow him. Not close enough to be seen, not so far you lose him. I just need to know where he goes.',
+      'TEO: Teo Brandt, private investigator. Bird photographer on weekends. And weekdays. Business is slow.',
+      'TEO: Gage’s accountant just left in a silver sedan, hugging a briefcase like a baby.',
+      'TEO: Follow him. Not close enough to be seen, not so far you lose him. Think heron, not seagull.',
+    ],
+    outro: [
+      'TEO: The ledger is real and it is huge. They move it tomorrow, and the lockbox key lives in Gage’s car.',
+      'TEO: He keeps a gold coupe on his drive like a lawn ornament. Celeste Marchetti has opinions about that coupe.',
     ],
     create(game) {
       const car = new Vehicle('sedan', 0x2a2d31);
@@ -489,7 +521,7 @@ export const MISSIONS: MissionDef[] = [
             if (p.vehicle) {
               started = true;
               mark.ai = ai;
-              game.hud.subtitle('TEO: He’s moving. Keep him in sight.');
+              game.hud.subtitle('TEO: He is moving. Easy now. Herons are patient.');
             }
             return 'running';
           }
@@ -514,7 +546,7 @@ export const MISSIONS: MissionDef[] = [
             return 'failed';
           }
           if (tail <= 0) {
-            game.hud.subtitle('TEO: That’s the place. Got it all on camera. Nice work.');
+            game.hud.subtitle('TEO: The marina crane lot. Got him on camera with the ledger. Also a very good pelican.');
             return 'passed';
           }
           return 'running';
@@ -536,8 +568,13 @@ export const MISSIONS: MissionDef[] = [
     reward: 5000,
     color: '#ffd23f',
     intro: [
-      'CELESTE: A collector in the south end keeps a gold coupe on his drive like a lawn ornament. My buyer wants it.',
-      'CELESTE: It has a tracker; the police will know the moment you sit in it. Lose them, then bring it to the marina crane lot. Not a scratch.',
+      'CELESTE: Celeste Marchetti. I sell art to people who should not be allowed to own it. Harlan Gage is my best client and my worst.',
+      'CELESTE: His gold coupe, vulgar and magnificent, has the lockbox key in the glovebox. And a tracker in the bumper.',
+      'CELESTE: The police will know the moment you sit in it. Lose them, then bring it to the marina crane lot. Not a scratch, darling.',
+    ],
+    outro: [
+      'CELESTE: Key retrieved. I left Harlan a thank-you card on his empty drive. Unsigned. Monogrammed.',
+      'CELESTE: He panicked and moved the ledger to the roof of Gage Tower. Your cousin has a helicopter idea. I gather it runs in the family.',
     ],
     create(game) {
       const prize = new Vehicle('sports', 0xd4af37);
@@ -565,7 +602,7 @@ export const MISSIONS: MissionDef[] = [
             if (p.vehicle === prize) {
               taken = true;
               game.wanted.setLevel(Math.max(2, game.wanted.level));
-              game.hud.subtitle('CELESTE: There goes the tracker. Lose the heat first.');
+              game.hud.subtitle('CELESTE: There goes the tracker. Lose the police, darling. I am not bailing out a car.');
             }
             return 'running';
           }
@@ -588,14 +625,20 @@ export const MISSIONS: MissionDef[] = [
   {
     id: 6,
     title: 'High Water',
-    contact: 'Marisol Vane',
+    contact: 'Marisol Vey',
     start: { x: BEACH.x0 + 12, z: -196 },
     reward: 8000,
     color: '#7fd8ff',
     intro: [
-      'MARISOL: There is a case on the roof of the tallest tower in town. The owner thinks the helipad is the safest place in Port Palmera.',
-      'MARISOL: Take the Skylark on the sand here, set down on that pad, and the case is yours. The roof has an alarm. Bring it to the marina crane lot by air.',
+      'MARISOL: Cousin. The ledger is in a case on the helipad of Gage Tower. Harlan thinks his roof is the safest place in Port Palmera.',
+      'MARISOL: The Skylark is on the sand here. You never said you can fly. But you have a flying face.',
+      'MARISOL: Set down, grab the case, ignore the alarm, and bring it to the marina crane lot by air. Everyone is waiting.',
     ],
+    outro: [
+      'MARISOL: We opened the case. It is a decoy, full of Harlan’s poetry. It is very bad poetry.',
+      'MARISOL: The real ledger goes out through the swamp tonight on an airboat. Dell Aucoin runs that swamp. He charges a toll. Even to the gators.',
+    ],
+    act: 'ACT III · THE LEDGER',
     create(game) {
       const pads = [...game.city.helipads].sort((a, b) => b.y0 + b.h - (a.y0 + a.h));
       const pad = pads[0];
@@ -621,7 +664,7 @@ export const MISSIONS: MissionDef[] = [
             a.blips = [{ x: k.pos.x, z: k.pos.z, color: '#7fd8ff', label: 'Skylark', kind: 'car' }];
             if (c) {
               stage = 'pickup';
-              game.hud.subtitle('MARISOL: The tallest one. You cannot miss it. Set her down gently.');
+              game.hud.subtitle('MARISOL: The tallest one. You cannot miss it. Please do not test that.');
             }
             return 'running';
           }
@@ -639,7 +682,7 @@ export const MISSIONS: MissionDef[] = [
               mkLot.group.visible = true;
               game.wanted.setLevel(Math.max(3, game.wanted.level));
               game.audio.cue('pickup');
-              game.hud.subtitle('MARISOL: You have it. And that is the alarm. Go, go!');
+              game.hud.subtitle('MARISOL: You have it! That noise is the alarm. Also probably me, screaming. Go!');
             }
             return 'running';
           }
@@ -698,8 +741,14 @@ const sawgrass: MissionDef = {
   reward: 4500,
   color: '#b5d36b',
   intro: [
-    'DELL: A boy from the coast has been running cases through my marsh on a red airboat, and not paying the toll.',
-    'DELL: Take one of my skimmers, run him down and knock the fight out of his boat. Bring the case to my shack on the water.',
+    'DELL: Dell Aucoin. This marsh is mine, the gators are mine, and anybody crossing pays the toll. Even Harlan Gage.',
+    'DELL: His courier’s running the real ledger out on a red airboat. Didn’t pay. Didn’t even wave.',
+    'DELL: Take a skimmer, run him down and knock the fight out of his boat. Bring the case to my shack. And mind the gators. They have names.',
+  ],
+  outro: [
+    'DELL: So. Everybody’s in here. Marisol, Ray, Lou, Nina, Teo, Celeste. Me, twice.',
+    'MARISOL: We all hired the same driver. Nobody tell Harlan we are organised now.',
+    'MARISOL: We burned our pages and mailed the rest to the feds. Port Palmera is yours, cousin. Try not to buy anything shiny.',
   ],
   create(game) {
     const ponds = game.map.flats.filter((f) => f.kind === 'pond');
@@ -735,7 +784,7 @@ const sawgrass: MissionDef = {
           a.blips = boats.map((v) => ({ x: v.pos.x, z: v.pos.z, color: '#b5d36b', label: 'Airboat', kind: 'car' as const }));
           if (p.vehicle && p.vehicle.type === 'airboat' && p.vehicle !== smug) {
             stage = 'chase';
-            game.hud.subtitle('DELL: That red one. He has seen you. Hit him hard, and mind my gators.');
+            game.hud.subtitle('DELL: That red one. He has seen you. Hit him hard, and do not hit Gerald.');
           }
           return 'running';
         }
@@ -756,7 +805,7 @@ const sawgrass: MissionDef = {
             mkCase.at(cs.x, cs.z);
             mkCase.group.visible = true;
             game.audio.cue('pass');
-            game.hud.subtitle('DELL: He is over the side and swimming. The case went in the shallows. Grab it.');
+            game.hud.subtitle('DELL: He is over the side and swimming. The case went in the shallows. Grab it before Gerald does.');
             return 'running';
           }
           if (time <= 0 || d > 320 || !game.vehicles.includes(smug)) {
@@ -808,6 +857,19 @@ export class Missions {
       const col = new THREE.Color(d.color).getHex();
       this.markers.push(new Marker(game.scene, col, 2.2, 7).at(d.start.x, d.start.z));
     }
+    this.showNext();
+  }
+
+  /** the story's next job: the jobs run in order, one marker on the map at a time (they were eight
+   *  unconnected errands, all open at once, which made the story unreadable) */
+  get next(): MissionDef | null {
+    return MISSIONS.find((d) => !this.done.has(d.id)) ?? null;
+  }
+
+  /** after a save loads (done is filled in afterwards) or a job ends: only the next job's marker */
+  showNext() {
+    const n = this.next;
+    this.markers.forEach((m, i) => (m.visible = !this.active && !!n && MISSIONS[i] === n));
   }
 
   get blips(): Blip[] {
@@ -832,7 +894,8 @@ export class Missions {
     if (this.game.club) out.push(...this.game.club.blips);
     if (this.game.patrol) out.push(...this.game.patrol.blips);
     if (this.game.stunts) out.push(...this.game.stunts.blips);
-    for (const d of MISSIONS) if (!this.done.has(d.id)) out.push({ x: d.start.x, z: d.start.z, color: d.color, label: String(d.id + 1), kind: 'mission' });
+    const n = this.next;
+    if (n) out.push({ x: n.start.x, z: n.start.z, color: n.color, label: String(n.id + 1), kind: 'mission' });
     return out;
   }
 
@@ -842,7 +905,7 @@ export class Missions {
     if (!d || this.active) return;
     this.activeDef = d;
     this.markers.forEach((m) => (m.visible = false));
-    g.hud.bigMessage(d.title, `A job for ${d.contact}`, d.color);
+    g.hud.bigMessage(d.title, `${d.act ? d.act + '  ·  ' : ''}A job for ${d.contact}`, d.color);
     g.audio.cue('start');
     this.introQueue = [...d.intro];
     this.introT = 0;
@@ -868,12 +931,16 @@ export class Missions {
       setTimeout(() => g.saveGame.save('Progress saved'), 3500);
       g.hud.bigMessage('JOB DONE', `+$${d.reward.toLocaleString()}`, '#7dff9a');
       g.audio.cue('pass');
-      if (this.done.size === MISSIONS.length) setTimeout(() => g.hud.subtitle('Every job done. Port Palmera is yours to roam.'), 4000);
+      // the call afterwards: what the job turned up, and who to see next
+      const outro = d.outro ?? [];
+      this.introQueue = [...outro];
+      this.introT = 4.5;
+      if (this.done.size === MISSIONS.length) setTimeout(() => g.hud.subtitle('THE END. Every job done. Port Palmera is yours to roam.', 6), 4500 + outro.length * 5000);
     } else {
       g.hud.bigMessage('JOB FAILED', reason, '#ff5a5a');
       g.audio.cue('fail');
     }
-    this.markers.forEach((m, i) => (m.visible = !this.done.has(i)));
+    this.showNext();
   }
 
   update(dt: number) {
@@ -898,8 +965,7 @@ export class Missions {
     const p = g.player;
     if (p.dead) return;
     const ref = p.vehicle ? p.vehicle.pos : p.pos;
-    for (const d of MISSIONS) {
-      if (this.done.has(d.id)) continue;
+    for (const d of [this.next].filter((x): x is MissionDef => !!x)) {
       if (near(ref, d.start.x, d.start.z, 2.6) && Math.abs(ref.y - groundAt(d.start.x, d.start.z)) < 3) {
         if (g.wanted.level > 0) {
           g.hud.prompt('Lose the cops before starting a job');

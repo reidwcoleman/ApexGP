@@ -110,6 +110,7 @@ export class SaveGame {
     const g = this.game;
     g.cash = d.cash;
     g.missions.done = new Set(d.done);
+    g.missions.showNext();
     if (d.stunts) g.stunts.done = new Set(d.stunts);
     const lo = g.loadout;
     lo.owned = new Set(d.owned);
