@@ -1083,8 +1083,16 @@ const LAWN_PATCHES = `{
   vec3 tint = vec3(1.0);
   tint = mix(tint, vec3(1.2, 1.05, 0.58), smoothstep(0.46, 0.66, mA) * 0.8);
   tint = mix(tint, vec3(0.74, 0.88, 0.72), smoothstep(0.42, 0.62, mC) * 0.7);
-  diffuseColor.rgb *= tint * (0.82 + 0.36 * mB);
+  // (and at turf's own albedo: the grass texture's green is ~0.32 linear, about twice real lawn's, so in
+  // the sun it sat in the tone curve's shoulder as a pale spring lime)
+  diffuseColor.rgb *= tint * (0.82 + 0.36 * mB) * vec3(0.55, 0.6, 0.55);
 }`;
+/** turf barely shines: its blades shadow each other, so the sheen a smooth rough-dielectric model gives a
+ *  flat plane at a grazing view (Fresnel near 0.6) never forms - it lifted every lawn seen down a
+ *  street to a pale, washed-out lime (a black lawn still came out 35% grey in the sun) */
+const LAWN_SPEC = `#include <lights_fragment_end>
+  reflectedLight.directSpecular *= 0.12;
+  reflectedLight.indirectSpecular *= 0.35;`;
 const LAWN_NOISE = `varying vec3 vLawnW;
 float lnH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float lnN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -1098,9 +1106,10 @@ function lawnPatches<M extends THREE.MeshStandardMaterial>(m: M): M {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLawnW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + LAWN_NOISE)
-      .replace('#include <map_fragment>', '#include <map_fragment>\n' + LAWN_PATCHES);
+      .replace('#include <map_fragment>', '#include <map_fragment>\n' + LAWN_PATCHES)
+      .replace('#include <lights_fragment_end>', LAWN_SPEC);
   };
-  m.customProgramCacheKey = () => 'palmera-yardgrass-v2';
+  m.customProgramCacheKey = () => 'palmera-yardgrass-v3';
   return m;
 }
 
@@ -1483,6 +1492,7 @@ export class City {
         .replace('#include <common>', '#include <common>\nvarying vec3 vLawnW;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLawnW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
+        .replace('#include <lights_fragment_end>', LAWN_SPEC)
         .replace(
           '#include <common>',
           '#include <common>\n' + LAWN_NOISE,
@@ -1503,7 +1513,7 @@ ${LAWN_PATCHES}
 }`,
         );
     };
-    lawn.customProgramCacheKey = () => 'palmera-lawn-v3';
+    lawn.customProgramCacheKey = () => 'palmera-lawn-v4';
     this.add(g1.geo(), D(lawn, 'leafy_grass', { scale: 2.5, albedo: 0.9, normal: 0.9, rough: [0.75, 1] }));
     const g2 = new MB();
     g2.flat(80, MAIN.z0, MAIN.x1, MAIN.z1, 0, 8);
