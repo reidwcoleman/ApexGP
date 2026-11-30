@@ -164,6 +164,8 @@ export class Vehicle {
   /** the accelerations the tyres put through the car this step (m/s^2): along it and across it */
   aLong = 0;
   aLat = 0;
+  /** seconds left of a hard knock: the tyres are broken loose and the car spins and slides freely */
+  knock = 0;
   input: VehicleInput = { thr: 0, steer: 0, hand: false };
   health: number;
   wrecked = false;
@@ -732,6 +734,14 @@ export class Vehicle {
       grip = 2;
       yawTarget = 0;
     }
+    if (this.knock > 0) {
+      // just hit hard: the tyres are skating, so the spin the hit put in plays out instead of being
+      // steered straight back out in a third of a second
+      this.knock -= dt;
+      const k = clamp(this.knock / 0.6, 0, 1);
+      yawGrip *= 1 - 0.88 * k;
+      grip *= 1 - 0.7 * k;
+    }
     if (tyres && !inp.hand) {
       // what's left of the grip for cornering once braking or power have taken their share; a turn
       // asking for more than that runs wide (understeer) instead of turning at 6 g
@@ -986,17 +996,41 @@ export function collideVehicles(list: Vehicle[], events: VehicleEvents) {
           a.pos.z -= nz * pen * wa;
           b.pos.x += nx * pen * wb;
           b.pos.z += nz * pen * wb;
-          const rv = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz;
+          // a rigid-body impulse at the contact point: hit off-centre (a rear corner, a door) a car
+          // spins as well as moves, by the lever arm over its moment of inertia - it used to get a
+          // random nudge to its yaw, so a PIT or a T-bone just shoved the other car sideways
+          const cx = (p.x + q.x) / 2, cz = (p.z + q.z) / 2;
+          const rax = cx - a.pos.x, raz = cz - a.pos.z, rbx = cx - b.pos.x, rbz = cz - b.pos.z;
+          const Ia = (ma * (a.spec.len * a.spec.len + a.spec.wid * a.spec.wid)) / 12;
+          const Ib = (mb * (b.spec.len * b.spec.len + b.spec.wid * b.spec.wid)) / 12;
+          // the contact points' velocities, spin included (w x r = (w rz, -w rx) with y up)
+          const vax = a.vx + a.yawRate * raz, vaz = a.vz - a.yawRate * rax;
+          const vbx = b.vx + b.yawRate * rbz, vbz = b.vz - b.yawRate * rbx;
+          const rvx = vbx - vax, rvz = vbz - vaz;
+          const rv = rvx * nx + rvz * nz;
           if (rv < 0) {
-            const e = 0.3;
-            const jimp = (-(1 + e) * rv) / (1 / ma + 1 / mb);
-            a.vx -= (jimp / ma) * nx;
-            a.vz -= (jimp / ma) * nz;
-            b.vx += (jimp / mb) * nx;
-            b.vz += (jimp / mb) * nz;
-            a.yawRate += (Math.random() - 0.5) * -rv * 0.05;
-            b.yawRate += (Math.random() - 0.5) * -rv * 0.05;
+            const e = 0.25;
+            // torque arm about y for a force along n: rz nx - rx nz
+            const ta = raz * nx - rax * nz, tb = rbz * nx - rbx * nz;
+            const jimp = (-(1 + e) * rv) / (1 / ma + 1 / mb + (ta * ta) / Ia + (tb * tb) / Ib);
+            // sliding friction along the contact, up to 0.35 of the push
+            const tx = -nz, tz = nx;
+            const rt = rvx * tx + rvz * tz;
+            const ua = raz * tx - rax * tz, ub = rbz * tx - rbx * tz;
+            const jt = clamp(-rt / (1 / ma + 1 / mb + (ua * ua) / Ia + (ub * ub) / Ib), -0.35 * jimp, 0.35 * jimp);
+            const Jx = nx * jimp + tx * jt, Jz = nz * jimp + tz * jt;
+            a.vx -= Jx / ma;
+            a.vz -= Jz / ma;
+            b.vx += Jx / mb;
+            b.vz += Jz / mb;
+            a.yawRate -= (raz * Jx - rax * Jz) / Ia;
+            b.yawRate += (rbz * Jx - rbx * Jz) / Ib;
             const imp = -rv;
+            // a real knock breaks the tyres loose for a moment (longer for a harder hit)
+            if (imp > 4) {
+              a.knock = Math.max(a.knock, Math.min(1.1, imp * 0.07 * (mb / (ma + mb)) * 2));
+              b.knock = Math.max(b.knock, Math.min(1.1, imp * 0.07 * (ma / (ma + mb)) * 2));
+            }
             if (imp > 2.5) {
               a.damage((imp - 2.5) * 10 * (mb / ma));
               b.damage((imp - 2.5) * 10 * (ma / mb));
