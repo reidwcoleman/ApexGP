@@ -158,6 +158,12 @@ export class Vehicle {
   wheelSpin = 0;
   pitch = 0;
   roll = 0;
+  /** the body's pitch and roll rates on its springs */
+  private pitchVel = 0;
+  private rollVel = 0;
+  /** the accelerations the tyres put through the car this step (m/s^2): along it and across it */
+  aLong = 0;
+  aLat = 0;
   input: VehicleInput = { thr: 0, steer: 0, hand: false };
   health: number;
   wrecked = false;
@@ -166,6 +172,8 @@ export class Vehicle {
   sunk = false;
   /** who is driving: 'player', 'npc' (ped/cop inside), or null */
   driver: 'player' | 'npc' | null = null;
+  /** how wet the roads are, 0..1 (set by the game each frame): rain takes a fifth of the grip */
+  static wet = 0;
   ai: CarAI | null = null;
   police = false;
   siren = false;
@@ -659,18 +667,29 @@ export class Vehicle {
     let vLong = this.vx * fx + this.vz * fz;
     let vLat = this.vx * rx + this.vz * rz;
     const onGround = !this.airborne;
+    const vLong0 = vLong;
+    // the tyres' friction circle: the road can only push the car so hard, ~0.9 g for a family car and
+    // a little over 1 g for the sports car (spec.grip / 8.5). Before, the player's car stopped from 60 mph
+    // in 17 m and cornered at 6 g - it went exactly where the wheels pointed at any speed. Applied to
+    // the player's car (and boats are left alone); AI traffic still takes its junctions the old way.
+    const tyres = this.driver === 'player' && !this.isBoat && onGround && !this.sinking;
+    const mu = (s.grip / 8.5) * 9.81 * (1 - 0.22 * Vehicle.wet);
 
     // ---- engine and brakes
     if (onGround && !this.sinking) {
       const thr = inp.thr;
+      // braking is limited by the tyres, not the brakes: past the grip they'd lock (ABS holds them there)
+      const brakeA = tyres ? Math.min(s.brake, mu * 1.05) : s.brake;
       if (thr > 0.01) {
-        if (vLong < -0.5) vLong += s.brake * thr * dt;
+        if (vLong < -0.5) vLong += brakeA * thr * dt;
         else {
           const f = 1 - clamp(vLong / s.maxSpeed, 0, 1) ** 2;
-          vLong += s.accel * thr * f * dt * (this.isBoat ? 1 : 1);
+          // traction: a launch can't put down more than the driven tyres' share of the grip
+          const a = s.accel * thr * f;
+          vLong += (tyres ? Math.min(a, mu * 0.62) : a) * dt * (this.isBoat ? 1 : 1);
         }
       } else if (thr < -0.01) {
-        if (vLong > 0.5) vLong += s.brake * thr * dt;
+        if (vLong > 0.5) vLong += brakeA * thr * dt;
         else {
           const maxRev = this.isBoat ? 8 : 13;
           vLong += s.accel * 0.6 * thr * (1 - clamp(-vLong / maxRev, 0, 1)) * dt;
@@ -713,9 +732,26 @@ export class Vehicle {
       grip = 2;
       yawTarget = 0;
     }
+    if (tyres && !inp.hand) {
+      // what's left of the grip for cornering once braking or power have taken their share; a turn
+      // asking for more than that runs wide (understeer) instead of turning at 6 g
+      const aL = Math.abs(vLong - vLong0) / Math.max(dt, 1e-4);
+      const latMax = Math.sqrt(Math.max(0, mu * mu - aL * aL)) + 0.4;
+      const yMax = latMax / Math.max(2, Math.abs(vLong));
+      yawTarget = clamp(yawTarget, -yMax, yMax);
+    }
     this.yawRate += (yawTarget - this.yawRate) * clamp(yawGrip * dt, 0, 1);
-    vLat *= Math.exp(-grip * dt);
+    if (tyres) {
+      // a sideways slide is scrubbed off by the tyres at up to the grip: a big slide carries (it was
+      // killed exponentially whatever its size, so nothing ever slid for long)
+      const want = Math.abs(vLat) * (1 - Math.exp(-grip * dt));
+      vLat -= Math.sign(vLat) * Math.min(want, (mu + 1.5) * dt);
+    } else vLat *= Math.exp(-grip * dt);
     this.slip = Math.abs(vLat);
+    if (dt > 0) {
+      this.aLong = (vLong - vLong0) / dt;
+      this.aLat = this.yawRate * vLong;
+    }
 
     this.vx = fx * vLong + rx * vLat;
     this.vz = fz * vLong + rz * vLat;
@@ -750,6 +786,8 @@ export class Vehicle {
         this.pos.y += this.vy * dt;
         if (this.pos.y <= g) {
           if (this.vy < -7) events.onImpact(this, -this.vy * 0.6, this.pos.x, this.pos.y, this.pos.z, null);
+          // the springs take the landing: the nose (or the tail) bottoms out and bounces back
+          this.pitchVel += clamp(-this.vy * 0.05, 0, 0.9) * (this.pitch < 0 ? -1 : 1);
           this.pos.y = g;
           this.vy = 0;
           this.airborne = false;
@@ -852,7 +890,21 @@ export class Vehicle {
     // cars roll out of a corner; a bike leans into it, as far as the corner needs
     const rollT = this.twoWheel ? clamp(Math.atan((this.yawRate * vLong) / 9.81) * -1, -0.7, 0.7) : clamp(this.yawRate * vLong * 0.004, -0.09, 0.09);
     if (this.isBoat) tp -= clamp(Math.abs(vLong) * 0.006, 0, 0.12);
-    if (dt > 0) {
+    const sprung = !this.twoWheel && !this.isBoat;
+    if (dt > 0 && sprung) {
+      // the body on its springs: it squats under power, dives under braking, rolls out of a corner
+      // and settles with a little overshoot (it was eased straight to a target, no weight to it).
+      // Taller cars lean further (about 3.4 degrees a g for a sedan, 5 for an SUV, 2.5 for the sports car).
+      const tall = Math.pow(s.hgt / 1.45, 1.2);
+      const pT = tp + clamp(-this.aLong * 0.0042 * tall, -0.07, 0.08);
+      const rT = clamp(this.aLat * 0.006 * tall, -0.12, 0.12);
+      const w = 9.5, z = 0.42;
+      const h = Math.min(dt, 1 / 30);
+      this.pitchVel += (w * w * (pT - this.pitch) - 2 * z * w * this.pitchVel) * h;
+      this.rollVel += (w * w * (rT - this.roll) - 2 * z * w * this.rollVel) * h;
+      this.pitch += this.pitchVel * h;
+      this.roll += this.rollVel * h;
+    } else if (dt > 0) {
       this.pitch = damp(this.pitch, tp - accelPitch, 10, dt);
       this.roll = damp(this.roll, rollT, 6, dt);
     } else {
