@@ -931,6 +931,17 @@ const sawgrass: MissionDef = {
 };
 MISSIONS.push(sawgrass);
 
+/** Harlan Gage on the phone between jobs, once per stage of the story (keyed by jobs done): the
+ *  villain was only ever talked about; now he rings you, charming, then rattled, then from custody */
+const HARLAN_CALLS: { after: number; lines: string[] }[] = [
+  { after: 1, lines: ['HARLAN: Hello. Harlan Gage. You don’t know me, but I own the phone you’re holding. Well, the tower it’s talking to.', 'HARLAN: Somebody took a page out of my book today. Literally. If you hear who, I pay very well for gossip. Toodle-oo.'] },
+  { after: 3, lines: ['HARLAN: My crab tasted of microphone tonight. Isn’t that odd? My chef cried. He’s very sensitive.', 'HARLAN: I’ve asked about Marisol Vey’s new driver. People say you’re quiet, punctual, and terrible at hiding.'] },
+  { after: 5, lines: ['HARLAN: My accountant says a car followed him all afternoon. He also says the birds were watching him. He is not well.', 'HARLAN: Let me be clear, driver. Whatever they pay you, I’ll double it. I don’t need it to make sense. I’m rich.'] },
+  { after: 6, lines: ['HARLAN: You stole my car. My gold car. I had it gold so people would know it’s mine. That is the whole point of gold.', 'HARLAN: Fine. I’m moving my book somewhere nobody can reach. Up. Way up. Don’t tell anyone I told you that. Oh no.'] },
+  { after: 7, lines: ['HARLAN: You read my poetry. Nobody reads my poetry. I don’t know how to feel about that.', 'HARLAN: The real book leaves tonight by the swamp. I’m only telling you because I’ve already won. Goodbye, driver.'] },
+  { after: 8, lines: ['HARLAN: Harlan Gage, calling from a federal building. They have a vending machine. It takes coins. Who has coins?', 'HARLAN: Well played, driver. When I get out, I’m hiring you. Bring the cousin.'] },
+];
+
 export class Missions {
   active: ActiveMission | null = null;
   activeDef: MissionDef | null = null;
@@ -945,6 +956,9 @@ export class Missions {
   /** the running job's chatter: which line is next, and the wait before it */
   private banterI = 0;
   private banterT = 0;
+  /** Harlan's calls already taken (saved), and how long you've been free since the last job */
+  heardCalls = new Set<number>();
+  private freeT = 0;
 
   constructor(private game: Game) {
     for (const d of MISSIONS) {
@@ -1005,6 +1019,7 @@ export class Missions {
     this.introT = 0;
     this.banterI = 0;
     this.banterT = 16;
+    this.freeT = 0;
     this.active = d.create(g, this);
   }
 
@@ -1095,6 +1110,19 @@ export class Missions {
         }
       }
     }
+    // between jobs, once you've had half a minute to yourself: Harlan rings (not mid-chase, not
+    // over somebody else's call)
+    if (!this.introQueue.length && this.retryT <= 0 && g.wanted.level === 0 && !g.player.dead) {
+      this.freeT += dt;
+      const call = HARLAN_CALLS.find((c) => c.after === this.done.size && !this.heardCalls.has(c.after));
+      if (call && this.freeT > 30 && !g.hud.subtitleBusy) {
+        this.heardCalls.add(call.after);
+        g.hud.toast('Incoming call · Unknown number');
+        g.audio.cue('pickup');
+        this.introQueue = [...call.lines];
+        this.introT = 1.5;
+      }
+    } else this.freeT = 0;
     if (this.cooldown > 0) {
       this.cooldown -= dt;
       return;

@@ -13,6 +13,7 @@ interface SaveData {
   savedAt: number;
   cash: number;
   done: number[];
+  calls?: number[];
   owned: WeaponId[];
   clip: Record<AmmoId, number>;
   reserve: Record<AmmoId, number>;
@@ -67,6 +68,7 @@ export class SaveGame {
       savedAt: Date.now(),
       cash: g.cash,
       done: [...g.missions.done],
+      calls: [...g.missions.heardCalls],
       stunts: [...g.stunts.done],
       owned: [...lo.owned],
       clip: { ...lo.clip },
@@ -110,6 +112,7 @@ export class SaveGame {
     const g = this.game;
     g.cash = d.cash;
     g.missions.done = new Set(d.done);
+    if (d.calls) g.missions.heardCalls = new Set(d.calls);
     g.missions.showNext();
     if (d.stunts) g.stunts.done = new Set(d.stunts);
     const lo = g.loadout;
