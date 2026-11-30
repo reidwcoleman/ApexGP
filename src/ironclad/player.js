@@ -30,8 +30,8 @@ export class Player {
     this.vel = new THREE.Vector3();
     this.yaw = 0; this.camYaw = 0; this.camPitch = -0.08;
     this.hp = 100; this.armor = 100; this.fuel = 100; this.heat = 0; this.over = false;
-    this.cd = { rockets: 0, pulse: 0, charge: 0, roll: 0, melee: 0 };
-    this.CD = { rockets: 9, pulse: 10, charge: 6, roll: 1.1, melee: 0.7 };
+    this.cd = { rockets: 0, pulse: 0, charge: 0, roll: 0, melee: 0, whip: 0, strafe: 0 };
+    this.CD = { rockets: 9, pulse: 10, charge: 6, roll: 1.1, melee: 0.7, whip: 3.5, strafe: 40 };
     this.rollT = 0; this.rollDir = new THREE.Vector3();
     this.grounded = true; this.jetting = false;
     this.lastShot = -10; this.lastDmg = -10; this.lastGround = 0; this.t = 0;
@@ -102,6 +102,19 @@ export class Player {
       this.camPitch = THREE.MathUtils.clamp(this.camPitch - input.mdy * sens, -1.2, 0.95);
     }
     const ctrl = !this.dead && !this.g.lockControls;
+    for (const k of ['whip', 'strafe']) this.cd[k] = Math.max(0, this.cd[k] - dt);
+    if (this.g.ride) {
+      if (this.dead) { this.g.ride.dismount(); }
+      else {
+        this.cd.rockets = Math.max(0, this.cd.rockets - dt); this.cd.pulse = Math.max(0, this.cd.pulse - dt);
+        this.g.ride.drive(dt, input, ctrl);
+        if (ctrl && input.pressed('KeyF')) this.g.pip.tryPulse();
+        if (ctrl && input.pressed('KeyQ') && this.cd.rockets <= 0) this.rockets?.();
+        return;
+      }
+    }
+    if (ctrl && input.pressed('KeyE')) { const b = this.g.nearBike?.(); if (b) { b.mount(); return; } if (this.cd.whip <= 0) this.whip(); }
+    if (ctrl && input.pressed('KeyB') && this.cd.strafe <= 0) { this.cd.strafe = this.CD.strafe; this.g.strafeRun(); }
     // ---- movement
     const fwd = _v.set(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
     const right = new THREE.Vector3(-fwd.z, 0, fwd.x).negate();
@@ -332,6 +345,53 @@ export class Player {
     this.g.fx.shake = Math.max(this.g.fx.shake, 0.45);
     this.g.audio.clank(0.6);
     this.g.hud.kick();
+  }
+  // whipcord: a wrist cable that yanks a soldier off his feet and drags him to Kael
+  whip() {
+    const g = this.g;
+    const f = new THREE.Vector3(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+    let best = this.aimTarget?.team === 'enemy' && this.aimTarget.owner?.vel && this.aimTarget.pos.distanceTo(this.pos) < 26 ? this.aimTarget : null;
+    if (!best) {
+      let bs = -1;
+      for (const tg of g.world.targets) {
+        if (!tg.alive || tg.team !== 'enemy' || !tg.owner?.vel || tg.owner.kind === 'bike') continue;
+        const d = tg.pos.clone().sub(this.pos); const L = d.length();
+        if (L > 24 || L < 1.5) continue;
+        const sc = d.setY(0).normalize().dot(f) - L * 0.01;
+        if (sc > 0.8 && sc > bs && g.world.los(this.pos.clone().setY(this.pos.y + 1.4), tg.pos.clone().setY(tg.pos.y + 1.2))) { bs = sc; best = tg; }
+      }
+    }
+    if (!best) { g.audio.whoosh(0.15, 1400, 600, 0.15); return; }
+    this.cd.whip = this.CD.whip;
+    this.lastShot = this.t;
+    const e = best.owner;
+    const hand = (this.bones.handL ?? this.bones.handR).getWorldPosition(new THREE.Vector3());
+    const tip = best.pos.clone().setY(best.pos.y + 1.2);
+    // the cable: a taut line that snaps back
+    const geo = new THREE.BufferGeometry().setFromPoints([hand, tip]);
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xd8f6ff, transparent: true, opacity: 0.95, toneMapped: false }));
+    g.scene.add(line);
+    let t = 0;
+    const tick = () => {
+      t += 0.016;
+      if (!g.scene || t > 0.45) { g.scene?.remove(line); geo.dispose(); return; }
+      const h = (this.bones.handL ?? this.bones.handR).getWorldPosition(new THREE.Vector3());
+      geo.setFromPoints([h, e.pos.clone().setY(e.pos.y + 1.2)]);
+      line.material.opacity = 0.95 * (1 - t / 0.45);
+      requestAnimationFrame(tick);
+    };
+    tick();
+    const to = this.pos.clone().sub(e.pos).setY(0);
+    const L = to.length();
+    e.vel.copy(to.normalize().multiplyScalar(Math.min(16, L * 1.6))).setY(5.5);
+    e.air = true;
+    e.stunT = Math.max(e.stunT ?? 0, 1.6);
+    e.hold = null;
+    e.alert?.();
+    best.hit(15, tip, to.clone().negate(), { team: 'player', whip: true });
+    g.audio.whoosh(0.25, 2600, 300, 0.35); g.audio.clank(0.4);
+    g.fx.sparks(tip, 8, [0.7, 0.95, 1], 4);
+    g.hud.feed?.('YANKED', 'dodge');
   }
   throwCharge() {
     this.cd.charge = this.CD.charge;

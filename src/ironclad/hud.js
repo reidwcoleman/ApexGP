@@ -17,7 +17,7 @@ export class HUD {
     this.el = $('#hud');
     this.armor = $('#vitals .armor .fill'); this.health = $('#vitals .health .fill'); this.fuel = $('#vitals .fuel .fill');
     this.heat = $('#kit .heat'); this.heatF = $('#kit .heat .fill');
-    this.abR = $('#ab-rockets'); this.abP = $('#ab-pulse'); this.abC = $('#ab-charge'); this.feedEl = $('#feed');
+    this.abR = $('#ab-rockets'); this.abP = $('#ab-pulse'); this.abC = $('#ab-charge'); this.abW = $('#ab-whip'); this.abS = $('#ab-strafe'); this.feedEl = $('#feed');
     this.obj = $('.obj-text'); this.chap = $('.obj-chapter');
     this.subs = $('#subs'); this.promptEl = $('#prompt'); this.toastEl = $('#toast');
     this.hm = $('#hitmark'); this.cross = $('#crosshair'); this.dmgdir = $('#dmgdir'); this.vig = $('#vignette-dmg');
@@ -33,7 +33,7 @@ export class HUD {
     this.fuel.style.transform = `scaleX(${P.fuel / 100})`;
     this.heatF.style.transform = `scaleX(${P.heat / 100})`;
     this.heat.classList.toggle('over', P.over);
-    for (const [el, k] of [[this.abR, 'rockets'], [this.abP, 'pulse'], [this.abC, 'charge']]) {
+    for (const [el, k] of [[this.abR, 'rockets'], [this.abP, 'pulse'], [this.abC, 'charge'], [this.abW, 'whip'], [this.abS, 'strafe']]) {
       if (!el || P.CD[k] === undefined) continue;
       const p = 1 - P.cd[k] / P.CD[k];
       el.style.setProperty('--p', p.toFixed(3));

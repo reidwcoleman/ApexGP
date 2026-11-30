@@ -15,7 +15,7 @@ export async function loadAll(renderer, onProgress) {
   gl.setDRACOLoader(draco);
   const tl = new THREE.TextureLoader();
   const rl = new RGBELoader();
-  const models = ['hunter', 'legion', 'villager', 'warlord', 'marshal', 'pip', 'ship', 'walker', 'props', 'lancer', 'requiem', 'sentinel', 'wren'];
+  const models = ['hunter', 'legion', 'villager', 'warlord', 'marshal', 'pip', 'ship', 'walker', 'props', 'lancer', 'requiem', 'sentinel', 'wren', 'speeder'];
   const texs = {
     sand: 'ironclad/tex/coast_sand_01_diff.webp', sandNor: 'ironclad/tex/coast_sand_01_nor.webp',
     rock: 'ironclad/tex/seaside_rock_c.webp', rockNor: 'ironclad/tex/seaside_rock_n.webp',
@@ -57,7 +57,18 @@ function tuneMaterials(root) {
     if (/Glow|Slit|Light|Teal/.test(m.name)) { m.toneMapped = false; o.castShadow = false; }
     if (/Baked$/.test(m.name)) { m.envMapIntensity = 1.0; if (m.emissiveMap) m.emissiveIntensity = Math.max(m.emissiveIntensity, 3); }
     if (m.name === 'PipFur') { m.sheen = 1; }
+    if (m.name === 'Canopy' && /Glass$/.test(o.name)) { m.transparent = true; m.opacity = 0.3; m.depthWrite = false; m.roughness = 0.04; m.metalness = 0.1; m.envMapIntensity = 2.6; o.castShadow = false; o.renderOrder = 2; }
+    if (/^(NavRed|NavGreen|Strobe)Light$/.test(m.name)) { m.emissive?.copy(m.color); m.emissiveIntensity = 8; m.toneMapped = false; o.castShadow = false; if (!NAV.includes(m)) NAV.push(m); }
   });
+}
+
+// aviation lights: steady-pulsing red and green, double-flash white strobes
+export const NAV = [];
+export function navBlink(t) {
+  for (const m of NAV) {
+    if (m.name === 'StrobeLight') { const f = t % 1.4; m.emissiveIntensity = f < 0.06 || (f > 0.18 && f < 0.24) ? 40 : 0.2; m.color.setScalar(m.emissiveIntensity > 1 ? 1 : 0.25); }
+    else m.emissiveIntensity = 6 + Math.sin(t * 3) * 1.5;
+  }
 }
 
 // a fresh, independently animatable copy of a skinned character

@@ -27,6 +27,7 @@ export const DUSTHAVEN = {
     // Dusthaven
     ['Hut', -30, 160, R(80)], ['Hut', 28, 150, R(-70)], ['HutTall', -18, 198, R(150)], ['Hut', 24, 196, R(-140)], ['Hut', -36, 186, R(110)],
     ['HutTall', 34, 175, R(-100)], ['Awning', -12, 160, R(10)], ['Awning', 12, 182, R(-170)],
+    ['Barricade', 134, 287, R(110)], ['Barricade', 136, 297, R(70)], ['CrateLong', 132, 303, R(20)], ['Barrel', 135, 292, 0],
     ['Condenser', -6, 150, 0], ['Condenser', 8, 165, 0], ['Condenser', -16, 178, 0], ['Condenser', 16, 205, 0], ['Antenna', -40, 168, 0],
     ['Crate', -8, 172, 0.2], ['Crate', -6.8, 173.4, 0.9], ['CrateLong', 6, 152, R(80)], ['Barrel', 10, 156, 0], ['Barrel', -20, 164, 0],
     ['Barricade', 0, 142, 0], ['Barricade', -14, 190, R(30)], ['Barricade', 16, 188, R(-30)], ['Wreck', 2, 186, 2.1, 1.2],
@@ -114,30 +115,50 @@ export async function dusthavenScript(D) {
   ], P.pos.clone(), M.clone());
   D.cineOff();
   D.g.lockControls = false;
-  D.objective('Follow the north pass to Kreel\'s Foundry', true);
-  await D.reach(50, 258, 22);
-  const s1 = D.spawn([['turret', 66, 248, { y: 'ledge' }], ['grunt', 62, 270], ['grunt', 74, 262], ['grunt', 86, 280]]);
-  D.say([['holt', 'Turret on the ledge — watch the high ground.'], ['holt', 'And Kael, the council keeps asking where the child is. Why would they care?'], ['kael', 'Good question.']]);
+  // Maro's speeder: a chase up the north pass
+  const g = D.g;
+  const bike = g.spawnBike(7, 160, Math.atan2(23, 75));
+  bike.rideable = true;
+  D.say([['maro', 'Take my speeder. The north pass is long, and the Legion rides it.'], ['kael', 'I will bring it back.'], ['maro', 'Bring my sons back. Keep the speeder.']]);
+  D.objective('Take Maro\'s speeder', true);
+  D.prompt('Walk to the speeder and press <b>E</b> to ride', 8);
+  await D.until(() => g.ride === bike);
+  D.checkpoint(10, 168, Math.atan2(23, 75));
+  D.objective('Ride the north pass to Kreel\'s Foundry', true);
+  D.prompt('<b>Mouse</b> steer &nbsp; <b>W/S</b> throttle &nbsp; <b>A/D</b> slide &nbsp; <b>Shift</b> boost &nbsp; <b>Click</b> nose guns &nbsp; ram them into the walls', 9);
+  await D.reach(26, 225, 22);
+  const back = new THREE.Vector3(-Math.sin(P.yaw), 0, -Math.cos(P.yaw));
+  const chasers = [-1, 1, -1].map((sd, i) => { const p = P.pos.clone().addScaledVector(back, 26 + i * 8).add(new THREE.Vector3(sd * 4, 0, 0)); return g.spawnEnemyBike(p.x, p.z, P.yaw, { side: sd, lead: 3 + i * 4 }); });
+  const s1 = D.spawn([['turret', 66, 248, { y: 'ledge' }]]);
   D.combatMusic(true);
-  await D.cleared(s1);
-  D.combatMusic(false);
-  D.checkpoint(90, 280, R(70));
-  // the token: set up here, paid off in the finale
-  await D.wait(2);
-  D.say([
+  D.say([['holt', 'Legion speeders on your tail, Kael! Three of them!'], ['kael', 'I see them.'], ['holt', 'And a turret on the ledge. Keep moving.']]);
+  await D.reach(80, 272, 24);
+  const ahead = [g.spawnEnemyBike(118, 292, Math.atan2(-38, -20), { side: 1, lead: 10 }), g.spawnEnemyBike(124, 296, Math.atan2(-44, -24), { side: -1, lead: 14 })];
+  D.say([['kael', 'Two more, coming head on.']]);
+  // the token, while the canyon walls blur past
+  D.until(() => [...chasers, ...ahead].every((b) => !b.alive)).then(() => D.say([
     ['pip', '*curious chirp*'],
     ['kael', "Hands off. That's not a toy."],
     ['kael', "It's from Teshra. When they pulled me out of the ash, someone put it in my hand. I never found out who."],
     ['pip', '*soft trill*'],
     ['kael', 'Fine. You can hold it. Just until we are out of this canyon.'],
-  ]);
+  ])).catch(() => {});
   await D.reach(125, 292, 20);
+  // Legion roadblock: the speeder stops here, any surviving riders jump off and fight on foot
+  D.objective('The Legion blocked the pass', true);
+  g.lockControls = true;
+  await D.wait(1.2);
+  if (g.ride) g.ride.dismount();
+  bike.rideable = false;
+  g.lockControls = false;
+  for (const b of [...chasers, ...ahead]) if (b.alive) { const e = g.spawnEnemy('grunt', b.pos.x, b.pos.z, { alert: true }); b.rider.obj.visible = false; b.alive = false; b.target.alive = false; g.world.targets.delete(b.target); s1.push(e); }
+  D.checkpoint(118, 288, R(70));
   const s2 = D.spawn([['grunt', 145, 302, { alert: true }], ['grunt', 152, 296, { alert: true }], ['warden', 156, 312], ['probe', 140, 318], ['probe', 150, 290], ['grunt', 135, 318]]);
   D.combatMusic(true);
   let tS = 0;
   await D.until((dt) => (tS += dt) > 7 || D.g.player.hp < 55);
   await D.pipSaves();
-  await D.cleared(s2);
+  await D.cleared([...s2, ...s1.filter((e) => e.kind !== 'turret')]);
   D.combatMusic(false);
   D.checkpoint(170, 322, R(40));
   D.say([

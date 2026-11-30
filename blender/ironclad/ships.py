@@ -20,12 +20,81 @@ def empty(name, parent=None, loc=(0, 0, 0)):
 
 
 def heat_mat():
-    return mat('HeatMetal', (0.34, 0.27, 0.3), 1.0, 0.3)
+    # burnished titanium nozzle metal, straw-to-blue heat tint
+    return mat('HeatMetal', (0.42, 0.33, 0.27), 1.0, 0.28)
+
+
+def pilot(K, M, roles, s=1.0, helmet=(0.12, 0.13, 0.15)):
+    """a seated pilot facing -y at hip origin M: ejection seat, flight suit, helmet with a tinted visor, a lit console."""
+    suit, seat, dark, lamp = (K.role(roles[k]) for k in ('suit', 'seat', 'dark', 'lamp'))
+    hm = K.role(mat('PilotHelmet', helmet, 0.2, 0.35))
+    S = M @ T(s=s)
+    K.merge(box(0.52, 0.12, 0.85, bev=0.03, mi=seat), S @ T(0, 0.2, 0.32, rx=-0.18))
+    K.merge(box(0.3, 0.1, 0.2, bev=0.03, mi=seat), S @ T(0, 0.3, 0.82, rx=-0.18))
+    K.merge(box(0.5, 0.5, 0.1, bev=0.03, mi=seat), S @ T(0, -0.05, -0.05))
+    for sx in (-1, 1):
+        K.merge(box(0.06, 0.4, 0.3, bev=0.02, mi=seat), S @ T(sx * 0.29, 0.02, 0.1))
+    K.merge(box(0.42, 0.26, 0.5, bev=0.08, mi=suit), S @ T(0, 0.06, 0.32, rx=-0.15))
+    for sx in (-1, 1):
+        K.merge(sphere(0.09, 12, 6, mi=suit), S @ T(sx * 0.21, 0.08, 0.53))
+        K.merge(tube([Vector((sx * 0.22, 0.06, 0.5)), Vector((sx * 0.22, -0.12, 0.28)), Vector((sx * 0.12, -0.34, 0.3))], 0.045, 8, mi=suit), S)
+        K.merge(tube([Vector((sx * 0.1, -0.05, 0.02)), Vector((sx * 0.1, -0.45, 0.05)), Vector((sx * 0.1, -0.55, -0.35))], 0.06, 8, mi=suit), S)
+    K.merge(cyl(0.05, 0.05, 0.08, 10, mi=suit), S @ T(0, 0.05, 0.6))
+    K.merge(sphere(0.125, 18, 10, mi=hm), S @ T(0, 0.04, 0.76))
+    K.merge(box(0.2, 0.06, 0.09, bev=0.03, mi=dark), S @ T(0, -0.07, 0.75, rx=0.1))
+    K.merge(box(0.03, 0.2, 0.02, mi=dark), S @ T(0, 0.06, 0.885))
+    # console and stick
+    K.merge(box(0.6, 0.24, 0.16, bev=0.03, mi=dark), S @ T(0, -0.72, 0.42, rx=0.5))
+    for x in (-0.15, 0.15):
+        K.merge(box(0.18, 0.012, 0.1, mi=lamp), S @ T(x, -0.79, 0.47, rx=0.5))
+    K.merge(cyl(0.02, 0.02, 0.3, 8, mi=dark), S @ T(0, -0.35, 0.0))
+
+
+def nav_lights(root, body, name):
+    """aviation lights: red to port (+x), green to starboard (-x), white strobes top and tail. Separate objects so the game can blink them."""
+    vs = [body.matrix_world @ v.co for v in body.data.vertices]
+    if not vs:
+        return
+    L = max(v.y for v in vs) - min(v.y for v in vs)
+    r = max(0.045, L * 0.0035)
+    spots = [('NavRedLight', max(vs, key=lambda v: v.x), (1, 0, 0)), ('NavGreenLight', min(vs, key=lambda v: v.x), (-1, 0, 0)),
+             ('StrobeLight', max(vs, key=lambda v: v.z), (0, 0, 1)), ('StrobeLight', max(vs, key=lambda v: v.y), (0, 1, 0))]
+    cols = {'NavRedLight': (1.0, 0.06, 0.03), 'NavGreenLight': (0.05, 1.0, 0.25), 'StrobeLight': (1.0, 1.0, 1.0)}
+    for i, (mn, v, d) in enumerate(spots):
+        m = bpy.data.materials.get(mn) or mat(mn, cols[mn], 0.0, 0.3, emit=cols[mn], emit_str=40.0)
+        sb = sphere(r, 12, 6)
+        me = bpy.data.meshes.new(f'{name}Nav{i}'); sb.to_mesh(me); sb.free(); me.materials.append(m)
+        o = bpy.data.objects.new(f'{name}Nav{i}', me); bpy.context.scene.collection.objects.link(o)
+        o.location = v + Vector(d) * r * 0.6
+        mw = o.matrix_world.copy(); o.parent = root; o.matrix_world = mw
+
+
+def split_glass(root, j, name):
+    """canopy glass becomes its own see-through object so the pilot shows."""
+    gi = [i for i, sl in enumerate(j.material_slots) if sl.material and sl.material.name.startswith('Canopy')]
+    if not gi:
+        return
+    bpy.ops.object.select_all(action='DESELECT'); j.select_set(True); bpy.context.view_layer.objects.active = j
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='DESELECT')
+    for i in gi:
+        j.active_material_index = i; bpy.ops.object.material_slot_select()
+    bpy.ops.mesh.separate(type='SELECTED'); bpy.ops.object.mode_set(mode='OBJECT')
+    g = [o for o in bpy.context.selected_objects if o != j][0]
+    g.name = name + 'Glass'
+    mw = g.matrix_world.copy(); g.parent = root; g.matrix_world = mw
+    keep = [sl.material for sl in g.material_slots if sl.material and sl.material.name.startswith('Canopy')]
+    g.data.materials.clear()
+    for m in keep: g.data.materials.append(m)
+    for poly in g.data.polygons: poly.material_index = 0
 
 
 def common():
     M = lib.M()
-    return dict(metal=M['metal'], gun=M['gun'], glass=M['glass'], heat=heat_mat(), lamp=M['light'], red=M['redglow'],
+    glass = M['glass']
+    bsdf = glass.node_tree.nodes.get('Principled BSDF')
+    if bsdf: bsdf.inputs['Alpha'].default_value = 0.32; bsdf.inputs['Roughness'].default_value = 0.04
+    glass.surface_render_method = 'BLENDED' if hasattr(glass, 'surface_render_method') else None
+    return dict(metal=M['metal'], gun=M['gun'], glass=glass, heat=heat_mat(), lamp=M['light'], red=M['redglow'],
                 engine=M['engine'], green=mat('GreenGlow', (0.1, 1.0, 0.3), 0.0, 0.3, emit=(0.1, 1.0, 0.35), emit_str=10.0),
                 window=mat('WindowLight', (1.0, 0.86, 0.62), 0.0, 0.4, emit=(1.0, 0.82, 0.55), emit_str=7.0),
                 blueglow=mat('BlueGlow', (0.5, 0.75, 1.0), 0.0, 0.3, emit=(0.35, 0.65, 1.0), emit_str=9.0))
@@ -78,10 +147,10 @@ def build_kestrel(name='Ship'):
               (9.6, 2.25, 1.3, 1.25, 3.0, 3.4, 5.5)])
     K.merge(hull_mesh(F, rings=60, seg=72, mi=K.role(under), cap_mi=K.role(hull)))   # skin dark (shows in the seams), caps painted
     K.merge(patch(F, -11.2, -9.9, 0.0, 1.0, thick=0.1, step=0.3), role=hull)          # nose cone
-    plates(K, F, -9.85, 9.5, 0.07, 0.43, 9, 4, [plate, plate, plate2, hull], gap=0.07, thick=0.1, skip=0.08, rnd=rnd, trench=[(0.25, 0.013)], holes=holes)
-    plates(K, F, -9.85, 9.5, -0.07, 0.07, 10, 2, [plate, plate2, hull], gap=0.07, thick=0.1, skip=0.1, rnd=rnd, trench=[(0.0, 0.006)], holes=holes)
-    plates(K, F, -9.85, 9.5, 0.43, 0.57, 10, 2, [plate, plate2, hull], gap=0.07, thick=0.1, skip=0.1, rnd=rnd, trench=[(0.5, 0.006)], holes=holes)
-    plates(K, F, -9.85, 9.5, 0.57, 0.93, 7, 3, [plate2, hull], gap=0.06, thick=0.07, skip=0.05, rnd=rnd, holes=holes)
+    plates(K, F, -9.85, 9.5, 0.07, 0.43, 14, 6, [plate, plate, plate2, hull], gap=0.07, thick=0.1, skip=0.08, rnd=rnd, trench=[(0.25, 0.013)], holes=holes)
+    plates(K, F, -9.85, 9.5, -0.07, 0.07, 16, 3, [plate, plate2, hull], gap=0.07, thick=0.1, skip=0.1, rnd=rnd, trench=[(0.0, 0.006)], holes=holes)
+    plates(K, F, -9.85, 9.5, 0.43, 0.57, 16, 3, [plate, plate2, hull], gap=0.07, thick=0.1, skip=0.1, rnd=rnd, trench=[(0.5, 0.006)], holes=holes)
+    plates(K, F, -9.85, 9.5, 0.57, 0.93, 11, 4, [plate2, hull], gap=0.06, thick=0.07, skip=0.05, rnd=rnd, holes=holes)
     # faded livery panels across the shoulders
     for y0, y1 in ((-3.6, -2.5), (-2.35, -1.6)):
         K.merge(patch(F, y0, y1, 0.09, 0.2, off=0.1, thick=0.03), role=rust)
@@ -91,11 +160,13 @@ def build_kestrel(name='Ship'):
     CP = Hull([(-12.6, 0.3, 0.26, 0.3, 3.7, 2.4, 3.0), (-11.7, 0.85, 0.45, 0.6, 3.75, 2.8, 3.5), (-9.0, 1.05, 0.7, 0.72, 3.9, 3.0, 4.0),
                (-6.0, 0.9, 0.72, 0.62, 3.8, 3.0, 4.0), (-4.6, 0.5, 0.4, 0.4, 3.7, 3.0, 4.0)], x0=-1.6)
     K.merge(hull_mesh(CP, rings=40, seg=56), role=hull)
-    plates(K, CP, -9.2, -4.8, 0.0, 1.0, 3, 6, [plate, hull], gap=0.05, thick=0.06, skip=0.0, rnd=rnd)
+    plates(K, CP, -9.2, -4.8, 0.0, 1.0, 5, 9, [plate, hull], gap=0.05, thick=0.06, skip=0.0, rnd=rnd)
     CG = Hull([(-12.45, 0.25, 0.22, 0.05, 3.85, 2.3, 2.0), (-11.4, 0.72, 0.68, 0.05, 3.95, 2.5, 2.0), (-9.8, 0.84, 0.74, 0.05, 4.05, 2.8, 2.0),
                (-8.9, 0.62, 0.5, 0.05, 4.05, 3.0, 2.0)], x0=-1.6)
     K.merge(hull_mesh(CG, rings=24, seg=48), role=C['glass'])
     canopy_frames(K, CG, -12.35, -8.95, (-11.3, -10.1), role=under, w=0.07, t=0.035)
+    PR = dict(suit=mat('KaelSuit', (0.16, 0.15, 0.13), 0.1, 0.8), seat=mat('SeatLeather', (0.12, 0.08, 0.06), 0.0, 0.7), dark=under, lamp=C['lamp'])
+    pilot(K, T(-1.6, -10.25, 3.78), PR, s=1.0, helmet=(0.5, 0.52, 0.54))
 
     # --- nacelles, intakes, pylons, engines
     glows = []
@@ -103,7 +174,7 @@ def build_kestrel(name='Ship'):
         N = Hull([(-1.4, 0.95, 0.95, 0.95, 2.2, 2.3, 2.3), (0.0, 1.3, 1.25, 1.25, 2.2, 2.6, 2.6), (7.0, 1.38, 1.3, 1.3, 2.2, 2.8, 2.8),
                   (9.6, 1.22, 1.15, 1.15, 2.2, 2.6, 2.6)], x0=sx * 4.3)
         K.merge(hull_mesh(N, rings=40, seg=48, cap0=False), role=under)
-        plates(K, N, -1.2, 9.4, 0.0, 1.0, 6, 6, [plate, plate2, hull], gap=0.06, thick=0.08, skip=0.12, rnd=rnd, holes=holes)
+        plates(K, N, -1.2, 9.4, 0.0, 1.0, 10, 9, [plate, plate2, hull], gap=0.06, thick=0.08, skip=0.12, rnd=rnd, holes=holes)
         # intake: lip, fan face, guide vanes
         K.merge(torus(0.9, 0.12, 40, 8, mi=0), T(sx * 4.3, -1.42, 2.2, rx=PI / 2), role=hull)
         K.merge(cyl(0.88, 0.88, 0.05, 32, mi=0, axis='y'), T(sx * 4.3, -0.9, 2.2), role=under)
@@ -123,7 +194,7 @@ def build_kestrel(name='Ship'):
         P = Hull([(-6.8, 0.16, 0.16, 0.16, 3.35, 2.4, 2.4), (-6.2, 0.4, 0.42, 0.4, 3.35, 2.6, 2.6), (-2.6, 0.46, 0.48, 0.46, 3.35, 2.8, 2.8),
                   (-1.6, 0.3, 0.3, 0.3, 3.35, 2.6, 2.6)], x0=sx * 6.0)
         K.merge(hull_mesh(P, rings=24, seg=32), role=under)
-        plates(K, P, -6.4, -1.8, 0.0, 1.0, 3, 4, [plate, hull], gap=0.04, thick=0.05, skip=0.0, rnd=rnd)
+        plates(K, P, -6.4, -1.8, 0.0, 1.0, 5, 6, [plate, hull], gap=0.04, thick=0.05, skip=0.0, rnd=rnd)
         gun_barrel(K, T(sx * 6.0, -6.75, 3.35), 2.6, 0.085, (C['gun'], under))
         # pod tip light
         K.merge(sphere(0.07, 10, 5), T(sx * 6.5, -4.0, 3.35), role=C['green'] if sx > 0 else C['red'])
@@ -224,15 +295,16 @@ def build_lancer(name='Lancer'):
               (-0.5, 0.72, 0.58, 0.45, 0.08, 2.8, 3.4), (2.4, 0.9, 0.48, 0.42, 0.04, 3.4, 3.6), (4.0, 0.85, 0.4, 0.4, 0.0, 3.8, 3.8)])
     K.merge(hull_mesh(F, rings=56, seg=56), role=under)
     K.merge(patch(F, -5.8, -4.4, 0.0, 1.0, thick=0.03, step=0.2, sstep=0.08), role=hull)
-    plates(K, F, -4.35, 3.95, 0.06, 0.44, 8, 3, [hull, plate], gap=0.03, thick=0.035, skip=0.06, rnd=rnd, trench=[(0.25, 0.012)], holes=holes)
-    plates(K, F, -4.35, 3.95, -0.06, 0.06, 8, 1, [hull, plate], gap=0.03, thick=0.035, skip=0.05, rnd=rnd, holes=holes)
-    plates(K, F, -4.35, 3.95, 0.44, 0.56, 8, 1, [hull, plate], gap=0.03, thick=0.035, skip=0.05, rnd=rnd, holes=holes)
-    plates(K, F, -4.35, 3.95, 0.56, 0.94, 6, 2, [hull, plate], gap=0.03, thick=0.03, skip=0.04, rnd=rnd, holes=holes)
+    plates(K, F, -4.35, 3.95, 0.06, 0.44, 13, 4, [hull, plate], gap=0.03, thick=0.035, skip=0.06, rnd=rnd, trench=[(0.25, 0.012)], holes=holes)
+    plates(K, F, -4.35, 3.95, -0.06, 0.06, 13, 2, [hull, plate], gap=0.03, thick=0.035, skip=0.05, rnd=rnd, holes=holes)
+    plates(K, F, -4.35, 3.95, 0.44, 0.56, 13, 2, [hull, plate], gap=0.03, thick=0.035, skip=0.05, rnd=rnd, holes=holes)
+    plates(K, F, -4.35, 3.95, 0.56, 0.94, 10, 3, [hull, plate], gap=0.03, thick=0.03, skip=0.04, rnd=rnd, holes=holes)
     # bubble canopy with a single bow frame
     CG = Hull([(-3.75, 0.08, 0.06, 0.05, 0.36, 2.2, 2.0), (-2.9, 0.3, 0.3, 0.05, 0.42, 2.2, 2.0), (-1.6, 0.36, 0.38, 0.05, 0.46, 2.2, 2.0),
                (-0.45, 0.22, 0.2, 0.05, 0.46, 2.2, 2.0)])
     K.merge(hull_mesh(CG, rings=28, seg=40), role=C['glass'])
     K.merge(patch(CG, -2.6, -2.52, 0.02, 0.48, thick=0.025, ch=0.006, step=0.1, sstep=0.05), role=under)
+    pilot(K, T(0, -1.7, -0.05), dict(suit=mat('LegionFlightSuit', (0.05, 0.05, 0.055), 0.2, 0.6), seat=under, dark=under, lamp=C['red']), s=0.92, helmet=(0.06, 0.06, 0.065))
     for s0, s1 in ((0.0, 0.03), (0.47, 0.5)):
         K.merge(patch(CG, -3.6, -0.5, s0, s1, thick=0.03, ch=0.01, step=0.2), role=under)
     # dorsal spine behind the canopy
@@ -242,7 +314,7 @@ def build_lancer(name='Lancer'):
     for sx in (1, -1):
         IN = Hull([(-1.7, 0.22, 0.24, 0.26, -0.06, 5.0, 5.0), (-0.6, 0.3, 0.3, 0.32, -0.08, 5.0, 5.0), (2.6, 0.28, 0.28, 0.3, -0.06, 5.0, 5.0)], x0=sx * 0.8)
         K.merge(hull_mesh(IN, rings=20, seg=32, cap0=False), role=hull)
-        plates(K, IN, -1.5, 2.5, 0.0, 1.0, 4, 4, [hull, plate], gap=0.025, thick=0.025, skip=0.0, rnd=rnd)
+        plates(K, IN, -1.5, 2.5, 0.0, 1.0, 6, 6, [hull, plate], gap=0.025, thick=0.025, skip=0.0, rnd=rnd)
         K.merge(box(0.4, 0.05, 0.46), T(sx * 0.8, -1.62, -0.06), role=under)
         for k in range(4):
             K.merge(box(0.4, 0.06, 0.018), T(sx * 0.8, -1.58, -0.24 + k * 0.12), role=C['metal'])
@@ -308,15 +380,16 @@ def build_wren(name='Wren'):
               (1.0, 0.78, 0.55, 0.48, 0.06, 3.0, 3.4), (3.8, 0.72, 0.46, 0.45, 0.04, 3.0, 3.0), (4.6, 0.6, 0.42, 0.42, 0.0, 2.8, 2.8)])
     K.merge(hull_mesh(F, rings=56, seg=56), role=under)
     K.merge(patch(F, -6.0, -4.6, 0.0, 1.0, thick=0.03, step=0.2, sstep=0.08), role=blue)
-    plates(K, F, -4.55, 4.5, 0.06, 0.44, 8, 3, [hull, hull, plate], gap=0.03, thick=0.035, skip=0.05, rnd=rnd, trench=[(0.25, 0.01)], holes=holes)
-    plates(K, F, -4.55, 4.5, -0.06, 0.06, 8, 1, [hull, plate], gap=0.03, thick=0.035, skip=0.04, rnd=rnd, holes=holes)
-    plates(K, F, -4.55, 4.5, 0.44, 0.56, 8, 1, [hull, plate], gap=0.03, thick=0.035, skip=0.04, rnd=rnd, holes=holes)
-    plates(K, F, -4.55, 4.5, 0.56, 0.94, 6, 2, [plate, hull], gap=0.03, thick=0.03, skip=0.03, rnd=rnd, holes=holes)
+    plates(K, F, -4.55, 4.5, 0.06, 0.44, 13, 4, [hull, hull, plate], gap=0.03, thick=0.035, skip=0.05, rnd=rnd, trench=[(0.25, 0.01)], holes=holes)
+    plates(K, F, -4.55, 4.5, -0.06, 0.06, 13, 2, [hull, plate], gap=0.03, thick=0.035, skip=0.04, rnd=rnd, holes=holes)
+    plates(K, F, -4.55, 4.5, 0.44, 0.56, 13, 2, [hull, plate], gap=0.03, thick=0.035, skip=0.04, rnd=rnd, holes=holes)
+    plates(K, F, -4.55, 4.5, 0.56, 0.94, 10, 3, [plate, hull], gap=0.03, thick=0.03, skip=0.03, rnd=rnd, holes=holes)
     K.merge(patch(F, -3.9, -3.5, 0.0, 1.0, off=0.035, thick=0.02, step=0.2, sstep=0.08), role=blue)   # nose band
     CG = Hull([(-3.7, 0.08, 0.06, 0.05, 0.38, 2.2, 2.0), (-2.7, 0.32, 0.34, 0.05, 0.44, 2.2, 2.0), (-1.2, 0.36, 0.38, 0.05, 0.48, 2.2, 2.0),
                (0.0, 0.2, 0.2, 0.05, 0.48, 2.2, 2.0)])
     K.merge(hull_mesh(CG, rings=28, seg=40), role=C['glass'])
     K.merge(patch(CG, -2.3, -2.22, 0.02, 0.48, thick=0.025, ch=0.006, step=0.1, sstep=0.05), role=under)
+    pilot(K, T(0, -1.3, 0.0), dict(suit=mat('ConcordSuit', (0.55, 0.36, 0.12), 0.0, 0.7), seat=under, dark=under, lamp=C['blueglow']), s=0.95, helmet=(0.75, 0.76, 0.78))
     for s0, s1 in ((0.0, 0.03), (0.47, 0.5)):
         K.merge(patch(CG, -3.6, -0.05, s0, s1, thick=0.03, ch=0.01, step=0.2), role=under)
     SP = Hull([(-0.1, 0.18, 0.18, 0.1, 0.52, 3.0, 3.0), (2.6, 0.22, 0.14, 0.1, 0.5, 3.0, 3.0), (4.4, 0.16, 0.06, 0.1, 0.42, 3.0, 3.0)])
@@ -600,7 +673,7 @@ KIND_SKIP = ('Glow', 'Light', 'Canopy', 'Glass', 'Engine', 'Window')
 KIND_BARE = ('GunMetal', 'Metal', 'HeatMetal', 'Under')
 
 
-def finish(root, body, name, size=2048, stripe=None, scorch=None, scale=6.0, bake=True):
+def finish(root, body, name, size=2048, stripe=None, scorch=None, scale=6.0, bake=True, nav=True):
     """Join the hull pieces, weather every material and bake one atlas."""
     meshes = [o for o in body if o.type == 'MESH']
     for o in meshes:
@@ -619,7 +692,64 @@ def finish(root, body, name, size=2048, stripe=None, scorch=None, scale=6.0, bak
             continue
         kind = 'bare' if any(k in m.name for k in KIND_BARE) else 'paint'
         RZ.weather(m, kind, scale=scale, grime=0.7, wear=0.5, dust=0.2, stripe=stripe if 'Plate' in m.name else None, scorch=scorch)
+    split_glass(root, j, name)
+    if nav: nav_lights(root, j, name)
     print('  faces', len(j.data.polygons), flush=True)
     if bake:
         RZ.bake(j, name, size)
     return j
+
+
+# ======================================================================== Speeder bike (Maro's, and the Legion's)
+
+def build_speeder(name='Speeder'):
+    """hover bike, nose -y, ground at z=0, rider's hips at (0, 0.2, 1.0)."""
+    C = common()
+    hull = mat('SpeederHull', (0.46, 0.36, 0.25), 0.3, 0.5)
+    plate = mat('SpeederPlate', (0.55, 0.5, 0.42), 0.35, 0.45)
+    under = mat('SpeederUnder', (0.07, 0.065, 0.06), 0.7, 0.5)
+    rust = mat('SpeederRust', (0.42, 0.16, 0.06), 0.2, 0.6)
+    seat = mat('SeatLeather', (0.14, 0.09, 0.06), 0.0, 0.7)
+    K = Kit([hull, plate, under, rust, seat, C['metal'], C['gun'], C['heat']])
+    rnd = random.Random(77)
+    root = empty(name)
+    RO = dict(hull=hull, dark=under, metal=C['metal'], heat=C['heat'])
+    F = Hull([(-2.0, 0.04, 0.04, 0.04, 0.72, 2.2, 2.2), (-1.5, 0.2, 0.16, 0.14, 0.74, 2.6, 2.6), (-0.6, 0.28, 0.22, 0.2, 0.78, 3.0, 3.0),
+              (0.5, 0.3, 0.2, 0.24, 0.8, 3.0, 3.4), (1.3, 0.3, 0.2, 0.24, 0.8, 3.0, 3.4), (1.75, 0.26, 0.2, 0.22, 0.8, 3.0, 3.0)])
+    K.merge(hull_mesh(F, rings=40, seg=40), role=under)
+    plates(K, F, -1.85, 1.7, 0.05, 0.45, 8, 3, [hull, plate], gap=0.012, thick=0.012, skip=0.06, rnd=rnd)
+    plates(K, F, -1.2, 1.7, 0.55, 0.95, 5, 2, [under, hull], gap=0.012, thick=0.012, skip=0.1, rnd=rnd)
+    K.merge(patch(F, -1.45, -1.2, 0.08, 0.42, off=0.012, thick=0.008), role=rust)
+    # forward steering vanes on struts
+    for sx in (1, -1):
+        V = Hull([(-3.3, 0.03, 0.03, 0.03, 0.62, 2.2, 2.2), (-3.0, 0.08, 0.12, 0.1, 0.62, 2.6, 2.6), (-2.2, 0.08, 0.16, 0.12, 0.62, 2.8, 2.8),
+                  (-1.7, 0.05, 0.1, 0.08, 0.62, 2.4, 2.4)], x0=sx * 0.42)
+        K.merge(hull_mesh(V, rings=16, seg=20), role=hull)
+        K.merge(box(0.36, 0.06, 0.04, bev=0.01), T(sx * 0.24, -2.1, 0.66, ry=sx * 0.2), role=under)
+        K.merge(box(0.36, 0.06, 0.04, bev=0.01), T(sx * 0.24, -1.85, 0.7, ry=sx * 0.2), role=under)
+        K.merge(box(0.02, 0.5, 0.18, bev=0.005), T(sx * 0.5, -2.5, 0.62), role=plate)
+        # foot pegs and repulsor pads under the body
+        K.merge(box(0.2, 0.12, 0.04, bev=0.01), T(sx * 0.34, 0.15, 0.55), role=C['metal'])
+        K.merge(cyl(0.13, 0.13, 0.05, 20), T(sx * 0.16, -0.8, 0.52), role=C['heat'])
+        K.merge(cyl(0.13, 0.13, 0.05, 20), T(sx * 0.16, 1.1, 0.53), role=C['heat'])
+        # handlebar grips
+        K.merge(tube([Vector((0, -0.55, 1.02)), Vector((sx * 0.22, -0.5, 1.07)), Vector((sx * 0.33, -0.42, 1.06))], 0.02, 8), role=C['gun'])
+        K.merge(cyl(0.028, 0.028, 0.12, 10, axis='x'), T(sx * 0.33 + (0 if sx > 0 else -0.12), -0.42, 1.06), role=seat)
+    # cowl, windscreen frame, instrument pod
+    K.merge(box(0.36, 0.5, 0.12, bev=0.04), T(0, -0.75, 0.98, rx=0.25), role=plate)
+    K.merge(box(0.3, 0.04, 0.16, bev=0.02), T(0, -0.98, 1.08, rx=0.5), role=C['glass'])
+    K.merge(box(0.14, 0.1, 0.06, bev=0.02), T(0, -0.62, 1.07), role=under)
+    # saddle
+    K.merge(box(0.34, 0.7, 0.1, bev=0.04), T(0, 0.3, 1.0), role=seat)
+    K.merge(box(0.3, 0.12, 0.12, bev=0.04), T(0, 0.7, 1.05), role=seat)
+    # twin blaster under the nose
+    for sx in (1, -1):
+        K.merge(cyl(0.03, 0.03, 0.6, 10, axis='y'), T(sx * 0.12, -1.9, 0.6), role=C['gun'])
+    # cargo box and antenna
+    K.merge(box(0.42, 0.36, 0.22, bev=0.03), T(0, 1.15, 1.02), role=hull)
+    K.merge(cyl(0.008, 0.004, 0.7, 6), T(0.18, 1.3, 1.1), role=C['metal'])
+    scatter(K, F, [(-0.5, 1.5, 0.6, 0.9)], 3.0, 0.08, rnd, (under, C['metal']))
+    # engine
+    g = engine(K, T(0, 1.75, 0.8), 0.2, 0.45, RO, petals=10, glow_mat=C['engine'], name=f'{name}Glow', parent=root)
+    body = K.to_object(name + 'Hull'); body.parent = root
+    return root, [body]

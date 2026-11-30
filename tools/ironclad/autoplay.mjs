@@ -27,6 +27,16 @@ while (Date.now() - t0 < (+process.env.MAXT || 300) * 1000) {
     const alive = g.enemies.filter((e) => e.alive).concat(g.gens.filter((x) => x.alive)).concat(g.boss && g.boss.alive && g.boss.active ? [g.boss] : []);
     const near = alive.map((e) => ({ e, d: (e.target?.pos ?? e.pos).distanceTo(P.pos) })).sort((a, b) => a.d - b.d);
     let mode = 'move';
+    // speeder: walk to it and mount; while riding, move the bike instead of Kael
+    const rb = (g.bikes ?? []).find((b) => b.rideable && !b.riding);
+    if (g.lockControls || g.cine) return { state: g.state, mode: 'cine', wp, x: Math.round(P.pos.x), z: Math.round(P.pos.z), hp: Math.round(P.hp), alive: 0, obj: document.querySelector('.obj-text').textContent, boss: null };
+    if (rb && !g.ride) {
+      const v = rb.pos.clone().sub(P.pos).setY(0);
+      if (v.length() > 2.5) { const L = v.length(); v.normalize(); P.pos.addScaledVector(v, Math.min(L - 2, 8)); P.pos.y = g.world.ground(P.pos.x, P.pos.z); }
+      else { rb.mount(); let bi = 0, bd = 1e9; route.forEach(([x, z], i) => { const d = Math.hypot(x - rb.pos.x, z - rb.pos.z); if (d < bd) { bd = d; bi = i; } }); wp = Math.min(bi + 1, route.length - 1); }
+      return { state: g.state, mode: 'mount', wp, x: Math.round(P.pos.x), z: Math.round(P.pos.z), hp: Math.round(P.hp), alive: 0, obj: document.querySelector('.obj-text').textContent, boss: null };
+    }
+    if (g.ride) { const [x, z] = route[wp]; const to = new P.pos.constructor(x - g.ride.pos.x, 0, z - g.ride.pos.z); if (to.length() < 4) wp = Math.min(wp + 1, route.length - 1); P.camYaw = Math.atan2(to.x, to.z); g.input.keys?.add?.('KeyW'); }
     if (near.length && (near[0].d < 55 || wp >= route.length - 1)) {
       mode = 'fight';
       const e = near[0].e;

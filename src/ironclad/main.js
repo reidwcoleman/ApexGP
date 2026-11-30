@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, SMAAEffect, VignetteEffect, ToneMappingEffect, ToneMappingMode, SMAAPreset } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
-import { loadAll, A, prop, model, character } from './assets.js';
+import { loadAll, A, prop, model, character, navBlink } from './assets.js';
 import { Terrain, buildTerrainMesh, terrainMaterial } from './terrain.js';
 import { World } from './world.js';
 import { FX } from './fx.js';
@@ -13,6 +13,7 @@ import { Soldier, Probe, Turret, Generator } from './enemies.js';
 import { Walker } from './boss.js';
 import { HUD } from './hud.js';
 import { Scrub } from './scrub.js';
+import { PlayerBike, EnemyBike } from './bike.js';
 import { Effect, BlendFunction } from 'postprocessing';
 import { Uniform } from 'three';
 
@@ -245,6 +246,7 @@ class Game {
     this.enemies = [];
     this.pickups = [];
     this.villagers = [];
+    this.bikes = []; this.ride = null; this.strafeTick = null;
     this.dyn = [];
     // props
     this.fires = [];
@@ -371,6 +373,54 @@ class Game {
     return o;
   }
   // burning wreckage: licking flames, embers and a tall smoke column that leans with the wind
+  // ---- speeders
+  spawnBike(x, z, yaw) { const b = new PlayerBike(this, x, z, yaw); (this.bikes ??= []).push(b); return b; }
+  spawnEnemyBike(x, z, yaw, opts) { const b = new EnemyBike(this, x, z, yaw, opts); b.state = 'combat'; (this.bikes ??= []).push(b); this.enemies.push(b); return b; }
+  nearBike() {
+    if (this.ride) return false;
+    return (this.bikes ?? []).find((b) => b instanceof PlayerBike && b.rideable && b.pos.distanceTo(this.player.pos) < 3.2) ?? false;
+  }
+  // ---- the Kestrel on autopilot: a low strafing run down Kael's line of sight
+  strafeRun() {
+    const P = this.player, g = this;
+    const f = new THREE.Vector3(Math.sin(P.camYaw), 0, Math.cos(P.camYaw));
+    const side = new THREE.Vector3(f.z, 0, -f.x);
+    const hits = [];
+    for (let k = 0; k < 8; k++) {
+      const p = P.pos.clone().addScaledVector(f, 10 + k * 5.5).addScaledVector(side, (k % 2 ? 1 : -1) * 1.5);
+      if (this.terrain.open(p.x, p.z) > 0) break;
+      p.y = this.terrain.height(p.x, p.z);
+      hits.push(p);
+    }
+    if (hits.length < 2) { this.hud.prompt('No room for a strafing run here', 2); P.cd.strafe = 0; return; }
+    this.director.say([['kael', Math.random() < 0.5 ? 'Kestrel. Light them up.' : 'Kestrel, strafe my line.']], false);
+    const ship = model('ship');
+    ship.traverse((o) => { if (o.name.startsWith('ShipGear')) o.visible = false; if (o.isMesh && /Glow/.test(o.name)) { o.material = o.material.clone(); o.material.toneMapped = false; o.material.emissiveIntensity = 6; } });
+    ship.scale.setScalar(0.9);
+    this.scene.add(ship);
+    const a = P.pos.clone().addScaledVector(f, -140).setY(P.pos.y + 46), mid = hits[Math.floor(hits.length / 2)].clone().setY(hits[0].y + 15), b = P.pos.clone().addScaledVector(f, 220).setY(P.pos.y + 60);
+    const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+    const L = new THREE.PointLight(0xffa060, 30, 40, 2); this.scene.add(L);
+    let t = 0, fired = 0;
+    this.audio.whoosh(3.2, 90, 1400, 0.9);
+    this.strafeTick = (dt) => {
+      t += dt / 3.6;
+      if (t >= 1 || !this.scene) { this.scene?.remove(ship); this.scene?.remove(L); this.strafeTick = null; return; }
+      const p = curve.getPoint(t), q = curve.getPoint(Math.min(1, t + 0.01));
+      ship.position.copy(p);
+      ship.lookAt(q);
+      ship.rotateZ(Math.sin(t * Math.PI) * 0.25);
+      L.position.copy(p).addScaledVector(q.clone().sub(p).normalize(), -12);
+      // the guns walk the impacts along the line as the ship passes over
+      const want = Math.floor((t - 0.3) / 0.3 * hits.length);
+      while (fired < hits.length && fired <= want) {
+        const h = hits[fired++];
+        const from = p.clone().add(new THREE.Vector3(0, -2, 0));
+        g.combat.fire(from, h.clone().setY(h.y + 0.5).sub(from).normalize(), { speed: 260, dmg: 0, team: 'player' });
+        setTimeout(() => { if (!g.scene) return; g.combat.blast(h, 5.5, 120, { from: 'player', playerScale: 0 }); g.fx.shake = Math.max(g.fx.shake, 0.35); }, 120);
+      }
+    };
+  }
   fireColumn(p, size = 2, life = 14) {
     const f = { p: p.clone(), size, life, t: 0, light: null };
     if (this.fires.filter((x) => x.light).length < 4) {
@@ -559,6 +609,8 @@ class Game {
     P.update(dt, this.input);
     this.pip.update(dt);
     for (const e of this.enemies) e.update(dt);
+    for (const b of this.bikes ?? []) if (b instanceof PlayerBike && !b.riding) b.place(dt);
+    this.strafeTick?.(dt);
     this.enemies = this.enemies.filter((e) => !e.removed);
     for (const g of this.gens) g.update(dt);
     if (this.boss) this.boss.update(dt);
@@ -596,6 +648,7 @@ class Game {
     mp.needsUpdate = true;
     this.updateFires(dt);
     this.scrub?.update(this.time);
+    navBlink(this.time);
     this.fx.update(dt, this.camera);
     this.director.update(dt);
     this.hud.update(dt, this);

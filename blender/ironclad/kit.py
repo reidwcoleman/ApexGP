@@ -632,11 +632,25 @@ def engine(K, M, r, length, roles, petals=0, glow_mat=None, name=None, parent=No
     K.merge(cyl(r * 1.15, r * 1.05, length * 0.5, 32, mi=ht, cap=False, axis='y'), M @ T(y=length * 0.45))
     K.merge(cyl(r * 0.98, r * 0.92, length * 0.5, 32, mi=dk, cap=False, axis='y'), M @ T(y=length * 0.45) @ T(s=(1, 1, 1)) @ T(rz=0))
     K.merge(torus(r * 1.1, r * 0.06, 32, 6, mi=ht), M @ T(y=length * 0.95, rx=math.pi / 2))
-    # inner: stator blades + centre cone
-    for k in range(14):
-        a = k / 14 * TAU
-        K.merge(box(r * 0.05, length * 0.25, r * 0.62, z0=0, mi=mt), M @ T(y=length * 0.4) @ T(ry=a) @ T(rx=0.0) @ T(z=0.25 * r))
-    K.merge(cyl(r * 0.34, r * 0.04, length * 0.45, 16, mi=mt, axis='y'), M @ T(y=length * 0.42))
+    # inner: no fan face. A dark liner with cooling rings, an injector plate ringed with ports, a short plug
+    for k in range(4):
+        K.merge(torus(r * (0.9 - k * 0.025), r * 0.022, 32, 5, mi=mt), M @ T(y=length * (0.82 - k * 0.12), rx=math.pi / 2))
+    K.merge(cyl(r * 0.86, r * 0.86, length * 0.03, 32, mi=dk, axis='y'), M @ T(y=length * 0.28))
+    for ring, n in ((0.62, 18), (0.36, 10)):
+        for k in range(n):
+            a = k / n * TAU
+            K.merge(cyl(r * 0.05, r * 0.05, length * 0.04, 8, mi=mt, axis='y'), M @ T(math.cos(a) * r * ring, length * 0.3, math.sin(a) * r * ring))
+    K.merge(cyl(r * 0.2, r * 0.05, length * 0.3, 16, mi=dk, axis='y'), M @ T(y=length * 0.31))
+    # bolt ring and nozzle actuators on the housing
+    for k in range(24):
+        a = k / 24 * TAU
+        K.merge(cyl(r * 0.035, r * 0.035, length * 0.03, 6, mi=mt, axis='y'), M @ T(math.cos(a) * r * 1.2, length * 0.17, math.sin(a) * r * 1.2))
+    for k in range(4):
+        a = k / 4 * TAU + math.pi / 4
+        p0 = Vector((math.cos(a) * r * 1.22, length * 0.05, math.sin(a) * r * 1.22))
+        p1 = Vector((math.cos(a) * r * 1.2, length * 0.62, math.sin(a) * r * 1.2))
+        K.merge(tube([p0, p1], r * 0.05, 8, mi=mt), M)
+        K.merge(cyl(r * 0.08, r * 0.08, length * 0.12, 8, mi=dk, axis='y'), M @ T(p0.x, length * 0.05, p0.z))
     if petals:
         for k in range(petals):
             a = k / petals * TAU

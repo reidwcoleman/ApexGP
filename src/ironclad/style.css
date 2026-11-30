@@ -152,7 +152,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #space-ui .sm.projector, #space-ui .sm.hangar { text-indent: 30px; white-space: nowrap; color: var(--amber); line-height: 18px; }
 #space-ui .sm.hangar { border-color: var(--teal); color: var(--teal); }
 #space-ui .sm.aim { box-shadow: 0 0 10px rgba(255,255,255,.6); }
-body.space-mode #ab-pulse, body.space-mode #ab-charge, body.space-mode #vitals .bar.fuel span { display: none; }
+body.space-mode #ab-pulse, body.space-mode #ab-charge, body.space-mode #ab-whip, body.space-mode #ab-strafe, body.space-mode #vitals .bar.fuel span { display: none; }
 body.space-mode #ab-rockets .lbl { font-size: 0; }
 body.space-mode #ab-rockets .lbl::after { content: 'Missiles'; font-size: 12px; }
 body.space-mode #vitals .who::after { content: ' — KESTREL'; }
@@ -175,3 +175,9 @@ body::before { top: 0; } body::after { bottom: 0; }
 body.cine::before, body.cine::after { height: 10.5vh; }
 body.cine #hud > :not(#subs):not(#toast) { opacity: 0; transition: opacity .4s; }
 body.cine #subs { bottom: 13vh; }
+
+/* missile warning */
+#mlock { position: fixed; top: 22vh; left: 50%; transform: translateX(-50%); font: 600 15px/1 var(--ui, system-ui); letter-spacing: .32em; color: #ff5a3c; text-shadow: 0 0 12px rgba(255,60,30,.7); opacity: 0; pointer-events: none; z-index: 12; }
+body.missile-lock #mlock { animation: mlock .35s steps(2) infinite; }
+@keyframes mlock { 0% { opacity: 1; } 100% { opacity: .15; } }
+#feed .warn { color: #ff6a4c; }

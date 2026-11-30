@@ -87,6 +87,13 @@ def requiem():
     if PREVIEW: preview('requiem', (0, -2, 1), 85, views=((-50, 18), (130, 22)))
     export('requiem', root)
 
+def speeder():
+    reset()
+    root, body = SH.build_speeder('Speeder')
+    SH.finish(root, body, 'Speeder', 1024, scorch=(1, 1.2, 0.5), scale=1.2, bake=BAKE, nav=False)
+    if PREVIEW: preview('speeder', (0, -0.6, 0.7), 7)
+    export('speeder', root)
+
 def sentinel():
     reset()
     root, body, glows = SH.build_sentinel('Sentinel')
@@ -94,7 +101,7 @@ def sentinel():
     if PREVIEW: preview('sentinel', (0, 0, 0.5), 38)
     export('sentinel', root)
 
-jobs = {'kestrel': kestrel, 'lancer': lancer, 'wren': wren, 'requiem': requiem, 'sentinel': sentinel}
+jobs = {'kestrel': kestrel, 'lancer': lancer, 'wren': wren, 'requiem': requiem, 'sentinel': sentinel, 'speeder': speeder}
 for k, fn in jobs.items():
     if not only or k in only:
         print('BUILD', k, flush=True); fn()

@@ -1,0 +1,15 @@
+import { chromium } from 'playwright-core';
+import { CHROME, ANGLE } from './chrome.mjs';
+const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist'] });
+const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+page.on('pageerror', (e) => console.log('[pageerror]', e.message));
+await page.goto('http://127.0.0.1:5190/ironclad.html?play=orbit', { waitUntil: 'domcontentloaded' });
+await page.waitForFunction(() => window.__game?.state === 'play' && window.__game.space, null, { timeout: 90000 });
+await page.evaluate(() => { const g = window.__game; g.godMode = true; g.noPauseOnUnlock = true; g.lockControls = true; document.getElementById('hud').style.visibility = 'hidden'; });
+await page.waitForTimeout(2500);
+await page.screenshot({ path: 'shots/ironclad/probe-a.jpg', quality: 80 });
+console.log(await page.evaluate(() => { const out = []; window.__game.space.ship.traverse((o) => { if (o.isMesh) out.push([o.name, o.material.name, o.material.emissive?.getHexString(), o.material.emissiveIntensity, !!o.material.emissiveMap]); }); return out; }));
+await page.evaluate(() => { window.__game.space.ship.traverse((o) => { if (o.name === 'ShipRamp') o.visible = false; }); });
+await page.waitForTimeout(800);
+await page.screenshot({ path: 'shots/ironclad/probe-b.jpg', quality: 80 });
+await browser.close();

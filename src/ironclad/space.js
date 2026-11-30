@@ -1,7 +1,7 @@
 // Chapter III — Requiem: fly the Kestrel through an asteroid belt, fight Dominion Lancers with the
 // Concord frigate Sentinel, knock out the battlecruiser's four shield projectors and dive into its hangar.
 import * as THREE from 'three';
-import { A } from './assets.js';
+import { A, navBlink } from './assets.js';
 import { FX } from './fx.js';
 import { terrainMaterial } from './terrain.js';
 
@@ -231,7 +231,8 @@ export class SpaceLevel {
     this.aim = new THREE.Vector2();
     this.rates = new THREE.Vector3();
     this.hull = 100; this.shield = 100; this.boost = 100; this.heat = 0; this.over = false;
-    this.cd = { rockets: 0, pulse: 0 }; this.CD = { rockets: 7, pulse: 1 };
+    this.cd = { rockets: 0, pulse: 0, flares: 0 }; this.CD = { rockets: 7, pulse: 1, flares: 7 };
+    this.enemyMissiles = []; this.flares = [];
     this.lastHit = -10; this.fireT = 0; this.side = 1;
     this.camPos = new THREE.Vector3(0, 6, -22); this.camQ = new THREE.Quaternion();
     this.checkpoint = { p: this.pos.clone(), q: this.quat.clone() };
@@ -577,8 +578,8 @@ export class SpaceLevel {
     this.ship.rotation.z = -this.rates.y * 0.35;
     const eg = 2 + this.throttle * 6 + (boosting ? 8 : 0);
     for (const m of this.glows) m.emissiveIntensity = eg / 3;
-    this.engineLight.position.copy(this.pos).addScaledVector(fwd, -12);
-    this.engineLight.intensity = eg * 6;
+    this.engineLight.position.copy(this.pos).addScaledVector(fwd, -24);
+    this.engineLight.intensity = eg * 3.5;
     const plen = 3 + this.throttle * 5 + (boosting ? 7 : 0) + Math.random() * 0.6;
     for (const pl of this.plumes) pl.scale.set(1, 1, plen);
     this.plumeMat.uniforms.uI.value = 0.6 + this.throttle * 0.5 + (boosting ? 0.5 : 0);
@@ -642,6 +643,30 @@ export class SpaceLevel {
       g.audio.blaster('player');
       g.fx.flash(from, 0x66ffe0, 30, 0.05, 20);
     }
+    // flares: a fan of burning decoys that pull Lancer missiles away
+    this.cd.flares = Math.max(0, this.cd.flares - dt);
+    if (ctrl && input.pressed('KeyX') && this.cd.flares <= 0) {
+      this.cd.flares = this.CD.flares;
+      for (let k = 0; k < 10; k++) {
+        const side = new THREE.Vector3((k % 2 ? 1 : -1) * (0.5 + Math.random()), -0.4 - Math.random() * 0.6, -1).applyQuaternion(this.quat).normalize();
+        const m = new THREE.Sprite(new THREE.SpriteMaterial({ color: new THREE.Color(6, 4.5, 2.4), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, map: this.flareTex ??= (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, '#fff'); gr.addColorStop(0.25, 'rgba(255,220,160,.8)'); gr.addColorStop(1, 'rgba(255,120,40,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })() }));
+        m.scale.setScalar(5);
+        const p = this.pos.clone().addScaledVector(side, 4);
+        m.position.copy(p); g.scene.add(m);
+        this.flares.push({ p, v: this.vel.clone().multiplyScalar(0.55).addScaledVector(side, 45 + k * 4), life: 3.2, m, delay: k * 0.06 });
+      }
+      for (const M of this.enemyMissiles) if (Math.random() < 0.95 && this.flares.length) M.tg = this.flares[Math.floor(Math.random() * this.flares.length)];
+      g.audio.whoosh?.(0.6, 1800, 400, 0.4);
+      g.hud.feed?.('FLARES', 'dodge');
+    }
+    for (let i = this.flares.length - 1; i >= 0; i--) {
+      const F = this.flares[i];
+      F.life -= dt; F.v.multiplyScalar(1 - dt * 0.4); F.p.addScaledVector(F.v, dt); F.m.position.copy(F.p);
+      F.m.scale.setScalar(4 + Math.sin(F.life * 40) * 0.8);
+      if (Math.random() < 0.5) g.fx.spawn(false, F.p, V(), 1.4, 2.2, [0.7, 0.68, 0.65], { size1: 5, a: 0.4, drag: 1 });
+      if (F.life <= 0) { g.scene.remove(F.m); this.flares.splice(i, 1); }
+    }
+    this.updateEnemyMissiles(dt);
     if (ctrl && input.pressed('KeyQ') && this.cd.rockets <= 0) {
       this.cd.rockets = this.CD.rockets;
       const cands = this.targets.filter((t) => t.alive && t.p.distanceTo(this.pos) < 1400 && t.p.clone().sub(this.pos).normalize().dot(fwd) > 0.7)
@@ -708,6 +733,7 @@ export class SpaceLevel {
     for (const L of this.lancers) this.updateLancer(L, dt);
     for (const W of this.wrens) this.updateWren(W, dt);
     this.updateChunks(dt);
+    navBlink(this.t);
     // battle damage: smoke from a hurt engine, then fire
     if (!this.dead && this.hull < 60 && this.nozzles.length) {
       const nz = this.nozzles[Math.floor(this.t * 3) % this.nozzles.length].clone().applyQuaternion(this.quat).add(this.pos);
@@ -766,6 +792,48 @@ export class SpaceLevel {
     this.sun.position.copy(this.pos).addScaledVector(this.sky.material.uniforms.uSun.value, 800);
     this.updateMarks();
   }
+  // Lancer missiles: slower to turn than the Kestrel, faster in a straight line. Flares or a barrel roll beat them.
+  launchEnemyMissile(L) {
+    const g = this.g;
+    const from = new THREE.Vector3(0, -1.2, 4).applyQuaternion(L.q).add(L.p);
+    const m = new THREE.Group();
+    m.add(new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 2.8, 10).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x2a2a2c, metalness: 0.7, roughness: 0.45 })));
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.8, 10).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8a1a10, roughness: 0.5 })); tip.position.z = 1.8; m.add(tip);
+    m.position.copy(from); g.scene.add(m);
+    this.enemyMissiles.push({ p: from, v: L.vel.clone().add(new THREE.Vector3(0, 0, 60).applyQuaternion(L.q)), tg: 'player', life: 9, m, t: 0 });
+    g.audio.rocket?.();
+    g.hud.feed?.('MISSILE INBOUND — X for flares', 'warn');
+  }
+  updateEnemyMissiles(dt) {
+    const g = this.g;
+    const warn = this.enemyMissiles.some((M) => M.tg === 'player' && M.p.distanceTo(this.pos) < 900);
+    document.body.classList.toggle('missile-lock', warn && !this.dead);
+    if (warn && (this.beepT = (this.beepT ?? 0) - dt) <= 0) { this.beepT = 0.35; g.audio.beep?.(1200, 0.06) ?? g.audio.whoosh?.(0.05, 1500, 1500, 0.08); }
+    for (let i = this.enemyMissiles.length - 1; i >= 0; i--) {
+      const M = this.enemyMissiles[i];
+      M.t += dt; M.life -= dt;
+      const tp = M.tg === 'player' ? this.pos : M.tg?.life > 0 ? M.tg.p : null;
+      const speed = Math.min(240, 150 + M.t * 40);
+      if (tp && M.t > 0.4) {
+        const want = tp.clone().sub(M.p).normalize();
+        const cur = M.v.clone().normalize();
+        const ang = Math.acos(THREE.MathUtils.clamp(cur.dot(want), -1, 1));
+        if (ang > 1e-4) cur.applyAxisAngle(cur.clone().cross(want).normalize(), Math.min(ang, dt * 1.25));
+        M.v.copy(cur.multiplyScalar(speed));
+      }
+      M.p.addScaledVector(M.v, dt); M.m.position.copy(M.p); M.m.lookAt(M.p.clone().add(M.v));
+      g.fx.spawn(false, M.p, V(), 2.2, 1.4, [0.62, 0.6, 0.58], { size1: 5, a: 0.55, drag: 1 });
+      g.fx.spawn(true, M.p, V(), 0.1, 1.8, [5, 1.2, 0.4]);
+      let boom = M.life <= 0;
+      if (M.tg === 'player' && !this.dead && M.p.distanceTo(this.pos) < 7) {
+        if (this.rollT > 0) { M.tg = null; g.hud.feed?.('EVADED', 'dodge'); }
+        else { this.damage(24, M.p); boom = true; }
+      }
+      if (M.tg && M.tg !== 'player' && M.tg.p && M.p.distanceTo(M.tg.p) < 6) boom = true;
+      // player cannons can shoot missiles down
+      if (boom) { g.fx.explosion(M.p, 1.3); g.scene.remove(M.m); this.enemyMissiles.splice(i, 1); }
+    }
+  }
   updateLancer(L, dt) {
     const g = this.g;
     if (!L.alive) {
@@ -810,6 +878,12 @@ export class SpaceLevel {
     L.vel = new THREE.Vector3(0, 0, 1).applyQuaternion(L.q).multiplyScalar(L.speed);
     L.p.addScaledVector(L.vel, dt);
     L.obj.position.copy(L.p); L.obj.quaternion.copy(L.q);
+    // a missile now and then, from behind or head-on, never more than two in the air
+    L.misT = (L.misT ?? 6 + Math.random() * 14) - dt;
+    if (L.misT <= 0 && !L.prey && !this.dead && d < 700 && d > 150 && fwd.dot(to.clone().normalize()) > 0.8 && this.enemyMissiles.length < 2 && this.t > 12) {
+      L.misT = 14 + Math.random() * 12;
+      this.launchEnemyMissile(L);
+    }
     // fire when lined up
     L.fireT -= dt;
     const aimc = fwd.dot(to.clone().normalize());
@@ -906,6 +980,7 @@ export async function orbitScript(D) {
   await D.wait(1.5);
   D.say([['kael', 'Hold on, Pip. I am coming.'], ['kreel', 'Turn back, Ironclad. You cannot save what was never yours.']]);
   D.prompt('<b>Mouse</b> steer &nbsp; <b>A/D</b> roll &nbsp; <b>W/S</b> throttle &nbsp; <b>Shift</b> boost &nbsp; <b>Click</b> cannons &nbsp; <b>Q</b> missiles', 9);
+  setTimeout(() => D.prompt('<b>Double-tap A/D</b> barrel roll &nbsp; <b>X</b> flares beat Lancer missiles', 7), 9500);
   const w1 = S.spawnLancers(5, new THREE.Vector3(0, 40, 900), 400);
   D.objective('Break through the Lancer screen', true);
   await D.until(() => w1.filter((l) => l.alive).length <= 1 || S.pos.z > 1600);
