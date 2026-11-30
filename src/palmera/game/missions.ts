@@ -1,4 +1,5 @@
 // Three short original story jobs with map markers and cash rewards.
+import { PursuitAI } from './police';
 import * as THREE from 'three';
 import { Vehicle } from '../entities/vehicle';
 import { BEACH, groundAt } from '../world/map';
@@ -43,6 +44,29 @@ interface ActiveMission {
   update(dt: number): Status;
   failReason?: string;
   cleanup(): void;
+}
+
+/** hotel security on your tail: the police chase, minus the siren, and it always knows where you
+ *  are (no wanted level for it to read) */
+class SecurityAI extends PursuitAI {
+  constructor(private g: Game) {
+    super(g);
+  }
+  drive(v: Vehicle, dt: number) {
+    // on foot, they wait in the car (the police version would put officers out)
+    if (!this.g.player.vehicle) {
+      v.input.thr = 0;
+      v.input.hand = true;
+      return;
+    }
+    v.occupants = Math.max(v.occupants, 2);
+    const W = this.g.wanted as unknown as { unseen: number; lastKnown: THREE.Vector3 };
+    const u = W.unseen;
+    W.unseen = 0;
+    super.drive(v, dt);
+    W.unseen = u;
+    v.siren = false;
+  }
 }
 
 const WALL = 0.75;
@@ -367,9 +391,14 @@ export const MISSIONS: MissionDef[] = [
       truck.missionTag = 'cargo';
       game.addVehicle(truck);
       const dest = { x: 667, z: 300 };
+      const front = { x: dest.x, z: dest.z };
       const mk = new Marker(game.scene, 0x7dff9a, 4.5, 4).at(dest.x, dest.z);
       let time = 115;
       let started = false;
+      let twist = false;
+      let sec: Vehicle | null = null;
+      let caught = 0;
+      let hailed = false;
       const a: ActiveMission = {
         objective: 'Get in the cooler pickup',
         timer: null,
@@ -392,8 +421,42 @@ export const MISSIONS: MissionDef[] = [
           }
           time -= dt;
           a.timer = time;
-          a.objective = p.vehicle === truck ? `Deliver to the Coral Crown Hotel · cargo ${cond}%` : 'Get back in the pickup';
-          a.blips = [{ x: dest.x, z: dest.z, color: '#7dff9a', label: 'Hotel', kind: 'dest' }];
+          // the twist, a little past halfway: Gage's security is checking deliveries at the front, so
+          // it's the service entrance - and a black SUV comes out of the drive to have a look at you
+          if (!twist && Math.hypot(truck.pos.x - dest.x, truck.pos.z - dest.z) < 190) {
+            twist = true;
+            // round the far side of the hotel from the way you're coming in
+            const ex = dest.x - truck.pos.x, ez = dest.z - truck.pos.z, el = Math.hypot(ex, ez) || 1;
+            const n = game.map.nearestNode(dest.x + (ex / el) * 70, dest.z + (ez / el) * 70);
+            dest.x = n.x;
+            dest.z = n.z;
+            mk.at(dest.x, dest.z);
+            const f = game.map.nearestNode(front.x, front.z);
+            sec = new Vehicle('suv', 0x111214);
+            sec.place(f.x, f.z, Math.atan2(truck.pos.x - f.x, truck.pos.z - f.z));
+            sec.persistent = true;
+            sec.driver = 'npc';
+            sec.ai = new SecurityAI(game);
+            game.addVehicle(sec);
+            game.hud.subtitle('LOU: Change of plan. Gage has security checking every delivery at the front. Go round to the service entrance.', 5.5);
+            setTimeout(() => game.hud.subtitle('LOU: That black SUV is them. Do not let them look in the cooler. They will find the microphone. And my good knife.', 5.5), 6000);
+          }
+          if (sec) {
+            const close = !sec.wrecked && Math.hypot(sec.pos.x - truck.pos.x, sec.pos.z - truck.pos.z) < 7.5;
+            caught = close ? caught + dt : Math.max(0, caught - dt * 0.5);
+            if (close && !hailed) {
+              hailed = true;
+              game.hud.subtitle('SECURITY: Pull over, sir or madam. We just want to see the crab.', 4);
+            }
+            if (caught > 5) {
+              a.failReason = 'Security looked in the cooler';
+              return 'failed';
+            }
+          }
+          a.objective =
+            p.vehicle !== truck ? 'Get back in the pickup' : sec ? `Shake hotel security · service entrance · cargo ${cond}%` : `Deliver to the Coral Crown Hotel · cargo ${cond}%`;
+          a.blips = [{ x: dest.x, z: dest.z, color: '#7dff9a', label: twist ? 'Service' : 'Hotel', kind: 'dest' }];
+          if (sec && !sec.wrecked) a.blips.push({ x: sec.pos.x, z: sec.pos.z, color: '#ff4d4d', label: '', kind: 'car' });
           if (p.vehicle !== truck) a.blips.push({ x: truck.pos.x, z: truck.pos.z, color: '#4dd2ff', label: 'Pickup', kind: 'car' });
           if (p.vehicle === truck && near(truck.pos, dest.x, dest.z, 6.5) && truck.speed < 4) return 'passed';
           if (time <= 0) {
@@ -406,6 +469,10 @@ export const MISSIONS: MissionDef[] = [
           mk.dispose(game.scene);
           truck.persistent = false;
           truck.missionTag = '';
+          if (sec) {
+            sec.persistent = false;
+            if (sec.ai instanceof SecurityAI) sec.ai = null;
+          }
         },
       };
       return a;
