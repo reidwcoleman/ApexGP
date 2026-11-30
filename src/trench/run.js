@@ -10,19 +10,29 @@ const BRIDGES = [[700, -30], [1200, -14], [1700, -34], [2150, -22], [2600, -12],
 
 export const RUN = { id: 'run', mode: 'space', env: 'station', chapter: 'Mission I — The Run', exposure: 1.0, playerModel: 'wren', camOff: [3.4, -15, 0.6], buildEnv };
 
-function panelTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 512;
-  const x = c.getContext('2d');
-  x.fillStyle = '#5a5e63'; x.fillRect(0, 0, 512, 512);
+// far plating: the same language as the baked tiles (grey panels, warning plates, window lights), drawn once
+function panelTextures() {
+  const N = 1024, c = document.createElement('canvas'), e = document.createElement('canvas');
+  c.width = c.height = e.width = e.height = N;
+  const x = c.getContext('2d'), y = e.getContext('2d');
+  x.fillStyle = '#4a4d52'; x.fillRect(0, 0, N, N);
+  y.fillStyle = '#000'; y.fillRect(0, 0, N, N);
   let s = 7; const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 260; i++) {
-    const w = 16 + r() * 90, h = 12 + r() * 60, px = r() * 512, py = r() * 512, v = 70 + r() * 40;
-    x.fillStyle = `rgb(${v},${v + 2},${v + 5})`; x.fillRect(px, py, w, h);
-    x.strokeStyle = 'rgba(0,0,0,.55)'; x.lineWidth = 2; x.strokeRect(px, py, w, h);
+  for (let i = 0; i < 1400; i++) {
+    const w = 10 + r() * 70, h = 8 + r() * 46, px = r() * N, py = r() * N;
+    const v = 90 + r() * 80;
+    x.fillStyle = r() < 0.025 ? '#8a7020' : `rgb(${v},${v + 3},${v + 7})`; x.fillRect(px, py, w, h);
+    x.strokeStyle = 'rgba(0,0,0,.6)'; x.lineWidth = 1.5; x.strokeRect(px, py, w, h);
+    if (r() < 0.12) { x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(px + w * 0.6, py, w * 0.4, h); }
   }
-  for (let i = 0; i < 40; i++) { x.fillStyle = r() < 0.5 ? 'rgba(255,220,170,.9)' : 'rgba(255,60,30,.9)'; x.fillRect(r() * 512, r() * 512, 3, 3); }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
+  for (let i = 0; i < 420; i++) {
+    const px = r() * N, py = r() * N, w = r() < 0.7 ? 6 + r() * 16 : 2, h = 2;
+    const red = r() < 0.12;
+    y.fillStyle = red ? '#ff3a1c' : '#ffe2b0'; y.fillRect(px, py, w, h);
+    x.fillStyle = red ? '#ff6040' : '#fff0d0'; x.fillRect(px, py, w, h);
+  }
+  const mk = (cv) => { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  return [mk(c), mk(e)];
 }
 
 function buildEnv(S) {
@@ -39,11 +49,19 @@ function buildEnv(S) {
   R.seg = [0, 1, 2].map((i) => inst(mesh('Segment' + i), 16));
   // surface plating
   R.tile = inst(mesh('Tile'), 48);
-  const far = new THREE.MeshStandardMaterial({ map: panelTexture(), roughness: 0.7, metalness: 0.2, color: 0xc4c9cf });
-  far.map.repeat.set(60, 60);
+  const [pm, pe] = panelTextures();
+  const far = new THREE.MeshStandardMaterial({ map: pm, emissiveMap: pe, emissive: 0xffffff, emissiveIntensity: 2.2, roughness: 0.8, metalness: 0.15, color: 0xffffff });
+  pm.repeat.set(60, 60); pe.repeat.set(60, 60);
   for (const sx of [-1, 1]) {
     const pl = new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000), far);
     pl.rotation.x = -Math.PI / 2; pl.position.set(sx * (6000 + TW + 2), -1.2, LEN / 2); pl.receiveShadow = true; scene.add(pl);
+  }
+  // the strip ahead of the trench mouth and past the bulkhead is solid platform too
+  for (const [z0, z1] of [[-6000, -6], [LEN + 6, LEN + 6000]]) {
+    const st = new THREE.Mesh(new THREE.PlaneGeometry(2 * TW + 8, z1 - z0), far.clone());
+    st.material.map = pm.clone(); st.material.emissiveMap = pe.clone();
+    for (const t of [st.material.map, st.material.emissiveMap]) { t.repeat.set(0.3, (z1 - z0) / 200); t.needsUpdate = true; }
+    st.rotation.x = -Math.PI / 2; st.position.set(0, -1.2, (z0 + z1) / 2); st.receiveShadow = true; scene.add(st);
   }
   // trench ends: the bulkhead and vent at the far end, a plain wall where it starts
   const port = mesh('Port').clone(); port.position.set(0, 0, LEN); scene.add(port);

@@ -153,8 +153,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #space-ui .sm.hangar { border-color: var(--teal); color: var(--teal); }
 #space-ui .sm.aim { box-shadow: 0 0 10px rgba(255,255,255,.6); }
 body.space-mode #ab-pulse, body.space-mode #ab-charge, body.space-mode #ab-whip, body.space-mode #ab-strafe, body.space-mode #vitals .bar.fuel span { display: none; }
-body.space-mode #ab-rockets .lbl { font-size: 0; }
-body.space-mode #ab-rockets .lbl::after { content: 'Torpedoes'; font-size: 12px; }
+
+
 body.space-mode #vitals .who::after { content: ' — SABRE'; }
 
 /* kill feed: combos, headshots, dodges */
