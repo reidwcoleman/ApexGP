@@ -30,6 +30,9 @@ interface MissionDef {
   act?: string;
   /** what the contact says when the job falls apart */
   failLine?: string;
+  /** chatter on the way: the contact on the phone (or whoever's in the car), a line every half
+   *  minute or so while the job runs, so the long drives aren't silent */
+  banter?: string[];
   create(game: Game, m: Missions): ActiveMission;
 }
 
@@ -160,6 +163,7 @@ export const MISSIONS: MissionDef[] = [
   {
     id: 0,
     title: 'Bayline Exit',
+    banter: ['MARISOL: Mama asked if you found work. I said catering. Do not make me a liar, cousin.', 'MARISOL: Rule one of catering: never look at the food. Rule two: never look at the police.', 'MARISOL: Harlan Gage owns that bank. He also owns the bench outside it. He charges the pigeons rent.', 'MARISOL: If anyone asks, you are my cousin from Ocala. You are my cousin from Ocala, so this is easy.'],
     failLine: 'MARISOL: The crew took the bus home. The bus. With the bag. Again, cousin.',
     contact: 'Marisol Vey',
     start: { x: 170, z: 70 },
@@ -250,6 +254,7 @@ export const MISSIONS: MissionDef[] = [
   {
     id: 1,
     title: 'Loose Lips',
+    banter: ['RAY: Fun fact: yellow cars are forty percent more likely to end up in a claim. I made that up, but it feels true.', 'RAY: Dutch has three ex-wives and four boats. The boats are on better terms with him.', 'RAY: In insurance we called this a sudden and accidental loss. In my new career we call it Tuesday.', 'RAY: Harlan once sued a hurricane. And won. It paid him in roof tiles.'],
     failLine: 'RAY: Dutch made his meeting. I will file it under acts of God. You are the God in this case.',
     contact: 'Ray Ortega',
     start: { x: 90, z: -250 },
@@ -340,6 +345,7 @@ export const MISSIONS: MissionDef[] = [
   {
     id: 2,
     title: 'Cold Chain',
+    banter: ['LOU: You hear that knocking back there? That is the crab. They know.', 'LOU: My first boat was called the Tax Shelter. My accountant made me rename it.', 'LOU: Gage tips in exposure. Last year he paid the band in a signed photograph of himself.', 'LOU: Mind the joints on the causeway. Every bump, a claw. Every claw, eleven dollars.'],
     failLine: 'LOU: That crab cost more than this truck. Which, by the way, is now also your problem.',
     contact: 'Captain Lou Abernathy',
     start: { x: 330, z: 230 },
@@ -408,6 +414,7 @@ export const MISSIONS: MissionDef[] = [
   {
     id: 3,
     title: 'Paper Route',
+    banter: ['NINA: If anyone asks, you are a process server. Nobody asks process servers anything. Nobody likes them.', 'NINA: Harlan’s lawyers bill in fifteen-minute increments. One of them billed him for a sneeze.', 'NINA: My boss thinks I am at the dentist. In a sense, I am pulling teeth.', 'NINA: A notary stamp weighs more than that bike’s brakes. Brake early.'],
     failLine: 'NINA: The judge went to lunch. Judges’ lunches are geological. Again, please.',
     contact: 'Nina Calloway',
     start: { x: -232, z: 68 },
@@ -484,6 +491,7 @@ export const MISSIONS: MissionDef[] = [
   {
     id: 4,
     title: 'Long Lens',
+    banter: ['TEO: He is eating a sandwich at the wheel. Amateur. Professionals eat in the car with the engine off, quietly crying.', 'TEO: Oh, a roseate spoonbill on that wire. Ignore it. Do not ignore it. Ignore him. No, follow him.', 'TEO: He drives at exactly the speed limit. That is how you know he is guilty.', 'TEO: Too close and he sees you. Too far and I explain to my client why I need more money.'],
     failLine: 'TEO: He saw you. Herons, not seagulls. We talked about this.',
     contact: 'Teo Brandt',
     start: { x: 248, z: -412 },
@@ -570,6 +578,7 @@ export const MISSIONS: MissionDef[] = [
   {
     id: 5,
     title: 'Gilded',
+    banter: ['CELESTE: Gold paint. On a car. In Florida. He bakes it in the sun like a croissant.', 'CELESTE: Once we have the key, I will sell Harlan his own car back. At a markup. Art is about context.', 'CELESTE: The seats are ostrich. The ostrich, I am told, was also very rich.', 'CELESTE: If they shoot at it, darling, swerve. That paint is nine coats deep.'],
     failLine: 'CELESTE: Darling, that was not discreet. That was a parade.',
     contact: 'Celeste Marchetti',
     start: { x: 168, z: 148 },
@@ -633,6 +642,7 @@ export const MISSIONS: MissionDef[] = [
   {
     id: 6,
     title: 'High Water',
+    banter: ['MARISOL: Mama thinks you work in aviation now. She is telling the whole church.', 'MARISOL: Harlan’s roof has a helipad, a pool and a statue of Harlan. The statue has a smaller helipad.', 'MARISOL: Do not look down. Or do. I cannot see you. I am not your mother.', 'MARISOL: If the alarm goes, everybody comes, including the news. Do not wave. Fine, one wave.'],
     failLine: 'MARISOL: Harlan’s security has your photo now. It is not even a good one.',
     contact: 'Marisol Vey',
     start: { x: BEACH.x0 + 12, z: -196 },
@@ -745,6 +755,7 @@ class SmugglerAI implements CarAI {
 const sawgrass: MissionDef = {
   id: 7,
   title: 'Sawgrass',
+    banter: ['DELL: Gerald is the big one. Gerald’s cousin Darlene is bigger. Do not meet Darlene.', 'DELL: The toll is twenty dollars or one good story. Harlan’s boy gave me neither.', 'DELL: Out here the mosquitoes vote, and they vote for me.', 'DELL: Watch the sawgrass. It has that name for reasons.'],
     failLine: 'DELL: He got by. Gerald is very disappointed in you.',
   contact: 'Dell Aucoin',
   start: { x: -474, z: 80 },
@@ -864,6 +875,9 @@ export class Missions {
   /** the job that just failed, and how long the offer to run it again stands */
   private retryId = -1;
   private retryT = 0;
+  /** the running job's chatter: which line is next, and the wait before it */
+  private banterI = 0;
+  private banterT = 0;
 
   constructor(private game: Game) {
     for (const d of MISSIONS) {
@@ -922,6 +936,8 @@ export class Missions {
     g.audio.cue('start');
     this.introQueue = [...d.intro];
     this.introT = 0;
+    this.banterI = 0;
+    this.banterT = 16;
     this.active = d.create(g, this);
   }
 
@@ -984,6 +1000,15 @@ export class Missions {
       if (this.introT <= 0) {
         g.hud.subtitle(this.introQueue.shift()!, 5);
         this.introT = 5;
+      }
+    }
+    if (this.active && this.activeDef?.banter && !this.introQueue.length) {
+      // a line every ~25 s once the briefing's done, never over a line the job itself is saying
+      this.banterT -= dt;
+      const b = this.activeDef.banter;
+      if (this.banterT <= 0 && this.banterI < b.length && !g.hud.subtitleBusy) {
+        g.hud.subtitle(b[this.banterI++], 5.5);
+        this.banterT = 22 + Math.random() * 8;
       }
     }
     if (this.active) {

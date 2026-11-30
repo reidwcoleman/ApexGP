@@ -144,6 +144,11 @@ export class Hud {
     setTimeout(() => t.remove(), 3200);
   }
 
+  /** a line is on screen (so idle chatter waits its turn) */
+  get subtitleBusy(): boolean {
+    return this.subT > 0.2;
+  }
+
   subtitle(text: string, secs = 4.5) {
     const s = this.q('#subtitle');
     s.textContent = text;
