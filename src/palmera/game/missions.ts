@@ -28,6 +28,8 @@ interface MissionDef {
   outro?: string[];
   /** the act this job opens, shown on its title card */
   act?: string;
+  /** what the contact says when the job falls apart */
+  failLine?: string;
   create(game: Game, m: Missions): ActiveMission;
 }
 
@@ -158,6 +160,7 @@ export const MISSIONS: MissionDef[] = [
   {
     id: 0,
     title: 'Bayline Exit',
+    failLine: 'MARISOL: The crew took the bus home. The bus. With the bag. Again, cousin.',
     contact: 'Marisol Vey',
     start: { x: 170, z: 70 },
     reward: 2500,
@@ -247,6 +250,7 @@ export const MISSIONS: MissionDef[] = [
   {
     id: 1,
     title: 'Loose Lips',
+    failLine: 'RAY: Dutch made his meeting. I will file it under acts of God. You are the God in this case.',
     contact: 'Ray Ortega',
     start: { x: 90, z: -250 },
     reward: 3000,
@@ -336,6 +340,7 @@ export const MISSIONS: MissionDef[] = [
   {
     id: 2,
     title: 'Cold Chain',
+    failLine: 'LOU: That crab cost more than this truck. Which, by the way, is now also your problem.',
     contact: 'Captain Lou Abernathy',
     start: { x: 330, z: 230 },
     reward: 4000,
@@ -403,6 +408,7 @@ export const MISSIONS: MissionDef[] = [
   {
     id: 3,
     title: 'Paper Route',
+    failLine: 'NINA: The judge went to lunch. Judges’ lunches are geological. Again, please.',
     contact: 'Nina Calloway',
     start: { x: -232, z: 68 },
     reward: 2200,
@@ -478,6 +484,7 @@ export const MISSIONS: MissionDef[] = [
   {
     id: 4,
     title: 'Long Lens',
+    failLine: 'TEO: He saw you. Herons, not seagulls. We talked about this.',
     contact: 'Teo Brandt',
     start: { x: 248, z: -412 },
     reward: 3500,
@@ -563,6 +570,7 @@ export const MISSIONS: MissionDef[] = [
   {
     id: 5,
     title: 'Gilded',
+    failLine: 'CELESTE: Darling, that was not discreet. That was a parade.',
     contact: 'Celeste Marchetti',
     start: { x: 168, z: 148 },
     reward: 5000,
@@ -625,6 +633,7 @@ export const MISSIONS: MissionDef[] = [
   {
     id: 6,
     title: 'High Water',
+    failLine: 'MARISOL: Harlan’s security has your photo now. It is not even a good one.',
     contact: 'Marisol Vey',
     start: { x: BEACH.x0 + 12, z: -196 },
     reward: 8000,
@@ -736,6 +745,7 @@ class SmugglerAI implements CarAI {
 const sawgrass: MissionDef = {
   id: 7,
   title: 'Sawgrass',
+    failLine: 'DELL: He got by. Gerald is very disappointed in you.',
   contact: 'Dell Aucoin',
   start: { x: -474, z: 80 },
   reward: 4500,
@@ -851,6 +861,9 @@ export class Missions {
   cooldown = 0;
   private introQueue: string[] = [];
   private introT = 0;
+  /** the job that just failed, and how long the offer to run it again stands */
+  private retryId = -1;
+  private retryT = 0;
 
   constructor(private game: Game) {
     for (const d of MISSIONS) {
@@ -912,6 +925,18 @@ export class Missions {
     this.active = d.create(g, this);
   }
 
+  /** back to the job's start, heat cleared, straight into it again (the intro is skipped: you've heard it) */
+  retry(d: MissionDef) {
+    const g = this.game;
+    if (g.player.vehicle) g.exitVehicle();
+    g.wanted.clear();
+    g.teleport(d.start.x, d.start.z);
+    this.cooldown = 0;
+    this.start(d.id);
+    this.introQueue = [];
+    g.hud.subtitle(`${d.contact.split(' ')[0].toUpperCase()}: From the top. Quietly this time.`, 3.5);
+  }
+
   cancel(reason: string) {
     if (!this.active || !this.activeDef) return;
     this.finish('failed', reason);
@@ -939,6 +964,14 @@ export class Missions {
     } else {
       g.hud.bigMessage('JOB FAILED', reason, '#ff5a5a');
       g.audio.cue('fail');
+      // the contact's verdict, then the offer to go again from the top (a failed job left you
+      // wherever it fell apart, to drive back to the marker and sit through the intro again)
+      if (d.failLine) {
+        this.introQueue = [d.failLine];
+        this.introT = 2.6;
+      }
+      this.retryId = d.id;
+      this.retryT = 14;
     }
     this.showNext();
   }
@@ -957,6 +990,18 @@ export class Missions {
       const st = this.active.update(dt);
       if (st !== 'running') this.finish(st, this.active.failReason);
       return;
+    }
+    if (this.retryT > 0) {
+      this.retryT -= dt;
+      const d = MISSIONS[this.retryId];
+      if (d && !g.player.dead) {
+        g.hud.prompt(`<kbd>Y</kbd> Retry ${d.title}`);
+        if (g.input.hit('KeyY')) {
+          this.retryT = 0;
+          this.retry(d);
+          return;
+        }
+      }
     }
     if (this.cooldown > 0) {
       this.cooldown -= dt;
