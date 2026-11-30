@@ -125,6 +125,7 @@ export async function runSelfTest(game: Game): Promise<SelfTestResult> {
   game.loadout.clip.pistol = 12;
   game.loadout.reserve.pistol = 24;
   game.weapons.select('pistol');
+  game.loadout.cooldown = 0;
   await waitGame(game, 0.1);
   inp.press('Mouse0');
   await waitGame(game, 0.3);
