@@ -270,7 +270,7 @@ export class EnemyBike extends Hover {
     this.vel.lerp(fwd.multiplyScalar(this.speed), Math.min(1, dt * 3));
     this.pos.addScaledVector(this.vel, dt);
     this.scrape = 0;
-    if (this.walls(dt) && this.scrape > 0.7) this.damage(30, this.pos.clone().setY(this.pos.y + 0.7));
+    if (this.walls(dt) && this.scrape > 0.85) this.damage(18, this.pos.clone().setY(this.pos.y + 0.7));
     this.lean += ((-dy * 0.6) - this.lean) * Math.min(1, dt * 4);
     this.place(dt);
     this.dust(this.speed);

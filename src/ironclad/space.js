@@ -282,7 +282,7 @@ export class SpaceLevel {
         void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.5);
           vec2 hx = vec2(atan(vP.z, vP.x) * 18.0, vP.y * 30.0); float hex = smoothstep(0.42, 0.5, abs(fract(hx.x + floor(hx.y) * 0.5) - 0.5) + abs(fract(hx.y) - 0.5) * 0.6);
           float ring = exp(-pow((distance(normalize(vP), normalize(uHit)) - uHitT * 0.8) * 8.0, 2.0)) * exp(-uHitT * 2.0);
-          float a = (f * 0.35 + hex * f * 0.25 + ring * 1.2) * uA;
+          float a = (f * 0.3 + hex * f * f * 0.12 + ring * 1.2) * uA;
           gl_FragColor = vec4(vec3(0.35, 0.75, 1.0) * a * 1.6, a); }`,
     })));
     sh.position.copy(req.localToWorld(bl(0, -2, 1.5)));
