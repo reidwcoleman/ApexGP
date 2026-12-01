@@ -1,6 +1,21 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { shared } from '../render/kitMaterial';
+import { CSM } from 'three/examples/jsm/csm/CSM.js';
+
+// three's own lighting preamble, saved before the CSM addon swaps the chunk for its older copy
+const LIGHTS_BEGIN = THREE.ShaderChunk.lights_fragment_begin;
+/**
+ * the CSM addon's chunk predates the DFG lookup (material.dfg) and multi-scatter terms, which
+ * zeroes every environment reflection: keep three's preamble and only take the addon's light loops
+ */
+function patchCsmChunk() {
+  const csm = THREE.ShaderChunk.lights_fragment_begin;
+  const key = 'IncidentLight directLight;';
+  const a = LIGHTS_BEGIN.indexOf(key), b = csm.indexOf(key);
+  if (a < 0 || b < 0 || csm === LIGHTS_BEGIN) return;
+  (THREE.ShaderChunk as Record<string, string>).lights_fragment_begin = LIGHTS_BEGIN.slice(0, a) + csm.slice(b);
+}
 
 /**
  * Time of day from four photographed skies (Poly Haven CC0): a background dome that
@@ -28,8 +43,8 @@ interface Preset {
 }
 
 const PRESETS: Preset[] = [
-  { name: 'day', file: 'kloofendal_48d_partly_cloudy_puresky.hdr', hour: 12.5, sun: new THREE.Color(1.0, 0.96, 0.9), sunI: 3.4, hemi: 0.35, env: 0.95, exposure: 1.0, fog: new THREE.Color(0.66, 0.74, 0.84), fogD: 0.00055, night: 0, bg: 1.0 },
-  { name: 'golden', file: 'qwantani_late_afternoon_puresky.hdr', hour: 17.0, sun: new THREE.Color(1.0, 0.8, 0.58), sunI: 3.0, hemi: 0.3, env: 1.0, exposure: 1.05, fog: new THREE.Color(0.82, 0.72, 0.6), fogD: 0.0006, night: 0.05, bg: 1.0 },
+  { name: 'day', file: 'kloofendal_48d_partly_cloudy_puresky.hdr', hour: 12.5, sun: new THREE.Color(1.0, 0.95, 0.86), sunI: 4.4, hemi: 0.1, env: 0.85, exposure: 0.8, fog: new THREE.Color(0.62, 0.71, 0.82), fogD: 0.00042, night: 0, bg: 1.0 },
+  { name: 'golden', file: 'qwantani_late_afternoon_puresky.hdr', hour: 17.0, sun: new THREE.Color(1.0, 0.76, 0.5), sunI: 4.2, hemi: 0.08, env: 0.82, exposure: 0.84, fog: new THREE.Color(0.8, 0.68, 0.55), fogD: 0.00048, night: 0.05, bg: 1.0 },
   { name: 'dusk', file: 'qwantani_dusk_2_puresky.hdr', hour: 19.2, sun: new THREE.Color(1.0, 0.55, 0.35), sunI: 0.9, hemi: 0.12, env: 0.55, exposure: 1.15, fog: new THREE.Color(0.32, 0.24, 0.3), fogD: 0.0007, night: 0.7, bg: 0.8 },
   { name: 'night', file: 'qwantani_moonrise_puresky.hdr', hour: 23.0, sun: new THREE.Color(0.5, 0.62, 1.0), sunI: 0.22, hemi: 0.04, env: 0.12, exposure: 1.0, fog: new THREE.Color(0.025, 0.03, 0.055), fogD: 0.0009, night: 1, bg: 0.35 },
 ];
@@ -63,7 +78,8 @@ uniform vec3 uFog;
 varying vec3 vDir;
 vec2 equi(vec3 d, float rot) {
   float a = atan(d.z, d.x) + rot;
-  return vec2(a * 0.15915494 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5);
+  // wrap: the rotation pushes u past 1, and a clamped photo smears its edge into a seam
+  return vec2(fract(a * 0.15915494 + 0.5), asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5);
 }
 void main() {
   vec3 d = normalize(vDir);
@@ -89,6 +105,10 @@ export class Sky {
   readonly dome: THREE.Mesh;
   private textures: THREE.DataTexture[] = [];
   private envs: THREE.Texture[] = [];
+  /** sky-only environments (for the water, which mirrors the sky, not the street) */
+  private skyEnvs: THREE.Texture[] = [];
+  /** materials that take the sky-only environment */
+  readonly skyMirrors: { mat: THREE.MeshStandardMaterial; k: number }[] = [];
   private sunDirs: THREE.Vector3[] = [];
   private envIndex = -1;
   readonly uniforms = {
@@ -108,9 +128,14 @@ export class Sky {
   night = 0;
   readonly sunDir = new THREE.Vector3(0.4, 0.8, 0.3);
 
-  constructor(private scene: THREE.Scene, private renderer: THREE.WebGLRenderer) {
+  /** cascaded sun shadows: crisp near the camera, still there across the street and the block */
+  csm: CSM | null = null;
+  private csmMats = new WeakSet<THREE.Material>();
+  private csmScanT = 0;
+
+  constructor(private scene: THREE.Scene, private renderer: THREE.WebGLRenderer, camera?: THREE.PerspectiveCamera) {
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
-    this.sun.castShadow = true;
+    this.sun.castShadow = !camera;
     const sh = this.sun.shadow;
     sh.mapSize.set(4096, 4096);
     const S = 110;
@@ -122,7 +147,26 @@ export class Sky {
     sh.camera.far = 900;
     sh.bias = -0.00025;
     sh.normalBias = 0.04;
-    scene.add(this.sun, this.sun.target);
+    if (camera) {
+      this.csm = new CSM({
+        camera,
+        parent: scene,
+        cascades: 3,
+        maxFar: 700,
+        mode: 'practical',
+        shadowMapSize: 2048,
+        lightDirection: new THREE.Vector3(-0.4, -0.8, -0.3).normalize(),
+        lightIntensity: 3,
+        lightNear: 1,
+        lightFar: 1400,
+        lightMargin: 220,
+        shadowBias: -0.00012,
+      });
+      this.csm.fade = true;
+      patchCsmChunk();
+      // far cascades have metre-sized texels: push their lookups off the surface further
+      this.csm.lights.forEach((l, i) => (l.shadow.normalBias = [0.04, 0.12, 0.35][i] ?? 0.35));
+    } else scene.add(this.sun, this.sun.target);
     this.hemi = new THREE.HemisphereLight(0xbfd4ff, 0x6b5a48, 0.3);
     scene.add(this.hemi);
     this.dome = new THREE.Mesh(
@@ -148,7 +192,11 @@ export class Sky {
       t.generateMipmaps = false;
       this.textures.push(t);
       this.sunDirs.push(findSun(t));
-      this.envs.push(pm.fromEquirectangular(t).texture);
+      const sd = this.sunDirs[this.sunDirs.length - 1];
+      // the game's sun on the pavement, in the environment's units
+      const sunE = (p.sunI * Math.max(0.15, sd.y)) / Math.max(p.env, 0.05);
+      this.envs.push(pm.fromEquirectangular(withGround(t, sunE, p.sun)).texture);
+      this.skyEnvs.push(pm.fromEquirectangular(t).texture);
       done++;
       onProgress?.(done / PRESETS.length);
     }
@@ -196,6 +244,24 @@ export class Sky {
     (this.scene.fog as THREE.FogExp2).density = A.fogD + (B.fogD - A.fogD) * t;
     this.sun.color.copy(A.sun).lerp(B.sun, t);
     this.sun.intensity = A.sunI + (B.sunI - A.sunI) * t;
+    if (this.csm) {
+      this.csm.lightDirection.copy(this.sunDir).negate();
+      for (const l of this.csm.lights) {
+        l.color.copy(this.sun.color);
+        l.intensity = this.sun.intensity;
+      }
+      this.csm.update();
+      // every material in the scene takes the cascades (people and cars arrive later)
+      this.csmScanT -= dt;
+      if (this.csmScanT <= 0) {
+        this.csmScanT = 0.5;
+        this.scene.traverse((o) => {
+          const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+          if (!m) return;
+          for (const mm of Array.isArray(m) ? m : [m]) this.withCsm(mm);
+        });
+      }
+    }
     this.hemi.intensity = A.hemi + (B.hemi - A.hemi) * t;
     this.exposure = A.exposure + (B.exposure - A.exposure) * t;
     this.night = A.night + (B.night - A.night) * t;
@@ -209,8 +275,16 @@ export class Sky {
     // turn the environment light with its photo (three rotates the lookup by this euler)
     this.scene.environmentRotation.y = ei === ia ? u.uRotA.value : u.uRotB.value;
     this.scene.environmentIntensity = A.env + (B.env - A.env) * t;
+    for (const m of this.skyMirrors) {
+      if (m.mat.envMap !== this.skyEnvs[ei]) {
+        m.mat.envMap = this.skyEnvs[ei];
+        m.mat.needsUpdate = true;
+      }
+      m.mat.envMapRotation.y = this.scene.environmentRotation.y;
+      m.mat.envMapIntensity = m.k * this.scene.environmentIntensity;
+    }
     // shadow camera follows the focus, snapped to texels to stop shimmering
-    if (focus) {
+    if (focus && !this.csm) {
       const S = this.sun.shadow.camera.right * 2;
       const texel = S / this.sun.shadow.mapSize.x;
       const fx = Math.round(focus.x / texel) * texel, fz = Math.round(focus.z / texel) * texel;
@@ -218,6 +292,23 @@ export class Sky {
       this.sun.position.set(fx + this.sunDir.x * 400, this.sunDir.y * 400, fz + this.sunDir.z * 400);
       this.sun.target.updateMatrixWorld();
     }
+  }
+
+  /** chain the CSM shader hook after the material's own */
+  withCsm(m: THREE.Material) {
+    if (!this.csm || this.csmMats.has(m) || m.userData.noCsm) return;
+    if (!(m instanceof THREE.MeshStandardMaterial) && !(m instanceof THREE.MeshPhysicalMaterial)) return;
+    this.csmMats.add(m);
+    const prev = m.onBeforeCompile;
+    const prevKey = m.customProgramCacheKey.bind(m);
+    this.csm.setupMaterial(m);
+    const csmHook = m.onBeforeCompile;
+    m.onBeforeCompile = (sh, r) => {
+      prev.call(m, sh, r);
+      csmHook.call(m, sh, r);
+    };
+    m.customProgramCacheKey = () => prevKey() + '|csm';
+    m.needsUpdate = true;
   }
 
   get hourLabel() {
@@ -248,4 +339,52 @@ function findSun(t: THREE.DataTexture): THREE.Vector3 {
   const phi = (u - 0.5) * Math.PI * 2;
   const theta = (v - 0.5) * Math.PI;
   return new THREE.Vector3(Math.cos(phi) * Math.cos(theta), Math.sin(theta), Math.sin(phi) * Math.cos(theta)).normalize();
+}
+
+/**
+ * the sky photos are sky only (the lower half is stretched horizon): for image-based light, put a
+ * sunlit street under it instead, radiance = albedo * irradiance / pi from that sky's own upper
+ * hemisphere, so shaded walls get warm bounce from the pavement rather than blue from below
+ */
+function withGround(t: THREE.DataTexture, sunE = 0, sunC = new THREE.Color(1, 1, 1)): THREE.DataTexture {
+  const img = t.image as { data: Uint16Array; width: number; height: number };
+  const { width: W, height: H } = img;
+  const src = img.data;
+  const out = new Uint16Array(src);
+  const f = THREE.DataUtils.fromHalfFloat, h = THREE.DataUtils.toHalfFloat;
+  // irradiance on an upward-facing surface
+  let er = 0, eg = 0, eb = 0;
+  const dPhi = (2 * Math.PI) / W, dTh = Math.PI / H;
+  for (let y = 0; y < H / 2; y++) {
+    const th = ((y + 0.5) / H) * Math.PI; // from the zenith
+    const w = Math.cos(th) * Math.sin(th) * dPhi * dTh;
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      er += Math.min(f(src[i]), 2e4) * w;
+      eg += Math.min(f(src[i + 1]), 2e4) * w;
+      eb += Math.min(f(src[i + 2]), 2e4) * w;
+    }
+  }
+  // warm concrete / asphalt / sand mix
+  const alb = [0.24, 0.21, 0.17];
+  const g = [(alb[0] * (er + sunE * sunC.r)) / Math.PI, (alb[1] * (eg + sunE * sunC.g)) / Math.PI, (alb[2] * (eb + sunE * sunC.b)) / Math.PI];
+  for (let y = Math.floor(H / 2) - 2; y < H; y++) {
+    // blend over the first few degrees below the horizon (the street opposite)
+    const below = (y + 0.5) / H - 0.5;
+    const k = THREE.MathUtils.smoothstep(below, -0.004, 0.03);
+    if (k <= 0) continue;
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      for (let c = 0; c < 3; c++) out[i + c] = h(f(src[i + c]) * (1 - k) + g[c] * k);
+    }
+  }
+  const tex = new THREE.DataTexture(out, W, H, THREE.RGBAFormat, THREE.HalfFloatType);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = t.colorSpace;
+  tex.flipY = t.flipY;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
 }

@@ -590,16 +590,18 @@ def glass_tower(name='tower_a', W=26.0, D=26.0, floors=30, palette=None, seed=7,
             for f in range(n_fl):
                 z0 = f * fh
                 # spandrel band (opaque) and glass
-                mb.quad(P(0, z0), P(L, z0), P(L, z0 + 0.9), P(0, z0 + 0.9), 'cladding', nrm=n)
+                mb.quad(P(0, z0), P(L, z0), P(L, z0 + 0.9), P(0, z0 + 0.9), 'spandrel', uvs=[(0, 0), (bays, 0), (bays, 0.3), (0, 0.3)], nrm=n)
                 mb.quad(P(0, z0 + 0.9, 0.08), P(L, z0 + 0.9, 0.08), P(L, z0 + fh, 0.08), P(0, z0 + fh, 0.08), 'glass', uvs=[(0, 0), (bays, 0), (bays, 1), (0, 1)], nrm=n)
                 mb.quad(P(0, z0 + 0.9), P(L, z0 + 0.9), P(L, z0 + 0.9, 0.08), P(0, z0 + 0.9, 0.08), 'metal', nrm=UP)
-            # mullions running the full height
-            for k in range(bays + 1):
-                x = k * L / bays
-                fin_out(mb, P, x, 0, H, 0.12 if k % 4 else 0.35 if fins else 0.12, 0.07, 'metal')
-            # floor-line transoms
-            for f in range(n_fl + 1):
-                slab_out(mb, P, 0, L, f * fh - 0.04, 0.08, 0.06, 'metal')
+            # mullions running the full height (the far version leaves them to the glass shader's
+            # filtered grid: real 7 cm bars only alias at a distance)
+            if not lib.LOD:
+                for k in range(bays + 1):
+                    x = k * L / bays
+                    fin_out(mb, P, x, 0, H, 0.12 if k % 4 else 0.35 if fins else 0.12, 0.07, 'metal')
+                # floor-line transoms
+                for f in range(n_fl + 1):
+                    slab_out(mb, P, 0, L, f * fh - 0.04, 0.08, 0.06, 'metal')
         # terrace parapet glass + roof
         z += H
         mb.poly([V((-sx, -sy, z)), V((sx, -sy, z)), V((sx, sy, z)), V((-sx, sy, z))], 'roof')

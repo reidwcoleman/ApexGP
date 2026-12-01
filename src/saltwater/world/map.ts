@@ -29,6 +29,16 @@ export interface Road {
   bridge?: boolean;
   /** sidewalk width each side (0 on bridges: a narrow walkway) */
   walk: number;
+  /** a parking lane each side, between the traffic lane and the kerb */
+  park: number;
+}
+
+export interface ParkedCar {
+  type: string;
+  x: number;
+  z: number;
+  rot: number;
+  paint: number;
 }
 
 export interface Rect {
@@ -88,6 +98,8 @@ export interface CityMap {
   rects: Rect[];
   lots: Lot[];
   props: PropPlacement[];
+  /** cars parked along the kerbs */
+  parked: ParkedCar[];
   nodes: Node[];
   edges: Edge[];
   bounds: { x0: number; z0: number; x1: number; z1: number };
@@ -119,8 +131,9 @@ const ISLAND = { x0: 360, x1: 640, z0: -600, z1: 600 };
 const BEACH = { x0: 640, x1: 735 };
 const MAIN = { x0: -720, x1: 150, z0: -820, z1: 640 };
 
+// real Deco-district paint: light, chalky, sun-faded pastels (and plenty of off-white)
 const PASTELS: [number, number, number][] = [
-  [1.0, 0.82, 0.8], [0.8, 0.95, 0.9], [0.98, 0.93, 0.76], [0.82, 0.9, 1.0], [1.0, 0.86, 0.68], [0.92, 0.84, 0.98], [1, 1, 0.96], [0.86, 0.98, 0.82],
+  [1.0, 0.88, 0.86], [0.87, 0.96, 0.93], [0.99, 0.95, 0.83], [0.88, 0.93, 0.99], [1.0, 0.9, 0.79], [0.94, 0.9, 0.98], [1, 0.99, 0.95], [0.91, 0.98, 0.88], [0.97, 0.96, 0.92], [1, 0.97, 0.9],
 ];
 const WHITES: [number, number, number][] = [[1, 1, 0.97], [0.97, 0.95, 0.9], [0.93, 0.93, 0.92], [1, 0.97, 0.92]];
 
@@ -152,8 +165,9 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
   const r = rng(20261201);
   const roads: Road[] = [];
   const add = (x0: number, z0: number, x1: number, z1: number, lanes: number, name: string, o: Partial<Road> = {}) => {
-    const width = o.width ?? lanes * 2 * 3.4 + (o.median ?? 0);
-    roads.push({ id: roads.length, x0, z0, x1, z1, lanes, width, median: o.median ?? 0, name, walk: o.walk ?? 4.0, bridge: o.bridge });
+    const park = o.park ?? (lanes === 1 && !o.bridge ? 2.5 : 0);
+    const width = o.width ?? lanes * 2 * 3.4 + (o.median ?? 0) + park * 2;
+    roads.push({ id: roads.length, x0, z0, x1, z1, lanes, width, median: o.median ?? 0, name, walk: o.walk ?? 4.0, bridge: o.bridge, park });
   };
   // ---- the island
   const iz0 = -560, iz1 = 560;
@@ -353,6 +367,49 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
       }
     }
   }
+  // parked cars in the parking lanes, nose with the traffic on that side, gaps for hydrants and stops
+  const parked: ParkedCar[] = [];
+  const PARK_TYPES: [string, number, number[]][] = [
+    ['sedan', 5, [0x1d2a3a, 0x8a8f96, 0xe9e7e2, 0x6b1f22, 0x24452f, 0x0d0d0f, 0xc7b89a, 0x9aa3ad]],
+    ['compact', 3, [0x7fc8c4, 0xf4a7b9, 0xf3e3c3, 0x3a7d44, 0xe9e7e2, 0xff8a3d, 0x8a8f96]],
+    ['suv', 3, [0x2f3236, 0xe9e7e2, 0x4d5a3c, 0x1d2a3a, 0x8a8f96, 0x0d0d0f]],
+    ['pickup', 2, [0xb3261e, 0xe9e7e2, 0x2f3236, 0x1f4e79, 0x7c6a4f]],
+    ['coupe', 1, [0xd8262f, 0xf2f2f2, 0x1a1a1c, 0x2457c5]],
+    ['van', 1, [0xf2f2f2, 0xc9c9c9]],
+    ['taxi', 0.4, [0xf6c20f]],
+  ];
+  const wsum = PARK_TYPES.reduce((a, t) => a + t[1], 0);
+  const pickType = () => {
+    let k = r() * wsum;
+    for (const t of PARK_TYPES) if ((k -= t[1]) <= 0) return t;
+    return PARK_TYPES[0];
+  };
+  const blockers = props.filter((p) => p.type === 'hydrant' || p.type === 'busstop');
+  for (const rd of roads) {
+    if (!rd.park) continue;
+    const v = rd.x0 === rd.x1;
+    const L = v ? rd.z1 - rd.z0 : rd.x1 - rd.x0;
+    const zone = zoneAt(v ? rd.x0 : (rd.x0 + rd.x1) / 2, v ? (rd.z0 + rd.z1) / 2 : rd.z0);
+    const fill = zone === 'swamp' ? 0.15 : zone === 'port' ? 0.3 : zone === 'suburb' ? 0.4 : 0.62;
+    for (const side of [-1, 1]) {
+      const off = rd.width / 2 - rd.park / 2 - 0.05;
+      for (let s = 3.2; s < L - 3; s += 6.4) {
+        const x = v ? rd.x0 + side * off : rd.x0 + s;
+        const z = v ? rd.z0 + s : rd.z0 + side * off;
+        if (nearNode(nodes, x, z, 14)) continue;
+        if (blockers.some((b) => Math.abs(b.x - x) < 4.5 && Math.abs(b.z - z) < 4.5)) continue;
+        if (r() > fill) continue;
+        const [type, , paints] = pickType();
+        // right-hand traffic: the +side of a vertical (+z) road drives toward -z... nose along its lane
+        const dirSign = v ? (side > 0 ? -1 : 1) : side > 0 ? 1 : -1;
+        const along = v ? (dirSign > 0 ? 0 : Math.PI) : dirSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+        // a little slop in how people park
+        const j = (r() - 0.5) * 0.5;
+        parked.push({ type, x: x + (v ? (r() - 0.5) * 0.25 : j), z: z + (v ? j : (r() - 0.5) * 0.25), rot: along + (r() - 0.5) * 0.04, paint: paints[Math.floor(r() * paints.length)] });
+      }
+    }
+  }
+
   // signals at the junctions (one mast per corner, arm reaching over the approach)
   for (const n of nodes) {
     if (!n.signal) continue;
@@ -462,7 +519,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     return out.reverse();
   };
   return {
-    roads, rects, lots, props, nodes, edges, edgesNear, nearestNode, route,
+    roads, rects, lots, props, parked, nodes, edges, edgesNear, nearestNode, route,
     bounds: { x0: MAIN.x0 - 200, z0: MAIN.z0 - 200, x1: BEACH.x1 + 600, z1: MAIN.z1 + 200 },
     shoreX: BEACH.x1,
     isLand, roadAt, zoneAt,

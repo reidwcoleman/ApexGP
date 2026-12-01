@@ -27,6 +27,9 @@ lib.MAT_SPECS.update({
     'interior': (None, 1, (0.08, 0.075, 0.07), 0.8, 0.0),
     'plate': (None, 1, (0.92, 0.92, 0.88), 0.4, 0.0),
     'cglass': (None, 1, (0.05, 0.06, 0.065), 0.03, 0.0),
+    'seam': (None, 1, (0.012, 0.012, 0.012), 0.7, 0.0),
+    'reflector': (None, 1, (0.85, 0.86, 0.88), 0.12, 1.0),
+    'lensred': (None, 1, (0.35, 0.02, 0.02), 0.1, 0.0),
     'siren_r': (None, 1, (1.0, 0.05, 0.05), 0.2, 0.0),
     'siren_b': (None, 1, (0.05, 0.25, 1.0), 0.2, 0.0),
 })
@@ -362,12 +365,18 @@ def details(mb, spec, f, extra):
             c = MB()
             mb.tube([(x, yf + 0.02, zl), (x, yf - 0.01, zl)], 0.085, 'light', n=16)
         else:
-            mb.box((x, yf, zl), (lw, 0.1, lh), 'light', rot=0)
+            mb.box((x, yf + 0.01, zl), (lw, 0.1, lh), 'reflector', rot=0)
+            for k in range(2):
+                px = x + (k - 0.5) * lw * 0.45
+                mb.tube([(px, yf - 0.035, zl), (px, yf - 0.06, zl)], min(lh, lw / 3) * 0.38, 'light', n=12)
+            mb.box((x, yf - 0.045, zl + lh * 0.38), (lw * 0.92, 0.012, 0.016), 'light')
             mb.box((x, yf + 0.004, zl - lh / 2 - 0.02), (lw * 0.9, 0.09, 0.02), 'lighto')
         # rear lights
         yr = y1 - 0.02
         zr = f['zbelt'](0.97) - 0.1
-        mb.box((s * (hw(0.97) - 0.22), yr, zr), (0.38 if spec['lights'] != 'square' else 0.16, 0.08, 0.1 if spec['lights'] != 'square' else 0.34), 'lightr')
+        tw_, th_ = (0.38 if spec['lights'] != 'square' else 0.16), (0.1 if spec['lights'] != 'square' else 0.34)
+        mb.box((s * (hw(0.97) - 0.22), yr, zr), (tw_, 0.08, th_), 'lensred')
+        mb.box((s * (hw(0.97) - 0.22), yr + 0.045, zr), (tw_ * 0.8, 0.012, th_ * 0.55), 'lightr')
         mb.box((s * (hw(0.97) - 0.22), yr + 0.004, zr - 0.1), (0.12, 0.07, 0.05), 'lightrev')
         # mirrors (at the base of the A pillar)
         ty = y0 + (ta + 0.03) * L
@@ -497,6 +506,7 @@ def build_car(name, base, extra=None):
     mb = MB()
     details(mb, spec, f, extra)
     arch_liners(mb, spec, [(yfa, ar - 0.01), (yra, ar - 0.01)], f)
+    seams(mb, body, spec, f)
     mats = {k: material(k, f'car.{k}') for k in {x[1] for x in mb.faces}}
     det = mb.build(name + '_det', mats)
     # merge details into the body; split glass off into its own object
@@ -513,6 +523,84 @@ def build_car(name, base, extra=None):
                 H=spec['roof'], wb=spec['wb'], seat=[0.38, (spec['gh'][0] + spec['ws'] + 0.2) * spec['L'] - spec['fo'] - spec['wb'] / 2, f['zbelt'](0.5) - 0.35])
     body['car_json'] = json.dumps(meta)
     return body, glass
+
+
+def seams(mb, body, spec, f):
+    """panel gaps traced onto the body: rays find the surface, a 4 mm dark tube follows it"""
+    from mathutils.bvhtree import BVHTree
+    dg = bpy.context.evaluated_depsgraph_get()
+    bvh = BVHTree.FromObject(body, dg)
+    L, W = spec['L'], spec['W']
+    y0 = -spec['fo'] - spec['wb'] / 2
+    ta, tb = spec['gh']
+    Y = lambda t: y0 + t * L
+
+    def side_line(t, z0, z1, side, mat='seam', r=0.0045, steps=14):
+        pts = []
+        for k in range(steps + 1):
+            z = z0 + (z1 - z0) * k / steps
+            hit, nrm, _, _ = bvh.ray_cast(V((side * 3, Y(t), z)), V((-side, 0, 0)), 4)
+            if hit is not None:
+                pts.append(hit + nrm * 0.002)
+        if len(pts) > 2:
+            mb.tube(pts, r, mat, n=4, caps=False, smooth=False)
+
+    def long_line(t0, t1, z, side, mat='seam', r=0.0045, steps=24):
+        pts = []
+        for k in range(steps + 1):
+            t = t0 + (t1 - t0) * k / steps
+            hit, nrm, _, _ = bvh.ray_cast(V((side * 3, Y(t), z)), V((-side, 0, 0)), 4)
+            if hit is not None:
+                pts.append(hit + nrm * 0.002)
+        if len(pts) > 2:
+            mb.tube(pts, r, mat, n=4, caps=False, smooth=False)
+
+    def top_line(t, x0, x1, mat='seam', steps=20):
+        pts = []
+        for k in range(steps + 1):
+            x = x0 + (x1 - x0) * k / steps
+            hit, nrm, _, _ = bvh.ray_cast(V((x, Y(t), 4)), V((0, 0, -1)), 6)
+            if hit is not None:
+                pts.append(hit + nrm * 0.002)
+        if len(pts) > 2:
+            mb.tube(pts, 0.0045, mat, n=4, caps=False, smooth=False)
+
+    def top_long(t0, t1, x, steps=16):
+        pts = []
+        for k in range(steps + 1):
+            t = t0 + (t1 - t0) * k / steps
+            hit, nrm, _, _ = bvh.ray_cast(V((x, Y(t), 4)), V((0, 0, -1)), 6)
+            if hit is not None and hit.z > f['zbelt'](t) - 0.12:
+                pts.append(hit + nrm * 0.002)
+        if len(pts) > 2:
+            mb.tube(pts, 0.0045, 'seam', n=4, caps=False, smooth=False)
+
+    hw = lambda t: f['half'](t) * W / 2
+    for side in (-1, 1):
+        zlo = lambda t: f['zb'](t) + 0.1
+        doors = [ta + 0.015]
+        if spec.get('bpillar'):
+            doors.append(ta + (tb - ta) * spec['bpillar'])
+            if (tb - ta) * L > 2.4 and not spec.get('bed') and not spec.get('spoiler'):
+                doors.append(tb - max(spec['rw'], 0.02) - 0.03)
+        else:
+            doors.append(ta + (tb - ta) * 0.55)
+        for t in doors:
+            side_line(t, zlo(t), f['zbelt'](t) - 0.015, side)
+        # door bottoms along the sill
+        long_line(doors[0], doors[-1], f['zb'](0.5) + 0.12, side, steps=20)
+        # chrome along the waistline under the glass
+        long_line(ta + 0.03, tb - 0.03, f['zbelt'](0.5) + 0.004, side, mat='chrome', r=0.007, steps=28)
+        # bumper joins: front and rear
+        side_line(0.075, f['zb'](0.075) + 0.05, f['zbelt'](0.075) - 0.06, side, steps=8)
+        side_line(0.93, f['zb'](0.93) + 0.05, f['zbelt'](0.93) - 0.06, side, steps=8)
+        # hood edges
+        top_long(0.05, ta - 0.01, side * hw(0.2) * 0.78)
+    top_line(ta - 0.012, -hw(ta) * 0.8, hw(ta) * 0.8)
+    top_line(0.05, -hw(0.05) * 0.75, hw(0.05) * 0.75)
+    if not spec.get('bed') and spec['gh'][1] < 0.95:
+        top_line(tb + 0.012, -hw(tb) * 0.8, hw(tb) * 0.8)
+        top_line(0.965, -hw(0.965) * 0.75, hw(0.965) * 0.75)
 
 
 def split_material(o, matname, newname):

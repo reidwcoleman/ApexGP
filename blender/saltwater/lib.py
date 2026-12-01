@@ -48,6 +48,7 @@ MAT_SPECS = {
     'darkframe': (None, 1, (0.06, 0.065, 0.07), 0.4, 0.7),
     'metal': (None, 1, (0.55, 0.56, 0.58), 0.35, 1.0),
     'glass': (None, 1, (0.04, 0.06, 0.07), 0.05, 0.0),
+    'spandrel': (None, 1, (0.05, 0.075, 0.09), 0.05, 0.0),
     'neon': (None, 1, (1.0, 0.2, 0.6), 0.5, 0.0),
     'neon2': (None, 1, (0.2, 0.9, 1.0), 0.5, 0.0),
     'canvas': (None, 1, (0.9, 0.9, 0.9), 0.9, 0.0),
@@ -600,7 +601,8 @@ LAYERS = ['flat', 'stucco', 'concrete_wall_008', 'concrete_floor_01', 'rectangul
           'coast_sand_01', 'herringbone_pavement']
 # flags: 1 paint (takes the instance tint), 2 glass, 4 emissive, 8 foliage (alpha-tested)
 PAINT_KEYS = {'plaster', 'plaster2'}
-LIGHT_GROUP = {}
+# 9: glazing with no room behind it (spandrel glass)
+LIGHT_GROUP = {'spandrel': 9}
 
 
 def export_kit(objs, path, meta_extra=None):
@@ -631,7 +633,7 @@ def export_kit(objs, path, meta_extra=None):
                 tint = tuple(m['tintv'])
             layer = LAYERS.index(tex) if tex in LAYERS else 0
             rough = rmul if tex is None else min(1.0, rmul)
-            flags = (1 if key in PAINT_KEYS else 0) | (2 if key in ('glass', 'cglass') else 0) | (4 if key.startswith('neon') or key.startswith('light') or key.startswith('siren') else 0) | (8 if key.startswith('leaf') else 0) | (16 if key in ('paint', 'paint2', 'chrome', 'blackgloss') else 0)
+            flags = (1 if key in PAINT_KEYS else 0) | (2 if key in ('glass', 'cglass', 'spandrel') else 0) | (4 if key.startswith('neon') or key.startswith('light') or key.startswith('siren') else 0) | (8 if key.startswith('leaf') else 0) | (16 if key in ('paint', 'paint2', 'chrome', 'blackgloss') else 0)
             mat_info.append((layer, tint, rough, metal, flags, LIGHT_GROUP.get(key, 0)))
         verts = {}
         P, N, U0, U1, C, M, I = [], [], [], [], [], [], []

@@ -6,6 +6,7 @@ import type { Pipeline } from '../render/post';
 import { Input } from '../input';
 import { Vehicle, CAR_SPECS } from '../entities/vehicle';
 import { Human } from '../entities/human';
+import { ParkedCars } from '../world/parked';
 import { Traffic, type AiDriver } from './traffic';
 import { Peds } from './peds';
 import { Police } from './police';
@@ -59,6 +60,8 @@ export class Game implements MissionAPI {
   private carMats = new Map<string, THREE.MeshStandardMaterial>();
   /** cars nobody is driving (left by the player, mission cars) */
   readonly parked: Vehicle[] = [];
+  /** the instanced cars parked along the kerbs (a real Vehicle once taken) */
+  readonly kerbside: ParkedCars;
   readonly me: Human;
   inCar: Vehicle | null = null;
   health = 100;
@@ -105,6 +108,8 @@ export class Game implements MissionAPI {
     this.fx = new Fx(scene);
     const gy = (x: number, z: number) => city.groundY(x, z);
     this.traffic = new Traffic(city.map, d.cars, d.tex, this.carMats, scene, city.collide, gy);
+    this.kerbside = new ParkedCars(city.map.parked, d.cars, d.tex, city.collide);
+    scene.add(this.kerbside.group);
     this.peds = new Peds(city.map, d.people, scene, city.collide, gy, (x, z) => this.kerbY(x, z));
     this.police = new Police(city.map, d.cars, d.tex, this.carMats, d.people, scene, city.collide, gy, this.traffic);
     this.police.onShoot = (a, b, hit) => {
@@ -669,6 +674,7 @@ export class Game implements MissionAPI {
   // ------------------------------------------------------------------- update
   update(dt: number) {
     const i = this.input;
+    this.kerbside.update(dt, this.d.camera.position);
     if (i.hit('Escape') || (this.started && !i.locked && !this.paused && document.pointerLockElement === null && i.hit('KeyP'))) this.togglePause();
     if (this.paused) {
       // the title: a slow drift along the beach strip
@@ -839,6 +845,18 @@ export class Game implements MissionAPI {
         this.hud.prompt(`<kbd>F</kbd>${near.driver === 'ai' ? 'Take the car' : near.driver === 'police' ? 'Take the cruiser' : 'Get in'} · ${CAR_SPECS[near.type].name}`);
         if (i.hit('KeyF')) {
           this.enter(near);
+          i.endFrame();
+          return;
+        }
+      } else if (this.kerbside.nearest(me.pos.x, me.pos.z, 1.6)) {
+        const pk = this.kerbside.nearest(me.pos.x, me.pos.z, 1.6)!;
+        this.hud.prompt(`<kbd>F</kbd>Break in · ${CAR_SPECS[pk.car.type].name}`);
+        if (i.hit('KeyF')) {
+          this.kerbside.take(pk.index);
+          const v = this.spawnCar(pk.car.type, pk.car.x, pk.car.z, pk.car.rot, pk.car.paint);
+          this.audio.burst('glass', 0.5, 0);
+          this.peds.scare(v.pos.x, v.pos.z, 12);
+          this.enter(v);
           i.endFrame();
           return;
         }

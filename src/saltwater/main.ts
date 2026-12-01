@@ -11,6 +11,7 @@ import { loadKit, loadLayers } from './assets/kit';
 import { City } from './world/city';
 import { Sky } from './world/sky';
 import { Water } from './world/water';
+import { Grass } from './world/grass';
 import { Pipeline } from './render/post';
 import { shared } from './render/kitMaterial';
 import { Game } from './game/game';
@@ -39,7 +40,7 @@ async function boot() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.15, 6000);
   const pipe = new Pipeline(canvas, scene, camera, { ao: params.get('ao') !== '0' });
-  const sky = new Sky(scene, pipe.renderer);
+  const sky = new Sky(scene, pipe.renderer, params.has('nocsm') ? undefined : camera);
   if (params.has('time')) sky.hour = parseFloat(params.get('time')!);
   // street clothes, plus the police uniform
   setPeopleCore([...BODIES_M, ...BODIES_F, 'Pilot_Male_03']);
@@ -57,8 +58,12 @@ async function boot() {
   const [tex] = await Promise.all([loadLayers(buildings.layers, 1024, (f) => setProg('tex', f)), sky.load((f) => setProg('sky', f))]);
   const city = new City({ buildings, props, lod }, tex);
   scene.add(city.group);
-  const water = new Water(city.map);
+  const water = new Water(city.map, city.heightField());
   scene.add(water.mesh);
+  sky.skyMirrors.push({ mat: water.material, k: 1.0 });
+  sky.update(0);
+  const grass = new Grass(city.map, city.collide);
+  scene.add(grass.mesh);
   const people = await peopleP;
   const game = new Game({ scene, camera, pipe, sky, city, cars, tex, canvas, params, people });
   // compile every shader behind the loading screen
@@ -77,6 +82,7 @@ async function boot() {
     game.update(dt);
     sky.update(game.paused ? 0 : dt, game.focus);
     city.update(camera.position);
+    grass.update(camera.position);
     pipe.exposure = sky.exposure;
     pipe.render(dt);
     acc += dt;

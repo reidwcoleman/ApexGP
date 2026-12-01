@@ -30,9 +30,9 @@ export class Pipeline {
     this.composer.addPass(new RenderPass(scene, camera));
     if (opts.ao) {
       const ao = new N8AOPostPass(scene, camera, 1, 1);
-      ao.configuration.aoRadius = 1.6;
-      ao.configuration.distanceFalloff = 0.6;
-      ao.configuration.intensity = 2.2;
+      ao.configuration.aoRadius = 2.4;
+      ao.configuration.distanceFalloff = 0.8;
+      ao.configuration.intensity = 3.0;
       ao.configuration.halfRes = true;
       ao.configuration.gammaCorrection = false;
       ao.setQualityMode('Low');
@@ -40,9 +40,9 @@ export class Pipeline {
       this.composer.addPass(ao as unknown as import('postprocessing').Pass);
     }
     this.bloom = new BloomEffect({ intensity: 0.75, luminanceThreshold: 1.5, luminanceSmoothing: 0.35, mipmapBlur: true, radius: 0.65 });
-    this.tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
-    this.grade = new BrightnessContrastEffect({ brightness: 0.0, contrast: 0.08 });
-    this.sat = new HueSaturationEffect({ saturation: 0.12 });
+    this.tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
+    this.grade = new BrightnessContrastEffect({ brightness: 0.0, contrast: 0.04 });
+    this.sat = new HueSaturationEffect({ saturation: -0.04 });
     const vignette = new VignetteEffect({ offset: 0.32, darkness: 0.42 });
     const smaa = new SMAAEffect({ preset: SMAAPreset.HIGH });
     this.composer.addPass(new EffectPass(camera, this.bloom, this.tone));

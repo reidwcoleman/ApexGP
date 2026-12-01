@@ -94,15 +94,17 @@ function shoreField(map: CityMap, cell = 4): { tex: THREE.DataTexture; x0: numbe
 export class Water {
   readonly mesh: THREE.Mesh;
   readonly material: THREE.MeshPhysicalMaterial;
-  constructor(map: CityMap) {
+  constructor(map: CityMap, skyline?: { tex: THREE.DataTexture; x0: number; z0: number; w: number; h: number }) {
     const field = shoreField(map);
     const nt = normalTexture(256);
-    const mat = new THREE.MeshPhysicalMaterial({ color: 0x0b3a4a, roughness: 0.05, metalness: 0.0, normalMap: nt, envMapIntensity: 1.15, ior: 1.33, specularIntensity: 1 });
-    mat.normalScale.set(0.22, 0.22);
+    const mat = new THREE.MeshPhysicalMaterial({ color: 0x0b3a4a, roughness: 0.05, metalness: 0.0, normalMap: nt, envMapIntensity: 1.9, ior: 1.33, specularIntensity: 1 });
+    mat.normalScale.set(0.16, 0.16);
     const uniforms = {
       tShore: { value: field.tex },
       uShore: { value: new THREE.Vector4(field.x0, field.z0, field.w, field.h) },
       uBeachX: { value: map.shoreX },
+      tCity: { value: skyline?.tex ?? null },
+      uCity: { value: skyline ? new THREE.Vector4(skyline.x0, skyline.z0, skyline.w, skyline.h) : new THREE.Vector4(0, 0, 1, 1) },
     };
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, uniforms, { uTime: shared.uTime, uNight: shared.uNight });
@@ -119,6 +121,22 @@ uniform float uNight;
 uniform sampler2D tShore;
 uniform vec4 uShore;
 uniform float uBeachX;
+uniform sampler2D tCity;
+uniform vec4 uCity;
+/** march the reflected ray over the skyline height field: rgb = facade colour, a = hit */
+vec4 skylineHit(vec3 p, vec3 r) {
+  if (r.y <= 0.0) return vec4(0.0);
+  float t = 3.0;
+  for (int i = 0; i < 30; i++) {
+    vec3 q = p + r * t;
+    if (q.y > 260.0) break;
+    vec4 c = texture2D(tCity, (q.xz - uCity.xy) / uCity.zw);
+    if (c.a * 255.0 > q.y) return vec4(c.rgb, t);
+    t *= 1.16;
+    t += 1.5;
+  }
+  return vec4(0.0);
+}
 float shoreDist() {
   vec2 uv = (vWW.xz - uShore.xy) / uShore.zw;
   float d = texture2D(tShore, uv).r * 255.0;
@@ -145,17 +163,48 @@ float shoreDist() {
           '#include <color_fragment>',
           `#include <color_fragment>
 float sd = shoreDist();
-vec3 deep = vec3(0.004, 0.035, 0.055);
-vec3 mid = vec3(0.01, 0.09, 0.11);
-vec3 shallow = vec3(0.05, 0.3, 0.29);
-vec3 wc = mix(shallow, mid, smoothstep(1.0, 14.0, sd));
-wc = mix(wc, deep, smoothstep(30.0, 160.0, sd));
+// sandy shallows only off the beach; seawalls and docks drop straight into the bay
+float beachD = max(0.0, vWW.x - (uBeachX - 41.5)) * step(-560.0, vWW.z) * step(vWW.z, 560.0) + 9999.0 * (1.0 - step(-560.0, vWW.z) * step(vWW.z, 560.0));
+beachD = vWW.x > uBeachX - 60.0 ? beachD : 9999.0;
+vec3 deep = vec3(0.004, 0.022, 0.034);
+vec3 bay = vec3(0.008, 0.04, 0.045);
+vec3 mid = vec3(0.006, 0.045, 0.055);
+vec3 shallow = vec3(0.045, 0.2, 0.18);
+vec3 wc = mix(shallow, mid, smoothstep(1.0, 16.0, beachD));
+wc = mix(wc, deep, smoothstep(30.0, 160.0, beachD));
+// the bay (west of the island): murky green-blue, no turquoise
+wc = mix(wc, bay, step(vWW.x, 380.0));
+wc = mix(wc, wc * 0.7, smoothstep(0.0, 6.0, sd) * (1.0 - smoothstep(0.0, 1.0, 16.0 - beachD)));
 diffuseColor.rgb = wc * mix(1.0, 0.25, uNight);
 `,
         )
         .replace(
           '#include <opaque_fragment>',
           `{
+#ifdef USE_ENVMAP
+  {
+    // the city in the water: what the reflected ray meets first, the skyline or the sky
+    vec3 Vw = normalize(vWW - cameraPosition);
+    vec3 Nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+    // ripples smear reflections into streaks rather than scattering them: a gentler normal
+    vec3 Nr = normalize(mix(vec3(0.0, 1.0, 0.0), Nw, 0.3));
+    vec3 Rw = reflect(Vw, Nr);
+    vec4 hit = skylineHit(vWW + vec3(0.0, 0.05, 0.0), Rw);
+    if (hit.a > 0.0) {
+      float nv = clamp(dot(-Vw, Nw), 0.0, 1.0);
+      float Fw = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
+      vec3 skyR = getIBLRadiance(geometryViewDir, normal, 0.05);
+      bool glassy = hit.r < 0.02;
+      // facades lit by the day (glass towers mirror the sky), dark with lit windows by night
+      vec3 fac = glassy ? skyR * vec3(0.4, 0.45, 0.5) : pow(hit.rgb, vec3(2.2)) * mix(1.7, 0.02, uNight) * (0.6 + 0.4 * (1.0 - uNight));
+      float win = step(0.94, fract(sin(dot(floor(Rw.xz * 400.0), vec2(12.9898, 78.233))) * 43758.5453));
+      fac += vec3(1.0, 0.75, 0.45) * win * 0.12 * uNight;
+      // distance haze: far shores fade into the sky colour
+      fac = mix(fac, skyR, 1.0 - exp(-hit.a * 0.0022));
+      outgoingLight += (fac - skyR) * Fw;
+    }
+  }
+#endif
   float sd2 = shoreDist();
   // foam where the water meets the land, pulsing with the swell
   float swell = sin(vWW.x * 0.25 + vWW.z * 0.05 - uTime * 1.6) * 0.5 + 0.5;

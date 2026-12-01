@@ -134,14 +134,14 @@ export class City {
             const x1 = Math.min(r.x1, x + step), z1 = Math.min(r.z1, z + step);
             const zone = m.zoneAt((x + x1) / 2, (z + z1) / 2);
             const kind = r.kind === 'swamp' ? 'grass' : zone === 'downtown' || zone === 'port' ? 'plaza' : zone === 'deco' ? 'pavers' : 'grass';
-            if (kind === 'grass') g.rect(x, z, x1, z1, Y - 0.02, 'leafy_grass', 5, r.kind === 'swamp' ? [0.75, 0.85, 0.6] : [0.95, 1.0, 0.85]);
+            if (kind === 'grass') g.rect(x, z, x1, z1, Y - 0.02, 'leafy_grass', 5, r.kind === 'swamp' ? [0.6, 0.78, 0.45] : [0.62, 0.84, 0.44]);
             else if (kind === 'plaza') g.rect(x, z, x1, z1, Y - 0.02, 'concrete_floor_01', 4, [0.95, 0.95, 0.93]);
             else g.rect(x, z, x1, z1, Y - 0.02, 'concrete_pavers_02', 3, [1, 0.97, 0.94]);
           }
         // seawall around the land edge (down to the seabed)
         this.seawall(g, r.x0, r.z0, r.x1, r.z1);
       } else if (r.kind === 'park') {
-        g.rect(r.x0, r.z0, r.x1, r.z1, Y + 0.01, 'leafy_grass', 5, [0.95, 1, 0.82]);
+        g.rect(r.x0, r.z0, r.x1, r.z1, Y + 0.01, 'leafy_grass', 5, [0.6, 0.82, 0.42]);
         // a promenade path down the middle of the park
         g.rect(r.x0 + 10, r.z0, r.x0 + 16, r.z1, Y + 0.03, 'herringbone_pavement', 3, [1, 0.92, 0.85]);
       } else if (r.kind === 'sand') {
@@ -240,7 +240,11 @@ export class City {
             const o = side * (inner + l * 3.4);
             for (let s = m0; s + 3 < m1; s += 12) mk(s, s + 3, o, 0.14, WHITE);
           }
-          mk(m0, m1, side * (hw - 0.35), 0.14, WHITE);
+          if (rd.park) {
+            // the lane edge, and bay ticks in the parking lane
+            mk(m0, m1, side * (hw - rd.park - 0.05), 0.12, WHITE);
+            for (let s = m0 + 6; s < m1 - 6; s += 6.4) mk(s, s + 0.12, side * (hw - rd.park / 2 - 0.1), rd.park - 0.4, WHITE);
+          } else mk(m0, m1, side * (hw - 0.35), 0.14, WHITE);
         }
         // stop lines + crosswalks at signalled ends
         for (const [node, sgn, sEdge] of [[a, 1, s0], [b, -1, s1]] as const) {
@@ -435,7 +439,8 @@ export class City {
           lm.computeBoundingSphere();
           lm.name = type + '_lod';
           this.group.add(lm);
-          this.lodPairs.push({ hi: im, lo: lm, cx: ccx, cz: ccz, r: 230, range: tall ? 5000 : 1100 });
+          // towers swap early: their fine mullions are shader-drawn in the far version
+          this.lodPairs.push({ hi: im, lo: lm, cx: ccx, cz: ccz, r: tall ? 120 : 230, range: tall ? 5000 : 1100 });
         } else this.chunks.push({ mesh: im, cx: ccx, cz: ccz, range: tall ? 5000 : 900 });
       }
     }
@@ -523,6 +528,40 @@ export class City {
         } else this.chunks.push({ mesh: im, cx: cx / cl.length, cz: cz / cl.length, range: big ? 650 : 160 });
       }
     }
+  }
+
+  /**
+   * the skyline as a texture: per 6 m cell, the tallest building's height (alpha, metres) and a
+   * rough facade colour (rgb), for cheap reflections of the city in the water
+   */
+  heightField(cell = 6): { tex: THREE.DataTexture; x0: number; z0: number; w: number; h: number } {
+    const b = this.map.bounds;
+    const W = Math.ceil((b.x1 - b.x0) / cell), H = Math.ceil((b.z1 - b.z0) / cell);
+    const d = new Uint8Array(W * H * 4);
+    for (const l of this.map.lots) {
+      const ko = this.kits.buildings.objects.get(l.type);
+      if (!ko) continue;
+      const hgt = Math.min(255, ko.max.y);
+      const glassy = l.type.startsWith('tower') || l.type.startsWith('condo');
+      // glass towers are marked by r = 0 (they mirror the sky); the rest carry their paint
+      const c = glassy ? [0, 0.5, 0.56] : [Math.max(0.05, l.tint[0] * 0.8), l.tint[1] * 0.78, l.tint[2] * 0.74];
+      for (let x = l.x - l.hw; x <= l.x + l.hw; x += cell * 0.5)
+        for (let z = l.z - l.hd; z <= l.z + l.hd; z += cell * 0.5) {
+          const i = Math.floor((x - b.x0) / cell), j = Math.floor((z - b.z0) / cell);
+          if (i < 0 || j < 0 || i >= W || j >= H) continue;
+          const k = (j * W + i) * 4;
+          if (d[k + 3] >= hgt) continue;
+          d[k] = c[0] * 255;
+          d[k + 1] = c[1] * 255;
+          d[k + 2] = c[2] * 255;
+          d[k + 3] = hgt;
+        }
+    }
+    const tex = new THREE.DataTexture(d, W, H);
+    tex.minFilter = THREE.NearestFilter;
+    tex.magFilter = THREE.NearestFilter;
+    tex.needsUpdate = true;
+    return { tex, x0: b.x0, z0: b.z0, w: W * cell, h: H * cell };
   }
 
   /** hide a breakable prop instance (knocked over) */

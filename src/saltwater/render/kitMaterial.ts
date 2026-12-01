@@ -62,6 +62,12 @@ varying vec3 vKTint;
 varying float vKSeed;
 float kHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float kHash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float kNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(kHash(i), kHash(i + vec2(1.0, 0.0)), u.x), mix(kHash(i + vec2(0.0, 1.0)), kHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float kFbm(vec2 p) { return kNoise(p) * 0.55 + kNoise(p * 2.07 + 3.1) * 0.3 + kNoise(p * 4.3 + 7.7) * 0.15; }
 `;
 
 export function makeKitMaterial(o: KitMatOptions): THREE.MeshStandardMaterial {
@@ -201,7 +207,9 @@ vec4 kRoom(vec3 worldPos, vec3 N, vec2 uv, float seed, float night) {
   float d = h.z / depth;
   col *= 0.55 + 0.45 * (1.0 - d);
   // lights on at night in most rooms
-  float lit = step(0.35, fract(rs * 13.7)) * night;
+  // about half the rooms of homes and hotels are lit at night, a quarter of the office floors
+  float litP = mix(0.5, 0.24, smoothstep(14.0, 40.0, worldPos.y));
+  float lit = step(1.0 - litP, fract(rs * 13.7)) * night;
   // blinds / curtains on some panes
   float blinds = step(0.72, fract(rs * 7.3));
   vec3 blindC = mix(vec3(0.85, 0.82, 0.74), vec3(0.75, 0.6, 0.45), step(0.5, fract(rs * 3.1)));
@@ -227,8 +235,27 @@ bool kCoat = mod(floor(kFlags / 16.0), 2.0) > 0.5;
 vec2 kUvF = vec2(vKUv.x, -vKUv.y);
 vec4 kA = texture(tAlbedo, vec3(kUvF, kLayer));
 vec4 kN = texture(tNormal, vec3(kUvF, kLayer));
+bool kGround = vKWorldN.y > 0.8;
+if (kLayer > 0.5) {
+  // break the tiling: blend in a second, rotated and rescaled read where a slow noise says so
+  vec2 wp = kGround ? vKWorld.xz : vec2(dot(vKWorld.xz, normalize(vec2(-vKWorldN.z, vKWorldN.x) + 1e-5)), vKWorld.y);
+  float sel = smoothstep(0.35, 0.65, kFbm(wp * 0.045));
+  vec2 uv2 = mat2(0.80, -0.6, 0.6, 0.80) * kUvF * 0.83 + vec2(0.37, 0.71);
+  vec4 kA2 = texture(tAlbedo, vec3(uv2, kLayer));
+  vec4 kN2 = texture(tNormal, vec3(uv2, kLayer));
+  kA = mix(kA, kA2, sel * 0.85);
+  kN = mix(kN, kN2, sel * 0.85);
+  // large-scale tone variation (sun-faded patches, damp patches)
+  float macro = kFbm(wp * 0.09 + kLayer * 3.7);
+  kA.rgb *= 0.86 + macro * 0.26;
+}
 vec3 kTint = pow(vKCol.rgb, vec3(2.2)); // stored gamma-encoded
+#ifdef KIT_CAR
+// car paint: the chosen colour is the colour (the Blender preview red is not)
+if (kPaint) kTint = vKTint;
+#else
 if (kPaint) kTint *= vKTint;
+#endif
 diffuseColor.rgb = kA.rgb * kTint;
 float kAO = 1.0;
 #ifdef KIT_AO
@@ -241,16 +268,36 @@ if (!kGlass && !kEmit) {
   float g = smoothstep(0.0, 1.6, vKWorld.y);
   float streak = kHash(floor(vKWorld.xz * 2.0 + vKWorld.y * 0.05));
   diffuseColor.rgb *= mix(0.72 + 0.1 * streak, 1.0, g);
+  if (!kGround) {
+    // rain streaks running down the walls: thin vertical noise, stronger under the roofline
+    vec2 tw = normalize(vec2(-vKWorldN.z, vKWorldN.x) + 1e-5);
+    float along = dot(vKWorld.xz, tw);
+    float st = kNoise(vec2(along * 2.3, vKWorld.y * 0.12 + vKSeed * 40.0));
+    st = smoothstep(0.55, 0.95, st) * (0.5 + 0.5 * kNoise(vec2(along * 0.4, vKWorld.y * 0.5)));
+    diffuseColor.rgb *= 1.0 - st * 0.16;
+    // a damp, darker band at the foot of every wall
+    diffuseColor.rgb *= mix(0.82, 1.0, smoothstep(0.15, 0.9, vKWorld.y));
+  }
   // wet: darker and glossier
   diffuseColor.rgb *= 1.0 - uWet * 0.35 * (1.0 - smoothstep(0.0, 0.5, vKWorldN.y - 0.5));
 }
 #endif
-if (kGlass) diffuseColor.rgb = kTint * 0.35 + vec3(0.004, 0.006, 0.008);`,
+if (kGlass) diffuseColor.rgb = kTint * 0.35 + vec3(0.004, 0.006, 0.008);
+if (abs(kLayer - 16.0) < 0.5) {
+  // asphalt: oil drips, tar-sealed patches, a lighter sun-bleached surface between them
+  float oil = smoothstep(0.62, 0.8, kFbm(vKWorld.xz * 0.6 + 11.0));
+  float patchN = step(0.82, kNoise(floor(vKWorld.xz / vec2(4.0, 2.5)) * 0.37));
+  diffuseColor.rgb *= (1.0 - oil * 0.35) * (1.0 - patchN * 0.25);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.1, 1.06), kFbm(vKWorld.xz * 0.02) * 0.5);
+}`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `float roughnessFactor = clamp(kN.b * vKCol.a, 0.02, 1.0);
 if (kGlass) roughnessFactor = 0.035;
+// specular anti-aliasing: thin metal trim far away is sub-pixel, so widen its highlight
+// instead of letting it sparkle
+if (!kGlass && vKMat.y > 128.0) roughnessFactor = max(roughnessFactor, smoothstep(30.0, 220.0, length(vKWorld - cameraPosition)) * 0.65);
 #ifdef KIT_GRIME
 roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.25, uWet * smoothstep(0.6, 0.95, vKWorldN.y));
 #endif`,
@@ -266,6 +313,14 @@ roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.25, uWet * smoothstep
     mat3 tbn = kTBN(-vViewPosition, normal, kUvF);
     normal = normalize(tbn * kmn);
   }
+  if (kGlass) {
+    vec2 cell = floor(vKUv) + floor(vKWorld.y / 3.3) * 17.0;
+    vec2 j = vec2(kHash(cell + vKSeed * 13.0), kHash(cell.yx + 5.3)) - 0.5;
+    mat3 tbn = kTBN(-vViewPosition, normal, vKUv);
+    // fades out with distance, where it would only alias into moire
+    float jd = 1.0 - smoothstep(25.0, 90.0, length(vKWorld - cameraPosition));
+    normal = normalize(normal + (tbn[0] * j.x + tbn[1] * j.y) * 0.035 * jd);
+  }
 }`,
       )
       .replace(
@@ -276,8 +331,8 @@ if (kEmit) {
   float on = 1.0;
   float k = 3.0;
 #ifdef KIT_CAR
-  if (grp == 1.0) { on = 0.25 + uLights.x * 1.2; k = 6.0; }
-  else if (grp == 2.0) { on = 0.35 + uLights.x * 0.8 + uLights.y * 3.0; k = 2.5; }
+  if (grp == 1.0) { on = 0.02 + uLights.x * 1.4; k = 6.0; }
+  else if (grp == 2.0) { on = 0.04 + uLights.x * 1.0 + uLights.y * 3.0; k = 2.5; }
   else if (grp == 3.0) { on = 0.1 + max(uLights.z, uLights.w) * 3.0; }
   else if (grp == 5.0) { on = 0.05; }
   else if (grp == 6.0) { on = uSiren < 0.0 ? 0.05 : step(0.5, fract(uSiren * 2.0)) * 6.0; }
@@ -287,6 +342,8 @@ if (kEmit) {
   float fl = 1.0 - step(0.985, kHash(vec2(floor(uTime * 12.0), vKSeed * 31.0 + kLayer))) * step(0.7, vKSeed);
   on = mix(0.35, 1.0, uNight) * fl;
   k = 4.0;
+  // warm-white lamp lenses are off in daylight
+  if (vKCol.b < 0.9 && vKCol.g > 0.85 && vKCol.r > 0.95) on = smoothstep(0.3, 0.65, uNight) * 1.4;
 #endif
   totalEmissiveRadiance += pow(vKCol.rgb, vec3(2.2)) * on * k * uEmissive;
 }
@@ -300,7 +357,9 @@ if (kLeaf) {
         `if (kGlass) {
   vec3 Vw = normalize(vKWorld - cameraPosition);
   float fres = pow(1.0 - clamp(dot(-Vw, normalize(vKWorldN)), 0.0, 1.0), 4.0);
-  vec4 room = kRoom(vKWorld, normalize(vKWorldN), vKUv, vKSeed, uNight);
+  // spandrel glass (light group 9): opaque backing behind the glazing, no room, darker
+  bool kSpandrel = abs(vKMat.w - 9.0) < 0.5;
+  vec4 room = kSpandrel ? vec4(0.0) : kRoom(vKWorld, normalize(vKWorldN), vKUv, vKSeed, uNight);
   float dayVis = 0.16;
   vec3 interior = room.rgb * mix(dayVis, 0.0, uNight) + room.rgb * room.a * 0.9;
   // far away the rooms turn to noise: fade them, keep the lit ones at night
@@ -308,10 +367,32 @@ if (kLeaf) {
   float near = 1.0 - smoothstep(70.0, 260.0, kd);
   interior *= mix(room.a * uNight, 1.0, near);
   outgoingLight += interior * (1.0 - fres) * 0.85;
+  // what the window really mirrors: below the skyline of the street opposite it sees
+  // buildings and road, not sky (opposite wall ~18 m tall, ~26 m away)
+  vec3 Rw = reflect(Vw, normalize(vKWorldN));
+  float skyline = sin(atan(max(18.0 - vKWorld.y, -10.0) / 26.0));
+  float seesSky = smoothstep(skyline - 0.08, skyline + 0.12, Rw.y);
+  // keep downtown towers mirror-like high up
+  seesSky = max(seesSky, smoothstep(30.0, 60.0, vKWorld.y));
+  vec3 spec = reflectedLight.indirectSpecular;
+  outgoingLight -= spec * (1.0 - seesSky) * 0.82;
+  // a dim, warm-grey street reflection in its place
+  outgoingLight += (1.0 - seesSky) * (1.0 - uNight * 0.85) * vec3(0.05, 0.048, 0.045) * (0.4 + fres);
+  {
+    // mullions and transoms as a pixel-filtered grid on the pane edges: sharp up close, an even
+    // tone far away (thin bars as geometry only shimmer at a distance)
+    vec2 fw = max(fwidth(vKUv), vec2(1e-5));
+    vec2 dd = abs(fract(vKUv + 0.5) - 0.5) / fw;
+    vec2 wpx = vec2(0.045, 0.03) / fw;
+    vec2 ln = clamp(wpx * 0.5 + 0.5 - dd, 0.0, 1.0) * min(vec2(1.0), wpx);
+    float bar = max(ln.x, ln.y) * smoothstep(8.0, 30.0, kd);
+    outgoingLight = mix(outgoingLight, outgoingLight * 0.4 + vec3(0.025, 0.027, 0.03) * (1.0 - uNight), bar * 0.9);
+  }
 #ifdef USE_ENVMAP
   // coated glazing: a stronger mirror than plain glass's 4 %
-  outgoingLight += radiance * 0.28 * (1.0 - fres);
+  outgoingLight += radiance * (kSpandrel ? 0.2 : 0.28) * (1.0 - fres) * mix(0.15, 1.0, seesSky);
 #endif
+  if (kSpandrel) outgoingLight *= 0.82;
 }
 #include <opaque_fragment>`,
       );

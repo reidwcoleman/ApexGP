@@ -14,7 +14,7 @@ export interface Box {
   y0: number;
   h: number;
   /** what it is: a building, a prop (breakable props get knocked over) */
-  kind: 'building' | 'prop' | 'soft' | 'breakable' | 'wall';
+  kind: 'building' | 'prop' | 'soft' | 'breakable' | 'wall' | 'car';
   ref?: unknown;
   alive: boolean;
 }
