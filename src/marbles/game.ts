@@ -3138,12 +3138,17 @@ export class MarbleGame {
         want = vy - this.yawOff;
       }
     } else if (c.cup && this.cupP) {
-      // (the ball in view; right on top of it, the goal you're shooting at)
+      // (behind you, looking at the ball; right on top of it, round toward the goal you're shooting
+      // at, but never so far round that the ball's out of the side of the picture)
       const ball = this.cupP.ballNear(m.pos);
       const t = this.camTmp.set(0, 0, 0);
       if (ball) t.subVectors(ball.pos, m.pos);
-      if (!ball || Math.hypot(t.x, t.z) < 5) c.cup.goal(this.cupP.teamOf(f.c.id), t).sub(m.pos);
-      want = Math.atan2(t.x, t.z);
+      const bl = Math.hypot(t.x, t.z), by = Math.atan2(t.x, t.z);
+      if (!ball || bl < 5) {
+        c.cup.goal(this.cupP.teamOf(f.c.id), t).sub(m.pos);
+        want = Math.atan2(t.x, t.z);
+        if (ball && bl > 0.6) want = by + THREE.MathUtils.clamp(Math.atan2(Math.sin(want - by), Math.cos(want - by)), -0.6, 0.6);
+      } else want = by;
     } else if (c.plate) {
       const d = m.pos.clone().sub(c.plate.center);
       d.y = 0;
@@ -3160,7 +3165,20 @@ export class MarbleGame {
     // (the player's camera holds still; otherwise it swings round behind the way ahead)
     if (free) {
       if (!this.dragging) this.camYaw = lerpAngle(this.camYaw, want, this.snapCam ? 1 : Math.min(1, dt * 2.2 * freeK));
-    } else if (!this.manualCam || this.snapCam) this.camYaw = lerpAngle(this.camYaw, want, this.snapCam ? 1 : Math.min(1, dt * (c.plate ? 1.5 : 3)));
+    } else if (!this.manualCam || this.snapCam) this.camYaw = lerpAngle(this.camYaw, want, this.snapCam ? 1 : Math.min(1, dt * (c.cup ? 4.5 : c.plate ? 1.5 : 3)));
+    // (the ball games: look round with the mouse all you like, but not so far that you lose the
+    // ball: past about 43 degrees off it, the view is held there, with you and it both in the picture)
+    if (c.cup && this.cupP && !c.cup.gates) {
+      const ball = this.cupP.ballNear(m.pos);
+      const bx = ball ? ball.pos.x - m.pos.x : 0, bz = ball ? ball.pos.z - m.pos.z : 0;
+      if (ball && Math.hypot(bx, bz) > 1.5) {
+        const by = Math.atan2(bx, bz), lim = 0.75;
+        const d = Math.atan2(Math.sin(this.camYaw + this.yawOff - by), Math.cos(this.camYaw + this.yawOff - by));
+        if (Math.abs(d) > lim) this.yawOff -= (d - Math.sign(d) * lim) * Math.min(1, dt * 10);
+        // (last frame there was no fitting you both in, looking this way from here: round toward the ball)
+        else if (this.frameMiss) this.yawOff -= d * Math.min(1, dt * 4);
+      }
+    }
     const yaw = this.camYaw + this.yawOff;
     const pt = this.pitchOff;
     // (Cookie Crumble: the floors above the one you're on fade away, and the camera looks down on yours)
@@ -3217,17 +3235,18 @@ export class MarbleGame {
         const up = ball.pos.y - c.cup.center.y - c.cup.cfg.R;
         if (up > 0.5) look.y += up * THREE.MathUtils.clamp(1 - d / 34, 0.25, 1) * 0.6;
       }
-      // (but you never leave it: with the camera pinned against the glass right over you, or the
-      // view up after a high ball, the aim comes back down until you're inside the frame again)
-      // (turned, not slid: with the ball far off, sliding the aim along the ground hardly turns the view)
-      const toP = this.camTmp.subVectors(tgt, pos), toL = look.clone().sub(pos);
-      // (Bean Hoops, with your back to the end wall and the camera right over you: the court comes first)
-      const pin = hoopy2 && Math.abs(pos.z - c.cup.center.z) > c.cup.cfg.HL - 1.5;
-      const lim = THREE.MathUtils.degToRad(this.camera.fov / 2) * (pin ? 1.7 : hoopy2 ? 0.82 : 0.58), a = toP.angleTo(toL);
-      if (a > lim) {
-        const len = toL.length(), k = 1 - lim / a;
-        toL.normalize().lerp(toP.normalize(), k).normalize();
-        look.copy(pos).addScaledVector(toL, len);
+      // (and then both of you in the picture, the ball first: see frameBall. When there's no aim
+      // that has both, the camera's too high over you for a ball that far off (pinned against the
+      // glass behind you): it comes down behind your shoulder until there is)
+      if (ball) {
+        const P = this.frameP.copy(tgt).setY(tgt.y + 0.4), look0 = look.clone();
+        let fit = this.frameBall(pos, look, P, ball.pos);
+        for (let i = 0; i < 14 && !fit && pos.y > tgt.y + 2.2; i++) {
+          pos.y = Math.max(tgt.y + 2.2, pos.y - 0.6);
+          look.copy(look0);
+          fit = this.frameBall(pos, look, P, ball.pos);
+        }
+        this.frameMiss = !fit;
       }
     }
     if (this.snapCam) {
@@ -3242,9 +3261,80 @@ export class MarbleGame {
       this.camPos.y += (pos.y - this.camPos.y) * Math.min(1, dt * (c.crumble ? 9 : 4.5));
       this.camLook.lerp(look, Math.min(1, dt * 10));
     }
+    // (the ball games: the smoothing mustn't lag the ball out of the picture either)
+    if (c.cup && this.cupP) {
+      const ball = this.cupP.ballNear(m.pos);
+      if (ball) {
+        const P = this.frameP.copy(tgt).setY(tgt.y + 0.4), look0 = this.camLook.clone();
+        // (still too high for both, the height lagging behind: down a little faster than it would;
+        // the last try's aim stands, which has the ball whatever else)
+        let fit = this.frameBall(this.camPos, this.camLook, P, ball.pos);
+        for (let i = 0; i < 4 && !fit && this.camPos.y > tgt.y + 2.2; i++) {
+          this.camPos.y -= 0.1;
+          this.camLook.copy(look0);
+          fit = this.frameBall(this.camPos, this.camLook, P, ball.pos);
+        }
+      }
+    }
     cam.position.copy(this.camPos);
     cam.lookAt(this.camLook);
     this.camEnd(dt);
+  }
+
+  private frameCam = new THREE.PerspectiveCamera();
+  /** the ball games: last frame's aim couldn't get you and the ball in together */
+  private frameMiss = false;
+  private frameP = new THREE.Vector3();
+  private frameV = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  private frameQ = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()];
+  /**
+   * The ball games: the camera stays where it is and the aim (`look`) turns, as little as it can,
+   * until the ball and the bean you're following are both well inside the picture. When they can't
+   * both be (the camera pinned to the glass right over you, the ball at the far end), the ball wins:
+   * it's held just inside the edge and you're as close to the other edge as it gets.
+   */
+  private frameBall(pos: THREE.Vector3, look: THREE.Vector3, P: THREE.Vector3, B: THREE.Vector3): boolean {
+    const fc = this.frameCam, cam = this.camera;
+    if (fc.fov !== cam.fov || fc.aspect !== cam.aspect) {
+      fc.fov = cam.fov;
+      fc.aspect = cam.aspect;
+      fc.updateProjectionMatrix();
+    }
+    const [v, w, dir, pb, pp] = this.frameV;
+    const inside = (x: THREE.Vector3, m: number) => x.z < 1 && Math.abs(x.x) <= m && Math.abs(x.y) <= m;
+    const test = (d: THREE.Vector3) => {
+      fc.position.copy(pos);
+      fc.lookAt(v.copy(pos).add(d));
+      fc.updateMatrixWorld();
+      return [inside(v.copy(B).project(fc), 0.8), inside(w.copy(P).project(fc), 0.88)] as const;
+    };
+    const len = Math.max(1, look.distanceTo(pos));
+    dir.subVectors(look, pos).normalize();
+    const now = test(dir);
+    if (now[0] && now[1]) return true;
+    pb.subVectors(B, pos).normalize();
+    pp.subVectors(P, pos).normalize();
+    const [q, qi, qk] = this.frameQ;
+    q.setFromUnitVectors(pb, pp);
+    qi.identity();
+    // (from halfway between the two toward the ball: the first aim that has both, else the first
+    // that has the ball)
+    const ks = [0.5, 0.46, 0.42, 0.38, 0.34, 0.3, 0.26, 0.22, 0.18, 0.14, 0.1, 0.06, 0.03, 0];
+    let pick = -1, ballOnly = -1;
+    for (const k of ks) {
+      qk.copy(qi).slerp(q, k);
+      const d = w.copy(pb).applyQuaternion(qk);
+      const r = test(d.clone());
+      if (r[0] && r[1]) {
+        pick = k;
+        break;
+      }
+      if (r[0] && ballOnly < 0) ballOnly = k;
+    }
+    const k = pick >= 0 ? pick : ballOnly >= 0 ? ballOnly : 0;
+    qk.copy(qi).slerp(q, k);
+    look.copy(pos).addScaledVector(w.copy(pb).applyQuaternion(qk), len);
+    return pick >= 0;
   }
 
   /** the last of the camera, whatever it's following */

@@ -1,13 +1,13 @@
 // Wobble Mania: do the bots move about? Plays a round with the bots (run ahead, not drawn) and
 // reports how fast they go on average, how much of the time each is standing still, how far each
 // roams from where it started, and how the round came out.
-//   node tools/wobblemove.mjs --rounds jumpclub,volleyfolly,overfence [--secs 70] [--port 5197]
+//   node tools/wobblemove.mjs --rounds jumpclub,bigpush,beancup [--secs 70] [--port 5197]
 import { chromium } from 'playwright-core';
 import { CHROME, ANGLE } from './chrome.mjs';
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const port = opt('port', '5197');
-const rounds = opt('rounds', 'jumpclub,volleyfolly,overfence').split(',');
+const rounds = opt('rounds', 'jumpclub,bigpush,beancup').split(',');
 const secs = Number(opt('secs', 70));
 let browser;
 for (let tries = 0; tries < 6 && !browser; tries++) {

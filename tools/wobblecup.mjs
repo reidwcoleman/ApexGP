@@ -2,13 +2,13 @@
 // player would call a mistake: a ball that jumps without being hit, a ball lying dead where nobody
 // can get it, a ball or a bean outside the pitch, a goal straight from the drop, an own goal
 // given to the wrong bean, beans stood in a ball.
-//   node tools/wobblecup.mjs [--port 5197] [--rounds beancup,bigpush,overfence] [--runs 2]
+//   node tools/wobblecup.mjs [--port 5197] [--rounds beancup,bigpush,beanhoops] [--runs 2]
 import { chromium } from 'playwright-core';
 import { CHROME, ANGLE } from './chrome.mjs';
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const port = opt('port', '5197');
-const rounds = opt('rounds', 'beancup,bigpush,overfence,volleyfolly,beanhoops').split(',');
+const rounds = opt('rounds', 'beancup,bigpush,beanhoops').split(',');
 const runs = Number(opt('runs', 2));
 let browser;
 for (let tries = 0; tries < 6 && !browser; tries++) {

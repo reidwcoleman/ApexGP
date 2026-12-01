@@ -782,8 +782,16 @@ and bots; the contestants are original bean characters, not marbles.
     bar that speeds up: hop it).
   - **Ball games** (`course-soccer.ts` builds the pitch from a `CupCfg`, `soccer.ts` runs the balls
     on the host, `CupBrain` in `ai-play.ts` plays them): two teams, half the field goes home.
+    The camera always has the ball in the picture (`frameBall` in game.ts): it sits behind you on
+    the line to the ball, mouse-look holds within about 43 degrees of it, and every frame the aim
+    turns as little as it must to get the ball and you well inside the frame; when both won't go
+    (the camera pinned to the glass right over you, the ball at the far end) the camera comes down
+    behind your shoulder, and if they still won't, the ball wins. `tools/wobblesee.mjs --round
+    beancup` plays two minutes with the camera left alone and swung round with the mouse and fails
+    on a single frame without the ball (it was off 43% of the time before, 68% with the mouse).
     Bean Cup (soccer: goals, a second ball late on, golden goal), Big Push (one giant beach ball,
     no kicking, everyone shoves; push it over the other team's end line, the team piles in),
+    Bean Hoops, and, out of the show since 2026-12-01 at the user's request (code kept),
     Over the Fence (eight small balls and a net down the middle with glass above it for the
     beans: a dive lobs a ball over; when the clock stops the yard with more balls in it goes
     home, level is sudden death) and Volley Folly (volleyball: one big floaty ball and a net;
