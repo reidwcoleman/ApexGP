@@ -14,6 +14,8 @@ export interface CarFxMix {
   tyres: number;
   wind: number;
   buffet: number;
+  /** the open-face rush of air over the helmet: broadband hiss above ~1.5 kHz */
+  air?: number;
 }
 
 /**
@@ -53,6 +55,8 @@ export class CarFx {
   private windBP: BiquadFilterNode;
   private windG: GainNode;
   private buffetG: GainNode;
+  private airG: GainNode;
+  private airLP: BiquadFilterNode;
   private drsG: GainNode;
   private sqBase = 820;
   private sqLast = 0;
@@ -205,6 +209,18 @@ export class CarFx {
     buffWob.connect(buffWobG).connect(buffAM.gain);
     this.buffetG = gainNode(ctx, 0);
     chain(pink(), buffLP, buffAM, this.buffetG, this.out);
+    // the air itself: a helmet-cam at speed is as loud above 2 kHz as it is in the engine's low mids —
+    // a broadband hiss (flatness 0.8–0.97 against the engine's lines, the two Spa recordings agree),
+    // torn by the turbulence off the halo and the cockpit rim into slow gusts, never a steady fan
+    const airHP = biquad(ctx, 'highpass', 850, 0.6);
+    this.airLP = biquad(ctx, 'lowpass', 4500, 0.5);
+    const airAM = gainNode(ctx, 0.75);
+    loopSource(ctx, b.wander, 3.1).connect(gainNode(ctx, 0.35)).connect(airAM.gain);
+    loopSource(ctx, b.wander, 11).connect(gainNode(ctx, 0.12)).connect(airAM.gain);
+    this.airG = gainNode(ctx, 0);
+    // (pink, centred ~2.5 kHz and gone by 8: the helmet's shell takes the very top off — the recordings
+    // carry 12 dB less in 8–16 kHz than in 2–8)
+    chain(pink(), airHP, biquad(ctx, 'peaking', 2500, 0.7, 4), this.airLP, biquad(ctx, 'lowpass', 7000, 0.7), airAM, this.airG, this.out);
     const drsBP = biquad(ctx, 'bandpass', 2800, 1.1);
     this.drsG = gainNode(ctx, 0);
     chain(white(), drsBP, this.drsG, this.out);
@@ -281,6 +297,9 @@ export class CarFx {
     setT(this.windG.gain, 0.3 * q * (s.drs ? 0.82 : 1) * mix.wind, now, 0.06);
     setT(this.windBP.frequency, (380 + 16 * v) * (s.drs ? 1.18 : 1), now, 0.1);
     setT(this.buffetG.gain, 0.5 * q * (s.drs ? 0.75 : 1) * mix.buffet, now, 0.08);
+    // (∝ v^2.4 at the ear: next to nothing at a hairpin, a wall of hiss at 330 km/h)
+    setT(this.airG.gain, 0.6 * Math.pow(clamp(v / 92, 0, 1.25), 2.4) * (mix.air ?? 0), now, 0.08);
+    setT(this.airLP.frequency, 2800 + 25 * v, now, 0.1);
     setT(this.drsG.gain, s.drs ? 0.035 * q * (0.5 + mix.wind) : 0, now, 0.12);
   }
 

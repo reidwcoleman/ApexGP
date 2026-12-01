@@ -330,14 +330,23 @@ for (let t0 = 0; t0 + HOP <= N / sr + 1e-6; t0 += HOP) {
     const p = (0.5 * (a - g)) / (a - 2 * b + g || 1);
     dom = (bi + p) * binHz;
   }
-  // firing pitch: harmonic-sum search ±15 % around the expected firing frequency
-  let bestF = fExp, bestS = -1e9;
-  for (let r = 0.85; r <= 1.15; r += 0.001) {
-    const f = fExp * r;
-    let sc = 0;
-    for (let k = 1; k <= 6; k++) sc += Math.log10(magAt(mag, f * k) + 1e-9) / Math.sqrt(k);
-    if (sc > bestS) { bestS = sc; bestF = f; }
-  }
+  // firing pitch: harmonic-sum search ±15 % around the expected firing frequency, over the whole
+  // half-order comb (rpm/120 × k: the firing harmonics are every sixth line of it). Onboard the firing
+  // line itself can sit 15 dB under the crank order (the helmet-cam recordings do), so a search on the
+  // firing harmonics alone wanders off to whatever peak is nearest
+  // (both searches run; the closer one stands — the outside views still sound the firing line on top)
+  const search = (sub, K) => {
+    let bf = fExp, bs = -1e9;
+    for (let r = 0.85; r <= 1.15; r += 0.001) {
+      const f = fExp * r;
+      let sc = 0;
+      for (let k = 1; k <= K; k++) sc += Math.log10(magAt(mag, (f / sub) * k) + 1e-9) / Math.sqrt(k);
+      if (sc > bs) { bs = sc; bf = f; }
+    }
+    return bf;
+  };
+  const fFire = search(1, 6), fComb = search(6, 18);
+  const bestF = Math.abs(fComb / fExp - 1) < Math.abs(fFire / fExp - 1) ? fComb : fFire;
   // share of 80–6000 Hz energy that sits on firing harmonics (±2.5 %) or half-orders
   let eTot = 0, eH = 0;
   for (let i = Math.floor(80 / binHz); i < 6000 / binHz; i++) {

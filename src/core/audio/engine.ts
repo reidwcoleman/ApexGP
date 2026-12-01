@@ -212,6 +212,9 @@ export interface EngineMix {
   ers: number;
   /** structure-borne low engine orders heard through the tub, the seat and the helmet */
   hull: number;
+  /** dB on the exhaust's firing order (rpm/20) and half that on its octave: inside the helmet the
+   * firing tone is only one line of a dense comb of half orders (0 = as the exhaust makes it) */
+  fireCut?: number;
 }
 
 export interface EngineDrive {
@@ -243,6 +246,9 @@ export class PlayerEngine {
   readonly src: EngineSource;
   private ctx: BaseAudioContext;
   private exLP: BiquadFilterNode;
+  private exFire: BiquadFilterNode;
+  private exFire2: BiquadFilterNode;
+  private inFire: BiquadFilterNode;
   private exG: GainNode;
   private raspBP: BiquadFilterNode;
   private raspG: GainNode;
@@ -292,9 +298,11 @@ export class PlayerEngine {
     const exNasal = biquad(ctx, 'peaking', 1250, 0.8, -7);
     const exBark = biquad(ctx, 'peaking', 2000, 1.2, 0);
     this.exLP = biquad(ctx, 'lowpass', 6000, 0.55);
+    this.exFire = biquad(ctx, 'peaking', 600, 6, mix.fireCut ?? 0);
+    this.exFire2 = biquad(ctx, 'peaking', 1200, 6, (mix.fireCut ?? 0) * 0.5);
     this.exG = gainNode(ctx, 1);
     sp.connect(exBody, 0);
-    chain(exBody, exWarm, exNasal, exBark, this.exLP, this.exG);
+    chain(exBody, exWarm, exNasal, exBark, this.exFire, this.exFire2, this.exLP, this.exG);
 
     // --- rasp: gated noise, band-passed
     const raspHP = biquad(ctx, 'highpass', 650, 0.6);
@@ -327,7 +335,8 @@ export class PlayerEngine {
     this.inLP = biquad(ctx, 'lowpass', 3000, 0.6);
     this.inView = gainNode(ctx, mix.intake);
     sp.connect(inBox, 2);
-    chain(inBox, inHonk, this.inLP, this.inView, near);
+    this.inFire = biquad(ctx, 'peaking', 600, 6, mix.fireCut ?? 0);
+    chain(inBox, inHonk, this.inFire, this.inLP, this.inView, near);
 
     // --- induction roar
     this.roarBP = biquad(ctx, 'bandpass', 1100, 0.65);
@@ -410,10 +419,13 @@ export class PlayerEngine {
     // alternate strong/weak cylinder by cylinder: order 1.5), so this carries it. One oscillator at the
     // half order (rpm/120) with the orders as its harmonics, wandering slightly in pitch and level
     // (combustion to combustion, the mounts flexing): not a synth's steady line.
+    // (2026-12-01: past order 2 the recording is a comb of half orders out to order 5 and beyond,
+    // each 12–18 dB under the crank order — 2½ −12, 3 −18, 3½ −17, 4 −13, 5 −18 at 11,100 rpm — the
+    // tub's rasp rather than a tone; the low-pass opened from 900 Hz to let them through)
     const hw = ctx.createPeriodicWave(
-      new Float32Array([0, 0, 0, 0, 0, 0, 0, 0, 0]),
-      //                 ½    1    1½    2     2½    3     3½    4
-      new Float32Array([0, 0.12, 1.0, 0.62, 0.3, 0.11, 0.16, 0.05, 0.06]),
+      new Float32Array(11),
+      //                     ½    1    1½    2    2½   3     3½    4     4½    5
+      new Float32Array([0, 0.12, 1.0, 0.62, 0.3, 0.3, 0.06, 0.17, 0.24, 0.09, 0.14]),
     );
     this.hullOsc = new OscillatorNode(ctx, { frequency: 90 });
     this.hullOsc.setPeriodicWave(hw);
@@ -423,7 +435,7 @@ export class PlayerEngine {
     const hAm = gainNode(ctx, 1);
     const hAmSrc = loopSource(ctx, bufs.wander, 2.9);
     hAmSrc.connect(gainNode(ctx, 0.16)).connect(hAm.gain);
-    const hLP = biquad(ctx, 'lowpass', 900, 0.7);
+    const hLP = biquad(ctx, 'lowpass', 1700, 0.6);
     this.hullG = gainNode(ctx, 0);
     chain(this.hullOsc, hAm, hLP, this.hullG, near);
     this.hullOsc.start();
@@ -464,6 +476,9 @@ export class PlayerEngine {
   setMix(mix: EngineMix, now: number): void {
     this.mix = mix;
     setT(this.exView.gain, mix.exhaust, now, 0.08);
+    setT(this.exFire.gain, mix.fireCut ?? 0, now, 0.08);
+    setT(this.exFire2.gain, (mix.fireCut ?? 0) * 0.5, now, 0.08);
+    setT(this.inFire.gain, mix.fireCut ?? 0, now, 0.08);
     setT(this.inView.gain, mix.intake, now, 0.08);
   }
 
@@ -484,6 +499,10 @@ export class PlayerEngine {
     // layer levels crossfaded by revs and load
     const lpHz = (1600 + 5200 * thr * (0.4 + 0.6 * R) + 1200 * R) * d.dop;
     setT(this.exLP.frequency, lpHz, now, 0.03);
+    const fire = Math.max(30, (d.rpm / 20) * d.dop);
+    setT(this.exFire.frequency, fire, now, 0.012);
+    setT(this.exFire2.frequency, fire * 2, now, 0.012);
+    setT(this.inFire.frequency, fire, now, 0.012);
     setT(this.exG.gain, 0.8 + 0.25 * R, now, 0.05);
     if (!cutting) {
       setT(this.raspG.gain, (0.12 + 0.88 * thr) * (0.3 + 0.7 * Math.pow(R, 1.4)) * RASP * m.rasp, now, 0.03);
