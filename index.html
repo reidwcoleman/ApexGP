@@ -212,6 +212,7 @@
           <div class="pk-top">
             <div class="pk-tabs"><button class="pk-tab on" data-tab="games">Games</button><button class="pk-tab" data-tab="media">Media</button></div>
             <div class="pk-status">
+              <button class="pk-ico" id="pk-web" aria-label="Web browser" title="Web browser"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.7" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M3.5 12h17M12 3.3c3.2 3.3 3.2 14.1 0 17.4M12 3.3c-3.2 3.3-3.2 14.1 0 17.4" fill="none" stroke="currentColor" stroke-width="2.2"/></svg></button>
               <button class="pk-ico" id="pk-find" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button>
               <button class="pk-ico" id="pk-gear" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M10.3 2h3.4l.5 2.7 1.6.7 2.3-1.6 2.4 2.4-1.6 2.3.7 1.6 2.7.5v3.4l-2.7.5-.7 1.6 1.6 2.3-2.4 2.4-2.3-1.6-1.6.7-.5 2.7h-3.4l-.5-2.7-1.6-.7-2.3 1.6-2.4-2.4 1.6-2.3-.7-1.6L1.7 13.7v-3.4l2.7-.5.7-1.6-1.6-2.3 2.4-2.4 2.3 1.6 1.6-.7.5-2.7zM12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z"/></svg></button>
               <button class="pk-me" id="pk-me" aria-label="Switch user"><i></i></button>
@@ -365,7 +366,7 @@
       #picker .pk-status { display: flex; align-items: center; }
       #picker .pk-ico { width: calc(40 * var(--u)); height: calc(40 * var(--u)); display: grid; place-items: center; border-radius: 50%; transition: background 0.15s, color 0.15s; }
       #picker .pk-ico svg { width: 56%; }
-      #picker #pk-find { margin-right: calc(30 * var(--u)); }
+      #picker #pk-web, #picker #pk-find { margin-right: calc(30 * var(--u)); }
       #picker #pk-gear { margin-right: calc(30 * var(--u)); }
       #picker .pk-ico:hover { background: rgba(255, 255, 255, 0.18); }
       #picker .pk-ico:focus { background: #fff; color: #10121a; }
@@ -484,7 +485,7 @@
         #picker { --u: calc(100vw / 640); --col: calc(32 * var(--u)); }
         #picker .pk-top { left: var(--col); right: var(--col); }
         #picker .pk-me { margin-right: calc(18 * var(--u)); }
-        #picker #pk-find, #picker #pk-gear { margin-right: calc(8 * var(--u)); }
+        #picker #pk-web, #picker #pk-find, #picker #pk-gear { margin-right: calc(8 * var(--u)); }
         #picker .pk-card { width: calc(420 * var(--u)); height: calc(300 * var(--u)); }
         #picker .pk-menu { left: var(--col); bottom: calc(166 * var(--u)); }
         #picker .pk-name { font-size: calc(24 * var(--u)); }
@@ -663,7 +664,7 @@
 
         // ---- home ----
         var gameRow = $('.pk-row[data-row="games"]'), mediaRow = $('.pk-row[data-row="media"]');
-        var tabs = $$('.pk-tab'), findB = $('#pk-find'), gearB = $('#pk-gear'), meB = $('#pk-me'), play = $('#pk-play'), more = $('#pk-more'), menu = $('.pk-menu');
+        var tabs = $$('.pk-tab'), webB = $('#pk-web'), findB = $('#pk-find'), gearB = $('#pk-gear'), meB = $('#pk-me'), play = $('#pk-play'), more = $('#pk-more'), menu = $('.pk-menu');
         var homeEl = $('.pk-home'), cardBox = $('.pk-cards'), nameEl = $('.pk-name'), nameTx = $('.pk-name span');
         var bg = $$('.pk-bg i'), bgOn = 0, shows = $$('.pk-show');
         var gameTiles = [].slice.call(gameRow.children), games = gameTiles.filter(function (c) { return c.getAttribute('data-game') !== 'lib'; });
@@ -780,6 +781,7 @@
         var closeMenu = function () { if (menu.hidden) return; menu.hidden = true; over = null; put(more); };
         $$('.pk-menu button').forEach(function (b) { b.addEventListener('click', function () { var a = b.getAttribute('data-act'); closeMenu(); if (a === 'spin') spin(); else page('lib'); }); });
         var down = function (on) { homeEl.classList.toggle('down', on); };
+        webB.addEventListener('click', function () { location.href = 'web/index.html'; });
         findB.addEventListener('click', function () { page('find'); });
         gearB.addEventListener('click', function () { page('set'); });
         var switching = false;
@@ -852,7 +854,7 @@
           if (over === 'lib') { var cols = Math.max(1, Math.round($('.pk-grid').clientWidth / lgs[0].offsetWidth - 0.4)); put(flat(lgs, d === 'L' ? -1 : d === 'R' ? 1 : d === 'U' ? -cols : cols)); tickS(); return; }
           if (over === 'set') { if (d === 'U' || d === 'D') { put(flat(sets, d === 'U' ? -1 : 1)); tickS(); } return; }
           if (over === 'find') { if (d === 'U' || d === 'D') { if (d === 'U' && a === hits[0]) put(field); else if (hits.length) put(flat(hits, d === 'U' ? -1 : 1)); tickS(); } return; }
-          var tops = [tabs[0], tabs[1], findB, gearB, meB], ti = tops.indexOf(a);
+          var tops = [tabs[0], tabs[1], webB, findB, gearB, meB], ti = tops.indexOf(a);
           if (ti >= 0) {
             if (d === 'L' || d === 'R') { put(flat(tops, d === 'L' ? -1 : 1)); tickS(); }
             if (d === 'D') { put(cur); tickS(); }

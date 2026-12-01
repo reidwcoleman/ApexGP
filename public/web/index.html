@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta name="color-scheme" content="dark" />
+    <title>Web</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='9' fill='none' stroke='%23ff5a68' stroke-width='2'/%3E%3Cpath d='M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18' fill='none' stroke='%23ff5a68' stroke-width='2'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body>
+    <header id="chrome">
+      <div id="strip">
+        <a id="games" href="../" title="Back to games" aria-label="Back to games">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4 6 10l6 6" /></svg><span>Games</span>
+        </a>
+        <div id="tabs" role="tablist" aria-label="Tabs"></div>
+        <button id="new-tab" class="ib" title="New tab (Alt+T)" aria-label="New tab">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg>
+        </button>
+      </div>
+      <div id="toolbar">
+        <button id="back" class="ib" title="Back (Alt+Left)" aria-label="Back" disabled>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10H4M9 5l-5 5 5 5" /></svg>
+        </button>
+        <button id="forward" class="ib" title="Forward (Alt+Right)" aria-label="Forward" disabled>
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M11 5l5 5-5 5" /></svg>
+        </button>
+        <button id="reload" class="ib" title="Reload (Alt+R)" aria-label="Reload" disabled>
+          <svg class="i-reload" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 4v3.5h-3.5" /></svg>
+          <svg class="i-stop" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" /></svg>
+        </button>
+        <form id="omni" role="search" autocomplete="off">
+          <span id="omni-ico" aria-hidden="true">
+            <svg class="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5" /><path d="m13 13 4 4" /></svg>
+            <svg class="i-lock" viewBox="0 0 20 20"><rect x="5" y="9" width="10" height="7" rx="1.5" /><path d="M7 9V7a3 3 0 0 1 6 0v2" /></svg>
+            <svg class="i-open" viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5" /><path d="M10 6.5v4M10 13.5v.1" /></svg>
+          </span>
+          <input id="address" type="text" inputmode="url" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Search or enter an address" />
+          <button id="star" type="button" class="ib" title="Add to shortcuts" aria-label="Add to shortcuts" aria-pressed="false" hidden>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m10 3 2.1 4.4 4.9.7-3.5 3.4.8 4.8L10 14l-4.3 2.3.8-4.8L3 8.1l4.9-.7z" /></svg>
+          </button>
+        </form>
+        <button id="menu-btn" class="ib" title="Settings" aria-label="Settings" aria-haspopup="true" aria-expanded="false">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h12" /></svg>
+        </button>
+      </div>
+      <div id="info" role="status" hidden>
+        <p>Google asked for a robot check, so these are Google’s results from Startpage.</p>
+        <button type="button" class="link" id="info-google">Try Google anyway</button>
+        <button type="button" class="ib" id="info-x" title="Dismiss" aria-label="Dismiss"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" /></svg></button>
+      </div>
+      <div id="progress" aria-hidden="true"><i></i></div>
+    </header>
+
+    <main id="stage">
+      <section id="ntp" aria-label="New tab">
+        <div class="ntp-in">
+          <h1>Search the web</h1>
+          <form id="ntp-form" role="search" autocomplete="off">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5" /><path d="m13 13 4 4" /></svg>
+            <input id="ntp-q" type="text" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Search or enter an address" />
+          </form>
+          <div id="notice" role="status" hidden>
+            <p></p>
+            <button type="button" class="btn">Try again</button>
+          </div>
+          <section class="ntp-sec" id="sec-shortcuts">
+            <h2>Shortcuts</h2>
+            <div id="shortcuts"></div>
+          </section>
+          <section class="ntp-sec" id="sec-recent" hidden>
+            <div class="sec-head"><h2>Recently visited</h2><button type="button" class="link" id="clear-recent">Clear</button></div>
+            <ul id="recent"></ul>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <div id="suggest" role="listbox" hidden></div>
+
+    <div id="menu" role="menu" hidden>
+      <p class="menu-h" id="engine-h">Search with</p>
+      <div id="engines" role="group" aria-labelledby="engine-h"></div>
+      <hr />
+      <button type="button" role="menuitem" data-act="fullscreen">Full screen</button>
+      <button type="button" role="menuitem" data-act="clear">Clear browsing data</button>
+      <hr />
+      <a role="menuitem" href="../">Back to games</a>
+    </div>
+
+    <div id="toast" role="status" aria-live="polite"></div>
+
+    <script src="config.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
