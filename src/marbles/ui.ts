@@ -1,4 +1,6 @@
-import { POOL, ROUNDS } from './courses.ts';
+import { POOL } from './courses.ts';
+import { HATS, HAT_NAME, PALETTE, PATS, PAT_NAME, sameOutfit, type Hat, type Outfit, type Pat } from './bean.ts';
+import type { Thumbs } from './locker.ts';
 /** The show's screens and HUD (DOM over the canvas). */
 
 const h = (tag: string, cls = '', html = '') => {
@@ -41,6 +43,7 @@ export class UI {
   private dots = new Map<number, HTMLElement>();
   private bannerT = 0;
   touch: { x: number; y: number; jump: boolean; dash: boolean; grab: boolean; hold: boolean } | null = null;
+  private touchEl: HTMLElement | null = null;
 
   constructor(private root: HTMLElement) {
     this.tagsEl = this.layer('mm-tags');
@@ -76,6 +79,7 @@ export class UI {
     kind: string;
     onPrev(): void;
     onNext(): void;
+    onSkins(): void;
     onPlay(): void;
     onHost(): void;
     onJoin(code: string): void;
@@ -87,39 +91,48 @@ export class UI {
   }) {
     const m = this.menuEl;
     m.innerHTML = `
-      <a class="mm-back" href="./">&#8592; All games</a>
-      <div>
+      <section class="mm-home">
+        <a class="mm-back" href="./"><span aria-hidden="true">&#8592;</span> All games</a>
         <div class="mm-title">Wobble<span>Mania</span></div>
-        <div class="mm-tag">24 jelly beans. 6 rounds, dealt from ${POOL.length}. 1 crown.</div>
-        <div class="mm-show">${POOL.map((id) => ROUNDS[id]).map((x) => `<i class="k-${x.kind}">${x.name}</i>`).join('')}</div>
-        <div class="mm-picker">
-          <button class="mm-arrow" data-a="prev" aria-label="Previous outfit">&#8249;</button>
-          <div class="mm-dname"></div>
-          <button class="mm-arrow" data-a="next" aria-label="Next outfit">&#8250;</button>
-        </div>
-        <label class="mm-name"><span>NAME</span><input maxlength="14" spellcheck="false" autocomplete="off" value="${esc(o.name)}" placeholder="Your name" aria-label="Your name"></label>
-        <div class="mm-level">
-          <span class="mm-level-k">BOTS</span>
-          <div class="mm-seg" role="radiogroup" aria-label="Bot difficulty">${o.levels.map((l) => `<button role="radio" data-l="${l.id}" class="${l.id}">${esc(l.name)}</button>`).join('')}</div>
-          <div class="mm-level-b"></div>
-        </div>
-        <div class="mm-actions">
-          <button class="mm-btn" data-a="play">PLAY</button>
+        <p class="mm-tag">24 jelly beans. ${POOL.length} rounds to be dealt from. One crown.</p>
+        <div class="mm-cta">
+          <button class="mm-btn big" data-a="play">PLAY</button>
           <button class="mm-btn pink" data-a="host">PLAY WITH FRIENDS</button>
-          <span class="mm-join"><input maxlength="4" placeholder="CODE" spellcheck="false" autocomplete="off" aria-label="Party code"><button class="mm-btn alt" data-a="join">JOIN</button></span>
         </div>
-        <div class="mm-help">
-          <b>WASD / Arrows</b><span>run</span>
-          <b>Left click / Space</b><span>jump</span>
-          <b>Right click / Ctrl</b><span>dive (and bowl the others over)</span>
-          <b>Shift / E (hold)</b><span>grab whoever is in front of you</span>
-          <b>G</b><span>cheer (your friends see it)</span>
-          <b>? boxes</b><span>run into one for a power-up: ZOOM, SUPER JUMP or IRON BEAN</span>
-          <b>Mouse</b><span>look around (click the game first) &nbsp;·&nbsp; <b>M</b> music</span>
+        <div class="mm-join" role="group" aria-label="Join a party">
+          <span class="mm-k">Got a code?</span>
+          <input maxlength="4" placeholder="ABCD" spellcheck="false" autocomplete="off" aria-label="Party code">
+          <button class="mm-btn alt" data-a="join">JOIN</button>
         </div>
-      </div><div></div>`;
+        <div class="mm-prefs">
+          <label class="mm-field"><span class="mm-k">Your name</span><input class="mm-name" maxlength="14" spellcheck="false" autocomplete="off" value="${esc(o.name)}" placeholder="Bean" aria-label="Your name"></label>
+          <div class="mm-field">
+            <span class="mm-k">Bots</span>
+            <div class="mm-seg" role="radiogroup" aria-label="Bot difficulty">${o.levels.map((l) => `<button role="radio" data-l="${l.id}" class="${l.id}">${esc(l.name)}</button>`).join('')}</div>
+          </div>
+          <p class="mm-level-b"></p>
+        </div>
+        <details class="mm-howto">
+          <summary>How to play</summary>
+          <div class="mm-help">
+            <b>WASD / Arrows</b><span>run</span>
+            <b>Space / Left click</b><span>jump</span>
+            <b>Ctrl / Right click</b><span>dive, and bowl the others over</span>
+            <b>Shift / E (hold)</b><span>grab whoever is in front of you; dive to throw them</span>
+            <b>G</b><span>cheer, for your friends to see</span>
+            <b>? boxes</b><span>a power-up: ZOOM, SUPER JUMP or IRON BEAN</span>
+            <b>Mouse</b><span>look around (click the game first) &nbsp;·&nbsp; <b>M</b> music</span>
+          </div>
+        </details>
+      </section>
+      <div class="mm-skinbar">
+        <button class="mm-round" data-a="prev" aria-label="Previous skin">&#8249;</button>
+        <button class="mm-skinbtn" data-a="skins" aria-label="Change your skin"><span class="mm-dname"></span><em>CHANGE SKIN</em></button>
+        <button class="mm-round" data-a="next" aria-label="Next skin">&#8250;</button>
+      </div>`;
     m.querySelector('[data-a=prev]')!.addEventListener('click', o.onPrev);
     m.querySelector('[data-a=next]')!.addEventListener('click', o.onNext);
+    m.querySelector('[data-a=skins]')!.addEventListener('click', o.onSkins);
     m.querySelector('[data-a=play]')!.addEventListener('click', o.onPlay);
     m.querySelector('[data-a=host]')!.addEventListener('click', o.onHost);
     const code = m.querySelector('.mm-join input') as HTMLInputElement;
@@ -137,7 +150,7 @@ export class UI {
       e.stopPropagation();
       if (e.key === 'Enter') join();
     });
-    const name = m.querySelector('.mm-name input') as HTMLInputElement;
+    const name = m.querySelector('input.mm-name') as HTMLInputElement;
     name.addEventListener('keydown', (e) => e.stopPropagation());
     name.addEventListener('input', () => o.onName(name.value.trim()));
     const pick = (id: string) => {
@@ -153,6 +166,144 @@ export class UI {
     pick(o.level);
     this.design(o.design, o.kind);
     m.classList.remove('mm-hide');
+    this.sync();
+  }
+  /** the skin picker sits under your bean: where its feet are on the screen (px) */
+  skinAt(x: number, y: number) {
+    const el = this.menuEl.querySelector('.mm-skinbar') as HTMLElement | null;
+    if (!el) return;
+    // (kept on the screen, clear of the menu column on the left)
+    const w = el.offsetWidth || 300, H = window.innerHeight, W = window.innerWidth;
+    const home = this.menuEl.querySelector('.mm-home') as HTMLElement | null;
+    const minX = (home ? home.getBoundingClientRect().right : 0) + 12 + w / 2;
+    const cx = Math.max(Math.min(minX, W - w / 2 - 12), Math.min(W - w / 2 - 12, x));
+    const cy = Math.max(80, Math.min(H - (el.offsetHeight || 64) - 14, y + 10));
+    el.style.transform = `translate(${(cx - w / 2).toFixed(0)}px, ${cy.toFixed(0)}px)`;
+    el.classList.add('placed');
+  }
+
+  // ------------------------------------------------------------------ the skins locker
+  /**
+   * Skins: every ready-made outfit as a picture of the bean wearing it, and your own made from a
+   * body colour, a pattern (and its colour), a hat (and its colour). Each pick is put on your bean
+   * straight away (it's standing beside the panel, turning round so you can see it).
+   */
+  locker(o: { outfit: Outfit; presets: Outfit[]; thumbs: Thumbs; onChange(x: Outfit): void; onDone(): void }) {
+    const el = this.lockerEl ?? (this.lockerEl = this.layer('mm-locker mm-hide'));
+    let cur: Outfit = { ...o.outfit };
+    let tab: 'outfits' | 'colours' | 'pattern' | 'hat' = 'outfits';
+    const named = (x: Outfit) => {
+      const p = o.presets.find((q) => sameOutfit(q, x));
+      return p ? { ...x, name: p.name } : { ...x, name: 'My Bean' };
+    };
+    el.innerHTML = `<section class="panel" role="dialog" aria-label="Skins">
+      <header><h2>Skins</h2><div class="cur"><b></b><small></small></div></header>
+      <nav role="tablist">${(['outfits', 'colours', 'pattern', 'hat'] as const).map((t) => `<button role="tab" data-t="${t}">${{ outfits: 'Outfits', colours: 'Colours', pattern: 'Pattern', hat: 'Hat' }[t]}</button>`).join('')}</nav>
+      <div class="body"></div>
+      <footer><button class="mm-btn alt" data-a="shuffle">SHUFFLE</button><button class="mm-btn" data-a="done">DONE</button></footer>
+    </section>`;
+    const body = el.querySelector('.body') as HTMLElement;
+    const label = () => {
+      const n = named(cur);
+      (el.querySelector('.cur b') as HTMLElement).textContent = n.name;
+      (el.querySelector('.cur small') as HTMLElement).textContent = `${PAT_NAME[cur.pat]} · ${HAT_NAME[cur.hat]}`;
+    };
+    const put = (x: Outfit) => {
+      cur = named(x);
+      label();
+      o.onChange(cur);
+      draw(false);
+    };
+    // a picture tile: the bean drawn when it's ready (a coloured blob until then)
+    const tile = (x: Outfit, text: string, on: boolean, data: string) => {
+      const url = o.thumbs.get(x, (u) => {
+        const img = body.querySelector(`[data-k="${CSS.escape(data)}"] img`) as HTMLImageElement | null;
+        if (img) (img.src = u), img.classList.add('in');
+      });
+      return `<button class="tile${on ? ' on' : ''}" data-k="${esc(data)}" aria-pressed="${on}"><span class="pic" style="--c:${css(x.a)};--d:${css(x.b)}"><img alt=""${url ? ` src="${url}" class="in"` : ''}></span><span class="tn">${esc(text)}</span></button>`;
+    };
+    const dots = (k: 'a' | 'b' | 'h1', title: string) => {
+      const v = cur[k] ?? (k === 'h1' ? 0xff4060 : 0xffffff);
+      return `<div class="sw"><h3>${title}</h3><div class="dots" data-f="${k}">${PALETTE.map((c) => `<button class="dot${c === v ? ' on' : ''}" style="--c:${css(c)}" data-c="${c}" aria-label="${css(c)}" aria-pressed="${c === v}"></button>`).join('')}</div></div>`;
+    };
+    const draw = (scroll = true) => {
+      for (const b of el.querySelectorAll<HTMLButtonElement>('nav button')) b.setAttribute('aria-selected', String(b.dataset.t === tab));
+      const top = body.scrollTop;
+      if (tab === 'outfits') {
+        const mine = !o.presets.some((q) => sameOutfit(q, cur));
+        body.innerHTML = `<div class="grid">${mine ? tile(cur, 'My Bean', true, 'mine') : ''}${o.presets.map((x, i) => tile(x, x.name, sameOutfit(x, cur), `p${i}`)).join('')}</div>`;
+      } else if (tab === 'colours') {
+        body.innerHTML = `${dots('a', 'Body')}${cur.pat === 'solid' ? '' : dots('b', 'Pattern')}${cur.hat === 'none' ? '' : dots('h1', 'Hat')}`;
+      } else if (tab === 'pattern') {
+        body.innerHTML = `<div class="grid">${PATS.map((p) => tile({ ...cur, pat: p, hat: 'none' }, PAT_NAME[p], cur.pat === p, `t${p}`)).join('')}</div>`;
+      } else {
+        body.innerHTML = `<div class="grid">${(['none', ...HATS.filter((x) => x !== 'none')] as Hat[]).map((hh) => tile({ ...cur, hat: hh }, HAT_NAME[hh], cur.hat === hh, `h${hh}`)).join('')}</div>`;
+      }
+      body.scrollTop = scroll ? 0 : top;
+    };
+    body.addEventListener('click', (e) => {
+      const t = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+      if (!t) return;
+      const k = t.dataset.k;
+      if (t.classList.contains('dot')) {
+        const f = (t.parentElement as HTMLElement).dataset.f as 'a' | 'b' | 'h1';
+        const c = Number(t.dataset.c);
+        const x: Outfit = { ...cur, [f]: c };
+        // (the limbs follow the body unless the outfit gave them a colour of their own)
+        if (f === 'a' && (cur.limb === undefined || cur.limb === cur.a)) delete x.limb;
+        return put(x);
+      }
+      if (!k) return;
+      if (k === 'mine') return;
+      if (k[0] === 'p') return put({ ...o.presets[Number(k.slice(1))] });
+      if (k[0] === 't') return put({ ...cur, pat: k.slice(1) as Pat });
+      if (k[0] === 'h') return put({ ...cur, hat: k.slice(1) as Hat, h1: cur.h1 ?? 0xff4060 });
+    });
+    for (const b of el.querySelectorAll<HTMLButtonElement>('nav button'))
+      b.addEventListener('click', () => {
+        tab = b.dataset.t as typeof tab;
+        draw();
+      });
+    el.querySelector('[data-a=shuffle]')!.addEventListener('click', () => {
+      const r = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
+      put({ name: 'My Bean', a: r(PALETTE), b: r(PALETTE), pat: r(PATS), hat: r(HATS), h1: r(PALETTE), h2: r(PALETTE) });
+    });
+    const done = () => {
+      document.removeEventListener('keydown', key, true);
+      o.thumbs.cancel();
+      el.classList.add('mm-hide');
+      this.sync();
+      o.onDone();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || (e.key === 'Enter' && !(e.target as HTMLElement).closest?.('button'))) {
+        e.preventDefault();
+        e.stopPropagation();
+        done();
+      }
+    };
+    document.addEventListener('keydown', key, true);
+    el.querySelector('[data-a=done]')!.addEventListener('click', done);
+    label();
+    draw();
+    el.classList.remove('mm-hide');
+    this.sync();
+    (el.querySelector('nav button') as HTMLElement).focus({ preventScroll: true });
+  }
+  private lockerEl: HTMLElement | null = null;
+  get lockerOpen() {
+    return !!this.lockerEl && !this.lockerEl.classList.contains('mm-hide');
+  }
+
+  /**
+   * What's on top decides what else shows: the touch buttons only in play (never over the menu,
+   * the results, the pause screen or the lobby), and the menu steps aside for the locker.
+   */
+  private sync() {
+    const over = (e: HTMLElement | null) => !!e && !e.classList.contains('mm-hide');
+    const covered = over(this.resultsEl) || over(this.pauseEl) || over(this.lobbyEl) || over(this.lockerEl) || over(this.menuEl);
+    this.touchEl?.classList.toggle('mm-hide', covered || this.hudEl.classList.contains('mm-hide'));
+    this.menuEl.classList.toggle('locker', over(this.lockerEl));
   }
 
   // ------------------------------------------------------------------ the party lobby
@@ -165,7 +316,7 @@ export class UI {
       <div class="code">${esc(o.code || '····')}</div>
       <div class="hint">${o.host ? 'Send friends the link, or they type the code under JOIN' : esc(o.status ?? 'Waiting for the host to start the show')}</div>
       ${o.host && o.code ? `<div class="row"><button class="mm-btn pink" data-a="copy">COPY INVITE LINK</button></div>` : ''}
-      <div class="mm-grid">${list}</div>
+      <div class="mm-grid mm-members">${list}</div>
       <div class="hint">${o.members.length} / ${o.max} players${bots > 0 ? ` · ${bots} bots fill the show` : ''}</div>
       <div class="row">${o.host ? `<button class="mm-btn" data-a="start" ${o.code ? '' : 'disabled'}>START SHOW</button>` : ''}<button class="mm-btn alt" data-a="leave">LEAVE</button></div>
     </div>`;
@@ -178,9 +329,11 @@ export class UI {
     });
     l.querySelector('[data-a=leave]')!.addEventListener('click', o.onLeave);
     l.classList.remove('mm-hide');
+    this.sync();
   }
   hideLobby() {
     this.lobbyEl.classList.add('mm-hide');
+    this.sync();
   }
   /** a short message at the top of the screen */
   /** a bar running down under the top of the screen (null hides it): the time left on a call, a fuse */
@@ -239,7 +392,7 @@ export class UI {
 
   /** an arrow at the screen's edge pointing at something off it (null hides it) */
   arrow(o: { x: number; y: number; a: number; text: string; color: number } | null) {
-    const el = this.arrowEl ?? (this.arrowEl = this.layer('mm-arrow mm-hide'));
+    const el = this.arrowEl ?? (this.arrowEl = this.layer('mm-point mm-hide'));
     el.classList.toggle('mm-hide', !o);
     if (!o) return;
     el.style.transform = `translate(${o.x.toFixed(0)}px, ${o.y.toFixed(0)}px)`;
@@ -306,10 +459,11 @@ export class UI {
   }
   design(name: string, kind: string) {
     const d = this.menuEl.querySelector('.mm-dname');
-    if (d) d.innerHTML = `${esc(name)}<small>${esc(kind)}</small>`;
+    if (d) d.innerHTML = `<b>${esc(name)}</b><small>${esc(kind)}</small>`;
   }
   hideMenu() {
     this.menuEl.classList.add('mm-hide');
+    this.sync();
   }
 
   // ------------------------------------------------------------------ round card, countdown, banner
@@ -365,8 +519,12 @@ export class UI {
   teams(list: { name: string; color: number; share: number; mine: boolean; label?: string }[] | null) {
     const el = this.teamEl ?? (this.teamEl = this.hudEl.appendChild(h('div', 'mm-teams')));
     el.classList.toggle('mm-hide', !list);
-    if (!list) return void (this.boardRows = 0);
+    if (!list) {
+      document.body.classList.remove('mm-has-board');
+      return void (this.boardRows = 0);
+    }
     el.classList.toggle('board', list.some((t) => t.label !== undefined));
+    document.body.classList.toggle('mm-has-board', el.classList.contains('board'));
     this.boardRows = el.classList.contains('board') ? list.length : 0;
     const key = list.map((t) => t.name).join();
     if (el.dataset.k !== key) {
@@ -407,6 +565,7 @@ export class UI {
   hud(show: boolean) {
     this.hudEl.classList.toggle('mm-hide', !show);
     this.tagsEl.classList.toggle('mm-hide', !show);
+    this.sync();
   }
   hudData(o: { title: string; status: string; pos?: number; total?: number; posNote?: string; timer?: string; dash: number; spectate?: string; race: boolean; keys: boolean }) {
     const q = (k: string) => this.hudEl.querySelector(`[data-k=${k}]`) as HTMLElement;
@@ -482,6 +641,7 @@ export class UI {
     r.querySelector('[data-a=next]')!.addEventListener('click', o.onNext);
     if (o.extra) r.querySelector('[data-a=extra]')!.addEventListener('click', o.extra.on);
     r.classList.remove('mm-hide');
+    this.sync();
   }
   autoCount(n: number) {
     const s = this.resultsEl.querySelector('.mm-auto span');
@@ -489,10 +649,12 @@ export class UI {
   }
   hideResults() {
     this.resultsEl.classList.add('mm-hide');
+    this.sync();
   }
 
   pause(show: boolean, o?: { onResume(): void; onMusic(): void; onQuit(): void; music: boolean; online?: boolean }) {
     this.pauseEl.classList.toggle('mm-hide', !show);
+    this.sync();
     if (!show || !o) return;
     this.pauseEl.innerHTML = `<div class="panel"><h2>${o.online ? 'Menu' : 'Paused'}</h2>
       ${o.online ? '<div class="hint">The show goes on while you look</div>' : ''}
@@ -508,7 +670,7 @@ export class UI {
   private touchControls() {
     const t: { x: number; y: number; jump: boolean; dash: boolean; grab: boolean; hold: boolean } = { x: 0, y: 0, jump: false, dash: false, grab: false, hold: false };
     this.touch = t;
-    const layer = this.layer('mm-touch');
+    const layer = (this.touchEl = this.layer('mm-touch mm-hide'));
     const stick = h('div', 'mm-stick');
     const knob = h('i');
     stick.appendChild(knob);

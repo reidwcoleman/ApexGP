@@ -89,6 +89,47 @@ export const OUTFITS: Outfit[] = [
   { name: 'Snow Cat', a: 0xf4f8ff, b: 0xb8c8e0, pat: 'leopard', hat: 'cat', h1: 0xf4f8ff, h2: 0xffc8d8 },
 ];
 
+/** the colours the locker offers (body, pattern, hat) */
+export const PALETTE: number[] = [
+  0xff3b4e, 0xff5a1f, 0xff8a1f, 0xffc21f, 0xfff04a, 0xb8f04a, 0x4ad06a, 0x16c8a0, 0x16c8c0, 0x5fc8ff,
+  0x3fa4ff, 0x4a5cff, 0x8a46ff, 0xc85bff, 0xff5fa8, 0xff8ac8, 0xffd8a8, 0xb07a4a, 0x8a5232, 0x5a3414,
+  0xffffff, 0xd9dde6, 0x8a93a8, 0x4a4a5a, 0x24242e, 0x1d1f5a, 0x2a3a6a, 0x2f8a46, 0x9a1010, 0xf2e6ff,
+];
+
+/** what a pattern and a hat are called on a label */
+export const PAT_NAME: Record<Pat, string> = { solid: 'Plain', belly: 'Belly', stripes: 'Stripes', dots: 'Dots', split: 'Two-tone', zigzag: 'Zigzag', stars: 'Stars', hearts: 'Hearts', checker: 'Checks', spots: 'Spots', swirl: 'Swirl', fade: 'Fade', rainbow: 'Rainbow', camo: 'Camo', scales: 'Scales', suit: 'Suit', overalls: 'Overalls', gingham: 'Gingham', leopard: 'Leopard', pinstripe: 'Pinstripe' };
+export const HAT_NAME: Record<Hat, string> = { none: 'No hat', beanie: 'Beanie', party: 'Party hat', propeller: 'Propeller', bow: 'Bow', horns: 'Horns', antenna: 'Antennae', flower: 'Flower', tophat: 'Top hat', headphones: 'Headphones', sprout: 'Sprout', cap: 'Cap', bunny: 'Bunny ears', cat: 'Cat ears', dino: 'Dino spikes', shark: 'Shark fin', chef: 'Chef hat', viking: 'Viking helmet', halo: 'Halo', unicorn: 'Unicorn horn', pirate: 'Pirate hat', mohawk: 'Mohawk', goggles: 'Goggles' };
+
+/**
+ * An outfit you can trust: from storage or from another player's browser, anything odd in it (a
+ * pattern or hat this version doesn't know, a colour that isn't one) is fixed up or it's refused,
+ * so a bad one can never break a bean.
+ */
+export function cleanOutfit(x: unknown): Outfit | null {
+  if (!x || typeof x !== 'object') return null;
+  const o = x as Record<string, unknown>;
+  const col = (v: unknown, d?: number) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 0xffffff ? v : d);
+  const a = col(o.a);
+  if (a === undefined) return null;
+  const pat = PATS.includes(o.pat as Pat) ? (o.pat as Pat) : 'solid';
+  const hat = HATS.includes(o.hat as Hat) ? (o.hat as Hat) : 'none';
+  const name = typeof o.name === 'string' && o.name.trim() ? o.name.trim().slice(0, 20) : 'Bean';
+  const out: Outfit = { name, a, b: col(o.b, 0xffffff)!, pat, hat };
+  const limb = col(o.limb), h1 = col(o.h1), h2 = col(o.h2);
+  if (limb !== undefined) out.limb = limb;
+  if (h1 !== undefined) out.h1 = h1;
+  if (h2 !== undefined) out.h2 = h2;
+  return out;
+}
+/** two outfits look the same */
+export function sameOutfit(p: Outfit, q: Outfit) {
+  return p.a === q.a && p.b === q.b && p.pat === q.pat && p.hat === q.hat && (p.limb ?? p.a) === (q.limb ?? q.a) && (p.h1 ?? -1) === (q.h1 ?? -1) && (p.h2 ?? -1) === (q.h2 ?? -1);
+}
+/** the pattern on its own, flat (the locker's swatches) */
+export function skinCanvas(o: Outfit): HTMLCanvasElement {
+  return skin(o).image as HTMLCanvasElement;
+}
+
 /** a random outfit for a bot: any colour, any pattern, any hat */
 export function randomOutfit(rnd: () => number): Outfit {
   const base = OUTFITS[Math.floor(rnd() * OUTFITS.length)];
@@ -922,9 +963,13 @@ export class BeanRig {
     this.limbs = [new Limb(ARM_A, ARM_B, HAND_R), new Limb(ARM_A, ARM_B, HAND_R), new Limb(LEG_A, LEG_B, 0.09), new Limb(LEG_A, LEG_B, 0.09)];
     const h = hat(outfit);
     if (h) {
+      this.hatG = h;
       this.crownG.add(h);
       h.traverse((o) => {
         if (o.userData.spin) this.prop = o;
+        // (the hat's own materials go when the bean does)
+        const mm = (o as THREE.Mesh).material;
+        if (mm) for (const x of Array.isArray(mm) ? mm : [mm]) if (!this.mats.includes(x)) this.mats.push(x);
       });
     }
   }
@@ -932,7 +977,10 @@ export class BeanRig {
   dispose() {
     for (const m of this.mats) m.dispose();
     this.limbMesh.skeleton.dispose();
+    // (a hat's shapes are its own: the body's are shared by every bean)
+    this.hatG?.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
   }
+  private hatG: THREE.Object3D | null = null;
 
   /** puts the rig where the body is, and moves it */
   update(m: Marble, dt: number, t: number) {

@@ -895,7 +895,18 @@ and bots; the contestants are original bean characters, not marbles.
   20 patterns painted on a canvas — rainbow, camo, scales, a tuxedo front, overalls, gingham,
   leopard and pinstripes among them — and one of 23 hats and costume pieces: bunny or cat ears,
   dino spikes down the back, a shark fin, a chef's hat, a viking helmet, a halo, a unicorn horn,
-  a bandana, a mohawk, flying goggles…) and random ones for the bots. The body wobbles
+  a bandana, a mohawk, flying goggles…) and random ones for the bots. **Skins** (2026-12-01): the
+  menu's picker sits under your bean (‹ › steps through the ready-made outfits; CHANGE SKIN opens
+  the locker, `ui.locker`): tabs for Outfits (every ready-made one, drawn as a little 3D bean by
+  `Thumbs` in locker.ts, a small renderer of its own that does a few a frame and is let go when
+  the screen closes), Colours (body, pattern, hat from `PALETTE`), Pattern and Hat (each shown on
+  your own bean), SHUFFLE and DONE/ESC; the menu camera comes in and your bean turns round beside
+  the panel. Your skin is saved as an outfit (`mm.skin`), sent to the party as yours, and every
+  outfit that comes from storage or another browser goes through `cleanOutfit` first, so a bad
+  one can never break a bean. `tools/wobbleskins.mjs` uses all of it like a person (desktop and
+  phone); `tools/wobbleshots.mjs --out dir` screenshots every screen at a desktop and a phone size;
+  `tools/wobbleglitch.mjs` plays every round to its end and fails on a NaN position, a physics
+  blow-up, a bean under the world, a round that never ends, you stuck, or any page error. The body wobbles
   like jelly: a spring-driven shear in the vertex shader lags every change of speed and swings
   back, with the face and hat riding it; squash on landing, stretch on take-off, a waddling run
   timed to the speed over the ground. The arms and legs are simulated: each limb is three Verlet

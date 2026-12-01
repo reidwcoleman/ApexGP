@@ -15,6 +15,14 @@ import * as THREE from 'three';
 export const RADIUS = 0.5;
 export const GRAVITY = 24;
 const SUB = 1 / 240;
+/** the fastest an obstacle's surface counts as moving (m/s), and the fastest a bean ever goes */
+const SV_MAX = 50;
+const V_MAX = 60;
+/** a safety net: nothing flings a bean faster than anything in the game is meant to */
+function capSpeed(m: Marble) {
+  const v2 = m.vel.lengthSq();
+  if (v2 > V_MAX * V_MAX) m.vel.multiplyScalar(V_MAX / Math.sqrt(v2));
+}
 /** a tumbling bean's roll (the old marble's: angular acceleration and top spin) */
 const ROLL_ACC = 92;
 const ROLL_MAX = 29;
@@ -599,14 +607,17 @@ export class World {
       for (const kin of this.kins) {
         kin.prev.copy(kin.m);
         kin.set(this.time);
-        // (one that jumped (a ghost platform coming back, a ball back to its hopper) has no speed)
+        // (one that jumped (a ghost platform coming back, a ball back to its hopper) has no speed:
+        // 1.5 m in a substep is 360 m/s, past anything that really moves)
         const a = kin.m.elements, b = kin.prev.elements;
-        if (Math.abs(a[12] - b[12]) + Math.abs(a[13] - b[13]) + Math.abs(a[14] - b[14]) > 8) kin.prev.copy(kin.m);
+        if (Math.abs(a[12] - b[12]) + Math.abs(a[13] - b[13]) + Math.abs(a[14] - b[14]) > 1.5) kin.prev.copy(kin.m);
       }
       for (const m of this.marbles) if (m.active && !m.frozen && (!m.kart || m.puppet)) this.integrate(m, h);
       for (const m of this.marbles) if (m.active && !m.frozen && !m.puppet && !m.kart) this.collide(m);
       this.pairs();
       this.holds(h);
+      // (last, after every push and knock of the substep: the safety net)
+      for (const m of this.marbles) if (m.active && !m.puppet && !m.kart) capSpeed(m);
     }
     for (const m of this.marbles) {
       for (const [k, t] of m.quiet) if (t < this.time - 0.5) m.quiet.delete(k);
@@ -939,6 +950,7 @@ export class World {
     }
     m.pos.addScaledVector(m.vel, h);
     m.groundT += h;
+    capSpeed(m);
   }
 
   /** tumbling: the marble it was, rolling free; up again once it's on the ground and slow */
@@ -966,6 +978,7 @@ export class World {
     m.quat.set(m.quat.x + QD.x, m.quat.y + QD.y, m.quat.z + QD.z, m.quat.w + QD.w).normalize();
     m.groundT += h;
     m.tumbleT -= h;
+    capSpeed(m);
     // up again: on the ground and slow against what it's lying on (a turntable, a belt, a sweeper
     // shoving it along all count as still), or anyway once it's been down a while: never left
     // rolling round and round on the floor
@@ -1041,10 +1054,20 @@ export class World {
       L.copy(p).applyMatrix4(k.inv);
       const d = closestOnShape(k.shape, L, LP, LN);
       if (d >= r) continue;
-      // the surface's velocity at the contact: where that point of the shape was a substep ago
-      CP.copy(LP).applyMatrix4(k.m);
-      SV.copy(LP).applyMatrix4(k.prev);
-      SV.subVectors(CP, SV).divideScalar(this.h);
+      // the surface's velocity at the contact: where that point of the shape was a substep ago. A
+      // ball's spin doesn't move its surface (it's the same ball whichever way it's turned), so a
+      // ball pushes with its centre's speed only; anything faster than an obstacle ever goes was a
+      // jump (a ball put back at the top, a pose that wrapped round), not a speed
+      if (k.shape.type === 'sph') {
+        const a = k.m.elements, b = k.prev.elements;
+        SV.set(a[12] - b[12], a[13] - b[13], a[14] - b[14]).divideScalar(this.h);
+      } else {
+        CP.copy(LP).applyMatrix4(k.m);
+        SV.copy(LP).applyMatrix4(k.prev);
+        SV.subVectors(CP, SV).divideScalar(this.h);
+      }
+      const sv2 = SV.lengthSq();
+      if (sv2 > SV_MAX * SV_MAX) SV.multiplyScalar(SV_MAX / Math.sqrt(sv2));
       N.copy(LN).transformDirection(k.m);
       p.addScaledVector(N, r - d);
       this.respond(m, N, r - d, SV, k.mat, k, feet);

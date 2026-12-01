@@ -23,7 +23,8 @@ import { Stars, STARS } from './stars.ts';
 import { Ghosts, GHOST, REVIVE, type Spook } from './ghost.ts';
 import { Boxes, POWERS } from './powers.ts';
 import { Auras, Bursts, Trails } from './fx-cool.ts';
-import { BeanRig, OUTFITS, randomOutfit, type Outfit } from './bean.ts';
+import { BeanRig, OUTFITS, cleanOutfit, randomOutfit, sameOutfit, type Outfit } from './bean.ts';
+import { Thumbs } from './locker.ts';
 import { Confetti, Puffs, Splashes, Rings } from './fx.ts';
 import { BUMP, DASH_CD, GRAB_BREAK, GRAVITY, Marble, Mat, Mode, STRUGGLE } from './physics.ts';
 import { Stage } from './render.ts';
@@ -117,6 +118,12 @@ export class MarbleGame {
   private finCount = 0;
   private slots = 0;
   private design = readOutfit();
+  /** your skin: one of the ready-made outfits, or your own from the locker (kept between visits) */
+  private skin: Outfit = readSkin() ?? OUTFITS[this.design];
+  /** the portraits on the skins screen */
+  private thumbs = new Thumbs();
+  /** the skins screen is open: the menu camera comes in close and your bean turns round */
+  private lockerOn = false;
   private keys = new Set<string>();
   private pressed = new Set<string>();
   private paused = false;
@@ -137,6 +144,9 @@ export class MarbleGame {
   private slowUntil = 0;
   private last = performance.now();
   private preview: Racer | null = null;
+  private lockK = 0;
+  private lockSpin = 0;
+  private dtLast = 1 / 60;
   private resultsT = 0;
   private resultsNext: (() => void) | null = null;
   private quality = 1;
@@ -354,10 +364,11 @@ export class MarbleGame {
     if (!this.course || this.course.id !== 'hopscotch' || this.racers.length === 0 || this.menuMarbles.length === 0) void this.loadRound(0, true);
     this.readyNextShow();
     this.ui.menu({
-      design: OUTFITS[this.design].name,
-      kind: hatName(OUTFITS[this.design]),
+      design: this.skin.name,
+      kind: hatName(this.skin),
       onPrev: () => this.pickDesign(-1),
       onNext: () => this.pickDesign(1),
+      onSkins: () => this.openLocker(),
       onPlay: () => this.newShow(),
       onHost: () => this.hostParty(),
       onJoin: (code) => this.joinParty(code),
@@ -378,24 +389,52 @@ export class MarbleGame {
     this.sound.setMusic('menu');
   }
 
+  /** the arrows: the next ready-made outfit (from the one you're wearing, or the last one you had) */
   private pickDesign(d: number) {
+    const at = OUTFITS.findIndex((o) => sameOutfit(o, this.skin));
+    this.design = ((at >= 0 ? at : this.design) + d + OUTFITS.length) % OUTFITS.length;
+    writeOutfit(this.design);
+    this.setSkin(OUTFITS[this.design]);
+  }
+  /** wear this: saved, on your bean in the menu straight away */
+  private setSkin(o: Outfit) {
     this.sound.start();
     this.sound.click();
-    this.design = (this.design + d + OUTFITS.length) % OUTFITS.length;
-    writeOutfit(this.design);
-    this.ui.design(OUTFITS[this.design].name, hatName(OUTFITS[this.design]));
+    const clean = cleanOutfit(o);
+    if (!clean) return;
+    this.skin = clean;
+    writeSkin(clean);
+    this.ui.design(clean.name, hatName(clean));
     const p = this.preview;
     if (p) {
       // (a new bean in the same spot)
       this.scene.remove(p.rig.root);
       p.rig.dispose();
-      p.c.outfit = OUTFITS[this.design];
-      p.rig = new BeanRig(p.c.outfit);
+      p.c.outfit = clean;
+      p.rig = new BeanRig(clean);
       p.rig.pose = 'wave';
       this.scene.add(p.rig.root);
       p.rig.update(p.m, 0, 0);
       this.sound.voice('hup', p.m.id, 0, 0, 0, true);
     }
+  }
+  private openLocker() {
+    if (this.state !== 'menu' || this.ui.lockerOpen) return;
+    this.sound.start();
+    this.sound.click();
+    this.lockerOn = true;
+    this.ui.locker({
+      outfit: this.skin,
+      presets: OUTFITS,
+      thumbs: this.thumbs,
+      onChange: (o) => this.setSkin(o),
+      onDone: () => {
+        this.lockerOn = false;
+        // (the portraits are kept; the little renderer that drew them goes)
+        this.thumbs.release();
+        this.sound.click();
+      },
+    });
   }
 
   autopilot = false;
@@ -405,7 +444,7 @@ export class MarbleGame {
     this.ui.hideMenu();
     const names = [...NAMES].sort(() => Math.random() - 0.5);
     this.roster = [];
-    this.roster.push({ id: 0, name: this.myName || 'You', outfit: OUTFITS[this.design], skill: 1, style: 'racer', player: true, out: false, owner: '', human: true });
+    this.roster.push({ id: 0, name: this.myName || 'You', outfit: this.skin, skill: 1, style: 'racer', player: true, out: false, owner: '', human: true });
     for (let k = 1; k < FIELD; k++) {
       // a spread of ability for the difficulty (a few naturals at the top), and a style each
       const { skill, style } = roll(this.level, Math.random);
@@ -861,7 +900,7 @@ export class MarbleGame {
   }
 
   private menuField(): Contestant[] {
-    const out: Contestant[] = [{ id: 0, name: 'You', outfit: OUTFITS[this.design], skill: 1, style: 'racer', player: true, out: false, owner: '', human: true }];
+    const out: Contestant[] = [{ id: 0, name: 'You', outfit: this.skin, skill: 1, style: 'racer', player: true, out: false, owner: '', human: true }];
     for (let k = 1; k < 9; k++) out.push({ id: k, name: NAMES[k], outfit: OUTFITS[(k * 5) % OUTFITS.length], skill: 0.6 + (k % 4) * 0.1, style: 'racer', player: false, out: false, owner: '', human: false });
     return out;
   }
@@ -909,6 +948,7 @@ export class MarbleGame {
 
   private tick(dt: number, now: number) {
     if (this.slowUntil > now) dt *= this.timeScale;
+    this.dtLast = Math.min(dt, 0.1);
     this.stateT += dt;
     const c = this.course;
     if (!c) return;
@@ -2538,7 +2578,7 @@ export class MarbleGame {
     return this.showNo * 100 + this.roundIdx;
   }
   private me(): Member {
-    return { id: this.host ? 'host' : (this.guest?.id ?? ''), name: this.myName || this.anon, outfit: OUTFITS[this.design] };
+    return { id: this.host ? 'host' : (this.guest?.id ?? ''), name: this.myName || this.anon, outfit: this.skin };
   }
 
   private hostParty() {
@@ -2589,7 +2629,8 @@ export class MarbleGame {
       case 'hello': {
         if (this.members.length >= MAX_PLAYERS) return h.kick(from, 'That party is full.');
         this.members = this.members.filter((x) => x.id !== from);
-        this.members.push({ id: from, name: String(m.name || 'Bean').slice(0, 14), outfit: m.outfit });
+        // (a skin from someone else's browser is checked before any bean wears it)
+        this.members.push({ id: from, name: String(m.name || 'Bean').slice(0, 14), outfit: cleanOutfit(m.outfit) ?? OUTFITS[this.members.length % OUTFITS.length] });
         h.send(from, { t: 'welcome', id: from, members: this.members, inShow: this.state !== 'menu' });
         this.ui.note(`${String(m.name || 'Bean').slice(0, 14)} joined the party`);
         this.sound.notes([72, 76], 0.08, 0.25, true);
@@ -2628,7 +2669,7 @@ export class MarbleGame {
     this.sound.start();
     this.sound.click();
     this.leaveNet();
-    const g = (this.guest = new PartyGuest(code, { name: this.myName || this.anon, outfit: OUTFITS[this.design] }));
+    const g = (this.guest = new PartyGuest(code, { name: this.myName || this.anon, outfit: this.skin }));
     this.members = [];
     this.ui.hideMenu();
     this.ui.lobby({ code, host: false, members: [], max: MAX_PLAYERS, status: 'Joining…', onStart: () => undefined, onLeave: () => this.leaveParty() });
@@ -2646,11 +2687,11 @@ export class MarbleGame {
     switch (m.t) {
       case 'welcome':
       case 'members':
-        this.members = m.members;
+        this.members = m.members.map((x, k) => ({ ...x, outfit: cleanOutfit(x.outfit) ?? OUTFITS[k % OUTFITS.length] }));
         if (this.state === 'menu') this.showLobby(m.inShow ? 'A show is on: you are in the next one' : undefined);
         break;
       case 'show':
-        this.roster = m.roster.map((x: NetContestant) => ({ ...x, style: x.style as StyleId, player: x.owner === g.id, out: false }));
+        this.roster = m.roster.map((x: NetContestant, k: number) => ({ ...x, outfit: cleanOutfit(x.outfit) ?? OUTFITS[k % OUTFITS.length], style: x.style as StyleId, player: x.owner === g.id, out: false }));
         this.starCount = 0;
         this.reviveReset();
         this.ui.hideLobby();
@@ -2969,7 +3010,9 @@ export class MarbleGame {
       if (m.freeT > 0 || m.mode === Mode.Tumble || m.iron) return;
       const h = this.racers.find((x) => x.c.id === by)?.m;
       if (!h || h === m) return;
-      if (m.heldBy !== h && Math.hypot(m.pos.x - h.pos.x, m.pos.z - h.pos.z) > GRAB_BREAK) return;
+      // (measured to where the holder really is, which the message carries: this screen's copy of it
+      // can be a moment behind)
+      if (m.heldBy !== h && Math.hypot(m.pos.x - v[0], m.pos.z - v[2]) > GRAB_BREAK) return;
       if (m.heldT <= 0) m.struggle = 0;
       // (long enough to ride out a late message or two)
       m.heldT = Math.max(m.heldT, 0.5);
@@ -3433,12 +3476,22 @@ export class MarbleGame {
     const back = path.T[i].clone().negate(), side = path.Rt[i];
     const tgt = p.m.pos;
     const dir = back.multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a));
-    cam.position.copy(tgt).addScaledVector(dir, 4.4).add(new THREE.Vector3(0, 1.25, 0));
+    // (the skins screen: in closer, and the bean turns all the way round so you see the back too)
+    this.lockK += ((this.lockerOn ? 1 : 0) - this.lockK) * Math.min(1, this.dtLast * 4);
+    const L = this.lockK;
+    cam.position.copy(tgt).addScaledVector(dir, 4.4 - 0.5 * L).add(new THREE.Vector3(0, 1.25 - 0.15 * L, 0));
     const cr = new THREE.Vector3().subVectors(tgt, cam.position).cross(UP).normalize();
-    this.camLook.copy(tgt).addScaledVector(cr, -1.3).add(new THREE.Vector3(0, 0.55, 0));
+    this.camLook.copy(tgt).addScaledVector(cr, -1.3 + 0.1 * L).add(new THREE.Vector3(0, 0.55, 0));
     cam.lookAt(this.camLook);
     // (your bean turned to the camera, swaying a little)
-    p.m.yaw = Math.atan2(cam.position.x - tgt.x, cam.position.z - tgt.z) + Math.sin(this.stateT * 0.9) * 0.35;
+    this.lockSpin = this.lockerOn ? this.lockSpin + this.dtLast * 0.9 : this.lockSpin * Math.max(0, 1 - this.dtLast * 3);
+    p.m.yaw = Math.atan2(cam.position.x - tgt.x, cam.position.z - tgt.z) + Math.sin(this.stateT * 0.9) * 0.35 * (1 - L) + this.lockSpin;
+    // (the skin picker under its feet)
+    if (this.state === 'menu') {
+      cam.updateMatrixWorld();
+      const v = this.camTmp.copy(tgt).setY(tgt.y - 0.5).project(cam);
+      if (v.z < 1) this.ui.skinAt((v.x * 0.5 + 0.5) * window.innerWidth, (-v.y * 0.5 + 0.5) * window.innerHeight);
+    }
     if (Math.abs(cam.fov - 42) > 0.1) {
       cam.fov = 42;
       cam.updateProjectionMatrix();
@@ -3654,6 +3707,22 @@ function readOutfit() {
     return Number.isInteger(n) && n >= 0 && n < OUTFITS.length ? n : 0;
   } catch {
     return 0;
+  }
+}
+/** your own skin (an outfit you made in the locker, or the ready-made one you picked) */
+function readSkin(): Outfit | null {
+  try {
+    const raw = localStorage.getItem('mm.skin');
+    return raw ? cleanOutfit(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+function writeSkin(o: Outfit) {
+  try {
+    localStorage.setItem('mm.skin', JSON.stringify(o));
+  } catch {
+    /* (not remembered) */
   }
 }
 function writeOutfit(n: number) {
