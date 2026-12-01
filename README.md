@@ -1368,3 +1368,23 @@ editor (`src/tracksmith`). Original name, car, tracks and art.
   centre line, so they need a level of air (`minLevel`). New pieces go on the end of `PIECES`: share
   codes store a piece by its index. The kit is packed for the game (see `KIT` in common.py). `tools/tsbot.mjs --ghosts` times every track and writes the author
   ghosts you race until you have a best of your own.
+
+## Far Afield
+
+`farafield.html`, `src/farafield/`. An original where-in-the-world game: you stand inside a real 360°
+street-level photo, look around (drag, wheel/pinch zoom, arrow keys), drop a pin on the map and score up to
+5,000 by distance (`5000·e^(−km/scale)`, scale 1,490 km for World, smaller for each region). Five rounds a
+trip; World, the regions that have at least 12 places (Europe, Asia and the Americas in the current pool;
+Africa and Oceania appear once they do), and a Daily Trip seeded by the date so everyone gets the same five. Optional round
+timer; best scores and the last 60 places seen live in `localStorage` (`farafield.v1`).
+
+- `pano.ts`: the viewer (one inside-out sphere, three.js), preloads the next round's photo.
+- `map.ts`: a self-made canvas slippy map on OpenStreetMap's standard tiles (no key), wraps sideways,
+  draws pins, answer flags and the guess lines.
+- Photos: Wikimedia Commons' Mapillary imports (CC BY-SA, credited on each result card), hotlinked as
+  3840 px thumbs from `thumb.wikimedia.org` (CORS open). The pool is `public/farafield/locations.json`,
+  made by `node tools/farafield/curate.mjs` (random samples, one per sequence, a per-country cap; geo
+  searches get throttled from here, so it samples instead), `python3 tools/farafield/review.py <cache> <out>`
+  (contact sheets to find indoor/black/blurred ones, listed by pageid in `tools/farafield/reject.json`) and
+  `node tools/farafield/build.mjs`. The picker art (`public/loading/farafield_hero.webp`) is a crop of
+  [Mapillary 1329008349193094](https://commons.wikimedia.org/wiki/File:Mapillary_(Hol_Ger)_2024-07-24_14H14M44S000_(1329008349193094_at_182goKXEmPe4JWMLrcIVQN)_taken_with_Arashi_Vision_insta360_x4.jpg) by Hol Ger, CC BY-SA 4.0.

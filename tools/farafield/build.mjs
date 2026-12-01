@@ -1,0 +1,52 @@
+// Far Afield: candidates.json (curate.mjs) minus the rejects (reject.json, from looking at the
+// review.py sheets) -> public/farafield/locations.json, with regions and readable country names.
+//   node tools/farafield/build.mjs
+import fs from 'node:fs';
+
+const dir = new URL('./', import.meta.url);
+const cands = JSON.parse(fs.readFileSync(new URL('candidates.json', dir), 'utf8'));
+const reject = new Set(fs.existsSync(new URL('reject.json', dir)) ? JSON.parse(fs.readFileSync(new URL('reject.json', dir), 'utf8')) : []);
+
+const NAMES = {
+  'United States of America': 'United States', 'Bosnia and Herz.': 'Bosnia and Herzegovina', 'Dem. Rep. Congo': 'DR Congo', 'Dominican Rep.': 'Dominican Republic',
+  'Central African Rep.': 'Central African Republic', 'Eq. Guinea': 'Equatorial Guinea', 'S. Sudan': 'South Sudan', 'Macedonia': 'North Macedonia', 'Czechia': 'Czech Republic',
+  'Antigua and Barb.': 'Antigua and Barbuda', 'Solomon Is.': 'Solomon Islands', 'Faeroe Is.': 'Faroe Islands', 'Fr. Polynesia': 'French Polynesia', 'N. Cyprus': 'Cyprus',
+  'St. Vin. and Gren.': 'St Vincent and the Grenadines', 'St. Kitts and Nevis': 'St Kitts and Nevis', 'Falkland Is.': 'Falkland Islands', 'Cayman Is.': 'Cayman Islands',
+  'British Virgin Is.': 'British Virgin Islands', 'U.S. Virgin Is.': 'US Virgin Islands', 'Turks and Caicos Is.': 'Turks and Caicos', 'N. Mariana Is.': 'Northern Mariana Islands',
+  'W. Sahara': 'Western Sahara', 'Somaliland': 'Somalia', 'eSwatini': 'Eswatini', 'Åland': 'Finland', 'Marshall Is.': 'Marshall Islands', 'Cook Is.': 'Cook Islands',
+  'São Tomé and Principe': 'São Tomé and Príncipe', 'Wallis and Futuna Is.': 'Wallis and Futuna', 'Pitcairn Is.': 'Pitcairn Islands',
+};
+const AFRICA = /^(Algeria|Angola|Benin|Botswana|Burkina Faso|Burundi|Cabo Verde|Cameroon|Central African Rep\.|Chad|Comoros|Congo|Côte d'Ivoire|Dem\. Rep\. Congo|Djibouti|Egypt|Eq\. Guinea|Eritrea|eSwatini|Ethiopia|Gabon|Gambia|Ghana|Guinea|Guinea-Bissau|Kenya|Lesotho|Liberia|Libya|Madagascar|Malawi|Mali|Mauritania|Mauritius|Morocco|Mozambique|Namibia|Niger|Nigeria|Rwanda|S\. Sudan|Saint Helena|São Tomé and Principe|Senegal|Seychelles|Sierra Leone|Somalia|Somaliland|South Africa|Sudan|Tanzania|Togo|Tunisia|Uganda|W\. Sahara|Zambia|Zimbabwe)$/;
+const OCEANIA = /^(Australia|New Zealand|Fiji|Papua New Guinea|Solomon Is\.|Vanuatu|New Caledonia|Samoa|American Samoa|Tonga|Kiribati|Micronesia|Marshall Is\.|Palau|Nauru|Fr\. Polynesia|Cook Is\.|Niue|Guam|N\. Mariana Is\.|Wallis and Futuna Is\.|Norfolk Island|Pitcairn Is\.)$/;
+const AMERICAS = /^(United States of America|Canada|Mexico|Guatemala|Belize|Honduras|El Salvador|Nicaragua|Costa Rica|Panama|Cuba|Jamaica|Haiti|Dominican Rep\.|Puerto Rico|Bahamas|Barbados|Trinidad and Tobago|Grenada|Saint Lucia|Dominica|St\. Vin\. and Gren\.|St\. Kitts and Nevis|Antigua and Barb\.|Aruba|Curaçao|Sint Maarten|St-Martin|St-Barthélemy|Anguilla|Montserrat|British Virgin Is\.|U\.S\. Virgin Is\.|Cayman Is\.|Turks and Caicos Is\.|Bermuda|Greenland|St\. Pierre and Miquelon|Colombia|Venezuela|Guyana|Suriname|Ecuador|Peru|Brazil|Bolivia|Paraguay|Chile|Argentina|Uruguay|Falkland Is\.)$/;
+const ASIA = /^(Afghanistan|Armenia|Azerbaijan|Bahrain|Bangladesh|Bhutan|Brunei|Cambodia|China|Georgia|Hong Kong|India|Indonesia|Iran|Iraq|Israel|Japan|Jordan|Kazakhstan|Kuwait|Kyrgyzstan|Laos|Lebanon|Macao|Malaysia|Maldives|Mongolia|Myanmar|Nepal|North Korea|Oman|Pakistan|Palestine|Philippines|Qatar|Saudi Arabia|Singapore|South Korea|Sri Lanka|Syria|Taiwan|Tajikistan|Thailand|Timor-Leste|Turkmenistan|United Arab Emirates|Uzbekistan|Vietnam|Yemen|Siachen Glacier)$/;
+function region(c, lng) {
+  if (AFRICA.test(c)) return 'africa';
+  if (OCEANIA.test(c)) return 'oceania';
+  if (AMERICAS.test(c)) return 'americas';
+  if (ASIA.test(c)) return 'asia';
+  if (c === 'Russia') return lng < 60 ? 'europe' : 'asia';
+  if (c === 'Turkey') return lng < 29.6 ? 'europe' : 'asia';
+  if (c === 'Cyprus' || c === 'N. Cyprus') return 'europe';
+  return 'europe';
+}
+
+const out = cands
+  .filter((c) => !reject.has(c.pageid))
+  .map((c) => ({
+    id: c.pageid,
+    lat: +c.lat.toFixed(6),
+    lng: +c.lng.toFixed(6),
+    url: c.url.split('?')[0],
+    page: c.page,
+    artist: c.artist,
+    license: c.license,
+    country: NAMES[c.country] ?? c.country,
+    region: region(c.country, c.lng),
+    ...(c.place ? { place: c.place } : {}),
+  }));
+fs.mkdirSync(new URL('../../public/farafield/', dir), { recursive: true });
+fs.writeFileSync(new URL('../../public/farafield/locations.json', dir), JSON.stringify(out));
+const by = {};
+for (const o of out) by[o.region] = (by[o.region] ?? 0) + 1;
+console.log('locations', out.length, 'rejected', reject.size, by, 'countries', new Set(out.map((o) => o.country)).size);
