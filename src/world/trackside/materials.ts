@@ -1397,6 +1397,10 @@ float gStripe = 0.0;
   // (2026-11-27: the real Spa pole onboard, sampled in sun and shade, puts a summer verge at hue 65–75°;
   // ours sat at 83–88°, a bluer green than any grass the broadcast shows: a touch more red, less blue)
   col *= vec3(1.0, 0.95, 0.56);
+  // (2026-12-01: and paler, greyer — the 2025 Silverstone broadcast and onboard put a verge at saturation
+  // 0.15–0.28, as light as 0.85 of the tarmac beside it; seen from the TV cameras ours was 0.49 and 0.76:
+  // a painted olive. A sward is a mix of green blades, straw, thatch and soil, never one pigment)
+  col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 0.66) * 1.1;
   // drier, yellower patches (fewer when it rains)
   float dry = (smoothstep(0.5 - 0.3 * uVergeDry, 0.85, mB.b) * 0.6 + smoothstep(0.55 - 0.35 * uVergeDry, 0.9, mA.a) * 0.4) * (1.0 - 0.6 * uWetness);
   col = mix(col, col * vec3(1.45, 1.2, 0.62), dry * (0.6 + 0.3 * uVergeDry));
@@ -1513,7 +1517,7 @@ export function grassMaterial(t: GroundTextures, opts: { desert?: boolean; dry?:
     roughness: 0.95,
     metalness: 0,
   });
-  patchGround(m, opts.desert ? 'apex-ts-grass-11-desert' : 'apex-ts-grass-11', t, (opts.desert ? GRASS_FRAG + DESERT_FRAG : GRASS_FRAG) + snowGround('vA1.y'), (sh) => {
+  patchGround(m, opts.desert ? 'apex-ts-grass-12-desert' : 'apex-ts-grass-12', t, (opts.desert ? GRASS_FRAG + DESERT_FRAG : GRASS_FRAG) + snowGround('vA1.y'), (sh) => {
     sh.uniforms.uVergeDry = { value: opts.dry ?? 0.1 };
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uVergeDry;');
     // mown-stripe sheen: blades laid one way look lighter from one side, darker from the other
