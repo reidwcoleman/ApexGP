@@ -16,6 +16,8 @@ export interface CarFxMix {
   buffet: number;
   /** the open-face rush of air over the helmet: broadband hiss above ~1.5 kHz */
   air?: number;
+  /** the kerb's rattle of loose bodywork (1 = as heard outside; the helmet hears the thud, not this) */
+  rattle?: number;
 }
 
 /**
@@ -45,6 +47,8 @@ export class CarFx {
   private chirpAt = -1e9;
   private kerbOsc: OscillatorNode;
   private kerbG: GainNode;
+  private kerbThudG: GainNode;
+  private kerbRattleG: GainNode;
   private gravel: AudioBufferSourceNode;
   private gravelG: GainNode;
   private gravelRumbleG: GainNode;
@@ -166,10 +170,17 @@ export class CarFx {
     this.kerbOsc.connect(kerbRect);
     kerbRect.connect(kerbRattle.gain);
     chain(white(), kerbRattleBP, kerbRattle);
-    const kerbRattleG = gainNode(ctx, 0.32);
-    kerbRattle.connect(kerbRattleG).connect(this.kerbG);
+    this.kerbRattleG = gainNode(ctx, 0.32);
+    kerbRattle.connect(this.kerbRattleG).connect(this.kerbG);
     this.kerbG.connect(this.out);
     this.kerbOsc.start();
+    // the thud through the tub: a helmet-cam at Spa takes each kerb as a burst 17–25 dB up in 40–100 Hz
+    // and nothing above 160 — the suspension bottoming the car onto the ridges, a shaking more than a
+    // tone, the ridge rate lost in it. Low noise, roughened by the same pulse train
+    const thudAM = gainNode(ctx, 0.6);
+    kerbRect.connect(gainNode(ctx, 0.5)).connect(thudAM.gain);
+    this.kerbThudG = gainNode(ctx, 0);
+    chain(pink(), biquad(ctx, 'highpass', 32, 0.7), biquad(ctx, 'lowpass', 105, 0.9), biquad(ctx, 'peaking', 62, 1.2, 4), thudAM, this.kerbThudG, this.out);
 
     // --- gravel: crunch grains + low rumble
     this.gravel = loopSource(ctx, b.crunch, 1);
@@ -281,6 +292,8 @@ export class CarFx {
     const kerb = s.onKerb || surf === 1;
     setT(this.kerbOsc.frequency, clamp(v / 1.9, 3, 70), now, 0.03);
     setT(this.kerbG.gain, kerb ? 0.17 * smoothstep(1, 20, v) * mix.tyres : 0, now, 0.03);
+    setT(this.kerbRattleG.gain, 0.32 * (mix.rattle ?? 1), now, 0.1);
+    setT(this.kerbThudG.gain, kerb ? 1.6 * smoothstep(4, 40, v) * (1.15 - (mix.rattle ?? 1) * 0.5) * mix.tyres : 0, now, 0.025);
 
     // surfaces
     setT(this.gravelG.gain, surf === 4 ? 0.32 * smoothstep(1, 25, v) * mix.tyres : 0, now, 0.04);

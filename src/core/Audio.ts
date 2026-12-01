@@ -149,7 +149,7 @@ const VIEWS: Record<AudioView, ViewMix> = {
   // the half-order comb, ~18 dB under the crank order, not the tone on top)
   cockpit: {
     exhaust: 0.85, rasp: 0.4, pops: 0.5, intake: 0.2, roar: 0.42, mech: 0.36, whistle: 0.7, gear: 0.7, ers: 1.0, hull: 1.0, fireCut: -10,
-    tyres: 1.25, wind: 1.9, buffet: 2.0, air: 1, nearDirect: 1, outsideLP: 3800, reverb: 0.03, body: 4, opponents: 0.7,
+    tyres: 1.25, wind: 1.9, buffet: 2.0, air: 1, rattle: 0.15, nearDirect: 1, outsideLP: 3800, reverb: 0.03, body: 4, opponents: 0.7,
   },
   // the TV pod's microphone on the roll hoop, over the airbox: the intake's roar and the exhaust's edge
   // straight into it, no helmet or tub round it (2026-11-27: the real T-cam audio of Norris's 2025 Spa
@@ -157,7 +157,7 @@ const VIEWS: Record<AudioView, ViewMix> = {
   // cockpit mix the pod cameras used sat at ~665)
   pod: {
     exhaust: 0.72, rasp: 0.32, pops: 0.6, intake: 0.54, roar: 0.22, mech: 0.25, whistle: 0.75, gear: 0.5, ers: 0.8, hull: 0.12,
-    tyres: 0.9, wind: 1.1, buffet: 0.7, air: 0.3, nearDirect: 1, outsideLP: 3600, reverb: 0.04, body: 0, presence: 5, drive: 1, hp: 380, edge: 13, opponents: 0.8,
+    tyres: 0.9, wind: 1.1, buffet: 0.7, air: 0.3, rattle: 0.6, nearDirect: 1, outsideLP: 3600, reverb: 0.04, body: 0, presence: 5, drive: 1, hp: 380, edge: 13, opponents: 0.8,
   },
   // (outside, the footage is still dark and heavy: the exhaust's body, not its fizz — the air and the
   // distance take the top off, the wind and the road fill the bottom)
