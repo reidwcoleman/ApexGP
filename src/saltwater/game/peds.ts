@@ -1,0 +1,227 @@
+import * as THREE from 'three';
+import type { CityMap } from '../world/map';
+import type { PeopleKit } from '../../people/Humans';
+import { Human, randomLook } from '../entities/human';
+import type { CollisionWorld } from '../physics/collide';
+
+/**
+ * Pedestrians on the sidewalks: each walks a sidewalk (edge, side) towards a junction, picks
+ * the next sidewalk there (sometimes crossing), pauses now and then, and runs from danger.
+ * A fixed pool of people is recycled around the player.
+ */
+
+interface PedAI {
+  edge: number;
+  side: number;
+  dir: number;
+  s: number;
+  speed: number;
+  pause: number;
+  fear: number;
+  fleeFrom: THREE.Vector2;
+  /** crossing to a new sidewalk: walk straight to this point */
+  goal: THREE.Vector2 | null;
+}
+
+export class Peds {
+  readonly list: Human[] = [];
+  private pool: Human[] = [];
+  max = 34;
+  private spawnT = 0;
+  private r = Math.random;
+
+  constructor(private map: CityMap, private kit: PeopleKit, private scene: THREE.Scene, private world: CollisionWorld, private groundY: (x: number, z: number) => number, private kerbY: (x: number, z: number) => number) {}
+
+  /** warm the pool (Person creation compiles materials: do it behind the loading screen) */
+  prewarm(n: number) {
+    for (let i = 0; i < n; i++) this.pool.push(new Human(this.kit, randomLook(this.r)));
+  }
+
+  private walkPoint(edgeId: number, side: number, s: number, out = new THREE.Vector2()) {
+    const e = this.map.edges[edgeId];
+    const rd = this.map.roads[e.road];
+    const a = this.map.nodes[e.a];
+    const off = rd.width / 2 + rd.walk * 0.55;
+    return out.set(a.x + e.dx * s - e.dz * off * side, a.z + e.dz * s + e.dx * off * side);
+  }
+
+  private spawn(focus: THREE.Vector3) {
+    const m = this.map;
+    const cand = m.edgesNear(focus.x, focus.z, 90);
+    if (!cand.length) return null;
+    for (let tries = 0; tries < 10; tries++) {
+      const e = cand[Math.floor(this.r() * cand.length)];
+      const rd = m.roads[e.road];
+      if (rd.bridge && this.r() < 0.8) continue;
+      const s = 6 + this.r() * Math.max(1, e.len - 12);
+      const side = this.r() < 0.5 ? 1 : -1;
+      const p = this.walkPoint(e.id, side, s);
+      const d = Math.hypot(p.x - focus.x, p.y - focus.z);
+      // a few close by at the start, then out of sight range
+      if (d < (this.list.length < 8 ? 12 : 35) || d > 85) continue;
+      if (!m.isLand(p.x, p.y)) continue;
+      const h = this.pool.pop() ?? new Human(this.kit, randomLook(this.r));
+      h.state = 'walk';
+      h.health = 100;
+      h.downT = 0;
+      h.pos.set(p.x, 0.15, p.y);
+      h.vel.set(0, 0);
+      const ai: PedAI = { edge: e.id, side, dir: this.r() < 0.5 ? 1 : -1, s, speed: 1.1 + this.r() * 0.5, pause: 0, fear: 0, fleeFrom: new THREE.Vector2(), goal: null };
+      h.ai = ai;
+      h.heading = Math.atan2(e.dx * ai.dir, e.dz * ai.dir);
+      this.scene.add(h.root);
+      this.list.push(h);
+      return h;
+    }
+    return null;
+  }
+
+  despawn(h: Human) {
+    const i = this.list.indexOf(h);
+    if (i >= 0) this.list.splice(i, 1);
+    h.root.removeFromParent();
+    h.ai = null;
+    // recycle a living-looking body; the dead are recycled too (reset on spawn)
+    h.root.quaternion.identity();
+    this.pool.push(h);
+  }
+
+  /** a noise / danger at (x, z): people within r panic */
+  scare(x: number, z: number, r: number) {
+    for (const h of this.list) {
+      const ai = h.ai as PedAI;
+      if (!ai || !h.alive) continue;
+      const d = Math.hypot(h.pos.x - x, h.pos.z - z);
+      if (d < r) {
+        ai.fear = 8 + this.r() * 6;
+        ai.fleeFrom.set(x, z);
+        ai.goal = null;
+      }
+    }
+  }
+
+  update(dt: number, focus: THREE.Vector3, cars: { pos: THREE.Vector3; vel: THREE.Vector2; speed: number; halfL: number; halfW: number; yaw: number }[]) {
+    this.spawnT -= dt;
+    if (this.spawnT <= 0 && this.list.length < this.max) {
+      this.spawnT = 0.2;
+      this.spawn(focus);
+    }
+    const want = new THREE.Vector2();
+    const tmp = new THREE.Vector2();
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const h = this.list[i];
+      const d = Math.hypot(h.pos.x - focus.x, h.pos.z - focus.z);
+      if (d > 110 || (h.state === 'dead' && d > 70)) {
+        this.despawn(h);
+        continue;
+      }
+      h.visible = d < 90;
+      h.root.visible = h.visible;
+      const ai = h.ai as PedAI;
+      want.set(0, 0);
+      if (h.alive && h.state !== 'down') {
+        // cars bearing down: jump out of the way, or get hit
+        for (const c of cars) {
+          if (c.speed < 2) continue;
+          const dx = h.pos.x - c.pos.x, dz = h.pos.z - c.pos.z;
+          const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+          const along = dx * fx + dz * fz, side = dx * fz - dz * fx;
+          if (Math.abs(along) < c.halfL + 0.3 && Math.abs(side) < c.halfW + 0.3) {
+            // hit
+            const sp = c.speed;
+            h.knock(c.vel.x, c.vel.y, Math.min(9, sp * 0.6), sp > 13);
+            if (sp > 13 || h.health <= 0) h.state = 'dead';
+            ai.fear = 10;
+            continue;
+          }
+          if (along > 0 && along < c.halfL + c.speed * 0.9 && Math.abs(side) < c.halfW + 1.5 && ai.fear <= 0) {
+            ai.fear = 4;
+            ai.fleeFrom.set(c.pos.x, c.pos.z);
+          }
+        }
+      }
+      if (h.state === 'dead' || h.state === 'down') {
+        h.move(dt, want, this.world, this.groundY);
+        continue;
+      }
+      if (ai.fear > 0) {
+        ai.fear -= dt;
+        tmp.set(h.pos.x - ai.fleeFrom.x, h.pos.z - ai.fleeFrom.y);
+        if (tmp.lengthSq() < 0.01) tmp.set(1, 0);
+        tmp.normalize().multiplyScalar(5.2);
+        want.copy(tmp);
+        h.state = 'flee';
+        if (ai.fear <= 0) {
+          // find the nearest sidewalk again
+          this.resnap(h, ai);
+          h.state = 'walk';
+        }
+      } else if (ai.pause > 0) {
+        ai.pause -= dt;
+        h.state = 'idle';
+      } else if (ai.goal) {
+        tmp.set(ai.goal.x - h.pos.x, ai.goal.y - h.pos.z);
+        const l = tmp.length();
+        if (l < 0.6) ai.goal = null;
+        else want.copy(tmp.multiplyScalar(ai.speed / l));
+        h.state = 'walk';
+      } else {
+        const e = this.map.edges[ai.edge];
+        ai.s += ai.dir * ai.speed * dt;
+        const endPad = this.map.roads[e.road].width / 2 + this.map.roads[e.road].walk + 1;
+        if (ai.s > e.len - endPad || ai.s < endPad) {
+          // at the corner: choose the next sidewalk
+          const node = this.map.nodes[ai.s > e.len / 2 ? e.b : e.a];
+          const opts = node.edges;
+          const ne = this.map.edges[opts[Math.floor(this.r() * opts.length)]];
+          const ndir = ne.a === node.id ? 1 : -1;
+          const nrd = this.map.roads[ne.road];
+          const np = nrd.width / 2 + nrd.walk + 1.5;
+          const ns = ndir > 0 ? np : ne.len - np;
+          // the nearer side (stays on this corner), sometimes the far one (crosses the road)
+          const p1 = this.walkPoint(ne.id, 1, ns), p2 = this.walkPoint(ne.id, -1, ns);
+          const d1 = Math.hypot(p1.x - h.pos.x, p1.y - h.pos.z), d2 = Math.hypot(p2.x - h.pos.x, p2.y - h.pos.z);
+          let side = d1 < d2 ? 1 : -1;
+          if (this.r() < 0.25) side = -side;
+          ai.edge = ne.id;
+          ai.side = side;
+          ai.dir = ndir;
+          ai.s = ns;
+          ai.goal = this.walkPoint(ne.id, side, ns).clone();
+          if (this.r() < 0.15) ai.pause = 2 + this.r() * 5;
+        } else {
+          this.walkPoint(ai.edge, ai.side, ai.s, tmp);
+          tmp.set(tmp.x - h.pos.x, tmp.y - h.pos.z);
+          const l = tmp.length();
+          // steer onto the path point ahead
+          want.set(e.dx * ai.dir * ai.speed, e.dz * ai.dir * ai.speed).addScaledVector(tmp, 1.5);
+          if (l > 3) want.copy(tmp.multiplyScalar(ai.speed / l));
+          h.state = 'walk';
+          if (this.r() < dt * 0.02) ai.pause = 2 + this.r() * 6;
+        }
+      }
+      h.kerb = this.kerbY(h.pos.x, h.pos.z);
+      h.move(dt, want, this.world, this.groundY, h.state === 'flee' ? 8 : 5);
+    }
+  }
+
+  private resnap(h: Human, ai: PedAI) {
+    let best = Infinity;
+    const tmp = new THREE.Vector2();
+    for (const e of this.map.edges) {
+      const a = this.map.nodes[e.a];
+      const s = THREE.MathUtils.clamp((h.pos.x - a.x) * e.dx + (h.pos.z - a.z) * e.dz, 8, e.len - 8);
+      for (const side of [1, -1]) {
+        this.walkPoint(e.id, side, s, tmp);
+        const d = Math.hypot(tmp.x - h.pos.x, tmp.y - h.pos.z);
+        if (d < best) {
+          best = d;
+          ai.edge = e.id;
+          ai.side = side;
+          ai.s = s;
+        }
+      }
+    }
+    ai.goal = this.walkPoint(ai.edge, ai.side, ai.s).clone();
+  }
+}

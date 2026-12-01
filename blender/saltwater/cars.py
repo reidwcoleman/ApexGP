@@ -1,0 +1,586 @@
+# Saltwater cars: original designs. A body is lofted from side/plan/section profiles (keyed
+# along the length), Catmull-Clark smoothed, wheel arches cut with booleans and lined, then
+# glass / pillars / roof / trim assigned by region; lights, grille, bumpers, mirrors, handles,
+# plates, a simple cabin and separate wheels (tyre with sidewall, spoked rim, disc, caliper).
+# Frame: Blender z up, metres, the car's nose at -Y, centred on the wheelbase, ground at z=0.
+#   blender -b --python blender/saltwater/cars.py -- [names] [--preview] [--export]
+import sys, os, math, json
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lib
+from lib import MB, V, material
+import bpy, bmesh
+
+UP = V((0, 0, 1))
+lib.MAT_SPECS.update({
+    'paint': (None, 1, (0.6, 0.05, 0.05), 0.25, 0.4),
+    'paint2': (None, 1, (0.95, 0.95, 0.95), 0.3, 0.2),
+    'chrome': (None, 1, (0.9, 0.9, 0.92), 0.08, 1.0),
+    'blackgloss': (None, 1, (0.015, 0.015, 0.018), 0.15, 0.2),
+    'plastic': (None, 1, (0.03, 0.03, 0.032), 0.65, 0.0),
+    'light': (None, 1, (1.0, 0.97, 0.9), 0.1, 0.0),
+    'lightr': (None, 1, (0.85, 0.02, 0.02), 0.15, 0.0),
+    'lighto': (None, 1, (1.0, 0.45, 0.02), 0.15, 0.0),
+    'lightrev': (None, 1, (0.95, 0.95, 0.95), 0.15, 0.0),
+    'rubber': (None, 1, (0.035, 0.035, 0.037), 0.9, 0.0),
+    'rim': (None, 1, (0.72, 0.73, 0.75), 0.25, 1.0),
+    'disc': (None, 1, (0.4, 0.4, 0.42), 0.5, 0.9),
+    'interior': (None, 1, (0.08, 0.075, 0.07), 0.8, 0.0),
+    'plate': (None, 1, (0.92, 0.92, 0.88), 0.4, 0.0),
+    'cglass': (None, 1, (0.05, 0.06, 0.065), 0.03, 0.0),
+    'siren_r': (None, 1, (1.0, 0.05, 0.05), 0.2, 0.0),
+    'siren_b': (None, 1, (0.05, 0.25, 1.0), 0.2, 0.0),
+})
+lib.PAINT_KEYS.add('paint')
+# light groups (4th material byte): 1 head, 2 tail/brake, 3 indicator, 5 reverse, 6 siren red, 7 siren blue
+lib.LIGHT_GROUP.update({'light': 1, 'lightr': 2, 'lighto': 3, 'lightrev': 5, 'siren_r': 6, 'siren_b': 7})
+
+
+def keyed(keys):
+    """piecewise smooth interpolation through (t, value) keys"""
+    def f(t):
+        if t <= keys[0][0]:
+            return keys[0][1]
+        for (t0, v0), (t1, v1) in zip(keys, keys[1:]):
+            if t <= t1:
+                u = (t - t0) / max(1e-6, t1 - t0)
+                u = u * u * (3 - 2 * u)
+                return v0 + (v1 - v0) * u
+        return keys[-1][1]
+    return f
+
+
+# --------------------------------------------------------------------------------- car specs
+# t = 0 front bumper ... 1 rear bumper. Heights in metres above the ground.
+CARS = {
+    'sedan': dict(L=4.75, W=1.84, wb=2.80, fo=0.95, wr=0.335, tread=0.06,
+                  bottom=[(0, 0.36), (0.06, 0.2), (0.94, 0.21), (1, 0.38)],
+                  belt=[(0, 0.6), (0.04, 0.74), (0.2, 0.83), (0.33, 0.9), (0.7, 0.97), (0.86, 0.99), (0.96, 0.93), (1, 0.72)],
+                  gh=(0.33, 0.83), roof=1.44, ws=0.16, rw=0.13, crown=0.03,
+                  half=[(0, 0.72), (0.05, 0.86), (0.2, 0.92), (0.75, 0.92), (0.95, 0.88), (1, 0.76)], tumble=0.8,
+                  bpillar=0.55, cpillar=0.08, lights='slim', grille='wide'),
+    'coupe': dict(L=4.55, W=1.88, wb=2.70, fo=0.92, wr=0.345, tread=0.06,
+                  bottom=[(0, 0.32), (0.06, 0.16), (0.94, 0.17), (1, 0.34)],
+                  belt=[(0, 0.55), (0.05, 0.68), (0.25, 0.78), (0.4, 0.84), (0.72, 0.92), (0.9, 0.95), (0.97, 0.88), (1, 0.66)],
+                  gh=(0.38, 0.86), roof=1.30, ws=0.2, rw=0.26, crown=0.03,
+                  half=[(0, 0.74), (0.06, 0.88), (0.25, 0.93), (0.7, 0.95), (0.92, 0.9), (1, 0.78)], tumble=0.74,
+                  bpillar=None, cpillar=0.0, lights='slim', grille='wide', spoiler=True),
+    'suv': dict(L=4.85, W=1.95, wb=2.86, fo=0.92, wr=0.37, tread=0.07,
+                bottom=[(0, 0.48), (0.06, 0.3), (0.94, 0.31), (1, 0.5)],
+                belt=[(0, 0.82), (0.05, 0.98), (0.22, 1.06), (0.3, 1.1), (0.7, 1.14), (0.97, 1.12), (1, 0.95)],
+                gh=(0.3, 0.97), roof=1.78, ws=0.15, rw=0.03, crown=0.03,
+                half=[(0, 0.8), (0.05, 0.92), (0.2, 0.96), (0.8, 0.96), (0.97, 0.94), (1, 0.86)], tumble=0.85,
+                bpillar=0.52, cpillar=0.08, lights='square', grille='tall', rails=True),
+    'pickup': dict(L=5.4, W=1.98, wb=3.4, fo=0.98, wr=0.38, tread=0.08,
+                   bottom=[(0, 0.5), (0.05, 0.33), (0.95, 0.34), (1, 0.52)],
+                   belt=[(0, 0.9), (0.05, 1.05), (0.22, 1.1), (1, 1.12)],
+                   gh=(0.27, 0.58), roof=1.86, ws=0.1, rw=0.015, crown=0.02,
+                   half=[(0, 0.86), (0.04, 0.96), (0.2, 0.99), (1, 0.99)], tumble=0.88,
+                   bpillar=0.43, cpillar=0.02, lights='square', grille='tall', bed=(0.6, 0.99)),
+    'compact': dict(L=4.05, W=1.76, wb=2.55, fo=0.82, wr=0.315, tread=0.05,
+                    bottom=[(0, 0.34), (0.07, 0.2), (0.93, 0.21), (1, 0.36)],
+                    belt=[(0, 0.62), (0.06, 0.78), (0.22, 0.86), (0.33, 0.9), (0.85, 0.99), (0.97, 0.98), (1, 0.8)],
+                    gh=(0.33, 0.95), roof=1.47, ws=0.17, rw=0.06, crown=0.03,
+                    half=[(0, 0.72), (0.06, 0.84), (0.2, 0.88), (0.85, 0.88), (1, 0.82)], tumble=0.82,
+                    bpillar=0.6, cpillar=0.08, lights='round', grille='small'),
+    'sports': dict(L=4.5, W=1.96, wb=2.65, fo=1.0, wr=0.35, tread=0.09,
+                   bottom=[(0, 0.22), (0.07, 0.12), (0.93, 0.13), (1, 0.28)],
+                   belt=[(0, 0.5), (0.08, 0.64), (0.22, 0.72), (0.36, 0.76), (0.62, 0.86), (0.82, 0.9), (0.95, 0.86), (1, 0.66)],
+                   gh=(0.36, 0.72), roof=1.16, ws=0.24, rw=0.2, crown=0.02, arch_gap=0.04,
+                   half=[(0, 0.74), (0.08, 0.9), (0.35, 0.94), (0.68, 0.99), (0.9, 0.97), (1, 0.84)], tumble=0.66,
+                   bpillar=None, cpillar=0.0, lights='slim', grille='splitter', spoiler=True, intakes=True),
+    'van': dict(L=5.3, W=2.0, wb=3.3, fo=0.9, wr=0.36, tread=0.06,
+                bottom=[(0, 0.45), (0.05, 0.3), (0.95, 0.3), (1, 0.45)],
+                belt=[(0, 0.85), (0.06, 1.05), (0.16, 1.12), (1, 1.14)],
+                gh=(0.17, 0.995), roof=2.3, ws=0.08, rw=0.0, crown=0.03,
+                half=[(0, 0.86), (0.05, 0.97), (0.15, 1.0), (1, 1.0)], tumble=0.97,
+                bpillar=0.32, cpillar=0.02, lights='square', grille='tall', side_windows=False),
+}
+# variants (same body, different dress)
+VARIANTS = {
+    'taxi': ('sedan', dict(taxi=True)),
+    'police': ('sedan', dict(police=True)),
+}
+
+
+def build_body(spec):
+    L, W = spec['L'], spec['W']
+    zb, zbelt, half = keyed(spec['bottom']), keyed(spec['belt']), keyed(spec['half'])
+    ta, tb = spec['gh']
+    ws, rw = spec['ws'], spec['rw']
+    roofz = spec['roof']
+
+    def zroof(t):
+        if t <= ta or t >= tb:
+            return zbelt(t) + 0.015
+        if t < ta + ws:  # windshield rises
+            u = (t - ta) / ws
+            return zbelt(ta) + (roofz - zbelt(ta)) * (math.sin(u * math.pi / 2) ** 1.4)
+        if t > tb - max(rw, 0.015):
+            u = (tb - t) / max(rw, 0.015)
+            return zbelt(tb) + (roofz - zbelt(tb)) * (math.sin(u * math.pi / 2) ** (1.2 if rw > 0.1 else 0.5))
+        mid = (ta + ws + tb - rw) / 2
+        return roofz + spec['crown'] * (1 - ((t - mid) / ((tb - rw - ta - ws) / 2 + 1e-6)) ** 2) * 0.5
+
+    def wroof(t):
+        w = half(t) * W / 2 * spec['tumble']
+        if ta < t < tb:
+            if t < ta + ws:
+                w *= 0.92 + 0.08 * (t - ta) / ws
+        return w
+
+    arch_top = spec['wr'] * 2 + spec.get('arch_gap', 0.05) + 0.06
+    ax = [(spec['fo']) / L, (spec['fo'] + spec['wb']) / L]
+    aw = (spec['wr'] + 0.2) / L
+
+    def fender(t):
+        ta_, tb_ = spec['gh']
+        if ta_ - 0.015 < t < tb_ + 0.01:
+            return 0.0
+        best = 0.0
+        for a in ax:
+            u = abs(t - a) / (aw * 1.25)
+            if u < 1:
+                best = max(best, arch_top * (1 - u * u) ** 0.5 if u < 0.62 else arch_top * (1 - (u - 0.62) / 0.38 * 0.25))
+        return best
+
+    N = 72
+    rings = []
+    ts = []
+    for i in range(N + 1):
+        t = i / N
+        ts.append(t)
+        w = half(t) * W / 2
+        b = zb(t)
+        e = max(zbelt(t), fender(t) if fender(t) > 0 else 0)
+        r = zroof(t)
+        wr = wroof(t) if r > e + 0.03 else w * 0.9
+        if r <= zbelt(t) + 0.03:  # no greenhouse: the hood/deck centre sits at the raw belt, fenders stand above it
+            side = [(0.0, b), (w * 0.8, b), (w * 0.97, b + 0.07), (w, b + (e - b) * 0.45), (w * 0.99, e - 0.07), (w * 0.955, e),
+                    (w * 0.9, e + 0.005), (w * 0.8, (e + r) / 2 + 0.01), (w * 0.62, r + 0.005), (0.0, r + 0.02)]
+        else:
+            side = [(0.0, b), (w * 0.8, b), (w * 0.97, b + 0.07), (w, b + (e - b) * 0.45), (w * 0.99, e - 0.07), (w * 0.955, e),
+                    (min(w * 0.93, wr + (w * 0.93 - wr) * 0.0), e + 0.015), (wr, max(e + 0.02, r - 0.07)), (wr * 0.8, r), (0.0, r + 0.01)]
+        ring = [side[0]] + side[1:] + [(-y, z) for (y, z) in reversed(side[1:-1])]
+        s = t * L
+        rings.append([V((y, s - spec['fo'] - spec['wb'] / 2, z)) for (y, z) in ring])
+    bm = bmesh.new()
+    vr = [[bm.verts.new(p) for p in ring] for ring in rings]
+    K = len(rings[0])
+    for i in range(N):
+        for k in range(K):
+            l = (k + 1) % K
+            bm.faces.new([vr[i][k], vr[i + 1][k], vr[i + 1][l], vr[i][l]])
+    def inset(ring, dy, sc):
+        cen = sum((v.co for v in ring), V()) / K
+        return [bm.verts.new(V((cen.x + (v.co.x - cen.x) * sc, v.co.y + dy, cen.z + (v.co.z - cen.z) * sc))) for v in ring]
+    caps = []
+    for end, sgn in ((vr[0], -1), (vr[-1], 1)):
+        r1 = inset(end, sgn * 0.012, 0.94)
+        r2 = inset(end, sgn * 0.02, 0.55)
+        for a, b in ((end, r1), (r1, r2)):
+            for k in range(K):
+                l = (k + 1) % K
+                if sgn < 0:
+                    bm.faces.new([a[l], a[k], b[k], b[l]])
+                else:
+                    bm.faces.new([a[k], a[l], b[l], b[k]])
+        c = bm.verts.new(sum((v.co for v in r2), V()) / K)
+        for k in range(K):
+            l = (k + 1) % K
+            bm.faces.new([r2[l], r2[k], c] if sgn < 0 else [r2[k], r2[l], c])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    try:
+        cl = bm.edges.layers.float.get('crease_edge') or bm.edges.layers.float.new('crease_edge')
+        sharp = {5: 0.75, 6: 0.6, 2: 0.4, K - 5: 0.75, K - 6: 0.6, K - 2: 0.4}
+        for i in range(N):
+            for k, cv in sharp.items():
+                e = bm.edges.get([vr[i][k], vr[i + 1][k]])
+                if e:
+                    e[cl] = cv
+        for ring in (vr[0], vr[-1]):
+            for k in range(K):
+                e = bm.edges.get([ring[k], ring[(k + 1) % K]])
+                if e:
+                    e[cl] = 0.5
+    except Exception as ex:
+        print('crease', ex)
+    me = bpy.data.meshes.new('body')
+    bm.to_mesh(me)
+    bm.free()
+    o = bpy.data.objects.new('body', me)
+    bpy.context.scene.collection.objects.link(o)
+    sub = o.modifiers.new('sub', 'SUBSURF')
+    sub.levels = sub.render_levels = 1
+    apply_mods(o)
+    return o, dict(zb=zb, zbelt=zbelt, zroof=zroof, wroof=wroof, half=half)
+
+
+def apply_mods(o):
+    bpy.ops.object.select_all(action='DESELECT')
+    o.select_set(True)
+    bpy.context.view_layer.objects.active = o
+    for m in list(o.modifiers):
+        bpy.ops.object.modifier_apply(modifier=m.name)
+
+
+def cut_arches(o, spec, centres):
+    for (y, r) in centres:
+        bpy.ops.mesh.primitive_cylinder_add(vertices=40, radius=r, depth=spec['W'] * 1.4, location=(0, y, spec['wr']), rotation=(0, math.pi / 2, 0))
+        c = bpy.context.active_object
+        # keep the arch above the sill: a box removes nothing below; the cylinder alone is fine
+        m = o.modifiers.new('arch', 'BOOLEAN')
+        m.operation = 'DIFFERENCE'
+        m.solver = 'EXACT'
+        m.object = c
+        apply_mods(o)
+        bpy.data.objects.remove(c)
+
+
+def assign_regions(o, spec, f, extra):
+    """material per face by where it is on the body"""
+    L, W = spec['L'], spec['W']
+    ta, tb = spec['gh']
+    ws, rw = spec['ws'], spec['rw']
+    y0 = -spec['fo'] - spec['wb'] / 2
+    names = ['paint', 'cglass', 'blackgloss', 'plastic', 'paint2']
+    mats = [material(n, f'car.{n}') for n in names]
+    o.data.materials.clear()
+    for m in mats:
+        o.data.materials.append(m)
+    for p in o.data.polygons:
+        c = p.center
+        t = (c.y - y0) / L
+        e = f['zbelt'](t)
+        r = f['zroof'](t)
+        wr = f['wroof'](t)
+        ax = abs(c.x)
+        idx = 0
+        if p.normal.z < -0.35 or (c.z < f['zb'](t) + 0.03 and p.normal.z < 0.2):
+            idx = 3  # underside: black plastic
+        elif ta - 0.01 < t < tb + 0.01 and c.z > e + 0.025:
+            rwz = max(rw, 0.02)
+            if p.normal.z > 0.72 and ta + ws * 0.8 < t < tb - rwz * 0.8 and c.z > e + 0.2:
+                idx = 0  # roof
+            elif t < ta + ws:
+                idx = 1 if ax < wr * 0.84 else 2  # windshield, A pillar
+            elif t > tb - rwz and rw > 0.02:
+                idx = 1 if ax < wr * 0.8 else 2  # rear glass, C pillar
+            elif p.normal.z > 0.45:
+                idx = 2  # cantrail
+            else:
+                idx = 1  # side glass
+                bp = spec.get('bpillar')
+                if bp is not None and abs(t - (ta + (tb - ta) * bp)) < 0.018:
+                    idx = 2
+                if spec.get('side_windows', True) is False and t > ta + 0.22:
+                    idx = 0
+                if spec.get('cpillar') and t > tb - rwz - spec['cpillar']:
+                    idx = 2
+                if c.z < e + 0.05:
+                    idx = 2  # window seal
+        if spec.get('bed') and t > spec['bed'][0] and c.z > e - 0.02 and p.normal.z > 0.7:
+            idx = 3
+        if extra.get('police') and idx == 0 and c.z < e - 0.02 and ta - 0.05 < t < tb + 0.02:
+            idx = 4  # white doors
+        if extra.get('police') and idx == 0 and c.z > r - 0.05 and ta < t < tb:
+            idx = 4  # white roof
+        p.material_index = idx
+        p.use_smooth = True
+    o.data.shade_smooth()
+
+
+def lathe(mb, profile, mat, n=32, x0=0.0, axis_x=True, smooth=True, cap=False):
+    """revolve (r, x) profile points about the X axis"""
+    rings = []
+    for (r, x) in profile:
+        rings.append([V((x, r * math.cos(2 * math.pi * k / n), r * math.sin(2 * math.pi * k / n))) for k in range(n)])
+    for i in range(len(rings) - 1):
+        for k in range(n):
+            l = (k + 1) % n
+            mid = (rings[i][k] + rings[i][l] + rings[i + 1][k] + rings[i + 1][l]) / 4
+            dr = profile[i + 1][0] - profile[i][0]
+            dx = profile[i + 1][1] - profile[i][1]
+            radial = V((0, mid.y, mid.z)).normalized()
+            nrm = radial * dx - V((1, 0, 0)) * dr  # perpendicular to the profile segment
+            mb.quad(rings[i][k], rings[i][l], rings[i + 1][l], rings[i + 1][k], mat, smooth=smooth, nrm=nrm)
+
+
+def build_wheel(name, spec, style=0):
+    """tyre with a rounded sidewall and tread, a spoked rim, disc and caliper; axle along X,
+    outside face at +X"""
+    r = spec['wr']
+    tw = 0.24 + spec['tread']
+    rr = r * 0.66  # rim radius
+    mb = MB()
+    h = tw / 2
+    tyre = [(rr, -h * 0.95), (rr + 0.02, -h), (r - 0.04, -h * 0.98), (r - 0.01, -h * 0.86), (r, -h * 0.6), (r, h * 0.6), (r - 0.01, h * 0.86), (r - 0.04, h * 0.98), (rr + 0.02, h), (rr, h * 0.95)]
+    lathe(mb, [(a, -b) for (a, b) in tyre][::-1] if False else tyre, 'rubber', n=36)
+    # tread grooves: thin dark rings
+    # rim barrel + lip
+    lathe(mb, [(rr, h * 0.95), (rr - 0.01, h * 0.97), (rr - 0.015, h * 0.5), (rr - 0.02, -h * 0.8), (rr - 0.005, -h * 0.95)][::-1], 'rim', n=36)
+    # spokes and hub (on the outer face)
+    nsp = 5 if style == 0 else 10 if style == 1 else 6
+    xo = h * 0.8
+    for k in range(nsp):
+        a = 2 * math.pi * k / nsp
+        ca, sa = math.cos(a), math.sin(a)
+        w = 0.035 if style != 1 else 0.018
+        p0 = V((xo, ca * 0.06, sa * 0.06))
+        p1 = V((xo - 0.02, ca * (rr - 0.02), sa * (rr - 0.02)))
+        perp = V((0, -sa, ca)) * w
+        mb.quad(p0 - perp, p1 - perp, p1 + perp, p0 + perp, 'rim', nrm=V((1, 0, 0)))
+        mb.quad(p0 - perp + V((-0.05, 0, 0)), p1 - perp + V((-0.04, 0, 0)), p1 - perp, p0 - perp, 'rim', nrm=-perp)
+        mb.quad(p0 + perp, p1 + perp, p1 + perp + V((-0.04, 0, 0)), p0 + perp + V((-0.05, 0, 0)), 'rim', nrm=perp)
+    lathe(mb, [(0.0, xo + 0.02), (0.05, xo + 0.015), (0.075, xo - 0.01), (0.08, xo - 0.06)], 'rim', n=16)
+    # dark inner face so the rim reads (the brake disc behind)
+    lathe(mb, [(rr - 0.03, -0.02), (0.08, -0.02)], 'plastic', n=24)
+    lathe(mb, [(rr - 0.06, 0.0), (0.09, 0.0)], 'disc', n=24)
+    # caliper (fixed in the game? it spins with the wheel here; small enough not to matter)
+    cal = MB()
+    mb.box((0.02, 0.0, rr - 0.1), (0.07, 0.12, 0.08), 'lightr' if style == 2 else 'plastic')
+    mats = {k: material(k, f'{name}.{k}') for k in {f[1] for f in mb.faces}}
+    return mb.build(name, mats)
+
+
+def details(mb, spec, f, extra):
+    """lights, grille, bumpers, mirrors, handles, plates, exhaust, cabin"""
+    L, W = spec['L'], spec['W']
+    y0 = -spec['fo'] - spec['wb'] / 2
+    y1 = y0 + L
+    ta, tb = spec['gh']
+    hw = lambda t: f['half'](t) * W / 2
+    # --- front: headlights + grille + lower intake + plate
+    ef = f['zbelt'](0.03)
+    zl = ef - 0.12
+    lw = 0.36 if spec['lights'] != 'square' else 0.3
+    lh = 0.09 if spec['lights'] == 'slim' else 0.17 if spec['lights'] == 'square' else 0.14
+    for s in (-1, 1):
+        x = s * (hw(0.03) - lw / 2 - 0.06)
+        yf = y0 + 0.03
+        if spec['lights'] == 'round':
+            mb.cyl((x, yf + 0.03, zl), 0.09, 0.02, 'chrome', n=16, top=False)
+            c = MB()
+            mb.tube([(x, yf + 0.02, zl), (x, yf - 0.01, zl)], 0.085, 'light', n=16)
+        else:
+            mb.box((x, yf, zl), (lw, 0.1, lh), 'light', rot=0)
+            mb.box((x, yf + 0.004, zl - lh / 2 - 0.02), (lw * 0.9, 0.09, 0.02), 'lighto')
+        # rear lights
+        yr = y1 - 0.02
+        zr = f['zbelt'](0.97) - 0.1
+        mb.box((s * (hw(0.97) - 0.22), yr, zr), (0.38 if spec['lights'] != 'square' else 0.16, 0.08, 0.1 if spec['lights'] != 'square' else 0.34), 'lightr')
+        mb.box((s * (hw(0.97) - 0.22), yr + 0.004, zr - 0.1), (0.12, 0.07, 0.05), 'lightrev')
+        # mirrors (at the base of the A pillar)
+        ty = y0 + (ta + 0.03) * L
+        e = f['zbelt'](ta + 0.03)
+        mx = s * (hw(ta + 0.03) + 0.13)
+        mb.tube([(s * hw(ta + 0.03) * 0.95, ty, e + 0.06), (mx, ty + 0.03, e + 0.1)], 0.018, 'plastic', n=5)
+        mb.box((mx, ty + 0.05, e + 0.12), (0.16, 0.07, 0.11), 'paint', rot=s * 0.15)
+        mb.box((mx + s * 0.0, ty + 0.088, e + 0.12), (0.13, 0.005, 0.085), 'chrome', rot=s * 0.15)
+        # door handles
+        for tt in ([ta + 0.12, ta + (tb - ta) * (spec.get('bpillar') or 0.5) + 0.08] if spec.get('bpillar') else [ta + 0.2]):
+            if tt > tb - 0.02:
+                continue
+            mb.box((s * (hw(tt) - 0.005), y0 + tt * L, f['zbelt'](tt) - 0.08), (0.03, 0.15, 0.03), 'chrome')
+    # grille
+    gs = spec['grille']
+    gw = {'wide': 0.9, 'tall': 1.0, 'small': 0.55, 'splitter': 1.2}[gs]
+    gh = {'wide': 0.14, 'tall': 0.32, 'small': 0.1, 'splitter': 0.08}[gs]
+    gz = (ef - 0.2) if gs != 'tall' else (ef - 0.25)
+    if gs == 'splitter':
+        mb.box((0, y0 + 0.05, f['zb'](0.02) + 0.06), (gw * 1.4, 0.3, 0.03), 'blackgloss')
+        mb.box((0, y0 + 0.12, f['zb'](0.03) + 0.2), (gw, 0.12, 0.14), 'plastic')
+    else:
+        mb.box((0, y0 + 0.02, gz), (gw, 0.12, gh), 'blackgloss')
+        for k in range(5 if gs == 'tall' else 3):
+            mb.box((0, y0 - 0.045, gz - gh / 2 + gh * (k + 0.5) / (5 if gs == 'tall' else 3)), (gw * 0.96, 0.02, 0.012), 'chrome')
+        mb.box((0, y0 + 0.03, f['zb'](0.04) + 0.1), (gw * 1.1, 0.12, 0.09), 'plastic')
+    # plates
+    mb.box((0, y0 - 0.03, f['zb'](0.02) + 0.2), (0.5, 0.02, 0.11), 'plate')
+    mb.box((0, y1 + 0.03, f['zbelt'](0.985) - 0.3), (0.5, 0.02, 0.11), 'plate')
+    # rear bumper diffuser + exhaust
+    mb.box((0, y1 - 0.1, f['zb'](0.98) + 0.06), (W * 0.8, 0.16, 0.08), 'plastic')
+    for s in ((-1, 1) if spec.get('spoiler') else (1,)):
+        mb.cyl((s * 0.45, y1 - 0.05, f['zb'](0.98) + 0.08), 0.045, 0.01, 'chrome', n=10)
+        mb.tube([(s * 0.45, y1 - 0.25, f['zb'](0.98) + 0.08), (s * 0.45, y1 + 0.02, f['zb'](0.98) + 0.08)], 0.045, 'chrome', n=10)
+    # spoiler
+    if spec.get('spoiler'):
+        ts = 0.95
+        z = f['zbelt'](ts) + 0.03
+        mb.box((0, y0 + ts * L, z + 0.08), (W * 0.82, 0.22, 0.03), 'blackgloss')
+        for s in (-1, 1):
+            mb.box((s * W * 0.32, y0 + ts * L, z + 0.03), (0.04, 0.12, 0.1), 'blackgloss')
+    if spec.get('intakes'):
+        for s in (-1, 1):
+            t = 0.6
+            mb.box((s * (hw(t) - 0.01), y0 + t * L, f['zbelt'](t) - 0.25), (0.04, 0.5, 0.16), 'blackgloss')
+    if spec.get('rails'):
+        for s in (-1, 1):
+            z = f['zroof']((ta + tb) / 2)
+            wr = f['wroof']((ta + tb) / 2)
+            mb.tube([(s * wr * 0.8, y0 + (ta + 0.15) * L, z + 0.06), (s * wr * 0.8, y0 + (tb - 0.05) * L, z + 0.06)], 0.02, 'chrome', n=6)
+    if spec.get('bed'):
+        b0, b1 = spec['bed']
+        e = f['zbelt'](0.8)
+        wb = hw(0.8)
+        # bed floor + inner walls + tailgate
+        mb.boxp(-wb + 0.08, y0 + b0 * L + 0.05, e - 0.55, wb - 0.08, y1 - 0.08, e - 0.5, 'plastic')
+        for s in (-1, 1):
+            mb.boxp(s * (wb - 0.08) - 0.03, y0 + b0 * L + 0.05, e - 0.55, s * (wb - 0.08) + 0.03, y1 - 0.08, e + 0.01, 'paint')
+        mb.boxp(-wb + 0.05, y0 + b0 * L, e - 0.55, wb - 0.05, y0 + b0 * L + 0.06, e + 0.01, 'paint')
+        mb.boxp(-wb + 0.05, y1 - 0.1, e - 0.6, wb - 0.05, y1 - 0.04, e + 0.01, 'paint')
+    # --- cabin (seen through the glass): dash, seats, wheel
+    ya = y0 + (ta + spec['ws'] * 0.9) * L
+    e = min(f['zbelt'](ta + 0.1), spec['roof'] - 0.62)
+    cw = hw(0.5) * 0.85
+    mb.boxp(-cw, ya - 0.05, e - 0.25, cw, ya + 0.45, e + 0.04, 'interior')
+    for s in (-1, 1):
+        sx = s * cw * 0.5
+        sy = ya + 0.9
+        mb.boxp(sx - 0.24, sy, e - 0.45, sx + 0.24, sy + 0.5, e - 0.28, 'interior')
+        mb.boxp(sx - 0.23, sy + 0.42, e - 0.35, sx + 0.23, sy + 0.55, e + 0.28, 'interior', bottom=True)
+        mb.boxp(sx - 0.1, sy + 0.45, e + 0.28, sx + 0.1, sy + 0.55, e + 0.42, 'interior', bottom=True)
+    sy = ya + 1.75
+    if (spec['gh'][1] - spec['gh'][0]) * L > 2.4 and not spec.get('spoiler') and sy + 0.6 < y0 + spec['gh'][1] * L - 0.15:
+        mb.boxp(-cw * 0.9, sy, e - 0.45, cw * 0.9, sy + 0.5, e - 0.28, 'interior')
+        mb.boxp(-cw * 0.9, sy + 0.42, e - 0.35, cw * 0.9, sy + 0.55, e + 0.25, 'interior')
+    # steering wheel (left-hand drive: facing -Y the driver's left is +X)
+    sw = V((cw * 0.5, ya + 0.42, e + 0.08))
+    ring = [sw + V((math.cos(2 * math.pi * k / 16) * 0.19, math.sin(2 * math.pi * k / 16) * 0.19 * 0.4, math.sin(2 * math.pi * k / 16) * 0.19 * 0.92)) for k in range(17)]
+    mb.tube(ring, 0.018, 'plastic', n=5, caps=False)
+    # --- taxi / police dress
+    if extra.get('taxi'):
+        z = f['zroof']((ta + tb) / 2 - 0.05)
+        mb.box((0, y0 + ((ta + tb) / 2 - 0.05) * L, z + 0.13), (0.7, 0.24, 0.22), 'light')
+        mb.box((0, y0 + ((ta + tb) / 2 - 0.05) * L, z + 0.025), (0.5, 0.18, 0.05), 'plastic')
+    if extra.get('police'):
+        tm = (ta + tb) / 2 - 0.08
+        z = f['zroof'](tm)
+        yc = y0 + tm * L
+        mb.box((0, yc, z + 0.04), (1.2, 0.3, 0.06), 'plastic')
+        mb.box((-0.33, yc, z + 0.12), (0.52, 0.26, 0.11), 'siren_r')
+        mb.box((0.33, yc, z + 0.12), (0.52, 0.26, 0.11), 'siren_b')
+        mb.box((0, yc, z + 0.12), (0.12, 0.27, 0.11), 'chrome')
+        # push bar
+        zlo = f['zb'](0.02) + 0.12
+        mb.boxp(-0.42, y0 - 0.14, zlo, 0.42, y0 - 0.09, zlo + 0.07, 'blackgloss')
+        for s in (-0.36, 0.36):
+            mb.boxp(s - 0.03, y0 - 0.14, zlo, s + 0.03, y0 - 0.06, ef - 0.12, 'blackgloss')
+
+
+def arch_liners(mb, spec, centres, f=None):
+    W = spec['W']
+    for (y, r) in centres:
+        n = 20
+        pts = []
+        for k in range(n + 1):
+            a = math.pi * k / n
+            pts.append((math.cos(a) * r, math.sin(a) * r))
+        for side in (-1, 1):
+            ww = f['half']((y + spec['fo'] + spec['wb'] / 2) / spec['L']) * W / 2 if f else W / 2
+            x0, x1 = side * (ww - 0.04), side * W * 0.18
+            for k in range(n):
+                (a0, b0), (a1, b1) = pts[k], pts[k + 1]
+                p0 = V((x0, y + a0, spec['wr'] + b0 * 0.98))
+                p1 = V((x0, y + a1, spec['wr'] + b1 * 0.98))
+                mb.quad(p0, p1, V((x1, y + a1, spec['wr'] + b1 * 0.98)), V((x1, y + a0, spec['wr'] + b0 * 0.98)), 'plastic', nrm=-V((0, a0 + a1, b0 + b1)))
+
+
+def build_car(name, base, extra=None):
+    extra = extra or {}
+    spec = CARS[base]
+    body, f = build_body(spec)
+    yfa = -spec['wb'] / 2
+    yra = spec['wb'] / 2
+    ar = spec['wr'] + spec.get('arch_gap', 0.05)
+    cut_arches(body, spec, [(yfa, ar), (yra, ar)])
+    assign_regions(body, spec, f, extra)
+    mb = MB()
+    details(mb, spec, f, extra)
+    arch_liners(mb, spec, [(yfa, ar - 0.01), (yra, ar - 0.01)], f)
+    mats = {k: material(k, f'car.{k}') for k in {x[1] for x in mb.faces}}
+    det = mb.build(name + '_det', mats)
+    # merge details into the body; split glass off into its own object
+    bpy.ops.object.select_all(action='DESELECT')
+    body.select_set(True)
+    det.select_set(True)
+    bpy.context.view_layer.objects.active = body
+    bpy.ops.object.join()
+    body.name = name
+    glass = split_material(body, 'car.cglass', name + '_glass')
+    # paint tint for taxi/police defaults is decided in the game; store wheel positions
+    track = spec['W'] / 2 - 0.12 - spec['tread'] / 2
+    meta = dict(wheels=[[-track, yfa], [track, yfa], [-track, yra], [track, yra]], wr=spec['wr'], L=spec['L'], W=spec['W'],
+                H=spec['roof'], wb=spec['wb'], seat=[0.38, (spec['gh'][0] + spec['ws'] + 0.2) * spec['L'] - spec['fo'] - spec['wb'] / 2, f['zbelt'](0.5) - 0.35])
+    body['car_json'] = json.dumps(meta)
+    return body, glass
+
+
+def split_material(o, matname, newname):
+    bpy.ops.object.select_all(action='DESELECT')
+    o.select_set(True)
+    bpy.context.view_layer.objects.active = o
+    idx = o.data.materials.find(matname)
+    if idx < 0 or not any(pp.material_index == idx for pp in o.data.polygons):
+        print('NOGLASS', o.name, [ (m.name if m else None) for m in o.data.materials], sorted({pp.material_index for pp in o.data.polygons}))
+        return None
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='DESELECT')
+    o.active_material_index = idx
+    bpy.ops.object.material_slot_select()
+    bpy.ops.mesh.separate(type='SELECTED')
+    bpy.ops.object.mode_set(mode='OBJECT')
+    g = [x for x in bpy.context.selected_objects if x is not o][0]
+    g.name = newname
+    return g
+
+
+ALL = ['sedan', 'coupe', 'suv', 'pickup', 'compact', 'sports', 'van', 'taxi', 'police']
+
+if __name__ == '__main__':
+    argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+    names = [a for a in argv if not a.startswith('--')] or ALL
+    lib.reset()
+    objs = []
+    for i, n in enumerate(names):
+        base, extra = VARIANTS.get(n, (n, {}))
+        b, g = build_car(n, base, extra)
+        w = build_wheel(f'{n}_wheel', CARS[base], style={'sports': 2, 'coupe': 1, 'police': 0}.get(n, i % 3))
+        objs += [b] + ([g] if g else []) + [w]
+    for o in objs:
+        me = o.data
+        print('STATS', o.name, sum(len(p.vertices) - 2 for p in me.polygons), 'tris')
+    if '--preview' in argv:
+        # line them up and render
+        for i, n in enumerate(names):
+            for o in objs:
+                if o.name == n or o.name == n + '_glass':
+                    o.location.x = (i - len(names) / 2) * 2.6
+            spec = CARS[VARIANTS.get(n, (n, {}))[0]]
+            meta = json.loads(bpy.data.objects[n]['car_json'])
+            wsrc = bpy.data.objects[f'{n}_wheel']
+            for k, (wx, wy) in enumerate(meta['wheels']):
+                wo = wsrc.copy()
+                bpy.context.scene.collection.objects.link(wo)
+                wo.location = ((i - len(names) / 2) * 2.6 + wx, wy, spec['wr'])
+                if wx < 0:
+                    wo.rotation_euler = (0, 0, math.pi)
+            wsrc.location.z = -10
+        for o in bpy.data.objects:
+            if o.name.endswith('_glass'):
+                for m in o.data.materials:
+                    if not m:
+                        continue
+                    b = m.node_tree.nodes['Principled BSDF']
+                    b.inputs['Transmission Weight'].default_value = 0.85
+        if any(o.get('car_json') for o in objs):
+            for m in bpy.data.materials:
+                if m.name == 'car.paint':
+                    m.node_tree.nodes['Principled BSDF'].inputs['Coat Weight'].default_value = 1.0
+        for i, n in enumerate(names):
+            cx = (i - len(names) / 2) * 2.6
+            for o in bpy.data.objects:
+                o.hide_render = not (o.name.startswith('Preview') or abs(o.location.x - cx) < 1.3 and o.location.z > -5)
+            lib.preview(os.path.join(lib.SRC, 'renders', f'carf_{n}.png'), lib.V((cx, 0, 0.7)), 7.2, yaw=0.62, pitch=0.13, lens=42, res=(800, 520), samples=48, engine='BLENDER_EEVEE')
+            lib.preview(os.path.join(lib.SRC, 'renders', f'carr_{n}.png'), lib.V((cx, 0, 0.7)), 7.2, yaw=math.pi - 0.62, pitch=0.13, lens=42, res=(800, 520), samples=48, engine='BLENDER_EEVEE')
+        if len(names) == 1:
+            lib.preview(os.path.join(lib.SRC, 'renders', f'car_{names[0]}.png'), lib.V((-1.3 * 0, 0, 0.7)), 6.5, yaw=0.7, pitch=0.12, lens=45, res=(1280, 800), samples=96)

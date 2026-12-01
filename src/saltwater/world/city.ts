@@ -1,0 +1,565 @@
+import * as THREE from 'three';
+import type { Kit, KitObject } from '../assets/kit';
+import { makeKitMaterial } from '../render/kitMaterial';
+import { buildMap, type CityMap, type Lot, SEA_Y } from './map';
+import { CollisionWorld } from '../physics/collide';
+
+/**
+ * Builds Coral Bay from the map and the Blender kits: the ground (roads with painted
+ * markings, kerbs and sidewalks, medians, plazas, lawns, sand, docks, seawalls, causeway decks
+ * on piers) in the kit vertex format so it shares the kit material, then every building and
+ * prop as chunked InstancedMeshes, with their colliders in the collision world.
+ */
+
+export interface Textures {
+  albedo: THREE.DataArrayTexture;
+  normal: THREE.DataArrayTexture;
+}
+
+/** builds geometry in the kit vertex format */
+export class GeoBuilder {
+  pos: number[] = [];
+  nrm: number[] = [];
+  uv: number[] = [];
+  col: number[] = [];
+  mat: number[] = [];
+  idx: number[] = [];
+  constructor(private layers: string[]) {}
+  layer(name: string) {
+    const i = this.layers.indexOf(name);
+    return i < 0 ? 0 : i;
+  }
+  /** a quad (CCW seen from the normal side); uv from world xz / tile (or given) */
+  quad(p: number[][], layer: string, tile: number, color: [number, number, number] = [1, 1, 1], rough = 1, uvs?: number[][], flags = 0, metal = 0) {
+    const base = this.pos.length / 3;
+    const a = p[0], b = p[1], c = p[2];
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l;
+    ny /= l;
+    nz /= l;
+    const L = this.layer(layer);
+    for (let k = 0; k < 4; k++) {
+      const q = p[k];
+      this.pos.push(q[0], q[1], q[2]);
+      this.nrm.push(Math.round(nx * 127), Math.round(ny * 127), Math.round(nz * 127), 0);
+      if (uvs) this.uv.push(uvs[k][0], uvs[k][1]);
+      else if (Math.abs(ny) > 0.7) this.uv.push(q[0] / tile, q[2] / tile);
+      else if (Math.abs(nx) > Math.abs(nz)) this.uv.push(q[2] / tile, q[1] / tile);
+      else this.uv.push(q[0] / tile, q[1] / tile);
+      const c8 = (v: number) => Math.max(0, Math.min(255, Math.round(Math.pow(Math.max(0, v), 1 / 2.2) * 255)));
+      this.col.push(c8(color[0]), c8(color[1]), c8(color[2]), c8(rough));
+      this.mat.push(L, Math.round(metal * 255), flags, 0);
+    }
+    this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  /** horizontal rectangle at height y (normal up) */
+  rect(x0: number, z0: number, x1: number, z1: number, y: number, layer: string, tile: number, color?: [number, number, number], rough = 1) {
+    this.quad([[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]], layer, tile, color, rough);
+  }
+  /** a box (sides + top) */
+  box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, layer: string, tile: number, color?: [number, number, number], rough = 1, bottom = false) {
+    this.quad([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], layer, tile, color, rough);
+    this.quad([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], layer, tile, color, rough);
+    this.quad([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], layer, tile, color, rough);
+    this.quad([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], layer, tile, color, rough);
+    this.rect(x0, z0, x1, z1, y1, layer, tile, color, rough);
+    if (bottom) this.quad([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], layer, tile, color, rough);
+  }
+  geometry(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(this.nrm), 4, true));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute('uv1', new THREE.BufferAttribute(new Uint16Array(this.uv.length), 2, true));
+    g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(this.col), 4, true));
+    g.setAttribute('aMat', new THREE.BufferAttribute(new Uint8Array(this.mat), 4, false));
+    g.setIndex(this.pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
+    g.computeBoundingSphere();
+    g.computeBoundingBox();
+    return g;
+  }
+}
+
+const WHITE: [number, number, number] = [0.92, 0.92, 0.9];
+const YELLOW: [number, number, number] = [0.95, 0.72, 0.12];
+
+export interface PlacedInstance {
+  type: string;
+  mesh: THREE.InstancedMesh;
+  index: number;
+  x: number;
+  z: number;
+  rot: number;
+}
+
+export class City {
+  readonly map: CityMap;
+  readonly group = new THREE.Group();
+  readonly collide = new CollisionWorld();
+  readonly materials: THREE.Material[] = [];
+  /** instanced chunks, with their visibility range */
+  private chunks: { mesh: THREE.Object3D; cx: number; cz: number; range: number; near?: number }[] = [];
+  /** light positions (street lamps) for the night pools */
+  readonly lamps: THREE.Vector3[] = [];
+  /** signal lamp positions per junction: [node id] -> world positions of the heads + their axis */
+  readonly signals: { node: number; x: number; z: number; rot: number }[] = [];
+
+  constructor(readonly kits: { buildings: Kit; props: Kit; lod?: Kit }, private tex: Textures) {
+    const foot: Record<string, { min: THREE.Vector3; max: THREE.Vector3 }> = {};
+    for (const [n, o] of kits.buildings.objects) foot[n] = { min: o.min, max: o.max };
+    this.map = buildMap(foot);
+    this.group.name = 'city';
+    this.buildGround();
+    this.buildBuildings();
+    this.buildProps();
+  }
+
+  // ------------------------------------------------------------------------------- ground
+  private buildGround() {
+    const m = this.map;
+    const layers = this.kits.buildings.layers;
+    const g = new GeoBuilder(layers);
+    const marks = new GeoBuilder(layers);
+    const Y = 0.0;
+    const KERB = 0.15;
+    // land: tiles by zone
+    for (const r of m.rects) {
+      if (r.kind === 'land' || r.kind === 'swamp') {
+        const step = 40;
+        for (let x = r.x0; x < r.x1; x += step)
+          for (let z = r.z0; z < r.z1; z += step) {
+            const x1 = Math.min(r.x1, x + step), z1 = Math.min(r.z1, z + step);
+            const zone = m.zoneAt((x + x1) / 2, (z + z1) / 2);
+            const kind = r.kind === 'swamp' ? 'grass' : zone === 'downtown' || zone === 'port' ? 'plaza' : zone === 'deco' ? 'pavers' : 'grass';
+            if (kind === 'grass') g.rect(x, z, x1, z1, Y - 0.02, 'leafy_grass', 5, r.kind === 'swamp' ? [0.75, 0.85, 0.6] : [0.95, 1.0, 0.85]);
+            else if (kind === 'plaza') g.rect(x, z, x1, z1, Y - 0.02, 'concrete_floor_01', 4, [0.95, 0.95, 0.93]);
+            else g.rect(x, z, x1, z1, Y - 0.02, 'concrete_pavers_02', 3, [1, 0.97, 0.94]);
+          }
+        // seawall around the land edge (down to the seabed)
+        this.seawall(g, r.x0, r.z0, r.x1, r.z1);
+      } else if (r.kind === 'park') {
+        g.rect(r.x0, r.z0, r.x1, r.z1, Y + 0.01, 'leafy_grass', 5, [0.95, 1, 0.82]);
+        // a promenade path down the middle of the park
+        g.rect(r.x0 + 10, r.z0, r.x0 + 16, r.z1, Y + 0.03, 'herringbone_pavement', 3, [1, 0.92, 0.85]);
+      } else if (r.kind === 'sand') {
+        // a sloped beach down into the surf
+        const steps = 6;
+        for (let k = 0; k < steps; k++) {
+          const xa = r.x0 + ((r.x1 + 20 - r.x0) * k) / steps, xb = r.x0 + ((r.x1 + 20 - r.x0) * (k + 1)) / steps;
+          const ya = this.beachY(xa), yb = this.beachY(xb);
+          for (let z = r.z0; z < r.z1; z += 60) {
+            const z1 = Math.min(r.z1, z + 60);
+            g.quad([[xa, ya, z1], [xb, yb, z1], [xb, yb, z], [xa, ya, z]], 'coast_sand_01', 4, [1.0, 0.94, 0.8], 1);
+          }
+        }
+      } else if (r.kind === 'dock') {
+        g.box(r.x0, -0.2, r.z0, r.x1, 0.25, r.z1, 'brown_planks_05', 2.5, [0.9, 0.85, 0.8]);
+        for (let x = r.x0 + 1; x < r.x1; x += 4)
+          for (const z of [r.z0 + 0.3, r.z1 - 0.3]) g.box(x - 0.15, -3, z - 0.15, x + 0.15, 0.6, z + 0.15, 'brown_planks_05', 2, [0.6, 0.55, 0.5]);
+        this.collide.add((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, (r.x1 - r.x0) / 2, (r.z1 - r.z0) / 2, 0, 0.25, 'wall', -3);
+      }
+    }
+    // roads: carriageway, sidewalks between junctions, corner pads, markings, medians
+    const nodeWidths = new Map<number, { v: number; h: number }>();
+    for (const n of m.nodes) {
+      let v = 0, h = 0;
+      for (const id of n.roads) {
+        const rd = m.roads[id];
+        if (rd.x0 === rd.x1) v = Math.max(v, rd.width / 2 + rd.walk);
+        else h = Math.max(h, rd.width / 2 + rd.walk);
+      }
+      nodeWidths.set(n.id, { v, h });
+    }
+    for (const rd of m.roads) {
+      const vert = rd.x0 === rd.x1;
+      const hw = rd.width / 2;
+      const y = rd.bridge ? 0.02 : 0.02;
+      if (vert) g.rect(rd.x0 - hw, rd.z0 - hw, rd.x0 + hw, rd.z1 + hw, y, 'asphalt_02', 7, [0.82, 0.82, 0.84], 1);
+      else g.rect(rd.x0 - hw, rd.z0 - hw, rd.x1 + hw, rd.z0 + hw, y, 'asphalt_02', 7, [0.82, 0.82, 0.84], 1);
+      if (rd.bridge) this.bridge(g, rd);
+    }
+    for (const e of m.edges) {
+      const rd = m.roads[e.road];
+      const a = m.nodes[e.a], b = m.nodes[e.b];
+      const vert = rd.x0 === rd.x1;
+      const hw = rd.width / 2;
+      const wa = nodeWidths.get(a.id)!, wb = nodeWidths.get(b.id)!;
+      // how far the crossing road reaches into this edge at each end
+      const ca = vert ? (a.roads.length > 1 ? wa.h : 0) : a.roads.length > 1 ? wa.v : 0;
+      const cb = vert ? (b.roads.length > 1 ? wb.h : 0) : b.roads.length > 1 ? wb.v : 0;
+      const s0 = ca, s1 = e.len - cb;
+      if (s1 <= s0 + 0.5) continue;
+      // sidewalks (raised, kerb faces), both sides
+      for (const side of [-1, 1]) {
+        if (rd.bridge) continue;
+        if (rd.name === 'Seawall Avenue' && side > 0) {
+          // the promenade side: a wider walk at grade with the park
+        }
+        const o0 = hw, o1 = hw + rd.walk;
+        const P = (s: number, o: number, yy: number) => (vert ? [a.x + side * o, yy, a.z + e.dz * s] : [a.x + e.dx * s, yy, a.z + side * o]);
+        const tile = 2.4;
+        const top = [P(s0, o0, KERB), P(s1, o0, KERB), P(s1, o1, KERB), P(s0, o1, KERB)];
+        g.quad(orientUp(top), 'concrete_pavement', tile, [1, 1, 0.98], 1);
+        const kf = [P(s0, o0, 0), P(s1, o0, 0), P(s1, o0, KERB), P(s0, o0, KERB)];
+        g.quad(orientTo(kf, vert ? [-side, 0, 0] : [0, 0, -side]), 'concrete_wall_008', 1.5, [0.95, 0.95, 0.95], 1);
+        // end faces at the junctions
+        g.quad(orientTo([P(s0, o0, 0), P(s0, o1, 0), P(s0, o1, KERB), P(s0, o0, KERB)], vert ? [0, 0, -e.dz] : [-e.dx, 0, 0]), 'concrete_wall_008', 1.5);
+        g.quad(orientTo([P(s1, o0, 0), P(s1, o1, 0), P(s1, o1, KERB), P(s1, o0, KERB)], vert ? [0, 0, e.dz] : [e.dx, 0, 0]), 'concrete_wall_008', 1.5);
+      }
+      // markings
+      const mk = (s: number, sEnd: number, o: number, w: number, col: [number, number, number]) => {
+        const p0 = vert ? [a.x + o - w / 2, a.z + e.dz * s] : [a.x + e.dx * s, a.z + o - w / 2];
+        const p1 = vert ? [a.x + o + w / 2, a.z + e.dz * sEnd] : [a.x + e.dx * sEnd, a.z + o + w / 2];
+        const x0 = Math.min(p0[0], p1[0]), x1 = Math.max(p0[0], p1[0]), z0 = Math.min(p0[1], p1[1]), z1 = Math.max(p0[1], p1[1]);
+        marks.rect(x0, z0, x1, z1, 0.035, 'flat', 1, col, 0.55);
+      };
+      const m0 = s0 + 3.5, m1 = s1 - 3.5;
+      if (m1 > m0) {
+        if (rd.median > 0) {
+          // a raised median with grass
+          const mw = rd.median / 2;
+          const P0 = vert ? [a.x - mw, a.z + e.dz * (m0 + 2)] : [a.x + e.dx * (m0 + 2), a.z - mw];
+          const P1 = vert ? [a.x + mw, a.z + e.dz * (m1 - 2)] : [a.x + e.dx * (m1 - 2), a.z + mw];
+          const x0 = Math.min(P0[0], P1[0]), x1 = Math.max(P0[0], P1[0]), z0 = Math.min(P0[1], P1[1]), z1 = Math.max(P0[1], P1[1]);
+          g.box(x0, 0, z0, x1, KERB + 0.05, z1, 'concrete_wall_008', 1.5, [0.95, 0.95, 0.95]);
+          g.rect(x0 + 0.25, z0 + 0.25, x1 - 0.25, z1 - 0.25, KERB + 0.06, 'leafy_grass', 4, [0.95, 1, 0.85]);
+          this.collide.add((x0 + x1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (z1 - z0) / 2, 0, 0.2, 'wall');
+          for (const sd of [-1, 1]) mk(m0, m1, sd * (mw + 0.3), 0.15, YELLOW);
+        } else {
+          // double yellow centre line
+          mk(m0, m1, -0.12, 0.12, YELLOW);
+          mk(m0, m1, 0.12, 0.12, YELLOW);
+        }
+        // lane dashes and edge lines
+        for (const side of [-1, 1]) {
+          const inner = rd.median / 2;
+          for (let l = 1; l < rd.lanes; l++) {
+            const o = side * (inner + l * 3.4);
+            for (let s = m0; s + 3 < m1; s += 12) mk(s, s + 3, o, 0.14, WHITE);
+          }
+          mk(m0, m1, side * (hw - 0.35), 0.14, WHITE);
+        }
+        // stop lines + crosswalks at signalled ends
+        for (const [node, sgn, sEdge] of [[a, 1, s0], [b, -1, s1]] as const) {
+          if (node.roads.length < 2) continue;
+          // crosswalk zebra across the full width, just outside the junction
+          const cs = sEdge + sgn * 0.5;
+          for (let o = -hw + 0.6; o < hw - 0.6; o += 1.2) mk(Math.min(cs, cs + sgn * 3), Math.max(cs, cs + sgn * 3), o, 0.6, WHITE);
+          // stop line on the approach (traffic drives on the right: approach lanes are side +1 for a->b)
+          if (node.signal) {
+            const so = sEdge + sgn * 4.2;
+            const sideIn = sgn > 0 ? -1 : 1; // lanes entering this node
+            const dirSide = vert ? (e.dz > 0 ? 1 : -1) : e.dx > 0 ? -1 : 1;
+            const o0 = (rd.median / 2) * sideIn * dirSide, o1 = hw * sideIn * dirSide;
+            mk(Math.min(so, so + sgn * 0.45), Math.max(so, so + sgn * 0.45), (o0 + o1) / 2, Math.abs(o1 - o0), WHITE);
+          }
+        }
+      }
+      // sidewalk colliders keep cars off them a little (low kerb: only stops slow cars) - none, kerbs are mounted
+    }
+    // corner pads at every junction quadrant
+    for (const n of m.nodes) {
+      const w = nodeWidths.get(n.id)!;
+      if (n.roads.length < 2) continue;
+      let vr = 0, hr = 0;
+      for (const id of n.roads) {
+        const rd = m.roads[id];
+        if (rd.x0 === rd.x1) vr = Math.max(vr, rd.width / 2);
+        else hr = Math.max(hr, rd.width / 2);
+      }
+      for (const sx of [-1, 1])
+        for (const sz of [-1, 1]) {
+          const xa = n.x + sx * vr, xb = n.x + sx * w.v;
+          const za = n.z + sz * hr, zb = n.z + sz * w.h;
+          if (m.roads.some((rd) => rd.bridge && n.roads.includes(rd.id))) continue;
+          const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), z0 = Math.min(za, zb), z1 = Math.max(za, zb);
+          if (x1 - x0 < 0.3 || z1 - z0 < 0.3) continue;
+          if (!m.isLand((x0 + x1) / 2, (z0 + z1) / 2)) continue;
+          g.box(x0, 0, z0, x1, KERB, z1, 'concrete_pavement', 2.4, [1, 1, 0.98]);
+        }
+    }
+    const geo = g.geometry();
+    const mat = makeKitMaterial({ albedo: this.tex.albedo, normal: this.tex.normal, grime: false });
+    this.materials.push(mat);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    mesh.name = 'ground';
+    mesh.frustumCulled = false;
+    this.group.add(mesh);
+    const mmat = makeKitMaterial({ albedo: this.tex.albedo, normal: this.tex.normal });
+    mmat.polygonOffset = true;
+    mmat.polygonOffsetFactor = -2;
+    mmat.polygonOffsetUnits = -2;
+    this.materials.push(mmat);
+    const mm = new THREE.Mesh(marks.geometry(), mmat);
+    mm.receiveShadow = true;
+    mm.name = 'markings';
+    mm.frustumCulled = false;
+    this.group.add(mm);
+  }
+
+  beachY(x: number) {
+    // flat sand to x=665, then sloping into the sea
+    const t = Math.max(0, x - 665);
+    return 0.02 - t * 0.032;
+  }
+
+  /** ground height (the sand slopes, the rest is flat) */
+  groundY(x: number, z: number) {
+    if (x > 640) return this.beachY(x);
+    if (!this.map.isLand(x, z)) return -6;
+    return 0;
+  }
+
+  private seawall(g: GeoBuilder, x0: number, z0: number, x1: number, z1: number) {
+    const m = this.map;
+    const depth = -4;
+    const sides: [number[], number[], number[]][] = [
+      [[x0, z0], [x1, z0], [0, 0, -1]],
+      [[x1, z0], [x1, z1], [1, 0, 0]],
+      [[x1, z1], [x0, z1], [0, 0, 1]],
+      [[x0, z1], [x0, z0], [-1, 0, 0]],
+    ];
+    for (const [p, q, n] of sides) {
+      const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      const step = 20;
+      for (let s = 0; s < L; s += step) {
+        const t0 = s / L, t1 = Math.min(1, (s + step) / L);
+        const ax = p[0] + (q[0] - p[0]) * t0, az = p[1] + (q[1] - p[1]) * t0;
+        const bx = p[0] + (q[0] - p[0]) * t1, bz = p[1] + (q[1] - p[1]) * t1;
+        // only where water is outside
+        const mx = (ax + bx) / 2 + n[0] * 2, mz = (az + bz) / 2 + n[2] * 2;
+        if (m.isLand(mx, mz)) continue;
+        g.quad(orientTo([[ax, depth, az], [bx, depth, bz], [bx, 0.0, bz], [ax, 0.0, az]], n), 'concrete_wall_008', 3, [0.85, 0.85, 0.82]);
+        // a coping on top
+        const ox = n[0] * 0.5, oz = n[2] * 0.5;
+        g.box(Math.min(ax, bx + ox, ax + ox), 0, Math.min(az, bz + oz, az + oz), Math.max(ax, bx + ox, bx), 0.5, Math.max(az, bz + oz, bz), 'concrete_wall_008', 2, [0.9, 0.9, 0.88]);
+        const cx = (ax + bx) / 2 + ox / 2, cz = (az + bz) / 2 + oz / 2;
+        this.collide.add(cx, cz, Math.abs(bx - ax) / 2 + Math.abs(ox) / 2, Math.abs(bz - az) / 2 + Math.abs(oz) / 2, 0, 0.5, 'wall', -1);
+      }
+    }
+  }
+
+  private bridge(g: GeoBuilder, rd: { x0: number; x1: number; z0: number; width: number; walk: number }) {
+    const hw = rd.width / 2 + rd.walk;
+    const z = rd.z0;
+    const xa = rd.x0, xb = rd.x1;
+    // deck slab edges and underside
+    g.quad(orientTo([[xa, -1.2, z - hw], [xb, -1.2, z - hw], [xb, 0.02, z - hw], [xa, 0.02, z - hw]], [0, 0, -1]), 'concrete_wall_008', 3, [0.9, 0.9, 0.88]);
+    g.quad(orientTo([[xa, -1.2, z + hw], [xb, -1.2, z + hw], [xb, 0.02, z + hw], [xa, 0.02, z + hw]], [0, 0, 1]), 'concrete_wall_008', 3, [0.9, 0.9, 0.88]);
+    g.quad([[xa, -1.2, z - hw], [xb, -1.2, z - hw], [xb, -1.2, z + hw], [xa, -1.2, z + hw]], 'concrete_wall_008', 3, [0.7, 0.7, 0.68]);
+    // walkways and parapets
+    for (const s of [-1, 1]) {
+      const w0 = z + s * (rd.width / 2), w1 = z + s * hw;
+      g.box(xa, 0, Math.min(w0, w1), xb, 0.2, Math.max(w0, w1), 'concrete_pavement', 2.4);
+      const p0 = z + s * (hw - 0.35), p1 = z + s * hw;
+      g.box(xa, 0.2, Math.min(p0, p1), xb, 1.15, Math.max(p0, p1), 'concrete_wall_008', 2, [0.95, 0.95, 0.93]);
+      this.collide.add((xa + xb) / 2, (p0 + p1) / 2, (xb - xa) / 2, 0.2, 0, 1.15, 'wall');
+    }
+    // piers
+    for (let x = xa + 15; x < xb - 5; x += 30) {
+      for (const s of [-0.6, 0.6]) {
+        g.box(x - 0.9, -7, z + s * hw - 0.9, x + 0.9, -1.2, z + s * hw + 0.9, 'concrete_wall_008', 3, [0.85, 0.85, 0.83]);
+      }
+      g.box(x - 1.1, -1.8, z - hw, x + 1.1, -1.2, z + hw, 'concrete_wall_008', 3, [0.85, 0.85, 0.83]);
+    }
+  }
+
+  // ------------------------------------------------------------------------------- buildings
+  private buildBuildings() {
+    const byType = new Map<string, Lot[]>();
+    for (const l of this.map.lots) {
+      if (!this.kits.buildings.objects.has(l.type)) continue;
+      let a = byType.get(l.type);
+      if (!a) byType.set(l.type, (a = []));
+      a.push(l);
+    }
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
+    for (const [type, lots] of byType) {
+      const ko = this.kits.buildings.objects.get(type)!;
+      const lko = this.kits.lod?.objects.get(type + '_lod');
+      const tall = ko.max.y > 40;
+      const mat = makeKitMaterial({ albedo: this.tex.albedo, normal: this.tex.normal, ao: ko.ao, instanced: true, grime: true });
+      this.materials.push(mat);
+      const lmat = lko ? makeKitMaterial({ albedo: this.tex.albedo, normal: this.tex.normal, ao: lko.ao, instanced: true, grime: true }) : null;
+      if (lmat) this.materials.push(lmat);
+      // chunk by 260 m cells
+      const cells = new Map<string, Lot[]>();
+      for (const l of lots) {
+        const k = `${Math.floor(l.x / 260)},${Math.floor(l.z / 260)}`;
+        let a = cells.get(k);
+        if (!a) cells.set(k, (a = []));
+        a.push(l);
+      }
+      for (const [, cl] of cells) {
+        const im = new THREE.InstancedMesh(ko.geometry, mat, cl.length);
+        const tint = new Float32Array(cl.length * 3);
+        let cx = 0, cz = 0;
+        cl.forEach((l, i) => {
+          // the lot's centre is the footprint centre; the kit origin may sit off it
+          const ox = (ko.min.x + ko.max.x) / 2, oz = (ko.min.z + ko.max.z) / 2;
+          const c = Math.cos(l.rot), sn = Math.sin(l.rot);
+          p.set(l.x - (ox * c + oz * sn), 0, l.z - (-ox * sn + oz * c));
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), l.rot);
+          m4.compose(p, q, s);
+          im.setMatrixAt(i, m4);
+          tint[i * 3] = l.tint[0];
+          tint[i * 3 + 1] = l.tint[1];
+          tint[i * 3 + 2] = l.tint[2];
+          cx += l.x;
+          cz += l.z;
+          this.addColliders(ko, p.x, p.z, l.rot, 'building');
+        });
+        im.geometry = ko.geometry.clone();
+        im.geometry.setAttribute('iTint', new THREE.InstancedBufferAttribute(tint, 3));
+        im.castShadow = true;
+        im.receiveShadow = true;
+        im.computeBoundingSphere();
+        im.name = type;
+        this.group.add(im);
+        const ccx = cx / cl.length, ccz = cz / cl.length;
+        if (lko && lmat) {
+          // the far version: same placements, light geometry
+          const lm = new THREE.InstancedMesh(lko.geometry.clone(), lmat, cl.length);
+          for (let k = 0; k < cl.length; k++) {
+            im.getMatrixAt(k, m4);
+            lm.setMatrixAt(k, m4);
+          }
+          lm.geometry.setAttribute('iTint', new THREE.InstancedBufferAttribute(tint, 3));
+          lm.castShadow = true;
+          lm.receiveShadow = true;
+          lm.computeBoundingSphere();
+          lm.name = type + '_lod';
+          this.group.add(lm);
+          this.lodPairs.push({ hi: im, lo: lm, cx: ccx, cz: ccz, r: 230, range: tall ? 5000 : 1100 });
+        } else this.chunks.push({ mesh: im, cx: ccx, cz: ccz, range: tall ? 5000 : 900 });
+      }
+    }
+  }
+
+  private addColliders(ko: KitObject, x: number, z: number, rot: number, kind: 'building' | 'prop' | 'soft' | 'breakable', ref?: unknown) {
+    if (!ko.colliders) return;
+    const c = Math.cos(rot), s = Math.sin(rot);
+    for (const [bx, by, w, d, r, h] of ko.colliders) {
+      // Blender (x, y) -> game local (x, -y)
+      const lx = bx, lz = -by;
+      const wx = x + lx * c + lz * s;
+      const wz = z - lx * s + lz * c;
+      this.collide.add(wx, wz, w / 2, d / 2, rot + r, h, kind, 0, ref);
+    }
+  }
+
+  // ------------------------------------------------------------------------------- props
+  readonly breakables: PlacedInstance[] = [];
+  private buildProps() {
+    const byType = new Map<string, typeof this.map.props>();
+    for (const pp of this.map.props) {
+      if (!this.kits.props.objects.has(pp.type)) continue;
+      let a = byType.get(pp.type);
+      if (!a) byType.set(pp.type, (a = []));
+      a.push(pp);
+    }
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
+    for (const [type, list] of byType) {
+      const ko = this.kits.props.objects.get(type)!;
+      const mat = makeKitMaterial({ albedo: this.tex.albedo, normal: this.tex.normal, ao: ko.ao, instanced: false, grime: false });
+      mat.side = type.startsWith('palm') || type === 'umbrella_a' || type === 'umbrella_b' ? THREE.DoubleSide : THREE.FrontSide;
+      this.materials.push(mat);
+      const big = type.startsWith('palm') || type === 'seagrape' || type === 'streetlight' || type === 'signal' || type === 'lifeguard';
+      const lko = this.kits.props.objects.get(type + '_lod');
+      const cell = big ? (lko ? 120 : 200) : 120;
+      const cells = new Map<string, typeof list>();
+      for (const l of list) {
+        const k = `${Math.floor(l.x / cell)},${Math.floor(l.z / cell)}`;
+        let a = cells.get(k);
+        if (!a) cells.set(k, (a = []));
+        a.push(l);
+      }
+      for (const [, cl] of cells) {
+        const im = new THREE.InstancedMesh(ko.geometry, mat, cl.length);
+        let cx = 0, cz = 0;
+        cl.forEach((l, i) => {
+          const y = l.x > 640 ? this.beachY(l.x) : 0;
+          p.set(l.x, y, l.z);
+          q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), l.rot);
+          const k = l.scale ?? 1;
+          sc.set(k, k, k);
+          m4.compose(p, q, sc);
+          im.setMatrixAt(i, m4);
+          cx += l.x;
+          cz += l.z;
+          const kind = ko.breakable ? 'breakable' : ko.soft ? 'soft' : 'prop';
+          const inst: PlacedInstance = { type, mesh: im, index: i, x: l.x, z: l.z, rot: l.rot };
+          if (ko.breakable) this.breakables.push(inst);
+          this.addColliders(ko, l.x, l.z, l.rot, kind, inst);
+          if (type === 'streetlight' && ko.light) {
+            const [lx, ly, lz] = ko.light[0];
+            // kit light is in game-local coords already (x, y, z)
+            const c = Math.cos(l.rot), s = Math.sin(l.rot);
+            this.lamps.push(new THREE.Vector3(l.x + lx * c + lz * s, y + ly, l.z - lx * s + lz * c));
+          }
+          if (type === 'signal') this.signals.push({ node: -1, x: l.x, z: l.z, rot: l.rot });
+        });
+        im.castShadow = type !== 'umbrella_a' && type !== 'umbrella_b' ? true : true;
+        im.receiveShadow = true;
+        im.computeBoundingSphere();
+        im.name = type;
+        this.group.add(im);
+        if (lko) {
+          const lm = new THREE.InstancedMesh(lko.geometry, mat, cl.length);
+          for (let k = 0; k < cl.length; k++) {
+            im.getMatrixAt(k, m4);
+            lm.setMatrixAt(k, m4);
+          }
+          lm.castShadow = true;
+          lm.receiveShadow = true;
+          lm.computeBoundingSphere();
+          this.group.add(lm);
+          this.lodPairs.push({ hi: im, lo: lm, cx: cx / cl.length, cz: cz / cl.length, r: 110, range: 700 });
+        } else this.chunks.push({ mesh: im, cx: cx / cl.length, cz: cz / cl.length, range: big ? 650 : 160 });
+      }
+    }
+  }
+
+  /** hide a breakable prop instance (knocked over) */
+  knock(inst: PlacedInstance) {
+    const m4 = new THREE.Matrix4();
+    inst.mesh.getMatrixAt(inst.index, m4);
+    m4.makeScale(0, 0, 0);
+    inst.mesh.setMatrixAt(inst.index, m4);
+    inst.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private lodPairs: { hi: THREE.Object3D; lo: THREE.Object3D; cx: number; cz: number; r: number; range: number }[] = [];
+  /** chunk visibility and detail by distance from the camera */
+  update(cam: THREE.Vector3) {
+    for (const c of this.chunks) {
+      const d = Math.hypot(c.cx - cam.x, c.cz - cam.z);
+      c.mesh.visible = d < c.range;
+    }
+    for (const p of this.lodPairs) {
+      const d = Math.hypot(p.cx - cam.x, p.cz - cam.z) - Math.min(120, cam.y * 0.5);
+      p.hi.visible = d < p.r;
+      p.lo.visible = d >= p.r && d < p.range;
+    }
+  }
+}
+
+/** order 4 points so the quad faces up */
+function orientUp(p: number[][]) {
+  return orientTo(p, [0, 1, 0]);
+}
+function orientTo(p: number[][], n: number[]) {
+  const a = p[0], b = p[1], c = p[2];
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+  const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+  const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+  if (nx * n[0] + ny * n[1] + nz * n[2] < 0) return [p[3], p[2], p[1], p[0]];
+  return p;
+}
+
+export { SEA_Y };

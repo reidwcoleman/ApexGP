@@ -1,0 +1,315 @@
+import * as THREE from 'three';
+import type { Kit, KitObject } from '../assets/kit';
+import type { Textures } from '../world/city';
+import { makeKitMaterial, makeCarGlass } from '../render/kitMaterial';
+import type { CollisionWorld } from '../physics/collide';
+
+/**
+ * A car: the Blender body (+ its see-through glass) and four wheels, driven by an arcade
+ * model (bicycle steering, lateral grip that lets go under the handbrake or at the limit,
+ * weight transfer shown as pitch and roll), colliding with the city as a chain of circles.
+ */
+
+export interface CarSpec {
+  name: string;
+  /** top speed m/s, acceleration m/s², grip */
+  vmax: number;
+  accel: number;
+  grip: number;
+  mass: number;
+  paints: number[];
+}
+
+export const CAR_SPECS: Record<string, CarSpec> = {
+  sedan: { name: 'Cormorant', vmax: 52, accel: 7.5, grip: 7.0, mass: 1500, paints: [0x1d2a3a, 0x8a8f96, 0xe9e7e2, 0x6b1f22, 0x24452f, 0x0d0d0f, 0xc7b89a] },
+  coupe: { name: 'Riptide GT', vmax: 64, accel: 10, grip: 8.0, mass: 1400, paints: [0xd8262f, 0xf2f2f2, 0x1a1a1c, 0x2457c5, 0xf5b700] },
+  suv: { name: 'Everglade', vmax: 48, accel: 6.8, grip: 6.2, mass: 2100, paints: [0x2f3236, 0xe9e7e2, 0x4d5a3c, 0x1d2a3a, 0x8a8f96] },
+  pickup: { name: 'Mule 2500', vmax: 47, accel: 6.5, grip: 6.0, mass: 2300, paints: [0xb3261e, 0xe9e7e2, 0x2f3236, 0x1f4e79, 0x7c6a4f] },
+  compact: { name: 'Pipit', vmax: 45, accel: 7.0, grip: 7.2, mass: 1150, paints: [0x7fc8c4, 0xf4a7b9, 0xf3e3c3, 0x3a7d44, 0xe9e7e2, 0xff8a3d] },
+  sports: { name: 'Stingray RS', vmax: 76, accel: 13.5, grip: 9.5, mass: 1350, paints: [0xff2d55, 0x00b3a4, 0xffd23f, 0x111111, 0xf2f2f2, 0x7a3cff] },
+  van: { name: 'Packet', vmax: 40, accel: 5.2, grip: 5.6, mass: 2600, paints: [0xf2f2f2, 0xc9c9c9, 0x1f4e79] },
+  taxi: { name: 'Cormorant Cab', vmax: 50, accel: 7.2, grip: 7.0, mass: 1500, paints: [0xf6c20f] },
+  police: { name: 'Interceptor', vmax: 66, accel: 11, grip: 8.6, mass: 1700, paints: [0x101214] },
+};
+
+export type Driver = 'player' | 'ai' | 'police' | null;
+
+export class Vehicle {
+  readonly group = new THREE.Group();
+  readonly body = new THREE.Group();
+  readonly wheels: THREE.Object3D[] = [];
+  readonly spec: CarSpec;
+  readonly meta: NonNullable<KitObject['car']>;
+  readonly mat: THREE.MeshStandardMaterial;
+  /** position (ground contact centre), yaw (0 = facing +z) */
+  readonly pos = new THREE.Vector3();
+  yaw = 0;
+  readonly vel = new THREE.Vector2();
+  yawRate = 0;
+  steer = 0;
+  throttle = 0;
+  brake = 0;
+  handbrake = false;
+  driver: Driver = null;
+  health = 1000;
+  /** smoothed for the body motion */
+  private pitch = 0;
+  private roll = 0;
+  private lastVf = 0;
+  private wheelSpin = 0;
+  /** 0..1 how sideways it's going (for tyre smoke + squeal) */
+  slip = 0;
+  /** an impact this frame (m/s), for sound / camera shake / damage */
+  impact = 0;
+  siren = false;
+  sirenPhase = 0;
+  lights = false;
+  indicate = 0;
+  sinking = 0;
+  /** reference back to the AI that owns it */
+  ai: unknown = null;
+  readonly radius: number;
+  paint = new THREE.Color();
+  readonly halfL: number;
+  readonly halfW: number;
+  readonly type: string;
+  destroyed = false;
+  private fire: THREE.PointLight | null = null;
+
+  constructor(kit: Kit, type: string, tex: Textures, materials: Map<string, THREE.MeshStandardMaterial>, paint?: number) {
+    this.type = type;
+    const ko = kit.objects.get(type)!;
+    this.meta = ko.car!;
+    this.spec = CAR_SPECS[type];
+    // per-car material (its paint colour and light state are uniforms)
+    let base = materials.get(type);
+    if (!base) {
+      base = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal, ao: ko.ao, physical: true, car: true });
+      materials.set(type, base);
+    }
+    this.mat = cloneKitMat(base);
+    const p = paint ?? this.spec.paints[Math.floor(Math.random() * this.spec.paints.length)];
+    this.paint.set(p);
+    (this.mat.userData.kit.uPaint.value as THREE.Color).copy(this.paint);
+    const bodyMesh = new THREE.Mesh(ko.geometry, this.mat);
+    bodyMesh.castShadow = true;
+    bodyMesh.receiveShadow = true;
+    this.body.add(bodyMesh);
+    const gko = kit.objects.get(type + '_glass');
+    if (gko) {
+      const g = new THREE.Mesh(gko.geometry, glassMat());
+      g.renderOrder = 2;
+      this.body.add(g);
+    }
+    const wko = kit.objects.get(type + '_wheel')!;
+    let wmat = materials.get(type + '_wheel');
+    if (!wmat) {
+      wmat = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal });
+      materials.set(type + '_wheel', wmat);
+    }
+    for (const [wx, wy] of this.meta.wheels) {
+      const pivot = new THREE.Group();
+      pivot.position.set(wx, this.meta.wr, -wy);
+      const spin = new THREE.Mesh(wko.geometry, wmat);
+      spin.castShadow = true;
+      if (wx < 0) spin.rotation.y = Math.PI;
+      const holder = new THREE.Group();
+      holder.add(spin);
+      pivot.add(holder);
+      this.group.add(pivot);
+      this.wheels.push(pivot);
+    }
+    this.group.add(this.body);
+    this.halfL = this.meta.L / 2;
+    this.halfW = this.meta.W / 2;
+    this.radius = this.halfW;
+    this.group.userData.vehicle = this;
+  }
+
+  get speed() {
+    return this.vel.length();
+  }
+  get forward() {
+    return new THREE.Vector2(Math.sin(this.yaw), Math.cos(this.yaw));
+  }
+  /** forward speed (signed) */
+  get vf() {
+    return this.vel.x * Math.sin(this.yaw) + this.vel.y * Math.cos(this.yaw);
+  }
+
+  place(x: number, z: number, yaw: number) {
+    this.pos.set(x, 0, z);
+    this.yaw = yaw;
+    this.vel.set(0, 0);
+    this.yawRate = 0;
+    this.sync(0);
+  }
+
+  /** physics step (player, police and knocked AI cars) */
+  step(dt: number, world: CollisionWorld, groundY: (x: number, z: number) => number) {
+    const s = this.spec;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    const rx = -fz, rz = fx;
+    let vf = this.vel.x * fx + this.vel.y * fz;
+    let vl = this.vel.x * rx + this.vel.y * rz;
+    const dead = this.health <= 0 || this.sinking > 0;
+    const thr = dead ? 0 : this.throttle;
+    const brk = dead ? 0 : this.brake;
+    // engine: strong low down, fading towards top speed
+    if (thr > 0) {
+      if (vf < -0.5) vf += 14 * thr * dt;
+      else vf += s.accel * thr * Math.max(0.08, 1 - (vf / s.vmax) ** 2) * dt;
+    }
+    if (brk > 0) {
+      if (vf > 0.5) vf -= 16 * brk * dt;
+      else vf -= 6 * brk * Math.max(0, 1 + vf / 12) * dt; // reverse
+    }
+    // rolling + air drag
+    vf -= vf * (0.02 + Math.abs(vf) * 0.0007) * dt;
+    if (thr === 0 && brk === 0) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 1.2 * dt);
+    if (this.handbrake) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 6 * dt);
+    // steering: less lock at speed
+    const lock = 0.62 / (1 + Math.abs(vf) * 0.045);
+    const ang = this.steer * lock;
+    const wb = this.meta.wb;
+    const target = (vf * Math.tan(ang)) / wb;
+    const grip = s.grip * (this.handbrake ? 0.22 : 1) * (dead ? 0.6 : 1);
+    // yaw follows the steering, sliding when the rear lets go
+    const yawResp = this.handbrake ? 2.2 : 7;
+    this.yawRate += (target * (this.handbrake ? 1.35 : 1) - this.yawRate) * Math.min(1, yawResp * dt);
+    // the lateral grip limit: past it the car slides
+    const latAcc = Math.abs(vf * this.yawRate);
+    const limit = s.grip * 1.55;
+    const over = Math.max(0, latAcc - limit) / limit;
+    vl -= vl * Math.min(1, grip * (1 / (1 + over * 2)) * dt);
+    // sliding converts a little forward speed into sideways motion (drift)
+    if (this.handbrake && Math.abs(vf) > 6) vl += this.yawRate * vf * 0.012;
+    this.slip = THREE.MathUtils.clamp(Math.abs(vl) / 6 + over * 0.8, 0, 1);
+    this.yaw += this.yawRate * dt;
+    this.vel.set(fx * vf + rx * vl, fz * vf + rz * vl);
+    // integrate
+    this.pos.x += this.vel.x * dt;
+    this.pos.z += this.vel.y * dt;
+    // ground / water
+    const gy = groundY(this.pos.x, this.pos.z);
+    if (gy < -2) {
+      // off the edge: sink
+      this.sinking += dt;
+      this.pos.y = Math.max(-4, this.pos.y - dt * (1.5 + this.sinking));
+      this.vel.multiplyScalar(1 - Math.min(1, dt * 1.5));
+      this.yawRate *= 1 - Math.min(1, dt * 2);
+    } else this.pos.y += (gy - this.pos.y) * Math.min(1, dt * 12);
+    // collisions with the city: three circles down the length
+    this.impact = 0;
+    const n = 3;
+    for (let k = 0; k < n; k++) {
+      const off = (k / (n - 1) - 0.5) * (this.meta.L - this.meta.W) * 0.95;
+      const cx = this.pos.x + fx * off, cz = this.pos.z + fz * off;
+      const hit = world.pushCircle(cx, cz, this.halfW * 0.98, this.pos.y + 0.3, (b) => b.kind === 'soft' || (b.kind === 'breakable' && this.speed > 4));
+      if (hit) {
+        this.pos.x += hit.dx;
+        this.pos.z += hit.dz;
+        const vn = this.vel.x * hit.nx + this.vel.y * hit.nz;
+        if (vn < 0) {
+          const e = 0.25;
+          this.vel.x -= (1 + e) * vn * hit.nx;
+          this.vel.y -= (1 + e) * vn * hit.nz;
+          // scrape: lose some tangential speed too
+          this.vel.multiplyScalar(1 - Math.min(0.5, Math.abs(vn) * 0.02));
+          this.impact = Math.max(this.impact, -vn);
+          // a hit off the centre line spins the car
+          this.yawRate += (off / this.halfL) * vn * 0.08 * Math.sign(hit.nx * rz - hit.nz * rx || 1);
+        }
+      }
+    }
+    if (this.impact > 4) this.damage(this.impact * this.impact * 0.6);
+    this.sync(dt);
+  }
+
+  damage(amount: number) {
+    if (this.health <= 0) return;
+    this.health -= amount;
+    if (this.health <= 0) this.health = 0;
+  }
+
+  /** visual: body pitch/roll, wheel spin/steer, lights */
+  sync(dt: number) {
+    this.group.position.copy(this.pos);
+    this.group.rotation.y = this.yaw;
+    const vf = this.vf;
+    const acc = dt > 0 ? (vf - this.lastVf) / dt : 0;
+    this.lastVf = vf;
+    const latAcc = vf * this.yawRate;
+    const tp = THREE.MathUtils.clamp(-acc * 0.004, -0.05, 0.05);
+    const tr = THREE.MathUtils.clamp(latAcc * 0.006, -0.06, 0.06);
+    const k = Math.min(1, dt * 6);
+    this.pitch += (tp - this.pitch) * k;
+    this.roll += (tr - this.roll) * k;
+    this.body.rotation.set(this.pitch, 0, this.roll);
+    if (this.sinking > 0) this.body.rotation.x = Math.min(0.5, this.sinking * 0.2);
+    this.wheelSpin += (vf * dt) / this.meta.wr;
+    for (let i = 0; i < this.wheels.length; i++) {
+      const w = this.wheels[i];
+      const front = i < 2;
+      w.rotation.y = front ? this.steer * 0.55 : 0;
+      (w.children[0] as THREE.Object3D).rotation.x = this.wheelSpin;
+    }
+    const u = this.mat.userData.kit;
+    const braking = this.brake > 0.1 && vf > 0.5;
+    u.uLights.value.set(this.lights ? 1 : 0, braking ? 1 : 0, this.indicate < 0 ? (Math.sin(performance.now() / 160) > 0 ? 1 : 0) : 0, this.indicate > 0 ? (Math.sin(performance.now() / 160) > 0 ? 1 : 0) : 0);
+    if (this.siren) this.sirenPhase += dt * 1.6;
+    u.uSiren.value = this.siren ? this.sirenPhase : -1;
+    // a wrecked car: blackened and smoking
+    if (this.health <= 0 && !this.destroyed) {
+      this.destroyed = true;
+      (u.uPaint.value as THREE.Color).setRGB(0.04, 0.035, 0.03);
+    }
+  }
+
+  /** world position of the driver's door (left side) */
+  doorPos(out = new THREE.Vector3()) {
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    // left of a car facing +z is +x
+    const lx = fz, lz = -fx;
+    const seatZ = -this.meta.seat[1];
+    return out.set(this.pos.x + lx * (this.halfW + 0.6) + fx * seatZ, this.pos.y, this.pos.z + lz * (this.halfW + 0.6) + fz * seatZ);
+  }
+
+  /** the seat in the car's frame (game coords) */
+  seatLocal(out = new THREE.Vector3()) {
+    return out.set(this.meta.seat[0], this.meta.seat[2] - 0.45, -this.meta.seat[1]);
+  }
+
+  dispose() {
+    this.group.removeFromParent();
+    this.mat.dispose();
+    this.fire?.dispose();
+  }
+}
+
+let _glass: THREE.MeshPhysicalMaterial | null = null;
+function glassMat() {
+  return (_glass ??= makeCarGlass());
+}
+
+/** a clone that shares the program (same onBeforeCompile + cache key) but owns its uniforms */
+function cloneKitMat(base: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  const m = base.clone() as THREE.MeshStandardMaterial;
+  const u = base.userData.kit;
+  const mine = {
+    tAlbedo: u.tAlbedo,
+    tNormal: u.tNormal,
+    uPaint: { value: new THREE.Color(1, 1, 1) },
+    uLights: { value: new THREE.Vector4() },
+    uSiren: { value: -1 },
+    uEmissive: { value: 1 },
+  };
+  m.userData = { kit: mine };
+  const obc = base.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    obc.call(base, sh, r);
+    Object.assign(sh.uniforms, mine);
+  };
+  m.customProgramCacheKey = base.customProgramCacheKey;
+  return m;
+}

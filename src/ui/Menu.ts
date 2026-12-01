@@ -632,11 +632,11 @@ export class Menu {
     // the open world: its own page, so none of the race world loads with it
     const ow = el('div', 'home-ow', p);
     el('div', 'eyebrow', ow, 'Open world');
-    el('div', 'ow-title', ow, 'Palmera');
-    el('div', 'meta', ow, 'Port Palmera: beach strip, downtown towers and the bay. Take any car, outrun the police, work three jobs.');
-    const drive = el('div', 'home-quick', ow, 'Play Palmera ›');
+    el('div', 'ow-title', ow, 'Saltwater');
+    el('div', 'meta', ow, 'Coral Bay: an Art Deco beach strip, the bay and its causeways, downtown towers. Take any car, outrun the police, work five jobs.');
+    const drive = el('div', 'home-quick', ow, 'Play Saltwater ›');
     this.action(drive, () => {
-      location.href = './palmera.html';
+      location.href = './saltwater.html';
     });
     this.sel = 0;
   }

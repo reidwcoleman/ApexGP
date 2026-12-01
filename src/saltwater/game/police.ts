@@ -1,0 +1,418 @@
+import * as THREE from 'three';
+import { Vehicle } from '../entities/vehicle';
+import type { Kit } from '../assets/kit';
+import type { Textures } from '../world/city';
+import type { CollisionWorld } from '../physics/collide';
+import type { PeopleKit } from '../../people/Humans';
+import { Human } from '../entities/human';
+import type { CityMap, Node, Edge } from '../world/map';
+import type { Traffic, AiDriver } from './traffic';
+
+/**
+ * Heat: crimes raise a wanted level of one to five badges when someone sees them; police
+ * cruisers come with sirens, chase (aiming ahead of you, ramming at higher levels), and
+ * officers get out and shoot when you're on foot or stopped. Out of sight for long enough,
+ * the level cools one badge at a time. Stopped with a cruiser alongside: arrested.
+ */
+
+export interface Cop {
+  car: Vehicle;
+  officer: Human | null;
+  state: 'chase' | 'out' | 'leave';
+  stuck: number;
+  reverse: number;
+  fireT: number;
+  /** the road route to the target, and when to re-plan */
+  path: { x: number; z: number }[];
+  planT: number;
+  /** lane driving (far away) until it has you in sight, then physical pursuit */
+  lane: AiDriver | null;
+}
+
+export class Police {
+  level = 0;
+  /** 0..1 progress towards the next badge from smaller crimes */
+  heat = 0;
+  /** time out of sight */
+  lostT = 0;
+  seen = true;
+  readonly cops: Cop[] = [];
+  private spawnT = 0;
+  bustT = 0;
+  private r = Math.random;
+  /** the player's last known position (the search centre) */
+  readonly lastKnown = new THREE.Vector3();
+  onShoot: ((from: THREE.Vector3, at: THREE.Vector3, hit: boolean) => void) | null = null;
+
+  constructor(
+    private map: CityMap,
+    private kit: Kit,
+    private tex: Textures,
+    private mats: Map<string, THREE.MeshStandardMaterial>,
+    private people: PeopleKit,
+    private scene: THREE.Scene,
+    private world: CollisionWorld,
+    private groundY: (x: number, z: number) => number,
+    private traffic: Traffic,
+  ) {}
+
+  /** a crime: severity 1 = a badge, fractions add up */
+  crime(sev: number, at: THREE.Vector3, witnessed = true) {
+    if (!witnessed) return;
+    this.heat += sev;
+    while (this.heat >= 1 && this.level < 5) {
+      this.heat -= 1;
+      this.level++;
+    }
+    if (this.level >= 5) this.heat = 0;
+    this.lostT = 0;
+    this.lastKnown.copy(at);
+  }
+
+  clear() {
+    this.level = 0;
+    this.heat = 0;
+    for (const c of this.cops) c.state = 'leave';
+  }
+
+  get searching() {
+    return this.level > 0 && !this.seen;
+  }
+
+  private spawnCop(target: THREE.Vector3) {
+    // on a road 110-170 m away
+    const cand = this.map.edgesNear(target.x, target.z, 180);
+    for (let tries = 0; tries < 16 && cand.length; tries++) {
+      const e = cand[Math.floor(this.r() * cand.length)];
+      const a = this.map.nodes[e.a];
+      const s = this.r() * e.len;
+      const x = a.x + e.dx * s, z = a.z + e.dz * s;
+      const d = Math.hypot(x - target.x, z - target.z);
+      if (d < 80 || d > 140) continue;
+      const car = new Vehicle(this.kit, 'police', this.tex, this.mats);
+      car.driver = 'police';
+      // on the lane heading towards the target end of the edge
+      const b = this.map.nodes[e.b];
+      const dir = Math.hypot(b.x - target.x, b.z - target.z) < Math.hypot(a.x - target.x, a.z - target.z) ? 1 : -1;
+      const sAlong = dir > 0 ? s : e.len - s;
+      const lane = this.traffic.driverOn(e, dir, 0, sAlong, 24);
+      lane.speed = 12;
+      const p = this.traffic.lanePoint(e, dir, 0, sAlong);
+      car.place(p.x, p.z, Math.atan2(e.dx * dir, e.dz * dir));
+      car.siren = true;
+      car.lights = true;
+      this.scene.add(car.group);
+      this.cops.push({ car, officer: null, state: 'chase', stuck: 0, reverse: 0, fireT: 1 + this.r(), path: [], planT: 0, lane });
+      return;
+    }
+  }
+
+  update(dt: number, player: { pos: THREE.Vector3; vel: THREE.Vector2; inCar: Vehicle | null; alive: boolean }, losCheck: (a: THREE.Vector3, b: THREE.Vector3) => boolean, damagePlayer: (n: number, from: THREE.Vector3) => void, others: Vehicle[]) {
+    const P = player.pos;
+    // sight: any cop within 90 m with a clear line
+    this.seen = false;
+    for (const c of this.cops) {
+      if (c.state === 'leave') continue;
+      const src = c.officer && c.officer.alive ? c.officer.pos : c.car.pos;
+      const d = src.distanceTo(P);
+      if (d < 90 && losCheck(src, P)) this.seen = true;
+    }
+    if (this.level > 0) {
+      if (this.seen) {
+        this.lostT = 0;
+        this.lastKnown.copy(P);
+      } else {
+        this.lostT += dt;
+        if (this.lostT > 10 + this.level * 2) {
+          this.level--;
+          this.lostT = 0;
+          if (this.level === 0) this.clear();
+        }
+      }
+    }
+    // keep enough cruisers
+    const want = this.level === 0 ? 0 : Math.min(7, 1 + this.level * 1.4);
+    const active = this.cops.filter((c) => c.state !== 'leave').length;
+    this.spawnT -= dt;
+    if (active < want && this.spawnT <= 0) {
+      this.spawnT = 3.5 - this.level * 0.4;
+      this.spawnCop(P);
+    }
+    const target = this.seen ? P : this.lastKnown;
+    for (let i = this.cops.length - 1; i >= 0; i--) {
+      const c = this.cops[i];
+      const car = c.car;
+      const d = car.pos.distanceTo(P);
+      if (c.state === 'leave') {
+        car.siren = false;
+        if (d > 200) {
+          car.dispose();
+          c.officer?.dispose();
+          this.cops.splice(i, 1);
+          continue;
+        }
+      }
+      if (c.state === 'out' && c.officer) {
+        const o = c.officer;
+        const toP = new THREE.Vector2(P.x - o.pos.x, P.z - o.pos.z);
+        const dist = toP.length();
+        const w = new THREE.Vector2();
+        if (o.alive && o.state !== 'down') {
+          if (dist > 9) w.copy(toP).multiplyScalar(4 / dist);
+          o.heading = Math.atan2(toP.x, toP.y);
+          c.fireT -= dt;
+          if (c.fireT <= 0 && player.alive && dist < 45 && losCheck(o.pos, P)) {
+            c.fireT = 0.6 + this.r() * 0.9;
+            const hitChance = THREE.MathUtils.clamp(0.55 - dist * 0.008 - player.vel.length() * 0.03, 0.08, 0.6);
+            const hit = this.r() < hitChance;
+            if (hit) damagePlayer(4 + this.level * 1.5, o.pos);
+            this.onShoot?.(o.pos.clone().setY(o.pos.y + 1.4), P.clone().setY(P.y + 1.1), hit);
+          }
+          // back in the car if you drive off
+          if (player.inCar && dist > 30) {
+            o.dispose();
+            c.officer = null;
+            c.state = 'chase';
+          }
+        }
+        o.move(dt, w, this.world, this.groundY);
+        car.throttle = 0;
+        car.brake = 1;
+        car.step(dt, this.world, this.groundY);
+        continue;
+      }
+      // far away: drive the lanes like traffic (fast, through red lights), turning towards you
+      if (c.lane) {
+        const inSight = (d < 55 && losCheck(car.pos, target)) || d < 20;
+        if (!inSight && c.state === 'chase') {
+          const ai = c.lane;
+          ai.speed += THREE.MathUtils.clamp((ai.turn ? 13 : 24) - ai.speed, -10 * dt, 6 * dt);
+          this.traffic.advance(car, ai, dt, (node, from) => this.towards(node, from, target));
+          car.throttle = 0.8;
+          car.brake = 0;
+          car.sync(dt);
+          continue;
+        }
+        // hand over to physics, keeping the speed
+        c.lane = null;
+      } else if (c.state === 'chase' && d > 70 && !losCheck(car.pos, target)) {
+        // lost you: back onto the nearest lane going our way
+        c.lane = this.relane(car);
+      }
+      // driving: pure pursuit along a lane-offset line through the route's junctions
+      // (re-planned every couple of seconds), straight at you once the way is clear
+      c.planT -= dt;
+      const direct = (d < 60 && losCheck(car.pos, target)) || d < 18;
+      if (!direct && (c.planT <= 0 || c.path.length < 2)) {
+        c.planT = 2.5;
+        const nodes = this.map.route(car.pos.x, car.pos.z, target.x, target.z);
+        // never plan back through a junction that's behind us
+        const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+        while (nodes.length > 1 && (nodes[0].x - car.pos.x) * fx + (nodes[0].z - car.pos.z) * fz < 4) nodes.shift();
+        c.path = lanePolyline(nodes, car.pos, target);
+      }
+      const lead = player.inCar ? Math.min(1.2, d / 30) : 0;
+      let tx = target.x + player.vel.x * lead, tz = target.z + player.vel.y * lead;
+      let want = 40;
+      if (!direct && c.path.length >= 2) {
+        const look = 9 + car.speed * 0.45;
+        const ahead = pursuit(c.path, car.pos.x, car.pos.z, look);
+        tx = ahead.x;
+        tz = ahead.z;
+        want = ahead.corner;
+        // trim the part of the line already driven
+        if (ahead.index > 1) c.path.splice(0, ahead.index - 1);
+      }
+      let ang = Math.atan2(tx - car.pos.x, tz - car.pos.z) - car.yaw;
+      ang = Math.atan2(Math.sin(ang), Math.cos(ang));
+      // feelers
+      const look = 8 + car.speed * 0.6;
+      let avoid = 0;
+      for (const side of [-0.4, 0.4]) {
+        const a = car.yaw + side;
+        const hit = this.world.ray(car.pos.x, 0.8, car.pos.z, Math.sin(a), 0, Math.cos(a), look, (b) => b.kind === 'soft' || b.kind === 'breakable');
+        if (hit.t < look) avoid -= Math.sign(side) * (1 - hit.t / look) * (direct ? 1.4 : 0.6);
+      }
+      let steer = THREE.MathUtils.clamp(ang * 2.2 + avoid, -1, 1);
+      if (c.reverse > 0) {
+        c.reverse -= dt;
+        car.throttle = 0;
+        car.brake = 1;
+        car.steer = -steer;
+      } else {
+        car.steer = steer;
+        const close = d < 14;
+        const slow = player.inCar ? player.inCar.speed : 0;
+        if (Math.abs(ang) > 0.9) want = Math.min(want, 7);
+        if (close && (!player.inCar || slow < 3)) want = 0;
+        car.throttle = car.speed < want ? 1 : 0;
+        car.brake = car.speed > want + 3 ? 1 : 0;
+        car.handbrake = false;
+      }
+      car.step(dt, this.world, this.groundY);
+      // stuck against something: back out
+      if (car.speed < 1 && car.throttle > 0.5 && c.reverse <= 0) {
+        c.stuck += dt;
+        if (c.stuck > 1.2) {
+          c.reverse = 1.3;
+          c.stuck = 0;
+        }
+      } else c.stuck = 0;
+      // stop and get out next to a player on foot or in a stopped car
+      if (c.state === 'chase' && d < 14 && car.speed < 2 && (!player.inCar || player.inCar.speed < 3)) {
+        c.state = 'out';
+        const o = new Human(this.people, { female: false, body: 'Pilot_Male_03', tone: this.r(), hair: 'none', hairColor: 0x1a1a1a, top: 'polo', topColor: 0x1b2b4a, bottom: 'trousers', bottomColor: 0x111622, cap: 0x111622 });
+        const door = car.doorPos();
+        o.pos.copy(door);
+        this.scene.add(o.root);
+        c.officer = o;
+      }
+    }
+    // arrest: you're stopped (or on foot) with an officer or cruiser right next to you
+    const close = this.cops.some((c) => c.state !== 'leave' && (c.officer ? c.officer.alive && c.officer.pos.distanceTo(P) < 2.6 : c.car.pos.distanceTo(P) < 4.5));
+    const still = player.inCar ? player.inCar.speed < 1.5 : player.vel.length() < 1.0;
+    if (this.level > 0 && close && still && player.alive) this.bustT += dt;
+    else this.bustT = Math.max(0, this.bustT - dt * 2);
+    void others;
+  }
+
+  private relane(car: Vehicle): AiDriver | null {
+    let best: AiDriver | null = null, bd = 25;
+    const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+    for (const e of this.map.edgesNear(car.pos.x, car.pos.z, 40)) {
+      for (const dir of [1, -1]) {
+        const align = e.dx * dir * fx + e.dz * dir * fz;
+        if (align < -0.2) continue;
+        const a = this.map.nodes[dir > 0 ? e.a : e.b];
+        const s = THREE.MathUtils.clamp((car.pos.x - a.x) * e.dx * dir + (car.pos.z - a.z) * e.dz * dir, 6, e.len - 6);
+        const p = this.traffic.lanePoint(e, dir, 0, s);
+        const d = Math.hypot(p.x - car.pos.x, p.z - car.pos.z) + (1 - align) * 6;
+        if (d < bd) {
+          bd = d;
+          best = this.traffic.driverOn(e, dir, 0, s, 24);
+          best.speed = Math.max(6, car.speed);
+        }
+      }
+    }
+    return best;
+  }
+
+  /** at a junction: the outgoing edge that leads towards the target (by road distance) */
+  private towards(node: Node, from: Edge, target: THREE.Vector3): number | null {
+    let best: number | null = null, bd = Infinity;
+    const routeLen = (x0: number, z0: number) => {
+      const r = this.map.route(x0, z0, target.x, target.z);
+      let L = 0;
+      let px = x0, pz = z0;
+      for (const p of r) {
+        L += Math.hypot(p.x - px, p.z - pz);
+        px = p.x;
+        pz = p.z;
+      }
+      return L + Math.hypot(target.x - px, target.z - pz);
+    };
+    for (const id of node.edges) {
+      if (id === from.id && node.edges.length > 1) continue;
+      const e = this.map.edges[id];
+      const other = this.map.nodes[e.a === node.id ? e.b : e.a];
+      // straight-line check first: is the target on this edge?
+      const onEdge = pointSegDist(target.x, target.z, node.x, node.z, other.x, other.z) < 12;
+      const L = onEdge ? 0 : e.len + routeLen(other.x, other.z);
+      if (L < bd) {
+        bd = L;
+        best = id;
+      }
+    }
+    return best;
+  }
+
+  /** all the cruisers (for traffic avoidance and collisions) */
+  get vehicles(): Vehicle[] {
+    return this.cops.map((c) => c.car);
+  }
+  get officers(): Human[] {
+    return this.cops.map((c) => c.officer).filter((o): o is Human => !!o);
+  }
+
+  reset() {
+    for (const c of this.cops) {
+      c.car.dispose();
+      c.officer?.dispose();
+    }
+    this.cops.length = 0;
+    this.level = 0;
+    this.heat = 0;
+    this.bustT = 0;
+  }
+}
+
+/** the route's junctions as a line in the right-hand lane, from the car to the target */
+function lanePolyline(nodes: { x: number; z: number }[], from: THREE.Vector3, to: THREE.Vector3): { x: number; z: number }[] {
+  const pts: { x: number; z: number }[] = [{ x: from.x, z: from.z }];
+  const all = [...nodes, { x: to.x, z: to.z }];
+  for (let i = 0; i < all.length; i++) {
+    const p = all[i];
+    const q = all[i + 1];
+    if (!q) {
+      pts.push(p);
+      break;
+    }
+    const dx = q.x - p.x, dz = q.z - p.z;
+    const L = Math.hypot(dx, dz);
+    if (L < 1) continue;
+    const ux = dx / L, uz = dz / L;
+    // right of travel is (-uz, ux)
+    const off = 2.6;
+    const ox = -uz * off, oz = ux * off;
+    const inset = Math.min(9, L / 2);
+    pts.push({ x: p.x + ux * inset + ox, z: p.z + uz * inset + oz }, { x: q.x - ux * inset + ox, z: q.z - uz * inset + oz });
+  }
+  return pts;
+}
+
+/** pure pursuit: the point `look` metres along the line past the car's closest point, and a speed for the bend ahead */
+function pursuit(pts: { x: number; z: number }[], x: number, z: number, look: number) {
+  let best = 0, bd = Infinity;
+  for (let i = 0; i < Math.min(pts.length, 8); i++) {
+    const d = Math.hypot(pts[i].x - x, pts[i].z - z);
+    if (d < bd) {
+      bd = d;
+      best = i;
+    }
+  }
+  let acc = 0;
+  let i = best;
+  let px = pts[i].x, pz = pts[i].z;
+  let corner = 40;
+  let travelled = 0;
+  for (; i + 1 < pts.length; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const L = Math.hypot(b.x - a.x, b.z - a.z);
+    // how sharp is the bend at b, and how far away
+    const c = pts[i + 2];
+    if (c) {
+      const a1 = Math.atan2(b.x - a.x, b.z - a.z), a2 = Math.atan2(c.x - b.x, c.z - b.z);
+      const turn = Math.abs(Math.atan2(Math.sin(a2 - a1), Math.cos(a2 - a1)));
+      const dist = travelled + L;
+      if (turn > 0.35 && dist < 60) corner = Math.min(corner, 9 + (1 - Math.min(1, turn / 1.6)) * 14 + dist * 0.35);
+    }
+    travelled += L;
+    if (acc + L >= look) {
+      const t = (look - acc) / Math.max(L, 1e-6);
+      px = a.x + (b.x - a.x) * t;
+      pz = a.z + (b.z - a.z) * t;
+      return { x: px, z: pz, corner, index: best };
+    }
+    acc += L;
+    px = b.x;
+    pz = b.z;
+  }
+  return { x: px, z: pz, corner, index: best };
+}
+
+function pointSegDist(px: number, pz: number, ax: number, az: number, bx: number, bz: number) {
+  const dx = bx - ax, dz = bz - az;
+  const L2 = dx * dx + dz * dz || 1;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / L2));
+  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+}

@@ -1,0 +1,209 @@
+import * as THREE from 'three';
+
+/**
+ * Particles in one pooled system (soft round sprites, additive for sparks and flashes, normal
+ * for smoke and dust), short-lived tracer lines and a muzzle-flash light.
+ */
+
+interface P {
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  life: number; max: number;
+  size: number; grow: number;
+  r: number; g: number; b: number; a: number;
+  drag: number; grav: number;
+  add: boolean;
+}
+
+const N = 1600;
+
+function spriteTex() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.35, 'rgba(255,255,255,0.6)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+const VS = /* glsl */ `
+attribute float aSize;
+attribute vec4 aCol;
+varying vec4 vCol;
+void main() {
+  vCol = aCol;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  gl_PointSize = aSize * (900.0 / -mv.z);
+  gl_Position = projectionMatrix * mv;
+}`;
+const FS = /* glsl */ `
+uniform sampler2D tSprite;
+varying vec4 vCol;
+void main() {
+  vec4 s = texture2D(tSprite, gl_PointCoord);
+  gl_FragColor = vec4(vCol.rgb, vCol.a * s.a);
+  if (gl_FragColor.a < 0.003) discard;
+}`;
+
+export class Fx {
+  private ps: P[] = [];
+  private pts: THREE.Points[] = [];
+  private geos: THREE.BufferGeometry[] = [];
+  private tracers: { line: THREE.Line; life: number }[] = [];
+  readonly flash: THREE.PointLight;
+  private flashT = 0;
+  private tracerMat = new THREE.LineBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+
+  constructor(private scene: THREE.Scene) {
+    const tex = spriteTex();
+    for (const add of [false, true]) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+      g.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(N), 1));
+      g.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(N * 4), 4));
+      g.setDrawRange(0, 0);
+      const m = new THREE.ShaderMaterial({
+        vertexShader: VS,
+        fragmentShader: FS,
+        uniforms: { tSprite: { value: tex } },
+        transparent: true,
+        depthWrite: false,
+        blending: add ? THREE.AdditiveBlending : THREE.NormalBlending,
+      });
+      const p = new THREE.Points(g, m);
+      p.frustumCulled = false;
+      p.renderOrder = add ? 5 : 4;
+      scene.add(p);
+      this.pts.push(p);
+      this.geos.push(g);
+    }
+    this.flash = new THREE.PointLight(0xffc46b, 0, 14, 2);
+    scene.add(this.flash);
+  }
+
+  private emit(p: Partial<P> & { x: number; y: number; z: number }) {
+    if (this.ps.length >= N * 2) this.ps.shift();
+    this.ps.push({ vx: 0, vy: 0, vz: 0, life: 1, max: 1, size: 0.3, grow: 0, r: 1, g: 1, b: 1, a: 1, drag: 1, grav: 0, add: false, ...p } as P);
+  }
+
+  muzzle(at: THREE.Vector3, dir: THREE.Vector3) {
+    for (let i = 0; i < 5; i++) {
+      const s = Math.random() * 0.6;
+      this.emit({ x: at.x + dir.x * s, y: at.y + dir.y * s, z: at.z + dir.z * s, vx: dir.x * 4, vy: dir.y * 4, vz: dir.z * 4, life: 0.06, max: 0.06, size: 0.35 - s * 0.3, r: 1, g: 0.75, b: 0.35, a: 1, add: true });
+    }
+    this.flash.position.copy(at);
+    this.flash.intensity = 30;
+    this.flashT = 0.05;
+  }
+
+  tracer(a: THREE.Vector3, b: THREE.Vector3) {
+    const g = new THREE.BufferGeometry().setFromPoints([a, b]);
+    const l = new THREE.Line(g, this.tracerMat);
+    l.frustumCulled = false;
+    this.scene.add(l);
+    this.tracers.push({ line: l, life: 0.06 });
+  }
+
+  sparks(at: THREE.Vector3, n = 10, normal?: THREE.Vector3) {
+    for (let i = 0; i < n; i++) {
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).normalize().multiplyScalar(3 + Math.random() * 5);
+      if (normal) v.addScaledVector(normal, 3);
+      this.emit({ x: at.x, y: at.y, z: at.z, vx: v.x, vy: v.y, vz: v.z, life: 0.3 + Math.random() * 0.3, max: 0.5, size: 0.06, r: 1, g: 0.7, b: 0.3, a: 1, add: true, grav: 9, drag: 0.98 });
+    }
+    // dust puff
+    for (let i = 0; i < 3; i++) this.emit({ x: at.x, y: at.y, z: at.z, vx: (Math.random() - 0.5) * 0.8, vy: 0.4, vz: (Math.random() - 0.5) * 0.8, life: 0.8, max: 0.8, size: 0.25, grow: 0.8, r: 0.6, g: 0.58, b: 0.55, a: 0.5 });
+  }
+
+  /** a hit on a person: a small dark puff (kept restrained) */
+  hit(at: THREE.Vector3) {
+    for (let i = 0; i < 6; i++) this.emit({ x: at.x, y: at.y, z: at.z, vx: (Math.random() - 0.5) * 1.5, vy: Math.random() * 1.2, vz: (Math.random() - 0.5) * 1.5, life: 0.4, max: 0.4, size: 0.12, grow: 0.2, r: 0.35, g: 0.03, b: 0.03, a: 0.8, grav: 6 });
+  }
+
+  tyreSmoke(at: THREE.Vector3, k: number) {
+    if (Math.random() > k) return;
+    this.emit({ x: at.x + (Math.random() - 0.5) * 0.3, y: at.y + 0.2, z: at.z + (Math.random() - 0.5) * 0.3, vx: (Math.random() - 0.5) * 0.6, vy: 0.5 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 0.6, life: 1.6, max: 1.6, size: 0.6, grow: 2.2, r: 0.85, g: 0.85, b: 0.85, a: 0.32 * k, drag: 0.97 });
+  }
+
+  smoke(at: THREE.Vector3, dark: number) {
+    const c = 0.25 + (1 - dark) * 0.5;
+    this.emit({ x: at.x + (Math.random() - 0.5) * 0.5, y: at.y, z: at.z + (Math.random() - 0.5) * 0.5, vx: (Math.random() - 0.5) * 0.5, vy: 1.2 + Math.random(), vz: (Math.random() - 0.5) * 0.5, life: 3, max: 3, size: 0.8, grow: 2.5, r: c, g: c, b: c, a: 0.45, drag: 0.98 });
+  }
+
+  fire(at: THREE.Vector3) {
+    this.emit({ x: at.x + (Math.random() - 0.5) * 0.8, y: at.y, z: at.z + (Math.random() - 0.5) * 0.8, vx: 0, vy: 1.8 + Math.random(), vz: 0, life: 0.6, max: 0.6, size: 0.7, grow: -0.6, r: 1, g: 0.45 + Math.random() * 0.2, b: 0.1, a: 0.9, add: true });
+  }
+
+  debris(at: THREE.Vector3, col: [number, number, number], n = 12) {
+    for (let i = 0; i < n; i++) {
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.2, Math.random() - 0.5).normalize().multiplyScalar(2 + Math.random() * 4);
+      this.emit({ x: at.x, y: at.y, z: at.z, vx: v.x, vy: v.y, vz: v.z, life: 1.2, max: 1.2, size: 0.08, r: col[0], g: col[1], b: col[2], a: 1, grav: 9.8, drag: 0.99 });
+    }
+  }
+
+  update(dt: number) {
+    if (this.flashT > 0) {
+      this.flashT -= dt;
+      if (this.flashT <= 0) this.flash.intensity = 0;
+    }
+    for (let i = this.tracers.length - 1; i >= 0; i--) {
+      const t = this.tracers[i];
+      t.life -= dt;
+      if (t.life <= 0) {
+        t.line.removeFromParent();
+        t.line.geometry.dispose();
+        this.tracers.splice(i, 1);
+      }
+    }
+    const counts = [0, 0];
+    const arrs = this.geos.map((g) => ({ p: g.attributes.position.array as Float32Array, s: g.attributes.aSize.array as Float32Array, c: g.attributes.aCol.array as Float32Array }));
+    for (let i = this.ps.length - 1; i >= 0; i--) {
+      const p = this.ps[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.ps.splice(i, 1);
+        continue;
+      }
+      p.vy -= p.grav * dt;
+      const d = Math.pow(p.drag, dt * 60);
+      p.vx *= d;
+      p.vy *= d;
+      p.vz *= d;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      if (p.y < 0.02 && p.grav > 0) {
+        p.y = 0.02;
+        p.vy *= -0.3;
+        p.vx *= 0.6;
+        p.vz *= 0.6;
+      }
+      p.size = Math.max(0.01, p.size + p.grow * dt);
+      const k = p.add ? 1 : 0;
+      const n = counts[k];
+      if (n >= N) continue;
+      const A = arrs[k];
+      A.p[n * 3] = p.x;
+      A.p[n * 3 + 1] = p.y;
+      A.p[n * 3 + 2] = p.z;
+      A.s[n] = p.size;
+      const fade = Math.min(1, p.life / (p.max * 0.5));
+      A.c[n * 4] = p.r * (p.add ? 4 : 1);
+      A.c[n * 4 + 1] = p.g * (p.add ? 4 : 1);
+      A.c[n * 4 + 2] = p.b * (p.add ? 4 : 1);
+      A.c[n * 4 + 3] = p.a * fade;
+      counts[k]++;
+    }
+    this.geos.forEach((g, k) => {
+      g.setDrawRange(0, counts[k]);
+      g.attributes.position.needsUpdate = true;
+      g.attributes.aSize.needsUpdate = true;
+      g.attributes.aCol.needsUpdate = true;
+    });
+  }
+}
