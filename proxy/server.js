@@ -79,7 +79,8 @@ server.on('upgrade', (req, socket, head) => {
   wisp.routeRequest(req, socket, head);
 });
 
-server.listen(PORT, () => console.log(`relay listening on ${PORT}, origins: ${ORIGINS.join(', ')}`));
+// (HOST=127.0.0.1 when a tunnel on the same machine is the only way in: see home.mjs)
+server.listen(PORT, process.env.HOST || undefined, () => console.log(`relay listening on ${process.env.HOST || '*'}:${PORT}, origins: ${ORIGINS.join(', ')}`));
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => server.close(() => process.exit(0)));
 // (a stream that dies mid-write must not take every other visitor down with it)
 process.on('uncaughtException', (e) => console.error('uncaught:', e && e.message));

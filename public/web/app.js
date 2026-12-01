@@ -28,7 +28,23 @@
   const PREFIX = ROOT.pathname + '~/';
   const qs = new URLSearchParams(location.search);
   const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-  const RELAY = LOCAL ? qs.get('relay') || `ws://${location.hostname}:5199/wisp/` : (window.APEX_WEB && window.APEX_WEB.relay) || '';
+  // The relay is either at a fixed address (config.js `relay`) or behind a tunnel whose address changes
+  // whenever the tunnel restarts; then config.js names a `pointer`, a small file that says where it is now
+  // (proxy/home.mjs keeps it up to date). On a dev machine it is the local one unless ?relay= says otherwise
+  // (?relay=pointer follows the pointer like the live site does).
+  const CFG = window.APEX_WEB || {};
+  const POINTER = CFG.pointer && (!LOCAL || qs.get('relay') === 'pointer') ? CFG.pointer : '';
+  let RELAY = LOCAL ? (POINTER ? '' : qs.get('relay') || `ws://${location.hostname}:5199/wisp/`) : CFG.relay || '';
+  /** Read the pointer. Leaves RELAY alone when the pointer cannot be read; '' in it means switched off. */
+  const findRelay = async () => {
+    if (!POINTER) return;
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 8000);
+    try {
+      // (the ?v= changes twice a minute: the host caches the file for five)
+      const d = await (await fetch(POINTER + '?v=' + Math.floor(Date.now() / 30000), { signal: ctl.signal, cache: 'no-store' })).json();
+      if (d && typeof d.relay === 'string' && (d.relay === '' || /^wss:\/\/[a-z0-9.-]+\/wisp\/$/.test(d.relay))) RELAY = d.relay;
+    } catch { /* keep what we have */ } finally { clearTimeout(t); }
+  };
 
   const ENGINES = {
     google: { name: 'Google', search: 'https://www.google.com/search?q=%s', suggest: 'https://suggestqueries.google.com/complete/search?client=firefox&oe=utf-8&q=%s' },
@@ -55,9 +71,9 @@
   const engine = () => ENGINES[engineKey];
 
   const DEFAULT_SHORTCUTS = [
-    // (each of these loads through the relay; YouTube and Reddit turn a cloud relay away, so they are not offered)
-    ['Google', 'https://www.google.com/'], ['Wikipedia', 'https://www.wikipedia.org/'], ['Twitch', 'https://www.twitch.tv/'],
-    ['Discord', 'https://discord.com/app'], ['Spotify', 'https://open.spotify.com/'], ['ChatGPT', 'https://chatgpt.com/'],
+    // (YouTube and Reddit only work through a relay on a home connection: they turn a cloud server away)
+    ['Google', 'https://www.google.com/'], ['YouTube', 'https://www.youtube.com/'], ['Wikipedia', 'https://www.wikipedia.org/'], ['Reddit', 'https://www.reddit.com/'],
+    ['Twitch', 'https://www.twitch.tv/'], ['Discord', 'https://discord.com/app'], ['Spotify', 'https://open.spotify.com/'], ['ChatGPT', 'https://chatgpt.com/'],
   ].map(([name, url]) => ({ name, url }));
   let shortcuts = store.get('shortcuts', null) || DEFAULT_SHORTCUTS.slice();
   let history = store.get('history', []);
@@ -99,7 +115,7 @@
   const WHY = {
     norelay: 'The web relay isn’t set up yet, so pages can’t load.',
     nosw: 'This window blocks what the browser needs to run (service workers). Try a normal, non-private window.',
-    relay: 'Can’t reach the relay. Check your connection, then try again.',
+    relay: POINTER ? 'Can’t reach the relay. It runs on a computer at home, so it may be off right now. Try again in a bit.' : 'Can’t reach the relay. Check your connection, then try again.',
     start: 'The browser couldn’t start. Try again.',
   };
   const loadScript = (src) => new Promise((ok, no) => {
@@ -122,9 +138,9 @@
 
   let E = null, starting = null;
   const start = () => starting || (starting = (async () => {
-    if (!RELAY) throw new Stop('norelay');
+    if (!RELAY && !POINTER) throw new Stop('norelay');
     if (!('serviceWorker' in navigator)) throw new Stop('nosw');
-    const up = ping();
+    const up = findRelay().then(() => { if (!RELAY) throw new Stop('relay'); return ping(); });
     up.catch(() => {});
     let sw;
     try {
@@ -151,17 +167,37 @@
       install(frame) {
         super.install(frame);
         this.tap(frame.hooks.init.post, (ctx) => onWindow(this.tab, ctx));
-        this.tap(frame.hooks.error.request, (ctx, props) => {
+        this.tap(frame.hooks.error.request, async (ctx, props) => {
           const d = ctx.rawrequest.destination;
           props.suppressError = true;
           if (d !== 'iframe' && d !== 'document') return;
-          props.setResponse = { body: errorPage(unproxy(ctx.rawrequest.rawUrl), ctx.error), status: 502, statusText: 'Bad Gateway', headers: [['Content-Type', 'text/html; charset=utf-8'], ['Cache-Control', 'no-store']] };
+          // a page that would not load may mean the relay has moved: if it has, follow it and load the page again
+          const body = (await moveRelay()) ? AGAIN : errorPage(unproxy(ctx.rawrequest.rawUrl), ctx.error);
+          props.setResponse = { body, status: 502, statusText: 'Bad Gateway', headers: [['Content-Type', 'text/html; charset=utf-8'], ['Cache-Control', 'no-store']] };
         });
       }
     }
     E = { C, U, controller, transport, ShellPlugin, cache: new U.HttpCachePlugin() };
     return E;
   })().catch((e) => { starting = null; throw e instanceof Stop ? e : new Stop('start'); }));
+
+  /** Has the relay moved (a restarted tunnel has a new address)? If so connect to the new one. */
+  let movedAt = 0;
+  const moveRelay = async () => {
+    if (!POINTER || !E || Date.now() - movedAt < 15000) return false;
+    movedAt = Date.now();
+    const was = RELAY;
+    await findRelay();
+    if (!RELAY) { RELAY = was; return false; }
+    if (RELAY === was) return false;
+    try {
+      const transport = new window.LibcurlTransport.LibcurlClient({ wisp: RELAY });
+      await transport.init();
+      E.controller.setTransport(transport); E.transport = transport;
+      return true;
+    } catch { RELAY = was; return false; }
+  };
+  const AGAIN = '<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="dark"><title>Reconnecting</title><style>html{background:#0f1014}</style><script>location.reload()</script>';
 
   const showNotice = (why) => {
     notice.hidden = !why;
