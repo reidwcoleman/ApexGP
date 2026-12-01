@@ -167,11 +167,11 @@ export class Game implements MissionAPI {
     this.peds.prewarm(26);
     this.hud.help('<kbd>WASD</kbd> move · <kbd>Shift</kbd> run · <kbd>F</kbd> car · <kbd>RMB</kbd> aim · <kbd>LMB</kbd> fire<br><kbd>Space</kbd> handbrake · <kbd>H</kbd> horn · <kbd>Q</kbd> radio · <kbd>E</kbd> start job · <kbd>Esc</kbd> pause');
     if (p.has('play') || p.has('test')) this.startPlay();
+    else this.showTitle();
     if (p.has('nohud')) {
       this.hud.root.style.visibility = 'hidden';
       this.startMarker.visible = false;
     }
-    else this.showTitle();
   }
 
   // ------------------------------------------------------------------- title / pause / save
