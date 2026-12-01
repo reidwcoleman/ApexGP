@@ -5,8 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
     <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#131114" />
     <title>Web</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='9' fill='none' stroke='%23ff5a68' stroke-width='2'/%3E%3Cpath d='M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18' fill='none' stroke='%23ff5a68' stroke-width='2'/%3E%3C/svg%3E" />
+    <link rel="preload" href="../fonts/pk-ui.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="app.css" />
   </head>
   <body>
@@ -44,6 +46,7 @@
         </form>
         <button id="menu-btn" class="ib" title="Settings" aria-label="Settings" aria-haspopup="true" aria-expanded="false">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h12" /></svg>
+          <i id="menu-dot" hidden></i>
         </button>
       </div>
       <div id="info" role="status" hidden>
@@ -56,18 +59,19 @@
 
     <main id="stage">
       <section id="ntp" aria-label="New tab">
+        <div class="ntp-art" aria-hidden="true"></div>
         <div class="ntp-in">
-          <h1>Search the web</h1>
+          <h1 class="mark" aria-label="Apex Web">Apex <b>Web</b></h1>
           <form id="ntp-form" role="search" autocomplete="off">
             <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5" /><path d="m13 13 4 4" /></svg>
             <input id="ntp-q" type="text" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Search or enter an address" />
           </form>
           <div id="notice" role="status" hidden>
+            <span class="spin" aria-hidden="true"></span>
             <p></p>
-            <button type="button" class="btn">Try again</button>
+            <button type="button" class="btn">Try now</button>
           </div>
-          <section class="ntp-sec" id="sec-shortcuts">
-            <h2>Shortcuts</h2>
+          <section class="ntp-sec" id="sec-shortcuts" aria-label="Shortcuts">
             <div id="shortcuts"></div>
           </section>
           <section class="ntp-sec" id="sec-recent" hidden>
@@ -76,18 +80,27 @@
           </section>
         </div>
       </section>
+      <!-- over a tab whose page has nothing to show yet: what it is waiting for -->
+      <div id="curtain" role="status" hidden>
+        <span class="spin" aria-hidden="true"></span>
+        <p id="curtain-text"></p>
+        <button type="button" class="btn" id="curtain-retry" hidden>Try now</button>
+      </div>
     </main>
 
     <div id="suggest" role="listbox" hidden></div>
 
     <div id="menu" role="menu" hidden>
+      <button type="button" role="menuitem" data-act="newtab"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg>New tab<kbd>Alt T</kbd></button>
+      <button type="button" role="menuitem" data-act="fullscreen"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8V4h4M16 8V4h-4M4 12v4h4M16 12v4h-4" /></svg>Full screen</button>
+      <hr />
       <p class="menu-h" id="engine-h">Search with</p>
       <div id="engines" role="group" aria-labelledby="engine-h"></div>
       <hr />
-      <button type="button" role="menuitem" data-act="fullscreen">Full screen</button>
-      <button type="button" role="menuitem" data-act="clear">Clear browsing data</button>
+      <button type="button" role="menuitem" data-act="clear"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l.7 10h6.6L14 6" /></svg>Clear browsing data</button>
+      <a role="menuitem" href="../"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4 6 10l6 6" /></svg>Back to games</a>
       <hr />
-      <a role="menuitem" href="../">Back to games</a>
+      <p id="status" data-state="starting"><i aria-hidden="true"></i><span>Connecting</span></p>
     </div>
 
     <div id="toast" role="status" aria-live="polite"></div>

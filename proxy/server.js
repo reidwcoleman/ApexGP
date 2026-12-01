@@ -4,7 +4,7 @@
 //
 // Limits, because a public relay gets found and used by strangers:
 //   - only pages on the allowed origins may connect (ALLOWED_ORIGINS, comma-separated)
-//   - web ports only (80, 443, 8080, 8443): it cannot be used to reach mail or SSH servers
+//   - ports 80, 443 and 1024 and up only: it cannot be used to reach mail or SSH servers
 //   - no private, loopback or link-local addresses: it cannot be used to reach into the host's network
 //   - a cap on connections per visitor and in total
 //   - a connection that has carried nothing for a few minutes is closed (the page reconnects when it next
@@ -19,9 +19,10 @@ const TOTAL = Number(process.env.MAX_TOTAL) || 150;
 const IDLE_MS = Number(process.env.IDLE_MS) || 3 * 60e3;
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
-logging.set_level(logging.WARN);
+logging.set_level(logging.ERROR);   // (warnings name the hosts it refused: nothing about where anyone goes is logged)
 Object.assign(wisp.options, {
-  port_whitelist: [80, 443, 8080, 8443],
+  // web ports, and the high ports sites run their live feeds on (scores, chat); never the low ones where mail, SSH and the like live
+  port_whitelist: [80, 443, [1024, 65535]],
   allow_private_ips: false,
   allow_loopback_ips: false,
   allow_udp_streams: false,

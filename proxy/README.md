@@ -18,14 +18,19 @@ caps, idle connections closed).
 
 ## Where it runs: a Mac at home, behind a free tunnel
 
-`home.mjs` starts the relay on the machine it runs on, opens a free Cloudflare quick tunnel to it and writes
-the tunnel's current address into a gist, which `public/web/config.js` names as its `pointer`. Free, and sites
-see a home connection (YouTube plays, Reddit loads; neither does through a cloud server). It only works
-while that Mac is on, and whoever uses the browser page browses from that home's internet address.
+`home.mjs` starts the relay on the machine it runs on, keeps two free Cloudflare quick tunnels open to it
+(on different connection types, so one dropping leaves the other) and writes their current addresses into a
+gist, which `public/web/config.js` names as its `pointer`. Free, and sites see a home connection (YouTube
+plays, Reddit loads; neither does through a cloud server). It only works while that Mac is on, and whoever
+uses the browser page browses from that home's internet address.
+
+The page side of this is the top of `public/web/app.js`: it tries the addresses it remembers and the
+pointer's at the same time and uses whichever answers first, checks the relay every 30 seconds, moves to
+another address when one stops answering, and loads again by itself whatever was waiting.
 
 A launchd job keeps it running (`~/Library/LaunchAgents/com.apexgp.webrelay.plist`, which also names the gist):
 
-    launchctl kickstart -k gui/$(id -u)/com.apexgp.webrelay     # restart (the tunnel gets a new address)
+    launchctl kickstart -k gui/$(id -u)/com.apexgp.webrelay     # restart (the tunnels get new addresses)
     launchctl bootout gui/$(id -u)/com.apexgp.webrelay          # stop until the next login
     tail -f ~/Library/Logs/apex-web-relay.log                   # tunnel address, restarts; never where anyone goes
 

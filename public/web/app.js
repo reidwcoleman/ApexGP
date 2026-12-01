@@ -1,6 +1,10 @@
 // The in-site browser: tabs, an address bar that searches, a start page. Pages are fetched through the relay
 // (../../proxy/server.js) and rewritten in the browser by Scramjet (v/, see v/README.md), so every page a tab
 // shows lives in an <iframe> on this origin under ./~/ and is served by sw.js.
+//
+// The relay is a computer at home behind tunnels that come and go, so most of the care here goes into the
+// connection: find a relay that answers, keep checking it, move to another when it stops, and load again
+// whatever was waiting. The person using it should only ever see "reconnecting".
 (() => {
   'use strict';
 
@@ -15,7 +19,6 @@
   const ICON = {
     globe: svg('M3 10h14M10 3c2.6 2.7 2.6 11.3 0 14M10 3c-2.6 2.7-2.6 11.3 0 14', '<circle cx="10" cy="10" r="7"/>'),
     search: svg('m13 13 4 4', '<circle cx="9" cy="9" r="5"/>'),
-    clock: svg('M10 6.5V10l2.5 1.5', '<circle cx="10" cy="10" r="7"/>'),
     x: svg('m5 5 10 10M15 5 5 15'),
   };
   const store = {
@@ -28,23 +31,7 @@
   const PREFIX = ROOT.pathname + '~/';
   const qs = new URLSearchParams(location.search);
   const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-  // The relay is either at a fixed address (config.js `relay`) or behind a tunnel whose address changes
-  // whenever the tunnel restarts; then config.js names a `pointer`, a small file that says where it is now
-  // (proxy/home.mjs keeps it up to date). On a dev machine it is the local one unless ?relay= says otherwise
-  // (?relay=pointer follows the pointer like the live site does).
   const CFG = window.APEX_WEB || {};
-  const POINTER = CFG.pointer && (!LOCAL || qs.get('relay') === 'pointer') ? CFG.pointer : '';
-  let RELAY = LOCAL ? (POINTER ? '' : qs.get('relay') || `ws://${location.hostname}:5199/wisp/`) : CFG.relay || '';
-  /** Read the pointer. Leaves RELAY alone when the pointer cannot be read; '' in it means switched off. */
-  const findRelay = async () => {
-    if (!POINTER) return;
-    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 8000);
-    try {
-      // (the ?v= changes twice a minute: the host caches the file for five)
-      const d = await (await fetch(POINTER + '?v=' + Math.floor(Date.now() / 30000), { signal: ctl.signal, cache: 'no-store' })).json();
-      if (d && typeof d.relay === 'string' && (d.relay === '' || /^wss:\/\/[a-z0-9.-]+\/wisp\/$/.test(d.relay))) RELAY = d.relay;
-    } catch { /* keep what we have */ } finally { clearTimeout(t); }
-  };
 
   const ENGINES = {
     google: { name: 'Google', search: 'https://www.google.com/search?q=%s', suggest: 'https://suggestqueries.google.com/complete/search?client=firefox&oe=utf-8&q=%s' },
@@ -82,6 +69,7 @@
   const tabsEl = $('#tabs'), stage = $('#stage'), ntp = $('#ntp'), omni = $('#omni'), address = $('#address'), ntpForm = $('#ntp-form'), ntpQ = $('#ntp-q');
   const backB = $('#back'), fwdB = $('#forward'), reloadB = $('#reload'), starB = $('#star'), menuB = $('#menu-btn'), menu = $('#menu');
   const info = $('#info'), progress = $('#progress'), suggestEl = $('#suggest'), notice = $('#notice'), toastEl = $('#toast');
+  const curtain = $('#curtain'), curtainText = $('#curtain-text'), curtainRetry = $('#curtain-retry'), statusEl = $('#status'), menuDot = $('#menu-dot');
 
   // ---- small helpers ----
   const host = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
@@ -110,18 +98,70 @@
     clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 2600);
   };
 
-  // ---- the engine: service worker + Scramjet + the relay connection, started once ----
+  // ============================================================================================
+  // The relay: where it is, and whether it answers
+  // ============================================================================================
+  // It is either at one fixed address (config.js `relay`; on a dev machine the local one, or ?relay=wss://…),
+  // or behind tunnels whose addresses change. Then config.js names a `pointer`, a small file listing where
+  // the relay can be reached right now (proxy/home.mjs keeps it current). ?relay=pointer on a dev machine
+  // follows the pointer like the live site does.
   class Stop extends Error { constructor(why) { super(why); this.why = why; } }
-  const WHY = {
-    norelay: 'The web relay isn’t set up yet, so pages can’t load.',
-    nosw: 'This window blocks what the browser needs to run (service workers). Try a normal, non-private window.',
-    relay: POINTER ? 'Can’t reach the relay. It runs on a computer at home, so it may be off right now. Try again in a bit.' : 'Can’t reach the relay. Check your connection, then try again.',
-    start: 'The browser couldn’t start. Try again.',
+  const FIXED = LOCAL && qs.get('relay') !== 'pointer' ? qs.get('relay') || `ws://${location.hostname}:5199/wisp/` : (!CFG.pointer && CFG.relay) || '';
+  const POINTER = FIXED ? '' : CFG.pointer || '';
+  const GIST = (POINTER.match(/\/([0-9a-f]{20,})\/raw\//) || [])[1] || '';
+  const okRelay = (u) => typeof u === 'string' && /^wss?:\/\/[a-z0-9.-]+(:\d+)?\/wisp\/$/.test(u);
+  let relays = FIXED ? [FIXED] : (store.get('relays', []) || []).filter(okRelay);   // the addresses last known to work
+  let relay = '';                                                                   // the one in use
+
+  const timed = (ms) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); return { signal: c.signal, done: () => clearTimeout(t) }; };
+  /** Does a relay answer? Resolves with its address, rejects if not. */
+  const answers = async (u, ms = 7000) => {
+    const t = timed(ms);
+    try {
+      const r = await fetch(u.replace(/^ws/, 'http').replace(/wisp\/$/, ''), { signal: t.signal, cache: 'no-store' });
+      if (!r.ok || (await r.json()).ok !== true) throw new Error('not a relay');
+      return u;
+    } finally { t.done(); }
   };
-  const loadScript = (src) => new Promise((ok, no) => {
-    const s = el('script'); s.src = src; s.onload = () => ok(); s.onerror = () => no(new Stop('start'));
+  /** The pointer's list of relays; null when it cannot be read (no internet, or its host is unreachable). */
+  const readPointer = async () => {
+    const parse = (d) => (Array.isArray(d.relays) ? d.relays : d.relay ? [d.relay] : []).filter(okRelay);
+    let t = timed(8000);
+    // (the ?v= changes three times a minute: the host would otherwise serve a copy up to five minutes old)
+    try { return parse(await (await fetch(POINTER + '?v=' + Math.floor(Date.now() / 20000), { signal: t.signal, cache: 'no-store' })).json()); } catch { /* try the other door */ } finally { t.done(); }
+    if (!GIST) return null;
+    t = timed(8000);
+    try { return parse(JSON.parse((await (await fetch('https://api.github.com/gists/' + GIST, { signal: t.signal, cache: 'no-store' })).json()).files['relay.json'].content)); } catch { return null; } finally { t.done(); }
+  };
+  const keep = (list) => { relays = list; store.set('relays', list); };
+  /**
+   * A relay that answers right now. The addresses remembered from last time are tried at once, alongside a
+   * fresh read of the pointer, and whichever answers first wins.
+   * Throws Stop: 'off' (the pointer lists none), 'relay' (listed, none answers), 'pointer' (cannot be read).
+   */
+  const findRelay = async () => {
+    if (FIXED) return answers(FIXED, 12000).catch(() => { throw new Stop('relay'); });
+    const fresh = (async () => {
+      const list = await readPointer();
+      if (list === null) throw new Stop('pointer');
+      keep(list);
+      if (!list.length) throw new Stop('off');
+      return Promise.any(list.map((r) => answers(r))).catch(() => { throw new Stop('relay'); });
+    })();
+    fresh.catch(() => {});
+    if (!relays.length) return fresh;
+    return Promise.any([Promise.any(relays.map((r) => answers(r))), fresh]).catch(() => fresh);
+  };
+
+  // ============================================================================================
+  // The engine: service worker + Scramjet + the connection to the relay
+  // ============================================================================================
+  const scripts = {};
+  const loadScript = (src) => scripts[src] || (scripts[src] = new Promise((ok, no) => {
+    const s = el('script'); s.src = src; s.onload = () => ok(); s.onerror = () => { delete scripts[src]; s.remove(); no(new Stop('start')); };
     document.head.append(s);
-  });
+  }));
+  const within = (p, ms, why) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Stop(why)), ms))]);
   const registerSw = async () => {
     const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
     await navigator.serviceWorker.ready;
@@ -129,31 +169,30 @@
     if (sw.state !== 'activated') await new Promise((ok) => sw.addEventListener('statechange', function on() { if (sw.state === 'activated') { sw.removeEventListener('statechange', on); ok(); } }));
     return reg.active;
   };
-  /** Is the relay up? (Also wakes it: it sleeps when nobody is using it.) */
-  const ping = async () => {
-    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 12000);
-    try { const r = await fetch(RELAY.replace(/^ws/, 'http').replace(/wisp\/$/, ''), { signal: ctl.signal, cache: 'no-store' }); if (!r.ok) throw 0; }
-    catch { throw new Stop('relay'); } finally { clearTimeout(t); }
+  /** A fresh connection to a relay. */
+  const connect = async (u) => {
+    const transport = new window.LibcurlTransport.LibcurlClient({ wisp: u });
+    await within(transport.init(), 15000, 'relay');
+    return transport;
   };
 
   let E = null, starting = null;
   const start = () => starting || (starting = (async () => {
-    if (!RELAY && !POINTER) throw new Stop('norelay');
+    if (!FIXED && !POINTER) throw new Stop('norelay');
     if (!('serviceWorker' in navigator)) throw new Stop('nosw');
-    const up = findRelay().then(() => { if (!RELAY) throw new Stop('relay'); return ping(); });
-    up.catch(() => {});
+    const found = findRelay();
+    found.catch(() => {});
     let sw;
     try {
-      sw = await registerSw();
+      sw = await within(registerSw(), 15000, 'start');
       for (const f of ['v/scramjet.js', 'v/controller.api.js', 'v/scramjet-utils.js', 'v/libcurl.js']) await loadScript(f);
     } catch (e) { throw e instanceof Stop ? e : new Stop(e && e.name === 'SecurityError' ? 'nosw' : 'start'); }
-    await up;
+    relay = await found;
     const C = window.$scramjetController, U = window.$scramjetUtils;
     Object.assign(C.config, { prefix: PREFIX, scramjetPath: ROOT.pathname + 'v/scramjet.js', injectPath: ROOT.pathname + 'v/controller.inject.js', wasmPath: ROOT.pathname + 'v/scramjet.wasm' });
-    const transport = new window.LibcurlTransport.LibcurlClient({ wisp: RELAY });
+    const transport = await connect(relay);
     const controller = new C.Controller({ serviceworker: sw, transport });
-    await controller.wait();
-    if (!transport.ready) await transport.init();
+    await within(controller.wait(), 12000, 'worker');
     // a newer sw.js took over (a deploy): introduce this page to it
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!navigator.serviceWorker.controller) return;
@@ -171,9 +210,7 @@
           const d = ctx.rawrequest.destination;
           props.suppressError = true;
           if (d !== 'iframe' && d !== 'document') return;
-          // a page that would not load may mean the relay has moved: if it has, follow it and load the page again
-          const body = (await moveRelay()) ? AGAIN : errorPage(unproxy(ctx.rawrequest.rawUrl), ctx.error);
-          props.setResponse = { body, status: 502, statusText: 'Bad Gateway', headers: [['Content-Type', 'text/html; charset=utf-8'], ['Cache-Control', 'no-store']] };
+          props.setResponse = { body: await onFail(this.tab, unproxy(ctx.rawrequest.rawUrl), ctx.error), status: 502, statusText: 'Bad Gateway', headers: [['Content-Type', 'text/html; charset=utf-8'], ['Cache-Control', 'no-store']] };
         });
       }
     }
@@ -181,32 +218,109 @@
     return E;
   })().catch((e) => { starting = null; throw e instanceof Stop ? e : new Stop('start'); }));
 
-  /** Has the relay moved (a restarted tunnel has a new address)? If so connect to the new one. */
-  let movedAt = 0;
-  const moveRelay = async () => {
-    if (!POINTER || !E || Date.now() - movedAt < 15000) return false;
-    movedAt = Date.now();
-    const was = RELAY;
-    await findRelay();
-    if (!RELAY) { RELAY = was; return false; }
-    if (RELAY === was) return false;
-    try {
-      const transport = new window.LibcurlTransport.LibcurlClient({ wisp: RELAY });
-      await transport.init();
-      E.controller.setTransport(transport); E.transport = transport;
-      return true;
-    } catch { RELAY = was; return false; }
+  // ---- the connection, as the person sees it ----
+  const WHY = {
+    norelay: 'The web relay isn’t set up yet, so pages can’t load.',
+    nosw: 'This window blocks what the browser needs (service workers). Open it in a normal, non-private window.',
+    off: 'The relay is switched off right now. It runs on a computer at home; this reconnects by itself when it’s back.',
+    relay: POINTER ? 'Can’t reach the relay. It runs on a computer at home, so it may be off for a moment. Reconnecting…' : 'Can’t reach the relay. Reconnecting…',
+    pointer: 'You seem to be offline. Reconnecting when the internet is back…',
+    worker: 'Getting the browser ready is taking longer than usual. Trying again…',
+    start: 'The browser couldn’t start. Trying again…',
   };
-  const AGAIN = '<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="dark"><title>Reconnecting</title><style>html{background:#0f1014}</style><script>location.reload()</script>';
+  const FATAL = { norelay: 1, nosw: 1 };
+  const conn = { state: 'starting', why: '' };   // starting | ok | retrying | stuck
+  const setConn = (state, why = '') => {
+    if (conn.state === state && conn.why === why) return;
+    conn.state = state; conn.why = why;
+    const bad = state === 'retrying' || state === 'stuck';
+    statusEl.dataset.state = state;
+    $('span', statusEl).textContent = state === 'ok' ? 'Connected' : state === 'starting' ? 'Connecting' : state === 'stuck' ? 'Can’t connect' : why === 'off' ? 'Relay is off, will reconnect' : 'Reconnecting';
+    menuDot.hidden = !bad;
+    notice.hidden = !bad;
+    notice.dataset.state = state;
+    if (bad) { $('p', notice).textContent = WHY[why] || WHY.start; $('button', notice).hidden = state === 'stuck'; }
+    paintCurtain();
+    if (state === 'ok') { for (const t of tabs) if (t.again) retry(t); drawShortcuts(); drawRecent(); }
+  };
 
-  const showNotice = (why) => {
-    notice.hidden = !why;
-    if (!why) return;
-    $('p', notice).textContent = WHY[why] || WHY.start;
-    $('button', notice).hidden = why === 'norelay' || why === 'nosw';
+  // a wait that the "Try now" button, the internet coming back, or returning to the page cuts short
+  let nudge = null;
+  const pause = (ms) => new Promise((r) => { const t = setTimeout(() => { nudge = null; r(); }, ms); nudge = () => { clearTimeout(t); nudge = null; r(); }; });
+  const kick = () => { if (nudge) nudge(); };
+  const backoff = (n) => Math.min(12000, 2500 * 2 ** Math.min(n, 3));
+
+  /** If the service worker never answers, it is a stale or stuck one: remove it and start clean, once. */
+  const resetWorker = async () => {
+    try { if (sessionStorage.getItem('apexweb.swfix')) return; sessionStorage.setItem('apexweb.swfix', '1'); } catch { return; }
+    try { const r = await navigator.serviceWorker.getRegistration('./'); if (r) await r.unregister(); } catch { /* reload anyway */ }
+    location.reload();
   };
-  const warm = () => start().then(() => { showNotice(''); drawShortcuts(); drawRecent(); }, (e) => showNotice(e.why));
-  $('button', notice).addEventListener('click', () => { showNotice(''); warm(); });
+
+  /** The engine, once there is one. Keeps trying until it has it; only a reason that waiting cannot fix throws. */
+  let readying = null;
+  const ready = () => readying || (readying = (async () => {
+    for (let n = 0, stuck = 0; ; n++) {
+      try { const e = await start(); setConn('ok'); return e; } catch (err) {
+        if (FATAL[err.why]) { setConn('stuck', err.why); readying = null; throw err; }
+        setConn('retrying', err.why);
+        if (err.why === 'worker' && ++stuck === 2) await resetWorker();
+        await pause(backoff(n));
+      }
+    }
+  })());
+
+  /** After a start: is the relay still there? If not, find one that is and move to it. One check at a time. */
+  let checking = null;
+  const check = () => checking || (checking = (async () => {
+    if (!E) return;
+    if (await answers(relay, 6000).then(() => true, () => false)) return setConn('ok');
+    setConn('retrying', 'relay');
+    for (let n = 0; ; n++) {
+      try {
+        const u = await findRelay();
+        E.transport = await connect(u); E.controller.setTransport(E.transport); relay = u;
+        return setConn('ok');
+      } catch (err) { setConn('retrying', err instanceof Stop ? err.why : 'relay'); await pause(backoff(n)); }
+    }
+  })().finally(() => { checking = null; }));
+  setInterval(() => { if (E && !document.hidden) check(); }, 30000);
+  addEventListener('online', () => { kick(); check(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { kick(); check(); } });
+  for (const b of [$('button', notice), curtainRetry]) b.addEventListener('click', () => { kick(); check(); });
+
+  /**
+   * A page would not load. Usually that is the site (a typo, a site that is down); sometimes it is our own
+   * connection. So: if the relay no longer answers, wait for it and load the page again by itself; if it
+   * does, try once more on a fresh connection before believing the site is at fault.
+   * Returns the page the tab shows meanwhile.
+   */
+  const onFail = async (t, url, err) => {
+    const alive = await answers(relay, 5000).then(() => true, () => false);
+    if (!alive) { t.again = url; check(); return WAITING; }
+    if (t.retried !== url) {
+      t.retried = url; t.again = url;
+      connect(relay).then((tr) => { E.transport = tr; E.controller.setTransport(tr); }, () => {}).then(() => retry(t));
+      return WAITING;
+    }
+    return errorPage(url, err);
+  };
+  const retry = (t) => {
+    const url = t.again;
+    if (!url) return;
+    // (a moment later: our own "reconnecting" page should have finished arriving before the real one is asked for)
+    setTimeout(() => {
+      if (t.again !== url) return;
+      t.again = '';
+      if (!t.view || !tabs.includes(t)) return;
+      // the load we asked for, or a link the page followed by itself (which earns its own Back entry when it lands)
+      t.pending = t.hist[t.hi].url === url; t.touched = !t.pending;
+      setLoading(t, true);
+      t.frame.go(url);
+    }, 450);
+  };
+  const PAGE_CSS = 'html{background:#131114;color:#ecebeb;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}body{margin:0}';
+  const WAITING = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="dark"><title>Reconnecting</title><style>${PAGE_CSS}body{min-height:100vh;display:grid;place-items:center;color:#a19fa3}</style><p>Reconnecting…</p></html>`;
 
   /** The page a tab shows when its address could not be loaded. Runs as a plain page inside the tab. */
   const errorPage = (url, err) => {
@@ -214,10 +328,10 @@
     const h = host(url) || 'This site';
     const detail = String((err && err.message) || err || '').slice(0, 160);
     return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Can’t reach ${esc(h)}</title>
-<style>html{background:#0f1014;color:#ecebeb;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}body{margin:0}main{width:min(480px,100% - 48px);margin:0 auto;padding:18vh 0 48px}
-h1{margin:0 0 8px;font-size:28px;line-height:1.15;font-weight:600;letter-spacing:-.01em}p{margin:0 0 24px;color:#b3b1b3}button{height:40px;padding:0 20px;border:0;border-radius:20px;background:#ecebeb;color:#0f1014;font:600 15px system-ui,sans-serif;cursor:pointer}
-button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a888b;font:12px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}</style>
-<main hidden><h1>This site can’t be reached</h1><p><b>${esc(h)}</b> didn’t answer. Check the address for typos, or try again in a moment.</p><button onclick="location.reload()">Try again</button>${detail ? `<code>${esc(detail)}</code>` : ''}</main>
+<style>${PAGE_CSS}main{width:min(460px,100% - 48px);margin:0 auto;padding:20vh 0 48px}svg{width:40px;height:40px;margin:0 0 20px -2px;fill:none;stroke:#8a888c;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+h1{margin:0 0 8px;font-size:26px;line-height:1.2;font-weight:600;letter-spacing:-.01em}p{margin:0 0 28px;color:#b3b1b4}b{color:#ecebeb;font-weight:600}button{height:40px;padding:0 20px;border:0;border-radius:20px;background:#ecebeb;color:#131114;font:600 15px system-ui,sans-serif;cursor:pointer;transition:transform .12s}
+button:hover{background:#fff}button:active{transform:scale(.97)}code{display:block;margin-top:36px;color:#7d7b80;font:12px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}</style>
+<main hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18M4.5 4.5l15 15"/></svg><h1>This site can’t be reached</h1><p><b>${esc(h)}</b> didn’t answer. Check the address for typos, or try again in a moment.</p><button onclick="location.reload()">Try again</button>${detail ? `<code>${esc(detail)}</code>` : ''}</main>
 <script>if(parent===top)document.querySelector("main").hidden=false</script></html>`;
   };
 
@@ -230,7 +344,7 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
     if (h in favs) return Promise.resolve(favs[h]);
     if (favWait.has(h)) return favWait.get(h);
     const p = (async () => {
-      const e = await start();
+      const e = await ready();
       let url = new URL('https://www.google.com/s2/favicons?sz=64&domain=' + encodeURIComponent(h)), res;
       for (let hop = 0; hop < 4; hop++) {
         res = await e.transport.request(url, 'GET', null, [['accept', 'image/*'], ['user-agent', navigator.userAgent]], undefined);
@@ -249,7 +363,7 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
       for (const k of keys.slice(0, Math.max(0, keys.length - 160))) delete favs[k];
       store.set('fav', favs);
       return d;
-    }, () => null).finally(() => favWait.delete(h));
+    }, () => undefined).finally(() => favWait.delete(h));   // (undefined = could not ask: do not remember that as "has none")
     favWait.set(h, p);
     return p;
   };
@@ -277,16 +391,25 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
     store.set('history', history);
   };
 
-  // ---- tabs ----
-  /** @type {{id:number, el:HTMLElement, fav:HTMLElement, tt:HTMLElement, view:HTMLIFrameElement|null, frame:any, url:string, title:string, loading:boolean, hist:{url:string,y:number}[], hi:number, pending:boolean, lazy:boolean, p:number, lost:number}[]} */
+  // ============================================================================================
+  // Tabs
+  // ============================================================================================
   let tabs = [];
   let active = null, seq = 0;
 
   const saveSession = () => store.set('session', { urls: tabs.map((t) => t.url), on: tabs.indexOf(active) });
 
-  const newTab = (url = '', { on = true, lazy = false, after = null } = {}) => {
-    const t = { id: ++seq, url: '', title: '', loading: false, view: null, frame: null, hist: [{ url: '', y: 0 }], hi: 0, pending: false, lazy: false, p: 0, lost: 0, loadT: 0, note: null, letCheck: false, touched: false };
-    t.el = el('div', 'tab'); t.el.setAttribute('role', 'tab'); t.el.tabIndex = 0;
+  const newTab = (url = '', { on = true, lazy = false, after = null, quiet = false } = {}) => {
+    const t = {
+      id: ++seq, url: '', title: '', loading: false, view: null, frame: null, hist: [{ url: '', y: 0 }], hi: 0,
+      pending: false,   // the next address the page reports is the load we asked for
+      touched: false,   // someone has clicked or typed in the page since it arrived
+      blank: false,     // nothing of the page is on screen yet: the curtain covers the tab
+      again: '',        // an address to load again once the connection is back
+      retried: '',      // the address already given its one automatic second try
+      lazy: false, p: 0, lost: 0, loadT: 0, doneT: 0, note: null, letCheck: false,
+    };
+    t.el = el('div', 'tab' + (quiet ? '' : ' in')); t.el.setAttribute('role', 'tab'); t.el.tabIndex = 0;
     t.fav = el('span', 'fav'); t.tt = el('span', 'tt', 'New tab');
     const x = el('button', 'x'); x.innerHTML = ICON.x; x.title = 'Close tab (Alt+W)'; x.setAttribute('aria-label', 'Close tab');
     t.el.append(t.fav, t.tt, x);
@@ -294,12 +417,13 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
     t.el.addEventListener('click', (e) => { if (e.target.closest('.x')) closeTab(t); else activate(t); });
     t.el.addEventListener('auxclick', (e) => { if (e.button === 1) closeTab(t); });
     t.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(t); } });
+    t.el.addEventListener('animationend', () => t.el.classList.remove('in'));
     const at = after ? tabs.indexOf(after) + 1 : tabs.length;
     tabs.splice(at, 0, t);
     tabsEl.insertBefore(t.el, tabsEl.children[at] || null);
     setFav(t.fav, '');
     if (url) {
-      t.url = url; t.hist = [{ url, y: 0 }]; t.lazy = true;
+      t.url = url; t.hist = [{ url, y: 0 }]; t.lazy = true; t.blank = true;
       t.tt.textContent = host(url) || url; setFav(t.fav, url);
     }
     if (on) activate(t);
@@ -317,7 +441,11 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
   const closeTab = (t) => {
     const i = tabs.indexOf(t);
     if (i < 0) return;
-    dropView(t); t.el.remove(); tabs.splice(i, 1); clearTimeout(t.loadT);
+    dropView(t); tabs.splice(i, 1); clearTimeout(t.loadT); clearTimeout(t.doneT);
+    // the tab folds away; whatever else happens does not wait for it
+    t.el.classList.remove('in', 'on'); t.el.style.flexBasis = t.el.offsetWidth + 'px'; t.el.classList.add('out');
+    requestAnimationFrame(() => requestAnimationFrame(() => { t.el.style.flexBasis = '0px'; }));
+    setTimeout(() => t.el.remove(), 180);
     if (!tabs.length) { newTab(); return; }
     if (active === t) activate(tabs[Math.min(i, tabs.length - 1)]);
     saveSession();
@@ -335,6 +463,17 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
     if (!t.url) ntpQ.focus({ preventScroll: true });
     saveSession();
   };
+
+  /** The curtain: over a tab that has an address but nothing to show yet, saying what it is waiting for. */
+  function paintCurtain() {
+    const t = active, show = !!t && !!t.url && t.blank;
+    curtain.hidden = !show;
+    if (!show) return;
+    const bad = conn.state === 'retrying' || conn.state === 'stuck';
+    curtain.dataset.state = conn.state;
+    curtainText.textContent = bad ? WHY[conn.why] || WHY.start : conn.state === 'starting' ? 'Connecting…' : 'Loading ' + (host(t.url) || 'the page') + '…';
+    curtainRetry.hidden = conn.state !== 'retrying';
+  }
 
   /** Bring the chrome in line with the active tab. */
   const paint = () => {
@@ -354,9 +493,12 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
     starB.setAttribute('aria-pressed', String(saved));
     starB.title = saved ? 'Remove from shortcuts' : 'Add to shortcuts'; starB.setAttribute('aria-label', starB.title);
     document.title = onNtp ? 'Web' : t.title || host(t.url) || 'Web';
-    progress.classList.toggle('on', t.loading);
-    progress.style.setProperty('--p', String(t.loading ? t.p : 1));
+    // (not while the curtain is saying the connection is down: one "waiting" at a time)
+    const moving = t.loading && !(t.blank && (conn.state === 'retrying' || conn.state === 'stuck'));
+    progress.classList.toggle('on', moving);
+    progress.style.setProperty('--p', String(moving ? t.p : 1));
     info.hidden = onNtp || t.note == null;
+    paintCurtain();
   };
 
   const setTitle = (t, title) => {
@@ -370,7 +512,7 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
   };
 
   const setLoading = (t, on) => {
-    clearTimeout(t.loadT);
+    clearTimeout(t.loadT); clearTimeout(t.doneT);
     if (on) { if (!t.loading) t.p = 0.08; t.loadT = setTimeout(() => setLoading(t, false), 25000); }   // (a download never fires `load`)
     t.loading = on;
     t.el.classList.toggle('busy', on);
@@ -379,7 +521,7 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
   setInterval(() => {
     for (const t of tabs) {
       if (t.loading) t.p += (0.92 - t.p) * 0.07;
-      if (t.view && t.url) { try { const d = t.view.contentDocument; if (d && d.readyState !== 'loading') setTitle(t, d.title); } catch { /* mid-navigation */ } }
+      if (t.view && t.url && !t.blank && !t.again) { try { const d = t.view.contentDocument; if (d && d.readyState !== 'loading') setTitle(t, d.title); } catch { /* mid-navigation */ } }
     }
     if (active && active.loading) progress.style.setProperty('--p', String(active.p));
   }, 250);
@@ -388,27 +530,24 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
   const load = async (t) => {
     t.lazy = false;
     const url = t.hist[t.hi].url;
-    t.url = url;
-    if (!url) { dropView(t); setLoading(t, false); setTitle(t, ''); t.tt.textContent = 'New tab'; setFav(t.fav, ''); paint(); saveSession(); return; }
+    t.url = url; t.again = ''; t.retried = '';
+    if (!url) { dropView(t); t.blank = false; setLoading(t, false); setTitle(t, ''); t.tt.textContent = 'New tab'; setFav(t.fav, ''); paint(); saveSession(); return; }
+    if (!t.view) t.blank = true;
     setFav(t.fav, url); setTitle(t, ''); setLoading(t, true); paint(); saveSession();
     let e;
-    try { e = await start(); } catch (err) {
-      // nothing to load with: back to the start page, which says why
-      t.hist.splice(t.hi, 1); t.hi = Math.max(0, t.hi - 1); if (!t.hist.length) t.hist = [{ url: '', y: 0 }];
-      showNotice(err.why); toast(WHY[err.why] || WHY.start);
-      return load(t);
-    }
+    try { e = await ready(); } catch { setLoading(t, false); return; }   // (a reason waiting cannot fix: the curtain says which)
     if (!tabs.includes(t) || t.hist[t.hi].url !== url) return;
     if (!t.view) {
       const f = el('iframe', 'view');
       f.title = 'Web page';
       f.setAttribute('allow', 'autoplay; fullscreen; clipboard-read; clipboard-write; encrypted-media; picture-in-picture; gamepad');
-      stage.append(f);
+      stage.insertBefore(f, curtain);
       t.view = f;
       t.frame = e.controller.createFrame(f, { plugins: [e.cache, new e.U.UrlWatcherPlugin((u) => onUrl(t, u)), new e.U.CatchEscapedLinksPlugin((u) => new URL('?go=' + encodeURIComponent(u.href), ROOT)), new e.ShellPlugin(t)] });
       f.addEventListener('load', () => onLoad(t));
     }
     t.pending = true; t.touched = false;
+    setLoading(t, true);
     t.frame.go(url);
     paint();
   };
@@ -458,7 +597,7 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
     }
     t.touched = false;
     if (t.url !== url) setTitle(t, '');
-    t.url = url; t.lost = 0;
+    t.url = url; t.lost = 0; t.retried = '';
     setFav(t.fav, url);
     remember(url, '');
     if (t === active) paint();
@@ -467,6 +606,8 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
   const onLoad = (t) => {
     if (!t.view) return;
     t.pending = false;
+    if (t.again) return;   // the page showing is our own "reconnecting": the real one is still to come
+    if (t.blank) { t.blank = false; paintCurtain(); }
     setLoading(t, false);
     const y = t.hist[t.hi] && t.hist[t.hi].y;
     if (y) { try { t.view.contentWindow.scrollTo(0, y); } catch { /* gone */ } }
@@ -494,7 +635,13 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
       };
       w.addEventListener('click', open, true);
       w.addEventListener('auxclick', open, true);
-      if (ctx.isTopLevel) w.addEventListener('beforeunload', () => { keepScroll(t); setLoading(t, true); });
+      if (!ctx.isTopLevel) return;
+      // the page has started to arrive: the curtain lifts as soon as there is something of it to see
+      if (t.blank) setTimeout(() => { t.blank = false; paintCurtain(); }, 120);
+      w.addEventListener('beforeunload', () => { keepScroll(t); setLoading(t, true); });
+      // Usable is what counts: a page is "loaded" a few seconds after it can be read, even if an ad or a
+      // tracker somewhere on it never finishes (which would otherwise leave the tab spinning for good).
+      w.addEventListener('DOMContentLoaded', () => { t.p = Math.max(t.p, 0.8); clearTimeout(t.doneT); t.doneT = setTimeout(() => { if (t.loading) setLoading(t, false); }, 6000); });
     } catch { /* a window we may not touch: it just has no shortcuts */ }
   };
 
@@ -507,7 +654,9 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
     setTimeout(() => { if (t.view) { t.pending = true; t.frame.go(e.data.url || t.url); } }, 300);
   });
 
-  // ---- toolbar ----
+  // ============================================================================================
+  // Toolbar
+  // ============================================================================================
   backB.addEventListener('click', () => travel(active, -1));
   fwdB.addEventListener('click', () => travel(active, 1));
   reloadB.addEventListener('click', () => {
@@ -552,9 +701,9 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
   const picked = () => (sg.at >= 0 && sg.rows[sg.at] ? sg.rows[sg.at].go : '');
   function closeSuggest() { suggestEl.hidden = true; sg.rows = []; sg.at = -1; sg.n++; clearTimeout(sg.timer); }
   const remote = async (q, n) => {
-    if (!E) return [];
+    if (!E || conn.state !== 'ok') return [];
     try {
-      const res = await E.transport.request(new URL(engine().suggest.replace('%s', encodeURIComponent(q))), 'GET', null, [['accept', 'application/json, */*'], ['user-agent', navigator.userAgent]], undefined);
+      const res = await within(E.transport.request(new URL(engine().suggest.replace('%s', encodeURIComponent(q))), 'GET', null, [['accept', 'application/json, */*'], ['user-agent', navigator.userAgent]], undefined), 4000, 'slow');
       if (n !== sg.n || res.status !== 200) return [];
       const data = JSON.parse(await new Response(res.body).text());
       return Array.isArray(data[1]) ? data[1].filter((s) => typeof s === 'string').slice(0, 6) : [];
@@ -611,7 +760,9 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
   }
   addEventListener('resize', () => { if (!suggestEl.hidden) drawSuggest(); });
 
-  // ---- start page ----
+  // ============================================================================================
+  // Start page
+  // ============================================================================================
   function drawShortcuts() {
     $('#shortcuts').replaceChildren(...shortcuts.map((s) => {
       const a = el('a', 'sc'); a.href = s.url;
@@ -642,14 +793,16 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
   }
   $('#clear-recent').addEventListener('click', () => { history = []; store.set('history', history); drawRecent(); });
 
-  // ---- menu ----
+  // ============================================================================================
+  // Menu
+  // ============================================================================================
   const drawEngines = () => $('#engines').replaceChildren(...Object.entries(ENGINES).map(([k, e]) => {
     const b = el('button', '', e.name); b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(k === engineKey));
     b.addEventListener('click', () => { engineKey = k; googleSaidNo = 0; store.set('engine', k); drawEngines(); paint(); closeMenu(); toast('Searching with ' + e.name); });
     return b;
   }));
   function closeMenu() { if (menu.hidden) return; menu.hidden = true; menuB.setAttribute('aria-expanded', 'false'); }
-  menuB.addEventListener('click', () => { menu.hidden = !menu.hidden; menuB.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) $('button', menu).focus(); });
+  menuB.addEventListener('click', () => { menu.hidden = !menu.hidden; menuB.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) $('button', menu).focus({ focusVisible: false }); });
   addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && !menuB.contains(e.target)) closeMenu(); });
   menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMenu(); menuB.focus(); } });
   // it also closes when Escape is pressed anywhere, or when focus moves on to something else
@@ -659,7 +812,8 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
     const act = e.target.closest('[data-act]');
     if (!act) return;
     closeMenu();
-    if (act.dataset.act === 'fullscreen') {
+    if (act.dataset.act === 'newtab') newTab();
+    else if (act.dataset.act === 'fullscreen') {
       if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => toast('Full screen isn’t available here'));
     } else if (act.dataset.act === 'clear') {
       history = []; store.set('history', history);
@@ -692,19 +846,20 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
   }
   addEventListener('keydown', onKey, true);
 
-  if (LOCAL) window.__web = { get E() { return E; }, get tabs() { return tabs; }, start };   // for the console, on a dev machine only
+  // for the console and the test tools, on a dev machine only
+  if (LOCAL) window.__web = { get E() { return E; }, get tabs() { return tabs; }, get conn() { return conn; }, get relay() { return relay; }, set relay(u) { relay = u; }, ready, check };
 
   // ---- go ----
   drawEngines(); drawShortcuts(); drawRecent();
   const was = store.get('session', null), goto = qs.get('go');
   if (was && Array.isArray(was.urls) && was.urls.some(Boolean)) {
-    was.urls.slice(0, 20).forEach((u) => newTab(typeof u === 'string' && /^https?:/.test(u) ? u : '', { on: false, lazy: true }));
+    was.urls.slice(0, 20).forEach((u) => newTab(typeof u === 'string' && /^https?:/.test(u) ? u : '', { on: false, lazy: true, quiet: true }));
     if (!goto) activate(tabs[Math.min(Math.max(0, was.on | 0), tabs.length - 1)]);
   }
   if (goto) {
     window.history.replaceState(null, '', location.pathname);
-    newTab(resolve(goto));
+    newTab(resolve(goto), { quiet: !tabs.length });
   }
-  if (!tabs.length) newTab();
-  warm();
+  if (!tabs.length) newTab('', { quiet: true });
+  ready().catch(() => {});
 })();
