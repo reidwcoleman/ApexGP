@@ -943,7 +943,7 @@ export class Game implements MissionAPI {
       if (i.hit('KeyH')) this.audio.burst('horn', 1, 0);
       if (i.hit('KeyQ')) {
         this.radioOn = !this.radioOn;
-        this.hud.toast(this.radioOn ? '📻 Coral 88.3 · synth-pop all night' : 'Radio off', 2);
+        this.hud.toast(this.radioOn ? 'Coral 88.3 · synth-pop all night' : 'Radio off', 2);
       }
       if (i.hit('KeyG') && v.type === 'police') v.siren = !v.siren;
       if (i.hit('KeyF') && v.speed < 4) {
