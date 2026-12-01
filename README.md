@@ -1383,19 +1383,36 @@ editor (`src/tracksmith`). Original name, car, tracks and art.
 ## Far Afield
 
 `farafield.html`, `src/farafield/`. An original where-in-the-world game: you stand inside a real 360°
-street-level photo, look around (drag, wheel/pinch zoom, arrow keys), drop a pin on the map and score up to
-5,000 by distance (`5000·e^(−km/scale)`, scale 1,490 km for World, smaller for each region). Five rounds a
-trip; World, the regions that have at least 12 places (Europe, Asia and the Americas in the current pool;
-Africa and Oceania appear once they do), and a Daily Trip seeded by the date so everyone gets the same five. Optional round
-timer; best scores and the last 60 places seen live in `localStorage` (`farafield.v1`).
+street-level photo, look around (drag, A/D, wheel/pinch zoom), walk up the road (arrows on the road, W/S),
+then drop a pin. Modes:
 
-- `pano.ts`: the viewer (one inside-out sphere, three.js), preloads the next round's photo.
+- **Classic**: five rounds, up to 5,000 each (`5000·e^(−km/scale)`, scale 1,490 km for World, smaller per
+  region). World, the regions with at least 12 places, and the **Daily Trip** (seeded by the date, the same
+  five for everyone). "On fire" counts rounds of 4,000+ in a row.
+- **Duel**: a ladder of five rivals (`RIVALS` in geo.ts, Pip → The Atlas), 6,000 health each; the closer
+  guess deals the points difference as damage, ×1 for four rounds then +½ a round. A rival "guesses" after
+  their think time (their pin is the real spot plus a log-normal miss around their median, or a near-nail),
+  and then you have 15 s.
+- **Country Streak**: name the country (the pin picks the country under it; `countries.ts` reads
+  `public/farafield/countries.json`, Natural Earth 1:50m packed to 0.1° steps, ~70 KB gzipped, loaded only
+  in this mode). One miss ends it.
+
+Every point is XP (`levelOf`: level n needs 2,500·n(n+1)/2); every country you're dropped in stamps the
+passport (gold for 4,500+). Save: `localStorage` `farafield.v1`. `?spot=<id>` starts a Classic trip there.
+
+- `pano.ts`: the viewer (one inside-out sphere), a 1280 px copy first and the 3840 px one when it arrives,
+  road arrows (three.js chevrons, raycast picks), a cross-fade per step, and a compass: each walk step's
+  heading is the direction of travel, which is where the middle of its photo faces.
 - `map.ts`: a self-made canvas slippy map on OpenStreetMap's standard tiles (no key), wraps sideways,
-  draws pins, answer flags and the guess lines.
-- Photos: Wikimedia Commons' Mapillary imports (CC BY-SA, credited on each result card), hotlinked as
-  3840 px thumbs from `thumb.wikimedia.org` (CORS open). The pool is `public/farafield/locations.json`,
-  made by `node tools/farafield/curate.mjs` (random samples, one per sequence, a per-country cap; geo
-  searches get throttled from here, so it samples instead), `python3 tools/farafield/review.py <cache> <out>`
-  (contact sheets to find indoor/black/blurred ones, listed by pageid in `tools/farafield/reject.json`) and
-  `node tools/farafield/build.mjs`. The picker art (`public/loading/farafield_hero.webp`) is a crop of
+  draws pins (yours, the rival's), answer flags, guess lines and country tints.
+- Photos: Wikimedia Commons' Mapillary imports (CC BY-SA, credited on each result card), hotlinked from
+  `thumb.wikimedia.org` / `upload.wikimedia.org` (CORS open; a thumb URL is the md5 of the file name).
+  The pool is `public/farafield/locations.json`, made by `node tools/farafield/curate.mjs [samples]` (random
+  samples, one per sequence, a per-country cap; a rerun grows the pool and marks the new ones),
+  `python3 tools/farafield/review.py <cache> <out>` (contact sheets of the new ones; bad ones go by pageid
+  in `tools/farafield/reject.json`), `node tools/farafield/neighbors.mjs` (the walk around each place:
+  the frames before and after it in its sequence, ~12 m apart, into `public/farafield/walk/<id>.json`)
+  and `node tools/farafield/build.mjs`. Commons rate-limits this IP hard (429s, "search is too busy"),
+  so the tools use curl, one paced request at a time. The picker art (`public/loading/farafield_hero.webp`)
+  is a crop of
   [Mapillary 1329008349193094](https://commons.wikimedia.org/wiki/File:Mapillary_(Hol_Ger)_2024-07-24_14H14M44S000_(1329008349193094_at_182goKXEmPe4JWMLrcIVQN)_taken_with_Arashi_Vision_insta360_x4.jpg) by Hol Ger, CC BY-SA 4.0.

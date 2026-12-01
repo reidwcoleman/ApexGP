@@ -6,7 +6,9 @@ const tileUrl = (z: number, x: number, y: number) => `https://tile.openstreetmap
 const TILE_PX = 256; // source image size
 
 export interface LatLng { lat: number; lng: number }
-export interface Pair { guess?: LatLng; answer: LatLng; label?: string }
+export interface Pair { guess?: LatLng; answer: LatLng; label?: string; rival?: LatLng }
+/** A country outline to tint: rings of [lng, lat]. */
+export interface Shade { rings: number[][][]; fill: string; stroke: string }
 
 const clampLat = (l: number) => Math.max(-85, Math.min(85, l));
 // world pixel at zoom 0 (0..256)
@@ -79,7 +81,7 @@ export class WorldMap {
   /** The zoom at which the world just fills the height. */
   private fillZoom() { return Math.max(0, Math.log2(Math.max(1, this.h) / TILE)); }
   /** A little further out is allowed, so pins spread right round the world still fit side by side. */
-  private minZoom() { return Math.max(0, this.fillZoom() - 0.7); }
+  private minZoom() { return Math.max(0, this.fillZoom() - (this.interactive ? 0 : 0.7)); }
 
   private clampView() {
     this.z = Math.max(this.minZoom(), Math.min(18, this.z));
@@ -190,7 +192,12 @@ export class WorldMap {
     this.dirty = true;
   }
   reveal(pairs: Pair[]) { this.pairs = pairs; this.revealT = performance.now(); this.dirty = true; }
-  clear() { this.pin = null; this.pairs = []; this.dirty = true; }
+  clear() { this.pin = null; this.pairs = []; this.shades = []; this.dirty = true; }
+  shades: Shade[] = [];
+  shade(list: Shade[]) { this.shades = list; this.dirty = true; }
+  /** colour of the player's own pin */
+  pinColor = '#e2553a';
+  rivalColor = '#7b4bd6';
   invalidate() { this.dirty = true; }
 
   private tile(z: number, x: number, y: number) {
@@ -259,6 +266,7 @@ export class WorldMap {
         }
       }
 
+    for (const sh of this.shades) this.drawShade(sh);
     // reveal lines + markers
     const rt = Math.min(1, (now - this.revealT) / 900);
     const ease = 1 - (1 - rt) ** 3;
@@ -278,7 +286,18 @@ export class WorldMap {
         ctx.lineCap = 'round';
         ctx.beginPath(); ctx.moveTo(G.x, G.y); ctx.lineTo(ex, ey); ctx.stroke();
         ctx.restore();
-        this.drawPin(G.x, G.y, '#e2553a', 1);
+        this.drawPin(G.x, G.y, this.pinColor, 1);
+      }
+      if (pr.rival) {
+        const g = project(pr.rival);
+        const aw = this.cx + (A.x - this.w / 2) / this.scale;
+        const G = this.toScreen(g.x, g.y, aw);
+        const ex = G.x + (A.x - G.x) * ease, ey = G.y + (A.y - G.y) * ease;
+        ctx.save();
+        ctx.lineWidth = 3; ctx.globalAlpha = 0.85; ctx.strokeStyle = this.rivalColor; ctx.setLineDash([2, 7]); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(G.x, G.y); ctx.lineTo(ex, ey); ctx.stroke();
+        ctx.restore();
+        this.drawPin(G.x, G.y, this.rivalColor, 1);
       }
       if (rt > 0.6 || !pr.guess) this.drawFlag(A.x, A.y, pr.label, Math.min(1, (rt - 0.6) / 0.4 || 1));
     }
@@ -286,8 +305,29 @@ export class WorldMap {
       const p = project(this.pin);
       const P = this.toScreen(p.x, p.y);
       const t = Math.min(1, (now - this.dropT) / 280);
-      this.drawPin(P.x, P.y - (1 - t) * 18, '#e2553a', t);
+      this.drawPin(P.x, P.y - (1 - t) * 18, this.pinColor, t);
     }
+  }
+
+  private drawShade(sh: Shade) {
+    const { ctx } = this;
+    ctx.save();
+    ctx.beginPath();
+    for (const ring of sh.rings) {
+      let prev: number | null = null;
+      ring.forEach(([lng, lat], i) => {
+        const p = project({ lat, lng });
+        // keep each ring on one copy of the world: unwrap from the vertex before
+        const near = prev ?? this.cx;
+        const P = this.toScreen(p.x, p.y, near);
+        prev = this.cx + (P.x - this.w / 2) / this.scale;
+        if (i === 0) ctx.moveTo(P.x, P.y); else ctx.lineTo(P.x, P.y);
+      });
+      ctx.closePath();
+    }
+    ctx.fillStyle = sh.fill; ctx.fill('evenodd');
+    ctx.lineWidth = 2; ctx.strokeStyle = sh.stroke; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.restore();
   }
 
   private drawPin(x: number, y: number, col: string, a: number) {

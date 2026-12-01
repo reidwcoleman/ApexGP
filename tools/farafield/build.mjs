@@ -2,6 +2,8 @@
 // review.py sheets) -> public/farafield/locations.json, with regions and readable country names.
 //   node tools/farafield/build.mjs
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import { feature } from 'topojson-client';
 
 const dir = new URL('./', import.meta.url);
 const cands = JSON.parse(fs.readFileSync(new URL('candidates.json', dir), 'utf8'));
@@ -31,6 +33,9 @@ function region(c, lng) {
   return 'europe';
 }
 
+function hasWalk(id) {
+  try { return JSON.parse(fs.readFileSync(new URL(`../../public/farafield/walk/${id}.json`, dir), 'utf8')).steps.length > 1; } catch { return false; }
+}
 const out = cands
   .filter((c) => !reject.has(c.pageid))
   .map((c) => ({
@@ -43,10 +48,42 @@ const out = cands
     license: c.license,
     country: NAMES[c.country] ?? c.country,
     region: region(c.country, c.lng),
+    cc: c.country,
     ...(c.place ? { place: c.place } : {}),
+    // has a walk (public/farafield/walk/<id>.json from neighbors.mjs with more than one step)
+    ...(hasWalk(c.pageid) ? { w: 1 } : {}),
   }));
 fs.mkdirSync(new URL('../../public/farafield/', dir), { recursive: true });
 fs.writeFileSync(new URL('../../public/farafield/locations.json', dir), JSON.stringify(out));
 const by = {};
 for (const o of out) by[o.region] = (by[o.region] ?? 0) + 1;
 console.log('locations', out.length, 'rejected', reject.size, by, 'countries', new Set(out.map((o) => o.country)).size);
+
+// Country outlines for Country Streak (loaded only in that mode): Natural Earth 1:50m via
+// world-atlas, coordinates rounded to 0.1° (~10 km) with repeats dropped. Each: display name, the atlas name
+// the places use (cc), and rings packed as [dx, dy, dx, dy…] in tenths of a degree (see countries.ts).
+const world = createRequire(import.meta.url)('world-atlas/countries-50m.json');
+const shapes = [];
+for (const f of feature(world, world.objects.countries).features) {
+  if (!f.geometry || f.properties.name === 'Antarctica') continue;
+  const polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
+  const rings = [];
+  for (const poly of polys)
+    for (const ring of poly) {
+      const out = [];
+      for (const [x, y] of ring) {
+        const q = [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+        const l = out[out.length - 1];
+        if (!l || l[0] !== q[0] || l[1] !== q[1]) out.push(q);
+      }
+      if (out.length < 3) continue;
+      // packed: whole tenths of a degree, each point as the step from the one before
+      const flat = [];
+      let px = 0, py = 0;
+      for (const [x, y] of out) { const ix = Math.round(x * 10), iy = Math.round(y * 10); flat.push(ix - px, iy - py); px = ix; py = iy; }
+      rings.push(flat);
+    }
+  if (rings.length) shapes.push({ name: NAMES[f.properties.name] ?? f.properties.name, cc: f.properties.name, rings });
+}
+fs.writeFileSync(new URL('../../public/farafield/countries.json', dir), JSON.stringify(shapes));
+console.log('country shapes', shapes.length, Math.round(fs.statSync(new URL('../../public/farafield/countries.json', dir)).size / 1024) + ' KB');

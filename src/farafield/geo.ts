@@ -11,10 +11,12 @@ export interface Spot {
   country: string;
   region: RegionId;
   place?: string; // the Commons "Panoramics in <place>" category, when there is one
+  cc: string; // the country's name in the outline data (countries.ts)
+  w?: 1; // has a walk file (walk/<id>.json)
 }
 
 export type RegionId = 'europe' | 'asia' | 'americas' | 'africa' | 'oceania';
-export type ModeId = 'world' | RegionId | 'daily';
+export type ModeId = 'world' | RegionId | 'daily' | 'duel' | 'streak';
 
 export const REGIONS: Record<RegionId, { name: string; blurb: string; scaleKm: number; box: [number, number, number, number] }> = {
   europe: { name: 'Europe', blurb: 'Cobbles, roundabouts and church spires', scaleKm: 420, box: [35, -11, 66, 40] },
@@ -87,3 +89,40 @@ export function pickRounds(pool: Spot[], n: number, rand: () => number, avoid: S
   }
   return out.slice(0, n);
 }
+
+// ---------------------------------------------------------------- duels
+
+export interface Rival { id: string; name: string; blurb: string; color: string; medianKm: number; nailChance: number; thinkSecs: [number, number] }
+/** The ladder: each one guesses from the real spot plus an error drawn around their median miss. */
+export const RIVALS: Rival[] = [
+  { id: 'pip', name: 'Pip', blurb: 'Has a backpack. Not sure which way is up on a map', color: '#3aa76d', medianKm: 2600, nailChance: 0.04, thinkSecs: [40, 70] },
+  { id: 'marta', name: 'Marta', blurb: 'Gap year, nine countries, strong opinions about bollards', color: '#2f7fe0', medianKm: 1300, nailChance: 0.1, thinkSecs: [30, 60] },
+  { id: 'kofi', name: 'Kofi', blurb: 'Reads road lines like other people read books', color: '#e08a2f', medianKm: 650, nailChance: 0.18, thinkSecs: [25, 50] },
+  { id: 'yuki', name: 'Yuki', blurb: 'Knows every country by its utility poles', color: '#d6456a', medianKm: 320, nailChance: 0.28, thinkSecs: [18, 40] },
+  { id: 'atlas', name: 'The Atlas', blurb: 'Has been everywhere. Twice. Guesses fast', color: '#7b4bd6', medianKm: 140, nailChance: 0.4, thinkSecs: [12, 28] },
+];
+export const DUEL_HP = 6000;
+/** damage multiplier for round n (0-based): ×1 for four rounds, then the stakes climb by ½ a round */
+export const duelMult = (n: number) => 1 + Math.max(0, n - 3) * 0.5;
+
+/** Where a rival puts their pin for a spot. */
+export function rivalGuess(r: Rival, lat: number, lng: number, rand = Math.random): { lat: number; lng: number } {
+  const g = () => { let u = 0, v = 0; while (u === 0) u = rand(); while (v === 0) v = rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+  const km = rand() < r.nailChance ? 5 + rand() * 60 : r.medianKm * Math.exp(g() * 0.8);
+  const brg = rand() * Math.PI * 2, d = Math.min(km, 15000) / 6371;
+  const p1 = (lat * Math.PI) / 180, l1 = (lng * Math.PI) / 180;
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(brg));
+  const l2 = l1 + Math.atan2(Math.sin(brg) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+  return { lat: (p2 * 180) / Math.PI, lng: ((((l2 * 180) / Math.PI + 540) % 360) - 180) };
+}
+
+// ---------------------------------------------------------------- explorer level
+
+/** XP is every point ever scored. Level n needs 2500·n·(n+1)/2 in total. */
+export function levelOf(xp: number) {
+  let n = 1;
+  while (xp >= 2500 * n * (n + 1) / 2) n++;
+  const lo = 2500 * (n - 1) * n / 2, hi = 2500 * n * (n + 1) / 2;
+  return { level: n, into: xp - lo, need: hi - lo, title: TITLES[Math.min(TITLES.length - 1, Math.floor((n - 1) / 3))] };
+}
+const TITLES = ['Day Tripper', 'Backpacker', 'Wanderer', 'Road Reader', 'Pathfinder', 'Navigator', 'Globetrotter', 'Cartographer', 'Living Atlas'];

@@ -1,35 +1,62 @@
 // Far Afield: the 360° viewer. One inside-out sphere wearing the equirectangular photo; drag to
-// look, wheel or pinch to zoom. Loads one image at a time and can warm the next round's.
+// look, wheel or pinch to zoom. A photo arrives as a quick 1280 px copy and sharpens to 3840 px.
+// Arrows on the road walk the player along the photo's sequence, with a short cross-fade.
+//
+// Angles: `yaw` is the camera's own angle; the middle of the photo sits at yaw -90°, so the
+// "photo yaw" (0 = the middle of the photo) is yaw + 90. Each photo also has a heading (the compass
+// direction its middle faces, the direction of travel), so the view's compass heading is
+// heading + photo yaw.
 import * as THREE from 'three';
+
+export const lowRes = (url: string) => url.replace('/3840px-', '/1280px-');
+export interface Arrow { bearing: number; go: () => void }
 
 export class Pano {
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private cam = new THREE.PerspectiveCamera(78, 1, 0.1, 100);
   private mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  private fadeMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false });
   private sphere: THREE.Mesh;
+  private fadeSphere: THREE.Mesh;
   private yaw = 0;
   private pitch = 0;
   private fov = 78;
+  private fovKick = 0;
   private vYaw = 0;
   private vPitch = 0;
+  private turnTo: number | null = null;
   private dragging = false;
   private autoSpin = 0; // deg/s, for the title screen
   private last = performance.now();
   private loader = new THREE.ImageLoader();
   private cache = new Map<string, Promise<HTMLImageElement>>();
   private current?: THREE.Texture;
+  private showId = 0;
+  private fadeT = 1;
+  /** compass direction the middle of the current photo faces; null when unknown */
+  heading: number | null = null;
+  private arrowGroup = new THREE.Group();
+  private arrows: { mesh: THREE.Object3D; hit: THREE.Mesh; arrow: Arrow; photoYaw: number }[] = [];
+  private hover: THREE.Mesh | null = null;
+  private ray = new THREE.Raycaster();
   enabled = true;
   onFirstLook?: () => void;
+  /** every frame, with the view's compass heading (or null) */
+  onView?: (heading: number | null) => void;
 
   constructor(private canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     const geo = new THREE.SphereGeometry(50, 96, 64);
     geo.scale(-1, 1, 1);
     this.sphere = new THREE.Mesh(geo, this.mat);
-    this.scene.add(this.sphere);
+    this.fadeSphere = new THREE.Mesh(geo, this.fadeMat);
+    this.fadeSphere.scale.setScalar(0.98);
+    this.fadeSphere.renderOrder = 1;
+    this.scene.add(this.sphere, this.fadeSphere, this.arrowGroup);
+    this.arrowGroup.renderOrder = 2;
     this.loader.setCrossOrigin('anonymous');
     this.bindInput();
     addEventListener('resize', () => this.resize());
@@ -50,60 +77,157 @@ export class Pano {
       p = new Promise<HTMLImageElement>((res, rej) => this.loader.load(url, res, undefined, rej));
       p.catch(() => this.cache.delete(url));
       this.cache.set(url, p);
-      if (this.cache.size > 8) this.cache.delete(this.cache.keys().next().value!);
+      if (this.cache.size > 24) this.cache.delete(this.cache.keys().next().value!);
     }
     return p;
   }
+  /** warm both sizes of a photo */
+  warm(url: string) { this.load(lowRes(url)).catch(() => {}); this.load(url).catch(() => {}); }
 
-  async show(url: string, opts: { yaw?: number; spin?: number } = {}) {
-    const img = await this.load(url);
+  private texture(img: HTMLImageElement) {
     const tex = new THREE.Texture(img);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.generateMipmaps = true;
     tex.needsUpdate = true;
+    return tex;
+  }
+  private put(tex: THREE.Texture, fade: boolean) {
+    if (fade && this.current) {
+      // the old photo stays on top and fades out
+      this.fadeMat.map?.dispose();
+      this.fadeMat.map = this.current;
+      this.fadeMat.needsUpdate = true;
+      this.fadeT = 0;
+    } else this.current?.dispose();
     this.mat.map = tex;
     this.mat.needsUpdate = true;
-    this.current?.dispose();
     this.current = tex;
-    this.yaw = opts.yaw ?? Math.random() * 360;
-    this.pitch = 0;
-    this.fov = 78;
+  }
+
+  /**
+   * Show a photo. Resolves once something is on screen (the quick copy, or the full one if it is
+   * already cached); the full-size copy replaces it when it arrives. `walk` keeps the compass
+   * direction the player was facing and cross-fades.
+   */
+  async show(url: string, opts: { yaw?: number; spin?: number; heading?: number | null; walk?: boolean } = {}) {
+    const id = ++this.showId;
+    const worldView = this.viewHeading();
+    const full = this.load(url);
+    const quick = this.load(lowRes(url)).catch(() => null);
+    const first = await Promise.race([full.then((img) => ({ img, full: true })), quick.then((img) => (img ? { img, full: false } : full.then((f) => ({ img: f, full: true }))))]);
+    if (id !== this.showId) return;
+    this.put(this.texture(first.img), !!opts.walk);
+    this.heading = opts.heading ?? null;
+    if (opts.walk && worldView !== null && this.heading !== null) this.yaw = worldView - this.heading - 90;
+    else if (!opts.walk) {
+      this.yaw = opts.yaw ?? Math.random() * 360;
+      this.pitch = 0;
+      this.fov = 78;
+    }
     this.vYaw = this.vPitch = 0;
+    this.turnTo = null;
     this.autoSpin = opts.spin ?? 0;
+    if (!first.full) full.then((img) => { if (id === this.showId) this.put(this.texture(img), false); }).catch(() => {});
   }
 
   setSpin(degPerSec: number) { this.autoSpin = degPerSec; }
-
   zoomBy(f: number) { this.fov = Math.min(100, Math.max(22, this.fov * f)); }
+  /** a quick push forward, for a step */
+  kick() { this.fovKick = -14; }
+
+  /** the compass heading the camera faces, if this photo has a heading */
+  viewHeading(): number | null {
+    if (this.heading === null) return null;
+    return (((this.heading + this.yaw + 90) % 360) + 360) % 360;
+  }
+  /** turn (animated) to face a compass heading */
+  face(bearing: number) {
+    if (this.heading === null) return;
+    let target = bearing - this.heading - 90;
+    target = this.yaw + ((((target - this.yaw) % 360) + 540) % 360) - 180;
+    this.turnTo = target;
+  }
+
+  // ---------------------------------------------------------------- arrows
+
+  setArrows(list: Arrow[]) {
+    for (const a of this.arrows) this.arrowGroup.remove(a.mesh);
+    this.arrows = [];
+    this.hover = null;
+    this.canvas.classList.remove('walk');
+    if (this.heading === null) return;
+    for (const arrow of list) {
+      const photoYaw = arrow.bearing - this.heading;
+      const mesh = makeArrow();
+      const y = ((photoYaw - 90) * Math.PI) / 180;
+      const dir = new THREE.Vector3(Math.sin(y), 0, -Math.cos(y));
+      mesh.position.copy(dir.multiplyScalar(3.2)).setY(-1.6);
+      mesh.rotation.y = -y;
+      this.arrowGroup.add(mesh);
+      this.arrows.push({ mesh, hit: mesh.userData.hit, arrow, photoYaw });
+    }
+  }
+  /** the arrow closest to where the camera looks (W / up arrow) */
+  stepForward(back = false) {
+    if (!this.arrows.length) return false;
+    const view = this.yaw + 90 + (back ? 180 : 0);
+    let best = this.arrows[0], bd = 999;
+    for (const a of this.arrows) {
+      const d = Math.abs(((((a.photoYaw - view) % 360) + 540) % 360) - 180);
+      if (d < bd) { bd = d; best = a; }
+    }
+    if (bd > 100) return false;
+    best.arrow.go();
+    return true;
+  }
+  private pick(clientX: number, clientY: number) {
+    if (!this.arrows.length) return null;
+    const r = this.canvas.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), this.cam);
+    const hit = this.ray.intersectObjects(this.arrows.map((a) => a.hit), false)[0];
+    return hit ? this.arrows.find((a) => a.hit === hit.object) ?? null : null;
+  }
+
+  // ---------------------------------------------------------------- input
 
   private bindInput() {
     const c = this.canvas;
     const pts = new Map<number, { x: number; y: number }>();
-    let pinch0 = 0, fov0 = 78, moved = false;
+    let pinch0 = 0, fov0 = 78, moved = 0;
     c.addEventListener('pointerdown', (e) => {
       if (!this.enabled) return;
       c.setPointerCapture(e.pointerId);
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      this.dragging = true; moved = false;
+      this.dragging = true; moved = 0;
       this.vYaw = this.vPitch = 0;
+      this.turnTo = null;
       if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = Math.hypot(a.x - b.x, a.y - b.y); fov0 = this.fov; }
-      c.classList.add('grab');
     });
     c.addEventListener('pointermove', (e) => {
       const p = pts.get(e.pointerId);
-      if (!p || !this.enabled) return;
+      if (!p) {
+        if (this.enabled && e.pointerType === 'mouse') {
+          const a = this.pick(e.clientX, e.clientY);
+          const m = a ? (a.mesh.userData.face as THREE.Mesh) : null;
+          if (m !== this.hover) { this.hover = m; c.classList.toggle('walk', !!m); }
+        }
+        return;
+      }
+      if (!this.enabled) return;
       if (pts.size === 2) {
         p.x = e.clientX; p.y = e.clientY;
         const [a, b] = [...pts.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
         if (pinch0 > 0) this.fov = Math.min(100, Math.max(22, fov0 * (pinch0 / d)));
+        moved += 10;
         return;
       }
       const dx = e.clientX - p.x, dy = e.clientY - p.y;
       p.x = e.clientX; p.y = e.clientY;
-      if (Math.abs(dx) + Math.abs(dy) > 1) { moved = true; if (!this.onFirstLookDone) { this.onFirstLookDone = true; this.onFirstLook?.(); } }
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (moved > 3) { c.classList.add('grab'); if (!this.onFirstLookDone) { this.onFirstLookDone = true; this.onFirstLook?.(); } }
       const k = this.fov / innerHeight; // degrees per pixel, roughly
       this.yaw -= dx * k * 1.05;
       this.pitch = Math.max(this.minPitch(), Math.min(80, this.pitch + dy * k * 1.05));
@@ -112,24 +236,29 @@ export class Pano {
       this.autoSpin = 0;
     });
     const up = (e: PointerEvent) => {
+      const had = pts.has(e.pointerId);
       pts.delete(e.pointerId);
-      if (pts.size === 0) { this.dragging = false; c.classList.remove('grab'); if (!moved) this.vYaw = this.vPitch = 0; }
+      if (pts.size === 0) { this.dragging = false; c.classList.remove('grab'); if (moved <= 3) this.vYaw = this.vPitch = 0; }
       pinch0 = 0;
+      // a tap (not a drag) on an arrow walks
+      if (had && moved <= 6 && this.enabled && e.type === 'pointerup') this.pick(e.clientX, e.clientY)?.arrow.go();
     };
     c.addEventListener('pointerup', up);
     c.addEventListener('pointercancel', up);
     c.addEventListener('wheel', (e) => { if (!this.enabled) return; e.preventDefault(); this.zoomBy(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
     addEventListener('keydown', (e) => {
       if (!this.enabled || (e.target as HTMLElement)?.tagName === 'INPUT') return;
-      if (e.key === 'ArrowLeft' || e.key === 'a') this.vYaw = 90;
-      else if (e.key === 'ArrowRight' || e.key === 'd') this.vYaw = -90;
-      else if (e.key === 'ArrowUp' || e.key === 'w') this.vPitch = 60;
-      else if (e.key === 'ArrowDown' || e.key === 's') this.vPitch = -60;
-      else if (e.key === '=' || e.key === '+') this.zoomBy(0.85);
-      else if (e.key === '-') this.zoomBy(1.18);
+      const k = e.key;
+      if (k === 'ArrowLeft' || k === 'a' || k === 'A') this.vYaw = -110;
+      else if (k === 'ArrowRight' || k === 'd' || k === 'D') this.vYaw = 110;
+      else if (k === 'ArrowUp' || k === 'w' || k === 'W') this.stepForward();
+      else if (k === 'ArrowDown' || k === 's' || k === 'S') this.stepForward(true);
+      else if (k === '=' || k === '+') this.zoomBy(0.85);
+      else if (k === '-') this.zoomBy(1.18);
       else return;
-      // keys turn the view, not the page
       this.autoSpin = 0;
+      this.turnTo = null;
+      e.preventDefault();
     });
   }
   private onFirstLookDone = false;
@@ -144,15 +273,55 @@ export class Pano {
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     if (!this.dragging) {
+      if (this.turnTo !== null) {
+        const d = this.turnTo - this.yaw;
+        this.yaw += d * Math.min(1, dt * 7);
+        if (Math.abs(d) < 0.2) this.turnTo = null;
+      }
       this.yaw += (this.vYaw + this.autoSpin) * dt;
       this.pitch = Math.max(this.minPitch(), Math.min(80, this.pitch + this.vPitch * dt));
       const damp = Math.exp(-dt * 4.5);
       this.vYaw *= damp; this.vPitch *= damp;
     }
-    if (Math.abs(this.cam.fov - this.fov) > 0.01) { this.cam.fov += (this.fov - this.cam.fov) * Math.min(1, dt * 14); this.cam.updateProjectionMatrix(); }
+    this.fovKick += (0 - this.fovKick) * Math.min(1, dt * 5);
+    const fov = this.fov + this.fovKick;
+    if (Math.abs(this.cam.fov - fov) > 0.01) { this.cam.fov += (fov - this.cam.fov) * Math.min(1, dt * 14); this.cam.updateProjectionMatrix(); }
+    if (this.fadeT < 1) {
+      this.fadeT = Math.min(1, this.fadeT + dt / 0.35);
+      this.fadeMat.opacity = 1 - this.fadeT;
+      this.fadeSphere.visible = this.fadeT < 1;
+    } else this.fadeSphere.visible = false;
+    // arrows: a gentle bob, the hovered one lit
+    const bob = Math.sin(now / 380) * 0.05;
+    for (const a of this.arrows) {
+      a.mesh.position.y = -1.6 + bob;
+      const face = a.mesh.userData.face as THREE.Mesh;
+      (face.material as THREE.MeshBasicMaterial).color.setHex(face === this.hover ? 0xf4c542 : 0xffffff);
+    }
+    this.arrowGroup.visible = this.enabled && this.fadeT >= 1;
     const r = Math.PI / 180;
     const y = this.yaw * r, p = this.pitch * r;
     this.cam.lookAt(Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p));
     this.renderer.render(this.scene, this.cam);
+    this.onView?.(this.viewHeading());
   }
+}
+
+/** A chevron lying on the road, pointing away from the camera, with a dark rim and a big hit area. */
+function makeArrow() {
+  const s = new THREE.Shape();
+  s.moveTo(0, 0.55); s.lineTo(0.5, -0.05); s.lineTo(0.28, -0.05); s.lineTo(0, 0.28); s.lineTo(-0.28, -0.05); s.lineTo(-0.5, -0.05); s.closePath();
+  const g = new THREE.ShapeGeometry(s);
+  g.rotateX(-Math.PI / 2); // lie flat, tip towards -z (away)
+  const rim = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x17352b, transparent: true, opacity: 0.55, depthTest: false }));
+  rim.scale.setScalar(1.25);
+  rim.position.z = 0.04;
+  const face = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthTest: false }));
+  face.position.y = 0.01;
+  const hit = new THREE.Mesh(new THREE.CircleGeometry(0.75, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ visible: false }));
+  const grp = new THREE.Group();
+  grp.add(rim, face, hit);
+  grp.userData = { face, hit };
+  rim.renderOrder = face.renderOrder = 3;
+  return grp;
 }

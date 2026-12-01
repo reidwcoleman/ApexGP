@@ -56,13 +56,19 @@ function countryAt(lng, lat) {
 // coordinates (a cheap database read), then a per-country cap so no one country floods the pool.
 const BAD = /interior|inside|innen|intérieur|interno|church|kirche|église|iglesia|chiesa|cathedral|kathedrale|museum|room|zimmer|cave|höhle|grotte|tunnel|wikimania|group photo|planet|stereographic|hotel|restaurant|kitchen|bedroom|bathroom|office|underwater|aerial|drone|dji|crypt|chapel|kapelle|shop|mall|library|theatre|theater|stadium|arena|concert|altar|nave|aquarium|kofun/i;
 const SAMPLES = Number(process.argv[2] ?? 24);
-const seqSeen = new Set();
+// a rerun grows the pool: what is already there (reviewed or not) stays, its sequences are not
+// sampled again, and it counts towards each country's cap
+const OLD = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : [];
+for (const o of OLD) delete o.new;
+const seqOf = (t) => t.match(/ at ([A-Za-z0-9_-]{10,})[ )]/)?.[1] ?? t.match(/\(([A-Za-z0-9_-]{18,}) via /)?.[1] ?? t.match(/Mapillary \(([A-Za-z0-9_-]{18,})\)/)?.[1] ?? t;
+const oldSeqs = new Set(OLD.map((o) => seqOf(o.title)));
+const seqSeen = new Set(oldSeqs);
 const sampled = [];
 for (let i = 0; i < SAMPLES; i++) {
   const r = await api({ action: 'query', list: 'search', srsearch: 'intitle:Mapillary hastemplate:Pano360', srnamespace: '6', srlimit: '500', srsort: 'random', srprop: '' });
   for (const h of r.query?.search ?? []) {
     if (BAD.test(h.title)) continue;
-    const seq = h.title.match(/ at ([A-Za-z0-9_-]{10,})\)/)?.[1] ?? h.title.match(/\(([A-Za-z0-9_-]{18,})\)/)?.[1] ?? h.title;
+    const seq = seqOf(h.title);
     if (seqSeen.has(seq)) continue;
     seqSeen.add(seq);
     sampled.push({ pageid: h.pageid, title: h.title, seq });
@@ -83,17 +89,24 @@ for (let i = 0; i < sampled.length; i += 50) {
   }
   if ((i / 50) % 10 === 0) console.log('coords', i, '/', sampled.length, 'located', located.length);
 }
+const LOC = new URL('./located.json', import.meta.url);
+const prevLocated = fs.existsSync(LOC) ? JSON.parse(fs.readFileSync(LOC, 'utf8')) : [];
+const locIds = new Set(located.map((l) => l.pageid));
+for (const l of prevLocated) if (!locIds.has(l.pageid) && !oldSeqs.has(seqOf(l.title))) located.push(l);
+fs.writeFileSync(LOC, JSON.stringify(located));
 const BIG = new Set(['United States of America', 'Russia', 'Canada', 'Brazil', 'Australia', 'China', 'India', 'Argentina', 'Kazakhstan', 'Mexico', 'Indonesia']);
 const byCountry = new Map();
-for (const l of located.sort(() => Math.random() - 0.5)) {
+for (const o of OLD) byCountry.set(o.country, [...(byCountry.get(o.country) ?? []), o]);
+const oldIds = new Set(OLD.map((o) => o.pageid));
+for (const l of located.filter((x) => !oldIds.has(x.pageid)).sort(() => Math.random() - 0.5)) {
   const list = byCountry.get(l.country) ?? [];
-  const cap = BIG.has(l.country) ? 30 : 14;
+  const cap = BIG.has(l.country) ? 50 : 22;
   if (list.length >= cap) continue;
-  if (list.some((o) => Math.hypot(o.lat - l.lat, (o.lng - l.lng) * Math.cos((l.lat * Math.PI) / 180)) < 0.25)) continue; // ~25 km apart
+  if (list.some((o) => Math.hypot(o.lat - l.lat, (o.lng - l.lng) * Math.cos((l.lat * Math.PI) / 180)) < 0.08)) continue; // ~8 km apart
   list.push(l);
   byCountry.set(l.country, list);
 }
-const picked = new Map([...byCountry.values()].flat().map((l) => [l.pageid, l]));
+const picked = new Map([...byCountry.values()].flat().filter((l) => !oldIds.has(l.pageid)).map((l) => [l.pageid, l]));
 console.log('picked', picked.size, 'from', located.length, 'located');
 
 // metadata
@@ -112,11 +125,12 @@ for (let i = 0; i < items.length; i += 40) {
     const src = picked.get(p.pageid);
     const place = (p.categories ?? []).map((c) => c.title.match(/^Category:Panoramics in (.+?) from Mapillary/)?.[1]).find(Boolean) ?? '';
     const m = { pageid: p.pageid, title: p.title, w: ii.width, h: ii.height, url: ii.thumburl ?? ii.url, page: ii.descriptionurl, artist: strip(em.Artist).replace(/^Mapillary user /i, '').slice(0, 80), license: strip(em.LicenseShortName), date: strip(em.DateTimeOriginal).slice(0, 10), lat: src.lat, lng: src.lng, country: src.country, place };
+    m.new = true;
     meta.push(m);
   }
   await sleep(200);
 }
-const withCoords = meta;
+const withCoords = [...OLD, ...meta];
 fs.writeFileSync(OUT, JSON.stringify(withCoords, null, 1));
 const byC = {};
 for (const m of withCoords) byC[m.country] = (byC[m.country] ?? 0) + 1;

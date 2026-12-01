@@ -54,5 +54,9 @@ export class Sfx {
     notes.forEach((f, i) => this.tone(f, f, 0.22, 'triangle', 0.32, i * 0.09));
   }
   fanfare() { [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(f, f * 1.002, 0.35, 'triangle', 0.3, i * 0.11)); }
+  step() { this.noise(0.18, 300, 900, 0.18); this.tone(180, 120, 0.08, 'sine', 0.2); }
+  stamp() { this.noise(0.09, 900, 300, 0.6); this.tone(140, 70, 0.12, 'sine', 0.5); [784, 1047].forEach((f, i) => this.tone(f, f, 0.18, 'triangle', 0.22, 0.12 + i * 0.08)); }
+  hit(good: boolean) { this.noise(0.25, good ? 2200 : 500, good ? 400 : 150, 0.5); this.tone(good ? 520 : 200, good ? 260 : 90, 0.25, 'square', 0.12); }
+  lose() { [392, 330, 262].forEach((f, i) => this.tone(f, f * 0.97, 0.3, 'triangle', 0.28, i * 0.16)); }
   warn() { this.tone(880, 880, 0.08, 'square', 0.12); }
 }
