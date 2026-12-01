@@ -462,3 +462,6 @@ body.mm-has-board .mm-call { padding-left: min(280px, 34vw); padding-right: 16px
 /* a long name on the results board: cut short, never wrapped */
 .mm-grid div { white-space: nowrap; overflow: hidden; }
 .mm-grid div.me em { color: var(--mm-ink); opacity: 0.75; }
+
+/* the DIVE ring in the corner is gone: nothing sits over the game but what you need to read */
+.mm-dash { display: none !important; }

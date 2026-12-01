@@ -64,7 +64,19 @@ export class UI {
     this.pauseEl = this.layer('mm-pause mm-hide');
     this.lobbyEl = this.layer('mm-lobby mm-hide');
     this.noteEl = this.layer('mm-note mm-hide');
-    if (matchMedia('(pointer: coarse)').matches) this.touchControls();
+    // (the on-screen stick and buttons: only on a touch-only device, a phone or a tablet with no mouse
+    // or trackpad; a real key pressed on one takes them away for good)
+    if (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) {
+      this.touchControls();
+      const kb = (e: KeyboardEvent) => {
+        if (e.key.length !== 1 && !e.key.startsWith('Arrow') && e.key !== 'Shift' && e.key !== 'Control') return;
+        this.touchEl?.remove();
+        this.touchEl = null;
+        this.touch = null;
+        window.removeEventListener('keydown', kb);
+      };
+      window.addEventListener('keydown', kb);
+    }
   }
 
   private layer(cls: string) {
