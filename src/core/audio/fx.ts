@@ -293,7 +293,7 @@ export class CarFx {
     setT(this.kerbOsc.frequency, clamp(v / 1.9, 3, 70), now, 0.03);
     setT(this.kerbG.gain, kerb ? 0.17 * smoothstep(1, 20, v) * mix.tyres : 0, now, 0.03);
     setT(this.kerbRattleG.gain, 0.32 * (mix.rattle ?? 1), now, 0.1);
-    setT(this.kerbThudG.gain, kerb ? 1.6 * smoothstep(4, 40, v) * (1.15 - (mix.rattle ?? 1) * 0.5) * mix.tyres : 0, now, 0.025);
+    setT(this.kerbThudG.gain, kerb ? 1.6 * smoothstep(4, 40, v) * (1.15 - (mix.rattle ?? 1) * 0.5) * mix.tyres : 0, now, kerb ? 0.025 : 0.07);
 
     // surfaces
     setT(this.gravelG.gain, surf === 4 ? 0.32 * smoothstep(1, 25, v) * mix.tyres : 0, now, 0.04);
