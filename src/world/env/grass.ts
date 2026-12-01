@@ -34,8 +34,10 @@ const BACK = 12;
 const PER_M2 = 56;
 /** metres each blade starts below the ground it grows from (see the vertex shader) */
 const SINK = 0.2;
-/** metres the blades' tops are lifted over tGround's height: the ground mesh they grow from sits that much higher */
-const LIFT = 0.1;
+/** metres the blades' tops are lifted over tGround's height (0: tGround now holds the verge ribbon's own height) */
+const LIFT = 0;
+/** the trackside ground ribbon's height under the road plane (trackside/surfaces.ts GRASS_Y) */
+const VERGE_Y = -0.035;
 /** blades per tuft: each instance is a little clump (the blades a lawn is made of, not one in a square foot) */
 const TUFT = 3;
 const FADE: [number, number] = [18, 30];
@@ -101,14 +103,24 @@ export function buildGrass(map: WorldMap, palette: { lawn: THREE.Color; meadow: 
           grassBins++;
           // thinner right at the barrier foot and at the tarmac edge
           dens *= Math.min(1, (bar - 0.35 - a) / 1.2 + 0.25);
-          if (b % 2 === 0) dh = map.height(p.x, p.z) - p.y;
+          // (2026-12-01: every blade bin lies on the trackside ground ribbon — the road plane carried out
+          // to the barrier, GRASS_Y under it (trackside/surfaces.ts) — and the terrain is carved ~0.3 m
+          // under that near the circuit, so rooting the blades on the terrain buried all but the tallest
+          // tips. And the first grass bin of a row inherited a 0 offset from the tarmac before it: a strip
+          // of full-height blades standing off every grass edge like a hedge. The ground they grow from is
+          // the ribbon, or the terrain where it rises through it)
+          dh = Math.max(map.height(p.x, p.z) - p.y, VERGE_Y);
         }
       }
       gd[q] = dens === 0 ? H0 : dens === 1 ? H1 : toH(dens);
       gd[q + 1] = dh === prevH && b > 0 ? gd[q - 3] : toH(Math.max(-8, Math.min(8, dh)));
       prevH = dh;
       gd[q + 2] = a < track.halfWidth[i] + 12 ? H1 : H035;
-      gd[q + 3] = H1;
+      // A: how far into the grass from its edge on the track side (0 at the edge … 1 from 1.5 m in): a cut
+      // edge is trimmed and trodden short, not a wall of full-height blades
+      let edge = 1;
+      if (dens > 0) for (let k = 1; k <= 3; k++) if (track.surfaceAt(i, lat - side * k * BIN) !== SURF.GRASS) { edge = (k - 1) / 3; break; }
+      gd[q + 3] = edge === 1 ? H1 : toH(edge);
     }
   }
   const bakeMs = performance.now() - t0;
@@ -231,11 +243,17 @@ ${CAR_WAKE_GLSL}`,
   // clumps: tufts of taller grass and bare patches
   float clump = texture2D( tNoise, base.xz * 0.37 ).a;
   float mown = g.b;
-  float h = mix( mix( 0.13, 0.26, rnd ), mix( 0.28, 0.6, rnd * rnd ), 1.0 - mown ) * ( 0.6 + 0.8 * clump );
-  h *= fade * keep * ( 1.0 - 0.35 * ( 1.0 - lod ) );
+  // (2026-12-01: a circuit's verges are cut to a few centimetres — in the onboard footage they lie flat
+  // as a carpet right up to the run-off; 13–26 cm × up to 1.4 in the clumps read as a raised bank)
+  float h = mix( mix( 0.045, 0.1, rnd ), mix( 0.2, 0.46, rnd * rnd ), 1.0 - mown ) * ( 0.75 + 0.5 * clump ) * mix( 0.3, 1.0, g.a );
+  // (and none in the first few metres: a few hundred blades to the square metre seen from a metre off
+  // are single green triangles on the lawn texture — there the texture alone reads truer)
+  h *= fade * keep * ( 1.0 - 0.35 * ( 1.0 - lod ) ) * smoothstep( 1.8, 5.5, dist );
   h += step( 0.001, h ) * ${SINK.toFixed(2)};
   if ( uDebug < 0.0 ) h *= -uDebug;
-  float w = mix( 0.017, 0.03, fract( rnd * 13.1 ) ) * ( 1.0 + 0.8 * ( 1.0 - lod ) + dist * 0.004 );
+  // (wider than a real blade: there are a few hundred to the square metre, not tens of thousands, and
+  // at 2–3 cm they stood apart as dark spikes on the ground texture instead of knitting into a sward)
+  float w = mix( 0.03, 0.05, fract( rnd * 13.1 ) ) * ( 1.0 + 0.6 * ( 1.0 - lod ) + dist * 0.003 );
   float yaw = fract( rnd * 91.7 ) * 6.2832;
   vec3 side = vec3( cos( yaw ), 0.0, sin( yaw ) );
   vec3 face = vec3( -side.z, 0.0, side.x );
@@ -243,7 +261,7 @@ ${CAR_WAKE_GLSL}`,
   float wl = length( uWind );
   vec2 wd = wl > 0.1 ? uWind / wl : vec2( 0.8, 0.6 );
   float gust = sin( uTime * 1.7 + base.x * 0.35 + base.z * 0.21 ) * 0.5 + 0.5;
-  vec3 lean = face * ( fract( rnd * 7.3 ) - 0.5 ) * 0.5 + vec3( wd.x, 0.0, wd.y ) * ( 0.08 + wl * 0.03 ) * ( 0.4 + 0.6 * gust );
+  vec3 lean = face * ( fract( rnd * 7.3 ) - 0.5 ) * mix( 0.5, 1.1, mown ) + vec3( wd.x, 0.0, wd.y ) * ( 0.08 + wl * 0.03 ) * ( 0.4 + 0.6 * gust );
   // a passing car's wake: the blades lie over after it and whip back (each at its own phase)
   if ( h > 0.004 ) {
     vec4 wk = carWake( base );
@@ -257,7 +275,7 @@ ${CAR_WAKE_GLSL}`,
   if ( h < 0.004 ) transformed = vec3( 0.0, -1e5, 0.0 );
   vGH = cc > 1.5 ? 1.0 : 0.0;
   // (the dark thatch only reads up close: further out a dark-rooted blade is a black stick)
-  vGRoot = mix( 0.3, 0.9, smoothstep( 5.0, 18.0, dist ) );
+  vGRoot = mix( 0.55, 0.9, smoothstep( 5.0, 18.0, dist ) );
   // colour: the ground palette, fresh green to straw, lighter tips
   float dry = texture2D( tNoise, base.xz * 0.0041 + vec2( 0.37, 0.19 ) ).g;
   vec3 col = mix( uMeadowC, uLawnC, mown );
@@ -302,7 +320,7 @@ reflectedLight.indirectDiffuse *= mix( mix( 0.85, 0.45, gNear ), 1.0, vGH );
 reflectedLight.directDiffuse *= mix( mix( 0.92, 0.7, gNear ), 1.0, vGH );`,
       );
   };
-  mat.customProgramCacheKey = () => 'apex-grass-v11';
+  mat.customProgramCacheKey = () => 'apex-grass-v15';
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'grass_blades';
   mesh.frustumCulled = false;
