@@ -1155,7 +1155,7 @@ export class Game implements MissionAPI {
     h.money = this.money;
     h.clock = this.d.sky.hourLabel;
     h.heat(this.police.level, this.police.searching);
-    h.weapon = this.inCar ? (this.radioOn ? '📻 Coral 88.3' : '') : this.weapon === 'pistol' ? `Pistol  ${this.clip} / ${this.ammo}${this.reloadT > 0 ? '  · reloading' : ''}` : 'Fists';
+    h.weapon = this.inCar ? (this.radioOn ? 'Coral 88.3' : '') : this.weapon === 'pistol' ? `Pistol  ${this.clip} / ${this.ammo}${this.reloadT > 0 ? '  · reloading' : ''}` : 'Fists';
     h.bars(this.health, this.armour);
     h.speed(this.inCar ? this.inCar.speed * 2.237 : null, this.inCar ? CAR_SPECS[this.inCar.type].name : '');
     h.crosshair(!this.inCar && (this.aiming || this.weapon === 'pistol') && this.health > 0);
