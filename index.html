@@ -194,17 +194,6 @@
 
       <div class="pk-boot"><span class="pk-mark">Apex <u>GP</u></span><p class="pk-warn">PHOTOSENSITIVE EPILEPSY: IF YOU HAVE A HISTORY OF EPILEPSY OR SEIZURES, CONSULT A DOCTOR BEFORE USE. CERTAIN PATTERNS MAY TRIGGER SEIZURES WITH NO PRIOR HISTORY.</p></div>
 
-      <div class="pk-press"><p>Press any button to continue.</p><span class="pk-ring"><i></i><b>GP</b></span></div>
-
-      <div class="pk-login">
-        <span class="pk-time pk-loginclock"></span>
-        <h1>Welcome Back to Apex GP</h1>
-        <p class="pk-who">Who's using this controller?</p>
-        <div class="pk-users"></div>
-        <button class="pk-power" aria-label="Power"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.6 6.8a8 8 0 1 0 10.8 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
-        <span class="pk-hint"><kbd>Enter</kbd>Select</span>
-      </div>
-
       <div class="pk-home">
         <div class="pk-bg"><i></i><i></i></div>
         <div class="pk-shade"></div>
@@ -215,7 +204,6 @@
               <button class="pk-ico" id="pk-web" aria-label="Web browser" title="Web browser"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.7" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M3.5 12h17M12 3.3c3.2 3.3 3.2 14.1 0 17.4M12 3.3c-3.2 3.3-3.2 14.1 0 17.4" fill="none" stroke="currentColor" stroke-width="2.2"/></svg></button>
               <button class="pk-ico" id="pk-find" aria-label="Search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M15.5 15.5 21 21" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button>
               <button class="pk-ico" id="pk-gear" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M10.3 2h3.4l.5 2.7 1.6.7 2.3-1.6 2.4 2.4-1.6 2.3.7 1.6 2.7.5v3.4l-2.7.5-.7 1.6 1.6 2.3-2.4 2.4-2.3-1.6-1.6.7-.5 2.7h-3.4l-.5-2.7-1.6-.7-2.3 1.6-2.4-2.4 1.6-2.3-.7-1.6L1.7 13.7v-3.4l2.7-.5.7-1.6-1.6-2.3 2.4-2.4 2.3 1.6 1.6-.7.5-2.7zM12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z"/></svg></button>
-              <button class="pk-me" id="pk-me" aria-label="Switch user"><i></i></button>
               <span class="pk-time pk-homeclock"></span>
             </div>
           </div>
@@ -288,7 +276,7 @@
       #picker[hidden] { display: none; }
       #picker button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; outline: none; }
       #picker h1, #picker h2, #picker p { margin: 0; font-weight: 300; }
-      #picker .pk-room, #picker .pk-orb, #picker .pk-dust, #picker .pk-boot, #picker .pk-press, #picker .pk-login, #picker .pk-home, #picker .pk-page, #picker .pk-black, #picker .pk-bg, #picker .pk-bg i, #picker .pk-shade { position: absolute; inset: 0; }
+      #picker .pk-room, #picker .pk-orb, #picker .pk-dust, #picker .pk-boot, #picker .pk-home, #picker .pk-page, #picker .pk-black, #picker .pk-bg, #picker .pk-bg i, #picker .pk-shade { position: absolute; inset: 0; }
       #picker .pk-dust { width: 100%; height: 100%; opacity: 0; transition: opacity 1.2s; }
       /* the stage: warm light falling from the top left, cold on the right, a band of mist along the floor */
       #picker .pk-room { opacity: 0; transition: opacity 1.4s; background:
@@ -311,41 +299,7 @@
       #picker .pk-warn { grid-area: 1 / 1; width: calc(700 * var(--u)); font-size: calc(9.4 * var(--u)); line-height: 1.5; letter-spacing: 0.02em; color: #8d8d92; opacity: 0; transition: opacity 0.4s; }
       #picker.st-logo .pk-mark { opacity: 1; }
       #picker.st-warn .pk-warn { opacity: 1; }
-      /* press any button */
-      #picker .pk-press { opacity: 0; pointer-events: none; transition: opacity 0.6s; }
-      #picker.st-press .pk-press { opacity: 1; pointer-events: auto; cursor: pointer; }
-      #picker .pk-press p { position: absolute; top: calc(50% - 205 * var(--u)); left: 0; right: 0; text-align: center; font-size: calc(19.5 * var(--u)); font-weight: 400; }
-      #picker .pk-ring { position: absolute; left: 50%; top: calc(50% + 16 * var(--u)); width: calc(56 * var(--u)); height: calc(56 * var(--u)); margin: calc(-28 * var(--u)) 0 0 calc(-28 * var(--u)); display: grid; place-items: center; border-radius: 50%; background: #fff; color: #1d1c24; }
-      #picker .pk-ring b { font: italic 800 calc(29 * var(--u)) / 1 "Barlow Condensed", Arial, sans-serif; }
-      #picker .pk-ring i { position: absolute; inset: calc(-28 * var(--u)); border-radius: 50%; border: calc(7 * var(--u)) solid #fff; box-shadow: 0 0 calc(18 * var(--u)) rgba(255, 255, 255, 0.5); animation: pk-ring 2.6s ease-out infinite; }
-      @keyframes pk-ring { 0% { opacity: 0; transform: scale(0.72); } 26% { opacity: 1; transform: scale(1); } 62% { opacity: 0.3; border-width: calc(1.5 * var(--u)); transform: scale(1); } 100% { opacity: 0; border-width: calc(1 * var(--u)); transform: scale(1); } }
-      /* who's playing */
-      #picker .pk-login { opacity: 0; pointer-events: none; transition: opacity 0.5s; text-align: center; }
-      #picker.st-login .pk-login { opacity: 1; pointer-events: auto; }
       #picker .pk-time { font-size: calc(22 * var(--u)); font-weight: 300; font-variant-numeric: tabular-nums; }
-      #picker .pk-loginclock { position: absolute; top: calc(30 * var(--u)); right: calc(55 * var(--u)); font-size: calc(17 * var(--u)); font-weight: 400; }
-      #picker .pk-login h1 { position: absolute; top: calc(50% - 262 * var(--u)); left: 0; right: 0; font-size: calc(30 * var(--u)); line-height: 1.3; }
-      #picker .pk-who { position: absolute; top: calc(50% - 211 * var(--u)); left: 0; right: 0; font-size: calc(16 * var(--u)); font-weight: 400; color: rgba(255, 255, 255, 0.72); }
-      #picker .pk-users { position: absolute; left: 50%; top: calc(50% - 6 * var(--u)); width: 0; height: 0; transform: translateX(calc(var(--ux, 0) * var(--u))); transition: transform 0.28s var(--out); }
-      #picker .pk-user { position: absolute; top: 0; left: calc(var(--x) * var(--u)); width: 0; height: 0; display: block; }
-      #picker .pk-av { position: absolute; left: calc(-70 * var(--u)); top: calc(-70 * var(--u)); width: calc(140 * var(--u)); height: calc(140 * var(--u)); border-radius: 50%; display: grid; place-items: center; background: var(--art, rgba(255, 255, 255, 0.1)) var(--pos, center) / cover no-repeat; transition: transform 0.22s var(--out), box-shadow 0.22s; }
-      #picker .pk-add .pk-av { font-size: calc(58 * var(--u)); font-weight: 400; line-height: 1; }
-      #picker .pk-user:focus .pk-av { transform: scale(1.36); box-shadow: 0 0 0 calc(1.6 * var(--u)) rgba(20, 20, 26, 0.5), 0 0 0 calc(3 * var(--u)) #fff, 0 0 calc(22 * var(--u)) rgba(255, 255, 255, 0.3); }
-      #picker .pk-un { position: absolute; left: calc(-150 * var(--u)); width: calc(300 * var(--u)); top: calc(115 * var(--u)); font-size: calc(16.5 * var(--u)); font-weight: 400; color: rgba(255, 255, 255, 0.86); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      #picker .pk-pad { position: absolute; left: calc(-16 * var(--u)); top: calc(-138 * var(--u)); width: calc(32 * var(--u)); opacity: 0; transition: opacity 0.2s; }
-      #picker .pk-pad svg { display: block; width: 100%; }
-      #picker .pk-pad small { display: block; font-size: calc(10 * var(--u)); font-weight: 700; margin-bottom: calc(-3 * var(--u)); }
-      #picker .pk-user:focus .pk-pad { opacity: 1; }
-      #picker .pk-opt { position: absolute; left: calc(-60 * var(--u)); width: calc(120 * var(--u)); top: calc(148 * var(--u)); font-size: calc(12.5 * var(--u)); font-weight: 600; opacity: 0; transition: opacity 0.2s; }
-      #picker .pk-user:focus .pk-opt { opacity: 1; }
-      #picker .pk-opt kbd { font: inherit; padding: calc(1 * var(--u)) calc(6 * var(--u)); margin-right: calc(6 * var(--u)); border-radius: calc(4 * var(--u)); background: rgba(255, 255, 255, 0.82); color: #1b1b22; }
-      #picker .pk-namebox { position: absolute; left: calc(-120 * var(--u)); top: calc(110 * var(--u)); width: calc(240 * var(--u)); height: calc(34 * var(--u)); box-sizing: border-box; border: calc(1.5 * var(--u)) solid #fff; border-radius: calc(6 * var(--u)); background: rgba(0, 0, 0, 0.45); color: #fff; font: 400 calc(16 * var(--u)) "PK UI", Arial, sans-serif; text-align: center; outline: none; }
-      #picker .pk-power { position: absolute; left: 50%; top: calc(100% - 68 * var(--u)); width: calc(48 * var(--u)); height: calc(48 * var(--u)); margin-left: calc(-24 * var(--u)); display: grid; place-items: center; border-radius: 50%; background: rgba(255, 255, 255, 0.13); transition: background 0.15s, color 0.15s, box-shadow 0.15s; }
-      #picker .pk-power svg { width: 56%; }
-      #picker .pk-power:hover { background: rgba(255, 255, 255, 0.26); }
-      #picker .pk-power:focus { background: #fff; color: #17171f; box-shadow: 0 0 calc(20 * var(--u)) rgba(255, 255, 255, 0.4); }
-      #picker .pk-hint { position: absolute; right: calc(30 * var(--u)); bottom: calc(24 * var(--u)); font-size: calc(12.5 * var(--u)); font-weight: 600; }
-      #picker .pk-hint kbd { font: inherit; padding: calc(2 * var(--u)) calc(7 * var(--u)); margin-right: calc(7 * var(--u)); border-radius: calc(5 * var(--u)); background: rgba(255, 255, 255, 0.82); color: #1b1b22; }
       /* home */
       #picker .pk-home { opacity: 0; pointer-events: none; transition: opacity 0.7s; }
       #picker.st-home .pk-home { opacity: 1; pointer-events: auto; }
@@ -370,9 +324,6 @@
       #picker #pk-gear { margin-right: calc(30 * var(--u)); }
       #picker .pk-ico:hover { background: rgba(255, 255, 255, 0.18); }
       #picker .pk-ico:focus { background: #fff; color: #10121a; }
-      #picker .pk-me { position: relative; width: calc(32 * var(--u)); height: calc(32 * var(--u)); margin-right: calc(75 * var(--u)); border-radius: 50%; background: var(--art, #555) var(--pos, center) / cover no-repeat; }
-      #picker .pk-me i { position: absolute; right: calc(-1 * var(--u)); bottom: calc(-1 * var(--u)); width: calc(9 * var(--u)); height: calc(9 * var(--u)); border-radius: 50%; background: #2fd35c; box-shadow: 0 0 0 calc(1.5 * var(--u)) rgba(4, 6, 12, 0.8); }
-      #picker .pk-me:hover, #picker .pk-me:focus { box-shadow: 0 0 0 calc(2 * var(--u)) rgba(4, 6, 12, 0.8), 0 0 0 calc(4 * var(--u)) #fff; }
       #picker .pk-rowbox { position: absolute; left: 0; right: 0; top: calc(83 * var(--u)); height: calc(116 * var(--u)); }
       #picker .pk-row { position: absolute; left: var(--col); top: 0; display: flex; align-items: flex-start; gap: calc(6.5 * var(--u)); transform: translateX(calc(var(--s, 0) * var(--u) * -1)); transition: transform 0.2s var(--out); }
       #picker .pk-row[hidden] { display: none; }
@@ -484,7 +435,6 @@
       @media (max-aspect-ratio: 1/1) {
         #picker { --u: calc(100vw / 640); --col: calc(32 * var(--u)); }
         #picker .pk-top { left: var(--col); right: var(--col); }
-        #picker .pk-me { margin-right: calc(18 * var(--u)); }
         #picker #pk-web, #picker #pk-find, #picker #pk-gear { margin-right: calc(8 * var(--u)); }
         #picker .pk-card { width: calc(420 * var(--u)); height: calc(300 * var(--u)); }
         #picker .pk-menu { left: var(--col); bottom: calc(166 * var(--u)); }
@@ -495,20 +445,16 @@
         #picker #pk-play { font-size: calc(23 * var(--u)); width: calc(320 * var(--u)); height: calc(64 * var(--u)); border-radius: calc(32 * var(--u)); }
         #picker #pk-more { width: calc(64 * var(--u)); height: calc(64 * var(--u)); }
         #picker .pk-show { bottom: calc(100 * var(--u)); }
-        #picker .pk-login h1 { font-size: calc(36 * var(--u)); }
-        #picker .pk-who, #picker .pk-un { font-size: calc(22 * var(--u)); }
-        #picker .pk-press p { font-size: calc(24 * var(--u)); }
       }
       @media (prefers-reduced-motion: reduce) {
-        #picker .pk-ring i { animation: none; opacity: 0.5; }
-        #picker .pk-row, #picker .pk-face, #picker .pk-tile, #picker .pk-scroll, #picker .pk-users, #picker .pk-av { transition-duration: 0.01s; }
+        #picker .pk-row, #picker .pk-face, #picker .pk-tile, #picker .pk-scroll { transition-duration: 0.01s; }
       }
     </style>
     <script>
       // The game picker, before anything heavy: the racing game's loader, its pictures and its downloads only start
       // once it's picked; Boostball, Last Frame, Miami, Wobble Mania, Mogul and Tracksmith are pages of their own.
       // (Skipped for the desktop build, the test tools and any link with parameters: straight to the race game.)
-      // A cold start runs logo, stage, press any button, who's playing, home. Coming back from a game in the same
+      // A cold start runs logo, stage, home (any key or click skips to home). Coming back from a game in the same
       // tab is the console waking from rest: straight home. ?pick goes straight home too, ?pick&boot forces the startup.
       (function () {
         var go;
@@ -532,8 +478,8 @@
         var calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
         var put = function (el) { if (el) el.focus({ preventScroll: true }); };
 
-        // ---- sound: soft ticks and a low pad under the stage, once the browser allows it ----
-        var ac = null, pad = null;
+        // ---- sound: soft ticks, once the browser allows it ----
+        var ac = null;
         var wake = function () { if (ac) { if (ac.state === 'suspended') ac.resume(); return; } try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} };
         var blip = function (hz, len, vol, type) {
           if (quiet || !ac || ac.state !== 'running') return;
@@ -542,18 +488,6 @@
           o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + len);
         };
         var tickS = function () { blip(1480, 0.035, 0.022); }, okS = function () { blip(660, 0.12, 0.04); setTimeout(function () { blip(990, 0.22, 0.04); }, 70); }, backS = function () { blip(520, 0.08, 0.03); };
-        var padOn = function () {
-          if (pad || quiet || !ac) return;
-          var g = ac.createGain(); g.gain.value = 0; g.connect(ac.destination);
-          var os = [110, 164.81, 220, 329.63].map(function (hz, i) { var o = ac.createOscillator(); o.frequency.value = hz; o.detune.value = i * 3 - 4; var v = ac.createGain(); v.gain.value = 1 / (i + 2); o.connect(v); v.connect(g); o.start(); return o; });
-          g.gain.linearRampToValueAtTime(0.035, ac.currentTime + 2.4);
-          pad = { g: g, os: os };
-        };
-        var padOff = function () {
-          if (!pad) return; var p = pad; pad = null; var t = ac.currentTime;
-          p.g.gain.cancelScheduledValues(t); p.g.gain.setValueAtTime(p.g.gain.value, t); p.g.gain.linearRampToValueAtTime(0, t + 0.8);
-          p.os.forEach(function (o) { o.stop(t + 0.9); });
-        };
 
         // ---- the clock ----
         var clocks = $$('.pk-time');
@@ -598,73 +532,29 @@
         var phase = 'boot', timers = [], over = null;
         var later = function (f, ms) { timers.push(setTimeout(f, ms)); };
         var clearT = function () { timers.forEach(clearTimeout); timers = []; };
-        var mark = function (on) { ['st-logo', 'st-warn', 'st-orb', 'st-room', 'st-press', 'st-login', 'st-home', 'gone-room', 'rest'].forEach(function (c) { pk.classList.toggle(c, on.indexOf(c) >= 0); }); };
+        var mark = function (on) { ['st-logo', 'st-warn', 'st-orb', 'st-room', 'st-home', 'gone-room'].forEach(function (c) { pk.classList.toggle(c, on.indexOf(c) >= 0); }); };
         var boot = function () {
           phase = 'boot'; clearT(); dustGo(false); mark([]);
-          if (calm) return press();
+          if (calm) return home(true);
           later(function () { mark(['st-logo']); }, 260);
           later(function () { mark([]); }, 1650);
           later(function () { mark(['st-warn']); }, 2100);
           later(function () { dustGo(true); mark(['st-warn', 'st-orb']); }, 2900);
           later(function () { mark(['st-orb']); }, 4300);
           later(function () { mark(['st-orb', 'st-room']); }, 5000);
-          later(press, 6500);
+          later(function () { home(); }, 6500);
         };
-        var press = function () { clearT(); phase = 'press'; dustGo(true); mark(['st-room', 'st-press']); };
-        var login = function () { clearT(); phase = 'login'; dustGo(true); mark(['st-room', 'st-login']); padOn(); okS(); drawUsers(); };
         var home = function (fast) {
-          clearT(); phase = 'home'; padOff();
+          clearT(); phase = 'home';
           try { sessionStorage.setItem('apexgp.awake', '1'); } catch (e) {}
           if (fast) { dustGo(false); mark(['st-home']); }
           else { okS(); mark(['st-room', 'gone-room']); later(function () { dustGo(false); mark(['st-home']); }, 520); }
           if (cur) { hero(cur); put(cur); }
         };
-        var rest = function () { clearT(); phase = 'rest'; backS(); padOff(); mark(['rest']); later(function () { dustGo(false); }, 900); };
-
-        // ---- who's playing ----
-        var users = []; try { users = JSON.parse(store('apexgp.users') || '[]'); } catch (e) {}
-        if (!Array.isArray(users) || !users.length) users = ['Player 1'];
-        var me = Math.max(0, Math.min(users.length - 1, parseInt(store('apexgp.me') || '0', 10) || 0));
-        var faces = ['monza_rain', 'suzuka_dusk', 'saltwater_hero', 'sakhir_night', 'bergsee_valley'];
-        var artOf = function (i) { return 'url(loading/' + faces[i % faces.length] + '.webp)'; };
-        var box = $('.pk-users'), slots = [], naming = false;
-        var ctrl = '<span class="pk-pad"><small>1</small><svg viewBox="0 0 24 16" aria-hidden="true"><path fill="currentColor" d="M7 1h10c2.2 0 3.7 1.3 4.3 3.4l1.5 7c.6 2.8-2.7 4.4-4.5 2.4L15.6 11H8.4l-2.7 2.8c-1.8 2-5.1.4-4.5-2.4l1.5-7C3.3 2.3 4.8 1 7 1z"/></svg></span>';
-        var showMe = function () { var m = $('#pk-me'); m.style.setProperty('--art', artOf(me)); m.setAttribute('aria-label', 'Switch user, ' + users[me]); };
-        var saveUsers = function () { store('apexgp.users', JSON.stringify(users)); store('apexgp.me', String(me)); showMe(); };
-        var aim = function (i) { box.style.setProperty('--ux', String(-Math.max(1, i) * 235)); };
-        var drawUsers = function () {
-          box.textContent = ''; slots = [];
-          var add = document.createElement('button');
-          add.className = 'pk-user pk-add'; add.style.setProperty('--x', '0'); add.setAttribute('aria-label', 'Add User');
-          add.innerHTML = '<span class="pk-av">+</span><span class="pk-un">Add User</span>';
-          add.addEventListener('click', function () { nameIt(add, '', function (v) { users.push(v); me = users.length - 1; saveUsers(); drawUsers(); }); });
-          box.appendChild(add); slots.push(add);
-          users.forEach(function (u, i) {
-            var b = document.createElement('button');
-            b.className = 'pk-user'; b.style.setProperty('--x', String((i + 1) * 235)); b.setAttribute('aria-label', u);
-            b.innerHTML = ctrl + '<span class="pk-av" style="--art:' + artOf(i) + '"></span><span class="pk-un"></span><span class="pk-opt"><kbd>O</kbd>Options</span>';
-            b.querySelector('.pk-un').textContent = u;
-            b.addEventListener('click', function (e) { if (e.target.closest('.pk-opt')) return renameIt(b, i); me = i; saveUsers(); home(); });
-            box.appendChild(b); slots.push(b);
-          });
-          slots.forEach(function (s, i) { s.addEventListener('focus', function () { aim(i); if (phase === 'login') tickS(); }); });
-          put(slots[me + 1]); aim(me + 1);
-        };
-        var renameIt = function (b, i) { nameIt(b, users[i], function (v) { users[i] = v; me = i; saveUsers(); drawUsers(); }); };
-        var nameIt = function (slot, was, done) {
-          if (naming) return; naming = true;
-          var f = document.createElement('input'); f.className = 'pk-namebox'; f.maxLength = 20; f.value = was; f.placeholder = 'Name'; f.setAttribute('aria-label', 'Name');
-          var un = slot.querySelector('.pk-un'); un.style.visibility = 'hidden'; slot.parentNode.appendChild(f);
-          f.style.left = 'calc(' + (parseFloat(slot.style.getPropertyValue('--x')) - 120) + ' * var(--u))';
-          var end = function (keep) { if (!naming) return; naming = false; var v = f.value.trim(); f.remove(); un.style.visibility = ''; if (keep && v) done(v); else put(slot); };
-          f.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); });
-          f.addEventListener('blur', function () { end(true); });
-          put(f); f.select();
-        };
 
         // ---- home ----
         var gameRow = $('.pk-row[data-row="games"]'), mediaRow = $('.pk-row[data-row="media"]');
-        var tabs = $$('.pk-tab'), webB = $('#pk-web'), findB = $('#pk-find'), gearB = $('#pk-gear'), meB = $('#pk-me'), play = $('#pk-play'), more = $('#pk-more'), menu = $('.pk-menu');
+        var tabs = $$('.pk-tab'), webB = $('#pk-web'), findB = $('#pk-find'), gearB = $('#pk-gear'), play = $('#pk-play'), more = $('#pk-more'), menu = $('.pk-menu');
         var homeEl = $('.pk-home'), cardBox = $('.pk-cards'), nameEl = $('.pk-name'), nameTx = $('.pk-name span');
         var bg = $$('.pk-bg i'), bgOn = 0, shows = $$('.pk-show');
         var gameTiles = [].slice.call(gameRow.children), games = gameTiles.filter(function (c) { return c.getAttribute('data-game') !== 'lib'; });
@@ -784,11 +674,6 @@
         webB.addEventListener('click', function () { location.href = 'web/index.html'; });
         findB.addEventListener('click', function () { page('find'); });
         gearB.addEventListener('click', function () { page('set'); });
-        var switching = false;
-        meB.addEventListener('click', function () { switching = true; login(); });
-        $('.pk-power').addEventListener('click', rest);
-        $('.pk-press').addEventListener('click', function () { if (phase === 'press') login(); });
-        $('.pk-black').addEventListener('click', function () { if (phase === 'rest') press(); });
         pk.addEventListener('click', function () { if (photo) viewPhoto(false); }, true);
 
         // ---- pages on the stage ----
@@ -841,20 +726,13 @@
         var flat = function (list, d) { var i = list.indexOf(document.activeElement); return list[Math.max(0, Math.min(list.length - 1, (i < 0 ? 0 : i) + d))]; };
         var nav = function (d) {
           if (busy) return;
-          if (phase === 'login') {
-            var pw = $('.pk-power');
-            if (document.activeElement === pw) { if (d === 'U') { put(slots[me + 1]); tickS(); } return; }
-            if (d === 'L' || d === 'R') put(flat(slots, d === 'L' ? -1 : 1));
-            if (d === 'D') { put(pw); tickS(); }
-            return;
-          }
           if (phase !== 'home' || photo) return;
           var a = document.activeElement;
           if (over === 'menu') { var mb = $$('.pk-menu button'); if (d === 'U' || d === 'D') { put(flat(mb, d === 'U' ? -1 : 1)); tickS(); } return; }
           if (over === 'lib') { var cols = Math.max(1, Math.round($('.pk-grid').clientWidth / lgs[0].offsetWidth - 0.4)); put(flat(lgs, d === 'L' ? -1 : d === 'R' ? 1 : d === 'U' ? -cols : cols)); tickS(); return; }
           if (over === 'set') { if (d === 'U' || d === 'D') { put(flat(sets, d === 'U' ? -1 : 1)); tickS(); } return; }
           if (over === 'find') { if (d === 'U' || d === 'D') { if (d === 'U' && a === hits[0]) put(field); else if (hits.length) put(flat(hits, d === 'U' ? -1 : 1)); tickS(); } return; }
-          var tops = [tabs[0], tabs[1], webB, findB, gearB, meB], ti = tops.indexOf(a);
+          var tops = [tabs[0], tabs[1], webB, findB, gearB], ti = tops.indexOf(a);
           if (ti >= 0) {
             if (d === 'L' || d === 'R') { put(flat(tops, d === 'L' ? -1 : 1)); tickS(); }
             if (d === 'D') { put(cur); tickS(); }
@@ -877,7 +755,6 @@
           if (d === 'D') { put(play); tickS(); }
         };
         var back = function () {
-          if (phase === 'login') { if (switching) { switching = false; home(true); } return; }
           if (photo) return viewPhoto(false);
           if (over === 'menu') return closeMenu();
           if (over) return shut();
@@ -885,9 +762,7 @@
         };
         // any button at all moves the startup on
         var anyKey = function () {
-          if (phase === 'boot') { press(); return true; }
-          if (phase === 'press') { login(); return true; }
-          if (phase === 'rest') { press(); return true; }
+          if (phase === 'boot') { home(); return true; }
           return false;
         };
         var keys = function k(e) {
@@ -900,13 +775,12 @@
           var d = { ArrowLeft: 'L', ArrowRight: 'R', ArrowUp: 'U', ArrowDown: 'D' }[e.code];
           if (d) { e.preventDefault(); return nav(d); }
           if (e.code === 'Escape' || e.code === 'Backspace') { e.preventDefault(); return back(); }
-          if (phase === 'login' && e.code === 'KeyO') { var i = slots.indexOf(document.activeElement) - 1; if (i >= 0) { e.preventDefault(); renameIt(document.activeElement, i); } return; }
           var n = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, Digit5: 4, Digit6: 5, Digit7: 6, Digit8: 7 }[e.code];
           if (n !== undefined && phase === 'home' && !over) { if (tab !== 'games') setTab('games'); choose(games[n]); }
         };
         window.addEventListener('keydown', keys);
         window.addEventListener('pointerdown', wake, true);
-        window.addEventListener('click', function (e) { if (phase === 'boot') { e.stopPropagation(); press(); } }, true);
+        window.addEventListener('click', function (e) { if (phase === 'boot') { e.stopPropagation(); home(); } }, true);
         var wheel = 0, wheelT = 0;
         window.addEventListener('wheel', function (e) {
           if (!document.getElementById('picker') || phase !== 'home' || over) return;
@@ -937,7 +811,7 @@
 
         // ---- away we go ----
         var first = gameTiles.filter(function (c) { return c.getAttribute('data-game') === last; })[0] || gameTiles[0];
-        light(first, true); showMe();
+        light(first, true);
         if (q.indexOf('boot') >= 0) boot();
         else if (awake || noBoot || q.indexOf('pick') >= 0) home(true);
         else boot();
