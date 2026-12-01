@@ -72,8 +72,8 @@ while ((Date.now() - t0) / 1000 < 420) {
   if (key !== lastKey) { log.push(`${a.i} ${a.id} ${a.state} (host field ${a.field}, guest ${b.inRound ? 'in' : b.ghost ? 'ghost' : 'out'}${a.lives ? `, lives ${a.lives}` : ''})`); lastKey = key; }
   if (a.i === 0 && a.state === 'play' && b.state === 'play' && !knocked && b.t > 3) {
     knocked = true;
-    // the guest's own bean is out (as if it had fallen), with 60 stars in its pocket
-    await B.evaluate(() => { const g = window.__marbles; g.starCount = 60; const me = g.racers.find((q) => q.c.player); g.guest.send({ t: 'out', id: me.c.id }); });
+    // the guest's own bean is out (as if it had fallen), with 110 stars in its pocket
+    await B.evaluate(() => { const g = window.__marbles; g.starCount = 110; const me = g.racers.find((q) => q.c.player); g.guest.send({ t: 'out', id: me.c.id }); });
   }
   if (a.i === 0 && knocked) {
     if (b.ghost) { seen.ghostN = (seen.ghostN ?? 0) + 1; seen.ghostStars = b.stars; seen.hostSees = a.otherAt; seen.guestAt = b.ghostAt;

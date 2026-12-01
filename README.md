@@ -789,7 +789,8 @@ and bots; the contestants are original bean characters, not marbles.
     home, level is sudden death) and Volley Folly (volleyball: one big floaty ball and a net;
     run under it and it comes up off your head, lower each time; JUMP or DIVE into it and it goes
     over, on a flight worked out to clear the net and land where you were heading; down in your
-    yard is a point to them). Bean Bowl (football, rule `bowl`): real football by the downs, on a
+    yard is a point to them). Bean Bowl (football, rule `bowl`; out of the show since 2026-12-01 at
+    the user's request, the code is kept): real football by the downs, on a
     gridiron with a line every five yards (a yard is half a metre: the field is a hundred of
     them), an end zone each and the uprights behind it. The side with the ball has four downs
     to make ten yards (`BowlDrive` in course-soccer.ts); make them and it's first down again,
@@ -841,10 +842,10 @@ and bots; the contestants are original bean characters, not marbles.
     another kart turns you half as hard as it used to, and a held drift is untouched.
     `tools/wobblekart.mjs` races a flat-out, full-lock keyboard driver against the bots and
     counts the spins (24 in six races before the catch, none after).
-  - **Finals**: four, taken in turn from a shuffled bag (`FINALS`): Gate Crashers, Crown Keeper
-    (hold the crown), the Crown Grand Prix (`crowngp`: a two-lap kart race on whichever circuit
+  - **Finals**: three, taken in turn from a shuffled bag (`FINALS`): Gate Crashers, the Crown Grand Prix (`crowngp`: a two-lap kart race on whichever circuit
     the show hasn't used, the first kart across the line takes the crown) and Crown Peak (the
-    longest platform course, first to the top).
+    longest platform course, first to the top). Crown Keeper (hold the crown, `course-crown.ts`)
+    was taken out of the show on 2026-12-01 at the user's request; its code is kept.
   - **Gate Crashers** (`course-gates.ts`, rule `gates` in `soccer.ts`). A round arena, and in its wall a gate for every bean left, in that bean's colour with
     its name over it (yours says YOUR GATE and its floor beats like a heart). Balls drop in: run
     into one to dribble it, DIVE into it to shoot, stand in front of your gate to keep it out. A
@@ -861,8 +862,10 @@ and bots; the contestants are original bean characters, not marbles.
     every 1.5 s where a bean was standing a moment ago. Knocked out, a person flies on as a ghost
     (`Ghosts`): it goes through everything and gets in nobody's way, the stick flies it, JUMP is a
     BOO, DIVE takes it to the next bean, and it picks up stars (for a ghost every round has the
-    pop-up kind, so it can't hoover a race course). 50 stars is a revive (75 for the next one,
-    then 100): with them in hand when you're knocked out you're SAVED BY YOUR STARS on the spot;
+    pop-up kind, so it can't hoover a race course). 100 stars is a revive (175 for the second,
+    and that's the last one a show: `REVIVE` in ghost.ts). A ghost flies a little slower than it
+    used to and has to get closer to a star to take it (`GHOST`): one hunting flat out earns
+    about 50 a round, so a revive takes two rounds of haunting. With them in hand when you're knocked out you're SAVED BY YOUR STARS on the spot;
     otherwise the ghost earns them, and either way you're back in as a bean from the next round.
     Knocked out part way through a survival round or the final, you're a ghost in that round two
     seconds later. No revive in the final. Online each browser flies its own ghost and says where
@@ -896,8 +899,17 @@ and bots; the contestants are original bean characters, not marbles.
   triangles and the analytic obstacles, and an upright capsule against the other beans. Running is
   a velocity controller relative to the ground under it (turntables carry you, conveyors fight you,
   roller beds fling you), faster downhill, losing grip past ~11° of tilt. Jump, dive (Shift: a
-  lunge into a belly slide that bowls over whoever it hits) and grab (hold: the bean in front is
-  slowed and dragged). A hammer, a sweeper, a bumper or a diving bean knocks you over: you become
+  lunge into a belly slide that bowls over whoever it hits) and grab (hold Shift: the nearest bean
+  in front of you is on a short leash, `GRAB_LEN`, for up to four seconds: it can't run off, it's
+  dragged wherever you go, and pulling against you drags you a little. You run at 62% while you
+  hold, it at 30%. DIVE while holding throws it, 11 m/s and knocked over. Held, jump and dive only
+  wriggle: `STRUGGLE` presses close together break free, with a hop away, the holder staggering,
+  and a moment nobody can grab you again. Online the holder's game sends the held bean's owner
+  where it is (`shove` kind `grab` with `by`), a `drop` when it lets go and a `throw`. Bots grab
+  whoever's right in front of them now and then in the races and survival rounds (not the karts,
+  jetpacks, team games or Colour Call), hold a second or two and sometimes throw; held, they
+  mash, faster the better they are. `tools/wobblegrab.mjs` tests all of it on one screen,
+  `tools/wobblegrabnet.mjs` between a host and a guest). A hammer, a sweeper, a bumper or a diving bean knocks you over: you become
   a rolling ball (I = 2/5·m·r², friction impulses at the contact) until you're slow enough on the
   ground to get up — slow measured against what it's lying on, so a turntable or a sweeper
   shoving it doesn't count, and up anyway a second past its time — then a moment it can't be

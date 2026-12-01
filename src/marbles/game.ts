@@ -25,7 +25,7 @@ import { Boxes, POWERS } from './powers.ts';
 import { Auras, Bursts, Trails } from './fx-cool.ts';
 import { BeanRig, OUTFITS, randomOutfit, type Outfit } from './bean.ts';
 import { Confetti, Puffs, Splashes, Rings } from './fx.ts';
-import { BUMP, DASH_CD, GRAVITY, Marble, Mat, Mode } from './physics.ts';
+import { BUMP, DASH_CD, GRAB_BREAK, GRAVITY, Marble, Mat, Mode, STRUGGLE } from './physics.ts';
 import { Stage } from './render.ts';
 import { ordinal, UI, type Row } from './ui.ts';
 import { F, F_CHEER, F_POWER, MAX_PLAYERS, PartyGuest, PartyHost, STRIDE, type CtlMsg, type Member, type NetContestant } from './net.ts';
@@ -495,7 +495,7 @@ export class MarbleGame {
    */
   private tryRevive(saved = false) {
     const me = this.roster.find((x) => x.player);
-    if (!me || !me.out || this.reviveAsked || this.state === 'menu' || this.course?.kind === 'final' || !SHOW[this.roundIdx + 1]) return false;
+    if (!me || !me.out || this.reviveAsked || this.reviveN >= REVIVE.max || this.state === 'menu' || this.course?.kind === 'final' || !SHOW[this.roundIdx + 1]) return false;
     const cost = this.reviveCost();
     if (this.starCount < cost) return false;
     this.starCount -= cost;
@@ -1850,6 +1850,51 @@ export class MarbleGame {
     else G.pass(p.m.id, to.x, to.z, w.time);
   }
   private grabWas = false;
+  /** the grab's shout at the top is up (so it only takes down its own) */
+  private grabCall = false;
+  private wasHeld = false;
+  /** grabbing, being grabbed, throwing and breaking free, for your bean */
+  private grabFeedback(p: Racer) {
+    const m = p.m;
+    const name = (x: Marble | null) => this.racers.find((r) => r.m === x)?.c.name.toUpperCase() ?? 'THEM';
+    if (m.grabbed) {
+      this.ui.pop('GOT YOU!', true);
+      this.sound.notes([64, 71], 0.04, 0.3, true);
+      this.shake = Math.max(this.shake, 0.1);
+    }
+    if (m.threw) {
+      this.ui.pop('THROWN!', true);
+      this.sound.notes([60, 67, 76], 0.04, 0.4, true);
+      this.shake = Math.max(this.shake, 0.25);
+      this.fovKick = Math.max(this.fovKick, 4);
+    }
+    if (m.broke) {
+      this.ui.pop('BROKE FREE!', true);
+      this.sound.notes([67, 72, 79], 0.05, 0.35, true);
+    }
+    if (m.thrown) {
+      this.ui.pop('WHOOOA!', true);
+      this.shake = Math.max(this.shake, 0.3);
+    }
+    const held = m.heldT > 0 && m.mode !== Mode.Tumble;
+    if (held && !this.wasHeld) {
+      this.ui.pop('GRABBED!', true);
+      this.sound.voice('wah', m.id, m.pos.x, m.pos.y, m.pos.z, true);
+    }
+    this.wasHeld = held;
+    let say: string | null = null;
+    if (held) {
+      const k = Math.min(STRUGGLE, Math.floor(m.struggle));
+      say = `${name(m.heldBy)} HAS YOU! MASH JUMP  ${'■'.repeat(k)}${'□'.repeat(STRUGGLE - k)}`;
+    } else if (m.holding) say = `YOU HAVE ${name(m.holding)}! DIVE: THROW · LET GO OF GRAB: DROP`;
+    if (say) {
+      this.ui.call(say, held ? 0xff5a4f : 0x37c25a);
+      this.grabCall = true;
+    } else if (this.grabCall) {
+      this.ui.call(null);
+      this.grabCall = false;
+    }
+  }
 
   /** the net bulges and the place goes up */
   private cupGoal(team: number, by: number, own: boolean, ball: number, pts = 1) {
@@ -1973,6 +2018,7 @@ export class MarbleGame {
     if (!p) return;
     const w = this.course!.b.world;
     const c = this.course!;
+    this.grabFeedback(p);
     if (p.m.bonked) {
       p.m.bonked = false;
       // (the hit lands: a beat of slow motion, solo; online the clock is everyone's)
@@ -2561,7 +2607,7 @@ export class MarbleGame {
         break;
       case 'shove':
         if (!r) return;
-        if (r.local) this.applyShove(r, m.kind, m.v);
+        if (r.local) this.applyShove(r, m.kind, m.v, m.by);
         else h.send(r.c.owner, m);
         break;
       case 'pass':
@@ -2690,7 +2736,7 @@ export class MarbleGame {
         if (this.state === 'over' || this.state === 'play') this.toResults();
         break;
       case 'shove':
-        if (r?.local) this.applyShove(r, m.kind, m.v);
+        if (r?.local) this.applyShove(r, m.kind, m.v, m.by);
         break;
       case 'tiles':
         this.teamPlay?.heard(m.c);
@@ -2836,7 +2882,7 @@ export class MarbleGame {
       const key = `${sh.target.id}:${sh.kind}`;
       if (now - (this.shoveT.get(key) ?? -9) < (sh.kind === 'knock' ? 0.4 : 0.12)) continue;
       this.shoveT.set(key, now);
-      const msg: CtlMsg = { t: 'shove', id: sh.target.id, kind: sh.kind, v: [sh.vx, sh.vy, sh.vz] };
+      const msg: CtlMsg = { t: 'shove', id: sh.target.id, kind: sh.kind, v: [sh.vx, sh.vy, sh.vz], ...(sh.by !== undefined ? { by: sh.by } : {}) };
       if (this.guest) this.guest.send(msg);
       else {
         const r = this.racers.find((x) => x.m === sh.target);
@@ -2907,16 +2953,27 @@ export class MarbleGame {
   }
 
   /** someone else's bean did something to mine */
-  private applyShove(r: Racer, kind: 'knock' | 'grab', v: [number, number, number]) {
+  private applyShove(r: Racer, kind: 'knock' | 'grab' | 'throw' | 'drop', v: [number, number, number], by?: number) {
     const m = r.m;
     if (!m.active || m.frozen) return;
     if (kind === 'knock') {
       m.vel.set(v[0], Math.max(m.vel.y, v[1]), v[2]);
       m.knock(BUMP.down);
+    } else if (kind === 'throw') {
+      Marble.throwOf(m, v[0], v[1], v[2]);
+    } else if (kind === 'drop') {
+      if (m.heldBy && m.heldBy.id === by) m.unheld();
     } else {
-      m.heldT = Math.max(m.heldT, 0.3);
-      m.vel.x += v[0] * 0.3;
-      m.vel.z += v[2] * 0.3;
+      // held by someone on another screen: on the leash to their bean here (physics.ts holds). A
+      // message that comes late, when the two are already far apart here, doesn't haul it back
+      if (m.freeT > 0 || m.mode === Mode.Tumble || m.iron) return;
+      const h = this.racers.find((x) => x.c.id === by)?.m;
+      if (!h || h === m) return;
+      if (m.heldBy !== h && Math.hypot(m.pos.x - h.pos.x, m.pos.z - h.pos.z) > GRAB_BREAK) return;
+      if (m.heldT <= 0) m.struggle = 0;
+      // (long enough to ride out a late message or two)
+      m.heldT = Math.max(m.heldT, 0.5);
+      m.heldBy = h;
     }
   }
 
@@ -3392,7 +3449,7 @@ export class MarbleGame {
     const gh = this.ghostsI?.me;
     const mineR = this.roster.find((x) => x.player);
     const cost = this.reviveCost();
-    const canRevive = c.kind !== 'final' && !!SHOW[this.roundIdx + 1];
+    const canRevive = c.kind !== 'final' && !!SHOW[this.roundIdx + 1] && (this.reviveAsked || this.reviveN < REVIVE.max);
     const spectating = gh ? `GHOST · fly to the stars · JUMP: boo! · DIVE: next bean${this.reviveAsked ? ' · you are back next round' : canRevive ? ` · ${Math.max(0, cost - this.starCount)} more to revive` : ''}${noPeople ? ' · ENTER to skip' : ''}` : !p || p.out ? `Watching ${f?.c.name ?? ''} · ←/→ to switch${noPeople ? ' · ENTER to skip the rest' : ''}` : p.fin > 0 && noPeople && this.state === 'play' ? 'You are through! The rest are still at it · ENTER to skip' : undefined;
     if (spectating && !gh && (this.pressed.has('ArrowLeft') || this.pressed.has('KeyA'))) this.spectate--;
     if (spectating && !gh && (this.pressed.has('ArrowRight') || this.pressed.has('KeyD'))) this.spectate++;

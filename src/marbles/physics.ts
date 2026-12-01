@@ -47,10 +47,23 @@ export const DASH_CD = 1.25;
 const SLIDE_DRAG = 15;
 const SLIDE_TURN = 2.4;
 const DIVE_AIR_TURN = 1.5;
-/** grabbing: reach, how long a hold lasts, the wait after */
-const GRAB_REACH = 1.45;
-const GRAB_T = 2.6;
-const GRAB_CD = 1.0;
+/**
+ * Grabbing: reach (centre to centre), how long a hold can last, the wait after. A held bean is on a
+ * short leash (GRAB_LEN): it can't run off, it's dragged wherever the holder goes, and its jump and
+ * dive buttons only wriggle (STRUGGLE presses close together break it free). DIVE while holding
+ * throws: THROW_V forward, THROW_UP up, knocked over for THROW_DOWN seconds.
+ */
+const GRAB_REACH = 1.75;
+const GRAB_T = 4;
+const GRAB_CD = 1.2;
+const GRAB_LEN = 1.12;
+/** further apart than this (over an edge, something big in between), a hold is broken */
+export const GRAB_BREAK = GRAB_REACH + 1.4;
+export const STRUGGLE = 7;
+const STRUGGLE_FADE = 1.1;
+const THROW_V = 11;
+const THROW_UP = 5.8;
+export const THROW_DOWN = 1.1;
 
 /**
  * Bean on bean. `e`: how lively a hard knock is. A dive that lands adds `add` of the diver's speed,
@@ -94,10 +107,12 @@ export interface Hit {
 /** something a local bean did to a puppet (the game tells its owner) */
 export interface Shove {
   target: Marble;
-  kind: 'knock' | 'grab';
+  /** a grab sends the holder's position (vx, vy, vz) and id (`by`): the owner's game leashes it there */
+  kind: 'knock' | 'grab' | 'throw' | 'drop';
   vx: number;
   vy: number;
   vz: number;
+  by?: number;
 }
 
 export const enum Mode {
@@ -157,6 +172,15 @@ export class Marble {
   holdT = 0;
   grabCD = 0;
   heldT = 0;
+  /** who holds it (a puppet, when it's someone on another screen) */
+  heldBy: Marble | null = null;
+  /** wriggling: presses while held (fading away); at STRUGGLE it's free */
+  struggle = 0;
+  /** just broke free: a moment nobody can grab it again */
+  freeT = 0;
+  /** what it held last frame (a puppet let go of is told so); how long a held puppet's state has stopped saying held */
+  lastHeld: Marble | null = null;
+  lostT = 0;
   /** per-partner sound cooldowns */
   readonly quiet = new Map<unknown, number>();
   /** this frame: bounced off someone's head */
@@ -167,6 +191,10 @@ export class Marble {
   knocked = false;
   landed = 0;
   grabbed = false;
+  /** this frame: threw the bean it held; broke free of a hold; was thrown */
+  threw = false;
+  broke = false;
+  thrown = false;
   /** where it is now (the course's fields: low gravity, ice, quicksand): gravity, grip, run speed, jump */
   gK = 1;
   gripK = 1;
@@ -196,6 +224,16 @@ export class Marble {
   /** this bean's dive just bowled someone over */
   bonked = false;
   constructor(readonly id: number) {}
+  /** thrown (by someone here, or a throw that came over the net): up and away, and down for a bit */
+  static throwOf(o: Marble, vx: number, vy: number, vz: number) {
+    o.unheld();
+    o.vel.set(vx, vy, vz);
+    o.groundT = 1;
+    o.guardT = 0;
+    o.mode = Mode.Run;
+    o.knock(THROW_DOWN);
+    o.thrown = true;
+  }
   get grounded() {
     return this.groundT < 0.1;
   }
@@ -215,9 +253,21 @@ export class Marble {
     this.tumbleT = Math.max(this.tumbleT, t);
   }
   release() {
-    if (this.holding) this.grabCD = GRAB_CD;
+    const o = this.holding;
+    if (o) {
+      this.grabCD = GRAB_CD;
+      if (o.heldBy === this) o.heldBy = null;
+    }
     this.holding = null;
     this.holdT = 0;
+  }
+  /** out of someone's hands (thrown, broken free, gone): forget it was held */
+  unheld() {
+    const h = this.heldBy;
+    if (h && h.holding === this) h.release();
+    this.heldBy = null;
+    this.heldT = 0;
+    this.struggle = 0;
   }
 }
 
@@ -566,7 +616,7 @@ export class World {
   /** per frame: the jump, the dive, the grab */
   private controlFrame(m: Marble, dt: number) {
     if (m.active && !m.frozen && !m.puppet) this.applyFields(m, dt);
-    m.hopped = m.dashed = m.knocked = m.grabbed = m.bounced = false;
+    m.hopped = m.dashed = m.knocked = m.grabbed = m.bounced = m.threw = m.broke = m.thrown = false;
     m.landed = 0;
     if (!m.active || m.frozen || m.puppet) {
       m.jump = m.dash = false;
@@ -578,8 +628,24 @@ export class World {
     m.jump = m.dash = false;
     m.dashCD = Math.max(0, m.dashCD - dt);
     m.grabCD = Math.max(0, m.grabCD - dt);
+    m.freeT = Math.max(0, m.freeT - dt);
     m.heldT = Math.max(0, m.heldT - dt);
+    m.struggle = Math.max(0, m.struggle - STRUGGLE_FADE * dt);
+    if (m.heldT <= 0) {
+      m.heldBy = null;
+      m.struggle = 0;
+    } else if (m.mode !== Mode.Tumble) {
+      // held: jump and dive only wriggle, and enough of it close together breaks the hold
+      if (m.jumpBuf > 0 || m.dashBuf > 0) m.struggle += (m.jumpBuf > 0 ? 1 : 0) + (m.dashBuf > 0 ? 1 : 0);
+      m.jumpBuf = m.dashBuf = 0;
+      if (m.struggle >= STRUGGLE) this.breakFree(m);
+    }
     const ok = m.mode === Mode.Run && m.upT <= 0;
+    // holding someone: DIVE throws them (where you're steering, or straight ahead)
+    if (m.holding && m.dashBuf > 0 && ok) {
+      m.dashBuf = 0;
+      this.throwHeld(m);
+    }
     // on your belly: jump pops you up out of the slide, at about running speed
     if (m.jumpBuf > 0 && m.mode === Mode.Dive && m.groundT < 0.14 && m.diveT > 0.05) {
       m.jumpBuf = 0;
@@ -626,50 +692,155 @@ export class World {
       m.release();
     }
     m.dashBuf = Math.max(0, m.dashBuf - dt);
-    // the grab: someone just in front, within reach
-    if (m.grab && ok && !m.holding && m.grabCD <= 0) {
+    // the grab: someone in front, within reach (the nearest, the one most in front winning a tie)
+    if (m.grab && ok && !m.holding && m.grabCD <= 0 && m.heldT <= 0) {
       const fx = Math.sin(m.yaw), fz = Math.cos(m.yaw);
-      let best: Marble | null = null, bd = GRAB_REACH;
+      let best: Marble | null = null, bs = Infinity;
       for (const o of this.marbles) {
-        if (o === m || !o.active || o.frozen || o.mode === Mode.Tumble) continue;
+        if (o === m || !o.active || o.frozen || o.kart || o.iron || o.freeT > 0 || o.mode === Mode.Tumble) continue;
+        // (already in someone else's hands)
+        if (o.heldT > 0 && o.heldBy && o.heldBy !== m) continue;
         const dx = o.pos.x - m.pos.x, dz = o.pos.z - m.pos.z, dy = o.pos.y - m.pos.y;
-        if (Math.abs(dy) > 1.1) continue;
+        if (Math.abs(dy) > 1.3) continue;
         const d = Math.hypot(dx, dz);
-        if (d > bd || d < 1e-3 || (dx * fx + dz * fz) / d < 0.45) continue;
+        if (d > GRAB_REACH || d < 1e-3) continue;
+        const dot = (dx * fx + dz * fz) / d;
+        // (anyone in the front half; right up against you, a little behind your shoulder too)
+        if (dot < (d < 1.15 ? -0.2 : 0.2)) continue;
+        const score = d - dot * 0.5;
+        if (score >= bs) continue;
         best = o;
-        bd = d;
+        bs = score;
       }
       if (best) {
         m.holding = best;
         m.holdT = GRAB_T;
         m.grabbed = true;
+        best.heldBy = m;
+        best.heldT = Math.max(best.heldT, 0.25);
+        best.struggle = 0;
+        // (turn to face them)
+        m.yaw = Math.atan2(best.pos.x - m.pos.x, best.pos.z - m.pos.z);
       }
     }
-    if (m.holding && (!m.grab || m.holdT <= 0 || m.mode !== Mode.Run || !m.holding.active || m.holding.mode === Mode.Tumble)) m.release();
+    if (m.holding) {
+      const o = m.holding;
+      m.lostT = o.puppet && m.holdT < GRAB_T - 0.5 && o.heldT <= 0 ? m.lostT + dt : 0;
+      if (!m.grab || m.holdT <= 0 || m.mode !== Mode.Run || !o.active || o.frozen || o.mode === Mode.Tumble || o.iron) m.release();
+      // (a person on another screen broke free there: their state stops saying held, for a while)
+      else if (m.lostT > 0.4) m.release();
+    }
+    // (a person on another screen let go of, not thrown: told straight away)
+    const was = m.lastHeld;
+    if (was && was !== m.holding && was.puppet && !m.threw) this.shoves.push({ target: was, kind: 'drop', vx: 0, vy: 0, vz: 0, by: m.id });
+    m.lastHeld = m.holding;
   }
 
-  /** holds: the one held is slowed and dragged back toward the one holding */
+  /** a held bean wriggles free: out of the hands, a hop away, and nobody grabs it for a moment */
+  private breakFree(m: Marble) {
+    const h = m.heldBy;
+    let ax = -Math.sin(m.yaw), az = -Math.cos(m.yaw);
+    if (h) {
+      const dx = m.pos.x - h.pos.x, dz = m.pos.z - h.pos.z, d = Math.hypot(dx, dz);
+      if (d > 1e-3) (ax = dx / d), (az = dz / d);
+      if (h.holding === m) {
+        h.release();
+        // (the holder staggers: it can't just grab straight back)
+        h.grabCD = 1.6;
+        h.upT = Math.max(h.upT, 0.3);
+        h.vel.x -= ax * 2.5;
+        h.vel.z -= az * 2.5;
+      }
+    }
+    m.unheld();
+    m.freeT = 1.4;
+    m.vel.x += ax * 5.5;
+    m.vel.z += az * 5.5;
+    m.vel.y = Math.max(m.vel.y, 4.2);
+    m.groundT = 1;
+    m.broke = true;
+  }
+
+  /** a DIVE with someone in your hands: they go flying */
+  private throwHeld(m: Marble) {
+    const o = m.holding!;
+    let fx = m.input.x, fz = m.input.z;
+    const il = Math.hypot(fx, fz);
+    if (il > 0.2) (fx /= il), (fz /= il);
+    else (fx = Math.sin(m.yaw)), (fz = Math.cos(m.yaw));
+    m.yaw = Math.atan2(fx, fz);
+    const vx = fx * THROW_V + m.vel.x * 0.35, vz = fz * THROW_V + m.vel.z * 0.35, vy = THROW_UP;
+    m.release();
+    m.grabCD = GRAB_CD;
+    m.dashCD = Math.max(m.dashCD, DASH_CD * 0.5);
+    m.threw = true;
+    // (a little step back from the heave)
+    m.vel.x -= fx * 1.5;
+    m.vel.z -= fz * 1.5;
+    if (o.puppet) {
+      this.shoves.push({ target: o, kind: 'throw', vx, vy, vz });
+      return;
+    }
+    Marble.throwOf(o, vx, vy, vz);
+    o.hitBy = m.id;
+    o.hitT = this.time;
+  }
+
+  /**
+   * Holds: the one held is on a short leash to the one holding. It can't move away (the leash takes
+   * out any speed apart, and pulls it back in), so wherever the holder goes it's dragged along;
+   * pulling against it drags the holder back a little. A held bean on another screen is told where
+   * its holder is (its own game leashes it); a held bean here whose holder is on another screen is
+   * leashed to that puppet.
+   */
   private holds(h: number) {
     for (const m of this.marbles) {
       const o = m.holding;
       if (!o || m.puppet) continue;
       m.holdT -= h;
-      const dx = m.pos.x - o.pos.x, dz = m.pos.z - o.pos.z;
+      const dx = o.pos.x - m.pos.x, dz = o.pos.z - m.pos.z;
       const d = Math.hypot(dx, dz);
-      if (d > GRAB_REACH + 0.9) {
+      // (torn apart: over an edge, or something big in between)
+      if (d > GRAB_BREAK || Math.abs(o.pos.y - m.pos.y) > 2.4) {
         m.release();
         continue;
       }
       if (o.puppet) {
-        this.shoves.push({ target: o, kind: 'grab', vx: d > 1.1 ? (dx / d) * 2.5 : 0, vy: 0, vz: d > 1.1 ? (dz / d) * 2.5 : 0 });
+        this.shoves.push({ target: o, kind: 'grab', vx: m.pos.x, vy: m.pos.y, vz: m.pos.z, by: m.id });
         continue;
       }
       o.heldT = Math.max(o.heldT, 0.2);
-      if (d > 1.1) {
-        // (pulled back in, a little at a time)
-        const k = Math.min(1, (d - 1.1) * 6 * h);
-        o.vel.x += (dx / d) * 9 * k;
-        o.vel.z += (dz / d) * 9 * k;
+      o.heldBy = m;
+      this.leash(o, m, h, 0.22);
+    }
+    for (const o of this.marbles) {
+      const m = o.heldBy;
+      if (o.puppet || !m || !m.puppet || o.heldT <= 0 || !o.active) continue;
+      if (Math.hypot(o.pos.x - m.pos.x, o.pos.z - m.pos.z) > GRAB_BREAK || Math.abs(o.pos.y - m.pos.y) > 2.4) o.unheld();
+      else this.leash(o, m, h, 0);
+    }
+  }
+  private leash(o: Marble, m: Marble, h: number, share: number) {
+    const dx = o.pos.x - m.pos.x, dz = o.pos.z - m.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d <= GRAB_LEN || d < 1e-4) return;
+    const nx = dx / d, nz = dz / d;
+    // (pulled in quickly, not snapped: a grab from arm's length reels them in over a few frames)
+    const over = (d - GRAB_LEN) * Math.min(1, 40 * h);
+    o.pos.x -= nx * over * (1 - share);
+    o.pos.z -= nz * over * (1 - share);
+    // (no speed apart along the leash)
+    const rv = (o.vel.x - m.vel.x) * nx + (o.vel.z - m.vel.z) * nz;
+    if (rv > 0) {
+      o.vel.x -= nx * rv * (1 - share);
+      o.vel.z -= nz * rv * (1 - share);
+    }
+    if (share > 0 && !m.puppet) {
+      m.pos.x += nx * over * share;
+      m.pos.z += nz * over * share;
+      if (rv > 0) {
+        m.vel.x += nx * rv * share;
+        m.vel.z += nz * rv * share;
       }
     }
   }
@@ -724,7 +895,7 @@ export class World {
     } else if (grounded) {
       // running: toward the input's velocity relative to the ground, faster downhill
       const n = m.groundN;
-      let run = RUN * m.runK * (m.heldT > 0 ? 0.38 : m.holding ? 0.6 : 1);
+      let run = RUN * m.runK * (m.heldT > 0 ? 0.3 : m.holding ? 0.62 : 1);
       if (il > 0.02) run *= 1 + 3.2 * Math.max(0, (n.x * inp.x + n.z * inp.z) / il);
       if (m.upT > 0) run = 0;
       const tx = m.groundVel.x + inp.x * run, tz = m.groundVel.z + inp.z * run;

@@ -84,6 +84,6 @@ console.log(JSON.stringify(res, null, 1));
 console.log('page errors', errs.length, errs.slice(0, 3));
 await browser.close();
 const fin = Object.values(res.finals);
-const ok = !res.badRound && !res.badMode && !res.badLen && !res.teamLate && !res.sameAsLast && !res.sameFinal && !res.sameKinds && !res.racesTogether && fin.length === 4 && Math.max(...fin) - Math.min(...fin) <= 2 && !res.repeats && !res.unreachable && !res.badTiles && !res.never.length && !errs.length;
+const ok = !res.badRound && !res.badMode && !res.badLen && !res.teamLate && !res.sameAsLast && !res.sameFinal && !res.sameKinds && !res.racesTogether && fin.length === 3 && Math.max(...fin) - Math.min(...fin) <= 2 && !res.repeats && !res.unreachable && !res.badTiles && !res.never.length && !errs.length;
 console.log(ok ? 'PASS' : 'FAIL');
 process.exit(ok ? 0 : 1);

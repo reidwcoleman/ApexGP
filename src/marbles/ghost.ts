@@ -9,8 +9,9 @@ import * as THREE from 'three';
  * Each browser flies its own ghost and says where it is a few times a second, so the friends
  * you're playing with see you (and your BOO!) haunting the round.
  */
-export const REVIVE = { cost: 50, more: 25 };
-export const GHOST = { speed: 15, kartSpeed: 34, reach: 2.3, leash: 70, send: 1 / 7 };
+/** a revive: `cost` stars, then `more` on top for each one after; at most `max` a show */
+export const REVIVE = { cost: 100, more: 75, max: 2 };
+export const GHOST = { speed: 13, kartSpeed: 30, reach: 1.6, leash: 70, send: 1 / 7 };
 
 function ghostMesh(color: number) {
   const g = new THREE.Group();

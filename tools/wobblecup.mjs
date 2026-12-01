@@ -8,7 +8,7 @@ import { CHROME, ANGLE } from './chrome.mjs';
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const port = opt('port', '5197');
-const rounds = opt('rounds', 'beancup,bigpush,overfence,volleyfolly,beanhoops,beanbowl').split(',');
+const rounds = opt('rounds', 'beancup,bigpush,overfence,volleyfolly,beanhoops').split(',');
 const runs = Number(opt('runs', 2));
 let browser;
 for (let tries = 0; tries < 6 && !browser; tries++) {

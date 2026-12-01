@@ -57,7 +57,7 @@ export type CtlMsg =
   | { t: 'results' }
   | { t: 'champion' }
   /** a bean did something to someone else's (sent to the host, which passes it on to the owner) */
-  | { t: 'shove'; id: number; kind: 'knock' | 'grab'; v: [number, number, number] }
+  | { t: 'shove'; id: number; kind: 'knock' | 'grab' | 'throw' | 'drop'; v: [number, number, number]; by?: number }
   | { t: 'lobby' }
   /** the team round: the host's floor (one digit a tile), and a paint bomb set off */
   | { t: 'tiles'; c: string }

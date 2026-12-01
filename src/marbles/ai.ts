@@ -9,7 +9,7 @@ import { CrumbleBrain } from './ai-crumble.ts';
 import { TeamBrain } from './ai-team.ts';
 import { STYLES, type Style } from './ai-style.ts';
 import type { Course } from './courses.ts';
-import { GRAVITY, JUMP_V, RADIUS, type Marble } from './physics.ts';
+import { GRAVITY, JUMP_V, Mode, RADIUS, type Marble } from './physics.ts';
 
 /**
  * The other contestants. A bot drives a racing line worked out from the course (a rubber band
@@ -159,7 +159,83 @@ export class Bot {
     return this.lanes[k];
   }
 
+  // grabbing: when it next looks for someone to grab, how long it means to hold on, its next wriggle
+  private grabWait = 1.5;
+  private grabFor = 0;
+  private grabTry = 0;
+  private mashT = 0;
   update(dt: number, t: number, c: Course, all: Marble[]) {
+    this.steer(dt, t, c, all);
+    if (t >= c.state.go + this.react) this.grabs(dt, c, all);
+  }
+
+  /**
+   * Grabs. Held, it wriggles (a better bot mashes faster, so it's free sooner). In the races and the
+   * survival rounds a pushy one grabs whoever's right in front of it now and then, hangs on a moment
+   * (dragging them back) and then, as often as not, throws them: off the plate, if it's a plate.
+   * Not in the karts, the jetpacks, the team games or Colour Call.
+   */
+  private grabs(dt: number, c: Course, all: Marble[]) {
+    const m = this.m;
+    if (m.heldT > 0 && m.mode !== Mode.Tumble) {
+      this.mashT -= dt;
+      if (this.mashT <= 0) {
+        m.jump = true;
+        this.mashT = (0.7 + 0.6 * this.rnd()) / (2.6 + 3.2 * this.skill - 1.2 * this.ease);
+      }
+      m.grab = false;
+      return;
+    }
+    this.mashT = 0;
+    // (Colour Call: held, nobody reaches the colour in time; a bot grab there is a knockout)
+    if (c.kart || c.rocket || c.team || c.cup || c.call || !m.active || m.frozen) {
+      m.grab = false;
+      return;
+    }
+    if (m.holding) {
+      this.grabFor -= dt;
+      const o = m.holding;
+      if (this.grabFor <= 0) {
+        // the throw, now and then: a bruiser aims it off the plate (away from the middle, through
+        // them), anyone else just heaves it the way it's facing
+        if (this.rnd() < 0.15 + 0.3 * this.aggr) {
+          const P = c.plate;
+          if (P && this.style.walls) {
+            const dx = o.pos.x - P.center.x, dz = o.pos.z - P.center.z, d = Math.hypot(dx, dz) || 1;
+            m.input.set(dx / d, 0, dz / d);
+          }
+          m.dash = true;
+        }
+        m.grab = false;
+        this.grabWait = (9 + this.rnd() * 12) / (0.4 + this.aggr);
+        return;
+      }
+      m.grab = true;
+      return;
+    }
+    // (a grab that didn't land: give up on it)
+    if (m.grab) {
+      this.grabTry -= dt;
+      if (this.grabTry <= 0) m.grab = false;
+      else return;
+    }
+    this.grabWait -= dt;
+    if (this.grabWait > 0 || m.mode !== Mode.Run || m.groundT > 0.1) return;
+    this.grabWait = 0.35;
+    if (this.rnd() > this.aggr * (0.35 + 0.65 * this.style.shove) * (1 - 0.6 * this.ease) * 0.12) return;
+    const fx = Math.sin(m.yaw), fz = Math.cos(m.yaw);
+    for (const o of all) {
+      if (o === m || !o.active || o.frozen || o.mode === Mode.Tumble || o.heldT > 0 || o.freeT > 0) continue;
+      const dx = o.pos.x - m.pos.x, dz = o.pos.z - m.pos.z, d = Math.hypot(dx, dz);
+      if (d > 1.6 || d < 1e-3 || Math.abs(o.pos.y - m.pos.y) > 1 || (dx * fx + dz * fz) / d < 0.3) continue;
+      m.grab = true;
+      this.grabTry = 0.25;
+      this.grabFor = 0.5 + this.rnd() * (0.6 + this.aggr);
+      return;
+    }
+  }
+
+  private steer(dt: number, t: number, c: Course, all: Marble[]) {
     const m = this.m;
     // (the course's analysis: worked out on the first look, while the field waits at the gate)
     if (c.path) courseAI(c);

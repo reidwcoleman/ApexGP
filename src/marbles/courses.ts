@@ -139,21 +139,23 @@ export const ROUNDS: Record<RoundId, RoundInfo> = {
  * host's). The default is every round once, for the test links (?round=N).
  */
 // (the old running order keeps its indexes for the test tools; the team round is 6)
-export const DEFAULT_SHOW: RoundId[] = ['timber', 'paintmill', 'jumpclub', 'ridge', 'tiptop', 'summit', 'paintparty', 'hopscotch', 'bonkbay', 'knockknock', 'whirligig', 'bonkalley', 'wobblewalk', 'skystairs', 'jellyjunction', 'crownpeak', 'splatring', 'punchline', 'rumblehill', 'lavarush', 'meltdown', 'petalpass', 'ticktock', 'moonrun', 'sliprink', 'stormdeck', 'rocketrumble', 'colourcall', 'discodash', 'bigtop', 'treasuretrail', 'blockparty', 'crownkeep', 'beanbaygp', 'beancup', 'bigpush', 'overfence', 'volleyfolly', 'beanbowl', 'beanhoops', 'sundaespeedway', 'gatecrashers', 'crowngp'];
+export const DEFAULT_SHOW: RoundId[] = ['timber', 'paintmill', 'jumpclub', 'ridge', 'tiptop', 'summit', 'paintparty', 'hopscotch', 'bonkbay', 'knockknock', 'whirligig', 'bonkalley', 'wobblewalk', 'skystairs', 'jellyjunction', 'crownpeak', 'splatring', 'punchline', 'rumblehill', 'lavarush', 'meltdown', 'petalpass', 'ticktock', 'moonrun', 'sliprink', 'stormdeck', 'rocketrumble', 'colourcall', 'discodash', 'bigtop', 'treasuretrail', 'blockparty', 'beanbaygp', 'beancup', 'bigpush', 'overfence', 'volleyfolly', 'beanhoops', 'sundaespeedway', 'gatecrashers', 'crowngp'];
 export const SHOW: RoundInfo[] = DEFAULT_SHOW.map((id) => ROUNDS[id]);
 /** the rounds a show is dealt from (the old chute races are kept for the test links only) */
 export const RACE_POOL: RoundId[] = ['hopscotch', 'bonkbay', 'knockknock', 'whirligig', 'bonkalley', 'wobblewalk', 'skystairs', 'jellyjunction', 'punchline', 'rumblehill', 'lavarush', 'petalpass', 'ticktock', 'moonrun', 'sliprink', 'discodash', 'bigtop', 'treasuretrail', 'blockparty'];
 export const SURVIVAL_POOL: RoundId[] = ['jumpclub', 'tiptop', 'meltdown', 'stormdeck', 'rocketrumble', 'colourcall'];
 /** the games that are neither: each show has at least one */
-export const PARTY_POOL: RoundId[] = ['paintparty', 'splatring', 'beanbowl', 'beancup', 'bigpush', 'overfence', 'volleyfolly', 'beanhoops', 'beanbaygp', 'sundaespeedway'];
+export const PARTY_POOL: RoundId[] = ['paintparty', 'splatring', 'beancup', 'bigpush', 'overfence', 'volleyfolly', 'beanhoops', 'beanbaygp', 'sundaespeedway'];
 /** the team games played with a ball on a pitch (half the field goes home) */
-export const BALL_ROUNDS: RoundId[] = ['beancup', 'bigpush', 'overfence', 'volleyfolly', 'beanhoops', 'beanbowl'];
+export const BALL_ROUNDS: RoundId[] = ['beancup', 'bigpush', 'overfence', 'volleyfolly', 'beanhoops'];
 /**
  * The finals. A show ends in one of them, and they're dealt like cards: none comes round again
- * until the others have all had their turn. Gate Crashers (a gate each, balls, lives), Crown
- * Keeper (hold the crown), the Crown Grand Prix (karts) and Crown Peak (the long race).
+ * until the others have all had their turn. Gate Crashers (a gate each, balls, lives), the Crown
+ * Grand Prix (karts) and Crown Peak (the long race). Crown Keeper (hold the crown) and Bean Bowl
+ * (football) were taken out of the show at the user's request on 2026-12-01 (their code is still
+ * here, but no show deals them and the test links no longer reach them).
  */
-export const FINALS: RoundId[] = ['gatecrashers', 'crownkeep', 'crowngp', 'crownpeak'];
+export const FINALS: RoundId[] = ['gatecrashers', 'crowngp', 'crownpeak'];
 export const POOL: RoundId[] = [...RACE_POOL, ...SURVIVAL_POOL, ...PARTY_POOL, ...FINALS];
 
 /**
@@ -168,7 +170,7 @@ export const MODES = {
   floor: ['meltdown', 'colourcall'],
   dodge: ['jumpclub', 'tiptop', 'stormdeck'],
   team: ['paintparty', 'splatring'],
-  ball: ['beancup', 'bigpush', 'overfence', 'volleyfolly', 'beanhoops', 'beanbowl'],
+  ball: ['beancup', 'bigpush', 'overfence', 'volleyfolly', 'beanhoops'],
 } satisfies Record<string, RoundId[]>;
 export type ModeId = keyof typeof MODES;
 /** what the round card calls it */

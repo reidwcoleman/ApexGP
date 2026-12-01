@@ -2,7 +2,7 @@
 // given with you knocked out in the first one (a survival round), then reports every round: were
 // you a ghost, how many stars it picked up, was the revive taken, were you back in.
 //   node tools/wobbleghost.mjs [--show jumpclub,paintparty,beanbaygp,hopscotch,gatecrashers] [--stars 0] [--measure 1] [--out dir]
-//   --stars N: the stars you have when you're knocked out (50 or more: saved on the spot)
+//   --stars N: the stars you have when you're knocked out (100 or more: saved on the spot)
 //   --measure 1: the revive is priced out of reach, so every round is flown as a ghost (how many stars does each give?)
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
@@ -86,7 +86,7 @@ if (!measure && !lost) {
   const took = rows.findIndex((r) => r.asked);
   if (took < 0) { console.log('BAD: the revive was never taken'); bad = 1; }
   else if (rows[took + 1] && !rows[took + 1].inRound) { console.log('BAD: revived, but not in the next round'); bad = 1; }
-  if (stars < 50 && took !== 0 && rows[1] && !rows[1].ghost) { console.log('BAD: out, but no ghost in the next round'); bad = 1; }
+  if (stars < 100 && took !== 0 && rows[1] && !rows[1].ghost) { console.log('BAD: out, but no ghost in the next round'); bad = 1; }
 }
 if (lost) console.log('LOST THE PAGE');
 console.log(said.length ? `SAID: ${[...new Set(said)].join(' | ')}` : 'CONSOLE CLEAN');
