@@ -609,13 +609,16 @@ button:active{transform:scale(.97)}code{display:block;margin-top:32px;color:#8a8
   // ---- menu ----
   const drawEngines = () => $('#engines').replaceChildren(...Object.entries(ENGINES).map(([k, e]) => {
     const b = el('button', '', e.name); b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(k === engineKey));
-    b.addEventListener('click', () => { engineKey = k; googleSaidNo = 0; store.set('engine', k); drawEngines(); paint(); });
+    b.addEventListener('click', () => { engineKey = k; googleSaidNo = 0; store.set('engine', k); drawEngines(); paint(); closeMenu(); toast('Searching with ' + e.name); });
     return b;
   }));
   function closeMenu() { if (menu.hidden) return; menu.hidden = true; menuB.setAttribute('aria-expanded', 'false'); }
   menuB.addEventListener('click', () => { menu.hidden = !menu.hidden; menuB.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) $('button', menu).focus(); });
   addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && !menuB.contains(e.target)) closeMenu(); });
   menu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeMenu(); menuB.focus(); } });
+  // it also closes when Escape is pressed anywhere, or when focus moves on to something else
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+  addEventListener('focusin', (e) => { if (!menu.hidden && !menu.contains(e.target) && !menuB.contains(e.target)) closeMenu(); });
   menu.addEventListener('click', async (e) => {
     const act = e.target.closest('[data-act]');
     if (!act) return;
