@@ -410,6 +410,21 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     }
   }
 
+  // boats moored along the marina piers (piers every 30 m from z -60, running x 152 -> 205)
+  for (let pz = -60; pz <= 90; pz += 30) {
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 2; k++) {
+        if (r() < 0.25) continue;
+        // Teo's berth on the first pier stays free
+        if (pz === 0 && side > 0 && k === 1) continue;
+        const big = r() < 0.5;
+        const bx = 172 + k * 16 + r() * 3;
+        const bz = pz + 1.5 + side * (big ? 3.4 : 2.9);
+        P(big ? 'boat_a' : 'boat_b', bx, bz, (side < 0 ? 0 : Math.PI) + (r() - 0.5) * 0.06);
+      }
+    }
+  }
+
   // signals at the junctions (one mast per corner, arm reaching over the approach)
   for (const n of nodes) {
     if (!n.signal) continue;
@@ -425,7 +440,8 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
   // the beach: palms in the park strip, umbrellas, loungers, lifeguard huts
   for (let z = ISLAND.z0 + 30; z < ISLAND.z1 - 30; z += 9 + r() * 6) {
     P(r() < 0.7 ? 'palm_coco' : 'palm_coco2', 616 + r() * 22, z, r() * 6.28, 0.85 + r() * 0.35);
-    if (r() < 0.35) P('shrub', 618 + r() * 18, z + 4, r() * 6.28);
+    // off the promenade path (x 622-628)
+    if (r() < 0.35) P('shrub', r() < 0.5 ? 614 + r() * 6 : 631 + r() * 6, z + 4, r() * 6.28);
   }
   for (let z = ISLAND.z0 + 40; z < ISLAND.z1 - 40; z += 7) {
     if (r() < 0.45) {

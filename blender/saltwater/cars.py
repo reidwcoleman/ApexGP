@@ -194,7 +194,7 @@ def build_body(spec):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     try:
         cl = bm.edges.layers.float.get('crease_edge') or bm.edges.layers.float.new('crease_edge')
-        sharp = {5: 0.75, 6: 0.6, 2: 0.4, K - 5: 0.75, K - 6: 0.6, K - 2: 0.4}
+        sharp = {5: 1.0, 4: 0.8, 6: 0.7, 2: 0.6, K - 5: 1.0, K - 4: 0.8, K - 6: 0.7, K - 2: 0.6}
         for i in range(N):
             for k, cv in sharp.items():
                 e = bm.edges.get([vr[i][k], vr[i + 1][k]])
@@ -352,57 +352,13 @@ def details(mb, spec, f, extra):
     y1 = y0 + L
     ta, tb = spec['gh']
     hw = lambda t: f['half'](t) * W / 2
-    # --- front: headlights + grille + lower intake + plate
     ef = f['zbelt'](0.03)
-    zl = ef - 0.12
-    lw = 0.36 if spec['lights'] != 'square' else 0.3
-    lh = 0.09 if spec['lights'] == 'slim' else 0.17 if spec['lights'] == 'square' else 0.14
     for s in (-1, 1):
-        x = s * (hw(0.03) - lw / 2 - 0.06)
-        yf = y0 + 0.03
-        if spec['lights'] == 'round':
-            mb.cyl((x, yf + 0.03, zl), 0.09, 0.02, 'chrome', n=16, top=False)
-            c = MB()
-            mb.tube([(x, yf + 0.02, zl), (x, yf - 0.01, zl)], 0.085, 'light', n=16)
-        else:
-            mb.box((x, yf + 0.01, zl), (lw, 0.1, lh), 'reflector', rot=0)
-            for k in range(2):
-                px = x + (k - 0.5) * lw * 0.45
-                mb.tube([(px, yf - 0.035, zl), (px, yf - 0.06, zl)], min(lh, lw / 3) * 0.38, 'light', n=12)
-            mb.box((x, yf - 0.045, zl + lh * 0.38), (lw * 0.92, 0.012, 0.016), 'light')
-            mb.box((x, yf + 0.004, zl - lh / 2 - 0.02), (lw * 0.9, 0.09, 0.02), 'lighto')
-        # rear lights
-        yr = y1 - 0.02
-        zr = f['zbelt'](0.97) - 0.1
-        tw_, th_ = (0.38 if spec['lights'] != 'square' else 0.16), (0.1 if spec['lights'] != 'square' else 0.34)
-        mb.box((s * (hw(0.97) - 0.22), yr, zr), (tw_, 0.08, th_), 'lensred')
-        mb.box((s * (hw(0.97) - 0.22), yr + 0.045, zr), (tw_ * 0.8, 0.012, th_ * 0.55), 'lightr')
-        mb.box((s * (hw(0.97) - 0.22), yr + 0.004, zr - 0.1), (0.12, 0.07, 0.05), 'lightrev')
-        # mirrors (at the base of the A pillar)
-        ty = y0 + (ta + 0.03) * L
-        e = f['zbelt'](ta + 0.03)
-        mx = s * (hw(ta + 0.03) + 0.13)
-        mb.tube([(s * hw(ta + 0.03) * 0.95, ty, e + 0.06), (mx, ty + 0.03, e + 0.1)], 0.018, 'plastic', n=5)
-        mb.box((mx, ty + 0.05, e + 0.12), (0.16, 0.07, 0.11), 'paint', rot=s * 0.15)
-        mb.box((mx + s * 0.0, ty + 0.088, e + 0.12), (0.13, 0.005, 0.085), 'chrome', rot=s * 0.15)
         # door handles
         for tt in ([ta + 0.12, ta + (tb - ta) * (spec.get('bpillar') or 0.5) + 0.08] if spec.get('bpillar') else [ta + 0.2]):
             if tt > tb - 0.02:
                 continue
             mb.box((s * (hw(tt) - 0.005), y0 + tt * L, f['zbelt'](tt) - 0.08), (0.03, 0.15, 0.03), 'chrome')
-    # grille
-    gs = spec['grille']
-    gw = {'wide': 0.9, 'tall': 1.0, 'small': 0.55, 'splitter': 1.2}[gs]
-    gh = {'wide': 0.14, 'tall': 0.32, 'small': 0.1, 'splitter': 0.08}[gs]
-    gz = (ef - 0.2) if gs != 'tall' else (ef - 0.25)
-    if gs == 'splitter':
-        mb.box((0, y0 + 0.05, f['zb'](0.02) + 0.06), (gw * 1.4, 0.3, 0.03), 'blackgloss')
-        mb.box((0, y0 + 0.12, f['zb'](0.03) + 0.2), (gw, 0.12, 0.14), 'plastic')
-    else:
-        mb.box((0, y0 + 0.02, gz), (gw, 0.12, gh), 'blackgloss')
-        for k in range(5 if gs == 'tall' else 3):
-            mb.box((0, y0 - 0.045, gz - gh / 2 + gh * (k + 0.5) / (5 if gs == 'tall' else 3)), (gw * 0.96, 0.02, 0.012), 'chrome')
-        mb.box((0, y0 + 0.03, f['zb'](0.04) + 0.1), (gw * 1.1, 0.12, 0.09), 'plastic')
     # plates
     mb.box((0, y0 - 0.03, f['zb'](0.02) + 0.2), (0.5, 0.02, 0.11), 'plate')
     mb.box((0, y1 + 0.03, f['zbelt'](0.985) - 0.3), (0.5, 0.02, 0.11), 'plate')
@@ -507,6 +463,7 @@ def build_car(name, base, extra=None):
     details(mb, spec, f, extra)
     arch_liners(mb, spec, [(yfa, ar - 0.01), (yra, ar - 0.01)], f)
     seams(mb, body, spec, f)
+    skin(mb, body, spec, f, extra)
     mats = {k: material(k, f'car.{k}') for k in {x[1] for x in mb.faces}}
     det = mb.build(name + '_det', mats)
     # merge details into the body; split glass off into its own object
@@ -523,6 +480,141 @@ def build_car(name, base, extra=None):
                 H=spec['roof'], wb=spec['wb'], seat=[0.38, (spec['gh'][0] + spec['ws'] + 0.2) * spec['L'] - spec['fo'] - spec['wb'] / 2, f['zbelt'](0.5) - 0.35])
     body['car_json'] = json.dumps(meta)
     return body, glass
+
+
+def skin(mb, body, spec, f, extra):
+    """lights, grille, intakes and mirrors shaped onto the body itself: a grid of rays from a
+    point inside the nose (or tail) finds the surface, so clusters wrap the corners like real ones"""
+    from mathutils.bvhtree import BVHTree
+    dg = bpy.context.evaluated_depsgraph_get()
+    bvh = BVHTree.FromObject(body, dg)
+    L, W = spec['L'], spec['W']
+    y0 = -spec['fo'] - spec['wb'] / 2
+    y1 = y0 + L
+    ta, tb = spec['gh']
+    zb, zbelt = f['zb'], f['zbelt']
+    hw = lambda t: f['half'](t) * W / 2
+
+    def patch(cx, cy, back, s, phis, zs, inside, off, mat, nu=14, nv=6):
+        """rays from around (cx, cy) at heights zs(u); phi measured from straight ahead (-Y at the
+        front, +Y at the back) towards side s. inside(u, v) masks the outline"""
+        P = {}
+        for i in range(nu + 1):
+            u = i / nu
+            ph = phis[0] + (phis[1] - phis[0]) * u
+            z0, z1 = zs(u)
+            for j in range(nv + 1):
+                v = j / nv
+                z = z0 + (z1 - z0) * v
+                d = V((s * math.sin(ph), (1 if back else -1) * math.cos(ph), 0))
+                o = V((cx, cy, z)) + d * 4
+                hit, n, _, _ = bvh.ray_cast(o, -d, 6)
+                if hit is not None:
+                    P[i, j] = (hit + n * off, u, v)
+        for i in range(nu):
+            for j in range(nv):
+                q = [P.get((i, j)), P.get((i + 1, j)), P.get((i + 1, j + 1)), P.get((i, j + 1))]
+                if None in q:
+                    continue
+                uc, vc = (q[0][1] + q[2][1]) / 2, (q[0][2] + q[2][2]) / 2
+                if not inside(uc, vc):
+                    continue
+                pts = [x[0] for x in q]
+                # face outward: compare with the ray direction
+                nrm = (pts[1] - pts[0]).cross(pts[3] - pts[0])
+                mid = sum(pts, V()) / 4
+                out = mid - V((cx, cy, mid.z))
+                if nrm.dot(out) < 0:
+                    pts = [pts[0], pts[3], pts[2], pts[1]]
+                mb.quad(*pts, mat, uvs=[(q[0][1], q[0][2]), (q[1][1], q[1][2]), (q[2][1], q[2][2]), (q[3][1], q[3][2])] if nrm.dot(out) >= 0 else None)
+
+    rounded = lambda r: (lambda u, v: (min(u, 1 - u) > r or min(v, 1 - v) > r or (min(u, 1 - u) - r) ** 2 + (min(v, 1 - v) - r) ** 2 < r * r))
+    shrink = lambda m, k: (lambda u, v: k < u < 1 - k and k < v < 1 - k and m(u, v))
+    style = spec['lights']
+    ef = zbelt(0.03)
+    zfront = zb(0.0)
+    cyf = y0 + 0.6
+    cyr = y1 - 0.6
+    for s in (-1, 1):
+        cx = s * W * 0.16
+        # ---- headlight cluster
+        if style == 'round':
+            zc = (ef + zfront) / 2 + 0.06
+            circ = lambda u, v: (u - 0.5) ** 2 + (v - 0.5) ** 2 < 0.22
+            for k, (pa, pb) in enumerate(((0.32, 0.52), (0.55, 0.74))):
+                patch(cx, cyf, False, s, (pa, pb), lambda u: (zc - 0.09, zc + 0.09), lambda u, v: True, 0.004, 'chrome', 8, 6)
+                patch(cx, cyf, False, s, (pa + 0.02, pb - 0.02), lambda u: (zc - 0.075, zc + 0.075), circ, 0.008, 'light', 8, 6)
+        else:
+            tall = 0.15 if style == 'square' else 0.085
+            zt = ef - 0.035
+            zs = lambda u, zt=zt, tall=tall: (zt - tall + 0.035 * u, zt + 0.012 * u)
+            patch(cx, cyf, False, s, (0.22, 1.05), zs, rounded(0.25), 0.004, 'blackgloss', 18, 7)
+            patch(cx, cyf, False, s, (0.27, 1.0), zs, shrink(rounded(0.25), 0.1), 0.007, 'reflector', 18, 7)
+            # projector lamps and a daytime light strip along the top edge
+            for pc in (0.45, 0.68):
+                patch(cx, cyf, False, s, (pc - 0.07, pc + 0.07), lambda u, zs=zs: (lambda a: ((a[0] + a[1]) / 2 - 0.028, (a[0] + a[1]) / 2 + 0.028))(zs(0.5)),
+                      lambda u, v: (u - 0.5) ** 2 + (v - 0.5) ** 2 < 0.2, 0.011, 'light', 6, 6)
+            patch(cx, cyf, False, s, (0.3, 0.98), lambda u, zs=zs: (zs(u)[1] - 0.022, zs(u)[1] - 0.008), lambda u, v: True, 0.011, 'light', 16, 1)
+        # ---- tail light cluster
+        zr = zbelt(0.97)
+        tz = (0.32 if style == 'square' else 0.12)
+        zsr = lambda u, zr=zr, tz=tz: (zr - tz - 0.06 + 0.02 * u, zr - 0.04 + 0.01 * u)
+        rp = (0.3, 1.15) if style != 'square' else (0.75, 1.2)
+        patch(cx, cyr, True, s, rp, zsr, rounded(0.2), 0.004, 'blackgloss', 16, 7)
+        patch(cx, cyr, True, s, (rp[0] + 0.03, rp[1] - 0.03), zsr, shrink(rounded(0.2), 0.08), 0.007, 'lensred', 16, 7)
+        patch(cx, cyr, True, s, (rp[0] + 0.1, rp[1] - 0.12), lambda u, zsr=zsr: (lambda a: (a[0] + (a[1] - a[0]) * 0.35, a[0] + (a[1] - a[0]) * 0.7))(zsr(u)), lambda u, v: True, 0.01, 'lightr', 12, 2)
+        # reverse lamp at the inner end
+        patch(cx, cyr, True, s, (rp[0] + 0.02, rp[0] + 0.12), lambda u, zsr=zsr: (lambda a: (a[0] + 0.01, a[0] + (a[1] - a[0]) * 0.33))(zsr(u)), lambda u, v: True, 0.011, 'lightrev', 3, 2)
+        # ---- door mirror: on a stalk from the door at the foot of the A pillar
+        tm = ta + spec['ws'] * 0.5
+        ym = y0 + tm * L
+        zm = zbelt(tm) + 0.06
+        hit, n, _, _ = bvh.ray_cast(V((s * 3, ym, zm)), V((-s, 0, 0)), 4)
+        if hit is not None:
+            base = hit
+            tip = base + V((s * 0.11, 0.06, 0.07))
+            mb.tube([base - V((s * 0.01, 0, 0)), base + V((s * 0.05, 0.03, 0.03)), tip], 0.022, 'blackgloss', n=6)
+            # housing: a squashed, rounded shell, glass on the rear face
+            c = tip + V((s * 0.09, 0.02, 0.02))
+            rx, ry, rz = 0.115, 0.055, 0.075
+            ring = lambda yy, k: [c + V((math.cos(a) * rx * k, yy, math.sin(a) * rz * k)) for a in [2 * math.pi * q / 14 for q in range(14)]]
+            rings = [ring(-ry, 0.5), ring(-ry * 0.6, 0.92), ring(0, 1.0), ring(ry * 0.8, 0.97)]
+            for r0, r1 in zip(rings, rings[1:]):
+                for q in range(14):
+                    w = (q + 1) % 14
+                    pts = [r0[q], r0[w], r1[w], r1[q]]
+                    nrm = (pts[1] - pts[0]).cross(pts[3] - pts[0])
+                    if nrm.dot(sum(pts, V()) / 4 - c) < 0:
+                        pts = pts[::-1]
+                    mb.quad(*pts, 'paint', smooth=True)
+            front = rings[0]
+            ctr = c + V((0, -ry * 1.05, 0))
+            for q in range(14):
+                w = (q + 1) % 14
+                mb.poly([front[w], front[q], ctr], 'paint', smooth=True)
+            back = rings[-1]
+            for q in range(14):
+                w = (q + 1) % 14
+                mb.poly([back[q], back[w], c + V((0, ry * 0.8, 0))], 'chrome')
+    # ---- grille and lower intake, between the headlights
+    gs = spec['grille']
+    if gs != 'splitter':
+        gh = {'wide': (0.06, 0.2), 'tall': (0.03, 0.34), 'small': (0.08, 0.16)}[gs]
+        gwid = {'wide': 0.55, 'tall': 0.62, 'small': 0.38}[gs]
+        zg1 = ef - gh[0] - (0.05 if gs != 'tall' else 0.0)
+        zg0 = max(zfront + 0.1, zg1 - gh[1])
+        for s in (-1, 1):
+            patch(0, cyf, False, s, (0.0, gwid), lambda u: (zg0, zg1), lambda u, v: u < 0.97 or 0.1 < v < 0.9, 0.006, 'blackgloss', 10, 4)
+            # horizontal slats
+            for k in range(3 if gs != 'tall' else 5):
+                zz = zg0 + (zg1 - zg0) * (k + 0.5) / (3 if gs != 'tall' else 5)
+                patch(0, cyf, False, s, (0.0, gwid * 0.95), lambda u, zz=zz: (zz - 0.008, zz + 0.008), lambda u, v: True, 0.012, 'chrome' if gs != 'small' else 'plastic', 10, 1)
+    # lower intake (all cars) and the splitter car's big mouth
+    zi1 = zfront + (0.16 if gs == 'splitter' else 0.12)
+    for s in (-1, 1):
+        patch(0, cyf, False, s, (0.0, 0.62 if gs == 'splitter' else 0.5), lambda u: (zfront + 0.03, zi1), rounded(0.2), 0.005, 'plastic', 10, 3)
+    if gs == 'splitter':
+        mb.box((0, y0 + 0.08, zb(0.02) + 0.03), (W * 0.9, 0.3, 0.025), 'blackgloss')
 
 
 def seams(mb, body, spec, f):

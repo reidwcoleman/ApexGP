@@ -52,7 +52,7 @@ if 'props' in which:
     lib.reset()
     objs = [f() for f in props.BUILDERS.values()]
     lib.LOD = True
-    for n in ('palm_royal', 'palm_coco', 'palm_coco2', 'palm_sabal'):
+    for n in ('palm_royal', 'palm_coco', 'palm_coco2', 'palm_sabal', 'shrub', 'seagrape'):
         o = props.BUILDERS[n]()
         o.name = n + '_lod'
         objs.append(o)

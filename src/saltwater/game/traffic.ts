@@ -30,6 +30,8 @@ export interface AiDriver {
   loose: number;
   /** stopped at a light / behind someone (for honking) */
   waitT: number;
+  /** a story car: drives a route to a destination, never despawns */
+  dest?: { x: number; z: number; arrived: boolean; runReds?: boolean };
   honk: number;
   fleeing: boolean;
 }
@@ -129,7 +131,7 @@ export class Traffic {
     }
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const v = this.cars[i];
-      if (Math.hypot(v.pos.x - focus.x, v.pos.z - focus.z) > 300) {
+      if (Math.hypot(v.pos.x - focus.x, v.pos.z - focus.z) > 300 && !(v.ai as AiDriver).dest) {
         v.dispose();
         this.cars.splice(i, 1);
       }
@@ -158,7 +160,7 @@ export class Traffic {
         const toStop = stopS - ai.s;
         const vertical = rd.x0 === rd.x1;
         const sig = this.signal(endNode, vertical);
-        if (endNode.signal && (sig === 'r' || (sig === 'a' && toStop > 12))) {
+        if (endNode.signal && !ai.dest?.runReds && (sig === 'r' || (sig === 'a' && toStop > 12))) {
           if (toStop > -1) limit = Math.min(limit, Math.max(0, (toStop - 1.5) * 0.9));
         }
       }
@@ -183,12 +185,18 @@ export class Traffic {
       }
       if (near < Infinity) limit = Math.min(limit, Math.max(0, (near - 2.5) * 0.8));
       if (ai.fleeing) limit = Math.max(limit, ai.cruise * 1.4);
+      if (ai.dest) {
+        // a story car: slow for the last stretch and stop at the destination
+        const dd = Math.hypot(ai.dest.x - v.pos.x, ai.dest.z - v.pos.z);
+        if (dd < 40) limit = Math.min(limit, Math.max(0, (dd - 6) * 0.5));
+        if (dd < 9) ai.dest.arrived = true;
+      }
       // speed control
       const acc = limit > ai.speed ? 3.0 : 8.0;
       ai.speed += THREE.MathUtils.clamp(limit - ai.speed, -acc * dt, acc * dt);
       if (ai.speed < 0) ai.speed = 0;
       ai.waitT = ai.speed < 0.5 && near < 6 ? ai.waitT + dt : 0;
-      this.advance(v, ai, dt);
+      this.advance(v, ai, dt, ai.dest ? (node, from) => this.towards(node, from, ai.dest!) : undefined);
       v.brake = limit < ai.speed - 0.5 || ai.speed < 0.3 ? 1 : 0;
       v.throttle = v.brake ? 0 : 0.5;
       v.indicate = ai.turn ? 0 : 0;
@@ -243,6 +251,68 @@ export class Traffic {
       v.steer = THREE.MathUtils.clamp(d * 3, -1, 1);
     }
     v.vel.set(mdx / Math.max(dt, 1e-4), mdz / Math.max(dt, 1e-4));
+  }
+
+  /** at a junction: the outgoing edge that leads towards a point by road */
+  towards(node: Node, from: Edge, target: { x: number; z: number }): number | null {
+    let best: number | null = null, bd = Infinity;
+    for (const id of node.edges) {
+      if (id === from.id && node.edges.length > 1) continue;
+      const e = this.map.edges[id];
+      const other = this.map.nodes[e.a === node.id ? e.b : e.a];
+      // the target on this very edge?
+      const ex = other.x - node.x, ez = other.z - node.z;
+      const L2 = ex * ex + ez * ez || 1;
+      const t = Math.max(0, Math.min(1, ((target.x - node.x) * ex + (target.z - node.z) * ez) / L2));
+      const onEdge = Math.hypot(target.x - (node.x + ex * t), target.z - (node.z + ez * t)) < 14;
+      let L = 0;
+      if (!onEdge) {
+        const r = this.map.route(other.x, other.z, target.x, target.z);
+        let px = other.x, pz = other.z;
+        for (const p of r) {
+          L += Math.hypot(p.x - px, p.z - pz);
+          px = p.x;
+          pz = p.z;
+        }
+        L += Math.hypot(target.x - px, target.z - pz) + e.len;
+      }
+      if (L < bd) {
+        bd = L;
+        best = id;
+      }
+    }
+    return best;
+  }
+
+  /** put a story car on the nearest lane heading towards dest; it drives there through traffic */
+  addRouted(v: Vehicle, dest: { x: number; z: number }, cruise: number, runReds = false) {
+    let bestE: Edge | null = null, bestDir = 1, bestS = 0, bd = Infinity;
+    for (const e of this.map.edgesNear(v.pos.x, v.pos.z, 120)) {
+      for (const dir of [1, -1]) {
+        const a = this.map.nodes[dir > 0 ? e.a : e.b];
+        const s = THREE.MathUtils.clamp((v.pos.x - a.x) * e.dx * dir + (v.pos.z - a.z) * e.dz * dir, 8, e.len - 8);
+        const p = this.lanePoint(e, dir, 0, s);
+        // prefer the direction that heads towards the destination
+        const b = this.map.nodes[dir > 0 ? e.b : e.a];
+        const toward = Math.hypot(b.x - dest.x, b.z - dest.z) < Math.hypot(a.x - dest.x, a.z - dest.z) ? 0 : 12;
+        const d = Math.hypot(p.x - v.pos.x, p.z - v.pos.z) + toward;
+        if (d < bd) {
+          bd = d;
+          bestE = e;
+          bestDir = dir;
+          bestS = s;
+        }
+      }
+    }
+    if (!bestE) return null;
+    const ai = this.driverOn(bestE, bestDir, 0, bestS, cruise);
+    ai.dest = { x: dest.x, z: dest.z, arrived: false, runReds };
+    const p = this.lanePoint(bestE, bestDir, 0, bestS);
+    v.place(p.x, p.z, Math.atan2(bestE.dx * bestDir, bestE.dz * bestDir));
+    v.driver = 'ai';
+    v.ai = ai;
+    this.cars.push(v);
+    return ai;
   }
 
   /** a fresh lane driver for a car placed on edge e */
@@ -302,7 +372,12 @@ export class Traffic {
         const dx = e.dx * dir, dz = e.dz * dir;
         const s = THREE.MathUtils.clamp((v.pos.x - a.x) * dx + (v.pos.z - a.z) * dz, 10, e.len - 10);
         this.lanePoint(e, dir, 0, s, tmp);
-        const d = tmp.distanceTo(v.pos);
+        let d = tmp.distanceTo(v.pos);
+        if (ai.dest) {
+          // a story car rejoins heading for its destination
+          const b = this.map.nodes[dir > 0 ? e.b : e.a];
+          if (Math.hypot(b.x - ai.dest.x, b.z - ai.dest.z) > Math.hypot(a.x - ai.dest.x, a.z - ai.dest.z)) d += 6;
+        }
         if (d < best) {
           best = d;
           ai.edge = e.id;
@@ -312,7 +387,7 @@ export class Traffic {
         }
       }
     }
-    if (best > 8) {
+    if (best > (ai.dest ? 16 : 8)) {
       // too far off the road: leave it parked where it is
       ai.loose = 9999;
       return;

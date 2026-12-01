@@ -82,6 +82,9 @@ def material(key, name=None, tint=None):
     m['key'] = key
     if tint:
         m['tintv'] = list(tint)
+    elif tex and tuple(col) != (1, 1, 1):
+        # a textured material's own colour multiplies its scan (exported as the tint)
+        m['tintv'] = list(col)
     nt = m.node_tree
     b = nt.nodes['Principled BSDF']
     c = tint or col
@@ -100,7 +103,9 @@ def material(key, name=None, tint=None):
         d = nt.nodes.new('ShaderNodeTexImage')
         d.image = img(os.path.join(TEX, tex, 'diff.jpg'))
         nt.links.new(uv.outputs['UV'], d.inputs['Vector'])
-        if tint and tint != (1, 1, 1):
+        mtint = tint or (tuple(col) if tuple(col) != (1, 1, 1) else None)
+        if mtint:
+            tint = mtint
             mix = nt.nodes.new('ShaderNodeMix')
             mix.data_type = 'RGBA'
             mix.blend_type = 'MULTIPLY'

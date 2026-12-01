@@ -10,7 +10,9 @@ import { ParkedCars } from '../world/parked';
 import { Traffic, type AiDriver } from './traffic';
 import { Peds } from './peds';
 import { Police } from './police';
-import { Missions, type MissionAPI } from './missions';
+import { Missions, MISSIONS, CHAPTERS, type MissionAPI } from './missions';
+import { Director, CAST, type Shot } from './story';
+import { makeKitMaterial } from '../render/kitMaterial';
 import { Hud, type Blip } from '../ui/hud';
 import { Audio } from '../audio/audio';
 import { Fx } from '../render/fx';
@@ -57,6 +59,12 @@ export class Game implements MissionAPI {
   readonly peds: Peds;
   readonly police: Police;
   readonly missions: Missions;
+  /** the story's cast, gunmen and cutscenes */
+  readonly story: Director;
+  private itemMesh: THREE.Mesh | null = null;
+  private boat: { mesh: THREE.Mesh; t: number; going: boolean } | null = null;
+  private retryT = 0;
+  private creditsEl: HTMLDivElement | null = null;
   private carMats = new Map<string, THREE.MeshStandardMaterial>();
   /** cars nobody is driving (left by the player, mission cars) */
   readonly parked: Vehicle[] = [];
@@ -118,6 +126,13 @@ export class Game implements MissionAPI {
       this.audio.burst('shot', 0.7, a.distanceTo(this.me.pos));
       this.peds.scare(a.x, a.z, 30);
     };
+    this.story = new Director(d.people, scene, city.collide, gy, (x, z) => this.kerbY(x, z));
+    this.story.onShoot = (a, b, hit) => {
+      this.fx.muzzle(a, b.clone().sub(a).normalize());
+      this.fx.tracer(a, hit ? b : b.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, Math.random(), (Math.random() - 0.5) * 2)));
+      this.audio.burst('shot', 0.8, a.distanceTo(this.me.pos));
+      this.peds.scare(a.x, a.z, 30);
+    };
     this.missions = new Missions(this);
     // the player: Nico Vega
     this.me = new Human(d.people, { female: false, body: 'Male_Adult_08', tone: 0.42, hair: 'none', hairColor: 0x1a120c, top: 'tshirt', topColor: 0xf4f1ea, tint: 0.15, bottom: 'none', bottomColor: 0x22252b, height: 1.0, build: 1.0 });
@@ -170,8 +185,15 @@ export class Game implements MissionAPI {
     }
     if (p.has('wanted')) this.heat(parseInt(p.get('wanted')!));
     this.peds.prewarm(26);
-    this.hud.help('<kbd>WASD</kbd> move · <kbd>Shift</kbd> run · <kbd>F</kbd> car · <kbd>RMB</kbd> aim · <kbd>LMB</kbd> fire<br><kbd>Space</kbd> handbrake · <kbd>H</kbd> horn · <kbd>Q</kbd> radio · <kbd>E</kbd> start job · <kbd>Esc</kbd> pause');
-    if (p.has('play') || p.has('test')) this.startPlay();
+    this.hud.help('<kbd>WASD</kbd> move · <kbd>Shift</kbd> run · <kbd>F</kbd> car · <kbd>RMB</kbd> aim · <kbd>LMB</kbd> fire<br><kbd>Space</kbd> handbrake · <kbd>H</kbd> horn · <kbd>Q</kbd> radio · <kbd>E</kbd> start mission · <kbd>Esc</kbd> pause / story');
+    if (p.has('play') || p.has('test') || p.has('mission')) this.startPlay();
+    // ?mission=id: jump the story to a mission and start it (testing)
+    const mid = p.get('mission');
+    const mi = MISSIONS.findIndex((x) => x.id === mid);
+    if (mi >= 0) {
+      this.missions.index = mi;
+      this.startMission(MISSIONS[mi]);
+    }
     else this.showTitle();
     if (p.has('nohud')) {
       this.hud.root.style.visibility = 'hidden';
@@ -190,7 +212,7 @@ export class Game implements MissionAPI {
       .sw-title button { display: block; margin: 34px auto 0; padding: 14px 46px; border: 0; border-radius: 999px; font: 800 20px/1 'Barlow', sans-serif; letter-spacing: .12em; color: #2b1036; background: #ffd166; cursor: pointer; box-shadow: 0 8px 30px rgba(255,140,160,.45); }
       .sw-title button:hover { background: #fff0b8; }
       .sw-title .k { margin-top: 26px; text-align: center; font: 500 14px/1.9 'Barlow', sans-serif; opacity: .8; }
-    </style><div><div class="t">SALTWATER</div><div class="s">Coral Bay · ${this.missions.index > 0 ? `${this.missions.index} of 5 jobs done` : 'a night valet with ambitions'}</div><button>${this.missions.index > 0 ? 'CONTINUE' : 'PLAY'}</button>
+    </style><div><div class="t">SALTWATER</div><div class="s">Coral Bay · ${this.missions.index > 0 ? `${this.missions.index} of ${MISSIONS.length} missions done` : 'a night valet with ambitions'}</div><button>${this.missions.index > 0 ? 'CONTINUE' : 'PLAY'}</button>
       <div class="k">WASD move · Shift run · F get in / out · Mouse look · Right mouse aim · Left mouse fire<br>Space handbrake · H horn · Q radio · E start a job · Esc pause</div></div>`;
     document.body.appendChild(el);
     this.hud.root.style.display = 'none';
@@ -221,12 +243,38 @@ export class Game implements MissionAPI {
     this.paused = !this.paused;
     if (this.paused) {
       const el = document.createElement('div');
-      el.innerHTML = `<div style="position:fixed;inset:0;z-index:16;display:grid;place-items:center;background:rgba(8,10,16,.55);backdrop-filter:blur(6px);color:#fff;font-family:Barlow,sans-serif;text-align:center">
-        <div><div style="font:900 64px/1 Bungee,Barlow,sans-serif">PAUSED</div>
-        <div style="margin-top:14px;font:600 15px/1.8 Barlow;opacity:.85">$${this.money.toLocaleString()} · ${this.missions.index}/5 jobs · ${this.d.sky.hourLabel}</div>
-        <div style="margin-top:22px;font:500 14px/1.9 Barlow;opacity:.75">Click to resume</div></div></div>`;
+      const rows = MISSIONS.map((ms, k) => {
+        const head = k === 0 || MISSIONS[k - 1].chapter !== ms.chapter ? `<div class="ch">Chapter ${['', 'One', 'Two', 'Three'][ms.chapter]} · ${CHAPTERS[ms.chapter]}</div>` : '';
+        const doneM = k < this.missions.index;
+        const cur = k === this.missions.index;
+        const right = doneM ? `<button data-replay="${ms.id}">Replay</button>` : cur ? '<i>next</i>' : '<i>locked</i>';
+        return `${head}<div class="row ${doneM ? 'done' : cur ? 'cur' : 'lock'}"><span>${k + 1}. ${ms.title}</span>${right}</div>`;
+      }).join('');
+      el.innerHTML = `<style>
+        .sw-pause { position: fixed; inset: 0; z-index: 16; display: grid; place-items: center; background: rgba(8,10,16,.6); color: #fff; font-family: Barlow, sans-serif; }
+        .sw-pause .box { display: grid; grid-template-columns: auto 340px; gap: 56px; align-items: center; }
+        .sw-pause .ch { margin: 14px 0 6px; font: 800 12px/1 Barlow; letter-spacing: .22em; text-transform: uppercase; color: #c86bfa; }
+        .sw-pause .row { display: flex; justify-content: space-between; align-items: center; padding: 6px 10px; border-radius: 8px; font: 600 16px/1.3 Barlow; }
+        .sw-pause .row.done { background: rgba(255,255,255,.06); }
+        .sw-pause .row.cur { background: rgba(255,209,102,.16); color: #ffd166; }
+        .sw-pause .row.lock { opacity: .4; }
+        .sw-pause .row i { font: 500 13px Barlow; opacity: .8; }
+        .sw-pause button { border: 0; border-radius: 999px; padding: 5px 14px; font: 800 12px Barlow; letter-spacing: .08em; background: #ffd166; color: #2b1036; cursor: pointer; }
+      </style><div class="sw-pause"><div class="box">
+        <div style="text-align:center"><div style="font:900 64px/1 Bungee,Barlow,sans-serif">PAUSED</div>
+        <div style="margin-top:14px;font:600 15px/1.8 Barlow;opacity:.85">$${this.money.toLocaleString()} · ${this.missions.index}/${MISSIONS.length} missions · ${this.d.sky.hourLabel}</div>
+        <div style="margin-top:22px;font:500 14px/1.9 Barlow;opacity:.75">Click anywhere to resume</div></div>
+        <div><div style="font:800 13px/1 Barlow;letter-spacing:.24em;opacity:.7">STORY</div>${rows}</div></div></div>`;
       document.body.appendChild(el);
-      el.addEventListener('click', () => this.togglePause());
+      el.addEventListener('click', (e) => {
+        const b = (e.target as HTMLElement).closest('[data-replay]') as HTMLElement | null;
+        this.togglePause();
+        if (b) {
+          const ms = MISSIONS.find((x) => x.id === b.dataset.replay);
+          if (ms && !this.missions.active) this.startMission(ms, true);
+          else if (ms) this.hud.toast('Finish or fail the current mission first.', 4);
+        }
+      });
       this.pauseEl = el;
       document.exitPointerLock?.();
     } else {
@@ -311,6 +359,7 @@ export class Game implements MissionAPI {
   removeCar(v: Vehicle) {
     const i = this.parked.indexOf(v);
     if (i >= 0) this.parked.splice(i, 1);
+    this.traffic.remove(v);
     if (this.inCar === v) return;
     v.dispose();
   }
@@ -346,6 +395,87 @@ export class Game implements MissionAPI {
   }
   toast(html: string) {
     this.hud.toast(html, 4);
+  }
+  get inCut() {
+    return !!this.story.cut;
+  }
+  play(shots: Shot[]) {
+    this.story.play(shots);
+  }
+  parkedCar(near: { x: number; z: number }, type: string, paint: number): Vehicle {
+    const pk = this.kerbside.nearest(near.x, near.z, 600);
+    if (!pk) return this.spawnCar(type, near.x, near.z, 0, paint);
+    this.kerbside.take(pk.index);
+    return this.spawnCar(type, pk.car.x, pk.car.z, pk.car.rot, paint);
+  }
+  routed(car: Vehicle, dest: { x: number; z: number }, cruise: number, runReds = false) {
+    const i = this.parked.indexOf(car);
+    if (i >= 0) this.parked.splice(i, 1);
+    const ai = this.traffic.addRouted(car, dest, cruise, runReds);
+    return ai?.dest ?? null;
+  }
+  item(x: number, z: number) {
+    if (!this.itemMesh) {
+      this.itemMesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.3), new THREE.MeshStandardMaterial({ color: 0x8a5a2a, emissive: 0xffb347, emissiveIntensity: 0.9, roughness: 0.6 }));
+      this.d.scene.add(this.itemMesh);
+    }
+    this.itemMesh.visible = true;
+    this.itemMesh.position.set(x, this.kerbY(x, z) + 0.5, z);
+  }
+  clearItem() {
+    if (this.itemMesh) this.itemMesh.visible = false;
+  }
+  giveAmmo(n: number) {
+    this.ammo += n;
+    this.weapon = 'pistol';
+  }
+  hour(h: number) {
+    this.d.sky.hour = h;
+  }
+  chapter(n: number, title: string) {
+    this.hud.banner(`CHAPTER ${['', 'ONE', 'TWO', 'THREE'][n] ?? n}`, title, '#c86bfa', 5);
+  }
+  boatMoored(x: number, z: number) {
+    if (this.boat) return;
+    const ko = this.d.city.kits.props.objects.get('boat_a');
+    if (!ko) return;
+    const mat = makeKitMaterial({ albedo: this.d.tex.albedo, normal: this.d.tex.normal, ao: ko.ao });
+    const mesh = new THREE.Mesh(ko.geometry, mat);
+    mesh.position.set(x, -0.85, z);
+    mesh.castShadow = true;
+    this.d.scene.add(mesh);
+    this.boat = { mesh, t: 0, going: false };
+  }
+  boatAway(x: number, z: number) {
+    this.boatMoored(x, z);
+    if (this.boat) this.boat.going = true;
+  }
+  credits() {
+    const el = document.createElement('div');
+    const sec = (h: string, ...lines: string[]) => `<h3>${h}</h3>${lines.map((l) => `<p>${l}</p>`).join('')}`;
+    el.innerHTML = `<style>
+      .sw-credits { position: fixed; inset: 0; z-index: 14; overflow: hidden; background: linear-gradient(180deg, rgba(8,6,16,.92), rgba(30,10,40,.9)); color: #fff; font-family: Barlow, sans-serif; text-align: center; cursor: pointer; }
+      .sw-credits .roll { position: absolute; left: 0; right: 0; top: 100%; animation: sw-roll 46s linear forwards; }
+      .sw-credits .t { font: 400 clamp(56px, 10vw, 130px)/1 Bungee, Barlow, sans-serif; background: linear-gradient(180deg, #ffe29a, #ff8fa3 55%, #c86bfa); -webkit-background-clip: text; background-clip: text; color: transparent; }
+      .sw-credits h3 { margin: 56px 0 10px; font: 800 14px/1 Barlow; letter-spacing: .3em; color: #ffd166; text-transform: uppercase; }
+      .sw-credits p { margin: 6px 0; font: 500 19px/1.4 Barlow; opacity: .9; }
+      .sw-credits .end { margin-top: 90px; font: 800 26px/1.4 Barlow; letter-spacing: .2em; }
+      .sw-credits .hint { position: fixed; right: 20px; bottom: 16px; font: 600 13px Barlow; opacity: .55; }
+      @keyframes sw-roll { to { transform: translateY(calc(-100% - 100vh)); } }
+    </style><div class="sw-credits"><div class="roll"><div class="t">SALTWATER</div><p style="letter-spacing:.3em;opacity:.7">CORAL BAY</p>
+      ${sec('Starring', 'Nico Vega, the valet', 'Dahlia Reyes, the night manager', 'Teo, who has a boat', 'Bram, who has a garage', 'Silas Crane and the Harbor Kings')}
+      ${sec('The city', 'Every building, car, boat, palm and bench modelled in Blender', 'Textures and skies: Poly Haven CC0 scans', 'People: Microsoft Rocketbox avatars')}
+      ${sec('Built with', 'three.js and postprocessing', 'Blender 5 and Cycles', 'An original radio station, Coral 88.3, made of synthesisers')}
+      ${sec('Chapters', ...CHAPTERS.slice(1).map((c, i) => `${['One', 'Two', 'Three'][i]}: ${c}`))}
+      <div class="end">THE END</div><p style="margin-top:16px;opacity:.75">Coral Bay is still yours. Replay any mission from the pause menu.</p></div><div class="hint">click to skip</div></div>`;
+    document.body.appendChild(el);
+    this.creditsEl = el;
+    const close = () => {
+      el.remove();
+      this.creditsEl = null;
+    };
+    el.addEventListener('click', close);
+    setTimeout(close, 47000);
   }
   lot(type: string, near: { x: number; z: number }): Lot {
     let best: Lot | null = null, bd = Infinity;
@@ -503,7 +633,7 @@ export class Game implements MissionAPI {
       }
     }
     // people (vertical capsules)
-    const people = [...this.peds.list, ...this.police.officers];
+    const people = [...this.peds.list, ...this.police.officers, ...this.story.gangHumans];
     for (const h of people) {
       if (!h.alive) continue;
       const t = rayCapsule(origin, dir, h.pos, h.state === 'down' ? 0.4 : 1.75, 0.38);
@@ -535,12 +665,14 @@ export class Game implements MissionAPI {
     if (hitPed) {
       this.fx.hit(end);
       const wasCop = this.police.officers.includes(hitPed);
+      const wasGang = this.story.gangHumans.includes(hitPed);
       hitPed.health -= 55;
       if (hitPed.health <= 0) {
         hitPed.kill(dir.x, dir.z);
-        this.police.crime(wasCop ? 2 : 1, this.me.pos);
+        this.police.crime(wasCop ? 2 : wasGang ? 0.15 : 1, this.me.pos);
         if (!wasCop && Math.random() < 0.7) this.dropCash(hitPed.pos.x, hitPed.pos.z, 5 + Math.floor(Math.random() * 40));
-      } else hitPed.knock(dir.x, dir.z, 2);
+      } else if (!wasGang && !wasCop) hitPed.knock(dir.x, dir.z, 2);
+      else hitPed.vel.set(dir.x * 1.2, dir.z * 1.2); // armed men flinch and keep fighting
       this.hud.crosshair(true, true);
     } else if (hitCar) {
       hitCar.damage(60);
@@ -557,7 +689,7 @@ export class Game implements MissionAPI {
   private punch() {
     const fx = Math.sin(this.me.heading), fz = Math.cos(this.me.heading);
     this.audio.burst('punch', 0.6, 0);
-    for (const h of [...this.peds.list, ...this.police.officers]) {
+    for (const h of [...this.peds.list, ...this.police.officers, ...this.story.gangHumans]) {
       if (!h.alive || h.state === 'down') continue;
       const dx = h.pos.x - this.me.pos.x, dz = h.pos.z - this.me.pos.z;
       const d = Math.hypot(dx, dz);
@@ -609,8 +741,29 @@ export class Game implements MissionAPI {
     (this.me as unknown as { fall: number }).fall = 0;
     this.me.pos.set(where.x, 0.15, where.z);
     this.ammo = Math.max(this.ammo, 36);
-    if (this.missions.active) this.hud.toast(`Job failed: ${this.missions.fail('You went down.')}`);
+    if (this.missions.active) {
+      this.hud.toast(`Mission failed: ${this.missions.fail('You went down.')} Press <kbd>Enter</kbd> to retry.`, 7);
+      this.story.clearAll();
+      this.retryT = 14;
+    }
     this.save();
+  }
+
+  /** start a mission where it begins (retry, replay): walk Nico there and put the giver beside him */
+  startMission(ms: (typeof MISSIONS)[number], replay = false) {
+    if (this.missions.active) return;
+    this.police.reset();
+    if (this.inCar) {
+      this.inCar.vel.set(0, 0);
+      this.exit();
+    }
+    this.story.clearAll();
+    const w = ms.where(this);
+    this.me.pos.set(w.x - 1.2, this.kerbY(w.x - 1.2, w.z), w.z);
+    this.health = Math.max(this.health, 100);
+    const st = ms.stand?.(this) ?? { x: w.x + 1.4, z: w.z + 0.9 };
+    this.story.place(ms.giver, st.x, st.z, 0);
+    this.missions.begin(ms, replay);
   }
 
   // ------------------------------------------------------------------- signals
@@ -715,9 +868,21 @@ export class Game implements MissionAPI {
       if (this.bustedT <= 0) this.respawn(STATION, 300);
     }
     const alive = this.health > 0 && this.bustedT <= 0;
-    // ---------------- player
-    if (this.inCar) this.driveUpdate(dt, alive);
+    // ---------------- player (a cutscene holds him still and owns the camera)
+    if (this.story.cut) {
+      if (i.hit('Space') || i.hit('Enter') || i.hit('KeyE')) this.story.skip();
+      else this.story.updateCut(dt, this.d.camera);
+      if (this.inCar) {
+        const v = this.inCar;
+        v.throttle = 0;
+        v.brake = 1;
+        v.handbrake = true;
+        v.step(dt, world, this.groundY);
+      } else this.me.move(dt, new THREE.Vector2(), world, this.groundY);
+      this.hud.prompt(null);
+    } else if (this.inCar) this.driveUpdate(dt, alive);
     else this.footUpdate(dt, alive);
+    this.hud.root.style.opacity = this.story.cut ? '0' : '';
     // ---------------- other vehicles + people
     const P = this.player.pos;
     this.focus.copy(P);
@@ -730,6 +895,24 @@ export class Game implements MissionAPI {
     this.peds.max = this.fps < 40 ? 18 : 30;
     this.peds.update(dt, P, all);
     this.police.update(dt, { pos: P, vel: this.inCar ? this.inCar.vel : this.me.vel, inCar: this.inCar, alive: this.health > 0 }, this.los, (n, from) => this.hurt(n, from), all);
+    this.story.update(dt, { pos: P, inCar: this.inCar, alive: this.health > 0, speed: this.inCar ? this.inCar.speed : this.me.vel.length() }, this.los, (n, from) => this.hurt(n, from), all);
+    if (this.boat) {
+      // Teo's boat heads out across the bay
+      const b = this.boat;
+      if (b.going) b.t += dt;
+      const sp = b.going ? Math.min(11, b.t * 0.7) : 0;
+      const yaw = b.t > 14 ? Math.min(0.5, (b.t - 14) * 0.04) : 0;
+      b.mesh.rotation.y = yaw;
+      b.mesh.position.x += Math.cos(yaw) * sp * dt;
+      b.mesh.position.z -= Math.sin(yaw) * sp * dt;
+      b.mesh.position.y = -0.85 + Math.sin(performance.now() / 770) * 0.04;
+      b.mesh.rotation.z = Math.sin(b.t * 0.9) * 0.02;
+      b.mesh.rotation.x = -Math.min(0.06, sp * 0.006);
+      if (b.t > 90) {
+        this.d.scene.remove(b.mesh);
+        this.boat = null;
+      }
+    }
     for (const v of this.parked) if (v !== this.inCar) {
       v.throttle = 0;
       v.brake = 1;
@@ -741,22 +924,46 @@ export class Game implements MissionAPI {
     // ---------------- missions
     const r = this.missions.update(dt);
     if (r?.passed) {
-      this.hud.banner('JOB DONE', `${r.passed.title} · +$${r.passed.reward.toLocaleString()}`, '#ffd166', 4.5);
+      const pay = this.missions.replaying ? Math.round(r.passed.reward / 4) : r.passed.reward;
+      if (!r.chain && r.passed !== MISSIONS[MISSIONS.length - 1]) this.hud.banner('MISSION PASSED', `${r.passed.title} · +$${pay.toLocaleString()}`, '#ffd166', 4.5);
       this.audio.burst('pass');
+      this.story.clearAll();
+      if (r.chain) this.missions.begin(r.chain);
+      this.save();
     } else if (r?.failed) {
-      this.hud.banner('JOB FAILED', r.failed, '#ff6b6b', 4.5);
+      this.hud.banner('MISSION FAILED', r.failed, '#ff6b6b', 4.5);
+      this.story.clearAll();
+      this.retryT = 14;
+      this.hud.toast('Press <kbd>Enter</kbd> to retry the mission', 6);
+    }
+    if (this.retryT > 0) {
+      this.retryT -= dt;
+      if (i.hit('Enter') && this.health > 0 && this.missions.lastFailed && !this.missions.active) {
+        this.retryT = 0;
+        this.startMission(this.missions.lastFailed, this.missions.replaying);
+      }
     }
     const sp = this.missions.startPoint();
     this.startMarker.visible = !!sp && !this.d.params.has('nohud');
+    if (sp && !this.missions.active && !this.story.cut) {
+      // the mission's giver waits by the marker
+      const nm = this.missions.next!;
+      const gid = nm.giver;
+      const a = this.story.actor(gid);
+      const st = nm.stand?.(this) ?? { x: sp.x + 1.4, z: sp.z + 0.9 };
+      const gx = st.x, gz = st.z;
+      if (!a || Math.hypot(a.pos.x - gx, a.pos.z - gz) > 4) this.story.place(gid, gx, gz, 0);
+    }
     if (sp) {
       this.startMarker.position.set(sp.x, 1.3 + Math.sin(performance.now() / 400) * 0.08, sp.z);
       const d = Math.hypot(P.x - sp.x, P.z - sp.z);
       if (d < 2.5 && !this.inCar) {
-        this.hud.prompt(`<kbd>E</kbd>${this.missions.next!.title} · ${this.missions.next!.giver}`);
+        this.hud.prompt(`<kbd>E</kbd>${this.missions.next!.title} · ${CAST[this.missions.next!.giver]?.name ?? ''}`);
         if (i.hit('KeyE') && this.police.level === 0) this.missions.begin();
       }
     }
-    this.markerMesh.visible = this.markerOn && !!this.missions.active;
+    this.markerMesh.visible = this.markerOn && !!this.missions.active && !this.story.cut;
+    if (this.story.cut) this.startMarker.visible = false;
     if (this.markerMesh.visible) this.markerMesh.position.set(this.markerPos.x, 1.1 + this.groundY(this.markerPos.x, this.markerPos.z), this.markerPos.z);
     // ---------------- pickups
     for (let k = this.pickups.length - 1; k >= 0; k--) {
@@ -806,7 +1013,7 @@ export class Game implements MissionAPI {
     this.updateHud(dt);
     this.fx.update(dt);
     // ---------------- camera
-    this.updateCamera(dt);
+    if (!this.story.cut) this.updateCamera(dt);
     // ---------------- audio
     let sirenD = Infinity, sirenPh = 0;
     for (const c of this.police.cops) {

@@ -472,7 +472,7 @@ export class City {
     for (const [type, list] of byType) {
       const ko = this.kits.props.objects.get(type)!;
       const mat = makeKitMaterial({ albedo: this.tex.albedo, normal: this.tex.normal, ao: ko.ao, instanced: false, grime: false });
-      mat.side = type.startsWith('palm') || type === 'umbrella_a' || type === 'umbrella_b' ? THREE.DoubleSide : THREE.FrontSide;
+      mat.side = type.startsWith('palm') || type.startsWith('shrub') || type.startsWith('seagrape') || type === 'umbrella_a' || type === 'umbrella_b' ? THREE.DoubleSide : THREE.FrontSide;
       this.materials.push(mat);
       const big = type.startsWith('palm') || type === 'seagrape' || type === 'streetlight' || type === 'signal' || type === 'lifeguard';
       const lko = this.kits.props.objects.get(type + '_lod');
@@ -488,7 +488,8 @@ export class City {
         const im = new THREE.InstancedMesh(ko.geometry, mat, cl.length);
         let cx = 0, cz = 0;
         cl.forEach((l, i) => {
-          const y = l.x > 640 ? this.beachY(l.x) : 0;
+          // boats float at sea level; beach props sit on the sloped sand
+          const y = type.startsWith('boat') ? SEA_Y + 0.05 : l.x > 640 ? this.beachY(l.x) : 0;
           p.set(l.x, y, l.z);
           q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), l.rot);
           const k = l.scale ?? 1;

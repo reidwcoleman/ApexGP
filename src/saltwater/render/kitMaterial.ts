@@ -283,6 +283,15 @@ if (!kGlass && !kEmit) {
 }
 #endif
 if (kGlass) diffuseColor.rgb = kTint * 0.35 + vec3(0.004, 0.006, 0.008);
+if (abs(kLayer - 20.0) < 0.5) {
+  // sand: wind ripples, darker damp hollows and big soft dunes of tone, so it never reads as a tile
+  vec2 sp = vKWorld.xz;
+  float warp = kFbm(sp * 0.05) * 6.0;
+  float rip = sin(dot(sp, vec2(0.8, 2.6)) * 1.7 + warp) * 0.5 + 0.5;
+  float dune = kFbm(sp * 0.012 + 4.0);
+  diffuseColor.rgb *= (0.9 + rip * 0.1) * (0.82 + dune * 0.3);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 1.02, 0.94), smoothstep(0.4, 0.8, kFbm(sp * 0.03 + 9.0)));
+}
 if (abs(kLayer - 16.0) < 0.5) {
   // asphalt: oil drips, tar-sealed patches, a lighter sun-bleached surface between them
   float oil = smoothstep(0.62, 0.8, kFbm(vKWorld.xz * 0.6 + 11.0));

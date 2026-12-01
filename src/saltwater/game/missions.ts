@@ -1,131 +1,267 @@
 import * as THREE from 'three';
 import type { Vehicle } from '../entities/vehicle';
+import type { Human } from '../entities/human';
 import type { Lot } from '../world/map';
+import type { Director, Shot } from './story';
 
 /**
- * The story: Nico Vega parks cars at the Seaglass on Seawall Avenue. Dahlia Reyes, the night
- * manager, has a side business and a list of favours. Five jobs, each started at a pink
- * marker; each step shows an objective, may set a timer, and passes or fails.
+ * The story of Saltwater, in three chapters.
+ *
+ * Nico Vega parks cars at the Seaglass on Seawall Avenue. Dahlia Reyes, the night manager, runs a
+ * quiet side business moving cars out of Coral Bay on Teo's boat. When Silas Crane and his Harbor
+ * Kings start taking her routes apart, Nico goes from valet to the one person she can trust.
+ *
+ * Each mission starts at a marker where its giver stands, opens with a cutscene, and is a list of
+ * steps; each step shows an objective and passes ('next') or fails (a reason).
  */
 
 export interface MissionAPI {
   readonly player: { pos: THREE.Vector3; inCar: Vehicle | null; alive: boolean };
+  /** Nico on foot */
+  readonly me: Human;
+  readonly story: Director;
+  readonly inCut: boolean;
   spawnCar(type: string, x: number, z: number, yaw: number, paint?: number): Vehicle;
   removeCar(v: Vehicle): void;
+  /** a car parked at the kerb spot nearest `near`, of this type and colour */
+  parkedCar(near: { x: number; z: number }, type: string, paint: number): Vehicle;
+  /** hand a car to traffic, driving to dest (returns its progress) */
+  routed(car: Vehicle, dest: { x: number; z: number }, cruise: number, runReds?: boolean): { arrived: boolean } | null;
   say(who: string, text: string, secs?: number): void;
   objective(html: string): void;
   marker(x: number, z: number, r?: number, color?: number): void;
   clearMarker(): void;
+  /** a glowing thing to pick up (a bag, a ledger, the money) */
+  item(x: number, z: number): void;
+  clearItem(): void;
   timer(secs: number | null): void;
   heat(level: number): void;
   readonly heatLevel: number;
   pay(n: number): void;
+  giveAmmo(n: number): void;
+  hour(h: number): void;
+  play(shots: Shot[]): void;
+  chapter(n: number, title: string): void;
+  /** Teo's boat waiting at its berth / leaving the marina with the cast aboard */
+  boatMoored(x: number, z: number): void;
+  boatAway(x: number, z: number): void;
+  credits(): void;
   lot(type: string, near: { x: number; z: number }): Lot;
   front(l: Lot, out?: number): { x: number; z: number; yaw: number };
   race(start: { x: number; z: number; yaw: number }, points: { x: number; z: number }[]): { racers: Vehicle[]; place(): number; done(): boolean; cleanup(): void };
   toast(html: string): void;
 }
 
+type S = Record<string, unknown>;
+
 export interface Step {
-  start?(m: MissionAPI, s: Record<string, unknown>): void;
-  /** 'pass' | 'fail' | message for a fail reason | undefined */
-  update(m: MissionAPI, s: Record<string, unknown>, dt: number): 'next' | string | undefined;
+  start?(m: MissionAPI, s: S): void;
+  /** 'next' | a fail reason | undefined (still going) */
+  update(m: MissionAPI, s: S, dt: number): 'next' | string | undefined;
 }
 
 export interface Mission {
   id: string;
   title: string;
+  chapter: number;
+  /** who gives it (a cast id, standing at the marker) */
   giver: string;
-  /** where the start marker stands */
   where(m: MissionAPI): { x: number; z: number };
+  /** where the giver waits (default: beside the marker) */
+  stand?(m: MissionAPI): { x: number; z: number };
   reward: number;
+  /** starts by itself straight after the mission before it */
+  auto?: boolean;
   steps: Step[];
-  cleanup?(m: MissionAPI, s: Record<string, unknown>): void;
+  cleanup?(m: MissionAPI, s: S): void;
 }
 
-const near = (a: THREE.Vector3, x: number, z: number, r: number) => Math.hypot(a.x - x, a.z - z) < r;
+export const CHAPTERS = ['', 'Night Shift', 'Harbor Kings', 'Low Tide'];
 
+const near = (a: THREE.Vector3 | { x: number; z: number }, x: number, z: number, r: number) => Math.hypot(a.x - x, a.z - z) < r;
+
+// places
 const HOTEL = { x: 560, z: -60 };
 const MOONRAY = { x: 560, z: 330 };
 const MOTEL = { x: -150, z: 250 };
-const MARINA = { x: 168, z: 20 };
+const DOCK = { x: 156, z: 16 };
+/** Teo's pier (piers run out along x from the dock walkway; this one spans z 0-3) and his berth beside it */
+const PIER = { x: 184, z: 1.5 };
+const BERTH = { x: 192, z: 6.3 };
 const GARAGE = { x: -100, z: -400 };
 const PORT = { x: -100, z: -720 };
+const SILAS = { x: 110, z: -628 };
+const BRAM = { x: -260, z: 76 };
+const seaglass = (m: MissionAPI, out = 3) => m.front(m.lot('deco_a', HOTEL), out);
+/** beside a front point, along the facade */
+const beside = (f: { x: number; z: number; yaw: number }, k = 1.7) => ({ x: f.x + Math.cos(f.yaw) * k, z: f.z - Math.sin(f.yaw) * k });
+const bramGas = (m: MissionAPI) => m.front(m.lot('gas_a', BRAM), 3);
+const silasStore = (m: MissionAPI, out = 8) => m.front(m.lot('ware_a', SILAS), out);
+
+/** keep a mission's cars so they're tidied away when it ends */
+function car(m: MissionAPI, s: S, type: string, x: number, z: number, yaw: number, paint?: number): Vehicle {
+  const v = m.spawnCar(type, x, z, yaw, paint);
+  ((s.__cars as Vehicle[]) ??= []).push(v);
+  return v;
+}
+function own(s: S, v: Vehicle) {
+  ((s.__cars as Vehicle[]) ??= []).push(v);
+  return v;
+}
+
+/** a conversation between Nico and someone standing near him: over-the-shoulder shots per line */
+function talk(m: MissionAPI, other: string, lines: [string, string][], opening?: Shot): Shot[] {
+  const g = m.story.actor(other);
+  const N = m.player.inCar ? m.player.pos : m.me.pos;
+  const G = g ? g.pos : N.clone().add(new THREE.Vector3(2, 0, 0));
+  const dx = G.x - N.x, dz = G.z - N.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const ux = dx / d, uz = dz / d;
+  const sx = -uz, sz = ux;
+  if (g) g.heading = Math.atan2(-ux, -uz);
+  if (!m.player.inCar) m.me.heading = Math.atan2(ux, uz);
+  const shots: Shot[] = [];
+  const mx = (N.x + G.x) / 2, mz = (N.z + G.z) / 2;
+  shots.push(opening ?? { cam: [mx - sx * 6.5 - ux * 1.5, 2.4, mz - sz * 6.5 - uz * 1.5], to: [mx - sx * 5.2, 2.0, mz - sz * 5.2], at: [mx, 1.35, mz], secs: 2.2 });
+  for (const [who, line] of lines) {
+    const nico = who === 'Nico';
+    const secs = Math.max(2.8, 1.2 + line.length * 0.055);
+    if (!nico) shots.push({ cam: [N.x - ux * 1.25 + sx * 0.65, N.y + 1.72, N.z - uz * 1.25 + sz * 0.65], to: [N.x - ux * 1.1 + sx * 0.6, N.y + 1.7, N.z - uz * 1.1 + sz * 0.6], at: [G.x, G.y + 1.55, G.z], secs, who, line });
+    else shots.push({ cam: [G.x + ux * 1.25 - sx * 0.65, G.y + 1.72, G.z + uz * 1.25 - sz * 0.65], to: [G.x + ux * 1.1 - sx * 0.6, G.y + 1.7, G.z + uz * 1.1 - sz * 0.6], at: [N.x, N.y + 1.55, N.z], secs, who, line });
+  }
+  return shots;
+}
+
+/** a step that plays a cutscene and moves on when it ends */
+const scene = (build: (m: MissionAPI, s: S) => Shot[]): Step => ({
+  start(m, s) {
+    m.objective('');
+    m.play(build(m, s));
+  },
+  update(m) {
+    return m.inCut ? undefined : 'next';
+  },
+});
+
+/** a step: get into the car kept in s[key] */
+const getIn = (key: string, label: string): Step => ({
+  start(m) {
+    m.objective(`Get in the <em>${label}</em>.`);
+  },
+  update(m, s) {
+    const v = s[key] as Vehicle;
+    m.marker(v.pos.x, v.pos.z, 2.6, 0x7cc6ff);
+    if (v.health <= 0) return `The ${label} is wrecked.`;
+    if (m.player.inCar === v) return 'next';
+  },
+});
+
+/** a step: lose the police */
+const loseHeat = (text = 'Lose the <em>police</em>.'): Step => ({
+  start(m) {
+    m.objective(text);
+  },
+  update(m) {
+    m.clearMarker();
+    if (m.heatLevel === 0) return 'next';
+  },
+});
+
+const done: Step = { update: () => 'next' };
 
 export const MISSIONS: Mission[] = [
+  // ================================================================ CHAPTER ONE: NIGHT SHIFT
   {
     id: 'valet',
     title: 'Night Shift',
-    giver: 'Dahlia',
+    chapter: 1,
+    giver: 'dahlia',
     reward: 400,
-    where: (m) => m.front(m.lot('deco_a', HOTEL), 6),
+    where: (m) => seaglass(m),
+    stand: (m) => beside(seaglass(m)),
     steps: [
       {
         start(m, s) {
-          m.say('Dahlia', "Nico. The guest in 4B wants his Stingray over at the Moonray. Not a scratch on it.", 6);
-          const f = m.front(m.lot('deco_a', HOTEL), 9);
-          s.car = m.spawnCar('sports', f.x + Math.cos(f.yaw) * 4, f.z - Math.sin(f.yaw) * 4, f.yaw + Math.PI / 2, 0xff2d55);
-          m.objective('Get in the <em>Stingray</em>.');
+          m.hour(21.5);
+          const f = seaglass(m, 9);
+          s.car = car(m, s, 'sports', f.x + Math.cos(f.yaw) * 4, f.z - Math.sin(f.yaw) * 4, f.yaw + Math.PI / 2, 0xff2d55);
+          m.story.place('guest', f.x - Math.cos(f.yaw) * 3, f.z + Math.sin(f.yaw) * 3, f.yaw);
+          m.play(
+            talk(m, 'dahlia', [
+              ['Dahlia', "Nico. You're late, and I don't care. 4B wants his Stingray at the Moonray before the band finishes."],
+              ['Nico', "The Moonray's six blocks. I could walk it."],
+              ['Dahlia', 'Then the car would get there in an hour. Not a scratch on it. He counts them.'],
+            ]),
+          );
         },
-        update(m, s) {
-          const car = s.car as Vehicle;
-          m.marker(car.pos.x, car.pos.z, 2.5, 0x7cc6ff);
-          if (m.player.inCar === car) return 'next';
-          if (car.health < 1) return 'You wrecked the guest\'s car.';
-        },
+        update: (m) => (m.inCut ? undefined : 'next'),
       },
+      getIn('car', 'Stingray'),
       {
         start(m, s) {
-          const f = m.front(m.lot('deco_b', MOONRAY), 7);
-          s.dest = f;
+          s.dest = m.front(m.lot('deco_b', MOONRAY), 7);
           m.objective('Drive it to the <em>Moonray</em>. Easy on the paint.');
-          m.say('Dahlia', 'And Nico? He checks the odometer.', 4);
+          m.say('Dahlia', 'And Nico? He checks the odometer too.', 4);
         },
         update(m, s) {
-          const car = s.car as Vehicle;
+          const v = s.car as Vehicle;
           const d = s.dest as { x: number; z: number };
-          m.marker(d.x, d.z, 4);
-          if (car.health < 780) return 'The Stingray is damaged. The guest is not happy.';
-          if (m.player.inCar !== car) {
+          if (v.health < 780) return 'The Stingray is scratched. The guest is not happy.';
+          if (m.player.inCar !== v) {
             m.objective('Get back in the <em>Stingray</em>.');
-            m.marker(car.pos.x, car.pos.z, 2.5, 0x7cc6ff);
+            m.marker(v.pos.x, v.pos.z, 2.6, 0x7cc6ff);
             return;
           }
           m.objective('Drive it to the <em>Moonray</em>. Easy on the paint.');
-          if (near(car.pos, d.x, d.z, 5) && car.speed < 2) return 'next';
+          m.marker(d.x, d.z, 4);
+          if (near(v.pos, d.x, d.z, 5) && v.speed < 2) return 'next';
         },
       },
       {
         start(m) {
-          m.say('Dahlia', "Clean. You're wasted on valet. Come see me when you want real work.", 5);
           m.objective('Leave the car with the doorman.');
         },
         update(m) {
           if (!m.player.inCar) return 'next';
         },
       },
+      {
+        start(m) {
+          m.say('Dahlia', "Clean. You're wasted on valet. Come see me when you want real work.", 5);
+        },
+        update: () => 'next',
+      },
     ],
-    cleanup(m, s) {
-      if (s.car && !m.player.inCar) m.removeCar(s.car as Vehicle);
-    },
   },
   {
     id: 'courier',
     title: 'Paper Bag',
-    giver: 'Dahlia',
+    chapter: 1,
+    giver: 'dahlia',
     reward: 800,
-    where: (m) => m.front(m.lot('deco_a', HOTEL), 6),
+    where: (m) => seaglass(m),
+    stand: (m) => beside(seaglass(m)),
     steps: [
+      scene((m) =>
+        talk(m, 'dahlia', [
+          ['Dahlia', "Room twelve at the Pelican Motel, over the causeway. There's a bag. Take it to Teo at the marina."],
+          ['Nico', "What's in it?"],
+          ['Dahlia', "Something that isn't your business, in a bag that is. Four minutes. He leaves on the tide, and he doesn't wait."],
+        ]),
+      ),
       {
-        start(m) {
-          m.say('Dahlia', 'There\'s a bag waiting at the Pelican Motel, over the causeway. Room 12. Take it to Teo at the marina. Three minutes, he leaves on the tide.', 7);
-          m.objective('Go to the <em>Pelican Motel</em>.');
-          m.timer(240);
+        start(m, s) {
+          const f = m.front(m.lot('motel_a', MOTEL), 4);
+          s.motel = f;
+          m.story.place('clerk', f.x + 1.2, f.z, 0);
+          m.story.place('teo', DOCK.x, DOCK.z - 2, Math.PI / 2);
+          s.t = 240;
+          m.objective('Go to the <em>Pelican Motel</em>. Room 12.');
         },
         update(m, s, dt) {
-          s.t = ((s.t as number) ?? 240) - dt;
+          s.t = (s.t as number) - dt;
           m.timer(s.t as number);
-          const f = m.front(m.lot('motel_a', MOTEL), 4);
+          const f = s.motel as { x: number; z: number };
           m.marker(f.x, f.z, 3);
           if ((s.t as number) <= 0) return 'Teo left without the bag.';
           if (near(m.player.pos, f.x, f.z, 3.5) && !m.player.inCar) return 'next';
@@ -133,49 +269,63 @@ export const MISSIONS: Mission[] = [
       },
       {
         start(m) {
-          m.say('Motel clerk', 'Room 12 said you\'d come. Don\'t open it.', 4);
+          m.say('Motel clerk', "Room twelve said you'd come. Don't open it, kid.", 4);
           m.objective('Take the bag to <em>Teo</em> at the marina.');
         },
         update(m, s, dt) {
-          s.t = ((s.t as number) ?? 240) - dt;
+          s.t = (s.t as number) - dt;
           m.timer(s.t as number);
-          m.marker(MARINA.x, MARINA.z, 4);
+          m.marker(DOCK.x, DOCK.z - 2, 4);
           if ((s.t as number) <= 0) return 'Teo left without the bag.';
-          if (near(m.player.pos, MARINA.x, MARINA.z, 5)) return 'next';
+          if (near(m.player.pos, DOCK.x, DOCK.z - 2, 6) && !m.player.inCar) return 'next';
+          if (near(m.player.pos, DOCK.x, DOCK.z - 2, 14) && m.player.inCar && m.player.inCar.speed < 1) m.objective('Get out and give <em>Teo</em> the bag.');
         },
       },
       {
-        start(m) {
+        start(m, s) {
           m.timer(null);
-          m.say('Teo', 'Dahlia\'s kid. Good. Tell her the boat leaves Thursday.', 5);
           m.objective('');
+          m.play(
+            talk(m, 'teo', [
+              ['Teo', "Dahlia's errand boy. And on time. Tell her Thursday."],
+              ['Nico', 'Tell her yourself.'],
+              ['Teo', '...I like this one.'],
+            ]),
+          );
+          void s;
         },
-        update() {
-          return 'next';
-        },
+        update: (m) => (m.inCut ? undefined : 'next'),
       },
     ],
   },
   {
     id: 'van',
     title: 'Hot Plates',
-    giver: 'Dahlia',
+    chapter: 1,
+    giver: 'dahlia',
     reward: 1500,
-    where: (m) => m.front(m.lot('deco_a', HOTEL), 6),
+    where: (m) => seaglass(m),
+    stand: (m) => beside(seaglass(m)),
     steps: [
+      scene((m) =>
+        talk(m, 'dahlia', [
+          ['Dahlia', "One of our delivery vans got its picture taken. It's sitting in the public garage downtown."],
+          ['Dahlia', "Get it to the cold storage at the port. And don't bring company."],
+          ['Nico', 'Define company.'],
+          ['Dahlia', 'Anything with a light bar.'],
+        ]),
+      ),
       {
         start(m, s) {
-          m.say('Dahlia', 'A delivery van of ours got photographed. It\'s in the public garage downtown. Get it to the cold storage at the port, and don\'t bring company.', 7);
-          const l = m.lot('garage_a', GARAGE);
-          const f = m.front(l, 6);
-          s.van = m.spawnCar('van', f.x, f.z, f.yaw + Math.PI / 2, 0xf2f2f2);
+          const f = m.front(m.lot('garage_a', GARAGE), 6);
+          s.van = car(m, s, 'van', f.x, f.z, f.yaw + Math.PI / 2, 0xf2f2f2);
           m.objective('Find the <em>van</em> at the downtown garage.');
         },
         update(m, s) {
-          const van = s.van as Vehicle;
-          m.marker(van.pos.x, van.pos.z, 3, 0x7cc6ff);
-          if (van.health <= 0) return 'The van is wrecked.';
-          if (m.player.inCar === van) return 'next';
+          const v = s.van as Vehicle;
+          m.marker(v.pos.x, v.pos.z, 3, 0x7cc6ff);
+          if (v.health <= 0) return 'The van is wrecked.';
+          if (m.player.inCar === v) return 'next';
         },
       },
       {
@@ -185,11 +335,12 @@ export const MISSIONS: Mission[] = [
           m.objective('Lose the <em>police</em>.');
         },
         update(m, s) {
-          const van = s.van as Vehicle;
-          if (van.health <= 0) return 'The van is wrecked.';
-          if (m.player.inCar !== van) m.objective('Get back in the <em>van</em>, then lose the police.');
+          const v = s.van as Vehicle;
+          if (v.health <= 0) return 'The van is wrecked.';
+          m.clearMarker();
+          if (m.player.inCar !== v) m.objective('Get back in the <em>van</em>, then lose the police.');
           else m.objective('Lose the <em>police</em>.');
-          if (m.heatLevel === 0 && m.player.inCar === van) return 'next';
+          if (m.heatLevel === 0 && m.player.inCar === v) return 'next';
         },
       },
       {
@@ -197,49 +348,51 @@ export const MISSIONS: Mission[] = [
           m.objective('Take the van to the <em>cold storage</em> at the port.');
         },
         update(m, s) {
-          const van = s.van as Vehicle;
+          const v = s.van as Vehicle;
           const f = m.front(m.lot('ware_a', PORT), 8);
           m.marker(f.x, f.z, 5);
-          if (van.health <= 0) return 'The van is wrecked.';
+          if (v.health <= 0) return 'The van is wrecked.';
           if (m.heatLevel > 0) {
-            m.objective('You\'re being followed. Lose the <em>police</em> first.');
+            m.objective("You're being followed. Lose the <em>police</em> first.");
             return;
           }
           m.objective('Take the van to the <em>cold storage</em> at the port.');
-          if (m.player.inCar === van && near(van.pos, f.x, f.z, 6) && van.speed < 2) return 'next';
+          if (m.player.inCar === v && near(v.pos, f.x, f.z, 6) && v.speed < 2) return 'next';
         },
       },
       {
         start(m) {
-          m.say('Dahlia', 'They\'ll strip it by morning. You\'re good at this, Nico. That worries me a little.', 6);
+          m.say('Dahlia', "They'll strip it by morning. You're good at this, Nico. That worries me a little.", 6);
         },
-        update() {
-          return 'next';
-        },
+        update: () => 'next',
       },
     ],
   },
   {
     id: 'race',
     title: 'Causeway Run',
-    giver: 'Dahlia',
+    chapter: 1,
+    giver: 'bram',
     reward: 2000,
-    where: (m) => m.front(m.lot('deco_a', HOTEL), 6),
+    where: () => ({ x: 462, z: -326 }),
     steps: [
       {
         start(m, s) {
-          m.say('Dahlia', 'There\'s a man called Bram who thinks he owns the Sunrise Causeway after midnight. I bet him you\'re faster. Don\'t make me poor.', 7);
+          m.hour(0.5);
           const start = { x: 470, z: -330, yaw: -Math.PI / 2 };
-          s.car = m.spawnCar('coupe', start.x + 6, start.z + 2, start.yaw, 0xffd23f);
-          s.start = start;
-          m.objective('Get in the <em>Riptide</em> at the starting line.');
+          s.car = car(m, s, 'coupe', start.x + 6, start.z + 2, start.yaw, 0xffd23f);
+          m.play(
+            talk(m, 'bram', [
+              ['Bram', "So you're Dahlia's valet. She says you drive like you stole it."],
+              ['Nico', 'Only when I did.'],
+              ['Bram', 'Over the Sunrise Causeway, round the bay, back over Heron and down Marisol. Lose, and she owes me two grand.'],
+              ['Bram', "She bet on you, kid. Don't make her poor."],
+            ]),
+          );
         },
-        update(m, s) {
-          const car = s.car as Vehicle;
-          m.marker(car.pos.x, car.pos.z, 2.5, 0x7cc6ff);
-          if (m.player.inCar === car) return 'next';
-        },
+        update: (m) => (m.inCut ? undefined : 'next'),
       },
+      getIn('car', 'Riptide'),
       {
         start(m, s) {
           const pts = [
@@ -247,25 +400,25 @@ export const MISSIONS: Mission[] = [
           ];
           s.pts = pts;
           s.k = 0;
-          const car = s.car as Vehicle;
-          s.race = m.race({ x: car.pos.x, z: car.pos.z, yaw: car.yaw }, pts);
+          const v = s.car as Vehicle;
+          s.race = m.race({ x: v.pos.x, z: v.pos.z, yaw: v.yaw }, pts);
           m.objective('Win the race. Follow the <em>checkpoints</em>.');
           m.toast('3 · 2 · 1 · GO');
         },
         update(m, s) {
           const pts = s.pts as { x: number; z: number }[];
           const race = s.race as ReturnType<MissionAPI['race']>;
-          const car = s.car as Vehicle;
-          if (m.player.inCar !== car) return 'You left the race.';
+          const v = s.car as Vehicle;
+          if (m.player.inCar !== v) return 'You left the race.';
           const k = s.k as number;
           const p = pts[k];
           m.marker(p.x, p.z, 8, 0x7cc6ff);
-          if (near(car.pos, p.x, p.z, 10)) {
+          if (near(v.pos, p.x, p.z, 10)) {
             s.k = k + 1;
             if ((s.k as number) >= pts.length) {
               const place = race.place();
               race.cleanup();
-              if (place > 1) return `You came ${['', '1st', '2nd', '3rd', '4th'][place]}. Bram laughs at you.`;
+              if (place > 1) return `You came ${['', '1st', '2nd', '3rd', '4th'][place]}. Bram laughs all the way to the bank.`;
               return 'next';
             }
           }
@@ -274,77 +427,504 @@ export const MISSIONS: Mission[] = [
       },
       {
         start(m) {
-          m.say('Dahlia', 'Bram paid. In cash, which is the only way he knows. Keep the car, it suits you.', 6);
+          m.say('Bram', "Fine. You're quick. When you want real money, find me at the Sunfuel on Tamarind. Keep the car.", 6);
         },
-        update() {
-          return 'next';
-        },
+        update: () => 'next',
       },
     ],
     cleanup(m, s) {
       (s.race as ReturnType<MissionAPI['race']> | undefined)?.cleanup();
     },
   },
+
+  // ================================================================ CHAPTER TWO: HARBOR KINGS
   {
-    id: 'finale',
-    title: 'Low Tide',
-    giver: 'Teo',
-    reward: 5000,
-    where: () => MARINA,
+    id: 'tail',
+    title: 'Tail Light',
+    chapter: 2,
+    giver: 'teo',
+    reward: 2500,
+    where: () => DOCK,
+    stand: () => ({ x: DOCK.x + 1.2, z: DOCK.z + 1.8 }),
+    steps: [
+      {
+        start(m, s) {
+          m.hour(19.5);
+          m.chapter(2, 'Harbor Kings');
+          // parked on Bayshore Drive by the marina shops, nose south
+          s.courier = car(m, s, 'suv', 136.5, DOCK.z + 42, Math.PI, 0x0d0d0f);
+          s.pipit = car(m, s, 'compact', 146, DOCK.z + 4, 0, 0x8a8f96);
+          m.play(
+            talk(m, 'teo', [
+              ['Teo', "Somebody's been selling Dahlia's routes. Twice this month the cars were gone before my boat came in."],
+              ['Teo', 'My money is on Silas Crane. He runs the cold stores at the port. Calls his crew the Harbor Kings, if you can believe it.'],
+              ['Teo', "His courier's in the black Everglade up the road. Follow him home. Don't let him see you."],
+              ['Nico', 'In what?'],
+              ['Teo', 'Take the Pipit. Nobody has ever looked twice at a Pipit.'],
+            ]),
+          );
+        },
+        update: (m) => (m.inCut ? undefined : 'next'),
+      },
+      getIn('pipit', 'Pipit'),
+      {
+        start(m, s) {
+          s.prog = m.routed(s.courier as Vehicle, silasStore(m, 10), 12.5);
+          s.lostT = 0;
+          s.closeT = 0;
+          m.objective('Follow the <em>black Everglade</em>. Keep your distance.');
+        },
+        update(m, s, dt) {
+          const c = s.courier as Vehicle;
+          const P = m.player.pos;
+          const d = Math.hypot(c.pos.x - P.x, c.pos.z - P.z);
+          m.marker(c.pos.x, c.pos.z, 2.6, 0xff6b6b);
+          if (c.health <= 0) return 'You wrecked the courier. Silas will know.';
+          s.lostT = d > 170 ? (s.lostT as number) + dt : 0;
+          if ((s.lostT as number) > 14) return 'You lost him.';
+          s.closeT = d < 13 && c.speed > 1 ? (s.closeT as number) + dt : Math.max(0, (s.closeT as number) - dt);
+          if ((s.closeT as number) > 3.5) return 'He made you. The courier floors it and is gone.';
+          const tag = d > 130 ? '<em>too far</em>' : d < 18 ? '<em>too close</em>' : 'good';
+          m.objective(`Follow the <em>black Everglade</em> · ${Math.round(d)} m · ${tag}`);
+          if ((s.prog as { arrived: boolean } | null)?.arrived) return 'next';
+        },
+      },
+      scene((m) => {
+        const f = silasStore(m, 4);
+        return [
+          { cam: [f.x + 26, 7, f.z + 30], to: [f.x + 20, 5, f.z + 24], at: [f.x, 4, f.z - 6], secs: 4, who: 'Nico', line: "Teo. He went into a cold store at the port. East end, the one with the blue doors." },
+          { cam: [f.x - 18, 2.2, f.z + 14], to: [f.x - 14, 2.2, f.z + 12], at: [f.x, 1.8, f.z], secs: 4, who: 'Teo', line: "Silas's place. That's where our cars have been going. Good work. Now get out of there." },
+        ];
+      }),
+      done,
+    ],
+  },
+  {
+    id: 'chop',
+    title: 'Body Work',
+    chapter: 2,
+    giver: 'bram',
+    reward: 3000,
+    where: (m) => bramGas(m),
+    stand: (m) => beside(bramGas(m)),
+    steps: [
+      scene((m) =>
+        talk(m, 'bram', [
+          ['Bram', "A buyer in Nassau wants three cars by morning, and Silas's boys have been lifting everything I line up."],
+          ['Bram', 'A white Everglade downtown. A yellow Riptide on the island. A Cormorant Cab in La Calle.'],
+          ['Nico', 'And you want them clean.'],
+          ['Bram', 'No cops on the bumper and no holes in the paint. Bring them here.'],
+        ]),
+      ),
+      {
+        start(m, s) {
+          s.targets = [
+            m.parkedCar({ x: -40, z: -250 }, 'suv', 0xf2f2f2),
+            m.parkedCar({ x: 450, z: 180 }, 'coupe', 0xf5b700),
+            m.parkedCar({ x: -200, z: 200 }, 'taxi', 0xf6c20f),
+          ];
+          for (const v of s.targets as Vehicle[]) own(s, v);
+          s.got = 0;
+        },
+        update(m, s) {
+          const g = bramGas(m);
+          const left = (s.targets as Vehicle[]).filter((v) => !(v as unknown as { delivered?: boolean }).delivered);
+          for (const v of left) if (v.health < 350) return "One of the cars is wrecked. The buyer won't take it.";
+          const mine = left.find((v) => v === m.player.inCar);
+          if (mine) {
+            m.marker(g.x, g.z, 5);
+            m.objective(m.heatLevel > 0 ? 'Lose the <em>police</em> before Bram sees them.' : `Take it to <em>Bram's garage</em> · ${s.got}/3`);
+            return;
+          }
+          // just stepped out of one at the garage?
+          for (const v of left) {
+            if (!m.player.inCar && near(v.pos, g.x, g.z, 9) && near(m.player.pos, v.pos.x, v.pos.z, 6) && m.heatLevel === 0) {
+              (v as unknown as { delivered?: boolean }).delivered = true;
+              s.got = (s.got as number) + 1;
+              m.say('Bram', ['One down.', 'Two. Keep going.', 'That is the lot.'][(s.got as number) - 1], 3);
+              m.removeCar(v);
+            }
+          }
+          if ((s.got as number) >= 3) return 'next';
+          const next = left.filter((v) => !(v as unknown as { delivered?: boolean }).delivered).sort((a, b) => a.pos.distanceTo(m.player.pos) - b.pos.distanceTo(m.player.pos))[0];
+          if (next) m.marker(next.pos.x, next.pos.z, 2.6, 0x7cc6ff);
+          m.objective(`Steal the <em>white Everglade</em>, the <em>yellow Riptide</em> and the <em>Cormorant Cab</em> · ${s.got}/3 delivered`);
+        },
+      },
+      {
+        start(m) {
+          m.say('Bram', "Three for three. Silas's crew are going to hear about this, you know. Watch your back.", 6);
+        },
+        update: () => 'next',
+      },
+    ],
+  },
+  {
+    id: 'ledger',
+    title: 'Dead Drop',
+    chapter: 2,
+    giver: 'dahlia',
+    reward: 4000,
+    where: (m) => seaglass(m),
+    stand: (m) => beside(seaglass(m)),
     steps: [
       {
         start(m) {
-          m.say('Teo', 'The boat isn\'t leaving Thursday. Someone told the police about Dahlia\'s garage. She\'s at the Seaglass, and they\'re on their way. Get her out.', 8);
-          m.objective('Get a car and go to the <em>Seaglass</em>.');
+          m.hour(22);
+          m.giveAmmo(60);
+          m.play(
+            talk(m, 'dahlia', [
+              ['Dahlia', "Silas's people walked into my office this afternoon and took the ledger. Every car, every buyer, every name."],
+              ['Nico', 'Including mine.'],
+              ['Dahlia', "Including yours. It's in his cold store. Bring it back, and I'll stop asking where you learned to shoot."],
+            ]),
+          );
         },
-        update(m) {
-          const f = m.front(m.lot('deco_a', HOTEL), 6);
-          m.marker(f.x, f.z, 4);
-          if (m.player.inCar && near(m.player.pos, f.x, f.z, 7)) return 'next';
+        update: (m) => (m.inCut ? undefined : 'next'),
+      },
+      {
+        start(m) {
+          m.objective("Go to <em>Silas's cold store</em> at the port.");
+        },
+        update(m, s) {
+          const f = silasStore(m, 6);
+          m.marker(f.x, f.z, 6);
+          if (near(m.player.pos, f.x, f.z, 75)) {
+            const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
+            const sx = fz, sz = -fx;
+            const spots = [-12, -6, 0, 5, 11, 16].map((a, k) => ({ x: f.x + sx * a + fx * (2 + (k % 3) * 3), z: f.z + sz * a + fz * (2 + (k % 3) * 3) }));
+            m.story.spawnGang(spots);
+            s.f = f;
+            return 'next';
+          }
         },
       },
       {
         start(m) {
-          m.heat(3);
-          m.say('Dahlia', 'Nico! Drive. Anywhere that isn\'t here.', 4);
+          m.say('Nico', 'Six of them. Of course it is six.', 3);
+        },
+        update(m) {
+          m.clearMarker();
+          const n = m.story.gangAlive;
+          m.objective(`Take out the <em>Harbor Kings</em> · ${n} left`);
+          if (n === 0) return 'next';
+        },
+      },
+      {
+        start(m, s) {
+          const f = s.f as { x: number; z: number; yaw: number };
+          const door = { x: f.x - Math.sin(f.yaw) * 5, z: f.z - Math.cos(f.yaw) * 5 };
+          s.door = door;
+          m.item(door.x, door.z);
+          m.objective('Grab the <em>ledger</em>.');
+        },
+        update(m, s) {
+          const d = s.door as { x: number; z: number };
+          m.marker(d.x, d.z, 1.5);
+          if (!m.player.inCar && near(m.player.pos, d.x, d.z, 1.8)) {
+            m.clearItem();
+            return 'next';
+          }
+        },
+      },
+      {
+        start(m) {
+          m.heat(2);
+          m.say('Nico', 'And there are the sirens.', 3);
           m.objective('Lose the <em>police</em>.');
         },
+        update: (m) => (m.heatLevel === 0 ? 'next' : (m.clearMarker(), undefined)),
+      },
+      {
+        start(m) {
+          m.objective('Bring the ledger to <em>Dahlia</em> at the Seaglass.');
+        },
         update(m) {
-          if (!m.player.inCar) m.objective('Get back in a car. Lose the <em>police</em>.');
-          else m.objective('Lose the <em>police</em>.');
-          if (m.heatLevel === 0) return 'next';
+          const f = seaglass(m);
+          m.marker(f.x, f.z, 3);
+          if (near(m.player.pos, f.x, f.z, 4) && !m.player.inCar) return 'next';
+        },
+      },
+      scene((m) =>
+        talk(m, 'dahlia', [
+          ['Dahlia', '...Did you read it?'],
+          ['Nico', 'Only my page. It was short.'],
+          ['Dahlia', 'Keep it that way.'],
+        ]),
+      ),
+    ],
+    cleanup(m) {
+      m.clearItem();
+    },
+  },
+  {
+    id: 'armored',
+    title: 'Armored Car',
+    chapter: 2,
+    giver: 'teo',
+    reward: 6000,
+    where: () => DOCK,
+    stand: () => ({ x: DOCK.x + 1.2, z: DOCK.z + 1.8 }),
+    steps: [
+      {
+        start(m, s) {
+          m.hour(23);
+          s.ride = car(m, s, 'sports', 146, DOCK.z - 6, Math.PI, 0x111111);
+          m.play(
+            talk(m, 'teo', [
+              ['Teo', "Every Friday Silas moves the week's money from the downtown garage to his cold store. An armored Packet, no stops, no lights."],
+              ['Nico', 'And you want me to rob it.'],
+              ['Teo', "I want you to stop it. What falls out is Dahlia's, and she's earned it. Take the Stingray. It's fast and it's black."],
+            ]),
+          );
+        },
+        update: (m) => (m.inCut ? undefined : 'next'),
+      },
+      {
+        start(m, s) {
+          const g = m.front(m.lot('garage_a', GARAGE), 6);
+          const van = car(m, s, 'van', g.x, g.z, g.yaw + Math.PI / 2, 0x2f3236);
+          van.health = 2600;
+          s.van = van;
+          s.prog = m.routed(van, silasStore(m, 10), 15.5, true);
+          m.objective('Wreck the <em>armored van</em> before it reaches the port. Ram it or shoot it.');
+        },
+        update(m, s) {
+          const v = s.van as Vehicle;
+          m.marker(v.pos.x, v.pos.z, 3, 0xff6b6b);
+          const hp = Math.max(0, Math.round((v.health / 2600) * 100));
+          m.objective(`Wreck the <em>armored van</em> before it reaches the port · armour ${hp}%`);
+          if (v.health <= 0) return 'next';
+          if ((s.prog as { arrived: boolean } | null)?.arrived) return 'The van made it inside. The money is gone.';
+        },
+      },
+      {
+        start(m, s) {
+          const v = s.van as Vehicle;
+          const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+          // the crew bail out shooting
+          m.story.spawnGang([{ x: v.pos.x + fz * 2.5, z: v.pos.z - fx * 2.5 }, { x: v.pos.x - fz * 2.5 - fx * 2, z: v.pos.z + fx * 2.5 - fz * 2 }]);
+          for (const g of m.story.gang) g.alert = true;
+          s.bag = { x: v.pos.x - fx * 3.5, z: v.pos.z - fz * 3.5 };
+          m.item((s.bag as { x: number }).x, (s.bag as { z: number }).z);
+          m.objective('Deal with the guards and grab the <em>money</em>.');
+        },
+        update(m, s) {
+          const b = s.bag as { x: number; z: number };
+          m.marker(b.x, b.z, 1.5);
+          if (!m.player.inCar && near(m.player.pos, b.x, b.z, 1.8)) {
+            m.clearItem();
+            return 'next';
+          }
         },
       },
       {
         start(m) {
-          m.say('Dahlia', 'Teo\'s boat. The marina. Go.', 4);
+          if (m.heatLevel < 2) m.heat(2);
+          m.objective('Lose the <em>police</em>.');
+        },
+        update: (m) => (m.heatLevel === 0 ? 'next' : (m.clearMarker(), undefined)),
+      },
+      {
+        start(m) {
+          m.objective('Take the money to <em>Teo</em> at the marina.');
+        },
+        update(m) {
+          m.marker(DOCK.x, DOCK.z, 4);
+          if (near(m.player.pos, DOCK.x, DOCK.z, 5) && !m.player.inCar) return 'next';
+        },
+      },
+      scene((m) =>
+        talk(m, 'teo', [
+          ['Teo', "Silas is going to take this very personally."],
+          ['Nico', 'Good. So do I.'],
+        ]),
+      ),
+    ],
+    cleanup(m) {
+      m.clearItem();
+    },
+  },
+
+  // ================================================================ CHAPTER THREE: LOW TIDE
+  {
+    id: 'rescue',
+    title: 'Low Tide',
+    chapter: 3,
+    giver: 'teo',
+    reward: 5000,
+    where: () => DOCK,
+    stand: () => ({ x: DOCK.x + 1.2, z: DOCK.z + 1.8 }),
+    steps: [
+      {
+        start(m) {
+          m.hour(1.5);
+          m.chapter(3, 'Low Tide');
+          m.play(
+            talk(m, 'teo', [
+              ['Teo', "Silas went to the police. He gave them everything: the garage, the van, the ledger's pages he copied."],
+              ['Teo', "They're on their way to the Seaglass for Dahlia. My boat leaves in twenty minutes, with or without her."],
+              ['Nico', 'With her.'],
+            ]),
+          );
+        },
+        update: (m) => (m.inCut ? undefined : 'next'),
+      },
+      {
+        start(m) {
+          const f = seaglass(m, 2);
+          m.story.place('dahlia', f.x, f.z, f.yaw);
+          m.objective('Get a car and get to <em>Dahlia</em> at the Seaglass. Fast.');
+        },
+        update(m) {
+          const f = seaglass(m, 9);
+          m.marker(f.x, f.z, 5);
+          if (m.player.inCar && near(m.player.pos, f.x, f.z, 9)) return 'next';
+          if (!m.player.inCar) m.objective('Get a <em>car</em>, then get to Dahlia at the Seaglass.');
+          else m.objective('Get to <em>Dahlia</em> at the Seaglass. Fast.');
+        },
+      },
+      {
+        start(m, s) {
+          const v = m.player.inCar!;
+          s.ride = v;
+          m.story.seat('dahlia', v);
+          m.heat(3);
+          m.say('Dahlia', "Nico! Drive. Anywhere that isn't here.", 4);
+          s.outT = 0;
+        },
+        update(m, s, dt) {
+          const v = s.ride as Vehicle;
+          if (v.health <= 0) return 'The car is wrecked, and Dahlia with it.';
+          s.outT = m.player.inCar === v ? 0 : (s.outT as number) + dt;
+          if ((s.outT as number) > 25) return "You left Dahlia behind. The police didn't.";
+          m.clearMarker();
+          m.objective(m.player.inCar === v ? 'Lose the <em>police</em>. Dahlia is with you.' : 'Get back in the car with <em>Dahlia</em>.');
+          if (m.player.inCar !== v) m.marker(v.pos.x, v.pos.z, 2.6, 0x7cc6ff);
+          if (m.heatLevel === 0 && m.player.inCar === v) return 'next';
+        },
+      },
+      {
+        start(m) {
+          m.say('Dahlia', "Teo's boat. The marina. Go.", 4);
           m.objective('Take Dahlia to the <em>marina</em>.');
         },
-        update(m) {
-          m.marker(MARINA.x, MARINA.z, 6);
+        update(m, s) {
+          const v = s.ride as Vehicle;
+          if (v.health <= 0) return 'The car is wrecked, and Dahlia with it.';
+          m.marker(DOCK.x - 12, DOCK.z, 6);
           if (m.heatLevel > 0) m.objective('Lose the <em>police</em> before the marina.');
           else m.objective('Take Dahlia to the <em>marina</em>.');
-          if (m.heatLevel === 0 && near(m.player.pos, MARINA.x, MARINA.z, 9)) return 'next';
+          if (m.heatLevel === 0 && m.player.inCar === v && near(v.pos, DOCK.x - 12, DOCK.z, 10) && v.speed < 3) return 'next';
+        },
+      },
+      {
+        start(m, s) {
+          const v = s.ride as Vehicle;
+          m.story.unseat('dahlia');
+          m.story.place('teo', DOCK.x + 2, DOCK.z + 3, -Math.PI / 2);
+          m.story.walk('dahlia', DOCK.x, DOCK.z + 2);
+          m.play([
+            { cam: [v.pos.x - 8, 3.2, v.pos.z + 9], to: [v.pos.x - 6, 2.8, v.pos.z + 7], at: [DOCK.x, 1.4, DOCK.z], secs: 4, who: 'Dahlia', line: "Ten minutes and I'm gone. Coral Bay can keep the rest." },
+            { cam: [DOCK.x + 9, 2.2, DOCK.z - 6], to: [DOCK.x + 7, 2.0, DOCK.z - 5], at: [DOCK.x - 10, 1.6, DOCK.z + 4], secs: 4.5, who: 'Teo', line: "Not yet you're not. Look up the road. Silas's men, coming down Bayshore." },
+            { cam: [DOCK.x - 20, 6, DOCK.z - 30], to: [DOCK.x - 22, 5, DOCK.z - 26], at: [140, 1, DOCK.z - 60], secs: 3.5, who: 'Nico', line: "Get on the boat. I'll keep them busy." },
+          ]);
+        },
+        update: (m) => (m.inCut ? undefined : 'next'),
+      },
+    ],
+  },
+  {
+    id: 'finale',
+    title: 'Saltwater',
+    chapter: 3,
+    giver: 'dahlia',
+    reward: 10000,
+    auto: true,
+    where: () => DOCK,
+    stand: () => ({ x: DOCK.x + 1.2, z: DOCK.z + 1.8 }),
+    steps: [
+      {
+        start(m, s) {
+          m.giveAmmo(90);
+          m.story.place('dahlia', PIER.x + 4, PIER.z, -Math.PI / 2);
+          m.story.place('teo', PIER.x + 7, PIER.z, -Math.PI / 2);
+          m.boatMoored(BERTH.x, BERTH.z);
+          const spots: { x: number; z: number }[] = [];
+          // Silas first (the boss), his crew up Bayshore Drive and along the dock walkway
+          spots.push({ x: 146, z: DOCK.z - 34 });
+          for (const [x, z] of [[141, -30], [138, -8], [144, -48], [148, -60], [156, -40], [156, -55], [136, -20], [150, -70]]) spots.push({ x, z: z + DOCK.z });
+          m.story.spawnGang(spots, true);
+          for (const g of m.story.gang) g.alert = true;
+          s.n = spots.length;
+        },
+        update(m) {
+          m.clearMarker();
+          const n = m.story.gangAlive;
+          m.objective(`Stop the <em>Harbor Kings</em> · ${n} left${m.story.bossAlive ? ' · <em>Silas Crane</em> is with them' : ''}`);
+          if (n === 0) return 'next';
         },
       },
       {
         start(m) {
-          m.say('Dahlia', 'The Seaglass will need a new night manager. Somebody who knows every car on Seawall Avenue. Think about it.', 8);
-          m.objective('Coral Bay is yours. Explore, take any car, find trouble.');
+          m.say('Silas Crane', '...This was my town.', 3);
+          m.heat(0);
+          m.objective("Meet Dahlia on <em>Teo's pier</em>.");
         },
-        update() {
-          return 'next';
+        update(m) {
+          m.marker(PIER.x, PIER.z, 2.5);
+          if (near(m.player.pos, PIER.x, PIER.z, 3) && !m.player.inCar) return 'next';
         },
+      },
+      {
+        start(m) {
+          m.hour(7.2);
+          const D = { x: PIER.x + 4, z: PIER.z };
+          const me = m.me.pos;
+          m.me.heading = Math.PI / 2;
+          m.play([
+            { cam: [PIER.x - 4, 2.6, PIER.z - 7], to: [PIER.x - 2, 2.2, PIER.z - 6], at: [PIER.x + 6, 1.4, PIER.z + 3], secs: 3.5 },
+            { cam: [me.x - 1.1, 1.75, me.z - 0.7], to: [me.x - 0.9, 1.72, me.z - 0.6], at: [D.x, 1.55, D.z], secs: 4.5, who: 'Dahlia', line: 'Come with us. Nassau is warm, and nobody there has ever heard of the Seaglass.' },
+            { cam: [D.x + 1.1, 1.75, D.z + 0.7], to: [D.x + 0.9, 1.72, D.z + 0.6], at: [me.x, 1.55, me.z], secs: 3.2, who: 'Nico', line: 'Somebody has to park the cars.' },
+            { cam: [me.x - 1.1, 1.75, me.z - 0.7], at: [D.x, 1.55, D.z], secs: 5.2, who: 'Dahlia', line: 'Then the Seaglass needs a new night manager. Somebody who knows every car on Seawall Avenue.' },
+            { cam: [D.x + 1.1, 1.75, D.z + 0.7], at: [me.x, 1.55, me.z], secs: 3, who: 'Nico', line: "...I'll think about it." },
+          ]);
+        },
+        update: (m) => (m.inCut ? undefined : 'next'),
+      },
+      {
+        start(m) {
+          // they step aboard and Teo takes her out across the bay at first light
+          m.story.remove('dahlia');
+          m.story.remove('teo');
+          m.boatAway(BERTH.x, BERTH.z);
+          m.play([
+            { cam: [PIER.x + 2, 2.0, PIER.z - 3], to: [PIER.x + 4, 2.4, PIER.z - 4], at: [BERTH.x + 18, 1.2, BERTH.z], secs: 7, who: 'Teo', line: 'Look after her hotel, valet.' },
+            { cam: [PIER.x - 6, 9, PIER.z - 18], to: [PIER.x - 2, 13, PIER.z - 24], at: [BERTH.x + 110, 0, BERTH.z - 30], secs: 8 },
+          ]);
+        },
+        update: (m) => (m.inCut ? undefined : 'next'),
+      },
+      {
+        start(m) {
+          m.credits();
+          m.objective('Coral Bay is yours. Take any car, find trouble, and replay the story from the pause menu.');
+        },
+        update: () => 'next',
       },
     ],
   },
 ];
 
 export class Missions {
+  /** how far the story has got (missions done) */
   index = 0;
   active: Mission | null = null;
+  /** replaying a finished mission from the pause menu (no story progress, a smaller reward) */
+  replaying = false;
+  lastFailed: Mission | null = null;
   private step = 0;
-  state: Record<string, unknown> = {};
+  state: S = {};
   failT = 0;
 
   constructor(private m: MissionAPI) {}
@@ -353,47 +933,58 @@ export class Missions {
     return MISSIONS[this.index] ?? null;
   }
 
-  begin() {
-    const ms = this.next;
+  get finished() {
+    return this.index >= MISSIONS.length;
+  }
+
+  begin(ms: Mission | null = this.next, replay = false) {
     if (!ms || this.active) return;
     this.active = ms;
+    this.replaying = replay;
     this.step = 0;
     this.state = {};
+    this.lastFailed = null;
     ms.steps[0].start?.(this.m, this.state);
   }
 
-  /** the start marker for the next job (when no job is running) */
+  /** the start marker for the next mission (when none is running) */
   startPoint() {
     if (this.active) return null;
     const ms = this.next;
     return ms ? ms.where(this.m) : null;
   }
 
-  fail(reason: string) {
+  private end() {
     const ms = this.active!;
     ms.cleanup?.(this.m, this.state);
+    for (const v of (this.state.__cars as Vehicle[] | undefined) ?? []) if (v !== this.m.player.inCar) this.m.removeCar(v);
     this.active = null;
     this.m.timer(null);
     this.m.clearMarker();
+    this.m.clearItem();
+  }
+
+  fail(reason: string) {
+    this.lastFailed = this.active;
+    this.end();
     this.m.objective('');
     this.failT = 4;
     return reason;
   }
 
-  update(dt: number): { passed?: Mission; failed?: string } | null {
+  update(dt: number): { passed?: Mission; failed?: string; chain?: Mission } | null {
     const ms = this.active;
     if (!ms) return null;
     const r = ms.steps[this.step].update(this.m, this.state, dt);
     if (r === 'next') {
       this.step++;
       if (this.step >= ms.steps.length) {
-        ms.cleanup?.(this.m, this.state);
-        this.active = null;
-        this.index++;
-        this.m.clearMarker();
-        this.m.timer(null);
-        this.m.pay(ms.reward);
-        return { passed: ms };
+        const replay = this.replaying;
+        this.end();
+        if (!replay) this.index = Math.max(this.index, MISSIONS.indexOf(ms) + 1);
+        this.m.pay(replay ? Math.round(ms.reward / 4) : ms.reward);
+        const nxt = MISSIONS[MISSIONS.indexOf(ms) + 1];
+        return { passed: ms, chain: nxt?.auto && !replay ? nxt : undefined };
       }
       ms.steps[this.step].start?.(this.m, this.state);
     } else if (typeof r === 'string') {

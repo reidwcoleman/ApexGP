@@ -55,8 +55,9 @@
   const engine = () => ENGINES[engineKey];
 
   const DEFAULT_SHORTCUTS = [
-    ['Google', 'https://www.google.com/'], ['YouTube', 'https://www.youtube.com/'], ['Wikipedia', 'https://www.wikipedia.org/'], ['Reddit', 'https://www.reddit.com/'],
-    ['Twitch', 'https://www.twitch.tv/'], ['Discord', 'https://discord.com/app'], ['Spotify', 'https://open.spotify.com/'], ['ChatGPT', 'https://chatgpt.com/'],
+    // (each of these loads through the relay; YouTube and Reddit turn a cloud relay away, so they are not offered)
+    ['Google', 'https://www.google.com/'], ['Wikipedia', 'https://www.wikipedia.org/'], ['Twitch', 'https://www.twitch.tv/'],
+    ['Discord', 'https://discord.com/app'], ['Spotify', 'https://open.spotify.com/'], ['ChatGPT', 'https://chatgpt.com/'],
   ].map(([name, url]) => ({ name, url }));
   let shortcuts = store.get('shortcuts', null) || DEFAULT_SHORTCUTS.slice();
   let history = store.get('history', []);

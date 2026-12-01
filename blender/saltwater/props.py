@@ -11,9 +11,20 @@ import bpy
 UP = V((0, 0, 1))
 lib.MAT_SPECS.update({
     'bark': ('palm_tree_bark', 1.4, (1, 1, 1), 1.0, 0.0),
-    'leaf': (None, 1, (0.16, 0.32, 0.09), 0.6, 0.0),
-    'leaf2': (None, 1, (0.22, 0.36, 0.1), 0.6, 0.0),
+    'leaf': (None, 1, (0.085, 0.17, 0.045), 0.55, 0.0),
+    'leaf2': (None, 1, (0.12, 0.2, 0.05), 0.55, 0.0),
     'leafdry': (None, 1, (0.45, 0.38, 0.18), 0.8, 0.0),
+    'leaf3': (None, 1, (0.06, 0.13, 0.035), 0.5, 0.0),
+    'leafcore': ('leafy_grass', 0.5, (0.22, 0.42, 0.16), 0.9, 0.0),
+    'bark2': ('palm_tree_bark', 1.0, (0.42, 0.38, 0.33), 1.0, 0.0),
+    'hull': (None, 1, (0.92, 0.93, 0.92), 0.18, 0.0),
+    'hullnavy': (None, 1, (0.05, 0.09, 0.18), 0.2, 0.0),
+    'antifoul': (None, 1, (0.35, 0.08, 0.07), 0.8, 0.0),
+    'teak': ('brown_planks_05', 1.2, (0.9, 0.75, 0.6), 0.8, 0.0),
+    'boatglass': (None, 1, (0.02, 0.03, 0.035), 0.08, 0.0),
+    'canvas': (None, 1, (0.85, 0.85, 0.82), 0.9, 0.0),
+    'cushion': (None, 1, (0.9, 0.88, 0.8), 0.85, 0.0),
+    'motor': (None, 1, (0.06, 0.06, 0.07), 0.3, 0.2),
     'pole': (None, 1, (0.42, 0.44, 0.45), 0.45, 0.8),
     'polegreen': (None, 1, (0.08, 0.2, 0.16), 0.45, 0.6),
     'yellow': (None, 1, (0.95, 0.72, 0.05), 0.5, 0.2),
@@ -302,35 +313,95 @@ def blob(mb, c, r, mat, rng, n=2, squash=0.8):
     bm.free()
 
 
+def leaves(mb, c, r, count, size, rng, squash=0.8, mats=('leaf', 'leaf2', 'leaf3'), core=True, round_leaf=False):
+    """a clump of individual leaves on a rough ellipsoid shell, each facing outward with a little
+    curl and droop, over a dark inner core that hides the gaps between them"""
+    c = V(c)
+    if core:
+        blob(mb, c, r * 0.86, 'leafcore', rng, n=2, squash=squash)
+    for _ in range(count):
+        # a random direction, biased up (light-seeking) and pushed to the shell
+        while True:
+            d = V((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-0.6, 1)))
+            if 0.2 < d.length <= 1:
+                break
+        d.normalize()
+        p = c + V((d.x * r, d.y * r, d.z * r * squash)) * rng.uniform(0.86, 1.02)
+        n = V((d.x, d.y, d.z / max(squash, 0.3))).normalized()
+        # leaf frame: length along a tangent, tipped down a little
+        t = n.cross(V((0, 0, 1)))
+        if t.length < 1e-3:
+            t = V((1, 0, 0))
+        t.normalize()
+        t.rotate(__import__('mathutils').Quaternion(n, rng.uniform(0, 2 * math.pi)))
+        b = n.cross(t).normalized()
+        L = size * rng.uniform(0.75, 1.25)
+        Wd = L * (0.85 if round_leaf else 0.42)
+        tip = p + t * L + n * L * 0.12 - V((0, 0, L * 0.2))
+        # a rounded leaf: widest a third of the way out, folded a little along the midrib
+        a1 = p + t * L * 0.3 + n * L * 0.06
+        a2 = p + t * L * 0.72 + n * L * 0.11 - V((0, 0, L * 0.08))
+        l1, r1 = a1 + b * Wd / 2 - n * L * 0.05, a1 - b * Wd / 2 - n * L * 0.05
+        l2, r2 = a2 + b * Wd * 0.36 - n * L * 0.04, a2 - b * Wd * 0.36 - n * L * 0.04
+        m = rng.choice(mats)
+        pts = [p, l1, l2, tip, r2, r1]
+        nrm = (pts[1] - pts[0]).cross(pts[5] - pts[0])
+        if nrm.dot(n) < 0:
+            pts = pts[::-1]
+        mb.poly(pts, m)
+
+
 def shrub(name='shrub', seed=1):
     rng = random.Random(seed)
     mb = MB()
+    lod = lib.LOD
+    for k in range(4):
+        a = rng.uniform(0, 2 * math.pi)
+        rr = rng.uniform(0.0, 0.45)
+        c = (math.cos(a) * rr, math.sin(a) * rr, 0.42 + rng.uniform(0, 0.2))
+        if lod:
+            blob(mb, c, rng.uniform(0.45, 0.6), 'leaf' if k % 2 else 'leaf2', rng, n=1)
+        else:
+            leaves(mb, c, rng.uniform(0.45, 0.6), 360, 0.11, rng)
+    # a few woody stems at the base
     for k in range(5):
         a = rng.uniform(0, 2 * math.pi)
-        rr = rng.uniform(0.0, 0.5)
-        blob(mb, (math.cos(a) * rr, math.sin(a) * rr, 0.45 + rng.uniform(0, 0.25)), rng.uniform(0.45, 0.65), 'leaf' if k % 2 else 'leaf2', rng)
+        mb.tube([V((0, 0, 0)), V((math.cos(a) * 0.25, math.sin(a) * 0.25, 0.35))], 0.025, 'bark', n=4, caps=False)
     o = realise(name, mb)
     o['colliders_json'] = '[[0, 0, 1.2, 1.2, 0, 1.0]]'
     o['soft'] = 1
     return o
 
 
-def seagrape(name='tree', seed=2):
-    """a broad coastal tree: a forked trunk and a canopy of leafy clumps"""
+def seagrape(name='seagrape', seed=2):
+    """a broad coastal tree: a forked, twisting trunk and a canopy of big round leaves"""
     rng = random.Random(seed)
     mb = MB()
-    trunk = [V((0, 0, 0)), V((0.1, 0, 1.2)), V((0.2, 0.1, 2.2))]
-    mb.tube(trunk, 0.2, 'bark', n=8, caps=False)
+    lod = lib.LOD
+    trunk = [V((0, 0, 0)), V((0.15, -0.05, 0.8)), V((0.05, 0.05, 1.5)), V((0.2, 0.1, 2.2))]
+    mb.tube(trunk, 0.2, 'bark2', n=8, caps=False)
     tips = []
-    for k in range(4):
-        a = 2 * math.pi * k / 4 + rng.uniform(-0.4, 0.4)
-        tip = V((0.2 + math.cos(a) * 1.6, 0.1 + math.sin(a) * 1.6, 3.4 + rng.uniform(-0.3, 0.6)))
-        mb.tube([trunk[-1], trunk[-1].lerp(tip, 0.5) + V((0, 0, 0.3)), tip], 0.11, 'bark', n=6, caps=False)
+    for k in range(5):
+        a = 2 * math.pi * k / 5 + rng.uniform(-0.4, 0.4)
+        tip = V((0.2 + math.cos(a) * 1.7, 0.1 + math.sin(a) * 1.7, 3.3 + rng.uniform(-0.3, 0.6)))
+        midp = trunk[-1].lerp(tip, 0.5) + V((rng.uniform(-0.2, 0.2), rng.uniform(-0.2, 0.2), 0.35))
+        mb.tube([trunk[-1], midp, tip], 0.1, 'bark2', n=6, caps=False)
+        # twigs
+        for j in range(2):
+            tw = tip + V((rng.uniform(-0.7, 0.7), rng.uniform(-0.7, 0.7), rng.uniform(0.0, 0.5)))
+            mb.tube([midp.lerp(tip, 0.6), tw], 0.04, 'bark2', n=4, caps=False)
         tips.append(tip)
     for tip in tips:
-        for j in range(3):
-            blob(mb, tip + V((rng.uniform(-0.7, 0.7), rng.uniform(-0.7, 0.7), rng.uniform(-0.1, 0.6))), rng.uniform(0.9, 1.3), 'leaf' if j % 2 else 'leaf2', rng)
-    blob(mb, (0.2, 0.1, 4.2), 1.5, 'leaf2', rng)
+        for j in range(2):
+            c = tip + V((rng.uniform(-0.6, 0.6), rng.uniform(-0.6, 0.6), rng.uniform(0.0, 0.5)))
+            if lod:
+                blob(mb, c, rng.uniform(0.9, 1.2), 'leaf' if j % 2 else 'leaf2', rng, n=1)
+            else:
+                leaves(mb, c, rng.uniform(0.85, 1.15), 380, 0.19, rng, squash=0.7, round_leaf=True)
+    if lod:
+        blob(mb, (0.2, 0.1, 4.1), 1.5, 'leaf2', rng, n=1)
+    else:
+        leaves(mb, (0.2, 0.1, 4.1), 1.4, 800, 0.19, rng, squash=0.6, round_leaf=True)
     o = realise(name, mb)
     o['colliders_json'] = '[[0, 0, 0.5, 0.5, 0, 3]]'
     return o
@@ -356,6 +427,115 @@ def newsbox(name='newsbox'):
     return o
 
 
+def hull_mb(mb, L, beam, deck, keel, half, sheer=0.35, stripe='hullnavy'):
+    """a planing hull lofted from cross-sections, bow at +x; origin on the waterline"""
+    N = 30
+    rings = []
+    for i in range(N + 1):
+        t = i / N
+        w = half(t) * beam / 2
+        dz = deck(t)
+        kz = keel(t)
+        sec = [(0.0, kz), (w * 0.4, kz * 0.45 + 0.02), (w * 0.86, -0.04), (w, 0.38), (w * 1.0, dz), (w * 0.9, dz), (0.0, dz + 0.04)]
+        ring = sec + [(-y, z) for (y, z) in reversed(sec[1:-1])]
+        rings.append([V((t * L - L / 2, y, z)) for (y, z) in ring])
+    K = len(rings[0])
+    for i in range(N):
+        for k in range(K - 1):
+            a, b, c, d = rings[i][k], rings[i + 1][k], rings[i + 1][k + 1], rings[i][k + 1]
+            cz = (a.z + b.z + c.z + d.z) / 4
+            top = k in (5, K - 7) or k in (6, K - 8)
+            if k in (5, 6, K - 7, K - 8) or abs(a.y + b.y) < 1e-6 and cz > 0.5:
+                mat = 'teak' if k in (5, K - 7) and False else ('teak' if k in (6, K - 8) else 'hull')
+            elif cz < 0.02:
+                mat = 'antifoul'
+            elif cz < 0.26:
+                mat = stripe
+            elif 0.66 < cz < 0.74:
+                mat = stripe
+            else:
+                mat = 'hull'
+            mb.quad(a, b, c, d, mat, smooth=True)
+    # transom (stern face)
+    st = rings[0]
+    c0 = sum(st, V()) / K
+    for k in range(K - 1):
+        mb.poly([st[k + 1], st[k], c0], 'hull')
+    return rings
+
+
+def boat(name='boat_a', kind='cruiser'):
+    """a moored boat: the cruiser (9 m, cabin, flybridge rails) or the centre console (6.5 m, T-top)"""
+    mb = MB()
+    if kind == 'cruiser':
+        L, beam = 9.2, 3.0
+        hull_mb(mb, L, beam, keyed_([(0, 1.05), (0.7, 1.15), (1, 1.5)]), keyed_([(0, -0.3), (0.3, -0.62), (0.8, -0.55), (1, 0.4)]),
+                keyed_([(0, 0.9), (0.15, 1.0), (0.55, 0.96), (0.78, 0.74), (0.92, 0.38), (1, 0.02)]))
+        # cabin: tapered box with a raked windscreen, dark window band, white roof
+        x0, x1, w0 = -1.6, 2.2, 1.15
+        z0, z1 = 1.15, 2.15
+        def P(x, y, z):
+            return V((x, y, z))
+        for sy in (-1, 1):
+            # cabin side
+            mb.quad(P(x0, sy * w0, z0), P(x1, sy * w0 * 0.92, z0), P(x1 - 0.8, sy * w0 * 0.88, z1), P(x0, sy * w0 * 0.95, z1), 'hull', nrm=V((0, sy, 0)))
+            # window band on it
+            mb.quad(P(x0 + 0.3, sy * w0 * 1.003 * 0.99, z0 + 0.4), P(x1 - 0.5, sy * w0 * 0.92 * 1.01, z0 + 0.4), P(x1 - 0.95, sy * w0 * 0.89 * 1.01, z1 - 0.18), P(x0 + 0.3, sy * w0 * 0.96, z1 - 0.18), 'boatglass', nrm=V((0, sy, 0)))
+        # windscreen + front
+        mb.quad(P(x1, -w0 * 0.92, z0), P(x1, w0 * 0.92, z0), P(x1 - 0.8, w0 * 0.88, z1), P(x1 - 0.8, -w0 * 0.88, z1), 'boatglass', nrm=V((1, 0, 0.6)))
+        mb.quad(P(x0, w0, z0), P(x0, -w0, z0), P(x0, -w0 * 0.95, z1), P(x0, w0 * 0.95, z1), 'hull', nrm=V((-1, 0, 0)))
+        mb.quad(P(x0, -w0 * 0.95, z1), P(x1 - 0.8, -w0 * 0.88, z1), P(x1 - 0.8, w0 * 0.88, z1), P(x0, w0 * 0.95, z1), 'hull', nrm=V((0, 0, 1)))
+        # cabin door (aft)
+        mb.quad(P(x0 - 0.01, 0.45, z0), P(x0 - 0.01, -0.45, z0), P(x0 - 0.01, -0.45, z1 - 0.15), P(x0 - 0.01, 0.45, z1 - 0.15), 'boatglass', nrm=V((-1, 0, 0)))
+        # flybridge rails on the cabin roof, bow rails
+        rail = lambda pts: mb.tube([V(p) for p in pts], 0.022, 'metal', n=5, caps=False)
+        for sy in (-1, 1):
+            rail([(x0 + 0.1, sy * 0.95, z1 + 0.6), (x1 - 1.0, sy * 0.85, z1 + 0.6)])
+            for xx in (x0 + 0.1, (x0 + x1 - 1.0) / 2, x1 - 1.0):
+                rail([(xx, sy * 0.9, z1), (xx, sy * 0.9, z1 + 0.6)])
+            rail([(2.4, sy * 1.25, 1.2 + 0.5), (3.6, sy * 0.95, 1.3 + 0.5), (4.5, sy * 0.2, 1.45 + 0.5)])
+            for xx, yy, zz in ((2.4, 1.25, 1.2), (3.6, 0.95, 1.3)):
+                rail([(xx, sy * yy, zz), (xx, sy * yy, zz + 0.5)])
+        # helm seat + wheel on the flybridge, radar arch
+        mb.boxp(x0 + 0.5, -0.5, z1, x0 + 1.1, 0.5, z1 + 0.45, 'cushion')
+        mb.tube([V((x0 + 0.4, -0.85, z1)), V((x0 + 0.2, -0.7, z1 + 1.1)), V((x0 + 0.2, 0.7, z1 + 1.1)), V((x0 + 0.4, 0.85, z1))], 0.05, 'hull', n=6, caps=False)
+        mb.cyl((x0 + 0.2, 0, z1 + 1.16), 0.28, 0.08, 'hull', n=12)
+        # aft cockpit: bench and swim platform
+        mb.boxp(-4.4, -1.2, 1.0, -4.0, 1.2, 1.45, 'cushion')
+        mb.boxp(-4.95, -1.3, 0.25, -4.55, 1.3, 0.32, 'teak')
+    else:
+        L, beam = 6.6, 2.4
+        hull_mb(mb, L, beam, keyed_([(0, 0.85), (0.7, 0.95), (1, 1.2)]), keyed_([(0, -0.22), (0.3, -0.48), (0.8, -0.42), (1, 0.3)]),
+                keyed_([(0, 0.88), (0.15, 1.0), (0.55, 0.95), (0.78, 0.7), (0.92, 0.36), (1, 0.02)]), stripe='teal')
+        # console with a windscreen, a T-top on four tubes, a leaning post, the outboard
+        mb.boxp(-0.2, -0.45, 0.85, 0.6, 0.45, 1.75, 'hull')
+        mb.quad(V((0.6, -0.42, 1.75)), V((0.6, 0.42, 1.75)), V((0.45, 0.4, 2.1)), V((0.45, -0.4, 2.1)), 'boatglass', nrm=V((1, 0, 0.5)))
+        for xx in (-0.6, 0.7):
+            for sy in (-1, 1):
+                mb.tube([V((xx, sy * 0.5, 0.9)), V((xx, sy * 0.5, 2.6))], 0.025, 'metal', n=5, caps=False)
+        mb.boxp(-0.75, -0.75, 2.6, 0.85, 0.75, 2.66, 'canvas')
+        mb.boxp(-1.1, -0.4, 0.85, -0.7, 0.4, 1.5, 'cushion')
+        mb.boxp(-3.6, -0.3, 0.2, -3.25, 0.3, 1.1, 'motor')
+        mb.boxp(-3.5, -0.08, -0.6, -3.35, 0.08, 0.25, 'motor')
+        mb.boxp(2.0, -0.7, 0.85, 2.9, 0.7, 1.05, 'cushion')
+    o = realise(name, mb)
+    o['colliders_json'] = '[]'
+    return o
+
+
+def keyed_(keys):
+    def f(t):
+        if t <= keys[0][0]:
+            return keys[0][1]
+        for (t0, v0), (t1, v1) in zip(keys, keys[1:]):
+            if t <= t1:
+                u = (t - t0) / max(1e-6, t1 - t0)
+                u = u * u * (3 - 2 * u)
+                return v0 + (v1 - v0) * u
+        return keys[-1][1]
+    return f
+
+
 BUILDERS = {
     'palm_royal': lambda: palm('palm_royal', 12.5, 0.02, 15, 1, 'royal'),
     'palm_coco': lambda: palm('palm_coco', 9.5, 0.28, 14, 2, 'coconut'),
@@ -375,6 +555,8 @@ BUILDERS = {
     'seagrape': seagrape,
     'bollard': bollard,
     'newsbox': newsbox,
+    'boat_a': lambda: boat('boat_a', 'cruiser'),
+    'boat_b': lambda: boat('boat_b', 'console'),
 }
 
 if __name__ == '__main__':
@@ -393,4 +575,19 @@ if __name__ == '__main__':
             o.location.x = x + w / 2
             x += w + 1.0
         lib.preview(os.path.join(lib.SRC, 'renders', 'props_row.png'), lib.V((x / 2, 0, 2.5)), x * 0.62, yaw=0.0, pitch=0.12, lens=35, res=(1800, 700), samples=48, engine='BLENDER_EEVEE')
+        if '--boats' in argv:
+            for o in objs:
+                o.hide_render = not o.name.startswith('boat')
+            for o in objs:
+                if o.name.startswith('boat'):
+                    lib.preview(os.path.join(lib.SRC, 'renders', f'{o.name}.png'), lib.V((o.location.x, 0, 1.0)), 13, yaw=0.9, pitch=0.18, lens=40, res=(900, 600), samples=64)
+            sys.exit(0)
+        if '--plants' in argv:
+            for o in objs:
+                o.hide_render = o.name not in ('shrub', 'seagrape')
+            t = [o for o in objs if o.name == 'seagrape'][0]
+            sh = [o for o in objs if o.name == 'shrub'][0]
+            lib.preview(os.path.join(lib.SRC, 'renders', 'plant_tree.png'), lib.V((t.location.x, 0, 2.6)), 9, yaw=0.4, pitch=0.12, lens=40, res=(900, 700), samples=64)
+            lib.preview(os.path.join(lib.SRC, 'renders', 'plant_shrub.png'), lib.V((sh.location.x, 0, 0.5)), 3.2, yaw=0.4, pitch=0.25, lens=40, res=(900, 700), samples=64)
+            sys.exit(0)
         lib.preview(os.path.join(lib.SRC, 'renders', 'props_palm.png'), lib.V((objs[0].location.x, 0, 8)), 14, yaw=0.3, pitch=0.25, lens=40, res=(900, 900), samples=48, engine='BLENDER_EEVEE')
