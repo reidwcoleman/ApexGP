@@ -137,9 +137,9 @@ export class Stage {
     this.mirrorOn();
     const size = q >= 1 ? 2048 : chromebook() ? 512 : 1024;
     const sh = this.sun.shadow;
-    // (the lowest quality casts shadows only from the nearer course: the far cascade drew every trestle and
+    // (the lowest quality casts shadows only from the nearest 70 m of course: the far cascade drew every trestle and
     // loop out to 320 m, most of the shadow pass's ~550 draws a frame)
-    sh.reach = q === 0 ? 110 : 320;
+    sh.reach = q === 0 ? 70 : 320;
     if (sh.mapSize.x !== size) {
       sh.mapSize.set(size, size);
       sh.map?.dispose();
