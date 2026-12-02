@@ -377,6 +377,9 @@ export class GameAudio {
     this.crowdFx = new Crowd(ctx, this.b);
     this.crowdFx.out.connect(this.outside);
     this.crowdFx.setLevel(this.crowdLevel, ctx.currentTime);
+    // recorded crowd swaps in when it decodes (offline renders wait for it so checks hear it)
+    const crowdRec = this.crowdFx.loadRecordings(`${import.meta.env.BASE_URL}audio/crowd/`);
+    if (!isRealtime(ctx)) await crowdRec;
 
     // --- weather
     this.weatherFx = new WeatherSound(ctx, this.b);

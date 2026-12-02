@@ -325,6 +325,26 @@ export class CarFx {
 
 // ---------------------------------------------------------------------------------------------
 
+/** recorded bed and one-shot levels, matched to the synth crowd they replace (tools/build_crowd.py) */
+const REC_BED = 1.4;
+const REC_SHOT = 0.5;
+
+/** A loop with no seam: the buffer's last `xf` seconds crossfaded (equal power) into its first. */
+function seamlessLoop(ctx: BaseAudioContext, buf: AudioBuffer, xf: number): AudioBuffer {
+  const x = buf.getChannelData(0);
+  const trim = Math.round(0.06 * buf.sampleRate); // MP3 priming/padding at both ends
+  const f = Math.round(xf * buf.sampleRate);
+  const n = x.length - 2 * trim - f;
+  const out = ctx.createBuffer(1, n, buf.sampleRate);
+  const y = out.getChannelData(0);
+  y.set(x.subarray(trim, trim + n));
+  for (let i = 0; i < f; i++) {
+    const a = (i / f) * (Math.PI / 2);
+    y[i] = x[trim + i] * Math.sin(a) + x[trim + n + i] * Math.cos(a);
+  }
+  return out;
+}
+
 /** Stadium crowd bed: formant-filtered pink noise with swells, cheers and synthesized air horns. */
 export class Crowd {
   readonly out: GainNode;
@@ -379,10 +399,51 @@ export class Crowd {
     gsrc.connect(o2).connect(gainNode(ctx, 0.6)).connect(os);
     this.gaspG = gainNode(ctx, 0);
     chain(os, this.gaspG, this.out);
+    this.synthBed = sum;
   }
 
   private gaspG: GainNode;
   private reactAt = -1e9;
+  private synthBed: GainNode;
+  /** recorded crowd (public/audio/crowd, made with Higgsfield's Mirelo SFX); null = the synth above */
+  private rec: { swell: AudioBuffer; burst: AudioBuffer; gasp: AudioBuffer } | null = null;
+
+  /**
+   * Swap the formant-noise crowd for recordings once they decode: a murmur bed (two decorrelated
+   * loops, left and right) and one-shot cheers and gasps. Any failure keeps the synth crowd.
+   */
+  async loadRecordings(base: string): Promise<void> {
+    const ctx = this.ctx;
+    const get = async (n: string): Promise<AudioBuffer> => {
+      const r = await fetch(`${base}${n}.mp3`);
+      if (!r.ok) throw new Error(`${n}: ${r.status}`);
+      return ctx.decodeAudioData(await r.arrayBuffer());
+    };
+    try {
+      const [bed, swell, burst, gasp] = await Promise.all(['bed', 'swell', 'burst', 'gasp'].map(get));
+      const loop = seamlessLoop(ctx, bed, 1.0);
+      const bedIn = gainNode(ctx, REC_BED);
+      for (const [pan, off] of [[-0.55, 0], [0.55, 0.5]] as const) {
+        const s = loopSource(ctx, loop, pan < 0 ? 1 : 0.97, off);
+        s.connect(new StereoPannerNode(ctx, { pan })).connect(bedIn);
+      }
+      this.synthBed.disconnect();
+      bedIn.connect(this.bedG);
+      this.rec = { swell, burst, gasp };
+    } catch (e) {
+      console.warn('[audio] crowd recordings unavailable, using the synth crowd', e);
+    }
+  }
+
+  /** one recorded crowd reaction somewhere in the stands */
+  private shot(buf: AudioBuffer, gain: number, now: number): void {
+    const ctx = this.ctx;
+    const s = new AudioBufferSourceNode(ctx, { buffer: buf, playbackRate: 0.95 + this.r() * 0.1 });
+    const g = gainNode(ctx, gain);
+    s.connect(g).connect(new StereoPannerNode(ctx, { pan: this.r() * 1.2 - 0.6 })).connect(this.out);
+    s.start(now);
+    s.onended = () => g.disconnect();
+  }
 
   /**
    * The grandstands react: 'cheer' (lights out, an overtake, the flag) or 'gasp' (a crash).
@@ -392,7 +453,12 @@ export class Crowd {
     if (this.level < 0.02 || now - this.reactAt < (kind === 'gasp' ? 1.5 : 4)) return;
     this.reactAt = now;
     if (kind === 'cheer') {
-      this.cheer(now, clamp(amt, 0, 1));
+      if (this.rec) this.shot(this.rec.burst, REC_SHOT * this.level * clamp(amt, 0, 1), now);
+      else this.cheer(now, clamp(amt, 0, 1));
+      return;
+    }
+    if (this.rec) {
+      this.shot(this.rec.gasp, REC_SHOT * this.level * clamp(amt, 0, 1), now);
       return;
     }
     const g = this.gaspG.gain;
@@ -425,6 +491,10 @@ export class Crowd {
   }
 
   cheer(now: number, amt: number): void {
+    if (this.rec) {
+      this.shot(this.rec.swell, REC_SHOT * this.level * amt, now);
+      return;
+    }
     const g = this.cheerG.gain;
     const peak = 0.28 * this.level * amt;
     g.cancelScheduledValues(now);

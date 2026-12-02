@@ -375,6 +375,8 @@ class EventsScript {
     for (let i = 0; i < 5; i++) this.once('beep' + i, t, 1.2 + i * 0.3, (a) => a.startBeep(false), acts);
     this.once('go', t, 2.9, (a) => a.startBeep(true), acts);
     this.once('c1', t, 3.0, (a) => a.crowd(1), acts);
+    this.once('ch', t, 3.3, (a) => a.crowdReact('cheer', 1), acts);
+    this.once('gs', t, 5.4, (a) => a.crowdReact('gasp', 1), acts);
     this.once('i1', t, 4.0, (a) => a.impact(0.35), acts);
     this.once('i2', t, 5.0, (a) => a.impact(1), acts);
     this.once('c0', t, 7.0, (a) => a.crowd(0), acts);
