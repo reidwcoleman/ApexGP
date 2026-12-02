@@ -230,9 +230,10 @@ a:hover .ph img { transform: scale(1.04); }
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
 
-/* ad slots (Google AdSense): nothing shows until Google fills one (an ad blocker, an unfilled slot or a
-   test machine leaves no gap or stray label), then a quiet label over it */
-.ad:not(:has(ins.adsbygoogle[data-ad-status="filled"])) { height: 0; overflow: hidden; margin: 0; }
+/* ad slots (Google AdSense): an empty slot takes no room by itself; one Google leaves unfilled is hidden
+   (its own recommended rule); the label and the spacing come with a filled one. (Not collapsed to zero
+   height before then: AdSense measures the slot, and a squashed one made it throw TagErrors.) */
+ins.adsbygoogle[data-ad-status="unfilled"] { display: none !important; }
 .ad:has(ins.adsbygoogle[data-ad-status="filled"]) { margin-top: 28px; }
 .ad:has(ins.adsbygoogle[data-ad-status="filled"])::before { content: "Advertisement"; display: block; margin-bottom: 6px; color: var(--ink3); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
 .ad-foot:has(ins.adsbygoogle[data-ad-status="filled"]) { margin-top: 56px; }
