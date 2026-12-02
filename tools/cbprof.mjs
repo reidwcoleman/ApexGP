@@ -29,6 +29,10 @@ const PAGES = {
   bluebird: 'bluebird.html',
   farafield: 'farafield.html',
 };
+// (games whose test URL lands on a menu: what starts play, run once the page has loaded)
+const GO = {
+  lastframe: "document.querySelector('#m-solo')?.click(); setTimeout(() => document.querySelector('#s-go')?.click(), 800)",
+};
 const list = (args[0] && !args[0].startsWith('--') ? args[0] : Object.keys(PAGES).join(',')).split(',');
 const CROS = 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -52,6 +56,10 @@ for (const g of list) {
   await p.goto(`http://localhost:${PORT}/${PAGES[g]}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
   // load at full speed, then slow the processor for the measurement
   await p.waitForTimeout(WAIT);
+  if (GO[g]) {
+    await p.evaluate(GO[g]);
+    await p.waitForTimeout(15000);
+  }
   const cdp = await ctx.newCDPSession(p);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: RATE });
   await p.waitForTimeout(3000);

@@ -447,7 +447,7 @@ export class Game {
       const bb = new THREE.Box3();
       for (const z of L.map.zones) bb.expandByPoint(new THREE.Vector3(z.a[0], z.a[1], z.a[2])).expandByPoint(new THREE.Vector3(z.b[0], z.b[1], z.b[2]));
       const c = bb.getCenter(new THREE.Vector3());
-      this.sunBake = () => sun.bake(c, bb.getSize(new THREE.Vector3()).length() / 2 + 3, (o) => o.name === 'sky' || skip.has(o) || (o.parent === this.scene && o !== L.group && o !== this.looseGroup) || (o as THREE.Light).isLight === true || ((o as THREE.Mesh).material as THREE.Material | undefined)?.transparent === true, () => false);
+      this.sunBake = () => this.withLooseShown(() => sun.bake(c, bb.getSize(new THREE.Vector3()).length() / 2 + 3, (o) => o.name === 'sky' || skip.has(o) || (o.parent === this.scene && o !== L.group && o !== this.looseGroup) || (o as THREE.Light).isLight === true || ((o as THREE.Mesh).material as THREE.Material | undefined)?.transparent === true, () => false));
       this.sunSkip = skip;
       this.sunBake();
     }
@@ -627,6 +627,47 @@ export class Game {
       this.stockN++;
       this.phys.drop(mesh, [b.x, b.y, b.z], new THREE.Vector3(), p, new THREE.Quaternion(), v, 14, 0.4, 45, k < 2 ? 'metal' : 'wood');
       setTimeout(() => this.stockN--, 45000);
+    }
+  }
+
+  /**
+   * (perf) the loose props (bottles, boxes, chairs, extinguishers: a draw for every part of each) are left out
+   * past a distance that grows with the prop and the quality tier: 40 m for a chair on High, ~25 m on Low,
+   * less for a bottle. Every one in view was drawn before, through the walls of every room behind (~40 % of
+   * the main view's draws on the ward). Only a prop this hid is shown again by it.
+   */
+  private cullLoose(cp: THREE.Vector3, reach: number) {
+    const g = this.looseGroup;
+    if (!g) return;
+    const R = 40 * reach;
+    for (const o of g.children) {
+      const u = o.userData as { cullR?: number; farHid?: boolean };
+      if (u.cullR === undefined) {
+        const box = new THREE.Box3().setFromObject(o);
+        const size = box.isEmpty() ? 0.4 : box.getSize(this.tmp).length() / 2;
+        u.cullR = THREE.MathUtils.clamp(size / 0.4, 0.6, 2.5);
+      }
+      const far = o.position.distanceToSquared(cp) > (R * u.cullR) ** 2;
+      if (far) {
+        if (o.visible) {
+          o.visible = false;
+          u.farHid = true;
+        }
+      } else if (u.farHid) {
+        o.visible = true;
+        u.farHid = false;
+      }
+    }
+  }
+
+  /** runs f with every prop the distance cull hid shown (the sun's bake draws what is visible) */
+  private withLooseShown(f: () => void) {
+    const hid = this.looseGroup?.children.filter((o) => o.userData.farHid) ?? [];
+    for (const o of hid) o.visible = true;
+    try {
+      f();
+    } finally {
+      for (const o of hid) o.visible = false;
     }
   }
 
@@ -2462,6 +2503,11 @@ export class Game {
         if (Number.isFinite(fy) && cp0.y - fy < 2.6) this.floorY = fy;
         floor = this.floorY;
       }
+      // (perf) the scene's world matrices once a frame, here, not at every render() of it: the mirror, the
+      // reflection cube, the sun's view, the depth prepasses and the view each walked all ~3,000 objects
+      // again (a fifth of a slow processor's frame). Back on after the frame
+      this.scene.updateMatrixWorld();
+      this.scene.matrixWorldAutoUpdate = false;
       if (floor !== null) {
         const h = this.hideList;
         h.length = 0;
@@ -2481,6 +2527,7 @@ export class Game {
       const cp = this.cam.position;
       const rk = TIERS[this.tier].reach;
       for (const v of this.L.vegCells) v.mesh.visible = Math.hypot(v.x - cp.x, v.z - cp.z) < v.reach * rk;
+      this.cullLoose(cp, rk);
       if (this.sunSettle > 0 && --this.sunSettle === 0 && this.sunBake) {
         // everything has dropped the last inch onto its shelf by now: from here it stands in the big map
         this.sunRest = this.L.loose.map((l) => ({ obj: l.obj, at: l.obj.position.clone() }));
@@ -2506,7 +2553,13 @@ export class Game {
         this.lensFlare(dt);
       }
       // tests of the network run several browsers on one machine: they need the match, not the picture
-      if (!this.noDraw) this.post.render(this.scene, this.cam, dt, this.time);
+      // (nothing since has moved an object: the sun draws its own view, the ride writes instance matrices, the
+      // flare a uniform)
+      try {
+        if (!this.noDraw) this.post.render(this.scene, this.cam, dt, this.time);
+      } finally {
+        this.scene.matrixWorldAutoUpdate = true;
+      }
     }
   }
 
