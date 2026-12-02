@@ -37,7 +37,7 @@ MAT_SPECS = {
     'roof': ('gravel_concrete_03', 4.0, (1, 1, 1), 1.0, 0.0),
     'asphalt': ('asphalt_02', 6.0, (1, 1, 1), 1.0, 0.0),
     'sidewalk': ('concrete_pavement', 2.4, (1, 1, 1), 1.0, 0.0),
-    'rooftile': ('clay_roof_tiles_02', 2.5, (1, 1, 1), 1.0, 0.0),
+    'rooftile': ('clay_roof_tiles_02', 4.6, (1, 1, 1), 1.0, 0.0),
     'corrugated': ('corrugated_iron', 2.0, (1, 1, 1), 0.8, 0.6),
     'shutter': ('painted_metal_shutter', 2.0, (1, 1, 1), 0.8, 0.3),
     'wood': ('brown_planks_05', 2.0, (1, 1, 1), 1.0, 0.0),
@@ -245,9 +245,17 @@ class MB:
                 tile = mats[mat].get('tile', 1.0)
                 n = f.normal
                 ax = max(range(3), key=lambda i: abs(n[i]))
+                # a sloped face (a roof): u along its eave, v up the slope, so courses run level
+                slope = ax == 2 and abs(n.z) < 0.97
+                if slope:
+                    hz = V((n.x, n.y, 0)).normalized()
+                    ev = V((-hz.y, hz.x, 0))
+                    sv = n.cross(ev).normalized()
                 for l in f.loops:
                     co = l.vert.co
-                    if ax == 2:
+                    if slope:
+                        u, v = co.dot(ev), co.dot(sv)
+                    elif ax == 2:
                         u, v = co.x, co.y
                     elif ax == 0:
                         u, v = co.y * (1 if n.x > 0 else -1), co.z
@@ -603,7 +611,10 @@ def preview(path, target, dist, yaw=0.6, pitch=0.18, lens=35, res=(1280, 800), s
 LAYERS = ['flat', 'stucco', 'concrete_wall_008', 'concrete_floor_01', 'rectangular_facade_tiles', 'coral_stone_wall', 'red_brick_03',
           'marble_tiles', 'gravel_concrete_03', 'clay_roof_tiles_02', 'corrugated_iron', 'painted_metal_shutter', 'brown_planks_05',
           'rusty_metal', 'concrete_pavers_02', 'beige_wall_001', 'asphalt_02', 'concrete_pavement', 'palm_tree_bark', 'leafy_grass',
-          'coast_sand_01', 'herringbone_pavement']
+          'coast_sand_01', 'herringbone_pavement',
+          # appended (keep the order: the game's shaders know layers by index)
+          'white_planks_clean', 'painted_brick', 'terrazzo_tiles', 'terracotta_floor_tiles', 'fabric_leather_02', 'metal_plate',
+          'box_profile_metal_sheet', 'concrete_block_wall', 'wood_shutter', 'roof_tiles_14']
 # flags: 1 paint (takes the instance tint), 2 glass, 4 emissive, 8 foliage (alpha-tested)
 PAINT_KEYS = {'plaster', 'plaster2'}
 # 9: glazing with no room behind it (spandrel glass)

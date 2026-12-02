@@ -485,6 +485,8 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     if (l.type === 'tower_a' && r3() < 0.5 && (!foot || foot['tower_d'])) l.type = 'tower_d';
     else if (l.type === 'tower_c' && r3() < 0.5 && (!foot || foot['tower_e'])) l.type = 'tower_e';
     else if (l.type === 'tower_b' && r3() < 0.45 && (!foot || foot['tower_f'])) l.type = 'tower_f';
+    else if (l.type === 'house_a' && r3() < 0.35 && (!foot || foot['house_c'])) l.type = 'house_c';
+    else if (l.type === 'house_b' && r3() < 0.35 && (!foot || foot['house_d'])) l.type = 'house_d';
   }
 
   // ---- props

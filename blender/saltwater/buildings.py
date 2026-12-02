@@ -731,6 +731,9 @@ def shop_strip(name='shops_a', units=4, unit_w=7.5, D=14.0, palette=None, seed=1
     bp = facade(mb, V((hx, hy, 0)), V((-1, 0, 0)), W, H + par, 'concrete', [dict(rect=(k * unit_w + 2.0, 0.0, k * unit_w + 3.2, 2.3), kind='shutter', depth=0.1) for k in range(units)])
     roof_slab(mb, -hx, -hy, hx, hy, H, 'roof', par=par, pmat='plaster')
     rooftop_plant(mb, rng, -hx + 1, -hy + 2, hx - 1, hy - 1, H, n=units)
+    import detail as Dt
+    Dt.shop_dress(mb, P, bp, W, D, H, par, units, unit_w, rng)
+    Dt.lock(mb, -hx - 0.25, -8.5, hx + 0.25, 7.05)
     o = realise(name, mb, palette)
     return colliders(o, [(0, 0, W, D, 0, H + par)])
 
@@ -779,6 +782,8 @@ def gas_station(name='gas_a', palette=None, seed=13, brand='SUNFUEL'):
     text_mesh(mb, brand, (cw / 2 + 1.75, cy - cd / 2 - 1.12, 7.0), (1, 0, 0), 0.32, 'sign', depth=0.04, font=FONT_DECO)
     # forecourt slab
     mb.boxp(-cw / 2 - 2, cy - cd / 2 - 2, 0, cw / 2 + 2, sy1, 0.03, 'concrete')
+    import detail as Dt
+    Dt.gas_dress(mb, cw, cd, ch, cy, sx0, sy0)
     o = realise(name, mb, palette)
     cols = [(x, y, 0.6, 0.6, 0, ch) for x in (-7.0, 0.0, 7.0) for y in (cy - 2.6, cy + 2.6)]
     cols += [(x, cy, 1.9, 7.6, 0, 1.9) for x in (-7.0, 0.0, 7.0)]
@@ -872,6 +877,8 @@ def motel(name='motel_a', W=34.0, D=10.0, palette=None, seed=17, sign='PELICAN M
     Po = lambda x, z, d=0.0: V((ox0 + x, oy0 + d, z))
     Po.n, Po.u = V((0, -1, 0)), V((1, 0, 0))
     sign_board(mb, Po, 0.3, 6.7, 3.0, 3.6, 'OFFICE', out=0.1, board='black', letters='neon2')
+    import detail as Dt
+    Dt.motel_dress(mb, P, rooms, rw, fh, hx, hy)
     # pole sign
     px, py = ox0 + 9.5, oy0 - 3.0
     mb.boxp(px - 0.2, py - 0.2, 0, px + 0.2, py + 0.2, 7.5, 'frame')
@@ -922,6 +929,9 @@ def warehouse(name='ware_a', W=36.0, D=24.0, palette=None, seed=19, sign='HARBOR
         mb.tube([(x, -hy - 0.25, H), (x, -hy - 0.25, 0.2)], 0.07, 'metal', n=6)
     mb.tube([(-hx - 0.4, -hy - 0.45, H - 0.05), (hx + 0.4, -hy - 0.45, H - 0.05)], 0.1, 'metal', n=6)
     text_mesh(mb, sign, P(W / 2, 6.3, -0.04), (1, 0, 0), 1.1, 'sign', depth=0.03, font=FONT_DECO)
+    import detail as Dt
+    Dt.warehouse_dress(mb, P, W, D, H, doors, hx, hy)
+    Dt.lock(mb, -18.4, -15.15, 18.4, 12.4)
     o = realise(name, mb, palette)
     return colliders(o, [(0, 0, W, D, 0, H + 2), (0, -hy - 1.5, W - 2, 3.0, 0, 1.2)])
 
@@ -1098,6 +1108,11 @@ BUILDERS = {
     'terminal_a': lambda: terminal('terminal_a'),
     'ctower_a': lambda: control_tower('ctower_a'),
 }
+
+# the detailed houses (and their siblings) live in detail.py
+import detail  # noqa: E402
+BUILDERS.update(detail.HOUSES)
+
 
 def stats(objs):
     for o in objs:

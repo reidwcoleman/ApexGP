@@ -33,6 +33,15 @@ lib.MAT_SPECS.update({
     'siren_r': (None, 1, (1.0, 0.05, 0.05), 0.2, 0.0),
     'siren_b': (None, 1, (0.05, 0.25, 1.0), 0.2, 0.0),
 })
+lib.MAT_SPECS.update({
+    'leather': ('fabric_leather_02', 0.6, (0.11, 0.095, 0.085), 0.6, 0.0),
+    'headliner': (None, 1, (0.55, 0.52, 0.48), 0.9, 0.0),
+    'gauge': (None, 1, (0.05, 0.06, 0.08), 0.2, 0.0),
+    'screen': (None, 1, (0.02, 0.03, 0.05), 0.08, 0.0),
+    'plateink': (None, 1, (0.05, 0.12, 0.35), 0.5, 0.0),
+    'plateink2': (None, 1, (0.85, 0.2, 0.35), 0.5, 0.0),
+    'tread': (None, 1, (0.018, 0.018, 0.02), 0.95, 0.0),
+})
 lib.PAINT_KEYS.add('paint')
 # light groups (4th material byte): 1 head, 2 tail/brake, 3 indicator, 5 reverse, 6 siren red, 7 siren blue
 lib.LIGHT_GROUP.update({'light': 1, 'lightr': 2, 'lighto': 3, 'lightrev': 5, 'siren_r': 6, 'siren_b': 7})
@@ -318,7 +327,21 @@ def build_wheel(name, spec, style=0):
     h = tw / 2
     tyre = [(rr, -h * 0.95), (rr + 0.02, -h), (r - 0.04, -h * 0.98), (r - 0.01, -h * 0.86), (r, -h * 0.6), (r, h * 0.6), (r - 0.01, h * 0.86), (r - 0.04, h * 0.98), (rr + 0.02, h), (rr, h * 0.95)]
     lathe(mb, [(a, -b) for (a, b) in tyre][::-1] if False else tyre, 'rubber', n=36)
-    # tread grooves: thin dark rings
+    # tread: three circumferential grooves and staggered sipes across the blocks
+    seg = 36
+    for gx in (-h * 0.32, 0.0, h * 0.32):
+        for k in range(seg):
+            a0, a1 = 2 * math.pi * k / seg, 2 * math.pi * (k + 1) / seg
+            rr2 = r + 0.002
+            mb.quad(V((gx - 0.008, math.cos(a0) * rr2, math.sin(a0) * rr2)), V((gx + 0.008, math.cos(a0) * rr2, math.sin(a0) * rr2)),
+                    V((gx + 0.008, math.cos(a1) * rr2, math.sin(a1) * rr2)), V((gx - 0.008, math.cos(a1) * rr2, math.sin(a1) * rr2)), 'tread', nrm=V((0, math.cos(a0), math.sin(a0))))
+    for k in range(seg * 2):
+        a = 2 * math.pi * k / (seg * 2)
+        rr2 = r + 0.0025
+        x0_, x1_ = (-h * 0.58, -h * 0.34) if k % 2 else (h * 0.34, h * 0.58)
+        da = 0.012
+        mb.quad(V((x0_, math.cos(a - da) * rr2, math.sin(a - da) * rr2)), V((x1_, math.cos(a - da) * rr2, math.sin(a - da) * rr2)),
+                V((x1_, math.cos(a + da) * rr2, math.sin(a + da) * rr2)), V((x0_, math.cos(a + da) * rr2, math.sin(a + da) * rr2)), 'tread', nrm=V((0, math.cos(a), math.sin(a))))
     # rim barrel + lip
     lathe(mb, [(rr, h * 0.95), (rr - 0.01, h * 0.97), (rr - 0.015, h * 0.5), (rr - 0.02, -h * 0.8), (rr - 0.005, -h * 0.95)][::-1], 'rim', n=36)
     # spokes and hub (on the outer face)
@@ -335,6 +358,11 @@ def build_wheel(name, spec, style=0):
         mb.quad(p0 - perp + V((-0.05, 0, 0)), p1 - perp + V((-0.04, 0, 0)), p1 - perp, p0 - perp, 'rim', nrm=-perp)
         mb.quad(p0 + perp, p1 + perp, p1 + perp + V((-0.04, 0, 0)), p0 + perp + V((-0.05, 0, 0)), 'rim', nrm=perp)
     lathe(mb, [(0.0, xo + 0.02), (0.05, xo + 0.015), (0.075, xo - 0.01), (0.08, xo - 0.06)], 'rim', n=16)
+    # five lug nuts and a centre cap
+    for k in range(5):
+        a = 2 * math.pi * k / 5 + 0.3
+        mb.tube([(xo + 0.012, math.cos(a) * 0.058, math.sin(a) * 0.058), (xo + 0.035, math.cos(a) * 0.058, math.sin(a) * 0.058)], 0.011, 'chrome', n=6)
+    mb.tube([(xo + 0.02, 0, 0), (xo + 0.03, 0, 0)], 0.032, 'blackgloss', n=10)
     # dark inner face so the rim reads (the brake disc behind)
     lathe(mb, [(rr - 0.03, -0.02), (0.08, -0.02)], 'plastic', n=24)
     lathe(mb, [(rr - 0.06, 0.0), (0.09, 0.0)], 'disc', n=24)
@@ -393,25 +421,106 @@ def details(mb, spec, f, extra):
             mb.boxp(s * (wb - 0.08) - 0.03, y0 + b0 * L + 0.05, e - 0.55, s * (wb - 0.08) + 0.03, y1 - 0.08, e + 0.01, 'paint')
         mb.boxp(-wb + 0.05, y0 + b0 * L, e - 0.55, wb - 0.05, y0 + b0 * L + 0.06, e + 0.01, 'paint')
         mb.boxp(-wb + 0.05, y1 - 0.1, e - 0.6, wb - 0.05, y1 - 0.04, e + 0.01, 'paint')
-    # --- cabin (seen through the glass): dash, seats, wheel
+    # --- cabin (seen through the glass): dash with gauges and a screen, shaped leather seats,
+    # door cards, a console, the mirror and visors
     ya = y0 + (ta + spec['ws'] * 0.9) * L
     e = min(f['zbelt'](ta + 0.1), spec['roof'] - 0.62)
     cw = hw(0.5) * 0.85
-    mb.boxp(-cw, ya - 0.05, e - 0.25, cw, ya + 0.45, e + 0.04, 'interior')
-    for s in (-1, 1):
-        sx = s * cw * 0.5
-        sy = ya + 0.9
-        mb.boxp(sx - 0.24, sy, e - 0.45, sx + 0.24, sy + 0.5, e - 0.28, 'interior')
-        mb.boxp(sx - 0.23, sy + 0.42, e - 0.35, sx + 0.23, sy + 0.55, e + 0.28, 'interior', bottom=True)
-        mb.boxp(sx - 0.1, sy + 0.45, e + 0.28, sx + 0.1, sy + 0.55, e + 0.42, 'interior', bottom=True)
+    rz = f['zroof']((ta + tb) / 2)
+    # dash: a sloped top, a binnacle with two gauge rings, a centre screen, vents
+    mb.boxp(-cw, ya - 0.05, e - 0.3, cw, ya + 0.42, e - 0.02, 'interior')
+    mb.quad(V((-cw, ya - 0.05, e - 0.02)), V((cw, ya - 0.05, e - 0.02)), V((cw, ya + 0.42, e + 0.06)), V((-cw, ya + 0.42, e + 0.06)), 'interior', nrm=V((0, -0.2, 1)))
+    bx = cw * 0.5
+    mb.boxp(bx - 0.2, ya + 0.3, e + 0.02, bx + 0.2, ya + 0.44, e + 0.16, 'plastic')
+    for gx in (bx - 0.09, bx + 0.09):
+        ring = [V((gx + math.cos(2 * math.pi * k / 12) * 0.055, ya + 0.441, e + 0.09 + math.sin(2 * math.pi * k / 12) * 0.055)) for k in range(13)]
+        mb.tube(ring, 0.006, 'chrome', n=4, caps=False)
+        mb.quad(V((gx - 0.04, ya + 0.442, e + 0.06)), V((gx + 0.04, ya + 0.442, e + 0.06)), V((gx + 0.04, ya + 0.442, e + 0.12)), V((gx - 0.04, ya + 0.442, e + 0.12)), 'gauge', nrm=V((0, 1, 0)))
+    mb.quad(V((-0.14, ya + 0.43, e - 0.02)), V((0.14, ya + 0.43, e - 0.02)), V((0.14, ya + 0.4, e + 0.15)), V((-0.14, ya + 0.4, e + 0.15)), 'screen', nrm=V((0, 1, 0.15)))
+    for vx in (-cw * 0.7, -0.22, 0.22, cw * 0.7):
+        mb.quad(V((vx - 0.07, ya + 0.425, e - 0.12)), V((vx + 0.07, ya + 0.425, e - 0.12)), V((vx + 0.07, ya + 0.425, e - 0.06)), V((vx - 0.07, ya + 0.425, e - 0.06)), 'blackgloss', nrm=V((0, 1, 0)))
+    # centre console + shifter
+    mb.boxp(-0.13, ya + 0.42, e - 0.45, 0.13, ya + 1.45, e - 0.22, 'interior')
+    mb.cyl((0, ya + 0.75, e - 0.22), 0.025, 0.14, 'chrome', n=6)
+    mb.cyl((0, ya + 0.75, e - 0.08), 0.04, 0.05, 'plastic', n=8)
+    # seats: a cushion with bolsters, a raked back, a headrest
+    def seat(sx, sy, wdt):
+        hwd = wdt / 2
+        z0 = e - 0.45
+        mb.boxp(sx - hwd, sy, z0, sx + hwd, sy + 0.5, z0 + 0.14, 'leather')
+        for b in (-1, 1):
+            mb.boxp(sx + b * hwd - (0.07 if b > 0 else 0), sy, z0 + 0.14, sx + b * hwd + (0.07 if b < 0 else 0), sy + 0.5, z0 + 0.2, 'leather')
+        rake = 0.16
+        bk = [V((sx - hwd, sy + 0.46, z0 + 0.14)), V((sx + hwd, sy + 0.46, z0 + 0.14)), V((sx + hwd * 0.92, sy + 0.46 + rake, e + 0.26)), V((sx - hwd * 0.92, sy + 0.46 + rake, e + 0.26))]
+        off = V((0, 0.12, 0))
+        mb.quad(*bk, 'leather', nrm=V((0, -1, rake)))
+        mb.quad(*[p + off for p in bk[::-1]], 'leather', nrm=V((0, 1, -rake)))
+        for (i, j) in ((0, 3), (1, 2)):
+            mb.quad(bk[i], bk[j], bk[j] + off, bk[i] + off, 'leather')
+        mb.quad(bk[3], bk[2], bk[2] + off, bk[3] + off, 'leather', nrm=UP)
+        for b in (-1, 1):
+            p0 = V((sx + b * hwd * 0.95, sy + 0.44, z0 + 0.2))
+            mb.tube([p0, p0 + V((0, rake * 0.8, e + 0.15 - z0 - 0.2))], 0.05, 'leather', n=6)
+        mb.boxp(sx - 0.12, sy + 0.5 + rake, e + 0.3, sx + 0.12, sy + 0.6 + rake, e + 0.47, 'leather', bottom=True)
+        mb.cyl((sx - 0.06, sy + 0.55 + rake, e + 0.26), 0.012, 0.05, 'chrome', n=4)
+        mb.cyl((sx + 0.06, sy + 0.55 + rake, e + 0.26), 0.012, 0.05, 'chrome', n=4)
+    for s_ in (-1, 1):
+        seat(s_ * cw * 0.5, ya + 0.85, 0.5)
     sy = ya + 1.75
     if (spec['gh'][1] - spec['gh'][0]) * L > 2.4 and not spec.get('spoiler') and sy + 0.6 < y0 + spec['gh'][1] * L - 0.15:
-        mb.boxp(-cw * 0.9, sy, e - 0.45, cw * 0.9, sy + 0.5, e - 0.28, 'interior')
-        mb.boxp(-cw * 0.9, sy + 0.42, e - 0.35, cw * 0.9, sy + 0.55, e + 0.25, 'interior')
-    # steering wheel (left-hand drive: facing -Y the driver's left is +X)
+        mb.boxp(-cw * 0.9, sy, e - 0.45, cw * 0.9, sy + 0.5, e - 0.3, 'leather')
+        mb.quad(V((-cw * 0.9, sy + 0.45, e - 0.3)), V((cw * 0.9, sy + 0.45, e - 0.3)), V((cw * 0.88, sy + 0.6, e + 0.22)), V((-cw * 0.88, sy + 0.6, e + 0.22)), 'leather', nrm=V((0, -1, 0.3)))
+        mb.boxp(-cw * 0.9, sy + 0.6, e - 0.3, cw * 0.9, sy + 0.7, e + 0.22, 'leather')
+    # door cards (so the glass shows a cabin side, not a void) with an armrest
+    for s_ in (-1, 1):
+        x = s_ * (cw + 0.04)
+        yb0, yb1 = y0 + (ta + spec['ws']) * L, y0 + (tb - 0.04) * L
+        mb.quad(V((x, yb0, e - 0.5)), V((x, yb1, e - 0.5)), V((x, yb1, e + 0.05)), V((x, yb0, e + 0.05)), 'interior', nrm=V((-s_, 0, 0)))
+        mb.boxp(min(x, x - s_ * 0.08), ya + 0.7, e - 0.2, max(x, x - s_ * 0.08), ya + 1.3, e - 0.13, 'leather')
+    # headliner, mirror, visors
+    zl = rz - 0.06
+    mb.quad(V((-cw, ya + 0.3, zl)), V((-cw, y0 + (tb - 0.05) * L, zl)), V((cw, y0 + (tb - 0.05) * L, zl)), V((cw, ya + 0.3, zl)), 'headliner', nrm=-UP)
+    ym = y0 + (ta + spec['ws'] * 0.95) * L
+    mb.box((0, ym + 0.08, zl - 0.06), (0.24, 0.03, 0.07), 'blackgloss')
+    mb.cyl((0, ym + 0.1, zl - 0.03), 0.01, 0.03, 'plastic', n=4)
+    for s_ in (-1, 1):
+        mb.box((s_ * cw * 0.5, ym + 0.12, zl - 0.03), (0.34, 0.16, 0.02), 'headliner', 0.0)
+    # steering wheel (left-hand drive: facing -Y the driver's left is +X), with three spokes
     sw = V((cw * 0.5, ya + 0.42, e + 0.08))
-    ring = [sw + V((math.cos(2 * math.pi * k / 16) * 0.19, math.sin(2 * math.pi * k / 16) * 0.19 * 0.4, math.sin(2 * math.pi * k / 16) * 0.19 * 0.92)) for k in range(17)]
-    mb.tube(ring, 0.018, 'plastic', n=5, caps=False)
+    ring = [sw + V((math.cos(2 * math.pi * k / 20) * 0.19, math.sin(2 * math.pi * k / 20) * 0.19 * 0.4, math.sin(2 * math.pi * k / 20) * 0.19 * 0.92)) for k in range(21)]
+    mb.tube(ring, 0.02, 'leather', n=6, caps=False)
+    for a in (0.0, math.pi, -math.pi / 2):
+        mb.tube([sw, sw + V((math.cos(a) * 0.17, math.sin(a) * 0.17 * 0.4, math.sin(a) * 0.17 * 0.92))], 0.015, 'plastic', n=4, caps=False)
+    mb.cyl((sw.x, sw.y - 0.02, sw.z - 0.03), 0.055, 0.05, 'plastic', n=10)
+    mb.tube([sw + V((0, 0.02, 0)), sw + V((0, -0.25, -0.12))], 0.035, 'plastic', n=6)
+    # --- outside: wipers on the cowl, a shark-fin aerial, the fuel door, plate text, a badge
+    tw = ta + spec['ws'] * 0.06
+    yw = y0 + tw * L - 0.02
+    zw = f['zbelt'](tw) + 0.03
+    mb.boxp(-hw(tw) * 0.85, yw - 0.06, zw - 0.02, hw(tw) * 0.85, yw + 0.04, zw + 0.005, 'blackgloss')
+    for wx in (-0.55, 0.15):
+        mb.tube([(wx, yw, zw + 0.01), (wx + 0.55, yw + 0.06, zw + 0.06)], 0.012, 'plastic', n=4)
+        mb.tube([(wx + 0.02, yw - 0.01, zw + 0.02), (wx + 0.58, yw + 0.05, zw + 0.08)], 0.006, 'rubber', n=3)
+    tf = tb - spec.get('rw', 0.1) * 0.6 - 0.04
+    if not spec.get('side_windows', True) is False:
+        zf = f['zroof'](tf)
+        yf = y0 + tf * L
+        fin = [V((0, yf - 0.1, zf)), V((0, yf + 0.06, zf)), V((0, yf + 0.04, zf + 0.06)), V((0, yf - 0.02, zf + 0.065))]
+        for s_ in (-1, 1):
+            off = V((s_ * 0.025, 0, 0))
+            mb.quad(*[p + off for p in fin], 'blackgloss', nrm=V((s_, 0, 0)))
+        mb.quad(fin[3] + V((-0.025, 0, 0)), fin[2] + V((-0.025, 0, 0)), fin[2] + V((0.025, 0, 0)), fin[3] + V((0.025, 0, 0)), 'blackgloss', nrm=UP)
+    tq = min(0.86, tb + 0.03)
+    xq = hw(tq) + 0.004
+    zq = f['zbelt'](tq) - 0.17
+    mb.poly([V((xq, y0 + tq * L + math.cos(2 * math.pi * k / 12) * 0.08, zq + math.sin(2 * math.pi * k / 12) * 0.08)) for k in range(12)], 'seam')
+    mb.poly([V((xq + 0.002, y0 + tq * L + math.cos(-2 * math.pi * k / 12) * 0.065, zq + math.sin(-2 * math.pi * k / 12) * 0.065)) for k in range(12)][::-1], 'paint')
+    pz_f, pz_r = f['zb'](0.02) + 0.2, f['zbelt'](0.985) - 0.3
+    plate = extra.get('police') and 'CBPD 117' or extra.get('taxi') and 'TX 4418' or 'CRL 7%02d' % (len(spec['belt']) * 7 + int(spec['L'] * 10) % 50)
+    lib.text_mesh(mb, plate, V((0, y0 - 0.041, pz_f - 0.035)), V((1, 0, 0)), 0.065, 'plateink', depth=0.004)
+    lib.text_mesh(mb, plate, V((0, y1 + 0.041, pz_r - 0.035)), V((-1, 0, 0)), 0.065, 'plateink', depth=0.004)
+    lib.text_mesh(mb, 'CORAL BAY', V((0, y1 + 0.041, pz_r + 0.025)), V((-1, 0, 0)), 0.022, 'plateink2', depth=0.003)
+    lib.text_mesh(mb, 'SALT', V((-0.45, y1 + 0.01, pz_r + 0.22)), V((-1, 0, 0)), 0.045, 'chrome', depth=0.006)
     # --- taxi / police dress
     if extra.get('taxi'):
         z = f['zroof']((ta + tb) / 2 - 0.05)
