@@ -63,8 +63,13 @@ function cityNear(lat, lng) {
 function hasWalk(id) {
   try { return JSON.parse(fs.readFileSync(new URL(`../../public/farafield/walk/${id}.json`, dir), 'utf8')).steps.length >= 4; } catch { return false; }
 }
+// whole photographers and places whose cars or banners name the place in every photo (found in reviews)
+const NO_ARTIST = new Set(['skysign', 'nthp_gis', 'bumbeishvili', 'mahmoud12', 'garok', 'federicodebetto', 'sarthak',
+  // Panoramax producers whose cars carry banners or stickers
+  'Túllio', 'Right Brace', 'burakonder']);
+const NO_COUNTRY = new Set(['Turks and Caicos Is.']);
 let out = cands
-  .filter((c) => !reject.has(c.pageid))
+  .filter((c) => !reject.has(c.pageid) && !NO_ARTIST.has(c.artist) && !NO_COUNTRY.has(c.country))
   // towns and cities only: CLIP's street-with-buildings share (ml/urban.mjs), when it has been scored
   .filter((c) => isUrban(c.pageid))
   .filter((c) => process.env.ALL || hasWalk(c.pageid))
@@ -91,7 +96,7 @@ const PMX_CAP = Number(process.env.PMX_CAP || 40);
 const fromPmx = {};
 const pmxOk = (id) => !over.drop.includes(id) && (over.keep.includes(id) || (urban[id]?.urban ?? -1) >= URBAN_MIN);
 for (const p of [...pmx].sort((a, b) => (urban[b.id]?.urban ?? 0) - (urban[a.id]?.urban ?? 0))) {
-  if (reject.has(p.id) || !pmxOk(p.id) || !hasWalk(p.id)) continue;
+  if (reject.has(p.id) || NO_ARTIST.has(p.artist) || !pmxOk(p.id) || !hasWalk(p.id)) continue;
   if ((fromPmx[p.country] ?? 0) >= PMX_CAP) continue;
   fromPmx[p.country] = (fromPmx[p.country] ?? 0) + 1;
   out.push({
