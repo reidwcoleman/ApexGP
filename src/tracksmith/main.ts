@@ -109,7 +109,7 @@ class App {
             <button class="mbtn" data-go="garage"><span class="ic">5</span><span class="t">Garage</span><span class="s">Paint your car</span></button>
             <button class="mbtn" data-go="settings"><span class="ic">6</span><span class="t">Settings</span><span class="s">Sound, camera, keys</span></button>
           </div>
-          <div class="menu-foot"><a href="index.html?pick">← All games</a><span>Arrow keys or WASD · R restarts</span></div>
+          <div class="menu-foot"><a href="play.html?pick">← All games</a><span>Arrow keys or WASD · R restarts</span></div>
         </div>
       </div>
       <div class="scr" id="s-campaign"><div class="panel pe"><div class="phead"><button class="back" data-go="menu">←</button><h2>Campaign</h2><span class="sub" id="c-sum"></span></div><div class="tgrid" id="c-grid"></div></div></div>

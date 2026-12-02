@@ -83,7 +83,7 @@ export class UI {
       w.className = 'title';
       const draw = () => {
         const cur = cities.find((c) => c.id === pick)!;
-        w.innerHTML = `<a class="back" href="./?pick">← All games</a><div class="sky">${skyline()}</div><div class="tbox">
+        w.innerHTML = `<a class="back" href="./play.html?pick">← All games</a><div class="sky">${skyline()}</div><div class="tbox">
           <div class="logo">Mo<span>gul</span></div>
           <div class="tag">Start with one food cart on a real street. End up owning the skyline.</div>
           <div class="cities">${cities.map((c) => `<div class="city ${c.id === pick ? 'sel' : ''}" data-c="${c.id}" style="--c:${c.sky}"><span>${esc(c.area)}</span><b>${esc(c.name)}</b>${c.save ? `<em>${esc(c.save.company)} · ${money(c.save.nw)} · day ${c.save.day}</em>` : '<em style="color:var(--ink3)">New city</em>'}</div>`).join('')}</div>

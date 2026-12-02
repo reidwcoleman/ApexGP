@@ -104,7 +104,7 @@ export class UI {
     const m = this.menuEl;
     m.innerHTML = `
       <section class="mm-home">
-        <a class="mm-back" href="./"><span aria-hidden="true">&#8592;</span> All games</a>
+        <a class="mm-back" href="./play.html"><span aria-hidden="true">&#8592;</span> All games</a>
         <div class="mm-title">Wobble<span>Mania</span></div>
         <p class="mm-tag">24 jelly beans. ${POOL.length} rounds to be dealt from. One crown.</p>
         <div class="mm-cta">

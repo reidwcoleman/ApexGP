@@ -2,7 +2,7 @@
 
 A Formula 1 racing game in the browser. Three.js + WebGL2, TypeScript, Vite.
 
-**▶ Play: https://reidwcoleman.github.io/ApexGP/** (desktop Chrome/Safari/Edge; keyboard or gamepad)
+**▶ Play: https://eplnewshub.com/play.html** (the site's front page, https://eplnewshub.com/, is the News Hub: world headlines from tools/news/fetch.mjs) (desktop Chrome/Safari/Edge; keyboard or gamepad)
 
 The site opens like a console: logo, the lit stage, press any button, who's playing, then a home screen with one row of tiles, the selected game's art filling the screen and activity cards under it. It's measured off real PS5 footage at 1280x720 (`--u` in `index.html`). The games are **Apex GP** (this racing game), **Boostball** (car soccer),
 **Last Frame** (a bodycam shooter, online with friends or against bots), **Palmera** (an open-world city sandbox), **Wobble Mania** (a jelly-bean knockout party, online with friends), **Mogul** and **Tracksmith**, and only the game you pick is loaded: the racing game's loader, pictures and bundle
@@ -1412,6 +1412,11 @@ passport (gold for 4,500+). Save: `localStorage` `farafield.v1`. `?spot=<id>` st
   `python3 tools/farafield/review.py <cache> <out>` (contact sheets of the new ones; bad ones go by pageid
   in `tools/farafield/reject.json`), `node tools/farafield/neighbors.mjs` (the walk around each place:
   the frames before and after it in its sequence, ~12 m apart, into `public/farafield/walk/<id>.json`)
+  Places are towns and cities only: `tools/farafield/ml/urban.mjs` (its own `npm install`: a local
+  CLIP model) scores four views of every candidate against street / town / landmark vs motorway / fields /
+  forest labels into `urban.json`; `build.mjs` keeps 0.6 and up, with hand calls on the borderline ones in
+  `urban_override.json`, and `node tools/farafield/urbanpick.mjs` refills the pool from the most urban
+  located candidates.
   and `node tools/farafield/build.mjs`. Commons rate-limits this IP hard (429s, "search is too busy"),
   so the tools use curl, one paced request at a time. The picker art (`public/loading/farafield_hero.webp`)
   is a crop of

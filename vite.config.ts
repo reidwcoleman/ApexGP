@@ -19,7 +19,7 @@ function pixelBuild(): string {
     h.update(relative(__dirname, f)).update(src);
     for (const m of src.matchAll(/(?:import|export)\s[^'"]*?from\s*['"](\.[^'"]+)['"]|import\(\s*['"](\.[^'"]+)['"]\s*\)/g)) walk(resolve(dirname(f), m[1] ?? m[2]));
   };
-  for (const e of ['src/car/Livery.ts', 'src/people/Crowd.ts', 'src/world/trackside/textures.ts', 'src/game/Sightlines.ts', 'index.html']) walk(resolve(__dirname, e));
+  for (const e of ['src/car/Livery.ts', 'src/people/Crowd.ts', 'src/world/trackside/textures.ts', 'src/game/Sightlines.ts', 'play.html']) walk(resolve(__dirname, e));
   for (const d of ['public/models/rocketbox', 'public/textures'])
     for (const f of fs.readdirSync(resolve(__dirname, d)).sort()) h.update(f).update(fs.readFileSync(resolve(__dirname, d, f)));
   h.update(JSON.parse(fs.readFileSync(resolve(__dirname, 'node_modules/three/package.json'), 'utf8')).version);
@@ -39,7 +39,7 @@ export default defineConfig(({ command }) => ({
       // (a page that isn't there, one being taken out or not yet put in, is left out of the build
       // rather than failing every other game's deploy)
       input: Object.fromEntries(
-        Object.entries({ main: 'index.html', saltwater: 'saltwater.html', marbles: 'marbles.html', boost: 'boost.html', mogul: 'mogul.html', tracksmith: 'tracksmith.html', lastframe: 'lastframe.html', bluebird: 'bluebird.html', farafield: 'farafield.html' })
+        Object.entries({ play: 'play.html', main: 'index.html', saltwater: 'saltwater.html', marbles: 'marbles.html', boost: 'boost.html', mogul: 'mogul.html', tracksmith: 'tracksmith.html', lastframe: 'lastframe.html', bluebird: 'bluebird.html', farafield: 'farafield.html' })
           .map(([k, f]) => [k, resolve(__dirname, f)] as const)
           .filter(([, f]) => fs.existsSync(f)),
       ),

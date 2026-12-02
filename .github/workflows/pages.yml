@@ -24,6 +24,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # the front page's headlines, shipped with the site (the page prefers the live copy on news-data)
+      - run: node tools/news/fetch.mjs || true
       - run: npm run build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4

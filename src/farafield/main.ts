@@ -109,7 +109,7 @@ function title() {
     <section class="ff-title">
       <div class="ff-veil"></div>
       <header class="ff-tbar">
-        <a class="ff-ibtn dark" href="./" aria-label="Back to games" title="Back to games">${icon('back')}</a>
+        <a class="ff-ibtn dark" href="./play.html" aria-label="Back to games" title="Back to games">${icon('back')}</a>
         <div class="ff-spacer"></div>
         <button class="ff-pillbtn" data-go="passport" title="Your passport">${icon('book')}<b class="num">${stamps}<em>/${countryCount()}</em></b><span>Passport</span></button>
         <button class="ff-ibtn dark" data-go="settings" aria-label="Settings" title="Settings">${icon('gear')}</button>

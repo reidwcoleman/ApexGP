@@ -396,7 +396,7 @@ export class UI {
     });
     this.$('#b-go').addEventListener('click', () => this.onPlay(this.playSize, this.playSkill, this.playMin));
     this.$('#b-free').addEventListener('click', () => this.onFreeplay());
-    this.$('#b-games').addEventListener('click', () => (location.href = './?pick'));
+    this.$('#b-games').addEventListener('click', () => (location.href = './play.html?pick'));
     this.$('#b-host').addEventListener('click', () => this.onHost());
     const code = this.$<HTMLInputElement>('#i-code');
     code.addEventListener('input', () => (code.value = code.value.toUpperCase().replace(/[^A-Z0-9]/g, '')));
