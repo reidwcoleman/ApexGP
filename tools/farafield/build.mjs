@@ -7,6 +7,11 @@ import { feature } from 'topojson-client';
 
 const dir = new URL('./', import.meta.url);
 const cands = JSON.parse(fs.readFileSync(new URL('candidates.json', dir), 'utf8'));
+const URBAN_MIN = 0.6;
+const urban = fs.existsSync(new URL('urban.json', dir)) ? JSON.parse(fs.readFileSync(new URL('urban.json', dir), 'utf8')) : {};
+// hand calls on the borderline ones, from looking at them: streets CLIP scored low, parks it scored high
+const over = fs.existsSync(new URL('urban_override.json', dir)) ? JSON.parse(fs.readFileSync(new URL('urban_override.json', dir), 'utf8')) : { keep: [], drop: [] };
+const isUrban = (id) => !over.drop.includes(id) && (over.keep.includes(id) || (urban[id]?.urban ?? 1) >= URBAN_MIN);
 const reject = new Set(fs.existsSync(new URL('reject.json', dir)) ? JSON.parse(fs.readFileSync(new URL('reject.json', dir), 'utf8')) : []);
 
 const NAMES = {
@@ -38,6 +43,8 @@ function hasWalk(id) {
 }
 const out = cands
   .filter((c) => !reject.has(c.pageid))
+  // towns and cities only: CLIP's street-with-buildings share (ml/urban.mjs), when it has been scored
+  .filter((c) => isUrban(c.pageid))
   .map((c) => ({
     id: c.pageid,
     lat: +c.lat.toFixed(6),
