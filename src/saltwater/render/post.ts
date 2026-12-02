@@ -63,6 +63,12 @@ export class Pipeline {
       ao.configuration.halfRes = true;
       ao.configuration.gammaCorrection = false;
       ao.setQualityMode('Low');
+      // (perf) not transparency-aware: N8AO turns that on by itself when any material is transparent, and it
+      // then walks the scene three times and draws it twice more every frame for the transparent things alone.
+      // Off: 14 -> 20 fps on a slow processor; the occlusion under glass and particles is all it changes
+      // (the flag alone does nothing while it's already false: it's the auto-detection that turns it on)
+      (ao as unknown as { autoDetectTransparency: boolean }).autoDetectTransparency = false;
+      ao.configuration.transparencyAware = false;
       this.ao = ao;
       this.composer.addPass(ao as unknown as import('postprocessing').Pass);
     }

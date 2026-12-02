@@ -11,7 +11,8 @@ import { shared } from '../render/kitMaterial';
 
 const R = 30;
 const CELL = 0.42;
-const MAX = 18000;
+// (the chunks round the ring reach a little past it: room for them)
+const MAX = 26000;
 
 function bladeTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -91,6 +92,8 @@ export class Grass {
   float k = uv.y * uv.y * (0.06 + uWind * 0.12);
   transformed.x += sway * k;
   transformed.z += sway * k * 0.6;
+  // shrinking away at the edge of the ring (here, so the instances can be laid out once per chunk)
+  transformed *= 1.0 - smoothstep(${(R * 0.7).toFixed(1)}, ${R.toFixed(1)}, distance(ip.xz, cameraPosition.xz));
 }`,
         );
       // both faces of a card take the ground's up normal (no back-face flip)
@@ -130,6 +133,43 @@ export class Grass {
     return !this.collide.pushCircle(x, z, 0.3, 0.2);
   }
 
+  /**
+   * (perf) the clumps are laid out once per chunk of 32 x 32 cells (~13.4 m) and kept: where grass grows
+   * and how each clump stands never change, and the fade at the ring's edge is in the shader. A rebuild
+   * copies the chunks round the camera, nearest first. It asked all ~20,000 cells round the camera again
+   * each time, every rect and road of the map for each (~15 % of a slow processor's time while moving).
+   * Dropped wholesale past ~3,000 chunks.
+   */
+  private chunks = new Map<number, { m: Float32Array; c: Float32Array; n: number }>();
+  private chunk(ci: number, cj: number) {
+    const key = ci * 65536 + cj;
+    let ch = this.chunks.get(key);
+    if (ch) return ch;
+    if (this.chunks.size > 3000) this.chunks.clear();
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    const M: number[] = [], C: number[] = [];
+    for (let i = ci * 32; i < ci * 32 + 32; i++)
+      for (let j = cj * 32; j < cj * 32 + 32; j++) {
+        // a fixed hash per cell: the same clump at the same spot every time
+        let h = (i * 73856093) ^ (j * 19349663);
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        const h1 = ((h >>> 0) % 1000) / 1000, h2 = ((h >>> 10) % 1000) / 1000, h3 = ((h >>> 20) % 1000) / 1000;
+        const x = (i + h1) * CELL, z = (j + h2) * CELL;
+        if (!this.grassy(x, z) || !this.clear(x, z)) continue;
+        const k = 0.7 + h3 * 0.6;
+        p.set(x, 0, z);
+        q.setFromAxisAngle(up, h3 * 6.283);
+        sc.set(k, k * (0.8 + h1 * 0.5), k);
+        m4.compose(p, q, sc);
+        for (let e = 0; e < 16; e++) M.push(m4.elements[e]);
+        const tone = 0.85 + h2 * 0.3;
+        C.push(tone, tone * (0.97 + h1 * 0.06), tone * 0.9);
+      }
+    ch = { m: new Float32Array(M), c: new Float32Array(C), n: C.length / 3 };
+    this.chunks.set(key, ch);
+    return ch;
+  }
+
   update(cam: THREE.Vector3) {
     if (Math.hypot(cam.x - this.lastX, cam.z - this.lastZ) < 5 && this.mesh.count > 0) return;
     if (cam.y > 60) {
@@ -138,34 +178,34 @@ export class Grass {
     }
     this.lastX = cam.x;
     this.lastZ = cam.z;
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-    const col = this.mesh.instanceColor!;
-    let n = 0;
-    const i0 = Math.floor((cam.x - R) / CELL), i1 = Math.ceil((cam.x + R) / CELL);
-    const j0 = Math.floor((cam.z - R) / CELL), j1 = Math.ceil((cam.z + R) / CELL);
-    for (let i = i0; i <= i1 && n < MAX; i++)
-      for (let j = j0; j <= j1 && n < MAX; j++) {
-        // a fixed hash per cell: the same clump at the same spot every time
-        let h = (i * 73856093) ^ (j * 19349663);
-        h = Math.imul(h ^ (h >>> 13), 1274126177);
-        const h1 = ((h >>> 0) % 1000) / 1000, h2 = ((h >>> 10) % 1000) / 1000, h3 = ((h >>> 20) % 1000) / 1000;
-        const x = (i + h1) * CELL, z = (j + h2) * CELL;
-        const d = Math.hypot(x - cam.x, z - cam.z);
-        if (d > R) continue;
-        if (!this.grassy(x, z) || !this.clear(x, z)) continue;
-        const k = (0.7 + h3 * 0.6) * (1 - THREE.MathUtils.smoothstep(d, R * 0.7, R));
-        if (k < 0.05) continue;
-        p.set(x, 0, z);
-        q.setFromAxisAngle(up, h3 * 6.283);
-        sc.set(k, k * (0.8 + h1 * 0.5), k);
-        m4.compose(p, q, sc);
-        this.mesh.setMatrixAt(n, m4);
-        const tone = 0.85 + h2 * 0.3;
-        col.setXYZ(n, tone, tone * (0.97 + h1 * 0.06), tone * 0.9);
-        n++;
+    const S = 32 * CELL;
+    const ci0 = Math.floor((cam.x - R) / S), ci1 = Math.floor((cam.x + R) / S);
+    const cj0 = Math.floor((cam.z - R) / S), cj1 = Math.floor((cam.z + R) / S);
+    const near: [number, number, number][] = [];
+    for (let ci = ci0; ci <= ci1; ci++)
+      for (let cj = cj0; cj <= cj1; cj++) {
+        // (the chunk's nearest point to the camera)
+        const dx = Math.max(ci * S - cam.x, 0, cam.x - (ci + 1) * S), dz = Math.max(cj * S - cam.z, 0, cam.z - (cj + 1) * S);
+        const d = Math.hypot(dx, dz);
+        if (d < R) near.push([d, ci, cj]);
       }
+    near.sort((a, b) => a[0] - b[0]);
+    const im = this.mesh.instanceMatrix.array as Float32Array, ic = this.mesh.instanceColor!.array as Float32Array;
+    let n = 0;
+    for (const [, ci, cj] of near) {
+      const ch = this.chunk(ci, cj);
+      const take = Math.min(ch.n, MAX - n);
+      if (take <= 0) break;
+      im.set(take === ch.n ? ch.m : ch.m.subarray(0, take * 16), n * 16);
+      ic.set(take === ch.n ? ch.c : ch.c.subarray(0, take * 3), n * 3);
+      n += take;
+    }
     this.mesh.count = n;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    col.needsUpdate = true;
+    // (only the part in use goes up to the GPU)
+    for (const [attr, w] of [[this.mesh.instanceMatrix, 16], [this.mesh.instanceColor!, 3]] as const) {
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, Math.max(1, n) * w);
+      attr.needsUpdate = true;
+    }
   }
 }
