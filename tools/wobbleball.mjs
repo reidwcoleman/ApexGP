@@ -34,12 +34,13 @@ const page = async (name) => {
   return p;
 };
 const A = await page('host'), B = await page('guest');
-await A.goto(`${base}?lineup=${round},gatecrashers&auto=1&settle=100`);
+const cbq = opt('cb', '0') === '1' ? '&chromebook=1' : '';
+await A.goto(`${base}?lineup=${round},gatecrashers&auto=1&settle=100${cbq}`);
 await A.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
 await A.evaluate(() => window.__marbles.hostParty());
 await A.waitForFunction(() => window.__marbles.host?.code && window.__marbles.host.peer.open, null, { timeout: 30000 });
 const code = await A.evaluate(() => window.__marbles.host.code);
-await B.goto(`${base}?join=${code}&auto=1&settle=100`);
+await B.goto(`${base}?join=${code}&auto=1&settle=100${cbq}`);
 await B.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
 await A.waitForFunction(() => window.__marbles.members.length === 2, null, { timeout: 40000 });
 await A.waitForTimeout(1500);

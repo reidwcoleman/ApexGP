@@ -74,6 +74,10 @@ export class CupPlay {
   second = false;
   private meshes: THREE.Mesh[] = [];
   private marks: THREE.Mesh[] = [];
+  /** a bright pointer over each ball in play, the same size on screen at any distance and drawn over
+   * everything: a white ball among white beans and clouds, small on a low-resolution screen, was easy to
+   * lose (2026-12-02) */
+  private pins: THREE.Sprite[] = [];
   private rings: THREE.InstancedMesh;
   private M = new THREE.Matrix4();
   private col = new THREE.Color();
@@ -100,9 +104,16 @@ export class CupPlay {
       m.castShadow = true;
       const k = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false }));
       m.visible = k.visible = false;
-      scene.add(m, k);
+      const pin = new THREE.Sprite(pinMaterial());
+      pin.center.set(0.5, 0);
+      pin.scale.set(0.07, 0.07, 1);
+      pin.renderOrder = 20;
+      pin.frustumCulled = false;
+      pin.visible = false;
+      scene.add(m, k, pin);
       this.meshes.push(m);
       this.marks.push(k);
+      this.pins.push(pin);
     }
     this.rings = new THREE.InstancedMesh(new THREE.TorusGeometry(0.66, 0.085, 8, 32).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ toneMapped: false }), 24);
     this.rings.frustumCulled = false;
@@ -176,7 +187,7 @@ export class CupPlay {
     art.geometry = g;
   }
   dispose() {
-    for (const o of [...this.meshes, ...this.marks]) this.scene.remove(o);
+    for (const o of [...this.meshes, ...this.marks, ...this.pins]) this.scene.remove(o);
     for (const o of [this.losLine, this.firstLine, this.routeArt, this.aimRing]) {
       if (!o) continue;
       this.scene.remove(o);
@@ -1378,9 +1389,10 @@ export class CupPlay {
     }
     A.balls.forEach((b, i) => {
       const on = b.live || !!b.backAt;
-      const m = this.meshes[i], k = this.marks[i];
-      m.visible = k.visible = on;
+      const m = this.meshes[i], k = this.marks[i], pin = this.pins[i];
+      m.visible = k.visible = pin.visible = on;
       if (!on) return;
+      pin.position.set(b.pos.x, b.pos.y + this.cfg.R * 1.15 + 0.35 + Math.abs(Math.sin(performance.now() * 0.006)) * 0.35, b.pos.z);
       m.position.copy(b.pos);
       m.quaternion.copy(b.quat);
       // (Bean Bowl: carried, it points the way its bean is facing; thrown, along its flight in a spiral)
@@ -1408,4 +1420,28 @@ export class CupPlay {
     this.rings.instanceMatrix.needsUpdate = true;
     if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
   }
+}
+
+let pinMat: THREE.SpriteMaterial | null = null;
+/** the pointer over a ball: a yellow arrowhead pointing down at it, with a dark edge so it reads on sky and grass */
+function pinMaterial() {
+  if (pinMat) return pinMat;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  g.beginPath();
+  g.moveTo(10, 10);
+  g.lineTo(54, 10);
+  g.lineTo(32, 52);
+  g.closePath();
+  g.lineJoin = 'round';
+  g.lineWidth = 7;
+  g.strokeStyle = 'rgba(20, 16, 40, 0.85)';
+  g.stroke();
+  g.fillStyle = '#ffe14a';
+  g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  pinMat = new THREE.SpriteMaterial({ map: t, sizeAttenuation: false, depthTest: false, depthWrite: false, transparent: true, toneMapped: false });
+  return pinMat;
 }

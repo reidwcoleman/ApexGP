@@ -1,0 +1,70 @@
+// Boostball online: can the guest see the ball? A host and a guest start a match from a lobby and
+// both drive at it; every second the guest's ball is checked: drawn, a real position, on the guest's
+// screen's scene, and where the host's ball is. Fails if the guest's ball is ever missing while the
+// host's is in play.
+//   node tools/boostballnet.mjs [--port 5190] [--secs 40] [--out dir]
+import { chromium } from 'playwright-core';
+import fs from 'node:fs';
+import { CHROME, ANGLE } from './chrome.mjs';
+const args = process.argv.slice(2);
+const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
+const port = opt('port', '5190');
+const secs = Number(opt('secs', 40));
+const out = opt('out', '');
+if (out) fs.mkdirSync(out, { recursive: true });
+const base = `http://localhost:${port}/boost.html` + (opt('cb', '0') === '1' ? '?chromebook=1' : '');
+const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
+const errs = [];
+const page = async (name) => {
+  const p = await (await browser.newContext({ viewport: { width: 960, height: 540 } })).newPage();
+  p.on('pageerror', (e) => errs.push(`${name}: ${e.message}`));
+  return p;
+};
+const A = await page('host'), B = await page('guest');
+await A.goto(base);
+await A.waitForFunction(() => window.__ready === true, null, { timeout: 90000 });
+await A.click('text=Play with friends');
+await A.fill('#i-name2', 'Hosty');
+await A.click('#b-name-ok');
+await A.click('#b-host');
+await A.waitForFunction(() => window.__boost?.lobby?.code, null, { timeout: 30000 });
+const code = await A.evaluate(() => window.__boost.lobby.code);
+await B.goto(base + (base.includes('?') ? '&' : '?') + 'join=' + code);
+await B.waitForFunction(() => window.__ready === true, null, { timeout: 90000 });
+await B.fill('#i-name2', 'Guesty');
+await B.click('#b-name-ok');
+await B.waitForFunction(() => window.__boost?.lobby?.players?.length >= 2, null, { timeout: 40000 });
+await A.click('#l-start');
+await B.waitForFunction(() => window.__boost.mode === 'guest' && window.__boost.me >= 0, null, { timeout: 20000 });
+await B.waitForTimeout(4500);
+const look = () => {
+  const g = window.__boost, w = g.world, m = g.ball.mesh;
+  const v = m.position.clone();
+  return { phase: w.phase, ball: [w.ball.pos.x, w.ball.pos.y, w.ball.pos.z].map((q) => Math.round(q)), vis: m.visible, inScene: !!m.parent, mesh: m.position.toArray().map((q) => +q.toFixed(1)), scale: +m.scale.x.toFixed(2), opacity: m.material.opacity ?? 1, finite: [v.x, v.y, v.z].every(Number.isFinite) };
+};
+const rows = [];
+const t0 = Date.now();
+let n = 0;
+for (const k of ['KeyW']) { await A.keyboard.down(k); await B.keyboard.down(k); }
+while ((Date.now() - t0) / 1000 < secs) {
+  await A.waitForTimeout(1000);
+  const [a, b] = await Promise.all([A.evaluate(look), B.evaluate(look)]);
+  rows.push({ a, b });
+  if (out && n++ % 8 === 2) await Promise.all([A.screenshot({ path: `${out}/boost-${n}-host.png` }), B.screenshot({ path: `${out}/boost-${n}-guest.png` })]);
+}
+let hidden = 0, nan = 0, apart = 0, play = 0;
+for (const { a, b } of rows) {
+  if (a.phase !== 'play') continue;
+  play++;
+  if (!b.vis || !b.inScene || b.scale <= 0 || b.opacity < 0.5) hidden++;
+  if (!b.finite) nan++;
+  if (Math.hypot(a.ball[0] - b.ball[0], a.ball[1] - b.ball[1], a.ball[2] - b.ball[2]) > 600) apart++;
+}
+console.log(`boostball: ${rows.length} looks (${play} in play)`);
+console.log(`guest's ball: not drawn ${hidden}, not a number ${nan}, far from the host's ${apart}`);
+for (const { a, b } of rows.filter((r, k) => k % 6 === 0).slice(0, 8)) console.log(`  host ${a.phase} ${a.ball.join(',')} | guest ${b.phase} ${b.ball.join(',')} vis ${b.vis} scale ${b.scale}`);
+if (errs.length) console.log('errors:', [...new Set(errs)].slice(0, 3).join(' | '));
+const bad = hidden || nan || apart > 2 || play < 10 || errs.length;
+console.log(bad ? 'FAIL' : 'PASS');
+await browser.close();
+process.exit(bad ? 1 : 0);

@@ -82,8 +82,12 @@ function carQuat(c: World['cars'][number], out: THREE.Quaternion): THREE.Quatern
 export class Game {
   readonly stage: Stage;
   readonly field = new THREE.Group(); // simulation frame (cm, z up) → three
+  /** a pointer over the ball when it's small on screen (far down the pitch, high in the air): easy to lose
+   * against the stands on a low-resolution screen. The same size at any distance, drawn over everything */
+  private readonly ballPin = ballPinSprite();
   readonly arena: ArenaView;
   readonly ball = new BallView();
+  private readonly pinAt = new THREE.Vector3();
   readonly fx = new FX();
   /** the garage's own effects (the menu's match keeps playing, hidden, behind it) */
   private readonly gfx = new FX();
@@ -160,6 +164,7 @@ export class Game {
     this.arena = buildArena();
     this.arena.setQuality(this.stage.quality);
     this.stage.scene.add(this.arena.root, this.field);
+    this.stage.scene.add(this.ballPin);
     this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.fx.group, this.gfx.group);
     this.controls = new Controls(canvas);
     this.ui = new UI(uiRoot);
@@ -1161,6 +1166,7 @@ export class Game {
       this.ball.mesh.visible = live;
       this.ball.glow.visible = live;
       this.ball.shadow.visible = live;
+      this.ballPin.visible = false;
       for (let i = 0; i < this.views.length; i++) {
         const cf = f.cars[i];
         const cg = g.cars[i] ?? cf;
@@ -1193,6 +1199,13 @@ export class Game {
       this.ball.mesh.visible = w.phase !== 'goal' && w.phase !== 'replay';
       this.ball.glow.visible = this.ball.mesh.visible;
       this.ball.shadow.visible = this.ball.mesh.visible;
+      // (the pointer: once the ball is under ~4 % of the screen's height)
+      {
+        const cam = this.stage.camera, wp = this.ball.mesh.getWorldPosition(this.pinAt);
+        const frac = (BALL.R * S) / (Math.max(1e-3, wp.distanceTo(cam.position)) * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)));
+        this.ballPin.visible = this.ball.mesh.visible && frac < 0.045;
+        if (this.ballPin.visible) this.ballPin.position.set(wp.x, wp.y + BALL.R * S * 1.25 + Math.abs(Math.sin(performance.now() * 0.006)) * BALL.R * S * 0.4, wp.z);
+      }
       const sp = w.ball.vel.len();
       // a streak of light behind a hard-hit ball, in the colour of the team that hit it
       if (sp > 2300 && this.ball.mesh.visible) {
@@ -1743,4 +1756,31 @@ export class Game {
     void TEAM_COLORS;
     void (null as unknown as LobbyPlayer);
   }
+}
+
+/** the pointer over a small ball: a yellow arrowhead pointing down at it, dark-edged so it reads on any ground */
+function ballPinSprite() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  g.beginPath();
+  g.moveTo(10, 10);
+  g.lineTo(54, 10);
+  g.lineTo(32, 52);
+  g.closePath();
+  g.lineJoin = 'round';
+  g.lineWidth = 7;
+  g.strokeStyle = 'rgba(16, 18, 32, 0.85)';
+  g.stroke();
+  g.fillStyle = '#ffe14a';
+  g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, sizeAttenuation: false, depthTest: false, depthWrite: false, transparent: true, toneMapped: false }));
+  sp.center.set(0.5, 0);
+  sp.scale.set(0.06, 0.06, 1);
+  sp.renderOrder = 20;
+  sp.frustumCulled = false;
+  sp.visible = false;
+  return sp;
 }
