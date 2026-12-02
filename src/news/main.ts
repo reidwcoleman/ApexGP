@@ -137,16 +137,16 @@ function topPage(all: Story[]) {
   const [hero, ...duo] = pickDistinct(pool.filter((s) => s.i), 3, used);
   const hits = pickDistinct(pool, 5, used, false);
 
-  let html = `<section class="bento">${hero ? over(hero, 'big', 0, true) : ''}<div class="duo">${duo.map((s, k) => over(s, 'mid', k + 1)).join('')}</div></section>`;
-  html += `<section class="hits"><header class="sh"><h2>Quick hits</h2></header><div class="hits-in">${hits.map(hit).join('')}</div></section>`;
+  const html: string[] = [`<section class="bento">${hero ? over(hero, 'big', 0, true) : ''}<div class="duo">${duo.map((s, k) => over(s, 'mid', k + 1)).join('')}</div></section>`];
+  html.push(`<section class="hits"><header class="sh"><h2>Quick hits</h2></header><div class="hits-in">${hits.map(hit).join('')}</div></section>`);
   for (const sp of SPORTS.slice(1)) {
     const list = all.filter((s) => s.sec === sp.id && !used.has(s)).sort((a, b) => weight(a) - weight(b));
     const row = [...list.filter((s) => s.i), ...list.filter((s) => !s.i)].slice(0, 4);
     if (row.length < 2) continue;
     row.forEach((s) => used.add(s));
-    html += `<section class="row" style="--c:${sp.c}"><header class="sh"><h2><span class="sg">${sp.g}</span>${esc(sp.name)}</h2><a class="all" href="#${sp.id}">See all <span aria-hidden="true">→</span></a></header><div class="cards">${row
+    html.push(`<section class="row" style="--c:${sp.c}"><header class="sh"><h2><span class="sg">${sp.g}</span>${esc(sp.name)}</h2><a class="all" href="#${sp.id}">See all <span aria-hidden="true">→</span></a></header><div class="cards">${row
       .map((s, k) => card(s, k))
-      .join('')}</div></section>`;
+      .join('')}</div></section>`);
   }
   return html;
 }
@@ -155,13 +155,42 @@ function sportPage(id: string, all: Story[]) {
   const sp = SPORT[id];
   const list = all.filter((s) => s.sec === id).sort((a, b) => weight(a) - weight(b));
   const head = `<header class="pg-head" style="--c:${sp.c}"><span class="big-g">${sp.g}</span><div><h1>${esc(sp.name)}</h1><p>${list.length ? `${list.length} stories today` : 'Quiet right now'}</p></div></header>`;
-  if (!list.length) return `${head}<div class="empty"><p>No ${esc(sp.name)} stories at the moment.</p><a class="btn" href="./">Back to the top stories</a></div>`;
+  if (!list.length) return [`${head}<div class="empty"><p>No ${esc(sp.name)} stories at the moment.</p><a class="btn" href="./">Back to the top stories</a></div>`];
   const used = new Set<Story>();
   const [hero, ...duo] = pickDistinct(list.filter((s) => s.i), 3, used, false);
   const rest = list.filter((s) => !used.has(s));
-  return `${head}<section class="bento${duo.length ? '' : ' solo'}">${hero ? over(hero, 'big', 0, true) : ''}${duo.length ? `<div class="duo">${duo.map((s, k) => over(s, 'mid', k + 1)).join('')}</div>` : ''}</section>
-    ${rest.length ? `<section class="row" style="--c:${sp.c}"><header class="sh"><h2>More ${esc(sp.name)}</h2></header><div class="cards grid">${[...rest.filter((s) => s.i), ...rest.filter((s) => !s.i)].map((s, k) => card(s, k % 8)).join('')}</div></section>` : ''}`;
+  const out = [`${head}<section class="bento${duo.length ? '' : ' solo'}">${hero ? over(hero, 'big', 0, true) : ''}${duo.length ? `<div class="duo">${duo.map((s, k) => over(s, 'mid', k + 1)).join('')}</div>` : ''}</section>`];
+  const more = [...rest.filter((s) => s.i), ...rest.filter((s) => !s.i)];
+  for (let i = 0; i < more.length; i += 8)
+    out.push(`<section class="row${i ? ' more' : ''}" style="--c:${sp.c}">${i ? '' : `<header class="sh"><h2>More ${esc(sp.name)}</h2></header>`}<div class="cards grid">${more.slice(i, i + 8).map((s, k) => card(s, k)).join('')}</div></section>`);
+  return out;
 }
+
+/* ---------- ads ---------- */
+
+const PUB = 'ca-pub-6480210605786899';
+/** a strip between the sections: a banner the width of a column of text, not a box in the stories' way */
+const adStrip = () => `<aside class="adx" aria-label="Advertisement"><ins class="adsbygoogle" data-ad-client="${PUB}" data-ad-slot="2887667887"></ins></aside>`;
+/** which sections an ad strip follows: after the quick hits, then every second row (never after the last) */
+function adSpots(sec: string, n: number) {
+  const at = new Set<number>();
+  if (sec === 'top') for (let i = 1; i < n - 1; i += 2) at.add(i);
+  else for (let i = 0; i < n - 1; i++) at.add(i);
+  return at;
+}
+function fillAds(root: ParentNode) {
+  for (const ins of root.querySelectorAll('ins.adsbygoogle:not([data-adsbygoogle-status])')) {
+    try {
+      ((window as unknown as { adsbygoogle: unknown[] }).adsbygoogle ||= []).push({});
+    } catch {
+      /* no ads here */
+    }
+    void ins;
+  }
+}
+/** the page whose layout (and ad strips) is in #main now */
+let built = '';
+const zoneHtml = new WeakMap<Element, string>();
 
 function current() {
   const id = location.hash.slice(1);
@@ -177,7 +206,27 @@ function render() {
   if (on) $('#secs').scrollLeft = on.offsetLeft - $('#secs').clientWidth / 2 + on.clientWidth / 2;
   renderScores();
   if (!feed) return;
-  $('#main').innerHTML = sec === 'top' ? topPage(feed.stories) : sportPage(sec, feed.stories);
+  const parts = sec === 'top' ? topPage(feed.stories) : sportPage(sec, feed.stories);
+  const main = $('#main');
+  const zones = [...main.querySelectorAll(':scope > .zone')];
+  if (built !== sec || !zones.length) {
+    // a page opened: its sections, with ad strips between them
+    const after = adSpots(sec, parts.length);
+    main.innerHTML = parts.map((h, i) => `<div class="zone">${h}</div>${after.has(i) ? adStrip() : ''}`).join('');
+    main.querySelectorAll(':scope > .zone').forEach((z, i) => zoneHtml.set(z, parts[i]));
+    built = sec;
+    fillAds(main);
+  } else {
+    // the same page with newer stories: only the stories change. The ads stay as they are (an ad reloaded on
+    // a timer breaks AdSense's rules), so a section more or fewer goes into or comes out of the last one
+    zones.forEach((z, i) => {
+      const h = i < zones.length - 1 ? (parts[i] ?? '') : parts.slice(i).join('');
+      if (zoneHtml.get(z) !== h) {
+        z.innerHTML = h;
+        zoneHtml.set(z, h);
+      }
+    });
+  }
   // a picture that won't load gives way to the sport's glyph
   for (const im of document.querySelectorAll<HTMLImageElement>('#main .ph img'))
     im.addEventListener('error', () => im.closest('a')?.classList.add('broken'), { once: true });

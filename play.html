@@ -322,6 +322,19 @@
       #picker .gh-web-card h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); }
       #picker .gh-web-card .kind { display: block; margin-top: 2px; font-size: 13px; color: var(--ink3); }
       #picker .gh-none { margin: 80px 0; text-align: center; font-size: 18px; color: var(--ink2); }
+      /* ad strips (Google AdSense): one banner between the sections and every few rows of the popular games,
+         hairlines above and below and a small label, nothing at all until Google fills one, hidden while finding */
+      #picker .gh-ad { display: flex; flex-direction: column; align-items: center; }
+      #picker .gh-ad ins.adsbygoogle { display: inline-block; width: 320px; height: 100px; }
+      @media (min-width: 560px) { #picker .gh-ad ins.adsbygoogle { width: 468px; height: 60px; } }
+      @media (min-width: 820px) { #picker .gh-ad ins.adsbygoogle { width: 728px; height: 90px; } }
+      @media (min-width: 1100px) { #picker .gh-ad ins.adsbygoogle { width: 970px; height: 90px; } }
+      #picker .gh-ad ins.adsbygoogle[data-ad-status="unfilled"] { display: none !important; }
+      #picker .gh-ad:has(ins.adsbygoogle[data-ad-status="filled"]) { margin-top: 44px; padding: 10px 0 14px; border-block: 1px solid var(--line); }
+      #picker .gh-ad.in-grid { grid-column: 1 / -1; }
+      #picker .gh-ad.in-grid:has(ins.adsbygoogle[data-ad-status="filled"]) { margin: 6px 0; }
+      #picker .gh-ad:has(ins.adsbygoogle[data-ad-status="filled"])::before { content: "Advertisement"; align-self: stretch; margin-bottom: 8px; color: var(--ink3); font-size: 10.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
+      #picker.finding .gh-ad { display: none; }
       #picker .gh-none button { margin-left: 8px; color: var(--acc); font-weight: 600; text-decoration: underline; }
       #picker .gh-black { position: fixed; inset: 0; z-index: 5; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.35s; }
       #picker.going .gh-black { opacity: 1; pointer-events: auto; }
@@ -429,7 +442,9 @@
 
         var pick = function (id) {
           store('apexgp.pick', id);
-          if (PAGES[id]) location.href = PAGES[id]; else start();
+          // (the racing game runs in this page: with the picker's ads loaded it starts in a fresh one, so no ad
+          // script runs beside a race)
+          if (PAGES[id]) location.href = PAGES[id]; else if (window.__ghAds) location.href = location.pathname + '?play=' + id; else start();
         };
         var launch = function (id) {
           if (calm) return pick(id);
@@ -480,6 +495,7 @@
             if (ok) shown[c.web ? 'web' : 'ours']++;
           });
           hero.hidden = words.length > 0;
+          pk.classList.toggle('finding', words.length > 0);
           $('#gh-ours').hidden = !shown.ours;
           $('#gh-pop').hidden = !shown.web;
           none.hidden = shown.ours + shown.web > 0;
@@ -495,6 +511,31 @@
           if (!document.getElementById('picker')) return removeEventListener('keydown', k);
           if (e.key === '/' && document.activeElement !== field) { e.preventDefault(); field.focus(); }
         });
+        // ads (Google AdSense): only here, on the picker, never with a game running
+        (function () {
+          var PUB = 'ca-pub-6480210605786899';
+          var strip = function (cls) {
+            var a = document.createElement('aside');
+            a.className = 'gh-ad' + (cls ? ' ' + cls : '');
+            a.setAttribute('aria-label', 'Advertisement');
+            a.innerHTML = '<ins class="adsbygoogle" data-ad-client="' + PUB + '" data-ad-slot="2887667887"></ins>';
+            return a;
+          };
+          hero.after(strip());
+          $('#gh-ours').after(strip());
+          // (a full-width strip after every 6 popular games, a row on a wide screen)
+          var tiles = [].slice.call(pop.children);
+          for (var k = 6; k < tiles.length; k += 6) pop.insertBefore(strip('in-grid'), tiles[k]);
+          $('#gh-pop').after(strip());
+          var s = document.createElement('script');
+          s.async = true;
+          s.crossOrigin = 'anonymous';
+          s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + PUB;
+          document.head.appendChild(s);
+          window.adsbygoogle = window.adsbygoogle || [];
+          pk.querySelectorAll('ins.adsbygoogle').forEach(function () { window.adsbygoogle.push({}); });
+          window.__ghAds = true;
+        })();
         pk.addEventListener('scroll', function () { pk.classList.toggle('scrolled', pk.scrollTop > 8); }, { passive: true });
         // back from a game with the browser's back button: the page as it was, not mid-launch
         addEventListener('pageshow', function (e) { if (e.persisted) pk.classList.remove('going'); });

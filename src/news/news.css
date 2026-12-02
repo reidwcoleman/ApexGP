@@ -237,3 +237,15 @@ ins.adsbygoogle[data-ad-status="unfilled"] { display: none !important; }
 .ad:has(ins.adsbygoogle[data-ad-status="filled"]) { margin-top: 28px; }
 .ad:has(ins.adsbygoogle[data-ad-status="filled"])::before { content: "Advertisement"; display: block; margin-bottom: 6px; color: var(--ink3); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
 .ad-foot:has(ins.adsbygoogle[data-ad-status="filled"]) { margin-top: 56px; }
+
+/* ad strips between the sections: one banner, set like a newspaper's (hairlines above and below, a small
+   label), the height of a headline, never a box in the middle of the stories. Nothing at all until Google
+   fills one, and nothing if it doesn't. */
+.row.more { margin-top: 20px; }
+.adx { display: flex; flex-direction: column; align-items: center; }
+.adx ins.adsbygoogle { display: inline-block; width: 320px; height: 100px; }
+@media (min-width: 560px) { .adx ins.adsbygoogle { width: 468px; height: 60px; } }
+@media (min-width: 820px) { .adx ins.adsbygoogle { width: 728px; height: 90px; } }
+@media (min-width: 1100px) { .adx ins.adsbygoogle { width: 970px; height: 90px; } }
+.adx:has(ins.adsbygoogle[data-ad-status="filled"]) { margin-top: 44px; padding: 10px 0 14px; border-block: 1px solid var(--line); }
+.adx:has(ins.adsbygoogle[data-ad-status="filled"])::before { content: "Advertisement"; align-self: stretch; margin-bottom: 8px; color: var(--ink3); font-size: 10.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
