@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WEAPON_LIST, type WeaponId } from './shared.ts';
+import { glide } from '../core/audio/glide.ts';
 
 /**
  * All sound is made here, no samples. A shot is three layers: the crack (a noise burst), the body (a
@@ -295,8 +296,8 @@ export class Sound {
     }
     this.gust += dt;
     const wind = (inside ? 0.12 : 1) * (0.02 + Math.min(0.05, height * 0.0011)) * (0.75 + 0.45 * Math.sin(this.gust * 0.31) * Math.sin(this.gust * 0.13 + 1));
-    this.airG.gain.setTargetAtTime(wind, t, 0.8);
-    this.airF.frequency.setTargetAtTime(340 + 220 * (0.5 + 0.5 * Math.sin(this.gust * 0.21)), t, 1.2);
+    glide(this.airG.gain, wind, t, 0.8);
+    glide(this.airF.frequency, 340 + 220 * (0.5 + 0.5 * Math.sin(this.gust * 0.21)), t, 1.2);
     this.nextGull -= dt;
     if (this.nextGull < 0 && !inside) {
       this.nextGull = 7 + Math.random() * 16;
@@ -464,9 +465,9 @@ export class Sound {
     if (this.dreadTick <= 0) {
       this.dreadTick = 0.25;
       this.dreadG.gain.cancelScheduledValues(t);
-      this.dreadG.gain.setTargetAtTime(on ? (under ? 0.4 : 0.28) * (0.85 + swell * 0.3) : 0, t, 0.6);
+      glide(this.dreadG.gain, on ? (under ? 0.4 : 0.28) * (0.85 + swell * 0.3) : 0, t, 0.6);
       this.dreadF.frequency.cancelScheduledValues(t);
-      this.dreadF.frequency.setTargetAtTime(130 + swell * 50, t, 0.8);
+      glide(this.dreadF.frequency, 130 + swell * 50, t, 0.8);
     }
     if (!on) return;
     this.dripT -= dt;

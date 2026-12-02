@@ -1,3 +1,4 @@
+import { glide } from '../core/audio/glide.ts';
 /**
  * Every sound is synthesised: engines (two detuned oscillators through a growling filter, pitch from
  * road speed with gear steps), the boost roar (band-passed noise), the supersonic whine, ball hits
@@ -136,21 +137,21 @@ export class Audio {
     const f = 42 + rpm * 70;
     const att = alive ? Math.min(1, 12 / Math.max(6, dist)) : 0;
     const vol = (0.05 + 0.06 * Math.abs(throttle) + (boosting ? 0.03 : 0)) * att * (local ? 1 : 0.6);
-    e.osc1.frequency.setTargetAtTime(f, t, 0.05);
-    e.osc2.frequency.setTargetAtTime(f * 0.501, t, 0.05);
-    e.filt.frequency.setTargetAtTime(300 + rpm * 900 + Math.abs(throttle) * 500, t, 0.05);
-    e.gain.gain.setTargetAtTime(vol, t, 0.06);
-    e.boost.gain.setTargetAtTime(boosting ? 0.32 * att : 0, t, boosting ? 0.03 : 0.12);
-    e.boostF.frequency.setTargetAtTime(700 + s * 0.3, t, 0.1);
-    e.whineG.gain.setTargetAtTime(supersonic ? 0.025 * att : 0, t, 0.1);
-    e.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.05);
+    glide(e.osc1.frequency, f, t, 0.05);
+    glide(e.osc2.frequency, f * 0.501, t, 0.05);
+    glide(e.filt.frequency, 300 + rpm * 900 + Math.abs(throttle) * 500, t, 0.05);
+    glide(e.gain.gain, vol, t, 0.06);
+    glide(e.boost.gain, boosting ? 0.32 * att : 0, t, boosting ? 0.03 : 0.12);
+    glide(e.boostF.frequency, 700 + s * 0.3, t, 0.1);
+    glide(e.whineG.gain, supersonic ? 0.025 * att : 0, t, 0.1);
+    glide(e.pan.pan, Math.max(-1, Math.min(1, pan)), t, 0.05);
   }
 
   crowdLevel(excite: number): void {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.crowd.gain.gain.setTargetAtTime(0.04 + excite * 0.22, t, 0.3);
-    this.crowd.filt.frequency.setTargetAtTime(600 + excite * 600, t, 0.3);
+    glide(this.crowd.gain.gain, 0.04 + excite * 0.22, t, 0.3);
+    glide(this.crowd.filt.frequency, 600 + excite * 600, t, 0.3);
   }
 
   private env(node: AudioNode, gain: number, a: number, d: number, pan = 0): GainNode {

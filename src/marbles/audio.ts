@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Mat, type Hit } from './physics.ts';
+import { glide } from '../core/audio/glide.ts';
 
 /**
  * Every sound is synthesised here (no sample files), baked once into buffers and played with
@@ -676,18 +677,18 @@ export class Sound {
       const v = this.rolls[k];
       const e = scored[k];
       if (!e || !e.m.on || !this.sfxOn) {
-        v.g.gain.setTargetAtTime(0, t, 0.05);
+        glide(v.g.gain, 0, t, 0.05);
         continue;
       }
       const sp = e.m.speed;
       const paint = e.m.mat === Mat.Paint;
       const mine = e.m.key === focus;
       const lvl = Math.pow(THREE.MathUtils.clamp(sp / 16, 0, 1.4), 1.1) * (mine ? 0.62 : 0.5) * Math.max(e.sp.g, mine ? 0.55 : 0);
-      v.g.gain.setTargetAtTime(lvl, t, 0.04);
-      v.f.frequency.setTargetAtTime((paint ? 330 : 160) + sp * 30, t, 0.05);
-      v.lp.frequency.setTargetAtTime(900 + sp * 120, t, 0.05);
-      v.src.playbackRate.setTargetAtTime(0.5 + Math.min(1.6, sp * 0.05), t, 0.05);
-      v.p.pan.setTargetAtTime(e.sp.pan, t, 0.05);
+      glide(v.g.gain, lvl, t, 0.04);
+      glide(v.f.frequency, (paint ? 330 : 160) + sp * 30, t, 0.05);
+      glide(v.lp.frequency, 900 + sp * 120, t, 0.05);
+      glide(v.src.playbackRate, 0.5 + Math.min(1.6, sp * 0.05), t, 0.05);
+      glide(v.p.pan, e.sp.pan, t, 0.05);
       // the board joints ticking past under your own marble
       if (mine && !paint && sp > 2) {
         this.seamAcc += sp * dt;
@@ -743,8 +744,8 @@ export class Sound {
       this.wind = { g, f };
     }
     const t = ctx.currentTime;
-    this.wind.g.gain.setTargetAtTime(this.sfxOn ? Math.pow(THREE.MathUtils.clamp((speed - 6) / 22, 0, 1), 2) * 0.13 : 0, t, 0.2);
-    this.wind.f.frequency.setTargetAtTime(400 + speed * 35, t, 0.2);
+    glide(this.wind.g.gain, this.sfxOn ? Math.pow(THREE.MathUtils.clamp((speed - 6) / 22, 0, 1), 2) * 0.13 : 0, t, 0.2);
+    glide(this.wind.f.frequency, 400 + speed * 35, t, 0.2);
   }
 
   /** the crowd's murmur under a round */

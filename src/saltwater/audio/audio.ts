@@ -1,3 +1,4 @@
+import { glide } from '../../core/audio/glide.ts';
 /**
  * All sound is synthesised (WebAudio): the player's engine (two detuned saws through a
  * resonant low-pass, rpm from speed through five gears), tyre squeal, impacts, gunshots,
@@ -202,26 +203,26 @@ export class Audio {
       const lo = bands[this.gear - 1], hi = bands[this.gear];
       const rpm = 0.18 + 0.82 * Math.min(1.1, (s.speed - lo) / Math.max(1, hi - lo));
       const fr = s.superCar ? 62 + rpm * 250 + s.throttle * 22 : 38 + rpm * 120 + s.throttle * 14;
-      e.o1.frequency.setTargetAtTime(fr, t, 0.05);
-      e.o2.frequency.setTargetAtTime(fr, t, 0.05);
-      e.f.frequency.setTargetAtTime((s.superCar ? 520 : 300) + rpm * (s.superCar ? 2600 : 1400) + s.throttle * 900, t, 0.06);
-      e.g.gain.setTargetAtTime((s.superCar ? 0.07 : 0.06) + s.throttle * (s.superCar ? 0.1 : 0.08), t, 0.08);
-    } else e.g.gain.setTargetAtTime(0, t, 0.1);
+      glide(e.o1.frequency, fr, t, 0.05);
+      glide(e.o2.frequency, fr, t, 0.05);
+      glide(e.f.frequency, (s.superCar ? 520 : 300) + rpm * (s.superCar ? 2600 : 1400) + s.throttle * 900, t, 0.06);
+      glide(e.g.gain, (s.superCar ? 0.07 : 0.06) + s.throttle * (s.superCar ? 0.1 : 0.08), t, 0.08);
+    } else glide(e.g.gain, 0, t, 0.1);
     if (this.squeal) {
-      this.squeal.g.gain.setTargetAtTime(s.inCar ? Math.max(0, s.slip - 0.25) * 0.25 * Math.min(1, s.speed / 8) : 0, t, 0.05);
-      this.squeal.f.frequency.setTargetAtTime(1500 + Math.random() * 600, t, 0.05);
+      glide(this.squeal.g.gain, s.inCar ? Math.max(0, s.slip - 0.25) * 0.25 * Math.min(1, s.speed / 8) : 0, t, 0.05);
+      glide(this.squeal.f.frequency, 1500 + Math.random() * 600, t, 0.05);
     }
     if (this.siren) {
       const a = s.sirenD < 300 ? Math.max(0, 1 - s.sirenD / 300) ** 2 * 0.14 : 0;
-      this.siren.g.gain.setTargetAtTime(a, t, 0.1);
+      glide(this.siren.g.gain, a, t, 0.1);
       const wail = 650 + 450 * (0.5 + 0.5 * Math.sin(s.sirenPhase * Math.PI));
-      this.siren.o.frequency.setTargetAtTime(wail, t, 0.03);
+      glide(this.siren.o.frequency, wail, t, 0.03);
     }
     if (this.surf) {
       const a = Math.max(0, 1 - s.beachD / 160) * (0.1 + 0.06 * Math.sin(t * 0.7));
-      this.surf.g.gain.setTargetAtTime(a, t, 0.4);
+      glide(this.surf.g.gain, a, t, 0.4);
     }
-    if (this.city) this.city.g.gain.setTargetAtTime(0.03 * (1 - s.night * 0.5), t, 0.5);
+    if (this.city) glide(this.city.g.gain, 0.03 * (1 - s.night * 0.5), t, 0.5);
     this.updateRadio(s.radio && s.inCar);
     void dt;
   }
