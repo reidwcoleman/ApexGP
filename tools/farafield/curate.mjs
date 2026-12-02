@@ -60,7 +60,7 @@ const SAMPLES = Number(process.argv[2] ?? 24);
 // sampled again, and it counts towards each country's cap
 const OLD = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : [];
 for (const o of OLD) delete o.new;
-const seqOf = (t) => t.match(/ at ([A-Za-z0-9_-]{10,})[ )]/)?.[1] ?? t.match(/\(([A-Za-z0-9_-]{18,}) via /)?.[1] ?? t.match(/Mapillary \(([A-Za-z0-9_-]{18,})\)/)?.[1] ?? t;
+const seqOf = (t) => t.match(/ at ([A-Za-z0-9_-]{10,})(?:[ )]|\.jpe?g$)/i)?.[1] ?? t.match(/\(\d{6,}, ([A-Za-z0-9_-]{18,})\)/)?.[1] ?? t.match(/\(([A-Za-z0-9_-]{18,}) via /)?.[1] ?? t.match(/Mapillary \(([A-Za-z0-9_-]{18,})\)/)?.[1] ?? t.match(/Mapillary ([A-Za-z0-9_-]{18,}) \(/)?.[1] ?? t;
 const oldSeqs = new Set(OLD.map((o) => seqOf(o.title)));
 const seqSeen = new Set(oldSeqs);
 const sampled = [];

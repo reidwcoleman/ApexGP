@@ -34,7 +34,7 @@ async function api(params, tries = 6) {
   return {};
 }
 
-const seqOf = (t) => t.match(/ at ([A-Za-z0-9_-]{10,})[ )]/)?.[1] ?? t.match(/\(([A-Za-z0-9_-]{18,}) via /)?.[1] ?? t.match(/Mapillary \(([A-Za-z0-9_-]{18,})\)/)?.[1] ?? null;
+const seqOf = (t) => t.match(/ at ([A-Za-z0-9_-]{10,})(?:[ )]|\.jpe?g$)/i)?.[1] ?? t.match(/\(\d{6,}, ([A-Za-z0-9_-]{18,})\)/)?.[1] ?? t.match(/\(([A-Za-z0-9_-]{18,}) via /)?.[1] ?? t.match(/Mapillary \(([A-Za-z0-9_-]{18,})\)/)?.[1] ?? t.match(/Mapillary ([A-Za-z0-9_-]{18,}) \(/)?.[1] ?? null;
 // "2026-04-25 11H36M54S958" -> ms
 function timeOf(t) {
   const m = t.match(/(\d{4})-(\d\d)-(\d\d) (\d\d)H(\d\d)(?:M|mn)(\d\d)[Ss](\d{3})/);

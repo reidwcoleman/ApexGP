@@ -1396,6 +1396,12 @@ then drop a pin. Modes:
 - **Country Streak**: name the country (the pin picks the country under it; `countries.ts` reads
   `public/farafield/countries.json`, Natural Earth 1:50m packed to 0.1° steps, ~70 KB gzipped, loaded only
   in this mode). One miss ends it.
+- **Play with friends** (`net.ts`, PeerJS like the other online games): one browser makes a room (a 4-letter
+  code; the invite link goes through the front page, `inviteLink({ff})`, and `?ff=CODE` joins), the host
+  picks places / rounds / timer. Everyone plays the same place at once; the first guess gives the rest 30 s;
+  the host collects the pins and sends them round, and every screen scores them the same way. The reveal
+  shows every pin (tagged, in the player's colour) with a round board and running totals; then a podium.
+  Up to 8. Dev only: `?host=CODE` opens a room with a fixed code, so a second test browser can join it.
 
 Every point is XP (`levelOf`: level n needs 2,500·n(n+1)/2); every country you're dropped in stamps the
 passport (gold for 4,500+). Save: `localStorage` `farafield.v1`. `?spot=<id>` starts a Classic trip there.
@@ -1403,15 +1409,26 @@ passport (gold for 4,500+). Save: `localStorage` `farafield.v1`. `?spot=<id>` st
 - `pano.ts`: the viewer (one inside-out sphere), a 1280 px copy first and the 3840 px one when it arrives,
   road arrows (three.js chevrons, raycast picks), a cross-fade per step, and a compass: each walk step's
   heading is the direction of travel, which is where the middle of its photo faces.
-- `map.ts`: a self-made canvas slippy map on OpenStreetMap's standard tiles (no key), wraps sideways,
-  draws pins (yours, the rival's), answer flags, guess lines and country tints.
+- `map.ts`: the camera, input and overlay are the game's own (drag with a fling, wheel / pinch /
+  double-click zoom around the pointer, wraps sideways; pins, other players' tagged pins, answer flags,
+  guess lines, country tints); under it MapLibre GL draws OpenFreeMap's vector tiles (no key), names in
+  English where OSM has them, POI icons off, following the camera (MapLibre zoom = ours − 1). Without
+  WebGL it draws OSM raster tiles itself. The whole-world view frames 58°S–75°N. The round's map card has
+  a full-size mode (F). Note: MapLibre's CSS makes its container `position: relative`; ui.css overrides it.
+- Photos here: the round's strip of every photo along the street (the walk file), click to jump.
 - Photos: Wikimedia Commons' Mapillary imports (CC BY-SA, credited on each result card), hotlinked from
   `thumb.wikimedia.org` / `upload.wikimedia.org` (CORS open; a thumb URL is the md5 of the file name).
   The pool is `public/farafield/locations.json`, made by `node tools/farafield/curate.mjs [samples]` (random
   samples, one per sequence, a per-country cap; a rerun grows the pool and marks the new ones),
   `python3 tools/farafield/review.py <cache> <out>` (contact sheets of the new ones; bad ones go by pageid
   in `tools/farafield/reject.json`), `node tools/farafield/neighbors.mjs` (the walk around each place:
-  the frames before and after it in its sequence, ~12 m apart, into `public/farafield/walk/<id>.json`)
+  the frames before and after it in its sequence, 10–120 m apart, up to `EACH` (16) each way, into
+  `public/farafield/walk/<id>.json`). Every shipped place can be walked: `build.mjs` keeps only places whose
+  walk has 4+ photos (`ALL=1` keeps the rest, to hand new places to neighbors.mjs first). Sequence ids sit in
+  titles five ways (`seqOf`). Random samples land on the same long drives again and again, so
+  `urbanpick.mjs` spaces places (`SPACE`, degrees) and caps each country (`CAP`, `CAP_BIG`, tiny territories 8).
+  Reviews drop photographers whose cars carry a give-away (Route 66, "360 SA", "Georgia", a lettered India
+  car) wholesale. Pool 2026-12-01: 503 places, 70 countries.
   Places are towns and cities only: `tools/farafield/ml/urban.mjs` (its own `npm install`: a local
   CLIP model) scores four views of every candidate against street / town / landmark vs motorway / fields /
   forest labels into `urban.json`; `build.mjs` keeps 0.6 and up, with hand calls on the borderline ones in
