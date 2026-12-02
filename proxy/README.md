@@ -43,7 +43,7 @@ the public, see the end of this section):
 
     gcloud run deploy apex-web-relay --source proxy --project trueoffline-studio-rc26 --region us-central1 \
       --allow-unauthenticated --max-instances 1 --concurrency 250 --timeout 3600 --cpu 1 --memory 512Mi \
-      --set-env-vars ALLOWED_ORIGINS=https://reidwcoleman.github.io
+      --set-env-vars "^;^ALLOWED_ORIGINS=https://eplnewshub.com,https://www.eplnewshub.com"
 
 The address it prints goes in `public/web/config.js` as `relay: 'wss://<host>/wisp/'` (with `pointer` empty).
 

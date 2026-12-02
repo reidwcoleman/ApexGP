@@ -13,7 +13,7 @@ import http from 'node:http';
 import { server as wisp, logging } from '@mercuryworkshop/wisp-js/server';
 
 const PORT = Number(process.env.PORT) || 5199;
-const ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://reidwcoleman.github.io').split(',').map((s) => s.trim()).filter(Boolean);
+const ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://eplnewshub.com,https://www.eplnewshub.com,https://reidwcoleman.github.io').split(',').map((s) => s.trim()).filter(Boolean);
 const PER_IP = Number(process.env.MAX_PER_IP) || 8;
 const TOTAL = Number(process.env.MAX_TOTAL) || 150;
 const IDLE_MS = Number(process.env.IDLE_MS) || 3 * 60e3;
