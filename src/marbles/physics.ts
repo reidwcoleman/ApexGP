@@ -336,6 +336,8 @@ export class StaticMesh {
   private M = new Uint8Array(0);
   /** each triangle's bounding sphere (centroid x, y, z, radius): a query skips a triangle it can't reach in four multiplies */
   private B = new Float32Array(0);
+  /** and its box (min x, y, z, max x, y, z): tighter than the sphere for the long thin triangles of a floor */
+  private X = new Float32Array(0);
   private cells = new Map<number, number[]>();
   private stamp = new Uint32Array(0);
   private stampN = 1;
@@ -369,6 +371,7 @@ export class StaticMesh {
     const n = this.M.length;
     this.stamp = new Uint32Array(n);
     const B = (this.B = new Float32Array(n * 4));
+    const X = (this.X = new Float32Array(n * 6));
     for (let t = 0; t < n; t++) {
       const o = t * 9, T = this.T;
       const cx = (T[o] + T[o + 3] + T[o + 6]) / 3, cy = (T[o + 1] + T[o + 4] + T[o + 7]) / 3, cz = (T[o + 2] + T[o + 5] + T[o + 8]) / 3;
@@ -379,6 +382,13 @@ export class StaticMesh {
       B[t * 4 + 2] = cz;
       // (a hair over, so float rounding never drops a triangle the sphere really touches)
       B[t * 4 + 3] = Math.sqrt(r2) * 1.0001 + 1e-4;
+      const e = 1e-4;
+      X[t * 6] = Math.min(T[o], T[o + 3], T[o + 6]) - e;
+      X[t * 6 + 1] = Math.min(T[o + 1], T[o + 4], T[o + 7]) - e;
+      X[t * 6 + 2] = Math.min(T[o + 2], T[o + 5], T[o + 8]) - e;
+      X[t * 6 + 3] = Math.max(T[o], T[o + 3], T[o + 6]) + e;
+      X[t * 6 + 4] = Math.max(T[o + 1], T[o + 4], T[o + 7]) + e;
+      X[t * 6 + 5] = Math.max(T[o + 2], T[o + 5], T[o + 8]) + e;
     }
     const c = this.cell;
     for (let t = 0; t < n; t++) {
@@ -422,6 +432,49 @@ export class StaticMesh {
             f(t * 9, this.M[t] as Mat);
           }
         }
+  }
+  /**
+   * (perf) query() through a cache per caller (a bean's feet or head, `slot`): the triangles round a sphere
+   * 0.6 m bigger, gathered once and kept while the asked sphere stays inside it. A bean moves a few cm a
+   * substep, so the grid walk (hashed cells, every list, every stamp) runs every few dozen substeps instead
+   * of every one. Exact: every triangle the asked sphere can reach is in the kept list.
+   */
+  private near = new WeakMap<object, { x: number; y: number; z: number; R: number; n: number; list: Int32Array }[]>();
+  queryNear(owner: object, slot: number, p: THREE.Vector3, r: number, f: (o: number, mat: Mat) => void) {
+    let cs = this.near.get(owner);
+    if (!cs) this.near.set(owner, (cs = []));
+    let c = cs[slot];
+    const px = p.x, py = p.y, pz = p.z;
+    if (!c || Math.hypot(px - c.x, py - c.y, pz - c.z) + r > c.R) {
+      if (!c) c = cs[slot] = { x: 0, y: 0, z: 0, R: 0, n: 0, list: new Int32Array(64) };
+      const R = r + 0.6;
+      c.x = px; c.y = py; c.z = pz; c.R = R; c.n = 0;
+      const cell = this.cell, s = ++this.stampN, B = this.B;
+      for (let ix = Math.floor((px - R) / cell); ix <= Math.floor((px + R) / cell); ix++)
+        for (let iy = Math.floor((py - R) / cell); iy <= Math.floor((py + R) / cell); iy++)
+          for (let iz = Math.floor((pz - R) / cell); iz <= Math.floor((pz + R) / cell); iz++) {
+            const l = this.cells.get(key(ix, iy, iz));
+            if (!l) continue;
+            for (let i = 0; i < l.length; i++) {
+              const t = l[i];
+              if (this.stamp[t] === s) continue;
+              this.stamp[t] = s;
+              const b = t * 4, dx = px - B[b], dy = py - B[b + 1], dz = pz - B[b + 2], rr = R + B[b + 3];
+              if (dx * dx + dy * dy + dz * dz > rr * rr) continue;
+              if (c.n === c.list.length) { const g = new Int32Array(c.n * 2); g.set(c.list); c.list = g; }
+              c.list[c.n++] = t;
+            }
+          }
+    }
+    // (the box round the asked sphere against each kept triangle's box: what can't touch is left out before
+    // the closest-point test)
+    const X = this.X, M = this.M, list = c.list;
+    const x0 = px - r, y0 = py - r, z0 = pz - r, x1 = px + r, y1 = py + r, z1 = pz + r;
+    for (let i = 0, n = c.n; i < n; i++) {
+      const t = list[i], b = t * 6;
+      if (X[b] > x1 || X[b + 3] < x0 || X[b + 1] > y1 || X[b + 4] < y0 || X[b + 2] > z1 || X[b + 5] < z0) continue;
+      f(t * 9, M[t] as Mat);
+    }
   }
   get tris() {
     return this.T;
@@ -1050,7 +1103,7 @@ export class World {
     const p = SP.copy(m.pos);
     p.y += up;
     const feet = up === 0;
-    this.statics.query(p, r + 0.05, (o, mat) => {
+    this.statics.queryNear(m, feet ? 0 : 1, p, r + 0.05, (o, mat) => {
       closestOnTri(T, o, p.x, p.y, p.z, CP);
       N.copy(p).sub(CP);
       const d2 = N.lengthSq();
