@@ -467,8 +467,10 @@ def med_hotel(name='med_a', W=22.0, D=14.0, floors=3, sign='CASA LUNA', palette=
         slab_out(mb, P, 0, W, zb - 0.25, 0.18, 0.1, 'trim')
     # sides and back
     sp = grid_plan(D, floors - 1, g, fh, 3.4, 1.1, 1.5, 0.95, cols=2, rows=2)
+    side_facades = []
     for s, p0, u, L in (('right', V((hx, -hy, 0)), V((0, 1, 0)), D), ('left', V((-hx, hy, 0)), V((0, -1, 0)), D)):
         Ps = facade(mb, p0, u, L, H, 'plaster', sp)
+        side_facades.append(Ps)
         for f in range(1, floors):
             for k in range(max(1, int(L // 3.4))):
                 cxx = (k + 0.5) * L / max(1, int(L // 3.4))
@@ -476,8 +478,11 @@ def med_hotel(name='med_a', W=22.0, D=14.0, floors=3, sign='CASA LUNA', palette=
                 for sx in (-0.85, 0.85):
                     a = Ps(cxx + sx - 0.22, g + (f - 1) * fh + 0.95, -0.03)
                     mb.quad(Ps(cxx + sx - 0.22, g + (f - 1) * fh + 0.95, -0.03), Ps(cxx + sx + 0.22, g + (f - 1) * fh + 0.95, -0.03), Ps(cxx + sx + 0.22, g + (f - 1) * fh + 2.45, -0.03), Ps(cxx + sx - 0.22, g + (f - 1) * fh + 2.45, -0.03), 'shutter', nrm=Ps.n)
-    facade(mb, V((hx, hy, 0)), V((-1, 0, 0)), W, H, 'plaster2', grid_plan(W, floors, 0.0, fh, 3.2, 1.0, 1.4, 1.0, cols=1, rows=2, skip={(0, 1), (0, 2)}))
+    back_plan = grid_plan(W, floors, 0.0, fh, 3.2, 1.0, 1.4, 1.0, cols=1, rows=2, skip={(0, 1), (0, 2)})
+    Pb = facade(mb, V((hx, hy, 0)), V((-1, 0, 0)), W, H, 'plaster2', back_plan)
     hip_roof(mb, -hx, -hy, hx, hy, H, min(W, D) * 0.28, over=0.75)
+    import detail as Dt
+    Dt.med_dress(mb, P, W, na, aw, g, side_facades, sp, back_plan, Pb, rng)
     # corner tower (rises one storey above the eaves, own hipped roof)
     tw = 4.4
     tx0, ty0 = hx - tw - 0.3, -hy - 0.3
@@ -548,8 +553,11 @@ def mimo_apts(name='mimo_a', W=28.0, D=12.0, floors=4, palette=None, seed=5, sig
     facade(mb, V((hx, -hy, 0)), V((0, 1, 0)), D, H, 'plaster', grid_plan(D, floors, 0.3, fh, 4.0, 0.9, 1.3, 1.0, cols=1))
     Pl = facade(mb, V((-hx, hy, 0)), V((0, -1, 0)), D, H, 'plaster', [])
     text_mesh(mb, sign.title(), Pl(D / 2, H - 1.7, -0.02), Pl.u, 0.9, 'neon2', depth=0.1, font='/System/Library/Fonts/Supplemental/SnellRoundhand.ttc')
-    facade(mb, V((hx, hy, 0)), V((-1, 0, 0)), W, H, 'plaster2', grid_plan(W, floors, 0.3, fh, 3.0, 1.2, 1.2, 1.0, cols=2))
+    back_plan = grid_plan(W, floors, 0.3, fh, 3.0, 1.2, 1.2, 1.0, cols=2)
+    Pb = facade(mb, V((hx, hy, 0)), V((-1, 0, 0)), W, H, 'plaster2', back_plan)
     rooftop_plant(mb, rng, -hx + 1, -hy + 1, hx - 1, hy - 1, H + 0.3, n=4)
+    import detail as Dt
+    Dt.mimo_dress(mb, back_plan, Pb, bx0, hx, hy, bays, bw, floors, fh, rng)
     o = realise(name, mb, palette)
     return colliders(o, [(0, 0, W, D, 0, H)])
 

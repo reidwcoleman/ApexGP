@@ -4,6 +4,7 @@ import type { CityMap, ParkedCar } from './map';
 import type { CollisionWorld, Box } from '../physics/collide';
 import type { Textures } from './city';
 import { makeKitMaterial, makeCarGlass } from '../render/kitMaterial';
+import { noFarShadow } from './sky';
 
 /**
  * Cars parked along the kerbs: the same Blender cars as traffic, drawn as instances (body, glass,
@@ -25,6 +26,8 @@ interface TypeSet {
 export class ParkedCars {
   readonly group = new THREE.Group();
   private sets = new Map<string, TypeSet>();
+  /** the light versions, for all but the nearest few */
+  private lods = new Map<string, TypeSet>();
   private boxes: Box[] = [];
   private taken = new Set<number>();
   private t = 0;
@@ -34,11 +37,14 @@ export class ParkedCars {
   constructor(private list: ParkedCar[], kit: Kit, tex: Textures, collide: CollisionWorld) {
     const types = new Set(list.map((p) => p.type));
     const glass = makeCarGlass();
-    for (const type of types) {
-      const ko = kit.objects.get(type);
-      const wko = kit.objects.get(type + '_wheel');
-      if (!ko || !wko || !ko.car) continue;
-      const mat = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal, ao: ko.ao, physical: true, car: true, instanced: true });
+    const wmatShared = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal });
+    for (const type of types) for (const far of [false, true]) {
+      const sfx = far ? '_lod' : '';
+      const ko = kit.objects.get(type + sfx);
+      const car = kit.objects.get(type)?.car;
+      const wko = kit.objects.get(type + '_wheel' + sfx);
+      if (!ko || !wko || !car) continue;
+      const mat = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal, ao: far ? undefined : ko.ao, physical: true, car: true, instanced: true });
       const geo = ko.geometry.clone();
       const tint = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
       geo.setAttribute('iTint', tint);
@@ -46,28 +52,29 @@ export class ParkedCars {
       body.castShadow = body.receiveShadow = true;
       body.count = 0;
       body.frustumCulled = false;
-      const gko = kit.objects.get(type + '_glass');
+      const gko = kit.objects.get(type + sfx + '_glass');
       const gl = gko ? new THREE.InstancedMesh(gko.geometry, glass, MAX) : null;
       if (gl) {
         gl.count = 0;
         gl.renderOrder = 2;
         gl.frustumCulled = false;
       }
-      const wmat = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal });
+      const wmat = wmatShared;
       const wheels = new THREE.InstancedMesh(wko.geometry, wmat, MAX * 4);
       wheels.castShadow = true;
       wheels.count = 0;
       wheels.frustumCulled = false;
       // the four wheel poses in the car's frame (as Vehicle builds them)
-      const wheelPose = ko.car.wheels.map(([wx, wy]) => {
-        const m = new THREE.Matrix4().makeTranslation(wx, ko.car!.wr, -wy);
+      const wheelPose = car.wheels.map(([wx, wy]) => {
+        const m = new THREE.Matrix4().makeTranslation(wx, car.wr, -wy);
         if (wx < 0) m.multiply(new THREE.Matrix4().makeRotationY(Math.PI));
         return m;
       });
       this.group.add(body, wheels);
       if (gl) this.group.add(gl);
-      this.sets.set(type, { body, glass: gl, wheels, tint, wheelPose });
+      (far ? this.lods : this.sets).set(type, { body, glass: gl, wheels, tint, wheelPose });
     }
+    noFarShadow(this.group);
     // colliders: a box per car, solid to people and cars
     list.forEach((p, i) => {
       const ko = kit.objects.get(p.type);
@@ -96,7 +103,7 @@ export class ParkedCars {
       if (d < RANGE * 1.3) near.push({ i, d });
     }
     near.sort((a, b) => a.d - b.d);
-    for (const s of this.sets.values()) {
+    for (const s of [...this.sets.values(), ...this.lods.values()]) {
       s.body.count = 0;
       s.wheels.count = 0;
       if (s.glass) s.glass.count = 0;
@@ -108,7 +115,8 @@ export class ParkedCars {
     for (const { i } of near) {
       if (n >= MAX) break;
       const p = this.list[i];
-      const s = this.sets.get(p.type);
+      // the nearest dozen in full, the rest in their light versions
+      const s = (n < 12 ? this.sets : this.lods).get(p.type) ?? this.sets.get(p.type);
       if (!s || s.body.count >= MAX) continue;
       pos.set(p.x, 0, p.z);
       q.setFromAxisAngle(up, p.rot);
@@ -122,7 +130,7 @@ export class ParkedCars {
       for (const wp of s.wheelPose) s.wheels.setMatrixAt(s.wheels.count++, w.multiplyMatrices(m, wp));
       n++;
     }
-    for (const s of this.sets.values()) {
+    for (const s of [...this.sets.values(), ...this.lods.values()]) {
       s.body.instanceMatrix.needsUpdate = true;
       s.tint.needsUpdate = true;
       s.wheels.instanceMatrix.needsUpdate = true;

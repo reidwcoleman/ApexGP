@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { noFarShadow } from '../world/sky';
 import type { Kit, KitObject } from '../assets/kit';
 import type { Textures } from '../world/city';
 import { makeKitMaterial, makeCarGlass } from '../render/kitMaterial';
@@ -75,6 +76,23 @@ export class Vehicle {
   readonly type: string;
   destroyed = false;
   private fire: THREE.PointLight | null = null;
+  private hi!: { body: THREE.BufferGeometry; mat: THREE.Material; glass: THREE.BufferGeometry | null; wheel: THREE.BufferGeometry };
+  private lo: { body: THREE.BufferGeometry; mat: THREE.Material; glass: THREE.BufferGeometry | null; wheel: THREE.BufferGeometry } | null = null;
+  private bodyMesh!: THREE.Mesh;
+  private glassMesh: THREE.Mesh | null = null;
+  private spins: THREE.Mesh[] = [];
+  private far = false;
+
+  /** swap to the light version beyond a few car lengths (and back) */
+  setLod(far: boolean) {
+    if (!this.lo || far === this.far) return;
+    this.far = far;
+    const v = far ? this.lo : this.hi;
+    this.bodyMesh.geometry = v.body;
+    this.bodyMesh.material = v.mat;
+    if (this.glassMesh && v.glass) this.glassMesh.geometry = v.glass;
+    for (const s of this.spins) s.geometry = v.wheel;
+  }
   /** vertical speed (m/s) and flight: ramps launch the car */
   vy = 0;
   airborne = false;
@@ -105,6 +123,18 @@ export class Vehicle {
     this.paint.set(p);
     (this.mat.userData.kit.uPaint.value as THREE.Color).copy(this.paint);
     const bodyMesh = new THREE.Mesh(ko.geometry, this.mat);
+    this.hi = { body: ko.geometry, mat: this.mat, glass: kit.objects.get(type + '_glass')?.geometry ?? null, wheel: kit.objects.get(type + '_wheel')!.geometry };
+    this.bodyMesh = bodyMesh;
+    // the far version: same uniforms (paint, lights), lighter geometry, no AO bake of its own
+    const lko = kit.objects.get(type + '_lod');
+    if (lko) {
+      let lbase = materials.get(type + '_lod');
+      if (!lbase) {
+        lbase = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal, physical: true, car: true });
+        materials.set(type + '_lod', lbase);
+      }
+      this.lo = { body: lko.geometry, mat: cloneKitMat(lbase, this.mat.userData.kit), glass: kit.objects.get(type + '_lod_glass')?.geometry ?? null, wheel: kit.objects.get(type + '_wheel_lod')?.geometry ?? this.hi.wheel };
+    }
     bodyMesh.castShadow = true;
     bodyMesh.receiveShadow = true;
     this.body.add(bodyMesh);
@@ -112,6 +142,7 @@ export class Vehicle {
     if (gko) {
       const g = new THREE.Mesh(gko.geometry, glassMat());
       g.renderOrder = 2;
+      this.glassMesh = g;
       this.body.add(g);
     }
     const wko = kit.objects.get(type + '_wheel')!;
@@ -124,6 +155,7 @@ export class Vehicle {
       const pivot = new THREE.Group();
       pivot.position.set(wx, this.meta.wr, -wy);
       const spin = new THREE.Mesh(wko.geometry, wmat);
+      this.spins.push(spin);
       spin.castShadow = true;
       if (wx < 0) spin.rotation.y = Math.PI;
       const holder = new THREE.Group();
@@ -137,6 +169,7 @@ export class Vehicle {
     this.halfW = this.meta.W / 2;
     this.radius = this.halfW;
     this.group.userData.vehicle = this;
+    noFarShadow(this.group);
   }
 
   get speed() {
@@ -360,7 +393,7 @@ function glassMat() {
 }
 
 /** a clone that shares the program (same onBeforeCompile + cache key) but owns its uniforms */
-function cloneKitMat(base: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+function cloneKitMat(base: THREE.MeshStandardMaterial, share?: Record<string, { value: unknown }>): THREE.MeshStandardMaterial {
   // Material.clone JSON-copies userData, and ours holds the texture arrays (tens of MB):
   // take it off for the clone, or every new car stalls the game for seconds
   const u = base.userData.kit;
@@ -368,7 +401,7 @@ function cloneKitMat(base: THREE.MeshStandardMaterial): THREE.MeshStandardMateri
   base.userData = {};
   const m = base.clone() as THREE.MeshStandardMaterial;
   base.userData = ud;
-  const mine = {
+  const mine = share ?? {
     tAlbedo: u.tAlbedo,
     tNormal: u.tNormal,
     uPaint: { value: new THREE.Color(1, 1, 1) },

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { noFarShadow } from '../world/sky';
 import { Person, type Look, type PeopleKit } from '../../people/Humans';
 import type { CollisionWorld } from '../physics/collide';
 
@@ -56,6 +57,7 @@ export class Human {
   constructor(kit: PeopleKit, look: Look) {
     this.person = new Person(kit, look);
     this.root = this.person.root;
+    noFarShadow(this.root);
     this.root.userData.human = this;
     this.person.play('idle', { fade: 0, offset: Math.random() });
   }

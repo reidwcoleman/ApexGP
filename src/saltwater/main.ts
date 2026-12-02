@@ -1,3 +1,4 @@
+import '../core/perf';
 import * as THREE from 'three';
 import '@fontsource/bungee/400.css';
 import '@fontsource/barlow/400.css';

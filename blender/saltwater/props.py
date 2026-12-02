@@ -171,28 +171,50 @@ def traffic_signal(name='signal'):
 
 
 def bench(name='bench'):
+    """a park bench: cast-iron scroll ends with armrests, rounded hardwood slats"""
     mb = MB()
-    for x in (-0.8, 0.8):
-        mb.boxp(x - 0.04, -0.25, 0, x + 0.04, 0.25, 0.45, 'pole')
-        mb.boxp(x - 0.04, 0.2, 0.45, x + 0.04, 0.27, 0.9, 'pole')
+    for x in (-0.85, 0.85):
+        # the scroll end: a leg curving into the seat support and up into the back
+        prof = [(-0.26, 0.0), (-0.24, 0.2), (-0.2, 0.42), (0.0, 0.44), (0.18, 0.44), (0.24, 0.5), (0.28, 0.7), (0.3, 0.92)]
+        mb.tube([(x, y, z) for (y, z) in prof], 0.028, 'pole', n=6)
+        mb.tube([(x, 0.22, 0.0), (x, 0.2, 0.44)], 0.028, 'pole', n=6)
+        # armrest with a scroll front
+        mb.tube([(x, 0.24, 0.62), (x, -0.1, 0.64), (x, -0.24, 0.6), (x, -0.22, 0.52), (x, -0.16, 0.44)], 0.022, 'pole', n=6)
+        mb.boxp(x - 0.06, -0.32, -0.0, x + 0.06, -0.2, 0.03, 'pole')
+        mb.boxp(x - 0.06, 0.16, 0.0, x + 0.06, 0.28, 0.03, 'pole')
+    for k in range(6):
+        y = -0.24 + k * 0.078
+        mb.tube([(-1.0, y, 0.465), (1.0, y, 0.465)], 0.026, 'wood', n=6)
     for k in range(4):
-        mb.boxp(-1.0, -0.25 + k * 0.12, 0.45, 1.0, -0.25 + k * 0.12 + 0.09, 0.49, 'wood')
-    for k in range(3):
-        mb.boxp(-1.0, 0.27, 0.55 + k * 0.12, 1.0, 0.31, 0.64 + k * 0.12, 'wood')
+        z = 0.56 + k * 0.1
+        y = 0.24 + (z - 0.5) * 0.18
+        mb.tube([(-1.0, y, z), (1.0, y, z)], 0.026, 'wood', n=6)
     o = realise(name, mb)
     o['colliders_json'] = '[[0, 0, 2.0, 0.6, 0, 0.9]]'
     return o
 
 
 def hydrant(name='hydrant'):
+    """a Florida hydrant: flanged barrel with bolts, two hose nozzles and a pumper, a domed
+    bonnet with its pentagon nut, chained caps"""
     mb = MB()
-    mb.cyl((0, 0, 0), 0.16, 0.06, 'yellow', n=12)
-    mb.cyl((0, 0, 0.06), 0.12, 0.55, 'yellow', n=12)
-    mb.cyl((0, 0, 0.61), 0.14, 0.06, 'yellow', n=12)
-    mb.cyl((0, 0, 0.67), 0.1, 0.1, 'yellow', n=12, r2=0.04)
+    mb.cyl((0, 0, 0), 0.17, 0.06, 'yellow', n=14)
+    mb.cyl((0, 0, 0.06), 0.13, 0.08, 'yellow', n=14)
+    mb.cyl((0, 0, 0.14), 0.16, 0.04, 'yellow', n=14)
+    mb.cyl((0, 0, 0.18), 0.12, 0.46, 'yellow', n=14, r2=0.115)
+    mb.cyl((0, 0, 0.64), 0.15, 0.05, 'yellow', n=14)
+    mb.cyl((0, 0, 0.69), 0.12, 0.1, 'yellow', n=14, r2=0.07)
+    mb.cyl((0, 0, 0.79), 0.035, 0.05, 'yellow', n=5)
+    for k in range(8):
+        a = 2 * math.pi * k / 8
+        mb.cyl((math.cos(a) * 0.145, math.sin(a) * 0.145, 0.14), 0.012, 0.055, 'pole', n=5)
     for a in (0, math.pi):
-        mb.tube([(math.cos(a) * 0.1, math.sin(a) * 0.1, 0.42), (math.cos(a) * 0.2, math.sin(a) * 0.1, 0.42)], 0.045, 'yellow', n=8)
-    mb.tube([(0, -0.1, 0.38), (0, -0.21, 0.38)], 0.06, 'yellow', n=8)
+        c = math.cos(a)
+        mb.tube([(c * 0.1, 0, 0.44), (c * 0.2, 0, 0.44)], 0.045, 'yellow', n=10)
+        mb.tube([(c * 0.2, 0, 0.44), (c * 0.24, 0, 0.44)], 0.055, 'red', n=5)
+    mb.tube([(0, -0.1, 0.4), (0, -0.22, 0.4)], 0.065, 'yellow', n=10)
+    mb.tube([(0, -0.22, 0.4), (0, -0.27, 0.4)], 0.075, 'red', n=5)
+    mb.tube([(0.2, -0.02, 0.4), (0.12, -0.1, 0.3), (0.04, -0.2, 0.34)], 0.006, 'pole', n=3, caps=False)
     o = realise(name, mb)
     o['colliders_json'] = '[[0, 0, 0.35, 0.35, 0, 0.8]]'
     o['breakable'] = 1
@@ -200,10 +222,21 @@ def hydrant(name='hydrant'):
 
 
 def trashcan(name='trash'):
+    """a slatted street bin: steel slats round a black liner, banded top and foot, a domed lid
+    with a side opening"""
     mb = MB()
-    mb.cyl((0, 0, 0), 0.3, 0.95, 'polegreen', n=16)
-    mb.cyl((0, 0, 0.95), 0.33, 0.08, 'pole', n=16)
-    mb.cyl((0, 0, 1.03), 0.18, 0.1, 'pole', n=12, r2=0.05)
+    mb.cyl((0, 0, 0), 0.27, 0.92, 'black', n=14)
+    n = 16
+    for k in range(n):
+        a = 2 * math.pi * k / n
+        c, s = math.cos(a), math.sin(a)
+        mb.box((c * 0.3, s * 0.3, 0.5), (0.03, 0.09, 0.78), 'polegreen', a)
+    for z in (0.06, 0.86):
+        mb.cyl((0, 0, z), 0.32, 0.06, 'polegreen', n=18)
+    mb.cyl((0, 0, 0.0), 0.31, 0.06, 'pole', n=14)
+    mb.cyl((0, 0, 0.92), 0.33, 0.06, 'polegreen', n=18)
+    mb.cyl((0, 0, 0.98), 0.32, 0.18, 'polegreen', n=18, r2=0.12)
+    mb.box((0, -0.27, 1.02), (0.3, 0.06, 0.1), 'black')
     o = realise(name, mb)
     o['colliders_json'] = '[[0, 0, 0.6, 0.6, 0, 1.1]]'
     o['breakable'] = 1
@@ -211,18 +244,39 @@ def trashcan(name='trash'):
 
 
 def bus_shelter(name='busstop'):
+    """a bus shelter: a curved teal roof on posts, back and side glass with frames, a lit ad
+    panel, a slatted seat, the stop flag with its route plate"""
     mb = MB()
     W, D, H = 4.0, 1.6, 2.6
     for (x, y) in [(-W / 2, D / 2), (W / 2, D / 2), (-W / 2, -D / 2 + 0.2), (W / 2, -D / 2 + 0.2)]:
         mb.boxp(x - 0.05, y - 0.05, 0, x + 0.05, y + 0.05, H, 'pole')
-    mb.boxp(-W / 2 - 0.2, -D / 2 - 0.2, H, W / 2 + 0.2, D / 2 + 0.1, H + 0.12, 'teal', bottom=True)
-    # back glass + an ad panel
+    # roof: a shallow vault in segments, with an edge fascia
+    segs = 8
+    for k in range(segs):
+        y0 = -D / 2 - 0.25 + (D + 0.35) * k / segs
+        y1 = -D / 2 - 0.25 + (D + 0.35) * (k + 1) / segs
+        z = lambda y: H + 0.18 * math.sin(math.pi * (y + D / 2 + 0.25) / (D + 0.35))
+        mb.quad(V((-W / 2 - 0.2, y0, z(y0))), V((W / 2 + 0.2, y0, z(y0))), V((W / 2 + 0.2, y1, z(y1))), V((-W / 2 - 0.2, y1, z(y1))), 'teal', nrm=UP)
+        mb.quad(V((-W / 2 - 0.2, y0, z(y0) - 0.06)), V((-W / 2 - 0.2, y1, z(y1) - 0.06)), V((W / 2 + 0.2, y1, z(y1) - 0.06)), V((W / 2 + 0.2, y0, z(y0) - 0.06)), 'pole', nrm=-UP)
+    mb.boxp(-W / 2 - 0.2, -D / 2 - 0.27, H - 0.08, W / 2 + 0.2, -D / 2 - 0.23, H + 0.02, 'teal')
+    # glass back and a framed side, an ad panel
     mb.quad(V((-W / 2, D / 2, 0.15)), V((W / 2, D / 2, 0.15)), V((W / 2, D / 2, H - 0.1)), V((-W / 2, D / 2, H - 0.1)), 'glass', nrm=V((0, -1, 0)), uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
-    mb.boxp(W / 2 - 0.05, -D / 2 + 0.2, 0.3, W / 2 + 0.05, D / 2, 2.2, 'lightwarm')
-    for k in range(3):
-        mb.boxp(-1.4, D / 2 - 0.45 + k * 0.1, 0.45, 1.4, D / 2 - 0.37 + k * 0.1, 0.48, 'wood')
-    mb.boxp(-1.4, D / 2 - 0.45, 0.0, -1.35, D / 2 - 0.2, 0.45, 'pole')
-    mb.boxp(1.35, D / 2 - 0.45, 0.0, 1.4, D / 2 - 0.2, 0.45, 'pole')
+    for z in (0.15, H - 0.1, 1.1):
+        mb.boxp(-W / 2, D / 2 - 0.03, z - 0.03, W / 2, D / 2 + 0.03, z + 0.03, 'pole')
+    mb.quad(V((-W / 2, -D / 2 + 0.2, 0.15)), V((-W / 2, D / 2, 0.15)), V((-W / 2, D / 2, H - 0.1)), V((-W / 2, -D / 2 + 0.2, H - 0.1)), 'glass', nrm=V((1, 0, 0)), uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    mb.boxp(W / 2 - 0.08, -D / 2 + 0.2, 0.3, W / 2 + 0.08, D / 2, 2.2, 'pole')
+    mb.quad(V((W / 2 + 0.085, -D / 2 + 0.3, 0.4)), V((W / 2 + 0.085, D / 2 - 0.1, 0.4)), V((W / 2 + 0.085, D / 2 - 0.1, 2.1)), V((W / 2 + 0.085, -D / 2 + 0.3, 2.1)), 'lightwarm', nrm=V((1, 0, 0)))
+    mb.quad(V((W / 2 - 0.085, D / 2 - 0.1, 0.4)), V((W / 2 - 0.085, -D / 2 + 0.3, 0.4)), V((W / 2 - 0.085, -D / 2 + 0.3, 2.1)), V((W / 2 - 0.085, D / 2 - 0.1, 2.1)), 'lightwarm', nrm=V((-1, 0, 0)))
+    for k in range(4):
+        mb.tube([(-1.4, D / 2 - 0.5 + k * 0.09, 0.47), (1.4, D / 2 - 0.5 + k * 0.09, 0.47)], 0.025, 'wood', n=5)
+    for x in (-1.3, 1.3):
+        mb.boxp(x - 0.03, D / 2 - 0.5, 0.0, x + 0.03, D / 2 - 0.2, 0.45, 'pole')
+    # the stop flag
+    fx = -W / 2 - 0.6
+    mb.cyl((fx, -D / 2, 0), 0.04, 3.2, 'pole', n=8)
+    mb.boxp(fx - 0.02, -D / 2 - 0.25, 2.45, fx + 0.02, -D / 2 + 0.25, 3.05, 'teal')
+    mb.boxp(fx - 0.025, -D / 2 - 0.2, 2.5, fx + 0.025, -D / 2 + 0.2, 2.7, 'stripe2')
+    mb.boxp(fx - 0.06, -D / 2 - 0.15, 1.3, fx + 0.06, -D / 2 + 0.15, 1.75, 'stripe2')
     o = realise(name, mb)
     o['colliders_json'] = '[[0, 0.75, 4.2, 0.2, 0, 2.7], [2.0, 0, 0.2, 1.6, 0, 2.7]]'
     return o

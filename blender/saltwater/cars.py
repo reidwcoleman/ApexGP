@@ -221,9 +221,10 @@ def build_body(spec):
     bm.free()
     o = bpy.data.objects.new('body', me)
     bpy.context.scene.collection.objects.link(o)
-    sub = o.modifiers.new('sub', 'SUBSURF')
-    sub.levels = sub.render_levels = 1
-    apply_mods(o)
+    if not lib.LOD:
+        sub = o.modifiers.new('sub', 'SUBSURF')
+        sub.levels = sub.render_levels = 1
+        apply_mods(o)
     return o, dict(zb=zb, zbelt=zbelt, zroof=zroof, wroof=wroof, half=half)
 
 
@@ -326,9 +327,10 @@ def build_wheel(name, spec, style=0):
     mb = MB()
     h = tw / 2
     tyre = [(rr, -h * 0.95), (rr + 0.02, -h), (r - 0.04, -h * 0.98), (r - 0.01, -h * 0.86), (r, -h * 0.6), (r, h * 0.6), (r - 0.01, h * 0.86), (r - 0.04, h * 0.98), (rr + 0.02, h), (rr, h * 0.95)]
-    lathe(mb, [(a, -b) for (a, b) in tyre][::-1] if False else tyre, 'rubber', n=36)
+    NW = 14 if lib.LOD else 36
+    lathe(mb, tyre, 'rubber', n=NW)
     # tread: three circumferential grooves and staggered sipes across the blocks
-    seg = 36
+    seg = 0 if lib.LOD else 36
     for gx in (-h * 0.32, 0.0, h * 0.32):
         for k in range(seg):
             a0, a1 = 2 * math.pi * k / seg, 2 * math.pi * (k + 1) / seg
@@ -343,7 +345,7 @@ def build_wheel(name, spec, style=0):
         mb.quad(V((x0_, math.cos(a - da) * rr2, math.sin(a - da) * rr2)), V((x1_, math.cos(a - da) * rr2, math.sin(a - da) * rr2)),
                 V((x1_, math.cos(a + da) * rr2, math.sin(a + da) * rr2)), V((x0_, math.cos(a + da) * rr2, math.sin(a + da) * rr2)), 'tread', nrm=V((0, math.cos(a), math.sin(a))))
     # rim barrel + lip
-    lathe(mb, [(rr, h * 0.95), (rr - 0.01, h * 0.97), (rr - 0.015, h * 0.5), (rr - 0.02, -h * 0.8), (rr - 0.005, -h * 0.95)][::-1], 'rim', n=36)
+    lathe(mb, [(rr, h * 0.95), (rr - 0.01, h * 0.97), (rr - 0.015, h * 0.5), (rr - 0.02, -h * 0.8), (rr - 0.005, -h * 0.95)][::-1], 'rim', n=NW)
     # spokes and hub (on the outer face)
     nsp = 5 if style == 0 else 10 if style == 1 else 6
     xo = h * 0.8
@@ -359,7 +361,7 @@ def build_wheel(name, spec, style=0):
         mb.quad(p0 + perp, p1 + perp, p1 + perp + V((-0.04, 0, 0)), p0 + perp + V((-0.05, 0, 0)), 'rim', nrm=perp)
     lathe(mb, [(0.0, xo + 0.02), (0.05, xo + 0.015), (0.075, xo - 0.01), (0.08, xo - 0.06)], 'rim', n=16)
     # five lug nuts and a centre cap
-    for k in range(5):
+    for k in range(0 if lib.LOD else 5):
         a = 2 * math.pi * k / 5 + 0.3
         mb.tube([(xo + 0.012, math.cos(a) * 0.058, math.sin(a) * 0.058), (xo + 0.035, math.cos(a) * 0.058, math.sin(a) * 0.058)], 0.011, 'chrome', n=6)
     mb.tube([(xo + 0.02, 0, 0), (xo + 0.03, 0, 0)], 0.032, 'blackgloss', n=10)
@@ -421,6 +423,20 @@ def details(mb, spec, f, extra):
             mb.boxp(s * (wb - 0.08) - 0.03, y0 + b0 * L + 0.05, e - 0.55, s * (wb - 0.08) + 0.03, y1 - 0.08, e + 0.01, 'paint')
         mb.boxp(-wb + 0.05, y0 + b0 * L, e - 0.55, wb - 0.05, y0 + b0 * L + 0.06, e + 0.01, 'paint')
         mb.boxp(-wb + 0.05, y1 - 0.1, e - 0.6, wb - 0.05, y1 - 0.04, e + 0.01, 'paint')
+    if lib.LOD:
+        ya = y0 + (ta + spec['ws'] * 0.9) * L
+        e = min(f['zbelt'](ta + 0.1), spec['roof'] - 0.62)
+        cw = hw(0.5) * 0.85
+        mb.boxp(-cw, ya, e - 0.45, cw, y0 + (tb - 0.04) * L, e + 0.2, 'interior')
+        cabin_and_trim = False
+    else:
+        cabin_and_trim = True
+    if cabin_and_trim:
+      details_cabin(mb, spec, f, extra, y0, y1, L, W, ta, tb, hw)
+    details_dress(mb, spec, f, extra, y0, y1, L, W, ta, tb, hw)
+
+
+def details_cabin(mb, spec, f, extra, y0, y1, L, W, ta, tb, hw):
     # --- cabin (seen through the glass): dash with gauges and a screen, shaped leather seats,
     # door cards, a console, the mirror and visors
     ya = y0 + (ta + spec['ws'] * 0.9) * L
@@ -521,6 +537,10 @@ def details(mb, spec, f, extra):
     lib.text_mesh(mb, plate, V((0, y1 + 0.041, pz_r - 0.035)), V((-1, 0, 0)), 0.065, 'plateink', depth=0.004)
     lib.text_mesh(mb, 'CORAL BAY', V((0, y1 + 0.041, pz_r + 0.025)), V((-1, 0, 0)), 0.022, 'plateink2', depth=0.003)
     lib.text_mesh(mb, 'SALT', V((-0.45, y1 + 0.01, pz_r + 0.22)), V((-1, 0, 0)), 0.045, 'chrome', depth=0.006)
+
+
+def details_dress(mb, spec, f, extra, y0, y1, L, W, ta, tb, hw):
+    ef = f['zbelt'](0.03)
     # --- taxi / police dress
     if extra.get('taxi'):
         z = f['zroof']((ta + tb) / 2 - 0.05)
@@ -571,7 +591,8 @@ def build_car(name, base, extra=None):
     mb = MB()
     details(mb, spec, f, extra)
     arch_liners(mb, spec, [(yfa, ar - 0.01), (yra, ar - 0.01)], f)
-    seams(mb, body, spec, f)
+    if not lib.LOD:
+        seams(mb, body, spec, f)
     skin(mb, body, spec, f, extra)
     mats = {k: material(k, f'car.{k}') for k in {x[1] for x in mb.faces}}
     det = mb.build(name + '_det', mats)

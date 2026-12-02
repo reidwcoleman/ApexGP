@@ -152,7 +152,7 @@ export class Sky {
         camera,
         parent: scene,
         cascades: 3,
-        maxFar: 700,
+        maxFar: 450,
         mode: 'practical',
         shadowMapSize: 2048,
         lightDirection: new THREE.Vector3(-0.4, -0.8, -0.3).normalize(),
@@ -166,6 +166,7 @@ export class Sky {
       patchCsmChunk();
       // far cascades have metre-sized texels: push their lookups off the surface further
       this.csm.lights.forEach((l, i) => (l.shadow.normalBias = [0.04, 0.12, 0.35][i] ?? 0.35));
+      farShadowCam = this.csm.lights[this.csm.lights.length - 1].shadow.camera;
     } else scene.add(this.sun, this.sun.target);
     this.hemi = new THREE.HemisphereLight(0xbfd4ff, 0x6b5a48, 0.3);
     scene.add(this.hemi);
@@ -387,4 +388,34 @@ function withGround(t: THREE.DataTexture, sunE = 0, sunC = new THREE.Color(1, 1,
   tex.generateMipmaps = false;
   tex.needsUpdate = true;
   return tex;
+}
+
+/** the farthest shadow cascade's camera: small things (props, cars, people) skip it */
+let farShadowCam: THREE.Camera | null = null;
+const SKIP = Symbol('skipFar');
+/** keep an object (and everything under it) out of the far shadow cascade: a few pixels there,
+ * and drawn again for each cascade otherwise */
+export function noFarShadow(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const m = o as THREE.Mesh & { [SKIP]?: number };
+    if (!(m as THREE.Mesh).isMesh || m.onBeforeShadow !== THREE.Object3D.prototype.onBeforeShadow) return;
+    m.onBeforeShadow = (_r, _s, _c, sc, geo) => {
+      if (sc !== farShadowCam) return;
+      const im = m as unknown as THREE.InstancedMesh;
+      if (im.isInstancedMesh) {
+        m[SKIP] = im.count;
+        im.count = 0;
+      } else {
+        m[SKIP] = geo.drawRange.count;
+        geo.drawRange.count = 0;
+      }
+    };
+    m.onAfterShadow = (_r, _s, _c, sc, geo) => {
+      if (sc !== farShadowCam || m[SKIP] === undefined) return;
+      const im = m as unknown as THREE.InstancedMesh;
+      if (im.isInstancedMesh) im.count = m[SKIP]!;
+      else geo.drawRange.count = m[SKIP]!;
+      m[SKIP] = undefined;
+    };
+  });
 }

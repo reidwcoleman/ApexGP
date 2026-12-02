@@ -626,3 +626,98 @@ def gas_dress(mb, cw, cd, ch, cy, sx0, sy0):
         text_mesh(mb, 'ICE', V((sx0 + 1.5, sy0 - 1.21, 0.55)), V((1, 0, 0)), 0.38, 'awn_blue', depth=0.02, font=B.FONT_DECO)
     mb.boxp(sx0 + 17.0, sy0 - 1.0, 0, sx0 + 17.6, sy0 - 0.5, 1.5, 'awn_red')
     mb.tube([(sx0 + 17.6, sy0 - 0.75, 1.2), (sx0 + 17.9, sy0 - 0.75, 0.9), (sx0 + 17.8, sy0 - 0.75, 0.3)], 0.02, 'black', n=4)
+
+
+# --------------------------------------------------------------------------------- apartments + hotels
+lib.MAT_SPECS.update({
+    'pot': ('terracotta_floor_tiles', 0.6, (0.85, 0.5, 0.35), 0.9, 0.0),
+    'towel1': (None, 1, (0.95, 0.45, 0.5), 0.9, 0.0),
+    'towel2': (None, 1, (0.2, 0.55, 0.75), 0.9, 0.0),
+    'chair': (None, 1, (0.92, 0.92, 0.9), 0.5, 0.0),
+    'stainwall': (None, 1, (0.35, 0.33, 0.3), 1.0, 0.0),
+})
+
+
+def window_ac(mb, P, cx, z, out=0.5, w=0.66, h=0.42):
+    """a window AC unit hung under a sill: a grey box, a front grille, a drip stain"""
+    a, b = P(cx - w / 2, z - h, -out), P(cx + w / 2, z - h, -out)
+    mb.quad(a, b, b + UP * h, a + UP * h, 'condenser', nrm=P.n)
+    mb.quad(a + UP * h, b + UP * h, P(cx + w / 2, z, 0), P(cx - w / 2, z, 0), 'condenser', nrm=UP)
+    mb.quad(P(cx - w / 2, z - h, 0), P(cx + w / 2, z - h, 0), b, a, 'condenser', nrm=-UP)
+    mb.quad(P(cx - w / 2, z - h, 0), a, a + UP * h, P(cx - w / 2, z, 0), 'condenser', nrm=-P.u)
+    mb.quad(b, P(cx + w / 2, z - h, 0), P(cx + w / 2, z, 0), b + UP * h, 'condenser', nrm=P.u)
+    if fine():
+        for j in range(3):
+            zz = z - h + 0.08 + j * 0.1
+            mb.quad(P(cx - w / 2 + 0.05, zz, -out - 0.004), P(cx + w / 2 - 0.05, zz, -out - 0.004), P(cx + w / 2 - 0.05, zz + 0.04, -out - 0.004), P(cx - w / 2 + 0.05, zz + 0.04, -out - 0.004), 'darkframe', nrm=P.n)
+        mb.quad(P(cx - 0.05, z - h - 0.9, -0.005), P(cx + 0.05, z - h - 0.9, -0.005), P(cx + 0.06, z - h, -0.005), P(cx - 0.06, z - h, -0.005), 'stainwall', nrm=P.n)
+
+
+def acs_under(mb, P, plan, frac, rng):
+    """window AC units under a share of a facade plan's windows"""
+    for o in plan:
+        if o.get('kind', 'win') != 'win' or rng.random() > frac:
+            continue
+        x0, z0, x1, z1 = o['rect']
+        window_ac(mb, P, (x0 + x1) / 2, z0 - 0.08)
+
+
+def potted_plant(mb, x, y, z, s=1.0, rng=None):
+    mb.cyl((x, y, z), 0.22 * s, 0.4 * s, 'pot', n=10, r2=0.28 * s)
+    if fine():
+        import props as Pr
+        rr = rng or random.Random(int(x * 13 + y * 7))
+        Pr.blob(mb, V((x, y, z + 0.55 * s)), 0.32 * s, 'hedge', rr, n=1, squash=1.2)
+
+
+def balcony_life(mb, x0, x1, y_front, y_wall, z, rng):
+    """what people keep on a balcony: chairs and a table, a potted plant, a towel on the rail"""
+    if not fine():
+        return
+    k = rng.random()
+    cx = (x0 + x1) / 2
+    yc = (y_front + y_wall) / 2
+    if k < 0.4:
+        for dx in (-0.45, 0.45):
+            mb.boxp(cx + dx - 0.22, yc - 0.2, z + 0.4, cx + dx + 0.22, yc + 0.22, z + 0.46, 'chair')
+            mb.boxp(cx + dx - 0.22, yc + 0.17, z + 0.46, cx + dx + 0.22, yc + 0.22, z + 0.85, 'chair')
+            for (ex, ey) in ((-0.18, -0.16), (0.18, -0.16), (-0.18, 0.18), (0.18, 0.18)):
+                mb.boxp(cx + dx + ex - 0.02, yc + ey - 0.02, z, cx + dx + ex + 0.02, yc + ey + 0.02, z + 0.4, 'chair')
+        mb.cyl((cx, yc, z), 0.03, 0.6, 'metal', n=5)
+        mb.cyl((cx, yc, z + 0.6), 0.25, 0.03, 'chair', n=12)
+    elif k < 0.75:
+        potted_plant(mb, x1 - 0.5, y_wall - 0.45, z, 1.0, rng)
+    if rng.random() < 0.3:
+        m = 'towel1' if rng.random() < 0.5 else 'towel2'
+        tx = x0 + 0.4 + rng.random() * max(0.2, x1 - x0 - 1.2)
+        mb.quad(V((tx, y_front - 0.03, z + 0.45)), V((tx + 0.55, y_front - 0.03, z + 0.45)), V((tx + 0.55, y_front - 0.03, z + 1.08)), V((tx, y_front - 0.03, z + 1.08)), m, nrm=V((0, -1, 0)))
+        mb.quad(V((tx, y_front + 0.03, z + 0.6)), V((tx + 0.55, y_front + 0.03, z + 0.6)), V((tx + 0.55, y_front + 0.03, z + 1.08)), V((tx, y_front + 0.03, z + 1.08)), m, nrm=V((0, 1, 0)))
+    if rng.random() < 0.25:
+        condenser(mb, x0 + 0.6, y_wall - 0.5) if False else mb.boxp(x0 + 0.25, y_wall - 0.75, z, x0 + 0.95, y_wall - 0.1, z + 0.6, 'condenser')
+
+
+def mimo_dress(mb, back_plan, Pb, bx0, hx, hy, bays, bw, floors, fh, rng):
+    for f in range(1, floors):
+        z = f * fh + 0.15 + 0.18
+        for k in range(bays):
+            balcony_life(mb, bx0 + k * bw + 0.15, bx0 + (k + 1) * bw - 0.15, -hy - 1.45, -hy - 0.1, z, rng)
+    acs_under(mb, Pb, back_plan, 0.45, rng)
+
+
+def med_dress(mb, P, W, na, aw, g, side_facades, sp, back_plan, Pb, rng):
+    # lanterns hanging in the arcade, potted palms between the arches
+    hy_front = None
+    for k in range(na):
+        cx = (k + 0.5) * aw
+        if fine():
+            top = P(cx, g - 0.9, 1.1)
+            mb.tube([top, top - UP * 0.5], 0.01, 'lamp', n=4, caps=False)
+            c = top - UP * 0.7
+            mb.box(c, (0.22, 0.22, 0.3), 'lightwarm')
+            mb.box(c + UP * 0.17, (0.28, 0.28, 0.05), 'lamp')
+        if 0 < k:
+            p = P(k * aw, 0.0, -0.45)
+            potted_plant(mb, p.x, p.y, 0.0, 1.3, rng)
+    for Ps in side_facades:
+        acs_under(mb, Ps, sp, 0.35, rng)
+    acs_under(mb, Pb, back_plan, 0.4, rng)

@@ -47,6 +47,14 @@ if 'cars' in which:
         w = cars.build_wheel(f'{n}_wheel', cars.CARS[base], style={'sports': 2, 'coupe': 1, 'police': 0}.get(n, i % 3))
         objs += [b] + ([g] if g else []) + [w]
         ao.append(b)
+    # far versions: no cabin, trim or tread, the body without the smoothing pass (no AO of their own)
+    lib.LOD = True
+    for i, n in enumerate(cars.ALL):
+        base, extra = cars.VARIANTS.get(n, (n, {}))
+        b, g = cars.build_car(n + '_lod', base, extra)
+        w = cars.build_wheel(f'{n}_wheel_lod', cars.CARS[base], style={'sports': 2, 'coupe': 1, 'police': 0}.get(n, i % 3))
+        objs += [b] + ([g] if g else []) + [w]
+    lib.LOD = False
     finish('cars', objs, ao, 512)
 if 'props' in which:
     lib.reset()

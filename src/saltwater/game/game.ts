@@ -1047,6 +1047,9 @@ export class Game implements MissionAPI {
     this.fx.update(dt);
     // ---------------- camera
     if (!this.story.cut) this.updateCamera(dt);
+    // cars swap to their light versions a little way off
+    const cp = this.d.camera.position;
+    for (const v of this.allVehicles) v.setLod(Math.abs(v.pos.x - cp.x) + Math.abs(v.pos.z - cp.z) > 55);
     // ---------------- audio
     let sirenD = Infinity, sirenPh = 0;
     for (const c of this.police.cops) {

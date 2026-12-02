@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { noFarShadow } from './sky';
 import type { Kit, KitObject } from '../assets/kit';
 import { makeKitMaterial } from '../render/kitMaterial';
 import { buildMap, type CityMap, type Lot, SEA_Y } from './map';
@@ -540,7 +541,7 @@ export class City {
           lm.name = type + '_lod';
           this.group.add(lm);
           // towers swap early: their fine mullions are shader-drawn in the far version
-          this.lodPairs.push({ hi: im, lo: lm, cx: ccx, cz: ccz, r: tall ? 120 : 230, range: tall ? 5000 : 1100 });
+          this.lodPairs.push({ hi: im, lo: lm, cx: ccx, cz: ccz, r: tall ? 120 : 170, range: tall ? 5000 : 1100 });
         } else this.chunks.push({ mesh: im, cx: ccx, cz: ccz, range: tall ? 5000 : 900 });
       }
     }
@@ -616,6 +617,8 @@ export class City {
         im.computeBoundingSphere();
         im.name = type;
         this.group.add(im);
+        const small = ['streetlight', 'signal', 'bench', 'trash', 'hydrant', 'newsbox', 'bollard', 'busstop', 'umbrella_a', 'umbrella_b', 'lounger', 'shrub', 'ramp_a', 'flamingo'].includes(type);
+        if (small) noFarShadow(im);
         if (lko) {
           const lm = new THREE.InstancedMesh(lko.geometry, mat, cl.length);
           for (let k = 0; k < cl.length; k++) {
@@ -626,6 +629,7 @@ export class City {
           lm.receiveShadow = true;
           lm.computeBoundingSphere();
           this.group.add(lm);
+          if (small) noFarShadow(lm);
           this.lodPairs.push({ hi: im, lo: lm, cx: cx / cl.length, cz: cz / cl.length, r: 110, range: 700 });
         } else this.chunks.push({ mesh: im, cx: cx / cl.length, cz: cz / cl.length, range: type.startsWith('jet') || type === 'lighthouse' ? 1800 : big ? 650 : 160 });
       }
