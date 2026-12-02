@@ -1,4 +1,5 @@
 import { Ambient } from './env-ambient.ts';
+import { chromebook } from '../core/chromebook';
 import * as THREE from 'three';
 import { BloomEffect, EffectComposer, EffectPass, RenderPass, SMAAEffect, SMAAPreset, EdgeDetectionMode, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
@@ -117,6 +118,8 @@ export class Stage {
     if (this.aa === 'smaa') c.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.ULTRA, edgeDetectionMode: EdgeDetectionMode.COLOR })));
     this.scene.add(this.ambient.points);
     this.setBiome(BIOMES.candy);
+    // (Chromebook mode: the lowest level from the start, no AO or mirror, and a 512 shadow map below)
+    if (chromebook()) this.setQuality(0);
     const gfx = new URLSearchParams(location.search).get('gfx');
     if (gfx) {
       this.autoQuality = false;
@@ -131,7 +134,7 @@ export class Stage {
     this.quality = q;
     this.ao.enabled = q >= 1;
     this.mirrorOn();
-    const size = q >= 1 ? 2048 : 1024;
+    const size = q >= 1 ? 2048 : chromebook() ? 512 : 1024;
     const sh = this.sun.shadow;
     if (sh.mapSize.x !== size) {
       sh.mapSize.set(size, size);

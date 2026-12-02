@@ -1,4 +1,5 @@
 import type { QualityLevel } from './Renderer.ts';
+import { chromebook } from './chromebook.ts';
 
 /**
  * Which graphics level a first visit starts on, from what the browser says about the machine.
@@ -41,6 +42,8 @@ export function deviceTier(): DeviceTier {
   let t: DeviceTier;
   if (forced === 'low' || forced === 'medium' || forced === 'high') t = { quality: forced, auto: true, strong: false, gpu };
   else if (forced === 'strong') t = { quality: 'ultra', auto: false, strong: true, gpu };
+  // (a Chromebook: Low, auto on, and the Renderer's leaner Chromebook take on Low: chromebook.ts)
+  else if (chromebook()) t = { quality: 'low', auto: true, strong: false, gpu };
   else if (software || mobile || phoneGpu || cores <= 2 || mem <= 2) t = { quality: 'low', auto: true, strong: false, gpu };
   else if (appleSilicon || (discrete && cores >= 6)) t = { quality: 'ultra', auto: false, strong: true, gpu };
   else if (discrete) t = { quality: 'high', auto: true, strong: false, gpu };

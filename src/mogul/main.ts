@@ -3,6 +3,7 @@
 import { CITIES } from './cities.ts';
 import { loadCity, type Building } from './city.ts';
 import { World, OWN } from './world.ts';
+import { chromebookBadge } from '../core/chromebook';
 import { Sim, money, type SaveState } from './sim.ts';
 import { Peds } from './peds.ts';
 import { Props } from './props.ts';
@@ -12,6 +13,8 @@ import { Music } from './music.ts';
 import { Sfx } from './audio.ts';
 import { UI, type Tool } from './ui.ts';
 import { FAC_BY, RIVALS, SURVEY_COST, MENU_BY, SHOP_BY, GOODS, tierOf } from './data.ts';
+
+chromebookBadge('Mogul');
 
 const $ = (s: string) => document.querySelector(s) as HTMLElement;
 const loading = $('#loading');

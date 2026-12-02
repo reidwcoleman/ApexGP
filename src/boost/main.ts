@@ -4,6 +4,7 @@ import '@fontsource/titillium-web/700-italic.css';
 import '@fontsource/titillium-web/900.css';
 import './ui.css';
 import { Game } from './game.ts';
+import { chromebookBadge } from '../core/chromebook';
 import { loadRocketSim } from './sim/rocketsim.ts';
 import { loadCarBodies } from './render/carmodel.ts';
 
@@ -49,6 +50,7 @@ try {
   set(0.35, 'Building the stadium');
   const game = new Game(document.getElementById('gl') as HTMLCanvasElement, document.getElementById('ui')!);
   window.__boost = game;
+  chromebookBadge('Boostball');
   lap('stadium');
   await tick();
   set(0.6, 'Warming up the engines');

@@ -1,10 +1,11 @@
 // Far Afield: confetti. One full-screen canvas that exists only while pieces are falling.
+import { chromebook } from '../core/chromebook';
 const COLORS = ['#e2553a', '#f4c542', '#2f7fe0', '#3aa76d', '#7b4bd6', '#fbf5e8'];
 
 export function confetti(opts: { x?: number; y?: number; count?: number; spread?: number } = {}) {
   const cv = document.createElement('canvas');
   cv.className = 'ff-confetti';
-  const dpr = Math.min(devicePixelRatio, 2);
+  const dpr = Math.min(devicePixelRatio, chromebook() ? 1 : 2);
   cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
   document.body.append(cv);
   const ctx = cv.getContext('2d')!;

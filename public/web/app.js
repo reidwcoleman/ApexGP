@@ -484,7 +484,7 @@ button:hover{background:#ff4a2b}button:active{transform:scale(.97)}code{display:
     ntp.classList.toggle('on', onNtp);
     for (const o of tabs) if (o.view) o.view.classList.toggle('on', o === t && !onNtp);
     if (document.activeElement !== address) address.value = onNtp ? '' : pretty(t.url);
-    address.placeholder = ntpQ.placeholder = `Search ${engine().name} or type a URL`;
+    address.placeholder = ntpQ.placeholder = "Search Sports Hub or type a URL";
     omni.dataset.state = onNtp ? 'search' : t.url.startsWith('https:') ? 'secure' : 'open';
     backB.disabled = t.hi <= 0; fwdB.disabled = t.hi >= t.hist.length - 1; reloadB.disabled = onNtp;
     reloadB.classList.toggle('busy', t.loading);

@@ -4,6 +4,7 @@ import '@fontsource/fredoka/600.css';
 import '@fontsource/fredoka/700.css';
 import './marbles.css';
 import { MarbleGame } from './game.ts';
+import { chromebookBadge } from '../core/chromebook';
 
 /** Wobble Mania's own page (marbles.html, where Marble Mania used to be): nothing of the racing game or Miami is loaded. */
 
@@ -28,6 +29,7 @@ await Promise.all([document.fonts.load('96px "Lilita One"'), document.fonts.load
 
 try {
   const game = new MarbleGame(canvas, ui);
+  chromebookBadge('Wobble Mania');
   window.__marbles = game;
   await game.boot((f, s) => {
     bar.style.width = `${Math.round(f * 100)}%`;

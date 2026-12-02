@@ -1,3 +1,4 @@
+import { chromebookBadge } from '../core/chromebook';
 import '@fontsource/lilita-one/400.css';
 import '@fontsource/barlow/500.css';
 import '@fontsource/barlow/700.css';
@@ -19,6 +20,8 @@ import { PAINTS, ACCENTS } from './car.ts';
 import { decodeTrack, encodeTrack, validate, hash, type TrackData } from './track.ts';
 import { loadProfile, saveProfile, loadMine, saveMine, fmt, dropGhost, type Profile } from './store.ts';
 import { inviteLink } from '../core/invite';
+
+chromebookBadge('Tracksmith');
 
 type Mode = 'menu' | 'race' | 'editor';
 

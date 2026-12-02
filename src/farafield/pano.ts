@@ -7,6 +7,9 @@
 // direction its middle faces, the direction of travel), so the view's compass heading is
 // heading + photo yaw.
 import * as THREE from 'three';
+import { chromebook, chromebookBadge } from '../core/chromebook';
+
+chromebookBadge('Far Afield');
 
 export const lowRes = (url: string) => url.replace('/3840px-', '/1280px-');
 export interface Arrow { bearing: number; go: () => void }
@@ -47,7 +50,8 @@ export class Pano {
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    // (Chromebook mode: one pixel per CSS pixel; the photo is the picture, the panel's extra pixels cost the GPU most)
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, chromebook() ? 1 : 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     const geo = new THREE.SphereGeometry(50, 96, 64);
     geo.scale(-1, 1, 1);

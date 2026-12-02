@@ -2,6 +2,7 @@
 // corduroy where you groomed, tracked-out chop, powder, bare patches, lamp pools at night), the
 // distant ranges, the forest and the falling snow.
 import * as THREE from 'three';
+import { chromebook, chromebookPixelRatio } from '../core/chromebook';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -123,7 +124,8 @@ export class World {
   constructor(canvas: HTMLCanvasElement, m: Mountain) {
     this.m = m;
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }));
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 1.6));
+    // (Chromebook mode: under one pixel per CSS pixel; no MSAA buffer or bloom pass below; a 1024 shadow map)
+    r.setPixelRatio(chromebook() ? chromebookPixelRatio(0.75) : Math.min(window.devicePixelRatio, 1.6));
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 0.8;
     r.shadowMap.enabled = true;
@@ -131,7 +133,7 @@ export class World {
     this.scene.fog = new THREE.FogExp2(0xcfe0f2, 0.00028);
 
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(chromebook() ? 1024 : 2048, chromebook() ? 1024 : 2048);
     const sc = this.sun.shadow.camera as THREE.OrthographicCamera;
     sc.left = -150; sc.right = 150; sc.top = 150; sc.bottom = -150; sc.near = 10; sc.far = 1400;
     this.sun.shadow.bias = -0.0004;
@@ -160,10 +162,11 @@ export class World {
     this.buildKickers();
     this.buildSnowfall();
     this.scene.add(this.lampLights);
-    const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+    const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: chromebook() ? 0 : 4 });
     this.composer = new EffectComposer(this.renderer, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.3, 0.55, 3.5);
+    this.bloom.enabled = !chromebook();
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.grade = new ShaderPass(GradeShader);

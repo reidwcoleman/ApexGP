@@ -1,4 +1,5 @@
 import { deviceTier } from '../core/deviceTier.ts';
+import { chromebook } from '../core/chromebook.ts';
 import { TEAMS } from '../race/Teams.ts';
 import type { QualityLevel } from '../core/Renderer.ts';
 import type { CameraMode } from '../game/Cameras.ts';
@@ -67,6 +68,8 @@ export interface Settings {
   motionBlur?: MotionBlurLevel;
   /** Settings → Controls: wheel binding and calibration, pad shaping, rumble (missing = defaults) */
   controls?: Partial<ControlPrefs>;
+  /** Chromebook mode's lean settings have been applied to this save (chromebook.ts) */
+  cb?: boolean;
 }
 
 /** quick-race distances (5 by default); the career offers the same from 5 up (DriverCareer LAP_CHOICES) */
@@ -422,6 +425,12 @@ export class Menu {
     if ((this.settings.v ?? 0) < SETTINGS_V) {
       if (!tier.strong && this.settings.quality === 'ultra' && !this.settings.autoQuality) this.settings = { ...this.settings, quality: tier.quality, autoQuality: tier.auto };
       this.settings.v = SETTINGS_V;
+      save('apexgp.settings', this.settings);
+    }
+    // (Chromebook mode, once: Low with auto on and no motion blur, whatever the save held; what the
+    // player changes after that is kept)
+    if (chromebook() && !this.settings.cb) {
+      this.settings = { ...this.settings, quality: 'low', autoQuality: true, motionBlur: 'off', cb: true };
       save('apexgp.settings', this.settings);
     }
     for (const id of ['title', 'setup', 'settings', 'assists', 'camera', 'controls', 'pause', 'results'] as ScreenId[]) {

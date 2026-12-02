@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { chromebook, chromebookPixelRatio } from '../../core/chromebook';
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, SMAAPreset, VignetteEffect, BrightnessContrastEffect, HueSaturationEffect, Effect, EffectAttribute } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 
@@ -47,7 +48,8 @@ export class Pipeline {
     r.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.NoToneMapping;
-    r.shadowMap.enabled = true;
+    // (Chromebook mode: no shadow maps; the sky's cascades are left out too: main.ts)
+    r.shadowMap.enabled = !chromebook();
     r.shadowMap.type = THREE.PCFShadowMap;
     r.info.autoReset = false;
     this.renderer = r;
@@ -72,7 +74,8 @@ export class Pipeline {
     const smaa = new SMAAEffect({ preset: SMAAPreset.HIGH });
     this.composer.addPass(new EffectPass(camera, this.bloom, this.tone));
     this.composer.addPass(new EffectPass(camera, this.grade, this.sat, vignette, this.speedFx));
-    this.composer.addPass(new EffectPass(camera, smaa));
+    // (Chromebook mode: no SMAA pass, a whole full-screen pass saved)
+    if (!chromebook()) this.composer.addPass(new EffectPass(camera, smaa));
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -95,9 +98,10 @@ export class Pipeline {
     } else {
       this.lowT = this.highT = 0;
     }
-    if (this.lowT >= 3 && this.scale > 0.6) {
+    const floor = chromebook() ? 0.45 : 0.6;
+    if (this.lowT >= 3 && this.scale > floor) {
       this.lowT = 0;
-      this.setScale(Math.max(0.6, this.scale - 0.1));
+      this.setScale(Math.max(floor, this.scale - 0.1));
     } else if (this.highT >= 8 && this.scale < 1) {
       this.highT = 0;
       this.setScale(Math.min(1, this.scale + 0.1));
@@ -111,7 +115,7 @@ export class Pipeline {
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25) * this.scale);
+    this.renderer.setPixelRatio((chromebook() ? chromebookPixelRatio(0.65) : Math.min(window.devicePixelRatio, 1.25)) * this.scale);
     this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();

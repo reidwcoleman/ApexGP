@@ -1,5 +1,6 @@
 // Bluebird Peak: boot, the orbit camera (and a cinematic tour), the night snowcat fleet, VIP guests
 // you can click, labels over lifts and trails, celebrations, Marta's first tips, saving, the frame loop.
+import { chromebookBadge } from '../core/chromebook';
 import * as THREE from 'three';
 import { Mountain, RUNS, LIFTS, RUN_BY, LIFT_BY, BUILD_SPOTS, HALF } from './mountain.ts';
 import { Sim, money, type SaveState } from './sim.ts';
@@ -15,6 +16,8 @@ import { Attractions, SPOTS } from './attractions.ts';
 import { Dressing } from './dressing.ts';
 import type { Thought } from './ui.ts';
 import { WEATHER, ITEM_BY, ITEMS, EVENT_BY, tierOf, legendMul } from './data.ts';
+
+chromebookBadge('Bluebird Peak');
 
 const SAVE_KEY = 'bluebird.v2';
 const $ = (s: string) => document.querySelector(s) as HTMLElement;

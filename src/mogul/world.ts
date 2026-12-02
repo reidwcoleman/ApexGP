@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, SMAAPreset, VignetteEffect, BrightnessContrastEffect, HueSaturationEffect } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
+import { chromebook } from '../core/chromebook';
 import { City, ROAD_W, type Building } from './city.ts';
 
 const TEXW = 1024;
@@ -67,7 +68,8 @@ export class World {
     this.sun.castShadow = true;
     const sc = this.sun.shadow.camera;
     sc.left = -R * 0.62; sc.right = R * 0.62; sc.top = R * 0.62; sc.bottom = -R * 0.62; sc.near = 10; sc.far = R * 3;
-    this.sun.shadow.mapSize.set(4096, 4096);
+    // (Chromebook mode: a quarter of the shadow map's pixels on each side; redrawn half as often: update)
+    this.sun.shadow.mapSize.set(chromebook() ? 1024 : 4096, chromebook() ? 1024 : 4096);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.6;
     this.scene.fog = new THREE.Fog(0xdfe9f2, R * 0.75, R * 1.9);
@@ -91,6 +93,13 @@ export class World {
   private setupPost() {
     const q = +(localStorage.getItem('mogul.gfx') ?? '2');
     this.quality = isNaN(q) ? 2 : Math.max(0, Math.min(2, q));
+    // (Chromebook mode, once: Low, no post at all; the HI/MED/LO button still changes it after)
+    try {
+      if (chromebook() && !localStorage.getItem('mogul.cb')) {
+        this.quality = 0;
+        localStorage.setItem('mogul.cb', '1');
+      }
+    } catch { /* no storage */ }
     const composer = new EffectComposer(this.renderer, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
     composer.addPass(new RenderPass(this.scene, this.camera));
     const ao = new N8AOPostPass(this.scene, this.camera, innerWidth, innerHeight);
@@ -118,7 +127,8 @@ export class World {
     const q = this.quality;
     if (this.ao) this.ao.enabled = q >= 2;
     this.renderer.toneMapping = q === 0 ? THREE.NeutralToneMapping : THREE.NoToneMapping;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, q === 2 ? 1.5 : q === 1 ? 1.5 : 2));
+    // (Chromebook mode: one pixel per CSS pixel at most, the MSAA does the smoothing)
+    this.renderer.setPixelRatio(chromebook() ? Math.min(devicePixelRatio, 1) * (q === 0 ? 0.85 : 1) : Math.min(devicePixelRatio, q === 2 ? 1.5 : q === 1 ? 1.5 : 2));
     try { localStorage.setItem('mogul.gfx', String(q)); } catch {}
     this.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
     this.frameN = 0;
@@ -622,7 +632,7 @@ export class World {
     if (under) { const top = under.h * this.stateData[under.id * 4 + 1] + 12; if (cp.y < top) { const d = top - cp.y; cp.y += d; } }
     // shadows follow the view a little so the near city stays crisp
     this.sun.target.position.set(t.x * 0.5, 0, t.z * 0.5);
-    if (++this.frameN < 6 || this.frameN % 3 === 0) this.renderer.shadowMap.needsUpdate = true;
+    if (++this.frameN < 6 || this.frameN % (chromebook() ? 6 : 3) === 0) this.renderer.shadowMap.needsUpdate = true;
     if (this.quality > 0 && this.composer) {
       this.bloom.intensity = 0.35 + 1.1 * this.night;
       this.composer.render(dt);

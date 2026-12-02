@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { chromebook } from '../core/chromebook';
 import { Sun, MOVER } from './sun.ts';
 import { buildCasters } from './casters.ts';
 import { PRE } from './post.ts';
@@ -666,7 +667,9 @@ export class Game {
     const dpr = Math.min(devicePixelRatio || 1, T.dpr);
     const ck = Math.min(1, T.maxW / (w * dpr)) * dpr;
     const cw = Math.max(2, Math.round(w * ck)), ch = Math.max(2, Math.round(h * ck));
-    const k = Math.min(T.ss, Math.sqrt((T.mp * 1e6) / (cw * ch))) * this.scale;
+    // (Chromebook mode on Low: about half the scene pixels of Low, laid onto the screen's)
+    const mp = chromebook() && this.tier === 0 ? 0.55 : T.mp;
+    const k = Math.min(T.ss, Math.sqrt((mp * 1e6) / (cw * ch))) * this.scale;
     const W = Math.max(2, Math.round(cw * k)), H = Math.max(2, Math.round(ch * k));
     this.r.setSize(cw, ch, false);
     this.r.domElement.style.width = '100%';
@@ -694,6 +697,8 @@ export class Game {
         const kept = localStorage.getItem('lf.tier');
         if (kept !== null && kept !== '') t = THREE.MathUtils.clamp(Number(kept) | 0, 0, 3);
       } catch { /* private window */ }
+      // (Chromebook mode: always from Low; the frame rate may still lift it)
+      if (chromebook()) t = 0;
     }
     this.setTier(t);
   }
@@ -703,6 +708,11 @@ export class Game {
     const T = TIERS[this.tier];
     this.post.ssrOn = T.ssr;
     this.post.motionBlur = T.blur;
+    // (Chromebook mode on Low: no motion blur, the lite post chain from the start)
+    if (chromebook() && this.tier === 0) {
+      this.post.motionBlur = false;
+      this.post.lite = true;
+    }
     const sh = this.spot.shadow;
     if (sh.mapSize.x !== T.shadow) {
       sh.mapSize.set(T.shadow, T.shadow);

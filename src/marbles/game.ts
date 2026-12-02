@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { chromebook, chromebookPixelRatio } from '../core/chromebook';
 import { Bot } from './ai.ts';
 import { courseAI } from './ai-course.ts';
 import { level, LEVELS, roll, STYLES, type Level, type StyleId } from './ai-style.ts';
@@ -178,7 +179,8 @@ export class MarbleGame {
     root: HTMLElement,
   ) {
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }));
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    // (Chromebook mode: well under the panel's pixels, and lower still while frames run long: adapt)
+    r.setPixelRatio(chromebook() ? chromebookPixelRatio(0.65) : Math.min(window.devicePixelRatio, 1.5));
     this.ui = new UI(root);
     this.bindInput();
     window.addEventListener('resize', () => this.resize());
@@ -1084,9 +1086,9 @@ export class MarbleGame {
     if (this.fpsAcc < 2) return;
     const avg = this.fpsAcc / this.fpsN;
     this.fpsAcc = this.fpsN = 0;
-    const max = Math.min(window.devicePixelRatio, 1.5);
+    const max = chromebook() ? chromebookPixelRatio(0.65) : Math.min(window.devicePixelRatio, 1.5);
     let q = this.quality;
-    if (avg > 1 / 45) q = Math.max(0.6, q - 0.15);
+    if (avg > 1 / 45) q = Math.max(chromebook() ? 0.5 : 0.6, q - 0.15);
     else if (avg < 1 / 58) q = Math.min(1, q + 0.05);
     if (q !== this.quality) {
       this.quality = q;

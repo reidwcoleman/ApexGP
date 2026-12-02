@@ -27,6 +27,8 @@ window.addEventListener('vite:preloadError', (e) => {
   if (reloadFresh()) e.preventDefault();
 });
 await window.__apexPick;
+// (Chromebook mode: the note in the corner, with its off switch; the settings are Menu.ts's)
+void import('./core/chromebook.ts').then((m) => m.chromebookBadge('Apex GP'));
 try {
   await import('./main.ts');
 } catch (e) {

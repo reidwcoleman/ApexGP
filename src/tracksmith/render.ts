@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { chromebook, chromebookPixelRatio } from '../core/chromebook';
 import { PIECES, T, H, ROAD_W, SLAB, levelY, footprint, toWorld, worldFrames, pieceMesh, pieceWalls, volume, wallEnds, Slot, type Placed, type MeshOut } from './pieces.ts';
 import { THEMES, type Theme } from './theme.ts';
 import { Batch, kitPart, kitReady, pieceMatrix } from './kit.ts';
@@ -241,14 +242,15 @@ export class Stage {
 
   constructor(canvas: HTMLCanvasElement) {
     const r = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // (Chromebook mode: under one pixel per CSS pixel, the MSAA smooths it; a 1024 shadow map)
+    r.setPixelRatio(chromebook() ? chromebookPixelRatio(0.8) : Math.min(window.devicePixelRatio, 2));
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     r.toneMapping = THREE.NeutralToneMapping;
     r.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer = r;
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(chromebook() ? 1024 : 2048, chromebook() ? 1024 : 2048);
     const sc = this.sun.shadow.camera;
     sc.left = -70; sc.right = 70; sc.top = 70; sc.bottom = -70; sc.near = 1; sc.far = 400;
     this.sun.shadow.bias = -0.0004;

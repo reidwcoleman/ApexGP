@@ -1,4 +1,5 @@
 import { setGpuName } from './deviceTier.ts';
+import { chromebook, chromebookPixelRatio } from './chromebook.ts';
 import * as THREE from 'three';
 import {
   BlendFunction,
@@ -1520,6 +1521,13 @@ export class Renderer {
     const ceiling = { low: this.renderScale, medium: this.renderScale, high: Math.min(dpr, 1.5), ultra: Math.min(dpr, 2), tuned: Math.min(Math.max(dpr * 1.25, 1.75), 2.5) }[q];
     this.maxDynamic = ceiling / this.renderScale;
     this.minDynamic = { low: 0.5, medium: 0.65, high: 0.8, ultra: 0.8, tuned: 0.85 }[q];
+    // (Chromebook mode on Low: fewer pixels still, the panel is high-DPI and the GPU small; the
+    // dynamic resolution may drop further while frames run long, and never climbs back above it)
+    if (chromebook() && q === 'low') {
+      this.renderScale = chromebookPixelRatio(0.6);
+      this.maxDynamic = 1;
+      this.minDynamic = 0.42;
+    }
     const preset = ultraUp(q) || q === 'high' ? SMAAPreset.HIGH : q === 'medium' ? SMAAPreset.MEDIUM : SMAAPreset.LOW;
     if (preset !== this.smaaPreset) {
       this.smaaPreset = preset;

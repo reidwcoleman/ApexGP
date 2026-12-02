@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, FXAAEffect, RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
+import { chromebook } from '../../core/chromebook';
 import { GradeEffect } from '../../marbles/post-grade.ts';
 import { MAPS, TIMES, type MapLook, type TimeLook } from './looks.ts';
 
@@ -120,7 +121,8 @@ export class Stage {
   constructor(readonly canvas: HTMLCanvasElement) {
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true }));
     r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    r.shadowMap.enabled = true;
+    // (Chromebook mode: no shadow maps at all, the single biggest pass after the pixels themselves)
+    r.shadowMap.enabled = !chromebook();
     r.shadowMap.type = THREE.PCFShadowMap;
     r.toneMapping = THREE.NoToneMapping;
     r.outputColorSpace = THREE.SRGBColorSpace;
@@ -130,6 +132,8 @@ export class Stage {
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     this.gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
     if (/intel|mali|adreno|powervr|swiftshader|llvmpipe|microsoft basic/i.test(this.gpu)) this.quality = 1;
+    // (Chromebook mode: the low preset: no AO, FXAA, short grass, fewer pixels: resize below)
+    if (chromebook()) this.quality = 0;
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.lost = true;
@@ -322,7 +326,7 @@ export class Stage {
   resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const pr = Math.min(window.devicePixelRatio, this.quality === 2 ? 2 : 1) * this.scale * (this.quality === 0 ? 0.7 : 1);
+    const pr = Math.min(window.devicePixelRatio, this.quality === 2 ? 2 : 1) * this.scale * (this.quality === 0 ? (chromebook() ? 0.6 : 0.7) : 1);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.composer.setSize(w, h, false);
@@ -358,8 +362,9 @@ export class Stage {
       this.fast += dt;
       this.slow = 0;
     }
-    if (this.slow > 1.5 && this.scale > 0.55) {
-      this.scale = Math.max(0.55, this.scale - 0.1);
+    const floor = chromebook() ? 0.45 : 0.55;
+    if (this.slow > 1.5 && this.scale > floor) {
+      this.scale = Math.max(floor, this.scale - 0.1);
       this.slow = 0;
       this.resize();
     } else if (this.fast > 4 && this.scale < 1) {

@@ -17,6 +17,7 @@ import { shared } from './render/kitMaterial';
 import { Game } from './game/game';
 import { loadPeople, setPeopleCore, setPeopleRest } from '../people/Humans';
 import { BODIES_M, BODIES_F } from './entities/human';
+import { chromebook, chromebookBadge } from '../core/chromebook';
 
 /**
  * Saltwater: an original open-world game set in Coral Bay, a made-up South Florida city.
@@ -28,6 +29,9 @@ const canvas = document.getElementById('game') as HTMLCanvasElement;
 const loading = document.getElementById('loading')!;
 const bar = document.getElementById('loadbar')!;
 const params = new URLSearchParams(location.search);
+/** Chromebook mode (core/chromebook.ts): no AO, no shadow cascades, no grass, half-size building textures, fewer pixels (render/post.ts) */
+const lean = chromebook();
+chromebookBadge('Saltwater');
 
 const prog: Record<string, number> = { tex: 0, b: 0, c: 0, p: 0, sky: 0, people: 0 };
 const setProg = (k: string, v: number) => {
@@ -45,8 +49,8 @@ const mark = (k: string) => (bootT[k] = Math.round(performance.now() - T0));
 async function boot() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.15, 6000);
-  const pipe = new Pipeline(canvas, scene, camera, { ao: params.get('ao') !== '0' });
-  const sky = new Sky(scene, pipe.renderer, params.has('nocsm') ? undefined : camera);
+  const pipe = new Pipeline(canvas, scene, camera, { ao: params.get('ao') !== '0' && !lean });
+  const sky = new Sky(scene, pipe.renderer, params.has('nocsm') || lean ? undefined : camera);
   if (params.has('time')) sky.hour = parseFloat(params.get('time')!);
   // street clothes, plus the police uniform
   setPeopleCore([...BODIES_M, ...BODIES_F, 'Pilot_Male_03']);
@@ -62,7 +66,7 @@ async function boot() {
     loadKit('buildings_lod').catch(() => undefined),
   ]);
   mark('kits');
-  const [tex] = await Promise.all([loadLayers(buildings.layers, 1024, (f) => setProg('tex', f)), sky.load((f) => setProg('sky', f))]);
+  const [tex] = await Promise.all([loadLayers(buildings.layers, lean ? 512 : 1024, (f) => setProg('tex', f)), sky.load((f) => setProg('sky', f))]);
   mark('tex');
   const city = new City({ buildings, props, lod }, tex);
   scene.add(city.group);
@@ -73,7 +77,7 @@ async function boot() {
   sky.update(0);
   mark('water');
   const grass = new Grass(city.map, city.collide);
-  scene.add(grass.mesh);
+  if (!lean) scene.add(grass.mesh);
   mark('grass');
   const people = await peopleP;
   mark('people');
@@ -96,7 +100,7 @@ async function boot() {
     game.update(dt);
     sky.update(game.paused ? 0 : dt, game.focus);
     city.update(camera.position);
-    grass.update(camera.position);
+    if (!lean) grass.update(camera.position);
     pipe.exposure = sky.exposure;
     pipe.render(dt);
     acc += dt;
