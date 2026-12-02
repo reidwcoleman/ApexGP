@@ -117,6 +117,8 @@ export class Game implements MissionAPI {
   private pauseEl: HTMLElement | null = null;
   private saveT = 0;
   private started = false;
+  /** the Stiletto a new game starts in */
+  myCar: Vehicle | null = null;
   private tmpV = new THREE.Vector3();
 
   constructor(readonly d: GameDeps) {
@@ -194,6 +196,12 @@ export class Game implements MissionAPI {
       const v = atOk ? this.spawnCar(p.get('car') ?? 'sports', at[0], at[1], (at[2] ?? 0) + Math.PI) : this.spawnCar(p.get('car') ?? 'sports', 603, f.z, Math.PI);
       this.enter(v);
     }
+    // a new game starts behind the wheel of your own Stiletto, at the kerb outside the Seaglass
+    if (!p.has('test') && !p.has('mission') && !atOk && !p.has('onfoot')) {
+      const v = this.spawnCar('stiletto', 603, f.z, Math.PI, 0x1f8fff);
+      this.enter(v);
+      this.myCar = v;
+    }
     if (p.has('wanted')) this.heat(parseInt(p.get('wanted')!));
     this.peds.prewarm(26);
     this.hud.help('<kbd>WASD</kbd> move · <kbd>Shift</kbd> run · <kbd>F</kbd> car · <kbd>RMB</kbd> aim · <kbd>LMB</kbd> fire<br><kbd>Space</kbd> handbrake · <kbd>H</kbd> horn · <kbd>Q</kbd> radio · <kbd>E</kbd> start mission / race · <kbd>M</kbd> map · <kbd>Esc</kbd> pause / story');
@@ -246,7 +254,8 @@ export class Game implements MissionAPI {
       /* needs a click: the canvas asks again on mousedown */
     }
     this.hud.area(...AREA_NAMES.deco);
-    if (this.missions.index === 0) this.hud.toast('Dahlia wants you at the <b>Seaglass</b>. Walk into the pink marker and press <b>E</b>.', 7);
+    if (this.myCar && this.inCar === this.myCar) this.hud.toast(`Your <b>Stiletto</b>: 0-60 in 2.3 s, 210 mph flat out. <b>F</b> gets you out.${this.missions.index === 0 ? ' Dahlia wants you at the <b>Seaglass</b>: walk into the pink marker and press <b>E</b>.' : ''}`, 8);
+    else if (this.missions.index === 0) this.hud.toast('Dahlia wants you at the <b>Seaglass</b>. Walk into the pink marker and press <b>E</b>.', 7);
   }
 
   private togglePause() {
@@ -509,7 +518,7 @@ export class Game implements MissionAPI {
   }
   race(start: { x: number; z: number; yaw: number }, pts: { x: number; z: number }[]) {
     const racers: Vehicle[] = [];
-    const types = ['sports', 'coupe', 'sports'];
+    const types = ['tarpon', 'stiletto', 'sports'];
     const paints = [0x111111, 0x00b3a4, 0x7a3cff];
     for (let i = 0; i < 3; i++) {
       const side = (i % 2 ? 1 : -1) * 3.6;
@@ -1060,7 +1069,7 @@ export class Game implements MissionAPI {
         sirenPh = c.car.sirenPhase;
       }
     }
-    this.audio.update(dt, { inCar: !!this.inCar, speed: this.inCar?.speed ?? 0, throttle: this.inCar?.throttle ?? 0, slip: this.inCar?.slip ?? 0, sirenD, sirenPhase: sirenPh, beachD: Math.abs(P.x - 690), radio: this.radioOn, night });
+    this.audio.update(dt, { inCar: !!this.inCar, speed: this.inCar?.speed ?? 0, throttle: this.inCar?.throttle ?? 0, slip: this.inCar?.slip ?? 0, sirenD, sirenPhase: sirenPh, beachD: Math.abs(P.x - 690), radio: this.radioOn, night, superCar: this.inCar?.type === 'stiletto' || this.inCar?.type === 'tarpon' });
     // ---------------- save now and then
     this.saveT -= dt;
     if (this.saveT <= 0) {

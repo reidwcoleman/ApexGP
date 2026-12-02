@@ -544,6 +544,8 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     ['coupe', 1, [0xd8262f, 0xf2f2f2, 0x1a1a1c, 0x2457c5]],
     ['van', 1, [0xf2f2f2, 0xc9c9c9]],
     ['taxi', 0.4, [0xf6c20f]],
+    ['tarpon', 0.25, [0xa50f1a, 0x0f1012, 0xd9d6cf, 0x1d3b2a]],
+    ['stiletto', 0.15, [0x1f8fff, 0xe8e6e1, 0x111214, 0xf2b705]],
   ];
   const wsum = PARK_TYPES.reduce((a, t) => a + t[1], 0);
   const pickType = () => {

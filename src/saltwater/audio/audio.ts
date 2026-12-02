@@ -186,23 +186,26 @@ export class Audio {
   }
 
   /** per frame: engine (speed m/s, throttle), slip, siren distance, surf distance */
-  update(dt: number, s: { inCar: boolean; speed: number; throttle: number; slip: number; sirenD: number; sirenPhase: number; beachD: number; radio: boolean; night: number }) {
+  update(dt: number, s: { inCar: boolean; speed: number; throttle: number; slip: number; sirenD: number; sirenPhase: number; beachD: number; radio: boolean; night: number; superCar?: boolean }) {
     const C = this.ctx;
     if (!C || !this.engine) return;
     const t = C.currentTime;
     const e = this.engine;
     if (s.inCar) {
       // gears: shift up at ~85% of each band
-      const bands = [0, 9, 17, 26, 36, 48, 80];
-      while (this.gear < 6 && s.speed > bands[this.gear] * 1.02) this.gear++;
+      // a supercar: seven close ratios to 95 m/s and a V12's higher, harder note
+      const bands = s.superCar ? [0, 11, 20, 30, 41, 54, 70, 98] : [0, 9, 17, 26, 36, 48, 80];
+      const top = bands.length - 1;
+      if (this.gear > top) this.gear = top;
+      while (this.gear < top && s.speed > bands[this.gear] * 1.02) this.gear++;
       while (this.gear > 1 && s.speed < bands[this.gear - 1] * 0.85) this.gear--;
       const lo = bands[this.gear - 1], hi = bands[this.gear];
       const rpm = 0.18 + 0.82 * Math.min(1.1, (s.speed - lo) / Math.max(1, hi - lo));
-      const fr = 38 + rpm * 120 + s.throttle * 14;
+      const fr = s.superCar ? 62 + rpm * 250 + s.throttle * 22 : 38 + rpm * 120 + s.throttle * 14;
       e.o1.frequency.setTargetAtTime(fr, t, 0.05);
       e.o2.frequency.setTargetAtTime(fr, t, 0.05);
-      e.f.frequency.setTargetAtTime(300 + rpm * 1400 + s.throttle * 900, t, 0.06);
-      e.g.gain.setTargetAtTime(0.06 + s.throttle * 0.08, t, 0.08);
+      e.f.frequency.setTargetAtTime((s.superCar ? 520 : 300) + rpm * (s.superCar ? 2600 : 1400) + s.throttle * 900, t, 0.06);
+      e.g.gain.setTargetAtTime((s.superCar ? 0.07 : 0.06) + s.throttle * (s.superCar ? 0.1 : 0.08), t, 0.08);
     } else e.g.gain.setTargetAtTime(0, t, 0.1);
     if (this.squeal) {
       this.squeal.g.gain.setTargetAtTime(s.inCar ? Math.max(0, s.slip - 0.25) * 0.25 * Math.min(1, s.speed / 8) : 0, t, 0.05);

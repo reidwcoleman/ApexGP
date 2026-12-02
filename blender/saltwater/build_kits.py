@@ -55,6 +55,19 @@ if 'cars' in which:
         w = cars.build_wheel(f'{n}_wheel_lod', cars.CARS[base], style={'sports': 2, 'coupe': 1, 'police': 0}.get(n, i % 3))
         objs += [b] + ([g] if g else []) + [w]
     lib.LOD = False
+    # supercars: their own builder (supercar.py), the same object naming
+    import supercar
+    for n in supercar.ALL:
+        b, g = supercar.build_super(n, n)
+        w = supercar.build_wheel(f'{n}_wheel', n)
+        objs += [b] + ([g] if g else []) + [w]
+        ao.append(b)
+    lib.LOD = True
+    for n in supercar.ALL:
+        b, g = supercar.build_super(n + '_lod', n)
+        w = supercar.build_wheel(f'{n}_wheel_lod', n)
+        objs += [b] + ([g] if g else []) + [w]
+    lib.LOD = False
     finish('cars', objs, ao, 512)
 if 'props' in which:
     lib.reset()
