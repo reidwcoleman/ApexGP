@@ -51,6 +51,7 @@ export class Stage {
   private size = new THREE.Vector2();
   /** 2: everything; 1: no mirror in the paint; 0: no ambient occlusion either, smaller shadow maps */
   quality = 2;
+  private shadowTick = 0;
   /** false when ?gfx= pinned the quality */
   autoQuality = true;
   private frameT = 0;
@@ -136,6 +137,9 @@ export class Stage {
     this.mirrorOn();
     const size = q >= 1 ? 2048 : chromebook() ? 512 : 1024;
     const sh = this.sun.shadow;
+    // (the lowest quality casts shadows only from the nearer course: the far cascade drew every trestle and
+    // loop out to 320 m, most of the shadow pass's ~550 draws a frame)
+    sh.reach = q === 0 ? 110 : 320;
     if (sh.mapSize.x !== size) {
       sh.mapSize.set(size, size);
       sh.map?.dispose();
@@ -276,6 +280,12 @@ export class Stage {
    */
   render(focus: THREE.Vector3) {
     this.watch();
+    // (the lowest quality redraws the sun's shadow map every other frame: the map and its matrices stay a
+    // matched pair, so still things' shadows are exact and a moving one's trails by a frame; the shadow
+    // pass was half of every frame's draws)
+    const sm = this.renderer.shadowMap;
+    sm.autoUpdate = this.quality > 0;
+    if (!sm.autoUpdate) sm.needsUpdate = (this.shadowTick++ & 1) === 0 || !this.sun.shadow.map;
     // (not before the sun's shadow map exists: the mirror doesn't draw it, and three has no stand-in)
     if (this.sun.shadow.map) this.mirror.render(this.renderer, this.scene, this.camera, this.lake.position.y, [this.lake]);
     const taa = this.taa;

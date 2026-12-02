@@ -23,7 +23,7 @@ const PAGES = {
   boost: 'boost.html?auto=1&size=3',
   lastframe: 'lastframe.html?dev',
   saltwater: 'saltwater.html',
-  marbles: 'marbles.html?auto=1&go=1',
+  marbles: 'marbles.html?round=0&auto=1&go=1',
   mogul: 'mogul.html',
   tracksmith: 'tracksmith.html',
   bluebird: 'bluebird.html',

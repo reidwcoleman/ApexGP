@@ -334,6 +334,8 @@ export class StaticMesh {
   private mats: number[] = [];
   private T = new Float32Array(0);
   private M = new Uint8Array(0);
+  /** each triangle's bounding sphere (centroid x, y, z, radius): a query skips a triangle it can't reach in four multiplies */
+  private B = new Float32Array(0);
   private cells = new Map<number, number[]>();
   private stamp = new Uint32Array(0);
   private stampN = 1;
@@ -366,6 +368,18 @@ export class StaticMesh {
     this.mats = [];
     const n = this.M.length;
     this.stamp = new Uint32Array(n);
+    const B = (this.B = new Float32Array(n * 4));
+    for (let t = 0; t < n; t++) {
+      const o = t * 9, T = this.T;
+      const cx = (T[o] + T[o + 3] + T[o + 6]) / 3, cy = (T[o + 1] + T[o + 4] + T[o + 7]) / 3, cz = (T[o + 2] + T[o + 5] + T[o + 8]) / 3;
+      let r2 = 0;
+      for (let j = 0; j < 9; j += 3) r2 = Math.max(r2, (T[o + j] - cx) ** 2 + (T[o + j + 1] - cy) ** 2 + (T[o + j + 2] - cz) ** 2);
+      B[t * 4] = cx;
+      B[t * 4 + 1] = cy;
+      B[t * 4 + 2] = cz;
+      // (a hair over, so float rounding never drops a triangle the sphere really touches)
+      B[t * 4 + 3] = Math.sqrt(r2) * 1.0001 + 1e-4;
+    }
     const c = this.cell;
     for (let t = 0; t < n; t++) {
       const o = t * 9;
@@ -389,18 +403,22 @@ export class StaticMesh {
           }
     }
   }
-  /** calls f(triangle, material) for each triangle near the sphere */
+  /** calls f(triangle, material) for each triangle whose bounding sphere the sphere (p, r) reaches */
   query(p: THREE.Vector3, r: number, f: (o: number, mat: Mat) => void) {
     const c = this.cell;
     const s = ++this.stampN;
+    const B = this.B, px = p.x, py = p.y, pz = p.z;
     for (let ix = Math.floor((p.x - r) / c); ix <= Math.floor((p.x + r) / c); ix++)
       for (let iy = Math.floor((p.y - r) / c); iy <= Math.floor((p.y + r) / c); iy++)
         for (let iz = Math.floor((p.z - r) / c); iz <= Math.floor((p.z + r) / c); iz++) {
           const l = this.cells.get(key(ix, iy, iz));
           if (!l) continue;
-          for (const t of l) {
+          for (let i = 0; i < l.length; i++) {
+            const t = l[i];
             if (this.stamp[t] === s) continue;
             this.stamp[t] = s;
+            const b = t * 4, dx = px - B[b], dy = py - B[b + 1], dz = pz - B[b + 2], rr = r + B[b + 3];
+            if (dx * dx + dy * dy + dz * dz > rr * rr) continue;
             f(t * 9, this.M[t] as Mat);
           }
         }
