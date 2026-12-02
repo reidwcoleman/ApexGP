@@ -12,7 +12,8 @@ const port = opt('port', '5190');
 const secs = Number(opt('secs', 40));
 const out = opt('out', '');
 if (out) fs.mkdirSync(out, { recursive: true });
-const base = `http://localhost:${port}/boost.html` + (opt('cb', '0') === '1' ? '?chromebook=1' : '');
+// (--base https://eplnewshub.com: the live site instead of the local server)
+const base = `${opt('base', `http://localhost:${port}`)}/boost.html` + (opt('cb', '0') === '1' ? '?chromebook=1' : '');
 const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 // (--q a=b&c=d: added to both pages' addresses; --nortc guest|both: that browser has no WebRTC at all, like a
 // managed Chromebook with it switched off, so online play has to go through the room server)
@@ -33,8 +34,30 @@ const page = async (name) => {
   p.on('pageerror', (e) => errs.push(`${name}: ${e.message}`));
   return p;
 };
-const A = await page('host'), B = await page('guest');
-await A.goto(withQ(base));
+const PA = await page('host'), PB = await page('guest');
+// (the live site's game pages only run inside the front page's frame: open them the way a visitor's tab does)
+const LIVE = !/^http:\/\/localhost/.test(base);
+const open = async (p, url) => {
+  if (!LIVE) {
+    await p.goto(url);
+    return p;
+  }
+  // (no ads in a test: they're Google's, and its tag throws now and then)
+  await p.route(/googlesyndication|doubleclick|adtrafficquality|googleadservices/, (rt) => rt.abort());
+  await p.goto(new URL(url).origin + '/');
+  await p.evaluate((u) => {
+    const f = document.createElement('iframe');
+    f.id = 'hub-f';
+    f.src = u;
+    f.allow = 'autoplay; fullscreen; gamepad';
+    f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:99999';
+    document.body.append(f);
+  }, url);
+  const h = await (await p.waitForSelector('#hub-f')).contentFrame();
+  return Object.assign(h, { keyboard: p.keyboard, screenshot: (o) => p.screenshot(o) });
+};
+let A = PA, B = PB;
+A = await open(PA, withQ(base));
 await A.waitForFunction(() => window.__ready === true, null, { timeout: 90000 });
 await A.click('text=Play with friends');
 await A.fill('#i-name2', 'Hosty');
@@ -42,7 +65,7 @@ await A.click('#b-name-ok');
 await A.click('#b-host');
 await A.waitForFunction(() => window.__boost?.lobby?.code, null, { timeout: 30000 });
 const code = await A.evaluate(() => window.__boost.lobby.code);
-await B.goto(withQ(base + (base.includes('?') ? '&' : '?') + 'join=' + code));
+B = await open(PB, withQ(base + (base.includes('?') ? '&' : '?') + 'join=' + code));
 await B.waitForFunction(() => window.__ready === true, null, { timeout: 90000 });
 await B.fill('#i-name2', 'Guesty');
 await B.click('#b-name-ok');
