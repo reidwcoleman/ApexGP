@@ -5,6 +5,7 @@ import { TEAMS, uiColor, type Entry, type Driver } from '../race/Teams.ts';
 import { ALL_CIRCUITS } from '../world/Circuits.ts';
 import { POINTS, type Race } from '../race/Race.ts';
 import './online.css';
+import { inviteLink } from '../core/invite';
 
 /**
  * Online races with friends: a room (4-letter code / invite link), a lobby where everyone picks a
@@ -287,10 +288,7 @@ export class Online {
   }
 
   inviteLink() {
-    const u = new URL(location.href);
-    u.search = '';
-    u.searchParams.set('join', this.code);
-    return u.toString();
+    return inviteLink({ join: this.code });
   }
 
   // ------------------------------------------------------------------ host

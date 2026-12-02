@@ -310,9 +310,30 @@ const dest = () => {
   }
   return new URL(/^[\w./-]+(\?[^#]*)?(#.*)?$/.test(to) ? to : atob('cGxheS5odG1s'), location.href).href;
 };
+/** pop-ups blocked (a browser setting, a school policy): the same frame over this page instead */
+function openHere() {
+  if (document.getElementById('hub-f')) return;
+  const f = document.createElement('iframe');
+  f.id = 'hub-f';
+  f.src = dest();
+  f.allow = 'fullscreen; autoplay; gamepad; clipboard-read; clipboard-write; microphone; camera; screen-wake-lock; web-share';
+  f.allowFullscreen = true;
+  f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483647;background:#000';
+  document.body.appendChild(f);
+  document.documentElement.style.overflow = 'hidden';
+  f.focus();
+}
 function openBlank() {
-  const w = window.open('about:blank', '_blank');
-  if (!w) return;
+  let w: Window | null = null;
+  try {
+    w = window.open('about:blank', '_blank');
+  } catch {
+    /* blocked */
+  }
+  if (!w || w.closed) {
+    openHere();
+    return;
+  }
   const d = w.document;
   d.title = 'about:blank';
   const style = d.createElement('style');
@@ -324,6 +345,28 @@ function openBlank() {
   f.allowFullscreen = true;
   d.body.appendChild(f);
   f.focus();
+}
+// an invite link (eplnewshub.com/?go=...): kept for the next press of 3, and the address cleaned
+{
+  const go = new URLSearchParams(location.search).get('go');
+  if (go) {
+    try {
+      const to = decodeURIComponent(escape(atob(go.replace(/-/g, '+').replace(/_/g, '/'))));
+      if (/^[\w.-]+(\?[^#]*)?$/.test(to)) {
+        sessionStorage.setItem(NEXT, to);
+        addEventListener('DOMContentLoaded', () => {
+          const t = document.createElement('div');
+          t.className = 'toast';
+          t.textContent = 'Invite ready. Press 3 to join.';
+          document.body.appendChild(t);
+          setTimeout(() => t.remove(), 9000);
+        });
+      }
+    } catch {
+      /* a broken link: just the front page */
+    }
+    history.replaceState(null, '', location.pathname);
+  }
 }
 addEventListener('keydown', (e) => {
   if (e.key !== '3' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;

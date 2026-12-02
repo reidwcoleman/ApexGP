@@ -5,6 +5,7 @@ import { Guest_, Host, makeCode, type Down } from './net.ts';
 import { MAX_PEOPLE, PRIMARIES, TEAM_NAME, WEAPONS, ZONE_NAME, fmtClock, solo, type Ev, type MatchConfig, type Mode, type PlayerInfo, type Req, type WeaponId , ATK_KITS, DEF_KITS, KITS, type KitId , SIEGE, oneLife } from './shared.ts';
 import type * as THREE from 'three';
 import { BASE, DEFAULT_MAP, MAP_ID } from './world.ts';
+import { inviteLink } from '../core/invite';
 
 const MODES: { id: Mode; name: string; note: string; limit: number }[] = [
   { id: 'siege', name: 'Breach and Hold', note: 'One side boards a room up, the other breaks in. One life a round, sides swap, five a side at most. First to 4.', limit: 4 },
@@ -456,7 +457,7 @@ export class Hud {
     const host = this.host;
     if (!host) return;
     const m = this.menu;
-    const link = `${location.origin}${location.pathname}?join=${this.code}`;
+    const link = inviteLink({ join: this.code });
     const list = (t: number) => this.lobbyPlayers.filter((p) => solo(this.mode) || p.team === t).map((p) => `<li>${esc(p.name)}<em>${WEAPONS[p.primary].name}</em></li>`).join('') || '<li class="none">Bots fill this side</li>';
     m.innerHTML = `<div class="rail wide">
       <div class="mast"><i class="dot"></i>REC<span class="sp">Room open</span></div>

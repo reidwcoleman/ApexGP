@@ -6,7 +6,7 @@
       // front page, which remembers where this was headed for when the tab is opened
       (function () {
         var ok = location.protocol === 'app:' || /^(localhost|127\.|\[::1\])/.test(location.hostname);
-        try { ok = ok || (window.top !== window && window.top.location.href === 'about:blank'); } catch (e) {}
+        try { ok = ok || (window.top !== window && (window.top.location.href === 'about:blank' || !!window.top.document.getElementById('hub-f'))); } catch (e) {}
         if (ok) return;
         try { sessionStorage.setItem('hub.next', location.pathname.replace(/^.*\//, '') + location.search + location.hash); } catch (e) {}
         location.replace('./');

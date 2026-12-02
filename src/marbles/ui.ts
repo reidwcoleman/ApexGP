@@ -1,6 +1,7 @@
 import { POOL } from './courses.ts';
 import { HATS, HAT_NAME, PALETTE, PATS, PAT_NAME, sameOutfit, type Hat, type Outfit, type Pat } from './bean.ts';
 import type { Thumbs } from './locker.ts';
+import { inviteLink } from '../core/invite';
 /** The show's screens and HUD (DOM over the canvas). */
 
 const h = (tag: string, cls = '', html = '') => {
@@ -335,7 +336,7 @@ export class UI {
     l.querySelector('[data-a=start]')?.addEventListener('click', o.onStart);
     const cp = l.querySelector('[data-a=copy]') as HTMLButtonElement | null;
     cp?.addEventListener('click', () => {
-      const url = `${location.origin}${location.pathname}?join=${o.code}`;
+      const url = inviteLink({ join: o.code });
       const done = () => (cp.textContent = 'LINK COPIED');
       navigator.clipboard?.writeText(url).then(done, () => window.prompt('Invite link', url));
     });

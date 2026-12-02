@@ -18,6 +18,7 @@ import { PIECES } from './pieces.ts';
 import { PAINTS, ACCENTS } from './car.ts';
 import { decodeTrack, encodeTrack, validate, hash, type TrackData } from './track.ts';
 import { loadProfile, saveProfile, loadMine, saveMine, fmt, dropGhost, type Profile } from './store.ts';
+import { inviteLink } from '../core/invite';
 
 type Mode = 'menu' | 'race' | 'editor';
 
@@ -308,7 +309,7 @@ class App {
 
   private share(td: TrackData) {
     const code = encodeTrack(td);
-    const url = `${location.origin}${location.pathname}?track=${encodeURIComponent(code)}`;
+    const url = inviteLink({ track: code });
     const done = () => this.toast('Link copied: send it to a friend');
     try { navigator.clipboard.writeText(url).then(done, () => { prompt('Copy this link', url); }); } catch { prompt('Copy this link', url); }
   }

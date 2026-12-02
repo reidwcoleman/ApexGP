@@ -3,6 +3,7 @@ import { botPlan, type BotMode, type LobbyState } from './net.ts';
 import { asMap, asTime, MAP_IDS, MAPS, TIME_IDS, TIMES, type MapId, type MapLook, type TimeId } from './render/looks.ts';
 import { BODIES, BOOMS, DECALS, FINISHES, packLoadout, TRAILS } from './loadout.ts';
 import type { Stats } from './sim/world.ts';
+import { inviteLink } from '../core/invite';
 
 /**
  * Every screen and the HUD, as plain DOM over the canvas. The game drives it: show/hide screens,
@@ -470,7 +471,7 @@ export class UI {
     seg('#l-time', (v) => this.onLobbyOpt({ time: asTime(v) }));
     this.$('#l-copy').addEventListener('click', () => {
       const c = this.$('#l-code').textContent ?? '';
-      const url = `${location.origin}${location.pathname}?join=${c}`;
+      const url = inviteLink({ join: c });
       void navigator.clipboard?.writeText(url).then(() => this.toast('Invite link copied'));
     });
     const chat = this.$<HTMLInputElement>('#l-chat');
