@@ -307,6 +307,9 @@ const CP_RING = 1024;
 const SUBSTEPS = 4;
 
 export class Race {
+  /** how many physics substeps go by between an AI driver's decisions (1: every one). Chromebook mode sets 4:
+   *  a decision a frame (still 60 a second) instead of 240, the AI was a twentieth of a slow processor's frame */
+  static aiEvery = 1;
   readonly track: Track;
   readonly opts: RaceOptions;
   readonly profile: RacingProfile;
@@ -843,7 +846,8 @@ export class Race {
           } else c.car.step(h, inp, this.track, inZone);
         } else if (c.ai) {
           const aiRacing = this.phase === 'racing' || this.phase === 'finished';
-          const reset = c.ai.update(h, c.car, this.track, this.profile, aiRacing, this.neighbours, c.id);
+          const every = Race.aiEvery;
+          const reset = k % every === 0 ? c.ai.update(h * every, c.car, this.track, this.profile, aiRacing, this.neighbours, c.id) : false;
           // on the grid with the lights coming on, every driver holds the revs up on the clutch (~10,000
           // rpm: the scream before the lights go out), each at their own level, the right foot never
           // quite still — not twenty cars idling

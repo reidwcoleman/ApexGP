@@ -23,6 +23,14 @@ export class CarView {
   static lodScale = 1;
   /** the on-screen distance past which a car draws as one mesh (CarModel detail 3); set per quality by Game */
   static farLevel = Infinity;
+  /** (Chromebook mode on Low, the camera outside the car) the player's own car at the next level down: from
+   *  behind it the top level's extra parts are a third of the frame's draws and nobody can see them */
+  static playerLight = false;
+  /** the on-screen distance out to which a car keeps its middle model (beyond: the lighter ones); Chromebook mode on Low draws it in closer */
+  static nearLevel = 75;
+  /** (Chromebook mode on Low) no soft shadow under a car that's drawn as one mesh: a few pixels each, a draw each */
+  static farNoShadow = false;
+  private shadowMesh: THREE.Object3D | null | undefined;
   readonly rig: CarRig;
   private readonly up = new THREE.Vector3();
   private readonly fwd = new THREE.Vector3();
@@ -100,11 +108,13 @@ export class CarView {
 
     // (distance as it looks on screen: a long lens brings a far car close, a wide one pushes it away)
     const d = camPos.distanceTo(this.pos) * CarView.lodScale;
-    const want: 0 | 1 | 2 | 3 = isPlayer || d < 13 ? 0 : d < 75 ? 1 : d < CarView.farLevel ? 2 : 3;
+    const want: 0 | 1 | 2 | 3 = isPlayer ? (CarView.playerLight ? 1 : 0) : d < 13 ? 0 : d < CarView.nearLevel ? 1 : d < CarView.farLevel ? 2 : 3;
     if (want !== this.detail) {
       this.detail = want;
       rig.setDetail(want);
     }
+    if (this.shadowMesh === undefined) this.shadowMesh = rig.root.getObjectByName('contact-shadow') ?? null;
+    if (this.shadowMesh) this.shadowMesh.visible = !(CarView.farNoShadow && want === 3);
     rig.update(dt);
   }
 

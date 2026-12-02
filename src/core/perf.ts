@@ -56,4 +56,18 @@ if (!Object.getOwnPropertyDescriptor(objProto, 'customDepthMaterial')) {
   });
 }
 
+/**
+ * Pools of instanced meshes (people, props, flags) sit in the scene with nothing in them most of the time,
+ * and many can't be frustum culled (their copies move, so their bounds go stale): each was still a whole
+ * draw a frame (program, uniforms, the call itself), in every pass: Apex GP drew ~60 empty ones a frame.
+ * An instanced mesh with no copies is skipped. Called once on each game's renderer.
+ */
+export function skipEmptyInstances(r: THREE.WebGLRenderer): void {
+  const draw = r.renderBufferDirect;
+  r.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
+    if ((object as THREE.InstancedMesh).isInstancedMesh && (object as THREE.InstancedMesh).count === 0) return;
+    return draw.call(this, camera, scene, geometry, material, object, group);
+  };
+}
+
 export {};

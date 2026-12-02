@@ -80,6 +80,7 @@ import type { HubTab } from '../ui/Menu.ts';
 import { ScreenFeed, type FeedSource } from './ScreenFeed.ts';
 import { Online, AI_LEVELS } from '../online/Online.ts';
 import type { RaceConfig } from '../online/net.ts';
+import { chromebook } from '../core/chromebook.ts';
 
 /** objects that cast shadows into the garage key light (see buildGarageLights) */
 const GARAGE_SHADOW_LAYER = 3;
@@ -3382,9 +3383,15 @@ export class Game {
     const lodQ = this.gfx.qualityLevel === 'low' ? 2.2 : this.gfx.qualityLevel === 'medium' ? 1.4 : 1;
     CarView.lodScale = (lodQ * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.tan(THREE.MathUtils.degToRad(25));
     // (and past this, Low / Medium draw a car as one mesh in flat colours: a car a few dozen pixels across)
-    CarView.farLevel = this.gfx.qualityLevel === 'low' ? 150 : this.gfx.qualityLevel === 'medium' ? 190 : Infinity;
+    // (Chromebook mode on Low: a car is one mesh unless it's right beside you; the full models were half the draws)
+    CarView.farLevel = this.gfx.qualityLevel === 'low' ? (chromebook() ? 40 : 150) : this.gfx.qualityLevel === 'medium' ? 190 : Infinity;
     this.camPos.copy(this.camera.position);
     const onboardEye = INSIDE_CAR[this.cams.view] === true;
+    const cbLow = chromebook() && this.gfx.qualityLevel === 'low';
+    Race.aiEvery = chromebook() ? 4 : 1;
+    CarView.playerLight = cbLow && !onboardEye;
+    CarView.farNoShadow = cbLow;
+    CarView.nearLevel = cbLow ? 30 : 75;
     const visor = this.cams.view === 'helmet' && (this.state === 'race' || this.state === 'intro' || this.state === 'paused');
     if (visor !== this.visorOn) {
       this.visorOn = visor;

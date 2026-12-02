@@ -56,6 +56,9 @@ for (const g of list) {
   await p.goto(`http://localhost:${PORT}/${PAGES[g]}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
   // load at full speed, then slow the processor for the measurement
   await p.waitForTimeout(WAIT);
+  // (a game that says when it's ready: measured only once it is, and a few seconds into play)
+  await p.waitForFunction(() => window.__ready !== false, null, { timeout: 180000 }).catch(() => {});
+  await p.waitForTimeout(5000);
   if (GO[g]) {
     await p.evaluate(GO[g]);
     await p.waitForTimeout(15000);
@@ -99,6 +102,16 @@ for (const g of list) {
   const top = [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, TOP);
   console.log(`\n=== ${g} (${CB ? 'chromebook' : 'normal'}, cpu x${RATE}): ${m.fps} fps, ${m.draws} draws/frame, canvas ${m.px} ${m.url}${errs.length ? ', errors: ' + errs.slice(0, 2).join(' | ') : ''}`);
   for (const [k, c] of top) console.log(`  ${((c / total) * 100).toFixed(1).padStart(5)}%  ${k}`);
+  // (--files 1: the same time by source file, the systems at a glance)
+  if (opt('files', '0') === '1') {
+    const byFile = new Map();
+    for (const id of profile.samples) {
+      const u = byId.get(id).callFrame.url.replace(/^.*\//, '').replace(/\?.*$/, '') || '(native)';
+      byFile.set(u, (byFile.get(u) || 0) + 1);
+    }
+    console.log('  by file:');
+    for (const [k, c] of [...byFile.entries()].sort((a, b) => b[1] - a[1]).slice(0, 18)) console.log(`    ${((c / total) * 100).toFixed(1).padStart(5)}%  ${k}`);
+  }
   if (CALLERS) {
     const parent = new Map();
     for (const nd of profile.nodes) for (const c of nd.children || []) parent.set(c, nd.id);

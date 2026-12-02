@@ -24,6 +24,7 @@ import { AutoExposure } from './autoExposure';
 import { OnboardEffect } from './onboard';
 import { HAZE_CARS, HeatHazeEffect } from './heatHaze';
 import { TAAPass, TAA_JITTER } from './taa';
+import { skipEmptyInstances } from './perf.ts';
 
 export { MOTION_CARS };
 
@@ -1146,6 +1147,7 @@ export class Renderer {
       logarithmicDepthBuffer: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    skipEmptyInstances(this.renderer);
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -1554,7 +1556,10 @@ export class Renderer {
     this.taa.enabled = sharpenOn;
     this.taa.reset();
     this.smaaPass.enabled = !sharpenOn;
-    this.renderer.shadowMap.enabled = true;
+    // (Chromebook mode on Low: no sun shadow map. It was a third of the draws (every trackside prop, the pit
+    // buildings and the cars drawn again into it) and every lit pixel's filtering; the cars keep their soft
+    // contact shadow underneath)
+    this.renderer.shadowMap.enabled = !(chromebook() && q === 'low');
     this.shafts.active = q !== 'low';
     if ((q === 'low') !== this.printIsLean) {
       this.printIsLean = q === 'low';
