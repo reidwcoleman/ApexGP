@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { chromebook } from '../../core/chromebook';
 import type { Car } from '../sim/car.ts';
 import { unpackLoadout } from '../loadout.ts';
 import { carModel } from './carmodel.ts';
@@ -474,7 +475,9 @@ export class CarView {
       this.group.add(this.mach);
     }
     // an antenna off the rear deck, leaning back, with a little team-coloured topper
-    {
+    // (Chromebook mode leaves it off, and each wheel is its tyre and rim only: 14 draws a car fewer)
+    const lean = chromebook();
+    if (!lean) {
       const d = new THREE.Vector3(-Math.sin(0.3), 0, Math.cos(0.3));
       const base = new THREE.Vector3(...R.antenna);
       const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.45, 30, 6), dark);
@@ -500,12 +503,16 @@ export class CarView {
       rm.scale.set(wr, w * side, wr);
       const lip = new THREE.Mesh(g.rimLip, chrome);
       lip.scale.set(wr, w * side, wr);
-      spin.add(t, rm, lip);
-      const dc = new THREE.Mesh(g.disc, discM);
-      dc.scale.set(wr, w * side, wr);
-      const cp = new THREE.Mesh(g.caliper, caliperM);
-      cp.scale.set(wr, w * side, wr);
-      pivot.add(spin, dc, cp);
+      spin.add(t, rm);
+      pivot.add(spin);
+      if (!lean) {
+        spin.add(lip);
+        const dc = new THREE.Mesh(g.disc, discM);
+        dc.scale.set(wr, w * side, wr);
+        const cp = new THREE.Mesh(g.caliper, caliperM);
+        cp.scale.set(wr, w * side, wr);
+        pivot.add(dc, cp);
+      }
       this.group.add(pivot);
       this.wheels.push({ pivot, spin, r: wr, front: wx > 0, z0 });
     }

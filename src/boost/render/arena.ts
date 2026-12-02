@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeStatic } from '../../core/mergeStatic';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { ARENA, CORNER_R, GOAL_BACK_R, GOAL_EDGE_R, GOAL_POST_R, goalSurfaces, GOAL_TOP_R, octCore, PADS, type TriMesh } from '../sim/arena.ts';
@@ -798,32 +799,26 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
   return g;
 }
 
-interface PadMesh {
-  /** the energy disc, rim lights and orb / puck: dimmed, refilled and hidden by the update */
-  disc: THREE.ShaderMaterial;
-  rim: THREE.MeshBasicMaterial;
-  orb: THREE.Group | null;
-  puck: THREE.Mesh | null;
-  big: boolean;
-}
-
 const PAD_HOT = new THREE.Color(1.0, 0.6, 0.14);
 
 /** the energy in a pad's recess: rings running outward over a radial grille, filling back up
  * round the dial while the pad recharges (uK 0…1), bright when live */
+/** every pad's energy disc in one instanced draw: its refill dial (k), whether it's live (l) and its own phase (p) per instance */
 function padDiscMat(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { uT: { value: 0 }, uK: { value: 1 }, uLive: { value: 1 }, uC: { value: PAD_HOT } },
-    vertexShader: `varying vec2 vU; void main(){ vU = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform float uT, uK, uLive; uniform vec3 uC; varying vec2 vU;
+    uniforms: { uT: { value: 0 }, uC: { value: PAD_HOT } },
+    vertexShader: `attribute vec3 iState; varying vec2 vU; varying vec3 vS;
+      void main(){ vU = position.xy; vS = iState; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform float uT; uniform vec3 uC; varying vec2 vU; varying vec3 vS;
       void main(){
+        float uK = vS.x, uLive = vS.y, t = uT + vS.z;
         float r = length(vU);
         float a = atan(vU.y, vU.x) / 6.2831853 + 0.5;
         // rings running outward, a radial grille, a hot core
-        float rings = 0.5 + 0.5 * sin(r * 18.0 - uT * 7.0);
+        float rings = 0.5 + 0.5 * sin(r * 18.0 - t * 7.0);
         float grille = smoothstep(0.08, 0.0, abs(fract(a * 24.0) - 0.5) - 0.38);
         float core = exp(-r * r * 6.0);
         // recharging: the dial fills clockwise, dim
@@ -837,9 +832,14 @@ function padDiscMat(): THREE.ShaderMaterial {
   });
 }
 
-function pads(): { group: THREE.Group; items: PadMesh[]; sparks: THREE.Points; sparkLive: THREE.BufferAttribute } {
+/**
+ * The boost pads, every part instanced (2026-12-02, perf): the bases (big, small), the energy discs, the
+ * rim lights (big, small), the orbs' cores and shells and the pucks, eight draws for all 34 pads where
+ * there were ~4 meshes each. A pad's state (refill, live, brightness) is per instance; a taken orb or
+ * puck is scaled to nothing. `update` runs every frame from the arena.
+ */
+function pads(): { group: THREE.Group; sparks: THREE.Points; sparkLive: THREE.BufferAttribute; update: (t: number, padT: ArrayLike<number>) => void } {
   const group = new THREE.Group();
-  const items: PadMesh[] = [];
   // the bases: a bevelled metal plinth with a recess for the energy disc
   const plinth = (R: number, h: number, rr: number) => {
     const pts = [
@@ -895,39 +895,74 @@ function pads(): { group: THREE.Group; items: PadMesh[]; sparks: THREE.Points; s
   // the small pads' puck: a short glowing cylinder hovering over the disc
   const puckG = new THREE.CylinderGeometry(30, 34, 9, 32).rotateX(Math.PI / 2);
   const puckM = new THREE.MeshStandardMaterial({ color: 0xffb040, emissive: PAD_HOT, emissiveIntensity: 2.6, roughness: 0.25, metalness: 0.2 });
-  for (const p of PADS) {
-    const base = new THREE.Mesh(p.big ? baseBig : baseSmall, baseM);
-    base.position.set(p.x, p.y, 0);
-    base.receiveShadow = true;
-    group.add(base);
-    const disc = padDiscMat();
-    const dm = new THREE.Mesh(discG, disc);
-    dm.scale.setScalar(p.big ? 118 : 66);
-    dm.position.set(p.x, p.y, p.big ? 9.6 : 4.6);
-    dm.renderOrder = 3;
-    group.add(dm);
-    const rim = new THREE.MeshBasicMaterial({ color: PAD_HOT.clone().multiplyScalar(3) });
-    const rm = new THREE.Mesh(p.big ? rimBig : rimSmall, rim);
-    rm.position.set(p.x, p.y, 0);
-    group.add(rm);
-    let orb: THREE.Group | null = null;
-    let puck: THREE.Mesh | null = null;
-    if (p.big) {
-      orb = new THREE.Group();
-      orb.add(new THREE.Mesh(coreG, coreM));
-      const sh = new THREE.Mesh(shellG, shellM);
-      sh.renderOrder = 8;
-      orb.add(sh);
-      orb.position.set(p.x, p.y, 120);
-      group.add(orb);
-    } else {
-      puck = new THREE.Mesh(puckG, puckM);
-      puck.position.set(p.x, p.y, 24);
-      puck.castShadow = false;
-      group.add(puck);
-    }
-    items.push({ disc, rim, orb, puck, big: p.big });
+  const bigs = PADS.filter((p) => p.big), smalls = PADS.filter((p) => !p.big);
+  const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3();
+  const Z = new THREE.Vector3(0, 0, 1);
+  const place = (im: THREE.InstancedMesh, i: number, x: number, y: number, z: number, scale = 1, rz = 0) =>
+    im.setMatrixAt(i, m4.compose(v3.set(x, y, z), q4.setFromAxisAngle(Z, rz), s3.setScalar(scale)));
+  const inst = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => {
+    const im = new THREE.InstancedMesh(g, m, n);
+    group.add(im);
+    return im;
+  };
+  // the bases
+  const baseB = inst(baseBig, baseM, bigs.length), baseS = inst(baseSmall, baseM, smalls.length);
+  baseB.receiveShadow = baseS.receiveShadow = true;
+  bigs.forEach((p, i) => place(baseB, i, p.x, p.y, 0));
+  smalls.forEach((p, i) => place(baseS, i, p.x, p.y, 0));
+  // the discs, all in one
+  const dg = discG.clone();
+  const state = new THREE.InstancedBufferAttribute(new Float32Array(PADS.length * 3), 3);
+  state.setUsage(THREE.DynamicDrawUsage);
+  dg.setAttribute('iState', state);
+  const discM = padDiscMat();
+  const discs = inst(dg, discM, PADS.length);
+  discs.renderOrder = 3;
+  PADS.forEach((p, k) => place(discs, k, p.x, p.y, p.big ? 9.6 : 4.6, p.big ? 118 : 66));
+  // the rim lights: a colour per instance carries each pad's brightness
+  const rimM = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const rimB = inst(rimBig, rimM, bigs.length), rimS = inst(rimSmall, rimM, smalls.length);
+  bigs.forEach((p, i) => place(rimB, i, p.x, p.y, 0));
+  smalls.forEach((p, i) => place(rimS, i, p.x, p.y, 0));
+  // the orbs (big pads) and the pucks (small)
+  const shellI = shellM.clone();
+  shellI.vertexShader = shellM.vertexShader.replace('vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal);', 'vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * mat3(instanceMatrix) * normal);');
+  shellI.uniforms = shellM.uniforms;
+  const cores = inst(coreG, coreM, bigs.length), shells = inst(shellG, shellI, bigs.length);
+  shells.renderOrder = 8;
+  const pucks = inst(puckG, puckM, smalls.length);
+  pucks.castShadow = false;
+  for (const im of [discs, cores, shells, pucks]) {
+    im.frustumCulled = false;
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   }
+  const col = new THREE.Color();
+  const update = (t: number, padT: ArrayLike<number>) => {
+    let bi = 0, si = 0;
+    for (let k = 0; k < PADS.length; k++) {
+      const p = PADS[k];
+      const live = padT[k] <= 0;
+      // (a big pad takes 10 s to come back, a small one 4)
+      const k01 = live ? 1 : 1 - Math.min(1, padT[k] / (p.big ? 10 : 4));
+      state.setXYZ(k, k01, live ? 1 : 0, k * 0.37);
+      col.copy(PAD_HOT).multiplyScalar(live ? 2.6 + 0.6 * Math.sin(t * 4 + k) : 0.35);
+      if (p.big) {
+        rimB.setColorAt(bi, col);
+        const z = 120 + Math.sin(t * 2.2 + k) * 10;
+        place(cores, bi, p.x, p.y, z, live ? 1 : 0, t * 0.8);
+        place(shells, bi, p.x, p.y, z, live ? 1 : 0, t * 0.8);
+        bi++;
+      } else {
+        rimS.setColorAt(si, col);
+        place(pucks, si, p.x, p.y, 24 + Math.sin(t * 3 + k) * 3, live ? 1 : 0, t * 1.5);
+        si++;
+      }
+    }
+    state.needsUpdate = true;
+    for (const im of [rimB, rimS]) if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    for (const im of [cores, shells, pucks]) im.instanceMatrix.needsUpdate = true;
+  };
+  update(0, new Array(PADS.length).fill(0));
   // sparks rising off every live pad (one draw: each spark knows its pad and phase)
   const N = 22;
   const pos: number[] = [];
@@ -966,8 +1001,8 @@ function pads(): { group: THREE.Group; items: PadMesh[]; sparks: THREE.Points; s
   sparks.frustumCulled = false;
   sparks.renderOrder = 9;
   group.add(sparks);
-  group.userData.anim = [shellM, sm];
-  return { group, items, sparks, sparkLive };
+  group.userData.anim = [shellM, sm, discM];
+  return { group, sparks, sparkLive, update };
 }
 
 /** stands rising behind the glass: rows of fans drawn in a shader, with a bounce on goals */
@@ -1290,10 +1325,10 @@ function lights(): THREE.Group {
     }
   }
   g.add(lamps, housings);
-  const beams = g.children.filter((c) => (c as THREE.Mesh).material === beamM);
   g.userData.theme = (t: TimeLook) => {
     lampM.color.setScalar(t.floods ? 9 - 5 * t.day : 1.6).b *= 1.05;
-    for (const b of beams) b.visible = t.floods;
+    // (the beams are one merged mesh by now: mergeStatic below)
+    for (const b of g.children) if ((b as THREE.Mesh).material === beamM) b.visible = t.floods;
   };
   // the roof ring and its trusses
   const ringPts: number[] = [];
@@ -1311,6 +1346,8 @@ function lights(): THREE.Group {
       g.add(t);
     }
   }
+  // (every beam one draw, every truss bar one draw: ~70 draws -> 2)
+  mergeStatic(g);
   return g;
 }
 
@@ -1855,26 +1892,7 @@ export function buildArena(): ArenaView {
       for (const m of pd.group.userData.anim as THREE.ShaderMaterial[]) m.uniforms.uT.value = t;
       const sl = pd.sparkLive.array as Float32Array;
       const seeds = (pd.sparks.geometry.attributes.seed as THREE.BufferAttribute).array as Float32Array;
-      for (let k = 0; k < pd.items.length; k++) {
-        const it = pd.items[k];
-        const live = padT[k] <= 0;
-        // (a big pad takes 10 s to come back, a small one 4)
-        const k01 = live ? 1 : 1 - Math.min(1, padT[k] / (it.big ? 10 : 4));
-        it.disc.uniforms.uT.value = t + k * 0.37;
-        it.disc.uniforms.uLive.value = live ? 1 : 0;
-        it.disc.uniforms.uK.value = k01;
-        it.rim.color.copy(PAD_HOT).multiplyScalar(live ? 2.6 + 0.6 * Math.sin(t * 4 + k) : 0.35);
-        if (it.orb) {
-          it.orb.visible = live;
-          it.orb.position.z = 120 + Math.sin(t * 2.2 + k) * 10;
-          it.orb.rotation.z = t * 0.8;
-        }
-        if (it.puck) {
-          it.puck.visible = live;
-          it.puck.position.z = 24 + Math.sin(t * 3 + k) * 3;
-          it.puck.rotation.z = t * 1.5;
-        }
-      }
+      pd.update(t, padT);
       for (let i = 0; i < sl.length; i++) sl[i] = padT[seeds[i * 3 + 2]] <= 0 ? 1 : 0;
       pd.sparkLive.needsUpdate = true;
     },
