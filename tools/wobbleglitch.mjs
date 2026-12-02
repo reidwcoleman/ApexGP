@@ -45,7 +45,9 @@ async function one(round) {
     const g = window.__marbles;
     g.paused = true;
     const c = g.course;
-    const bad = { nan: 0, fast: 0, below: 0, cam: 0, stuck: 0 };
+    const bad = { nan: 0, fast: 0, below: 0, cam: 0, stuck: 0, botStuck: 0 };
+    // (every bean in a race: its progress along the course, and how long since it last went up)
+    const prog = new Map();
     const where = [];
     const note = (k, s) => { bad[k]++; if (where.length < 6) where.push(s); };
     let t = 0, still = 0, maxStill = 0;
@@ -66,6 +68,15 @@ async function one(round) {
         if (sp > (c.kart ? 90 : 61)) note('fast', `t${t.toFixed(1)} ${r.c.name} at ${sp.toFixed(0)} m/s`);
         if (!m.puppet && m.pos.y < c.killY - 60) note('below', `t${t.toFixed(1)} ${r.c.name} at y ${m.pos.y.toFixed(0)} and still in`);
       }
+      // (any bean in a race, bots too: its progress along the course hasn't moved on in 30 s with the round going)
+      if (c.path && !c.plate && !c.kart && !c.lava)
+        for (const r of g.racers) {
+          if (r.out || r.fin || r.fell) { prog.delete(r); continue; }
+          const q = prog.get(r) ?? { s: r.s, t, flagged: false };
+          if (r.s > q.s + 1) { q.s = r.s; q.t = t; q.flagged = false; }
+          else if (t - q.t > 30 && !q.flagged) { q.flagged = true; note('botStuck', `t${t.toFixed(0)} ${r.c.player ? 'you' : r.c.name} no further than ${r.s.toFixed(0)} m for 30 s at ${[r.m.pos.x, r.m.pos.y, r.m.pos.z].map((v) => v.toFixed(1)).join(',')}`); }
+          prog.set(r, q);
+        }
       // (your bean in a race: never stood in one spot for 20 s with the round going)
       const p = g.player();
       if (p && !p.out && !p.fin && c.path && !c.plate && !c.kart) {
