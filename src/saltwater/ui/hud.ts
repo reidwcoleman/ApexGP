@@ -9,7 +9,7 @@ import type { CityMap } from '../world/map';
 export interface Blip {
   x: number;
   z: number;
-  kind: 'mission' | 'police' | 'target' | 'car' | 'dest' | 'shop' | 'race';
+  kind: 'mission' | 'police' | 'target' | 'car' | 'dest' | 'shop' | 'race' | 'boat' | 'way';
   label?: string;
 }
 
@@ -68,7 +68,8 @@ export class Hud {
   readonly root: HTMLElement;
   private radar: HTMLCanvasElement;
   private rctx: CanvasRenderingContext2D;
-  private roadsImg: HTMLCanvasElement;
+  readonly roadsImg: HTMLCanvasElement;
+  readonly mapScale = 0.5;
   private scale = 0.5; // px per metre in the road image
   private els: Record<string, HTMLElement> = {};
   private dlgT = 0;
@@ -76,6 +77,9 @@ export class Hud {
   private areaT = 0;
   private lastArea = '';
   private bannerT = 0;
+  /** 0..1: pull the radar out (driving fast) */
+  zoomOut = 0;
+  private zoomNow = 1.6;
 
   constructor(private map: CityMap) {
     const style = document.createElement('style');
@@ -113,7 +117,7 @@ export class Hud {
     g.fillRect(0, 0, c.width, c.height);
     const X = (x: number) => (x - b.x0) * s, Z = (z: number) => (z - b.z0) * s;
     for (const r of this.map.rects) {
-      g.fillStyle = r.kind === 'sand' ? '#e9d8a6' : r.kind === 'park' ? '#7fb069' : r.kind === 'swamp' ? '#5d7a4a' : r.kind === 'dock' ? '#9b7e5b' : '#c9c2b2';
+      g.fillStyle = r.kind === 'sand' ? '#e9d8a6' : r.kind === 'park' || r.kind === 'green' ? '#7fb069' : r.kind === 'swamp' ? '#5d7a4a' : r.kind === 'dock' ? '#9b7e5b' : r.kind === 'pond' ? '#2b6f7a' : r.kind === 'apron' ? '#a9aaa6' : '#c9c2b2';
       g.fillRect(X(r.x0), Z(r.z0), (r.x1 - r.x0) * s, (r.z1 - r.z0) * s);
     }
     for (const l of this.map.lots) {
@@ -216,7 +220,7 @@ export class Hud {
     this.els.help.innerHTML = html;
   }
 
-  update(dt: number, px: number, pz: number, camYaw: number, heading: number, blips: Blip[], waypoint: { x: number; z: number } | null) {
+  update(dt: number, px: number, pz: number, camYaw: number, heading: number, blips: Blip[], waypoint: { x: number; z: number } | null, route: { x: number; z: number }[] | null = null) {
     if (this.dlgT > 0 && (this.dlgT -= dt) <= 0) this.els.dlg.classList.remove('on');
     if (this.toastT > 0 && (this.toastT -= dt) <= 0) this.els.toast.classList.remove('on');
     if (this.areaT > 0 && (this.areaT -= dt) <= 0) this.els.area.classList.remove('on');
@@ -224,7 +228,9 @@ export class Hud {
     // radar: north-up rotated by the camera
     const g = this.rctx;
     const W = this.radar.width, R = W / 2;
-    const zoom = 1.6; // canvas px per metre on the radar (radar shows ~140 m radius)
+    // canvas px per metre on the radar (~140 m radius on foot, zooming out with speed)
+    this.zoomNow += (1.6 - 0.75 * this.zoomOut - this.zoomNow) * Math.min(1, dt * 2);
+    const zoom = this.zoomNow;
     const b = this.map.bounds;
     g.save();
     g.clearRect(0, 0, W, W);
@@ -243,8 +249,19 @@ export class Hud {
     g.translate(R, R);
     g.rotate(camYaw);
     const toR = (x: number, z: number) => [(x - px) * zoom, (z - pz) * zoom] as const;
-    // waypoint route line
-    if (waypoint) {
+    // the GPS route along the roads (or a straight line to the waypoint)
+    if (route && route.length > 1) {
+      g.strokeStyle = 'rgba(190,120,255,.95)';
+      g.lineWidth = 7;
+      g.lineJoin = 'round';
+      g.beginPath();
+      g.moveTo(0, 0);
+      for (const p of route) {
+        const [x, z] = toR(p.x, p.z);
+        g.lineTo(x, z);
+      }
+      g.stroke();
+    } else if (waypoint) {
       const [wx, wz] = toR(waypoint.x, waypoint.z);
       g.strokeStyle = 'rgba(255,209,102,.9)';
       g.lineWidth = 5;
@@ -267,7 +284,7 @@ export class Hud {
       g.save();
       g.translate(x, z);
       g.rotate(-camYaw);
-      const col = bl.kind === 'police' ? '#ff4d4d' : bl.kind === 'mission' ? '#ff8fa3' : bl.kind === 'race' ? '#7cf' : bl.kind === 'dest' || bl.kind === 'target' ? '#ffd166' : bl.kind === 'shop' ? '#9dffb0' : '#fff';
+      const col = bl.kind === 'police' ? '#ff4d4d' : bl.kind === 'mission' ? '#ff8fa3' : bl.kind === 'race' ? '#7cf' : bl.kind === 'dest' || bl.kind === 'target' ? '#ffd166' : bl.kind === 'shop' ? '#9dffb0' : bl.kind === 'boat' ? '#5ee0ff' : bl.kind === 'way' ? '#c78bff' : '#fff';
       g.fillStyle = col;
       g.strokeStyle = '#111';
       g.lineWidth = 3;

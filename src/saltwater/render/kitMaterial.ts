@@ -291,6 +291,18 @@ if (abs(kLayer - 20.0) < 0.5) {
   float dune = kFbm(sp * 0.012 + 4.0);
   diffuseColor.rgb *= (0.9 + rip * 0.1) * (0.82 + dune * 0.3);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 1.02, 0.94), smoothstep(0.4, 0.8, kFbm(sp * 0.03 + 9.0)));
+  // the swash: sand the waves reach is dark and wet, with a ragged tide line of debris
+  float wetY = vKWorld.y + (kFbm(sp * 0.08 + 3.0) - 0.5) * 0.12;
+  float kWetSand = smoothstep(-0.42, -0.7, wetY);
+  diffuseColor.rgb *= mix(1.0, 0.58, kWetSand);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.66, 0.58), smoothstep(0.02, 0.0, abs(wetY + 0.38)) * 0.6);
+}
+if (abs(kLayer - 19.0) < 0.5 && kGround) {
+  // lawn and sawgrass: off in the distance the averaged scan reads straw-yellow, real grass
+  // keeps its green; darker clumps break it up
+  float kFar = smoothstep(14.0, 90.0, length(vKWorld - cameraPosition));
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.7, 0.96, 0.58), kFar * 0.9);
+  diffuseColor.rgb *= 0.82 + kFbm(vKWorld.xz * 0.11 + 5.0) * 0.32;
 }
 if (abs(kLayer - 16.0) < 0.5) {
   // asphalt: oil drips, tar-sealed patches, a lighter sun-bleached surface between them
@@ -304,6 +316,7 @@ if (abs(kLayer - 16.0) < 0.5) {
         '#include <roughnessmap_fragment>',
         `float roughnessFactor = clamp(kN.b * vKCol.a, 0.02, 1.0);
 if (kGlass) roughnessFactor = 0.035;
+if (abs(kLayer - 20.0) < 0.5) roughnessFactor = mix(roughnessFactor, 0.18, smoothstep(-0.45, -0.75, vKWorld.y));
 // specular anti-aliasing: thin metal trim far away is sub-pixel, so widen its highlight
 // instead of letting it sparkle
 if (!kGlass && vKMat.y > 128.0) roughnessFactor = max(roughnessFactor, smoothstep(30.0, 220.0, length(vKWorld - cameraPosition)) * 0.65);
@@ -384,6 +397,9 @@ if (kLeaf) {
   // keep downtown towers mirror-like high up
   seesSky = max(seesSky, smoothstep(30.0, 60.0, vKWorld.y));
   vec3 spec = reflectedLight.indirectSpecular;
+  // coated glass tints what it mirrors: blue, bronze, green towers read apart
+  vec3 kGT = kTint / max(max(kTint.r, kTint.g), max(kTint.b, 1e-4));
+  outgoingLight += spec * (mix(vec3(1.0), kGT, 0.6) - 1.0);
   outgoingLight -= spec * (1.0 - seesSky) * 0.82;
   // a dim, warm-grey street reflection in its place
   outgoingLight += (1.0 - seesSky) * (1.0 - uNight * 0.85) * vec3(0.05, 0.048, 0.045) * (0.4 + fres);

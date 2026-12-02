@@ -46,7 +46,19 @@ export interface Rect {
   z0: number;
   x1: number;
   z1: number;
-  kind: 'land' | 'sand' | 'park' | 'plaza' | 'lot' | 'swamp' | 'dock';
+  kind: 'land' | 'sand' | 'park' | 'plaza' | 'lot' | 'swamp' | 'dock' | 'pond' | 'green' | 'apron';
+  /** sand: flat to `from`, then sloping into the sea along axis in direction dir */
+  slope?: { axis: 'x' | 'z'; from: number; dir: 1 | -1 };
+}
+
+/** a stunt ramp: rises along its yaw (0 = +z) from 0 to h over len */
+export interface Ramp {
+  x: number;
+  z: number;
+  rot: number;
+  len: number;
+  w: number;
+  h: number;
 }
 
 export interface Lot {
@@ -68,6 +80,8 @@ export interface PropPlacement {
   z: number;
   rot: number;
   scale?: number;
+  /** lift off the ground (stacked containers) */
+  y?: number;
 }
 
 export interface Node {
@@ -105,7 +119,13 @@ export interface CityMap {
   bounds: { x0: number; z0: number; x1: number; z1: number };
   /** the beach's sea edge */
   shoreX: number;
+  /** stunt ramps */
+  ramps: Ramp[];
   isLand(x: number, z: number): boolean;
+  /** terrain height without ramps: 0 on land, the sand slopes into the sea, -6 in the water */
+  heightAt(x: number, z: number): number;
+  /** would a boat's hull ground here (land, docks, shallow sand; bridges pass overhead) */
+  aground(x: number, z: number): boolean;
   /** edges whose midpoint is within r of (x, z) */
   edgesNear(x: number, z: number, r: number): Edge[];
   /** the nearest junction */
@@ -130,6 +150,13 @@ export function rng(seed: number) {
 const ISLAND = { x0: 360, x1: 640, z0: -600, z1: 600 };
 const BEACH = { x0: 640, x1: 735 };
 const MAIN = { x0: -720, x1: 150, z0: -820, z1: 640 };
+// the bigger county: port yards + the airport to the north, Kingfisher Grove to the south,
+// the Glades to the west, and Coquina Key down the Overseas Bridge
+const NORTH = { x0: -720, x1: 150, z0: -1740, z1: -820 };
+const SOUTH = { x0: -720, x1: 150, z0: 640, z1: 1520 };
+const GLADES = { x0: -1760, x1: -720, z0: -760, z1: 900 };
+const KEY = { x0: 380, x1: 800, z0: 1580, z1: 1900 };
+export const REGIONS = { ISLAND, MAIN, NORTH, SOUTH, GLADES, KEY };
 
 // real Deco-district paint: light, chalky, sun-faded pastels (and plenty of off-white)
 const PASTELS: [number, number, number][] = [
@@ -139,22 +166,32 @@ const WHITES: [number, number, number][] = [[1, 1, 0.97], [0.97, 0.95, 0.9], [0.
 
 /** building footprints (Blender W x D, front at -Y) for placement; must match the kit */
 export const FOOT: Record<string, [number, number]> = {
-  deco_a: [25, 19.5], deco_b: [21, 17.5], deco_c: [19, 18.5], med_a: [24, 16], mimo_a: [29.5, 15], tower_a: [33, 33], tower_b: [37, 27], tower_c: [29, 29],
+  deco_a: [25, 19.5], deco_b: [21, 17.5], deco_c: [19, 18.5], med_a: [24, 16], mimo_a: [29.5, 15], tower_a: [33, 33], tower_b: [37, 27], tower_c: [29, 29], tower_d: [33, 33], tower_e: [29, 29], tower_f: [37, 27], terminal_a: [168, 90], ctower_a: [26, 16],
   condo_a: [31, 20], shops_a: [31, 15], shops_b: [25, 15], gas_a: [26, 30], house_a: [14, 18.5], house_b: [13, 17.5], motel_a: [46, 18], ware_a: [37, 30], garage_a: [41, 36],
 };
 
-const ZONE_TYPES: Record<string, { types: string[]; tints: [number, number, number][]; setback: number }> = {
+const ZONE_TYPES: Record<string, { types: string[]; tints: [number, number, number][]; setback: number; sparse?: number }> = {
   deco: { types: ['deco_a', 'deco_b', 'deco_c', 'deco_a', 'med_a', 'deco_b'], tints: PASTELS, setback: 1.0 },
   island: { types: ['mimo_a', 'med_a', 'shops_b', 'shops_a', 'deco_b', 'mimo_a', 'house_a', 'house_b'], tints: PASTELS, setback: 1.5 },
   downtown: { types: ['tower_a', 'tower_b', 'tower_c', 'condo_a', 'garage_a', 'tower_b', 'tower_a'], tints: WHITES, setback: 2.0 },
   calle: { types: ['shops_a', 'shops_b', 'motel_a', 'gas_a', 'shops_a', 'mimo_a', 'house_a', 'house_b'], tints: PASTELS, setback: 1.5 },
   suburb: { types: ['house_a', 'house_b', 'house_a', 'house_b', 'shops_b', 'gas_a'], tints: PASTELS, setback: 3.0 },
   port: { types: ['ware_a', 'ware_a', 'garage_a', 'ware_a'], tints: WHITES, setback: 4.0 },
+  grove: { types: ['house_a', 'house_b', 'med_a', 'shops_b', 'house_a', 'mimo_a', 'deco_c', 'house_b', 'shops_a'], tints: PASTELS, setback: 2.5 },
+  estate: { types: ['house_a', 'house_b', 'house_a', 'house_b', 'med_a', 'house_a'], tints: PASTELS, setback: 4.5 },
+  glades: { types: ['house_b', 'gas_a', 'house_a', 'motel_a', 'shops_b'], tints: PASTELS, setback: 6, sparse: 0.8 },
+  key: { types: ['deco_a', 'deco_b', 'med_a', 'mimo_a', 'shops_b', 'deco_c', 'house_a', 'house_b'], tints: PASTELS, setback: 1.5 },
+  airport: { types: ['ware_a', 'garage_a'], tints: WHITES, setback: 6, sparse: 0.5 },
 };
 
 function zoneAt(x: number, z: number): string {
   if (x > ISLAND.x0 && x < ISLAND.x1 + 100 && z > ISLAND.z0 && z < ISLAND.z1) return x > 545 ? 'deco' : 'island';
+  if (x > KEY.x0 - 30 && x < KEY.x1 + 60 && z > KEY.z0 - 30 && z < KEY.z1 + 90) return 'key';
+  if (x > MAIN.x1 + 20) return Math.abs(x - 500) < 30 && z > ISLAND.z1 ? 'overseas' : 'bay';
+  if (x < MAIN.x0) return 'glades';
+  if (z < -1110) return 'airport';
   if (z < -620) return 'port';
+  if (z > 650) return x > -300 ? 'grove' : 'estate';
   if (x > -300 && z < -60) return 'downtown';
   if (x > -300) return 'calle';
   if (x > -600) return 'suburb';
@@ -191,6 +228,33 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     const big = z === -336 || z === 336 || z === 0;
     add(x0, z, 140, z, big ? 2 : 1, z === 0 ? 'Avenida Sol' : `${Math.abs(Math.round(z / 112))}${z < 0 ? ' North' : ' South'} Street`, { median: big ? 3 : 0 });
   }
+  const nOld = roads.length;
+  // ---- north: the avenues run on through the port yards to Airport Boulevard
+  for (const x of xs) {
+    const top = x < -400 ? -448 : -780;
+    add(x, -1120, x, top, x === -290 || x === 140 ? 2 : 1, x === -290 ? 'Tamarind Boulevard' : x === 140 ? 'Bayshore Drive' : `${['Cypress', 'Mahogany', 'Gumbo Limbo', 'Tamarind', 'Coconut', 'Poinciana', 'Hibiscus', 'Bayshore'][xs.indexOf(x)]} Avenue`, { median: x === -290 ? 6 : 0 });
+  }
+  add(-290, -892, 140, -892, 1, 'Dockyard Street');
+  add(-290, -1004, 140, -1004, 1, 'Container Row');
+  add(-640, -1120, 140, -1120, 2, 'Airport Boulevard', { median: 3 });
+  // ---- south: Kingfisher Grove and the estates
+  for (const x of xs) add(x, 560, x, 1456, x === -290 || x === 140 ? 2 : 1, x === -290 ? 'Tamarind Boulevard' : x === 140 ? 'Bayshore Drive' : `${['Cypress', 'Mahogany', 'Gumbo Limbo', 'Tamarind', 'Coconut', 'Poinciana', 'Hibiscus', 'Bayshore'][xs.indexOf(x)]} Avenue`, { median: x === -290 ? 6 : 0 });
+  for (let z = 672; z <= 1456; z += 112) {
+    const big = z === 1008;
+    add(-640, z, 140, z, big ? 2 : 1, big ? 'Kingfisher Parkway' : `${Math.round((z - 560) / 112)} Grove Street`, { median: big ? 3 : 0 });
+  }
+  // ---- west: the Glades
+  add(-1700, 0, -640, 0, 2, 'Glades Parkway');
+  add(-1500, 448, -640, 448, 1, 'Sawgrass Trail', { park: 0 });
+  add(-1200, -600, -1200, 800, 1, 'Airboat Road', { park: 0 });
+  add(-1600, -520, -1600, 600, 1, 'Gator Run', { park: 0 });
+  // ---- the Overseas Bridge to Coquina Key
+  add(500, 560, 500, 1600, 1, 'Overseas Bridge', { walk: 1.6, bridge: true });
+  add(400, 1600, 780, 1600, 1, 'Coquina Drive');
+  add(400, 1740, 780, 1740, 1, 'Lighthouse Road');
+  add(400, 1880, 780, 1880, 1, 'Shore Road');
+  for (const x of [400, 590, 780]) add(x, 1600, x, 1880, 1, x === 590 ? 'Conch Street' : x === 400 ? 'Bayside Lane' : 'Reef Lane');
+  add(500, 1600, 500, 1740, 1, 'Harbor Lane');
   // ---- junctions: every crossing of two roads (or a T)
   const nodes: Node[] = [];
   const nodeAt = (x: number, z: number) => {
@@ -236,13 +300,13 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
       B.edges.push(e.id);
     }
   }
-  for (const n of nodes) n.signal = n.edges.length >= 3 && !n.roads.some((id) => roads[id].bridge && n.edges.length < 4);
+  for (const n of nodes) n.signal = n.edges.length >= 3 && !n.roads.some((id) => roads[id].bridge && n.edges.length < 4) && n.x > GLADES.x1 - 1;
 
   // ---- land
   const rects: Rect[] = [];
   rects.push({ x0: MAIN.x0, z0: MAIN.z0, x1: MAIN.x1 + 12, z1: MAIN.z1, kind: 'land' });
   rects.push({ x0: ISLAND.x0 - 12, z0: ISLAND.z0, x1: ISLAND.x1, z1: ISLAND.z1, kind: 'land' });
-  rects.push({ x0: BEACH.x0, z0: ISLAND.z0, x1: BEACH.x1, z1: ISLAND.z1, kind: 'sand' });
+  rects.push({ x0: BEACH.x0, z0: ISLAND.z0, x1: BEACH.x1, z1: ISLAND.z1, kind: 'sand', slope: { axis: 'x', from: 665, dir: 1 } });
   // the park strip between Seawall Ave and the sand
   rects.push({ x0: 612, z0: ISLAND.z0 + 20, x1: BEACH.x0, z1: ISLAND.z1 - 20, kind: 'park' });
   // marina docks on the bay
@@ -250,12 +314,58 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
   rects.push({ x0: 152, z0: -66, x1: 160, z1: 100, kind: 'dock' });
   // swamp to the west of the suburbs
   rects.push({ x0: MAIN.x0, z0: -448, x1: -660, z1: 560, kind: 'swamp' });
+  // the new county
+  rects.push({ x0: NORTH.x0, z0: NORTH.z0, x1: NORTH.x1 + 12, z1: NORTH.z1, kind: 'land' });
+  rects.push({ x0: SOUTH.x0, z0: SOUTH.z0, x1: SOUTH.x1 + 12, z1: SOUTH.z1, kind: 'land' });
+  rects.push({ x0: GLADES.x0, z0: GLADES.z0, x1: GLADES.x1, z1: GLADES.z1, kind: 'swamp' });
+  rects.push({ x0: KEY.x0, z0: KEY.z0, x1: KEY.x1, z1: KEY.z1, kind: 'land' });
+  // the key's beach faces south
+  rects.push({ x0: KEY.x0 + 20, z0: KEY.z1, x1: KEY.x1, z1: KEY.z1 + 70, kind: 'sand', slope: { axis: 'z', from: KEY.z1 + 18, dir: 1 } });
+  // the airport apron (runway, taxiway, stands) between Airport Boulevard and the sea
+  rects.push({ x0: -680, z0: -1700, x1: 140, z1: -1140, kind: 'apron' });
+  // Kingfisher Park, both sides of Coconut Avenue
+  rects.push({ x0: -276, z0: 1018, x1: -190, z1: 1110, kind: 'green' });
+  rects.push({ x0: -170, z0: 1018, x1: -80, z1: 1110, kind: 'green' });
+  // Glades ponds and channels (on the 40 m ground grid)
+  // (each pond is a cluster of grid rects for a ragged outline; all keep clear of the roads)
+  for (const [x0, z0, x1, z1] of [
+    [-1520, 80, -1280, 400], [-1560, 120, -1520, 360], [-1400, 40, -1280, 80], [-1280, 160, -1240, 320],
+    [-1160, -680, -800, -80], [-1120, -720, -920, -680], [-800, -560, -760, -200], [-1000, -80, -880, -40],
+    [-1160, 120, -840, 400], [-1120, 40, -960, 120], [-840, 200, -760, 360],
+    [-1520, -680, -1280, -80], [-1560, -560, -1520, -240], [-1440, -720, -1320, -680], [-1280, -400, -1240, -160],
+    [-1160, 520, -800, 840], [-1000, 480, -880, 520], [-800, 600, -760, 760],
+    [-1560, 520, -1280, 840], [-1480, 840, -1320, 880],
+  ]) rects.push({ x0, z0, x1, z1, kind: 'pond' });
 
-  const isLand = (x: number, z: number) => {
-    for (const q of rects) if (q.kind !== 'dock' && x >= q.x0 && x <= q.x1 && z >= q.z0 && z <= q.z1) return true;
-    for (const q of rects) if (q.kind === 'dock' && x >= q.x0 && x <= q.x1 && z >= q.z0 && z <= q.z1) return true;
-    for (const rd of roads) if (rd.bridge && x >= Math.min(rd.x0, rd.x1) - 1 && x <= Math.max(rd.x0, rd.x1) + 1 && Math.abs(z - rd.z0) <= rd.width / 2 + rd.walk) return true;
+  const ponds = rects.filter((q) => q.kind === 'pond');
+  const bridges = roads.filter((rd) => rd.bridge);
+  const onBridge = (x: number, z: number) => {
+    for (const rd of bridges) {
+      const hw = rd.width / 2 + rd.walk;
+      if (rd.x0 === rd.x1) {
+        if (z >= rd.z0 - 1 && z <= rd.z1 + 1 && Math.abs(x - rd.x0) <= hw) return true;
+      } else if (x >= Math.min(rd.x0, rd.x1) - 1 && x <= Math.max(rd.x0, rd.x1) + 1 && Math.abs(z - rd.z0) <= hw) return true;
+    }
     return false;
+  };
+  const isLand = (x: number, z: number) => {
+    for (const q of ponds) if (x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1) return onBridge(x, z);
+    for (const q of rects) if (q.kind !== 'pond' && x >= q.x0 && x <= q.x1 && z >= q.z0 && z <= q.z1) return true;
+    return onBridge(x, z);
+  };
+  const sands = rects.filter((q) => q.kind === 'sand' && q.slope);
+  const heightAt = (x: number, z: number) => {
+    for (const q of sands) {
+      const sl = q.slope!;
+      const ext = 30;
+      const inX = sl.axis === 'x' ? x >= q.x0 && x <= q.x1 + ext : x >= q.x0 && x <= q.x1;
+      const inZ = sl.axis === 'z' ? z >= q.z0 && z <= q.z1 + ext : z >= q.z0 && z <= q.z1;
+      if (inX && inZ) {
+        const t = Math.max(0, ((sl.axis === 'x' ? x : z) - sl.from) * sl.dir);
+        return 0.02 - t * 0.032;
+      }
+    }
+    return isLand(x, z) ? 0 : -6;
   };
   const roadAt = (x: number, z: number) => {
     for (const rd of roads) {
@@ -269,10 +379,11 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
   // ---- buildings along every road frontage (main roads first)
   const lots: Lot[] = [];
   const occ: { x0: number; z0: number; x1: number; z1: number }[] = [];
+  let roadsFor = roads.slice(0, nOld);
   const free = (x0: number, z0: number, x1: number, z1: number) => {
     for (const o of occ) if (x0 < o.x1 && x1 > o.x0 && z0 < o.z1 && z1 > o.z0) return false;
     // never on a road (+ its sidewalk)
-    for (const rd of roads) {
+    for (const rd of roadsFor) {
       const v = rd.x0 === rd.x1;
       const hw = rd.width / 2 + rd.walk + 0.5;
       const rx0 = v ? rd.x0 - hw : Math.min(rd.x0, rd.x1) - hw, rx1 = v ? rd.x0 + hw : Math.max(rd.x0, rd.x1) + hw;
@@ -281,10 +392,14 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     }
     // on land, off the sand and the park
     for (const [px, pz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) if (!isLand(px, pz)) return false;
-    for (const q of rects) if ((q.kind === 'sand' || q.kind === 'park' || q.kind === 'swamp') && x0 < q.x1 && x1 > q.x0 && z0 < q.z1 && z1 > q.z0) return false;
+    for (const q of rects) if ((q.kind === 'sand' || q.kind === 'park' || q.kind === 'swamp' || q.kind === 'green' || q.kind === 'apron' || q.kind === 'pond') && x0 < q.x1 && x1 > q.x0 && z0 < q.z1 && z1 > q.z0) {
+      // the Glades are swamp, but a few places stand by its roads
+      if (q.kind === 'swamp' && q.x0 === GLADES.x0) continue;
+      return false;
+    }
     return true;
   };
-  const order = [...roads].filter((rd) => !rd.bridge).sort((a, b) => b.lanes - a.lanes || (a.name.startsWith('Seawall') ? -1 : 1));
+  const placeAlong = (order: Road[], r: () => number) => {
   for (const rd of order) {
     const v = rd.x0 === rd.x1;
     const L = v ? rd.z1 - rd.z0 : rd.x1 - rd.x0;
@@ -299,6 +414,10 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
         const zt = ZONE_TYPES[zone];
         if (!zt) {
           s += 30;
+          continue;
+        }
+        if (zt.sparse && r() < zt.sparse) {
+          s += 40 + r() * 60;
           continue;
         }
         const type = zt.types[Math.floor(r() * zt.types.length)];
@@ -329,6 +448,44 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
       }
     }
   }
+  };
+  const byLanes = (a: Road, b: Road) => b.lanes - a.lanes || (a.name.startsWith('Seawall') ? -1 : 1);
+  placeAlong(roads.slice(0, nOld).filter((rd) => !rd.bridge).sort(byLanes), r);
+  // the new roads: drop the old lots they run through, then build along them
+  roadsFor = roads;
+  const r2 = rng(20261202);
+  const hitsRoad = (l: Lot) => roads.slice(nOld).some((rd) => {
+    const v = rd.x0 === rd.x1;
+    const hw = rd.width / 2 + rd.walk + 0.5;
+    const rx0 = v ? rd.x0 - hw : Math.min(rd.x0, rd.x1) - hw, rx1 = v ? rd.x0 + hw : Math.max(rd.x0, rd.x1) + hw;
+    const rz0 = v ? Math.min(rd.z0, rd.z1) - hw : rd.z0 - hw, rz1 = v ? Math.max(rd.z0, rd.z1) + hw : rd.z0 + hw;
+    return l.x - l.hw < rx1 && l.x + l.hw > rx0 && l.z - l.hd < rz1 && l.z + l.hd > rz0;
+  });
+  for (let k = lots.length - 1; k >= 0; k--) if (hitsRoad(lots[k])) {
+    lots.splice(k, 1);
+    occ.splice(k, 1);
+  }
+  // the airport: terminal + tower + hangars + parking on the apron's edge, facing the boulevard
+  const manual = (type: string, x: number, z: number, rot: number, tint: [number, number, number] = [1, 1, 1]) => {
+    const fw = foot?.[type] ? foot[type].max.x - foot[type].min.x : FOOT[type]?.[0] ?? 20;
+    const fd = foot?.[type] ? foot[type].max.z - foot[type].min.z : FOOT[type]?.[1] ?? 20;
+    const turned = Math.abs(Math.sin(rot)) > 0.5;
+    const hw = (turned ? fd : fw) / 2, hd = (turned ? fw : fd) / 2;
+    occ.push({ x0: x - hw - 0.5, z0: z - hd - 0.5, x1: x + hw + 0.5, z1: z + hd + 0.5 });
+    lots.push({ type, x, z, rot, tint, hw, hd, zone: zoneAt(x, z) });
+  };
+  manual('terminal_a', -250, -1200, 0, [1, 1, 1]);
+  manual('ctower_a', 20, -1190, Math.PI);
+  for (const x of [-620, -560, -500]) manual('ware_a', x, -1185, Math.PI, [0.93, 0.93, 0.92]);
+  manual('garage_a', -420, -1175, 0);
+  placeAlong(roads.slice(nOld).filter((rd) => !rd.bridge).sort(byLanes), r2);
+  // skyline variety: half the towers swap for a same-footprint sibling (bronze glass, green glass)
+  const r3 = rng(20261204);
+  for (const l of lots) {
+    if (l.type === 'tower_a' && r3() < 0.5 && (!foot || foot['tower_d'])) l.type = 'tower_d';
+    else if (l.type === 'tower_c' && r3() < 0.5 && (!foot || foot['tower_e'])) l.type = 'tower_e';
+    else if (l.type === 'tower_b' && r3() < 0.45 && (!foot || foot['tower_f'])) l.type = 'tower_f';
+  }
 
   // ---- props
   const props: PropPlacement[] = [];
@@ -337,7 +494,8 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     const v = rd.x0 === rd.x1;
     const L = v ? rd.z1 - rd.z0 : rd.x1 - rd.x0;
     const zone = zoneAt(v ? rd.x0 : (rd.x0 + rd.x1) / 2, v ? (rd.z0 + rd.z1) / 2 : rd.z0);
-    const tropical = zone === 'deco' || zone === 'island' || zone === 'calle' || zone === 'downtown';
+    const tropical = ['deco', 'island', 'calle', 'downtown', 'grove', 'key', 'overseas', 'airport'].includes(zone);
+    const wild = zone === 'glades';
     for (let s = 10; s < L - 6; s += rd.bridge ? 40 : 34) {
       for (const side of [-1, 1]) {
         const off = rd.width / 2 + (rd.bridge ? rd.walk - 0.6 : 0.9);
@@ -345,14 +503,21 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
         const z = v ? rd.z0 + s : rd.z0 + side * off;
         if (nearNode(nodes, x, z, rd.width / 2 + 9)) continue;
         // street light (arm over the road)
-        if ((Math.round(s / 34) + (side > 0 ? 1 : 0)) % 2 === 0 || rd.bridge) {
+        if (wild) {
+          // the Glades: a lamp now and then, cabbage palms on the verge
+          if (Math.round(s / 34) % 4 === 0 && side > 0) P('streetlight', x, z, v ? Math.PI / 2 : 0);
+          else if (r() < 0.45) {
+            const px = v ? rd.x0 + side * (off + 3 + r() * 6) : x, pz = v ? z : rd.z0 + side * (off + 3 + r() * 6);
+            P(r() < 0.6 ? 'palm_sabal' : 'seagrape', px, pz, r() * 6.28, 0.8 + r() * 0.4);
+          }
+        } else if ((Math.round(s / 34) + (side > 0 ? 1 : 0)) % 2 === 0 || rd.bridge) {
           const rot = v ? (side > 0 ? Math.PI / 2 : -Math.PI / 2) : side > 0 ? 0 : Math.PI;
           P('streetlight', x, z, rot);
         } else if (!rd.bridge && tropical) {
           const px = v ? rd.x0 + side * (off + 1.2) : x, pz = v ? z : rd.z0 + side * (off + 1.2);
           P(r() < 0.5 ? 'palm_royal' : r() < 0.5 ? 'palm_coco' : 'palm_sabal', px, pz, r() * 6.28, 0.85 + r() * 0.3);
         }
-        if (!rd.bridge && r() < 0.18) {
+        if (!rd.bridge && !wild && r() < 0.18) {
           const k = r();
           const t = k < 0.3 ? 'bench' : k < 0.5 ? 'trash' : k < 0.65 ? 'hydrant' : k < 0.78 ? 'newsbox' : k < 0.9 ? 'bollard' : 'busstop';
           const so = rd.width / 2 + rd.walk - (t === 'busstop' ? 1.2 : 1.0);
@@ -452,10 +617,14 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     }
   }
   for (let z = ISLAND.z0 + 80; z < ISLAND.z1 - 40; z += 160) P('lifeguard', 700, z, -Math.PI / 2);
-  // mainland greenery: sea grapes and palms in the gaps, mangroves at the swamp edge
-  for (let k = 0; k < 420; k++) {
-    const x = MAIN.x0 + r() * (MAIN.x1 - MAIN.x0);
-    const z = MAIN.z0 + r() * (MAIN.z1 - MAIN.z0);
+  // greenery: sea grapes and palms in the gaps, mangroves round the Glades ponds
+  const gr = rng(20261203);
+  const plantIn = (R: { x0: number; x1: number; z0: number; z1: number }, count: number, rr: () => number) => {
+  for (let k = 0; k < count; k++) {
+    const r = rr;
+    const x = R.x0 + r() * (R.x1 - R.x0);
+    const z = R.z0 + r() * (R.z1 - R.z0);
+    if (rects.some((q) => (q.kind === 'apron' || q.kind === 'sand') && x > q.x0 - 4 && x < q.x1 + 4 && z > q.z0 - 4 && z < q.z1 + 4)) continue;
     if (roadAt(x, z) || !isLand(x, z)) continue;
     let ok = true;
     for (const o of occ) if (x > o.x0 - 2 && x < o.x1 + 2 && z > o.z0 - 2 && z < o.z1 + 2) ok = false;
@@ -467,8 +636,106 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     }
     if (!ok) continue;
     const zone = zoneAt(x, z);
+    if (zone === 'port' && r() < 0.8) continue;
+    if (zone === 'glades') {
+      P(r() < 0.55 ? 'seagrape' : r() < 0.6 ? 'palm_sabal' : 'shrub', x, z, r() * 6.28, 0.7 + r() * 0.7);
+      continue;
+    }
     P(zone === 'swamp' ? 'seagrape' : r() < 0.4 ? 'seagrape' : r() < 0.5 ? 'palm_sabal' : 'shrub', x, z, r() * 6.28, 0.8 + r() * 0.5);
   }
+  };
+  plantIn(MAIN, 420, r);
+  plantIn(NORTH, 160, gr);
+  plantIn(SOUTH, 620, gr);
+  plantIn(KEY, 140, gr);
+  plantIn(GLADES, 1100, gr);
+  // mangroves crowd the pond banks
+  for (const q of ponds) {
+    const per = 2 * (q.x1 - q.x0 + q.z1 - q.z0);
+    for (let k = 0; k < per / 9; k++) {
+      let t = gr() * per;
+      let x: number, z: number;
+      const w = q.x1 - q.x0, h = q.z1 - q.z0;
+      const o = -2 + gr() * 7;
+      if (t < w) [x, z] = [q.x0 + t, q.z0 - o];
+      else if ((t -= w) < h) [x, z] = [q.x1 + o, q.z0 + t];
+      else if ((t -= h) < w) [x, z] = [q.x1 - t, q.z1 + o];
+      else [x, z] = [q.x0 - o, q.z1 - (t - w)];
+      if (roadAt(x, z) || onBridge(x, z)) continue;
+      P(gr() < 0.7 ? 'seagrape' : 'palm_sabal', x, z, gr() * 6.28, 0.7 + gr() * 0.6);
+    }
+  }
+  // Kingfisher Park: shade trees and palms round the lawns
+  for (const q of rects.filter((q) => q.kind === 'green')) {
+    for (let k = 0; k < 26; k++) {
+      const x = q.x0 + 4 + gr() * (q.x1 - q.x0 - 8), z = q.z0 + 4 + gr() * (q.z1 - q.z0 - 8);
+      if (Math.abs(x - (q.x0 + q.x1) / 2) < 3 || Math.abs(z - (q.z0 + q.z1) / 2) < 3) continue;
+      P(gr() < 0.5 ? 'seagrape' : gr() < 0.5 ? 'palm_royal' : 'palm_coco', x, z, gr() * 6.28, 0.9 + gr() * 0.4);
+    }
+    for (let x = q.x0 + 8; x < q.x1 - 4; x += 16) P('bench', x, (q.z0 + q.z1) / 2 + 2.2, Math.PI);
+  }
+  // ---- stunt ramps (off the traffic lanes): rise along rot over len to h
+  const ramps: Ramp[] = [];
+  const RAMP = { len: 9, w: 4.6, h: 2.2 };
+  for (const [x, z, rot] of [
+    // the airport runway: flat out
+    [-400, -1567, Math.PI / 2], [-80, -1567, -Math.PI / 2], [-560, -1440, Math.PI / 2],
+    // Ocean Beach sand, north-south runs
+    [653, -420, 0], [653, -40, Math.PI], [653, 330, 0], [653, 470, Math.PI],
+    // the park strip on the island
+    [620, -260, Math.PI], [620, 140, 0],
+    // Kingfisher Park
+    [-233, 1064, Math.PI / 2], [-125, 1064, -Math.PI / 2],
+    // the Glades: over the channels
+    [-1214, -40, Math.PI], [-1214, 488, 0], [-1614, 60, 0],
+    // the port yards
+    [-160, -948, Math.PI / 2], [60, -1060, -Math.PI / 2],
+    // Coquina Key beach
+    [470, 1935, Math.PI / 2], [650, 1935, -Math.PI / 2],
+    // marina: off the end of a pier into the bay
+    [196, 91.5, Math.PI / 2],
+    // the airport apron
+    [-20, -1300, 0],
+  ] as [number, number, number][]) {
+    ramps.push({ x, z, rot, ...RAMP });
+    P('ramp_a', x, z, rot);
+  }
+  // the port yards: container stacks on the open ground
+  const tryFree = (x: number, z: number, hw: number, hd: number) => {
+    if (!isLand(x - hw, z - hd) || !isLand(x + hw, z + hd)) return false;
+    for (const o of occ) if (x - hw < o.x1 && x + hw > o.x0 && z - hd < o.z1 && z + hd > o.z0) return false;
+    for (const rd of roads) {
+      const v = rd.x0 === rd.x1;
+      const w = rd.width / 2 + rd.walk + 2;
+      const rx0 = v ? rd.x0 - w : Math.min(rd.x0, rd.x1) - w, rx1 = v ? rd.x0 + w : Math.max(rd.x0, rd.x1) + w;
+      const rz0 = v ? Math.min(rd.z0, rd.z1) - w : rd.z0 - w, rz1 = v ? Math.max(rd.z0, rd.z1) + w : rd.z0 + w;
+      if (x - hw < rx1 && x + hw > rx0 && z - hd < rz1 && z + hd > rz0) return false;
+    }
+    if (ramps.some((rp) => Math.hypot(rp.x - x, rp.z - z) < 30)) return false;
+    return !rects.some((q) => (q.kind === 'apron' || q.kind === 'green') && x - hw < q.x1 && x + hw > q.x0 && z - hd < q.z1 && z + hd > q.z0);
+  };
+  for (let k = 0; k < 260; k++) {
+    const x = -280 + gr() * 410, z = -1100 + gr() * 470;
+    if (zoneAt(x, z) !== 'port') continue;
+    const rot = gr() < 0.5 ? 0 : Math.PI / 2;
+    const turned = rot !== 0;
+    // a block of 2 x 3 stacks, each 1-3 high (a container is 12.2 x 2.44 x 2.6)
+    const bw = turned ? 3 * 2.6 : 2 * 12.6, bd = turned ? 2 * 12.6 : 3 * 2.6;
+    if (!tryFree(x, z, bw / 2 + 1, bd / 2 + 1)) continue;
+    occ.push({ x0: x - bw / 2, z0: z - bd / 2, x1: x + bw / 2, z1: z + bd / 2 });
+    for (let i = 0; i < 2; i++)
+      for (let j = 0; j < 3; j++) {
+        const n = 1 + Math.floor(gr() * 3);
+        const a = (i - 0.5) * 12.6, b = (j - 1) * 2.6;
+        const cx = x + (turned ? b : a), cz = z + (turned ? a : b);
+        for (let h = 0; h < n; h++) props.push({ type: `container_${'abcd'[Math.floor(gr() * 4)]}`, x: cx, z: cz, rot: rot + Math.PI / 2 + (gr() - 0.5) * 0.02, y: h * 2.6 });
+      }
+  }
+  // the airport: jets at the stands, one at the end of the runway, the beacon
+  for (const [x, z, rot, t] of [[-330, -1268, 0, 'jet_a'], [-250, -1268, 0, 'jet_a'], [-170, -1268, 0, 'jet_a'], [-560, -1240, 0.3, 'jet_b'], [-500, -1245, -0.25, 'jet_b'], [90, -1500, -Math.PI / 2, 'jet_a']] as [number, number, number, string][]) P(t, x, z, rot);
+  // Coquina Key's lighthouse on the point
+  P('lighthouse', KEY.x1 - 14, KEY.z1 + 10, 0);
+
   const EB = 100;
   const ebuckets = new Map<string, Edge[]>();
   for (const e of edges) {
@@ -535,10 +802,19 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     return out.reverse();
   };
   return {
-    roads, rects, lots, props, parked, nodes, edges, edgesNear, nearestNode, route,
-    bounds: { x0: MAIN.x0 - 200, z0: MAIN.z0 - 200, x1: BEACH.x1 + 600, z1: MAIN.z1 + 200 },
+    roads, rects, lots, props, parked, nodes, edges, edgesNear, nearestNode, route, ramps,
+    bounds: { x0: GLADES.x0 - 200, z0: NORTH.z0 - 200, x1: BEACH.x1 + 600, z1: KEY.z1 + 260 },
     shoreX: BEACH.x1,
-    isLand, roadAt, zoneAt,
+    isLand, roadAt, zoneAt, heightAt,
+    aground: (x: number, z: number) => {
+      for (const q of ponds) if (x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1) return false;
+      for (const q of rects) {
+        if (q.kind === 'pond' || !(x >= q.x0 && x <= q.x1 + (q.kind === 'sand' ? 30 : 0) && z >= q.z0 && z <= q.z1 + (q.kind === 'sand' && q.slope?.axis === 'z' ? 30 : 0))) continue;
+        if (q.kind === 'sand') return heightAt(x, z) > SEA_Y - 0.45;
+        return true;
+      }
+      return false;
+    },
   };
 }
 

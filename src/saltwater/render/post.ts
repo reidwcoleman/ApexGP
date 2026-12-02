@@ -1,6 +1,26 @@
 import * as THREE from 'three';
-import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, SMAAPreset, VignetteEffect, BrightnessContrastEffect, HueSaturationEffect } from 'postprocessing';
+import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, SMAAPreset, VignetteEffect, BrightnessContrastEffect, HueSaturationEffect, Effect, EffectAttribute } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
+
+/** a radial blur from the screen centre that grows with speed (the world streaking past) */
+class SpeedBlurEffect extends Effect {
+  constructor() {
+    super(
+      'SpeedBlur',
+      /* glsl */ `
+uniform float strength;
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+  if (strength < 0.001) { outputColor = inputColor; return; }
+  vec2 dir = uv - vec2(0.5, 0.52);
+  float k = strength * smoothstep(0.12, 0.75, length(dir));
+  vec3 acc = inputColor.rgb;
+  for (int i = 1; i < 8; i++) acc += texture2D(inputBuffer, uv - dir * k * float(i) / 7.0).rgb;
+  outputColor = vec4(acc / 8.0, inputColor.a);
+}`,
+      { attributes: EffectAttribute.CONVOLUTION, uniforms: new Map([['strength', new THREE.Uniform(0)]]) },
+    );
+  }
+}
 
 /**
  * Renderer + post: scene render (HDR half float), screen-space AO for contact shadows under
@@ -15,6 +35,11 @@ export class Pipeline {
   readonly grade: BrightnessContrastEffect;
   readonly sat: HueSaturationEffect;
   ao: N8AOPostPass | null = null;
+  private speedFx = new SpeedBlurEffect();
+  /** 0..1: how hard the speed blur pulls */
+  set speedBlur(v: number) {
+    (this.speedFx.uniforms.get('strength') as THREE.Uniform).value = v * 0.09;
+  }
   private scale = 1;
 
   constructor(canvas: HTMLCanvasElement, readonly scene: THREE.Scene, readonly camera: THREE.PerspectiveCamera, opts: { ao?: boolean } = {}) {
@@ -41,12 +66,12 @@ export class Pipeline {
     }
     this.bloom = new BloomEffect({ intensity: 0.75, luminanceThreshold: 1.5, luminanceSmoothing: 0.35, mipmapBlur: true, radius: 0.65 });
     this.tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-    this.grade = new BrightnessContrastEffect({ brightness: 0.0, contrast: 0.04 });
-    this.sat = new HueSaturationEffect({ saturation: -0.04 });
+    this.grade = new BrightnessContrastEffect({ brightness: 0.0, contrast: 0.07 });
+    this.sat = new HueSaturationEffect({ saturation: 0.06 });
     const vignette = new VignetteEffect({ offset: 0.32, darkness: 0.42 });
     const smaa = new SMAAEffect({ preset: SMAAPreset.HIGH });
     this.composer.addPass(new EffectPass(camera, this.bloom, this.tone));
-    this.composer.addPass(new EffectPass(camera, this.grade, this.sat, vignette));
+    this.composer.addPass(new EffectPass(camera, this.grade, this.sat, vignette, this.speedFx));
     this.composer.addPass(new EffectPass(camera, smaa));
     this.resize();
     window.addEventListener('resize', () => this.resize());

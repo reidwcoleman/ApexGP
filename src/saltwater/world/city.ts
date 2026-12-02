@@ -125,16 +125,20 @@ export class City {
     const marks = new GeoBuilder(layers);
     const Y = 0.0;
     const KERB = 0.15;
-    // land: tiles by zone
+    // land: tiles by zone (none under the ponds and the apron, which draw their own)
+    const holes = m.rects.filter((q) => q.kind === 'pond' || q.kind === 'apron');
     for (const r of m.rects) {
       if (r.kind === 'land' || r.kind === 'swamp') {
         const step = 40;
         for (let x = r.x0; x < r.x1; x += step)
           for (let z = r.z0; z < r.z1; z += step) {
             const x1 = Math.min(r.x1, x + step), z1 = Math.min(r.z1, z + step);
-            const zone = m.zoneAt((x + x1) / 2, (z + z1) / 2);
-            const kind = r.kind === 'swamp' ? 'grass' : zone === 'downtown' || zone === 'port' ? 'plaza' : zone === 'deco' ? 'pavers' : 'grass';
-            if (kind === 'grass') g.rect(x, z, x1, z1, Y - 0.02, 'leafy_grass', 5, r.kind === 'swamp' ? [0.6, 0.78, 0.45] : [0.62, 0.84, 0.44]);
+            const mx = (x + x1) / 2, mz = (z + z1) / 2;
+            if (holes.some((q) => mx > q.x0 && mx < q.x1 && mz > q.z0 && mz < q.z1)) continue;
+            const zone = m.zoneAt(mx, mz);
+            const kind = r.kind === 'swamp' ? 'grass' : zone === 'downtown' || zone === 'port' || zone === 'airport' ? 'plaza' : zone === 'deco' ? 'pavers' : 'grass';
+            const glades = zone === 'glades';
+            if (kind === 'grass') g.rect(x, z, x1, z1, Y - 0.02, 'leafy_grass', 5, glades ? [0.5, 0.68, 0.3] : r.kind === 'swamp' ? [0.56, 0.76, 0.4] : [0.58, 0.84, 0.4]);
             else if (kind === 'plaza') g.rect(x, z, x1, z1, Y - 0.02, 'concrete_floor_01', 4, [0.95, 0.95, 0.93]);
             else g.rect(x, z, x1, z1, Y - 0.02, 'concrete_pavers_02', 3, [1, 0.97, 0.94]);
           }
@@ -145,16 +149,49 @@ export class City {
         // a promenade path down the middle of the park
         g.rect(r.x0 + 10, r.z0, r.x0 + 16, r.z1, Y + 0.03, 'herringbone_pavement', 3, [1, 0.92, 0.85]);
       } else if (r.kind === 'sand') {
-        // a sloped beach down into the surf
+        // a sloped beach down into the surf (along x or z)
         const steps = 6;
+        const alongX = r.slope?.axis !== 'z';
+        const a0 = alongX ? r.x0 : r.z0, a1 = (alongX ? r.x1 : r.z1) + 20;
+        const b0 = alongX ? r.z0 : r.x0, b1 = alongX ? r.z1 : r.x1;
         for (let k = 0; k < steps; k++) {
-          const xa = r.x0 + ((r.x1 + 20 - r.x0) * k) / steps, xb = r.x0 + ((r.x1 + 20 - r.x0) * (k + 1)) / steps;
-          const ya = this.beachY(xa), yb = this.beachY(xb);
-          for (let z = r.z0; z < r.z1; z += 60) {
-            const z1 = Math.min(r.z1, z + 60);
-            g.quad([[xa, ya, z1], [xb, yb, z1], [xb, yb, z], [xa, ya, z]], 'coast_sand_01', 4, [1.0, 0.94, 0.8], 1);
+          const ua = a0 + ((a1 - a0) * k) / steps, ub = a0 + ((a1 - a0) * (k + 1)) / steps;
+          const ya = alongX ? m.heightAt(ua, (b0 + b1) / 2) : m.heightAt((b0 + b1) / 2, ua);
+          const yb = alongX ? m.heightAt(ub, (b0 + b1) / 2) : m.heightAt((b0 + b1) / 2, ub);
+          for (let v = b0; v < b1; v += 60) {
+            const v1 = Math.min(b1, v + 60);
+            const q = alongX ? [[ua, ya, v1], [ub, yb, v1], [ub, yb, v], [ua, ya, v]] : [[v, ya, ua], [v1, ya, ua], [v1, yb, ub], [v, yb, ub]];
+            g.quad(orientUp(q), 'coast_sand_01', 4, [1.08, 1.0, 0.86], 1);
           }
         }
+      } else if (r.kind === 'green') {
+        g.rect(r.x0, r.z0, r.x1, r.z1, Y + 0.01, 'leafy_grass', 5, [0.58, 0.84, 0.4]);
+        // paths crossing the lawn
+        const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
+        g.rect(cx - 2, r.z0, cx + 2, r.z1, Y + 0.03, 'herringbone_pavement', 3, [1, 0.92, 0.85]);
+        g.rect(r.x0, cz - 2, r.x1, cz + 2, Y + 0.035, 'herringbone_pavement', 3, [1, 0.92, 0.85]);
+      } else if (r.kind === 'pond') {
+        // muddy banks shelving into dark water
+        const sides: [number[], number[], number[]][] = [
+          [[r.x0, r.z0], [r.x1, r.z0], [0, 0, 1]],
+          [[r.x1, r.z0], [r.x1, r.z1], [-1, 0, 0]],
+          [[r.x1, r.z1], [r.x0, r.z1], [0, 0, -1]],
+          [[r.x0, r.z1], [r.x0, r.z0], [1, 0, 0]],
+        ];
+        for (const [pa, pb, n] of sides) {
+          const ix = n[0] * 7, iz = n[2] * 7;
+          const L = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
+          for (let sgm = 0; sgm < L - 0.1; sgm += 20) {
+            const t0 = sgm / L, t1 = Math.min(1, (sgm + 20) / L);
+            const ax = pa[0] + (pb[0] - pa[0]) * t0, az = pa[1] + (pb[1] - pa[1]) * t0;
+            const bx = pa[0] + (pb[0] - pa[0]) * t1, bz = pa[1] + (pb[1] - pa[1]) * t1;
+            // only where the land is outside (not where this pond runs on into the next rect)
+            if (!m.isLand((ax + bx) / 2 - n[0] * 2, (az + bz) / 2 - n[2] * 2)) continue;
+            g.quad(orientUp([[ax, 0.0, az], [bx, 0.0, bz], [bx + ix, -2.2, bz + iz], [ax + ix, -2.2, az + iz]]), 'coast_sand_01', 4, [0.36, 0.33, 0.25], 1);
+          }
+        }
+      } else if (r.kind === 'apron') {
+        this.apron(g, marks, r);
       } else if (r.kind === 'dock') {
         g.box(r.x0, -0.2, r.z0, r.x1, 0.25, r.z1, 'brown_planks_05', 2.5, [0.9, 0.85, 0.8]);
         for (let x = r.x0 + 1; x < r.x1; x += 4)
@@ -312,11 +349,49 @@ export class City {
     return 0.02 - t * 0.032;
   }
 
-  /** ground height (the sand slopes, the rest is flat) */
+  /** ground height: the sand slopes, the ramps rise, the rest is flat (-6 in the water) */
   groundY(x: number, z: number) {
-    if (x > 640) return this.beachY(x);
-    if (!this.map.isLand(x, z)) return -6;
-    return 0;
+    const base = this.map.heightAt(x, z);
+    const r = this.rampAt(x, z);
+    return r ? Math.max(base, r.y) : base;
+  }
+
+  /** the stunt ramp under (x, z), with its height there and the slope's direction */
+  rampAt(x: number, z: number): { y: number; ramp: import('./map').Ramp; t: number } | null {
+    for (const rp of this.map.ramps) {
+      const dx = x - rp.x, dz = z - rp.z;
+      if (Math.abs(dx) > 8 || Math.abs(dz) > 8) continue;
+      const fx = Math.sin(rp.rot), fz = Math.cos(rp.rot);
+      const along = dx * fx + dz * fz, lat = dx * fz - dz * fx;
+      if (Math.abs(lat) > rp.w / 2 || Math.abs(along) > rp.len / 2) continue;
+      const t = along / rp.len + 0.5;
+      return { y: Math.max(0, this.map.heightAt(rp.x, rp.z)) + rp.h * t, ramp: rp, t };
+    }
+    return null;
+  }
+
+  /** the airport: concrete apron, the runway with its markings, a taxiway */
+  private apron(g: GeoBuilder, marks: GeoBuilder, r: { x0: number; z0: number; x1: number; z1: number }) {
+    g.rect(r.x0, r.z0, r.x1, r.z1, -0.02, 'concrete_pavement', 5, [0.66, 0.73, 0.84]);
+    const RZ = -1567.5, RW = 22.5, rx0 = -660, rx1 = 125;
+    marks.rect(rx0, RZ - RW, rx1, RZ + RW, 0.005, 'asphalt_02', 9, [0.26, 0.26, 0.28], 1);
+    const W: [number, number, number] = [0.95, 0.95, 0.93];
+    const Yl: [number, number, number] = [0.95, 0.72, 0.12];
+    // centre line dashes, edge lines, threshold piano keys and the aiming blocks
+    for (let x = rx0 + 60; x < rx1 - 60; x += 50) marks.rect(x, RZ - 0.45, x + 30, RZ + 0.45, 0.03, 'flat', 1, W, 0.5);
+    for (const sd of [-1, 1]) marks.rect(rx0, RZ + sd * (RW - 1.2) - 0.45, rx1, RZ + sd * (RW - 1.2) + 0.45, 0.03, 'flat', 1, W, 0.5);
+    for (const [x, d] of [[rx0 + 8, 1], [rx1 - 8, -1]] as const) {
+      for (let k = -7; k <= 7; k++) {
+        if (k === 0) continue;
+        const z = RZ + k * 2.7;
+        marks.rect(Math.min(x, x + d * 30), z - 0.9, Math.max(x, x + d * 30), z + 0.9, 0.03, 'flat', 1, W, 0.5);
+      }
+      const ax = x + d * 150;
+      for (const sd of [-1, 1]) marks.rect(Math.min(ax, ax + d * 45), RZ + sd * 9 - 4, Math.max(ax, ax + d * 45), RZ + sd * 9 + 4, 0.03, 'flat', 1, W, 0.5);
+    }
+    // the taxiway (yellow centre line) and the stand lead-in lines
+    marks.rect(rx0 + 20, -1440.3, rx1 - 20, -1439.7, 0.03, 'flat', 1, Yl, 0.5);
+    for (const x of [-330, -250, -170]) marks.rect(x - 0.3, -1440, x + 0.3, -1290, 0.03, 'flat', 1, Yl, 0.5);
   }
 
   private seawall(g: GeoBuilder, x0: number, z0: number, x1: number, z1: number) {
@@ -348,7 +423,31 @@ export class City {
     }
   }
 
-  private bridge(g: GeoBuilder, rd: { x0: number; x1: number; z0: number; width: number; walk: number }) {
+  private bridge(g: GeoBuilder, rd: { x0: number; x1: number; z0: number; z1: number; width: number; walk: number }) {
+    if (rd.x0 === rd.x1) {
+      // a north-south bridge: build it along x, then turn the new vertices a quarter
+      const from = g.pos.length;
+      this.bridge(g, { x0: rd.z0, x1: rd.z1, z0: rd.x0, z1: rd.x0, width: rd.width, walk: rd.walk, swap: true } as never);
+      for (let i = from; i < g.pos.length; i += 3) {
+        const a = g.pos[i], c = g.pos[i + 2];
+        g.pos[i] = c;
+        g.pos[i + 2] = a;
+      }
+      // swapping x and z mirrors the triangles: flip their winding and the normals
+      for (let i = from / 3 * 4; i < g.nrm.length; i += 4) {
+        const nx = g.nrm[i], nz = g.nrm[i + 2];
+        g.nrm[i] = nz;
+        g.nrm[i + 2] = nx;
+      }
+      const first = g.idx.length - (g.pos.length - from) / 3 / 4 * 6;
+      for (let i = first; i < g.idx.length; i += 3) {
+        const t = g.idx[i + 1];
+        g.idx[i + 1] = g.idx[i + 2];
+        g.idx[i + 2] = t;
+      }
+      return;
+    }
+    const swap = (rd as { swap?: boolean }).swap;
     const hw = rd.width / 2 + rd.walk;
     const z = rd.z0;
     const xa = rd.x0, xb = rd.x1;
@@ -362,7 +461,8 @@ export class City {
       g.box(xa, 0, Math.min(w0, w1), xb, 0.2, Math.max(w0, w1), 'concrete_pavement', 2.4);
       const p0 = z + s * (hw - 0.35), p1 = z + s * hw;
       g.box(xa, 0.2, Math.min(p0, p1), xb, 1.15, Math.max(p0, p1), 'concrete_wall_008', 2, [0.95, 0.95, 0.93]);
-      this.collide.add((xa + xb) / 2, (p0 + p1) / 2, (xb - xa) / 2, 0.2, 0, 1.15, 'wall');
+      if (swap) this.collide.add((p0 + p1) / 2, (xa + xb) / 2, 0.2, (xb - xa) / 2, 0, 1.15, 'wall');
+      else this.collide.add((xa + xb) / 2, (p0 + p1) / 2, (xb - xa) / 2, 0.2, 0, 1.15, 'wall');
     }
     // piers
     for (let x = xa + 15; x < xb - 5; x += 30) {
@@ -474,7 +574,7 @@ export class City {
       const mat = makeKitMaterial({ albedo: this.tex.albedo, normal: this.tex.normal, ao: ko.ao, instanced: false, grime: false });
       mat.side = type.startsWith('palm') || type.startsWith('shrub') || type.startsWith('seagrape') || type === 'umbrella_a' || type === 'umbrella_b' ? THREE.DoubleSide : THREE.FrontSide;
       this.materials.push(mat);
-      const big = type.startsWith('palm') || type === 'seagrape' || type === 'streetlight' || type === 'signal' || type === 'lifeguard';
+      const big = type.startsWith('palm') || type === 'seagrape' || type === 'streetlight' || type === 'signal' || type === 'lifeguard' || type.startsWith('jet') || type === 'lighthouse' || type.startsWith('container') || type === 'ramp_a' || type.startsWith('boat');
       const lko = this.kits.props.objects.get(type + '_lod');
       const cell = big ? (lko ? 120 : 200) : 120;
       const cells = new Map<string, typeof list>();
@@ -489,7 +589,8 @@ export class City {
         let cx = 0, cz = 0;
         cl.forEach((l, i) => {
           // boats float at sea level; beach props sit on the sloped sand
-          const y = type.startsWith('boat') ? SEA_Y + 0.05 : l.x > 640 ? this.beachY(l.x) : 0;
+          const gy = this.map.heightAt(l.x, l.z);
+          const y = type.startsWith('boat') ? SEA_Y + 0.05 : (gy < -2 ? 0 : Math.min(0, gy)) + (l.y ?? 0);
           p.set(l.x, y, l.z);
           q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), l.rot);
           const k = l.scale ?? 1;
@@ -501,7 +602,7 @@ export class City {
           const kind = ko.breakable ? 'breakable' : ko.soft ? 'soft' : 'prop';
           const inst: PlacedInstance = { type, mesh: im, index: i, x: l.x, z: l.z, rot: l.rot };
           if (ko.breakable) this.breakables.push(inst);
-          this.addColliders(ko, l.x, l.z, l.rot, kind, inst);
+          if (!l.y) this.addColliders(ko, l.x, l.z, l.rot, kind, inst);
           if (type === 'streetlight' && ko.light) {
             const [lx, ly, lz] = ko.light[0];
             // kit light is in game-local coords already (x, y, z)
@@ -526,7 +627,7 @@ export class City {
           lm.computeBoundingSphere();
           this.group.add(lm);
           this.lodPairs.push({ hi: im, lo: lm, cx: cx / cl.length, cz: cz / cl.length, r: 110, range: 700 });
-        } else this.chunks.push({ mesh: im, cx: cx / cl.length, cz: cz / cl.length, range: big ? 650 : 160 });
+        } else this.chunks.push({ mesh: im, cx: cx / cl.length, cz: cz / cl.length, range: type.startsWith('jet') || type === 'lighthouse' ? 1800 : big ? 650 : 160 });
       }
     }
   }

@@ -536,6 +536,313 @@ def keyed_(keys):
     return f
 
 
+
+# --------------------------------------------------------------------------------- new county props
+lib.MAT_SPECS.update({
+    'tread': ('painted_metal_shutter', 1.0, (0.16, 0.17, 0.18), 0.55, 0.6),
+    'rampframe': (None, 1, (0.72, 0.74, 0.76), 0.45, 0.8),
+    'cont_red': ('corrugated_iron', 1.2, (0.62, 0.13, 0.09), 0.7, 0.35),
+    'cont_blue': ('corrugated_iron', 1.2, (0.09, 0.22, 0.46), 0.7, 0.35),
+    'cont_green': ('corrugated_iron', 1.2, (0.12, 0.36, 0.24), 0.7, 0.35),
+    'cont_orange': ('corrugated_iron', 1.2, (0.86, 0.42, 0.08), 0.7, 0.35),
+    'contdark': (None, 1, (0.08, 0.08, 0.085), 0.7, 0.5),
+    'livery': (None, 1, (0.95, 0.96, 0.97), 0.22, 0.1),
+    'belly': (None, 1, (0.72, 0.74, 0.76), 0.35, 0.3),
+    'jetcoral': (None, 1, (0.98, 0.42, 0.45), 0.35, 0.0),
+    'jetteal': (None, 1, (0.1, 0.55, 0.6), 0.35, 0.0),
+    'jetwin': (None, 1, (0.02, 0.025, 0.03), 0.08, 0.0),
+    'nacelle': (None, 1, (0.86, 0.87, 0.88), 0.3, 0.5),
+    'tyre': (None, 1, (0.03, 0.03, 0.03), 0.9, 0.0),
+    'lhwhite': ('stucco', 1.0, (0.97, 0.97, 0.95), 0.8, 0.0),
+    'lhred': ('stucco', 1.0, (0.78, 0.16, 0.14), 0.8, 0.0),
+    'lantern': (None, 1, (0.05, 0.06, 0.06), 0.3, 0.8),
+    'lightbeam': (None, 1, (1.0, 0.92, 0.7), 0.2, 0.0),
+    'flamingo': (None, 1, (1.0, 0.36, 0.56), 0.25, 0.0),
+    'stone': ('coral_stone_wall', 1.0, (1, 1, 1), 1.0, 0.0),
+})
+
+
+def ramp(name='ramp_a', L=9.0, W=4.6, H=2.2):
+    """a steel stunt ramp: a tread-plate deck rising toward -Y (the game's front), yellow and black
+    edges, an open frame of posts and braces underneath"""
+    mb = MB()
+    hx, hy = W / 2, L / 2
+    zt = lambda y: H * (hy - y) / L           # deck height at y
+    nrm = V((0, H, L))
+    n = 10
+    for i in range(n):
+        y0, y1 = hy - i * L / n, hy - (i + 1) * L / n
+        # tread in the middle, hazard stripes along both edges
+        mb.quad(V((-hx + 0.3, y0, zt(y0))), V((hx - 0.3, y0, zt(y0))), V((hx - 0.3, y1, zt(y1))), V((-hx + 0.3, y1, zt(y1))), 'tread', nrm=nrm)
+        for sx in (-1, 1):
+            xa, xb = sx * hx, sx * (hx - 0.3)
+            mb.quad(V((xa, y0, zt(y0))), V((xb, y0, zt(y0))), V((xb, y1, zt(y1))), V((xa, y1, zt(y1))), 'yellow' if i % 2 else 'black', nrm=nrm)
+    # chevrons at the lip
+    for k in range(6):
+        x0 = -hx + 0.3 + k * (W - 0.6) / 6
+        x1 = x0 + (W - 0.6) / 6
+        y0, y1 = -hy + 0.5, -hy
+        mb.quad(V((x0, y0, zt(y0) + 0.005)), V((x1, y0, zt(y0) + 0.005)), V((x1, y1, zt(y1) + 0.005)), V((x0, y1, zt(y1) + 0.005)), 'yellow' if k % 2 else 'black', nrm=nrm)
+    # deck edge (thickness) and underside
+    t = 0.14
+    for sx in (-1, 1):
+        x = sx * hx
+        mb.quad(V((x, hy, 0)), V((x, -hy, H)), V((x, -hy, H - t)), V((x, hy, -t)), 'yellow', nrm=V((sx, 0, 0)))
+    mb.quad(V((-hx, hy, -t)), V((hx, hy, -t)), V((hx, -hy, H - t)), V((-hx, -hy, H - t)), 'rampframe', nrm=V((0, -H, -L)))
+    # the open back: two legs and an X brace under the lip
+    for sx in (-1, 1):
+        mb.boxp(sx * (hx - 0.25) - 0.1, -hy, 0, sx * (hx - 0.25) + 0.1, -hy + 0.2, H - t, 'rampframe')
+    mb.tube([(-hx + 0.3, -hy + 0.1, 0.1), (hx - 0.3, -hy + 0.1, H - t - 0.1)], 0.05, 'rampframe', n=6)
+    mb.tube([(hx - 0.3, -hy + 0.1, 0.1), (-hx + 0.3, -hy + 0.1, H - t - 0.1)], 0.05, 'rampframe', n=6)
+    # frame: posts at four stations, cross braces
+    for i in range(1, 5):
+        y = hy - i * L / 5
+        for sx in (-1, 1):
+            x = sx * (hx - 0.25)
+            mb.boxp(x - 0.08, y - 0.08, 0, x + 0.08, y + 0.08, zt(y) - t, 'rampframe')
+        mb.tube([(-hx + 0.25, y, 0.1), (hx - 0.25, y, zt(y) - t - 0.05)], 0.04, 'rampframe', n=6)
+    for sx in (-1, 1):
+        x = sx * (hx - 0.25)
+        mb.tube([(x, hy - 0.5, 0.05), (x, -hy + 0.3, 0.05)], 0.05, 'rampframe', n=6)
+    o = realise(name, mb)
+    o['colliders_json'] = '[]'
+    return o
+
+
+def container(name, mat):
+    """a 40 ft shipping container (long axis along Y): ribbed sides from the corrugated scan,
+    a door end with lock bars, dark corner castings and rails"""
+    mb = MB()
+    L, W, H = 12.19, 2.44, 2.59
+    hx, hy = W / 2, L / 2
+    mb.boxp(-hx + 0.04, -hy + 0.04, 0.12, hx - 0.04, hy - 0.04, H - 0.1, mat, top=True)
+    # frame rails and corner posts
+    for z0, z1 in ((0.0, 0.18), (H - 0.14, H)):
+        for sx in (-1, 1):
+            mb.boxp(sx * hx - 0.07, -hy, z0, sx * hx + 0.07 * 0 + (0.0 if sx < 0 else 0.07) - (0.07 if sx < 0 else 0), hy, z1, 'contdark') if False else None
+            mb.boxp(min(sx * hx, sx * (hx - 0.12)), -hy, z0, max(sx * hx, sx * (hx - 0.12)), hy, z1, 'contdark')
+        for sy in (-1, 1):
+            mb.boxp(-hx, min(sy * hy, sy * (hy - 0.12)), z0, hx, max(sy * hy, sy * (hy - 0.12)), z1, 'contdark')
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            mb.boxp(min(sx * hx, sx * (hx - 0.16)), min(sy * hy, sy * (hy - 0.16)), 0, max(sx * hx, sx * (hx - 0.16)), max(sy * hy, sy * (hy - 0.16)), H, 'contdark')
+    # door end (+Y): two leaves, four lock bars with cams
+    for k in range(4):
+        x = -hx + 0.35 + k * (W - 0.7) / 3
+        mb.tube([(x, hy - 0.0, 0.25), (x, hy - 0.0, H - 0.2)], 0.025, 'metal', n=4, caps=False)
+        mb.boxp(x - 0.06, hy - 0.04, 1.1, x + 0.06, hy + 0.04, 1.3, 'metal')
+    mb.boxp(-0.02, hy - 0.05, 0.2, 0.02, hy + 0.01, H - 0.15, 'contdark')
+    o = realise(name, mb)
+    o['colliders_json'] = '[[0, 0, 2.44, 12.19, 0, 2.6]]'
+    return o
+
+
+def _wing(mb, root, span, chord0, chord1, sweep, dihedral, t0, t1, side, mat_top='livery', mat_bot='belly', winglet=0.0):
+    """a tapered swept wing from root (leading edge point) out to +/-x; returns tip LE"""
+    rx, ry, rz = root
+    tip = V((rx + side * span, ry + span * math.tan(sweep), rz + span * math.tan(dihedral)))
+    le0, te0 = V(root), V((rx, ry + chord0, rz))
+    le1, te1 = tip, tip + V((0, chord1, 0))
+    up0, up1 = V((0, 0, t0 / 2)), V((0, 0, t1 / 2))
+    nside = V((side, 0, 0))
+    mb.quad(le0 + up0, te0 + up0 * 0.3, te1 + up1 * 0.3, le1 + up1, mat_top, nrm=V((0, 0, 1)))
+    mb.quad(le0 - up0, te0 - up0 * 0.3, te1 - up1 * 0.3, le1 - up1, mat_bot, nrm=V((0, 0, -1)))
+    mb.quad(le0 + up0, le1 + up1, le1 - up1, le0 - up0, mat_top, nrm=V((0, -1, 0)))
+    mb.quad(te0 + up0 * 0.3, te1 + up1 * 0.3, te1 - up1 * 0.3, te0 - up0 * 0.3, mat_bot, nrm=V((0, 1, 0)))
+    mb.quad(le1 + up1, te1 + up1 * 0.3, te1 - up1 * 0.3, le1 - up1, mat_top, nrm=nside)
+    if winglet > 0:
+        a, b = le1 + V((0, chord1 * 0.2, 0)), te1
+        c, d = b + V((side * 0.3, 0.6, winglet)), a + V((side * 0.3, chord1 * 0.9, winglet))
+        mb.quad(a, b, c, d, 'jetcoral', nrm=nside)
+        mb.quad(a, b, c, d, 'jetcoral', nrm=-nside)
+    return tip
+
+
+def jet(name='jet_a', kind='liner'):
+    """an airliner (Coral Air, 38 m) or a business jet (20 m, T-tail, rear engines). Nose toward
+    -Y, standing on its gear on the ground."""
+    mb = MB()
+    liner = kind == 'liner'
+    L = 37.6 if liner else 19.8
+    R = 2.0 if liner else 1.05
+    zc = 3.55 if liner else 1.85
+    # cross-section angles (deg from the top), finer at the window band
+    ang = [0, 28, 52, 64, 69, 74, 79, 86, 93, 105, 125, 150, 180]
+    ang = ang + [360 - a for a in reversed(ang[1:-1])]
+    rad = [math.radians(a) for a in ang]
+    # finer sections at the nose and the tail
+    tl = sorted(set([round(x, 4) for x in [i / 40 for i in range(41)] + [0.005, 0.012, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.095, 0.11, 0.125]]))
+    N = len(tl) - 1
+    rings, ts = [], []
+    for i in range(N + 1):
+        t = tl[i]
+        y = -L / 2 + t * L
+        nose = 0.11 if liner else 0.16
+        tail = 0.26 if liner else 0.3
+        if t < nose:
+            u = t / nose
+            r = R * math.sqrt(max(0.0, 1 - (1 - u) ** 2)) ** 0.9
+            dz = -R * 0.25 * (1 - u) ** 2
+        elif t > 1 - tail:
+            u = (t - (1 - tail)) / tail
+            r = R * (1 - 0.86 * u ** 1.3)
+            dz = R * 0.75 * u ** 1.6
+        else:
+            r, dz = R, 0.0
+        r = max(r, 0.02)
+        ring = [V((r * math.sin(a), y, zc + dz + r * math.cos(a))) for a in rad]
+        rings.append(ring)
+        ts.append(t)
+    K = len(rad)
+    for i in range(N):
+        tm = (ts[i] + ts[i + 1]) / 2
+        for k in range(K):
+            l = (k + 1) % K
+            am = (ang[k] + (ang[l] if l else 360)) / 2
+            am = am if am <= 180 else 360 - am
+            cabin = 0.15 < tm < (0.78 if liner else 0.6)
+            if 0.062 < tm < 0.088 and 44 < am < 66:
+                mat = 'jetwin'
+            elif cabin and 69 < am < 74:
+                mat = 'jetwin'
+            elif cabin and 79 < am < 93:
+                mat = 'jetcoral' if liner else 'jetteal'
+            elif am > 104:
+                mat = 'belly'
+            else:
+                mat = 'livery'
+            mb.quad(rings[i][k], rings[i + 1][k], rings[i + 1][l], rings[i][l], mat, smooth=True, nrm=(rings[i][k] + rings[i][l]) / 2 - V((0, rings[i][k].y, zc)))
+    # close the tail
+    c = sum(rings[-1], V()) / K
+    for k in range(K):
+        mb.poly([rings[-1][k], rings[-1][(k + 1) % K], c], 'livery')
+    if liner:
+        wy, wz = -2.5, zc - R * 0.55
+        for s in (-1, 1):
+            tip = _wing(mb, (s * R * 0.85, wy, wz), 16.5, 6.4, 1.6, math.radians(25), math.radians(5), 0.6, 0.16, s, winglet=2.2)
+            # engine under the wing
+            ex, ey = s * 5.6, wy - 1.8
+            ez = wz - 1.35
+            mb.tube([(ex, ey - 1.4, ez), (ex, ey + 2.8, ez)], 0.95, 'nacelle', n=16)
+            mb.cyl((ex, ey - 1.42, ez), 0.8, 0.01, 'black', n=16) if False else None
+            mb.poly([V((ex + 0.78 * math.sin(2 * math.pi * k / 14), ey - 1.43, ez + 0.78 * math.cos(2 * math.pi * k / 14))) for k in range(14)], 'black')
+            mb.boxp(ex - 0.12, ey - 0.2, ez + 0.6, ex + 0.12, ey + 3.4, wz + 0.1, 'nacelle')
+        # tailplane + fin
+        for s in (-1, 1):
+            _wing(mb, (s * 0.4, L / 2 - 6.5, zc + 0.9), 6.2, 3.6, 1.3, math.radians(30), math.radians(6), 0.3, 0.1, s)
+        fin = [V((0, L / 2 - 7.5, zc + R * 0.7)), V((0, L / 2 - 0.6, zc + R * 0.7)), V((0, L / 2 + 0.6, zc + R + 6.2)), V((0, L / 2 - 2.4, zc + R + 6.2))]
+        for s in (-1, 1):
+            off = V((s * 0.18, 0, 0))
+            mb.quad(*[p + off for p in fin], 'jetcoral', nrm=V((s, 0, 0)))
+        mb.quad(fin[0] + V((-0.18, 0, 0)), fin[3] + V((-0.18, 0, 0)), fin[3] + V((0.18, 0, 0)), fin[0] + V((0.18, 0, 0)), 'jetcoral', nrm=V((0, -1, 0)))
+        # gear
+        gear = [(0, -L / 2 + 5.0, 0.5), (-3.8, wy + 5.2, 0.62), (3.8, wy + 5.2, 0.62)]
+    else:
+        wy, wz = 0.5, zc - R * 0.6
+        for s in (-1, 1):
+            _wing(mb, (s * R * 0.8, wy, wz), 7.6, 3.4, 1.0, math.radians(24), math.radians(4), 0.35, 0.1, s, winglet=1.0)
+            # rear engines on the fuselage
+            ex, ey, ez = s * (R + 0.75), L / 2 - 5.5, zc + 0.5
+            mb.tube([(ex, ey - 1.3, ez), (ex, ey + 1.6, ez)], 0.55, 'nacelle', n=12)
+            mb.poly([V((ex + 0.45 * math.sin(2 * math.pi * k / 12), ey - 1.31, ez + 0.45 * math.cos(2 * math.pi * k / 12))) for k in range(12)], 'black')
+            mb.boxp(min(ex, s * R * 0.6), ey - 0.4, ez - 0.08, max(ex, s * R * 0.6), ey + 0.8, ez + 0.08, 'livery')
+        fin = [V((0, L / 2 - 4.5, zc + R * 0.6)), V((0, L / 2 - 0.2, zc + R * 0.6)), V((0, L / 2 + 0.9, zc + R + 3.0)), V((0, L / 2 - 1.2, zc + R + 3.0))]
+        for s in (-1, 1):
+            off = V((s * 0.12, 0, 0))
+            mb.quad(*[p + off for p in fin], 'jetteal', nrm=V((s, 0, 0)))
+        for s in (-1, 1):
+            _wing(mb, (0, L / 2 - 1.3, zc + R + 3.0), 3.2, 1.6, 0.8, math.radians(28), 0.0, 0.18, 0.08, s, mat_top='jetteal', mat_bot='jetteal')
+        gear = [(0, -L / 2 + 3.0, 0.32), (-1.5, wy + 2.4, 0.38), (1.5, wy + 2.4, 0.38)]
+    for (gx, gy, wr) in gear:
+        top = zc - R * 0.7
+        mb.cyl((gx, gy, wr), 0.09 if liner else 0.05, top - wr, 'metal', n=6)
+        for dx in ((-0.32, 0.32) if liner else (-0.18, 0.18)):
+            pts = [(gx + dx - 0.15, gy, wr), (gx + dx + 0.15, gy, wr)]
+            mb.tube(pts, wr, 'tyre', n=12)
+    o = realise(name, mb)
+    if liner:
+        o['colliders_json'] = '[[0, 0, 4.2, 37.6, 0, 7.5], [-5.6, -4.0, 2.2, 4.6, 0, 3.2], [5.6, -4.0, 2.2, 4.6, 0, 3.2]]'
+    else:
+        o['colliders_json'] = '[[0, 0, 2.4, 19.8, 0, 4.2]]'
+    return o
+
+
+def lighthouse(name='lighthouse'):
+    """Coquina Key light: a white tapered tower with two red bands, a black lantern room with a
+    gallery, on a coral-stone base, the keeper's cottage beside it"""
+    mb = MB()
+    n = 20
+    mb.cyl((0, 0, 0), 3.4, 1.2, 'stone', n=8)
+    zs = [1.2, 8.0, 10.0, 15.0, 17.0, 24.0]
+    mats = ['lhwhite', 'lhred', 'lhwhite', 'lhred', 'lhwhite']
+    r = lambda z: 2.7 - (z - 1.2) * (1.1 / 22.8)
+    for i in range(len(mats)):
+        mb.cyl((0, 0, zs[i]), r(zs[i]), zs[i + 1] - zs[i], mats[i], n=n, top=False, r2=r(zs[i + 1]))
+    # little windows up the shaft
+    for k, z in enumerate((4.5, 12.5, 20.0)):
+        a = k * 2.1
+        rr = r(z) + 0.02
+        c, s = math.cos(a), math.sin(a)
+        u = V((-s, c, 0))
+        p = V((c * rr, s * rr, z))
+        mb.quad(p - u * 0.3, p + u * 0.3, p + u * 0.3 + V((0, 0, 1.1)), p - u * 0.3 + V((0, 0, 1.1)), 'jetwin', nrm=V((c, s, 0)))
+    # gallery deck + railing
+    mb.cyl((0, 0, 24.0), 2.5, 0.25, 'lantern', n=n)
+    ring = [(2.4 * math.cos(2 * math.pi * k / 16), 2.4 * math.sin(2 * math.pi * k / 16), 24.25) for k in range(17)]
+    lib.railing(mb, ring, 1.0, 'lantern', post=0.8, r=0.03)
+    # lantern room: glazing over the lamp, a domed cap and a vane
+    mb.cyl((0, 0, 24.25), 1.45, 0.7, 'lantern', n=n, top=False)
+    mb.cyl((0, 0, 24.95), 1.4, 2.0, 'glass', n=n, top=False)
+    mb.cyl((0, 0, 25.2), 0.55, 1.4, 'lightbeam', n=12)
+    mb.cyl((0, 0, 26.95), 1.55, 0.2, 'lantern', n=n)
+    mb.cyl((0, 0, 27.15), 1.45, 1.0, 'lantern', n=n, r2=0.2)
+    mb.cyl((0, 0, 28.15), 0.06, 1.4, 'lantern', n=6)
+    # keeper's cottage
+    cx = 8.5
+    mb.boxp(cx - 3.5, -2.5, 0, cx + 3.5, 2.5, 3.0, 'lhwhite')
+    for (x0, x1) in ((cx - 2.6, cx - 1.2), (cx + 1.2, cx + 2.6)):
+        mb.quad(V((x0, -2.52, 1.0)), V((x1, -2.52, 1.0)), V((x1, -2.52, 2.2)), V((x0, -2.52, 2.2)), 'jetwin', nrm=V((0, -1, 0)))
+    mb.quad(V((cx - 0.5, -2.52, 0.0)), V((cx + 0.5, -2.52, 0.0)), V((cx + 0.5, -2.52, 2.2)), V((cx - 0.5, -2.52, 2.2)), 'lhred', nrm=V((0, -1, 0)))
+    apex = V((cx, 0, 5.0))
+    eaves = [V((cx - 4.0, -3.0, 2.9)), V((cx + 4.0, -3.0, 2.9)), V((cx + 4.0, 3.0, 2.9)), V((cx - 4.0, 3.0, 2.9))]
+    for i in range(4):
+        mb.poly([eaves[i], eaves[(i + 1) % 4], apex], 'lhred')
+    o = realise(name, mb)
+    o['colliders_json'] = '[[0, 0, 6.8, 6.8, 0, 28], [8.5, 0, 7, 5, 0, 5]]'
+    return o
+
+
+def flamingo(name='flamingo'):
+    """a pink plastic lawn flamingo on wire legs (the collectible)"""
+    mb = MB()
+    rng = type('Smooth', (), {'uniform': lambda self, a, b: 0.0})()
+    for (y, z, r) in ((-0.14, 0.64, 0.1), (-0.03, 0.63, 0.13), (0.09, 0.64, 0.12), (0.18, 0.66, 0.08)):
+        blob(mb, V((0, y, z)), r, 'flamingo', rng, n=2, squash=0.85)
+    mb.tube([(0, 0.18, 0.66), (0, 0.27, 0.6), (0, 0.32, 0.55)], 0.06, 'flamingo', n=8)
+    neck = [V((0, -0.2 - 0.06 * math.sin(u * math.pi) - u * 0.05, 0.65 + u * 0.33)) for u in [i / 8 for i in range(9)]]
+    mb.tube(neck, 0.04, 'flamingo', n=8)
+    hd = neck[-1]
+    mb.tube([hd + V((0, 0.03, 0)), hd + V((0, -0.08, 0.0))], 0.055, 'flamingo', n=8)
+    mb.tube([hd + V((0, -0.08, 0)), hd + V((0, -0.16, -0.05))], 0.025, 'black', n=6)
+    for x in (-0.05, 0.05):
+        mb.tube([(x, 0.0, 0.0), (x, 0.0, 0.55)], 0.008, 'metal', n=4)
+    o = realise(name, mb)
+    o['colliders_json'] = '[]'
+    return o
+
+
+BUILDERS_NEW = {
+    'ramp_a': ramp,
+    'container_a': lambda: container('container_a', 'cont_red'),
+    'container_b': lambda: container('container_b', 'cont_blue'),
+    'container_c': lambda: container('container_c', 'cont_green'),
+    'container_d': lambda: container('container_d', 'cont_orange'),
+    'jet_a': lambda: jet('jet_a', 'liner'),
+    'jet_b': lambda: jet('jet_b', 'biz'),
+    'lighthouse': lighthouse,
+    'flamingo': flamingo,
+}
+
 BUILDERS = {
     'palm_royal': lambda: palm('palm_royal', 12.5, 0.02, 15, 1, 'royal'),
     'palm_coco': lambda: palm('palm_coco', 9.5, 0.28, 14, 2, 'coconut'),
@@ -557,6 +864,7 @@ BUILDERS = {
     'newsbox': newsbox,
     'boat_a': lambda: boat('boat_a', 'cruiser'),
     'boat_b': lambda: boat('boat_b', 'console'),
+    **BUILDERS_NEW,
 }
 
 if __name__ == '__main__':

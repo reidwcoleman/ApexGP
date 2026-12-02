@@ -58,6 +58,8 @@ export class Fx {
   private tracers: { line: THREE.Line; life: number }[] = [];
   readonly flash: THREE.PointLight;
   private flashT = 0;
+  readonly boom: THREE.PointLight;
+  private boomT = 0;
   private tracerMat = new THREE.LineBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
 
   constructor(private scene: THREE.Scene) {
@@ -85,6 +87,8 @@ export class Fx {
     }
     this.flash = new THREE.PointLight(0xffc46b, 0, 14, 2);
     scene.add(this.flash);
+    this.boom = new THREE.PointLight(0xff8a3a, 0, 60, 1.6);
+    scene.add(this.boom);
   }
 
   private emit(p: Partial<P> & { x: number; y: number; z: number }) {
@@ -139,6 +143,33 @@ export class Fx {
     this.emit({ x: at.x + (Math.random() - 0.5) * 0.8, y: at.y, z: at.z + (Math.random() - 0.5) * 0.8, vx: 0, vy: 1.8 + Math.random(), vz: 0, life: 0.6, max: 0.6, size: 0.7, grow: -0.6, r: 1, g: 0.45 + Math.random() * 0.2, b: 0.1, a: 0.9, add: true });
   }
 
+  /** a car going up: fireball, a shock of sparks, black smoke rolling up, debris, a big flash */
+  explode(at: THREE.Vector3) {
+    for (let i = 0; i < 46; i++) {
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.1, Math.random() - 0.5).normalize().multiplyScalar(2 + Math.random() * 7);
+      this.emit({ x: at.x, y: at.y, z: at.z, vx: v.x, vy: v.y, vz: v.z, life: 0.5 + Math.random() * 0.5, max: 0.9, size: 1.4 + Math.random() * 1.6, grow: 2.5, r: 1, g: 0.42 + Math.random() * 0.25, b: 0.08, a: 1, add: true, drag: 0.92 });
+    }
+    for (let i = 0; i < 36; i++) {
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 1.2 + 0.3, Math.random() - 0.5).normalize().multiplyScalar(1 + Math.random() * 3);
+      const c = 0.06 + Math.random() * 0.08;
+      this.emit({ x: at.x + v.x * 0.3, y: at.y + 0.5, z: at.z + v.z * 0.3, vx: v.x, vy: v.y + 1.5, vz: v.z, life: 3 + Math.random() * 2.5, max: 5, size: 1.8, grow: 2.8, r: c, g: c, b: c, a: 0.75, drag: 0.97 });
+    }
+    for (let i = 0; i < 40; i++) {
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.3, Math.random() - 0.5).normalize().multiplyScalar(8 + Math.random() * 14);
+      this.emit({ x: at.x, y: at.y + 0.5, z: at.z, vx: v.x, vy: v.y, vz: v.z, life: 0.6 + Math.random() * 0.8, max: 1.2, size: 0.12, r: 1, g: 0.75, b: 0.35, a: 1, add: true, grav: 9.8, drag: 0.985 });
+    }
+    this.debris(at, [0.08, 0.08, 0.08], 26);
+    this.boom.position.copy(at).setY(at.y + 2);
+    this.boom.intensity = 2600;
+    this.boomT = 0.45;
+  }
+
+  /** white water thrown off a boat's bow and stern */
+  spray(at: THREE.Vector3, vel: THREE.Vector3, k: number) {
+    if (Math.random() > k) return;
+    this.emit({ x: at.x + (Math.random() - 0.5) * 0.6, y: at.y, z: at.z + (Math.random() - 0.5) * 0.6, vx: vel.x + (Math.random() - 0.5) * 2, vy: 1.5 + Math.random() * 2.5 * k, vz: vel.z + (Math.random() - 0.5) * 2, life: 0.9, max: 0.9, size: 0.35, grow: 1.4, r: 0.95, g: 0.97, b: 1, a: 0.55, grav: 6, drag: 0.97 });
+  }
+
   debris(at: THREE.Vector3, col: [number, number, number], n = 12) {
     for (let i = 0; i < n; i++) {
       const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.2, Math.random() - 0.5).normalize().multiplyScalar(2 + Math.random() * 4);
@@ -147,6 +178,10 @@ export class Fx {
   }
 
   update(dt: number) {
+    if (this.boomT > 0) {
+      this.boomT -= dt;
+      this.boom.intensity = Math.max(0, this.boomT / 0.45) * 2600;
+    }
     if (this.flashT > 0) {
       this.flashT -= dt;
       if (this.flashT <= 0) this.flash.intensity = 0;

@@ -36,6 +36,12 @@ const setProg = (k: string, v: number) => {
   bar.style.width = `${Math.round(t * 100)}%`;
 };
 
+/** boot stage timings (ms), for profiling the load */
+const bootT: Record<string, number> = {};
+const T0 = performance.now();
+const mark = (k: string) => (bootT[k] = Math.round(performance.now() - T0));
+(window as unknown as { swBoot: unknown }).swBoot = bootT;
+
 async function boot() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.15, 6000);
@@ -55,19 +61,27 @@ async function boot() {
     loadKit('props', (f) => setProg('p', f)),
     loadKit('buildings_lod').catch(() => undefined),
   ]);
+  mark('kits');
   const [tex] = await Promise.all([loadLayers(buildings.layers, 1024, (f) => setProg('tex', f)), sky.load((f) => setProg('sky', f))]);
+  mark('tex');
   const city = new City({ buildings, props, lod }, tex);
   scene.add(city.group);
+  mark('city');
   const water = new Water(city.map, city.heightField());
   scene.add(water.mesh);
   sky.skyMirrors.push({ mat: water.material, k: 1.0 });
   sky.update(0);
+  mark('water');
   const grass = new Grass(city.map, city.collide);
   scene.add(grass.mesh);
+  mark('grass');
   const people = await peopleP;
+  mark('people');
   const game = new Game({ scene, camera, pipe, sky, city, cars, tex, canvas, params, people });
+  mark('game');
   // compile every shader behind the loading screen
   await pipe.renderer.compileAsync(scene, camera);
+  mark('compile');
   (window as unknown as { saltwater: unknown }).saltwater = { game, city, sky, scene, camera, pipe };
   loading.classList.add('done');
   setTimeout(() => loading.remove(), 900);

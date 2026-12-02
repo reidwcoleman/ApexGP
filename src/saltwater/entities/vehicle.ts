@@ -75,6 +75,19 @@ export class Vehicle {
   readonly type: string;
   destroyed = false;
   private fire: THREE.PointLight | null = null;
+  /** vertical speed (m/s) and flight: ramps launch the car */
+  vy = 0;
+  airborne = false;
+  /** seconds in the air on this flight, and where it took off */
+  air = 0;
+  readonly takeoff = new THREE.Vector3();
+  /** a landing this frame: downward speed at touchdown (m/s) */
+  landed = 0;
+  /** the ground's slope under the car (rad, + = nose up) */
+  private grade = 0;
+  private airPitch = 0;
+  /** seconds since it took a hard hit or landed (for the combo system) */
+  wreckT = 0;
 
   constructor(kit: Kit, type: string, tex: Textures, materials: Map<string, THREE.MeshStandardMaterial>, paint?: number) {
     this.type = type;
@@ -153,8 +166,9 @@ export class Vehicle {
     let vf = this.vel.x * fx + this.vel.y * fz;
     let vl = this.vel.x * rx + this.vel.y * rz;
     const dead = this.health <= 0 || this.sinking > 0;
-    const thr = dead ? 0 : this.throttle;
-    const brk = dead ? 0 : this.brake;
+    const fly = this.airborne;
+    const thr = dead || fly ? 0 : this.throttle;
+    const brk = dead || fly ? 0 : this.brake;
     // engine: strong low down, fading towards top speed
     if (thr > 0) {
       if (vf < -0.5) vf += 14 * thr * dt;
@@ -173,32 +187,81 @@ export class Vehicle {
     const ang = this.steer * lock;
     const wb = this.meta.wb;
     const target = (vf * Math.tan(ang)) / wb;
-    const grip = s.grip * (this.handbrake ? 0.22 : 1) * (dead ? 0.6 : 1);
+    const grip = fly ? 0 : s.grip * (this.handbrake ? 0.22 : 1) * (dead ? 0.6 : 1);
     // yaw follows the steering, sliding when the rear lets go
     const yawResp = this.handbrake ? 2.2 : 7;
-    this.yawRate += (target * (this.handbrake ? 1.35 : 1) - this.yawRate) * Math.min(1, yawResp * dt);
+    // in the air the wheels do nothing: only a little steering to line up the landing
+    if (fly) this.yawRate += (this.steer * 0.9 - this.yawRate) * Math.min(1, dt * 1.5);
+    else this.yawRate += (target * (this.handbrake ? 1.35 : 1) - this.yawRate) * Math.min(1, yawResp * dt);
     // the lateral grip limit: past it the car slides
     const latAcc = Math.abs(vf * this.yawRate);
     const limit = s.grip * 1.55;
     const over = Math.max(0, latAcc - limit) / limit;
     vl -= vl * Math.min(1, grip * (1 / (1 + over * 2)) * dt);
     // sliding converts a little forward speed into sideways motion (drift)
-    if (this.handbrake && Math.abs(vf) > 6) vl += this.yawRate * vf * 0.012;
-    this.slip = THREE.MathUtils.clamp(Math.abs(vl) / 6 + over * 0.8, 0, 1);
-    this.yaw += this.yawRate * dt;
-    this.vel.set(fx * vf + rx * vl, fz * vf + rz * vl);
+    if (this.handbrake && Math.abs(vf) > 6 && !fly) vl += this.yawRate * vf * 0.012;
+    this.slip = fly ? 0 : THREE.MathUtils.clamp(Math.abs(vl) / 6 + over * 0.8, 0, 1);
+    if (fly) {
+      // keep the momentum: the car turns under it, the velocity does not follow
+      const vx = this.vel.x, vz = this.vel.y;
+      this.yaw += this.yawRate * dt;
+      this.vel.set(vx, vz).multiplyScalar(1 - 0.004 * dt);
+    } else {
+      this.yaw += this.yawRate * dt;
+      this.vel.set(fx * vf + rx * vl, fz * vf + rz * vl);
+    }
     // integrate
     this.pos.x += this.vel.x * dt;
     this.pos.z += this.vel.y * dt;
-    // ground / water
+    // ground / water / flight
     const gy = groundY(this.pos.x, this.pos.z);
-    if (gy < -2) {
-      // off the edge: sink
+    const G = 11.5;
+    this.landed = 0;
+    if (this.sinking > 0 || (gy < -2 && this.pos.y < -0.55)) {
+      // in the water: sink
+      if (this.airborne) {
+        this.airborne = false;
+        this.landed = -this.vy;
+      }
       this.sinking += dt;
+      this.vy = 0;
       this.pos.y = Math.max(-4, this.pos.y - dt * (1.5 + this.sinking));
       this.vel.multiplyScalar(1 - Math.min(1, dt * 1.5));
       this.yawRate *= 1 - Math.min(1, dt * 2);
-    } else this.pos.y += (gy - this.pos.y) * Math.min(1, dt * 12);
+    } else if (this.airborne) {
+      this.air += dt;
+      this.vy -= G * dt;
+      this.pos.y += this.vy * dt;
+      this.airPitch += (THREE.MathUtils.clamp(Math.atan2(this.vy, Math.max(4, this.vel.length())) * 0.8, -0.5, 0.45) - this.airPitch) * Math.min(1, dt * 2.2);
+      if (this.pos.y <= gy) {
+        this.landed = -this.vy;
+        this.pos.y = gy;
+        this.vy = 0;
+        this.airborne = false;
+      }
+    } else {
+      // ride the ground; where it falls away faster than the car can fall, it flies
+      const ny = gy < -2 ? -6 : gy;
+      const climb = (ny - this.pos.y) / Math.max(1e-3, dt);
+      const ballistic = this.pos.y + this.vy * dt - 0.5 * G * dt * dt;
+      if (ny < ballistic - 0.03 && (this.vy > 1.2 || ny < -2) && dt > 0) {
+        this.airborne = true;
+        this.air = 0;
+        this.takeoff.copy(this.pos);
+        this.airPitch = this.grade;
+        this.pos.y = ballistic;
+        this.vy -= G * dt;
+      } else {
+        this.vy = THREE.MathUtils.clamp(climb, -20, 20);
+        this.pos.y = ny;
+      }
+    }
+    // the slope under the car (pitches the body on a ramp)
+    if (!this.airborne && this.sinking === 0) {
+      const h = this.meta.L * 0.4;
+      const gF = groundY(this.pos.x + fx * h, this.pos.z + fz * h), gB = groundY(this.pos.x - fx * h, this.pos.z - fz * h);
+      this.grade = gF > -2 && gB > -2 ? Math.atan2(gF - gB, 2 * h) : 0;
+    }
     // collisions with the city: three circles down the length
     this.impact = 0;
     const n = 3;
@@ -223,6 +286,9 @@ export class Vehicle {
       }
     }
     if (this.impact > 4) this.damage(this.impact * this.impact * 0.6);
+    if (this.landed > 11) this.damage((this.landed - 11) ** 2 * 3);
+    if (this.impact > 6) this.wreckT = 0;
+    else this.wreckT += dt;
     this.sync(dt);
   }
 
@@ -245,7 +311,8 @@ export class Vehicle {
     const k = Math.min(1, dt * 6);
     this.pitch += (tp - this.pitch) * k;
     this.roll += (tr - this.roll) * k;
-    this.body.rotation.set(this.pitch, 0, this.roll);
+    const lean = this.airborne ? this.airPitch : this.grade;
+    this.body.rotation.set(this.pitch - lean, 0, this.roll);
     if (this.sinking > 0) this.body.rotation.x = Math.min(0.5, this.sinking * 0.2);
     this.wheelSpin += (vf * dt) / this.meta.wr;
     for (let i = 0; i < this.wheels.length; i++) {
@@ -294,8 +361,13 @@ function glassMat() {
 
 /** a clone that shares the program (same onBeforeCompile + cache key) but owns its uniforms */
 function cloneKitMat(base: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
-  const m = base.clone() as THREE.MeshStandardMaterial;
+  // Material.clone JSON-copies userData, and ours holds the texture arrays (tens of MB):
+  // take it off for the clone, or every new car stalls the game for seconds
   const u = base.userData.kit;
+  const ud = base.userData;
+  base.userData = {};
+  const m = base.clone() as THREE.MeshStandardMaterial;
+  base.userData = ud;
   const mine = {
     tAlbedo: u.tAlbedo,
     tNormal: u.tNormal,

@@ -114,7 +114,7 @@ export class Audio {
   }
 
   /** a short burst (impacts, shots, thumps) */
-  burst(kind: 'shot' | 'impact' | 'thud' | 'glass' | 'punch' | 'horn' | 'cash' | 'pass', vol = 1, dist = 0) {
+  burst(kind: 'shot' | 'impact' | 'thud' | 'glass' | 'punch' | 'horn' | 'cash' | 'pass' | 'boom', vol = 1, dist = 0) {
     const C = this.ctx;
     if (!C) return;
     const att = Math.max(0, 1 - dist / 220) ** 2 * vol;
@@ -161,26 +161,27 @@ export class Audio {
     src.buffer = this.noiseBuf;
     const f = C.createBiquadFilter();
     const g = C.createGain();
-    const dur = kind === 'shot' ? 0.35 : kind === 'glass' ? 0.5 : kind === 'punch' ? 0.12 : 0.4;
+    const dur = kind === 'boom' ? 1.8 : kind === 'shot' ? 0.35 : kind === 'glass' ? 0.5 : kind === 'punch' ? 0.12 : 0.4;
     f.type = kind === 'glass' ? 'highpass' : 'lowpass';
-    f.frequency.value = kind === 'shot' ? 2600 : kind === 'impact' ? 900 : kind === 'glass' ? 3500 : 500;
+    f.frequency.value = kind === 'boom' ? 420 : kind === 'shot' ? 2600 : kind === 'impact' ? 900 : kind === 'glass' ? 3500 : 500;
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime((kind === 'shot' ? 0.9 : 0.7) * att, t + 0.004);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     src.connect(f).connect(g).connect(this.sfx);
     src.start(t, Math.random());
     src.stop(t + dur + 0.05);
-    if (kind === 'shot' || kind === 'impact' || kind === 'thud') {
+    if (kind === 'shot' || kind === 'impact' || kind === 'thud' || kind === 'boom') {
       // the low thump under it
+      const big = kind === 'boom';
       const o = C.createOscillator();
-      o.frequency.setValueAtTime(kind === 'shot' ? 140 : 90, t);
-      o.frequency.exponentialRampToValueAtTime(40, t + 0.2);
+      o.frequency.setValueAtTime(kind === 'shot' ? 140 : big ? 70 : 90, t);
+      o.frequency.exponentialRampToValueAtTime(big ? 22 : 40, t + (big ? 0.9 : 0.2));
       const og = C.createGain();
-      og.gain.setValueAtTime(0.6 * att, t);
-      og.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+      og.gain.setValueAtTime((big ? 1.0 : 0.6) * att, t);
+      og.gain.exponentialRampToValueAtTime(0.001, t + (big ? 1.2 : 0.25));
       o.connect(og).connect(this.sfx);
       o.start(t);
-      o.stop(t + 0.3);
+      o.stop(t + (big ? 1.3 : 0.3));
     }
   }
 

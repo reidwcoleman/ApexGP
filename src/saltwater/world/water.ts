@@ -58,7 +58,7 @@ function shoreField(map: CityMap, cell = 4): { tex: THREE.DataTexture; x0: numbe
   for (let j = 0; j < H; j++)
     for (let i = 0; i < W; i++) {
       const x = b.x0 + (i + 0.5) * cell, z = b.z0 + (j + 0.5) * cell;
-      land[j * W + i] = map.isLand(x, z) && !(x > map.shoreX - 40 && x < map.shoreX + 10) ? 1 : 0;
+      land[j * W + i] = map.heightAt(x, z) > SEA_Y + 0.05 ? 1 : 0;
     }
   // the beach: the land edge is where the sand meets the sea
   // two-pass chamfer distance

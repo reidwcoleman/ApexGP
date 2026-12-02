@@ -958,6 +958,122 @@ def parking_garage(name='garage_a', W=40.0, D=30.0, levels=5, palette=None, seed
     return colliders(o, [(0, 0, W, D, 0, levels * fh + 1), (cx0 + 3, cy0 + 2, 6, 4, 0, levels * fh + 3)])
 
 
+
+# --------------------------------------------------------------------------------- airport
+lib.MAT_SPECS['jetwin2'] = (None, 1, (0.02, 0.025, 0.03), 0.08, 0.0)
+
+def _curtain(mb, p0, u, L, z0, H, fh=4.5, bay=2.2, out_mull=0.18):
+    """a glazed curtain wall from p0 along u: spandrel bands at each floor, mullions, transoms"""
+    n = V((u.y, -u.x, 0))
+    P = lambda x, zz, d=0.0: p0 + u * x + UP * zz - n * d
+    P.n, P.u = n, u
+    floors = max(1, int(round(H / fh)))
+    fh = H / floors
+    bays = max(2, int(L // bay))
+    for f in range(floors):
+        zb = z0 + f * fh
+        mb.quad(P(0, zb), P(L, zb), P(L, zb + 0.7), P(0, zb + 0.7), 'spandrel', uvs=[(0, 0), (bays, 0), (bays, 0.3), (0, 0.3)], nrm=n)
+        mb.quad(P(0, zb + 0.7, 0.06), P(L, zb + 0.7, 0.06), P(L, zb + fh, 0.06), P(0, zb + fh, 0.06), 'glass', uvs=[(0, 0), (bays, 0), (bays, 1), (0, 1)], nrm=n)
+        mb.quad(P(0, zb + 0.7), P(L, zb + 0.7), P(L, zb + 0.7, 0.06), P(0, zb + 0.7, 0.06), 'metal', nrm=UP)
+    if not lib.LOD:
+        for k in range(bays + 1):
+            fin_out(mb, P, k * L / bays, z0, z0 + H, out_mull if k % 5 else out_mull * 2.2, 0.08, 'frame')
+        for f in range(floors + 1):
+            slab_out(mb, P, 0, L, z0 + f * fh - 0.04, 0.08, 0.08, 'frame')
+    return P
+
+
+def terminal(name='terminal_a', W=160.0, D=44.0, palette=None):
+    """Coral Bay International: a long glass terminal under a white wave roof that oversails a
+    curbside canopy, the name on the fascia, three jet bridges reaching out to the stands"""
+    palette = palette or {}
+    mb = MB()
+    hx, hy = W / 2, D / 2
+    H = 15.0
+    # glass all round on a stone plinth
+    mb.boxp(-hx - 0.3, -hy - 0.3, 0, hx + 0.3, hy + 0.3, 0.6, 'cladding')
+    _curtain(mb, V((-hx, -hy, 0)), V((1, 0, 0)), W, 0.6, H - 0.6)
+    _curtain(mb, V((hx, hy, 0)), V((-1, 0, 0)), W, 0.6, H - 0.6)
+    _curtain(mb, V((hx, -hy, 0)), V((0, 1, 0)), D, 0.6, H - 0.6)
+    _curtain(mb, V((-hx, hy, 0)), V((0, -1, 0)), D, 0.6, H - 0.6)
+    # entrance portals at the curb
+    for x in (-50, 0, 50):
+        mb.boxp(x - 7, -hy - 0.5, 0, x + 7, -hy, 4.2, 'darkframe')
+        mb.quad(V((x - 6.5, -hy - 0.52, 0.0)), V((x + 6.5, -hy - 0.52, 0.0)), V((x + 6.5, -hy - 0.52, 3.8)), V((x - 6.5, -hy - 0.52, 3.8)), 'glass', nrm=V((0, -1, 0)), uvs=[(0, 0), (6, 0), (6, 1), (0, 1)])
+    # the wave roof: a slab that swells across its depth, oversailing both long sides
+    ov_f, ov_b = 14.0, 6.0
+    ny = 14
+    ys = [-hy - ov_f + (D + ov_f + ov_b) * k / ny for k in range(ny + 1)]
+    zr = lambda y: H + 0.8 + 2.6 * math.sin(math.pi * (y - ys[0]) / (ys[-1] - ys[0]))
+    for k in range(ny):
+        y0, y1 = ys[k], ys[k + 1]
+        mb.quad(V((-hx - 4, y0, zr(y0))), V((hx + 4, y0, zr(y0))), V((hx + 4, y1, zr(y1))), V((-hx - 4, y1, zr(y1))), 'roof', nrm=UP)
+        mb.quad(V((-hx - 4, y0, zr(y0) - 0.6)), V((hx + 4, y0, zr(y0) - 0.6)), V((hx + 4, y1, zr(y1) - 0.6)), V((-hx - 4, y1, zr(y1) - 0.6)), 'trim', nrm=-UP)
+        for sx in (-1, 1):
+            x = sx * (hx + 4)
+            mb.quad(V((x, y0, zr(y0) - 0.6)), V((x, y1, zr(y1) - 0.6)), V((x, y1, zr(y1))), V((x, y0, zr(y0))), 'trim', nrm=V((sx, 0, 0)))
+    # fascia along the front edge with the name, and the back edge
+    for y, nn in ((ys[0], -1), (ys[-1], 1)):
+        mb.quad(V((-hx - 4, y, zr(y) - 3.0)), V((hx + 4, y, zr(y) - 3.0)), V((hx + 4, y, zr(y))), V((-hx - 4, y, zr(y))), 'trim', nrm=V((0, nn, 0)))
+    yf = ys[0] - 0.05
+    text_mesh(mb, 'CORAL BAY INTERNATIONAL', V((0, yf, zr(ys[0]) - 2.55)), V((1, 0, 0)), 2.1, 'neon2', depth=0.12)
+    # canopy columns at the curb (tapered, tree-like heads)
+    for x in range(-int(hx), int(hx) + 1, 20):
+        mb.cyl((x, -hy - ov_f + 2.0, 0), 0.35, zr(-hy - ov_f + 2.0) - 0.6, 'trim', n=10, r2=0.22)
+    # rooftop plant + skylight strip
+    mb.boxp(-30, -4, zr(0) - 0.2, 30, 4, zr(0) + 1.6, 'metal')
+    # jet bridges: telescoping tunnels on wheeled legs, out from the airside wall (+Y)
+    for x in (-80, 0, 80):
+        y0, y1 = hy, hy + 24.0
+        zb = 4.2
+        mb.boxp(x - 1.6, y0, zb, x + 1.6, y1, zb + 3.0, 'metal', bottom=True)
+        mb.boxp(x - 1.62, y0, zb + 1.5, x + 1.62, y1 - 1, zb + 2.3, 'jetwin2')
+        mb.boxp(x - 2.2, y1 - 1, zb - 0.2, x + 2.2, y1 + 2.0, zb + 3.4, 'darkframe', bottom=True)
+        for sx in (-1, 1):
+            mb.boxp(x + sx * 1.2 - 0.2, y1 - 5, 0.6, x + sx * 1.2 + 0.2, y1 - 4.6, zb, 'darkframe')
+            mb.cyl((x + sx * 1.2, y1 - 4.8, 0), 0.45, 0.6, 'black', n=10)
+        mb.boxp(x - 0.5, y0 + 8, 0, x + 0.5, y0 + 9, zb, 'cladding')
+    o = realise(name, mb, palette)
+    return colliders(o, [(0, 0, W, D, 0, H + 3)])
+
+
+def control_tower(name='ctower_a', palette=None):
+    """the control tower: a fluted concrete shaft, a flared glass cab with slanted panes, a radar
+    dome and mast; a two-storey base block"""
+    palette = palette or {}
+    mb = MB()
+    # base block (the tower stands at its east end)
+    bw, bd = 26.0, 16.0
+    walls4(mb, -bw / 2, -bd / 2, bw / 2, bd / 2, 8.0, 'cladding', {
+        'front': grid_plan(bw, 2, 0.0, 4.0, 3.0, 2.2, 1.6, 1.1, cols=2),
+        'back': grid_plan(bw, 2, 0.0, 4.0, 3.0, 2.2, 1.6, 1.1, cols=2),
+        'right': grid_plan(bd, 2, 0.0, 4.0, 3.0, 2.2, 1.6, 1.1, cols=2),
+        'left': grid_plan(bd, 2, 0.0, 4.0, 3.0, 2.2, 1.6, 1.1, cols=2),
+    })
+    roof_slab(mb, -bw / 2, -bd / 2, bw / 2, bd / 2, 8.0, 'roof', par=0.8, pmat='cladding')
+    tx = bw / 2 - 5.0
+    n = 16
+    mb.cyl((tx, 0, 8.0), 3.4, 32.0, 'concrete', n=n, top=False, r2=2.8)
+    # a slot window running up the shaft
+    for k in range(10):
+        z = 10 + k * 3
+        mb.quad(V((tx - 0.4, -3.3 + 0.02 * k, z)), V((tx + 0.4, -3.3 + 0.02 * k, z)), V((tx + 0.4, -3.3 + 0.02 * k, z + 2.0)), V((tx - 0.4, -3.3 + 0.02 * k, z + 2.0)), 'jetwin2', nrm=V((0, -1, 0)))
+    # the cab: an outward-leaning glass drum
+    zc0, zc1 = 41.5, 46.0
+    mb.cyl((tx, 0, 40.0), 2.8, 1.5, 'concrete', n=n, top=False, r2=4.4)
+    mb.cyl((tx, 0, zc0 - 0.3), 4.4, 0.3, 'trim', n=n, top=False, r2=4.4)
+    mb.cyl((tx, 0, zc0), 4.4, zc1 - zc0, 'glass', n=n, top=False, r2=5.4)
+    for k in range(n):
+        a = 2 * math.pi * k / n
+        mb.tube([(tx + 4.42 * math.cos(a), 4.42 * math.sin(a), zc0), (tx + 5.42 * math.cos(a), 5.42 * math.sin(a), zc1)], 0.06, 'darkframe', n=4, caps=False)
+    mb.cyl((tx, 0, zc1), 5.8, 0.6, 'trim', n=n, r2=5.8)
+    mb.cyl((tx, 0, zc1 + 0.6), 3.2, 1.6, 'cladding', n=n)
+    mb.cyl((tx, 0, zc1 + 2.2), 0.12, 6.0, 'metal', n=6)
+    mb.cyl((tx + 1.6, 1.2, zc1 + 2.2), 0.9, 1.4, 'sign', n=12)
+    mb.cyl((tx, 0, zc1 + 8.2), 0.25, 0.4, 'neon', n=8)
+    o = realise(name, mb, palette)
+    return colliders(o, [(0, 0, bw, bd, 0, 9), (tx, 0, 7.2, 7.2, 0, 48)])
+
 BUILDERS = {
     'deco_a': lambda: deco_hotel('deco_a', 24, 16, 4, 3.2, 'SEAGLASS', {'accent': (0.32, 0.74, 0.72)}, 1),
     'deco_b': lambda: deco_hotel('deco_b', 20, 14, 3, 2.6, 'MOONRAY', {'accent': (0.95, 0.55, 0.45)}, 2, pylon=True),
@@ -976,6 +1092,11 @@ BUILDERS = {
     'motel_a': lambda: motel('motel_a', 34, 10, {'accent': (0.2, 0.65, 0.75), 'plaster': (0.98, 0.95, 0.88)}),
     'ware_a': lambda: warehouse('ware_a', 36, 24, {}),
     'garage_a': lambda: parking_garage('garage_a', 40, 30, 5, {'accent': (0.95, 0.75, 0.2)}),
+    'tower_d': lambda: glass_tower('tower_d', 26, 26, 36, {'glass': (0.1, 0.07, 0.045)}, 12, setbacks=((0.55, 0.82),), fins=True, crown=False),
+    'tower_e': lambda: glass_tower('tower_e', 22, 22, 50, {'glass': (0.03, 0.09, 0.075)}, 13, setbacks=((0.7, 0.75), (0.9, 0.5)), podium=1),
+    'tower_f': lambda: glass_tower('tower_f', 30, 20, 30, {'glass': (0.12, 0.085, 0.04)}, 14, setbacks=((0.8, 0.8),), fins=False),
+    'terminal_a': lambda: terminal('terminal_a'),
+    'ctower_a': lambda: control_tower('ctower_a'),
 }
 
 def stats(objs):

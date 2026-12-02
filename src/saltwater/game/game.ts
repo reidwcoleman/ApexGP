@@ -16,6 +16,7 @@ import { makeKitMaterial } from '../render/kitMaterial';
 import { Hud, type Blip } from '../ui/hud';
 import { Audio } from '../audio/audio';
 import { Fx } from '../render/fx';
+import { Extras } from './extras';
 import type { PeopleKit } from '../../people/Humans';
 import type { Lot } from '../world/map';
 
@@ -42,6 +43,13 @@ const AREA_NAMES: Record<string, [string, string]> = {
   suburb: ['Tamarind Heights', 'Coral Bay'],
   port: ['Port of Coral Bay', 'Cold storage & docks'],
   swamp: ['Mangrove Edge', 'Coral Bay'],
+  airport: ['Coral Bay International', 'The airport'],
+  grove: ['Kingfisher Grove', 'Coral Bay'],
+  estate: ['The Estates', 'Kingfisher Grove'],
+  glades: ['The Glades', 'Sawgrass country'],
+  key: ['Coquina Key', 'The end of the road'],
+  overseas: ['Overseas Bridge', 'Out over the open water'],
+  bay: ['Coral Bay', 'Open water'],
 };
 
 const HOSPITAL = { x: 20, z: -60 };
@@ -61,6 +69,8 @@ export class Game implements MissionAPI {
   readonly missions: Missions;
   /** the story's cast, gunmen and cutscenes */
   readonly story: Director;
+  /** map + GPS, stunts, combos, wrecks, boats, flamingos, races */
+  readonly extras: Extras;
   private itemMesh: THREE.Mesh | null = null;
   private boat: { mesh: THREE.Mesh; t: number; going: boolean } | null = null;
   private retryT = 0;
@@ -162,6 +172,7 @@ export class Game implements MissionAPI {
       this.headlights.push(s);
     }
     this.load();
+    this.extras = new Extras(this);
     // start position: outside the Seaglass
     const f = this.front(this.lot('deco_a', { x: 560, z: -60 }), 3.5);
     this.me.pos.set(f.x - Math.sin(f.yaw) * 0.5, 0.15, f.z + 6);
@@ -185,8 +196,9 @@ export class Game implements MissionAPI {
     }
     if (p.has('wanted')) this.heat(parseInt(p.get('wanted')!));
     this.peds.prewarm(26);
-    this.hud.help('<kbd>WASD</kbd> move · <kbd>Shift</kbd> run · <kbd>F</kbd> car · <kbd>RMB</kbd> aim · <kbd>LMB</kbd> fire<br><kbd>Space</kbd> handbrake · <kbd>H</kbd> horn · <kbd>Q</kbd> radio · <kbd>E</kbd> start mission · <kbd>Esc</kbd> pause / story');
+    this.hud.help('<kbd>WASD</kbd> move · <kbd>Shift</kbd> run · <kbd>F</kbd> car · <kbd>RMB</kbd> aim · <kbd>LMB</kbd> fire<br><kbd>Space</kbd> handbrake · <kbd>H</kbd> horn · <kbd>Q</kbd> radio · <kbd>E</kbd> start mission / race · <kbd>M</kbd> map · <kbd>Esc</kbd> pause / story');
     if (p.has('play') || p.has('test') || p.has('mission')) this.startPlay();
+    else this.showTitle();
     // ?mission=id: jump the story to a mission and start it (testing)
     const mid = p.get('mission');
     const mi = MISSIONS.findIndex((x) => x.id === mid);
@@ -194,7 +206,6 @@ export class Game implements MissionAPI {
       this.missions.index = mi;
       this.startMission(MISSIONS[mi]);
     }
-    else this.showTitle();
     if (p.has('nohud')) {
       this.hud.root.style.visibility = 'hidden';
       this.startMarker.visible = false;
@@ -213,7 +224,7 @@ export class Game implements MissionAPI {
       .sw-title button:hover { background: #fff0b8; }
       .sw-title .k { margin-top: 26px; text-align: center; font: 500 14px/1.9 'Barlow', sans-serif; opacity: .8; }
     </style><div><div class="t">SALTWATER</div><div class="s">Coral Bay · ${this.missions.index > 0 ? `${this.missions.index} of ${MISSIONS.length} missions done` : 'a night valet with ambitions'}</div><button>${this.missions.index > 0 ? 'CONTINUE' : 'PLAY'}</button>
-      <div class="k">WASD move · Shift run · F get in / out · Mouse look · Right mouse aim · Left mouse fire<br>Space handbrake · H horn · Q radio · E start a job · Esc pause</div></div>`;
+      <div class="k">WASD move · Shift run · F get in / out · Mouse look · Right mouse aim · Left mouse fire<br>Space handbrake · H horn · Q radio · E start a mission or race · M map · Esc pause</div></div>`;
     document.body.appendChild(el);
     this.hud.root.style.display = 'none';
     el.querySelector('button')!.addEventListener('click', () => this.startPlay());
@@ -302,6 +313,7 @@ export class Game implements MissionAPI {
   private save() {
     try {
       localStorage.setItem('saltwater.save.v1', JSON.stringify({ money: this.money, missions: this.missions.index, hour: this.d.sky.hour }));
+      this.extras?.save();
     } catch {
       /* private mode */
     }
@@ -735,6 +747,7 @@ export class Game implements MissionAPI {
     this.health = 100;
     this.police.reset();
     if (this.inCar) this.exit();
+    this.extras.eject();
     this.me.state = 'idle';
     this.me.health = 100;
     this.me.root.quaternion.identity();
@@ -828,6 +841,17 @@ export class Game implements MissionAPI {
   update(dt: number) {
     const i = this.input;
     this.kerbside.update(dt, this.d.camera.position);
+    // the big map holds the world still
+    if (this.extras.mapOpen) {
+      if (i.hit('KeyM') || i.hit('Escape')) this.extras.closeMap();
+      i.endFrame();
+      return;
+    }
+    if (i.hit('KeyM') && this.started && !this.paused && !this.story.cut) {
+      this.extras.openMap();
+      i.endFrame();
+      return;
+    }
     if (i.hit('Escape') || (this.started && !i.locked && !this.paused && document.pointerLockElement === null && i.hit('KeyP'))) this.togglePause();
     if (this.paused) {
       // the title: a slow drift along the beach strip
@@ -841,6 +865,9 @@ export class Game implements MissionAPI {
       i.endFrame();
       return;
     }
+    // slow motion (stunt jumps): the world runs slower than the clock
+    const realDt = dt;
+    dt *= this.extras.timeScale;
     const city = this.d.city;
     const world = city.collide;
     // ---------------- look
@@ -881,6 +908,7 @@ export class Game implements MissionAPI {
       } else this.me.move(dt, new THREE.Vector2(), world, this.groundY);
       this.hud.prompt(null);
     } else if (this.inCar) this.driveUpdate(dt, alive);
+    else if (this.extras.ride) this.extras.rideUpdate(dt, alive);
     else this.footUpdate(dt, alive);
     this.hud.root.style.opacity = this.story.cut ? '0' : '';
     // ---------------- other vehicles + people
@@ -916,10 +944,13 @@ export class Game implements MissionAPI {
     for (const v of this.parked) if (v !== this.inCar) {
       v.throttle = 0;
       v.brake = 1;
+      // the handbrake too: brake alone at a standstill is reverse gear (parked cars crept backwards)
+      v.handbrake = !this.raceState?.racers.includes(v);
       v.step(dt, world, this.groundY);
     }
     this.updateRace(dt);
     this.carCollisions(dt);
+    this.extras.update(realDt, dt);
     // people hit by cars: police see it
     // ---------------- missions
     const r = this.missions.update(dt);
@@ -1010,6 +1041,8 @@ export class Game implements MissionAPI {
       s.intensity = 160;
     });
     // ---------------- HUD
+    const fast = this.inCar ? this.inCar.speed : this.extras.ride ? Math.abs(this.extras.ride.speed) : 0;
+    this.d.pipe.speedBlur = this.story.cut ? 0 : THREE.MathUtils.clamp((fast - 24) / 30, 0, 1) * (this.inCar?.airborne ? 0.5 : 1);
     this.updateHud(dt);
     this.fx.update(dt);
     // ---------------- camera
@@ -1064,6 +1097,13 @@ export class Game implements MissionAPI {
           this.audio.burst('glass', 0.5, 0);
           this.peds.scare(v.pos.x, v.pos.z, 12);
           this.enter(v);
+          i.endFrame();
+          return;
+        }
+      } else if (this.extras.boatNear()) {
+        this.hud.prompt('<kbd>F</kbd>Take the speedboat');
+        if (i.hit('KeyF')) {
+          this.extras.board(this.extras.boatNear()!);
           i.endFrame();
           return;
         }
@@ -1296,8 +1336,9 @@ export class Game implements MissionAPI {
     const cam = this.d.camera;
     const world = this.d.city.collide;
     let target: THREE.Vector3, dist: number, height: number, yaw: number, pitch: number;
-    if (this.inCar) {
-      const v = this.inCar;
+    const ride = this.inCar ?? this.extras.ride;
+    if (ride) {
+      const v = ride;
       // behind the car, drifting back behind it when you stop looking around
       const behind = v.yaw + Math.PI;
       if (this.camLookT <= 0) {
@@ -1306,12 +1347,12 @@ export class Game implements MissionAPI {
         this.camYaw += d * Math.min(1, dt * (1.6 + v.speed * 0.08));
         this.camPitch += (-0.16 - this.camPitch) * Math.min(1, dt * 2);
       }
-      target = v.pos.clone().add(new THREE.Vector3(0, 1.3, 0));
-      dist = v.meta.L * 0.9 + 3.6 + v.speed * 0.04;
+      target = v.pos.clone().add(new THREE.Vector3(0, this.inCar ? 1.3 : 2.1, 0));
+      dist = v.meta.L * 0.9 + 3.6 + Math.abs(v.speed) * 0.04;
       height = 1.2;
       yaw = this.camYaw;
       pitch = this.camPitch;
-      const fov = 60 + Math.min(16, v.speed * 0.22);
+      const fov = 60 + Math.min(16, Math.abs(v.speed) * 0.22);
       cam.fov += (fov - cam.fov) * Math.min(1, dt * 3);
       cam.updateProjectionMatrix();
     } else {
@@ -1364,7 +1405,8 @@ export class Game implements MissionAPI {
     h.heat(this.police.level, this.police.searching);
     h.weapon = this.inCar ? (this.radioOn ? 'Coral 88.3' : '') : this.weapon === 'pistol' ? `Pistol  ${this.clip} / ${this.ammo}${this.reloadT > 0 ? '  · reloading' : ''}` : 'Fists';
     h.bars(this.health, this.armour);
-    h.speed(this.inCar ? this.inCar.speed * 2.237 : null, this.inCar ? CAR_SPECS[this.inCar.type].name : '');
+    const boat = this.extras.ride;
+    h.speed(this.inCar ? this.inCar.speed * 2.237 : boat ? Math.abs(boat.speed) * 2.237 : null, this.inCar ? CAR_SPECS[this.inCar.type].name : boat ? 'Speedboat' : '');
     h.crosshair(!this.inCar && (this.aiming || this.weapon === 'pistol') && this.health > 0);
     if (this.inCar) h.prompt(null);
     this.hurtT = Math.max(0, this.hurtT - dt);
@@ -1373,7 +1415,7 @@ export class Game implements MissionAPI {
     const P = this.player.pos;
     const zone = this.d.city.map.zoneAt(P.x, P.z);
     const rd = this.d.city.map.roadAt(P.x, P.z);
-    if (rd?.bridge) h.area(rd.name, 'Over the bay');
+    if (rd?.bridge) h.area(rd.name, rd.name.startsWith('Overseas') ? 'Out over the open water' : 'Over the bay');
     else if (P.x > 640) h.area('Ocean Beach', 'The sand');
     else if (AREA_NAMES[zone]) h.area(...AREA_NAMES[zone]);
     // blips
@@ -1387,7 +1429,9 @@ export class Game implements MissionAPI {
       way = { x: this.markerPos.x, z: this.markerPos.z };
     }
     const heading = this.inCar ? this.inCar.yaw : this.me.heading;
-    h.update(dt, P.x, P.z, this.camYaw, heading, blips, way);
+    blips.push(...this.extras.blips());
+    h.zoomOut = THREE.MathUtils.clamp(((this.inCar?.speed ?? Math.abs(this.extras.ride?.speed ?? 0)) - 10) / 30, 0, 1);
+    h.update(dt, P.x, P.z, this.camYaw, heading, blips, way, this.extras.route);
   }
 }
 
