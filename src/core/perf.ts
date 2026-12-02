@@ -1,0 +1,59 @@
+/**
+ * Engine-wide performance patches, loaded first by every game's entry (import '../core/perf').
+ *
+ * 1. Transparent double-sided materials draw in ONE pass. three draws such a material twice (back faces,
+ *    then front) and flips `material.side` with `needsUpdate = true` around each pass, so every one of
+ *    them makes the renderer re-derive its shader parameters (getParameters / getProgram) twice per draw,
+ *    every frame. Profiled on Saltwater and Wobble Mania that was 15-20 % of the main thread with a slow
+ *    CPU. One pass is three's own advice for flat transparent things (hair cards, foliage, decals, glass);
+ *    a material that really needs back-then-front sorting sets `userData.twoPass = true`.
+ *
+ * 2. Shadow casters of different kinds get their own depth material. three draws every shadow with ONE
+ *    shared depth material; when plain, instanced (with or without instance colours), skinned and morphing
+ *    meshes take turns, that material's shader variant no longer matches and is re-derived at each switch.
+ *    Measured on Wobble Mania: 6 % -> 1.5 % of the main thread. Only casters whose shadow needs nothing
+ *    of their own material (no alpha-tested map, alpha map, displacement or alpha-to-coverage) take part;
+ *    the rest keep three's own per-material copies. An object's own customDepthMaterial always wins.
+
+ */
+import * as THREE from 'three';
+
+/** each patch can be switched off at runtime, for A/B measurements (window.__perf in the console) */
+export const perfFlags = { singlePass: true, depthKinds: true };
+(window as unknown as { __perf: typeof perfFlags }).__perf = perfFlags;
+
+const proto = THREE.Material.prototype as unknown as Record<string, unknown>;
+if (!Object.getOwnPropertyDescriptor(proto, 'forceSinglePass')) {
+  Object.defineProperty(proto, 'forceSinglePass', {
+    configurable: true,
+    get(this: THREE.Material) {
+      return perfFlags.singlePass && this.userData?.twoPass !== true;
+    },
+    // (three's constructor and copy() assign false; the choice is userData.twoPass)
+    set() {},
+  });
+}
+
+const depthByKind = new Map<string, THREE.MeshDepthMaterial>();
+const objProto = THREE.Object3D.prototype as unknown as Record<string, unknown>;
+if (!Object.getOwnPropertyDescriptor(objProto, 'customDepthMaterial')) {
+  Object.defineProperty(objProto, 'customDepthMaterial', {
+    configurable: true,
+    get(this: THREE.Object3D & { _cdm?: THREE.Material; isMesh?: boolean }) {
+      if (this._cdm !== undefined || !this.isMesh || !perfFlags.depthKinds) return this._cdm;
+      const o = this as unknown as THREE.Mesh & { isInstancedMesh?: boolean; isSkinnedMesh?: boolean; isBatchedMesh?: boolean; instanceColor?: unknown; morphTexture?: unknown };
+      const ms = (Array.isArray(o.material) ? o.material : [o.material]) as (THREE.MeshStandardMaterial | undefined)[];
+      for (const m of ms) if (!m || (m.alphaTest > 0 && (m.map || m.alphaMap)) || m.displacementMap || m.alphaToCoverage || (m.clippingPlanes && m.clippingPlanes.length)) return undefined;
+      const g = o.geometry;
+      const key = (o.isInstancedMesh ? 'I' + (o.instanceColor ? 'c' : '') + (o.morphTexture ? 'm' : '') : o.isSkinnedMesh ? 'S' : o.isBatchedMesh ? 'B' : 'P') + (g && g.morphAttributes && g.morphAttributes.position ? '+m' + (g.morphAttributes.normal ? 'n' : '') : '');
+      let d = depthByKind.get(key);
+      if (!d) depthByKind.set(key, (d = new THREE.MeshDepthMaterial()));
+      return d;
+    },
+    set(this: { _cdm?: THREE.Material }, v: THREE.Material | undefined) {
+      this._cdm = v;
+    },
+  });
+}
+
+export {};

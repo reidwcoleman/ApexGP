@@ -1,3 +1,4 @@
+import '../core/perf';
 import { chromebookBadge } from '../core/chromebook';
 import '@fontsource/lilita-one/400.css';
 import '@fontsource/barlow/500.css';

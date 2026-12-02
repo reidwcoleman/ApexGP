@@ -1,3 +1,4 @@
+import '../core/perf';
 import * as THREE from 'three';
 import { LF } from './lighting.ts';
 import { Game } from './game.ts';

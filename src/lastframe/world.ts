@@ -10,6 +10,25 @@ import { dress } from './dress.ts';
 import { Grass } from './grass.ts';
 import type { SunInfo } from './sun.ts';
 
+/** the instanced copies of a prop draw with their own copy of its material. three keys a material's shader
+ *  to the kind of mesh it last drew (instanced or not), so one material shared by the placed props and the
+ *  loose ones was re-derived at every switch, in every pass (view, reflection, both lights' shadows): about
+ *  3,400 times a second, 9 % of a slow processor's frame. The copy keeps the original's shader hooks */
+const instMats = new WeakMap<THREE.Material, THREE.Material>();
+function forInstances<T extends THREE.Material>(m: T): T {
+  let c = instMats.get(m) as T | undefined;
+  if (!c) {
+    c = m.clone() as T;
+    // (clone() leaves out the shader hooks, and MeshStandardMaterial's copy() resets the defines they read)
+    const d = (m as unknown as { defines?: Record<string, unknown> }).defines;
+    if (d) (c as unknown as { defines: Record<string, unknown> }).defines = { ...d };
+    c.onBeforeCompile = m.onBeforeCompile;
+    if (Object.prototype.hasOwnProperty.call(m, 'customProgramCacheKey')) c.customProgramCacheKey = m.customProgramCacheKey;
+    instMats.set(m, c);
+  }
+  return c;
+}
+
 export const BASE = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + 'lastframe/';
 /** which map this page is on: picking another reloads the page, so nothing has to be torn down */
 const MAP_Q = new URLSearchParams(location.search).get('map');
@@ -741,7 +760,7 @@ export async function loadWorld(r: THREE.WebGLRenderer, progress: (f: number, wh
       }
       const local = mesh.matrixWorld.clone();
       for (const part of cells.values()) {
-        const inst = new THREE.InstancedMesh(mesh.geometry, mat, part.length);
+        const inst = new THREE.InstancedMesh(mesh.geometry, forInstances(mat), part.length);
         part.forEach((p, i) => {
           q.setFromAxisAngle(UP, p.rot);
           if (p.tilt) q.multiply(q2.setFromAxisAngle(RIGHT, p.tilt));
@@ -925,7 +944,7 @@ export async function loadWorld(r: THREE.WebGLRenderer, progress: (f: number, wh
           return;
         }
         const tiles = new Float32Array(list.length * 4);
-        const inst = new THREE.InstancedMesh(geo, mat, list.length);
+        const inst = new THREE.InstancedMesh(geo, forInstances(mat), list.length);
         inst.name = id;
         inst.userData.small = small;
         inst.userData.fine = fine;

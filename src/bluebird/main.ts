@@ -1,5 +1,6 @@
 // Bluebird Peak: boot, the orbit camera (and a cinematic tour), the night snowcat fleet, VIP guests
 // you can click, labels over lifts and trails, celebrations, Marta's first tips, saving, the frame loop.
+import '../core/perf';
 import { chromebookBadge } from '../core/chromebook';
 import * as THREE from 'three';
 import { Mountain, RUNS, LIFTS, RUN_BY, LIFT_BY, BUILD_SPOTS, HALF } from './mountain.ts';

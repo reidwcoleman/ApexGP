@@ -1,3 +1,4 @@
+import '../core/perf';
 import '@fontsource/lilita-one/400.css';
 import '@fontsource/fredoka/500.css';
 import '@fontsource/fredoka/600.css';

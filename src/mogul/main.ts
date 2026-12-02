@@ -1,5 +1,6 @@
 // Mogul: boot, the title screen, wiring the city, the crowd, the economy and the HUD together, input,
 // the frame loop and saving.
+import '../core/perf';
 import { CITIES } from './cities.ts';
 import { loadCity, type Building } from './city.ts';
 import { World, OWN } from './world.ts';

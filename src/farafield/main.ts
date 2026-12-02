@@ -3,6 +3,7 @@
 // Modes: Classic (five rounds: World, a region, or the Daily Trip everyone shares), Duel (health bars
 // against a ladder of five rivals) and Country Streak (name the country, as many in a row as you
 // can). Every point is XP; every country you're dropped in stamps your passport.
+import '../core/perf';
 import '@fontsource/barlow/latin-500.css';
 import '@fontsource/barlow/latin-600.css';
 import '@fontsource/barlow/latin-800.css';
