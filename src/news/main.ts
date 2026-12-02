@@ -296,6 +296,37 @@ function renderScores() {
     .join('');
 }
 
+/* ---------- the 3 key: the games, in an about:blank tab ---------- */
+
+// Pressing 3 opens a new tab that stays at about:blank and fills it with the games (play.html, the
+// web browser included) in a full-window frame. The tab inherits this site's origin, so saves and
+// settings are the same ones the games use anywhere else on the site.
+function openGames() {
+  const w = window.open('about:blank', '_blank');
+  if (!w) {
+    location.href = './play.html'; // (pop-ups blocked: go there in this tab)
+    return;
+  }
+  const d = w.document;
+  d.title = 'about:blank';
+  const style = d.createElement('style');
+  style.textContent = 'html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:fixed;inset:0;width:100%;height:100%;border:0;display:block}';
+  d.head.appendChild(style);
+  const f = d.createElement('iframe');
+  f.src = new URL('play.html', location.href).href;
+  f.allow = 'fullscreen; autoplay; gamepad; clipboard-read; clipboard-write; microphone; camera; screen-wake-lock; web-share';
+  f.allowFullscreen = true;
+  d.body.appendChild(f);
+  f.focus();
+}
+addEventListener('keydown', (e) => {
+  if (e.key !== '3' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target as HTMLElement | null;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  e.preventDefault();
+  openGames();
+});
+
 /* ---------- start ---------- */
 
 window.addEventListener('hashchange', () => {
