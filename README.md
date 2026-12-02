@@ -2,7 +2,7 @@
 
 A Formula 1 racing game in the browser. Three.js + WebGL2, TypeScript, Vite.
 
-**▶ Play: https://eplnewshub.com/play.html** (the site's front page, https://eplnewshub.com/, is the News Hub: world headlines from tools/news/fetch.mjs) (desktop Chrome/Safari/Edge; keyboard or gamepad)
+**▶ Play: https://eplnewshub.com/play.html** (the site's front page, https://eplnewshub.com/, is Sports Hub: sports stories + live scores, from tools/news/fetch.mjs and ESPN) (desktop Chrome/Safari/Edge; keyboard or gamepad)
 
 The site opens like a console: logo, the lit stage, press any button, who's playing, then a home screen with one row of tiles, the selected game's art filling the screen and activity cards under it. It's measured off real PS5 footage at 1280x720 (`--u` in `index.html`). The games are **Apex GP** (this racing game), **Boostball** (car soccer),
 **Last Frame** (a bodycam shooter, online with friends or against bots), **Palmera** (an open-world city sandbox), **Wobble Mania** (a jelly-bean knockout party, online with friends), **Mogul** and **Tracksmith**, and only the game you pick is loaded: the racing game's loader, pictures and bundle
