@@ -219,6 +219,7 @@ export class Sky {
     return [3, 3, 0, 0.5, 0.5, 0.5];
   }
 
+  private csmFrame = 0;
   update(dt: number, focus?: THREE.Vector3) {
     this.hour = (this.hour + dt * this.rate) % 24;
     const [ia, ib, t, az, azA, azB] = this.blend(this.hour);
@@ -252,6 +253,15 @@ export class Sky {
         l.intensity = this.sun.intensity;
       }
       this.csm.update();
+      // (perf) the near cascade is drawn every frame, the middle one every second frame and the far one every
+      // fourth, never on the same frame: the three were ~520 draws a frame, most of the frame's. A cascade
+      // not drawn keeps its map and the matrix it was drawn with, so its shadows stay where they belong;
+      // something moving in the far ones is a frame or three behind, metres from the camera
+      const n = ++this.csmFrame;
+      this.csm.lights.forEach((l, i) => {
+        l.shadow.autoUpdate = false;
+        l.shadow.needsUpdate = n < 4 || i === 0 || (i === 1 && n % 2 === 1) || (i >= 2 && n % 4 === 2);
+      });
       // every material in the scene takes the cascades (people and cars arrive later)
       this.csmScanT -= dt;
       if (this.csmScanT <= 0) {
