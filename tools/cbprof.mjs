@@ -43,6 +43,12 @@ for (const g of list) {
   // (every draw call counted, per frame)
   await ctx.addInitScript(() => {
     window.__draws = 0;
+    // (the frame's own work: every animation-frame callback timed, so other processes slowing the machine
+    // show up less than in the frame rate)
+    window.__cbT = 0;
+    window.__cbN = 0;
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (f) => raf((t) => { const a = performance.now(); try { f(t); } finally { window.__cbT += performance.now() - a; } });
     for (const C of [WebGL2RenderingContext, WebGLRenderingContext]) {
       for (const m of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements']) {
         const f = C.prototype[m];
@@ -72,6 +78,7 @@ for (const g of list) {
   const measure = () => p.evaluate(async () => {
     const t0 = performance.now();
     const d0 = window.__draws;
+    const c0 = window.__cbT;
     let n = 0;
     await new Promise((res) => {
       const f = () => {
@@ -83,7 +90,7 @@ for (const g of list) {
     });
     const s = (performance.now() - t0) / 1000;
     const cv = [...document.querySelectorAll('canvas')].sort((a, b) => b.width * b.height - a.width * a.height)[0];
-    return { fps: +(n / s).toFixed(1), draws: Math.round((window.__draws - d0) / Math.max(1, n)), px: cv ? `${cv.width}x${cv.height}` : '-', url: location.pathname + location.search };
+    return { fps: +(n / s).toFixed(1), ms: +((window.__cbT - c0) / Math.max(1, n)).toFixed(1), draws: Math.round((window.__draws - d0) / Math.max(1, n)), px: cv ? `${cv.width}x${cv.height}` : '-', url: location.pathname + location.search };
   });
   // (a page that reloads itself once, say for fresh chunks: measured again after it settles)
   let m;
@@ -100,7 +107,7 @@ for (const g of list) {
     count.set(k, (count.get(k) || 0) + 1);
   }
   const top = [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, TOP);
-  console.log(`\n=== ${g} (${CB ? 'chromebook' : 'normal'}, cpu x${RATE}): ${m.fps} fps, ${m.draws} draws/frame, canvas ${m.px} ${m.url}${errs.length ? ', errors: ' + errs.slice(0, 2).join(' | ') : ''}`);
+  console.log(`\n=== ${g} (${CB ? 'chromebook' : 'normal'}, cpu x${RATE}): ${m.fps} fps, ${m.ms} ms of frame code/frame (50 fps needs < 20), ${m.draws} draws/frame, canvas ${m.px} ${m.url}${errs.length ? ', errors: ' + errs.slice(0, 2).join(' | ') : ''}`);
   for (const [k, c] of top) console.log(`  ${((c / total) * 100).toFixed(1).padStart(5)}%  ${k}`);
   // (--files 1: the same time by source file, the systems at a glance)
   if (opt('files', '0') === '1') {

@@ -200,6 +200,7 @@ export class Phys {
       L.body.sleep();
       L.obj.position.copy(p);
       L.obj.quaternion.copy(q);
+      L.obj.updateMatrix();
     }
     for (const d of this.drops) this.dropGone(d);
     this.drops.length = 0;
@@ -356,6 +357,8 @@ export class Phys {
       const t = b.translation(), q = b.rotation(), v = b.linvel();
       L.obj.position.set(t.x, t.y, t.z);
       L.obj.quaternion.set(q.x, q.y, q.z, q.w);
+      // (the props don't update their own matrices: game.ts turns that off, it only moves while awake)
+      L.obj.updateMatrix();
       const s = Math.hypot(v.x, v.y, v.z);
       if (L.speed - s > 1.1) this.onKnock(t.x, t.y, t.z, L.surf, L.speed - s);
       if (L.cart && s > 0.7 && (L.rattle -= dt) <= 0) {

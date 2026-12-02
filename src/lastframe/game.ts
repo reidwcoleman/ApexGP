@@ -36,6 +36,7 @@ import { Graffiti, graffitiFonts, markUp, storeSigns, trenchSigns } from './graf
 /** how thick the air is with dust, by location */
 const SHAFT_GAIN: Record<string, number> = { ward: 0.3, store: 0.3 };
 import type { Body } from './hitbox.ts';
+import { skipEmptyInstances } from '../core/perf';
 
 interface Snap { t: number; x: number; y: number; z: number; yaw: number; pitch: number; lean: number; flags: number; w: number }
 
@@ -236,10 +237,14 @@ export class Game {
   private upFail = 0;
   private frameN = 0;
   holdZone = 0;
+  private get cbLow() {
+    return this.tier === 0 && chromebook();
+  }
 
   constructor(canvas: HTMLCanvasElement) {
     const r = (this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }));
     r.setPixelRatio(1);
+    skipEmptyInstances(r);
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     softShadows();
@@ -587,6 +592,11 @@ export class Game {
       group.add(q.obj);
       phys.addLoose(q.obj, q.def, q.x, q.y, q.z, q.rot);
     }
+    // (perf) ~750 nodes whose matrices were rebuilt every frame though nearly all of them lie still: each prop's
+    // matrix is set here once, and again by the physics only while its body is awake (physics.ts)
+    group.updateMatrixWorld(true);
+    group.traverse((o) => (o.matrixAutoUpdate = false));
+    group.matrixAutoUpdate = true;
     phys.onKnock = (x, y, z, surf, v) => {
       const p = this.tmp.set(x, y, z);
       if (p.distanceToSquared(this.cam.position) > 900) return;
@@ -636,6 +646,34 @@ export class Game {
    * less for a bottle. Every one in view was drawn before, through the walls of every room behind (~40 % of
    * the main view's draws on the ward). Only a prop this hid is shown again by it.
    */
+  /**
+   * (Chromebook mode on Low) the level's own props, one by one (a chair, a trolley, a sign: a draw or several each, and
+   * nothing culled them by distance) go out of sight past 14 m (rooms and corridors: most of what that hides is behind a wall anyway). Not the building, its joinery, or anything big.
+   */
+  private propList: { m: THREE.Object3D; x: number; y: number; z: number; r: number }[] | null = null;
+  private propTick = 0;
+  private cullProps(cp: THREE.Vector3) {
+    if (!this.propList) {
+      const list: { m: THREE.Object3D; x: number; y: number; z: number; r: number }[] = [];
+      const veg = new Set<THREE.Object3D>(this.L.vegCells.map((v) => v.mesh));
+      const bs = new THREE.Sphere();
+      this.L.group.updateMatrixWorld(true);
+      this.L.group.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || (m as THREE.InstancedMesh).isInstancedMesh || veg.has(m) || !m.visible || !m.frustumCulled) return;
+        if (m.userData.arch || m.userData.small || m.userData.patch) return;
+        if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+        bs.copy(m.geometry.boundingSphere!).applyMatrix4(m.matrixWorld);
+        if (bs.radius > 3) return;
+        list.push({ m, x: bs.center.x, y: bs.center.y, z: bs.center.z, r: bs.radius });
+      });
+      this.propList = list;
+    }
+    // (a few frames apart: walking, nothing comes much closer in a tenth of a second)
+    if (++this.propTick % 6) return;
+    for (const q of this.propList) q.m.visible = Math.hypot(q.x - cp.x, q.y - cp.y, q.z - cp.z) - q.r < 14;
+  }
+
   private cullLoose(cp: THREE.Vector3, reach: number) {
     const g = this.looseGroup;
     if (!g) return;
@@ -2521,12 +2559,15 @@ export class Game {
         h.length = 0;
         h.push(this.fx.group);
         if (this.mySoldier) h.push(this.mySoldier.root);
-        this.env.update(this.scene, this.cam.position, h, this.tier >= 2 ? 4 : this.tier === 1 ? 6 : 10);
+        // (Chromebook mode on Low: a side every 30 frames, the gun's reflection barely changes walking)
+        this.env.update(this.scene, this.cam.position, h, this.tier >= 2 ? 4 : this.tier === 1 ? 6 : this.cbLow ? 30 : 10);
       }
       // after the mirror, which puts back whatever it hid
       const cp = this.cam.position;
-      const rk = TIERS[this.tier].reach;
+      // (Chromebook mode on Low: the props' and the plants' reach cut back again: they were most of the draws)
+      const rk = TIERS[this.tier].reach * (this.cbLow ? 0.45 : 1);
       for (const v of this.L.vegCells) v.mesh.visible = Math.hypot(v.x - cp.x, v.z - cp.z) < v.reach * rk;
+      if (this.cbLow) this.cullProps(cp);
       this.cullLoose(cp, rk);
       if (this.sunSettle > 0 && --this.sunSettle === 0 && this.sunBake) {
         // everything has dropped the last inch onto its shelf by now: from here it stands in the big map
