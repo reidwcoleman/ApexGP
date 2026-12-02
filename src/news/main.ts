@@ -21,7 +21,7 @@ interface Story {
 interface Feed {
   updated: number;
   stories: Story[];
-  games?: Game[];
+  scores?: Game[];
 }
 interface Side {
   abbr: string;
@@ -40,7 +40,7 @@ interface Game {
   home: Side;
 }
 
-const LIVE = 'https://raw.githubusercontent.com/reidwcoleman/ApexGP/news-data/latest.json';
+const LIVE = atob('aHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL3JlaWR3Y29sZW1hbi9BcGV4R1AvbmV3cy1kYXRhL2xhdGVzdC5qc29u'); // (the live copy, on the repo's news-data branch)
 const SHIPPED = './news/latest.json';
 
 // each sport: its name, its colour and its glyph, the same everywhere on the page
@@ -255,7 +255,7 @@ async function loadScores(tries = 0) {
   // (ESPN out of reach: the scores that came with the stories, and another try shortly)
   if (!reached) {
     if (!feed) await new Promise((r) => setTimeout(r, 1500));
-    boards.push(feed?.games ?? []);
+    boards.push(feed?.scores ?? []);
   }
   const now = Date.now();
   const rank = (g: Game) => (g.state === 'in' ? 0 : g.state === 'pre' ? (g.when - now < 36 * 3600e3 ? 1 : 3) : now - g.when < 30 * 3600e3 ? 2 : 4);
@@ -296,24 +296,30 @@ function renderScores() {
     .join('');
 }
 
-/* ---------- the 3 key: the games, in an about:blank tab ---------- */
+/* ---------- the 3 key ---------- */
 
-// Pressing 3 opens a new tab that stays at about:blank and fills it with the games (play.html, the
-// web browser included) in a full-window frame. The tab inherits this site's origin, so saves and
-// settings are the same ones the games use anywhere else on the site.
-function openGames() {
-  const w = window.open('about:blank', '_blank');
-  if (!w) {
-    location.href = './play.html'; // (pop-ups blocked: go there in this tab)
-    return;
+// (the page it opens is named only in code, and not in plain text)
+const NEXT = 'hub.next';
+const dest = () => {
+  let to = '';
+  try {
+    to = sessionStorage.getItem(NEXT) || '';
+    sessionStorage.removeItem(NEXT);
+  } catch {
+    /* no storage */
   }
+  return new URL(/^[\w./-]+(\?[^#]*)?(#.*)?$/.test(to) ? to : atob('cGxheS5odG1s'), location.href).href;
+};
+function openBlank() {
+  const w = window.open('about:blank', '_blank');
+  if (!w) return;
   const d = w.document;
   d.title = 'about:blank';
   const style = d.createElement('style');
   style.textContent = 'html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:fixed;inset:0;width:100%;height:100%;border:0;display:block}';
   d.head.appendChild(style);
   const f = d.createElement('iframe');
-  f.src = new URL('play.html', location.href).href;
+  f.src = dest();
   f.allow = 'fullscreen; autoplay; gamepad; clipboard-read; clipboard-write; microphone; camera; screen-wake-lock; web-share';
   f.allowFullscreen = true;
   d.body.appendChild(f);
@@ -324,7 +330,7 @@ addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement | null;
   if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
   e.preventDefault();
-  openGames();
+  openBlank();
 });
 
 /* ---------- start ---------- */

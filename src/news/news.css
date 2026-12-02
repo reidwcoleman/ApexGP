@@ -48,6 +48,7 @@ img { display: block; }
 .bar { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); border-bottom: 1px solid transparent; transition: border-color 0.2s; }
 body.scrolled .bar { border-bottom-color: var(--line); }
 .bar-in { display: flex; align-items: center; gap: 24px; height: 68px; }
+.secs { margin-left: auto; }
 .logo { display: inline-flex; align-items: center; gap: 10px; flex: none; }
 .mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--acc); color: #fff; transition: transform 0.3s var(--ease); }
 .mark svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
@@ -60,10 +61,6 @@ body.scrolled .bar { border-bottom-color: var(--line); }
 .secs a .gl { color: var(--c); font-size: 17px; }
 .secs a:hover { background: var(--sunk); color: var(--ink); }
 .secs a[aria-current='page'] { background: var(--ink); color: var(--bg); }
-.games { display: inline-flex; align-items: center; gap: 8px; flex: none; height: 40px; padding: 0 18px 0 14px; border-radius: 999px; background: var(--acc); color: var(--acc-ink); font-weight: 700; font-size: 14px; transition: transform 0.15s var(--ease), box-shadow 0.2s; }
-.games svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.games:hover { box-shadow: 0 6px 18px color-mix(in srgb, var(--acc) 40%, transparent); }
-.games:active { transform: scale(0.97); }
 
 /* ---------- scores ---------- */
 .scores { background: var(--surface); border-block: 1px solid var(--line); }
@@ -193,7 +190,6 @@ a:hover .ph img { transform: scale(1.04); }
   .strip { margin: 0 -16px; padding: 2px 16px; mask-image: none; }
   .bar-in { flex-wrap: wrap; height: auto; gap: 0 12px; padding-top: 10px; }
   .logo { height: 44px; }
-  .games { margin-left: auto; }
   .secs { order: 3; flex-basis: 100%; margin: 4px -16px 0; padding: 4px 16px 10px; mask-image: none; }
   .bento { grid-template-columns: 1fr; height: auto; }
   .over.big { height: min(118vw, 520px); }
@@ -222,8 +218,6 @@ a:hover .ph img { transform: scale(1.04); }
   .skel i:nth-child(3) { display: none; }
 }
 @media (max-width: 520px) {
-  .games span { display: none; }
-  .games { width: 44px; height: 44px; padding: 0; justify-content: center; }
   .duo { grid-template-columns: 1fr; }
   .over.mid { height: 220px; }
   .cards.grid { grid-template-columns: 1fr; }

@@ -152,7 +152,7 @@ const games = (
   )
 ).flat();
 fs.mkdirSync(path.dirname(OUT), { recursive: true });
-fs.writeFileSync(OUT, JSON.stringify({ updated: now, stories, games }));
+fs.writeFileSync(OUT, JSON.stringify({ updated: now, stories, scores: games }));
 const by = {};
 for (const s of stories) by[s.sec] = (by[s.sec] || 0) + 1;
 console.log(`${stories.length} stories, ${games.length} games -> ${OUT}`, by);

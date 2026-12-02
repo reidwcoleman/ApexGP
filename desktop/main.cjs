@@ -41,7 +41,7 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, backgroundThrottling: false },
   });
   win.removeMenu();
-  win.loadURL('app://game/index.html');
+  win.loadURL('app://game/play.html');
   // F11 / Cmd+Ctrl+F: fullscreen (Esc stays with the game)
   win.webContents.on('before-input-event', (e, input) => {
     if (input.type === 'keyDown' && (input.key === 'F11' || (input.meta && input.control && input.key.toLowerCase() === 'f'))) {

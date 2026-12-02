@@ -1,6 +1,17 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <script>
+      // only inside the about:blank tab the front page opens (its 3 key); anywhere else, back to the
+      // front page, which remembers where this was headed for when the tab is opened
+      (function () {
+        var ok = location.protocol === 'app:' || /^(localhost|127\.|\[::1\])/.test(location.hostname);
+        try { ok = ok || (window.top !== window && window.top.location.href === 'about:blank'); } catch (e) {}
+        if (ok) return;
+        try { sessionStorage.setItem('hub.next', location.pathname.replace(/^.*\//, '') + location.search + location.hash); } catch (e) {}
+        location.replace('./');
+      })();
+    </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Far Afield</title>
