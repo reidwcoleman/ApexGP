@@ -59,9 +59,10 @@ export interface CarRig {
   setDash?(d: DashState): void;
   /** the steering wheel (turning with setSteer; null below the nearest level): the TAA follows its turn */
   readonly wheel?: THREE.Object3D | null;
-  setDetail(level: 0 | 1 | 2): void;
+  /** 3: the farthest look, the whole car as one mesh in flat team colours (one draw; Low/Medium only) */
+  setDetail(level: 0 | 1 | 2 | 3): void;
   /** the level of detail shown now (the big screens' feed borrows a nearer one for its own lens) */
-  readonly detailLevel: 0 | 1 | 2;
+  readonly detailLevel: 0 | 1 | 2 | 3;
   /**
    * show / hide the driver (hidden for the cameras where his head is, and when he's out of the car).
    * `hands`: keep his gloved hands on the wheel while he's hidden (the onboard cameras inside the cockpit)
@@ -205,6 +206,35 @@ export function carTriangles(level: 0 | 1 | 2) {
 /** every far-LOD shadow-casting mesh of a car merged into one position-only geometry (car space, at rest); shared */
 const SHADOW_GEO: (THREE.BufferGeometry | undefined)[] = [];
 const SHADOW_MAT = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false, depthWrite: false });
+/** the farthest look's one material: lit, no textures, the colours in the vertices */
+const FAR_MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
+FAR_MAT.name = 'car-far-L3';
+const avgCache = new WeakMap<object, THREE.Color>();
+/** a part's colour from far away: its material colour, times its texture's average if it has one (the livery) */
+function farColour(mat: THREE.MeshStandardMaterial, out: THREE.Color) {
+  out.copy(mat.color ?? out.set(1, 1, 1));
+  const img = mat.map?.image as (CanvasImageSource & { width?: number; height?: number }) | undefined;
+  if (!img || !img.width) return out;
+  let avg = avgCache.get(img);
+  if (!avg) {
+    avg = new THREE.Color(1, 1, 1);
+    try {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 8;
+      const cx = cv.getContext('2d', { willReadFrequently: true })!;
+      cx.drawImage(img, 0, 0, 8, 8);
+      const d = cx.getImageData(0, 0, 8, 8).data;
+      let r = 0, g = 0, b = 0;
+      for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+      const n = (d.length / 4) * 255;
+      avg.setRGB(r / n, g / n, b / n, THREE.SRGBColorSpace);
+    } catch {
+      /* a texture that can't be read here: the material colour alone */
+    }
+    avgCache.set(img, avg);
+  }
+  return out.multiply(avg);
+}
 function shadowGeometry(level: 1 | 2, parts: THREE.Object3D[], root: THREE.Object3D): THREE.BufferGeometry {
   const known = SHADOW_GEO[level];
   if (known) return known;
@@ -1270,6 +1300,61 @@ export function createCar(team: Team, driver: Driver, seat: 0 | 1, opts: { envMa
   // one merged far-LOD silhouette for the shadow pass (see shadowPass); never drawn by the camera
   const shadowProxy = new THREE.Mesh(shadowGeometry(2, [bodyL[2], unsprungL[2], wheelsFar], root), SHADOW_MAT);
 
+  // the farthest look (detail 3), built the first time it's wanted: L2's body, suspension and wheels as ONE mesh,
+  // each part in its material's colour (a livery's, averaged off its texture), lit plainly. 16 draws -> 1 for a
+  // car that is a few dozen pixels across
+  let far: THREE.Mesh | null = null;
+  const buildFar = () => {
+    root.updateMatrixWorld(true);
+    const inv = root.matrixWorld.clone().invert();
+    const parts: THREE.BufferGeometry[] = [];
+    const m = new THREE.Matrix4();
+    const c = new THREE.Color();
+    for (const p of [bodyL[2], unsprungL[2], wheelsFar])
+      p.traverse((o) => {
+        const me = o as THREE.Mesh;
+        if (!me.isMesh || (o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.SkinnedMesh).isSkinnedMesh) return;
+        const mat = (Array.isArray(me.material) ? me.material[0] : me.material) as THREE.MeshStandardMaterial;
+        if (!mat || mat.transparent || mat === blurMat || !me.geometry.getAttribute('position')) return;
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', me.geometry.getAttribute('position').clone());
+        const n = me.geometry.getAttribute('normal');
+        if (n) g.setAttribute('normal', n.clone());
+        else g.computeVertexNormals();
+        if (me.geometry.index) g.setIndex(me.geometry.index.clone());
+        g.applyMatrix4(m.multiplyMatrices(inv, me.matrixWorld));
+        farColour(mat, c);
+        const cols = new Float32Array(g.getAttribute('position').count * 3);
+        for (let i = 0; i < cols.length; i += 3) { cols[i] = c.r; cols[i + 1] = c.g; cols[i + 2] = c.b; }
+        g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+        parts.push(g.index ? g.toNonIndexed() : g);
+      });
+    if (!parts.length) return null;
+    let total = 0;
+    for (const g of parts) total += g.getAttribute('position').count;
+    const P = new Float32Array(total * 3), N = new Float32Array(total * 3), C = new Float32Array(total * 3);
+    let o = 0;
+    for (const g of parts) {
+      P.set(g.getAttribute('position').array as Float32Array, o);
+      N.set(g.getAttribute('normal').array as Float32Array, o);
+      C.set(g.getAttribute('color').array as Float32Array, o);
+      o += g.getAttribute('position').count * 3;
+      g.dispose();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(C, 3));
+    geo.computeBoundingSphere();
+    const f = new THREE.Mesh(geo, FAR_MAT);
+    f.name = 'far-L3';
+    f.castShadow = false;
+    f.receiveShadow = false;
+    f.visible = false;
+    root.add(f);
+    return f;
+  };
+
   shadowProxy.name = 'shadow-proxy';
   shadowProxy.castShadow = true;
   shadowProxy.receiveShadow = false;
@@ -1433,7 +1518,7 @@ export function createCar(team: Team, driver: Driver, seat: 0 | 1, opts: { envMa
       : anchor('eyes', [0, HELMET_C[1] - 0.014, HELMET_C[2] + 0.1], body),
   };
   // ---- state
-  let detail: 0 | 1 | 2 = 0;
+  let detail: 0 | 1 | 2 | 3 = 0;
   let blur = 0;
   let rainOn = false;
   let rainT = 0;
@@ -1483,6 +1568,8 @@ export function createCar(team: Team, driver: Driver, seat: 0 | 1, opts: { envMa
   };
 
   const applyVisibility = () => {
+    if (detail === 3 && !far) far = buildFar();
+    if (far) far.visible = detail === 3;
     bodyL.forEach((g, i) => (g.visible = i === detail));
     unsprungL.forEach((g, i) => (g.visible = i === detail));
     wheelsFar.visible = detail === 2;

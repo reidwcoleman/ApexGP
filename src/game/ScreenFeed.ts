@@ -189,7 +189,7 @@ export class ScreenFeed {
   private readonly sphere = new THREE.Sphere();
   private readonly tmp = new THREE.Vector3();
   private readonly hiddenNow: THREE.Object3D[] = [];
-  private readonly lodded: [CarRig, 0 | 1 | 2][] = [];
+  private readonly lodded: [CarRig, 0 | 1 | 2 | 3][] = [];
   private readonly dist: number[] = [];
   private readonly order: number[] = [];
   private readonly shown: CarRig[] = [];

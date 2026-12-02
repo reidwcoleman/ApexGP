@@ -21,6 +21,8 @@ export class CarView {
    * right beside it.
    */
   static lodScale = 1;
+  /** the on-screen distance past which a car draws as one mesh (CarModel detail 3); set per quality by Game */
+  static farLevel = Infinity;
   readonly rig: CarRig;
   private readonly up = new THREE.Vector3();
   private readonly fwd = new THREE.Vector3();
@@ -29,7 +31,7 @@ export class CarView {
   private readonly q = new THREE.Quaternion();
   private readonly pos = new THREE.Vector3();
   private smoothedUp = new THREE.Vector3(0, 1, 0);
-  private detail: 0 | 1 | 2 = 0;
+  private detail: 0 | 1 | 2 | 3 = 0;
   private first = true;
   /** pit stop: the jacks' lift at the front and rear (0 … 1), applied on the next sync */
   private liftF = 0;
@@ -98,7 +100,7 @@ export class CarView {
 
     // (distance as it looks on screen: a long lens brings a far car close, a wide one pushes it away)
     const d = camPos.distanceTo(this.pos) * CarView.lodScale;
-    const want: 0 | 1 | 2 = isPlayer || d < 13 ? 0 : d < 75 ? 1 : 2;
+    const want: 0 | 1 | 2 | 3 = isPlayer || d < 13 ? 0 : d < 75 ? 1 : d < CarView.farLevel ? 2 : 3;
     if (want !== this.detail) {
       this.detail = want;
       rig.setDetail(want);

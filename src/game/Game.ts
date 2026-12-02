@@ -3381,6 +3381,8 @@ export class Game {
     // triangles and ~350 draws; a slower GPU spends them where you can't tell)
     const lodQ = this.gfx.qualityLevel === 'low' ? 2.2 : this.gfx.qualityLevel === 'medium' ? 1.4 : 1;
     CarView.lodScale = (lodQ * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2)) / Math.tan(THREE.MathUtils.degToRad(25));
+    // (and past this, Low / Medium draw a car as one mesh in flat colours: a car a few dozen pixels across)
+    CarView.farLevel = this.gfx.qualityLevel === 'low' ? 150 : this.gfx.qualityLevel === 'medium' ? 190 : Infinity;
     this.camPos.copy(this.camera.position);
     const onboardEye = INSIDE_CAR[this.cams.view] === true;
     const visor = this.cams.view === 'helmet' && (this.state === 'race' || this.state === 'intro' || this.state === 'paused');
