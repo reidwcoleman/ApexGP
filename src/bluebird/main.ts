@@ -310,7 +310,8 @@ async function boot() {
       const lock = sim.lockReason('lift.' + id);
       const load = sim.liftLoad[id] ?? 0;
       const lc = load > 0.9 ? '#e5302f' : load > 0.6 ? '#f9b72e' : '#3fe07a';
-      const busy = lv && sim.isOpen && !br ? `<span class="ld" title="How busy"><b style="width:${Math.min(100, load * 100).toFixed(0)}%;background:${lc}"></b></span>` : '';
+      // (the bar in 10 % steps: a label whose html changes is rebuilt and measured again, and the load moves every frame)
+      const busy = lv && sim.isOpen && !br ? `<span class="ld" title="How busy"><b style="width:${Math.min(100, Math.round(load * 10) * 10)}%;background:${lc}"></b></span>` : '';
       const html = br
         ? `${icon('wrench', 13)} ${l.def.name} <small>fixing, ${Math.ceil(sim.fixLeft(id))} min</small>`
         : lv ? `${icon(l.def.kind === 'chair' ? 'chair' : l.def.kind, 14)} ${l.def.name} <span class="lv">${lv}</span>${busy}` : `${icon('lock', 13)} ${l.def.name} <small>${lock ? lock : money(ITEM_BY['lift.' + id].build)}</small>`;

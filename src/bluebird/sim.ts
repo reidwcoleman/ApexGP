@@ -65,6 +65,10 @@ export interface SaveState {
 }
 const FRESH_EXTRA = { event: null, evReady: {}, evCount: 0, legend: 0, seasons: 0, gen: [], genN: 0, bestIncome: 0, passed: 0, deal: null, deals: 0, trophies: [] as string[], vips: 0, boostsUsed: 0, boostCd: {} as Record<string, number>, promoDay: 0, happyUntil: 0, sawPowder: false };
 
+// (two formatters made once: toLocaleString with options builds a new one per call, and the HUD formats
+// dozens of amounts a frame)
+const FMT0 = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+const FMT2 = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 export const money = (n: number, cents = false) => {
   const s = n < 0 ? '-' : '';
   n = Math.abs(n);
@@ -72,7 +76,7 @@ export const money = (n: number, cents = false) => {
   if (n >= 1e9) return `${s}$${(n / 1e9).toFixed(2)}B`;
   if (n >= 1e6) return `${s}$${(n / 1e6).toFixed(2)}M`;
   if (n >= 1e5) return `${s}$${(n / 1e3).toFixed(1)}k`;
-  return `${s}$${n.toLocaleString(undefined, { maximumFractionDigits: cents ? 2 : 0 })}`;
+  return `${s}$${(cents ? FMT2 : FMT0).format(n)}`;
 };
 
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };

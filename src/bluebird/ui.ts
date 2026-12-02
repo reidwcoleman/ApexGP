@@ -251,11 +251,18 @@ export class UI {
   }
 
   // ------------------------------------------------------------------ per frame
+  private cashT = 0;
   update(dt: number) {
     const sim = this.sim, s = sim.s;
     this.cashShown += (s.cash - this.cashShown) * Math.min(1, dt * 9);
     if (Math.abs(s.cash - this.cashShown) < 1) this.cashShown = s.cash;
-    setHtml(this.el.cash, `<div class="cash">${money(this.cashShown)}</div><div class="rate"><b>+${money(sim.perMinute)}</b> a minute</div>`);
+    // (perf) the counter is redrawn ten times a second: income moves it every frame, and each new figure
+    // restyled and laid out the HUD)
+    this.cashT -= dt;
+    if (this.cashT <= 0) {
+      this.cashT = 0.1;
+      setHtml(this.el.cash, `<div class="cash">${money(this.cashShown)}</div><div class="rate"><b>+${money(sim.perMinute)}</b> a minute</div>`);
+    }
     this.refreshT -= dt;
     if (this.refreshT > 0) return;
     this.refreshT = 0.25;
@@ -624,6 +631,7 @@ export class UI {
 
   // ------------------------------------------------------------------ labels over the 3D view
   labels(list: Label[]) {
+    const show = (n: HTMLElement, on: boolean) => { if ((n as any)._on !== on) { (n as any)._on = on; n.style.display = on ? '' : 'none'; } };
     const seen = new Set<string>();
     const placed: [number, number, number, number][] = [];
     // drops and events first, then problems, then everything else; overlapping labels step up or hide
@@ -645,8 +653,10 @@ export class UI {
       const cls = 'lbl ' + (L.cls ?? '') + (L.click ? ' clk' : '');
       if (n.className !== cls) { n.className = cls; (n as any)._w = 0; }
       if (n.dataset.h !== L.html) { n.dataset.h = L.html; n.innerHTML = L.html; (n as any)._w = 0; }
-      if (L.hidden) { n.style.display = 'none'; continue; }
-      n.style.display = '';
+      // (perf) a style is written only when it changes: rewriting the same display and transform on every
+      // label every frame still made the browser restyle them all)
+      if (L.hidden) { show(n, false); continue; }
+      show(n, true);
       if (!(n as any)._w) { (n as any)._w = n.offsetWidth; (n as any)._h = n.offsetHeight; }
       const w = (n as any)._w as number, h = (n as any)._h as number;
       let y = L.y, ok = false;
@@ -655,8 +665,9 @@ export class UI {
         ok = !placed.some((p) => box[0] < p[2] && box[2] > p[0] && box[1] < p[3] && box[3] > p[1]);
         if (ok) placed.push(box); else y -= h + 4;
       }
-      if (!ok && r >= 2) { n.style.display = 'none'; continue; }
-      n.style.transform = `translate(${L.x.toFixed(0)}px, ${y.toFixed(0)}px) translate(-50%, -100%)`;
+      if (!ok && r >= 2) { show(n, false); continue; }
+      const tf = `translate(${L.x.toFixed(0)}px, ${y.toFixed(0)}px) translate(-50%, -100%)`;
+      if ((n as any)._tf !== tf) { (n as any)._tf = tf; n.style.transform = tf; }
     }
     for (const [id, n] of this.labelNodes) if (!seen.has(id)) { n.remove(); this.labelNodes.delete(id); }
   }

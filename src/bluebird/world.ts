@@ -123,7 +123,9 @@ export class World {
 
   constructor(canvas: HTMLCanvasElement, m: Mountain) {
     this.m = m;
-    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }));
+    // (no antialias on the screen itself: everything is drawn into the composer's own MSAA target, and the
+    // screen only ever gets one full-screen pass; a multisampled screen buffer was memory and bandwidth for nothing)
+    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }));
     // (Chromebook mode: under one pixel per CSS pixel; no MSAA buffer or bloom pass below; a 1024 shadow map)
     r.setPixelRatio(chromebook() ? chromebookPixelRatio(0.75) : Math.min(window.devicePixelRatio, 1.6));
     r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -225,8 +227,15 @@ export class World {
     this.uni.uLamps.value = on ? 1 : 0;
   }
 
+  // (perf) the snow's state goes up to the GPU at most six times a second: it changes slowly (the
+  // groomers' fresh lines are drawn by syncTrails), and refilling and uploading both maps every frame was
+  // a steady cost
+  private snowAt = 0;
   syncSnow(sim: Sim) {
     if (!sim.dirty) return;
+    const now = performance.now();
+    if (now - this.snowAt < 160) return;
+    this.snowAt = now;
     sim.dirty = false;
     const b = this.stateBuf, d = this.dirBuf;
     const { groom, powder, depth, dirA, dirB } = sim;
@@ -892,7 +901,36 @@ float gBump = 0.0; float gSpark = 0.0;`)
   /** register a material that glows at night */
   glow(m: THREE.MeshStandardMaterial, k = 1) { this.glowMats.push({ m, k }); return m; }
 
-  render() { this.updateLods(); this.composer.render(); }
+  render() { this.updateLods(); this.governRes(); this.composer.render(); }
+
+  /**
+   * (perf) resolution follows the frame rate: frames averaging over ~22 ms for two seconds step the render
+   * scale down (to 70 % of the starting one at most), well under ~14 ms for five seconds step it back up.
+   * The resort is a slow, wide view: a slightly softer picture beats a stutter on a weak laptop.
+   */
+  private resBase = 0;
+  private resK = 1;
+  private resT = 0;
+  private resAvg = 16;
+  private resLast = 0;
+  private governRes() {
+    const now = performance.now();
+    const dt = this.resLast ? now - this.resLast : 16;
+    this.resLast = now;
+    if (dt > 250 || document.hidden) return;   // (a hitch or a background tab says nothing)
+    if (!this.resBase) this.resBase = this.renderer.getPixelRatio();
+    this.resAvg += (dt - this.resAvg) * 0.05;
+    const slow = this.resAvg > 22, fast = this.resAvg < 14;
+    this.resT = slow ? Math.max(0, this.resT) + dt : fast ? Math.min(0, this.resT) - dt : 0;
+    let k = this.resK;
+    if (this.resT > 2000 && k > 0.7) k = Math.max(0.7, k - 0.1);
+    else if (this.resT < -5000 && k < 1) k = Math.min(1, k + 0.1);
+    else return;
+    this.resT = 0;
+    this.resK = k;
+    this.renderer.setPixelRatio(this.resBase * k);
+    this.resize();
+  }
 }
 
 /** merge every plain mesh under root into one mesh per material (fewer draw calls) */
