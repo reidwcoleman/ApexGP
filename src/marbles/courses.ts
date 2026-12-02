@@ -139,7 +139,7 @@ export const ROUNDS: Record<RoundId, RoundInfo> = {
  * host's). The default is every round once, for the test links (?round=N).
  */
 // (the old running order keeps its indexes for the test tools; the team round is 6)
-export const DEFAULT_SHOW: RoundId[] = ['timber', 'paintmill', 'jumpclub', 'ridge', 'tiptop', 'summit', 'paintparty', 'hopscotch', 'bonkbay', 'knockknock', 'whirligig', 'bonkalley', 'wobblewalk', 'skystairs', 'jellyjunction', 'crownpeak', 'splatring', 'punchline', 'rumblehill', 'lavarush', 'meltdown', 'petalpass', 'ticktock', 'moonrun', 'sliprink', 'stormdeck', 'rocketrumble', 'colourcall', 'discodash', 'bigtop', 'treasuretrail', 'blockparty', 'beanbaygp', 'beancup', 'bigpush', 'beanhoops', 'sundaespeedway', 'gatecrashers', 'crowngp'];
+export const DEFAULT_SHOW: RoundId[] = ['timber', 'paintmill', 'jumpclub', 'ridge', 'tiptop', 'summit', 'paintparty', 'hopscotch', 'bonkbay', 'knockknock', 'whirligig', 'bonkalley', 'wobblewalk', 'skystairs', 'jellyjunction', 'crownpeak', 'splatring', 'punchline', 'rumblehill', 'lavarush', 'meltdown', 'petalpass', 'ticktock', 'moonrun', 'sliprink', 'stormdeck', 'rocketrumble', 'colourcall', 'discodash', 'bigtop', 'treasuretrail', 'blockparty', 'beanbaygp', 'beancup', 'bigpush', 'beanhoops', 'sundaespeedway', 'crowngp'];
 export const SHOW: RoundInfo[] = DEFAULT_SHOW.map((id) => ROUNDS[id]);
 /** the rounds a show is dealt from (the old chute races are kept for the test links only) */
 export const RACE_POOL: RoundId[] = ['hopscotch', 'bonkbay', 'knockknock', 'whirligig', 'bonkalley', 'wobblewalk', 'skystairs', 'jellyjunction', 'punchline', 'rumblehill', 'lavarush', 'petalpass', 'ticktock', 'moonrun', 'sliprink', 'discodash', 'bigtop', 'treasuretrail', 'blockparty'];
@@ -151,12 +151,12 @@ export const PARTY_POOL: RoundId[] = ['paintparty', 'splatring', 'beancup', 'big
 export const BALL_ROUNDS: RoundId[] = ['beancup', 'bigpush', 'beanhoops'];
 /**
  * The finals. A show ends in one of them, and they're dealt like cards: none comes round again
- * until the others have all had their turn. Gate Crashers (a gate each, balls, lives), the Crown
- * Grand Prix (karts) and Crown Peak (the long race). Crown Keeper (hold the crown) and Bean Bowl
- * (football) were taken out of the show at the user's request on 2026-12-01 (their code is still
- * here, but no show deals them and the test links no longer reach them).
+ * until the others have all had their turn: the Crown Grand Prix (karts) and Crown Peak (the long
+ * race). Crown Keeper (hold the crown) and Bean Bowl (football) were taken out of the show at the
+ * user's request on 2026-12-01, and Gate Crashers (a gate each, balls, lives) on 2026-12-02 (their
+ * code is still here, but no show deals them and the test links no longer reach them).
  */
-export const FINALS: RoundId[] = ['gatecrashers', 'crowngp', 'crownpeak'];
+export const FINALS: RoundId[] = ['crowngp', 'crownpeak'];
 export const POOL: RoundId[] = [...RACE_POOL, ...SURVIVAL_POOL, ...PARTY_POOL, ...FINALS];
 
 /**

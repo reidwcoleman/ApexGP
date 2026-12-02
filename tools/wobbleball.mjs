@@ -35,7 +35,7 @@ const page = async (name) => {
 };
 const A = await page('host'), B = await page('guest');
 const cbq = opt('cb', '0') === '1' ? '&chromebook=1' : '';
-await A.goto(`${base}?lineup=${round},gatecrashers&auto=1&settle=100${cbq}`);
+await A.goto(`${base}?lineup=${round},crowngp&auto=1&settle=100${cbq}`);
 await A.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
 await A.evaluate(() => window.__marbles.hostParty());
 await A.waitForFunction(() => window.__marbles.host?.code && window.__marbles.host.peer.open, null, { timeout: 30000 });
