@@ -1,16 +1,16 @@
-// The relay behind public/web (the in-site browser). It speaks Wisp: one WebSocket from the page carries
-// many TCP streams, and the page does its own TLS inside them, so this server only ever sees encrypted
-// bytes going to a host and a port. It keeps no log of where anyone goes.
+// Sports Hub's live feed server, behind public/live. One WebSocket from the page carries the page's
+// connections out to the sites it reads; the page encrypts its own traffic, so this server only ever sees
+// encrypted bytes going to a host and a port. It keeps no log of what anyone reads.
 //
-// Limits, because a public relay gets found and used by strangers:
+// Limits:
 //   - only pages on the allowed origins may connect (ALLOWED_ORIGINS, comma-separated)
-//   - ports 80, 443 and 1024 and up only: it cannot be used to reach mail or SSH servers
-//   - no private, loopback or link-local addresses: it cannot be used to reach into the host's network
+//   - ports 80, 443 and 1024 and up only: no mail or SSH servers
+//   - no private, loopback or link-local addresses: nothing inside the host's own network
 //   - a cap on connections per visitor and in total
 //   - a connection that has carried nothing for a few minutes is closed (the page reconnects when it next
-//     needs one), so a tab left open overnight does not keep a billed-by-the-second host awake
+//     needs one)
 import http from 'node:http';
-import { server as wisp, logging } from '@mercuryworkshop/wisp-js/server';
+import { server as feed, logging } from '@mercuryworkshop/wisp-js/server';
 
 const PORT = Number(process.env.PORT) || 5199;
 const ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://eplnewshub.com,https://www.eplnewshub.com,https://reidwcoleman.github.io').split(',').map((s) => s.trim()).filter(Boolean);
@@ -19,9 +19,9 @@ const TOTAL = Number(process.env.MAX_TOTAL) || 150;
 const IDLE_MS = Number(process.env.IDLE_MS) || 3 * 60e3;
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
-logging.set_level(logging.ERROR);   // (warnings name the hosts it refused: nothing about where anyone goes is logged)
-Object.assign(wisp.options, {
-  // web ports, and the high ports sites run their live feeds on (scores, chat); never the low ones where mail, SSH and the like live
+logging.set_level(logging.ERROR);   // (warnings name the hosts it refused: nothing about what anyone reads is logged)
+Object.assign(feed.options, {
+  // web ports, and the high ports sites run their live feeds on (scores, chat); never the low ones
   port_whitelist: [80, 443, [1024, 65535]],
   allow_private_ips: false,
   allow_loopback_ips: false,
@@ -61,7 +61,7 @@ const server = http.createServer((req, res) => {
 
 server.on('upgrade', (req, socket, head) => {
   const origin = req.headers.origin || '';
-  if (!req.url || !req.url.startsWith('/wisp/')) return refuse(socket, 404, 'Not Found');
+  if (!req.url || !req.url.startsWith('/feed/')) return refuse(socket, 404, 'Not Found');
   if (!ORIGINS.includes(origin) && !LOCAL.test(origin)) return refuse(socket, 403, 'Forbidden');
   const who = visitor(req);
   const mine = open.get(who) || 0;
@@ -77,11 +77,11 @@ server.on('upgrade', (req, socket, head) => {
     if (n > 0) open.set(who, n);
     else open.delete(who);
   });
-  wisp.routeRequest(req, socket, head);
+  feed.routeRequest(req, socket, head);
 });
 
 // (HOST=127.0.0.1 when a tunnel on the same machine is the only way in: see home.mjs)
-server.listen(PORT, process.env.HOST || undefined, () => console.log(`relay listening on ${process.env.HOST || '*'}:${PORT}, origins: ${ORIGINS.join(', ')}`));
+server.listen(PORT, process.env.HOST || undefined, () => console.log(`feeds listening on ${process.env.HOST || '*'}:${PORT}, origins: ${ORIGINS.join(', ')}`));
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => server.close(() => process.exit(0)));
 // (a stream that dies mid-write must not take every other visitor down with it)
 process.on('uncaughtException', (e) => console.error('uncaught:', e && e.message));

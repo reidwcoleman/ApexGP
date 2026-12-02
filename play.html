@@ -208,10 +208,10 @@
           <span class="gh-logo"><span class="gh-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M4 12h16M12 4c3 2.6 3 13.4 0 16" /></svg></span><b>Games</b></span>
           <label class="gh-find">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
-            <input id="gh-q" type="search" placeholder="Search games" autocomplete="off" spellcheck="false" aria-label="Search games" />
+            <input id="gh-q" type="text" placeholder="Find a game" autocomplete="off" spellcheck="false" aria-label="Find a game" />
             <kbd aria-hidden="true">/</kbd>
           </label>
-          <a class="gh-web" href="web/index.html" aria-label="Search Sports Hub"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c3.2 3.3 3.2 13.7 0 17M12 3.5c-3.2 3.3-3.2 13.7 0 17" /></svg><span>Search Sports Hub</span></a>
+          <a class="gh-web" href="live/index.html" aria-label="Sports Hub Live"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2" /><path d="M7 9h6M7 12.5h10M7 16h10M15.5 8.5h1.5v1.5h-1.5z" /></svg><span>Sports Hub Live</span></a>
         </div>
       </header>
       <main class="gh-main">
@@ -221,7 +221,7 @@
           <div class="gh-grid big"></div>
         </section>
         <section class="gh-sec" id="gh-pop">
-          <header class="gh-sh"><h2>Popular games</h2><p>Free web favourites, opened in Sports Hub Search</p></header>
+          <header class="gh-sh"><h2>Popular games</h2><p>Free web favourites, opened in Sports Hub Live</p></header>
           <div class="gh-grid small"></div>
         </section>
         <p class="gh-none" id="gh-none" hidden></p>
@@ -236,9 +236,9 @@
       @font-face { font-family: "PK Lilita"; font-display: block; src: url(fonts/pk-lilita.woff2) format("woff2"); }
       @font-face { font-family: "PK Abril"; font-display: block; src: url(fonts/pk-abril.woff2) format("woff2"); }
       @font-face { font-family: "PK Racing"; font-display: block; src: url(fonts/pk-racing.woff2) format("woff2"); }
-      /* The games page: one scrolling page on a near-black ground. The search at the top, the last game
+      /* The games page: one scrolling page on a near-black ground. The game finder at the top, the last game
          played as a banner, every game as a card (its art, its own wordmark), then the popular web games.
-         One accent, the Sports Hub coral, for the play button, the focus ring and the search's focus. */
+         One accent, the Sports Hub coral, for the play button, the focus ring and the finder's focus. */
       #picker { --bg: #0f0e0d; --s1: #191715; --s2: #23211e; --line: rgba(255, 255, 255, 0.08); --line2: rgba(255, 255, 255, 0.16); --ink: #f3efe9; --ink2: #b9b1a6; --ink3: #857d72; --acc: #ff4a2b; --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
         position: fixed; inset: 0; z-index: 40; overflow-y: auto; overflow-x: hidden; background: var(--bg); color: var(--ink); font: 400 15px/1.45 "PK UI", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; scroll-padding-top: 90px; }
       #picker[hidden] { display: none; }
@@ -260,7 +260,6 @@
       #picker .gh-find svg { width: 20px; height: 20px; flex: none; }
       #picker #gh-q { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; }
       #picker #gh-q::placeholder { color: var(--ink3); }
-      #picker #gh-q::-webkit-search-cancel-button { filter: invert(1) opacity(0.5); }
       #picker .gh-find kbd { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line2); font: 600 12px/1 "PK UI", sans-serif; }
       #picker .gh-find:focus-within kbd { display: none; }
       #picker .gh-web { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 16px 0 12px; border-radius: 21px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--line); font-size: 14px; font-weight: 600; color: var(--ink2); transition: background 0.15s, color 0.15s; }
@@ -437,7 +436,7 @@
           pk.classList.add('going');
           setTimeout(function () { pick(id); }, 360);
         };
-        var openWeb = function (url) { location.href = 'web/index.html?go=' + encodeURIComponent(url); };
+        var openWeb = function (url) { location.href = 'live/index.html?go=' + encodeURIComponent(url); };
 
         // the banner: the game played last, or the racing game the first time
         var heroG = byId[last] || GAMES[0];
@@ -463,14 +462,14 @@
         WEB.forEach(function (w, i) {
           var b = document.createElement('button');
           b.type = 'button'; b.className = 'gh-web-card'; b.style.setProperty('--n', i);
-          b.setAttribute('aria-label', w[0] + ', opens in Sports Hub Search');
+          b.setAttribute('aria-label', w[0] + ', opens in Sports Hub Live');
           b.innerHTML = '<span class="tile" style="--c:' + w[2] + '"><b>' + esc(w[1]) + '</b><i>' + OUT + '</i></span><span><h3>' + esc(w[0]) + '</h3><span class="kind">' + esc(w[3]) + '</span></span>';
           b.addEventListener('click', function () { openWeb(w[4]); });
           pop.appendChild(b);
           cards.push({ el: b, words: (w[0] + ' ' + w[3] + ' ' + w[5]).toLowerCase(), web: true });
         });
 
-        // search: every word typed must match the game's name, genre or keywords
+        // the finder: every word typed must match the game's name, genre or keywords
         var field = $('#gh-q'), none = $('#gh-none');
         var filter = function () {
           var words = field.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -484,7 +483,7 @@
           $('#gh-ours').hidden = !shown.ours;
           $('#gh-pop').hidden = !shown.web;
           none.hidden = shown.ours + shown.web > 0;
-          if (!none.hidden) { none.innerHTML = 'No games match “' + esc(field.value.trim()) + '”.<button type="button">Clear search</button>'; none.querySelector('button').onclick = function () { field.value = ''; filter(); field.focus(); }; }
+          if (!none.hidden) { none.innerHTML = 'No games match “' + esc(field.value.trim()) + '”.<button type="button">Show all games</button>'; none.querySelector('button').onclick = function () { field.value = ''; filter(); field.focus(); }; }
         };
         field.addEventListener('input', filter);
         field.addEventListener('keydown', function (e) {

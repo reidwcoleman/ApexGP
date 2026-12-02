@@ -1,10 +1,11 @@
-// The in-site browser: tabs, an address bar that searches, a start page. Pages are fetched through the relay
-// (../../proxy/server.js) and rewritten in the browser by Scramjet (v/, see v/README.md), so every page a tab
-// shows lives in an <iframe> on this origin under ./~/ and is served by sw.js.
+// Sports Hub Live: the day's sports stories on a front page, and tabs to read them in, with an address bar
+// for any other page. Pages arrive over the live feed (../../feeds/server.js) and are shown by the page
+// frames in lib/ (see lib/NOTICE.md), so every page a tab shows lives in an <iframe> on this origin under
+// ./story/ and is served by sw.js.
 //
-// The relay is a computer at home behind tunnels that come and go, so most of the care here goes into the
-// connection: find a relay that answers, keep checking it, move to another when it stops, and load again
-// whatever was waiting. The person using it should only ever see "reconnecting".
+// The feed server is a computer at home behind tunnels that come and go, so most of the care here goes
+// into the connection: find an address that answers, keep checking it, move to another when it stops, and
+// load again whatever was waiting. The reader should only ever see "reconnecting".
 (() => {
   'use strict';
 
@@ -18,34 +19,28 @@
   const svg = (d, extra = '') => `<svg viewBox="0 0 20 20" aria-hidden="true">${extra}<path d="${d}"/></svg>`;
   const ICON = {
     globe: svg('M3 10h14M10 3c2.6 2.7 2.6 11.3 0 14M10 3c-2.6 2.7-2.6 11.3 0 14', '<circle cx="10" cy="10" r="7"/>'),
-    search: svg('m13 13 4 4', '<circle cx="9" cy="9" r="5"/>'),
+    go: svg('M4 10h12M11 5l5 5-5 5'),
     x: svg('m5 5 10 10M15 5 5 15'),
   };
   const store = {
-    get(k, d) { try { const v = localStorage.getItem('apexweb.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-    set(k, v) { try { localStorage.setItem('apexweb.' + k, JSON.stringify(v)); } catch { /* full or blocked: carry on without saving */ } },
+    get(k, d) { try { const v = localStorage.getItem('hub.live.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+    set(k, v) { try { localStorage.setItem('hub.live.' + k, JSON.stringify(v)); } catch { /* full or blocked: carry on without saving */ } },
   };
 
   // ---- where things are ----
   const ROOT = new URL('./', location.href);
-  const PREFIX = ROOT.pathname + '~/';
+  const PREFIX = ROOT.pathname + 'story/';
   const qs = new URLSearchParams(location.search);
   const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-  const CFG = window.APEX_WEB || {};
+  const CFG = window.HUB_LIVE || {};
 
-  const ENGINES = {
-    google: { name: 'Google', search: 'https://www.google.com/search?q=%s', suggest: 'https://suggestqueries.google.com/complete/search?client=firefox&oe=utf-8&q=%s' },
-    startpage: { name: 'Startpage', search: 'https://www.startpage.com/sp/search?query=%s', suggest: 'https://suggestqueries.google.com/complete/search?client=firefox&oe=utf-8&q=%s' },
-    duckduckgo: { name: 'DuckDuckGo', search: 'https://duckduckgo.com/?q=%s', suggest: 'https://duckduckgo.com/ac/?type=list&q=%s' },
-    bing: { name: 'Bing', search: 'https://www.bing.com/search?q=%s', suggest: 'https://duckduckgo.com/ac/?type=list&q=%s' },
-  };
-  // Google answers a search that arrives through a relay with a robot check more often than not. When it
-  // does, the same search is sent to Startpage (which serves Google's results), and for a while later
-  // searches go there directly instead of bouncing off Google first.
-  const GOOGLE_REST = 20 * 60e3;
-  let googleSaidNo = 0;
-  const searchUrl = (q, key = engineKey) => ENGINES[key === 'google' && Date.now() - googleSaidNo < GOOGLE_REST ? 'startpage' : key].search.replace('%s', encodeURIComponent(q));
-  /** The words of a search that Google turned into its robot-check page, or null for any other address. */
+  // words typed in the address bar open DuckDuckGo; its hints fill the drop-down
+  const WORDS = 'https://duckduckgo.com/?q=%s', HINTS = 'https://duckduckgo.com/ac/?type=list&q=%s';
+  const wordsUrl = (q) => WORDS.replace('%s', encodeURIComponent(q));
+  // Google often answers a visitor arriving this way with a robot check. When it does, the same request
+  // goes to Startpage (Google's answers, no check) and a note says so.
+  const GOOGLE = 'https://www.google.com/search?q=%s', STARTPAGE = 'https://www.startpage.com/sp/search?query=%s';
+  /** The words Google turned into its robot-check page, or null for any other address. */
   const googleCheck = (url) => {
     try {
       const u = new URL(url);
@@ -53,21 +48,16 @@
       return new URL(u.searchParams.get('continue')).searchParams.get('q');
     } catch { return null; }
   };
-  // (DuckDuckGo first: it answers the relay directly, where Google asks for a robot check)
-  let engineKey = store.get('engine2', 'duckduckgo');
-  if (!ENGINES[engineKey]) engineKey = 'duckduckgo';
-  const engine = () => ENGINES[engineKey];
 
   const DEFAULT_SHORTCUTS = [
-    // (YouTube and Reddit only work through a relay on a home connection: they turn a cloud server away)
-    ['DuckDuckGo', 'https://duckduckgo.com/'], ['ESPN', 'https://www.espn.com/'], ['YouTube', 'https://www.youtube.com/'], ['BBC Sport', 'https://www.bbc.com/sport'],
-    ['Wikipedia', 'https://www.wikipedia.org/'], ['Reddit', 'https://www.reddit.com/'], ['Twitch', 'https://www.twitch.tv/'], ['Spotify', 'https://open.spotify.com/'],
+    ['ESPN', 'https://www.espn.com/'], ['BBC Sport', 'https://www.bbc.com/sport'], ['Sky Sports', 'https://www.skysports.com/'], ['YouTube', 'https://www.youtube.com/'],
+    ['Reddit', 'https://www.reddit.com/'], ['Twitch', 'https://www.twitch.tv/'], ['Spotify', 'https://open.spotify.com/'], ['Wikipedia', 'https://www.wikipedia.org/'],
   ].map(([name, url]) => ({ name, url }));
-  let shortcuts = store.get('shortcuts2', null) || DEFAULT_SHORTCUTS.slice();
+  let shortcuts = store.get('shortcuts', null) || DEFAULT_SHORTCUTS.slice();
   let history = store.get('history', []);
 
   // ---- elements ----
-  const tabsEl = $('#tabs'), stage = $('#stage'), ntp = $('#ntp'), omni = $('#omni'), address = $('#address'), ntpForm = $('#ntp-form'), ntpQ = $('#ntp-q');
+  const tabsEl = $('#tabs'), stage = $('#stage'), ntp = $('#ntp'), omni = $('#omni'), address = $('#address');
   const backB = $('#back'), fwdB = $('#forward'), reloadB = $('#reload'), starB = $('#star'), menuB = $('#menu-btn'), menu = $('#menu');
   const info = $('#info'), progress = $('#progress'), suggestEl = $('#suggest'), notice = $('#notice'), toastEl = $('#toast');
   const curtain = $('#curtain'), curtainText = $('#curtain-text'), curtainRetry = $('#curtain-retry'), statusEl = $('#status'), menuDot = $('#menu-dot');
@@ -75,7 +65,7 @@
   // ---- small helpers ----
   const host = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
   const pretty = (url) => url.replace(/^https:\/\//, '').replace(/^([^/?#]+)\/$/, '$1');
-  /** What was typed, as an address: '' when it is words to search for. */
+  /** What was typed, as an address: '' when it is words. */
   const asAddress = (text) => {
     const t = text.trim();
     if (/^https?:\/\//i.test(t)) return t;
@@ -83,10 +73,10 @@
     return '';
   };
   const isAddress = (text) => !!asAddress(text);
-  /** What was typed: an address to go to, or words to search for. */
-  const resolve = (text) => asAddress(text) || (text.trim() ? searchUrl(text.trim()) : '');
-  /** The real address behind one of our own ./~/… addresses. */
-  const unproxy = (href) => {
+  /** What was typed: an address to go to, or words for DuckDuckGo. */
+  const resolve = (text) => asAddress(text) || (text.trim() ? wordsUrl(text.trim()) : '');
+  /** The site's own address behind one of our ./story/… addresses. */
+  const realUrl = (href) => {
     try {
       const u = new URL(href, location.href);
       if (u.origin !== location.origin || !u.pathname.startsWith(PREFIX)) return href;
@@ -100,62 +90,62 @@
   };
 
   // ============================================================================================
-  // The relay: where it is, and whether it answers
+  // The live feed: where it is, and whether it answers
   // ============================================================================================
-  // It is either at one fixed address (config.js `relay`; on a dev machine the local one, or ?relay=wss://…),
-  // or behind tunnels whose addresses change. Then config.js names a `pointer`, a small file listing where
-  // the relay can be reached right now (proxy/home.mjs keeps it current). ?relay=pointer on a dev machine
-  // follows the pointer like the live site does.
+  // It is either at one fixed address (config.js `fixed`; on a dev machine the local one, or ?feed=wss://…),
+  // or behind tunnels whose addresses change. Then config.js names a `list`, a small file of where it can be
+  // reached right now (feeds/home.mjs keeps it current). ?feed=list on a dev machine follows the list like
+  // the live site does.
   class Stop extends Error { constructor(why) { super(why); this.why = why; } }
-  const FIXED = LOCAL && qs.get('relay') !== 'pointer' ? qs.get('relay') || `ws://${location.hostname}:5199/wisp/` : (!CFG.pointer && CFG.relay) || '';
-  const POINTER = FIXED ? '' : CFG.pointer || '';
-  const GIST = (POINTER.match(/\/([0-9a-f]{20,})\/raw\//) || [])[1] || '';
-  const okRelay = (u) => typeof u === 'string' && /^wss?:\/\/[a-z0-9.-]+(:\d+)?\/wisp\/$/.test(u);
-  let relays = FIXED ? [FIXED] : (store.get('relays', []) || []).filter(okRelay);   // the addresses last known to work
-  let relay = '';                                                                   // the one in use
+  const FIXED = LOCAL && qs.get('feed') !== 'list' ? qs.get('feed') || `ws://${location.hostname}:5199/feed/` : (!CFG.list && CFG.fixed) || '';
+  const LIST = FIXED ? '' : CFG.list || '';
+  const GIST = (LIST.match(/\/([0-9a-f]{20,})\/raw\//) || [])[1] || '';
+  const okFeed = (u) => typeof u === 'string' && /^wss?:\/\/[a-z0-9.-]+(:\d+)?\/feed\/$/.test(u);
+  let feeds = FIXED ? [FIXED] : (store.get('feeds', []) || []).filter(okFeed);   // the addresses last known to work
+  let feed = '';                                                                 // the one in use
 
   const timed = (ms) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); return { signal: c.signal, done: () => clearTimeout(t) }; };
-  /** Does a relay answer? Resolves with its address, rejects if not. */
+  /** Does a feed address answer? Resolves with it, rejects if not. */
   const answers = async (u, ms = 7000) => {
     const t = timed(ms);
     try {
-      const r = await fetch(u.replace(/^ws/, 'http').replace(/wisp\/$/, ''), { signal: t.signal, cache: 'no-store' });
-      if (!r.ok || (await r.json()).ok !== true) throw new Error('not a relay');
+      const r = await fetch(u.replace(/^ws/, 'http').replace(/feed\/$/, ''), { signal: t.signal, cache: 'no-store' });
+      if (!r.ok || (await r.json()).ok !== true) throw new Error('no answer');
       return u;
     } finally { t.done(); }
   };
-  /** The pointer's list of relays; null when it cannot be read (no internet, or its host is unreachable). */
-  const readPointer = async () => {
-    const parse = (d) => (Array.isArray(d.relays) ? d.relays : d.relay ? [d.relay] : []).filter(okRelay);
+  /** The list's addresses; null when it cannot be read (no internet, or its host is unreachable). */
+  const readList = async () => {
+    const parse = (d) => (Array.isArray(d.feeds) ? d.feeds : []).filter(okFeed);
     let t = timed(8000);
     // (the ?v= changes three times a minute: the host would otherwise serve a copy up to five minutes old)
-    try { return parse(await (await fetch(POINTER + '?v=' + Math.floor(Date.now() / 20000), { signal: t.signal, cache: 'no-store' })).json()); } catch { /* try the other door */ } finally { t.done(); }
+    try { return parse(await (await fetch(LIST + '?v=' + Math.floor(Date.now() / 20000), { signal: t.signal, cache: 'no-store' })).json()); } catch { /* try the other door */ } finally { t.done(); }
     if (!GIST) return null;
     t = timed(8000);
-    try { return parse(JSON.parse((await (await fetch('https://api.github.com/gists/' + GIST, { signal: t.signal, cache: 'no-store' })).json()).files['relay.json'].content)); } catch { return null; } finally { t.done(); }
+    try { return parse(JSON.parse((await (await fetch('https://api.github.com/gists/' + GIST, { signal: t.signal, cache: 'no-store' })).json()).files['feeds.json'].content)); } catch { return null; } finally { t.done(); }
   };
-  const keep = (list) => { relays = list; store.set('relays', list); };
+  const keep = (list) => { feeds = list; store.set('feeds', list); };
   /**
-   * A relay that answers right now. The addresses remembered from last time are tried at once, alongside a
-   * fresh read of the pointer, and whichever answers first wins.
-   * Throws Stop: 'off' (the pointer lists none), 'relay' (listed, none answers), 'pointer' (cannot be read).
+   * A feed address that answers right now. The ones remembered from last time are tried at once, alongside a
+   * fresh read of the list, and whichever answers first wins.
+   * Throws Stop: 'off' (the list is empty), 'feed' (listed, none answers), 'list' (cannot be read).
    */
-  const findRelay = async () => {
-    if (FIXED) return answers(FIXED, 12000).catch(() => { throw new Stop('relay'); });
+  const findFeed = async () => {
+    if (FIXED) return answers(FIXED, 12000).catch(() => { throw new Stop('feed'); });
     const fresh = (async () => {
-      const list = await readPointer();
-      if (list === null) throw new Stop('pointer');
+      const list = await readList();
+      if (list === null) throw new Stop('list');
       keep(list);
       if (!list.length) throw new Stop('off');
-      return Promise.any(list.map((r) => answers(r))).catch(() => { throw new Stop('relay'); });
+      return Promise.any(list.map((r) => answers(r))).catch(() => { throw new Stop('feed'); });
     })();
     fresh.catch(() => {});
-    if (!relays.length) return fresh;
-    return Promise.any([Promise.any(relays.map((r) => answers(r))), fresh]).catch(() => fresh);
+    if (!feeds.length) return fresh;
+    return Promise.any([Promise.any(feeds.map((r) => answers(r))), fresh]).catch(() => fresh);
   };
 
   // ============================================================================================
-  // The engine: service worker + Scramjet + the connection to the relay
+  // The reader: the service worker, the page frames, the connection to the feed
   // ============================================================================================
   const scripts = {};
   const loadScript = (src) => scripts[src] || (scripts[src] = new Promise((ok, no) => {
@@ -170,28 +160,28 @@
     if (sw.state !== 'activated') await new Promise((ok) => sw.addEventListener('statechange', function on() { if (sw.state === 'activated') { sw.removeEventListener('statechange', on); ok(); } }));
     return reg.active;
   };
-  /** A fresh connection to a relay. */
+  /** A fresh connection to a feed address. */
   const connect = async (u) => {
     const transport = new window.LibcurlTransport.LibcurlClient({ wisp: u });
-    await within(transport.init(), 15000, 'relay');
+    await within(transport.init(), 15000, 'feed');
     return transport;
   };
 
   let E = null, starting = null;
   const start = () => starting || (starting = (async () => {
-    if (!FIXED && !POINTER) throw new Stop('norelay');
+    if (!FIXED && !LIST) throw new Stop('nofeed');
     if (!('serviceWorker' in navigator)) throw new Stop('nosw');
-    const found = findRelay();
+    const found = findFeed();
     found.catch(() => {});
     let sw;
     try {
       sw = await within(registerSw(), 15000, 'start');
-      for (const f of ['v/scramjet.js', 'v/controller.api.js', 'v/scramjet-utils.js', 'v/libcurl.js']) await loadScript(f);
+      for (const f of ['lib/render.js', 'lib/frames.js', 'lib/frames-utils.js', 'lib/net.js']) await loadScript(f);
     } catch (e) { throw e instanceof Stop ? e : new Stop(e && e.name === 'SecurityError' ? 'nosw' : 'start'); }
-    relay = await found;
+    feed = await found;
     const C = window.$scramjetController, U = window.$scramjetUtils;
-    Object.assign(C.config, { prefix: PREFIX, scramjetPath: ROOT.pathname + 'v/scramjet.js', injectPath: ROOT.pathname + 'v/controller.inject.js', wasmPath: ROOT.pathname + 'v/scramjet.wasm' });
-    const transport = await connect(relay);
+    Object.assign(C.config, { prefix: PREFIX, scramjetPath: ROOT.pathname + 'lib/render.js', injectPath: ROOT.pathname + 'lib/frames-in.js', wasmPath: ROOT.pathname + 'lib/render.wasm' });
+    const transport = await connect(feed);
     const controller = new C.Controller({ serviceworker: sw, transport });
     await within(controller.wait(), 12000, 'worker');
     // a newer sw.js took over (a deploy): introduce this page to it
@@ -203,7 +193,7 @@
 
     /** What the shell needs to hear from each page a tab shows. */
     class ShellPlugin extends C.ManagedPlugin {
-      constructor(tab) { super('apex-shell', []); this.tab = tab; }
+      constructor(tab) { super('hub-live', []); this.tab = tab; }
       install(frame) {
         super.install(frame);
         this.tap(frame.hooks.init.post, (ctx) => onWindow(this.tab, ctx));
@@ -211,7 +201,7 @@
           const d = ctx.rawrequest.destination;
           props.suppressError = true;
           if (d !== 'iframe' && d !== 'document') return;
-          props.setResponse = { body: await onFail(this.tab, unproxy(ctx.rawrequest.rawUrl), ctx.error), status: 502, statusText: 'Bad Gateway', headers: [['Content-Type', 'text/html; charset=utf-8'], ['Cache-Control', 'no-store']] };
+          props.setResponse = { body: await onFail(this.tab, realUrl(ctx.rawrequest.rawUrl), ctx.error), status: 502, statusText: 'Bad Gateway', headers: [['Content-Type', 'text/html; charset=utf-8'], ['Cache-Control', 'no-store']] };
         });
       }
     }
@@ -221,22 +211,22 @@
 
   // ---- the connection, as the person sees it ----
   const WHY = {
-    norelay: 'The web relay isn’t set up yet, so pages can’t load.',
-    nosw: 'This window blocks what the browser needs (service workers). Open it in a normal, non-private window.',
-    off: 'The relay is switched off right now. It runs on a computer at home; this reconnects by itself when it’s back.',
-    relay: POINTER ? 'Can’t reach the relay. It runs on a computer at home, so it may be off for a moment. Reconnecting…' : 'Can’t reach the relay. Reconnecting…',
-    pointer: 'You seem to be offline. Reconnecting when the internet is back…',
-    worker: 'Getting the browser ready is taking longer than usual. Trying again…',
-    start: 'The browser couldn’t start. Trying again…',
+    nofeed: 'Live isn’t set up yet, so pages can’t open.',
+    nosw: 'This window blocks what Live needs (service workers). Open it in a normal, non-private window.',
+    off: 'Live is offline for a moment. It reconnects by itself when it’s back.',
+    feed: 'Can’t reach Live right now. Reconnecting…',
+    list: 'You seem to be offline. Reconnecting when the internet is back…',
+    worker: 'Getting Live ready is taking longer than usual. Trying again…',
+    start: 'Live couldn’t start. Trying again…',
   };
-  const FATAL = { norelay: 1, nosw: 1 };
+  const FATAL = { nofeed: 1, nosw: 1 };
   const conn = { state: 'starting', why: '' };   // starting | ok | retrying | stuck
   const setConn = (state, why = '') => {
     if (conn.state === state && conn.why === why) return;
     conn.state = state; conn.why = why;
     const bad = state === 'retrying' || state === 'stuck';
     statusEl.dataset.state = state;
-    $('span', statusEl).textContent = state === 'ok' ? 'Connected' : state === 'starting' ? 'Connecting' : state === 'stuck' ? 'Can’t connect' : why === 'off' ? 'Relay is off, will reconnect' : 'Reconnecting';
+    $('span', statusEl).textContent = state === 'ok' ? 'Connected' : state === 'starting' ? 'Connecting' : state === 'stuck' ? 'Can’t connect' : why === 'off' ? 'Offline, will reconnect' : 'Reconnecting';
     menuDot.hidden = !bad;
     notice.hidden = !bad;
     notice.dataset.state = state;
@@ -253,12 +243,12 @@
 
   /** If the service worker never answers, it is a stale or stuck one: remove it and start clean, once. */
   const resetWorker = async () => {
-    try { if (sessionStorage.getItem('apexweb.swfix')) return; sessionStorage.setItem('apexweb.swfix', '1'); } catch { return; }
+    try { if (sessionStorage.getItem('hub.live.swfix')) return; sessionStorage.setItem('hub.live.swfix', '1'); } catch { return; }
     try { const r = await navigator.serviceWorker.getRegistration('./'); if (r) await r.unregister(); } catch { /* reload anyway */ }
     location.reload();
   };
 
-  /** The engine, once there is one. Keeps trying until it has it; only a reason that waiting cannot fix throws. */
+  /** The reader, once there is one. Keeps trying until it has it; only a reason that waiting cannot fix throws. */
   let readying = null;
   const ready = () => readying || (readying = (async () => {
     for (let n = 0, stuck = 0; ; n++) {
@@ -271,18 +261,18 @@
     }
   })());
 
-  /** After a start: is the relay still there? If not, find one that is and move to it. One check at a time. */
+  /** After a start: does the feed still answer? If not, find an address that does and move to it. One check at a time. */
   let checking = null;
   const check = () => checking || (checking = (async () => {
     if (!E) return;
-    if (await answers(relay, 6000).then(() => true, () => false)) return setConn('ok');
-    setConn('retrying', 'relay');
+    if (await answers(feed, 6000).then(() => true, () => false)) return setConn('ok');
+    setConn('retrying', 'feed');
     for (let n = 0; ; n++) {
       try {
-        const u = await findRelay();
-        E.transport = await connect(u); E.controller.setTransport(E.transport); relay = u;
+        const u = await findFeed();
+        E.transport = await connect(u); E.controller.setTransport(E.transport); feed = u;
         return setConn('ok');
-      } catch (err) { setConn('retrying', err instanceof Stop ? err.why : 'relay'); await pause(backoff(n)); }
+      } catch (err) { setConn('retrying', err instanceof Stop ? err.why : 'feed'); await pause(backoff(n)); }
     }
   })().finally(() => { checking = null; }));
   setInterval(() => { if (E && !document.hidden) check(); }, 30000);
@@ -292,16 +282,16 @@
 
   /**
    * A page would not load. Usually that is the site (a typo, a site that is down); sometimes it is our own
-   * connection. So: if the relay no longer answers, wait for it and load the page again by itself; if it
+   * connection. So: if the feed no longer answers, wait for it and load the page again by itself; if it
    * does, try once more on a fresh connection before believing the site is at fault.
    * Returns the page the tab shows meanwhile.
    */
   const onFail = async (t, url, err) => {
-    const alive = await answers(relay, 5000).then(() => true, () => false);
+    const alive = await answers(feed, 5000).then(() => true, () => false);
     if (!alive) { t.again = url; check(); return WAITING; }
     if (t.retried !== url) {
       t.retried = url; t.again = url;
-      connect(relay).then((tr) => { E.transport = tr; E.controller.setTransport(tr); }, () => {}).then(() => retry(t));
+      connect(feed).then((tr) => { E.transport = tr; E.controller.setTransport(tr); }, () => {}).then(() => retry(t));
       return WAITING;
     }
     return errorPage(url, err);
@@ -336,7 +326,7 @@ button:hover{background:#ff4a2b}button:active{transform:scale(.97)}code{display:
 <script>if(parent!==self)document.querySelector("main").hidden=false</script></html>`;
   };
 
-  // ---- favicons (fetched through the relay like everything else, then kept) ----
+  // ---- favicons (fetched over the feed like everything else, then kept) ----
   const favs = store.get('fav', {});
   const favWait = new Map();
   const blobUrl = (blob) => new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ok(null); r.readAsDataURL(blob); });
@@ -461,7 +451,6 @@ button:hover{background:#ff4a2b}button:active{transform:scale(.97)}code{display:
     t.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (t.lazy) load(t);
     paint();
-    if (!t.url) ntpQ.focus({ preventScroll: true });
     saveSession();
   };
 
@@ -484,16 +473,16 @@ button:hover{background:#ff4a2b}button:active{transform:scale(.97)}code{display:
     ntp.classList.toggle('on', onNtp);
     for (const o of tabs) if (o.view) o.view.classList.toggle('on', o === t && !onNtp);
     if (document.activeElement !== address) address.value = onNtp ? '' : pretty(t.url);
-    address.placeholder = ntpQ.placeholder = "Search Sports Hub or type a URL";
-    omni.dataset.state = onNtp ? 'search' : t.url.startsWith('https:') ? 'secure' : 'open';
+    address.placeholder = 'Type a web address';
+    omni.dataset.state = onNtp ? 'home' : t.url.startsWith('https:') ? 'secure' : 'open';
     backB.disabled = t.hi <= 0; fwdB.disabled = t.hi >= t.hist.length - 1; reloadB.disabled = onNtp;
     reloadB.classList.toggle('busy', t.loading);
     reloadB.title = t.loading ? 'Stop' : 'Reload (Alt+R)'; reloadB.setAttribute('aria-label', t.loading ? 'Stop' : 'Reload');
     starB.hidden = onNtp;
     const saved = !onNtp && shortcuts.some((s) => host(s.url) === host(t.url));
     starB.setAttribute('aria-pressed', String(saved));
-    starB.title = saved ? 'Remove from shortcuts' : 'Add to shortcuts'; starB.setAttribute('aria-label', starB.title);
-    document.title = onNtp ? 'Sports Hub Search' : t.title || host(t.url) || 'Sports Hub Search';
+    starB.title = saved ? 'Remove from your sites' : 'Add to your sites'; starB.setAttribute('aria-label', starB.title);
+    document.title = onNtp ? 'Sports Hub Live' : t.title || host(t.url) || 'Sports Hub Live';
     // (not while the curtain is saying the connection is down: one "waiting" at a time)
     const moving = t.loading && !(t.blank && (conn.state === 'retrying' || conn.state === 'stuck'));
     progress.classList.toggle('on', moving);
@@ -563,7 +552,7 @@ button:hover{background:#ff4a2b}button:active{transform:scale(.97)}code{display:
     t.hist.push({ url, y: 0 }); t.hi++;
     if (t.hist.length > 60) { t.hist.shift(); t.hi--; }
     t.note = null;
-    address.blur(); ntpQ.blur(); ntpQ.value = '';
+    address.blur();
     load(t);
   };
   const travel = (t, by) => {
@@ -582,9 +571,8 @@ button:hover{background:#ff4a2b}button:active{transform:scale(.97)}code{display:
     if (q != null) {
       if (t.letCheck) t.letCheck = false;   // asked to see Google's own page: show the check this once
       else {
-        googleSaidNo = Date.now();
         t.note = q;
-        t.hist[t.hi].url = ENGINES.startpage.search.replace('%s', encodeURIComponent(q));
+        t.hist[t.hi].url = STARTPAGE.replace('%s', encodeURIComponent(q));
         setTimeout(() => load(t), 0);
         return;
       }
@@ -629,7 +617,7 @@ button:hover{background:#ff4a2b}button:active{transform:scale(.97)}code{display:
         if (!a) return;
         const wantsNew = e.button === 1 || e.metaKey || e.ctrlKey || (e.button === 0 && /^_blank$/i.test(a.target || ''));
         if (!wantsNew || e.defaultPrevented) return;
-        const url = unproxy(a.href);
+        const url = realUrl(a.href);
         if (!/^https?:\/\//i.test(url)) return;
         e.preventDefault(); e.stopPropagation();
         newTab(url, { on: !(e.button === 1 || e.metaKey || e.ctrlKey), after: t });
@@ -648,7 +636,7 @@ button:hover{background:#ff4a2b}button:active{transform:scale(.97)}code{display:
 
   // the service worker lost track of this page for good: say hello again and retry the tab once
   addEventListener('message', (e) => {
-    if (e.origin !== location.origin || !e.data || e.data.apexweb !== 'lost') return;
+    if (e.origin !== location.origin || !e.data || e.data.hubLive !== 'lost') return;
     const t = tabs.find((x) => x.view && x.view.contentWindow === e.source);
     if (!t || !E || t.lost++ > 1) return;
     try { E.controller.setupMessagePort(); } catch { /* retried below anyway */ }
@@ -672,39 +660,37 @@ button:hover{background:#ff4a2b}button:active{transform:scale(.97)}code{display:
   $('#info-google').addEventListener('click', () => {
     const t = active, q = t.note;
     if (q == null) return;
-    t.note = null; t.letCheck = true; googleSaidNo = 0;
-    navigate(t, ENGINES.google.search.replace('%s', encodeURIComponent(q)));
+    t.note = null; t.letCheck = true;
+    navigate(t, GOOGLE.replace('%s', encodeURIComponent(q)));
   });
   $('#info-x').addEventListener('click', () => { active.note = null; paint(); });
   starB.addEventListener('click', () => {
     const t = active, h = host(t.url);
     if (!h) return;
     const i = shortcuts.findIndex((s) => host(s.url) === h);
-    if (i >= 0) { shortcuts.splice(i, 1); toast('Removed from shortcuts'); }
+    if (i >= 0) { shortcuts.splice(i, 1); toast('Removed from your sites'); }
     else {
-      if (shortcuts.length >= 24) return toast('Shortcuts are full. Remove one first.');
+      if (shortcuts.length >= 24) return toast('Your sites are full. Remove one first.');
       // en.wikipedia.org -> Wikipedia, bbc.co.uk -> Bbc: the site's own name, not the page's title
       const parts = h.split('.'), at = parts.length > 2 && /^(co|com|org|net|gov|ac|edu)$/.test(parts[parts.length - 2]) ? parts.length - 3 : parts.length - 2;
       const name = parts[Math.max(0, at)] || h;
-      shortcuts.push({ name: name[0].toUpperCase() + name.slice(1), url: new URL(t.url).origin + '/' }); toast('Added to shortcuts');
+      shortcuts.push({ name: name[0].toUpperCase() + name.slice(1), url: new URL(t.url).origin + '/' }); toast('Added to your sites');
     }
-    store.set('shortcuts2', shortcuts); drawShortcuts(); paint();
+    store.set('shortcuts', shortcuts); drawShortcuts(); paint();
   });
 
   address.addEventListener('focus', () => { if (active.url) address.value = active.url; address.select(); });
   address.addEventListener('blur', () => { closeSuggest(); paint(); });
   omni.addEventListener('submit', (e) => { e.preventDefault(); navigate(active, picked() || address.value); });
-  ntpForm.addEventListener('submit', (e) => { e.preventDefault(); navigate(active, picked() || ntpQ.value); });
-  ntpQ.addEventListener('blur', closeSuggest);
 
-  // ---- suggestions (shared by the address bar and the start page's field) ----
+  // ---- suggestions under the address bar ----
   let sg = { input: null, rows: [], at: -1, typed: '', n: 0, timer: 0 };
   const picked = () => (sg.at >= 0 && sg.rows[sg.at] ? sg.rows[sg.at].go : '');
   function closeSuggest() { suggestEl.hidden = true; sg.rows = []; sg.at = -1; sg.n++; clearTimeout(sg.timer); }
   const remote = async (q, n) => {
     if (!E || conn.state !== 'ok') return [];
     try {
-      const res = await within(E.transport.request(new URL(engine().suggest.replace('%s', encodeURIComponent(q))), 'GET', null, [['accept', 'application/json, */*'], ['user-agent', navigator.userAgent]], undefined), 4000, 'slow');
+      const res = await within(E.transport.request(new URL(HINTS.replace('%s', encodeURIComponent(q))), 'GET', null, [['accept', 'application/json, */*'], ['user-agent', navigator.userAgent]], undefined), 4000, 'slow');
       if (n !== sg.n || res.status !== 200) return [];
       const data = JSON.parse(await new Response(res.body).text());
       return Array.isArray(data[1]) ? data[1].filter((s) => typeof s === 'string').slice(0, 6) : [];
@@ -715,7 +701,7 @@ button:hover{background:#ff4a2b}button:active{transform:scale(.97)}code{display:
     suggestEl.style.left = r.left + 'px'; suggestEl.style.top = r.bottom + 6 + 'px'; suggestEl.style.width = r.width + 'px';
     suggestEl.replaceChildren(...sg.rows.map((row, i) => {
       const d = el('div', 'sg' + (i === sg.at ? ' on' : '')); d.setAttribute('role', 'option'); d.setAttribute('aria-selected', String(i === sg.at));
-      if (row.kind === 'page') { const f = el('span', 'fav'); setFav(f, row.go); d.append(f); } else d.innerHTML = row.kind === 'go' ? ICON.globe : ICON.search;
+      if (row.kind === 'page') { const f = el('span', 'fav'); setFav(f, row.go); d.append(f); } else d.innerHTML = row.kind === 'go' ? ICON.globe : ICON.go;
       d.append(el('span', 'tt', row.text));
       if (row.note) d.append(el('span', 'ho', row.note));
       d.addEventListener('mousedown', (e) => e.preventDefault());
@@ -729,20 +715,20 @@ button:hover{background:#ff4a2b}button:active{transform:scale(.97)}code{display:
     sg.input = input; sg.typed = input.value; sg.at = -1;
     clearTimeout(sg.timer);
     if (!q) { sg.rows = []; suggestEl.hidden = true; return; }
-    const lead = isAddress(q) ? { kind: 'go', text: pretty(asAddress(q)), note: 'Open', go: q } : { kind: 'search', text: q, note: engine().name + ' Search', go: q };
+    const lead = isAddress(q) ? { kind: 'go', text: pretty(asAddress(q)), note: 'Open', go: q } : { kind: 'words', text: q, note: 'DuckDuckGo', go: q };
     const ql = q.toLowerCase();
     const pages = history.filter((x) => x.u.toLowerCase().includes(ql) || (x.t || '').toLowerCase().includes(ql)).slice(0, 3)
       .map((x) => ({ kind: 'page', text: x.t || host(x.u), note: pretty(x.u), go: x.u }));
     sg.rows = [lead, ...pages];
     drawSuggest();
     sg.timer = setTimeout(async () => {
-      const more = (await remote(q, n)).filter((s) => s.toLowerCase() !== ql).slice(0, 5).map((s) => ({ kind: 'search', text: s, go: s }));
+      const more = (await remote(q, n)).filter((s) => s.toLowerCase() !== ql).slice(0, 5).map((s) => ({ kind: 'words', text: s, go: s }));
       if (n !== sg.n || !more.length) return;
       sg.rows = [lead, ...pages, ...more];
       drawSuggest();
     }, 110);
   };
-  for (const input of [address, ntpQ]) {
+  for (const input of [address]) {
     input.addEventListener('input', () => suggest(input));
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
@@ -772,7 +758,7 @@ button:hover{background:#ff4a2b}button:active{transform:scale(.97)}code{display:
       a.append(ic, el('span', 'nm', s.name), rm);
       a.addEventListener('click', (e) => {
         e.preventDefault();
-        if (e.target.closest('.rm')) { shortcuts = shortcuts.filter((x) => x !== s); store.set('shortcuts2', shortcuts); drawShortcuts(); return; }
+        if (e.target.closest('.rm')) { shortcuts = shortcuts.filter((x) => x !== s); store.set('shortcuts', shortcuts); drawShortcuts(); return; }
         if (e.metaKey || e.ctrlKey) newTab(s.url, { on: false, after: active }); else navigate(active, s.url);
       });
       return a;
@@ -797,11 +783,6 @@ button:hover{background:#ff4a2b}button:active{transform:scale(.97)}code{display:
   // ============================================================================================
   // Menu
   // ============================================================================================
-  const drawEngines = () => $('#engines').replaceChildren(...Object.entries(ENGINES).map(([k, e]) => {
-    const b = el('button', '', e.name); b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(k === engineKey));
-    b.addEventListener('click', () => { engineKey = k; googleSaidNo = 0; store.set('engine2', k); drawEngines(); paint(); closeMenu(); toast('Searching with ' + e.name); });
-    return b;
-  }));
   function closeMenu() { if (menu.hidden) return; menu.hidden = true; menuB.setAttribute('aria-expanded', 'false'); }
   menuB.addEventListener('click', () => { menu.hidden = !menu.hidden; menuB.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) $('button', menu).focus({ focusVisible: false }); });
   addEventListener('pointerdown', (e) => { if (!menu.hidden && !menu.contains(e.target) && !menuB.contains(e.target)) closeMenu(); });
@@ -848,10 +829,111 @@ button:hover{background:#ff4a2b}button:active{transform:scale(.97)}code{display:
   addEventListener('keydown', onKey, true);
 
   // for the console and the test tools, on a dev machine only
-  if (LOCAL) window.__web = { get E() { return E; }, get tabs() { return tabs; }, get conn() { return conn; }, get relay() { return relay; }, set relay(u) { relay = u; }, ready, check };
+  if (LOCAL) window.__live = { get E() { return E; }, get tabs() { return tabs; }, get conn() { return conn; }, get feed() { return feed; }, set feed(u) { feed = u; }, ready, check };
+
+  // ============================================================================================
+  // The front page: the day's stories and scores (the same file Sports Hub's home page reads)
+  // ============================================================================================
+  const NEWS = ['https://raw.githubusercontent.com/reidwcoleman/ApexGP/news-data/latest.json', '../news/latest.json'];
+  const SPORTS = [['top', 'Top'], ['football', 'Football'], ['nfl', 'NFL'], ['nba', 'NBA'], ['nhl', 'NHL'], ['college', 'College'], ['mlb', 'MLB'], ['f1', 'F1'], ['tennis', 'Tennis'], ['golf', 'Golf'], ['more', 'More']];
+  const TINT = { football: '#1f9d55', nfl: '#2a5bd7', nba: '#e8641b', nhl: '#0e8a9a', college: '#a1368f', mlb: '#c8302f', f1: '#d81f26', tennis: '#7f9f12', golf: '#2e8b57', more: '#7a5af5' };
+  const sportName = (id) => (SPORTS.find((x) => x[0] === id) || [id, 'Sport'])[1];
+  let news = null, sec = store.get('sec', 'top');
+  const ago = (ms) => {
+    const m = Math.max(1, Math.round((Date.now() - ms) / 60000));
+    return m < 60 ? m + 'm ago' : m < 1440 ? Math.round(m / 60) + 'h ago' : Math.round(m / 1440) + 'd ago';
+  };
+  const loadNews = async () => {
+    for (const u of NEWS) {
+      try {
+        const r = await fetch(u + '?v=' + Math.floor(Date.now() / 300e3), { cache: 'no-store' });
+        if (!r.ok) continue;
+        const d = await r.json();
+        if (d && Array.isArray(d.stories) && d.stories.length) return d;
+      } catch { /* the next copy */ }
+    }
+    return null;
+  };
+  /** A story or a game opens in this tab (in a new one with Ctrl / Cmd). */
+  const openFrom = (e, url) => { e.preventDefault(); if (e.metaKey || e.ctrlKey) newTab(url, { on: false, after: active }); else navigate(active, url); };
+  const pic = (src) => {
+    const p = el('span', 'pic');
+    if (src) {
+      const img = el('img'); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
+      img.onerror = () => img.remove(); img.src = src; p.append(img);
+    }
+    return p;
+  };
+  /** One story: 'hero' (the lead), 'row' (beside it) or 'tile' (the grid below). */
+  const story = (st, kind) => {
+    const a = el('a', 'st ' + kind); a.href = st.u;
+    a.style.setProperty('--c', TINT[st.sec] || 'var(--accent)');
+    const bd = el('span', 'bd'), kick = el('span', 'kick');
+    kick.append(el('b', '', sportName(st.sec)), el('span', '', (st.src ? st.src + ' · ' : '') + ago(st.d)));
+    bd.append(kick, el('span', 'hl', st.t));
+    if (kind !== 'row' && st.s) bd.append(el('span', 'sm', st.s));
+    a.append(pic(st.i), bd);
+    a.addEventListener('click', (e) => openFrom(e, st.u));
+    return a;
+  };
+  const team = (t) => {
+    const row = el('span', 'tm' + (t.win ? ' w' : ''));
+    const lg = el('span', 'lg'); if (t.logo) { const i = el('img'); i.alt = ''; i.loading = 'lazy'; i.referrerPolicy = 'no-referrer'; i.onerror = () => i.remove(); i.src = t.logo; lg.append(i); }
+    row.append(lg, el('span', 'ab', t.abbr), el('span', 'pt', t.score || ''));
+    return row;
+  };
+  function drawScores() {
+    const box = $('#np-scores');
+    const games = ((news && news.scores) || []).filter((g) => sec === 'top' || g.sec === sec)
+      .sort((a, b) => (a.state === 'in' ? 0 : 1) - (b.state === 'in' ? 0 : 1) || Math.abs(a.when - Date.now()) - Math.abs(b.when - Date.now())).slice(0, 14);
+    box.hidden = !games.length;
+    box.replaceChildren(...games.map((g) => {
+      const a = el('a', 'gm' + (g.state === 'in' ? ' live' : '')); a.href = g.link;
+      const top = el('span', 'gh'); top.append(el('b', '', g.league), el('span', '', g.state === 'in' ? '● ' + g.detail : g.detail));
+      a.append(top, team(g.away), team(g.home));
+      a.addEventListener('click', (e) => openFrom(e, g.link));
+      return a;
+    }));
+  }
+  function drawSecs() {
+    const have = new Set(((news && news.stories) || []).map((x) => x.sec));
+    $('#np-secs').replaceChildren(...SPORTS.filter(([id]) => id === 'top' || !news || have.has(id)).map(([id, name]) => {
+      const b = el('button', 'chip', name); b.type = 'button'; b.setAttribute('aria-pressed', String(id === sec));
+      if (TINT[id]) b.style.setProperty('--c', TINT[id]);
+      b.addEventListener('click', () => { sec = id; store.set('sec', id); drawNews(); ntp.scrollTo({ top: 0, behavior: 'smooth' }); });
+      return b;
+    }));
+  }
+  function drawNews() {
+    $('#np-date').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+    drawSecs();
+    const lead = $('#np-lead');
+    if (!news) {
+      // (a quiet outline of the page while the stories arrive)
+      lead.replaceChildren(el('div', 'st hero ghost'), el('div', 'np-rows ghost'));
+      return;
+    }
+    $('#np-upd').textContent = news.updated ? 'Updated ' + ago(news.updated) : '';
+    if (!news.stories.some((x) => sec === 'top' || x.sec === sec)) sec = 'top';
+    // the top of the page: each newsroom's own leading stories first, newest first; a sport: newest first
+    const rank = (x) => (sec === 'top' && x.r > 2 ? 1 : 0);
+    const list = news.stories.filter((x) => sec === 'top' || x.sec === sec).sort((a, b) => rank(a) - rank(b) || b.d - a.d);
+    const [hero, ...rest] = list;
+    const rows = el('div', 'np-rows');
+    rows.append(...rest.slice(0, 4).map((x) => story(x, 'row')));
+    lead.replaceChildren(story(hero, 'hero'), rows);
+    const more = rest.slice(4, 40);
+    $('#np-more-sec').hidden = !more.length;
+    $('#np-more-h').textContent = sec === 'top' ? 'More stories' : 'More ' + sportName(sec);
+    $('#np-more').replaceChildren(...more.map((x) => story(x, 'tile')));
+    drawScores();
+  }
+  loadNews().then((d) => { news = d; drawNews(); });
+  // fresh stories every ten minutes, drawn while the front page is not being looked at
+  setInterval(() => loadNews().then((d) => { if (d) { news = d; if (!active || active.url) drawNews(); } }), 10 * 60e3);
 
   // ---- go ----
-  drawEngines(); drawShortcuts(); drawRecent();
+  drawShortcuts(); drawRecent(); drawNews();
   const was = store.get('session', null), goto = qs.get('go');
   if (was && Array.isArray(was.urls) && was.urls.some(Boolean)) {
     was.urls.slice(0, 20).forEach((u) => newTab(typeof u === 'string' && /^https?:/.test(u) ? u : '', { on: false, lazy: true, quiet: true }));

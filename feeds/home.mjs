@@ -1,12 +1,12 @@
-// The relay, run from a computer at home for free: this starts server.js on this machine, keeps two free
-// Cloudflare "quick tunnels" open to it, and tells the browser page where they are.
+// The feed server, run from a computer at home: this starts server.js on this machine, keeps two free
+// Cloudflare "quick tunnels" open to it, and tells the Sports Hub Live page where they are.
 //
 // A quick tunnel needs no account, but its address is random and changes every time the tunnel restarts,
 // and a tunnel can drop. So there are two, on different connection types (if one dies the page uses the
 // other while it is replaced), and their current addresses are written into a small GitHub gist
-// (RELAY_GIST), which public/web reads (config.js: `pointer`). Nothing else is ever written there.
+// (FEEDS_GIST, file feeds.json), which public/live reads (config.js: `list`). Nothing else is ever written there.
 //
-// Run by launchd (com.apexgp.webrelay, see README.md), which restarts it if it dies and at login.
+// Run by launchd (com.sportshub.feeds, see README.md), which restarts it if it dies and at login.
 import { spawn, execFile } from 'node:child_process';
 import { Resolver } from 'node:dns/promises';
 import https from 'node:https';
@@ -14,7 +14,7 @@ import https from 'node:https';
 process.env.HOST ||= '127.0.0.1';
 process.env.PORT ||= '5199';
 const PORT = process.env.PORT;
-const GIST = process.env.RELAY_GIST || '';
+const GIST = process.env.FEEDS_GIST || '';
 const CLOUDFLARED = process.env.CLOUDFLARED || '/opt/homebrew/bin/cloudflared';
 const GH = process.env.GH || 'gh';
 const TUNNELS = [
@@ -31,14 +31,13 @@ await import('./server.js');
 const up = new Map();   // tunnel name -> https address, for the tunnels answering right now
 let published = null, publishing = Promise.resolve(), publishT = null;
 const publishNow = () => (publishing = publishing.then(() => new Promise((done) => {
-  const relays = TUNNELS.map((t) => up.get(t.name)).filter(Boolean).map((u) => u.replace(/^https:/, 'wss:') + '/wisp/');
-  const key = relays.join(' ');
+  const feeds = TUNNELS.map((t) => up.get(t.name)).filter(Boolean).map((u) => u.replace(/^https:/, 'wss:') + '/feed/');
+  const key = feeds.join(' ');
   if (!GIST || key === published) return done();
-  // `relay` is the first one, for a copy of the page from before there were two
-  const body = JSON.stringify({ relays, relay: relays[0] || '', at: new Date().toISOString() });
-  execFile(GH, ['api', '-X', 'PATCH', `gists/${GIST}`, '-f', `files[relay.json][content]=${body}`, '--silent'], { timeout: 30000 }, (err, _out, errText) => {
+  const body = JSON.stringify({ feeds, at: new Date().toISOString() });
+  execFile(GH, ['api', '-X', 'PATCH', `gists/${GIST}`, '-f', `files[feeds.json][content]=${body}`, '--silent'], { timeout: 30000 }, (err, _out, errText) => {
     if (err) { log('could not publish the addresses:', String(errText || err.message).trim().slice(0, 200)); setTimeout(publishNow, 60000); }
-    else { published = key; log('published', relays.length ? relays.join(', ') : '(offline)'); }
+    else { published = key; log('published', feeds.length ? feeds.join(', ') : '(offline)'); }
     done();
   });
 })));
