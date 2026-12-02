@@ -1,24 +1,25 @@
-/* The in-site browser. A tool: neutral dark ground tinted toward the Apex red, the red itself kept for
-   the loading line, the focus ring, a saved shortcut's star and the word WEB in the mark. */
-@font-face { font-family: "PK UI"; font-weight: 300 800; font-display: swap; src: url(../fonts/pk-ui.woff2) format("woff2"); }
-@font-face { font-family: "Barlow Condensed"; font-weight: 800; font-style: italic; font-display: swap; src: url(../fonts/barlowc-800i.woff2) format("woff2"); }
+/* Sports Hub Search: the in-site browser in the front page's colours. A tool: neutral ground, the coral
+   kept for the loading line, the focus ring, a saved shortcut's star and the brand. */
 
 :root {
-  color-scheme: dark;
-  /* neutrals: each raised surface one step lighter */
-  --bg: oklch(0.165 0.006 20);
-  --s1: oklch(0.205 0.007 20);
-  --s2: oklch(0.25 0.008 20);
-  --s3: oklch(0.305 0.009 20);
-  --line: oklch(1 0 0 / 0.08);
-  --line-2: oklch(1 0 0 / 0.15);
-  --ink: oklch(0.94 0.004 20);
-  --ink-2: oklch(0.75 0.006 20);
-  --ink-3: oklch(0.6 0.006 20);
-  --accent: oklch(0.7 0.19 20);
-  --ok: oklch(0.76 0.16 150);
-  --warn: oklch(0.8 0.14 80);
-  --danger: oklch(0.7 0.19 25);
+  color-scheme: light dark;
+  /* Sports Hub: warm neutrals, one coral accent. The strip is the ground; the active tab, the toolbar
+     and anything raised are a step brighter (light) or lighter (dark) */
+  --bg: #f1eee9;
+  --s1: #e7e3dc;
+  --s2: #ffffff;
+  --s3: #ece8e1;
+  --line: rgba(28, 26, 23, 0.08);
+  --line-2: rgba(28, 26, 23, 0.16);
+  --ink: #1c1a17;
+  --ink-2: #5d5850;
+  --ink-3: #8d867b;
+  --accent: #ff4a2b;
+  --page: #faf8f5;
+  --glass: rgba(255, 255, 255, 0.9);
+  --ok: #1f9d55;
+  --warn: #d08a10;
+  --danger: #d63a2a;
   /* type: 12 / 13 / 15 / 17 / 44 (the mark) */
   --t-meta: 12px;
   --t-ui: 13px;
@@ -31,19 +32,40 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --strip-h: 42px;
   --bar-h: 46px;
-  --pop: inset 0 0 0 1px var(--line-2), 0 8px 16px oklch(0 0 0 / 0.28), 0 24px 56px oklch(0 0 0 / 0.36);
+  --pop: 0 0 0 1px var(--line), 0 8px 16px rgba(40, 28, 16, 0.08), 0 24px 56px rgba(40, 28, 16, 0.14);
+  --display: "Bricolage Grotesque", "Inter", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131210;
+    --s1: #1d1b19;
+    --s2: #262421;
+    --s3: #312e2a;
+    --line: rgba(255, 255, 255, 0.08);
+    --line-2: rgba(255, 255, 255, 0.15);
+    --ink: #f3efe9;
+    --ink-2: #b7b0a6;
+    --ink-3: #877f75;
+    --accent: #ff6a4f;
+    --page: #131210;
+    --glass: rgba(38, 36, 33, 0.92);
+    --ok: #3cc57a;
+    --warn: #e5a93a;
+    --danger: #ff6a4f;
+    --pop: inset 0 0 0 1px var(--line-2), 0 8px 16px rgba(0, 0, 0, 0.28), 0 24px 56px rgba(0, 0, 0, 0.36);
+  }
 }
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
-body { display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--ink); font: 400 var(--t-body)/1.45 "PK UI", "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+body { display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--ink); font: 400 var(--t-body)/1.45 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
 button, input { font: inherit; color: inherit; }
 button { border: 0; background: none; padding: 0; cursor: pointer; }
 a { color: inherit; text-decoration: none; }
 [hidden] { display: none !important; }
 svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-::selection { background: oklch(0.7 0.19 20 / 0.35); }
+::selection { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 
 /* icon buttons */
 .ib { position: relative; width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 50%; color: var(--ink-2); transition: background 0.12s, color 0.12s, transform 0.12s var(--ease); }
@@ -117,7 +139,7 @@ svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; s
 
 #progress { position: absolute; left: 0; right: 0; bottom: -2px; height: 2px; pointer-events: none; opacity: 0; transition: opacity 0.3s 0.15s; }
 #progress.on { opacity: 1; transition: none; }
-#progress i { display: block; height: 100%; width: 100%; background: var(--accent); box-shadow: 0 0 8px oklch(0.7 0.19 20 / 0.6); transform-origin: 0 50%; transform: scaleX(var(--p, 0)); transition: transform 0.25s linear; }
+#progress i { display: block; height: 100%; width: 100%; background: var(--accent); box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 60%, transparent); transform-origin: 0 50%; transform: scaleX(var(--p, 0)); transition: transform 0.25s linear; }
 
 /* ---- stage ---- */
 #stage { position: relative; flex: 1; min-height: 0; background: var(--bg); }
@@ -134,20 +156,23 @@ svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; s
 /* ---- start page ---- */
 #ntp { position: absolute; inset: 0; overflow-y: auto; isolation: isolate; }
 #ntp:not(.on) { display: none; }
-/* a frame from the game, far back and fading into the ground: this is still Apex */
-.ntp-art { position: absolute; z-index: -1; inset: 0 0 auto; height: min(72vh, 640px); overflow: hidden; }
-.ntp-art::before { content: ""; position: absolute; inset: -32px; background: url(../loading/suzuka_dusk.webp) center 35% / cover no-repeat; filter: blur(14px) saturate(1.15); }
-.ntp-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(oklch(0.165 0.006 20 / 0.58), oklch(0.165 0.006 20 / 0.5) 35%, var(--bg)); }
+/* the start page: Sports Hub's own ground, a soft coral glow behind the mark */
+#ntp { background: var(--page); }
+.ntp-art { position: absolute; z-index: -1; inset: 0 0 auto; height: min(60vh, 520px); overflow: hidden; background: radial-gradient(ellipse 50% 60% at 50% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%); }
 .ntp-in { width: min(680px, 100% - 48px); margin: 0 auto; padding: clamp(48px, 17vh, 168px) 0 64px; animation: rise 0.35s var(--ease); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
-.mark { margin: 0 0 28px; font: italic 800 44px/1 "Barlow Condensed", "PK UI", sans-serif; letter-spacing: 0.005em; text-transform: uppercase; text-align: center; text-shadow: 0 2px 24px oklch(0 0 0 / 0.5); }
+.mark { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 0; font: 800 44px/1 var(--display); letter-spacing: -0.03em; }
 .mark b { font-weight: inherit; color: var(--accent); }
-#ntp-form { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 22px; border-radius: 28px; background: oklch(0.2 0.007 20 / 0.78); box-shadow: inset 0 0 0 1px var(--line-2), 0 12px 32px oklch(0 0 0 / 0.28); backdrop-filter: blur(18px) saturate(1.2); color: var(--ink-3); transition: box-shadow 0.15s, background 0.15s; }
-#ntp-form:hover { background: oklch(0.22 0.007 20 / 0.82); }
-#ntp-form:focus-within { background: oklch(0.19 0.007 20 / 0.9); box-shadow: inset 0 0 0 2px var(--accent), 0 12px 32px oklch(0 0 0 / 0.28); }
+.mark .logo { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; background: var(--accent); color: #fff; }
+.mark .logo svg { width: 32px; height: 32px; stroke-width: 2.2; }
+.mark em { align-self: center; margin-left: 4px; padding: 6px 12px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); font: 700 15px/1 "Inter", sans-serif; letter-spacing: 0.02em; }
+.tagline { margin: 14px 0 28px; text-align: center; color: var(--ink-3); font-size: var(--t-body); }
+#ntp-form { display: flex; align-items: center; gap: 12px; height: 58px; padding: 0 22px; border-radius: 29px; background: var(--s2); box-shadow: inset 0 0 0 1px var(--line-2), 0 2px 4px rgba(40, 28, 16, 0.04), 0 12px 32px rgba(40, 28, 16, 0.08); color: var(--ink-3); transition: box-shadow 0.15s, background 0.15s; }
+#ntp-form:hover { box-shadow: inset 0 0 0 1px var(--line-2), 0 2px 4px rgba(40, 28, 16, 0.06), 0 14px 36px rgba(40, 28, 16, 0.12); }
+#ntp-form:focus-within { box-shadow: inset 0 0 0 2px var(--accent), 0 14px 36px rgba(40, 28, 16, 0.12); }
 #ntp-q { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; color: var(--ink); font-size: var(--t-field); }
 
-#notice { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 12px 12px 12px 16px; border-radius: var(--r-l); background: oklch(0.205 0.007 20 / 0.86); box-shadow: inset 0 0 0 1px var(--line-2); backdrop-filter: blur(18px); animation: rise 0.25s var(--ease); }
+#notice { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 12px 12px 12px 16px; border-radius: var(--r-l); background: var(--s2); box-shadow: inset 0 0 0 1px var(--line-2); animation: rise 0.25s var(--ease); }
 #notice p { flex: 1; margin: 0; color: var(--ink-2); font-size: var(--t-ui); }
 #notice[data-state="stuck"] .spin { display: none; }
 
@@ -157,8 +182,8 @@ svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; s
 
 #shortcuts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 4px; }
 .sc { position: relative; width: 80px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 2px 8px; border-radius: var(--r-l); transition: background 0.12s; }
-.sc .ic { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 18px; background: oklch(0.25 0.008 20 / 0.82); box-shadow: inset 0 0 0 1px var(--line); backdrop-filter: blur(12px); transition: transform 0.16s var(--ease), background 0.12s, box-shadow 0.12s; }
-.sc:hover .ic, .sc:focus-visible .ic { background: var(--s3); box-shadow: inset 0 0 0 1px var(--line-2); transform: translateY(-2px); }
+.sc .ic { width: 56px; height: 56px; display: grid; place-items: center; border-radius: 18px; background: var(--s2); box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px rgba(40, 28, 16, 0.05); transition: transform 0.16s var(--ease), background 0.12s, box-shadow 0.12s; }
+.sc:hover .ic, .sc:focus-visible .ic { background: var(--s2); box-shadow: inset 0 0 0 1px var(--line-2); transform: translateY(-2px); }
 .sc:active .ic { transform: scale(0.95); }
 .sc .ic img { width: 28px; height: 28px; border-radius: 6px; }
 .sc .ic svg { width: 24px; height: 24px; color: var(--ink-3); }
@@ -216,7 +241,9 @@ body.full #chrome.peek, body.full #chrome:focus-within { transform: none; }
   #games { padding: 0 4px; margin-right: 2px; }
   .tab { padding-left: 10px; }
   #forward { display: none; }
-  .mark { font-size: 38px; }
+  .mark { font-size: 34px; }
+  .mark .logo { width: 42px; height: 42px; border-radius: 13px; }
+  .mark em { display: none; }
   .sc { width: 76px; }
 }
 /* fingers: bigger targets, and a tab's close button always showing */

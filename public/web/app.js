@@ -53,16 +53,17 @@
       return new URL(u.searchParams.get('continue')).searchParams.get('q');
     } catch { return null; }
   };
-  let engineKey = store.get('engine', 'google');
-  if (!ENGINES[engineKey]) engineKey = 'google';
+  // (DuckDuckGo first: it answers the relay directly, where Google asks for a robot check)
+  let engineKey = store.get('engine2', 'duckduckgo');
+  if (!ENGINES[engineKey]) engineKey = 'duckduckgo';
   const engine = () => ENGINES[engineKey];
 
   const DEFAULT_SHORTCUTS = [
     // (YouTube and Reddit only work through a relay on a home connection: they turn a cloud server away)
-    ['Google', 'https://www.google.com/'], ['YouTube', 'https://www.youtube.com/'], ['Wikipedia', 'https://www.wikipedia.org/'], ['Reddit', 'https://www.reddit.com/'],
-    ['Twitch', 'https://www.twitch.tv/'], ['Discord', 'https://discord.com/app'], ['Spotify', 'https://open.spotify.com/'], ['ChatGPT', 'https://chatgpt.com/'],
+    ['DuckDuckGo', 'https://duckduckgo.com/'], ['ESPN', 'https://www.espn.com/'], ['YouTube', 'https://www.youtube.com/'], ['BBC Sport', 'https://www.bbc.com/sport'],
+    ['Wikipedia', 'https://www.wikipedia.org/'], ['Reddit', 'https://www.reddit.com/'], ['Twitch', 'https://www.twitch.tv/'], ['Spotify', 'https://open.spotify.com/'],
   ].map(([name, url]) => ({ name, url }));
-  let shortcuts = store.get('shortcuts', null) || DEFAULT_SHORTCUTS.slice();
+  let shortcuts = store.get('shortcuts2', null) || DEFAULT_SHORTCUTS.slice();
   let history = store.get('history', []);
 
   // ---- elements ----
@@ -319,7 +320,7 @@
       t.frame.go(url);
     }, 450);
   };
-  const PAGE_CSS = 'html{background:#131114;color:#ecebeb;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}body{margin:0}';
+  const PAGE_CSS = 'html{background:#faf8f5;color:#1c1a17;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}body{margin:0}';
   const WAITING = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="dark"><title>Reconnecting</title><style>${PAGE_CSS}body{min-height:100vh;display:grid;place-items:center;color:#a19fa3}</style><p>Reconnecting…</p></html>`;
 
   /** The page a tab shows when its address could not be loaded. Runs as a plain page inside the tab. */
@@ -327,12 +328,12 @@
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const h = host(url) || 'This site';
     const detail = String((err && err.message) || err || '').slice(0, 160);
-    return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Can’t reach ${esc(h)}</title>
+    return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>Can’t reach ${esc(h)}</title>
 <style>${PAGE_CSS}main{width:min(460px,100% - 48px);margin:0 auto;padding:20vh 0 48px}svg{width:40px;height:40px;margin:0 0 20px -2px;fill:none;stroke:#8a888c;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-h1{margin:0 0 8px;font-size:26px;line-height:1.2;font-weight:600;letter-spacing:-.01em}p{margin:0 0 28px;color:#b3b1b4}b{color:#ecebeb;font-weight:600}button{height:40px;padding:0 20px;border:0;border-radius:20px;background:#ecebeb;color:#131114;font:600 15px system-ui,sans-serif;cursor:pointer;transition:transform .12s}
-button:hover{background:#fff}button:active{transform:scale(.97)}code{display:block;margin-top:36px;color:#7d7b80;font:12px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}</style>
+h1{margin:0 0 8px;font-size:26px;line-height:1.2;font-weight:600;letter-spacing:-.01em}p{margin:0 0 28px;color:#5d5850}b{color:#1c1a17;font-weight:600}button{height:40px;padding:0 20px;border:0;border-radius:20px;background:#1c1a17;color:#faf8f5;font:600 15px system-ui,sans-serif;cursor:pointer;transition:transform .12s}
+button:hover{background:#ff4a2b}button:active{transform:scale(.97)}code{display:block;margin-top:36px;color:#7d7b80;font:12px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}</style>
 <main hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18M4.5 4.5l15 15"/></svg><h1>This site can’t be reached</h1><p><b>${esc(h)}</b> didn’t answer. Check the address for typos, or try again in a moment.</p><button onclick="location.reload()">Try again</button>${detail ? `<code>${esc(detail)}</code>` : ''}</main>
-<script>if(parent===top)document.querySelector("main").hidden=false</script></html>`;
+<script>if(parent!==self)document.querySelector("main").hidden=false</script></html>`;
   };
 
   // ---- favicons (fetched through the relay like everything else, then kept) ----
@@ -492,7 +493,7 @@ button:hover{background:#fff}button:active{transform:scale(.97)}code{display:blo
     const saved = !onNtp && shortcuts.some((s) => host(s.url) === host(t.url));
     starB.setAttribute('aria-pressed', String(saved));
     starB.title = saved ? 'Remove from shortcuts' : 'Add to shortcuts'; starB.setAttribute('aria-label', starB.title);
-    document.title = onNtp ? 'Web' : t.title || host(t.url) || 'Web';
+    document.title = onNtp ? 'Sports Hub Search' : t.title || host(t.url) || 'Sports Hub Search';
     // (not while the curtain is saying the connection is down: one "waiting" at a time)
     const moving = t.loading && !(t.blank && (conn.state === 'retrying' || conn.state === 'stuck'));
     progress.classList.toggle('on', moving);
@@ -687,7 +688,7 @@ button:hover{background:#fff}button:active{transform:scale(.97)}code{display:blo
       const name = parts[Math.max(0, at)] || h;
       shortcuts.push({ name: name[0].toUpperCase() + name.slice(1), url: new URL(t.url).origin + '/' }); toast('Added to shortcuts');
     }
-    store.set('shortcuts', shortcuts); drawShortcuts(); paint();
+    store.set('shortcuts2', shortcuts); drawShortcuts(); paint();
   });
 
   address.addEventListener('focus', () => { if (active.url) address.value = active.url; address.select(); });
@@ -771,7 +772,7 @@ button:hover{background:#fff}button:active{transform:scale(.97)}code{display:blo
       a.append(ic, el('span', 'nm', s.name), rm);
       a.addEventListener('click', (e) => {
         e.preventDefault();
-        if (e.target.closest('.rm')) { shortcuts = shortcuts.filter((x) => x !== s); store.set('shortcuts', shortcuts); drawShortcuts(); return; }
+        if (e.target.closest('.rm')) { shortcuts = shortcuts.filter((x) => x !== s); store.set('shortcuts2', shortcuts); drawShortcuts(); return; }
         if (e.metaKey || e.ctrlKey) newTab(s.url, { on: false, after: active }); else navigate(active, s.url);
       });
       return a;
@@ -798,7 +799,7 @@ button:hover{background:#fff}button:active{transform:scale(.97)}code{display:blo
   // ============================================================================================
   const drawEngines = () => $('#engines').replaceChildren(...Object.entries(ENGINES).map(([k, e]) => {
     const b = el('button', '', e.name); b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(k === engineKey));
-    b.addEventListener('click', () => { engineKey = k; googleSaidNo = 0; store.set('engine', k); drawEngines(); paint(); closeMenu(); toast('Searching with ' + e.name); });
+    b.addEventListener('click', () => { engineKey = k; googleSaidNo = 0; store.set('engine2', k); drawEngines(); paint(); closeMenu(); toast('Searching with ' + e.name); });
     return b;
   }));
   function closeMenu() { if (menu.hidden) return; menu.hidden = true; menuB.setAttribute('aria-expanded', 'false'); }
