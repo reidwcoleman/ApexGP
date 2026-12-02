@@ -12,6 +12,8 @@ src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lib.py')).r
 ns = {}
 exec(src[src.index('LAYERS = '):src.index('# flags:')], ns)
 LAYERS = ns['LAYERS']
+# layer -> (target mean brightness 0-255, how far to pull toward grey)
+LIFT = {'concrete_block_wall': (172, 0.6)}
 S = int(sys.argv[1]) if len(sys.argv) > 1 else 1024
 os.makedirs(OUT, exist_ok=True)
 for name in LAYERS:
@@ -23,6 +25,15 @@ for name in LAYERS:
     c = Image.open(f'{d}/diff.jpg').convert('RGB')
     if c.size != (S, S):
         c = c.resize((S, S), Image.LANCZOS)
+    if name in LIFT:
+        # some scans come out far darker than the material they stand for: scale to a target mean
+        # brightness, pulling the hue part way to grey
+        target, desat = LIFT[name]
+        a = np.asarray(c).astype(np.float32)
+        lum = a.mean(axis=2, keepdims=True)
+        a = a * (1 - desat) + lum * desat
+        a *= target / max(1.0, float(a.mean()))
+        c = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
     c.save(f'{OUT}/{name}_c.webp', quality=88)
     n = np.asarray(Image.open(f'{d}/nor.jpg').convert('RGB').resize((S, S), Image.LANCZOS))
     r = np.asarray(Image.open(f'{d}/rough.jpg').convert('L').resize((S, S), Image.LANCZOS))

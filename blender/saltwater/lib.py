@@ -469,6 +469,7 @@ def bake_ao(objs, name, res=1024, samples=96, distance=6.0, ground=True):
         bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.004, area_weight=0.0, scale_to_bounds=False)
         bpy.ops.uv.pack_islands(margin=0.003, rotate=True)
         bpy.ops.object.mode_set(mode='OBJECT')
+        _reserve_tiny(me, res)
         im = bpy.data.images.new(f'{name}_{o.name}_ao', res, res, alpha=False)
         im.colorspace_settings.name = 'Non-Color'
         im.generated_color = (1, 1, 1, 1)
@@ -489,7 +490,7 @@ def bake_ao(objs, name, res=1024, samples=96, distance=6.0, ground=True):
         bpy.ops.object.bake(type='AO', margin=6, use_clear=True)
         # denoise-ish: a light blur keeps the AO smooth at low sample counts
         px = list(im.pixels)
-        im.pixels[:] = _blur(px, res, res)
+        im.pixels[:] = _fill_reserved(_blur(px, res, res), res)
         im.pack()
         for m, t, uvn in nodes:
             nt = m.node_tree
@@ -504,6 +505,40 @@ def bake_ao(objs, name, res=1024, samples=96, distance=6.0, ground=True):
         x.hide_render = False
     if gp:
         bpy.data.objects.remove(gp)
+
+
+TINY_UV = 0.982  # faces too small to get their own AO texels all read this (light) corner
+
+
+def _reserve_tiny(me, res, min_texels=4.0, keep=0.955):
+    """shrink the AO layout to leave a strip free along the top and right, and point every face
+    too small for its own texels at that strip (filled light after the bake): tiny dressing on a
+    big building otherwise picks up the black of the unused atlas"""
+    uv = me.uv_layers['AO'].data
+    for l in uv:
+        l.uv = (l.uv[0] * keep, l.uv[1] * keep)
+    for p in me.polygons:
+        pts = [uv[i].uv for i in p.loop_indices]
+        a = 0.0
+        for i in range(len(pts)):
+            x0, y0 = pts[i]
+            x1, y1 = pts[(i + 1) % len(pts)]
+            a += x0 * y1 - x1 * y0
+        if abs(a) * 0.5 * res * res < min_texels:
+            for i in p.loop_indices:
+                uv[i].uv = (TINY_UV, TINY_UV)
+
+
+def _fill_reserved(px, res, keep=0.955, val=0.93):
+    try:
+        import numpy as np
+    except ImportError:
+        return px
+    a = np.array(px, dtype=np.float32).reshape(res, res, 4)
+    k = int(res * (keep + 0.008))
+    a[k:, :, :3] = val
+    a[:, k:, :3] = val
+    return a.ravel().tolist()
 
 
 def _blur(px, w, h):

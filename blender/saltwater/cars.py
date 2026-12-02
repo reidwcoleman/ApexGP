@@ -64,43 +64,43 @@ def keyed(keys):
 # --------------------------------------------------------------------------------- car specs
 # t = 0 front bumper ... 1 rear bumper. Heights in metres above the ground.
 CARS = {
-    'sedan': dict(L=4.75, W=1.84, wb=2.80, fo=0.95, wr=0.335, tread=0.06,
+    'sedan': dict(flare=0.035, sill=0.035, L=4.75, W=1.84, wb=2.80, fo=0.95, wr=0.335, tread=0.06,
                   bottom=[(0, 0.36), (0.06, 0.2), (0.94, 0.21), (1, 0.38)],
                   belt=[(0, 0.6), (0.04, 0.74), (0.2, 0.83), (0.33, 0.9), (0.7, 0.97), (0.86, 0.99), (0.96, 0.93), (1, 0.72)],
                   gh=(0.33, 0.83), roof=1.44, ws=0.16, rw=0.13, crown=0.03,
                   half=[(0, 0.72), (0.05, 0.86), (0.2, 0.92), (0.75, 0.92), (0.95, 0.88), (1, 0.76)], tumble=0.8,
                   bpillar=0.55, cpillar=0.08, lights='slim', grille='wide'),
-    'coupe': dict(L=4.55, W=1.88, wb=2.70, fo=0.92, wr=0.345, tread=0.06,
+    'coupe': dict(flare=0.05, sill=0.035, L=4.55, W=1.88, wb=2.70, fo=0.92, wr=0.345, tread=0.06,
                   bottom=[(0, 0.32), (0.06, 0.16), (0.94, 0.17), (1, 0.34)],
                   belt=[(0, 0.55), (0.05, 0.68), (0.25, 0.78), (0.4, 0.84), (0.72, 0.92), (0.9, 0.95), (0.97, 0.88), (1, 0.66)],
                   gh=(0.38, 0.86), roof=1.30, ws=0.2, rw=0.26, crown=0.03,
                   half=[(0, 0.74), (0.06, 0.88), (0.25, 0.93), (0.7, 0.95), (0.92, 0.9), (1, 0.78)], tumble=0.74,
                   bpillar=None, cpillar=0.0, lights='slim', grille='wide', spoiler=True),
-    'suv': dict(L=4.85, W=1.95, wb=2.86, fo=0.92, wr=0.37, tread=0.07,
+    'suv': dict(flare=0.04, sill=0.03, L=4.85, W=1.95, wb=2.86, fo=0.92, wr=0.37, tread=0.07,
                 bottom=[(0, 0.48), (0.06, 0.3), (0.94, 0.31), (1, 0.5)],
                 belt=[(0, 0.82), (0.05, 0.98), (0.22, 1.06), (0.3, 1.1), (0.7, 1.14), (0.97, 1.12), (1, 0.95)],
                 gh=(0.3, 0.97), roof=1.78, ws=0.15, rw=0.03, crown=0.03,
                 half=[(0, 0.8), (0.05, 0.92), (0.2, 0.96), (0.8, 0.96), (0.97, 0.94), (1, 0.86)], tumble=0.85,
                 bpillar=0.52, cpillar=0.08, lights='square', grille='tall', rails=True),
-    'pickup': dict(L=5.4, W=1.98, wb=3.4, fo=0.98, wr=0.38, tread=0.08,
+    'pickup': dict(flare=0.045, sill=0.02, L=5.4, W=1.98, wb=3.4, fo=0.98, wr=0.38, tread=0.08,
                    bottom=[(0, 0.5), (0.05, 0.33), (0.95, 0.34), (1, 0.52)],
                    belt=[(0, 0.9), (0.05, 1.05), (0.22, 1.1), (1, 1.12)],
                    gh=(0.27, 0.58), roof=1.86, ws=0.1, rw=0.015, crown=0.02,
                    half=[(0, 0.86), (0.04, 0.96), (0.2, 0.99), (1, 0.99)], tumble=0.88,
                    bpillar=0.43, cpillar=0.02, lights='square', grille='tall', bed=(0.6, 0.99)),
-    'compact': dict(L=4.05, W=1.76, wb=2.55, fo=0.82, wr=0.315, tread=0.05,
+    'compact': dict(flare=0.03, sill=0.03, L=4.05, W=1.76, wb=2.55, fo=0.82, wr=0.315, tread=0.05,
                     bottom=[(0, 0.34), (0.07, 0.2), (0.93, 0.21), (1, 0.36)],
                     belt=[(0, 0.62), (0.06, 0.78), (0.22, 0.86), (0.33, 0.9), (0.85, 0.99), (0.97, 0.98), (1, 0.8)],
                     gh=(0.33, 0.95), roof=1.47, ws=0.17, rw=0.06, crown=0.03,
                     half=[(0, 0.72), (0.06, 0.84), (0.2, 0.88), (0.85, 0.88), (1, 0.82)], tumble=0.82,
                     bpillar=0.6, cpillar=0.08, lights='round', grille='small'),
-    'sports': dict(L=4.5, W=1.96, wb=2.65, fo=1.0, wr=0.35, tread=0.09,
+    'sports': dict(flare=0.06, sill=0.04, L=4.5, W=1.96, wb=2.65, fo=1.0, wr=0.35, tread=0.09,
                    bottom=[(0, 0.22), (0.07, 0.12), (0.93, 0.13), (1, 0.28)],
                    belt=[(0, 0.5), (0.08, 0.64), (0.22, 0.72), (0.36, 0.76), (0.62, 0.86), (0.82, 0.9), (0.95, 0.86), (1, 0.66)],
                    gh=(0.36, 0.72), roof=1.16, ws=0.24, rw=0.2, crown=0.02, arch_gap=0.04,
                    half=[(0, 0.74), (0.08, 0.9), (0.35, 0.94), (0.68, 0.99), (0.9, 0.97), (1, 0.84)], tumble=0.66,
                    bpillar=None, cpillar=0.0, lights='slim', grille='splitter', spoiler=True, intakes=True),
-    'van': dict(L=5.3, W=2.0, wb=3.3, fo=0.9, wr=0.36, tread=0.06,
+    'van': dict(flare=0.012, sill=0.015, L=5.3, W=2.0, wb=3.3, fo=0.9, wr=0.36, tread=0.06,
                 bottom=[(0, 0.45), (0.05, 0.3), (0.95, 0.3), (1, 0.45)],
                 belt=[(0, 0.85), (0.06, 1.05), (0.16, 1.12), (1, 1.14)],
                 gh=(0.17, 0.995), roof=2.3, ws=0.08, rw=0.0, crown=0.03,
@@ -155,6 +155,17 @@ def build_body(spec):
                 best = max(best, arch_top * (1 - u * u) ** 0.5 if u < 0.62 else arch_top * (1 - (u - 0.62) / 0.38 * 0.25))
         return best
 
+    # sculpting: flared arches (stronger over the rear wheels: the haunches), a tucked sill and a
+    # shoulder line, all keyed off the wheel centres
+    fl_amt = spec.get('flare', 0.035)
+    def flare(t):
+        f = 0.0
+        for k, a in enumerate(ax):
+            amp = fl_amt * (1.35 if k == 1 else 1.0)
+            u = (t - a) / (aw * 1.7)
+            f = max(f, amp * math.exp(-u * u))
+        return f
+
     N = 72
     rings = []
     ts = []
@@ -166,11 +177,15 @@ def build_body(spec):
         e = max(zbelt(t), fender(t) if fender(t) > 0 else 0)
         r = zroof(t)
         wr = wroof(t) if r > e + 0.03 else w * 0.9
+        endk = min(1.0, max(0.0, min(t, 1 - t) - 0.05) / 0.06)  # fade out at the bumpers
+        fx = flare(t) * endk
+        sill = spec.get('sill', 0.035) * endk
+        lo = [(0.0, b), (w * 0.8, b), (w * 0.97 - sill + fx * 0.4, b + 0.09), (w + fx, b + (e - b) * 0.5), (w * 0.99 + fx * 0.55, e - 0.07)]
         if r <= zbelt(t) + 0.03:  # no greenhouse: the hood/deck centre sits at the raw belt, fenders stand above it
-            side = [(0.0, b), (w * 0.8, b), (w * 0.97, b + 0.07), (w, b + (e - b) * 0.45), (w * 0.99, e - 0.07), (w * 0.955, e),
+            side = lo + [(w * 0.955, e),
                     (w * 0.9, e + 0.005), (w * 0.8, (e + r) / 2 + 0.01), (w * 0.62, r + 0.005), (0.0, r + 0.02)]
         else:
-            side = [(0.0, b), (w * 0.8, b), (w * 0.97, b + 0.07), (w, b + (e - b) * 0.45), (w * 0.99, e - 0.07), (w * 0.955, e),
+            side = lo + [(w * 0.955, e),
                     (min(w * 0.93, wr + (w * 0.93 - wr) * 0.0), e + 0.015), (wr, max(e + 0.02, r - 0.07)), (wr * 0.8, r), (0.0, r + 0.01)]
         ring = [side[0]] + side[1:] + [(-y, z) for (y, z) in reversed(side[1:-1])]
         s = t * L
@@ -268,7 +283,7 @@ def assign_regions(o, spec, f, extra):
         wr = f['wroof'](t)
         ax = abs(c.x)
         idx = 0
-        if p.normal.z < -0.35 or (c.z < f['zb'](t) + 0.03 and p.normal.z < 0.2):
+        if p.normal.z < -0.86:
             idx = 3  # underside: black plastic
         elif ta - 0.01 < t < tb + 0.01 and c.z > e + 0.025:
             rwz = max(rw, 0.02)
@@ -463,11 +478,17 @@ def details_cabin(mb, spec, f, extra, y0, y1, L, W, ta, tb, hw):
     def seat(sx, sy, wdt):
         hwd = wdt / 2
         z0 = e - 0.45
+        rake = 0.16
+        # keep the back and headrest under the roof (and the sloping rear glass) where they stand
+        hy_ = sy + 0.55 + rake
+        roof_here = f['zroof']((hy_ - y0) / L) - 0.09
+        hr1 = min(e + 0.47, roof_here)
+        hr0 = min(e + 0.3, hr1 - 0.15)
+        bt = min(e + 0.26, hr0 - 0.03)
         mb.boxp(sx - hwd, sy, z0, sx + hwd, sy + 0.5, z0 + 0.14, 'leather')
         for b in (-1, 1):
             mb.boxp(sx + b * hwd - (0.07 if b > 0 else 0), sy, z0 + 0.14, sx + b * hwd + (0.07 if b < 0 else 0), sy + 0.5, z0 + 0.2, 'leather')
-        rake = 0.16
-        bk = [V((sx - hwd, sy + 0.46, z0 + 0.14)), V((sx + hwd, sy + 0.46, z0 + 0.14)), V((sx + hwd * 0.92, sy + 0.46 + rake, e + 0.26)), V((sx - hwd * 0.92, sy + 0.46 + rake, e + 0.26))]
+        bk = [V((sx - hwd, sy + 0.46, z0 + 0.14)), V((sx + hwd, sy + 0.46, z0 + 0.14)), V((sx + hwd * 0.92, sy + 0.46 + rake, bt)), V((sx - hwd * 0.92, sy + 0.46 + rake, bt))]
         off = V((0, 0.12, 0))
         mb.quad(*bk, 'leather', nrm=V((0, -1, rake)))
         mb.quad(*[p + off for p in bk[::-1]], 'leather', nrm=V((0, 1, -rake)))
@@ -476,12 +497,13 @@ def details_cabin(mb, spec, f, extra, y0, y1, L, W, ta, tb, hw):
         mb.quad(bk[3], bk[2], bk[2] + off, bk[3] + off, 'leather', nrm=UP)
         for b in (-1, 1):
             p0 = V((sx + b * hwd * 0.95, sy + 0.44, z0 + 0.2))
-            mb.tube([p0, p0 + V((0, rake * 0.8, e + 0.15 - z0 - 0.2))], 0.05, 'leather', n=6)
-        mb.boxp(sx - 0.12, sy + 0.5 + rake, e + 0.3, sx + 0.12, sy + 0.6 + rake, e + 0.47, 'leather', bottom=True)
-        mb.cyl((sx - 0.06, sy + 0.55 + rake, e + 0.26), 0.012, 0.05, 'chrome', n=4)
-        mb.cyl((sx + 0.06, sy + 0.55 + rake, e + 0.26), 0.012, 0.05, 'chrome', n=4)
+            mb.tube([p0, p0 + V((0, rake * 0.8, bt - 0.11 - z0 - 0.2))], 0.05, 'leather', n=6)
+        mb.boxp(sx - 0.12, sy + 0.5 + rake, hr0, sx + 0.12, sy + 0.6 + rake, hr1, 'leather', bottom=True)
+        mb.cyl((sx - 0.06, sy + 0.55 + rake, bt), 0.012, hr0 - bt, 'chrome', n=4)
+        mb.cyl((sx + 0.06, sy + 0.55 + rake, bt), 0.012, hr0 - bt, 'chrome', n=4)
+    cab = y0 + tb * L - ya
     for s_ in (-1, 1):
-        seat(s_ * cw * 0.5, ya + 0.85, 0.5)
+        seat(s_ * cw * 0.5, ya + min(0.85, 0.36 * cab), 0.5)
     sy = ya + 1.75
     if (spec['gh'][1] - spec['gh'][0]) * L > 2.4 and not spec.get('spoiler') and sy + 0.6 < y0 + spec['gh'][1] * L - 0.15:
         mb.boxp(-cw * 0.9, sy, e - 0.45, cw * 0.9, sy + 0.5, e - 0.3, 'leather')

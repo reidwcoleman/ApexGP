@@ -721,3 +721,125 @@ def med_dress(mb, P, W, na, aw, g, side_facades, sp, back_plan, Pb, rng):
     for Ps in side_facades:
         acs_under(mb, Ps, sp, 0.35, rng)
     acs_under(mb, Pb, back_plan, 0.4, rng)
+
+
+# --------------------------------------------------------------------------------- deco hotels + towers
+def cafe_umbrella(mb, x, y, z=0.0, r=1.15, c1='awn_red', c2='chair'):
+    mb.cyl((x, y, z), 0.025, 2.25, 'metal', n=6)
+    n = 12
+    for k in range(n):
+        a0, a1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
+        p0 = V((x + math.cos(a0) * r, y + math.sin(a0) * r, z + 1.95))
+        p1 = V((x + math.cos(a1) * r, y + math.sin(a1) * r, z + 1.95))
+        top = V((x, y, z + 2.3))
+        m = c1 if k % 2 else c2
+        mb.poly([top, p0, p1], m)
+        mb.poly([top - UP * 0.01, p1, p0], m)
+        mb.quad(p0, p1, p1 - UP * 0.1, p0 - UP * 0.1, m, nrm=(p0 + p1 - V((2 * x, 2 * y, 0))))
+
+
+def cafe_set(mb, x, y, z=0.0, rng=None, umb=True):
+    """a round bistro table with two or three chairs, sometimes under a striped umbrella"""
+    rr = rng or random.Random(int(x * 31 + y * 17))
+    mb.cyl((x, y, z), 0.04, 0.72, 'metal', n=6)
+    mb.cyl((x, y, z), 0.22, 0.03, 'metal', n=10)
+    mb.cyl((x, y, z + 0.72), 0.38, 0.03, 'chair', n=14)
+    k0 = rr.random() * math.pi
+    for j in range(2 + (rr.random() < 0.5)):
+        a = k0 + j * 2 * math.pi / 3
+        cx, cy = x + math.cos(a) * 0.62, y + math.sin(a) * 0.62
+        mb.box((cx, cy, z + 0.45), (0.4, 0.4, 0.04), 'metal', a)
+        bx, by = cx + math.cos(a) * 0.19, cy + math.sin(a) * 0.19
+        mb.box((bx, by, z + 0.68), (0.04, 0.4, 0.45), 'metal', a)
+        for (ex, ey) in ((-0.16, -0.16), (0.16, -0.16), (-0.16, 0.16), (0.16, 0.16)):
+            c, s = math.cos(a), math.sin(a)
+            mb.cyl((cx + ex * c - ey * s, cy + ex * s + ey * c, z), 0.015, 0.45, 'metal', n=4)
+    if umb:
+        aw = [k for k in lib.MAT_SPECS if k.startswith('awn_') and k != 'awn_white']
+        cafe_umbrella(mb, x, y, z, c1=rr.choice(aw) if aw else 'red')
+
+
+def palm_pot(mb, x, y, z=0.0, s=1.0, rng=None):
+    """a square stone planter with a small fan palm"""
+    rr = rng or random.Random(int(x * 13 + y * 7))
+    mb.boxp(x - 0.45 * s, y - 0.45 * s, z, x + 0.45 * s, y + 0.45 * s, z + 0.7 * s, 'cmu')
+    mb.boxp(x - 0.4 * s, y - 0.4 * s, z + 0.7 * s, x + 0.4 * s, y + 0.4 * s, z + 0.72 * s, 'soil' if 'soil' in lib.MAT_SPECS else 'darkframe')
+    top = V((x, y, z + 2.1 * s))
+    mb.tube([V((x, y, z + 0.7 * s)), top], 0.06 * s, 'wood', n=6)
+    nf = 9 if fine() else 6
+    for k in range(nf):
+        a = 2 * math.pi * k / nf + rr.random() * 0.3
+        tip = top + V((math.cos(a) * 0.9 * s, math.sin(a) * 0.9 * s, -0.25 * s + rr.random() * 0.4 * s))
+        side = V((-math.sin(a), math.cos(a), 0)) * 0.22 * s
+        mid = (top + tip) / 2 + UP * 0.15 * s
+        mb.poly([top, mid + side, tip, mid - side], 'hedge')
+        mb.poly([top, mid - side, tip, mid + side], 'hedge')
+
+
+def bollard(mb, x, y, z=0.0):
+    mb.cyl((x, y, z), 0.11, 0.85, 'gutter', n=10)
+    mb.cyl((x, y, z + 0.85), 0.11, 0.06, 'gutter', n=10, r2=0.06)
+    mb.cyl((x, y, z + 0.66), 0.112, 0.05, 'lightwarm', n=10)
+
+
+def deco_dress(mb, hx, hy, pyw, py, g, R, rng):
+    """the street in front: café tables in front of the shop bays, palms in pots by the doors"""
+    for side in (-1, 1):
+        x0, x1 = (-hx + R + 0.8, -pyw / 2 - 1.2) if side < 0 else (pyw / 2 + 1.2, hx - R - 0.8)
+        n = max(1, int((x1 - x0) // 2.6))
+        for k in range(n):
+            x = x0 + (k + 0.5) * (x1 - x0) / n
+            if fine():
+                cafe_set(mb, x, -hy - 1.55, 0.0, rng, umb=(k % 2 == 0))
+        palm_pot(mb, side * (pyw / 2 + 0.05), py - 0.55, 0.0, 0.9, rng)
+
+
+def tower_dress(mb, W, D, podium, ph, rng):
+    """street level of a tower: a revolving door, palm planters and bollards along the front,
+    downlights in the canopy soffit; planters and loungers on the podium roof"""
+    hx, hy = W / 2 + 3, D / 2 + 3
+    if podium:
+        # revolving door drum in front of the lobby, under the canopy
+        mb.cyl((0, -hy - 0.95, 0), 1.15, 2.6, 'glass', n=16)
+        mb.cyl((0, -hy - 0.95, 2.6), 1.22, 0.35, 'metal', n=16)
+        mb.cyl((0, -hy - 0.95, 0), 1.22, 0.06, 'metal', n=16)
+        for k in range(4):
+            a = k * math.pi / 2 + 0.4
+            mb.box((math.cos(a) * 0.55, -hy - 0.95 + math.sin(a) * 0.55, 1.3), (1.1, 0.04, 2.5), 'darkframe', a)
+        # canopy downlights
+        for x in (-6, -3, 0, 3, 6):
+            for y in (-hy - 1.0, -hy - 2.6):
+                mb.quad(V((x - 0.18, y + 0.18, 4.79)), V((x + 0.18, y + 0.18, 4.79)), V((x + 0.18, y - 0.18, 4.79)), V((x - 0.18, y - 0.18, 4.79)), 'lightwarm', nrm=-UP)
+        # planters and bollards along the front, clear of the canopy
+        for side in (-1, 1):
+            for k in range(3):
+                x = side * (9.5 + k * (hx - 10.5) / 2.5)
+                if abs(x) < hx - 0.6:
+                    palm_pot(mb, x, -hy - 1.0, 0.0, 1.1, rng)
+            for k in range(4):
+                bollard(mb, side * (1.8 + k * 1.6), -hy - 3.25)
+        # podium roof: a planter run and loungers along the front terrace
+        tz = ph
+        if fine():
+            for k in range(int((2 * hx - 4) // 3.2)):
+                x = -hx + 2 + (k + 0.5) * 3.2
+                if k % 3 == 1:
+                    mb.boxp(x - 0.32, -hy + 0.9, tz, x + 0.32, -hy + 2.3, tz + 0.32, 'chair')
+                    mb.boxp(x - 0.32, -hy + 2.0, tz + 0.32, x + 0.32, -hy + 2.3, tz + 0.8, 'chair')
+                else:
+                    mb.boxp(x - 1.0, -hy + 0.8, tz, x + 1.0, -hy + 1.6, tz + 0.55, 'cmu')
+                    mb.boxp(x - 0.95, -hy + 0.85, tz + 0.55, x + 0.95, -hy + 1.55, tz + 0.95, 'hedge')
+
+
+def terrace_dress(mb, sx, sy, nsx, nsy, z, rng):
+    """a setback terrace ring between this section (sx, sy) and the next (nsx, nsy): planters in
+    the corners, a few umbrellas and loungers on the front"""
+    if not fine() or sy - nsy < 2.0:
+        return
+    d = sy - nsy
+    for (cx, cy) in ((-sx + 1.0, -sy + 1.0), (sx - 1.0, -sy + 1.0), (sx - 1.0, sy - 1.0), (-sx + 1.0, sy - 1.0)):
+        palm_pot(mb, cx, cy, z, 0.9, rng)
+    yy = -sy + d / 2
+    for k in range(3):
+        x = -nsx * 0.6 + k * nsx * 0.6
+        cafe_set(mb, x, yy, z, rng, umb=True)

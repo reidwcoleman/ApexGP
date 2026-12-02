@@ -212,6 +212,8 @@ def deco_hotel(name='deco_a', W=24.0, D=16.0, floors=4, R=3.2, sign='SEAGLASS', 
     text_mesh(mb, sign.title() + ' Hotel', (0, py - 2.64, g - 0.29), (1, 0, 0), 0.19, 'sign', depth=0.03, font=FONT_DECO)
     for sx in (px0 - 0.4, px1 + 0.4):
         mb.cyl((sx, py - 2.4, 0), 0.07, g - 0.38, 'metal', n=10)
+    import detail as Dt
+    Dt.deco_dress(mb, hx, hy, pyw, py, g, R, rng)
     # -------- rounded front corners with ribbon windows
     fl = [(0, g, False)] + [(g + (f - 1) * fh, g + f * fh, True) for f in range(1, floors)] + [(H, H + par, False)]
     curved_band_wall(mb, (fx0, -hy + R, 0), R, math.pi, 1.5 * math.pi, fl, 'plaster', eyebrow=0.55 if eyebrows else 0)
@@ -238,6 +240,9 @@ def deco_hotel(name='deco_a', W=24.0, D=16.0, floors=4, R=3.2, sign='SEAGLASS', 
             for k in range(nb):
                 cy = (k + 0.5) * L / nb
                 window(mb, P, cy - 0.7, z0 + 1.0, cy + 0.7, z0 + 2.5, 0.15, cols=1, rows=2)
+                if rng.random() < 0.3:
+                    import detail as Dt
+                    Dt.window_ac(mb, P, cy, z0 + 0.92, out=0.45)
             slab_out(mb, P, 0, L, z0 - 0.08, 0.1, 0.05, 'accent')
         window(mb, P, 1.0, 0.0, 2.2, 2.4, 0.12, frame='shutter', cols=1, rows=1, sill=None, fw=0.08)
         # a base course
@@ -580,6 +585,8 @@ def glass_tower(name='tower_a', W=26.0, D=26.0, floors=30, palette=None, seed=7,
         roof_slab(mb, -hx, -hy, hx, hy, ph, 'roof', par=1.1, pmat='cladding')
         # canopy over the front
         mb.boxp(-8, -hy - 3.5, 4.8, 8, -hy, 5.1, 'metal', bottom=True)
+        import detail as Dt
+        Dt.tower_dress(mb, W, D, podium, ph, rng)
     # tower sections
     z = pz
     secs = [(1.0, 0.0)] + list(setbacks)
@@ -614,6 +621,10 @@ def glass_tower(name='tower_a', W=26.0, D=26.0, floors=30, palette=None, seed=7,
         z += H
         mb.poly([V((-sx, -sy, z)), V((sx, -sy, z)), V((sx, sy, z)), V((-sx, sy, z))], 'roof')
         railing(mb, [(-sx, -sy, z), (sx, -sy, z), (sx, sy, z), (-sx, sy, z), (-sx, -sy, z)], 1.1, 'metal', post=2.0)
+        if si < len(setbacks):
+            import detail as Dt
+            ns = setbacks[si][1]
+            Dt.terrace_dress(mb, sx, sy, hx * ns, hy * ns, z, rng)
     # crown: a lit frame on the top section
     if crown:
         sx, sy = hx * setbacks[-1][1], hy * setbacks[-1][1]
