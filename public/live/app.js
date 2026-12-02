@@ -95,12 +95,15 @@
   // It is either at one fixed address (config.js `fixed`; on a dev machine the local one, or ?feed=wss://…),
   // or behind tunnels whose addresses change. Then config.js names a `list`, a small file of where it can be
   // reached right now (feeds/home.mjs keeps it current). ?feed=list on a dev machine follows the list like
-  // the live site does.
+  // the live site does, ?feed=backup uses the backup alone.
+  // The backup (config.js `backup`) is the paid cloud copy, with a monthly data cap: it is used only while
+  // no home address answers, and left again as soon as one does.
   class Stop extends Error { constructor(why) { super(why); this.why = why; } }
-  const FIXED = LOCAL && qs.get('feed') !== 'list' ? qs.get('feed') || `ws://${location.hostname}:5199/feed/` : (!CFG.list && CFG.fixed) || '';
+  const FIXED = LOCAL && qs.get('feed') !== 'list' ? (qs.get('feed') === 'backup' ? CFG.backup : qs.get('feed')) || `ws://${location.hostname}:5199/feed/` : (!CFG.list && CFG.fixed) || '';
   const LIST = FIXED ? '' : CFG.list || '';
   const GIST = (LIST.match(/\/([0-9a-f]{20,})\/raw\//) || [])[1] || '';
   const okFeed = (u) => typeof u === 'string' && /^wss?:\/\/[a-z0-9.-]+(:\d+)?\/feed\/$/.test(u);
+  const BACKUP = !FIXED && okFeed(CFG.backup) ? CFG.backup : '';
   let feeds = FIXED ? [FIXED] : (store.get('feeds', []) || []).filter(okFeed);   // the addresses last known to work
   let feed = '';                                                                 // the one in use
 
@@ -126,11 +129,11 @@
   };
   const keep = (list) => { feeds = list; store.set('feeds', list); };
   /**
-   * A feed address that answers right now. The ones remembered from last time are tried at once, alongside a
+   * A home address that answers right now. The ones remembered from last time are tried at once, alongside a
    * fresh read of the list, and whichever answers first wins.
    * Throws Stop: 'off' (the list is empty), 'feed' (listed, none answers), 'list' (cannot be read).
    */
-  const findFeed = async () => {
+  const findHome = async () => {
     if (FIXED) return answers(FIXED, 12000).catch(() => { throw new Stop('feed'); });
     const fresh = (async () => {
       const list = await readList();
@@ -142,6 +145,13 @@
     fresh.catch(() => {});
     if (!feeds.length) return fresh;
     return Promise.any([Promise.any(feeds.map((r) => answers(r))), fresh]).catch(() => fresh);
+  };
+  /** Home first; the backup only when no home address answers (and it is under its cap: it says so). */
+  const findFeed = async () => {
+    try { return await findHome(); } catch (err) {
+      if (BACKUP && (await answers(BACKUP, 8000).then(() => true, () => false))) return BACKUP;
+      throw err;
+    }
   };
 
   // ============================================================================================
@@ -265,6 +275,14 @@
   let checking = null;
   const check = () => checking || (checking = (async () => {
     if (!E) return;
+    // on the backup: back home the moment a home address answers again (the backup's data is capped)
+    if (BACKUP && feed === BACKUP) {
+      try {
+        const u = await findHome();
+        E.transport = await connect(u); E.controller.setTransport(E.transport); feed = u;
+        return setConn('ok');
+      } catch { /* home still away: stay on the backup while it answers */ }
+    }
     if (await answers(feed, 6000).then(() => true, () => false)) return setConn('ok');
     setConn('retrying', 'feed');
     for (let n = 0; ; n++) {

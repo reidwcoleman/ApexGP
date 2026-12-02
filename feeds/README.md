@@ -35,3 +35,22 @@ It needs `cloudflared` and a signed-in `gh` (with the gist scope) on that Mac, a
 
 Settings (environment): `ALLOWED_ORIGINS`, `MAX_PER_IP` (8), `MAX_TOTAL` (150), `IDLE_MS` (180000),
 `FEEDS_GIST`, `PORT` (5199), `HOST`.
+
+## The backup: Cloud Run, capped at 2 GB a month
+
+The same server runs on Cloud Run as service `sports-hub-feeds` (project `trueoffline-studio-rc26`,
+us-central1, one instance at most). `public/live/config.js` names it as `backup`: the page uses it only while
+no home address answers, and moves back home as soon as one does.
+
+`CAP_GB=2` caps the data it carries each calendar month (both directions, about what Cloud Run bills as
+traffic out). The month's total is kept in `gs://sports-hub-feeds-usage-376931210745/usage.json`, written
+every 30 seconds and on shutdown, so restarts keep counting. Past the cap it answers `ok: false`, closes what
+is open and refuses new connections until the 1st. Its root shows the month so far: `{ ok, used, cap }`.
+
+    gcloud run deploy sports-hub-feeds --source feeds --project trueoffline-studio-rc26 --region us-central1 \
+      --allow-unauthenticated --max-instances 1 --concurrency 250 --timeout 3600 --cpu 1 --memory 512Mi \
+      --set-env-vars "^;^ALLOWED_ORIGINS=https://eplnewshub.com,https://www.eplnewshub.com,https://reidwcoleman.github.io;CAP_GB=2;USAGE_BUCKET=sports-hub-feeds-usage-376931210745"
+
+To raise or lower the cap: `gcloud run services update sports-hub-feeds --project trueoffline-studio-rc26
+--region us-central1 --update-env-vars CAP_GB=<n>`. To stop it costing anything: remove it from config.js, or
+`gcloud run services delete sports-hub-feeds ...`.

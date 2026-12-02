@@ -9,6 +9,10 @@
 //   - a cap on connections per visitor and in total
 //   - a connection that has carried nothing for a few minutes is closed (the page reconnects when it next
 //     needs one)
+//   - with CAP_GB set (the paid cloud copy): a monthly cap on the data it carries. Past it, it says it is
+//     not answering, closes what is open and refuses new connections until the next month. The month's
+//     total is kept in a Cloud Storage object (USAGE_BUCKET), so a restart or a new instance carries on
+//     counting where the last one stopped.
 import http from 'node:http';
 import { server as feed, logging } from '@mercuryworkshop/wisp-js/server';
 
@@ -18,6 +22,8 @@ const PER_IP = Number(process.env.MAX_PER_IP) || 8;
 const TOTAL = Number(process.env.MAX_TOTAL) || 150;
 const IDLE_MS = Number(process.env.IDLE_MS) || 3 * 60e3;
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
+const CAP = Number(process.env.CAP_GB) > 0 ? Number(process.env.CAP_GB) * 1e9 : Infinity;
+const BUCKET = process.env.USAGE_BUCKET || '';
 
 logging.set_level(logging.ERROR);   // (warnings name the hosts it refused: nothing about what anyone reads is logged)
 Object.assign(feed.options, {
@@ -34,6 +40,66 @@ Object.assign(feed.options, {
 const open = new Map();
 const live = new Set();
 let total = 0;
+
+// ---- the monthly data cap (CAP_GB): every byte each connection carries, both ways ----
+const month = () => new Date().toISOString().slice(0, 7);
+const usage = { month: month(), bytes: 0 };
+let usageSaved = -1, usageReady = !BUCKET;
+const capped = () => usage.bytes >= CAP;
+/** an access token from the Cloud Run metadata server (only there) */
+const token = async () => {
+  const r = await fetch('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token', { headers: { 'Metadata-Flavor': 'Google' } });
+  return (await r.json()).access_token;
+};
+const OBJ = `https://storage.googleapis.com/storage/v1/b/${BUCKET}/o/usage.json`;
+const loadUsage = async () => {
+  if (!BUCKET) return;
+  for (let i = 0; i < 5; i++) {
+    try {
+      const r = await fetch(OBJ + '?alt=media', { headers: { Authorization: 'Bearer ' + (await token()) } });
+      if (r.status === 404) break;
+      if (!r.ok) throw new Error('usage read ' + r.status);
+      const u = await r.json();
+      if (u.month === usage.month) usage.bytes = Math.max(usage.bytes, Number(u.bytes) || 0);
+      break;
+    } catch (e) {
+      console.error(e.message);
+      await new Promise((res) => setTimeout(res, 2000));
+    }
+  }
+  usageReady = true;
+  console.log(`usage ${usage.month}: ${(usage.bytes / 1e9).toFixed(3)} GB of ${CAP / 1e9} GB`);
+};
+const saveUsage = async () => {
+  if (!BUCKET || !usageReady || usage.bytes === usageSaved) return;
+  const at = usage.bytes;
+  try {
+    const r = await fetch(`https://storage.googleapis.com/upload/storage/v1/b/${BUCKET}/o?uploadType=media&name=usage.json`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + (await token()), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ month: usage.month, bytes: at, at: new Date().toISOString() }),
+    });
+    if (r.ok) usageSaved = at;
+    else console.error('usage write', r.status);
+  } catch (e) {
+    console.error(e.message);
+  }
+};
+const count = () => {
+  if (usage.month !== month()) { usage.month = month(); usage.bytes = 0; }
+  for (const c of live) {
+    const bytes = c.socket.bytesRead + c.socket.bytesWritten;
+    usage.bytes += bytes - c.counted;
+    c.counted = bytes;
+  }
+  if (capped()) for (const c of live) c.socket.destroy();
+};
+if (CAP !== Infinity) {
+  loadUsage();
+  setInterval(count, 1000).unref();
+  setInterval(saveUsage, 30e3).unref();
+}
+
 setInterval(() => {
   const now = Date.now();
   for (const c of live) {
@@ -56,21 +122,24 @@ const server = http.createServer((req, res) => {
   const head = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
   if (origin && (ORIGINS.includes(origin) || LOCAL.test(origin))) head['Access-Control-Allow-Origin'] = origin;
   res.writeHead(200, head);
-  res.end(JSON.stringify({ ok: true, open: total }));
+  // (over its monthly cap, or before it knows this month's total: not answering, so pages use another address)
+  res.end(JSON.stringify({ ok: usageReady && !capped(), open: total, ...(CAP !== Infinity ? { used: +(usage.bytes / 1e9).toFixed(3), cap: CAP / 1e9 } : {}) }));
 });
 
 server.on('upgrade', (req, socket, head) => {
   const origin = req.headers.origin || '';
   if (!req.url || !req.url.startsWith('/feed/')) return refuse(socket, 404, 'Not Found');
   if (!ORIGINS.includes(origin) && !LOCAL.test(origin)) return refuse(socket, 403, 'Forbidden');
+  if (!usageReady || capped()) return refuse(socket, 503, 'Service Unavailable');
   const who = visitor(req);
   const mine = open.get(who) || 0;
   if (mine >= PER_IP || total >= TOTAL) return refuse(socket, 429, 'Too Many Requests');
   open.set(who, mine + 1);
   total++;
-  const seen = { socket, bytes: 0, at: Date.now() };
+  const seen = { socket, bytes: 0, counted: 0, at: Date.now() };
   live.add(seen);
   socket.once('close', () => {
+    if (CAP !== Infinity) { usage.bytes += socket.bytesRead + socket.bytesWritten - seen.counted; seen.counted = socket.bytesRead + socket.bytesWritten; }
     live.delete(seen);
     total--;
     const n = (open.get(who) || 1) - 1;
@@ -82,7 +151,8 @@ server.on('upgrade', (req, socket, head) => {
 
 // (HOST=127.0.0.1 when a tunnel on the same machine is the only way in: see home.mjs)
 server.listen(PORT, process.env.HOST || undefined, () => console.log(`feeds listening on ${process.env.HOST || '*'}:${PORT}, origins: ${ORIGINS.join(', ')}`));
-for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => server.close(() => process.exit(0)));
+// (the month's total is written once more on the way out: Cloud Run sends SIGTERM before it stops an instance)
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, async () => { if (CAP !== Infinity) { count(); await saveUsage(); } server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 3000).unref(); });
 // (a stream that dies mid-write must not take every other visitor down with it)
 process.on('uncaughtException', (e) => console.error('uncaught:', e && e.message));
 process.on('unhandledRejection', (e) => console.error('unhandled:', e && e.message));
