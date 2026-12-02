@@ -94,6 +94,9 @@ const prevLocated = fs.existsSync(LOC) ? JSON.parse(fs.readFileSync(LOC, 'utf8')
 const locIds = new Set(located.map((l) => l.pageid));
 for (const l of prevLocated) if (!locIds.has(l.pageid) && !oldSeqs.has(seqOf(l.title))) located.push(l);
 fs.writeFileSync(LOC, JSON.stringify(located));
+console.log('located now', located.length);
+// LOCATE_ONLY=1: just grow located.json (ml/urban.mjs + urbanpick.mjs then choose from it)
+if (process.env.LOCATE_ONLY) process.exit(0);
 const BIG = new Set(['United States of America', 'Russia', 'Canada', 'Brazil', 'Australia', 'China', 'India', 'Argentina', 'Kazakhstan', 'Mexico', 'Indonesia']);
 const byCountry = new Map();
 for (const o of OLD) byCountry.set(o.country, [...(byCountry.get(o.country) ?? []), o]);

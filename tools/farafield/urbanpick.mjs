@@ -39,6 +39,8 @@ const kept = cands.filter((c) => !reject.has(c.pageid) && score(c.pageid) >= T);
 console.log('pool places passing', kept.length, 'of', cands.filter((c) => !reject.has(c.pageid)).length);
 
 const BIG = new Set(['United States of America', 'Russia', 'Canada', 'Brazil', 'Australia', 'China', 'India', 'Argentina', 'Kazakhstan', 'Mexico', 'Indonesia']);
+// small islands and city states: a handful each, however many drives were uploaded there
+const TINY = new Set(['Turks and Caicos Is.', 'Bermuda', 'Cayman Is.', 'Faeroe Is.', 'Åland', 'Luxembourg', 'Malta', 'Andorra', 'Monaco', 'Liechtenstein', 'San Marino', 'Singapore', 'Gibraltar', 'Jersey', 'Guernsey', 'Isle of Man', 'Aruba', 'Curaçao', 'Bahrain', 'Barbados', 'U.S. Virgin Is.', 'British Virgin Is.', 'Puerto Rico', 'Hong Kong', 'Macao']);
 const byCountry = new Map();
 for (const c of kept) byCountry.set(c.country, [...(byCountry.get(c.country) ?? []), c]);
 const have = new Set(cands.map((c) => c.pageid));
@@ -46,8 +48,8 @@ const fresh = located.filter((l) => !have.has(l.pageid) && !reject.has(l.pageid)
 const add = [];
 for (const l of fresh) {
   const list = byCountry.get(l.country) ?? [];
-  if (list.length >= (BIG.has(l.country) ? 50 : 22)) continue;
-  if (list.some((o) => Math.hypot(o.lat - l.lat, (o.lng - l.lng) * Math.cos((l.lat * Math.PI) / 180)) < 0.02)) continue; // ~2 km
+  if (list.length >= (BIG.has(l.country) ? Number(process.env.CAP_BIG || 50) : TINY.has(l.country) ? 8 : Number(process.env.CAP || 22))) continue;
+  if (list.some((o) => Math.hypot(o.lat - l.lat, (o.lng - l.lng) * Math.cos((l.lat * Math.PI) / 180)) < Number(process.env.SPACE || 0.02))) continue; // ~2 km
   list.push(l);
   byCountry.set(l.country, list);
   add.push(l);

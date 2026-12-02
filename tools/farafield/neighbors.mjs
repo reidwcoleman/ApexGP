@@ -23,7 +23,7 @@ const curl = (u) => new Promise((res) => execFile('curl', ['-s', '-A', UA, '-w',
 async function api(params, tries = 6) {
   const u = API + '?' + new URLSearchParams({ format: 'json', formatversion: '2', ...params });
   for (let i = 0; i < tries; i++) {
-    await sleep(4500);
+    await sleep(Number(process.env.PACE || 4500));
     const out = await curl(u);
     const k = out.lastIndexOf('\n');
     const code = Number(out.slice(k + 1));
@@ -83,13 +83,13 @@ for (const loc of locs) {
   if (!frames.some((f) => f.pageid === loc.id)) frames.push({ pageid: loc.id, title: c.title, t: t0, lat: loc.lat, lng: loc.lng });
   frames.sort((a, b) => a.t - b.t);
   const at = frames.findIndex((f) => f.pageid === loc.id);
-  const w = frames.slice(Math.max(0, at - 30), at + 31);
+  const w = frames.slice(Math.max(0, at - 45), at + 46);
   const mid = w.findIndex((f) => f.pageid === loc.id);
   // a chain of steps ~12 m apart each way, broken by a jump (> 120 m: a gap in the drive)
   const chain = (dir) => {
     const out = [];
     let last = w[mid];
-    for (let i = mid + dir; i >= 0 && i < w.length && out.length < 10; i += dir) {
+    for (let i = mid + dir; i >= 0 && i < w.length && out.length < Number(process.env.EACH || 10); i += dir) {
       const d = dist(last, w[i]);
       if (d > 120) break;
       if (d < 10) continue;

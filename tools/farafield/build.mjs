@@ -38,13 +38,16 @@ function region(c, lng) {
   return 'europe';
 }
 
+// Reid wants to be able to walk at every place (2026-12-01): only places whose walk has 4+ photos
+// ship. ALL=1 keeps the rest too (to give neighbors.mjs the new places before their walks exist).
 function hasWalk(id) {
-  try { return JSON.parse(fs.readFileSync(new URL(`../../public/farafield/walk/${id}.json`, dir), 'utf8')).steps.length > 1; } catch { return false; }
+  try { return JSON.parse(fs.readFileSync(new URL(`../../public/farafield/walk/${id}.json`, dir), 'utf8')).steps.length >= 4; } catch { return false; }
 }
 const out = cands
   .filter((c) => !reject.has(c.pageid))
   // towns and cities only: CLIP's street-with-buildings share (ml/urban.mjs), when it has been scored
   .filter((c) => isUrban(c.pageid))
+  .filter((c) => process.env.ALL || hasWalk(c.pageid))
   .map((c) => ({
     id: c.pageid,
     lat: +c.lat.toFixed(6),

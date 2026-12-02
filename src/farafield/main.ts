@@ -14,6 +14,8 @@ import { Sfx } from './sfx.ts';
 import { confetti, shake } from './fx.ts';
 import { icon } from './icons.ts';
 import { loadCountries, countryAt, type Country } from './countries.ts';
+import { RoomHost, RoomGuest, COLORS, MAX_PLAYERS, type Member, type Msg, type Pin, type Settings } from './net.ts';
+import { inviteLink } from '../core/invite';
 import {
   REGIONS, WORLD_SCALE_KM, RIVALS, DUEL_HP, duelMult, rivalGuess, levelOf, distanceKm, scoreFor, fmtKm, fmtCoord, pickRounds, rng, hashStr, todayKey,
   type Spot, type ModeId, type RegionId, type Rival,
@@ -31,11 +33,11 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface Save {
   best: Partial<Record<ModeId, number>>; daily: Record<string, number>; recent: number[]; timer: number; games: number;
-  xp: number; stamps: Record<string, number>; ladder: number; streakBest: number; walk: boolean; seenHelp: boolean;
+  xp: number; stamps: Record<string, number>; ladder: number; streakBest: number; walk: boolean; seenHelp: boolean; name: string;
 }
 const SKEY = 'farafield.v1';
 function readSave(): Save {
-  const d: Save = { best: {}, daily: {}, recent: [], timer: 0, games: 0, xp: 0, stamps: {}, ladder: 0, streakBest: 0, walk: true, seenHelp: false };
+  const d: Save = { best: {}, daily: {}, recent: [], timer: 0, games: 0, xp: 0, stamps: {}, ladder: 0, streakBest: 0, walk: true, seenHelp: false, name: '' };
   try { return { ...d, ...JSON.parse(localStorage.getItem(SKEY) || '{}') }; } catch { return d; }
 }
 const save = readSave();
@@ -79,7 +81,13 @@ async function boot() {
   try { await Promise.race([pano.show(bg.url, { spin: 2.2 }), wait(6000)]); } catch { /* fine */ }
   step('Ready', 1);
   $('#loading').classList.add('done');
-  title();
+  // an invite link (?ff=CODE) opens the room straight away
+  const code = new URLSearchParams(location.search).get('ff');
+  // (dev only: ?host=CODE opens a room with that code, so a test can join it)
+  const testHost = import.meta.env.DEV && new URLSearchParams(location.search).get('host');
+  if (testHost) { friends(); hostRoom(save.name || 'Host', (e) => console.warn(e), testHost.toUpperCase()); }
+  else if (code) friends(code.toUpperCase());
+  else title();
 }
 
 function modeName(m: ModeId) {
@@ -138,6 +146,11 @@ function title() {
             <span class="ff-cico">${icon('flame')}</span><b>Country Streak</b><small>Name the country</small><em>${save.streakBest ? `Best ${save.streakBest} in a row` : 'No streak yet'}</em>
           </button>
         </div>
+        <button class="ff-friends" data-go="friends">
+          <span class="ff-cico">${icon('users')}</span>
+          <span class="ff-dtext"><b>Play with friends</b><span>Make a room, send the link, race to the same places</span></span>
+          ${icon('arrow')}
+        </button>
       </div>
       <div class="ff-modal ff-regionmodal" hidden><div class="ff-regions">
           <div class="ff-rhead"><div><b>Classic</b><span>Where could you land?</span></div><button class="ff-ibtn ff-rclose" aria-label="Close" title="Close">${icon('x')}</button></div>
@@ -166,6 +179,7 @@ function title() {
   regionsEl.addEventListener('click', (e) => { if (e.target === regionsEl) regionsEl.hidden = true; });
   addEventListener('keydown', function esc(e) { if (!el.isConnected) return removeEventListener('keydown', esc); if (e.key === 'Escape') regionsEl.hidden = true; });
   $('[data-go="passport"]', el).addEventListener('click', () => { sfx.click(); passport(); });
+  $('[data-go="friends"]', el).addEventListener('click', () => { sfx.click(); friends(); });
   const pop = $('.ff-pop', el), gear = $('[data-go="settings"]', el);
   gear.addEventListener('click', (e) => { e.stopPropagation(); sfx.click(); pop.hidden = !pop.hidden; gear.classList.toggle('on', !pop.hidden); });
   el.addEventListener('click', (e) => { if (!pop.hidden && !pop.contains(e.target as Node)) { pop.hidden = true; gear.classList.remove('on'); } });
@@ -196,6 +210,17 @@ interface RoundOpts {
   next?: Spot; // warm this one
   label?: string; // the big intro word ("Round 2")
   kicker?: string; // the small line above it (the mode)
+  deadline?: number; // performance.now() when the round ends, whatever the load time (rooms)
+  ctl?: RoundCtl; // a room with friends drives the round from outside
+}
+/** Handles a friends' room uses on a round that is on screen. */
+interface RoundCtl {
+  /** end the round now (sends the pin as it is) */
+  end?: () => void;
+  /** cut the time left to `secs`, with a note at the top */
+  hurry?: (secs: number, note: string) => void;
+  /** redraw the HUD chips */
+  chips?: (html: string) => void;
 }
 interface Guess { guess: LatLng | null; secs: number; picked?: Country | null }
 
@@ -212,6 +237,7 @@ function roundScreen(o: RoundOpts): Promise<Guess> {
           <button class="ff-ibtn dark ff-quit" aria-label="Leave this game" title="Leave">${icon('x')}</button>
         </div>
         <button class="ff-compassbar" hidden aria-label="Face north"><div class="ff-cstrip"></div><i></i></button>
+        <div class="ff-film" hidden><button class="ff-filmbtn" aria-expanded="false">${icon('photos')}<span>Photos here</span><b class="num"></b></button><div class="ff-filmrow"></div></div>
         <div class="ff-walkhud" hidden><button class="ff-home" aria-label="Back to the start">${icon('flag')}<span>Back to start</span></button><span class="ff-steps num"></span></div>
         <div class="ff-rivalnote" hidden></div>
         <div class="ff-hint">${touch ? (save.walk ? 'Drag to look · tap the arrows to walk' : 'Drag to look · pinch to zoom') : save.walk ? 'Drag to look around · click the arrows (or W) to walk · scroll to zoom' : 'Drag to look around · scroll to zoom'}</div>
@@ -219,6 +245,7 @@ function roundScreen(o: RoundOpts): Promise<Guess> {
           <div class="ff-mapslot"></div>
           <div class="ff-mapbar">
             <button class="ff-pinlock" aria-label="Keep the map open" title="Keep the map open (M)">${icon('pin')}</button>
+            <button class="ff-mapsize" aria-label="Full-size map" title="Full-size map (F)">${icon('expand')}</button>
             <button class="ff-guess" disabled>${o.countryPick ? 'Tap a country' : 'Drop a pin on the map'}</button>
           </div>
         </div>
@@ -251,9 +278,33 @@ function roundScreen(o: RoundOpts): Promise<Guess> {
       clearInterval(timerId);
       cleanup();
       sfx.guess();
+      card.classList.remove('full');
       resolve({ guess: map.pin, secs: (performance.now() - t0) / 1000, picked });
     };
     guessBtn.addEventListener('click', () => { if (ready()) finish(); });
+    let end = o.deadline ?? Infinity;
+    if (o.ctl) {
+      o.ctl.end = () => finish();
+      o.ctl.chips = (html) => { const hud = $('.ff-hud', el); if (hud) hud.innerHTML = html; };
+      o.ctl.hurry = (secs, note) => {
+        end = Math.min(end, performance.now() + secs * 1000);
+        const n = $('.ff-rivalnote', el);
+        n.hidden = false;
+        n.innerHTML = note;
+        sfx.warn();
+      };
+    }
+    const sizeBtn = $('.ff-mapsize', el);
+    const setFull = (on: boolean) => {
+      card.classList.toggle('full', on);
+      sizeBtn.innerHTML = icon(on ? 'shrink' : 'expand');
+      sizeBtn.setAttribute('aria-label', on ? 'Smaller map' : 'Full-size map');
+      sizeBtn.title = on ? 'Smaller map (F)' : 'Full-size map (F)';
+      map.invalidate();
+      // (nothing pinned yet: reframe for the new size once the card has grown)
+      if (!map.pin && o.view === 'world') setTimeout(() => map.fit([], 0, true), 280);
+    };
+    sizeBtn.addEventListener('click', () => { sfx.click(); setFull(!card.classList.contains('full')); });
     $('.ff-pinlock', el).addEventListener('click', (e) => {
       const on = card.classList.toggle('pinned');
       (e.currentTarget as HTMLElement).classList.toggle('on', on);
@@ -261,9 +312,9 @@ function roundScreen(o: RoundOpts): Promise<Guess> {
       map.invalidate();
     });
     let leaveT = 0;
-    card.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { clearTimeout(leaveT); card.classList.add('big'); } });
+    card.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { clearTimeout(leaveT); const grew = !card.classList.contains('big') && !card.classList.contains('pinned'); card.classList.add('big'); if (grew && !map.pin && o.view === 'world') setTimeout(() => map.fit([], 0, true), 260); } });
     card.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') leaveT = window.setTimeout(() => card.classList.remove('big'), 650); });
-    $('.ff-mapfab', el).addEventListener('click', () => { card.classList.add('sheet'); sfx.click(); });
+    $('.ff-mapfab', el).addEventListener('click', () => { card.classList.add('sheet'); sfx.click(); if (!map.pin && o.view === 'world') setTimeout(() => map.fit([], 0, true), 320); });
     const closeSheet = h(`<button class="ff-sheetclose" aria-label="Back to the view">${icon('back')}<span>Back to the view</span></button>`);
     card.prepend(closeSheet);
     closeSheet.addEventListener('click', () => card.classList.remove('sheet'));
@@ -277,6 +328,8 @@ function roundScreen(o: RoundOpts): Promise<Guess> {
       if (e.key === ' ' || e.key === 'Enter') { if (ready()) { e.preventDefault(); finish(); } }
       else if (e.key === 'm' || e.key === 'M') { card.classList.toggle('pinned'); map.invalidate(); }
       else if (e.key === 'n' || e.key === 'N') pano.face(0);
+      else if (e.key === 'f' || e.key === 'F') setFull(!card.classList.contains('full'));
+      else if (e.key === 'Escape' && card.classList.contains('full')) setFull(false);
     };
     addEventListener('keydown', onKey);
     const cleanup = () => { removeEventListener('keydown', onKey); pano.onView = undefined; pano.setArrows([]); };
@@ -309,7 +362,26 @@ function roundScreen(o: RoundOpts): Promise<Guess> {
       const moved = Math.abs(at - walk.start);
       stepsEl.textContent = moved ? `${moved} step${moved > 1 ? 's' : ''} from the start` : '';
       $('.ff-home', el).hidden = !moved;
+      filmRow.querySelectorAll('button').forEach((b, k) => b.classList.toggle('on', k === at));
+      filmRow.querySelector<HTMLElement>('button.on')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
     };
+    // every photo along this street, to jump between
+    const film = $('.ff-film', el), filmRow = $('.ff-filmrow', el), filmBtn = $('.ff-filmbtn', el);
+    const buildFilm = (w: Walk) => {
+      film.hidden = false;
+      $('b', filmBtn).textContent = String(w.steps.length);
+      filmRow.innerHTML = w.steps.map((s, k) => `<button class="${k === w.start ? 'start' : ''}" aria-label="Photo ${k + 1} of ${w.steps.length}" data-k="${k}"><img alt="" loading="lazy" decoding="async" src="${esc((s.u ?? spot.url).replace('/3840px-', '/330px-'))}" onerror="this.style.visibility='hidden'">${k === w.start ? `<i>${icon('flag')}</i>` : ''}</button>`).join('');
+      filmRow.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.addEventListener('click', () => goTo(Number(b.dataset.k))));
+      if (localStorage.getItem('farafield.film') === '1') film.classList.add('open');
+      filmBtn.setAttribute('aria-expanded', String(film.classList.contains('open')));
+    };
+    filmBtn.addEventListener('click', () => {
+      const on = film.classList.toggle('open');
+      filmBtn.setAttribute('aria-expanded', String(on));
+      localStorage.setItem('farafield.film', on ? '1' : '0');
+      sfx.click();
+      if (on) filmRow.querySelector<HTMLElement>('button.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    });
     let busy = false;
     const goTo = async (j: number) => {
       if (!walk || busy || done) return;
@@ -334,6 +406,7 @@ function roundScreen(o: RoundOpts): Promise<Guess> {
       if (w && startStep) {
         walk = w; at = w.start;
         pano.heading = startStep.h;
+        buildFilm(w);
         placeArrows();
         walkHud.hidden = false;
         for (const j of [at - 1, at + 1]) { const u = w.steps[j]?.u; if (u) pano.warm(u); }
@@ -363,7 +436,7 @@ function roundScreen(o: RoundOpts): Promise<Guess> {
       t0 = performance.now();
       if (o.next) pano.warm(o.next.url);
       const tEl = $('.ff-timer', el);
-      let end = o.timer > 0 ? performance.now() + o.timer * 1000 : Infinity;
+      if (o.timer > 0) end = Math.min(end, performance.now() + o.timer * 1000);
       const rivalAt = o.rival ? performance.now() + (o.rival.thinkSecs[0] + Math.random() * (o.rival.thinkSecs[1] - o.rival.thinkSecs[0])) * 1000 : Infinity;
       let rivalIn = false;
       const paint = () => {
@@ -840,6 +913,482 @@ function streakEnd(count: number, newBest: boolean): Promise<void> {
     $('.ff-menu', el).addEventListener('click', () => { sfx.click(); resolve(); });
     $('.ff-again', el).addEventListener('click', () => { sfx.click(); resolve(); queueMicrotask(() => streak()); });
   });
+}
+
+// ---------------------------------------------------------------- with friends
+
+/**
+ * A room: one browser hosts (RoomHost: it decides the places, when rounds start and end, and holds the
+ * guesses), the rest join with the code. Everyone plays the same place at the same time; after a
+ * guess you wait for the others (the first guess gives everyone else 30 seconds), then all the pins
+ * show on one map with a running leaderboard. Scores are worked out the same way on every screen
+ * from the guesses the host sends round.
+ */
+interface Room {
+  host: RoomHost | null;
+  guest: RoomGuest | null;
+  code: string;
+  me: string; // my member id ('host' for the host)
+  members: Member[];
+  settings: Settings;
+  playing: boolean;
+  game: null | {
+    spots: Spot[]; settings: Settings; roster: Member[]; players: Set<string>;
+    totals: Record<string, number>; rounds: Record<string, number>[];
+    i: number; // the round on now
+    guessed: Set<string>;
+    ctl: RoundCtl | null; // the round on screen, until I guess
+    waiting: HTMLElement | null; // the "waiting for the others" card
+  };
+  // host only: the round being played
+  live: null | { i: number; pins: Record<string, Pin | null>; deadline: number; hurried: boolean };
+  paint: (() => void) | null; // redraws the lobby while it is on screen
+  left: boolean;
+}
+let room: Room | null = null;
+let liveTimer = 0;
+
+const SETTINGS0: Settings = { area: 'world', rounds: 5, timer: 90 };
+
+function friends(code = '') {
+  pano.enabled = false;
+  pano.setArrows([]);
+  pano.setSpin(2.2);
+  ui.innerHTML = '';
+  const el = h(`
+    <section class="ff-title ff-friendsscr">
+      <div class="ff-veil"></div>
+      <header class="ff-tbar"><button class="ff-ibtn dark ff-back" aria-label="Back" title="Back">${icon('back')}</button></header>
+      <div class="ff-tcol">
+        <h2 class="ff-h2">Play with friends</h2>
+        <p class="ff-tag">Everyone gets the same places at the same time. Closest pin wins the round.</p>
+        <label class="ff-field"><span>Your name</span><input class="ff-name" maxlength="14" autocomplete="nickname" placeholder="Explorer" value="${esc(save.name)}"></label>
+        <div class="ff-fcards">
+          <div class="ff-fcard">
+            <span class="ff-cico" style="--c:var(--sun)">${icon('crown')}</span>
+            <b>Make a room</b><small>You pick the places and the timer, then send your friends the link</small>
+            <button class="ff-btn ff-make">Make a room</button>
+          </div>
+          <div class="ff-fcard">
+            <span class="ff-cico" style="--c:#7fc4ff">${icon('users')}</span>
+            <b>Join a room</b><small>Type the 4-letter code your friend sent</small>
+            <div class="ff-joinrow"><input class="ff-code num" maxlength="4" autocapitalize="characters" spellcheck="false" placeholder="CODE" value="${esc(code)}" aria-label="Room code"><button class="ff-btn ff-join">Join</button></div>
+          </div>
+        </div>
+        <p class="ff-ferr" hidden></p>
+      </div>
+    </section>`);
+  ui.append(el);
+  const nameIn = $<HTMLInputElement>('.ff-name', el), codeIn = $<HTMLInputElement>('.ff-code', el), err = $('.ff-ferr', el);
+  const name = () => {
+    const n = nameIn.value.trim().replace(/\s+/g, ' ').slice(0, 14) || `Explorer ${Math.floor(Math.random() * 90 + 10)}`;
+    save.name = nameIn.value.trim().slice(0, 14);
+    persist();
+    return n;
+  };
+  const busy = (b: boolean, text = '') => {
+    el.querySelectorAll<HTMLButtonElement>('.ff-make, .ff-join').forEach((x) => (x.disabled = b));
+    err.hidden = !text;
+    err.textContent = text;
+  };
+  codeIn.addEventListener('input', () => { codeIn.value = codeIn.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+  $('.ff-back', el).addEventListener('click', () => { sfx.click(); title(); });
+  $('.ff-make', el).addEventListener('click', () => {
+    sfx.click();
+    busy(true, 'Opening a room…');
+    hostRoom(name(), (e) => busy(false, e));
+  });
+  const join = () => {
+    const c = codeIn.value.trim().toUpperCase();
+    if (c.length !== 4) { busy(false, 'Room codes are 4 letters.'); codeIn.focus(); return; }
+    sfx.click();
+    busy(true, `Joining ${c}…`);
+    joinRoom(c, name(), (e) => busy(false, e));
+  };
+  $('.ff-join', el).addEventListener('click', join);
+  codeIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
+  if (code) (save.name ? $('.ff-join', el) : nameIn).focus();
+  if (code && save.name) join();
+}
+
+function newRoom(code: string, me: string): Room {
+  return { host: null, guest: null, code, me, members: [], settings: { ...SETTINGS0 }, playing: false, game: null, live: null, paint: null, left: false };
+}
+
+function hostRoom(name: string, fail: (e: string) => void, code?: string) {
+  const host = new RoomHost(code);
+  const r = newRoom(host.code, 'host');
+  r.host = host;
+  r.members = [{ id: 'host', name, color: COLORS[0] }];
+  host.onError = (e) => {
+    host.close();
+    if (room === r) room = null;
+    fail(e === 'taken' ? 'That room code was taken. Try again.' : 'Could not reach the room server. Check your connection.');
+  };
+  host.onOpen = () => { room = r; lobby(); };
+  host.onMsg = (from, m) => hostMsg(r, from, m);
+  host.onLeave = (id) => {
+    r.members = r.members.filter((x) => x.id !== id);
+    if (r.game) { r.game.players.delete(id); hostCheck(r); }
+    hostMembers(r);
+  };
+}
+
+function hostMembers(r: Room) {
+  r.host?.broadcast({ t: 'members', members: r.members, settings: r.settings, playing: r.playing });
+  r.paint?.();
+  if (r.game) partyChips();
+}
+
+function hostMsg(r: Room, from: string, m: Msg) {
+  if (m.t === 'hello') {
+    if (r.members.length >= MAX_PLAYERS) { r.host!.kick(from, 'That room is full.'); return; }
+    const used = new Set(r.members.map((x) => x.color));
+    const color = COLORS.find((c) => !used.has(c)) ?? COLORS[r.members.length % COLORS.length];
+    let nm = m.name.slice(0, 14) || 'Explorer';
+    while (r.members.some((x) => x.name === nm)) nm = nm.slice(0, 12) + ' ' + (Math.floor(Math.random() * 9) + 1);
+    r.members.push({ id: from, name: nm, color });
+    r.host!.send(from, { t: 'welcome', id: from, members: r.members, settings: r.settings, playing: r.playing });
+    hostMembers(r);
+    sfx.pin();
+  } else if (m.t === 'guess') hostGuess(r, from, m.i, m.pin);
+}
+
+function hostGuess(r: Room, from: string, i: number, pin: Pin | null) {
+  const lv = r.live;
+  if (!lv || lv.i !== i || from in lv.pins || !r.game?.players.has(from)) return;
+  lv.pins[from] = pin;
+  const ids = Object.keys(lv.pins);
+  let hurry: number | undefined;
+  const now = performance.now();
+  if (!lv.hurried && ids.length < r.game.players.size) {
+    lv.hurried = true;
+    if (lv.deadline - now > 31000) { hurry = 30; lv.deadline = now + 30000; }
+  }
+  const msg: Msg = { t: 'guessed', i, ids, hurry };
+  r.host!.broadcast(msg);
+  onGuessed(msg);
+  hostCheck(r);
+}
+
+/** Everyone in? Or past the deadline (plus a moment for the last pins to arrive)? Then show them. */
+function hostCheck(r: Room) {
+  const lv = r.live;
+  if (!lv || !r.game) return;
+  const all = [...r.game.players].every((id) => id in lv.pins);
+  if (!all && performance.now() < lv.deadline + 2500) return;
+  const pins: Record<string, Pin | null> = {};
+  for (const id of r.game.players) pins[id] = lv.pins[id] ?? null;
+  r.live = null;
+  const msg: Msg = { t: 'reveal', i: lv.i, pins };
+  r.host!.broadcast(msg);
+  onReveal(msg);
+}
+
+function hostStart(r: Room) {
+  const area = r.settings.area as 'world' | RegionId;
+  const src = area === 'world' ? pool : pool.filter((s) => s.region === area);
+  const spots = pickRounds(src, r.settings.rounds, rng((Math.random() * 2 ** 32) >>> 0), new Set());
+  const msg: Msg = { t: 'game', ids: spots.map((s) => s.id), settings: { ...r.settings }, roster: r.members.map((x) => ({ ...x })) };
+  r.playing = true;
+  r.host!.broadcast(msg);
+  onGame(msg);
+  hostRound(r, 0);
+}
+
+function hostRound(r: Room, i: number) {
+  const secs = r.settings.timer;
+  r.live = { i, pins: {}, deadline: secs ? performance.now() + secs * 1000 : Infinity, hurried: false };
+  const msg: Msg = { t: 'round', i, secs };
+  r.host!.broadcast(msg);
+  onRound(msg);
+  clearInterval(liveTimer);
+  liveTimer = window.setInterval(() => { if (room !== r || !r.live) clearInterval(liveTimer); else hostCheck(r); }, 500);
+}
+
+function joinRoom(code: string, name: string, fail: (e: string) => void) {
+  const g = new RoomGuest(code, name);
+  const r = newRoom(code, '');
+  r.guest = g;
+  let inRoom = false;
+  g.onClose = (why) => {
+    if (!inRoom) { fail(why); return; }
+    if (r.left) return;
+    leaveRoom(false);
+    roomGone(why || 'The room closed.');
+  };
+  g.onMsg = (m) => {
+    if (m.t === 'welcome') {
+      inRoom = true;
+      room = r;
+      r.me = m.id; r.members = m.members; r.settings = m.settings; r.playing = m.playing;
+      lobby();
+    } else if (m.t === 'members') {
+      r.members = m.members; r.settings = m.settings; r.playing = m.playing;
+      if (r.game) { const ids = new Set(m.members.map((x) => x.id)); for (const id of [...r.game.players]) if (!ids.has(id)) r.game.players.delete(id); partyChips(); }
+      r.paint?.();
+    } else if (m.t === 'game') onGame(m);
+    else if (m.t === 'round') onRound(m);
+    else if (m.t === 'guessed') onGuessed(m);
+    else if (m.t === 'reveal') onReveal(m);
+    else if (m.t === 'lobby') { r.playing = false; r.game = null; lobby(); }
+  };
+}
+
+function leaveRoom(tell = true) {
+  const r = room;
+  if (!r) return;
+  r.left = true;
+  room = null;
+  clearInterval(liveTimer);
+  if (r.host) { if (tell) r.host.broadcast({ t: 'kick', why: 'The host closed the room.' }); setTimeout(() => r.host!.close(), 300); }
+  r.guest?.close();
+}
+
+function roomGone(why: string) {
+  title();
+  const d = h(`<div class="ff-modal"><div class="ff-mbox"><b>Room closed</b><p>${esc(why)}</p><div><button class="ff-btn">OK</button></div></div></div>`);
+  $('.ff-title').append(d);
+  d.querySelector('.ff-btn')!.addEventListener('click', () => d.remove());
+}
+
+const memberOf = (id: string) => room?.game?.roster.find((x) => x.id === id) ?? room?.members.find((x) => x.id === id);
+const av = (m: Member, cls = '') => `<span class="ff-av ${cls}" style="--c:${m.color}">${esc(m.name[0]?.toUpperCase() ?? '?')}</span>`;
+
+function lobby() {
+  const r = room!;
+  r.game = null;
+  pano.enabled = false;
+  pano.setArrows([]);
+  pano.setSpin(2.2);
+  ui.innerHTML = '';
+  const isHost = !!r.host;
+  const link = inviteLink({ ff: r.code });
+  const counts = new Map<RegionId, number>();
+  for (const s of pool) counts.set(s.region, (counts.get(s.region) ?? 0) + 1);
+  const areas: ['world' | RegionId, string][] = [['world', 'World'], ...(Object.keys(REGIONS) as RegionId[]).filter((k) => (counts.get(k) ?? 0) >= 12).map((k) => [k, REGIONS[k].name] as ['world' | RegionId, string])];
+  const el = h(`
+    <section class="ff-title ff-lobby">
+      <div class="ff-veil"></div>
+      <header class="ff-tbar"><button class="ff-ibtn dark ff-leave" aria-label="Leave the room" title="Leave the room">${icon('x')}</button></header>
+      <div class="ff-tcol">
+        <small class="ff-kick2">Room code</small>
+        <div class="ff-roomcode num">${esc(r.code)}</div>
+        <div class="ff-invite"><input readonly value="${esc(link)}" aria-label="Invite link"><button class="ff-btn ghost ff-copy">${icon('copy')}Copy link</button></div>
+        <div class="ff-lcard">
+          <div class="ff-lhead"><b>Players</b><span class="num ff-pcount"></span></div>
+          <ul class="ff-plist"></ul>
+          <div class="ff-lset"></div>
+          <div class="ff-lfoot"></div>
+        </div>
+      </div>
+    </section>`);
+  ui.append(el);
+  const copy = $('.ff-copy', el);
+  copy.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(link); copy.innerHTML = `${icon('check')}Copied`; } catch { ($<HTMLInputElement>('.ff-invite input', el)).select(); copy.textContent = 'Select and copy'; }
+    sfx.click();
+  });
+  $('.ff-leave', el).addEventListener('click', () => { sfx.click(); leaveRoom(); title(); });
+  const seg = (key: keyof Settings, opts: [string | number, string][]) =>
+    `<div class="ff-seg" role="radiogroup">${opts.map(([v, label]) => `<button role="radio" data-k="${key}" data-v="${v}" class="${String(r.settings[key]) === String(v) ? 'on' : ''}" ${isHost ? '' : 'disabled'}>${label}</button>`).join('')}</div>`;
+  r.paint = () => {
+    if (!el.isConnected) { r.paint = null; return; }
+    $('.ff-pcount', el).textContent = `${r.members.length} / ${MAX_PLAYERS}`;
+    $('.ff-plist', el).innerHTML = r.members.map((m) => `<li>${av(m)}<b>${esc(m.name)}</b>${m.id === 'host' ? `<em>${icon('crown')}Host</em>` : ''}${m.id === r.me ? '<small>You</small>' : ''}</li>`).join('')
+      + (r.members.length < 2 ? `<li class="ghost"><span class="ff-av" style="--c:transparent">${icon('users')}</span><span>Send the link to a friend. They join from it, or with the code.</span></li>` : '');
+    $('.ff-lset', el).innerHTML = `
+      <div class="ff-poprow"><span>${icon('globe')}Places</span>${seg('area', areas)}</div>
+      <div class="ff-poprow"><span>${icon('flag')}Rounds</span>${seg('rounds', [[3, '3'], [5, '5'], [10, '10']])}</div>
+      <div class="ff-poprow"><span>${icon('clock')}Timer</span>${seg('timer', [[0, 'Off'], [120, '2 min'], [90, '90 s'], [45, '45 s']])}</div>`;
+    $('.ff-lset', el).querySelectorAll<HTMLButtonElement>('button[data-k]').forEach((b) => b.addEventListener('click', () => {
+      if (!isHost) return;
+      const k = b.dataset.k as keyof Settings;
+      (r.settings as any)[k] = k === 'area' ? b.dataset.v : Number(b.dataset.v);
+      sfx.click();
+      hostMembers(r);
+    }));
+    const foot = $('.ff-lfoot', el);
+    if (isHost) {
+      foot.innerHTML = `<button class="ff-btn ff-start">Start${icon('arrow')}</button>${r.members.length < 2 ? '<small>You can start alone to try it, but it is more fun with friends.</small>' : ''}`;
+      $('.ff-start', foot).addEventListener('click', () => { sfx.click(); hostStart(r); });
+    } else foot.innerHTML = `<div class="ff-waitline"><span class="ff-dots"><i></i><i></i><i></i></span>${r.playing ? 'A game is on. You are in the next one.' : `Waiting for ${esc(r.members.find((x) => x.id === 'host')?.name ?? 'the host')} to start`}</div>`;
+  };
+  r.paint();
+}
+
+function onGame(m: Extract<Msg, { t: 'game' }>) {
+  const r = room!;
+  r.playing = true;
+  r.paint = null;
+  const spots = m.ids.map((id) => pool.find((s) => s.id === id)).filter(Boolean) as Spot[];
+  r.game = { spots, settings: m.settings, roster: m.roster, players: new Set(m.roster.map((x) => x.id)), totals: {}, rounds: [], i: -1, guessed: new Set(), ctl: null, waiting: null };
+  for (const p of m.roster) r.game.totals[p.id] = 0;
+}
+
+function partyChips() {
+  const g = room?.game;
+  if (!g) return;
+  const html = `
+    <div class="ff-chip"><span>Round</span><b class="num">${g.i + 1}<em>/${g.spots.length}</em></b></div>
+    <div class="ff-chip"><span>Score</span><b class="num">${n0(g.totals[room!.me] ?? 0)}</b></div>
+    <div class="ff-chip ff-ppl">${g.roster.filter((m) => g.players.has(m.id)).map((m) => `<span class="ff-av sm ${g.guessed.has(m.id) ? 'in' : ''}" style="--c:${m.color}" title="${esc(m.name)}${g.guessed.has(m.id) ? ' has guessed' : ''}">${esc(m.name[0]?.toUpperCase() ?? '?')}${g.guessed.has(m.id) ? icon('check') : ''}</span>`).join('')}</div>`;
+  g.ctl?.chips?.(html);
+  const hud = g.waiting && $('.ff-hud');
+  if (hud) hud.innerHTML = html;
+  if (g.waiting) {
+    const left = g.roster.filter((m) => g.players.has(m.id) && !g.guessed.has(m.id));
+    $('span', g.waiting).textContent = left.length ? `Waiting for ${left.map((x) => x.name).join(', ')}` : 'Everyone is in';
+  }
+}
+
+function onRound(m: Extract<Msg, { t: 'round' }>) {
+  const r = room!;
+  const g = r.game;
+  if (!g) return;
+  g.i = m.i;
+  g.guessed = new Set();
+  g.waiting = null;
+  const spot = g.spots[m.i];
+  if (!spot) return;
+  const ctl: RoundCtl = {};
+  g.ctl = ctl;
+  const area = g.settings.area as 'world' | RegionId;
+  const send = (pin: Pin | null) => {
+    if (r.host) hostGuess(r, 'host', m.i, pin);
+    else r.guest?.send({ t: 'guess', i: m.i, pin });
+  };
+  const deadline = m.secs ? performance.now() + m.secs * 1000 : undefined;
+  roundScreen({ spot, chips: '', view: area, timer: 0, deadline, ctl, next: g.spots[m.i + 1], label: `Round ${m.i + 1}`, kicker: `With friends · ${area === 'world' ? 'World' : REGIONS[area].name}` })
+    .then((res) => {
+      if (room !== r || g.i !== m.i) return;
+      g.ctl = null;
+      send(res.guess ? { lat: res.guess.lat, lng: res.guess.lng } : null);
+      if (g.i === m.i && !g.waiting) partyWait();
+    })
+    .catch((e) => {
+      if (room !== r) return;
+      g.ctl = null;
+      if (e === 'quit') { leaveRoom(); title(); return; }
+      send(null);
+      partyWait();
+    });
+  partyChips();
+}
+
+/** After my guess: the view stays, the map tucks away, and a card says who we are waiting for. */
+function partyWait() {
+  const g = room?.game;
+  if (!g) return;
+  const play = $('.ff-play');
+  pano.enabled = true;
+  if (play) play.classList.add('waiting');
+  const card = h(`<div class="ff-waitcard"><b>${icon('check')}Pinned</b><span></span></div>`);
+  (play ?? ui).append(card);
+  g.waiting = card;
+  partyChips();
+}
+
+function onGuessed(m: Extract<Msg, { t: 'guessed' }>) {
+  const g = room?.game;
+  if (!g || m.i !== g.i) return;
+  const fresh = m.ids.filter((id) => !g.guessed.has(id));
+  g.guessed = new Set(m.ids);
+  if (fresh.length && !fresh.includes(room!.me)) sfx.pin();
+  if (m.hurry && g.ctl?.hurry && !g.guessed.has(room!.me)) {
+    const who = memberOf(m.ids[0]);
+    g.ctl.hurry(m.hurry, `${who ? av(who) : ''}<b style="color:${who?.color ?? 'inherit'}">${esc(who?.name ?? 'Someone')} has guessed!</b><small>${m.hurry} seconds left</small>`);
+  }
+  partyChips();
+}
+
+function onReveal(m: Extract<Msg, { t: 'reveal' }>) {
+  const r = room!;
+  const g = r.game;
+  if (!g || m.i !== g.i) return;
+  // still pinning when the round ended: what is on the map goes in
+  if (g.ctl?.end) { const c = g.ctl; g.ctl = null; c.end!(); }
+  g.ctl = null;
+  const spot = g.spots[m.i];
+  const area = g.settings.area as 'world' | RegionId;
+  const scaleKm = area === 'world' ? WORLD_SCALE_KM : REGIONS[area].scaleKm;
+  const pts: Record<string, number> = {}, kms: Record<string, number> = {};
+  for (const [id, p] of Object.entries(m.pins)) {
+    kms[id] = p ? distanceKm(p.lat, p.lng, spot.lat, spot.lng) : Infinity;
+    pts[id] = p ? scoreFor(kms[id], scaleKm) : 0;
+    g.totals[id] = (g.totals[id] ?? 0) + pts[id];
+  }
+  g.rounds.push(pts);
+  if (r.me in m.pins) award(spot, pts[r.me]);
+  partyResult(m.i, m.pins, pts, kms);
+}
+
+function standings() {
+  const g = room!.game!;
+  return [...g.roster].sort((a, b) => (g.totals[b.id] ?? 0) - (g.totals[a.id] ?? 0));
+}
+
+function partyResult(i: number, pins: Record<string, Pin | null>, pts: Record<string, number>, kms: Record<string, number>) {
+  const r = room!;
+  const g = r.game!;
+  pano.enabled = false;
+  ui.innerHTML = '';
+  const spot = g.spots[i];
+  const last = i === g.spots.length - 1;
+  const order = Object.keys(pins).map((id) => memberOf(id)).filter(Boolean).sort((a, b) => pts[b!.id] - pts[a!.id]) as Member[];
+  const best = order[0];
+  const el = h(`
+    <section class="ff-result ff-sidecard ff-partyres">
+      <div class="ff-rmap"></div>
+      <div class="ff-rcard wide">
+        <div class="ff-rtop"><span class="ff-kicker">Round ${i + 1} of ${g.spots.length} · with friends</span></div>
+        <div class="ff-rverdict">${best && pts[best.id] > 0 ? `${best.id === r.me ? 'You were' : `${esc(best.name)} was`} closest` : 'Nobody pinned it'}</div>
+        <div class="ff-rplace"><b>${placeName(spot)}</b><span>${fmtCoord(spot.lat, spot.lng)}</span></div>
+        <ol class="ff-board">
+          ${order.map((m, k) => `<li class="${m.id === r.me ? 'me' : ''}"><span class="n">${k + 1}</span>${av(m, 'sm')}<span class="c">${esc(m.name)}</span><span class="d">${pins[m.id] ? fmtKm(kms[m.id]) : 'no pin'}</span><b class="num">+${n0(pts[m.id])}</b></li>`).join('')}
+        </ol>
+        <div class="ff-tot"><span>Total so far</span>${standings().filter((m) => m.id in g.totals).slice(0, 8).map((m) => `<i style="--c:${m.color}" title="${esc(m.name)}"><u>${esc(m.name)}</u><b class="num">${n0(g.totals[m.id])}</b></i>`).join('')}</div>
+        <div class="ff-rfoot"><small class="ff-credit">${credit(spot)}</small>${r.host ? `<button class="ff-btn ff-next">${last ? 'Final results' : 'Next round'}${icon('arrow')}</button>` : `<div class="ff-waitline"><span class="ff-dots"><i></i><i></i><i></i></span>${esc(r.members.find((x) => x.id === 'host')?.name ?? 'The host')} starts the next one</div>`}</div>
+      </div>
+    </section>`);
+  ui.append(el);
+  const others = order.filter((m) => m.id !== r.me && pins[m.id]).map((m) => ({ at: pins[m.id]!, color: m.color, name: m.name }));
+  const mine = pins[r.me];
+  const me = memberOf(r.me);
+  map.pinColor = me?.color ?? '#e2553a';
+  const list: LatLng[] = [spot, ...Object.values(pins).filter(Boolean) as Pin[]];
+  resultMap(el, [{ answer: spot, guess: mine ?? undefined, others }], list);
+  const myPts = pts[r.me] ?? 0;
+  sfx.reveal(myPts);
+  if (best?.id === r.me && myPts > 0) confetti({ y: innerHeight - 200, count: 120 });
+  if (r.host) keyNext(el, '.ff-next', () => { if (room !== r) return; if (last) { r.host!.broadcast({ t: 'lobby' }); partyFinal(); r.host!.broadcast({ t: 'members', members: r.members, settings: r.settings, playing: false }); } else hostRound(r, i + 1); });
+  if (!r.host && last) setTimeout(() => { if (room === r && r.game === g) partyFinal(); }, 6000);
+}
+
+function partyFinal() {
+  const r = room!;
+  const g = r.game!;
+  r.playing = false;
+  map.pinColor = '#e2553a';
+  ui.innerHTML = '';
+  pano.setSpin(3);
+  const st = standings();
+  const win = st[0];
+  if (win?.id === r.me) { sfx.fanfare(); confetti({ count: 260 }); } else sfx.reveal(3000);
+  save.games++;
+  persist();
+  const pod = [st[1], st[0], st[2]].map((m, k) => m ? `<div class="ff-podc p${[2, 1, 3][k]}" style="--c:${m.color}">${av(m, 'big')}<b>${esc(m.name)}</b><span class="num">${n0(g.totals[m.id] ?? 0)}</span><i>${[2, 1, 3][k]}</i></div>` : '<div></div>').join('');
+  const el = h(`
+    <section class="ff-duelintro ff-duelend won ff-partyend">
+      <div class="ff-veil"></div>
+      <div class="ff-endword">${win ? (win.id === r.me ? 'You win!' : `${esc(win.name)} wins!`) : 'Game over'}</div>
+      <div class="ff-podium">${pod}</div>
+      ${st.length > 3 ? `<ol class="ff-board dark">${st.slice(3).map((m, k) => `<li><span class="n">${k + 4}</span>${av(m, 'sm')}<span class="c">${esc(m.name)}</span><b class="num">${n0(g.totals[m.id] ?? 0)}</b></li>`).join('')}</ol>` : ''}
+      <div class="ff-vsbtns"><button class="ff-btn ghost ff-menu">Leave room</button>${r.host ? `<button class="ff-btn ff-again">${icon('redo')}Back to the room</button>` : ''}</div>
+    </section>`);
+  ui.append(el);
+  $('.ff-menu', el).addEventListener('click', () => { sfx.click(); leaveRoom(); title(); });
+  if (r.host) $('.ff-again', el).addEventListener('click', () => { sfx.click(); lobby(); });
 }
 
 // ---------------------------------------------------------------- passport
