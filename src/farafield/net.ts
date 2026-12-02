@@ -1,4 +1,4 @@
-import Peer, { type DataConnection } from 'peerjs';
+import Peer, { type DataConnection } from '../core/link.ts';
 
 /**
  * Far Afield with friends, peer to peer over WebRTC (PeerJS's public broker only introduces the

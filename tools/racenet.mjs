@@ -7,18 +7,22 @@ import { chromium } from 'playwright-core';
 import { CHROME, ANGLE } from './chrome.mjs';
 const port = process.argv[2] ?? '5262';
 const secs = Number(process.argv[3] ?? 10);
-const base = `http://localhost:${port}/`;
+const base = `http://localhost:${port}/play.html`;
 const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const ctx = () => browser.newContext({ viewport: { width: 1280, height: 720 } });
 const A = await (await ctx()).newPage();
 const B = await (await ctx()).newPage();
+// (env EXTRA_Q=a=b: added to both addresses; NORTC=guest: the guest's browser has no WebRTC, like a locked-down Chromebook)
+const withQ = (u) => (process.env.EXTRA_Q ? u + (u.includes('?') ? '&' : '?') + process.env.EXTRA_Q : u);
+if (process.env.NORTC === 'guest') await B.addInitScript(() => { delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection; delete window.RTCDataChannel; });
 for (const [n, p] of [['host', A], ['guest', B]]) {
+  p.on('console', (m) => m.text().startsWith('[link]') && console.log(`[${n}] ${m.text()}`));
   p.on('console', (m) => (m.type() === 'error' || m.text().includes('[online]')) && console.log(`[${n}] ${m.type()} ${m.text().slice(0, 240)}`));
   p.on('pageerror', (e) => console.log(`[${n}] pageerror ${e.message}`));
 }
 const t0 = Date.now();
 const log = (...a) => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s`, ...a);
-await A.goto(base);
+await A.goto(withQ(base));
 await A.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
 log('host ready');
 await A.evaluate(() => {
@@ -37,7 +41,7 @@ await A.evaluate((laps) => {
   o.setSetting('laps', laps);
   o.setSetting('ai', 3);
 }, Number(process.env.LAPS ?? 2));
-await B.goto(`${base}?join=${code}`);
+await B.goto(withQ(`${base}?join=${code}`));
 const watch = setInterval(async () => {
   const st = await B.evaluate(() => ({ ready: window.__ready, vis: document.visibilityState, online: window.__game?.online?.screen, step: document.querySelector('#loading')?.textContent?.slice(0, 80) })).catch((e) => String(e));
   log('guest', JSON.stringify(st));

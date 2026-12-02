@@ -54,3 +54,13 @@ is open and refuses new connections until the 1st. Its root shows the month so f
 To raise or lower the cap: `gcloud run services update sports-hub-feeds --project trueoffline-studio-rc26
 --region us-central1 --update-env-vars CAP_GB=<n>`. To stop it costing anything: remove it from config.js, or
 `gcloud run services delete sports-hub-feeds ...`.
+
+## Game rooms (/room/)
+
+The same server is also the games' meeting place when two players' browsers can't link up directly (school
+and office networks, managed Chromebooks with WebRTC switched off or blocked): `rooms.js`, plain WebSockets
+on `/room/`. A host keeps a line open there; a guest's link is held until the host answers, then the two
+are joined and every message passes through unread. The games' side is `src/core/link.ts`: direct WebRTC
+first, the room server if that hasn't opened in 5 seconds. Hosts use the home addresses, and the backup
+only while none answers (a host holds its line open all game, and Cloud Run bills for the time). Room
+traffic counts towards the backup's 2 GB cap. Test: `node tools/linknet.mjs --game farafield --nortc guest`.

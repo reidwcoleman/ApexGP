@@ -4,9 +4,14 @@
   "version": "1.0.0",
   "type": "module",
   "license": "AGPL-3.0-only",
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
-    "@mercuryworkshop/wisp-js": "0.5.4"
+    "@mercuryworkshop/wisp-js": "0.5.4",
+    "ws": "^8.23.1"
   }
 }

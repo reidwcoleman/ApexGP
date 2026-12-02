@@ -1,4 +1,4 @@
-import Peer, { type DataConnection } from 'peerjs';
+import Peer, { type DataConnection } from '../core/link.ts';
 import type { Input } from './sim/car.ts';
 import type { Stats, WEvent } from './sim/world.ts';
 

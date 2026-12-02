@@ -14,14 +14,27 @@ const out = opt('out', '');
 if (out) fs.mkdirSync(out, { recursive: true });
 const base = `http://localhost:${port}/boost.html` + (opt('cb', '0') === '1' ? '?chromebook=1' : '');
 const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
+// (--q a=b&c=d: added to both pages' addresses; --nortc guest|both: that browser has no WebRTC at all, like a
+// managed Chromebook with it switched off, so online play has to go through the room server)
+const extraQ = opt('q', '');
+const noRtc = opt('nortc', 'none');
+const links = [];
+const prep = async (p, name) => {
+  if (noRtc === 'both' || (noRtc === 'guest' && name === 'guest')) await p.addInitScript(() => { delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection; delete window.RTCDataChannel; });
+  // (stuck: WebRTC is there but gets nowhere, like a network that lets nothing through: the direct try times out)
+  if (noRtc === 'stuck' && name === 'guest') await p.addInitScript(() => { const R = window.RTCPeerConnection; window.RTCPeerConnection = function (c) { return new R({ ...(c || {}), iceServers: [], iceTransportPolicy: 'relay' }); }; window.RTCPeerConnection.prototype = R.prototype; });
+  p.on('console', (m) => /^\[link\]/.test(m.text()) && links.push(`${name}: ${m.text()}`));
+};
+const withQ = (u) => (extraQ ? u + (u.includes('?') ? '&' : '?') + extraQ : u);
 const errs = [];
 const page = async (name) => {
   const p = await (await browser.newContext({ viewport: { width: 960, height: 540 } })).newPage();
+  await prep(p, name);
   p.on('pageerror', (e) => errs.push(`${name}: ${e.message}`));
   return p;
 };
 const A = await page('host'), B = await page('guest');
-await A.goto(base);
+await A.goto(withQ(base));
 await A.waitForFunction(() => window.__ready === true, null, { timeout: 90000 });
 await A.click('text=Play with friends');
 await A.fill('#i-name2', 'Hosty');
@@ -29,7 +42,7 @@ await A.click('#b-name-ok');
 await A.click('#b-host');
 await A.waitForFunction(() => window.__boost?.lobby?.code, null, { timeout: 30000 });
 const code = await A.evaluate(() => window.__boost.lobby.code);
-await B.goto(base + (base.includes('?') ? '&' : '?') + 'join=' + code);
+await B.goto(withQ(base + (base.includes('?') ? '&' : '?') + 'join=' + code));
 await B.waitForFunction(() => window.__ready === true, null, { timeout: 90000 });
 await B.fill('#i-name2', 'Guesty');
 await B.click('#b-name-ok');
@@ -65,6 +78,7 @@ console.log(`guest's ball: not drawn ${hidden}, not a number ${nan}, far from th
 for (const { a, b } of rows.filter((r, k) => k % 6 === 0).slice(0, 8)) console.log(`  host ${a.phase} ${a.ball.join(',')} | guest ${b.phase} ${b.ball.join(',')} vis ${b.vis} scale ${b.scale}`);
 if (errs.length) console.log('errors:', [...new Set(errs)].slice(0, 3).join(' | '));
 const bad = hidden || nan || apart > 2 || play < 10 || errs.length;
+console.log([...new Set(links)].join('\n') || '(no link lines)');
 console.log(bad ? 'FAIL' : 'PASS');
 await browser.close();
 process.exit(bad ? 1 : 0);

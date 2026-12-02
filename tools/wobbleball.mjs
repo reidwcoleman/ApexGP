@@ -26,21 +26,34 @@ for (let tries = 0; tries < 6 && !browser; tries++) {
   }
 }
 if (!browser) { console.log('FAIL: the browser would not start'); process.exit(1); }
+// (--q a=b&c=d: added to both pages' addresses; --nortc guest|both: that browser has no WebRTC at all, like a
+// managed Chromebook with it switched off, so online play has to go through the room server)
+const extraQ = opt('q', '');
+const noRtc = opt('nortc', 'none');
+const links = [];
+const prep = async (p, name) => {
+  if (noRtc === 'both' || (noRtc === 'guest' && name === 'guest')) await p.addInitScript(() => { delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection; delete window.RTCDataChannel; });
+  // (stuck: WebRTC is there but gets nowhere, like a network that lets nothing through: the direct try times out)
+  if (noRtc === 'stuck' && name === 'guest') await p.addInitScript(() => { const R = window.RTCPeerConnection; window.RTCPeerConnection = function (c) { return new R({ ...(c || {}), iceServers: [], iceTransportPolicy: 'relay' }); }; window.RTCPeerConnection.prototype = R.prototype; });
+  p.on('console', (m) => /^\[link\]/.test(m.text()) && links.push(`${name}: ${m.text()}`));
+};
+const withQ = (u) => (extraQ ? u + (u.includes('?') ? '&' : '?') + extraQ : u);
 const errs = [];
 const page = async (name) => {
   const p = await (await browser.newContext({ viewport: { width: 640, height: 360 } })).newPage();
+  await prep(p, name);
   p.on('pageerror', (e) => errs.push(`${name}: ${e.message}`));
   p.on('console', (m) => m.type() === 'error' && !/Failed to load|WebSocket|ERR_/.test(m.text()) && errs.push(`${name}: ${m.text().slice(0, 160)}`));
   return p;
 };
 const A = await page('host'), B = await page('guest');
 const cbq = opt('cb', '0') === '1' ? '&chromebook=1' : '';
-await A.goto(`${base}?lineup=${round},crowngp&auto=1&settle=100${cbq}`);
+await A.goto(withQ(`${base}?lineup=${round},crowngp&auto=1&settle=100${cbq}`));
 await A.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
 await A.evaluate(() => window.__marbles.hostParty());
 await A.waitForFunction(() => window.__marbles.host?.code && window.__marbles.host.peer.open, null, { timeout: 30000 });
 const code = await A.evaluate(() => window.__marbles.host.code);
-await B.goto(`${base}?join=${code}&auto=1&settle=100${cbq}`);
+await B.goto(withQ(`${base}?join=${code}&auto=1&settle=100${cbq}`));
 await B.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
 await A.waitForFunction(() => window.__marbles.members.length === 2, null, { timeout: 40000 });
 await A.waitForTimeout(1500);
@@ -103,6 +116,7 @@ console.log(`guest's ball: not drawn ${hidden}, not a number ${nan}, away from t
 for (const { a, b } of rows.filter((r, k) => k % 5 === 0 || !fin(r.b.p)).slice(0, 14)) console.log(`  t ${a.t} host ${a.live ? 'live' : 'dead'} ${a.p.join(',')} | guest ${b.live ? 'live' : 'dead'} ${b.p.join(',')} mesh ${b.mesh.join(',')} vis ${b.vis} screen ${b.screen.join(',')}`);
 if (hidden || nan || apart > 1 || off > 2 || rows.length < 10 || errs.length) bad = 1;
 if (errs.length) console.log('errors:', [...new Set(errs)].slice(0, 3).join(' | '));
+console.log([...new Set(links)].join('\n') || '(no link lines)');
 console.log(bad ? 'FAIL' : 'PASS');
 await browser.close().catch(() => undefined);
 process.exit(bad);

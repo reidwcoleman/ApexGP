@@ -15,6 +15,7 @@
 //     counting where the last one stopped.
 import http from 'node:http';
 import { server as feed, logging } from '@mercuryworkshop/wisp-js/server';
+import { handleRoom } from './rooms.js';
 
 const PORT = Number(process.env.PORT) || 5199;
 const ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://eplnewshub.com,https://www.eplnewshub.com,https://reidwcoleman.github.io').split(',').map((s) => s.trim()).filter(Boolean);
@@ -24,6 +25,9 @@ const IDLE_MS = Number(process.env.IDLE_MS) || 3 * 60e3;
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 const CAP = Number(process.env.CAP_GB) > 0 ? Number(process.env.CAP_GB) * 1e9 : Infinity;
 const BUCKET = process.env.USAGE_BUCKET || '';
+// (the games' rooms: a school's players all share one address, and each player holds two or three lines)
+const ROOM_PER_IP = Number(process.env.ROOM_PER_IP) || 96;
+const ROOM_TOTAL = Number(process.env.ROOM_TOTAL) || 600;
 
 logging.set_level(logging.ERROR);   // (warnings name the hosts it refused: nothing about what anyone reads is logged)
 Object.assign(feed.options, {
@@ -40,6 +44,8 @@ Object.assign(feed.options, {
 const open = new Map();
 const live = new Set();
 let total = 0;
+const roomOpen = new Map();
+let roomTotal = 0;
 
 // ---- the monthly data cap (CAP_GB): every byte each connection carries, both ways ----
 const month = () => new Date().toISOString().slice(0, 7);
@@ -128,10 +134,29 @@ const server = http.createServer((req, res) => {
 
 server.on('upgrade', (req, socket, head) => {
   const origin = req.headers.origin || '';
-  if (!req.url || !req.url.startsWith('/feed/')) return refuse(socket, 404, 'Not Found');
+  const isRoom = !!req.url && req.url.startsWith('/room/');
+  if (!req.url || (!isRoom && !req.url.startsWith('/feed/'))) return refuse(socket, 404, 'Not Found');
   if (!ORIGINS.includes(origin) && !LOCAL.test(origin)) return refuse(socket, 403, 'Forbidden');
   if (!usageReady || capped()) return refuse(socket, 503, 'Service Unavailable');
   const who = visitor(req);
+  if (isRoom) {
+    const n = roomOpen.get(who) || 0;
+    if (n >= ROOM_PER_IP || roomTotal >= ROOM_TOTAL) return refuse(socket, 429, 'Too Many Requests');
+    return handleRoom(req, socket, head, (ws, raw) => {
+      roomOpen.set(who, (roomOpen.get(who) || 0) + 1);
+      roomTotal++;
+      const seen = { socket: raw, bytes: 0, counted: 0, at: Date.now() };
+      live.add(seen);
+      ws.once('close', () => {
+        if (CAP !== Infinity) { usage.bytes += raw.bytesRead + raw.bytesWritten - seen.counted; seen.counted = raw.bytesRead + raw.bytesWritten; }
+        live.delete(seen);
+        roomTotal--;
+        const k = (roomOpen.get(who) || 1) - 1;
+        if (k > 0) roomOpen.set(who, k);
+        else roomOpen.delete(who);
+      });
+    });
+  }
   const mine = open.get(who) || 0;
   if (mine >= PER_IP || total >= TOTAL) return refuse(socket, 429, 'Too Many Requests');
   open.set(who, mine + 1);
