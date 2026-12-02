@@ -30,6 +30,7 @@ import { Confetti, Puffs, Splashes, Rings } from './fx.ts';
 import { BUMP, DASH_CD, GRAB_BREAK, GRAVITY, Marble, Mat, Mode, STRUGGLE } from './physics.ts';
 import { Stage } from './render.ts';
 import { ordinal, UI, type Row } from './ui.ts';
+import { freshWhenIdle } from '../core/fresh.ts';
 import { F, F_CHEER, F_POWER, MAX_PLAYERS, PartyGuest, PartyHost, STRIDE, type CtlMsg, type Member, type NetContestant } from './net.ts';
 
 /**
@@ -184,6 +185,8 @@ export class MarbleGame {
     this.ui = new UI(root);
     this.bindInput();
     window.addEventListener('resize', () => this.resize());
+    // (a tab left open picks up a new build, rounds taken out with it, but only on the menu, never mid-show)
+    freshWhenIdle(() => this.state === 'menu' && !this.host && !this.guest);
   }
 
   async boot(progress: (f: number, s: string) => void) {
@@ -1369,11 +1372,17 @@ export class MarbleGame {
         r.hold -= dt;
         if (r.hold <= 0) m.frozen = false;
       }
-      const pr = path.project(m.pos, r.hint, 40);
-      if (pr.d < 9) {
-        r.hint = pr.i;
-        r.s = Math.max(r.s, Math.min(pr.s, r.s + 30));
+      let pr = path.project(m.pos, r.hint, 40);
+      // (lost: the search only looks 10 m either side of where it last had the bean, and a long flight high
+      // over the course (a launch pad, a big knock) can leave it behind for good: the bean never finished
+      // and its checkpoint never moved on. Down again and still lost, look along the whole course)
+      if (pr.d >= 9 && m.grounded) {
+        const all = path.projectAll(m.pos);
+        if (all.d < pr.d - 0.5) pr = all;
       }
+      // (the search follows a bean on its feet even near the edge of a wide deck, where it's 9 m out)
+      if (pr.d < 9 || m.grounded) r.hint = pr.i;
+      if (pr.d < 9) r.s = Math.max(r.s, Math.min(pr.s, r.s + 30));
       if (m.pos.y < c.killY || pr.h < -9) {
         r.fell = w.time;
         this.drop(r);
