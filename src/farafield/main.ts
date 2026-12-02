@@ -1,5 +1,5 @@
 // Far Afield: an original where-in-the-world game. You stand inside a real 360° street-level photo
-// (Wikimedia Commons' Mapillary imports, CC BY-SA), look around, walk up the road, then drop a pin.
+// (Wikimedia Commons' Mapillary imports and Panoramax, CC BY-SA), look around, walk up the road, then drop a pin.
 // Modes: Classic (five rounds: World, a region, or the Daily Trip everyone shares), Duel (health bars
 // against a ladder of five rivals) and Country Streak (name the country, as many in a row as you
 // can). Every point is XP; every country you're dropped in stamps your passport.
@@ -18,7 +18,7 @@ import { loadCountries, countryAt, type Country } from './countries.ts';
 import { RoomHost, RoomGuest, COLORS, MAX_PLAYERS, type Member, type Msg, type Pin, type Settings } from './net.ts';
 import { inviteLink } from '../core/invite';
 import {
-  REGIONS, WORLD_SCALE_KM, RIVALS, DUEL_HP, duelMult, rivalGuess, levelOf, distanceKm, scoreFor, fmtKm, fmtCoord, pickRounds, rng, hashStr, todayKey,
+  REGIONS, WORLD_SCALE_KM, thumbOf, isPanoramax, RIVALS, DUEL_HP, duelMult, rivalGuess, levelOf, distanceKm, scoreFor, fmtKm, fmtCoord, pickRounds, rng, hashStr, todayKey,
   type Spot, type ModeId, type RegionId, type Rival,
 } from './geo.ts';
 
@@ -33,9 +33,13 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // ---------------------------------------------------------------- save
 
 interface Save {
-  best: Partial<Record<ModeId, number>>; daily: Record<string, number>; recent: number[]; timer: number; games: number;
-  xp: number; stamps: Record<string, number>; ladder: number; streakBest: number; walk: boolean; seenHelp: boolean; name: string;
+  best: Partial<Record<ModeId, number>>; daily: Record<string, number>; recent: (number | string)[]; timer: number; games: number;
+  xp: number; stamps: Record<string, number>; ladder: number; streakBest: number; walk: boolean; seenHelp: boolean; name: string; move?: Move;
 }
+/** Walk (arrows), No moving (turn and zoom only), or No move, pan or zoom (one fixed view). */
+type Move = 'walk' | 'still' | 'nmpz';
+const moveOf = (): Move => save.move ?? (save.walk ? 'walk' : 'still');
+const MOVE_NAMES: Record<Move, string> = { walk: 'Moving', still: 'No moving', nmpz: 'No move, pan or zoom' };
 const SKEY = 'farafield.v1';
 function readSave(): Save {
   const d: Save = { best: {}, daily: {}, recent: [], timer: 0, games: 0, xp: 0, stamps: {}, ladder: 0, streakBest: 0, walk: true, seenHelp: false, name: '' };
@@ -58,7 +62,7 @@ let pool: Spot[] = [];
 const url = (p: string) => `${import.meta.env.BASE_URL}farafield/${p}`;
 
 interface Walk { start: number; steps: { u: string | null; lat: number; lng: number; h: number | null }[] }
-const walks = new Map<number, Promise<Walk | null>>();
+const walks = new Map<number | string, Promise<Walk | null>>();
 function walkOf(spot: Spot): Promise<Walk | null> {
   if (!spot.w) return Promise.resolve(null);
   let p = walks.get(spot.id);
@@ -86,8 +90,11 @@ async function boot() {
   const code = new URLSearchParams(location.search).get('ff');
   // (dev only: ?host=CODE opens a room with that code, so a test can join it)
   const testHost = import.meta.env.DEV && new URLSearchParams(location.search).get('host');
+  const ch = new URLSearchParams(location.search).get('ch');
+  const chal = ch ? readChallenge(ch) : null;
   if (testHost) { friends(); hostRoom(save.name || 'Host', (e) => console.warn(e), testHost.toUpperCase()); }
   else if (code) friends(code.toUpperCase());
+  else if (chal) challengeIntro(chal);
   else title();
 }
 
@@ -165,7 +172,7 @@ function title() {
           </div>
         </div>
         <div class="ff-poprow"><span>${icon('steps')}Moving</span>
-          <div class="ff-seg ff-walkseg" role="radiogroup" aria-label="Moving"><button data-w="1" class="${save.walk ? 'on' : ''}">Walk</button><button data-w="0" class="${save.walk ? '' : 'on'}">Stand still</button></div>
+          <div class="ff-seg ff-walkseg" role="radiogroup" aria-label="Moving">${(['walk', 'still', 'nmpz'] as Move[]).map((m) => `<button role="radio" data-w="${m}" aria-checked="${moveOf() === m}" class="${moveOf() === m ? 'on' : ''}" title="${MOVE_NAMES[m]}">${m === 'walk' ? 'Walk' : m === 'still' ? 'No move' : 'NMPZ'}</button>`).join('')}</div>
         </div>
         <div class="ff-poprow"><span>${icon(sfx.on ? 'sound' : 'mute')}Sound</span>
           <div class="ff-seg ff-soundseg" role="radiogroup" aria-label="Sound"><button data-s="1" class="${sfx.on ? 'on' : ''}">On</button><button data-s="0" class="${sfx.on ? '' : 'on'}">Off</button></div>
@@ -189,7 +196,7 @@ function title() {
     el.querySelectorAll<HTMLButtonElement>(sel).forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
   }));
   seg('.ff-seg button[data-t]', (b) => { save.timer = Number(b.dataset.t); });
-  seg('.ff-walkseg button', (b) => { save.walk = b.dataset.w === '1'; });
+  seg('.ff-walkseg button', (b) => { save.move = b.dataset.w as Move; save.walk = save.move === 'walk'; });
   seg('.ff-soundseg button', (b) => { sfx.setOn(b.dataset.s === '1'); });
 }
 
@@ -212,6 +219,7 @@ interface RoundOpts {
   label?: string; // the big intro word ("Round 2")
   kicker?: string; // the small line above it (the mode)
   deadline?: number; // performance.now() when the round ends, whatever the load time (rooms)
+  move?: Move; // how the player may move (default: the setting)
   ctl?: RoundCtl; // a room with friends drives the round from outside
 }
 /** Handles a friends' room uses on a round that is on screen. */
@@ -232,16 +240,19 @@ function roundScreen(o: RoundOpts): Promise<Guess> {
     const el = h(`
       <section class="ff-play">
         <div class="ff-top">
-          <div class="ff-hud">${o.chips}</div>
+          <button class="ff-ibtn dark ff-quit" aria-label="Leave this game" title="Leave">${icon('x')}</button>
           <div class="ff-spacer"></div>
           <div class="ff-timer num" hidden>${icon('clock')}<b>0:00</b></div>
-          <button class="ff-ibtn dark ff-quit" aria-label="Leave this game" title="Leave">${icon('x')}</button>
+          <div class="ff-hud">${o.chips}</div>
         </div>
-        <button class="ff-compassbar" hidden aria-label="Face north"><div class="ff-cstrip"></div><i></i></button>
+        <div class="ff-ctrls">
+          <button class="ff-dial" hidden aria-label="Face north" title="Face north (N)"><svg viewBox="0 0 48 48" aria-hidden="true"><g class="rose"><path d="M24 5 30 24H18z" fill="#e2553a"/><path d="M24 43 18 24h12z" fill="#fbf6ea"/><circle cx="24" cy="24" r="3" fill="#17352b"/></g></svg><b>N</b></button>
+          <div class="ff-cgroup ff-zoombtns"><button data-z="in" aria-label="Zoom in" title="Zoom in (+)">${icon('plus')}</button><button data-z="out" aria-label="Zoom out" title="Zoom out (−)">${icon('minus')}</button></div>
+          <div class="ff-cgroup ff-walkbtns" hidden><button class="ff-undo" aria-label="Undo a step" title="Undo a step (Z)" disabled>${icon('undo')}</button><button class="ff-home" aria-label="Back to the start" title="Back to the start (R)" disabled>${icon('flag')}<em class="num ff-steps"></em></button></div>
+        </div>
         <div class="ff-film" hidden><button class="ff-filmbtn" aria-expanded="false">${icon('photos')}<span>Photos here</span><b class="num"></b></button><div class="ff-filmrow"></div></div>
-        <div class="ff-walkhud" hidden><button class="ff-home" aria-label="Back to the start">${icon('flag')}<span>Back to start</span></button><span class="ff-steps num"></span></div>
         <div class="ff-rivalnote" hidden></div>
-        <div class="ff-hint">${touch ? (save.walk ? 'Drag to look · tap the arrows to walk' : 'Drag to look · pinch to zoom') : save.walk ? 'Drag to look around · click the arrows (or W) to walk · scroll to zoom' : 'Drag to look around · scroll to zoom'}</div>
+        <div class="ff-hint">${hintFor(o.move ?? moveOf())}</div>
         <div class="ff-mapcard">
           <div class="ff-mapslot"></div>
           <div class="ff-mapbar">
@@ -333,23 +344,20 @@ function roundScreen(o: RoundOpts): Promise<Guess> {
       else if (e.key === 'Escape' && card.classList.contains('full')) setFull(false);
     };
     addEventListener('keydown', onKey);
-    const cleanup = () => { removeEventListener('keydown', onKey); pano.onView = undefined; pano.setArrows([]); };
+    const cleanup = () => { removeEventListener('keydown', onKey); pano.onView = undefined; pano.setArrows([]); pano.frozen = false; };
+    const move = o.move ?? moveOf();
+    pano.frozen = move === 'nmpz';
+    $('.ff-zoombtns', el).hidden = move === 'nmpz';
+    el.querySelectorAll<HTMLButtonElement>('.ff-zoombtns button').forEach((b) => b.addEventListener('click', () => pano.zoomBy(b.dataset.z === 'in' ? 0.75 : 1.33)));
 
-    // the compass strip: letters every 45°, the strip slides with the heading
-    const strip = $('.ff-cstrip', el);
-    const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-    let ticks = '';
-    for (let k = -2; k < 3; k++) for (let d = 0; d < 360; d += 15) {
-      const deg = k * 360 + d;
-      ticks += d % 45 === 0 ? `<b style="left:${deg * 2}px" class="${d === 0 ? 'n' : ''}">${DIRS[d / 45]}</b>` : `<s style="left:${deg * 2}px"></s>`;
-    }
-    strip.innerHTML = ticks;
-    const cbar = $('.ff-compassbar', el);
-    cbar.addEventListener('click', () => { pano.face(0); sfx.click(); });
+    // the compass: a needle that turns with the view; click it to face north
+    const dial = $('.ff-dial', el), rose = $('.rose', dial) as unknown as SVGGElement;
+    dial.addEventListener('click', () => { pano.face(0); sfx.click(); });
 
     // walking: the photo's sequence, a step at a time
     let walk: Walk | null = null, at = 0;
-    const stepsEl = $('.ff-steps', el), walkHud = $('.ff-walkhud', el);
+    const trail: number[] = []; // where you were, for Undo
+    const stepsEl = $('.ff-steps', el), walkHud = $('.ff-walkbtns', el), undoBtn = $<HTMLButtonElement>('.ff-undo', el), homeBtn = $<HTMLButtonElement>('.ff-home', el);
     const placeArrows = () => {
       if (!walk) return;
       const here = walk.steps[at];
@@ -361,8 +369,9 @@ function roundScreen(o: RoundOpts): Promise<Guess> {
       }
       pano.setArrows(list);
       const moved = Math.abs(at - walk.start);
-      stepsEl.textContent = moved ? `${moved} step${moved > 1 ? 's' : ''} from the start` : '';
-      $('.ff-home', el).hidden = !moved;
+      stepsEl.textContent = moved ? String(moved) : '';
+      homeBtn.disabled = !moved;
+      undoBtn.disabled = !trail.length;
       filmRow.querySelectorAll('button').forEach((b, k) => b.classList.toggle('on', k === at));
       filmRow.querySelector<HTMLElement>('button.on')?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
     };
@@ -371,7 +380,7 @@ function roundScreen(o: RoundOpts): Promise<Guess> {
     const buildFilm = (w: Walk) => {
       film.hidden = false;
       $('b', filmBtn).textContent = String(w.steps.length);
-      filmRow.innerHTML = w.steps.map((s, k) => `<button class="${k === w.start ? 'start' : ''}" aria-label="Photo ${k + 1} of ${w.steps.length}" data-k="${k}"><img alt="" loading="lazy" decoding="async" src="${esc((s.u ?? spot.url).replace('/3840px-', '/330px-'))}" onerror="this.style.visibility='hidden'">${k === w.start ? `<i>${icon('flag')}</i>` : ''}</button>`).join('');
+      filmRow.innerHTML = w.steps.map((s, k) => `<button class="${k === w.start ? 'start' : ''}" aria-label="Photo ${k + 1} of ${w.steps.length}" data-k="${k}"><img alt="" loading="lazy" decoding="async" src="${esc(thumbOf(s.u ?? spot.url, 330))}" onerror="this.style.visibility='hidden'">${k === w.start ? `<i>${icon('flag')}</i>` : ''}</button>`).join('');
       filmRow.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.addEventListener('click', () => goTo(Number(b.dataset.k))));
       if (localStorage.getItem('farafield.film') === '1') film.classList.add('open');
       filmBtn.setAttribute('aria-expanded', String(film.classList.contains('open')));
@@ -384,37 +393,54 @@ function roundScreen(o: RoundOpts): Promise<Guess> {
       if (on) filmRow.querySelector<HTMLElement>('button.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
     });
     let busy = false;
-    const goTo = async (j: number) => {
-      if (!walk || busy || done) return;
+    const goTo = async (j: number, undo = false) => {
+      if (!walk || busy || done || j === at) return;
       busy = true;
       const s = walk.steps[j];
       const dir = j >= at ? 1 : -1;
       sfx.step();
       pano.kick();
-      try { await pano.show(s.u ?? spot.url, { heading: s.h, walk: true }); at = j; placeArrows(); }
-      catch { /* that frame would not load: stay */ }
+      const from = walk.steps[at];
+      try {
+        await pano.show(s.u ?? spot.url, { heading: s.h, walk: true, bearing: bearingTo(from, s) });
+        if (!undo) trail.push(at);
+        at = j;
+        placeArrows();
+      } catch { /* that frame would not load: stay */ }
       busy = false;
       // warm the next frame along
       const ahead = walk?.steps[j + dir];
       if (ahead?.u) pano.warm(ahead.u);
     };
-    $('.ff-home', el).addEventListener('click', () => { if (walk) goTo(walk.start); });
+    homeBtn.addEventListener('click', () => { if (walk) { trail.length = 0; goTo(walk.start, true); } });
+    const undo = () => { const j = trail.pop(); if (j !== undefined) goTo(j, true); else sfx.warn(); };
+    undoBtn.addEventListener('click', undo);
+    addEventListener('keydown', function keys(e) {
+      if (!el.isConnected) return removeEventListener('keydown', keys);
+      if (done || !walk || (e.target as HTMLElement)?.tagName === 'INPUT') return;
+      if (e.key === 'z' || e.key === 'Z' || e.key === 'Backspace') { e.preventDefault(); undo(); }
+      else if (e.key === 'r' || e.key === 'R') homeBtn.click();
+    });
 
     pano.enabled = false;
-    const walkP = save.walk ? walkOf(spot) : Promise.resolve(null);
+    const walkP = move === 'walk' ? walkOf(spot) : Promise.resolve(null);
     Promise.all([pano.show(spot.url), walkP]).then(async ([, w]) => {
       const startStep = w?.steps[w.start];
       if (w && startStep) {
         walk = w; at = w.start;
         pano.heading = startStep.h;
+        // start looking along the street, towards a step there is (one way or the other), so the road and
+        // its arrows are in view
+        const ways = [w.steps[at - 1], w.steps[at + 1]].filter(Boolean);
+        if (startStep.h !== null && ways.length) pano.lookToward(bearingTo(startStep, ways[Math.floor(Math.random() * ways.length)]) + (Math.random() - 0.5) * 40);
         buildFilm(w);
         placeArrows();
         walkHud.hidden = false;
         for (const j of [at - 1, at + 1]) { const u = w.steps[j]?.u; if (u) pano.warm(u); }
       }
       if (pano.heading !== null) {
-        cbar.hidden = false;
-        pano.onView = (hd) => { if (hd !== null) strip.style.transform = `translateX(${-hd * 2}px)`; };
+        dial.hidden = false;
+        pano.onView = (hd) => { if (hd !== null) rose.style.transform = `rotate(${-hd}deg)`; };
       }
       $('.ff-loadveil', el).classList.add('gone');
       if (!save.seenHelp) {
@@ -423,7 +449,7 @@ function roundScreen(o: RoundOpts): Promise<Guess> {
           <b>Where on Earth are you?</b>
           <ol>
             <li><i class="d">${icon('compass')}</i><span><u>Look around.</u> ${touch ? 'Drag' : 'Drag (or A / D)'} to turn, ${touch ? 'pinch' : 'scroll'} to zoom in on signs.</span></li>
-            <li><i class="w">${icon('steps')}</i><span><u>Walk.</u> ${touch ? 'Tap' : 'Click'} the arrows on the road${touch ? '' : ' or press W'} to go up the street.</span></li>
+            <li><i class="w">${icon('steps')}</i><span><u>Walk.</u> ${touch ? 'Tap' : 'Click'} the road or its arrows${touch ? '' : ' (or press W)'} to go up the street. Undo a step with ${touch ? 'the back button' : 'Z'}.</span></li>
             <li><i class="c">${icon('flag')}</i><span><u>Read the clues.</u> Which side cars drive on, the road lines, the language on signs, plants, poles, the sun.</span></li>
             <li><i class="p">${icon('pin')}</i><span><u>Pin it.</u> Open the map, drop a pin, press Guess. Closer means more points.</span></li>
           </ol>
@@ -465,6 +491,12 @@ function roundScreen(o: RoundOpts): Promise<Guess> {
   });
 }
 
+function hintFor(m: Move) {
+  if (m === 'nmpz') return 'One view, no turning: read what you can see';
+  if (m === 'still') return touch ? 'Drag to look · pinch to zoom' : 'Drag to look around · scroll to zoom';
+  return touch ? 'Drag to look · tap the road to walk' : 'Drag to look · click the road (or W) to walk · Z undoes a step';
+}
+
 function bearingTo(a: LatLng, b: LatLng) {
   const R = Math.PI / 180;
   const y = Math.sin((b.lng - a.lng) * R) * Math.cos(b.lat * R);
@@ -498,7 +530,8 @@ function award(spot: Spot, points: number) {
 }
 
 function credit(s: Spot) {
-  return `Photo <a href="${esc(s.page)}" target="_blank" rel="noopener">${esc(s.artist || 'Wikimedia Commons')}</a> · ${esc(s.license || 'CC BY-SA')} · Wikimedia Commons`;
+  const from = isPanoramax(s.url) ? 'Panoramax' : 'Wikimedia Commons';
+  return `Photo <a href="${esc(s.page)}" target="_blank" rel="noopener">${esc(s.artist || from)}</a> · ${esc(s.license || 'CC BY-SA')} · ${from}`;
 }
 function placeName(s: Spot) {
   return `${s.place && s.place !== s.country ? esc(s.place.replace(/,.*$/, '')) + ', ' : ''}${esc(s.country)}`;
@@ -529,6 +562,18 @@ function countUp(el: HTMLElement, to: number, ms = 900, onTick?: (i: number) => 
   });
 }
 
+/** A perfect round: a big stamp, a fanfare and a lot of confetti. */
+function perfect(root: HTMLElement) {
+  const s = h(`<div class="ff-perfect"><div><small>Pinpoint</small><b>5,000</b><span>Perfect round</span></div></div>`);
+  root.append(s);
+  sfx.fanfare();
+  confetti({ count: 320 });
+  setTimeout(() => confetti({ x: innerWidth * 0.2, count: 140 }), 250);
+  setTimeout(() => confetti({ x: innerWidth * 0.8, count: 140 }), 450);
+  setTimeout(() => s.classList.add('out'), 1800);
+  setTimeout(() => s.remove(), 2400);
+}
+
 function stampPop(root: HTMLElement, country: string) {
   const s = h(`<div class="ff-newstamp"><div class="ff-bigstamp"><small>New stamp</small><b>${esc(country)}</b></div></div>`);
   root.append(s);
@@ -544,7 +589,9 @@ function resultMap(el: HTMLElement, pairs: Pair[], pts: LatLng[]) {
   requestAnimationFrame(() => {
     const card = $('.ff-rcard', el).getBoundingClientRect();
     if (pts.length < 2) { map.setView(pts[0].lat, pts[0].lng, 4, true); return; }
-    if (innerWidth >= 1000 && el.classList.contains('ff-sidecard')) map.fit(pts, 70, true, 70, innerWidth - card.left + 40);
+    // (offsetLeft, not the box: the card is still sliding in)
+    const cardEl = $<HTMLElement>('.ff-rcard', el);
+    if (innerWidth >= 1000 && el.classList.contains('ff-sidecard')) map.fit(pts, 90, true, 70, innerWidth - cardEl.offsetLeft + 50);
     else map.fit(pts, innerWidth < 700 ? 64 : 90, true, card.height + 30);
   });
 }
@@ -560,12 +607,52 @@ function keyNext(el: HTMLElement, sel: string, go: () => void) {
 
 interface RoundResult { spot: Spot; guess: LatLng | null; km: number; points: number }
 
-async function classic(mode: ModeId) {
-  const daily = mode === 'daily';
-  const area: 'world' | RegionId = mode === 'world' || daily ? 'world' : (mode as RegionId);
+/** A friend's trip to beat (a challenge link): their name, the mode, the places, their pins and
+ *  points round by round, and the moving rule they played under. */
+interface Challenge { n: string; m: ModeId; ids: (number | string)[]; p: ([number, number] | null)[]; s: number[]; mv: Move }
+const enc64 = (o: unknown) => btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function readChallenge(code: string): Challenge | null {
+  try {
+    const c = JSON.parse(decodeURIComponent(escape(atob(code.replace(/-/g, '+').replace(/_/g, '/'))))) as Challenge;
+    if (!Array.isArray(c.ids) || c.ids.length !== ROUNDS || !c.ids.every((id) => pool.some((s) => s.id === id))) return null;
+    return c;
+  } catch { return null; }
+}
+function challengeLink(mode: ModeId, results: RoundResult[], name: string) {
+  const c: Challenge = { n: name.slice(0, 14) || 'A friend', m: mode, ids: results.map((r) => r.spot.id), p: results.map((r) => (r.guess ? [+r.guess.lat.toFixed(4), +r.guess.lng.toFixed(4)] : null)), s: results.map((r) => r.points), mv: moveOf() };
+  return inviteLink({ ch: enc64(c) });
+}
+
+/** The screen a challenge link opens on: who, what they scored, and Play. */
+function challengeIntro(c: Challenge) {
+  pano.enabled = false;
+  pano.setSpin(2.2);
+  ui.innerHTML = '';
+  const total = c.s.reduce((a, b) => a + b, 0);
+  const el = h(`
+    <section class="ff-duelintro ff-chalintro" style="--rc:#7b4bd6">
+      <div class="ff-veil"></div>
+      <small class="ff-kick2">A challenge</small>
+      <div class="ff-vs">
+        <div class="ff-side me"><span class="ff-av big" style="--c:#e2553a">You</span><b>Lv ${levelOf(save.xp).level}</b></div>
+        <div class="ff-vsword">VS</div>
+        <div class="ff-side them"><span class="ff-av big" style="--c:#7b4bd6">${esc(c.n[0]?.toUpperCase() ?? '?')}</span><b>${esc(c.n)}</b></div>
+      </div>
+      <p class="ff-vsblurb">${esc(c.n)} scored <b class="num">${n0(total)}</b> on these five places. Same places, same rules (${MOVE_NAMES[c.mv]}). Beat it.</p>
+      <div class="ff-vsbtns"><button class="ff-btn ghost ff-cancel">Not now</button><button class="ff-btn ff-fight">Play${icon('arrow')}</button></div>
+    </section>`);
+  ui.append(el);
+  sfx.fanfare();
+  $('.ff-cancel', el).addEventListener('click', () => { sfx.click(); title(); });
+  keyNext(el, '.ff-fight', () => classic(c.m, c));
+}
+
+async function classic(mode: ModeId, chal?: Challenge) {
+  const daily = mode === 'daily' && !chal;
+  const area: 'world' | RegionId = mode === 'world' || mode === 'daily' ? 'world' : (mode as RegionId);
   const src = area === 'world' ? pool : pool.filter((s) => s.region === area);
   const seed = daily ? hashStr('farafield:' + todayKey()) : (Math.random() * 2 ** 32) >>> 0;
-  const spots = pickRounds(src, ROUNDS, rng(seed), daily ? new Set() : new Set(save.recent));
+  const spots = chal ? chal.ids.map((id) => pool.find((s) => s.id === id)!) : pickRounds(src, ROUNDS, rng(seed), daily ? new Set() : new Set(save.recent));
   // ?spot=<id> starts the trip at that place (testing)
   const forced = pool.find((s) => String(s.id) === new URLSearchParams(location.search).get('spot'));
   if (forced) spots[0] = forced;
@@ -578,11 +665,12 @@ async function classic(mode: ModeId) {
   for (let i = 0; i < spots.length; i++) {
     const total = results.reduce((a, r) => a + r.points, 0);
     const chips = `
+      <div class="ff-chip map"><span>Map</span><b>${esc(chal ? `vs ${chal.n}` : modeName(mode))}</b></div>
       <div class="ff-chip"><span>Round</span><b class="num">${i + 1}<em>/${ROUNDS}</em></b></div>
       <div class="ff-chip"><span>Score</span><b class="num">${n0(total)}</b></div>
       ${hot >= 2 ? `<div class="ff-chip hot">${icon('flame')}<b class="num">${hot}</b></div>` : ''}`;
     let played;
-    try { played = await playSafe({ spot: spots[i], chips, view: area, timer: save.timer, next: spots[i + 1], label: `Round ${i + 1}`, kicker: modeName(mode) }, spare); }
+    try { played = await playSafe({ spot: spots[i], chips, view: area, timer: save.timer, next: spots[i + 1], label: `Round ${i + 1}`, kicker: chal ? `${chal.n}'s challenge` : modeName(mode), move: chal?.mv }, spare); }
     catch { title(); return; }
     spots[i] = played.spot;
     const g = played.g.guess;
@@ -591,21 +679,23 @@ async function classic(mode: ModeId) {
     hot = points >= 4000 ? hot + 1 : 0;
     results.push({ spot: played.spot, guess: g, km, points });
     const isNew = award(played.spot, points);
-    await classicResult(mode, i, results, isNew, hot);
+    const theirs = chal ? { name: chal.n, pin: chal.p[i] ? { lat: chal.p[i]![0], lng: chal.p[i]![1] } : null, pts: chal.s[i] ?? 0 } : undefined;
+    await classicResult(mode, i, results, isNew, hot, theirs);
   }
   const total = results.reduce((a, r) => a + r.points, 0);
   const prevBest = save.best[area === 'world' ? 'world' : area] ?? 0;
   const key: ModeId = daily ? 'daily' : area;
-  if (total > (save.best[key] ?? 0)) save.best[key] = total;
+  if (!chal && total > (save.best[key] ?? 0)) save.best[key] = total;
   if (daily && save.daily[todayKey()] === undefined) save.daily[todayKey()] = total;
   save.recent = [...results.map((r) => r.spot.id), ...save.recent].slice(0, 120);
   save.games++;
   persist();
-  await classicSummary(mode, results, total, total > prevBest && prevBest > 0);
+  await classicSummary(mode, results, total, !chal && total > prevBest && prevBest > 0, chal);
   title();
 }
 
-function classicResult(mode: ModeId, i: number, results: RoundResult[], isNew: boolean, hot: number): Promise<void> {
+interface Theirs { name: string; pin: LatLng | null; pts: number }
+function classicResult(mode: ModeId, i: number, results: RoundResult[], isNew: boolean, hot: number, theirs?: Theirs): Promise<void> {
   return new Promise((resolve) => {
     const r = results[i];
     const total = results.reduce((a, x) => a + x.points, 0);
@@ -618,6 +708,7 @@ function classicResult(mode: ModeId, i: number, results: RoundResult[], isNew: b
         <div class="ff-rcard">
           <div class="ff-rtop"><span class="ff-kicker">Round ${i + 1} of ${ROUNDS} · ${modeName(mode)}</span>${hot >= 2 ? `<span class="ff-fire">${icon('flame')}${hot} in a row</span>` : ''}</div>
           <div class="ff-rhero">
+            <a class="ff-rthumb" href="${esc(r.spot.page)}" target="_blank" rel="noopener" title="The full photo"><img alt="The place" src="${esc(thumbOf(r.spot.url, 500))}"></a>
             <div class="ff-rscore"><b class="ff-count num">0</b><span>points</span></div>
             <div class="ff-rverdict">${verdict(r.points, r.km)}</div>
           </div>
@@ -627,6 +718,7 @@ function classicResult(mode: ModeId, i: number, results: RoundResult[], isNew: b
             <div><span>Trip total</span><b class="num">${n0(total)}</b></div>
             <div class="wide"><span>The place</span><b>${placeName(r.spot)}</b></div>
           </div>
+          ${theirs ? `<div class="ff-theirs ${theirs.pts > r.points ? 'ahead' : ''}"><span class="ff-av sm" style="--c:#7b4bd6">${esc(theirs.name[0]?.toUpperCase() ?? '?')}</span><span>${esc(theirs.name)} got <b class="num">${n0(theirs.pts)}</b> here</span><em>${theirs.pts > r.points ? 'They win this one' : theirs.pts < r.points ? 'You win this one' : 'A draw'}</em></div>` : ''}
           <div class="ff-rfoot">
             <small class="ff-credit">${credit(r.spot)} · <a href="https://www.openstreetmap.org/?mlat=${r.spot.lat}&mlon=${r.spot.lng}#map=15/${r.spot.lat}/${r.spot.lng}" target="_blank" rel="noopener">${fmtCoord(r.spot.lat, r.spot.lng)}</a></small>
             <button class="ff-btn ff-next">${last ? 'See the trip' : 'Next place'}${icon('arrow')}</button>
@@ -634,7 +726,10 @@ function classicResult(mode: ModeId, i: number, results: RoundResult[], isNew: b
         </div>
       </section>`);
     ui.append(el);
-    resultMap(el, [{ guess: r.guess ?? undefined, answer: r.spot }], r.guess ? [r.guess, r.spot] : [r.spot]);
+    map.rivalColor = '#7b4bd6';
+    const pts: LatLng[] = r.guess ? [r.guess, r.spot] : [r.spot];
+    if (theirs?.pin) pts.push(theirs.pin);
+    resultMap(el, [{ guess: r.guess ?? undefined, answer: r.spot, others: theirs?.pin ? [{ at: theirs.pin, color: '#7b4bd6', name: theirs.name }] : undefined }], pts);
     const cEl = $('.ff-count', el), bar = $<HTMLElement>('.ff-bar i', el);
     wait(450).then(() => {
       const t0 = performance.now();
@@ -643,7 +738,8 @@ function classicResult(mode: ModeId, i: number, results: RoundResult[], isNew: b
       return countUp(cEl, r.points, 900, (k) => sfx.tick(k));
     }).then(() => {
       sfx.reveal(r.points);
-      if (r.points >= 4500) confetti({ y: innerHeight - 160, count: r.points >= 4950 ? 220 : 120 });
+      if (r.points >= 4990) perfect(el);
+      else if (r.points >= 4500) confetti({ y: innerHeight - 160, count: 120 });
       else if (r.points < 300 && r.guess) shake($('.ff-rcard', el));
       if (isNew) stampPop(el, r.spot.country);
     });
@@ -651,7 +747,7 @@ function classicResult(mode: ModeId, i: number, results: RoundResult[], isNew: b
   });
 }
 
-function classicSummary(mode: ModeId, results: RoundResult[], total: number, newBest: boolean): Promise<void> {
+function classicSummary(mode: ModeId, results: RoundResult[], total: number, newBest: boolean, chal?: Challenge): Promise<void> {
   return new Promise((resolve) => {
     ui.innerHTML = '';
     sfx.fanfare();
@@ -666,7 +762,9 @@ function classicSummary(mode: ModeId, results: RoundResult[], total: number, new
           <ol class="ff-rows">
             ${results.map((r, k) => `<li><span class="n">${k + 1}</span><span class="c">${esc(r.spot.country)}</span><span class="d">${r.guess ? fmtKm(r.km) : 'no pin'}</span><b>${n0(r.points)}</b></li>`).join('')}
           </ol>
+          ${chal ? (() => { const t = chal.s.reduce((a, b) => a + b, 0); const d = total - t; return `<div class="ff-chalres ${d >= 0 ? 'won' : 'lost'}"><span class="ff-av" style="--c:#7b4bd6">${esc(chal.n[0]?.toUpperCase() ?? '?')}</span><div><b>${d > 0 ? `You beat ${esc(chal.n)}!` : d < 0 ? `${esc(chal.n)} wins` : 'Dead heat'}</b><small>${esc(chal.n)} ${n0(t)} · you ${n0(total)}${d ? ` · ${d > 0 ? '+' : '−'}${n0(Math.abs(d))}` : ''}</small></div></div>`; })() : ''}
           ${xpLine(total)}
+          <div class="ff-chalbar">${save.name ? '' : '<input class="ff-chname" maxlength="14" placeholder="Your name" aria-label="Your name">'}<button class="ff-btn ff-chal">${icon('link')}${chal ? `Send it back to ${esc(chal.n)}` : 'Challenge a friend'}</button><small>A link to these five places and your score</small></div>
           <div class="ff-rfoot"><button class="ff-btn ghost ff-home2">Menu</button><button class="ff-btn ghost ff-share">${icon('share')}Copy</button><button class="ff-btn ff-again">${icon('redo')}Play again</button></div>
         </div>
       </section>`);
@@ -676,6 +774,24 @@ function classicSummary(mode: ModeId, results: RoundResult[], total: number, new
     resultMap(el, results.map((r, k) => ({ guess: r.guess ?? undefined, answer: r.spot, label: String(k + 1) })), pts);
     $('.ff-home2', el).addEventListener('click', () => { sfx.click(); resolve(); });
     $('.ff-again', el).addEventListener('click', () => { sfx.click(); resolve(); queueMicrotask(() => start(mode)); });
+    $('.ff-chal', el).addEventListener('click', async (e) => {
+      sfx.click();
+      const btn = e.currentTarget as HTMLElement;
+      const nm = el.querySelector<HTMLInputElement>('.ff-chname')?.value.trim();
+      if (nm) { save.name = nm.slice(0, 14); persist(); }
+      const link = challengeLink(mode, results, save.name || 'A friend');
+      try { await navigator.clipboard.writeText(`Beat my ${n0(total)} in Far Afield: ${link}`); btn.innerHTML = `${icon('check')}Link copied. Send it!`; }
+      catch {
+        // no clipboard here: show the link to copy by hand
+        const box = h(`<input class="ff-chname ff-chlink" readonly value="${esc(link)}" aria-label="Challenge link">`);
+        btn.replaceWith(box);
+        (box as HTMLInputElement).select();
+      }
+    });
+    if (chal) {
+      const t = chal.s.reduce((a, b) => a + b, 0);
+      if (total > t) setTimeout(() => confetti({ count: 240 }), 300);
+    }
     $('.ff-share', el).addEventListener('click', async (e) => {
       const text = `Far Afield · ${modeName(mode)}${mode === 'daily' ? ' ' + todayKey() : ''}: ${n0(total)} / ${n0(ROUNDS * 5000)}\n${results.map((r, k) => `${k + 1}. ${n0(r.points)}`).join('  ')}`;
       try { await navigator.clipboard.writeText(text); (e.target as HTMLElement).textContent = 'Copied'; } catch { (e.target as HTMLElement).textContent = 'Could not copy'; }
@@ -936,6 +1052,7 @@ interface Room {
   game: null | {
     spots: Spot[]; settings: Settings; roster: Member[]; players: Set<string>;
     totals: Record<string, number>; rounds: Record<string, number>[];
+    lives: Record<string, number>; outAt: Record<string, number>; // Battle Royale
     i: number; // the round on now
     guessed: Set<string>;
     ctl: RoundCtl | null; // the round on screen, until I guess
@@ -949,7 +1066,9 @@ interface Room {
 let room: Room | null = null;
 let liveTimer = 0;
 
-const SETTINGS0: Settings = { area: 'world', rounds: 5, timer: 90 };
+const SETTINGS0: Settings = { area: 'world', rounds: 5, timer: 90, mode: 'points', move: 'walk' };
+const LIVES = 3;
+const royale = (st: Settings) => st.mode === 'royale';
 
 function friends(code = '') {
   pano.enabled = false;
@@ -1089,7 +1208,8 @@ function hostCheck(r: Room) {
 function hostStart(r: Room) {
   const area = r.settings.area as 'world' | RegionId;
   const src = area === 'world' ? pool : pool.filter((s) => s.region === area);
-  const spots = pickRounds(src, r.settings.rounds, rng((Math.random() * 2 ** 32) >>> 0), new Set());
+  // (Battle Royale goes on until one is left: enough places for that)
+  const spots = pickRounds(src, royale(r.settings) ? Math.min(src.length, 30) : r.settings.rounds, rng((Math.random() * 2 ** 32) >>> 0), new Set());
   const msg: Msg = { t: 'game', ids: spots.map((s) => s.id), settings: { ...r.settings }, roster: r.members.map((x) => ({ ...x })) };
   r.playing = true;
   r.host!.broadcast(msg);
@@ -1132,6 +1252,7 @@ function joinRoom(code: string, name: string, fail: (e: string) => void) {
     else if (m.t === 'round') onRound(m);
     else if (m.t === 'guessed') onGuessed(m);
     else if (m.t === 'reveal') onReveal(m);
+    else if (m.t === 'final') { if (r.game) partyFinal(); }
     else if (m.t === 'lobby') { r.playing = false; r.game = null; lobby(); }
   };
 }
@@ -1199,13 +1320,15 @@ function lobby() {
     $('.ff-plist', el).innerHTML = r.members.map((m) => `<li>${av(m)}<b>${esc(m.name)}</b>${m.id === 'host' ? `<em>${icon('crown')}Host</em>` : ''}${m.id === r.me ? '<small>You</small>' : ''}</li>`).join('')
       + (r.members.length < 2 ? `<li class="ghost"><span class="ff-av" style="--c:transparent">${icon('users')}</span><span>Send the link to a friend. They join from it, or with the code.</span></li>` : '');
     $('.ff-lset', el).innerHTML = `
+      <div class="ff-poprow"><span>${icon('trophy')}Game</span>${seg('mode', [['points', 'Points'], ['royale', 'Battle Royale']])}</div>
       <div class="ff-poprow"><span>${icon('globe')}Places</span>${seg('area', areas)}</div>
-      <div class="ff-poprow"><span>${icon('flag')}Rounds</span>${seg('rounds', [[3, '3'], [5, '5'], [10, '10']])}</div>
+      ${royale(r.settings) ? `<div class="ff-poprow ff-rnote"><span>${icon('heart')}${LIVES} lives each. The worst guess every round loses one; last one standing wins.</span></div>` : `<div class="ff-poprow"><span>${icon('flag')}Rounds</span>${seg('rounds', [[3, '3'], [5, '5'], [10, '10']])}</div>`}
+      <div class="ff-poprow"><span>${icon('steps')}Moving</span>${seg('move', [['walk', 'Walk'], ['still', 'No move'], ['nmpz', 'NMPZ']])}</div>
       <div class="ff-poprow"><span>${icon('clock')}Timer</span>${seg('timer', [[0, 'Off'], [120, '2 min'], [90, '90 s'], [45, '45 s']])}</div>`;
     $('.ff-lset', el).querySelectorAll<HTMLButtonElement>('button[data-k]').forEach((b) => b.addEventListener('click', () => {
       if (!isHost) return;
       const k = b.dataset.k as keyof Settings;
-      (r.settings as any)[k] = k === 'area' ? b.dataset.v : Number(b.dataset.v);
+      (r.settings as any)[k] = k === 'rounds' || k === 'timer' ? Number(b.dataset.v) : b.dataset.v;
       sfx.click();
       hostMembers(r);
     }));
@@ -1223,16 +1346,16 @@ function onGame(m: Extract<Msg, { t: 'game' }>) {
   r.playing = true;
   r.paint = null;
   const spots = m.ids.map((id) => pool.find((s) => s.id === id)).filter(Boolean) as Spot[];
-  r.game = { spots, settings: m.settings, roster: m.roster, players: new Set(m.roster.map((x) => x.id)), totals: {}, rounds: [], i: -1, guessed: new Set(), ctl: null, waiting: null };
-  for (const p of m.roster) r.game.totals[p.id] = 0;
+  r.game = { spots, settings: m.settings, roster: m.roster, players: new Set(m.roster.map((x) => x.id)), totals: {}, rounds: [], lives: {}, outAt: {}, i: -1, guessed: new Set(), ctl: null, waiting: null };
+  for (const p of m.roster) { r.game.totals[p.id] = 0; r.game.lives[p.id] = LIVES; }
 }
 
 function partyChips() {
   const g = room?.game;
   if (!g) return;
   const html = `
-    <div class="ff-chip"><span>Round</span><b class="num">${g.i + 1}<em>/${g.spots.length}</em></b></div>
-    <div class="ff-chip"><span>Score</span><b class="num">${n0(g.totals[room!.me] ?? 0)}</b></div>
+    <div class="ff-chip"><span>Round</span><b class="num">${g.i + 1}${royale(g.settings) ? '' : `<em>/${g.spots.length}</em>`}</b></div>
+    ${royale(g.settings) ? `<div class="ff-chip ff-lives"><span>Lives</span><b>${hearts(g.lives[room!.me] ?? 0)}</b></div>` : `<div class="ff-chip"><span>Score</span><b class="num">${n0(g.totals[room!.me] ?? 0)}</b></div>`}
     <div class="ff-chip ff-ppl">${g.roster.filter((m) => g.players.has(m.id)).map((m) => `<span class="ff-av sm ${g.guessed.has(m.id) ? 'in' : ''}" style="--c:${m.color}" title="${esc(m.name)}${g.guessed.has(m.id) ? ' has guessed' : ''}">${esc(m.name[0]?.toUpperCase() ?? '?')}${g.guessed.has(m.id) ? icon('check') : ''}</span>`).join('')}</div>`;
   g.ctl?.chips?.(html);
   const hud = g.waiting && $('.ff-hud');
@@ -1260,7 +1383,8 @@ function onRound(m: Extract<Msg, { t: 'round' }>) {
     else r.guest?.send({ t: 'guess', i: m.i, pin });
   };
   const deadline = m.secs ? performance.now() + m.secs * 1000 : undefined;
-  roundScreen({ spot, chips: '', view: area, timer: 0, deadline, ctl, next: g.spots[m.i + 1], label: `Round ${m.i + 1}`, kicker: `With friends · ${area === 'world' ? 'World' : REGIONS[area].name}` })
+  const out = royale(g.settings) && (g.lives[r.me] ?? 0) <= 0;
+  roundScreen({ spot, chips: '', view: area, timer: 0, deadline, ctl, move: g.settings.move, next: g.spots[m.i + 1], label: `Round ${m.i + 1}`, kicker: out ? 'You are out: guess for fun' : royale(g.settings) ? 'Battle Royale' : `With friends · ${area === 'world' ? 'World' : REGIONS[area].name}` })
     .then((res) => {
       if (room !== r || g.i !== m.i) return;
       g.ctl = null;
@@ -1320,22 +1444,36 @@ function onReveal(m: Extract<Msg, { t: 'reveal' }>) {
     g.totals[id] = (g.totals[id] ?? 0) + pts[id];
   }
   g.rounds.push(pts);
+  // Battle Royale: among those still in, the worst guess loses a life (all of them, if tied; nobody if all tie)
+  const lost: string[] = [];
+  if (royale(g.settings)) {
+    const alive = Object.keys(m.pins).filter((id) => (g.lives[id] ?? 0) > 0);
+    const low = Math.min(...alive.map((id) => pts[id]));
+    if (alive.length > 1 && alive.some((id) => pts[id] > low)) for (const id of alive) if (pts[id] === low) { g.lives[id]--; lost.push(id); if (g.lives[id] <= 0) g.outAt[id] = m.i; }
+  }
   if (r.me in m.pins) award(spot, pts[r.me]);
-  partyResult(m.i, m.pins, pts, kms);
+  partyResult(m.i, m.pins, pts, kms, lost);
 }
 
+const hearts = (n: number) => Array.from({ length: LIVES }, (_, k) => `<i class="hrt ${k < n ? 'on' : ''}">${icon('heart')}</i>`).join('');
+/** Who leads: by points, or in Battle Royale by lives, then how late they went out, then points. */
 function standings() {
   const g = room!.game!;
-  return [...g.roster].sort((a, b) => (g.totals[b.id] ?? 0) - (g.totals[a.id] ?? 0));
+  const pts = (id: string) => g.totals[id] ?? 0;
+  if (!royale(g.settings)) return [...g.roster].sort((a, b) => pts(b.id) - pts(a.id));
+  return [...g.roster].sort((a, b) => (g.lives[b.id] ?? 0) - (g.lives[a.id] ?? 0) || (g.outAt[b.id] ?? 1e9) - (g.outAt[a.id] ?? 1e9) || pts(b.id) - pts(a.id));
 }
+/** Battle Royale is over once one (or nobody) is left with lives. */
+const royaleOver = (g: NonNullable<Room['game']>) => royale(g.settings) && g.roster.filter((m) => g.players.has(m.id) && (g.lives[m.id] ?? 0) > 0).length <= 1;
 
-function partyResult(i: number, pins: Record<string, Pin | null>, pts: Record<string, number>, kms: Record<string, number>) {
+function partyResult(i: number, pins: Record<string, Pin | null>, pts: Record<string, number>, kms: Record<string, number>, lost: string[] = []) {
   const r = room!;
   const g = r.game!;
   pano.enabled = false;
   ui.innerHTML = '';
   const spot = g.spots[i];
-  const last = i === g.spots.length - 1;
+  const last = i === g.spots.length - 1 || royaleOver(g);
+  const br = royale(g.settings);
   const order = Object.keys(pins).map((id) => memberOf(id)).filter(Boolean).sort((a, b) => pts[b!.id] - pts[a!.id]) as Member[];
   const best = order[0];
   const el = h(`
@@ -1346,9 +1484,9 @@ function partyResult(i: number, pins: Record<string, Pin | null>, pts: Record<st
         <div class="ff-rverdict">${best && pts[best.id] > 0 ? `${best.id === r.me ? 'You were' : `${esc(best.name)} was`} closest` : 'Nobody pinned it'}</div>
         <div class="ff-rplace"><b>${placeName(spot)}</b><span>${fmtCoord(spot.lat, spot.lng)}</span></div>
         <ol class="ff-board">
-          ${order.map((m, k) => `<li class="${m.id === r.me ? 'me' : ''}"><span class="n">${k + 1}</span>${av(m, 'sm')}<span class="c">${esc(m.name)}</span><span class="d">${pins[m.id] ? fmtKm(kms[m.id]) : 'no pin'}</span><b class="num">+${n0(pts[m.id])}</b></li>`).join('')}
+          ${order.map((m, k) => `<li class="${m.id === r.me ? 'me' : ''} ${br && (g.lives[m.id] ?? 0) <= 0 && !lost.includes(m.id) ? 'gone' : ''}"><span class="n">${k + 1}</span>${av(m, 'sm')}<span class="c">${esc(m.name)}${br ? `<i class="ff-hrts">${hearts(g.lives[m.id] ?? 0)}</i>` : ''}${lost.includes(m.id) ? `<em class="ff-lost">${(g.lives[m.id] ?? 0) <= 0 ? 'Out!' : '−1 life'}</em>` : ''}</span><span class="d">${pins[m.id] ? fmtKm(kms[m.id]) : 'no pin'}</span><b class="num">+${n0(pts[m.id])}</b></li>`).join('')}
         </ol>
-        <div class="ff-tot"><span>Total so far</span>${standings().filter((m) => m.id in g.totals).slice(0, 8).map((m) => `<i style="--c:${m.color}" title="${esc(m.name)}"><u>${esc(m.name)}</u><b class="num">${n0(g.totals[m.id])}</b></i>`).join('')}</div>
+        <div class="ff-tot" ${br ? 'hidden' : ''}><span>Total so far</span>${standings().filter((m) => m.id in g.totals).slice(0, 8).map((m) => `<i style="--c:${m.color}" title="${esc(m.name)}"><u>${esc(m.name)}</u><b class="num">${n0(g.totals[m.id])}</b></i>`).join('')}</div>
         <div class="ff-rfoot"><small class="ff-credit">${credit(spot)}</small>${r.host ? `<button class="ff-btn ff-next">${last ? 'Final results' : 'Next round'}${icon('arrow')}</button>` : `<div class="ff-waitline"><span class="ff-dots"><i></i><i></i><i></i></span>${esc(r.members.find((x) => x.id === 'host')?.name ?? 'The host')} starts the next one</div>`}</div>
       </div>
     </section>`);
@@ -1362,8 +1500,9 @@ function partyResult(i: number, pins: Record<string, Pin | null>, pts: Record<st
   const myPts = pts[r.me] ?? 0;
   sfx.reveal(myPts);
   if (best?.id === r.me && myPts > 0) confetti({ y: innerHeight - 200, count: 120 });
-  if (r.host) keyNext(el, '.ff-next', () => { if (room !== r) return; if (last) { r.host!.broadcast({ t: 'lobby' }); partyFinal(); r.host!.broadcast({ t: 'members', members: r.members, settings: r.settings, playing: false }); } else hostRound(r, i + 1); });
-  if (!r.host && last) setTimeout(() => { if (room === r && r.game === g) partyFinal(); }, 6000);
+  if (lost.includes(r.me)) { sfx.lose(); shake($('.ff-rcard', el)); }
+  if (r.host) keyNext(el, '.ff-next', () => { if (room !== r) return; if (last) { r.host!.broadcast({ t: 'final' }); partyFinal(); } else hostRound(r, i + 1); });
+  if (br) $('.ff-kicker', el).textContent = `Round ${i + 1} · Battle Royale · ${g.roster.filter((m) => (g.lives[m.id] ?? 0) > 0).length} left`;
 }
 
 function partyFinal() {
@@ -1378,18 +1517,25 @@ function partyFinal() {
   if (win?.id === r.me) { sfx.fanfare(); confetti({ count: 260 }); } else sfx.reveal(3000);
   save.games++;
   persist();
-  const pod = [st[1], st[0], st[2]].map((m, k) => m ? `<div class="ff-podc p${[2, 1, 3][k]}" style="--c:${m.color}">${av(m, 'big')}<b>${esc(m.name)}</b><span class="num">${n0(g.totals[m.id] ?? 0)}</span><i>${[2, 1, 3][k]}</i></div>` : '<div></div>').join('');
+  const sub = (m: Member) => royale(g.settings) ? ((g.lives[m.id] ?? 0) > 0 ? `${g.lives[m.id]} ${g.lives[m.id] === 1 ? 'life' : 'lives'} left` : `out in round ${(g.outAt[m.id] ?? 0) + 1}`) : n0(g.totals[m.id] ?? 0);
+  const pod = [st[1], st[0], st[2]].map((m, k) => m ? `<div class="ff-podc p${[2, 1, 3][k]}" style="--c:${m.color}">${av(m, 'big')}<b>${esc(m.name)}</b><span class="num">${sub(m)}</span><i>${[2, 1, 3][k]}</i></div>` : '<div></div>').join('');
   const el = h(`
     <section class="ff-duelintro ff-duelend won ff-partyend">
       <div class="ff-veil"></div>
       <div class="ff-endword">${win ? (win.id === r.me ? 'You win!' : `${esc(win.name)} wins!`) : 'Game over'}</div>
       <div class="ff-podium">${pod}</div>
       ${st.length > 3 ? `<ol class="ff-board dark">${st.slice(3).map((m, k) => `<li><span class="n">${k + 4}</span>${av(m, 'sm')}<span class="c">${esc(m.name)}</span><b class="num">${n0(g.totals[m.id] ?? 0)}</b></li>`).join('')}</ol>` : ''}
-      <div class="ff-vsbtns"><button class="ff-btn ghost ff-menu">Leave room</button>${r.host ? `<button class="ff-btn ff-again">${icon('redo')}Back to the room</button>` : ''}</div>
+      <div class="ff-vsbtns"><button class="ff-btn ghost ff-menu">Leave room</button>${r.host ? `<button class="ff-btn ff-again">${icon('redo')}Play again</button>` : `<div class="ff-waitline light"><span class="ff-dots"><i></i><i></i><i></i></span>${esc(r.members.find((x) => x.id === 'host')?.name ?? 'The host')} can start another</div>`}</div>
     </section>`);
   ui.append(el);
   $('.ff-menu', el).addEventListener('click', () => { sfx.click(); leaveRoom(); title(); });
-  if (r.host) $('.ff-again', el).addEventListener('click', () => { sfx.click(); lobby(); });
+  if (r.host) $('.ff-again', el).addEventListener('click', () => {
+    sfx.click();
+    r.playing = false;
+    r.host!.broadcast({ t: 'lobby' });
+    r.host!.broadcast({ t: 'members', members: r.members, settings: r.settings, playing: false });
+    lobby();
+  });
 }
 
 // ---------------------------------------------------------------- passport

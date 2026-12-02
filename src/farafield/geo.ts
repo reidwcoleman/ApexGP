@@ -1,7 +1,7 @@
 // Far Afield: distances, scoring, seeded randomness and the pool picker.
 
 export interface Spot {
-  id: number;
+  id: number | string; // a Commons page id, or a Panoramax picture id (a UUID)
   lat: number;
   lng: number;
   url: string; // 3840 px equirectangular JPEG on upload.wikimedia.org (CORS open)
@@ -13,6 +13,13 @@ export interface Spot {
   place?: string; // the Commons "Panoramics in <place>" category, when there is one
   cc: string; // the country's name in the outline data (countries.ts)
   w?: 1; // has a walk file (walk/<id>.json)
+}
+
+/** Where a photo is from: Wikimedia Commons (Mapillary imports) or Panoramax. */
+export const isPanoramax = (url: string) => url.includes('/images/') && !url.includes('wikimedia.org');
+/** A smaller copy of a photo, for thumbnails: Commons makes any width; Panoramax has a 500 px thumb. */
+export function thumbOf(url: string, w: 330 | 500) {
+  return isPanoramax(url) ? url.replace('/images/', '/derivates/').replace(/\.jpg$/, '/thumb.jpg') : url.replace('/3840px-', `/${w}px-`);
 }
 
 export type RegionId = 'europe' | 'asia' | 'americas' | 'africa' | 'oceania';
@@ -72,7 +79,7 @@ export function todayKey(d = new Date()): string {
  * Five spots for a game: distinct countries where the pool allows, spread apart, and (outside the
  * daily) not ones this player saw in their last few games.
  */
-export function pickRounds(pool: Spot[], n: number, rand: () => number, avoid: Set<number>): Spot[] {
+export function pickRounds(pool: Spot[], n: number, rand: () => number, avoid: Set<number | string>): Spot[] {
   const fresh = pool.filter((s) => !avoid.has(s.id));
   const src = fresh.length >= n * 4 ? fresh : pool;
   const order = src.map((s) => [rand(), s] as const).sort((a, b) => a[0] - b[0]).map((x) => x[1]);

@@ -30,6 +30,9 @@ const located = JSON.parse(fs.readFileSync(new URL('located.json', here), 'utf8'
 const items = new Map();
 for (const p of pool) items.set(p.id, { id: p.id, url: p.url.replace('/3840px-', '/500px-') });
 for (const l of located) if (!items.has(l.pageid)) items.set(l.pageid, { id: l.pageid, url: thumbOf(l.title) });
+// Panoramax places (panoramax.mjs): their 2048 px "sd" copy
+const PMX = new URL('pmx.json', here);
+if (fs.existsSync(PMX)) for (const p of JSON.parse(fs.readFileSync(PMX, 'utf8')).places) if (!items.has(p.id)) items.set(p.id, { id: p.id, url: p.sd });
 const todo = [...items.values()].filter((it) => prev[it.id] === undefined).slice(0, Number(process.env.LIMIT || Infinity));
 console.log('places', items.size, 'to score', todo.length);
 

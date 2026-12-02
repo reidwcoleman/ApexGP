@@ -40,10 +40,30 @@ function region(c, lng) {
 
 // Reid wants to be able to walk at every place (2026-12-01): only places whose walk has 4+ photos
 // ship. ALL=1 keeps the rest too (to give neighbors.mjs the new places before their walks exist).
+// The place's name: the nearest town or city in GeoNames (cities15000, CC BY 4.0, tools/farafield/cities.json:
+// [name, lat, lng, population]), preferring a much bigger one close by. (Commons' "Panoramics in X" category
+// was the old source, and uploaders get it wrong.)
+const CITIES = JSON.parse(fs.readFileSync(new URL('cities.json', dir), 'utf8'));
+function cityNear(lat, lng) {
+  const k = Math.cos((lat * Math.PI) / 180);
+  const near = [];
+  for (const [name, la, ln, pop] of CITIES) {
+    const dy = (la - lat) * 111, dx = (((ln - lng + 540) % 360) - 180) * 111 * k;
+    if (Math.abs(dy) > 30 || Math.abs(dx) > 30) continue;
+    const d = Math.hypot(dx, dy);
+    if (d < 30) near.push({ name, d, pop });
+  }
+  if (!near.length) return null;
+  near.sort((a, b) => a.d - b.d);
+  let best = near[0];
+  for (const c of near) if (c.pop > best.pop * 5 && c.d < Math.max(4, best.d * 1.8)) best = c;
+  return best.name;
+}
+
 function hasWalk(id) {
   try { return JSON.parse(fs.readFileSync(new URL(`../../public/farafield/walk/${id}.json`, dir), 'utf8')).steps.length >= 4; } catch { return false; }
 }
-const out = cands
+let out = cands
   .filter((c) => !reject.has(c.pageid))
   // towns and cities only: CLIP's street-with-buildings share (ml/urban.mjs), when it has been scored
   .filter((c) => isUrban(c.pageid))
@@ -59,15 +79,32 @@ const out = cands
     country: NAMES[c.country] ?? c.country,
     region: region(c.country, c.lng),
     cc: c.country,
-    ...(c.place ? { place: c.place } : {}),
+    ...(cityNear(c.lat, c.lng) ? { place: cityNear(c.lat, c.lng) } : {}),
     // has a walk (public/farafield/walk/<id>.json from neighbors.mjs with more than one step)
     ...(hasWalk(c.pageid) ? { w: 1 } : {}),
   }));
+// Panoramax places (panoramax.mjs): street-scored (no score, no entry), walkable, not rejected, at most
+// PMX_CAP (40) from Panoramax in any one country
+const PMX = new URL('pmx.json', dir);
+const pmx = fs.existsSync(PMX) ? JSON.parse(fs.readFileSync(PMX, 'utf8')).places : [];
+const PMX_CAP = Number(process.env.PMX_CAP || 40);
+const fromPmx = {};
+const pmxOk = (id) => !over.drop.includes(id) && (over.keep.includes(id) || (urban[id]?.urban ?? -1) >= URBAN_MIN);
+for (const p of [...pmx].sort((a, b) => (urban[b.id]?.urban ?? 0) - (urban[a.id]?.urban ?? 0))) {
+  if (reject.has(p.id) || !pmxOk(p.id) || !hasWalk(p.id)) continue;
+  if ((fromPmx[p.country] ?? 0) >= PMX_CAP) continue;
+  fromPmx[p.country] = (fromPmx[p.country] ?? 0) + 1;
+  out.push({
+    id: p.id, lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6), url: p.url, page: p.page, artist: p.artist, license: p.license,
+    country: NAMES[p.country] ?? p.country, region: region(p.country, p.lng), cc: p.country,
+    ...(cityNear(p.lat, p.lng) ? { place: cityNear(p.lat, p.lng) } : {}), w: 1,
+  });
+}
 fs.mkdirSync(new URL('../../public/farafield/', dir), { recursive: true });
 fs.writeFileSync(new URL('../../public/farafield/locations.json', dir), JSON.stringify(out));
 const by = {};
 for (const o of out) by[o.region] = (by[o.region] ?? 0) + 1;
-console.log('locations', out.length, 'rejected', reject.size, by, 'countries', new Set(out.map((o) => o.country)).size);
+console.log('locations', out.length, '(Panoramax', Object.values(fromPmx).reduce((a, b) => a + b, 0) + ')', 'rejected', reject.size, by, 'countries', new Set(out.map((o) => o.country)).size);
 
 // Country outlines for Country Streak (loaded only in that mode): Natural Earth 1:50m via
 // world-atlas, coordinates rounded to 0.1° (~10 km) with repeats dropped. Each: display name, the atlas name

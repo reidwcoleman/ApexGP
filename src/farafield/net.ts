@@ -17,7 +17,9 @@ export const MAX_PLAYERS = 8;
 export const COLORS = ['#e2553a', '#2f7de1', '#2b8a57', '#d6a20f', '#8a4bd6', '#e0478f', '#1aa3a3', '#7a5a3a'];
 
 export interface Member { id: string; name: string; color: string }
-export interface Settings { area: string; rounds: number; timer: number }
+/** mode: points (most points after the rounds) or royale (3 lives, the worst guess each round loses one);
+ *  move: walk, still (no moving) or nmpz (no move, pan or zoom) */
+export interface Settings { area: string; rounds: number; timer: number; mode?: 'points' | 'royale'; move?: 'walk' | 'still' | 'nmpz' }
 export interface Pin { lat: number; lng: number }
 
 export type Msg =
@@ -25,7 +27,7 @@ export type Msg =
   | { t: 'welcome'; id: string; members: Member[]; settings: Settings; playing: boolean }
   | { t: 'members'; members: Member[]; settings: Settings; playing: boolean }
   /** a new game: the places (ids into locations.json) */
-  | { t: 'game'; ids: number[]; settings: Settings; roster: Member[] }
+  | { t: 'game'; ids: (number | string)[]; settings: Settings; roster: Member[] }
   /** round `i` starts now; it ends at the latest `secs` seconds from now (0: no limit) */
   | { t: 'round'; i: number; secs: number }
   /** a guess (guest → host); the host tells everyone who has guessed, and when the rest must hurry */
@@ -33,6 +35,8 @@ export type Msg =
   | { t: 'guessed'; i: number; ids: string[]; hurry?: number }
   /** round `i` is over: every guess (by member id) */
   | { t: 'reveal'; i: number; pins: Record<string, Pin | null> }
+  /** the game is over: show the podium */
+  | { t: 'final' }
   | { t: 'lobby' }
   | { t: 'kick'; why: string };
 

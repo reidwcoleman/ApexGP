@@ -11,7 +11,8 @@ import { chromebook, chromebookBadge } from '../core/chromebook';
 
 chromebookBadge('Far Afield');
 
-export const lowRes = (url: string) => url.replace('/3840px-', '/1280px-');
+/** The quick copy shown first: Commons' 1280 px thumb, or Panoramax's 2048 px "sd" derivative. */
+export const lowRes = (url: string) => (url.includes('wikimedia.org') ? url.replace('/3840px-', '/1280px-') : url.replace('/images/', '/derivates/').replace(/\.jpg$/, '/sd.jpg'));
 export interface Arrow { bearing: number; go: () => void }
 
 export class Pano {
@@ -43,7 +44,14 @@ export class Pano {
   private arrows: { mesh: THREE.Object3D; hit: THREE.Mesh; arrow: Arrow; photoYaw: number }[] = [];
   private hover: THREE.Mesh | null = null;
   private ray = new THREE.Raycaster();
+  /** the ring on the road under the pointer, where a click would walk to */
+  private ring: THREE.Mesh;
+  private ringArrow: Arrow | null = null;
+  /** a step's glide: the old photo slides back past the camera, the new one settles in */
+  private glide: { dir: THREE.Vector3; t: number } | null = null;
   enabled = true;
+  /** look but don't touch: no turning or zooming (the hardest setting); render only */
+  frozen = false;
   onFirstLook?: () => void;
   /** every frame, with the view's compass heading (or null) */
   onView?: (heading: number | null) => void;
@@ -59,7 +67,11 @@ export class Pano {
     this.fadeSphere = new THREE.Mesh(geo, this.fadeMat);
     this.fadeSphere.scale.setScalar(0.98);
     this.fadeSphere.renderOrder = 1;
-    this.scene.add(this.sphere, this.fadeSphere, this.arrowGroup);
+    this.fadeMat.depthTest = false;
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.34, 0.46, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthTest: false }));
+    this.ring.renderOrder = 4;
+    this.ring.visible = false;
+    this.scene.add(this.sphere, this.fadeSphere, this.arrowGroup, this.ring);
     this.arrowGroup.renderOrder = 2;
     this.loader.setCrossOrigin('anonymous');
     this.bindInput();
@@ -115,9 +127,10 @@ export class Pano {
    * already cached); the full-size copy replaces it when it arrives. `walk` keeps the compass
    * direction the player was facing and cross-fades.
    */
-  async show(url: string, opts: { yaw?: number; spin?: number; heading?: number | null; walk?: boolean } = {}) {
+  async show(url: string, opts: { yaw?: number; spin?: number; heading?: number | null; walk?: boolean; bearing?: number } = {}) {
     const id = ++this.showId;
     const worldView = this.viewHeading();
+    const yaw0 = this.yaw;
     const full = this.load(url);
     const quick = this.load(lowRes(url)).catch(() => null);
     const first = await Promise.race([full.then((img) => ({ img, full: true })), quick.then((img) => (img ? { img, full: false } : full.then((f) => ({ img: f, full: true }))))]);
@@ -126,6 +139,7 @@ export class Pano {
     this.heading = opts.heading ?? null;
     if (opts.walk && worldView !== null && this.heading !== null) this.yaw = worldView - this.heading - 90;
     else if (!opts.walk) {
+      this.glide = null;
       this.yaw = opts.yaw ?? Math.random() * 360;
       this.pitch = 0;
       this.fov = 78;
@@ -133,19 +147,29 @@ export class Pano {
     this.vYaw = this.vPitch = 0;
     this.turnTo = null;
     this.autoSpin = opts.spin ?? 0;
+    if (opts.walk) {
+      // the old photo keeps its place on screen while it fades (it is in its own photo's frame)
+      this.fadeSphere.rotation.y = ((yaw0 - this.yaw) * Math.PI) / 180;
+      if (opts.bearing !== undefined && this.heading !== null) {
+        const y = ((opts.bearing - this.heading - 90) * Math.PI) / 180;
+        this.glide = { dir: new THREE.Vector3(Math.sin(y), 0, -Math.cos(y)), t: 0 };
+      }
+    }
     if (!first.full) full.then((img) => { if (id === this.showId) this.put(this.texture(img), false); }).catch(() => {});
   }
 
   setSpin(degPerSec: number) { this.autoSpin = degPerSec; }
   zoomBy(f: number) { this.fov = Math.min(100, Math.max(22, this.fov * f)); }
   /** a quick push forward, for a step */
-  kick() { this.fovKick = -14; }
+  kick() { this.fovKick = -8; }
 
   /** the compass heading the camera faces, if this photo has a heading */
   viewHeading(): number | null {
     if (this.heading === null) return null;
     return (((this.heading + this.yaw + 90) % 360) + 360) % 360;
   }
+  /** face a compass heading at once */
+  lookToward(bearing: number) { if (this.heading !== null) { this.yaw = bearing - this.heading - 90; this.turnTo = null; } }
   /** turn (animated) to face a compass heading */
   face(bearing: number) {
     if (this.heading === null) return;
@@ -193,6 +217,23 @@ export class Pano {
     const hit = this.ray.intersectObjects(this.arrows.map((a) => a.hit), false)[0];
     return hit ? this.arrows.find((a) => a.hit === hit.object) ?? null : null;
   }
+  /** A point on the road (below the horizon): the arrow pointing that way, within 45°, and where. */
+  private road(clientX: number, clientY: number) {
+    if (!this.arrows.length) return null;
+    const r = this.canvas.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1), this.cam);
+    const d = this.ray.ray.direction;
+    if (d.y > -0.1) return null;
+    const photoYaw = (Math.atan2(d.x, -d.z) * 180) / Math.PI + 90;
+    let best: (typeof this.arrows)[number] | null = null, bd = 45;
+    for (const a of this.arrows) {
+      const diff = Math.abs(((((a.photoYaw - photoYaw) % 360) + 540) % 360) - 180);
+      if (diff < bd) { bd = diff; best = a; }
+    }
+    if (!best) return null;
+    const k = Math.min(6, 1.6 / -d.y);
+    return { arrow: best.arrow, at: new THREE.Vector3(d.x * k, -1.6, d.z * k) };
+  }
 
   // ---------------------------------------------------------------- input
 
@@ -215,11 +256,17 @@ export class Pano {
         if (this.enabled && e.pointerType === 'mouse') {
           const a = this.pick(e.clientX, e.clientY);
           const m = a ? (a.mesh.userData.face as THREE.Mesh) : null;
-          if (m !== this.hover) { this.hover = m; c.classList.toggle('walk', !!m); }
+          const rd = m ? null : this.road(e.clientX, e.clientY);
+          this.ringArrow = rd?.arrow ?? null;
+          if (rd) this.ring.position.copy(rd.at);
+          this.ring.visible = !!rd;
+          if (m !== this.hover) this.hover = m;
+          c.classList.toggle('walk', !!m || !!rd);
         }
         return;
       }
-      if (!this.enabled) return;
+      if (!this.enabled || this.frozen) return;
+      this.ring.visible = false;
       if (pts.size === 2) {
         p.x = e.clientX; p.y = e.clientY;
         const [a, b] = [...pts.values()];
@@ -245,14 +292,17 @@ export class Pano {
       if (pts.size === 0) { this.dragging = false; c.classList.remove('grab'); if (moved <= 3) this.vYaw = this.vPitch = 0; }
       pinch0 = 0;
       // a tap (not a drag) on an arrow walks
-      if (had && moved <= 6 && this.enabled && e.type === 'pointerup') this.pick(e.clientX, e.clientY)?.arrow.go();
+      // (or a tap on the road that way)
+      if (had && moved <= 6 && this.enabled && e.type === 'pointerup') (this.pick(e.clientX, e.clientY)?.arrow ?? this.road(e.clientX, e.clientY)?.arrow)?.go();
     };
     c.addEventListener('pointerup', up);
     c.addEventListener('pointercancel', up);
-    c.addEventListener('wheel', (e) => { if (!this.enabled) return; e.preventDefault(); this.zoomBy(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
+    c.addEventListener('pointerleave', () => { this.ring.visible = false; });
+    c.addEventListener('wheel', (e) => { if (!this.enabled || this.frozen) return; e.preventDefault(); this.zoomBy(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
     addEventListener('keydown', (e) => {
       if (!this.enabled || (e.target as HTMLElement)?.tagName === 'INPUT') return;
       const k = e.key;
+      if (this.frozen && !/^(ArrowUp|ArrowDown|w|W|s|S)$/.test(k)) return;
       if (k === 'ArrowLeft' || k === 'a' || k === 'A') this.vYaw = -110;
       else if (k === 'ArrowRight' || k === 'd' || k === 'D') this.vYaw = 110;
       else if (k === 'ArrowUp' || k === 'w' || k === 'W') this.stepForward();
@@ -291,10 +341,22 @@ export class Pano {
     const fov = this.fov + this.fovKick;
     if (Math.abs(this.cam.fov - fov) > 0.01) { this.cam.fov += (fov - this.cam.fov) * Math.min(1, dt * 14); this.cam.updateProjectionMatrix(); }
     if (this.fadeT < 1) {
-      this.fadeT = Math.min(1, this.fadeT + dt / 0.35);
-      this.fadeMat.opacity = 1 - this.fadeT;
+      this.fadeT = Math.min(1, this.fadeT + dt / 0.5);
+      const e = 1 - (1 - this.fadeT) ** 2;
+      this.fadeMat.opacity = 1 - e;
       this.fadeSphere.visible = this.fadeT < 1;
     } else this.fadeSphere.visible = false;
+    // the glide: the old photo slides back past the camera (what is ahead swells), the new one arrives
+    // from a little behind
+    if (this.glide) {
+      const g = this.glide;
+      g.t = Math.min(1, g.t + dt / 0.55);
+      const e = 1 - (1 - g.t) ** 3;
+      this.fadeSphere.position.copy(g.dir).multiplyScalar(-26 * e);
+      this.sphere.position.copy(g.dir).multiplyScalar(9 * (1 - e));
+      if (g.t >= 1) { this.glide = null; this.sphere.position.set(0, 0, 0); this.fadeSphere.position.set(0, 0, 0); }
+    }
+    (this.ring.material as THREE.MeshBasicMaterial).opacity = 0.55 + Math.sin(now / 260) * 0.25;
     // arrows: a gentle bob, the hovered one lit
     const bob = Math.sin(now / 380) * 0.05;
     for (const a of this.arrows) {
@@ -303,6 +365,7 @@ export class Pano {
       (face.material as THREE.MeshBasicMaterial).color.setHex(face === this.hover ? 0xf4c542 : 0xffffff);
     }
     this.arrowGroup.visible = this.enabled && this.fadeT >= 1;
+    if (!this.arrowGroup.visible || !this.ringArrow) this.ring.visible = this.ring.visible && this.arrowGroup.visible;
     const r = Math.PI / 180;
     const y = this.yaw * r, p = this.pitch * r;
     this.cam.lookAt(Math.sin(y) * Math.cos(p), Math.sin(p), -Math.cos(y) * Math.cos(p));
@@ -313,19 +376,25 @@ export class Pano {
 
 /** A chevron lying on the road, pointing away from the camera, with a dark rim and a big hit area. */
 function makeArrow() {
+  // a fat chevron on a soft dark disc, lying on the road, tip away from the camera
   const s = new THREE.Shape();
-  s.moveTo(0, 0.55); s.lineTo(0.5, -0.05); s.lineTo(0.28, -0.05); s.lineTo(0, 0.28); s.lineTo(-0.28, -0.05); s.lineTo(-0.5, -0.05); s.closePath();
+  s.moveTo(0, 0.46); s.lineTo(0.46, 0.02); s.lineTo(0.46, -0.27); s.lineTo(0, 0.17); s.lineTo(-0.46, -0.27); s.lineTo(-0.46, 0.02); s.closePath();
   const g = new THREE.ShapeGeometry(s);
-  g.rotateX(-Math.PI / 2); // lie flat, tip towards -z (away)
-  const rim = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x17352b, transparent: true, opacity: 0.55, depthTest: false }));
-  rim.scale.setScalar(1.25);
-  rim.position.z = 0.04;
-  const face = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthTest: false }));
+  g.rotateX(-Math.PI / 2);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x0b1d17, transparent: true, opacity: 0.42, depthTest: false }));
+  disc.position.y = -0.01;
+  const rim = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x0b1d17, transparent: true, opacity: 0.5, depthTest: false }));
+  rim.scale.setScalar(1.2);
+  rim.position.z = 0.02;
+  const face = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.97, depthTest: false }));
   face.position.y = 0.01;
-  const hit = new THREE.Mesh(new THREE.CircleGeometry(0.75, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ visible: false }));
+  const hit = new THREE.Mesh(new THREE.CircleGeometry(0.8, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ visible: false }));
   const grp = new THREE.Group();
-  grp.add(rim, face, hit);
+  grp.add(disc, rim, face, hit);
   grp.userData = { face, hit };
-  rim.renderOrder = face.renderOrder = 3;
+  // (drawn in this order: the disc, the dark rim, then the white face on top)
+  disc.renderOrder = 2;
+  rim.renderOrder = 3;
+  face.renderOrder = 4;
   return grp;
 }

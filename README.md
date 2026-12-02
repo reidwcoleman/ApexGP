@@ -1403,6 +1403,19 @@ then drop a pin. Modes:
   shows every pin (tagged, in the player's colour) with a round board and running totals; then a podium.
   Up to 8. Dev only: `?host=CODE` opens a room with a fixed code, so a second test browser can join it.
 
+- **Challenge links**: the end of a Classic trip makes a link (`?ch=`, through `inviteLink`) carrying the five
+  place ids, your pins, points and the moving rule; a friend plays the same five and sees your pin and score on
+  every reveal, then who won. **Battle Royale** (a room setting): 3 lives each, the worst guess every round
+  loses one (ties all lose one, nobody if everyone ties), last one standing wins; the host sends `final` so
+  everyone sees the podium.
+- **Moving** (settings, and per room): Walk, No moving (turn and zoom), or NMPZ (one fixed view: `pano.frozen`).
+- The round: status bar top right (map, round, score; the timer beside it), controls bottom left (a compass
+  needle that faces north on click, zoom, Undo a step (Z), Back to the start (R) with the step count). Walk by
+  the road arrows, W/S, or a click anywhere on the road within 45° of an arrow (a ring follows the pointer on
+  the road); each step glides (the old photo slides back past the camera while the new one settles). A round
+  starts facing along the street towards a step there is. A perfect round (4,990+) gets a stamp and confetti;
+  result cards show the photo.
+
 Every point is XP (`levelOf`: level n needs 2,500·n(n+1)/2); every country you're dropped in stamps the
 passport (gold for 4,500+). Save: `localStorage` `farafield.v1`. `?spot=<id>` starts a Classic trip there.
 
@@ -1428,7 +1441,17 @@ passport (gold for 4,500+). Save: `localStorage` `farafield.v1`. `?spot=<id>` st
   titles five ways (`seqOf`). Random samples land on the same long drives again and again, so
   `urbanpick.mjs` spaces places (`SPACE`, degrees) and caps each country (`CAP`, `CAP_BIG`, tiny territories 8).
   Reviews drop photographers whose cars carry a give-away (Route 66, "360 SA", "Georgia", a lettered India
-  car) wholesale. Pool 2026-12-01: 503 places, 70 countries.
+  car) wholesale. Place names come from the nearest town or city in GeoNames (`tools/farafield/cities.json`,
+  cities15000, CC BY 4.0), not Commons' categories (uploaders file them wrong).
+  Commons' 360° imports are long-tailed: a few long-lived drives per city (Paris: 808 photos, 3 drives), so
+  more searching finds little. `citysearch.mjs` (search within 8 km of each city of 250,000+) adds the odd
+  one. The second source is **Panoramax** (panoramax.xyz, the open federated street imagery, CC BY-SA, no key,
+  CORS open; strongest in France, Belgium, Spain, Japan): `node tools/farafield/panoramax.mjs <cities15000.txt>`
+  searches each city's 360° photos (`filter=field_of_view=360`), keeps up to 3 a city 1.2 km from everything,
+  walks each along its own sequence (a bbox search scoped to `collections`, ordered by rank) and centres the
+  place in its walk; places go to `pmx.json`, `ml/urban.mjs` scores them (on the 2048 px `sd` copy), and
+  `build.mjs` adds the ones that pass, at most `PMX_CAP` (40) a country. In the game a Panoramax spot's id is
+  its picture UUID; `lowRes` and `thumbOf` derive the `sd` and `thumb` copies from the full image's address.
   Places are towns and cities only: `tools/farafield/ml/urban.mjs` (its own `npm install`: a local
   CLIP model) scores four views of every candidate against street / town / landmark vs motorway / fields /
   forest labels into `urban.json`; `build.mjs` keeps 0.6 and up, with hand calls on the borderline ones in
