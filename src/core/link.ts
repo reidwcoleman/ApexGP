@@ -123,6 +123,8 @@ class Link extends Emitter implements DataConnection {
   private done = false;
   /** quiet: replaced by a newer connection, or a direct try that was given up on */
   retired = false;
+  /** a guest's first direct try, still being tried: its failing is the cue for the room server, not the end */
+  trying = false;
   readonly reliable: boolean;
   readonly serialization: string;
 
@@ -150,8 +152,8 @@ class Link extends Emitter implements DataConnection {
       this.emit('open');
     });
     c.on('data', (d) => !this.retired && this.emit('data', d));
-    c.on('close', () => this.ended());
-    c.on('error', (e) => !this.retired && this.emit('error', e));
+    c.on('close', () => !(this.trying && !this.open) && this.ended());
+    c.on('error', (e) => !this.retired && !(this.trying && !this.open) && this.emit('error', e));
   }
 
   /** a room-server line; `ready`: already through to the other end (the host's side) */
@@ -425,11 +427,13 @@ export default class Peer extends Emitter {
       // the first link to this host finds the way: direct if it opens soon, else the room server
       const p = new Promise<'direct' | 'relay'>((res) => {
         const c = this.real!.connect(to, o as never);
+        link.trying = true;
         link.useReal(c);
         let settled = false;
         const settle = (r: 'direct' | 'relay', why = '') => {
           if (settled) return;
           settled = true;
+          link.trying = false;
           clearTimeout(t);
           this.probes.delete(probe);
           if (r === 'relay') {

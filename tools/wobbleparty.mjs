@@ -33,18 +33,23 @@ const snap = () => {
 };
 async function party(id) {
   const errs = [];
+  const say = (w) => process.env.STEPS && console.log(`  ${id}: ${w}`);
   const A = await page('host', errs), B = await page('guest', errs);
   await A.goto(`${base}?lineup=${id},crownpeak&auto=1&settle=100`);
   await A.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
+  say('host ready');
   await A.evaluate(() => window.__marbles.hostParty());
   await A.waitForFunction(() => window.__marbles.host?.code && window.__marbles.host.peer.open, null, { timeout: 30000 });
+  say('room open');
   const code = await A.evaluate(() => window.__marbles.host.code);
   await B.goto(`${base}?join=${code}&auto=1&settle=100`);
   await B.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
   await A.waitForFunction(() => window.__marbles.members.length === 2, null, { timeout: 40000 });
+  say('guest loaded');
   await A.waitForTimeout(1500);
   await A.evaluate(() => [...document.querySelectorAll('button')].find((b) => /start/i.test(b.textContent))?.click());
   await Promise.all([A, B].map((p) => p.waitForFunction(() => window.__marbles.state === 'play', null, { timeout: 90000 })));
+  say('both playing');
   const rows = [];
   let last = null;
   const t0 = Date.now();
