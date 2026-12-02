@@ -12,6 +12,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="preconnect" href="https://site.api.espn.com" crossorigin />
+    <!-- Google AdSense (the account the domain's ads.txt names; Auto ads follow the account's own settings) -->
+    <meta name="google-adsense-account" content="ca-pub-6480210605786899" />
+    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6480210605786899" crossorigin="anonymous"></script>
   </head>
   <body>
     <header class="bar">
@@ -31,9 +34,21 @@
       </div>
     </section>
 
+    <aside class="wrap ad" aria-label="Advertisement">
+      <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-6480210605786899" data-ad-slot="2887667887" data-ad-format="auto" data-full-width-responsive="true"></ins>
+    </aside>
+
     <main class="wrap" id="main" aria-live="polite">
       <div class="skel" aria-hidden="true"><i></i><i></i><i></i></div>
     </main>
+
+    <aside class="wrap ad ad-foot" aria-label="Advertisement">
+      <ins class="adsbygoogle" style="display:block; text-align:center" data-ad-layout="in-article" data-ad-format="fluid" data-ad-client="ca-pub-6480210605786899" data-ad-slot="9165888353"></ins>
+    </aside>
+    <script>
+      // (each slot asks for its ad once; the slots stay put while the stories change under them)
+      document.querySelectorAll('ins.adsbygoogle').forEach(function () { (window.adsbygoogle = window.adsbygoogle || []).push({}); });
+    </script>
 
     <footer class="foot">
       <div class="wrap foot-in">

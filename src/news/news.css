@@ -229,3 +229,10 @@ a:hover .ph img { transform: scale(1.04); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* ad slots (Google AdSense): nothing shows until Google fills one (an ad blocker, an unfilled slot or a
+   test machine leaves no gap or stray label), then a quiet label over it */
+.ad:not(:has(ins.adsbygoogle[data-ad-status="filled"])) { height: 0; overflow: hidden; margin: 0; }
+.ad:has(ins.adsbygoogle[data-ad-status="filled"]) { margin-top: 28px; }
+.ad:has(ins.adsbygoogle[data-ad-status="filled"])::before { content: "Advertisement"; display: block; margin-bottom: 6px; color: var(--ink3); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.ad-foot:has(ins.adsbygoogle[data-ad-status="filled"]) { margin-top: 56px; }
