@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { chromebook } from '../core/chromebook';
 
 /**
  * All surfaces share one lighting model, spliced into three's physical material. The world's own
@@ -47,7 +48,9 @@ function noiseTile() {
   return t;
 }
 
-export const CAP_MAX = 14;
+// (Chromebook mode: 4. The array goes up with every material change, ~28 of the ~45 slots of lighting arrays
+// re-sent per draw, and the lite post chain on a Chromebook draws no capsule occlusion anyway)
+export const CAP_MAX = chromebook() ? 4 : 14;
 export const LF = {
   lm: { value: null as THREE.Texture | null },
   /** the kit's own atlas */
