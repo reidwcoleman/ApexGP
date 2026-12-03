@@ -1,3 +1,4 @@
+import { chromebook } from '../core/chromebook';
 import * as THREE from 'three';
 import { CourseBuilder, PAINT, cylAttr, flatAttr } from './builder.ts';
 import { signTexture, sweeper } from './obstacles.ts';
@@ -106,7 +107,8 @@ export function jumpclub(info: { name: string; blurb: string }): Course {
       p.add(rimM, rim);
       // the score line between segments (a dark joint)
       p.add(b.darkWood, plank(r1 - r0, 0.04, 0.06, 0.01, 'x'), mat((r0 + r1) / 2 - (mid - 0.2), TH / 2 + 0.005, chord / 2 - 0.03));
-      b.obstacle(kin, p.group(), false);
+      // (on a Chromebook the floor's pieces throw no shadow: it falls on the water far below, and it was 130 draws a frame)
+      b.obstacle(kin, p.group(), false, !chromebook());
     }
   };
   ringSegs(R0, R1, 20, JUMP_CLUB.ring2, PAINT.red);

@@ -18,6 +18,8 @@ const TOP = Number(opt('top', 12));
 const WAIT = Number(opt('wait', 30)) * 1000;
 // --callers fn: who calls that function (the three frames above it), by share of its samples
 const CALLERS = opt('callers', null);
+// --q 'round=beancup': replaces the matching query keys of the test URL (one game)
+const Q = opt('q', '');
 const PAGES = {
   apex: 'play.html?track=monza&demo=race&cam=chase&skip=30&weather=clear&time=afternoon',
   boost: 'boost.html?auto=1&size=3',
@@ -61,7 +63,14 @@ for (const g of list) {
   const p = await ctx.newPage();
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message.slice(0, 100)));
-  await p.goto(`http://localhost:${PORT}/${PAGES[g]}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
+  let path = PAGES[g];
+  if (Q) {
+    const [file, qs] = path.split('?');
+    const u = new URLSearchParams(qs);
+    for (const [k, v] of new URLSearchParams(Q)) u.set(k, v);
+    path = file + '?' + u;
+  }
+  await p.goto(`http://localhost:${PORT}/${path}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
   // load at full speed, then slow the processor for the measurement
   await p.waitForTimeout(WAIT);
   // (a game that says when it's ready: measured only once it is, and a few seconds into play)

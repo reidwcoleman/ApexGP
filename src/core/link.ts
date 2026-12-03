@@ -125,6 +125,7 @@ class Link extends Emitter implements DataConnection {
   retired = false;
   /** a guest's first direct try, still being tried: its failing is the cue for the room server, not the end */
   trying = false;
+  private warned = false;
   readonly reliable: boolean;
   readonly serialization: string;
 
@@ -216,15 +217,30 @@ class Link extends Emitter implements DataConnection {
   send(d: unknown) {
     if (!this.open) return;
     if (this.real) {
-      this.real.send(d);
+      // (a big party: one friend's link backing up must neither hold up nor break the sends to the rest. An
+      // unreliable line drops the oldest news when its queue is long; a send the browser refuses, a line
+      // closing, is let go: its close tells the game)
+      const dc = (this.real as unknown as { dataChannel?: RTCDataChannel }).dataChannel;
+      if (!this.reliable && dc && dc.bufferedAmount > 256 * 1024) return;
+      try {
+        this.real.send(d);
+      } catch (e) {
+        if (!this.warned) console.warn('[link] send', (e as Error).message);
+        this.warned = true;
+      }
       return;
     }
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     // (an unreliable line behaves like one: on a slow link the oldest news isn't worth queueing)
     if (!this.reliable && ws.bufferedAmount > 256 * 1024) return;
-    if (this.serialization === 'json') ws.send(JSON.stringify(d));
-    else ws.send(d as ArrayBuffer | string | Blob);
+    try {
+      if (this.serialization === 'json') ws.send(JSON.stringify(d));
+      else ws.send(d as ArrayBuffer | string | Blob);
+    } catch (e) {
+      if (!this.warned) console.warn('[link] send', (e as Error).message);
+      this.warned = true;
+    }
   }
 
   close() {
@@ -495,6 +511,12 @@ export default class Peer extends Emitter {
     if (this.dead) return;
     // no way through at all
     this.emit('error', missing ? err('peer-unavailable', `Could not connect to peer ${to}`) : err('network', 'no room server answers'));
+  }
+
+  /** forget how this guest reached a host (the next link finds the way afresh: direct, or the room server) */
+  forget(to: string) {
+    this.routes.delete(to);
+    this.relayFor.delete(to);
   }
 
   reconnect() {

@@ -1,3 +1,4 @@
+import { glide } from '../core/audio/glide';
 import type { Sound } from './audio.ts';
 
 /**
@@ -114,24 +115,24 @@ export class KartAudio {
     const ctx = this.up();
     if (!ctx || !this.voices[k]) return;
     const v = this.voices[k], t = ctx.currentTime, hz = rpm / 60;
-    v.a.frequency.setTargetAtTime(hz, t, 0.012);
-    v.b.frequency.setTargetAtTime(hz * 2.003, t, 0.012);
-    v.c.frequency.setTargetAtTime(hz * 0.5, t, 0.012);
-    v.f.frequency.setTargetAtTime(500 + rpm * 0.14 + thr * 1900, t, 0.03);
-    v.g.gain.setTargetAtTime(this.sound.sfxOn ? vol * (0.1 + thr * 0.09) : 0, t, 0.03);
-    v.p.pan.setTargetAtTime(pan, t, 0.05);
+    glide(v.a.frequency, hz, t, 0.012);
+    glide(v.b.frequency, hz * 2.003, t, 0.012);
+    glide(v.c.frequency, hz * 0.5, t, 0.012);
+    glide(v.f.frequency, 500 + rpm * 0.14 + thr * 1900, t, 0.03);
+    glide(v.g.gain, this.sound.sfxOn ? vol * (0.1 + thr * 0.09) : 0, t, 0.03);
+    glide(v.p.pan, pan, t, 0.05);
   }
   /** the tyres (0..1, how much they're sliding) and the ground (0..1, how rough) under your own kart */
   tyres(slide: number, rough: number, speed: number) {
     const ctx = this.up();
     if (!ctx || !this.squeal || !this.rumble) return;
     const t = ctx.currentTime, on = this.sound.sfxOn ? 1 : 0;
-    this.squeal.g.gain.setTargetAtTime(on * Math.min(1, slide) ** 1.4 * 0.2, t, 0.03);
+    glide(this.squeal.g.gain, on * Math.min(1, slide) ** 1.4 * 0.2, t, 0.03);
     const hz = 860 + slide * 340 + Math.sin(t * 19) * 26;
-    this.squeal.f.frequency.setTargetAtTime(hz, t, 0.02);
-    this.squeal.o.frequency.setTargetAtTime(hz * 0.998, t, 0.02);
-    this.rumble.g.gain.setTargetAtTime(on * rough * Math.min(1, speed / 18) * 0.34, t, 0.05);
-    this.rumble.f.frequency.setTargetAtTime(160 + speed * 16, t, 0.05);
+    glide(this.squeal.f.frequency, hz, t, 0.02);
+    glide(this.squeal.o.frequency, hz * 0.998, t, 0.02);
+    glide(this.rumble.g.gain, on * rough * Math.min(1, speed / 18) * 0.34, t, 0.05);
+    glide(this.rumble.f.frequency, 160 + speed * 16, t, 0.05);
   }
   /** a bang: how hard, how near */
   crash(power: number, vol: number, pan: number) {
@@ -198,9 +199,9 @@ export class KartAudio {
     const ctx = this.sound.ctx;
     if (!ctx || !this.out) return;
     const t = ctx.currentTime;
-    for (const v of this.voices) v.g.gain.setTargetAtTime(0, t, 0.08);
-    this.squeal?.g.gain.setTargetAtTime(0, t, 0.05);
-    this.rumble?.g.gain.setTargetAtTime(0, t, 0.05);
+    for (const v of this.voices) glide(v.g.gain, 0, t, 0.08);
+    if (this.squeal) glide(this.squeal.g.gain, 0, t, 0.05);
+    if (this.rumble) glide(this.rumble.g.gain, 0, t, 0.05);
   }
   /** a pop out of the exhaust: a gear, a lift */
   pop(vol: number) {

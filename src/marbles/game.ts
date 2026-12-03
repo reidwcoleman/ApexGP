@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { chromebook, chromebookPixelRatio } from '../core/chromebook';
+import { FarCull } from './cb-lod.ts';
 import { Bot } from './ai.ts';
 import { courseAI } from './ai-course.ts';
 import { level, LEVELS, roll, STYLES, type Level, type StyleId } from './ai-style.ts';
@@ -170,6 +171,11 @@ export class MarbleGame {
   private tilesAcc = 0;
   private shoveT = new Map<string, number>();
   private loadedBy = new Set<string>();
+  /** (the host) the last round and end sent, for a friend getting back in */
+  private lastRound: CtlMsg | null = null;
+  private lastEnd: CtlMsg | null = null;
+  /** (a guest back in mid-round) its bean goes where the host last had it */
+  private placeMine = false;
   /** the world time the gate opens */
   private goAt = 0;
   /** online: the menu over a live show (it doesn't stop) */
@@ -205,8 +211,9 @@ export class MarbleGame {
     const q = new URLSearchParams(location.search);
     // (test hooks: ?round=N jumps into the show at that round, ?auto=1 lets a bot drive you)
     if (q.get('diff')) this.level = level(q.get('diff'));
+    // (and online too: a test party's guests race on their own)
+    this.autopilot = q.get('auto') === '1';
     if (q.get('round')) {
-      this.autopilot = q.get('auto') === '1';
       this.quick = true;
       this.newShow();
       setShow(DEFAULT_SHOW);
@@ -220,7 +227,7 @@ export class MarbleGame {
       this.toMenu();
       // an invite link: straight into the friend's party
       const j = q.get('join');
-      if (j && /^[a-z0-9]{4}$/i.test(j)) this.joinParty(j.toUpperCase());
+      if (j && /^[a-z0-9]{4}$/i.test(j)) this.joinParty(j.toUpperCase(), 3);
     }
     r.setAnimationLoop(() => this.frame());
   }
@@ -737,7 +744,10 @@ export class MarbleGame {
     // (online: everyone builds the same round, with the field in the same places)
     const order = this.roster.filter((x) => !x.out).map((x) => x.id).sort(() => Math.random() - 0.5);
     this.loadedBy.clear();
-    this.host?.broadcast({ t: 'round', idx: this.roundIdx, order, slots: this.slots, out: this.roster.filter((x) => x.out).map((x) => x.id), key: this.roundKey(), lineup: SHOW.map((x) => x.id) });
+    const rm: CtlMsg = { t: 'round', idx: this.roundIdx, order, slots: this.slots, out: this.roster.filter((x) => x.out).map((x) => x.id), key: this.roundKey(), lineup: SHOW.map((x) => x.id) };
+    this.lastRound = rm;
+    this.lastEnd = null;
+    this.host?.broadcast(rm);
     // the wheel spins while the course goes in
     const wheel = this.ui.reveal(POOL.map((id) => ROUNDS[id]), SHOW[this.roundIdx], this.roundIdx + 1, SHOW.length, this.quick);
     await Promise.all([wheel, this.loadRound(this.roundIdx, false, order)]);
@@ -765,6 +775,7 @@ export class MarbleGame {
       this.scene.remove(this.course.b.group);
       disposeGroup(this.course.b.group);
     }
+    this.farCull = null;
     for (const r of this.racers) {
       this.scene.remove(r.rig.root);
       r.rig.dispose();
@@ -820,6 +831,8 @@ export class MarbleGame {
     const c = (this.course = done ? done.c : buildRound(id));
     if (!done && c.path) courseAI(c);
     this.scene.add(c.b.group);
+    this.farCull = chromebook() && !menu ? new FarCull(c.b.group) : null;
+    this.glassT = 0;
     this.splashes.y = c.lakeY;
     const ctr = c.path ? c.path.P[Math.floor(c.path.count / 2)] : c.kart ? c.kart.center : c.plate!.center;
     // (its world: buildRound chose it)
@@ -968,7 +981,8 @@ export class MarbleGame {
         if (this.guest) {
           if (skip) this.ui.hideCard();
         } else if (this.host) {
-          const all = [...this.host.guests.keys()].every((id) => this.loadedBy.has(id) || !this.roster.some((x) => x.owner === id && !x.out));
+          // (a friend whose line has gone quiet doesn't hold everyone up)
+          const all = [...this.host.guests.keys()].every((id) => this.loadedBy.has(id) || !this.host!.here(id) || !this.roster.some((x) => x.owner === id && !x.out));
           if ((this.stateT > INTRO_T || (skip && this.stateT > 0.5)) && (all || this.stateT > 10)) this.toCountdown();
         } else if (this.stateT > INTRO_T || (skip && this.stateT > 0.25)) this.toCountdown();
         break;
@@ -2414,7 +2428,8 @@ export class MarbleGame {
     }
     const rich = this.keepP ? new Set(this.keepP.ranking().slice(0, 1)) : champ ? new Set([champ]) : null;
     const through = this.racers.filter((r) => (rich ? rich.has(r) : c.cup ? this.cupP!.teamOf(r.m.id) !== loser : c.team ? this.teamPlay!.teamOf(r.m.id) !== loser : c.plate ? !r.out : r.fin > 0 && r.fin <= this.slots)).map((r) => r.c.id);
-    this.host?.broadcast({ t: 'end', through, fins: this.racers.filter((r) => r.fin).map((r) => [r.c.id, r.fin] as [number, number]) });
+    this.lastEnd = { t: 'end', through, fins: this.racers.filter((r) => r.fin).map((r) => [r.c.id, r.fin] as [number, number]) };
+    this.host?.broadcast(this.lastEnd);
     this.roundOver(new Set(through));
   }
 
@@ -2612,6 +2627,10 @@ export class MarbleGame {
     };
     h.onCtl = (from, m) => this.hostCtl(from, m);
     h.onState = (from, buf) => this.applyStates(buf, from);
+    h.onLost = (id, lost) => {
+      const who = this.members.find((x) => x.id === id);
+      if (who) this.ui.note(lost ? `${who.name} lost connection: waiting for them` : `${who.name} is back`, 3000);
+    };
     h.onLeave = (id) => {
       const gone = this.members.find((x) => x.id === id);
       this.members = this.members.filter((x) => x.id !== id);
@@ -2638,14 +2657,29 @@ export class MarbleGame {
     const r = 'id' in m && typeof m.id === 'number' ? this.racers.find((x) => x.c.id === m.id) : undefined;
     switch (m.t) {
       case 'hello': {
-        if (this.members.length >= MAX_PLAYERS) return h.kick(from, 'That party is full.');
-        this.members = this.members.filter((x) => x.id !== from);
+        // (a reloaded tab, back as a new peer: it takes its old place, bean and all, if that's gone quiet)
+        const back = typeof m.back === 'string' && m.back !== from && this.members.some((x) => x.id === m.back) && h.vacant(m.back) ? m.back : '';
+        if (back) {
+          h.rename(back, from);
+          for (const x of this.members) if (x.id === back) x.id = from;
+          for (const x of this.roster) if (x.owner === back) x.owner = from;
+          for (const r of this.racers) if (r.c.owner === back) r.c.owner = from;
+          if (this.loadedBy.delete(back)) this.loadedBy.add(from);
+        }
+        const was = this.members.find((x) => x.id === from);
+        if (!was && this.members.length >= MAX_PLAYERS) return h.kick(from, 'That party is full.');
+        const name = String(m.name || 'Bean').slice(0, 14);
         // (a skin from someone else's browser is checked before any bean wears it)
-        this.members.push({ id: from, name: String(m.name || 'Bean').slice(0, 14), outfit: cleanOutfit(m.outfit) ?? OUTFITS[this.members.length % OUTFITS.length] });
+        const outfit = cleanOutfit(m.outfit) ?? was?.outfit ?? OUTFITS[this.members.length % OUTFITS.length];
+        if (was) Object.assign(was, { name, outfit });
+        else this.members.push({ id: from, name, outfit });
         h.send(from, { t: 'welcome', id: from, members: this.members, inShow: this.state !== 'menu' });
-        this.ui.note(`${String(m.name || 'Bean').slice(0, 14)} joined the party`);
-        this.sound.notes([72, 76], 0.08, 0.25, true);
+        if (!was) {
+          this.ui.note(`${name} joined the party`);
+          this.sound.notes([72, 76], 0.08, 0.25, true);
+        }
         this.hostMembers();
+        if (was) this.catchUp(from, typeof m.have === 'number' ? m.have : -1);
         break;
       }
       case 'loaded':
@@ -2676,22 +2710,52 @@ export class MarbleGame {
     }
   }
 
-  private joinParty(code: string) {
+  /** (the host) a friend back in mid-show: the show, the round and where it's got to */
+  private catchUp(id: string, have: number) {
+    const h = this.host;
+    if (!h || this.state === 'menu' || !this.roster.some((x) => x.owner === id)) return;
+    if (have < 0) h.send(id, { t: 'show', roster: this.roster.map(({ id, name, outfit, skill, style, owner, human }) => ({ id, name, outfit, skill, style, owner, human })) });
+    const rm = this.lastRound;
+    if (!rm || rm.t !== 'round' || rm.key !== this.roundKey()) return;
+    if (have !== rm.key) h.send(id, { ...rm, late: 1 });
+    if (this.state === 'countdown' || this.state === 'play') h.send(id, { t: 'count', go: this.goAt });
+    for (const r of this.racers) {
+      if (r.fin) h.send(id, { t: 'fin', id: r.c.id, place: r.fin });
+      else if (r.out) h.send(id, { t: 'out', id: r.c.id });
+    }
+    if (this.lastEnd && (this.state === 'over' || this.state === 'results' || this.state === 'champion')) h.send(id, this.lastEnd);
+    if (this.state === 'results' || this.state === 'champion') h.send(id, { t: this.state });
+  }
+
+  /** `retries`: an invite link (or a tab come back) tries again if it can't get in at first */
+  private joinParty(code: string, retries = 0) {
     this.sound.start();
     this.sound.click();
     this.leaveNet();
     const g = (this.guest = new PartyGuest(code, { name: this.myName || this.anon, outfit: this.skin }));
     this.members = [];
+    // (the party's code in the address: a tab that reloads, or a Chromebook brings back from sleep, comes straight back in)
+    this.joinUrl(code);
     this.ui.hideMenu();
     this.ui.lobby({ code, host: false, members: [], max: MAX_PLAYERS, status: 'Joining…', onStart: () => undefined, onLeave: () => this.leaveParty() });
     g.onClose = (why) => {
-      if (this.guest === g) this.leaveParty(why);
+      if (this.guest !== g) return;
+      // (never got in, from a link: a slow start or a blip, most likely; once more in a moment)
+      if (!g.joined && retries > 0 && !/full|kick|No party/i.test(why)) {
+        this.ui.lobby({ code, host: false, members: [], max: MAX_PLAYERS, status: 'Still trying…', onStart: () => undefined, onLeave: () => this.leaveParty() });
+        setTimeout(() => this.guest === g && this.joinParty(code, retries - 1), 2000);
+        return;
+      }
+      this.leaveParty(why);
     };
     g.onCtl = (m) => void this.guestCtl(m);
+    g.have = () => (this.state !== 'menu' && this.course && this.roster.some((x) => x.player) ? this.roundKey() : -1);
+    g.onLost = (lost) => this.ui.note(lost ? 'Connection lost: getting back in…' : 'Back in the show', lost ? 30000 : 2500);
     g.onState = (buf) => this.applyStates(buf, 'host');
   }
 
   private pendingGo = NaN;
+  private loadingKey = -1;
   private async guestCtl(m: CtlMsg) {
     const g = this.guest!;
     const r = 'id' in m && typeof m.id === 'number' ? this.racers.find((x) => x.c.id === m.id) : undefined;
@@ -2711,6 +2775,9 @@ export class MarbleGame {
         break;
       case 'round': {
         if (!this.roster.some((x) => x.player)) return;
+        // (a catch-up arriving while this round is already being built: once is enough)
+        if (m.key === this.loadingKey) return;
+        this.loadingKey = m.key;
         this.roundIdx = m.idx;
         this.slots = m.slots;
         this.showNo = Math.floor(m.key / 100);
@@ -2721,7 +2788,9 @@ export class MarbleGame {
         this.ui.hideResults();
         this.confetti.clear();
         if (m.lineup) setShow(m.lineup as RoundId[]);
+        this.placeMine = !!m.late;
         await Promise.all([this.ui.reveal(POOL.map((id) => ROUNDS[id]), SHOW[m.idx], m.idx + 1, SHOW.length), this.loadRound(m.idx, false, m.order)]);
+        this.loadingKey = -1;
         g.send({ t: 'loaded' });
         this.introCard();
         if (!Number.isNaN(this.pendingGo)) this.toCountdown(this.pendingGo);
@@ -2877,9 +2946,22 @@ export class MarbleGame {
     this.guest = null;
     this.members = [];
     this.worldOff = NaN;
+    this.loadingKey = -1;
+  }
+
+  private joinUrl(code: string | null) {
+    try {
+      const u = new URL(location.href);
+      if (code) u.searchParams.set('join', code);
+      else u.searchParams.delete('join');
+      if (u.href !== location.href) history.replaceState(history.state, '', u);
+    } catch {
+      /* an address it can't change */
+    }
   }
 
   private leaveParty(why = '') {
+    if (this.guest) this.joinUrl(null);
     const g = this.guest;
     this.guest = null;
     g?.close();
@@ -2952,7 +3034,9 @@ export class MarbleGame {
     this.sendAcc += dt;
     if (this.sendAcc < 1 / 30) return;
     this.sendAcc = 0;
-    const list = this.host ? this.racers : this.racers.filter((r) => r.local);
+    // (a bean that's out and gone under isn't sent: late in a show most of the field is, and a big party's
+    // host sends this to every friend 30 times a second)
+    const list = this.host ? this.racers.filter((r) => !r.out || r.rig.root.visible) : this.racers.filter((r) => r.local);
     const buf = new Float32Array(4 + list.length * STRIDE);
     buf[0] = this.host ? 2 : 1;
     buf[1] = this.roundKey();
@@ -2980,6 +3064,13 @@ export class MarbleGame {
     for (let k = 0; k < n; k++) {
       const o = 4 + k * STRIDE;
       const r = this.racers.find((x) => x.c.id === buf[o]);
+      if (r?.local && this.placeMine && this.guest && buf[0] === 2 && this.state !== 'menu') {
+        // (back in mid-round: where the host last had my bean)
+        this.placeMine = false;
+        r.m.pos.set(buf[o + 1], buf[o + 2], buf[o + 3]);
+        r.m.vel.set(0, 0, 0);
+        continue;
+      }
       if (!r || r.local || (this.host && r.c.owner !== from)) continue;
       const m = r.m;
       const f = buf[o + 8];
@@ -3070,25 +3161,50 @@ export class MarbleGame {
 
   // ------------------------------------------------------------------------------------- visuals
   private inv = new THREE.Matrix4();
+  private frustum = new THREE.Frustum();
+  private pv = new THREE.Matrix4();
+  private sph = new THREE.Sphere(new THREE.Vector3(), 2.2);
+  /** the things with the glass shader (found every half second, not by walking the whole scene every frame) */
+  private glass: THREE.Object3D[] = [];
+  private glassT = 0;
+  private farCull: FarCull | null = null;
   private visuals(dt: number, t: number) {
     const cam = this.camera;
+    // (Chromebook mode: far beans drawn with less, and the far pieces of the course not at all while it's raced)
+    const cb = chromebook();
+    if (cb) this.frustum.setFromProjectionMatrix(this.pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     for (const r of this.racers) {
       const root = r.rig.root;
       root.visible = (r.m.active || r.m.pos.y > this.course!.lakeY) && r.m.pos.y > this.course!.lakeY - 1;
-      if (root.visible) r.rig.update(r.m, dt, t);
+      if (!root.visible) continue;
+      if (cb) {
+        const d = r.m.pos.distanceTo(cam.position);
+        this.sph.center.copy(r.m.pos);
+        r.rig.lod(d < 16 ? 0 : d < 32 ? 1 : d < 60 ? 2 : 3, this.frustum.intersectsSphere(this.sph));
+      }
+      r.rig.update(r.m, dt, t);
     }
+    this.farCull?.update(cam.position, this.state !== 'countdown' && this.state !== 'play');
     // the glass: the camera in each marble's frame, and its rotation to the world
-    this.scene.traverseVisible((o) => {
+    if ((this.glassT -= dt) <= 0) {
+      this.glassT = 0.5;
+      this.glass = [];
+      this.scene.traverseVisible((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+        if ((m?.userData?.u as { uCamObj?: unknown } | undefined)?.uCamObj) this.glass.push(o);
+      });
+    }
+    for (const o of this.glass) {
       const m = (o as THREE.Mesh).material as THREE.Material | undefined;
       const u = m && (m.userData?.u as { uCamObj?: { value: THREE.Vector3 }; uRotW?: { value: THREE.Matrix3 } } | undefined);
-      if (!u?.uCamObj) return;
+      if (!u?.uCamObj) continue;
       o.updateWorldMatrix(true, false);
       this.inv.copy(o.matrixWorld).invert();
       u.uCamObj.value.copy(cam.position).applyMatrix4(this.inv);
       u.uRotW!.value.setFromMatrix4(o.matrixWorld);
       const s = o.userData.giant as number | undefined;
       if (s) u.uRotW!.value.multiplyScalar(1);
-    });
+    }
     this.stage.movers = this.racers.filter((r) => r.rig.root.visible).map((r) => r.rig.core);
     this.stage.update(dt, t);
     this.confetti.update(dt, t);

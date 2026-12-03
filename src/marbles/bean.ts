@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { chromebook } from '../core/chromebook';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Marble, Mode } from './physics.ts';
 
@@ -854,6 +855,8 @@ export class BeanRig {
   private smile: THREE.Mesh;
   private ooh: THREE.Mesh;
   private brows: THREE.Mesh[] = [];
+  private cheeks: THREE.Mesh[] = [];
+  private detail = 0;
   private prop: THREE.Object3D | null = null;
   private mats: THREE.Material[] = [];
   private limbMesh: THREE.SkinnedMesh;
@@ -946,6 +949,7 @@ export class BeanRig {
       c.position.set(s * 0.28, fy - 0.14, 0.37);
       c.rotation.y = s * 0.62;
       this.face.add(c);
+      this.cheeks.push(c);
     }
     // the limbs: twelve free bones (not in the scene graph: the rig sets their matrices itself)
     for (let k = 0; k < 12; k++) {
@@ -967,6 +971,8 @@ export class BeanRig {
       this.crownG.add(h);
       h.traverse((o) => {
         if (o.userData.spin) this.prop = o;
+        // (on a Chromebook a hat's shadow is a blur on a small shadow map, and a draw a bean in the shadow pass)
+        if (chromebook()) o.castShadow = false;
         // (the hat's own materials go when the bean does)
         const mm = (o as THREE.Mesh).material;
         if (mm) for (const x of Array.isArray(mm) ? mm : [mm]) if (!this.mats.includes(x)) this.mats.push(x);
@@ -981,6 +987,22 @@ export class BeanRig {
     this.hatG?.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
   }
   private hatG: THREE.Object3D | null = null;
+
+  /**
+   * How much of the bean is drawn, for one far from the camera (Chromebook mode): 0 all of it, 1 no brows or
+   * cheeks, 2 no face, 3 no hat either. At 30 m a face is a few pixels; each piece is a draw call. `seen`:
+   * whether it's in the camera's view at all.
+   */
+  lod(level: number, seen = true) {
+    // (the limbs are one skinned mesh three can't cull for itself: out of view, it isn't drawn)
+    this.limbMesh.visible = seen;
+    if (level === this.detail) return;
+    this.detail = level;
+    for (const b of this.brows) b.visible = level < 1;
+    for (const c of this.cheeks) c.visible = level < 1;
+    this.face.visible = level < 2;
+    if (this.hatG) this.hatG.visible = level < 3;
+  }
 
   /** puts the rig where the body is, and moves it */
   update(m: Marble, dt: number, t: number) {

@@ -578,11 +578,11 @@ export class CourseBuilder {
   }
 
   /** a kinematic (or fixed) obstacle with its painted visual, modelled in the collider's frame */
-  obstacle(kin: Kin, vis: THREE.Object3D, hazard = true) {
+  obstacle(kin: Kin, vis: THREE.Object3D, hazard = true, cast = true) {
     this.world.addKin(kin);
     vis.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) {
-        o.castShadow = true;
+        o.castShadow = cast;
         o.receiveShadow = true;
       }
     });
