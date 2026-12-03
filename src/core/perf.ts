@@ -70,4 +70,38 @@ export function skipEmptyInstances(r: THREE.WebGLRenderer): void {
   };
 }
 
+/**
+ * The scene's world matrices, skipping what's hidden. three walks every object every frame, visible or not:
+ * soldiers out of sight, unused levels of detail, pools waiting to be used. A hidden subtree is left as it is
+ * and given a full refresh when it's shown again. Objects with their own updateMatrixWorld (skinned meshes,
+ * cameras) get theirs. (Apex GP's renderer does the same; code that reads a hidden object's position uses
+ * getWorldPosition/updateWorldMatrix, which still work.)
+ */
+const baseUpdate = THREE.Object3D.prototype.updateMatrixWorld;
+const stale = new WeakSet<THREE.Object3D>();
+export function updateVisibleWorld(o: THREE.Object3D, force = false): void {
+  if (o.updateMatrixWorld !== baseUpdate) {
+    o.updateMatrixWorld(force);
+    return;
+  }
+  if (o.matrixAutoUpdate) o.updateMatrix();
+  if (o.matrixWorldNeedsUpdate || force) {
+    if (o.matrixWorldAutoUpdate || o.parent === null) {
+      if (o.parent === null) o.matrixWorld.copy(o.matrix);
+      else o.matrixWorld.multiplyMatrices(o.parent.matrixWorld, o.matrix);
+    }
+    o.matrixWorldNeedsUpdate = false;
+    force = true;
+  }
+  const kids = o.children;
+  for (let i = 0; i < kids.length; i++) {
+    const c = kids[i];
+    if (!c.visible) {
+      stale.add(c);
+      continue;
+    }
+    updateVisibleWorld(c, stale.delete(c) || force);
+  }
+}
+
 export {};

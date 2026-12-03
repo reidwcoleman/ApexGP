@@ -36,7 +36,7 @@ import { Graffiti, graffitiFonts, markUp, storeSigns, trenchSigns } from './graf
 /** how thick the air is with dust, by location */
 const SHAFT_GAIN: Record<string, number> = { ward: 0.3, store: 0.3 };
 import type { Body } from './hitbox.ts';
-import { skipEmptyInstances } from '../core/perf';
+import { skipEmptyInstances, updateVisibleWorld } from '../core/perf';
 
 interface Snap { t: number; x: number; y: number; z: number; yaw: number; pitch: number; lean: number; flags: number; w: number }
 
@@ -658,6 +658,13 @@ export class Game {
       const veg = new Set<THREE.Object3D>(this.L.vegCells.map((v) => v.mesh));
       const bs = new THREE.Sphere();
       this.L.group.updateMatrixWorld(true);
+      // the clutter (bottles, plaster crumbs, door plates, the finest bits: instanced sets each spread over half
+      // the building, ~120 draws whatever the view) stays out altogether: what a low setting leaves out first.
+      // Nothing walks into it: the colliders are the map's own boxes
+      this.L.group.traverse((o) => {
+        const im = o as THREE.InstancedMesh;
+        if (im.isInstancedMesh && !veg.has(im) && (im.userData.small || im.userData.fine || /rubble|debris|trash|litter|paper|leaves|crumb/i.test(im.name))) im.visible = false;
+      });
       this.L.group.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh || (m as THREE.InstancedMesh).isInstancedMesh || veg.has(m) || !m.visible || !m.frustumCulled) return;
@@ -2544,7 +2551,8 @@ export class Game {
       // (perf) the scene's world matrices once a frame, here, not at every render() of it: the mirror, the
       // reflection cube, the sun's view, the depth prepasses and the view each walked all ~3,000 objects
       // again (a fifth of a slow processor's frame). Back on after the frame
-      this.scene.updateMatrixWorld();
+      // (and what's hidden is skipped: the bodies out of sight, the pools, the props left out: perf.ts)
+      updateVisibleWorld(this.scene);
       this.scene.matrixWorldAutoUpdate = false;
       if (floor !== null) {
         const h = this.hideList;
@@ -2568,7 +2576,8 @@ export class Game {
       const rk = TIERS[this.tier].reach * (this.cbLow ? 0.45 : 1);
       for (const v of this.L.vegCells) v.mesh.visible = Math.hypot(v.x - cp.x, v.z - cp.z) < v.reach * rk;
       if (this.cbLow) this.cullProps(cp);
-      this.cullLoose(cp, rk);
+      // (Chromebook mode on Low: the loose props closer in still: dozens of parts each)
+      this.cullLoose(cp, this.cbLow ? rk * 0.7 : rk);
       if (this.sunSettle > 0 && --this.sunSettle === 0 && this.sunBake) {
         // everything has dropped the last inch onto its shelf by now: from here it stands in the big map
         this.sunRest = this.L.loose.map((l) => ({ obj: l.obj, at: l.obj.position.clone() }));
