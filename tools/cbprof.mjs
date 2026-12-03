@@ -32,6 +32,8 @@ const PAGES = {
 // (games whose test URL lands on a menu: what starts play, run once the page has loaded)
 const GO = {
   lastframe: "document.querySelector('#m-solo')?.click(); setTimeout(() => document.querySelector('#s-go')?.click(), 800)",
+  mogul: "(() => { const i = document.querySelector('input[placeholder*=company]'); if (i) { i.value = 'Test Co'; i.dispatchEvent(new Event('input', { bubbles: true })); } [...document.querySelectorAll('button')].find((b) => /open for business/i.test(b.textContent))?.click(); })()",
+  farafield: "[...document.querySelectorAll('button')].find((b) => /^\\s*Classic/i.test(b.textContent))?.click()",
 };
 const list = (args[0] && !args[0].startsWith('--') ? args[0] : Object.keys(PAGES).join(',')).split(',');
 const CROS = 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -93,8 +95,14 @@ for (const g of list) {
     return { fps: +(n / s).toFixed(1), ms: +((window.__cbT - c0) / Math.max(1, n)).toFixed(1), draws: Math.round((window.__draws - d0) / Math.max(1, n)), px: cv ? `${cv.width}x${cv.height}` : '-', url: location.pathname + location.search };
   });
   // (a page that reloads itself once, say for fresh chunks: measured again after it settles)
+  await cdp.send('Performance.enable');
+  const met = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value]));
+  const pm0 = await met();
   let m;
   try { m = await measure(); } catch { await p.waitForTimeout(15000); m = await measure(); }
+  const pm1 = await met();
+  const per = (k) => (((pm1[k] - pm0[k]) * 1000) / Math.max(1, m.fps * 6)).toFixed(1);
+  const extra = `layout ${per('LayoutDuration')} ms, style ${per('RecalcStyleDuration')} ms, script ${per('ScriptDuration')} ms, all tasks ${per('TaskDuration')} ms a frame`;
   const { profile } = await cdp.send('Profiler.stop');
   // self time per function
   const total = profile.samples.length;
@@ -108,6 +116,7 @@ for (const g of list) {
   }
   const top = [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, TOP);
   console.log(`\n=== ${g} (${CB ? 'chromebook' : 'normal'}, cpu x${RATE}): ${m.fps} fps, ${m.ms} ms of frame code/frame (50 fps needs < 20), ${m.draws} draws/frame, canvas ${m.px} ${m.url}${errs.length ? ', errors: ' + errs.slice(0, 2).join(' | ') : ''}`);
+  console.log('  ' + extra);
   for (const [k, c] of top) console.log(`  ${((c / total) * 100).toFixed(1).padStart(5)}%  ${k}`);
   // (--files 1: the same time by source file, the systems at a glance)
   if (opt('files', '0') === '1') {
