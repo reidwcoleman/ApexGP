@@ -98,8 +98,10 @@ export interface Profile {
   ballCam: boolean;
   volume: number;
   shake: boolean;
-  /** aerial assist strength: 0 off, 0.6 on, 0.8 strong */
+  /** aerial assist strength: 0 off (the default, as the real game), 0.6 on, 0.8 strong */
   assist: number;
+  /** the assist default's version (1: off by default) */
+  assistV?: number;
   map: MapId;
   time: TimeId;
   /** keyboard / mouse binds, two per action */
@@ -113,7 +115,7 @@ export interface Profile {
 }
 
 export function loadProfile(): Profile {
-  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.45, trans: 1.2, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0.6, map: 'apex', time: 'day', binds: structuredClone(DEFAULT_KEYS), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
+  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.45, trans: 1.2, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0, map: 'apex', time: 'day', binds: structuredClone(DEFAULT_KEYS), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
   try {
     const raw = JSON.parse(localStorage.getItem('boostball.profile') ?? '{}');
     // (profiles from before arenas and times: the old Day / Night switch)
@@ -128,6 +130,12 @@ export function loadProfile(): Profile {
     if (p.padBinds.rollLeft === OLD_PAD_ROLL[0] && p.padBinds.rollRight === OLD_PAD_ROLL[1]) {
       p.padBinds.rollLeft = -1;
       p.padBinds.rollRight = -1;
+    }
+    // (aerial assist used to be on out of the box; the real game has none, so the old default goes
+    // off once, a choice made since then stays)
+    if (!raw.assistV) {
+      if (p.assist === 0.6) p.assist = 0;
+      p.assistV = 1;
     }
     p.map = asMap(p.map);
     p.time = asTime(p.time);

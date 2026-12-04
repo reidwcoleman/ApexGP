@@ -271,7 +271,30 @@ export class CarView {
     carbon.customProgramCacheKey = () => 'bbcarbon';
     // tinted glass: dark looking straight in, the stadium in it toward the edges (as glass does)
     // (one reflective layer only: a clear coat on top doubled the stands' stripes in it)
-    const glass = new THREE.MeshPhysicalMaterial({ color: 0x05070c, roughness: 0.06, metalness: 0.1, envMapIntensity: 1.15, specularIntensity: 1, sheen: 0.4, sheenColor: new THREE.Color(0x30405a), sheenRoughness: 0.5 });
+    // The arena's capture is mostly the stands' stripes, which made the windows read as blinds: the
+    // glass takes a little of it, and its own sky (bright overhead, falling to dark below the horizon,
+    // a soft streak across) by fresnel, the way a windscreen catches the roof lights
+    const glass = new THREE.MeshPhysicalMaterial({ color: 0x05070c, roughness: 0.06, metalness: 0.1, envMapIntensity: 0.45, specularIntensity: 1 });
+    glass.onBeforeCompile = (sh) => {
+      sh.uniforms.uNight = carNight;
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uNight;')
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          {
+            vec3 vv = normalize(vViewPosition);
+            vec3 rv = inverseTransformDirection(reflect(-vv, normal), viewMatrix);
+            float fr = 0.06 + 0.94 * pow(1.0 - clamp(dot(normal, vv), 0.0, 1.0), 4.0);
+            vec3 sky = mix(vec3(0.5, 0.62, 0.8), vec3(0.08, 0.1, 0.18), uNight);
+            vec3 below = vec3(0.012, 0.014, 0.02);
+            vec3 refl = mix(below, sky, smoothstep(-0.05, 0.35, rv.y));
+            refl += vec3(1.0) * smoothstep(0.985, 1.0, 1.0 - abs(rv.y - 0.32)) * 0.6 * (1.0 - uNight * 0.5);
+            totalEmissiveRadiance += refl * fr * 0.9;
+          }`,
+        );
+    };
+    glass.customProgramCacheKey = () => 'bbcarglass';
     const accentM = new THREE.MeshPhysicalMaterial({ color: accC, metalness: look.finish === 2 ? 0.85 : 0.5, roughness: look.finish === 1 ? 0.55 : 0.26, clearcoat: look.finish === 1 ? 0.1 : 1, clearcoatRoughness: 0.05 });
     const grilleM = new THREE.MeshStandardMaterial({ map: grilleTex(), roughness: 0.6, metalness: 0.3 });
     grilleM.map!.repeat.set(1, 1);

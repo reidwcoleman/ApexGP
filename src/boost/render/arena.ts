@@ -485,14 +485,15 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           for (int i = 0; i < 9; i++) {
             vec4 q = uNear[i];
             vec2 dv = P - q.xy;
-            float rr = q.w > 0.5 ? 95.0 : 120.0;
+            float rr = q.w > 0.5 ? 95.0 : 105.0;
             float hit = (1.0 - smoothstep(rr * 0.4, rr, length(dv))) * (1.0 - smoothstep(60.0, 160.0, q.z - (q.w > 0.5 ? 93.0 : 17.0)));
             press = max(press, hit);
-            lean += normalize(dv + 0.01) * hit * 0.8;
+            // (pressed down more than out: a fan of blades round every car read as a starburst)
+            lean += normalize(dv + 0.01) * hit * 0.3;
           }
           // the shape: a curve that bows over more toward the tip, a V folded along the midrib
           vec2 bendXY = lean * t * t * ht + face * pow(t, 3.0) * ht * 0.18 * (0.5 + rnd);
-          float bendZ = t * ht * (1.0 - 0.25 * min(length(lean), 1.6)) * (1.0 - press * 0.45);
+          float bendZ = t * ht * (1.0 - 0.25 * min(length(lean), 1.6)) * (1.0 - press * 0.72);
           float fold = position.y * 0.32;
           bladePos = vec3(P + across * position.x * wd + face * fold * wd + bendXY, bendZ + 0.6);
           // lit as the blade (each half of the fold its own way), softened toward the turf's up
