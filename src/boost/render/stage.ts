@@ -39,7 +39,7 @@ class LensEffect extends Effect {
         float r = length(d);
         vec3 c = inputColor.rgb;
         if (uSpeed > 0.01) {
-          float k = uSpeed * 0.05 * smoothstep(0.12, 0.7, r);
+          float k = uSpeed * 0.022 * smoothstep(0.25, 0.8, r);
           vec3 acc = c;
           for (int i = 1; i < 7; i++) acc += texture2D(inputBuffer, uv - d * k * float(i) / 6.0).rgb;
           c = acc / 7.0;

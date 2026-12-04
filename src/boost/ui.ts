@@ -46,13 +46,16 @@ function arenaArt(id: MapId): string {
   return `<svg viewBox="0 0 100 100" preserveAspectRatio="none">${far[m.surround]}${bowl}</svg>`;
 }
 // garage swatches: a sketch of each car's stance, each trail's colours, each explosion's look
+// garage tiles: each car side-on, its silhouette traced from the same sections its body is lofted
+// through (blender/boostcars.py), glass dark, wheels in silver
 const BODY_ART = [
-  'linear-gradient(160deg,#3d8bff 0 45%,#0d1a33 46%)',
-  'linear-gradient(172deg,#3d8bff 0 52%,#0d1a33 53%)',
-  'linear-gradient(176deg,#3d8bff 0 60%,#0d1a33 61%)',
-  'linear-gradient(168deg,#3d8bff 0 55%,#0d1a33 56%)',
-  'linear-gradient(165deg,#3d8bff 0 50%,#0d1a33 51%)',
-  'linear-gradient(180deg,#0d1a33 0 18%,#3d8bff 19% 62%,#0d1a33 63%)',
+`<svg viewBox="0 0 160 60"><path d="M17.7 24.7 L18.0 24.2 L18.2 23.6 L18.5 22.7 L18.9 21.9 L19.4 21.1 L20.0 20.5 L20.8 20.1 L21.6 19.8 L22.6 19.6 L23.6 19.4 L24.7 19.0 L25.9 18.3 L27.1 17.3 L28.3 16.0 L29.6 14.6 L31.0 13.1 L32.5 11.8 L34.2 10.7 L36.0 9.8 L37.9 9.1 L40.0 8.5 L42.1 8.0 L44.4 7.5 L46.7 7.2 L49.1 6.8 L51.7 6.6 L54.4 6.4 L57.1 6.3 L59.7 6.3 L62.3 6.3 L64.7 6.2 L67.0 6.1 L69.3 6.0 L71.6 6.1 L74.1 6.6 L76.9 7.7 L80.1 9.6 L83.6 12.3 L87.3 15.4 L91.0 18.5 L94.5 21.2 L97.7 23.0 L100.5 23.9 L103.0 24.2 L105.4 24.1 L107.6 23.8 L109.9 23.5 L112.3 23.5 L114.8 23.6 L117.3 23.9 L119.8 24.1 L122.3 24.4 L124.7 24.8 L126.8 25.2 L128.9 25.6 L130.8 26.2 L132.6 26.8 L134.3 27.4 L135.8 28.0 L137.3 28.6 L138.6 29.1 L139.8 29.7 L140.8 30.3 L141.8 30.9 L142.7 31.4 L143.5 32.0 L144.3 32.5 L145.0 33.1 L145.6 33.7 L146.1 34.2 L146.5 34.7 L146.8 35.0 L146.8 45.2 L145.6 46.6 L143.5 48.2 L140.8 49.0 L137.3 49.5 L132.6 49.8 L126.8 49.9 L119.8 49.9 L112.3 49.9 L105.4 49.9 L97.7 49.9 L87.3 49.9 L76.9 49.9 L69.3 49.9 L62.3 49.9 L54.4 49.9 L46.7 49.9 L40.0 49.9 L34.2 49.9 L29.6 50.0 L25.9 49.9 L22.6 49.6 L20.0 48.8 L18.5 46.7 L17.7 44.8Z" fill="currentColor"/><path d="M27.9 17.9 L28.9 17.0 L30.3 15.7 L32.0 14.2 L34.2 13.0 L36.8 11.9 L39.9 11.0 L43.2 10.2 L46.7 9.6 L50.4 9.1 L54.4 8.8 L58.4 8.7 L62.3 8.7 L65.9 8.6 L69.4 8.5 L73.0 8.8 L76.9 10.0 L81.7 12.6 L87.2 16.4 L92.2 20.1 L95.6 22.6 L76.9 21.2 L62.3 20.9 L46.7 20.5 L34.2 20.0Z" fill="#0a0e18" opacity="0.9"/><circle cx="122.0" cy="44.8" r="12.4" fill="#0b0d12" stroke="#c8cfdb" stroke-width="2.2"/><circle cx="122.0" cy="44.8" r="5.6" fill="#c8cfdb"/><circle cx="33.4" cy="42.2" r="14.9" fill="#0b0d12" stroke="#c8cfdb" stroke-width="2.2"/><circle cx="33.4" cy="42.2" r="6.7" fill="#c8cfdb"/></svg>`,
+`<svg viewBox="0 0 160 60"><path d="M10.9 28.6 L11.1 28.2 L11.3 27.8 L11.5 27.2 L11.9 26.6 L12.5 26.1 L13.2 25.6 L14.1 25.2 L15.1 24.9 L16.3 24.7 L17.6 24.4 L19.1 24.0 L20.7 23.5 L22.5 22.8 L24.5 21.9 L26.6 21.0 L28.8 20.0 L31.0 19.1 L33.2 18.3 L35.2 17.5 L37.1 16.7 L39.0 16.0 L41.0 15.3 L43.2 14.8 L45.6 14.3 L48.4 13.9 L51.4 13.5 L54.5 13.2 L57.8 13.1 L61.1 13.3 L64.4 14.0 L67.8 15.4 L71.3 17.5 L74.9 20.0 L78.5 22.4 L82.0 24.6 L85.2 26.0 L88.2 26.7 L91.1 26.8 L93.8 26.7 L96.5 26.3 L99.1 26.1 L101.9 26.0 L104.7 26.2 L107.5 26.4 L110.3 26.7 L113.1 27.0 L115.9 27.4 L118.5 27.7 L121.1 28.1 L123.7 28.5 L126.3 28.9 L128.7 29.4 L131.0 29.8 L133.1 30.3 L135.0 30.8 L136.8 31.2 L138.4 31.7 L139.9 32.3 L141.2 32.8 L142.5 33.3 L143.5 33.8 L144.5 34.4 L145.3 34.9 L146.0 35.5 L146.5 35.9 L146.9 36.2 L146.9 46.9 L145.3 48.6 L142.5 50.3 L138.4 50.8 L133.1 50.8 L126.3 50.8 L118.5 50.8 L110.3 50.8 L101.9 50.8 L93.8 50.8 L85.2 50.8 L74.9 50.8 L64.4 50.8 L54.5 50.8 L45.6 50.8 L39.0 50.8 L33.2 50.8 L26.6 50.8 L20.7 50.8 L16.3 50.6 L13.2 49.9 L11.5 47.9 L10.9 46.1Z" fill="currentColor"/><path d="M22.7 23.0 L24.6 22.5 L27.2 21.9 L30.2 21.1 L33.2 20.2 L36.0 19.2 L38.9 18.1 L42.0 17.1 L45.6 16.4 L49.9 15.8 L54.6 15.4 L59.6 15.3 L64.4 16.0 L69.5 18.0 L74.9 20.8 L79.8 23.6 L83.1 25.6 L64.4 25.8 L45.6 25.2 L33.2 24.3Z" fill="#0a0e18" opacity="0.9"/><circle cx="120.9" cy="45.3" r="11.9" fill="#0b0d12" stroke="#c8cfdb" stroke-width="2.2"/><circle cx="120.9" cy="45.3" r="5.4" fill="#c8cfdb"/><circle cx="32.3" cy="44.0" r="13.2" fill="#0b0d12" stroke="#c8cfdb" stroke-width="2.2"/><circle cx="32.3" cy="44.0" r="5.9" fill="#c8cfdb"/></svg>`,
+`<svg viewBox="0 0 160 60"><path d="M7.1 29.4 L7.3 28.9 L7.5 28.3 L7.8 27.5 L8.2 26.6 L8.7 25.8 L9.4 25.2 L10.3 24.6 L11.3 24.0 L12.4 23.5 L13.6 23.0 L15.0 22.5 L16.5 22.2 L18.2 21.9 L20.1 21.7 L22.1 21.5 L24.2 21.4 L26.2 21.3 L27.9 21.3 L29.5 21.5 L30.8 21.8 L32.0 22.1 L33.3 22.5 L34.7 22.7 L36.3 22.7 L38.1 22.4 L40.0 21.9 L42.1 21.2 L44.2 20.6 L46.5 20.0 L48.8 19.6 L51.1 19.3 L53.5 18.9 L56.0 18.6 L58.6 18.5 L61.4 18.7 L64.4 19.4 L67.7 20.9 L71.4 23.0 L75.2 25.4 L79.1 27.9 L82.8 30.0 L86.2 31.6 L89.3 32.4 L92.2 32.7 L95.0 32.7 L97.6 32.5 L100.2 32.4 L102.9 32.4 L105.6 32.5 L108.2 32.6 L110.8 32.7 L113.4 32.8 L116.0 33.0 L118.5 33.3 L121.1 33.7 L123.6 34.2 L126.2 34.8 L128.7 35.4 L131.0 36.1 L133.1 36.7 L135.0 37.2 L136.8 37.8 L138.4 38.4 L139.8 39.0 L141.2 39.5 L142.5 40.1 L143.7 40.7 L144.8 41.4 L145.8 42.0 L146.6 42.6 L147.3 43.1 L147.9 43.5 L147.9 49.5 L145.8 50.7 L142.5 52.0 L138.4 52.4 L133.1 52.5 L126.2 52.5 L118.5 52.5 L110.8 52.5 L102.9 52.5 L95.0 52.5 L86.2 52.5 L75.2 52.5 L64.4 52.5 L56.0 52.5 L48.8 52.5 L42.1 52.5 L36.3 52.5 L32.0 52.5 L27.9 52.5 L22.1 52.5 L16.5 52.5 L12.4 52.0 L9.4 51.2 L7.8 49.4 L7.1 47.8Z" fill="currentColor"/><path d="M30.0 20.9 L31.0 21.7 L32.4 22.9 L34.1 23.9 L36.3 24.5 L38.9 24.2 L41.9 23.3 L45.3 22.3 L48.8 21.7 L52.4 21.2 L56.1 20.8 L60.1 20.8 L64.4 21.5 L69.5 23.4 L75.2 26.3 L80.5 29.2 L84.2 31.1 L64.4 29.9 L48.8 29.0 L36.3 27.7Z" fill="#0a0e18" opacity="0.9"/><circle cx="120.6" cy="46.2" r="12.4" fill="#0b0d12" stroke="#c8cfdb" stroke-width="2.2"/><circle cx="120.6" cy="46.2" r="5.6" fill="#c8cfdb"/><circle cx="31.7" cy="42.4" r="16.2" fill="#0b0d12" stroke="#c8cfdb" stroke-width="2.2"/><circle cx="31.7" cy="42.4" r="7.3" fill="#c8cfdb"/></svg>`,
+`<svg viewBox="0 0 160 60"><path d="M9.4 29.9 L9.6 29.5 L9.8 28.9 L10.1 28.3 L10.5 27.6 L11.1 27.0 L11.9 26.4 L13.0 25.9 L14.3 25.4 L15.9 25.0 L17.5 24.5 L19.1 24.2 L20.7 23.9 L22.2 23.7 L23.7 23.7 L25.2 23.7 L26.7 23.7 L28.3 23.6 L30.0 23.5 L31.8 23.2 L33.5 22.8 L35.4 22.4 L37.3 21.9 L39.3 21.4 L41.5 20.9 L43.8 20.3 L46.2 19.7 L48.8 19.0 L51.4 18.4 L54.2 17.9 L57.1 17.6 L60.1 17.4 L63.2 17.3 L66.4 17.3 L69.7 17.5 L73.2 17.9 L76.9 18.6 L80.9 19.8 L85.2 21.4 L89.7 23.3 L94.1 25.1 L98.2 26.7 L101.9 27.7 L104.9 28.1 L107.6 28.0 L109.9 27.6 L112.1 27.2 L114.3 26.9 L116.4 26.9 L118.7 27.2 L120.8 27.8 L122.9 28.5 L125.0 29.2 L127.0 30.0 L128.9 30.7 L130.8 31.4 L132.6 32.1 L134.4 32.8 L136.1 33.6 L137.8 34.3 L139.3 35.0 L140.9 35.6 L142.4 36.3 L143.8 37.0 L145.2 37.6 L146.5 38.2 L147.7 38.8 L148.8 39.4 L149.8 40.0 L150.8 40.5 L151.6 41.1 L152.3 41.5 L152.9 41.8 L152.9 48.6 L150.8 49.8 L147.7 51.2 L143.8 51.8 L139.3 52.0 L134.4 52.1 L128.9 52.0 L122.9 52.0 L116.4 52.0 L109.9 52.0 L101.9 52.0 L89.7 52.0 L76.9 52.0 L66.4 52.0 L57.1 52.0 L48.8 52.0 L41.5 52.0 L35.4 52.0 L30.0 52.0 L25.2 52.1 L20.7 52.0 L15.9 51.6 L11.9 50.8 L10.1 48.8 L9.4 46.9Z" fill="currentColor"/><path d="M32.1 23.0 L33.6 23.1 L35.8 23.1 L38.5 23.0 L41.5 22.8 L44.8 22.1 L48.6 21.1 L52.8 20.2 L57.1 19.6 L61.7 19.4 L66.5 19.5 L71.6 19.9 L76.9 20.6 L82.9 22.1 L89.6 24.0 L95.6 26.0 L99.8 27.3 L76.9 29.3 L57.1 29.0 L41.5 28.0Z" fill="#0a0e18" opacity="0.9"/><circle cx="122.2" cy="45.1" r="13.2" fill="#0b0d12" stroke="#c8cfdb" stroke-width="2.2"/><circle cx="122.2" cy="45.1" r="5.9" fill="#c8cfdb"/><circle cx="31.3" cy="43.8" r="14.5" fill="#0b0d12" stroke="#c8cfdb" stroke-width="2.2"/><circle cx="31.3" cy="43.8" r="6.5" fill="#c8cfdb"/></svg>`,
+`<svg viewBox="0 0 160 60"><path d="M13.2 26.9 L13.4 26.5 L13.6 25.9 L14.0 25.3 L14.4 24.6 L14.9 24.0 L15.7 23.5 L16.5 23.1 L17.4 22.9 L18.5 22.7 L19.7 22.5 L21.1 22.2 L22.7 21.8 L24.6 21.1 L26.6 20.4 L28.8 19.5 L31.1 18.6 L33.6 17.6 L36.3 16.5 L39.1 15.4 L42.1 14.0 L45.3 12.5 L48.5 11.2 L51.8 10.0 L55.0 9.0 L58.2 8.3 L61.3 7.5 L64.4 6.9 L67.6 6.7 L71.1 6.9 L74.8 7.8 L79.0 9.8 L83.7 12.7 L88.7 16.2 L93.5 19.7 L98.0 22.7 L101.9 24.7 L105.0 25.7 L107.6 26.0 L109.9 25.8 L112.0 25.4 L114.2 25.1 L116.4 25.2 L118.9 25.6 L121.5 26.1 L124.0 26.7 L126.5 27.3 L128.8 28.0 L131.0 28.6 L133.0 29.1 L134.9 29.7 L136.7 30.3 L138.4 30.8 L140.0 31.4 L141.4 32.0 L142.8 32.6 L144.0 33.1 L145.2 33.7 L146.2 34.3 L147.2 34.8 L148.1 35.4 L148.9 36.0 L149.6 36.7 L150.3 37.3 L150.8 37.9 L151.3 38.4 L151.6 38.8 L151.6 44.8 L150.3 46.2 L148.1 47.8 L145.2 48.8 L141.4 49.5 L136.7 49.8 L131.0 49.9 L124.0 49.9 L116.4 49.9 L109.9 49.9 L101.9 49.9 L88.7 49.9 L74.8 49.9 L64.4 49.9 L55.0 49.9 L45.3 49.9 L36.3 49.9 L28.8 50.0 L22.7 49.9 L18.5 49.6 L15.7 48.8 L14.0 46.9 L13.2 45.2Z" fill="currentColor"/><path d="M24.8 21.3 L26.7 20.9 L29.4 20.4 L32.6 19.6 L36.3 18.5 L40.4 16.9 L45.1 14.8 L50.1 12.8 L55.0 11.3 L59.8 10.2 L64.5 9.3 L69.5 9.1 L74.8 10.0 L81.3 12.8 L88.5 17.1 L95.2 21.4 L99.8 24.3 L74.8 24.4 L55.0 23.9 L36.3 23.5Z" fill="#0a0e18" opacity="0.9"/><circle cx="122.0" cy="44.8" r="12.4" fill="#0b0d12" stroke="#c8cfdb" stroke-width="2.2"/><circle cx="122.0" cy="44.8" r="5.6" fill="#c8cfdb"/><circle cx="33.2" cy="42.6" r="14.5" fill="#0b0d12" stroke="#c8cfdb" stroke-width="2.2"/><circle cx="33.2" cy="42.6" r="6.5" fill="#c8cfdb"/></svg>`,
+`<svg viewBox="0 0 160 60"><path d="M14.0 23.0 L13.8 22.7 L13.1 22.3 L12.5 21.8 L12.5 21.3 L13.4 20.8 L15.9 20.5 L20.5 20.5 L27.2 20.8 L34.9 21.1 L42.6 21.3 L49.3 21.0 L54.0 20.0 L56.2 18.0 L56.6 15.1 L56.1 11.7 L55.3 8.3 L55.2 5.4 L56.6 3.4 L59.6 2.2 L63.7 1.4 L68.5 1.1 L73.5 1.3 L78.1 1.9 L82.1 3.1 L85.3 5.1 L88.1 8.1 L90.6 11.6 L92.9 15.2 L95.3 18.3 L97.7 20.5 L100.1 21.7 L102.4 22.2 L104.7 22.3 L107.0 22.1 L109.5 22.0 L112.3 22.2 L115.5 22.6 L119.2 23.0 L123.1 23.4 L126.8 23.9 L130.3 24.3 L133.1 24.7 L135.3 25.1 L136.9 25.4 L138.3 25.7 L139.4 26.0 L140.4 26.4 L141.4 26.9 L142.5 27.5 L143.4 28.2 L144.2 28.9 L145.0 29.6 L145.6 30.3 L146.0 30.7 L146.0 44.4 L144.2 45.6 L141.4 46.9 L138.3 47.5 L133.1 47.8 L123.1 47.8 L112.3 47.8 L104.7 47.8 L97.7 47.8 L90.6 47.8 L82.1 47.8 L68.5 47.8 L56.6 47.8 L56.1 47.8 L54.0 47.8 L34.9 47.6 L15.9 47.1 L12.5 45.7 L14.0 44.4Z" fill="currentColor"/><path d="M56.1 19.6 L55.6 16.7 L54.7 12.5 L54.7 8.2 L56.6 5.3 L61.5 3.9 L68.5 3.3 L76.0 3.6 L82.1 4.9 L86.6 8.0 L90.4 12.5 L93.5 17.0 L95.6 20.0 L82.1 19.1 L56.6 18.9Z" fill="#0a0e18" opacity="0.9"/><circle cx="122.0" cy="44.2" r="14.5" fill="#0b0d12" stroke="#c8cfdb" stroke-width="2.2"/><circle cx="122.0" cy="44.2" r="6.5" fill="#c8cfdb"/><circle cx="33.4" cy="44.2" r="14.5" fill="#0b0d12" stroke="#c8cfdb" stroke-width="2.2"/><circle cx="33.4" cy="44.2" r="6.5" fill="#c8cfdb"/></svg>`
+,
 ];
 const TRAIL_ART = [
   'linear-gradient(90deg,transparent,#3d8bff 40%,#bfe0ff)',
@@ -244,7 +247,7 @@ export class UI {
       <div class="field"><label>Car name <small>shown over your car in online matches</small></label><input type="text" class="i-name" id="i-name" maxlength="16" value="${esc(p.name)}" spellcheck="false" /></div>
       <div class="tabs" id="g-tabs"><button data-tab="car" class="on">Car</button><button data-tab="paint">Paint</button><button data-tab="trail">Boost</button><button data-tab="boom">Goal explosion</button></div>
       <div class="pane" data-pane="car">
-        <div class="items" id="seg-body">${BODIES.map((b, k) => `<button data-v="${k}" class="item ${p.body === k ? 'on' : ''}"><span class="sw" style="background:${BODY_ART[k]}"></span><b>${b.name}</b><small>${b.blurb}</small></button>`).join('')}</div>
+        <div class="items" id="seg-body">${BODIES.map((b, k) => `<button data-v="${k}" class="item ${p.body === k ? 'on' : ''}"><span class="sw car">${BODY_ART[k]}</span><b>${b.name}</b><small>${b.blurb}</small></button>`).join('')}</div>
       </div>
       <div class="pane" data-pane="paint" hidden>
         <div class="field"><label>Accent paint</label><div class="swatches" id="sw">${PAINTS.map((c) => `<button data-c="${c}" style="background:${hex(c)}" class="${c === p.accent ? 'on' : ''}"></button>`).join('')}</div></div>
@@ -746,8 +749,20 @@ export class UI {
 
   // ------------------------------------------------------------ hud
   score(s: [number, number], clock: number, overtime: boolean): void {
-    this.$('#h-sb').textContent = String(s[0]);
-    this.$('#h-so').textContent = String(s[1]);
+    for (const [id, v] of [['#h-sb', s[0]], ['#h-so', s[1]]] as const) {
+      const el = this.$(id);
+      if (el.textContent !== String(v)) {
+        const was = el.textContent;
+        el.textContent = String(v);
+        // a goal: the number pops in
+        if (was !== '' && Number(was) < v) {
+          const tile = el.parentElement!;
+          tile.classList.remove('bump');
+          void tile.offsetWidth;
+          tile.classList.add('bump');
+        }
+      }
+    }
     const c = this.$('#h-clk');
     const t = Math.max(0, overtime ? Math.floor(clock) : Math.ceil(clock));
     c.firstElementChild!.textContent = `${overtime ? '+' : ''}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
@@ -776,26 +791,30 @@ export class UI {
       const y1 = 100 + Math.sin(a1) * r;
       return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${sweep * f > Math.PI ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
     };
-    const col = team === 0 ? '#3d8bff' : '#ff8a30';
-    const hot = b >= 100 ? '#ffd34a' : col;
-    // 30 segments round a 270° sweep, lit up to the boost; a soft glow under the lit ones
-    const N = 30;
-    let segs = '';
-    for (let k = 0; k < N; k++) {
-      const f0 = k / N + 0.006;
-      const f1 = (k + 1) / N - 0.006;
-      const ra = a0 + sweep * f0;
-      const rb = a0 + sweep * f1;
-      const p = (r: number, a: number) => `${(100 + Math.cos(a) * r).toFixed(1)} ${(100 + Math.sin(a) * r).toFixed(1)}`;
-      const lit = (k + 0.5) / N <= b / 100;
-      segs += `<path d="M${p(90, ra)} A90 90 0 0 1 ${p(90, rb)} L${p(76, rb)} A76 76 0 0 0 ${p(76, ra)}Z" fill="${lit ? hot : 'rgba(255,255,255,0.09)'}"/>`;
+    // a 300° arc open at the bottom: a dark disc, a faint track with a tick every tenth, the fill
+    // in the team's colour (volt when full) with a glow under it and a bright cap at its head
+    const col = team === 0 ? '#3b82ff' : '#ff7b22';
+    const hot = b >= 100 ? '#d4ff3a' : col;
+    const A0 = Math.PI * (0.5 + 1 / 6);
+    const SW = Math.PI * (5 / 3);
+    const pt = (r: number, a: number) => `${(100 + Math.cos(a) * r).toFixed(1)} ${(100 + Math.sin(a) * r).toFixed(1)}`;
+    const path = (r: number, f: number) => `M${pt(r, A0)} A${r} ${r} 0 ${SW * f > Math.PI ? 1 : 0} 1 ${pt(r, A0 + SW * f)}`;
+    let ticks = '';
+    for (let k = 0; k <= 10; k++) {
+      const a = A0 + (SW * k) / 10;
+      ticks += `<path d="M${pt(95, a)} L${pt(k % 5 ? 99 : 102, a)}" stroke="${(k / 10) <= b / 100 ? hot : 'rgba(255,255,255,0.28)'}" stroke-width="${k % 5 ? 1.6 : 2.4}" stroke-linecap="round"/>`;
     }
+    const f = Math.max(0.0001, Math.min(1, b / 100));
     this.$('#h-bsvg').innerHTML = `
-      <defs><filter id="bg"><feGaussianBlur stdDeviation="5"/></filter>
-      <radialGradient id="bd" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="rgba(30,38,62,0.92)"/><stop offset="1" stop-color="rgba(6,9,18,0.9)"/></radialGradient></defs>
-      <circle cx="100" cy="100" r="70" fill="url(#bd)" stroke="rgba(255,255,255,0.1)" stroke-width="1.5"/>
-      ${b > 0 ? `<path d="${arc(83, b / 100)}" stroke="${hot}" stroke-width="14" fill="none" filter="url(#bg)" opacity="0.55"/>` : ''}
-      ${segs}`;
+      <defs><filter id="bg" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+      <radialGradient id="bd" cx="50%" cy="38%" r="62%"><stop offset="0" stop-color="rgba(26,32,50,0.94)"/><stop offset="1" stop-color="rgba(5,7,13,0.94)"/></radialGradient>
+      <linearGradient id="bf" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="${hot}" stop-opacity="0.75"/><stop offset="1" stop-color="${b >= 100 ? '#f2ffb8' : hot}"/></linearGradient></defs>
+      <circle cx="100" cy="100" r="76" fill="url(#bd)" stroke="rgba(255,255,255,0.1)" stroke-width="1.2"/>
+      <path d="${path(86, 1)}" stroke="rgba(255,255,255,0.08)" stroke-width="10" fill="none" stroke-linecap="round"/>
+      ${b > 0 ? `<path d="${path(86, f)}" stroke="${hot}" stroke-width="16" fill="none" stroke-linecap="round" filter="url(#bg)" opacity="0.5"/>
+      <path d="${path(86, f)}" stroke="url(#bf)" stroke-width="10" fill="none" stroke-linecap="round"/>
+      <circle cx="${pt(86, A0 + SW * f).split(' ')[0]}" cy="${pt(86, A0 + SW * f).split(' ')[1]}" r="3.4" fill="#fff" opacity="0.9"/>` : ''}
+      ${ticks}`;
   }
 
   count(n: number | 'GO!'): void {
