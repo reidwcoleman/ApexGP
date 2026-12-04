@@ -10,7 +10,8 @@ import { S } from './stage.ts';
  * Car cam: the heading is the bonnet while the wheels are down (on a wall or the ceiling the rig's
  * "up" becomes the surface, so the car stays upright on screen), and the direction of travel in
  * the air (the rig returns to the world's up), with no pitch. Ball cam: the heading points at the
- * ball and the view stays level, as the real one does (a ball on the roof, or a fair way up, needs
+ * ball and the rig keeps the world's up even on a wall (checked against real wall-play footage: the
+ * horizon stays level, the car climbs up the screen), and the view stays level (a ball on the roof, or a fair way up, needs
  * no tilt at all); a ball climbing out of the top of the frame tilts the view up just enough to keep
  * it in, and only once the car would drop out of the bottom does the rig swing down under the ball.
  * Stiffness lets the camera fall back a little
@@ -130,7 +131,7 @@ export class ChaseCam {
   snap(t: CamTarget): void {
     this.ballK = this.ballCam ? 1 : 0;
     this.up.set(0, 0, 1);
-    if (t.onGround) this.up.copy(t.u);
+    this.surfaceUp(t, this.up);
     const [h, p, v] = this.aim(t);
     this.heading.copy(h);
     this.pitch = p;
@@ -141,6 +142,22 @@ export class ChaseCam {
     this.prevPos.copy(t.pos);
     this.havePrev = true;
     this.compute(t, 1, true);
+  }
+
+  /**
+   * The rig's up this frame wants. Car cam rolls onto whatever the wheels are on (a wall ride shows
+   * the wall as the floor); ball cam keeps the world's up wherever the car is, as the real one does:
+   * driving up a wall toward the ball the horizon stays level and the car climbs up the screen, the
+   * camera behind it looking past it at the ball. In the air both use the world's up.
+   */
+  private surfaceUp(t: CamTarget, out: V3): V3 {
+    out.set(0, 0, 1);
+    if (!t.onGround || this.ballK >= 0.999) return out;
+    const k = this.ballK;
+    out.set(t.u.x * (1 - k), t.u.y * (1 - k), t.u.z * (1 - k) + k);
+    // (half way between upside down on the ceiling and the world's up there is no up: take the world's)
+    if (out.len2() < 0.04) return out.set(0, 0, 1);
+    return out.norm();
   }
 
   /** the heading, the rig's pitch and the view's tilt this frame wants (blended car cam / ball cam) */
@@ -172,8 +189,10 @@ export class ChaseCam {
     // ...and how far the view can go before the car falls out of the bottom (or the top): past
     // that the rig swings round the car instead
     const vMax = Math.max(a0, vHalf - Math.atan2(CAM.HEIGHT, CAM.DIST) - Math.atan2(CAR_H, Math.hypot(CAM.HEIGHT, CAM.DIST)) - 0.04);
-    const vMin = Math.min(a0, -vHalf + 0.25);
-    const pb = v > vMax ? Math.min(1, v - vMax) : v < vMin ? Math.max(-0.3, v - vMin) : 0;
+    // (a ball below: the rig swings up over the car to look down at it, the car keeping its spot on
+    // screen, rather than the view tipping down and the car sliding off the top)
+    const vMin = a0 - 0.05;
+    const pb = v > vMax ? Math.min(1, v - vMax) : v < vMin ? Math.max(-1.25, v - vMin) : 0;
     const vb = v - pb - a0;
     if (this.behind) {
       const hr = new V3();
@@ -199,7 +218,7 @@ export class ChaseCam {
     this.ballK += ((this.ballCam ? 1 : 0) - this.ballK) * Math.min(1, dt * 4.5 * CAM.TRANS);
     // the rig's up follows the surface quickly on the way onto a wall, rights itself more slowly in the air
     this.airT = t.onGround ? 0 : this.airT + dt;
-    const wantUp = t.onGround ? t.u : tD.set(0, 0, 1);
+    const wantUp = this.surfaceUp(t, tD);
     const ang = Math.acos(Math.max(-1, Math.min(1, this.up.dot(wantUp))));
     // (held a moment after leaving a surface, so wall taps and jumps don't swing it)
     const rate = t.onGround ? 13 : this.airT < 0.1 ? 0 : 4.5;
@@ -242,8 +261,14 @@ export class ChaseCam {
     // the pivot trails the car's moves along up (jumps, landings, climbs), catching up in ~0.15 s;
     // a teleport (kickoff, respawn) resets it
     if (this.havePrev && this.prevPos.dist(t.pos) < 400) {
-      const du = (this.prevPos.x - t.pos.x) * this.up.x + (this.prevPos.y - t.pos.y) * this.up.y + (this.prevPos.z - t.pos.z) * this.up.z;
-      this.lagUp = Math.max(-140, Math.min(140, (this.lagUp + du) * Math.exp(-dt * 7)));
+      // (only moves off the surface count while the wheels are down: in ball cam the rig keeps the
+      // world's up on a wall, and a climb up it is driving, not a jump; capped so a long fall
+      // doesn't drop the car to the bottom of the frame; rising only: a jump lifts the car in the frame,
+      // a fall never sinks it)
+      const n = t.onGround ? t.u : this.up;
+      const dn = (this.prevPos.x - t.pos.x) * n.x + (this.prevPos.y - t.pos.y) * n.y + (this.prevPos.z - t.pos.z) * n.z;
+      const du = dn * (n.x * this.up.x + n.y * this.up.y + n.z * this.up.z);
+      this.lagUp = Math.max(-90, Math.min(0, (this.lagUp + du) * Math.exp(-dt * 7)));
     } else this.lagUp = 0;
     this.prevPos.copy(t.pos);
     this.havePrev = true;
