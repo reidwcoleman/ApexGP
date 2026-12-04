@@ -85,14 +85,15 @@ export class Fx {
       this.pts.push(p);
       this.geos.push(g);
     }
-    this.flash = new THREE.PointLight(0xffc46b, 0, 14, 2);
+    // (one light for muzzle flashes and explosions both: every light in the scene costs every lit pixel a
+    // loop iteration, even at zero intensity)
+    this.flash = new THREE.PointLight(0xffb066, 0, 60, 1.8);
     scene.add(this.flash);
-    this.boom = new THREE.PointLight(0xff8a3a, 0, 60, 1.6);
-    scene.add(this.boom);
+    this.boom = this.flash;
   }
 
   private emit(p: Partial<P> & { x: number; y: number; z: number }) {
-    if (this.ps.length >= N * 2) this.ps.shift();
+    if (this.ps.length >= N * 2) this.ps[Math.floor(Math.random() * this.ps.length)] = this.ps.pop()!;
     this.ps.push({ vx: 0, vy: 0, vz: 0, life: 1, max: 1, size: 0.3, grow: 0, r: 1, g: 1, b: 1, a: 1, drag: 1, grav: 0, add: false, ...p } as P);
   }
 
@@ -101,6 +102,7 @@ export class Fx {
       const s = Math.random() * 0.6;
       this.emit({ x: at.x + dir.x * s, y: at.y + dir.y * s, z: at.z + dir.z * s, vx: dir.x * 4, vy: dir.y * 4, vz: dir.z * 4, life: 0.06, max: 0.06, size: 0.35 - s * 0.3, r: 1, g: 0.75, b: 0.35, a: 1, add: true });
     }
+    if (this.boomT > 0) return;
     this.flash.position.copy(at);
     this.flash.intensity = 30;
     this.flashT = 0.05;
@@ -160,8 +162,8 @@ export class Fx {
     }
     this.debris(at, [0.08, 0.08, 0.08], 26);
     this.boom.position.copy(at).setY(at.y + 2);
-    this.boom.intensity = 2600;
     this.boomT = 0.45;
+    this.flashT = 0;
   }
 
   /** rocket exhaust: a lingering grey puff (k = how thick) */
@@ -172,6 +174,7 @@ export class Fx {
   /** the flame out of a nozzle, blowing back along -dir */
   flame(at: THREE.Vector3, dir: THREE.Vector3, k = 1) {
     for (let i = 0; i < 2; i++) this.emit({ x: at.x, y: at.y, z: at.z, vx: -dir.x * 6 + (Math.random() - 0.5), vy: -dir.y * 6 + (Math.random() - 0.5), vz: -dir.z * 6 + (Math.random() - 0.5), life: 0.12, max: 0.12, size: 0.4 * k, grow: -1, r: 1, g: 0.55 + Math.random() * 0.25, b: 0.15, a: 1, add: true });
+    if (this.boomT > 0) return;
     this.flash.position.copy(at);
     this.flash.intensity = Math.max(this.flash.intensity, 12 * k);
     this.flashT = Math.max(this.flashT, 0.03);
@@ -218,8 +221,7 @@ export class Fx {
     if (this.boomT > 0) {
       this.boomT -= dt;
       this.boom.intensity = Math.max(0, this.boomT / 0.45) * 2600;
-    }
-    if (this.flashT > 0) {
+    } else if (this.flashT > 0) {
       this.flashT -= dt;
       if (this.flashT <= 0) this.flash.intensity = 0;
     }
@@ -238,7 +240,9 @@ export class Fx {
       const p = this.ps[i];
       p.life -= dt;
       if (p.life <= 0) {
-        this.ps.splice(i, 1);
+        // (swap-remove: splice in this loop went quadratic in a big fight)
+        const last = this.ps.pop()!;
+        if (i < this.ps.length) this.ps[i] = last;
         continue;
       }
       p.vy -= p.grav * dt;

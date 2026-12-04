@@ -19,6 +19,7 @@ import { Fx } from '../render/fx';
 import { Extras } from './extras';
 import { Arsenal } from './arsenal';
 import { Fishing } from './fishing';
+import { LampPools } from '../render/lampPools';
 import type { PeopleKit } from '../../people/Humans';
 import type { Lot } from '../world/map';
 
@@ -105,10 +106,10 @@ export class Game implements MissionAPI {
   private carArrow: THREE.Mesh;
   private radioOn = true;
   private signalMesh: THREE.InstancedMesh;
-  private signalInfo: { node: number; vertical: boolean; color: number }[] = [];
+  private signalInfo: { node: number; vertical: boolean; color: number; x: number; y: number; z: number }[] = [];
   private signalT = 0;
-  private lampLights: THREE.PointLight[] = [];
-  private headlights: THREE.SpotLight[] = [];
+  private lampPools: LampPools;
+  private headlight: THREE.SpotLight;
   private pickups: { mesh: THREE.Object3D; x: number; z: number; amount: number; t: number }[] = [];
   private raceState: { racers: Vehicle[]; pts: { x: number; z: number }[]; k: number[]; finished: number[] } | null = null;
   private title: HTMLElement | null = null;
@@ -160,17 +161,11 @@ export class Game implements MissionAPI {
     scene.add(this.carArrow);
     // signal lamps
     this.signalMesh = this.buildSignals();
-    // street lamp pools (the nearest few lamps get a real light at night)
-    for (let i = 0; i < 6; i++) {
-      const l = new THREE.PointLight(0xffc98a, 0, 26, 1.6);
-      scene.add(l);
-      this.lampLights.push(l);
-    }
-    for (let i = 0; i < 2; i++) {
-      const s = new THREE.SpotLight(0xfff1d6, 0, 60, 0.55, 0.5, 1.4);
-      scene.add(s, s.target);
-      this.headlights.push(s);
-    }
+    // street lamps: painted pools of light (lampPools.ts), not lights; one spot for your own headlights
+    this.lampPools = new LampPools(city.lamps, (x, z) => city.groundY(x, z));
+    scene.add(this.lampPools.mesh);
+    this.headlight = new THREE.SpotLight(0xfff1d6, 0, 70, 0.62, 0.5, 1.4);
+    scene.add(this.headlight, this.headlight.target);
     this.load();
     this.extras = new Extras(this);
     this.arsenal = new Arsenal(this);
@@ -709,7 +704,9 @@ export class Game implements MissionAPI {
     const lamps = city.kits.props.objects.get('signal')?.lamps ?? [];
     const sigs = city.signals;
     const n = sigs.length * lamps.length;
-    const geo = new THREE.SphereGeometry(0.11, 10, 8);
+    // (perf) a light sphere, and only the bulbs near the camera are drawn (updateSignals): all 7.5k of them at
+    // 160 triangles were a million triangles a frame
+    const geo = new THREE.SphereGeometry(0.11, 7, 5);
     const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 6, 6), toneMapped: true });
     const im = new THREE.InstancedMesh(geo, mat, Math.max(1, n));
     im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, n) * 3), 3);
@@ -736,7 +733,7 @@ export class Game implements MissionAPI {
         im.setMatrixAt(i, m4);
         // which bulb: top red, middle amber, bottom green (by height within the head)
         const row = Math.round((6.35 - ly) / 0.35);
-        this.signalInfo.push({ node, vertical, color: Math.max(0, Math.min(2, row)) });
+        this.signalInfo.push({ node, vertical, color: Math.max(0, Math.min(2, row)), x: wx, y: ly, z: wz });
         i++;
       }
     }
@@ -748,8 +745,13 @@ export class Game implements MissionAPI {
 
   private updateSignals() {
     const col = new THREE.Color();
+    const m4 = new THREE.Matrix4();
     const nodes = this.d.city.map.nodes;
-    this.signalInfo.forEach((s, i) => {
+    const cp = this.d.camera.position;
+    let i = 0;
+    for (const s of this.signalInfo) {
+      if (Math.abs(s.x - cp.x) > 260 || Math.abs(s.z - cp.z) > 260) continue;
+      this.signalMesh.setMatrixAt(i, m4.makeTranslation(s.x, s.y, s.z));
       const st = this.traffic.signal(nodes[s.node], s.vertical);
       const lit = (st === 'r' && s.color === 0) || (st === 'a' && s.color === 1) || (st === 'g' && s.color === 2);
       if (!lit) col.setRGB(0.02, 0.02, 0.02);
@@ -757,8 +759,19 @@ export class Game implements MissionAPI {
       else if (s.color === 1) col.setRGB(1, 0.5, 0.02);
       else col.setRGB(0.1, 1, 0.45);
       this.signalMesh.setColorAt(i, col);
-    });
-    if (this.signalMesh.instanceColor) this.signalMesh.instanceColor.needsUpdate = true;
+      i++;
+    }
+    this.signalMesh.count = i;
+    // (upload only the part in use)
+    const im = this.signalMesh.instanceMatrix, ic = this.signalMesh.instanceColor;
+    im.clearUpdateRanges();
+    im.addUpdateRange(0, i * 16);
+    im.needsUpdate = true;
+    if (ic) {
+      ic.clearUpdateRanges();
+      ic.addUpdateRange(0, i * 3);
+      ic.needsUpdate = true;
+    }
   }
 
   // ------------------------------------------------------------------- update
@@ -960,27 +973,17 @@ export class Game implements MissionAPI {
       this.updateSignals();
     }
     const night = this.d.sky.night;
-    if (night > 0.25) {
-      const lamps = city.lamps;
-      const near = lamps.map((l) => [l, l.distanceToSquared(this.d.camera.position)] as const).sort((a, b) => a[1] - b[1]).slice(0, this.lampLights.length);
-      this.lampLights.forEach((L, k) => {
-        if (near[k]) L.position.copy(near[k][0]);
-        L.intensity = 40 * Math.min(1, (night - 0.25) * 2);
-      });
-    } else this.lampLights.forEach((L) => (L.intensity = 0));
+    this.lampPools.update(night);
     const hv = this.inCar;
-    this.headlights.forEach((s, k) => {
-      if (!hv || night < 0.35) {
-        s.intensity = 0;
-        return;
-      }
+    const s = this.headlight;
+    if (!hv || night < 0.35) s.intensity = 0;
+    else {
       const fx = Math.sin(hv.yaw), fz = Math.cos(hv.yaw);
-      const side = (k ? 1 : -1) * 0.6;
-      s.position.set(hv.pos.x + fx * hv.halfL - fz * side, 0.75, hv.pos.z + fz * hv.halfL + fx * side);
-      s.target.position.set(hv.pos.x + fx * 30, 0, hv.pos.z + fz * 30);
+      s.position.set(hv.pos.x + fx * hv.halfL, hv.pos.y + 0.75, hv.pos.z + fz * hv.halfL);
+      s.target.position.set(hv.pos.x + fx * 30, hv.pos.y, hv.pos.z + fz * 30);
       s.target.updateMatrixWorld();
-      s.intensity = 160;
-    });
+      s.intensity = 280;
+    }
     // ---------------- HUD
     const fast = this.inCar ? this.inCar.speed : this.extras.ride ? Math.abs(this.extras.ride.speed) : 0;
     this.d.pipe.speedBlur = this.story.cut ? 0 : THREE.MathUtils.clamp((fast - 24) / 30, 0, 1) * (this.inCar?.airborne ? 0.5 : 1);

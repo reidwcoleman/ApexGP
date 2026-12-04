@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { chromebook, chromebookPixelRatio } from '../../core/chromebook';
-import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, SMAAPreset, VignetteEffect, HueSaturationEffect, Effect, EffectAttribute, NoiseEffect, BlendFunction, ChromaticAberrationEffect } from 'postprocessing';
+import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, SMAAPreset, VignetteEffect, HueSaturationEffect, Effect, EffectAttribute, NoiseEffect, BlendFunction } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 
 /** a radial blur from the screen centre that grows with speed (the world streaking past) */
@@ -19,25 +19,6 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   outputColor = vec4(acc / 8.0, inputColor.a);
 }`,
       { attributes: EffectAttribute.CONVOLUTION, uniforms: new Map([['strength', new THREE.Uniform(0)]]) },
-    );
-  }
-}
-
-/** keeps the HDR image finite and positive before bloom and tone mapping (a NaN, an inf or a negative from a
- *  specular highlight in half float poisons AgX's log curve: white blocks and green speckle) */
-class SanitizeEffect extends Effect {
-  constructor() {
-    super(
-      'Sanitize',
-      /* glsl */ `
-void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-  vec3 c = inputColor.rgb;
-  // (x != x is optimised away by some compilers: isnan / isinf, and a comparison a NaN always fails)
-  if (any(isnan(c)) || any(isinf(c)) || !(c.r < 1e5 && c.g < 1e5 && c.b < 1e5)) c = vec3(0.0);
-  outputColor = vec4(clamp(c, 0.0, 400.0), 1.0);
-}`,
-      // (SRC: replace, never blend by alpha; glass and particles leave alpha < 1 and that let the raw HDR through)
-      { blendFunction: BlendFunction.SRC },
     );
   }
 }
@@ -80,8 +61,10 @@ export class Pipeline {
   ao: N8AOPostPass | null = null;
   private speedFx = new SpeedBlurEffect();
   /** 0..1: how hard the speed blur pulls */
+  private speedPass: EffectPass;
   set speedBlur(v: number) {
     (this.speedFx.uniforms.get('strength') as THREE.Uniform).value = v * 0.09;
+    this.speedPass.enabled = v > 0.01;
   }
   private scale = 1;
 
@@ -123,15 +106,17 @@ export class Pipeline {
     this.grade = new GradeEffect(0.32);
     this.sat = new HueSaturationEffect({ saturation: 0.04 });
     const vignette = new VignetteEffect({ offset: 0.3, darkness: 0.46 });
-    // a camera's own imperfections, kept faint: grain in the image, colour fringing toward the corners
+    // a camera's own grain, kept faint. (Chromatic fringing and an HDR sanitise pass were tried 2026-12-04 and cut:
+    // a whole-screen pass each, for 60 fps)
     const grain = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: false });
     grain.blendMode.opacity.value = chromebook() ? 0 : 0.11;
-    const fringe = new ChromaticAberrationEffect({ offset: new THREE.Vector2(0.00045, 0.0003), radialModulation: true, modulationOffset: 0.35 });
     const smaa = new SMAAEffect({ preset: SMAAPreset.HIGH });
-    if (!Q.has('nosan')) this.composer.addPass(new EffectPass(camera, new SanitizeEffect()));
-    this.composer.addPass(new EffectPass(camera, this.bloom, this.tone));
-    this.composer.addPass(new EffectPass(camera, this.grade, this.sat, vignette, ...(Q.has('nograin') ? [] : [grain]), this.speedFx));
-    if (!chromebook() && !Q.has('nofringe')) this.composer.addPass(new EffectPass(camera, fringe));
+    // (perf) bloom, tone and the whole grade in one pass; the speed blur samples the image again, so it has its
+    // own pass, switched off while it isn't blurring anything
+    this.composer.addPass(new EffectPass(camera, this.bloom, this.tone, this.grade, this.sat, vignette, ...(Q.has('nograin') ? [] : [grain])));
+    this.speedPass = new EffectPass(camera, this.speedFx);
+    this.speedPass.enabled = false;
+    this.composer.addPass(this.speedPass);
     // (Chromebook mode: no SMAA pass, a whole full-screen pass saved)
     if (!chromebook()) this.composer.addPass(new EffectPass(camera, smaa));
     this.resize();
@@ -145,24 +130,29 @@ export class Pipeline {
 
   private lowT = 0;
   private highT = 0;
-  /** resolution follows the frame rate (0.6 .. 1 of native, capped at 1x device pixels) */
+  /** resolution follows the frame rate, aiming at 60: down a step after a second under 56, back up after
+   *  four seconds at 60 (0.55 .. 1 of the base, which is 1x device pixels at most) */
   adapt(fps: number) {
-    if (fps < 48) {
+    if (fps < 56) {
       this.lowT++;
       this.highT = 0;
-    } else if (fps > 58) {
+    } else if (fps > 59) {
       this.highT++;
       this.lowT = 0;
     } else {
-      this.lowT = this.highT = 0;
-    }
-    const floor = chromebook() ? 0.45 : 0.6;
-    if (this.lowT >= 3 && this.scale > floor) {
-      this.lowT = 0;
-      this.setScale(Math.max(floor, this.scale - 0.1));
-    } else if (this.highT >= 8 && this.scale < 1) {
+      this.lowT = Math.max(0, this.lowT - 1);
       this.highT = 0;
-      this.setScale(Math.min(1, this.scale + 0.1));
+    }
+    const floor = chromebook() ? 0.45 : 0.55;
+    if (this.lowT >= 2 && (this.scale > floor || this.ao?.enabled)) {
+      this.lowT = 0;
+      // the ambient occlusion goes first once the resolution is down a little; a big miss steps down further
+      if (this.ao?.enabled && this.scale <= 0.86) this.ao.enabled = false;
+      else this.setScale(Math.max(floor, this.scale - (fps < 40 ? 0.15 : 0.08)));
+    } else if (this.highT >= 8) {
+      this.highT = 0;
+      if (this.ao && !this.ao.enabled && this.scale >= 0.94) this.ao.enabled = true;
+      else if (this.scale < 1) this.setScale(Math.min(1, this.scale + 0.05));
     }
   }
 
@@ -173,7 +163,8 @@ export class Pipeline {
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    this.renderer.setPixelRatio((chromebook() ? chromebookPixelRatio(0.65) : Math.min(window.devicePixelRatio, 1.25)) * this.scale);
+    // (perf) at most one render pixel per screen point: a Retina screen's 2x (or the old 1.25x) cost 1.6-4x the pixels
+    this.renderer.setPixelRatio((chromebook() ? chromebookPixelRatio(0.65) : Math.min(window.devicePixelRatio, 1)) * this.scale);
     this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();

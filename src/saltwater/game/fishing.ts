@@ -137,6 +137,15 @@ export class Fishing {
     }
   }
 
+  /** stand-ins of everything fishing draws, for compiling their shaders up front */
+  warmables(): THREE.Object3D[] {
+    const rod = this.rod.clone();
+    rod.visible = true;
+    const bob = this.bob.clone();
+    bob.visible = true;
+    return [rod, bob, fishMesh(KINDS[3], 8), fishMesh(KINDS[9], 2)];
+  }
+
   get busy() {
     return this.state !== 'idle';
   }

@@ -224,9 +224,29 @@ export class Arsenal {
       });
       for (const c of gl.scene.children) t.set(c.name, c);
       this.template = t;
+      this.warm();
     } catch (e) {
       console.warn('Saltwater: guns.glb did not load, using the modelled guns', e);
     }
+  }
+
+  /** compile every gun's, projectile's and flyer's shader now, off to the side, so the first time one is drawn
+   *  doesn't stall a frame (a new program is ~50-200 ms on the M1) */
+  private warm() {
+    const g = this.g;
+    const grp = new THREE.Group();
+    for (const m of ['pistol', 'smg', 'carbine', 'shotgun', 'rifle', 'minigun', 'rpg', 'grenade', 'skyward'] as Model[]) {
+      const o = this.model(m);
+      if (o) grp.add(o.clone());
+    }
+    grp.add(rocketMesh(), nadeMesh(), boltMesh(), planeMesh(new THREE.Color(0xff5d8f)).group, skyrocketMesh(new THREE.Color(0x7cc6ff)).group, new THREE.Mesh(BOX_GEO, BOX_MAT));
+    grp.add(...g.fishing.warmables());
+    grp.position.set(g.d.camera.position.x, -400, g.d.camera.position.z); // (out of sight under the ground while it compiles)
+    g.d.scene.add(grp);
+    void g.d.pipe.renderer
+      .compileAsync(grp, g.d.camera, g.d.scene)
+      .catch(() => undefined)
+      .finally(() => grp.removeFromParent());
   }
 
   private model(m: Model): THREE.Group | null {
