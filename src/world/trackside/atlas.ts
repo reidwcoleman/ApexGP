@@ -5,6 +5,7 @@ import { CREATIVES, drawCreative } from '../adCreative.ts';
 import { EVENT } from '../event.ts';
 import { TEAMS } from '../../race/Teams.ts';
 import { Rng } from './noise.ts';
+import { drawPhoto, multiplyPhoto, trackPhoto } from './photos.ts';
 
 /**
  * Canvas atlases for everything printed trackside.
@@ -173,10 +174,20 @@ export class PrintAtlas {
       drawConcrete(ctx, x2, y2, W, H, '#d9d7d0', 2);
       // painted red/white blocks (1 m), then weathered like the rest
       const [x3, y3] = this.origin('wall_stripes');
-      drawConcrete(ctx, x3, y3, W, H, '#dcdad3', 3);
-      ctx.fillStyle = 'rgba(190,24,30,0.93)';
-      for (let k = 0; k < 4; k += 2) ctx.fillRect(x3 + k * 128, y3, 128, H);
-      drawConcrete(ctx, x3, y3, W, H, 'rgba(0,0,0,0)', 4);
+      const wallPhoto = trackPhoto('concrete');
+      if (wallPhoto) {
+        // paint first, then the one photographed weathering over both colours
+        ctx.fillStyle = '#dcdad3';
+        ctx.fillRect(x3, y3, W, H);
+        ctx.fillStyle = 'rgba(190,24,30,0.93)';
+        for (let k = 0; k < 4; k += 2) ctx.fillRect(x3 + k * 128, y3, 128, H);
+        drawConcrete(ctx, x3, y3, W, H, 'rgba(0,0,0,0.0)', 3.5);
+      } else {
+        drawConcrete(ctx, x3, y3, W, H, '#dcdad3', 3);
+        ctx.fillStyle = 'rgba(190,24,30,0.93)';
+        for (let k = 0; k < 4; k += 2) ctx.fillRect(x3 + k * 128, y3, 128, H);
+        drawConcrete(ctx, x3, y3, W, H, 'rgba(0,0,0,0)', 4);
+      }
       // the Wall of Champions: white paint, black hand-painted lettering
       const [x4, y4] = this.origin('wall_champions');
       drawConcrete(ctx, x4, y4, W, H, '#e6e4de', 5);
@@ -470,9 +481,13 @@ function drawBelt(ctx: CanvasRenderingContext2D, x: number, y: number, W: number
     ctx.fillStyle = cols[k % cols.length];
     ctx.fillRect(x, y + (k * H) / strips, W, H / strips + 1);
   }
-  // rubber texture: subtle horizontal streaks
   const rng = new Rng(x * 7 + y);
-  for (let k = 0; k < 120; k++) {
+  const wear = trackPhoto('belt');
+  if (brand) drawWordmark(ctx, x + W * 0.06, y + H * 0.2, W * 0.88, H * 0.6, brand);
+  // the photographed belt's rub marks, chips and grime over the paint and the print
+  if (wear) multiplyPhoto(ctx, wear, x, y, W, H, ((x * 0.37 + y * 0.11) / W) % 1);
+  // rubber texture: subtle horizontal streaks
+  for (let k = 0; k < (wear ? 0 : 120); k++) {
     ctx.fillStyle = `rgba(0,0,0,${0.04 + rng.next() * 0.06})`;
     ctx.fillRect(x + rng.next() * W, y + rng.next() * H, 20 + rng.next() * 120, 1 + rng.next() * 2);
   }
@@ -490,15 +505,14 @@ function drawBelt(ctx: CanvasRenderingContext2D, x: number, y: number, W: number
       ctx.fillRect(bx - 1, by - 12, 3, 3);
     }
   }
-  if (brand) drawWordmark(ctx, x + W * 0.06, y + H * 0.2, W * 0.88, H * 0.6, brand);
   // scuffs from impacts, darker at the bottom
   const g = ctx.createLinearGradient(x, y, x, y + H);
   g.addColorStop(0, 'rgba(0,0,0,0)');
   g.addColorStop(0.75, 'rgba(0,0,0,0.05)');
-  g.addColorStop(1, 'rgba(20,16,10,0.35)');
+  g.addColorStop(1, `rgba(20,16,10,${wear ? 0.2 : 0.35})`);
   ctx.fillStyle = g;
   ctx.fillRect(x, y, W, H);
-  for (let k = 0; k < 10; k++) {
+  for (let k = 0; k < (wear ? 0 : 10); k++) {
     ctx.fillStyle = `rgba(10,10,10,${0.1 + rng.next() * 0.2})`;
     ctx.fillRect(x + rng.next() * W, y + H * (0.35 + rng.next() * 0.5), 20 + rng.next() * 60, 2 + rng.next() * 4);
   }
@@ -506,6 +520,8 @@ function drawBelt(ctx: CanvasRenderingContext2D, x: number, y: number, W: number
 }
 
 function drawTyreTop(ctx: CanvasRenderingContext2D, x: number, y: number, W: number, H: number) {
+  const photo = trackPhoto('tyretop');
+  if (photo) return drawPhoto(ctx, photo, x, y, W, H);
   ctx.save();
   ctx.beginPath();
   ctx.rect(x, y, W, H);
@@ -534,6 +550,8 @@ function drawTyreTop(ctx: CanvasRenderingContext2D, x: number, y: number, W: num
 }
 
 function drawTyreSide(ctx: CanvasRenderingContext2D, x: number, y: number, W: number, H: number) {
+  const photo = trackPhoto('tyreside');
+  if (photo) return drawPhoto(ctx, photo, x, y, W, H);
   ctx.save();
   ctx.beginPath();
   ctx.rect(x, y, W, H);
@@ -562,6 +580,12 @@ function drawConcrete(ctx: CanvasRenderingContext2D, x: number, y: number, W: nu
   ctx.fillStyle = base;
   ctx.fillRect(x, y, W, H);
   const rng = new Rng(seed * 31);
+  // the photographed barrier face: pores, stains, rain streaks, tyre rubber (painted walls show it through the paint)
+  const photo = trackPhoto('concrete');
+  if (photo) {
+    multiplyPhoto(ctx, photo, x, y, W, H, (seed * 0.29) % 1, base === 'rgba(0,0,0,0)' ? 0 : 1);
+    return panelJoints(ctx, x, y, W, H);
+  }
   for (let k = 0; k < 900; k++) {
     const l = rng.next();
     ctx.fillStyle = l < 0.5 ? `rgba(0,0,0,${0.03 + rng.next() * 0.05})` : `rgba(255,255,255,${0.02 + rng.next() * 0.04})`;
@@ -579,7 +603,11 @@ function drawConcrete(ctx: CanvasRenderingContext2D, x: number, y: number, W: nu
       ctx.fillRect(x + rng.next() * W, y + H * (0.6 + rng.next() * 0.3), 30 + rng.next() * 90, 1 + rng.next() * 3);
     }
   }
-  // panel joints every 2 m (128 px)
+  panelJoints(ctx, x, y, W, H);
+}
+
+/** panel joints every 2 m (128 px) */
+function panelJoints(ctx: CanvasRenderingContext2D, x: number, y: number, W: number, H: number) {
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   for (let k = 0; k <= 4; k++) ctx.fillRect(x + k * 128 - 1, y, 2, H);
 }

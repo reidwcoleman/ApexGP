@@ -4,6 +4,7 @@ import { ASPHALT_ALB_MAX, asphaltData, fenceData, grassData, gravelData, macroDa
 import { adoptNoisePixels } from '../env/textures.ts';
 import type { GroundJob, GroundPixels, GroundRequest } from '../groundWorker.ts';
 import { keepData, loadData, pixelKey } from '../../core/pixelCache.ts';
+import { loadTrackPhotos } from './photos.ts';
 
 /**
  * Procedural ground textures for the circuit (all generated in code: the pixels in groundData.ts,
@@ -271,6 +272,7 @@ export function loadAsphaltScan(): Promise<void> {
         console.warn('gravel photo failed to load, drawing the procedural gravel', e);
       }
     })(),
+    loadTrackPhotos(),
   ]).then(() => undefined));
 }
 

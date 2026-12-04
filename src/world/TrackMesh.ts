@@ -228,6 +228,8 @@ export function* tracksideBuilder(track: Track, gfx: Renderer): Generator<void, 
 
   const cs = new ChunkSet(track.length, 360, defs);
   const ctx = new Ctx(track, cs);
+  // dev: the barrier plan, for camera scripts that look at a given kind of wall
+  if (import.meta.env.DEV) (window as unknown as { __tsCtx?: Ctx }).__tsCtx = ctx;
   let tCtx = performance.now();
   buildSurfaces(ctx);
   ty = performance.now();
