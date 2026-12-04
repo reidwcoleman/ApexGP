@@ -521,6 +521,8 @@ const cache = new Map<number, { g: CarGeos; rig: Rig }>();
 // lights) in this same frame and writes public/boost/cars.glb: meshes named b<body>_<group>. When
 // they're loaded they replace the lofted body groups; wheels, nozzles and the rig stay as built here.
 const BLENDER = new Map<string, THREE.BufferGeometry>();
+/** the mounts exported as empties: b<k>_jet0 (+y), b<k>_jet1, b<k>_ant */
+const MOUNTS = new Map<string, THREE.Vector3>();
 const BODY_GROUPS = ['paint', 'glass', 'carbon', 'accent', 'grille', 'head', 'tail'] as const;
 export async function loadCarBodies(url: string): Promise<void> {
   try {
@@ -529,7 +531,10 @@ export async function loadCarBodies(url: string): Promise<void> {
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (!m.isMesh) return;
+      if (!m.isMesh) {
+        if (/^b\d_(jet\d|ant)$/.test(o.name)) MOUNTS.set(o.name, new THREE.Vector3().setFromMatrixPosition(o.matrixWorld));
+        return;
+      }
       const geo = m.geometry.clone().applyMatrix4(m.matrixWorld);
       BLENDER.set(m.name, geo);
     });
@@ -880,7 +885,15 @@ export function carModel(body: number): { g: CarGeos; rig: Rig } {
     ],
     antenna: [sp.antenna[0], sp.antenna[1], sp.antenna[2] + dz],
   };
-  if (BLENDER.has(`b${b}_paint`)) for (const k of BODY_GROUPS) g[k] = blenderGroup(b, k);
+  if (BLENDER.has(`b${b}_paint`)) {
+    for (const k of BODY_GROUPS) g[k] = blenderGroup(b, k);
+    const j0 = MOUNTS.get(`b${b}_jet0`);
+    const j1 = MOUNTS.get(`b${b}_jet1`);
+    const an = MOUNTS.get(`b${b}_ant`);
+    // (the Blender bodies are modelled at their class's ride height: no drop)
+    if (j0 && j1) rig.jets = [[j0.x, j0.y, j0.z], [j1.x, j1.y, j1.z]];
+    if (an) rig.antenna = [an.x, an.y, an.z];
+  }
   const out = { g, rig };
   cache.set(b, out);
   return out;
