@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Frame3, WEATHER, box, beam, cylinder, prism, type GeoBuilder } from './builder.ts';
+import { Frame3, WEATHER, box, beam, cylinder, prism, prismUV, type GeoBuilder } from './builder.ts';
 import type { Ctx, SidePlan } from './context.ts';
 import { hash2 } from './noise.ts';
 import { BELTS, adMixed, type PrintAtlas, type UVRect } from './atlas.ts';
@@ -411,8 +411,13 @@ function buildSide(ctx: Ctx, atlas: PrintAtlas, P: SidePlan) {
     }
     const pal = TECPRO_PAL[Math.max(0, P.palette[i]) % TECPRO_PAL.length];
     const props = cs.get(i, 'props');
+    // the moulded shell is printed (atlas 'tecpro': the photographed polyethylene's scuffs and rubber)
+    const shell = cs.get(i, 'print');
     // every block its own age: some newer and brighter, some bleached or grimy (replaced after a crash)
-    props.color(pal[blockIdx++ % 2], 0.84 + 0.24 * hash2(Math.floor(p * 10), sd, 11)).mat(0.55 + 0.2 * hash2(Math.floor(p * 10), sd, 13), 0, 0, WEATHER.PLASTIC);
+    shell.color(pal[blockIdx++ % 2], 0.84 + 0.24 * hash2(Math.floor(p * 10), sd, 11)).mat(0.55 + 0.2 * hash2(Math.floor(p * 10), sd, 13), 0, 0, WEATHER.PLASTIC);
+    // the photo once round each block, mirrored on about half of them
+    const tc = atlas.cell('tecpro');
+    const tcell = hash2(Math.floor(p * 10), sd, 17) < 0.5 ? tc : { u0: tc.u1, u1: tc.u0, v0: tc.v0, v1: tc.v1 };
     frameAt(rf, 0.48, 0);
     FR.yaw((hash2(Math.floor(p * 10), sd, 3) - 0.5) * 0.03);
     const hl = 0.7, hd = 0.47, c = 0.12;
@@ -422,12 +427,12 @@ function buildSide(ctx: Ctx, atlas: PrintAtlas, P: SidePlan) {
       [-d + cc, -l], [d - cc, -l], [d, -l + cc], [d, l - cc], [d - cc, l], [-d + cc, l], [-d, l - cc], [-d, -l + cc],
     ];
     const O = oct(hd, hl, c), G = oct(hd - 0.025, hl - 0.025, c), T = oct(hd - 0.045, hl - 0.045, c * 0.9);
-    prism(props, FR, O, 0, 0.27);
-    prism(props, FR, G, 0.27, 0.37, false);
-    prism(props, FR, O, 0.37, 0.77);
-    prism(props, FR, G, 0.77, 0.87, false);
-    prism(props, FR, O, 0.87, 1.06);
-    prism(props, FR, T, 1.06, 1.1);
+    prismUV(shell, FR, O, 0, 0.27, tcell, 0, 1.1);
+    prismUV(shell, FR, G, 0.27, 0.37, tcell, 0, 1.1, false);
+    prismUV(shell, FR, O, 0.37, 0.77, tcell, 0, 1.1);
+    prismUV(shell, FR, G, 0.77, 0.87, tcell, 0, 1.1, false);
+    prismUV(shell, FR, O, 0.87, 1.06, tcell, 0, 1.1);
+    prismUV(shell, FR, T, 1.06, 1.1, tcell, 0, 1.1);
     // lashing straps
     props.color(0x1c1c1c).mat(0.7, 0, 0);
     box(props, FR, 0, 0.32, 0, hd * 2 + 0.01, 0.05, hl * 2 + 0.01, 0b110011);

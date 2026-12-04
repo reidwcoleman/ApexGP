@@ -454,6 +454,49 @@ export function prism(b: GeoBuilder, f: Frame3, poly: [number, number][], y0: nu
   }
 }
 
+/**
+ * prism() with texture coordinates into an atlas cell: u runs once round the perimeter (from the
+ * polygon's first vertex), v up the height over `hy0..hy1` (the whole object, so stacked prisms share
+ * one wrap). The top cap samples the cell's top edge.
+ */
+export function prismUV(b: GeoBuilder, f: Frame3, poly: [number, number][], y0: number, y1: number, rect: { u0: number; v0: number; u1: number; v1: number }, hy0: number, hy1: number, top = true) {
+  const n = poly.length;
+  let per = 0;
+  for (let i = 0; i < n; i++) per += Math.hypot(poly[(i + 1) % n][0] - poly[i][0], poly[(i + 1) % n][1] - poly[i][1]);
+  const du = rect.u1 - rect.u0, dv = rect.v1 - rect.v0;
+  const va = rect.v0 + dv * ((y0 - hy0) / (hy1 - hy0)), vb = rect.v0 + dv * ((y1 - hy0) / (hy1 - hy0));
+  let run = 0;
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = poly[i];
+    const [bx, bz] = poly[(i + 1) % n];
+    const len = Math.hypot(bx - ax, bz - az);
+    const ua = rect.u0 + du * (run / per), ub = rect.u0 + du * ((run + len) / per);
+    run += len;
+    let nx = bz - az, nz = -(bx - ax);
+    const l = Math.hypot(nx, nz) || 1;
+    nx /= l; nz /= l;
+    f.d(nx, 0, nz, DN);
+    const p0 = f.p(ax, y0, az, P[0]);
+    const p1 = f.p(bx, y0, bz, P[1]);
+    const p2 = f.p(bx, y1, bz, P[2]);
+    const p3 = f.p(ax, y1, az, P[3]);
+    const i0 = b.v(p0.x, p0.y, p0.z, DN.x, DN.y, DN.z, ua, va);
+    const i1 = b.v(p1.x, p1.y, p1.z, DN.x, DN.y, DN.z, ub, va);
+    const i2 = b.v(p2.x, p2.y, p2.z, DN.x, DN.y, DN.z, ub, vb);
+    const i3 = b.v(p3.x, p3.y, p3.z, DN.x, DN.y, DN.z, ua, vb);
+    b.quadN(i0, i1, i2, i3, DN.x, DN.y, DN.z);
+  }
+  if (top) {
+    f.d(0, 1, 0, DN);
+    const base = b.count;
+    for (const [x, z] of poly) {
+      const p = f.p(x, y1, z, P[0]);
+      b.v(p.x, p.y, p.z, DN.x, DN.y, DN.z, rect.u0 + du * 0.5, rect.v1 - dv * 0.04);
+    }
+    for (let i = 1; i < n - 1; i++) b.triN(base, base + i + 1, base + i, DN.x, DN.y, DN.z);
+  }
+}
+
 const QA = new THREE.Vector3(), QB = new THREE.Vector3(), QC = new THREE.Vector3(), QD = new THREE.Vector3();
 
 function emitFacing(b: GeoBuilder, a: THREE.Vector3, bb: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, n: THREE.Vector3, uv: { u0: number; v0: number; u1: number; v1: number }) {

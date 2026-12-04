@@ -7,18 +7,19 @@
  *  - concrete  the barrier wall face, multiply map the same way
  *  - tyretop   tyre stacks seen from above (TV and helicopter views), drawn as is
  *  - tyreside  the stacks' ends, drawn as is
+ *  - tecpro    white polyethylene barrier block (scuffs, rubber, grime), multiplied by each block's colour
  *
  * Fetched with the ground textures (loadAsphaltScan) so they are in before the atlas is drawn;
  * a missing one leaves that cell's canvas drawing as it was.
  */
-export type TrackPhoto = 'belt' | 'concrete' | 'tyretop' | 'tyreside';
+export type TrackPhoto = 'belt' | 'concrete' | 'tyretop' | 'tyreside' | 'tecpro';
 
 const got = new Map<TrackPhoto, ImageBitmap>();
 let loadP: Promise<void> | null = null;
 
 export function loadTrackPhotos(): Promise<void> {
   return (loadP ??= Promise.all(
-    (['belt', 'concrete', 'tyretop', 'tyreside'] as const).map(async (n) => {
+    (['belt', 'concrete', 'tyretop', 'tyreside', 'tecpro'] as const).map(async (n) => {
       try {
         const r = await fetch(`${import.meta.env.BASE_URL}textures/wear_${n}.webp`);
         if (!r.ok) throw new Error(`${r.status}`);

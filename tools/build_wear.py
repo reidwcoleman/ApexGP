@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Cut the Higgsfield (GPT Image 2.6) trackside photos into the print atlas's photo cells.
 
-Sources (git-ignored): assets-src/generated/hf3/{belt,concrete,tyretop,tyreside}.png, 2688x1152.
-Output: public/textures/wear_{belt,concrete,tyretop,tyreside}.webp, 1024x256 (the atlas cell's 4:1,
+Sources (git-ignored): assets-src/generated/hf3/{belt,concrete,tyretop,tyreside,tecpro}.png, 2688x1152.
+Output: public/textures/wear_{belt,concrete,tyretop,tyreside,tecpro}.webp, 1024x256 (the atlas cell's 4:1,
 4 m of barrier), each tiling left to right (src/world/trackside/photos.ts).
 
   belt, concrete   multiply maps: luminance over its 85th percentile (paint stays paint, marks
                    darken it), eased toward white by STRENGTH, the ends crossfaded so cells tile
   tyretop          two staggered rows of tyres seen from above: whole tyre periods repeated to 4:1
   tyreside         the stack's ends, four high: whole periods repeated the same way
+  tecpro           white polyethylene block side, a multiply map like the belt (wraps round each block)
 """
 import subprocess, sys
 from pathlib import Path
@@ -18,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'assets-src/generated/hf3'
 OUT = ROOT / 'public/textures'
 W, H = 1024, 256
-STRENGTH = {'belt': 0.55, 'concrete': 0.9}
+STRENGTH = {'belt': 0.55, 'concrete': 0.9, 'tecpro': 0.6}
 
 
 def load(name):
@@ -89,8 +90,8 @@ def save(img, name):
 
 # a 4:1 band of the photo (not the whole frame squeezed: that stretched the marks into wood grain);
 # the belt's from low down, where the rub marks and grime are
-BAND = {'belt': 0.62, 'concrete': 0.5}
-for n in ('belt', 'concrete'):
+BAND = {'belt': 0.62, 'concrete': 0.5, 'tecpro': 0.8}
+for n in ('belt', 'concrete', 'tecpro'):
     img = load(f'{n}.png')
     bh = img.shape[1] // 4
     y0 = int((img.shape[0] - bh) * BAND[n])

@@ -88,7 +88,7 @@ export class PrintAtlas {
     for (let i = 0; i < AD_COUNT; i++) list.push('ad' + i);
     for (let i = 0; i < AD_COUNT - 1; i++) for (let k = 1; k < CREATIVES; k++) list.push(`ad${i}c${k}`);
     list.push(...BELTS, 'belt_logo0', 'belt_logo1', 'belt_logo2');
-    list.push('tyre_top', 'tyre_side', 'concrete', 'concrete_paint', 'chevron', 'boards', 'signs', 'screen', 'gantry', 'monitor', 'glass', 'pitwall', 'signs2', 'posts0', 'posts1', 'posts2', 'wall_stripes', 'wall_champions');
+    list.push('tyre_top', 'tyre_side', 'tecpro', 'concrete', 'concrete_paint', 'chevron', 'boards', 'signs', 'screen', 'gantry', 'monitor', 'glass', 'pitwall', 'signs2', 'posts0', 'posts1', 'posts2', 'wall_stripes', 'wall_champions');
     TEAMS.forEach((t) => list.push('team_' + t.id));
     list.forEach((n, i) => this.names.set(n, i));
     if (list.length > (this.size / this.cw) * (this.sizeH / this.ch)) throw new Error('atlas overflow');
@@ -166,6 +166,14 @@ export class PrintAtlas {
     {
       const [x, y] = this.origin('tyre_side');
       drawTyreSide(ctx, x, y, W, H);
+    }
+    {
+      // TecPro polyethylene, white: each block's colour multiplies it (barriers.ts)
+      const [x, y] = this.origin('tecpro');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x, y, W, H);
+      const wear = trackPhoto('tecpro');
+      if (wear) multiplyPhoto(ctx, wear, x, y, W, H);
     }
     {
       const [x, y] = this.origin('concrete');
