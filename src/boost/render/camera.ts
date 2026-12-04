@@ -25,13 +25,13 @@ const CAR_H = 45;
 /**
  * Where the camera may sit: anywhere inside the arena, and (as the real one does) out behind the
  * walls and the ceiling glass too, which the renderer shows see-through from behind, so a car
- * on a wall or in a corner keeps its normal view instead of the boom squeezing in on it. Never
- * under the floor, too far over the roof, or into a goal's housing (solid, from both sides).
+ * on a wall or in a corner keeps its normal view instead of the boom squeezing in on it. That
+ * includes beside and behind the goals (their housing and net go see-through from outside). Never
+ * under the floor or too far over the roof.
  */
 function camOk(x: number, y: number, z: number): boolean {
   if (sdf(x, y, z) >= 45) return true;
   if (z < 45 || z > ARENA.Z + 320) return false;
-  if (Math.abs(y) > ARENA.Y - 260 && Math.abs(x) < ARENA.GOAL_W + 420 && z < ARENA.GOAL_H + 420) return false;
   return true;
 }
 
@@ -410,17 +410,23 @@ export class ChaseCam {
     this.camUp.copy(rup);
   }
   private camUp = new V3(0, 0, 1);
+  private shakeClock = 0;
 
   apply(cam: THREE.PerspectiveCamera, dt: number): void {
     let sx = 0;
     let sy = 0;
     let sz = 0;
+    this.shakeClock += dt;
     if (this.shakeT > 0) {
       this.shakeT -= dt;
-      const a = this.shakeA * Math.max(0, this.shakeT);
-      sx = (Math.random() - 0.5) * a;
-      sy = (Math.random() - 0.5) * a;
-      sz = (Math.random() - 0.5) * a;
+      // a rumble, not a jitter: a few incommensurate sines per axis (smooth from frame to frame,
+      // never repeating), dying away with the shake's time
+      const a = this.shakeA * Math.max(0, this.shakeT) * 0.5;
+      const c = this.shakeClock;
+      const w = (f: number, p: number) => Math.sin(c * f + p) * 0.6 + Math.sin(c * f * 2.31 + p * 1.7) * 0.3 + Math.sin(c * f * 5.13 + p * 0.3) * 0.1;
+      sx = w(31, 0) * a;
+      sy = w(27, 2.1) * a;
+      sz = w(35, 4.2) * a;
       if (this.shakeT <= 0) this.shakeA = 0;
     }
     cam.position.set((this.pos.x + sx) * S, (this.pos.z + sz) * S, -(this.pos.y + sy) * S);

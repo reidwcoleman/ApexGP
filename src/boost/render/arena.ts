@@ -263,7 +263,7 @@ function pitch(): THREE.Mesh {
     vec3 vd = normalize(vSim - camSim);
     float lean = uPattern < 0.5 || uPattern > 2.5 ? vd.y : (uPattern < 1.5 ? vd.x * 0.6 + vd.y * 0.6 : (vd.x + vd.y) * 0.7071);
     // (never cancelling the stripes out: they read from every end, just stronger along the cut)
-    col *= 1.0 + 0.09 * abs(lean) * (band * 2.0 - 1.0) * (1.0 - synth);
+    col *= 1.0 + (0.07 + 0.11 * abs(lean)) * (band * 2.0 - 1.0) * (1.0 - synth);
     // each stripe its own faint shade, and a cooler, bluer cast on the dark ones
     float sid = floor(P.y / 512.0) + floor(P.x / 1024.0) * step(0.5, uPattern) * step(uPattern, 1.5);
     col *= 0.96 + 0.08 * bbHash(vec2(sid, 3.7)) * (1.0 - synth);
@@ -713,6 +713,17 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
   simPatch(
     netM,
     /* glsl */ `
+    // seen from outside (a camera riding the back wall beside or behind the goal), the box is
+    // see-through, like the arena's walls: any panel whose outer face is toward the camera goes
+    {
+      vec3 cs = vec3(cameraPosition.x * 100.0, -cameraPosition.z * 100.0, cameraPosition.y * 100.0);
+      if (abs(cs.y) > ${(ARENA.Y + 5).toFixed(1)}) {
+        bool outside = abs(vSim.x) > ${(W - 2).toFixed(1)}
+          ? abs(cs.x) > abs(vSim.x) && cs.x * vSim.x > 0.0
+          : (abs(vSim.y) > ${(ARENA.Y + D - 220).toFixed(1)} && abs(cs.y) > abs(vSim.y) + 1.0) || (vSim.z > ${(H - 80).toFixed(1)} && cs.z > vSim.z + 1.0);
+        if (outside) discard;
+      }
+    }
     bool sideWall = abs(vSim.x) > ${(W - 2).toFixed(1)};
     // the curved back unrolled: across, and up the profile (depth plus height)
     vec2 uvb = vec2(vSim.x, vSim.z + abs(vSim.y) - ${ARENA.Y.toFixed(1)});
@@ -757,9 +768,17 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
   }
   // the housing round the box: dark structure, so nothing behind (the seats) shows into the goal
   // (outer slabs only: behind the back, outside the sides, over the roof; the mouth stays open)
+  // (from behind the back wall the housing isn't drawn: the camera sees through to the pitch)
+  const slabM = houseM.clone();
+  simPatch(
+    slabM,
+    /* glsl */ `
+    vec3 bbEmit = vec3(0.0);
+    if (abs(cameraPosition.z * 100.0) > ${(ARENA.Y + 5).toFixed(1)}) discard;
+    `,
+  );
   const slab = (sx: number, sy: number, sz: number, x: number, y: number, z: number) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), houseM);
-    m.position.set(x, y, z);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z), slabM);
     g.add(m);
   };
   const ym = Y + sideSign * (D / 2 + 20);

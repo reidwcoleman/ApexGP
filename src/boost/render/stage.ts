@@ -38,6 +38,19 @@ class LensEffect extends Effect {
         vec2 d = uv - 0.5;
         float r = length(d);
         vec3 c = inputColor.rgb;
+        // contrast-adaptive sharpening: each pixel pushed away from its four neighbours, less where
+        // the neighbourhood already has contrast (so edges crisp up without ringing, flats stay flat)
+        {
+          vec3 n0 = texture2D(inputBuffer, uv + vec2(texelSize.x, 0.0)).rgb;
+          vec3 n1 = texture2D(inputBuffer, uv - vec2(texelSize.x, 0.0)).rgb;
+          vec3 n2 = texture2D(inputBuffer, uv + vec2(0.0, texelSize.y)).rgb;
+          vec3 n3 = texture2D(inputBuffer, uv - vec2(0.0, texelSize.y)).rgb;
+          vec3 mn = min(c, min(min(n0, n1), min(n2, n3)));
+          vec3 mx = max(c, max(max(n0, n1), max(n2, n3)));
+          vec3 amp = sqrt(clamp(min(mn, 1.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
+          vec3 w = -amp * 0.16;
+          c = clamp((c + (n0 + n1 + n2 + n3) * w) / (1.0 + 4.0 * w), 0.0, 64.0);
+        }
         if (uSpeed > 0.01) {
           float k = uSpeed * 0.022 * smoothstep(0.25, 0.8, r);
           vec3 acc = c;
