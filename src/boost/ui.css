@@ -40,18 +40,18 @@
 /* a fine scan of light down the backdrop, and a volt hairline down the column's edge */
 .menu::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 4px); mix-blend-mode: overlay; }
 .menu[hidden] { display: none; }
-.menu .side { position: relative; width: min(560px, 94vw); padding: 5.5vh 30px 4vh 5vw; display: flex; flex-direction: column; gap: 2.2vh; overflow-y: auto; scrollbar-width: none; }
+.menu .side { position: relative; width: min(600px, 94vw); padding: 5.5vh 30px 4vh min(5vw, 64px); display: flex; flex-direction: column; gap: 2.2vh; overflow-y: auto; scrollbar-width: none; }
 .menu .side::-webkit-scrollbar { display: none; }
 
 /* the wordmark: BOOST in white, BALL in volt, a ball with speed lines ahead of it */
-.logo { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; font-family: var(--display); font-weight: 900; font-size: clamp(40px, 4.6vw, 64px); line-height: 0.95; letter-spacing: -0.035em; text-transform: uppercase; padding-left: 0.95em; filter: drop-shadow(0 10px 30px rgba(0, 0, 0, 0.65)); }
+.logo { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; font-family: var(--display); font-weight: 900; font-size: clamp(34px, 4.1vw, 58px); line-height: 0.95; white-space: nowrap; letter-spacing: -0.035em; text-transform: uppercase; padding-left: 0.95em; filter: drop-shadow(0 10px 30px rgba(0, 0, 0, 0.65)); }
 .logo::before { content: ""; position: absolute; left: 0; top: 0.08em; width: 0.72em; height: 0.72em; border-radius: 50%; background:
     radial-gradient(circle at 35% 30%, #fff 0 12%, transparent 13%),
     conic-gradient(from 20deg, var(--volt) 0 25%, #f4f6fb 0 50%, var(--volt) 0 75%, #f4f6fb 0); box-shadow: 0 0 0 3px rgba(4, 6, 12, 0.9), 0 0 24px rgba(212, 255, 58, 0.55); animation: logoSpin 6s linear infinite; }
 @keyframes logoSpin { to { transform: rotate(360deg); } }
 .logo b { color: var(--ink); font-weight: 900; }
 .logo i { color: var(--volt); font-style: normal; text-shadow: 0 0 30px rgba(212, 255, 58, 0.35); }
-.logo small { flex-basis: 100%; display: flex; align-items: center; gap: 12px; margin-top: 14px; font-family: var(--text); font-size: 13px; font-weight: 700; letter-spacing: 0.34em; color: var(--dim); }
+.logo small { flex-basis: 100%; white-space: normal; display: flex; align-items: center; gap: 12px; margin-top: 14px; font-family: var(--text); font-size: 13px; font-weight: 700; letter-spacing: 0.34em; color: var(--dim); }
 .logo small::before { content: ""; width: 34px; height: 2px; background: var(--volt); box-shadow: 0 0 10px var(--volt); }
 
 .screen { display: flex; flex-direction: column; gap: 10px; }
