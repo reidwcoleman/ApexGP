@@ -340,6 +340,13 @@ export class Extras {
     if (this.burn.size > 60) for (const v of this.burn.keys()) if (!g.allVehicles.includes(v)) this.burn.delete(v);
   }
 
+  /** set a wreck off now (a rocket, a grenade, a chain of them): once only */
+  blowUp(v: Vehicle) {
+    if (this.blown.has(v)) return;
+    v.damage(v.health);
+    this.explode(v);
+  }
+
   explode(v: Vehicle) {
     const g = this.g;
     this.blown.add(v);

@@ -436,7 +436,8 @@ function pickHead(kit: PeopleKit, look: Look, pool: string[], h: number): string
     const b = near.find((c) => /Gardener|Sports_Male_01/.test(c.n));
     if (b) return b.n;
   }
-  return near[h % near.length].n;
+  // (none of the pool's heads loaded here: the caller falls back to the body's own head)
+  return near.length ? near[h % near.length].n : '';
 }
 
 /** which body and head a look wears */

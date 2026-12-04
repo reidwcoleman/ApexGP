@@ -186,6 +186,100 @@ export class Audio {
     }
   }
 
+  /** a gun (or a launcher, a ray gun, a reel): its own crack, body and tail */
+  gun(kind: 'pistol' | 'smg' | 'rifle' | 'shotgun' | 'sniper' | 'minigun' | 'launch' | 'zap' | 'throw' | 'click' | 'reload' | 'whoosh' | 'splash' | 'reel', vol = 1, dist = 0) {
+    const C = this.ctx;
+    if (!C) return;
+    const att = Math.max(0, 1 - dist / 260) ** 2 * vol;
+    if (att < 0.01) return;
+    const t = C.currentTime;
+    const noise = (dur: number, type: BiquadFilterType, freq: number, gain: number, q = 0.7, t0 = t, sweep?: number) => {
+      const src = C.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const f = C.createBiquadFilter();
+      f.type = type;
+      f.frequency.setValueAtTime(freq, t0);
+      if (sweep) f.frequency.exponentialRampToValueAtTime(sweep, t0 + dur);
+      f.Q.value = q;
+      const g = C.createGain();
+      g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(gain * att, t0 + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      src.connect(f).connect(g).connect(this.sfx);
+      src.start(t0, Math.random() * 1.5);
+      src.stop(t0 + dur + 0.05);
+    };
+    const tone = (f0: number, f1: number, dur: number, gain: number, type: OscillatorType = 'sine', t0 = t) => {
+      const o = C.createOscillator();
+      o.type = type;
+      o.frequency.setValueAtTime(f0, t0);
+      o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t0 + dur);
+      const g = C.createGain();
+      g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(gain * att, t0 + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      o.connect(g).connect(this.sfx);
+      o.start(t0);
+      o.stop(t0 + dur + 0.05);
+    };
+    switch (kind) {
+      case 'pistol':
+        noise(0.28, 'lowpass', 3200, 0.85);
+        tone(160, 45, 0.18, 0.55);
+        break;
+      case 'smg':
+        noise(0.14, 'lowpass', 3800, 0.6);
+        tone(190, 60, 0.09, 0.35);
+        break;
+      case 'rifle':
+        noise(0.3, 'lowpass', 4200, 0.8);
+        noise(0.05, 'highpass', 5000, 0.4);
+        tone(130, 40, 0.2, 0.6);
+        break;
+      case 'shotgun':
+        noise(0.55, 'lowpass', 1900, 1.0);
+        tone(95, 30, 0.35, 0.9);
+        break;
+      case 'sniper':
+        noise(0.9, 'lowpass', 2600, 1.0);
+        noise(0.07, 'highpass', 6000, 0.6);
+        tone(80, 22, 0.6, 1.0);
+        break;
+      case 'minigun':
+        noise(0.09, 'lowpass', 3000, 0.45);
+        tone(220, 80, 0.05, 0.25);
+        break;
+      case 'launch':
+        noise(0.9, 'bandpass', 900, 0.9, 0.6, t, 300);
+        tone(70, 30, 0.4, 0.8);
+        break;
+      case 'zap':
+        tone(380, 2400, 0.22, 0.28, 'sawtooth');
+        tone(760, 4800, 0.18, 0.12, 'square');
+        noise(0.2, 'highpass', 3000, 0.25);
+        break;
+      case 'whoosh':
+        noise(1.4, 'bandpass', 500, 0.5, 1.2, t, 2200);
+        break;
+      case 'throw':
+        noise(0.2, 'bandpass', 900, 0.3, 1, t, 2400);
+        break;
+      case 'click':
+        tone(2200, 1800, 0.03, 0.2, 'square');
+        break;
+      case 'reload':
+        tone(1400, 1200, 0.04, 0.18, 'square');
+        tone(900, 800, 0.05, 0.2, 'square', t + 0.18);
+        break;
+      case 'splash':
+        noise(0.6, 'lowpass', 1600, 0.5, 0.7, t, 500);
+        break;
+      case 'reel':
+        tone(2600, 2500, 0.025, 0.06, 'square');
+        break;
+    }
+  }
+
   /** per frame: engine (speed m/s, throttle), slip, siren distance, surf distance */
   update(dt: number, s: { inCar: boolean; speed: number; throttle: number; slip: number; sirenD: number; sirenPhase: number; beachD: number; radio: boolean; night: number; superCar?: boolean }) {
     const C = this.ctx;

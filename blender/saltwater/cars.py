@@ -106,6 +106,43 @@ CARS = {
                 gh=(0.17, 0.995), roof=2.3, ws=0.08, rw=0.0, crown=0.03,
                 half=[(0, 0.86), (0.05, 0.97), (0.15, 1.0), (1, 1.0)], tumble=0.97,
                 bpillar=0.32, cpillar=0.02, lights='square', grille='tall', side_windows=False),
+    # ---- added 2026-12-04: more cars on the road
+    'muscle': dict(flare=0.06, sill=0.03, L=4.95, W=1.96, wb=2.9, fo=0.95, wr=0.36, tread=0.09,
+                   bottom=[(0, 0.3), (0.06, 0.15), (0.94, 0.16), (1, 0.34)],
+                   belt=[(0, 0.66), (0.04, 0.78), (0.15, 0.84), (0.4, 0.88), (0.75, 0.92), (0.9, 0.94), (0.97, 0.9), (1, 0.72)],
+                   gh=(0.42, 0.86), roof=1.33, ws=0.15, rw=0.24, crown=0.02,
+                   half=[(0, 0.8), (0.05, 0.92), (0.25, 0.95), (0.75, 0.97), (0.95, 0.94), (1, 0.84)], tumble=0.76,
+                   bpillar=None, cpillar=0.0, lights='round', grille='wide', spoiler=True),
+    'hatch': dict(flare=0.045, sill=0.03, L=4.25, W=1.8, wb=2.63, fo=0.85, wr=0.33, tread=0.07,
+                  bottom=[(0, 0.3), (0.07, 0.16), (0.93, 0.17), (1, 0.34)],
+                  belt=[(0, 0.6), (0.06, 0.76), (0.22, 0.84), (0.33, 0.88), (0.88, 0.98), (0.97, 0.97), (1, 0.8)],
+                  gh=(0.32, 0.96), roof=1.44, ws=0.18, rw=0.05, crown=0.03,
+                  half=[(0, 0.74), (0.06, 0.86), (0.2, 0.9), (0.85, 0.9), (1, 0.84)], tumble=0.8,
+                  bpillar=0.58, cpillar=0.08, lights='slim', grille='splitter', spoiler=True, intakes=True),
+    'wagon': dict(flare=0.035, sill=0.035, L=4.85, W=1.84, wb=2.85, fo=0.95, wr=0.335, tread=0.06,
+                  bottom=[(0, 0.36), (0.06, 0.2), (0.94, 0.21), (1, 0.38)],
+                  belt=[(0, 0.6), (0.04, 0.74), (0.2, 0.83), (0.33, 0.9), (0.7, 0.95), (0.9, 0.97), (0.97, 0.95), (1, 0.8)],
+                  gh=(0.33, 0.97), roof=1.48, ws=0.16, rw=0.04, crown=0.03,
+                  half=[(0, 0.72), (0.05, 0.86), (0.2, 0.92), (0.8, 0.92), (0.97, 0.9), (1, 0.82)], tumble=0.82,
+                  bpillar=0.5, cpillar=0.08, lights='slim', grille='wide', rails=True),
+    'drift': dict(flare=0.05, sill=0.04, L=4.4, W=1.76, wb=2.55, fo=0.9, wr=0.335, tread=0.08,
+                  bottom=[(0, 0.26), (0.07, 0.13), (0.93, 0.14), (1, 0.3)],
+                  belt=[(0, 0.55), (0.06, 0.68), (0.25, 0.76), (0.4, 0.8), (0.72, 0.88), (0.9, 0.92), (0.97, 0.86), (1, 0.66)],
+                  gh=(0.38, 0.84), roof=1.27, ws=0.2, rw=0.17, crown=0.02,
+                  half=[(0, 0.74), (0.06, 0.9), (0.25, 0.94), (0.7, 0.95), (0.92, 0.9), (1, 0.8)], tumble=0.76,
+                  bpillar=None, cpillar=0.0, lights='slim', grille='splitter', spoiler=True, intakes=True),
+    'limo': dict(flare=0.03, sill=0.035, L=6.9, W=1.88, wb=4.95, fo=0.95, wr=0.345, tread=0.06,
+                 bottom=[(0, 0.36), (0.04, 0.2), (0.96, 0.21), (1, 0.38)],
+                 belt=[(0, 0.6), (0.03, 0.74), (0.14, 0.83), (0.25, 0.9), (0.75, 0.97), (0.9, 0.99), (0.97, 0.93), (1, 0.72)],
+                 gh=(0.25, 0.86), roof=1.46, ws=0.11, rw=0.09, crown=0.02,
+                 half=[(0, 0.72), (0.04, 0.86), (0.14, 0.92), (0.82, 0.92), (0.96, 0.88), (1, 0.76)], tumble=0.8,
+                 bpillar=0.4, cpillar=0.06, lights='slim', grille='wide'),
+    'jeep': dict(flare=0.07, sill=0.02, L=4.4, W=1.95, wb=2.6, fo=0.85, wr=0.42, tread=0.11,
+                 bottom=[(0, 0.56), (0.06, 0.42), (0.94, 0.43), (1, 0.58)],
+                 belt=[(0, 1.0), (0.05, 1.1), (0.25, 1.14), (0.3, 1.16), (1, 1.18)],
+                 gh=(0.29, 0.995), roof=1.92, ws=0.06, rw=0.0, crown=0.02,
+                 half=[(0, 0.86), (0.04, 0.97), (0.2, 1.0), (1, 1.0)], tumble=0.92,
+                 bpillar=0.55, cpillar=0.03, lights='round', grille='tall', rails=True),
 }
 # variants (same body, different dress)
 VARIANTS = {
@@ -866,7 +903,7 @@ def split_material(o, matname, newname):
     return g
 
 
-ALL = ['sedan', 'coupe', 'suv', 'pickup', 'compact', 'sports', 'van', 'taxi', 'police']
+ALL = ['sedan', 'coupe', 'suv', 'pickup', 'compact', 'sports', 'van', 'taxi', 'police', 'muscle', 'hatch', 'wagon', 'drift', 'limo', 'jeep']
 
 if __name__ == '__main__':
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []

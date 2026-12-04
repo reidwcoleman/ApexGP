@@ -17,6 +17,8 @@ import { Hud, type Blip } from '../ui/hud';
 import { Audio } from '../audio/audio';
 import { Fx } from '../render/fx';
 import { Extras } from './extras';
+import { Arsenal } from './arsenal';
+import { Fishing } from './fishing';
 import type { PeopleKit } from '../../people/Humans';
 import type { Lot } from '../world/map';
 
@@ -32,8 +34,6 @@ export interface GameDeps {
   params: URLSearchParams;
   people: PeopleKit;
 }
-
-type Weapon = 'fists' | 'pistol';
 
 const AREA_NAMES: Record<string, [string, string]> = {
   deco: ['Ocean Beach', 'Seawall Avenue'],
@@ -85,18 +85,16 @@ export class Game implements MissionAPI {
   health = 100;
   armour = 0;
   money = 250;
-  weapon: Weapon = 'pistol';
-  ammo = 72;
-  clip = 12;
-  private reloadT = 0;
-  private fireT = 0;
-  private punchT = 0;
-  private camYaw = 0;
-  private camPitch = -0.18;
+  /** the guns (arsenal.ts) */
+  readonly arsenal: Arsenal;
+  /** rod, float and the fight (fishing.ts) */
+  readonly fishing: Fishing;
+  camYaw = 0;
+  camPitch = -0.18;
   private camDist = 4.4;
   private camLookT = 0;
-  private aiming = false;
-  private shake = 0;
+  aiming = false;
+  shake = 0;
   private hurtT = 0;
   private deadT = 0;
   private bustedT = 0;
@@ -175,6 +173,8 @@ export class Game implements MissionAPI {
     }
     this.load();
     this.extras = new Extras(this);
+    this.arsenal = new Arsenal(this);
+    this.fishing = new Fishing(this);
     // start position: outside the Seaglass
     const f = this.front(this.lot('deco_a', { x: 560, z: -60 }), 3.5);
     this.me.pos.set(f.x - Math.sin(f.yaw) * 0.5, 0.15, f.z + 6);
@@ -204,7 +204,7 @@ export class Game implements MissionAPI {
     }
     if (p.has('wanted')) this.heat(parseInt(p.get('wanted')!));
     this.peds.prewarm(26);
-    this.hud.help('<kbd>WASD</kbd> move · <kbd>Shift</kbd> run · <kbd>F</kbd> car · <kbd>RMB</kbd> aim · <kbd>LMB</kbd> fire<br><kbd>Space</kbd> handbrake · <kbd>H</kbd> horn · <kbd>Q</kbd> radio · <kbd>E</kbd> start mission / race · <kbd>M</kbd> map · <kbd>Esc</kbd> pause / story');
+    this.hud.help('<kbd>WASD</kbd> move · <kbd>Shift</kbd> run · <kbd>F</kbd> car · <kbd>RMB</kbd> aim · <kbd>LMB</kbd> fire · <kbd>1</kbd>–<kbd>0</kbd> / wheel weapons · <kbd>R</kbd> reload<br><kbd>Space</kbd> handbrake / drift · <kbd>RMB</kbd>+<kbd>LMB</kbd> in a car: drive-by · <kbd>C</kbd> fish at the water · <kbd>H</kbd> horn · <kbd>Q</kbd> radio · <kbd>E</kbd> mission · <kbd>M</kbd> map · <kbd>Esc</kbd> pause');
     if (p.has('play') || p.has('test') || p.has('mission')) this.startPlay();
     else this.showTitle();
     // ?mission=id: jump the story to a mission and start it (testing)
@@ -232,7 +232,7 @@ export class Game implements MissionAPI {
       .sw-title button:hover { background: #fff0b8; }
       .sw-title .k { margin-top: 26px; text-align: center; font: 500 14px/1.9 'Barlow', sans-serif; opacity: .8; }
     </style><div><div class="t">SALTWATER</div><div class="s">Coral Bay · ${this.missions.index > 0 ? `${this.missions.index} of ${MISSIONS.length} missions done` : 'a night valet with ambitions'}</div><button>${this.missions.index > 0 ? 'CONTINUE' : 'PLAY'}</button>
-      <div class="k">WASD move · Shift run · F get in / out · Mouse look · Right mouse aim · Left mouse fire<br>Space handbrake · H horn · Q radio · E start a mission or race · M map · Esc pause</div></div>`;
+      <div class="k">WASD move · Shift run · F get in / out · Mouse look · Right mouse aim · Left mouse fire · 1–0 or the wheel: ten weapons · R reload<br>Space handbrake (drift) · Right + left mouse in a car: drive-by · C fish at the water · H horn · Q radio · E mission or race · M map · Esc pause</div></div>`;
     document.body.appendChild(el);
     this.hud.root.style.display = 'none';
     el.querySelector('button')!.addEventListener('click', () => this.startPlay());
@@ -349,7 +349,7 @@ export class Game implements MissionAPI {
     return 0;
   }
 
-  private groundY = (x: number, z: number) => this.d.city.groundY(x, z);
+  groundY = (x: number, z: number) => this.d.city.groundY(x, z);
 
   /** line of sight between two points (no building in between) */
   los = (a: THREE.Vector3, b: THREE.Vector3) => {
@@ -447,8 +447,8 @@ export class Game implements MissionAPI {
     if (this.itemMesh) this.itemMesh.visible = false;
   }
   giveAmmo(n: number) {
-    this.ammo += n;
-    this.weapon = 'pistol';
+    this.arsenal.give('pistol', n);
+    this.arsenal.select('pistol');
   }
   hour(h: number) {
     this.d.sky.hour = h;
@@ -621,93 +621,8 @@ export class Game implements MissionAPI {
     if (!this.parked.includes(v)) this.parked.push(v);
   }
 
-  // ------------------------------------------------------------------- combat
-  private shoot() {
-    const cam = this.d.camera;
-    const origin = cam.position.clone();
-    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
-    // spread
-    const spread = (this.me.vel.length() > 2 ? 0.03 : 0.012) * (this.aiming ? 1 : 2);
-    dir.x += (Math.random() - 0.5) * spread;
-    dir.y += (Math.random() - 0.5) * spread;
-    dir.z += (Math.random() - 0.5) * spread;
-    dir.normalize();
-    // start the ray past the player
-    origin.addScaledVector(dir, this.camDist * 0.9);
-    let best = 120;
-    let hitPed: Human | null = null;
-    let hitCar: Vehicle | null = null;
-    // static
-    const L = Math.hypot(dir.x, dir.z) || 1e-6;
-    const sh = this.d.city.collide.ray(origin.x, origin.y, origin.z, dir.x / L, dir.y / L, dir.z / L, best * L);
-    let normal: THREE.Vector3 | null = null;
-    if (sh.t < Infinity) {
-      best = sh.t / L;
-      normal = new THREE.Vector3(sh.nx, 0, sh.nz);
-    }
-    // ground
-    if (dir.y < 0) {
-      const tg = -(origin.y - 0.05) / dir.y;
-      if (tg < best) {
-        best = tg;
-        normal = new THREE.Vector3(0, 1, 0);
-      }
-    }
-    // people (vertical capsules)
-    const people = [...this.peds.list, ...this.police.officers, ...this.story.gangHumans];
-    for (const h of people) {
-      if (!h.alive) continue;
-      const t = rayCapsule(origin, dir, h.pos, h.state === 'down' ? 0.4 : 1.75, 0.38);
-      if (t > 0 && t < best) {
-        best = t;
-        hitPed = h;
-        hitCar = null;
-      }
-    }
-    // cars (boxes)
-    for (const v of this.allVehicles) {
-      if (v === this.inCar) continue;
-      const t = rayCar(origin, dir, v);
-      if (t > 0 && t < best) {
-        best = t;
-        hitCar = v;
-        hitPed = null;
-      }
-    }
-    const end = origin.clone().addScaledVector(dir, best);
-    const muzzle = this.me.pos.clone().add(new THREE.Vector3(0, 1.35, 0)).addScaledVector(new THREE.Vector3(Math.sin(this.me.heading), 0, Math.cos(this.me.heading)), 0.6);
-    this.fx.muzzle(muzzle, dir);
-    this.fx.tracer(muzzle, end);
-    this.audio.burst('shot', 1, 0);
-    this.shake = Math.max(this.shake, 0.12);
-    this.peds.scare(this.me.pos.x, this.me.pos.z, 45);
-    const copsNear = this.police.cops.some((c) => c.car.pos.distanceTo(this.me.pos) < 70);
-    if (copsNear) this.police.crime(0.34, this.me.pos);
-    if (hitPed) {
-      this.fx.hit(end);
-      const wasCop = this.police.officers.includes(hitPed);
-      const wasGang = this.story.gangHumans.includes(hitPed);
-      hitPed.health -= 55;
-      if (hitPed.health <= 0) {
-        hitPed.kill(dir.x, dir.z);
-        this.police.crime(wasCop ? 2 : wasGang ? 0.15 : 1, this.me.pos);
-        if (!wasCop && Math.random() < 0.7) this.dropCash(hitPed.pos.x, hitPed.pos.z, 5 + Math.floor(Math.random() * 40));
-      } else if (!wasGang && !wasCop) hitPed.knock(dir.x, dir.z, 2);
-      else hitPed.vel.set(dir.x * 1.2, dir.z * 1.2); // armed men flinch and keep fighting
-      this.hud.crosshair(true, true);
-    } else if (hitCar) {
-      hitCar.damage(60);
-      this.fx.sparks(end, 8);
-      if (hitCar.driver === 'ai') {
-        const ai = hitCar.ai as AiDriver | null;
-        if (ai) ai.fleeing = true;
-      }
-    } else if (best < 120) {
-      this.fx.sparks(end, 6, normal ?? undefined);
-    }
-  }
-
-  private punch() {
+  // ------------------------------------------------------------------- combat (the guns are in arsenal.ts)
+  punch() {
     const fx = Math.sin(this.me.heading), fz = Math.cos(this.me.heading);
     this.audio.burst('punch', 0.6, 0);
     for (const h of [...this.peds.list, ...this.police.officers, ...this.story.gangHumans]) {
@@ -724,7 +639,7 @@ export class Game implements MissionAPI {
     }
   }
 
-  private dropCash(x: number, z: number, amount: number) {
+  dropCash(x: number, z: number, amount: number) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.06, 0.16), new THREE.MeshStandardMaterial({ color: 0x5cbf6a, emissive: 0x2a8a3a, emissiveIntensity: 1.2 }));
     m.position.set(x, 0.3, z);
     this.d.scene.add(m);
@@ -762,7 +677,7 @@ export class Game implements MissionAPI {
     this.me.root.quaternion.identity();
     (this.me as unknown as { fall: number }).fall = 0;
     this.me.pos.set(where.x, 0.15, where.z);
-    this.ammo = Math.max(this.ammo, 36);
+    this.arsenal.refill();
     if (this.missions.active) {
       this.hud.toast(`Mission failed: ${this.missions.fail('You went down.')} Press <kbd>Enter</kbd> to retry.`, 7);
       this.story.clearAll();
@@ -888,14 +803,14 @@ export class Game implements MissionAPI {
     }
     this.camYaw -= i.lookX * 2.4 * dt;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch - i.lookY * 1.6 * dt, -1.2, 0.6);
-    if (i.wheel) this.camDist = THREE.MathUtils.clamp(this.camDist + i.wheel * 0.6, 2.5, 9);
+    if (i.wheel && (this.inCar || this.extras.ride)) this.camDist = THREE.MathUtils.clamp(this.camDist + i.wheel * 0.6, 2.5, 9);
     this.camLookT -= dt;
     // ---------------- death / arrest
     if (this.health <= 0) {
       this.deadT -= dt;
       this.me.move(dt, new THREE.Vector2(), world, this.groundY);
       if (this.deadT <= 0) this.respawn(HOSPITAL, 150);
-    } else if (this.police.bustT > 2.5 && this.bustedT <= 0) {
+    } else if (this.police.bustT > 3.5 && this.bustedT <= 0) {
       this.bustedT = 4;
       this.hud.banner('IN CUFFS', 'A night in the county lockup', '#7cc6ff', 4);
     }
@@ -918,7 +833,17 @@ export class Game implements MissionAPI {
       this.hud.prompt(null);
     } else if (this.inCar) this.driveUpdate(dt, alive);
     else if (this.extras.ride) this.extras.rideUpdate(dt, alive);
-    else this.footUpdate(dt, alive);
+    else {
+      if (this.fishing.busy) {
+        this.aiming = false;
+        this.fishing.update(dt);
+      } else {
+        this.footUpdate(dt, alive);
+        if (alive) this.fishing.offer();
+      }
+      this.arsenal.pose(dt);
+    }
+    if (this.inCar || this.extras.ride || this.story.cut) this.arsenal.carInput(0, false);
     this.hud.root.style.opacity = this.story.cut ? '0' : '';
     // ---------------- other vehicles + people
     const P = this.player.pos;
@@ -960,6 +885,13 @@ export class Game implements MissionAPI {
     this.updateRace(dt);
     this.carCollisions(dt);
     this.extras.update(realDt, dt);
+    this.arsenal.update(dt);
+    // cruisers knocked out of a chase are parked cars now (take one), the fallen stay a while
+    while (this.police.abandoned.length) {
+      const v = this.police.abandoned.pop()!;
+      if (!this.parked.includes(v)) this.parked.push(v);
+    }
+    while (this.police.fallen.length > 10) this.police.fallen.shift()!.dispose();
     // people hit by cars: police see it
     // ---------------- missions
     const r = this.missions.update(dt);
@@ -1083,14 +1015,14 @@ export class Game implements MissionAPI {
     const i = this.input;
     const me = this.me;
     const want = new THREE.Vector2();
-    this.aiming = alive && i.mouse(2) && this.weapon === 'pistol';
+    this.arsenal.footInput(dt, alive);
     if (alive && me.state !== 'down' && me.state !== 'dead') {
       const fwd = new THREE.Vector2(-Math.sin(this.camYaw), -Math.cos(this.camYaw));
       const right = new THREE.Vector2(-fwd.y, fwd.x);
       want.addScaledVector(fwd, i.moveY).addScaledVector(right, i.moveX);
       if (want.lengthSq() > 1) want.normalize();
       const run = i.down('ShiftLeft') || i.down('ShiftRight');
-      want.multiplyScalar(this.aiming ? 1.6 : run ? 6.2 : 2.0);
+      want.multiplyScalar((this.aiming ? 1.6 : run ? 6.2 : 2.0) * this.arsenal.speedK);
       // car: get in
       const near = this.nearestCar(2.4);
       if (near && near.sinking <= 0) {
@@ -1120,35 +1052,8 @@ export class Game implements MissionAPI {
           return;
         }
       } else if (!this.missions.startPoint() || Math.hypot(me.pos.x - this.missions.startPoint()!.x, me.pos.z - this.missions.startPoint()!.z) > 2.5) this.hud.prompt(null);
-      // weapons
-      if (i.hit('Digit1')) this.weapon = 'fists';
-      if (i.hit('Digit2')) this.weapon = 'pistol';
-      if (i.hit('KeyR') && this.weapon === 'pistol' && this.clip < 12 && this.ammo > 0) this.reloadT = 1.1;
-      this.fireT -= dt;
-      this.punchT -= dt;
-      if (this.reloadT > 0) {
-        this.reloadT -= dt;
-        if (this.reloadT <= 0) {
-          const n = Math.min(12 - this.clip, this.ammo);
-          this.clip += n;
-          this.ammo -= n;
-        }
-      }
-      if (i.locked && i.mouse(0)) {
-        if (this.weapon === 'pistol' && this.reloadT <= 0 && this.fireT <= 0) {
-          if (this.clip > 0) {
-            this.clip--;
-            this.fireT = 0.22;
-            this.shoot();
-            if (this.clip === 0 && this.ammo > 0) this.reloadT = 1.1;
-          }
-        } else if (this.weapon === 'fists' && this.punchT <= 0) {
-          this.punchT = 0.45;
-          this.punch();
-        }
-      }
       // face the aim
-      if (this.aiming || (i.mouse(0) && this.weapon === 'pistol')) me.heading = this.camYaw + Math.PI;
+      if (this.aiming || this.arsenal.crosshairOn || (i.mouse(0) && this.arsenal.weapon !== 'fists')) me.heading = this.camYaw + Math.PI;
       // knocked by cars
       for (const v of this.allVehicles) {
         if (v.speed < 3) continue;
@@ -1185,6 +1090,8 @@ export class Game implements MissionAPI {
   private driveUpdate(dt: number, alive: boolean) {
     const i = this.input;
     const v = this.inCar!;
+    this.arsenal.carInput(dt, alive);
+    if (this.aiming) this.camLookT = Math.max(this.camLookT, 0.4);
     if (!alive) {
       v.throttle = v.brake = 0;
     } else {
@@ -1377,7 +1284,7 @@ export class Game implements MissionAPI {
         // over the right shoulder
         target.add(new THREE.Vector3(Math.cos(yaw) * 0.55, 0.05, -Math.sin(yaw) * 0.55));
       }
-      const fov = this.aiming ? 48 : 60;
+      const fov = this.aiming ? this.arsenal.aimFov : 60;
       cam.fov += (fov - cam.fov) * Math.min(1, dt * 8);
       cam.updateProjectionMatrix();
     }
@@ -1415,11 +1322,11 @@ export class Game implements MissionAPI {
     h.money = this.money;
     h.clock = this.d.sky.hourLabel;
     h.heat(this.police.level, this.police.searching);
-    h.weapon = this.inCar ? (this.radioOn ? 'Coral 88.3' : '') : this.weapon === 'pistol' ? `Pistol  ${this.clip} / ${this.ammo}${this.reloadT > 0 ? '  · reloading' : ''}` : 'Fists';
+    h.weapon = this.inCar && !this.aiming ? (this.radioOn ? 'Coral 88.3' : '') : this.arsenal.label;
     h.bars(this.health, this.armour);
     const boat = this.extras.ride;
     h.speed(this.inCar ? this.inCar.speed * 2.237 : boat ? Math.abs(boat.speed) * 2.237 : null, this.inCar ? CAR_SPECS[this.inCar.type].name : boat ? 'Speedboat' : '');
-    h.crosshair(!this.inCar && (this.aiming || this.weapon === 'pistol') && this.health > 0);
+    h.crosshair(this.arsenal.crosshairOn && this.health > 0, this.arsenal.hitMarker);
     if (this.inCar) h.prompt(null);
     this.hurtT = Math.max(0, this.hurtT - dt);
     h.hurt(this.hurtT + (this.health < 30 ? 0.25 + Math.sin(performance.now() / 300) * 0.1 : 0));
@@ -1445,43 +1352,4 @@ export class Game implements MissionAPI {
     h.zoomOut = THREE.MathUtils.clamp(((this.inCar?.speed ?? Math.abs(this.extras.ride?.speed ?? 0)) - 10) / 30, 0, 1);
     h.update(dt, P.x, P.z, this.camYaw, heading, blips, way, this.extras.route);
   }
-}
-
-/** ray vs a vertical capsule standing at p (height h, radius r): distance or -1 */
-function rayCapsule(o: THREE.Vector3, d: THREE.Vector3, p: THREE.Vector3, h: number, r: number) {
-  // closest approach in xz, then check the height
-  const ox = o.x - p.x, oz = o.z - p.z;
-  const a = d.x * d.x + d.z * d.z;
-  const b = 2 * (ox * d.x + oz * d.z);
-  const c = ox * ox + oz * oz - r * r;
-  const disc = b * b - 4 * a * c;
-  if (disc < 0 || a < 1e-9) return -1;
-  const t = (-b - Math.sqrt(disc)) / (2 * a);
-  if (t < 0) return -1;
-  const y = o.y + d.y * t;
-  if (y < p.y || y > p.y + h) return -1;
-  return t;
-}
-
-/** ray vs a car's box */
-function rayCar(o: THREE.Vector3, d: THREE.Vector3, v: Vehicle) {
-  const c = Math.cos(v.yaw), s = Math.sin(v.yaw);
-  // to car local (x right/left, z forward)
-  const lx = (o.x - v.pos.x) * c - (o.z - v.pos.z) * s;
-  const lz = (o.x - v.pos.x) * s + (o.z - v.pos.z) * c;
-  const ly = o.y - v.pos.y;
-  const dx = d.x * c - d.z * s, dz = d.x * s + d.z * c, dy = d.y;
-  let tmin = 0, tmax = 200;
-  for (const [oo, dd, lo, hi] of [[lx, dx, -v.halfW, v.halfW], [ly, dy, 0.2, v.meta.H], [lz, dz, -v.halfL, v.halfL]] as const) {
-    if (Math.abs(dd) < 1e-9) {
-      if (oo < lo || oo > hi) return -1;
-      continue;
-    }
-    let t1 = (lo - oo) / dd, t2 = (hi - oo) / dd;
-    if (t1 > t2) [t1, t2] = [t2, t1];
-    tmin = Math.max(tmin, t1);
-    tmax = Math.min(tmax, t2);
-    if (tmin > tmax) return -1;
-  }
-  return tmin;
 }

@@ -19,6 +19,8 @@ export interface CarSpec {
   grip: number;
   mass: number;
   paints: number[];
+  /** how willingly the tail steps out (1 = an ordinary car) */
+  drifty?: number;
 }
 
 export const CAR_SPECS: Record<string, CarSpec> = {
@@ -32,7 +34,13 @@ export const CAR_SPECS: Record<string, CarSpec> = {
   tarpon: { name: 'Tarpon GT', vmax: 88, accel: 11.5, grip: 10.6, mass: 1550, paints: [0xa50f1a, 0x0f1012, 0xd9d6cf, 0x1d3b2a, 0x6d7a86, 0x0e2c5a] },
   van: { name: 'Packet', vmax: 40, accel: 5.2, grip: 5.6, mass: 2600, paints: [0xf2f2f2, 0xc9c9c9, 0x1f4e79] },
   taxi: { name: 'Cormorant Cab', vmax: 50, accel: 7.2, grip: 7.0, mass: 1500, paints: [0xf6c20f] },
-  police: { name: 'Interceptor', vmax: 66, accel: 11, grip: 8.6, mass: 1700, paints: [0x101214] },
+  police: { name: 'Interceptor', vmax: 60, accel: 9.2, grip: 8.0, mass: 1700, paints: [0x101214] },
+  muscle: { name: 'Bulldog SS', vmax: 80, accel: 11, grip: 7.6, mass: 1650, drifty: 1.3, paints: [0xf26a1b, 0x0f1012, 0xe8e6e1, 0x1c3f94, 0x2d5e3a, 0xb3122e] },
+  hatch: { name: 'Sandpiper GTI', vmax: 66, accel: 9.6, grip: 8.6, mass: 1250, paints: [0xd8262f, 0xf2f2f2, 0x1a1a1c, 0x3a6ea5, 0x8a8f96] },
+  wagon: { name: 'Gannet Estate', vmax: 54, accel: 7.6, grip: 7.2, mass: 1600, paints: [0x24452f, 0xc7b89a, 0x1d2a3a, 0x8a8f96, 0x6b1f22, 0xe9e7e2] },
+  drift: { name: 'Kaze R', vmax: 74, accel: 10.5, grip: 8.4, mass: 1240, drifty: 1.6, paints: [0xf2f2f2, 0x111214, 0xf5b700, 0x00b3a4, 0x7a3cff, 0xff2d55] },
+  limo: { name: 'Regent Stretch', vmax: 50, accel: 6.2, grip: 6.6, mass: 2900, paints: [0x0d0d0f, 0xf2f2f2, 0x1d2a3a] },
+  jeep: { name: 'Gator 4x4', vmax: 50, accel: 7.4, grip: 6.8, mass: 2000, paints: [0x4d5a3c, 0xc7b89a, 0x2f3236, 0xb3261e, 0xf2f2f2, 0x1f4e79] },
 };
 
 export type Driver = 'player' | 'ai' | 'police' | null;
@@ -62,6 +70,10 @@ export class Vehicle {
   private wheelSpin = 0;
   /** 0..1 how sideways it's going (for tyre smoke + squeal) */
   slip = 0;
+  /** sliding on purpose (see step), the slip angle (rad) while it lasts */
+  drifting = false;
+  driftAngle = 0;
+  private driftOut = 0;
   /** an impact this frame (m/s), for sound / camera shake / damage */
   impact = 0;
   siren = false;
@@ -205,7 +217,9 @@ export class Vehicle {
     const thr = dead || fly ? 0 : this.throttle;
     const brk = dead || fly ? 0 : this.brake;
     // engine: strong low down, fading towards top speed
-    if (thr > 0) {
+    // (the handbrake locks the driven rear wheels: the engine can't push through it)
+    if (thr > 0 && this.handbrake) vf += s.accel * thr * 0.15 * dt;
+    else if (thr > 0) {
       if (vf < -0.5) vf += 14 * thr * dt;
       else vf += s.accel * thr * Math.max(0.08, 1 - (vf / s.vmax) ** 2) * dt;
     }
@@ -216,25 +230,47 @@ export class Vehicle {
     // rolling + air drag
     vf -= vf * (0.02 + Math.abs(vf) * 0.0007) * dt;
     if (thr === 0 && brk === 0) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 1.2 * dt);
-    if (this.handbrake) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 6 * dt);
-    // steering: less lock at speed
-    const lock = 0.62 / (1 + Math.abs(vf) * 0.045);
+    if (this.handbrake) vf -= Math.sign(vf) * Math.min(Math.abs(vf), (this.drifting ? 2.2 : 6) * dt);
+    // steering: less lock at speed (more of it held in a drift, for the counter-steer)
+    const lock = 0.62 / (1 + Math.abs(vf) * (this.drifting ? 0.018 : 0.045));
     const ang = this.steer * lock;
     const wb = this.meta.wb;
     const target = (vf * Math.tan(ang)) / wb;
-    const grip = fly ? 0 : s.grip * (this.handbrake ? 0.22 : 1) * (dead ? 0.6 : 1);
-    // yaw follows the steering, sliding when the rear lets go
-    const yawResp = this.handbrake ? 2.2 : 7;
-    // in the air the wheels do nothing: only a little steering to line up the landing
-    if (fly) this.yawRate += (this.steer * 0.9 - this.yawRate) * Math.min(1, dt * 1.5);
-    else this.yawRate += (target * (this.handbrake ? 1.35 : 1) - this.yawRate) * Math.min(1, yawResp * dt);
+    // ---- drifting: the handbrake (or a big lift-and-turn / power-on flick in a lively car) breaks the rear loose;
+    // then the throttle holds the angle, the counter-steer catches it, and the car keeps most of its speed
+    const beta = Math.atan2(vl, Math.max(2, Math.abs(vf)));
+    const lively = (s.drifty ?? 1) * (s.accel >= 10 ? 1.15 : 0.9);
+    if (!fly && !dead && vf > 7) {
+      if (this.handbrake) this.drifting = true;
+      else if (thr > 0.6 && Math.abs(this.steer) > 0.75 && vf > 13 && lively > 1.05 && Math.abs(this.yawRate) > 0.35) this.drifting = true;
+    }
+    if (this.drifting) {
+      const settled = Math.abs(beta) < 0.09 && !this.handbrake;
+      this.driftOut = settled ? this.driftOut + dt : 0;
+      if (this.driftOut > 0.25 || vf < 4 || fly || dead) this.drifting = false;
+    }
+    let grip = fly ? 0 : s.grip * (dead ? 0.6 : 1);
+    if (this.drifting) {
+      // the rear lets go: the velocity follows the nose slowly
+      grip *= this.handbrake ? 0.16 : 0.3 / Math.min(1.6, lively);
+      // yaw: the steering (with the counter-steer it allows), the throttle pushing the tail out, the slide's own pull
+      const push = thr * Math.sign(beta || this.steer) * 0.55 * lively;
+      const want = target * 0.75 + push + beta * 0.25;
+      this.yawRate += (want - this.yawRate) * Math.min(1, 3.4 * dt);
+      // past ~75 degrees it's a spin
+      if (Math.abs(beta) > 1.3) this.yawRate *= 1 - Math.min(1, dt * 0.5);
+      // the sideways speed is fed back into forward speed (the throttle drives it through the slide)
+      vf += Math.abs(vl) * (0.1 + thr * 0.22) * dt;
+    } else if (fly) this.yawRate += (this.steer * 0.9 - this.yawRate) * Math.min(1, dt * 1.5);
+    else this.yawRate += (target - this.yawRate) * Math.min(1, 7 * dt);
     // the lateral grip limit: past it the car slides
     const latAcc = Math.abs(vf * this.yawRate);
     const limit = s.grip * 1.55;
-    const over = Math.max(0, latAcc - limit) / limit;
+    const over = this.drifting ? 0 : Math.max(0, latAcc - limit) / limit;
     vl -= vl * Math.min(1, grip * (1 / (1 + over * 2)) * dt);
-    // sliding converts a little forward speed into sideways motion (drift)
-    if (this.handbrake && Math.abs(vf) > 6 && !fly) vl += this.yawRate * vf * 0.012;
+    // the handbrake throws the tail out (drift entry)
+    if (this.handbrake && Math.abs(vf) > 6 && !fly) vl += this.yawRate * vf * 0.3 * dt;
+    this.driftAngle = this.drifting ? beta : 0;
     this.slip = fly ? 0 : THREE.MathUtils.clamp(Math.abs(vl) / 6 + over * 0.8, 0, 1);
     if (fly) {
       // keep the momentum: the car turns under it, the velocity does not follow

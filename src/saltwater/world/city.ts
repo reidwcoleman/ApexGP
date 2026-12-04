@@ -84,8 +84,9 @@ export class GeoBuilder {
   }
 }
 
-const WHITE: [number, number, number] = [0.92, 0.92, 0.9];
-const YELLOW: [number, number, number] = [0.95, 0.72, 0.12];
+// (road paint is never white-white: a worn, dusty off-white and a dull amber)
+const WHITE: [number, number, number] = [0.68, 0.68, 0.65];
+const YELLOW: [number, number, number] = [0.78, 0.56, 0.12];
 
 export interface PlacedInstance {
   type: string;

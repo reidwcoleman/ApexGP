@@ -27,6 +27,8 @@ export interface Cop {
   planT: number;
   /** lane driving (far away) until it has you in sight, then physical pursuit */
   lane: AiDriver | null;
+  /** shots fired at you in this stand-off */
+  shots?: number;
 }
 
 export class Police {
@@ -43,6 +45,24 @@ export class Police {
   /** the player's last known position (the search centre) */
   readonly lastKnown = new THREE.Vector3();
   onShoot: ((from: THREE.Vector3, at: THREE.Vector3, hit: boolean) => void) | null = null;
+  /** cruisers knocked out of the chase (wrecked, or the crew down): the game takes them over as parked cars */
+  readonly abandoned: Vehicle[] = [];
+  /** officers who went down (left lying where they fell) */
+  readonly fallen: Human[] = [];
+
+  /** a shot into a moving cruiser through the glass: the driver is hit and the car rolls to a stop */
+  hitCrew(car: Vehicle): boolean {
+    const i = this.cops.findIndex((c) => c.car === car);
+    if (i < 0) return false;
+    const c = this.cops[i];
+    if (c.officer) return false;
+    car.siren = false;
+    car.driver = null;
+    car.throttle = 0;
+    this.cops.splice(i, 1);
+    this.abandoned.push(car);
+    return true;
+  }
 
   constructor(
     private map: CityMap,
@@ -123,7 +143,7 @@ export class Police {
         this.lastKnown.copy(P);
       } else {
         this.lostT += dt;
-        if (this.lostT > 10 + this.level * 2) {
+        if (this.lostT > 6 + this.level * 1.5) {
           this.level--;
           this.lostT = 0;
           if (this.level === 0) this.clear();
@@ -131,17 +151,27 @@ export class Police {
       }
     }
     // keep enough cruisers
-    const want = this.level === 0 ? 0 : Math.min(7, 1 + this.level * 1.4);
+    const want = this.level === 0 ? 0 : Math.min(5, Math.round(1 + this.level * 0.85));
     const active = this.cops.filter((c) => c.state !== 'leave').length;
     this.spawnT -= dt;
     if (active < want && this.spawnT <= 0) {
-      this.spawnT = 3.5 - this.level * 0.4;
+      this.spawnT = 6.5 - this.level * 0.7;
       this.spawnCop(P);
     }
     const target = this.seen ? P : this.lastKnown;
     for (let i = this.cops.length - 1; i >= 0; i--) {
       const c = this.cops[i];
       const car = c.car;
+      // a wrecked cruiser, or one whose officer is down, is out of it: the car stays where it is (yours to take)
+      if (car.health <= 0 || (c.officer && !c.officer.alive)) {
+        car.siren = false;
+        car.driver = null;
+        car.lights = false;
+        this.cops.splice(i, 1);
+        this.abandoned.push(car);
+        if (c.officer) this.fallen.push(c.officer);
+        continue;
+      }
       const d = car.pos.distanceTo(P);
       if (c.state === 'leave') {
         car.siren = false;
@@ -161,11 +191,13 @@ export class Police {
           if (dist > 9) w.copy(toP).multiplyScalar(4 / dist);
           o.heading = Math.atan2(toP.x, toP.y);
           c.fireT -= dt;
-          if (c.fireT <= 0 && player.alive && dist < 45 && losCheck(o.pos, P)) {
-            c.fireT = 0.6 + this.r() * 0.9;
-            const hitChance = THREE.MathUtils.clamp(0.55 - dist * 0.008 - player.vel.length() * 0.03, 0.08, 0.6);
+          if (c.fireT <= 0 && player.alive && dist < 40 && losCheck(o.pos, P)) {
+            c.fireT = 1.3 + this.r() * 1.4;
+            // (they warn before they hit: the first shots of a stand-off go wide)
+            c.shots = (c.shots ?? 0) + 1;
+            const hitChance = c.shots < 3 ? 0 : THREE.MathUtils.clamp(0.36 - dist * 0.009 - player.vel.length() * 0.05, 0.04, 0.36);
             const hit = this.r() < hitChance;
-            if (hit) damagePlayer(4 + this.level * 1.5, o.pos);
+            if (hit) damagePlayer(3 + this.level * 0.8, o.pos);
             this.onShoot?.(o.pos.clone().setY(o.pos.y + 1.4), P.clone().setY(P.y + 1.1), hit);
           }
           // back in the car if you drive off
@@ -264,8 +296,10 @@ export class Police {
         const o = new Human(this.people, { female: false, body: 'Pilot_Male_03', tone: this.r(), hair: 'none', hairColor: 0x1a1a1a, top: 'polo', topColor: 0x1b2b4a, bottom: 'trousers', bottomColor: 0x111622, cap: 0x111622 });
         const door = car.doorPos();
         o.pos.copy(door);
+        o.health = 70;
         this.scene.add(o.root);
         c.officer = o;
+        c.shots = 0;
       }
     }
     // arrest: you're stopped (or on foot) with an officer or cruiser right next to you
@@ -340,6 +374,8 @@ export class Police {
       c.officer?.dispose();
     }
     this.cops.length = 0;
+    for (const o of this.fallen) o.dispose();
+    this.fallen.length = 0;
     this.level = 0;
     this.heat = 0;
     this.bustT = 0;

@@ -164,6 +164,43 @@ export class Fx {
     this.boomT = 0.45;
   }
 
+  /** rocket exhaust: a lingering grey puff (k = how thick) */
+  trail(at: THREE.Vector3, k = 1, grey = 0.75) {
+    this.emit({ x: at.x + (Math.random() - 0.5) * 0.2, y: at.y + (Math.random() - 0.5) * 0.2, z: at.z + (Math.random() - 0.5) * 0.2, vx: (Math.random() - 0.5) * 0.4, vy: 0.3 + Math.random() * 0.3, vz: (Math.random() - 0.5) * 0.4, life: 2.2, max: 2.2, size: 0.35 * k, grow: 1.6 * k, r: grey, g: grey, b: grey, a: 0.45, drag: 0.97 });
+  }
+
+  /** the flame out of a nozzle, blowing back along -dir */
+  flame(at: THREE.Vector3, dir: THREE.Vector3, k = 1) {
+    for (let i = 0; i < 2; i++) this.emit({ x: at.x, y: at.y, z: at.z, vx: -dir.x * 6 + (Math.random() - 0.5), vy: -dir.y * 6 + (Math.random() - 0.5), vz: -dir.z * 6 + (Math.random() - 0.5), life: 0.12, max: 0.12, size: 0.4 * k, grow: -1, r: 1, g: 0.55 + Math.random() * 0.25, b: 0.15, a: 1, add: true });
+    this.flash.position.copy(at);
+    this.flash.intensity = Math.max(this.flash.intensity, 12 * k);
+    this.flashT = Math.max(this.flashT, 0.03);
+  }
+
+  /** a ball of colour: a skyrocket going off */
+  burstColour(at: THREE.Vector3, col: THREE.Color, n = 90) {
+    for (let i = 0; i < n; i++) {
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(9 + Math.random() * 6);
+      const c = Math.random() < 0.25 ? new THREE.Color(1, 0.95, 0.8) : col;
+      this.emit({ x: at.x, y: at.y, z: at.z, vx: v.x, vy: v.y, vz: v.z, life: 1.1 + Math.random() * 0.8, max: 1.6, size: 0.22, r: c.r, g: c.g, b: c.b, a: 1, add: true, grav: 3, drag: 0.955 });
+    }
+  }
+
+  /** a glint along the ray gun's bolt */
+  sparkle(at: THREE.Vector3, col: THREE.Color, size = 0.25) {
+    this.emit({ x: at.x + (Math.random() - 0.5) * 0.15, y: at.y + (Math.random() - 0.5) * 0.15, z: at.z + (Math.random() - 0.5) * 0.15, vx: (Math.random() - 0.5) * 1.2, vy: (Math.random() - 0.5) * 1.2, vz: (Math.random() - 0.5) * 1.2, life: 0.35, max: 0.35, size, grow: -0.5, r: col.r, g: col.g, b: col.b, a: 1, add: true });
+  }
+
+  /** a spent case flicked out of the gun */
+  brass(at: THREE.Vector3, side: THREE.Vector3) {
+    this.emit({ x: at.x, y: at.y, z: at.z, vx: side.x * 2.5 + (Math.random() - 0.5), vy: 2 + Math.random(), vz: side.z * 2.5 + (Math.random() - 0.5), life: 0.9, max: 0.9, size: 0.035, r: 0.95, g: 0.7, b: 0.25, a: 1, grav: 9.8, drag: 0.99 });
+  }
+
+  /** a splash (a lure, a fish, a body in the water) */
+  splash(at: THREE.Vector3, k = 1) {
+    for (let i = 0; i < 14 * k; i++) this.emit({ x: at.x + (Math.random() - 0.5) * 0.3, y: at.y, z: at.z + (Math.random() - 0.5) * 0.3, vx: (Math.random() - 0.5) * 2.5 * k, vy: 1.5 + Math.random() * 2.5 * k, vz: (Math.random() - 0.5) * 2.5 * k, life: 0.7, max: 0.7, size: 0.12 + Math.random() * 0.1, grow: 0.3, r: 0.95, g: 0.97, b: 1, a: 0.7, grav: 9, drag: 0.98 });
+  }
+
   /** white water thrown off a boat's bow and stern */
   spray(at: THREE.Vector3, vel: THREE.Vector3, k: number) {
     if (Math.random() > k) return;

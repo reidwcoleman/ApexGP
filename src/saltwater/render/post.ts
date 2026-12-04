@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { chromebook, chromebookPixelRatio } from '../../core/chromebook';
-import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, SMAAPreset, VignetteEffect, BrightnessContrastEffect, HueSaturationEffect, Effect, EffectAttribute } from 'postprocessing';
+import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, SMAAPreset, VignetteEffect, HueSaturationEffect, Effect, EffectAttribute, NoiseEffect, BlendFunction, ChromaticAberrationEffect } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 
 /** a radial blur from the screen centre that grows with speed (the world streaking past) */
@@ -23,6 +23,48 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   }
 }
 
+/** keeps the HDR image finite and positive before bloom and tone mapping (a NaN, an inf or a negative from a
+ *  specular highlight in half float poisons AgX's log curve: white blocks and green speckle) */
+class SanitizeEffect extends Effect {
+  constructor() {
+    super(
+      'Sanitize',
+      /* glsl */ `
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+  vec3 c = inputColor.rgb;
+  // (x != x is optimised away by some compilers: isnan / isinf, and a comparison a NaN always fails)
+  if (any(isnan(c)) || any(isinf(c)) || !(c.r < 1e5 && c.g < 1e5 && c.b < 1e5)) c = vec3(0.0);
+  outputColor = vec4(clamp(c, 0.0, 400.0), 1.0);
+}`,
+      // (SRC: replace, never blend by alpha; glass and particles leave alpha < 1 and that let the raw HDR through)
+      { blendFunction: BlendFunction.SRC },
+    );
+  }
+}
+
+/** the grade after tone mapping: an S-curve round mid grey and a faint split tone (cool shadows, warm
+ *  highlights), clamped first. (postprocessing's BrightnessContrastEffect above ~0.07 turns the darkest pixels
+ *  white and green: ACES leaves them a hair below zero) */
+class GradeEffect extends Effect {
+  constructor(contrast: number) {
+    super(
+      'Grade',
+      /* glsl */ `
+uniform float contrast;
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+  vec3 c = clamp(inputColor.rgb, 0.0, 1.0);
+  // contrast as a smooth S (no clipping at either end)
+  vec3 s = c * c * (3.0 - 2.0 * c);
+  c = mix(c, s, contrast);
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c *= mix(vec3(0.985, 1.0, 1.03), vec3(1.025, 1.0, 0.975), smoothstep(0.15, 0.85, l));
+  outputColor = vec4(clamp(c, 0.0, 1.0), inputColor.a);
+}`,
+      { blendFunction: BlendFunction.SRC, uniforms: new Map([['contrast', new THREE.Uniform(contrast)]]) },
+    );
+  }
+}
+
 /**
  * Renderer + post: scene render (HDR half float), screen-space AO for contact shadows under
  * cars and people (the buildings carry baked AO), bloom for neon / lamps / sun glints, AgX
@@ -33,7 +75,7 @@ export class Pipeline {
   readonly composer: EffectComposer;
   readonly bloom: BloomEffect;
   readonly tone: ToneMappingEffect;
-  readonly grade: BrightnessContrastEffect;
+  readonly grade: GradeEffect;
   readonly sat: HueSaturationEffect;
   ao: N8AOPostPass | null = null;
   private speedFx = new SpeedBlurEffect();
@@ -44,6 +86,7 @@ export class Pipeline {
   private scale = 1;
 
   constructor(canvas: HTMLCanvasElement, readonly scene: THREE.Scene, readonly camera: THREE.PerspectiveCamera, opts: { ao?: boolean } = {}) {
+    const Q = new URLSearchParams(location.search);
     const r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true });
     r.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     r.outputColorSpace = THREE.SRGBColorSpace;
@@ -73,13 +116,22 @@ export class Pipeline {
       this.composer.addPass(ao as unknown as import('postprocessing').Pass);
     }
     this.bloom = new BloomEffect({ intensity: 0.75, luminanceThreshold: 1.5, luminanceSmoothing: 0.35, mipmapBlur: true, radius: 0.65 });
+    // ACES, then a photographic grade: a touch more contrast, a little less of ACES's own saturation push.
+    // (AgX and PBR Neutral were tried 2026-12-04: in this pipeline both blow highlights to white blocks with
+    // green speckle, even with the HDR sanitised first; ACES stays clean)
     this.tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-    this.grade = new BrightnessContrastEffect({ brightness: 0.0, contrast: 0.07 });
-    this.sat = new HueSaturationEffect({ saturation: 0.06 });
-    const vignette = new VignetteEffect({ offset: 0.32, darkness: 0.42 });
+    this.grade = new GradeEffect(0.32);
+    this.sat = new HueSaturationEffect({ saturation: 0.04 });
+    const vignette = new VignetteEffect({ offset: 0.3, darkness: 0.46 });
+    // a camera's own imperfections, kept faint: grain in the image, colour fringing toward the corners
+    const grain = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: false });
+    grain.blendMode.opacity.value = chromebook() ? 0 : 0.11;
+    const fringe = new ChromaticAberrationEffect({ offset: new THREE.Vector2(0.00045, 0.0003), radialModulation: true, modulationOffset: 0.35 });
     const smaa = new SMAAEffect({ preset: SMAAPreset.HIGH });
+    if (!Q.has('nosan')) this.composer.addPass(new EffectPass(camera, new SanitizeEffect()));
     this.composer.addPass(new EffectPass(camera, this.bloom, this.tone));
-    this.composer.addPass(new EffectPass(camera, this.grade, this.sat, vignette, this.speedFx));
+    this.composer.addPass(new EffectPass(camera, this.grade, this.sat, vignette, ...(Q.has('nograin') ? [] : [grain]), this.speedFx));
+    if (!chromebook() && !Q.has('nofringe')) this.composer.addPass(new EffectPass(camera, fringe));
     // (Chromebook mode: no SMAA pass, a whole full-screen pass saved)
     if (!chromebook()) this.composer.addPass(new EffectPass(camera, smaa));
     this.resize();
