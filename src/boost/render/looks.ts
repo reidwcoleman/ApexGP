@@ -226,8 +226,8 @@ export const MAPS: Record<MapId, MapLook> = {
     snow: 0,
     concourse: 0x2a2e36,
     theme: {
-      pitchA: [0.095, 0.285, 0.045],
-      pitchB: [0.06, 0.195, 0.03],
+      pitchA: [0.07, 0.25, 0.05],
+      pitchB: [0.04, 0.15, 0.03],
       pattern: 0,
       line: [0.92, 0.95, 1.0],
       lineGlow: 0.05,

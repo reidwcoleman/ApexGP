@@ -99,6 +99,10 @@ export class Game {
   mode: Mode = 'attract';
   me = -1;
   bots = new Map<number, Bot>();
+  /** dev only (?pilot=1): a bot drives my car, for camera and look tests */
+  private pilot: Bot | null = null;
+  /** dev/test hook: scripted input for my car (camera tests drive with it) */
+  inputHook: ((w: World) => Input) | null = null;
   views: CarView[] = [];
   private ballQ = new THREE.Quaternion();
   private prev: { p: V3; q: THREE.Quaternion }[] = [];
@@ -290,6 +294,7 @@ export class Game {
     this.mode = 'offline';
     this.setup(this.botRoster(size, skill, true), true);
     this.me = 0;
+    this.pilot = import.meta.env.DEV && this.q.get('pilot') ? new Bot(0, 0.8) : null;
     this.world.start({ minutes });
     this.enterMatch();
   }
@@ -768,7 +773,7 @@ export class Game {
       const mine = this.me >= 0 ? this.myInput() : noInput();
       for (let i = 0; i < w.cars.length; i++) {
         const bot = this.bots.get(i);
-        if (i === this.me) inputs.push(mine);
+        if (i === this.me) inputs.push(this.inputHook ? this.inputHook(w) : this.pilot ? this.pilot.step(w) : mine);
         else if (bot) inputs.push(bot.step(w));
         else if (this.mode === 'host' && this.host) {
           const r = this.host.nextInput(this.owners[i]);

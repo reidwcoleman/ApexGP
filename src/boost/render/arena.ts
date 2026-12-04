@@ -575,6 +575,8 @@ function shell(): THREE.Group {
     lowMat,
     /* glsl */ `
     ${GOAL_CUT}
+    // (seen from behind, from a camera out past the wall, it isn't there: the real game's walls are one-way)
+    if (dot(vNormal, vViewPosition) < 0.0) discard;
     float side = sign(vSim.y);
     vec3 team = side < 0.0 ? vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}) : vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)});
     float tw = smoothstep(-2500.0, 2500.0, vSim.y);
@@ -604,6 +606,8 @@ function shell(): THREE.Group {
   // round the ball and the cars. The ceiling is the same glass, gridded flat.
   const glassFrag = (ceil: boolean) => /* glsl */ `
     ${ceil ? '' : GOAL_CUT}
+    // from behind (the camera out past the wall or over the ceiling) the glass is only a faint sheen
+    float bbBack = step(${ceil ? '0.0, dot(vNormal, vViewPosition)' : 'dot(vNormal, vViewPosition), 0.0'});
     float tw = smoothstep(-3000.0, 3000.0, vSim.y);
     vec3 team = mix(vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}), vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)}), tw);
     float z = vSim.z;
@@ -641,12 +645,14 @@ function shell(): THREE.Group {
     float a = ${ceil ? '0.05' : '0.1 + lower * 0.12'} + fres * 0.6 + hexL * 0.1 + hexB * 0.03 + smudge * 0.04;
     a = mix(a, 0.85, frame);
     a += near * near * (0.06 + hexL * 0.3);
+    a = mix(a, a * 0.22, bbBack);
     diffuseColor.a = clamp(a, 0.0, 1.0);
     float night = mix(1.0, 0.45, uDay);
     vec3 bbEmit = team * frameLine * frame * ${ceil ? '0.0' : '0.55'} * night
       + team * hexB * (0.08 + 0.06 * pulse) * ${ceil ? '0.3' : '(0.4 + lower * 0.6)'} * night
       + team * hexL * (0.025 + 0.02 * pulse) * night
       + mix(team, vec3(0.9, 0.95, 1.0), 0.2) * near * near * (hexL * 0.9 + 0.08);
+    bbEmit *= 1.0 - bbBack * 0.7;
     `;
   const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.28, metalness: 0, transparent: true, opacity: 1, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 0.55, specularIntensity: 0.45 });
   simPatch(glassMat, glassFrag(false), { uTime: uT, uNear }, 'uniform float uTime;\nuniform vec4 uNear[9];');
@@ -1079,9 +1085,10 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
     float dens = 0.75 + 0.5 * bbNoise(vBB / vec2(420.0, 260.0)) + 0.2 * (bbNoise(vBB / vec2(90.0, 120.0)) - 0.5);
     vec3 crowdAvg = mix(vec3(0.12, 0.12, 0.13), teamC * 0.55, 0.14 + 0.3 * wave) * dens * (1.0 - walk) * (1.0 + wave * 2.2) + vec3(0.1) * walk;
     vec3 avg = mix(seatC, crowdAvg, 0.75 * (1.0 - step(hb, 0.12) * 0.5));
-    col = mix(col, mix(avg, floorC, tread * 0.6), smoothstep(0.3, 0.8, px));
+    col = mix(col, mix(avg, floorC, tread * 0.6), smoothstep(0.18, 0.55, px));
     // the roof shades the upper rows by day
-    col *= mix(1.0, 1.2, uDay) * (1.0 - uDay * 0.35 * smoothstep(2300.0, 4300.0, vSim.z));
+    // (kept a step under the pitch, which is where the light and the eye should be)
+    col *= mix(1.0, 0.92, uDay) * (1.0 - uDay * 0.4 * smoothstep(1800.0, 4300.0, vSim.z));
     float aisle = step(fract(vBB.x / 1500.0), 0.03);
     col = mix(col, mix(vec3(0.05), uTrim * 0.3, 0.5) * mix(0.6, 1.0, uDay), aisle);
     diffuseColor.rgb *= col;

@@ -217,7 +217,8 @@ export class CarView {
           seam = max(seam, (1.0 - smoothstep(0.12, 0.3, abs(o.x - 30.0))) * step(33.0, ay) * step(4.0, o.z) * step(o.z, 20.0));
           diffuseColor.rgb *= 1.0 - seam * 0.7;
           // the wheel wells: dark inside each arch
-          float well = max(step(length(o.xz - uArchF.xy), uArchF.z - 0.5), step(length(o.xz - uArchR.xy), uArchR.z - 0.5));
+          // (out where the wheels are only: inboard of them the same circle is the tail panel, the bonnet)
+          float well = max(step(length(o.xz - uArchF.xy), uArchF.z - 0.5), step(length(o.xz - uArchR.xy), uArchR.z - 0.5)) * step(22.0, ay);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.018), well);
           // dark sills along the bottom
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03), smoothstep(-8.0, -10.0, o.z));`,
@@ -269,13 +270,16 @@ export class CarView {
     };
     carbon.customProgramCacheKey = () => 'bbcarbon';
     // tinted glass: dark looking straight in, the stadium in it toward the edges (as glass does)
-    const glass = new THREE.MeshPhysicalMaterial({ color: 0x020306, roughness: 0.03, metalness: 0, envMapIntensity: 1.6, clearcoat: 1, clearcoatRoughness: 0, specularIntensity: 1 });
+    // (one reflective layer only: a clear coat on top doubled the stands' stripes in it)
+    const glass = new THREE.MeshPhysicalMaterial({ color: 0x05070c, roughness: 0.06, metalness: 0.1, envMapIntensity: 1.15, specularIntensity: 1, sheen: 0.4, sheenColor: new THREE.Color(0x30405a), sheenRoughness: 0.5 });
     const accentM = new THREE.MeshPhysicalMaterial({ color: accC, metalness: look.finish === 2 ? 0.85 : 0.5, roughness: look.finish === 1 ? 0.55 : 0.26, clearcoat: look.finish === 1 ? 0.1 : 1, clearcoatRoughness: 0.05 });
     const grilleM = new THREE.MeshStandardMaterial({ map: grilleTex(), roughness: 0.6, metalness: 0.3 });
     grilleM.map!.repeat.set(1, 1);
-    const rubber = new THREE.MeshStandardMaterial({ color: 0x18181a, roughness: 0.86, metalness: 0, bumpMap: tread(), bumpScale: 1.2 });
+    const rubber = new THREE.MeshStandardMaterial({ color: 0x1c1c1f, roughness: 0.8, metalness: 0, bumpMap: tread(), bumpScale: 2.2 });
     // gunmetal rims (a painted accent shows on the calipers and the centre caps)
-    const rimM = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0x3a3e46).lerp(accC, look.accent === 0xffffff ? 0 : 0.18), roughness: 0.28, metalness: 0.85, clearcoat: 0.8, envMapIntensity: 1.6 });
+    // machined silver rims, a touch of the accent in them: they read as wheels from the chase camera
+    // (dark rims went black at any distance)
+    const rimM = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0xb4bac4).lerp(accC, look.accent === 0xffffff ? 0 : 0.12), roughness: 0.24, metalness: 0.92, clearcoat: 0.6, clearcoatRoughness: 0.1, envMapIntensity: 1.7 });
     const chrome = new THREE.MeshStandardMaterial({ color: 0xe8ecf2, roughness: 0.12, metalness: 1, envMapIntensity: 2 });
     const discM = new THREE.MeshStandardMaterial({ color: 0x3a3c42, roughness: 0.45, metalness: 0.8 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.5, metalness: 0.5 });
@@ -295,7 +299,7 @@ export class CarView {
     add(g.accent, accentM);
     add(g.grille, grilleM, false);
     add(g.head, new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 5, 5.6) }), false);
-    add(g.tail, new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 0.3, 0.22) }), false);
+    add(g.tail, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.025, 0.02) }), false);
     // boost nozzles and flames
     this.nozzleGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.035, 0.02, 0.015) });
     this.flameMat = new THREE.ShaderMaterial({

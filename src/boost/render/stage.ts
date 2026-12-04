@@ -206,7 +206,7 @@ export class Stage {
     }
     this.bloom = new BloomEffect({ intensity: 1.15, luminanceThreshold: 0.78, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.72, levels: this.quality === 2 ? 8 : 5 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-    const grade = new GradeEffect({ vibrance: 0.48, contrast: 0.25, lift: 0.005 });
+    const grade = new GradeEffect({ vibrance: 0.38, contrast: 0.27, lift: 0.004 });
     const vig = new VignetteEffect({ offset: 0.3, darkness: 0.55 });
     // SMAA (three passes) on real GPUs, FXAA (one) on integrated ones
     const aa = this.quality === 2 ? new SMAAEffect({ preset: SMAAPreset.HIGH }) : new FXAAEffect();

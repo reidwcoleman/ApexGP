@@ -284,9 +284,25 @@ def build(k, c):
         y = -wT * 0.55 + i * wT * 0.275
         add(box(f'b{k}_fin', x0 - 2.5, x0 + 10, y - 0.4, y + 0.4, zb - 1, zb + 6, 'carbon', 0.2))
     tz = dz - c.get('tailDrop', 4.5)
-    add(box(f'b{k}_tailbar', x0 - 0.9, x0 + 1.2, -wT * 0.86, wT * 0.86, tz - 1.8, tz, 'tail', 0.4))
-    for s in (1, -1):
-        add(box(f'b{k}_tailcap', x0 - 0.9, x0 + 2.5, s * wT * 0.62, s * (wT - 1.2), tz - 4.5, tz + 0.4, 'tail', 0.6))
+    # a full-width LED bar and big wraparound clusters at the corners: the chase camera's view of every car
+    add(box(f'b{k}_tailbar', x0 - 1.1, x0 + 1.2, -wT * 0.9, wT * 0.9, tz - 2.8, tz, 'tail', 0.5))
+    # the clusters on the back of the rear haunches (the pods stand proud of the tail)
+    wx, wr, wz = c['wr'][0], c['wr'][1], c['wr'][2]
+    zt = wz + wr + c.get('podR', 3.5)
+    yo, yi = W * 0.995, W - c.get('podIn', 19)
+    zl = zt - 6.5
+
+    def podx(z):
+        t = (z - (zb + 3)) / max(1e-6, zt - (zb + 3))
+        return wx - (wr + 12) + 6 * t
+
+    if podx(zl) < x0 - 1:
+        for s in (1, -1):
+            xf = podx(zl) + 1.2
+            add(hull(f'b{k}_tailcap', [(xx, s * yy, zz) for xx in (xf - 1.4, xf + 3) for yy in (yi + 3.5, yo - 4.5) for zz in (zl - 2.6, zl + 1.4)], 'tail'))
+    else:
+        for s in (1, -1):
+            add(box(f'b{k}_tailcap', x0 - 1.1, x0 + 4.5, s * wT * 0.58, s * (wT - 0.6), tz - 6.5, tz + 0.8, 'tail', 0.9))
     for (jx, jy, jz) in c['jets']:
         add(box(f'b{k}_exh', x0 - 2.2, x0 + 3, jy - 6.5, jy + 6.5, jz - 6, jz + 6, 'carbon', 1.6))
 

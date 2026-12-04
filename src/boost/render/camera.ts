@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { normalAt, sdf } from '../sim/arena.ts';
+import { ARENA, normalAt, sdf } from '../sim/arena.ts';
 import { V3 } from '../sim/math.ts';
 import { S } from './stage.ts';
 
@@ -20,6 +20,19 @@ import { S } from './stage.ts';
 
 /** the car's half height from behind, wheels and all, for keeping it in frame */
 const CAR_H = 45;
+
+/**
+ * Where the camera may sit: anywhere inside the arena, and (as the real one does) out behind the
+ * walls and the ceiling glass too, which the renderer shows see-through from behind, so a car
+ * on a wall or in a corner keeps its normal view instead of the boom squeezing in on it. Never
+ * under the floor, too far over the roof, or into a goal's housing (solid, from both sides).
+ */
+function camOk(x: number, y: number, z: number): boolean {
+  if (sdf(x, y, z) >= 45) return true;
+  if (z < 45 || z > ARENA.Z + 320) return false;
+  if (Math.abs(y) > ARENA.Y - 260 && Math.abs(x) < ARENA.GOAL_W + 420 && z < ARENA.GOAL_H + 420) return false;
+  return true;
+}
 
 export const CAM = { FOV: 110, DIST: 270, HEIGHT: 100, ANGLE: -4, STIFF: 0.45, TRANS: 1.2 };
 
@@ -257,7 +270,7 @@ export class ChaseCam {
     const place = (p: number) => {
       tilt(p);
       want.copy(pivot).addScaled(fw, -dist).addScaled(rup, CAM.HEIGHT);
-      return sdf(want.x, want.y, want.z) >= 45;
+      return camOk(want.x, want.y, want.z);
     };
     // a high ball dips the rig under it until the floor (or the wall behind) stops it; the view
     // still tilts up the full amount below, so the camera keeps its distance and looks up
@@ -275,13 +288,13 @@ export class ChaseCam {
     }
     // blocked (a wall or a corner right behind, the ceiling overhead): the boom shortens toward the
     // car first, as the real one does, keeping the view from behind...
-    if (sdf(want.x, want.y, want.z) < 45) {
+    if (!camOk(want.x, want.y, want.z)) {
       const fx = want.x - pivot.x;
       const fy = want.y - pivot.y;
       const fz = want.z - pivot.z;
       const at = (k: number) => {
         want.set(pivot.x + fx * k, pivot.y + fy * k, pivot.z + fz * k);
-        return sdf(want.x, want.y, want.z) >= 45;
+        return camOk(want.x, want.y, want.z);
       };
       const k0 = 150 / Math.max(150, Math.hypot(fx, fy, fz));
       if (at(k0)) {
@@ -297,7 +310,7 @@ export class ChaseCam {
     }
     // ...and only when even a short boom won't fit (riding into the ceiling, falling just under it)
     // does it swing round, over or under the car, to the nearest clear spot at full length
-    if (sdf(want.x, want.y, want.z) < 45) {
+    if (!camOk(want.x, want.y, want.z)) {
       const p0 = Math.min(0, this.pitch);
       let ok = false;
       for (let k = 1; k <= 9 && !ok; k++) ok = place(Math.max(-1.35, p0 - k * 0.15)) || place(Math.min(1.2, p0 + k * 0.15));
@@ -305,14 +318,14 @@ export class ChaseCam {
     }
     // still against something: the boom pulls in toward the car (never closer than 140), then
     // slides out along the surface as a last resort
-    for (let k = 0; k < 10 && sdf(want.x, want.y, want.z) < 45 && want.dist(pivot) > 140; k++) {
+    for (let k = 0; k < 10 && !camOk(want.x, want.y, want.z) && want.dist(pivot) > 140; k++) {
       want.x = pivot.x + (want.x - pivot.x) * 0.85;
       want.y = pivot.y + (want.y - pivot.y) * 0.85;
       want.z = pivot.z + (want.z - pivot.z) * 0.85;
     }
     for (let k = 0; k < 2; k++) {
       const d = sdf(want.x, want.y, want.z);
-      if (d >= 45) break;
+      if (d >= 45 || camOk(want.x, want.y, want.z)) break;
       const n = normalAt(want.x, want.y, want.z, tB);
       want.addScaled(n, 45 - d);
     }

@@ -45,7 +45,7 @@ export class BallView {
   constructor() {
     const pts = panelCentres();
     // (a solid, satin ball: grey panels that read at any distance, not a chrome mirror)
-    const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.18, roughness: 0.46, clearcoat: 0.35, clearcoatRoughness: 0.35, envMapIntensity: 0.85 });
+    const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.42, roughness: 0.36, clearcoat: 0.7, clearcoatRoughness: 0.18, envMapIntensity: 1.15 });
     const uPts = { value: pts };
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uPts = uPts;
@@ -55,7 +55,7 @@ export class BallView {
       sh.uniforms.uSpd = this.uSpd;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDir;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDir = normalize(position);');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vDir;\nuniform vec3 uPts[32];\nuniform float uHit;\nuniform vec3 uCol;\nuniform float uT;\nuniform float uSpd;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vDir;\nuniform vec3 uPts[32];\nuniform float uHit;\nuniform vec3 uCol;\nuniform float uT;\nuniform float uSpd;\nfloat bbH;\nfloat bbAO;')
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
@@ -81,10 +81,25 @@ export class BallView {
           // even grey panels (a hair lighter and darker by turns, so the pattern reads as it rolls),
           // a soft bevel round each, crisp dark seams between
           float alt = fract(float(bi) * 0.618034);
-          vec3 base = vec3(0.6, 0.61, 0.64) * (0.92 + 0.14 * alt);
-          base *= 1.0 - comb * 0.06;
-          base = mix(base, base * 1.18, inset);
-          diffuseColor.rgb = mix(base, vec3(0.06, 0.065, 0.075), seam);
+          float e = b1 - b2;
+          // the relief (metres, for the bump below): each panel puffed up like a pillow, falling
+          // into a deep groove at every seam; a shallow step round the inset band
+          float fe = fwidth(e);
+          float relief = 1.0 - smoothstep(0.003, 0.012, fe);
+          // (the pillow from the distance to the panel's centre, so it rounds evenly; the groove from the seam)
+          float cen = clamp((b1 - 0.925) / 0.075, 0.0, 1.0);
+          float pillow = 1.0 - (1.0 - cen) * (1.0 - cen);
+          bbH = (0.014 * pillow - 0.012 * (1.0 - smoothstep(0.0, 0.014, e)) + 0.0015 * smoothstep(0.035, 0.05, e)) * relief;
+          // (dirt and shadow down in the grooves)
+          bbAO = mix(0.55, 1.0, smoothstep(0.006, 0.045, e));
+          vec3 base = vec3(0.56, 0.575, 0.6) * (0.9 + 0.16 * alt);
+          // brushed: fine streaks round each panel's centre
+          float brush = fract(sin(floor(dot(d, ay) * 900.0) * 12.9898) * 43758.5453);
+          base *= 1.0 - 0.05 * brush * (1.0 - smoothstep(0.3, 1.2, length(fwidth(hp))));
+          base *= 1.0 - comb * 0.09;
+          base = mix(base, base * 1.2, inset);
+          base *= bbAO;
+          diffuseColor.rgb = mix(base, vec3(0.045, 0.05, 0.058), seam);
           `,
         )
         .replace(
@@ -99,7 +114,22 @@ export class BallView {
           float rimV = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
           totalEmissiveRadiance += uCol * rimV * (0.3 * uSpd + 0.6 * uHit);`,
         )
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.7, seam);');
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.7, seam);\nroughnessFactor = mix(roughnessFactor, 0.55, comb * 0.6);')
+        // the relief as a bump: screen-space slopes of bbH (three's bump mapping, inlined)
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+          {
+            vec3 sp = -vViewPosition;
+            vec3 sx = dFdx(sp), sy = dFdy(sp);
+            vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+            float det = dot(sx, r1) * faceDirection;
+            vec3 gr = sign(det) * (dFdx(bbH) * r1 + dFdy(bbH) * r2);
+            normal = normalize(abs(det) * normal - gr);
+          }`,
+        )
+        .replace('#include <clearcoat_normal_fragment_maps>', '#include <clearcoat_normal_fragment_maps>\nclearcoatNormal = normal;')
+        .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= bbAO;\nreflectedLight.indirectSpecular *= mix(1.0, bbAO, 0.7);');
     };
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL.R, 96, 64), mat);
     this.mesh.castShadow = false;
