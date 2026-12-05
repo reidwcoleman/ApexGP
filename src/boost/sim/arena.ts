@@ -48,8 +48,9 @@ export function goalProfile(arcSteps = 12): [number, number][] {
 }
 
 /** the goal box's inside edges (each side into the back and the roof) are rounded on this radius,
- * fading in from nothing along the floor's ramp, so the sides meet the floor square */
-export const GOAL_EDGE_R = 128;
+ * fading in from nothing along the floor's ramp, so the sides meet the floor square. Small: the
+ * mouth is a rectangle with just its corners eased, like the real goal, not an arch */
+export const GOAL_EDGE_R = 24;
 /** the posts and the crossbar are rounded on this radius where the back wall turns into the goal:
  * the hole in the back wall is that much wider and taller than the goal itself */
 export const GOAL_POST_R = 64;

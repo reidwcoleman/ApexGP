@@ -713,6 +713,8 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
   simPatch(
     netM,
     /* glsl */ `
+    // the flat floor is the pitch's own (its dark goal floor): drawing the net here too would fight it
+    if (vSim.z < 0.5) discard;
     // seen from outside (a camera riding the back wall beside or behind the goal), the box is
     // see-through, like the arena's walls: any panel whose outer face is toward the camera goes
     {
