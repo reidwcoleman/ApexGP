@@ -1397,7 +1397,8 @@ export class Game {
             this.fx.spark({ x: sv.x + o.x, y: sv.y + o.y, z: sv.z + o.z, r: 1.6, g: 1.7, b: 2.0, life: 0.22, size: 16 });
           }
         }
-        if (c.onGround && c.handbrake > 0.5 && c.vel.len() > 500) {
+        // (Chromebook mode: nothing left behind a slide)
+        if (!this.stage.lean && c.onGround && c.handbrake > 0.5 && c.vel.len() > 500) {
           for (const sy of [-1, 1]) {
             const o = new THREE.Vector3(-34, sy * 32, -14).applyQuaternion(q);
             this.fx.smoke({ x: sv.x + o.x, y: sv.y + o.y, z: sv.z + o.z, vz: 60, r: 0.55, g: 0.56, b: 0.6, life: 0.9, size: 60, grow: 140, drag: 2 });
