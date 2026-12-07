@@ -766,7 +766,7 @@ export class UI {
     // (the team size only matters when every seat is filled)
     this.$('#l-size-opt').style.display = l.bots === 'full' ? '' : 'none';
     mark('#l-min', String(l.minutes));
-    mark('#l-fill', l.bots ?? 'even');
+    mark('#l-fill', l.bots ?? 'none');
     mark('#l-map', asMap(l.map));
     mark('#l-time', asTime(l.time));
   }

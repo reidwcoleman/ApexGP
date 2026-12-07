@@ -655,7 +655,7 @@ export class Game {
         players: [{ id: 'host', name: this.ui.profile.name, team: 0, color: this.ui.carColor(), bot: false, skill: 1, ping: 0 }],
         size: 2,
         minutes: 5,
-        bots: 'even',
+        bots: 'none',
         botSkill: 0.55,
         inMatch: false,
         map: this.ui.profile.map,
