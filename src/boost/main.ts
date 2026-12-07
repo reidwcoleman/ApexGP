@@ -5,7 +5,7 @@ import '@fontsource/titillium-web/700-italic.css';
 import '@fontsource/titillium-web/900.css';
 import './ui.css';
 import { Game } from './game.ts';
-import { chromebookBadge } from '../core/chromebook';
+import { chromebook, chromebookBadge } from '../core/chromebook';
 import { loadRocketSim } from './sim/rocketsim.ts';
 import { loadCarBodies } from './render/carmodel.ts';
 
@@ -43,7 +43,9 @@ try {
   // (the physics downloads while the fonts do)
   const physics = loadRocketSim();
   const bodies = loadCarBodies(`${import.meta.env.BASE_URL}boost/cars.glb`);
-  await Promise.all([document.fonts.load('italic 900 40px "Titillium Web"'), document.fonts.load('700 40px "Titillium Web"')]).catch(() => undefined);
+  // (the HUD's faces, so the first frame of the menu is already in them)
+  await Promise.all([document.fonts.load('800 40px "Unbounded"'), document.fonts.load('700 16px "Barlow"'), document.fonts.load('500 16px "Barlow"')]).catch(() => undefined);
+  if (chromebook()) document.documentElement.classList.add('lean');
   set(0.25, 'Starting the physics');
   await physics;
   await bodies;

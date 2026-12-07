@@ -1,9 +1,10 @@
-import { ACTS, DEFAULT_KEYS, DEFAULT_PAD, keyName, OLD_PAD_ROLL, padName, type Act, type KeyBinds, type PadBinds } from './input.ts';
+import { ACTS, defaultKeys, DEFAULT_PAD, keyName, OLD_PAD_ROLL, padName, type Act, type KeyBinds, type PadBinds } from './input.ts';
 import { botPlan, type BotMode, type LobbyState } from './net.ts';
 import { asMap, asTime, MAP_IDS, MAPS, TIME_IDS, TIMES, type MapId, type MapLook, type TimeId } from './render/looks.ts';
 import { BODIES, BOOMS, DECALS, FINISHES, packLoadout, TRAILS } from './loadout.ts';
 import type { Stats } from './sim/world.ts';
 import { inviteLink } from '../core/invite';
+import { chromebook } from '../core/chromebook';
 
 /**
  * Every screen and the HUD, as plain DOM over the canvas. The game drives it: show/hide screens,
@@ -109,6 +110,8 @@ export interface Profile {
   time: TimeId;
   /** keyboard / mouse binds, two per action */
   binds: KeyBinds;
+  /** the Chromebook keyboard layout has been applied to this profile once */
+  cbKeys?: number;
   /** controller binds (standard-mapping buttons) */
   padBinds: PadBinds;
   deadzone: number;
@@ -117,8 +120,11 @@ export interface Profile {
   rumble: boolean;
 }
 
+/** the menu's note on how you play when no controller is in */
+const KB_LABEL = chromebook() ? 'Chromebook keyboard · controller' : 'Keyboard & mouse · controller';
+
 export function loadProfile(): Profile {
-  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.45, trans: 1.2, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0, map: 'apex', time: 'day', binds: structuredClone(DEFAULT_KEYS), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
+  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.45, trans: 1.2, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0, map: 'apex', time: 'day', binds: defaultKeys(), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
   try {
     const raw = JSON.parse(localStorage.getItem('boostball.profile') ?? '{}');
     // (profiles from before arenas and times: the old Day / Night switch)
@@ -127,7 +133,13 @@ export function loadProfile(): Profile {
     // (the old two-layout switch: everyone starts on the genre's PC defaults)
     delete raw.keys;
     const p = { ...def, ...raw };
-    p.binds = { ...structuredClone(DEFAULT_KEYS), ...(raw.binds ?? {}) };
+    p.binds = { ...defaultKeys(), ...(raw.binds ?? {}) };
+    // (on a Chromebook, a profile still on the PC layout's mouse jump moves to the keyboard layout
+    // once; a layout changed after that stays)
+    if (chromebook() && !raw.cbKeys) {
+      if (!raw.binds || p.binds.jump[0] === 'Mouse2') p.binds = defaultKeys();
+      p.cbKeys = 1;
+    }
     p.padBinds = { ...DEFAULT_PAD, ...(raw.padBinds ?? {}) };
     // (L1 / R1 air roll were our own extra defaults: back to the genre's, unbound, unless changed)
     if (p.padBinds.rollLeft === OLD_PAD_ROLL[0] && p.padBinds.rollRight === OLD_PAD_ROLL[1]) {
@@ -216,7 +228,7 @@ export class UI {
       <button class="mbtn" data-go="s-play"><i class="ic">${ICON.bots}</i><span>Play vs bots<em>1v1 · 2v2 · 3v3</em></span><b class="n">02</b></button>
       <button class="mbtn" id="b-free"><i class="ic">${ICON.free}</i><span>Free play<em>Just you and the ball</em></span><b class="n">03</b></button>
       <button class="mbtn" data-go="s-garage"><i class="ic">${ICON.garage}</i><span>Garage<em>Car · paint · boost · goal explosion</em></span><b class="n">04</b></button>
-      <button class="mbtn" id="b-binds"><i class="ic">${ICON.controls}</i><span>Controls<em id="pad-status">Keyboard &amp; mouse · controller</em></span><b class="n">05</b></button>
+      <button class="mbtn" id="b-binds"><i class="ic">${ICON.controls}</i><span>Controls<em id="pad-status">${KB_LABEL}</em></span><b class="n">05</b></button>
       <button class="mbtn back" id="b-games"><i class="ic">${ICON.back}</i><span>All games</span></button>
     </div>
     <div class="screen" id="s-play" hidden>
@@ -329,6 +341,8 @@ export class UI {
   <div class="net" id="h-net"></div>
   <div class="replay" id="h-replay">REPLAY<small id="h-skip"></small></div>
   <div class="tip" id="h-tip"></div>
+  <div class="keys" id="h-keys"></div>
+  <div class="lockhint" id="h-lock"><b>Click</b> to lock the mouse in the game</div>
   <div class="toast" id="h-toast"></div>
   <div class="awards" id="h-awards"></div>
 </div>
@@ -567,7 +581,7 @@ export class UI {
       this.onBindsOpen(false);
     });
     this.$('#b-reset').addEventListener('click', () => {
-      this.profile.binds = structuredClone(DEFAULT_KEYS);
+      this.profile.binds = defaultKeys();
       this.profile.padBinds = { ...DEFAULT_PAD };
       this.save();
       this.drawBinds();
@@ -635,7 +649,7 @@ export class UI {
     this.padPS = ps;
     const label = name ? (ps ? 'PlayStation controller connected' : 'Controller connected') : 'No controller connected';
     this.$('#b-pad').textContent = name ? `${label} · ${name.replace(/\s*\(.*$/, '').slice(0, 40)}` : `${label} · plug one in or pair it over Bluetooth, then press a button`;
-    this.$('#pad-status').textContent = name ? (ps ? 'PlayStation controller ready' : 'Controller ready') : 'Keyboard & mouse · controller';
+    this.$('#pad-status').textContent = name ? (ps ? 'PlayStation controller ready' : 'Controller ready') : KB_LABEL;
     if (!this.$('#o-binds').hidden) this.drawBinds();
   }
 
@@ -748,7 +762,7 @@ export class UI {
   }
 
   // ------------------------------------------------------------ hud
-  score(s: [number, number], clock: number, overtime: boolean): void {
+  score(s: [number, number], clock: number, overtime: boolean, free = false): void {
     for (const [id, v] of [['#h-sb', s[0]], ['#h-so', s[1]]] as const) {
       const el = this.$(id);
       if (el.textContent !== String(v)) {
@@ -765,8 +779,9 @@ export class UI {
     }
     const c = this.$('#h-clk');
     const t = Math.max(0, overtime ? Math.floor(clock) : Math.ceil(clock));
-    c.firstElementChild!.textContent = `${overtime ? '+' : ''}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+    c.firstElementChild!.textContent = free ? 'Free play' : `${overtime ? '+' : ''}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
     c.classList.toggle('ot', overtime);
+    c.classList.toggle('free', free);
   }
 
   clockText(clock: number, overtime: boolean): string {
@@ -858,6 +873,29 @@ export class UI {
     this.$('#h-net').textContent = s;
   }
 
+  /** the main controls along the bottom for the first seconds of a match (keys, or the pad's buttons) */
+  keys(show: boolean, pad = false): void {
+    const el = this.$('#h-keys');
+    clearTimeout(this.keysT);
+    if (!show) {
+      el.classList.remove('on');
+      return;
+    }
+    const b = this.profile.binds;
+    const p = this.profile.padBinds;
+    const name = (a: Act) => (pad ? padName(p[a], this.padPS) : [b[a][0], b[a][1]].filter(Boolean).map(keyName).join(' / ') || '—');
+    const rows: [Act, string][] = [['jump', 'Jump'], ['boost', 'Boost'], ['slide', chromebook() || !pad ? 'Powerslide · air roll' : 'Powerslide'], ['ballCam', 'Ball cam'], ['pause', 'Pause']];
+    el.innerHTML = rows.map(([a, l]) => `<span><kbd>${esc(name(a))}</kbd>${l}</span>`).join('');
+    el.classList.add('on');
+    this.keysT = window.setTimeout(() => el.classList.remove('on'), 9000);
+  }
+  private keysT = 0;
+
+  /** the "click to lock the mouse" note, while a match is on and the pointer is free */
+  lockHint(v: boolean): void {
+    this.$('#h-lock').classList.toggle('on', v);
+  }
+
   tip(s: string): void {
     this.$('#h-tip').textContent = s;
   }
@@ -942,6 +980,7 @@ export class UI {
 
   pause(v: boolean): void {
     this.$('#o-pause').hidden = !v;
+    if (v) this.keys(false);
   }
 
   end(winner: number, rows: { name: string; team: number; st: Stats; me: boolean }[], score: [number, number], again: string | null, leave: string): void {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeStatic } from '../../core/mergeStatic';
+import { chromebook } from '../../core/chromebook';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { ARENA, CORNER_R, GOAL_BACK_R, GOAL_EDGE_R, GOAL_POST_R, goalSurfaces, GOAL_TOP_R, octCore, PADS, type TriMesh } from '../sim/arena.ts';
@@ -802,7 +803,8 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
   // the inner glow light
   const pl = new THREE.PointLight(team, 6, 14, 2);
   pl.position.set(0, Y + sideSign * (D - 200), H * 0.6);
-  g.add(pl);
+  // (Chromebook mode: no point lights; each one is a loop in every lit pixel)
+  if (!chromebook()) g.add(pl);
   // a goal in this net: every light on the goal strobes in the scorer's colour, then settles back
   const base = { strip: strip.color.clone(), edge: edgeM.color.clone() };
   const tmpC = new THREE.Color();
@@ -1832,6 +1834,7 @@ export function buildArena(): ArenaView {
   const scr = screens();
   root.add(scr.group);
   const shellT = sh.userData.uT as { value: number };
+  const lean = chromebook();
   const snow = snowfall(uT);
   snow.visible = false;
   root.add(snow);
@@ -1847,7 +1850,7 @@ export function buildArena(): ArenaView {
     },
     setLook(t, map) {
       curMap = map;
-      turf.setOn(map.theme.pattern < 3.5);
+      turf.setOn(map.theme.pattern < 3.5 && !lean);
       curTime = t;
       uDay.value = t.day;
       const th = map.theme;
@@ -1867,10 +1870,12 @@ export function buildArena(): ArenaView {
       let st = standsBy.get(map.tiers);
       if (!st) {
         st = stands(uT, uEx, map.tiers);
-        st.add(flags(uT, map.tiers));
-        const sl = searchlights(map.tiers);
-        st.add(sl.group);
-        st.userData.search = sl.update;
+        if (!lean) {
+          st.add(flags(uT, map.tiers));
+          const sl = searchlights(map.tiers);
+          st.add(sl.group);
+          st.userData.search = sl.update;
+        }
         standsBy.set(map.tiers, st);
         root.add(st);
       }
@@ -1885,17 +1890,18 @@ export function buildArena(): ArenaView {
       }
       li.userData.theme(t);
       rf.visible = map.roof;
-      snow.visible = map.theme.frost > 0.5;
+      snow.visible = map.theme.frost > 0.5 && !lean;
       for (const [id, sv] of surroundBy) if (sv) sv.group.visible = id === map.id;
       if (!surroundBy.has(map.id)) {
-        const sv = buildSurround(map);
+        // (Chromebook mode: the scenery round the stadium stays out; the sky and the haze are enough)
+        const sv = lean ? null : buildSurround(map);
         surroundBy.set(map.id, sv);
         if (sv) root.add(sv.group);
       }
       surroundBy.get(map.id)?.setLook(t, t.keyDir);
       for (const [id, sp] of specBy) if (sp) sp.group.visible = id === map.id;
       if (!specBy.has(map.id)) {
-        const sp = buildSpectacle(map);
+        const sp = lean ? null : buildSpectacle(map);
         specBy.set(map.id, sp);
         if (sp) root.add(sp.group);
       }

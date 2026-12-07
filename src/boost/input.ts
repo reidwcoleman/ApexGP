@@ -1,4 +1,5 @@
 import { noInput, type Input } from './sim/car.ts';
+import { chromebook } from '../core/chromebook';
 
 /**
  * Keyboard + mouse + gamepad into the car's controls, through rebindable actions. The defaults are
@@ -88,6 +89,42 @@ export const DEFAULT_KEYS: KeyBinds = {
   chat3: ['Digit3', ''],
   chat4: ['Digit4', ''],
 };
+
+/**
+ * Chromebook layout: all on the keyboard. A Chromebook has a touchpad, where a right click is a
+ * two-finger tap and ChromeOS mutes the pad while keys are held, so nothing important sits on a mouse
+ * button. Left hand on WASD: thumb Space jumps, little finger Shift boosts, C powerslides and air
+ * rolls, F is ball cam; or K / J / L on the right hand with the arrows. Nothing is bound to Ctrl
+ * (Ctrl+W closes the tab), Alt (Alt+E / Alt+F open Chrome's menu) or Search.
+ */
+export const CHROMEBOOK_KEYS: KeyBinds = {
+  forward: ['KeyW', 'ArrowUp'],
+  reverse: ['KeyS', 'ArrowDown'],
+  left: ['KeyA', 'ArrowLeft'],
+  right: ['KeyD', 'ArrowRight'],
+  pitchUp: ['KeyS', 'ArrowDown'],
+  pitchDown: ['KeyW', 'ArrowUp'],
+  jump: ['Space', 'KeyK'],
+  boost: ['ShiftLeft', 'KeyJ'],
+  slide: ['KeyC', 'KeyL'],
+  airRoll: ['KeyC', 'KeyL'],
+  rollLeft: ['KeyQ', 'KeyU'],
+  rollRight: ['KeyE', 'KeyO'],
+  ballCam: ['KeyF', 'KeyI'],
+  behind: ['KeyV', ''],
+  board: ['Tab', ''],
+  reset: ['Enter', 'KeyR'],
+  pause: ['Escape', 'KeyP'],
+  chat1: ['Digit1', ''],
+  chat2: ['Digit2', ''],
+  chat3: ['Digit3', ''],
+  chat4: ['Digit4', ''],
+};
+
+/** the keyboard defaults on this machine: the Chromebook layout there, the genre's PC one elsewhere */
+export function defaultKeys(): KeyBinds {
+  return structuredClone(chromebook() ? CHROMEBOOK_KEYS : DEFAULT_KEYS);
+}
 
 // standard-mapping button numbers
 export const DEFAULT_PAD: PadBinds = {
@@ -244,7 +281,7 @@ export class Controls {
   /** the connected pad is a PlayStation one */
   padPS = false;
   padName = '';
-  keyBinds: KeyBinds = structuredClone(DEFAULT_KEYS);
+  keyBinds: KeyBinds = defaultKeys();
   padBinds: PadBinds = { ...DEFAULT_PAD };
   pad: PadSettings = { deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
   /** menus are open: the pad drives the focus ring instead of the car */

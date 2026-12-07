@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Audio } from './audio.ts';
-import { Controls } from './input.ts';
+import { Controls, keyName } from './input.ts';
 import { botPlan, Guest2, Host, makeCode, packInputs, quant, type CtlMsg, type LobbyPlayer, type LobbyState } from './net.ts';
 import { buildArena, uNear, type ArenaView } from './render/arena.ts';
 import { asMap, asTime, lookFor, MAPS, TIMES, type MapId, type TimeId } from './render/looks.ts';
@@ -177,6 +177,19 @@ export class Game {
     this.controls.onAction = (a) => this.action(a);
     this.controls.onPadChange = () => this.ui.padInfo(this.controls.padName, this.controls.padPS);
     window.addEventListener('pointerdown', () => this.audio.unlock(), { capture: true });
+    // the mouse is locked to the game while you play: a click on it takes the pointer, Esc (or
+    // leaving the window) gives it back and pauses
+    canvas.addEventListener('mousedown', () => {
+      if (this.wantsLock()) this.lockPointer();
+    });
+    document.addEventListener('pointerlockchange', () => {
+      const locked = document.pointerLockElement === canvas;
+      if (!locked && this.wantsLock() && this.mode !== 'host' && this.mode !== 'guest') {
+        this.lockLostAt = performance.now();
+        this.setPause(true);
+      }
+      this.ui.lockHint(!locked && this.wantsLock() && this.canLock);
+    });
     window.addEventListener('keydown', () => this.audio.unlock(), { capture: true });
     document.addEventListener('visibilitychange', () => this.onVisibility());
     window.addEventListener('resize', () => this.fx.setViewport(this.stage.renderer.domElement.height, this.stage.camera.fov));
@@ -306,7 +319,29 @@ export class Game {
     this.world.start({ freeplay: true, unlimitedBoost: true });
     this.world.placeBall(0, 600, BALL.REST_Z);
     this.enterMatch();
-    this.ui.tip('Free play · unlimited boost · Enter resets the ball');
+    this.ui.tip(`Unlimited boost · ${keyName(this.ui.profile.binds.reset[0]) || 'Enter'} resets the ball`);
+  }
+
+  /** a match is on screen with no menu over it: the pointer belongs to the game */
+  private wantsLock(): boolean {
+    return this.mode !== 'attract' && !this.paused && !this.ui.menuOpen();
+  }
+  /** a mouse to lock (not a touch screen) */
+  private readonly canLock = 'requestPointerLock' in HTMLElement.prototype && matchMedia('(pointer: fine)').matches;
+  private lockLostAt = -1e9;
+  private lockPointer(): void {
+    const c = this.stage.renderer.domElement;
+    if (!this.canLock || document.pointerLockElement === c) return;
+    try {
+      // (unadjusted movement isn't needed: the mouse doesn't steer; a refusal is just a free pointer)
+      const r = c.requestPointerLock() as unknown as Promise<void> | undefined;
+      r?.catch?.(() => {});
+    } catch {
+      /* refused */
+    }
+  }
+  private unlockPointer(): void {
+    if (document.pointerLockElement) document.exitPointerLock();
   }
 
   private enterMatch(): void {
@@ -325,6 +360,9 @@ export class Game {
     const c = this.world.cars[this.me];
     if (c) this.cam.snap(this.camTarget());
     this.audio.unlock();
+    // (the click that started the match counts as the click into the game)
+    this.lockPointer();
+    this.ui.keys(true, this.controls.lastPad);
   }
 
   // ------------------------------------------------------------------ UI wiring
@@ -473,9 +511,14 @@ export class Game {
 
   private setPause(v: boolean): void {
     if (this.mode === 'attract') return;
+    // (Esc while locked frees the pointer, which pauses; the same Esc arriving as a key straight
+    // after must not unpause again)
+    if (!v && performance.now() - this.lockLostAt < 400) return;
     this.paused = v;
     this.ui.pause(v);
     this.controls.enabled = !v;
+    if (v) this.unlockPointer();
+    else this.lockPointer();
   }
 
   private leaveMatch(): void {
@@ -712,6 +755,10 @@ export class Game {
       const dt = Math.min(0.1, (now - this.last) / 1000);
       this.last = now;
       this.controls.menuMode = this.mode === 'attract' || this.paused || this.ui.menuOpen();
+      // menus need the pointer; a match without it shows how to lock it
+      const locked = !!document.pointerLockElement;
+      if (this.controls.menuMode && locked) this.unlockPointer();
+      this.ui.lockHint(this.canLock && !locked && !this.controls.menuMode && !this.controls.lastPad);
       this.controls.poll(dt);
       this.cam.behind = this.controls.behind;
       const lk = this.controls.look;
@@ -1322,7 +1369,7 @@ export class Game {
 
     // hud + sound
     if (this.mode !== 'attract') {
-      this.ui.score(w.score, w.opts.freeplay ? 0 : w.clock, w.overtime);
+      this.ui.score(w.score, w.opts.freeplay ? 0 : w.clock, w.overtime, !!w.opts.freeplay);
       const c = w.cars[this.me];
       if (c) this.ui.drawBoost(c.boost, w.players[this.me].team);
       if (this.mode === 'guest' && this.guest) {

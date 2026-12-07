@@ -125,6 +125,10 @@ export class Stage {
   private checkT = 0;
   readonly flash: THREE.PointLight;
   quality: 0 | 1 | 2 = 2;
+  /** Chromebook mode: drawn straight to the screen (no post chain at all), at well under the panel's
+   * resolution, without shadows, point lights or clearcoat */
+  readonly lean = chromebook();
+  private leanT = 0;
   autoQuality = true;
   scale = 1;
   private slow = 0;
@@ -194,14 +198,18 @@ export class Stage {
     sc.add(fill);
     // the goal flash
     this.flash = new THREE.PointLight(0xffffff, 0, 60, 1.6);
-    sc.add(this.flash);
+    if (!this.lean) sc.add(this.flash);
 
     sc.add(this.sky());
 
     const comp = (this.composer = new EffectComposer(r, { frameBufferType: THREE.HalfFloatType, multisampling: 0 }));
+    if (this.lean) {
+      r.toneMapping = THREE.ACESFilmicToneMapping;
+      r.toneMappingExposure = 1.05;
+    }
     comp.addPass(new RenderPass(sc, this.camera));
     // ambient occlusion: the car's arches and underside, the seams of the stands, contact with the pitch
-    if (this.quality > 0) {
+    if (this.quality > 0 && !this.lean) {
       const ao = (this.ao = new N8AOPostPass(sc, this.camera, 1, 1));
       ao.configuration.aoRadius = 0.9;
       ao.configuration.distanceFalloff = 0.6;
@@ -339,7 +347,10 @@ export class Stage {
   resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const pr = Math.min(window.devicePixelRatio, this.quality === 2 ? 2 : 1) * this.scale * (this.quality === 0 ? (chromebook() ? 0.6 : 0.7) : 1);
+    // (Chromebook mode: at most ~0.6 of a CSS pixel and never over 1000 pixels across)
+    const pr = this.lean
+      ? Math.min(Math.min(window.devicePixelRatio, 1) * 0.6, 1000 / Math.max(1, w)) * this.scale
+      : Math.min(window.devicePixelRatio, this.quality === 2 ? 2 : 1) * this.scale * (this.quality === 0 ? 0.7 : 1);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.composer.setSize(w, h, false);
@@ -360,7 +371,10 @@ export class Stage {
     this.skyU.uTime.value += dt;
     (this.lens.uniforms.get('uSpeed') as THREE.Uniform).value = this.speed;
     (this.lens.uniforms.get('uTime') as THREE.Uniform).value = this.skyU.uTime.value;
-    if (this.safe) {
+    if (this.lean) {
+      this.leanMaterials(dt);
+      this.renderer.render(this.scene, this.camera);
+    } else if (this.safe) {
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.render(this.scene, this.camera);
     } else this.composer.render(dt);
@@ -385,6 +399,27 @@ export class Stage {
       this.fast = 0;
       this.resize();
     }
+  }
+
+  /** Chromebook mode: every clearcoated material in the scene loses the second specular layer (cars
+   * and goal frames are added as matches start, so this looks again every couple of seconds) */
+  private leanMaterials(dt: number): void {
+    this.leanT -= dt;
+    if (this.leanT > 0) return;
+    this.leanT = 2;
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (!m) return;
+      for (const x of Array.isArray(m) ? m : [m]) {
+        const p = x as THREE.MeshPhysicalMaterial;
+        // (materials whose patched shaders read the clearcoat themselves keep it: userData.keepCoat)
+        if (p.isMeshPhysicalMaterial && !p.userData.keepCoat && (p.clearcoat > 0 || p.sheen > 0)) {
+          p.clearcoat = 0;
+          p.sheen = 0;
+          p.needsUpdate = true;
+        }
+      }
+    });
   }
 
   /** once a second read three pixels of the finished frame; pure black three times running = broken post */
