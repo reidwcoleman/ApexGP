@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, FXAAEffect, RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { chromebook } from '../../core/chromebook';
-import { GradeEffect } from '../../marbles/post-grade.ts';
+import { BoostGrade } from './grade.ts';
 import { MAPS, TIMES, type MapLook, type TimeLook } from './looks.ts';
 
 /**
@@ -96,6 +96,9 @@ export class Stage {
   readonly key: THREE.DirectionalLight;
   readonly bloom: BloomEffect;
   readonly lens = new LensEffect();
+  /** the colour grade, per time of day (real-computer mode) */
+  readonly grade = new BoostGrade();
+  private graded = false;
   /** 0…1: how fast the camera's car is going (the lens streaks at supersonic) */
   speed = 0;
   ao: N8AOPostPass | null = null;
@@ -244,7 +247,7 @@ export class Stage {
     }
     this.bloom = new BloomEffect({ intensity: 1.15, luminanceThreshold: 0.78, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.72, levels: this.quality === 2 ? 8 : 5 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-    const grade = new GradeEffect({ vibrance: 0.38, contrast: 0.27, lift: 0.004 });
+    const grade = this.grade;
     const vig = new VignetteEffect({ offset: 0.3, darkness: 0.55 });
     // SMAA (three passes) on real GPUs, FXAA (one) on integrated ones
     const aa = this.quality === 2 ? new SMAAEffect({ preset: SMAAPreset.HIGH }) : new FXAAEffect();
@@ -260,6 +263,8 @@ export class Stage {
   /** a time of day (and the arena, for the image light and the city glow) */
   setLook(t: TimeLook, map: MapLook = this.map): void {
     this.look = t;
+    this.grade.setLook(t.id, !this.graded);
+    this.graded = true;
     this.map = map;
     this.day = t.day > 0.5;
     const sc = this.scene;
@@ -409,7 +414,10 @@ export class Stage {
     } else if (this.safe) {
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.render(this.scene, this.camera);
-    } else this.composer.render(dt);
+    } else {
+      this.grade.step(Math.min(1, dt * 2.5));
+      this.composer.render(dt);
+    }
     this.watch(dt);
     // (a frame over 100 ms is a hitch or a throttled background window, not the GPU's pace)
     if (!this.autoQuality || dt > 0.1) return;
