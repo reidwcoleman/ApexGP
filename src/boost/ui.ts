@@ -1,4 +1,4 @@
-import { ACTS, defaultKeys, DEFAULT_PAD, keyName, OLD_PAD_ROLL, padName, type Act, type KeyBinds, type PadBinds } from './input.ts';
+import { ACTS, defaultKeys, DEFAULT_PAD, keyName, OLD_PAD_ROLL, padName, PRESETS, type Act, type KeyBinds, type PadBinds } from './input.ts';
 import { botPlan, type BotMode, type LobbyState } from './net.ts';
 import { asMap, asTime, MAP_IDS, MAPS, TIME_IDS, TIMES, type MapId, type MapLook, type TimeId } from './render/looks.ts';
 import { BODIES, BOOMS, DECALS, FINISHES, packLoadout, TRAILS } from './loadout.ts';
@@ -102,9 +102,9 @@ export interface Profile {
   ballCam: boolean;
   volume: number;
   shake: boolean;
-  /** aerial assist strength: 0 off (the default, as the real game), 0.6 on, 0.8 strong */
+  /** aerial assist strength: 0 off, 0.6 on (the default) */
   assist: number;
-  /** the assist default's version (1: off by default) */
+  /** the assist default's version (2: the light assist by default) */
   assistV?: number;
   map: MapId;
   time: TimeId;
@@ -124,7 +124,7 @@ export interface Profile {
 const KB_LABEL = chromebook() ? 'Chromebook keyboard · controller' : 'Keyboard & mouse · controller';
 
 export function loadProfile(): Profile {
-  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.45, trans: 1.2, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0, map: 'apex', time: 'day', binds: defaultKeys(), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
+  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.45, trans: 1.2, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0.6, map: 'apex', time: 'day', binds: defaultKeys(), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
   try {
     const raw = JSON.parse(localStorage.getItem('boostball.profile') ?? '{}');
     // (profiles from before arenas and times: the old Day / Night switch)
@@ -148,10 +148,13 @@ export function loadProfile(): Profile {
     }
     // (aerial assist used to be on out of the box; the real game has none, so the old default goes
     // off once, a choice made since then stays)
-    if (!raw.assistV) {
-      if (p.assist === 0.6) p.assist = 0;
-      p.assistV = 1;
+    // (then: the strong setting is gone and the light assist is the default, so everyone starts on it
+    // once; a choice made since then stays)
+    if ((raw.assistV ?? 0) < 2) {
+      p.assist = 0.6;
+      p.assistV = 2;
     }
+    if (p.assist !== 0 && p.assist !== 0.6) p.assist = 0.6;
     p.map = asMap(p.map);
     p.time = asTime(p.time);
     return p;
@@ -359,7 +362,7 @@ export class UI {
     <div class="slider"><span>Transition speed</span><input type="range" id="p-trans" min="1" max="2" step="0.1" value="${p.trans}" /><b id="p-trans-v">${p.trans.toFixed(1)}</b></div>
     <div class="slider"><span>Volume</span><input type="range" id="p-vol" min="0" max="1" step="0.05" value="${p.volume}" /><b id="p-vol-v">${Math.round(p.volume * 100)}</b></div>
     <div class="slider"><span>Music</span><input type="range" id="p-music" min="0" max="1" step="0.05" value="${p.music}" /><b id="p-music-v">${Math.round(p.music * 100)}</b></div>
-    <div class="seg" id="p-assist"><button data-v="0" class="${p.assist === 0 ? 'on' : ''}">No assist</button><button data-v="0.6" class="${p.assist === 0.6 ? 'on' : ''}">Aerial assist</button><button data-v="0.8" class="${p.assist === 0.8 ? 'on' : ''}">Strong assist</button></div>
+    <div class="seg" id="p-assist"><button data-v="0" class="${p.assist === 0 ? 'on' : ''}">No assist</button><button data-v="0.6" class="${p.assist === 0.6 ? 'on' : ''}">Aerial assist</button></div>
     <div class="seg" id="p-shake"><button data-v="1" class="${p.shake ? 'on' : ''}">Camera shake</button><button data-v="0" class="${p.shake ? '' : 'on'}">No shake</button></div>
     <button class="mbtn small" id="p-binds" style="margin-top:8px"><span>Controls</span></button>
     <button class="mbtn primary small" id="p-resume"><span>Resume</span></button>
@@ -369,6 +372,7 @@ export class UI {
 <div class="overlay" id="o-binds" hidden>
   <div class="binds screen">
     <div class="bhead"><h2>Controls</h2><div class="padinfo" id="b-pad">No controller connected</div></div>
+    <div class="presets" id="b-presets">${PRESETS.map((x) => `<button class="preset" data-preset="${x.id}"><b>${x.name}</b><small>${x.info}</small></button>`).join('')}</div>
     <div class="btable" id="b-table"></div>
     <div class="bsets">
       <div class="slider"><span>Controller deadzone</span><input type="range" id="b-dz" min="0.02" max="0.3" step="0.01" value="${p.deadzone}" /><b id="b-dz-v">${p.deadzone.toFixed(2)}</b></div>
@@ -580,6 +584,16 @@ export class UI {
       this.$('#o-binds').hidden = true;
       this.onBindsOpen(false);
     });
+    // a preset: one tap, and it's this computer's layout from then on (the profile is saved here)
+    this.$('#b-presets').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-preset]');
+      const pr = b && PRESETS.find((x) => x.id === b.getAttribute('data-preset'));
+      if (!pr) return;
+      this.profile.binds = structuredClone(pr.keys);
+      this.save();
+      this.drawBinds();
+      this.toast(`${pr.name} controls saved on this computer`);
+    });
     this.$('#b-reset').addEventListener('click', () => {
       this.profile.binds = defaultKeys();
       this.profile.padBinds = { ...DEFAULT_PAD };
@@ -655,6 +669,10 @@ export class UI {
 
   private drawBinds(): void {
     const p = this.profile;
+    const same = (a: KeyBinds, b: KeyBinds) => ACTS.every((x) => a[x.id][0] === b[x.id][0] && a[x.id][1] === b[x.id][1]);
+    this.$('#b-presets')
+      .querySelectorAll<HTMLElement>('[data-preset]')
+      .forEach((el) => el.classList.toggle('on', same(p.binds, PRESETS.find((x) => x.id === el.getAttribute('data-preset'))!.keys)));
     const ps = this.padPS;
     const fixed: Partial<Record<Act, string>> = { left: 'Left stick', right: 'Left stick', pitchUp: 'Left stick', pitchDown: 'Left stick' };
     const cell = (act: Act, kind: 'key' | 'pad', slot: number, label: string) => `<button class="bind ${label === '—' ? 'none' : ''}" data-bind="${act}:${kind}:${slot}">${esc(label)}</button>`;

@@ -121,6 +121,24 @@ export const CHROMEBOOK_KEYS: KeyBinds = {
   chat4: ['Digit4', ''],
 };
 
+/** the Space-jump layout: jump on Space, ball cam on C, boost on the left click, Q / E air roll left
+ * and right, everything else the PC defaults */
+export const SPACE_KEYS: KeyBinds = {
+  ...DEFAULT_KEYS,
+  jump: ['Space', ''],
+  boost: ['Mouse0', ''],
+  ballCam: ['KeyC', ''],
+  rollLeft: ['KeyQ', ''],
+  rollRight: ['KeyE', ''],
+};
+
+/** the layouts one tap away on the controls screen (kept on this computer once picked) */
+export const PRESETS: { id: string; name: string; info: string; keys: KeyBinds }[] = [
+  { id: 'space', name: 'Space jump', info: 'Space jump · Left click boost · C ball cam · Q / E air roll', keys: SPACE_KEYS },
+  { id: 'pc', name: 'Classic', info: 'Right click jump · Left click boost · Space ball cam', keys: DEFAULT_KEYS },
+  { id: 'cb', name: 'Chromebook', info: 'All keyboard: Space jump · Shift boost · F ball cam', keys: CHROMEBOOK_KEYS },
+];
+
 /** the keyboard defaults on this machine: the Chromebook layout there, the genre's PC one elsewhere */
 export function defaultKeys(): KeyBinds {
   return structuredClone(chromebook() ? CHROMEBOOK_KEYS : DEFAULT_KEYS);
@@ -221,6 +239,8 @@ interface PadState {
 }
 
 function isPlayStation(id: string): boolean {
+  // (a DualShock 4 calls itself just "Wireless Controller"; so does Microsoft's: "Xbox Wireless Controller")
+  if (/xbox|xinput|045e/i.test(id)) return false;
   return /054c|dualsense|dualshock|playstation|wireless controller/i.test(id);
 }
 
@@ -368,11 +388,21 @@ export class Controls {
     return n >= 0 && this.state ? (this.state.b[n] ?? 0) : 0;
   }
 
-  /** the first connected pad, sampled now */
+  /** the pad in use, sampled now: of the connected ones, a real controller (a standard layout, or
+   * enough buttons; some laptops list a phantom device first), the last one touched */
   private sample(): PadState | null {
     const pads = navigator.getGamepads?.() ?? [];
-    for (const p of pads) if (p && p.connected) return readPad(p);
-    return null;
+    let best: Gamepad | null = null;
+    let bestK = -1;
+    for (const p of pads) {
+      if (!p || !p.connected || p.buttons.length < 4) continue;
+      const k = (p.mapping === 'standard' ? 2e12 : 0) + (p.buttons.length >= 10 ? 1e12 : 0) + (p.id === this.padName ? 5e11 : 0) + p.timestamp;
+      if (k > bestK) {
+        bestK = k;
+        best = p;
+      }
+    }
+    return best ? readPad(best) : null;
   }
 
   /** once per frame: pad edges (actions, menus, bind capture) */

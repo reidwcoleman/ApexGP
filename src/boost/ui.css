@@ -339,6 +339,14 @@
 .binds .bhead { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
 .binds h2 { margin: 0; font-family: var(--display); font-size: 36px; font-weight: 900; text-transform: uppercase; letter-spacing: -0.04em; }
 .binds .padinfo { font-size: 13px; font-weight: 700; color: var(--dim); letter-spacing: 0.06em; }
+.presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.presets .preset { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; text-align: left; border: 0; padding: 10px 14px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); cursor: pointer; transition: background 0.15s, box-shadow 0.15s; }
+.presets .preset b { font: 800 15px var(--display); text-transform: uppercase; letter-spacing: -0.01em; }
+.presets .preset small { font-size: 12px; font-weight: 600; color: var(--dim); line-height: 1.3; }
+.presets .preset:hover { background: rgba(255, 255, 255, 0.11); }
+.presets .preset.on { background: rgba(212, 255, 58, 0.1); box-shadow: inset 0 0 0 2px var(--volt); }
+.presets .preset.on b::after { content: ' · in use'; color: var(--volt); font-size: 11px; letter-spacing: 0.08em; }
+@media (max-width: 640px) { .presets { grid-template-columns: 1fr; } }
 .btable { overflow-y: auto; border-radius: 14px; background: rgba(0, 0, 0, 0.3); padding: 6px 12px; box-shadow: inset 0 0 0 1px var(--line); scrollbar-width: thin; }
 .btable .bh, .btable .br { display: grid; grid-template-columns: minmax(150px, 1.5fr) 1fr 1fr 1fr; gap: 8px; align-items: center; padding: 4px 0; }
 .btable .bh { font-size: 11px; letter-spacing: 0.22em; font-weight: 700; color: var(--dim); text-transform: uppercase; position: sticky; top: -6px; background: rgba(10, 13, 22, 0.97); padding: 9px 0; }

@@ -187,7 +187,15 @@ export class Game {
     this.applyProfile(this.ui.profile);
     this.wireUI();
     this.controls.onAction = (a) => this.action(a);
-    this.controls.onPadChange = () => this.ui.padInfo(this.controls.padName, this.controls.padPS);
+    // a controller plugged in or paired (the browser shows it once a button is pressed): say so
+    let padWas = '';
+    this.controls.onPadChange = () => {
+      const n = this.controls.padName;
+      this.ui.padInfo(n, this.controls.padPS);
+      if (n && n !== padWas) this.ui.toast(`${this.controls.padPS ? 'PlayStation controller' : 'Controller'} connected · ready to play`, 2600);
+      else if (!n && padWas) this.ui.toast('Controller disconnected', 2200);
+      padWas = n;
+    };
     window.addEventListener('pointerdown', () => this.audio.unlock(), { capture: true });
     // the mouse is locked to the game while you play: a click on it takes the pointer, Esc (or
     // leaving the window) gives it back and pauses
