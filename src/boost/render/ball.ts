@@ -36,6 +36,10 @@ export class BallView {
   readonly glow: THREE.Mesh;
   /** the shadow straight under the ball on the floor (the real game's read for aerials), whatever the light */
   readonly shadow: THREE.Mesh;
+  /** where the ball will come down: a ring on the ground the size of the ball, and a second ring
+   * closing in on it as the ball drops (it meets the first as the ball lands) */
+  readonly landing: THREE.Mesh;
+  private landA = 0;
   private uHit = { value: 0 };
   private uCol = { value: new THREE.Color(1, 1, 1) };
   private uT = { value: 0 };
@@ -145,6 +149,39 @@ export class BallView {
     sm.polygonOffsetFactor = -2;
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), sm);
     this.shadow.renderOrder = 3;
+    const lm = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: { uA: { value: 0 }, uK: { value: 1 }, uT: this.uT },
+      vertexShader: `varying vec2 vU; void main(){ vU = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+      fragmentShader: `uniform float uA; uniform float uK; uniform float uT; varying vec2 vU;
+        void main(){
+          float d = length(vU);
+          float aa = fwidth(d) * 1.5;
+          // the ball's footprint (a third of the quad): a crisp ring, a faint fill, a soft glow round it
+          float r0 = 0.33;
+          float ring = 1.0 - smoothstep(0.03, 0.03 + aa, abs(d - r0));
+          float fill = (1.0 - smoothstep(r0 - aa, r0, d)) * (0.2 + 0.08 * sin(uT * 6.0));
+          float glow = exp(-pow((d - r0) / 0.09, 2.0)) * 0.45;
+          // the closing ring: out at the edge while the ball's up high, on the footprint as it lands
+          float rc = r0 + (0.97 - r0) * uK;
+          float close = (1.0 - smoothstep(0.02, 0.02 + aa, abs(d - rc))) * 0.85;
+          // tick marks round the footprint
+          float ang = atan(vU.y, vU.x);
+          float ticks = step(0.86, abs(cos(ang * 4.0))) * (1.0 - smoothstep(0.0, 0.03 + aa, abs(d - (r0 + 0.08)))) * 0.8;
+          vec3 c = vec3(0.9, 1.0, 0.55);
+          float a = (ring + fill + glow + close + ticks) * uA;
+          gl_FragColor = vec4(c * a * 1.7, a);
+        }`,
+    });
+    lm.polygonOffset = true;
+    lm.polygonOffsetFactor = -3;
+    this.landing = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), lm);
+    this.landing.renderOrder = 4;
+    this.landing.frustumCulled = false;
+    this.landing.scale.setScalar(BALL.R * 3);
+    this.landing.visible = false;
     // a soft fresnel halo that shows when it's moving fast
     const halo = new THREE.ShaderMaterial({
       transparent: true,
@@ -156,6 +193,17 @@ export class BallView {
     });
     this.glow = new THREE.Mesh(new THREE.SphereGeometry(BALL.R * 1.07, 32, 24), halo);
     this.glow.renderOrder = 7;
+  }
+
+  /** the landing spot (sim cm) and how long till it lands (s); show false fades it out */
+  land(x: number, y: number, t: number, show: boolean, dt: number): void {
+    this.landA += ((show ? 1 : 0) - this.landA) * Math.min(1, dt * (show ? 8 : 12));
+    this.landing.visible = this.landA > 0.01;
+    if (!this.landing.visible) return;
+    if (show) this.landing.position.set(x, y, 2.5);
+    const u = (this.landing.material as THREE.ShaderMaterial).uniforms;
+    u.uA.value = this.landA * 0.9;
+    u.uK.value = Math.min(1, Math.max(0, t / 1.6));
   }
 
   hit(power: number, team: number): void {
