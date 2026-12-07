@@ -475,7 +475,9 @@
 
 /* click to lock the mouse: while a match is on and the pointer is free */
 .lockhint { position: absolute; left: 50%; top: 96px; transform: translate(-50%, 8px); padding: 11px 20px 11px 16px; border-radius: 999px; background: rgba(6, 8, 14, 0.82); box-shadow: inset 0 0 0 1px var(--line-hi), 0 12px 30px rgba(0, 0, 0, 0.4); font-size: 14px; font-weight: 600; letter-spacing: 0.02em; color: var(--ink); display: flex; align-items: center; gap: 10px; opacity: 0; pointer-events: none; transition: opacity 0.3s, transform 0.4s var(--ease); }
-.lockhint::before { content: ""; width: 14px; height: 20px; border-radius: 8px; box-shadow: inset 0 0 0 2px var(--volt); background: linear-gradient(var(--volt), var(--volt)) center 4px / 2px 5px no-repeat; animation: lockpulse 1.6s ease-in-out infinite; }
+.lockhint::before { content: ""; width: 14px; height: 20px; border-radius: 8px; box-shadow: inset 0 0 0 2px var(--volt); background: linear-gradient(var(--volt), var(--volt)) center 4px / 2px 5px no-repeat; }
+/* (only while it shows: a running animation on a hidden hint still costs a style pass every frame) */
+.lockhint.on::before { animation: lockpulse 1.6s ease-in-out infinite; }
 .lockhint b { color: var(--volt); font-weight: 800; }
 .lockhint.on { opacity: 1; transform: translate(-50%, 0); }
 @keyframes lockpulse { 50% { transform: translateY(-2px); } }

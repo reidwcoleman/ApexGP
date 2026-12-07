@@ -3,6 +3,7 @@ import { chromebook } from '../../core/chromebook';
 import type { Car } from '../sim/car.ts';
 import { unpackLoadout } from '../loadout.ts';
 import { carModel } from './carmodel.ts';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
  * A battle car built from code, in the simulation's car frame (cm; x forward, y left, z up, the
@@ -321,8 +322,8 @@ export class CarView {
     add(g.carbon, carbon);
     add(g.accent, accentM);
     add(g.grille, grilleM, false);
-    add(g.head, new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 5, 5.6) }), false);
-    add(g.tail, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.025, 0.02) }), false);
+    const headM = add(g.head, new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 5, 5.6) }), false);
+    const tailM = add(g.tail, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.025, 0.02) }), false);
     // boost nozzles and flames
     this.nozzleGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.035, 0.02, 0.015) });
     this.flameMat = new THREE.ShaderMaterial({
@@ -453,7 +454,8 @@ export class CarView {
     const glareM = (c: THREE.Color) => new THREE.SpriteMaterial({ map: glare(), color: c, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
     const headG = glareM(new THREE.Color(1.6, 1.65, 1.8));
     const tailG = glareM(new THREE.Color(1.8, 0.12, 0.08));
-    for (const sy of [-1, 1]) {
+    // (Chromebook mode: no beams or glare sprites: six draws a car)
+    for (const sy of chromebook() ? [] : [-1, 1]) {
       // a cone of light reaching forward and a little down
       const cone = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 70, 520, 16, 1, true), this.beams);
       cone.geometry.rotateZ(Math.PI / 2);
@@ -504,6 +506,15 @@ export class CarView {
     // an antenna off the rear deck, leaning back, with a little team-coloured topper
     // (Chromebook mode leaves it off, and each wheel is its tyre and rim only: 14 draws a car fewer)
     const lean = chromebook();
+    if (lean) {
+      // Chromebook mode: the small fixed parts baked together: the lamps into one unlit mesh, the
+      // accents and nozzles into one lit one, the two nozzle glows into one (it still lights up)
+      const kids = this.group.children.filter((o): o is THREE.Mesh => (o as THREE.Mesh).isMesh);
+      const of = (m: THREE.Material) => kids.filter((k) => k.material === m);
+      bake(this.group, [headM, tailM], new THREE.MeshBasicMaterial({ vertexColors: true }), true);
+      bake(this.group, [...of(accentM), ...of(nozzleM)], new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.75, side: THREE.DoubleSide }), true);
+      bake(this.group, of(this.nozzleGlow), this.nozzleGlow, false);
+    }
     if (!lean) {
       const d = new THREE.Vector3(-Math.sin(0.3), 0, Math.cos(0.3));
       const base = new THREE.Vector3(...R.antenna);
@@ -523,6 +534,14 @@ export class CarView {
       const spin = new THREE.Group();
       pivot.position.set(wx, wy, z0);
       const side = Math.sign(wy);
+      if (lean) {
+        // Chromebook mode: tyre and rim baked into one mesh, coloured per vertex: one draw a wheel
+        spin.add(new THREE.Mesh(leanWheel(g.tyre, g.rim, wr, w, side, rimM.color), leanWheelM()));
+        pivot.add(spin);
+        this.group.add(pivot);
+        this.wheels.push({ pivot, spin, r: wr, front: wx > 0, z0 });
+        continue;
+      }
       const t = new THREE.Mesh(g.tyre, rubber);
       t.scale.set(wr, w, wr);
       t.castShadow = true;
@@ -685,4 +704,49 @@ export class CarView {
     }
     this.nozzleGlow.color.setRGB(0.035 + this.boostVis * 6, 0.02 + this.boostVis * 2.9, 0.015 + this.boostVis * 1.3);
   }
+}
+
+/** Chromebook mode's wheel: the tyre (dark) and rim (its colour) as one geometry */
+function leanWheel(tyre: THREE.BufferGeometry, rim: THREE.BufferGeometry, wr: number, w: number, side: number, rimC: THREE.Color): THREE.BufferGeometry {
+  const part = (src: THREE.BufferGeometry, sy: number, c: THREE.Color) => {
+    const g = src.index ? src.toNonIndexed() : src.clone();
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    g.applyMatrix4(new THREE.Matrix4().makeScale(wr, sy, wr));
+    const n = g.attributes.position.count;
+    const col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return g;
+  };
+  return mergeGeometries([part(tyre, w, new THREE.Color(0x1c1c1f)), part(rim, w * side, rimC)])!;
+}
+let leanWheelMat: THREE.MeshStandardMaterial | null = null;
+function leanWheelM(): THREE.MeshStandardMaterial {
+  // (double-sided: the mirrored rims' faces are wound the other way once baked)
+  return (leanWheelMat ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.55, side: THREE.DoubleSide }));
+}
+
+/** bake meshes (their transforms, and their materials' colours per vertex if asked) into one */
+function bake(group: THREE.Group, meshes: THREE.Mesh[], mat: THREE.Material, colours: boolean): void {
+  if (meshes.length < 2) return;
+  const geos = meshes.map((m) => {
+    m.updateMatrix();
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    g.applyMatrix4(m.matrix);
+    if (colours) {
+      const c = (m.material as THREE.MeshBasicMaterial).color;
+      const n = g.attributes.position.count;
+      const col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
+    return g;
+  });
+  const merged = mergeGeometries(geos);
+  if (!merged) return;
+  for (const m of meshes) m.removeFromParent();
+  const mesh = new THREE.Mesh(merged, mat);
+  mesh.receiveShadow = true;
+  group.add(mesh);
 }

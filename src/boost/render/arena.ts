@@ -53,6 +53,7 @@ const houseM = new THREE.MeshStandardMaterial({ color: 0x0c0e13, roughness: 0.75
 export const uNear = { value: Array.from({ length: 9 }, () => new THREE.Vector4(0, 0, -9999, 0)) };
 
 const GLSL_COMMON = /* glsl */ `
+${chromebook() ? '#define BB_LEAN' : ''}
 uniform float uDay;
 uniform vec3 uPitchA, uPitchB, uLine, uWall, uGlass, uSeat, uTrim;
 uniform float uPattern, uLineGlow, uFrost, uCaus, uClock;
@@ -289,6 +290,7 @@ function pitch(): THREE.Mesh {
     // before it gets smaller than a pixel (so there's grain at every distance and no shimmer)
     float n = bbNoise(P * 0.0035) * 0.4 + bbNoise(P * 0.012) * 0.35 + bbNoise(P * 0.045) * 0.25;
     col *= mix(0.84 + 0.32 * n, 0.94 + 0.12 * n, synth);
+    #ifndef BB_LEAN
     float o1 = (bbNoise(P * 0.21) - 0.5) * (1.0 - smoothstep(4.0, 10.0, fw));
     float o2 = (bbNoise(P * vec2(0.9, 0.7) + 17.0) - 0.5) * (1.0 - smoothstep(1.2, 3.0, fw));
     float o3 = (bbNoise(P * vec2(2.9, 2.2) + 41.0) - 0.5) * (1.0 - smoothstep(0.4, 1.0, fw));
@@ -300,6 +302,11 @@ function pitch(): THREE.Mesh {
     // the blades' relief for the light (not on the goals' floors)
     float bbH = blades * 0.0035 * (1.0 - step(${ARENA.Y.toFixed(1)}, abs(P.y)) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)}));
     #define BB_NRM
+    #else
+    // (Chromebook mode: the broad patches only, no blade-scale noise and no relief: cheaper, and
+    // nothing finer than a pixel left to shimmer)
+    float bbH = 0.0;
+    #endif
     // mown grass changes shade with the way you look along it (each stripe's blades lie the other way)
     vec3 camSim = vec3(cameraPosition.x * 100.0, -cameraPosition.z * 100.0, cameraPosition.y * 100.0);
     vec3 vd = normalize(vSim - camSim);
@@ -353,9 +360,11 @@ function pitch(): THREE.Mesh {
     col = mix(col, team * 1.2, bnd);
     // the wind: gusts rolling across the pitch, turning the blades' paler backs up as they pass
     // (out past where the blades grow too, so the whole field moves, not just the bit round the car)
+    #ifndef BB_LEAN
     float gustS = smoothstep(0.35, 0.85, bbNoise(P * 0.0016 + vec2(uClock * 0.35, uClock * 0.12)));
     float wave = 0.5 + 0.5 * sin(dot(P, vec2(0.85, 0.5)) * 0.0021 - uClock * 2.1 + bbNoise(P * 0.0009) * 5.0);
     col *= 1.0 + (gustS * 0.075 + wave * gustS * 0.05) * (1.0 - synth) * smoothstep(-0.2, 0.6, dot(vd.xy, vec2(0.85, 0.5)) + 0.4);
+    #endif
     // what's been driven over it: blades laid flat (a sheen looking along the way they lie, shade
     // against it), and where a tyre slid, torn turf, darker and browner, soil in the worst of it
     // (rubber on the synthetic turf)
@@ -387,8 +396,14 @@ function pitch(): THREE.Mesh {
     float bbSpark = 0.0;
     if (uFrost > 0.5) {
       float inField = 1.0 - step(${ARENA.Y.toFixed(1)}, abs(P.y));
+      #ifdef BB_LEAN
+      // (Chromebook mode: the banks and patches, no ripples, tread or glitter)
+      float dn = bbNoise(P * 0.0012) * 0.6 + bbNoise(P * 0.005) * 0.4;
+      float ridge = 0.5;
+      #else
       float dn = bbNoise(P * 0.0012) * 0.55 + bbNoise(P * 0.005) * 0.3 + bbNoise(P * 0.02) * 0.15;
       float ridge = bbNoise(vec2(dot(P, vec2(0.85, 0.5)) * 0.0035, dot(P, vec2(-0.5, 0.85)) * 0.0009));
+      #endif
       ${winterGLSL('bbNoise')}
       float dc = dl + lw;
       float laneD = min(dc, edge);
@@ -402,24 +417,31 @@ function pitch(): THREE.Mesh {
       float frost = wFrost * (1.0 - smoothstep(0.05, 0.4, wearFl) * 0.85) * inField * (1.0 - L) * (1.0 - synth);
       col = mix(col, mix(col * 1.1, vec3(0.42, 0.5, 0.52) * mix(0.75, 1.0, uDay), 0.5), frost * 0.55 * (1.0 - snowK));
       // wind ripples across the surface, at right angles to the wind
+      #ifdef BB_LEAN
+      float rip = 0.0;
+      float tread = 1.0;
+      #else
       float rip = sin(dot(P, vec2(0.85, 0.5)) * 0.06 + bbNoise(P * 0.004) * 9.0 + bbNoise(P * 0.02) * 2.0);
+      float tread = 0.8 + 0.3 * bbNoise(P * 0.3);
+      #endif
       vec3 snowC = vec3(0.6, 0.63, 0.68) * (0.78 + 0.34 * dn) * mix(0.8, 1.0, uDay);
       snowC = mix(snowC * vec3(0.7, 0.8, 1.0), snowC, smoothstep(0.2, 0.75, dn + ridge * 0.35));
       snowC *= 1.0 + rip * 0.025 * (1.0 - smoothstep(4.0, 12.0, fw));
       snowC *= 1.0 + berm * 0.07;
       // (a rut: packed, wetter, grey-blue, with the tread pressed into it)
-      float tread = 0.8 + 0.3 * bbNoise(P * 0.3);
       snowC = mix(snowC, vec3(0.3, 0.34, 0.4) * tread * mix(0.8, 1.0, uDay), rut * 0.75);
       // (round the edge of the snow: wet, darker turf, a little slush)
       vec3 wet = col * vec3(0.7, 0.78, 0.82) + vec3(0.03, 0.035, 0.04);
       col = mix(col, wet, smoothstep(0.0, 0.12, cover) * (1.0 - snowK) * (1.0 - L));
       col = mix(col, snowC, snowK);
+      #ifndef BB_LEAN
       // soft dunes and drift edges for the light
       bbH = mix(bbH, (bbNoise(P * 0.012) * 0.05 + bbNoise(P * 0.05) * 0.012 + rip * 0.004 * (1.0 - smoothstep(3.0, 9.0, fw)) + berm * 0.03 - rut * 0.012), snowK);
       // glitter: crystals catching the light as the eye moves (only where a cell is bigger than a pixel)
       vec2 gc = floor(P * 0.4);
       float glint = step(0.993, bbHash(gc + floor(vd.xy * 40.0) * 0.173));
       bbSpark = glint * max(snowK, frost * 0.35) * (1.0 - rut) * (1.0 - smoothstep(0.8, 2.0, fw)) * mix(1.6, 2.6, uDay);
+      #endif
     }
     // inside the goals: a dark glossy floor with team light
     float gIn = step(${ARENA.Y.toFixed(1)}, abs(P.y)) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)});
@@ -803,6 +825,69 @@ function shell(): THREE.Group {
       + mix(team, vec3(0.9, 0.95, 1.0), 0.2) * near * near * (hexL * 0.9 + 0.08);
     bbEmit *= 1.0 - bbBack * 0.7;
     `;
+  if (chromebook()) {
+    // Chromebook mode: the glass covers most of the screen, so it's drawn unlit: the tint, the frames,
+    // the big honeycomb in team light, a sheen toward grazing angles and the panels round the ball and
+    // the cars, without the physical lighting, the fine honeycomb or the smudges
+    const lg = (ceil: boolean) =>
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        fog: true,
+        uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), uTime: uT, uNear, uDay, ...TH },
+        vertexShader: `varying vec3 vSim; varying vec2 vBB; varying vec3 vView;
+          #include <fog_pars_vertex>
+          void main(){ vSim = position; vBB = uv; vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); vView = mvPosition.xyz; gl_Position = projectionMatrix * mvPosition;
+          #include <fog_vertex>
+          }`,
+        fragmentShader: `${GLSL_COMMON}
+          uniform float uTime; uniform vec4 uNear[9];
+          varying vec3 vSim; varying vec2 vBB; varying vec3 vView;
+          #include <fog_pars_fragment>
+          void main(){
+            ${ceil ? '' : GOAL_CUT}
+            float tw = smoothstep(-3000.0, 3000.0, vSim.y);
+            vec3 team = mix(vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}), vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)}), tw);
+            float z = vSim.z;
+            vec2 W = ${ceil ? 'vSim.xy' : 'vec2(vBB.x, z)'};
+            float fw = max(fwidth(W.x), fwidth(W.y)) + 0.01;
+            vec2 cell = abs(fract(W / 1024.0 + 0.5) - 0.5) * 1024.0;
+            float dFrame = ${ceil ? '9999.0' : 'min(cell.x, abs(z - 1000.0))'};
+            float frame = (1.0 - smoothstep(10.0, 10.0 + fw * 1.5, dFrame)) * ${ceil ? '0.0' : '(1.0 - smoothstep(1300.0, 1750.0, z))'};
+            float hexB = 1.0 - smoothstep(0.0, 0.03 + fw / 300.0, bbHexEdge(W / 300.0));
+            vec3 gn = normalize(cross(dFdx(vView), dFdy(vView)));
+            float fres = pow(1.0 - abs(dot(gn, normalize(vView))), 2.0);
+            float lower = ${ceil ? '0.0' : '1.0 - smoothstep(900.0, 1100.0, z)'};
+            float near = 0.0;
+            for (int i = 0; i < 9; i++) {
+              float d = distance(vSim, uNear[i].xyz);
+              near = max(near, (1.0 - smoothstep(0.0, uNear[i].w > 0.5 ? 620.0 : 460.0, d)) * (uNear[i].w > 0.5 ? 1.0 : 0.85));
+            }
+            float pulse = 0.5 + 0.5 * sin(uTime * 1.3 + W.x * 0.002 - W.y * 0.003);
+            float night = mix(1.0, 0.45, uDay);
+            vec3 glassC = mix(uGlass, team * 0.35 + 0.03, 0.25 + lower * 0.15);
+            vec3 frameC = mix(vec3(0.1, 0.11, 0.13), uTrim * 0.3, 0.5);
+            vec3 col = mix(glassC, frameC, frame) * mix(0.35, 1.0, uDay) + vec3(0.55, 0.62, 0.72) * fres * mix(0.25, 0.8, uDay);
+            col += team * hexB * (0.08 + 0.06 * pulse) * ${ceil ? '0.3' : '(0.4 + lower * 0.6)'} * night + mix(team, vec3(0.9, 0.95, 1.0), 0.2) * near * near * 0.25;
+            float a = ${ceil ? '0.05' : '0.1 + lower * 0.12'} + fres * 0.6 + hexB * 0.03;
+            a = mix(a, 0.85, frame) + near * near * 0.08;
+            gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
+            #include <fog_fragment>
+          }`,
+      });
+    const glass = new THREE.Mesh(shellGeometry(345, ARENA.Z + 1), lg(false));
+    glass.renderOrder = 5;
+    grp.add(glass);
+    const oct = new THREE.Shape(perimeter(0, 1e5, 10).p.slice(0, -1).map(([x, y]) => new THREE.Vector2(x, y)));
+    const cg = new THREE.ShapeGeometry(oct);
+    cg.translate(0, 0, ARENA.Z + 0.5);
+    const ceiling = new THREE.Mesh(cg, lg(true));
+    ceiling.renderOrder = 5;
+    grp.add(ceiling);
+    grp.userData.uT = uT;
+    return grp;
+  }
   const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.28, metalness: 0, transparent: true, opacity: 1, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 0.55, specularIntensity: 0.45 });
   simPatch(glassMat, glassFrag(false), { uTime: uT, uNear }, 'uniform float uTime;\nuniform vec4 uNear[9];');
   const glass = new THREE.Mesh(shellGeometry(345, ARENA.Z + 1), glassMat);
@@ -2280,7 +2365,7 @@ export function buildArena(): ArenaView {
         // (the key light's direction in three's frame → the sim's: x, −z, y)
         const [kx, ky, kz] = t.keyDir;
         const h = Math.hypot(kx, kz) || 1;
-        const k = map.surround === 'ocean' ? 0 : t.id === 'morning' ? 0.9 : t.id === 'sunset' ? 0.55 : t.id === 'day' ? 0.85 : 0;
+        const k = map.surround === 'ocean' || lean ? 0 : t.id === 'morning' ? 0.9 : t.id === 'sunset' ? 0.55 : t.id === 'day' ? 0.85 : 0;
         TH.uSunSh.value.set(kx / h, -kz / h, Math.max(0.01, ky) / h, k);
         TH.uRim.value.set(...((map.tiers === 2 ? [6600, 4300] : [3600, 2000]) as [number, number]));
       }

@@ -715,7 +715,25 @@ export class World {
   }
 
   /** run a copy of the ball 2.5 s ahead: whose goal does it end up in? */
+  /** (every bot asks this each tick, and a touch asks again: the answer is kept for the ball's state) */
+  private pgKey = [NaN, NaN, NaN, NaN, NaN, NaN];
+  private pgVal: Team | -1 = -1;
   predictGoal(): Team | -1 {
+    const p = this.ball.pos;
+    const v = this.ball.vel;
+    const k = this.pgKey;
+    if (k[0] === p.x && k[1] === p.y && k[2] === p.z && k[3] === v.x && k[4] === v.y && k[5] === v.z) return this.pgVal;
+    k[0] = p.x;
+    k[1] = p.y;
+    k[2] = p.z;
+    k[3] = v.x;
+    k[4] = v.y;
+    k[5] = v.z;
+    this.pgVal = this.predictGoalNow();
+    return this.pgVal;
+  }
+
+  private predictGoalNow(): Team | -1 {
     const b = new Ball();
     b.pos.copy(this.ball.pos);
     b.vel.copy(this.ball.vel);

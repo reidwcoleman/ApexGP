@@ -804,7 +804,7 @@ export class UI {
     }
     const c = this.$('#h-clk');
     const t = Math.max(0, overtime ? Math.floor(clock) : Math.ceil(clock));
-    c.firstElementChild!.textContent = free ? 'Free play' : `${overtime ? '+' : ''}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+    setText(c.firstElementChild!, free ? 'Free play' : `${overtime ? '+' : ''}${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`);
     c.classList.toggle('ot', overtime);
     c.classList.toggle('free', free);
   }
@@ -827,45 +827,74 @@ export class UI {
       el.classList.add('gain');
     }
     this.lastBoost = b;
-    this.$('#h-bn').textContent = String(b);
+    setText(this.$('#h-bn'), String(b));
     const box = this.$('.boost');
     box.classList.toggle('full', b >= 100);
     box.classList.toggle('empty', b <= 0);
     // the gauge: a dark disc in a bevelled rim, and round it 30 segments over 300° (open at the
     // bottom) that fill clockwise, deep orange at the start burning to yellow at the top end, the
-    // last lit segment part-filled; a glow under the lit ones, white-hot when the tank is full
-    const A0 = Math.PI * (0.5 + 1 / 6);
-    const SW = Math.PI * (5 / 3);
-    const N = 30;
-    const gap = 0.022;
-    const pt = (r: number, a: number) => `${(100 + Math.cos(a) * r).toFixed(2)} ${(100 + Math.sin(a) * r).toFixed(2)}`;
-    const seg = (r0: number, r1: number, a0: number, a1: number) => `M${pt(r1, a0)} A${r1} ${r1} 0 0 1 ${pt(r1, a1)} L${pt(r0, a1)} A${r0} ${r0} 0 0 0 ${pt(r0, a0)}Z`;
+    // last lit segment part-filled; a glow under the lit ones, white-hot when the tank is full.
+    // Built once; each change only touches the segments that changed
+    const g = (this.gauge ??= this.buildGauge());
     const f = Math.max(0, Math.min(1, b / 100));
-    const lit = f * N;
-    let track = '';
-    let fill = '';
-    for (let k = 0; k < N; k++) {
-      const a0 = A0 + (SW * k) / N + gap / 2;
-      const a1 = A0 + (SW * (k + 1)) / N - gap / 2;
-      track += `<path d="${seg(78, 94, a0, a1)}" fill="rgba(255,255,255,0.07)"/>`;
+    const lit = f * GAUGE_N;
+    for (let k = 0; k < GAUGE_N; k++) {
       const part = Math.max(0, Math.min(1, lit - k));
-      if (part <= 0) continue;
-      const u = k / (N - 1);
-      // orange → amber → yellow along the arc
-      const c = b >= 100 ? `hsl(${48 + u * 10}, 100%, ${70 + u * 14}%)` : `hsl(${16 + u * 34}, 100%, ${52 + u * 10}%)`;
-      fill += `<path d="${seg(78, 94, a0, a0 + (a1 - a0) * part)}" fill="${c}"/>`;
+      const u = k / (GAUGE_N - 1);
+      const c = part <= 0 ? '' : b >= 100 ? `hsl(${48 + u * 10}, 100%, ${70 + u * 14}%)` : `hsl(${16 + u * 34}, 100%, ${52 + u * 10}%)`;
+      const key = part <= 0 ? '' : `${part.toFixed(2)}${c}`;
+      if (g.key[k] === key) continue;
+      g.key[k] = key;
+      const d = part <= 0 ? '' : gaugeSeg(78, 94, g.a0[k], g.a0[k] + (g.a1[k] - g.a0[k]) * part);
+      for (const el of [g.fill[k], g.glow[k]]) {
+        if (!el) continue;
+        el.setAttribute('d', d);
+        el.setAttribute('fill', c || 'none');
+      }
     }
-    const head = A0 + SW * f;
-    this.$('#h-bsvg').innerHTML = `
+    if (g.glowG) g.glowG.setAttribute('opacity', b >= 100 ? '0.95' : '0.6');
+    const head = GAUGE_A0 + GAUGE_SW * f;
+    g.head.setAttribute('d', b > 0 && b < 100 ? `M${gaugePt(74, head)} L${gaugePt(98, head)}` : '');
+  }
+
+  private gauge: { fill: SVGPathElement[]; glow: (SVGPathElement | null)[]; glowG: SVGGElement | null; head: SVGPathElement; key: string[]; a0: number[]; a1: number[] } | null = null;
+  private buildGauge(): NonNullable<UI['gauge']> {
+    const svg = this.$('#h-bsvg');
+    const gap = 0.022;
+    const a0: number[] = [];
+    const a1: number[] = [];
+    let track = '';
+    for (let k = 0; k < GAUGE_N; k++) {
+      a0.push(GAUGE_A0 + (GAUGE_SW * k) / GAUGE_N + gap / 2);
+      a1.push(GAUGE_A0 + (GAUGE_SW * (k + 1)) / GAUGE_N - gap / 2);
+      track += `<path d="${gaugeSeg(78, 94, a0[k], a1[k])}" fill="rgba(255,255,255,0.07)"/>`;
+    }
+    const empty = '<path d="" fill="none"/>'.repeat(GAUGE_N);
+    // (Chromebook mode: no blurred glow under the segments: re-blurring it as it changes is the
+    // HUD's dearest paint)
+    const glow = !chromebook();
+    svg.innerHTML = `
       <defs><filter id="bg" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
       <radialGradient id="bd" cx="50%" cy="36%" r="64%"><stop offset="0" stop-color="#1c2233"/><stop offset="0.7" stop-color="#0a0d16"/><stop offset="1" stop-color="#05070c"/></radialGradient>
       <linearGradient id="brim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(255,255,255,0.35)"/><stop offset="1" stop-color="rgba(255,255,255,0.04)"/></linearGradient></defs>
       <circle cx="100" cy="100" r="99" fill="rgba(4,6,12,0.55)"/>
       <circle cx="100" cy="100" r="72" fill="url(#bd)" stroke="url(#brim)" stroke-width="1.6"/>
       <circle cx="100" cy="100" r="64" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
-      ${track}
-      ${b > 0 ? `<g filter="url(#bg)" opacity="${b >= 100 ? 0.95 : 0.6}">${fill}</g>${fill}` : ''}
-      ${b > 0 && b < 100 ? `<path d="M${pt(74, head)} L${pt(98, head)}" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity="0.95"/>` : ''}`;
+      <g>${track}</g>
+      ${glow ? `<g class="gglow" filter="url(#bg)" opacity="0.6">${empty}</g>` : ''}
+      <g class="gfill">${empty}</g>
+      <path class="ghead" d="" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity="0.95"/>`;
+    const glowG = svg.querySelector<SVGGElement>('.gglow');
+    const glowP = glowG ? [...glowG.querySelectorAll<SVGPathElement>('path')] : [];
+    return {
+      fill: [...svg.querySelectorAll<SVGPathElement>('.gfill path')],
+      glow: Array.from({ length: GAUGE_N }, (_, k) => glowP[k] ?? null),
+      glowG,
+      head: svg.querySelector<SVGPathElement>('.ghead')!,
+      key: Array(GAUGE_N).fill('x'),
+      a0,
+      a1,
+    };
   }
 
   count(n: number | 'GO!'): void {
@@ -901,12 +930,13 @@ export class UI {
 
   cam(ball: boolean): void {
     const c = this.$('#h-cam');
-    c.textContent = ball ? 'BALL CAM' : 'CAR CAM';
+    setText(c, ball ? 'BALL CAM' : 'CAR CAM');
     c.classList.toggle('on', ball);
   }
 
   net(s: string): void {
-    this.$('#h-net').textContent = s;
+    // (called every frame: writing the same text still costs a layout)
+    setText(this.$('#h-net'), s);
   }
 
   /** the main controls along the bottom (keys, or the pad's buttons), until hidden; its ✕ (or H)
@@ -940,7 +970,7 @@ export class UI {
   }
 
   tip(s: string): void {
-    this.$('#h-tip').textContent = s;
+    setText(this.$('#h-tip'), s);
   }
 
   replay(v: boolean): void {
@@ -1042,3 +1072,14 @@ export class UI {
     this.$('#o-end').hidden = true;
   }
 }
+
+/** set an element's text only if it changed (a write of the same text still replaces the node) */
+function setText(el: Element, s: string): void {
+  if (el.textContent !== s) el.textContent = s;
+}
+
+const GAUGE_N = 30;
+const GAUGE_A0 = Math.PI * (0.5 + 1 / 6);
+const GAUGE_SW = Math.PI * (5 / 3);
+const gaugePt = (r: number, a: number) => `${(100 + Math.cos(a) * r).toFixed(2)} ${(100 + Math.sin(a) * r).toFixed(2)}`;
+const gaugeSeg = (r0: number, r1: number, a0: number, a1: number) => `M${gaugePt(r1, a0)} A${r1} ${r1} 0 0 1 ${gaugePt(r1, a1)} L${gaugePt(r0, a1)} A${r0} ${r0} 0 0 0 ${gaugePt(r0, a0)}Z`;

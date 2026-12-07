@@ -302,6 +302,13 @@ export class Stage {
     this.bloom.luminanceMaterial.threshold = t.bloomThreshold;
     sc.environment = this.envFor(t, map);
     sc.environmentIntensity = t.envI;
+    // (Chromebook mode: no image light on the stadium: its lookups on every lit pixel of the pitch, the
+    // stands and the walls are the biggest cost left. The sky light takes its share instead; the cars
+    // keep their own reflections of the arena)
+    if (this.lean) {
+      sc.environment = null;
+      this.hemi.intensity = t.hemiI + t.envI * 0.95;
+    }
   }
 
   /** reflections of the real stadium: the arena rendered from above the centre spot into a cube,
@@ -365,11 +372,11 @@ export class Stage {
   resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    // (Chromebook mode: ~0.85 of a CSS pixel, never over 1280 pixels across, multisampled: sharp
-    // enough not to look grainy when the browser scales it up; the frame-rate scale below takes it
-    // down only as far as the old 0.6 if the GPU can't keep up)
+    // (Chromebook mode: the screen's own pixels (never over 1440 across), multisampled, so nothing is
+    // scaled up and nothing looks grainy; the scale below lowers it only when the GPU itself is
+    // what's slow, never for a busy CPU, which a lower resolution can't help)
     const pr = this.lean
-      ? Math.min(Math.min(window.devicePixelRatio, 1) * 0.85, 1280 / Math.max(1, w)) * this.scale
+      ? Math.min(Math.min(window.devicePixelRatio, 1), 1440 / Math.max(1, w)) * this.scale
       : Math.min(window.devicePixelRatio, this.quality === 2 ? 2 : 1) * this.scale * (this.quality === 0 ? 0.7 : 1);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
@@ -393,7 +400,9 @@ export class Stage {
     (this.lens.uniforms.get('uTime') as THREE.Uniform).value = this.skyU.uTime.value;
     if (this.lean) {
       this.leanMaterials(dt);
+      this.gpuBegin();
       this.renderer.render(this.scene, this.camera);
+      this.gpuEnd();
     } else if (this.safe) {
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.render(this.scene, this.camera);
@@ -402,14 +411,19 @@ export class Stage {
     // (a frame over 100 ms is a hitch or a throttled background window, not the GPU's pace)
     if (!this.autoQuality || dt > 0.1) return;
     this.frameAvg += (dt * 1000 - this.frameAvg) * 0.05;
-    if (this.frameAvg > 21) {
+    // Chromebook mode with the GPU's own timer: judge by how long the GPU takes to draw a frame, so a
+    // slow CPU (bots, physics) never costs sharpness; without the timer, by the frame time
+    const gpu = this.lean && this.gpuMs > 0;
+    const slowNow = gpu ? this.gpuMs > 12.5 : this.frameAvg > 21;
+    const fastNow = gpu ? this.gpuMs < 7.5 : this.frameAvg < 15;
+    if (slowNow) {
       this.slow += dt;
       this.fast = 0;
-    } else if (this.frameAvg < 15) {
+    } else if (fastNow) {
       this.fast += dt;
       this.slow = 0;
     }
-    const floor = chromebook() ? 0.7 : 0.55;
+    const floor = chromebook() ? (gpu ? 0.7 : 0.85) : 0.55;
     if (this.slow > 1.5 && this.scale > floor) {
       this.scale = Math.max(floor, this.scale - 0.1);
       this.slow = 0;
@@ -418,6 +432,37 @@ export class Stage {
       this.scale = Math.min(1, this.scale + 0.1);
       this.fast = 0;
       this.resize();
+    }
+  }
+
+  /** the GPU's time per frame (ms, smoothed; 0 until the timer has reported), Chromebook mode only */
+  gpuMs = 0;
+  private gpuExt: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null | undefined;
+  private gpuQ: WebGLQuery[] = [];
+  private gpuCur: WebGLQuery | null = null;
+  private gpuBegin(): void {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (this.gpuExt === undefined) this.gpuExt = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    if (!this.gpuExt || this.gpuQ.length > 4) return;
+    this.gpuCur = gl.createQuery();
+    if (this.gpuCur) gl.beginQuery(this.gpuExt.TIME_ELAPSED_EXT, this.gpuCur);
+  }
+  private gpuEnd(): void {
+    const ext = this.gpuExt;
+    if (!ext) return;
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (this.gpuCur) {
+      gl.endQuery(ext.TIME_ELAPSED_EXT);
+      this.gpuQ.push(this.gpuCur);
+      this.gpuCur = null;
+    }
+    // (results come back a frame or two later; a disjoint one is thrown away)
+    while (this.gpuQ.length && gl.getQueryParameter(this.gpuQ[0], gl.QUERY_RESULT_AVAILABLE)) {
+      const q = this.gpuQ.shift()!;
+      const ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6;
+      gl.deleteQuery(q);
+      if (gl.getParameter(ext.GPU_DISJOINT_EXT) || !(ms > 0)) continue;
+      this.gpuMs = this.gpuMs ? this.gpuMs + (ms - this.gpuMs) * 0.08 : ms;
     }
   }
 
@@ -580,13 +625,18 @@ export class Stage {
       fog: false,
       uniforms: this.skyU,
       vertexShader: 'varying vec3 vP; void main(){ vP = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }',
-      fragmentShader: `uniform float uTime; uniform vec3 uSun; uniform vec3 uZen; uniform vec3 uHor; uniform vec3 uGlow; uniform vec3 uSunCol;
+      fragmentShader: `${chromebook() ? '#define BB_LEAN' : ''}
+        uniform float uTime; uniform vec3 uSun; uniform vec3 uZen; uniform vec3 uHor; uniform vec3 uGlow; uniform vec3 uSunCol;
         uniform float uDisc; uniform float uCloud; uniform vec3 uCloudLit; uniform vec3 uCloudShade; uniform float uStars; uniform float uCity; uniform float uOcean; uniform vec3 uMoon; uniform float uAurora; uniform float uRays;
         varying vec3 vP;
         float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
         float n2(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
           return mix(mix(h21(i), h21(i+vec2(1,0)), u.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), u.x), u.y); }
+        #ifdef BB_LEAN
+        float fbm(vec2 p){ return n2(p) * 0.62 + n2(p * 2.03 + 7.1) * 0.38; }
+        #else
         float fbm(vec2 p){ float a = 0.5, v = 0.0; for (int k = 0; k < 5; k++){ v += a*n2(p); p = p*2.03 + 7.1; a *= 0.5; } return v; }
+        #endif
         void main(){ vec3 d = normalize(vP); float h = d.y;
           float hp = max(h, 0.0);
           float sd = max(dot(d, uSun), 0.0);
@@ -621,7 +671,11 @@ export class Stage {
           float st = step(0.985, h21(id)) * (1.0 - smoothstep(0.0, 0.2, length(f))) * smoothstep(0.05,0.4,h);
           c += vec3(0.9,0.95,1.0) * st * (0.4 + 0.6*h21(id+3.1)) * uStars;
           // the galaxy: a dusty band of light across the night, with dark lanes through it
+          #ifdef BB_LEAN
+          if (false) {
+          #else
           if (uStars > 0.01) {
+          #endif
             vec3 gp = normalize(vec3(0.35, 0.55, 0.76));
             float band = exp(-pow(dot(d, gp) / 0.16, 2.0));
             float dust = fbm(vec2(atan(d.z, d.x) * 6.0, d.y * 9.0) + 3.0);
@@ -650,7 +704,11 @@ export class Stage {
             c += vec3(1.0) * (1.0 - smoothstep(0.0, 0.0025, sdist)) * smoothstep(sk * 3.0 - 0.5, sk * 3.0, along) * step(sk, 0.33) * uStars * 0.8;
           }
           // aurora: curtains of green and violet light rippling across the north of the sky
+          #ifdef BB_LEAN
+          if (false) {
+          #else
           if (uAurora > 0.01 && h > 0.0) {
+          #endif
             vec3 aur = vec3(0.0);
             for (int k = 0; k < 3; k++) {
               float fk = float(k);
