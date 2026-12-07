@@ -3,7 +3,7 @@ import { Audio } from './audio.ts';
 import { Controls, keyName } from './input.ts';
 import { chromebook } from '../core/chromebook';
 import { botPlan, Guest2, Host, makeCode, packInputs, quant, type CtlMsg, type LobbyPlayer, type LobbyState } from './net.ts';
-import { buildArena, uNear, type ArenaView } from './render/arena.ts';
+import { buildArena, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
 import { Wear } from './render/wear.ts';
 import { buildPodium, PODIUM_H } from './render/podium.ts';
 import { asMap, asTime, lookFor, MAPS, TIMES, type MapId, type TimeId } from './render/looks.ts';
@@ -250,6 +250,7 @@ export class Game {
     const t = lookFor(TIMES[asTime(time)], m);
     if (this.lookKey === m.id + t.id) return;
     this.lookKey = m.id + t.id;
+    this.lookNames = `${m.name} · ${t.name}`;
     carNight.value = 1 - Math.min(1, t.day * 1.4);
     this.stage.setLook(t, m);
     this.arena.setLook(t, m);
@@ -490,6 +491,9 @@ export class Game {
 
   private enterMatch(): void {
     this.paused = false;
+    // (a new match: the boards start with nothing but the score)
+    this.boardFeed = [];
+    this.boardT = 0;
     if (this.showcase) {
       this.field.remove(this.showcase.group);
       this.showcase = null;
@@ -1150,7 +1154,7 @@ export class Game {
         this.lastReset[e.car] = this.time;
         this.fx.burst(c.pos.x, c.pos.y, c.pos.z, 26, 500, new THREE.Color(1.6, 1.8, 2.4), 22, 0.4, 0);
         this.audio.pad(false);
-        if (e.car === this.me) this.ui.feed('Flip reset', w.players[e.car].team);
+        if (e.car === this.me) this.news('Flip reset', w.players[e.car].team);
         break;
       }
       case 'pad': {
@@ -1169,7 +1173,7 @@ export class Game {
       case 'demo': {
         this.fx.demo(e.x, e.y, e.z);
         if (playing) this.audio.explosion(att(e.x, e.y, e.z), pan(e.x, e.y), false);
-        if (playing && e.by >= 0) this.ui.feed(`${name(e.by)} demolished ${name(e.car)}`, w.players[e.by]?.team ?? -1);
+        if (playing && e.by >= 0) this.news(`${name(e.by)} demolished ${name(e.car)}`, w.players[e.by]?.team ?? -1);
         if (e.car === this.me && this.ui.profile.shake) this.cam.shake(30, 0.5);
         if (playing && e.car === this.me) this.controls.rumble(1, 1, 450);
         else if (playing && e.by === this.me) this.controls.rumble(0.8, 0.6, 220);
@@ -1206,27 +1210,80 @@ export class Game {
           const own = e.scorer < 0 && lt !== undefined && w.players[lt]?.team !== e.team ? ' (own goal)' : '';
           this.ui.banner(e.team === 0 ? 'Blue scores!' : 'Orange scores!', `${who}${own} · ${kph} km/h${e.assist >= 0 ? ` · assist ${name(e.assist)}` : ''}`, e.team, 2800);
           this.ui.feed(`${who} scored${e.assist >= 0 ? ` (assist ${name(e.assist)})` : ''}`, e.team);
+          this.boardNews([['GOAL! ', BOARD.gold], [who.toUpperCase() + own.toUpperCase(), teamHex(e.team)], [` · ${kph} KM/H`, BOARD.white], ...(e.assist >= 0 ? ([[` · ASSIST ${name(e.assist).toUpperCase()}`, BOARD.white]] as [string, string][]) : [])]);
           if (this.mode === 'guest') w.phase = 'goal';
         }
         break;
       }
       case 'save':
-        if (playing) this.ui.feed(`Save! · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
+        if (playing) this.news(`Save! · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
         break;
       case 'award':
         if (playing && e.car === this.me) this.ui.award(e.what, e.pts);
-        if (playing && e.pts >= 75) this.ui.feed(`${e.what}! · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
+        // (a goal's own award is already on the boards as the goal)
+        if (playing && e.pts >= 75) {
+          if (e.what === 'Goal') this.ui.feed(`${e.what}! · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
+          else this.news(`${e.what}! · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
+        }
         break;
       case 'shot':
-        if (playing) this.ui.feed(`Shot on goal · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
+        if (playing) this.news(`Shot on goal · ${name(e.car)}`, w.players[e.car]?.team ?? -1);
         break;
       case 'overtime':
         if (playing) this.ui.banner('Overtime', 'Next goal wins', -1, 2600);
+        if (playing) this.boardNews([['OVERTIME · NEXT GOAL WINS', BOARD.gold]]);
         break;
       case 'end':
         if (playing) this.matchEnd();
         break;
     }
+  }
+
+  /** a line in the kill feed that also goes up on the stadium's LED boards */
+  private news(text: string, team: number): void {
+    this.ui.feed(text, team);
+    this.boardNews([[text.toUpperCase(), team === 0 ? BOARD.blue : team === 1 ? BOARD.orange : BOARD.white]]);
+  }
+
+  /** the boards' news: the latest few things that happened */
+  private boardFeed: BoardItem[] = [];
+  private boardNews(item: BoardItem): void {
+    this.boardFeed.unshift(item);
+    this.boardFeed.length = Math.min(this.boardFeed.length, 4);
+    this.boardT = 0;
+  }
+
+  /** what the LED boards round the bowl say: the score, the news, who's on top, where we are */
+  private boardT = 0;
+  private boardKey = '';
+  private updateBoards(dt: number): void {
+    this.boardT -= dt;
+    if (this.boardT > 0) return;
+    this.boardT = 0.5;
+    const w = this.world;
+    const items: BoardItem[] = [];
+    const where: BoardItem = [[this.lookNames.toUpperCase(), BOARD.white]];
+    if (this.mode === 'attract') {
+      items.push([['BOOSTBALL', BOARD.white]], [['ROCKET-POWERED CAR SOCCER', BOARD.blue]], where, [['PLAY WITH FRIENDS', BOARD.volt]], [['BLUE', BOARD.blue], [' VS ', BOARD.white], ['ORANGE', BOARD.orange]]);
+    } else if (w.opts.freeplay) {
+      items.push([['FREE PLAY', BOARD.volt]], [['UNLIMITED BOOST', BOARD.orange]], ...this.boardFeed, where);
+    } else {
+      items.push([['BLUE ', BOARD.blue], [`${w.score[0]}  –  ${w.score[1]}`, BOARD.white], [' ORANGE', BOARD.orange]]);
+      if (w.overtime) items.push([['OVERTIME · NEXT GOAL WINS', BOARD.gold]]);
+      else if (w.phase === 'play' && w.clock < 60) items.push([['FINAL MINUTE', BOARD.gold]]);
+      items.push(...this.boardFeed);
+      // the top scorer, once anyone has points
+      let top = -1;
+      w.stats.forEach((st, i) => {
+        if (st && st.score >= 50 && (top < 0 || st.score > w.stats[top].score)) top = i;
+      });
+      if (top >= 0) items.push([['TOP SCORER ', BOARD.white], [(w.players[top]?.name ?? '').toUpperCase(), teamHex(w.players[top]?.team ?? -1)], [` · ${w.stats[top].score}`, BOARD.gold]]);
+      items.push(where);
+    }
+    const key = JSON.stringify(items);
+    if (key === this.boardKey) return;
+    this.boardKey = key;
+    this.arena.banner(items);
   }
 
   private matchEnd(): void {
@@ -1527,6 +1584,7 @@ export class Game {
     this.excite = Math.max(this.excite - dt * 0.25, nearGoal * 0.5);
     if (this.wear) this.scuff(dt);
     this.arena.update(this.time, w.pads, this.excite, w.score, this.ui.clockText(w.clock, w.overtime));
+    this.updateBoards(dt);
 
     // hud + sound
     if (this.mode !== 'attract') {
@@ -1746,6 +1804,8 @@ export class Game {
   /** the menus' showroom: your car on a turntable, turning, the camera still (the garage orbits) */
   private hero = false;
   private readonly podium = buildPodium();
+  /** the arena and time of day, for the boards */
+  private lookNames = 'Apex Stadium · Afternoon';
   private logo: THREE.Object3D | null = null;
   /** the garage's car is showing off its boost trail */
   private previewTrail = false;
@@ -2022,3 +2082,7 @@ function ballPinSprite() {
   sp.visible = false;
   return sp;
 }
+
+/** the LED boards' colours */
+const BOARD = { white: '#e8f0ff', blue: '#4a9dff', orange: '#ff8a2a', gold: '#ffd34a', volt: '#d4ff3a' };
+const teamHex = (t: number) => (t === 0 ? BOARD.blue : t === 1 ? BOARD.orange : BOARD.white);

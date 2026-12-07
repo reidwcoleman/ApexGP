@@ -1,4 +1,11 @@
 import * as THREE from 'three';
+import { chromebook } from '../../core/chromebook';
+
+/** Chromebook mode: fewer, smaller particles, none over 180 px across (big soft ones stacked up are
+ * what a small GPU chokes on) */
+const LEAN = chromebook();
+const KEEP = LEAN ? 0.55 : 1;
+const SIZE = LEAN ? 0.75 : 1;
 
 /**
  * Particles, all in the simulation frame (cm): a glowing additive pool (boost trails, sparks, the
@@ -45,7 +52,7 @@ function pool(max: number, additive: boolean): Pool {
     uniforms: { uScale: { value: 800 } },
     vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; varying vec3 vC; varying float vA; uniform float uScale;
       void main(){ vC = color; vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
-        gl_PointSize = min(400.0, size * 0.01 * uScale / max(0.2, -mv.z)); vA *= smoothstep(0.8, 3.2, -mv.z); }`,
+        gl_PointSize = min(${LEAN ? '180.0' : '400.0'}, size * 0.01 * uScale / max(0.2, -mv.z)); vA *= smoothstep(0.8, 3.2, -mv.z); }`,
     fragmentShader: additive
       ? `varying vec3 vC; varying float vA; void main(){ vec2 p = gl_PointCoord*2.0-1.0; float d = dot(p,p); if (d > 1.0) discard; float k = exp(-d*3.2); gl_FragColor = vec4(vC * k * vA, k * vA); }`
       : `varying vec3 vC; varying float vA; void main(){ vec2 p = gl_PointCoord*2.0-1.0; float d = dot(p,p); if (d > 1.0) discard; float k = (1.0-d); gl_FragColor = vec4(vC, k*k*vA); }`,
@@ -217,7 +224,7 @@ export class FX {
   }
 
   private add(p: Pool, e: Emit): void {
-    if (p.n >= p.max) return;
+    if (p.n >= p.max || (KEEP < 1 && Math.random() > KEEP)) return;
     const i = p.n++;
     p.pos[i * 3] = e.x;
     p.pos[i * 3 + 1] = e.y;
@@ -230,8 +237,8 @@ export class FX {
     p.col[i * 3 + 2] = e.b;
     p.life[i] = e.life;
     p.age[i] = 0;
-    p.size[i] = e.size;
-    p.grow[i] = e.grow ?? 0;
+    p.size[i] = e.size * SIZE;
+    p.grow[i] = (e.grow ?? 0) * SIZE;
     p.drag[i] = e.drag ?? 0;
     p.grav[i] = e.grav ?? 0;
   }

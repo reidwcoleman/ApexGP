@@ -189,6 +189,8 @@ export interface ArenaView {
   /** 0 low … 2 high: how much grass grows */
   setQuality(q: number): void;
   update(t: number, pads: Float32Array, excite: number, score: [number, number], clock: string): void;
+  /** what the LED boards round the bowl say */
+  banner(items: BoardItem[]): void;
 }
 
 /** the shrunk octagon as a loop of (x, y, nx, ny) samples with fanned corners; len = arc length at the wall */
@@ -1670,6 +1672,7 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
   grp.add(fl);
   grp.userData.theme = (day: number, concourse: number, winter = false) => {
     for (const l of leds) l.userData.winter(winter);
+    grp.userData.leds = leds;
     fairy.visible = winter;
     backM.color.set(0x0b0d14).lerp(new THREE.Color(concourse), day);
     floorM.color.set(0x090b10).lerp(new THREE.Color(concourse).multiplyScalar(1.1), day);
@@ -1753,69 +1756,120 @@ function fairyLights(per: number[][], strings: [number, number][], uT: { value: 
 
 /** a scrolling LED board: original sponsor-free slogans, taking turns with a light show (team
  * chevrons sweeping round from each end, a gold chase) and strobing in team colours in a big moment */
-function ledMaterial(uT: { value: number }, uEx: { value: number }, h: number): THREE.MeshBasicMaterial {
-  // (one canvas, one texture: drawn again with the winter words when the arena changes)
+/** a line on the LED boards: coloured runs of text set side by side */
+export type BoardItem = [string, string][];
+
+/** every LED board round the bowl shows the same thing: one canvas, uploaded once when it changes (each
+ * board's texture is a clone sharing it, with its own repeat) */
+const boardTexs: THREE.Texture[] = [];
+let boardSay: (items: BoardItem[]) => void = () => {};
+let boardWinter: (w: boolean) => void = () => {};
+let boardSource: THREE.CanvasTexture | null = null;
+function ledBoard(): THREE.CanvasTexture {
+  if (boardSource) return boardSource;
+  // (one canvas, one texture: drawn again when what the boards say changes: the game's own news, or
+  // the arena's standing words until there is some)
   const c = document.createElement('canvas');
-  c.width = 2048;
+  c.width = 4096;
   c.height = 64;
   const x = c.getContext('2d')!;
-  const board = (words: string[], colors: string[], flakes: boolean) => {
+  const flake = (cx: number) => {
+    x.save();
+    x.translate(cx, 32);
+    x.strokeStyle = '#bfe4ff';
+    x.lineWidth = 3;
+    x.lineCap = 'round';
+    for (let a = 0; a < 3; a++) {
+      x.rotate(Math.PI / 3);
+      x.beginPath();
+      x.moveTo(-16, 0);
+      x.lineTo(16, 0);
+      for (const e of [-1, 1]) {
+        x.moveTo(e * 10, 0);
+        x.lineTo(e * 15, -5);
+        x.moveTo(e * 10, 0);
+        x.lineTo(e * 15, 5);
+      }
+      x.stroke();
+    }
+    x.restore();
+  };
+  const board = (items: BoardItem[], flakes: boolean) => {
     x.fillStyle = '#05060a';
     x.fillRect(0, 0, c.width, c.height);
     x.font = 'italic 900 40px "Titillium Web", Arial, sans-serif';
     x.textBaseline = 'middle';
+    const width = (it: BoardItem) => it.reduce((a, [t]) => a + x.measureText(t).width, 0);
     let px = 20;
     let k = 0;
-    while (true) {
-      const w = words[k % words.length];
-      // (no word cut at the seam)
-      if (px + x.measureText(w).width > c.width - 20) break;
-      x.fillStyle = colors[k % colors.length];
-      x.fillText(w, px, 34);
-      px += x.measureText(w).width + 90;
-      // (the winter boards: a snowflake between the words)
-      if (flakes && px - 45 < c.width - 20) {
-        x.save();
-        x.translate(px - 45, 32);
-        x.strokeStyle = '#bfe4ff';
-        x.lineWidth = 3;
-        x.lineCap = 'round';
-        for (let a = 0; a < 3; a++) {
-          x.rotate(Math.PI / 3);
+    // round and round the list till the board's full (no item cut at the seam)
+    while (items.length && k < 200) {
+      const it = items[k % items.length];
+      if (px + width(it) > c.width - 20) break;
+      for (const [t, col] of it) {
+        x.fillStyle = col;
+        x.fillText(t, px, 34);
+        px += x.measureText(t).width;
+      }
+      px += 110;
+      // between items: a snowflake on the winter boards, a diamond otherwise
+      if (px - 55 < c.width - 20) {
+        if (flakes) flake(px - 55);
+        else {
+          x.fillStyle = '#3a4258';
           x.beginPath();
-          x.moveTo(-16, 0);
-          x.lineTo(16, 0);
-          for (const e of [-1, 1]) {
-            x.moveTo(e * 10, 0);
-            x.lineTo(e * 15, -5);
-            x.moveTo(e * 10, 0);
-            x.lineTo(e * 15, 5);
-          }
-          x.stroke();
+          x.moveTo(px - 55, 22);
+          x.lineTo(px - 45, 32);
+          x.lineTo(px - 55, 42);
+          x.lineTo(px - 65, 32);
+          x.closePath();
+          x.fill();
         }
-        x.restore();
       }
       k++;
     }
   };
-  const normal = () => board(['BOOSTBALL', 'SUPERSONIC', 'WHAT A SAVE!', 'NITRO LEAGUE', 'AERIAL', 'FLIP RESET', 'KICKOFF', 'CENTERING'], ['#2f8bff', '#ff8a2a', '#e8f0ff'], false);
+  const W = '#e8f0ff', B = '#3d8bff', O = '#ff8a2a';
+  const standing: BoardItem[] = [[['BOOSTBALL', W]], [['ROCKET-POWERED CAR SOCCER', B]], [['BLUE', B], [' VS ', W], ['ORANGE', O]]];
   // (Frostpeak's boards: the winter cup)
-  const winter = () => board(['WINTER CUP', 'FROSTPEAK', 'LET IT SNOW', 'ICE COLD', 'SNOW DAY', 'WHAT A SAVE!', 'FIRST FROST', 'BOOSTBALL'], ['#e8f4ff', '#7cc8ff', '#ff5a5a'], true);
-  normal();
+  const standingWinter: BoardItem[] = [[['FROSTPEAK WINTER CUP', '#e8f4ff']], [['BOOSTBALL', '#7cc8ff']], [['BLUE', B], [' VS ', W], ['ORANGE', O]]];
+  let live: BoardItem[] = [];
+  let isWinter = false;
+  let key = '';
+  const redraw = () => {
+    const k = JSON.stringify([live, isWinter]);
+    if (k === key) return false;
+    key = k;
+    board(live.length ? live : isWinter ? standingWinter : standing, isWinter);
+    return true;
+  };
+  redraw();
   const t = new THREE.CanvasTexture(c);
   t.wrapS = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
-  t.repeat.set(12, 1);
   t.anisotropy = 8;
-  const m = new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1.6, 1.6, 1.6), side: THREE.DoubleSide });
-  let isWinter = false;
-  m.userData.winter = (w: boolean) => {
-    if (w === isWinter) return;
-    isWinter = w;
-    if (w) winter();
-    else normal();
-    t.needsUpdate = true;
+  const bump = () => {
+    for (const x of boardTexs) x.needsUpdate = true;
   };
+  boardWinter = (w) => {
+    isWinter = w;
+    if (redraw()) bump();
+  };
+  boardSay = (items) => {
+    live = items;
+    if (redraw()) bump();
+  };
+  boardSource = t;
+  return t;
+}
+
+function ledMaterial(uT: { value: number }, uEx: { value: number }, h: number): THREE.MeshBasicMaterial {
+  const t = ledBoard().clone();
+  boardTexs.push(t);
+  const m = new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1.6, 1.6, 1.6), side: THREE.DoubleSide });
+  m.userData.winter = (w: boolean) => boardWinter(w);
+  /** what the boards say (the game's news); empty: the standing words */
+  m.userData.say = (items: BoardItem[]) => boardSay(items);
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uT;
     sh.uniforms.uEx = uEx;
@@ -1851,7 +1905,7 @@ function ledMaterial(uT: { value: number }, uEx: { value: number }, h: number): 
   m.customProgramCacheKey = () => 'bbled2' + h;
   // UVs are in cm along the bowl: scale them into board widths (a taller board, bigger letters)
   // (negative: the bowl's arc length runs right to left seen from the pitch)
-  m.map!.repeat.set(-120 / (9000 * h), 1);
+  m.map!.repeat.set(-120 / (9000 * h) / 2, 1);
   return m;
 }
 
@@ -2443,6 +2497,7 @@ export function buildArena(): ArenaView {
   leanLit(root);
   let curMap: MapLook = MAPS.apex;
   let curTime: TimeLook = TIMES.day;
+  let boardNow: BoardItem[] = [];
   const view: ArenaView = {
     root,
     setDay(day) {
@@ -2495,6 +2550,7 @@ export function buildArena(): ArenaView {
         leanLit(st);
       }
       st.userData.theme(t.day, map.concourse, map.theme.frost > 0.5);
+      for (const l of (st.userData.leds ?? []) as THREE.Material[]) l.userData.say(boardNow);
       const lk = map.lights === 'ring' ? 'ring' : 'masts' + map.tiers;
       for (const [k, g] of lightsBy) g.visible = k === lk;
       let li = lightsBy.get(lk);
@@ -2521,6 +2577,10 @@ export function buildArena(): ArenaView {
         specBy.set(map.id, sp);
         if (sp) root.add(sp.group);
       }
+    },
+    banner(items) {
+      boardNow = items;
+      for (const st of standsBy.values()) for (const l of (st.userData.leds ?? []) as THREE.Material[]) l.userData.say(items);
     },
     update(t, padT, excite, score, clock) {
       uT.value = t;
