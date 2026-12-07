@@ -821,6 +821,79 @@ function shell(): THREE.Group {
   return grp;
 }
 
+/** the goal line as a plane across the mouth: an energy field that wakes as the ball comes near, and
+ * where the ball cuts through it, its cross-section drawn on the plane. The slice is the part of the
+ * ball still on the field's side when the centre is over (a goal only when all of it is over): it
+ * shrinks as the ball goes in and is gone the moment it counts; the full ball's outline round it,
+ * dashed, shows how much is left */
+const GOAL_PLANE_Y = 5124.25;
+function goalPlane(sideSign: number, team: THREE.Color): THREE.Group {
+  const W = ARENA.GOAL_W;
+  const H = ARENA.GOAL_H;
+  const geo = new THREE.PlaneGeometry(2 * W, H, 1, 1);
+  geo.rotateX(Math.PI / 2);
+  geo.translate(0, sideSign * GOAL_PLANE_Y, H / 2);
+  const uTime = { value: 0 };
+  // (two passes: the field, hidden behind whatever's in front of it; the slice and the outline drawn
+  // over everything, so the ball itself never hides how much of it is left)
+  const mk = (marks: boolean) => new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: !marks,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    defines: marks ? { MARKS: 1 } : {},
+    uniforms: { uNear, uTeam: { value: team.clone() }, uTime },
+    vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec4 uNear[9]; uniform vec3 uTeam; uniform float uTime; varying vec3 vP;
+      float hexE(vec2 p){ vec2 s = vec2(1.0, 1.7320508); vec2 a = mod(p, s) - s * 0.5; vec2 b = mod(p - s * 0.5, s) - s * 0.5;
+        vec2 g = dot(a, a) < dot(b, b) ? a : b; g = abs(g); return 0.5 - max(dot(g, normalize(s)), g.x); }
+      void main(){
+        const float R = ${'91.25'};
+        vec3 b = uNear[0].xyz;
+        // how far the ball's centre is over the line (negative: still in front of it)
+        float d = (b.y - ${(sideSign * GOAL_PLANE_Y).toFixed(2)}) * ${sideSign.toFixed(1)};
+        float wake = 1.0 - smoothstep(R, R + 520.0, abs(d));
+        if (wake <= 0.001 || b.z < -9000.0) discard;
+        vec2 q = vec2(vP.x - b.x, vP.z - b.z);
+        float dist = length(q);
+        float aa = fwidth(dist) * 1.2 + 0.5;
+        // the field: a faint honeycomb that brightens round where the ball will meet it
+        float hx = 1.0 - smoothstep(0.0, 0.05, hexE(vP.xz / 70.0));
+        float local = exp(-dist * dist / (2.0 * 260.0 * 260.0));
+        float shimmer = 0.6 + 0.4 * sin(uTime * 3.0 - dist * 0.03);
+        vec3 col = vec3(0.0);
+        #ifndef MARKS
+        col = uTeam * hx * wake * (0.06 + 0.6 * local) * shimmer;
+        #else
+        // the slice of the ball in the plane, and the ball's whole outline
+        float r = sqrt(max(R * R - d * d, 0.0));
+        float inside = step(abs(d), R);
+        // (over the line: white turning to the team's colour as it goes in)
+        float p = clamp((d + R) / (2.0 * R), 0.0, 1.0);
+        vec3 sliceC = mix(vec3(1.0), uTeam * 1.6 + 0.2, smoothstep(0.5, 1.0, p));
+        float ring = (1.0 - smoothstep(2.5, 2.5 + aa, abs(dist - r))) * inside;
+        float fill = (1.0 - smoothstep(r - aa, r, dist)) * inside * (0.22 + 0.08 * sin(uTime * 10.0));
+        float ang = atan(q.y, q.x);
+        float dash = step(0.0, sin(ang * 18.0 + uTime * 2.0));
+        float outline = (1.0 - smoothstep(1.5, 1.5 + aa, abs(dist - R))) * dash * wake * 0.7;
+        col += sliceC * (ring * 1.8 + fill) + vec3(0.85) * outline;
+        #endif
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
+  const grp = new THREE.Group();
+  const field = new THREE.Mesh(geo, mk(false));
+  field.renderOrder = 9;
+  field.onBeforeRender = () => {
+    uTime.value = performance.now() / 1000;
+  };
+  const marks = new THREE.Mesh(geo, mk(true));
+  marks.renderOrder = 12;
+  grp.add(field, marks);
+  return grp;
+}
+
 function goal(sideSign: number, team: THREE.Color): THREE.Group {
   const g = new THREE.Group();
   const W = ARENA.GOAL_W;
@@ -955,6 +1028,7 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
   // a goal in this net: every light on the goal strobes in the scorer's colour, then settles back
   const base = { strip: strip.color.clone(), edge: edgeM.color.clone() };
   const tmpC = new THREE.Color();
+  g.add(goalPlane(sideSign, team));
   g.userData.flash = (age: number, scorer: THREE.Color | null) => {
     if (!scorer || age > 3.2) {
       strip.color.copy(base.strip);
