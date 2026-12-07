@@ -5,6 +5,8 @@
 import { BANK } from './bank.ts';
 import { BANK2 } from './bank2.ts';
 import { BANK3, HEADS } from './bank3.ts';
+import { BANK4, EXTEND } from './bank4.ts';
+import { HEADS4 } from './heads4.ts';
 
 export type TierId = 'pebble' | 'copper' | 'silver' | 'gold' | 'emerald' | 'diamond';
 export interface Tier { id: TierId; name: string; color: string; ink: string; depth: number; emoji: string; min: number }
@@ -29,6 +31,9 @@ export interface Prompt {
   lists: string[][];
   /** for a cut prompt ("starts with P", "5 letters", "has a Z"): the prompt it was cut from, and its rule */
   parent?: Prompt; rule?: Rule;
+  /** answers from this rank on came from Wikidata (bank4.ts): known, but only an exact or near-exact
+   *  spelling counts for them, so a typo of a common answer isn't taken for an obscure one */
+  core?: number;
   /** the whole-bank group a prompt belongs to (a parent and its letter prompts share one) */
   family: string;
   // (built on first use: see ensure())
@@ -171,7 +176,7 @@ export function ruleMiss(name: string, r: Rule): string {
   return `${name} has no ${r.v} in it`;
 }
 function cutText(text: string, r: Rule) {
-  const base = text.replace(/, past or present$/, '').replace(/, or [^,]+$/, '');
+  const base = text.replace(/, past or present$/, '').replace(/, or [^,]+$/, '').replace(/ \([^)]*\)$/, '').replace(/ (from )?anywhere in the world$/, '');
   if (r.kind === 'start') return `${base} that starts with ${r.v}`;
   if (r.kind === 'len') return `${base} with exactly ${r.v} letters`;
   if (r.kind === 'end') return `${base} that ends with ${r.v}`;
@@ -201,12 +206,34 @@ function build(): Prompt[] {
     const sources = written.filter((b) => from.some((f) => b.text.toLowerCase().includes(f.toLowerCase()))).map((b) => b.lists);
     base.push({ cat, text: h.text, lists: merged(h.lists, sources) });
   }
+  // more answers for written prompts, after the written ones
+  const core = new Set<string[]>();
+  for (const b of base) b.lists.forEach((al) => core.add(al));
+  for (const e of readBank(EXTEND)) {
+    const b = base.find((x) => x.text === e.text);
+    if (!b) continue;
+    const seen = new Set(b.lists.flatMap((al) => al.map(norm)));
+    for (const al of e.lists) if (!al.some((a) => seen.has(norm(a)))) { b.lists.push(al); al.forEach((a) => seen.add(norm(a))); }
+  }
+  // new prompts: the best-known 150 count as written
+  // (a written head of what people say first goes in front of the Wikidata order)
+  const heads4 = new Map(readBank(HEADS4).map((h) => [h.text, h.lists]));
+  for (const b of readBank(BANK4)) {
+    if (base.some((x) => x.text === b.text)) continue;
+    const head = heads4.get(b.text) ?? [];
+    const seen = new Set(head.flatMap((al) => al.map(norm)));
+    const tail = b.lists.filter((al) => !al.some((a) => seen.has(norm(a))));
+    b.lists = [...head, ...tail];
+    b.lists.slice(0, head.length + 120).forEach((al) => core.add(al));
+    base.push(b);
+  }
+  const coreOf = (lists: string[][]) => { let n = 0; while (n < lists.length && core.has(lists[n])) n++; return n < lists.length ? n : undefined; };
   const out: Prompt[] = [];
   const ids = new Set<string>();
   for (const b of base) {
     if (ids.has(norm(b.text))) continue;
     ids.add(norm(b.text));
-    const p = makePrompt(b.cat, b.text, b.lists, norm(b.text));
+    const p = makePrompt(b.cat, b.text, b.lists, norm(b.text), { core: coreOf(b.lists) });
     out.push(p);
     if (b.cat === 'Words' || /starts with|ends with|rhymes|letters|in it|words long|double/i.test(b.text)) continue;
     for (const c of cuts(b.lists.length)) {
@@ -215,7 +242,7 @@ function build(): Prompt[] {
         const t = cutText(b.text, r);
         if (ids.has(norm(t)) || byText.has(t)) continue;
         ids.add(norm(t));
-        out.push(makePrompt(b.cat, t, l, p.family, { parent: p, rule: r }));
+        out.push(makePrompt(b.cat, t, l, p.family, { parent: p, rule: r, core: coreOf(l) }));
       }
     }
   }
@@ -282,13 +309,16 @@ export function match(p: Prompt, typed: string): Match | null {
   ensure(p);
   const k = norm(typed);
   if (!k) return null;
+  // (the prompt's own words aren't answers: "river" for "Name a river")
+  if (k.length > 2 && wordsOf(p.text).some((w) => w === k || singulars(k).includes(w))) return null;
   const index = p.index!, keys = p.keys!, sounds = p.sounds!, soundKeys = p.soundKeys!, endsMap = p.ends!;
   const direct = (key: string) => (index.has(key) ? p.answers[index.get(key)!] : null);
   const hit = direct(k) ?? singulars(k).map(direct).find(Boolean) ?? null;
   if (hit) return { answer: hit, exact: true };
   // the first or last words of a longer name ("jacksonville")
+  const core = p.core ?? p.answers.length;
   const end = endsMap.get(k);
-  if (end && end.size === 1) return { answer: p.answers[[...end][0]], exact: false };
+  if (end && end.size === 1 && ([...end][0] < core || k.length >= 6)) return { answer: p.answers[[...end][0]], exact: false };
   // a listed answer inside a longer phrase ("pikachu the pokemon", "golden retriever dog")
   const words = wordsOf(typed);
   let phrase: Answer | null = null, plen = 0;
@@ -310,12 +340,13 @@ export function match(p: Prompt, typed: string): Match | null {
     const d = dist(k, key, cap);
     if (d > cap) continue;
     const a = p.answers[index.get(key)!];
+    if (a.rank >= core && (d > 1 || k.length < 6)) continue;
     if (d < bd - 1e-6 || (Math.abs(d - bd) < 1e-6 && best && a.rank < best.rank)) { best = a; bd = d; }
   }
   if (best) return { answer: best, exact: false };
   // spelled the way it sounds
   const sk = sound(k);
-  if (sk.length >= 3 && sounds.has(sk)) return { answer: p.answers[sounds.get(sk)!], exact: false };
+  if (sk.length >= 3 && sounds.has(sk) && (sounds.get(sk)! < core || sk.length >= 5)) return { answer: p.answers[sounds.get(sk)!], exact: false };
   if (sk.length >= 6) {
     const cap = sk.length >= 9 ? 2 : 1;
     for (const key of soundKeys) {
@@ -323,6 +354,7 @@ export function match(p: Prompt, typed: string): Match | null {
       const d = dist(sk, key, cap);
       if (d > cap) continue;
       const a = p.answers[sounds.get(key)!];
+      if (a.rank >= core) continue;
       if (d < bd - 1e-6 || (Math.abs(d - bd) < 1e-6 && best && a.rank < best.rank)) { best = a; bd = d; }
     }
     if (best) return { answer: best, exact: false };
@@ -330,7 +362,7 @@ export function match(p: Prompt, typed: string): Match | null {
   // the start of exactly one answer ("pomegr", "tyrann")
   if (k.length >= 5) {
     const starts = new Set<number>();
-    for (const key of keys) if (key.startsWith(k) && k.length >= key.length * 0.55) starts.add(index.get(key)!);
+    for (const key of keys) if (key.startsWith(k) && k.length >= key.length * 0.55 && index.get(key)! < core) starts.add(index.get(key)!);
     if (starts.size === 1) return { answer: p.answers[[...starts][0]], exact: false };
   }
   return null;
@@ -412,6 +444,8 @@ export function nextFree(seen: string[], r: () => number, also: Set<string> = ne
 }
 /** a few answers nobody thinks of, for the reveal */
 export function deepCuts(p: Prompt, n: number, seed: number, not?: Answer): Answer[] {
-  const of = (id: string) => shuffled(p.answers.filter((a) => a.tier.id === id && a !== not), seed);
-  return [...of('diamond'), ...of('emerald'), ...of('gold')].slice(0, n);
+  // (written answers first: the ones from Wikidata's long tail are real but often too obscure to show off)
+  const core = p.core ?? p.answers.length;
+  const of = (id: string, written: boolean) => shuffled(p.answers.filter((a) => a.tier.id === id && a !== not && (a.rank < core) === written), seed);
+  return [...of('diamond', true), ...of('emerald', true), ...of('gold', true), ...of('diamond', false).slice(0, 40)].slice(0, n);
 }

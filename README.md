@@ -1474,16 +1474,21 @@ to images) in the page; the Fish Book collects them. Angler levels: every metre 
 (`ui.css`); sounds are synthesized (`sfx.ts`).
 
 - **Prompts**: `bank.ts`, `bank2.ts`, `bank3.ts` (about 300 written prompts, answers most common first) plus
-  `HEADS` in bank3: giant categories ("Name any animal", "any food", "a famous person", "a fictional
-  character", "a place", "a sport or game", "a brand", "something in your house") built from a written head
-  and the other lists a rank at a time. `rarity.ts` then cuts every big list into more prompts by rule:
-  "that starts with P", "that ends with E", "with exactly 5 letters", "with the letter Z in it", "that's two
-  words long", "with a double letter" (thresholds in `cuts()`). About 2,600 prompts and 104,000 answer slots; indexes are built on first play. A cut prompt that refuses a real
-  answer says why ("Apple doesn't start with P").
+  `HEADS` in bank3: giant categories ("Name any animal", "any food", "a famous person", ...) built from a written
+  head and the other lists a rank at a time. `bank4.ts` is generated from Wikidata (CC0) by
+  `node tools/deepcut/wikidata.mjs [--cache dir] [--offline]`: about 40 new prompts ("Name a movie", "a
+  singer", "a skyscraper or famous tower") and extra answers for about 65 written ones, ranked by how many
+  Wikipedia language editions cover each item; `heads4.ts` holds the written "what people say first" heads
+  that go in front of the new prompts. Politicians and soldiers are kept out of the sport and music lists,
+  species go by English names. `rarity.ts` then cuts every big list into more prompts by rule ("starts with
+  P", "ends with E", "exactly 5 letters", "has a Z", "two words long", "a double letter"). About 6,100 prompts,
+  80,000 distinct answers (386,000 with the cuts); indexes are built on first play. Answers past a prompt's
+  `core` (the Wikidata tail) only count when spelled exactly or one letter off, so typos of common answers
+  aren't taken for obscure ones; the prompt's own words ("river") never count.
 - **Rarity**: the list order. Share of players = a Zipf curve (exponent 1.4, a tail kept back for unlisted
   answers). Tiers by share: 8%+ (+50 m), 3%+ (+120), 1.2%+ (+220), 0.5%+ (+340), 0.18%+ (+480), rarer (+650).
 - **No repeats**: the bank is split for good (FNV hash of the id): two in five prompts belong to the Daily,
-  the rest to free play. The Daily walks its pool in a seeded, family-spread order (about 150 days before a
+  the rest to free play. The Daily walks its pool in a seeded, family-spread order (about 350 days before a
   repeat); each player's day is fixed when first opened (`dailyFor`), swapping any prompt they have already seen. Bottomless and parties pick with `nextFree()`: never a prompt in `save.seen` while unseen ones
   remain, and not from a family (a list and its cuts) seen in the last 40.
 - **Matching** (`match`): case, accents, punctuation, leading "the", plurals, a listed name inside a short

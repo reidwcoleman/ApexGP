@@ -174,7 +174,7 @@ function helpSheet() {
     <ul class="tiers">${RARITY_ORDER.slice().reverse().map((id) => { const t = TIERS.find((x) => x.id === id)!; const r = RARITY[id]; const sp = SPECIES.find((s) => s.tier === id)!; return `<li style="--c:${r.color}">${speciesImg(sp, 38)}<b>${r.name}</b><span>${id === 'pebble' ? 'what most people say' : id === 'diamond' ? `under ${pct(TIERS[4].min)} of people` : `${pct(t.min)}+ of people`}</span><em>+${t.depth} m</em></li>`; }).join('')}</ul>
     <p>Spelling doesn't have to be perfect: typos and words spelled the way they sound still count. Not on our list? Try another while the clock runs.</p>
     <p><b>Daily Cast</b>: seven prompts, the same for everyone, new each day. <b>Bottomless</b>: keep fishing until you lose ${LIVES} lives on Common catches or the clock. <b>Party</b>: play online with friends on their own computers. Matching answers score nothing!</p>
-    <p class="muted">${n0(PROMPTS.length)} prompts (${BASE_COUNT} written, the rest cut from them, like "starts with P") and ${n0(PROMPTS.reduce((a, p) => a + p.answers.length, 0))} answers. You won't get the same prompt twice until you've seen them all.</p>`);
+    <p class="muted">${n0(PROMPTS.length)} prompts (${BASE_COUNT} main ones, the rest cut from them, like "starts with P") and ${n0(PROMPTS.reduce((a, p) => a + p.answers.length, 0))} answers, many from Wikidata. You won't get the same prompt twice until you've seen them all.</p>`);
 }
 function bookSheet() {
   const caught = SPECIES.filter((s) => save.book[s.id]).length;
