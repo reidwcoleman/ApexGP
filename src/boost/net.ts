@@ -12,6 +12,8 @@ import type { Stats, WEvent } from './sim/world.ts';
  */
 
 const PREFIX = 'boostball-v1-';
+/** ticks of snapshots allowed on the way to a guest through the room server (0.4 s) */
+const RELAY_INFLIGHT = 48;
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ICE: RTCIceServer[] = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
@@ -76,11 +78,13 @@ export type CtlMsg =
 export const makeCode = () => Array.from({ length: 4 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');
 
 // ---------------------------------------------------------------- input packets
-export function packInputs(seq: number, hist: (Input | undefined)[]): ArrayBuffer {
-  // [1][count][u32 seq of the newest] then count × 6 bytes, newest first
+export function packInputs(seq: number, hist: (Input | undefined)[], snapTick = 0): ArrayBuffer {
+  // [1][count][u32 seq of the newest] then count × 6 bytes, newest first, then [u32 the tick of the
+  // newest snapshot this guest has had] (older hosts read past the inputs and never see it)
   const n = hist.length;
-  const buf = new ArrayBuffer(6 + n * 6);
+  const buf = new ArrayBuffer(6 + n * 6 + 4);
   const v = new DataView(buf);
+  v.setUint32(6 + n * 6, Math.max(0, snapTick));
   v.setUint8(0, 1);
   v.setUint8(1, n);
   v.setUint32(2, seq);
@@ -99,7 +103,7 @@ export function packInputs(seq: number, hist: (Input | undefined)[]): ArrayBuffe
   return buf;
 }
 
-export function unpackInputs(buf: ArrayBuffer): { seq: number; inputs: Input[] } | null {
+export function unpackInputs(buf: ArrayBuffer): { seq: number; inputs: Input[]; snap: number } | null {
   const v = new DataView(buf);
   if (v.byteLength < 6 || v.getUint8(0) !== 1) return null;
   const n = v.getUint8(1);
@@ -120,7 +124,7 @@ export function unpackInputs(buf: ArrayBuffer): { seq: number; inputs: Input[] }
       handbrake: !!(f & 4),
     });
   }
-  return { seq, inputs };
+  return { seq, inputs, snap: v.byteLength >= 6 + n * 6 + 4 ? v.getUint32(6 + n * 6) : 0 };
 }
 
 /** quantise an input the way the network will, so host and guest simulate the same thing */
@@ -141,6 +145,10 @@ interface Guest {
   ctl: DataConnection | null;
   gm: DataConnection | null;
   queue: { seq: number; input: Input }[];
+  /** the newest snapshot tick the guest says it has had; when one last went; snapshots counted (relay pacing) */
+  seen: number;
+  sent: number;
+  n: number;
   lastSeq: number;
   lastInput: Input | null;
   acked: number;
@@ -176,7 +184,7 @@ export class Host {
   private guest(id: string): Guest {
     let g = this.guests.get(id);
     if (!g) {
-      g = { id, ctl: null, gm: null, queue: [], lastSeq: -1, lastInput: null, acked: 0, ping: 0 };
+      g = { id, ctl: null, gm: null, queue: [], lastSeq: -1, lastInput: null, acked: 0, ping: 0, seen: 0, sent: 0, n: 0 };
       this.guests.set(id, g);
     }
     return g;
@@ -191,6 +199,7 @@ export class Host {
         if (!b) return;
         const p = unpackInputs(b);
         if (!p) return;
+        if (p.snap > g.seen) g.seen = p.snap;
         // newest first: push any we haven't seen, oldest first
         for (let k = p.inputs.length - 1; k >= 0; k--) {
           const s = p.seq - k;
@@ -264,7 +273,21 @@ export class Host {
 
   snapshot(buf: Float32Array): void {
     const out = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-    for (const g of this.guests.values()) if (g.gm?.open) g.gm.send(out);
+    const tick = buf[0];
+    const now = performance.now();
+    for (const g of this.guests.values()) {
+      if (!g.gm?.open) continue;
+      // through the room server (a school's network, a managed Chromebook) every snapshot is queued
+      // somewhere along the way until it's delivered, so a hiccup used to leave a guest watching
+      // seconds-old play: there it's 20 a second, and none while more than 0.4 s of them are still
+      // on the way (by the tick the guest says it has had), bar one every quarter second
+      if (g.gm.via === 'relay') {
+        if (++g.n % 2) continue;
+        if (g.seen > 0 && tick - g.seen > RELAY_INFLIGHT && now - g.sent < 250) continue;
+      }
+      g.gm.send(out);
+      g.sent = now;
+    }
   }
 
   close(): void {

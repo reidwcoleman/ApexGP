@@ -156,6 +156,8 @@ export class Game {
   private seq = 0;
   private hist: Input[] = [];
   private snap: Float32Array | null = null;
+  /** the newest of my inputs the host has said it used */
+  private ackSeq = 0;
   private lastSnapTick = -1;
   private acks: number[] = [];
   private snapBuf = new Float32Array(4096);
@@ -1020,7 +1022,11 @@ export class Game {
     this.hist[this.seq & 255] = inp;
     const send: Input[] = [];
     for (let k = 0; k < 6 && this.seq - k > 0; k++) send.push(this.hist[(this.seq - k) & 255]);
-    this.guest.inputs(packInputs(this.seq, send));
+    // (through the room server: every other tick (the six repeated cover the gap), and while the host
+    // is over half a second behind on them, every eighth, so the queue on the way drains)
+    const relay = this.guest.gm?.via === 'relay';
+    const behind = this.seq - this.ackSeq > 60;
+    if (!relay || (this.seq % 2 === 0 && (!behind || this.seq % 8 === 0))) this.guest.inputs(packInputs(this.seq, send, this.lastSnapTick));
     const inputs = w.cars.map((c, i) => (i === this.me ? inp : c.input));
     w.step(inputs);
   }
@@ -1034,6 +1040,7 @@ export class Game {
     const oldBall = w.ball.pos.clone();
     const acks = w.read(s);
     const ack = this.me >= 0 ? acks[this.me] : this.seq;
+    this.ackSeq = ack;
     const saved = w.events;
     w.events = [];
     const from = Math.max(ack + 1, this.seq - 40);

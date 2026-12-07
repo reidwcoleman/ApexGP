@@ -232,8 +232,9 @@ class Link extends Emitter implements DataConnection {
     }
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
-    // (an unreliable line behaves like one: on a slow link the oldest news isn't worth queueing)
-    if (!this.reliable && ws.bufferedAmount > 256 * 1024) return;
+    // (an unreliable line behaves like one: on a slow link the oldest news isn't worth queueing; a
+    // game's states are ~1 KB, so 32 KB is about a second of them)
+    if (!this.reliable && ws.bufferedAmount > 32 * 1024) return;
     try {
       if (this.serialization === 'json') ws.send(JSON.stringify(d));
       else ws.send(d as ArrayBuffer | string | Blob);

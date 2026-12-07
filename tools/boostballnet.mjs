@@ -13,7 +13,10 @@ const secs = Number(opt('secs', 40));
 const out = opt('out', '');
 if (out) fs.mkdirSync(out, { recursive: true });
 // (--base https://eplnewshub.com: the live site instead of the local server)
-const base = `${opt('base', `http://localhost:${port}`)}/boost.html` + (opt('cb', '0') === '1' ? '?chromebook=1' : '');
+const base = `${opt('base', `http://localhost:${port}`)}/boost.html`;
+// (--cb host|guest|both|none (or 1 = both): those browsers in Chromebook mode, the others not: mixed rooms)
+const cb = opt('cb', 'none') === '1' ? 'both' : opt('cb', 'none');
+const cbQ = (name) => (cb === 'both' || cb === name ? 'chromebook=1' : 'chromebook=0');
 const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 // (--q a=b&c=d: added to both pages' addresses; --nortc guest|both: that browser has no WebRTC at all, like a
 // managed Chromebook with it switched off, so online play has to go through the room server)
@@ -57,7 +60,7 @@ const open = async (p, url) => {
   return Object.assign(h, { keyboard: p.keyboard, screenshot: (o) => p.screenshot(o) });
 };
 let A = PA, B = PB;
-A = await open(PA, withQ(base));
+A = await open(PA, withQ(base + '?' + cbQ('host')));
 await A.waitForFunction(() => window.__ready === true, null, { timeout: 90000 });
 await A.click('text=Play with friends');
 await A.fill('#i-name2', 'Hosty');
@@ -65,7 +68,7 @@ await A.click('#b-name-ok');
 await A.click('#b-host');
 await A.waitForFunction(() => window.__boost?.lobby?.code, null, { timeout: 30000 });
 const code = await A.evaluate(() => window.__boost.lobby.code);
-B = await open(PB, withQ(base + (base.includes('?') ? '&' : '?') + 'join=' + code));
+B = await open(PB, withQ(base + '?' + cbQ('guest') + '&join=' + code));
 await B.waitForFunction(() => window.__ready === true, null, { timeout: 90000 });
 await B.fill('#i-name2', 'Guesty');
 await B.click('#b-name-ok');
@@ -76,11 +79,12 @@ await B.waitForTimeout(4500);
 const look = () => {
   const g = window.__boost, w = g.world, m = g.ball.mesh;
   const v = m.position.clone();
-  return { phase: w.phase, ball: [w.ball.pos.x, w.ball.pos.y, w.ball.pos.z].map((q) => Math.round(q)), vis: m.visible, inScene: !!m.parent, mesh: m.position.toArray().map((q) => +q.toFixed(1)), scale: +m.scale.x.toFixed(2), opacity: m.material.opacity ?? 1, finite: [v.x, v.y, v.z].every(Number.isFinite) };
+  return { tick: w.tick, snapTick: g.lastSnapTick, ping: Math.round(g.lobby?.players.find((p) => p.id === g.myId)?.ping ?? 0), fps: Math.round(g.__fps ?? 0), age: Math.round(performance.now() - g.lastSnapAt), cars: w.cars.map((c) => [Math.round(c.pos.x), Math.round(c.pos.y)].join(',')).join(' '), phase: w.phase, ball: [w.ball.pos.x, w.ball.pos.y, w.ball.pos.z].map((q) => Math.round(q)), vis: m.visible, inScene: !!m.parent, mesh: m.position.toArray().map((q) => +q.toFixed(1)), scale: +m.scale.x.toFixed(2), opacity: m.material.opacity ?? 1, finite: [v.x, v.y, v.z].every(Number.isFinite) };
 };
 const rows = [];
 const t0 = Date.now();
 let n = 0;
+for (const P of [A, B]) await P.evaluate(() => { const g = window.__boost; let n = 0, t = performance.now(); const f = () => { n++; const now = performance.now(); if (now - t > 1000) { g.__fps = (n * 1000) / (now - t); n = 0; t = now; } requestAnimationFrame(f); }; f(); });
 for (const k of ['KeyW']) { await A.keyboard.down(k); await B.keyboard.down(k); }
 while ((Date.now() - t0) / 1000 < secs) {
   await A.waitForTimeout(1000);
@@ -96,9 +100,13 @@ for (const { a, b } of rows) {
   if (!b.finite) nan++;
   if (Math.hypot(a.ball[0] - b.ball[0], a.ball[1] - b.ball[1], a.ball[2] - b.ball[2]) > 600) apart++;
 }
+const modes = await Promise.all([A, B].map((P) => P.evaluate(() => ({ lean: window.__boost.stage.lean, cars: window.__boost.world.cars.map((c) => Math.round(Math.hypot(c.pos.x, c.pos.y))) }))));
+console.log(`Chromebook mode: host ${modes[0].lean}, guest ${modes[1].lean} · cars' distance from centre (host's view ${modes[0].cars.join('/')}, guest's ${modes[1].cars.join('/')})`);
+if (modes[0].lean !== (cb === 'both' || cb === 'host') || modes[1].lean !== (cb === 'both' || cb === 'guest')) errs.push('a browser is not in the mode asked for');
 console.log(`boostball: ${rows.length} looks (${play} in play)`);
 console.log(`guest's ball: not drawn ${hidden}, not a number ${nan}, far from the host's ${apart}`);
 for (const { a, b } of rows.filter((r, k) => k % 6 === 0).slice(0, 8)) console.log(`  host ${a.phase} ${a.ball.join(',')} | guest ${b.phase} ${b.ball.join(',')} vis ${b.vis} scale ${b.scale}`);
+if (args.includes('--verbose')) for (const { a, b } of rows) console.log(`  fps ${a.fps}/${b.fps} lag ${Math.round(((a.tick - b.snapTick) / 120) * 1000)} ms snapAge ${b.age} | host cars ${a.cars} | guest cars ${b.cars}`);
 if (errs.length) console.log('errors:', [...new Set(errs)].slice(0, 3).join(' | '));
 const bad = hidden || nan || apart > 2 || play < 10 || errs.length;
 console.log([...new Set(links)].join('\n') || '(no link lines)');
