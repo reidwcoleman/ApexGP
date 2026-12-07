@@ -313,7 +313,7 @@ export class Sea extends Scene {
     const swim = Math.sin(now * 0.002 + f.depth) * 6;
     const fx = x + f.side * 22 + swim;
     if (sp) drawSpecies(this.g, sp, fx, y, Math.max(16, Math.min(22, this.w / 60)) * pop, now / 1000 + f.depth, -f.side as 1 | -1);
-    this.label(f.label, fx + f.side * 26, y, f.side, age, f.color);
+    this.label(f.label, fx + f.side * 10, y, f.side, age, f.color);
   }
   protected drawOver(_now: number, top: number, bottom: number) {
     this.ruler(top, bottom, 'rgba(220,245,255,');

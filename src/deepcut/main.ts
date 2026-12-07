@@ -14,7 +14,7 @@ import './ui.css';
 import { Sea } from './sea.ts';
 import { Sfx } from './sfx.ts';
 import {
-  PROMPTS, BY_ID, BASE_COUNT, TIERS, match, ruleMiss, pct, dayNumber, dayKey, dailyPrompts, deepCuts, rng, DAILY, nextFree, FREE_POOL,
+  PROMPTS, BY_ID, BASE_COUNT, TIERS, match, ruleMiss, pct, dayNumber, dayKey, dailyPrompts, dailyFor, deepCuts, rng, DAILY, nextFree, FREE_POOL,
   type Prompt, type Answer, type TierId,
 } from './rarity.ts';
 import { RARITY, RARITY_ORDER, SPECIES, BY_SPECIES, speciesFor, speciesImg, type Species } from './species.ts';
@@ -40,7 +40,7 @@ addEventListener('keydown', () => sfx.unlock(), { capture: true });
 
 // ---- saved progress -------------------------------------------------------------------------------
 interface SavedTurn { p: string; typed: string; a: string | null; t: TierId | null; s: number; m: number; sp?: string }
-interface Day { n: number; turns: SavedTurn[]; open: number; done: boolean; depth: number }
+interface Day { n: number; turns: SavedTurn[]; open: number; done: boolean; depth: number; ids?: string[] }
 interface Find { prompt: string; answer: string; share: number; tier: TierId; when: string; sp?: string }
 interface Save {
   days: Record<string, Day>;
@@ -58,6 +58,22 @@ const KEY = 'deepcut.v1';
 const fresh = (): Save => ({ days: {}, played: 0, streak: 0, bestStreak: 0, lastDone: 0, bestDaily: 0, bestBottomless: 0, gems: {}, book: {}, xp: 0, finds: [], seen: [], name: '', intro: false });
 const save: Save = (() => { try { return { ...fresh(), ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return fresh(); } })();
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private mode */ } };
+// (saves from the first versions: prompt ids were cut to 24 letters and catches had no species)
+for (const day of Object.values(save.days)) for (const t of day.turns) {
+  if (!BY_ID.has(t.p)) { const hit = PROMPTS.find((p) => !p.parent && p.id.startsWith(t.p)); if (hit) t.p = hit.id; }
+  if (t.t && !t.sp) t.sp = speciesFor(t.t, t.p, t.a ?? '').id;
+}
+delete (save as unknown as Record<string, unknown>).world;
+store();
+/** the day's seven prompts for this player, fixed the first time the day is opened */
+function todays(day: Day): Prompt[] {
+  if (!day.ids) {
+    const answered = new Set(day.turns.map((t) => t.p));
+    day.ids = dailyFor(day.n, new Set(save.seen.filter((id) => !answered.has(id)))).map((p) => p.id);
+    store();
+  }
+  return day.ids.map((id, i) => (day.turns[i] && BY_ID.get(day.turns[i].p)) || BY_ID.get(id) || dailyPrompts(day.n)[i]);
+}
 /** this player has now seen a prompt: free play won't hand it out again while unseen ones remain */
 function markSeen(id: string) {
   const i = save.seen.indexOf(id);
@@ -406,8 +422,9 @@ function playScreen(left: string) {
 // ---- the daily ------------------------------------------------------------------------------------
 async function daily() {
   clearInterval(clockTimer);
-  const k = dayKey(), n = dayNumber(), prompts = dailyPrompts(n);
+  const k = dayKey(), n = dayNumber();
   const day: Day = save.days[k] ?? (save.days[k] = { n, turns: [], open: -1, done: false, depth: 0 });
+  const prompts = todays(day);
   // (a prompt left open by leaving the page counts as out of time: no peeking at it and coming back)
   if (day.open === day.turns.length && day.turns.length < DAILY) day.turns.push({ p: prompts[day.turns.length].id, typed: '', a: null, t: null, s: 0, m: 0 });
   store();
@@ -456,7 +473,7 @@ const RANKS = ['Paddler', 'Angler', 'Deckhand', 'Deep-sea captain', 'Abyss legen
 async function dailySummary() {
   const k = dayKey(), day = save.days[k];
   if (!day) return home();
-  const prompts = dailyPrompts(day.n);
+  const prompts = todays(day);
   document.body.dataset.screen = 'play';
   exitTo = home;
   if (!ui.querySelector('.hud')) {

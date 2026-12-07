@@ -21,7 +21,7 @@ export const TIERS: Tier[] = [
 export const tierById = (id: TierId) => TIERS.find((t) => t.id === id)!;
 export const tierOf = (share: number) => TIERS.find((t) => share >= t.min)!;
 
-export type Rule = { kind: 'start'; v: string } | { kind: 'len'; v: number } | { kind: 'has'; v: string };
+export type Rule = { kind: 'start'; v: string } | { kind: 'len'; v: number } | { kind: 'has'; v: string } | { kind: 'end'; v: string } | { kind: 'words'; v: number } | { kind: 'double'; v: '' };
 export interface Answer { name: string; rank: number; share: number; tier: Tier }
 export interface Prompt {
   id: string; cat: string; text: string; answers: Answer[];
@@ -156,18 +156,27 @@ function ruleOk(al: string[], r: Rule): boolean {
   const k = lettersOf(al);
   if (r.kind === 'start') return /^[a-z]/.test(norm(al[0])) && k[0] === r.v.toLowerCase();
   if (r.kind === 'len') return !/[^a-z]/.test(norm(al[0])) && !al[0].includes(' ') && k.length === r.v;
+  if (r.kind === 'end') return k.length > 2 && k[k.length - 1] === r.v.toLowerCase();
+  if (r.kind === 'words') return wordsOf(al[0]).length === r.v;
+  if (r.kind === 'double') return /([a-z])\1/.test(k);
   return k.includes(r.v.toLowerCase());
 }
 /** why an answer doesn't fit a cut prompt's rule */
 export function ruleMiss(name: string, r: Rule): string {
   if (r.kind === 'start') return `${name} doesn't start with ${r.v}`;
   if (r.kind === 'len') return `${name} doesn't have exactly ${r.v} letters`;
+  if (r.kind === 'end') return `${name} doesn't end with ${r.v}`;
+  if (r.kind === 'words') return `${name} isn't ${r.v} words long`;
+  if (r.kind === 'double') return `${name} has no double letter`;
   return `${name} has no ${r.v} in it`;
 }
 function cutText(text: string, r: Rule) {
   const base = text.replace(/, past or present$/, '').replace(/, or [^,]+$/, '');
   if (r.kind === 'start') return `${base} that starts with ${r.v}`;
   if (r.kind === 'len') return `${base} with exactly ${r.v} letters`;
+  if (r.kind === 'end') return `${base} that ends with ${r.v}`;
+  if (r.kind === 'words') return `${base} that's ${r.v === 2 ? 'two' : 'three'} words long`;
+  if (r.kind === 'double') return `${base} with a double letter (like the PP in apple)`;
   return `${base} with the letter ${r.v} in it`;
 }
 function cuts(n: number): { rules: Rule[]; min: number; per: number }[] {
@@ -176,6 +185,8 @@ function cuts(n: number): { rules: Rule[]; min: number; per: number }[] {
   if (n >= 45) out.push({ rules: A.map((v) => ({ kind: 'start', v }) as Rule), min: 8, per: n >= 400 ? 26 : n >= 120 ? 16 : 10 });
   if (n >= 90) out.push({ rules: [3, 4, 5, 6, 7, 8, 9, 10, 11].map((v) => ({ kind: 'len', v }) as Rule), min: 10, per: 9 });
   if (n >= 120) out.push({ rules: 'ZXQJKVWYBHFG'.split('').map((v) => ({ kind: 'has', v }) as Rule), min: 10, per: n >= 400 ? 12 : 5 });
+  if (n >= 80) out.push({ rules: 'AEYNSRTLDOHK'.split('').map((v) => ({ kind: 'end', v }) as Rule), min: 10, per: n >= 400 ? 12 : 6 });
+  if (n >= 60) out.push({ rules: [{ kind: 'words', v: 2 }, { kind: 'words', v: 3 }, { kind: 'double', v: '' }], min: 10, per: 3 });
   return out;
 }
 
@@ -197,7 +208,7 @@ function build(): Prompt[] {
     ids.add(norm(b.text));
     const p = makePrompt(b.cat, b.text, b.lists, norm(b.text));
     out.push(p);
-    if (b.cat === 'Words' || /starts with|ends with|rhymes|letters|in it/i.test(b.text)) continue;
+    if (b.cat === 'Words' || /starts with|ends with|rhymes|letters|in it|words long|double/i.test(b.text)) continue;
     for (const c of cuts(b.lists.length)) {
       const made = c.rules.map((r) => ({ r, l: b.lists.filter((al) => ruleOk(al, r)) })).filter((x) => x.l.length >= c.min).sort((x, y) => y.l.length - x.l.length).slice(0, c.per);
       for (const { r, l } of made) {
@@ -378,6 +389,14 @@ export function dailyPrompts(day: number): Prompt[] {
     out.push(cycles.get(cycle)![pos % n]);
   }
   return out;
+}
+/** today's Daily for this player: the shared seven, except any they have already seen (from an older
+ *  word list, or a Daily they played before an update), swapped for unseen Daily prompts */
+export function dailyFor(day: number, seen: Set<string>): Prompt[] {
+  const base = dailyPrompts(day);
+  const used = new Set(base.map((p) => p.id));
+  const spare = DAILY_POOL.filter((p) => !seen.has(p.id) && !used.has(p.id)).sort((a, b) => fnv(a.id + day) - fnv(b.id + day));
+  return base.map((p) => { if (!seen.has(p.id)) return p; const s = spare.shift(); if (s) used.add(s.id); return s ?? p; });
 }
 /** the next free-play prompt for this player: one never seen, not from a family seen lately; once
  *  everything has been seen, the one seen longest ago */

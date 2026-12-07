@@ -1477,14 +1477,14 @@ to images) in the page; the Fish Book collects them. Angler levels: every metre 
   `HEADS` in bank3: giant categories ("Name any animal", "any food", "a famous person", "a fictional
   character", "a place", "a sport or game", "a brand", "something in your house") built from a written head
   and the other lists a rank at a time. `rarity.ts` then cuts every big list into more prompts by rule:
-  "that starts with P", "with exactly 5 letters", "with the letter Z in it" (thresholds in `cuts()`). About
-  1,700 prompts and 73,000 answer slots; indexes are built on first play. A cut prompt that refuses a real
+  "that starts with P", "that ends with E", "with exactly 5 letters", "with the letter Z in it", "that's two
+  words long", "with a double letter" (thresholds in `cuts()`). About 2,600 prompts and 104,000 answer slots; indexes are built on first play. A cut prompt that refuses a real
   answer says why ("Apple doesn't start with P").
 - **Rarity**: the list order. Share of players = a Zipf curve (exponent 1.4, a tail kept back for unlisted
   answers). Tiers by share: 8%+ (+50 m), 3%+ (+120), 1.2%+ (+220), 0.5%+ (+340), 0.18%+ (+480), rarer (+650).
 - **No repeats**: the bank is split for good (FNV hash of the id): two in five prompts belong to the Daily,
-  the rest to free play. The Daily walks its pool in a seeded, family-spread order (about 96 days before a
-  repeat). Bottomless and parties pick with `nextFree()`: never a prompt in `save.seen` while unseen ones
+  the rest to free play. The Daily walks its pool in a seeded, family-spread order (about 150 days before a
+  repeat); each player's day is fixed when first opened (`dailyFor`), swapping any prompt they have already seen. Bottomless and parties pick with `nextFree()`: never a prompt in `save.seen` while unseen ones
   remain, and not from a family (a list and its cuts) seen in the last 40.
 - **Matching** (`match`): case, accents, punctuation, leading "the", plurals, a listed name inside a short
   phrase, the first or last words of a longer name ("jacksonville"), keyboard-aware typos (about 30% of the
