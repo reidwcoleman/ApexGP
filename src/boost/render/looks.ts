@@ -367,6 +367,7 @@ const mix3 = (a: C3m, b: C3m, k: number): C3m => [a[0] + (b[0] - a[0]) * k, a[1]
 /** the light an arena actually gets at a time: on the sea floor the sun comes down steep through the
  * waves, the red is gone, and everything fades into deep blue-green water; elsewhere the time as is */
 export function lookFor(t: TimeLook, map: MapLook): TimeLook {
+  if (map.theme.frost > 0.5) return snowy(t);
   if (map.surround !== 'ocean') return t;
   const d = t.day;
   const warm = t.id === 'sunset' ? 0.35 : t.id === 'morning' ? 0.12 : 0;
@@ -398,6 +399,69 @@ export function lookFor(t: TimeLook, map: MapLook): TimeLook {
     cloud: 0,
     stars: 0,
   };
+}
+
+/** Frostpeak: every time of day with snow coming down. Thicker cloud with the sun breaking through it,
+ * the air full of snow (the peaks fade into it), the light softer and bounced up off the white ground,
+ * and each time its own colour on the snow: pink-gold at dawn, bright silver by day, rose and amber at
+ * dusk, deep blue under the floodlights at night */
+function snowy(t: TimeLook): TimeLook {
+  const by: Record<TimeId, Partial<TimeLook>> = {
+    morning: {
+      keyCol: [1.0, 0.8, 0.7],
+      keyI: 2.2,
+      hemiSky: [0.66, 0.72, 0.95],
+      hemiGround: [0.62, 0.6, 0.66],
+      hemiI: 0.8,
+      fog: [0.76, 0.74, 0.84],
+      fogDensity: 0.0024,
+      zenith: [0.2, 0.3, 0.66],
+      horizon: [0.9, 0.82, 0.86],
+      glow: [1.0, 0.7, 0.62],
+      disc: 10,
+      cloud: 0.7,
+      cloudLit: [1.15, 0.95, 0.92],
+      cloudShade: [0.55, 0.56, 0.7],
+    },
+    day: {
+      keyCol: [1.0, 0.97, 0.94],
+      keyI: 2.15,
+      hemiSky: [0.7, 0.8, 1.0],
+      hemiGround: [0.6, 0.64, 0.7],
+      hemiI: 0.85,
+      fog: [0.78, 0.83, 0.91],
+      fogDensity: 0.0022,
+      zenith: [0.17, 0.34, 0.7],
+      horizon: [0.8, 0.86, 0.95],
+      glow: [0.85, 0.9, 0.98],
+      disc: 12,
+      cloud: 0.74,
+      cloudLit: [1.08, 1.1, 1.14],
+      cloudShade: [0.58, 0.63, 0.74],
+    },
+    sunset: {
+      keyI: 2.3,
+      hemiSky: [0.6, 0.5, 0.72],
+      hemiGround: [0.5, 0.4, 0.46],
+      hemiI: 0.75,
+      fog: [0.66, 0.5, 0.56],
+      fogDensity: 0.0022,
+      cloud: 0.66,
+      disc: 14,
+    },
+    night: {
+      hemiSky: [0.5, 0.62, 1.0],
+      hemiGround: [0.22, 0.26, 0.36],
+      hemiI: 0.62,
+      fog: [0.07, 0.1, 0.19],
+      fogDensity: 0.0026,
+      cloud: 0.6,
+      cloudLit: [0.14, 0.16, 0.24],
+      cloudShade: [0.04, 0.05, 0.09],
+      stars: 0.35,
+    },
+  };
+  return { ...t, ...by[t.id], envI: t.envI * 1.1 };
 }
 
 export const MAP_IDS = Object.keys(MAPS) as MapId[];

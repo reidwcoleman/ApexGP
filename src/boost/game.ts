@@ -112,6 +112,8 @@ export class Game {
   private wear: Wear | null = null;
   private wheelPrev: THREE.Vector3[][] = [];
   private ballPrev: THREE.Vector3 | null = null;
+  /** Frostpeak: the wheels throw up snow */
+  private snowy = false;
   private prevBall = new V3();
   private visOff: { p: V3; q: THREE.Quaternion }[] = [];
   private ballOff = new V3();
@@ -239,6 +241,11 @@ export class Game {
     carNight.value = 1 - Math.min(1, t.day * 1.4);
     this.stage.setLook(t, m);
     this.arena.setLook(t, m);
+    this.snowy = m.theme.frost > 0.5;
+    if (this.wear) {
+      this.wear.snow = this.snowy;
+      this.wear.clear(this.stage.renderer);
+    }
     // the cars and the ball reflect the real stadium around them (once the shaders are compiled:
     // capturing before that links every program on the spot, which stalls the load)
     if (this.warmed) this.capture();
@@ -401,6 +408,18 @@ export class Game {
         }
         if (down) (prev[k] ??= new THREE.Vector3()).copy(p);
         else prev[k] = undefined as unknown as THREE.Vector3;
+      }
+      // in the snow: a spray thrown up off the back wheels, a wave of it in a slide
+      if (this.snowy && c.onGround && v.group.position.z < 60 && sp > 500) {
+        const k = THREE.MathUtils.smoothstep(sp, 500, 2000) * 0.5 + skid * 0.9;
+        const q = v.group.quaternion;
+        for (const sy of [-1, 1]) {
+          if (Math.random() > k) continue;
+          const o = new THREE.Vector3(-36, sy * 34, -12).applyQuaternion(q).add(v.group.position);
+          const back = new THREE.Vector3(-1, sy * 0.4 * skid, 0).applyQuaternion(q);
+          const vv = 120 + sp * 0.12;
+          this.fx.smoke({ x: o.x, y: o.y, z: o.z, vx: back.x * vv + c.vel.x * 0.3, vy: back.y * vv + c.vel.y * 0.3, vz: 90 + Math.random() * 160 + skid * 120, r: 0.9, g: 0.93, b: 0.98, life: 0.7 + Math.random() * 0.5 + skid * 0.4, size: 34 + skid * 30, grow: 110 + skid * 90, drag: 2.4, grav: 180 });
+        }
       }
       // the jets: a fan of grass blown flat behind a car boosting along the ground
       if (c.boosting && c.onGround && v.group.position.z < 60) {

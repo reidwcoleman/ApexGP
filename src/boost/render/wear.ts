@@ -45,6 +45,8 @@ export class Wear {
   private segB = Array.from({ length: N }, () => new THREE.Vector4());
   private n = 0;
   private quiet = 0;
+  /** the pitch is under snow (Frostpeak) */
+  snow = false;
   /** the union of this frame's strokes (sim cm): pixels outside it only fade */
   private box = new THREE.Vector4();
 
@@ -146,7 +148,8 @@ export class Wear {
     }
     const u = this.mat.uniforms;
     u.uPrev.value = this.rt[this.cur].texture;
-    u.uDecay.value.set(Math.exp(-dt / 40), Math.exp(-dt / 5));
+    // (snow doesn't stand back up: ruts there stay till the falling snow fills them)
+    u.uDecay.value.set(Math.exp(-dt / (this.snow ? 150 : 40)), Math.exp(-dt / (this.snow ? 90 : 5)));
     u.uN.value = this.n;
     this.cur ^= 1;
     const was = r.getRenderTarget();

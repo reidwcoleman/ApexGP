@@ -39,6 +39,10 @@ const TH = {
   /** caustics thrown over the pitch from the waves above (the sea floor arena), and their clock */
   uCaus: { value: 0 },
   uClock: { value: 0 },
+  /** a low sun's shadow of the stands (and the roof) over the pitch: toward the sun (sim x, y), the
+   * tangent of its height, how dark; and the rim that casts it (offset out from the wall, its height) */
+  uSunSh: { value: new THREE.Vector4(0, 1, 10, 0) },
+  uRim: { value: new THREE.Vector2(6600, 4300) },
   /** what's driven over the turf (see wear.ts) */
   uWear,
   uWearOn,
@@ -54,6 +58,8 @@ uniform vec3 uPitchA, uPitchB, uLine, uWall, uGlass, uSeat, uTrim;
 uniform float uPattern, uLineGlow, uFrost, uCaus, uClock;
 uniform sampler2D uWear;
 uniform float uWearOn;
+uniform vec4 uSunSh;
+uniform vec2 uRim;
 float bbHash(vec2 p){ p = fract(p*vec2(233.34,851.73)); p += dot(p, p+23.45); return fract(p.x*p.y); }
 float bbNoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
   return mix(mix(bbHash(i), bbHash(i+vec2(1,0)), u.x), mix(bbHash(i+vec2(0,1)), bbHash(i+vec2(1,1)), u.x), u.y); }
@@ -68,6 +74,21 @@ vec3 bbBump(vec3 sp, vec3 sn, vec2 dh, float fd){ vec3 sx = dFdx(sp), sy = dFdy(
   float det = dot(sx, r1) * fd; vec3 g = sign(det) * (dh.x * r1 + dh.y * r2); return normalize(abs(det) * sn - g); }
 float bbHexEdge(vec2 p){ vec2 s = vec2(1.0, 1.7320508); vec2 a = mod(p, s) - s*0.5; vec2 b = mod(p - s*0.5, s) - s*0.5;
   vec2 g = dot(a,a) < dot(b,b) ? a : b; g = abs(g); return 0.5 - max(dot(g, normalize(s)), g.x); }
+// in the stands' shadow? From p, toward the sun, how far to the rim of the bowl (the octagon pushed
+// out by the rim's offset); shaded if the rim stands higher than the sun's ray is by then (soft edge)
+float bbStandShade(vec3 p){
+  if (uSunSh.w <= 0.0) return 0.0;
+  vec2 s = uSunSh.xy;
+  float Xb = ${ARENA.X.toFixed(1)} + uRim.x, Yb = ${ARENA.Y.toFixed(1)} + uRim.x;
+  float t = 1e6;
+  if (abs(s.x) > 1e-4) t = min(t, (sign(s.x) * Xb - p.x) / s.x);
+  if (abs(s.y) > 1e-4) t = min(t, (sign(s.y) * Yb - p.y) / s.y);
+  vec2 dn = vec2(sign(s.x), sign(s.y)) * 0.7071;
+  float den = dot(dn, s);
+  if (den > 1e-4) t = min(t, ((${ARENA.CORNER.toFixed(1)} + uRim.x * 1.4142) * 0.7071 - dot(dn, p.xy)) / den);
+  float over = (uRim.y - p.z) - max(t, 0.0) * uSunSh.z;
+  return smoothstep(-350.0, 350.0, over) * uSunSh.w;
+}
 // caustics: two drifting layers of a warped sine lattice, bright where the folds bunch up
 float bbCaus(vec2 p, float t){ float c = 0.0;
   for (int k = 0; k < 2; k++){ float s = k == 0 ? 1.0 : -1.0;
@@ -325,11 +346,14 @@ function pitch(): THREE.Mesh {
     // what's been driven over it: blades laid flat (a sheen looking along the way they lie, shade
     // against it), and where a tyre slid, torn turf, darker and browner, soil in the worst of it
     // (rubber on the synthetic turf)
+    float wearSk = 0.0, wearFl = 0.0;
     if (uWearOn > 0.5) {
       vec4 wr = texture2D(uWear, P / vec2(${WEAR_SPAN[0].toFixed(1)}, ${WEAR_SPAN[1].toFixed(1)}) + 0.5);
       float inPitch = step(abs(P.y), ${ARENA.Y.toFixed(1)}) * step(oct, 0.0);
       float sk = clamp(wr.r, 0.0, 1.0) * inPitch;
       float fl = clamp(wr.g, 0.0, 1.0) * inPitch;
+      wearSk = sk;
+      wearFl = fl;
       vec2 ld = wr.ba / max(wr.g, 1e-3);
       float al = dot(normalize(vd.xy + 1e-4), ld);
       col *= 1.0 + fl * (0.05 + 0.17 * al) * (1.0 - synth);
@@ -342,21 +366,63 @@ function pitch(): THREE.Mesh {
       col = mix(col, soil, smoothstep(0.55, 1.0, sk) * 0.7 * (1.0 - L * 0.5));
       bbH += (bbNoise(P * 0.4) - 0.5) * 0.004 * smoothstep(0.3, 0.9, sk);
     }
+    // Frostpeak: the pitch under snow. Deeper toward the walls and in long drifts the wind has laid
+    // across it, bluer in the hollows; the lines brushed clear for the game (the turf and the paint
+    // showing, the snow banked along each lane); packed into grey ruts wherever a tyre or the ball has
+    // run, pushed aside down to the turf by a slide; and close in, ice crystals glinting
+    float snowK = 0.0;
+    float bbSpark = 0.0;
+    if (uFrost > 0.5) {
+      float inField = 1.0 - step(${ARENA.Y.toFixed(1)}, abs(P.y));
+      float rim = smoothstep(-1100.0, -150.0, oct);
+      float dn = bbNoise(P * 0.0012) * 0.55 + bbNoise(P * 0.005) * 0.3 + bbNoise(P * 0.02) * 0.15;
+      float ridge = bbNoise(vec2(dot(P, vec2(0.85, 0.5)) * 0.0035, dot(P, vec2(-0.5, 0.85)) * 0.0009));
+      float depth = clamp(0.55 + dn * 0.45 + rim * 0.6 + ridge * 0.25, 0.0, 1.0);
+      float dc = dl + lw;
+      float laneD = min(dc, edge);
+      float lane = 1.0 - smoothstep(38.0, 64.0 + dn * 24.0, laneD);
+      float berm = smoothstep(55.0, 80.0, laneD) * (1.0 - smoothstep(80.0, 170.0, laneD));
+      float rut = smoothstep(0.04, 0.45, wearFl);
+      float bare = smoothstep(0.35, 0.85, wearSk);
+      float cover = depth * (1.0 - lane) * (1.0 - bare * 0.9) * inField;
+      snowK = smoothstep(0.12, 0.5, cover);
+      // wind ripples across the surface, at right angles to the wind
+      float rip = sin(dot(P, vec2(0.85, 0.5)) * 0.06 + bbNoise(P * 0.004) * 9.0 + bbNoise(P * 0.02) * 2.0);
+      vec3 snowC = vec3(0.6, 0.63, 0.68) * (0.78 + 0.34 * dn) * mix(0.8, 1.0, uDay);
+      snowC = mix(snowC * vec3(0.7, 0.8, 1.0), snowC, smoothstep(0.2, 0.75, dn + ridge * 0.35));
+      snowC *= 1.0 + rip * 0.025 * (1.0 - smoothstep(4.0, 12.0, fw));
+      snowC *= 1.0 + berm * 0.07;
+      // (a rut: packed, wetter, grey-blue, with the tread pressed into it)
+      float tread = 0.8 + 0.3 * bbNoise(P * 0.3);
+      snowC = mix(snowC, vec3(0.3, 0.34, 0.4) * tread * mix(0.8, 1.0, uDay), rut * 0.75);
+      // (where the snow thins: wet, darker turf, a little slush)
+      vec3 wet = col * vec3(0.7, 0.78, 0.82) + vec3(0.03, 0.035, 0.04);
+      col = mix(col, wet, smoothstep(0.0, 0.2, cover) * (1.0 - L));
+      col = mix(col, snowC, snowK);
+      // soft dunes and drift edges for the light
+      bbH = mix(bbH, (bbNoise(P * 0.012) * 0.05 + bbNoise(P * 0.05) * 0.012 + rip * 0.004 * (1.0 - smoothstep(3.0, 9.0, fw)) + berm * 0.03 - rut * 0.012), snowK);
+      // glitter: crystals catching the light as the eye moves (only where a cell is bigger than a pixel)
+      vec2 gc = floor(P * 0.4);
+      float glint = step(0.993, bbHash(gc + floor(vd.xy * 40.0) * 0.173));
+      bbSpark = glint * snowK * (1.0 - rut) * (1.0 - smoothstep(0.8, 2.0, fw)) * mix(1.6, 2.6, uDay);
+    }
     // inside the goals: a dark glossy floor with team light
     float gIn = step(${ARENA.Y.toFixed(1)}, abs(P.y)) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)});
     float hex = bbHexEdge(P / 140.0);
     col = mix(col, vec3(0.03, 0.035, 0.05) + team * 0.06 * (1.0 - smoothstep(0.0, 0.06, hex)), gIn);
     // under the blades (round the camera, where they grow): the darker thatch down among the roots
     float thatch = (1.0 - smoothstep(825.0, 1500.0, distance(P, camSim.xy))) * (1.0 - synth) * smoothstep(20.0, 140.0, -(oct + ${R.toFixed(1)})) * step(abs(P.y), ${ARENA.Y.toFixed(1)});
-    col = mix(col, col * vec3(0.62, 0.6, 0.48), thatch * 0.55);
+    col = mix(col, col * vec3(0.62, 0.6, 0.48), thatch * 0.55 * (1.0 - snowK));
     // the sea floor arena: the waves' caustics dancing over the turf, a cooler cast
     // (a uniform branch: every other arena skips the work, not just multiplies it by nothing)
     float cz = uCaus > 0.0 ? bbCaus(P / 330.0, uClock) * uCaus * (1.0 - smoothstep(25.0, 90.0, fw)) * (1.0 - gIn) : 0.0;
     col *= 1.0 + cz * 1.25;
     col = mix(col, col * vec3(0.88, 1.04, 1.06), min(uCaus, 1.0) * 0.2);
+    // the stands' long shadow from a low sun: out of the direct light, lit by the blue of the sky
+    col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vec3(P, 0.0)) * (1.0 - gIn));
     diffuseColor.rgb *= col;
     float glowK = mix(1.0, 0.45, uDay);
-    vec3 bbEmit = lineC * L * (mix(0.09, 0.03, uDay) + uLineGlow * mix(1.6, 0.9, uDay)) + lineC * halo * (0.02 + uLineGlow * 0.3) * mix(1.0, 0.45, uDay) + team * glowK * (bnd * 1.6 + gl * 2.4 + gIn * (1.0 - smoothstep(0.0, 0.05, hex)) * 0.5)
+    vec3 bbEmit = vec3(bbSpark) + lineC * L * (mix(0.09, 0.03, uDay) + uLineGlow * mix(1.6, 0.9, uDay)) + lineC * halo * (0.02 + uLineGlow * 0.3) * mix(1.0, 0.45, uDay) + team * glowK * (bnd * 1.6 + gl * 2.4 + gIn * (1.0 - smoothstep(0.0, 0.05, hex)) * 0.5)
       + mix(lineC, team, 0.5 + 0.5 * sign(P.y) * smoothstep(0.0, 4000.0, abs(P.y))) * seamS * (0.25 + 0.35 * (1.0 - uDay)) * (1.0 - gIn);
     `,
   );
@@ -648,9 +714,13 @@ function shell(): THREE.Group {
     col *= 0.85 + 0.3 * n;
     col *= 0.85 + 0.15 * smoothstep(0.0, 0.08, hex);
     col *= mix(1.0, mix(2.4, 1.15, smoothstep(0.15, 0.4, max(uWall.r, max(uWall.g, uWall.b)))), uDay);
-    // snow banked at the foot of the walls
-    col = mix(col, vec3(0.8, 0.85, 0.9) * mix(0.6, 1.0, uDay), uFrost * (1.0 - smoothstep(30.0, 140.0 + n * 80.0, z)) * 0.85);
+    // snow banked up the ramps to the foot of the walls, in drifts, bluer in their shadow
+    float drift = uFrost * (1.0 - smoothstep(110.0 + n * 90.0, 230.0 + n * 140.0, z));
+    vec3 snowW = vec3(0.6, 0.63, 0.68) * (0.9 + 0.12 * bbNoise(vec2(vBB.x, z) * 0.01)) * mix(0.8, 1.0, uDay);
+    snowW = mix(snowW * vec3(0.78, 0.85, 1.0), snowW, smoothstep(0.2, 0.8, n));
+    col = mix(col, snowW, smoothstep(0.0, 0.25, drift) * 0.97);
     if (uCaus > 0.0) col *= 1.0 + bbCaus(vec2(vBB.x, z) / 330.0, uClock) * uCaus * 1.3 * (1.0 - smoothstep(25.0, 90.0, fwidth(vBB.x)));
+    col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vSim));
     diffuseColor.rgb *= col;
     float stripe = smoothstep(14.0, 0.0, abs(z - 330.0)) ;
     float seam = 1.0 - smoothstep(0.0, 0.05, hex);
@@ -1675,7 +1745,6 @@ function centreLogo(): THREE.Mesh {
   return m;
 }
 
-/** snow drifting down through the bowl (Frostpeak): points wrapped round a box over the pitch */
 /** flags on poles round the rim of the bowl, waving over the top row in the two teams' colours
  * (gold and white over halfway), seen against the sky from every seat */
 function flags(uT: { value: number }, count: 1 | 2): THREE.Group {
@@ -1831,53 +1900,85 @@ function searchlights(count: 1 | 2): { group: THREE.Group; update: (t: number, d
   };
 }
 
-function snowfall(uT: { value: number }): THREE.Points {
-  const N = 7000;
-  const pos = new Float32Array(N * 3);
-  const seed = new Float32Array(N);
-  for (let i = 0; i < N; i++) {
-    pos[i * 3] = (Math.random() - 0.5) * 14000;
-    pos[i * 3 + 1] = (Math.random() - 0.5) * 17000;
-    pos[i * 3 + 2] = Math.random() * 5200;
-    seed[i] = Math.random();
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
-  const m = new THREE.ShaderMaterial({
-    uniforms: { uTime: uT, uDayS: uDay, uPx: { value: 1 } },
-    transparent: true,
-    depthWrite: false,
-    vertexShader: /* glsl */ `
-      attribute float seed;
-      uniform float uTime; uniform float uPx;
-      varying float vA;
-      void main(){
-        vec3 p = position;
-        float fall = 70.0 + seed * 60.0;
-        p.z = mod(p.z - uTime * fall, 5200.0);
-        p.x += sin(uTime * (0.4 + seed * 0.5) + seed * 40.0) * 120.0 + uTime * 25.0;
-        p.y += cos(uTime * (0.3 + seed * 0.4) + seed * 17.0) * 90.0;
-        p.x = mod(p.x + 7000.0, 14000.0) - 7000.0;
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_Position = projectionMatrix * mv;
-        gl_PointSize = clamp((0.09 + seed * 0.09) * 650.0 * uPx / -mv.z, 0.8, 7.0);
-        // fade in from the top, out at the floor and very near the lens
-        vA = smoothstep(0.0, 300.0, p.z) * (1.0 - smoothstep(4400.0, 5200.0, p.z)) * smoothstep(0.6, 3.0, -mv.z);
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform float uDayS;
-      varying float vA;
-      void main(){
-        float d = length(gl_PointCoord - 0.5);
-        float a = (1.0 - smoothstep(0.15, 0.5, d)) * vA * 0.7;
-        gl_FragColor = vec4(vec3(mix(0.7, 1.0, uDayS)), a);
-      }`,
-  });
-  const pts = new THREE.Points(g, m);
-  pts.frustumCulled = false;
-  pts.renderOrder = 6;
-  return pts;
+/** snow falling (Frostpeak): two layers of flakes. One rides with the camera, a box of air some 30 m
+ * across wrapped round it (so it's always snowing right in front of the lens: big soft flakes close
+ * in, drifting past, streaming by when the car's quick); the other fills the whole bowl, so the far
+ * stands and the peaks are seen through it. Each flake falls, flutters, and is carried on the wind
+ * and its gusts; all of it in the vertex shader. Lit as the sky lights them, by the floodlights at
+ * night (they glitter in the beams). */
+function snowfall(uT: { value: number }, lean: boolean): THREE.Group {
+  const grp = new THREE.Group();
+  const uCam = { value: new THREE.Vector3() };
+  const uH = { value: 900 };
+  const layer = (n: number, box: [number, number, number], size: [number, number], near: boolean) => {
+    const pos = new Float32Array(n * 3);
+    const seed = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      pos[i * 3] = Math.random();
+      pos[i * 3 + 1] = Math.random();
+      pos[i * 3 + 2] = Math.random();
+      seed[i] = Math.random();
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
+    const B = `vec3(${box.map((v) => v.toFixed(1)).join(', ')})`;
+    const m = new THREE.ShaderMaterial({
+      uniforms: { uTime: uT, uDayS: uDay, uCam, uH },
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      vertexShader: /* glsl */ `
+        attribute float seed;
+        uniform float uTime; uniform vec3 uCam; uniform float uH;
+        varying float vA; varying float vS;
+        void main(){
+          vec3 B = ${B};
+          // fall, flutter, the wind and its gusts (sim cm, z up)
+          float fall = 85.0 + seed * 70.0;
+          float gust = 0.5 + 0.5 * sin(uTime * 0.37 + position.x * 2.0) * sin(uTime * 0.23 + 1.3);
+          vec3 drift = vec3(vec2(0.85, 0.5) * (40.0 + 110.0 * gust) * uTime, -fall * uTime);
+          drift.xy += vec2(sin(uTime * (0.7 + seed * 1.1) + seed * 40.0), cos(uTime * (0.6 + seed * 0.9) + seed * 17.0)) * (18.0 + 30.0 * seed);
+          ${near
+            ? '/* wrapped round the camera: always a full box of air in front of it */ vec3 p = uCam + (fract(position + drift / B - uCam / B) - 0.5) * B;'
+            : '/* over the whole bowl, from the pitch to well over the stands */ vec3 p = vec3((fract(position.xy + drift.xy / B.xy) - 0.5) * B.xy, fract(position.z + drift.z / B.z) * B.z);'}
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          float d = max(-mv.z, 0.05);
+          float px = (${size[0].toFixed(2)} + seed * ${(size[1] - size[0]).toFixed(2)}) * projectionMatrix[1][1] * uH / d;
+          gl_PointSize = clamp(px, 1.0, 26.0);
+          // (a flake smaller than a pixel is drawn as one, fainter; very near the lens they fade out)
+          vA = min(1.0, px * px) * smoothstep(0.25, 1.2, d) ${near ? '* (1.0 - smoothstep(9.0, 15.0, d))' : '* smoothstep(11.0, 16.0, d) * smoothstep(0.0, 200.0, p.z)'};
+          vS = seed;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uDayS; uniform float uTime;
+        varying float vA; varying float vS;
+        void main(){
+          float d = length(gl_PointCoord - 0.5) * 2.0;
+          if (d > 1.0) discard;
+          float a = (1.0 - smoothstep(0.35, 1.0, d)) * vA * 0.85;
+          // white by day; cool and glinting in the floodlights at night
+          vec3 c = mix(vec3(0.75, 0.8, 0.92), vec3(0.98, 0.99, 1.0), uDayS);
+          c *= 1.0 + (1.0 - uDayS) * 0.6 * step(0.9, fract(vS * 13.0 + uTime * 0.7));
+          gl_FragColor = vec4(c, a);
+        }`,
+    });
+    const pts = new THREE.Points(g, m);
+    pts.frustumCulled = false;
+    pts.renderOrder = 6;
+    return pts;
+  };
+  const near = layer(lean ? 4500 : 15000, [3200, 3200, 2200], [0.03, 0.06], true);
+  const far = layer(lean ? 10000 : 34000, [15000, 18000, 4800], [0.07, 0.11], false);
+  grp.add(far, near);
+  const vs = new THREE.Vector2();
+  near.onBeforeRender = (rd, _s, cam) => {
+    // (the camera in the sim's frame: cm, z up)
+    uCam.value.set(cam.position.x * 100, -cam.position.z * 100, cam.position.y * 100);
+    uH.value = rd.getDrawingBufferSize(vs).y * 0.5;
+  };
+  return grp;
 }
 
 export function buildArena(): ArenaView {
@@ -1910,7 +2011,7 @@ export function buildArena(): ArenaView {
   root.add(scr.group);
   const shellT = sh.userData.uT as { value: number };
   const lean = chromebook();
-  const snow = snowfall(uT);
+  const snow = snowfall(uT, lean);
   snow.visible = false;
   root.add(snow);
   let curMap: MapLook = MAPS.apex;
@@ -1925,7 +2026,8 @@ export function buildArena(): ArenaView {
     },
     setLook(t, map) {
       curMap = map;
-      turf.setOn(map.theme.pattern < 3.5 && !lean);
+      // (under the snow at Frostpeak: the blades are buried)
+      turf.setOn(map.theme.pattern < 3.5 && !lean && map.theme.frost < 0.5);
       curTime = t;
       uDay.value = t.day;
       const th = map.theme;
@@ -1940,6 +2042,14 @@ export function buildArena(): ArenaView {
       TH.uFrost.value = th.frost;
       TH.uTrim.value.setRGB(...th.trim);
       TH.uCaus.value = map.surround === 'ocean' ? (t.day > 0.25 ? 0.5 + 0.5 * t.day : 0.12) : 0;
+      {
+        // (the key light's direction in three's frame → the sim's: x, −z, y)
+        const [kx, ky, kz] = t.keyDir;
+        const h = Math.hypot(kx, kz) || 1;
+        const k = map.surround === 'ocean' ? 0 : t.id === 'morning' ? 0.9 : t.id === 'sunset' ? 0.55 : t.id === 'day' ? 0.85 : 0;
+        TH.uSunSh.value.set(kx / h, -kz / h, Math.max(0.01, ky) / h, k);
+        TH.uRim.value.set(...((map.tiers === 2 ? [6600, 4300] : [3600, 2000]) as [number, number]));
+      }
       houseM.color.setRGB(...th.trim).multiplyScalar(0.05 + 0.07 * t.day);
       for (const [n, g] of standsBy) g.visible = n === map.tiers;
       let st = standsBy.get(map.tiers);
@@ -1968,7 +2078,7 @@ export function buildArena(): ArenaView {
       }
       li.userData.theme(t);
       rf.visible = map.roof;
-      snow.visible = map.theme.frost > 0.5 && !lean;
+      snow.visible = map.theme.frost > 0.5;
       for (const [id, sv] of surroundBy) if (sv) sv.group.visible = id === map.id;
       if (!surroundBy.has(map.id)) {
         // (Chromebook mode: the scenery round the stadium stays out; the sky and the haze are enough)
