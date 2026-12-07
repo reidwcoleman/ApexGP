@@ -14,14 +14,32 @@ import { rayCapsule, rayCar } from './rays';
  * it hits turns into a little aeroplane or a firework rocket, takes off, and goes off in the sky.
  */
 
-export type WeaponId = 'fists' | 'pistol' | 'smg' | 'shotgun' | 'rifle' | 'sniper' | 'minigun' | 'rpg' | 'grenade' | 'skyward';
-type Model = 'pistol' | 'smg' | 'carbine' | 'shotgun' | 'rifle' | 'minigun' | 'rpg' | 'grenade' | 'skyward';
+export type WeaponId =
+  | 'fists' | 'bat' | 'knife' | 'katana' | 'chainsaw'
+  | 'pistol' | 'revolver' | 'deagle' | 'mpistol' | 'flaregun'
+  | 'smg' | 'micro' | 'tommy' | 'pdw'
+  | 'shotgun' | 'sawnoff' | 'autoshot' | 'dbarrel'
+  | 'rifle' | 'ak' | 'bullpup' | 'battle' | 'lmg'
+  | 'sniper' | 'heavysniper' | 'railgun'
+  | 'minigun' | 'flamer' | 'laser'
+  | 'rpg' | 'gl' | 'homing' | 'firework'
+  | 'grenade' | 'sticky' | 'molotov'
+  | 'skyward' | 'yeet' | 'hole';
+type Model =
+  | 'pistol' | 'smg' | 'carbine' | 'shotgun' | 'rifle' | 'minigun' | 'rpg' | 'grenade' | 'skyward'
+  | 'bat' | 'knife' | 'katana' | 'chainsaw' | 'revolver' | 'flaregun' | 'tommy' | 'lmg' | 'flamer' | 'laser' | 'railgun'
+  | 'gl' | 'homing' | 'firework' | 'sticky' | 'molotov' | 'yeet' | 'hole' | 'sawnoff';
 type Sound = Parameters<Audio['gun']>[0];
+type Fire = 'melee' | 'hit' | 'rocket' | 'throw' | 'ray' | 'beam' | 'flame' | 'gl' | 'homing' | 'firework' | 'sticky' | 'molotov' | 'yeet' | 'hole' | 'flare';
 
 interface Spec {
   name: string;
-  key: string;
+  /** which number key (slot 0 = key 1 ... slot 9 = key 0) */
+  slot: number;
   model: Model | null;
+  /** a scanned/modelled gun at another size and finish */
+  scale?: number;
+  tint?: number;
   /** seconds between shots, held down for more */
   cycle: number;
   auto: boolean;
@@ -39,9 +57,9 @@ interface Spec {
   kick: number;
   shake: number;
   sound: Sound;
-  fire: 'melee' | 'hit' | 'rocket' | 'throw' | 'ray';
-  /** held at the shoulder (two hands); pistols are held out in front */
-  hold: 'pistol' | 'long' | 'hip' | 'shoulder' | 'hand';
+  fire: Fire;
+  /** held at the shoulder (two hands); pistols are held out in front; melee in the hands, swung */
+  hold: 'pistol' | 'long' | 'hip' | 'shoulder' | 'hand' | 'melee';
   zoom?: number;
   /** walking speed while it is out */
   slow?: number;
@@ -51,30 +69,88 @@ interface Spec {
   crew: number;
   /** can be fired out of a car window */
   driveBy?: boolean;
+  /** goes through this many people (and cars) */
+  pierce?: number;
+  /** a blast this big where it lands (launchers) */
+  blastR?: number;
+  /** one-handed melee (the knife) */
+  oneHand?: boolean;
 }
 
+const W = (o: Partial<Spec> & Pick<Spec, 'name' | 'slot' | 'model' | 'fire' | 'hold' | 'sound'>): Spec => ({
+  cycle: 0.2, auto: false, dmg: 0, pellets: 0, spread: 0, mag: 0, reload: 0, start: 0, max: 0, range: 100, kick: 0, shake: 0, car: 0, crew: 0, ...o,
+});
+
 export const WEAPONS: Record<WeaponId, Spec> = {
-  fists: { name: 'Fists', key: '1', model: null, cycle: 0.45, auto: false, dmg: 0, pellets: 0, spread: 0, mag: 0, reload: 0, start: 0, max: 0, range: 1.6, kick: 0, shake: 0, sound: 'click', fire: 'melee', hold: 'hand', car: 0, crew: 0 },
-  pistol: { name: 'Pistol', key: '2', model: 'pistol', cycle: 0.2, auto: false, dmg: 55, pellets: 1, spread: 0.01, mag: 15, reload: 1.1, start: 120, max: 300, range: 120, kick: 0.025, shake: 0.1, sound: 'pistol', fire: 'hit', hold: 'pistol', car: 1.2, crew: 0.3, driveBy: true },
-  smg: { name: 'Viper SMG', key: '3', model: 'smg', cycle: 0.068, auto: true, dmg: 26, pellets: 1, spread: 0.028, mag: 32, reload: 1.6, start: 320, max: 640, range: 90, kick: 0.012, shake: 0.05, sound: 'smg', fire: 'hit', hold: 'long', car: 1.0, crew: 0.15, driveBy: true },
-  shotgun: { name: 'Pump Shotgun', key: '4', model: 'shotgun', cycle: 0.85, auto: false, dmg: 24, pellets: 9, spread: 0.075, mag: 7, reload: 2.6, start: 56, max: 120, range: 45, kick: 0.09, shake: 0.32, sound: 'shotgun', fire: 'hit', hold: 'long', car: 1.6, crew: 0.12 },
-  rifle: { name: 'Carbine Rifle', key: '5', model: 'carbine', cycle: 0.092, auto: true, dmg: 38, pellets: 1, spread: 0.014, mag: 30, reload: 1.9, start: 300, max: 600, range: 180, kick: 0.016, shake: 0.08, sound: 'rifle', fire: 'hit', hold: 'long', car: 1.4, crew: 0.25 },
-  sniper: { name: 'Marksman Rifle', key: '6', model: 'rifle', cycle: 1.1, auto: false, dmg: 260, pellets: 1, spread: 0.0015, mag: 5, reload: 2.6, start: 40, max: 80, range: 420, kick: 0.07, shake: 0.25, sound: 'sniper', fire: 'hit', hold: 'long', zoom: 12, car: 3, crew: 1 },
-  minigun: { name: 'Buzzsaw Minigun', key: '7', model: 'minigun', cycle: 0.04, auto: true, dmg: 30, pellets: 1, spread: 0.04, mag: 500, reload: 3.5, start: 1500, max: 3000, range: 140, kick: 0.004, shake: 0.07, sound: 'minigun', fire: 'hit', hold: 'hip', slow: 0.6, car: 1.4, crew: 0.12 },
-  rpg: { name: 'RPG', key: '8', model: 'rpg', cycle: 0.6, auto: false, dmg: 0, pellets: 0, spread: 0.004, mag: 1, reload: 2.0, start: 20, max: 40, range: 300, kick: 0.06, shake: 0.4, sound: 'launch', fire: 'rocket', hold: 'shoulder', slow: 0.8, car: 0, crew: 0, driveBy: true },
-  grenade: { name: 'Grenades', key: '9', model: 'grenade', cycle: 0.9, auto: false, dmg: 0, pellets: 0, spread: 0, mag: 1, reload: 0.5, start: 14, max: 25, range: 60, kick: 0, shake: 0, sound: 'throw', fire: 'throw', hold: 'hand', car: 0, crew: 0 },
-  skyward: { name: 'Skyward Ray', key: '0', model: 'skyward', cycle: 0.45, auto: false, dmg: 0, pellets: 0, spread: 0.004, mag: 12, reload: 1.4, start: 96, max: 200, range: 160, kick: 0.03, shake: 0.08, sound: 'zap', fire: 'ray', hold: 'pistol', car: 0, crew: 0, driveBy: true },
+  // 1: hands and blades
+  fists: W({ name: 'Fists', slot: 0, model: null, cycle: 0.45, range: 1.6, sound: 'swing', fire: 'melee', hold: 'hand', dmg: 18 }),
+  bat: W({ name: 'Bat', slot: 0, model: 'bat', cycle: 0.6, range: 2.1, sound: 'swing', fire: 'melee', hold: 'melee', dmg: 55, car: 1.2 }),
+  knife: W({ name: 'Knife', slot: 0, model: 'knife', cycle: 0.32, range: 1.7, sound: 'swing', fire: 'melee', hold: 'melee', dmg: 70, oneHand: true }),
+  katana: W({ name: 'Katana', slot: 0, model: 'katana', cycle: 0.55, range: 2.5, sound: 'swing', fire: 'melee', hold: 'melee', dmg: 140, car: 0.6 }),
+  chainsaw: W({ name: 'Chainsaw', slot: 0, model: 'chainsaw', cycle: 0.09, auto: true, range: 2.0, sound: 'saw', fire: 'melee', hold: 'melee', dmg: 34, car: 0.8, slow: 0.85 }),
+  // 2: handguns
+  pistol: W({ name: 'Pistol', slot: 1, model: 'pistol', cycle: 0.2, dmg: 55, pellets: 1, spread: 0.01, mag: 15, reload: 1.1, start: 120, max: 300, range: 120, kick: 0.025, shake: 0.1, sound: 'pistol', fire: 'hit', hold: 'pistol', car: 1.2, crew: 0.3, driveBy: true }),
+  revolver: W({ name: 'Bull .44', slot: 1, model: 'revolver', cycle: 0.55, dmg: 120, pellets: 1, spread: 0.006, mag: 6, reload: 2.0, start: 60, max: 150, range: 140, kick: 0.08, shake: 0.25, sound: 'revolver', fire: 'hit', hold: 'pistol', car: 1.6, crew: 0.6, driveBy: true }),
+  deagle: W({ name: 'Hand Cannon', slot: 1, model: 'pistol', scale: 1.22, tint: 0xc9ccd2, cycle: 0.42, dmg: 150, pellets: 1, spread: 0.008, mag: 7, reload: 1.5, start: 56, max: 140, range: 150, kick: 0.1, shake: 0.3, sound: 'revolver', fire: 'hit', hold: 'pistol', car: 2, crew: 0.7, driveBy: true, pierce: 1 }),
+  mpistol: W({ name: 'Machine Pistol', slot: 1, model: 'pistol', scale: 1.08, tint: 0x55585e, cycle: 0.055, auto: true, dmg: 22, pellets: 1, spread: 0.035, mag: 20, reload: 1.2, start: 260, max: 520, range: 70, kick: 0.014, shake: 0.05, sound: 'smg', fire: 'hit', hold: 'pistol', car: 0.9, crew: 0.12, driveBy: true }),
+  flaregun: W({ name: 'Flare Gun', slot: 1, model: 'flaregun', cycle: 0.8, mag: 1, reload: 1.2, start: 24, max: 60, range: 160, kick: 0.05, shake: 0.12, sound: 'thump', fire: 'flare', hold: 'pistol', driveBy: true }),
+  // 3: SMGs
+  smg: W({ name: 'Viper SMG', slot: 2, model: 'smg', cycle: 0.068, auto: true, dmg: 26, pellets: 1, spread: 0.028, mag: 32, reload: 1.6, start: 320, max: 640, range: 90, kick: 0.012, shake: 0.05, sound: 'smg', fire: 'hit', hold: 'long', car: 1.0, crew: 0.15, driveBy: true }),
+  micro: W({ name: 'Micro SMG', slot: 2, model: 'carbine', scale: 0.5, tint: 0x3a3c40, cycle: 0.05, auto: true, dmg: 20, pellets: 1, spread: 0.04, mag: 30, reload: 1.3, start: 360, max: 720, range: 70, kick: 0.012, shake: 0.05, sound: 'smg', fire: 'hit', hold: 'pistol', car: 0.9, crew: 0.12, driveBy: true }),
+  tommy: W({ name: 'Drum Gun', slot: 2, model: 'tommy', cycle: 0.075, auto: true, dmg: 34, pellets: 1, spread: 0.03, mag: 50, reload: 2.6, start: 300, max: 600, range: 95, kick: 0.015, shake: 0.07, sound: 'tommy', fire: 'hit', hold: 'long', car: 1.1, crew: 0.2, driveBy: true }),
+  pdw: W({ name: 'Combat PDW', slot: 2, model: 'carbine', scale: 0.8, tint: 0xa38f6a, cycle: 0.06, auto: true, dmg: 29, pellets: 1, spread: 0.022, mag: 40, reload: 1.7, start: 320, max: 640, range: 110, kick: 0.011, shake: 0.05, sound: 'smg', fire: 'hit', hold: 'long', car: 1.1, crew: 0.18, driveBy: true }),
+  // 4: shotguns
+  shotgun: W({ name: 'Pump Shotgun', slot: 3, model: 'shotgun', cycle: 0.85, dmg: 24, pellets: 9, spread: 0.075, mag: 7, reload: 2.6, start: 56, max: 120, range: 45, kick: 0.09, shake: 0.32, sound: 'shotgun', fire: 'hit', hold: 'long', car: 1.6, crew: 0.12 }),
+  sawnoff: W({ name: 'Sawn-Off', slot: 3, model: 'sawnoff', cycle: 0.32, dmg: 26, pellets: 12, spread: 0.13, mag: 2, reload: 1.6, start: 60, max: 120, range: 25, kick: 0.12, shake: 0.38, sound: 'shotgun', fire: 'hit', hold: 'pistol', car: 1.6, crew: 0.2, driveBy: true }),
+  autoshot: W({ name: 'Auto Shotgun', slot: 3, model: 'shotgun', scale: 0.95, tint: 0x2a2b2e, cycle: 0.22, auto: true, dmg: 20, pellets: 8, spread: 0.085, mag: 20, reload: 2.8, start: 100, max: 200, range: 40, kick: 0.06, shake: 0.25, sound: 'shotgun', fire: 'hit', hold: 'long', car: 1.5, crew: 0.12 }),
+  dbarrel: W({ name: 'Double Barrel', slot: 3, model: 'shotgun', scale: 1.05, tint: 0x8a5a34, cycle: 0.25, dmg: 30, pellets: 14, spread: 0.06, mag: 2, reload: 1.9, start: 60, max: 120, range: 50, kick: 0.15, shake: 0.45, sound: 'shotgun', fire: 'hit', hold: 'long', car: 1.8, crew: 0.2 }),
+  // 5: rifles
+  rifle: W({ name: 'Carbine Rifle', slot: 4, model: 'carbine', cycle: 0.092, auto: true, dmg: 38, pellets: 1, spread: 0.014, mag: 30, reload: 1.9, start: 300, max: 600, range: 180, kick: 0.016, shake: 0.08, sound: 'rifle', fire: 'hit', hold: 'long', car: 1.4, crew: 0.25 }),
+  ak: W({ name: 'Kalash', slot: 4, model: 'carbine', scale: 1.04, tint: 0x6b4a2c, cycle: 0.1, auto: true, dmg: 44, pellets: 1, spread: 0.02, mag: 30, reload: 2.1, start: 300, max: 600, range: 170, kick: 0.022, shake: 0.09, sound: 'rifle', fire: 'hit', hold: 'long', car: 1.5, crew: 0.28 }),
+  bullpup: W({ name: 'Bullpup Rifle', slot: 4, model: 'carbine', scale: 0.88, tint: 0x5a6340, cycle: 0.08, auto: true, dmg: 36, pellets: 1, spread: 0.012, mag: 30, reload: 1.8, start: 300, max: 600, range: 180, kick: 0.013, shake: 0.07, sound: 'rifle', fire: 'hit', hold: 'long', car: 1.4, crew: 0.25 }),
+  battle: W({ name: 'Battle Rifle', slot: 4, model: 'rifle', scale: 0.86, tint: 0x3d4148, cycle: 0.2, dmg: 80, pellets: 1, spread: 0.006, mag: 20, reload: 2.2, start: 160, max: 320, range: 260, kick: 0.04, shake: 0.14, sound: 'rifle', fire: 'hit', hold: 'long', zoom: 30, car: 2, crew: 0.5, pierce: 1 }),
+  lmg: W({ name: 'Hammer LMG', slot: 4, model: 'lmg', cycle: 0.075, auto: true, dmg: 42, pellets: 1, spread: 0.03, mag: 100, reload: 4, start: 500, max: 1000, range: 170, kick: 0.012, shake: 0.09, sound: 'rifle', fire: 'hit', hold: 'hip', slow: 0.75, car: 1.6, crew: 0.25 }),
+  // 6: long guns
+  sniper: W({ name: 'Marksman Rifle', slot: 5, model: 'rifle', cycle: 1.1, dmg: 260, pellets: 1, spread: 0.0015, mag: 5, reload: 2.6, start: 40, max: 80, range: 420, kick: 0.07, shake: 0.25, sound: 'sniper', fire: 'hit', hold: 'long', zoom: 12, car: 3, crew: 1, pierce: 1 }),
+  heavysniper: W({ name: 'Anvil .50', slot: 5, model: 'rifle', scale: 1.22, tint: 0x2b2d31, cycle: 1.4, dmg: 600, pellets: 1, spread: 0.001, mag: 6, reload: 3.0, start: 36, max: 72, range: 600, kick: 0.12, shake: 0.5, sound: 'heavy', fire: 'hit', hold: 'long', zoom: 8, slow: 0.8, car: 4, crew: 1, pierce: 4 }),
+  railgun: W({ name: 'Rail Gun', slot: 5, model: 'railgun', cycle: 1.6, dmg: 999, pellets: 1, spread: 0.0005, mag: 4, reload: 2.8, start: 28, max: 60, range: 700, kick: 0.1, shake: 0.6, sound: 'rail', fire: 'beam', hold: 'long', zoom: 14, slow: 0.8, car: 20, crew: 1, pierce: 99 }),
+  // 7: heavy
+  minigun: W({ name: 'Buzzsaw Minigun', slot: 6, model: 'minigun', cycle: 0.04, auto: true, dmg: 30, pellets: 1, spread: 0.04, mag: 500, reload: 3.5, start: 1500, max: 3000, range: 140, kick: 0.004, shake: 0.07, sound: 'minigun', fire: 'hit', hold: 'hip', slow: 0.6, car: 1.4, crew: 0.12 }),
+  flamer: W({ name: 'Flamethrower', slot: 6, model: 'flamer', cycle: 0.05, auto: true, dmg: 9, mag: 200, reload: 2.5, start: 800, max: 1600, range: 11, shake: 0.03, sound: 'flame', fire: 'flame', hold: 'hip', slow: 0.75, car: 2.5 }),
+  laser: W({ name: 'Photon Laser', slot: 6, model: 'laser', cycle: 0.11, auto: true, dmg: 70, pellets: 1, spread: 0.004, mag: 40, reload: 2.0, start: 280, max: 560, range: 260, kick: 0.006, shake: 0.04, sound: 'laser', fire: 'beam', hold: 'long', car: 2.2, crew: 0.4, driveBy: true, pierce: 2 }),
+  // 8: launchers
+  rpg: W({ name: 'RPG', slot: 7, model: 'rpg', cycle: 0.6, spread: 0.004, mag: 1, reload: 2.0, start: 20, max: 40, range: 300, kick: 0.06, shake: 0.4, sound: 'launch', fire: 'rocket', hold: 'shoulder', slow: 0.8, driveBy: true, blastR: 8.5 }),
+  gl: W({ name: 'Grenade Launcher', slot: 7, model: 'gl', cycle: 0.5, spread: 0.01, mag: 6, reload: 3.0, start: 36, max: 72, range: 200, kick: 0.05, shake: 0.2, sound: 'thump', fire: 'gl', hold: 'long', driveBy: true, blastR: 6.5 }),
+  homing: W({ name: 'Homing Launcher', slot: 7, model: 'homing', cycle: 1.0, spread: 0.004, mag: 1, reload: 2.2, start: 16, max: 32, range: 400, kick: 0.06, shake: 0.4, sound: 'launch', fire: 'homing', hold: 'shoulder', slow: 0.8, driveBy: true, blastR: 8.5 }),
+  firework: W({ name: 'Firework Launcher', slot: 7, model: 'firework', cycle: 0.7, spread: 0.02, mag: 1, reload: 1.2, start: 30, max: 60, range: 250, kick: 0.04, shake: 0.2, sound: 'whoosh', fire: 'firework', hold: 'shoulder', driveBy: true, blastR: 5 }),
+  // 9: thrown
+  grenade: W({ name: 'Grenades', slot: 8, model: 'grenade', cycle: 0.9, mag: 1, reload: 0.5, start: 14, max: 25, range: 60, sound: 'throw', fire: 'throw', hold: 'hand', blastR: 7.5 }),
+  sticky: W({ name: 'Sticky Bombs', slot: 8, model: 'sticky', cycle: 0.7, mag: 1, reload: 0.5, start: 12, max: 25, range: 60, sound: 'throw', fire: 'sticky', hold: 'hand', blastR: 8 }),
+  molotov: W({ name: 'Molotovs', slot: 8, model: 'molotov', cycle: 0.8, mag: 1, reload: 0.5, start: 12, max: 25, range: 60, sound: 'throw', fire: 'molotov', hold: 'hand' }),
+  // 0: the strange ones
+  skyward: W({ name: 'Skyward Ray', slot: 9, model: 'skyward', cycle: 0.45, spread: 0.004, mag: 12, reload: 1.4, start: 96, max: 200, range: 160, kick: 0.03, shake: 0.08, sound: 'zap', fire: 'ray', hold: 'pistol', driveBy: true }),
+  yeet: W({ name: 'Yeet Cannon', slot: 9, model: 'yeet', cycle: 0.5, spread: 0.006, mag: 10, reload: 1.6, start: 80, max: 160, range: 160, kick: 0.05, shake: 0.15, sound: 'thump', fire: 'yeet', hold: 'long', driveBy: true }),
+  hole: W({ name: 'Singularity', slot: 9, model: 'hole', cycle: 2.5, spread: 0.002, mag: 1, reload: 2.5, start: 8, max: 16, range: 120, kick: 0.05, shake: 0.2, sound: 'zap', fire: 'hole', hold: 'shoulder', slow: 0.85 }),
 };
-export const WEAPON_ORDER: WeaponId[] = ['fists', 'pistol', 'smg', 'shotgun', 'rifle', 'sniper', 'minigun', 'rpg', 'grenade', 'skyward'];
+export const WEAPON_ORDER = Object.keys(WEAPONS) as WeaponId[];
+/** the number keys: each holds a few weapons, pressing it again goes to the next */
+export const SLOTS: WeaponId[][] = Array.from({ length: 10 }, (_, k) => WEAPON_ORDER.filter((id) => WEAPONS[id].slot === k));
+const SLOT_NAMES = ['Melee', 'Handguns', 'SMGs', 'Shotguns', 'Rifles', 'Snipers', 'Heavy', 'Launchers', 'Thrown', 'Special'];
 
 /** the model's own frame: +z out of the muzzle, +y up, origin at the grip. Muzzle and support hand there */
 const MUZZLE: Record<Model, [number, number, number]> = {
   pistol: [0, 0.058, 0.19], smg: [0, 0.031, 0.5], carbine: [0, 0.043, 0.695], shotgun: [0, 0.036, 0.68], rifle: [0, 0.075, 0.93],
   minigun: [0, 0.02, 0.78], rpg: [0, 0.11, 0.66], grenade: [0, 0, 0], skyward: [0, 0.06, 0.34],
+  bat: [0, 0, 0.8], knife: [0, 0, 0.28], katana: [0, 0, 0.95], chainsaw: [0, 0.02, 0.85], revolver: [0, 0.06, 0.3], flaregun: [0, 0.05, 0.24],
+  tommy: [0, 0.04, 0.72], lmg: [0, 0.05, 0.95], flamer: [0, 0.02, 0.8], laser: [0, 0.05, 0.75], railgun: [0, 0.06, 1.15],
+  gl: [0, 0.07, 0.62], homing: [0, 0.11, 0.7], firework: [0, 0.12, 0.6], sticky: [0, 0, 0], molotov: [0, 0, 0], yeet: [0, 0.08, 0.8], hole: [0, 0.1, 0.62], sawnoff: [0, 0.04, 0.42],
 };
 const SUPPORT: Record<Model, [number, number, number]> = {
   pistol: [0, -0.02, 0], smg: [0, 0.008, 0.21], carbine: [0, 0.012, 0.29], shotgun: [0, 0.012, 0.34], rifle: [0, 0.02, 0.3],
   minigun: [0, 0.17, 0.2], rpg: [0, 0.03, 0.3], grenade: [0, 0, 0], skyward: [0, -0.02, 0],
+  bat: [0, 0, 0.13], knife: [0, 0, 0], katana: [0, 0, 0.16], chainsaw: [0, 0.14, 0.1], revolver: [0, -0.02, 0], flaregun: [0, -0.02, 0],
+  tommy: [0, -0.02, 0.32], lmg: [0, 0.01, 0.38], flamer: [0, 0.0, 0.34], laser: [0, 0.0, 0.3], railgun: [0, 0.0, 0.4],
+  gl: [0, 0.0, 0.3], homing: [0, 0.03, 0.3], firework: [0, 0.03, 0.28], sticky: [0, 0, 0], molotov: [0, 0, 0], yeet: [0, 0.0, 0.34], hole: [0, 0.02, 0.28], sawnoff: [0, -0.02, 0.18],
 };
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -84,6 +160,22 @@ interface Nade { mesh: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; t
 interface Bolt { mesh: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; t: number; hue: number }
 interface Flyer { mesh: THREE.Group; prop: THREE.Object3D | null; kind: 'plane' | 'rocket'; pos: THREE.Vector3; vel: THREE.Vector3; yaw: number; t: number; life: number; col: THREE.Color; seed: number }
 interface Launch { v: Vehicle; t: number }
+/** everything else that flies out of a launcher or a hand */
+interface Proj {
+  kind: 'gl' | 'homing' | 'firework' | 'sticky' | 'molotov' | 'yeet' | 'hole' | 'flare';
+  mesh: THREE.Object3D;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  t: number;
+  target?: Vehicle | null;
+  stuck?: { car?: Vehicle; h?: Human; local: THREE.Vector3 } | null;
+  col?: THREE.Color;
+  life?: number;
+}
+/** a black hole, while it lasts */
+interface Hole { mesh: THREE.Group; pos: THREE.Vector3; t: number; eaten: number }
+/** a patch of burning ground (a molotov, a flare, the flamethrower) */
+interface FireZone { x: number; y: number; z: number; r: number; t: number }
 interface Box { mesh: THREE.Mesh; x: number; z: number; t: number }
 
 /** what the arsenal needs of the game beyond its public face */
@@ -121,6 +213,17 @@ export class Arsenal {
   private launches: Launch[] = [];
   private chain: Launch[] = [];
   private boxes: Box[] = [];
+  private projs: Proj[] = [];
+  private holes: Hole[] = [];
+  private fires: FireZone[] = [];
+  /** people on fire: seconds burning */
+  private burning = new Map<Human, { t: number; life: number }>();
+  /** the last weapon used in each slot (the number key goes back to it) */
+  private slotPick: WeaponId[] = SLOTS.map((l) => l[0]);
+  /** a melee swing: 1 at the start, down to 0 */
+  private swingK = 0;
+  private flameGroundT = 0;
+  private sawT = 0;
   private el: HTMLDivElement;
   private scope: HTMLDivElement;
   private readonly aimDir = new THREE.Vector3(0, 0, 1);
@@ -139,6 +242,8 @@ export class Arsenal {
 #arsenal .w b { display: block; font: 800 12px/1 'Barlow Condensed', sans-serif; color: rgba(255,255,255,.45); margin-bottom: 4px; }
 #arsenal .w span { font: 700 14px/1.05 'Barlow Condensed', sans-serif; letter-spacing: .02em; text-transform: uppercase; }
 #arsenal .w i { display: block; font: 600 11px/1 'Barlow', sans-serif; font-style: normal; margin-top: 3px; color: rgba(255,255,255,.5); }
+#arsenal .w u { display: block; text-decoration: none; font: 400 9px/1 sans-serif; letter-spacing: 2px; margin-top: 4px; opacity: .7; }
+#arsenal .w b { white-space: nowrap; }
 #arsenal .w.on { background: rgba(255,209,102,.92); color: #1b1408; border-color: #ffd166; }
 #arsenal .w.on b, #arsenal .w.on i { color: rgba(27,20,8,.7); }
 #arsenal .w.out { opacity: .35; }
@@ -181,6 +286,7 @@ export class Arsenal {
   select(id: WeaponId) {
     if (id === this.weapon) return;
     this.weapon = id;
+    this.slotPick[WEAPONS[id].slot] = id;
     this.reloadT = 0;
     this.fireT = Math.max(this.fireT, 0.25);
     this.spin = 0;
@@ -190,19 +296,22 @@ export class Arsenal {
   }
 
   private drawStrip() {
-    this.el.innerHTML = WEAPON_ORDER.map((id) => {
+    const cur = WEAPONS[this.weapon].slot;
+    this.el.innerHTML = SLOTS.map((ids, k) => {
+      const id = k === cur ? this.weapon : this.slotPick[k];
       const s = WEAPONS[id];
-      const n = id === 'fists' ? '' : `${this.clip[id] + this.ammo[id]}`;
-      const out = id !== 'fists' && this.clip[id] + this.ammo[id] <= 0;
-      return `<div class="w${id === this.weapon ? ' on' : ''}${out ? ' out' : ''}"><b>${s.key}</b><span>${s.name}</span>${n ? `<i>${n}</i>` : ''}</div>`;
+      const n = s.mag === 0 ? '' : `${this.clip[id] + this.ammo[id]}`;
+      const out = s.mag > 0 && this.clip[id] + this.ammo[id] <= 0;
+      const dots = ids.length > 1 ? `<u>${ids.map((x) => (x === id ? '●' : '○')).join('')}</u>` : '';
+      return `<div class="w${k === cur ? ' on' : ''}${out ? ' out' : ''}"><b>${(k + 1) % 10} · ${SLOT_NAMES[k]}</b><span>${s.name}</span>${n ? `<i>${n}</i>` : ''}${dots}</div>`;
     }).join('');
   }
 
   /** the HUD's weapon line */
   get label() {
     const s = this.spec;
-    if (this.weapon === 'fists') return 'Fists';
-    if (this.weapon === 'grenade') return `Grenades  ${this.clip.grenade + this.ammo.grenade}`;
+    if (s.mag === 0) return s.name;
+    if (s.fire === 'throw' || s.fire === 'sticky' || s.fire === 'molotov') return `${s.name}  ${this.clip[this.weapon] + this.ammo[this.weapon]}`;
     return `${s.name}  ${this.clip[this.weapon]} / ${this.ammo[this.weapon]}${this.reloadT > 0 ? '  · reloading' : ''}`;
   }
 
@@ -235,18 +344,62 @@ export class Arsenal {
   private warm() {
     const g = this.g;
     const grp = new THREE.Group();
-    for (const m of ['pistol', 'smg', 'carbine', 'shotgun', 'rifle', 'minigun', 'rpg', 'grenade', 'skyward'] as Model[]) {
-      const o = this.model(m);
+    for (const id of WEAPON_ORDER) {
+      const o = this.modelFor(id);
       if (o) grp.add(o.clone());
     }
     grp.add(rocketMesh(), nadeMesh(), boltMesh(), planeMesh(new THREE.Color(0xff5d8f)).group, skyrocketMesh(new THREE.Color(0x7cc6ff)).group, new THREE.Mesh(BOX_GEO, BOX_MAT));
-    grp.add(...g.fishing.warmables());
+    grp.add(...g.fishing.warmables(), ...g.gore.warmables());
     grp.position.set(g.d.camera.position.x, -400, g.d.camera.position.z); // (out of sight under the ground while it compiles)
     g.d.scene.add(grp);
     void g.d.pipe.renderer
       .compileAsync(grp, g.d.camera, g.d.scene)
       .catch(() => undefined)
       .finally(() => grp.removeFromParent());
+  }
+
+  private variants = new Map<WeaponId, THREE.Group>();
+  /** the gun a weapon is held as: its model, at its size and finish */
+  private modelFor(id: WeaponId): THREE.Group | null {
+    const s = WEAPONS[id];
+    if (!s.model) return null;
+    const base = this.model(s.model);
+    if (!base || (!s.scale && s.tint === undefined)) return base;
+    let v = this.variants.get(id);
+    if (v) return v;
+    const inner = base.clone(true);
+    if (s.tint !== undefined) {
+      const tint = new THREE.Color(s.tint);
+      const seen = new Map<THREE.Material, THREE.Material>();
+      inner.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        const swap = (mat: THREE.Material) => {
+          let c = seen.get(mat);
+          if (!c) {
+            c = mat.clone();
+            const sm = c as THREE.MeshStandardMaterial;
+            if (sm.color) sm.color.lerp(tint, 0.55);
+            seen.set(mat, c);
+          }
+          return c;
+        };
+        m.material = Array.isArray(m.material) ? m.material.map(swap) : swap(m.material);
+      });
+    }
+    v = new THREE.Group();
+    inner.scale.setScalar(s.scale ?? 1);
+    v.add(inner);
+    v.traverse((o) => (o.frustumCulled = false));
+    this.variants.set(id, v);
+    return v;
+  }
+
+  private muzzleLocal(id: WeaponId) {
+    const s = WEAPONS[id];
+    const k = s.scale ?? 1;
+    const m = MUZZLE[s.model!];
+    return [m[0] * k, m[1] * k, m[2] * k] as [number, number, number];
   }
 
   private model(m: Model): THREE.Group | null {
@@ -295,14 +448,14 @@ export class Arsenal {
     const G = this.g as unknown as G;
     const s = this.spec;
     if (alive) {
-      for (const id of WEAPON_ORDER) if (i.hit('Digit' + WEAPONS[id].key)) this.select(id);
+      this.slotKeys();
       if (i.wheel) {
         const k = WEAPON_ORDER.indexOf(this.weapon);
         this.select(WEAPON_ORDER[(k + (i.wheel > 0 ? 1 : -1) + WEAPON_ORDER.length) % WEAPON_ORDER.length]);
       }
       if (i.hit('KeyR') && s.mag > 0 && this.clip[this.weapon] < s.mag && this.ammo[this.weapon] > 0 && this.reloadT <= 0) this.startReload();
     }
-    G.aiming = alive && i.mouse(2) && this.weapon !== 'fists';
+    G.aiming = alive && i.mouse(2) && s.fire !== 'melee';
     this.tickReload(dt);
     this.fireT -= dt;
     this.sinceShot += dt;
@@ -313,6 +466,20 @@ export class Arsenal {
     }
     if (trigger && (s.auto || !this.triggerHeld)) this.pull();
     this.triggerHeld = trigger;
+  }
+
+  /** the number keys: a slot, and the next weapon in it when pressed again */
+  private slotKeys() {
+    const i = this.g.input;
+    for (let k = 0; k < 10; k++) {
+      if (!i.hit('Digit' + ((k + 1) % 10))) continue;
+      const list = SLOTS[k];
+      const cur = WEAPONS[this.weapon].slot;
+      if (cur === k) this.select(list[(list.indexOf(this.weapon) + 1) % list.length]);
+      else this.select(this.slotPick[k] ?? list[0]);
+      this.stripT = 2.2;
+      this.drawStrip();
+    }
   }
 
   private startReload() {
@@ -339,8 +506,11 @@ export class Arsenal {
     const G = this.g as unknown as G;
     if (this.fireT > 0 || (this.reloadT > 0 && !fromCar)) return;
     if (s.fire === 'melee') {
+      if (fromCar) return;
       this.fireT = s.cycle;
-      G.punch();
+      this.swingK = 1;
+      if (id === 'fists') G.punch();
+      else this.melee(id);
       return;
     }
     if (id === 'minigun' && this.spin < 0.85) return;
@@ -367,14 +537,18 @@ export class Arsenal {
     const cam = this.g.d.camera;
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
     const muzzle = fromCar ? this.windowPos(fromCar, dir) : this.muzzlePos();
+    const thrown = s.fire === 'throw' || s.fire === 'sticky' || s.fire === 'molotov';
     if (s.fire === 'hit') {
       for (let p = 0; p < s.pellets; p++) this.hitscan(id, dir, muzzle, fromCar, p === 0);
       this.g.audio.gun(s.sound, 1);
     } else if (s.fire === 'rocket') this.fireRocket(dir, muzzle);
     else if (s.fire === 'throw') this.throwNade(dir);
     else if (s.fire === 'ray') this.fireRay(dir, muzzle);
-    this.g.fx.muzzle(muzzle, dir);
-    if (s.model && s.model !== 'grenade' && s.model !== 'skyward' && s.model !== 'rpg') {
+    else if (s.fire === 'beam') this.fireBeam(id, dir, muzzle, fromCar);
+    else if (s.fire === 'flame') this.fireFlame(dir, muzzle);
+    else this.launch(id, dir, muzzle);
+    if (s.fire !== 'flame' && !thrown) this.g.fx.muzzle(muzzle, dir);
+    if (s.fire === 'hit') {
       const side = new THREE.Vector3().crossVectors(dir, UP).normalize();
       this.g.fx.brass(muzzle.clone().addScaledVector(dir, -0.3), side);
     }
@@ -384,8 +558,8 @@ export class Arsenal {
     this.g.peds.scare(this.g.player.pos.x, this.g.player.pos.z, 45);
     const copsNear = this.g.police.cops.some((c) => c.car.pos.distanceTo(this.g.player.pos) < 70);
     if (copsNear) this.g.police.crime(0.2, this.g.player.pos);
-    if (this.clip[id] === 0 && this.ammo[id] > 0 && !fromCar && s.fire !== 'throw') this.startReload();
-    if (s.fire === 'throw' && this.clip[id] === 0 && this.ammo[id] > 0) {
+    if (this.clip[id] === 0 && this.ammo[id] > 0 && !fromCar && !thrown) this.startReload();
+    if (thrown && this.clip[id] === 0 && this.ammo[id] > 0) {
       this.clip[id] = 1;
       this.ammo[id]--;
     }
@@ -408,16 +582,18 @@ export class Arsenal {
   muzzlePos(out = new THREE.Vector3()) {
     const m = this.spec.model;
     const g = this.held;
-    if (!m || !g || !g.visible) {
+    if (!m || !g || !g.visible || this.spec.hold === 'hand') {
       const me = this.g.me;
       return out.copy(me.pos).add(this.v1.set(0, 1.35, 0)).addScaledVector(this.v2.set(Math.sin(me.heading), 0, Math.cos(me.heading)), 0.6);
     }
     g.updateMatrixWorld(true);
-    return out.set(...MUZZLE[m]).applyMatrix4(g.matrixWorld);
+    return out.set(...this.muzzleLocal(this.weapon)).applyMatrix4(g.matrixWorld);
   }
 
   // =============================================================================== bullets
-  private hitscan(id: WeaponId, aim: THREE.Vector3, muzzle: THREE.Vector3, fromCar: Vehicle | null, first: boolean) {
+  /** the ray from the camera through the crosshair (with spread): where the world stops it, and everyone
+   *  and everything along it before that, nearest first */
+  private castShot(id: WeaponId, aim: THREE.Vector3, fromCar: Vehicle | null) {
     const s = WEAPONS[id];
     const g = this.g;
     const G = g as unknown as G;
@@ -434,66 +610,75 @@ export class Arsenal {
     // start the ray at the player (not behind him at the camera)
     const skip = Math.max(0, this.v1.copy(g.player.pos).sub(origin).dot(dir));
     origin.addScaledVector(dir, skip);
-    let best = s.range;
-    let hitPed: Human | null = null;
-    let hitCar: Vehicle | null = null;
+    let wall = s.range;
     let normal: THREE.Vector3 | null = null;
     const L = Math.hypot(dir.x, dir.z) || 1e-6;
-    const sh = g.d.city.collide.ray(origin.x, origin.y, origin.z, dir.x / L, dir.y / L, dir.z / L, best * L);
+    const sh = g.d.city.collide.ray(origin.x, origin.y, origin.z, dir.x / L, dir.y / L, dir.z / L, wall * L);
     if (sh.t < Infinity) {
-      best = sh.t / L;
+      wall = sh.t / L;
       normal = new THREE.Vector3(sh.nx, 0, sh.nz);
     }
     if (dir.y < 0) {
       const tg = -(origin.y - 0.05) / dir.y;
-      if (tg < best) {
-        best = tg;
+      if (tg < wall) {
+        wall = tg;
         normal = new THREE.Vector3(0, 1, 0);
       }
     }
+    const hits: { t: number; ped: Human | null; car: Vehicle | null }[] = [];
     for (const h of this.targets()) {
       if (!h.alive || h === g.me) continue;
       const t = rayCapsule(origin, dir, h.pos, h.state === 'down' ? 0.4 : 1.75, 0.38);
-      if (t > 0 && t < best) {
-        best = t;
-        hitPed = h;
-        hitCar = null;
-      }
+      if (t > 0 && t < wall) hits.push({ t, ped: h, car: null });
     }
     for (const v of g.allVehicles) {
       if (v === g.inCar || v === fromCar) continue;
       const t = rayCar(origin, dir, v);
-      if (t > 0 && t < best) {
-        best = t;
-        hitCar = v;
-        hitPed = null;
-      }
+      if (t > 0 && t < wall) hits.push({ t, ped: null, car: v });
     }
-    const end = origin.clone().addScaledVector(dir, best);
+    hits.sort((x, y) => x.t - y.t);
+    return { origin, dir, wall, normal, hits };
+  }
+
+  private hitscan(id: WeaponId, aim: THREE.Vector3, muzzle: THREE.Vector3, fromCar: Vehicle | null, first: boolean) {
+    const s = WEAPONS[id];
+    const g = this.g;
+    const cam = g.d.camera;
+    const { origin, dir, wall, normal, hits } = this.castShot(id, aim, fromCar);
+    // a round goes through (pierce) people and cars; past them it stops
+    const n = Math.min(hits.length, 1 + (s.pierce ?? 0));
+    const endT = n === 0 || (s.pierce && n >= hits.length) ? wall : hits[n - 1].t;
+    const end = origin.clone().addScaledVector(dir, endT);
     if (first || Math.random() < 0.4) g.fx.tracer(muzzle, end);
-    if (hitPed) {
-      g.fx.hit(end);
-      this.damagePerson(hitPed, s.dmg, dir, s.pellets > 1 && best < 8 ? 6 : id === 'sniper' ? 5 : 2);
-      this.hitT = 0.2;
-    } else if (hitCar) {
-      const police = hitCar.driver === 'police';
-      hitCar.damage(s.dmg * s.car * (police ? 1.4 : 1));
-      g.fx.sparks(end, 6);
-      // through the glass: whoever is driving
-      if (end.y - hitCar.pos.y > hitCar.meta.H * 0.6 && Math.random() < s.crew) {
-        if (police && g.police.hitCrew(hitCar)) {
-          g.police.crime(0.6, g.player.pos);
-          g.audio.burst('glass', 0.6, end.distanceTo(cam.position) * 0.4);
-          g.fx.hit(end);
-          this.dropBox(hitCar.pos.x + 2, hitCar.pos.z);
+    for (let k = 0; k < n; k++) {
+      const hp = origin.clone().addScaledVector(dir, hits[k].t);
+      const hitPed = hits[k].ped, hitCar = hits[k].car;
+      if (hitPed) {
+        g.fx.hit(hp);
+        g.gore.shot(hitPed, hp, dir, s.dmg * (s.pellets > 1 ? 2 : 1));
+        this.damagePerson(hitPed, s.dmg, dir, s.pellets > 1 && hits[k].t < 8 ? 6 : s.dmg >= 200 ? 5 : 2);
+        this.hitT = 0.2;
+      } else if (hitCar) {
+        const police = hitCar.driver === 'police';
+        hitCar.damage(s.dmg * s.car * (police ? 1.4 : 1));
+        g.fx.sparks(hp, 6);
+        // through the glass: whoever is driving
+        if (hp.y - hitCar.pos.y > hitCar.meta.H * 0.6 && Math.random() < s.crew) {
+          if (police && g.police.hitCrew(hitCar)) {
+            g.police.crime(0.6, g.player.pos);
+            g.audio.burst('glass', 0.6, hp.distanceTo(cam.position) * 0.4);
+            g.fx.hit(hp);
+            this.dropBox(hitCar.pos.x + 2, hitCar.pos.z);
+          }
+        }
+        if (hitCar.driver === 'ai') {
+          const ai = hitCar.ai as AiDriver | null;
+          if (ai) ai.fleeing = true;
         }
       }
-      if (hitCar.driver === 'ai') {
-        const ai = hitCar.ai as AiDriver | null;
-        if (ai) ai.fleeing = true;
-      }
-    } else if (best < s.range) {
-      g.fx.sparks(end, s.pellets > 1 ? 2 : 6, normal ?? undefined);
+    }
+    if (n === 0 || (s.pierce && n >= hits.length)) {
+      if (wall < s.range) g.fx.sparks(origin.clone().addScaledVector(dir, wall), s.pellets > 1 ? 2 : 6, normal ?? undefined);
     }
   }
 
@@ -599,6 +784,476 @@ export class Arsenal {
     return { t: best, ped, car, water };
   }
 
+  // =============================================================================== melee, beams, flame, launchers
+  /** a swing (bat, knife, katana) or the chainsaw's bite: everyone in front of him within reach */
+  private melee(id: WeaponId) {
+    const g = this.g;
+    const s = WEAPONS[id];
+    const me = g.me;
+    const fx = Math.sin(me.heading), fz = Math.cos(me.heading);
+    const blade = id !== 'bat';
+    let hitAny = false;
+    if (id === 'chainsaw') {
+      this.sawT -= s.cycle;
+      if (this.sawT <= 0) {
+        this.sawT = 0.3;
+        g.audio.gun('saw', 0.8);
+      }
+    } else g.audio.gun('swing', 0.8);
+    for (const h of this.targets()) {
+      if (!h.alive || h.gibbed) continue;
+      const dx = h.pos.x - me.pos.x, dz = h.pos.z - me.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > s.range || (dx * fx + dz * fz) / (d || 1) < 0.35) continue;
+      const dir = new THREE.Vector3(dx / (d || 1), 0, dz / (d || 1));
+      const at = h.pos.clone().setY(h.pos.y + (h.state === 'down' ? 0.3 : 1.2));
+      const wasCop = g.police.officers.includes(h);
+      h.health -= s.dmg;
+      hitAny = true;
+      if (blade) g.gore.shot(h, at, dir.clone().add(new THREE.Vector3(0, 0.3, 0)), s.dmg * (id === 'chainsaw' ? 1.5 : 1));
+      else g.audio.burst('thud', 1, 0);
+      if (h.health <= 0) {
+        if ((id === 'chainsaw' && Math.random() < 0.5) || (id === 'katana' && Math.random() < 0.3)) g.gore.burst(h, dir.clone().multiplyScalar(4).add(new THREE.Vector3(0, 2, 0)), 0.7);
+        else h.knock(dir.x, dir.z, id === 'bat' ? 6 : 2, true);
+        g.police.crime(wasCop ? 0.8 : 0.5, g.player.pos);
+        if (wasCop) this.dropBox(h.pos.x + 0.6, h.pos.z);
+        else if (Math.random() < 0.6) (g as unknown as G).dropCash(h.pos.x, h.pos.z, 5 + Math.floor(Math.random() * 40));
+      } else if (id === 'bat') h.knock(dir.x, dir.z, 4);
+      else h.vel.set(dir.x * 1.5, dir.z * 1.5);
+      g.peds.scare(me.pos.x, me.pos.z, 20);
+      if (id === 'bat' || id === 'knife') break;
+    }
+    if (!hitAny && s.car > 0) {
+      for (const v of g.allVehicles) {
+        if (v.pos.distanceTo(me.pos) > v.halfL + s.range) continue;
+        const dx = v.pos.x - me.pos.x, dz = v.pos.z - me.pos.z;
+        if ((dx * fx + dz * fz) / (Math.hypot(dx, dz) || 1) < 0.2) continue;
+        v.damage(s.dmg * s.car);
+        g.fx.sparks(me.pos.clone().add(new THREE.Vector3(fx * 1.2, 0.9, fz * 1.2)), 6);
+        if (id === 'bat') g.audio.burst('impact', 0.6, 0);
+        break;
+      }
+    }
+    if (hitAny && this.g.police.cops.some((c) => c.car.pos.distanceTo(me.pos) < 50)) g.police.crime(0.3, me.pos);
+  }
+
+  /** a beam (laser, rail gun): instant, straight, through people (and for the rail gun through cars, which go up) */
+  private fireBeam(id: WeaponId, aim: THREE.Vector3, muzzle: THREE.Vector3, fromCar: Vehicle | null) {
+    const g = this.g;
+    const s = WEAPONS[id];
+    const rail = id === 'railgun';
+    const { origin, dir, wall, hits } = this.castShot(id, aim, fromCar);
+    const n = Math.min(hits.length, 1 + (s.pierce ?? 0));
+    const endT = rail || n === 0 ? wall : hits[n - 1].t;
+    const end = origin.clone().addScaledVector(dir, Math.min(endT, s.range));
+    const col = rail ? new THREE.Color(0.35, 0.9, 1.6) : new THREE.Color(1.6, 0.15, 0.2);
+    g.fx.beam(muzzle, end, col, rail ? 80 : 26, rail ? 0.22 : 0.1);
+    g.audio.gun(s.sound, 1);
+    for (let k = 0; k < n; k++) {
+      const hp = origin.clone().addScaledVector(dir, hits[k].t);
+      const h = hits[k].ped, v = hits[k].car;
+      if (h) {
+        if (rail) {
+          g.gore.burst(h, dir.clone().multiplyScalar(18), 1.1);
+          g.police.crime(g.police.officers.includes(h) ? 0.8 : 0.5, g.player.pos);
+        } else {
+          g.gore.shot(h, hp, dir, s.dmg);
+          this.damagePerson(h, s.dmg, dir, 3);
+          if (!h.alive) this.ignite(h);
+        }
+        this.hitT = 0.2;
+      } else if (v) {
+        if (rail) {
+          if (v !== g.inCar) g.extras.blowUp(v);
+        } else v.damage(s.dmg * s.car);
+        g.fx.sparks(hp, 10);
+      }
+    }
+    if (rail) {
+      this.blast(end.clone().setY(Math.max(end.y, 0.3)), 4);
+      (g as unknown as G).shake = Math.max((g as unknown as G).shake, 0.5);
+    } else if (wall < s.range) g.fx.sparks(end, 8);
+  }
+
+  /** the flamethrower: a jet of fire; people in it burn, cars in it catch */
+  private fireFlame(aim: THREE.Vector3, muzzle: THREE.Vector3) {
+    const g = this.g;
+    const s = WEAPONS.flamer;
+    const dir = aim.clone();
+    for (let k = 0; k < 4; k++) g.fx.flameJet(muzzle.clone().addScaledVector(dir, 0.1 + k * 0.2), dir.clone().multiplyScalar(13 + Math.random() * 4), 1);
+    this.sawT -= s.cycle;
+    if (this.sawT <= 0) {
+      this.sawT = 0.22;
+      g.audio.gun('flame', 0.9);
+    }
+    const reach = s.range;
+    for (const h of this.targets()) {
+      if (h.gibbed || h === g.me) continue;
+      this.v1.copy(h.pos).setY(h.pos.y + 1).sub(muzzle);
+      const d = this.v1.length();
+      if (d > reach) continue;
+      if (this.v1.normalize().dot(dir) < 0.88) continue;
+      this.ignite(h);
+      h.health -= s.dmg;
+    }
+    for (const v of g.allVehicles) {
+      if (v === g.inCar) continue;
+      this.v1.copy(v.pos).setY(v.pos.y + 0.8).sub(muzzle);
+      const d = this.v1.length();
+      if (d > reach + v.halfL || this.v1.normalize().dot(dir) < 0.8) continue;
+      v.damage(s.dmg * s.car);
+    }
+    // where it splashes on the ground, the ground burns a while
+    this.flameGroundT -= s.cycle;
+    if (this.flameGroundT <= 0 && dir.y < 0.15) {
+      this.flameGroundT = 0.35;
+      const p = muzzle.clone().addScaledVector(dir, reach * (0.7 + Math.random() * 0.3));
+      const gy = g.groundY(p.x, p.z);
+      if (gy > -2) this.fires.push({ x: p.x, y: Math.max(gy, g.kerbY(p.x, p.z)), z: p.z, r: 1.4, t: 3 });
+    }
+    g.peds.scare(muzzle.x, muzzle.z, 30);
+    if (g.police.cops.some((c) => c.car.pos.distanceTo(muzzle) < 60)) g.police.crime(0.05, muzzle);
+  }
+
+  /** set somebody alight */
+  ignite(h: Human) {
+    if (h.gibbed || h === this.g.me) return;
+    if (!this.burning.has(h)) this.burning.set(h, { t: 0, life: h.life });
+  }
+
+  /** everything that leaves a launcher (or a hand) and flies */
+  private launch(id: WeaponId, aim: THREE.Vector3, muzzle: THREE.Vector3) {
+    const g = this.g;
+    const s = WEAPONS[id];
+    const dir = aim.clone();
+    const me = g.me;
+    const hand = (g.inCar ? g.inCar.pos : me.pos).clone().add(new THREE.Vector3(0, 1.6, 0));
+    const add = (kind: Proj['kind'], mesh: THREE.Object3D, pos: THREE.Vector3, vel: THREE.Vector3, extra: Partial<Proj> = {}) => {
+      mesh.position.copy(pos);
+      g.d.scene.add(mesh);
+      this.projs.push({ kind, mesh, pos, vel, t: 0, ...extra });
+    };
+    g.audio.gun(s.sound, 1);
+    if (s.fire === 'gl') add('gl', nadeMesh(), muzzle.clone(), dir.clone().multiplyScalar(34).add(new THREE.Vector3(0, 2.5, 0)));
+    else if (s.fire === 'homing') {
+      // locks on to the car nearest the crosshair
+      let best: Vehicle | null = null, bd = 0.3;
+      for (const v of g.allVehicles) {
+        if (v === g.inCar || v.health <= 0) continue;
+        this.v1.copy(v.pos).setY(v.pos.y + 0.8).sub(muzzle);
+        const d = this.v1.length();
+        if (d > s.range) continue;
+        const ang = Math.acos(THREE.MathUtils.clamp(this.v1.normalize().dot(dir), -1, 1));
+        if (ang < bd) {
+          bd = ang;
+          best = v;
+        }
+      }
+      if (best) g.hud.toast(`Locked: <b>${best.spec.name}</b>`, 1.2);
+      add('homing', rocketMesh(), muzzle.clone().addScaledVector(dir, 0.4), dir.clone().multiplyScalar(40), { target: best });
+    } else if (s.fire === 'firework') {
+      const col = new THREE.Color().setHSL(Math.random(), 1, 0.6);
+      const m = skyrocketMesh(col).group;
+      m.scale.setScalar(0.25);
+      add('firework', m, muzzle.clone(), dir.clone().multiplyScalar(42), { col, life: 0.9 + Math.random() * 0.6 });
+    } else if (s.fire === 'sticky') {
+      const vel = dir.clone().multiplyScalar(16).add(new THREE.Vector3(0, 4, 0));
+      if (!g.inCar) vel.add(new THREE.Vector3(me.vel.x, 0, me.vel.y));
+      add('sticky', stickyMesh(), hand, vel, { life: 3 });
+    } else if (s.fire === 'molotov') {
+      const vel = dir.clone().multiplyScalar(16).add(new THREE.Vector3(0, 4.5, 0));
+      if (!g.inCar) vel.add(new THREE.Vector3(me.vel.x, 0, me.vel.y));
+      add('molotov', molotovMesh(), hand, vel);
+    } else if (s.fire === 'flare') add('flare', flareMesh(), muzzle.clone(), dir.clone().multiplyScalar(60), { life: 9 });
+    else if (s.fire === 'yeet') add('yeet', yeetMesh(), muzzle.clone(), dir.clone().multiplyScalar(80));
+    else if (s.fire === 'hole') add('hole', holeOrbMesh(), muzzle.clone(), dir.clone().multiplyScalar(24), { life: 1.4 });
+  }
+
+  /** the projectiles above, the fires, the burning, the black holes (every frame) */
+  private updateSpecials(dt: number) {
+    const g = this.g;
+    const fx = g.fx;
+    const scene = g.d.scene;
+    for (let k = this.projs.length - 1; k >= 0; k--) {
+      const p = this.projs[k];
+      p.t += dt;
+      const done = () => {
+        scene.remove(p.mesh);
+        this.projs.splice(k, 1);
+      };
+      // stuck (a sticky bomb on a car or a person): ride along, then go off
+      if (p.stuck) {
+        if (p.stuck.car) {
+          const v = p.stuck.car;
+          const c = Math.cos(v.yaw), sn = Math.sin(v.yaw);
+          const l = p.stuck.local;
+          p.pos.set(v.pos.x + l.x * c + l.z * sn, v.pos.y + l.y, v.pos.z - l.x * sn + l.z * c);
+        } else if (p.stuck.h) p.pos.copy(p.stuck.h.pos).add(p.stuck.local);
+        p.mesh.position.copy(p.pos);
+        if (p.kind === 'flare') {
+          fx.sparkle(p.pos, new THREE.Color(3, 0.35, 0.2), 0.4);
+          if (Math.random() < 0.3) fx.trail(p.pos, 0.8, 0.85);
+          if (p.t >= (p.life ?? 6)) done();
+          continue;
+        }
+        if (Math.floor(p.t * 6) % 2 === 0) fx.sparkle(p.pos, new THREE.Color(3, 0.2, 0.2), 0.18);
+        if (p.t >= (p.life ?? 3)) {
+          if (p.stuck.car && p.stuck.car !== g.inCar) g.extras.blowUp(p.stuck.car);
+          this.blast(p.pos.clone().setY(Math.max(p.pos.y, 0.3)), WEAPONS.sticky.blastR);
+          done();
+        }
+        continue;
+      }
+      const grav = p.kind === 'gl' || p.kind === 'sticky' || p.kind === 'molotov' ? 9.8 : p.kind === 'flare' ? 3 : p.kind === 'firework' ? 1.5 : 0;
+      p.vel.y -= grav * dt;
+      if (p.kind === 'homing' && p.target && g.allVehicles.includes(p.target) && p.t > 0.15) {
+        // turn towards the target, a couple of radians a second
+        const want = this.v1.copy(p.target.pos).setY(p.target.pos.y + 0.7).sub(p.pos).normalize().multiplyScalar(58);
+        const k2 = Math.min(1, dt * 3.2);
+        p.vel.lerp(want, k2);
+        p.vel.setLength(Math.min(58, p.vel.length() + dt * 30));
+      }
+      if (p.kind === 'firework') {
+        p.vel.x += Math.sin(p.t * 14) * 8 * dt;
+        p.vel.z += Math.cos(p.t * 11) * 8 * dt;
+      }
+      const next = p.pos.clone().addScaledVector(p.vel, dt);
+      const hit = this.sweep(p.pos, next, 0.12);
+      const dir = p.vel.clone().normalize();
+      // trails
+      if (p.kind === 'homing') {
+        fx.flame(p.pos.clone().addScaledVector(dir, -0.35), dir, 0.8);
+        fx.trail(p.pos.clone().addScaledVector(dir, -0.5), 1.1);
+      } else if (p.kind === 'firework') {
+        fx.sparkle(p.pos, p.col!, 0.3);
+        fx.flame(p.pos.clone().addScaledVector(dir, -0.2), dir, 0.5);
+      } else if (p.kind === 'flare') {
+        fx.sparkle(p.pos, new THREE.Color(3, 0.4, 0.2), 0.35);
+        fx.trail(p.pos, 0.6, 0.9);
+      } else if (p.kind === 'yeet') {
+        fx.sparkle(p.pos, new THREE.Color(1.2, 0.55, 0.1), 0.18);
+      } else if (p.kind === 'hole') {
+        for (let i = 0; i < 2; i++) fx.sparkle(p.pos, new THREE.Color(1.2, 0.3, 2.5), 0.3);
+      } else if (p.kind === 'molotov') fx.fire(p.pos);
+      const at = hit ? p.pos.clone().addScaledVector(dir, hit.t) : next;
+      const expired = p.kind === 'flare' ? false : p.t > (p.kind === 'firework' ? p.life! : p.kind === 'hole' ? p.life! : 6);
+      if (hit || expired) {
+        if (p.kind === 'gl' || p.kind === 'homing') {
+          if (hit?.car && hit.car !== g.inCar) g.extras.blowUp(hit.car);
+          this.blast(at.setY(Math.max(at.y, 0.3)), WEAPONS[p.kind].blastR, hit?.water ?? false);
+          done();
+          continue;
+        }
+        if (p.kind === 'firework') {
+          fx.burstColour(at, p.col!.clone().multiplyScalar(1.6), 140);
+          fx.burstColour(at, new THREE.Color(1, 0.9, 0.6), 50);
+          this.blast(at.setY(Math.max(at.y, 0.3)), WEAPONS.firework.blastR, hit?.water ?? false);
+          done();
+          continue;
+        }
+        if (p.kind === 'sticky') {
+          if (hit?.car) {
+            const v = hit.car;
+            const dx = at.x - v.pos.x, dz = at.z - v.pos.z;
+            const c = Math.cos(v.yaw), sn = Math.sin(v.yaw);
+            p.stuck = { car: v, local: new THREE.Vector3(dx * c - dz * sn, at.y - v.pos.y, dx * sn + dz * c) };
+          } else if (hit?.ped) p.stuck = { h: hit.ped, local: at.clone().sub(hit.ped.pos) };
+          else p.stuck = { local: new THREE.Vector3() };
+          if (!p.stuck.car && !p.stuck.h) {
+            p.pos.copy(at);
+            const gy = g.groundY(at.x, at.z);
+            if (gy > -2) p.pos.y = Math.max(p.pos.y, gy + 0.05);
+            p.stuck = { h: undefined, car: undefined, local: new THREE.Vector3() };
+            // stuck to the world: hold still (a fake person-less anchor)
+            const anchor = p.pos.clone();
+            p.stuck.local = anchor;
+            p.stuck.h = { pos: new THREE.Vector3() } as unknown as Human;
+          }
+          g.audio.gun('click', 0.6, at.distanceTo(g.d.camera.position) * 0.3);
+          continue;
+        }
+        if (p.kind === 'molotov') {
+          g.audio.burst('glass', 0.8, at.distanceTo(g.d.camera.position) * 0.4);
+          const gy = g.groundY(at.x, at.z);
+          if (gy > -2 && !hit?.water) {
+            this.fires.push({ x: at.x, y: Math.max(gy, g.kerbY(at.x, at.z)), z: at.z, r: 3.6, t: 9 });
+            for (let i = 0; i < 30; i++) fx.flameJet(at, new THREE.Vector3((Math.random() - 0.5) * 6, 2 + Math.random() * 3, (Math.random() - 0.5) * 6), 1.4);
+            if (hit?.car) hit.car.damage(500);
+            if (hit?.ped) this.ignite(hit.ped);
+            g.peds.scare(at.x, at.z, 40);
+            if (g.police.cops.some((c) => c.car.pos.distanceTo(at) < 80)) g.police.crime(0.5, at);
+          } else fx.splash(at, 1);
+          done();
+          continue;
+        }
+        if (p.kind === 'flare') {
+          if (hit?.ped) this.ignite(hit.ped);
+          if (hit?.car) hit.car.damage(450);
+          // lies where it lands, burning red
+          p.vel.set(0, 0, 0);
+          p.pos.copy(at);
+          const gy = g.groundY(at.x, at.z);
+          if (gy > -2) p.pos.y = Math.max(gy, g.kerbY(at.x, at.z)) + 0.05;
+          p.kind = 'flare';
+          p.stuck = { local: new THREE.Vector3(0, 0, 0), h: { pos: p.pos.clone() } as unknown as Human };
+          p.life = p.t + 6;
+          this.fires.push({ x: p.pos.x, y: p.pos.y, z: p.pos.z, r: 1.1, t: 6 });
+          continue;
+        }
+        if (p.kind === 'yeet') {
+          if (hit?.ped) g.gore.yeet(hit.ped, dir);
+          else if (hit?.car && hit.car !== g.inCar) {
+            const v = hit.car;
+            v.vy = 24 + Math.random() * 6;
+            v.airborne = true;
+            v.air = 0;
+            v.takeoff.copy(v.pos);
+            v.vel.x += dir.x * 12;
+            v.vel.y += dir.z * 12;
+            v.yawRate = (Math.random() - 0.5) * 8;
+            v.damage(300);
+            if (v.driver === 'ai' && v.ai) (v.ai as AiDriver).loose = 8;
+            g.police.crime(0.3, g.player.pos);
+          }
+          fx.burstColour(at, new THREE.Color(1.6, 0.8, 0.2), 40);
+          g.audio.gun('whoosh', 1, at.distanceTo(g.d.camera.position) * 0.3);
+          done();
+          continue;
+        }
+        if (p.kind === 'hole') {
+          const hp = at.clone();
+          hp.y = Math.max(hp.y, g.groundY(hp.x, hp.z) + 3);
+          const mesh = holeMesh();
+          mesh.position.copy(hp);
+          scene.add(mesh);
+          this.holes.push({ mesh, pos: hp, t: 0, eaten: 0 });
+          g.audio.gun('whoosh', 1, 0);
+          done();
+          continue;
+        }
+      }
+      p.pos.copy(next);
+      p.mesh.position.copy(p.pos);
+      if (p.kind === 'homing' || p.kind === 'firework') p.mesh.lookAt(this.v2.copy(p.pos).add(dir));
+      else {
+        p.mesh.rotation.x += dt * 8;
+        p.mesh.rotation.z += dt * 5;
+      }
+    }
+    // patches of fire
+    const P = g.player.pos;
+    for (let k = this.fires.length - 1; k >= 0; k--) {
+      const f = this.fires[k];
+      f.t -= dt;
+      const n = Math.max(1, Math.round(f.r * 0.8));
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * f.r;
+        fx.groundFire(new THREE.Vector3(f.x + Math.cos(a) * rr, f.y + 0.05, f.z + Math.sin(a) * rr));
+      }
+      if (Math.random() < 0.15) fx.smoke(new THREE.Vector3(f.x, f.y + 1, f.z), 0.8);
+      for (const h of this.targets()) if (h.alive && Math.hypot(h.pos.x - f.x, h.pos.z - f.z) < f.r) this.ignite(h);
+      for (const v of g.allVehicles) if (Math.hypot(v.pos.x - f.x, v.pos.z - f.z) < f.r + v.halfW) v.damage(120 * dt);
+      if (!g.inCar && Math.hypot(P.x - f.x, P.z - f.z) < f.r && Math.abs(P.y - f.y) < 2) g.hurt(22 * dt);
+      if (f.t <= 0) this.fires.splice(k, 1);
+    }
+    // people on fire: they run, they burn, they fall
+    for (const [h, b] of this.burning) {
+      b.t += dt;
+      const t = b.t;
+      if (h.gibbed || t > 9 || h.life !== b.life || !h.root.parent) {
+        this.burning.delete(h);
+        continue;
+      }
+      const top = h.alive && h.state !== 'down' ? 1.0 : 0.3;
+      for (let i = 0; i < 2; i++) fx.groundFire(new THREE.Vector3(h.pos.x + (Math.random() - 0.5) * 0.5, h.pos.y + top * Math.random() * 1.4 + 0.1, h.pos.z + (Math.random() - 0.5) * 0.5));
+      if (Math.random() < 0.2) fx.smoke(h.pos.clone().setY(h.pos.y + 1.6), 0.9);
+      if (h.alive) {
+        h.health -= 28 * dt;
+        if (h.state !== 'down') {
+          // running about in a panic
+          const a = Math.sin(t * 2.3 + h.pos.x) * 2;
+          h.vel.set(Math.sin(a) * 5, Math.cos(a) * 5);
+        }
+        if (h.health <= 0) {
+          h.knock(Math.random() - 0.5, Math.random() - 0.5, 1.5, true);
+          g.police.crime(g.police.officers.includes(h) ? 0.6 : 0.3, g.player.pos);
+        }
+      } else if (t > 6) this.burning.delete(h);
+    }
+    // black holes: everything near falls in
+    for (let k = this.holes.length - 1; k >= 0; k--) {
+      const b = this.holes[k];
+      b.t += dt;
+      const life = 5.5;
+      const grow = Math.min(1, b.t / 0.6) * (b.t > life - 0.4 ? Math.max(0, (life - b.t) / 0.4) : 1);
+      b.mesh.scale.setScalar(0.2 + grow * 1.0 + b.eaten * 0.02);
+      b.mesh.children[1].rotation.z += dt * 4;
+      b.mesh.lookAt(g.d.camera.position);
+      const R = 34;
+      for (let i = 0; i < 6; i++) {
+        const a = Math.random() * Math.PI * 2, r = 4 + Math.random() * 12;
+        const p0 = b.pos.clone().add(new THREE.Vector3(Math.cos(a) * r, (Math.random() - 0.5) * 4, Math.sin(a) * r));
+        const v = b.pos.clone().sub(p0).multiplyScalar(2.2).add(new THREE.Vector3(-Math.sin(a) * 9, 0, Math.cos(a) * 9));
+        fx.sparkle(p0, new THREE.Color(1.2 + Math.random(), 0.3, 2.6), 0.28);
+        void v;
+      }
+      for (const h of this.targets()) {
+        if (h.gibbed) continue;
+        const d = h.pos.distanceTo(b.pos);
+        if (d > R) continue;
+        const pull = (1 - d / R) * 22 + 3;
+        if (h.alive) h.knock(b.pos.x - h.pos.x, b.pos.z - h.pos.z, 2, false);
+        h.vel.x += ((b.pos.x - h.pos.x) / d) * pull * dt * 4;
+        h.vel.y += ((b.pos.z - h.pos.z) / d) * pull * dt * 4;
+        if (!h.airborne && d < 18) h.launch(3 + (1 - d / R) * 6, 9);
+        else if (h.airborne) h.airVy += ((b.pos.y - h.pos.y) / Math.max(d, 1)) * pull * dt * 2.2 + 9.8 * dt * 0.8;
+        if (d < 3) {
+          g.gore.burst(h, new THREE.Vector3(0, 2, 0), 0.6);
+          b.eaten++;
+          g.police.crime(0.3, g.player.pos);
+        }
+      }
+      for (const v of g.allVehicles) {
+        if (v === g.inCar) continue;
+        const d = v.pos.distanceTo(b.pos);
+        if (d > R) continue;
+        const pull = (1 - d / R) * 30 + 4;
+        v.vel.x += ((b.pos.x - v.pos.x) / d) * pull * dt;
+        v.vel.y += ((b.pos.z - v.pos.z) / d) * pull * dt;
+        v.yawRate += (Math.random() - 0.5) * dt * 6;
+        if (v.driver === 'ai' && v.ai) (v.ai as AiDriver).loose = 4;
+        if (d < 14 && !v.airborne) {
+          v.vy = 6 + Math.random() * 4;
+          v.airborne = true;
+          v.air = 0;
+          v.takeoff.copy(v.pos);
+        }
+        if (v.airborne) v.vy += 12 * dt * Math.sign(b.pos.y - v.pos.y);
+        if (d < 4.5 && v.health > 0) {
+          g.extras.blowUp(v);
+          b.eaten += 3;
+        }
+      }
+      // you, a little
+      if (!g.inCar) {
+        const d = P.distanceTo(b.pos);
+        if (d < 22 && d > 4) {
+          g.me.vel.x += ((b.pos.x - P.x) / d) * (1 - d / 22) * dt * 14;
+          g.me.vel.y += ((b.pos.z - P.z) / d) * (1 - d / 22) * dt * 14;
+        }
+      }
+      (g as unknown as G).shake = Math.max((g as unknown as G).shake, 0.12 * grow);
+      if (b.t >= life) {
+        // it goes out with a bang
+        this.blast(b.pos.clone().setY(Math.max(1, b.pos.y - 2)), 12 + Math.min(10, b.eaten * 0.5));
+        fx.burstColour(b.pos, new THREE.Color(1.4, 0.4, 2.8), 260);
+        fx.burstColour(b.pos, new THREE.Color(1, 1, 1), 80);
+        scene.remove(b.mesh);
+        this.holes.splice(k, 1);
+      }
+    }
+  }
+
   /** a blast at `at`, radius R: cars, people, you, the furniture; heard and seen for blocks */
   blast(at: THREE.Vector3, R = 8, water = false) {
     const g = this.g;
@@ -630,6 +1285,7 @@ export class Arsenal {
       const wasCop = g.police.officers.includes(h);
       const kill = dd < R * 0.75;
       h.knock((h.pos.x - at.x) / (dd || 1), (h.pos.z - at.z) / (dd || 1), kill ? 7 : 3, kill);
+      if (kill) g.gore.blast(h, at, 1 - dd / R);
       if (kill) {
         if (wasCop) this.dropBox(h.pos.x, h.pos.z);
         g.police.crime(wasCop ? 0.8 : 0.4, g.player.pos);
@@ -638,9 +1294,10 @@ export class Arsenal {
     // you
     const me = g.player.pos;
     const dm = Math.hypot(me.x - at.x, me.z - at.z);
-    if (dm < R + 3 && Math.abs(me.y - at.y) < R) {
-      g.hurt((g.inCar ? 30 : 95) * (1 - dm / (R + 3)), at);
-      if (!g.inCar && g.health > 0) g.me.knock((me.x - at.x) / (dm || 1), (me.z - at.z) / (dm || 1), 1.8);
+    const jet = g.jets?.flying;
+    if (dm < (jet ? R * 0.35 : R + 3) && Math.abs(me.y - at.y) < (jet ? R * 0.35 : R)) {
+      g.hurt((jet ? 20 : g.inCar ? 30 : 95) * (1 - dm / (R + 3)), at);
+      if (!g.inCar && !jet && g.health > 0) g.me.knock((me.x - at.x) / (dm || 1), (me.z - at.z) / (dm || 1), 1.8);
     }
     // the street furniture
     for (const b of g.d.city.collide.near(at.x, at.z, R * 0.8)) {
@@ -718,6 +1375,8 @@ export class Arsenal {
     const scene = g.d.scene;
     this.hitT -= dt;
     this.stripT -= dt;
+    this.swingK = Math.max(0, this.swingK - dt * 3.2);
+    this.updateSpecials(dt);
     this.el.style.opacity = this.stripT > 0 && !g.inCar ? '1' : '0';
     // rockets
     for (let k = this.rockets.length - 1; k >= 0; k--) {
@@ -735,7 +1394,7 @@ export class Arsenal {
           const v = hit.car;
           if (v !== g.inCar) g.extras.blowUp(v);
         }
-        this.blast(at.setY(Math.max(at.y, 0.3)), 8.5, hit?.water ?? false);
+        this.blast(at.setY(Math.max(at.y, 0.3)), WEAPONS.rpg.blastR, hit?.water ?? false);
         scene.remove(r.mesh);
         this.rockets.splice(k, 1);
         continue;
@@ -885,7 +1544,7 @@ export class Arsenal {
       b.mesh.rotation.y += dt * 2;
       b.mesh.position.y = 0.35 + Math.sin(performance.now() / 300 + k) * 0.06;
       if (!g.inCar && Math.hypot(P.x - b.x, P.z - b.z) < 1.4) {
-        for (const id of WEAPON_ORDER) if (WEAPONS[id].mag > 0) this.give(id, Math.ceil(WEAPONS[id].mag * (id === 'rpg' || id === 'grenade' ? 2 : 1.5)));
+        for (const id of WEAPON_ORDER) if (WEAPONS[id].mag > 0) this.give(id, WEAPONS[id].mag <= 2 ? 3 : Math.ceil(WEAPONS[id].mag * 1.5));
         g.audio.burst('cash', 0.6);
         g.hud.toast('Ammo', 1.5);
         this.drawStrip();
@@ -904,7 +1563,7 @@ export class Arsenal {
     const G = this.g as unknown as G;
     this.fireT -= dt;
     this.tickReload(dt);
-    for (const id of WEAPON_ORDER) if (i.hit('Digit' + WEAPONS[id].key)) this.select(id);
+    this.slotKeys();
     G.aiming = alive && i.mouse(2);
     if (G.aiming && i.locked && i.mouse(0) && this.g.inCar) {
       const id = this.driveByWeapon();
@@ -918,7 +1577,7 @@ export class Arsenal {
   get crosshairOn() {
     const G = this.g as unknown as G;
     if (this.g.inCar) return G.aiming;
-    return this.weapon !== 'fists' && (G.aiming || this.sinceShot < 1.5);
+    return this.spec.fire !== 'melee' && (G.aiming || this.sinceShot < 1.5);
   }
   get hitMarker() {
     return this.hitT > 0;
@@ -929,6 +1588,45 @@ export class Arsenal {
   }
   get speedK() {
     return this.spec.slow ?? 1;
+  }
+
+  /** a blade or a bat: held up ready, wound back and brought down across him on a swing; the saw out in front */
+  private poseMelee(P: Human['person'], sR: THREE.Vector3, want: THREE.Group) {
+    const me = this.g.me;
+    const ph = this.swingK > 0 ? 1 - this.swingK : 0;
+    const saw = this.weapon === 'chainsaw';
+    const fwd = new THREE.Vector3(Math.sin(me.heading), 0, Math.cos(me.heading));
+    const right = new THREE.Vector3().crossVectors(fwd, UP).normalize();
+    let bdir: THREE.Vector3;
+    const gp = sR.clone();
+    if (saw) {
+      bdir = fwd.clone().addScaledVector(UP, -0.12 + Math.sin(performance.now() / 25) * 0.015 * (this.swingK > 0 ? 3 : 1)).normalize();
+      gp.addScaledVector(fwd, 0.32).addScaledVector(UP, -0.38).addScaledVector(right, -0.1);
+    } else {
+      const ready = UP.clone().multiplyScalar(0.85).addScaledVector(fwd, 0.2).addScaledVector(right, 0.25).normalize();
+      const wound = UP.clone().multiplyScalar(0.55).addScaledVector(fwd, -0.5).addScaledVector(right, 0.55).normalize();
+      const struck = fwd.clone().multiplyScalar(0.85).addScaledVector(UP, -0.4).addScaledVector(right, -0.5).normalize();
+      if (ph === 0) bdir = ready;
+      else if (ph < 0.2) bdir = ready.clone().lerp(wound, ph / 0.2).normalize();
+      else bdir = wound.clone().lerp(struck, Math.min(1, (ph - 0.2) / 0.35)).normalize();
+      const k = ph > 0.2 ? Math.min(1, (ph - 0.2) / 0.35) : 0;
+      gp.addScaledVector(fwd, 0.26 + k * 0.2).addScaledVector(UP, -0.3 - k * 0.1).addScaledVector(right, -0.05 - k * 0.18);
+    }
+    const side = new THREE.Vector3().crossVectors(UP, bdir);
+    if (side.lengthSq() < 1e-4) side.copy(right);
+    side.normalize();
+    const gup = new THREE.Vector3().crossVectors(bdir, side).normalize();
+    want.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, gup, bdir));
+    want.position.copy(gp);
+    want.updateMatrixWorld(true);
+    const L = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyQuaternion(want.quaternion);
+    reach(P, 'R', new THREE.Vector3(-0.03, -0.02, -0.02).applyMatrix4(want.matrixWorld), right);
+    hold(P, 'R', L(0.9, 0, 0.1).normalize(), L(0, 0, 1), 1);
+    if (!WEAPONS[this.weapon].oneHand) {
+      const su = SUPPORT[WEAPONS[this.weapon].model!];
+      reach(P, 'L', new THREE.Vector3(su[0] + 0.03, su[1] - 0.02, su[2]).applyMatrix4(want.matrixWorld), right.clone().negate());
+      hold(P, 'L', L(-0.9, 0, 0.1).normalize(), L(0, 0, 1), 1);
+    }
   }
 
   // =============================================================================== in his hands
@@ -942,7 +1640,7 @@ export class Arsenal {
     const me = g.me;
     const s = this.spec;
     const alive = me.alive && me.state !== 'down' && g.health > 0 && !this.holster;
-    const want = s.model ? this.model(s.model) : null;
+    const want = s.model ? this.modelFor(this.weapon) : null;
     if (want !== this.held) {
       if (this.held) this.held.removeFromParent();
       this.held = want;
@@ -983,6 +1681,10 @@ export class Arsenal {
     const sL = P.worldOf('Bip01_L_UpperArm', new THREE.Vector3());
     const grip = new THREE.Vector3();
     const kick = this.kickK * (s.kick > 0.05 ? 0.09 : 0.03);
+    if (s.hold === 'melee') {
+      this.poseMelee(P, sR, want);
+      return;
+    }
     if (s.hold === 'long') grip.copy(sR).addScaledVector(dir, 0.22 - kick).addScaledVector(UP, -0.1).addScaledVector(right, -0.04);
     else if (s.hold === 'pistol') grip.copy(sR).add(sL).multiplyScalar(0.5).addScaledVector(dir, 0.44 - kick).addScaledVector(UP, -0.07);
     else if (s.hold === 'hip') grip.copy(sR).addScaledVector(dir, 0.18 - kick).addScaledVector(UP, -0.42).addScaledVector(right, -0.06);
@@ -1011,7 +1713,8 @@ export class Arsenal {
     const palm = new THREE.Vector3(-0.038, -0.03, -0.05).applyMatrix4(want.matrixWorld);
     reach(P, 'R', palm, right);
     hold(P, 'R', L(0.8, 0, 0.6).normalize(), L(0, -1, 0), 1);
-    const su = SUPPORT[s.model!];
+    const sk = s.scale ?? 1;
+    const su = SUPPORT[s.model!].map((x) => x * sk);
     const pistol = s.hold === 'pistol';
     const sup = new THREE.Vector3(su[0] + (pistol ? 0.05 : 0.04), su[1] - (pistol ? 0.03 : 0.052), su[2] - 0.06).applyMatrix4(want.matrixWorld);
     reach(P, 'L', sup, right.clone().negate());
@@ -1087,8 +1790,218 @@ function tube(r0: number, r1: number, len: number, seg = 16) {
   return new THREE.CylinderGeometry(r1, r0, len, seg).rotateX(Math.PI / 2);
 }
 
+const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a34, metalness: 0.05, roughness: 0.55 });
+const lightWood = new THREE.MeshStandardMaterial({ color: 0xc9935a, metalness: 0.02, roughness: 0.5 });
+const orange = new THREE.MeshStandardMaterial({ color: 0xff6a1a, metalness: 0.1, roughness: 0.45 });
+const red = new THREE.MeshStandardMaterial({ color: 0xc8102e, metalness: 0.2, roughness: 0.4 });
+const whiteP = new THREE.MeshStandardMaterial({ color: 0xeef0f2, metalness: 0.15, roughness: 0.3 });
+const glowRed = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.3, 0.3), toneMapped: false });
+const glowCyan = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.4, 2.6, 3.4), toneMapped: false });
+const glowPurple = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.6, 3.6), toneMapped: false });
+const glowOrange = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 1.6, 0.3), toneMapped: false });
+const bottleGlass = new THREE.MeshStandardMaterial({ color: 0x3d6b3a, metalness: 0.1, roughness: 0.08, transparent: true, opacity: 0.8 });
+
+/** the modelled weapons beyond the first ten (+z along the barrel or blade, origin at the grip) */
+function builtMore(m: Model, g: THREE.Group): boolean {
+  if (m === 'bat') {
+    g.add(part(new THREE.SphereGeometry(0.024, 10, 8), lightWood, 0, 0, -0.13));
+    g.add(part(tube(0.016, 0.017, 0.36, 12), lightWood, 0, 0, 0.05));
+    g.add(part(tube(0.018, 0.034, 0.32, 14), lightWood, 0, 0, 0.39));
+    g.add(part(tube(0.034, 0.034, 0.22, 14), lightWood, 0, 0, 0.66));
+    g.add(part(new THREE.SphereGeometry(0.034, 12, 8), lightWood, 0, 0, 0.77));
+    g.add(part(tube(0.018, 0.018, 0.14, 10), black, 0, 0, -0.04));
+  } else if (m === 'knife') {
+    g.add(part(new THREE.BoxGeometry(0.024, 0.03, 0.12), black, 0, 0, 0));
+    g.add(part(new THREE.BoxGeometry(0.05, 0.012, 0.012), steel, 0, 0, 0.065));
+    const blade = part(new THREE.BoxGeometry(0.004, 0.032, 0.19), chrome, 0, 0.004, 0.165);
+    g.add(blade);
+    g.add(part(new THREE.ConeGeometry(0.017, 0.05, 4).rotateX(Math.PI / 2).scale(0.25, 1, 1), chrome, 0, 0.004, 0.28));
+  } else if (m === 'katana') {
+    g.add(part(tube(0.017, 0.017, 0.27, 10), black, 0, 0, 0.0));
+    for (let k = 0; k < 6; k++) g.add(part(new THREE.TorusGeometry(0.018, 0.004, 4, 10), whiteP, 0, 0, -0.11 + k * 0.045));
+    g.add(part(new THREE.CylinderGeometry(0.045, 0.045, 0.01, 16).rotateX(Math.PI / 2), brassM, 0, 0, 0.15));
+    g.add(part(new THREE.BoxGeometry(0.006, 0.03, 0.78), chrome, 0, 0.004, 0.55));
+    g.add(part(new THREE.BoxGeometry(0.0062, 0.006, 0.78), steel, 0, 0.018, 0.55));
+    g.add(part(new THREE.ConeGeometry(0.017, 0.07, 4).rotateX(Math.PI / 2).scale(0.3, 1, 1), chrome, 0, 0.004, 0.97));
+  } else if (m === 'chainsaw') {
+    g.add(part(new THREE.BoxGeometry(0.13, 0.17, 0.32), orange, 0, 0.04, 0.02));
+    g.add(part(new THREE.BoxGeometry(0.135, 0.06, 0.2), black, 0, -0.06, 0.0));
+    g.add(part(new THREE.TorusGeometry(0.07, 0.012, 6, 16, Math.PI).rotateY(Math.PI / 2), black, 0, 0.13, 0.02));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.05, 0.12), black, 0, 0.0, -0.16));
+    g.add(part(new THREE.BoxGeometry(0.012, 0.075, 0.62), steel, 0.0, 0.02, 0.48));
+    g.add(part(new THREE.BoxGeometry(0.016, 0.012, 0.64), black, 0.0, 0.062, 0.48));
+    g.add(part(new THREE.BoxGeometry(0.016, 0.012, 0.64), black, 0.0, -0.022, 0.48));
+    g.add(part(new THREE.CylinderGeometry(0.038, 0.038, 0.016, 14).rotateZ(Math.PI / 2), steel, 0, 0.02, 0.79));
+  } else if (m === 'revolver') {
+    g.add(part(new THREE.BoxGeometry(0.03, 0.11, 0.045), wood, 0, -0.04, -0.01, 0.3));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.05, 0.12), steel, 0, 0.035, 0.05));
+    g.add(part(tube(0.024, 0.024, 0.05, 12), steel, 0, 0.04, 0.07));
+    g.add(part(tube(0.011, 0.011, 0.2, 10), steel, 0, 0.06, 0.2));
+    g.add(part(new THREE.BoxGeometry(0.012, 0.018, 0.2), steel, 0, 0.074, 0.2));
+  } else if (m === 'flaregun') {
+    g.add(part(new THREE.BoxGeometry(0.03, 0.1, 0.045), orange, 0, -0.04, -0.01, 0.25));
+    g.add(part(tube(0.024, 0.024, 0.22, 14), orange, 0, 0.05, 0.12));
+    g.add(part(tube(0.026, 0.026, 0.03, 14), black, 0, 0.05, 0.23));
+  } else if (m === 'tommy') {
+    g.add(part(new THREE.BoxGeometry(0.035, 0.07, 0.3), steel, 0, 0.03, 0.12));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.06, 0.26), wood, 0, 0.0, -0.2));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.1, 0.05), wood, 0, -0.05, -0.02, 0.3));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.08, 0.05), wood, 0, -0.04, 0.32, -0.1));
+    g.add(part(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 18).rotateZ(Math.PI / 2), black, 0, -0.06, 0.18));
+    g.add(part(tube(0.012, 0.012, 0.3, 10), steel, 0, 0.04, 0.42));
+    for (let k = 0; k < 6; k++) g.add(part(new THREE.TorusGeometry(0.018, 0.005, 6, 12), steel, 0, 0.04, 0.32 + k * 0.03));
+  } else if (m === 'lmg') {
+    g.add(part(new THREE.BoxGeometry(0.06, 0.09, 0.42), black, 0, 0.03, 0.1));
+    g.add(part(new THREE.BoxGeometry(0.04, 0.08, 0.28), black, 0, 0.01, -0.25));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.1, 0.04), black, 0, -0.05, -0.02, 0.25));
+    g.add(part(new THREE.BoxGeometry(0.1, 0.12, 0.12), olive, 0.04, -0.07, 0.12));
+    g.add(part(tube(0.018, 0.016, 0.62, 12), steel, 0, 0.05, 0.62));
+    g.add(part(new THREE.BoxGeometry(0.02, 0.05, 0.16), black, 0, 0.1, 0.12));
+    g.add(part(new THREE.BoxGeometry(0.01, 0.2, 0.01), steel, 0.03, -0.06, 0.78, 0.4));
+    g.add(part(new THREE.BoxGeometry(0.01, 0.2, 0.01), steel, -0.03, -0.06, 0.78, 0.4));
+  } else if (m === 'flamer') {
+    g.add(part(tube(0.03, 0.03, 0.5, 14), steel, 0, 0.02, 0.4));
+    g.add(part(tube(0.04, 0.022, 0.08, 14), black, 0, 0.02, 0.68));
+    g.add(part(new THREE.CylinderGeometry(0.06, 0.06, 0.34, 16).rotateX(Math.PI / 2), red, 0, -0.07, 0.16));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.1, 0.04), black, 0, -0.05, -0.02, 0.25));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.09, 0.04), black, 0, -0.04, 0.34));
+    g.add(part(new THREE.SphereGeometry(0.012, 8, 6), glowOrange, 0, -0.01, 0.74));
+  } else if (m === 'laser') {
+    g.add(part(new THREE.BoxGeometry(0.06, 0.08, 0.6), whiteP, 0, 0.03, 0.25));
+    g.add(part(new THREE.BoxGeometry(0.062, 0.012, 0.5), glowRed, 0, 0.05, 0.25));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.1, 0.04), black, 0, -0.05, -0.02, 0.25));
+    g.add(part(new THREE.BoxGeometry(0.04, 0.07, 0.22), whiteP, 0, 0.01, -0.15));
+    g.add(part(tube(0.022, 0.03, 0.14, 14), black, 0, 0.05, 0.62));
+    g.add(part(new THREE.SphereGeometry(0.016, 10, 8), glowRed, 0, 0.05, 0.7));
+  } else if (m === 'railgun') {
+    g.add(part(new THREE.BoxGeometry(0.05, 0.1, 0.4), black, 0, 0.02, 0.05));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.1, 0.04), black, 0, -0.06, -0.02, 0.25));
+    g.add(part(new THREE.BoxGeometry(0.04, 0.08, 0.26), steel, 0, 0.01, -0.28));
+    for (const x of [-0.025, 0.025]) g.add(part(new THREE.BoxGeometry(0.012, 0.05, 0.9), steel, x, 0.06, 0.65));
+    for (let k = 0; k < 7; k++) g.add(part(new THREE.TorusGeometry(0.045, 0.008, 6, 14), glowCyan, 0, 0.06, 0.3 + k * 0.12));
+    g.add(part(new THREE.BoxGeometry(0.02, 0.04, 0.18), black, 0, 0.13, 0.08));
+  } else if (m === 'gl') {
+    g.add(part(new THREE.CylinderGeometry(0.075, 0.075, 0.16, 6).rotateX(Math.PI / 2), black, 0, 0.0, 0.18));
+    g.add(part(tube(0.04, 0.04, 0.4, 14), olive, 0, 0.07, 0.42));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.1, 0.04), black, 0, -0.06, -0.02, 0.25));
+    g.add(part(new THREE.BoxGeometry(0.04, 0.07, 0.24), olive, 0, 0.02, -0.17));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.08, 0.04), black, 0, -0.03, 0.3));
+  } else if (m === 'homing') {
+    g.add(part(tube(0.055, 0.055, 1.0, 18), black, 0, 0.11, 0.1));
+    g.add(part(tube(0.065, 0.065, 0.12, 18), steel, 0, 0.11, 0.6));
+    g.add(part(new THREE.BoxGeometry(0.08, 0.07, 0.12), black, -0.08, 0.15, 0.12));
+    g.add(part(new THREE.BoxGeometry(0.004, 0.05, 0.08), glowRed, -0.122, 0.15, 0.12));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.12, 0.045), black, 0, 0.03, 0.0, 0.25));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.11, 0.04), black, 0, 0.04, 0.3, 0.1));
+  } else if (m === 'firework') {
+    for (let k = 0; k < 5; k++) g.add(part(tube(0.06, 0.06, 0.18, 16), k % 2 ? whiteP : red, 0, 0.12, -0.25 + k * 0.18));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.12, 0.045), black, 0, 0.03, 0.0, 0.25));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.11, 0.04), black, 0, 0.04, 0.3, 0.1));
+  } else if (m === 'sticky') {
+    g.add(part(new THREE.BoxGeometry(0.08, 0.05, 0.11), olive, 0, 0, 0));
+    g.add(part(new THREE.BoxGeometry(0.02, 0.012, 0.02), glowRed, 0, 0.03, 0.02));
+  } else if (m === 'molotov') {
+    g.add(part(new THREE.CylinderGeometry(0.035, 0.035, 0.16, 12), bottleGlass, 0, 0.06, 0));
+    g.add(part(new THREE.CylinderGeometry(0.012, 0.03, 0.06, 10), bottleGlass, 0, 0.17, 0));
+    g.add(part(new THREE.CylinderGeometry(0.012, 0.012, 0.06, 8), whiteP, 0, 0.22, 0));
+    g.add(part(new THREE.SphereGeometry(0.02, 8, 6), glowOrange, 0, 0.26, 0));
+  } else if (m === 'yeet') {
+    g.add(part(tube(0.07, 0.08, 0.55, 18), orange, 0, 0.08, 0.35));
+    g.add(part(tube(0.08, 0.13, 0.12, 18), orange, 0, 0.08, 0.68));
+    g.add(part(new THREE.TorusGeometry(0.075, 0.012, 8, 18), black, 0, 0.08, 0.2));
+    g.add(part(new THREE.TorusGeometry(0.075, 0.012, 8, 18), black, 0, 0.08, 0.5));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.1, 0.04), black, 0, -0.03, -0.02, 0.25));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.09, 0.04), black, 0, 0.0, 0.34));
+    g.add(part(new THREE.SphereGeometry(0.05, 12, 8), glowOrange, 0, 0.08, 0.7));
+  } else if (m === 'hole') {
+    g.add(part(new THREE.TorusGeometry(0.11, 0.018, 8, 24), steel, 0, 0.1, 0.45));
+    g.add(part(new THREE.SphereGeometry(0.07, 16, 12), new THREE.MeshBasicMaterial({ color: 0x000000 }), 0, 0.1, 0.45));
+    g.add(part(new THREE.TorusGeometry(0.085, 0.006, 6, 24), glowPurple, 0, 0.1, 0.45));
+    g.add(part(tube(0.035, 0.035, 0.45, 14), black, 0, 0.1, 0.12));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.12, 0.045), black, 0, 0.03, 0.0, 0.25));
+    g.add(part(new THREE.BoxGeometry(0.03, 0.11, 0.04), black, 0, 0.04, 0.28, 0.1));
+  } else if (m === 'sawnoff') {
+    for (const x of [-0.014, 0.014]) g.add(part(tube(0.014, 0.014, 0.36, 12), steel, x, 0.04, 0.22));
+    g.add(part(new THREE.BoxGeometry(0.05, 0.05, 0.14), steel, 0, 0.03, 0.0));
+    g.add(part(new THREE.BoxGeometry(0.035, 0.11, 0.05), wood, 0, -0.04, -0.06, 0.4));
+    g.add(part(new THREE.BoxGeometry(0.04, 0.03, 0.18), wood, 0, 0.015, 0.16));
+  } else return false;
+  return true;
+}
+
+function stickyMesh(): THREE.Object3D {
+  const g = new THREE.Group();
+  builtMore('sticky', g);
+  g.scale.setScalar(1.6);
+  return g;
+}
+function molotovMesh(): THREE.Object3D {
+  const g = new THREE.Group();
+  builtMore('molotov', g);
+  return g;
+}
+function flareMesh(): THREE.Object3D {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 0.6, 0.3), toneMapped: false }));
+  m.frustumCulled = false;
+  return m;
+}
+function yeetMesh(): THREE.Object3D {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 1.8, 0.3), toneMapped: false }));
+  m.frustumCulled = false;
+  return m;
+}
+function holeOrbMesh(): THREE.Object3D {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(0.25, 14, 10), new THREE.MeshBasicMaterial({ color: 0x000000 })));
+  g.add(new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.05, 8, 24), glowPurple));
+  return g;
+}
+let discT: THREE.Texture | null = null;
+/** the glow round the hole: bright at the edge of the black, fading out in swirls */
+function discTex() {
+  if (discT) return discT;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const x = c.getContext('2d')!;
+  const gr = x.createRadialGradient(128, 128, 36, 128, 128, 128);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.2, 'rgba(255,255,255,.75)');
+  gr.addColorStop(0.55, 'rgba(255,255,255,.18)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = gr;
+  x.fillRect(0, 0, 256, 256);
+  // swirl streaks
+  x.globalCompositeOperation = 'destination-out';
+  for (let k = 0; k < 40; k++) {
+    x.beginPath();
+    const a = Math.random() * Math.PI * 2, r = 50 + Math.random() * 70;
+    x.arc(128, 128, r, a, a + 0.6 + Math.random());
+    x.lineWidth = 2 + Math.random() * 5;
+    x.strokeStyle = `rgba(0,0,0,${0.2 + Math.random() * 0.4})`;
+    x.stroke();
+  }
+  discT = new THREE.CanvasTexture(c);
+  return discT;
+}
+
+/** the hole itself: a black sphere, a bright disc of stuff falling in round it (turned to face the camera) */
+function holeMesh(): THREE.Group {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(2.2, 32, 20), new THREE.MeshBasicMaterial({ color: 0x000000, fog: false })));
+  const disc = new THREE.Mesh(
+    new THREE.RingGeometry(2.2, 7.5, 64, 1),
+    new THREE.MeshBasicMaterial({ map: discTex(), color: new THREE.Color(2.2, 0.8, 3.0), transparent: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }),
+  );
+  g.add(disc);
+  const halo = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.6, 64, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3, 6), transparent: true, opacity: 0.9, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+  g.add(halo);
+  g.traverse((o) => (o.frustumCulled = false));
+  return g;
+}
+
 function built(m: Model): THREE.Group {
   const g = new THREE.Group();
+  if (builtMore(m, g)) return g;
   if (m === 'minigun') {
     // six barrels round a spinning hub, the motor housing, a carry handle on top, the belt box below
     const barrels = new THREE.Group();

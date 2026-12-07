@@ -115,12 +115,42 @@ export class Audio {
   }
 
   /** a short burst (impacts, shots, thumps) */
-  burst(kind: 'shot' | 'impact' | 'thud' | 'glass' | 'punch' | 'horn' | 'cash' | 'pass' | 'boom', vol = 1, dist = 0) {
+  burst(kind: 'shot' | 'impact' | 'thud' | 'glass' | 'punch' | 'horn' | 'cash' | 'pass' | 'boom' | 'splat', vol = 1, dist = 0) {
     const C = this.ctx;
     if (!C) return;
     const att = Math.max(0, 1 - dist / 220) ** 2 * vol;
     if (att < 0.01) return;
     const t = C.currentTime;
+    if (kind === 'splat') {
+      // wet: a squelch of band-passed noise wobbling down, and a soft low slap under it
+      for (let k = 0; k < 3; k++) {
+        const src = C.createBufferSource();
+        src.buffer = this.noiseBuf;
+        const f = C.createBiquadFilter();
+        f.type = 'bandpass';
+        f.Q.value = 3.5;
+        const t0 = t + k * 0.045;
+        f.frequency.setValueAtTime(1100 - k * 220, t0);
+        f.frequency.exponentialRampToValueAtTime(260, t0 + 0.22);
+        const g = C.createGain();
+        g.gain.setValueAtTime(0, t0);
+        g.gain.linearRampToValueAtTime(0.9 * att, t0 + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.26);
+        src.connect(f).connect(g).connect(this.sfx);
+        src.start(t0, Math.random());
+        src.stop(t0 + 0.3);
+      }
+      const o = C.createOscillator();
+      o.frequency.setValueAtTime(110, t);
+      o.frequency.exponentialRampToValueAtTime(38, t + 0.18);
+      const og = C.createGain();
+      og.gain.setValueAtTime(0.7 * att, t);
+      og.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      o.connect(og).connect(this.sfx);
+      o.start(t);
+      o.stop(t + 0.25);
+      return;
+    }
     if (kind === 'horn') {
       const g = C.createGain();
       g.gain.setValueAtTime(0.0, t);
@@ -187,7 +217,7 @@ export class Audio {
   }
 
   /** a gun (or a launcher, a ray gun, a reel): its own crack, body and tail */
-  gun(kind: 'pistol' | 'smg' | 'rifle' | 'shotgun' | 'sniper' | 'minigun' | 'launch' | 'zap' | 'throw' | 'click' | 'reload' | 'whoosh' | 'splash' | 'reel', vol = 1, dist = 0) {
+  gun(kind: 'pistol' | 'smg' | 'rifle' | 'shotgun' | 'sniper' | 'minigun' | 'launch' | 'zap' | 'throw' | 'click' | 'reload' | 'whoosh' | 'splash' | 'reel' | 'revolver' | 'heavy' | 'flame' | 'laser' | 'rail' | 'swing' | 'saw' | 'thump' | 'tommy' | 'cannon', vol = 1, dist = 0) {
     const C = this.ctx;
     if (!C) return;
     const att = Math.max(0, 1 - dist / 260) ** 2 * vol;
@@ -277,14 +307,88 @@ export class Audio {
       case 'reel':
         tone(2600, 2500, 0.025, 0.06, 'square');
         break;
+      case 'revolver':
+        noise(0.45, 'lowpass', 2400, 1.0);
+        noise(0.04, 'highpass', 5200, 0.5);
+        tone(120, 32, 0.3, 0.8);
+        break;
+      case 'heavy':
+        noise(1.2, 'lowpass', 1800, 1.0);
+        noise(0.08, 'highpass', 5000, 0.7);
+        tone(60, 18, 0.8, 1.0);
+        break;
+      case 'tommy':
+        noise(0.16, 'lowpass', 2600, 0.7);
+        tone(150, 45, 0.1, 0.45);
+        break;
+      case 'cannon':
+        noise(0.07, 'lowpass', 2200, 0.55);
+        tone(110, 40, 0.06, 0.4, 'square');
+        break;
+      case 'flame':
+        noise(0.35, 'bandpass', 700, 0.5, 0.5, t, 380);
+        noise(0.3, 'lowpass', 300, 0.4);
+        break;
+      case 'laser':
+        tone(1800, 300, 0.18, 0.22, 'sawtooth');
+        tone(3600, 600, 0.12, 0.1, 'square');
+        break;
+      case 'rail':
+        tone(200, 3200, 0.12, 0.2, 'sawtooth', t);
+        noise(0.6, 'highpass', 2500, 0.6, 0.7, t + 0.1);
+        tone(90, 25, 0.5, 0.9, 'sine', t + 0.1);
+        break;
+      case 'swing':
+        noise(0.16, 'bandpass', 1400, 0.35, 1.4, t, 500);
+        break;
+      case 'saw':
+        tone(95, 110, 0.4, 0.25, 'sawtooth');
+        tone(190, 230, 0.4, 0.12, 'square');
+        break;
+      case 'thump':
+        noise(0.25, 'lowpass', 700, 0.7);
+        tone(90, 35, 0.22, 0.8);
+        break;
     }
   }
 
   /** per frame: engine (speed m/s, throttle), slip, siren distance, surf distance */
-  update(dt: number, s: { inCar: boolean; speed: number; throttle: number; slip: number; sirenD: number; sirenPhase: number; beachD: number; radio: boolean; night: number; superCar?: boolean }) {
+  private jetNode: { g: GainNode; f: BiquadFilterNode; o: OscillatorNode; og: GainNode } | null = null;
+
+  update(dt: number, s: { inCar: boolean; speed: number; throttle: number; slip: number; sirenD: number; sirenPhase: number; beachD: number; radio: boolean; night: number; superCar?: boolean; jet?: number }) {
     const C = this.ctx;
     if (!C || !this.engine) return;
     const t = C.currentTime;
+    // the jet: a roar of filtered noise and a turbine whine, both with the throttle
+    const jt = s.jet ?? -1;
+    if (jt >= 0 && !this.jetNode) {
+      const src = this.loopNoise();
+      const f = C.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 600;
+      const g = C.createGain();
+      g.gain.value = 0;
+      src.connect(f).connect(g).connect(this.sfx);
+      const o = C.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = 900;
+      const of = C.createBiquadFilter();
+      of.type = 'bandpass';
+      of.frequency.value = 2400;
+      of.Q.value = 4;
+      const og = C.createGain();
+      og.gain.value = 0;
+      o.connect(of).connect(og).connect(this.sfx);
+      o.start();
+      this.jetNode = { g, f, o, og };
+    }
+    if (this.jetNode) {
+      const on = jt >= 0;
+      glide(this.jetNode.g.gain, on ? 0.1 + jt * 0.22 : 0, t, 0.15);
+      glide(this.jetNode.f.frequency, 400 + jt * 1600, t, 0.2);
+      glide(this.jetNode.o.frequency, 700 + jt * 1500, t, 0.3);
+      glide(this.jetNode.og.gain, on ? 0.012 + jt * 0.02 : 0, t, 0.2);
+    }
     const e = this.engine;
     if (s.inCar) {
       // gears: shift up at ~85% of each band

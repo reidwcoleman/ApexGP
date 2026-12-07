@@ -53,6 +53,29 @@ export class Human {
   ai: unknown = null;
   /** in a vehicle */
   vehicle: unknown = null;
+  /** thrown through the air (hit by a car, a blast): vertical speed, and the tumble about the fall axis */
+  airVy = 0;
+  airborne = false;
+  private tumble = 0;
+  private tumbleRate = 0;
+  /** called when a thrown body comes down (speed it hit the ground at) */
+  onLand: ((h: Human, vy: number) => void) | null = null;
+  /** gone to pieces: the body is hidden, the gibs are elsewhere */
+  gibbed = false;
+  /** bled into a pool already (gore.ts); sent sky-high by the Yeet Cannon */
+  bled = false;
+  yeeted = false;
+  /** bumped each time a pooled body is used again (so old effects let go of it) */
+  life = 0;
+
+  /** a recycled body back on its feet: none of the last one's gore */
+  revive() {
+    this.gibbed = this.bled = this.yeeted = this.airborne = false;
+    this.airVy = 0;
+    this.tumble = this.tumbleRate = 0;
+    this.root.visible = this.visible = true;
+    this.life++;
+  }
 
   constructor(kit: PeopleKit, look: Look) {
     this.person = new Person(kit, look);
@@ -68,7 +91,10 @@ export class Human {
 
   /** move with a desired velocity (m/s, world xz), collide, animate */
   move(dt: number, want: THREE.Vector2, world: CollisionWorld | null, groundY: (x: number, z: number) => number, accel = 12) {
-    if (this.state === 'dead' || this.state === 'down' || this.state === 'car') {
+    if (this.airborne) {
+      // through the air: no grip, a little drag
+      this.vel.multiplyScalar(Math.max(0, 1 - dt * 0.25));
+    } else if (this.state === 'dead' || this.state === 'down' || this.state === 'car') {
       this.vel.multiplyScalar(Math.max(0, 1 - dt * 6));
     } else {
       const k = Math.min(1, accel * dt);
@@ -90,8 +116,35 @@ export class Human {
       }
     }
     const gy = groundY(this.pos.x, this.pos.z);
-    // kerbs: step up onto sidewalks
-    this.pos.y += (Math.max(gy, this.kerb) - this.pos.y) * Math.min(1, dt * 14);
+    const floor = Math.max(gy, this.kerb);
+    if (this.airborne) {
+      this.airVy -= 9.8 * dt;
+      this.pos.y += this.airVy * dt;
+      this.tumble += this.tumbleRate * dt;
+      if (this.pos.y <= floor && this.airVy < 0) {
+        this.pos.y = floor;
+        const hitV = -this.airVy;
+        if (hitV > 4.5) {
+          // a bounce
+          this.airVy = hitV * 0.28;
+          this.tumbleRate *= 0.5;
+          this.vel.multiplyScalar(0.55);
+        } else {
+          this.airVy = 0;
+          this.airborne = false;
+        }
+        this.onLand?.(this, hitV);
+      }
+    } else {
+      // kerbs: step up onto sidewalks
+      this.pos.y += (floor - this.pos.y) * Math.min(1, dt * 14);
+      // settle the last of the tumble to the nearest whole turn
+      if (this.tumble !== 0) {
+        const tgt = Math.round(this.tumble / (Math.PI * 2)) * Math.PI * 2;
+        this.tumble += (tgt - this.tumble) * Math.min(1, dt * 10);
+        if (Math.abs(tgt - this.tumble) < 0.01) this.tumble = 0;
+      }
+    }
     const sp = this.vel.length();
     if (sp > 0.3 && this.state !== 'down' && this.state !== 'dead') {
       const h = Math.atan2(this.vel.x, this.vel.y);
@@ -138,7 +191,7 @@ export class Human {
     this.root.rotation.set(0, this.heading, 0);
     if (this.fall > 0) {
       // tip over about the fall axis (a body falling flat), pivoting at the feet
-      const q = new THREE.Quaternion().setFromAxisAngle(this.fallAxis, (this.fall * Math.PI) / 2 * 0.98);
+      const q = new THREE.Quaternion().setFromAxisAngle(this.fallAxis, (this.fall * Math.PI) / 2 * 0.98 + this.tumble);
       this.root.quaternion.premultiply(q);
       this.root.position.y += 0.12 * this.fall;
     }
@@ -168,6 +221,14 @@ export class Human {
       this.state = 'down';
       this.downT = 2.5 + Math.random() * 2;
     }
+  }
+
+  /** thrown up into the air (a car at speed, a blast): up at vy m/s, tumbling */
+  launch(vy: number, spin = 6) {
+    this.airborne = true;
+    this.airVy = Math.max(this.airVy, vy);
+    this.pos.y += 0.05;
+    this.tumbleRate = spin * (Math.random() < 0.5 ? -1 : 1) * (0.7 + Math.random() * 0.6);
   }
 
   kill(dx = 0, dz = 1) {

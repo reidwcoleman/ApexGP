@@ -14,6 +14,9 @@ export class Input {
   constructor(private el: HTMLElement) {
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
+      // typing in a box (the chat): not for the game
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
       if (['Space', 'ArrowUp', 'ArrowDown', 'Tab'].includes(e.code)) e.preventDefault();

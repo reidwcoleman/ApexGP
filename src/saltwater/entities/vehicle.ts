@@ -41,6 +41,12 @@ export const CAR_SPECS: Record<string, CarSpec> = {
   drift: { name: 'Kaze R', vmax: 74, accel: 10.5, grip: 8.4, mass: 1240, drifty: 1.6, paints: [0xf2f2f2, 0x111214, 0xf5b700, 0x00b3a4, 0x7a3cff, 0xff2d55] },
   limo: { name: 'Regent Stretch', vmax: 50, accel: 6.2, grip: 6.6, mass: 2900, paints: [0x0d0d0f, 0xf2f2f2, 0x1d2a3a] },
   jeep: { name: 'Gator 4x4', vmax: 50, accel: 7.4, grip: 6.8, mass: 2000, paints: [0x4d5a3c, 0xc7b89a, 0x2f3236, 0xb3261e, 0xf2f2f2, 0x1f4e79] },
+  // drift and race cars (2026-12-07)
+  rally: { name: 'Sirocco Rally', vmax: 70, accel: 11, grip: 9.0, mass: 1300, drifty: 1.35, paints: [0x1c3f94, 0xf2f2f2, 0xf5b700, 0xd8262f, 0x111214] },
+  gt: { name: 'Hayate GT', vmax: 78, accel: 10.8, grip: 8.6, mass: 1380, drifty: 1.7, paints: [0xf2f2f2, 0xff2d55, 0x111214, 0x00b3a4, 0xf26a1b, 0x7a3cff] },
+  classic: { name: "Corsair '72", vmax: 72, accel: 10.2, grip: 7.2, mass: 1550, drifty: 1.8, paints: [0x2d5e3a, 0xf5b700, 0x6b1f22, 0x1c3f94, 0xe8e6e1, 0x0f1012] },
+  ta: { name: 'Raijin TA', vmax: 86, accel: 12, grip: 10.8, mass: 1280, drifty: 1.2, paints: [0x00b3a4, 0x111214, 0xf2f2f2, 0xff2d55, 0xf5b700] },
+  vortex: { name: 'Vortex', vmax: 102, accel: 13.5, grip: 12, mass: 1320, paints: [0xf2b705, 0x111214, 0x7a3cff, 0x1f8fff, 0xe8e6e1, 0xc8102e] },
 };
 
 export type Driver = 'player' | 'ai' | 'police' | null;

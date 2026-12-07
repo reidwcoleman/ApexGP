@@ -13,7 +13,7 @@ import type { CollisionWorld } from '../physics/collide';
  */
 
 const LANE = 3.4;
-const TYPES = ['sedan', 'sedan', 'sedan', 'compact', 'compact', 'suv', 'suv', 'pickup', 'coupe', 'van', 'taxi', 'sports', 'sedan', 'suv', 'compact', 'tarpon', 'sedan', 'coupe', 'stiletto', 'compact', 'muscle', 'hatch', 'wagon', 'drift', 'jeep', 'wagon', 'hatch', 'limo', 'muscle', 'jeep'];
+const TYPES = ['sedan', 'sedan', 'sedan', 'compact', 'compact', 'suv', 'suv', 'pickup', 'coupe', 'van', 'taxi', 'sports', 'sedan', 'suv', 'compact', 'tarpon', 'sedan', 'coupe', 'stiletto', 'compact', 'muscle', 'hatch', 'wagon', 'drift', 'jeep', 'wagon', 'hatch', 'limo', 'muscle', 'jeep', 'gt', 'rally', 'classic', 'ta', 'vortex', 'gt', 'classic'];
 
 export interface AiDriver {
   edge: number;

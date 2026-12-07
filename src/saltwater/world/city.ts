@@ -681,6 +681,10 @@ export class City {
   }
 
   private lodPairs: { hi: THREE.Object3D; lo: THREE.Object3D; cx: number; cz: number; r: number; range: number }[] = [];
+  /** every drawn piece of the city with its centre (the end of the world moves them about) */
+  pieces(): { obj: THREE.Object3D; cx: number; cz: number }[] {
+    return [...this.chunks.map((c) => ({ obj: c.mesh, cx: c.cx, cz: c.cz })), ...this.lodPairs.flatMap((p) => [{ obj: p.hi, cx: p.cx, cz: p.cz }, { obj: p.lo, cx: p.cx, cz: p.cz }])];
+  }
   /** chunk visibility and detail by distance from the camera */
   update(cam: THREE.Vector3) {
     for (const c of this.chunks) {

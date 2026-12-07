@@ -143,6 +143,31 @@ CARS = {
                  gh=(0.29, 0.995), roof=1.92, ws=0.06, rw=0.0, crown=0.02,
                  half=[(0, 0.86), (0.04, 0.97), (0.2, 1.0), (1, 1.0)], tumble=0.92,
                  bpillar=0.55, cpillar=0.03, lights='round', grille='tall', rails=True),
+    # ---- added 2026-12-07: drift and race cars
+    'rally': dict(flare=0.085, sill=0.04, L=4.3, W=1.86, wb=2.62, fo=0.86, wr=0.34, tread=0.1,
+                  bottom=[(0, 0.32), (0.07, 0.19), (0.93, 0.2), (1, 0.36)],
+                  belt=[(0, 0.6), (0.06, 0.76), (0.22, 0.84), (0.33, 0.88), (0.86, 0.97), (0.97, 0.96), (1, 0.8)],
+                  gh=(0.32, 0.93), roof=1.45, ws=0.18, rw=0.06, crown=0.03,
+                  half=[(0, 0.74), (0.06, 0.88), (0.2, 0.93), (0.85, 0.93), (1, 0.85)], tumble=0.8,
+                  bpillar=0.58, cpillar=0.08, lights='round', grille='splitter', spoiler=True, intakes=True, rails=True),
+    'gt': dict(flare=0.055, sill=0.04, L=4.52, W=1.84, wb=2.6, fo=0.98, wr=0.345, tread=0.09,
+               bottom=[(0, 0.25), (0.07, 0.13), (0.93, 0.14), (1, 0.3)],
+               belt=[(0, 0.52), (0.08, 0.64), (0.3, 0.72), (0.45, 0.77), (0.72, 0.86), (0.9, 0.9), (0.97, 0.85), (1, 0.66)],
+               gh=(0.4, 0.86), roof=1.25, ws=0.18, rw=0.17, crown=0.02,
+               half=[(0, 0.74), (0.07, 0.9), (0.3, 0.94), (0.7, 0.96), (0.92, 0.92), (1, 0.8)], tumble=0.72,
+               bpillar=None, cpillar=0.0, lights='slim', grille='splitter', spoiler=True, intakes=True),
+    'classic': dict(flare=0.05, sill=0.03, L=4.72, W=1.9, wb=2.8, fo=0.98, wr=0.35, tread=0.09,
+                    bottom=[(0, 0.3), (0.06, 0.16), (0.94, 0.17), (1, 0.33)],
+                    belt=[(0, 0.66), (0.04, 0.76), (0.2, 0.8), (0.45, 0.84), (0.75, 0.88), (0.92, 0.9), (0.98, 0.86), (1, 0.72)],
+                    gh=(0.42, 0.92), roof=1.28, ws=0.16, rw=0.26, crown=0.02,
+                    half=[(0, 0.82), (0.04, 0.93), (0.25, 0.95), (0.75, 0.97), (0.96, 0.95), (1, 0.86)], tumble=0.74,
+                    bpillar=None, cpillar=0.0, lights='round', grille='wide', spoiler=True),
+    'ta': dict(flare=0.1, sill=0.05, L=4.6, W=2.0, wb=2.66, fo=1.02, wr=0.35, tread=0.11, arch_gap=0.03,
+               bottom=[(0, 0.2), (0.07, 0.1), (0.93, 0.11), (1, 0.26)],
+               belt=[(0, 0.48), (0.08, 0.62), (0.24, 0.7), (0.38, 0.74), (0.66, 0.84), (0.86, 0.88), (0.96, 0.84), (1, 0.64)],
+               gh=(0.36, 0.82), roof=1.2, ws=0.2, rw=0.16, crown=0.02,
+               half=[(0, 0.76), (0.08, 0.92), (0.35, 0.95), (0.68, 1.0), (0.9, 0.98), (1, 0.86)], tumble=0.68,
+               bpillar=None, cpillar=0.0, lights='slim', grille='splitter', spoiler=True, intakes=True),
 }
 # variants (same body, different dress)
 VARIANTS = {
@@ -903,7 +928,7 @@ def split_material(o, matname, newname):
     return g
 
 
-ALL = ['sedan', 'coupe', 'suv', 'pickup', 'compact', 'sports', 'van', 'taxi', 'police', 'muscle', 'hatch', 'wagon', 'drift', 'limo', 'jeep']
+ALL = ['sedan', 'coupe', 'suv', 'pickup', 'compact', 'sports', 'van', 'taxi', 'police', 'muscle', 'hatch', 'wagon', 'drift', 'limo', 'jeep', 'rally', 'gt', 'classic', 'ta']
 
 if __name__ == '__main__':
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []

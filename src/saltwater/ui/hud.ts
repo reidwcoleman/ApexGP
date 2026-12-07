@@ -9,7 +9,7 @@ import type { CityMap } from '../world/map';
 export interface Blip {
   x: number;
   z: number;
-  kind: 'mission' | 'police' | 'target' | 'car' | 'dest' | 'shop' | 'race' | 'boat' | 'way';
+  kind: 'mission' | 'police' | 'target' | 'car' | 'dest' | 'shop' | 'race' | 'boat' | 'way' | 'jet';
   label?: string;
 }
 
@@ -220,6 +220,9 @@ export class Hud {
     this.els.help.innerHTML = html;
   }
 
+  /** the police search circle on the radar (null when nobody's looking) */
+  search: { x: number; z: number; r: number } | null = null;
+
   update(dt: number, px: number, pz: number, camYaw: number, heading: number, blips: Blip[], waypoint: { x: number; z: number } | null, route: { x: number; z: number }[] | null = null) {
     if (this.dlgT > 0 && (this.dlgT -= dt) <= 0) this.els.dlg.classList.remove('on');
     if (this.toastT > 0 && (this.toastT -= dt) <= 0) this.els.toast.classList.remove('on');
@@ -249,6 +252,18 @@ export class Hud {
     g.translate(R, R);
     g.rotate(camYaw);
     const toR = (x: number, z: number) => [(x - px) * zoom, (z - pz) * zoom] as const;
+    // the police search area (they last saw you in there): get out of it and stay out of sight
+    if (this.search) {
+      const [sx, sz] = toR(this.search.x, this.search.z);
+      const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 260);
+      g.fillStyle = `rgba(255,60,70,${0.12 + pulse * 0.08})`;
+      g.strokeStyle = `rgba(120,170,255,${0.55 + pulse * 0.3})`;
+      g.lineWidth = 4;
+      g.beginPath();
+      g.arc(sx, sz, this.search.r * zoom, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
     // the GPS route along the roads (or a straight line to the waypoint)
     if (route && route.length > 1) {
       g.strokeStyle = 'rgba(190,120,255,.95)';
@@ -284,12 +299,27 @@ export class Hud {
       g.save();
       g.translate(x, z);
       g.rotate(-camYaw);
-      const col = bl.kind === 'police' ? '#ff4d4d' : bl.kind === 'mission' ? '#ff8fa3' : bl.kind === 'race' ? '#7cf' : bl.kind === 'dest' || bl.kind === 'target' ? '#ffd166' : bl.kind === 'shop' ? '#9dffb0' : bl.kind === 'boat' ? '#5ee0ff' : bl.kind === 'way' ? '#c78bff' : '#fff';
+      const col = bl.kind === 'police' ? '#ff4d4d' : bl.kind === 'mission' ? '#ff8fa3' : bl.kind === 'race' ? '#7cf' : bl.kind === 'dest' || bl.kind === 'target' ? '#ffd166' : bl.kind === 'shop' ? '#9dffb0' : bl.kind === 'boat' ? '#5ee0ff' : bl.kind === 'way' ? '#c78bff' : bl.kind === 'jet' ? '#7dffb0' : '#fff';
       g.fillStyle = col;
       g.strokeStyle = '#111';
       g.lineWidth = 3;
       g.beginPath();
       if (bl.kind === 'police') g.arc(0, 0, 8, 0, Math.PI * 2);
+      else if (bl.kind === 'jet') {
+        // a little plane
+        g.moveTo(0, -13);
+        g.lineTo(3, -4);
+        g.lineTo(13, 3);
+        g.lineTo(3, 2);
+        g.lineTo(3, 9);
+        g.lineTo(7, 13);
+        g.lineTo(-7, 13);
+        g.lineTo(-3, 9);
+        g.lineTo(-3, 2);
+        g.lineTo(-13, 3);
+        g.lineTo(-3, -4);
+        g.closePath();
+      }
       else if (bl.kind === 'mission') {
         g.moveTo(0, -13);
         g.lineTo(11, 8);

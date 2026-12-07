@@ -61,6 +61,7 @@ export class Peds {
       if (d < (this.list.length < 8 ? 12 : 35) || d > 85) continue;
       if (!m.isLand(p.x, p.y)) continue;
       const h = this.pool.pop() ?? new Human(this.kit, randomLook(this.r));
+      h.revive();
       h.state = 'walk';
       h.health = 100;
       h.downT = 0;
@@ -100,6 +101,9 @@ export class Peds {
     }
   }
 
+  /** a car ran somebody down (the gore, the police) */
+  onCarHit: ((h: Human, car: { pos: THREE.Vector3; vel: THREE.Vector2; speed: number; halfL: number; halfW: number; yaw: number }) => void) | null = null;
+
   update(dt: number, focus: THREE.Vector3, cars: { pos: THREE.Vector3; vel: THREE.Vector2; speed: number; halfL: number; halfW: number; yaw: number }[]) {
     this.spawnT -= dt;
     if (this.spawnT <= 0 && this.list.length < this.max) {
@@ -132,7 +136,8 @@ export class Peds {
             h.knock(c.vel.x, c.vel.y, Math.min(9, sp * 0.6), sp > 13);
             if (sp > 13 || h.health <= 0) h.state = 'dead';
             ai.fear = 10;
-            continue;
+            this.onCarHit?.(h, c);
+            break;
           }
           if (along > 0 && along < c.halfL + c.speed * 0.9 && Math.abs(side) < c.halfW + 1.5 && ai.fear <= 0) {
             ai.fear = 4;

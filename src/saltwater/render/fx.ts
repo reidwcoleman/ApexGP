@@ -131,6 +131,30 @@ export class Fx {
     for (let i = 0; i < 6; i++) this.emit({ x: at.x, y: at.y, z: at.z, vx: (Math.random() - 0.5) * 1.5, vy: Math.random() * 1.2, vz: (Math.random() - 0.5) * 1.5, life: 0.4, max: 0.4, size: 0.12, grow: 0.2, r: 0.35, g: 0.03, b: 0.03, a: 0.8, grav: 6 });
   }
 
+  /** one drop of blood: dark red, heavy, it falls */
+  blood(at: THREE.Vector3, vel: THREE.Vector3, size = 0.08) {
+    const c = 0.28 + Math.random() * 0.16;
+    this.emit({ x: at.x, y: at.y, z: at.z, vx: vel.x, vy: vel.y, vz: vel.z, life: 0.7 + Math.random() * 0.5, max: 1.1, size, grow: -0.02, r: c, g: 0.008, b: 0.012, a: 0.95, grav: 9.8, drag: 0.985 });
+  }
+
+  /** a red mist hanging after a hit */
+  bloodMist(at: THREE.Vector3, vel: THREE.Vector3) {
+    this.emit({ x: at.x + (Math.random() - 0.5) * 0.2, y: at.y + (Math.random() - 0.5) * 0.2, z: at.z + (Math.random() - 0.5) * 0.2, vx: vel.x * 0.15 + (Math.random() - 0.5), vy: vel.y * 0.1 + Math.random() * 0.5, vz: vel.z * 0.15 + (Math.random() - 0.5), life: 0.7, max: 0.7, size: 0.25, grow: 1.1, r: 0.32, g: 0.02, b: 0.03, a: 0.45, drag: 0.94 });
+  }
+
+  /** a column of fire (the flamethrower): flame thrown along vel that rises and curls */
+  flameJet(at: THREE.Vector3, vel: THREE.Vector3, k = 1) {
+    this.emit({ x: at.x, y: at.y, z: at.z, vx: vel.x + (Math.random() - 0.5) * 1.5, vy: vel.y + (Math.random() - 0.5) * 1.5, vz: vel.z + (Math.random() - 0.5) * 1.5, life: 0.45 + Math.random() * 0.25, max: 0.7, size: 0.25 * k, grow: 2.4 * k, r: 1, g: 0.35 + Math.random() * 0.3, b: 0.06, a: 0.95, add: true, drag: 0.93, grav: -2 });
+  }
+
+  /** a beam of light from a to b (the laser rifle / rail gun) as a line of glints */
+  beam(a: THREE.Vector3, b: THREE.Vector3, col: THREE.Color, n = 30, size = 0.12) {
+    for (let i = 0; i < n; i++) {
+      const t = i / n;
+      this.emit({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t, vx: (Math.random() - 0.5) * 0.3, vy: (Math.random() - 0.5) * 0.3, vz: (Math.random() - 0.5) * 0.3, life: 0.25, max: 0.25, size, grow: -0.3, r: col.r, g: col.g, b: col.b, a: 1, add: true });
+    }
+  }
+
   tyreSmoke(at: THREE.Vector3, k: number) {
     if (Math.random() > k) return;
     this.emit({ x: at.x + (Math.random() - 0.5) * 0.3, y: at.y + 0.2, z: at.z + (Math.random() - 0.5) * 0.3, vx: (Math.random() - 0.5) * 0.6, vy: 0.5 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 0.6, life: 1.6, max: 1.6, size: 0.6, grow: 2.2, r: 0.85, g: 0.85, b: 0.85, a: 0.32 * k, drag: 0.97 });
@@ -145,16 +169,21 @@ export class Fx {
     this.emit({ x: at.x + (Math.random() - 0.5) * 0.8, y: at.y, z: at.z + (Math.random() - 0.5) * 0.8, vx: 0, vy: 1.8 + Math.random(), vz: 0, life: 0.6, max: 0.6, size: 0.7, grow: -0.6, r: 1, g: 0.45 + Math.random() * 0.2, b: 0.1, a: 0.9, add: true });
   }
 
+  /** flames licking up off burning ground (a molotov, a flare): deeper orange, thinner, so a patch of them doesn't burn out to white */
+  groundFire(at: THREE.Vector3) {
+    this.emit({ x: at.x, y: at.y, z: at.z, vx: (Math.random() - 0.5) * 0.4, vy: 1.4 + Math.random() * 1.2, vz: (Math.random() - 0.5) * 0.4, life: 0.55, max: 0.55, size: 0.55, grow: -0.5, r: 0.9, g: 0.26 + Math.random() * 0.14, b: 0.04, a: 0.55, add: true });
+  }
+
   /** a car going up: fireball, a shock of sparks, black smoke rolling up, debris, a big flash */
-  explode(at: THREE.Vector3) {
+  explode(at: THREE.Vector3, k = 1) {
     for (let i = 0; i < 46; i++) {
-      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.1, Math.random() - 0.5).normalize().multiplyScalar(2 + Math.random() * 7);
-      this.emit({ x: at.x, y: at.y, z: at.z, vx: v.x, vy: v.y, vz: v.z, life: 0.5 + Math.random() * 0.5, max: 0.9, size: 1.4 + Math.random() * 1.6, grow: 2.5, r: 1, g: 0.42 + Math.random() * 0.25, b: 0.08, a: 1, add: true, drag: 0.92 });
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.1, Math.random() - 0.5).normalize().multiplyScalar((2 + Math.random() * 7) * k);
+      this.emit({ x: at.x, y: at.y, z: at.z, vx: v.x, vy: v.y, vz: v.z, life: 0.5 + Math.random() * 0.5, max: 0.9, size: (1.4 + Math.random() * 1.6) * k, grow: 2.5 * k, r: 1, g: 0.42 + Math.random() * 0.25, b: 0.08, a: 1, add: true, drag: 0.92 });
     }
     for (let i = 0; i < 36; i++) {
-      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 1.2 + 0.3, Math.random() - 0.5).normalize().multiplyScalar(1 + Math.random() * 3);
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 1.2 + 0.3, Math.random() - 0.5).normalize().multiplyScalar((1 + Math.random() * 3) * k);
       const c = 0.06 + Math.random() * 0.08;
-      this.emit({ x: at.x + v.x * 0.3, y: at.y + 0.5, z: at.z + v.z * 0.3, vx: v.x, vy: v.y + 1.5, vz: v.z, life: 3 + Math.random() * 2.5, max: 5, size: 1.8, grow: 2.8, r: c, g: c, b: c, a: 0.75, drag: 0.97 });
+      this.emit({ x: at.x + v.x * 0.3, y: at.y + 0.5, z: at.z + v.z * 0.3, vx: v.x, vy: v.y + 1.5 * k, vz: v.z, life: 3 + Math.random() * 2.5, max: 5, size: 1.8 * k, grow: 2.8 * k, r: c, g: c, b: c, a: 0.75, drag: 0.97 });
     }
     for (let i = 0; i < 40; i++) {
       const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.3, Math.random() - 0.5).normalize().multiplyScalar(8 + Math.random() * 14);
