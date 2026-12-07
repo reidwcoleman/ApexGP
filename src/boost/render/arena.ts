@@ -2222,7 +2222,10 @@ export function buildArena(): ArenaView {
   root.add(pitch());
   const turf = grass();
   root.add(turf.group);
-  root.add(centreLogo());
+  const logo = centreLogo();
+  // (named: the menus' showroom hides it under the turntable)
+  logo.name = 'centreLogo';
+  root.add(logo);
   const sh = shell();
   root.add(sh);
   const goals = { [-1]: goal(-1, BLUE), [1]: goal(1, ORANGE) } as Record<number, THREE.Group>;

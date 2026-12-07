@@ -5,6 +5,7 @@ import { chromebook } from '../core/chromebook';
 import { botPlan, Guest2, Host, makeCode, packInputs, quant, type CtlMsg, type LobbyPlayer, type LobbyState } from './net.ts';
 import { buildArena, uNear, type ArenaView } from './render/arena.ts';
 import { Wear } from './render/wear.ts';
+import { buildPodium, PODIUM_H } from './render/podium.ts';
 import { asMap, asTime, lookFor, MAPS, TIMES, type MapId, type TimeId } from './render/looks.ts';
 import { BallView } from './render/ball.ts';
 import { CAM, ChaseCam, placeCam } from './render/camera.ts';
@@ -181,7 +182,8 @@ export class Game {
     }
     this.stage.scene.add(this.arena.root, this.field);
     this.stage.scene.add(this.ballPin);
-    this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.fx.group, this.gfx.group);
+    this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.fx.group, this.gfx.group, this.podium.group);
+    this.podium.group.visible = false;
     this.controls = new Controls(canvas);
     this.ui = new UI(uiRoot);
     this.applyProfile(this.ui.profile);
@@ -337,6 +339,9 @@ export class Game {
     this.ui.showLobby(false);
     this.ui.showMenu(true);
     this.controls.enabled = false;
+    // the showroom: your car on the turntable behind the menu
+    this.hero = true;
+    this.buildShowcase();
   }
 
   playOffline(size: number, skill: number, minutes: number): void {
@@ -533,11 +538,9 @@ export class Game {
     ui.onScreen = (id) => {
       if (this.mode !== 'attract') return;
       this.previewTrail = id === 's-garage' && this.ui.gTab === 'trail';
-      if (id === 's-garage' || id === 's-name') this.buildShowcase();
-      else if (this.showcase) {
-        this.field.remove(this.showcase.group);
-        this.showcase = null;
-      }
+      // (every menu screen stands your car in the showroom; the garage walks round it)
+      this.hero = id !== 's-garage';
+      if (!this.showcase || id === 's-garage' || id === 's-name') this.buildShowcase();
     };
     ui.onResume = () => this.setPause(false);
     ui.onLeave = () => this.leaveMatch();
@@ -1455,6 +1458,8 @@ export class Game {
       // camera (the garage hides the match still playing behind it, its sparks too)
       this.fx.group.visible = !(this.showcase && this.mode === 'attract');
       this.gfx.group.visible = !this.fx.group.visible;
+      this.podium.group.visible = false;
+      if (this.logo) this.logo.visible = true;
       if (this.showcase && this.mode === 'attract') this.garage(dt);
       else if (this.dbgCam) {
         this.stage.camera.fov = this.dbgCam.fov;
@@ -1654,21 +1659,23 @@ export class Game {
           const sp = 300 + Math.random() * 260;
           const j2 = 160;
           // the body of the flame, swelling as it hangs
-          fx.spark({ x, y, z, vx: vel.x * 0.12 + back.x * sp + (Math.random() - 0.5) * j2, vy: vel.y * 0.12 + back.y * sp + (Math.random() - 0.5) * j2, vz: vel.z * 0.12 + back.z * sp + (Math.random() - 0.5) * j2 + 20, r: fire[0], g: fire[1], b: fire[2], life: Math.max(0.1, (0.3 + Math.random() * 0.18) * lk - age), size: 38 + Math.random() * 22, grow: 260, drag: 3.6, grav: -120 });
+          fx.spark({ x, y, z, vx: vel.x * 0.12 + back.x * sp + (Math.random() - 0.5) * j2, vy: vel.y * 0.12 + back.y * sp + (Math.random() - 0.5) * j2, vz: vel.z * 0.12 + back.z * sp + (Math.random() - 0.5) * j2 + 20, r: fire[0], g: fire[1], b: fire[2], life: Math.max(0.1, (0.38 + Math.random() * 0.2) * lk - age), size: 44 + Math.random() * 26, grow: 320, drag: 3.4, grav: -130 });
           // a brighter, shorter heart to it
           if (k % 2 === 0) fx.spark({ x, y, z, vx: vel.x * 0.2 + back.x * sp, vy: vel.y * 0.2 + back.y * sp, vz: vel.z * 0.2 + back.z * sp, r: mid[0], g: mid[1], b: mid[2], life: Math.max(0.06, 0.13 * lk - age), size: 30, grow: 110, drag: 3 });
         }
         // white-hot right at the nozzle
         fx.spark({ x: p1.x, y: p1.y, z: p1.z, vx: vel.x * 0.5 + back.x * 300, vy: vel.y * 0.5 + back.y * 300, vz: vel.z * 0.5 + back.z * 300, r: 3.2, g: 3.0, b: 2.6, life: 0.07 * lk, size: 26, grow: 50, drag: 2 });
-        if (Math.random() < 0.4 * parts)
-          fx.spark({ x: p1.x, y: p1.y, z: p1.z, vx: vel.x * 0.3 + back.x * 900 + (Math.random() - 0.5) * 500, vy: vel.y * 0.3 + back.y * 900 + (Math.random() - 0.5) * 500, vz: vel.z * 0.3 + back.z * 900 + (Math.random() - 0.5) * 500, r: 3, g: 2.2, b: 1, life: 0.35 * lk, size: 9, drag: 2.5, grav: 350 });
+        // embers spat out of the jet, glowing as they fall away
+        for (let e = 0; e < 2; e++)
+          if (Math.random() < 0.55 * parts)
+            fx.spark({ x: p1.x, y: p1.y, z: p1.z, vx: vel.x * 0.3 + back.x * 900 + (Math.random() - 0.5) * 600, vy: vel.y * 0.3 + back.y * 900 + (Math.random() - 0.5) * 600, vz: vel.z * 0.3 + back.z * 900 + (Math.random() - 0.5) * 600, r: 3.2, g: 2.1, b: 0.8, life: (0.35 + Math.random() * 0.3) * lk, size: 7 + Math.random() * 6, drag: 2.2, grav: 380 });
       });
       this.lastJets.set(i, { t: this.time, p: now });
       // and the smoke it cools into, rolling out behind
       if (Math.random() < 0.85) {
-        const g = 0.18;
+        const g = 0.15;
         const mp = now[0].clone().lerp(now[now.length - 1], 0.5);
-        fx.smoke({ x: mp.x + back.x * 90, y: mp.y + back.y * 90, z: mp.z + 10 + back.z * 90, vx: vel.x * 0.08 + back.x * 140, vy: vel.y * 0.08 + back.y * 140, vz: 45, r: g, g: g * 1.02, b: g * 1.1, life: 1.0 * lk, size: 70, grow: 240, drag: 2 });
+        fx.smoke({ x: mp.x + back.x * 110, y: mp.y + back.y * 110, z: mp.z + 10 + back.z * 110, vx: vel.x * 0.08 + back.x * 160, vy: vel.y * 0.08 + back.y * 160, vz: 50, r: g, g: g * 1.02, b: g * 1.1, life: 1.35 * lk, size: 84, grow: 300, drag: 1.9 });
       }
       return;
     }
@@ -1729,6 +1736,10 @@ export class Game {
 
   /** the garage: your car on the centre spot, the camera orbiting it */
   private showcase: CarView | null = null;
+  /** the menus' showroom: your car on a turntable, turning, the camera still (the garage orbits) */
+  private hero = false;
+  private readonly podium = buildPodium();
+  private logo: THREE.Object3D | null = null;
   /** the garage's car is showing off its boost trail */
   private previewTrail = false;
   private buildShowcase(): void {
@@ -1739,16 +1750,35 @@ export class Game {
   }
   private garage(dt: number): void {
     const v = this.showcase!;
-    v.group.position.set(0, 0, v.rest);
-    v.group.quaternion.identity();
+    const lift = this.hero ? PODIUM_H : 0;
+    v.group.position.set(0, 0, v.rest + lift);
+    // (the showroom: the car turns on the turntable; the garage: it stands still and the camera goes round)
+    if (this.hero) v.group.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.time * 0.22 + 2.2);
+    else v.group.quaternion.identity();
     v.group.visible = true;
     v.idle(this.time, dt, this.previewTrail);
-    if (this.previewTrail) this.trail(-1, new V3(0, 0, v.rest), v.group.quaternion, new V3(), 0.4);
-    const a = this.time * 0.35;
-    this.stage.camera.fov = 34;
-    this.stage.camera.updateProjectionMatrix();
-    // (offset so the car sits right of the menu)
-    placeCam(this.stage.camera, new V3(Math.cos(a) * 560, Math.sin(a) * 560, 150), new V3(Math.sin(a) * 120, -Math.cos(a) * 120, 22));
+    this.podium.group.visible = this.hero;
+    this.logo ??= this.arena.root.getObjectByName('centreLogo') ?? null;
+    if (this.logo) this.logo.visible = !this.hero;
+    this.podium.update(this.time);
+    if (this.previewTrail) this.trail(-1, new V3(0, 0, v.rest + lift), v.group.quaternion, new V3(), 0.4);
+    if (this.hero) {
+      // a low three-quarter shot, the car to the right of the menu, the camera breathing a little
+      const a = -0.75 + Math.sin(this.time * 0.13) * 0.08;
+      const cam = new V3(Math.cos(a) * 520, Math.sin(a) * 520, 120 + Math.sin(this.time * 0.21) * 10);
+      const d = new V3(-cam.x, -cam.y, 0).norm();
+      // (the look point pushed off to the left of the car, so the car sits right of centre)
+      const left = new V3(-d.y, d.x, 0);
+      this.stage.camera.fov = 30;
+      this.stage.camera.updateProjectionMatrix();
+      placeCam(this.stage.camera, cam, new V3(left.x * 118, left.y * 118, 18));
+    } else {
+      const a = this.time * 0.35;
+      this.stage.camera.fov = 34;
+      this.stage.camera.updateProjectionMatrix();
+      // (offset so the car sits right of the menu)
+      placeCam(this.stage.camera, new V3(Math.cos(a) * 560, Math.sin(a) * 560, 150), new V3(Math.sin(a) * 120, -Math.cos(a) * 120, 22));
+    }
     if (this.dbgCam) {
       this.stage.camera.fov = this.dbgCam.fov;
       this.stage.camera.updateProjectionMatrix();

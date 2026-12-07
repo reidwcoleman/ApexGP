@@ -669,18 +669,19 @@ export class CarView {
     this.coreMat.uniforms.uK.value = this.boostVis;
     for (const f of this.cores) {
       f.visible = this.boostVis > 0.02;
-      f.scale.set(22 + 12 * this.boostVis + Math.sin(t * 90 + f.position.y) * 3, 3.2, 3.2);
+      f.scale.set(26 + 20 * this.boostVis + Math.sin(t * 90 + f.position.y) * 4, 3.6, 3.6);
     }
     this.haloMat.uniforms.uT.value = t;
     this.haloMat.uniforms.uK.value = this.boostVis;
     for (const f of this.halos) {
       f.visible = this.boostVis > 0.02;
-      f.scale.set(70 + 70 * this.boostVis + Math.sin(t * 50 + f.position.y) * 6, 13 + 3 * this.boostVis, 13 + 3 * this.boostVis);
+      f.scale.set(80 + 100 * this.boostVis + Math.sin(t * 50 + f.position.y) * 9, 15 + 5 * this.boostVis, 15 + 5 * this.boostVis);
     }
     for (const f of this.flames) {
       f.visible = this.boostVis > 0.02;
-      const L = 60 + 62 * this.boostVis + Math.sin(t * 70 + f.position.y) * 8;
-      f.scale.set(L, 5.2 + 1.6 * this.boostVis, 5.2 + 1.6 * this.boostVis);
+      // (a ragged flicker: two beats over each other)
+      const L = 70 + 105 * this.boostVis + Math.sin(t * 70 + f.position.y) * 10 + Math.sin(t * 43 + f.position.y * 3) * 7;
+      f.scale.set(L, 6 + 2.4 * this.boostVis, 6 + 2.4 * this.boostVis);
     }
     this.nozzleGlow.color.setRGB(0.035 + this.boostVis * 6, 0.02 + this.boostVis * 2.9, 0.015 + this.boostVis * 1.3);
   }

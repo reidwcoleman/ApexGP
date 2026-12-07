@@ -228,9 +228,12 @@
 /* the boost gauge (drawn by drawBoost): a 300° arc round a dark disc, the number in the middle */
 .boost { position: absolute; right: 3vw; bottom: 3.6vh; width: 190px; height: 190px; filter: drop-shadow(0 12px 30px rgba(0, 0, 0, 0.55)); }
 .boost svg { position: relative; width: 100%; height: 100%; overflow: visible; }
-.boost .num { position: absolute; inset: 0; display: grid; place-items: center; padding-bottom: 8px; font-family: var(--display); font-size: 52px; font-weight: 800; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.5); }
-.boost .lbl { position: absolute; left: 0; right: 0; bottom: 50px; text-align: center; font-size: 11px; letter-spacing: 0.36em; font-weight: 700; color: var(--dim); }
-.boost.full .num { color: var(--volt); text-shadow: 0 0 22px rgba(212, 255, 58, 0.7); animation: fullpulse 1.2s ease-in-out infinite; }
+.boost .num { position: absolute; inset: 0; display: grid; place-items: center; padding-bottom: 14px; padding-right: 4px; font-family: var(--display); font-size: 48px; font-weight: 900; font-style: italic; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; color: #fff; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35), 0 0 18px rgba(255, 170, 40, 0.25); }
+.boost .lbl { position: absolute; left: 0; right: 0; bottom: 52px; text-align: center; font-size: 10px; letter-spacing: 0.42em; font-weight: 800; color: rgba(255, 196, 90, 0.75); }
+.boost.full .num { color: #fff6c8; text-shadow: 0 0 24px rgba(255, 214, 70, 0.85), 0 3px 0 rgba(0, 0, 0, 0.35); animation: fullpulse 1.2s ease-in-out infinite; }
+.boost.empty .num { color: #ff6a5a; text-shadow: 0 0 18px rgba(255, 60, 40, 0.6); }
+.boost.gain { animation: boostgain 0.35s cubic-bezier(0.2, 1.6, 0.4, 1); }
+@keyframes boostgain { 0% { transform: scale(1); } 35% { transform: scale(1.09); } 100% { transform: scale(1); } }
 @keyframes fullpulse { 50% { transform: scale(1.05); } }
 
 .count { position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%); font-family: var(--display); font-size: 150px; font-weight: 900; letter-spacing: -0.05em; color: #fff; -webkit-text-stroke: 0; text-shadow: 0 10px 40px rgba(0, 0, 0, 0.55); opacity: 0; }

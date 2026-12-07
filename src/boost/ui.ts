@@ -816,45 +816,56 @@ export class UI {
 
   private lastBoost = -1;
   drawBoost(v: number, team = 0): void {
+    void team;
     const b = Math.round(v);
     if (b === this.lastBoost) return;
+    // (a pad picked up: the gauge kicks)
+    if (this.lastBoost >= 0 && b - this.lastBoost >= 10) {
+      const el = this.$('.boost');
+      el.classList.remove('gain');
+      void (el as HTMLElement).offsetWidth;
+      el.classList.add('gain');
+    }
     this.lastBoost = b;
     this.$('#h-bn').textContent = String(b);
-    this.$('.boost').classList.toggle('full', b >= 100);
-    const a0 = Math.PI * 0.75;
-    const sweep = Math.PI * 1.5;
-    const arc = (r: number, f: number) => {
-      const a1 = a0 + sweep * f;
-      const x0 = 100 + Math.cos(a0) * r;
-      const y0 = 100 + Math.sin(a0) * r;
-      const x1 = 100 + Math.cos(a1) * r;
-      const y1 = 100 + Math.sin(a1) * r;
-      return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${sweep * f > Math.PI ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`;
-    };
-    // a 300° arc open at the bottom: a dark disc, a faint track with a tick every tenth, the fill
-    // in the team's colour (volt when full) with a glow under it and a bright cap at its head
-    const col = team === 0 ? '#3b82ff' : '#ff7b22';
-    const hot = b >= 100 ? '#d4ff3a' : col;
+    const box = this.$('.boost');
+    box.classList.toggle('full', b >= 100);
+    box.classList.toggle('empty', b <= 0);
+    // the gauge: a dark disc in a bevelled rim, and round it 30 segments over 300° (open at the
+    // bottom) that fill clockwise, deep orange at the start burning to yellow at the top end, the
+    // last lit segment part-filled; a glow under the lit ones, white-hot when the tank is full
     const A0 = Math.PI * (0.5 + 1 / 6);
     const SW = Math.PI * (5 / 3);
-    const pt = (r: number, a: number) => `${(100 + Math.cos(a) * r).toFixed(1)} ${(100 + Math.sin(a) * r).toFixed(1)}`;
-    const path = (r: number, f: number) => `M${pt(r, A0)} A${r} ${r} 0 ${SW * f > Math.PI ? 1 : 0} 1 ${pt(r, A0 + SW * f)}`;
-    let ticks = '';
-    for (let k = 0; k <= 10; k++) {
-      const a = A0 + (SW * k) / 10;
-      ticks += `<path d="M${pt(95, a)} L${pt(k % 5 ? 99 : 102, a)}" stroke="${(k / 10) <= b / 100 ? hot : 'rgba(255,255,255,0.28)'}" stroke-width="${k % 5 ? 1.6 : 2.4}" stroke-linecap="round"/>`;
+    const N = 30;
+    const gap = 0.022;
+    const pt = (r: number, a: number) => `${(100 + Math.cos(a) * r).toFixed(2)} ${(100 + Math.sin(a) * r).toFixed(2)}`;
+    const seg = (r0: number, r1: number, a0: number, a1: number) => `M${pt(r1, a0)} A${r1} ${r1} 0 0 1 ${pt(r1, a1)} L${pt(r0, a1)} A${r0} ${r0} 0 0 0 ${pt(r0, a0)}Z`;
+    const f = Math.max(0, Math.min(1, b / 100));
+    const lit = f * N;
+    let track = '';
+    let fill = '';
+    for (let k = 0; k < N; k++) {
+      const a0 = A0 + (SW * k) / N + gap / 2;
+      const a1 = A0 + (SW * (k + 1)) / N - gap / 2;
+      track += `<path d="${seg(78, 94, a0, a1)}" fill="rgba(255,255,255,0.07)"/>`;
+      const part = Math.max(0, Math.min(1, lit - k));
+      if (part <= 0) continue;
+      const u = k / (N - 1);
+      // orange → amber → yellow along the arc
+      const c = b >= 100 ? `hsl(${48 + u * 10}, 100%, ${70 + u * 14}%)` : `hsl(${16 + u * 34}, 100%, ${52 + u * 10}%)`;
+      fill += `<path d="${seg(78, 94, a0, a0 + (a1 - a0) * part)}" fill="${c}"/>`;
     }
-    const f = Math.max(0.0001, Math.min(1, b / 100));
+    const head = A0 + SW * f;
     this.$('#h-bsvg').innerHTML = `
-      <defs><filter id="bg" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
-      <radialGradient id="bd" cx="50%" cy="38%" r="62%"><stop offset="0" stop-color="rgba(26,32,50,0.94)"/><stop offset="1" stop-color="rgba(5,7,13,0.94)"/></radialGradient>
-      <linearGradient id="bf" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="${hot}" stop-opacity="0.75"/><stop offset="1" stop-color="${b >= 100 ? '#f2ffb8' : hot}"/></linearGradient></defs>
-      <circle cx="100" cy="100" r="76" fill="url(#bd)" stroke="rgba(255,255,255,0.1)" stroke-width="1.2"/>
-      <path d="${path(86, 1)}" stroke="rgba(255,255,255,0.08)" stroke-width="10" fill="none" stroke-linecap="round"/>
-      ${b > 0 ? `<path d="${path(86, f)}" stroke="${hot}" stroke-width="16" fill="none" stroke-linecap="round" filter="url(#bg)" opacity="0.5"/>
-      <path d="${path(86, f)}" stroke="url(#bf)" stroke-width="10" fill="none" stroke-linecap="round"/>
-      <circle cx="${pt(86, A0 + SW * f).split(' ')[0]}" cy="${pt(86, A0 + SW * f).split(' ')[1]}" r="3.4" fill="#fff" opacity="0.9"/>` : ''}
-      ${ticks}`;
+      <defs><filter id="bg" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
+      <radialGradient id="bd" cx="50%" cy="36%" r="64%"><stop offset="0" stop-color="#1c2233"/><stop offset="0.7" stop-color="#0a0d16"/><stop offset="1" stop-color="#05070c"/></radialGradient>
+      <linearGradient id="brim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="rgba(255,255,255,0.35)"/><stop offset="1" stop-color="rgba(255,255,255,0.04)"/></linearGradient></defs>
+      <circle cx="100" cy="100" r="99" fill="rgba(4,6,12,0.55)"/>
+      <circle cx="100" cy="100" r="72" fill="url(#bd)" stroke="url(#brim)" stroke-width="1.6"/>
+      <circle cx="100" cy="100" r="64" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="1"/>
+      ${track}
+      ${b > 0 ? `<g filter="url(#bg)" opacity="${b >= 100 ? 0.95 : 0.6}">${fill}</g>${fill}` : ''}
+      ${b > 0 && b < 100 ? `<path d="M${pt(74, head)} L${pt(98, head)}" stroke="#fff" stroke-width="2.4" stroke-linecap="round" opacity="0.95"/>` : ''}`;
   }
 
   count(n: number | 'GO!'): void {
