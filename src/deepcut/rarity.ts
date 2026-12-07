@@ -4,6 +4,7 @@
 // and the tail is what almost nobody does.
 import { BANK } from './bank.ts';
 import { BANK2 } from './bank2.ts';
+import { BANK3, HEADS } from './bank3.ts';
 
 export type TierId = 'pebble' | 'copper' | 'silver' | 'gold' | 'emerald' | 'diamond';
 export interface Tier { id: TierId; name: string; color: string; ink: string; depth: number; emoji: string; min: number }
@@ -20,8 +21,19 @@ export const TIERS: Tier[] = [
 export const tierById = (id: TierId) => TIERS.find((t) => t.id === id)!;
 export const tierOf = (share: number) => TIERS.find((t) => share >= t.min)!;
 
+export type Rule = { kind: 'start'; v: string } | { kind: 'len'; v: number } | { kind: 'has'; v: string };
 export interface Answer { name: string; rank: number; share: number; tier: Tier }
-export interface Prompt { id: string; cat: string; text: string; answers: Answer[]; index: Map<string, number>; keys: string[]; ends: Map<string, Set<number>>; sounds: Map<string, number>; soundKeys: string[] }
+export interface Prompt {
+  id: string; cat: string; text: string; answers: Answer[];
+  /** every listed answer's spellings, by rank */
+  lists: string[][];
+  /** for a cut prompt ("starts with P", "5 letters", "has a Z"): the prompt it was cut from, and its rule */
+  parent?: Prompt; rule?: Rule;
+  /** the whole-bank group a prompt belongs to (a parent and its letter prompts share one) */
+  family: string;
+  // (built on first use: see ensure())
+  index?: Map<string, number>; keys?: string[]; ends?: Map<string, Set<number>>; sounds?: Map<string, number>; soundKeys?: string[];
+}
 
 const SMALL = new Set(['of', 'and', 'the', 'in', 'on', 'a', 'an', 'de', 'du', 'la', 'le', 'da', 'di', 'von', 'van', 'der', 'to', 'for', 'at', 'with', 'n']);
 const UPPER = new Set(['nyc', 'la', 'uk', 'uae', 'usa', 'drc', 'kfc', 'bbq', 'mlk', 'iss', 'atv', 'suv', 'rv', 'ceo', 'dj', 'asl', 'pe', 'ps5', 'ps4', 'ps3', 'ps2', 'n64', 'nes', 'snes', 'gba', 'psp', 'ds', '3ds', 'hp', 'ibm', 'amd', 'lg', 'ea', 'bmw', 'gmc', 'vw', 'byd', 'mg', 'tvr', 'ssc', 'jfk', 'fdr', 'lbj', 'edm', 'dnb', 'mma', 'f1', 'gta', 'fnaf', 'bts', 'ccr', 'ysl', 'apc', 'dc', 'sga', 'ufo', 'nba', 'nfl', 'mlb', 'tv', 'diy', 'ap', 'us', 'rc', 'dkny', 'apc', 'cos', 'xl', 'ii', 'jj', 'cv', 'jmw', 'k2', 'qpr', 'rnb', 'gps', 'a1', 'hp', 'ds', 'byd', 'nio', 'amc', 'ac', 'w', 'x', 'bk']);
@@ -73,57 +85,136 @@ function shares(n: number): number[] {
 }
 
 const wordsOf = (s: string) => deaccent(s.toLowerCase()).replace(/&/g, ' and ').replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(the|a|an) /, '').split(' ').filter(Boolean);
-function slug(s: string) { return norm(s).slice(0, 24); }
 
-function parse(): Prompt[] {
-  const out: Prompt[] = [];
-  const ids = new Set<string>();
-  for (const block of (BANK + '\n' + BANK2).split(/^## /m).slice(1)) {
+function makePrompt(cat: string, text: string, lists: string[][], family: string, extra: Partial<Prompt> = {}): Prompt {
+  const sh = shares(lists.length);
+  const answers: Answer[] = lists.map((al, r) => ({ name: al[0] === 'acdc' ? 'AC/DC' : pretty(al[0]), rank: r, share: sh[r], tier: tierOf(sh[r]) }));
+  return { id: norm(text), cat, text, answers, lists, family, ...extra };
+}
+/** the lookups a prompt's matching needs, built the first time it is played */
+function ensure(p: Prompt) {
+  if (p.index) return;
+  const index = new Map<string, number>();
+  p.lists.forEach((al, r) => al.forEach((a) => { const k = norm(a); if (!index.has(k)) index.set(k, r); }));
+  // singulars of every listed form, where they don't collide with a listed answer
+  p.lists.forEach((al, r) => al.forEach((a) => singulars(norm(a)).forEach((s) => { if (!index.has(s)) index.set(s, r); })));
+  // the first or last words of a longer name ("jacksonville" for the Jacksonville Jaguars): an answer
+  // when only one listed name starts or ends that way
+  const ends = new Map<string, Set<number>>();
+  p.lists.forEach((al, r) => al.forEach((a) => {
+    const w = wordsOf(a);
+    for (let i = 1; i < w.length; i++) for (const part of [w.slice(0, i).join(''), w.slice(i).join('')]) {
+      if (part.length < 5) continue;
+      if (!ends.has(part)) ends.set(part, new Set());
+      ends.get(part)!.add(r);
+    }
+  }));
+  // how each listed form sounds, for answers spelled the way they're said ("shiwawa", "jiraff")
+  const sounds = new Map<string, number>();
+  for (const [k, r] of index) { const sk = sound(k); if (sk.length >= 3 && !sounds.has(sk)) sounds.set(sk, r); }
+  Object.assign(p, { index, keys: [...index.keys()], ends, sounds, soundKeys: [...sounds.keys()] });
+}
+
+function readBank(src: string): { cat: string; text: string; lists: string[][] }[] {
+  const out: { cat: string; text: string; lists: string[][] }[] = [];
+  for (const block of src.split(/^## /m).slice(1)) {
     const nl = block.indexOf('\n');
     const [cat, text] = block.slice(0, nl).split('|').map((s) => s.trim());
-    const items = block.slice(nl + 1).split(';').map((s) => s.trim()).filter(Boolean);
-    const seen = new Set<string>();
-    const lists: string[][] = [];
-    for (const it of items) {
-      // "ac/dc" style names keep their slash: only split where both sides are 2+ characters or words
-      const aliases = it === 'ac/dc' ? ['acdc', 'ac dc', 'ac/dc'] : it.split('/').map((a) => a.trim()).filter(Boolean);
-      const k = norm(aliases[0]);
-      if (!k || seen.has(k)) continue;
-      aliases.forEach((a) => seen.add(norm(a)));
-      lists.push(aliases);
-    }
-    const sh = shares(lists.length);
-    const answers: Answer[] = lists.map((al, r) => ({ name: al[0] === 'acdc' ? 'AC/DC' : pretty(al[0]), rank: r, share: sh[r], tier: tierOf(sh[r]) }));
-    const index = new Map<string, number>();
-    lists.forEach((al, r) => al.forEach((a) => {
-      const k = norm(a);
-      if (!index.has(k)) index.set(k, r);
-    }));
-    // singulars of every listed form, where they don't collide with a listed answer
-    lists.forEach((al, r) => al.forEach((a) => singulars(norm(a)).forEach((s) => { if (!index.has(s)) index.set(s, r); })));
-    // the first or last words of a longer name ("jacksonville" for the Jacksonville Jaguars): an answer
-    // when only one listed name starts or ends that way
-    const ends = new Map<string, Set<number>>();
-    lists.forEach((al, r) => al.forEach((a) => {
-      const w = wordsOf(a);
-      for (let i = 1; i < w.length; i++) for (const part of [w.slice(0, i).join(''), w.slice(i).join('')]) {
-        if (part.length < 5) continue;
-        if (!ends.has(part)) ends.set(part, new Set());
-        ends.get(part)!.add(r);
+    out.push({ cat, text, lists: readList(block.slice(nl + 1)) });
+  }
+  return out;
+}
+function readList(body: string): string[][] {
+  const seen = new Set<string>();
+  const lists: string[][] = [];
+  for (const it of body.split(';').map((s) => s.trim()).filter(Boolean)) {
+    // ("ac/dc" keeps its slash)
+    const aliases = it === 'ac/dc' ? ['acdc', 'ac dc', 'ac/dc'] : it.split('/').map((a) => a.trim()).filter(Boolean);
+    const k = norm(aliases[0]);
+    if (!k || seen.has(k)) continue;
+    aliases.forEach((a) => seen.add(norm(a)));
+    lists.push(aliases);
+  }
+  return lists;
+}
+/** one long list from several: a hand-written head of the commonest answers, then the source lists
+ *  taken a rank at a time, so each one's common answers come before anyone's rare ones */
+function merged(head: string[][], sources: string[][][]): string[][] {
+  const seen = new Set<string>();
+  const out: string[][] = [];
+  const add = (al: string[]) => { const ks = al.map(norm); if (ks.some((k) => seen.has(k))) return; ks.forEach((k) => seen.add(k)); out.push(al); };
+  head.forEach(add);
+  const longest = Math.max(0, ...sources.map((l) => l.length));
+  for (let r = 0; r < longest; r++) for (const l of sources) if (l[r]) add(l[r]);
+  return out;
+}
+
+// cut prompts: a big list narrowed by a rule ("Name a fruit that starts with P", "Name any animal with
+// exactly 5 letters", "Name a food with the letter Z in it"). The order (and so the rarity) carries over.
+const lettersOf = (al: string[]) => norm(al[0]).replace(/[^a-z]/g, '');
+function ruleOk(al: string[], r: Rule): boolean {
+  const k = lettersOf(al);
+  if (r.kind === 'start') return /^[a-z]/.test(norm(al[0])) && k[0] === r.v.toLowerCase();
+  if (r.kind === 'len') return !/[^a-z]/.test(norm(al[0])) && !al[0].includes(' ') && k.length === r.v;
+  return k.includes(r.v.toLowerCase());
+}
+/** why an answer doesn't fit a cut prompt's rule */
+export function ruleMiss(name: string, r: Rule): string {
+  if (r.kind === 'start') return `${name} doesn't start with ${r.v}`;
+  if (r.kind === 'len') return `${name} doesn't have exactly ${r.v} letters`;
+  return `${name} has no ${r.v} in it`;
+}
+function cutText(text: string, r: Rule) {
+  const base = text.replace(/, past or present$/, '').replace(/, or [^,]+$/, '');
+  if (r.kind === 'start') return `${base} that starts with ${r.v}`;
+  if (r.kind === 'len') return `${base} with exactly ${r.v} letters`;
+  return `${base} with the letter ${r.v} in it`;
+}
+function cuts(n: number): { rules: Rule[]; min: number; per: number }[] {
+  const out: { rules: Rule[]; min: number; per: number }[] = [];
+  const A = 'ABCDEFGHIJKLMNOPRSTUVWY'.split('');
+  if (n >= 45) out.push({ rules: A.map((v) => ({ kind: 'start', v }) as Rule), min: 8, per: n >= 400 ? 26 : n >= 120 ? 16 : 10 });
+  if (n >= 90) out.push({ rules: [3, 4, 5, 6, 7, 8, 9, 10, 11].map((v) => ({ kind: 'len', v }) as Rule), min: 10, per: 9 });
+  if (n >= 120) out.push({ rules: 'ZXQJKVWYBHFG'.split('').map((v) => ({ kind: 'has', v }) as Rule), min: 10, per: n >= 400 ? 12 : 5 });
+  return out;
+}
+
+function build(): Prompt[] {
+  const base = [...readBank(BANK), ...readBank(BANK2), ...readBank(BANK3)];
+  const byText = new Map(base.map((b) => [b.text, b]));
+  const written = base.slice();
+  // the giant "any" categories
+  for (const h of readBank(HEADS)) {
+    const from = (h.cat.split('<')[1] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+    const cat = h.cat.split('<')[0].trim();
+    const sources = written.filter((b) => from.some((f) => b.text.toLowerCase().includes(f.toLowerCase()))).map((b) => b.lists);
+    base.push({ cat, text: h.text, lists: merged(h.lists, sources) });
+  }
+  const out: Prompt[] = [];
+  const ids = new Set<string>();
+  for (const b of base) {
+    if (ids.has(norm(b.text))) continue;
+    ids.add(norm(b.text));
+    const p = makePrompt(b.cat, b.text, b.lists, norm(b.text));
+    out.push(p);
+    if (b.cat === 'Words' || /starts with|ends with|rhymes|letters|in it/i.test(b.text)) continue;
+    for (const c of cuts(b.lists.length)) {
+      const made = c.rules.map((r) => ({ r, l: b.lists.filter((al) => ruleOk(al, r)) })).filter((x) => x.l.length >= c.min).sort((x, y) => y.l.length - x.l.length).slice(0, c.per);
+      for (const { r, l } of made) {
+        const t = cutText(b.text, r);
+        if (ids.has(norm(t)) || byText.has(t)) continue;
+        ids.add(norm(t));
+        out.push(makePrompt(b.cat, t, l, p.family, { parent: p, rule: r }));
       }
-    }));
-    // how each listed form sounds, for answers spelled the way they're said ("shiwawa", "jiraff")
-    const sounds = new Map<string, number>();
-    for (const [k, r] of index) { const sk = sound(k); if (sk.length >= 3 && !sounds.has(sk)) sounds.set(sk, r); }
-    let id = slug(text);
-    while (ids.has(id)) id += 'x';
-    ids.add(id);
-    out.push({ id, cat, text, answers, index, keys: [...index.keys()], ends, sounds, soundKeys: [...sounds.keys()] });
+    }
   }
   return out;
 }
 
-export const PROMPTS = parse();
+export const PROMPTS = build();
+export const BY_ID = new Map(PROMPTS.map((p) => [p.id, p]));
+/** the prompts written by hand (no letter cuts) */
+export const BASE_COUNT = PROMPTS.filter((p) => !p.parent).length;
 
 // keys next to each other on a keyboard: hitting the wrong one of a pair costs less than a real misspelling
 const ROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
@@ -177,13 +268,15 @@ export function sound(k: string): string {
 export interface Match { answer: Answer; exact: boolean }
 /** what an answer typed for this prompt counts as, or null if it isn't on the list */
 export function match(p: Prompt, typed: string): Match | null {
+  ensure(p);
   const k = norm(typed);
   if (!k) return null;
-  const direct = (key: string) => (p.index.has(key) ? p.answers[p.index.get(key)!] : null);
+  const index = p.index!, keys = p.keys!, sounds = p.sounds!, soundKeys = p.soundKeys!, endsMap = p.ends!;
+  const direct = (key: string) => (index.has(key) ? p.answers[index.get(key)!] : null);
   const hit = direct(k) ?? singulars(k).map(direct).find(Boolean) ?? null;
   if (hit) return { answer: hit, exact: true };
   // the first or last words of a longer name ("jacksonville")
-  const end = p.ends.get(k);
+  const end = endsMap.get(k);
   if (end && end.size === 1) return { answer: p.answers[[...end][0]], exact: false };
   // a listed answer inside a longer phrase ("pikachu the pokemon", "golden retriever dog")
   const words = wordsOf(typed);
@@ -200,25 +293,25 @@ export function match(p: Prompt, typed: string): Match | null {
   if (phrase) return { answer: phrase, exact: false };
   // a misspelling: the closest listed spelling, the more common answer on a tie
   let best: Answer | null = null, bd = 99;
-  for (const key of p.keys) {
+  for (const key of keys) {
     const cap = Math.min(allowed(k.length), allowed(key.length));
     if (!cap || Math.abs(key.length - k.length) > cap) continue;
     const d = dist(k, key, cap);
     if (d > cap) continue;
-    const a = p.answers[p.index.get(key)!];
+    const a = p.answers[index.get(key)!];
     if (d < bd - 1e-6 || (Math.abs(d - bd) < 1e-6 && best && a.rank < best.rank)) { best = a; bd = d; }
   }
   if (best) return { answer: best, exact: false };
   // spelled the way it sounds
   const sk = sound(k);
-  if (sk.length >= 3 && p.sounds.has(sk)) return { answer: p.answers[p.sounds.get(sk)!], exact: false };
+  if (sk.length >= 3 && sounds.has(sk)) return { answer: p.answers[sounds.get(sk)!], exact: false };
   if (sk.length >= 6) {
     const cap = sk.length >= 9 ? 2 : 1;
-    for (const key of p.soundKeys) {
+    for (const key of soundKeys) {
       if (key.length < 6 || Math.abs(key.length - sk.length) > cap) continue;
       const d = dist(sk, key, cap);
       if (d > cap) continue;
-      const a = p.answers[p.sounds.get(key)!];
+      const a = p.answers[sounds.get(key)!];
       if (d < bd - 1e-6 || (Math.abs(d - bd) < 1e-6 && best && a.rank < best.rank)) { best = a; bd = d; }
     }
     if (best) return { answer: best, exact: false };
@@ -226,7 +319,7 @@ export function match(p: Prompt, typed: string): Match | null {
   // the start of exactly one answer ("pomegr", "tyrann")
   if (k.length >= 5) {
     const starts = new Set<number>();
-    for (const key of p.keys) if (key.startsWith(k) && k.length >= key.length * 0.55) starts.add(p.index.get(key)!);
+    for (const key of keys) if (key.startsWith(k) && k.length >= key.length * 0.55) starts.add(index.get(key)!);
     if (starts.size === 1) return { answer: p.answers[[...starts][0]], exact: false };
   }
   return null;
@@ -259,17 +352,44 @@ function shuffled<T>(arr: T[], seed: number): T[] {
   return a;
 }
 export const DAILY = 7;
-/** the day's prompts: the whole bank is walked in a shuffled order, so no prompt comes back until every other one has had its day */
-export function dailyPrompts(day: number): Prompt[] {
-  const n = PROMPTS.length, out: Prompt[] = [];
-  let pos = (day - 1) * DAILY;
-  while (out.length < DAILY) {
-    const cycle = Math.floor(pos / n), order = shuffled(PROMPTS.map((_, i) => i), 9173 + cycle * 7919);
-    const p = PROMPTS[order[pos % n]];
-    if (!out.includes(p)) out.push(p);
-    pos++;
+const fnv = (str: string) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+// The bank is split in two for good: the Daily's prompts (two in five) and everything else (Bottomless and
+// parties). Free play never hands out a prompt a future Daily will ask.
+export const DAILY_POOL = PROMPTS.filter((p) => fnv(p.id) % 5 < 2);
+export const FREE_POOL = PROMPTS.filter((p) => fnv(p.id) % 5 >= 2);
+/** a shuffled order where the same family (a list and its letter cuts) doesn't come up within `gap` picks */
+function spread(list: Prompt[], seed: number, gap: number): Prompt[] {
+  const rest = shuffled(list, seed), out: Prompt[] = [];
+  while (rest.length) {
+    const recent = new Set(out.slice(-gap).map((p) => p.family));
+    let i = rest.findIndex((p) => !recent.has(p.family));
+    if (i < 0) i = 0;
+    out.push(rest.splice(i, 1)[0]);
   }
   return out;
+}
+const cycles = new Map<number, Prompt[]>();
+/** the day's prompts: the Daily pool walked in a spread-out shuffled order, so no prompt comes back until every other one has had its day */
+export function dailyPrompts(day: number): Prompt[] {
+  const n = DAILY_POOL.length, out: Prompt[] = [];
+  for (let k = 0; k < DAILY; k++) {
+    const pos = (day - 1) * DAILY + k, cycle = Math.floor(pos / n);
+    if (!cycles.has(cycle)) cycles.set(cycle, spread(DAILY_POOL, 9173 + cycle * 7919, 14));
+    out.push(cycles.get(cycle)![pos % n]);
+  }
+  return out;
+}
+/** the next free-play prompt for this player: one never seen, not from a family seen lately; once
+ *  everything has been seen, the one seen longest ago */
+export function nextFree(seen: string[], r: () => number, also: Set<string> = new Set()): Prompt {
+  const seenSet = new Set(seen);
+  const fams = new Set(seen.slice(-40).map((id) => BY_ID.get(id)?.family));
+  const fresh = FREE_POOL.filter((p) => !seenSet.has(p.id) && !also.has(p.id));
+  const pool = fresh.filter((p) => !fams.has(p.family));
+  const pick = pool.length ? pool : fresh;
+  if (pick.length) return pick[Math.floor(r() * pick.length)];
+  const order = new Map(seen.map((id, i) => [id, i]));
+  return FREE_POOL.slice().sort((a, b) => (order.get(a.id) ?? -1) - (order.get(b.id) ?? -1))[0];
 }
 /** a few answers nobody thinks of, for the reveal */
 export function deepCuts(p: Prompt, n: number, seed: number, not?: Answer): Answer[] {

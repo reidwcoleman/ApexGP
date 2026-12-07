@@ -3,7 +3,7 @@
 // descent. Each world draws its own surroundings, its rig (drill or fishing line) and its finds.
 import type { TierId } from './rarity.ts';
 
-export interface FindLook { id: TierId; color: string; label: string }
+export interface FindLook { id: TierId; color: string; label: string; sp?: string }
 export interface Find extends FindLook { depth: number; born: number; side: 1 | -1 }
 interface Bit { x: number; y: number; vx: number; vy: number; life: number; max: number; c: string; r: number; g: number; round?: boolean }
 

@@ -1464,27 +1464,37 @@ passport (gold for 4,500+). Save: `localStorage` `farafield.v1`. `?spot=<id>` st
 
 ## Deep Cut
 
-`deepcut.html`, `src/deepcut/`. An original rare-answer word game: a prompt ("Name a fruit"), 25 seconds,
-and the rarer your (true) answer, the deeper you go. Two worlds with the same rules, picked on the home
-screen (saved; `?world=sea` opens the Sea): **the Mine** (`mine.ts`: a drill robot digs a cross-section of
-the ground, answers become gems in the shaft wall; buried bones and chests, a dinosaur at 700 m, a lake at
-1,900 m, a crystal cavern at 2,700 m, magma below 4,000 m) and **the Sea** (`sea.ts`: the robot fishes from a
-boat, answers hook an old boot, sardine, clownfish, swordfish, anglerfish or leviathan; kelp, light rays,
-jellyfish, a passing whale, deep-sea lights, a giant squid at 3,200 m). Both are 2D canvas scenes on
-`scene.ts` (camera, descent timing, finds, particles). DOM cards on top in an outlined sticker style
+`deepcut.html`, `src/deepcut/`. An original rare-answer word game, played as a fishing trip: a prompt ("Name a
+fruit"), 25 seconds, and the rarer your (true) answer, the deeper the line goes and the rarer the catch.
+`sea.ts` (on `scene.ts`: camera, descent timing, finds, particles) draws the boat with the robot angler and
+the water down through the Sunlight, Twilight and Midnight zones to the Abyss; each answer is left as its
+catch beside the line. `species.ts`: six rarities (Common, Uncommon, Rare, Epic, Legendary, Mythic) with four
+species each, picked by hashing prompt + answer; one canvas routine draws them in the sea and (rendered once
+to images) in the page; the Fish Book collects them. Angler levels: every metre is a point. DOM cards on top
 (`ui.css`); sounds are synthesized (`sfx.ts`).
 
-- **Prompts**: `bank.ts` + `bank2.ts`, 201 prompts and about 16,700 answers, written most common first. That
-  order is the rarity model (`rarity.ts`): share of players = a Zipf curve (exponent 1.4, with a tail kept
-  back for unlisted answers). Tiers by share: 8%+ (+50 m), 3%+ (+120), 1.2%+ (+220), 0.5%+ (+340),
-  0.18%+ (+480), rarer (+650). `a/b` are spellings of one answer.
+- **Prompts**: `bank.ts`, `bank2.ts`, `bank3.ts` (about 300 written prompts, answers most common first) plus
+  `HEADS` in bank3: giant categories ("Name any animal", "any food", "a famous person", "a fictional
+  character", "a place", "a sport or game", "a brand", "something in your house") built from a written head
+  and the other lists a rank at a time. `rarity.ts` then cuts every big list into more prompts by rule:
+  "that starts with P", "with exactly 5 letters", "with the letter Z in it" (thresholds in `cuts()`). About
+  1,700 prompts and 73,000 answer slots; indexes are built on first play. A cut prompt that refuses a real
+  answer says why ("Apple doesn't start with P").
+- **Rarity**: the list order. Share of players = a Zipf curve (exponent 1.4, a tail kept back for unlisted
+  answers). Tiers by share: 8%+ (+50 m), 3%+ (+120), 1.2%+ (+220), 0.5%+ (+340), 0.18%+ (+480), rarer (+650).
+- **No repeats**: the bank is split for good (FNV hash of the id): two in five prompts belong to the Daily,
+  the rest to free play. The Daily walks its pool in a seeded, family-spread order (about 96 days before a
+  repeat). Bottomless and parties pick with `nextFree()`: never a prompt in `save.seen` while unseen ones
+  remain, and not from a family (a list and its cuts) seen in the last 40.
 - **Matching** (`match`): case, accents, punctuation, leading "the", plurals, a listed name inside a short
-  phrase, the first or last words of a longer name when only one answer has them ("jacksonville"), then
-  misspellings: keyboard-aware Damerau-Levenshtein (a neighbouring key costs 0.6) up to about 30% of the
-  letters, then a sound-alike key (`sound`: ph=f, soft c/g, z=s, silent letters, vowel runs and doubles
-  collapsed; "shiwawa" = chihuahua, "jiraff" = giraffe), then a unique prefix of 5+ letters.
-- **Daily**: seven prompts, the same for everyone, Daily #1 = 2026-12-07; the bank is walked in a seeded
-  shuffled order. A prompt left open by leaving the page counts as out of time. Streak, emoji share card.
-- **Bottomless**: random prompts until three lives are lost (the most common tier or out of time).
-- **Party**: 2 to 6 players pass one device; matching answers score nothing.
-- Save: `localStorage` `deepcut.v1`. `window.__deepcut` exposes the prompts, matcher, worlds and scene.
+  phrase, the first or last words of a longer name ("jacksonville"), keyboard-aware typos (about 30% of the
+  letters), a sound-alike key (`sound`: "shiwawa" = chihuahua), a unique prefix of 5+ letters.
+- **Party** (online, `net.ts` on `src/core/link.ts`): the host opens a room (4-letter code, invite link via
+  `src/core/invite`), up to 8 players on their own devices. The host picks each prompt from its unseen pool,
+  everyone answers at once (matching runs on each player's machine, the rank goes to the host), the host
+  scores (matching answers get 0) and sends the reveal; the host moves the rounds on. Test:
+  `node tools/deepcutparty.mjs [--nortc guest]` (two browsers, two rounds; `--nortc guest` goes through the
+  room server).
+- **Daily**: seven prompts, Daily #1 = 2026-12-07; a prompt left open by leaving the page counts as out of
+  time. Streak, emoji share card. **Bottomless**: until three lives are lost (Common catch or out of time).
+- Save: `localStorage` `deepcut.v1`. `window.__deepcut` exposes the prompts, matcher and scene for tests.
