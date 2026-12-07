@@ -99,6 +99,19 @@ float bbCaus(vec2 p, float t){ float c = 0.0;
   return c * 0.6; }
 `;
 
+/** Frostpeak's pitch: the snow swept off it into banks along the walls (wider here and there, piled
+ * in the corners), a few small patches left lying all over, and frost on the grass in drifts. The
+ * mown surface and the blades work these out the same way (N: their noise function), from P and oct */
+const winterGLSL = (N: string) => /* glsl */ `
+      float wIn = -(oct + ${R.toFixed(1)});
+      float wBankW = 240.0 + 300.0 * ${N}(P * 0.0011) + 160.0 * ${N}(P * 0.006);
+      float wBank = 1.0 - smoothstep(wBankW * 0.5, wBankW, wIn);
+      // (small patches, a metre or two across, few and far between)
+      float wPn = ${N}(P * 0.009) * 0.6 + ${N}(P * 0.035) * 0.28 + ${N}(P * 0.11) * 0.12;
+      float wPatch = smoothstep(0.765, 0.80, wPn) * smoothstep(0.45, 0.6, ${N}(P * 0.0013 + 5.0));
+      float wFrost = smoothstep(0.4, 0.8, ${N}(P * 0.0022) * 0.6 + ${N}(P * 0.011) * 0.4) * 0.6 + 0.1;
+`;
+
 /** shader hooks onto a standard material: vSim = the vertex in simulation coordinates */
 function simPatch(mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial, frag: string, uniforms: Record<string, THREE.IUniform> = {}, decl = ''): void {
   // (every patch shares this closure's source, which is three's default program key)
@@ -374,18 +387,20 @@ function pitch(): THREE.Mesh {
     float bbSpark = 0.0;
     if (uFrost > 0.5) {
       float inField = 1.0 - step(${ARENA.Y.toFixed(1)}, abs(P.y));
-      float rim = smoothstep(-1100.0, -150.0, oct);
       float dn = bbNoise(P * 0.0012) * 0.55 + bbNoise(P * 0.005) * 0.3 + bbNoise(P * 0.02) * 0.15;
       float ridge = bbNoise(vec2(dot(P, vec2(0.85, 0.5)) * 0.0035, dot(P, vec2(-0.5, 0.85)) * 0.0009));
-      float depth = clamp(0.55 + dn * 0.45 + rim * 0.6 + ridge * 0.25, 0.0, 1.0);
+      ${winterGLSL('bbNoise')}
       float dc = dl + lw;
       float laneD = min(dc, edge);
       float lane = 1.0 - smoothstep(38.0, 64.0 + dn * 24.0, laneD);
       float berm = smoothstep(55.0, 80.0, laneD) * (1.0 - smoothstep(80.0, 170.0, laneD));
       float rut = smoothstep(0.04, 0.45, wearFl);
       float bare = smoothstep(0.35, 0.85, wearSk);
-      float cover = depth * (1.0 - lane) * (1.0 - bare * 0.9) * inField;
+      float cover = max(wBank, wPatch) * (1.0 - lane) * (1.0 - bare * 0.9) * inField;
       snowK = smoothstep(0.12, 0.5, cover);
+      // frost on the grass: a pale rime, rubbed off where the tyres and the ball have been
+      float frost = wFrost * (1.0 - smoothstep(0.05, 0.4, wearFl) * 0.85) * inField * (1.0 - L) * (1.0 - synth);
+      col = mix(col, mix(col * 1.1, vec3(0.42, 0.5, 0.52) * mix(0.75, 1.0, uDay), 0.5), frost * 0.55 * (1.0 - snowK));
       // wind ripples across the surface, at right angles to the wind
       float rip = sin(dot(P, vec2(0.85, 0.5)) * 0.06 + bbNoise(P * 0.004) * 9.0 + bbNoise(P * 0.02) * 2.0);
       vec3 snowC = vec3(0.6, 0.63, 0.68) * (0.78 + 0.34 * dn) * mix(0.8, 1.0, uDay);
@@ -395,16 +410,16 @@ function pitch(): THREE.Mesh {
       // (a rut: packed, wetter, grey-blue, with the tread pressed into it)
       float tread = 0.8 + 0.3 * bbNoise(P * 0.3);
       snowC = mix(snowC, vec3(0.3, 0.34, 0.4) * tread * mix(0.8, 1.0, uDay), rut * 0.75);
-      // (where the snow thins: wet, darker turf, a little slush)
+      // (round the edge of the snow: wet, darker turf, a little slush)
       vec3 wet = col * vec3(0.7, 0.78, 0.82) + vec3(0.03, 0.035, 0.04);
-      col = mix(col, wet, smoothstep(0.0, 0.2, cover) * (1.0 - L));
+      col = mix(col, wet, smoothstep(0.0, 0.12, cover) * (1.0 - snowK) * (1.0 - L));
       col = mix(col, snowC, snowK);
       // soft dunes and drift edges for the light
       bbH = mix(bbH, (bbNoise(P * 0.012) * 0.05 + bbNoise(P * 0.05) * 0.012 + rip * 0.004 * (1.0 - smoothstep(3.0, 9.0, fw)) + berm * 0.03 - rut * 0.012), snowK);
       // glitter: crystals catching the light as the eye moves (only where a cell is bigger than a pixel)
       vec2 gc = floor(P * 0.4);
       float glint = step(0.993, bbHash(gc + floor(vd.xy * 40.0) * 0.173));
-      bbSpark = glint * snowK * (1.0 - rut) * (1.0 - smoothstep(0.8, 2.0, fw)) * mix(1.6, 2.6, uDay);
+      bbSpark = glint * max(snowK, frost * 0.35) * (1.0 - rut) * (1.0 - smoothstep(0.8, 2.0, fw)) * mix(1.6, 2.6, uDay);
     }
     // inside the goals: a dark glossy floor with team light
     float gIn = step(${ARENA.Y.toFixed(1)}, abs(P.y)) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)});
@@ -563,14 +578,19 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           if (abs(P.y) <= ${ARENA.Y.toFixed(1)} - 1150.0) dl = min(dl, arc - 22.0);
           float L = 1.0 - smoothstep(-2.0, 2.0, dl);
           col = mix(col, uLine * 0.85, L * 0.9);
-          float fr = uFrost > 0.0 ? uFrost * smoothstep(0.55, 0.9, gn(P * 0.004) * 0.6 + gn(P * 0.03) * 0.4 + smoothstep(-1000.0, -150.0, oct) * 0.5) : 0.0;
-          col = mix(col, vec3(0.62, 0.68, 0.74) * mix(0.6, 1.0, uDay), fr * 0.7);
+          // Frostpeak: frost on the blades; none growing up through the banks and the patches of snow
+          float buried = 0.0;
+          if (uFrost > 0.5) {
+            ${winterGLSL('gn')}
+            buried = max(wBank, wPatch) * (1.0 - (1.0 - smoothstep(38.0, 64.0, dl + 22.0)));
+            col = mix(col, mix(col * 1.1, vec3(0.5, 0.58, 0.6) * mix(0.75, 1.0, uDay), 0.5), wFrost * 0.6 * (1.0 - L));
+          }
           if (uCaus > 0.0) col *= 1.0 + bbCausV(P / 330.0, uClock) * uCaus * 1.25;
           // the odd dead blade: straw from the tip down
           float dry = step(0.94, gh(cell + 11.1)) * (1.0 - L);
           // how tall: in clumps, shorter toward the fade (so the layer has no border) and on the lines
           float clump = gn(P * 0.05 + 3.0);
-          float ht = ${h.toFixed(1)} * (0.55 + 0.75 * rnd) * (0.72 + 0.56 * clump) * k * (1.0 - L * 0.45);
+          float ht = ${h.toFixed(1)} * (0.55 + 0.75 * rnd) * (0.72 + 0.56 * clump) * k * (1.0 - L * 0.45) * (1.0 - smoothstep(0.15, 0.6, buried));
           float wd = ${w.toFixed(2)} * (0.7 + 0.6 * gh(cell + 4.4)) * (0.4 + 0.6 * k);
           float t = position.z;
           // which way the blade faces: always turned toward the eye (both of its sides look the same)
@@ -656,7 +676,7 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           totalEmissiveRadiance += vGrass * vT * vT * 0.06;`,
         );
     };
-    mat.customProgramCacheKey = () => 'bbgrass3' + spacing;
+    mat.customProgramCacheKey = () => 'bbgrass4' + spacing;
     const m = new THREE.Mesh(geo, mat);
     m.frustumCulled = false;
     // (the cars' shadows land close by: only the fine layer takes them)
@@ -1228,7 +1248,23 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
     // the riser: the seat back, darker toward the tread it meets (the row's own shadow)
     vec3 riser = seatC * (0.5 + 0.5 * smoothstep(0.0, 0.35, f.y));
     vec3 floorC = mix(vec3(0.07, 0.072, 0.08), vec3(0.75, 0.8, 0.86), uFrost * 0.8) * mix(0.55, 1.0, uDay);
-    vec3 col = mix(mix(riser, head > body ? skin : shirt, person), floorC, tread);
+    vec3 headC = skin;
+    if (uFrost > 0.5) {
+      // dressed for the cold: bobble hats (team colours, red, white, stripes), scarves, dark coats
+      float hy = f.y - (0.68 + bob);
+      float hatOn = step(0.22, fract(h2 * 31.0));
+      float hat = step(0.0, hy) * hatOn;
+      float pom = smoothstep(0.075, 0.05, length((f - vec2(0.5, 0.88 + bob)) * vec2(1.0, 1.2))) * hatOn;
+      float hk = fract(h * 47.0);
+      vec3 hatC = hk < 0.45 ? teamC * 0.8 : (hk < 0.65 ? vec3(0.7, 0.06, 0.06) : (hk < 0.82 ? vec3(0.75) : mix(teamC * 0.8, vec3(0.75), step(0.5, fract(f.y * 18.0)))));
+      headC = mix(skin, hatC, hat);
+      headC = mix(headC, vec3(0.85), pom);
+      head = max(head, pom);
+      person = max(person, pom * occupied * (1.0 - tread));
+      float scarf = step(0.4 + bob, f.y) * step(f.y, 0.5 + bob) * step(0.3, fract(h2 * 17.0));
+      shirt = mix(shirt * 0.55 + vec3(0.02, 0.025, 0.035), teamC * 0.75, scarf);
+    }
+    vec3 col = mix(mix(riser, head > body ? headC : shirt, person), floorC, tread);
     col = mix(col, mix(vec3(0.11, 0.115, 0.13), floorC, uFrost) * mix(0.6, 1.0, uDay), walk * (1.0 - tread));
     col = mix(col, vec3(0.006), tunnel * (1.0 - tread));
     // far away the seats are under a pixel: blend to the average instead of shimmering
@@ -1260,6 +1296,7 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
   );
   // an LED ribbon facing the pitch, offset o from the wall, its top at z0, lh tall: round the pitch at
   // the bottom; up between the tiers (or along the crown of a single tier) a tall fascia
+  const leds: THREE.MeshBasicMaterial[] = [];
   const ribbon = (o0: number, z0: number, lh: number) => {
     const W = per.length;
     const lp: number[] = [];
@@ -1286,8 +1323,11 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
     lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
     lg.setAttribute('uv', new THREE.Float32BufferAttribute(luv, 2));
     lg.setIndex(li);
-    grp.add(new THREE.Mesh(lg, ledMaterial(uT, uEx, lh)));
+    const lm = ledMaterial(uT, uEx, lh);
+    leds.push(lm);
+    grp.add(new THREE.Mesh(lg, lm));
   };
+  const strings: [number, number][] = [];
   for (const [o0, z0, o1, z1] of tiers) {
     const pos: number[] = [];
     const nrm: number[] = [];
@@ -1334,7 +1374,13 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
     const m = new THREE.Mesh(g, mat);
     grp.add(m);
     ribbon(o0, z0, z0 > 600 ? 560 : 120);
+    // (draped across the front of the board along each tier's foot, and along the tier's top)
+    strings.push([o0 - 45, z0 - 15], [o1 - 20, z1 + 70]);
   }
+  // fairy lights strung round the bowl (shown for the winter arena)
+  const fairy = fairyLights(per, strings, uT);
+  fairy.visible = false;
+  grp.add(fairy);
   if (count === 1) ribbon(backO - 30, backZ + 380, 420);
   // under the stands: a dark concourse wall so nothing shows through the gaps
   const back: number[] = [];
@@ -1357,42 +1403,154 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
   const fl = new THREE.Mesh(new THREE.PlaneGeometry(26000, 30000), floorM);
   fl.position.z = -6;
   grp.add(fl);
-  grp.userData.theme = (day: number, concourse: number) => {
+  grp.userData.theme = (day: number, concourse: number, winter = false) => {
+    for (const l of leds) l.userData.winter(winter);
+    fairy.visible = winter;
     backM.color.set(0x0b0d14).lerp(new THREE.Color(concourse), day);
     floorM.color.set(0x090b10).lerp(new THREE.Color(concourse).multiplyScalar(1.1), day);
   };
   return grp;
 }
 
+/** strings of fairy lights round the bowl: bulbs every 55 cm, sagging between hangers every 9 m,
+ * warm white with red, green, gold and blue among them, twinkling; bright at night, a soft glow by day */
+function fairyLights(per: number[][], strings: [number, number][], uT: { value: number }): THREE.Points {
+  const pos: number[] = [];
+  const col: number[] = [];
+  const seed: number[] = [];
+  const pal = [
+    [1.0, 0.78, 0.45],
+    [1.0, 0.78, 0.45],
+    [1.0, 0.2, 0.15],
+    [0.25, 1.0, 0.35],
+    [1.0, 0.7, 0.1],
+    [0.3, 0.55, 1.0],
+  ];
+  for (const [o, z] of strings) {
+    let along = 0;
+    let n = 0;
+    for (let i = 1; i < per.length; i++) {
+      const [ax, ay, anx, any] = per[i - 1];
+      const [bx, by, bnx, bny] = per[i];
+      const A = [ax + anx * (R + o), ay + any * (R + o)];
+      const B = [bx + bnx * (R + o), by + bny * (R + o)];
+      const L = Math.hypot(B[0] - A[0], B[1] - A[1]);
+      for (let d = (55 - (along % 55)) % 55; d < L; d += 55) {
+        const t = d / L;
+        const a = along + d;
+        // (the drape: down between the hangers)
+        const sag = Math.sin(((a % 900) / 900) * Math.PI) * 90;
+        // (none across the goal ends' lower tier, where the housings sit)
+        const x = A[0] + (B[0] - A[0]) * t;
+        const y = A[1] + (B[1] - A[1]) * t;
+        pos.push(x, y, z - sag);
+        const c = pal[n++ % pal.length];
+        col.push(c[0], c[1], c[2]);
+        seed.push(Math.random());
+      }
+      along += L;
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1));
+  const uH = { value: 900 };
+  const m = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexColors: true,
+    uniforms: { uT, uDay, uH },
+    vertexShader: `uniform float uT; uniform float uDay; uniform float uH; attribute float seed; varying vec3 vC; varying float vA;
+      void main(){
+        vC = color;
+        float tw = 0.65 + 0.35 * sin(uT * (1.5 + seed * 2.5) + seed * 40.0);
+        vA = tw * mix(3.2, 0.9, uDay);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(0.32 * projectionMatrix[1][1] * uH / -mv.z, 2.0, 18.0);
+      }`,
+    fragmentShader: `varying vec3 vC; varying float vA;
+      void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard;
+        float g = exp(-r * r * 9.0) + exp(-r * r * 2.5) * 0.25;
+        gl_FragColor = vec4(mix(vC, vec3(1.0), exp(-r * r * 25.0) * 0.6) * g * vA, 1.0); }`,
+  });
+  const p = new THREE.Points(g, m);
+  p.frustumCulled = false;
+  p.renderOrder = 7;
+  const vs = new THREE.Vector2();
+  p.onBeforeRender = (rd) => {
+    uH.value = rd.getDrawingBufferSize(vs).y * 0.5;
+  };
+  return p;
+}
+
 /** a scrolling LED board: original sponsor-free slogans, taking turns with a light show (team
  * chevrons sweeping round from each end, a gold chase) and strobing in team colours in a big moment */
 function ledMaterial(uT: { value: number }, uEx: { value: number }, h: number): THREE.MeshBasicMaterial {
+  // (one canvas, one texture: drawn again with the winter words when the arena changes)
   const c = document.createElement('canvas');
   c.width = 2048;
   c.height = 64;
   const x = c.getContext('2d')!;
-  x.fillStyle = '#05060a';
-  x.fillRect(0, 0, c.width, c.height);
-  const words = ['BOOSTBALL', 'SUPERSONIC', 'WHAT A SAVE!', 'NITRO LEAGUE', 'AERIAL', 'FLIP RESET', 'KICKOFF', 'CENTERING'];
-  x.font = 'italic 900 40px "Titillium Web", Arial, sans-serif';
-  x.textBaseline = 'middle';
-  let px = 20;
-  let k = 0;
-  while (true) {
-    const w = words[k % words.length];
-    // (no word cut at the seam)
-    if (px + x.measureText(w).width > c.width - 20) break;
-    x.fillStyle = k % 3 === 0 ? '#2f8bff' : k % 3 === 1 ? '#ff8a2a' : '#e8f0ff';
-    x.fillText(w, px, 34);
-    px += x.measureText(w).width + 90;
-    k++;
-  }
+  const board = (words: string[], colors: string[], flakes: boolean) => {
+    x.fillStyle = '#05060a';
+    x.fillRect(0, 0, c.width, c.height);
+    x.font = 'italic 900 40px "Titillium Web", Arial, sans-serif';
+    x.textBaseline = 'middle';
+    let px = 20;
+    let k = 0;
+    while (true) {
+      const w = words[k % words.length];
+      // (no word cut at the seam)
+      if (px + x.measureText(w).width > c.width - 20) break;
+      x.fillStyle = colors[k % colors.length];
+      x.fillText(w, px, 34);
+      px += x.measureText(w).width + 90;
+      // (the winter boards: a snowflake between the words)
+      if (flakes && px - 45 < c.width - 20) {
+        x.save();
+        x.translate(px - 45, 32);
+        x.strokeStyle = '#bfe4ff';
+        x.lineWidth = 3;
+        x.lineCap = 'round';
+        for (let a = 0; a < 3; a++) {
+          x.rotate(Math.PI / 3);
+          x.beginPath();
+          x.moveTo(-16, 0);
+          x.lineTo(16, 0);
+          for (const e of [-1, 1]) {
+            x.moveTo(e * 10, 0);
+            x.lineTo(e * 15, -5);
+            x.moveTo(e * 10, 0);
+            x.lineTo(e * 15, 5);
+          }
+          x.stroke();
+        }
+        x.restore();
+      }
+      k++;
+    }
+  };
+  const normal = () => board(['BOOSTBALL', 'SUPERSONIC', 'WHAT A SAVE!', 'NITRO LEAGUE', 'AERIAL', 'FLIP RESET', 'KICKOFF', 'CENTERING'], ['#2f8bff', '#ff8a2a', '#e8f0ff'], false);
+  // (Frostpeak's boards: the winter cup)
+  const winter = () => board(['WINTER CUP', 'FROSTPEAK', 'LET IT SNOW', 'ICE COLD', 'SNOW DAY', 'WHAT A SAVE!', 'FIRST FROST', 'BOOSTBALL'], ['#e8f4ff', '#7cc8ff', '#ff5a5a'], true);
+  normal();
   const t = new THREE.CanvasTexture(c);
   t.wrapS = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   t.repeat.set(12, 1);
   t.anisotropy = 8;
   const m = new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1.6, 1.6, 1.6), side: THREE.DoubleSide });
+  let isWinter = false;
+  m.userData.winter = (w: boolean) => {
+    if (w === isWinter) return;
+    isWinter = w;
+    if (w) winter();
+    else normal();
+    t.needsUpdate = true;
+  };
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uT;
     sh.uniforms.uEx = uEx;
@@ -2026,8 +2184,7 @@ export function buildArena(): ArenaView {
     },
     setLook(t, map) {
       curMap = map;
-      // (under the snow at Frostpeak: the blades are buried)
-      turf.setOn(map.theme.pattern < 3.5 && !lean && map.theme.frost < 0.5);
+      turf.setOn(map.theme.pattern < 3.5 && !lean);
       curTime = t;
       uDay.value = t.day;
       const th = map.theme;
@@ -2067,7 +2224,7 @@ export function buildArena(): ArenaView {
         standsBy.set(map.tiers, st);
         root.add(st);
       }
-      st.userData.theme(t.day, map.concourse);
+      st.userData.theme(t.day, map.concourse, map.theme.frost > 0.5);
       const lk = map.lights === 'ring' ? 'ring' : 'masts' + map.tiers;
       for (const [k, g] of lightsBy) g.visible = k === lk;
       let li = lightsBy.get(lk);

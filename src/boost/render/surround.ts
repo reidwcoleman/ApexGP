@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { MapLook, TimeLook } from './looks.ts';
 import { buildOcean } from './ocean.ts';
 
@@ -258,11 +259,27 @@ function water(): THREE.Mesh {
 }
 
 /** low-poly trees scattered over a heightfield ring (instanced: one draw) */
-function woods(geo: THREE.BufferGeometry, count: number, seed: number, size: number): THREE.InstancedMesh {
-  // a crown: a squashed icosahedron on a short trunk
-  const crown = new THREE.IcosahedronGeometry(1, 1);
-  crown.scale(0.7, 0.7, 1.15);
-  crown.translate(0, 0, 1.3);
+function woods(geo: THREE.BufferGeometry, count: number, seed: number, size: number, winter = false): THREE.InstancedMesh {
+  // a crown: a squashed icosahedron on a short trunk (winter: a pine, three tiers of boughs)
+  let crown: THREE.BufferGeometry;
+  if (winter) {
+    const tiers = [
+      [0.95, 1.3, 0.55],
+      [0.72, 1.1, 1.25],
+      [0.48, 0.95, 1.9],
+    ].map(([r, h, z]) => {
+      const c = new THREE.ConeGeometry(r, h, 7, 1);
+      c.rotateX(Math.PI / 2);
+      c.translate(0, 0, z + h / 2);
+      return c.toNonIndexed();
+    });
+    crown = mergeGeometries(tiers)!;
+    crown.computeVertexNormals();
+  } else {
+    crown = new THREE.IcosahedronGeometry(1, 1);
+    crown.scale(0.7, 0.7, 1.15);
+    crown.translate(0, 0, 1.3);
+  }
   const n = crown.attributes.position.count;
   const col: number[] = [];
   for (let i = 0; i < n; i++) col.push(0.5, 0.5, 0);
@@ -288,6 +305,7 @@ function woods(geo: THREE.BufferGeometry, count: number, seed: number, size: num
       void main(){
         float hv = fract(sin(vId * 12.9898) * 43758.5453);
         vec3 c = mix(vec3(0.025, 0.055, 0.02), vec3(0.07, 0.12, 0.035), hv) * (0.7 + 0.45 * vH / 2.5);
+        ${winter ? '// snow lying on the boughs (on whatever faces up)\n        c = mix(c * vec3(0.7, 0.85, 0.85), vec3(0.85, 0.89, 0.95), smoothstep(0.25, 0.6, normalize(vN).y) * (0.75 + 0.25 * hv));' : ''}
         gl_FragColor = vec4(air(shade(c, normalize(vN)), vW), 1.0);
       }`,
   });
@@ -401,7 +419,7 @@ export function buildSurround(map: MapLook): SurroundView | null {
     // near: wooded foothills; far: the snow range
     const near = rangeRing(60000, 120000, 32000, 2.2, 3, 480, 16);
     group.add(new THREE.Mesh(near, terrainMaterial('peaks')));
-    group.add(woods(near, 3000, 4, 900));
+    group.add(woods(near, 3000, 4, 900, true));
     group.add(new THREE.Mesh(rangeRing(160000, 380000, 165000, 1.6, 7, 720, 28), terrainMaterial('peaks')));
   } else if (map.surround === 'hills') {
     group.add(groundDisk(new THREE.Color(0.11, 0.19, 0.05), 300000));
