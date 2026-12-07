@@ -113,10 +113,55 @@ const winterGLSL = (N: string) => /* glsl */ `
       float wFrost = smoothstep(0.4, 0.8, ${N}(P * 0.0022) * 0.6 + ${N}(P * 0.011) * 0.4) * 0.6 + 0.1;
 `;
 
+/** Chromebook mode's lighting for the stadium's surfaces: matte (Lambert) under the sky light and the
+ * key light, in place of the full physical model's specular, reflections and shadows: the bulk of
+ * what each stadium pixel cost. (Metals keep some brightness: with no reflections they went black) */
+const LEAN_LIGHTS = /* glsl */ `
+vec3 geometryPosition = - vViewPosition;
+vec3 geometryNormal = normal;
+vec3 geometryViewDir = ( isOrthographic ) ? vec3( 0, 0, 1 ) : normalize( vViewPosition );
+vec3 geometryClearcoatNormal = vec3( 0.0 );
+{
+  vec3 bbAlb = BRDF_Lambert( diffuseColor.rgb * ( 1.0 - 0.45 * metalnessFactor ) );
+  vec3 bbIrr = ambientLightColor;
+  #if NUM_HEMI_LIGHTS > 0
+  bbIrr += getHemisphereLightIrradiance( hemisphereLights[ 0 ], normal );
+  #endif
+  reflectedLight.indirectDiffuse += bbIrr * bbAlb;
+  #if NUM_DIR_LIGHTS > 0
+  #pragma unroll_loop_start
+  for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) {
+    reflectedLight.directDiffuse += directionalLights[ i ].color * saturate( dot( normal, directionalLights[ i ].direction ) ) * bbAlb;
+  }
+  #pragma unroll_loop_end
+  #endif
+}
+`;
+const leanShader = (fs: string) => fs.replace('#include <lights_fragment_begin>', LEAN_LIGHTS).replace('#include <lights_fragment_maps>', '').replace('#include <lights_fragment_end>', '');
+
+/** Chromebook mode: every plain standard material under o lit the cheap way (patched ones do it in simPatch) */
+function leanLit(o: THREE.Object3D): void {
+  if (!chromebook()) return;
+  o.traverse((x) => {
+    const m = (x as THREE.Mesh).material;
+    for (const mm of m ? (Array.isArray(m) ? m : [m]) : []) {
+      const sm = mm as THREE.MeshStandardMaterial;
+      if (!sm.isMeshStandardMaterial || sm.userData.bbLean || Object.prototype.hasOwnProperty.call(sm, 'onBeforeCompile')) continue;
+      sm.userData.bbLean = true;
+      sm.onBeforeCompile = (sh) => {
+        sh.fragmentShader = leanShader(sh.fragmentShader);
+      };
+      sm.customProgramCacheKey = () => 'bblean';
+      sm.needsUpdate = true;
+    }
+  });
+}
+
 /** shader hooks onto a standard material: vSim = the vertex in simulation coordinates */
 function simPatch(mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial, frag: string, uniforms: Record<string, THREE.IUniform> = {}, decl = ''): void {
   // (every patch shares this closure's source, which is three's default program key)
-  const key = 'bb' + hashStr(frag + decl);
+  const key = 'bb' + hashStr(frag + decl) + (chromebook() ? 'L' : '');
+  mat.userData.bbLean = true;
   mat.customProgramCacheKey = () => key;
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms, { uDay }, TH);
@@ -127,6 +172,7 @@ function simPatch(mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial, 
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += bbEmit;')
       // (a patch that defines BB_NRM gives a height bbH, in metres, to relief the surface with)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef BB_NRM\nnormal = bbBump(-vViewPosition, normal, vec2(dFdx(bbH), dFdy(bbH)), faceDirection);\n#endif');
+    if (chromebook()) sh.fragmentShader = leanShader(sh.fragmentShader);
   };
 }
 
@@ -456,7 +502,9 @@ function pitch(): THREE.Mesh {
     col *= 1.0 + cz * 1.25;
     col = mix(col, col * vec3(0.88, 1.04, 1.06), min(uCaus, 1.0) * 0.2);
     // the stands' long shadow from a low sun: out of the direct light, lit by the blue of the sky
+    #ifndef BB_LEAN
     col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vec3(P, 0.0)) * (1.0 - gIn));
+    #endif
     diffuseColor.rgb *= col;
     float glowK = mix(1.0, 0.45, uDay);
     vec3 bbEmit = vec3(bbSpark) + lineC * L * (mix(0.09, 0.03, uDay) + uLineGlow * mix(1.6, 0.9, uDay)) + lineC * halo * (0.02 + uLineGlow * 0.3) * mix(1.0, 0.45, uDay) + team * glowK * (bnd * 1.6 + gl * 2.4 + gIn * (1.0 - smoothstep(0.0, 0.05, hex)) * 0.5)
@@ -758,11 +806,17 @@ function shell(): THREE.Group {
     col *= mix(1.0, mix(2.4, 1.15, smoothstep(0.15, 0.4, max(uWall.r, max(uWall.g, uWall.b)))), uDay);
     // snow banked up the ramps to the foot of the walls, in drifts, bluer in their shadow
     float drift = uFrost * (1.0 - smoothstep(110.0 + n * 90.0, 230.0 + n * 140.0, z));
+    #ifdef BB_LEAN
+    vec3 snowW = vec3(0.6, 0.63, 0.68) * (0.9 + 0.12 * n) * mix(0.8, 1.0, uDay);
+    #else
     vec3 snowW = vec3(0.6, 0.63, 0.68) * (0.9 + 0.12 * bbNoise(vec2(vBB.x, z) * 0.01)) * mix(0.8, 1.0, uDay);
+    #endif
     snowW = mix(snowW * vec3(0.78, 0.85, 1.0), snowW, smoothstep(0.2, 0.8, n));
     col = mix(col, snowW, smoothstep(0.0, 0.25, drift) * 0.97);
     if (uCaus > 0.0) col *= 1.0 + bbCaus(vec2(vBB.x, z) / 330.0, uClock) * uCaus * 1.3 * (1.0 - smoothstep(25.0, 90.0, fwidth(vBB.x)));
+    #ifndef BB_LEAN
     col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vSim));
+    #endif
     diffuseColor.rgb *= col;
     float stripe = smoothstep(14.0, 0.0, abs(z - 330.0)) ;
     float seam = 1.0 - smoothstep(0.0, 0.05, hex);
@@ -859,11 +913,8 @@ function shell(): THREE.Group {
             vec3 gn = normalize(cross(dFdx(vView), dFdy(vView)));
             float fres = pow(1.0 - abs(dot(gn, normalize(vView))), 2.0);
             float lower = ${ceil ? '0.0' : '1.0 - smoothstep(900.0, 1100.0, z)'};
-            float near = 0.0;
-            for (int i = 0; i < 9; i++) {
-              float d = distance(vSim, uNear[i].xyz);
-              near = max(near, (1.0 - smoothstep(0.0, uNear[i].w > 0.5 ? 620.0 : 460.0, d)) * (uNear[i].w > 0.5 ? 1.0 : 0.85));
-            }
+            // (round the ball only: a distance per car on every glass pixel was a loop of nine)
+            float near = (1.0 - smoothstep(0.0, uNear[0].w > 0.5 ? 620.0 : 460.0, distance(vSim, uNear[0].xyz))) * (uNear[0].w > 0.5 ? 1.0 : 0.85);
             float pulse = 0.5 + 0.5 * sin(uTime * 1.3 + W.x * 0.002 - W.y * 0.003);
             float night = mix(1.0, 0.45, uDay);
             vec3 glassC = mix(uGlass, team * 0.35 + 0.03, 0.25 + lower * 0.15);
@@ -1132,7 +1183,41 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
     pl.color.copy(scorer);
     pl.intensity = 6 + 70 * k * fade;
   };
+  // (Chromebook mode: the frame's pieces that share a material drawn as one: 15 draws a goal to ~7)
+  if (chromebook()) bakeSame(g);
   return g;
+}
+
+/** merge the plain meshes under g that share a material (their transforms baked in, relative to g);
+ * the materials stay the same objects, so colour changes (the goal flash) still show */
+function bakeSame(g: THREE.Group): void {
+  g.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(g.matrixWorld).invert();
+  const by = new Map<THREE.Material, THREE.Mesh[]>();
+  g.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || (m as THREE.InstancedMesh).isInstancedMesh || Array.isArray(m.material) || (m.material as THREE.ShaderMaterial).isShaderMaterial) return;
+    (by.get(m.material) ?? by.set(m.material, []).get(m.material)!).push(m);
+  });
+  for (const [mat, list] of by) {
+    if (list.length < 2) continue;
+    const keepUv = !!(mat as THREE.MeshStandardMaterial).map;
+    const geos = list.map((m) => {
+      const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal' && !(keepUv && k === 'uv')) geo.deleteAttribute(k);
+      geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+      return geo;
+    });
+    if (!geos.every((x) => Object.keys(x.attributes).sort().join() === Object.keys(geos[0].attributes).sort().join())) continue;
+    const merged = mergeGeometries(geos);
+    if (!merged) continue;
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.castShadow = list.some((m) => m.castShadow);
+    mesh.receiveShadow = list.some((m) => m.receiveShadow);
+    mesh.renderOrder = list[0].renderOrder;
+    for (const m of list) m.removeFromParent();
+    g.add(mesh);
+  }
 }
 
 const PAD_HOT = new THREE.Color(1.0, 0.6, 0.14);
@@ -1385,6 +1470,14 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
     float occupied = step(0.08 + 0.35 * step(hb, 0.12), h) * (1.0 - walk);
     // a Mexican wave now and then: it runs round the bowl for twenty seconds in every forty-five,
     // each section up on its feet (arms up) as it passes
+    #ifdef BB_LEAN
+    // (Chromebook mode: a still crowd: no wave, no bobbing, plain shapes)
+    float wave = 0.0;
+    float bob = 0.0;
+    float body = step(abs(f.x - 0.5), 0.3) * step(f.y, 0.5) * step(0.1, f.y);
+    float head = step(length((f - vec2(0.5, 0.68)) * vec2(1.0, 1.2)), 0.17);
+    float person = max(body, head) * occupied * (1.0 - tread);
+    #else
     float wph = atan(vSim.y * 0.8, vSim.x);
     float wd = mod(wph - uTime * 0.42 + 3.14159, 6.28318) - 3.14159;
     float wcyc = mod(uTime, 45.0);
@@ -1395,6 +1488,7 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
     // (arms thrown up as the wave goes through)
     float arms = wave * step(0.5, h2 + wave * 0.3) * smoothstep(0.1, 0.04, abs(abs(f.x - 0.5) - 0.24)) * step(0.62 + bob * 0.5, f.y) * step(f.y, 0.98);
     float person = max(max(body, head), arms) * occupied * (1.0 - tread);
+    #endif
     // each half of the bowl leans to its team's colours, split at halfway
     float tw = smoothstep(-250.0, 250.0, vSim.y);
     vec3 teamC = mix(vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}), vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)}), tw);
@@ -1408,7 +1502,11 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
     vec3 riser = seatC * (0.5 + 0.5 * smoothstep(0.0, 0.35, f.y));
     vec3 floorC = mix(vec3(0.07, 0.072, 0.08), vec3(0.75, 0.8, 0.86), uFrost * 0.8) * mix(0.55, 1.0, uDay);
     vec3 headC = skin;
+    #ifdef BB_LEAN
+    if (false) {
+    #else
     if (uFrost > 0.5) {
+    #endif
       // dressed for the cold: bobble hats (team colours, red, white, stripes), scarves, dark coats
       float hy = f.y - (0.68 + bob);
       float hatOn = step(0.22, fract(h2 * 31.0));
@@ -1428,7 +1526,11 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
     col = mix(col, vec3(0.006), tunnel * (1.0 - tread));
     // far away the seats are under a pixel: blend to the average instead of shimmering
     float px = max(fwidth(sx), fwidth(vBB.y / rowH));
+    #ifdef BB_LEAN
+    float dens = 0.75 + 0.5 * hb;
+    #else
     float dens = 0.75 + 0.5 * bbNoise(vBB / vec2(420.0, 260.0)) + 0.2 * (bbNoise(vBB / vec2(90.0, 120.0)) - 0.5);
+    #endif
     vec3 crowdAvg = mix(vec3(0.12, 0.12, 0.13), teamC * 0.55, 0.14 + 0.3 * wave) * dens * (1.0 - walk) * (1.0 + wave * 2.2) + vec3(0.1) * walk;
     vec3 avg = mix(seatC, crowdAvg, 0.75 * (1.0 - step(hb, 0.12) * 0.5));
     col = mix(col, mix(avg, floorC, tread * 0.6), smoothstep(0.18, 0.55, px));
@@ -1439,7 +1541,11 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
     col = mix(col, mix(vec3(0.05), uTrim * 0.3, 0.5) * mix(0.6, 1.0, uDay), aisle);
     diffuseColor.rgb *= col;
     // phone lights and camera flashes (more of them in a big moment)
+    #ifdef BB_LEAN
+    float flash = 0.0;
+    #else
     float flash = step(0.9992 - uExcite * 0.003 - wave * 0.01, bbHash(vec2(seat, row) + floor(uTime * 5.0) * 0.37)) * occupied * (1.0 - tread) * (1.0 - smoothstep(0.5, 1.5, px)) * (1.0 - uDay * (1.0 - uExcite));
+    #endif
     // a team-coloured light strip along the foot of each walkway, warm step lights up the aisles and
     // the tunnel mouths lit from the concourse (all mostly for the night)
     float night = 1.0 - uDay;
@@ -2334,6 +2440,7 @@ export function buildArena(): ArenaView {
   const snow = snowfall(uT, lean);
   snow.visible = false;
   root.add(snow);
+  leanLit(root);
   let curMap: MapLook = MAPS.apex;
   let curTime: TimeLook = TIMES.day;
   const view: ArenaView = {
@@ -2385,6 +2492,7 @@ export function buildArena(): ArenaView {
         }
         standsBy.set(map.tiers, st);
         root.add(st);
+        leanLit(st);
       }
       st.userData.theme(t.day, map.concourse, map.theme.frost > 0.5);
       const lk = map.lights === 'ring' ? 'ring' : 'masts' + map.tiers;
@@ -2394,6 +2502,7 @@ export function buildArena(): ArenaView {
         li = map.lights === 'ring' ? lights() : masts(map.tiers === 2 ? 7600 : 4600);
         lightsBy.set(lk, li);
         root.add(li);
+        leanLit(li);
       }
       li.userData.theme(t);
       rf.visible = map.roof;

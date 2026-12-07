@@ -307,7 +307,10 @@ export class Stage {
     // keep their own reflections of the arena)
     if (this.lean) {
       sc.environment = null;
-      this.hemi.intensity = t.hemiI + t.envI * 0.95;
+      // (and no fill light: its share goes to the sky light, one light fewer on every pixel)
+      this.hemi.intensity = t.hemiI + t.envI * 0.95 + t.fillI * 0.5;
+      this.fill.intensity = 0;
+      this.fill.visible = false;
     }
   }
 
