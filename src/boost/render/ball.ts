@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { chromebook } from '../../core/chromebook';
 import { sdf } from '../sim/arena.ts';
 import { BALL } from '../sim/ball.ts';
 
@@ -39,6 +40,8 @@ export class BallView {
   /** where the ball will come down: a ring on the ground the size of the ball, and a second ring
    * closing in on it as the ball drops (it meets the first as the ball lands) */
   readonly landing: THREE.Mesh;
+  /** a column of light standing on the landing spot while the ball's up (seen from any angle) */
+  readonly landBeam: THREE.Mesh;
   private landA = 0;
   private uHit = { value: 0 };
   private uCol = { value: new THREE.Color(1, 1, 1) };
@@ -152,27 +155,38 @@ export class BallView {
     const lm = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
       uniforms: { uA: { value: 0 }, uK: { value: 1 }, uT: this.uT },
       vertexShader: `varying vec2 vU; void main(){ vU = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: `uniform float uA; uniform float uK; uniform float uT; varying vec2 vU;
         void main(){
           float d = length(vU);
-          float aa = fwidth(d) * 1.5;
-          // the ball's footprint (a third of the quad): a crisp ring, a faint fill, a soft glow round it
-          float r0 = 0.33;
-          float ring = 1.0 - smoothstep(0.03, 0.03 + aa, abs(d - r0));
-          float fill = (1.0 - smoothstep(r0 - aa, r0, d)) * (0.2 + 0.08 * sin(uT * 6.0));
-          float glow = exp(-pow((d - r0) / 0.09, 2.0)) * 0.45;
-          // the closing ring: out at the edge while the ball's up high, on the footprint as it lands
-          float rc = r0 + (0.97 - r0) * uK;
-          float close = (1.0 - smoothstep(0.02, 0.02 + aa, abs(d - rc))) * 0.85;
-          // tick marks round the footprint
+          float aa = fwidth(d) * 1.2;
+          // the ball's footprint (r0 of the quad): a thick bright ring with a dark outline either side,
+          // over a dark backing, so it reads on bright turf and on snow alike
+          float r0 = 0.28;
+          float ring = 1.0 - smoothstep(0.034, 0.034 + aa, abs(d - r0));
+          float ringO = 1.0 - smoothstep(0.062, 0.062 + aa, abs(d - r0));
+          float back = (1.0 - smoothstep(r0 + 0.05, r0 + 0.2, d)) * 0.4;
+          // the closing ring: out at the edge while the ball's up high, closing onto the footprint
+          float rc = r0 + (0.94 - r0) * uK;
+          float close = 1.0 - smoothstep(0.026, 0.026 + aa, abs(d - rc));
+          float closeO = 1.0 - smoothstep(0.048, 0.048 + aa, abs(d - rc));
+          // four arrows pointing in, just outside the footprint
           float ang = atan(vU.y, vU.x);
-          float ticks = step(0.86, abs(cos(ang * 4.0))) * (1.0 - smoothstep(0.0, 0.03 + aa, abs(d - (r0 + 0.08)))) * 0.8;
-          vec3 c = vec3(0.9, 1.0, 0.55);
-          float a = (ring + fill + glow + close + ticks) * uA;
-          gl_FragColor = vec4(c * a * 1.7, a);
+          float aq = abs(mod(ang + 0.7854, 1.5708) - 0.7854);
+          float ar = (d - (r0 + 0.09)) / 0.13;
+          float arrow = step(0.0, ar) * step(ar, 1.0) * (1.0 - smoothstep(0.32 * ar - aa * 4.0, 0.32 * ar, aq));
+          // a centre dot, pulsing faster as it comes down
+          float pulse = 0.6 + 0.4 * sin(uT * mix(16.0, 6.0, uK));
+          float dotC = (1.0 - smoothstep(0.055, 0.055 + aa, d)) * pulse;
+          float bright = max(max(ring, close), max(arrow, dotC));
+          float dark = max(back, max(ringO, closeO) * 0.8);
+          // about to land: the whole marker flashes up
+          float soon = 1.0 - smoothstep(0.0, 0.2, uK);
+          vec3 lit = vec3(1.0, 0.9, 0.25) * (1.25 + 0.6 * soon * (0.5 + 0.5 * sin(uT * 24.0)));
+          vec3 col = mix(vec3(0.02, 0.02, 0.03), lit, bright);
+          float a = max(dark, bright) * uA;
+          gl_FragColor = vec4(col, a);
         }`,
     });
     lm.polygonOffset = true;
@@ -180,8 +194,35 @@ export class BallView {
     this.landing = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), lm);
     this.landing.renderOrder = 4;
     this.landing.frustumCulled = false;
-    this.landing.scale.setScalar(BALL.R * 3);
+    this.landing.scale.setScalar(BALL.R / 0.28);
     this.landing.visible = false;
+    {
+      const bg = new THREE.CylinderGeometry(1, 1, 1, 16, 1, true);
+      bg.rotateX(Math.PI / 2);
+      bg.translate(0, 0, 0.5);
+      const bm = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        uniforms: { uA: { value: 0 }, uT: this.uT },
+        vertexShader: `varying float vH; varying vec3 vN; varying vec3 vV; void main(){ vH = position.z; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+        fragmentShader: `uniform float uA; uniform float uT; varying float vH; varying vec3 vN; varying vec3 vV;
+          void main(){
+            // brightest down the middle of the column as seen, fading up its height, light running up it
+            float core = pow(abs(dot(normalize(vN), normalize(vV))), 2.0);
+            float up = pow(1.0 - vH, 1.6) * smoothstep(0.0, 0.03, vH);
+            float run = 0.75 + 0.25 * sin(vH * 30.0 - uT * 8.0);
+            float a = core * up * run * uA;
+            gl_FragColor = vec4(vec3(1.0, 0.85, 0.25) * a * 1.4, a);
+          }`,
+      });
+      this.landBeam = new THREE.Mesh(bg, bm);
+      this.landBeam.scale.set(22, 22, 700);
+      this.landBeam.renderOrder = 6;
+      this.landBeam.frustumCulled = false;
+      this.landBeam.visible = false;
+    }
     // a soft fresnel halo that shows when it's moving fast
     const halo = new THREE.ShaderMaterial({
       transparent: true,
@@ -199,11 +240,23 @@ export class BallView {
   land(x: number, y: number, t: number, show: boolean, dt: number): void {
     this.landA += ((show ? 1 : 0) - this.landA) * Math.min(1, dt * (show ? 8 : 12));
     this.landing.visible = this.landA > 0.01;
-    if (!this.landing.visible) return;
-    if (show) this.landing.position.set(x, y, 2.5);
+    if (!this.landing.visible) {
+      this.landBeam.visible = false;
+      return;
+    }
+    // (above the grass blades, which grow ~12 cm; Chromebook mode has none)
+    if (show) this.landing.position.set(x, y, chromebook() ? 2.5 : 14);
     const u = (this.landing.material as THREE.ShaderMaterial).uniforms;
-    u.uA.value = this.landA * 0.9;
+    u.uA.value = this.landA;
     u.uK.value = Math.min(1, Math.max(0, t / 1.6));
+    // the column: only while the ball's a good way off landing, shrinking as it comes down
+    const bk = this.landA * THREE.MathUtils.smoothstep(t, 0.25, 0.8);
+    this.landBeam.visible = bk > 0.01;
+    if (this.landBeam.visible) {
+      if (show) this.landBeam.position.set(this.landing.position.x, this.landing.position.y, 0);
+      this.landBeam.scale.z = 250 + 650 * Math.min(1, t / 2);
+      (this.landBeam.material as THREE.ShaderMaterial).uniforms.uA.value = bk * 0.8;
+    }
   }
 
   hit(power: number, team: number): void {

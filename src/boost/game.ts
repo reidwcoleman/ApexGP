@@ -184,7 +184,7 @@ export class Game {
     }
     this.stage.scene.add(this.arena.root, this.field);
     this.stage.scene.add(this.ballPin);
-    this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.fx.group, this.gfx.group, this.podium.group);
+    this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.ball.landBeam, this.fx.group, this.gfx.group, this.podium.group);
     this.podium.group.visible = false;
     this.controls = new Controls(canvas);
     this.ui = new UI(uiRoot);
@@ -264,7 +264,7 @@ export class Game {
   }
   /** the stadium captured into the reflections of the cars and the ball */
   private capture(): void {
-    const hide: THREE.Object3D[] = [...this.views.map((v) => v.group), this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.fx.group, this.gfx.group];
+    const hide: THREE.Object3D[] = [...this.views.map((v) => v.group), this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.ball.landBeam, this.fx.group, this.gfx.group];
     if (this.showcase) hide.push(this.showcase.group);
     this.reflect = this.stage.captureEnv(hide);
     for (const v of this.views) v.setEnv(this.reflect);
