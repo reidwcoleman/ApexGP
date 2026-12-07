@@ -1461,3 +1461,26 @@ passport (gold for 4,500+). Save: `localStorage` `farafield.v1`. `?spot=<id>` st
   so the tools use curl, one paced request at a time. The picker art (`public/loading/farafield_hero.webp`)
   is a crop of
   [Mapillary 1329008349193094](https://commons.wikimedia.org/wiki/File:Mapillary_(Hol_Ger)_2024-07-24_14H14M44S000_(1329008349193094_at_182goKXEmPe4JWMLrcIVQN)_taken_with_Arashi_Vision_insta360_x4.jpg) by Hol Ger, CC BY-SA 4.0.
+
+## Deep Cut
+
+`deepcut.html`, `src/deepcut/`. An original rare-answer word game: a prompt ("Name a fruit"), 25 seconds,
+and the rarer your (true) answer, the deeper the drill goes. DOM cards over a 2D canvas cross-section of
+the ground (`shaft.ts`: sky and headframe, rock layers that change with depth, the shaft, each answer left
+as a gem in its wall); sounds are synthesized (`sfx.ts`).
+
+- **Prompts**: `bank.ts`, 94 prompts of 14 to 180 answers, written most common first. That order is the
+  rarity model (`rarity.ts`): share of players = a Zipf curve (exponent 1.4, with a tail kept back for
+  unlisted answers). Tiers by share: Pebble 8%+ (+50 m), Copper 3%+ (+120), Silver 1.2%+ (+220),
+  Gold 0.5%+ (+340), Emerald 0.18%+ (+480), Diamond (+650). `a/b` are spellings of one answer.
+- **Matching**: case, accents, punctuation, leading "the", plurals, a listed name inside a short phrase,
+  the first or last words of a longer name when only one answer has them ("jacksonville"), and typos
+  (Damerau-Levenshtein 1 for 4-5 letters, 2 up to 9, 3 beyond). An answer not on the list can be retried
+  while the clock runs; out of time digs nothing.
+- **Daily Dig**: seven prompts, the same for everyone, Dig #1 = 2026-12-07. The bank is walked in a
+  seeded shuffled order, so no prompt repeats until all have had a day. A prompt left open by leaving the
+  page counts as out of time. Streak, emoji share card.
+- **Bottomless**: random prompts until three picks snap (a Pebble or out of time snaps one).
+- **Party**: 2 to 6 players pass one device; matching answers bury each other (0 m).
+- Save: `localStorage` `deepcut.v1` (days, streaks, bests, gem case, rarest finds). `window.__deepcut`
+  exposes the prompts, matcher and shaft for test scripts.

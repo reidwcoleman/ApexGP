@@ -352,6 +352,8 @@
       #picker .wm-bb { font: italic 800 calc(var(--wm) * 0.95) / 0.95 "Barlow Condensed", Arial, sans-serif; text-transform: uppercase; text-shadow: 0 3px 0 #1f3a5f; }
       #picker .wm-fa { font: 400 calc(var(--wm) * 0.95) / 0.95 "PK Lilita", Impact, sans-serif; text-shadow: 0 0.06em 0 #17352b, 0 0.12em 0.3em rgba(0, 0, 0, 0.55); }
       #picker .wm-fa u { text-decoration: none; color: #f4c542; }
+      #picker .wm-dc { font: 400 calc(var(--wm) * 0.95) / 0.92 "PK Lilita", Impact, sans-serif; color: #fff7e6; text-shadow: 0 0.06em 0 #7a3f17, 0 0.12em 0.3em rgba(0, 0, 0, 0.5); }
+      #picker .wm-dc u { text-decoration: none; color: #f08a2e; }
       @media (max-width: 1100px) {
         #picker .gh-grid.small { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       }
@@ -411,9 +413,10 @@
           ['mogul', 'Mogul', '<span class="wm wm-mogul">Mogul</span>', 'mogul_hero', '50% 40%', '50% 30%', 'Tycoon', false, 'One food cart on a real street, then a whole city to out-earn.', 'city business tycoon money'],
           ['tracksmith', 'Tracksmith', '<span class="wm wm-ts">Track<br>smith</span>', 'tracksmith_hero', '62% 50%', '50% 62%', 'Stunt racing', false, 'Loops, jumps and boost pads, then build and share your own tracks.', 'polytrack stunt racing track editor'],
           ['bluebird', 'Bluebird Peak', '<span class="wm wm-bb">Bluebird<br>Peak</span>', 'bluebird_hero', '50% 45%', '50% 40%', 'Idle tycoon', false, 'Grow a sleepy bunny hill into a legendary ski resort.', 'ski resort idle tycoon snow'],
+          ['deepcut', 'Deep Cut', '<span class="wm wm-dc">Deep<br><u>Cut</u></span>', 'deepcut_hero', '50% 40%', '50% 30%', 'Word game', false, 'Name something nobody else would. The rarer your answer, the deeper you dig. A new dig every day.', 'krillion trivia word daily rare answers quiz party'],
           ['farafield', 'Far Afield', '<span class="wm wm-fa"><u>Far</u><br>Afield</span>', 'farafield_hero', '50% 50%', '50% 50%', 'Geography', false, 'Dropped somewhere real on Earth. Look around, read the signs, then pin it.', 'geoguessr geography map world guess'],
         ];
-        var PAGES = { saltwater: 'saltwater.html', marbles: 'marbles.html', boost: 'boost.html', mogul: 'mogul.html', tracksmith: 'tracksmith.html', bluebird: 'bluebird.html', lastframe: 'lastframe.html', farafield: 'farafield.html' };
+        var PAGES = { saltwater: 'saltwater.html', marbles: 'marbles.html', boost: 'boost.html', mogul: 'mogul.html', tracksmith: 'tracksmith.html', bluebird: 'bluebird.html', lastframe: 'lastframe.html', farafield: 'farafield.html', deepcut: 'deepcut.html' };
         // the popular web games: name, initials, colour, what it is, its own site (opened in the web browser), words to find it by
         var WEB = [
           ['Minecraft Classic', 'Mc', '#3d8c40', 'Sandbox', 'https://classic.minecraft.net/', 'build blocks mojang'],

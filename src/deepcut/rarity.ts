@@ -1,0 +1,223 @@
+// Deep Cut's rules: the prompt bank parsed, answers matched (case, accents, plurals, small typos),
+// and how rare each answer is. A prompt's answers are listed most common first; an answer's share of
+// players follows a Zipf-like curve over that order, so the first few are what nearly everyone says
+// and the tail is what almost nobody does.
+import { BANK } from './bank.ts';
+
+export type TierId = 'pebble' | 'copper' | 'silver' | 'gold' | 'emerald' | 'diamond';
+export interface Tier { id: TierId; name: string; color: string; ink: string; depth: number; emoji: string; min: number }
+
+// share thresholds: an answer at or above `min` of players lands in that tier
+export const TIERS: Tier[] = [
+  { id: 'pebble', name: 'Pebble', color: '#a89b8c', ink: '#3b322a', depth: 50, emoji: '🪨', min: 0.08 },
+  { id: 'copper', name: 'Copper', color: '#d0763c', ink: '#3a1d0c', depth: 120, emoji: '🟧', min: 0.03 },
+  { id: 'silver', name: 'Silver', color: '#b8c4cf', ink: '#26313b', depth: 220, emoji: '⬜', min: 0.012 },
+  { id: 'gold', name: 'Gold', color: '#f3b52f', ink: '#3d2a00', depth: 340, emoji: '🟨', min: 0.005 },
+  { id: 'emerald', name: 'Emerald', color: '#2fbf71', ink: '#06301a', depth: 480, emoji: '🟩', min: 0.0018 },
+  { id: 'diamond', name: 'Diamond', color: '#74d8ff', ink: '#06283a', depth: 650, emoji: '💎', min: 0 },
+];
+export const tierById = (id: TierId) => TIERS.find((t) => t.id === id)!;
+export const tierOf = (share: number) => TIERS.find((t) => share >= t.min)!;
+
+export interface Answer { name: string; rank: number; share: number; tier: Tier }
+export interface Prompt { id: string; cat: string; text: string; answers: Answer[]; index: Map<string, number>; keys: string[]; ends: Map<string, Set<number>> }
+
+const SMALL = new Set(['of', 'and', 'the', 'in', 'on', 'a', 'an', 'de', 'du', 'la', 'le', 'da', 'di', 'von', 'van', 'der', 'to', 'for', 'at', 'with', 'n']);
+const UPPER = new Set(['nyc', 'la', 'uk', 'uae', 'usa', 'drc', 'kfc', 'bbq', 'mlk', 'iss', 'atv', 'suv', 'rv', 'ceo', 'dj', 'asl', 'pe', 'ps5', 'ps4', 'ps3', 'ps2', 'n64', 'nes', 'snes', 'gba', 'psp', 'ds', '3ds', 'hp', 'ibm', 'amd', 'lg', 'ea', 'bmw', 'gmc', 'vw', 'byd', 'mg', 'tvr', 'ssc', 'jfk', 'fdr', 'lbj', 'edm', 'dnb', 'mma', 'f1', 'gta', 'fnaf', 'bts', 'ccr', 'ysl', 'apc', 'dc', 'sga', 'ufo', 'nba', 'nfl', 'mlb', 'tv', 'diy', 'ap', 'us', 'rc', 'dkny', 'apc', 'cos', 'xl', 'ii', 'jj', 'cv', 'jmw', 'k2', 'dr', 'qpr', 'rnb', 'gps', 'a1', 'hp', 'ds', 'byd', 'nio', 'amc', 'ac', 'w', 'x', 'bk', 'mr', 'jr']);
+const DISPLAY: Record<string, string> = {
+  acdc: 'AC/DC', mcdonalds: "McDonald's", rnb: 'R&B', 'r&b': 'R&B', mms: "M&M's", 'm&m': "M&M's", 'h&m': 'H&M', 'a&w': 'A&W', 'd&d': 'D&D', 'a.p.c.': 'A.P.C.', 'r.e.m.': 'R.E.M.', rem: 'R.E.M.',
+  iphone: 'iPhone', 'wall-e': 'WALL-E', 'c-3po': 'C-3PO', 'r2-d2': 'R2-D2', 'bb-8': 'BB-8', 'k-2so': 'K-2SO', 'ig-11': 'IG-11', 'ig-88': 'IG-88', 'l3-37': 'L3-37', '4-lom': '4-LOM', 'bd-1': 'BD-1',
+  'ho-oh': 'Ho-Oh', 'mr mime': 'Mr. Mime', 'q*bert': 'Q*bert', 'x-ray': 'X-ray', 'k-pop/kpop': 'K-pop', 'k-pop': 'K-pop', 'lo-fi': 'Lo-fi', 'j-pop': 'J-pop', 'c-pop': 'C-pop', 'tiktok': 'TikTok', 'youtube': 'YouTube', 'linkedin': 'LinkedIn', 'whatsapp': 'WhatsApp',
+  'paypal': 'PayPal', 'spacex': 'SpaceX', 'openai': 'OpenAI', 'playstation': 'PlayStation', 'oneplus': 'OnePlus', 'github': 'GitHub', 'gitlab': 'GitLab', 'bereal': 'BeReal', 'wechat': 'WeChat', 'gopro': 'GoPro', 'mongodb': 'MongoDB', 'servicenow': 'ServiceNow', 'godaddy': 'GoDaddy',
+  'dr pepper': 'Dr Pepper', 'ps vita': 'PS Vita', '7up': '7UP', 'coke': 'Coke', 'nsync': 'NSYNC', 'abba': 'ABBA', 'u2': 'U2', 'blackpink': 'BLACKPINK', 'exo': 'EXO', 'txt': 'TXT', 'ive': 'IVE', 'itzy': 'ITZY', 'newjeans': 'NewJeans', 'le sserafim': 'LE SSERAFIM', 'ateez': 'ATEEZ', 'enhypen': 'ENHYPEN',
+  'mckinley': 'McKinley', 'mcenroe': 'McEnroe', 'mcgonagall': 'McGonagall', 'macaroni': 'Macaroni', 'iss': 'ISS', 'diy': 'DIY', 'atv': 'ATV', 'suv': 'SUV', 'me!': 'ME!', 'kfc': 'KFC', 'meta': 'Meta', 'the 1975': 'The 1975',
+};
+
+const deaccent = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
+/** the matching key: lowercase, no accents, no articles at the front, letters and digits only */
+export function norm(s: string): string {
+  let t = deaccent(s.toLowerCase()).replace(/&/g, ' and ').replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  t = t.replace(/^(the|a|an) /, '');
+  return t.replace(/ /g, '');
+}
+/** the singular forms a key might be (pears -> pear, cherries -> cherry, peaches -> peach) */
+function singulars(k: string): string[] {
+  const out: string[] = [];
+  if (k.length > 4 && k.endsWith('ies')) out.push(k.slice(0, -3) + 'y');
+  if (k.length > 4 && k.endsWith('es')) out.push(k.slice(0, -2));
+  if (k.length > 3 && k.endsWith('s') && !k.endsWith('ss')) out.push(k.slice(0, -1));
+  return out;
+}
+
+function pretty(alias: string): string {
+  const raw = alias.trim();
+  if (DISPLAY[raw]) return DISPLAY[raw];
+  return raw.split(' ').map((w, i) => {
+    if (DISPLAY[w]) return DISPLAY[w];
+    if (UPPER.has(w)) return w.toUpperCase();
+    if (/^mc[a-z]/.test(w)) return 'Mc' + w[2].toUpperCase() + w.slice(3);
+    if (i > 0 && SMALL.has(w)) return w;
+    return w.split('-').map((p) => (p ? p[0].toUpperCase() + p.slice(1) : p)).join('-');
+  }).join(' ');
+}
+
+// share of players for the answer at `rank` (0 = most common) in a list of n: a Zipf-like curve with a
+// long tail kept back for everything nobody listed
+const ZIPF = 1.4;
+function shares(n: number): number[] {
+  const w = Array.from({ length: n }, (_, r) => 1 / Math.pow(r + 1, ZIPF));
+  const tail = Math.pow(n + 0.5, 1 - ZIPF) / (ZIPF - 1) * 0.6;
+  const total = w.reduce((a, b) => a + b, 0) + tail;
+  return w.map((x) => x / total);
+}
+
+const wordsOf = (s: string) => deaccent(s.toLowerCase()).replace(/&/g, ' and ').replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(the|a|an) /, '').split(' ').filter(Boolean);
+function slug(s: string) { return norm(s).slice(0, 24); }
+
+function parse(): Prompt[] {
+  const out: Prompt[] = [];
+  for (const block of BANK.split(/^## /m).slice(1)) {
+    const nl = block.indexOf('\n');
+    const [cat, text] = block.slice(0, nl).split('|').map((s) => s.trim());
+    const items = block.slice(nl + 1).split(';').map((s) => s.trim()).filter(Boolean);
+    const seen = new Set<string>();
+    const lists: string[][] = [];
+    for (const it of items) {
+      // "ac/dc" style names keep their slash: only split where both sides are 2+ characters or words
+      const aliases = it === 'ac/dc' ? ['acdc', 'ac dc', 'ac/dc'] : it.split('/').map((a) => a.trim()).filter(Boolean);
+      const k = norm(aliases[0]);
+      if (!k || seen.has(k)) continue;
+      aliases.forEach((a) => seen.add(norm(a)));
+      lists.push(aliases);
+    }
+    const sh = shares(lists.length);
+    const answers: Answer[] = lists.map((al, r) => ({ name: al[0] === 'acdc' ? 'AC/DC' : pretty(al[0]), rank: r, share: sh[r], tier: tierOf(sh[r]) }));
+    const index = new Map<string, number>();
+    lists.forEach((al, r) => al.forEach((a) => {
+      const k = norm(a);
+      if (!index.has(k)) index.set(k, r);
+    }));
+    // singulars of every listed form, where they don't collide with a listed answer
+    lists.forEach((al, r) => al.forEach((a) => singulars(norm(a)).forEach((s) => { if (!index.has(s)) index.set(s, r); })));
+    // the first or last words of a longer name ("jacksonville" for the Jacksonville Jaguars): an answer
+    // when only one listed name starts or ends that way
+    const ends = new Map<string, Set<number>>();
+    lists.forEach((al, r) => al.forEach((a) => {
+      const w = wordsOf(a);
+      for (let i = 1; i < w.length; i++) for (const part of [w.slice(0, i).join(''), w.slice(i).join('')]) {
+        if (part.length < 5) continue;
+        if (!ends.has(part)) ends.set(part, new Set());
+        ends.get(part)!.add(r);
+      }
+    }));
+    out.push({ id: slug(text), cat, text, answers, index, keys: [...index.keys()], ends });
+  }
+  return out;
+}
+
+export const PROMPTS = parse();
+
+// Damerau-Levenshtein (adjacent swaps count once), stopping early past `max`
+function dist(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  const m = a.length, n = b.length;
+  let p2 = new Array(n + 1).fill(0), p1 = Array.from({ length: n + 1 }, (_, j) => j), cur = new Array(n + 1).fill(0);
+  for (let i = 1; i <= m; i++) {
+    cur[0] = i;
+    let best = cur[0];
+    for (let j = 1; j <= n; j++) {
+      const c = a[i - 1] === b[j - 1] ? 0 : 1;
+      let v = Math.min(p1[j] + 1, cur[j - 1] + 1, p1[j - 1] + c);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, p2[j - 2] + 1);
+      cur[j] = v;
+      if (v < best) best = v;
+    }
+    if (best > max) return max + 1;
+    [p2, p1, cur] = [p1, cur, p2];
+  }
+  return p1[n];
+}
+const allowed = (len: number) => (len <= 3 ? 0 : len <= 5 ? 1 : len <= 9 ? 2 : 3);
+
+export interface Match { answer: Answer; exact: boolean }
+/** what an answer typed for this prompt counts as, or null if it isn't on the list */
+export function match(p: Prompt, typed: string): Match | null {
+  const k = norm(typed);
+  if (!k) return null;
+  const direct = (key: string) => (p.index.has(key) ? p.answers[p.index.get(key)!] : null);
+  const hit = direct(k) ?? singulars(k).map(direct).find(Boolean) ?? null;
+  if (hit) return { answer: hit, exact: true };
+  // a listed answer inside a longer phrase ("pikachu the pokemon", "golden retriever dog")
+  const end = p.ends.get(k);
+  if (end && end.size === 1) return { answer: p.answers[[...end][0]], exact: false };
+  const words = wordsOf(typed);
+  let phrase: Answer | null = null, plen = 0;
+  if (words.length <= 5) {
+    for (let i = 0; i < words.length; i++) for (let j = i + 1; j <= words.length; j++) {
+      if (j - i === words.length) continue;
+      const sub = words.slice(i, j).join('');
+      if (sub.length < 4 || sub.length <= plen) continue;
+      const a = direct(sub) ?? singulars(sub).map(direct).find(Boolean);
+      if (a && words.length - (j - i) <= 2) { phrase = a; plen = sub.length; }
+    }
+  }
+  if (phrase) return { answer: phrase, exact: false };
+  // a small typo of a listed answer: the closest, the more common one on a tie
+  const max = allowed(k.length);
+  if (!max) return null;
+  let best: Answer | null = null, bd = max + 1;
+  for (const key of p.keys) {
+    const cap = Math.min(max, allowed(key.length));
+    if (!cap || Math.abs(key.length - k.length) > cap) continue;
+    const d = dist(k, key, cap);
+    if (d > cap) continue;
+    const a = p.answers[p.index.get(key)!];
+    if (d < bd || (d === bd && best && a.rank < best.rank)) { best = a; bd = d; }
+  }
+  return best && bd <= max ? { answer: best, exact: false } : null;
+}
+
+export const pct = (share: number) => {
+  const v = share * 100;
+  if (v >= 10) return Math.round(v) + '%';
+  if (v >= 1) return v.toFixed(1).replace(/\.0$/, '') + '%';
+  if (v >= 0.1) return v.toFixed(1) + '%';
+  return '<0.1%';
+};
+
+// ---- days and picks -------------------------------------------------------------------------------
+export const EPOCH = Date.UTC(2026, 11, 7); // Dig #1
+export function dayNumber(d = new Date()): number {
+  const local = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.floor((local - EPOCH) / 86400000) + 1;
+}
+export function dayKey(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+export function rng(seed: number) {
+  let s = seed >>> 0 || 1;
+  return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function shuffled<T>(arr: T[], seed: number): T[] {
+  const r = rng(seed), a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+export const DAILY = 7;
+/** the day's prompts: the whole bank is walked in a shuffled order, so no prompt comes back until every other one has had its day */
+export function dailyPrompts(day: number): Prompt[] {
+  const n = PROMPTS.length, out: Prompt[] = [];
+  let pos = (day - 1) * DAILY;
+  while (out.length < DAILY) {
+    const cycle = Math.floor(pos / n), order = shuffled(PROMPTS.map((_, i) => i), 9173 + cycle * 7919);
+    const p = PROMPTS[order[pos % n]];
+    if (!out.includes(p)) out.push(p);
+    pos++;
+  }
+  return out;
+}
+/** a few answers nobody thinks of, for the reveal */
+export function deepCuts(p: Prompt, n: number, seed: number, not?: Answer): Answer[] {
+  const of = (id: string) => shuffled(p.answers.filter((a) => a.tier.id === id && a !== not), seed);
+  return [...of('diamond'), ...of('emerald'), ...of('gold')].slice(0, n);
+}
