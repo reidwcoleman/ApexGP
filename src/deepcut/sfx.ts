@@ -63,6 +63,16 @@ export class Sfx {
     steps.forEach((m, i) => { this.tone(base * m, base * m * 1.002, 0.5 + level * 0.08, 'sine', 0.16, i * 0.075); this.tone(base * m * 2, base * m * 2, 0.25, 'triangle', 0.05, i * 0.075 + 0.02); });
     if (level >= 4) this.tone(base * 4, base * 4.2, 0.9, 'sine', 0.06, 0.4);
   }
+  /** the line going down: a splash, then the reel ticking out */
+  cast(seconds: number) {
+    this.noise(0.35, 2400, 400, 0.35, 0.7);
+    this.noise(0.5, 600, 150, 0.4, 0.6, 0.12);
+    const n = Math.floor(seconds * 14);
+    for (let i = 0; i < n; i++) this.tone(2200 + Math.random() * 300, 1800, 0.02, 'square', 0.03, 0.2 + i / 14);
+    this.noise(seconds, 300, 120, 0.12, 0.5, 0.2);
+  }
+  bubble() { this.tone(500 + Math.random() * 400, 1400, 0.08, 'sine', 0.06); }
+  whoosh() { this.noise(0.3, 400, 2400, 0.18, 0.8); }
   miss() { this.tone(160, 60, 0.45, 'sawtooth', 0.12); this.noise(0.5, 300, 80, 0.4); }
   buzz() { this.tone(200, 150, 0.25, 'square', 0.1); }
   fanfare() { [523, 659, 784, 1047].forEach((f, i) => this.tone(f, f, 0.32, 'triangle', 0.14, i * 0.11)); }

@@ -3,6 +3,7 @@
 // players follows a Zipf-like curve over that order, so the first few are what nearly everyone says
 // and the tail is what almost nobody does.
 import { BANK } from './bank.ts';
+import { BANK2 } from './bank2.ts';
 
 export type TierId = 'pebble' | 'copper' | 'silver' | 'gold' | 'emerald' | 'diamond';
 export interface Tier { id: TierId; name: string; color: string; ink: string; depth: number; emoji: string; min: number }
@@ -20,17 +21,17 @@ export const tierById = (id: TierId) => TIERS.find((t) => t.id === id)!;
 export const tierOf = (share: number) => TIERS.find((t) => share >= t.min)!;
 
 export interface Answer { name: string; rank: number; share: number; tier: Tier }
-export interface Prompt { id: string; cat: string; text: string; answers: Answer[]; index: Map<string, number>; keys: string[]; ends: Map<string, Set<number>> }
+export interface Prompt { id: string; cat: string; text: string; answers: Answer[]; index: Map<string, number>; keys: string[]; ends: Map<string, Set<number>>; sounds: Map<string, number>; soundKeys: string[] }
 
 const SMALL = new Set(['of', 'and', 'the', 'in', 'on', 'a', 'an', 'de', 'du', 'la', 'le', 'da', 'di', 'von', 'van', 'der', 'to', 'for', 'at', 'with', 'n']);
-const UPPER = new Set(['nyc', 'la', 'uk', 'uae', 'usa', 'drc', 'kfc', 'bbq', 'mlk', 'iss', 'atv', 'suv', 'rv', 'ceo', 'dj', 'asl', 'pe', 'ps5', 'ps4', 'ps3', 'ps2', 'n64', 'nes', 'snes', 'gba', 'psp', 'ds', '3ds', 'hp', 'ibm', 'amd', 'lg', 'ea', 'bmw', 'gmc', 'vw', 'byd', 'mg', 'tvr', 'ssc', 'jfk', 'fdr', 'lbj', 'edm', 'dnb', 'mma', 'f1', 'gta', 'fnaf', 'bts', 'ccr', 'ysl', 'apc', 'dc', 'sga', 'ufo', 'nba', 'nfl', 'mlb', 'tv', 'diy', 'ap', 'us', 'rc', 'dkny', 'apc', 'cos', 'xl', 'ii', 'jj', 'cv', 'jmw', 'k2', 'dr', 'qpr', 'rnb', 'gps', 'a1', 'hp', 'ds', 'byd', 'nio', 'amc', 'ac', 'w', 'x', 'bk', 'mr', 'jr']);
+const UPPER = new Set(['nyc', 'la', 'uk', 'uae', 'usa', 'drc', 'kfc', 'bbq', 'mlk', 'iss', 'atv', 'suv', 'rv', 'ceo', 'dj', 'asl', 'pe', 'ps5', 'ps4', 'ps3', 'ps2', 'n64', 'nes', 'snes', 'gba', 'psp', 'ds', '3ds', 'hp', 'ibm', 'amd', 'lg', 'ea', 'bmw', 'gmc', 'vw', 'byd', 'mg', 'tvr', 'ssc', 'jfk', 'fdr', 'lbj', 'edm', 'dnb', 'mma', 'f1', 'gta', 'fnaf', 'bts', 'ccr', 'ysl', 'apc', 'dc', 'sga', 'ufo', 'nba', 'nfl', 'mlb', 'tv', 'diy', 'ap', 'us', 'rc', 'dkny', 'apc', 'cos', 'xl', 'ii', 'jj', 'cv', 'jmw', 'k2', 'qpr', 'rnb', 'gps', 'a1', 'hp', 'ds', 'byd', 'nio', 'amc', 'ac', 'w', 'x', 'bk']);
 const DISPLAY: Record<string, string> = {
   acdc: 'AC/DC', mcdonalds: "McDonald's", rnb: 'R&B', 'r&b': 'R&B', mms: "M&M's", 'm&m': "M&M's", 'h&m': 'H&M', 'a&w': 'A&W', 'd&d': 'D&D', 'a.p.c.': 'A.P.C.', 'r.e.m.': 'R.E.M.', rem: 'R.E.M.',
   iphone: 'iPhone', 'wall-e': 'WALL-E', 'c-3po': 'C-3PO', 'r2-d2': 'R2-D2', 'bb-8': 'BB-8', 'k-2so': 'K-2SO', 'ig-11': 'IG-11', 'ig-88': 'IG-88', 'l3-37': 'L3-37', '4-lom': '4-LOM', 'bd-1': 'BD-1',
   'ho-oh': 'Ho-Oh', 'mr mime': 'Mr. Mime', 'q*bert': 'Q*bert', 'x-ray': 'X-ray', 'k-pop/kpop': 'K-pop', 'k-pop': 'K-pop', 'lo-fi': 'Lo-fi', 'j-pop': 'J-pop', 'c-pop': 'C-pop', 'tiktok': 'TikTok', 'youtube': 'YouTube', 'linkedin': 'LinkedIn', 'whatsapp': 'WhatsApp',
   'paypal': 'PayPal', 'spacex': 'SpaceX', 'openai': 'OpenAI', 'playstation': 'PlayStation', 'oneplus': 'OnePlus', 'github': 'GitHub', 'gitlab': 'GitLab', 'bereal': 'BeReal', 'wechat': 'WeChat', 'gopro': 'GoPro', 'mongodb': 'MongoDB', 'servicenow': 'ServiceNow', 'godaddy': 'GoDaddy',
   'dr pepper': 'Dr Pepper', 'ps vita': 'PS Vita', '7up': '7UP', 'coke': 'Coke', 'nsync': 'NSYNC', 'abba': 'ABBA', 'u2': 'U2', 'blackpink': 'BLACKPINK', 'exo': 'EXO', 'txt': 'TXT', 'ive': 'IVE', 'itzy': 'ITZY', 'newjeans': 'NewJeans', 'le sserafim': 'LE SSERAFIM', 'ateez': 'ATEEZ', 'enhypen': 'ENHYPEN',
-  'mckinley': 'McKinley', 'mcenroe': 'McEnroe', 'mcgonagall': 'McGonagall', 'macaroni': 'Macaroni', 'iss': 'ISS', 'diy': 'DIY', 'atv': 'ATV', 'suv': 'SUV', 'me!': 'ME!', 'kfc': 'KFC', 'meta': 'Meta', 'the 1975': 'The 1975',
+  'spongebob': 'SpongeBob', 'spongebob squarepants': 'SpongeBob SquarePants', 'mckinley': 'McKinley', 'mcenroe': 'McEnroe', 'mcgonagall': 'McGonagall', 'macaroni': 'Macaroni', 'iss': 'ISS', 'diy': 'DIY', 'atv': 'ATV', 'suv': 'SUV', 'me!': 'ME!', 'kfc': 'KFC', 'meta': 'Meta', 'the 1975': 'The 1975',
 };
 
 const deaccent = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -76,7 +77,8 @@ function slug(s: string) { return norm(s).slice(0, 24); }
 
 function parse(): Prompt[] {
   const out: Prompt[] = [];
-  for (const block of BANK.split(/^## /m).slice(1)) {
+  const ids = new Set<string>();
+  for (const block of (BANK + '\n' + BANK2).split(/^## /m).slice(1)) {
     const nl = block.indexOf('\n');
     const [cat, text] = block.slice(0, nl).split('|').map((s) => s.trim());
     const items = block.slice(nl + 1).split(';').map((s) => s.trim()).filter(Boolean);
@@ -110,14 +112,31 @@ function parse(): Prompt[] {
         ends.get(part)!.add(r);
       }
     }));
-    out.push({ id: slug(text), cat, text, answers, index, keys: [...index.keys()], ends });
+    // how each listed form sounds, for answers spelled the way they're said ("shiwawa", "jiraff")
+    const sounds = new Map<string, number>();
+    for (const [k, r] of index) { const sk = sound(k); if (sk.length >= 3 && !sounds.has(sk)) sounds.set(sk, r); }
+    let id = slug(text);
+    while (ids.has(id)) id += 'x';
+    ids.add(id);
+    out.push({ id, cat, text, answers, index, keys: [...index.keys()], ends, sounds, soundKeys: [...sounds.keys()] });
   }
   return out;
 }
 
 export const PROMPTS = parse();
 
-// Damerau-Levenshtein (adjacent swaps count once), stopping early past `max`
+// keys next to each other on a keyboard: hitting the wrong one of a pair costs less than a real misspelling
+const ROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+const NEAR = new Set<string>();
+ROWS.forEach((row, y) => [...row].forEach((c, x) => {
+  for (const [dy, dx] of [[0, -1], [0, 1], [-1, 0], [-1, 1], [1, 0], [1, -1]]) {
+    const o = ROWS[y + dy]?.[x + dx];
+    if (o) NEAR.add(c + o);
+  }
+}));
+const subCost = (a: string, b: string) => (a === b ? 0 : NEAR.has(a + b) ? 0.6 : 1);
+
+// Damerau-Levenshtein (adjacent swaps count once, near-key slips 0.6), stopping early past `max`
 function dist(a: string, b: string, max: number): number {
   if (Math.abs(a.length - b.length) > max) return max + 1;
   const m = a.length, n = b.length;
@@ -126,9 +145,8 @@ function dist(a: string, b: string, max: number): number {
     cur[0] = i;
     let best = cur[0];
     for (let j = 1; j <= n; j++) {
-      const c = a[i - 1] === b[j - 1] ? 0 : 1;
-      let v = Math.min(p1[j] + 1, cur[j - 1] + 1, p1[j - 1] + c);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, p2[j - 2] + 1);
+      let v = Math.min(p1[j] + 1, cur[j - 1] + 1, p1[j - 1] + subCost(a[i - 1], b[j - 1]));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, p2[j - 2] + 0.8);
       cur[j] = v;
       if (v < best) best = v;
     }
@@ -137,7 +155,24 @@ function dist(a: string, b: string, max: number): number {
   }
   return p1[n];
 }
-const allowed = (len: number) => (len <= 3 ? 0 : len <= 5 ? 1 : len <= 9 ? 2 : 3);
+/** how far off a spelling may be: about a third of the letters, from 4 letters up */
+const allowed = (len: number) => (len <= 3 ? 0 : Math.min(4, Math.max(1, len * 0.3)));
+
+/** a rough "how it sounds" key: ph=f, c=k/s, z=s, soft g=j, silent letters gone, vowel runs one mark, doubles single */
+export function sound(k: string): string {
+  let s = k.replace(/[^a-z0-9]/g, '');
+  if (s.length < 3) return s;
+  s = s.replace(/^(kn|gn|pn|ps|wr)/, (m) => m[1])
+    .replace(/mb$/, 'm').replace(/ph/g, 'f').replace(/ght/g, 't').replace(/gh/g, 'g')
+    .replace(/tch/g, 'ch').replace(/sch/g, 'sk').replace(/ck/g, 'k')
+    .replace(/hu(?=[aeiou])/g, 'w').replace(/qu/g, 'kw').replace(/q/g, 'k').replace(/x/g, 'ks')
+    .replace(/c(?=[eiy])/g, 's').replace(/(sh|ch|ti(?=[aeiou]))/g, 'X').replace(/c/g, 'k')
+    .replace(/z/g, 's').replace(/dg(?=[eiy])/g, 'j').replace(/g(?=[eiy])/g, 'j')
+    .replace(/wh/g, 'w').replace(/y/g, 'i').replace(/th/g, 't')
+    .replace(/(.)h/g, '$1');
+  s = s.replace(/(.)\1+/g, '$1').replace(/[aeiou]+/g, '*').replace(/(.)\1+/g, '$1').replace(/\*$/, '');
+  return s;
+}
 
 export interface Match { answer: Answer; exact: boolean }
 /** what an answer typed for this prompt counts as, or null if it isn't on the list */
@@ -147,9 +182,10 @@ export function match(p: Prompt, typed: string): Match | null {
   const direct = (key: string) => (p.index.has(key) ? p.answers[p.index.get(key)!] : null);
   const hit = direct(k) ?? singulars(k).map(direct).find(Boolean) ?? null;
   if (hit) return { answer: hit, exact: true };
-  // a listed answer inside a longer phrase ("pikachu the pokemon", "golden retriever dog")
+  // the first or last words of a longer name ("jacksonville")
   const end = p.ends.get(k);
   if (end && end.size === 1) return { answer: p.answers[[...end][0]], exact: false };
+  // a listed answer inside a longer phrase ("pikachu the pokemon", "golden retriever dog")
   const words = wordsOf(typed);
   let phrase: Answer | null = null, plen = 0;
   if (words.length <= 5) {
@@ -162,19 +198,38 @@ export function match(p: Prompt, typed: string): Match | null {
     }
   }
   if (phrase) return { answer: phrase, exact: false };
-  // a small typo of a listed answer: the closest, the more common one on a tie
-  const max = allowed(k.length);
-  if (!max) return null;
-  let best: Answer | null = null, bd = max + 1;
+  // a misspelling: the closest listed spelling, the more common answer on a tie
+  let best: Answer | null = null, bd = 99;
   for (const key of p.keys) {
-    const cap = Math.min(max, allowed(key.length));
+    const cap = Math.min(allowed(k.length), allowed(key.length));
     if (!cap || Math.abs(key.length - k.length) > cap) continue;
     const d = dist(k, key, cap);
     if (d > cap) continue;
     const a = p.answers[p.index.get(key)!];
-    if (d < bd || (d === bd && best && a.rank < best.rank)) { best = a; bd = d; }
+    if (d < bd - 1e-6 || (Math.abs(d - bd) < 1e-6 && best && a.rank < best.rank)) { best = a; bd = d; }
   }
-  return best && bd <= max ? { answer: best, exact: false } : null;
+  if (best) return { answer: best, exact: false };
+  // spelled the way it sounds
+  const sk = sound(k);
+  if (sk.length >= 3 && p.sounds.has(sk)) return { answer: p.answers[p.sounds.get(sk)!], exact: false };
+  if (sk.length >= 6) {
+    const cap = sk.length >= 9 ? 2 : 1;
+    for (const key of p.soundKeys) {
+      if (key.length < 6 || Math.abs(key.length - sk.length) > cap) continue;
+      const d = dist(sk, key, cap);
+      if (d > cap) continue;
+      const a = p.answers[p.sounds.get(key)!];
+      if (d < bd - 1e-6 || (Math.abs(d - bd) < 1e-6 && best && a.rank < best.rank)) { best = a; bd = d; }
+    }
+    if (best) return { answer: best, exact: false };
+  }
+  // the start of exactly one answer ("pomegr", "tyrann")
+  if (k.length >= 5) {
+    const starts = new Set<number>();
+    for (const key of p.keys) if (key.startsWith(k) && k.length >= key.length * 0.55) starts.add(p.index.get(key)!);
+    if (starts.size === 1) return { answer: p.answers[[...starts][0]], exact: false };
+  }
+  return null;
 }
 
 export const pct = (share: number) => {
