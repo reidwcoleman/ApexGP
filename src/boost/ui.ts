@@ -873,10 +873,9 @@ export class UI {
     this.$('#h-net').textContent = s;
   }
 
-  /** the main controls along the bottom for the first seconds of a match (keys, or the pad's buttons) */
+  /** the main controls along the bottom (keys, or the pad's buttons), until hidden */
   keys(show: boolean, pad = false): void {
     const el = this.$('#h-keys');
-    clearTimeout(this.keysT);
     if (!show) {
       el.classList.remove('on');
       return;
@@ -887,9 +886,7 @@ export class UI {
     const rows: [Act, string][] = [['jump', 'Jump'], ['boost', 'Boost'], ['slide', chromebook() || !pad ? 'Powerslide · air roll' : 'Powerslide'], ['ballCam', 'Ball cam'], ['pause', 'Pause']];
     el.innerHTML = rows.map(([a, l]) => `<span><kbd>${esc(name(a))}</kbd>${l}</span>`).join('');
     el.classList.add('on');
-    this.keysT = window.setTimeout(() => el.classList.remove('on'), 9000);
   }
-  private keysT = 0;
 
   /** the "click to lock the mouse" note, while a match is on and the pointer is free */
   lockHint(v: boolean): void {

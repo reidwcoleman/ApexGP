@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Audio } from './audio.ts';
 import { Controls, keyName } from './input.ts';
+import { chromebook } from '../core/chromebook';
 import { botPlan, Guest2, Host, makeCode, packInputs, quant, type CtlMsg, type LobbyPlayer, type LobbyState } from './net.ts';
 import { buildArena, uNear, type ArenaView } from './render/arena.ts';
 import { asMap, asTime, lookFor, MAPS, TIMES, type MapId, type TimeId } from './render/looks.ts';
@@ -283,7 +284,15 @@ export class Game {
     return r;
   }
 
+  /** the Chromebook key strip is up for this match (the first one) */
+  private keysMatch = false;
+  private endKeys(): void {
+    this.keysMatch = false;
+    this.ui.keys(false);
+  }
+
   attract(): void {
+    this.endKeys();
     this.leaveNet();
     if (this.showcase) {
       this.field.remove(this.showcase.group);
@@ -362,7 +371,16 @@ export class Game {
     this.audio.unlock();
     // (the click that started the match counts as the click into the game)
     this.lockPointer();
-    this.ui.keys(true, this.controls.lastPad);
+    // (Chromebook mode only: the main keys stay along the bottom through your first match, then never again)
+    let seen = false;
+    try {
+      seen = localStorage.getItem('boostball.cbKeys') === '1';
+      localStorage.setItem('boostball.cbKeys', '1');
+    } catch {
+      /* no storage: shown each match */
+    }
+    this.keysMatch = chromebook() && !seen;
+    this.ui.keys(this.keysMatch, this.controls.lastPad);
   }
 
   // ------------------------------------------------------------------ UI wiring
@@ -517,6 +535,7 @@ export class Game {
     this.paused = v;
     this.ui.pause(v);
     this.controls.enabled = !v;
+    if (!v && this.keysMatch) this.ui.keys(true, this.controls.lastPad);
     if (v) this.unlockPointer();
     else this.lockPointer();
   }
@@ -1081,6 +1100,7 @@ export class Game {
     const rows = w.players.map((p, i) => ({ name: p.name, team: p.team, st: w.stats[i], me: i === this.me }));
     this.controls.enabled = false;
     setTimeout(() => {
+      this.endKeys();
       if (this.mode === 'offline') this.ui.end(winner, rows, w.score, 'Play again', 'Main menu');
       else if (this.mode === 'host') this.ui.end(winner, rows, w.score, 'Back to lobby', 'Close lobby');
       else this.ui.end(winner, rows, w.score, null, 'Leave lobby');
