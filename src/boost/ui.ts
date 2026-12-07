@@ -873,8 +873,9 @@ export class UI {
     this.$('#h-net').textContent = s;
   }
 
-  /** the main controls along the bottom (keys, or the pad's buttons), until hidden */
-  keys(show: boolean, pad = false): void {
+  /** the main controls along the bottom (keys, or the pad's buttons), until hidden; its ✕ (or H)
+   * calls onClose */
+  keys(show: boolean, pad = false, onClose?: () => void): void {
     const el = this.$('#h-keys');
     if (!show) {
       el.classList.remove('on');
@@ -884,7 +885,16 @@ export class UI {
     const p = this.profile.padBinds;
     const name = (a: Act) => (pad ? padName(p[a], this.padPS) : [b[a][0], b[a][1]].filter(Boolean).map(keyName).join(' / ') || '—');
     const rows: [Act, string][] = [['jump', 'Jump'], ['boost', 'Boost'], ['slide', chromebook() || !pad ? 'Powerslide · air roll' : 'Powerslide'], ['ballCam', 'Ball cam'], ['pause', 'Pause']];
-    el.innerHTML = rows.map(([a, l]) => `<span><kbd>${esc(name(a))}</kbd>${l}</span>`).join('');
+    el.innerHTML =
+      rows.map(([a, l]) => `<span><kbd>${esc(name(a))}</kbd>${l}</span>`).join('') +
+      (onClose ? `<button class="kx" type="button" title="Hide the controls (H)" aria-label="Hide the controls"><b>H</b><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>` : '');
+    const x = el.querySelector('.kx');
+    // (mousedown, not click: the press must not reach the canvas and lock the pointer first)
+    x?.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose?.();
+    });
     el.classList.add('on');
   }
 

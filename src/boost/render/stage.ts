@@ -70,6 +70,21 @@ class LensEffect extends Effect {
   }
 }
 
+/** the air in the bowl: on top of the sky's own thin fog, a haze that builds over the first hundred
+ * metres and then stops (so the far stands sit back behind a little air, the way they do on a
+ * broadcast, while the scenery out past the stadium keeps its own, lighter fog) */
+THREE.ShaderChunk.fog_fragment = /* glsl */ `
+#ifdef USE_FOG
+  #ifdef FOG_EXP2
+    float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+    fogFactor = max( fogFactor, 0.15 * ( 1.0 - exp( - vFogDepth / 85.0 ) ) );
+  #else
+    float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+  #endif
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+#endif
+`;
+
 export const S = 0.01; // cm → m
 export const KEY_DIR = new THREE.Vector3(0.25, 1, 0.35).normalize();
 
@@ -136,7 +151,9 @@ export class Stage {
   private frameAvg = 16;
 
   constructor(readonly canvas: HTMLCanvasElement) {
-    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true }));
+    // (Chromebook mode draws straight to the screen, so the screen's own multisampling smooths its
+    // edges: far cheaper than a post pass, and what keeps the lower resolution from looking grainy)
+    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: chromebook(), powerPreference: 'high-performance', stencil: false, depth: true }));
     r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     // (Chromebook mode: no shadow maps at all, the single biggest pass after the pixels themselves)
     r.shadowMap.enabled = !chromebook();
@@ -323,7 +340,8 @@ export class Stage {
   compile(obj: THREE.Object3D, into: THREE.Scene | null = null): Promise<unknown> {
     const r = this.renderer;
     const was = r.getRenderTarget();
-    r.setRenderTarget(this.composer.inputBuffer);
+    // (Chromebook mode draws to the screen itself: compile for that)
+    r.setRenderTarget(this.lean ? null : this.composer.inputBuffer);
     const p = r.compileAsync(obj, this.camera, into);
     r.setRenderTarget(was);
     return p;
@@ -347,9 +365,11 @@ export class Stage {
   resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    // (Chromebook mode: at most ~0.6 of a CSS pixel and never over 1000 pixels across)
+    // (Chromebook mode: ~0.85 of a CSS pixel, never over 1280 pixels across, multisampled: sharp
+    // enough not to look grainy when the browser scales it up; the frame-rate scale below takes it
+    // down only as far as the old 0.6 if the GPU can't keep up)
     const pr = this.lean
-      ? Math.min(Math.min(window.devicePixelRatio, 1) * 0.6, 1000 / Math.max(1, w)) * this.scale
+      ? Math.min(Math.min(window.devicePixelRatio, 1) * 0.85, 1280 / Math.max(1, w)) * this.scale
       : Math.min(window.devicePixelRatio, this.quality === 2 ? 2 : 1) * this.scale * (this.quality === 0 ? 0.7 : 1);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
@@ -389,7 +409,7 @@ export class Stage {
       this.fast += dt;
       this.slow = 0;
     }
-    const floor = chromebook() ? 0.45 : 0.55;
+    const floor = chromebook() ? 0.7 : 0.55;
     if (this.slow > 1.5 && this.scale > floor) {
       this.scale = Math.max(floor, this.scale - 0.1);
       this.slow = 0;

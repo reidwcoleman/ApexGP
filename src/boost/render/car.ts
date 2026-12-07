@@ -580,6 +580,18 @@ export class CarView {
     this.group.add(sp);
   }
 
+  /** where wheel i meets the ground, in sim cm (the drawn wheel, suspension and all) */
+  wheelGround(i: number, out: THREE.Vector3): THREE.Vector3 {
+    const w = this.wheels[i];
+    out.copy(w.pivot.position);
+    out.z -= w.r;
+    return out.applyQuaternion(this.group.quaternion).add(this.group.position);
+  }
+
+  frontWheel(i: number): boolean {
+    return this.wheels[i].front;
+  }
+
   showTag(v: boolean): void {
     if (this.tag) this.tag.visible = v;
   }

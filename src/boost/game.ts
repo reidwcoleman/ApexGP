@@ -4,6 +4,7 @@ import { Controls, keyName } from './input.ts';
 import { chromebook } from '../core/chromebook';
 import { botPlan, Guest2, Host, makeCode, packInputs, quant, type CtlMsg, type LobbyPlayer, type LobbyState } from './net.ts';
 import { buildArena, uNear, type ArenaView } from './render/arena.ts';
+import { Wear } from './render/wear.ts';
 import { asMap, asTime, lookFor, MAPS, TIMES, type MapId, type TimeId } from './render/looks.ts';
 import { BallView } from './render/ball.ts';
 import { CAM, ChaseCam, placeCam } from './render/camera.ts';
@@ -107,6 +108,10 @@ export class Game {
   views: CarView[] = [];
   private ballQ = new THREE.Quaternion();
   private prev: { p: V3; q: THREE.Quaternion }[] = [];
+  /** the turf's memory of tyres and the ball (not in Chromebook mode) */
+  private wear: Wear | null = null;
+  private wheelPrev: THREE.Vector3[][] = [];
+  private ballPrev: THREE.Vector3 | null = null;
   private prevBall = new V3();
   private visOff: { p: V3; q: THREE.Quaternion }[] = [];
   private ballOff = new V3();
@@ -168,6 +173,10 @@ export class Game {
     this.field.scale.setScalar(S);
     this.arena = buildArena();
     this.arena.setQuality(this.stage.quality);
+    if (!this.stage.lean) {
+      this.wear = new Wear(this.stage.quality);
+      this.wear.clear(this.stage.renderer);
+    }
     this.stage.scene.add(this.arena.root, this.field);
     this.stage.scene.add(this.ballPin);
     this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.fx.group, this.gfx.group);
@@ -192,6 +201,10 @@ export class Game {
       this.ui.lockHint(!locked && this.wantsLock() && this.canLock);
     });
     window.addEventListener('keydown', () => this.audio.unlock(), { capture: true });
+    // H (or the strip's ✕) puts the Chromebook key strip away for the rest of the match
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyH' && this.keysMatch && !this.paused && !e.repeat) this.endKeys();
+    });
     document.addEventListener('visibilitychange', () => this.onVisibility());
     window.addEventListener('resize', () => this.fx.setViewport(this.stage.renderer.domElement.height, this.stage.camera.fov));
   }
@@ -284,7 +297,7 @@ export class Game {
     return r;
   }
 
-  /** the Chromebook key strip is up for this match (the first one) */
+  /** the Chromebook key strip is up for this match (every match, until its ✕ or H) */
   private keysMatch = false;
   private endKeys(): void {
     this.keysMatch = false;
@@ -353,6 +366,58 @@ export class Game {
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
+  /** what the tyres and the ball leave on the turf: every wheel down on the pitch lays the blades flat
+   * the way it rolls, a wheel going sideways (a powerslide, a hard turn) tears a scuff into it, the
+   * ball rolling flattens a wider track, and the jets blow the grass back behind a boosting car */
+  private scuff(dt: number): void {
+    const w = this.world;
+    const wear = this.wear!;
+    const ok = !this.paused && w.phase !== 'replay' && !(this.showcase && this.mode === 'attract');
+    const p = new THREE.Vector3();
+    for (let i = 0; i < w.cars.length; i++) {
+      const c = w.cars[i];
+      const v = this.views[i];
+      const prev = (this.wheelPrev[i] ??= []);
+      if (!ok || !c.alive || !v || !v.group.visible) {
+        prev.length = 0;
+        continue;
+      }
+      const sp = c.vel.len();
+      const lat = Math.abs(c.vel.dot(c.rot.l));
+      // sideways: from a hard carve up to a full powerslide (the handbrake at speed is always a mark)
+      let skid = THREE.MathUtils.smoothstep(lat, 260, 900);
+      if (c.handbrake > 0.5 && sp > 450) skid = Math.max(skid, 0.55 + 0.45 * THREE.MathUtils.smoothstep(sp, 450, 1400));
+      // and spinning up from a standstill on full throttle
+      const fwd = c.vel.dot(c.rot.f);
+      if (c.input.throttle > 0.9 && Math.abs(fwd) < 350 && c.onGround) skid = Math.max(skid, 0.35);
+      const flat = THREE.MathUtils.smoothstep(sp, 60, 700) * 0.9;
+      for (let k = 0; k < 4; k++) {
+        v.wheelGround(k, p);
+        const last = prev[k];
+        const down = c.wheelContact[k] && p.z < 30;
+        if (down && last && last.distanceToSquared(p) < 400 * 400) {
+          // (the back wheels bite harder in a slide)
+          wear.add({ ax: last.x, ay: last.y, bx: p.x, by: p.y, hw: 14, skid: skid * (v.frontWheel(k) ? 0.7 : 1), flat });
+        }
+        if (down) (prev[k] ??= new THREE.Vector3()).copy(p);
+        else prev[k] = undefined as unknown as THREE.Vector3;
+      }
+      // the jets: a fan of grass blown flat behind a car boosting along the ground
+      if (c.boosting && c.onGround && v.group.position.z < 60) {
+        const q = v.group.quaternion;
+        const a = new THREE.Vector3(-60, 0, 0).applyQuaternion(q).add(v.group.position);
+        const b = new THREE.Vector3(-230, 0, 0).applyQuaternion(q).add(v.group.position);
+        wear.add({ ax: a.x, ay: a.y, bx: b.x, by: b.y, hw: 46, skid: 0, flat: 0.55 });
+      }
+    }
+    const bp = this.ball.mesh.visible ? this.ball.mesh.position : null;
+    if (ok && bp && bp.z < 110) {
+      if (this.ballPrev && this.ballPrev.distanceToSquared(bp) < 600 * 600 && this.ballPrev.distanceToSquared(bp) > 1) wear.add({ ax: this.ballPrev.x, ay: this.ballPrev.y, bx: bp.x, by: bp.y, hw: 34, skid: 0, flat: 0.7 });
+      (this.ballPrev ??= new THREE.Vector3()).copy(bp);
+    } else this.ballPrev = null;
+    wear.update(this.stage.renderer, dt);
+  }
+
   private enterMatch(): void {
     this.paused = false;
     if (this.showcase) {
@@ -363,6 +428,10 @@ export class Game {
     this.ui.showLobby(false);
     this.ui.showHud(true);
     this.ui.hideEnd();
+    // (a fresh pitch for every match)
+    this.wear?.clear(this.stage.renderer);
+    this.wheelPrev = [];
+    this.ballPrev = null;
     this.ui.pause(false);
     this.ui.tip('');
     this.controls.enabled = true;
@@ -371,16 +440,9 @@ export class Game {
     this.audio.unlock();
     // (the click that started the match counts as the click into the game)
     this.lockPointer();
-    // (Chromebook mode only: the main keys stay along the bottom through your first match, then never again)
-    let seen = false;
-    try {
-      seen = localStorage.getItem('boostball.cbKeys') === '1';
-      localStorage.setItem('boostball.cbKeys', '1');
-    } catch {
-      /* no storage: shown each match */
-    }
-    this.keysMatch = chromebook() && !seen;
-    this.ui.keys(this.keysMatch, this.controls.lastPad);
+    // (Chromebook mode only: the main keys along the bottom at every kickoff, until put away)
+    this.keysMatch = chromebook();
+    this.ui.keys(this.keysMatch, this.controls.lastPad, () => this.endKeys());
   }
 
   // ------------------------------------------------------------------ UI wiring
@@ -535,7 +597,7 @@ export class Game {
     this.paused = v;
     this.ui.pause(v);
     this.controls.enabled = !v;
-    if (!v && this.keysMatch) this.ui.keys(true, this.controls.lastPad);
+    if (!v && this.keysMatch) this.ui.keys(true, this.controls.lastPad, () => this.endKeys());
     if (v) this.unlockPointer();
     else this.lockPointer();
   }
@@ -1385,6 +1447,7 @@ export class Game {
     this.stage.flash.intensity = this.flashK * this.flashK * 6000;
     const nearGoal = THREE.MathUtils.smoothstep(Math.abs(w.ball.pos.y), 2500, 5000);
     this.excite = Math.max(this.excite - dt * 0.25, nearGoal * 0.5);
+    if (this.wear) this.scuff(dt);
     this.arena.update(this.time, w.pads, this.excite, w.score, this.ui.clockText(w.clock, w.overtime));
 
     // hud + sound
