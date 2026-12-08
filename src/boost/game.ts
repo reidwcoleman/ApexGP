@@ -184,7 +184,7 @@ export class Game {
     }
     this.stage.scene.add(this.arena.root, this.field);
     this.stage.scene.add(this.ballPin);
-    this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.ball.landBeam, this.ball.landPin, this.fx.group, this.gfx.group, this.podium.group, this.ribbonBatch.mesh);
+    this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.ball.landBeam, this.fx.group, this.gfx.group, this.podium.group, this.ribbonBatch.mesh);
     if (this.stage.lean) this.field.add(carShadows());
     this.podium.group.visible = false;
     this.controls = new Controls(canvas);
@@ -266,7 +266,7 @@ export class Game {
   }
   /** the stadium captured into the reflections of the cars and the ball */
   private capture(): void {
-    const hide: THREE.Object3D[] = [...this.views.map((v) => v.group), this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.ball.landBeam, this.ball.landPin, this.fx.group, this.gfx.group, this.ribbonBatch.mesh];
+    const hide: THREE.Object3D[] = [...this.views.map((v) => v.group), this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.ball.landBeam, this.fx.group, this.gfx.group, this.ribbonBatch.mesh];
     if (this.showcase) hide.push(this.showcase.group);
     this.reflect = this.stage.captureEnv(hide);
     for (const v of this.views) v.setEnv(this.reflect);
@@ -424,13 +424,6 @@ export class Game {
       }
     }
     this.ball.land(this.landAt.x, this.landAt.y, this.landAt.t, this.landAt.ok && this.landAt.t > 0.05, dt);
-    // (the pin a steady size on screen: about a tenth of its height, near or far)
-    const pin = this.ball.landPin;
-    if (pin.visible) {
-      const cp = this.stage.camera.position;
-      const d = Math.hypot(cp.x / S - pin.position.x, -cp.z / S - pin.position.y, cp.y / S - pin.position.z);
-      pin.scale.setScalar(Math.max(120, d * 0.12));
-    }
   }
 
   /** what the tyres and the ball leave on the turf: every wheel down on the pitch lays the blades flat

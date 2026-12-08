@@ -42,8 +42,6 @@ export class BallView {
   readonly landing: THREE.Mesh;
   /** a column of light standing on the landing spot while the ball's up (seen from any angle) */
   readonly landBeam: THREE.Mesh;
-  /** a pin floating over the spot, drawn over everything, a steady size on screen wherever it is */
-  readonly landPin: THREE.Sprite;
   private landA = 0;
   private uHit = { value: 0 };
   private uCol = { value: new THREE.Color(1, 1, 1) };
@@ -234,37 +232,6 @@ export class BallView {
       this.landBeam.frustumCulled = false;
       this.landBeam.visible = false;
     }
-    {
-      // the pin: a fat yellow chevron pointing down at the spot, outlined in black, with a soft glow
-      const c = document.createElement('canvas');
-      c.width = c.height = 128;
-      const x = c.getContext('2d')!;
-      const glow = x.createRadialGradient(64, 56, 4, 64, 56, 62);
-      glow.addColorStop(0, 'rgba(255,220,80,0.55)');
-      glow.addColorStop(1, 'rgba(255,220,80,0)');
-      x.fillStyle = glow;
-      x.fillRect(0, 0, 128, 128);
-      x.beginPath();
-      x.moveTo(20, 30);
-      x.lineTo(64, 104);
-      x.lineTo(108, 30);
-      x.lineTo(82, 30);
-      x.lineTo(64, 62);
-      x.lineTo(46, 30);
-      x.closePath();
-      x.lineJoin = 'round';
-      x.lineWidth = 10;
-      x.strokeStyle = 'rgba(8,8,12,0.95)';
-      x.stroke();
-      x.fillStyle = '#ffe14a';
-      x.fill();
-      const t = new THREE.CanvasTexture(c);
-      t.colorSpace = THREE.SRGBColorSpace;
-      this.landPin = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: false, depthWrite: false, fog: false }));
-      this.landPin.renderOrder = 30;
-      this.landPin.frustumCulled = false;
-      this.landPin.visible = false;
-    }
     // a soft fresnel halo that shows when it's moving fast
     const halo = new THREE.ShaderMaterial({
       transparent: true,
@@ -284,13 +251,8 @@ export class BallView {
     this.landing.visible = this.landA > 0.01;
     if (!this.landing.visible) {
       this.landBeam.visible = false;
-      this.landPin.visible = false;
       return;
     }
-    // the pin bobs over the spot (the caller sizes it for the camera)
-    this.landPin.visible = true;
-    this.landPin.position.set(this.landing.position.x, this.landing.position.y, 230 + Math.sin(this.uT.value * 5) * 22);
-    (this.landPin.material as THREE.SpriteMaterial).opacity = this.landA;
     // (above the grass blades, which grow ~12 cm; Chromebook mode has none)
     if (show) this.landing.position.set(x, y, chromebook() ? 2.5 : 14);
     const u = (this.landing.material as THREE.ShaderMaterial).uniforms;

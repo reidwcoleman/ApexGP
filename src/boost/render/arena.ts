@@ -234,13 +234,16 @@ function perimeter(offset: number, step: number, fan = 4): { p: number[][]; len:
 
 /** the rounded shell between two heights, sampled along the profile */
 function shellGeometry(z0: number, z1: number): THREE.BufferGeometry {
-  const { p: per, len } = perimeter(0, 220);
+  // (Chromebook mode: half the columns round the walls, a third of the rows up them)
+  const lean = chromebook();
+  const { p: per, len } = perimeter(0, lean ? 440 : 220, lean ? 6 : 4);
   const prof: [number, number][] = []; // (theta, zc)
   const Z = ARENA.Z;
+  const [nb, nw, nt] = lean ? [6, 2, 4] : [12, 10, 10];
   // bottom arc
-  for (let k = 0; k <= 12; k++) prof.push([-Math.PI / 2 + (k / 12) * (Math.PI / 2), R]);
-  for (let k = 1; k <= 10; k++) prof.push([0, R + ((Z - 2 * R) * k) / 10]);
-  for (let k = 1; k <= 10; k++) prof.push([(k / 10) * (Math.PI / 2), Z - R]);
+  for (let k = 0; k <= nb; k++) prof.push([-Math.PI / 2 + (k / nb) * (Math.PI / 2), R]);
+  for (let k = 1; k <= nw; k++) prof.push([0, R + ((Z - 2 * R) * k) / nw]);
+  for (let k = 1; k <= nt; k++) prof.push([(k / nt) * (Math.PI / 2), Z - R]);
   const zOf = ([th, zc]: [number, number]) => zc + R * Math.sin(th);
   // clip the profile to [z0, z1] (insert the cut points)
   const rows: [number, number][] = [];
@@ -1275,14 +1278,15 @@ function pads(): { group: THREE.Group; sparks: THREE.Points; sparkLive: THREE.Bu
       [R, 2],
       [R + 4, 0],
     ].map(([x, y]) => new THREE.Vector2(x, y));
-    const g = new THREE.LatheGeometry(pts, chromebook() ? 24 : 48);
+    // (Chromebook mode: a plain three-step profile at a dozen sides)
+    const g = chromebook() ? new THREE.LatheGeometry([pts[0], pts[2], pts[5], pts[pts.length - 1]], 12) : new THREE.LatheGeometry(pts, 48);
     g.rotateX(Math.PI / 2);
     return g;
   };
   const baseBig = plinth(176, 12, 118);
   const baseSmall = plinth(108, 7, 66);
   const baseM = new THREE.MeshStandardMaterial({ color: 0x2a2e37, roughness: 0.28, metalness: 0.85 });
-  const discG = new THREE.CircleGeometry(1, chromebook() ? 28 : 56);
+  const discG = new THREE.CircleGeometry(1, chromebook() ? 14 : 56);
   // rim lights: a ring of short lit segments round the plinth's shoulder
   const rimSeg = (R: number, n: number, z: number) => {
     const parts: THREE.BufferGeometry[] = [];
@@ -1295,8 +1299,8 @@ function pads(): { group: THREE.Group; sparks: THREE.Points; sparkLive: THREE.Bu
     }
     return mergeGeometries(parts);
   };
-  const rimBig = rimSeg(150, 12, 14);
-  const rimSmall = rimSeg(90, 8, 8.8);
+  const rimBig = rimSeg(150, chromebook() ? 8 : 12, 14);
+  const rimSmall = rimSeg(90, chromebook() ? 6 : 8, 8.8);
   // the big orb: a white-hot core in a glowing fresnel shell with a crackle of energy
   const coreM = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 0.9, 0.12) });
   const shellM = new THREE.ShaderMaterial({
@@ -1314,10 +1318,10 @@ function pads(): { group: THREE.Group; sparks: THREE.Points; sparkLive: THREE.Bu
         gl_FragColor = vec4(uC * k * 0.75, 1.0); }`,
   });
   // (Chromebook mode: the big pads' orbs and pucks at lower detail)
-  const coreG = new THREE.IcosahedronGeometry(52, chromebook() ? 2 : 4);
-  const shellG = new THREE.IcosahedronGeometry(64, chromebook() ? 2 : 4);
+  const coreG = new THREE.IcosahedronGeometry(52, chromebook() ? 1 : 4);
+  const shellG = new THREE.IcosahedronGeometry(64, chromebook() ? 1 : 4);
   // the small pads' puck: a short glowing cylinder hovering over the disc
-  const puckG = new THREE.CylinderGeometry(30, 34, 9, chromebook() ? 16 : 32).rotateX(Math.PI / 2);
+  const puckG = new THREE.CylinderGeometry(30, 34, 9, chromebook() ? 10 : 32).rotateX(Math.PI / 2);
   const puckM = new THREE.MeshStandardMaterial({ color: 0xffb040, emissive: PAD_HOT, emissiveIntensity: 2.6, roughness: 0.25, metalness: 0.2 });
   const bigs = PADS.filter((p) => p.big), smalls = PADS.filter((p) => !p.big);
   const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3();
@@ -1455,8 +1459,12 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
     // u along the bowl, v up the rows: each row a tread (to sit on) and a riser (facing the pitch,
     // where the crowd is drawn: seat backs, bodies, heads)
     float rowH = ${ROW_H.toFixed(1)};
+    #ifdef BB_LEAN
+    float tread = 0.0;
+    #else
     vec3 sn = normalize(cross(dFdx(vSim), dFdy(vSim)));
     float tread = step(0.7, abs(sn.z));
+    #endif
     float row = floor(vBB.y / rowH + tread * 0.5);
     float seatW = 62.0;
     // alternate rows sit half a seat over
@@ -1617,24 +1625,31 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
       us.push(us[i - 1] + Math.hypot(bx + bnx * (R + om) - ax - anx * (R + om), by + bny * (R + om) - ay - any * (R + om)));
     }
     // a strip round the bowl between two (offset, z) points, its v running v0 → v1
-    const strip = (oa: number, za: number, ob: number, zb: number, va: number, vb: number, riser: boolean) => {
+    const strip = (oa: number, za: number, ob: number, zb: number, va: number, vb: number, riser: boolean, tilt?: [number, number]) => {
       const base = pos.length / 3;
       for (const [o, z, v] of [[oa, za, va], [ob, zb, vb]])
         for (let i = 0; i < W; i++) {
           const [x, y, nx, ny] = per[i];
           pos.push(x + nx * (R + o), y + ny * (R + o), z);
-          nrm.push(riser ? -nx : 0, riser ? -ny : 0, riser ? 0 : 1);
+          if (tilt) nrm.push(-nx * tilt[0], -ny * tilt[0], tilt[1]);
+          else nrm.push(riser ? -nx : 0, riser ? -ny : 0, riser ? 0 : 1);
           uv.push(us[i], v);
         }
       for (let i = 0; i < W - 1; i++) idx.push(base + i, base + i + W, base + i + 1, base + i + 1, base + i + W, base + i + W + 1);
     };
-    for (let k = 0; k < rows; k++) {
-      const o = o0 + k * run;
-      const z = z0 + k * rise;
-      // (a tread carries its row's v all across; the shader tells treads from risers by their normal)
-      strip(o, z, o + run, z, k * ROW_H, k * ROW_H, false);
-      strip(o + run, z, o + run, z + rise, k * ROW_H, (k + 1) * ROW_H, true);
-    }
+    if (chromebook()) {
+      // Chromebook mode: the tier one smooth slope (two triangles a segment, not four a row): the
+      // shader draws the rows of seats and people on it by v, all as risers
+      const L = Math.hypot(o1 - o0, z1 - z0);
+      strip(o0, z0, o1, z1, 0, rows * ROW_H, true, [(z1 - z0) / L, (o1 - o0) / L]);
+    } else
+      for (let k = 0; k < rows; k++) {
+        const o = o0 + k * run;
+        const z = z0 + k * rise;
+        // (a tread carries its row's v all across; the shader tells treads from risers by their normal)
+        strip(o, z, o + run, z, k * ROW_H, k * ROW_H, false);
+        strip(o + run, z, o + run, z + rise, k * ROW_H, (k + 1) * ROW_H, true);
+      }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
