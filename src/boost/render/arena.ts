@@ -3,7 +3,7 @@ import { mergeStatic } from '../../core/mergeStatic';
 import { chromebook } from '../../core/chromebook';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { ARENA, CORNER_R, GOAL_BACK_R, GOAL_EDGE_R, GOAL_POST_R, goalSurfaces, GOAL_TOP_R, octCore, PADS, type TriMesh } from '../sim/arena.ts';
+import { ARENA, CORNER_R, GOAL_BACK_R, GOAL_EDGE_R, GOAL_POST_R, goalSurfaces, GOAL_TOP_R, octCore, PADS, rampR, taperXs, type TriMesh } from '../sim/arena.ts';
 import { MAPS, TIMES, type MapId, type MapLook, type TimeLook } from './looks.ts';
 import { buildSurround, type SurroundView } from './surround.ts';
 import { buildSpectacle, type Spectacle } from './spectacle.ts';
@@ -194,7 +194,7 @@ export interface ArenaView {
 }
 
 /** the shrunk octagon as a loop of (x, y, nx, ny) samples with fanned corners; len = arc length at the wall */
-function perimeter(offset: number, step: number, fan = 4): { p: number[][]; len: number[] } {
+function perimeter(offset: number, step: number, fan = 4, taper = false): { p: number[][]; len: number[] } {
   // the core octagon, its edges pushed out and its vertices fanned by CORNER_R − R
   const V = octCore();
   const rc = CORNER_R - R;
@@ -221,7 +221,16 @@ function perimeter(offset: number, step: number, fan = 4): { p: number[][]; len:
       pts.push([a[0] + c * rc, a[1] + sn * rc, c, sn]);
     }
     const n = Math.max(2, Math.ceil(L / step));
-    for (let k = 0; k < n; k++) pts.push([a[0] + ((b[0] - a[0]) * k) / n + nx * rc, a[1] + ((b[1] - a[1]) * k) / n + ny * rc, nx, ny]);
+    const ts = new Set<number>();
+    for (let k = 0; k < n; k++) ts.add(k / n);
+    // (the back walls also split through the ramp's taper into the posts: rampR)
+    if (taper && Math.abs(ny) > 0.999)
+      for (const ux of taperXs(chromebook() ? 5 : 10))
+        for (const gx of [-ux, ux]) {
+          const t = (gx - a[0]) / (b[0] - a[0]);
+          if (t > 0 && t < 1) ts.add(t);
+        }
+    for (const t of [...ts].sort((p, q) => p - q)) pts.push([a[0] + (b[0] - a[0]) * t + nx * rc, a[1] + (b[1] - a[1]) * t + ny * rc, nx, ny]);
   }
   pts.push(pts[0]);
   const len = [0];
@@ -236,7 +245,7 @@ function perimeter(offset: number, step: number, fan = 4): { p: number[][]; len:
 function shellGeometry(z0: number, z1: number): THREE.BufferGeometry {
   // (Chromebook mode: half the columns round the walls, a third of the rows up them)
   const lean = chromebook();
-  const { p: per, len } = perimeter(0, lean ? 440 : 220, lean ? 6 : 4);
+  const { p: per, len } = perimeter(0, lean ? 440 : 220, lean ? 6 : 4, true);
   const prof: [number, number][] = []; // (theta, zc)
   const Z = ARENA.Z;
   const [nb, nw, nt] = lean ? [6, 2, 4] : [12, 10, 10];
@@ -267,11 +276,16 @@ function shellGeometry(z0: number, z1: number): THREE.BufferGeometry {
     const [th, zc] = rows[j];
     const c = Math.cos(th);
     const s = Math.sin(th);
+    // (the floor ramp's rows: by the goals the ramp narrows into each post, rampR)
+    const ramp = th <= 0 && zc === R;
     for (let i = 0; i < per.length; i++) {
       const [x, y, nx, ny] = per[i];
-      pos.push(x + R * c * nx, y + R * c * ny, zc + R * s);
+      const r = ramp && Math.abs(ny) > 0.999 && Math.abs(Math.abs(y) - (ARENA.Y - R)) < 1 ? rampR(Math.abs(x)) : R;
+      const o = R - r + r * c;
+      const z = r === R ? zc + R * s : r + r * s;
+      pos.push(x + o * nx, y + o * ny, z);
       nrm.push(-c * nx, -c * ny, -s);
-      uv.push(len[i], zc + R * s);
+      uv.push(len[i], z);
     }
   }
   const idx: number[] = [];

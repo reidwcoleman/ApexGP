@@ -52,8 +52,26 @@ export function goalProfile(arcSteps = 12): [number, number][] {
  * mouth is a rectangle with just its corners eased, like the real goal, not an arch */
 export const GOAL_EDGE_R = 24;
 /** the posts and the crossbar are rounded on this radius where the back wall turns into the goal:
- * the hole in the back wall is that much wider and taller than the goal itself */
-export const GOAL_POST_R = 64;
+ * the hole in the back wall is that much wider and taller than the goal itself (generous, so a car
+ * that clips a post rolls off it instead of stopping dead) */
+export const GOAL_POST_R = 96;
+
+/** the back wall's floor ramp eases away to nothing over this length as it reaches each post, so a
+ * car (or the ball) running along the foot of the back wall rolls down onto the floor by the post
+ * instead of hitting the ramp's cut-off end */
+export const RAMP_TAPER = 640;
+/** the radius of the back wall's floor ramp at |x| (ARENA.R away from the goal, 0 at the post) */
+export function rampR(ax: number): number {
+  const t = (ax - ARENA.GOAL_W - GOAL_POST_R) / RAMP_TAPER;
+  if (t >= 1) return ARENA.R;
+  if (t <= 0) return 0;
+  return ARENA.R * t * t * (3 - 2 * t);
+}
+/** the |x| where the taper starts and ends (split points for meshes along the back wall) */
+export function taperXs(n: number): number[] {
+  const x0 = ARENA.GOAL_W + GOAL_POST_R;
+  return Array.from({ length: n + 1 }, (_, k) => x0 + (RAMP_TAPER * k) / n);
+}
 
 export interface TriMesh {
   v: number[];
@@ -219,7 +237,7 @@ export function goalSurfaces(s: 1 | -1, arc = 12, round = 6): { inner: TriMesh; 
       frame.tri(a, c, d, fx, fy, fz);
     }
 
-  // the back wall's corners above the rounded mouth, and the faces where the floor's ramp stops
+  // the back wall's corners above the rounded mouth
   const wall = triMesh();
   const ramps = triMesh();
   for (const sx of [-1, 1]) {
@@ -233,17 +251,8 @@ export function goalSurfaces(s: 1 | -1, arc = 12, round = 6): { inner: TriMesh; 
       if (prev >= 0) wall.tri(q, prev, p, 0, -s, 0);
       prev = p;
     }
-    for (let k = 0; k < arc; k++) {
-      const a0 = -Math.PI / 2 + (k / arc) * (Math.PI / 2);
-      const a1 = -Math.PI / 2 + ((k + 1) / arc) * (Math.PI / 2);
-      const y0 = s * (Y - ARENA.R + ARENA.R * Math.cos(a0));
-      const y1 = s * (Y - ARENA.R + ARENA.R * Math.cos(a1));
-      const x = sx * (W + RP);
-      const v = [ramps.vert(x, y0, 0), ramps.vert(x, y1, 0), ramps.vert(x, y1, ARENA.R + ARENA.R * Math.sin(a1)), ramps.vert(x, y0, ARENA.R + ARENA.R * Math.sin(a0))];
-      ramps.tri(v[0], v[1], v[2], -sx, 0, 0);
-      ramps.tri(v[0], v[2], v[3], -sx, 0, 0);
-    }
   }
+  // (no end faces where the floor's ramp stops: it has tapered away to nothing at the post, rampR)
   return { inner, frame, corners: wall, ramps };
 }
 
@@ -326,6 +335,9 @@ function sdCore(x: number, y: number): number {
 
 /** distance from the open air of the rounded arena to its walls (positive inside) */
 function arenaFree(x: number, y: number, z: number): number {
+  // by the goals, the back wall's floor ramp narrows into each post (rampR)
+  const ax = Math.abs(x);
+  if (z < R && Math.abs(y) > ARENA.Y - R - 40 && ax < ARENA.GOAL_W + GOAL_POST_R + RAMP_TAPER && ax > ARENA.GOAL_W) return roundIn(ARENA.Y - Math.abs(y), z, rampR(ax));
   const d2 = sdOct(x, y);
   const dz = Math.max(R - z, z - (ARENA.Z - R));
   // extrusion sdf of the shrunk shape, then rounded by R

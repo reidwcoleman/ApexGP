@@ -18,6 +18,9 @@ import { BS, CS, K, RSArena, spinIn, spinOut, vecIn, vecOut } from './rocketsim.
 export const TICK = 1 / 120;
 /** how long a goal replay runs (the director in game.ts fits its cuts into this) */
 export const REPLAY_T = 7;
+/** how long the OVERTIME banner stays up, fade included (s): the countdown starts after it */
+export const OT_BANNER = 3;
+
 export type Phase = 'countdown' | 'play' | 'goal' | 'replay' | 'end';
 export const PHASES: Phase[] = ['countdown', 'play', 'goal', 'replay', 'end'];
 
@@ -89,6 +92,8 @@ export class World {
   score: [number, number] = [0, 0];
   clock = 300;
   overtime = false;
+  /** extra seconds before the next kickoff's countdown (the OVERTIME banner) */
+  private otWait = 0;
   phase: Phase = 'countdown';
   phaseT = 3;
   tick = 0;
@@ -309,6 +314,9 @@ export class World {
   }
 
   kickoff(): void {
+    // (overtime's first kickoff waits for the OVERTIME banner to clear before the 3-2-1)
+    const wait = this.otWait;
+    this.otWait = 0;
     this.ball.reset();
     this.pads.fill(0);
     this.touches = [];
@@ -337,7 +345,7 @@ export class World {
     this.rs.setPads(pst);
     this.padActive.fill(true);
     this.phase = 'countdown';
-    this.phaseT = this.opts.freeplay ? 0.01 : 3;
+    this.phaseT = this.opts.freeplay ? 0.01 : 3 + wait;
     this.countShown = 4;
   }
 
@@ -389,6 +397,7 @@ export class World {
           this.overtime = true;
           this.clock = 0;
           this.events.push({ t: 'overtime' });
+          this.otWait = OT_BANNER;
           this.kickoff();
         }
         return;
@@ -563,6 +572,7 @@ export class World {
       }
       this.overtime = true;
       this.events.push({ t: 'overtime' });
+      this.otWait = OT_BANNER;
     }
     return false;
   }

@@ -6,7 +6,7 @@
 // planes for the floor, the ceiling and the side walls.
 //   node --experimental-transform-types --no-warnings tools/boost_rsmesh.mjs
 import { writeFileSync } from 'node:fs';
-import { ARENA, CORNER_R, GOAL_POST_R, goalSurfaces, octCore } from '../src/boost/sim/arena.ts';
+import { ARENA, CORNER_R, GOAL_POST_R, goalSurfaces, octCore, rampR, taperXs } from '../src/boost/sim/arena.ts';
 
 const R = ARENA.R;
 const Z = ARENA.Z;
@@ -58,7 +58,8 @@ for (let i = 0; i < V.length; i++) {
   const ts = new Set([0]);
   const n = Math.max(1, Math.ceil(len / 120));
   for (let k = 1; k < n; k++) ts.add(k / n);
-  if (Math.abs(ay + ny * RC) === SY && ay === by) for (const gx of [-GW, GW]) ts.add((gx - ax) / ex);
+  // (the back walls split at the posts and through the ramp's taper into them)
+  if (Math.abs(ay + ny * RC) === SY && ay === by) for (const ux of taperXs(10)) for (const gx of [-ux, ux]) ts.add((gx - ax) / ex);
   for (const tt of [...ts].filter((x) => x >= 0 && x < 1).sort((a, b) => a - b)) loop.push([ax + ex * tt + nx * RC, ay + ey * tt + ny * RC, nx, ny]);
   // the fan round the next vertex, from this edge's normal to the next one's
   const [cx, cy] = V[(i + 2) % V.length];
@@ -80,7 +81,8 @@ const prof = [];
 const ARC = 16;
 for (let k = 0; k <= ARC; k++) {
   const a = -Math.PI / 2 + (k / ARC) * (Math.PI / 2);
-  prof.push([R * Math.cos(a), R + R * Math.sin(a)]);
+  // (the ramp's arc carries its angle: by the goals its radius narrows, rampR)
+  prof.push([R * Math.cos(a), R + R * Math.sin(a), a]);
 }
 const wallZ = [GH, 345, 1000, 1500].filter((z) => z > R && z < Z - R).sort((a, b) => a - b);
 for (const z of wallZ) prof.push([R, z]);
@@ -95,7 +97,12 @@ const shell = mesh();
 const P = loop.length;
 const ring = (i, j) => {
   const [x, y, nx, ny] = loop[i % P];
-  const [o, z] = prof[j];
+  let [o, z, a] = prof[j];
+  if (a !== undefined && Math.abs(y) === SY && Math.abs(ny) === 1) {
+    const r = rampR(Math.abs(x));
+    o = R - r + r * Math.cos(a);
+    z = r + r * Math.sin(a);
+  }
   return shell.vert(x + nx * o, y + ny * o, z);
 };
 for (let i = 0; i < P; i++) {

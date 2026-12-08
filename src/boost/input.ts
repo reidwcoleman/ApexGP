@@ -321,14 +321,36 @@ export class Controls {
         return;
       }
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' && (e.target as HTMLInputElement).type !== 'range') return;
+      if (tag === 'INPUT' && (e.target as HTMLInputElement).type !== 'range') {
+        // (a text box left focused into a match, the lobby's name box say, would swallow the keys:
+        // while driving it lets go and the key goes to the car)
+        if (this.menuMode || !this.enabled) return;
+        (e.target as HTMLInputElement).blur();
+      }
       if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace'].includes(e.code)) e.preventDefault();
-      if (e.repeat) return;
-      this.down(e.code);
+      // a held key's auto-repeat: no new press, but it says the key is still down (if the key was
+      // dropped, by a focus flicker say, it's back without letting go and pressing again)
+      if (e.repeat) this.keys.add(e.code);
+      else this.down(e.code);
+      // (after the key itself is in: a Shift's own press counts as the Shift that's held)
+      this.mods(e);
     }, true);
-    window.addEventListener('keyup', (e) => this.up(e.code));
+    window.addEventListener('keyup', (e) => {
+      this.up(e.code);
+      this.mods(e);
+    }, true);
+    window.addEventListener('pointermove', (e) => this.mods(e), { passive: true });
+    // the window losing focus drops every key (their releases won't reach us); a flicker of it (a
+    // system popup or notification taking focus for a moment, common on ChromeOS) gives back the
+    // keys that were held, so the car doesn't stop until they're let go and pressed again
     window.addEventListener('blur', () => {
+      this.blurAt = performance.now();
+      this.dropped = new Set(this.keys);
       for (const k of [...this.keys]) this.up(k);
+    });
+    window.addEventListener('focus', () => {
+      if (performance.now() - this.blurAt < 600) for (const k of this.dropped) if (!k.startsWith('Mouse')) this.keys.add(k);
+      this.dropped.clear();
     });
     window.addEventListener(
       'mousedown',
@@ -352,6 +374,24 @@ export class Controls {
     target.addEventListener('auxclick', (e) => e.preventDefault());
     window.addEventListener('gamepadconnected', () => this.onPadChange());
     window.addEventListener('gamepaddisconnected', () => this.onPadChange());
+  }
+
+  private blurAt = -1e9;
+  private dropped = new Set<string>();
+
+  /** the modifier keys as the event says they are: a Shift (boost on the Chromebook layout) whose
+   * press or release went missing is put right by the next key or mouse event */
+  private mods(e: KeyboardEvent | PointerEvent): void {
+    const fix = (on: boolean, l: string, r: string) => {
+      if (!on) {
+        this.keys.delete(l);
+        this.keys.delete(r);
+      } else if (!this.keys.has(l) && !this.keys.has(r) && e.type !== 'keyup') this.keys.add(l);
+    };
+    fix(e.shiftKey, 'ShiftLeft', 'ShiftRight');
+    fix(e.ctrlKey, 'ControlLeft', 'ControlRight');
+    fix(e.altKey, 'AltLeft', 'AltRight');
+    fix(e.metaKey, 'MetaLeft', 'MetaRight');
   }
 
   private down(code: string): void {
