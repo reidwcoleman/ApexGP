@@ -1504,12 +1504,7 @@ export class Game {
         if (!c.alive) continue;
         const sv = new V3(pos.x, pos.y, pos.z);
         if (c.boosting) this.trail(i, sv, q, c.vel);
-        if (c.supersonic && (w.tick & 1) === 0) {
-          for (const sy of [-1, 1]) {
-            const o = new THREE.Vector3(-52, sy * 30, 14).applyQuaternion(q);
-            this.fx.spark({ x: sv.x + o.x, y: sv.y + o.y, z: sv.z + o.z, r: 1.6, g: 1.7, b: 2.0, life: 0.22, size: 16 });
-          }
-        }
+        this.sonic(i, sv, q, c.supersonic);
         // (Chromebook mode: nothing left behind a slide)
         if (!this.stage.lean && c.onGround && c.handbrake > 0.5 && c.vel.len() > 500) {
           for (const sy of [-1, 1]) {
@@ -1650,8 +1645,9 @@ export class Game {
       case 5:
         return { head: hot, body: new THREE.Color(2.4, 2.0, 1.1), life: 0.6, w0: 4, w1: 9, kind: 0 };
       default:
-        // (just a short hot core: the billowing flame puffs carry this trail)
-        return { head: hot, body: team === 0 ? new THREE.Color(0.35, 0.9, 2.6) : new THREE.Color(2.6, 0.9, 0.2), life: 0.12, w0: 5, w1: 9, kind: 0 };
+        // (a ribbon of team fire behind each nozzle: in Chromebook mode it carries the whole trail,
+        // elsewhere the billowing flame puffs ride along it)
+        return { head: hot, body: team === 0 ? new THREE.Color(0.35, 0.95, 2.9) : new THREE.Color(2.9, 0.95, 0.2), life: this.stage.lean ? 0.38 : 0.28, w0: 6, w1: this.stage.lean ? 26 : 20, kind: 0 };
     }
   }
 
@@ -1663,6 +1659,104 @@ export class Game {
       const st = this.ribbonStyle(rb.i);
       for (const r of rb.r) r.update(this.time, cam, st);
     }
+    for (const [i, rs] of this.sonics) {
+      const team = this.world.players[i]?.team ?? 0;
+      const st: RibbonStyle = { head: new THREE.Color(2.4, 2.5, 2.7), body: team === 0 ? new THREE.Color(1.1, 1.5, 2.4) : new THREE.Color(2.4, 1.5, 1.0), life: 0.5, w0: 3, w1: 9, kind: 0 };
+      for (const r of rs) r.update(this.time, cam, st);
+    }
+    this.updateFlares();
+  }
+
+  /** supersonic: thin streaks of light off the car's back corners, and a burst as it breaks through */
+  private sonics = new Map<number, Ribbon[]>();
+  private wasSonic: boolean[] = [];
+  private sonic(i: number, pos: V3, q: THREE.Quaternion, on: boolean): void {
+    if (on && !this.wasSonic[i]) {
+      const b = new THREE.Vector3(-1, 0, 0).applyQuaternion(q);
+      const team = this.world.players[i]?.team ?? 0;
+      this.fx.burst(pos.x + b.x * 60, pos.y + b.y * 60, pos.z + b.z * 60, this.stage.lean ? 8 : 18, 900, team === 0 ? new THREE.Color(1.4, 1.9, 3) : new THREE.Color(3, 1.8, 1.1), 16, 0.35, 0);
+    }
+    this.wasSonic[i] = on;
+    if (!on) return;
+    let rs = this.sonics.get(i);
+    if (!rs) {
+      rs = [new Ribbon(), new Ribbon()];
+      for (const r of rs) this.fx.group.add(r.mesh);
+      this.sonics.set(i, rs);
+    }
+    [-1, 1].forEach((sy, k) => {
+      const o = new THREE.Vector3(-48, sy * 44, 26).applyQuaternion(q);
+      rs![k].push(pos.x + o.x, pos.y + o.y, pos.z + o.z, this.time);
+    });
+  }
+
+  /** a starburst at every boosting nozzle, all cars' in one draw */
+  private flares: { pts: THREE.Points; pos: Float32Array; col: Float32Array; size: Float32Array } | null = null;
+  private updateFlares(): void {
+    if (!this.flares) {
+      const N = 16;
+      const geo = new THREE.BufferGeometry();
+      const pos = new Float32Array(N * 3);
+      const col = new Float32Array(N * 3);
+      const size = new Float32Array(N);
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+      geo.setAttribute('size', new THREE.BufferAttribute(size, 1).setUsage(THREE.DynamicDrawUsage));
+      const uH = { value: 400 };
+      const mat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: { uH, uT: { value: 0 } },
+        vertexShader: `attribute float size; attribute vec3 color; uniform float uH; varying vec3 vC; varying float vK;
+          void main(){ vC = color; vK = size; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
+            gl_PointSize = size > 0.0 ? min(160.0, size * 0.01 * projectionMatrix[1][1] * uH / -mv.z) : 0.0; }`,
+        fragmentShader: `uniform float uT; varying vec3 vC; varying float vK;
+          void main(){
+            vec2 p = gl_PointCoord * 2.0 - 1.0;
+            float r = length(p);
+            if (r > 1.0) discard;
+            // a hot core, a soft bloom, and four thin rays turning slowly
+            float a = uT * 1.7;
+            vec2 q = mat2(cos(a), -sin(a), sin(a), cos(a)) * p;
+            float rays = (exp(-abs(q.x) * 40.0) + exp(-abs(q.y) * 40.0)) * (1.0 - r);
+            float k = exp(-r * r * 22.0) * 2.2 + exp(-r * r * 5.0) * 0.45 + rays * 0.8;
+            gl_FragColor = vec4(mix(vC, vec3(2.6, 2.5, 2.3), exp(-r * r * 30.0)) * k, k);
+          }`,
+      });
+      const pts = new THREE.Points(geo, mat);
+      pts.frustumCulled = false;
+      pts.renderOrder = 12;
+      const vs = new THREE.Vector2();
+      pts.onBeforeRender = (r) => {
+        uH.value = r.getDrawingBufferSize(vs).y * 0.5;
+        mat.uniforms.uT.value = this.time;
+      };
+      this.field.add(pts);
+      this.flares = { pts, pos, col, size };
+    }
+    const f = this.flares;
+    f.size.fill(0);
+    let n = 0;
+    const w = this.world;
+    for (let i = 0; i < this.views.length && n < 15; i++) {
+      const v = this.views[i];
+      if (!v || !v.group.visible || v.boostVis < 0.05 || !w.cars[i]?.alive) continue;
+      const team = w.players[i]?.team ?? 0;
+      for (const jet of v.jets) {
+        if (n >= 16) break;
+        const o = jet.clone().applyQuaternion(v.group.quaternion).add(v.group.position);
+        f.pos.set([o.x, o.y, o.z], n * 3);
+        f.col.set(team === 0 ? [0.5, 1.1, 3.0] : [3.0, 1.1, 0.3], n * 3);
+        f.size[n] = 30 * v.boostVis * (0.85 + 0.15 * Math.sin(this.time * 60 + i));
+        n++;
+      }
+    }
+    const g = f.pts.geometry;
+    (g.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    (g.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+    (g.attributes.size as THREE.BufferAttribute).needsUpdate = true;
+    f.pts.visible = n > 0;
   }
 
   /** a boost trail from car i's jets (i < 0: the garage's car), in the style it has equipped: a
@@ -1713,7 +1807,7 @@ export class Game {
         const p1 = new THREE.Vector3(pos.x + o.x, pos.y + o.y, pos.z + o.z);
         now.push(p1);
         const p0 = fresh ? prev!.p[j] : p1;
-        const steps = Math.max(1, Math.min(8, Math.ceil(p0.distanceTo(p1) / 14)));
+        const steps = Math.max(1, Math.min(this.stage.lean ? 2 : 8, Math.ceil(p0.distanceTo(p1) / (this.stage.lean ? 40 : 14))));
         for (let k = 0; k < steps; k++) {
           const u = (k + Math.random()) / steps;
           const x = p0.x + (p1.x - p0.x) * u;
@@ -1726,18 +1820,19 @@ export class Game {
           // the body of the flame, swelling as it hangs
           fx.spark({ x, y, z, vx: vel.x * 0.12 + back.x * sp + (Math.random() - 0.5) * j2, vy: vel.y * 0.12 + back.y * sp + (Math.random() - 0.5) * j2, vz: vel.z * 0.12 + back.z * sp + (Math.random() - 0.5) * j2 + 20, r: fire[0], g: fire[1], b: fire[2], life: Math.max(0.1, (0.38 + Math.random() * 0.2) * lk - age), size: 44 + Math.random() * 26, grow: 320, drag: 3.4, grav: -130 });
           // a brighter, shorter heart to it
-          if (k % 2 === 0) fx.spark({ x, y, z, vx: vel.x * 0.2 + back.x * sp, vy: vel.y * 0.2 + back.y * sp, vz: vel.z * 0.2 + back.z * sp, r: mid[0], g: mid[1], b: mid[2], life: Math.max(0.06, 0.13 * lk - age), size: 30, grow: 110, drag: 3 });
+          if (k % 2 === 0 && !this.stage.lean) fx.spark({ x, y, z, vx: vel.x * 0.2 + back.x * sp, vy: vel.y * 0.2 + back.y * sp, vz: vel.z * 0.2 + back.z * sp, r: mid[0], g: mid[1], b: mid[2], life: Math.max(0.06, 0.13 * lk - age), size: 30, grow: 110, drag: 3 });
         }
         // white-hot right at the nozzle
         fx.spark({ x: p1.x, y: p1.y, z: p1.z, vx: vel.x * 0.5 + back.x * 300, vy: vel.y * 0.5 + back.y * 300, vz: vel.z * 0.5 + back.z * 300, r: 3.2, g: 3.0, b: 2.6, life: 0.07 * lk, size: 26, grow: 50, drag: 2 });
         // embers spat out of the jet, glowing as they fall away
-        for (let e = 0; e < 2; e++)
+        for (let e = 0; e < (this.stage.lean ? 1 : 2); e++)
           if (Math.random() < 0.55 * parts)
             fx.spark({ x: p1.x, y: p1.y, z: p1.z, vx: vel.x * 0.3 + back.x * 900 + (Math.random() - 0.5) * 600, vy: vel.y * 0.3 + back.y * 900 + (Math.random() - 0.5) * 600, vz: vel.z * 0.3 + back.z * 900 + (Math.random() - 0.5) * 600, r: 3.2, g: 2.1, b: 0.8, life: (0.35 + Math.random() * 0.3) * lk, size: 7 + Math.random() * 6, drag: 2.2, grav: 380 });
       });
       this.lastJets.set(i, { t: this.time, p: now });
       // and the smoke it cools into, rolling out behind
-      if (Math.random() < 0.85) {
+      // (Chromebook mode: no smoke: the ribbon carries the trail, and dark puffs read as blotches in it)
+      if (!this.stage.lean && Math.random() < 0.85) {
         const g = 0.15;
         const mp = now[0].clone().lerp(now[now.length - 1], 0.5);
         fx.smoke({ x: mp.x + back.x * 110, y: mp.y + back.y * 110, z: mp.z + 10 + back.z * 110, vx: vel.x * 0.08 + back.x * 160, vy: vel.y * 0.08 + back.y * 160, vz: 50, r: g, g: g * 1.02, b: g * 1.1, life: 1.35 * lk, size: 84, grow: 300, drag: 1.9 });

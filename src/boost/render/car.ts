@@ -3,6 +3,7 @@ import { chromebook } from '../../core/chromebook';
 import type { Car } from '../sim/car.ts';
 import { unpackLoadout } from '../loadout.ts';
 import { carModel } from './carmodel.ts';
+const LEAN_CAR = chromebook();
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
@@ -388,12 +389,15 @@ export class CarView {
         this.group.add(halo);
         this.halos.push(halo);
       }
-      const core = new THREE.Mesh(g.flame, this.coreMat);
-      core.position.set(jx - 1, jy, jz);
-      core.renderOrder = 10;
-      core.frustumCulled = false;
-      this.group.add(core);
-      this.cores.push(core);
+      // (Chromebook mode: the jet's own white-hot root does without a second core)
+      if (!chromebook()) {
+        const core = new THREE.Mesh(g.flame, this.coreMat);
+        core.position.set(jx - 1, jy, jz);
+        core.renderOrder = 10;
+        core.frustumCulled = false;
+        this.group.add(core);
+        this.cores.push(core);
+      }
     }
     {
       const m = new THREE.ShaderMaterial({
@@ -682,14 +686,15 @@ export class CarView {
     const pm = this.boostPool.material as THREE.ShaderMaterial;
     pm.uniforms.uA.value = this.boostVis * (down >= 2 ? 1 : 0) * (0.5 + 0.6 * carNight.value);
     pm.uniforms.uT.value = t * 6;
-    this.boostPool.visible = pm.uniforms.uA.value > 0.01;
+    // (Chromebook mode: no pool of jet light on the ground, no shock cone: the streaks show supersonic)
+    this.boostPool.visible = pm.uniforms.uA.value > 0.01 && !LEAN_CAR;
     this.lamps();
     // the shock cone grows in as the car goes supersonic
     this.machK += ((car.supersonic ? 1 : 0) - this.machK) * Math.min(1, dt * (car.supersonic ? 6 : 10));
     const mm = this.mach.material as THREE.ShaderMaterial;
     mm.uniforms.uK.value = this.machK * 0.55;
     mm.uniforms.uT.value = t;
-    this.mach.visible = this.machK > 0.02;
+    this.mach.visible = this.machK > 0.02 && !LEAN_CAR;
     this.jet(car.boosting, t, dt);
   }
 
