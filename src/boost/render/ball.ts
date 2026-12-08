@@ -51,8 +51,9 @@ export class BallView {
 
   constructor() {
     const pts = panelCentres();
-    // (a solid, satin ball: grey panels that read at any distance, not a chrome mirror)
-    const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.42, roughness: 0.36, clearcoat: 0.7, clearcoatRoughness: 0.18, envMapIntensity: 1.15 });
+    // (a moulded composite shell with gunmetal plates: per-pixel colour, metalness and roughness below)
+    const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.2, roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.25, envMapIntensity: 1.0 });
+    mat.userData.keepCoat = true;
     const uPts = { value: pts };
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uPts = uPts;
@@ -62,7 +63,7 @@ export class BallView {
       sh.uniforms.uSpd = this.uSpd;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDir;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDir = normalize(position);');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vDir;\nuniform vec3 uPts[32];\nuniform float uHit;\nuniform vec3 uCol;\nuniform float uT;\nuniform float uSpd;\nfloat bbH;\nfloat bbAO;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vDir;\nuniform vec3 uPts[32];\nuniform float uHit;\nuniform vec3 uCol;\nuniform float uT;\nuniform float uSpd;\nfloat bbH;\nfloat bbAO;\nfloat bbPlate;\nfloat bbWear;')
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
@@ -85,28 +86,33 @@ export class BallView {
           hg = abs(hg);
           float hexE = 0.5 - max(dot(hg, normalize(hs)), hg.x);
           float comb = (1.0 - smoothstep(0.03, 0.09, hexE)) * (1.0 - smoothstep(0.6, 1.4, length(fwidth(hp))));
-          // even grey panels (a hair lighter and darker by turns, so the pattern reads as it rolls),
-          // a soft bevel round each, crisp dark seams between
-          float alt = fract(float(bi) * 0.618034);
+          // the panel: an off-white moulded shell, and on it a raised gunmetal plate the panel's own
+          // shape (an iso-line of the distance to the seam), its edge chamfered so it catches the light
           float e = b1 - b2;
-          // the relief (metres, for the bump below): each panel puffed up like a pillow, falling
-          // into a deep groove at every seam; a shallow step round the inset band
           float fe = fwidth(e);
           float relief = 1.0 - smoothstep(0.003, 0.012, fe);
-          // (the pillow from the distance to the panel's centre, so it rounds evenly; the groove from the seam)
+          float pw = 0.052;
+          bbPlate = smoothstep(pw - 0.002 - fe, pw + 0.002 + fe, e);
+          float chamfer = smoothstep(pw - 0.006, pw, e) * (1.0 - smoothstep(pw, pw + 0.008, e));
+          // the relief (metres, for the bump): the shell domes gently to the seam's groove, the plate
+          // stands proud of it with a bevel, the honeycomb pressed faintly into the plate
           float cen = clamp((b1 - 0.925) / 0.075, 0.0, 1.0);
-          float pillow = 1.0 - (1.0 - cen) * (1.0 - cen);
-          bbH = (0.014 * pillow - 0.012 * (1.0 - smoothstep(0.0, 0.014, e)) + 0.0015 * smoothstep(0.035, 0.05, e)) * relief;
-          // (dirt and shadow down in the grooves)
-          bbAO = mix(0.55, 1.0, smoothstep(0.006, 0.045, e));
-          vec3 base = vec3(0.56, 0.575, 0.6) * (0.9 + 0.16 * alt);
-          // brushed: fine streaks round each panel's centre
-          float brush = fract(sin(floor(dot(d, ay) * 900.0) * 12.9898) * 43758.5453);
-          base *= 1.0 - 0.05 * brush * (1.0 - smoothstep(0.3, 1.2, length(fwidth(hp))));
-          base *= 1.0 - comb * 0.09;
-          base = mix(base, base * 1.2, inset);
+          float dome = 1.0 - (1.0 - cen) * (1.0 - cen);
+          bbH = (0.006 * dome - 0.014 * (1.0 - smoothstep(0.0, 0.016, e)) + 0.006 * smoothstep(pw - 0.008, pw + 0.004, e) - 0.0005 * comb * bbPlate) * relief;
+          // dirt settled in the grooves and round the foot of each plate
+          bbAO = mix(0.42, 1.0, smoothstep(0.004, 0.04, e)) * (1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.012, abs(e - pw + 0.008))) * (1.0 - bbPlate));
+          // wear: a broad scuffed patchiness, finer scratches on the plates (world-fixed on the ball)
+          float w1 = fract(sin(dot(floor(d * 18.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+          float w2 = fract(sin(dot(floor(d * 140.0), vec3(39.346, 11.135, 83.155))) * 24634.6345);
+          float near = 1.0 - smoothstep(0.25, 1.0, length(fwidth(hp)));
+          bbWear = (w1 * 0.6 + w2 * 0.4 * near);
+          float alt = fract(float(bi) * 0.618034);
+          vec3 shell = vec3(0.80, 0.81, 0.83) * (0.97 + 0.05 * alt) * (1.0 - 0.06 * bbWear);
+          vec3 plateC = mix(vec3(0.2, 0.21, 0.235), vec3(0.13, 0.135, 0.15), pent) * (1.0 + 0.1 * w2 * near) * (1.0 - 0.06 * comb);
+          vec3 base = mix(shell, plateC, bbPlate);
+          base = mix(base, vec3(0.92, 0.93, 0.95), chamfer * 0.55 * (1.0 - bbPlate * 0.5));
           base *= bbAO;
-          diffuseColor.rgb = mix(base, vec3(0.045, 0.05, 0.058), seam);
+          diffuseColor.rgb = mix(base, vec3(0.03, 0.032, 0.038), seam);
           `,
         )
         .replace(
@@ -121,7 +127,9 @@ export class BallView {
           float rimV = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
           totalEmissiveRadiance += uCol * rimV * (0.3 * uSpd + 0.6 * uHit);`,
         )
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.7, seam);\nroughnessFactor = mix(roughnessFactor, 0.55, comb * 0.6);')
+        // the shell satin, the plates polished metal (scuffed), the seams matte
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.46 + 0.12 * bbWear, 0.42 + 0.14 * bbWear, bbPlate);\nroughnessFactor = mix(roughnessFactor, 0.8, seam);')
+        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(0.05, 0.5, bbPlate) * (1.0 - seam);')
         // the relief as a bump: screen-space slopes of bbH (three's bump mapping, inlined)
         .replace(
           '#include <normal_fragment_maps>',
