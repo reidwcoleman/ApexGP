@@ -82,6 +82,10 @@ function carQuat(c: World['cars'][number], out: THREE.Quaternion): THREE.Quatern
   return out.setFromRotationMatrix(tm);
 }
 
+/** scratch for the snow spray (no allocations per wheel per frame) */
+const SPRAY_O = new THREE.Vector3();
+const SPRAY_B = new THREE.Vector3();
+
 export class Game {
   readonly stage: Stage;
   readonly field = new THREE.Group(); // simulation frame (cm, z up) → three
@@ -464,12 +468,13 @@ export class Game {
       }
       // in the snow: a spray thrown up off the back wheels, a wave of it in a slide
       if (this.snowy && c.onGround && v.group.position.z < 60 && sp > 500) {
-        const k = THREE.MathUtils.smoothstep(sp, 500, 2000) * 0.5 + skid * 0.9;
+        // (Chromebook mode: half as many puffs: they're big soft sprites, right in front of the camera)
+        const k = (THREE.MathUtils.smoothstep(sp, 500, 2000) * 0.5 + skid * 0.9) * (this.stage.lean ? 0.5 : 1);
         const q = v.group.quaternion;
         for (const sy of [-1, 1]) {
           if (Math.random() > k) continue;
-          const o = new THREE.Vector3(-36, sy * 34, -12).applyQuaternion(q).add(v.group.position);
-          const back = new THREE.Vector3(-1, sy * 0.4 * skid, 0).applyQuaternion(q);
+          const o = SPRAY_O.set(-36, sy * 34, -12).applyQuaternion(q).add(v.group.position);
+          const back = SPRAY_B.set(-1, sy * 0.4 * skid, 0).applyQuaternion(q);
           const vv = 120 + sp * 0.12;
           this.fx.smoke({ x: o.x, y: o.y, z: o.z, vx: back.x * vv + c.vel.x * 0.3, vy: back.y * vv + c.vel.y * 0.3, vz: 90 + Math.random() * 160 + skid * 120, r: 0.9, g: 0.93, b: 0.98, life: 0.7 + Math.random() * 0.5 + skid * 0.4, size: 34 + skid * 30, grow: 110 + skid * 90, drag: 2.4, grav: 180 });
         }
