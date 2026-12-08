@@ -1571,6 +1571,11 @@ export class Game {
         q.copy(this.prev[i].q).slerp(q, alpha).premultiply(off.q);
         v.update(c, pos, q, dt, this.time);
         v.showTag(i !== this.me);
+        // (Chromebook mode: far cars drawn with their far meshes)
+        if (this.stage.lean) {
+          const cp = this.stage.camera.position;
+          v.lod(Math.hypot(cp.x / S - pos.x, -cp.z / S - pos.y, cp.y / S - pos.z));
+        }
         if (!c.alive) continue;
         const sv = new V3(pos.x, pos.y, pos.z);
         if (c.boosting) this.trail(i, sv, q, c.vel);

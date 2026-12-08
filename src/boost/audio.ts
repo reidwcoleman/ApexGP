@@ -8,6 +8,9 @@ import { glide } from '../core/audio/glide.ts';
  */
 
 import { Music } from './music.ts';
+import { chromebook } from '../core/chromebook';
+
+const LEAN_AUDIO = chromebook();
 
 export class Audio {
   ctx: AudioContext | null = null;
@@ -154,6 +157,9 @@ export class Audio {
     glide(this.crowd.filt.frequency, 600 + excite * 600, t, 0.3);
   }
 
+  private hitT = -1;
+  private hitLoud = 0;
+
   private env(node: AudioNode, gain: number, a: number, d: number, pan = 0): GainNode {
     const ctx = this.ctx!;
     const g = ctx.createGain();
@@ -179,6 +185,14 @@ export class Audio {
     if (!this.ctx) return;
     const ctx = this.ctx;
     const t = ctx.currentTime;
+    // (Chromebook mode: one hit sound per 50 ms, the loudest: a car pushing the ball fires several a
+    // frame, each a handful of new audio nodes, and they all sound as one anyway)
+    if (LEAN_AUDIO) {
+      const loud = power * att;
+      if (t - this.hitT < 0.05 && loud <= this.hitLoud) return;
+      this.hitT = t;
+      this.hitLoud = loud;
+    }
     const k = Math.min(1, power / 3000);
     const o = ctx.createOscillator();
     o.type = 'sine';

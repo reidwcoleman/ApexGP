@@ -602,12 +602,32 @@ export class CarView {
     // Chromebook mode: every mesh's corners shared (the models are triangle soups: a corner that
     // several triangles meet at with the same normal was drawn once per triangle), so the GPU
     // transforms a fraction of the vertices for the same picture
-    if (lean)
+    if (lean) {
       this.group.traverse((o) => {
         const m = o as THREE.Mesh;
         if (m.isMesh && m.geometry && !m.geometry.index) m.geometry = weld(m.geometry);
       });
+      // and a far version of every big mesh, swapped in when the car is a few dozen pixels tall
+      this.group.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || !m.geometry.index || m.geometry.index.count < 1800 || (m.material as THREE.ShaderMaterial).isShaderMaterial) return;
+        this.lods.push({ mesh: m, hi: m.geometry, lo: farOf(m.geometry) });
+      });
+    }
     if (name) this.setName(name);
+  }
+
+  /** Chromebook mode: the big meshes' near and far geometry, and which is on */
+  private lods: { mesh: THREE.Mesh; hi: THREE.BufferGeometry; lo: THREE.BufferGeometry }[] = [];
+  private far = false;
+  /** Chromebook mode: the camera's distance (cm) picks the near or the far car (with some slack, so
+   * it doesn't flicker between them at the line) */
+  lod(dist: number): void {
+    if (!this.lods.length) return;
+    const far = this.far ? dist > 1900 : dist > 2300;
+    if (far === this.far) return;
+    this.far = far;
+    for (const l of this.lods) l.mesh.geometry = far ? l.lo : l.hi;
   }
 
   /** Chromebook mode: each wheel's pose (in the car) for the one-mesh wheels' shader */
@@ -883,4 +903,15 @@ export function shadowsEnd(): void {
   shBatch.count = shCount;
   shBatch.instanceMatrix.needsUpdate = true;
   shAlpha.needsUpdate = true;
+}
+
+/** a mesh's far version: about a sixth of its triangles (cached per geometry) */
+const fars = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+function farOf(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  let f = fars.get(g);
+  if (!f) {
+    f = simplified(g.clone(), 0.16, 0.06);
+    fars.set(g, f);
+  }
+  return f;
 }

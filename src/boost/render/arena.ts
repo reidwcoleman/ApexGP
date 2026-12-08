@@ -1786,10 +1786,14 @@ function ledBoard(): THREE.CanvasTexture {
   if (boardSource) return boardSource;
   // (one canvas, one texture: drawn again when what the boards say changes: the game's own news, or
   // the arena's standing words until there is some)
+  // (Chromebook mode: the canvas at half resolution: a quarter of the upload when the news changes)
+  const BS = chromebook() ? 0.5 : 1;
   const c = document.createElement('canvas');
-  c.width = 4096;
-  c.height = 64;
+  c.width = 4096 * BS;
+  c.height = 64 * BS;
+  const CW = 4096;
   const x = c.getContext('2d')!;
+  x.scale(BS, BS);
   const flake = (cx: number) => {
     x.save();
     x.translate(cx, 32);
@@ -1813,7 +1817,7 @@ function ledBoard(): THREE.CanvasTexture {
   };
   const board = (items: BoardItem[], flakes: boolean) => {
     x.fillStyle = '#05060a';
-    x.fillRect(0, 0, c.width, c.height);
+    x.fillRect(0, 0, CW, 64);
     x.font = 'italic 900 40px "Titillium Web", Arial, sans-serif';
     x.textBaseline = 'middle';
     const width = (it: BoardItem) => it.reduce((a, [t]) => a + x.measureText(t).width, 0);
@@ -1822,7 +1826,7 @@ function ledBoard(): THREE.CanvasTexture {
     // round and round the list till the board's full (no item cut at the seam)
     while (items.length && k < 200) {
       const it = items[k % items.length];
-      if (px + width(it) > c.width - 20) break;
+      if (px + width(it) > CW - 20) break;
       for (const [t, col] of it) {
         x.fillStyle = col;
         x.fillText(t, px, 34);
@@ -1830,7 +1834,7 @@ function ledBoard(): THREE.CanvasTexture {
       }
       px += 110;
       // between items: a snowflake on the winter boards, a diamond otherwise
-      if (px - 55 < c.width - 20) {
+      if (px - 55 < CW - 20) {
         if (flakes) flake(px - 55);
         else {
           x.fillStyle = '#3a4258';
@@ -2138,13 +2142,22 @@ function roof(): THREE.Mesh {
 
 /** the screens at each end, drawn from a canvas */
 function screens(): { group: THREE.Group; draw: (s: [number, number], clock: string, t: number, excite: number) => void } {
+  // (Chromebook mode: the canvas at half size and no mipmaps: the clock re-uploads it every second,
+  // and a full-size upload was a visible hitch on a small GPU)
+  const lean = chromebook();
+  const SS = lean ? 0.5 : 1;
   const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 384;
+  c.width = 1024 * SS;
+  c.height = 384 * SS;
   const x = c.getContext('2d')!;
+  x.scale(SS, SS);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
+  tex.anisotropy = lean ? 1 : 8;
+  if (lean) {
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+  }
   const g = new THREE.Group();
   const scrM = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.5, 1.5, 1.5), fog: false });
   const frameM = new THREE.MeshStandardMaterial({ color: 0x15171d, roughness: 0.5, metalness: 0.8 });
