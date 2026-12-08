@@ -47,10 +47,16 @@ export function goalProfile(arcSteps = 12): [number, number][] {
   return p;
 }
 
-/** the goal box's inside edges (each side into the back and the roof) are rounded on this radius,
- * fading in from nothing along the floor's ramp, so the sides meet the floor square. Small: the
- * mouth is a rectangle with just its corners eased, like the real goal, not an arch */
-export const GOAL_EDGE_R = 24;
+/** the goal box's inside edges (each side into the floor, the back and the roof) are rounded on this
+ * radius; along the floor it fades in from nothing just behind the posts (GOAL_FLOOR_FADE), so the
+ * mouth stays a rectangle with its top corners eased, not an arch */
+export const GOAL_EDGE_R = 72;
+/** how far behind the posts the sides' rounding into the floor takes to reach GOAL_EDGE_R */
+export const GOAL_FLOOR_FADE = 400;
+/** the radius of the goal's side-to-floor edges at depth d behind the goal line */
+export function goalFloorR(d: number): number {
+  return GOAL_EDGE_R * smooth(Math.min(1, Math.max(0, (d - GOAL_POST_R) / GOAL_FLOOR_FADE)));
+}
 /** the posts and the crossbar are rounded on this radius where the back wall turns into the goal:
  * the hole in the back wall is that much wider and taller than the goal itself (generous, so a car
  * that clips a post rolls off it instead of stopping dead) */
@@ -151,9 +157,15 @@ export function goalSurfaces(s: 1 | -1, arc = 12, round = 6): { inner: TriMesh; 
   // the profile from the floor at the mouth round to the roof at the mouth: (d, z), the inward
   // normal, and how round the side edges are there
   const prof: { d: number; z: number; nd: number; nz: number; r: number }[] = [{ d: 0, z: 0, nd: 0, nz: 1, r: 0 }];
+  // along the floor the sides' rounding fades in behind the posts (goalFloorR)
+  const nf = Math.max(3, Math.round(arc / 2));
+  for (let k = 1; k <= nf; k++) {
+    const d = RP + (GOAL_FLOOR_FADE * k) / nf;
+    if (d < D - GOAL_BACK_R - 1) prof.push({ d, z: 0, nd: 0, nz: 1, r: goalFloorR(d) });
+  }
   for (let k = 0; k <= arc; k++) {
     const a = -Math.PI / 2 + (k / arc) * (Math.PI / 2);
-    prof.push({ d: D - GOAL_BACK_R + GOAL_BACK_R * Math.cos(a), z: GOAL_BACK_R + GOAL_BACK_R * Math.sin(a), nd: -Math.cos(a), nz: -Math.sin(a), r: RS * smooth(k / arc) });
+    prof.push({ d: D - GOAL_BACK_R + GOAL_BACK_R * Math.cos(a), z: GOAL_BACK_R + GOAL_BACK_R * Math.sin(a), nd: -Math.cos(a), nz: -Math.sin(a), r: goalFloorR(D - GOAL_BACK_R) + (RS - goalFloorR(D - GOAL_BACK_R)) * smooth(k / arc) });
   }
   for (let k = 0; k <= arc; k++) {
     const a = (k / arc) * (Math.PI / 2);
@@ -365,7 +377,7 @@ function goalFree(x: number, y: number, z: number): number {
   const side = GW - ax;
   const roof = GH - z;
   const back = GY1 - ay;
-  return Math.min(roundIn(side, roof, GOAL_EDGE_R), roundIn(side, back, GOAL_EDGE_R), roundIn(roof, back, GOAL_TOP_R), roundIn(z, back, GOAL_BACK_R));
+  return Math.min(roundIn(side, roof, GOAL_EDGE_R), roundIn(side, back, GOAL_EDGE_R), roundIn(side, z, goalFloorR(ay - ARENA.Y)), roundIn(roof, back, GOAL_TOP_R), roundIn(z, back, GOAL_BACK_R));
 }
 
 /** near the mouth: the rounded posts and crossbar, the goal's walls behind them and the back wall
