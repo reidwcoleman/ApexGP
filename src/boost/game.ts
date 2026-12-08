@@ -12,7 +12,7 @@ import { CAM, ChaseCam, placeCam } from './render/camera.ts';
 import { CarView, carNight, TEAM_COLORS } from './render/car.ts';
 import { packLoadout, unpackLoadout } from './loadout.ts';
 import { FX } from './render/fx.ts';
-import { Ribbon, type RibbonStyle } from './render/trail.ts';
+import { Ribbon, RibbonBatch, type RibbonStyle } from './render/trail.ts';
 import { S, Stage } from './render/stage.ts';
 import { ARENA, PADS, type Team } from './sim/arena.ts';
 import { Ball, BALL } from './sim/ball.ts';
@@ -184,7 +184,7 @@ export class Game {
     }
     this.stage.scene.add(this.arena.root, this.field);
     this.stage.scene.add(this.ballPin);
-    this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.ball.landBeam, this.fx.group, this.gfx.group, this.podium.group);
+    this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.ball.landBeam, this.ball.landPin, this.fx.group, this.gfx.group, this.podium.group, this.ribbonBatch.mesh);
     this.podium.group.visible = false;
     this.controls = new Controls(canvas);
     this.ui = new UI(uiRoot);
@@ -265,7 +265,7 @@ export class Game {
   }
   /** the stadium captured into the reflections of the cars and the ball */
   private capture(): void {
-    const hide: THREE.Object3D[] = [...this.views.map((v) => v.group), this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.ball.landBeam, this.fx.group, this.gfx.group];
+    const hide: THREE.Object3D[] = [...this.views.map((v) => v.group), this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.ball.landBeam, this.ball.landPin, this.fx.group, this.gfx.group, this.ribbonBatch.mesh];
     if (this.showcase) hide.push(this.showcase.group);
     this.reflect = this.stage.captureEnv(hide);
     for (const v of this.views) v.setEnv(this.reflect);
@@ -397,7 +397,7 @@ export class Game {
   private landMarker(dt: number): void {
     const w = this.world;
     const b = w.ball;
-    const on = this.ui.profile.landing !== false && this.mode !== 'attract' && this.ball.mesh.visible && w.phase === 'play' && b.pos.z > 260;
+    const on = this.ui.profile.landing !== false && this.mode !== 'attract' && this.ball.mesh.visible && w.phase === 'play' && b.pos.z > 200;
     if (!on) {
       this.landAt.ok = false;
       this.ball.land(0, 0, 0, false, dt);
@@ -423,6 +423,13 @@ export class Game {
       }
     }
     this.ball.land(this.landAt.x, this.landAt.y, this.landAt.t, this.landAt.ok && this.landAt.t > 0.05, dt);
+    // (the pin a steady size on screen: about a tenth of its height, near or far)
+    const pin = this.ball.landPin;
+    if (pin.visible) {
+      const cp = this.stage.camera.position;
+      const d = Math.hypot(cp.x / S - pin.position.x, -cp.z / S - pin.position.y, cp.y / S - pin.position.z);
+      pin.scale.setScalar(Math.max(120, d * 0.12));
+    }
   }
 
   /** what the tyres and the ball leave on the turf: every wheel down on the pitch lays the blades flat
@@ -431,7 +438,7 @@ export class Game {
   private scuff(dt: number): void {
     const w = this.world;
     const wear = this.wear!;
-    const ok = !this.paused && w.phase !== 'replay' && !(this.showcase && this.mode === 'attract');
+    const ok = !this.paused && w.phase !== 'replay' && !(this.inGarage);
     const p = new THREE.Vector3();
     for (let i = 0; i < w.cars.length; i++) {
       const c = w.cars[i];
@@ -491,6 +498,7 @@ export class Game {
 
   private enterMatch(): void {
     this.paused = false;
+    this.lobbyGarage = false;
     // (a new match: the boards start with nothing but the score)
     this.boardFeed = [];
     this.boardT = 0;
@@ -532,6 +540,18 @@ export class Game {
     ui.onProfile = (p) => {
       this.applyProfile(p);
       if (this.showcase) this.buildShowcase();
+      // (in a lobby: everyone sees the new name and car)
+      this.syncMe();
+    };
+    ui.onLobbyGarage = () => {
+      if (!this.lobby || this.lobby.inMatch) return;
+      this.ui.showLobby(false);
+      // (showing the menu lands on its main screen: the flag goes up after, so that isn't taken as Back)
+      this.ui.showMenu(true);
+      this.lobbyGarage = true;
+      this.hero = false;
+      this.ui.screen('s-garage');
+      this.buildShowcase();
     };
     ui.onPreview = (w) => {
       this.previewTrail = w === 'trail';
@@ -542,6 +562,10 @@ export class Game {
       }
     };
     ui.onScreen = (id) => {
+      if (this.lobbyGarage) {
+        if (id !== 's-garage') this.closeLobbyGarage();
+        return;
+      }
       if (this.mode !== 'attract') return;
       this.previewTrail = id === 's-garage' && this.ui.gTab === 'trail';
       // (every menu screen stands your car in the showroom; the garage walks round it)
@@ -725,9 +749,15 @@ export class Game {
       // in a match: a bot takes the wheel
       const i = this.owners.indexOf(id);
       if (i >= 0 && this.mode === 'host') {
-        this.owners[i] = 'bot';
-        this.bots.set(i, new Bot(i, 0.6));
-        this.ui.feed(`${this.world.players[i].name} left · a bot takes over`, -1);
+        if (this.lobby.bots === 'none') {
+          // (a no-bots room: the car just stops; nobody drives it)
+          this.owners[i] = 'gone';
+          this.ui.feed(`${this.world.players[i].name} left`, -1);
+        } else {
+          this.owners[i] = 'bot';
+          this.bots.set(i, new Bot(i, 0.6));
+          this.ui.feed(`${this.world.players[i].name} left · a bot takes over`, -1);
+        }
       }
       this.pushLobby();
     };
@@ -750,6 +780,17 @@ export class Game {
       const p = L.players.find((x) => x.id === from);
       if (p) p.team = m.team;
       this.pushLobby();
+    } else if (m.t === 'me') {
+      const p = L.players.find((x) => x.id === from);
+      if (!p) return;
+      const name = (String(m.name ?? '').replace(/\s+/g, ' ').trim() || p.name).slice(0, 16);
+      if (name !== p.name) {
+        this.host.broadcast({ t: 'chat', from: 'Lobby', text: `${p.name} is now ${name}.` });
+        this.ui.chat('Lobby', `${p.name} is now ${name}.`);
+      }
+      p.name = name;
+      if (Number.isFinite(m.color)) p.color = m.color;
+      this.pushLobby();
     } else if (m.t === 'skip') {
       this.hostSkip(from);
     } else if (m.t === 'chat') {
@@ -758,6 +799,40 @@ export class Game {
       this.host.broadcast({ t: 'chat', from: p?.name ?? '?', text });
       this.ui.chat(p?.name ?? '?', text);
     }
+  }
+
+  /** the garage's Back, opened from a lobby: back to the lobby */
+  private closeLobbyGarage(): void {
+    this.lobbyGarage = false;
+    this.previewTrail = false;
+    if (this.showcase) {
+      this.field.remove(this.showcase.group);
+      this.showcase = null;
+    }
+    this.ui.showMenu(false);
+    if (this.lobby) {
+      this.ui.showLobby(!this.lobby.inMatch);
+      this.ui.lobby(this.lobby, this.host ? 'host' : this.myId, !!this.host);
+    }
+  }
+
+  /** my name and car, as the lobby shows them to everyone */
+  private syncMe(): void {
+    const L = this.lobby;
+    if (!L) return;
+    const name = this.ui.profile.name;
+    const color = this.ui.carColor();
+    if (this.host) {
+      const me = L.players.find((p) => p.id === 'host');
+      if (!me || (me.name === name && me.color === color)) return;
+      if (me.name !== name) {
+        this.host.broadcast({ t: 'chat', from: 'Lobby', text: `${me.name} is now ${name}.` });
+        this.ui.chat('Lobby', `${me.name} is now ${name}.`);
+      }
+      me.name = name;
+      me.color = color;
+      this.pushLobby();
+    } else this.guest?.send({ t: 'me', name, color });
   }
 
   private pushLobby(): void {
@@ -1478,7 +1553,6 @@ export class Game {
         let rb = this.ribbons.get(BALL_RIBBON);
         if (!rb) {
           rb = { r: [new Ribbon()], fx: this.fx, i: BALL_RIBBON };
-          this.fx.group.add(rb.r[0].mesh);
           this.ribbons.set(BALL_RIBBON, rb);
         }
         rb.r[0].push(bp.x, bp.y, bp.z, this.time);
@@ -1515,11 +1589,11 @@ export class Game {
         if (c.bodyTouch && c.vel.len() > 900 && Math.random() < 0.5) this.fx.burst(sv.x, sv.y, sv.z, 4, 600, new THREE.Color(2.6, 1.8, 0.8), 14, 0.3, 650);
       }
       // camera (the garage hides the match still playing behind it, its sparks too)
-      this.fx.group.visible = !(this.showcase && this.mode === 'attract');
+      this.fx.group.visible = !(this.inGarage);
       this.gfx.group.visible = !this.fx.group.visible;
       this.podium.group.visible = false;
       if (this.logo) this.logo.visible = true;
-      if (this.showcase && this.mode === 'attract') this.garage(dt);
+      if (this.inGarage) this.garage(dt);
       else if (this.dbgCam) {
         this.stage.camera.fov = this.dbgCam.fov;
         this.stage.camera.updateProjectionMatrix();
@@ -1619,6 +1693,7 @@ export class Game {
 
   /** the boost ribbons per car (−1: the garage's, BALL_RIBBON: the ball's streak), one per nozzle */
   private ribbons = new Map<number, { r: Ribbon[]; fx: FX; i: number }>();
+  private readonly ribbonBatch = new RibbonBatch();
 
   /** the ribbon look for car i's equipped trail */
   private ribbonStyle(i: number): RibbonStyle {
@@ -1655,15 +1730,21 @@ export class Game {
   private updateRibbons(): void {
     const cp = this.stage.camera.position;
     const cam = new THREE.Vector3(cp.x / S, -cp.z / S, cp.y / S);
+    // (every trail in one draw; the ones whose effects layer is hidden, the match's behind the garage, left out)
+    const B = this.ribbonBatch;
+    B.begin(this.time);
     for (const [, rb] of this.ribbons) {
+      if (!rb.fx.group.visible) continue;
       const st = this.ribbonStyle(rb.i);
-      for (const r of rb.r) r.update(this.time, cam, st);
+      for (const r of rb.r) B.add(r, this.time, cam, st);
     }
-    for (const [i, rs] of this.sonics) {
-      const team = this.world.players[i]?.team ?? 0;
-      const st: RibbonStyle = { head: new THREE.Color(2.4, 2.5, 2.7), body: team === 0 ? new THREE.Color(1.1, 1.5, 2.4) : new THREE.Color(2.4, 1.5, 1.0), life: 0.5, w0: 3, w1: 9, kind: 0 };
-      for (const r of rs) r.update(this.time, cam, st);
-    }
+    if (this.fx.group.visible)
+      for (const [i, rs] of this.sonics) {
+        const team = this.world.players[i]?.team ?? 0;
+        const st: RibbonStyle = { head: new THREE.Color(2.4, 2.5, 2.7), body: team === 0 ? new THREE.Color(1.1, 1.5, 2.4) : new THREE.Color(2.4, 1.5, 1.0), life: 0.5, w0: 3, w1: 9, kind: 0 };
+        for (const r of rs) B.add(r, this.time, cam, st);
+      }
+    B.end();
     this.updateFlares();
   }
 
@@ -1681,7 +1762,6 @@ export class Game {
     let rs = this.sonics.get(i);
     if (!rs) {
       rs = [new Ribbon(), new Ribbon()];
-      for (const r of rs) this.fx.group.add(r.mesh);
       this.sonics.set(i, rs);
     }
     [-1, 1].forEach((sy, k) => {
@@ -1771,9 +1851,7 @@ export class Game {
     const jets = view?.jets.length ? view.jets : [new THREE.Vector3(-63, 11, 15), new THREE.Vector3(-63, -11, 15)];
     let rb = this.ribbons.get(i);
     if (!rb || rb.fx !== fx || rb.r.length !== jets.length) {
-      if (rb) for (const r of rb.r) r.mesh.removeFromParent();
       rb = { r: jets.map(() => new Ribbon()), fx, i };
-      for (const r of rb.r) fx.group.add(r.mesh);
       this.ribbons.set(i, rb);
     }
     jets.forEach((jet, k) => {
@@ -1899,6 +1977,11 @@ export class Game {
   /** the menus' showroom: your car on a turntable, turning, the camera still (the garage orbits) */
   private hero = false;
   private readonly podium = buildPodium();
+  /** the garage opened from an online lobby (its Back returns to the lobby) */
+  private lobbyGarage = false;
+  private get inGarage(): boolean {
+    return !!this.showcase && (this.mode === 'attract' || this.lobbyGarage);
+  }
   /** the arena and time of day, for the boards */
   private lookNames = 'Apex Stadium · Afternoon';
   private logo: THREE.Object3D | null = null;

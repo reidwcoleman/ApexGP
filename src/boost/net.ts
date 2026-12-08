@@ -63,6 +63,8 @@ export type CtlMsg =
   | { t: 'welcome'; id: string; lobby: LobbyState }
   | { t: 'lobby'; lobby: LobbyState }
   | { t: 'team'; team: 0 | 1 }
+  /** a guest changed their name or their car in the lobby */
+  | { t: 'me'; name: string; color: number }
   | { t: 'chat'; from: string; text: string }
   | { t: 'start'; roster: { name: string; team: 0 | 1; color: number; bot: boolean; skill: number; owner: string }[]; minutes: number; seed: number }
   | { t: 'toLobby' }

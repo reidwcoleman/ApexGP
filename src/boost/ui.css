@@ -486,3 +486,18 @@
 .lean #ui *, .lean #ui *::before { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 /* (without the blur, overlays darken more so what's behind them doesn't read through) */
 .lean .overlay { background: rgba(4, 6, 12, 0.88); }
+
+/* the lobby's "you" row: your name, changed in place, and your car, a tap from the garage */
+.lobby .lme { display: flex; gap: 12px; align-items: stretch; }
+.lobby .lme-name { display: flex; flex-direction: column; gap: 6px; flex: 0 0 280px; padding: 12px 14px; border-radius: 14px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+.lobby .lme-name label { font-size: 10px; letter-spacing: 0.24em; font-weight: 800; text-transform: uppercase; color: var(--dim); }
+.lobby .lme-name input { width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.35); color: var(--ink); font-family: var(--display); font-size: 18px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.02em; outline: none; transition: border-color 0.2s, box-shadow 0.2s; }
+.lobby .lme-name input:focus { border-color: var(--volt); box-shadow: 0 0 0 3px rgba(212, 255, 58, 0.18); }
+.lobby .lme-car { flex: 1; display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 14px; border: 0; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: box-shadow 0.2s, transform 0.2s var(--ease), background 0.2s; }
+.lobby .lme-car:hover, .lobby .lme-car:focus-visible { box-shadow: inset 0 0 0 1px var(--volt), 0 10px 26px rgba(212, 255, 58, 0.12); transform: translateY(-1px); outline: none; }
+.lobby .lme-car .cc-sw { width: 40px; height: 40px; border-radius: 11px; flex: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }
+.lobby .lme-car span { display: flex; flex-direction: column; gap: 2px; }
+.lobby .lme-car small { font-size: 10px; letter-spacing: 0.24em; font-weight: 800; text-transform: uppercase; color: var(--dim); }
+.lobby .lme-car b { font-family: var(--display); font-size: 18px; font-weight: 800; text-transform: uppercase; }
+.lobby .lme-car em { margin-left: auto; font-style: normal; font-size: 12px; font-weight: 700; color: var(--volt); letter-spacing: 0.04em; }
+@media (max-width: 760px) { .lobby .lme { flex-direction: column; } .lobby .lme-name { flex: none; } .lobby .lme-car em { display: none; } }

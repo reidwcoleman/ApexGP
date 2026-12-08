@@ -182,6 +182,8 @@ export class UI {
   onLobbyTeam: (team: 0 | 1) => void = () => {};
   onLobbyStart: () => void = () => {};
   onLobbyLeave: () => void = () => {};
+  /** the lobby's Garage button */
+  onLobbyGarage: () => void = () => {};
   onLobbyOpt: (o: Partial<Pick<LobbyState, 'size' | 'minutes' | 'bots' | 'botSkill' | 'map' | 'time'>>) => void = () => {};
   onLobbyKick: (id: string) => void = () => {};
   onChat: (text: string) => void = () => {};
@@ -315,6 +317,10 @@ export class UI {
     <div class="top">
       <div><div class="mhead">Online lobby</div><div class="title" id="l-title">Private match</div></div>
       <div class="code"><small>ROOM CODE</small><b id="l-code">----</b><br /><button id="l-copy">Copy invite link</button></div>
+    </div>
+    <div class="lme">
+      <div class="lme-name"><label for="l-name">Your name</label><input type="text" class="i-name" id="l-name" maxlength="16" spellcheck="false" autocomplete="off" /></div>
+      <button class="lme-car" id="l-garage"><i class="cc-sw" id="l-paint"></i><span><small>Your car</small><b id="l-car"></b></span><em>Garage · car, paint, boost, goal explosion</em></button>
     </div>
     <div class="teams">
       <div class="team b"><h3>Blue <button data-team="0">Join blue</button></h3><div id="l-blue"></div></div>
@@ -499,6 +505,27 @@ export class UI {
     seg('#l-size', (v) => this.onLobbyOpt({ size: Number(v) as 1 | 2 | 3 | 4 }));
     seg('#l-min', (v) => this.onLobbyOpt({ minutes: Number(v) }));
     seg('#l-fill', (v) => this.onLobbyOpt({ bots: (v === 'full' || v === 'none' ? v : 'even') as BotMode }));
+    // your name, changed right in the lobby (Enter or leaving the box keeps it; an empty box puts it back)
+    const ln = this.$('#l-name') as HTMLInputElement;
+    const keepName = () => {
+      const v = ln.value.replace(/\s+/g, ' ').trim().slice(0, 16);
+      if (!v) {
+        ln.value = this.profile.name;
+        return;
+      }
+      if (v === this.profile.name) return;
+      this.profile.name = v;
+      const gi = this.$('#i-name') as HTMLInputElement | null;
+      if (gi) gi.value = v;
+      this.save();
+      this.toast(`You're ${v} now`);
+    };
+    ln.addEventListener('change', keepName);
+    ln.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') ln.blur();
+    });
+    this.$('#l-garage').addEventListener('click', () => this.onLobbyGarage());
     seg('#l-map', (v) => this.onLobbyOpt({ map: asMap(v) }));
     seg('#l-time', (v) => this.onLobbyOpt({ time: asTime(v) }));
     this.$('#l-copy').addEventListener('click', () => {
@@ -757,6 +784,10 @@ export class UI {
 
   lobby(l: LobbyState, me: string, host: boolean): void {
     this.$('#l-code').textContent = l.code;
+    const ln = this.$('#l-name') as HTMLInputElement;
+    if (document.activeElement !== ln) ln.value = this.profile.name;
+    this.$('#l-car').textContent = BODIES[this.profile.body]?.name ?? 'Car';
+    (this.$('#l-paint') as HTMLElement).style.background = `linear-gradient(135deg, ${hex(this.profile.accent)} 50%, ${l.players.find((x) => x.id === me)?.team === 1 ? '#ff8a2a' : '#3d8bff'} 50%)`;
     this.$('#l-title').textContent = l.inMatch ? 'Match in progress' : `${l.bots === 'full' ? `${l.size}v${l.size} ` : ''}private match`;
     const card = (p: LobbyState['players'][number]) =>
       `<div class="pl ${p.id === me ? 'me' : ''}"><i style="background:${hex(p.color)}"></i>${esc(p.name)}${p.bot ? ' <em>BOT</em>' : `<em>${p.id === 'host' ? 'HOST' : p.ping ? Math.round(p.ping) + ' ms' : ''}</em>`}${host && p.id !== 'host' && !p.bot ? `<button data-kick="${esc(p.id)}" title="Kick">✕</button>` : ''}</div>`;
