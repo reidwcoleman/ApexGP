@@ -333,11 +333,18 @@ function pitch(): THREE.Mesh {
     float oct = max(max(abs(P.x) - ${ARENA.X.toFixed(1)}, abs(P.y) - ${ARENA.Y.toFixed(1)}), (abs(P.x)+abs(P.y) - ${ARENA.CORNER.toFixed(1)})*0.7071);
     bool inGoal = (abs(P.x) < ${ARENA.GOAL_W.toFixed(1)} && abs(P.y) < ${(ARENA.Y + ARENA.GOAL_D).toFixed(1)}) || (abs(P.x) < ${(ARENA.GOAL_W + GOAL_POST_R).toFixed(1)} && abs(P.y) < ${(ARENA.Y + GOAL_POST_R).toFixed(1)});
     if (oct > 0.0 && !inGoal) discard;
-    #ifdef BB_LEAN
-    // Chromebook mode on the snowy pitch: where the snow lies, worked out once (snowBake) and read back:
-    // (r) cover, (g) depth shading, (b) frost on the grass, (a) frost round the edges
-    vec4 bbSnow = uSnowOn > 0.5 ? texture2D(uSnowMap, P * vec2(${(0.5 / ARENA.X).toExponential(6)}, ${(0.5 / (ARENA.Y + ARENA.GOAL_D)).toExponential(6)}) + 0.5) : vec4(0.0);
-    #endif
+    // the snowy pitch: where the snow lies is worked out once (see pitch(): the bake) and read back:
+    // (r) cover, (g) depth shading, (b) frost on the grass, (a) frost round the edges; and in full
+    // mode a second map: (r) the wind's ridges, (g) the berms along the lanes, (b) the ripples
+    vec4 bbSnow = vec4(0.0);
+    vec4 bbSnow2 = vec4(0.5, 0.0, 0.5, 0.0);
+    if (uSnowOn > 0.5) {
+      vec2 suv = P * vec2(${(0.5 / ARENA.X).toExponential(6)}, ${(0.5 / (ARENA.Y + ARENA.GOAL_D)).toExponential(6)}) + 0.5;
+      bbSnow = texture2D(uSnowMap, suv);
+      #ifndef BB_LEAN
+      bbSnow2 = texture2D(uSnowMap2, suv);
+      #endif
+    }
     float bbRimFrost = 0.0;
     float side = sign(P.y);
     vec3 team = side < 0.0 ? vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}) : vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)});
@@ -397,11 +404,8 @@ function pitch(): THREE.Mesh {
     // frost: white round the edges, patchy, and a dusting all over
     if (uFrost > 0.0) {
       float frost;
-      #ifdef BB_LEAN
       if (uSnowOn > 0.5) frost = bbSnow.a;
-      else
-      #endif
-      {
+      else {
         float rim = smoothstep(-1000.0, -150.0, oct);
         float fn = bbNoise(P * 0.004) * 0.6 + bbNoise(P * 0.03) * 0.4;
         frost = uFrost * clamp(rim * (0.2 + 1.1 * fn) + smoothstep(0.78, 0.95, fn) * 0.2, 0.0, 1.0);
@@ -473,49 +477,65 @@ function pitch(): THREE.Mesh {
     // run, pushed aside down to the turf by a slide; and close in, ice crystals glinting
     float snowK = 0.0;
     float bbSpark = 0.0;
-    #ifdef BB_LEAN
-    if (uFrost > 0.5 && uSnowOn > 0.5) {
-      float cover = bbSnow.r;
-      float dn = bbSnow.g;
-      float frost = bbSnow.b;
-      snowK = smoothstep(0.12, 0.5, cover);
-      col = mix(col, mix(col * 1.1, vec3(0.42, 0.5, 0.52) * mix(0.75, 1.0, uDay), 0.5), frost * 0.55 * (1.0 - snowK));
-      vec3 snowC = vec3(0.6, 0.63, 0.68) * (0.78 + 0.34 * dn) * mix(0.8, 1.0, uDay);
-      snowC = mix(snowC * vec3(0.7, 0.8, 1.0), snowC, smoothstep(0.2, 0.75, dn + 0.175));
-      vec3 wet = col * vec3(0.7, 0.78, 0.82) + vec3(0.03, 0.035, 0.04);
-      col = mix(col, wet, smoothstep(0.0, 0.12, cover) * (1.0 - snowK) * (1.0 - L));
-      col = mix(col, snowC, snowK);
-    } else
-    #endif
     if (uFrost > 0.5) {
-      float inField = 1.0 - step(${ARENA.Y.toFixed(1)}, abs(P.y));
-      #ifdef BB_LEAN
-      // (Chromebook mode: the banks and patches, no ripples, tread or glitter)
-      float dn = bbNoise(P * 0.0012) * 0.6 + bbNoise(P * 0.005) * 0.4;
-      float ridge = 0.5;
-      #else
-      float dn = bbNoise(P * 0.0012) * 0.55 + bbNoise(P * 0.005) * 0.3 + bbNoise(P * 0.02) * 0.15;
-      float ridge = bbNoise(vec2(dot(P, vec2(0.85, 0.5)) * 0.0035, dot(P, vec2(-0.5, 0.85)) * 0.0009));
-      #endif
-      ${winterGLSL('bbNoise')}
-      float dc = dl + lw;
-      float laneD = min(dc, edge);
-      float lane = 1.0 - smoothstep(38.0, 64.0 + dn * 24.0, laneD);
-      float berm = smoothstep(55.0, 80.0, laneD) * (1.0 - smoothstep(80.0, 170.0, laneD));
+      // the layout: what doesn't change through a match (baked), or worked out here (and for the bake)
+      float cover0, dn, wFrostS, ridge, berm, rip, hN;
+      if (uSnowOn > 0.5) {
+        cover0 = bbSnow.r;
+        dn = bbSnow.g;
+        wFrostS = bbSnow.b;
+        ridge = bbSnow2.r;
+        berm = bbSnow2.g;
+        rip = bbSnow2.b * 2.0 - 1.0;
+        hN = bbSnow2.a * 0.062;
+      } else {
+        float inField = 1.0 - step(${ARENA.Y.toFixed(1)}, abs(P.y));
+        #ifdef BB_LEAN
+        // (Chromebook mode: the banks and patches, no ripples, tread or glitter)
+        dn = bbNoise(P * 0.0012) * 0.6 + bbNoise(P * 0.005) * 0.4;
+        ridge = 0.5;
+        #else
+        dn = bbNoise(P * 0.0012) * 0.55 + bbNoise(P * 0.005) * 0.3 + bbNoise(P * 0.02) * 0.15;
+        ridge = bbNoise(vec2(dot(P, vec2(0.85, 0.5)) * 0.0035, dot(P, vec2(-0.5, 0.85)) * 0.0009));
+        #endif
+        ${winterGLSL('bbNoise')}
+        float dc = dl + lw;
+        float laneD = min(dc, edge);
+        float lane = 1.0 - smoothstep(38.0, 64.0 + dn * 24.0, laneD);
+        berm = smoothstep(55.0, 80.0, laneD) * (1.0 - smoothstep(80.0, 170.0, laneD));
+        cover0 = max(wBank, wPatch) * (1.0 - lane) * inField;
+        wFrostS = wFrost * inField * (1.0 - L) * (1.0 - synth);
+        // wind ripples across the surface, at right angles to the wind
+        #ifdef BB_LEAN
+        rip = 0.0;
+        #else
+        rip = sin(dot(P, vec2(0.85, 0.5)) * 0.06 + bbNoise(P * 0.004) * 9.0 + bbNoise(P * 0.02) * 2.0);
+        #endif
+        // (the dunes' height for the light)
+        #ifdef BB_LEAN
+        hN = 0.0;
+        #else
+        hN = bbNoise(P * 0.012) * 0.05 + bbNoise(P * 0.05) * 0.012;
+        #endif
+        // (the bake: the layout out to the snow maps, none of the rest)
+        if (uSnowBake > 0.5) {
+          gl_FragColor = uSnowBake < 1.5 ? vec4(cover0, dn, wFrostS, bbRimFrost) : vec4(ridge, berm, rip * 0.5 + 0.5, hN / 0.062);
+          return;
+        }
+      }
+      // what the match does to it: packed into ruts, pushed aside by a slide, the rime rubbed off
       float rut = smoothstep(0.04, 0.45, wearFl);
       float bare = smoothstep(0.35, 0.85, wearSk);
-      float cover = max(wBank, wPatch) * (1.0 - lane) * (1.0 - bare * 0.9) * inField;
+      float cover = cover0 * (1.0 - bare * 0.9);
       snowK = smoothstep(0.12, 0.5, cover);
       // frost on the grass: a pale rime, rubbed off where the tyres and the ball have been
-      float frost = wFrost * (1.0 - smoothstep(0.05, 0.4, wearFl) * 0.85) * inField * (1.0 - L) * (1.0 - synth);
+      float frost = wFrostS * (1.0 - smoothstep(0.05, 0.4, wearFl) * 0.85);
       col = mix(col, mix(col * 1.1, vec3(0.42, 0.5, 0.52) * mix(0.75, 1.0, uDay), 0.5), frost * 0.55 * (1.0 - snowK));
-      // wind ripples across the surface, at right angles to the wind
       #ifdef BB_LEAN
-      float rip = 0.0;
       float tread = 1.0;
       #else
-      float rip = sin(dot(P, vec2(0.85, 0.5)) * 0.06 + bbNoise(P * 0.004) * 9.0 + bbNoise(P * 0.02) * 2.0);
-      float tread = 0.8 + 0.3 * bbNoise(P * 0.3);
+      // (the tread pressed into a rut: only worked out where there is one)
+      float tread = rut > 0.0 ? 0.8 + 0.3 * bbNoise(P * 0.3) : 1.0;
       #endif
       vec3 snowC = vec3(0.6, 0.63, 0.68) * (0.78 + 0.34 * dn) * mix(0.8, 1.0, uDay);
       snowC = mix(snowC * vec3(0.7, 0.8, 1.0), snowC, smoothstep(0.2, 0.75, dn + ridge * 0.35));
@@ -527,16 +547,9 @@ function pitch(): THREE.Mesh {
       vec3 wet = col * vec3(0.7, 0.78, 0.82) + vec3(0.03, 0.035, 0.04);
       col = mix(col, wet, smoothstep(0.0, 0.12, cover) * (1.0 - snowK) * (1.0 - L));
       col = mix(col, snowC, snowK);
-      #ifdef BB_LEAN
-      // (the bake: the layout out to the snow map, none of the rest)
-      if (uSnowBake > 0.5) {
-        gl_FragColor = vec4(cover, dn, frost, bbRimFrost);
-        return;
-      }
-      #endif
       #ifndef BB_LEAN
       // soft dunes and drift edges for the light
-      bbH = mix(bbH, (bbNoise(P * 0.012) * 0.05 + bbNoise(P * 0.05) * 0.012 + rip * 0.004 * (1.0 - smoothstep(3.0, 9.0, fw)) + berm * 0.03 - rut * 0.012), snowK);
+      bbH = mix(bbH, (hN + rip * 0.004 * (1.0 - smoothstep(3.0, 9.0, fw)) + berm * 0.03 - rut * 0.012), snowK);
       // glitter: crystals catching the light as the eye moves (only where a cell is bigger than a pixel)
       vec2 gc = floor(P * 0.4);
       float glint = step(0.993, bbHash(gc + floor(vd.xy * 40.0) * 0.173));
@@ -565,19 +578,27 @@ function pitch(): THREE.Mesh {
       + mix(lineC, team, 0.5 + 0.5 * sign(P.y) * smoothstep(0.0, 4000.0, abs(P.y))) * seamS * (0.25 + 0.35 * (1.0 - uDay)) * (1.0 - gIn);
     `,
     uSnow,
-    'uniform float uSnowOn;\nuniform float uSnowBake;\nuniform sampler2D uSnowMap;\n',
+    'uniform float uSnowOn;\nuniform float uSnowBake;\nuniform sampler2D uSnowMap;\nuniform sampler2D uSnowMap2;\n',
   );
   mat.roughness = 0.85;
   const m = new THREE.Mesh(g, mat);
   m.receiveShadow = true;
-  if (chromebook()) {
-    // Chromebook mode: the snowy pitch's layout baked to a texture the first time it's drawn (and
-    // again if the look changes): the same shader, run once top-down with uSnowBake set
-    let bakedFor = '';
-    const rt = new THREE.WebGLRenderTarget(1024, Math.round((1024 * (ARENA.Y + ARENA.GOAL_D)) / ARENA.X), { depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-    uSnow.uSnowMap.value = rt.texture;
+  {
+    // the snowy pitch's layout baked to textures the first time it's drawn (and again if the look
+    // changes): the same shader, run once top-down with uSnowBake set (Chromebook mode: one map at
+    // 8 cm a texel; full mode: two at ~5 cm, the ruts, tread, bumps and glitter still live)
+    const lean = chromebook();
+    const W = lean ? 1024 : 1536;
+    const mk = () => new THREE.WebGLRenderTarget(W, Math.round((W * (ARENA.Y + ARENA.GOAL_D)) / ARENA.X), { depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    const rts = lean ? [mk()] : [mk(), mk()];
     const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1);
     blank.needsUpdate = true;
+    const maps = () => {
+      uSnow.uSnowMap.value = rts[0].texture;
+      uSnow.uSnowMap2.value = (rts[1] ?? rts[0]).texture;
+    };
+    maps();
+    let bakedFor = '';
     const bakeScene = new THREE.Scene();
     bakeScene.add(new THREE.Mesh(g, mat));
     const cam = new THREE.OrthographicCamera(-ARENA.X, ARENA.X, ARENA.Y + ARENA.GOAL_D, -(ARENA.Y + ARENA.GOAL_D), -10, 10);
@@ -590,28 +611,31 @@ function pitch(): THREE.Mesh {
       const was = r.getRenderTarget();
       const cc = r.getClearColor(new THREE.Color());
       const ca = r.getClearAlpha();
-      uSnow.uSnowBake.value = 1;
-      // (the shader can't read the map while drawing into it: WebGL drops the draw)
-      uSnow.uSnowMap.value = blank;
-      r.setRenderTarget(rt);
+      // (the shader can't read a map while drawing into it: WebGL drops the draw)
+      uSnow.uSnowMap.value = uSnow.uSnowMap2.value = blank;
       r.setClearColor(0x000000, 0);
-      r.clear(true, false, false);
-      r.render(bakeScene, cam);
+      rts.forEach((rt, k) => {
+        uSnow.uSnowBake.value = k + 1;
+        r.setRenderTarget(rt);
+        r.clear(true, false, false);
+        r.render(bakeScene, cam);
+      });
       r.setRenderTarget(was);
       r.setClearColor(cc, ca);
       uSnow.uSnowBake.value = 0;
-      uSnow.uSnowMap.value = rt.texture;
+      maps();
       uSnow.uSnowOn.value = 1;
     };
   }
   return m;
 }
 
-/** Chromebook mode's baked snow on the pitch (see pitch()) */
+/** the snowy pitch's baked layout (see pitch()) */
 const uSnow = {
   uSnowOn: { value: 0 },
   uSnowBake: { value: 0 },
   uSnowMap: { value: null as THREE.Texture | null },
+  uSnowMap2: { value: null as THREE.Texture | null },
 };
 
 /** real grass: blades of turf grown around the camera (instanced, placed by the shader from a grid
