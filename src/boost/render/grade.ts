@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { Effect } from 'postprocessing';
 
 /**
- * Boostball's colour grade (real-computer mode; Chromebook mode has no post chain), after the filmic
- * tone curve, worked in display space:
+ * Boostball's colour grade, after the filmic tone curve, worked in display space (real-computer mode:
+ * a post pass; Chromebook mode: folded into every material's tone mapping, leanToneMappingGLSL):
  *  - haze lifted off: a black point and a filmic S-curve round a mid pivot, the highlights rolled
  *    off rather than clipped
  *  - colour by hue: the turf a deep, rich green (a touch toward emerald, darker in its shadows), skies
@@ -43,6 +43,60 @@ export const GRADES: Record<string, GradeLook> = {
   night: { black: 0.035, contrast: 0.44, pivot: 0.36, sat: 1.12, vib: 0.4, green: 0.5, blue: 0.6, warm: 0.5, shadow: [0.86, 0.94, 1.16], mid: [0.98, 1.0, 1.04], high: [1.05, 1.02, 0.96], exposure: 0.04 },
 };
 
+/** the grade itself, on a colour already through the filmic curve (linear in, linear out) */
+const GRADE_FN = /* glsl */ `
+float bbLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// a filmic S round a pivot: steeper through the mids, shoulders that ease into black and white
+float bbS(float x, float p, float k) {
+  x = clamp(x, 0.0, 1.0);
+  float a = 1.0 + k;
+  return x < p ? p * pow(x / p, a) : 1.0 - (1.0 - p) * pow((1.0 - x) / (1.0 - p), a);
+}
+
+vec3 bbGradeApply(vec3 c, float black, float contrast, float pivot, float sat, float vib, float green, float blue, float warm, vec3 shadowT, vec3 midT, vec3 highT) {
+  // display space (an approximate gamma: the grade is a look, not a conversion)
+  vec3 p = pow(max(c, 0.0), vec3(1.0 / 2.2));
+
+  // colour by hue, before the curve: how green / blue / orange each pixel is
+  float gW = clamp((p.g - max(p.r, p.b)) * 5.0, 0.0, 1.0);
+  float bW = clamp((p.b - max(p.r, p.g)) * 4.0, 0.0, 1.0);
+  float oW = clamp((p.r - p.b) * 3.0, 0.0, 1.0) * clamp((p.r - p.g) * 5.0 + 0.4, 0.0, 1.0) * step(p.g, p.r);
+  // the turf: richer, a hair toward emerald, its darks deeper
+  p = mix(p, p * vec3(0.86, 1.04, 0.95) * mix(0.9, 1.0, smoothstep(0.1, 0.5, p.g)), gW * green);
+  // blues: deeper, cleaner
+  p = mix(p, p * vec3(0.88, 0.95, 1.06), bW * blue);
+  // oranges and golds: warmer, a little brighter
+  p = mix(p, p * vec3(1.06, 0.98, 0.88), oW * warm);
+
+  // black point, then the S-curve on the luminance (applied as a ratio: the hue holds)
+  p = max(p - black, 0.0) / (1.0 - black);
+  float l = bbLuma(p);
+  float ls = bbS(l, pivot, contrast);
+  // (bright, saturated things keep some of their colour instead of washing to white)
+  p *= ls / max(l, 1e-4);
+  float over = max(max(p.r, max(p.g, p.b)) - 1.0, 0.0);
+  p = mix(p, vec3(bbLuma(p)), clamp(over * 0.5, 0.0, 0.5));
+  p = min(p, vec3(1.0));
+
+  // saturation, then vibrance (the dull pushed hardest)
+  l = bbLuma(p);
+  float mx = max(p.r, max(p.g, p.b));
+  float mn = min(p.r, min(p.g, p.b));
+  float s = (mx - mn) / max(mx, 1e-4);
+  p = max(mix(vec3(l), p, sat + vib * (1.0 - s) * smoothstep(0.02, 0.15, l)), 0.0);
+
+  // three-way colour: the shadows, the mids and the highlights each their own tint
+  l = bbLuma(p);
+  float wS = 1.0 - smoothstep(0.0, 0.42, l);
+  float wH = smoothstep(0.5, 1.0, l);
+  float wM = max(0.0, 1.0 - wS - wH);
+  p *= shadowT * wS + midT * wM + highT * wH;
+
+  return pow(max(p, 0.0), vec3(2.2));
+}
+`;
+
 const FRAG = /* glsl */ `
 uniform float uBlack;
 uniform float uContrast;
@@ -56,63 +110,67 @@ uniform vec3 uShadow;
 uniform vec3 uMid;
 uniform vec3 uHigh;
 uniform float uExposure;
-
-float bbLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
-
-// a filmic S round a pivot: steeper through the mids, shoulders that ease into black and white
-float bbS(float x, float p, float k) {
-  x = clamp(x, 0.0, 1.0);
-  float a = 1.0 + k;
-  return x < p ? p * pow(x / p, a) : 1.0 - (1.0 - p) * pow((1.0 - x) / (1.0 - p), a);
-}
-
+${GRADE_FN}
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
   vec3 c = max(inputColor.rgb, 0.0) * exp2(uExposure);
-  // display space (an approximate gamma: the grade is a look, not a conversion)
-  vec3 p = pow(c, vec3(1.0 / 2.2));
+  outputColor = vec4(bbGradeApply(c, uBlack, uContrast, uPivot, uSat, uVib, uGreen, uBlue, uWarm, uShadow, uMid, uHigh), inputColor.a);
+}
+`;
 
-  // colour by hue, before the curve: how green / blue / orange each pixel is
-  float mx = max(p.r, max(p.g, p.b));
-  float mn = min(p.r, min(p.g, p.b));
-  float chroma = mx - mn;
+/** the same grade made cheap for Chromebook mode (it runs in every material, overdraw and all): a
+ * square root and a square for the gamma, a cubic for the S-curve (the same steepness at its pivot) */
+const GRADE_FAST = /* glsl */ `
+vec3 bbGradeFast(vec3 c, float black, float contrast, float pivot, float sat, float vib, float green, float blue, float warm, vec3 shadowT, vec3 midT, vec3 highT) {
+  vec3 p = sqrt(max(c, 0.0));
   float gW = clamp((p.g - max(p.r, p.b)) * 5.0, 0.0, 1.0);
   float bW = clamp((p.b - max(p.r, p.g)) * 4.0, 0.0, 1.0);
   float oW = clamp((p.r - p.b) * 3.0, 0.0, 1.0) * clamp((p.r - p.g) * 5.0 + 0.4, 0.0, 1.0) * step(p.g, p.r);
-  // the turf: richer, a hair toward emerald, its darks deeper
-  p = mix(p, p * vec3(0.86, 1.04, 0.95) * mix(0.9, 1.0, smoothstep(0.1, 0.5, p.g)), gW * uGreen);
-  // blues: deeper, cleaner
-  p = mix(p, p * vec3(0.88, 0.95, 1.06), bW * uBlue);
-  // oranges and golds: warmer, a little brighter
-  p = mix(p, p * vec3(1.06, 0.98, 0.88), oW * uWarm);
-
-  // black point, then the S-curve on the luminance (applied as a ratio: the hue holds)
-  p = max(p - uBlack, 0.0) / (1.0 - uBlack);
-  float l = bbLuma(p);
-  float ls = bbS(l, uPivot, uContrast);
-  // (bright, saturated things keep some of their colour instead of washing to white)
-  p *= ls / max(l, 1e-4);
-  float over = max(max(p.r, max(p.g, p.b)) - 1.0, 0.0);
-  p = mix(p, vec3(bbLuma(p)), clamp(over * 0.5, 0.0, 0.5));
-  p = min(p, vec3(1.0));
-
-  // saturation, then vibrance (the dull pushed hardest)
-  l = bbLuma(p);
-  mx = max(p.r, max(p.g, p.b));
-  mn = min(p.r, min(p.g, p.b));
-  float s = (mx - mn) / max(mx, 1e-4);
-  p = max(mix(vec3(l), p, uSat + uVib * (1.0 - s) * smoothstep(0.02, 0.15, l)), 0.0);
-
-  // three-way colour: the shadows, the mids and the highlights each their own tint
-  l = bbLuma(p);
+  p *= mix(vec3(1.0), vec3(0.86, 1.04, 0.95), gW * green) * mix(vec3(1.0), vec3(0.88, 0.95, 1.06), bW * blue) * mix(vec3(1.0), vec3(1.06, 0.98, 0.88), oW * warm);
+  p = max(p - black, 0.0) / (1.0 - black);
+  float l = dot(p, vec3(0.2126, 0.7152, 0.0722));
+  float x = clamp(l, 0.0, 1.0);
+  float ls = x + (contrast / (pivot * (1.0 - pivot))) * x * (1.0 - x) * (x - pivot);
+  p = min(p * (clamp(ls, 0.0, 1.0) / max(l, 1e-4)), vec3(1.0));
+  l = dot(p, vec3(0.2126, 0.7152, 0.0722));
+  float mx = max(p.r, max(p.g, p.b));
+  float s = (mx - min(p.r, min(p.g, p.b))) / max(mx, 1e-4);
+  p = max(mix(vec3(l), p, sat + vib * (1.0 - s)), 0.0);
   float wS = 1.0 - smoothstep(0.0, 0.42, l);
   float wH = smoothstep(0.5, 1.0, l);
-  float wM = max(0.0, 1.0 - wS - wH);
-  p *= uShadow * wS + uMid * wM + uHigh * wH;
-
-  c = pow(max(p, 0.0), vec3(2.2));
-  outputColor = vec4(c, inputColor.a);
+  p *= shadowT * wS + midT * max(0.0, 1.0 - wS - wH) + highT * wH;
+  return p * p;
 }
 `;
+
+/** Chromebook mode's tone mapping: three's ACES curve and then the grade, in every material's own
+ * output (no extra full-screen pass). There's no uniform to spare there, so the renderer's exposure
+ * carries which time of day's look to use: 1 morning, 2 day, 3 sunset, 4 night (see LEAN_GRADE_IDS) */
+export const LEAN_GRADE_IDS = ['morning', 'day', 'sunset', 'night'] as const;
+export function leanToneMappingGLSL(exposure: number): string {
+  // (gentler on colour than the post grade: Chromebook mode's flat lighting is already bright and
+  // saturated, the turf would go neon; the night a touch darker for the same reason)
+  const f = (x: number) => x.toFixed(4);
+  const v = (a: [number, number, number]) => `vec3(${a.map(f).join(', ')})`;
+  const pick = (get: (g: GradeLook) => string) =>
+    LEAN_GRADE_IDS.map((id, i) => `${i === LEAN_GRADE_IDS.length - 1 ? '' : `k < ${i + 1.5} ? `}${get(GRADES[id])}`).join(' : ');
+  return /* glsl */ `
+${GRADE_FAST}
+vec3 CustomToneMapping( vec3 color ) {
+  float k = toneMappingExposure;
+  float ex = ${pick((g) => f(Math.pow(2, g.exposure) * exposure * (g === GRADES.night ? 0.8 : 1)))};
+  const mat3 ACESIn = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+  const mat3 ACESOut = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+  color *= ex / 0.6;
+  color = ACESOut * RRTAndODTFit(ACESIn * color);
+  color = clamp(color, 0.0, 1.0);
+  return bbGradeFast(color,
+    ${pick((g) => f(g.black))}, ${pick((g) => f(g.contrast))}, ${pick((g) => f(g.pivot))},
+    ${pick((g) => f(1 + (g.sat - 1) * 0.6))}, ${pick((g) => f(g.vib * 0.45))},
+    ${pick((g) => f(g.green * 0.5))}, ${pick((g) => f(g.blue))}, ${pick((g) => f(g.warm))},
+    ${pick((g) => v(g.shadow))}, ${pick((g) => v(g.mid))}, ${pick((g) => v(g.high))});
+}
+`;
+}
 
 const v3 = (a: [number, number, number]) => new THREE.Vector3(...a);
 

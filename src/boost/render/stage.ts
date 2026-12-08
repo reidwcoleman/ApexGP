@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, FXAAEffect, RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { chromebook } from '../../core/chromebook';
-import { BoostGrade } from './grade.ts';
+import { BoostGrade, LEAN_GRADE_IDS, leanToneMappingGLSL } from './grade.ts';
 import { MAPS, TIMES, type MapLook, type TimeLook } from './looks.ts';
 
 /**
@@ -224,8 +224,12 @@ export class Stage {
 
     const comp = (this.composer = new EffectComposer(r, { frameBufferType: THREE.HalfFloatType, multisampling: 0 }));
     if (this.lean) {
-      r.toneMapping = THREE.ACESFilmicToneMapping;
-      r.toneMappingExposure = 1.05;
+      // Chromebook mode: no post chain, so the grade rides in every material's tone mapping (the ACES
+      // curve then the time of day's look, for a few instructions a pixel and no extra pass); the
+      // exposure uniform says which look (leanToneMappingGLSL)
+      THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', leanToneMappingGLSL(1.05));
+      r.toneMapping = THREE.CustomToneMapping;
+      r.toneMappingExposure = 2;
     }
     comp.addPass(new RenderPass(sc, this.camera));
     // ambient occlusion: the car's arches and underside, the seams of the stands, contact with the pitch
@@ -264,6 +268,7 @@ export class Stage {
   setLook(t: TimeLook, map: MapLook = this.map): void {
     this.look = t;
     this.grade.setLook(t.id, !this.graded);
+    if (this.lean) this.renderer.toneMappingExposure = Math.max(0, LEAN_GRADE_IDS.indexOf(t.id as (typeof LEAN_GRADE_IDS)[number])) + 1;
     this.graded = true;
     this.map = map;
     this.day = t.day > 0.5;

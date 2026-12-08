@@ -351,56 +351,82 @@ function pitch(): THREE.Mesh {
     // the turf, mown to the arena's pattern: bands, checks, diamonds or rings (or synthetic panels)
     float synth = step(3.5, uPattern);
     float fw = fwidth(P.y) + fwidth(P.x);
-    float pw = 18.0 + fw;
-    float band;
-    if (uPattern < 0.5) band = smoothstep(-pw, pw, abs(fract(P.y / 1024.0 + 0.25) - 0.5) * 1024.0 - 256.0);
-    else if (uPattern < 1.5) {
-      vec2 c = abs(fract(P / 1024.0) - 0.5) * 1024.0 - 256.0;
-      band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y));
-    } else if (uPattern < 2.5) {
-      vec2 d = vec2(P.x + P.y, P.x - P.y) * 0.7071;
-      vec2 c = abs(fract(d / 1100.0) - 0.5) * 1100.0 - 275.0;
-      band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y));
-    } else if (uPattern < 3.5) band = smoothstep(-pw, pw, abs(fract(length(P) / 1000.0) - 0.5) * 1000.0 - 250.0);
-    else band = 0.5 + 0.5 * step(0.5, fract(P.y / 2048.0));
-    vec3 col = mix(uPitchA, uPitchB, band) * mix(0.85, 1.0, uDay);
-    // the turf at every scale: broad patches, clumps, tufts and blades, each octave fading out
-    // before it gets smaller than a pixel (so there's grain at every distance and no shimmer)
-    float n = bbNoise(P * 0.0035) * 0.4 + bbNoise(P * 0.012) * 0.35 + bbNoise(P * 0.045) * 0.25;
-    col *= mix(0.84 + 0.32 * n, 0.94 + 0.12 * n, synth);
-    #ifndef BB_LEAN
-    float o1 = (bbNoise(P * 0.21) - 0.5) * (1.0 - smoothstep(4.0, 10.0, fw));
-    float o2 = (bbNoise(P * vec2(0.9, 0.7) + 17.0) - 0.5) * (1.0 - smoothstep(1.2, 3.0, fw));
-    float o3 = (bbNoise(P * vec2(2.9, 2.2) + 41.0) - 0.5) * (1.0 - smoothstep(0.4, 1.0, fw));
-    float blades = (o1 * 0.5 + o2 * 0.8 + o3) * (1.0 - synth);
-    col *= 1.0 + blades * 0.28;
-    // sunlit tips here and there
-    float tip = smoothstep(0.8, 0.95, bbNoise(P * 1.7 + 5.0)) * (1.0 - smoothstep(1.0, 2.5, fw)) * (1.0 - synth);
-    col = mix(col, col * vec3(1.22, 1.2, 0.86), tip * 0.5);
-    // the blades' relief for the light (not on the goals' floors)
-    float bbH = blades * 0.0035 * (1.0 - step(${ARENA.Y.toFixed(1)}, abs(P.y)) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)}));
-    #define BB_NRM
-    #else
-    // (Chromebook mode: the broad patches only, no blade-scale noise and no relief: cheaper, and
-    // nothing finer than a pixel left to shimmer)
-    float bbH = 0.0;
-    #endif
     // mown grass changes shade with the way you look along it (each stripe's blades lie the other way)
     vec3 camSim = vec3(cameraPosition.x * 100.0, -cameraPosition.z * 100.0, cameraPosition.y * 100.0);
     vec3 vd = normalize(vSim - camSim);
     float lean = uPattern < 0.5 || uPattern > 2.5 ? vd.y : (uPattern < 1.5 ? vd.x * 0.6 + vd.y * 0.6 : (vd.x + vd.y) * 0.7071);
-    // (never cancelling the stripes out: they read from every end, just stronger along the cut)
-    col *= 1.0 + (0.07 + 0.11 * abs(lean)) * (band * 2.0 - 1.0) * (1.0 - synth);
-    // each stripe its own faint shade, and a cooler, bluer cast on the dark ones
-    float sid = floor(P.y / 512.0) + floor(P.x / 1024.0) * step(0.5, uPattern) * step(uPattern, 1.5);
-    col *= 0.96 + 0.08 * bbHash(vec2(sid, 3.7)) * (1.0 - synth);
-    col = mix(col, col * vec3(0.92, 1.0, 1.08), (1.0 - band) * 0.5 * (1.0 - synth));
-    // the turf darkens where it runs up under the walls
-    col *= mix(0.8, 1.0, smoothstep(0.0, 700.0, -(oct + ${R.toFixed(1)})));
-    // synthetic turf: hex panels with lit seams
-    float sHex = bbHexEdge(P / 300.0);
-    float seamS = (1.0 - smoothstep(0.0, 0.025 + fw / 600.0, sHex)) * synth * (1.0 - smoothstep(4.0, 14.0, fw));
-    col *= 1.0 - synth * 0.18 * (1.0 - smoothstep(0.0, 0.2, sHex));
+    float band;
+    vec3 col;
+    float seamS = 0.0;
+    float bbH = 0.0;
+    #ifdef BB_LEAN
+    // Chromebook mode: the turf's colour (pattern, patches, each stripe's shade, darker under the
+    // walls) is the same all match: baked once (see pitch()) and read back, the day's light and the
+    // view's sheen on the stripes put on live
+    if (uTurfOn > 0.5) {
+      vec4 tb = texture2D(uTurfMap, P * vec2(${(0.5 / ARENA.X).toExponential(6)}, ${(0.5 / (ARENA.Y + ARENA.GOAL_D)).toExponential(6)}) + 0.5);
+      band = tb.a;
+      col = tb.rgb * tb.rgb * mix(0.85, 1.0, uDay);
+      col *= 1.0 + (0.07 + 0.11 * abs(lean)) * (band * 2.0 - 1.0) * (1.0 - synth);
+      if (synth > 0.5) {
+        float sHex = bbHexEdge(P / 300.0);
+        seamS = (1.0 - smoothstep(0.0, 0.025 + fw / 600.0, sHex)) * (1.0 - smoothstep(4.0, 14.0, fw));
+      }
+    } else
+    #endif
+    {
+      float pw = 18.0 + fw;
+      if (uPattern < 0.5) band = smoothstep(-pw, pw, abs(fract(P.y / 1024.0 + 0.25) - 0.5) * 1024.0 - 256.0);
+      else if (uPattern < 1.5) {
+        vec2 c = abs(fract(P / 1024.0) - 0.5) * 1024.0 - 256.0;
+        band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y));
+      } else if (uPattern < 2.5) {
+        vec2 d = vec2(P.x + P.y, P.x - P.y) * 0.7071;
+        vec2 c = abs(fract(d / 1100.0) - 0.5) * 1100.0 - 275.0;
+        band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y));
+      } else if (uPattern < 3.5) band = smoothstep(-pw, pw, abs(fract(length(P) / 1000.0) - 0.5) * 1000.0 - 250.0);
+      else band = 0.5 + 0.5 * step(0.5, fract(P.y / 2048.0));
+      col = mix(uPitchA, uPitchB, band) * (uTurfBake > 0.5 ? 1.0 : mix(0.85, 1.0, uDay));
+      // the turf at every scale: broad patches, clumps, tufts and blades, each octave fading out
+      // before it gets smaller than a pixel (so there's grain at every distance and no shimmer)
+      float n = bbNoise(P * 0.0035) * 0.4 + bbNoise(P * 0.012) * 0.35 + bbNoise(P * 0.045) * 0.25;
+      col *= mix(0.84 + 0.32 * n, 0.94 + 0.12 * n, synth);
+      #ifndef BB_LEAN
+      float o1 = (bbNoise(P * 0.21) - 0.5) * (1.0 - smoothstep(4.0, 10.0, fw));
+      float o2 = (bbNoise(P * vec2(0.9, 0.7) + 17.0) - 0.5) * (1.0 - smoothstep(1.2, 3.0, fw));
+      float o3 = (bbNoise(P * vec2(2.9, 2.2) + 41.0) - 0.5) * (1.0 - smoothstep(0.4, 1.0, fw));
+      float blades = (o1 * 0.5 + o2 * 0.8 + o3) * (1.0 - synth);
+      col *= 1.0 + blades * 0.28;
+      // sunlit tips here and there
+      float tip = smoothstep(0.8, 0.95, bbNoise(P * 1.7 + 5.0)) * (1.0 - smoothstep(1.0, 2.5, fw)) * (1.0 - synth);
+      col = mix(col, col * vec3(1.22, 1.2, 0.86), tip * 0.5);
+      // the blades' relief for the light (not on the goals' floors)
+      bbH = blades * 0.0035 * (1.0 - step(${ARENA.Y.toFixed(1)}, abs(P.y)) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)}));
+      #define BB_NRM
+      #endif
+      // (never cancelling the stripes out: they read from every end, just stronger along the cut)
+      if (uTurfBake < 0.5) col *= 1.0 + (0.07 + 0.11 * abs(lean)) * (band * 2.0 - 1.0) * (1.0 - synth);
+      // each stripe its own faint shade, and a cooler, bluer cast on the dark ones
+      float sid = floor(P.y / 512.0) + floor(P.x / 1024.0) * step(0.5, uPattern) * step(uPattern, 1.5);
+      col *= 0.96 + 0.08 * bbHash(vec2(sid, 3.7)) * (1.0 - synth);
+      col = mix(col, col * vec3(0.92, 1.0, 1.08), (1.0 - band) * 0.5 * (1.0 - synth));
+      // the turf darkens where it runs up under the walls
+      col *= mix(0.8, 1.0, smoothstep(0.0, 700.0, -(oct + ${R.toFixed(1)})));
+      // synthetic turf: hex panels with lit seams
+      // (only on a synthetic pitch: every other arena skips the hex maths)
+      if (synth > 0.5) {
+        float sHex = bbHexEdge(P / 300.0);
+        seamS = (1.0 - smoothstep(0.0, 0.025 + fw / 600.0, sHex)) * (1.0 - smoothstep(4.0, 14.0, fw));
+        col *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.2, sHex));
+      }
+      #ifdef BB_LEAN
+      // (the bake: the turf's colour without the light of day or the view's sheen, and the stripe)
+      if (uTurfBake > 0.5) {
+        gl_FragColor = vec4(sqrt(clamp(col, 0.0, 1.0)), band);
+        return;
+      }
+      #endif
+    }
     // frost: white round the edges, patchy, and a dusting all over
     if (uFrost > 0.0) {
       float frost;
@@ -438,7 +464,7 @@ function pitch(): THREE.Mesh {
     float gl = (1.0 - smoothstep(30.0 - aa, 30.0 + aa, abs(abs(P.y) - ${ARENA.Y.toFixed(1)}))) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)});
     vec3 lineC = uLine;
     // (painted on: a touch of wear, the turf's shading still under it)
-    float wear = 0.9 + 0.1 * bbNoise(P * 0.35);
+    float wear = L > 0.0 ? 0.9 + 0.1 * bbNoise(P * 0.35) : 1.0;
     col = mix(col, lineC * wear, L * mix(0.94, 0.6, uLineGlow));
     col = mix(col, team * 1.2, bnd);
     // the wind: gusts rolling across the pitch, turning the blades' paler backs up as they pass
@@ -558,7 +584,7 @@ function pitch(): THREE.Mesh {
     }
     // inside the goals: a dark glossy floor with team light
     float gIn = step(${ARENA.Y.toFixed(1)}, abs(P.y)) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)});
-    float hex = bbHexEdge(P / 140.0);
+    float hex = gIn > 0.0 ? bbHexEdge(P / 140.0) : 1.0;
     col = mix(col, vec3(0.03, 0.035, 0.05) + team * 0.06 * (1.0 - smoothstep(0.0, 0.06, hex)), gIn);
     // under the blades (round the camera, where they grow): the darker thatch down among the roots
     float thatch = (1.0 - smoothstep(825.0, 1500.0, distance(P, camSim.xy))) * (1.0 - synth) * smoothstep(20.0, 140.0, -(oct + ${R.toFixed(1)})) * step(abs(P.y), ${ARENA.Y.toFixed(1)});
@@ -578,7 +604,7 @@ function pitch(): THREE.Mesh {
       + mix(lineC, team, 0.5 + 0.5 * sign(P.y) * smoothstep(0.0, 4000.0, abs(P.y))) * seamS * (0.25 + 0.35 * (1.0 - uDay)) * (1.0 - gIn);
     `,
     uSnow,
-    'uniform float uSnowOn;\nuniform float uSnowBake;\nuniform sampler2D uSnowMap;\nuniform sampler2D uSnowMap2;\n',
+    'uniform float uSnowOn;\nuniform float uSnowBake;\nuniform sampler2D uSnowMap;\nuniform sampler2D uSnowMap2;\nuniform float uTurfOn;\nuniform float uTurfBake;\nuniform sampler2D uTurfMap;\n',
   );
   mat.roughness = 0.85;
   const m = new THREE.Mesh(g, mat);
@@ -602,7 +628,33 @@ function pitch(): THREE.Mesh {
     const bakeScene = new THREE.Scene();
     bakeScene.add(new THREE.Mesh(g, mat));
     const cam = new THREE.OrthographicCamera(-ARENA.X, ARENA.X, ARENA.Y + ARENA.GOAL_D, -(ARENA.Y + ARENA.GOAL_D), -10, 10);
+    // Chromebook mode: the turf's colour baked too (mipmapped, so the stripes don't shimmer far off)
+    const turfRT = lean
+      ? new THREE.WebGLRenderTarget(1024, Math.round((1024 * (ARENA.Y + ARENA.GOAL_D)) / ARENA.X), { depthBuffer: false, stencilBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4 })
+      : null;
+    let turfFor = '';
     m.onBeforeRender = (r) => {
+      if (turfRT) {
+        const tk = `${TH.uPattern.value}:${TH.uPitchA.value.getHexString()}:${TH.uPitchB.value.getHexString()}`;
+        if (tk !== turfFor) {
+          turfFor = tk;
+          const was = r.getRenderTarget();
+          const cc = r.getClearColor(new THREE.Color());
+          const ca = r.getClearAlpha();
+          uSnow.uTurfOn.value = 0;
+          uSnow.uTurfBake.value = 1;
+          uSnow.uTurfMap.value = blank;
+          r.setClearColor(0x000000, 0);
+          r.setRenderTarget(turfRT);
+          r.clear(true, false, false);
+          r.render(bakeScene, cam);
+          r.setRenderTarget(was);
+          r.setClearColor(cc, ca);
+          uSnow.uTurfBake.value = 0;
+          uSnow.uTurfMap.value = turfRT.texture;
+          uSnow.uTurfOn.value = 1;
+        }
+      }
       const key = TH.uFrost.value > 0.5 ? `${TH.uFrost.value}:${TH.uPattern.value}` : '';
       if (key === bakedFor) return;
       bakedFor = key;
@@ -636,6 +688,9 @@ const uSnow = {
   uSnowBake: { value: 0 },
   uSnowMap: { value: null as THREE.Texture | null },
   uSnowMap2: { value: null as THREE.Texture | null },
+  uTurfOn: { value: 0 },
+  uTurfBake: { value: 0 },
+  uTurfMap: { value: null as THREE.Texture | null },
 };
 
 /** real grass: blades of turf grown around the camera (instanced, placed by the shader from a grid

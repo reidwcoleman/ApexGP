@@ -1944,7 +1944,8 @@ export class Game {
       fx.spark({ x: pos.x + o.x, y: pos.y + o.y, z: pos.z + o.z, vx: vel.x * 0.2 + back.x * sp, vy: vel.y * 0.2 + back.y * sp, vz: vel.z * 0.2 + back.z * sp, r: 2.4, g: 2.1, b: 1.6, life: (0.18) * lk, size: 18, grow: -30, drag: 2 });
     }
     // and the smoke it leaves (thick and dark behind flames, none behind a clean jet)
-    const smk = style === 4 ? 0.9 : style === 1 || style === 5 ? 0 : 0.55;
+    // (Chromebook mode: much less of it: big soft puffs, the costliest pixels in a boost)
+    const smk = (style === 4 ? 0.9 : style === 1 || style === 5 ? 0 : 0.55) * (this.stage.lean ? 0.4 : 1);
     if (Math.random() < smk) {
       const g = style === 4 ? 0.16 : 0.32;
       fx.smoke({ x: pos.x + back.x * 80, y: pos.y + back.y * 80, z: pos.z + 15 + back.z * 80, vx: vel.x * 0.1, vy: vel.y * 0.1, vz: style === 4 ? 90 : 30, r: g, g: g * 1.03, b: g * 1.15, life: (style === 4 ? 1.4 : 0.9) * lk, size: style === 4 ? 60 : 42, grow: style === 4 ? 200 : 140, drag: 2 });
