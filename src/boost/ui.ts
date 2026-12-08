@@ -371,7 +371,7 @@ export class UI {
     <div class="slider"><span>Volume</span><input type="range" id="p-vol" min="0" max="1" step="0.05" value="${p.volume}" /><b id="p-vol-v">${Math.round(p.volume * 100)}</b></div>
     <div class="slider"><span>Music</span><input type="range" id="p-music" min="0" max="1" step="0.05" value="${p.music}" /><b id="p-music-v">${Math.round(p.music * 100)}</b></div>
     <div class="seg" id="p-assist"><button data-v="0" class="${p.assist === 0 ? 'on' : ''}">No assist</button><button data-v="0.6" class="${p.assist === 0.6 ? 'on' : ''}">Aerial assist</button></div>
-    <div class="seg" id="p-land"><button data-v="1" class="${p.landing !== false ? 'on' : ''}">Landing marker</button><button data-v="0" class="${p.landing === false ? 'on' : ''}">No marker</button></div>
+    <div class="seg" id="p-land"><button data-v="1" class="${p.landing !== false ? 'on' : ''}">Ball marker</button><button data-v="0" class="${p.landing === false ? 'on' : ''}">No marker</button></div>
     <div class="seg" id="p-shake"><button data-v="1" class="${p.shake ? 'on' : ''}">Camera shake</button><button data-v="0" class="${p.shake ? '' : 'on'}">No shake</button></div>
     <button class="mbtn small" id="p-binds" style="margin-top:8px"><span>Controls</span></button>
     <button class="mbtn primary small" id="p-resume"><span>Resume</span></button>

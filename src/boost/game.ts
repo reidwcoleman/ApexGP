@@ -15,7 +15,7 @@ import { FX } from './render/fx.ts';
 import { Ribbon, RibbonBatch, type RibbonStyle } from './render/trail.ts';
 import { S, Stage } from './render/stage.ts';
 import { ARENA, PADS, type Team } from './sim/arena.ts';
-import { Ball, BALL } from './sim/ball.ts';
+import { BALL } from './sim/ball.ts';
 import { aerialAssist } from './sim/assist.ts';
 import { Bot } from './sim/bot.ts';
 import { noInput, type Input } from './sim/car.ts';
@@ -188,7 +188,7 @@ export class Game {
     }
     this.stage.scene.add(this.arena.root, this.field);
     this.stage.scene.add(this.ballPin);
-    this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.ball.landBeam, this.fx.group, this.gfx.group, this.podium.group, this.ribbonBatch.mesh);
+    this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.marker, this.fx.group, this.gfx.group, this.podium.group, this.ribbonBatch.mesh);
     if (this.stage.lean) this.field.add(carShadows());
     this.podium.group.visible = false;
     this.controls = new Controls(canvas);
@@ -270,7 +270,7 @@ export class Game {
   }
   /** the stadium captured into the reflections of the cars and the ball */
   private capture(): void {
-    const hide: THREE.Object3D[] = [...this.views.map((v) => v.group), this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.ball.landBeam, this.fx.group, this.gfx.group, this.ribbonBatch.mesh];
+    const hide: THREE.Object3D[] = [...this.views.map((v) => v.group), this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.marker, this.fx.group, this.gfx.group, this.ribbonBatch.mesh];
     if (this.showcase) hide.push(this.showcase.group);
     this.reflect = this.stage.captureEnv(hide);
     for (const v of this.views) v.setEnv(this.reflect);
@@ -396,38 +396,10 @@ export class Game {
 
   /** where the ball will land: a copy of it run ahead (off the walls and the ceiling too) to its first
    * touch of the floor. Shown while it's up in the air, in a match (the player's setting) */
-  private landT = 0;
-  private landAt = { x: 0, y: 0, t: 0, ok: false };
-  private readonly landBall = new Ball();
+  /** the ring under the ball while it's up (it follows the ball; the profile can turn it off) */
   private landMarker(dt: number): void {
-    const w = this.world;
-    const b = w.ball;
-    const on = this.ui.profile.landing !== false && this.mode !== 'attract' && this.ball.mesh.visible && w.phase === 'play' && b.pos.z > 200;
-    if (!on) {
-      this.landAt.ok = false;
-      this.ball.land(0, 0, 0, false, dt);
-      return;
-    }
-    // (worked out again a few times a second; between times the countdown just runs on)
-    this.landT -= dt;
-    this.landAt.t -= dt;
-    if (this.landT <= 0) {
-      this.landT = 1 / 20;
-      const c = this.landBall;
-      c.pos.copy(b.pos);
-      c.vel.copy(b.vel);
-      c.w.copy(b.w);
-      this.landAt.ok = false;
-      for (let k = 0; k < 600; k++) {
-        c.step(TICK);
-        // (a bounce low down: the floor, or the foot of a ramp)
-        if (c.bounce > 30 && c.pos.z < BALL.R + 60) {
-          this.landAt = { x: c.pos.x, y: c.pos.y, t: (k + 1) * TICK, ok: true };
-          break;
-        }
-      }
-    }
-    this.ball.land(this.landAt.x, this.landAt.y, this.landAt.t, this.landAt.ok && this.landAt.t > 0.05, dt);
+    const on = this.ui.profile.landing !== false && this.mode !== 'attract' && this.ball.mesh.visible && this.world.phase === 'play';
+    this.ball.mark(on, dt);
   }
 
   /** what the tyres and the ball leave on the turf: every wheel down on the pitch lays the blades flat
@@ -1506,7 +1478,7 @@ export class Game {
       this.ball.mesh.visible = live;
       this.ball.glow.visible = live;
       this.ball.shadow.visible = live;
-      this.ball.land(0, 0, 0, false, dt);
+      this.ball.mark(false, dt);
       this.ballPin.visible = false;
       for (let i = 0; i < this.views.length; i++) {
         const cf = f.cars[i];
