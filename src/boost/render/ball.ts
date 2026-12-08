@@ -148,7 +148,8 @@ export class BallView {
         .replace('#include <clearcoat_normal_fragment_maps>', '#include <clearcoat_normal_fragment_maps>\n#ifdef USE_CLEARCOAT\nclearcoatNormal = normal;\n#endif')
         .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= bbAO;\nreflectedLight.indirectSpecular *= mix(1.0, bbAO, 0.7);');
     };
-    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL.R, 96, 64), mat);
+    // (Chromebook mode: a coarser sphere, still round at any size it's seen; the panels are per pixel)
+    this.mesh = new THREE.Mesh(chromebook() ? new THREE.SphereGeometry(BALL.R, 48, 32) : new THREE.SphereGeometry(BALL.R, 96, 64), mat);
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = false;
     const sm = new THREE.ShaderMaterial({
@@ -273,7 +274,7 @@ export class BallView {
       vertexShader: `varying vec3 vN; varying vec3 vV; void main(){ vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
       fragmentShader: `uniform float uK; uniform vec3 uCol; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(max(1.0 - abs(dot(normalize(vN), normalize(vV))), 0.0), 2.5); gl_FragColor = vec4(uCol * f * uK * 1.5, f*uK); }`,
     });
-    this.glow = new THREE.Mesh(new THREE.SphereGeometry(BALL.R * 1.07, 32, 24), halo);
+    this.glow = new THREE.Mesh(new THREE.SphereGeometry(BALL.R * 1.07, chromebook() ? 20 : 32, chromebook() ? 14 : 24), halo);
     this.glow.renderOrder = 7;
   }
 

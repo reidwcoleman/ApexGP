@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { chromebook } from '../../core/chromebook';
 import { mergeGeometries, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { BODIES } from '../loadout.ts';
@@ -521,6 +522,17 @@ const cache = new Map<number, { g: CarGeos; rig: Rig }>();
 // lights) in this same frame and writes public/boost/cars.glb: meshes named b<body>_<group>. When
 // they're loaded they replace the lofted body groups; wheels, nozzles and the rig stay as built here.
 const BLENDER = new Map<string, THREE.BufferGeometry>();
+/** Chromebook mode: meshoptimizer's simplifier once it's loaded (with the car bodies) */
+let SIMPLIFIER: typeof import('meshoptimizer').MeshoptSimplifier | null = null;
+/** an indexed geometry cut to about `ratio` of its triangles (unchanged if the simplifier isn't loaded) */
+export function simplified(g: THREE.BufferGeometry, ratio: number, error = 0.01): THREE.BufferGeometry {
+  const pos = g.attributes.position?.array;
+  if (!SIMPLIFIER || !g.index || !(pos instanceof Float32Array) || (g.attributes.position as THREE.BufferAttribute).itemSize !== 3) return g;
+  const idx = new Uint32Array(g.index.array);
+  const [out] = SIMPLIFIER.simplify(idx, pos, 3, Math.floor((idx.length * ratio) / 3) * 3, error, ['LockBorder']);
+  if (out.length >= 3 && out.length < idx.length) g.setIndex(new THREE.BufferAttribute(out, 1));
+  return g;
+}
 /** the mounts exported as empties: b<k>_jet0 (+y), b<k>_jet1, b<k>_ant */
 const MOUNTS = new Map<string, THREE.Vector3>();
 const BODY_GROUPS = ['paint', 'glass', 'carbon', 'accent', 'grille', 'head', 'tail'] as const;
@@ -538,6 +550,26 @@ export async function loadCarBodies(url: string): Promise<void> {
       const geo = m.geometry.clone().applyMatrix4(m.matrixWorld);
       BLENDER.set(m.name, geo);
     });
+    // Chromebook mode: every body mesh simplified to about 40% of its triangles (meshoptimizer: edges
+    // collapsed where the shape barely changes, the creases' seams locked so nothing opens up). The
+    // chase camera can't tell; a small GPU transforms a fraction of the vertices
+    if (chromebook()) {
+      try {
+        const { MeshoptSimplifier } = await import('meshoptimizer');
+        await MeshoptSimplifier.ready;
+        SIMPLIFIER = MeshoptSimplifier;
+        for (const g of BLENDER.values()) {
+          const pos = g.attributes.position?.array;
+          if (!g.index || g.index.count < 1500 || !(pos instanceof Float32Array) || (g.attributes.position as THREE.BufferAttribute).itemSize !== 3) continue;
+          const idx = new Uint32Array(g.index.array);
+          const target = Math.floor((idx.length * 0.4) / 3) * 3;
+          const [out] = MeshoptSimplifier.simplify(idx, pos, 3, target, 0.01, ['LockBorder']);
+          if (out.length >= 3 && out.length < idx.length) g.setIndex(new THREE.BufferAttribute(out, 1));
+        }
+      } catch (e) {
+        console.warn('[boost] car simplifier unavailable', e);
+      }
+    }
     cache.clear();
   } catch (e) {
     console.warn('[boost] car bodies not loaded, using the lofted ones', e);
@@ -801,13 +833,15 @@ export function carModel(body: number): { g: CarGeos; rig: Rig } {
 
   // ---- wheels (axle along y, unit radius and width, the outer face +y)
   // a fat slick: rounded shoulders, a bulging sidewall
+  // (Chromebook mode: a coarser tyre, round enough at the chase camera's distance)
+  const TK = chromebook() ? 7 : 14;
   const tp: THREE.Vector2[] = [new THREE.Vector2(0.6, -0.47)];
-  for (let k = 0; k <= 14; k++) {
-    const a = (k / 14) * Math.PI;
+  for (let k = 0; k <= TK; k++) {
+    const a = (k / TK) * Math.PI;
     tp.push(new THREE.Vector2(0.78 + 0.22 * Math.sin(a) ** 0.45, -0.5 + 0.5 * (1 - Math.cos(a))));
   }
   tp.push(new THREE.Vector2(0.6, 0.47));
-  const tyre = new THREE.LatheGeometry(tp, 56);
+  const tyre = new THREE.LatheGeometry(tp, chromebook() ? 28 : 56);
   // the rim: a deep dish, a stepped lip, six bevelled twin spokes, a centre cap
   const dish = new THREE.LatheGeometry(
     [new THREE.Vector2(0.001, 0.22), new THREE.Vector2(0.17, 0.22), new THREE.Vector2(0.2, 0.3), new THREE.Vector2(0.24, 0.32), new THREE.Vector2(0.55, 0.12), new THREE.Vector2(0.6, 0.38), new THREE.Vector2(0.63, 0.4), new THREE.Vector2(0.62, -0.3)],

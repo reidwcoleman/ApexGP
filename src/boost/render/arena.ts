@@ -1275,14 +1275,14 @@ function pads(): { group: THREE.Group; sparks: THREE.Points; sparkLive: THREE.Bu
       [R, 2],
       [R + 4, 0],
     ].map(([x, y]) => new THREE.Vector2(x, y));
-    const g = new THREE.LatheGeometry(pts, 48);
+    const g = new THREE.LatheGeometry(pts, chromebook() ? 24 : 48);
     g.rotateX(Math.PI / 2);
     return g;
   };
   const baseBig = plinth(176, 12, 118);
   const baseSmall = plinth(108, 7, 66);
   const baseM = new THREE.MeshStandardMaterial({ color: 0x2a2e37, roughness: 0.28, metalness: 0.85 });
-  const discG = new THREE.CircleGeometry(1, 56);
+  const discG = new THREE.CircleGeometry(1, chromebook() ? 28 : 56);
   // rim lights: a ring of short lit segments round the plinth's shoulder
   const rimSeg = (R: number, n: number, z: number) => {
     const parts: THREE.BufferGeometry[] = [];
@@ -1313,10 +1313,11 @@ function pads(): { group: THREE.Group; sparks: THREE.Points; sparkLive: THREE.Bu
         float k = pow(f, 2.0) * 1.8 + smoothstep(0.7, 1.0, crackle) * 0.5;
         gl_FragColor = vec4(uC * k * 0.75, 1.0); }`,
   });
-  const coreG = new THREE.IcosahedronGeometry(52, 4);
-  const shellG = new THREE.IcosahedronGeometry(64, 4);
+  // (Chromebook mode: the big pads' orbs and pucks at lower detail)
+  const coreG = new THREE.IcosahedronGeometry(52, chromebook() ? 2 : 4);
+  const shellG = new THREE.IcosahedronGeometry(64, chromebook() ? 2 : 4);
   // the small pads' puck: a short glowing cylinder hovering over the disc
-  const puckG = new THREE.CylinderGeometry(30, 34, 9, 32).rotateX(Math.PI / 2);
+  const puckG = new THREE.CylinderGeometry(30, 34, 9, chromebook() ? 16 : 32).rotateX(Math.PI / 2);
   const puckM = new THREE.MeshStandardMaterial({ color: 0xffb040, emissive: PAD_HOT, emissiveIntensity: 2.6, roughness: 0.25, metalness: 0.2 });
   const bigs = PADS.filter((p) => p.big), smalls = PADS.filter((p) => !p.big);
   const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3();
@@ -1435,7 +1436,8 @@ const ROW_H = 85;
 
 function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): THREE.Group {
   const grp = new THREE.Group();
-  const { p: per } = perimeter(0, 300, 12);
+  // (Chromebook mode: half as many segments round the bowl)
+  const { p: per } = perimeter(0, chromebook() ? 600 : 300, chromebook() ? 8 : 12);
   const tiers: [number, number, number, number][] = [
     // (offset from the wall, z bottom, offset top, z top)
     [700, 120, 3600, 2000],

@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { chromebook } from '../../core/chromebook';
 import type { Car } from '../sim/car.ts';
 import { unpackLoadout } from '../loadout.ts';
-import { carModel } from './carmodel.ts';
+import { carModel, simplified } from './carmodel.ts';
 const LEAN_CAR = chromebook();
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
  * A battle car built from code, in the simulation's car frame (cm; x forward, y left, z up, the
@@ -413,7 +413,9 @@ export class CarView {
       this.contact.scale.set(150, 104, 1);
       this.contact.position.set(8, 0, R.ground + 0.6);
       this.contact.renderOrder = 2;
-      this.group.add(this.contact);
+      // (Chromebook mode: drawn with every other car's in one instanced call: see carShadows)
+      if (LEAN_CAR) this.contact.updateMatrix();
+      else this.group.add(this.contact);
     }
     {
       const m = new THREE.ShaderMaterial({
@@ -518,7 +520,19 @@ export class CarView {
       // accents and nozzles into one lit one, the two nozzle glows into one (it still lights up)
       const kids = this.group.children.filter((o): o is THREE.Mesh => (o as THREE.Mesh).isMesh);
       const of = (m: THREE.Material) => kids.filter((k) => k.material === m);
-      bake(this.group, [headM, tailM], new THREE.MeshBasicMaterial({ vertexColors: true }), true);
+      // (the lamps and the two nozzle glows in one unlit mesh: the glows' corners carry a weight that
+      // takes the boost's light, so they still burn when boosting)
+      const glows = of(this.nozzleGlow);
+      const lampM = new THREE.MeshBasicMaterial({ vertexColors: true });
+      const uGlow = { value: this.nozzleGlow.color };
+      lampM.onBeforeCompile = (sh) => {
+        sh.uniforms.uGlow = uGlow;
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float glw;\nvarying float vGlw;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlw = glw;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uGlow;\nvarying float vGlw;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uGlow, vGlw);');
+      };
+      lampM.customProgramCacheKey = () => 'bblamps';
+      const glowSet = new Set(glows);
+      bake(this.group, [headM, tailM, ...glows], lampM, true, new Map(glows.map((g) => [g, new THREE.Color(0, 0, 0)])), glowSet);
       // (the glass, the carbon trim and the grille join them, in flat colours: 3 draws fewer)
       const flat = new Map<THREE.Mesh, THREE.Color>([
         [glassMesh, new THREE.Color(0x0b0e16)],
@@ -526,7 +540,6 @@ export class CarView {
         [grilleMesh, new THREE.Color(0x202228)],
       ]);
       bake(this.group, [glassMesh, carbonMesh, grilleMesh, ...of(accentM), ...of(nozzleM)], new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.6, side: THREE.DoubleSide }), true, flat);
-      bake(this.group, of(this.nozzleGlow), this.nozzleGlow, false);
     }
     if (!lean) {
       const d = new THREE.Vector3(-Math.sin(0.3), 0, Math.cos(0.3));
@@ -580,11 +593,20 @@ export class CarView {
       this.wheels.push({ pivot, spin, r: wr, front: wx > 0, z0 });
     }
     if (leanWheelGeos.length) {
-      const m = new THREE.Mesh(mergeGeometries(leanWheelGeos)!, leanWheelsM(this.wheelMats));
+      // (welded, then cut to half its triangles: four detailed rims are most of a car's vertices)
+      const m = new THREE.Mesh(simplified(weld(mergeGeometries(leanWheelGeos)!), 0.4, 0.03), leanWheelsM(this.wheelMats));
       m.frustumCulled = false;
       this.group.add(m);
       this.syncWheels();
     }
+    // Chromebook mode: every mesh's corners shared (the models are triangle soups: a corner that
+    // several triangles meet at with the same normal was drawn once per triangle), so the GPU
+    // transforms a fraction of the vertices for the same picture
+    if (lean)
+      this.group.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && m.geometry && !m.geometry.index) m.geometry = weld(m.geometry);
+      });
     if (name) this.setName(name);
   }
 
@@ -678,6 +700,10 @@ export class CarView {
     // (gone at once when the wheels lift, or it rides up with the car as a grey smear)
     sm.uniforms.uA.value += ((down >= 2 ? 0.72 : 0) - sm.uniforms.uA.value) * Math.min(1, dt * (down >= 2 ? 14 : 60));
     this.contact.visible = sm.uniforms.uA.value > 0.01;
+    if (LEAN_CAR && this.contact.visible) {
+      this.group.updateMatrix();
+      shadowPush(tmpM.multiplyMatrices(this.group.matrix, this.contact.matrix), sm.uniforms.uA.value);
+    }
     const um = this.under.material as THREE.ShaderMaterial;
     um.uniforms.uA.value += ((down >= 2 ? 0.85 * carNight.value : 0) - um.uniforms.uA.value) * Math.min(1, dt * (down >= 2 ? 8 : 40));
     um.uniforms.uT.value = t;
@@ -706,6 +732,10 @@ export class CarView {
     um.uniforms.uT.value = t;
     this.lamps();
     this.jet(boost, t, dt);
+    if (LEAN_CAR) {
+      this.group.updateMatrix();
+      shadowPush(tmpM.multiplyMatrices(this.group.matrix, this.contact.matrix), 0.72);
+    }
   }
 
   /** headlight beams and glare: faint by day, bright at night */
@@ -749,6 +779,7 @@ function leanWheel(tyre: THREE.BufferGeometry, rim: THREE.BufferGeometry, wr: nu
     const g = src.index ? src.toNonIndexed() : src.clone();
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
     g.applyMatrix4(new THREE.Matrix4().makeScale(wr, sy, wr));
+    // (mirrored: the winding flips; the material is double-sided)
     const n = g.attributes.position.count;
     const col = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
@@ -774,7 +805,7 @@ function leanWheelsM(mats: THREE.Matrix4[]): THREE.MeshStandardMaterial {
 }
 
 /** bake meshes (their transforms, and their materials' colours per vertex if asked) into one */
-function bake(group: THREE.Group, meshes: THREE.Mesh[], mat: THREE.Material, colours: boolean, flat?: Map<THREE.Mesh, THREE.Color>): void {
+function bake(group: THREE.Group, meshes: THREE.Mesh[], mat: THREE.Material, colours: boolean, flat?: Map<THREE.Mesh, THREE.Color>, glow?: Set<THREE.Mesh>): void {
   if (meshes.length < 2) return;
   const geos = meshes.map((m) => {
     m.updateMatrix();
@@ -788,6 +819,7 @@ function bake(group: THREE.Group, meshes: THREE.Mesh[], mat: THREE.Material, col
       for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     }
+    if (glow) g.setAttribute('glw', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(glow.has(m) ? 1 : 0), 1));
     return g;
   });
   const merged = mergeGeometries(geos);
@@ -796,4 +828,59 @@ function bake(group: THREE.Group, meshes: THREE.Mesh[], mat: THREE.Material, col
   const mesh = new THREE.Mesh(merged, mat);
   mesh.receiveShadow = true;
   group.add(mesh);
+}
+
+/** a triangle soup with its matching corners merged (cached per geometry: the bodies share theirs) */
+const welded = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+function weld(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  let w = welded.get(g);
+  if (!w) {
+    w = mergeVertices(g, 1e-3);
+    welded.set(g, w);
+  }
+  return w;
+}
+
+// ------------------------------------------------------------------ Chromebook mode's car shadows
+const SH_N = 16;
+const tmpM = new THREE.Matrix4();
+let shBatch: THREE.InstancedMesh | null = null;
+let shAlpha: THREE.InstancedBufferAttribute | null = null;
+let shCount = 0;
+/** every car's soft contact shadow as one instanced draw (Chromebook mode); add it to the cars' parent */
+export function carShadows(): THREE.InstancedMesh {
+  if (shBatch) return shBatch;
+  const g = new THREE.PlaneGeometry(1, 1);
+  shAlpha = new THREE.InstancedBufferAttribute(new Float32Array(SH_N), 1).setUsage(THREE.DynamicDrawUsage);
+  g.setAttribute('ia', shAlpha);
+  const m = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `attribute float ia; varying vec2 vU; varying float vA; void main(){ vU = uv * 2.0 - 1.0; vA = ia; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `varying vec2 vU; varying float vA; void main(){ float d = length(vU); float k = pow(1.0 - smoothstep(0.25, 1.0, d), 1.6); gl_FragColor = vec4(0.0, 0.0, 0.0, k * vA); }`,
+  });
+  m.polygonOffset = true;
+  m.polygonOffsetFactor = -3;
+  shBatch = new THREE.InstancedMesh(g, m, SH_N);
+  shBatch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  shBatch.frustumCulled = false;
+  shBatch.renderOrder = 2;
+  shBatch.count = 0;
+  return shBatch;
+}
+function shadowPush(m: THREE.Matrix4, a: number): void {
+  if (!shBatch || !shAlpha || shCount >= SH_N) return;
+  shBatch.setMatrixAt(shCount, m);
+  shAlpha.setX(shCount, a);
+  shCount++;
+}
+/** call once a frame before the cars update, and once after */
+export function shadowsBegin(): void {
+  shCount = 0;
+}
+export function shadowsEnd(): void {
+  if (!shBatch || !shAlpha) return;
+  shBatch.count = shCount;
+  shBatch.instanceMatrix.needsUpdate = true;
+  shAlpha.needsUpdate = true;
 }

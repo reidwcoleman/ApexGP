@@ -9,7 +9,7 @@ import { buildPodium, PODIUM_H } from './render/podium.ts';
 import { asMap, asTime, lookFor, MAPS, TIMES, type MapId, type TimeId } from './render/looks.ts';
 import { BallView } from './render/ball.ts';
 import { CAM, ChaseCam, placeCam } from './render/camera.ts';
-import { CarView, carNight, TEAM_COLORS } from './render/car.ts';
+import { CarView, carNight, carShadows, shadowsBegin, shadowsEnd, TEAM_COLORS } from './render/car.ts';
 import { packLoadout, unpackLoadout } from './loadout.ts';
 import { FX } from './render/fx.ts';
 import { Ribbon, RibbonBatch, type RibbonStyle } from './render/trail.ts';
@@ -185,6 +185,7 @@ export class Game {
     this.stage.scene.add(this.arena.root, this.field);
     this.stage.scene.add(this.ballPin);
     this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.landing, this.ball.landBeam, this.ball.landPin, this.fx.group, this.gfx.group, this.podium.group, this.ribbonBatch.mesh);
+    if (this.stage.lean) this.field.add(carShadows());
     this.podium.group.visible = false;
     this.controls = new Controls(canvas);
     this.ui = new UI(uiRoot);
@@ -1477,6 +1478,8 @@ export class Game {
   }
 
   private render(dt: number): void {
+    // (Chromebook mode: the cars' shadows are gathered into one draw as they update)
+    shadowsBegin();
     this.time += dt;
     const w = this.world;
     const alpha = this.paused && this.mode !== 'host' && this.mode !== 'guest' ? 1 : this.acc / TICK;
@@ -1684,6 +1687,7 @@ export class Game {
       // the music: full in the menus, pulled back under play
       this.audio.music?.setMood(this.mode === 'attract' ? 1 : this.paused ? 0.8 : 0.45);
     }
+    shadowsEnd();
     this.stage.render(dt);
     this.padsPrev.set(w.pads);
   }
