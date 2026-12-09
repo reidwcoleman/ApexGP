@@ -184,7 +184,10 @@ export class ChaseCam {
     const br = Math.atan2(92, Math.hypot(bx, by));
     const elev = Math.atan2(by, bx);
     const a0 = (CAM.ANGLE * Math.PI) / 180;
-    let v = Math.max(a0, elev + br - vHalf + 0.12);
+    // (a ball up in the air is framed in the upper middle of the screen, about two fifths of the way
+    // up from the centre, as the real ball cam holds it, not just kept from leaving the top edge; a
+    // low ball keeps the level view)
+    let v = Math.max(a0, elev + br - vHalf + 0.12, elev - vHalf * 0.4);
     v = Math.min(v, elev - br + vHalf - 0.05);
     // ...and how far the view can go before the car falls out of the bottom (or the top): past
     // that the rig swings round the car instead
@@ -192,7 +195,8 @@ export class ChaseCam {
     // (a ball below: the rig swings up over the car to look down at it, the car keeping its spot on
     // screen, rather than the view tipping down and the car sliding off the top)
     const vMin = a0 - 0.05;
-    const pb = v > vMax ? Math.min(1, v - vMax) : v < vMin ? Math.max(-1.25, v - vMin) : 0;
+    // (past what the view can take, the rig swings down behind the car to look up at it: up to ~75°)
+    const pb = v > vMax ? Math.min(1.3, v - vMax) : v < vMin ? Math.max(-1.25, v - vMin) : 0;
     const vb = v - pb - a0;
     if (this.behind) {
       const hr = new V3();
@@ -375,6 +379,9 @@ export class ChaseCam {
     // is; the view turns by just the excess (the car winning), eased so it swings rather than jolts
     let wantP = 0;
     let wantY = 0;
+    // (where the ball sits in the view, for the check after the car's had its say)
+    let ballE = NaN;
+    let ballR = 0;
     const toBall = tD.subVectors(t.ball, this.pos);
     const bl = toBall.len();
     const bAhead = toBall.dot(dir);
@@ -384,15 +391,30 @@ export class ChaseCam {
       const over = e + br - (vHalf - 0.12);
       const under = e - br + (vHalf - 0.06);
       wantP = (over > 0 ? over : under < 0 ? under : 0) * this.ballK;
+      if (this.ballK > 0.5) {
+        ballE = e;
+        ballR = br;
+      }
     }
     const toCar = tC.subVectors(t.pos, this.pos);
     const cl = toCar.len();
     const cAhead = toCar.dot(dir);
     if (cl > 1) {
       const m = Math.atan2(CAR_H, cl) + 0.04;
-      const ce = Math.atan2(toCar.dot(rup), Math.max(1, cAhead)) - wantP;
-      if (ce < -(vHalf - m)) wantP += ce + (vHalf - m);
-      else if (ce > vHalf - m) wantP += ce - (vHalf - m);
+      const ceRaw = Math.atan2(toCar.dot(rup), Math.max(1, cAhead));
+      const ce = ceRaw - wantP;
+      let wp = wantP;
+      if (ce < -(vHalf - m)) wp += ce + (vHalf - m);
+      else if (ce > vHalf - m) wp += ce - (vHalf - m);
+      // the whole car in frame would push a high ball out of the top: the car sinks toward the bottom
+      // edge instead (no further than leaves its roof showing, as the real ball cam lets
+      // it), just far enough that the ball stays inside the top of the frame
+      if (!Number.isNaN(ballE)) {
+        // (clear of the score at the top of the screen)
+        const ballMin = ballE + ballR - (vHalf - 0.2);
+        if (wp < ballMin) wp = Math.min(ballMin, ceRaw + vHalf - Math.atan2(-CAR_H * 0.7, cl));
+      }
+      wantP = wp;
       const ca = Math.atan2(toCar.dot(right), cAhead);
       const mh = hHalf - Math.atan2(CAR_H * 1.6, cl) - 0.04;
       if (Math.abs(ca) > mh) wantY = ca - Math.sign(ca) * mh;

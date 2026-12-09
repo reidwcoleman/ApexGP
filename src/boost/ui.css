@@ -501,9 +501,6 @@
 .lobby .lme-car b { font-family: var(--display); font-size: 18px; font-weight: 800; text-transform: uppercase; }
 .lobby .lme-car em { margin-left: auto; font-style: normal; font-size: 12px; font-weight: 700; color: var(--volt); letter-spacing: 0.04em; }
 @media (max-width: 760px) { .lobby .lme { flex-direction: column; } .lobby .lme-name { flex: none; } .lobby .lme-car em { display: none; } }
-/* dev mode's tag on the boost gauge */
-.boost .devb { position: absolute; top: -6px; right: -4px; padding: 2px 7px; border-radius: 999px; background: #ff3b6b; color: #fff; font: 800 10px var(--display); letter-spacing: 0.12em; box-shadow: 0 2px 10px rgba(255, 59, 107, 0.5); }
-.boost .devb[hidden] { display: none; }
 /* the first-time controls setup (Chromebook mode) */
 .setup { width: min(940px, 94vw); max-height: 92vh; overflow: auto; padding: 26px 28px; border-radius: 24px; background: rgba(10, 13, 22, 0.9); box-shadow: inset 0 0 0 1px var(--line), 0 30px 80px rgba(0, 0, 0, 0.55); animation: pop2 0.35s var(--ease); gap: 16px; }
 .setup .su-head small { color: var(--volt); font: 700 11px var(--display); letter-spacing: 0.16em; text-transform: uppercase; }

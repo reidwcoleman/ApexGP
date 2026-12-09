@@ -240,14 +240,15 @@ export class Game {
     // dev mode: type the passcode anywhere (not in a text box) to turn it on, again to turn it off
     let typed = '';
     window.addEventListener('keydown', (e) => {
-      if (e.repeat || (e.target as HTMLElement)?.tagName === 'INPUT') return;
+      if (e.repeat || document.pointerLockElement || (e.target as HTMLElement)?.tagName === 'INPUT') return;
       typed = (typed + (/^[0-9]$/.test(e.key) ? e.key : '_')).slice(-DEV_CODE.length);
       if (typed !== DEV_CODE) return;
       typed = '';
       this.setDev(!this.dev);
     });
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'KeyH' && this.keysMatch && !this.paused && !e.repeat) this.endKeys();
+      // (not with the mouse locked into the game: then only the controls and Esc do anything)
+      if (e.code === 'KeyH' && this.keysMatch && !this.paused && !e.repeat && !document.pointerLockElement) this.endKeys();
     });
     document.addEventListener('visibilitychange', () => this.onVisibility());
     window.addEventListener('resize', () => this.fx.setViewport(this.stage.renderer.domElement.height, this.stage.camera.fov));
@@ -421,7 +422,7 @@ export class Game {
 
   /** where the ball will land: a copy of it run ahead (off the walls and the ceiling too) to its first
    * touch of the floor. Shown while it's up in the air, in a match (the player's setting) */
-  /** dev mode on or off (the passcode), said so, kept on this computer */
+  /** dev mode on or off (the passcode), kept on this computer; nothing on screen says so */
   private setDev(on: boolean): void {
     this.dev = on;
     try {
@@ -429,7 +430,6 @@ export class Game {
     } catch {
       /* private window: on for this visit only */
     }
-    this.ui.toast(on ? 'Dev mode on · 200 boost · super aerials (offline, free play and your own lobby)' : 'Dev mode off', 3200);
     this.syncDev();
   }
 
@@ -442,7 +442,6 @@ export class Game {
       w.devCars.clear();
       w.devCars.add(this.me);
     } else if (!on && w.devCars.size) w.devCars.clear();
-    this.ui.devBadge(on);
   }
 
   /** the ring under the ball while it's up (it follows the ball; the profile can turn it off) */

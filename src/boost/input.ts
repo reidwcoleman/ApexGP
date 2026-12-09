@@ -313,6 +313,21 @@ export class Controls {
   onPadChange: () => void = () => {};
 
   constructor(target: HTMLElement) {
+    // with the mouse locked into the game, the only keys that do anything are the ones bound to a
+    // control (the player's own layout, whatever it is) and Esc: every other key is stopped here,
+    // before any other listener sees it, and the browser's own default for it is cancelled too
+    const gate = (e: KeyboardEvent) => {
+      if (!document.pointerLockElement || this.onCapture) return;
+      // (a control key held with Ctrl, Alt or Cmd still drives the car, but the browser's shortcut
+      // for the combination, Ctrl+R and the like, doesn't fire)
+      if (e.ctrlKey || e.metaKey || e.altKey) e.preventDefault();
+      if (e.code === 'Escape' || this.boundAny(e.code)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', gate, true);
+    window.addEventListener('keyup', gate, true);
+    window.addEventListener('keypress', gate, true);
     window.addEventListener('keydown', (e) => {
       if (this.onCapture) {
         e.preventDefault();
@@ -413,6 +428,13 @@ export class Controls {
   private up(code: string): void {
     if (!this.keys.delete(code)) return;
     if (this.bound('board', code)) this.onAction('boardUp');
+  }
+
+  /** the key is bound to some control in the current layout */
+  private boundAny(code: string): boolean {
+    if (!code) return false;
+    for (const a of Object.keys(this.keyBinds) as Act[]) if (this.bound(a, code)) return true;
+    return false;
   }
 
   private bound(a: Act, code: string): boolean {

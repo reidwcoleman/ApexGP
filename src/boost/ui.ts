@@ -360,7 +360,7 @@ export class UI {
 <div class="hud" id="hud" hidden>
   <div class="sb"><div class="s b"><span id="h-sb">0</span></div><div class="clock" id="h-clk"><span>5:00</span></div><div class="s o"><span id="h-so">0</span></div></div>
   <div class="feed"></div>
-  <div class="boost"><svg viewBox="0 0 200 200" id="h-bsvg"></svg><div class="num" id="h-bn">33</div><div class="lbl">BOOST</div><div class="devb" id="h-dev" hidden>DEV</div></div>
+  <div class="boost"><svg viewBox="0 0 200 200" id="h-bsvg"></svg><div class="num" id="h-bn">33</div><div class="lbl">BOOST</div></div>
   <div class="count" id="h-count"></div>
   <div class="banner" id="h-banner"><div class="big" id="h-bbig"></div><div class="sub" id="h-bsub"></div></div>
   <div class="camtag" id="h-cam">BALL CAM</div>
@@ -963,13 +963,6 @@ export class UI {
     }
     if (!done) this.showSetup();
   }
-  /** the DEV tag on the boost gauge */
-  devBadge(on: boolean): void {
-    const el = this.$('#h-dev');
-    if (el.hidden === !on) return;
-    el.hidden = !on;
-  }
-
   private gauge: { fill: SVGPathElement[]; glow: (SVGPathElement | null)[]; glowG: SVGGElement | null; head: SVGPathElement; key: string[]; a0: number[]; a1: number[] } | null = null;
   private buildGauge(): NonNullable<UI['gauge']> {
     const svg = this.$('#h-bsvg');
