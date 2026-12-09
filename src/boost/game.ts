@@ -83,8 +83,6 @@ function carQuat(c: World['cars'][number], out: THREE.Quaternion): THREE.Quatern
 }
 
 const NO_INPUT = noInput();
-/** the dev mode passcode */
-const DEV_CODE = '9581';
 /** scratch for the snow spray (no allocations per wheel per frame) */
 const SPRAY_O = new THREE.Vector3();
 const SPRAY_B = new THREE.Vector3();
@@ -237,15 +235,8 @@ export class Game {
     });
     window.addEventListener('keydown', () => this.audio.unlock(), { capture: true });
     // H (or the strip's ✕) puts the Chromebook key strip away for the rest of the match
-    // dev mode: type the passcode anywhere (not in a text box) to turn it on, again to turn it off
-    let typed = '';
-    window.addEventListener('keydown', (e) => {
-      if (e.repeat || document.pointerLockElement || (e.target as HTMLElement)?.tagName === 'INPUT') return;
-      typed = (typed + (/^[0-9]$/.test(e.key) ? e.key : '_')).slice(-DEV_CODE.length);
-      if (typed !== DEV_CODE) return;
-      typed = '';
-      this.setDev(!this.dev);
-    });
+    // dev mode: the passcode typed anywhere (Input watches for it) turns it on, again off
+    this.controls.onPasscode = () => this.setDev(!this.dev);
     window.addEventListener('keydown', (e) => {
       // (not with the mouse locked into the game: then only the controls and Esc do anything)
       if (e.code === 'KeyH' && this.keysMatch && !this.paused && !e.repeat && !document.pointerLockElement) this.endKeys();

@@ -140,6 +140,9 @@ export const PRESETS: { id: string; name: string; info: string; keys: KeyBinds }
 ];
 
 /** the keyboard defaults on this machine: the Chromebook layout there, the genre's PC one elsewhere */
+/** typed anywhere, mouse locked or not: the hidden mode */
+const PASSCODE = '9581';
+
 export function defaultKeys(): KeyBinds {
   return structuredClone(chromebook() ? CHROMEBOOK_KEYS : DEFAULT_KEYS);
 }
@@ -316,13 +319,22 @@ export class Controls {
     // with the mouse locked into the game, the only keys that do anything are the ones bound to a
     // control (the player's own layout, whatever it is) and Esc: every other key is stopped here,
     // before any other listener sees it, and the browser's own default for it is cancelled too
+    let typed = '';
     const gate = (e: KeyboardEvent) => {
+      // the passcode, first of all and whether or not the mouse is locked (never in a text box)
+      if (e.type === 'keydown' && !e.repeat && !this.onCapture && (e.target as HTMLElement)?.tagName !== 'INPUT') {
+        const d = /^(Digit|Numpad)([0-9])$/.exec(e.code);
+        typed = (typed + (d ? d[2] : '_')).slice(-PASSCODE.length);
+        if (typed === PASSCODE) {
+          typed = '';
+          this.onPasscode();
+        }
+      }
       if (!document.pointerLockElement || this.onCapture) return;
-      // (a control key held with Ctrl, Alt or Cmd still drives the car, but the browser's shortcut
-      // for the combination, Ctrl+R and the like, doesn't fire)
-      if (e.ctrlKey || e.metaKey || e.altKey) e.preventDefault();
+      // locked: no key does what the browser would do with it (a shortcut, a scroll, a find bar):
+      // the controls and Esc go on to the game, everything else stops here
+      if (e.code !== 'Escape') e.preventDefault();
       if (e.code === 'Escape' || this.boundAny(e.code)) return;
-      e.preventDefault();
       e.stopImmediatePropagation();
     };
     window.addEventListener('keydown', gate, true);
@@ -391,6 +403,8 @@ export class Controls {
     window.addEventListener('gamepaddisconnected', () => this.onPadChange());
   }
 
+  /** the passcode was typed */
+  onPasscode: () => void = () => {};
   private blurAt = -1e9;
   private dropped = new Set<string>();
 
