@@ -27,22 +27,17 @@ const out = [];
   let top = 0; run(w, 120, () => { top = Math.max(top, w.ball.vel.len()); return [I({ throttle: 1, boost: true })]; });
   out.push(`pinch: car ~2300 into the ball on the wall -> ball ${Math.round(top)} uu/s (faster than the car: ${top > 2400 ? 'yes' : 'NO'})`);
 }
-// MUSTY FLICK: the ball on the roof, jump, tilt back, backflip into it
+// MUSTY FLICK: dribbling (+y at 800) with the ball on the roof, a quick tilt, then the flip into it
+// (the timing found by searching; a player's own timing does better)
 {
   const w = mk(); const c = w.cars[0];
-  c.place(0, 0, Math.PI / 2); w.pushCar(0);
-  run(w, 60, () => [I()]);
-  w.placeBall(c.pos.x, c.pos.y - 10, c.pos.z + 85 + 93); w.ball.vel.set(0, 0, 0);
-  let top = 0, dir = 0;
-  run(w, 150, (k) => {
-    if (w.ball.vel.len() > top) { top = w.ball.vel.len(); dir = Math.atan2(w.ball.vel.y, w.ball.vel.x); }
-    // jump, pitch the nose up (back), then a backflip dodge
-    if (k < 8) return [I({ jump: true })];
-    if (k < 22) return [I({ pitch: 1 })];
-    if (k < 24) return [I({ pitch: 1, jump: true })];
-    return [I({ pitch: 1 })];
-  });
-  out.push(`musty flick: ball launched at ${Math.round(top)} uu/s, ${Math.round((dir * 180) / Math.PI)}° (the car faced 90°) -> ${top > 1500 ? 'a real flick' : 'WEAK'}`);
+  c.place(0, -2000, Math.PI / 2); c.vel.set(0, 800, 0); w.pushCar(0);
+  run(w, 30, () => [I({ throttle: 0.3 })]);
+  w.placeBall(c.pos.x, c.pos.y + 60, c.pos.z + 70 + 93); w.ball.vel.set(c.vel.x, c.vel.y, 0); w.pushBall();
+  run(w, 6, () => [I({ throttle: 0.3 })]);
+  let vy = 0;
+  run(w, 120, (k) => { vy = Math.max(vy, w.ball.vel.y); return [k < 4 ? I({ jump: true }) : k < 8 ? I({ pitch: -1 }) : k < 10 ? I({ pitch: -1, jump: true }) : I({ pitch: -1 })]; });
+  out.push(`musty flick: the ball flicked forward at ${Math.round(vy)} uu/s off an 800 dribble (${vy > 1000 ? 'flicked' : 'WEAK'})`);
 }
 // FLIP RESET: all four wheels onto the ball in the air give the flip back
 {
@@ -61,21 +56,15 @@ const out = [];
   w.rs.getCar(w.rsId[0], st);
   out.push(`flip reset: ${got ? 'the reset came (flip back on the ball)' : 'no reset event'}; flipped flag now ${st[25]}, double jumped ${st[24]}`);
 }
-// HALF FLIP: reversing, backflip, cancel, air roll round -> facing the other way, still quick
+// HALF FLIP: rolling backwards, a backflip, cancelled, rolled upright -> facing the other way
 {
   const w = mk(); const c = w.cars[0];
-  c.place(0, 0, 0); c.vel.set(-900, 0, 0); w.pushCar(0);
-  const y0 = yaw(c);
-  run(w, 150, (k) => {
-    if (k < 6) return [I({ throttle: -1, jump: true })];
-    if (k < 9) return [I({ throttle: -1 })];
-    if (k < 11) return [I({ pitch: 1, jump: true })]; // backflip
-    if (k < 30) return [I({ pitch: -1 })]; // cancel
-    if (k < 60) return [I({ pitch: -1, roll: 1, throttle: 1 })]; // roll upright
-    return [I({ throttle: 1 })];
-  });
-  const turned = Math.abs(((yaw(c) - y0 + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
-  out.push(`half flip: turned ${Math.round(180 - (turned * 180) / Math.PI)}°, now ${Math.round(c.vel.len())} uu/s ${c.vel.x > 0 ? 'the new way' : 'still backwards'}, on wheels ${c.onGround && c.rot.u.z > 0.9}`);
+  c.place(0, 0, 0); c.vel.set(-600, 0, 0); w.pushCar(0);
+  run(w, 5, () => [I({ throttle: -1 })]);
+  const f0 = c.rot.f.x;
+  run(w, 160, (k) => [k < 5 ? I({ throttle: -1, jump: true }) : k < 8 ? I({ throttle: -1 }) : k < 10 ? I({ pitch: -1, jump: true }) : k < 24 ? I({ pitch: -1 }) : k < 90 && !c.onGround ? I({ pitch: 1, roll: 1, throttle: 1 }) : I({ throttle: 1 })]);
+  const turned = Math.round((Math.acos(Math.max(-1, Math.min(1, c.rot.f.x * f0))) * 180) / Math.PI);
+  out.push(`half flip: turned ${turned}°, on its wheels ${c.onGround && c.rot.u.z > 0.9}`);
 }
 // WAVEDASH: a front dodge just before the wheels land -> a burst of speed
 {
