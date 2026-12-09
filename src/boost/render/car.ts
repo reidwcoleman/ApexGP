@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { chromebook } from '../../core/chromebook';
 import type { Car } from '../sim/car.ts';
-import { unpackLoadout } from '../loadout.ts';
+import { TRAIL_DEFS, unpackLoadout } from '../loadout.ts';
 import { carModel, simplified } from './carmodel.ts';
 const LEAN_CAR = chromebook();
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -358,7 +358,8 @@ export class CarView {
         }`,
     });
     // the jet takes the trail's colour
-    const jc = [null, new THREE.Color(look.accent), null, new THREE.Color(0x9fe6ff), new THREE.Color(0xff5a10), new THREE.Color(0xffd27a)][look.trail];
+    const jd = TRAIL_DEFS[look.trail]?.jet ?? 'team';
+    const jc = jd === 'accent' ? new THREE.Color(look.accent) : typeof jd === 'number' ? new THREE.Color(jd) : null;
     if (jc) (this.flameMat.uniforms.uC.value as THREE.Color).copy(jc);
     // a short white-hot core inside each jet, and a soft wide glow round it
     this.coreMat = this.flameMat.clone();
@@ -770,7 +771,7 @@ export class CarView {
     this.boostVis += (k - this.boostVis) * Math.min(1, dt * (k ? 30 : 12));
     this.flameMat.uniforms.uT.value = t;
     this.flameMat.uniforms.uK.value = this.boostVis;
-    if (this.loadout.trail === 2) (this.flameMat.uniforms.uC.value as THREE.Color).setHSL((t * 0.6) % 1, 1, 0.55);
+    if (TRAIL_DEFS[this.loadout.trail]?.jet === 'rainbow') (this.flameMat.uniforms.uC.value as THREE.Color).setHSL((t * 0.6) % 1, 1, 0.55);
     this.coreMat.uniforms.uT.value = t;
     this.coreMat.uniforms.uK.value = this.boostVis;
     for (const f of this.cores) {

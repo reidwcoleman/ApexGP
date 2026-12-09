@@ -20,6 +20,9 @@ interface Pt {
   cut: boolean;
 }
 
+/** the ribbon looks (the fragment shader's branches) */
+export const RK = { ENERGY: 0, LIGHTNING: 1, RAINBOW: 2, FIRE: 3, NEON: 4, FROST: 5, OOZE: 6, VOID: 7, PIXEL: 8, PLASMA: 9 } as const;
+
 export interface RibbonStyle {
   /** colour at the head and down the body (HDR) */
   head: THREE.Color;
@@ -28,7 +31,7 @@ export interface RibbonStyle {
   life: number;
   w0: number;
   w1: number;
-  /** 0 smooth, 1 flickering bands (lightning), 2 hue running down it (rainbow) */
+  /** the look (RK): energy, lightning, rainbow, fire, neon, frost, ooze, void, pixels, plasma */
   kind: number;
 }
 
@@ -91,20 +94,94 @@ export class RibbonBatch {
           float a = vA.x;
           float y = vA.y;
           float s = vA.z;
-          // filaments of energy: noise fixed to where each piece was laid, drifting across as it ages
-          float n = vn(vec2(s * 18.0, y * 2.2 + a * 3.0 + s * 4.0)) * 0.65 + vn(vec2(s * 41.0, y * 5.0 - a * 4.0)) * 0.35;
-          // a tight white-hot core, a soft halo round it, the wisps between
-          float core = exp(-y * y * 30.0) * (1.0 - a * 0.6);
-          float halo = exp(-y * y * 2.6) * 0.38;
-          float fil = smoothstep(0.45, 0.85, n) * exp(-y * y * 5.0) * 0.9;
-          // the edges eat in as it cools, so it breaks up into smoke-like tatters
-          float erode = smoothstep(0.0, 0.25, n + 0.55 - abs(y) * (0.4 + a * 1.1));
-          vec3 bodyC = vKind > 1.5 ? hue(a * 1.6 - uT * 0.8 + y * 0.1) * 2.6 : vBody;
-          vec3 c = mix(vHead, bodyC, smoothstep(0.0, 0.3, a));
-          c = mix(c, vHead * 1.2 + 0.4, core * (1.0 - smoothstep(0.0, 0.5, a)) * 0.6);
-          float fade = pow(1.0 - a, 1.5) * smoothstep(0.0, 0.03, a + 0.01);
-          if (vKind > 0.5 && vKind < 1.5) fade *= 0.5 + 0.5 * step(0.5, fract(a * 9.0 - uT * 14.0 + n * 0.6));
-          float k = (core * 1.5 + halo + fil) * erode * fade;
+          float K = vKind;
+          float fade = pow(1.0 - a, 1.4) * smoothstep(0.0, 0.03, a + 0.01);
+          vec3 c;
+          float k;
+          if (K < 0.5) {
+            // energy: a clean beam, like a pad's orb drawn out: a solid bright body with a hard-ish
+            // edge, a white-hot core, a soft halo
+            float body = 1.0 - smoothstep(0.26 + a * 0.18, 0.42 + a * 0.22, abs(y));
+            float core = exp(-y * y * 60.0) * (1.0 - smoothstep(0.0, 0.6, a));
+            float halo = exp(-y * y * 3.5) * 0.22;
+            c = mix(vHead, vBody, smoothstep(0.0, 0.12, a));
+            c = mix(c, vHead, core * 0.6);
+            k = body * 0.6 + core * 0.55 + halo;
+          } else if (K < 1.5) {
+            // lightning: a white bolt jumping about inside the trail, flickering, in a blue haze
+            float t = floor(uT * 24.0);
+            float y0 = (vn(vec2(s * 30.0 + a * 9.0, t * 1.7)) - 0.5) * 1.3;
+            float y1 = (vn(vec2(s * 47.0 - a * 13.0, t * 2.3 + 9.0)) - 0.5) * 1.5;
+            float bolt = exp(-pow((y - y0) * 9.0, 2.0)) + exp(-pow((y - y1) * 14.0, 2.0)) * 0.6 * step(0.4, h21(vec2(t, 3.0)));
+            float haze = exp(-y * y * 2.5) * 0.25;
+            float on = 0.35 + 0.65 * step(0.3, h21(vec2(t, floor(a * 6.0))));
+            c = mix(vHead, vBody, smoothstep(0.0, 0.5, a));
+            k = (bolt * 1.4 * on + haze) ;
+            c = mix(c, vec3(2.6, 2.8, 3.2), bolt * 0.6);
+          } else if (K < 2.5) {
+            // rainbow: crisp bands of every colour running down it
+            float body = 1.0 - smoothstep(0.38, 0.52, abs(y));
+            c = hue(a * 1.8 - uT * 0.7 + y * 0.08) * 2.4;
+            c = mix(c, vec3(2.4), exp(-y * y * 50.0) * (1.0 - a));
+            k = body * 0.9 + exp(-y * y * 3.0) * 0.25;
+          } else if (K < 3.5) {
+            // fire: tongues of flame, white-yellow at the nozzle through orange to deep red, licking
+            float n = vn(vec2(y * 3.0 + s * 3.0, a * 7.0 - uT * 5.0 + s * 11.0)) * 0.6 + vn(vec2(y * 7.0, a * 15.0 - uT * 9.0)) * 0.4;
+            float shape = smoothstep(0.0, 0.35, n + 0.6 - abs(y) * (0.9 + a * 0.9) - a * 0.35);
+            float heat = clamp(1.0 - a * 1.6 + n * 0.5 - abs(y) * 0.6, 0.0, 1.0);
+            c = mix(vec3(1.4, 0.18, 0.02), vec3(3.0, 1.1, 0.12), smoothstep(0.15, 0.55, heat));
+            c = mix(c, vec3(3.2, 2.7, 1.5), smoothstep(0.6, 0.95, heat));
+            k = shape * (0.6 + heat * 0.6);
+          } else if (K < 4.5) {
+            // neon: two clean tubes side by side, a scan of light racing down them
+            float l1 = exp(-pow((y - 0.42) * 11.0, 2.0));
+            float l2 = exp(-pow((y + 0.42) * 11.0, 2.0));
+            float scan = 0.7 + 0.6 * pow(0.5 + 0.5 * sin(a * 40.0 - uT * 30.0), 6.0);
+            c = (vHead * l1 + vBody * l2) * scan / max(0.001, l1 + l2) ;
+            k = (l1 + l2) * scan + exp(-y * y * 2.0) * 0.12;
+            c = mix(c, (vHead + vBody) * 0.5, exp(-y * y * 2.0) * 0.12 / max(0.01, k));
+          } else if (K < 5.5) {
+            // frost: a pale icy beam full of glinting facets
+            vec2 cell = floor(vec2(s * 40.0 + a * 10.0, y * 4.0));
+            float glint = step(0.86, h21(cell + floor(uT * 6.0)));
+            float body = 1.0 - smoothstep(0.3, 0.5, abs(y));
+            float facet = 0.75 + 0.25 * h21(cell);
+            c = mix(vHead, vBody, smoothstep(0.0, 0.3, a)) * facet;
+            c = mix(c, vec3(3.0), glint * 0.8);
+            k = body * (0.7 + glint * 0.8) + exp(-y * y * 3.0) * 0.25;
+          } else if (K < 6.5) {
+            // toxic ooze: a fat wobbling blob of a trail with a bright rim
+            float wob = 0.32 + 0.16 * vn(vec2(s * 25.0 + a * 4.0, uT * 2.0));
+            float r = abs(y) / (wob + a * 0.15);
+            float body = 1.0 - smoothstep(0.85, 1.0, r);
+            float rim = exp(-pow((r - 0.9) * 7.0, 2.0));
+            c = vBody * (0.6 + 0.4 * vn(vec2(s * 50.0, a * 12.0 - uT * 3.0))) + vHead * rim * 0.8;
+            k = body * 0.75 + rim * 0.8;
+          } else if (K < 7.5) {
+            // void: a hollow tube, dark inside, its walls bright violet, flecks of white falling in
+            float wall = exp(-pow((abs(y) - 0.55 - a * 0.1) * 7.0, 2.0));
+            float inner = exp(-y * y * 30.0) * 0.25 * (1.0 - a);
+            c = mix(vHead, vBody, smoothstep(0.0, 0.3, a)) * wall + vHead * inner;
+            k = wall * 1.1 + inner;
+          } else if (K < 8.5) {
+            // pixels: the trail broken into hard blocks, stepping down through the shades
+            float bx = floor(a * 22.0);
+            float by = floor((y + 1.0) * 2.5);
+            float h = h21(vec2(bx, by) + floor(s * 3.0));
+            float body = step(abs(y), 0.6 - step(0.6, a) * 0.2);
+            c = mix(vHead, vBody, step(0.5, h)) * (0.7 + 0.5 * h);
+            k = body * step(0.18, h) * step(a, 0.97);
+            fade = 1.0 - step(0.85, a + h * 0.1);
+          } else {
+            // plasma: a tight beam with bright knots of charge streaming down it
+            float body = 1.0 - smoothstep(0.22, 0.4, abs(y));
+            float knot = pow(0.5 + 0.5 * sin(a * 34.0 - uT * 26.0), 10.0);
+            float core = exp(-y * y * 45.0);
+            c = mix(vHead, vBody, smoothstep(0.0, 0.25, a));
+            c = mix(c, vec3(max(vBody.r, max(vBody.g, vBody.b))), knot * 0.5);
+            k = body * (0.7 + knot * 1.2) + core * 0.6 + exp(-y * y * 3.5) * 0.25;
+          }
+          k *= fade;
           gl_FragColor = vec4(c * k, k);
         }`,
     });

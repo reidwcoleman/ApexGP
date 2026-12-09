@@ -16,7 +16,7 @@ function setupCard(id: string, name: string, k: KeyBinds): string {
 }
 import { botPlan, type BotMode, type LobbyState } from './net.ts';
 import { asMap, asTime, MAP_IDS, MAPS, TIME_IDS, TIMES, type MapId, type MapLook, type TimeId } from './render/looks.ts';
-import { BODIES, BOOMS, DECALS, FINISHES, packLoadout, TRAILS } from './loadout.ts';
+import { BODIES, BOOM_DEFS, BOOMS, DECALS, FINISHES, packLoadout, TRAIL_DEFS, TRAILS } from './loadout.ts';
 import type { Stats } from './sim/world.ts';
 import { inviteLink } from '../core/invite';
 import { chromebook } from '../core/chromebook';
@@ -73,24 +73,10 @@ const BODY_ART = [
 `<svg viewBox="0 0 160 60"><path d="M14.0 23.0 L13.8 22.7 L13.1 22.3 L12.5 21.8 L12.5 21.3 L13.4 20.8 L15.9 20.5 L20.5 20.5 L27.2 20.8 L34.9 21.1 L42.6 21.3 L49.3 21.0 L54.0 20.0 L56.2 18.0 L56.6 15.1 L56.1 11.7 L55.3 8.3 L55.2 5.4 L56.6 3.4 L59.6 2.2 L63.7 1.4 L68.5 1.1 L73.5 1.3 L78.1 1.9 L82.1 3.1 L85.3 5.1 L88.1 8.1 L90.6 11.6 L92.9 15.2 L95.3 18.3 L97.7 20.5 L100.1 21.7 L102.4 22.2 L104.7 22.3 L107.0 22.1 L109.5 22.0 L112.3 22.2 L115.5 22.6 L119.2 23.0 L123.1 23.4 L126.8 23.9 L130.3 24.3 L133.1 24.7 L135.3 25.1 L136.9 25.4 L138.3 25.7 L139.4 26.0 L140.4 26.4 L141.4 26.9 L142.5 27.5 L143.4 28.2 L144.2 28.9 L145.0 29.6 L145.6 30.3 L146.0 30.7 L146.0 44.4 L144.2 45.6 L141.4 46.9 L138.3 47.5 L133.1 47.8 L123.1 47.8 L112.3 47.8 L104.7 47.8 L97.7 47.8 L90.6 47.8 L82.1 47.8 L68.5 47.8 L56.6 47.8 L56.1 47.8 L54.0 47.8 L34.9 47.6 L15.9 47.1 L12.5 45.7 L14.0 44.4Z" fill="currentColor"/><path d="M56.1 19.6 L55.6 16.7 L54.7 12.5 L54.7 8.2 L56.6 5.3 L61.5 3.9 L68.5 3.3 L76.0 3.6 L82.1 4.9 L86.6 8.0 L90.4 12.5 L93.5 17.0 L95.6 20.0 L82.1 19.1 L56.6 18.9Z" fill="#0a0e18" opacity="0.9"/><circle cx="122.0" cy="44.2" r="14.5" fill="#0b0d12" stroke="#c8cfdb" stroke-width="2.2"/><circle cx="122.0" cy="44.2" r="6.5" fill="#c8cfdb"/><circle cx="33.4" cy="44.2" r="14.5" fill="#0b0d12" stroke="#c8cfdb" stroke-width="2.2"/><circle cx="33.4" cy="44.2" r="6.5" fill="#c8cfdb"/></svg>`
 ,
 ];
-const TRAIL_ART = [
-  'linear-gradient(90deg,transparent,#3d8bff 40%,#bfe0ff)',
-  'linear-gradient(90deg,transparent,#c14cff 40%,#ffe0ff)',
-  'linear-gradient(90deg,#ff4040,#ffb020,#ffff40,#40ff70,#40b0ff,#b050ff)',
-  'repeating-linear-gradient(115deg,#0b1430 0 6px,#9fe6ff 6px 8px,#0b1430 8px 14px)',
-  'linear-gradient(90deg,#2a1208,#ff3a0a 40%,#ffd040)',
-  'radial-gradient(circle at 20% 40%,#fff 0 2px,transparent 3px),radial-gradient(circle at 60% 70%,#ffe08a 0 2px,transparent 3px),radial-gradient(circle at 80% 30%,#fff 0 1.5px,transparent 2.5px),linear-gradient(90deg,#0b1430,#3a2f6a)',
-];
-const TRAIL_BLURB = ['Your team\'s jet, sparks and smoke', 'A clean jet in your accent paint', 'Every colour, cycling', 'Crackling blue-white arcs', 'Roaring flames, thick smoke', 'Glittering gold and white'];
-const BOOM_ART = [
-  'radial-gradient(circle,#fff 0 12%,#ffb040 25%,#ff5a0a 45%,#1a0d05 75%)',
-  'radial-gradient(circle,#fff 0 8%,transparent 9% 30%,#8fd8ff 31% 36%,transparent 37% 55%,#4fa0ff 56% 60%,#08101e 61%)',
-  'radial-gradient(circle at 30% 40%,#ff5ab0 0 8%,transparent 9%),radial-gradient(circle at 70% 35%,#5affc0 0 8%,transparent 9%),radial-gradient(circle at 50% 70%,#ffd040 0 9%,transparent 10%),#0a0e20',
-  'conic-gradient(from 0deg,#2a1060,#8a5aff,#2a1060,#c0a0ff,#2a1060)',
-  'radial-gradient(circle at 20% 30%,#ff4060 0 4px,transparent 5px),radial-gradient(circle at 70% 60%,#40d0ff 0 4px,transparent 5px),radial-gradient(circle at 40% 75%,#ffe040 0 4px,transparent 5px),radial-gradient(circle at 80% 25%,#60ff80 0 4px,transparent 5px),#1a1d2e',
-  'radial-gradient(circle,#000 0 22%,#7a3cff 30%,#1a0a33 50%,#05030a 75%)',
-];
-const BOOM_BLURB = ['A white-hot fireball and fireworks', 'Rings of light racing out', 'A barrage of coloured rockets', 'A twister of light up to the roof', 'A blast of party confetti', 'Everything sucked in, then out'];
+const TRAIL_ART = TRAIL_DEFS.map((t) => t.art);
+const TRAIL_BLURB = TRAIL_DEFS.map((t) => t.blurb);
+const BOOM_ART = BOOM_DEFS.map((b) => b.art);
+const BOOM_BLURB = BOOM_DEFS.map((b) => b.blurb);
 
 const arenaCards = (sel?: MapId) =>
   MAP_IDS.map((id) => `<button data-v="${id}" class="acard ${sel === id ? 'on' : ''}" title="${MAPS[id].blurb}"><span class="art" style="background:${MAPS[id].theme.css}">${arenaArt(id)}</span><b>${MAPS[id].name}</b><small>${MAPS[id].blurb}</small></button>`).join('');

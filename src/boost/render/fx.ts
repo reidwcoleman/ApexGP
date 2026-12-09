@@ -25,12 +25,101 @@ interface Pool {
   grow: Float32Array;
   drag: Float32Array;
   grav: Float32Array;
+  /** the sprite's shape (integer part) and its own phase (fraction): see SH */
+  shape: Float32Array;
+  /** a swirl: the centre it turns round (x, y), how fast (rad/s) and how fast it spirals out (cm/s) */
+  orb: Float32Array;
   geo: THREE.BufferGeometry;
   aPos: THREE.BufferAttribute;
   aCol: THREE.BufferAttribute;
   aSize: THREE.BufferAttribute;
   aAlpha: THREE.BufferAttribute;
+  aShape: THREE.BufferAttribute;
   points: THREE.Points;
+  uT: { value: number };
+}
+
+/**
+ * The sprite shapes a particle can take. Each is drawn crisp in the fragment shader (no textures),
+ * so a trail or an explosion reads as clean objects rather than blurry dots:
+ *   GLOW    a soft round glow (the old look)
+ *   ORB     a ball of light like a boost pad's orb: a solid bright ball, a white-hot heart, a halo
+ *   RING    a hollow ring with a glint: a bubble, a shock pulse
+ *   STAR    a four-pointed twinkle that flickers
+ *   FLAKE   a six-armed snowflake, turning
+ *   PIXEL   a hard-edged square
+ *   PETAL   a soft pointed oval, turning (best in the soft pool)
+ *   CONFETTI a paper rectangle tumbling over and over
+ *   COIN    a gold disc spinning on its axis, rim catching the light
+ *   SHARD   a long thin diamond, turning: ice, glass, crystal
+ */
+export const SH = { GLOW: 0, ORB: 1, RING: 2, STAR: 3, FLAKE: 4, PIXEL: 5, PETAL: 6, CONFETTI: 7, COIN: 8, SHARD: 9 } as const;
+
+/** the shapes, shared by both pools; `additive` picks how the result is written */
+function shapeFrag(additive: boolean): string {
+  return `uniform float uT; varying vec3 vC; varying float vA; varying float vS; varying vec2 vR;
+    void main(){
+      vec2 p = gl_PointCoord * 2.0 - 1.0;
+      float s = floor(vS + 0.001);
+      float ph = fract(vS);
+      vec2 q = vec2(p.x * vR.x - p.y * vR.y, p.x * vR.y + p.y * vR.x);
+      vec3 c = vC;
+      float k;
+      float peak = max(vC.r, max(vC.g, vC.b));
+      if (s < 0.5) {
+        float d = dot(p, p); if (d > 1.0) discard;
+        k = ${additive ? 'exp(-d * 3.2)' : '(1.0 - d) * (1.0 - d)'};
+      } else if (s < 1.5) {
+        float r = length(p); if (r > 1.0) discard;
+        float ball = 1.0 - smoothstep(0.36, 0.44, r);
+        float hot = 1.0 - smoothstep(0.0, 0.3, r);
+        k = ball * 0.95 + exp(-r * r * 6.0) * 0.5;
+        c = mix(vC, vec3(peak), hot * 0.75);
+      } else if (s < 2.5) {
+        float r = length(p); if (r > 1.0) discard;
+        k = exp(-pow((r - 0.74) / 0.09, 2.0)) + exp(-dot(p - vec2(-0.32, 0.34), p - vec2(-0.32, 0.34)) * 70.0) * 1.2 + (1.0 - smoothstep(0.0, 0.8, r)) * 0.06;
+      } else if (s < 3.5) {
+        float tw = 0.6 + 0.4 * sin(uT * 13.0 + ph * 40.0);
+        k = (exp(-abs(q.x) * 16.0) * exp(-abs(q.y) * 2.4) + exp(-abs(q.y) * 16.0) * exp(-abs(q.x) * 2.4)) * tw + exp(-dot(p, p) * 20.0) * 1.3;
+        c = mix(vC, vec3(peak), exp(-dot(p, p) * 30.0));
+      } else if (s < 4.5) {
+        float r = length(q); if (r > 1.0) discard;
+        float a = atan(q.y, q.x);
+        float an = mod(a + 0.5236, 1.0472) - 0.5236;
+        float arm = exp(-pow(r * sin(an) * 22.0, 2.0)) * (1.0 - smoothstep(0.75, 0.95, r));
+        float twig = exp(-pow((r - 0.55) * 9.0, 2.0)) * exp(-pow(r * sin(abs(an) - 0.45) * 18.0, 2.0));
+        k = arm + twig * 0.8 + exp(-r * r * 40.0);
+      } else if (s < 5.5) {
+        vec2 a = abs(p);
+        float m = max(a.x, a.y); if (m > 0.78) discard;
+        k = 1.0;
+        c = vC * (m > 0.6 ? 1.35 : 0.85);
+      } else if (s < 6.5) {
+        float d = pow(q.x / 0.95, 2.0) + pow(q.y / 0.42, 2.0) * (1.0 + q.x * 0.6);
+        if (d > 1.0) discard;
+        k = 1.0 - smoothstep(0.7, 1.0, d);
+        c = mix(vC, vec3(1.0, 0.97, 0.98) * peak, (1.0 - d) * 0.35);
+      } else if (s < 7.5) {
+        float fl = sin(uT * 9.0 + ph * 30.0);
+        vec2 r = vec2(q.x / max(0.12, abs(fl)), q.y);
+        if (abs(r.x) > 0.82 || abs(r.y) > 0.42) discard;
+        k = 1.0;
+        c = vC * (0.55 + 0.45 * abs(fl)) * (fl > 0.0 ? 1.0 : 0.8);
+      } else if (s < 8.5) {
+        float fl = cos(uT * 7.0 + ph * 30.0);
+        vec2 r = vec2(p.x / max(0.1, abs(fl)), p.y);
+        float d = length(r); if (d > 0.8) discard;
+        float rim = smoothstep(0.58, 0.72, d);
+        k = 1.0;
+        c = vC * (0.75 + 0.6 * rim + 0.5 * pow(max(0.0, -r.x * 0.7 + r.y * 0.7), 3.0)) * (0.7 + 0.3 * abs(fl));
+      } else {
+        float d = abs(q.x) / 0.95 + abs(q.y) / 0.16;
+        if (d > 1.0) discard;
+        k = 1.0 - d * 0.6;
+        c = mix(vC, vec3(peak), (1.0 - d) * 0.6);
+      }
+      ${additive ? 'gl_FragColor = vec4(c * k * vA, k * vA);' : 'gl_FragColor = vec4(c, clamp(k, 0.0, 1.0) * vA);'}
+    }`;
 }
 
 function pool(max: number, additive: boolean): Pool {
@@ -39,23 +128,29 @@ function pool(max: number, additive: boolean): Pool {
   const aCol = new THREE.BufferAttribute(new Float32Array(max * 3), 3);
   const aSize = new THREE.BufferAttribute(new Float32Array(max), 1);
   const aAlpha = new THREE.BufferAttribute(new Float32Array(max), 1);
-  for (const a of [aPos, aCol, aSize, aAlpha]) a.setUsage(THREE.DynamicDrawUsage);
+  const aShape = new THREE.BufferAttribute(new Float32Array(max), 1);
+  for (const a of [aPos, aCol, aSize, aAlpha, aShape]) a.setUsage(THREE.DynamicDrawUsage);
   geo.setAttribute('position', aPos);
   geo.setAttribute('color', aCol);
   geo.setAttribute('size', aSize);
   geo.setAttribute('alpha', aAlpha);
+  geo.setAttribute('shape', aShape);
   geo.setDrawRange(0, 0);
+  const uT = { value: 0 };
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-    uniforms: { uScale: { value: 800 } },
-    vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; varying vec3 vC; varying float vA; uniform float uScale;
-      void main(){ vC = color; vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
+    uniforms: { uScale: { value: 800 }, uT },
+    vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; attribute float shape;
+      varying vec3 vC; varying float vA; varying float vS; varying vec2 vR; uniform float uScale; uniform float uT;
+      void main(){ vC = color; vA = alpha; vS = shape;
+        float ph = fract(shape);
+        float an = ph * 6.2832 + uT * (ph - 0.5) * 6.0;
+        vR = vec2(cos(an), sin(an));
+        vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
         gl_PointSize = min(${LEAN ? '180.0' : '400.0'}, size * 0.01 * uScale / max(0.2, -mv.z)); vA *= smoothstep(0.8, 3.2, -mv.z); }`,
-    fragmentShader: additive
-      ? `varying vec3 vC; varying float vA; void main(){ vec2 p = gl_PointCoord*2.0-1.0; float d = dot(p,p); if (d > 1.0) discard; float k = exp(-d*3.2); gl_FragColor = vec4(vC * k * vA, k * vA); }`
-      : `varying vec3 vC; varying float vA; void main(){ vec2 p = gl_PointCoord*2.0-1.0; float d = dot(p,p); if (d > 1.0) discard; float k = (1.0-d); gl_FragColor = vec4(vC, k*k*vA); }`,
+    fragmentShader: shapeFrag(additive),
   });
   const points = new THREE.Points(geo, mat);
   points.frustumCulled = false;
@@ -72,13 +167,182 @@ function pool(max: number, additive: boolean): Pool {
     grow: new Float32Array(max),
     drag: new Float32Array(max),
     grav: new Float32Array(max),
+    shape: new Float32Array(max),
+    orb: new Float32Array(max * 4),
     geo,
     aPos,
     aCol,
     aSize,
     aAlpha,
+    aShape,
     points,
+    uT,
   };
+}
+
+/**
+ * Beams: glowing line segments of real width, always facing the camera, rounded at the ends, a
+ * white-hot core down the middle. Lightning bolts, light rays, petals of light, warp streaks. Each
+ * end can move on its own velocity (a streak stretching out), and a beam can flicker.
+ */
+class Beams {
+  readonly mesh: THREE.Mesh;
+  private n = 0;
+  private a: Float32Array;
+  private b: Float32Array;
+  private va: Float32Array;
+  private vb: Float32Array;
+  private col: Float32Array;
+  private w: Float32Array;
+  private life: Float32Array;
+  private age: Float32Array;
+  private drag: Float32Array;
+  private flick: Float32Array;
+  private aA: THREE.BufferAttribute;
+  private aB: THREE.BufferAttribute;
+  private aC: THREE.BufferAttribute;
+  private aW: THREE.BufferAttribute;
+  constructor(private max: number) {
+    this.a = new Float32Array(max * 3);
+    this.b = new Float32Array(max * 3);
+    this.va = new Float32Array(max * 3);
+    this.vb = new Float32Array(max * 3);
+    this.col = new Float32Array(max * 3);
+    this.w = new Float32Array(max);
+    this.life = new Float32Array(max);
+    this.age = new Float32Array(max);
+    this.drag = new Float32Array(max);
+    this.flick = new Float32Array(max);
+    const g = new THREE.BufferGeometry();
+    const dyn = (n: number) => new THREE.BufferAttribute(new Float32Array(max * 4 * n), n).setUsage(THREE.DynamicDrawUsage);
+    this.aA = dyn(3);
+    this.aB = dyn(3);
+    this.aC = dyn(3);
+    this.aW = dyn(2);
+    const corner = new Float32Array(max * 8);
+    const idx = new Uint32Array(max * 6);
+    for (let i = 0; i < max; i++) {
+      corner.set([0, -1, 0, 1, 1, -1, 1, 1], i * 8);
+      const v = i * 4;
+      idx.set([v, v + 2, v + 1, v + 1, v + 2, v + 3], i * 6);
+    }
+    // (three.js wants a position attribute; the beam's start stands in for it)
+    g.setAttribute('position', this.aA);
+    g.setAttribute('pb', this.aB);
+    g.setAttribute('corner', new THREE.BufferAttribute(corner, 2));
+    g.setAttribute('col', this.aC);
+    g.setAttribute('wa', this.aW);
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    g.setDrawRange(0, 0);
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      vertexShader: `attribute vec3 pb; attribute vec2 corner; attribute vec3 col; attribute vec2 wa;
+        varying vec3 vC; varying vec2 vQ; varying float vL; varying float vA;
+        void main(){
+          vec4 A = modelViewMatrix * vec4(position, 1.0);
+          vec4 B = modelViewMatrix * vec4(pb, 1.0);
+          vec3 d = B.xyz - A.xyz; float L = length(d);
+          vec3 dn = L > 1e-3 ? d / L : vec3(0.0, 1.0, 0.0);
+          vec3 P = mix(A.xyz, B.xyz, corner.x);
+          vec3 sd = cross(dn, normalize(-P)); float sl = length(sd);
+          sd = sl > 1e-4 ? sd / sl : vec3(1.0, 0.0, 0.0);
+          // (the width is in the effects' frame, cm: scaled like everything else into the view)
+          float w = max(wa.x, 1e-3) * length(modelViewMatrix[0].xyz);
+          P += sd * corner.y * w + dn * (corner.x * 2.0 - 1.0) * w;
+          vL = L / w; vQ = vec2(corner.x * (vL + 2.0) - 1.0, corner.y); vC = col; vA = wa.y;
+          gl_Position = projectionMatrix * vec4(P, 1.0);
+        }`,
+      fragmentShader: `varying vec3 vC; varying vec2 vQ; varying float vL; varying float vA;
+        void main(){
+          float dx = max(0.0, max(-vQ.x, vQ.x - vL));
+          float d2 = dx * dx + vQ.y * vQ.y; if (d2 > 1.0) discard;
+          float glow = (1.0 - d2); glow *= glow;
+          float core = exp(-d2 * 16.0);
+          float peak = max(vC.r, max(vC.g, vC.b));
+          vec3 c = vC * glow * 0.8 + vec3(peak) * core * 0.9;
+          gl_FragColor = vec4(c * vA, glow * vA);
+        }`,
+    });
+    this.mesh = new THREE.Mesh(g, mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 12;
+  }
+  add(ax: number, ay: number, az: number, bx: number, by: number, bz: number, c: THREE.Color, w: number, life: number, o?: BeamOpts): void {
+    if (this.n >= this.max) return;
+    const i = this.n++;
+    this.a.set([ax, ay, az], i * 3);
+    this.b.set([bx, by, bz], i * 3);
+    this.va.set(o?.va ?? [0, 0, 0], i * 3);
+    this.vb.set(o?.vb ?? o?.va ?? [0, 0, 0], i * 3);
+    this.col.set([c.r, c.g, c.b], i * 3);
+    this.w[i] = w * SIZE;
+    this.life[i] = life;
+    this.age[i] = -(o?.delay ?? 0);
+    this.drag[i] = o?.drag ?? 0;
+    this.flick[i] = o?.flick ?? 0;
+  }
+  update(dt: number): void {
+    const A = this.aA.array as Float32Array;
+    const B = this.aB.array as Float32Array;
+    const C = this.aC.array as Float32Array;
+    const W = this.aW.array as Float32Array;
+    let j = 0;
+    for (let i = 0; i < this.n; i++) {
+      const age = this.age[i] + dt;
+      if (age >= this.life[i]) continue;
+      if (j !== i) {
+        for (const arr of [this.a, this.b, this.va, this.vb, this.col]) arr.copyWithin(j * 3, i * 3, i * 3 + 3);
+        this.w[j] = this.w[i];
+        this.life[j] = this.life[i];
+        this.drag[j] = this.drag[i];
+        this.flick[j] = this.flick[i];
+      }
+      this.age[j] = age;
+      const dr = Math.exp(-this.drag[j] * dt);
+      for (let k = 0; k < 3; k++) {
+        this.va[j * 3 + k] *= dr;
+        this.vb[j * 3 + k] *= dr;
+        this.a[j * 3 + k] += this.va[j * 3 + k] * dt;
+        this.b[j * 3 + k] += this.vb[j * 3 + k] * dt;
+      }
+      const t = Math.max(0, age) / this.life[j];
+      let al = age < 0 ? 0 : (1 - t) * (1 - t) * Math.min(1, age * 40 + 0.3);
+      if (this.flick[j] && Math.random() < this.flick[j]) al *= 0.2;
+      for (let v = 0; v < 4; v++) {
+        const q = (j * 4 + v) * 3;
+        for (let k = 0; k < 3; k++) {
+          A[q + k] = this.a[j * 3 + k];
+          B[q + k] = this.b[j * 3 + k];
+          C[q + k] = this.col[j * 3 + k];
+        }
+        W[(j * 4 + v) * 2] = this.w[j];
+        W[(j * 4 + v) * 2 + 1] = al;
+      }
+      j++;
+    }
+    this.n = j;
+    this.mesh.geometry.setDrawRange(0, j * 6);
+    this.mesh.visible = j > 0;
+    for (const [at, size] of [[this.aA, 3], [this.aB, 3], [this.aC, 3], [this.aW, 2]] as const) {
+      at.clearUpdateRanges();
+      at.addUpdateRange(0, j * 4 * size);
+      at.needsUpdate = true;
+    }
+  }
+}
+
+export interface BeamOpts {
+  /** the start's (and, unless vb is given, the end's) velocity, cm/s */
+  va?: [number, number, number];
+  vb?: [number, number, number];
+  drag?: number;
+  /** chance per frame it blinks out (lightning) */
+  flick?: number;
+  /** seconds before it appears */
+  delay?: number;
 }
 
 /** fast sparks drawn as clean streaks of light: a line from each spark back along its velocity */
@@ -182,6 +446,13 @@ export interface Emit {
   grow?: number;
   drag?: number;
   grav?: number;
+  /** the sprite's shape (SH); a fraction on it fixes its phase, otherwise it gets a random one */
+  sh?: number;
+  /** a swirl round (ox, oy) at ow rad/s, spiralling out at or cm/s (in toward it if negative) */
+  ox?: number;
+  oy?: number;
+  ow?: number;
+  or?: number;
 }
 
 /** a random unit vector */
@@ -203,6 +474,8 @@ export class FX {
   /** firework streamers: points that trail sparks, then burst */
   private rockets: { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; col: THREE.Color; pop: THREE.Color }[] = [];
   private streaks = new Streaks(3000);
+  private beams = new Beams(LEAN ? 1400 : 3200);
+  private clock = 0;
   /** columns of light and screen-wide flare streaks */
   private pillars: { mesh: THREE.Mesh; age: number; life: number; w: number; h: number }[] = [];
   private pillarGeo = new THREE.CylinderGeometry(1, 1, 1, 32, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
@@ -210,7 +483,7 @@ export class FX {
   private flareTex: THREE.CanvasTexture | null = null;
 
   constructor() {
-    this.group.add(this.soft.points, this.glow.points, this.streaks.lines);
+    this.group.add(this.soft.points, this.glow.points, this.streaks.lines, this.beams.mesh);
   }
 
   /** a clean streak of light (sparks thrown fast) */
@@ -241,6 +514,55 @@ export class FX {
     p.grow[i] = (e.grow ?? 0) * SIZE;
     p.drag[i] = e.drag ?? 0;
     p.grav[i] = e.grav ?? 0;
+    const sh = e.sh ?? 0;
+    p.shape[i] = sh % 1 ? sh : sh + Math.random() * 0.999;
+    p.orb[i * 4] = e.ox ?? 0;
+    p.orb[i * 4 + 1] = e.oy ?? 0;
+    p.orb[i * 4 + 2] = e.ow ?? 0;
+    p.orb[i * 4 + 3] = e.or ?? 0;
+  }
+
+  /** a glowing segment of light (see Beams) */
+  beam(ax: number, ay: number, az: number, bx: number, by: number, bz: number, c: THREE.Color, w: number, life: number, o?: BeamOpts): void {
+    this.beams.add(ax, ay, az, bx, by, bz, c, w, life, o);
+  }
+
+  /**
+   * A lightning bolt from a to b: the line broken up by midpoint displacement into a jagged path
+   * (`jag`: how far it strays, as a share of its length), forks splitting off it that branch again,
+   * every segment flickering. Thick and white at the trunk, thinner and coloured in the forks.
+   */
+  bolt(ax: number, ay: number, az: number, bx: number, by: number, bz: number, c: THREE.Color, w: number, life: number, jag = 0.22, forks = 3, depth = 0, delay = 0): void {
+    const pts: number[][] = [[ax, ay, az], [bx, by, bz]];
+    const len = Math.hypot(bx - ax, by - ay, bz - az);
+    let off = len * jag;
+    const levels = depth ? 3 : LEAN ? 4 : 5;
+    for (let l = 0; l < levels; l++) {
+      for (let k = pts.length - 1; k > 0; k--) {
+        const p0 = pts[k - 1];
+        const p1 = pts[k];
+        pts.splice(k, 0, [(p0[0] + p1[0]) / 2 + (Math.random() - 0.5) * off, (p0[1] + p1[1]) / 2 + (Math.random() - 0.5) * off, (p0[2] + p1[2]) / 2 + (Math.random() - 0.5) * off]);
+      }
+      off *= 0.55;
+    }
+    const white = new THREE.Color(c.r * 0.4 + 1.6, c.g * 0.4 + 1.6, c.b * 0.4 + 1.6);
+    for (let k = 1; k < pts.length; k++) {
+      const p0 = pts[k - 1];
+      const p1 = pts[k];
+      const u = k / pts.length;
+      this.beams.add(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], depth ? c : white, w * (1 - u * 0.4), life, { flick: 0.25, delay });
+      if (!depth) this.beams.add(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], c, w * 3.2 * (1 - u * 0.4), life * 0.8, { flick: 0.25, delay });
+    }
+    if (depth < 2)
+      for (let f = 0; f < forks; f++) {
+        const k = 1 + Math.floor(Math.random() * (pts.length - 2));
+        const p0 = pts[k];
+        const fl = len * (0.2 + Math.random() * 0.3) * (depth ? 0.6 : 1);
+        const dx = bx - ax, dy = by - ay, dz = bz - az;
+        const r = [(Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.6];
+        const dl = len || 1;
+        this.bolt(p0[0], p0[1], p0[2], p0[0] + (dx / dl + r[0]) * fl, p0[1] + (dy / dl + r[1]) * fl, p0[2] + (dz / dl + r[2]) * fl, c, w * 0.5, life * 0.8, jag * 1.1, depth ? 0 : 2, depth + 1, delay);
+      }
   }
 
   spark(e: Emit): void {
@@ -714,7 +1036,10 @@ export class FX {
       w.mesh.scale.setScalar(w.max * (1 - Math.pow(1 - t, 2.4)));
       ((w.mesh.material as THREE.ShaderMaterial).uniforms.uK as { value: number }).value = (1 - t) * (1 - t) * 1.6;
     }
+    this.clock += dt;
+    this.beams.update(dt);
     for (const p of [this.glow, this.soft]) {
+      p.uT.value = this.clock % 1000;
       let j = 0;
       for (let i = 0; i < p.n; i++) {
         const age = p.age[i] + dt;
@@ -729,6 +1054,8 @@ export class FX {
           p.grow[j] = p.grow[i];
           p.drag[j] = p.drag[i];
           p.grav[j] = p.grav[i];
+          p.shape[j] = p.shape[i];
+          p.orb.copyWithin(j * 4, i * 4, i * 4 + 4);
         }
         p.age[j] = age;
         const dr = Math.exp(-p.drag[j] * dt);
@@ -738,6 +1065,20 @@ export class FX {
         p.pos[j * 3] += p.vel[j * 3] * dt;
         p.pos[j * 3 + 1] += p.vel[j * 3 + 1] * dt;
         p.pos[j * 3 + 2] += p.vel[j * 3 + 2] * dt;
+        const ow = p.orb[j * 4 + 2];
+        const orr = p.orb[j * 4 + 3];
+        if (ow !== 0 || orr !== 0) {
+          // (the swirl: turned round its centre, spiralling out or in)
+          const cx = p.orb[j * 4];
+          const cy = p.orb[j * 4 + 1];
+          const dx = p.pos[j * 3] - cx;
+          const dy = p.pos[j * 3 + 1] - cy;
+          const r0 = Math.hypot(dx, dy);
+          const r1 = Math.max(0, r0 + orr * dt);
+          const a = Math.atan2(dy, dx) + ow * dt;
+          p.pos[j * 3] = cx + Math.cos(a) * r1;
+          p.pos[j * 3 + 1] = cy + Math.sin(a) * r1;
+        }
         if (p.pos[j * 3 + 2] < 2) {
           p.pos[j * 3 + 2] = 2;
           p.vel[j * 3 + 2] *= -0.3;
@@ -753,12 +1094,13 @@ export class FX {
         ca[j * 3 + 1] = p.col[j * 3 + 1];
         ca[j * 3 + 2] = p.col[j * 3 + 2];
         (p.aSize.array as Float32Array)[j] = p.size[j];
+        (p.aShape.array as Float32Array)[j] = p.shape[j];
         (p.aAlpha.array as Float32Array)[j] = (1 - t) * Math.min(1, age * 20);
         j++;
       }
       p.n = j;
       p.geo.setDrawRange(0, j);
-      for (const a of [p.aPos, p.aCol, p.aSize, p.aAlpha]) {
+      for (const a of [p.aPos, p.aCol, p.aSize, p.aAlpha, p.aShape]) {
         a.clearUpdateRanges();
         a.addUpdateRange(0, j * a.itemSize);
         a.needsUpdate = true;
