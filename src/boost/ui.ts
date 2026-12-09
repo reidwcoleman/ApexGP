@@ -16,7 +16,7 @@ function setupCard(id: string, name: string, k: KeyBinds): string {
 }
 import { botPlan, type BotMode, type LobbyState } from './net.ts';
 import { asMap, asTime, MAP_IDS, MAPS, TIME_IDS, TIMES, type MapId, type MapLook, type TimeId } from './render/looks.ts';
-import { BODIES, BOOM_DEFS, BOOMS, DECALS, FINISHES, packLoadout, TRAIL_DEFS, TRAILS } from './loadout.ts';
+import { BODIES, BOOM_DEFS, BOOMS, DECALS, FINISHES, GLOWS, packLoadout, packPaint, RIMS, TINTS, TOPPERS, TRAIL_DEFS, TRAILS } from './loadout.ts';
 import type { Stats } from './sim/world.ts';
 import { inviteLink } from '../core/invite';
 import { chromebook } from '../core/chromebook';
@@ -26,6 +26,8 @@ import { chromebook } from '../core/chromebook';
  * push scores, boost, countdowns, banners and the event feed; the menus call back through `on*`.
  */
 
+/** main paints offered as swatches (any other colour from the picker) */
+export const MAINS = [0x1458ff, 0xff5a0a, 0xe8ecf2, 0x16181d, 0x6a7380, 0xd8202a, 0xff4f9a, 0x9a4bff, 0x4a2bd8, 0x1aa8ff, 0x16c8b0, 0x1fa84a, 0x8ad41a, 0xffd21a, 0xff9a1a, 0x8a5a2b, 0x3a4a22, 0x0e2a5a, 0x5a0e1e, 0xd8c8a0];
 export const PAINTS = [0xffffff, 0x1b1d22, 0xffd23a, 0x39e07a, 0xff3b5c, 0xb06bff, 0x2ee6e6, 0xff8ad1, 0xa8ff3a, 0x8a5a2b, 0xc0c6d0, 0xff5a1f, 0x3a6bff, 0x00b38f, 0xffb3a1, 0x6a7380];
 const hex = (c: number) => '#' + (c % 0x1000000).toString(16).padStart(6, '0');
 
@@ -91,6 +93,12 @@ export interface Profile {
   body: number;
   trail: number;
   boom: number;
+  /** the main paint (-1: the team's colour), rims, window tint, underglow, topper (see Paint) */
+  main: number;
+  rim: number;
+  tint: number;
+  glow: number;
+  topper: number;
   fov: number;
   /** the music's volume 0…1 */
   music: number;
@@ -127,7 +135,7 @@ export interface Profile {
 const KB_LABEL = chromebook() ? 'Chromebook keyboard · controller' : 'Keyboard & mouse · controller';
 
 export function loadProfile(): Profile {
-  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.45, trans: 1.2, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0.6, map: 'apex', time: 'day', binds: defaultKeys(), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
+  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, main: -1, rim: 0, tint: 0, glow: 0, topper: 0, fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.45, trans: 1.2, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0.6, map: 'apex', time: 'day', binds: defaultKeys(), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
   try {
     const raw = JSON.parse(localStorage.getItem('boostball.profile') ?? '{}');
     // (profiles from before arenas and times: the old Day / Night switch)
@@ -182,6 +190,8 @@ export class UI {
   onJoin: (code: string) => void = () => {};
   onLobbyTeam: (team: 0 | 1) => void = () => {};
   onLobbyStart: () => void = () => {};
+  /** the showroom's boost button held (true) or let go */
+  onShowBoost: (on: boolean) => void = () => {};
   onLobbyLeave: () => void = () => {};
   /** the lobby's Garage button */
   onLobbyGarage: () => void = () => {};
@@ -265,22 +275,29 @@ export class UI {
     </div>
     <div class="screen" id="s-garage" hidden>
       <div class="field"><label>Car name <small>shown over your car in online matches</small></label><input type="text" class="i-name" id="i-name" maxlength="16" value="${esc(p.name)}" spellcheck="false" /></div>
-      <div class="tabs" id="g-tabs"><button data-tab="car" class="on">Car</button><button data-tab="paint">Paint</button><button data-tab="trail">Boost</button><button data-tab="boom">Goal explosion</button></div>
+      <div class="tabs" id="g-tabs"><button data-tab="car" class="on">Car</button><button data-tab="paint">Paint</button><button data-tab="extras">Wheels &amp; extras</button><button data-tab="trail">Boost</button><button data-tab="boom">Goal explosion</button></div>
       <div class="pane" data-pane="car">
         <div class="items" id="seg-body">${BODIES.map((b, k) => `<button data-v="${k}" class="item ${p.body === k ? 'on' : ''}"><span class="sw car">${BODY_ART[k]}</span><b>${b.name}</b><small>${b.blurb}</small></button>`).join('')}</div>
       </div>
       <div class="pane" data-pane="paint" hidden>
-        <div class="field"><label>Accent paint</label><div class="swatches" id="sw">${PAINTS.map((c) => `<button data-c="${c}" style="background:${hex(c)}" class="${c === p.accent ? 'on' : ''}"></button>`).join('')}</div></div>
+        <div class="field"><label>Main paint <small>the whole body</small></label><div class="swatches" id="sw-main"><button data-c="-1" class="teamsw ${p.main < 0 ? 'on' : ''}" title="Your team's colour">Team</button>${MAINS.map((c) => `<button data-c="${c}" style="background:${hex(c)}" class="${c === p.main ? 'on' : ''}" title="${hex(c)}"></button>`).join('')}<label class="pick ${p.main >= 0 && !MAINS.includes(p.main) ? 'on' : ''}" title="Any colour"><input type="color" id="c-main" value="${hex(p.main >= 0 ? p.main : 0x1458ff)}" /></label></div></div>
+        <div class="field"><label>Accent paint <small>decal, wing, trim</small></label><div class="swatches" id="sw">${PAINTS.map((c) => `<button data-c="${c}" style="background:${hex(c)}" class="${c === p.accent ? 'on' : ''}" title="${hex(c)}"></button>`).join('')}<label class="pick ${!PAINTS.includes(p.accent) ? 'on' : ''}" title="Any colour"><input type="color" id="c-acc" value="${hex(p.accent)}" /></label></div></div>
         <div class="field"><label>Decal</label><div class="seg wrap three" id="seg-decal">${DECALS.map((d, k) => `<button data-v="${k}" class="${p.decal === k ? 'on' : ''}">${d}</button>`).join('')}</div></div>
         <div class="field"><label>Finish</label><div class="seg" id="seg-finish">${FINISHES.map((d, k) => `<button data-v="${k}" class="${p.finish === k ? 'on' : ''}">${d}</button>`).join('')}</div></div>
-        <div class="hint">Your car wears your team's colour; the accent paints the decal, the wing and the rims.</div>
+        <div class="hint">With a main paint of your own, a light in your team's colour glows under the car so everyone can tell whose it is.</div>
+      </div>
+      <div class="pane" data-pane="extras" hidden>
+        <div class="field"><label>Rims</label><div class="swatches named" id="sw-rim">${RIMS.map((r, k) => `<button data-v="${k}" style="background:${r.c === 'accent' ? `conic-gradient(${hex(p.accent)} 0 50%, #b4bac4 0)` : hex(r.c)}" class="${p.rim === k ? 'on' : ''}" title="${r.name}"></button>`).join('')}</div></div>
+        <div class="field"><label>Window tint</label><div class="swatches" id="sw-tint">${TINTS.map((t, k) => `<button data-v="${k}" style="background:linear-gradient(160deg, ${hex(t.c)} 40%, #8aa0c0 140%)" class="${p.tint === k ? 'on' : ''}" title="${t.name}"></button>`).join('')}</div></div>
+        <div class="field"><label>Underglow</label><div class="swatches" id="sw-glow">${GLOWS.map((g, k) => `<button data-v="${k}" style="background:${g.c === null ? 'radial-gradient(circle,#2a3350 0 30%,#0c0f18 70%)' : g.c === 'team' ? 'linear-gradient(90deg,#2f7bff 50%,#ff6a10 50%)' : g.c === 'accent' ? hex(p.accent) : hex(g.c)}" class="${p.glow === k ? 'on' : ''}" title="${g.name}"></button>`).join('')}</div></div>
+        <div class="field"><label>Antenna topper</label><div class="seg wrap" id="seg-topper">${TOPPERS.map((t, k) => `<button data-v="${k}" class="${p.topper === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>
       </div>
       <div class="pane" data-pane="trail" hidden>
         <div class="items" id="seg-trail">${TRAILS.map((t, k) => `<button data-v="${k}" class="item ${p.trail === k ? 'on' : ''}"><span class="sw" style="background:${TRAIL_ART[k]}"></span><b>${t}</b><small>${TRAIL_BLURB[k]}</small></button>`).join('')}</div>
       </div>
       <div class="pane" data-pane="boom" hidden>
         <div class="items" id="seg-boom">${BOOMS.map((t, k) => `<button data-v="${k}" class="item ${p.boom === k ? 'on' : ''}"><span class="sw" style="background:${BOOM_ART[k]}"></span><b>${t}</b><small>${BOOM_BLURB[k]}</small></button>`).join('')}</div>
-        <button class="mbtn small" id="b-boom"><i class="ic">${ICON.go}</i><span>Preview explosion</span></button>
+
       </div>
       <button class="mbtn back" data-go="s-main"><i class="ic">${ICON.back}</i><span>Back</span></button>
     </div>
@@ -311,6 +328,10 @@ export class UI {
     </div>
     <button class="cc-go" data-go="s-garage">Open garage</button>
   </div>
+  <div class="showbar" id="showbar" hidden>
+    <button class="sb-btn" id="sb-boost"><i class="sb-ic boost"></i><span>Hold to boost</span></button>
+    <button class="sb-btn" id="sb-boom"><i class="sb-ic boom"></i><span>Goal explosion</span></button>
+  </div>
 </div>
 
 <div class="lobby" id="m-lobby" hidden>
@@ -321,7 +342,7 @@ export class UI {
     </div>
     <div class="lme">
       <div class="lme-name"><label for="l-name">Your name</label><input type="text" class="i-name" id="l-name" maxlength="16" spellcheck="false" autocomplete="off" /></div>
-      <button class="lme-car" id="l-garage"><i class="cc-sw" id="l-paint"></i><span><small>Your car</small><b id="l-car"></b></span><em>Garage · car, paint, boost, goal explosion</em></button>
+      <button class="lme-car" id="l-garage"><span class="lg-art"><i class="cc-sw" id="l-paint"></i><i class="cc-sw" id="l-trail"></i><i class="cc-sw" id="l-boom"></i></span><span class="lg-txt"><small>Your car · <b id="l-car"></b></small><strong>Customize it while you wait</strong><em>Paint, wheels, boost, goal explosion</em></span><span class="lg-go">Open garage</span></button>
     </div>
     <div class="teams">
       <div class="team b"><h3>Blue <button data-team="0">Join blue</button></h3><div id="l-blue"></div></div>
@@ -441,6 +462,52 @@ export class UI {
       this.profile.finish = Number(v);
       this.save();
     });
+    seg('#seg-topper', (v) => {
+      this.profile.topper = Number(v);
+      this.save();
+    });
+    // swatch rows: one picked, its value into the profile
+    const swatch = (id: string, f: (b: HTMLElement) => void) =>
+      this.$(id).addEventListener('click', (e) => {
+        const b = (e.target as HTMLElement).closest('button');
+        if (!b) return;
+        this.$(id)
+          .querySelectorAll('button, .pick')
+          .forEach((x) => x.classList.toggle('on', x === b));
+        f(b);
+        this.save();
+      });
+    swatch('#sw-main', (b) => (this.profile.main = Number(b.getAttribute('data-c'))));
+    swatch('#sw-rim', (b) => (this.profile.rim = Number(b.getAttribute('data-v'))));
+    swatch('#sw-tint', (b) => (this.profile.tint = Number(b.getAttribute('data-v'))));
+    swatch('#sw-glow', (b) => (this.profile.glow = Number(b.getAttribute('data-v'))));
+    // the colour pickers: any colour at all (the car follows as the picker moves)
+    const picker = (id: string, row: string, f: (c: number) => void) => {
+      const i = this.$<HTMLInputElement>(id);
+      const go = () => {
+        this.$(row)
+          .querySelectorAll('button, .pick')
+          .forEach((x) => x.classList.toggle('on', x === i.parentElement));
+        f(parseInt(i.value.slice(1), 16));
+        this.save();
+      };
+      i.addEventListener('input', go);
+      i.addEventListener('change', go);
+    };
+    picker('#c-main', '#sw-main', (c) => (this.profile.main = c));
+    picker('#c-acc', '#sw', (c) => (this.profile.accent = c));
+    // the showroom's buttons: fire your boost (held) and set off your goal explosion
+    const sbBoost = this.$('#sb-boost');
+    const hold = (on: boolean) => {
+      sbBoost.classList.toggle('on', on);
+      this.onShowBoost(on);
+    };
+    sbBoost.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      hold(true);
+    });
+    for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) sbBoost.addEventListener(ev, () => hold(false));
+    this.$('#sb-boom').addEventListener('click', () => this.onPreview('boom'));
     this.$('#b-go').addEventListener('click', () => this.onPlay(this.playSize, this.playSkill, this.playMin));
     this.$('#b-free').addEventListener('click', () => this.onFreeplay());
     this.$('#b-games').addEventListener('click', () => (location.href = './play.html?pick'));
@@ -470,7 +537,6 @@ export class UI {
     equip('#seg-body', 'body');
     equip('#seg-trail', 'trail');
     equip('#seg-boom', 'boom');
-    this.$('#b-boom').addEventListener('click', () => this.onPreview('boom'));
     // online play needs a name on the car first
     this.$('#b-friends').addEventListener('click', () => this.needName(() => this.screen('s-online')));
     const name2 = this.$<HTMLInputElement>('#i-name2');
@@ -503,6 +569,7 @@ export class UI {
       this.$('#sw')
         .querySelectorAll('button')
         .forEach((x) => x.classList.toggle('on', x === b));
+      this.$('#sw .pick')?.classList.remove('on');
       this.profile.accent = Number(b.getAttribute('data-c'));
       this.save();
     });
@@ -598,7 +665,7 @@ export class UI {
     (this.$('#tb-av') as HTMLElement).style.background = `linear-gradient(140deg, ${hex(p.accent)}, #1d5ae6)`;
     // the car card: what you've got equipped, each with its swatch
     this.$('#cc-body').textContent = BODIES[p.body]?.name ?? '';
-    (this.$('#cc-paint') as HTMLElement).style.background = `linear-gradient(135deg, #2f7bff 0 55%, ${hex(p.accent)} 55%)`;
+    (this.$('#cc-paint') as HTMLElement).style.background = `linear-gradient(135deg, ${p.main >= 0 ? hex(p.main) : '#2f7bff'} 0 55%, ${hex(p.accent)} 55%)`;
     this.$('#cc-finish').textContent = `${FINISHES[p.finish] ?? ''} · ${DECALS[p.decal] ?? ''}`;
     (this.$('#cc-trail') as HTMLElement).style.background = TRAIL_ART[p.trail] ?? '';
     this.$('#cc-trail-n').textContent = TRAILS[p.trail] ?? '';
@@ -768,6 +835,9 @@ export class UI {
   carColor(): number {
     return packLoadout(this.profile);
   }
+  carPaint(): number {
+    return packPaint(this.profile);
+  }
 
   /** a name of your own: 2+ characters, not the default */
   nameOk(): boolean {
@@ -797,6 +867,9 @@ export class UI {
 
   screen(id: string): void {
     this.root.querySelectorAll('#m-menu .screen').forEach((s) => ((s as HTMLElement).hidden = s.id !== id));
+    // (the showroom's boost / explosion buttons: on the main screen's turntable and in the garage)
+    this.$('#showbar').hidden = id !== 's-main' && id !== 's-garage';
+    if (this.$('#showbar').hidden) this.onShowBoost(false);
     this.onScreen(id);
   }
   showMenu(v: boolean): void {
@@ -826,7 +899,10 @@ export class UI {
     const ln = this.$('#l-name') as HTMLInputElement;
     if (document.activeElement !== ln) ln.value = this.profile.name;
     this.$('#l-car').textContent = BODIES[this.profile.body]?.name ?? 'Car';
-    (this.$('#l-paint') as HTMLElement).style.background = `linear-gradient(135deg, ${hex(this.profile.accent)} 50%, ${l.players.find((x) => x.id === me)?.team === 1 ? '#ff8a2a' : '#3d8bff'} 50%)`;
+    const teamHex = l.players.find((x) => x.id === me)?.team === 1 ? '#ff8a2a' : '#3d8bff';
+    (this.$('#l-paint') as HTMLElement).style.background = `linear-gradient(135deg, ${this.profile.main >= 0 ? hex(this.profile.main) : teamHex} 0 55%, ${hex(this.profile.accent)} 55%)`;
+    (this.$('#l-trail') as HTMLElement).style.background = TRAIL_ART[this.profile.trail] ?? '';
+    (this.$('#l-boom') as HTMLElement).style.background = BOOM_ART[this.profile.boom] ?? '';
     this.$('#l-title').textContent = l.inMatch ? 'Match in progress' : `${l.bots === 'full' ? `${l.size}v${l.size} ` : ''}private match`;
     const card = (p: LobbyState['players'][number]) =>
       `<div class="pl ${p.id === me ? 'me' : ''}"><i style="background:${hex(p.color)}"></i>${esc(p.name)}${p.bot ? ' <em>BOT</em>' : `<em>${p.id === 'host' ? 'HOST' : p.ping ? Math.round(p.ping) + ' ms' : ''}</em>`}${host && p.id !== 'host' && !p.bot ? `<button data-kick="${esc(p.id)}" title="Kick">✕</button>` : ''}</div>`;
@@ -837,7 +913,7 @@ export class UI {
     const plan = botPlan(l);
     const nb = plan.blue + plan.orange;
     const kick = `Kick-off: ${plan.size}v${plan.size}` + (nb ? ` · ${nb} bot${nb > 1 ? 's' : ''} (${plan.blue ? plan.blue + ' blue' : ''}${plan.blue && plan.orange ? ', ' : ''}${plan.orange ? plan.orange + ' orange' : ''})` : ' · no bots');
-    this.$('#l-wait').textContent = host ? kick : `${kick} · waiting for the host to start…`;
+    this.$('#l-wait').textContent = host ? kick : `${kick} · waiting for the host to start… open the garage to customize your car meanwhile`;
     const mark = (id: string, v: string) => this.$(id).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.getAttribute('data-v') === v));
     mark('#l-size', String(l.size));
     // (the team size only matters when every seat is filled)

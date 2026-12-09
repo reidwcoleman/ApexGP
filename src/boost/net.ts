@@ -25,6 +25,8 @@ export interface LobbyPlayer {
   name: string;
   team: 0 | 1;
   color: number;
+  /** the rest of the car's look (loadout.ts packPaint) */
+  paint?: number;
   bot: boolean;
   skill: number;
   ping: number;
@@ -59,14 +61,14 @@ export interface LobbyState {
 }
 
 export type CtlMsg =
-  | { t: 'hello'; name: string; color: number }
+  | { t: 'hello'; name: string; color: number; paint?: number }
   | { t: 'welcome'; id: string; lobby: LobbyState }
   | { t: 'lobby'; lobby: LobbyState }
   | { t: 'team'; team: 0 | 1 }
   /** a guest changed their name or their car in the lobby */
-  | { t: 'me'; name: string; color: number }
+  | { t: 'me'; name: string; color: number; paint?: number }
   | { t: 'chat'; from: string; text: string }
-  | { t: 'start'; roster: { name: string; team: 0 | 1; color: number; bot: boolean; skill: number; owner: string }[]; minutes: number; seed: number }
+  | { t: 'start'; roster: { name: string; team: 0 | 1; color: number; paint?: number; bot: boolean; skill: number; owner: string }[]; minutes: number; seed: number }
   | { t: 'toLobby' }
   | { t: 'ping'; ts: number }
   | { t: 'pong'; ts: number }
@@ -312,7 +314,7 @@ export class Guest2 {
 
   constructor(
     readonly code: string,
-    hello: { name: string; color: number },
+    hello: { name: string; color: number; paint?: number },
   ) {
     this.peer = new Peer({ config: { iceServers: ICE }, debug: 1 });
     const fail = setTimeout(() => this.close('Could not reach that lobby. Check the code, or the host may have left.'), 15000);

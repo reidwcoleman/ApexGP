@@ -32,6 +32,8 @@ export interface Player {
   skill: number;
   /** paint (hex) */
   color: number;
+  /** the rest of the car's look (loadout.ts packPaint): only drawn, never simulated */
+  paint?: number;
   /** who drives it: 'local', a peer id, or 'bot' */
   owner: string;
 }

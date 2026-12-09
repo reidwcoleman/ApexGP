@@ -27,8 +27,8 @@ export const BODIES: Body[] = [
   { name: 'Comet', blurb: 'Sleek fastback, finned tail', preset: 4 },
   { name: 'Bulldog', blurb: 'Tall armoured truck', preset: 5 },
 ];
-export const DECALS = ['Twin stripes', 'Blade', 'Le Mans', 'Two-tone', 'Hex', 'Clean'];
-export const FINISHES = ['Gloss', 'Matte', 'Metallic', 'Pearl'];
+export const DECALS = ['Twin stripes', 'Blade', 'Le Mans', 'Two-tone', 'Hex', 'Clean', 'Flames', 'Checker', 'Camo', 'Tiger'];
+export const FINISHES = ['Gloss', 'Matte', 'Metallic', 'Pearl', 'Satin', 'Chrome'];
 /** a boost trail: its name, what it does, its garage tile (CSS) and the jet's colour at the nozzle
  * (a hex, or the team's / the accent's / every colour) */
 export interface TrailDef {
@@ -115,5 +115,81 @@ export function unpackLoadout(color: number): Loadout {
     body: pick(hi % 16, BODIES.length),
     trail: pick(Math.floor(hi / 16) % 16, TRAILS.length),
     boom: pick(Math.floor(hi / 256) % 16, BOOMS.length),
+  };
+}
+
+/**
+ * The rest of a car's look, in a second number every roster carries beside `color` (`paint`):
+ *
+ *   bits  0–23  the main paint (rgb)     bits 29–31  window tint
+ *   bit   24    main paint on (else the   bits 32–35  underglow
+ *               team's colour)           bits 36–39  antenna topper
+ *   bits 25–28  rim colour
+ */
+export interface Paint {
+  /** the main paint, or -1: the team's colour */
+  main: number;
+  rim: number;
+  tint: number;
+  glow: number;
+  topper: number;
+}
+
+export const RIMS: { name: string; c: number | 'accent' }[] = [
+  { name: 'Silver', c: 0xb4bac4 },
+  { name: 'Black', c: 0x1a1c20 },
+  { name: 'Gunmetal', c: 0x4a4e56 },
+  { name: 'White', c: 0xf2f4f8 },
+  { name: 'Gold', c: 0xd8a83a },
+  { name: 'Bronze', c: 0x9a6a3a },
+  { name: 'Red', c: 0xd82a2a },
+  { name: 'Blue', c: 0x2a6ad8 },
+  { name: 'Green', c: 0x2ab85a },
+  { name: 'Pink', c: 0xff5aa8 },
+  { name: 'Orange', c: 0xff7a1a },
+  { name: 'Accent', c: 'accent' },
+];
+export const TINTS: { name: string; c: number }[] = [
+  { name: 'Dark', c: 0x05070c },
+  { name: 'Smoke', c: 0x2a2e36 },
+  { name: 'Gold', c: 0x5a4210 },
+  { name: 'Blue', c: 0x0a2a5a },
+  { name: 'Purple', c: 0x2a0e4a },
+  { name: 'Green', c: 0x0a3a1e },
+  { name: 'Rose', c: 0x4a0e22 },
+];
+export const GLOWS: { name: string; c: number | 'team' | 'accent' | null }[] = [
+  { name: 'Night only', c: null },
+  { name: 'Team', c: 'team' },
+  { name: 'Accent', c: 'accent' },
+  { name: 'White', c: 0xffffff },
+  { name: 'Cyan', c: 0x2ee6ff },
+  { name: 'Pink', c: 0xff3fb8 },
+  { name: 'Green', c: 0x39ff7a },
+  { name: 'Purple', c: 0x9a4bff },
+  { name: 'Gold', c: 0xffc93a },
+  { name: 'Red', c: 0xff2a2a },
+];
+export const TOPPERS = ['Ball', 'None', 'Cone', 'Cube', 'Ring', 'Star', 'Flag'];
+
+export function packPaint(p: Partial<Paint>): number {
+  const main = p.main ?? -1;
+  const on = main >= 0 ? 1 : 0;
+  const lo = (on ? main % B24 : 0) + on * B24 + pick(p.rim ?? 0, 16) * 2 ** 25 + pick(p.tint ?? 0, 8) * 2 ** 29;
+  const hi = pick(p.glow ?? 0, 16) + pick(p.topper ?? 0, 16) * 16;
+  return lo + hi * B32;
+}
+
+export function unpackPaint(v: number | undefined): Paint {
+  const c = Math.max(0, Math.floor(v ?? 0) || 0);
+  const lo = c % B32;
+  const hi = Math.floor(c / B32);
+  const on = Math.floor(lo / B24) % 2;
+  return {
+    main: on ? lo % B24 : -1,
+    rim: pick(Math.floor(lo / 2 ** 25) % 16, RIMS.length),
+    tint: pick(Math.floor(lo / 2 ** 29) % 8, TINTS.length),
+    glow: pick(hi % 16, GLOWS.length),
+    topper: pick(Math.floor(hi / 16) % 16, TOPPERS.length),
   };
 }

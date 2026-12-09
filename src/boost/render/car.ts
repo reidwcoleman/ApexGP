@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { chromebook } from '../../core/chromebook';
 import type { Car } from '../sim/car.ts';
-import { TRAIL_DEFS, unpackLoadout } from '../loadout.ts';
+import { GLOWS, type Paint, RIMS, TINTS, TRAIL_DEFS, unpackLoadout, unpackPaint } from '../loadout.ts';
 import { carModel, simplified } from './carmodel.ts';
 const LEAN_CAR = chromebook();
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -101,6 +101,14 @@ function grilleTex(): THREE.CanvasTexture {
 
 export { DECALS, FINISHES } from '../loadout.ts';
 
+/** the underglow's colour: the one picked, else the team's */
+function glowColour(pt: Paint, team: number, acc: THREE.Color): THREE.Color {
+  const g = GLOWS[pt.glow]?.c ?? null;
+  if (g === 'accent') return acc.clone();
+  if (typeof g === 'number') return new THREE.Color(g);
+  return new THREE.Color(team === 0 ? 0x2a7bff : 0xff7a1a);
+}
+
 export class CarView {
   readonly group = new THREE.Group();
   private readonly paint: THREE.MeshPhysicalMaterial;
@@ -119,6 +127,8 @@ export class CarView {
   readonly team: number;
   boostVis = 0;
   readonly loadout: ReturnType<typeof unpackLoadout>;
+  /** the rest of the look: main paint, rims, tint, underglow, topper */
+  readonly paintLook: Paint;
   /** where the boost jets leave the car (car frame), for the trail */
   readonly jets: THREE.Vector3[] = [];
   /** the height the car's origin rides at on flat ground */
@@ -135,13 +145,16 @@ export class CarView {
   private machK = 0;
 
   /** color: the accent in the low 24 bits, the decal and finish above them (see carLook) */
-  constructor(team: number, color: number, name?: string) {
+  constructor(team: number, color: number, name?: string, paint?: number) {
     this.team = team;
     const look = unpackLoadout(color);
     this.loadout = look;
+    const pt = unpackPaint(paint);
+    this.paintLook = pt;
     const { g, rig: R } = carModel(look.body);
     this.rest = -R.ground;
-    const teamC = new THREE.Color(TEAM_COLORS[team]);
+    // (the body in the team's colour unless a main paint of your own is picked)
+    const teamC = new THREE.Color(pt.main >= 0 ? pt.main : TEAM_COLORS[team]);
     const accC = new THREE.Color(look.accent);
     // the paint: candy gloss (a saturated base under a mirror clear coat), matte, metallic or pearl
     const fin = [
@@ -149,7 +162,11 @@ export class CarView {
       { metalness: 0.05, roughness: 0.62, clearcoat: 0.15, clearcoatRoughness: 0.6, envMapIntensity: 0.7 },
       { metalness: 0.88, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 2.2 },
       { metalness: 0.4, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.9, iridescence: 1, iridescenceIOR: 1.7, iridescenceThicknessRange: [250, 700] as [number, number] },
-    ][look.finish];
+      // satin: a soft sheen, between gloss and matte
+      { metalness: 0.3, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35, envMapIntensity: 1.2 },
+      // chrome: a mirror in the paint's colour
+      { metalness: 1, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2.8 },
+    ][look.finish] ?? { metalness: 0.35, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 2.2 };
     this.paint = new THREE.MeshPhysicalMaterial({ color: teamC, ...fin });
     const uAcc = { value: accC };
     const uTeam = { value: teamC.clone() };
@@ -168,7 +185,7 @@ export class CarView {
       sh.uniforms.uFlake = uFlake;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvObj = position;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nuniform vec3 uAcc;\nuniform vec3 uTeam;\nuniform float uDecal;\nuniform float uFlake;\nuniform vec3 uArchF;\nuniform vec3 uArchR;\nuniform float uWk;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vObj;\nuniform vec3 uAcc;\nuniform vec3 uTeam;\nuniform float uDecal;\nuniform float uFlake;\nuniform vec3 uArchF;\nuniform vec3 uArchR;\nuniform float uWk;\nfloat bbH(vec2 p){ p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }\nfloat bbN(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f); return mix(mix(bbH(i), bbH(i + vec2(1.0, 0.0)), u.x), mix(bbH(i + vec2(0.0, 1.0)), bbH(i + vec2(1.0, 1.0)), u.x), u.y); }')
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
@@ -211,8 +228,34 @@ export class CarView {
             float fill = step(hcell, smoothstep(30.0, -50.0, o.x) * 1.2 - 0.1);
             float inside = step(0.08, 0.5 - max(dot(abs(gh), normalize(hs)), abs(gh.x)));
             dec = max(lip, fill * inside * step(6.0, o.z));
-          } else dec = lip;
-          diffuseColor.rgb = mix(diffuseColor.rgb, uAcc, dec);
+          } else if (uDecal < 5.5) dec = lip;
+          vec3 decC = uAcc;
+          if (uDecal > 5.5 && uDecal < 6.5) {
+            // flames licking back from the nose over the bonnet and down the flanks, hot at their roots
+            float fx = (58.0 - o.x) / 75.0;
+            float fy = ay > 30.0 ? o.z * 1.3 : ay * 0.8;
+            float lick = 0.5 + 0.22 * sin(fy * 0.42) + 0.14 * sin(fy * 1.1 + 1.7) + 0.08 * sin(fy * 2.3 + 0.4);
+            float flame = step(fx, lick) * step(-0.05, fx) * step(1.0, o.z);
+            dec = max(lip, flame);
+            decC = mix(mix(uAcc, vec3(1.0, 0.82, 0.25), 0.7), uAcc, smoothstep(0.0, 0.45, fx / max(lick, 0.01)));
+          } else if (uDecal > 6.5 && uDecal < 7.5) {
+            // a chequered band over the bonnet, roof and deck
+            float ck = mod(floor(o.x / 5.0) + floor((ay * sign(o.y) + 40.0) / 5.0), 2.0);
+            dec = max(lip, ck * step(14.0, o.z) * step(ay, 16.0));
+          } else if (uDecal > 7.5 && uDecal < 8.5) {
+            // camouflage: blots in the accent and a darker shade of it
+            vec2 q = vec2(o.x, o.z + ay * 0.7) / 11.0;
+            float n1 = bbN(q) * 0.65 + bbN(q * 2.3 + 7.0) * 0.35;
+            float n2 = bbN(q * 1.6 + 3.1) * 0.65 + bbN(q * 3.1 + 1.0) * 0.35;
+            dec = max(lip, smoothstep(0.5, 0.53, n1) + smoothstep(0.58, 0.61, n2));
+            decC = mix(uAcc, uAcc * 0.42, smoothstep(0.58, 0.61, n2) * (1.0 - smoothstep(0.5, 0.53, n1)));
+            dec = min(dec, 1.0);
+          } else if (uDecal > 8.5) {
+            // tiger stripes raking back along the body
+            float tg = sin(o.x * 0.32 + (bbN(vec2(o.z * 0.12, ay * 0.07)) - 0.5) * 6.0 + ay * 0.06);
+            dec = max(lip, smoothstep(0.55, 0.72, tg) * step(3.0, o.z));
+          }
+          diffuseColor.rgb = mix(diffuseColor.rgb, decC, dec);
           // panel seams: the hood's edges, the doors
           float seam = (1.0 - smoothstep(0.12, 0.3, abs(ay - 21.5))) * step(38.0, o.x) * step(o.x, 72.0) * step(12.0, o.z);
           seam = max(seam, (1.0 - smoothstep(0.12, 0.3, abs(o.x + 12.0))) * step(33.0, ay) * step(4.0, o.z));
@@ -276,7 +319,7 @@ export class CarView {
     // The arena's capture is mostly the stands' stripes, which made the windows read as blinds: the
     // glass takes a little of it, and its own sky (bright overhead, falling to dark below the horizon,
     // a soft streak across) by fresnel, the way a windscreen catches the roof lights
-    const glass = new THREE.MeshPhysicalMaterial({ color: 0x05070c, roughness: 0.06, metalness: 0.1, envMapIntensity: 0.45, specularIntensity: 1 });
+    const glass = new THREE.MeshPhysicalMaterial({ color: TINTS[pt.tint]?.c ?? 0x05070c, roughness: 0.06, metalness: 0.1, envMapIntensity: 0.45, specularIntensity: 1 });
     glass.onBeforeCompile = (sh) => {
       sh.uniforms.uNight = carNight;
       sh.fragmentShader = sh.fragmentShader
@@ -304,7 +347,9 @@ export class CarView {
     // gunmetal rims (a painted accent shows on the calipers and the centre caps)
     // machined silver rims, a touch of the accent in them: they read as wheels from the chase camera
     // (dark rims went black at any distance)
-    const rimM = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0xb4bac4).lerp(accC, look.accent === 0xffffff ? 0 : 0.12), roughness: 0.24, metalness: 0.92, clearcoat: 0.6, clearcoatRoughness: 0.1, envMapIntensity: 1.7 });
+    const rimDef = RIMS[pt.rim]?.c ?? 0xb4bac4;
+    const rimC = rimDef === 'accent' ? accC.clone() : pt.rim === 0 ? new THREE.Color(0xb4bac4).lerp(accC, look.accent === 0xffffff ? 0 : 0.12) : new THREE.Color(rimDef);
+    const rimM = new THREE.MeshPhysicalMaterial({ color: rimC, roughness: 0.24, metalness: 0.92, clearcoat: 0.6, clearcoatRoughness: 0.1, envMapIntensity: 1.7 });
     const chrome = new THREE.MeshStandardMaterial({ color: 0xe8ecf2, roughness: 0.12, metalness: 1, envMapIntensity: 2 });
     const discM = new THREE.MeshStandardMaterial({ color: 0x3a3c42, roughness: 0.45, metalness: 0.8 });
     const dark = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.5, metalness: 0.5 });
@@ -423,7 +468,7 @@ export class CarView {
         transparent: true,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
-        uniforms: { uA: { value: 0 }, uC: { value: new THREE.Color(team === 0 ? 0x2a7bff : 0xff7a1a) }, uT: { value: 0 } },
+        uniforms: { uA: { value: 0 }, uC: { value: glowColour(pt, team, accC) }, uT: { value: 0 } },
         vertexShader: `varying vec2 vU; void main(){ vU = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
         fragmentShader: `uniform float uA; uniform vec3 uC; uniform float uT; varying vec2 vU; void main(){ vec2 q = vU * vec2(1.0, 1.25); float d = length(q); float k = pow(max(1.0 - d, 0.0), 2.0) * (0.85 + 0.15 * sin(uT * 3.0)); gl_FragColor = vec4(uC * k * uA * 2.2, k * uA); }`,
       });
@@ -549,10 +594,23 @@ export class CarView {
       rod.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
       rod.position.copy(base).addScaledVector(d, 15);
       this.group.add(rod);
-      const top = new THREE.Mesh(new THREE.SphereGeometry(2.4, 14, 10), accentM);
-      top.position.copy(base).addScaledVector(d, 30);
-      top.castShadow = true;
-      this.group.add(top);
+      // the topper on the antenna: a ball, a cone, a cube, a ring, a star or a little flag
+      const tg = [
+        new THREE.SphereGeometry(2.4, 14, 10),
+        null,
+        new THREE.ConeGeometry(2.6, 6, 12).rotateX(0),
+        new THREE.BoxGeometry(4, 4, 4),
+        new THREE.TorusGeometry(2.8, 0.8, 8, 20),
+        new THREE.OctahedronGeometry(3.4, 0),
+        new THREE.PlaneGeometry(11, 7).translate(-5.5, 0, 0).rotateX(Math.PI / 2),
+      ][pt.topper];
+      if (tg) {
+        const top = new THREE.Mesh(tg, pt.topper === 6 ? new THREE.MeshStandardMaterial({ color: accC, side: THREE.DoubleSide, roughness: 0.6 }) : accentM);
+        top.position.copy(base).addScaledVector(d, pt.topper === 6 ? 27 : 30);
+        if (pt.topper !== 6) top.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d);
+        top.castShadow = true;
+        this.group.add(top);
+      }
     }
     // wheels: the right-hand ones mirrored so every rim's face looks out
     const caliperM = new THREE.MeshPhysicalMaterial({ color: accC.clone().lerp(new THREE.Color(0xff2a1a), look.accent === 0xffffff ? 0.8 : 0), roughness: 0.35, metalness: 0.3, clearcoat: 1 });
@@ -726,7 +784,10 @@ export class CarView {
       shadowPush(tmpM.multiplyMatrices(this.group.matrix, this.contact.matrix), sm.uniforms.uA.value);
     }
     const um = this.under.material as THREE.ShaderMaterial;
-    um.uniforms.uA.value += ((down >= 2 ? 0.85 * carNight.value : 0) - um.uniforms.uA.value) * Math.min(1, dt * (down >= 2 ? 8 : 40));
+    // (at night always; by day too when an underglow is picked, or the body wears a paint of its own:
+    // then the team's light under it says whose car it is)
+    const glowOn = this.paintLook.glow > 0 || this.paintLook.main >= 0;
+    um.uniforms.uA.value += ((down >= 2 ? 0.85 * Math.max(carNight.value, glowOn ? 0.55 : 0) : 0) - um.uniforms.uA.value) * Math.min(1, dt * (down >= 2 ? 8 : 40));
     um.uniforms.uT.value = t;
     this.under.visible = um.uniforms.uA.value > 0.01;
     // the jets light up the ground behind the car while it's down on it

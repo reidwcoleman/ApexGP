@@ -312,7 +312,7 @@ export class Game {
     this.visOff = [];
     roster.forEach((p, i) => {
       this.world.addCar(p);
-      const v = new CarView(p.team, p.color, this.mode === 'host' || this.mode === 'guest' ? p.name : undefined);
+      const v = new CarView(p.team, p.color, this.mode === 'host' || this.mode === 'guest' ? p.name : undefined, p.paint);
       v.setEnv(this.reflect);
       this.views.push(v);
       this.field.add(v.group);
@@ -331,7 +331,7 @@ export class Game {
     const names = ['Blaze', 'Nova', 'Vortex', 'Comet', 'Torque', 'Rook', 'Jinx', 'Sundown', 'Echo', 'Maverick', 'Pulse', 'Sizzle', 'Turbo', 'Halo'];
     const r: Player[] = [];
     let n = Math.floor(Math.random() * names.length);
-    if (withMe) r.push({ name: this.ui.profile.name, team: 0, bot: false, skill: 1, color: this.ui.carColor(), owner: 'local' });
+    if (withMe) r.push({ name: this.ui.profile.name, team: 0, bot: false, skill: 1, color: this.ui.carColor(), paint: this.ui.carPaint(), owner: 'local' });
     for (const team of [0, 1] as Team[]) {
       const have = r.filter((p) => p.team === team).length;
       for (let k = have; k < size; k++) r.push({ name: names[n++ % names.length], team, bot: true, skill, color: botLoadout(n, k), owner: 'bot' });
@@ -381,7 +381,7 @@ export class Game {
 
   freeplay(): void {
     this.mode = 'freeplay';
-    this.setup([{ name: this.ui.profile.name, team: 0, bot: false, skill: 1, color: this.ui.carColor(), owner: 'local' }], true);
+    this.setup([{ name: this.ui.profile.name, team: 0, bot: false, skill: 1, color: this.ui.carColor(), paint: this.ui.carPaint(), owner: 'local' }], true);
     this.me = 0;
     this.world.start({ freeplay: true, unlimitedBoost: true });
     this.world.placeBall(0, 600, BALL.REST_Z);
@@ -566,11 +566,12 @@ export class Game {
     ui.onPreview = (w) => {
       this.previewTrail = w === 'trail';
       if (w === 'boom' && this.showcase) {
-        // (on the far side of the car from the orbiting camera)
-        const a = this.time * 0.35;
+        // (on the far side of the car from the camera: the showroom's or the orbiting garage's)
+        const a = this.hero ? -0.75 + Math.sin(this.time * 0.13) * 0.08 : this.time * 0.35;
         this.gfx.preview(-Math.cos(a) * 760, -Math.sin(a) * 760, 200, 0, this.ui.profile.boom, 0.42);
       }
     };
+    ui.onShowBoost = (on) => (this.showBoost = on);
     ui.onScreen = (id) => {
       if (this.lobbyGarage) {
         if (id !== 's-garage') this.closeLobbyGarage();
@@ -731,7 +732,7 @@ export class Game {
     h.onOpen = () => {
       this.lobby = {
         code: h.code,
-        players: [{ id: 'host', name: this.ui.profile.name, team: 0, color: this.ui.carColor(), bot: false, skill: 1, ping: 0 }],
+        players: [{ id: 'host', name: this.ui.profile.name, team: 0, color: this.ui.carColor(), paint: this.ui.carPaint(), bot: false, skill: 1, ping: 0 }],
         size: 2,
         minutes: 5,
         bots: 'none',
@@ -780,7 +781,7 @@ export class Game {
       const blue = L.players.filter((p) => p.team === 0).length;
       const orange = L.players.filter((p) => p.team === 1).length;
       const name = (m.name || 'Player').slice(0, 16);
-      L.players.push({ id: from, name, team: blue <= orange ? 0 : 1, color: m.color, bot: false, skill: 1, ping: 0 });
+      L.players.push({ id: from, name, team: blue <= orange ? 0 : 1, color: m.color, paint: Number.isFinite(m.paint) ? m.paint : undefined, bot: false, skill: 1, ping: 0 });
       this.host.send(from, { t: 'welcome', id: from, lobby: L });
       this.ui.chat('Lobby', `${name} joined.`);
       this.host.broadcast({ t: 'chat', from: 'Lobby', text: `${name} joined.` });
@@ -800,6 +801,7 @@ export class Game {
       }
       p.name = name;
       if (Number.isFinite(m.color)) p.color = m.color;
+      if (Number.isFinite(m.paint)) p.paint = m.paint;
       this.pushLobby();
     } else if (m.t === 'skip') {
       this.hostSkip(from);
@@ -832,17 +834,19 @@ export class Game {
     if (!L) return;
     const name = this.ui.profile.name;
     const color = this.ui.carColor();
+    const paint = this.ui.carPaint();
     if (this.host) {
       const me = L.players.find((p) => p.id === 'host');
-      if (!me || (me.name === name && me.color === color)) return;
+      if (!me || (me.name === name && me.color === color && me.paint === paint)) return;
       if (me.name !== name) {
         this.host.broadcast({ t: 'chat', from: 'Lobby', text: `${me.name} is now ${name}.` });
         this.ui.chat('Lobby', `${me.name} is now ${name}.`);
       }
       me.name = name;
       me.color = color;
+      me.paint = paint;
       this.pushLobby();
-    } else this.guest?.send({ t: 'me', name, color });
+    } else this.guest?.send({ t: 'me', name, color, paint });
   }
 
   private pushLobby(): void {
@@ -855,7 +859,7 @@ export class Game {
   private startOnline(): void {
     const L = this.lobby;
     if (!L || !this.host) return;
-    const roster: Player[] = L.players.map((p) => ({ name: p.name, team: p.team, bot: false, skill: 1, color: p.color, owner: p.id }));
+    const roster: Player[] = L.players.map((p) => ({ name: p.name, team: p.team, bot: false, skill: 1, color: p.color, paint: p.paint, owner: p.id }));
     const plan = botPlan(L);
     const names = ['Blaze', 'Nova', 'Vortex', 'Comet', 'Torque', 'Rook', 'Jinx', 'Echo'];
     let n = 0;
@@ -906,7 +910,7 @@ export class Game {
     }
     this.leaveNet();
     this.ui.onlineMsg(`Connecting to ${code}…`);
-    const g = (this.guest = new Guest2(code, { name: this.ui.profile.name, color: this.ui.carColor() }));
+    const g = (this.guest = new Guest2(code, { name: this.ui.profile.name, color: this.ui.carColor(), paint: this.ui.carPaint() }));
     g.onClose = (why) => {
       if (this.guest !== g) return;
       this.guest = null;
@@ -2083,9 +2087,11 @@ export class Game {
   private logo: THREE.Object3D | null = null;
   /** the garage's car is showing off its boost trail */
   private previewTrail = false;
+  /** the showroom's boost button is held */
+  private showBoost = false;
   private buildShowcase(): void {
     if (this.showcase) this.field.remove(this.showcase.group);
-    const v = (this.showcase = new CarView(0, this.ui.carColor(), this.ui.profile.name));
+    const v = (this.showcase = new CarView(0, this.ui.carColor(), this.ui.profile.name, this.ui.carPaint()));
     v.setEnv(this.reflect);
     this.field.add(v.group);
   }
@@ -2097,12 +2103,13 @@ export class Game {
     if (this.hero) v.group.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.time * 0.22 + 2.2);
     else v.group.quaternion.identity();
     v.group.visible = true;
-    v.idle(this.time, dt, this.previewTrail);
+    const boosting = this.previewTrail || this.showBoost;
+    v.idle(this.time, dt, boosting);
     this.podium.group.visible = this.hero;
     this.logo ??= this.arena.root.getObjectByName('centreLogo') ?? null;
     if (this.logo) this.logo.visible = !this.hero;
     this.podium.update(this.time);
-    if (this.previewTrail) this.trail(-1, new V3(0, 0, v.rest + lift), v.group.quaternion, new V3(), 0.4);
+    if (boosting) this.trail(-1, new V3(0, 0, v.rest + lift), v.group.quaternion, new V3(), 0.4);
     if (this.hero) {
       // a low three-quarter shot, the car to the right of the menu, the camera breathing a little
       const a = -0.75 + Math.sin(this.time * 0.13) * 0.08;

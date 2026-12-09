@@ -493,14 +493,20 @@
 .lobby .lme-name label { font-size: 10px; letter-spacing: 0.24em; font-weight: 800; text-transform: uppercase; color: var(--dim); }
 .lobby .lme-name input { width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.35); color: var(--ink); font-family: var(--display); font-size: 18px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.02em; outline: none; transition: border-color 0.2s, box-shadow 0.2s; }
 .lobby .lme-name input:focus { border-color: var(--volt); box-shadow: 0 0 0 3px rgba(212, 255, 58, 0.18); }
-.lobby .lme-car { flex: 1; display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 14px; border: 0; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: box-shadow 0.2s, transform 0.2s var(--ease), background 0.2s; }
-.lobby .lme-car:hover, .lobby .lme-car:focus-visible { box-shadow: inset 0 0 0 1px var(--volt), 0 10px 26px rgba(212, 255, 58, 0.12); transform: translateY(-1px); outline: none; }
-.lobby .lme-car .cc-sw { width: 40px; height: 40px; border-radius: 11px; flex: none; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }
-.lobby .lme-car span { display: flex; flex-direction: column; gap: 2px; }
-.lobby .lme-car small { font-size: 10px; letter-spacing: 0.24em; font-weight: 800; text-transform: uppercase; color: var(--dim); }
-.lobby .lme-car b { font-family: var(--display); font-size: 18px; font-weight: 800; text-transform: uppercase; }
-.lobby .lme-car em { margin-left: auto; font-style: normal; font-size: 12px; font-weight: 700; color: var(--volt); letter-spacing: 0.04em; }
-@media (max-width: 760px) { .lobby .lme { flex-direction: column; } .lobby .lme-name { flex: none; } .lobby .lme-car em { display: none; } }
+.lobby .lme-car { position: relative; flex: 1; display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-radius: 16px; border: 0; background: linear-gradient(110deg, rgba(212, 255, 58, 0.14), rgba(212, 255, 58, 0.03) 55%), var(--panel); box-shadow: inset 0 0 0 1px rgba(212, 255, 58, 0.45), 0 10px 30px rgba(212, 255, 58, 0.08); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: box-shadow 0.2s, transform 0.2s var(--ease), background 0.2s; overflow: hidden; }
+.lobby .lme-car::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.08) 45%, transparent 60%); transform: translateX(-100%); animation: lgShine 3.6s var(--ease) 1s infinite; pointer-events: none; }
+@keyframes lgShine { 0%, 60% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+.lobby .lme-car:hover, .lobby .lme-car:focus-visible { box-shadow: inset 0 0 0 2px var(--volt), 0 14px 34px rgba(212, 255, 58, 0.2); transform: translateY(-1px); outline: none; }
+.lobby .lme-car .lg-art { display: flex; flex: none; }
+.lobby .lme-car .cc-sw { width: 38px; height: 38px; border-radius: 11px; flex: none; box-shadow: 0 0 0 3px #10141f, inset 0 0 0 1px rgba(255, 255, 255, 0.18); }
+.lobby .lme-car .cc-sw + .cc-sw { margin-left: -10px; }
+.lobby .lme-car .lg-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.lobby .lme-car small { font-size: 10px; letter-spacing: 0.2em; font-weight: 800; text-transform: uppercase; color: var(--dim); }
+.lobby .lme-car small b { color: var(--ink); }
+.lobby .lme-car strong { font-family: var(--display); font-size: 17px; font-weight: 800; text-transform: uppercase; letter-spacing: -0.01em; color: #fff; }
+.lobby .lme-car em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--dim); }
+.lobby .lme-car .lg-go { margin-left: auto; flex: none; padding: 10px 16px; border-radius: 999px; background: var(--volt); color: #0b0e16; font: 800 12px/1 var(--display); letter-spacing: 0.1em; text-transform: uppercase; }
+@media (max-width: 760px) { .lobby .lme { flex-direction: column; } .lobby .lme-name { flex: none; } .lobby .lme-car em, .lobby .lme-car .lg-go { display: none; } }
 /* the first-time controls setup (Chromebook mode) */
 .setup { width: min(940px, 94vw); max-height: 92vh; overflow: auto; padding: 26px 28px; border-radius: 24px; background: rgba(10, 13, 22, 0.9); box-shadow: inset 0 0 0 1px var(--line), 0 30px 80px rgba(0, 0, 0, 0.55); animation: pop2 0.35s var(--ease); gap: 16px; }
 .setup .su-head small { color: var(--volt); font: 700 11px var(--display); letter-spacing: 0.16em; text-transform: uppercase; }
@@ -516,3 +522,27 @@
 .su-card.on { background: rgba(212, 255, 58, 0.09); box-shadow: inset 0 0 0 2px var(--volt); }
 .su-card.on b::after { content: ' ✓'; color: var(--volt); }
 @media (max-width: 760px) { .su-opts { grid-template-columns: 1fr; } }
+
+/* garage: the team chip, the colour picker swatch, the extras rows */
+.swatches .teamsw { font-family: var(--display); font-size: 9.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #fff; background: linear-gradient(135deg, #2f7bff 0 50%, #ff6a10 50%); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
+.swatches .pick { position: relative; aspect-ratio: 1; border-radius: 12px; cursor: pointer; background: conic-gradient(#ff3b5c, #ffd23a, #39e07a, #2ee6e6, #3a6bff, #b06bff, #ff3b5c); box-shadow: inset 0 0 0 3px rgba(10, 13, 22, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.2); transition: transform 0.2s var(--spring), box-shadow 0.2s; overflow: hidden; }
+.swatches .pick::after { content: '+'; position: absolute; inset: 0; display: grid; place-items: center; font: 800 18px/1 var(--display); color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); pointer-events: none; }
+.swatches .pick:hover { transform: scale(1.1); }
+.swatches .pick.on { transform: scale(1.1); box-shadow: 0 0 0 3px var(--volt), 0 0 18px rgba(212, 255, 58, 0.45); }
+.swatches .pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.field label small { margin-left: 8px; font-size: 10px; letter-spacing: 0.08em; color: var(--faint); text-transform: none; font-weight: 600; }
+
+/* the showroom's buttons: fire your boost, set off your goal explosion */
+.showbar { position: absolute; right: 3vw; bottom: 4vh; display: flex; gap: 10px; padding: 8px; border-radius: 999px; background: rgba(10, 13, 22, 0.72); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); box-shadow: inset 0 0 0 1px var(--line), 0 18px 50px rgba(0, 0, 0, 0.45); pointer-events: auto; animation: rise 0.5s var(--ease) 0.4s both; z-index: 3; }
+.showbar[hidden] { display: none; }
+.sb-btn { display: flex; align-items: center; gap: 9px; height: 42px; padding: 0 18px 0 12px; border: 0; border-radius: 999px; cursor: pointer; background: rgba(255, 255, 255, 0.06); color: #fff; font: 700 12px/1 var(--display); letter-spacing: 0.1em; text-transform: uppercase; transition: background 0.2s, transform 0.2s var(--spring); user-select: none; -webkit-user-select: none; touch-action: none; }
+.sb-btn:hover { background: rgba(255, 255, 255, 0.12); }
+.sb-btn:active, .sb-btn.on { transform: scale(0.96); background: var(--volt); color: #0b0e16; }
+.sb-ic { width: 22px; height: 22px; border-radius: 50%; flex: none; }
+.sb-ic.boost { background: radial-gradient(circle at 35% 50%, #fff 0 18%, #6ab8ff 30%, #1458ff 60%, transparent 72%); box-shadow: 0 0 12px #3a8bff; }
+.sb-ic.boom { background: radial-gradient(circle, #fff 0 14%, #ffd080 26%, #ff6a20 44%, transparent 70%); box-shadow: 0 0 12px #ff7a30; }
+.sb-btn.on .sb-ic.boost { box-shadow: 0 0 16px #fff; }
+/* (on the main screen it sits left of the car card) */
+.menu .side:has(#s-main:not([hidden])) ~ .showbar { right: calc(3vw + 318px); }
+@media (max-width: 1100px), (max-height: 700px) { .menu .side:has(#s-main:not([hidden])) ~ .showbar { right: 3vw; } }
+@media (max-width: 720px) { .showbar { bottom: 12px; right: 12px; } .sb-btn { height: 38px; padding: 0 14px 0 10px; font-size: 11px; } }
