@@ -66,6 +66,8 @@ try {
   lap('start');
   console.info(`[boost] loaded in ${Math.round(performance.now() - t0)} ms: ${took.join(', ')}`);
   loading.classList.add('done');
+  // (Chromebook mode, the very first time: how do you want to play?)
+  game.ui.maybeSetup();
   setTimeout(() => loading.remove(), 900);
   const q = new URLSearchParams(location.search);
   setTimeout(() => (window.__ready = true), Number(q.get('settle') ?? 1200));

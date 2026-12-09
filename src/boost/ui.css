@@ -501,3 +501,21 @@
 .lobby .lme-car b { font-family: var(--display); font-size: 18px; font-weight: 800; text-transform: uppercase; }
 .lobby .lme-car em { margin-left: auto; font-style: normal; font-size: 12px; font-weight: 700; color: var(--volt); letter-spacing: 0.04em; }
 @media (max-width: 760px) { .lobby .lme { flex-direction: column; } .lobby .lme-name { flex: none; } .lobby .lme-car em { display: none; } }
+/* dev mode's tag on the boost gauge */
+.boost .devb { position: absolute; top: -6px; right: -4px; padding: 2px 7px; border-radius: 999px; background: #ff3b6b; color: #fff; font: 800 10px var(--display); letter-spacing: 0.12em; box-shadow: 0 2px 10px rgba(255, 59, 107, 0.5); }
+.boost .devb[hidden] { display: none; }
+/* the first-time controls setup (Chromebook mode) */
+.setup { width: min(940px, 94vw); max-height: 92vh; overflow: auto; padding: 26px 28px; border-radius: 24px; background: rgba(10, 13, 22, 0.9); box-shadow: inset 0 0 0 1px var(--line), 0 30px 80px rgba(0, 0, 0, 0.55); animation: pop2 0.35s var(--ease); gap: 16px; }
+.setup .su-head small { color: var(--volt); font: 700 11px var(--display); letter-spacing: 0.16em; text-transform: uppercase; }
+.setup .su-head h2 { margin: 6px 0 4px; font: 900 34px var(--display); text-transform: uppercase; letter-spacing: -0.03em; }
+.setup .su-head p { margin: 0; color: var(--dim); font-weight: 600; }
+.su-opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.su-card { display: flex; flex-direction: column; gap: 7px; align-items: stretch; text-align: left; border: 0; padding: 16px 16px 14px; border-radius: 16px; background: rgba(255, 255, 255, 0.05); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); cursor: pointer; transition: background 0.15s, box-shadow 0.15s, transform 0.15s; }
+.su-card b { font: 800 18px var(--display); text-transform: uppercase; letter-spacing: -0.01em; margin-bottom: 4px; }
+.su-card span { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; }
+.su-card em { font-style: normal; color: var(--dim); font-weight: 600; }
+.su-card kbd { font: 700 12px var(--body, inherit); padding: 3px 8px; border-radius: 7px; background: rgba(255, 255, 255, 0.08); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.08); white-space: nowrap; }
+.su-card:hover { background: rgba(255, 255, 255, 0.09); transform: translateY(-2px); }
+.su-card.on { background: rgba(212, 255, 58, 0.09); box-shadow: inset 0 0 0 2px var(--volt); }
+.su-card.on b::after { content: ' ✓'; color: var(--volt); }
+@media (max-width: 760px) { .su-opts { grid-template-columns: 1fr; } }

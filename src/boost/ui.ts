@@ -1,4 +1,19 @@
 import { ACTS, defaultKeys, DEFAULT_PAD, keyName, OLD_PAD_ROLL, padName, PRESETS, type Act, type KeyBinds, type PadBinds } from './input.ts';
+
+/** a layout's card on the first-time setup: its name and its main keys */
+function setupCard(id: string, name: string, k: KeyBinds): string {
+  const key = (a: Act) => [k[a][0], k[a][1]].filter(Boolean).map(keyName).join(' / ') || '—';
+  const drive = [k.forward[0], k.left[0], k.reverse[0], k.right[0]].map(keyName).join(' ');
+  const rows: [string, string][] = [
+    ['Drive', drive],
+    ['Jump', key('jump')],
+    ['Boost', key('boost')],
+    ['Powerslide', key('slide')],
+    ['Air roll', key('airRoll')],
+    ['Ball cam', key('ballCam')],
+  ];
+  return `<button class="su-card" data-su="${id}"><b>${name}</b>${rows.map(([a, b]) => `<span><em>${a}</em><kbd>${b}</kbd></span>`).join('')}</button>`;
+}
 import { botPlan, type BotMode, type LobbyState } from './net.ts';
 import { asMap, asTime, MAP_IDS, MAPS, TIME_IDS, TIMES, type MapId, type MapLook, type TimeId } from './render/looks.ts';
 import { BODIES, BOOMS, DECALS, FINISHES, packLoadout, TRAILS } from './loadout.ts';
@@ -345,7 +360,7 @@ export class UI {
 <div class="hud" id="hud" hidden>
   <div class="sb"><div class="s b"><span id="h-sb">0</span></div><div class="clock" id="h-clk"><span>5:00</span></div><div class="s o"><span id="h-so">0</span></div></div>
   <div class="feed"></div>
-  <div class="boost"><svg viewBox="0 0 200 200" id="h-bsvg"></svg><div class="num" id="h-bn">33</div><div class="lbl">BOOST</div></div>
+  <div class="boost"><svg viewBox="0 0 200 200" id="h-bsvg"></svg><div class="num" id="h-bn">33</div><div class="lbl">BOOST</div><div class="devb" id="h-dev" hidden>DEV</div></div>
   <div class="count" id="h-count"></div>
   <div class="banner" id="h-banner"><div class="big" id="h-bbig"></div><div class="sub" id="h-bsub"></div></div>
   <div class="camtag" id="h-cam">BALL CAM</div>
@@ -391,6 +406,13 @@ export class UI {
     </div>
     <div class="row"><button class="mbtn small" id="b-reset"><span>Reset to defaults</span></button><button class="mbtn primary small" id="b-done" data-pad-back><span>Done</span></button></div>
     <div class="capture" id="b-cap" hidden><div><b id="b-cap-t">Press a key</b><small>Esc cancels · Delete clears</small><button class="mbtn small" id="b-cap-x" data-cap-ui><span>Cancel</span></button></div></div>
+  </div>
+</div>
+<div class="overlay" id="o-setup" hidden>
+  <div class="setup screen">
+    <div class="su-head"><small>Chromebook mode · first time here</small><h2>Set up your controls</h2><p>Pick the layout that suits you. You can change any key later in Controls.</p></div>
+    <div class="su-opts" id="su-opts">${PRESETS.map((x) => setupCard(x.id, x.name, x.keys)).join('')}</div>
+    <div class="row"><button class="mbtn small" id="su-own"><span>Set my own keys</span></button><button class="mbtn primary small" id="su-go"><span>Use this layout</span></button></div>
   </div>
 </div>
 <div class="overlay" id="o-end" hidden><div class="end screen" id="end"></div></div>
@@ -613,6 +635,37 @@ export class UI {
     };
     this.$('#b-binds').addEventListener('click', open);
     this.$('#p-binds').addEventListener('click', open);
+    // the first-time setup (Chromebook mode): pick a layout, or start from one and set your own
+    let pick = 'cb';
+    const mark = () => this.$('#su-opts').querySelectorAll<HTMLElement>('[data-su]').forEach((el) => el.classList.toggle('on', el.dataset.su === pick));
+    this.$('#su-opts').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-su]');
+      if (!b) return;
+      pick = b.dataset.su!;
+      mark();
+    });
+    const choose = () => {
+      const pr = PRESETS.find((x) => x.id === pick) ?? PRESETS[PRESETS.length - 1];
+      this.profile.binds = structuredClone(pr.keys);
+      this.save();
+      try {
+        localStorage.setItem('boostball.cbSetup', '1');
+      } catch {
+        /* asked again next time */
+      }
+      this.$('#o-setup').hidden = true;
+      return pr;
+    };
+    this.$('#su-go').addEventListener('click', () => this.toast(`${choose().name} controls saved · change them any time in Controls`, 3200));
+    this.$('#su-own').addEventListener('click', () => {
+      choose();
+      open();
+    });
+    this.showSetup = () => {
+      pick = PRESETS.find((x) => ACTS.every((a) => this.profile.binds[a.id][0] === x.keys[a.id][0] && this.profile.binds[a.id][1] === x.keys[a.id][1]))?.id ?? 'cb';
+      mark();
+      this.$('#o-setup').hidden = false;
+    };
     this.$('#b-done').addEventListener('click', () => {
       this.stopCapture();
       this.$('#o-binds').hidden = true;
@@ -721,7 +774,7 @@ export class UI {
 
   /** a menu or overlay is up (the pad drives the focus ring, not the car) */
   menuOpen(): boolean {
-    return ['#m-menu', '#m-lobby', '#o-pause', '#o-end', '#o-binds'].some((id) => !this.$(id).hidden);
+    return ['#m-menu', '#m-lobby', '#o-pause', '#o-end', '#o-binds', '#o-setup'].some((id) => !this.$(id).hidden);
   }
 
   // ------------------------------------------------------------ screens
@@ -846,10 +899,11 @@ export class UI {
   }
 
   private lastBoost = -1;
-  drawBoost(v: number, team = 0): void {
+  drawBoost(v: number, team = 0, max = 100): void {
     void team;
     const b = Math.round(v);
-    if (b === this.lastBoost) return;
+    if (b === this.lastBoost && max === this.lastMax) return;
+    this.lastMax = max;
     // (a pad picked up: the gauge kicks)
     if (this.lastBoost >= 0 && b - this.lastBoost >= 10) {
       const el = this.$('.boost');
@@ -860,19 +914,19 @@ export class UI {
     this.lastBoost = b;
     setText(this.$('#h-bn'), String(b));
     const box = this.$('.boost');
-    box.classList.toggle('full', b >= 100);
+    box.classList.toggle('full', b >= max);
     box.classList.toggle('empty', b <= 0);
     // the gauge: a dark disc in a bevelled rim, and round it 30 segments over 300° (open at the
     // bottom) that fill clockwise, deep orange at the start burning to yellow at the top end, the
     // last lit segment part-filled; a glow under the lit ones, white-hot when the tank is full.
     // Built once; each change only touches the segments that changed
     const g = (this.gauge ??= this.buildGauge());
-    const f = Math.max(0, Math.min(1, b / 100));
+    const f = Math.max(0, Math.min(1, b / max));
     const lit = f * GAUGE_N;
     for (let k = 0; k < GAUGE_N; k++) {
       const part = Math.max(0, Math.min(1, lit - k));
       const u = k / (GAUGE_N - 1);
-      const c = part <= 0 ? '' : b >= 100 ? `hsl(${48 + u * 10}, 100%, ${70 + u * 14}%)` : `hsl(${16 + u * 34}, 100%, ${52 + u * 10}%)`;
+      const c = part <= 0 ? '' : b >= max ? `hsl(${48 + u * 10}, 100%, ${70 + u * 14}%)` : `hsl(${16 + u * 34}, 100%, ${52 + u * 10}%)`;
       const key = part <= 0 ? '' : `${part.toFixed(2)}${c}`;
       if (g.key[k] === key) continue;
       g.key[k] = key;
@@ -883,9 +937,37 @@ export class UI {
         el.setAttribute('fill', c || 'none');
       }
     }
-    if (g.glowG) g.glowG.setAttribute('opacity', b >= 100 ? '0.95' : '0.6');
+    if (g.glowG) g.glowG.setAttribute('opacity', b >= max ? '0.95' : '0.6');
     const head = GAUGE_A0 + GAUGE_SW * f;
-    g.head.setAttribute('d', b > 0 && b < 100 ? `M${gaugePt(74, head)} L${gaugePt(98, head)}` : '');
+    g.head.setAttribute('d', b > 0 && b < max ? `M${gaugePt(74, head)} L${gaugePt(98, head)}` : '');
+  }
+
+  private lastMax = 100;
+  /** the first-time controls setup (wired in wireBinds) */
+  private showSetup: () => void = () => {};
+  /** Chromebook mode, the very first time: ask how they want to play (once, kept on this computer) */
+  maybeSetup(): void {
+    if (!chromebook()) return;
+    // (automated test browsers skip it unless ?setup=1 asks for it)
+    const force = new URLSearchParams(location.search).get('setup') === '1';
+    if (navigator.webdriver && !force) return;
+    if (force) {
+      this.showSetup();
+      return;
+    }
+    let done = false;
+    try {
+      done = localStorage.getItem('boostball.cbSetup') === '1';
+    } catch {
+      done = true;
+    }
+    if (!done) this.showSetup();
+  }
+  /** the DEV tag on the boost gauge */
+  devBadge(on: boolean): void {
+    const el = this.$('#h-dev');
+    if (el.hidden === !on) return;
+    el.hidden = !on;
   }
 
   private gauge: { fill: SVGPathElement[]; glow: (SVGPathElement | null)[]; glowG: SVGGElement | null; head: SVGPathElement; key: string[]; a0: number[]; a1: number[] } | null = null;

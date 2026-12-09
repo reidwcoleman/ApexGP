@@ -83,6 +83,8 @@ function carQuat(c: World['cars'][number], out: THREE.Quaternion): THREE.Quatern
 }
 
 const NO_INPUT = noInput();
+/** the dev mode passcode */
+const DEV_CODE = '9581';
 /** scratch for the snow spray (no allocations per wheel per frame) */
 const SPRAY_O = new THREE.Vector3();
 const SPRAY_B = new THREE.Vector3();
@@ -166,6 +168,14 @@ export class Game {
   private lastSnapTick = -1;
   /** a rollback's cost here (ms, smoothed), and when the last one was */
   private snapCost = 0;
+  /** dev mode (the passcode): kept on this computer */
+  private dev = (() => {
+    try {
+      return localStorage.getItem('boostball.dev') === '1';
+    } catch {
+      return false;
+    }
+  })();
   private gIn: Input[] | null = null;
   private rb: { p: V3[]; q: THREE.Quaternion[]; alive: boolean[]; ball: V3; inp: Input[]; nq: THREE.Quaternion; d: V3 } | null = null;
   private snapAt = 0;
@@ -227,6 +237,15 @@ export class Game {
     });
     window.addEventListener('keydown', () => this.audio.unlock(), { capture: true });
     // H (or the strip's ✕) puts the Chromebook key strip away for the rest of the match
+    // dev mode: type the passcode anywhere (not in a text box) to turn it on, again to turn it off
+    let typed = '';
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat || (e.target as HTMLElement)?.tagName === 'INPUT') return;
+      typed = (typed + (/^[0-9]$/.test(e.key) ? e.key : '_')).slice(-DEV_CODE.length);
+      if (typed !== DEV_CODE) return;
+      typed = '';
+      this.setDev(!this.dev);
+    });
     window.addEventListener('keydown', (e) => {
       if (e.code === 'KeyH' && this.keysMatch && !this.paused && !e.repeat) this.endKeys();
     });
@@ -402,6 +421,30 @@ export class Game {
 
   /** where the ball will land: a copy of it run ahead (off the walls and the ceiling too) to its first
    * touch of the floor. Shown while it's up in the air, in a match (the player's setting) */
+  /** dev mode on or off (the passcode), said so, kept on this computer */
+  private setDev(on: boolean): void {
+    this.dev = on;
+    try {
+      localStorage.setItem('boostball.dev', on ? '1' : '0');
+    } catch {
+      /* private window: on for this visit only */
+    }
+    this.ui.toast(on ? 'Dev mode on · 200 boost · super aerials (offline, free play and your own lobby)' : 'Dev mode off', 3200);
+    this.syncDev();
+  }
+
+  /** your car is a dev car when dev mode's on and this machine runs the match (offline, free play,
+   * or your own lobby: a guest's car is run by the host's machine) */
+  private syncDev(): void {
+    const w = this.world;
+    const on = this.dev && this.me >= 0 && (this.mode === 'offline' || this.mode === 'freeplay' || this.mode === 'host');
+    if (on && !w.devCars.has(this.me)) {
+      w.devCars.clear();
+      w.devCars.add(this.me);
+    } else if (!on && w.devCars.size) w.devCars.clear();
+    this.ui.devBadge(on);
+  }
+
   /** the ring under the ball while it's up (it follows the ball; the profile can turn it off) */
   private landMarker(dt: number): void {
     const on = this.ui.profile.landing !== false && this.mode !== 'attract' && this.ball.mesh.visible && this.world.phase === 'play';
@@ -968,6 +1011,7 @@ export class Game {
   // ------------------------------------------------------------------ the loop
   start(): void {
     const frame = () => {
+      this.syncDev();
       requestAnimationFrame(frame);
       const now = performance.now();
       const dt = Math.min(0.1, (now - this.last) / 1000);
@@ -1683,7 +1727,7 @@ export class Game {
     if (this.mode !== 'attract') {
       this.ui.score(w.score, w.opts.freeplay ? 0 : w.clock, w.overtime, !!w.opts.freeplay);
       const c = w.cars[this.me];
-      if (c) this.ui.drawBoost(c.boost, w.players[this.me].team);
+      if (c) this.ui.drawBoost(w.devBoost(this.me), w.players[this.me].team, w.devCars.has(this.me) ? 200 : 100);
       if (this.mode === 'guest' && this.guest) {
         const age = performance.now() - this.lastSnapAt;
         const ping = this.lobby?.players.find((p) => p.id === this.myId)?.ping ?? 0;

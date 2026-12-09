@@ -619,7 +619,7 @@ export class Controls {
 
   private targets(): HTMLElement[] {
     // the topmost layer only: an open overlay hides what's behind it
-    const layers = ['#o-binds', '#o-end', '#o-pause', '#m-lobby', '#m-menu'];
+    const layers = ['#o-binds', '#o-setup', '#o-end', '#o-pause', '#m-lobby', '#m-menu'];
     for (const l of layers) {
       const root = document.querySelector<HTMLElement>(l);
       if (root && !root.hidden && this.visible(l).length) return this.visible(`${l} button, ${l} input`);

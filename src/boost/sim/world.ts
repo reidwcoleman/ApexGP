@@ -95,6 +95,11 @@ export class World {
   /** extra seconds before the next kickoff's countdown (the OVERTIME banner) */
   private otWait = 0;
   private padSt: Float64Array | null = null;
+  /** dev mode (the passcode): these cars get a 200 tank and strong aerials (DEV) */
+  readonly devCars = new Set<number>();
+  /** each dev car's second tank (0…101): the boost over what RocketSim's own tank holds */
+  devTank: number[] = [];
+  private devPre: { boost: number; ang: [number, number, number]; jumped: boolean }[] = [];
   phase: Phase = 'countdown';
   phaseT = 3;
   tick = 0;
@@ -337,6 +342,7 @@ export class World {
         const c = this.cars[ci];
         c.place(sx, sy, Math.atan2(-sy, -sx));
         c.boost = this.opts.unlimitedBoost ? 100 : 33.3;
+        this.devTank[ci] = 0;
         this.pushCar(ci);
       });
     }
@@ -421,7 +427,9 @@ export class World {
     }
     // (after a goal the ball is parked out of reach, held still, until the kickoff)
     const ballLive = this.phase === 'play' || this.phase === 'countdown';
+    if (this.devCars.size) this.devBefore();
     this.rs.step(1);
+    if (this.devCars.size) this.devAfter(inputs);
     const touched: [number, number][] = [];
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i];
@@ -481,6 +489,12 @@ export class World {
           }
         });
         if (best >= 0) this.events.push({ t: 'pad', car: best, pad: k });
+        // (a dev car's pickup that a full tank would spill goes in its second tank)
+        if (best >= 0 && this.devCars.has(best)) {
+          const pre = this.devPre[best]?.boost ?? 100;
+          const spill = Math.max(0, pre + (PADS[k].big ? 100 : 12) - 100);
+          this.devTank[best] = (this.devTank[best] ?? 0) + spill;
+        }
       }
       this.padActive[k] = active;
     }
@@ -513,6 +527,66 @@ export class World {
         this.parkBall();
       }
     }
+  }
+
+  // ---------------------------------------------------------------- dev mode
+  // Aerials made strong but still the car's own physics: the stick's response in the air amplified
+  // (RocketSim's own torque and damping both, so it turns quicker and settles quicker, the way the
+  // car already moves), a third more jump, gravity eased in the air, the boost pushing harder in the
+  // air. All in RocketSim's frame (z up, as ours).
+  private devBefore(): void {
+    for (const i of this.devCars) {
+      const c = this.cars[i];
+      if (!c) continue;
+      this.rs.getCar(this.rsId[i], this.st);
+      const st = this.st;
+      this.devPre[i] = { boost: st[K.boost], ang: [st[K.ang], st[K.ang + 1], st[K.ang + 2]], jumped: st[K.hasJumped] > 0.5 };
+    }
+  }
+
+  private devAfter(inputs: Input[]): void {
+    const dt = TICK;
+    for (const i of this.devCars) {
+      const c = this.cars[i];
+      const pre = this.devPre[i];
+      if (!c || !pre || !c.alive) continue;
+      const st = this.st;
+      this.rs.getCar(this.rsId[i], st);
+      if (st[K.isDemoed] > 0.5) continue;
+      const inp = inputs[i] ?? noInput();
+      const air = st[K.onGround] < 0.5;
+      // the jump: a third more pop when it leaves the ground
+      if (st[K.hasJumped] > 0.5 && !pre.jumped) for (let k = 0; k < 3; k++) st[K.vel + k] += st[K.up + k] * 95;
+      if (air) {
+        // gravity eased (about two thirds of it)
+        st[K.vel + 2] += 650 * 0.35 * dt;
+        // the boost pushes harder in the air (a fifth more than the ground's 991.7 uu/s²... and more)
+        if (inp.boost && st[K.boost] > 0) for (let k = 0; k < 3; k++) st[K.vel + k] += st[K.fwd + k] * 991.67 * 0.6 * dt;
+        // the stick: RocketSim's own change in spin this tick, half as much again
+        if (inp.pitch || inp.yaw || inp.roll || inp.handbrake) {
+          let m = 0;
+          for (let k = 0; k < 3; k++) {
+            st[K.ang + k] = pre.ang[k] + (st[K.ang + k] - pre.ang[k]) * 1.6;
+            m += st[K.ang + k] ** 2;
+          }
+          // (a little over the game's 5.5 rad/s cap at most)
+          const cap = 7;
+          if (m > cap * cap) for (let k = 0; k < 3; k++) st[K.ang + k] *= cap / Math.sqrt(m);
+        }
+      }
+      // the two tanks: RocketSim's held just under full while there's room in the 200 (a full tank
+      // can't take a pad: the real game's rule), the rest in the second; at 200, both full
+      const total = Math.min(200, st[K.boost] + (this.devTank[i] ?? 0));
+      const first = total >= 199.5 ? 100 : Math.min(total, 99);
+      st[K.boost] = first;
+      this.devTank[i] = total - first;
+      this.rs.setCar(this.rsId[i], st);
+    }
+  }
+
+  /** a dev car's boost as the gauge shows it (0…200) */
+  devBoost(i: number): number {
+    return (this.cars[i]?.boost ?? 0) + (this.devCars.has(i) ? (this.devTank[i] ?? 0) : 0);
   }
 
   /**
