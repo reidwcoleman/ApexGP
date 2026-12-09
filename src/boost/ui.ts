@@ -16,6 +16,7 @@ function setupCard(id: string, name: string, k: KeyBinds): string {
 }
 import { botPlan, type BotMode, type LobbyState } from './net.ts';
 import { asMap, asTime, MAP_IDS, MAPS, TIME_IDS, TIMES, type MapId, type MapLook, type TimeId } from './render/looks.ts';
+import { AREAS, loadCareer, rank, type Career, type MatchReport } from './career.ts';
 import { BODIES, BOOM_DEFS, BOOMS, DECALS, FINISHES, GLOWS, packLoadout, packPaint, RIMS, TINTS, TOPPERS, TRAIL_DEFS, TRAILS } from './loadout.ts';
 import type { Stats } from './sim/world.ts';
 import { inviteLink } from '../core/invite';
@@ -233,6 +234,7 @@ export class UI {
     this.wire();
     this.drawBoost(33);
     this.topbar();
+    this.career();
   }
 
   private html(): string {
@@ -247,7 +249,12 @@ export class UI {
       <button class="mbtn" id="b-free"><i class="ic">${ICON.free}</i><span>Free play<em>Just you and the ball</em></span><b class="n">03</b></button>
       <button class="mbtn" data-go="s-garage"><i class="ic">${ICON.garage}</i><span>Garage<em>Car · paint · boost · goal explosion</em></span><b class="n">04</b></button>
       <button class="mbtn" id="b-binds"><i class="ic">${ICON.controls}</i><span>Controls<em id="pad-status">${KB_LABEL}</em></span><b class="n">05</b></button>
+      <button class="career" id="b-career" data-go="s-stats"><i class="rk" id="cr-badge"></i><span class="cr-txt"><small>Your skill</small><b id="cr-rank">Unranked</b><em id="cr-line">Finish a match to get rated</em></span><span class="cr-num"><b id="cr-num">700</b><small>Stats</small></span></button>
       <button class="mbtn back" id="b-games"><i class="ic">${ICON.back}</i><span>All games</span></button>
+    </div>
+    <div class="screen" id="s-stats" hidden>
+      <div id="stats-body"></div>
+      <button class="mbtn back" data-go="s-main"><i class="ic">${ICON.back}</i><span>Back</span></button>
     </div>
     <div class="screen" id="s-play" hidden>
       <div class="playgrid"><div class="pcol">
@@ -329,7 +336,7 @@ export class UI {
     <button class="cc-go" data-go="s-garage">Open garage</button>
   </div>
   <div class="showbar" id="showbar" hidden>
-    <button class="sb-btn" id="sb-boost"><i class="sb-ic boost"></i><span>Hold to boost</span></button>
+    <button class="sb-btn" id="sb-boost"><i class="sb-ic jet"></i><span>Hold to boost</span></button>
     <button class="sb-btn" id="sb-boom"><i class="sb-ic boom"></i><span>Goal explosion</span></button>
   </div>
 </div>
@@ -1224,16 +1231,30 @@ export class UI {
     if (v) this.keys(false);
   }
 
-  end(winner: number, rows: { name: string; team: number; st: Stats; me: boolean }[], score: [number, number], again: string | null, leave: string): void {
+  end(winner: number, rows: { name: string; team: number; st: Stats; me: boolean }[], score: [number, number], again: string | null, leave: string, report: MatchReport | null = null): void {
     const mvp = [...rows].filter((r) => r.team === winner).sort((a, b) => b.st.score - a.st.score)[0];
     const el = this.$('#end');
     el.innerHTML = `<h2 class="${winner === 0 ? 'b' : 'o'}">${winner === 0 ? 'Blue' : 'Orange'} wins</h2>
       ${mvp ? `<div class="mvp">MVP · ${esc(mvp.name)} · ${mvp.st.score} pts</div>` : ''}
+      ${report ? analysisHTML(report) : ''}
       <div class="board">${this.table(rows, score)}</div>
       <div class="row">${again ? `<button class="mbtn primary small" id="e-again"><span>${again}</span></button>` : ''}<button class="mbtn small" id="e-leave"><span>${leave}</span></button></div>`;
     this.$('#o-end').hidden = false;
     el.querySelector('#e-again')?.addEventListener('click', () => this.onAgain());
     el.querySelector('#e-leave')?.addEventListener('click', () => this.onLeave());
+  }
+
+  /** the main screen's skill card, and the stats screen behind it */
+  career(): void {
+    const c = loadCareer();
+    const rk = rank(c.rating);
+    const badge = this.$('#cr-badge');
+    badge.style.setProperty('--c', rk.color);
+    badge.textContent = c.games ? (rk.div >= 0 && rk.name !== 'Legend' ? ['I', 'II', 'III'][rk.div] : '★') : '?';
+    this.$('#cr-rank').textContent = c.games ? rk.name : 'Unranked';
+    this.$('#cr-num').textContent = c.games ? String(c.rating) : '–';
+    this.$('#cr-line').textContent = c.games ? `${c.wins}W ${c.losses}L · ${c.goals} goals · ${c.saves} saves` : 'Finish a match to get rated';
+    this.$('#stats-body').innerHTML = statsHTML(c);
   }
 
   hideEnd(): void {
@@ -1251,3 +1272,61 @@ const GAUGE_A0 = Math.PI * (0.5 + 1 / 6);
 const GAUGE_SW = Math.PI * (5 / 3);
 const gaugePt = (r: number, a: number) => `${(100 + Math.cos(a) * r).toFixed(2)} ${(100 + Math.sin(a) * r).toFixed(2)}`;
 const gaugeSeg = (r0: number, r1: number, a0: number, a1: number) => `M${gaugePt(r1, a0)} A${r1} ${r1} 0 0 1 ${gaugePt(r1, a1)} L${gaugePt(r0, a1)} A${r0} ${r0} 0 0 0 ${gaugePt(r0, a0)}Z`;
+
+const kmh = (uu: number) => Math.round(uu * 0.036);
+const pct = (v: number) => `${Math.round(v)}%`;
+const badge = (r: number, big = false) => {
+  const rk = rank(r);
+  return `<i class="rk ${big ? 'big' : ''}" style="--c:${rk.color}">${rk.name === 'Legend' ? '★' : ['I', 'II', 'III'][rk.div]}</i>`;
+};
+const areaBars = (a: Record<string, number>) =>
+  AREAS.map((x) => `<div class="ab"><span>${x.name}</span><i><b style="width:${Math.round(a[x.id] ?? 0)}%"></b></i><em>${Math.round(a[x.id] ?? 0)}</em></div>`).join('');
+const tile = (v: string | number, l: string) => `<div class="tl"><b>${v}</b><small>${l}</small></div>`;
+
+/** the end screen's analysis of your match */
+function analysisHTML(r: MatchReport): string {
+  const rk = rank(r.rating);
+  const up = r.delta >= 0;
+  return `<div class="ana">
+    <div class="ana-head">
+      ${badge(r.rating, true)}
+      <div class="ana-rate"><small>Skill rating</small><div><b>${r.rating}</b><em class="${up ? 'up' : 'dn'}">${up ? '+' : ''}${r.delta}</em></div><span>${rk.name}</span><i class="bar"><b style="width:${Math.round(rk.into * 100)}%;background:${rk.color}"></b></i></div>
+      <div class="ana-perf"><small>Performance</small><b>${r.perf}</b><span>${r.perf >= 75 ? 'Outstanding' : r.perf >= 55 ? 'Strong' : r.perf >= 35 ? 'Solid' : 'Room to grow'}</span></div>
+    </div>
+    <div class="ana-grid">
+      <div class="ana-areas">${areaBars(r.areas)}</div>
+      <div class="ana-tiles">
+        ${tile(r.st.goals, 'Goals')}${tile(r.st.assists, 'Assists')}${tile(r.st.saves, 'Saves')}${tile(r.st.shots, 'Shots')}
+        ${tile(r.st.touches, 'Touches')}${tile(r.aerials, 'Aerial touches')}${tile(r.hardest ? kmh(r.hardest) : '–', 'Hardest hit km/h')}${tile(r.st.demos, 'Demos')}
+        ${tile(pct(r.superPct), 'Supersonic')}${tile(pct(r.airPct), 'In the air')}${tile(kmh(r.avgSpeed), 'Avg speed km/h')}${tile(r.bigPads + r.smallPads, 'Boost pads')}
+      </div>
+    </div>
+    <div class="ana-tips"><small>To get better</small><ul>${r.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
+  </div>`;
+}
+
+/** the stats screen: your skill, your areas, your totals and your last matches */
+function statsHTML(c: Career): string {
+  if (!c.games)
+    return `<div class="mhead">Your stats</div><div class="st-empty">${badge(c.rating, true)}<b>Unranked</b><p>Finish a match against bots or friends and you get a skill rating, an analysis of how you played, and your career totals here.</p></div>`;
+  const rk = rank(c.rating);
+  const g = c.games;
+  const avg = (v: number) => (v / g).toFixed(1);
+  return `<div class="mhead">Your stats</div>
+    <div class="st-head">${badge(c.rating, true)}<div><small>Skill rating</small><b>${c.rating}</b><span>${rk.name} · peak ${c.peak}</span><i class="bar"><b style="width:${Math.round(rk.into * 100)}%;background:${rk.color}"></b></i></div></div>
+    <div class="st-tiles">${tile(g, 'Matches')}${tile(`${Math.round((c.wins / g) * 100)}%`, 'Win rate')}${tile(`${c.wins}–${c.losses}`, 'Won–lost')}${tile(c.mvps, 'MVPs')}</div>
+    <div class="mhead sm">Skill areas</div>
+    <div class="ana-areas">${areaBars(c.areas)}</div>
+    <div class="mhead sm">Career</div>
+    <div class="st-tiles">
+      ${tile(c.goals, 'Goals')}${tile(c.assists, 'Assists')}${tile(c.saves, 'Saves')}${tile(c.shots, 'Shots')}
+      ${tile(c.demos, 'Demos')}${tile(c.touches, 'Touches')}${tile(c.aerials, 'Aerial touches')}${tile(c.resets, 'Flip resets')}
+      ${tile(c.hardest ? kmh(c.hardest) : '–', 'Hardest hit km/h')}${tile((c.dist / 100000).toFixed(1), 'Km driven')}${tile(Math.round(c.superMin), 'Min supersonic')}${tile(Math.round(c.minutes), 'Min played')}
+      ${tile(avg(c.goals), 'Goals / match')}${tile(avg(c.saves), 'Saves / match')}${tile(avg(c.score), 'Score / match')}${tile(c.best, 'Best win streak')}
+    </div>
+    <div class="mhead sm">Last matches</div>
+    <div class="st-recent">${c.recent
+      .slice(0, 12)
+      .map((m) => `<div class="rm ${m.won ? 'w' : 'l'}"><b>${m.won ? 'W' : 'L'}</b><span>${m.gf}–${m.ga}${m.online ? ' · online' : ''}</span><span>${m.goals}G ${m.saves}S · ${m.score} pts</span><em class="${m.delta >= 0 ? 'up' : 'dn'}">${m.delta >= 0 ? '+' : ''}${m.delta}</em></div>`)
+      .join('')}</div>`;
+}

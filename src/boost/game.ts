@@ -10,6 +10,7 @@ import { asMap, asTime, lookFor, MAPS, TIMES, type MapId, type TimeId } from './
 import { BallView } from './render/ball.ts';
 import { CAM, ChaseCam, placeCam } from './render/camera.ts';
 import { CarView, carNight, carShadows, shadowsBegin, shadowsEnd, TEAM_COLORS } from './render/car.ts';
+import { analyse, record, setPadKind, Tracker, type MatchReport } from './career.ts';
 import { packLoadout, unpackLoadout } from './loadout.ts';
 import { FX, SH } from './render/fx.ts';
 import { Ribbon, RibbonBatch, RK, type RibbonStyle } from './render/trail.ts';
@@ -184,6 +185,7 @@ export class Game {
   private lastSnapAt = 0;
   private hiddenTicker: Worker | null = null;
   private padsPrev = new Float32Array(PADS.length);
+  private static padKind = setPadKind((k) => !!PADS[k]?.big);
   private offlineOpts = { size: 2, skill: 0.55, minutes: 5 };
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
@@ -302,7 +304,11 @@ export class Game {
   private lastReset: number[] = Array(8).fill(-9);
 
   /** build cars for a roster */
+  /** what's tracked of your car this match (null: not a match that counts) */
+  private track: Tracker | null = null;
+
   private setup(roster: Player[], authority: boolean): void {
+    this.track = this.mode === 'offline' || this.mode === 'host' || this.mode === 'guest' ? new Tracker() : null;
     for (const v of this.views) this.field.remove(v.group);
     this.views = [];
     this.world = new World();
@@ -1100,6 +1106,11 @@ export class Game {
     const evs = w.events;
     w.events = [];
     for (const e of evs) this.onEvent(e, false);
+    // (your match, tracked for the analysis at the end)
+    if (this.track && this.me >= 0) {
+      this.track.tick(w, this.me, TICK);
+      for (const e of evs) this.track.event(e, w, this.me);
+    }
     if (this.mode === 'attract' && w.phase === 'end') w.start({ minutes: 99 });
   }
 
@@ -1421,11 +1432,20 @@ export class Game {
     const winner = w.score[0] > w.score[1] ? 0 : 1;
     const rows = w.players.map((p, i) => ({ name: p.name, team: p.team, st: w.stats[i], me: i === this.me }));
     this.controls.enabled = false;
+    // the analysis of your match, added to your career
+    let report: MatchReport | null = null;
+    if (this.track && this.me >= 0 && w.players[this.me] && (this.mode === 'offline' || this.mode === 'host' || this.mode === 'guest')) {
+      const mvpI = rows.map((r, i) => ({ r, i })).filter((x) => x.r.team === winner).sort((a, b) => b.r.st.score - a.r.st.score)[0]?.i;
+      report = analyse(w, this.me, this.track, this.mode !== 'offline', mvpI === this.me);
+      record(report, this.track);
+      this.ui.career();
+    }
+    this.track = null;
     setTimeout(() => {
       this.endKeys();
-      if (this.mode === 'offline') this.ui.end(winner, rows, w.score, 'Play again', 'Main menu');
-      else if (this.mode === 'host') this.ui.end(winner, rows, w.score, 'Back to lobby', 'Close lobby');
-      else this.ui.end(winner, rows, w.score, null, 'Leave lobby');
+      if (this.mode === 'offline') this.ui.end(winner, rows, w.score, 'Play again', 'Main menu', report);
+      else if (this.mode === 'host') this.ui.end(winner, rows, w.score, 'Back to lobby', 'Close lobby', report);
+      else this.ui.end(winner, rows, w.score, null, 'Leave lobby', report);
     }, 1800);
     if (this.me >= 0 && w.players[this.me]) this.ui.banner(w.players[this.me].team === winner ? 'Victory' : 'Defeat', `${w.score[0]} – ${w.score[1]}`, winner, 1800);
   }

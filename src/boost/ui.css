@@ -539,10 +539,74 @@
 .sb-btn:hover { background: rgba(255, 255, 255, 0.12); }
 .sb-btn:active, .sb-btn.on { transform: scale(0.96); background: var(--volt); color: #0b0e16; }
 .sb-ic { width: 22px; height: 22px; border-radius: 50%; flex: none; }
-.sb-ic.boost { background: radial-gradient(circle at 35% 50%, #fff 0 18%, #6ab8ff 30%, #1458ff 60%, transparent 72%); box-shadow: 0 0 12px #3a8bff; }
+.sb-ic.jet { background: radial-gradient(circle at 35% 50%, #fff 0 18%, #6ab8ff 30%, #1458ff 60%, transparent 72%); box-shadow: 0 0 12px #3a8bff; }
 .sb-ic.boom { background: radial-gradient(circle, #fff 0 14%, #ffd080 26%, #ff6a20 44%, transparent 70%); box-shadow: 0 0 12px #ff7a30; }
-.sb-btn.on .sb-ic.boost { box-shadow: 0 0 16px #fff; }
+.sb-btn.on .sb-ic.jet { box-shadow: 0 0 16px #fff; }
 /* (on the main screen it sits left of the car card) */
 .menu .side:has(#s-main:not([hidden])) ~ .showbar { right: calc(3vw + 318px); }
 @media (max-width: 1100px), (max-height: 700px) { .menu .side:has(#s-main:not([hidden])) ~ .showbar { right: 3vw; } }
 @media (max-width: 720px) { .showbar { bottom: 12px; right: 12px; } .sb-btn { height: 38px; padding: 0 14px 0 10px; font-size: 11px; } }
+
+/* the rank badge: a hexagon in the tier's colour, the division inside */
+.rk { --c: #8a93a8; position: relative; display: inline-grid; place-items: center; flex: none; width: 44px; height: 50px; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: linear-gradient(160deg, color-mix(in srgb, var(--c) 100%, #fff 35%), var(--c) 45%, color-mix(in srgb, var(--c) 55%, #000)); font: 900 15px/1 var(--display); color: rgba(10, 12, 20, 0.85); font-style: normal; letter-spacing: 0.02em; text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35); }
+.rk::before { content: ''; position: absolute; inset: 4px; clip-path: inherit; background: linear-gradient(160deg, rgba(255, 255, 255, 0.35), transparent 50%); pointer-events: none; }
+.rk.big { width: 72px; height: 82px; font-size: 24px; filter: drop-shadow(0 0 18px color-mix(in srgb, var(--c) 55%, transparent)); }
+
+/* the main screen's skill card */
+.career { display: flex; align-items: center; gap: 14px; width: 100%; margin-top: 6px; padding: 12px 16px 12px 12px; border: 0; border-radius: 16px; background: linear-gradient(120deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015)); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: box-shadow 0.2s, transform 0.2s var(--ease); animation: rise 0.5s var(--ease) 0.25s both; }
+.career:hover, .career:focus-visible { box-shadow: inset 0 0 0 1px var(--volt), 0 10px 26px rgba(212, 255, 58, 0.1); transform: translateY(-1px); outline: none; }
+.career .cr-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.career small { font-size: 9.5px; letter-spacing: 0.24em; font-weight: 800; text-transform: uppercase; color: var(--faint); }
+.career .cr-txt b { font-family: var(--display); font-size: 17px; font-weight: 800; text-transform: uppercase; color: #fff; }
+.career .cr-txt em { font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.career .cr-num { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.career .cr-num b { font: 900 24px/1 var(--display); color: #fff; letter-spacing: -0.02em; }
+.career .cr-num small { color: var(--volt); }
+
+/* the end screen's analysis */
+.end { max-height: 96vh; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+.end .board { width: auto; }
+.ana { display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 20px; background: rgba(12, 15, 24, 0.82); box-shadow: inset 0 0 0 1px var(--line), 0 20px 60px rgba(0, 0, 0, 0.4); animation: rise 0.5s var(--ease) 0.15s both; }
+.ana-head { display: flex; align-items: center; gap: 18px; }
+.ana-rate { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.ana small, .st-head small { font-size: 10px; letter-spacing: 0.24em; font-weight: 800; text-transform: uppercase; color: var(--faint); }
+.ana-rate > div { display: flex; align-items: baseline; gap: 10px; }
+.ana-rate b, .st-head b { font: 900 40px/1 var(--display); color: #fff; letter-spacing: -0.03em; }
+.ana-rate em { font: 800 18px/1 var(--display); font-style: normal; }
+.up { color: #5dff9a; } .dn { color: #ff6a7a; }
+.ana-rate span, .st-head span { font: 800 13px/1 var(--display); text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); }
+.bar { display: block; height: 6px; margin-top: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; max-width: 320px; }
+.bar b { display: block; height: 100%; border-radius: inherit; transition: width 1s var(--ease); }
+.ana-perf { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.ana-perf b { font: 900 40px/1 var(--display); color: var(--volt); }
+.ana-perf span { font: 700 12px/1 var(--display); text-transform: uppercase; letter-spacing: 0.08em; color: var(--dim); }
+.ana-grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 18px; }
+.ana-areas { display: flex; flex-direction: column; gap: 9px; }
+.ab { display: grid; grid-template-columns: 104px 1fr 30px; white-space: nowrap; align-items: center; gap: 10px; font: 700 12px/1 var(--display); text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim); }
+.ab i { height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
+.ab i b { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #3a8bff, var(--volt)); }
+.ab em { font-style: normal; color: #fff; text-align: right; }
+.ana-tiles, .st-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.tl { padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.04); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
+.tl b { display: block; font: 900 20px/1 var(--display); color: #fff; letter-spacing: -0.02em; }
+.tl small { display: block; margin-top: 5px; font-size: 9.5px; letter-spacing: 0.12em; font-weight: 700; text-transform: uppercase; color: var(--faint); }
+.ana-tips ul { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.ana-tips li { position: relative; padding-left: 18px; font-size: 13.5px; line-height: 1.4; color: var(--ink); }
+.ana-tips li::before { content: ''; position: absolute; left: 2px; top: 7px; width: 7px; height: 7px; border-radius: 2px; background: var(--volt); transform: rotate(45deg); }
+@media (max-width: 760px) { .ana-grid { grid-template-columns: 1fr; } .ana-tiles, .st-tiles { grid-template-columns: repeat(2, 1fr); } .ana-head { flex-wrap: wrap; } }
+
+/* the stats screen */
+#s-stats { display: flex; flex-direction: column; gap: 12px; }
+#s-stats[hidden] { display: none; }
+#stats-body { display: flex; flex-direction: column; gap: 12px; max-height: 70vh; overflow-y: auto; padding-right: 4px; scrollbar-width: thin; }
+.mhead.sm { margin-top: 6px; }
+.st-head { display: flex; align-items: center; gap: 16px; }
+.st-head > div { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.st-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 18px; border-radius: 16px; background: rgba(255, 255, 255, 0.04); box-shadow: inset 0 0 0 1px var(--line); }
+.st-empty b { font: 800 22px/1 var(--display); text-transform: uppercase; }
+.st-empty p { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--dim); }
+.st-recent { display: flex; flex-direction: column; gap: 6px; }
+.rm { display: grid; grid-template-columns: 28px 1fr 1.3fr 44px; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.035); font-size: 12.5px; color: var(--dim); }
+.rm b { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; font: 900 12px/1 var(--display); color: #0b0e16; background: #5dff9a; }
+.rm.l b { background: #ff6a7a; }
+.rm em { font: 800 13px/1 var(--display); font-style: normal; text-align: right; }
