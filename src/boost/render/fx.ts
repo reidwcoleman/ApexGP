@@ -334,6 +334,39 @@ class Beams {
   }
 }
 
+/** what a rocket does when it bursts: a peony (a ball of streaks), a chrysanthemum (sparks that
+ * trail), a ring, a crossette (four smaller rockets), a willow (gold drooping slowly), a meteor
+ * (straight down, cratering the floor) */
+type RocketKind = 'peony' | 'chrys' | 'ring' | 'crossette' | 'willow' | 'meteor';
+interface Rocket {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  age: number;
+  life: number;
+  col: THREE.Color;
+  pop: THREE.Color;
+  kind?: RocketKind;
+  K?: number;
+}
+
+/** what an explosion style is handed */
+interface Ex {
+  x: number;
+  y: number;
+  z: number;
+  K: number;
+  sy: number;
+  tc: THREE.Color;
+  out: (d: [number, number, number]) => [number, number, number];
+  n: (v: number) => number;
+  /** the floor under it (for rings) */
+  fz: number;
+}
+
 export interface BeamOpts {
   /** the start's (and, unless vb is given, the end's) velocity, cm/s */
   va?: [number, number, number];
@@ -472,7 +505,7 @@ export class FX {
   private rings: { mesh: THREE.Mesh; age: number; life: number; max: number }[] = [];
   private ringGeo = new THREE.RingGeometry(0.86, 1, 96, 1);
   /** firework streamers: points that trail sparks, then burst */
-  private rockets: { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; col: THREE.Color; pop: THREE.Color }[] = [];
+  private rockets: Rocket[] = [];
   private streaks = new Streaks(3000);
   private beams = new Beams(LEAN ? 1400 : 3200);
   private clock = 0;
@@ -592,9 +625,10 @@ export class FX {
   goal(x: number, y: number, z0: number, team: number, style = 0): void {
     // (from the goal mouth, thrown out toward the field: the back of the net would hide half of it)
     const sy = Math.sign(y) || 1;
-    y = sy * Math.min(Math.abs(y), 5060);
+    y = sy * Math.min(Math.abs(y), 4950);
     const z = Math.max(120, Math.min(z0, 520));
-    this.explode(x, y, z, team, style, 1, sy);
+    // (a goal's explosion fills the end of the stadium: everything a third bigger than the garage's at 1)
+    this.explode(x, y, z, team, style, 1.35, sy);
     this.celebrate(team, sy);
   }
 
@@ -694,191 +728,521 @@ export class FX {
   private later: { t: number; fn: () => void }[] = [];
 
   private explode(x: number, y: number, z: number, team: number, style: number, K: number, sy: number): void {
+    // (sy: which end's goal; directions pointing into the back of the net are turned out toward
+    // the field, where they're seen)
     const out = (d: [number, number, number]) => {
       if (sy && d[1] * sy > 0) d[1] = -d[1] * 0.75;
       return d;
     };
     const tc = new THREE.Color(team === 0 ? 0x2f7bff : 0xff6a10);
-    const hot = new THREE.Color(3.2, 3.0, 2.7);
-    // every explosion: a pillar of team light, a lens streak, hot debris bouncing over the floor
-    this.pillar(x, y, 520 * K, 5200 * K, 1.5, tc.clone().multiplyScalar(2.4));
-    this.pillar(x, y, 160 * K, 7000 * K, 0.8, hot.clone());
-    this.flare(x, y, z, 9000 * K, 0.7, tc.clone().lerp(new THREE.Color(1, 1, 1), 0.35).multiplyScalar(2.2));
-    for (let k = 0; k < Math.round(70 * Math.max(0.4, K)); k++) {
-      const d = out(rnd3());
-      const v = (900 + Math.random() * 2200) * K;
-      const c = Math.random() < 0.5 ? hot : tc.clone().multiplyScalar(2.8);
-      this.spark({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: Math.abs(d[2]) * v * 0.8 + 600, r: c.r, g: c.g, b: c.b, life: 1.8 + Math.random() * 1.4, size: (26 + Math.random() * 26) * K, grow: -6, drag: 0.6, grav: 1100 });
-    }
-    if (style === 1) return this.shockwave(x, y, z, tc, hot, K, out);
-    if (style === 2) return this.fireworks(x, y, z, tc, hot, K, out);
-    if (style === 3) return this.vortex(x, y, z, tc, hot, K);
-    if (style === 4) return this.confetti(x, y, z, tc, hot, K, out);
-    if (style === 5) return this.blackHole(x, y, z, tc, hot, K, out);
-    this.supernova(x, y, z, tc, hot, K, out, sy || 1);
+    const E: Ex = { x, y, z, K, sy, tc, out, n: (v: number) => Math.round(v * Math.max(0.35, K)), fz: Math.max(4, z - 300) };
+    // every explosion opens on a lens streak in the team's colour
+    this.flare(x, y, z, 8000 * K, 0.6, tc.clone().lerp(new THREE.Color(1, 1, 1), 0.35).multiplyScalar(2));
+    const styles = [this.supernova, this.shockwave, this.fireworks, this.vortex, this.confetti, this.blackHole, this.thunder, this.meteors, this.frostNova, this.dragon, this.galaxy, this.bloom, this.pixelBurst, this.hyperdrive, this.tidal, this.jackpot];
+    (styles[style] ?? this.supernova).call(this, E);
   }
 
-  private supernova(x: number, y: number, z: number, tc: THREE.Color, hot: THREE.Color, K: number, out: (d: [number, number, number]) => [number, number, number], sy: number): void {
-    const c = tc.clone().multiplyScalar(3.2);
+  /** later(t, fn): run fn t seconds from now */
+  private at(t: number, fn: () => void): void {
+    this.later.push({ t, fn });
+  }
+
+  /** SUPERNOVA: light falls in to a point, a beat, then the star blows apart: a white-hot flash,
+   * a shock shell and a ring over the floor, rays of light stretching out, ejecta cooling to the
+   * team's colour and glitter hanging in the air after */
+  private supernova(E: Ex): void {
+    const { x, y, z, K, tc, out, n } = E;
+    const c = tc.clone().multiplyScalar(3);
     const pale = tc.clone().lerp(new THREE.Color(1, 1, 1), 0.55).multiplyScalar(3);
-    const n = (v: number) => Math.round(v * Math.max(0.35, K));
-    // a white-hot flash, then one crisp shock shell racing out and a ring over the floor
-    this.wave(x, y, z, 800 * K, 0.35, hot, 3);
-    this.wave(x, y, z, 1100 * K, 0.9, c, 1.6);
-    this.wave(x, y, z, 2800 * K, 1.0, pale, 0);
-    this.ring(x, y, Math.max(3, z - 300), 3800 * K, 1.3, c);
-    this.ring(x, y, Math.max(3, z - 300), 2400 * K, 0.9, hot);
-    // clean streaks of light thrown out in every direction
-    const hs = hot.clone().multiplyScalar(1.6);
-    const ps = pale.clone().multiplyScalar(1.5);
-    for (let k = 0; k < n(520); k++) {
-      const d = out(rnd3());
-      const v = (2600 + Math.random() * 4400) * K;
-      this.streak(x, y, z, d[0] * v, d[1] * v, d[2] * v * 0.85 + 300, Math.random() < 0.35 ? hs : Math.random() < 0.5 ? ps : c, 0.8 + Math.random() * 0.8, 0.075, 1.9, 500);
+    const hot = new THREE.Color(3.2, 3.0, 2.7);
+    const T = 0.32;
+    for (let k = 0; k < n(260); k++) {
+      const d = rnd3();
+      const r = (500 + Math.random() * 700) * K;
+      const life = T * (0.8 + Math.random() * 0.2);
+      this.spark({ x: x + d[0] * r, y: y + d[1] * r, z: Math.max(20, z + d[2] * r), vx: (-d[0] * r) / life, vy: (-d[1] * r) / life, vz: (-d[2] * r) / life, r: pale.r, g: pale.g, b: pale.b, life, size: 16 * K * 2.2 + 6, sh: SH.ORB });
     }
-    // big soft balls of energy blooming out of the core and cooling to the team colour
-    for (let k = 0; k < n(240); k++) {
-      const d = out(rnd3());
-      const v = (900 + Math.random() * 2600) * K;
-      const col = Math.random() < 0.3 ? hot : Math.random() < 0.5 ? pale : c;
-      this.spark({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: d[2] * v, r: col.r, g: col.g, b: col.b, life: 0.9 + Math.random() * 0.6, size: (300 + Math.random() * 300) * K, grow: -200 * K, drag: 2.6, grav: -60 });
-    }
-    // a few streamers arcing high and popping
-    for (let k = 0; k < n(10); k++) {
-      const d = out(rnd3());
-      d[2] = Math.abs(d[2]) * 0.9 + 0.45;
-      const v = (2600 + Math.random() * 1800) * K;
-      this.rockets.push({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: d[2] * v, age: 0, life: 0.5 + Math.random() * 0.4, col: pale.clone(), pop: Math.random() < 0.7 ? c.clone() : hot.clone() });
-    }
-    // embers drifting down after
-    for (let k = 0; k < n(110); k++) {
-      const d = out(rnd3());
-      const v = (500 + Math.random() * 1400) * K;
-      this.spark({ x, y, z: z + 100, vx: d[0] * v, vy: d[1] * v, vz: Math.abs(d[2]) * v + 500, r: c.r * 0.7, g: c.g * 0.7, b: c.b * 0.7, life: 1.8 + Math.random() * 1.4, size: 18 + Math.random() * 14, drag: 1.2, grav: 240 });
-    }
-    // smoke: a low rolling ring and a soft column, lightly team-tinted
-    const sm = new THREE.Color(0.16, 0.17, 0.2).lerp(tc, 0.2);
-    for (let k = 0; k < n(22); k++) {
-      const a = sy > 0 ? Math.PI + Math.random() * Math.PI : Math.random() * Math.PI;
-      const v = (800 + Math.random() * 1100) * K;
-      this.smoke({ x, y, z: Math.max(40, z * 0.5), vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: 100 + Math.random() * 250, r: sm.r, g: sm.g, b: sm.b, life: 1.6 + Math.random() * 1.0, size: 240 * K, grow: 300 * K, drag: 1.9, grav: -60 });
-    }
-    for (let k = 0; k < n(12); k++) {
-      this.smoke({ x: x + (Math.random() - 0.5) * 300, y: y + (Math.random() - 0.5) * 300, z, vx: (Math.random() - 0.5) * 250, vy: (Math.random() - 0.5) * 250, vz: 500 + Math.random() * 700, r: sm.r * 1.2, g: sm.g * 1.2, b: sm.b * 1.2, life: 2.6 + Math.random() * 1.5, size: 320 * K, grow: 380 * K, drag: 0.9, grav: -30 });
-    }
-  }
-
-  private shockwave(x: number, y: number, z: number, tc: THREE.Color, hot: THREE.Color, K: number, out: (d: [number, number, number]) => [number, number, number]): void {
-    // rings of light racing out one after another, a pillar of light, crackling arcs
-    const ice = new THREE.Color(0.9, 2.2, 3.2);
-    const c = tc.clone().lerp(ice, 0.5).multiplyScalar(2.6);
-    const fz = Math.max(3, z - 300);
-    for (let k = 0; k < 5; k++) this.later.push({ t: k * 0.16, fn: () => { this.ring(x, y, fz, (2400 + k * 900) * K, 0.9 + k * 0.15, k % 2 ? ice.clone() : c.clone()); this.wave(x, y, z, (900 + k * 500) * K, 0.5 + k * 0.08, k % 2 ? c.clone() : ice.clone(), 0); } });
-    this.wave(x, y, z, 800 * K, 0.35, hot, 2.4);
-    for (let k = 0; k < Math.round(500 * Math.max(0.4, K)); k++) {
-      const a = Math.random() * Math.PI * 2;
-      const r = Math.random() * 90 * K;
-      this.spark({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, z, vz: (1800 + Math.random() * 3800) * K, vx: Math.cos(a) * 80, vy: Math.sin(a) * 80, r: ice.r, g: ice.g, b: ice.b, life: 0.7 + Math.random() * 0.6, size: (40 + Math.random() * 60) * K, grow: -40, drag: 1.4, grav: -100 });
-    }
-    // arcs: jagged chains of sparks shooting out along the floor and up
-    for (let a = 0; a < 16; a++) {
-      const d = out(rnd3());
-      let px = x;
-      let py = y;
-      let pz = z;
-      for (let s = 0; s < 22; s++) {
-        px += (d[0] * 90 + (Math.random() - 0.5) * 70) * K;
-        py += (d[1] * 90 + (Math.random() - 0.5) * 70) * K;
-        pz = Math.max(10, pz + (d[2] * 90 + (Math.random() - 0.5) * 70) * K);
-        this.spark({ x: px, y: py, z: pz, r: 2.2, g: 2.7, b: 3.2, life: 0.25 + Math.random() * 0.35, size: 34 * K, grow: -60 * K, drag: 4 });
+    this.wave(x, y, z, 420 * K, T, pale, 1.2);
+    this.at(T, () => {
+      this.wave(x, y, z, 900 * K, 0.3, hot, 3);
+      this.wave(x, y, z, 2600 * K, 0.9, c, 0);
+      this.wave(x, y, z, 3800 * K, 1.3, pale, 0);
+      this.ring(x, y, E.fz, 4400 * K, 1.3, c);
+      this.ring(x, y, E.fz, 2600 * K, 0.8, hot);
+      for (let k = 0; k < n(90); k++) {
+        const d = out(rnd3());
+        const v = (2600 + Math.random() * 2400) * K;
+        const col = Math.random() < 0.4 ? hot : pale;
+        this.beam(x, y, z, x + d[0] * 40, y + d[1] * 40, z + d[2] * 40, col, (8 + Math.random() * 8) * K * 1.8, 0.55 + Math.random() * 0.3, { va: [d[0] * v * 0.35, d[1] * v * 0.35, d[2] * v * 0.35], vb: [d[0] * v, d[1] * v, d[2] * v], drag: 1.6 });
       }
-    }
-    this.burst(x, y, z, Math.round(600 * Math.max(0.4, K)), 3200 * K, c, 30 * K, 1.1, 300);
+      for (let k = 0; k < n(380); k++) {
+        const d = out(rnd3());
+        const v = (2400 + Math.random() * 4200) * K;
+        this.streak(x, y, z, d[0] * v, d[1] * v, d[2] * v * 0.85 + 300, Math.random() < 0.4 ? hot : Math.random() < 0.5 ? pale : c, 0.7 + Math.random() * 0.7, 0.07, 1.9, 500);
+      }
+      for (let k = 0; k < n(220); k++) {
+        const d = out(rnd3());
+        const v = (800 + Math.random() * 2400) * K;
+        const col = Math.random() < 0.25 ? hot : Math.random() < 0.5 ? pale : c;
+        this.spark({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: d[2] * v, r: col.r, g: col.g, b: col.b, life: 1.1 + Math.random() * 0.7, size: (30 + Math.random() * 40) * K * 2.2, drag: 1.9, grav: 160, sh: SH.ORB });
+      }
+      for (let k = 0; k < n(140); k++) {
+        const d = out(rnd3());
+        const v = (300 + Math.random() * 1500) * K;
+        this.spark({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: d[2] * v + 200, r: pale.r, g: pale.g, b: pale.b, life: 2 + Math.random() * 1.4, size: (20 + Math.random() * 14) * K * 2.2, drag: 2.6, grav: 60, sh: SH.STAR });
+      }
+      const sm = new THREE.Color(0.15, 0.16, 0.2).lerp(tc, 0.2);
+      for (let k = 0; k < n(14); k++) {
+        const a = Math.random() * Math.PI * 2;
+        const v = (600 + Math.random() * 900) * K;
+        this.smoke({ x, y, z: Math.max(40, z * 0.6), vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: 200 + Math.random() * 300, r: sm.r, g: sm.g, b: sm.b, life: 1.8 + Math.random(), size: 220 * K, grow: 260 * K, drag: 1.9, grav: -50 });
+      }
+    });
   }
 
-  private fireworks(x: number, y: number, z: number, tc: THREE.Color, hot: THREE.Color, K: number, out: (d: [number, number, number]) => [number, number, number]): void {
-    // a barrage of rockets in every colour, each bursting in its own
-    this.wave(x, y, z, 900 * K, 0.4, hot, 2);
-    this.burst(x, y, z, Math.round(300 * Math.max(0.4, K)), 1800 * K, tc.clone().multiplyScalar(3), 60 * K, 0.8, 200);
-    const N = Math.round(46 * Math.max(0.4, K));
+  /** SHOCKWAVE: ring after ring of force racing over the floor, arcs of energy crawling out with
+   * them, the turf's debris kicked up and a column of light */
+  private shockwave(E: Ex): void {
+    const { x, y, z, K, tc, out, n, fz } = E;
+    const ice = new THREE.Color(0.9, 2.2, 3.2);
+    const c = tc.clone().lerp(ice, 0.45).multiplyScalar(2.6);
+    const hot = new THREE.Color(3, 3, 3.2);
+    this.wave(x, y, z, 800 * K, 0.3, hot, 2.4);
+    this.pillar(x, y, 180 * K, 6000 * K, 0.9, ice.clone());
+    for (let k = 0; k < 6; k++)
+      this.at(k * 0.14, () => {
+        this.ring(x, y, fz, (2000 + k * 900) * K, 0.8 + k * 0.12, k % 2 ? ice.clone() : c.clone());
+        this.wave(x, y, z, (800 + k * 450) * K, 0.45 + k * 0.06, k % 2 ? c.clone() : ice.clone(), 0);
+        for (let q = 0; q < n(50); q++) {
+          const a = Math.random() * Math.PI * 2;
+          const r = (500 + k * 380) * K;
+          this.spark({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, z: fz + 10, vx: Math.cos(a) * 900 * K, vy: Math.sin(a) * 900 * K, vz: (600 + Math.random() * 900) * K, r: 2.2, g: 2.6, b: 3, life: 0.6 + Math.random() * 0.4, size: (10 + Math.random() * 8) * K * 2.2, drag: 2, grav: 900, sh: SH.SHARD });
+        }
+      });
+    for (let a = 0; a < 14; a++) {
+      const t = (a / 14) * Math.PI * 2 + Math.random() * 0.3;
+      const L = (1600 + Math.random() * 1400) * K;
+      this.bolt(x, y, fz + 8, x + Math.cos(t) * L, y + Math.sin(t) * L, fz + 8, ice, 6 * K, 0.35, 0.18, 2, 0, Math.random() * 0.4);
+    }
+    for (let k = 0; k < n(300); k++) {
+      const d = out(rnd3());
+      const v = (2000 + Math.random() * 3000) * K;
+      this.streak(x, y, z, d[0] * v, d[1] * v, Math.abs(d[2]) * v * 0.6, Math.random() < 0.5 ? hot : c, 0.5 + Math.random() * 0.5, 0.05, 2, 400);
+    }
+  }
+
+  /** FIREWORKS: a barrage of shells: peonies, chrysanthemums trailing sparks, rings, crossettes
+   * splitting into four, willows drooping in gold, each bursting in its own colour */
+  private fireworks(E: Ex): void {
+    const { x, y, z, K, tc, out, n } = E;
+    const hot = new THREE.Color(3.2, 3, 2.7);
+    this.wave(x, y, z, 900 * K, 0.35, hot, 2);
+    for (let k = 0; k < n(160); k++) {
+      const d = out(rnd3());
+      const v = (800 + Math.random() * 1600) * K;
+      this.spark({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: d[2] * v, r: tc.r * 3, g: tc.g * 3, b: tc.b * 3, life: 0.6 + Math.random() * 0.4, size: 16 * K * 2.2 + 4, drag: 2, grav: 300, sh: SH.STAR });
+    }
+    const kinds: RocketKind[] = ['peony', 'chrys', 'ring', 'crossette', 'willow', 'peony', 'chrys', 'ring'];
+    const N = n(22);
     for (let k = 0; k < N; k++) {
       const d = out(rnd3());
-      d[2] = Math.abs(d[2]) * 1.2 + 0.4;
-      const v = (2200 + Math.random() * 2600) * K;
-      const hue = new THREE.Color().setHSL(Math.random(), 1, 0.55).multiplyScalar(3);
-      this.later.push({ t: Math.random() * 0.6, fn: () => this.rockets.push({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: d[2] * v, age: 0, life: 0.5 + Math.random() * 0.6, col: hot.clone(), pop: hue }) });
+      d[2] = Math.abs(d[2]) * 1.1 + 0.55;
+      const v = (2200 + Math.random() * 1800) * K;
+      const hue = new THREE.Color().setHSL(Math.random(), 1, 0.55).multiplyScalar(3.1);
+      const kind = kinds[k % kinds.length];
+      this.at(Math.random() * 1.3, () => this.rockets.push({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: d[2] * v, age: 0, life: 0.55 + Math.random() * 0.4, col: hot.clone(), pop: kind === 'willow' ? new THREE.Color(3.2, 2.3, 0.8) : hue, kind, K }));
     }
   }
 
-  private vortex(x: number, y: number, z: number, tc: THREE.Color, hot: THREE.Color, K: number): void {
-    // a twister: light laid out on a rising helix, every particle swirling round it and climbing
+  /** VORTEX: a twister of light climbing to the roof, everything in it swirling round, lightning
+   * crackling down its sides and rings at its foot */
+  private vortex(E: Ex): void {
+    const { x, y, z, K, tc, n, fz } = E;
     const vio = new THREE.Color(1.6, 0.8, 3.2);
     const c = tc.clone().multiplyScalar(3);
-    const N = Math.round(1600 * Math.max(0.4, K));
-    for (let k = 0; k < N; k++) {
+    const hot = new THREE.Color(3, 3, 3.2);
+    for (let k = 0; k < n(1300); k++) {
       const t = Math.random();
       const arm = k % 3;
-      const a = t * Math.PI * 9 + (arm * Math.PI * 2) / 3;
-      const r = (120 + t * 900) * K;
-      const h = t * 2400 * K;
-      const tv = (700 + t * 1200) * K;
-      const col = Math.random() < 0.2 ? hot : arm === 0 ? vio : c;
-      this.spark({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, z: z + h - 100 * K, vx: -Math.sin(a) * tv, vy: Math.cos(a) * tv, vz: (300 + Math.random() * 500) * K, r: col.r, g: col.g, b: col.b, life: 1.3 + Math.random() * 1.2, size: (36 + Math.random() * 64) * Math.max(0.6, K), grow: -15, drag: 1.1, grav: -250 });
+      const a = t * Math.PI * 8 + (arm * Math.PI * 2) / 3 + Math.random() * 0.4;
+      const r = (100 + t * 800) * K;
+      const col = Math.random() < 0.15 ? hot : arm === 0 ? vio : c;
+      this.spark({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, z: fz + t * 600 * K, vz: (700 + t * 1400) * K, r: col.r, g: col.g, b: col.b, life: 1.4 + Math.random() * 1.0, size: (14 + Math.random() * 18) * K * 2.2 + 4, drag: 0.4, grav: 0, ox: x, oy: y, ow: 7 - t * 3, or: 120 * K, sh: Math.random() < 0.6 ? SH.ORB : SH.GLOW });
     }
-    this.wave(x, y, z, 1000 * K, 0.5, hot, 2);
-    this.ring(x, y, Math.max(3, z - 300), 3000 * K, 1.2, vio);
-    this.ring(x, y, Math.max(3, z - 300), 2000 * K, 0.9, c);
+    for (let b = 0; b < 6; b++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 400 * K;
+      this.bolt(x + Math.cos(a) * r * 2, y + Math.sin(a) * r * 2, fz + 2000 * K, x + Math.cos(a + 1) * r, y + Math.sin(a + 1) * r, fz, vio, 5 * K, 0.3, 0.25, 2, 0, 0.2 + b * 0.25);
+    }
+    this.wave(x, y, z, 900 * K, 0.4, hot, 2);
+    this.ring(x, y, fz, 3000 * K, 1.4, vio);
+    this.ring(x, y, fz, 2000 * K, 1.0, c);
+    this.at(0.5, () => this.ring(x, y, fz, 3600 * K, 1.4, c.clone()));
   }
 
-  private confetti(x: number, y: number, z: number, tc: THREE.Color, hot: THREE.Color, K: number, out: (d: [number, number, number]) => [number, number, number]): void {
-    // a party popper: paper in every colour, fluttering down, and white streamers
-    const cols = [0xff4060, 0x40d0ff, 0xffe040, 0x60ff80, 0xb070ff, 0xffffff].map((h) => new THREE.Color(h));
-    const N = Math.round(1100 * Math.max(0.4, K));
-    for (let k = 0; k < N; k++) {
-      const d = out(rnd3());
-      d[2] = Math.abs(d[2]) + 0.3;
-      const v = (900 + Math.random() * 2600) * K;
-      const c = cols[k % cols.length];
-      this.smoke({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: d[2] * v, r: c.r, g: c.g, b: c.b, life: 3 + Math.random() * 2.5, size: (38 + Math.random() * 34) * Math.max(0.6, K), grow: 0, drag: 1.7, grav: 120 });
-    }
-    for (let k = 0; k < Math.round(14 * Math.max(0.4, K)); k++) {
+  /** CONFETTI: three cannons going off one after another, paper in every colour tumbling down,
+   * curling streamers and a sparkle of glitter */
+  private confetti(E: Ex): void {
+    const { x, y, z, K, out, n } = E;
+    const cols = [0xff4060, 0x40d0ff, 0xffe040, 0x60ff80, 0xb070ff, 0xffffff, 0xff8a30].map((h) => new THREE.Color(h));
+    this.wave(x, y, z, 900 * K, 0.35, new THREE.Color(3, 3, 3), 2.2);
+    for (let b = 0; b < 3; b++)
+      this.at(b * 0.22, () => {
+        const base = out(rnd3());
+        base[2] = Math.abs(base[2]) * 0.6 + 0.7;
+        for (let k = 0; k < n(380); k++) {
+          const r = rnd3();
+          const d = [base[0] + r[0] * 0.55, base[1] + r[1] * 0.55, base[2] + r[2] * 0.4];
+          const v = (1400 + Math.random() * 2600) * K;
+          const c = cols[k % cols.length];
+          this.smoke({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: d[2] * v, r: c.r, g: c.g, b: c.b, life: 3.2 + Math.random() * 2.2, size: (26 + Math.random() * 14) * K * 2.2 + 6, drag: 2.3, grav: 110, sh: SH.CONFETTI });
+        }
+        this.wave(x, y, z, 500 * K, 0.25, new THREE.Color(3, 3, 3), 2);
+      });
+    // streamers: chains of light that curl as they fall
+    for (let s = 0; s < n(12); s++) {
       const d = out(rnd3());
       d[2] = Math.abs(d[2]) + 0.6;
-      const v = (2400 + Math.random() * 1600) * K;
-      this.rockets.push({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: d[2] * v, age: 0, life: 0.6 + Math.random() * 0.4, col: hot.clone(), pop: cols[k % cols.length].clone().multiplyScalar(3) });
+      const c = cols[s % cols.length].clone().multiplyScalar(2.2);
+      const v = (1600 + Math.random() * 1200) * K;
+      let px = x, py = y, pz = z;
+      for (let q = 0; q < 12; q++) {
+        const ph = q * 0.7 + s;
+        const nx = px + d[0] * 70 * K + Math.cos(ph) * 40 * K;
+        const ny = py + d[1] * 70 * K + Math.sin(ph) * 40 * K;
+        const nz = pz + d[2] * 70 * K;
+        const f = 1 - q / 14;
+        this.beam(px, py, pz, nx, ny, nz, c, 5 * K + 1, 2.6, { va: [d[0] * v * f, d[1] * v * f, d[2] * v * f], drag: 1.6 });
+        px = nx; py = ny; pz = nz;
+      }
     }
-    this.wave(x, y, z, 900 * K, 0.4, hot, 2.2);
-    this.burst(x, y, z, Math.round(260 * Math.max(0.4, K)), 2400 * K, tc.clone().multiplyScalar(3), 40 * K, 0.8, 300);
+    for (let k = 0; k < n(160); k++) {
+      const d = out(rnd3());
+      const v = (500 + Math.random() * 1600) * K;
+      this.spark({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: Math.abs(d[2]) * v + 400, r: 3, g: 2.8, b: 2.4, life: 1.8 + Math.random(), size: 14 * K * 2.2 + 4, drag: 2, grav: 120, sh: SH.STAR });
+    }
   }
 
-  private blackHole(x: number, y: number, z: number, tc: THREE.Color, hot: THREE.Color, K: number, out: (d: [number, number, number]) => [number, number, number]): void {
-    // light pulled in from all round to a point, a beat of darkness, then everything thrown out
-    const vio = new THREE.Color(1.5, 0.6, 3.2);
-    const T = 0.6;
-    const N = Math.round(1300 * Math.max(0.4, K));
-    for (let k = 0; k < N; k++) {
-      const d = rnd3();
-      const r = (700 + Math.random() * 900) * K;
-      const life = T * (0.7 + Math.random() * 0.3);
-      const col = Math.random() < 0.5 ? vio : tc.clone().multiplyScalar(2.6);
-      this.spark({ x: x + d[0] * r, y: y + d[1] * r, z: Math.max(20, z + d[2] * r), vx: (-d[0] * r) / life, vy: (-d[1] * r) / life, vz: (-d[2] * r) / life, r: col.r, g: col.g, b: col.b, life, size: (30 + Math.random() * 40) * K, grow: -30 * K });
+  /** BLACK HOLE: an accretion disc whirling in round a dark heart, a beat of nothing, then two
+   * blinding jets out of the poles and everything thrown back out */
+  private blackHole(E: Ex): void {
+    const { x, y, z, K, tc, out, n, fz } = E;
+    const T = 1.0;
+    for (let k = 0; k < n(1500); k++) {
+      const r = (260 + Math.pow(Math.random(), 0.7) * 1400) * K;
+      const a = Math.random() * Math.PI * 2;
+      const u = (r / K - 260) / 1400;
+      const col = new THREE.Color().setRGB(3.2, 2.6 - u * 1.8, 1.6 - u * 0.6).lerp(new THREE.Color(1.4, 0.5, 3), u * 0.8);
+      this.spark({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, z: z + (Math.random() - 0.5) * 50 * K, r: col.r, g: col.g, b: col.b, life: T * (0.6 + Math.random() * 0.4), size: (8 + Math.random() * 14) * K * 2.2 + 3, ox: x, oy: y, ow: 9 - u * 6, or: -r / T * 0.7, sh: SH.ORB });
     }
-    this.wave(x, y, z, 1600 * K, T, vio, 0);
-    this.later.push({
-      t: T,
-      fn: () => {
-        const c = tc.clone().multiplyScalar(3.2);
-        for (let k = 0; k < Math.round(1300 * Math.max(0.4, K)); k++) {
-          const d = out(rnd3());
-          const v = (1500 + Math.random() * 4500) * K;
-          const col = Math.random() < 0.3 ? hot : Math.random() < 0.5 ? vio : c;
-          this.spark({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: d[2] * v, r: col.r, g: col.g, b: col.b, life: 0.6 + Math.random() * 0.9, size: (40 + Math.random() * 90) * K, grow: -40, drag: 2.2, grav: 100 });
-        }
-        this.wave(x, y, z, 1200 * K, 0.4, hot, 2.4);
-        this.wave(x, y, z, 3000 * K, 1.1, vio, 0);
-        this.ring(x, y, Math.max(3, z - 300), 4200 * K, 1.3, c);
-      },
+    // the dark heart (drawn in the soft pool: a crisp black ball over the light)
+    this.smoke({ x, y, z, r: 0, g: 0, b: 0, life: T + 0.1, size: 600 * K, sh: SH.ORB + 0.5 });
+    this.ring(x, y, z, 700 * K, T, new THREE.Color(3, 2.2, 1.2));
+    this.at(T, () => {
+      const hot = new THREE.Color(3.2, 3.1, 3);
+      const vio = new THREE.Color(1.6, 0.7, 3.2);
+      for (let k = 0; k < 2; k++) {
+        const sz = k ? 1 : -1;
+        for (let q = 0; q < 6; q++) this.beam(x, y, z, x, y, z + sz * 10, q % 2 ? vio : hot, (40 - q * 5) * K, 0.9, { vb: [0, 0, sz * (5000 + q * 600) * K], drag: 1.2 });
+      }
+      this.wave(x, y, z, 1100 * K, 0.35, hot, 3);
+      this.wave(x, y, z, 3200 * K, 1.1, vio, 0);
+      this.ring(x, y, fz, 4400 * K, 1.3, tc.clone().multiplyScalar(3));
+      for (let k = 0; k < n(600); k++) {
+        const d = out(rnd3());
+        const v = (1500 + Math.random() * 4000) * K;
+        const col = Math.random() < 0.3 ? hot : Math.random() < 0.5 ? vio : tc.clone().multiplyScalar(3);
+        if (k % 2) this.streak(x, y, z, d[0] * v, d[1] * v, d[2] * v, col, 0.6 + Math.random() * 0.5, 0.06, 2, 200);
+        else this.spark({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: d[2] * v, r: col.r, g: col.g, b: col.b, life: 0.7 + Math.random() * 0.8, size: (16 + Math.random() * 26) * K * 2.2, drag: 2.2, grav: 100, sh: SH.ORB });
+      }
     });
+  }
+
+  /** THUNDERSTORM: a dark cloud gathers over the goal, bolt after bolt strikes it, each strike a
+   * flash and a burst of sparks, arcs crawling over the floor, rain lashing down */
+  private thunder(E: Ex): void {
+    const { x, y, z, K, tc, n, fz } = E;
+    const cz = z + 1500 * K;
+    const blue = new THREE.Color(0.8, 1.6, 3.2);
+    for (let k = 0; k < n(30); k++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * 900 * K;
+      this.smoke({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r * 0.6, z: cz + (Math.random() - 0.5) * 200 * K, vx: Math.cos(a) * 60, vy: Math.sin(a) * 60, r: 0.12, g: 0.13, b: 0.18, life: 2.6 + Math.random() * 0.8, size: (360 + Math.random() * 200) * K, grow: 40, drag: 1 });
+    }
+    const strikes = [0.05, 0.25, 0.5, 0.7, 1.0, 1.3];
+    strikes.forEach((t, s) => {
+      const a = Math.random() * Math.PI * 2;
+      const r = s === 0 ? 0 : (200 + Math.random() * 900) * K;
+      const tx = x + Math.cos(a) * r;
+      const ty = y + Math.sin(a) * r * 0.7;
+      this.at(t, () => {
+        this.bolt(x + (Math.random() - 0.5) * 600 * K, y + (Math.random() - 0.5) * 300 * K, cz, tx, ty, fz, s % 2 ? blue : tc.clone().lerp(blue, 0.5).multiplyScalar(2), (12 - s) * K + 2, 0.3, 0.2, 3);
+        this.wave(tx, ty, fz + 40, 700 * K, 0.25, new THREE.Color(3, 3.1, 3.3), 2.6);
+        this.ring(tx, ty, fz, 1600 * K, 0.6, blue.clone());
+        for (let q = 0; q < n(70); q++) {
+          const d = rnd3();
+          const v = (900 + Math.random() * 1800) * K;
+          this.streak(tx, ty, fz + 20, d[0] * v, d[1] * v, Math.abs(d[2]) * v, new THREE.Color(2.6, 2.8, 3.2), 0.3 + Math.random() * 0.3, 0.05, 2, 800);
+        }
+        for (let q = 0; q < 2; q++) {
+          const b = Math.random() * Math.PI * 2;
+          const L = (500 + Math.random() * 700) * K;
+          this.bolt(tx, ty, fz + 6, tx + Math.cos(b) * L, ty + Math.sin(b) * L, fz + 6, blue, 4 * K + 1, 0.25, 0.25, 1);
+        }
+      });
+    });
+    for (let k = 0; k < n(260); k++) {
+      this.at(Math.random() * 1.6, () => {
+        const rx = x + (Math.random() - 0.5) * 2200 * K;
+        const ry = y + (Math.random() - 0.5) * 1400 * K;
+        this.streak(rx, ry, cz - 100, 0, 0, -3200, new THREE.Color(0.9, 1.1, 1.5), 0.5, 0.04, 0, 0);
+      });
+    }
+  }
+
+  /** METEOR SHOWER: fireballs streak down out of the sky and crater the floor round the goal:
+   * each impact a flash, a ring, rock thrown up and smoke */
+  private meteors(E: Ex): void {
+    const { x, y, z, K, sy, n, fz } = E;
+    const N = n(12);
+    for (let k = 0; k < N; k++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = (k === 0 ? 0 : 300 + Math.random() * 1500) * K;
+      const ex = x + Math.cos(a) * r;
+      const ey = y + Math.sin(a) * r * 0.7 - (sy || 0) * 300 * K;
+      const sx = ex + (Math.random() - 0.5) * 2400 * K;
+      const syy = ey - (sy || 1) * (800 + Math.random() * 800) * K;
+      const sz = z + (1800 + Math.random() * 800) * K;
+      const T = 0.45 + Math.random() * 0.2;
+      this.at(k === 0 ? 0 : Math.random() * 1.5, () => this.rockets.push({ x: sx, y: syy, z: sz, vx: (ex - sx) / T, vy: (ey - syy) / T, vz: (fz - sz) / T, age: 0, life: T, col: new THREE.Color(3, 1.4, 0.3), pop: new THREE.Color(3, 1.8, 0.5), kind: 'meteor', K }));
+    }
+    this.wave(x, y, z, 600 * K, 0.3, new THREE.Color(3, 2.2, 1.2), 2);
+  }
+
+  /** FROST NOVA: a white-cold blast, spikes of ice shooting up out of the floor, a frost ring
+   * spreading over it, shards flying and snowflakes drifting down through a cold mist */
+  private frostNova(E: Ex): void {
+    const { x, y, z, K, out, n, fz } = E;
+    const ice = new THREE.Color(1.6, 2.6, 3.2);
+    const white = new THREE.Color(3, 3.1, 3.2);
+    this.wave(x, y, z, 1000 * K, 0.35, white, 2.6);
+    this.wave(x, y, z, 2600 * K, 1.0, ice, 0);
+    this.ring(x, y, fz, 3400 * K, 1.8, white.clone());
+    this.ring(x, y, fz, 2400 * K, 1.4, ice.clone());
+    for (let k = 0; k < n(46); k++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = (150 + Math.random() * 1100) * K;
+      const h = (300 + Math.random() * 700) * K * (1.2 - r / (1300 * K));
+      const lean = 0.35 + Math.random() * 0.4;
+      const bx = x + Math.cos(a) * r;
+      const by = y + Math.sin(a) * r;
+      const tip = [Math.cos(a) * h * lean, Math.sin(a) * h * lean, h];
+      // (grows up out of the floor fast, then holds, then fades)
+      for (const [w, c] of [[26 * K + 4, ice], [9 * K + 2, white]] as const) this.beam(bx, by, fz, bx, by, fz + 4, c, w, 1.8 + Math.random() * 0.6, { va: [0, 0, 0], vb: [tip[0] * 6, tip[1] * 6, tip[2] * 6], drag: 6, delay: (r / (1300 * K)) * 0.25 });
+    }
+    for (let k = 0; k < n(220); k++) {
+      const d = out(rnd3());
+      const v = (1200 + Math.random() * 2600) * K;
+      this.spark({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: Math.abs(d[2]) * v * 0.8 + 300, r: 2.4, g: 2.9, b: 3.2, life: 0.9 + Math.random() * 0.6, size: (16 + Math.random() * 14) * K * 2.2 + 4, drag: 1.6, grav: 900, sh: SH.SHARD });
+    }
+    for (let k = 0; k < n(320); k++) {
+      const d = out(rnd3());
+      const v = (400 + Math.random() * 1600) * K;
+      this.spark({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: Math.abs(d[2]) * v + 300, r: 2.6, g: 2.9, b: 3.2, life: 2.4 + Math.random() * 1.4, size: (20 + Math.random() * 16) * K * 2.2 + 4, drag: 2.2, grav: 90, sh: SH.FLAKE });
+    }
+    for (let k = 0; k < n(16); k++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = (400 + Math.random() * 700) * K;
+      this.smoke({ x, y, z: fz + 60, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: 60, r: 0.8, g: 0.9, b: 0.98, life: 2 + Math.random(), size: 260 * K, grow: 240 * K, drag: 1.6 });
+    }
+  }
+
+  /** DRAGON: a spiral of dragon fire wheeling out and up, flames licking off it, embers and
+   * a pall of smoke */
+  private dragon(E: Ex): void {
+    const { x, y, z, K, n, fz } = E;
+    this.wave(x, y, z, 900 * K, 0.35, new THREE.Color(3.2, 2.4, 1.2), 2.4);
+    for (let arm = 0; arm < 2; arm++)
+      for (let k = 0; k < n(40); k++)
+        this.at(k * 0.025, () => {
+          const a = arm * Math.PI + k * 0.35;
+          for (let q = 0; q < 8; q++) {
+            const heat = Math.random();
+            this.spark({ x: x + Math.cos(a) * 60 * K, y: y + Math.sin(a) * 60 * K, z: z + k * 18 * K, vx: Math.cos(a) * 300 * K, vy: Math.sin(a) * 300 * K, vz: (400 + Math.random() * 300) * K, r: 3, g: 0.5 + heat * 1.5, b: 0.08 + heat * 0.3, life: 1.0 + Math.random() * 0.5, size: (60 + Math.random() * 50) * K * 2.2, grow: 40 * K, drag: 1.2, grav: -100, ox: x, oy: y, ow: 3.2, or: 900 * K, sh: SH.GLOW });
+          }
+        });
+    for (let k = 0; k < n(260); k++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = (300 + Math.random() * 1600) * K;
+      this.spark({ x, y, z, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: (600 + Math.random() * 1800) * K, r: 3.2, g: 1.6, b: 0.35, life: 1.6 + Math.random() * 1.4, size: (8 + Math.random() * 6) * K * 2.2 + 3, drag: 1.4, grav: 380, sh: SH.ORB });
+    }
+    this.ring(x, y, fz, 3200 * K, 1.2, new THREE.Color(3, 0.9, 0.15));
+    for (let k = 0; k < n(16); k++) {
+      const a = Math.random() * Math.PI * 2;
+      this.smoke({ x: x + Math.cos(a) * 200 * K, y: y + Math.sin(a) * 200 * K, z: z + 300 * K, vx: Math.cos(a) * 300, vy: Math.sin(a) * 300, vz: 500, r: 0.12, g: 0.09, b: 0.08, life: 2.6 + Math.random(), size: 300 * K, grow: 300 * K, drag: 1.2, grav: -60 });
+    }
+  }
+
+  /** GALAXY: a spiral galaxy is born: a blazing core, two arms of stars in pink, blue and white
+   * wheeling round it, spinning out and away */
+  private galaxy(E: Ex): void {
+    const { x, y, z, K, n } = E;
+    const cols = [new THREE.Color(3, 1.6, 2.6), new THREE.Color(1.4, 2, 3.2), new THREE.Color(3, 3, 3), new THREE.Color(2.2, 1.2, 3.2)];
+    for (let k = 0; k < n(1600); k++) {
+      const arm = k % 2;
+      const t = Math.pow(Math.random(), 0.8);
+      const r = (80 + t * 1700) * K;
+      const a = arm * Math.PI + t * 4.2 + (Math.random() - 0.5) * (0.5 + t * 0.6);
+      const c = cols[Math.floor(Math.random() * cols.length)];
+      this.spark({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, z: z + (Math.random() - 0.5) * 80 * K * (1 - t), r: c.r, g: c.g, b: c.b, life: 1.8 + Math.random() * 1.0, size: (8 + Math.random() * 14) * K * 2.2 + 3, ox: x, oy: y, ow: 2.6 - t * 1.6, or: 260 * K, sh: Math.random() < 0.25 ? SH.STAR : SH.ORB });
+    }
+    for (let k = 0; k < n(60); k++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * 160 * K;
+      this.spark({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, z, r: 3.2, g: 2.9, b: 2.6, life: 1.6, size: (80 + Math.random() * 80) * K, grow: -40 * K, ox: x, oy: y, ow: 3, sh: SH.GLOW });
+    }
+    this.wave(x, y, z, 700 * K, 0.4, new THREE.Color(3.2, 2.8, 3), 2.4);
+    this.wave(x, y, z, 2400 * K, 1.2, new THREE.Color(1.8, 1.2, 3), 0);
+  }
+
+  /** BLOOM: a giant flower of light opens: two rings of petals unfolding, a burst of pollen from
+   * its heart and petals drifting down after */
+  private bloom(E: Ex): void {
+    const { x, y, z, K, n } = E;
+    const pink = new THREE.Color(3, 1.3, 2.2);
+    const white = new THREE.Color(3, 2.8, 3);
+    const gold = new THREE.Color(3.2, 2.6, 0.8);
+    for (let layer = 0; layer < 2; layer++) {
+      const P = layer ? 8 : 6;
+      const len = (layer ? 1400 : 1000) * K;
+      for (let p = 0; p < P; p++) {
+        const a = (p / P) * Math.PI * 2 + layer * 0.35;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const tilt = layer ? 0.6 : 0.9;
+        const pts: number[][] = [];
+        for (let q = 0; q <= 14; q++) {
+          const u = q / 14;
+          const along = Math.sin(u * Math.PI) * 0.33;
+          const r = (1 - Math.cos(u * Math.PI)) / 2;
+          // a petal outline in its own frame: out along a, tipped up by tilt, bulging sideways
+          const px = r * Math.cos(tilt), pz = r * Math.sin(tilt);
+          const side = (q < 7 ? 1 : -1) * along;
+          pts.push([ca * px - sa * side, sa * px + ca * side, pz]);
+        }
+        for (let q = 1; q < pts.length; q++) {
+          const p0 = pts[q - 1], p1 = pts[q];
+          const g = 4.5;
+          this.beam(x, y, z, x, y, z, layer ? pink : white, (layer ? 10 : 8) * K + 2, 1.9, { va: [p0[0] * len * g, p0[1] * len * g, p0[2] * len * g], vb: [p1[0] * len * g, p1[1] * len * g, p1[2] * len * g], drag: g, delay: layer * 0.15 });
+        }
+      }
+    }
+    for (let k = 0; k < n(200); k++) {
+      const d = rnd3();
+      const v = (300 + Math.random() * 1400) * K;
+      this.spark({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: Math.abs(d[2]) * v + 200, r: gold.r, g: gold.g, b: gold.b, life: 1.4 + Math.random() * 0.8, size: (10 + Math.random() * 8) * K * 2.2 + 3, drag: 2.2, grav: 120, sh: SH.ORB });
+    }
+    for (let k = 0; k < n(360); k++)
+      this.at(0.3 + Math.random() * 0.8, () => {
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.random() * 1600 * K;
+        const w = Math.random() < 0.3;
+        this.smoke({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, z: z + (600 + Math.random() * 900) * K, vx: (Math.random() - 0.5) * 300, vy: (Math.random() - 0.5) * 300, vz: -60, r: 1, g: w ? 0.95 : 0.68, b: w ? 0.97 : 0.82, life: 3 + Math.random() * 1.5, size: (30 + Math.random() * 14) * K * 2.2 + 6, drag: 1.4, grav: 60, sh: SH.PETAL });
+      });
+    this.wave(x, y, z, 800 * K, 0.4, white, 2.2);
+  }
+
+  /** PIXEL BURST: an 8-bit explosion: blocks thrown out on the eight directions in hard steps, a
+   * square ring and a shower of blocks */
+  private pixelBurst(E: Ex): void {
+    const { x, y, z, K, n, sy } = E;
+    const pal = [new THREE.Color(3.2, 2.8, 0.4), new THREE.Color(3.2, 0.6, 0.4), new THREE.Color(3.2, 1.6, 0.2), new THREE.Color(3.2, 3.2, 3)];
+    for (let wv = 0; wv < 4; wv++)
+      this.at(wv * 0.12, () => {
+        for (let k = 0; k < n(260); k++) {
+          const dx = Math.round((Math.random() - 0.5) * 4) / 2;
+          const dy = Math.round((Math.random() - 0.5) * 4) / 2 * (sy ? -Math.abs(1) : 1);
+          const dz = Math.round(Math.random() * 3) / 2;
+          const v = (900 + wv * 600 + Math.round(Math.random() * 3) * 300) * K;
+          const c = pal[(k + wv) % pal.length];
+          this.spark({ x, y, z, vx: dx * v, vy: (sy ? -Math.abs(dy) * sy : dy) * v, vz: dz * v, r: c.r, g: c.g, b: c.b, life: 0.9 + Math.random() * 0.6, size: (34 - wv * 5) * K * 2.2 + 6, drag: 2.6, grav: 500, sh: SH.PIXEL });
+        }
+      });
+    for (let side = 0; side < 4; side++)
+      for (let q = 0; q < 20; q++) {
+        const u = (q / 20) * 2 - 1;
+        const dir = side === 0 ? [u, -1] : side === 1 ? [1, u] : side === 2 ? [-u, 1] : [-1, -u];
+        const v = 1800 * K;
+        this.spark({ x, y, z, vx: dir[0] * v, vy: dir[1] * v, vz: 0, r: 3.2, g: 3.2, b: 3, life: 0.7, size: 26 * K * 2.2 + 6, drag: 2, sh: SH.PIXEL });
+      }
+    this.spark({ x, y, z, r: 3.2, g: 3.2, b: 3.2, life: 0.25, size: 700 * K, grow: -1200 * K, sh: SH.PIXEL });
+  }
+
+  /** HYPERDRIVE: the jump to light speed: the stars stretch into streaks racing out from the
+   * centre, a tunnel of rings and a white flash at the end */
+  private hyperdrive(E: Ex): void {
+    const { x, y, z, K, tc, out, n, fz } = E;
+    const blue = new THREE.Color(1.6, 2.2, 3.2);
+    const white = new THREE.Color(3, 3, 3.2);
+    for (let k = 0; k < n(260); k++) {
+      const d = out(rnd3());
+      const r0 = (100 + Math.random() * 400) * K;
+      const v = (3000 + Math.random() * 5000) * K;
+      const bx = x + d[0] * r0, by = y + d[1] * r0, bz = Math.max(20, z + d[2] * r0);
+      this.beam(bx, by, bz, bx, by, bz, Math.random() < 0.4 ? white : blue, (4 + Math.random() * 5) * K + 1, 0.7 + Math.random() * 0.3, { va: [d[0] * v * 0.25, d[1] * v * 0.25, d[2] * v * 0.25], vb: [d[0] * v, d[1] * v, d[2] * v], drag: 0.6, delay: Math.random() * 0.25 });
+    }
+    for (let k = 0; k < 6; k++) this.at(k * 0.08, () => this.wave(x, y, z, (500 + k * 600) * K, 0.5, k % 2 ? blue.clone() : tc.clone().multiplyScalar(2.5), 0));
+    this.spark({ x, y, z, r: 3.2, g: 3.2, b: 3.2, life: 0.5, size: 500 * K, grow: -900 * K, sh: SH.ORB });
+    this.at(0.45, () => {
+      this.wave(x, y, z, 1400 * K, 0.3, white, 3);
+      this.ring(x, y, fz, 4000 * K, 1.1, blue.clone());
+    });
+  }
+
+  /** TIDAL: a splash: a crown of water thrown up and falling back, ripples running out over the
+   * floor, bubbles rising and a fine spray */
+  private tidal(E: Ex): void {
+    const { x, y, z, K, n, fz } = E;
+    const water = new THREE.Color(1.0, 2.2, 3.0);
+    const foam = new THREE.Color(2.6, 3, 3.2);
+    for (let k = 0; k < n(520); k++) {
+      const a = Math.random() * Math.PI * 2;
+      const up = 0.6 + Math.random() * 0.5;
+      const v = (900 + Math.random() * 1700) * K;
+      const c = Math.random() < 0.3 ? foam : water;
+      this.spark({ x: x + Math.cos(a) * 80 * K, y: y + Math.sin(a) * 80 * K, z: fz + 20, vx: Math.cos(a) * v * (1 - up * 0.6), vy: Math.sin(a) * v * (1 - up * 0.6), vz: v * up * 1.6, r: c.r, g: c.g, b: c.b, life: 1.2 + Math.random() * 0.6, size: (12 + Math.random() * 14) * K * 2.2 + 3, drag: 0.6, grav: 1500, sh: SH.ORB });
+    }
+    for (let k = 0; k < 6; k++) this.at(k * 0.2, () => this.ring(x, y, fz, (1800 + k * 700) * K, 1.2, k % 2 ? foam.clone() : water.clone()));
+    for (let k = 0; k < n(200); k++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * 900 * K;
+      this.spark({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r, z: fz + Math.random() * 300 * K, vx: (Math.random() - 0.5) * 120, vy: (Math.random() - 0.5) * 120, vz: (200 + Math.random() * 400) * K, r: 1.4, g: 2.4, b: 3, life: 1.4 + Math.random() * 1.2, size: (16 + Math.random() * 26) * K * 2.2 + 4, drag: 1.4, grav: -120, sh: SH.RING });
+    }
+    for (let k = 0; k < n(14); k++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = (500 + Math.random() * 600) * K;
+      this.smoke({ x, y, z: fz + 100, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: 300, r: 0.75, g: 0.88, b: 0.95, life: 1.6, size: 220 * K, grow: 260 * K, drag: 1.8 });
+    }
+    this.wave(x, y, z, 900 * K, 0.35, foam, 2.2);
+  }
+
+  /** JACKPOT: a fountain of gold coins spinning up and raining back down, glints everywhere and
+   * a gold flash */
+  private jackpot(E: Ex): void {
+    const { x, y, z, K, n, fz } = E;
+    const gold = new THREE.Color(3.2, 2.5, 0.9);
+    this.wave(x, y, z, 900 * K, 0.35, new THREE.Color(3.2, 2.9, 1.8), 2.4);
+    this.ring(x, y, fz, 3000 * K, 1.1, gold.clone());
+    for (let k = 0; k < n(300); k++)
+      this.at(Math.random() * 0.8, () => {
+        const a = Math.random() * Math.PI * 2;
+        const sp = (200 + Math.random() * 900) * K;
+        this.smoke({ x, y, z: fz + 40, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: (2000 + Math.random() * 1500) * K, r: 1, g: 0.8, b: 0.28, life: 2.4 + Math.random() * 0.6, size: (34 + Math.random() * 10) * K * 2.2 + 8, drag: 0.5, grav: 1500, sh: SH.COIN });
+      });
+    for (let k = 0; k < n(200); k++) {
+      const d = rnd3();
+      const v = (500 + Math.random() * 2200) * K;
+      this.spark({ x, y, z, vx: d[0] * v, vy: d[1] * v, vz: Math.abs(d[2]) * v + 300, r: gold.r, g: gold.g, b: gold.b, life: 1.2 + Math.random() * 1.2, size: (18 + Math.random() * 16) * K * 2.2 + 4, drag: 2.4, grav: 200, sh: SH.STAR });
+    }
   }
 
   /** a touch on the ball: a white flash, a shock shell in the hitter's colour and sparks thrown off,
@@ -1001,25 +1365,79 @@ export class FX {
         l.fn();
       }
     }
-    // streamers: trail, fall, burst where they die
+    // rockets: fly (a meteor straight, the rest slowed and falling), trail, burst where they die
     for (let k = this.rockets.length - 1; k >= 0; k--) {
       const r = this.rockets[k];
       r.age += dt;
-      const dr = Math.exp(-0.9 * dt);
-      r.vx *= dr;
-      r.vy *= dr;
-      r.vz = r.vz * dr - 700 * dt;
+      const kind = r.kind ?? 'peony';
+      const K = r.K ?? 1;
+      if (kind !== 'meteor') {
+        const dr = Math.exp(-0.9 * dt);
+        r.vx *= dr;
+        r.vy *= dr;
+        r.vz = r.vz * dr - 700 * dt;
+      }
       r.x += r.vx * dt;
       r.y += r.vy * dt;
       r.z += r.vz * dt;
-      this.spark({ x: r.x, y: r.y, z: r.z, vx: (Math.random() - 0.5) * 40, vy: (Math.random() - 0.5) * 40, vz: (Math.random() - 0.5) * 40, r: r.col.r, g: r.col.g, b: r.col.b, life: 0.4 + Math.random() * 0.2, size: 46, grow: -70, drag: 2, grav: 100 });
+      if (kind === 'meteor') {
+        // a ball of fire with a burning tail and smoke behind it
+        this.spark({ x: r.x, y: r.y, z: r.z, r: 3.2, g: 2.6, b: 1.6, life: 0.06, size: 90 * K, sh: SH.ORB });
+        for (let q = 0; q < 3; q++) this.spark({ x: r.x, y: r.y, z: r.z, vx: -r.vx * 0.15 + (Math.random() - 0.5) * 200, vy: -r.vy * 0.15 + (Math.random() - 0.5) * 200, vz: -r.vz * 0.15 + (Math.random() - 0.5) * 200, r: 3, g: 0.8 + Math.random() * 0.8, b: 0.12, life: 0.35 + Math.random() * 0.2, size: (50 + Math.random() * 40) * K, grow: -40, drag: 2.5 });
+        if (Math.random() < 0.5) this.smoke({ x: r.x, y: r.y, z: r.z, vx: (Math.random() - 0.5) * 80, vy: (Math.random() - 0.5) * 80, vz: 40, r: 0.14, g: 0.11, b: 0.1, life: 1.2, size: 80 * K, grow: 160 * K, drag: 1.5 });
+      } else
+        this.spark({ x: r.x, y: r.y, z: r.z, vx: (Math.random() - 0.5) * 40, vy: (Math.random() - 0.5) * 40, vz: (Math.random() - 0.5) * 40, r: r.col.r, g: r.col.g, b: r.col.b, life: 0.4 + Math.random() * 0.2, size: 44, grow: -60, drag: 2, grav: 100, sh: SH.ORB });
       if (r.age >= r.life || r.z < 20) {
-        for (let q = 0; q < 40; q++) {
-          const d = rnd3();
-          const v = 500 + Math.random() * 700;
-          this.streak(r.x, r.y, Math.max(30, r.z), d[0] * v, d[1] * v, d[2] * v, r.pop, 0.6 + Math.random() * 0.4, 0.06, 2, 300);
+        const bz = Math.max(30, r.z);
+        const p = r.pop;
+        if (kind === 'meteor') {
+          // the impact: a flash, a ring over the floor, rock and sparks thrown up, a cloud of smoke
+          this.wave(r.x, r.y, bz, 700 * K, 0.3, new THREE.Color(3.2, 2.6, 1.6), 2.4);
+          this.ring(r.x, r.y, 6, 1900 * K, 0.8, new THREE.Color(3, 1.3, 0.3));
+          for (let q = 0; q < 40; q++) {
+            const d = rnd3();
+            const v = (600 + Math.random() * 1400) * K;
+            this.spark({ x: r.x, y: r.y, z: bz, vx: d[0] * v, vy: d[1] * v, vz: Math.abs(d[2]) * v * 1.3, r: 3.2, g: 1.5, b: 0.3, life: 0.8 + Math.random() * 0.5, size: (8 + Math.random() * 8) * K + 2, drag: 1, grav: 1200, sh: SH.ORB });
+            if (q % 2) this.smoke({ x: r.x, y: r.y, z: bz, vx: d[0] * v * 0.6, vy: d[1] * v * 0.6, vz: Math.abs(d[2]) * v, r: 0.2, g: 0.16, b: 0.13, life: 0.9, size: (12 + Math.random() * 8) * K + 2, drag: 1, grav: 1200, sh: SH.PIXEL });
+          }
+          for (let q = 0; q < 6; q++) this.smoke({ x: r.x, y: r.y, z: bz + 40, vx: (Math.random() - 0.5) * 300, vy: (Math.random() - 0.5) * 300, vz: 300, r: 0.16, g: 0.13, b: 0.12, life: 1.8, size: 200 * K, grow: 240 * K, drag: 1.6, grav: -40 });
+        } else if (kind === 'chrys') {
+          for (let q = 0; q < 46; q++) {
+            const d = rnd3();
+            const v = 500 + Math.random() * 500;
+            this.spark({ x: r.x, y: r.y, z: bz, vx: d[0] * v, vy: d[1] * v, vz: d[2] * v, r: p.r, g: p.g, b: p.b, life: 1 + Math.random() * 0.4, size: 44, drag: 1.4, grav: 240, sh: SH.ORB });
+            this.streak(r.x, r.y, bz, d[0] * v, d[1] * v, d[2] * v, p, 1.1, 0.16, 1.4, 240);
+          }
+        } else if (kind === 'ring') {
+          const ax = rnd3();
+          const u = new THREE.Vector3(ax[0], ax[1], ax[2]);
+          const a = new THREE.Vector3(0, 0, 1).cross(u).normalize();
+          const b = u.clone().cross(a).normalize();
+          for (let q = 0; q < 40; q++) {
+            const t = (q / 40) * Math.PI * 2;
+            const v = 750;
+            const d = a.clone().multiplyScalar(Math.cos(t)).addScaledVector(b, Math.sin(t));
+            this.spark({ x: r.x, y: r.y, z: bz, vx: d.x * v, vy: d.y * v, vz: d.z * v, r: p.r, g: p.g, b: p.b, life: 0.9, size: 52, drag: 1.6, grav: 120, sh: SH.ORB });
+          }
+        } else if (kind === 'crossette') {
+          for (let q = 0; q < 4; q++) {
+            const t = (q / 4) * Math.PI * 2 + Math.random();
+            this.rockets.push({ x: r.x, y: r.y, z: bz, vx: Math.cos(t) * 900, vy: Math.sin(t) * 900, vz: 200, age: 0, life: 0.35, col: p.clone(), pop: p.clone(), kind: 'peony', K });
+          }
+        } else if (kind === 'willow') {
+          for (let q = 0; q < 60; q++) {
+            const d = rnd3();
+            const v = 350 + Math.random() * 300;
+            this.spark({ x: r.x, y: r.y, z: bz, vx: d[0] * v, vy: d[1] * v, vz: d[2] * v + 150, r: p.r, g: p.g, b: p.b, life: 2.2 + Math.random() * 0.8, size: 30, drag: 1.8, grav: 160, sh: SH.STAR });
+          }
+        } else {
+          for (let q = 0; q < 40; q++) {
+            const d = rnd3();
+            const v = 500 + Math.random() * 700;
+            this.streak(r.x, r.y, bz, d[0] * v, d[1] * v, d[2] * v, p, 0.6 + Math.random() * 0.4, 0.06, 2, 300);
+          }
         }
-        this.spark({ x: r.x, y: r.y, z: r.z, r: 3, g: 2.9, b: 2.7, life: 0.18, size: 260, grow: -400 });
+        if (kind !== 'meteor') this.spark({ x: r.x, y: r.y, z: r.z, r: 3, g: 2.9, b: 2.7, life: 0.16, size: 200, grow: -400, sh: SH.ORB });
         this.rockets.splice(k, 1);
       }
     }
