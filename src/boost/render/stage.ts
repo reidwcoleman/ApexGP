@@ -324,6 +324,34 @@ export class Stage {
     }
   }
 
+  /** the menus' studio (the showroom): its own lighting in place of the arena's time of day, and
+   * back again (`on` false restores what the arena look set) */
+  private studioWas: { key: [THREE.Color, number, THREE.Vector3]; hemi: number; fill: number; fog: number; bloom: number } | null = null;
+  studio(on: boolean): void {
+    const fog = this.scene.fog as THREE.FogExp2;
+    if (on && !this.studioWas) {
+      this.studioWas = { key: [this.key.color.clone(), this.key.intensity, this.key.position.clone()], hemi: this.hemi.intensity, fill: this.fill.intensity, fog: fog.density, bloom: this.bloom.intensity };
+      // a big overhead softbox in front of the car, a cool rim from behind, almost no sky light
+      this.key.color.setRGB(1, 0.98, 0.95);
+      this.key.intensity = 2.6;
+      this.key.position.set(-40, 150, 60);
+      this.hemi.intensity = 0.12;
+      this.fill.intensity = 0.9;
+      fog.density = 0;
+      this.bloom.intensity = Math.max(0.6, this.bloom.intensity);
+    } else if (!on && this.studioWas) {
+      const w = this.studioWas;
+      this.key.color.copy(w.key[0]);
+      this.key.intensity = w.key[1];
+      this.key.position.copy(w.key[2]);
+      this.hemi.intensity = w.hemi;
+      this.fill.intensity = w.fill;
+      fog.density = w.fog;
+      this.bloom.intensity = w.bloom;
+      this.studioWas = null;
+    }
+  }
+
   /** reflections of the real stadium: the arena rendered from above the centre spot into a cube,
    * prefiltered for roughness. Cars and the ball reflect this, so their paint carries the actual
    * stands, lights, pitch and sky of the arena they're in (cached per arena and time) */

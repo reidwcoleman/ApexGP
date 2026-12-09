@@ -84,6 +84,8 @@ const BOOM_BLURB = BOOM_DEFS.map((b) => b.blurb);
 const arenaCards = (sel?: MapId) =>
   MAP_IDS.map((id) => `<button data-v="${id}" class="acard ${sel === id ? 'on' : ''}" title="${MAPS[id].blurb}"><span class="art" style="background:${MAPS[id].theme.css}">${arenaArt(id)}</span><b>${MAPS[id].name}</b><small>${MAPS[id].blurb}</small></button>`).join('');
 const timePills = (sel?: TimeId) => TIME_IDS.map((id) => `<button data-v="${id}" class="${sel === id ? 'on' : ''}">${TIME_ICON[id]}<span>${TIMES[id].name}</span></button>`).join('');
+/** a value for inside a double-quoted attribute */
+const attr = (s: string) => s.replace(/"/g, '&quot;');
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 export interface Profile {
@@ -300,10 +302,10 @@ export class UI {
         <div class="field"><label>Antenna topper</label><div class="seg wrap" id="seg-topper">${TOPPERS.map((t, k) => `<button data-v="${k}" class="${p.topper === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>
       </div>
       <div class="pane" data-pane="trail" hidden>
-        <div class="items" id="seg-trail">${TRAILS.map((t, k) => `<button data-v="${k}" class="item ${p.trail === k ? 'on' : ''}"><span class="sw" style="background:${TRAIL_ART[k]}"></span><b>${t}</b><small>${TRAIL_BLURB[k]}</small></button>`).join('')}</div>
+        <div class="items" id="seg-trail">${TRAILS.map((t, k) => `<button data-v="${k}" class="item ${p.trail === k ? 'on' : ''}"><span class="sw" style="background:${attr(TRAIL_ART[k])}"></span><b>${t}</b><small>${TRAIL_BLURB[k]}</small></button>`).join('')}</div>
       </div>
       <div class="pane" data-pane="boom" hidden>
-        <div class="items" id="seg-boom">${BOOMS.map((t, k) => `<button data-v="${k}" class="item ${p.boom === k ? 'on' : ''}"><span class="sw" style="background:${BOOM_ART[k]}"></span><b>${t}</b><small>${BOOM_BLURB[k]}</small></button>`).join('')}</div>
+        <div class="items" id="seg-boom">${BOOMS.map((t, k) => `<button data-v="${k}" class="item ${p.boom === k ? 'on' : ''}"><span class="sw" style="background:${attr(BOOM_ART[k])}"></span><b>${t}</b><small>${BOOM_BLURB[k]}</small></button>`).join('')}</div>
 
       </div>
       <button class="mbtn back" data-go="s-main"><i class="ic">${ICON.back}</i><span>Back</span></button>

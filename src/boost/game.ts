@@ -6,6 +6,7 @@ import { botPlan, Guest2, Host, makeCode, packInputs, quant, type CtlMsg, type L
 import { buildArena, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
 import { Wear } from './render/wear.ts';
 import { buildPodium, PODIUM_H } from './render/podium.ts';
+import { buildShowroom, type Showroom } from './render/showroom.ts';
 import { asMap, asTime, lookFor, MAPS, TIMES, type MapId, type TimeId } from './render/looks.ts';
 import { BallView } from './render/ball.ts';
 import { CAM, ChaseCam, placeCam } from './render/camera.ts';
@@ -1676,6 +1677,7 @@ export class Game {
       this.podium.group.visible = false;
       if (this.logo) this.logo.visible = true;
       if (this.inGarage) this.garage(dt);
+      else if (this.inStudio) this.setStudio(false);
       else if (this.dbgCam) {
         this.stage.camera.fov = this.dbgCam.fov;
         this.stage.camera.updateProjectionMatrix();
@@ -2115,8 +2117,32 @@ export class Game {
     v.setEnv(this.reflect);
     this.field.add(v.group);
   }
+  /** the showroom (normal mode's menus): the studio set, the mirrored car under its floor */
+  private studioSet: Showroom | null = null;
+  private inStudio = false;
+  private mirrorCar: CarView | null = null;
+  private mirrorKey = '';
+  private mirrorPodium: ReturnType<typeof buildPodium> | null = null;
+  private setStudio(on: boolean): void {
+    this.inStudio = on;
+    if (on && !this.studioSet) {
+      this.studioSet = buildShowroom(this.stage.renderer);
+      this.field.add(this.studioSet.group);
+      this.mirrorPodium = buildPodium();
+      this.studioSet.mirror.add(this.mirrorPodium.group);
+    }
+    if (this.studioSet) this.studioSet.group.visible = on;
+    this.arena.root.visible = !on;
+    this.stage.studio(on);
+    this.showcase?.setEnv(on && this.studioSet ? this.studioSet.env : this.reflect);
+    if (!on && this.mirrorCar) this.mirrorCar.group.visible = false;
+  }
+
   private garage(dt: number): void {
     const v = this.showcase!;
+    // (the showroom's studio: normal mode, for the menus' turntable and the garage alike)
+    const studio = !this.stage.lean;
+    if (studio !== this.inStudio) this.setStudio(studio);
     const lift = this.hero ? PODIUM_H : 0;
     v.group.position.set(0, 0, v.rest + lift);
     // (the showroom: the car turns on the turntable; the garage: it stands still and the camera goes round)
@@ -2153,6 +2179,28 @@ export class Game {
       placeCam(this.stage.camera, this.dbgCam.pos, this.dbgCam.look);
     }
     v.showTag(false);
+    if (this.inStudio && this.studioSet) {
+      // the car mirrored in the floor: a copy of it, rebuilt whenever it changes
+      const key = `${this.ui.carColor()}/${this.ui.carPaint()}`;
+      if (key !== this.mirrorKey || !this.mirrorCar) {
+        if (this.mirrorCar) this.studioSet.mirror.remove(this.mirrorCar.group);
+        this.mirrorCar = new CarView(0, this.ui.carColor(), undefined, this.ui.carPaint());
+        this.mirrorCar.setEnv(this.studioSet.env);
+        this.mirrorCar.group.traverse((o) => (o.castShadow = false));
+        this.studioSet.mirror.add(this.mirrorCar.group);
+        this.mirrorKey = key;
+        this.showcase?.setEnv(this.studioSet.env);
+      }
+      const m = this.mirrorCar;
+      m.group.visible = true;
+      m.group.position.copy(v.group.position);
+      m.group.quaternion.copy(v.group.quaternion);
+      m.idle(this.time, dt, this.previewTrail || this.showBoost);
+      m.showTag(false);
+      this.mirrorPodium!.group.visible = this.hero;
+      this.mirrorPodium!.update(this.time);
+      this.studioSet.update(this.time);
+    }
     for (const cv of this.views) cv.group.visible = false;
     this.ball.mesh.visible = this.ball.glow.visible = this.ball.shadow.visible = false;
     void dt;
