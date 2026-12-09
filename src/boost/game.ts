@@ -82,6 +82,7 @@ function carQuat(c: World['cars'][number], out: THREE.Quaternion): THREE.Quatern
   return out.setFromRotationMatrix(tm);
 }
 
+const NO_INPUT = noInput();
 /** scratch for the snow spray (no allocations per wheel per frame) */
 const SPRAY_O = new THREE.Vector3();
 const SPRAY_B = new THREE.Vector3();
@@ -163,6 +164,11 @@ export class Game {
   /** the newest of my inputs the host has said it used */
   private ackSeq = 0;
   private lastSnapTick = -1;
+  /** a rollback's cost here (ms, smoothed), and when the last one was */
+  private snapCost = 0;
+  private gIn: Input[] | null = null;
+  private rb: { p: V3[]; q: THREE.Quaternion[]; alive: boolean[]; ball: V3; inp: Input[]; nq: THREE.Quaternion; d: V3 } | null = null;
+  private snapAt = 0;
   private acks: number[] = [];
   private snapBuf = new Float32Array(4096);
   private owners: string[] = [];
@@ -879,12 +885,25 @@ export class Game {
       this.ui.onlineMsg(why);
     };
     g.onCtl = (m) => this.guestCtl(m);
-    g.onSnap = (s) => {
+    // (dev server only: ?netlag=ms delays the game channel both ways, to test a real round trip)
+    const lag = import.meta.env.DEV ? Number(this.q.get('netlag') ?? 0) : 0;
+    if (lag > 0) {
+      const send = g.inputs.bind(g);
+      g.inputs = (b) => void setTimeout(() => send(b), lag / 2);
+      const recv = (s: Float32Array) => this.onGuestSnap(s);
+      g.onSnap = (s) => void setTimeout(() => recv(s), lag / 2);
+      return;
+    }
+    g.onSnap = (s) => this.onGuestSnap(s);
+  }
+
+  private onGuestSnap(s: Float32Array): void {
+    {
       if (this.mode !== 'guest') return;
       if (!this.snap || s[0] > this.snap[0]) this.snap = s;
       const now = performance.now();
       this.lastSnapAt = now;
-    };
+    }
   }
 
   private guestCtl(m: CtlMsg): void {
@@ -1064,9 +1083,20 @@ export class Game {
   private guestTick(): void {
     const w = this.world;
     if (!this.guest) return;
-    // a new snapshot: roll back to it and replay what the host hasn't seen yet
-    if (this.snap && this.snap[0] > this.lastSnapTick) this.applySnapshot(this.snap);
-    this.snap = null;
+    // a new snapshot: roll back to it and replay what the host hasn't seen yet. Each one costs a
+    // replay of the round trip's worth of ticks; a slow machine (a Chromebook) can't afford one for
+    // all 40 a second, so it takes them only as often as keeps the rollbacks to about a seventh of
+    // its time (always the newest: a newer snapshot replaces a waiting one), and the frame rate holds
+    if (this.snap && this.snap[0] > this.lastSnapTick) {
+      const now = performance.now();
+      if (now - this.snapAt >= Math.min(250, this.snapCost / 0.14)) {
+        this.applySnapshot(this.snap);
+        const took = performance.now() - now;
+        this.snapCost += (took - this.snapCost) * 0.2;
+        this.snapAt = now;
+        this.snap = null;
+      }
+    } else this.snap = null;
     this.seq++;
     const inp = this.me >= 0 ? quant(this.myInput()) : noInput();
     this.hist[this.seq & 255] = inp;
@@ -1077,36 +1107,52 @@ export class Game {
     const relay = this.guest.gm?.via === 'relay';
     const behind = this.seq - this.ackSeq > 60;
     if (!relay || (this.seq % 2 === 0 && (!behind || this.seq % 8 === 0))) this.guest.inputs(packInputs(this.seq, send, this.lastSnapTick));
-    const inputs = w.cars.map((c, i) => (i === this.me ? inp : c.input));
+    const inputs = (this.gIn ??= []);
+    inputs.length = w.cars.length;
+    for (let i = 0; i < w.cars.length; i++) inputs[i] = i === this.me ? inp : w.cars[i].input;
     w.step(inputs);
   }
 
   private applySnapshot(s: Float32Array): void {
     const w = this.world;
     this.lastSnapTick = s[0];
-    const oldP = w.cars.map((c) => c.pos.clone());
-    const oldQ = w.cars.map((c) => carQuat(c, new THREE.Quaternion()));
-    const oldAlive = w.cars.map((c) => c.alive);
-    const oldBall = w.ball.pos.clone();
+    // (scratch kept between snapshots: no garbage per rollback)
+    const R = (this.rb ??= { p: [], q: [], alive: [], ball: new V3(), inp: [], nq: new THREE.Quaternion(), d: new V3() });
+    while (R.p.length < w.cars.length) {
+      R.p.push(new V3());
+      R.q.push(new THREE.Quaternion());
+    }
+    const oldP = R.p;
+    const oldQ = R.q;
+    const oldAlive = R.alive;
+    w.cars.forEach((c, i) => {
+      oldP[i].copy(c.pos);
+      carQuat(c, oldQ[i]);
+      oldAlive[i] = c.alive;
+    });
+    const oldBall = R.ball.copy(w.ball.pos);
     const acks = w.read(s);
     const ack = this.me >= 0 ? acks[this.me] : this.seq;
     this.ackSeq = ack;
     const saved = w.events;
     w.events = [];
     const from = Math.max(ack + 1, this.seq - 40);
+    const inp = R.inp;
+    inp.length = w.cars.length;
     for (let k = from; k <= this.seq; k++) {
-      const mine = this.hist[k & 255] ?? noInput();
-      w.step(w.cars.map((c, i) => (i === this.me ? mine : c.input)));
+      const mine = this.hist[k & 255] ?? NO_INPUT;
+      for (let i = 0; i < w.cars.length; i++) inp[i] = i === this.me ? mine : w.cars[i].input;
+      w.step(inp);
     }
     w.events = saved;
     // smooth the correction out over the next few frames
     for (let i = 0; i < w.cars.length; i++) {
       const c = w.cars[i];
-      const d = new V3().subVectors(oldP[i], c.pos);
+      const d = R.d.subVectors(oldP[i], c.pos);
       if (d.len() < 450 && oldAlive[i] === c.alive) {
         this.visOff[i].p.add(d);
-        const nq = carQuat(c, new THREE.Quaternion());
-        this.visOff[i].q.premultiply(oldQ[i].clone().multiply(nq.invert()));
+        const nq = carQuat(c, R.nq);
+        this.visOff[i].q.premultiply(oldQ[i].multiply(nq.invert()));
       } else {
         this.visOff[i].p.set(0, 0, 0);
         this.visOff[i].q.identity();
@@ -1115,7 +1161,7 @@ export class Game {
       }
       if (oldAlive[i] && !c.alive) this.onEvent({ t: 'demo', by: -1, car: i, x: c.pos.x, y: c.pos.y, z: c.pos.z }, true);
     }
-    const db = new V3().subVectors(oldBall, w.ball.pos);
+    const db = R.d.subVectors(oldBall, w.ball.pos);
     if (db.len() < 600) this.ballOff.add(db);
     else {
       this.ballOff.set(0, 0, 0);

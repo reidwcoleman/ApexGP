@@ -521,7 +521,9 @@ export class Controls {
     let slide = this.held('slide');
     let airRoll = this.held('airRoll');
     // pad (analog values fresh for this tick)
-    const s = (this.state = this.sample() ?? this.state);
+    // (the pad as poll() read it this frame: the browser only refreshes it once a frame, and asking it
+    // again every tick (120 a second, more when a slow frame catches up) cost a noticeable slice of time)
+    const s = this.state;
     if (s && this.lastPad) {
       const dz = this.pad.deadzone;
       const dead = (x: number) => (Math.abs(x) < dz ? 0 : (x - Math.sign(x) * dz) / (1 - dz));

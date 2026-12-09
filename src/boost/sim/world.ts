@@ -94,6 +94,7 @@ export class World {
   overtime = false;
   /** extra seconds before the next kickoff's countdown (the OVERTIME banner) */
   private otWait = 0;
+  private padSt: Float64Array | null = null;
   phase: Phase = 'countdown';
   phaseT = 3;
   tick = 0;
@@ -461,7 +462,8 @@ export class World {
     // (touches are judged on the ball as it leaves the car, so after it's been read back)
     for (const [i, power] of touched) this.touch(i, power, before);
     // boost pads: RocketSim picks them up and times them; we mirror the state and say who took one
-    const pst = new Float64Array(this.rs.padCount() * 3);
+    // (one array, kept: a guest replays a dozen ticks per snapshot)
+    const pst = (this.padSt ??= new Float64Array(this.rs.padCount() * 3));
     this.rs.getPads(pst);
     for (let k = 0; k < PADS.length; k++) {
       const q = this.padMap[k];
