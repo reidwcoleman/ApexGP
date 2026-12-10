@@ -43,6 +43,8 @@ const TH = {
    * tangent of its height, how dark; and the rim that casts it (offset out from the wall, its height) */
   uSunSh: { value: new THREE.Vector4(0, 1, 10, 0) },
   uRim: { value: new THREE.Vector2(6600, 4300) },
+  /** the canopy over the upper tier is up (its shadow falls across the crowd) */
+  uRoofOn: { value: 0 },
   /** what's driven over the turf (see wear.ts) */
   uWear,
   uWearOn,
@@ -60,6 +62,7 @@ uniform float uPattern, uLineGlow, uFrost, uCaus, uClock;
 uniform sampler2D uWear;
 uniform float uWearOn;
 uniform vec4 uSunSh;
+uniform float uRoofOn;
 uniform vec2 uRim;
 float bbHash(vec2 p){ p = fract(p*vec2(233.34,851.73)); p += dot(p, p+23.45); return fract(p.x*p.y); }
 float bbNoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
@@ -90,6 +93,14 @@ float bbStandShade(vec3 p){
   float over = (uRim.y - p.z) - max(t, 0.0) * uSunSh.z;
   return smoothstep(-350.0, 350.0, over) * uSunSh.w;
 }
+// in the roof's shadow? From p (in the stands), up toward the sun to the canopy's height: whether the
+// ray comes out under the canopy (between its inner edge and its back), soft at the edge
+float bbRoofShade(vec3 p){
+  if (uRoofOn < 0.5 || uSunSh.w <= 0.0 || p.z > 6600.0) return 0.0;
+  vec2 q = abs(p.xy + uSunSh.xy * (6650.0 - p.z) / uSunSh.z);
+  float off = max(max(q.x - ${ARENA.X.toFixed(1)}, q.y - ${ARENA.Y.toFixed(1)}), (q.x + q.y - ${ARENA.CORNER.toFixed(1)}) * 0.7071);
+  return smoothstep(5450.0, 5750.0, off) * (1.0 - smoothstep(9600.0, 9900.0, off));
+}
 // caustics: two drifting layers of a warped sine lattice, bright where the folds bunch up
 float bbCaus(vec2 p, float t){ float c = 0.0;
   for (int k = 0; k < 2; k++){ float s = k == 0 ? 1.0 : -1.0;
@@ -99,6 +110,31 @@ float bbCaus(vec2 p, float t){ float c = 0.0;
     vec2 w = abs(sin(q * 1.9)); c += pow(1.0 - min(w.x, w.y), 7.0); }
   return c * 0.6; }
 `;
+
+/**
+ * Real turf is never one printed green: broad patches lean olive or blue-green, and it's worn where
+ * the play is (in front of each goal, round the centre spot): paler, yellower, thin to the soil in
+ * the worst of it; and its green is a natural one, a little less saturated than paint. Edits `col`
+ * at `P` (sim cm); `nz` names the noise function. The mown surface and the blades share it, so they
+ * meet without an edge.
+ */
+const turfToneGLSL = (nz: string) => /* glsl */ `{
+    float hz = ${nz}(P * 0.0009 + 31.0);
+    // (living grass: yellow-green, not the blue-green of paint)
+    col *= vec3(1.2, 0.97, 0.7);
+    col *= mix(vec3(1.08, 1.0, 0.8), vec3(0.93, 1.0, 1.06), hz);
+    float gy = ${ARENA.Y.toFixed(1)} - abs(P.y);
+    float wz = max(1.0 - smoothstep(0.5, 1.15, length(vec2(P.x / 1500.0, (gy - 520.0) / 720.0))), (1.0 - smoothstep(200.0, 950.0, length(P))) * 0.75);
+    float tl = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    // (the wear's patchiness: the turf's own grain, n, already worked out)
+    if (wz > 0.23 && gy > 0.0) {
+      float worn = clamp((wz * 1.3 - 0.3) * (0.3 + n * 1.1), 0.0, 1.0);
+      col = mix(col, col * vec3(1.2, 1.06, 0.62) + tl * vec3(0.06, 0.04, 0.0), smoothstep(0.12, 0.55, worn) * 0.8);
+      col = mix(col, tl * vec3(1.05, 0.76, 0.45), smoothstep(0.62, 1.0, worn) * 0.65);
+      tl = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    }
+    col = mix(vec3(tl), col, 0.86);
+  }`;
 
 /** Frostpeak's pitch: the snow swept off it into banks along the walls (wider here and there, piled
  * in the corners), a few small patches left lying all over, and frost on the grass in drifts. The
@@ -393,6 +429,7 @@ function pitch(): THREE.Mesh {
       // before it gets smaller than a pixel (so there's grain at every distance and no shimmer)
       float n = bbNoise(P * 0.0035) * 0.4 + bbNoise(P * 0.012) * 0.35 + bbNoise(P * 0.045) * 0.25;
       col *= mix(0.84 + 0.32 * n, 0.94 + 0.12 * n, synth);
+      if (synth < 0.5) ${turfToneGLSL('bbNoise')}
       #ifndef BB_LEAN
       float o1 = (bbNoise(P * 0.21) - 0.5) * (1.0 - smoothstep(4.0, 10.0, fw));
       float o2 = (bbNoise(P * vec2(0.9, 0.7) + 17.0) - 0.5) * (1.0 - smoothstep(1.2, 3.0, fw));
@@ -466,8 +503,16 @@ function pitch(): THREE.Mesh {
     float gl = (1.0 - smoothstep(30.0 - aa, 30.0 + aa, abs(abs(P.y) - ${ARENA.Y.toFixed(1)}))) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)});
     vec3 lineC = uLine;
     // (painted on: a touch of wear, the turf's shading still under it)
-    float wear = L > 0.0 ? 0.9 + 0.1 * bbNoise(P * 0.35) : 1.0;
-    col = mix(col, lineC * wear, L * mix(0.94, 0.6, uLineGlow));
+    float wear = 1.0, paintK = 1.0;
+    if (L > 0.0) {
+      wear = 0.9 + 0.1 * bbNoise(P * 0.35);
+      // (paint on grass: on the blades, not between them; the grain shows through it close in, and
+      // it's a touch off-white, dulled by the turf under it)
+      float pg = bbNoise(P * 0.85 + 3.0) * (1.0 - smoothstep(1.0, 3.5, fw));
+      wear *= 0.92 + 0.14 * pg;
+      paintK = 1.0 - (1.0 - pg) * 0.22 * (1.0 - smoothstep(1.0, 3.5, fw)) * (1.0 - synth);
+    }
+    col = mix(col, lineC * wear * vec3(0.97, 0.98, 0.95), L * mix(0.94, 0.6, uLineGlow) * paintK);
     col = mix(col, team * 1.2, bnd);
     // the wind: gusts rolling across the pitch, turning the blades' paler backs up as they pass
     // (out past where the blades grow too, so the whole field moves, not just the bit round the car)
@@ -489,15 +534,31 @@ function pitch(): THREE.Mesh {
       wearFl = fl;
       vec2 ld = wr.ba / max(wr.g, 1e-3);
       float al = dot(normalize(vd.xy + 1e-4), ld);
-      col *= 1.0 + fl * (0.05 + 0.17 * al) * (1.0 - synth);
+      // (laid blades: pale and silvery looking along the way they lie, dark and green looking
+      // against it, like the mower's stripes)
+      col *= 1.0 + fl * (0.02 + 0.3 * al) * (1.0 - synth);
+      col = mix(col, col * vec3(1.04, 1.03, 0.94), fl * max(al, 0.0) * 0.4 * (1.0 - synth));
+      // (the rest only where a tyre slid: most of the pitch skips it)
+      if (sk > 0.002) {
       // (a scuff is lighter round its edge, where the blades are only bruised and lie over pale)
-      float bruise = smoothstep(0.02, 0.25, sk) * (1.0 - smoothstep(0.3, 0.7, sk));
-      col = mix(col, col * vec3(1.12, 1.1, 0.9), bruise * 0.5 * (1.0 - synth));
-      vec3 torn = mix(col * vec3(0.6, 0.5, 0.3), col * 0.45, synth);
-      col = mix(col, torn, smoothstep(0.2, 0.6, sk) * 0.9);
-      vec3 soil = mix(vec3(0.2, 0.14, 0.08) * mix(0.55, 1.0, uDay) * (0.8 + 0.4 * bbNoise(P * 0.3)), vec3(0.018), synth);
-      col = mix(col, soil, smoothstep(0.55, 1.0, sk) * 0.7 * (1.0 - L * 0.5));
-      bbH += (bbNoise(P * 0.4) - 0.5) * 0.004 * smoothstep(0.3, 0.9, sk);
+      float bruise = smoothstep(0.02, 0.15, sk) * (1.0 - smoothstep(0.24, 0.5, sk));
+      col = mix(col, col * vec3(1.28, 1.2, 0.74), bruise * 0.6 * (1.0 - synth));
+      // torn: the blades shredded, yellowed and darker, the thatch showing
+      vec3 torn = mix(col * vec3(0.82, 0.64, 0.32), col * 0.45, synth);
+      col = mix(col, torn, smoothstep(0.2, 0.5, sk) * 0.9);
+      // soil: dug out where a tyre slid hardest, darker and wet at the heart of it, crumbs of it and
+      // bits of torn turf lying in it
+      float sn = bbNoise(P * 0.3);
+      float soilK = smoothstep(0.42, 0.85, sk);
+      vec3 soilC = vec3(0.2, 0.14, 0.08) * mix(0.55, 1.0, uDay) * (0.75 + 0.45 * sn);
+      soilC = mix(soilC, soilC * vec3(0.62, 0.6, 0.62), smoothstep(0.8, 1.0, sk));
+      float crumb = step(0.72, bbNoise(P * 0.9 + 11.0)) * (1.0 - smoothstep(1.0, 3.0, fw));
+      soilC = mix(soilC, col * vec3(0.8, 0.85, 0.5), crumb * 0.6);
+      vec3 soil = mix(soilC, vec3(0.018), synth);
+      col = mix(col, soil, soilK * 0.85 * (1.0 - L * 0.5));
+      // (the gouge sits below the turf, its crumbs rough)
+      bbH += ((sn - 0.5) * 0.006 - 0.006) * soilK + (bbNoise(P * 0.4) - 0.5) * 0.003 * smoothstep(0.2, 0.6, sk);
+      }
     }
     // Frostpeak: the pitch under snow. Deeper toward the walls and in long drifts the wind has laid
     // across it, bluer in the hollows; the lines brushed clear for the game (the turf and the paint
@@ -808,6 +869,7 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           vec3 col = mix(uPitchA, uPitchB, band) * mix(0.85, 1.0, uDay);
           float n = gn(P * 0.0035) * 0.4 + gn(P * 0.012) * 0.35 + gn(P * 0.045) * 0.25;
           col *= 0.84 + 0.32 * n;
+          ${turfToneGLSL('gn')}
           // every blade its own green: lighter or darker, yellower or bluer
           col *= 0.84 + 0.32 * rnd;
           col *= mix(vec3(1.1, 1.05, 0.78), vec3(0.9, 1.0, 1.08), gh(cell + 2.2));
@@ -1717,7 +1779,16 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
     col = mix(col, mix(avg, floorC, tread * 0.6), smoothstep(0.18, 0.55, px));
     // the roof shades the upper rows by day
     // (kept a step under the pitch, which is where the light and the eye should be)
+    #ifdef BB_LEAN
     col *= mix(1.0, 0.92, uDay) * (1.0 - uDay * 0.4 * smoothstep(1800.0, 4300.0, vSim.z));
+    #else
+    // (under a canopy: its shadow, a hard-ish line across the crowd where the sun gets in under it,
+    // the rows in the sun brighter, a soft darkening up into the back rows either way)
+    float rsh = bbRoofShade(vSim);
+    float rk = uRoofOn * min(1.0, uSunSh.w * 1.3);
+    col *= mix(1.0, 0.92, uDay) * (1.0 - uDay * mix(0.4, 0.22, rk) * smoothstep(1800.0, 4300.0, vSim.z));
+    col *= mix(1.0, mix(1.12, 0.55, rsh), rk * uDay);
+    #endif
     float aisle = step(fract(vBB.x / 1500.0), 0.03);
     col = mix(col, mix(vec3(0.05), uTrim * 0.3, 0.5) * mix(0.6, 1.0, uDay), aisle);
     diffuseColor.rgb *= col;
@@ -2732,6 +2803,7 @@ export function buildArena(): ArenaView {
         const k = map.surround === 'ocean' || lean ? 0 : t.id === 'morning' ? 0.9 : t.id === 'sunset' ? 0.55 : t.id === 'day' ? 0.85 : 0;
         TH.uSunSh.value.set(kx / h, -kz / h, Math.max(0.01, ky) / h, k);
         TH.uRim.value.set(...((map.tiers === 2 ? [6600, 4300] : [3600, 2000]) as [number, number]));
+        TH.uRoofOn.value = map.roof && map.tiers === 2 ? 1 : 0;
       }
       houseM.color.setRGB(...th.trim).multiplyScalar(0.05 + 0.07 * t.day);
       for (const [n, g] of standsBy) g.visible = n === map.tiers;

@@ -124,6 +124,8 @@ export class Game {
   private ballPrev: THREE.Vector3 | null = null;
   /** Frostpeak: the wheels throw up snow */
   private snowy = false;
+  /** the pitch is grass (not the synthetic hex turf): a slide throws it up */
+  private realTurf = true;
   private prevBall = new V3();
   private visOff: { p: V3; q: THREE.Quaternion }[] = [];
   private ballOff = new V3();
@@ -282,6 +284,7 @@ export class Game {
     this.stage.setLook(t, m);
     this.arena.setLook(t, m);
     this.snowy = m.theme.frost > 0.5;
+    this.realTurf = m.theme.pattern !== 4;
     if (this.wear) {
       this.wear.snow = this.snowy;
       this.wear.clear(this.stage.renderer);
@@ -497,6 +500,25 @@ export class Game {
           const back = SPRAY_B.set(-1, sy * 0.4 * skid, 0).applyQuaternion(q);
           const vv = 120 + sp * 0.12;
           this.fx.smoke({ x: o.x, y: o.y, z: o.z, vx: back.x * vv + c.vel.x * 0.3, vy: back.y * vv + c.vel.y * 0.3, vz: 90 + Math.random() * 160 + skid * 120, r: 0.9, g: 0.93, b: 0.98, life: 0.7 + Math.random() * 0.5 + skid * 0.4, size: 34 + skid * 30, grow: 110 + skid * 90, drag: 2.4, grav: 180 });
+        }
+      }
+      // on grass: a slide tears the turf up off the back wheels, clods of soil and shreds of grass
+      // thrown out behind and to the outside of the slide
+      if (!this.snowy && this.realTurf && c.onGround && v.group.position.z < 40 && sp > 400 && skid > 0.35 && Math.abs(c.pos.x) < 4096 && Math.abs(c.pos.y) < 5120) {
+        const lean = this.stage.lean;
+        const q = v.group.quaternion;
+        const side = Math.sign(c.vel.dot(c.rot.l)) || 1;
+        for (const sy of [-1, 1]) {
+          if (Math.random() > skid * (lean ? 0.35 : 0.8)) continue;
+          const o = SPRAY_O.set(-36, sy * 34, -14).applyQuaternion(q).add(v.group.position);
+          const n = lean ? 1 : 2;
+          for (let k = 0; k < n; k++) {
+            const back = SPRAY_B.set(-0.6 - Math.random() * 0.5, (Math.random() - 0.5) * 0.8 - side * 0.5, 0).applyQuaternion(q);
+            const vv = 180 + Math.random() * 260 + sp * 0.08;
+            const soil = Math.random() < 0.55;
+            const dk = 0.7 + Math.random() * 0.5;
+            this.fx.smoke({ x: o.x, y: o.y, z: o.z, vx: back.x * vv + c.vel.x * 0.25, vy: back.y * vv + c.vel.y * 0.25, vz: 160 + Math.random() * 260, r: (soil ? 0.2 : 0.1) * dk, g: (soil ? 0.14 : 0.22) * dk, b: (soil ? 0.08 : 0.05) * dk, life: 0.55 + Math.random() * 0.35, size: soil ? 4 + Math.random() * 4 : 3 + Math.random() * 3, grow: 0, drag: 0.6, grav: 980, sh: soil ? SH.SHARD : SH.PETAL });
+          }
         }
       }
       // the jets: a fan of grass blown flat behind a car boosting along the ground
@@ -1677,11 +1699,13 @@ export class Game {
         const sv = new V3(pos.x, pos.y, pos.z);
         if (c.boosting) this.trail(i, sv, q, c.vel);
         this.sonic(i, sv, q, c.supersonic, c.vel);
+        // a slide's smoke: only on the synthetic turf (rubber on it smokes; on grass a slide tears the
+        // turf up instead, and in the snow it throws a spray: see scuff)
         // (Chromebook mode: nothing left behind a slide)
-        if (!this.stage.lean && c.onGround && c.handbrake > 0.5 && c.vel.len() > 500) {
+        if (!this.stage.lean && !this.realTurf && !this.snowy && c.onGround && c.handbrake > 0.5 && c.vel.len() > 500 && Math.random() < 0.5) {
           for (const sy of [-1, 1]) {
             const o = new THREE.Vector3(-34, sy * 32, -14).applyQuaternion(q);
-            this.fx.smoke({ x: sv.x + o.x, y: sv.y + o.y, z: sv.z + o.z, vz: 60, r: 0.55, g: 0.56, b: 0.6, life: 0.9, size: 60, grow: 140, drag: 2 });
+            this.fx.smoke({ x: sv.x + o.x, y: sv.y + o.y, z: sv.z + o.z, vz: 50, r: 0.42, g: 0.43, b: 0.46, life: 0.7, size: 34, grow: 90, drag: 2 });
           }
         }
         if (c.bodyTouch && c.vel.len() > 900 && Math.random() < 0.5) this.fx.burst(sv.x, sv.y, sv.z, 4, 600, new THREE.Color(2.6, 1.8, 0.8), 14, 0.3, 650);

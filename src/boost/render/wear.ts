@@ -4,8 +4,8 @@ import { ARENA } from '../sim/arena.ts';
 /**
  * The pitch remembers what drove over it: a map over the turf (8 cm a texel, 13 on integrated GPUs) that the wheels and the
  * ball write into every frame and that fades on its own.
- *   r  a slide's scuff: the turf torn and smeared where a tyre went sideways (fades over ~40 s)
- *   g  trampled: blades laid flat by a tyre or the ball rolling over them (stand back up over ~5 s)
+ *   r  a slide's scuff: the turf torn and smeared where a tyre went sideways (fades over ~75 s)
+ *   g  trampled: blades laid flat by a tyre or the ball rolling over them (stand back up over ~16 s)
  *   ba the way they were laid, times g (so it fades with them)
  * The mown surface and the grass blades both read it. Off in Chromebook mode (no map is drawn and
  * the shaders skip the lookup on a uniform branch).
@@ -87,14 +87,19 @@ export class Wear {
             vec2 q = P - (a.xy + ab * s);
             float d = length(q);
             float hw = a.z;
-            if (d > hw + 4.0) continue;
-            float m = 1.0 - smoothstep(hw * 0.55, hw + 2.0, d);
-            // the tread: ribs running along the mark, and the scuff patchy along its length
+            if (d > hw * 2.3 + 4.0) continue;
+            // (round a slide's mark, a wider band of bruised turf: blades pushed over, pale)
+            o.r = max(o.r, (1.0 - smoothstep(hw, hw * 2.3, d)) * a.w * 0.16);
+            // (a ragged edge: the turf tears unevenly)
+            float rag = (h(floor(P / 6.0)) - 0.5) * hw * 0.45 * step(0.05, a.w);
+            float m = 1.0 - smoothstep(hw * 0.55, hw + 2.0, d + rag);
+            // the tread: ribs running along the mark, and the scuff in streaks along the way it slid
+            // (long grooves dragged through the turf, not dashes)
             float across = dot(q, vec2(-dir.y, dir.x)) / hw;
-            float rib = 0.72 + 0.28 * sin(across * 9.0);
+            float rib = 0.75 + 0.25 * sin(across * 9.0);
             float along = dot(P, dir);
-            float pt = 0.75 + 0.25 * h(floor(vec2(along / 18.0, across * 3.0)));
-            o.r = max(o.r, m * a.w * rib * pt);
+            float pt = 0.6 + 0.4 * h(vec2(floor(across * 5.0 + 9.0), floor(along / 160.0)));
+            o.r = max(o.r, m * a.w * mix(1.0, rib * pt, 0.45));
             float f = m * b.z;
             o.g = max(o.g, f);
             o.ba = mix(o.ba, dir * o.g, f);
@@ -114,7 +119,7 @@ export class Wear {
     // (a stroke off the turf, up a ramp or in a goal, writes nothing worth seeing)
     if (Math.abs(s.bx) > ARENA.X || Math.abs(s.by) > ARENA.Y) return;
     const b = this.box;
-    const e = s.hw + 8;
+    const e = s.hw * 2.3 + 8;
     if (this.n === 0) b.set(Infinity, Infinity, -Infinity, -Infinity);
     b.set(Math.min(b.x, s.ax - e, s.bx - e), Math.min(b.y, s.ay - e, s.by - e), Math.max(b.z, s.ax + e, s.bx + e), Math.max(b.w, s.ay + e, s.by + e));
     this.segA[this.n].set(s.ax, s.ay, s.hw, s.skid);
@@ -149,7 +154,7 @@ export class Wear {
     const u = this.mat.uniforms;
     u.uPrev.value = this.rt[this.cur].texture;
     // (snow doesn't stand back up: ruts there stay till the falling snow fills them)
-    u.uDecay.value.set(Math.exp(-dt / (this.snow ? 150 : 40)), Math.exp(-dt / (this.snow ? 90 : 5)));
+    u.uDecay.value.set(Math.exp(-dt / (this.snow ? 150 : 75)), Math.exp(-dt / (this.snow ? 90 : 16)));
     u.uN.value = this.n;
     this.cur ^= 1;
     const was = r.getRenderTarget();

@@ -62,8 +62,10 @@ vec3 bbGradeApply(vec3 c, float black, float contrast, float pivot, float sat, f
   float gW = clamp((p.g - max(p.r, p.b)) * 5.0, 0.0, 1.0);
   float bW = clamp((p.b - max(p.r, p.g)) * 4.0, 0.0, 1.0);
   float oW = clamp((p.r - p.b) * 3.0, 0.0, 1.0) * clamp((p.r - p.g) * 5.0 + 0.4, 0.0, 1.0) * step(p.g, p.r);
-  // the turf: richer, a hair toward emerald, its darks deeper
-  p = mix(p, p * vec3(0.86, 1.04, 0.95) * mix(0.9, 1.0, smoothstep(0.1, 0.5, p.g)), gW * green);
+  // the turf: a natural grass green (a touch toward yellow, not emerald, and not neon), its darks
+  // deeper
+  p = mix(p, p * vec3(1.02, 0.98, 0.86) * mix(0.9, 1.0, smoothstep(0.1, 0.5, p.g)), gW * green);
+  p = mix(p, vec3(dot(p, vec3(0.2126, 0.7152, 0.0722))), gW * green * 0.18);
   // blues: deeper, cleaner
   p = mix(p, p * vec3(0.88, 0.95, 1.06), bW * blue);
   // oranges and golds: warmer, a little brighter
