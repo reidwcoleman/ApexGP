@@ -2143,7 +2143,9 @@ export class Game {
     // (the showroom's studio: normal mode, for the menus' turntable and the garage alike)
     const studio = !this.stage.lean;
     if (studio !== this.inStudio) this.setStudio(studio);
-    const lift = this.hero ? PODIUM_H : 0;
+    // (the turntable under the car on the main page, and in the garage's showroom too)
+    const onTable = this.hero || studio;
+    const lift = onTable ? PODIUM_H : 0;
     v.group.position.set(0, 0, v.rest + lift);
     // (the showroom: the car turns on the turntable; the garage: it stands still and the camera goes round)
     if (this.hero) v.group.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), this.time * 0.22 + 2.2);
@@ -2151,7 +2153,7 @@ export class Game {
     v.group.visible = true;
     const boosting = this.previewTrail || this.showBoost;
     v.idle(this.time, dt, boosting);
-    this.podium.group.visible = this.hero;
+    this.podium.group.visible = onTable;
     this.logo ??= this.arena.root.getObjectByName('centreLogo') ?? null;
     if (this.logo) this.logo.visible = !this.hero;
     this.podium.update(this.time);
@@ -2197,7 +2199,7 @@ export class Game {
       m.group.quaternion.copy(v.group.quaternion);
       m.idle(this.time, dt, this.previewTrail || this.showBoost);
       m.showTag(false);
-      this.mirrorPodium!.group.visible = this.hero;
+      this.mirrorPodium!.group.visible = onTable;
       this.mirrorPodium!.update(this.time);
       this.studioSet.update(this.time);
     }
