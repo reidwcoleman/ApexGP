@@ -237,6 +237,12 @@ export class UI {
     this.drawBoost(33);
     this.topbar();
     this.career();
+    // every slider's track filled up to its thumb
+    const fill = (i: HTMLInputElement) => i.style.setProperty('--p', `${((Number(i.value) - Number(i.min)) / (Number(i.max) - Number(i.min) || 1)) * 100}%`);
+    this.root.querySelectorAll<HTMLInputElement>('.slider input[type=range]').forEach((i) => {
+      fill(i);
+      i.addEventListener('input', () => fill(i));
+    });
   }
 
   private html(): string {
@@ -392,21 +398,31 @@ export class UI {
 <div class="overlay" id="o-board" hidden><div class="board" id="board"></div></div>
 <div class="overlay" id="o-pause" hidden>
   <div class="pause screen">
-    <h2>Paused</h2>
-    <div class="slider"><span>Field of view</span><input type="range" id="p-fov" min="70" max="120" step="1" value="${p.fov}" /><b id="p-fov-v">${p.fov}</b></div>
-    <div class="slider"><span>Cam distance</span><input type="range" id="p-dist" min="180" max="400" step="10" value="${p.dist}" /><b id="p-dist-v">${p.dist}</b></div>
-    <div class="slider"><span>Cam height</span><input type="range" id="p-height" min="50" max="200" step="5" value="${p.height}" /><b id="p-height-v">${p.height}</b></div>
-    <div class="slider"><span>Cam angle</span><input type="range" id="p-angle" min="-15" max="0" step="1" value="${p.angle}" /><b id="p-angle-v">${p.angle}</b></div>
-    <div class="slider"><span>Cam stiffness</span><input type="range" id="p-stiff" min="0" max="1" step="0.05" value="${p.stiff}" /><b id="p-stiff-v">${p.stiff.toFixed(2)}</b></div>
-    <div class="slider"><span>Transition speed</span><input type="range" id="p-trans" min="1" max="2" step="0.1" value="${p.trans}" /><b id="p-trans-v">${p.trans.toFixed(1)}</b></div>
-    <div class="slider"><span>Volume</span><input type="range" id="p-vol" min="0" max="1" step="0.05" value="${p.volume}" /><b id="p-vol-v">${Math.round(p.volume * 100)}</b></div>
-    <div class="slider"><span>Music</span><input type="range" id="p-music" min="0" max="1" step="0.05" value="${p.music}" /><b id="p-music-v">${Math.round(p.music * 100)}</b></div>
-    <div class="seg" id="p-assist"><button data-v="0" class="${p.assist === 0 ? 'on' : ''}">No assist</button><button data-v="0.6" class="${p.assist === 0.6 ? 'on' : ''}">Aerial assist</button></div>
-    <div class="seg" id="p-land"><button data-v="1" class="${p.landing !== false ? 'on' : ''}">Ball marker</button><button data-v="0" class="${p.landing === false ? 'on' : ''}">No marker</button></div>
-    <div class="seg" id="p-shake"><button data-v="1" class="${p.shake ? 'on' : ''}">Camera shake</button><button data-v="0" class="${p.shake ? '' : 'on'}">No shake</button></div>
-    <button class="mbtn small" id="p-binds" style="margin-top:8px"><span>Controls</span></button>
-    <button class="mbtn primary small" id="p-resume"><span>Resume</span></button>
-    <button class="mbtn small" id="p-leave"><span>Leave match</span></button>
+    <div class="p-side">
+      <h2>Paused</h2>
+      <button class="mbtn primary" id="p-resume"><span>Resume<em>Back into the match</em></span></button>
+      <button class="mbtn" id="p-binds"><span>Controls<em>Keys · controller</em></span></button>
+      <button class="mbtn" id="p-leave"><span>Leave match<em>Back to the menu</em></span></button>
+    </div>
+    <div class="p-sets">
+      <div class="p-sec"><div class="mhead">Camera</div>
+        <div class="slider"><span>Field of view</span><input type="range" id="p-fov" min="70" max="120" step="1" value="${p.fov}" /><b id="p-fov-v">${p.fov}</b></div>
+        <div class="slider"><span>Distance</span><input type="range" id="p-dist" min="180" max="400" step="10" value="${p.dist}" /><b id="p-dist-v">${p.dist}</b></div>
+        <div class="slider"><span>Height</span><input type="range" id="p-height" min="50" max="200" step="5" value="${p.height}" /><b id="p-height-v">${p.height}</b></div>
+        <div class="slider"><span>Angle</span><input type="range" id="p-angle" min="-15" max="0" step="1" value="${p.angle}" /><b id="p-angle-v">${p.angle}</b></div>
+        <div class="slider"><span>Stiffness</span><input type="range" id="p-stiff" min="0" max="1" step="0.05" value="${p.stiff}" /><b id="p-stiff-v">${p.stiff.toFixed(2)}</b></div>
+        <div class="slider"><span>Transition speed</span><input type="range" id="p-trans" min="1" max="2" step="0.1" value="${p.trans}" /><b id="p-trans-v">${p.trans.toFixed(1)}</b></div>
+      </div>
+      <div class="p-sec"><div class="mhead">Sound</div>
+        <div class="slider"><span>Volume</span><input type="range" id="p-vol" min="0" max="1" step="0.05" value="${p.volume}" /><b id="p-vol-v">${Math.round(p.volume * 100)}</b></div>
+        <div class="slider"><span>Music</span><input type="range" id="p-music" min="0" max="1" step="0.05" value="${p.music}" /><b id="p-music-v">${Math.round(p.music * 100)}</b></div>
+      </div>
+      <div class="p-sec"><div class="mhead">Gameplay</div>
+        <div class="p-row"><span>Aerial assist</span><div class="seg small" id="p-assist"><button data-v="0" class="${p.assist === 0 ? 'on' : ''}">Off</button><button data-v="0.6" class="${p.assist === 0.6 ? 'on' : ''}">On</button></div></div>
+        <div class="p-row"><span>Ball marker</span><div class="seg small" id="p-land"><button data-v="0" class="${p.landing === false ? 'on' : ''}">Off</button><button data-v="1" class="${p.landing !== false ? 'on' : ''}">On</button></div></div>
+        <div class="p-row"><span>Camera shake</span><div class="seg small" id="p-shake"><button data-v="0" class="${p.shake ? '' : 'on'}">Off</button><button data-v="1" class="${p.shake ? 'on' : ''}">On</button></div></div>
+      </div>
+    </div>
   </div>
 </div>
 <div class="overlay" id="o-binds" hidden>

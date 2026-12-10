@@ -292,12 +292,18 @@
 .board .hd { display: flex; justify-content: space-between; align-items: baseline; font-family: var(--display); font-size: 26px; font-weight: 800; text-transform: uppercase; letter-spacing: -0.02em; }
 .board .hd .b { color: var(--blue-hi); }
 .board .hd .o { color: var(--orange-hi); }
-.pause { width: min(470px, 92vw); display: flex; flex-direction: column; gap: 11px; }
+.pause { width: min(920px, 94vw); display: grid; grid-template-columns: 270px 1fr; gap: 30px; align-items: start; max-height: 94vh; overflow-y: auto; scrollbar-width: thin; }
+.pause .p-side { display: flex; flex-direction: column; gap: 10px; }
+.pause .p-side .mbtn { width: 100%; }
+.pause .p-sets { display: flex; flex-direction: column; gap: 18px; padding-left: 30px; border-left: 1px solid var(--line); }
+.pause .p-sec { display: flex; flex-direction: column; gap: 12px; }
+.pause .p-row { display: grid; grid-template-columns: 1fr 190px; align-items: center; gap: 12px; font-size: 14.5px; font-weight: 700; color: var(--dim); }
+@media (max-width: 760px) { .pause { grid-template-columns: 1fr; } .pause .p-sets { padding-left: 0; border-left: 0; } }
 .pause h2, .end h2 { margin: 0 0 6px; font-family: var(--display); font-size: 40px; font-weight: 900; text-transform: uppercase; letter-spacing: -0.04em; }
 .pause h2 { color: #fff; }
 .pause h2::after { content: ""; display: block; width: 40px; height: 3px; margin-top: 10px; border-radius: 2px; background: var(--volt); box-shadow: 0 0 10px var(--volt); }
 .slider { display: grid; grid-template-columns: 128px 1fr 50px; align-items: center; gap: 12px; font-size: 14.5px; font-weight: 700; color: var(--dim); }
-.slider input { width: 100%; height: 5px; -webkit-appearance: none; appearance: none; background: linear-gradient(90deg, var(--volt), rgba(255, 255, 255, 0.16)); border-radius: 3px; outline: none; cursor: pointer; }
+.slider input { --p: 50%; width: 100%; height: 6px; -webkit-appearance: none; appearance: none; background: linear-gradient(90deg, var(--volt) var(--p), rgba(255, 255, 255, 0.12) var(--p)); border-radius: 3px; outline: none; cursor: pointer; }
 .slider input::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px rgba(212, 255, 58, 0.35), 0 2px 8px rgba(0, 0, 0, 0.5); }
 .slider input::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 4px rgba(212, 255, 58, 0.35); }
 .slider b { color: var(--ink); text-align: right; font-family: var(--display); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -458,7 +464,7 @@
 .carcard .cc-go { margin-top: 2px; padding: 11px 14px; border: 0; border-radius: 12px; background: rgba(255, 255, 255, 0.1); color: var(--ink); font: 700 12.5px var(--display); letter-spacing: 0.02em; text-transform: uppercase; cursor: pointer; transition: background 0.18s, color 0.18s; }
 .carcard .cc-go:hover { background: var(--volt); color: var(--volt-ink); }
 @media (max-width: 1100px), (max-height: 700px) { .carcard { display: none; } }
-.pause .seg button { font-size: 11px; padding: 10px 2px; }
+.pause .seg button { font-size: 11.5px; padding: 9px 2px; }
 
 /* the main controls along the bottom for the first seconds of a match */
 .keys { position: absolute; left: 50%; bottom: calc(3.5vh + 34px); transform: translate(-50%, 12px); display: flex; gap: 6px; padding: 6px; border-radius: 999px; background: rgba(6, 8, 14, 0.78); box-shadow: inset 0 0 0 1px var(--line), 0 10px 30px rgba(0, 0, 0, 0.35); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); opacity: 0; pointer-events: none; transition: opacity 0.4s var(--ease), transform 0.5s var(--ease); white-space: nowrap; max-width: calc(100vw - 32px); }
