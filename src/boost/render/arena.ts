@@ -397,6 +397,7 @@ function pitch(): THREE.Mesh {
     vec3 col;
     float seamS = 0.0;
     float bbH = 0.0;
+    float stripeK = 1.0;
     #ifdef BB_LEAN
     // Chromebook mode: the turf's colour (pattern, patches, each stripe's shade, darker under the
     // walls) is the same all match: baked once (see pitch()) and read back, the day's light and the
@@ -444,7 +445,20 @@ function pitch(): THREE.Mesh {
       #define BB_NRM
       #endif
       // (never cancelling the stripes out: they read from every end, just stronger along the cut)
-      if (uTurfBake < 0.5) col *= 1.0 + (0.07 + 0.11 * abs(lean)) * (band * 2.0 - 1.0) * (1.0 - synth);
+      if (uTurfBake < 0.5) {
+        #ifdef BB_LEAN
+        col *= 1.0 + (0.07 + 0.11 * abs(lean)) * (band * 2.0 - 1.0) * (1.0 - synth);
+        #else
+        // (full mode: the cut as a broadcast shows it: the stripe whose blades lie away from you
+        // silvery pale, a little washed out, the one whose blades lie toward you deep and rich)
+        float sh = (0.08 + 0.15 * abs(lean)) * (band * 2.0 - 1.0) * (1.0 - synth);
+        stripeK = 1.0 + sh;
+        col *= stripeK;
+        float sl = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        col = mix(col, vec3(sl) * vec3(0.96, 1.04, 0.92), max(sh, 0.0) * 0.6);
+        col = mix(col, col * vec3(0.94, 1.0, 0.9), max(-sh, 0.0) * 0.8);
+        #endif
+      }
       // each stripe its own faint shade, and a cooler, bluer cast on the dark ones
       float sid = floor(P.y / 512.0) + floor(P.x / 1024.0) * step(0.5, uPattern) * step(uPattern, 1.5);
       col *= 0.96 + 0.08 * bbHash(vec2(sid, 3.7)) * (1.0 - synth);
@@ -493,6 +507,10 @@ function pitch(): THREE.Mesh {
     dl = min(dl, r - 60.0);
     if (gb.y >= 0.0) dl = min(dl, abs(box) - lw);
     if (abs(P.y) <= ${ARENA.Y.toFixed(1)} - 1150.0) dl = min(dl, arc - lw);
+    #ifndef BB_LEAN
+    // (full mode, close in: a painted edge on grass is ragged, blade by blade, not ruled)
+    if (abs(dl) < 8.0 && synth < 0.5) dl += (bbNoise(P * vec2(0.55, 0.4) + 7.0) - 0.5) * 3.2 * (1.0 - smoothstep(0.6, 2.5, fw));
+    #endif
     float L = 1.0 - smoothstep(-aa, aa, dl);
     float halo = exp(-max(dl, 0.0) / 45.0) * (1.0 - L);
     bbH *= 1.0 - L;
@@ -512,7 +530,15 @@ function pitch(): THREE.Mesh {
       wear *= 0.92 + 0.14 * pg;
       paintK = 1.0 - (1.0 - pg) * 0.22 * (1.0 - smoothstep(1.0, 3.5, fw)) * (1.0 - synth);
     }
+    #ifdef BB_LEAN
     col = mix(col, lineC * wear * vec3(0.97, 0.98, 0.95), L * mix(0.94, 0.6, uLineGlow) * paintK);
+    #else
+    // (full mode: real line paint: a touch green from the blades it's sprayed on, the mown stripes
+    // showing through it, the light stripe's sheen and the dark one's shade, and a bit of the grass
+    // texture; never brighter than chalk)
+    vec3 paintC = lineC * wear * vec3(0.86, 0.9, 0.82) * mix(1.0, stripeK, 0.7);
+    col = mix(col, paintC, L * mix(0.92, 0.6, uLineGlow) * paintK);
+    #endif
     col = mix(col, team * 1.2, bnd);
     // the wind: gusts rolling across the pitch, turning the blades' paler backs up as they pass
     // (out past where the blades grow too, so the whole field moves, not just the bit round the car)
@@ -663,7 +689,13 @@ function pitch(): THREE.Mesh {
     #endif
     diffuseColor.rgb *= col;
     float glowK = mix(1.0, 0.45, uDay);
-    vec3 bbEmit = vec3(bbSpark) + lineC * L * (mix(0.09, 0.03, uDay) + uLineGlow * mix(1.6, 0.9, uDay)) + lineC * halo * (0.02 + uLineGlow * 0.3) * mix(1.0, 0.45, uDay) + team * glowK * (bnd * 1.6 + gl * 2.4 + gIn * (1.0 - smoothstep(0.0, 0.05, hex)) * 0.5)
+    #ifdef BB_LEAN
+    #define BB_LINE_EMIT 1.0
+    #else
+    // (full mode: paint doesn't glow; at night the floodlights do the work)
+    #define BB_LINE_EMIT 0.35
+    #endif
+    vec3 bbEmit = vec3(bbSpark) + lineC * L * (mix(0.09, 0.03, uDay) * BB_LINE_EMIT + uLineGlow * mix(1.6, 0.9, uDay)) + lineC * halo * (0.02 * BB_LINE_EMIT + uLineGlow * 0.3) * mix(1.0, 0.45, uDay) + team * glowK * (bnd * 1.6 + gl * 2.4 + gIn * (1.0 - smoothstep(0.0, 0.05, hex)) * 0.5)
       + mix(lineC, team, 0.5 + 0.5 * sign(P.y) * smoothstep(0.0, 4000.0, abs(P.y))) * seamS * (0.25 + 0.35 * (1.0 - uDay)) * (1.0 - gIn);
     `,
     uSnow,
@@ -764,11 +796,90 @@ const uSnow = {
  * with blade-to-blade variety and the odd dry tip. They lean with the mowing (each stripe the other
  * way, which is what makes a cut pitch striped), grow in clumps, bow under gusts that roll across the
  * pitch, lie flat under cars and the ball, and catch the cars' shadows. */
+/** the distance (cm) from P to the nearest painted line's edge: negative on the paint */
+const LINE_D_GLSL = /* glsl */ `
+float bbLineD(vec2 P) {
+  float r = length(P);
+  vec2 gb = vec2(abs(P.x), ${ARENA.Y.toFixed(1)} - abs(P.y));
+  float box = max(gb.x - 1800.0, gb.y - 1150.0);
+  float arc = abs(length(vec2(P.x, abs(P.y) - (${ARENA.Y.toFixed(1)} - 1150.0))) - 900.0);
+  float dl = abs(P.y) - 22.0;
+  dl = min(dl, abs(r - 1100.0) - 22.0);
+  dl = min(dl, r - 60.0);
+  if (gb.y >= 0.0) dl = min(dl, abs(box) - 22.0);
+  if (abs(P.y) <= ${ARENA.Y.toFixed(1)} - 1150.0) dl = min(dl, arc - 22.0);
+  return dl;
+}`;
+
+/** the grass blades' turf colour over the whole pitch, baked once per look (rgb: the colour, its
+ * square root; a: paint), so a blade reads it in one fetch instead of working out the noise, the
+ * wear, the stripes and the lines at every one of its points */
+function bladeBake(): { uBladeMap: { value: THREE.Texture | null }; bake: (r: THREE.WebGLRenderer) => void } {
+  const uBladeMap: { value: THREE.Texture | null } = { value: null };
+  let rt: THREE.WebGLRenderTarget | null = null;
+  let bakedFor = '';
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { ...TH },
+    depthTest: false,
+    depthWrite: false,
+    vertexShader: `varying vec2 vP; void main(){ vP = position.xy * vec2(${ARENA.X.toFixed(1)}, ${(ARENA.Y + ARENA.GOAL_D).toFixed(1)}); gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uPitchA, uPitchB, uLine;
+      uniform float uPattern;
+      varying vec2 vP;
+      float gh(vec2 p){ p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
+      float gn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(gh(i), gh(i + vec2(1, 0)), u.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), u.x), u.y); }
+      ${LINE_D_GLSL}
+      void main(){
+        vec2 P = vP;
+        float pw = 18.0;
+        float band;
+        if (uPattern < 0.5) band = smoothstep(-pw, pw, abs(fract(P.y / 1024.0 + 0.25) - 0.5) * 1024.0 - 256.0);
+        else if (uPattern < 1.5) { vec2 c = abs(fract(P / 1024.0) - 0.5) * 1024.0 - 256.0; band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y)); }
+        else if (uPattern < 2.5) { vec2 d = vec2(P.x + P.y, P.x - P.y) * 0.7071; vec2 c = abs(fract(d / 1100.0) - 0.5) * 1100.0 - 275.0; band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y)); }
+        else band = smoothstep(-pw, pw, abs(fract(length(P) / 1000.0) - 0.5) * 1000.0 - 250.0);
+        vec3 col = mix(uPitchA, uPitchB, band);
+        float n = gn(P * 0.0035) * 0.4 + gn(P * 0.012) * 0.35 + gn(P * 0.045) * 0.25;
+        col *= 0.84 + 0.32 * n;
+        ${turfToneGLSL('gn')}
+        // each stripe its own faint shade, and a cooler, bluer cast on the dark ones (as the surface)
+        float sid = floor(P.y / 512.0) + floor(P.x / 1024.0) * step(0.5, uPattern) * step(uPattern, 1.5);
+        col *= 0.96 + 0.08 * gh(vec2(sid, 3.7));
+        col = mix(col, col * vec3(0.92, 1.0, 1.08), (1.0 - band) * 0.5);
+        vec3 team = P.y < 0.0 ? vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}) : vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)});
+        col = mix(col, col * (0.55 + team * 0.9), smoothstep(800.0, 5000.0, abs(P.y)) * 0.55);
+        float L = 1.0 - smoothstep(-2.0, 2.0, bbLineD(P));
+        col = mix(col, uLine * 0.85, L * 0.9);
+        gl_FragColor = vec4(sqrt(clamp(col, 0.0, 1.0)), L);
+      }`,
+  });
+  const scene = new THREE.Scene();
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+  quad.frustumCulled = false;
+  scene.add(quad);
+  const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1);
+  const bake = (r: THREE.WebGLRenderer) => {
+    const key = `${TH.uPattern.value}:${TH.uPitchA.value.getHexString()}:${TH.uPitchB.value.getHexString()}:${TH.uLine.value.getHexString()}`;
+    if (key === bakedFor) return;
+    bakedFor = key;
+    // (8 cm a texel: finer than the blades' patches, and the lines' edges within a blade or two)
+    rt ??= new THREE.WebGLRenderTarget(1024, Math.round((1024 * (ARENA.Y + ARENA.GOAL_D)) / ARENA.X), { depthBuffer: false, stencilBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    const was = r.getRenderTarget();
+    r.setRenderTarget(rt);
+    r.render(scene, cam);
+    r.setRenderTarget(was);
+    uBladeMap.value = rt.texture;
+  };
+  return { uBladeMap, bake };
+}
+
 function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: (on: boolean) => void } {
   const grp = new THREE.Group();
   // one blade: rows up the blade, each an edge, the midrib and the other edge, then the tip
   // (position: x across −0.5…0.5, y 1 on the midrib, z the way up 0…1)
-  const T = [0, 0.22, 0.44, 0.64, 0.82];
+  // (four rows: a blade a few centimetres tall curves just as well, for a fifth less vertex work)
+  const T = [0, 0.3, 0.58, 0.82];
   const pos: number[] = [];
   for (const t of T) {
     const w = 0.5 * (1 - Math.pow(t, 1.6) * 0.82);
@@ -803,6 +914,12 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
   const layers: { mesh: THREE.Mesh; uN: { value: number }; n: number[] }[] = [];
   const uOrigin = { value: new THREE.Vector2() };
   const uCam = { value: new THREE.Vector2() };
+  const uCamZ = { value: 100 };
+  // the order the blades are drawn in: (x) rows run along x, not y; (y) from the high end down.
+  // They don't write depth (so the ambient occlusion, worked out at half size, sees the smooth
+  // ground and not a blotch round every blade): drawn far rows first, so the near ones still cover
+  const uOrd = { value: new THREE.Vector2() };
+  const { uBladeMap, bake } = bladeBake();
   const make = (spacing: number, h: number, w: number, n: number[], far: number, blade: THREE.BufferGeometry) => {
     const geo = new THREE.InstancedBufferGeometry();
     geo.index = blade.index;
@@ -811,8 +928,9 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
     geo.instanceCount = n[2] * n[2];
     const uN = { value: n[2] };
     const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0, side: THREE.DoubleSide });
+    mat.depthWrite = false;
     mat.onBeforeCompile = (sh) => {
-      Object.assign(sh.uniforms, { uDay, uNear, uOrigin, uCam, uN }, TH);
+      Object.assign(sh.uniforms, { uDay, uNear, uOrigin, uCam, uCamZ, uOrd, uN, uBladeMap }, TH);
       sh.vertexShader = sh.vertexShader
         .replace(
           '#include <common>',
@@ -824,6 +942,10 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           uniform sampler2D uWear;
           uniform float uWearOn;
           uniform vec2 uOrigin, uCam;
+          uniform float uCamZ;
+          uniform vec2 uOrd;
+          uniform sampler2D uBladeMap;
+          ${LINE_D_GLSL}
           uniform float uN;
           varying vec3 vGrass;
           varying float vT;
@@ -842,7 +964,9 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           '#include <beginnormal_vertex>',
           `// where this blade grows: its cell in a grid that follows the view, jittered by the cell's hash
           float fid = float(gl_InstanceID);
-          vec2 cell = floor(uOrigin / ${spacing.toFixed(1)}) + vec2(mod(fid, uN), floor(fid / uN)) - floor(uN * 0.5);
+          float ia = mod(fid, uN), ib = floor(fid / uN);
+          ib = uOrd.y > 0.5 ? uN - 1.0 - ib : ib;
+          vec2 cell = floor(uOrigin / ${spacing.toFixed(1)}) + (uOrd.x > 0.5 ? vec2(ib, ia) : vec2(ia, ib)) - floor(uN * 0.5);
           vec2 P = (cell + vec2(gh(cell), gh(cell + 17.3))) * ${spacing.toFixed(1)};
           // only on the flat turf: not up the ramps, not in the goals, not on synthetic turf
           float oct = max(max(abs(P.x) - ${ARENA.X.toFixed(1)}, abs(P.y) - ${ARENA.Y.toFixed(1)}), (abs(P.x) + abs(P.y) - ${ARENA.CORNER.toFixed(1)}) * 0.7071);
@@ -866,33 +990,31 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           else if (uPattern < 1.5) { vec2 c = abs(fract(P / 1024.0) - 0.5) * 1024.0 - 256.0; band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y)); leanD = vec2(0.7071); }
           else if (uPattern < 2.5) { vec2 d = vec2(P.x + P.y, P.x - P.y) * 0.7071; vec2 c = abs(fract(d / 1100.0) - 0.5) * 1100.0 - 275.0; band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y)); leanD = vec2(1.0, 0.0); }
           else { band = smoothstep(-pw, pw, abs(fract(length(P) / 1000.0) - 0.5) * 1000.0 - 250.0); leanD = normalize(P + 0.01); }
-          vec3 col = mix(uPitchA, uPitchB, band) * mix(0.85, 1.0, uDay);
-          float n = gn(P * 0.0035) * 0.4 + gn(P * 0.012) * 0.35 + gn(P * 0.045) * 0.25;
-          col *= 0.84 + 0.32 * n;
-          ${turfToneGLSL('gn')}
+          // the turf's colour where it grows (pattern, patches, wear, each stripe's tint, the team
+          // wash, the painted lines): the same all match, so baked once (bladeBake) and read back
+          vec4 tb = textureLod(uBladeMap, P * vec2(${(0.5 / ARENA.X).toExponential(6)}, ${(0.5 / (ARENA.Y + ARENA.GOAL_D)).toExponential(6)}) + 0.5, 0.0);
+          vec3 col = tb.rgb * tb.rgb * mix(0.85, 1.0, uDay);
+          float L = tb.a;
+          // the mown stripes as the surface shows them from here (the same sheen and shade), so a
+          // blade looks like the turf it grows out of
+          vec3 vdB = normalize(vec3(P - uCam, -uCamZ));
+          float leanV = uPattern < 0.5 || uPattern > 2.5 ? vdB.y : (uPattern < 1.5 ? vdB.x * 0.6 + vdB.y * 0.6 : (vdB.x + vdB.y) * 0.7071);
+          // how much a blade stands out from the turf: fully close in; a few pixels off, only a
+          // little (its root shade and its own lean on the light average out into the turf's grain)
+          float nearB = 1.0 - smoothstep(200.0, 1100.0, dc);
+          // (close in, each blade's own lean on the light is the stripe: the sheen is for further off)
+          float shB = (0.08 + 0.15 * abs(leanV)) * (band * 2.0 - 1.0) * (1.0 - 0.7 * nearB);
+          col *= 1.0 + shB;
+          float slB = dot(col, vec3(0.2126, 0.7152, 0.0722));
+          col = mix(col, vec3(slB) * vec3(0.96, 1.04, 0.92), max(shB, 0.0) * 0.6);
+          col = mix(col, col * vec3(0.94, 1.0, 0.9), max(-shB, 0.0) * 0.8);
           // every blade its own green: lighter or darker, yellower or bluer
-          col *= 0.84 + 0.32 * rnd;
-          col *= mix(vec3(1.1, 1.05, 0.78), vec3(0.9, 1.0, 1.08), gh(cell + 2.2));
-          float side = sign(P.y);
-          vec3 team = side < 0.0 ? vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}) : vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)});
-          col = mix(col, col * (0.55 + team * 0.9), smoothstep(800.0, 5000.0, abs(P.y)) * 0.55);
-          // the painted lines: the blades there are painted too
-          float r = length(P);
-          vec2 gb = vec2(abs(P.x), ${ARENA.Y.toFixed(1)} - abs(P.y));
-          float box = max(gb.x - 1800.0, gb.y - 1150.0);
-          float arc = abs(length(vec2(P.x, abs(P.y) - (${ARENA.Y.toFixed(1)} - 1150.0))) - 900.0);
-          float dl = abs(P.y) - 22.0;
-          dl = min(dl, abs(r - 1100.0) - 22.0);
-          dl = min(dl, r - 60.0);
-          if (gb.y >= 0.0) dl = min(dl, abs(box) - 22.0);
-          if (abs(P.y) <= ${ARENA.Y.toFixed(1)} - 1150.0) dl = min(dl, arc - 22.0);
-          float L = 1.0 - smoothstep(-2.0, 2.0, dl);
-          col = mix(col, uLine * 0.85, L * 0.9);
+          col *= (1.0 + (rnd - 0.5) * mix(0.16, 0.32, nearB)) * mix(vec3(1.1, 1.05, 0.78), vec3(0.9, 1.0, 1.08), gh(cell + 2.2)) * (1.0 - L) + L;
           // Frostpeak: frost on the blades; none growing up through the banks and the patches of snow
           float buried = 0.0;
           if (uFrost > 0.5) {
             ${winterGLSL('gn')}
-            buried = max(wBank, wPatch) * (1.0 - (1.0 - smoothstep(38.0, 64.0, dl + 22.0)));
+            buried = max(wBank, wPatch) * smoothstep(38.0, 64.0, bbLineD(P) + 22.0);
             col = mix(col, mix(col * 1.1, vec3(0.5, 0.58, 0.6) * mix(0.75, 1.0, uDay), 0.5), wFrost * 0.6 * (1.0 - L));
           }
           if (uCaus > 0.0) col *= 1.0 + bbCausV(P / 330.0, uClock) * uCaus * 1.25;
@@ -951,12 +1073,14 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           // lit as the blade (each half of the fold its own way), softened toward the turf's up
           float halfSide = position.x < -0.01 ? -1.0 : (position.x > 0.01 ? 1.0 : 0.0);
           vec3 bn = normalize(vec3(face - across * halfSide * 0.7 - lean * 0.6, 0.35 + t * 0.2));
-          objectNormal = normalize(mix(vec3(0.0, 0.0, 1.0), bn, 0.6 * (1.0 - press * 0.7)));
+          objectNormal = normalize(mix(vec3(0.0, 0.0, 1.0), bn, 0.6 * (1.0 - press * 0.7) * (0.2 + 0.8 * nearB)));
           // darker down in the turf, bright and a touch yellow at the tips, straw on a dead blade,
           // lighter where a gust has turned the blades' backs up; into the mown surface's own colour
           // as the blades fade out, so there's no edge
           vec3 tipC = col * vec3(1.12, 1.14, 0.96) + vec3(0.012, 0.016, 0.0);
-          vec3 g = mix(col * 0.55, tipC, smoothstep(0.0, 1.0, t));
+          // (down in the sward it's shaded by the blades round it: the AO pass doesn't see them, so
+          // they darken their own roots, more where they grow thick)
+          vec3 g = mix(col * mix(0.86, 0.3 + 0.12 * clump, nearB), mix(col * 1.04, tipC, nearB), smoothstep(0.0, 1.0, t));
           g = mix(g, vec3(0.42, 0.36, 0.16) * (0.6 + 0.4 * uDay), dry * smoothstep(0.2, 0.9, t));
           g *= 1.0 + (gust * 0.1 + wave * gust * 0.06) * t;
           // (trampled grass is darker: crushed, and showing its shaded side)
@@ -986,14 +1110,17 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           totalEmissiveRadiance += vGrass * vT * vT * 0.06;`,
         );
     };
-    mat.customProgramCacheKey = () => 'bbgrass4' + spacing;
+    mat.customProgramCacheKey = () => 'bbgrass6' + spacing;
     const m = new THREE.Mesh(geo, mat);
     m.frustumCulled = false;
+    // (after everything else solid, the coarse layer first)
+    m.renderOrder = spacing < 6 ? 6 : 5;
     // (the cars' shadows land close by: only the fine layer takes them)
     m.receiveShadow = spacing < 6;
     m.castShadow = false;
     // the grid follows the camera's footprint, pushed ahead along the view so the blades sit in shot
     m.onBeforeRender = (_r, _s, cam) => {
+      bake(_r);
       const cx = cam.position.x * 100;
       const cy = -cam.position.z * 100;
       const d = new THREE.Vector3();
@@ -1001,6 +1128,10 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
       const f = Math.hypot(d.x, d.z) || 1;
       const ahead = far * 0.45;
       uCam.value.set(cx, cy);
+      uCamZ.value = cam.position.y * 100;
+      const sx = d.x, sy = -d.z;
+      const alongX = Math.abs(sx) > Math.abs(sy);
+      uOrd.value.set(alongX ? 1 : 0, (alongX ? sx : sy) > 0 ? 1 : 0);
       uOrigin.value.set(cx + (d.x / f) * ahead, cy - (d.z / f) * ahead);
     };
     grp.add(m);
@@ -1113,7 +1244,8 @@ function shell(): THREE.Group {
     a = mix(a, a * 0.22, bbBack);
     diffuseColor.a = clamp(a, 0.0, 1.0);
     float night = mix(1.0, 0.45, uDay);
-    vec3 bbEmit = team * frameLine * frame * ${ceil ? '0.0' : '0.55'} * night
+    // (the frames: dark metal by day, a team-lit edge at night)
+    vec3 bbEmit = team * frameLine * frame * ${ceil ? '0.0' : '0.55'} * night * mix(1.0, 0.2, uDay)
       + team * hexB * (0.08 + 0.06 * pulse) * ${ceil ? '0.3' : '(0.4 + lower * 0.6)'} * night
       + team * hexL * (0.025 + 0.02 * pulse) * night
       + mix(team, vec3(0.9, 0.95, 1.0), 0.2) * near * near * (hexL * 0.9 + 0.08);
@@ -1737,6 +1869,13 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
     vec3 teamC = mix(vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}), vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)}), tw);
     vec3 rnd = vec3(fract(h2 * 7.3), fract(h2 * 3.1), fract(h2 * 5.7));
     vec3 shirt = h2 < 0.3 ? teamC * 0.7 : (h2 < 0.5 ? vec3(0.55, 0.56, 0.58) : (h2 < 0.72 ? vec3(0.045) : mix(vec3(0.25), rnd * 0.5, 0.6)));
+    #ifndef BB_LEAN
+    // (full mode: real clothes: mostly muted, denim and dark coats among the shirts, every person
+    // a little lighter or darker, the back of the row in the shade of the one in front)
+    shirt = mix(shirt, vec3(dot(shirt, vec3(0.3, 0.55, 0.15))), 0.3 * step(0.3, h2));
+    shirt = mix(shirt, vec3(0.09, 0.12, 0.2), step(0.86, fract(h * 23.0)) * 0.8);
+    shirt *= 0.82 + 0.3 * fract(h2 * 41.0);
+    #endif
     vec3 skin = mix(vec3(0.85, 0.62, 0.48), vec3(0.3, 0.19, 0.13), fract(h * 13.0));
     // the seats: the arena's colour, picked out in team colour block by block near each end
     vec3 seatC = uSeat * mix(0.7, 1.0, uDay);
@@ -1776,7 +1915,13 @@ function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): TH
     #endif
     vec3 crowdAvg = mix(vec3(0.12, 0.12, 0.13), teamC * 0.55, 0.14 + 0.3 * wave) * dens * (1.0 - walk) * (1.0 + wave * 2.2) + vec3(0.1) * walk;
     vec3 avg = mix(seatC, crowdAvg, 0.75 * (1.0 - step(hb, 0.12) * 0.5));
+    #ifdef BB_LEAN
     col = mix(col, mix(avg, floorC, tread * 0.6), smoothstep(0.18, 0.55, px));
+    #else
+    // (full mode: into the average a little sooner, where a person is a few pixels and would only
+    // be noise; the rows' shading kept as soft bands)
+    col = mix(col, mix(avg, floorC, tread * 0.6) * (0.86 + 0.14 * smoothstep(0.0, 0.5, f.y)), smoothstep(0.12, 0.42, px));
+    #endif
     // the roof shades the upper rows by day
     // (kept a step under the pitch, which is where the light and the eye should be)
     #ifdef BB_LEAN
