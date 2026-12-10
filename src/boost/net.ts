@@ -27,6 +27,8 @@ export interface LobbyPlayer {
   color: number;
   /** the rest of the car's look (loadout.ts packPaint) */
   paint?: number;
+  /** the player's orange car [color, paint] (color / paint: their blue one) */
+  alt?: [number, number];
   /** the player's ratings [1v1, 2v2, 3v3, 4v4], for rating the match fairly */
   rt?: number[];
   bot: boolean;
@@ -34,6 +36,13 @@ export interface LobbyPlayer {
   ping: number;
 }
 import type { MapId, TimeId } from './render/looks.ts';
+
+/** the car a lobby player drives for the team they're on: their orange build on orange */
+export function teamLook(p: Pick<LobbyPlayer, 'team' | 'color' | 'paint' | 'alt'>): { color: number; paint?: number } {
+  return p.team === 1 && p.alt ? { color: p.alt[0], paint: p.alt[1] } : { color: p.color, paint: p.paint };
+}
+/** an orange build off the wire, if it's a real one */
+export const okAlt = (a: unknown): [number, number] | undefined => (Array.isArray(a) && a.length === 2 && a.every((x) => Number.isFinite(x) && x >= 0) ? [a[0], a[1]] : undefined);
 
 export type BotMode = 'even' | 'full' | 'none';
 
@@ -63,12 +72,12 @@ export interface LobbyState {
 }
 
 export type CtlMsg =
-  | { t: 'hello'; name: string; color: number; paint?: number; rt?: number[] }
+  | { t: 'hello'; name: string; color: number; paint?: number; alt?: [number, number]; rt?: number[] }
   | { t: 'welcome'; id: string; lobby: LobbyState }
   | { t: 'lobby'; lobby: LobbyState }
   | { t: 'team'; team: 0 | 1 }
   /** a guest changed their name or their car in the lobby */
-  | { t: 'me'; name: string; color: number; paint?: number; rt?: number[] }
+  | { t: 'me'; name: string; color: number; paint?: number; alt?: [number, number]; rt?: number[] }
   | { t: 'chat'; from: string; text: string }
   | { t: 'start'; roster: { name: string; team: 0 | 1; color: number; paint?: number; rt?: number[]; bot: boolean; skill: number; owner: string }[]; minutes: number; seed: number }
   | { t: 'toLobby' }
@@ -316,7 +325,7 @@ export class Guest2 {
 
   constructor(
     readonly code: string,
-    hello: { name: string; color: number; paint?: number; rt?: number[] },
+    hello: { name: string; color: number; paint?: number; alt?: [number, number]; rt?: number[] },
   ) {
     this.peer = new Peer({ config: { iceServers: ICE }, debug: 1 });
     const fail = setTimeout(() => this.close('Could not reach that lobby. Check the code, or the host may have left.'), 15000);

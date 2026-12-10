@@ -419,6 +419,18 @@
 /* ================================================================ garage: tabs of things to equip */
 .menu .side:has(#s-garage:not([hidden])) { width: min(660px, 96vw); }
 .field label small { margin-left: 8px; font-size: 11px; letter-spacing: 0.06em; text-transform: none; color: var(--faint); font-weight: 600; }
+.bteam { display: flex; gap: 8px; align-items: stretch; margin: 2px 0 10px; }
+.bteam .bt-sw { flex: 1; display: flex; gap: 4px; padding: 4px; border-radius: 13px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+.bteam .bt-sw button { flex: 1; padding: 10px 6px; border: 0; border-radius: 9px; background: transparent; color: var(--dim); font: 800 13px var(--display); text-transform: uppercase; letter-spacing: 0.04em; cursor: pointer; transition: color 0.18s, background 0.18s, box-shadow 0.18s; }
+.bteam .bt-sw button::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; vertical-align: 1px; background: currentColor; opacity: 0.5; }
+.bteam .bt-sw button.b { --tc: #3d8bff; }
+.bteam .bt-sw button.o { --tc: #ff8a2a; }
+.bteam .bt-sw button:hover:not(.on) { color: #fff; }
+.bteam .bt-sw button.on { color: #fff; background: color-mix(in srgb, var(--tc) 30%, transparent); box-shadow: inset 0 0 0 1.5px var(--tc); }
+.bteam .bt-sw button.on::before { background: var(--tc); opacity: 1; box-shadow: 0 0 8px var(--tc); }
+.bteam .bt-cp { padding: 0 14px; border: 0; border-radius: 12px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); color: var(--dim); font: 700 11.5px var(--display); text-transform: uppercase; cursor: pointer; white-space: nowrap; }
+.bteam .bt-cp:hover { color: #fff; }
+.hint.shared { margin: 0 0 10px; font-size: 13px; }
 .tabs { display: flex; gap: 4px; padding: 4px; border-radius: 13px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
 .tabs button { position: relative; flex: 1; padding: 11px 6px; border: 0; border-radius: 9px; background: transparent; color: var(--dim); font: 700 12.5px var(--display); text-transform: uppercase; letter-spacing: 0; cursor: pointer; white-space: nowrap; transition: color 0.18s, background 0.18s; }
 .tabs button.on { background: rgba(255, 255, 255, 0.1); color: #fff; box-shadow: inset 0 -2px 0 var(--volt); }
@@ -438,6 +450,7 @@
 .item .sw.car { display: grid; place-items: center; height: 70px; color: var(--blue); background: radial-gradient(80% 90% at 50% 100%, rgba(59, 130, 255, 0.28), transparent 70%), linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent); }
 .item .sw.car svg { width: 88%; height: 88%; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.5)); }
 .item:hover .sw.car { transform: none; }
+#s-garage.orange .item .sw.car { color: #ff7a24; background: radial-gradient(80% 90% at 50% 100%, rgba(255, 122, 36, 0.28), transparent 70%), linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent); }
 .item:hover .sw.car svg { transform: translateX(4px); transition: transform 0.4s var(--ease); }
 #b-boom { align-self: flex-start; width: auto; }
 .namecard { display: flex; flex-direction: column; gap: 8px; padding: 20px; border-radius: 20px; background: linear-gradient(160deg, rgba(212, 255, 58, 0.12), rgba(10, 13, 22, 0.8) 60%); box-shadow: inset 0 0 0 1px rgba(212, 255, 58, 0.28); }

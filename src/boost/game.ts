@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Audio } from './audio.ts';
 import { Controls, keyName } from './input.ts';
 import { chromebook } from '../core/chromebook';
-import { botPlan, Guest2, Host, makeCode, packInputs, quant, type CtlMsg, type LobbyPlayer, type LobbyState } from './net.ts';
+import { botPlan, Guest2, Host, teamLook, makeCode, okAlt, packInputs, quant, type CtlMsg, type LobbyPlayer, type LobbyState } from './net.ts';
 import { buildArena, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
 import { Wear } from './render/wear.ts';
 import { buildPodium, PODIUM_H } from './render/podium.ts';
@@ -594,6 +594,8 @@ export class Game {
       this.lobbyGarage = true;
       this.hero = false;
       this.ui.screen('s-garage');
+      // (the garage opens on the car for the team you're on)
+      this.ui.setBuildTeam(this.ui.lobbyTeam);
       this.buildShowcase();
     };
     ui.onPreview = (w) => {
@@ -779,7 +781,7 @@ export class Game {
     h.onOpen = () => {
       this.lobby = {
         code: h.code,
-        players: [{ id: 'host', name: this.ui.profile.name, team: 0, color: this.ui.carColor(), paint: this.ui.carPaint(), rt: myRatings(), bot: false, skill: 1, ping: 0 }],
+        players: [{ id: 'host', name: this.ui.profile.name, team: 0, color: this.ui.carColor(), paint: this.ui.carPaint(), alt: this.myAlt(), rt: myRatings(), bot: false, skill: 1, ping: 0 }],
         size: 2,
         minutes: 5,
         bots: 'none',
@@ -828,7 +830,7 @@ export class Game {
       const blue = L.players.filter((p) => p.team === 0).length;
       const orange = L.players.filter((p) => p.team === 1).length;
       const name = (m.name || 'Player').slice(0, 16);
-      L.players.push({ id: from, name, team: blue <= orange ? 0 : 1, color: m.color, paint: Number.isFinite(m.paint) ? m.paint : undefined, rt: okRt(m.rt), bot: false, skill: 1, ping: 0 });
+      L.players.push({ id: from, name, team: blue <= orange ? 0 : 1, color: m.color, paint: Number.isFinite(m.paint) ? m.paint : undefined, alt: okAlt(m.alt), rt: okRt(m.rt), bot: false, skill: 1, ping: 0 });
       this.host.send(from, { t: 'welcome', id: from, lobby: L });
       this.ui.chat('Lobby', `${name} joined.`);
       this.host.broadcast({ t: 'chat', from: 'Lobby', text: `${name} joined.` });
@@ -849,6 +851,7 @@ export class Game {
       p.name = name;
       if (Number.isFinite(m.color)) p.color = m.color;
       if (Number.isFinite(m.paint)) p.paint = m.paint;
+      if (okAlt(m.alt)) p.alt = okAlt(m.alt);
       if (okRt(m.rt)) p.rt = okRt(m.rt);
       this.pushLobby();
     } else if (m.t === 'skip') {
@@ -883,9 +886,10 @@ export class Game {
     const name = this.ui.profile.name;
     const color = this.ui.carColor();
     const paint = this.ui.carPaint();
+    const alt = this.myAlt();
     if (this.host) {
       const me = L.players.find((p) => p.id === 'host');
-      if (!me || (me.name === name && me.color === color && me.paint === paint)) return;
+      if (!me || (me.name === name && me.color === color && me.paint === paint && me.alt?.[0] === alt[0] && me.alt?.[1] === alt[1])) return;
       if (me.name !== name) {
         this.host.broadcast({ t: 'chat', from: 'Lobby', text: `${me.name} is now ${name}.` });
         this.ui.chat('Lobby', `${me.name} is now ${name}.`);
@@ -893,9 +897,14 @@ export class Game {
       me.name = name;
       me.color = color;
       me.paint = paint;
+      me.alt = alt;
       me.rt = myRatings();
       this.pushLobby();
-    } else this.guest?.send({ t: 'me', name, color, paint, rt: myRatings() });
+    } else this.guest?.send({ t: 'me', name, color, paint, alt, rt: myRatings() });
+  }
+  /** my orange car, beside the blue one every roster carries */
+  private myAlt(): [number, number] {
+    return [this.ui.carColor(1), this.ui.carPaint(1)];
   }
 
   private pushLobby(): void {
@@ -908,7 +917,7 @@ export class Game {
   private startOnline(): void {
     const L = this.lobby;
     if (!L || !this.host) return;
-    const roster: Player[] = L.players.map((p) => ({ name: p.name, team: p.team, bot: false, skill: 1, color: p.color, paint: p.paint, rt: p.rt, owner: p.id }));
+    const roster: Player[] = L.players.map((p) => ({ name: p.name, team: p.team, bot: false, skill: 1, ...teamLook(p), rt: p.rt, owner: p.id }));
     const plan = botPlan(L);
     const names = ['Blaze', 'Nova', 'Vortex', 'Comet', 'Torque', 'Rook', 'Jinx', 'Echo'];
     let n = 0;
@@ -959,7 +968,7 @@ export class Game {
     }
     this.leaveNet();
     this.ui.onlineMsg(`Connecting to ${code}…`);
-    const g = (this.guest = new Guest2(code, { name: this.ui.profile.name, color: this.ui.carColor(), paint: this.ui.carPaint(), rt: myRatings() }));
+    const g = (this.guest = new Guest2(code, { name: this.ui.profile.name, color: this.ui.carColor(), paint: this.ui.carPaint(), alt: this.myAlt(), rt: myRatings() }));
     g.onClose = (why) => {
       if (this.guest !== g) return;
       this.guest = null;
@@ -2182,7 +2191,9 @@ export class Game {
   private showBoost = false;
   private buildShowcase(): void {
     if (this.showcase) this.field.remove(this.showcase.group);
-    const v = (this.showcase = new CarView(0, this.ui.carColor(), this.ui.profile.name, this.ui.carPaint(), false));
+    // (the garage's build, blue or orange, its team colour on the car)
+    const t = this.ui.profile.gTeam ?? 0;
+    const v = (this.showcase = new CarView(t, this.ui.carColor(t), this.ui.profile.name, this.ui.carPaint(t), false));
     v.setEnv(this.reflect);
     this.field.add(v.group);
   }
