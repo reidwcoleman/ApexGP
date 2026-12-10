@@ -1775,7 +1775,9 @@ export class Game {
 
   /** the boost ribbons per car (−1: the garage's, BALL_RIBBON: the ball's streak), one per nozzle */
   private ribbons = new Map<number, { r: Ribbon[]; fx: FX; i: number }>();
-  private readonly ribbonBatch = new RibbonBatch();
+  /** the full-detail boost trails (normal mode; ?plaintrail draws the plain ones, to compare) */
+  private readonly richTrail = !chromebook() && !new URLSearchParams(location.search).has('plaintrail');
+  private readonly ribbonBatch = new RibbonBatch(this.richTrail);
 
   /** the ribbon look for car i's equipped trail */
   private ribbonStyle(i: number): RibbonStyle {
@@ -2088,6 +2090,20 @@ export class Game {
         // classic: clean balls of the team's light shed off the beam, like a pad's orbs
         const c = team === 0 ? [0.45, 1.2, 3.1] : [3.1, 1.2, 0.25];
         each(0.42, (p) => fx.spark({ ...off(p, 520, 110), r: c[0], g: c[1], b: c[2], life: (0.26 + rnd() * 0.12) * lk, size: 13 + rnd() * 7, drag: 3.2, sh: SH.ORB }));
+      }
+    }
+    if (this.richTrail) {
+      // normal mode's extra detail, whatever the trail: sparks spat out of the jets as clean streaks
+      // in the trail's colours, fine motes of light hanging in the wake, a flicker of light at each
+      // nozzle's lip
+      const st = this.ribbonStyle(i);
+      for (const p of noz) {
+        if (rnd() < 0.55 * parts) {
+          const v = 900 + rnd() * 900;
+          fx.streak(p.x, p.y, p.z, vel.x * 0.3 + back.x * v + jit(700), vel.y * 0.3 + back.y * v + jit(700), vel.z * 0.3 + back.z * v + jit(700), rnd() < 0.25 ? st.head : st.body, (0.12 + rnd() * 0.16) * lk, 0.025, 3.5, 300);
+        }
+        if (rnd() < 0.35 * parts) fx.spark({ x: p.x + back.x * (60 + rnd() * 200) + jit(50), y: p.y + back.y * (60 + rnd() * 200) + jit(50), z: p.z + back.z * (60 + rnd() * 200) + jit(40), vx: vel.x * 0.05 + jit(40), vy: vel.y * 0.05 + jit(40), vz: jit(40) + 20, r: st.body.r * 0.9 + 0.3, g: st.body.g * 0.9 + 0.3, b: st.body.b * 0.9 + 0.3, life: (0.4 + rnd() * 0.4) * lk, size: 4 + rnd() * 4, drag: 3, sh: SH.ORB });
+        if (rnd() < 0.5) fx.spark({ x: p.x + back.x * 8, y: p.y + back.y * 8, z: p.z + back.z * 8, vx: vel.x, vy: vel.y, vz: vel.z, r: st.head.r, g: st.head.g, b: st.head.b, life: 0.035, size: 30 + rnd() * 14, sh: SH.STAR });
       }
     }
     // a white-hot point at each nozzle, whatever the trail

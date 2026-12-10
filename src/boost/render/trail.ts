@@ -66,7 +66,8 @@ export class RibbonBatch {
   private view = new THREE.Vector3();
   private side = new THREE.Vector3();
 
-  constructor() {
+  /** rich: the full-detail look (normal mode); Chromebook mode draws the plain one */
+  constructor(rich = false) {
     const g = this.geo;
     const dyn = (a: Float32Array, n: number) => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', dyn(this.pos, 3));
@@ -85,7 +86,7 @@ export class RibbonBatch {
       uniforms: { uT: { value: 0 } },
       vertexShader: `attribute vec3 aux; attribute vec3 head; attribute vec4 body; varying vec3 vA; varying vec3 vHead; varying vec3 vBody; varying float vKind;
         void main(){ vA = aux; vHead = head; vBody = body.rgb; vKind = body.w; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `uniform float uT; varying vec3 vA; varying vec3 vHead; varying vec3 vBody; varying float vKind;
+      fragmentShader: `${rich ? '#define RICH\n' : ''}uniform float uT; varying vec3 vA; varying vec3 vHead; varying vec3 vBody; varying float vKind;
         vec3 hue(float h){ return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); }
         float h21(vec2 p){ p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
         float vn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
@@ -181,6 +182,73 @@ export class RibbonBatch {
             c = mix(c, vec3(max(vBody.r, max(vBody.g, vBody.b))), knot * 0.5);
             k = body * (0.7 + knot * 1.2) + core * 0.6 + exp(-y * y * 3.5) * 0.25;
           }
+          #ifdef RICH
+          {
+            // the detail a closer look finds in it (normal mode only):
+            // flow turbulence: three octaves of noise fixed to the air each piece was laid in,
+            // churning with time, eating the edges into wisps and filling the halo with filaments
+            vec2 fq = vec2(s * 26.0 + y * 1.3, y * 2.6 - a * 5.0 + uT * 1.7);
+            float fb = vn(fq) * 0.55 + vn(fq * 2.1 + 3.7) * 0.3 + vn(fq * 4.3 + 9.1) * 0.15;
+            float wisps = smoothstep(0.52, 0.86, fb) * exp(-y * y * 1.6) * (1.0 - a) * 0.45;
+            // two strands of light twisting round each other down the trail, tightening at the nozzle
+            float ph = s * 44.0 - uT * 7.0;
+            float amp = 0.16 + a * 0.3;
+            float st1 = exp(-pow((y - amp * sin(ph)) * 16.0, 2.0));
+            float st2 = exp(-pow((y + amp * sin(ph)) * 16.0, 2.0));
+            float front = 0.5 + 0.5 * cos(ph);
+            float strands = (st1 * front + st2 * (1.0 - front) * 0.7) * (1.0 - smoothstep(0.0, 0.75, a));
+            // a fine glitter of sparks caught in it
+            float gl = step(0.975, h21(floor(vec2(s * 240.0, y * 9.0)) + floor(uT * 18.0))) * exp(-y * y * 3.0) * (1.0 - a);
+            // a bright rim where its body meets the air (a hard light edge)
+            float rim = exp(-pow((abs(y) - (0.34 + a * 0.18)) * 12.0, 2.0)) * (1.0 - a) * 0.3;
+            float peak = max(c.r, max(c.g, c.b));
+            vec3 hotc = mix(c, vec3(peak), 0.55);
+            if (K > 2.5 && K < 3.5) {
+              // fire: a blue-white burner core at the nozzle, sparks of soot glowing orange, licks of
+              // flame breaking off its sides
+              float bc = exp(-y * y * 26.0) * (1.0 - smoothstep(0.0, 0.16, a));
+              c = mix(c, vec3(0.9, 1.4, 3.0), bc * 0.7);
+              k += bc * 0.8 + gl * 0.6;
+              k *= 0.85 + 0.35 * fb;
+            } else if (K > 0.5 && K < 1.5) {
+              // lightning: a third strand jumping about, and crackle round it
+              float tt = floor(uT * 30.0);
+              float y2 = (vn(vec2(s * 70.0, tt * 3.1)) - 0.5) * 1.6;
+              float arc = exp(-pow((y - y2) * 20.0, 2.0)) * step(0.45, h21(vec2(tt, floor(s * 30.0))));
+              c = mix(c, vec3(2.8, 3.0, 3.3), arc * 0.6);
+              k += arc * 0.9 + gl * 0.8;
+            } else if (K > 3.5 && K < 4.5) {
+              // neon: a faint outer glow tube and flicker
+              k += exp(-y * y * 1.2) * 0.12 * (0.85 + 0.15 * sin(uT * 60.0 + s * 9.0));
+            } else if (K > 6.5 && K < 7.5) {
+              // void: lines spiralling inward through the hollow
+              float sp = pow(0.5 + 0.5 * sin(y * 9.0 + s * 60.0 - uT * 9.0), 12.0) * exp(-y * y * 2.0) * (1.0 - a);
+              c = mix(c, vHead, sp * 0.5);
+              k += sp * 0.45 + wisps * 0.6;
+            } else if (K > 5.5 && K < 6.5) {
+              // ooze: bubbles rising through it
+              vec2 bq = vec2(s * 40.0, y * 3.0 + uT * 1.5);
+              vec2 bi = floor(bq);
+              vec2 bf = fract(bq) - 0.5;
+              float br = 0.18 + 0.15 * h21(bi);
+              float bub = exp(-pow((length(bf) - br) * 18.0, 2.0)) * step(0.55, h21(bi + 7.0)) * (1.0 - a);
+              k += bub * 0.7;
+            } else if (K > 7.5 && K < 8.5) {
+              // pixels: a scanline over the blocks
+              k *= 0.8 + 0.2 * step(0.5, fract(y * 6.0 + uT * 2.0));
+            } else {
+              // energy, rainbow, frost, plasma: the twisting strands, the wisps, the rim, the glitter.
+              // (white-hot only right at the nozzle: past it the trail's own colour carries it, so the
+              // detail reads instead of blooming out to white)
+              bool bands = K > 1.5 && K < 2.5;
+              vec3 sc = bands ? hotc : mix(vBody, vHead, 0.3) * 1.2;
+              if (!bands) c = mix(c, vBody, smoothstep(0.03, 0.2, a) * 0.6);
+              c = mix(c, sc, strands * 0.5);
+              k = k * 0.74 + strands * 0.45 + wisps * 0.85 + gl * 0.8 + rim;
+              k *= 0.86 + 0.28 * fb;
+            }
+          }
+          #endif
           k *= fade;
           gl_FragColor = vec4(c * k, k);
         }`,
