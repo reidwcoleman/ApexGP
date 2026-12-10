@@ -1135,11 +1135,14 @@ function shell(): THREE.Group {
   return grp;
 }
 
-/** the goal line as a plane across the mouth: an energy field that wakes as the ball comes near, and
- * where the ball cuts through it, its cross-section drawn on the plane. The slice is the part of the
- * ball still on the field's side when the centre is over (a goal only when all of it is over): it
- * shrinks as the ball goes in and is gone the moment it counts; the full ball's outline round it,
- * dashed, shows how much is left */
+/**
+ * The goal line as a sheet of liquid glass across the mouth, invisible until the ball touches it.
+ * While the ball cuts the plane, the surface is drawn where it meets it: a clear lens where the
+ * ball's slice is (a slow caustic moving in it), a bright meniscus lip pulled up round the ball with
+ * a rainbow fringe and a highlight catching its curve, a soft skirt round that, and ripples running
+ * out over the sheet. The slice shrinks as the ball goes over and is gone the moment it counts
+ * (the whole ball past the line). Drawn premultiplied: clear glass, bright edges.
+ */
 const GOAL_PLANE_Y = 5124.25;
 function goalPlane(sideSign: number, team: THREE.Color): THREE.Group {
   const W = ARENA.GOAL_W;
@@ -1148,63 +1151,56 @@ function goalPlane(sideSign: number, team: THREE.Color): THREE.Group {
   geo.rotateX(Math.PI / 2);
   geo.translate(0, sideSign * GOAL_PLANE_Y, H / 2);
   const uTime = { value: 0 };
-  // (two passes: the field, hidden behind whatever's in front of it; the slice and the outline drawn
-  // over everything, so the ball itself never hides how much of it is left)
-  const mk = (marks: boolean) => new THREE.ShaderMaterial({
+  const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    depthTest: !marks,
-    blending: THREE.AdditiveBlending,
+    premultipliedAlpha: true,
     side: THREE.DoubleSide,
-    defines: marks ? { MARKS: 1 } : {},
     uniforms: { uNear, uTeam: { value: team.clone() }, uTime },
     vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `uniform vec4 uNear[9]; uniform vec3 uTeam; uniform float uTime; varying vec3 vP;
-      float hexE(vec2 p){ vec2 s = vec2(1.0, 1.7320508); vec2 a = mod(p, s) - s * 0.5; vec2 b = mod(p - s * 0.5, s) - s * 0.5;
-        vec2 g = dot(a, a) < dot(b, b) ? a : b; g = abs(g); return 0.5 - max(dot(g, normalize(s)), g.x); }
       void main(){
-        const float R = ${'91.25'};
+        const float R = 91.25;
         vec3 b = uNear[0].xyz;
         // how far the ball's centre is over the line (negative: still in front of it)
         float d = (b.y - ${(sideSign * GOAL_PLANE_Y).toFixed(2)}) * ${sideSign.toFixed(1)};
-        float wake = 1.0 - smoothstep(R, R + 520.0, abs(d));
-        if (wake <= 0.001 || b.z < -9000.0) discard;
+        // (only while the ball is touching the plane)
+        float touch = 1.0 - smoothstep(R * 0.93, R, abs(d));
+        if (touch <= 0.001 || b.z < -9000.0) discard;
         vec2 q = vec2(vP.x - b.x, vP.z - b.z);
         float dist = length(q);
-        float aa = fwidth(dist) * 1.2 + 0.5;
-        // the field: a faint honeycomb that brightens round where the ball will meet it
-        float hx = 1.0 - smoothstep(0.0, 0.05, hexE(vP.xz / 70.0));
-        float local = exp(-dist * dist / (2.0 * 260.0 * 260.0));
-        float shimmer = 0.6 + 0.4 * sin(uTime * 3.0 - dist * 0.03);
-        vec3 col = vec3(0.0);
-        #ifndef MARKS
-        col = uTeam * hx * wake * (0.06 + 0.6 * local) * shimmer;
-        #else
-        // the slice of the ball in the plane, and the ball's whole outline
         float r = sqrt(max(R * R - d * d, 0.0));
-        float inside = step(abs(d), R);
-        // (over the line: white turning to the team's colour as it goes in)
-        float p = clamp((d + R) / (2.0 * R), 0.0, 1.0);
-        vec3 sliceC = mix(vec3(1.0), uTeam * 1.6 + 0.2, smoothstep(0.5, 1.0, p));
-        float ring = (1.0 - smoothstep(2.5, 2.5 + aa, abs(dist - r))) * inside;
-        float fill = (1.0 - smoothstep(r - aa, r, dist)) * inside * (0.22 + 0.08 * sin(uTime * 10.0));
-        float ang = atan(q.y, q.x);
-        float dash = step(0.0, sin(ang * 18.0 + uTime * 2.0));
-        float outline = (1.0 - smoothstep(1.5, 1.5 + aa, abs(dist - R))) * dash * wake * 0.7;
-        col += sliceC * (ring * 1.8 + fill) + vec3(0.85) * outline;
-        #endif
-        gl_FragColor = vec4(col, 1.0);
+        float x = dist - r;
+        float beyond = step(0.0, x);
+        // the lens: the ball's slice, clear with a slow caustic drifting through it
+        float inside = 1.0 - smoothstep(-1.5, 1.5, x);
+        float caus = pow(0.5 + 0.5 * sin(q.x * 0.1 + uTime * 2.4 + sin(q.y * 0.085 - uTime * 1.7) * 2.2), 7.0);
+        // the meniscus: the surface drawn up round the ball, a bright lip with a rainbow fringe
+        float lip = exp(-x * x / (2.0 * 6.5 * 6.5));
+        vec3 fringe = vec3(exp(-pow((x - 4.0) / 3.2, 2.0)), exp(-pow(x / 3.2, 2.0)), exp(-pow((x + 4.0) / 3.2, 2.0)));
+        float skirt = exp(-max(x, 0.0) / 34.0) * beyond;
+        // the light catching the curve of the lip (top left), and a fainter one opposite
+        vec2 n = q / max(dist, 1e-3);
+        float spec = (pow(max(0.0, dot(n, normalize(vec2(-0.55, 0.83)))), 8.0) + 0.35 * pow(max(0.0, dot(n, normalize(vec2(0.6, -0.8)))), 10.0)) * lip;
+        // ripples running out over the sheet, fading with distance
+        float ph = x * 0.085 - uTime * 8.0;
+        float rip = smoothstep(0.9, 1.0, sin(ph)) * exp(-max(x, 0.0) / 85.0) * beyond * smoothstep(6.0, 26.0, x);
+        // (and the sheet's own edges: nothing drawn past the mouth's frame)
+        float edge = smoothstep(0.0, 30.0, ${W.toFixed(1)} - abs(vP.x)) * smoothstep(0.0, 30.0, vP.z) * smoothstep(0.0, 30.0, ${H.toFixed(1)} - vP.z);
+        vec3 tint = mix(vec3(0.78, 0.9, 1.0), uTeam * 0.55 + 0.45, 0.3);
+        vec3 col = tint * (0.05 + caus * 0.22) * inside + fringe * 1.5 + vec3(1.0) * spec * 2.6 + tint * skirt * 0.22 + vec3(0.92, 0.97, 1.0) * rip * 0.3;
+        float a = clamp(inside * 0.12 + lip * 0.7 + skirt * 0.16 + rip * 0.18 + spec * 0.6, 0.0, 1.0);
+        float k = touch * edge;
+        gl_FragColor = vec4(col * k, a * k);
       }`,
   });
   const grp = new THREE.Group();
-  const field = new THREE.Mesh(geo, mk(false));
-  field.renderOrder = 9;
-  field.onBeforeRender = () => {
+  const sheet = new THREE.Mesh(geo, mat);
+  sheet.renderOrder = 9;
+  sheet.onBeforeRender = () => {
     uTime.value = performance.now() / 1000;
   };
-  const marks = new THREE.Mesh(geo, mk(true));
-  marks.renderOrder = 12;
-  grp.add(field, marks);
+  grp.add(sheet);
   return grp;
 }
 

@@ -1619,13 +1619,8 @@ export class Game {
       this.ball.glow.visible = this.ball.mesh.visible;
       this.ball.shadow.visible = this.ball.mesh.visible;
       this.landMarker(dt);
-      // (the pointer: once the ball is under ~4 % of the screen's height)
-      {
-        const cam = this.stage.camera, wp = this.ball.mesh.getWorldPosition(this.pinAt);
-        const frac = (BALL.R * S) / (Math.max(1e-3, wp.distanceTo(cam.position)) * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)));
-        this.ballPin.visible = this.ball.mesh.visible && frac < 0.045;
-        if (this.ballPin.visible) this.ballPin.position.set(wp.x, wp.y + BALL.R * S * 1.25 + Math.abs(Math.sin(performance.now() * 0.006)) * BALL.R * S * 0.4, wp.z);
-      }
+      // (no pin over the ball: the ring under it is the only marker)
+      this.ballPin.visible = false;
       const sp = w.ball.vel.len();
       // a streak of light behind a hard-hit ball, in the colour of the team that hit it
       if (sp > 2300 && this.ball.mesh.visible) {
