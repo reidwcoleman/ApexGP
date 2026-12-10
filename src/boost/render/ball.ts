@@ -105,8 +105,8 @@ export class BallView {
           float near = 1.0 - smoothstep(0.25, 1.0, length(fwidth(hp)));
           bbWear = (w1 * 0.6 + w2 * 0.4 * near);
           float alt = fract(float(bi) * 0.618034);
-          vec3 shell = vec3(0.80, 0.81, 0.83) * (0.97 + 0.05 * alt) * (1.0 - 0.06 * bbWear);
-          vec3 plateC = mix(vec3(0.2, 0.21, 0.235), vec3(0.13, 0.135, 0.15), pent) * (1.0 + 0.1 * w2 * near) * (1.0 - 0.06 * comb);
+          vec3 shell = vec3(0.86, 0.87, 0.9) * (0.97 + 0.04 * alt) * (1.0 - 0.05 * bbWear);
+          vec3 plateC = mix(vec3(0.3, 0.31, 0.34), vec3(0.16, 0.165, 0.18), pent) * (1.0 + 0.1 * w2 * near) * (1.0 - 0.06 * comb);
           vec3 base = mix(shell, plateC, bbPlate);
           base = mix(base, vec3(0.92, 0.93, 0.95), chamfer * 0.55 * (1.0 - bbPlate * 0.5));
           base *= bbAO;
@@ -119,7 +119,7 @@ export class BallView {
           // energy running along the seams: pulses racing round the ball after a hit, a steady
           // shimmer at speed
           float flow = pow(0.5 + 0.5 * sin(dot(d, vec3(0.6, 0.5, 0.62)) * 22.0 - uT * 9.0), 6.0);
-          float seamE = seam * (0.12 + 3.2 * uHit + uSpd * 1.4 + flow * (1.6 * uHit + 0.9 * uSpd));
+          float seamE = seam * (0.3 + 3.2 * uHit + uSpd * 1.4 + flow * (1.6 * uHit + 0.9 * uSpd));
           totalEmissiveRadiance += uCol * (seamE * 0.8 + inset * (0.6 * uHit + 0.25 * uSpd) + pent * 0.1 * uSpd);
           // a rim of the last toucher's light round the silhouette
           float rimV = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);

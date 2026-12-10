@@ -51,8 +51,8 @@ export interface Stats {
 }
 /** what makes a perfect hit: the ball's centre this close to the car's centre line (side) and
  * between these heights over its origin (front bumper to the leading edge of the bonnet), closing
- * at least this fast; it leaves this much faster */
-export const PERFECT = { SIDE: 24, LOW: -10, HIGH: 95, CLOSING: 1500, GAIN: 1.25 };
+ * at least this fast (only marked: it changes nothing about the ball) */
+export const PERFECT = { SIDE: 24, LOW: -10, HIGH: 95, CLOSING: 1500 };
 const tA = new V3();
 const tB = new V3();
 const tV = new V3();
@@ -594,10 +594,10 @@ export class World {
   }
 
   /**
-   * A perfect hit: the ball met square on the dead centre of the front bumper, closing fast, flies
-   * off harder. It rewards the clean power shot (nose straight through the middle of the ball,
-   * the way the best strikes are made) with a quarter more pace, up to the ball's top speed.
-   * Not a carried-on dribble or pinch; judged on the car's way in and the ball's way out.
+   * A perfect hit: the ball met square on the dead centre of the front bumper, closing fast (nose
+   * straight through the middle of the ball, the way the best strikes are made). Marked with its
+   * effect and points only: the ball leaves exactly as the real game's physics sends it (no extra
+   * pace). Not a carried-on dribble or pinch; judged on the car's way in and the ball's way out.
    */
   private perfectHit(i: number, v0: V3): void {
     const c = this.cars[i];
@@ -613,14 +613,9 @@ export class World {
     // the closing speed along the line of the hit, before it
     const closing = tB.subVectors(v0, this.ball.vel).dot(rel.norm());
     if (closing < PERFECT.CLOSING) return;
-    const out = vecIn(st, 3, tB);
-    const sp = out.len();
-    if (sp < 1) return;
-    const to = Math.min(BALL.MAX_SPEED, sp * PERFECT.GAIN);
-    if (to <= sp) return;
-    vecOut(out.scale(to / sp), st, 3);
-    this.rs.setBall(st);
-    this.events.push({ t: 'perfect', car: i, speed: to });
+    const sp = vecIn(st, 3, tB).len();
+    if (sp < 1500) return;
+    this.events.push({ t: 'perfect', car: i, speed: sp });
     if (this.phase === 'play') this.award(i, 'Perfect hit', 15);
   }
 

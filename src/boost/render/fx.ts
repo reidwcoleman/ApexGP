@@ -1260,23 +1260,84 @@ export class FX {
     }
   }
 
-  /** a perfect hit: a white-hot crack at the contact (x, y, z), a gold shell blown out round the
-   * ball (bx, by, bz) and a spray of streaks thrown on ahead of it */
-  perfect(x: number, y: number, z: number, bx: number, by: number, bz: number): void {
-    const white = new THREE.Color(3.4, 3.3, 3.0);
-    const gold = new THREE.Color(3.2, 2.4, 1.0);
-    this.wave(x, y, z, 280, 0.14, white, 2.6);
-    this.wave(bx, by, bz, 950, 0.45, gold, 0);
-    this.wave(bx, by, bz, 1700, 0.75, new THREE.Color(1.5, 1.1, 0.45), 0);
+  /** a perfect hit: a white-hot crack at the contact (x, y, z); round the ball (bx, by, bz) a shell
+   * of the hitter's team colour (tc) blowing out, a ring of light standing across the line of the
+   * hit, rays and sparks thrown on ahead of it */
+  perfect(x: number, y: number, z: number, bx: number, by: number, bz: number, tc = new THREE.Color(0x2f7bff)): void {
+    const white = new THREE.Color(3.4, 3.35, 3.2);
+    const team = tc.clone().multiplyScalar(3);
+    const pale = tc.clone().lerp(new THREE.Color(1, 1, 1), 0.5).multiplyScalar(3);
+    this.wave(x, y, z, 260, 0.12, white, 3);
+    this.wave(bx, by, bz, 420, 0.22, pale, 1.4);
+    this.wave(bx, by, bz, 1100, 0.45, team, 0);
+    this.wave(bx, by, bz, 1800, 0.7, tc.clone().multiplyScalar(1.4), 0);
     const dl = Math.hypot(bx - x, by - y, bz - z) || 1;
     const d = [(bx - x) / dl, (by - y) / dl, (bz - z) / dl];
-    for (let q = 0; q < 80; q++) {
+    // a ring across the line of the hit, racing out
+    const ax = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    const a = [d[1] * ax[2] - d[2] * ax[1], d[2] * ax[0] - d[0] * ax[2], d[0] * ax[1] - d[1] * ax[0]];
+    const al = Math.hypot(a[0], a[1], a[2]) || 1;
+    a[0] /= al; a[1] /= al; a[2] /= al;
+    const b = [d[1] * a[2] - d[2] * a[1], d[2] * a[0] - d[0] * a[2], d[0] * a[1] - d[1] * a[0]];
+    const N = 28;
+    const pt = (k: number) => {
+      const t = (k / N) * Math.PI * 2;
+      return [Math.cos(t) * a[0] + Math.sin(t) * b[0], Math.cos(t) * a[1] + Math.sin(t) * b[1], Math.cos(t) * a[2] + Math.sin(t) * b[2]];
+    };
+    for (let k = 0; k < N; k++) {
+      const p0 = pt(k);
+      const p1 = pt(k + 1);
+      const v = 2600;
+      for (const [w, c] of [[16, team], [5, white]] as const)
+        this.beam(x + p0[0] * 60, y + p0[1] * 60, z + p0[2] * 60, x + p1[0] * 60, y + p1[1] * 60, z + p1[2] * 60, c, w, 0.32, { va: [p0[0] * v + d[0] * 500, p0[1] * v + d[1] * 500, p0[2] * v + d[2] * 500], vb: [p1[0] * v + d[0] * 500, p1[1] * v + d[1] * 500, p1[2] * v + d[2] * 500], drag: 3.2 });
+    }
+    // rays thrown on ahead, stretching
+    for (let q = 0; q < 14; q++) {
+      const r = rnd3();
+      const f = [d[0] * 2.2 + r[0] * 0.6, d[1] * 2.2 + r[1] * 0.6, d[2] * 2.2 + r[2] * 0.6];
+      const fl = Math.hypot(f[0], f[1], f[2]) || 1;
+      const v = 4200 + Math.random() * 2400;
+      this.beam(bx, by, bz, bx, by, bz, q % 3 ? team : white, 5 + Math.random() * 5, 0.28, { va: [(f[0] / fl) * v * 0.3, (f[1] / fl) * v * 0.3, (f[2] / fl) * v * 0.3], vb: [(f[0] / fl) * v, (f[1] / fl) * v, (f[2] / fl) * v], drag: 2.5 });
+    }
+    // sparks
+    for (let q = 0; q < 70; q++) {
       const r = rnd3();
       const fx = d[0] * 1.5 + r[0];
       const fy = d[1] * 1.5 + r[1];
       const fz = d[2] * 1.5 + r[2];
       const v = (1800 + Math.random() * 2800) / (Math.hypot(fx, fy, fz) || 1);
-      this.streak(x, y, z, fx * v, fy * v, fz * v, Math.random() < 0.5 ? white : gold, 0.3 + Math.random() * 0.35, 0.06, 2.2, 400);
+      this.streak(x, y, z, fx * v, fy * v, fz * v, Math.random() < 0.45 ? white : Math.random() < 0.5 ? pale : team, 0.3 + Math.random() * 0.35, 0.06, 2.2, 400);
+    }
+  }
+
+  /** breaking the sound barrier: a ring of light snapping out round the car across its way of
+   * travel (d unit), a cone of pressure and a spray of streaks thrown back */
+  sonicBoom(x: number, y: number, z: number, d: [number, number, number], tc: THREE.Color): void {
+    const white = new THREE.Color(2.8, 2.9, 3.1);
+    const tint = tc.clone().lerp(new THREE.Color(1, 1, 1), 0.55).multiplyScalar(2.6);
+    const ax = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    const a = [d[1] * ax[2] - d[2] * ax[1], d[2] * ax[0] - d[0] * ax[2], d[0] * ax[1] - d[1] * ax[0]];
+    const al = Math.hypot(a[0], a[1], a[2]) || 1;
+    a[0] /= al; a[1] /= al; a[2] /= al;
+    const b = [d[1] * a[2] - d[2] * a[1], d[2] * a[0] - d[0] * a[2], d[0] * a[1] - d[1] * a[0]];
+    const N = LEAN ? 16 : 26;
+    const pt = (k: number) => {
+      const t = (k / N) * Math.PI * 2;
+      return [Math.cos(t) * a[0] + Math.sin(t) * b[0], Math.cos(t) * a[1] + Math.sin(t) * b[1], Math.cos(t) * a[2] + Math.sin(t) * b[2]];
+    };
+    for (let k = 0; k < N; k++) {
+      const p0 = pt(k);
+      const p1 = pt(k + 1);
+      const v = 1500;
+      const back = -400;
+      for (const [w, c, life] of [[10, tint, 0.4], [3, white, 0.3]] as const)
+        this.beam(x + p0[0] * 90, y + p0[1] * 90, z + p0[2] * 90, x + p1[0] * 90, y + p1[1] * 90, z + p1[2] * 90, c, w, life, { va: [p0[0] * v + d[0] * back, p0[1] * v + d[1] * back, p0[2] * v + d[2] * back], vb: [p1[0] * v + d[0] * back, p1[1] * v + d[1] * back, p1[2] * v + d[2] * back], drag: 4 });
+    }
+    this.wave(x, y, z, 380, 0.22, tint, 0);
+    for (let q = 0; q < (LEAN ? 10 : 24); q++) {
+      const r = rnd3();
+      const v = 900 + Math.random() * 800;
+      this.streak(x, y, z, -d[0] * v + r[0] * 500, -d[1] * v + r[1] * 500, -d[2] * v + r[2] * 500, Math.random() < 0.5 ? white : tint, 0.3 + Math.random() * 0.2, 0.05, 2.5, 0);
     }
   }
 

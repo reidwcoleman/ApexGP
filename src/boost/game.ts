@@ -1291,7 +1291,7 @@ export class Game {
         const dy = c.pos.y - b.y;
         const dz = c.pos.z - b.z;
         const dl = Math.hypot(dx, dy, dz) || 1;
-        this.fx.perfect(b.x + (dx / dl) * BALL.R, b.y + (dy / dl) * BALL.R, b.z + (dz / dl) * BALL.R, b.x, b.y, b.z);
+        this.fx.perfect(b.x + (dx / dl) * BALL.R, b.y + (dy / dl) * BALL.R, b.z + (dz / dl) * BALL.R, b.x, b.y, b.z, new THREE.Color(w.players[e.car].team === 0 ? 0x2f7bff : 0xff6a10));
         this.ball.hit(4000, w.players[e.car].team);
         if (playing) this.audio.perfect(att(b.x, b.y, b.z), pan(b.x, b.y));
         if (e.car === this.me && this.ui.profile.shake) this.cam.shake(22, 0.25);
@@ -1676,7 +1676,7 @@ export class Game {
         if (!c.alive) continue;
         const sv = new V3(pos.x, pos.y, pos.z);
         if (c.boosting) this.trail(i, sv, q, c.vel);
-        this.sonic(i, sv, q, c.supersonic);
+        this.sonic(i, sv, q, c.supersonic, c.vel);
         // (Chromebook mode: nothing left behind a slide)
         if (!this.stage.lean && c.onGround && c.handbrake > 0.5 && c.vel.len() > 500) {
           for (const sy of [-1, 1]) {
@@ -1859,7 +1859,8 @@ export class Game {
     if (this.fx.group.visible)
       for (const [i, rs] of this.sonics) {
         const team = this.world.players[i]?.team ?? 0;
-        const st: RibbonStyle = { head: new THREE.Color(2.4, 2.5, 2.7), body: team === 0 ? new THREE.Color(1.1, 1.5, 2.4) : new THREE.Color(2.4, 1.5, 1.0), life: 0.5, w0: 3, w1: 9, kind: 0 };
+        // (contrails: a thin white core, the team's colour faint in the air round it)
+        const st: RibbonStyle = { head: new THREE.Color(2.6, 2.7, 2.9), body: team === 0 ? new THREE.Color(1.25, 1.6, 2.5) : new THREE.Color(2.5, 1.65, 1.2), life: 0.6, w0: 1.6, w1: 6, kind: 0 };
         for (const r of rs) B.add(r, this.time, cam, st);
       }
     B.end();
@@ -1869,22 +1870,31 @@ export class Game {
   /** supersonic: thin streaks of light off the car's back corners, and a burst as it breaks through */
   private sonics = new Map<number, Ribbon[]>();
   private wasSonic: boolean[] = [];
-  private sonic(i: number, pos: V3, q: THREE.Quaternion, on: boolean): void {
+  /** supersonic: a sonic boom as the car breaks through (a ring of light snapping out across its
+   * way, streaks thrown back), then thin contrails of wind off its back corners and roof edges,
+   * white with a touch of the team's colour, for as long as it holds the speed */
+  private sonic(i: number, pos: V3, q: THREE.Quaternion, on: boolean, vel?: V3): void {
     if (on && !this.wasSonic[i]) {
-      const b = new THREE.Vector3(-1, 0, 0).applyQuaternion(q);
       const team = this.world.players[i]?.team ?? 0;
-      this.fx.burst(pos.x + b.x * 60, pos.y + b.y * 60, pos.z + b.z * 60, this.stage.lean ? 8 : 18, 900, team === 0 ? new THREE.Color(1.4, 1.9, 3) : new THREE.Color(3, 1.8, 1.1), 16, 0.35, 0);
+      const sp = vel ? vel.len() : 0;
+      const d: [number, number, number] = vel && sp > 1 ? [vel.x / sp, vel.y / sp, vel.z / sp] : (() => {
+        const f = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+        return [f.x, f.y, f.z] as [number, number, number];
+      })();
+      this.fx.sonicBoom(pos.x - d[0] * 40, pos.y - d[1] * 40, pos.z + 30 - d[2] * 40, d, new THREE.Color(team === 0 ? 0x2f7bff : 0xff6a10));
     }
     this.wasSonic[i] = on;
     if (!on) return;
     let rs = this.sonics.get(i);
+    const lean = this.stage.lean;
     if (!rs) {
-      rs = [new Ribbon(), new Ribbon()];
+      rs = lean ? [new Ribbon(), new Ribbon()] : [new Ribbon(), new Ribbon(), new Ribbon(), new Ribbon()];
       this.sonics.set(i, rs);
     }
-    [-1, 1].forEach((sy, k) => {
-      const o = new THREE.Vector3(-48, sy * 44, 26).applyQuaternion(q);
-      rs![k].push(pos.x + o.x, pos.y + o.y, pos.z + o.z, this.time);
+    const pts: [number, number, number][] = [[-50, -44, 24], [-50, 44, 24], [-34, -30, 50], [-34, 30, 50]];
+    rs.forEach((r, k) => {
+      const o = new THREE.Vector3(...pts[k]).applyQuaternion(q);
+      r.push(pos.x + o.x, pos.y + o.y, pos.z + o.z, this.time);
     });
   }
 
