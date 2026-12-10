@@ -120,8 +120,13 @@ float bbCaus(vec2 p, float t){ float c = 0.0;
  */
 const turfToneGLSL = (nz: string) => /* glsl */ `{
     float hz = ${nz}(P * 0.0009 + 31.0);
-    // (living grass: yellow-green, not the blue-green of paint)
+    // (living grass: yellow-green, not the blue-green of paint; full mode a deeper, less neon green,
+    // the way a real pitch looks on a broadcast)
+    #ifdef BB_LEAN
     col *= vec3(1.2, 0.97, 0.7);
+    #else
+    col *= vec3(1.1, 0.9, 0.45);
+    #endif
     col *= mix(vec3(1.08, 1.0, 0.8), vec3(0.93, 1.0, 1.06), hz);
     float gy = ${ARENA.Y.toFixed(1)} - abs(P.y);
     float wz = max(1.0 - smoothstep(0.5, 1.15, length(vec2(P.x / 1500.0, (gy - 520.0) / 720.0))), (1.0 - smoothstep(200.0, 950.0, length(P))) * 0.75);
@@ -133,7 +138,11 @@ const turfToneGLSL = (nz: string) => /* glsl */ `{
       col = mix(col, tl * vec3(1.05, 0.76, 0.45), smoothstep(0.62, 1.0, worn) * 0.65);
       tl = dot(col, vec3(0.2126, 0.7152, 0.0722));
     }
+    #ifdef BB_LEAN
     col = mix(vec3(tl), col, 0.86);
+    #else
+    col = mix(vec3(tl), col, 0.8);
+    #endif
   }`;
 
 /** Frostpeak's pitch: the snow swept off it into banks along the walls (wider here and there, piled
@@ -439,7 +448,7 @@ function pitch(): THREE.Mesh {
       col *= 1.0 + blades * 0.28;
       // sunlit tips here and there
       float tip = smoothstep(0.8, 0.95, bbNoise(P * 1.7 + 5.0)) * (1.0 - smoothstep(1.0, 2.5, fw)) * (1.0 - synth);
-      col = mix(col, col * vec3(1.22, 1.2, 0.86), tip * 0.5);
+      col = mix(col, col * vec3(1.14, 1.16, 1.0), tip * 0.35);
       // the blades' relief for the light (not on the goals' floors)
       bbH = blades * 0.0035 * (1.0 - step(${ARENA.Y.toFixed(1)}, abs(P.y)) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)}));
       #define BB_NRM
@@ -451,7 +460,7 @@ function pitch(): THREE.Mesh {
         #else
         // (full mode: the cut as a broadcast shows it: the stripe whose blades lie away from you
         // silvery pale, a little washed out, the one whose blades lie toward you deep and rich)
-        float sh = (0.08 + 0.15 * abs(lean)) * (band * 2.0 - 1.0) * (1.0 - synth);
+        float sh = (0.17 + 0.17 * abs(lean)) * (band * 2.0 - 1.0) * (1.0 - synth);
         stripeK = 1.0 + sh;
         col *= stripeK;
         float sl = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -1003,13 +1012,13 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           // little (its root shade and its own lean on the light average out into the turf's grain)
           float nearB = 1.0 - smoothstep(200.0, 1100.0, dc);
           // (close in, each blade's own lean on the light is the stripe: the sheen is for further off)
-          float shB = (0.08 + 0.15 * abs(leanV)) * (band * 2.0 - 1.0) * (1.0 - 0.7 * nearB);
+          float shB = (0.17 + 0.17 * abs(leanV)) * (band * 2.0 - 1.0) * (1.0 - 0.7 * nearB);
           col *= 1.0 + shB;
           float slB = dot(col, vec3(0.2126, 0.7152, 0.0722));
           col = mix(col, vec3(slB) * vec3(0.96, 1.04, 0.92), max(shB, 0.0) * 0.6);
           col = mix(col, col * vec3(0.94, 1.0, 0.9), max(-shB, 0.0) * 0.8);
           // every blade its own green: lighter or darker, yellower or bluer
-          col *= (1.0 + (rnd - 0.5) * mix(0.16, 0.32, nearB)) * mix(vec3(1.1, 1.05, 0.78), vec3(0.9, 1.0, 1.08), gh(cell + 2.2)) * (1.0 - L) + L;
+          col *= (1.0 + (rnd - 0.5) * mix(0.16, 0.32, nearB)) * mix(vec3(1.06, 1.03, 0.88), vec3(0.88, 0.98, 1.06), gh(cell + 2.2)) * (1.0 - L) + L;
           // Frostpeak: frost on the blades; none growing up through the banks and the patches of snow
           float buried = 0.0;
           if (uFrost > 0.5) {
@@ -1019,7 +1028,7 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           }
           if (uCaus > 0.0) col *= 1.0 + bbCausV(P / 330.0, uClock) * uCaus * 1.25;
           // the odd dead blade: straw from the tip down
-          float dry = step(0.94, gh(cell + 11.1)) * (1.0 - L);
+          float dry = step(0.985, gh(cell + 11.1)) * (1.0 - L);
           // how tall: in clumps, shorter toward the fade (so the layer has no border) and on the lines
           float clump = gn(P * 0.05 + 3.0);
           float ht = ${h.toFixed(1)} * (0.55 + 0.75 * rnd) * (0.72 + 0.56 * clump) * k * (1.0 - L * 0.45) * (1.0 - smoothstep(0.15, 0.6, buried));
@@ -1077,11 +1086,11 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           // darker down in the turf, bright and a touch yellow at the tips, straw on a dead blade,
           // lighter where a gust has turned the blades' backs up; into the mown surface's own colour
           // as the blades fade out, so there's no edge
-          vec3 tipC = col * vec3(1.12, 1.14, 0.96) + vec3(0.012, 0.016, 0.0);
+          vec3 tipC = col * vec3(1.08, 1.14, 1.02) + vec3(0.008, 0.014, 0.004);
           // (down in the sward it's shaded by the blades round it: the AO pass doesn't see them, so
           // they darken their own roots, more where they grow thick)
-          vec3 g = mix(col * mix(0.86, 0.3 + 0.12 * clump, nearB), mix(col * 1.04, tipC, nearB), smoothstep(0.0, 1.0, t));
-          g = mix(g, vec3(0.42, 0.36, 0.16) * (0.6 + 0.4 * uDay), dry * smoothstep(0.2, 0.9, t));
+          vec3 g = mix(col * mix(0.9, 0.3 + 0.12 * clump, nearB * nearB), mix(col * 1.04, tipC, nearB), smoothstep(0.0, 1.0, t));
+          g = mix(g, vec3(0.3, 0.28, 0.16) * (0.6 + 0.4 * uDay), dry * smoothstep(0.3, 0.95, t) * 0.8);
           g *= 1.0 + (gust * 0.1 + wave * gust * 0.06) * t;
           // (trampled grass is darker: crushed, and showing its shaded side)
           g *= (1.0 - press * 0.45 * (1.0 - min(1.0, abs(laid) * 8.0))) * (1.0 + laid);
