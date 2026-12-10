@@ -20,7 +20,7 @@ import { Ribbon, RibbonBatch, RK, type RibbonStyle } from './render/trail.ts';
 import { S, Stage } from './render/stage.ts';
 import { ARENA, PADS, type Team } from './sim/arena.ts';
 import { BALL } from './sim/ball.ts';
-import { aerialAssist } from './sim/assist.ts';
+import { aerialAssist, devAim } from './sim/assist.ts';
 import { Bot } from './sim/bot.ts';
 import { noInput, type Input } from './sim/car.ts';
 import { V3 } from './sim/math.ts';
@@ -1178,9 +1178,9 @@ export class Game {
 
   /** the stick, with the aerial assist (the player's setting) blended in */
   private myInput(): Input {
-    // (a dev car gets the assist at full strength)
-    const k = this.world.devCars.has(this.me) ? 1 : (this.ui.profile.assist ?? 0.6);
-    return aerialAssist(this.world, this.me, this.controls.read(), k);
+    // (a dev car aims itself: see devAim)
+    if (this.world.devCars.has(this.me)) return devAim(this.world, this.me, this.controls.read());
+    return aerialAssist(this.world, this.me, this.controls.read(), this.ui.profile.assist ?? 0.6);
   }
 
   private guestTick(): void {

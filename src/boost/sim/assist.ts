@@ -49,3 +49,59 @@ export function aerialAssist(w: World, i: number, inp: Input, k: number): Input 
   const ay = clamp(-Math.atan2(l, f) * 3.5 + wl.z * 0.35, -1, 1);
   return { ...inp, pitch: clamp(inp.pitch + (ap - inp.pitch) * k, -1, 1), yaw: clamp(inp.yaw + (ay - inp.yaw) * k, -1, 1) };
 }
+
+/**
+ * Dev mode's aimbot driving: the car points itself at the ball. On the ground, while the player isn't
+ * steering, the wheels turn for a spot just behind the ball on the line from the other goal (once the
+ * ball's somewhere in front, so driving off to a pad still works). In the air the nose is laid on the
+ * first point of the ball's path it can get to, with or without boost and wherever the ball is; roll,
+ * boost, throttle and the jumps stay the player's.
+ */
+export function devAim(w: World, i: number, inp: Input): Input {
+  const c = w.cars[i];
+  if (!c || !c.alive || w.phase !== 'play') return inp;
+  const team = w.players[i]?.team ?? 0;
+  const goalY = (team === 0 ? 1 : -1) * (ARENA.Y + 400);
+  const b = w.ball;
+  if (c.onGround) {
+    if (Math.abs(inp.steer) > 0.1) return inp;
+    const d = Math.hypot(b.pos.x - c.pos.x, b.pos.y - c.pos.y);
+    const lead = Math.min(1.2, d / Math.max(900, c.vel.len()));
+    const tx = b.pos.x + b.vel.x * lead;
+    const ty = b.pos.y + b.vel.y * lead;
+    const ox = tx;
+    const oy = ty - goalY;
+    const ol = Math.hypot(ox, oy) || 1;
+    const back = Math.min(140, d * 0.15);
+    const D = tD.set(tx + (ox / ol) * back - c.pos.x, ty + (oy / ol) * back - c.pos.y, 0);
+    const ang = Math.atan2(D.dot(c.rot.l), D.dot(c.rot.f));
+    if (Math.abs(ang) > 1.9) return inp;
+    return { ...inp, steer: clamp(-ang * 3, -1, 1) };
+  }
+  if (c.flipping) return inp;
+  let dir: V3 | null = null;
+  const acc = inp.boost && c.boost > 0 ? CAR.BOOST_ACCEL_AIR : 0;
+  for (const q of ballPath(w)) {
+    const t = q.t;
+    if (t < 0.08) continue;
+    if (t > 2.8) break;
+    const ox = q.x;
+    const oy = q.y - goalY;
+    const ol = Math.hypot(ox, oy) || 1;
+    const D = tD.set(q.x + (ox / ol) * 60 - c.pos.x - c.vel.x * t, q.y + (oy / ol) * 60 - c.pos.y - c.vel.y * t, q.z - c.pos.z - c.vel.z * t + 325 * t * t);
+    if ((2 * D.len()) / (t * t) < Math.max(acc, 200) * 1.1) {
+      dir = D.norm();
+      break;
+    }
+  }
+  dir ??= tD.set(b.pos.x - c.pos.x, b.pos.y - c.pos.y, b.pos.z - c.pos.z).norm();
+  const f = dir.dot(c.rot.f);
+  const l = dir.dot(c.rot.l);
+  const u = dir.dot(c.rot.u);
+  const wl = c.rot.toLocal(c.w, tW);
+  return {
+    ...inp,
+    pitch: clamp(Math.atan2(u, f) * 4 + wl.y * 0.4, -1, 1),
+    yaw: clamp(-Math.atan2(l, f) * 4 + wl.z * 0.4, -1, 1),
+  };
+}

@@ -107,7 +107,7 @@ export class World {
   devTank: number[] = [];
   private devPre: { boost: number; ang: [number, number, number]; jumped: boolean }[] = [];
   /** a dev car's shot in flight: the ball is steered into the other goal until someone else touches it */
-  private aim: { team: Team; speed: number; t: number } | null = null;
+  private aim: { team: Team; speed: number; t: number; car: number } | null = null;
   phase: Phase = 'countdown';
   phaseT = 3;
   tick = 0;
@@ -289,6 +289,7 @@ export class World {
 
   /** put the ball somewhere (free play's reset): at rest, held there until touched */
   placeBall(x: number, y: number, z: number): void {
+    this.aim = null;
     this.ball.reset();
     this.ball.pos.set(x, y, z);
     this.pushBall();
@@ -574,6 +575,19 @@ export class World {
         st[K.vel + 2] += 650 * 0.35 * dt;
         // the boost pushes harder in the air (a fifth more than the ground's 991.7 uu/s²... and more)
         if (inp.boost && st[K.boost] > 0) for (let k = 0; k < 3; k++) st[K.vel + k] += st[K.fwd + k] * 991.67 * 0.6 * dt;
+        // the aimbot's pull: heading for the ball, the flight bends onto it (8% a tick)
+        const bx = this.ball.pos.x;
+        const dx = -bx - st[K.pos];
+        const dy = this.ball.pos.y - st[K.pos + 1];
+        const dz = this.ball.pos.z - st[K.pos + 2];
+        const dl = Math.hypot(dx, dy, dz);
+        const sp = Math.hypot(st[K.vel], st[K.vel + 1], st[K.vel + 2]);
+        if (dl < 2200 && dl > 1 && sp > 300 && (dx * st[K.vel] + dy * st[K.vel + 1] + dz * st[K.vel + 2]) > 0.3 * dl * sp) {
+          const s2 = Math.max(sp, 1400) / dl;
+          st[K.vel] += (dx * s2 - st[K.vel]) * 0.08;
+          st[K.vel + 1] += (dy * s2 - st[K.vel + 1]) * 0.08;
+          st[K.vel + 2] += (dz * s2 - st[K.vel + 2]) * 0.08;
+        }
         // the stick: RocketSim's own change in spin this tick, half as much again
         if (inp.pitch || inp.yaw || inp.roll || inp.handbrake) {
           let m = 0;
@@ -604,11 +618,16 @@ export class World {
       if (!c?.alive || touched.some((t) => t[0] === i)) continue;
       const d = tC.subVectors(this.ball.pos, c.pos);
       const dl = d.len();
-      if (dl > 360) continue;
+      // the auto save: the ball on its way into our goal, the car back near it and facing the ball
+      // (ground or air): it reaches four times as far
+      const team = this.players[i]?.team ?? 0;
+      const fromOwn = (c.pos.y + (team === 0 ? 1 : -1) * ARENA.Y) * (team === 0 ? 1 : -1);
+      const save = fromOwn < 2600 && dl < 1300 && d.dot(c.rot.f) > dl * 0.35 && this.predictGoal() === team;
+      if (dl > (save ? 1300 : 360)) continue;
       // (already on its way in, from this car: let it go)
       if (this.aim && this.touches[0]?.[0] === i && this.tick - this.touches[0][1] < 60) continue;
       const closing = tD.subVectors(c.vel, this.ball.vel).dot(d) / Math.max(1, dl);
-      if (dl > 240 && closing < 150) continue;
+      if (dl > 240 && closing < 150 && !save) continue;
       touched.push([i, Math.max(closing, 500)]);
     }
   }
@@ -626,8 +645,14 @@ export class World {
     if (shooter < 0 && other) this.aim = null;
     if (this.phase !== 'play') this.aim = null;
     if (shooter >= 0 && this.phase === 'play') {
-      const sp = Math.max(this.ball.vel.len(), this.cars[shooter].vel.len() * 1.5, 3800);
-      this.aim = { team: this.players[shooter]?.team ?? 0, speed: Math.min(sp, 5600), t: 0 };
+      const sp = Math.max(this.ball.vel.len(), this.cars[shooter].vel.len() * 1.5, 4800);
+      // every shot a perfect hit (not again for the same car's follow-through)
+      const again = this.aim && this.aim.car === shooter && this.aim.t < 0.4;
+      if (!again && !this.events.some((e) => e.t === 'perfect' && e.car === shooter)) {
+        this.events.push({ t: 'perfect', car: shooter, speed: sp });
+        this.award(shooter, 'Perfect hit', 15);
+      }
+      this.aim = { team: this.players[shooter]?.team ?? 0, speed: Math.min(sp, 5800), t: 0, car: shooter };
     }
     const a = this.aim;
     if (!a) return;
@@ -808,6 +833,7 @@ export class World {
     const ev = { t: 'goal' as const, team, scorer, assist, speed: this.ball.vel.len(), x: b.x, y: b.y, z: b.z };
     this.lastGoal = ev;
     this.events.push(ev);
+    this.aim = null;
     this.setPhase('goal', this.opts.freeplay ? 1.6 : 3);
   }
 
