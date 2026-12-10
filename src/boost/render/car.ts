@@ -105,31 +105,47 @@ const TEAM_HUE = [0.625, 0.06];
 const hueGap = (a: number, b: number) => Math.min(Math.abs(a - b), 1 - Math.abs(a - b));
 
 /**
- * In a match a car must read as its team's at a glance, whatever it's painted. The main paint keeps
- * its shade (how light, how rich) but takes the team's hue: blue or orange, the way the genre's
- * primary colours work (a main paint already close to the team's hue keeps its own). An accent or an
- * underglow in the other team's colour turns to a lighter shade of the team's own (accent) or the team's light (underglow), so no
- * stripe, two-tone or glow says the wrong team. The garage and showroom show the paint as picked.
+ * In a match a car must read as its team's at a glance, whatever it's painted. Colours are judged
+ * by family: the blue team's runs cyan to violet, the orange team's red through orange to gold.
+ *   - The main paint takes a deep, rich shade of the team's own family (one already in it keeps its
+ *     hue; anything else, white and black too, turns to the team's colour at its own lightness).
+ *   - The accent (and so every stripe, flame, tiger stripe, checker and camo patch drawn in it) and
+ *     the rims: one in the other team's family turns to a shade of the team's own; neutrals
+ *     (white, silver, black) and in-between colours (green) stay as picked.
+ *   - The underglow: one in the other team's family becomes the team's light.
+ * The garage and showroom show the paint exactly as picked.
  */
+// (each team's family, as hue windows round its colour: the main paint must sit in the narrow one,
+// nothing may sit in the other team's wide one)
+const OWN = [0.11, 0.07];
+const WIDE = [0.17, 0.15];
+const inFamily = (h: number, team: number, wide: boolean) => hueGap(h, TEAM_HUE[team]) <= (wide ? WIDE : OWN)[team];
+
 function teamPaint(pt: Paint, look: { accent: number }, team: number): void {
   const hsl = { h: 0, s: 0, l: 0 };
   const th = TEAM_HUE[team] ?? TEAM_HUE[0];
-  const other = TEAM_HUE[1 - team] ?? TEAM_HUE[1];
+  const foe = 1 - team;
+  const loud = () => hsl.s > 0.22 && hsl.l > 0.08 && hsl.l < 0.95;
   if (pt.main >= 0) {
     new THREE.Color(pt.main).getHSL(hsl);
-    const keep = hsl.s > 0.25 && hueGap(hsl.h, th) < 0.07;
-    const h = keep ? hsl.h : th;
-    const s = Math.max(hsl.s, 0.62);
-    const l = Math.min(0.66, Math.max(0.17, hsl.l));
-    pt.main = new THREE.Color().setHSL(h, s, l).getHex();
+    const h = hsl.s > 0.25 && inFamily(hsl.h, team, false) ? hsl.h : th;
+    pt.main = new THREE.Color().setHSL(h, Math.max(hsl.s, 0.7), Math.min(0.58, Math.max(0.2, hsl.l))).getHex();
   }
-  new THREE.Color(look.accent).getHSL(hsl);
-  if (hsl.s > 0.3 && hueGap(hsl.h, other) < 0.09) look.accent = new THREE.Color().setHSL(th, 0.75, Math.min(0.78, Math.max(0.55, hsl.l + 0.1))).getHex();
+  // a colour in the other team's family turned to a shade of this team's (its lightness kept)
+  const toOwn = (c: number): number => {
+    new THREE.Color(c).getHSL(hsl);
+    if (!loud() || !inFamily(hsl.h, foe, true)) return c;
+    return new THREE.Color().setHSL(th, Math.max(0.65, hsl.s), Math.min(0.75, Math.max(0.35, hsl.l))).getHex();
+  };
+  look.accent = toOwn(look.accent);
+  // (rims in the other team's colour follow the accent instead, which is the team's by now)
+  const rc = RIMS[pt.rim]?.c;
+  if (typeof rc === 'number' && toOwn(rc) !== rc) pt.rim = RIMS.findIndex((r) => r.c === 'accent');
   const g = GLOWS[pt.glow]?.c;
   const gc = g === 'accent' ? look.accent : typeof g === 'number' ? g : null;
   if (gc !== null) {
     new THREE.Color(gc).getHSL(hsl);
-    if (hsl.s > 0.3 && hueGap(hsl.h, other) < 0.12) pt.glow = 1;
+    if (loud() && inFamily(hsl.h, foe, true)) pt.glow = GLOWS.findIndex((x) => x.c === 'team');
   }
 }
 
