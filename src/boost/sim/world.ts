@@ -575,18 +575,20 @@ export class World {
         st[K.vel + 2] += 650 * 0.35 * dt;
         // the boost pushes harder in the air (a fifth more than the ground's 991.7 uu/s²... and more)
         if (inp.boost && st[K.boost] > 0) for (let k = 0; k < 3; k++) st[K.vel + k] += st[K.fwd + k] * 991.67 * 0.6 * dt;
-        // the aimbot's pull: heading for the ball, the flight bends onto it (8% a tick)
+        // the aimbot's pull: heading for the ball, the flight bends gently onto it (harder for a save)
         const bx = this.ball.pos.x;
         const dx = -bx - st[K.pos];
         const dy = this.ball.pos.y - st[K.pos + 1];
         const dz = this.ball.pos.z - st[K.pos + 2];
         const dl = Math.hypot(dx, dy, dz);
         const sp = Math.hypot(st[K.vel], st[K.vel + 1], st[K.vel + 2]);
-        if (dl < 2200 && dl > 1 && sp > 300 && (dx * st[K.vel] + dy * st[K.vel + 1] + dz * st[K.vel + 2]) > 0.3 * dl * sp) {
+        const save = this.devThreat(i);
+        const pull = save ? 0.05 : 0.025;
+        if (dl < (save ? 2000 : 1500) && dl > 1 && sp > 300 && (dx * st[K.vel] + dy * st[K.vel + 1] + dz * st[K.vel + 2]) > 0.5 * dl * sp) {
           const s2 = Math.max(sp, 1400) / dl;
-          st[K.vel] += (dx * s2 - st[K.vel]) * 0.08;
-          st[K.vel + 1] += (dy * s2 - st[K.vel + 1]) * 0.08;
-          st[K.vel + 2] += (dz * s2 - st[K.vel + 2]) * 0.08;
+          st[K.vel] += (dx * s2 - st[K.vel]) * pull;
+          st[K.vel + 1] += (dy * s2 - st[K.vel + 1]) * pull;
+          st[K.vel + 2] += (dz * s2 - st[K.vel + 2]) * pull;
         }
         // the stick: RocketSim's own change in spin this tick, half as much again
         if (inp.pitch || inp.yaw || inp.roll || inp.handbrake) {
@@ -612,29 +614,38 @@ export class World {
 
   /** a dev car within reach of the ball counts as touching it (a little over a car's length from its
    * middle), so the shot doesn't need the contact to be made */
+  /** a dev car a hair short of the ball, coming at it nose first, counts as touching it (the hit
+   * a fraction early: too little to see) */
   private devReach(touched: [number, number][]): void {
     for (const i of this.devCars) {
       const c = this.cars[i];
       if (!c?.alive || touched.some((t) => t[0] === i)) continue;
       const d = tC.subVectors(this.ball.pos, c.pos);
       const dl = d.len();
-      // the auto save: the ball on its way into our goal, the car back near it and facing the ball
-      // (ground or air): it reaches four times as far
+      // (a save, the ball on its way in and the car back by its goal facing it: a little more)
       const team = this.players[i]?.team ?? 0;
       const fromOwn = (c.pos.y + (team === 0 ? 1 : -1) * ARENA.Y) * (team === 0 ? 1 : -1);
-      const save = fromOwn < 2600 && dl < 1300 && d.dot(c.rot.f) > dl * 0.35 && this.predictGoal() === team;
-      if (dl > (save ? 1300 : 360)) continue;
-      // (already on its way in, from this car: let it go)
-      if (this.aim && this.touches[0]?.[0] === i && this.tick - this.touches[0][1] < 60) continue;
+      const save = fromOwn < 2600 && dl < 380 && this.devThreat(i);
+      if (dl > (save ? 380 : 250) || d.dot(c.rot.f) < dl * (save ? 0.15 : 0.4)) continue;
+      if (this.aim && this.aim.car === i && this.aim.t < 0.5) continue;
       const closing = tD.subVectors(c.vel, this.ball.vel).dot(d) / Math.max(1, dl);
-      if (dl > 240 && closing < 150 && !save) continue;
-      touched.push([i, Math.max(closing, 500)]);
+      if (closing < 400 && !save) continue;
+      touched.push([i, closing]);
     }
   }
 
-  /** Aimbot: a dev car's touch sends the ball at the other goal, into the corner the nearest defender
-   * isn't covering, and it's steered there through the air until a goal or another car's touch. The
-   * path is the ball's own arc (gravity solved for), corrected a little every tick. */
+  /** the ball's on its way into car i's own goal */
+  private devThreat(i: number): boolean {
+    return this.phase === 'play' && this.predictGoal() === (this.players[i]?.team ?? 0);
+  }
+
+  /**
+   * Aimbot, kept believable: a dev car's touch is turned toward the other goal (the corner the
+   * nearest defender isn't covering, a little different each time) but never more than 70° off
+   * where the hit really sent it, at a pace the hit could have had; a touch at a bad angle becomes a
+   * good clear rather than a goal. The ball then flies its own arc (gravity solved for), with only a
+   * quiet correction for drag, and any other car's touch ends it.
+   */
   private devBall(touched: [number, number][]): void {
     let shooter = -1;
     let other = false;
@@ -642,65 +653,106 @@ export class World {
       if (this.devCars.has(i)) shooter = i;
       else other = true;
     }
-    if (shooter < 0 && other) this.aim = null;
-    if (this.phase !== 'play') this.aim = null;
+    if ((shooter < 0 && other) || this.phase !== 'play') this.aim = null;
+    const st = this.st;
     if (shooter >= 0 && this.phase === 'play') {
-      const sp = Math.max(this.ball.vel.len(), this.cars[shooter].vel.len() * 1.5, 4800);
-      // every shot a perfect hit (not again for the same car's follow-through)
-      const again = this.aim && this.aim.car === shooter && this.aim.t < 0.4;
-      if (!again && !this.events.some((e) => e.t === 'perfect' && e.car === shooter)) {
-        this.events.push({ t: 'perfect', car: shooter, speed: sp });
+      this.rs.getBall(st);
+      const c = this.cars[shooter];
+      const team = this.players[shooter]?.team ?? 0;
+      const p = vecIn(st, 0, tC);
+      const nat = vecIn(st, 3, tD);
+      const natSp = nat.len();
+      const carSp = c.vel.len();
+      // the pace: what the hit gave it, or what a hit at this speed could (a flip hit's punch included)
+      let sp = Math.max(natSp, Math.min(4300, carSp * 1.15 + 1200));
+      const T = this.devTarget(team, p, shooter);
+      const dist = Math.hypot(T.x - p.x, T.y - p.y, T.z - p.z);
+      // (no more than 2.4 s in the air: a long way out it's struck harder rather than lobbed sky high)
+      sp = Math.max(sp, Math.min(4600, dist / 2.4));
+      const tt = Math.max(0.1, dist / sp);
+      const want = new V3((T.x - p.x) / tt, (T.y - p.y) / tt, (T.z - p.z) / tt + 0.5 * 650 * tt);
+      const ws = want.len();
+      // how far it may be turned from where the touch really sent it
+      const natDir = natSp > 50 ? nat.clone().scale(1 / natSp) : c.rot.f.clone();
+      const wDir = want.clone().scale(1 / ws);
+      const ang = Math.acos(Math.max(-1, Math.min(1, natDir.dot(wDir))));
+      const MAX = 1.22;
+      let v: V3;
+      if (ang <= MAX) {
+        v = want;
+        this.aim = { team, speed: ws, t: 0, car: shooter };
+      } else {
+        // a bad angle: turned 70° toward the goal and no further (a clear, not a goal)
+        const perp = wDir.clone().addScaled(natDir, -natDir.dot(wDir)).norm();
+        v = natDir.clone().scale(Math.cos(MAX)).addScaled(perp, Math.sin(MAX)).scale(Math.max(natSp, sp * 0.8));
+        this.aim = null;
+      }
+      // a perfect hit when it was struck like one: hard, nose first
+      const rel = tC.subVectors(this.ball.pos, c.pos);
+      const closing = tA.subVectors(c.vel, this.ball.vel).dot(rel) / Math.max(1, rel.len());
+      const again = this.lastDevShot[shooter] !== undefined && this.tick - this.lastDevShot[shooter] < 48;
+      if (!again && carSp > 1300 && closing > 900 && rel.dot(c.rot.f) > rel.len() * 0.6 && !this.events.some((e) => e.t === 'perfect' && e.car === shooter)) {
+        this.events.push({ t: 'perfect', car: shooter, speed: v.len() });
         this.award(shooter, 'Perfect hit', 15);
       }
-      this.aim = { team: this.players[shooter]?.team ?? 0, speed: Math.min(sp, 5800), t: 0, car: shooter };
+      this.lastDevShot[shooter] = this.tick;
+      vecOut(v, st, 3);
+      this.rs.setBall(st);
+      return;
     }
     const a = this.aim;
     if (!a) return;
     a.t += TICK;
-    if (a.t > 5) {
+    if (a.t > 3) {
       this.aim = null;
       return;
     }
-    const st = this.st;
+    // in flight: back onto the arc for the spot it was sent to, gently (drag and spin only)
     this.rs.getBall(st);
     const p = vecIn(st, 0, tC);
-    const sgn = a.team === 0 ? 1 : -1;
-    // the defender nearest their goal line: aim for the other post, high when they're close
-    let kx = 0;
-    let kd = Infinity;
-    this.cars.forEach((c, j) => {
-      if (!c.alive || this.players[j]?.team === a.team) return;
-      const d = Math.abs(sgn * ARENA.Y - c.pos.y);
-      if (d < kd) {
-        kd = d;
-        kx = c.pos.x;
-      }
-    });
-    const edge = ARENA.GOAL_W - 250;
-    const tx = kd < 2200 ? (kx > 0 ? -edge : edge) : Math.max(-edge, Math.min(edge, p.x * 0.5));
-    const tz = kd < 2200 ? 470 : 220;
-    let T = tD.set(tx, sgn * (ARENA.Y + 350), tz);
-    // too wide of the posts for a straight line in: round a point out in front of the goal first
-    const ahead = sgn * p.y;
-    if (ahead < ARENA.Y) {
-      const f = (ARENA.Y - ahead) / (sgn * T.y - ahead);
-      const xg = p.x + (T.x - p.x) * f;
-      if (Math.abs(xg) > ARENA.GOAL_W - 140) T = tD.set(tx * 0.4, sgn * (ARENA.Y - 1300), Math.max(tz, 300));
-    }
+    const T = this.devTarget(a.team, p, a.car, true);
     const dx = T.x - p.x;
     const dy = T.y - p.y;
     const dz = T.z - p.z;
     const tt = Math.max(0.1, Math.hypot(dx, dy, dz) / a.speed);
-    const wx = dx / tt;
-    const wy = dy / tt;
-    const wz = dz / tt + 0.5 * 650 * tt;
-    // the shot itself goes straight onto the arc; in flight it's eased back onto it
-    const k = shooter >= 0 ? 1 : 0.14;
+    const k = 0.03;
     // (RocketSim's frame is ours mirrored: x the other way)
-    st[3] += (-wx - st[3]) * k;
-    st[4] += (wy - st[4]) * k;
-    st[5] += (wz - st[5]) * k;
+    st[3] += (-dx / tt - st[3]) * k;
+    st[4] += (dy / tt - st[4]) * k;
+    st[5] += (dz / tt + 325 * tt - st[5]) * k;
     this.rs.setBall(st);
+  }
+
+  private lastDevShot: number[] = [];
+  private devSpot = { x: 0, z: 0 };
+  /** where a dev shot goes: the far side from the defender nearest their line (a spot picked at the
+   * shot and kept through the flight), or a point out in front when the posts are in the way */
+  private devTarget(team: Team, p: V3, car: number, keep = false): V3 {
+    const sgn = team === 0 ? 1 : -1;
+    if (!keep) {
+      let kx = 0;
+      let kd = Infinity;
+      this.cars.forEach((c, j) => {
+        if (!c.alive || this.players[j]?.team === team) return;
+        const d = Math.abs(sgn * ARENA.Y - c.pos.y);
+        if (d < kd) {
+          kd = d;
+          kx = c.pos.x;
+        }
+      });
+      const r = rng((this.tick * 2654435761 + car) >>> 0);
+      const edge = ARENA.GOAL_W - 230;
+      const tx = kd < 2200 ? (kx > 0 ? -1 : 1) * edge * (0.55 + 0.45 * r()) : Math.max(-edge, Math.min(edge, p.x * 0.5 + (r() - 0.5) * 900));
+      this.devSpot = { x: tx, z: kd < 2200 ? 180 + r() * 330 : 140 + r() * 300 };
+    }
+    const T = new V3(this.devSpot.x, sgn * (ARENA.Y + 350), this.devSpot.z);
+    const ahead = sgn * p.y;
+    if (ahead < ARENA.Y) {
+      const f = (ARENA.Y - ahead) / (sgn * T.y - ahead);
+      const xg = p.x + (T.x - p.x) * f;
+      if (Math.abs(xg) > ARENA.GOAL_W - 140) T.set(T.x * 0.4, sgn * (ARENA.Y - 1300), Math.max(T.z, 300));
+    }
+    return T;
   }
 
   /** a dev car's boost as the gauge shows it (0…200) */

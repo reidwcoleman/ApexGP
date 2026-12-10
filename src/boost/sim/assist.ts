@@ -1,4 +1,4 @@
-import { ballPath } from './bot.ts';
+import { ballPath, type BallPt } from './bot.ts';
 import { CAR, type Input } from './car.ts';
 import { clamp, V3 } from './math.ts';
 import { ARENA } from './arena.ts';
@@ -65,6 +65,22 @@ export function devAim(w: World, i: number, inp: Input): Input {
   const b = w.ball;
   if (c.onGround) {
     if (Math.abs(inp.steer) > 0.1) return inp;
+    // a shot coming at our goal: drive for the first point of its path the car can get to first
+    if (w.predictGoal() === team) {
+      const sp = Math.max(1200, c.vel.len());
+      let q0: BallPt | null = null;
+      for (const q of ballPath(w)) {
+        if (q.t < 0.05) continue;
+        if (q.t > 2.5) break;
+        q0 = q;
+        if (Math.hypot(q.x - c.pos.x, q.y - c.pos.y) - 150 < sp * q.t) break;
+      }
+      if (q0) {
+        const D = tD.set(q0.x - c.pos.x, q0.y - c.pos.y, 0);
+        const ang = Math.atan2(D.dot(c.rot.l), D.dot(c.rot.f));
+        if (Math.abs(ang) < 2.2) return { ...inp, steer: clamp(-ang * 3, -1, 1) };
+      }
+    }
     const d = Math.hypot(b.pos.x - c.pos.x, b.pos.y - c.pos.y);
     const lead = Math.min(1.2, d / Math.max(900, c.vel.len()));
     const tx = b.pos.x + b.vel.x * lead;
