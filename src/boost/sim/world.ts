@@ -56,6 +56,8 @@ export const PERFECT = { SIDE: 24, LOW: -10, HIGH: 95, CLOSING: 1500 };
 const tA = new V3();
 const tB = new V3();
 const tV = new V3();
+const tC = new V3();
+const tD = new V3();
 
 const newStats = (): Stats => ({ goals: 0, assists: 0, saves: 0, shots: 0, demos: 0, touches: 0, score: 0 });
 
@@ -104,6 +106,8 @@ export class World {
   /** each dev car's second tank (0…101): the boost over what RocketSim's own tank holds */
   devTank: number[] = [];
   private devPre: { boost: number; ang: [number, number, number]; jumped: boolean }[] = [];
+  /** a dev car's shot in flight: the ball is steered into the other goal until someone else touches it */
+  private aim: { team: Team; speed: number; t: number } | null = null;
   phase: Phase = 'countdown';
   phaseT = 3;
   tick = 0;
@@ -332,6 +336,7 @@ export class World {
     this.touches = [];
     this.shotOn = -1;
     this.shooter = -1;
+    this.aim = null;
     this.seed = (this.seed * 1103515245 + 12345) >>> 0;
     const r = rng(this.seed);
     // the same random set of spots for both teams, orange mirrored
@@ -464,8 +469,11 @@ export class World {
     }
     // where the ball was headed just before this tick's touches (so a save or a shot is judged on
     // the ball as it came to the car, not on a guess made at some earlier touch)
+    // dev mode's reach: a dev car close to the ball takes it, contact or not
+    if (this.devCars.size && this.phase === 'play' && this.authority) this.devReach(touched);
     const before = touched.length && this.authority && this.phase === 'play' ? this.predictGoal() : this.shotOn;
     if (ballLive) {
+      if (this.authority && (this.aim || this.devCars.size)) this.devBall(touched);
       this.pullBall();
       const vz = this.ball.vel.z;
       if (this.prevBallVz < -150 && vz > 0 && this.ball.pos.z < 200) this.events.push({ t: 'bounce', speed: -this.prevBallVz });
@@ -586,6 +594,88 @@ export class World {
       this.devTank[i] = total - first;
       this.rs.setCar(this.rsId[i], st);
     }
+  }
+
+  /** a dev car within reach of the ball counts as touching it (a little over a car's length from its
+   * middle), so the shot doesn't need the contact to be made */
+  private devReach(touched: [number, number][]): void {
+    for (const i of this.devCars) {
+      const c = this.cars[i];
+      if (!c?.alive || touched.some((t) => t[0] === i)) continue;
+      const d = tC.subVectors(this.ball.pos, c.pos);
+      const dl = d.len();
+      if (dl > 360) continue;
+      // (already on its way in, from this car: let it go)
+      if (this.aim && this.touches[0]?.[0] === i && this.tick - this.touches[0][1] < 60) continue;
+      const closing = tD.subVectors(c.vel, this.ball.vel).dot(d) / Math.max(1, dl);
+      if (dl > 240 && closing < 150) continue;
+      touched.push([i, Math.max(closing, 500)]);
+    }
+  }
+
+  /** Aimbot: a dev car's touch sends the ball at the other goal, into the corner the nearest defender
+   * isn't covering, and it's steered there through the air until a goal or another car's touch. The
+   * path is the ball's own arc (gravity solved for), corrected a little every tick. */
+  private devBall(touched: [number, number][]): void {
+    let shooter = -1;
+    let other = false;
+    for (const [i] of touched) {
+      if (this.devCars.has(i)) shooter = i;
+      else other = true;
+    }
+    if (shooter < 0 && other) this.aim = null;
+    if (this.phase !== 'play') this.aim = null;
+    if (shooter >= 0 && this.phase === 'play') {
+      const sp = Math.max(this.ball.vel.len(), this.cars[shooter].vel.len() * 1.5, 3800);
+      this.aim = { team: this.players[shooter]?.team ?? 0, speed: Math.min(sp, 5600), t: 0 };
+    }
+    const a = this.aim;
+    if (!a) return;
+    a.t += TICK;
+    if (a.t > 5) {
+      this.aim = null;
+      return;
+    }
+    const st = this.st;
+    this.rs.getBall(st);
+    const p = vecIn(st, 0, tC);
+    const sgn = a.team === 0 ? 1 : -1;
+    // the defender nearest their goal line: aim for the other post, high when they're close
+    let kx = 0;
+    let kd = Infinity;
+    this.cars.forEach((c, j) => {
+      if (!c.alive || this.players[j]?.team === a.team) return;
+      const d = Math.abs(sgn * ARENA.Y - c.pos.y);
+      if (d < kd) {
+        kd = d;
+        kx = c.pos.x;
+      }
+    });
+    const edge = ARENA.GOAL_W - 250;
+    const tx = kd < 2200 ? (kx > 0 ? -edge : edge) : Math.max(-edge, Math.min(edge, p.x * 0.5));
+    const tz = kd < 2200 ? 470 : 220;
+    let T = tD.set(tx, sgn * (ARENA.Y + 350), tz);
+    // too wide of the posts for a straight line in: round a point out in front of the goal first
+    const ahead = sgn * p.y;
+    if (ahead < ARENA.Y) {
+      const f = (ARENA.Y - ahead) / (sgn * T.y - ahead);
+      const xg = p.x + (T.x - p.x) * f;
+      if (Math.abs(xg) > ARENA.GOAL_W - 140) T = tD.set(tx * 0.4, sgn * (ARENA.Y - 1300), Math.max(tz, 300));
+    }
+    const dx = T.x - p.x;
+    const dy = T.y - p.y;
+    const dz = T.z - p.z;
+    const tt = Math.max(0.1, Math.hypot(dx, dy, dz) / a.speed);
+    const wx = dx / tt;
+    const wy = dy / tt;
+    const wz = dz / tt + 0.5 * 650 * tt;
+    // the shot itself goes straight onto the arc; in flight it's eased back onto it
+    const k = shooter >= 0 ? 1 : 0.14;
+    // (RocketSim's frame is ours mirrored: x the other way)
+    st[3] += (-wx - st[3]) * k;
+    st[4] += (wy - st[4]) * k;
+    st[5] += (wz - st[5]) * k;
+    this.rs.setBall(st);
   }
 
   /** a dev car's boost as the gauge shows it (0…200) */

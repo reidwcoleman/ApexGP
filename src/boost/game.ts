@@ -1178,7 +1178,9 @@ export class Game {
 
   /** the stick, with the aerial assist (the player's setting) blended in */
   private myInput(): Input {
-    return aerialAssist(this.world, this.me, this.controls.read(), this.ui.profile.assist ?? 0.6);
+    // (a dev car gets the assist at full strength)
+    const k = this.world.devCars.has(this.me) ? 1 : (this.ui.profile.assist ?? 0.6);
+    return aerialAssist(this.world, this.me, this.controls.read(), k);
   }
 
   private guestTick(): void {
