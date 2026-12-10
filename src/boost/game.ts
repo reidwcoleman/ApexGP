@@ -10,7 +10,10 @@ import { asMap, asTime, lookFor, MAPS, TIMES, type MapId, type TimeId } from './
 import { BallView } from './render/ball.ts';
 import { CAM, ChaseCam, placeCam } from './render/camera.ts';
 import { CarView, carNight, carShadows, shadowsBegin, shadowsEnd, TEAM_COLORS } from './render/car.ts';
-import { analyse, record, setPadKind, Tracker, type MatchReport } from './career.ts';
+import { analyse, myRatings, record, setPadKind, Tracker, type MatchReport } from './career.ts';
+
+/** a player's ratings as sent over the wire: four sane numbers, or nothing */
+const okRt = (v: unknown): number[] | undefined => (Array.isArray(v) && v.length === 4 && v.every((x) => Number.isFinite(x) && x > 0 && x < 5000) ? (v as number[]) : undefined);
 import { packLoadout, unpackLoadout } from './loadout.ts';
 import { FX, SH } from './render/fx.ts';
 import { Ribbon, RibbonBatch, RK, type RibbonStyle } from './render/trail.ts';
@@ -337,7 +340,7 @@ export class Game {
     const names = ['Blaze', 'Nova', 'Vortex', 'Comet', 'Torque', 'Rook', 'Jinx', 'Sundown', 'Echo', 'Maverick', 'Pulse', 'Sizzle', 'Turbo', 'Halo'];
     const r: Player[] = [];
     let n = Math.floor(Math.random() * names.length);
-    if (withMe) r.push({ name: this.ui.profile.name, team: 0, bot: false, skill: 1, color: this.ui.carColor(), paint: this.ui.carPaint(), owner: 'local' });
+    if (withMe) r.push({ name: this.ui.profile.name, team: 0, bot: false, skill: 1, color: this.ui.carColor(), paint: this.ui.carPaint(), rt: myRatings(), owner: 'local' });
     for (const team of [0, 1] as Team[]) {
       const have = r.filter((p) => p.team === team).length;
       for (let k = have; k < size; k++) r.push({ name: names[n++ % names.length], team, bot: true, skill, color: botLoadout(n, k), owner: 'bot' });
@@ -387,7 +390,7 @@ export class Game {
 
   freeplay(): void {
     this.mode = 'freeplay';
-    this.setup([{ name: this.ui.profile.name, team: 0, bot: false, skill: 1, color: this.ui.carColor(), paint: this.ui.carPaint(), owner: 'local' }], true);
+    this.setup([{ name: this.ui.profile.name, team: 0, bot: false, skill: 1, color: this.ui.carColor(), paint: this.ui.carPaint(), rt: myRatings(), owner: 'local' }], true);
     this.me = 0;
     this.world.start({ freeplay: true, unlimitedBoost: true });
     this.world.placeBall(0, 600, BALL.REST_Z);
@@ -593,6 +596,8 @@ export class Game {
     };
     ui.onResume = () => this.setPause(false);
     ui.onLeave = () => this.leaveMatch();
+    // (closing the tab in the middle of a rated match counts the same as leaving it)
+    window.addEventListener('pagehide', () => this.abandon());
     ui.onAgain = () => {
       if (this.mode === 'offline') this.playOffline(this.offlineOpts.size, this.offlineOpts.skill, this.offlineOpts.minutes);
       else if (this.mode === 'host') this.backToLobby();
@@ -717,7 +722,19 @@ export class Game {
     else this.lockPointer();
   }
 
+  /** leaving a rated match still on (a minute or more in): it counts, as a loss */
+  private abandon(): void {
+    const w = this.world;
+    const tr = this.track;
+    this.track = null;
+    if (!tr || tr.t < 60 || this.me < 0 || !w.players[this.me] || w.phase === 'end') return;
+    if (this.mode !== 'offline' && this.mode !== 'host' && this.mode !== 'guest') return;
+    record(analyse(w, this.me, tr, this.mode !== 'offline', false, true), tr);
+    this.ui.career();
+  }
+
   private leaveMatch(): void {
+    this.abandon();
     this.ui.pause(false);
     this.ui.hideEnd();
     this.attract();
@@ -740,7 +757,7 @@ export class Game {
     h.onOpen = () => {
       this.lobby = {
         code: h.code,
-        players: [{ id: 'host', name: this.ui.profile.name, team: 0, color: this.ui.carColor(), paint: this.ui.carPaint(), bot: false, skill: 1, ping: 0 }],
+        players: [{ id: 'host', name: this.ui.profile.name, team: 0, color: this.ui.carColor(), paint: this.ui.carPaint(), rt: myRatings(), bot: false, skill: 1, ping: 0 }],
         size: 2,
         minutes: 5,
         bots: 'none',
@@ -789,7 +806,7 @@ export class Game {
       const blue = L.players.filter((p) => p.team === 0).length;
       const orange = L.players.filter((p) => p.team === 1).length;
       const name = (m.name || 'Player').slice(0, 16);
-      L.players.push({ id: from, name, team: blue <= orange ? 0 : 1, color: m.color, paint: Number.isFinite(m.paint) ? m.paint : undefined, bot: false, skill: 1, ping: 0 });
+      L.players.push({ id: from, name, team: blue <= orange ? 0 : 1, color: m.color, paint: Number.isFinite(m.paint) ? m.paint : undefined, rt: okRt(m.rt), bot: false, skill: 1, ping: 0 });
       this.host.send(from, { t: 'welcome', id: from, lobby: L });
       this.ui.chat('Lobby', `${name} joined.`);
       this.host.broadcast({ t: 'chat', from: 'Lobby', text: `${name} joined.` });
@@ -810,6 +827,7 @@ export class Game {
       p.name = name;
       if (Number.isFinite(m.color)) p.color = m.color;
       if (Number.isFinite(m.paint)) p.paint = m.paint;
+      if (okRt(m.rt)) p.rt = okRt(m.rt);
       this.pushLobby();
     } else if (m.t === 'skip') {
       this.hostSkip(from);
@@ -853,8 +871,9 @@ export class Game {
       me.name = name;
       me.color = color;
       me.paint = paint;
+      me.rt = myRatings();
       this.pushLobby();
-    } else this.guest?.send({ t: 'me', name, color, paint });
+    } else this.guest?.send({ t: 'me', name, color, paint, rt: myRatings() });
   }
 
   private pushLobby(): void {
@@ -867,7 +886,7 @@ export class Game {
   private startOnline(): void {
     const L = this.lobby;
     if (!L || !this.host) return;
-    const roster: Player[] = L.players.map((p) => ({ name: p.name, team: p.team, bot: false, skill: 1, color: p.color, paint: p.paint, owner: p.id }));
+    const roster: Player[] = L.players.map((p) => ({ name: p.name, team: p.team, bot: false, skill: 1, color: p.color, paint: p.paint, rt: p.rt, owner: p.id }));
     const plan = botPlan(L);
     const names = ['Blaze', 'Nova', 'Vortex', 'Comet', 'Torque', 'Rook', 'Jinx', 'Echo'];
     let n = 0;
@@ -918,7 +937,7 @@ export class Game {
     }
     this.leaveNet();
     this.ui.onlineMsg(`Connecting to ${code}…`);
-    const g = (this.guest = new Guest2(code, { name: this.ui.profile.name, color: this.ui.carColor(), paint: this.ui.carPaint() }));
+    const g = (this.guest = new Guest2(code, { name: this.ui.profile.name, color: this.ui.carColor(), paint: this.ui.carPaint(), rt: myRatings() }));
     g.onClose = (why) => {
       if (this.guest !== g) return;
       this.guest = null;

@@ -34,6 +34,8 @@ export interface Player {
   color: number;
   /** the rest of the car's look (loadout.ts packPaint): only drawn, never simulated */
   paint?: number;
+  /** the player's ratings [1v1, 2v2, 3v3, 4v4] (career.ts), for rating the match */
+  rt?: number[];
   /** who drives it: 'local', a peer id, or 'bot' */
   owner: string;
 }

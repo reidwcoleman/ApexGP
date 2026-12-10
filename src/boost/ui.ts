@@ -16,7 +16,8 @@ function setupCard(id: string, name: string, k: KeyBinds): string {
 }
 import { botPlan, type BotMode, type LobbyState } from './net.ts';
 import { asMap, asTime, MAP_IDS, MAPS, TIME_IDS, TIMES, type MapId, type MapLook, type TimeId } from './render/looks.ts';
-import { AREAS, loadCareer, rank, type Career, type MatchReport } from './career.ts';
+import { AREAS, headline, LISTS, loadCareer, PLACEMENTS, rank, type Career, type ListId, type MatchReport } from './career.ts';
+import { loadCode, mirror, saveCode } from './save.ts';
 import { BODIES, BOOM_DEFS, BOOMS, DECALS, FINISHES, GLOWS, packLoadout, packPaint, RIMS, TINTS, TOPPERS, TRAIL_DEFS, TRAILS } from './loadout.ts';
 import type { Stats } from './sim/world.ts';
 import { inviteLink } from '../core/invite';
@@ -178,7 +179,9 @@ export function loadProfile(): Profile {
 }
 export function saveProfile(p: Profile): void {
   try {
-    localStorage.setItem('boostball.profile', JSON.stringify(p));
+    const v = JSON.stringify(p);
+    localStorage.setItem('boostball.profile', v);
+    mirror('boostball.profile', v);
   } catch {
     /* private mode */
   }
@@ -257,7 +260,7 @@ export class UI {
       <button class="mbtn" id="b-free"><i class="ic">${ICON.free}</i><span>Free play<em>Just you and the ball</em></span><b class="n">03</b></button>
       <button class="mbtn" data-go="s-garage"><i class="ic">${ICON.garage}</i><span>Garage<em>Car · paint · boost · goal explosion</em></span><b class="n">04</b></button>
       <button class="mbtn" id="b-binds"><i class="ic">${ICON.controls}</i><span>Controls<em id="pad-status">${KB_LABEL}</em></span><b class="n">05</b></button>
-      <button class="career" id="b-career" data-go="s-stats"><i class="rk" id="cr-badge"></i><span class="cr-txt"><small>Your skill</small><b id="cr-rank">Unranked</b><em id="cr-line">Finish a match to get rated</em></span><span class="cr-num"><b id="cr-num">700</b><small>Stats</small></span></button>
+      <button class="career" id="b-career" data-go="s-stats"><span id="cr-badge"></span><span class="cr-txt"><small>Your skill</small><b id="cr-rank">Unranked</b><em id="cr-line">Finish a match to get rated</em></span><span class="cr-num"><b id="cr-num">700</b><small>Stats</small></span></button>
       <button class="mbtn back" id="b-games"><i class="ic">${ICON.back}</i><span>All games</span></button>
     </div>
     <div class="screen" id="s-stats" hidden>
@@ -728,6 +731,7 @@ export class UI {
       this.save();
       try {
         localStorage.setItem('boostball.cbSetup', '1');
+        mirror('boostball.cbSetup', '1');
       } catch {
         /* asked again next time */
       }
@@ -1265,14 +1269,35 @@ export class UI {
   /** the main screen's skill card, and the stats screen behind it */
   career(): void {
     const c = loadCareer();
-    const rk = rank(c.rating);
-    const badge = this.$('#cr-badge');
-    badge.style.setProperty('--c', rk.color);
-    badge.textContent = c.games ? (rk.div >= 0 && rk.name !== 'Legend' ? ['I', 'II', 'III'][rk.div] : '★') : '?';
-    this.$('#cr-rank').textContent = c.games ? rk.name : 'Unranked';
-    this.$('#cr-num').textContent = c.games ? String(c.rating) : '–';
-    this.$('#cr-line').textContent = c.games ? `${c.wins}W ${c.losses}L · ${c.goals} goals · ${c.saves} saves` : 'Finish a match to get rated';
+    const h = headline(c);
+    const card = this.$('#b-career');
+    const placed = h && h.rate.games >= PLACEMENTS;
+    this.$('#cr-badge').outerHTML = `<span id="cr-badge">${h ? emblem(h.rate.r, placed ? 'md' : 'md', !placed) : emblem(0, 'md', true)}</span>`;
+    this.$('#cr-rank').textContent = !h ? 'Unranked' : placed ? rank(h.rate.r).name : `Placement ${h.rate.games}/${PLACEMENTS}`;
+    this.$('#cr-num').textContent = h && placed ? String(Math.round(h.rate.r)) : '–';
+    const list = h ? LISTS.find((l) => l.id === h.list)?.name ?? '' : '';
+    this.$('#cr-line').textContent = h ? `${list} · ${c.wins}W ${c.losses}L · ${c.goals} goals` : 'Finish a match to get rated';
+    card.style.setProperty('--c', h && placed ? rank(h.rate.r).color : '#8a93a8');
     this.$('#stats-body').innerHTML = statsHTML(c);
+    this.$('#stats-body')
+      .querySelector('#sv-copy')
+      ?.addEventListener('click', async () => {
+        const code = saveCode();
+        try {
+          await navigator.clipboard.writeText(code);
+          this.toast('Save code copied: paste it somewhere safe', 2600);
+        } catch {
+          window.prompt('Your save code (copy it):', code);
+        }
+      });
+    this.$('#stats-body')
+      .querySelector('#sv-load')
+      ?.addEventListener('click', () => {
+        const code = window.prompt('Paste a save code:');
+        if (!code) return;
+        if (loadCode(code)) location.reload();
+        else this.toast("That isn't a save code", 2200);
+      });
   }
 
   hideEnd(): void {
@@ -1293,58 +1318,137 @@ const gaugeSeg = (r0: number, r1: number, a0: number, a1: number) => `M${gaugePt
 
 const kmh = (uu: number) => Math.round(uu * 0.036);
 const pct = (v: number) => `${Math.round(v)}%`;
-const badge = (r: number, big = false) => {
+const DIVS = ['I', 'II', 'III'];
+
+/**
+ * A rank emblem: a faceted shield in the tier's colour, chevrons for the division (one to three),
+ * a star for Legend; grey with a question mark while placing.
+ */
+function emblem(r: number, size: 'sm' | 'md' | 'lg' = 'md', placing = false): string {
   const rk = rank(r);
-  return `<i class="rk ${big ? 'big' : ''}" style="--c:${rk.color}">${rk.name === 'Legend' ? '★' : ['I', 'II', 'III'][rk.div]}</i>`;
-};
+  const c = placing ? '#8a93a8' : rk.color;
+  const id = 'e' + Math.random().toString(36).slice(2, 8);
+  const chev = (k: number) => `<path d="M30 ${50 - k * 9} l20 -11 l20 11" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity="0.95"/>`;
+  const inner = placing
+    ? '<text x="50" y="62" text-anchor="middle" font-family="Unbounded, sans-serif" font-weight="800" font-size="30" fill="#fff">?</text>'
+    : rk.div < 0
+      ? '<path d="M50 28 l6 13 14 2 -10 10 3 14 -13 -7 -13 7 3 -14 -10 -10 14 -2z" fill="#fff"/>'
+      : [0, 1, 2].slice(0, rk.div + 1).map((k) => chev(k - 1)).join('');
+  return `<svg class="emb ${size}" viewBox="0 0 100 112" aria-label="${placing ? 'Placement' : rk.name}">
+    <defs><linearGradient id="${id}" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="${c}" stop-opacity="1"/><stop offset="0.55" stop-color="${c}"/><stop offset="1" stop-color="#0b0e16"/></linearGradient></defs>
+    <path d="M50 3 L93 26 L93 74 Q93 86 50 109 Q7 86 7 74 L7 26 Z" fill="url(#${id})" stroke="rgba(255,255,255,0.55)" stroke-width="2.5"/>
+    <path d="M50 14 L83 32 L83 71 Q83 80 50 98 Q17 80 17 71 L17 32 Z" fill="rgba(5,8,16,0.35)" stroke="rgba(255,255,255,0.18)" stroke-width="1.5"/>
+    <path d="M50 3 L93 26 L50 48 Z" fill="rgba(255,255,255,0.16)"/>
+    ${inner}
+  </svg>`;
+}
+
 const areaBars = (a: Record<string, number>) =>
   AREAS.map((x) => `<div class="ab"><span>${x.name}</span><i><b style="width:${Math.round(a[x.id] ?? 0)}%"></b></i><em>${Math.round(a[x.id] ?? 0)}</em></div>`).join('');
 const tile = (v: string | number, l: string) => `<div class="tl"><b>${v}</b><small>${l}</small></div>`;
 
+/** the skill areas as a radar: a polygon over seven spokes */
+function radar(a: Record<string, number>): string {
+  const N = AREAS.length;
+  const pt = (k: number, v: number) => {
+    const ang = -Math.PI / 2 + (k / N) * Math.PI * 2;
+    return [50 + Math.cos(ang) * 38 * v, 50 + Math.sin(ang) * 38 * v];
+  };
+  const ring = (v: number) => AREAS.map((_, k) => pt(k, v).map((x) => x.toFixed(1)).join(',')).join(' ');
+  const poly = AREAS.map((x, k) => pt(k, Math.max(0.04, (a[x.id] ?? 0) / 100)).map((v) => v.toFixed(1)).join(',')).join(' ');
+  const labels = AREAS.map((x, k) => {
+    const [lx, ly] = pt(k, 1.24);
+    return `<text x="${lx.toFixed(1)}" y="${(ly + 1.5).toFixed(1)}" text-anchor="middle">${x.name.split(' ')[0]}</text>`;
+  }).join('');
+  return `<svg class="radar" viewBox="-16 -6 132 112">
+    ${[0.25, 0.5, 0.75, 1].map((v) => `<polygon points="${ring(v)}" class="rg"/>`).join('')}
+    ${AREAS.map((_, k) => { const [x, y] = pt(k, 1); return `<line x1="50" y1="50" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" class="rg"/>`; }).join('')}
+    <polygon points="${poly}" class="rp"/>
+    ${labels}
+  </svg>`;
+}
+
+/** the rating over the last matches: a line, one point a match, oldest on the left */
+function trend(c: Career, list: ListId): string {
+  // (one playlist's: each has its own rating)
+  const pts = [...c.recent].filter((m) => (m.list ?? '2') === list).reverse().slice(-30);
+  if (pts.length < 2) return '';
+  const lo = Math.min(...pts.map((p) => p.rating)) - 20;
+  const hi = Math.max(...pts.map((p) => p.rating)) + 20;
+  const xy = pts.map((p, k) => [(k / (pts.length - 1)) * 300, 70 - ((p.rating - lo) / (hi - lo)) * 64]);
+  const line = xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  return `<div class="trend"><div class="mhead sm">${LISTS.find((l) => l.id === list)?.name ?? ''} rating, last ${pts.length} · ${Math.round(lo + 20)} to ${Math.round(hi - 20)}</div><svg viewBox="-4 -4 308 82" preserveAspectRatio="none">
+    <polyline points="0,74 ${line} 300,74" class="tf"/>
+    <polyline points="${line}" class="tl2"/>
+    ${xy.map(([x, y], k) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6" class="${pts[k].won ? 'w' : 'l'}"/>`).join('')}
+  </svg><div class="trend-ax"><span>Oldest</span><span>Latest</span></div></div>`;
+}
+
 /** the end screen's analysis of your match */
 function analysisHTML(r: MatchReport): string {
-  const rk = rank(r.rating);
+  const placing = r.placement <= PLACEMENTS;
+  const was = rank(r.before);
+  const now = rank(r.rating);
   const up = r.delta >= 0;
+  const moved = !placing && was.name !== now.name ? `<div class="rk-move ${up ? 'up' : 'dn'}">${up ? 'Promoted to' : 'Down to'} ${now.name}</div>` : placing && r.placement === PLACEMENTS ? `<div class="rk-move up">Placed: ${now.name}</div>` : '';
+  const list = LISTS.find((l) => l.id === r.list)?.name ?? '';
+  const ko = r.kickoffs ? `${r.kickoffsWon}/${r.kickoffs}` : '–';
   return `<div class="ana">
+    ${moved}
     <div class="ana-head">
-      ${badge(r.rating, true)}
-      <div class="ana-rate"><small>Skill rating</small><div><b>${r.rating}</b><em class="${up ? 'up' : 'dn'}">${up ? '+' : ''}${r.delta}</em></div><span>${rk.name}</span><i class="bar"><b style="width:${Math.round(rk.into * 100)}%;background:${rk.color}"></b></i></div>
+      ${emblem(r.rating, 'lg', placing && r.placement < PLACEMENTS)}
+      <div class="ana-rate"><small>${list}${r.abandoned ? ' · left early' : ''}</small>
+        <div><b>${placing && r.placement < PLACEMENTS ? `Placement ${r.placement}/${PLACEMENTS}` : r.rating}</b><em class="${up ? 'up' : 'dn'}">${up ? '+' : ''}${r.delta}</em></div>
+        <span>${placing && r.placement < PLACEMENTS ? `${PLACEMENTS - r.placement} more to get your rank` : `${now.name}${now.next ? ` · ${now.toNext} to ${now.next}` : ''}`}</span>
+        <i class="bar"><b style="width:${Math.round((placing && r.placement < PLACEMENTS ? r.placement / PLACEMENTS : now.into) * 100)}%;background:${placing && r.placement < PLACEMENTS ? '#8a93a8' : now.color}"></b></i>
+        <span class="vs">Your team ${r.teamRating} vs ${r.oppRating}</span>
+      </div>
       <div class="ana-perf"><small>Performance</small><b>${r.perf}</b><span>${r.perf >= 75 ? 'Outstanding' : r.perf >= 55 ? 'Strong' : r.perf >= 35 ? 'Solid' : 'Room to grow'}</span></div>
     </div>
     <div class="ana-grid">
       <div class="ana-areas">${areaBars(r.areas)}</div>
       <div class="ana-tiles">
         ${tile(r.st.goals, 'Goals')}${tile(r.st.assists, 'Assists')}${tile(r.st.saves, 'Saves')}${tile(r.st.shots, 'Shots')}
-        ${tile(r.st.touches, 'Touches')}${tile(r.aerials, 'Aerial touches')}${tile(r.hardest ? kmh(r.hardest) : '–', 'Hardest hit km/h')}${tile(r.st.demos, 'Demos')}
-        ${tile(pct(r.superPct), 'Supersonic')}${tile(pct(r.airPct), 'In the air')}${tile(kmh(r.avgSpeed), 'Avg speed km/h')}${tile(r.bigPads + r.smallPads, 'Boost pads')}
+        ${tile(r.st.shots ? pct(r.shootPct) : '–', 'Shooting')}${tile(r.clears, 'Clears')}${tile(r.st.touches, 'Touches')}${tile(r.aerials, 'Aerial touches')}
+        ${tile(r.hardest ? kmh(r.hardest) : '–', 'Hardest hit km/h')}${tile(ko, 'Kickoffs won')}${tile(pct(r.possPct), 'Possession')}${tile(pct(r.goalSidePct), 'Goal side')}
+        ${tile(pct(r.superPct), 'Supersonic')}${tile(kmh(r.avgSpeed), 'Avg speed km/h')}${tile(Math.round(r.avgBoost), 'Avg boost')}${tile(r.bigPads + r.smallPads, 'Boost pads')}
       </div>
     </div>
     <div class="ana-tips"><small>To get better</small><ul>${r.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div>
   </div>`;
 }
 
-/** the stats screen: your skill, your areas, your totals and your last matches */
+/** the stats screen: your ranks, your skill areas, your career totals, your last matches, your save */
 function statsHTML(c: Career): string {
-  if (!c.games)
-    return `<div class="mhead">Your stats</div><div class="st-empty">${badge(c.rating, true)}<b>Unranked</b><p>Finish a match against bots or friends and you get a skill rating, an analysis of how you played, and your career totals here.</p></div>`;
-  const rk = rank(c.rating);
-  const g = c.games;
+  const save = `<div class="sv"><div><b>Saved on this computer</b><small>Your car, settings and stats stay here when you close the tab, with nothing to sign in to. A save code moves them to another browser.</small></div><div class="sv-b"><button class="mbtn small" id="sv-copy"><span>Copy save code</span></button><button class="mbtn small" id="sv-load"><span>Load a code</span></button></div></div>`;
+  const h = headline(c);
+  if (!h) return `<div class="mhead">Your stats</div><div class="st-empty">${emblem(0, 'lg', true)}<b>Unranked</b><p>Finish a match against bots or friends and you get an analysis of how you played. After ${PLACEMENTS} placement matches in a playlist you get your rank there, and your career totals build up here.</p></div>${save}`;
+  const g = Math.max(1, c.games);
   const avg = (v: number) => (v / g).toFixed(1);
+  const placed = h.rate.games >= PLACEMENTS;
+  const hr = rank(h.rate.r);
+  const lists = LISTS.map((l) => {
+    const R = c.lists[l.id as ListId];
+    const pl = R.games < PLACEMENTS;
+    const rk = rank(R.r);
+    return `<div class="pl ${R.games ? '' : 'none'}">${emblem(R.r, 'sm', pl)}<div><small>${l.name}</small><b>${!R.games ? 'Not played' : pl ? `Placement ${R.games}/${PLACEMENTS}` : rk.name}</b><span>${R.games ? `${pl ? '' : `${Math.round(R.r)} · `}${R.wins}W ${R.losses}L${pl ? '' : ` · peak ${Math.round(R.peak)}`}` : 'Play one to start'}</span></div></div>`;
+  }).join('');
+  const sec = (t: string, tiles: string) => `<div class="mhead sm">${t}</div><div class="st-tiles">${tiles}</div>`;
   return `<div class="mhead">Your stats</div>
-    <div class="st-head">${badge(c.rating, true)}<div><small>Skill rating</small><b>${c.rating}</b><span>${rk.name} · peak ${c.peak}</span><i class="bar"><b style="width:${Math.round(rk.into * 100)}%;background:${rk.color}"></b></i></div></div>
-    <div class="st-tiles">${tile(g, 'Matches')}${tile(`${Math.round((c.wins / g) * 100)}%`, 'Win rate')}${tile(`${c.wins}–${c.losses}`, 'Won–lost')}${tile(c.mvps, 'MVPs')}</div>
+    <div class="st-head">${emblem(h.rate.r, 'lg', !placed)}<div><small>${LISTS.find((l) => l.id === h.list)?.name}</small><b>${placed ? Math.round(h.rate.r) : `Placement ${h.rate.games}/${PLACEMENTS}`}</b><span>${placed ? `${hr.name}${hr.next ? ` · ${hr.toNext} to ${hr.next}` : ''} · ±${Math.round(h.rate.rd)}` : `${PLACEMENTS - h.rate.games} more to get your rank`}</span><i class="bar"><b style="width:${Math.round((placed ? hr.into : h.rate.games / PLACEMENTS) * 100)}%;background:${placed ? hr.color : '#8a93a8'}"></b></i></div></div>
+    <div class="st-lists">${lists}</div>
+    ${trend(c, h.list)}
     <div class="mhead sm">Skill areas</div>
-    <div class="ana-areas">${areaBars(c.areas)}</div>
-    <div class="mhead sm">Career</div>
-    <div class="st-tiles">
-      ${tile(c.goals, 'Goals')}${tile(c.assists, 'Assists')}${tile(c.saves, 'Saves')}${tile(c.shots, 'Shots')}
-      ${tile(c.demos, 'Demos')}${tile(c.touches, 'Touches')}${tile(c.aerials, 'Aerial touches')}${tile(c.resets, 'Flip resets')}
-      ${tile(c.hardest ? kmh(c.hardest) : '–', 'Hardest hit km/h')}${tile((c.dist / 100000).toFixed(1), 'Km driven')}${tile(Math.round(c.superMin), 'Min supersonic')}${tile(Math.round(c.minutes), 'Min played')}
-      ${tile(avg(c.goals), 'Goals / match')}${tile(avg(c.saves), 'Saves / match')}${tile(avg(c.score), 'Score / match')}${tile(c.best, 'Best win streak')}
-    </div>
+    <div class="st-areas">${radar(c.areas)}<div class="ana-areas">${areaBars(c.areas)}</div></div>
+    ${sec('Record', `${tile(c.games, 'Matches')}${tile(`${Math.round((c.wins / g) * 100)}%`, 'Win rate')}${tile(c.mvps, 'MVPs')}${tile(c.best, 'Best streak')}${tile(c.streak > 0 ? `W${c.streak}` : c.streak < 0 ? `L${-c.streak}` : '–', 'Current streak')}${tile(Math.round(c.minutes), 'Min played')}${tile(c.abandons, 'Left early')}${tile(avg(c.score), 'Score / match')}`)}
+    ${sec('Scoring', `${tile(c.goals, 'Goals')}${tile(c.shots, 'Shots')}${tile(c.shots ? pct((c.goals / c.shots) * 100) : '–', 'Shooting')}${tile(c.assists, 'Assists')}${tile(c.aerialGoals, 'Aerial goals')}${tile(c.fastestGoal ? kmh(c.fastestGoal) : '–', 'Fastest goal km/h')}${tile(avg(c.goals), 'Goals / match')}${tile(avg(c.assists), 'Assists / match')}`)}
+    ${sec('Defence', `${tile(c.saves, 'Saves')}${tile(c.clears, 'Clears')}${tile(avg(c.saves), 'Saves / match')}${tile(c.kickoffs ? pct((c.kickoffsWon / c.kickoffs) * 100) : '–', 'Kickoffs won')}`)}
+    ${sec('Mechanics', `${tile(c.aerials, 'Aerial touches')}${tile(c.hardest ? kmh(c.hardest) : '–', 'Hardest hit km/h')}${tile(c.resets, 'Flip resets')}${tile(c.dodges, 'Flips')}${tile(c.demos, 'Demos')}${tile(c.demoed, 'Demolished')}${tile(c.touches, 'Touches')}${tile(avg(c.touches), 'Touches / match')}`)}
+    ${sec('Movement & boost', `${tile((c.dist / 100000).toFixed(1), 'Km driven')}${tile(Math.round(c.superMin), 'Min supersonic')}${tile(Math.round(c.airMin), 'Min in the air')}${tile(Math.round(c.possMin), 'Min on the ball')}${tile(c.bigPads, 'Big pads')}${tile(c.smallPads, 'Small pads')}`)}
     <div class="mhead sm">Last matches</div>
     <div class="st-recent">${c.recent
-      .slice(0, 12)
-      .map((m) => `<div class="rm ${m.won ? 'w' : 'l'}"><b>${m.won ? 'W' : 'L'}</b><span>${m.gf}–${m.ga}${m.online ? ' · online' : ''}</span><span>${m.goals}G ${m.saves}S · ${m.score} pts</span><em class="${m.delta >= 0 ? 'up' : 'dn'}">${m.delta >= 0 ? '+' : ''}${m.delta}</em></div>`)
-      .join('')}</div>`;
+      .slice(0, 15)
+      .map((m) => `<div class="rm ${m.won ? 'w' : 'l'}"><b>${m.won ? 'W' : 'L'}</b><span>${m.gf}–${m.ga} <i>${(LISTS.find((l) => l.id === m.list)?.name ?? '').split(' ')[1] ?? ''}${m.online ? ' · online' : ''}${m.abandoned ? ' · left' : ''}${m.mvp ? ' · MVP' : ''}</i></span><span>${m.goals}G ${m.assists ?? 0}A ${m.saves}S · ${m.perf} perf</span><em class="${m.delta >= 0 ? 'up' : 'dn'}">${m.delta >= 0 ? '+' : ''}${m.delta}</em></div>`)
+      .join('')}</div>
+    ${save}`;
 }

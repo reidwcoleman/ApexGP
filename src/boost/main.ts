@@ -5,6 +5,7 @@ import '@fontsource/titillium-web/700-italic.css';
 import '@fontsource/titillium-web/900.css';
 import './ui.css';
 import { Game } from './game.ts';
+import { restoreSave } from './save.ts';
 import { chromebook, chromebookBadge } from '../core/chromebook';
 import { loadRocketSim } from './sim/rocketsim.ts';
 import { loadCarBodies } from './render/carmodel.ts';
@@ -51,6 +52,8 @@ try {
   await bodies;
   lap('physics');
   set(0.35, 'Building the stadium');
+  // (your car and your career, put back from the mirror if the quick store lost them)
+  await restoreSave();
   const game = new Game(document.getElementById('gl') as HTMLCanvasElement, document.getElementById('ui')!);
   window.__boost = game;
   chromebookBadge('Boostball');

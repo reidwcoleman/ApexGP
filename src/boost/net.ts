@@ -27,6 +27,8 @@ export interface LobbyPlayer {
   color: number;
   /** the rest of the car's look (loadout.ts packPaint) */
   paint?: number;
+  /** the player's ratings [1v1, 2v2, 3v3, 4v4], for rating the match fairly */
+  rt?: number[];
   bot: boolean;
   skill: number;
   ping: number;
@@ -61,14 +63,14 @@ export interface LobbyState {
 }
 
 export type CtlMsg =
-  | { t: 'hello'; name: string; color: number; paint?: number }
+  | { t: 'hello'; name: string; color: number; paint?: number; rt?: number[] }
   | { t: 'welcome'; id: string; lobby: LobbyState }
   | { t: 'lobby'; lobby: LobbyState }
   | { t: 'team'; team: 0 | 1 }
   /** a guest changed their name or their car in the lobby */
-  | { t: 'me'; name: string; color: number; paint?: number }
+  | { t: 'me'; name: string; color: number; paint?: number; rt?: number[] }
   | { t: 'chat'; from: string; text: string }
-  | { t: 'start'; roster: { name: string; team: 0 | 1; color: number; paint?: number; bot: boolean; skill: number; owner: string }[]; minutes: number; seed: number }
+  | { t: 'start'; roster: { name: string; team: 0 | 1; color: number; paint?: number; rt?: number[]; bot: boolean; skill: number; owner: string }[]; minutes: number; seed: number }
   | { t: 'toLobby' }
   | { t: 'ping'; ts: number }
   | { t: 'pong'; ts: number }
@@ -314,7 +316,7 @@ export class Guest2 {
 
   constructor(
     readonly code: string,
-    hello: { name: string; color: number; paint?: number },
+    hello: { name: string; color: number; paint?: number; rt?: number[] },
   ) {
     this.peer = new Peer({ config: { iceServers: ICE }, debug: 1 });
     const fail = setTimeout(() => this.close('Could not reach that lobby. Check the code, or the host may have left.'), 15000);

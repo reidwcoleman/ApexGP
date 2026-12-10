@@ -616,3 +616,42 @@
 .rm b { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; font: 900 12px/1 var(--display); color: #0b0e16; background: #5dff9a; }
 .rm.l b { background: #ff6a7a; }
 .rm em { font: 800 13px/1 var(--display); font-style: normal; text-align: right; }
+
+/* rank emblems */
+.emb { flex: none; display: block; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45)); }
+.emb.sm { width: 38px; height: 43px; }
+.emb.md { width: 46px; height: 52px; }
+.emb.lg { width: 78px; height: 88px; filter: drop-shadow(0 8px 22px rgba(0, 0, 0, 0.5)); }
+#cr-badge { display: contents; }
+.career { --c: #8a93a8; box-shadow: inset 0 0 0 1px var(--line), inset 3px 0 0 var(--c); }
+.ana-rate .vs { font: 600 11.5px/1 var(--body, inherit); text-transform: none; letter-spacing: 0.02em; color: var(--faint); margin-top: 2px; }
+.rk-move { align-self: center; padding: 8px 22px; border-radius: 999px; font: 900 15px/1 var(--display); text-transform: uppercase; letter-spacing: 0.04em; animation: slam 0.6s var(--spring); }
+.rk-move.up { background: linear-gradient(90deg, #5dff9a, var(--volt)); color: #0b0e16; box-shadow: 0 0 30px rgba(93, 255, 154, 0.35); }
+.rk-move.dn { background: rgba(255, 106, 122, 0.16); color: #ff8a96; box-shadow: inset 0 0 0 1px rgba(255, 106, 122, 0.4); }
+
+/* the stats screen's playlists, trend, radar and save */
+.st-lists { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pl { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.04); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
+.pl.none { opacity: 0.55; }
+.pl > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.pl small { font-size: 9.5px; letter-spacing: 0.16em; font-weight: 800; text-transform: uppercase; color: var(--faint); }
+.pl b { font: 800 14px/1.1 var(--display); text-transform: uppercase; color: #fff; }
+.pl span { font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trend svg { width: 100%; height: 86px; display: block; overflow: visible; }
+.trend .tl2 { fill: none; stroke: var(--volt); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.trend .tf { fill: rgba(212, 255, 58, 0.08); stroke: none; }
+.trend circle.w { fill: #5dff9a; } .trend circle.l { fill: #ff6a7a; }
+.trend-ax { display: flex; justify-content: space-between; font-size: 10px; color: var(--faint); margin-top: 2px; }
+.st-areas { display: grid; grid-template-columns: 170px 1fr; gap: 14px; align-items: center; }
+.radar { width: 170px; height: 158px; overflow: visible; }
+.radar .rg { fill: none; stroke: rgba(255, 255, 255, 0.1); stroke-width: 0.6; }
+.radar .rp { fill: rgba(212, 255, 58, 0.22); stroke: var(--volt); stroke-width: 1.4; stroke-linejoin: round; }
+.radar text { font: 700 5.2px/1 var(--display); fill: var(--dim); text-transform: uppercase; letter-spacing: 0.04em; }
+.rm span i { font-style: normal; color: var(--faint); font-size: 11px; }
+.sv { display: flex; align-items: center; gap: 14px; margin-top: 8px; padding: 14px; border-radius: 14px; background: rgba(93, 255, 154, 0.06); box-shadow: inset 0 0 0 1px rgba(93, 255, 154, 0.22); }
+.sv > div:first-child { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.sv b { font: 800 13px/1 var(--display); text-transform: uppercase; color: #5dff9a; }
+.sv small { font-size: 12px; line-height: 1.45; color: var(--dim); }
+.sv-b { display: flex; flex-direction: column; gap: 6px; }
+.sv-b .mbtn { width: auto; white-space: nowrap; }
+@media (max-width: 760px) { .st-lists { grid-template-columns: 1fr; } .st-areas { grid-template-columns: 1fr; } .sv { flex-direction: column; align-items: stretch; } }
