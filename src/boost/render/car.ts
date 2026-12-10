@@ -101,6 +101,38 @@ function grilleTex(): THREE.CanvasTexture {
 
 export { DECALS, FINISHES } from '../loadout.ts';
 
+const TEAM_HUE = [0.625, 0.06];
+const hueGap = (a: number, b: number) => Math.min(Math.abs(a - b), 1 - Math.abs(a - b));
+
+/**
+ * In a match a car must read as its team's at a glance, whatever it's painted. The main paint keeps
+ * its shade (how light, how rich) but takes the team's hue: blue or orange, the way the genre's
+ * primary colours work (a main paint already close to the team's hue keeps its own). An accent or an
+ * underglow in the other team's colour turns to a lighter shade of the team's own (accent) or the team's light (underglow), so no
+ * stripe, two-tone or glow says the wrong team. The garage and showroom show the paint as picked.
+ */
+function teamPaint(pt: Paint, look: { accent: number }, team: number): void {
+  const hsl = { h: 0, s: 0, l: 0 };
+  const th = TEAM_HUE[team] ?? TEAM_HUE[0];
+  const other = TEAM_HUE[1 - team] ?? TEAM_HUE[1];
+  if (pt.main >= 0) {
+    new THREE.Color(pt.main).getHSL(hsl);
+    const keep = hsl.s > 0.25 && hueGap(hsl.h, th) < 0.07;
+    const h = keep ? hsl.h : th;
+    const s = Math.max(hsl.s, 0.62);
+    const l = Math.min(0.66, Math.max(0.17, hsl.l));
+    pt.main = new THREE.Color().setHSL(h, s, l).getHex();
+  }
+  new THREE.Color(look.accent).getHSL(hsl);
+  if (hsl.s > 0.3 && hueGap(hsl.h, other) < 0.09) look.accent = new THREE.Color().setHSL(th, 0.75, Math.min(0.78, Math.max(0.55, hsl.l + 0.1))).getHex();
+  const g = GLOWS[pt.glow]?.c;
+  const gc = g === 'accent' ? look.accent : typeof g === 'number' ? g : null;
+  if (gc !== null) {
+    new THREE.Color(gc).getHSL(hsl);
+    if (hsl.s > 0.3 && hueGap(hsl.h, other) < 0.12) pt.glow = 1;
+  }
+}
+
 /** the underglow's colour: the one picked, else the team's */
 function glowColour(pt: Paint, team: number, acc: THREE.Color): THREE.Color {
   const g = GLOWS[pt.glow]?.c ?? null;
@@ -145,11 +177,13 @@ export class CarView {
   private machK = 0;
 
   /** color: the accent in the low 24 bits, the decal and finish above them (see carLook) */
-  constructor(team: number, color: number, name?: string, paint?: number) {
+  /** teamSafe (every car in a match): the paint kept readable as its team's (see teamPaint) */
+  constructor(team: number, color: number, name?: string, paint?: number, teamSafe = true) {
     this.team = team;
     const look = unpackLoadout(color);
     this.loadout = look;
     const pt = unpackPaint(paint);
+    if (teamSafe) teamPaint(pt, look, team);
     this.paintLook = pt;
     const { g, rig: R } = carModel(look.body);
     this.rest = -R.ground;

@@ -2129,7 +2129,7 @@ export class Game {
   private showBoost = false;
   private buildShowcase(): void {
     if (this.showcase) this.field.remove(this.showcase.group);
-    const v = (this.showcase = new CarView(0, this.ui.carColor(), this.ui.profile.name, this.ui.carPaint()));
+    const v = (this.showcase = new CarView(0, this.ui.carColor(), this.ui.profile.name, this.ui.carPaint(), false));
     v.setEnv(this.reflect);
     this.field.add(v.group);
   }
@@ -2202,7 +2202,7 @@ export class Game {
       const key = `${this.ui.carColor()}/${this.ui.carPaint()}`;
       if (key !== this.mirrorKey || !this.mirrorCar) {
         if (this.mirrorCar) this.studioSet.mirror.remove(this.mirrorCar.group);
-        this.mirrorCar = new CarView(0, this.ui.carColor(), undefined, this.ui.carPaint());
+        this.mirrorCar = new CarView(0, this.ui.carColor(), undefined, this.ui.carPaint(), false);
         this.mirrorCar.setEnv(this.studioSet.env);
         this.mirrorCar.group.traverse((o) => (o.castShadow = false));
         this.studioSet.mirror.add(this.mirrorCar.group);

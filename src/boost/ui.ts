@@ -299,7 +299,7 @@ export class UI {
         <div class="field"><label>Accent paint <small>decal, wing, trim</small></label><div class="swatches" id="sw">${PAINTS.map((c) => `<button data-c="${c}" style="background:${hex(c)}" class="${c === p.accent ? 'on' : ''}" title="${hex(c)}"></button>`).join('')}<label class="pick ${!PAINTS.includes(p.accent) ? 'on' : ''}" title="Any colour"><input type="color" id="c-acc" value="${hex(p.accent)}" /></label></div></div>
         <div class="field"><label>Decal</label><div class="seg wrap three" id="seg-decal">${DECALS.map((d, k) => `<button data-v="${k}" class="${p.decal === k ? 'on' : ''}">${d}</button>`).join('')}</div></div>
         <div class="field"><label>Finish</label><div class="seg" id="seg-finish">${FINISHES.map((d, k) => `<button data-v="${k}" class="${p.finish === k ? 'on' : ''}">${d}</button>`).join('')}</div></div>
-        <div class="hint">With a main paint of your own, a light in your team's colour glows under the car so everyone can tell whose it is.</div>
+        <div class="hint">In a match your main paint keeps its shade but turns your team's blue or orange, an accent or underglow in the other team's colour switches to yours, and a light in your team's colour glows under the car: everyone can always tell whose car it is.</div>
       </div>
       <div class="pane" data-pane="extras" hidden>
         <div class="field"><label>Rims</label><div class="swatches named" id="sw-rim">${RIMS.map((r, k) => `<button data-v="${k}" style="background:${r.c === 'accent' ? `conic-gradient(${hex(p.accent)} 0 50%, #b4bac4 0)` : hex(r.c)}" class="${p.rim === k ? 'on' : ''}" title="${r.name}"></button>`).join('')}</div></div>
