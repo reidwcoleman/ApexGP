@@ -211,6 +211,7 @@
             <input id="gh-q" type="text" placeholder="Find a game" autocomplete="off" spellcheck="false" aria-label="Find a game" />
             <kbd aria-hidden="true">/</kbd>
           </label>
+          <a class="gh-web" href="movies.html" aria-label="Movies"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2" /><path d="M10.2 9.2v5.6l4.6-2.8z" /></svg><span>Movies</span></a>
           <a class="gh-web" href="live/index.html" aria-label="Sports Hub Live"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2" /><path d="M7 9h6M7 12.5h10M7 16h10M15.5 8.5h1.5v1.5h-1.5z" /></svg><span>Sports Hub Live</span></a>
         </div>
       </header>
@@ -219,6 +220,10 @@
         <section class="gh-sec" id="gh-ours">
           <header class="gh-sh"><h2>Our games</h2><p>Made here, saved in this browser</p></header>
           <div class="gh-grid big"></div>
+        </section>
+        <section class="gh-sec" id="gh-films">
+          <header class="gh-sh"><h2>Movies</h2><p>Full films, free to watch here</p><a class="gh-all" href="movies.html">See all</a></header>
+          <div class="gh-grid small"></div>
         </section>
         <section class="gh-sec" id="gh-pop">
           <header class="gh-sh"><h2>Popular games</h2><p>Free web favourites, opened in Sports Hub Live</p></header>
@@ -321,6 +326,12 @@
       #picker .gh-web-card:active .tile { transform: scale(0.97); }
       #picker .gh-web-card h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); }
       #picker .gh-web-card .kind { display: block; margin-top: 2px; font-size: 13px; color: var(--ink3); }
+      /* a row of film posters, into the Movies page */
+      #picker .gh-sh .gh-all { margin-left: auto; align-self: center; padding: 8px 0; color: var(--ink2); font-size: 14px; font-weight: 600; }
+      #picker .gh-sh .gh-all:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+      #picker .gh-film img { display: block; width: 100%; height: auto; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 16px; background: var(--s2); transition: transform 0.3s var(--ease), box-shadow 0.3s; }
+      #picker .gh-film:hover img { transform: translateY(-4px); box-shadow: 0 14px 30px rgba(0, 0, 0, 0.4); }
+      #picker.finding #gh-films { display: none; }
       #picker .gh-none { margin: 80px 0; text-align: center; font-size: 18px; color: var(--ink2); }
       /* ad strips (Google AdSense): one banner between the sections and every few rows of the popular games,
          hairlines above and below and a small label, nothing at all until Google fills one, hidden while finding */
@@ -367,6 +378,10 @@
         #picker .gh-bar-in { gap: 10px; }
         #picker .gh-logo b { display: none; }
         #picker .gh-find kbd { display: none; }
+        #picker .gh-find { min-width: 0; }
+        #picker .gh-web { flex: none; }
+        #gh-films .gh-sh { position: relative; }
+        #picker .gh-sh .gh-all { position: absolute; right: 0; top: 0; }
         #picker .gh-grid.big { grid-template-columns: 1fr; }
         #picker .gh-grid.small { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
         #picker .gh-hero .in { right: 20px; }
@@ -475,6 +490,10 @@
           ours.appendChild(b);
           cards.push({ el: b, words: (g[1] + ' ' + g[6] + ' ' + g[9] + (g[7] ? ' online multiplayer friends' : '')).toLowerCase() });
         });
+        // a few films (movies.html has them all)
+        $('#gh-films .gh-grid').innerHTML = [['charade-1963', 'Charade'], ['general-1926', 'The General'], ['his-girl-friday-1940', 'His Girl Friday'], ['metropolis-1927', 'Metropolis'], ['sintel-2010', 'Sintel'], ['little-shop-of-horrors-1960', 'The Little Shop of Horrors']].map(function (f) {
+          return '<a class="gh-film" href="movies.html#' + f[0] + '" aria-label="Watch ' + f[1] + '"><img src="movies/posters/' + f[0] + '.webp" alt="" loading="lazy" width="400" height="600" /></a>';
+        }).join('');
         // the popular web games
         var pop = $('#gh-pop .gh-grid');
         WEB.forEach(function (w, i) {
