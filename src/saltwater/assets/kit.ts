@@ -1,14 +1,15 @@
 import * as THREE from 'three';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { grab, drop, picture, inFrame, type PackFile } from './grab';
 
 /**
- * Loads the Blender-built kits (blender/saltwater/lib.py export_kit): one binary per kit with
- * every object's vertex block (position f32, normal i8, uv f32, uv1 u16, colour rgba u8 (tint,
- * roughness), mat u8 (layer, metal, flags, light group)) and its index block, plus a JSON
- * header with bounds, the baked AO image and colliders. Textures: the scanned sets packed into
- * two array textures (albedo; normal xy + roughness), one layer per set.
+ * The kits (cars, buildings, props): modelled in Kiln, converted by tools/saltwater/kiln2swk.mjs and packed for the
+ * web by tools/saltwater/pack.mjs. Every object's vertices come quantised and meshopt-compressed in one stream
+ * (position, uv, uv1, colour (tint, roughness), mat (layer, metal, flags, light group), normal), with its baked AO
+ * beside it. The full car bodies arrive behind the game: until then each car's far version stands in for it.
+ * Textures: the scanned sets in two array textures (albedo; normal xy + roughness), one layer per set, first at
+ * 512, then at 1024 when those have arrived.
  */
-
-const BASE = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + 'saltwater/';
 
 export interface KitObject {
   name: string;
@@ -24,6 +25,8 @@ export interface KitObject {
   breakable?: number;
   soft?: number;
   tris: number;
+  /** geometries that borrow this one's attributes (shareGeometry): they change with it */
+  sharers?: THREE.BufferGeometry[];
 }
 
 export interface Kit {
@@ -31,88 +34,146 @@ export interface Kit {
   objects: Map<string, KitObject>;
 }
 
-interface Header {
-  layers: string[];
-  objects: {
-    name: string;
-    verts: number;
-    tris: number;
-    blocks: Record<string, [number, number]>;
-    min: number[];
-    max: number[];
-    ao: string | null;
-    colliders?: number[][];
-    car?: KitObject['car'];
-    light?: number[][];
-    lamps?: number[][];
-    breakable?: number;
-    soft?: number;
-  }[];
+interface Packed {
+  name: string;
+  tris: number;
+  min: number[];
+  max: number[];
+  mesh?: { verts: number; idx: number; lo: number[]; ext: number; ul: number[]; us: number[]; v: [number, number]; i: [number, number] };
+  ao?: [number, number] | null;
+  standin?: string;
+  hasAo?: boolean;
+  colliders?: number[][];
+  car?: KitObject['car'];
+  light?: number[][];
+  lamps?: number[][];
+  breakable?: number;
+  soft?: number;
+}
+type Header = { kits: Record<string, { layers: string[]; objects: Packed[] }> };
+
+const STRIDE = 28;
+
+/** decode a packed mesh into a geometry (replacing whatever attributes it had) */
+function decode(f: PackFile, o: Packed, g: THREE.BufferGeometry) {
+  const m = o.mesh!;
+  const n = m.verts;
+  const raw = new Uint8Array(n * STRIDE);
+  MeshoptDecoder.decodeVertexBuffer(raw, n, STRIDE, f.bytes(m.v));
+  const idx = new Uint32Array(m.idx);
+  MeshoptDecoder.decodeIndexBuffer(new Uint8Array(idx.buffer), m.idx, 4, f.bytes(m.i));
+  const u16 = new Uint16Array(raw.buffer), u32 = new Uint32Array(raw.buffer);
+  const pos = new Float32Array(n * 3), uv = new Float32Array(n * 2), uv1 = new Uint16Array(n * 2);
+  const col = new Uint32Array(n), mat = new Uint32Array(n), nrm = new Uint32Array(n);
+  const ps = m.ext / 65535, us = m.us[0] / 65535, vs = m.us[1] / 65535;
+  for (let i = 0, a = 0, b = 0; i < n; i++, a += 14, b += 7) {
+    pos[i * 3] = m.lo[0] + u16[a] * ps;
+    pos[i * 3 + 1] = m.lo[1] + u16[a + 1] * ps;
+    pos[i * 3 + 2] = m.lo[2] + u16[a + 2] * ps;
+    uv[i * 2] = m.ul[0] + u16[a + 4] * us;
+    uv[i * 2 + 1] = m.ul[1] + u16[a + 5] * vs;
+    uv1[i * 2] = u16[a + 6];
+    uv1[i * 2 + 1] = u16[a + 7];
+    col[i] = u32[b + 4];
+    mat[i] = u32[b + 5];
+    nrm[i] = u32[b + 6];
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(nrm.buffer), 4, true));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2, true));
+  g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(col.buffer), 4, true));
+  g.setAttribute('aMat', new THREE.BufferAttribute(new Uint8Array(mat.buffer), 4, false));
+  // (16-bit indices where they fit: half the index memory)
+  g.setIndex(new THREE.BufferAttribute(n < 65536 ? Uint16Array.from(idx) : idx, 1));
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
 }
 
-const texLoader = new THREE.TextureLoader();
+function borrow(g: THREE.BufferGeometry, from: THREE.BufferGeometry) {
+  for (const [k, a] of Object.entries(from.attributes)) g.setAttribute(k, a);
+  g.setIndex(from.index);
+  g.boundingBox = from.boundingBox;
+  g.boundingSphere = from.boundingSphere;
+}
 
-export async function loadKit(name: string, onProgress?: (f: number) => void): Promise<Kit> {
-  const res = await fetch(BASE + `kits/${name}.swk`);
-  const buf = await res.arrayBuffer();
-  onProgress?.(0.5);
-  const dv = new DataView(buf);
-  const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
-  if (magic !== 'SWK1') throw new Error('bad kit ' + name);
-  const hl = dv.getUint32(4, true);
-  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hl))) as Header;
-  const data = 8 + hl;
-  const kit: Kit = { layers: header.layers, objects: new Map() };
-  const aoLoads: Promise<void>[] = [];
-  for (const o of header.objects) {
-    const b = o.blocks;
-    const g = new THREE.BufferGeometry();
-    const at = (k: string) => [data + b[k][0], b[k][1]] as const;
-    let [off, len] = at('position');
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(buf, off, len / 4), 3));
-    [off, len] = at('normal');
-    g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(buf, off, len), 4, true));
-    [off, len] = at('uv');
-    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(buf, off, len / 4), 2));
-    [off, len] = at('uv1');
-    g.setAttribute('uv1', new THREE.BufferAttribute(new Uint16Array(buf, off, len / 2), 2, true));
-    [off, len] = at('color');
-    g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(buf, off, len), 4, true));
-    [off, len] = at('mat');
-    g.setAttribute('aMat', new THREE.BufferAttribute(new Uint8Array(buf, off, len), 4, false));
-    [off, len] = at('index');
-    g.setIndex(new THREE.BufferAttribute(new Uint32Array(buf, off, len / 4), 1));
-    g.computeBoundingBox();
-    g.computeBoundingSphere();
-    const ko: KitObject = {
-      name: o.name,
-      geometry: g,
-      min: new THREE.Vector3().fromArray(o.min),
-      max: new THREE.Vector3().fromArray(o.max),
-      ao: null,
-      colliders: o.colliders,
-      car: o.car,
-      light: o.light,
-      lamps: o.lamps,
-      breakable: o.breakable,
-      soft: o.soft,
-      tris: o.tris,
-    };
-    if (o.ao) {
-      aoLoads.push(
-        texLoader.loadAsync(BASE + 'kits/ao/' + o.ao).then((t) => {
-          t.colorSpace = THREE.NoColorSpace;
-          // Blender's UV origin is the image's bottom-left: keep three's default flipY
-          t.anisotropy = 4;
-          ko.ao = t;
-        }),
-      );
+/** a geometry of its own (for per-instance attributes) on an object's vertices; it follows when the full body arrives */
+export function shareGeometry(ko: KitObject): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  borrow(g, ko.geometry);
+  (ko.sharers ??= []).push(g);
+  return g;
+}
+
+const aoTexture = () => {
+  const t = new THREE.Texture();
+  t.flipY = false; // (the bitmap is turned as it is decoded)
+  t.format = THREE.RedFormat;
+  t.colorSpace = THREE.NoColorSpace;
+  t.anisotropy = 4;
+  return t;
+};
+
+async function aoImage(t: THREE.Texture, f: PackFile, at: [number, number]) {
+  const bmp = await picture(f, at, true);
+  t.dispose();
+  t.image = bmp;
+  t.needsUpdate = true;
+}
+
+/** the kits in a pack */
+export async function loadKits(pack: string): Promise<Record<string, Kit>> {
+  const [f] = await Promise.all([grab(pack), MeshoptDecoder.ready]);
+  const out: Record<string, Kit> = {};
+  const jobs: Promise<void>[] = [];
+  for (const [kname, k] of Object.entries((f.header as unknown as Header).kits)) {
+    const kit: Kit = (out[kname] = { layers: k.layers, objects: new Map() });
+    for (const o of k.objects) {
+      const geometry = new THREE.BufferGeometry();
+      if (o.mesh) decode(f, o, geometry);
+      const ko: KitObject = {
+        name: o.name, geometry, min: new THREE.Vector3().fromArray(o.min), max: new THREE.Vector3().fromArray(o.max), ao: null,
+        colliders: o.colliders, car: o.car, light: o.light, lamps: o.lamps, breakable: o.breakable, soft: o.soft, tris: o.tris,
+      };
+      if (o.ao) jobs.push(aoImage((ko.ao = aoTexture()), f, o.ao));
+      else if (o.hasAo) {
+        // unoccluded until its own bake is here
+        ko.ao = aoTexture();
+        ko.ao.image = WHITE.image;
+        (ko.ao as unknown as { isDataTexture: boolean }).isDataTexture = true;
+        ko.ao.format = THREE.RGBAFormat;
+        ko.ao.needsUpdate = true;
+      }
+      kit.objects.set(o.name, ko);
     }
-    kit.objects.set(o.name, ko);
+    for (const o of k.objects) if (o.standin) borrow(kit.objects.get(o.name)!.geometry, kit.objects.get(o.standin)!.geometry);
   }
-  await Promise.all(aoLoads);
-  onProgress?.(1);
-  return kit;
+  await Promise.all(jobs);
+  drop(pack);
+  return out;
+}
+
+/** the full car bodies: each replaces its stand-in wherever it is drawn, one a frame so the game never hitches */
+export async function loadBodies(cars: Kit) {
+  const [f] = await Promise.all([grab('bodies'), MeshoptDecoder.ready]);
+  for (const o of (f.header as unknown as Header).kits.cars.objects) {
+    const ko = cars.objects.get(o.name);
+    if (!ko) continue;
+    const bmp = o.ao ? await picture(f, o.ao, true) : null;
+    await inFrame();
+    decode(f, o, ko.geometry);
+    for (const s of ko.sharers ?? []) borrow(s, ko.geometry);
+    if (bmp && ko.ao) {
+      const t = ko.ao;
+      t.dispose();
+      (t as unknown as { isDataTexture: boolean }).isDataTexture = false;
+      t.format = THREE.RedFormat;
+      t.image = bmp;
+      t.generateMipmaps = true;
+      t.needsUpdate = true;
+    }
+  }
+  drop('bodies');
 }
 
 /** a 1×1 white AO for objects without a bake */
@@ -123,50 +184,64 @@ export const WHITE = (() => {
 })();
 
 /**
- * Loads every layer's albedo and normal/roughness image into two DataArrayTextures (mipmapped,
- * repeat-wrapped). Layer order follows the kit's `layers` list.
+ * The scans as two array textures, written straight into video memory from the decoded images (no copy through a
+ * canvas and an array: that was most of a second and 200 MB). `sharpen` swaps in the 1024 set when it has arrived.
  */
-export async function loadLayers(layers: string[], size = 1024, onProgress?: (f: number) => void) {
-  const n = layers.length;
-  const albedo = new Uint8Array(size * size * 4 * n);
-  const nrm = new Uint8Array(size * size * 4 * n);
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = size;
-  const ctx = cv.getContext('2d', { willReadFrequently: true })!;
-  let done = 0;
-  const load = async (url: string) => {
-    const r = await fetch(url);
-    const blob = await r.blob();
-    return createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-  };
-  const jobs = layers.map(async (name, i) => {
-    const [c, nm] = await Promise.all([load(BASE + `tex/${name}_c.webp`), load(BASE + `tex/${name}_n.webp`)]);
-    return { i, c, nm };
-  });
-  for (const j of jobs) {
-    const { i, c, nm } = await j;
-    ctx.clearRect(0, 0, size, size);
-    ctx.drawImage(c, 0, 0, size, size);
-    albedo.set(ctx.getImageData(0, 0, size, size).data, i * size * size * 4);
-    ctx.drawImage(nm, 0, 0, size, size);
-    nrm.set(ctx.getImageData(0, 0, size, size).data, i * size * size * 4);
-    c.close();
-    nm.close();
-    done++;
-    onProgress?.(done / n);
+export class Scans {
+  readonly albedo = new THREE.ExternalTexture() as unknown as THREE.DataArrayTexture;
+  readonly normal = new THREE.ExternalTexture() as unknown as THREE.DataArrayTexture;
+
+  constructor(private renderer: THREE.WebGLRenderer) {}
+
+  async load(pack: string, gentle = false) {
+    const f = await grab(pack);
+    const h = f.header as unknown as { size: number; layers: string[]; c: [number, number][]; n: [number, number][] };
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    const state = this.renderer.state;
+    const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+    const make = (srgb: boolean) => {
+      const t = gl.createTexture()!;
+      state.activeTexture(gl.TEXTURE0);
+      state.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(h.size) + 1, srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, h.size, h.size, h.layers.length);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+      return t;
+    };
+    const pair: [WebGLTexture, [number, number][]][] = [[make(true), h.c], [make(false), h.n]];
+    const put = (t: WebGLTexture, i: number, bmp: ImageBitmap) => {
+      state.activeTexture(gl.TEXTURE0);
+      state.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+      state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      state.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      state.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, h.size, h.size, 1, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+      bmp.close();
+    };
+    if (gentle)
+      for (const [t, at] of pair)
+        for (let i = 0; i < at.length; i++) {
+          const bmp = await picture(f, at[i]);
+          await inFrame();
+          put(t, i, bmp);
+        }
+    else await Promise.all(pair.flatMap(([t, at]) => at.map(async (a, i) => put(t, i, await picture(f, a)))));
+    for (const [t] of pair) {
+      if (gentle) await inFrame();
+      state.activeTexture(gl.TEXTURE0);
+      state.bindTexture(gl.TEXTURE_2D_ARRAY, t);
+      gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+      }
+    const ext = [this.albedo, this.normal] as unknown as THREE.ExternalTexture[];
+    ext.forEach((e, i) => {
+      const old = e.sourceTexture as WebGLTexture | null;
+      e.sourceTexture = pair[i][0];
+      if (old) gl.deleteTexture(old);
+    });
+    drop(pack);
   }
-  const mk = (data: Uint8Array, srgb: boolean) => {
-    const t = new THREE.DataArrayTexture(data, size, size, n);
-    t.format = THREE.RGBAFormat;
-    t.type = THREE.UnsignedByteType;
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.magFilter = THREE.LinearFilter;
-    t.generateMipmaps = true;
-    t.anisotropy = 8;
-    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.needsUpdate = true;
-    return t;
-  };
-  return { albedo: mk(albedo, true), normal: mk(nrm, false) };
 }

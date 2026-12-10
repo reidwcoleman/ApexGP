@@ -355,7 +355,7 @@ export class Audio {
   /** per frame: engine (speed m/s, throttle), slip, siren distance, surf distance */
   private jetNode: { g: GainNode; f: BiquadFilterNode; o: OscillatorNode; og: GainNode } | null = null;
 
-  update(dt: number, s: { inCar: boolean; speed: number; throttle: number; slip: number; sirenD: number; sirenPhase: number; beachD: number; radio: boolean; night: number; superCar?: boolean; jet?: number }) {
+  update(dt: number, s: { inCar: boolean; speed: number; throttle: number; slip: number; sirenD: number; sirenPhase: number; beachD: number; radio: boolean; night: number; superCar?: boolean; jet?: number; rpm?: number; shifting?: boolean }) {
     const C = this.ctx;
     if (!C || !this.engine) return;
     const t = C.currentTime;
@@ -399,12 +399,14 @@ export class Audio {
       while (this.gear < top && s.speed > bands[this.gear] * 1.02) this.gear++;
       while (this.gear > 1 && s.speed < bands[this.gear - 1] * 0.85) this.gear--;
       const lo = bands[this.gear - 1], hi = bands[this.gear];
-      const rpm = 0.18 + 0.82 * Math.min(1.1, (s.speed - lo) / Math.max(1, hi - lo));
-      const fr = s.superCar ? 62 + rpm * 250 + s.throttle * 22 : 38 + rpm * 120 + s.throttle * 14;
+      // (the car's own revs: wheelspin flares them, a gear change drops them)
+      const rpm = s.rpm ?? 0.18 + 0.82 * Math.min(1.1, (s.speed - lo) / Math.max(1, hi - lo));
+      const thr = s.shifting ? 0.1 : s.throttle;
+      const fr = s.superCar ? 62 + rpm * 250 + thr * 22 : 38 + rpm * 120 + thr * 14;
       glide(e.o1.frequency, fr, t, 0.05);
       glide(e.o2.frequency, fr, t, 0.05);
-      glide(e.f.frequency, (s.superCar ? 520 : 300) + rpm * (s.superCar ? 2600 : 1400) + s.throttle * 900, t, 0.06);
-      glide(e.g.gain, (s.superCar ? 0.07 : 0.06) + s.throttle * (s.superCar ? 0.1 : 0.08), t, 0.08);
+      glide(e.f.frequency, (s.superCar ? 520 : 300) + rpm * (s.superCar ? 2600 : 1400) + thr * 900, t, 0.06);
+      glide(e.g.gain, (s.superCar ? 0.07 : 0.06) + thr * (s.superCar ? 0.1 : 0.08), t, 0.08);
     } else glide(e.g.gain, 0, t, 0.1);
     if (this.squeal) {
       glide(this.squeal.g.gain, s.inCar ? Math.max(0, s.slip - 0.25) * 0.25 * Math.min(1, s.speed / 8) : 0, t, 0.05);

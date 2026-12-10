@@ -4,11 +4,15 @@ import type { Kit, KitObject } from '../assets/kit';
 import type { Textures } from '../world/city';
 import { makeKitMaterial, makeCarGlass } from '../render/kitMaterial';
 import type { CollisionWorld } from '../physics/collide';
+import { newDrive, stepDrive, shove } from '../physics/carsim';
+import { tumbleStep, type Tumble } from '../physics/tumble';
 
 /**
- * A car: the Blender body (+ its see-through glass) and four wheels, driven by an arcade
- * model (bicycle steering, lateral grip that lets go under the handbrake or at the limit,
- * weight transfer shown as pitch and roll), colliding with the city as a chain of circles.
+ * A car: the body (+ its see-through glass) and four wheels on springs, driven by the two-axle tyre model in
+ * physics/carsim.ts. Each wheel stands on what is under it (kerbs, ramps) and the body rides on them: it dives,
+ * squats, leans and bottoms out on a landing. It hits the city as a chain of circles with proper leverage (clip a
+ * corner and it spins), dents where it was hit, and a big enough hit or blast rolls it over (a box tumbling on the
+ * ground) until it comes to rest on its wheels, its side or its roof.
  */
 
 export interface CarSpec {
@@ -69,9 +73,17 @@ export class Vehicle {
   handbrake = false;
   driver: Driver = null;
   health = 1000;
-  /** smoothed for the body motion */
+  /** the drive model's state (gear, revs, slide; velocities are copied in and out: the game pushes cars about) */
+  readonly drive = newDrive();
+  /** the body on its springs: height, nose-down and left-up angle, and their rates */
+  private heave = 0;
+  private heaveV = 0;
   private pitch = 0;
+  private pitchV = 0;
   private roll = 0;
+  private rollV = 0;
+  /** how high each wheel stands (relative to pos.y) */
+  private wheelH = [0, 0, 0, 0];
   private lastVf = 0;
   private wheelSpin = 0;
   /** 0..1 how sideways it's going (for tyre smoke + squeal) */
@@ -101,6 +113,8 @@ export class Vehicle {
   private bodyMesh!: THREE.Mesh;
   private glassMesh: THREE.Mesh | null = null;
   private spins: THREE.Mesh[] = [];
+  /** the dark under the car: ambient light never gets there */
+  private contact!: THREE.Mesh;
   private far = false;
 
   /** swap to the light version beyond a few car lengths (and back) */
@@ -185,6 +199,11 @@ export class Vehicle {
       this.wheels.push(pivot);
     }
     this.group.add(this.body);
+    this.contact = new THREE.Mesh(contactGeo(), contactMat());
+    this.contact.scale.set(this.meta.W * 1.22, 1, this.meta.L * 1.1);
+    this.contact.position.y = 0.03;
+    this.contact.renderOrder = 1;
+    this.group.add(this.contact);
     this.halfL = this.meta.L / 2;
     this.halfW = this.meta.W / 2;
     this.radius = this.halfW;
@@ -208,88 +227,97 @@ export class Vehicle {
     this.yaw = yaw;
     this.vel.set(0, 0);
     this.yawRate = 0;
+    this.tumble = null;
+    this.upset = false;
+    this.still = 0;
+    this.group.rotation.set(0, yaw, 0);
     this.sync(0);
   }
 
+  /** what the wheels stand on (kerbs and all), how it grips, and a parked car in the way: set by the game */
+  static surface: ((x: number, z: number) => number) | null = null;
+  static gripAt: ((x: number, z: number) => number) | null = null;
+  static unpark: ((index: number) => void) | null = null;
+
+  /** turning inertia per unit of mass (a box's) */
+  get inertia() {
+    return ((this.meta.L * this.meta.L + this.meta.W * this.meta.W) / 12) * 1.15;
+  }
+
+  /** a push (change of speed, m/s) at a world point: moves and turns the car */
+  push(jx: number, jz: number, px = this.pos.x, pz = this.pos.z) {
+    const t = { vx: this.vel.x, vz: this.vel.y, r: this.yawRate };
+    shove(t, jx, jz, px - this.pos.x, pz - this.pos.z, this.inertia);
+    this.vel.set(t.vx, t.vz);
+    this.yawRate = THREE.MathUtils.clamp(t.r, -7, 7);
+    this.still = 0;
+  }
+
+  /** a contact at a world point with normal n (towards this car): bounce and scrape. Returns the closing speed */
+  private contactHit(px: number, pz: number, nx: number, nz: number, e: number, mu: number): number {
+    const ox = px - this.pos.x, oz = pz - this.pos.z;
+    const vx = this.vel.x + this.yawRate * oz, vz = this.vel.y - this.yawRate * ox;
+    const vn = vx * nx + vz * nz;
+    if (vn >= 0) return 0;
+    const I = this.inertia;
+    const ln = oz * nx - ox * nz;
+    const j = (-(1 + e) * vn) / (1 + (ln * ln) / I);
+    const tx = -nz, tz = nx;
+    const vt = vx * tx + vz * tz, lt = oz * tx - ox * tz;
+    const jt = THREE.MathUtils.clamp(-vt / (1 + (lt * lt) / I), -mu * j, mu * j);
+    this.push(nx * j + tx * jt, nz * j + tz * jt, px, pz);
+    return -vn;
+  }
+
+  /** seconds it has been standing still (a car at rest costs nothing) */
+  private still = 0;
+  private acc = 0;
+
   /** physics step (player, police and knocked AI cars) */
   step(dt: number, world: CollisionWorld, groundY: (x: number, z: number) => number) {
+    if (this.tumble) {
+      this.rolling(dt, world, groundY);
+      return;
+    }
+    // parked and at rest: nothing to do until something hits it
+    if (this.throttle === 0 && this.speed < 0.04 && Math.abs(this.yawRate) < 0.02 && !this.airborne && this.sinking === 0) {
+      this.still += dt;
+      if (this.still > 1.5) {
+        this.impact = this.landed = this.slip = 0;
+        this.vel.set(0, 0);
+        this.wreckT += dt;
+        if (this.health <= 0 && !this.destroyed) this.sync(dt);
+        return;
+      }
+    } else this.still = 0;
     const s = this.spec;
-    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
-    const rx = -fz, rz = fx;
-    let vf = this.vel.x * fx + this.vel.y * fz;
-    let vl = this.vel.x * rx + this.vel.y * rz;
     const dead = this.health <= 0 || this.sinking > 0;
-    const fly = this.airborne;
-    const thr = dead || fly ? 0 : this.throttle;
-    const brk = dead || fly ? 0 : this.brake;
-    // engine: strong low down, fading towards top speed
-    // (the handbrake locks the driven rear wheels: the engine can't push through it)
-    if (thr > 0 && this.handbrake) vf += s.accel * thr * 0.15 * dt;
-    else if (thr > 0) {
-      if (vf < -0.5) vf += 14 * thr * dt;
-      else vf += s.accel * thr * Math.max(0.08, 1 - (vf / s.vmax) ** 2) * dt;
+    const d = this.drive;
+    d.yaw = this.yaw;
+    d.vx = this.vel.x;
+    d.vz = this.vel.y;
+    d.r = this.yawRate;
+    const inp = { steer: this.steer, throttle: dead ? 0 : this.throttle, brake: dead ? 0.15 : this.brake, handbrake: this.handbrake, hold: this.driver ? 1 : 0.35 };
+    const grip = this.airborne ? 0 : (dead ? 0.6 : 1) * (Vehicle.gripAt?.(this.pos.x, this.pos.z) ?? 1);
+    if (this.airborne) d.r += (this.steer * 0.9 - d.r) * Math.min(1, dt * 1.5);
+    this.acc = Math.min(this.acc + dt, 0.1);
+    const H = 1 / 120;
+    const n = Math.max(1, Math.round(this.acc / H));
+    const h = this.acc / n;
+    this.acc = 0;
+    for (let k = 0; k < n; k++) {
+      stepDrive(d, s, this.meta.wb, inp, h, grip);
+      this.pos.x += d.vx * h;
+      this.pos.z += d.vz * h;
     }
-    if (brk > 0) {
-      if (vf > 0.5) vf -= 16 * brk * dt;
-      else vf -= 6 * brk * Math.max(0, 1 + vf / 12) * dt; // reverse
-    }
-    // rolling + air drag
-    vf -= vf * (0.02 + Math.abs(vf) * 0.0007) * dt;
-    if (thr === 0 && brk === 0) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 1.2 * dt);
-    if (this.handbrake) vf -= Math.sign(vf) * Math.min(Math.abs(vf), (this.drifting ? 2.2 : 6) * dt);
-    // steering: less lock at speed (more of it held in a drift, for the counter-steer)
-    const lock = 0.62 / (1 + Math.abs(vf) * (this.drifting ? 0.018 : 0.045));
-    const ang = this.steer * lock;
-    const wb = this.meta.wb;
-    const target = (vf * Math.tan(ang)) / wb;
-    // ---- drifting: the handbrake (or a big lift-and-turn / power-on flick in a lively car) breaks the rear loose;
-    // then the throttle holds the angle, the counter-steer catches it, and the car keeps most of its speed
-    const beta = Math.atan2(vl, Math.max(2, Math.abs(vf)));
-    const lively = (s.drifty ?? 1) * (s.accel >= 10 ? 1.15 : 0.9);
-    if (!fly && !dead && vf > 7) {
-      if (this.handbrake) this.drifting = true;
-      else if (thr > 0.6 && Math.abs(this.steer) > 0.75 && vf > 13 && lively > 1.05 && Math.abs(this.yawRate) > 0.35) this.drifting = true;
-    }
-    if (this.drifting) {
-      const settled = Math.abs(beta) < 0.09 && !this.handbrake;
-      this.driftOut = settled ? this.driftOut + dt : 0;
-      if (this.driftOut > 0.25 || vf < 4 || fly || dead) this.drifting = false;
-    }
-    let grip = fly ? 0 : s.grip * (dead ? 0.6 : 1);
-    if (this.drifting) {
-      // the rear lets go: the velocity follows the nose slowly
-      grip *= this.handbrake ? 0.16 : 0.3 / Math.min(1.6, lively);
-      // yaw: the steering (with the counter-steer it allows), the throttle pushing the tail out, the slide's own pull
-      const push = thr * Math.sign(beta || this.steer) * 0.55 * lively;
-      const want = target * 0.75 + push + beta * 0.25;
-      this.yawRate += (want - this.yawRate) * Math.min(1, 3.4 * dt);
-      // past ~75 degrees it's a spin
-      if (Math.abs(beta) > 1.3) this.yawRate *= 1 - Math.min(1, dt * 0.5);
-      // the sideways speed is fed back into forward speed (the throttle drives it through the slide)
-      vf += Math.abs(vl) * (0.1 + thr * 0.22) * dt;
-    } else if (fly) this.yawRate += (this.steer * 0.9 - this.yawRate) * Math.min(1, dt * 1.5);
-    else this.yawRate += (target - this.yawRate) * Math.min(1, 7 * dt);
-    // the lateral grip limit: past it the car slides
-    const latAcc = Math.abs(vf * this.yawRate);
-    const limit = s.grip * 1.55;
-    const over = this.drifting ? 0 : Math.max(0, latAcc - limit) / limit;
-    vl -= vl * Math.min(1, grip * (1 / (1 + over * 2)) * dt);
-    // the handbrake throws the tail out (drift entry)
-    if (this.handbrake && Math.abs(vf) > 6 && !fly) vl += this.yawRate * vf * 0.3 * dt;
-    this.driftAngle = this.drifting ? beta : 0;
-    this.slip = fly ? 0 : THREE.MathUtils.clamp(Math.abs(vl) / 6 + over * 0.8, 0, 1);
-    if (fly) {
-      // keep the momentum: the car turns under it, the velocity does not follow
-      const vx = this.vel.x, vz = this.vel.y;
-      this.yaw += this.yawRate * dt;
-      this.vel.set(vx, vz).multiplyScalar(1 - 0.004 * dt);
-    } else {
-      this.yaw += this.yawRate * dt;
-      this.vel.set(fx * vf + rx * vl, fz * vf + rz * vl);
-    }
-    // integrate
-    this.pos.x += this.vel.x * dt;
-    this.pos.z += this.vel.y * dt;
+    this.yaw = d.yaw;
+    this.vel.set(d.vx, d.vz);
+    this.yawRate = d.r;
+    this.drifting = d.drifting;
+    this.driftAngle = d.drifting ? d.beta : 0;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    const side = Math.abs(this.vel.x * fz - this.vel.y * fx);
+    this.slip = this.airborne ? 0 : THREE.MathUtils.clamp(Math.max(side / 6, d.slideF * 0.7, d.slideR * 0.8, d.spin * 0.6), 0, 1);
     // ground / water / flight
     const gy = groundY(this.pos.x, this.pos.z);
     const G = 11.5;
@@ -306,6 +334,11 @@ export class Vehicle {
       this.vel.multiplyScalar(1 - Math.min(1, dt * 1.5));
       this.yawRate *= 1 - Math.min(1, dt * 2);
     } else if (this.airborne) {
+      // thrown up by a blast, not a ramp: it goes end over end
+      if (this.air === 0 && this.vy > 7 && this.driver !== 'player') {
+        this.rollOver(this.vel.x, this.vy, this.vel.y, (Math.random() - 0.5) * 7, (Math.random() - 0.5) * 4, (Math.random() - 0.5) * 7);
+        return;
+      }
       this.air += dt;
       this.vy -= G * dt;
       this.pos.y += this.vy * dt;
@@ -315,6 +348,9 @@ export class Vehicle {
         this.pos.y = gy;
         this.vy = 0;
         this.airborne = false;
+        // down onto the springs
+        this.heaveV -= Math.min(5, this.landed * 0.45);
+        this.pitchV += THREE.MathUtils.clamp(this.airPitch * this.landed * 0.35, -2, 2);
       }
     } else {
       // ride the ground; where it falls away faster than the car can fall, it flies
@@ -323,7 +359,7 @@ export class Vehicle {
       const ballistic = this.pos.y + this.vy * dt - 0.5 * G * dt * dt;
       if (ny < ballistic - 0.03 && (this.vy > 1.2 || ny < -2) && dt > 0) {
         this.airborne = true;
-        this.air = 0;
+        this.air = 1e-4;
         this.takeoff.copy(this.pos);
         this.airPitch = this.grade;
         this.pos.y = ballistic;
@@ -335,38 +371,197 @@ export class Vehicle {
     }
     // the slope under the car (pitches the body on a ramp)
     if (!this.airborne && this.sinking === 0) {
-      const h = this.meta.L * 0.4;
-      const gF = groundY(this.pos.x + fx * h, this.pos.z + fz * h), gB = groundY(this.pos.x - fx * h, this.pos.z - fz * h);
-      this.grade = gF > -2 && gB > -2 ? Math.atan2(gF - gB, 2 * h) : 0;
+      const hh = this.meta.L * 0.4;
+      const gF = groundY(this.pos.x + fx * hh, this.pos.z + fz * hh), gB = groundY(this.pos.x - fx * hh, this.pos.z - fz * hh);
+      this.grade = gF > -2 && gB > -2 ? Math.atan2(gF - gB, 2 * hh) : 0;
     }
     // collisions with the city: three circles down the length
     this.impact = 0;
-    const n = 3;
-    for (let k = 0; k < n; k++) {
-      const off = (k / (n - 1) - 0.5) * (this.meta.L - this.meta.W) * 0.95;
+    const R = this.halfW * 0.98;
+    let shoved = -1;
+    for (let k = 0; k < 3; k++) {
+      const off = (k / 2 - 0.5) * (this.meta.L - this.meta.W) * 0.95;
       const cx = this.pos.x + fx * off, cz = this.pos.z + fz * off;
-      const hit = world.pushCircle(cx, cz, this.halfW * 0.98, this.pos.y + 0.3, (b) => b.kind === 'soft' || (b.kind === 'breakable' && this.speed > 4));
+      const hit = world.pushCircle(cx, cz, R, this.pos.y + 0.3, (b) => {
+        if (b.kind === 'soft' || (b.kind === 'breakable' && this.speed > 4)) return true;
+        // a parked car: hard enough and it is a loose one (the next frame's car-to-car contact takes it from there)
+        const pk = b.kind === 'car' ? (b.ref as { parked?: number } | undefined)?.parked : undefined;
+        if (pk === undefined || !Vehicle.unpark || (this.speed < 1.8 && this.throttle < 0.3)) return false;
+        const lx = (cx - b.x) * b.c - (cz - b.z) * b.s, lz = (cx - b.x) * b.s + (cz - b.z) * b.c;
+        if (Math.abs(lx) < b.hx + R && Math.abs(lz) < b.hz + R) shoved = pk;
+        return true;
+      });
       if (hit) {
         this.pos.x += hit.dx;
         this.pos.z += hit.dz;
-        const vn = this.vel.x * hit.nx + this.vel.y * hit.nz;
-        if (vn < 0) {
-          const e = 0.25;
-          this.vel.x -= (1 + e) * vn * hit.nx;
-          this.vel.y -= (1 + e) * vn * hit.nz;
-          // scrape: lose some tangential speed too
-          this.vel.multiplyScalar(1 - Math.min(0.5, Math.abs(vn) * 0.02));
-          this.impact = Math.max(this.impact, -vn);
-          // a hit off the centre line spins the car
-          this.yawRate += (off / this.halfL) * vn * 0.08 * Math.sign(hit.nx * rz - hit.nz * rx || 1);
+        const px = cx + hit.dx - hit.nx * R, pz = cz + hit.dz - hit.nz * R;
+        const vn = this.contactHit(px, pz, hit.nx, hit.nz, 0.22, 0.4);
+        if (vn > this.impact) {
+          this.impact = vn;
+          this.hitAt.set(px, this.pos.y + 0.55, pz);
         }
+        if (vn > 4) this.dent(px, pz, vn * 0.016);
       }
     }
-    if (this.impact > 4) this.damage(this.impact * this.impact * 0.6);
+    if (shoved >= 0) Vehicle.unpark!(shoved);
+    if (this.impact > 4) this.damage(this.impact ** 1.7 * 0.75);
     if (this.landed > 11) this.damage((this.landed - 11) ** 2 * 3);
     if (this.impact > 6) this.wreckT = 0;
     else this.wreckT += dt;
     this.sync(dt);
+  }
+
+  /** where it last hit something */
+  readonly hitAt = new THREE.Vector3();
+
+  // ------------------------------------------------------------------- rolling over
+  /** tumbling: the whole body as a box in the air and on the ground */
+  tumble: Tumble | null = null;
+  /** came to rest on its side or roof */
+  upset = false;
+
+  /** send it over: velocity (m/s) and spin (rad/s) in the world */
+  rollOver(vx: number, vy: number, vz: number, wx: number, wy: number, wz: number) {
+    if (this.tumble) {
+      this.tumble.v.add(new THREE.Vector3(vx - this.tumble.v.x, Math.max(0, vy), vz - this.tumble.v.z));
+      this.tumble.w.add(new THREE.Vector3(wx, wy, wz));
+      this.tumble.rest = 0;
+      return;
+    }
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
+    const com = this.pos.clone();
+    com.y += COM;
+    this.tumble = { com, v: new THREE.Vector3(vx, vy, vz), w: new THREE.Vector3(wx, wy, wz), q, rest: 0, right: 0 };
+    this.airborne = false;
+    this.drifting = false;
+    this.still = 0;
+  }
+
+  private rolling(dt: number, world: CollisionWorld, groundY: (x: number, z: number) => number) {
+    const t = this.tumble!;
+    this.impact = this.landed = this.slip = 0;
+    this.wreckT += dt;
+    // pushes from the game since the last step
+    t.v.x = this.vel.x;
+    t.v.z = this.vel.y;
+    if (this.airborne) {
+      t.v.y = Math.max(t.v.y, this.vy);
+      this.airborne = false;
+    }
+    const shell = { w: this.halfW * 0.95, l: this.halfL * 0.95, down: COM - 0.08, up: this.meta.H - COM };
+    if (t.right > 0) {
+      // set back on its wheels (the player's own car)
+      t.right -= dt;
+      const f = _v1.set(0, 0, 1).applyQuaternion(t.q);
+      _q.setFromAxisAngle(_v2.set(0, 1, 0), Math.atan2(f.x, f.z));
+      t.q.slerp(_q, Math.min(1, dt * 7));
+      const g = Math.max(0, groundY(t.com.x, t.com.z));
+      t.com.y += (g + COM + Math.max(0, t.right - 0.15) * 1.2 - t.com.y) * Math.min(1, dt * 9);
+      if (t.right <= 0) this.onWheels();
+      else this.poseTumble();
+      return;
+    }
+    const N = Math.max(1, Math.ceil(dt * 180));
+    for (let k = 0; k < N; k++)
+      tumbleStep(t, shell, dt / N, groundY, (x, y, z, speed, roof) => {
+        this.impact = Math.max(this.impact, speed);
+        this.hitAt.set(x, y + 0.1, z);
+        this.dent(x, z, speed * 0.012, roof ? 1.3 : 0.5);
+      });
+    const wet = t.com.y < -0.6 && groundY(t.com.x, t.com.z) < -2;
+    const hit = world.pushCircle(t.com.x, t.com.z, this.halfW * 1.25, Math.max(0, t.com.y - 0.6), (b) => b.kind === 'soft' || b.kind === 'breakable' || b.kind === 'car');
+    if (hit) {
+      t.com.x += hit.dx;
+      t.com.z += hit.dz;
+      const vn = t.v.x * hit.nx + t.v.z * hit.nz;
+      if (vn < 0) {
+        t.v.x -= 1.35 * vn * hit.nx;
+        t.v.z -= 1.35 * vn * hit.nz;
+        this.impact = Math.max(this.impact, -vn);
+        t.w.y += (Math.random() - 0.5) * -vn * 0.2;
+      }
+    }
+    if (this.impact > 4) this.damage(this.impact ** 1.7 * 0.6);
+    this.vel.set(t.v.x, t.v.z);
+    this.yawRate = t.w.y;
+    if (wet) {
+      this.onWheels();
+      this.pos.y = -0.6;
+      this.sinking = 0.01;
+      return;
+    }
+    const up = _v1.set(0, 1, 0).applyQuaternion(t.q).y;
+    if (up > 0.8 && t.rest > 0.1) {
+      this.onWheels();
+      return;
+    }
+    if (t.rest > (this.driver === 'player' ? 0.9 : 0.5)) {
+      if (this.driver === 'player' && this.health > 0) t.right = 0.9;
+      else if (!this.upset) {
+        this.upset = true;
+        this.siren = false;
+      }
+    }
+    this.poseTumble();
+  }
+
+  private onWheels() {
+    const t = this.tumble!;
+    const f = _v1.set(0, 0, 1).applyQuaternion(t.q);
+    this.yaw = Math.atan2(f.x, f.z);
+    this.pos.set(t.com.x, t.com.y - COM, t.com.z);
+    this.vel.set(t.v.x, t.v.z).multiplyScalar(0.5);
+    this.yawRate = 0;
+    this.vy = 0;
+    this.heave = 0.1;
+    this.tumble = null;
+    this.upset = false;
+    this.group.rotation.set(0, this.yaw, 0);
+    this.contact.visible = true;
+  }
+
+  private poseTumble() {
+    const t = this.tumble!;
+    this.group.quaternion.copy(t.q);
+    this.group.position.copy(t.com).add(_v1.set(0, -COM, 0).applyQuaternion(t.q));
+    this.pos.set(t.com.x, Math.max(0, t.com.y - COM), t.com.z);
+    const f = _v1.set(0, 0, 1).applyQuaternion(t.q);
+    this.yaw = Math.atan2(f.x, f.z);
+    this.contact.visible = false;
+    this.body.position.y = 0;
+    this.body.rotation.set(0, 0, 0);
+    for (let i = 0; i < 4; i++) this.wheels[i].position.y = this.meta.wr - 0.06;
+    this.lampsAndPaint(0);
+  }
+
+  // ------------------------------------------------------------------- dents
+  private dents = 0;
+  /** crumple the bodywork round a world point (the shader pushes the skin in and scuffs the paint) */
+  dent(px: number, pz: number, depth: number, y = 0.5 + Math.random() * 0.25) {
+    const u = this.mat.userData.kit as { uDent: { value: THREE.Vector4[] }; uDentN: { value: THREE.Vector3[] } };
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    const ox = px - this.pos.x, oz = pz - this.pos.z;
+    const lx = THREE.MathUtils.clamp(ox * fz - oz * fx, -this.halfW, this.halfW), lz = THREE.MathUtils.clamp(ox * fx + oz * fz, -this.halfL, this.halfL);
+    // the nearest old dent deepens; else a new one takes the next slot
+    let k = -1;
+    for (let i = 0; i < Math.min(this.dents, DENTS); i++) if (Math.hypot(u.uDent.value[i].x - lx, u.uDent.value[i].z - lz) < 0.55) k = i;
+    if (k < 0) k = this.dents++ % DENTS;
+    const d = u.uDent.value[k];
+    d.set(lx, y, lz, Math.min(0.3, (d.w && Math.hypot(d.x - lx, d.z - lz) < 0.6 ? d.w : 0) + depth));
+    const ax = Math.abs(lx) / this.halfW, az = Math.abs(lz) / this.halfL;
+    if (az > ax) u.uDentN.value[k].set(lx * -0.15, 0.1, -Math.sign(lz)).normalize();
+    else u.uDentN.value[k].set(-Math.sign(lx), 0.08, 0).normalize();
+  }
+  /** good as new */
+  repair() {
+    const u = this.mat.userData.kit as { uDent: { value: THREE.Vector4[] } };
+    for (const d of u.uDent.value) d.set(0, 0, 0, 0);
+    this.dents = 0;
+    this.health = 1000;
+    if (this.destroyed) {
+      this.destroyed = false;
+      (this.mat.userData.kit.uPaint.value as THREE.Color).copy(this.paint);
+    }
   }
 
   damage(amount: number) {
@@ -375,32 +570,88 @@ export class Vehicle {
     if (this.health <= 0) this.health = 0;
   }
 
-  /** visual: body pitch/roll, wheel spin/steer, lights */
+  /** visual: the body on its springs, wheels, lights */
   sync(dt: number) {
+    if (this.tumble) return;
     this.group.position.copy(this.pos);
     this.group.rotation.y = this.yaw;
     const vf = this.vf;
-    const acc = dt > 0 ? (vf - this.lastVf) / dt : 0;
+    const acc = dt > 0 ? THREE.MathUtils.clamp((vf - this.lastVf) / dt, -18, 18) : 0;
     this.lastVf = vf;
-    const latAcc = vf * this.yawRate;
-    const tp = THREE.MathUtils.clamp(-acc * 0.004, -0.05, 0.05);
-    const tr = THREE.MathUtils.clamp(latAcc * 0.006, -0.06, 0.06);
-    const k = Math.min(1, dt * 6);
-    this.pitch += (tp - this.pitch) * k;
-    this.roll += (tr - this.roll) * k;
+    const latAcc = THREE.MathUtils.clamp(vf * this.yawRate, -16, 16);
+    // each wheel stands on what is under it
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
+    const h = this.wheelH;
+    const onGround = !this.airborne && this.sinking === 0;
+    // (traffic keeps to its lane, which is flat)
+    const lane = this.driver === 'ai' && (this.ai as { loose?: number } | null)?.loose === 0;
+    const surf = onGround && Vehicle.surface && !this.far && !lane ? Vehicle.surface : null;
+    let avg = 0;
+    for (let i = 0; i < 4; i++) {
+      const [wx, wy] = this.meta.wheels[i];
+      let to = onGround ? 0 : -0.09; // (hanging in the air)
+      if (surf) to = Math.max(-0.2, Math.min(0.4, surf(this.pos.x + fz * wx - fx * wy, this.pos.z - fx * wx - fz * wy) - this.pos.y));
+      h[i] += (to - h[i]) * Math.min(1, dt * 24);
+      avg += h[i] / 4;
+    }
+    const sp = Math.abs(vf);
+    if (dt > 0) {
+      // the plane through the wheels, the weight moving about on it, and a road that isn't a table
+      const T = this.meta.wheels;
+      let front = 0, left = 0, nF = 0, nL = 0;
+      for (let i = 0; i < 4; i++) {
+        if (T[i][1] < 0) (front += h[i]), nF++;
+        if (T[i][0] > 0) (left += h[i]), nL++;
+      }
+      const slopeP = nF ? Math.atan2((front / nF - (avg * 4 - front) / (4 - nF)), this.meta.wb) : 0;
+      const slopeR = nL ? Math.atan2((left / nL - (avg * 4 - left) / (4 - nL)), this.meta.W * 0.85) : 0;
+      const rough = onGround ? Math.min(1, sp / 25) * 0.007 : 0;
+      const wob = Math.sin(this.pos.x * 0.9 + this.pos.z * 1.1) + Math.sin(this.pos.x * 2.3 - this.pos.z * 1.9) * 0.6;
+      const tp = -slopeP + THREE.MathUtils.clamp(-acc * 0.0052, -0.06, 0.075) - (this.drifting ? this.throttle * 0.015 : 0);
+      const tr = slopeR + THREE.MathUtils.clamp(latAcc * 0.0062, -0.085, 0.085);
+      const th = avg + wob * rough;
+      const n = Math.min(8, Math.max(1, Math.ceil(dt * 120))), q = Math.min(dt, 0.07) / n;
+      for (let k = 0; k < n; k++) {
+        this.heaveV += ((th - this.heave) * 150 - this.heaveV * 11) * q;
+        this.heave += this.heaveV * q;
+        if (this.heave < avg - 0.1) {
+          // on the bump stops
+          this.heave = avg - 0.1;
+          this.heaveV = Math.abs(this.heaveV) * 0.25;
+        }
+        this.pitchV += ((tp - this.pitch) * 95 - this.pitchV * 8.5) * q;
+        this.pitch += this.pitchV * q;
+        this.rollV += ((tr - this.roll) * 85 - this.rollV * 8) * q;
+        this.roll += this.rollV * q;
+      }
+    }
     const lean = this.airborne ? this.airPitch : this.grade;
+    this.body.position.y = this.heave;
     this.body.rotation.set(this.pitch - lean, 0, this.roll);
     if (this.sinking > 0) this.body.rotation.x = Math.min(0.5, this.sinking * 0.2);
+    this.contact.visible = this.sinking === 0 && !this.airborne;
+    this.contact.position.y = 0.03 + Math.max(0, avg);
+    this.contact.rotation.x = -lean;
+    // the rear wheels lock on the handbrake and spin up under too much power
     this.wheelSpin += (vf * dt) / this.meta.wr;
+    this.rearSpin += this.handbrake && sp > 1 ? 0 : ((vf + this.drive.spin * 16) * dt) / this.meta.wr;
+    const steer = this.driver === 'ai' ? this.steer * 0.5 : this.drive.delta;
     for (let i = 0; i < this.wheels.length; i++) {
       const w = this.wheels[i];
       const front = i < 2;
-      w.rotation.y = front ? this.steer * 0.55 : 0;
-      (w.children[0] as THREE.Object3D).rotation.x = this.wheelSpin;
+      w.position.y = this.meta.wr + h[i] + (lean ? Math.sin(lean) * -this.meta.wheels[i][1] : 0);
+      w.rotation.y = front ? steer : 0;
+      (w.children[0] as THREE.Object3D).rotation.x = front ? this.wheelSpin : this.rearSpin;
     }
+    this.lampsAndPaint(dt);
+  }
+  private rearSpin = 0;
+
+  private lampsAndPaint(dt: number) {
     const u = this.mat.userData.kit;
-    const braking = this.brake > 0.1 && vf > 0.5;
-    u.uLights.value.set(this.lights ? 1 : 0, braking ? 1 : 0, this.indicate < 0 ? (Math.sin(performance.now() / 160) > 0 ? 1 : 0) : 0, this.indicate > 0 ? (Math.sin(performance.now() / 160) > 0 ? 1 : 0) : 0);
+    const braking = this.brake > 0.1 && this.vf > 0.5 && this.driver !== null;
+    const blink = Math.sin(performance.now() / 160) > 0 ? 1 : 0;
+    u.uLights.value.set(this.lights ? 1 : 0, braking ? 1 : 0, this.indicate < 0 || this.hazards ? blink : 0, this.indicate > 0 || this.hazards ? blink : 0);
     if (this.siren) this.sirenPhase += dt * 1.6;
     u.uSiren.value = this.siren ? this.sirenPhase : -1;
     // a wrecked car: blackened and smoking
@@ -409,6 +660,8 @@ export class Vehicle {
       (u.uPaint.value as THREE.Color).setRGB(0.04, 0.035, 0.03);
     }
   }
+  /** both indicators (a car knocked off the road) */
+  hazards = false;
 
   /** world position of the driver's door (left side) */
   doorPos(out = new THREE.Vector3()) {
@@ -431,6 +684,34 @@ export class Vehicle {
   }
 }
 
+const COM = 0.55;
+export const DENTS = 6;
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q = new THREE.Quaternion();
+
+/** the soft dark patch under a car (shared by every car, and by the parked ones' instances) */
+let _cGeo: THREE.BufferGeometry | null = null, _cMat: THREE.MeshBasicMaterial | null = null;
+export function contactGeo() {
+  return (_cGeo ??= new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
+}
+export function contactMat() {
+  if (_cMat) return _cMat;
+  const W = 64, H = 128, d = new Uint8Array(W * H * 4);
+  const s = (a: number, b: number, x: number) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const u = Math.abs((x + 0.5) / W - 0.5) * 2, v = Math.abs((y + 0.5) / H - 0.5) * 2;
+      d[(y * W + x) * 4 + 3] = 255 * 0.82 * (1 - s(0.58, 1, u)) * (1 - s(0.74, 1, v));
+    }
+  const t = new THREE.DataTexture(d, W, H);
+  t.magFilter = t.minFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  _cMat = new THREE.MeshBasicMaterial({ map: t, color: 0x000000, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  return _cMat;
+}
+
 let _glass: THREE.MeshPhysicalMaterial | null = null;
 function glassMat() {
   return (_glass ??= makeCarGlass());
@@ -445,6 +726,9 @@ function cloneKitMat(base: THREE.MeshStandardMaterial, share?: Record<string, { 
   base.userData = {};
   const m = base.clone() as THREE.MeshStandardMaterial;
   base.userData = ud;
+  // (a physical material's copy() resets its defines: without KIT_CAR the paint was multiplied by the model's own
+  // dark preview colour and no lamp or siren ever lit)
+  m.defines = { ...base.defines };
   const mine = share ?? {
     tAlbedo: u.tAlbedo,
     tNormal: u.tNormal,
@@ -452,6 +736,8 @@ function cloneKitMat(base: THREE.MeshStandardMaterial, share?: Record<string, { 
     uLights: { value: new THREE.Vector4() },
     uSiren: { value: -1 },
     uEmissive: { value: 1 },
+    uDent: { value: Array.from({ length: DENTS }, () => new THREE.Vector4(0, 0, 0, 0)) },
+    uDentN: { value: Array.from({ length: DENTS }, () => new THREE.Vector3(0, 0, 1)) },
   };
   m.userData = { kit: mine };
   const obc = base.onBeforeCompile;

@@ -60,6 +60,11 @@ varying vec3 vKWorld;
 varying vec3 vKWorldN;
 varying vec3 vKTint;
 varying float vKSeed;
+#ifdef KIT_DENTS
+uniform vec4 uDent[6];
+uniform vec3 uDentN[6];
+varying float vKDent;
+#endif
 float kHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float kHash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 float kNoise(vec2 p) {
@@ -78,6 +83,8 @@ export function makeKitMaterial(o: KitMatOptions): THREE.MeshStandardMaterial {
     p.clearcoat = 1;
     p.clearcoatRoughness = 0.06;
   }
+  // (cars are open underneath and thin: drawn from both sides the shadow is whole and starts at the tyres)
+  if (o.car) mat.shadowSide = THREE.DoubleSide;
   if (o.ao) {
     mat.aoMap = o.ao;
     mat.aoMap.channel = 1;
@@ -90,6 +97,8 @@ export function makeKitMaterial(o: KitMatOptions): THREE.MeshStandardMaterial {
     uLights: { value: new THREE.Vector4(0, 0, 0, 0) },
     uSiren: { value: -1 },
     uEmissive: { value: o.emissive ?? 1 },
+    // (a car's dents: where (its own frame) and how deep, and which way the metal went; entities/vehicle.ts)
+    ...(o.car && !o.instanced ? { uDent: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) }, uDentN: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, 0, 1)) } } : {}),
   };
   mat.userData.kit = uniforms;
   const defs: Record<string, string> = {};
@@ -97,6 +106,7 @@ export function makeKitMaterial(o: KitMatOptions): THREE.MeshStandardMaterial {
   if (o.grime) defs.KIT_GRIME = '';
   if (o.ao) defs.KIT_AO = '';
   if (o.car) defs.KIT_CAR = '';
+  if (o.car && !o.instanced) defs.KIT_DENTS = '';
   mat.defines = { ...(mat.defines ?? {}), ...defs };
   mat.customProgramCacheKey = () => 'kit' + Object.keys(defs).join(',') + (o.physical ? 'p' : 's');
   mat.onBeforeCompile = (sh) => {
@@ -114,8 +124,32 @@ attribute vec3 iTint;
 uniform float uWind;`,
       )
       .replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+#ifdef KIT_DENTS
+// crumpled metal: the skin pushed in round each hit, creased, and its normals broken up with it
+vec3 kPush = vec3(0.0);
+vKDent = 0.0;
+for (int i = 0; i < 6; i++) {
+  if (uDent[i].w <= 0.0) continue;
+  vec3 dv = position - uDent[i].xyz;
+  float kr = 0.42 + uDent[i].w * 1.6;
+  float kd = length(dv * vec3(1.0, 1.15, 1.0)) / kr;
+  if (kd >= 1.0) continue;
+  float ks = 1.0 - kd * kd;
+  float kw = sin(position.x * 17.0 + position.y * 23.0) * sin(position.z * 19.0 - position.y * 13.0);
+  kPush += uDentN[i] * uDent[i].w * ks * (0.85 + 0.35 * kw);
+  objectNormal = normalize(objectNormal + (dv / kr * 0.9 + vec3(kw, 0.0, -kw) * 0.22) * ks * min(1.0, uDent[i].w * 7.0));
+  vKDent = max(vKDent, ks * min(1.0, uDent[i].w * 7.0));
+}
+#endif`,
+      )
+      .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+#ifdef KIT_DENTS
+transformed += kPush;
+#endif
 vKMat = aMat;
 vKCol = color;
 vKUv = uv;
@@ -257,6 +291,15 @@ if (kPaint) kTint = vKTint;
 if (kPaint) kTint *= vKTint;
 #endif
 diffuseColor.rgb = kA.rgb * kTint;
+float kScuff = 0.0;
+#ifdef KIT_DENTS
+if (vKDent > 0.01 && !kGlass) {
+  // the paint rubbed through to grey primer along the creases
+  float sc = kNoise(vec2(vKWorld.y * 34.0, (vKWorld.x + vKWorld.z) * 3.0)) * 0.7 + kNoise(vec2(vKWorld.x + vKWorld.z, vKWorld.y) * 11.0) * 0.3;
+  kScuff = smoothstep(0.6, 0.85, sc + vKDent * 0.15) * vKDent;
+  diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - vKDent * 0.2), vec3(0.16, 0.16, 0.17), kScuff * 0.75);
+}
+#endif
 float kAO = 1.0;
 #ifdef KIT_AO
 kAO = texture2D(aoMap, vAoMapUv).r;
@@ -264,19 +307,24 @@ kAO = texture2D(aoMap, vAoMapUv).r;
 diffuseColor.rgb *= mix(1.0, kAO, 0.45);
 #endif
 #ifdef KIT_GRIME
+if (kPaint && !kGlass) {
+  // painted stucco keeps its colour: pinks, mints and creams, not their greys
+  float pl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  diffuseColor.rgb = max(mix(vec3(pl), diffuseColor.rgb, 1.45), 0.0) * 1.08;
+}
 if (!kGlass && !kEmit) {
   float g = smoothstep(0.0, 1.6, vKWorld.y);
   float streak = kHash(floor(vKWorld.xz * 2.0 + vKWorld.y * 0.05));
-  diffuseColor.rgb *= mix(0.72 + 0.1 * streak, 1.0, g);
+  diffuseColor.rgb *= mix(0.82 + 0.06 * streak, 1.0, g);
   if (!kGround) {
     // rain streaks running down the walls: thin vertical noise, stronger under the roofline
     vec2 tw = normalize(vec2(-vKWorldN.z, vKWorldN.x) + 1e-5);
     float along = dot(vKWorld.xz, tw);
     float st = kNoise(vec2(along * 2.3, vKWorld.y * 0.12 + vKSeed * 40.0));
     st = smoothstep(0.55, 0.95, st) * (0.5 + 0.5 * kNoise(vec2(along * 0.4, vKWorld.y * 0.5)));
-    diffuseColor.rgb *= 1.0 - st * 0.16;
+    diffuseColor.rgb *= 1.0 - st * 0.08;
     // a damp, darker band at the foot of every wall
-    diffuseColor.rgb *= mix(0.82, 1.0, smoothstep(0.15, 0.9, vKWorld.y));
+    diffuseColor.rgb *= mix(0.88, 1.0, smoothstep(0.15, 0.9, vKWorld.y));
   }
   // wet: darker and glossier
   diffuseColor.rgb *= 1.0 - uWet * 0.35 * (1.0 - smoothstep(0.0, 0.5, vKWorldN.y - 0.5));
@@ -286,6 +334,9 @@ if (kGlass) diffuseColor.rgb = kTint * 0.35 + vec3(0.004, 0.006, 0.008);
 if (abs(kLayer - 20.0) < 0.5) {
   // sand: wind ripples, darker damp hollows and big soft dunes of tone, so it never reads as a tile
   vec2 sp = vKWorld.xz;
+  // pale shell sand: the scan's grain over a light base, not its own brown
+  float gr = dot(kA.rgb, vec3(0.33));
+  diffuseColor.rgb = vec3(0.70, 0.60, 0.455) * mix(1.0, clamp(gr * 3.4, 0.55, 1.35), 0.45) * mix(vec3(1.0), kTint, 0.35);
   float warp = kFbm(sp * 0.05) * 6.0;
   float rip = sin(dot(sp, vec2(0.8, 2.6)) * 1.7 + warp) * 0.5 + 0.5;
   float dune = kFbm(sp * 0.012 + 4.0);
@@ -301,7 +352,8 @@ if (abs(kLayer - 19.0) < 0.5 && kGround) {
   // lawn and sawgrass: off in the distance the averaged scan reads straw-yellow, real grass
   // keeps its green; darker clumps break it up
   float kFar = smoothstep(14.0, 90.0, length(vKWorld - cameraPosition));
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.7, 0.96, 0.58), kFar * 0.9);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.56, 0.82, 0.42), kFar * 0.9);
+  diffuseColor.rgb *= vec3(0.92, 1.0, 0.85);
   diffuseColor.rgb *= 0.82 + kFbm(vKWorld.xz * 0.11 + 5.0) * 0.32;
 }
 if (abs(kLayer - 16.0) < 0.5) {
@@ -427,7 +479,14 @@ if (kLeaf) {
         `#include <lights_physical_fragment>
 #ifdef USE_CLEARCOAT
 material.clearcoat = kCoat ? 1.0 : 0.0;
-material.clearcoatRoughness = 0.09;
+material.clearcoatRoughness = 0.055;
+#endif`,
+      ).replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+#ifdef USE_CLEARCOAT
+// waxed paint: the sky in the hood and along the shoulders reads stronger than 4 %
+if (kCoat) clearcoatSpecularIndirect *= 1.9 * (1.0 - kScuff * 0.8);
 #endif`,
       );
     }

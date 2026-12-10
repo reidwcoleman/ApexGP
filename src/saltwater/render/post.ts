@@ -98,18 +98,18 @@ export class Pipeline {
       this.ao = ao;
       this.composer.addPass(ao as unknown as import('postprocessing').Pass);
     }
-    this.bloom = new BloomEffect({ intensity: 0.75, luminanceThreshold: 1.5, luminanceSmoothing: 0.35, mipmapBlur: true, radius: 0.65 });
+    this.bloom = new BloomEffect({ intensity: 0.8, luminanceThreshold: 1.35, luminanceSmoothing: 0.4, mipmapBlur: true, radius: 0.65 });
     // ACES, then a photographic grade: a touch more contrast, a little less of ACES's own saturation push.
     // (AgX and PBR Neutral were tried 2026-12-04: in this pipeline both blow highlights to white blocks with
     // green speckle, even with the HDR sanitised first; ACES stays clean)
     this.tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
-    this.grade = new GradeEffect(0.32);
-    this.sat = new HueSaturationEffect({ saturation: 0.04 });
-    const vignette = new VignetteEffect({ offset: 0.3, darkness: 0.46 });
+    this.grade = new GradeEffect(0.36);
+    this.sat = new HueSaturationEffect({ saturation: 0.13 });
+    const vignette = new VignetteEffect({ offset: 0.3, darkness: 0.36 });
     // a camera's own grain, kept faint. (Chromatic fringing and an HDR sanitise pass were tried 2026-12-04 and cut:
     // a whole-screen pass each, for 60 fps)
     const grain = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: false });
-    grain.blendMode.opacity.value = chromebook() ? 0 : 0.11;
+    grain.blendMode.opacity.value = chromebook() ? 0 : 0.035;
     const smaa = new SMAAEffect({ preset: SMAAPreset.HIGH });
     // (perf) bloom, tone and the whole grade in one pass; the speed blur samples the image again, so it has its
     // own pass, switched off while it isn't blurring anything
@@ -156,10 +156,12 @@ export class Pipeline {
     }
   }
 
+  /** (resizing empties the canvas: it waits for the start of the next frame, or this one would be shown black) */
   setScale(s: number) {
     this.scale = s;
-    this.resize();
+    this.stale = true;
   }
+  private stale = false;
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -170,7 +172,22 @@ export class Pipeline {
     this.camera.updateProjectionMatrix();
   }
 
+  /** build every shader in the scene for the target it is really drawn into (compiled for the screen they would all be
+   *  built a second time, in the first frame, with the game frozen) */
+  async compile(objects: THREE.Object3D = this.scene) {
+    const r = this.renderer;
+    const was = r.getRenderTarget();
+    r.setRenderTarget(this.composer.inputBuffer);
+    const p = r.compileAsync(objects, this.camera, this.scene);
+    r.setRenderTarget(was);
+    await p;
+  }
+
   render(dt: number) {
+    if (this.stale) {
+      this.stale = false;
+      this.resize();
+    }
     this.renderer.info.reset();
     this.composer.render(dt);
   }

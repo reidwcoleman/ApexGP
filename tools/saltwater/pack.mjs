@@ -1,0 +1,199 @@
+#!/usr/bin/env node
+// Packs Saltwater's assets for the web: the kits, AO bakes, scans and skies in public/saltwater/{kits,tex,sky} (the
+// sources) -> a few small, content-hashed files in public/saltwater/pack + src/saltwater/assets/pack.gen.ts (the list).
+//   city    buildings, their far versions, props, with AO        needed to start
+//   cars    far versions, glass and wheels of every car          needed to start (stand in for the bodies)
+//   bodies  the full car bodies with AO                          streams in behind the game
+//   tex_lo / tex_hi   the scans at 512 / 1024                    start / behind the game
+//   sky_*   one HDR sky each: 8-bit detail x a tiny HDR map + the sun's energy apart
+// A pack is gzip('SWP1', u32 header length, JSON header, blobs). Geometry: quantised, vertex-cache ordered, meshopt.
+// Run after any change to the kits, scans or skies:  node tools/saltwater/pack.mjs [city cars tex sky]   (default: all)
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import crypto from 'node:crypto';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const kreq = createRequire(path.join(process.env.KILN_ROOT ?? path.join(process.env.HOME, 'Kiln'), 'package.json'));
+const { MeshoptEncoder } = await import('file://' + kreq.resolve('meshoptimizer'));
+await MeshoptEncoder.ready;
+const sharp = kreq('sharp');
+const SW = path.join(ROOT, 'public/saltwater');
+const OUT = path.join(SW, 'pack');
+const GEN = path.join(ROOT, 'src/saltwater/assets/pack.gen.ts');
+fs.mkdirSync(OUT, { recursive: true });
+const want = process.argv.slice(2);
+const doing = (k) => !want.length || want.includes(k);
+
+let list = {};
+try { list = JSON.parse(fs.readFileSync(GEN, 'utf8').match(/= (\{[\s\S]*?\}) as/)[1]); } catch { /* first run */ }
+
+class Pack {
+  blobs = [];
+  off = 0;
+  add(b) {
+    const buf = Buffer.from(b.buffer ?? b, b.byteOffset ?? 0, b.byteLength);
+    const at = [this.off, buf.length];
+    const pad = (4 - (buf.length % 4)) % 4;
+    this.blobs.push(buf, Buffer.alloc(pad));
+    this.off += buf.length + pad;
+    return at;
+  }
+  write(name, header) {
+    let hj = Buffer.from(JSON.stringify(header));
+    hj = Buffer.concat([hj, Buffer.from(' '.repeat((4 - (hj.length % 4)) % 4))]);
+    const head = Buffer.alloc(8);
+    head.write('SWP1', 0, 'latin1');
+    head.writeUInt32LE(hj.length, 4);
+    const raw = Buffer.concat([head, hj, ...this.blobs]);
+    const gz = zlib.gzipSync(raw, { level: 9 });
+    const file = `${name}.${crypto.createHash('sha1').update(gz).digest('hex').slice(0, 10)}.swp`;
+    for (const f of fs.readdirSync(OUT)) if (f.startsWith(name + '.')) fs.rmSync(path.join(OUT, f));
+    fs.writeFileSync(path.join(OUT, file), gz);
+    list[name] = [file, gz.length];
+    console.log(`${name.padEnd(12)} ${(gz.length / 1e6).toFixed(2)} MB`);
+  }
+}
+
+// ---------- kits ----------
+function readKit(name) {
+  const buf = fs.readFileSync(path.join(SW, 'kits', name + '.swk'));
+  const hl = buf.readUInt32LE(4);
+  return { header: JSON.parse(buf.subarray(8, 8 + hl).toString()), data: buf.subarray(8 + hl) };
+}
+const STRIDE = 28;
+function mesh(pack, kit, o) {
+  const A = (n, T) => { const [s, l] = o.blocks[n]; return new T(kit.data.buffer.slice(kit.data.byteOffset + s, kit.data.byteOffset + s + l)); };
+  const P = A('position', Float32Array), N = A('normal', Int8Array), U = A('uv', Float32Array), U1 = A('uv1', Uint16Array), C = A('color', Uint8Array), M = A('mat', Uint8Array), idx = A('index', Uint32Array);
+  const n = P.length / 3;
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], ul = [Infinity, Infinity], uh = [-Infinity, -Infinity];
+  for (let i = 0; i < P.length; i++) { lo[i % 3] = Math.min(lo[i % 3], P[i]); hi[i % 3] = Math.max(hi[i % 3], P[i]); }
+  for (let i = 0; i < U.length; i++) { ul[i % 2] = Math.min(ul[i % 2], U[i]); uh[i % 2] = Math.max(uh[i % 2], U[i]); }
+  const ext = Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1;
+  const us = [uh[0] - ul[0] || 1, uh[1] - ul[1] || 1];
+  const [remap, used] = MeshoptEncoder.reorderMesh(idx, true, true);
+  const b = new Uint8Array(used * STRIDE), dv = new DataView(b.buffer);
+  for (let i = 0; i < n; i++) {
+    const j = remap[i];
+    if (j === 0xffffffff) continue;
+    const q = j * STRIDE;
+    for (let c = 0; c < 3; c++) dv.setUint16(q + c * 2, Math.round(((P[i * 3 + c] - lo[c]) / ext) * 65535), true);
+    for (let c = 0; c < 2; c++) { dv.setUint16(q + 8 + c * 2, Math.round(((U[i * 2 + c] - ul[c]) / us[c]) * 65535), true); dv.setUint16(q + 12 + c * 2, U1[i * 2 + c], true); }
+    for (let c = 0; c < 4; c++) { dv.setUint8(q + 16 + c, C[i * 4 + c]); dv.setUint8(q + 20 + c, M[i * 4 + c]); dv.setInt8(q + 24 + c, N[i * 4 + c]); }
+  }
+  return {
+    verts: used, idx: idx.length, lo, ext, ul, us,
+    v: pack.add(MeshoptEncoder.encodeVertexBuffer(b, used, STRIDE)),
+    i: pack.add(MeshoptEncoder.encodeIndexBuffer(new Uint8Array(idx.buffer), idx.length, 4)),
+  };
+}
+async function object(pack, kit, o, withAo = true) {
+  const { blocks, verts, ao, ...meta } = o;
+  const e = { ...meta, mesh: mesh(pack, kit, o), ao: null };
+  if (ao && withAo) e.ao = pack.add(await sharp(path.join(SW, 'kits/ao', ao)).greyscale().webp({ quality: 62, effort: 6 }).toBuffer());
+  return e;
+}
+
+if (doing('city')) {
+  const pack = new Pack(), kits = {};
+  for (const k of ['buildings', 'props', 'buildings_lod']) {
+    const kit = readKit(k);
+    kits[k] = { layers: kit.header.layers, objects: [] };
+    for (const o of kit.header.objects) kits[k].objects.push(await object(pack, kit, o));
+  }
+  pack.write('city', { kits });
+}
+if (doing('cars')) {
+  const kit = readKit('cars');
+  const a = new Pack(), b = new Pack(), first = [], bodies = [];
+  for (const o of kit.header.objects) {
+    const full = !/_(lod|glass|wheel)/.test(o.name) && kit.header.objects.some((q) => q.name === o.name + '_lod');
+    if (full) {
+      const { blocks, verts, ao, ...meta } = o;
+      first.push({ ...meta, standin: o.name + '_lod', hasAo: !!ao }); // its far version stands in until the body is here
+      bodies.push(await object(b, kit, o));
+    } else first.push(await object(a, kit, o));
+  }
+  a.write('cars', { kits: { cars: { layers: kit.header.layers, objects: first } } });
+  b.write('bodies', { kits: { cars: { layers: kit.header.layers, objects: bodies } } });
+}
+
+// ---------- scans ----------
+if (doing('tex')) {
+  const layers = readKit('buildings').header.layers;
+  for (const [name, size, qc, qn] of [['tex_lo', 512, 62, 62], ['tex_hi', 1024, 78, 80]]) {
+    const pack = new Pack(), c = [], n = [];
+    for (const l of layers)
+      for (const [s, arr, q] of [['c', c, qc], ['n', n, qn]]) arr.push(pack.add(await sharp(path.join(SW, 'tex', `${l}_${s}.webp`)).resize(size, size).webp({ quality: q, effort: 6, smartSubsample: s === 'n' }).toBuffer()));
+    pack.write(name, { size, layers, c, n });
+  }
+}
+
+// ---------- skies ----------
+function readHdr(file) {
+  const b = fs.readFileSync(file);
+  let p = 0;
+  const line = () => { let s = ''; while (b[p] !== 10) s += String.fromCharCode(b[p++]); p++; return s; };
+  let l; do l = line(); while (!/^-Y/.test(l));
+  const [, h, w] = l.match(/-Y (\d+) \+X (\d+)/).map(Number);
+  const out = new Float32Array(w * h * 3), row = new Uint8Array(w * 4);
+  for (let y = 0; y < h; y++) {
+    if (b[p] !== 2 || b[p + 1] !== 2) throw new Error('old-style RLE');
+    p += 4;
+    for (let c = 0; c < 4; c++) for (let x = 0; x < w;) { let n = b[p++]; if (n > 128) { n -= 128; const v = b[p++]; while (n--) row[x++ * 4 + c] = v; } else while (n--) row[x++ * 4 + c] = b[p++]; }
+    for (let x = 0; x < w; x++) { const f = 2 ** (row[x * 4 + 3] - 136); for (let c = 0; c < 3; c++) out[(y * w + x) * 3 + c] = row[x * 4 + c] * f; }
+  }
+  return { w, h, d: out };
+}
+const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
+const half = (v) => { f32[0] = Math.min(v, 65000); const x = u32[0], e = ((x >> 23) & 255) - 112; return e <= 0 ? 0 : (e << 10) | ((x >> 13) & 1023); };
+if (doing('sky')) {
+  const CLAMP = 40, GW = 128, GH = 64;
+  for (const f of fs.readdirSync(path.join(SW, 'sky')).filter((f) => f.endsWith('.hdr'))) {
+    const { w, h, d } = readHdr(path.join(SW, 'sky', f));
+    // where the sun is, the energy of it above what the picture keeps, and the light falling on level ground
+    let best = -1, bx = 0, by = 0;
+    const irr = [0, 0, 0], sun = [0, 0, 0];
+    for (let y = 0; y < h; y++) {
+      const th = ((y + 0.5) / h) * Math.PI, sa = Math.sin(th) * ((2 * Math.PI) / w) * (Math.PI / h);
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 3;
+        const lum = d[i] * 0.2126 + d[i + 1] * 0.7152 + d[i + 2] * 0.0722;
+        if (y < h / 2 && lum > best) { best = lum; bx = x; by = y; }
+        for (let c = 0; c < 3; c++) {
+          const v = Math.min(d[i + c], 2e4);
+          if (y < h / 2) irr[c] += v * Math.cos(th) * sa;
+          if (v > CLAMP) sun[c] += (v - CLAMP) * sa;
+          d[i + c] = Math.min(v, CLAMP);
+        }
+      }
+    }
+    const phi = ((bx + 0.5) / w - 0.5) * 2 * Math.PI, el = (0.5 - (by + 0.5) / h) * Math.PI;
+    const dir = [Math.cos(phi) * Math.cos(el), Math.sin(el), Math.sin(phi) * Math.cos(el)];
+    // the tiny HDR map: each cell the brightest thing in it and its neighbours, so between cells it never drops under the picture
+    const cw = w / GW, ch = h / GH, mx = new Float32Array(GW * GH * 3), gain = new Float32Array(GW * GH * 3);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const g = (Math.floor(y / ch) * GW + Math.floor(x / cw)) * 3, i = (y * w + x) * 3; for (let c = 0; c < 3; c++) mx[g + c] = Math.max(mx[g + c], d[i + c]); }
+    for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) for (let c = 0; c < 3; c++) { let v = 1e-4; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) v = Math.max(v, mx[(Math.min(GH - 1, Math.max(0, y + a)) * GW + ((x + b + GW) % GW)) * 3 + c]); gain[(y * GW + x) * 3 + c] = v; }
+    const px = Buffer.alloc(w * h * 3), gh = new Uint16Array(GW * GH * 4);
+    for (let i = 0; i < GW * GH; i++) { for (let c = 0; c < 3; c++) gh[i * 4 + c] = half(gain[i * 3 + c]); gh[i * 4 + 3] = 15360; }
+    for (let y = 0; y < h; y++) {
+      const gy = Math.min(GH - 1, Math.max(0, (y + 0.5) / ch - 0.5)), y0 = Math.floor(gy), y1 = Math.min(GH - 1, y0 + 1), ty = gy - y0;
+      for (let x = 0; x < w; x++) {
+        const gx = (x + 0.5) / cw - 0.5, x0 = (Math.floor(gx) + GW) % GW, x1 = (x0 + 1) % GW, tx = gx - Math.floor(gx), i = (y * w + x) * 3;
+        for (let c = 0; c < 3; c++) {
+          const g = (gain[(y0 * GW + x0) * 3 + c] * (1 - tx) + gain[(y0 * GW + x1) * 3 + c] * tx) * (1 - ty) + (gain[(y1 * GW + x0) * 3 + c] * (1 - tx) + gain[(y1 * GW + x1) * 3 + c] * tx) * ty;
+          px[i + c] = Math.round(Math.sqrt(Math.min(1, d[i + c] / g)) * 255);
+        }
+      }
+    }
+    const pack = new Pack();
+    const name = 'sky_' + f.replace(/_puresky\.hdr$/, '').replace(/[^a-z0-9]+/g, '_');
+    const pic = pack.add(await sharp(px, { raw: { width: w, height: h, channels: 3 } }).webp({ quality: 86, effort: 6, smartSubsample: true }).toBuffer());
+    pack.write(name, { w, h, gw: GW, gh: GH, pic, gain: pack.add(new Uint8Array(gh.buffer)), dir, irr, sun });
+  }
+}
+
+fs.writeFileSync(GEN, `// written by tools/saltwater/pack.mjs: the packed assets, [file, bytes]\nexport const PACKS = ${JSON.stringify(list, null, 2)} as unknown as Record<string, [string, number]>;\n`);
+console.log('total', (Object.values(list).reduce((a, v) => a + v[1], 0) / 1e6).toFixed(1), 'MB');

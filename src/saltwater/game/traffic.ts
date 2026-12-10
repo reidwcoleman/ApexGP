@@ -34,11 +34,18 @@ export interface AiDriver {
   dest?: { x: number; z: number; arrived: boolean; runReds?: boolean };
   honk: number;
   fleeing: boolean;
+  /** how far it has pulled over to the kerb to let a siren by (m) */
+  pull?: number;
 }
 
 export class Traffic {
   readonly cars: Vehicle[] = [];
   max = 34;
+  /** cruisers on patrol among the traffic */
+  patrolMax = 2;
+  get patrols() {
+    return this.cars.filter((c) => c.type === 'police');
+  }
   private t = 0;
   private spawnT = 0;
   private r = Math.random;
@@ -97,7 +104,8 @@ export class Traffic {
       const dp = Math.hypot(p.x - near.x, p.z - near.z);
       if (dp < minD || dp > maxD) continue;
       if (this.cars.some((c) => Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < 12)) continue;
-      const type = TYPES[Math.floor(this.r() * TYPES.length)];
+      // there is always a patrol car or two about
+      const type = this.patrols.length < this.patrolMax ? 'police' : TYPES[Math.floor(this.r() * TYPES.length)];
       const v = new Vehicle(this.kit, type, this.tex, this.mats);
       const ai: AiDriver = { edge: e.id, dir, lane, s, speed: 8, cruise: (rd.lanes > 1 ? 16 : 12.5) * (0.85 + this.r() * 0.3), turn: null, loose: 0, waitT: 0, honk: 0, fleeing: false };
       v.ai = ai;
@@ -136,7 +144,7 @@ export class Traffic {
         this.cars.splice(i, 1);
       }
     }
-    const tmp = new THREE.Vector3();
+    const sirens = allVehicles.filter((v) => v.siren);
     for (const v of this.cars) {
       const ai = v.ai as AiDriver;
       v.lights = night > 0.45;
@@ -147,7 +155,7 @@ export class Traffic {
         v.handbrake = false;
         v.step(dt, this.world, this.groundY);
         if (v.speed < 0.5) ai.loose -= dt;
-        if (ai.loose <= 0 && v.health > 0) this.rejoin(v, ai);
+        if (ai.loose <= 0 && v.health > 0 && !v.tumble) this.rejoin(v, ai);
         continue;
       }
       const e = this.map.edges[ai.edge];
@@ -184,6 +192,16 @@ export class Traffic {
         if (side < 1.4 + ob.r) near = Math.min(near, ahead - v.halfL - ob.r);
       }
       if (near < Infinity) limit = Math.min(limit, Math.max(0, (near - 2.5) * 0.8));
+      // a siren coming up behind: over to the kerb and let it by
+      let yieldTo = 0;
+      for (const o of sirens) {
+        const dx = v.pos.x - o.pos.x, dz = v.pos.z - o.pos.z;
+        const d = Math.hypot(dx, dz);
+        if (o === v || d > 48 || v.type === 'police') continue;
+        if ((dx * Math.sin(o.yaw) + dz * Math.cos(o.yaw)) / (d || 1) > 0.3) yieldTo = 1.5;
+      }
+      ai.pull = (ai.pull ?? 0) + THREE.MathUtils.clamp((ai.turn ? 0 : yieldTo) - (ai.pull ?? 0), -1.2 * dt, 1.8 * dt);
+      if (yieldTo) limit = Math.min(limit, 4);
       if (ai.fleeing) limit = Math.max(limit, ai.cruise * 1.4);
       if (ai.dest) {
         // a story car: slow for the last stretch and stop at the destination
@@ -235,6 +253,10 @@ export class Traffic {
       const sd = this.stopDist(endNode, rd);
       if (ai.s >= e.len - sd) this.beginTurn(v, ai, e, endNode, choose?.(endNode, e) ?? undefined);
       this.lanePoint(e, ai.dir, ai.lane, Math.min(ai.s, e.len - sd), tmp);
+      if (ai.pull) {
+        tmp.x -= e.dz * ai.dir * ai.pull;
+        tmp.z += e.dx * ai.dir * ai.pull;
+      }
     }
     v.pos.x = tmp.x;
     v.pos.z = tmp.z;

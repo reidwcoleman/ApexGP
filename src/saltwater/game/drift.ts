@@ -23,6 +23,19 @@ const MEDALS = [
 ];
 const SAVE = 'saltwater.drift.v1';
 
+/** bright at the ground, gone at the top */
+export function riseTex() {
+  const d = new Uint8Array(64 * 4);
+  for (let y = 0; y < 64; y++) {
+    const v = Math.round(255 * Math.pow(1 - y / 63, 2.2));
+    d.set([v, v, v, 255], y * 4);
+  }
+  const t = new THREE.DataTexture(d, 1, 64);
+  t.magFilter = t.minFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
 export class Drift {
   private rings: THREE.Mesh[] = [];
   private run: { z: Zone; t: number; score: number; chain: number; slideT: number; idle: number } | null = null;
@@ -36,7 +49,7 @@ export class Drift {
     } catch {
       /* none yet */
     }
-    const mat = new THREE.MeshBasicMaterial({ color: 0xff9f43, transparent: true, opacity: 0.38, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+    const mat = new THREE.MeshBasicMaterial({ color: 0xff9f43, map: riseTex(), transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
     for (const z of ZONES) {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 3, 48, 1, true), mat);
       m.position.set(z.x, g.groundY(z.x, z.z) + 1.5, z.z);

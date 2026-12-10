@@ -123,6 +123,20 @@ export class Director {
     this.actors.delete(id);
   }
 
+  /** everybody has loaded: whoever was played by a stand-in gets their own face */
+  recast() {
+    for (const [id, a] of this.actors) {
+      if (!a.h.standin) continue;
+      const { pos, heading, state } = a.h;
+      const car = a.car;
+      const at = pos.clone();
+      a.h.dispose();
+      this.actors.delete(id);
+      this.place(id, at.x, at.z, heading).state = state;
+      if (car) this.seat(id, car);
+    }
+  }
+
   actor(id: string): Human | null {
     return this.actors.get(id)?.h ?? null;
   }

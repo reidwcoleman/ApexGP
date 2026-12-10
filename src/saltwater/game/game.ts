@@ -25,6 +25,8 @@ import { Drift } from './drift';
 import { Apocalypse } from './apocalypse';
 import { Chat } from '../ui/chat';
 import { LampPools } from '../render/lampPools';
+import { Skids } from '../render/skids';
+import { boxContact } from '../physics/collide';
 import type { PeopleKit } from '../../people/Humans';
 import type { Lot } from '../world/map';
 
@@ -69,6 +71,7 @@ export class Game implements MissionAPI {
   readonly hud: Hud;
   readonly audio = new Audio();
   readonly fx: Fx;
+  readonly skids: Skids;
   readonly traffic: Traffic;
   readonly peds: Peds;
   readonly police: Police;
@@ -108,6 +111,7 @@ export class Game implements MissionAPI {
   camPitch = -0.18;
   private camDist = 4.4;
   private camLookT = 0;
+  private camPull = 0;
   aiming = false;
   shake = 0;
   private hurtT = 0;
@@ -133,6 +137,7 @@ export class Game implements MissionAPI {
   /** the Stiletto a new game starts in */
   myCar: Vehicle | null = null;
   private tmpV = new THREE.Vector3();
+  private beaconAt = new THREE.Vector3();
 
   constructor(readonly d: GameDeps) {
     this.input = new Input(d.canvas);
@@ -143,6 +148,11 @@ export class Game implements MissionAPI {
     this.traffic = new Traffic(city.map, d.cars, d.tex, this.carMats, scene, city.collide, gy);
     this.kerbside = new ParkedCars(city.map.parked, d.cars, d.tex, city.collide);
     scene.add(this.kerbside.group);
+    this.skids = new Skids(scene);
+    // what cars drive on: kerbs have a height, sand and grass give way
+    Vehicle.surface = (x, z) => Math.max(city.groundY(x, z), this.kerbY(x, z));
+    Vehicle.gripAt = (x, z) => (this.softGround(x, z) ? 0.68 : 1);
+    Vehicle.unpark = (i) => this.unpark(i);
     this.peds = new Peds(city.map, d.people, scene, city.collide, gy, (x, z) => this.kerbY(x, z));
     this.police = new Police(city.map, d.cars, d.tex, this.carMats, d.people, scene, city.collide, gy, this.traffic);
     this.police.onShoot = (a, b, hit) => {
@@ -192,7 +202,7 @@ export class Game implements MissionAPI {
       this.gore.carHit(h, c, v);
       if (v && v === this.inCar) {
         this.peds.scare(h.pos.x, h.pos.z, 40);
-        if (this.police.cops.some((cp) => cp.car.pos.distanceTo(h.pos) < 60)) this.police.crime(c.speed > 13 ? 0.5 : 0.25, h.pos);
+        if (this.police.watching(h.pos, 60)) this.police.crime(c.speed > 13 ? 0.5 : 0.25, h.pos);
       }
     };
     this.arsenal = new Arsenal(this);
@@ -230,14 +240,17 @@ export class Game implements MissionAPI {
       const v = atOk ? this.spawnCar(p.get('car') ?? 'sports', at[0], at[1], (at[2] ?? 0) + Math.PI) : this.spawnCar(p.get('car') ?? 'sports', 603, f.z, Math.PI);
       this.enter(v);
     }
-    // a new game starts behind the wheel of your own Stiletto, at the kerb outside the Seaglass
+    // a new game starts behind the wheel of your own Stiletto, in the lane outside the Seaglass (clear of the
+    // parked row: the first press of W should go somewhere)
     if (!p.has('test') && !p.has('mission') && !atOk && !p.has('onfoot')) {
-      const v = this.spawnCar('stiletto', 603, f.z, Math.PI, 0x1f8fff);
+      const v = this.spawnCar('stiletto', 601.8, f.z, Math.PI, 0x1f8fff);
       this.enter(v);
       this.myCar = v;
     }
+    // cruisers at the kerb outside the station
+    for (const dx of [0, 14, -14]) this.parkedCar({ x: STATION.x + dx, z: STATION.z }, 'police', 0x101214);
     if (p.has('wanted')) this.heat(parseInt(p.get('wanted')!));
-    this.peds.prewarm(26);
+    this.peds.prewarm(10);
     this.hud.help('<kbd>WASD</kbd> move · <kbd>Shift</kbd> run · <kbd>F</kbd> car · <kbd>RMB</kbd> aim · <kbd>LMB</kbd> fire · <kbd>1</kbd>–<kbd>0</kbd> weapon slots (again: next in the slot) · <kbd>R</kbd> reload · <kbd>T</kbd> chat<br><kbd>Space</kbd> handbrake / drift · <kbd>RMB</kbd>+<kbd>LMB</kbd> in a car: drive-by · <kbd>C</kbd> fish at the water · <kbd>H</kbd> horn · <kbd>Q</kbd> radio · <kbd>E</kbd> mission · <kbd>M</kbd> map · <kbd>Esc</kbd> pause');
     if (p.has('play') || p.has('test') || p.has('mission')) this.startPlay();
     else this.showTitle();
@@ -384,6 +397,37 @@ export class Game implements MissionAPI {
   }
 
   groundY = (x: number, z: number) => this.d.city.groundY(x, z);
+
+  /** sand or grass (not a road, a pavement or concrete) */
+  softGround(x: number, z: number) {
+    const m = this.d.city.map;
+    for (const q of m.rects) if ((q.kind === 'sand' || q.kind === 'green' || q.kind === 'park' || q.kind === 'swamp') && x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1) return !m.roadAt(x, z) && this.kerbY(x, z) === 0;
+    return false;
+  }
+
+  /** a parked car somebody has driven into: from now on it's a real one, and it moves */
+  private unpark(i: number) {
+    const p = this.kerbside.at(i);
+    if (!p) return;
+    this.kerbside.take(i);
+    const v = this.spawnCar(p.type, p.x, p.z, p.rot, p.paint);
+    v.handbrake = true;
+    v.hazards = true; // (the alarm)
+    setTimeout(() => (v.hazards = false), 9000);
+    this.loosened.push(v);
+    // the oldest ones out of sight are cleared away
+    while (this.loosened.length > 14) {
+      const k = this.loosened.findIndex((o) => o !== this.inCar && o.pos.distanceTo(this.focus) > 90);
+      if (k < 0) break;
+      const [o] = this.loosened.splice(k, 1);
+      const j = this.parked.indexOf(o);
+      if (j >= 0) {
+        this.parked.splice(j, 1);
+        o.dispose();
+      }
+    }
+  }
+  private loosened: Vehicle[] = [];
 
   /** line of sight between two points (no building in between) */
   los = (a: THREE.Vector3, b: THREE.Vector3) => {
@@ -649,11 +693,12 @@ export class Game implements MissionAPI {
   enter(v: Vehicle) {
     // take it from traffic (the driver jumps out and runs)
     if (v.driver === 'ai' && this.traffic.cars.includes(v)) {
+      if (v.type === 'police') this.police.crime(1, v.pos);
       this.traffic.release(v);
       this.parked.push(v);
       this.peds.scare(v.pos.x, v.pos.z, 15);
       this.audio.burst('glass', 0.5, 0);
-      if (this.police.cops.some((c) => c.car.pos.distanceTo(v.pos) < 50)) this.police.crime(1, v.pos);
+      if (this.police.watching(v.pos, 50)) this.police.crime(1, v.pos);
     }
     if (v.driver === 'police') {
       // a cruiser: a serious crime
@@ -708,7 +753,7 @@ export class Game implements MissionAPI {
         h.knock(dx, dz, 3);
         this.audio.burst('thud', 0.8, 0);
         this.peds.scare(this.me.pos.x, this.me.pos.z, 12);
-        if (this.police.cops.some((c) => c.car.pos.distanceTo(this.me.pos) < 40) || this.police.officers.includes(h)) this.police.crime(0.5, this.me.pos);
+        if (this.police.watching(this.me.pos, 40) || this.police.officers.includes(h)) this.police.crime(0.5, this.me.pos);
         break;
       }
     }
@@ -983,13 +1028,15 @@ export class Game implements MissionAPI {
     }
     for (const v of this.parked) if (v !== this.inCar) {
       v.throttle = 0;
-      v.brake = 1;
-      // the handbrake too: brake alone at a standstill is reverse gear (parked cars crept backwards)
-      v.handbrake = !this.raceState?.racers.includes(v);
+      // left on the handbrake: it stays put, but a good shove moves it (the foot brake is reverse gear at a standstill)
+      const racer = !!this.raceState?.racers.includes(v);
+      v.brake = racer ? 1 : 0;
+      v.handbrake = !racer;
       v.step(dt, world, this.groundY);
     }
     this.updateRace(dt);
     this.carCollisions(dt);
+    this.tyreFx(dt);
     this.extras.update(realDt, dt);
     this.arsenal.update(dt);
     this.gore.update(dt);
@@ -1085,6 +1132,16 @@ export class Game implements MissionAPI {
     const fast = this.inCar ? this.inCar.speed : this.extras.ride ? Math.abs(this.extras.ride.speed) : 0;
     this.d.pipe.speedBlur = this.story.cut ? 0 : this.jets.flying ? THREE.MathUtils.clamp((this.jets.piloted!.speed - 90) / 80, 0, 0.45) : THREE.MathUtils.clamp((fast - 24) / 30, 0, 1) * (this.inCar?.airborne ? 0.5 : 1);
     this.updateHud(dt);
+    // the nearest light bar sweeps the street round it
+    let bar: Vehicle | null = null, barD = 70;
+    for (const v of this.allVehicles) {
+      const dd = v.siren ? v.pos.distanceTo(P) : Infinity;
+      if (dd < barD) {
+        barD = dd;
+        bar = v;
+      }
+    }
+    this.fx.beacon = bar ? { at: this.beaconAt.set(bar.pos.x, bar.pos.y + 2.1, bar.pos.z), phase: bar.sirenPhase, k: 18 + night * 48 } : null;
     this.fx.update(dt);
     // ---------------- camera
     if (this.apocalypse.active) this.apocalypse.camera(realDt);
@@ -1103,7 +1160,7 @@ export class Game implements MissionAPI {
         sirenPh = c.car.sirenPhase;
       }
     }
-    this.audio.update(dt, { inCar: !!this.inCar, speed: this.inCar?.speed ?? 0, throttle: this.inCar?.throttle ?? 0, slip: this.inCar?.slip ?? 0, sirenD, sirenPhase: sirenPh, beachD: Math.abs(P.x - 690), radio: this.radioOn, night, superCar: this.inCar?.type === 'stiletto' || this.inCar?.type === 'tarpon' || this.inCar?.type === 'vortex', jet: this.jets.flying ? this.jets.piloted!.throttle + (i.down('ShiftLeft') ? 0.5 : 0) : -1 });
+    this.audio.update(dt, { inCar: !!this.inCar, speed: this.inCar?.speed ?? 0, throttle: this.inCar?.throttle ?? 0, slip: this.inCar?.slip ?? 0, sirenD, sirenPhase: sirenPh, beachD: Math.abs(P.x - 690), radio: this.radioOn, night, superCar: this.inCar?.type === 'stiletto' || this.inCar?.type === 'tarpon' || this.inCar?.type === 'vortex', rpm: this.inCar?.drive.rpm, shifting: (this.inCar?.drive.shift ?? 0) > 0, jet: this.jets.flying ? this.jets.piloted!.throttle + (i.down('ShiftLeft') ? 0.5 : 0) : -1 });
     // ---------------- save now and then
     this.saveT -= dt;
     if (this.saveT <= 0) {
@@ -1234,15 +1291,12 @@ export class Game implements MissionAPI {
     if (v.impact > 3) {
       this.audio.burst('impact', Math.min(1, v.impact / 15), 0);
       this.shake = Math.max(this.shake, Math.min(0.35, v.impact * 0.02));
-      if (v.impact > 12) this.fx.debris(v.pos.clone().setY(0.8), [v.paint.r, v.paint.g, v.paint.b], 10);
+      if (v.impact > 5) this.fx.sparks(v.hitAt, Math.min(26, Math.floor(v.impact * 1.4)));
+      if (v.impact > 10) this.fx.debris(v.hitAt, [v.paint.r, v.paint.g, v.paint.b], 10);
+      if (v.impact > 12) this.audio.burst('glass', 0.5, 0);
     }
-    // smoke from the tyres
-    if (v.slip > 0.35 && v.speed > 5) {
-      const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
-      for (const s of [-1, 1]) this.fx.tyreSmoke(new THREE.Vector3(v.pos.x - fx * v.halfL * 0.6 - fz * s * v.halfW * 0.8, 0, v.pos.z - fz * v.halfL * 0.6 + fx * s * v.halfW * 0.8), (v.slip - 0.35) * 1.5);
-    }
-    if (v.health < 300) this.fx.smoke(v.pos.clone().add(new THREE.Vector3(Math.sin(v.yaw) * v.halfL * 0.7, 1.0, Math.cos(v.yaw) * v.halfL * 0.7)), 1 - v.health / 300);
-    if (v.health <= 0) this.fx.fire(v.pos.clone().add(new THREE.Vector3(Math.sin(v.yaw) * v.halfL * 0.6, 0.9, Math.cos(v.yaw) * v.halfL * 0.6)));
+    if (v.health < 300 && Math.random() < dt * (8 + (300 - v.health) * 0.05)) this.fx.smoke(v.pos.clone().add(new THREE.Vector3(Math.sin(v.yaw) * v.halfL * 0.7, 1.0, Math.cos(v.yaw) * v.halfL * 0.7)), 1 - v.health / 300);
+    if (v.health <= 0 && Math.random() < dt * 40) this.fx.fire(v.pos.clone().add(new THREE.Vector3(Math.sin(v.yaw) * v.halfL * 0.6, 0.9, Math.cos(v.yaw) * v.halfL * 0.6)));
     // in the sea
     if (v.sinking > 2.5) {
       this.exit();
@@ -1265,74 +1319,129 @@ export class Game implements MissionAPI {
     this.me.seated(dt);
   }
 
-  /** car vs car: circle chains, mass-weighted push, inelastic exchange */
+  /** every car that is working its tyres: smoke, rubber on the road, dust and turf off it */
+  private tyreFx(dt: number) {
+    const P = this.focus;
+    for (const v of this.allVehicles) {
+      const d = v.drive;
+      if (v.driver === 'ai' && (v.ai as AiDriver | null)?.loose === 0) continue;
+      if (!v.tumble && v.speed < 0.4 && d.spin < 0.1) continue;
+      if (v.tumble) {
+        if (v.impact > 2.5) {
+          this.fx.sparks(v.hitAt, Math.min(24, Math.floor(v.impact * 2)));
+          if (v.impact > 6) this.fx.debris(v.hitAt, [v.paint.r, v.paint.g, v.paint.b], 8);
+          this.audio.burst('impact', Math.min(1, v.impact / 12), v.pos.distanceTo(P));
+          if (v === this.inCar) this.shake = Math.max(this.shake, Math.min(0.4, v.impact * 0.03));
+        }
+        if (v.health < 300 && Math.random() < dt * 12) this.fx.smoke(v.pos.clone().setY(v.pos.y + 1), 1 - v.health / 300);
+        continue;
+      }
+      if (v.airborne || v.sinking > 0 || v.pos.distanceTo(P) > 110) {
+        for (let i = 0; i < 4; i++) this.skids.lay(v, i, 0, 0, 0, 1, 0, 0, 0);
+        continue;
+      }
+      const sp = v.speed;
+      const locked = v.brake > 0.85 && v.vf > 9 ? 0.4 : 0;
+      const rear = Math.max(d.slideR, d.drifting ? 0.45 + Math.min(0.5, Math.abs(d.beta)) : 0, v.handbrake && sp > 3 ? 0.9 : 0, d.spin * 0.8, locked * 0.6);
+      const front = Math.max(d.slideF * 0.8, d.drifting ? 0.2 : 0, locked);
+      if (rear < 0.1 && front < 0.1 && sp < 6) {
+        for (let i = 0; i < 4; i++) this.skids.lay(v, i, 0, 0, 0, 1, 0, 0, 0);
+        continue;
+      }
+      const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+      const soft = this.softGround(v.pos.x, v.pos.z);
+      const T = v.meta.wheels;
+      for (let i = 0; i < 4; i++) {
+        const k = i < 2 ? front : rear;
+        const x = v.pos.x + fz * T[i][0] - fx * T[i][1], z = v.pos.z - fx * T[i][0] - fz * T[i][1];
+        if (soft) {
+          // off the road: it throws the ground up behind it
+          this.skids.lay(v, i, x, v.pos.y, z, v.vel.x, v.vel.y, 0.24, Math.max(k, sp > 2 ? 0.3 : 0));
+          if (i > 1 && Math.random() < dt * (sp * 0.9 + k * 30)) this.fx.dust(this.tmpV.set(x, v.pos.y, z), v.vel.x, v.vel.y, x > 600 || z > 500);
+          continue;
+        }
+        this.skids.lay(v, i, x, v.pos.y, z, v.vel.x || fx, v.vel.y || fz, 0.23, k);
+        if (i > 1 && k > 0.42 && Math.random() < dt * 34 * k) this.fx.tyreSmoke(this.tmpV.set(x, v.pos.y, z), Math.min(1, k));
+      }
+    }
+  }
+
+  /** car against car: turned boxes, an impulse where they touch (so a clipped corner spins), friction along the panels */
   private carCollisions(dt: number) {
     const cars = this.allVehicles.filter((v) => v.pos.distanceTo(this.focus) < 120);
-    const circ = (v: Vehicle) => {
-      const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
-      const r = v.halfW * 0.95;
-      const o = (v.meta.L - v.meta.W) * 0.48;
-      return [[v.pos.x - fx * o, v.pos.z - fz * o, r], [v.pos.x, v.pos.z, r], [v.pos.x + fx * o, v.pos.z + fz * o, r]];
-    };
     for (let a = 0; a < cars.length; a++) {
       const A = cars[a];
       for (let b = a + 1; b < cars.length; b++) {
         const B = cars[b];
-        if (Math.abs(A.pos.x - B.pos.x) > 7 || Math.abs(A.pos.z - B.pos.z) > 7) continue;
-        let best = 0, nx = 0, nz = 0;
-        for (const [ax, az, ar] of circ(A))
-          for (const [bx, bz, br] of circ(B)) {
-            const dx = ax - bx, dz = az - bz;
-            const d = Math.hypot(dx, dz);
-            const pen = ar + br - d;
-            if (pen > best && d > 1e-4) {
-              best = pen;
-              nx = dx / d;
-              nz = dz / d;
-            }
-          }
-        if (best <= 0) continue;
+        if (Math.abs(A.pos.x - B.pos.x) > 7 || Math.abs(A.pos.z - B.pos.z) > 7 || Math.abs(A.pos.y - B.pos.y) > 1.3) continue;
+        const c = boxContact(A.pos.x, A.pos.z, A.yaw, A.halfW * 0.96, A.halfL * 0.97, B.pos.x, B.pos.z, B.yaw, B.halfW * 0.96, B.halfL * 0.97);
+        if (!c) continue;
+        const { nx, nz } = c;
         const kinA = A.driver === 'ai' && (A.ai as AiDriver | null)?.loose === 0;
         const kinB = B.driver === 'ai' && (B.ai as AiDriver | null)?.loose === 0;
-        // a hard hit knocks traffic loose
-        const rvx = A.vel.x - B.vel.x, rvz = A.vel.y - B.vel.y;
+        const ax = c.x - A.pos.x, az = c.z - A.pos.z, bx = c.x - B.pos.x, bz = c.z - B.pos.z;
+        const wA = kinA ? 0 : A.yawRate, wB = kinB ? 0 : B.yawRate;
+        const rvx = A.vel.x + wA * az - B.vel.x - wB * bz, rvz = A.vel.y - wA * ax - B.vel.y + wB * bx;
         const vn = rvx * nx + rvz * nz;
-        const hard = Math.abs(vn) > 2.5;
+        // whose fault: the one closing faster before the hit (they ram you too)
+        const inA = -(A.vel.x * nx + A.vel.y * nz), inB = B.vel.x * nx + B.vel.y * nz;
+        const blame = A === this.inCar ? inA > inB : inB > inA;
+        // a hard hit knocks traffic loose
+        const hard = vn < -2.2;
         if (kinA && hard && A.ai) (A.ai as AiDriver).loose = 4;
         if (kinB && hard && B.ai) (B.ai as AiDriver).loose = 4;
-        const ma = kinA && !hard ? 1e6 : A.spec.mass, mb = kinB && !hard ? 1e6 : B.spec.mass;
+        const ma = kinA && !hard ? 1e7 : A.spec.mass, mb = kinB && !hard ? 1e7 : B.spec.mass;
         const wa = mb / (ma + mb), wb = ma / (ma + mb);
-        A.pos.x += nx * best * wa;
-        A.pos.z += nz * best * wa;
-        B.pos.x -= nx * best * wb;
-        B.pos.z -= nz * best * wb;
+        const out = c.depth * 0.8;
+        A.pos.x += nx * out * wa;
+        A.pos.z += nz * out * wa;
+        B.pos.x -= nx * out * wb;
+        B.pos.z -= nz * out * wb;
         if (vn < 0) {
-          const e = 0.2;
-          const j = (-(1 + e) * vn) / (1 / ma + 1 / mb);
-          A.vel.x += (j / ma) * nx;
-          A.vel.y += (j / ma) * nz;
-          B.vel.x -= (j / mb) * nx;
-          B.vel.y -= (j / mb) * nz;
+          const la = az * nx - ax * nz, lb = bz * nx - bx * nz;
+          const e = vn < -8 ? 0.12 : 0.25;
+          const j = (-(1 + e) * vn) / ((1 + (la * la) / A.inertia) / ma + (1 + (lb * lb) / B.inertia) / mb);
+          const tx = -nz, tz = nx;
+          const vt = rvx * tx + rvz * tz;
+          const jt = THREE.MathUtils.clamp(-vt / (1.6 / ma + 1.6 / mb), -0.3 * j, 0.3 * j);
+          const jx = nx * j + tx * jt, jz = nz * j + tz * jt;
+          A.push(jx / ma, jz / ma, c.x, c.z);
+          B.push(-jx / mb, -jz / mb, c.x, c.z);
           const imp = -vn;
+          if (imp > 3) {
+            A.dent(c.x, c.z, imp * 0.013 * wa * 1.6);
+            B.dent(c.x, c.z, imp * 0.013 * wb * 1.6);
+          }
           if (imp > 4) {
-            A.damage(imp * imp * 0.5);
-            B.damage(imp * imp * 0.5);
+            A.damage(imp ** 1.7 * 0.7);
+            B.damage(imp ** 1.7 * 0.7);
             const mine = A === this.inCar || B === this.inCar;
+            const at = new THREE.Vector3(c.x, Math.max(A.pos.y, B.pos.y) + 0.55, c.z);
+            this.fx.sparks(at, Math.min(26, Math.floor(imp * 1.5)));
+            if (imp > 9) this.fx.debris(at, [B.paint.r, B.paint.g, B.paint.b], 10);
+            if (!mine) this.audio.burst('impact', Math.min(0.8, imp / 16), at.distanceTo(this.focus));
+            // hit hard in the side, a car goes over
+            for (const [V, m, s] of [[A, wa, 1], [B, wb, -1]] as const) {
+              const side = Math.abs(nx * Math.cos(V.yaw) - nz * Math.sin(V.yaw));
+              const k = imp * m;
+              if (V.tumble || side < 0.72 || k < (V === this.inCar ? 15 : 8.5)) continue;
+              const sp = Math.min(6, k * 0.34) * s;
+              V.rollOver(V.vel.x, 1.6 + k * 0.16, V.vel.y, -nz * sp, V.yawRate * 0.6, nx * sp);
+            }
             if (mine) {
               this.audio.burst('impact', Math.min(1, imp / 14), 0);
-              this.shake = Math.max(this.shake, Math.min(0.3, imp * 0.02));
+              if (imp > 11) this.audio.burst('glass', 0.6, 0);
+              this.shake = Math.max(this.shake, Math.min(0.35, imp * 0.022));
               const other = A === this.inCar ? B : A;
-              if (other.driver === 'police') this.police.crime(0.5, this.focus);
-              else if (imp > 8 && this.police.cops.some((c) => c.car.pos.distanceTo(this.focus) < 50)) this.police.crime(0.34, this.focus);
+              if (other.type === 'police' && (other.driver === 'police' || other.driver === 'ai')) {
+                if (blame) this.police.crime(this.police.level ? 0.34 : 1, this.focus);
+              }
+              else if (imp > 8 && this.police.watching(this.focus, 50)) this.police.crime(0.34, this.focus);
             }
-            this.fx.sparks(new THREE.Vector3((A.pos.x + B.pos.x) / 2, 0.6, (A.pos.z + B.pos.z) / 2), Math.min(20, Math.floor(imp)));
           }
-          // spin from the hit
-          A.yawRate += (Math.random() - 0.5) * imp * 0.06;
-          B.yawRate += (Math.random() - 0.5) * imp * 0.06;
         }
-        A.sync(0);
-        B.sync(0);
+        if (!A.tumble) A.sync(0);
+        if (!B.tumble) B.sync(0);
       }
     }
     void dt;
@@ -1372,16 +1481,21 @@ export class Game implements MissionAPI {
     if (ride) {
       const v = ride;
       // behind the car, drifting back behind it when you stop looking around
-      const behind = v.yaw + Math.PI;
-      if (this.camLookT <= 0) {
+      // (in a slide it follows where the car is going, so you see it sideways and can read the angle)
+      const slide = this.inCar && !this.inCar.tumble && this.inCar.speed > 6 ? THREE.MathUtils.clamp(this.inCar.drive.beta, -0.9, 0.9) * 0.62 : 0;
+      const behind = v.yaw - slide + Math.PI;
+      if (this.camLookT <= 0 && !this.inCar?.tumble) {
         let d = behind - this.camYaw;
         d = Math.atan2(Math.sin(d), Math.cos(d));
-        this.camYaw += d * Math.min(1, dt * (1.6 + v.speed * 0.08));
+        this.camYaw += d * Math.min(1, dt * (2 + Math.abs(v.speed) * 0.11));
         this.camPitch += (-0.16 - this.camPitch) * Math.min(1, dt * 2);
       }
       target = v.pos.clone().add(new THREE.Vector3(0, this.inCar ? 1.3 : 2.1, 0));
-      dist = v.meta.L * 0.9 + 3.6 + Math.abs(v.speed) * 0.04;
-      height = 1.2;
+      // it falls back as you pull away and closes up under braking
+      const want = THREE.MathUtils.clamp((this.inCar?.drive.ax ?? 0) * 0.05, -0.6, 0.6);
+      this.camPull += (want - this.camPull) * Math.min(1, dt * 3);
+      dist = v.meta.L * 0.9 + 3.2 + Math.abs(v.speed) * 0.035 + this.camPull;
+      height = 0.95;
       yaw = this.camYaw;
       pitch = this.camPitch;
       const fov = 60 + Math.min(16, Math.abs(v.speed) * 0.22);

@@ -13,9 +13,32 @@ interface P {
   r: number; g: number; b: number; a: number;
   drag: number; grav: number;
   add: boolean;
+  seed: number;
 }
 
 const N = 1600;
+
+/** a puff of smoke: soft lumps, not a round dot */
+function puffTex() {
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  let seed = 7;
+  const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 46; i++) {
+    const a = r() * Math.PI * 2, d = Math.sqrt(r()) * S * 0.27, x = S / 2 + Math.cos(a) * d, y = S / 2 + Math.sin(a) * d, R = S * (0.09 + r() * 0.13);
+    const gr = g.createRadialGradient(x, y, 0, x, y, R);
+    const l = Math.round(205 + r() * 50);
+    gr.addColorStop(0, `rgba(${l},${l},${l},0.3)`);
+    gr.addColorStop(1, `rgba(${l},${l},${l},0)`);
+    g.fillStyle = gr;
+    g.fillRect(0, 0, S, S);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
 function spriteTex() {
   const c = document.createElement('canvas');
@@ -32,57 +55,73 @@ function spriteTex() {
   return t;
 }
 
+// each particle a square facing the camera, its size in metres; it thins out as the lens goes into it
 const VS = /* glsl */ `
+attribute vec3 iPos;
 attribute float aSize;
 attribute vec4 aCol;
+attribute float aSeed;
 varying vec4 vCol;
+varying vec2 vP;
+varying vec2 vQ;
 void main() {
   vCol = aCol;
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  gl_PointSize = aSize * (900.0 / -mv.z);
+  vec2 q = position.xy;
+  float a = aSeed * 6.2831853 + aCol.a * 0.7;
+  vP = q;
+  vQ = mat2(cos(a), -sin(a), sin(a), cos(a)) * q;
+  vec4 mv = modelViewMatrix * vec4(iPos, 1.0);
+  float s = aSize * 1.15;
+  vCol.a *= smoothstep(0.25 + s * 0.25, 1.2 + s * 0.8, -mv.z);
+  mv.xy += q * s;
   gl_Position = projectionMatrix * mv;
 }`;
 const FS = /* glsl */ `
 uniform sampler2D tSprite;
 varying vec4 vCol;
+varying vec2 vP;
+varying vec2 vQ;
 void main() {
-  vec4 s = texture2D(tSprite, gl_PointCoord);
-  gl_FragColor = vec4(vCol.rgb, vCol.a * s.a);
+  vec4 s = texture2D(tSprite, vQ * 0.98 + 0.5);
+  s.a *= 1.0 - smoothstep(0.4, 0.5, length(vP));
+  gl_FragColor = vec4(vCol.rgb * s.rgb, vCol.a * s.a);
   if (gl_FragColor.a < 0.003) discard;
 }`;
 
 export class Fx {
   private ps: P[] = [];
-  private pts: THREE.Points[] = [];
-  private geos: THREE.BufferGeometry[] = [];
+  private geos: THREE.InstancedBufferGeometry[] = [];
   private tracers: { line: THREE.Line; life: number }[] = [];
   readonly flash: THREE.PointLight;
   private flashT = 0;
+  private lit = false;
   readonly boom: THREE.PointLight;
   private boomT = 0;
   private tracerMat = new THREE.LineBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
 
   constructor(private scene: THREE.Scene) {
-    const tex = spriteTex();
+    const tex = spriteTex(), puff = puffTex();
     for (const add of [false, true]) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
-      g.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(N), 1));
-      g.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(N * 4), 4));
-      g.setDrawRange(0, 0);
+      const g = new THREE.InstancedBufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3));
+      g.setIndex([0, 1, 2, 0, 2, 3]);
+      g.setAttribute('iPos', new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3));
+      g.setAttribute('aSize', new THREE.InstancedBufferAttribute(new Float32Array(N), 1));
+      g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(N), 1));
+      g.setAttribute('aCol', new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4));
+      g.instanceCount = 0;
       const m = new THREE.ShaderMaterial({
         vertexShader: VS,
         fragmentShader: FS,
-        uniforms: { tSprite: { value: tex } },
+        uniforms: { tSprite: { value: add ? tex : puff } },
         transparent: true,
         depthWrite: false,
         blending: add ? THREE.AdditiveBlending : THREE.NormalBlending,
       });
-      const p = new THREE.Points(g, m);
+      const p = new THREE.Mesh(g, m);
       p.frustumCulled = false;
       p.renderOrder = add ? 5 : 4;
       scene.add(p);
-      this.pts.push(p);
       this.geos.push(g);
     }
     // (one light for muzzle flashes and explosions both: every light in the scene costs every lit pixel a
@@ -94,7 +133,7 @@ export class Fx {
 
   private emit(p: Partial<P> & { x: number; y: number; z: number }) {
     if (this.ps.length >= N * 2) this.ps[Math.floor(Math.random() * this.ps.length)] = this.ps.pop()!;
-    this.ps.push({ vx: 0, vy: 0, vz: 0, life: 1, max: 1, size: 0.3, grow: 0, r: 1, g: 1, b: 1, a: 1, drag: 1, grav: 0, add: false, ...p } as P);
+    this.ps.push({ vx: 0, vy: 0, vz: 0, life: 1, max: 1, size: 0.3, grow: 0, r: 1, g: 1, b: 1, a: 1, drag: 1, grav: 0, add: false, seed: Math.random(), ...p } as P);
   }
 
   muzzle(at: THREE.Vector3, dir: THREE.Vector3) {
@@ -155,14 +194,26 @@ export class Fx {
     }
   }
 
+  /** rubber smoke: thin at the tyre, rolling out wide and fading as it's left behind */
   tyreSmoke(at: THREE.Vector3, k: number) {
     if (Math.random() > k) return;
-    this.emit({ x: at.x + (Math.random() - 0.5) * 0.3, y: at.y + 0.2, z: at.z + (Math.random() - 0.5) * 0.3, vx: (Math.random() - 0.5) * 0.6, vy: 0.5 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 0.6, life: 1.6, max: 1.6, size: 0.6, grow: 2.2, r: 0.85, g: 0.85, b: 0.85, a: 0.32 * k, drag: 0.97 });
+    const c = 0.78 + Math.random() * 0.12;
+    this.emit({ x: at.x + (Math.random() - 0.5) * 0.25, y: at.y + 0.12, z: at.z + (Math.random() - 0.5) * 0.25, vx: (Math.random() - 0.5) * 1.6, vy: 0.35 + Math.random() * 0.5, vz: (Math.random() - 0.5) * 1.6, life: 1.1 + Math.random() * 0.7, max: 1.8, size: 0.3, grow: 1.7, r: c, g: c, b: c * 1.01, a: 0.15 * k, drag: 0.96 });
   }
 
+  /** sand or turf thrown up by a wheel off the road */
+  dust(at: THREE.Vector3, vx: number, vz: number, sand: boolean) {
+    const [r, g, b] = sand ? [0.74, 0.64, 0.48] : [0.42, 0.38, 0.28];
+    this.emit({ x: at.x, y: at.y + 0.15, z: at.z, vx: vx * 0.25 + (Math.random() - 0.5) * 1.5, vy: 0.8 + Math.random() * 1.4, vz: vz * 0.25 + (Math.random() - 0.5) * 1.5, life: 1.5, max: 1.5, size: 0.5, grow: 2.1, r, g, b, a: 0.3, drag: 0.95 });
+    if (Math.random() < 0.6) this.emit({ x: at.x, y: at.y + 0.1, z: at.z, vx: -vx * 0.15 + (Math.random() - 0.5) * 3, vy: 2 + Math.random() * 2.5, vz: -vz * 0.15 + (Math.random() - 0.5) * 3, life: 0.8, max: 0.8, size: 0.06, r: r * 0.6, g: g * 0.6, b: b * 0.55, a: 1, grav: 9.8 });
+  }
+
+  /** the nearest light bar, thrown on the street round it (it borrows the flash light while nothing is going off) */
+  beacon: { at: THREE.Vector3; phase: number; k: number } | null = null;
+
   smoke(at: THREE.Vector3, dark: number) {
-    const c = 0.25 + (1 - dark) * 0.5;
-    this.emit({ x: at.x + (Math.random() - 0.5) * 0.5, y: at.y, z: at.z + (Math.random() - 0.5) * 0.5, vx: (Math.random() - 0.5) * 0.5, vy: 1.2 + Math.random(), vz: (Math.random() - 0.5) * 0.5, life: 3, max: 3, size: 0.8, grow: 2.5, r: c, g: c, b: c, a: 0.45, drag: 0.98 });
+    const c = 0.06 + (1 - dark) * 0.5;
+    this.emit({ x: at.x + (Math.random() - 0.5) * 0.5, y: at.y, z: at.z + (Math.random() - 0.5) * 0.5, vx: (Math.random() - 0.5) * 0.5, vy: 1.2 + Math.random(), vz: (Math.random() - 0.5) * 0.5, life: 2.6, max: 2.6, size: 0.45, grow: 1.5, r: c, g: c, b: c, a: 0.2 + dark * 0.25, drag: 0.98 });
   }
 
   fire(at: THREE.Vector3) {
@@ -183,7 +234,7 @@ export class Fx {
     for (let i = 0; i < 36; i++) {
       const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 1.2 + 0.3, Math.random() - 0.5).normalize().multiplyScalar((1 + Math.random() * 3) * k);
       const c = 0.06 + Math.random() * 0.08;
-      this.emit({ x: at.x + v.x * 0.3, y: at.y + 0.5, z: at.z + v.z * 0.3, vx: v.x, vy: v.y + 1.5 * k, vz: v.z, life: 3 + Math.random() * 2.5, max: 5, size: 1.8 * k, grow: 2.8 * k, r: c, g: c, b: c, a: 0.75, drag: 0.97 });
+      this.emit({ x: at.x + v.x * 0.3, y: at.y + 0.5, z: at.z + v.z * 0.3, vx: v.x, vy: v.y + 1.5 * k, vz: v.z, life: 2.4 + Math.random() * 2.2, max: 4.4, size: 1.3 * k, grow: 1.7 * k, r: c, g: c, b: c, a: 0.5, drag: 0.97 });
     }
     for (let i = 0; i < 40; i++) {
       const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9 + 0.3, Math.random() - 0.5).normalize().multiplyScalar(8 + Math.random() * 14);
@@ -253,6 +304,18 @@ export class Fx {
     } else if (this.flashT > 0) {
       this.flashT -= dt;
       if (this.flashT <= 0) this.flash.intensity = 0;
+    } else if (this.beacon) {
+      const red = (this.beacon.phase * 2) % 1 >= 0.5;
+      this.flash.color.setHex(red ? 0xff2018 : 0x2848ff);
+      this.flash.position.copy(this.beacon.at);
+      this.flash.intensity = this.beacon.k;
+      this.lit = true;
+    }
+    if (this.lit && (!this.beacon || this.boomT > 0 || this.flashT > 0)) {
+      // back to being the flash
+      this.flash.color.setHex(0xffb066);
+      if (this.boomT <= 0 && this.flashT <= 0) this.flash.intensity = 0;
+      this.lit = false;
     }
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const t = this.tracers[i];
@@ -264,7 +327,7 @@ export class Fx {
       }
     }
     const counts = [0, 0];
-    const arrs = this.geos.map((g) => ({ p: g.attributes.position.array as Float32Array, s: g.attributes.aSize.array as Float32Array, c: g.attributes.aCol.array as Float32Array }));
+    const arrs = this.geos.map((g) => ({ p: g.attributes.iPos.array as Float32Array, d: g.attributes.aSeed.array as Float32Array, s: g.attributes.aSize.array as Float32Array, c: g.attributes.aCol.array as Float32Array }));
     for (let i = this.ps.length - 1; i >= 0; i--) {
       const p = this.ps[i];
       p.life -= dt;
@@ -297,6 +360,7 @@ export class Fx {
       A.p[n * 3 + 1] = p.y;
       A.p[n * 3 + 2] = p.z;
       A.s[n] = p.size;
+      A.d[n] = p.seed;
       const fade = Math.min(1, p.life / (p.max * 0.5));
       A.c[n * 4] = p.r * (p.add ? 4 : 1);
       A.c[n * 4 + 1] = p.g * (p.add ? 4 : 1);
@@ -305,8 +369,9 @@ export class Fx {
       counts[k]++;
     }
     this.geos.forEach((g, k) => {
-      g.setDrawRange(0, counts[k]);
-      g.attributes.position.needsUpdate = true;
+      g.instanceCount = counts[k];
+      g.attributes.iPos.needsUpdate = true;
+      g.attributes.aSeed.needsUpdate = true;
       g.attributes.aSize.needsUpdate = true;
       g.attributes.aCol.needsUpdate = true;
     });

@@ -168,3 +168,55 @@ export class CollisionWorld {
     return { t: hit ? best : Infinity, box: hit, nx: hnx, nz: hnz };
   }
 }
+
+export interface Contact {
+  /** from B towards A */
+  nx: number;
+  nz: number;
+  depth: number;
+  x: number;
+  z: number;
+}
+
+/** two turned rectangles (centre, yaw, half width, half length) overlapping: the way out, how far, and where they touch */
+export function boxContact(ax: number, az: number, ayaw: number, aw: number, al: number, bx: number, bz: number, byaw: number, bw: number, bl: number): Contact | null {
+  const as = Math.sin(ayaw), ac = Math.cos(ayaw), bs = Math.sin(byaw), bc = Math.cos(byaw);
+  const dx = ax - bx, dz = az - bz;
+  let depth = Infinity, nx = 0, nz = 0;
+  // the four face directions: along and across each car
+  for (const [ux, uz] of [[as, ac], [ac, -as], [bs, bc], [bc, -bs]]) {
+    const d = dx * ux + dz * uz;
+    const ra = al * Math.abs(as * ux + ac * uz) + aw * Math.abs(ac * ux - as * uz);
+    const rb = bl * Math.abs(bs * ux + bc * uz) + bw * Math.abs(bc * ux - bs * uz);
+    const o = ra + rb - Math.abs(d);
+    if (o <= 0) return null;
+    if (o < depth) {
+      depth = o;
+      const sg = d < 0 ? -1 : 1;
+      nx = ux * sg;
+      nz = uz * sg;
+    }
+  }
+  // where: the corners of each inside the other
+  let sx = 0, sz = 0, n = 0;
+  const corners = (x: number, z: number, s: number, c: number, w: number, l: number, ox: number, oz: number, os: number, oc: number, ow: number, ol: number) => {
+    for (const i of [-1, 1])
+      for (const j of [-1, 1]) {
+        const px = x + s * l * i + c * w * j, pz = z + c * l * i - s * w * j;
+        const qx = px - ox, qz = pz - oz;
+        if (Math.abs(qx * os + qz * oc) <= ol + 0.02 && Math.abs(qx * oc - qz * os) <= ow + 0.02) {
+          sx += px;
+          sz += pz;
+          n++;
+        }
+      }
+  };
+  corners(ax, az, as, ac, aw, al, bx, bz, bs, bc, bw, bl);
+  corners(bx, bz, bs, bc, bw, bl, ax, az, as, ac, aw, al);
+  if (!n) {
+    sx = (ax + bx) / 2;
+    sz = (az + bz) / 2;
+    n = 1;
+  }
+  return { nx, nz, depth, x: sx / n, z: sz / n };
+}

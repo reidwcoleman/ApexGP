@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import type { Kit } from '../assets/kit';
+import { shareGeometry, type Kit } from '../assets/kit';
 import type { CityMap, ParkedCar } from './map';
 import type { CollisionWorld, Box } from '../physics/collide';
 import type { Textures } from './city';
 import { makeKitMaterial, makeCarGlass } from '../render/kitMaterial';
 import { noFarShadow } from './sky';
+import { contactGeo, contactMat } from '../entities/vehicle';
 
 /**
  * Cars parked along the kerbs: the same Blender cars as traffic, drawn as instances (body, glass,
@@ -29,6 +30,8 @@ export class ParkedCars {
   /** the light versions, for all but the nearest few */
   private lods = new Map<string, TypeSet>();
   private boxes: Box[] = [];
+  private contact = new THREE.InstancedMesh(contactGeo(), contactMat(), MAX);
+  private dims = new Map<string, THREE.Vector3>();
   private taken = new Set<number>();
   private t = 0;
   private lastX = Infinity;
@@ -45,7 +48,7 @@ export class ParkedCars {
       const wko = kit.objects.get(type + '_wheel' + sfx);
       if (!ko || !wko || !car) continue;
       const mat = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal, ao: far ? undefined : ko.ao, physical: true, car: true, instanced: true });
-      const geo = ko.geometry.clone();
+      const geo = shareGeometry(ko);
       const tint = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
       geo.setAttribute('iTint', tint);
       const body = new THREE.InstancedMesh(geo, mat, MAX);
@@ -73,6 +76,14 @@ export class ParkedCars {
       this.group.add(body, wheels);
       if (gl) this.group.add(gl);
       (far ? this.lods : this.sets).set(type, { body, glass: gl, wheels, tint, wheelPose });
+    }
+    this.contact.frustumCulled = false;
+    this.contact.renderOrder = 1;
+    this.contact.count = 0;
+    this.group.add(this.contact);
+    for (const type of types) {
+      const c = kit.objects.get(type)?.car;
+      if (c) this.dims.set(type, new THREE.Vector3(c.W * 1.22, 1, c.L * 1.1));
     }
     noFarShadow(this.group);
     // colliders: a box per car, solid to people and cars
@@ -121,6 +132,8 @@ export class ParkedCars {
       pos.set(p.x, 0, p.z);
       q.setFromAxisAngle(up, p.rot);
       m.compose(pos, q, one);
+      this.contact.setMatrixAt(n, w.compose(pos.setY(0.03), q, this.dims.get(p.type) ?? one));
+      pos.setY(0);
       const k = s.body.count++;
       s.body.setMatrixAt(k, m);
       // vertex colours are gamma-encoded; the shader decodes iTint with pow 2.2
@@ -130,6 +143,8 @@ export class ParkedCars {
       for (const wp of s.wheelPose) s.wheels.setMatrixAt(s.wheels.count++, w.multiplyMatrices(m, wp));
       n++;
     }
+    this.contact.count = n;
+    this.contact.instanceMatrix.needsUpdate = true;
     for (const s of [...this.sets.values(), ...this.lods.values()]) {
       s.body.instanceMatrix.needsUpdate = true;
       s.tint.needsUpdate = true;
@@ -148,6 +163,11 @@ export class ParkedCars {
       if (d < maxD && (!best || d < best.d)) best = { index: i, car: p, d };
     }
     return best;
+  }
+
+  /** the parked car with this index, unless it has gone */
+  at(index: number): ParkedCar | null {
+    return this.taken.has(index) ? null : this.list[index];
   }
 
   /** hand a parked car over to the game (it becomes a real Vehicle there) */

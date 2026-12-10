@@ -37,6 +37,18 @@ export class Peds {
     for (let i = 0; i < n; i++) this.pool.push(new Human(this.kit, randomLook(this.r)));
   }
 
+  /** everybody has loaded: the first few faces were worn by the whole street, so fill the pool with the real crowd, one
+   *  person a frame, and send the doubles home once they're well away from you */
+  async mix(n: number, focus: () => THREE.Vector3, frame: () => Promise<void>) {
+    for (const h of this.pool.splice(0)) if (h.standin) h.dispose();
+    else this.pool.push(h);
+    while (this.pool.length < n) {
+      await frame();
+      this.pool.unshift(new Human(this.kit, randomLook(this.r)));
+    }
+    for (const h of [...this.list]) if (h.standin && h.pos.distanceTo(focus()) > 32) this.despawn(h);
+  }
+
   private walkPoint(edgeId: number, side: number, s: number, out = new THREE.Vector2()) {
     const e = this.map.edges[edgeId];
     const rd = this.map.roads[e.road];
@@ -84,7 +96,8 @@ export class Peds {
     h.ai = null;
     // recycle a living-looking body; the dead are recycled too (reset on spawn)
     h.root.quaternion.identity();
-    this.pool.push(h);
+    if (h.standin) h.dispose();
+    else this.pool.push(h);
   }
 
   /** a noise / danger at (x, z): people within r panic */

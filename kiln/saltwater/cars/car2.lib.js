@@ -283,12 +283,13 @@ function swCar2(type, S) {
   for (const x of S.exhausts ?? [hw0 * 0.55]) { const y = bot(0.99) + 0.05, z = tailZ(x, y + 0.08) ?? zc(1); det.push(cyl(0.038, 0.18, { open: true, seg: 14 }).rot(90, 0, 0).mat(...M.chrome).at(x, y, z + 0.02)); }
 
   // ---- sides: door shut lines, handles, mirrors, a black trim along the base of the side glass
-  const groove = (pts) => swStrip(pts, 0.006, () => [0, 0, 1]).mat(...M.seam);
+  const groove = (pts) => swStrip(pts, 0.008, () => [0, 0, 1]).mat(...M.seam);
+  const grooveX = (pts) => swStrip(pts, 0.009, () => [0, 0, 1]).mat(...M.seam);
   const doorTop = (u) => belt(u) - 0.015, doorBot = (u) => bot(u) + 0.08;
   for (const s of [1, -1]) {
     for (const u of S.doors ?? []) {
       const z = zc(u), pts = [];
-      for (let k = 0; k <= 10; k++) { const y = swLerp(doorBot(u), doorTop(u), k / 10), x = sideX(y, z); if (x !== null) pts.push([s * (x + 0.0015), y, z]); }
+      for (let k = 0; k <= 26; k++) { const y = swLerp(doorBot(u), doorTop(u), k / 26), x = Math.max(sideX(y, z) ?? -1, sideX(y, z + 0.004) ?? -1, sideX(y, z - 0.004) ?? -1); if (x > 0) pts.push([s * (x + 0.0045), y, z]); }
       if (pts.length > 3) det.push(groove(pts));
     }
     for (const u of S.handles ?? [S.ws[1] + 0.08]) {
@@ -306,13 +307,13 @@ function swCar2(type, S) {
     // window base trim: along the belt between the pillars
     {
       const pts = [];
-      for (let u = S.ws[1] + 0.006; u <= S.bl[0] - 0.006 + 1e-6; u += 0.012) { const z = zc(u), y = belt(u) + 0.004, x = sideX(belt(u) - 0.004, z); if (x !== null) pts.push([s * (x + 0.002), y, z]); }
+      for (let u = S.ws[1] + 0.006; u <= S.bl[0] - 0.006 + 1e-6; u += 0.012) { const z = zc(u), y = belt(u) + 0.004, x = sideX(belt(u) - 0.004, z); if (x !== null) pts.push([s * (x + 0.006), y, z]); }
       if (pts.length > 2) det.push(swStrip(pts, 0.02, () => [0, 1, 0]).mat(...(S.chrome || S.chromeTrim ? M.chrome : M.black)));
     }
     // a black rocker strip along the sill
     {
       const pts = [];
-      for (let u = 0.2; u <= 0.8; u += 0.02) { const z = zc(u); if (H.some((h) => h.archY !== null && Math.abs(h.z - z) < archR * 1.05)) continue; const y = bot(u) + 0.1, x = sideX(y, z); if (x !== null) pts.push([s * (x + 0.002), y, z]); }
+      for (let u = 0.2; u <= 0.8; u += 0.02) { const z = zc(u); if (H.some((h) => h.archY !== null && Math.abs(h.z - z) < archR * 1.05)) continue; const y = bot(u) + 0.1, x = sideX(y, z); if (x !== null) pts.push([s * (x + 0.007), y, z]); }
       if (pts.length > 2) det.push(swStrip(pts, 0.07, () => [0, 1, 0]).mat(...M.under));
     }
   }
@@ -323,7 +324,7 @@ function swCar2(type, S) {
     if (pts.length > 2) det.push(swStrip(pts, S.aWidth ?? 0.075, (p, i) => { const q = pts[Math.min(pts.length - 1, i + 1)], r2 = pts[Math.max(0, i - 1)]; const t = [q[0] - r2[0], q[1] - r2[1], q[2] - r2[2]]; const n = [s, 0.6, 0]; const c = [t[1] * n[2] - t[2] * n[1], t[2] * n[0] - t[0] * n[2], t[0] * n[1] - t[1] * n[0]]; const l = Math.hypot(...c) || 1; return c.map((v) => v / l); }).mat(...(S.blackPillars ? M.black : M.paint)));
   }
   // hood shut line, wipers, cowl
-  if (S.hoodLine) { const z = zc(S.hoodLine), pts = []; for (let x = -hw0 * 0.86; x <= hw0 * 0.86 + 1e-6; x += hw0 * 0.1) { const y = topY(x, z); if (y !== null) pts.push([x, y + 0.002, z]); } if (pts.length > 2) det.push(groove(pts)); }
+  if (S.hoodLine) { const z = zc(S.hoodLine), pts = []; for (let x = -hw0 * 0.86; x <= hw0 * 0.86 + 1e-6; x += hw0 * 0.04) { const y = Math.max(topY(x, z) ?? -1, topY(x, z + 0.005) ?? -1, topY(x, z - 0.005) ?? -1); if (y > 0) pts.push([x, y + 0.005, z]); } if (pts.length > 2) det.push(grooveX(pts)); }
   { const z = zc(S.ws[0]) - 0.06; for (const x of [0.32, -0.28]) { const y = topY(x, z); if (y !== null) det.push(box([0.55, 0.012, 0.016], { r: 0 }).rot(0, 6, 5).mat(...M.black).at(x, y + 0.01, z)); } }
 
   // ---- style extras
@@ -420,7 +421,7 @@ function swWheel2(o, r, w) {
   // rim: the barrel (dark inside), the polished lip, a dished spoke face
   const barrel = cyl(rim * 0.995, w * 0.8, { open: true, seg: 28, r: 0 }).rot(0, 0, 90).mat(...sw('blackgloss'));
   const lip = torus(rim * 0.985, 0.012, { seg: [30, 5] }).rot(0, 90, 0).at(w * 0.38, 0, 0).mat(...sw(o.lipMat ?? 'chrome'));
-  const n = o.spokes ?? 5, sMat = sw(o.rimMat ?? 'rim', o.rimColor ?? '#8f949a', { rough: 0.35 });
+  const n = o.spokes ?? 5, sMat = sw(o.rimMat ?? 'rim', o.rimColor ?? '#9ba0a6', { rough: 0.3, metal: 0.8 });
   const spokes = [];
   const sw2 = Math.max(0.62, o.open ?? 0.62);
   for (let k = 0; k < n; k++) {

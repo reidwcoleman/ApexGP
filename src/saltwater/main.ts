@@ -8,22 +8,26 @@ import '@fontsource/barlow/700.css';
 import '@fontsource/barlow/800.css';
 import '@fontsource/barlow-condensed/700.css';
 import '@fontsource/barlow-condensed/800.css';
-import { loadKit, loadLayers } from './assets/kit';
+import { loadKits, loadBodies, Scans } from './assets/kit';
+import { grab, progress, frameJobs, inFrame } from './assets/grab';
 import { City } from './world/city';
 import { Sky } from './world/sky';
 import { Water } from './world/water';
 import { Grass } from './world/grass';
 import { Pipeline } from './render/post';
 import { shared } from './render/kitMaterial';
+import { warmShaders } from './render/warm';
 import { Game } from './game/game';
 import { loadPeople, setPeopleCore, setPeopleRest } from '../people/Humans';
+import { loadAvatar } from '../people/rocketbox';
 import { BODIES_M, BODIES_F } from './entities/human';
 import { chromebook, chromebookBadge } from '../core/chromebook';
 
 /**
  * Saltwater: an original open-world game set in Coral Bay, a made-up South Florida city.
- * Every building, car and prop was modelled and baked in Blender (blender/saltwater) with
- * scanned CC0 materials; the skies are CC0 HDR photographs.
+ * Every building, car and prop is modelled in Kiln (kiln/saltwater) with scanned CC0 materials; the skies are CC0
+ * HDR photographs. It starts on about 6 MB (the city, the cars' far versions, half-size scans, this hour's sky, four
+ * people); the rest streams in behind the game (assets/grab.ts, tools/saltwater/pack.mjs).
  */
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -34,12 +38,12 @@ const params = new URLSearchParams(location.search);
 const lean = chromebook();
 chromebookBadge('Saltwater');
 
-const prog: Record<string, number> = { tex: 0, b: 0, c: 0, p: 0, sky: 0, people: 0 };
-const setProg = (k: string, v: number) => {
-  prog[k] = v;
-  const t = Object.values(prog).reduce((a, b) => a + b, 0) / Object.keys(prog).length;
-  bar.style.width = `${Math.round(t * 100)}%`;
-};
+/** the bar follows the bytes, then the last of the building work */
+let built = 0;
+const barT = setInterval(() => {
+  const f = progress.want ? progress.got / progress.want : 0;
+  bar.style.width = `${Math.round(f * 80 + built * 20)}%`;
+}, 60);
 
 /** boot stage timings (ms), for profiling the load */
 const bootT: Record<string, number> = {};
@@ -53,22 +57,27 @@ async function boot() {
   const pipe = new Pipeline(canvas, scene, camera, { ao: params.get('ao') !== '0' && !lean });
   const sky = new Sky(scene, pipe.renderer, params.has('nocsm') || lean ? undefined : camera);
   if (params.has('time')) sky.hour = parseFloat(params.get('time')!);
-  // street clothes, plus the police uniform
-  setPeopleCore([...BODIES_M, ...BODIES_F, 'Pilot_Male_03']);
+  // (the whole-screen passes' shaders build while the downloads are on their way)
+  pipe.render(0);
+  // you and three others first, the rest of the street behind the game
+  const first = ['Male_Adult_08', 'Male_Adult_01', 'Female_Adult_01', 'Female_Adult_04'];
+  setPeopleCore(first);
   setPeopleRest(false);
-  const peopleP = loadPeople().then((k) => {
-    setProg('people', 1);
-    return k;
+  const peopleP = loadPeople();
+  const scans = new Scans(pipe.renderer);
+  // the sky is tiny and comes first; with it the big shaders can be built while the rest downloads
+  let stage: THREE.Scene | null = null;
+  const warm = sky.load().then(() => {
+    stage = warmShaders(pipe, sky, scans);
+    mark('warm');
   });
-  const [buildings, cars, props, lod] = await Promise.all([
-    loadKit('buildings', (f) => setProg('b', f)),
-    loadKit('cars', (f) => setProg('c', f)),
-    loadKit('props', (f) => setProg('p', f)),
-    loadKit('buildings_lod').catch(() => undefined),
-  ]);
-  mark('kits');
-  const [tex] = await Promise.all([loadLayers(buildings.layers, lean ? 512 : 1024, (f) => setProg('tex', f)), sky.load((f) => setProg('sky', f))]);
-  mark('tex');
+  void grab('city', true);
+  void grab('cars', true);
+  void grab('tex_lo', true);
+  const [{ buildings, props, buildings_lod: lod }, { cars }] = await Promise.all([loadKits('city'), loadKits('cars'), scans.load('tex_lo'), warm]);
+  const tex = scans;
+  built = 0.3;
+  mark('assets');
   const city = new City({ buildings, props, lod }, tex);
   scene.add(city.group);
   mark('city');
@@ -80,14 +89,24 @@ async function boot() {
   const grass = new Grass(city.map, city.collide);
   if (!lean) scene.add(grass.mesh);
   mark('grass');
+  built = 0.6;
   const people = await peopleP;
   mark('people');
   const game = new Game({ scene, camera, pipe, sky, city, cars, tex, canvas, params, people });
   mark('game');
   // compile every shader behind the loading screen
-  await pipe.renderer.compileAsync(scene, camera);
+  sky.update(0, game.focus);
+  sky.prime();
+  bootT.warmed = pipe.renderer.info.programs!.length;
+  await pipe.compile();
+  const programs = pipe.renderer.info.programs!.length;
+  stage = null;
+  pipe.render(0);
+  bootT.programs = programs;
+  bootT.late = pipe.renderer.info.programs!.length - programs;
   mark('compile');
   (window as unknown as { saltwater: unknown }).saltwater = { game, city, sky, scene, camera, pipe };
+  clearInterval(barT);
   loading.classList.add('done');
   setTimeout(() => loading.remove(), 900);
   const timer = new THREE.Timer();
@@ -95,6 +114,7 @@ async function boot() {
   let acc = 0, frames = 0;
   const fpsEl = document.getElementById('fps');
   const loop = () => {
+    frameJobs();
     timer.update();
     const dt = Math.min(timer.getDelta(), 1 / 20);
     shared.uTime.value += dt;
@@ -117,6 +137,19 @@ async function boot() {
     requestAnimationFrame(loop);
   };
   requestAnimationFrame(loop);
+
+  // ---------------- behind the game: the full cars, the rest of the people, the other skies, the sharp scans
+  const later = async () => {
+    await loadBodies(cars).then(() => mark('bodies'));
+    for (const n of [...BODIES_M, ...BODIES_F, 'Pilot_Male_03']) if (!people.avatars.has(n)) people.avatars.set(n, await loadAvatar(n));
+    game.story.recast();
+    await game.peds.mix(22, () => game.focus, inFrame);
+    mark('everyone');
+    await sky.rest();
+    if (!lean) await scans.load('tex_hi', true);
+    mark('sharp');
+  };
+  later().catch((e) => console.warn('streaming', e)); // (the game plays on with what it has)
 }
 
 boot().catch((e) => {

@@ -1272,9 +1272,9 @@ export class Arsenal {
       const k = 1 - dd / R;
       v.damage(2600 * k);
       const ux = (v.pos.x - at.x) / (dd || 1), uz = (v.pos.z - at.z) / (dd || 1);
-      v.vel.x += ux * k * 9;
-      v.vel.y += uz * k * 9;
-      v.yawRate += (Math.random() - 0.5) * 4 * k;
+      // close to a blast a car goes over, further off it's shoved and slewed round
+      if (dd > 0.5 && k > (v === g.inCar ? 0.72 : 0.42)) v.rollOver(v.vel.x + ux * k * 8, 3 + k * 6.5, v.vel.y + uz * k * 8, uz * k * 5 + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 3, -ux * k * 5 + (Math.random() - 0.5) * 2);
+      else v.push(ux * k * 9, uz * k * 9, v.pos.x + (Math.random() - 0.5) * 2, v.pos.z + (Math.random() - 0.5) * 2);
       if (v.driver === 'ai' && v.ai) (v.ai as AiDriver).loose = 4;
       if (v.health <= 0 && v !== g.inCar) this.chain.push({ v, t: 0.15 + Math.random() * 0.45 });
     }

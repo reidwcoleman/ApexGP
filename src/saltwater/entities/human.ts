@@ -77,7 +77,15 @@ export class Human {
     this.life++;
   }
 
+  /** dressed as somebody else: the look's own body was still downloading (story.recast puts it right) */
+  readonly standin: boolean = false;
+
   constructor(kit: PeopleKit, look: Look) {
+    if (look.body && !kit.avatars.has(look.body)) {
+      const pool = (look.female ? BODIES_F : BODIES_M).filter((n) => kit.avatars.has(n));
+      look = { ...look, body: pool[Math.floor(Math.random() * pool.length)], head: undefined };
+      this.standin = true;
+    }
     this.person = new Person(kit, look);
     this.root = this.person.root;
     noFarShadow(this.root);

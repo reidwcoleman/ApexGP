@@ -124,6 +124,8 @@ export interface CityMap {
   isLand(x: number, z: number): boolean;
   /** terrain height without ramps: 0 on land, the sand slopes into the sea, -6 in the water */
   heightAt(x: number, z: number): number;
+  /** 1 where heightAt > level, over a grid of cell centres */
+  landGrid(x0: number, z0: number, cell: number, W: number, H: number, level: number): Uint8Array;
   /** would a boat's hull ground here (land, docks, shallow sand; bridges pass overhead) */
   aground(x: number, z: number): boolean;
   /** edges whose midpoint is within r of (x, z) */
@@ -366,6 +368,25 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
       }
     }
     return isLand(x, z) ? 0 : -6;
+  };
+  /** heightAt > level over a whole grid of cell centres, filled shape by shape (asking a million points one by one took
+   *  a quarter of a second of the load) */
+  const landGrid = (x0: number, z0: number, cell: number, W: number, H: number, level: number) => {
+    const out = new Uint8Array(W * H);
+    const each = (ax: number, az: number, bx: number, bz: number, f: (x: number, z: number, k: number) => void) => {
+      const i0 = Math.max(0, Math.floor((ax - x0) / cell - 0.5)), i1 = Math.min(W - 1, Math.ceil((bx - x0) / cell - 0.5));
+      const j0 = Math.max(0, Math.floor((az - z0) / cell - 0.5)), j1 = Math.min(H - 1, Math.ceil((bz - z0) / cell - 0.5));
+      for (let j = j0; j <= j1; j++)
+        for (let i = i0; i <= i1; i++) {
+          const x = x0 + (i + 0.5) * cell, z = z0 + (j + 0.5) * cell;
+          f(x, z, j * W + i);
+        }
+    };
+    for (const q of rects) if (q.kind !== 'pond') each(q.x0, q.z0, q.x1, q.z1, (x, z, k) => x >= q.x0 && x <= q.x1 && z >= q.z0 && z <= q.z1 && (out[k] = 1));
+    for (const q of ponds) each(q.x0, q.z0, q.x1, q.z1, (x, z, k) => x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1 && (out[k] = 0));
+    for (const rd of roads) if (rd.bridge) each(Math.min(rd.x0, rd.x1) - 30, Math.min(rd.z0, rd.z1) - 30, Math.max(rd.x0, rd.x1) + 30, Math.max(rd.z0, rd.z1) + 30, (x, z, k) => out[k] || (out[k] = onBridge(x, z) ? 1 : 0));
+    for (const q of sands) each(q.x0 - 1, q.z0 - 1, q.x1 + 31, q.z1 + 31, (x, z, k) => (out[k] = heightAt(x, z) > level ? 1 : 0));
+    return out;
   };
   const roadAt = (x: number, z: number) => {
     for (const rd of roads) {
@@ -820,7 +841,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     roads, rects, lots, props, parked, nodes, edges, edgesNear, nearestNode, route, ramps,
     bounds: { x0: GLADES.x0 - 200, z0: NORTH.z0 - 200, x1: BEACH.x1 + 600, z1: KEY.z1 + 260 },
     shoreX: BEACH.x1,
-    isLand, roadAt, zoneAt, heightAt,
+    isLand, roadAt, zoneAt, heightAt, landGrid,
     aground: (x: number, z: number) => {
       for (const q of ponds) if (x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1) return false;
       for (const q of rects) {
