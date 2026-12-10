@@ -31,7 +31,7 @@ function swProfile(P) {
 }
 
 const SW_CARS = {
-  sedan:   { L: 4.78, W: 1.86, H: 1.44, wb: 2.8, wr: 0.335, fo: 0.98, nose: 0.74, hood: 0.95, ws: [0.305, 0.42], bl0: 0.685, bl1: 0.815, deck: 1.0, tail: 0.96, color: '#29425c', wheel: { spokes: 5 } },
+  sedan:   { L: 4.78, W: 1.86, H: 1.44, wb: 2.8, wr: 0.335, fo: 0.98, nose: 0.74, hood: 0.93, ws: [0.3, 0.43], bl0: 0.67, bl1: 0.835, deck: 1.02, tail: 0.98, color: '#29425c', wheel: { spokes: 5 } },
   taxi:    { L: 4.78, W: 1.86, H: 1.44, wb: 2.8, wr: 0.335, fo: 0.98, nose: 0.74, hood: 0.95, ws: [0.305, 0.42], bl0: 0.685, bl1: 0.815, deck: 1.0, tail: 0.96, color: '#f6c20f', wheel: { spokes: 6, open: 0.4 }, extra: { taxiSign: true } },
   police:  { L: 4.8, W: 1.88, H: 1.44, wb: 2.8, wr: 0.335, fo: 0.99, nose: 0.75, hood: 0.96, ws: [0.305, 0.42], bl0: 0.685, bl1: 0.815, deck: 1.0, tail: 0.96, color: '#101214', wheel: { spokes: 6, open: 0.4 }, extra: { lightbar: true, pushBar: true, twoTone: { u: [0.3, 0.72], f: 0.12 }, color2: '#eeeeea' } },
   coupe:   { L: 4.6, W: 1.96, H: 1.33, wb: 2.7, wr: 0.345, fo: 0.95, nose: 0.68, hood: 0.9, ws: [0.33, 0.47], bl0: 0.63, bl1: 0.83, deck: 0.94, tail: 0.92, doors: 2, color: '#d8262f', wheel: { spokes: 10, open: 0.5 }, extra: { spoiler: 'lip' } },
@@ -60,7 +60,7 @@ function swBuildCar(type, over = {}) {
   const P = { ...SW_CARS[type], ...over };
   const spec = swProfile(P);
   spec.wheel = P.wheel ?? {};
-  const car = swCar(type, spec);
+  const car = swCar2(type, spec);
   scene({ meta: { kit: 'cars', objects: {
     [type]: { car: car.meta, ao: { size: 512, maxDist: 0.9 }, lod: { ratio: 0.26, ao: false } },
     [type + '_glass']: { ao: false, lod: { ratio: 0.3, ao: false } },

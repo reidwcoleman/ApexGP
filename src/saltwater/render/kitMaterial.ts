@@ -324,7 +324,7 @@ if (!kGlass && vKMat.y > 128.0) roughnessFactor = max(roughnessFactor, smoothste
 roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.25, uWet * smoothstep(0.6, 0.95, vKWorldN.y));
 #endif`,
       )
-      .replace('#include <metalnessmap_fragment>', `float metalnessFactor = vKMat.y / 255.0;\nif (kGlass) metalnessFactor = 0.0;`)
+      .replace('#include <metalnessmap_fragment>', `float metalnessFactor = vKMat.y / 255.0;\nif (kGlass) metalnessFactor = 0.0;\n#ifdef KIT_CAR\n// car paint: a coloured, barely metallic base under a mirror clearcoat (a 40% metal base reads grey and dead)\nif (kPaint) { metalnessFactor = 0.08; roughnessFactor = 0.38; }\n#endif`)
       .replace(
         '#include <normal_fragment_maps>',
         `{
@@ -438,12 +438,13 @@ material.clearcoatRoughness = 0.09;
 /** transparent glass for cars (and shelters): reflective, tinted, see-through */
 export function makeCarGlass(): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({
-    color: 0x0c1418,
-    roughness: 0.07,
+    color: 0x05090b,
+    roughness: 0.05,
     metalness: 0.0,
     transparent: true,
-    opacity: 0.5,
-    envMapIntensity: 1.1,
+    // tinted safety glass: you see into the cabin up close, the sky and the street mirror off it
+    opacity: 0.8,
+    envMapIntensity: 2.4,
     specularIntensity: 1,
     depthWrite: false,
     side: THREE.FrontSide,
