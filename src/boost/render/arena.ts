@@ -191,6 +191,8 @@ export interface ArenaView {
   update(t: number, pads: Float32Array, excite: number, score: [number, number], clock: string): void;
   /** what the LED boards round the bowl say */
   banner(items: BoardItem[]): void;
+  /** the menus' showroom: only the grass and the scenery and sky past it (no bowl, goals, pads, lights) */
+  showroom(on: boolean): void;
 }
 
 /** the shrunk octagon as a loop of (x, y, nx, ny) samples with fanned corners; len = arc length at the wall */
@@ -2690,6 +2692,7 @@ export function buildArena(): ArenaView {
   const specBy = new Map<MapId, Spectacle | null>();
   const rf = roof();
   root.add(rf);
+  let hidden: [THREE.Object3D, boolean][] | null = null;
   const scr = screens();
   root.add(scr.group);
   const shellT = sh.userData.uT as { value: number };
@@ -2779,6 +2782,17 @@ export function buildArena(): ArenaView {
         const sp = lean ? null : buildSpectacle(map);
         specBy.set(map.id, sp);
         if (sp) root.add(sp.group);
+      }
+    },
+    showroom(on) {
+      // (everything but the pitch, its grass and the scenery: hidden, then put back as it was)
+      const bowl: THREE.Object3D[] = [sh, goals[-1], goals[1], pd.group, rf, scr.group, snow, ...standsBy.values(), ...lightsBy.values(), ...[...specBy.values()].filter((x): x is Spectacle => !!x).map((x) => x.group)];
+      if (on) {
+        if (!hidden) hidden = bowl.map((o) => [o, o.visible] as [THREE.Object3D, boolean]);
+        for (const o of bowl) o.visible = false;
+      } else if (hidden) {
+        for (const [o, v] of hidden) o.visible = v;
+        hidden = null;
       }
     },
     banner(items) {

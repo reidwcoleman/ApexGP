@@ -6,7 +6,6 @@ import { botPlan, Guest2, Host, makeCode, packInputs, quant, type CtlMsg, type L
 import { buildArena, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
 import { Wear } from './render/wear.ts';
 import { buildPodium, PODIUM_H } from './render/podium.ts';
-import { buildShowroom, type Showroom } from './render/showroom.ts';
 import { asMap, asTime, lookFor, MAPS, TIMES, type MapId, type TimeId } from './render/looks.ts';
 import { BallView } from './render/ball.ts';
 import { CAM, ChaseCam, placeCam } from './render/camera.ts';
@@ -264,7 +263,7 @@ export class Game {
     this.controls.pad = { deadzone: p.deadzone, steerSens: p.steerSens, airSens: p.airSens, rumble: p.rumble };
     this.ui.cam(this.cam.ballCam);
     // the arena follows your setting except inside an online lobby, where the host picks
-    if (!this.lobby) this.setLook(this.q.get('map') ?? p.map, this.q.get('time') ?? p.time);
+    if (!this.lobby && !this.inStudio) this.setLook(this.q.get('map') ?? p.map, this.q.get('time') ?? p.time);
   }
   /** ?map= and ?time= pin the look (links, screenshots) */
   private readonly q = new URLSearchParams(location.search);
@@ -363,7 +362,7 @@ export class Game {
     this.mode = 'attract';
     this.me = -1;
     this.tvSnap = true;
-    if (!this.lobby) this.setLook(this.q.get('map') ?? this.ui.profile.map, this.q.get('time') ?? this.ui.profile.time);
+    if (!this.lobby && !this.inStudio) this.setLook(this.q.get('map') ?? this.ui.profile.map, this.q.get('time') ?? this.ui.profile.time);
     this.setup(this.botRoster(2, 0.75, false), true);
     this.world.start({ minutes: 99, freeplay: false });
     this.world.phaseT = 0.5;
@@ -514,6 +513,8 @@ export class Game {
   }
 
   private enterMatch(): void {
+    // (out of the showroom's sunset, into the match's own arena)
+    if (this.inStudio) this.setStudio(false);
     this.paused = false;
     this.lobbyGarage = false;
     // (a new match: the boards start with nothing but the score)
@@ -574,7 +575,7 @@ export class Game {
       this.previewTrail = w === 'trail';
       if (w === 'boom' && this.showcase) {
         // (on the far side of the car from the camera: the showroom's or the orbiting garage's)
-        const a = this.hero ? -0.75 + Math.sin(this.time * 0.13) * 0.08 : this.time * 0.35;
+        const a = this.hero ? (this.inStudio ? -Math.PI / 2 - 0.2 : -0.75) + Math.sin(this.time * 0.13) * 0.08 : this.time * 0.35;
         this.gfx.preview(-Math.cos(a) * 760, -Math.sin(a) * 760, 200, 0, this.ui.profile.boom, 0.42);
       }
     };
@@ -2133,30 +2134,25 @@ export class Game {
     v.setEnv(this.reflect);
     this.field.add(v.group);
   }
-  /** the showroom (normal mode's menus): the studio set, the mirrored car under its floor */
-  private studioSet: Showroom | null = null;
+  /** the showroom (normal mode's menus and garage): the car on its turntable out on Frostpeak's
+   * grass at sunset, the snow peaks and the sky behind it, whatever arena the next match is in */
   private inStudio = false;
-  private mirrorCar: CarView | null = null;
-  private mirrorKey = '';
-  private mirrorPodium: ReturnType<typeof buildPodium> | null = null;
   private setStudio(on: boolean): void {
     this.inStudio = on;
-    if (on && !this.studioSet) {
-      this.studioSet = buildShowroom(this.stage.renderer);
-      this.field.add(this.studioSet.group);
-      this.mirrorPodium = buildPodium();
-      this.studioSet.mirror.add(this.mirrorPodium.group);
+    // (out of the showroom: the bowl back before the arena's own look goes on)
+    if (!on) this.arena.showroom(false);
+    if (on) {
+      this.setLook('alpine', 'sunset');
+      this.arena.showroom(true);
     }
-    if (this.studioSet) this.studioSet.group.visible = on;
-    this.arena.root.visible = !on;
-    this.stage.studio(on);
-    this.showcase?.setEnv(on && this.studioSet ? this.studioSet.env : this.reflect);
-    if (!on && this.mirrorCar) this.mirrorCar.group.visible = false;
+    // (back to the next match's arena: the lobby's, or your own pick)
+    else if (this.lobby) this.setLook(this.lobby.map, this.lobby.time);
+    else this.setLook(this.q.get('map') ?? this.ui.profile.map, this.q.get('time') ?? this.ui.profile.time);
   }
 
   private garage(dt: number): void {
     const v = this.showcase!;
-    // (the showroom's studio: normal mode, for the menus' turntable and the garage alike)
+    // (the showroom: normal mode, for the menus' turntable and the garage alike)
     const studio = !this.stage.lean;
     if (studio !== this.inStudio) this.setStudio(studio);
     // (the turntable under the car on the main page, and in the garage's showroom too)
@@ -2176,20 +2172,23 @@ export class Game {
     if (boosting) this.trail(-1, new V3(0, 0, v.rest + lift), v.group.quaternion, new V3(), 0.4);
     if (this.hero) {
       // a low three-quarter shot, the car to the right of the menu, the camera breathing a little
-      const a = -0.75 + Math.sin(this.time * 0.13) * 0.08;
-      const cam = new V3(Math.cos(a) * 520, Math.sin(a) * 520, 120 + Math.sin(this.time * 0.21) * 10);
+      // (in the showroom: toward the low sun, its glow along the peaks behind the car)
+      const a = (this.inStudio ? -Math.PI / 2 - 0.2 : -0.75) + Math.sin(this.time * 0.13) * 0.08;
+      // (in the showroom: lower and tilted up, so the sunset and the peaks fill the top of the frame)
+      const cz = this.inStudio ? 64 : 120;
+      const cam = new V3(Math.cos(a) * 520, Math.sin(a) * 520, cz + Math.sin(this.time * 0.21) * 10);
       const d = new V3(-cam.x, -cam.y, 0).norm();
       // (the look point pushed off to the left of the car, so the car sits right of centre)
       const left = new V3(-d.y, d.x, 0);
-      this.stage.camera.fov = 30;
+      this.stage.camera.fov = this.inStudio ? 40 : 30;
       this.stage.camera.updateProjectionMatrix();
-      placeCam(this.stage.camera, cam, new V3(left.x * 118, left.y * 118, 18));
+      placeCam(this.stage.camera, cam, new V3(left.x * 118, left.y * 118, this.inStudio ? 105 : 18));
     } else {
       const a = this.time * 0.35;
-      this.stage.camera.fov = 34;
+      this.stage.camera.fov = this.inStudio ? 42 : 34;
       this.stage.camera.updateProjectionMatrix();
       // (offset so the car sits right of the menu)
-      placeCam(this.stage.camera, new V3(Math.cos(a) * 560, Math.sin(a) * 560, 150), new V3(Math.sin(a) * 120, -Math.cos(a) * 120, 22));
+      placeCam(this.stage.camera, new V3(Math.cos(a) * 560, Math.sin(a) * 560, this.inStudio ? 80 : 150), new V3(Math.sin(a) * 120, -Math.cos(a) * 120, this.inStudio ? 95 : 22));
     }
     if (this.dbgCam) {
       this.stage.camera.fov = this.dbgCam.fov;
@@ -2197,30 +2196,9 @@ export class Game {
       placeCam(this.stage.camera, this.dbgCam.pos, this.dbgCam.look);
     }
     v.showTag(false);
-    if (this.inStudio && this.studioSet) {
-      // the car mirrored in the floor: a copy of it, rebuilt whenever it changes
-      const key = `${this.ui.carColor()}/${this.ui.carPaint()}`;
-      if (key !== this.mirrorKey || !this.mirrorCar) {
-        if (this.mirrorCar) this.studioSet.mirror.remove(this.mirrorCar.group);
-        this.mirrorCar = new CarView(0, this.ui.carColor(), undefined, this.ui.carPaint(), false);
-        this.mirrorCar.setEnv(this.studioSet.env);
-        this.mirrorCar.group.traverse((o) => (o.castShadow = false));
-        this.studioSet.mirror.add(this.mirrorCar.group);
-        this.mirrorKey = key;
-        this.showcase?.setEnv(this.studioSet.env);
-      }
-      const m = this.mirrorCar;
-      m.group.visible = true;
-      m.group.position.copy(v.group.position);
-      m.group.quaternion.copy(v.group.quaternion);
-      m.idle(this.time, dt, this.previewTrail || this.showBoost);
-      m.showTag(false);
-      this.mirrorPodium!.group.visible = onTable;
-      this.mirrorPodium!.update(this.time);
-      this.studioSet.update(this.time);
-    }
     for (const cv of this.views) cv.group.visible = false;
     this.ball.mesh.visible = this.ball.glow.visible = this.ball.shadow.visible = false;
+    this.ballPin.visible = false;
     void dt;
   }
 
