@@ -145,7 +145,7 @@ function swPalm(name, o) {
     // old leaf bases ("boots") criss-crossing the upper trunk
     for (let i = 0; i < 18; i++) {
       const t = 0.45 + (i / 18) * 0.5, p = path(t), a = i * 2.4;
-      parts.push(box([0.07, 0.32, 0.12], { r: 0 }).rot(35, (a * 180) / Math.PI, 0).at(p[0] + Math.cos(a) * radius(t), p[1], p[2] + Math.sin(a) * radius(t)).mat(...sw('bark2', '#5a4a3a')));
+      parts.push(box([0.05, 0.22, 0.09], { r: 0 }).rot(35, (a * 180) / Math.PI, 0).at(p[0] + Math.cos(a) * radius(t) * 0.92, p[1], p[2] + Math.sin(a) * radius(t) * 0.92).mat(...sw('bark2', '#7a6a56')));
     }
   }
   const nF = lod ? Math.round((o.fronds ?? 14) * 0.42) : o.fronds ?? 14;

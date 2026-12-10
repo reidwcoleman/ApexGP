@@ -127,7 +127,7 @@ function project(o, mats) {
         const gm = mats[M[v]];
         let u, w;
         if (axis === 1) { u = x; w = -z; } else if (axis === 0) { u = -z * sgn; w = y; } else { u = x * sgn; w = y; }
-        if (gm.pane) { u /= gm.pane[0]; w /= gm.pane[1]; } else { u /= gm.tile; w /= gm.tile; }
+        if (gm.pane) { u = u / gm.pane[0] + (gm.pane[2] ?? 0); w = w / gm.pane[1] + (gm.pane[3] ?? 0); } else { u /= gm.tile; w /= gm.tile; }
         outP.push(x, y, z); outN.push(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]); outU.push(u, w);
         const vc = o.color ? [o.color[v * 3], o.color[v * 3 + 1], o.color[v * 3 + 2]] : [255, 255, 255];
         outC.push(...gm.tint.map((q, i) => Math.round((q * vc[i]) / 255)), Math.round(gm.rough * 255));
@@ -146,6 +146,14 @@ function toArrays(m, uv1) {
   const u1 = new Uint16Array(n * 2);
   if (uv1) for (let i = 0; i < n * 2; i++) u1[i] = Math.max(0, Math.min(65535, Math.round(uv1[i] * 65535)));
   return { position: m.position, normal: nrm, uv: m.uv, uv1: u1, color: m.color, mat: m.mat, index: m.index };
+}
+// buildings keep their original footprint bounds: the city packs buildings along its streets by these, so the
+// layout stays exactly as it was (kiln/saltwater/footprints.json, taken from the Blender kits)
+const FOOTPRINTS = JSON.parse(fs.readFileSync(path.join(ROOT, 'kiln/saltwater/footprints.json'), 'utf8'));
+function keepFoot(name, [lo, hi]) {
+  const f = FOOTPRINTS[name];
+  if (!f) return [lo, hi];
+  return [[f.min[0], lo[1], f.min[2]], [f.max[0], hi[1], f.max[2]]];
 }
 function bounds(P) {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -209,7 +217,7 @@ for (const f of files) {
       if (om[k] !== undefined) keep[k] = om[k];
       else if (old?.entry[k] !== undefined && om.keepMeta !== false) keep[k] = old.entry[k];
     }
-    const [lo, hi] = bounds(m.position);
+    const [lo, hi] = keepFoot(o.name, bounds(m.position));
     const entry = { name: o.name, verts: m.position.length / 3, tris: m.index.length / 3, min: lo, max: hi, ao: aoFile, ...keep };
     put(kit, o.name, entry, toArrays(m, uv1));
     let lodInfo = '';
@@ -217,7 +225,7 @@ for (const f of files) {
       const L = await lod(m, om.lod.ratio ?? om.lod, om.lod.error ?? 0.02);
       const lname = om.lod.name ?? (kit === 'buildings' ? o.name + '_lod' : o.name.replace(/(_glass|_wheel)?$/, (s) => (s === '_glass' ? '_lod_glass' : s === '_wheel' ? '_wheel_lod' : '_lod')));
       const lkit = om.lod.kit ?? (kit === 'buildings' ? 'buildings_lod' : kit);
-      const [l2, h2] = bounds(L.position);
+      const [l2, h2] = keepFoot(lname, bounds(L.position));
       const lkeep = { ...keep }; if (kit === 'buildings') delete lkeep.colliders;
       // car LODs carry the car meta too (the game reads meta from the full body, but keep the kits consistent)
       put(lkit, lname, { name: lname, verts: L.position.length / 3, tris: L.index.length / 3, min: l2, max: h2, ao: om.lod.ao === false ? null : aoFile, ...lkeep }, toArrays(L, om.lod.ao === false ? null : L.uv1));
