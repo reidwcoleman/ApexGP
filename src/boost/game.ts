@@ -1806,7 +1806,8 @@ export class Game {
     const team = i < 0 ? 0 : (this.world.players[i]?.team ?? 0);
     const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
     const hot = C(2.6, 2.4, 2.1);
-    const R = (kind: number, head: THREE.Color, body: THREE.Color, life: number, w0: number, w1: number): RibbonStyle => ({ head, body, life, w0, w1, kind });
+    // (the white-hot head tinted toward the trail's own colour, so the colour carries right to the nozzle)
+    const R = (kind: number, head: THREE.Color, body: THREE.Color, life: number, w0: number, w1: number): RibbonStyle => ({ head: kind === RK.RAINBOW || kind === RK.FIRE ? head : head.clone().lerp(body, 0.4), body, life, w0, w1, kind });
     switch (lo.trail) {
       case 1:
         return R(RK.PLASMA, hot, new THREE.Color(lo.accent).multiplyScalar(2.2).addScalar(0.1), 0.4, 6, 12);
@@ -2131,8 +2132,11 @@ export class Game {
         if (rnd() < 0.5) fx.spark({ x: p.x + back.x * 8, y: p.y + back.y * 8, z: p.z + back.z * 8, vx: vel.x, vy: vel.y, vz: vel.z, r: st.head.r, g: st.head.g, b: st.head.b, life: 0.035, size: 30 + rnd() * 14, sh: SH.STAR });
       }
     }
-    // a white-hot point at each nozzle, whatever the trail
-    for (const p of noz) fx.spark({ x: p.x, y: p.y, z: p.z, vx: vel.x * 0.6, vy: vel.y * 0.6, vz: vel.z * 0.6, r: 3.2, g: 3.0, b: 2.7, life: 0.05 * lk, size: 22, sh: SH.ORB });
+    // a hot point at each nozzle, in the trail's colour
+    {
+      const st = this.ribbonStyle(i);
+      for (const p of noz) fx.spark({ x: p.x, y: p.y, z: p.z, vx: vel.x * 0.6, vy: vel.y * 0.6, vz: vel.z * 0.6, r: st.head.r, g: st.head.g, b: st.head.b, life: 0.05 * lk, size: 22, sh: SH.ORB });
+    }
   }
 
   /** the garage: your car on the centre spot, the camera orbiting it */

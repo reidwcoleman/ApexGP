@@ -58,6 +58,8 @@ export const SH = { GLOW: 0, ORB: 1, RING: 2, STAR: 3, FLAKE: 4, PIXEL: 5, PETAL
 /** the shapes, shared by both pools; `additive` picks how the result is written */
 function shapeFrag(additive: boolean): string {
   return `uniform float uT; varying vec3 vC; varying float vA; varying float vS; varying vec2 vR;
+    // (richer colour: more saturated, and the brightest kept from blowing out to white)
+    vec3 bbRich(vec3 c){ float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = max(vec3(0.0), mix(vec3(l), c, 1.4)); float pk = max(c.r, max(c.g, c.b)); return pk > 1.7 ? c * (1.7 + (pk - 1.7) * 0.3) / pk : c; }
     void main(){
       vec2 p = gl_PointCoord * 2.0 - 1.0;
       float s = floor(vS + 0.001);
@@ -74,14 +76,14 @@ function shapeFrag(additive: boolean): string {
         float ball = 1.0 - smoothstep(0.36, 0.44, r);
         float hot = 1.0 - smoothstep(0.0, 0.3, r);
         k = ball * 0.95 + exp(-r * r * 6.0) * 0.5;
-        c = mix(vC, vec3(peak), hot * 0.75);
+        c = mix(vC, vec3(peak), hot * 0.35);
       } else if (s < 2.5) {
         float r = length(p); if (r > 1.0) discard;
         k = exp(-pow((r - 0.74) / 0.09, 2.0)) + exp(-dot(p - vec2(-0.32, 0.34), p - vec2(-0.32, 0.34)) * 70.0) * 1.2 + (1.0 - smoothstep(0.0, 0.8, r)) * 0.06;
       } else if (s < 3.5) {
         float tw = 0.6 + 0.4 * sin(uT * 13.0 + ph * 40.0);
         k = (exp(-abs(q.x) * 16.0) * exp(-abs(q.y) * 2.4) + exp(-abs(q.y) * 16.0) * exp(-abs(q.x) * 2.4)) * tw + exp(-dot(p, p) * 20.0) * 1.3;
-        c = mix(vC, vec3(peak), exp(-dot(p, p) * 30.0));
+        c = mix(vC, vec3(peak), exp(-dot(p, p) * 30.0) * 0.5);
       } else if (s < 4.5) {
         float r = length(q); if (r > 1.0) discard;
         float a = atan(q.y, q.x);
@@ -116,9 +118,9 @@ function shapeFrag(additive: boolean): string {
         float d = abs(q.x) / 0.95 + abs(q.y) / 0.16;
         if (d > 1.0) discard;
         k = 1.0 - d * 0.6;
-        c = mix(vC, vec3(peak), (1.0 - d) * 0.6);
+        c = mix(vC, vec3(peak), (1.0 - d) * 0.3);
       }
-      ${additive ? 'gl_FragColor = vec4(c * k * vA, k * vA);' : 'gl_FragColor = vec4(c, clamp(k, 0.0, 1.0) * vA);'}
+      ${additive ? 'c = bbRich(c);\n      gl_FragColor = vec4(c * k * vA, k * vA);' : 'gl_FragColor = vec4(c, clamp(k, 0.0, 1.0) * vA);'}
     }`;
 }
 
@@ -256,13 +258,14 @@ class Beams {
           gl_Position = projectionMatrix * vec4(P, 1.0);
         }`,
       fragmentShader: `varying vec3 vC; varying vec2 vQ; varying float vL; varying float vA;
+        vec3 bbRich(vec3 c){ float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = max(vec3(0.0), mix(vec3(l), c, 1.4)); float pk = max(c.r, max(c.g, c.b)); return pk > 1.7 ? c * (1.7 + (pk - 1.7) * 0.3) / pk : c; }
         void main(){
           float dx = max(0.0, max(-vQ.x, vQ.x - vL));
           float d2 = dx * dx + vQ.y * vQ.y; if (d2 > 1.0) discard;
           float glow = (1.0 - d2); glow *= glow;
           float core = exp(-d2 * 16.0);
           float peak = max(vC.r, max(vC.g, vC.b));
-          vec3 c = vC * glow * 0.8 + vec3(peak) * core * 0.9;
+          vec3 c = bbRich(vC * glow * 0.85 + mix(vC, vec3(peak), 0.4) * core * 0.75);
           gl_FragColor = vec4(c * vA, glow * vA);
         }`,
     });
@@ -351,6 +354,15 @@ interface Rocket {
   pop: THREE.Color;
   kind?: RocketKind;
   K?: number;
+}
+
+/** a colour made richer for the screen: more saturated, its brightest kept under where the bloom
+ * turns everything white (the effects' shaders do the same per pixel) */
+function rich(c: THREE.Color): THREE.Color {
+  const l = c.r * 0.2126 + c.g * 0.7152 + c.b * 0.0722;
+  const o = new THREE.Color(Math.max(0, l + (c.r - l) * 1.4), Math.max(0, l + (c.g - l) * 1.4), Math.max(0, l + (c.b - l) * 1.4));
+  const pk = Math.max(o.r, o.g, o.b);
+  return pk > 1.7 ? o.multiplyScalar((1.7 + (pk - 1.7) * 0.3) / pk) : o;
 }
 
 /** what an explosion style is handed */
@@ -508,6 +520,16 @@ export class FX {
   private rockets: Rocket[] = [];
   private streaks = new Streaks(3000);
   private beams = new Beams(LEAN ? 1400 : 3200);
+  /** the colour the current blast's white light leans toward (its team's, the hitter's) */
+  private tint: THREE.Color | null = null;
+  /** a shell's or a ring's colour: richer, and a near-white one leaning toward the blast's colour */
+  private shade(c: THREE.Color): THREE.Color {
+    let o = c;
+    const l = (c.r + c.g + c.b) / 3;
+    const sat = l > 0 ? (Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)) / l : 0;
+    if (this.tint && sat < 0.25) o = c.clone().lerp(this.tint.clone().multiplyScalar(Math.max(1, l)), 0.4);
+    return rich(o);
+  }
   private clock = 0;
   /** columns of light and screen-wide flare streaks */
   private pillars: { mesh: THREE.Mesh; age: number; life: number; w: number; h: number }[] = [];
@@ -521,7 +543,7 @@ export class FX {
 
   /** a clean streak of light (sparks thrown fast) */
   streak(x: number, y: number, z: number, vx: number, vy: number, vz: number, c: THREE.Color, life: number, len?: number, drag?: number, grav?: number): void {
-    this.streaks.add(x, y, z, vx, vy, vz, c, life, len, drag, grav);
+    this.streaks.add(x, y, z, vx, vy, vz, rich(c), life, len, drag, grav);
   }
 
   setViewport(h: number, fovDeg: number): void {
@@ -652,7 +674,7 @@ export class FX {
       }
     }
     // confetti raining down over the scoring end: the team's colour, gold and white, fluttering
-    const cc = [tc, new THREE.Color(0xffd34a), new THREE.Color(0xffffff), tc.clone().lerp(new THREE.Color(1, 1, 1), 0.5)];
+    const cc = [tc, new THREE.Color(0xffd34a), new THREE.Color(0xffffff), tc.clone().lerp(new THREE.Color(1, 1, 1), 0.28)];
     for (let k = 0; k < 520; k++) {
       this.later.push({
         t: Math.random() * 1.6,
@@ -662,7 +684,7 @@ export class FX {
         },
       });
     }
-    const pale = tc.clone().lerp(new THREE.Color(1, 1, 1), 0.4).multiplyScalar(3);
+    const pale = tc.clone().lerp(new THREE.Color(1, 1, 1), 0.25).multiplyScalar(3);
     const hot = new THREE.Color(3, 2.9, 2.6);
     for (let k = 0; k < 14; k++) {
       const a = (k / 14) * Math.PI * 2 + Math.random() * 0.3;
@@ -682,7 +704,7 @@ export class FX {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
-      uniforms: { uK: { value: 1 }, uC: { value: c } },
+      uniforms: { uK: { value: 1 }, uC: { value: this.shade(c) } },
       vertexShader: `varying float vH; varying vec3 vN; varying vec3 vV; void main(){ vH = position.z; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `uniform float uK; uniform vec3 uC; varying float vH; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(abs(dot(normalize(vN), normalize(vV))), 2.0); float a = f * pow(1.0 - vH, 1.5) * uK; gl_FragColor = vec4(uC * a, a); }`,
     });
@@ -735,9 +757,10 @@ export class FX {
       return d;
     };
     const tc = new THREE.Color(team === 0 ? 0x2f7bff : 0xff6a10);
+    this.tint = tc;
     const E: Ex = { x, y, z, K, sy, tc, out, n: (v: number) => Math.round(v * Math.max(0.35, K)), fz: Math.max(4, z - 300) };
     // every explosion opens on a lens streak in the team's colour
-    this.flare(x, y, z, 8000 * K, 0.6, tc.clone().lerp(new THREE.Color(1, 1, 1), 0.35).multiplyScalar(2));
+    this.flare(x, y, z, 8000 * K, 0.6, tc.clone().lerp(new THREE.Color(1, 1, 1), 0.2).multiplyScalar(2));
     const styles = [this.supernova, this.shockwave, this.fireworks, this.vortex, this.confetti, this.blackHole, this.thunder, this.meteors, this.frostNova, this.dragon, this.galaxy, this.bloom, this.pixelBurst, this.hyperdrive, this.tidal, this.jackpot];
     (styles[style] ?? this.supernova).call(this, E);
   }
@@ -753,8 +776,8 @@ export class FX {
   private supernova(E: Ex): void {
     const { x, y, z, K, tc, out, n } = E;
     const c = tc.clone().multiplyScalar(3);
-    const pale = tc.clone().lerp(new THREE.Color(1, 1, 1), 0.55).multiplyScalar(3);
-    const hot = new THREE.Color(3.2, 3.0, 2.7);
+    const pale = tc.clone().lerp(new THREE.Color(1, 1, 1), 0.28).multiplyScalar(3);
+    const hot = new THREE.Color(3.2, 3.0, 2.7).lerp(E.tc.clone().multiplyScalar(3), 0.45);
     const T = 0.32;
     for (let k = 0; k < n(260); k++) {
       const d = rnd3();
@@ -806,7 +829,7 @@ export class FX {
     const { x, y, z, K, tc, out, n, fz } = E;
     const ice = new THREE.Color(0.9, 2.2, 3.2);
     const c = tc.clone().lerp(ice, 0.45).multiplyScalar(2.6);
-    const hot = new THREE.Color(3, 3, 3.2);
+    const hot = new THREE.Color(3, 3, 3.2).lerp(E.tc.clone().multiplyScalar(3), 0.45);
     this.wave(x, y, z, 800 * K, 0.3, hot, 2.4);
     this.pillar(x, y, 180 * K, 6000 * K, 0.9, ice.clone());
     for (let k = 0; k < 6; k++)
@@ -835,7 +858,7 @@ export class FX {
    * splitting into four, willows drooping in gold, each bursting in its own colour */
   private fireworks(E: Ex): void {
     const { x, y, z, K, tc, out, n } = E;
-    const hot = new THREE.Color(3.2, 3, 2.7);
+    const hot = new THREE.Color(3.2, 3, 2.7).lerp(E.tc.clone().multiplyScalar(3), 0.45);
     this.wave(x, y, z, 900 * K, 0.35, hot, 2);
     for (let k = 0; k < n(160); k++) {
       const d = out(rnd3());
@@ -860,7 +883,7 @@ export class FX {
     const { x, y, z, K, tc, n, fz } = E;
     const vio = new THREE.Color(1.6, 0.8, 3.2);
     const c = tc.clone().multiplyScalar(3);
-    const hot = new THREE.Color(3, 3, 3.2);
+    const hot = new THREE.Color(3, 3, 3.2).lerp(E.tc.clone().multiplyScalar(3), 0.45);
     for (let k = 0; k < n(1300); k++) {
       const t = Math.random();
       const arm = k % 3;
@@ -939,7 +962,7 @@ export class FX {
     this.smoke({ x, y, z, r: 0, g: 0, b: 0, life: T + 0.1, size: 600 * K, sh: SH.ORB + 0.5 });
     this.ring(x, y, z, 700 * K, T, new THREE.Color(3, 2.2, 1.2));
     this.at(T, () => {
-      const hot = new THREE.Color(3.2, 3.1, 3);
+      const hot = new THREE.Color(3.2, 3.1, 3).lerp(E.tc.clone().multiplyScalar(3), 0.45);
       const vio = new THREE.Color(1.6, 0.7, 3.2);
       for (let k = 0; k < 2; k++) {
         const sz = k ? 1 : -1;
@@ -1250,6 +1273,7 @@ export class FX {
   impact(x: number, y: number, z: number, power: number, c: THREE.Color): void {
     const k = Math.min(1, power / 3200);
     if (k < 0.12) return;
+    this.tint = c;
     const col = c.clone().multiplyScalar(2.6);
     this.wave(x, y, z, 90 + 160 * k, 0.16, new THREE.Color(2.6, 2.6, 2.8), 2.2);
     this.wave(x, y, z, 220 + 620 * k, 0.32 + 0.2 * k, col, 0);
@@ -1264,9 +1288,10 @@ export class FX {
    * of the hitter's team colour (tc) blowing out, a ring of light standing across the line of the
    * hit, rays and sparks thrown on ahead of it */
   perfect(x: number, y: number, z: number, bx: number, by: number, bz: number, tc = new THREE.Color(0x2f7bff)): void {
+    this.tint = tc;
     const white = new THREE.Color(3.4, 3.35, 3.2);
     const team = tc.clone().multiplyScalar(3);
-    const pale = tc.clone().lerp(new THREE.Color(1, 1, 1), 0.5).multiplyScalar(3);
+    const pale = tc.clone().lerp(new THREE.Color(1, 1, 1), 0.28).multiplyScalar(3);
     this.wave(x, y, z, 260, 0.12, white, 3);
     this.wave(bx, by, bz, 420, 0.22, pale, 1.4);
     this.wave(bx, by, bz, 1100, 0.45, team, 0);
@@ -1314,7 +1339,7 @@ export class FX {
    * travel (d unit), a cone of pressure and a spray of streaks thrown back */
   sonicBoom(x: number, y: number, z: number, d: [number, number, number], tc: THREE.Color): void {
     const white = new THREE.Color(2.8, 2.9, 3.1);
-    const tint = tc.clone().lerp(new THREE.Color(1, 1, 1), 0.55).multiplyScalar(2.6);
+    const tint = tc.clone().lerp(new THREE.Color(1, 1, 1), 0.28).multiplyScalar(2.6);
     const ax = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
     const a = [d[1] * ax[2] - d[2] * ax[1], d[2] * ax[0] - d[0] * ax[2], d[0] * ax[1] - d[1] * ax[0]];
     const al = Math.hypot(a[0], a[1], a[2]) || 1;
@@ -1360,7 +1385,7 @@ export class FX {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
-      uniforms: { uK: { value: 1 }, uC: { value: c }, uCore: { value: core } },
+      uniforms: { uK: { value: 1 }, uC: { value: this.shade(c) }, uCore: { value: core * 0.75 } },
       vertexShader: `varying vec3 vN; varying vec3 vV; void main(){ vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
       fragmentShader: `uniform float uK; uniform vec3 uC; uniform float uCore; varying vec3 vN; varying vec3 vV; void main(){ float ndv = abs(dot(normalize(vN),normalize(vV))); float f = pow(max(1.0-ndv, 0.0), 5.0) * 1.4 + uCore * pow(ndv, 1.5) * 0.5; gl_FragColor = vec4(uC*f*uK, min(1.0, f*uK)); }`,
     });
@@ -1378,7 +1403,7 @@ export class FX {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
-      uniforms: { uK: { value: 1 }, uC: { value: c } },
+      uniforms: { uK: { value: 1 }, uC: { value: this.shade(c) } },
       vertexShader: `varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
       fragmentShader: `uniform float uK; uniform vec3 uC; varying vec2 vP; void main(){ float r = length(vP); float e = smoothstep(0.86, 0.97, r) * (1.0 - smoothstep(0.97, 1.0, r)); gl_FragColor = vec4(uC*e*uK, e*uK); }`,
     });

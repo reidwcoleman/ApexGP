@@ -91,6 +91,8 @@ export class RibbonBatch {
         float h21(vec2 p){ p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
         float vn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
           return mix(mix(h21(i), h21(i + vec2(1, 0)), u.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), u.x), u.y); }
+        // (richer colour: more saturated, the brightest kept from blowing out to white)
+        vec3 bbRich(vec3 c){ float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = max(vec3(0.0), mix(vec3(l), c, 1.35)); float pk = max(c.r, max(c.g, c.b)); return pk > 1.8 ? c * (1.8 + (pk - 1.8) * 0.3) / pk : c; }
         void main(){
           float a = vA.x;
           float y = vA.y;
@@ -131,7 +133,7 @@ export class RibbonBatch {
             float shape = smoothstep(0.0, 0.35, n + 0.6 - abs(y) * (0.9 + a * 0.9) - a * 0.35);
             float heat = clamp(1.0 - a * 1.6 + n * 0.5 - abs(y) * 0.6, 0.0, 1.0);
             c = mix(vec3(1.4, 0.18, 0.02), vec3(3.0, 1.1, 0.12), smoothstep(0.15, 0.55, heat));
-            c = mix(c, vec3(3.2, 2.7, 1.5), smoothstep(0.6, 0.95, heat));
+            c = mix(c, vec3(3.2, 1.9, 0.55), smoothstep(0.6, 0.95, heat));
             k = shape * (0.6 + heat * 0.6);
           } else if (K < 4.5) {
             // neon: two clean tubes side by side, a scan of light racing down them
@@ -250,7 +252,7 @@ export class RibbonBatch {
           }
           #endif
           k *= fade;
-          gl_FragColor = vec4(c * k, k);
+          gl_FragColor = vec4(bbRich(c) * k, k);
         }`,
     });
     this.mesh = new THREE.Mesh(g, this.mat);
