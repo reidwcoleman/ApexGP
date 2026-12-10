@@ -14,7 +14,7 @@ function sw(key, color, o = {}) {
   if (!s) throw new Error('Saltwater has no material "' + key + '". Known: ' + Object.keys(SW_SPECS).join(', '));
   const [tex, tile, tint, rough, metal] = s;
   const game = { key, ...(color ? { color } : {}), ...o };
-  const col = color ?? (tex ? '#ffffff' : swHex(tint));
+  const col = color ?? swHex(tint);
   const r = o.rough ?? rough, m = o.metal ?? metal;
   if (key === 'glass' || key === 'cglass' || key === 'spandrel' || key === 'jetwin2') return ['tinted-glass', { color: col, roughness: 0.05, game }];
   if (/^(neon|light|siren|led)/.test(key)) return ['emissive', { color: col, emissiveIntensity: 4, game }];

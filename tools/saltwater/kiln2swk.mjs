@@ -185,6 +185,8 @@ for (const f of files) {
     const old = oldEntry(o.name);
     const kit = om.kit ?? meta.kit ?? old?.kit;
     if (!kit) throw new Error(`${o.name}: say which kit it goes in (scene meta kit: 'cars' | 'buildings' | 'props')`);
+    // shown beside the main object in the scene (e.g. a far version): move it back to the origin
+    if (om.shift) for (let v = 0; v < o.position.length; v += 3) for (let j = 0; j < 3; j++) o.position[v + j] -= om.shift[j];
     // a wheel is modelled in place on the car (front right); the game wants it centred on its axle
     if (/_wheel(_lod)?$/.test(o.name) || om.centre) {
       const [lo, hi] = bounds(o.position); const c = lo.map((v, j) => (v + hi[j]) / 2);
