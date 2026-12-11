@@ -1503,3 +1503,33 @@ to images) in the page; the Fish Book collects them. Angler levels: every metre 
 - **Daily**: seven prompts, Daily #1 = 2026-12-07; a prompt left open by leaving the page counts as out of
   time. Streak, emoji share card. **Bottomless**: until three lives are lost (Common catch or out of time).
 - Save: `localStorage` `deepcut.v1`. `window.__deepcut` exposes the prompts, matcher and scene for tests.
+
+## Topside
+
+`topside.html`, `src/topside/`. An original climbing race in the spirit of tower-climb party modes: everyone
+starts at the bottom of the same tall tower of one-way platforms (jump up through them, land on top) and
+races to the finish flag. A fall drops you to whatever catches you; each stage ends in a full-width summit
+floor that stops falls, so summits double as checkpoints. 2D canvas, so it runs anywhere (Chromebook mode
+only drops the pixel ratio and particles).
+
+- `course.ts`: the tower from a seed (`makeCourse(seed, 'short' | 'long' | 'marathon')` = 3 / 6 / 12
+  stages). Six themes in turn (Base Camp, Scaffold, Cloudline, Frostbite, Neon Heights, Stormcap) with
+  platform kinds weighted per theme: solid, moving, crumbling, bounce pads, ice, conveyor belts, blinking,
+  clouds; lasers in Neon/Stormcap (only above steady platforms), wind in Stormcap. One route platform per
+  row (`course.path`, what bots follow) plus side platforms. Everything that moves is a function of race
+  time, so all players see the same tower without syncing it (crumbles are per player).
+- `body.ts`: the climber at a fixed 120 Hz (run, coyote time, jump buffer, variable jump height, bounce
+  height independent of the jump key, stun from lasers). `bot.ts`: route-following bots with skill
+  (reaction, aim error), waiting out lasers and blinkers.
+- `draw.ts`: backdrops per theme (drawn once), platforms, summits, finish, climbers (beans with faces),
+  off-screen arrows, weather. `main.ts`: menus, race loop, HUD (clock, place, height, progress rail),
+  results, online rooms.
+- Online: `net.ts` on `src/core/link.ts` (4-letter code, invite links via `src/core/invite`, `?join=CODE`).
+  Each player simulates their own climber and sends its pose at 15 Hz; the host relays everyone's poses,
+  runs the bots, and decides the results (all finished, or 30 s after the winner). Test:
+  `node tools/topsideparty.mjs [--nortc guest]` (two browsers on autopilot, short course, one bot).
+- Test params: `?solo=1` starts a bot race, `?pilot=1` climbs for you, `?cam=<id>` follows someone else,
+  `?hud=0` hides the HUD. Bot reachability check (every bot skill finishes every length on test seeds):
+  run a small script over `makeCourse` + `Bot` + `step` with node's TypeScript support.
+- Save: `localStorage` `topside.v1` (name, best times per length, wins). Card art
+  `public/loading/topside_hero.webp` is a staged frame of the game itself.

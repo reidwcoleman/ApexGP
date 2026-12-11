@@ -354,6 +354,8 @@
       #picker .wm-fa u { text-decoration: none; color: #f4c542; }
       #picker .wm-dc { font: 400 calc(var(--wm) * 0.95) / 0.92 "PK Lilita", Impact, sans-serif; color: #fff7e6; text-shadow: 0 0.06em 0 #7a3f17, 0 0.12em 0.3em rgba(0, 0, 0, 0.5); }
       #picker .wm-dc u { text-decoration: none; color: #f08a2e; }
+      #picker .wm-top { font: 400 calc(var(--wm) * 0.95) / 0.92 "PK Lilita", Impact, sans-serif; text-transform: uppercase; color: #ffd23f; -webkit-text-stroke: 0.05em #1d1b3a; paint-order: stroke fill; text-shadow: 0 0.08em 0 #1d1b3a, 0 0.14em 0.3em rgba(0, 0, 0, 0.45); }
+      #picker .wm-top u { text-decoration: none; color: #ff4f9e; }
       @media (max-width: 1100px) {
         #picker .gh-grid.small { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       }
@@ -407,6 +409,7 @@
         var GAMES = [
           ['f1', 'Apex GP', '<span class="wm wm-f1">Apex <u>GP</u></span>', 'monza_rain', '50% 60%', '50% 62%', 'Racing', true, 'Career, grand prix weekends and time trials on real circuits. Race friends online, up to 12 to a grid.', 'f1 formula one racing cars grand prix'],
           ['boost', 'Boostball', '<span class="wm wm-boost">Boost<br>ball</span>', 'boost_hero', '34% 50%', '50% 42%', 'Car soccer', true, 'Jump, flip and fly into the ball with friends.', 'rocket league soccer football cars ball'],
+          ['topside', 'Topside', '<span class="wm wm-top">Top<u>side</u></span>', 'topside_hero', '50% 55%', '50% 55%', 'Climbing race', true, 'One huge tower and everyone starts at the bottom. Race your friends to the top, and try not to fall all the way down.', 'dont look down gimkit climb climbing platformer parkour race tower obby jump'],
           ['lastframe', 'Last Frame', '<span class="wm wm-lf">Last<br>Frame</span>', 'lastframe_hero', '50% 50%', '50% 50%', 'Tactical shooter', true, 'A body camera, a dead hospital at night and one magazine. Against friends or bots.', 'fps shooter tactical guns breach'],
           ['saltwater', 'Saltwater', '<span class="wm wm-miami">Saltwater</span>', 'saltwater_hero', '50% 55%', '50% 50%', 'Open world', false, 'An open-world crime story in Coral Bay. Take any car, outrun the police, work five jobs for the Seaglass night manager.', 'gta crime open world cars city miami'],
           ['marbles', 'Wobble Mania', '<span class="wm wm-wobble">Wobble<br>Mania</span>', 'wobble_grid', '46% 62%', '50% 58%', 'Party', true, 'A jelly-bean knockout party show, online with friends.', 'fall guys party beans knockout'],
@@ -416,7 +419,7 @@
           ['deepcut', 'Deep Cut', '<span class="wm wm-dc">Deep<br><u>Cut</u></span>', 'deepcut_hero', '50% 40%', '50% 30%', 'Word game', true, 'Name something nobody else would and hook rarer fish the deeper you go. A new Daily Cast every day, or a party with friends.', 'krillion trivia word daily rare answers quiz party fishing'],
           ['farafield', 'Far Afield', '<span class="wm wm-fa"><u>Far</u><br>Afield</span>', 'farafield_hero', '50% 50%', '50% 50%', 'Geography', false, 'Dropped somewhere real on Earth. Look around, read the signs, then pin it.', 'geoguessr geography map world guess'],
         ];
-        var PAGES = { saltwater: 'saltwater.html', marbles: 'marbles.html', boost: 'boost.html', mogul: 'mogul.html', tracksmith: 'tracksmith.html', bluebird: 'bluebird.html', lastframe: 'lastframe.html', farafield: 'farafield.html', deepcut: 'deepcut.html' };
+        var PAGES = { saltwater: 'saltwater.html', marbles: 'marbles.html', boost: 'boost.html', mogul: 'mogul.html', tracksmith: 'tracksmith.html', bluebird: 'bluebird.html', lastframe: 'lastframe.html', farafield: 'farafield.html', deepcut: 'deepcut.html', topside: 'topside.html' };
         // the popular web games: name, initials, colour, what it is, its own site (opened in the web browser), words to find it by
         var WEB = [
           ['Minecraft Classic', 'Mc', '#3d8c40', 'Sandbox', 'https://classic.minecraft.net/', 'build blocks mojang'],
