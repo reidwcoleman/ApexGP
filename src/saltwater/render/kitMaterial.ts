@@ -13,6 +13,7 @@ import * as THREE from 'three';
  *  - flag 4 emissive: neon / lamps (light groups for cars: head, brake, indicators, sirens)
  *  - flag 8 foliage: wind sway, softer lighting through the leaves
  *  - flag 16 clearcoat (car paint, chrome) on physical materials
+ *  - flag 32 indoors: lit by the ceiling (uIndoor), hardly by the sky
  */
 
 export interface KitUniforms {
@@ -20,6 +21,8 @@ export interface KitUniforms {
   uNight: THREE.IUniform<number>;
   uWind: THREE.IUniform<number>;
   uWet: THREE.IUniform<number>;
+  /** what the lamps in a room send back, per unit of albedo */
+  uIndoor: THREE.IUniform<THREE.Vector3>;
 }
 
 export const shared: KitUniforms = {
@@ -27,6 +30,7 @@ export const shared: KitUniforms = {
   uNight: { value: 0 },
   uWind: { value: 1 },
   uWet: { value: 0 },
+  uIndoor: { value: new THREE.Vector3(1.3, 1.2, 1.04) },
 };
 
 export interface KitMatOptions {
@@ -94,6 +98,7 @@ uniform highp sampler2DArray tNormal;
 uniform float uTime;
 uniform float uNight;
 uniform float uWet;
+uniform vec3 uIndoor;
 uniform vec3 uPaint;
 uniform vec4 uLights;
 uniform float uSiren;
@@ -315,6 +320,7 @@ bool kGlass = mod(floor(kFlags / 2.0), 2.0) > 0.5;
 bool kEmit = mod(floor(kFlags / 4.0), 2.0) > 0.5;
 bool kLeaf = mod(floor(kFlags / 8.0), 2.0) > 0.5;
 bool kCoat = mod(floor(kFlags / 16.0), 2.0) > 0.5;
+bool kIndoor = mod(floor(kFlags / 32.0), 2.0) > 0.5;
 // the layers were uploaded top row first: flip v so the scans stand upright
 vec2 kUvF = vec2(vKUv.x, -vKUv.y);
 vec4 kA = texture(tAlbedo, vec3(kUvF, kLayer));
@@ -367,7 +373,7 @@ if (kPaint && !kGlass) {
   float pl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
   diffuseColor.rgb = max(mix(vec3(pl), diffuseColor.rgb, 1.45), 0.0) * 1.08;
 }
-if (!kGlass && !kEmit) {
+if (!kGlass && !kEmit && !kIndoor) {
   float g = smoothstep(0.0, 1.6, vKWorld.y);
   float streak = kHash(floor(vKWorld.xz * 2.0 + vKWorld.y * 0.05));
   diffuseColor.rgb *= mix(0.82 + 0.06 * streak, 1.0, g);
@@ -479,10 +485,17 @@ if (kEmit) {
   float fl = 1.0 - step(0.985, kHash(vec2(floor(uTime * 12.0), vKSeed * 31.0 + kLayer))) * step(0.7, vKSeed);
   on = mix(0.35, 1.0, uNight) * fl;
   k = 4.0;
+  if (kIndoor) { on = 0.6; }
+  else
   // warm-white lamp lenses are off in daylight
   if (vKCol.b < 0.9 && vKCol.g > 0.85 && vKCol.r > 0.95) on = smoothstep(0.3, 0.65, uNight) * 1.4;
 #endif
   totalEmissiveRadiance += pow(vKCol.rgb, vec3(2.2)) * on * k * uEmissive;
+}
+if (kIndoor && !kEmit) {
+  // a lit room: brightest on what faces the ceiling, the corners shaded by the bake
+  float kUp = vKWorldN.y;
+  totalEmissiveRadiance += diffuseColor.rgb * mix(1.0, 0.55, metalnessFactor) * uIndoor * (kUp > 0.0 ? mix(0.74, 0.95, kUp) : mix(0.74, 0.6, -kUp)) * mix(0.35, 1.0, kAO);
 }
 if (kLeaf) {
   // light through the leaves
@@ -491,7 +504,8 @@ if (kLeaf) {
       )
       .replace(
         '#include <opaque_fragment>',
-        `if (kGlass) {
+        `if (kIndoor) outgoingLight = max(outgoingLight - reflectedLight.indirectDiffuse * 0.8 - reflectedLight.indirectSpecular * 0.6, vec3(0.0));
+if (kGlass) {
   vec3 Vw = normalize(vKWorld - cameraPosition);
   float fres = pow(1.0 - clamp(dot(-Vw, normalize(vKWorldN)), 0.0, 1.0), 4.0);
   // spandrel glass (light group 9): opaque backing behind the glazing, no room, darker

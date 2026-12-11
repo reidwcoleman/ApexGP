@@ -135,6 +135,8 @@ void main() {
   sun *= liteSun(vW);
 #endif
   vec3 light = uSun * sun + mix(uDown, uUp, vL.y);
+  // indoors: the lamps in the ceiling, not the sky
+  if ((fl & 32) != 0) light = uIndoor * (vL.y > 0.5 ? mix(0.74, 0.95, vL.y * 2.0 - 1.0) : mix(0.6, 0.74, vL.y * 2.0));
   if (uHeadDir.x + uHeadDir.z != 0.0 || uFlash.w > 0.0) light += liteLamps(vW, vN);
   if ((fl & 2) != 0) {
     // glazing: a tinted mirror of the sky and the street, a room here and there behind it, mullions between the panes
@@ -173,7 +175,8 @@ void main() {
 #else
     k = 3.2;
     on = mix(0.35, 1.0, uNight);
-    if (vCol.b < 0.8 && vCol.g > 0.7 && vCol.r > 0.9) on = smoothstep(0.3, 0.65, uNight) * 1.4;
+    if ((fl & 32) != 0) on = 0.6;
+    else if (vCol.b < 0.8 && vCol.g > 0.7 && vCol.r > 0.9) on = smoothstep(0.3, 0.65, uNight) * 1.4;
 #endif
     c = vCol * (on * k + light * 0.25);
   } else {
@@ -203,10 +206,10 @@ void main() {
 #ifdef KIT_AO
     float ao = texture2D(aoMap, vAo).r;
     c *= mix(1.0, ao, 0.45);
-    light = uSun * sun + (light - uSun * sun) * ao;
+    light = (fl & 32) != 0 ? light * mix(0.35, 1.0, ao) : uSun * sun + (light - uSun * sun) * ao;
 #endif
 #ifdef KIT_GRIME
-    c *= mix(0.85, 1.0, smoothstep(0.0, 1.4, vW.y));
+    if ((fl & 32) == 0) c *= mix(0.85, 1.0, smoothstep(0.0, 1.4, vW.y));
 #endif
     c *= light;
 #ifdef KIT_CAR
@@ -281,6 +284,9 @@ const LIT_VS = /* glsl */ `
   float lnd = max(dot(ln, uSunDir), 0.0);
   #endif
   vLit = uSun * lnd * liteSun(lw.xyz) + mix(uDown, uUp, ln.y * 0.5 + 0.5);
+  // (people in a lit room)
+  vec3 rm = abs(lw.xyz - uRoomAt) - uRoomR;
+  if (max(rm.x, max(rm.y, rm.z)) < 0.0) vLit = uIndoor * (0.8 + 0.2 * ln.y);
   if (uHeadDir.x + uHeadDir.z != 0.0 || uFlash.w > 0.0) vLit += liteLamps(lw.xyz, ln);
 }`;
 

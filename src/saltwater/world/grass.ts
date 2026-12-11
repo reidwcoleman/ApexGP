@@ -130,6 +130,8 @@ export class Grass {
       const hw = rd.width / 2 + rd.walk + 0.3;
       if (v ? Math.abs(x - rd.x0) <= hw && z >= rd.z0 - hw && z <= rd.z1 + hw : Math.abs(z - rd.z0) <= hw && x >= rd.x0 - hw && x <= rd.x1 + hw) return false;
     }
+    // (not on a bank's floor either)
+    if (this.map.banks.some((b) => Math.abs(x - b.x) < b.hw + 0.5 && Math.abs(z - b.z) < b.hd + 0.5)) return false;
     return !this.collide.pushCircle(x, z, 0.3, 0.2);
   }
 

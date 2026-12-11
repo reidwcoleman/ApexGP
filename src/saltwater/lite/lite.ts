@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { onChromeOS } from '../../core/chromebook';
+import { shared } from '../render/kitMaterial';
 
 /**
  * The light renderer, for Chromebooks (a two-core Celeron or a phone chip, a tiny graphics unit, 4 GB). The full game
@@ -43,11 +44,15 @@ export const L = {
   uHeadDir: { value: new THREE.Vector3() },
   uFlash: { value: new THREE.Vector4(0, 0, 0, 0) },
   uFlashC: { value: new THREE.Color(1, 0.7, 0.4) },
+  /** rooms you can walk into: their light, and the one you are in (its middle and half its size; nothing = far below) */
+  uIndoor: shared.uIndoor,
+  uRoomAt: { value: new THREE.Vector3(0, -1e4, 0) },
+  uRoomR: { value: new THREE.Vector3() },
 };
 
 /** the uniforms as GLSL */
 export const L_GLSL = /* glsl */ `
-uniform vec3 uSunDir, uSun, uUp, uDown, uZenith, uHaze, uHeadAt, uHeadDir, uFlashC;
+uniform vec3 uSunDir, uSun, uUp, uDown, uZenith, uHaze, uHeadAt, uHeadDir, uFlashC, uIndoor, uRoomAt, uRoomR;
 uniform vec4 uFlash;
 uniform vec3 uShadow;
 uniform float uHazeD, uNight, uTime;

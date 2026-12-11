@@ -214,7 +214,7 @@ export class Arsenal {
   private triggerHeld = false;
   /** 0..1: the gun comes up when you aim or shoot, and goes back down after */
   private aimK = 0;
-  private sinceShot = 9;
+  sinceShot = 9;
   private spin = 0;
   private kickK = 0;
   /** the hit marker: seconds left */
@@ -1336,6 +1336,7 @@ export class Arsenal {
     g.audio.burst('boom', R < 4.5 ? 0.6 : 1, dc * 0.45);
     G.shake = Math.max(G.shake, Math.max(0, (R < 4.5 ? 0.35 : 1.0) - dc / 70));
     g.peds.scare(at.x, at.z, 70);
+    g.banks?.onBlast(at, R);
     for (const v of g.allVehicles) {
       const dd = v.pos.distanceTo(at);
       if (dd > R) continue;

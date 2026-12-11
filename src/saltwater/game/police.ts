@@ -51,6 +51,10 @@ export class Police {
   onShoot: ((from: THREE.Vector3, at: THREE.Vector3, hit: boolean) => void) | null = null;
   /** they gave up looking */
   onLost: (() => void) | null = null;
+  /** the way between two points when one of them is indoors (the next place to walk to, or null: straight there) */
+  through: ((from: THREE.Vector3, to: THREE.Vector3) => { x: number; z: number } | null) | null = null;
+  /** where a car should pull up for somebody indoors at P */
+  kerb: ((P: THREE.Vector3) => THREE.Vector3 | null) | null = null;
   private tmpT = new THREE.Vector3();
   /** cruisers knocked out of the chase (wrecked, or the crew down): the game takes them over as parked cars */
   readonly abandoned: Vehicle[] = [];
@@ -253,6 +257,8 @@ export class Police {
     this.blockT -= dt;
     if (this.level >= 3 && this.seen && this.blockT <= 0 && player.inCar && player.vel.length() > 20 && this.cops.length < want + 2) this.blockT = this.roadblock(P, player.vel) ? 26 - this.level * 3 : 2;
     const baseTarget = this.seen ? P : this.lastKnown;
+    // holed up indoors and they know it: the cars pull up outside, in a row
+    const door = this.level > 0 && (this.seen || this.lastKnown.distanceTo(P) < 15) ? this.kerb?.(P) ?? null : null;
     for (let i = this.cops.length - 1; i >= 0; i--) {
       const c = this.cops[i];
       const car = c.car;
@@ -265,6 +271,7 @@ export class Police {
         }
         target = this.tmpT.set(c.search.x, 0, c.search.z);
       } else c.search = null;
+      if (door) target = this.tmpT.copy(door);
       // a wrecked cruiser, or one whose officer is down, is out of it: the car stays where it is (yours to take)
       if (car.health <= 0 || car.upset || (c.officer && !c.officer.alive)) {
         car.siren = false;
@@ -275,7 +282,7 @@ export class Police {
         if (c.officer) this.fallen.push(c.officer);
         continue;
       }
-      const d = car.pos.distanceTo(P);
+      const d = car.pos.distanceTo(door ?? P);
       if (car.tumble) {
         c.lane = null;
         car.step(dt, this.world, this.groundY);
@@ -296,8 +303,13 @@ export class Police {
         const dist = toP.length();
         const w = new THREE.Vector2();
         if (o.alive && o.state !== 'down') {
-          if (dist > 9) w.copy(toP).multiplyScalar(4 / dist);
-          o.heading = Math.atan2(toP.x, toP.y);
+          const via = dist < 60 ? this.through?.(o.pos, P) : null;
+          if (via) {
+            // in at the door, not through the wall
+            w.set(via.x - o.pos.x, via.z - o.pos.z);
+            w.multiplyScalar(4 / Math.max(0.3, w.length()));
+          } else if (dist > 9 || (dist > 3 && !losCheck(o.pos, P))) w.copy(toP).multiplyScalar(4 / dist);
+          o.heading = via ? Math.atan2(w.x, w.y) : Math.atan2(toP.x, toP.y);
           c.fireT -= dt;
           if (c.fireT <= 0 && player.alive && dist < 40 && losCheck(o.pos, P)) {
             c.fireT = 1.3 + this.r() * 1.4;
@@ -309,7 +321,7 @@ export class Police {
             this.onShoot?.(o.pos.clone().setY(o.pos.y + 1.4), P.clone().setY(P.y + 1.1), hit);
           }
           // back in the car if you drive off
-          if (player.inCar && dist > 30) {
+          if (player.inCar ? dist > 30 : dist > 75) {
             o.dispose();
             c.officer = null;
             c.state = 'chase';
@@ -395,7 +407,7 @@ export class Police {
         const close = d < 14;
         const slow = player.inCar ? player.inCar.speed : 0;
         if (Math.abs(ang) > 0.9) want = Math.min(want, 7);
-        if (close && (!player.inCar || slow < 3)) want = 0;
+        if ((close || (door && d < 18)) && (!player.inCar || slow < 3)) want = 0;
         car.throttle = car.speed < want ? 1 : 0;
         car.brake = car.speed > want + 3 ? 1 : 0;
         car.handbrake = false;
@@ -410,7 +422,7 @@ export class Police {
         }
       } else c.stuck = 0;
       // stop and get out next to a player on foot or in a stopped car
-      if (c.state === 'chase' && d < 14 && car.speed < 2 && (!player.inCar || player.inCar.speed < 3)) {
+      if (c.state === 'chase' && d < (door ? 20 : 14) && car.speed < 2 && (!player.inCar || player.inCar.speed < 3)) {
         c.state = 'out';
         const o = this.ready.pop() ?? this.newOfficer();
         const door = car.doorPos();
@@ -440,6 +452,11 @@ export class Police {
     const o = this.newOfficer();
     this.ready.push(o);
     return o;
+  }
+
+  /** an officer's uniform for somebody else (a bank's guard) */
+  lend(): Human {
+    return this.ready.pop() ?? this.newOfficer();
   }
 
   private relane(car: Vehicle): AiDriver | null {

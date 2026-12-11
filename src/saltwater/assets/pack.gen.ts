@@ -1,8 +1,8 @@
 // written by tools/saltwater/pack.mjs: the packed assets, [file, bytes]
 export const PACKS = {
   "city": [
-    "city.734ff28f23.swp",
-    2505622
+    "city.86b9eae535.swp",
+    3191653
   ],
   "cars": [
     "cars.01e59f96a2.swp",
@@ -45,11 +45,11 @@ export const PACKS = {
     432452
   ],
   "city_lite": [
-    "city_lite.879bda1073.swp",
-    791122
+    "city_lite.33b44153c8.swp",
+    1198246
   ],
   "blds": [
-    "blds.326553da67.swp",
-    1718779
+    "blds.b1303352e1.swp",
+    1996769
   ]
 } as unknown as Record<string, [string, number]>;

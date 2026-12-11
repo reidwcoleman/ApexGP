@@ -522,6 +522,7 @@ export class Insane {
     const d = at.distanceTo(g.d.camera.position);
     this.flashK = Math.max(this.flashK, Math.max(0.35, 1.25 - d / 260));
     g.fx.explode(at.clone().setY(at.y + 2), 3.2 * k);
+    g.banks?.onBlast(at, 26);
     g.audio.burst('boom', 1, d * 0.15);
     g.audio.gun('heavy', 1, d * 0.15);
     for (const t of [160, 420, 800]) setTimeout(() => g.audio.burst('boom', 0.9, d * 0.2 + t * 0.05), t);

@@ -24,6 +24,8 @@ interface PedAI {
   goal: THREE.Vector2 | null;
   /** its place in the crowd (gather.ts) */
   stand?: { x: number; z: number; clip: string } | null;
+  /** at their post (a bank's staff): they stand here, and get down when frightened. `own`: not one of the pool */
+  post?: { x: number; z: number; heading: number; y: number; own: boolean };
 }
 
 export class Peds {
@@ -96,14 +98,32 @@ export class Peds {
     return null;
   }
 
+  /** somebody with a place to be: at (x, z) facing `heading`, on a floor at y (h: a body of your own, else one of the pool) */
+  post(x: number, z: number, heading: number, y: number, own?: Human): Human {
+    const h = own ?? this.pool.pop() ?? new Human(this.kit, randomLook(this.r), LITE);
+    h.revive();
+    h.state = 'idle';
+    h.health = 100;
+    h.downT = 0;
+    h.pos.set(x, y, z);
+    h.vel.set(0, 0);
+    h.heading = heading;
+    h.kerb = y;
+    h.ai = { edge: 0, side: 1, dir: 1, s: 0, speed: 1, pause: 0, fear: 0, fleeFrom: new THREE.Vector2(), goal: null, post: { x, z, heading, y, own: !!own } } as PedAI;
+    this.scene.add(h.root);
+    this.list.push(h);
+    return h;
+  }
+
   despawn(h: Human) {
+    const own = (h.ai as PedAI | null)?.post?.own;
     const i = this.list.indexOf(h);
     if (i >= 0) this.list.splice(i, 1);
     h.root.removeFromParent();
     h.ai = null;
     // recycle a living-looking body; the dead are recycled too (reset on spawn)
     h.root.quaternion.identity();
-    if (h.standin) h.dispose();
+    if (h.standin || own) h.dispose();
     else this.pool.push(h);
   }
 
@@ -173,6 +193,17 @@ export class Peds {
         }
       }
       if (h.state === 'dead' || h.state === 'down') {
+        h.move(dt, want, this.world, this.groundY);
+        continue;
+      }
+      if (ai.post) {
+        // (a guard keeps to his feet)
+        ai.fear -= dt;
+        h.state = ai.fear > 0 && !ai.post.own ? 'cower' : 'idle';
+        h.kerb = ai.post.y;
+        want.set(ai.post.x - h.pos.x, ai.post.z - h.pos.z);
+        if (ai.fear > 0 || want.length() < 0.25) want.set(0, 0);
+        else want.normalize();
         h.move(dt, want, this.world, this.groundY);
         continue;
       }

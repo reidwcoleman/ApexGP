@@ -216,6 +216,56 @@ export class Audio {
     }
   }
 
+  /** one stroke of an alarm bell (called over and over while it rings) */
+  bell(vol = 1, dist = 0) {
+    const C = this.ctx;
+    if (!C) return;
+    const att = Math.max(0, 1 - dist / 170) ** 2 * vol;
+    if (att < 0.01) return;
+    const t = C.currentTime;
+    for (const [f, k] of [[1244, 0.1], [2610, 0.06], [3980, 0.025]]) {
+      const o = C.createOscillator(), g = C.createGain();
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(k * att, t + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.2);
+      o.connect(g).connect(this.sfx);
+      o.start(t);
+      o.stop(t + 0.22);
+    }
+  }
+
+  /** the strongroom: bolts drawn one after another, then the weight of the door on its hinge */
+  vault() {
+    const C = this.ctx;
+    if (!C) return;
+    const t = C.currentTime;
+    for (let i = 0; i < 6; i++) {
+      const o = C.createOscillator(), g = C.createGain(), t0 = t + i * 0.085;
+      o.type = 'square';
+      o.frequency.setValueAtTime(210 - i * 12, t0);
+      o.frequency.exponentialRampToValueAtTime(60, t0 + 0.07);
+      g.gain.setValueAtTime(0.16, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.09);
+      o.connect(g).connect(this.sfx);
+      o.start(t0);
+      o.stop(t0 + 0.1);
+    }
+    const s = C.createBufferSource(), f = C.createBiquadFilter(), g = C.createGain(), t0 = t + 0.55;
+    s.buffer = this.noiseBuf;
+    s.loop = true;
+    f.type = 'bandpass';
+    f.Q.value = 7;
+    f.frequency.setValueAtTime(130, t0);
+    f.frequency.linearRampToValueAtTime(310, t0 + 1.9);
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(0.6, t0 + 0.3);
+    g.gain.linearRampToValueAtTime(0, t0 + 2);
+    s.connect(f).connect(g).connect(this.sfx);
+    s.start(t0);
+    s.stop(t0 + 2.1);
+  }
+
   /** a gun (or a launcher, a ray gun, a reel): its own crack, body and tail */
   gun(kind: 'pistol' | 'smg' | 'rifle' | 'shotgun' | 'sniper' | 'minigun' | 'launch' | 'zap' | 'throw' | 'click' | 'reload' | 'whoosh' | 'splash' | 'reel' | 'revolver' | 'heavy' | 'flame' | 'laser' | 'rail' | 'swing' | 'saw' | 'thump' | 'tommy' | 'cannon' | 'beep' | 'lock' | 'alarm' | 'wrench' | 'spray', vol = 1, dist = 0) {
     const C = this.ctx;

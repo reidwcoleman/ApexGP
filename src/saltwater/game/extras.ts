@@ -910,6 +910,8 @@ export class Extras {
     for (const r of RACES) dot(r.start.x, r.start.z, '#7cf', 7);
     for (const b of this.boats) dot(b.pos.x, b.pos.z, '#5ee0ff', 5, 'ci');
     this.flamingos.forEach((fl, i) => this.found.has(i) && dot(fl.x, fl.z, '#ff8fa3', 4, 'ci'));
+    for (const b of g.banks.blips()) dot(b.x, b.z, '#4fd07a', 8, 'ci');
+    for (const h of g.homes.blips()) dot(h.x, h.z, '#7dffb0', 7);
     const sp = g.missions.startPoint();
     if (sp) dot(sp.x, sp.z, '#ff8fa3', 9, 'tri');
     if (this.waypoint) dot(this.waypoint.x, this.waypoint.z, '#c78bff', 8);
@@ -938,6 +940,8 @@ export class Extras {
       <div><i style="background:#ffd166"></i>Stunt jump · ${this.stunts.size} / ${map.ramps.length} done</div>
       <div><i style="background:#5ee0ff;border-radius:50%"></i>Speedboat</div>
       <div><i style="background:#ff8fa3;border-radius:50%"></i>Flamingos · ${this.found.size} / ${this.flamingos.length} found</div>
+      <div><i style="background:#4fd07a;border-radius:50%"></i>Coral Bay Bank</div>
+      <div><i style="background:#7dffb0"></i>Your homes · ${g.wallet.homes.length}</div>
       <div><i style="background:#c78bff"></i>Your waypoint</div>
       <div class="tip" style="margin-top:12px">${races}</div>
       <div class="tip">Click to set a waypoint, right-click to clear it. The radar shows the way. <b>M</b> or <b>Esc</b> to close.</div>`;

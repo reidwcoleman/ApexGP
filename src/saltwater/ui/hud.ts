@@ -10,7 +10,7 @@ import type { CityMap } from '../world/map';
 export interface Blip {
   x: number;
   z: number;
-  kind: 'mission' | 'police' | 'target' | 'car' | 'dest' | 'shop' | 'race' | 'boat' | 'way' | 'jet' | 'bandit' | 'garage' | 'crowd';
+  kind: 'mission' | 'police' | 'target' | 'car' | 'dest' | 'shop' | 'race' | 'boat' | 'way' | 'jet' | 'bandit' | 'garage' | 'crowd' | 'bank' | 'home';
   label?: string;
 }
 
@@ -326,7 +326,7 @@ export class Hud {
       g.save();
       g.translate(x, z);
       g.rotate(-camYaw);
-      const col = bl.kind === 'police' ? '#ff4d4d' : bl.kind === 'mission' ? '#ff8fa3' : bl.kind === 'race' ? '#7cf' : bl.kind === 'dest' || bl.kind === 'target' ? '#ffd166' : bl.kind === 'shop' ? '#9dffb0' : bl.kind === 'boat' ? '#5ee0ff' : bl.kind === 'way' ? '#c78bff' : bl.kind === 'jet' ? '#7dffb0' : bl.kind === 'bandit' ? '#ff4d4d' : bl.kind === 'garage' ? '#ffb02e' : bl.kind === 'crowd' ? '#ff5dd0' : '#fff';
+      const col = bl.kind === 'police' ? '#ff4d4d' : bl.kind === 'mission' ? '#ff8fa3' : bl.kind === 'race' ? '#7cf' : bl.kind === 'dest' || bl.kind === 'target' ? '#ffd166' : bl.kind === 'shop' ? '#9dffb0' : bl.kind === 'boat' ? '#5ee0ff' : bl.kind === 'way' ? '#c78bff' : bl.kind === 'jet' || bl.kind === 'home' ? '#7dffb0' : bl.kind === 'bank' ? '#4fd07a' : bl.kind === 'bandit' ? '#ff4d4d' : bl.kind === 'garage' ? '#ffb02e' : bl.kind === 'crowd' ? '#ff5dd0' : '#fff';
       g.fillStyle = col;
       g.strokeStyle = '#111';
       g.lineWidth = 3;
@@ -353,9 +353,25 @@ export class Hud {
         g.lineTo(11, 8);
         g.lineTo(-11, 8);
         g.closePath();
-      } else g.rect(-9, -9, 18, 18);
+      } else if (bl.kind === 'home') {
+        g.moveTo(0, -12);
+        g.lineTo(12, -1);
+        g.lineTo(8, -1);
+        g.lineTo(8, 10);
+        g.lineTo(-8, 10);
+        g.lineTo(-8, -1);
+        g.lineTo(-12, -1);
+        g.closePath();
+      } else if (bl.kind === 'bank') g.arc(0, 0, 11, 0, Math.PI * 2);
+      else g.rect(-9, -9, 18, 18);
       g.fill();
       g.stroke();
+      if (bl.kind === 'bank') {
+        g.fillStyle = '#0b2a17';
+        g.font = '800 17px Barlow, sans-serif';
+        g.textAlign = 'center';
+        g.fillText('$', 0, 6);
+      }
       if (bl.label && !edge) {
         g.fillStyle = '#111';
         g.font = '800 14px Barlow, sans-serif';

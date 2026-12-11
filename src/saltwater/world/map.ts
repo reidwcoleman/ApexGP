@@ -114,6 +114,8 @@ export interface CityMap {
   props: PropPlacement[];
   /** cars parked along the kerbs */
   parked: ParkedCar[];
+  /** the bank's branches (game/heist.ts), island first */
+  banks: Lot[];
   nodes: Node[];
   edges: Edge[];
   bounds: { x0: number; z0: number; x1: number; z1: number };
@@ -510,6 +512,19 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     else if (l.type === 'house_b' && r3() < 0.35 && (!foot || foot['house_d'])) l.type = 'house_d';
   }
 
+  // the bank: four corner shops give way to its branches (the same plot, so nothing else moves)
+  const banks: Lot[] = [];
+  if (!foot || foot['bank_a'])
+    for (const [x, z] of [[522, -46], [67, -22], [-150, 358], [71, 1031]]) {
+      let b: Lot | null = null;
+      for (const l of lots) if (l.type === 'shops_a' && (!b || Math.hypot(l.x - x, l.z - z) < Math.hypot(b.x - x, b.z - z))) b = l;
+      if (b) {
+        b.type = 'bank_a';
+        b.tint = [1, 1, 1];
+        banks.push(b);
+      }
+    }
+
   // ---- props
   const props: PropPlacement[] = [];
   const P = (type: string, x: number, z: number, rot = 0, scale?: number) => props.push({ type, x, z, rot, scale });
@@ -838,7 +853,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     return out.reverse();
   };
   return {
-    roads, rects, lots, props, parked, nodes, edges, edgesNear, nearestNode, route, ramps,
+    roads, rects, lots, banks, props, parked, nodes, edges, edgesNear, nearestNode, route, ramps,
     bounds: { x0: GLADES.x0 - 200, z0: NORTH.z0 - 200, x1: BEACH.x1 + 600, z1: KEY.z1 + 260 },
     shoreX: BEACH.x1,
     isLand, roadAt, zoneAt, heightAt, landGrid,
