@@ -21,6 +21,7 @@ export class Input {
       this.pressed.add(e.code);
       if (['Space', 'ArrowUp', 'ArrowDown', 'Tab'].includes(e.code)) e.preventDefault();
     });
+    addEventListener('gamepadconnected', () => (this.padded = true));
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
     el.addEventListener('mousedown', (e) => {
@@ -62,7 +63,16 @@ export class Input {
     return (this.clicked & (1 << b)) !== 0;
   }
 
+  /** (asking the browser for its gamepads isn't free, and this is read several times a frame: only once one has been
+   *  plugged in, and once a frame) */
+  private padded = false;
+  private padNow: Gamepad | null | undefined = undefined;
   private pad(): Gamepad | null {
+    if (!this.padded) return null;
+    if (this.padNow === undefined) this.padNow = this.findPad();
+    return this.padNow;
+  }
+  private findPad(): Gamepad | null {
     const ps = navigator.getGamepads?.() ?? [];
     for (const p of ps) if (p && p.connected) return p;
     return null;
@@ -102,6 +112,7 @@ export class Input {
   }
 
   endFrame() {
+    this.padNow = undefined;
     this.pressed.clear();
     this.clicked = 0;
     this.mouseDX = 0;

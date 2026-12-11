@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { noFarShadow } from './sky';
-import type { Kit, KitObject } from '../assets/kit';
+import { shareGeometry, type Kit, type KitObject } from '../assets/kit';
 import { makeKitMaterial } from '../render/kitMaterial';
 import { buildMap, type CityMap, type Lot, SEA_Y } from './map';
 import { CollisionWorld } from '../physics/collide';
+import { LITE } from '../lite/lite';
 
 /**
  * Builds Coral Bay from the map and the Blender kits: the ground (roads with painted
@@ -325,19 +326,36 @@ export class City {
         }
     }
     const geo = g.geometry();
+    const mmatOf = () => {
+      const mmat = makeKitMaterial({ albedo: this.tex.albedo, normal: this.tex.normal });
+      mmat.userData.ground = true;
+      mmat.polygonOffset = true;
+      mmat.polygonOffsetFactor = -2;
+      mmat.polygonOffsetUnits = -2;
+      this.materials.push(mmat);
+      return mmat;
+    };
     const mat = makeKitMaterial({ albedo: this.tex.albedo, normal: this.tex.normal, grime: false });
+    mat.userData.ground = true;
     this.materials.push(mat);
+    if (LITE) {
+      // in tiles, so only the streets in front of you are drawn
+      for (const [q, m2, name, range] of [[geo, mat, 'ground', 3000], [marks.geometry(), mmatOf(), 'markings', 480]] as const)
+        for (const t of tiles(q, 420)) {
+          const m = new THREE.Mesh(t.geo, m2);
+          m.name = name;
+          this.group.add(m);
+          this.chunks.push({ mesh: m, cx: t.x, cz: t.z, range });
+        }
+      return;
+    }
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     mesh.castShadow = false;
     mesh.name = 'ground';
     mesh.frustumCulled = false;
     this.group.add(mesh);
-    const mmat = makeKitMaterial({ albedo: this.tex.albedo, normal: this.tex.normal });
-    mmat.polygonOffset = true;
-    mmat.polygonOffsetFactor = -2;
-    mmat.polygonOffsetUnits = -2;
-    this.materials.push(mmat);
+    const mmat = mmatOf();
     const mm = new THREE.Mesh(marks.geometry(), mmat);
     mm.receiveShadow = true;
     mm.name = 'markings';
@@ -493,10 +511,11 @@ export class City {
       this.materials.push(mat);
       const lmat = lko ? makeKitMaterial({ albedo: this.tex.albedo, normal: this.tex.normal, ao: lko.ao, instanced: true, grime: true }) : null;
       if (lmat) this.materials.push(lmat);
-      // chunk by 260 m cells
+      // chunk by 260 m cells (bigger for the light renderer, which picks each building's version by itself: fewer draws)
+      const cell = LITE ? 420 : 260;
       const cells = new Map<string, Lot[]>();
       for (const l of lots) {
-        const k = `${Math.floor(l.x / 260)},${Math.floor(l.z / 260)}`;
+        const k = `${Math.floor(l.x / cell)},${Math.floor(l.z / cell)}`;
         let a = cells.get(k);
         if (!a) cells.set(k, (a = []));
         a.push(l);
@@ -520,7 +539,7 @@ export class City {
           cz += l.z;
           this.addColliders(ko, p.x, p.z, l.rot, 'building');
         });
-        im.geometry = ko.geometry.clone();
+        im.geometry = LITE ? shareGeometry(ko) : ko.geometry.clone();
         im.geometry.setAttribute('iTint', new THREE.InstancedBufferAttribute(tint, 3));
         im.castShadow = true;
         im.receiveShadow = true;
@@ -542,8 +561,8 @@ export class City {
           lm.name = type + '_lod';
           this.group.add(lm);
           // towers swap early: their fine mullions are shader-drawn in the far version
-          this.lodPairs.push({ hi: im, lo: lm, cx: ccx, cz: ccz, r: tall ? 120 : 170, range: tall ? 5000 : 1100 });
-        } else this.chunks.push({ mesh: im, cx: ccx, cz: ccz, range: tall ? 5000 : 900 });
+          this.lodPairs.push({ hi: im, lo: lm, cx: ccx, cz: ccz, r: LITE ? 70 : tall ? 120 : 170, range: tall ? (LITE ? 2600 : 5000) : LITE ? 520 : 1100 });
+        } else this.chunks.push({ mesh: im, cx: ccx, cz: ccz, range: tall ? 5000 : LITE ? 520 : 900 });
       }
     }
   }
@@ -578,7 +597,7 @@ export class City {
       this.materials.push(mat);
       const big = type.startsWith('palm') || type === 'seagrape' || type === 'streetlight' || type === 'signal' || type === 'lifeguard' || type.startsWith('jet') || type === 'lighthouse' || type.startsWith('container') || type === 'ramp_a' || type.startsWith('boat');
       const lko = this.kits.props.objects.get(type + '_lod');
-      const cell = big ? (lko ? 120 : 200) : 120;
+      const cell = big ? (lko ? (LITE ? 300 : 120) : LITE ? 280 : 200) : 120;
       const cells = new Map<string, typeof list>();
       for (const l of list) {
         const k = `${Math.floor(l.x / cell)},${Math.floor(l.z / cell)}`;
@@ -631,8 +650,8 @@ export class City {
           lm.computeBoundingSphere();
           this.group.add(lm);
           if (small) noFarShadow(lm);
-          this.lodPairs.push({ hi: im, lo: lm, cx: cx / cl.length, cz: cz / cl.length, r: 110, range: 700 });
-        } else this.chunks.push({ mesh: im, cx: cx / cl.length, cz: cz / cl.length, range: type.startsWith('jet') || type === 'lighthouse' ? 1800 : big ? 650 : 160 });
+          this.lodPairs.push({ hi: im, lo: lm, cx: cx / cl.length, cz: cz / cl.length, r: LITE ? 26 : 110, range: LITE ? 330 : 700 });
+        } else this.chunks.push({ mesh: im, cx: cx / cl.length, cz: cz / cl.length, range: type.startsWith('jet') || type === 'lighthouse' ? (LITE ? 900 : 1800) : big ? (LITE ? 260 : 650) : LITE ? 90 : 160 });
       }
     }
   }
@@ -680,13 +699,80 @@ export class City {
     inst.mesh.instanceMatrix.needsUpdate = true;
   }
 
-  private lodPairs: { hi: THREE.Object3D; lo: THREE.Object3D; cx: number; cz: number; r: number; range: number }[] = [];
+  private lodPairs: { hi: THREE.Object3D; lo: THREE.Object3D; cx: number; cz: number; r: number; range: number; sort?: { all: Float32Array; tint?: Float32Array; n: number; key: string } }[] = [];
+  /** (the light renderer) what throws a shadow on the street: the far versions of the buildings and trees */
+  casters(): { mesh: THREE.InstancedMesh; x: number; z: number; r: number }[] {
+    return this.lodPairs.map((p) => {
+      const m = p.lo as THREE.InstancedMesh, b = m.boundingSphere!;
+      // (all of them, whichever version each is drawn in: `sort` moves the drawn ones about)
+      const whole = new THREE.InstancedMesh(m.geometry, undefined, m.count);
+      whole.instanceMatrix = new THREE.InstancedBufferAttribute((m.instanceMatrix.array as Float32Array).slice(), 16);
+      return { mesh: whole, x: b.center.x, z: b.center.z, r: b.radius };
+    });
+  }
+  /** (the light renderer) every house and tree picks its version by its own distance, not its block's: near ones are
+   *  moved to the front of the full mesh, the rest to the far one, whenever you have moved a few metres */
+  private sorted = { x: 1e9, z: 1e9 };
+  private sort(cam: THREE.Vector3) {
+    if (Math.abs(cam.x - this.sorted.x) + Math.abs(cam.z - this.sorted.z) < 6) return;
+    this.sorted.x = cam.x;
+    this.sorted.z = cam.z;
+    const seen: THREE.Object3D[] = [];
+    for (const c of this.chunks) if ((c.mesh.visible = Math.hypot(c.cx - cam.x, c.cz - cam.z) < c.range)) seen.push(c.mesh);
+    for (const p of this.lodPairs) {
+      const hi = p.hi as THREE.InstancedMesh, lo = p.lo as THREE.InstancedMesh;
+      const b = lo.boundingSphere!;
+      const away = Math.hypot(b.center.x - cam.x, b.center.z - cam.z) - b.radius;
+      hi.visible = lo.visible = away < p.range;
+      if (!lo.visible) continue;
+      const s = (p.sort ??= { all: (lo.instanceMatrix.array as Float32Array).slice(), tint: ((lo.geometry.attributes.iTint as THREE.BufferAttribute)?.array as Float32Array)?.slice(), n: lo.count, key: '' });
+      let key = '';
+      const near: boolean[] = [];
+      for (let i = 0; i < s.n; i++) {
+        near[i] = away < p.r && Math.hypot(s.all[i * 16 + 12] - cam.x, s.all[i * 16 + 14] - cam.z) < p.r;
+        key += near[i] ? '1' : '0';
+      }
+      if (key !== s.key) {
+        s.key = key;
+        hi.count = lo.count = 0;
+        for (let i = 0; i < s.n; i++) {
+          const m = near[i] ? hi : lo, k = m.count++;
+          (m.instanceMatrix.array as Float32Array).set(s.all.subarray(i * 16, i * 16 + 16), k * 16);
+          if (s.tint) (m.geometry.attributes.iTint.array as Float32Array).set(s.tint.subarray(i * 3, i * 3 + 3), k * 3);
+        }
+        for (const m of [hi, lo]) {
+          m.instanceMatrix.needsUpdate = true;
+          if (s.tint) m.geometry.attributes.iTint.needsUpdate = true;
+        }
+      }
+      if ((hi.visible = hi.count > 0)) seen.push(hi);
+      if ((lo.visible = lo.count > 0)) seen.push(lo);
+    }
+    // (the renderer goes through every child every frame, hidden or not: 2400 of them. It is given the ones in sight)
+    if (this.group.userData.still) this.group.children = seen;
+  }
+  /** nothing in the city moves: its matrices are worked out once */
+  settle() {
+    this.sorted.x = 1e9;
+    this.group.updateMatrixWorld(true);
+    this.group.userData.still = true;
+  }
   /** every drawn piece of the city with its centre (the end of the world moves them about) */
   pieces(): { obj: THREE.Object3D; cx: number; cz: number }[] {
-    return [...this.chunks.map((c) => ({ obj: c.mesh, cx: c.cx, cz: c.cz })), ...this.lodPairs.flatMap((p) => [{ obj: p.hi, cx: p.cx, cz: p.cz }, { obj: p.lo, cx: p.cx, cz: p.cz }])];
+    if (this.group.userData.still) {
+      // everything back, and free to move
+      this.group.userData.still = false;
+      this.group.children = [...this.chunks.map((c) => c.mesh), ...this.lodPairs.flatMap((p) => [p.hi, p.lo])];
+    }
+    // (not the ground, which the light renderer has in tiles)
+    return [...this.chunks.filter((c) => c.mesh.name !== 'ground' && c.mesh.name !== 'markings').map((c) => ({ obj: c.mesh, cx: c.cx, cz: c.cz })), ...this.lodPairs.flatMap((p) => [{ obj: p.hi, cx: p.cx, cz: p.cz }, { obj: p.lo, cx: p.cx, cz: p.cz }])];
   }
   /** chunk visibility and detail by distance from the camera */
   update(cam: THREE.Vector3) {
+    if (LITE) {
+      this.sort(cam);
+      return;
+    }
     for (const c of this.chunks) {
       const d = Math.hypot(c.cx - cam.x, c.cz - cam.z);
       c.mesh.visible = d < c.range;
@@ -697,6 +783,26 @@ export class City {
       p.lo.visible = d >= p.r && d < p.range;
     }
   }
+}
+
+/** a flat mesh cut into square tiles: the same vertices, an index each */
+function tiles(g: THREE.BufferGeometry, size: number): { geo: THREE.BufferGeometry; x: number; z: number }[] {
+  const P = g.attributes.position.array, I = g.index!.array, by = new Map<string, number[]>();
+  for (let t = 0; t < I.length; t += 3) {
+    const k = `${Math.floor((P[I[t] * 3] + P[I[t + 1] * 3] + P[I[t + 2] * 3]) / 3 / size)},${Math.floor((P[I[t] * 3 + 2] + P[I[t + 1] * 3 + 2] + P[I[t + 2] * 3 + 2]) / 3 / size)}`;
+    let a = by.get(k);
+    if (!a) by.set(k, (a = []));
+    a.push(I[t], I[t + 1], I[t + 2]);
+  }
+  return [...by.values()].map((ix) => {
+    const geo = new THREE.BufferGeometry(), box = new THREE.Box3(), v = new THREE.Vector3();
+    for (const [n, a] of Object.entries(g.attributes)) geo.setAttribute(n, a);
+    geo.setIndex(new THREE.BufferAttribute(g.attributes.position.count > 65535 ? Uint32Array.from(ix) : Uint16Array.from(ix), 1));
+    for (const i of ix) box.expandByPoint(v.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]));
+    geo.boundingBox = box;
+    geo.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+    return { geo, x: geo.boundingSphere.center.x, z: geo.boundingSphere.center.z };
+  });
 }
 
 /** order 4 points so the quad faces up */

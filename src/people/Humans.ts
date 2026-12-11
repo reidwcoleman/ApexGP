@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { NOISE_GLSL, LIGHT_GLOBALS, CLOTH_WHITE_MAX, peopleLightsChunk, skinColor } from './shading.ts';
-import { rbIndex, loadAvatar, loadAnims, retarget, atlasHalf, mergeParts, type RbAvatar, type RbClips, type AvatarMeta } from './rocketbox.ts';
+import { lean, rbIndex, loadAvatar, loadAnims, retarget, atlasHalf, mergeParts, type RbAvatar, type RbClips, type AvatarMeta } from './rocketbox.ts';
 
 /**
  * People built on the Microsoft Rocketbox avatars (MIT): scanned-look adults with 2K
@@ -1087,14 +1087,17 @@ export function capMaterial(kit: PeopleKit | null, color: THREE.ColorRepresentat
 // ------------------------------------------------------------------------------------ clips
 /** per body, the clips with the root track put on that body's rest position (scaled to its hip height) */
 const bodyClips = new WeakMap<RbAvatar, Map<THREE.AnimationClip, THREE.AnimationClip>>();
-function clipFor(asset: BodyAsset, clip: THREE.AnimationClip): THREE.AnimationClip {
-  let m = bodyClips.get(asset.body);
-  if (!m) bodyClips.set(asset.body, (m = new Map()));
+/** (the crowd's: without the fingers, eyes and toes) */
+const cheapClips = new WeakMap<RbAvatar, Map<THREE.AnimationClip, THREE.AnimationClip>>();
+function clipFor(asset: BodyAsset, clip: THREE.AnimationClip, cheap = false): THREE.AnimationClip {
+  const store = cheap ? cheapClips : bodyClips;
+  let m = store.get(asset.body);
+  if (!m) store.set(asset.body, (m = new Map()));
   let c = m.get(clip);
   if (!c) {
     const rest = asset.rootRest;
     const k = rest.y / 0.9;
-    const tracks = clip.tracks.map((t) => {
+    const tracks = (cheap ? clip.tracks.filter((t) => !/Finger|Eye|Toe|Jaw|Lip|Mouth|Brow|Cheek|Tongue/.test(t.name)) : clip.tracks).map((t) => {
       if (t.name !== 'Bip01.position') return t;
       const v = t.values.slice();
       for (let i = 0; i < v.length; i += 3) {
@@ -1108,6 +1111,8 @@ function clipFor(asset: BodyAsset, clip: THREE.AnimationClip): THREE.AnimationCl
   }
   return c;
 }
+
+const capsFor = new WeakMap<BodyAsset, Record<string, THREE.BufferGeometry>>();
 
 // ------------------------------------------------------------------------------------ a person
 export class Person {
@@ -1134,7 +1139,8 @@ export class Person {
   private blinkAt = 0;
   private readonly lids: [THREE.Bone, THREE.Quaternion][] = [];
 
-  constructor(readonly kit: PeopleKit, readonly look: Look) {
+  constructor(readonly kit: PeopleKit, readonly look: Look, cheap = false) {
+    this.cheap = cheap;
     const { body, head } = resolveLook(kit, look);
     const asset = (this.asset = kit.asset(body, head));
     this.clips = asset.female ? kit.clipsF : kit.clips;
@@ -1154,6 +1160,9 @@ export class Person {
       return bone;
     });
     B.parents.forEach((p, i) => (p >= 0 ? bones[p].add(bones[i]) : inner.add(bones[i])));
+    // (hidden, a light renderer's search for things to draw stops here instead of asking every finger bone; their
+    // matrices are still worked out: core/perf.ts)
+    if (lean.on) B.parents.forEach((p, i) => p < 0 && (bones[i].visible = false));
     for (const bone of bones) this.bones[bone.name] = bone;
     for (const [ue, bip] of Object.entries(BONE_ALIAS)) if (this.bones[bip]) this.bones[ue] = this.bones[bip];
     this.skeleton = new THREE.Skeleton(bones, asset.boneInverses);
@@ -1187,14 +1196,19 @@ export class Person {
       const dm = hairDepthMaterial(asset.head.hairMap);
       this.owned.push(dm);
       hm.customDepthMaterial = dm;
-      const sm = attach(asset.hair, soft, false);
-      sm.name = 'person-hair-soft';
-      sm.renderOrder = 2;
+      if (!lean.on) {
+        const sm = attach(asset.hair, soft, false);
+        sm.name = 'person-hair-soft';
+        sm.renderOrder = 2;
+      }
     }
     const headBone = asset.lm.joint.Head;
     if (look.cap) {
-      const g = rigid(capGeometry(asset, look.capBack), headBone);
-      this.ownedGeo.push(g);
+      // (one cap a head shape, kept: it is thousands of sums to fit)
+      const key = look.capBack ? 'back' : 'front';
+      let caps = capsFor.get(asset);
+      if (!caps) capsFor.set(asset, (caps = {}));
+      const g = (caps[key] ??= rigid(capGeometry(asset, look.capBack), headBone));
       const m = capMaterial(kit, look.cap);
       this.owned.push(m);
       attach(g, m).name = 'person-cap';
@@ -1249,7 +1263,7 @@ export class Person {
   /** the clip for a name (ours, the old UE names, or a Rocketbox clip), on this body */
   clip(name: string): THREE.AnimationClip | null {
     const c = this.clips.get(name) ?? this.clips.get(CLIP_ALIAS[name] ?? '');
-    return c ? clipFor(this.asset, c) : null;
+    return c ? clipFor(this.asset, c, this.cheap) : null;
   }
 
   /** cross-fade to a clip */
@@ -1273,8 +1287,12 @@ export class Person {
     this.currentName = name;
   }
 
+  /** somebody in the crowd: the clip alone, no breathing or blinks, matrices left to the renderer */
+  cheap = false;
+
   update(dt: number) {
     this.mixer.update(dt);
+    if (this.cheap) return;
     this.life += dt;
     if (this.lively) this.applyLife();
     this.ground();
@@ -1293,7 +1311,7 @@ export class Person {
   private ground() {
     const inner = this.body.parent!;
     if (!this.feet) return;
-    if (!this.feet.length || /Jump|cheer3/.test(this.currentName)) {
+    if (!this.feet.length || /Jump|cheer3/.test(this.currentName) || (lean.on && /^(idle|walk|jog|run)$/.test(this.currentName))) {
       inner.position.y = 0;
       return;
     }

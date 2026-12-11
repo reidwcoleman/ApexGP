@@ -86,6 +86,9 @@ void main() {
   s.a *= 1.0 - smoothstep(0.4, 0.5, length(vP));
   gl_FragColor = vec4(vCol.rgb * s.rgb, vCol.a * s.a);
   if (gl_FragColor.a < 0.003) discard;
+  // (these two do nothing when a later pass does the film look)
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }`;
 
 export class Fx {

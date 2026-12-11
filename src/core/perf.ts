@@ -96,10 +96,12 @@ export function updateVisibleWorld(o: THREE.Object3D, force = false): void {
   const kids = o.children;
   for (let i = 0; i < kids.length; i++) {
     const c = kids[i];
-    if (!c.visible) {
+    if (!c.visible && !(c as THREE.Bone).isBone) {
       stale.add(c);
       continue;
     }
+    // (a whole group that never moves, its matrices already worked out)
+    if (c.userData.still === true) continue;
     updateVisibleWorld(c, stale.delete(c) || force);
   }
 }

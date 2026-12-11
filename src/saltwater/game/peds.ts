@@ -3,6 +3,7 @@ import type { CityMap } from '../world/map';
 import type { PeopleKit } from '../../people/Humans';
 import { Human, randomLook } from '../entities/human';
 import type { CollisionWorld } from '../physics/collide';
+import { LITE } from '../lite/lite';
 
 /**
  * Pedestrians on the sidewalks: each walks a sidewalk (edge, side) towards a junction, picks
@@ -27,6 +28,8 @@ export class Peds {
   readonly list: Human[] = [];
   private pool: Human[] = [];
   max = 34;
+  /** where it's all seen from (the light renderer leaves out who you can't see) */
+  view: THREE.Camera | null = null;
   private spawnT = 0;
   private r = Math.random;
 
@@ -34,7 +37,7 @@ export class Peds {
 
   /** warm the pool (Person creation compiles materials: do it behind the loading screen) */
   prewarm(n: number) {
-    for (let i = 0; i < n; i++) this.pool.push(new Human(this.kit, randomLook(this.r)));
+    for (let i = 0; i < n; i++) this.pool.push(new Human(this.kit, randomLook(this.r), LITE));
   }
 
   /** everybody has loaded: the first few faces were worn by the whole street, so fill the pool with the real crowd, one
@@ -44,7 +47,7 @@ export class Peds {
     else this.pool.push(h);
     while (this.pool.length < n) {
       await frame();
-      this.pool.unshift(new Human(this.kit, randomLook(this.r)));
+      this.pool.unshift(new Human(this.kit, randomLook(this.r), LITE));
     }
     for (const h of [...this.list]) if (h.standin && h.pos.distanceTo(focus()) > 32) this.despawn(h);
   }
@@ -72,7 +75,7 @@ export class Peds {
       // a few close by at the start, then out of sight range
       if (d < (this.list.length < 8 ? 12 : 35) || d > 85) continue;
       if (!m.isLand(p.x, p.y)) continue;
-      const h = this.pool.pop() ?? new Human(this.kit, randomLook(this.r));
+      const h = this.pool.pop() ?? new Human(this.kit, randomLook(this.r), LITE);
       h.revive();
       h.state = 'walk';
       h.health = 100;
@@ -132,7 +135,14 @@ export class Peds {
         this.despawn(h);
         continue;
       }
-      h.visible = d < 90;
+      h.visible = d < (LITE ? 75 : 90);
+      if (LITE && this.view) {
+        // behind you: not drawn, not animated; far off: animated every second or third frame
+        const vx = h.pos.x - this.view.position.x, vz = h.pos.z - this.view.position.z, m = this.view.matrixWorld.elements;
+        const c = -(vx * m[8] + vz * m[10]), l = Math.hypot(vx, vz);
+        if (l > 5 && c < l * 0.45 * Math.hypot(m[8], m[10])) h.visible = false;
+        h.every = l < 18 ? 1 : l < 40 ? 2 : 3;
+      }
       h.root.visible = h.visible;
       const ai = h.ai as PedAI;
       want.set(0, 0);

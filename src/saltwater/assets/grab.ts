@@ -2,8 +2,8 @@ import { PACKS } from './pack.gen';
 
 /**
  * Fetches the packed assets (tools/saltwater/pack.mjs). Files are named by their contents, so one that has been
- * fetched once is kept in the browser's cache storage for good: a second visit downloads nothing. The download is
- * unzipped as it arrives, off the main thread.
+ * fetched once is kept in the browser's cache storage for good: a second visit downloads nothing. A download that
+ * stalls is tried again, and one is unzipped off the main thread.
  */
 
 const BASE = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + 'saltwater/pack/';
@@ -17,7 +17,10 @@ export interface PackFile {
   bytes(at: [number, number]): Uint8Array<ArrayBuffer>;
 }
 
-const store: Promise<Cache | null> = (async () => {
+/** a promise, or `or` if it hasn't settled in time (the browser's storage can hang on a full or locked-down machine) */
+const within = <T,>(p: Promise<T>, ms: number, or: T): Promise<T> => Promise.race([p, new Promise<T>((r) => setTimeout(() => r(or), ms))]);
+
+const opening: Promise<Cache | null> = (async () => {
   try {
     const c = await caches.open(STORE);
     // drop what an older version of the game left behind
@@ -29,6 +32,41 @@ const store: Promise<Cache | null> = (async () => {
   }
 })();
 
+const store = within(opening, 1500, null);
+
+/** a whole file. A download that stops arriving is dropped and tried again, four times in all */
+async function pull(url: string, count: boolean): Promise<Blob> {
+  for (let k = 0; ; k++) {
+    const stop = new AbortController();
+    let got = 0, timer = 0;
+    const wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => stop.abort(), 15000) as unknown as number;
+    };
+    try {
+      wait();
+      const res = await fetch(url, { signal: stop.signal });
+      if (!res.ok) throw new Error(`${url.split('/').pop()}: ${res.status}`);
+      const parts: Uint8Array<ArrayBuffer>[] = [], r = res.body!.getReader();
+      for (;;) {
+        const { done, value } = await r.read();
+        if (done) break;
+        wait();
+        parts.push(value as Uint8Array<ArrayBuffer>);
+        got += value.byteLength;
+        if (count) progress.got += value.byteLength;
+      }
+      clearTimeout(timer);
+      return new Blob(parts);
+    } catch (e) {
+      clearTimeout(timer);
+      if (count) progress.got -= got;
+      if (k >= 3) throw e;
+      await new Promise((r) => setTimeout(r, 400 * 2 ** k));
+    }
+  }
+}
+
 /** a pack by name (the same promise however often it is asked for); `count`: the loading bar waits for it */
 export function grab(name: string, count = false): Promise<PackFile> {
   let p = pending.get(name);
@@ -38,19 +76,18 @@ export function grab(name: string, count = false): Promise<PackFile> {
     p = (async () => {
       const url = BASE + file;
       const c = await store;
-      let res = await c?.match(url).catch(() => undefined);
-      if (!res) {
-        res = await fetch(url);
-        if (!res.ok) throw new Error(`${file}: ${res.status}`);
-        if (c) void c.put(url, res.clone()).catch(() => undefined);
+      const open = (b: Blob) => new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      const kept = c ? await within(c.match(url).catch(() => undefined), 3000, undefined) : undefined;
+      let buf: ArrayBuffer | null = null;
+      if (kept) {
+        buf = await kept.blob().then(open).catch(() => null); // (a copy cut short: fetched afresh)
+        if (buf && count) progress.got += size;
       }
-      const tally = new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
-        transform(chunk, ctl) {
-          if (count) progress.got += chunk.byteLength;
-          ctl.enqueue(chunk);
-        },
-      });
-      const buf = await new Response(res.body!.pipeThrough(tally).pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+      if (!buf) {
+        const blob = await pull(url, count);
+        buf = await open(blob);
+        if (c) void c.put(url, new Response(blob)).catch(() => undefined);
+      }
       const dv = new DataView(buf);
       if (dv.getUint32(0, true) !== 0x31505753) throw new Error('bad pack ' + file);
       const hl = dv.getUint32(4, true);

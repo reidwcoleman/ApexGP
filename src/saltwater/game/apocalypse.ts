@@ -1,3 +1,4 @@
+import { LITE } from '../lite/lite';
 import * as THREE from 'three';
 import type { Game } from './game';
 import type { Vehicle } from '../entities/vehicle';
@@ -211,6 +212,7 @@ export class Apocalypse {
       p.obj.quaternion.copy(p.quat);
     }
     this.pieces = [];
+    if (LITE) g.d.city.settle();
     this.active = false;
     this.overlay.style.opacity = '0';
     g.gore.clear();

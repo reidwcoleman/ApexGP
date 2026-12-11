@@ -1,3 +1,4 @@
+import { LITE } from '../lite/lite';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Game } from './game';
@@ -318,7 +319,7 @@ export class Arsenal {
   // =============================================================================== models
   private async loadGuns() {
     try {
-      const base = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + 'lastframe/guns.glb';
+      const base = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + (LITE ? 'lastframe/guns_lite.glb' : 'lastframe/guns.glb');
       const gl = await new GLTFLoader().loadAsync(base);
       const t = new Map<string, THREE.Object3D>();
       gl.scene.traverse((o) => {
@@ -352,8 +353,7 @@ export class Arsenal {
     grp.add(...g.fishing.warmables(), ...g.gore.warmables());
     grp.position.set(g.d.camera.position.x, -400, g.d.camera.position.z); // (out of sight under the ground while it compiles)
     g.d.scene.add(grp);
-    void g.d.pipe.renderer
-      .compileAsync(grp, g.d.camera, g.d.scene)
+    void (LITE ? g.d.pipe.compile(grp) : g.d.pipe.renderer.compileAsync(grp, g.d.camera, g.d.scene))
       .catch(() => undefined)
       .finally(() => grp.removeFromParent());
   }

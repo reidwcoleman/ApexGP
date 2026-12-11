@@ -5,6 +5,8 @@ import type { CollisionWorld, Box } from '../physics/collide';
 import type { Textures } from './city';
 import { makeKitMaterial, makeCarGlass } from '../render/kitMaterial';
 import { noFarShadow } from './sky';
+import { LITE } from '../lite/lite';
+import { oneCar } from '../lite/cars';
 import { contactGeo, contactMat } from '../entities/vehicle';
 
 /**
@@ -13,8 +15,12 @@ import { contactGeo, contactMat } from '../entities/vehicle';
  * collider; taking one (F) hands it to the game as a real Vehicle and removes the instance.
  */
 
-const MAX = 56;
-const RANGE = 170;
+const MAX = LITE ? 40 : 56;
+const RANGE = LITE ? 120 : 170;
+/** (the light renderer) one draw for each kind of car: so a street has these few kinds */
+const FEW = ['sedan', 'compact', 'suv', 'pickup', 'coupe', 'wagon'];
+
+const paintOf = new THREE.Color();
 
 interface TypeSet {
   body: THREE.InstancedMesh;
@@ -33,29 +39,32 @@ export class ParkedCars {
   private contact = new THREE.InstancedMesh(contactGeo(), contactMat(), MAX);
   private dims = new Map<string, THREE.Vector3>();
   private taken = new Set<number>();
+  /** 0.4 .. 1: how much of the row there is (the light renderer eases off when it is short of time) */
+  crowd = 1;
   private t = 0;
   private lastX = Infinity;
   private lastZ = Infinity;
 
   constructor(private list: ParkedCar[], kit: Kit, tex: Textures, collide: CollisionWorld) {
+    if (LITE) list.forEach((p, i) => (p.type = FEW.includes(p.type) ? p.type : FEW[i % FEW.length]));
     const types = new Set(list.map((p) => p.type));
     const glass = makeCarGlass();
     const wmatShared = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal });
-    for (const type of types) for (const far of [false, true]) {
+    for (const type of types) for (const far of LITE ? [true] : [false, true]) {
       const sfx = far ? '_lod' : '';
       const ko = kit.objects.get(type + sfx);
       const car = kit.objects.get(type)?.car;
       const wko = kit.objects.get(type + '_wheel' + sfx);
       if (!ko || !wko || !car) continue;
       const mat = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal, ao: far ? undefined : ko.ao, physical: true, car: true, instanced: true });
-      const geo = shareGeometry(ko);
+      const geo = LITE ? oneCar(kit, type).whole.clone() : shareGeometry(ko);
       const tint = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
       geo.setAttribute('iTint', tint);
       const body = new THREE.InstancedMesh(geo, mat, MAX);
       body.castShadow = body.receiveShadow = true;
       body.count = 0;
       body.frustumCulled = false;
-      const gko = kit.objects.get(type + sfx + '_glass');
+      const gko = LITE ? undefined : kit.objects.get(type + sfx + '_glass');
       const gl = gko ? new THREE.InstancedMesh(gko.geometry, glass, MAX) : null;
       if (gl) {
         gl.count = 0;
@@ -73,9 +82,21 @@ export class ParkedCars {
         if (wx < 0) m.multiply(new THREE.Matrix4().makeRotationY(Math.PI));
         return m;
       });
-      this.group.add(body, wheels);
+      if (LITE) wheelPose.length = 0;
+      this.group.add(body);
+      if (!LITE) this.group.add(wheels);
       if (gl) this.group.add(gl);
       (far ? this.lods : this.sets).set(type, { body, glass: gl, wheels, tint, wheelPose });
+      if (LITE) {
+        // the same again, small, for the ones further off
+        const g2 = oneCar(kit, type).far.clone(), t2 = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
+        g2.setAttribute('iTint', t2);
+        const b2 = new THREE.InstancedMesh(g2, mat, MAX);
+        b2.count = 0;
+        b2.frustumCulled = false;
+        this.group.add(b2);
+        this.small.set(type, { body: b2, glass: null, wheels, tint: t2, wheelPose });
+      }
     }
     this.contact.frustumCulled = false;
     this.contact.renderOrder = 1;
@@ -95,7 +116,11 @@ export class ParkedCars {
   }
 
   /** re-pick the nearest cars every so often (or when the camera has moved a lot) */
-  update(dt: number, cam: THREE.Vector3) {
+  update(dt: number, cam: THREE.Vector3, view?: THREE.Camera) {
+    if (LITE && view) {
+      this.lite(dt, cam, view);
+      return;
+    }
     this.t -= dt;
     const moved = Math.hypot(cam.x - this.lastX, cam.z - this.lastZ);
     if (this.t > 0 && moved < 25) return;
@@ -105,13 +130,62 @@ export class ParkedCars {
     this.rebuild(cam);
   }
 
+  // ---------------------------------------------------------------- the light renderer's way
+  /** each car's place, worked out once; the ones near enough to draw, nearest first */
+  private poses: Float32Array[] = [];
+  private picks: number[] = [];
+  private small = new Map<string, TypeSet>();
+  private lite(dt: number, cam: THREE.Vector3, view: THREE.Camera) {
+    this.t -= dt;
+    if (this.t <= 0 || Math.hypot(cam.x - this.lastX, cam.z - this.lastZ) > 12) {
+      this.t = 0.5;
+      this.lastX = cam.x;
+      this.lastZ = cam.z;
+      const d2 = (i: number) => (this.list[i].x - cam.x) ** 2 + (this.list[i].z - cam.z) ** 2;
+      const R = (RANGE * (0.5 + 0.5 * this.crowd)) ** 2;
+      this.picks.length = 0;
+      for (let i = 0; i < this.list.length; i++) if (!this.taken.has(i) && d2(i) < R) this.picks.push(i);
+      this.picks.sort((a, b) => d2(a) - d2(b));
+    }
+    const all = [this.lods, this.small];
+    for (const m of all) for (const s of m.values()) s.body.count = 0;
+    const e = view.matrixWorld.elements, fl = Math.hypot(e[8], e[10]) || 1, fx = -e[8] / fl, fz = -e[10] / fl;
+    const most = Math.round(MAX * this.crowd), ca = this.contact.instanceMatrix.array as Float32Array;
+    let n = 0;
+    for (const i of this.picks) {
+      if (n >= most) break;
+      const p = this.list[i], dx = p.x - cam.x, dz = p.z - cam.z, d = Math.hypot(dx, dz);
+      if (this.taken.has(i) || (d > 7 && dx * fx + dz * fz < d * 0.45)) continue; // (behind you, or well off to the side)
+      const s = (d < 24 ? this.lods : this.small).get(p.type)!, k = s.body.count++;
+      let m = this.poses[i];
+      if (!m) {
+        const c = Math.cos(p.rot), q = Math.sin(p.rot);
+        m = this.poses[i] = new Float32Array([c, 0, -q, 0, 0, 1, 0, 0, q, 0, c, 0, p.x, 0, p.z, 1]);
+      }
+      (s.body.instanceMatrix.array as Float32Array).set(m, k * 16);
+      paintOf.set(p.paint);
+      s.tint.setXYZ(k, Math.pow(paintOf.r, 1 / 2.2), Math.pow(paintOf.g, 1 / 2.2), Math.pow(paintOf.b, 1 / 2.2));
+      const D = this.dims.get(p.type)!, o = n++ * 16;
+      ca.set(m, o);
+      ca[o] *= D.x; ca[o + 2] *= D.x; ca[o + 8] *= D.z; ca[o + 10] *= D.z; ca[o + 13] = 0.03;
+    }
+    const sent = (a: THREE.BufferAttribute, count: number) => {
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, count);
+      a.needsUpdate = true;
+    };
+    for (const m of all) for (const s of m.values()) if (s.body.count) sent(s.body.instanceMatrix, s.body.count * 16), sent(s.tint, s.body.count * 3);
+    this.contact.count = n;
+    if (n) sent(this.contact.instanceMatrix, n * 16);
+  }
+
   private rebuild(cam: THREE.Vector3) {
     const near: { i: number; d: number }[] = [];
     for (let i = 0; i < this.list.length; i++) {
       if (this.taken.has(i)) continue;
       const p = this.list[i];
       const d = Math.abs(p.x - cam.x) + Math.abs(p.z - cam.z);
-      if (d < RANGE * 1.3) near.push({ i, d });
+      if (d < RANGE * 1.3 * this.crowd) near.push({ i, d });
     }
     near.sort((a, b) => a.d - b.d);
     for (const s of [...this.sets.values(), ...this.lods.values()]) {
@@ -124,10 +198,10 @@ export class ParkedCars {
     const col = new THREE.Color();
     let n = 0;
     for (const { i } of near) {
-      if (n >= MAX) break;
+      if (n >= MAX * this.crowd) break;
       const p = this.list[i];
       // the nearest dozen in full, the rest in their light versions
-      const s = (n < 12 ? this.sets : this.lods).get(p.type) ?? this.sets.get(p.type);
+      const s = (n < 12 && !LITE ? this.sets : this.lods).get(p.type) ?? this.sets.get(p.type);
       if (!s || s.body.count >= MAX) continue;
       pos.set(p.x, 0, p.z);
       q.setFromAxisAngle(up, p.rot);
@@ -159,6 +233,7 @@ export class ParkedCars {
     for (let i = 0; i < this.list.length; i++) {
       if (this.taken.has(i)) continue;
       const p = this.list[i];
+      if (Math.abs(p.x - x) > maxD + 1 || Math.abs(p.z - z) > maxD + 1) continue;
       const d = Math.hypot(p.x - x, p.z - z) - 1.0;
       if (d < maxD && (!best || d < best.d)) best = { index: i, car: p, d };
     }

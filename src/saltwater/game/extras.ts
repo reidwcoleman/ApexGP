@@ -290,11 +290,16 @@ export class Extras {
   }
 
   private comboFade = 0;
+  private comboShow = 0;
   private comboTick(dt: number) {
     const c = this.combo;
     if (c.pts > 0) {
       c.t -= dt;
-      this.comboEl.innerHTML = `<span class="n">${Math.round(c.pts).toLocaleString()}</span><span class="m">×${c.mult}</span><div class="k">${c.last}</div>`;
+      // (ten times a second is plenty for a number running up)
+      if ((this.comboShow -= dt) <= 0) {
+        this.comboShow = 0.1;
+        this.comboEl.innerHTML = `<span class="n">${Math.round(c.pts).toLocaleString()}</span><span class="m">×${c.mult}</span><div class="k">${c.last}</div>`;
+      }
       this.comboEl.classList.add('on');
       if (c.t <= 0) this.bank();
     } else if (this.comboFade > 0) {

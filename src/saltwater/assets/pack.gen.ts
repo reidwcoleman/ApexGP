@@ -35,5 +35,21 @@ export const PACKS = {
   "sky_qwantani_moonrise": [
     "sky_qwantani_moonrise.bfeb2143e5.swp",
     92680
+  ],
+  "tex_lite": [
+    "tex_lite.b2c59ed782.swp",
+    832782
+  ],
+  "lite": [
+    "lite.0e11b08f26.swp",
+    314818
+  ],
+  "city_lite": [
+    "city_lite.879bda1073.swp",
+    791122
+  ],
+  "blds": [
+    "blds.326553da67.swp",
+    1718779
   ]
 } as unknown as Record<string, [string, number]>;

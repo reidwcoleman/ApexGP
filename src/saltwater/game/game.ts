@@ -27,6 +27,8 @@ import { Chat } from '../ui/chat';
 import { LampPools } from '../render/lampPools';
 import { Skids } from '../render/skids';
 import { boxContact } from '../physics/collide';
+import { LITE, L } from '../lite/lite';
+import { Contacts } from '../lite/contacts';
 import type { PeopleKit } from '../../people/Humans';
 import type { Lot } from '../world/map';
 
@@ -68,6 +70,9 @@ export class Game implements MissionAPI {
   readonly focus = new THREE.Vector3();
   paused = true;
   fps = 60;
+  /** 0.4 .. 1: how busy the street is (the light renderer eases off when it is short of time) */
+  crowd = 1;
+  private contacts: Contacts | null = null;
   readonly hud: Hud;
   readonly audio = new Audio();
   readonly fx: Fx;
@@ -149,6 +154,7 @@ export class Game implements MissionAPI {
     this.kerbside = new ParkedCars(city.map.parked, d.cars, d.tex, city.collide);
     scene.add(this.kerbside.group);
     this.skids = new Skids(scene);
+    if (LITE) scene.add((this.contacts = new Contacts()).mesh);
     // what cars drive on: kerbs have a height, sand and grass give way
     Vehicle.surface = (x, z) => Math.max(city.groundY(x, z), this.kerbY(x, z));
     Vehicle.gripAt = (x, z) => (this.softGround(x, z) ? 0.68 : 1);
@@ -250,6 +256,7 @@ export class Game implements MissionAPI {
     // cruisers at the kerb outside the station
     for (const dx of [0, 14, -14]) this.parkedCar({ x: STATION.x + dx, z: STATION.z }, 'police', 0x101214);
     if (p.has('wanted')) this.heat(parseInt(p.get('wanted')!));
+    this.peds.view = d.camera;
     this.peds.prewarm(10);
     this.hud.help('<kbd>WASD</kbd> move · <kbd>Shift</kbd> run · <kbd>F</kbd> car · <kbd>RMB</kbd> aim · <kbd>LMB</kbd> fire · <kbd>1</kbd>–<kbd>0</kbd> weapon slots (again: next in the slot) · <kbd>R</kbd> reload · <kbd>T</kbd> chat<br><kbd>Space</kbd> handbrake / drift · <kbd>RMB</kbd>+<kbd>LMB</kbd> in a car: drive-by · <kbd>C</kbd> fish at the water · <kbd>H</kbd> horn · <kbd>Q</kbd> radio · <kbd>E</kbd> mission · <kbd>M</kbd> map · <kbd>Esc</kbd> pause');
     if (p.has('play') || p.has('test') || p.has('mission')) this.startPlay();
@@ -611,7 +618,15 @@ export class Game implements MissionAPI {
     el.addEventListener('click', close);
     setTimeout(close, 47000);
   }
+  /** (asked for every frame by the next mission's marker; buildings don't move) */
+  private lotOf = new Map<string, Lot>();
   lot(type: string, near: { x: number; z: number }): Lot {
+    const key = `${type} ${near.x} ${near.z}`;
+    let l = this.lotOf.get(key);
+    if (!l) this.lotOf.set(key, (l = this.findLot(type, near)));
+    return l;
+  }
+  private findLot(type: string, near: { x: number; z: number }): Lot {
     let best: Lot | null = null, bd = Infinity;
     for (const l of this.d.city.map.lots) {
       if (l.type !== type) continue;
@@ -834,7 +849,7 @@ export class Game implements MissionAPI {
     // (perf) a light sphere, and only the bulbs near the camera are drawn (updateSignals): all 7.5k of them at
     // 160 triangles were a million triangles a frame
     const geo = new THREE.SphereGeometry(0.11, 7, 5);
-    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 6, 6), toneMapped: true });
+    const mat = new THREE.MeshBasicMaterial({ color: LITE ? new THREE.Color(0.85, 0.85, 0.85) : new THREE.Color(6, 6, 6), toneMapped: true });
     const im = new THREE.InstancedMesh(geo, mat, Math.max(1, n));
     im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, n) * 3), 3);
     const m4 = new THREE.Matrix4();
@@ -904,7 +919,7 @@ export class Game implements MissionAPI {
   // ------------------------------------------------------------------- update
   update(dt: number) {
     const i = this.input;
-    this.kerbside.update(dt, this.d.camera.position);
+    this.kerbside.update(dt, this.d.camera.position, this.d.camera);
     // the big map holds the world still
     if (this.extras.mapOpen) {
       if (i.hit('KeyM') || i.hit('Escape')) this.extras.closeMap();
@@ -1002,9 +1017,10 @@ export class Game implements MissionAPI {
     const all = this.allVehicles;
     // high in the jet: the streets below can be quieter
     const high = this.jets.flying && P.y - Math.max(0, this.groundY(P.x, P.z)) > 60;
-    this.traffic.max = high ? 12 : this.fps < 40 ? 22 : 34;
+    this.traffic.max = LITE ? Math.round((high ? 8 : 15) * this.crowd) : high ? 12 : this.fps < 40 ? 22 : 34;
     this.traffic.update(dt, P, obstacles, this.d.sky.night, all);
-    this.peds.max = high ? 6 : this.fps < 40 ? 18 : 30;
+    this.peds.max = LITE ? Math.round((high ? 4 : 13) * this.crowd) : high ? 6 : this.fps < 40 ? 18 : 30;
+    this.kerbside.crowd = this.crowd;
     this.peds.update(dt, P, all);
     this.police.night = this.d.sky.night;
     this.police.update(dt, { pos: P, vel: this.inCar ? this.inCar.vel : this.me.vel, inCar: this.inCar, alive: this.health > 0 }, this.los, (n, from) => this.hurt(n, from), all);
@@ -1149,7 +1165,8 @@ export class Game implements MissionAPI {
     else if (!this.story.cut) this.updateCamera(dt);
     // cars swap to their light versions a little way off
     const cp = this.d.camera.position;
-    for (const v of this.allVehicles) v.setLod(Math.abs(v.pos.x - cp.x) + Math.abs(v.pos.z - cp.z) > 55);
+    for (const v of this.allVehicles) v.setLod(Math.abs(v.pos.x - cp.x) + Math.abs(v.pos.z - cp.z) > (LITE ? 24 : 55));
+    if (this.contacts) this.lite();
     // ---------------- audio
     let sirenD = Infinity, sirenPh = 0;
     for (const c of this.police.cops) {
@@ -1168,6 +1185,25 @@ export class Game implements MissionAPI {
       this.save();
     }
     i.endFrame();
+  }
+
+  /** the light renderer's own: everybody's contact shadow in one draw, your headlights, the flash of a shot */
+  private lite() {
+    const c = this.contacts!;
+    c.start();
+    for (const v of this.allVehicles) if (v.sinking === 0 && !v.airborne && !v.tumble && Math.abs(v.pos.x - this.focus.x) + Math.abs(v.pos.z - this.focus.z) < 190) c.add(v.pos.x, v.pos.y + 0.04, v.pos.z, v.yaw, v.halfW * 2.44, v.halfL * 2.2);
+    const who = (h: Human) => h.root.visible && !h.airborne && c.add(h.pos.x, h.pos.y + 0.025, h.pos.z, h.heading, 0.75, 0.75);
+    for (const h of this.peds.list) who(h);
+    if (!this.inCar && !this.jets.flying) who(this.me);
+    c.done();
+    const s = this.headlight;
+    if (s.intensity > 0) {
+      L.uHeadAt.value.copy(s.position);
+      L.uHeadDir.value.subVectors(s.target.position, s.position).normalize().multiplyScalar(34);
+    } else L.uHeadDir.value.set(0, 0, 0);
+    const f = this.fx.flash;
+    L.uFlash.value.set(f.position.x, f.position.y, f.position.z, f.intensity * 0.25);
+    L.uFlashC.value.copy(f.color);
   }
 
   private footUpdate(dt: number, alive: boolean) {
@@ -1257,6 +1293,7 @@ export class Game implements MissionAPI {
     me.move(dt, want, this.d.city.collide, (x, z) => Math.max(-1.2, this.groundY(x, z)));
   }
 
+  private seatT = 1;
   private driveUpdate(dt: number, alive: boolean) {
     const i = this.input;
     const v = this.inCar!;
@@ -1316,7 +1353,11 @@ export class Game implements MissionAPI {
       }
     }
     this.me.root.visible = true;
-    this.me.seated(dt);
+    // (the light renderer: the driver behind dark glass breathes ten times a second)
+    if (!LITE || (this.seatT += dt) > 0.1) {
+      this.me.seated(LITE ? this.seatT : dt);
+      this.seatT = 0;
+    }
   }
 
   /** every car that is working its tyres: smoke, rubber on the road, dust and turf off it */

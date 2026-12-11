@@ -1,3 +1,4 @@
+import { LITE } from '../lite/lite';
 import type { CityMap } from '../world/map';
 
 /**
@@ -102,6 +103,7 @@ export class Hud {
       <div class="help"></div>`;
     for (const k of ['money', 'clock', 'heat', 'weapon', 'speed', 'dlg', 'obj', 'prompt', 'xh', 'banner', 'toast', 'area', 'timer', 'dmg', 'help']) this.els[k] = this.root.querySelector('.' + k)!;
     this.radar = this.root.querySelector('canvas.radar')!;
+    if (LITE) this.radar.width = this.radar.height = 220;
     this.rctx = this.radar.getContext('2d')!;
     this.roadsImg = this.drawRoads();
   }
@@ -136,28 +138,42 @@ export class Hud {
     return c;
   }
 
+  /** (a page element is only touched when what it shows has changed: each touch has the browser lay out and paint) */
+  private shown: Record<string, unknown> = {};
+  private same(k: string, v: unknown): boolean {
+    if (this.shown[k] === v) return true;
+    this.shown[k] = v;
+    return false;
+  }
+
   set money(v: number) {
+    if (this.same('money', Math.floor(v))) return;
     this.els.money.textContent = '$' + Math.floor(v).toLocaleString('en-US');
   }
   set clock(s: string) {
+    if (this.same('clock', s)) return;
     this.els.clock.textContent = s;
   }
   heat(level: number, flashing: boolean) {
+    if (this.same('heat', level * 2 + (flashing ? 1 : 0))) return;
     const is = this.els.heat.querySelectorAll('i');
     is.forEach((el, i) => el.classList.toggle('on', i < level));
     this.els.heat.classList.toggle('flash', flashing && level > 0);
     this.els.heat.style.display = level > 0 ? 'flex' : 'none';
   }
   set weapon(s: string) {
+    if (this.same('weapon', s)) return;
     this.els.weapon.textContent = s;
   }
   bars(hp: number, armour: number) {
+    if (this.same('bars', `${hp.toFixed(1)} ${armour.toFixed(1)}`)) return;
     (this.els.root ?? this.root).querySelector<HTMLElement>('.hp b')!.style.width = `${Math.max(0, Math.min(100, hp))}%`;
     this.root.querySelector<HTMLElement>('.ar b')!.style.width = `${Math.max(0, Math.min(100, armour))}%`;
     (this.root.querySelector('.ar') as HTMLElement).style.display = armour > 0 ? 'block' : 'none';
   }
   speed(mph: number | null, name = '') {
     const el = this.els.speed;
+    if (this.same('speed', mph === null ? null : Math.round(mph) + name)) return;
     if (mph === null) {
       el.style.display = 'none';
       return;
@@ -175,10 +191,12 @@ export class Hud {
     this.dlgT = secs;
   }
   prompt(html: string | null) {
+    if (this.same('prompt', html)) return;
     if (html) this.els.prompt.innerHTML = html;
     this.els.prompt.classList.toggle('on', !!html);
   }
   crosshair(on: boolean, hit = false) {
+    if (this.same('xh', (on ? 1 : 0) + (hit ? 2 : 0))) return;
     this.els.xh.classList.toggle('on', on);
     this.els.xh.classList.toggle('hit', hit);
   }
@@ -214,12 +232,15 @@ export class Hud {
     el.style.color = secs < 20 ? '#ff6b6b' : '#fff';
   }
   hurt(k: number) {
+    if (this.same('hurt', k.toFixed(2))) return;
+    this.els.dmg.style.display = k > 0.004 ? 'block' : 'none';
     this.els.dmg.style.boxShadow = `inset 0 0 160px rgba(200,0,0,${Math.min(0.75, k)})`;
   }
   help(html: string) {
     this.els.help.innerHTML = html;
   }
 
+  private frame = 0;
   /** the police search circle on the radar (null when nobody's looking) */
   search: { x: number; z: number; r: number } | null = null;
 
@@ -228,9 +249,12 @@ export class Hud {
     if (this.toastT > 0 && (this.toastT -= dt) <= 0) this.els.toast.classList.remove('on');
     if (this.areaT > 0 && (this.areaT -= dt) <= 0) this.els.area.classList.remove('on');
     if (this.bannerT > 0 && (this.bannerT -= dt) <= 0) this.els.banner.classList.remove('on');
+    // (the light renderer: the radar is a picture of its own to paint, so every fourth frame)
+    if (LITE && ++this.frame % 4) return;
     // radar: north-up rotated by the camera
     const g = this.rctx;
-    const W = this.radar.width, R = W / 2;
+    const W = 440, R = W / 2;
+    g.setTransform(this.radar.width / W, 0, 0, this.radar.width / W, 0, 0);
     // canvas px per metre on the radar (~140 m radius on foot, zooming out with speed)
     this.zoomNow += (1.6 - 0.75 * this.zoomOut - this.zoomNow) * Math.min(1, dt * 2);
     const zoom = this.zoomNow;

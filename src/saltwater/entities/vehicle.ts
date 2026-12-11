@@ -6,6 +6,8 @@ import { makeKitMaterial, makeCarGlass } from '../render/kitMaterial';
 import type { CollisionWorld } from '../physics/collide';
 import { newDrive, stepDrive, shove } from '../physics/carsim';
 import { tumbleStep, type Tumble } from '../physics/tumble';
+import { LITE } from '../lite/lite';
+import { oneCar, type OneCar } from '../lite/cars';
 
 /**
  * A car: the body (+ its see-through glass) and four wheels on springs, driven by the two-axle tyre model in
@@ -116,9 +118,25 @@ export class Vehicle {
   /** the dark under the car: ambient light never gets there */
   private contact!: THREE.Mesh;
   private far = false;
+  private one: OneCar | null = null;
+  private own = false;
 
   /** swap to the light version beyond a few car lengths (and back) */
   setLod(far: boolean) {
+    if (this.one) {
+      // (the light renderer) your own car in full, the rest in one piece, with turning wheels on the near ones
+      const own = this.driver === 'player';
+      if (far === this.far && own === this.own) return;
+      this.far = far;
+      this.own = own;
+      this.bodyMesh.geometry = own ? this.hi.body : far ? this.one.far : this.one.body;
+      this.bodyMesh.material = own ? this.hi.mat : this.lo!.mat;
+      if (this.glassMesh) this.glassMesh.visible = own;
+      for (const s of this.spins) s.geometry = own ? this.hi.wheel : this.lo!.wheel;
+      if (own) Vehicle.wantBody?.(this.type);
+      for (const w of this.wheels) w.visible = own || !far;
+      return;
+    }
     if (!this.lo || far === this.far) return;
     this.far = far;
     const v = far ? this.lo : this.hi;
@@ -199,11 +217,19 @@ export class Vehicle {
       this.wheels.push(pivot);
     }
     this.group.add(this.body);
+    if (LITE && this.lo) {
+      this.one = oneCar(kit, type);
+      bodyMesh.geometry = this.one.body;
+      this.bodyMesh.material = this.lo.mat;
+      if (this.glassMesh) this.glassMesh.visible = false;
+      for (const s of this.spins) s.geometry = this.lo.wheel;
+    }
     this.contact = new THREE.Mesh(contactGeo(), contactMat());
     this.contact.scale.set(this.meta.W * 1.22, 1, this.meta.L * 1.1);
     this.contact.position.y = 0.03;
     this.contact.renderOrder = 1;
-    this.group.add(this.contact);
+    // (the light renderer draws everybody's in one go: lite/contacts.ts)
+    if (!LITE) this.group.add(this.contact);
     this.halfL = this.meta.L / 2;
     this.halfW = this.meta.W / 2;
     this.radius = this.halfW;
@@ -238,6 +264,8 @@ export class Vehicle {
   static surface: ((x: number, z: number) => number) | null = null;
   static gripAt: ((x: number, z: number) => number) | null = null;
   static unpark: ((index: number) => void) | null = null;
+  /** (the light renderer) somebody is about to drive one of these: fetch its full body */
+  static wantBody: ((type: string) => void) | null = null;
 
   /** turning inertia per unit of mass (a box's) */
   get inertia() {
@@ -576,6 +604,14 @@ export class Vehicle {
     this.group.position.copy(this.pos);
     this.group.rotation.y = this.yaw;
     const vf = this.vf;
+    if (this.one && this.far && this.driver === 'ai' && !this.airborne && this.sinking === 0) {
+      // in one piece on a flat lane: nothing on it moves
+      this.lastVf = vf;
+      this.body.position.y = 0;
+      this.body.rotation.set(0, 0, 0);
+      this.lampsAndPaint(dt);
+      return;
+    }
     const acc = dt > 0 ? THREE.MathUtils.clamp((vf - this.lastVf) / dt, -18, 18) : 0;
     this.lastVf = vf;
     const latAcc = THREE.MathUtils.clamp(vf * this.yawRate, -16, 16);

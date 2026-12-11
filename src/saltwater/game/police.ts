@@ -412,7 +412,7 @@ export class Police {
       // stop and get out next to a player on foot or in a stopped car
       if (c.state === 'chase' && d < 14 && car.speed < 2 && (!player.inCar || player.inCar.speed < 3)) {
         c.state = 'out';
-        const o = new Human(this.people, { female: false, body: 'Pilot_Male_03', tone: this.r(), hair: 'none', hairColor: 0x1a1a1a, top: 'polo', topColor: 0x1b2b4a, bottom: 'trousers', bottomColor: 0x111622, cap: 0x111622 });
+        const o = this.ready.pop() ?? this.newOfficer();
         const door = car.doorPos();
         o.pos.copy(door);
         o.health = 70;
@@ -427,6 +427,19 @@ export class Police {
     if (this.level > 0 && close && still && player.alive) this.bustT += dt;
     else this.bustT = Math.max(0, this.bustT - dt * 2);
     void others;
+  }
+
+  /** officers dressed and waiting: making one takes a few frames' time, and the chase is no moment for it */
+  private ready: Human[] = [];
+  newOfficer() {
+    return new Human(this.people, { female: false, body: 'Pilot_Male_03', tone: this.r(), hair: 'none', hairColor: 0x1a1a1a, top: 'polo', topColor: 0x1b2b4a, bottom: 'trousers', bottomColor: 0x111622, cap: 0x111622 });
+  }
+  /** one more in waiting (up to four): the game calls this in a quiet moment; the new one, or null */
+  standby(): Human | null {
+    if (this.ready.length >= 4 || !this.people.avatars.has('Pilot_Male_03')) return null;
+    const o = this.newOfficer();
+    this.ready.push(o);
+    return o;
   }
 
   private relane(car: Vehicle): AiDriver | null {

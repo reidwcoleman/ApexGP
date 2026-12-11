@@ -17,8 +17,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const kreq = createRequire(path.join(process.env.KILN_ROOT ?? path.join(process.env.HOME, 'Kiln'), 'package.json'));
-const { MeshoptEncoder } = await import('file://' + kreq.resolve('meshoptimizer'));
-await MeshoptEncoder.ready;
+const { MeshoptEncoder, MeshoptSimplifier, MeshoptDecoder } = await import('file://' + kreq.resolve('meshoptimizer'));
+await Promise.all([MeshoptEncoder.ready, MeshoptSimplifier.ready, MeshoptDecoder.ready]);
 const sharp = kreq('sharp');
 const SW = path.join(ROOT, 'public/saltwater');
 const OUT = path.join(SW, 'pack');
@@ -64,9 +64,10 @@ function readKit(name) {
   return { header: JSON.parse(buf.subarray(8, 8 + hl).toString()), data: buf.subarray(8 + hl) };
 }
 const STRIDE = 28;
-function mesh(pack, kit, o) {
-  const A = (n, T) => { const [s, l] = o.blocks[n]; return new T(kit.data.buffer.slice(kit.data.byteOffset + s, kit.data.byteOffset + s + l)); };
-  const P = A('position', Float32Array), N = A('normal', Int8Array), U = A('uv', Float32Array), U1 = A('uv1', Uint16Array), C = A('color', Uint8Array), M = A('mat', Uint8Array), idx = A('index', Uint32Array);
+const KINDS = { position: Float32Array, normal: Int8Array, uv: Float32Array, uv1: Uint16Array, color: Uint8Array, mat: Uint8Array, index: Uint32Array };
+const arrays = (kit, o) => Object.fromEntries(Object.entries(KINDS).map(([n, T]) => { const [s, l] = o.blocks[n]; return [n, new T(kit.data.buffer.slice(kit.data.byteOffset + s, kit.data.byteOffset + s + l))]; }));
+const mesh = (pack, kit, o) => meshOf(pack, arrays(kit, o));
+function meshOf(pack, { position: P, normal: N, uv: U, uv1: U1, color: C, mat: M, index: idx }) {
   const n = P.length / 3;
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], ul = [Infinity, Infinity], uh = [-Infinity, -Infinity];
   for (let i = 0; i < P.length; i++) { lo[i % 3] = Math.min(lo[i % 3], P[i]); hi[i % 3] = Math.max(hi[i % 3], P[i]); }
@@ -105,6 +106,23 @@ if (doing('city')) {
   }
   pack.write('city', { kits });
 }
+// city_lite / blds: the same city for the light renderer, the full buildings apart (their far versions stand in for them
+//                   until they are here)
+if (doing('city') || doing('lite')) {
+  const a = new Pack(), b = new Pack(), kits = {}, full = [];
+  for (const k of ['buildings', 'props', 'buildings_lod']) {
+    const kit = readKit(k);
+    kits[k] = { layers: kit.header.layers, objects: [] };
+    for (const o of kit.header.objects) {
+      if (k !== 'buildings') { kits[k].objects.push(await object(a, kit, o)); continue; }
+      const { blocks, verts, ao, ...meta } = o;
+      kits[k].objects.push({ ...meta, standin: o.name + '_lod', hasAo: !!ao });
+      full.push(await object(b, kit, o));
+    }
+  }
+  a.write('city_lite', { kits });
+  b.write('blds', { kits: { buildings: { layers: kits.buildings.layers, objects: full } } });
+}
 if (doing('cars')) {
   const kit = readKit('cars');
   const a = new Pack(), b = new Pack(), first = [], bodies = [];
@@ -120,6 +138,65 @@ if (doing('cars')) {
   b.write('bodies', { kits: { cars: { layers: kit.header.layers, objects: bodies } } });
 }
 
+// ---------- the light renderer's own (src/saltwater/lite) ----------
+// lite: every car as one small mesh for the rows along the kerb and the traffic further off (body, dark windows, wheels
+//       on), and a short index for each person's mesh (the same vertices, far fewer triangles)
+if (doing('lite')) {
+  const pack = new Pack(), kit = readKit('cars'), by = new Map(kit.header.objects.map((o) => [o.name, o])), objects = [], people = {};
+  const fewer = (idx, pos, attrs, size, weights, tris, err) => MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, attrs, size, weights, null, Math.min(idx.length, tris * 3), err, ['Prune'])[0];
+  for (const o of kit.header.objects) {
+    if (!o.car || !by.has(o.name + '_lod')) continue;
+    const parts = [{ a: arrays(kit, by.get(o.name + '_lod')) }];
+    if (by.has(o.name + '_lod_glass')) parts.push({ a: arrays(kit, by.get(o.name + '_lod_glass')), glass: true });
+    for (const [x, y] of o.car.wheels) parts.push({ a: arrays(kit, by.get(o.name + '_wheel_lod')), at: [x, o.car.wr, -y], turn: x < 0 });
+    const out = { position: [], normal: [], uv: [], uv1: [], color: [], mat: [], index: [] };
+    for (const { a, glass, at, turn } of parts) {
+      const base = out.position.length / 3, n = a.position.length / 3, f = turn ? -1 : 1;
+      for (let i = 0; i < n; i++) {
+        const p = [a.position[i * 3], a.position[i * 3 + 1], a.position[i * 3 + 2]];
+        out.position.push(...(at ? [p[0] * f + at[0], p[1] + at[1], p[2] * f + at[2]] : p));
+        out.normal.push(a.normal[i * 4] * f, a.normal[i * 4 + 1], a.normal[i * 4 + 2] * f, 0);
+        out.uv.push(a.uv[i * 2], a.uv[i * 2 + 1]);
+        out.uv1.push(0, 0);
+        out.color.push(...a.color.subarray(i * 4, i * 4 + 4));
+        out.mat.push(...(glass ? [0, 0, 2, 0] : a.mat.subarray(i * 4, i * 4 + 4)));
+      }
+      for (const i of a.index) out.index.push(i + base);
+    }
+    const n = out.position.length / 3, at = new Float32Array(n * 7);
+    for (let i = 0; i < n; i++) {
+      for (let c = 0; c < 3; c++) (at[i * 7 + c] = out.normal[i * 4 + c] / 127), (at[i * 7 + 3 + c] = out.color[i * 4 + c] / 255);
+      at[i * 7 + 6] = out.mat[i * 4 + 2] / 16;
+    }
+    const d = Object.fromEntries(Object.entries(KINDS).map(([k, T]) => [k, T.from(out[k])]));
+    d.index = fewer(d.index, d.position, at, 7, [0.25, 0.25, 0.25, 0.5, 0.5, 0.5, 1], 850, 0.08);
+    objects.push({ name: o.name + '_far', tris: d.index.length / 3, min: o.min, max: o.max, mesh: meshOf(pack, d), ao: null });
+  }
+  console.log('far cars:', objects.map((o) => o.tris).join(' '));
+  // people: vertices as they are in the avatar's GLB
+  const PEOPLE = ['Male_Adult_01', 'Male_Adult_14', 'Male_Adult_05', 'Male_Adult_08', 'Male_Adult_09', 'Male_Adult_15', 'Delivery_Male_01', 'Female_Adult_01', 'Female_Adult_02', 'Female_Adult_04', 'Sports_Female_02', 'Pilot_Male_03'];
+  for (const name of PEOPLE) {
+    const glb = fs.readFileSync(path.join(ROOT, 'public/models/rocketbox', name + '.glb')), jl = glb.readUInt32LE(12), j = JSON.parse(glb.subarray(20, 20 + jl)), bin = glb.subarray(28 + jl);
+    const read = (i) => {
+      const a = j.accessors[i], v = j.bufferViews[a.bufferView], T = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }[a.componentType], s = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[a.type];
+      const out = new Float64Array(a.count * s), B = T.BYTES_PER_ELEMENT, st = v.byteStride ?? B * s, k = a.normalized ? { 1: T === Int8Array ? 127 : 255, 2: T === Int16Array ? 32767 : 65535 }[B] : 1;
+      for (let q = 0; q < a.count; q++) for (let c = 0; c < s; c++) out[q * s + c] = new T(bin.buffer.slice(bin.byteOffset + (v.byteOffset ?? 0) + (a.byteOffset ?? 0) + q * st + c * B, bin.byteOffset + (v.byteOffset ?? 0) + (a.byteOffset ?? 0) + q * st + c * B + B))[0] / k;
+      return out;
+    };
+    people[name] = {};
+    for (const m of j.meshes) for (const pr of m.primitives) {
+      const hair = j.materials?.[pr.material]?.name === 'hair';
+      const P = Float32Array.from(read(pr.attributes.POSITION)), N = read(pr.attributes.NORMAL), U = read(pr.attributes.TEXCOORD_0), idx = Uint32Array.from(read(pr.indices)), n = P.length / 3, at = new Float32Array(n * 5);
+      for (let i = 0; i < n; i++) at.set([N[i * 3], N[i * 3 + 1], N[i * 3 + 2], U[i * 2], U[i * 2 + 1]], i * 5);
+      const tris = hair ? 420 : 1500, ix = fewer(idx, P, at, 5, [0.3, 0.3, 0.3, 1, 1], tris, 0.05);
+      const o = Uint32Array.from(ix);
+      people[name][hair ? 'hair' : 'skin'] = { verts: n, from: idx.length, idx: o.length, i: pack.add(MeshoptEncoder.encodeIndexBuffer(new Uint8Array(o.buffer), o.length, 4)) };
+    }
+    console.log(name, Object.entries(people[name]).map(([k, v]) => `${k} ${v.from / 3} -> ${v.idx / 3}`).join(', '));
+  }
+  pack.write('lite', { kits: { far: { layers: kit.header.layers, objects } }, people });
+}
+
 // ---------- scans ----------
 if (doing('tex')) {
   const layers = readKit('buildings').header.layers;
@@ -129,6 +206,12 @@ if (doing('tex')) {
       for (const [s, arr, q] of [['c', c, qc], ['n', n, qn]]) arr.push(pack.add(await sharp(path.join(SW, 'tex', `${l}_${s}.webp`)).resize(size, size).webp({ quality: q, effort: 6, smartSubsample: s === 'n' }).toBuffer()));
     pack.write(name, { size, layers, c, n });
   }
+}
+// tex_lite: colour alone, for the light renderer (src/saltwater/lite)
+if (doing('tex') || doing('tex_lite')) {
+  const layers = readKit('buildings').header.layers, pack = new Pack(), c = [];
+  for (const l of layers) c.push(pack.add(await sharp(path.join(SW, 'tex', `${l}_c.webp`)).resize(512, 512).webp({ quality: 66, effort: 6 }).toBuffer()));
+  pack.write('tex_lite', { size: 512, layers, c });
 }
 
 // ---------- skies ----------

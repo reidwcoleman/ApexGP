@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { LITE } from '../lite/lite';
 import { grab, drop, picture, inFrame, type PackFile } from './grab';
 
 /**
@@ -122,7 +123,7 @@ async function aoImage(t: THREE.Texture, f: PackFile, at: [number, number]) {
 }
 
 /** the kits in a pack */
-export async function loadKits(pack: string): Promise<Record<string, Kit>> {
+export async function loadKits(pack: string, keep = false): Promise<Record<string, Kit>> {
   const [f] = await Promise.all([grab(pack), MeshoptDecoder.ready]);
   const out: Record<string, Kit> = {};
   const jobs: Promise<void>[] = [];
@@ -146,34 +147,64 @@ export async function loadKits(pack: string): Promise<Record<string, Kit>> {
       }
       kit.objects.set(o.name, ko);
     }
-    for (const o of k.objects) if (o.standin) borrow(kit.objects.get(o.name)!.geometry, kit.objects.get(o.standin)!.geometry);
+    for (const o of k.objects) if (o.standin && kit.objects.has(o.standin)) borrow(kit.objects.get(o.name)!.geometry, kit.objects.get(o.standin)!.geometry);
   }
+  // (a building's far version is in a kit of its own)
+  if (out.buildings && out.buildings_lod) for (const [n, o] of out.buildings.objects) if (!o.geometry.index) borrow(o.geometry, out.buildings_lod.objects.get(n + '_lod')!.geometry);
   await Promise.all(jobs);
-  drop(pack);
+  if (!keep) drop(pack);
   return out;
 }
 
-/** the full car bodies: each replaces its stand-in wherever it is drawn, one a frame so the game never hitches */
-export async function loadBodies(cars: Kit) {
-  const [f] = await Promise.all([grab('bodies'), MeshoptDecoder.ready]);
-  for (const o of (f.header as unknown as Header).kits.cars.objects) {
-    const ko = cars.objects.get(o.name);
-    if (!ko) continue;
-    const bmp = o.ao ? await picture(f, o.ao, true) : null;
-    await inFrame();
-    decode(f, o, ko.geometry);
-    for (const s of ko.sharers ?? []) borrow(s, ko.geometry);
-    if (bmp && ko.ao) {
-      const t = ko.ao;
-      t.dispose();
-      (t as unknown as { isDataTexture: boolean }).isDataTexture = false;
-      t.format = THREE.RedFormat;
-      t.image = bmp;
-      t.generateMipmaps = true;
-      t.needsUpdate = true;
-    }
+/** the light renderer's pack: the small cars join the others; the people's short indices are handed out by name */
+export async function litePeople(name: string, part: 'skin' | 'hair'): Promise<THREE.BufferAttribute | null> {
+  const [f] = await Promise.all([grab('lite', true), MeshoptDecoder.ready]);
+  const e = (f.header as unknown as { people: Record<string, Record<string, { verts: number; idx: number; i: [number, number] }>> }).people[name]?.[part];
+  if (!e) return null;
+  const idx = new Uint32Array(e.idx);
+  MeshoptDecoder.decodeIndexBuffer(new Uint8Array(idx.buffer), e.idx, 4, f.bytes(e.i));
+  return new THREE.BufferAttribute(Uint16Array.from(idx), 1);
+}
+
+/** one car's full body, when it is wanted (the light renderer: only the car you drive is drawn in full) */
+const had = new Map<string, Promise<void>>();
+export function loadBody(cars: Kit, type: string): Promise<void> {
+  let p = had.get(type);
+  if (!p) {
+    p = (async () => {
+      const [f] = await Promise.all([grab('bodies'), MeshoptDecoder.ready]);
+      const o = (f.header as unknown as Header).kits.cars.objects.find((q) => q.name === type), ko = cars.objects.get(type);
+      if (o && ko) await body(f, o, ko);
+    })().catch(() => void had.delete(type)); // (the far version goes on standing in)
+    had.set(type, p);
   }
-  drop('bodies');
+  return p;
+}
+
+async function body(f: PackFile, o: Packed, ko: KitObject) {
+  const bmp = o.ao ? await picture(f, o.ao, true) : null;
+  await inFrame();
+  decode(f, o, ko.geometry);
+  for (const s of ko.sharers ?? []) borrow(s, ko.geometry);
+  if (bmp && ko.ao) {
+    const t = ko.ao;
+    t.dispose();
+    (t as unknown as { isDataTexture: boolean }).isDataTexture = false;
+    t.format = THREE.RedFormat;
+    t.image = bmp;
+    t.generateMipmaps = true;
+    t.needsUpdate = true;
+  }
+}
+
+/** the full car bodies (or the light renderer's full buildings): each replaces its stand-in wherever it is drawn, one a frame so the game never hitches */
+export async function loadBodies(kit: Kit, pack = 'bodies') {
+  const [f] = await Promise.all([grab(pack), MeshoptDecoder.ready]);
+  for (const o of Object.values((f.header as unknown as Header).kits)[0].objects) {
+    const ko = kit.objects.get(o.name);
+    if (ko) await body(f, o, ko);
+  }
+  drop(pack);
 }
 
 /** a 1×1 white AO for objects without a bake */
@@ -195,7 +226,7 @@ export class Scans {
 
   async load(pack: string, gentle = false) {
     const f = await grab(pack);
-    const h = f.header as unknown as { size: number; layers: string[]; c: [number, number][]; n: [number, number][] };
+    const h = f.header as unknown as { size: number; layers: string[]; c: [number, number][]; n?: [number, number][] };
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     const state = this.renderer.state;
     const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
@@ -208,10 +239,11 @@ export class Scans {
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+      if (aniso) gl.texParameterf(gl.TEXTURE_2D_ARRAY, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(LITE ? 2 : 8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
       return t;
     };
-    const pair: [WebGLTexture, [number, number][]][] = [[make(true), h.c], [make(false), h.n]];
+    const pair: [WebGLTexture, [number, number][]][] = [[make(true), h.c]];
+    if (h.n) pair.push([make(false), h.n]); // (the light renderer's pack has colour alone)
     const put = (t: WebGLTexture, i: number, bmp: ImageBitmap) => {
       state.activeTexture(gl.TEXTURE0);
       state.bindTexture(gl.TEXTURE_2D_ARRAY, t);
@@ -237,7 +269,7 @@ export class Scans {
       gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
       }
     const ext = [this.albedo, this.normal] as unknown as THREE.ExternalTexture[];
-    ext.forEach((e, i) => {
+    ext.slice(0, pair.length).forEach((e, i) => {
       const old = e.sourceTexture as WebGLTexture | null;
       e.sourceTexture = pair[i][0];
       if (old) gl.deleteTexture(old);

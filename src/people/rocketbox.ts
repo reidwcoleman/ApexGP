@@ -55,6 +55,9 @@ export interface RbAvatar {
   hairMap: THREE.Texture | null;
 }
 
+/** a light renderer wants no normal maps and no soft hair ends (Saltwater on a Chromebook): set before anything loads */
+export const lean: { on: boolean; index: ((name: string, part: 'skin' | 'hair') => Promise<THREE.BufferAttribute | null>) | null } = { on: false, index: null };
+
 let indexP: Promise<RbIndex> | null = null;
 export function rbIndex(): Promise<RbIndex> {
   return (indexP ??= fetch(BASE + 'index.json').then((r) => r.json()));
@@ -112,7 +115,7 @@ export function loadAvatar(name: string): Promise<RbAvatar> {
       const [g, map, normal, mask, hairMap] = await Promise.all([
         new GLTFLoader().loadAsync(BASE + name + '.glb'),
         tex(name + '_c.webp', true),
-        tex(name + '_n.webp', false),
+        lean.on ? Promise.resolve(new THREE.Texture()) : tex(name + '_n.webp', false),
         tex(name + '_m.png', false),
         meta.hasHair ? tex(name + '_h.webp', true) : Promise.resolve(null),
       ]);
@@ -137,6 +140,12 @@ export function loadAvatar(name: string): Promise<RbAvatar> {
         map, normal, mask, hairMap,
       };
       g.scene.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+      // (fewer triangles over the same vertices)
+      if (lean.index) {
+        const [s, h] = await Promise.all([lean.index(name, 'skin'), lean.index(name, 'hair')]);
+        if (s) av.skin.setIndex(s);
+        if (h && av.hair) av.hair.setIndex(h);
+      }
       return av;
     })();
     avatarP.set(name, p);

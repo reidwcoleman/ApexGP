@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { CityMap } from './map';
 import { SEA_Y } from './map';
 import { shared } from '../render/kitMaterial';
+import { LITE } from '../lite/lite';
+import { liteWater } from '../lite/water';
 
 /**
  * The sea and the bay: one big plane with two scrolling procedural normal maps, image-based
@@ -56,7 +58,7 @@ function normalTexture(size = 512): THREE.DataTexture {
   t.generateMipmaps = true;
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.magFilter = THREE.LinearFilter;
-  t.anisotropy = 8;
+  t.anisotropy = LITE ? 2 : 8;
   t.needsUpdate = true;
   return t;
 }
@@ -248,7 +250,9 @@ outgoingLight = mix(outgoingLight, mix(outgoingLight, fogColor, 0.62), smoothste
     this.material = mat;
     const g = new THREE.PlaneGeometry(9000, 9000, 1, 1);
     g.rotateX(-Math.PI / 2);
-    this.mesh = new THREE.Mesh(g, mat);
+    this.mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(g, LITE ? liteWater(nt, field.tex, uniforms.uShore.value, map.shoreX) : mat);
+    // (under the whole city: drawn after it, so only the water you can see is worked out)
+    if (LITE) this.mesh.renderOrder = 10;
     this.mesh.position.set(200, SEA_Y, 0);
     this.mesh.receiveShadow = true;
     this.mesh.name = 'water';

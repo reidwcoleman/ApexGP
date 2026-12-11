@@ -41,7 +41,11 @@ export function chromebookPixelRatio(scale = 0.7): number {
  * page load, gone after a few seconds.
  */
 export function chromebookBadge(game: string): void {
-  if (!chromebook()) return;
+  if (chromebook()) chromebookNote(game, true);
+}
+
+/** the note itself; `off`: with the way out (a game whose full version can't run on these machines has none) */
+export function chromebookNote(game: string, off = false): void {
   const show = () => {
     const b = document.createElement('div');
     b.setAttribute('role', 'status');
@@ -50,8 +54,9 @@ export function chromebookBadge(game: string): void {
     b.innerHTML =
       '<span style="width:8px;height:8px;border-radius:50%;background:#3cc57a;flex:none"></span><span><b style="font-weight:700">Chromebook mode</b><br><span style="opacity:.7">' +
       game +
-      ' is set up to run smoothly here</span></span><button type="button" style="margin-left:4px;padding:6px 10px;border:0;border-radius:8px;background:rgba(255,255,255,.12);color:inherit;font:600 12px system-ui,sans-serif;cursor:pointer">Turn off</button>';
-    b.querySelector('button')!.addEventListener('click', () => {
+      ' is set up to run smoothly here</span></span>' +
+      (!off ? '' : '<button type="button" style="margin-left:4px;padding:6px 10px;border:0;border-radius:8px;background:rgba(255,255,255,.12);color:inherit;font:600 12px system-ui,sans-serif;cursor:pointer">Turn off</button>');
+    b.querySelector('button')?.addEventListener('click', () => {
       try {
         localStorage.setItem(KEY, '0');
       } catch {

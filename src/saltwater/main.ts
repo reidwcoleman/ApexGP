@@ -8,20 +8,24 @@ import '@fontsource/barlow/700.css';
 import '@fontsource/barlow/800.css';
 import '@fontsource/barlow-condensed/700.css';
 import '@fontsource/barlow-condensed/800.css';
-import { loadKits, loadBodies, Scans } from './assets/kit';
+import { loadKits, loadBodies, loadBody, litePeople, Scans } from './assets/kit';
 import { grab, progress, frameJobs, inFrame } from './assets/grab';
 import { City } from './world/city';
 import { Sky } from './world/sky';
 import { Water } from './world/water';
 import { Grass } from './world/grass';
-import { Pipeline } from './render/post';
+import type { Pipeline } from './render/post';
 import { shared } from './render/kitMaterial';
-import { warmShaders } from './render/warm';
 import { Game } from './game/game';
 import { loadPeople, setPeopleCore, setPeopleRest } from '../people/Humans';
-import { loadAvatar } from '../people/rocketbox';
+import { loadAvatar, lean as leanPeople } from '../people/rocketbox';
 import { BODIES_M, BODIES_F } from './entities/human';
-import { chromebook, chromebookBadge } from '../core/chromebook';
+import { chromebookNote } from '../core/chromebook';
+import { LITE } from './lite/lite';
+import { LitePipeline } from './lite/pipeline';
+import { GroundShadow } from './lite/shadow';
+import { oneCar, hasCar } from './lite/cars';
+import { Vehicle } from './entities/vehicle';
 
 /**
  * Saltwater: an original open-world game set in Coral Bay, a made-up South Florida city.
@@ -31,12 +35,33 @@ import { chromebook, chromebookBadge } from '../core/chromebook';
  */
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
+// a machine short of memory can have its graphics process restarted under the game, which leaves a black screen for good:
+// start again (the save is kept), but not round and round
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  let n = 0;
+  try {
+    n = +(sessionStorage.getItem('saltwater.lost') ?? 0);
+    sessionStorage.setItem('saltwater.lost', String(n + 1));
+  } catch {
+    n = 9;
+  }
+  if (n < 2) location.reload();
+  else {
+    const d = document.createElement('div');
+    d.style.cssText = 'position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:#0b0f14;color:#fff;font:600 18px/1.5 Barlow,system-ui,sans-serif;text-align:center;padding:24px';
+    d.innerHTML = '<div>This computer ran out of graphics memory.<br>Close some other tabs, then <button style="margin-top:14px;padding:10px 22px;border:0;border-radius:99px;background:#ffd166;font:700 16px Barlow,system-ui">Start again</button></div>';
+    d.querySelector('button')!.addEventListener('click', () => location.reload());
+    document.body.appendChild(d);
+  }
+});
 const loading = document.getElementById('loading')!;
 const bar = document.getElementById('loadbar')!;
 const params = new URLSearchParams(location.search);
-/** Chromebook mode (core/chromebook.ts): no AO, no shadow cascades, no grass, half-size building textures, fewer pixels (render/post.ts) */
-const lean = chromebook();
-chromebookBadge('Saltwater');
+/** a Chromebook gets the light renderer (lite/lite.ts) */
+if (LITE) chromebookNote('Saltwater');
+leanPeople.on = LITE;
+if (LITE) leanPeople.index = litePeople;
 
 /** the bar follows the bytes, then the last of the building work */
 let built = 0;
@@ -54,51 +79,67 @@ const mark = (k: string) => (bootT[k] = Math.round(performance.now() - T0));
 async function boot() {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.15, 6000);
-  const pipe = new Pipeline(canvas, scene, camera, { ao: params.get('ao') !== '0' && !lean });
-  const sky = new Sky(scene, pipe.renderer, params.has('nocsm') || lean ? undefined : camera);
+  // (each renderer is fetched only where it is used)
+  const lite = LITE ? new LitePipeline(canvas, scene, camera) : null;
+  const pipe = lite ? (lite as unknown as Pipeline) : new (await import('./render/post')).Pipeline(canvas, scene, camera, { ao: params.get('ao') !== '0' });
+  const sky = new Sky(scene, pipe.renderer, params.has('nocsm') || LITE ? undefined : camera);
   if (params.has('time')) sky.hour = parseFloat(params.get('time')!);
   // (the whole-screen passes' shaders build while the downloads are on their way)
-  pipe.render(0);
+  if (!LITE) pipe.render(0);
   // you and three others first, the rest of the street behind the game
-  const first = ['Male_Adult_08', 'Male_Adult_01', 'Female_Adult_01', 'Female_Adult_04'];
+  const first = LITE ? ['Male_Adult_08', 'Female_Adult_01'] : ['Male_Adult_08', 'Male_Adult_01', 'Female_Adult_01', 'Female_Adult_04'];
   setPeopleCore(first);
   setPeopleRest(false);
   const peopleP = loadPeople();
   const scans = new Scans(pipe.renderer);
   // the sky is tiny and comes first; with it the big shaders can be built while the rest downloads
   let stage: THREE.Scene | null = null;
-  const warm = sky.load().then(() => {
-    stage = warmShaders(pipe, sky, scans);
+  const warm = sky.load().then(async () => {
+    if (!LITE) stage = (await import('./render/warm')).warmShaders(pipe, sky, scans);
     mark('warm');
   });
-  void grab('city', true);
+  const scanPack = LITE ? 'tex_lite' : 'tex_lo';
+  const cityPack = LITE ? 'city_lite' : 'city';
+  void grab(cityPack, true);
   void grab('cars', true);
-  void grab('tex_lo', true);
-  const [{ buildings, props, buildings_lod: lod }, { cars }] = await Promise.all([loadKits('city'), loadKits('cars'), scans.load('tex_lo'), warm]);
+  void grab(scanPack, true);
+  if (LITE) void grab('lite', true);
+  const [{ buildings, props, buildings_lod: lod }, { cars }] = await Promise.all([loadKits(cityPack), loadKits('cars'), scans.load(scanPack), warm]);
+  // (the light renderer's small cars)
+  if (LITE) for (const [k, o] of (await loadKits('lite', true)).far.objects) cars.objects.set(k, o);
   const tex = scans;
   built = 0.3;
   mark('assets');
   const city = new City({ buildings, props, lod }, tex);
   scene.add(city.group);
   mark('city');
-  const water = new Water(city.map, city.heightField());
+  const water = new Water(city.map, LITE ? undefined : city.heightField());
   scene.add(water.mesh);
-  sky.skyMirrors.push({ mat: water.material, k: 1.0 });
+  if (!LITE) sky.skyMirrors.push({ mat: water.material, k: 1.0 });
   sky.update(0);
   mark('water');
-  const grass = new Grass(city.map, city.collide);
-  if (!lean) scene.add(grass.mesh);
+  const grass = LITE ? null : new Grass(city.map, city.collide);
+  if (grass) scene.add(grass.mesh);
   mark('grass');
   built = 0.6;
   const people = await peopleP;
   mark('people');
   const game = new Game({ scene, camera, pipe, sky, city, cars, tex, canvas, params, people });
   mark('game');
+  let ground: GroundShadow | null = null;
+  if (lite) {
+    city.settle();
+    water.mesh.updateMatrixWorld(true);
+    ground = new GroundShadow(lite.renderer, city.casters());
+    Vehicle.wantBody = (t) => void loadBody(cars, t);
+    if (game.inCar) void loadBody(cars, game.inCar.type);
+  }
   // compile every shader behind the loading screen
   sky.update(0, game.focus);
   sky.prime();
   bootT.warmed = pipe.renderer.info.programs!.length;
   await pipe.compile();
+  ground?.update(game.focus, sky.sunDir, true);
   const programs = pipe.renderer.info.programs!.length;
   stage = null;
   pipe.render(0);
@@ -111,9 +152,10 @@ async function boot() {
   setTimeout(() => loading.remove(), 900);
   const timer = new THREE.Timer();
   timer.connect(document);
-  let acc = 0, frames = 0;
+  let acc = 0, frames = 0, busy = 0;
   const fpsEl = document.getElementById('fps');
   const loop = () => {
+    const t0 = performance.now();
     frameJobs();
     timer.update();
     const dt = Math.min(timer.getDelta(), 1 / 20);
@@ -121,16 +163,22 @@ async function boot() {
     game.update(dt);
     sky.update(game.paused ? 0 : dt, game.focus);
     city.update(camera.position);
-    if (!lean) grass.update(camera.position);
+    grass?.update(camera.position);
+    ground?.update(game.focus, sky.sunDir);
     pipe.exposure = sky.exposure;
     pipe.render(dt);
+    busy += performance.now() - t0;
     acc += dt;
     frames++;
     if (acc > 0.5) {
       if (fpsEl) fpsEl.textContent = `${Math.round(frames / acc)} fps` + (params.has('debug') ? ` · ${sky.hourLabel} sun ${sky.sunDir.toArray().map((v) => v.toFixed(2))} calls ${pipe.renderer.info.render.calls} tris ${(pipe.renderer.info.render.triangles / 1e6).toFixed(2)}M` + (game.inCar ? ` car v${game.inCar.speed.toFixed(1)} t${game.inCar.throttle.toFixed(1)} b${game.inCar.brake.toFixed(1)} hb${+game.inCar.handbrake} hp${Math.round(game.inCar.health)} imp${game.inCar.impact.toFixed(1)}` : '') + ` traffic ${game.traffic.cars.length} peds ${game.peds.list.length} cops ${game.police.cops.length}` + game.police.cops.slice(0, 2).map((c) => ` [${c.state} d${Math.round(c.car.pos.distanceTo(game.focus))} v${c.car.speed.toFixed(1)} p${c.path.length} st${c.stuck.toFixed(1)} rv${c.reverse.toFixed(1)} th${c.car.throttle.toFixed(1)} hp${Math.round(c.car.health)} y${c.car.pos.y.toFixed(1)}]`).join('') : '');
       game.fps = frames / acc;
       if (params.has('debug')) document.title = `me ${Math.round(game.focus.x)},${Math.round(game.focus.z)} ` + (game.police.cops.slice(0, 1).map((c) => `[${c.state} at ${Math.round(c.car.pos.x)},${Math.round(c.car.pos.z)} yaw${c.car.yaw.toFixed(1)} v${c.car.speed.toFixed(1)} st${c.car.steer.toFixed(1)} path ${c.path.map((p) => Math.round(p.x) + ',' + Math.round(p.z)).join(' ')}]`).join(' ') || 'no cops');
-      pipe.adapt(game.fps);
+      if (lite) {
+        if (!document.hidden) lite.adapt(game.fps, busy / frames);
+        game.crowd = lite.crowd;
+      } else pipe.adapt(game.fps);
+      busy = 0;
       acc = 0;
       frames = 0;
     }
@@ -140,13 +188,22 @@ async function boot() {
 
   // ---------------- behind the game: the full cars, the rest of the people, the other skies, the sharp scans
   const later = async () => {
-    await loadBodies(cars).then(() => mark('bodies'));
+    if (!LITE) await loadBodies(cars).then(() => mark('bodies'));
+    else await loadBodies(buildings, 'blds').then(() => mark('blds'));
     for (const n of [...BODIES_M, ...BODIES_F, 'Pilot_Male_03']) if (!people.avatars.has(n)) people.avatars.set(n, await loadAvatar(n));
     game.story.recast();
-    await game.peds.mix(22, () => game.focus, inFrame);
+    if (lite) {
+      // what a chase or a new car would otherwise stop the game for
+      for (const t of new Set([...cars.objects.keys()].map((k) => k.split('_')[0]))) if (cars.objects.has(t + '_lod') && !hasCar(t)) await inFrame().then(() => oneCar(cars, t));
+      for (let o = (await inFrame(), game.police.standby()), first = true; o; o = (await inFrame(), game.police.standby())) {
+        if (first) await lite.compile(o.root);
+        first = false;
+      }
+    }
+    await game.peds.mix(LITE ? 13 : 22, () => game.focus, inFrame);
     mark('everyone');
     await sky.rest();
-    if (!lean) await scans.load('tex_hi', true);
+    if (!LITE) await scans.load('tex_hi', true);
     mark('sharp');
   };
   later().catch((e) => console.warn('streaming', e)); // (the game plays on with what it has)

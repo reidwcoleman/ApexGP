@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { grab, drop, picture, inFrame, skyPack } from '../assets/grab';
 import { shared } from '../render/kitMaterial';
+import { LITE, L } from '../lite/lite';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
 
 // three's own lighting preamble, saved before the CSM addon swaps the chunk for its older copy
@@ -112,6 +113,42 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }`;
 
+// the light renderer's dome: the photo read straight off the sphere's own map (no arctangents), drawn last, so only
+// the sky you can see is worked out
+const liteVS = /* glsl */ `
+varying vec3 vDir;
+varying vec2 vAt;
+void main() {
+  vDir = position / 4000.0;
+  vAt = vec2(1.0 - uv.x, uv.y);
+  vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_Position = p.xyww;
+}`;
+const liteFS = /* glsl */ `
+uniform sampler2D tA, tB;
+uniform float uMix, uBgA, uBgB, uRotA, uRotB, uSunDisc;
+uniform vec3 uSunDir, uSunCol, uFog, uTintA, uTintB, uGlow, uPhotoA, uPhotoB;
+varying vec3 vDir;
+varying vec2 vAt;
+vec3 unsun(vec3 c, vec3 d, vec3 sun) {
+  float s = smoothstep(0.93, 0.995, dot(d, sun));
+  return c * mix(1.0, min(1.0, 1.35 / max(max(c.r, max(c.g, c.b)), 1e-3)), s);
+}
+void main() {
+  vec3 d = normalize(vDir);
+  vec2 at = vec2(vAt.x, max(vAt.y, 0.501));
+  vec3 c = unsun(texture2D(tA, at + vec2(uRotA * 0.15915494, 0.0)).rgb, d, uPhotoA) * uBgA * uTintA;
+  if (uMix > 0.004) c = mix(c, unsun(texture2D(tB, at + vec2(uRotB * 0.15915494, 0.0)).rgb, d, uPhotoB) * uBgB * uTintB, uMix);
+  float toward = 0.5 + 0.5 * dot(normalize(d.xz + 1e-5), normalize(uSunDir.xz + 1e-5));
+  c += uGlow * exp(-max(d.y, 0.0) * 7.0) * (0.22 + 0.78 * toward * toward);
+  c = mix(c, uFog, smoothstep(0.02, -0.08, d.y));
+  float s = max(dot(d, uSunDir), 0.0);
+  if (s > 0.6) c += uSunCol * (smoothstep(0.99985, 0.99995, s) * 40.0 + pow(s, 90.0) * 0.6 + pow(s, 14.0) * 0.12) * uSunDisc;
+  gl_FragColor = vec4(min(c, vec3(30.0)), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
 export class Sky {
   hour = 16.2;
   /** game hours per real second */
@@ -126,6 +163,8 @@ export class Sky {
   /** materials that take the sky-only environment */
   readonly skyMirrors: { mat: THREE.MeshStandardMaterial; k: number }[] = [];
   private sunDirs: THREE.Vector3[] = [];
+  /** (the light renderer) each sky's light: the sun's, from above, off the ground; and the colour overhead */
+  private lights: { sun: THREE.Vector3; up: THREE.Vector3; down: THREE.Vector3; zenith: THREE.Vector3 }[] = [];
   private envIndex = -1;
   readonly uniforms = {
     tA: { value: null as THREE.Texture | null },
@@ -188,15 +227,15 @@ export class Sky {
       // far cascades have metre-sized texels: push their lookups off the surface further
       this.csm.lights.forEach((l, i) => (l.shadow.normalBias = [0.04, 0.12, 0.35][i] ?? 0.35));
       farShadowCam = this.csm.lights[this.csm.lights.length - 1].shadow.camera;
-    } else scene.add(this.sun, this.sun.target);
+    } else if (!LITE) scene.add(this.sun, this.sun.target);
     this.hemi = new THREE.HemisphereLight(0xbfd4ff, 0x6b5a48, 0.3);
-    scene.add(this.hemi);
+    if (!LITE) scene.add(this.hemi);
     this.dome = new THREE.Mesh(
       new THREE.SphereGeometry(4000, 48, 24),
-      new THREE.ShaderMaterial({ vertexShader: domeVS, fragmentShader: domeFS, uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false, depthTest: true }),
+      new THREE.ShaderMaterial({ vertexShader: LITE ? liteVS : domeVS, fragmentShader: LITE ? liteFS : domeFS, uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false, depthTest: true }),
     );
     this.dome.frustumCulled = false;
-    this.dome.renderOrder = -10;
+    this.dome.renderOrder = LITE ? 20 : -10;
     scene.add(this.dome);
     scene.fog = new THREE.FogExp2(0x9fb0c0, 0.0006);
   }
@@ -222,6 +261,24 @@ export class Sky {
     // the game's sun on the pavement, in the environment's units
     const sunE = (p.sunI * Math.max(0.15, sky.y)) / Math.max(p.env, 0.05);
     const gainBytes = f.bytes(h.gain);
+    if (LITE) {
+      // the picture for the dome, and the light it gives as three colours: no light maps to build
+      const { photo } = unpackSky(this.renderer, h, pic, new Uint16Array(gainBytes.slice().buffer), sunE, p.sun, true);
+      const c = [p.sun.r, p.sun.g, p.sun.b], k = p.env / Math.PI, hk = p.hemi / Math.PI;
+      const open = h.irr.map((v, i) => Math.max(0, v - h.sun[i] * Math.max(0, sky.y)));
+      const al = [0.24, 0.21, 0.17];
+      this.lights[i] = {
+        sun: new THREE.Vector3(...c.map((v, i) => (v * p.sunI) / Math.PI + h.sun[i] * k * 0.35)),
+        // (a little over: what the full game gets from light bouncing between the buildings)
+        up: new THREE.Vector3(...open.map((v, i) => v * k * 1.5 + [0.52, 0.66, 1][i] * hk)),
+        down: new THREE.Vector3(...open.map((v, i) => al[i] * (v + sunE * c[i]) * k * 1.3 + [0.15, 0.1, 0.065][i] * hk)),
+        zenith: new THREE.Vector3(...open.map((v, i) => (v / Math.PI) * p.env * [p.tint.r, p.tint.g, p.tint.b][i])),
+      };
+      this.sunDirs[i] = sky;
+      this.textures[i] = photo.texture;
+      drop(name);
+      return;
+    }
     const { photo, street, open } = unpackSky(this.renderer, h, pic, new Uint16Array(gainBytes.slice().buffer), sunE, p.sun);
     const pm = new THREE.PMREMGenerator(this.renderer);
     this.envs[i] = pm.fromEquirectangular(street.texture).texture;
@@ -323,6 +380,17 @@ export class Sky {
     this.exposure = A.exposure + (B.exposure - A.exposure) * t;
     this.night = A.night + (B.night - A.night) * t;
     shared.uNight.value = this.night;
+    if (LITE) {
+      const a = this.lights[ia], b = this.lights[ib];
+      L.uSunDir.value.copy(this.sunDir);
+      L.uSun.value.lerpVectors(a.sun, b.sun, t);
+      L.uUp.value.lerpVectors(a.up, b.up, t);
+      L.uDown.value.lerpVectors(a.down, b.down, t);
+      L.uZenith.value.lerpVectors(a.zenith, b.zenith, t);
+      L.uHaze.value.copy(fog);
+      L.uHazeD.value = (this.scene.fog as THREE.FogExp2).density;
+      return;
+    }
     // environment: the nearer preset's PMREM
     const ei = t < 0.5 ? ia : ib;
     if (ei !== this.envIndex) {
@@ -403,7 +471,7 @@ interface SkyHeader {
  * for the street radiance = albedo * irradiance / pi from that sky's own upper hemisphere, and shaded walls get warm
  * bounce from the pavement rather than blue from below.
  */
-function unpackSky(r: THREE.WebGLRenderer, h: SkyHeader, pic: ImageBitmap, gain: Uint16Array<ArrayBuffer>, sunE: number, sunC: THREE.Color) {
+function unpackSky(r: THREE.WebGLRenderer, h: SkyHeader, pic: ImageBitmap, gain: Uint16Array<ArrayBuffer>, sunE: number, sunC: THREE.Color, only = false) {
   const tPic = new THREE.Texture(pic as unknown as HTMLImageElement);
   tPic.flipY = false;
   tPic.generateMipmaps = false;
@@ -448,14 +516,15 @@ void main() {
   scene.add(quad);
   const was = r.getRenderTarget();
   const draw = (mode: number, w: number, hh: number) => {
-    const rt = new THREE.WebGLRenderTarget(w, hh, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+    const rt = new THREE.WebGLRenderTarget(w, hh, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, wrapS: only ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping });
     rt.texture.mapping = THREE.EquirectangularReflectionMapping;
     mat.uniforms.uMode.value = mode;
     r.setRenderTarget(rt);
     r.render(scene, cam);
     return rt;
   };
-  const out = { photo: draw(0, h.w, h.h), street: draw(1, h.w, h.h), open: draw(2, h.w, h.h) };
+  const photo = draw(0, h.w, h.h);
+  const out = only ? { photo, street: photo, open: photo } : { photo, street: draw(1, h.w, h.h), open: draw(2, h.w, h.h) };
   r.setRenderTarget(was);
   tPic.dispose();
   pic.close();

@@ -24,6 +24,8 @@ void main() {
   // (rubber takes on the high stones first)
   float g = 0.65 + 0.35 * h(vW * 45.0);
   gl_FragColor = vec4(vec3(0.012), vK * g);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }`;
 
 export class Skids {

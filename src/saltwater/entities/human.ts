@@ -80,13 +80,18 @@ export class Human {
   /** dressed as somebody else: the look's own body was still downloading (story.recast puts it right) */
   readonly standin: boolean = false;
 
-  constructor(kit: PeopleKit, look: Look) {
+  /** animated every so many frames (a light renderer's far-off people), and the time owed */
+  every = 1;
+  private owed = 0;
+  private tick = Math.floor(Math.random() * 6);
+
+  constructor(kit: PeopleKit, look: Look, cheap = false) {
     if (look.body && !kit.avatars.has(look.body)) {
       const pool = (look.female ? BODIES_F : BODIES_M).filter((n) => kit.avatars.has(n));
       look = { ...look, body: pool[Math.floor(Math.random() * pool.length)], head: undefined };
       this.standin = true;
     }
-    this.person = new Person(kit, look);
+    this.person = new Person(kit, look, cheap);
     this.root = this.person.root;
     noFarShadow(this.root);
     this.root.userData.human = this;
@@ -203,7 +208,11 @@ export class Human {
       this.root.quaternion.premultiply(q);
       this.root.position.y += 0.12 * this.fall;
     }
-    if (this.visible) p.update(dt);
+    if (!this.visible) return;
+    this.owed += dt;
+    if (this.every > 1 && ++this.tick % this.every) return;
+    p.update(Math.min(0.2, this.owed));
+    this.owed = 0;
   }
 
   /** sitting in a car: the seat pose, animated in the car's frame */

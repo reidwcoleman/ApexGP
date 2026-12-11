@@ -4,6 +4,7 @@ import { Vehicle } from '../entities/vehicle';
 import type { Kit } from '../assets/kit';
 import type { Textures } from '../world/city';
 import type { CollisionWorld } from '../physics/collide';
+import { LITE } from '../lite/lite';
 
 /**
  * Traffic on the lane graph: right-hand driving, one or two lanes each way, smooth turns
@@ -135,11 +136,11 @@ export class Traffic {
     this.spawnT -= dt;
     if (this.spawnT <= 0 && this.cars.length < this.max) {
       this.spawnT = 0.15;
-      this.spawnOne(focus, 70, 220);
+      this.spawnOne(focus, 70, LITE ? 170 : 220);
     }
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const v = this.cars[i];
-      if (Math.hypot(v.pos.x - focus.x, v.pos.z - focus.z) > 300 && !(v.ai as AiDriver).dest) {
+      if (Math.hypot(v.pos.x - focus.x, v.pos.z - focus.z) > (LITE ? 210 : 300) && !(v.ai as AiDriver).dest) {
         v.dispose();
         this.cars.splice(i, 1);
       }
