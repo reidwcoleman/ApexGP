@@ -88,6 +88,8 @@ export type CtlMsg =
   | { t: 'stats'; stats: Stats[] }
   /** a guest wants the goal replay skipped; the host's tally of who does */
   | { t: 'skip' }
+  /** guest -> host: this player's dev mode (the passcode) is on or off */
+  | { t: 'dev'; on: boolean }
   | { t: 'skipv'; n: number; of: number };
 
 export const makeCode = () => Array.from({ length: 4 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');

@@ -438,15 +438,24 @@ export class Game {
     this.syncDev();
   }
 
-  /** your car is a dev car when dev mode's on and this machine runs the match (offline, free play,
-   * or your own lobby: a guest's car is run by the host's machine) */
+  /** which cars are dev cars. Yours when dev mode's on, in any match; online, the host runs every car,
+   * so a guest's dev mode is sent to the host (a 'dev' message), which makes that guest's car a dev car
+   * in the match it runs, and the guest's own machine predicts it the same way */
+  private devGuests = new Set<string>();
+  private sentDev: boolean | null = null;
   private syncDev(): void {
     const w = this.world;
-    const on = this.dev && this.me >= 0 && (this.mode === 'offline' || this.mode === 'freeplay' || this.mode === 'host');
-    if (on && !w.devCars.has(this.me)) {
-      w.devCars.clear();
-      w.devCars.add(this.me);
-    } else if (!on && w.devCars.size) w.devCars.clear();
+    // (a guest tells the host whenever its dev mode changes, and once on joining)
+    if (this.guest && this.lobby && this.sentDev !== this.dev) {
+      this.sentDev = this.dev;
+      this.guest.send({ t: 'dev', on: this.dev });
+    }
+    const want: number[] = [];
+    if (this.dev && this.me >= 0 && (this.mode === 'offline' || this.mode === 'freeplay' || this.mode === 'host' || this.mode === 'guest')) want.push(this.me);
+    if (this.mode === 'host') this.owners.forEach((o, i) => { if (this.devGuests.has(o) && !want.includes(i)) want.push(i); });
+    if (want.length === w.devCars.size && want.every((i) => w.devCars.has(i))) return;
+    w.devCars.clear();
+    for (const i of want) w.devCars.add(i);
   }
 
   /** the ring under the ball while it's up (it follows the ball; the profile can turn it off) */
@@ -774,6 +783,7 @@ export class Game {
     this.ui.onlineMsg('Opening a lobby…');
     const h = (this.host = new Host());
     this.myId = 'host';
+    this.devGuests.clear();
     h.onError = (e) => {
       if (e === 'taken') {
         h.close();
@@ -806,6 +816,7 @@ export class Game {
       if (!this.lobby) return;
       const p = this.lobby.players.find((x) => x.id === id);
       this.lobby.players = this.lobby.players.filter((x) => x.id !== id);
+      this.devGuests.delete(id);
       if (p) {
         this.ui.chat('Lobby', `${p.name} left.`);
         this.host?.broadcast({ t: 'chat', from: 'Lobby', text: `${p.name} left.` });
@@ -860,6 +871,9 @@ export class Game {
       this.pushLobby();
     } else if (m.t === 'skip') {
       this.hostSkip(from);
+    } else if (m.t === 'dev') {
+      if (m.on) this.devGuests.add(from);
+      else this.devGuests.delete(from);
     } else if (m.t === 'chat') {
       const p = L.players.find((x) => x.id === from);
       const text = m.text.slice(0, 120);
@@ -984,6 +998,8 @@ export class Game {
       this.ui.onlineMsg(why);
     };
     g.onCtl = (m) => this.guestCtl(m);
+    // (this host hasn't heard our dev mode yet)
+    this.sentDev = null;
     // (dev server only: ?netlag=ms delays the game channel both ways, to test a real round trip)
     const lag = import.meta.env.DEV ? Number(this.q.get('netlag') ?? 0) : 0;
     if (lag > 0) {
