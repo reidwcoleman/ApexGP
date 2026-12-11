@@ -14,7 +14,7 @@ import './ui.css';
 import { Sea } from './sea.ts';
 import { Sfx } from './sfx.ts';
 import {
-  PROMPTS, BY_ID, BASE_COUNT, TIERS, match, ruleMiss, pct, dayNumber, dayKey, dailyPrompts, dailyFor, deepCuts, rng, DAILY, nextFree, FREE_POOL,
+  PROMPTS, BY_ID, IN_PLAY, BASE_COUNT, TIERS, match, ruleMiss, pct, dayNumber, dayKey, dailyPrompts, dailyFor, deepCuts, rng, DAILY, nextFree, FREE_POOL,
   type Prompt, type Answer, type TierId,
 } from './rarity.ts';
 import { RARITY, RARITY_ORDER, SPECIES, BY_SPECIES, speciesFor, speciesImg, type Species } from './species.ts';
@@ -67,6 +67,8 @@ delete (save as unknown as Record<string, unknown>).world;
 store();
 /** the day's seven prompts for this player, fixed the first time the day is opened */
 function todays(day: Day): Prompt[] {
+  // (a day fixed before the hard prompts were taken out is picked again; what was already answered stays)
+  if (day.ids && day.ids.some((id, i) => !day.turns[i] && !IN_PLAY.has(id))) day.ids = undefined;
   if (!day.ids) {
     const answered = new Set(day.turns.map((t) => t.p));
     day.ids = dailyFor(day.n, new Set(save.seen.filter((id) => !answered.has(id)))).map((p) => p.id);

@@ -7,6 +7,7 @@ import { BANK2 } from './bank2.ts';
 import { BANK3, HEADS } from './bank3.ts';
 import { BANK4, EXTEND } from './bank4.ts';
 import { HEADS4 } from './heads4.ts';
+import { BANK5 } from './bank5.ts';
 
 export type TierId = 'pebble' | 'copper' | 'silver' | 'gold' | 'emerald' | 'diamond';
 export interface Tier { id: TierId; name: string; color: string; ink: string; depth: number; emoji: string; min: number }
@@ -206,6 +207,8 @@ function build(): Prompt[] {
     const sources = written.filter((b) => from.some((f) => b.text.toLowerCase().includes(f.toLowerCase()))).map((b) => b.lists);
     base.push({ cat, text: h.text, lists: merged(h.lists, sources) });
   }
+  // the everyday prompts (bank5.ts)
+  for (const b of readBank(BANK5)) if (!base.some((x) => x.text === b.text)) base.push(b);
   // more answers for written prompts, after the written ones
   const core = new Set<string[]>();
   for (const b of base) b.lists.forEach((al) => core.add(al));
@@ -249,8 +252,36 @@ function build(): Prompt[] {
   return out;
 }
 
-export const PROMPTS = build();
-export const BY_ID = new Map(PROMPTS.map((p) => [p.id, p]));
+// Every prompt is meant to be easy: anyone can name a fruit, so the only hard part is naming one nobody
+// else does. Prompts that test knowledge instead (a constellation, a figure skater, a chess player) and
+// letter puzzles (exactly 9 letters, has a Q, ends with K) stay out of play. Their lists still back old
+// saves (BY_ID), but they are never asked. A "starts with" prompt stays only when it is still easy: at
+// least 15 well-known answers start with that letter.
+const HARD = new Set([
+  'Name a horse breed', 'Name a cat breed', 'Name a Premier League club, past or present', 'Name a Formula 1 driver, past or present',
+  'Name a Formula 1 circuit', 'Name a group of animals word', 'Name a famous golfer', 'Name a European soccer club outside England',
+  'Name a skateboard or snowboard trick', 'Name a constellation', 'Name a programming language', 'Name a palindrome',
+  'Name a type of rock or mineral', 'Name a city in the UK', 'Name a city in Australia', 'Name a volcano', 'Name a waterfall',
+  'Name a famous castle', 'Name a Mexican state', 'Name a Canadian province or territory', 'Name a famous hockey player',
+  'Name a famous WWE wrestler', 'Name a famous movie director', 'Name an album', 'Name a philosopher', 'Name a mathematician',
+  'Name an astronaut', 'Name a chess player', 'Name a fashion designer', 'Name a supermodel', 'Name a cyclist', 'Name a swimmer',
+  'Name a track and field athlete', 'Name a figure skater', 'Name a racing driver', 'Name a British prime minister',
+  'Name a famous museum', 'Name a stadium or arena', 'Name a cathedral or famous church', 'Name a cocktail',
+  'Name a soccer club anywhere in the world', 'Name a famous battle',
+]);
+// lists of people by surname or full name, where "starts with K" is a puzzle rather than an easy ask
+const NO_LETTER = /scientist|painter|explorer|king or queen|writer|composer|inventor|comedian|car model|historical figure|athlete|player|boxer|quarterback|rapper|director/i;
+function easy(p: Prompt): boolean {
+  if (!p.parent) return !HARD.has(p.text);
+  if (!easy(p.parent) || p.rule?.kind !== 'start' || NO_LETTER.test(p.parent.text)) return false;
+  return (p.core ?? p.answers.length) >= 15;
+}
+/** every prompt ever made, including the ones no longer asked (old saves and recaps look them up) */
+export const ALL = build();
+/** the prompts in play */
+export const PROMPTS = ALL.filter(easy);
+export const BY_ID = new Map(ALL.map((p) => [p.id, p]));
+export const IN_PLAY = new Set(PROMPTS.map((p) => p.id));
 /** the prompts written by hand (no letter cuts) */
 export const BASE_COUNT = PROMPTS.filter((p) => !p.parent).length;
 
