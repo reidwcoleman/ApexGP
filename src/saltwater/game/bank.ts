@@ -168,7 +168,7 @@ export class Banks {
     // ---- the dial, and the line for the bag under the money
     const css = document.createElement('style');
     css.textContent = `
-#sw-crack { position: fixed; left: calc(50% + min(25vw, 350px)); top: 63%; transform: translate(-50%, -50%); z-index: 12; display: none; text-align: center; color: #fff; font-family: 'Barlow', sans-serif; pointer-events: none; }
+#sw-crack { position: fixed; left: calc(50% + min(25vw, 350px)); top: 67%; transform: translate(-50%, -50%); z-index: 12; display: none; text-align: center; color: #fff; font-family: 'Barlow', sans-serif; pointer-events: none; }
 #sw-crack.on { display: block; }
 #sw-crack svg { display: block; margin: 0 auto; width: 190px; height: 190px; }
 #sw-crack .arc { fill: none; stroke: #7dffb0; stroke-width: 11; }
@@ -178,7 +178,7 @@ export class Banks {
 #sw-crack .pins { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
 #sw-crack .pins i { width: 26px; height: 8px; border-radius: 4px; background: rgba(255,255,255,.25); }
 #sw-crack .pins i.on { background: #7dffb0; }
-#sw-crack p { margin: 10px 0 0; font: 700 17px/1.3 'Barlow', sans-serif; text-shadow: 0 2px 8px rgba(0,0,0,.8); }
+#sw-crack p { margin: 10px auto 0; max-width: 190px; font: 700 17px/1.3 'Barlow', sans-serif; text-shadow: 0 2px 8px rgba(0,0,0,.8); }
 #sw-crack kbd { padding: 2px 8px; border-radius: 5px; background: #fff; color: #111; font: 800 15px/1.2 'Barlow', sans-serif; }
 #hud .bagline { display: none; margin-top: 8px; font: 800 20px/1 'Barlow Condensed', sans-serif; color: #ffd166; text-shadow: 0 2px 6px rgba(0,0,0,.7); }
 #hud .bagline small { font: 700 14px/1 'Barlow Condensed', sans-serif; opacity: .8; }
