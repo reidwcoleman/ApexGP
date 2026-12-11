@@ -263,6 +263,8 @@ const SPECS: Spec[] = [
   },
 ];
 
+/** how much further out than the specs' track the Blender bodies' wheels are drawn (= blender/boostcars.py WHEEL_OUT) */
+const WHEEL_OUT = 5.5;
 // RocketSim's ride height for each hitbox class (where the origin settles on flat ground)
 const REST = [17.03, 17.07, 18.67, 18.36, 17.03, 18.81];
 // each class's hitbox, back and front (RocketSim's sizes and offsets along x)
@@ -921,6 +923,8 @@ export function carModel(body: number): { g: CarGeos; rig: Rig } {
   };
   if (BLENDER.has(`b${b}_paint`)) {
     for (const k of BODY_GROUPS) g[k] = blenderGroup(b, k);
+    // (the Blender bodies' tyres sit out at the corners, flush with their fenders: blender/boostcars.py WHEEL_OUT)
+    for (const w of rig.wheels) w[1] += Math.sign(w[1]) * WHEEL_OUT;
     const j0 = MOUNTS.get(`b${b}_jet0`);
     const j1 = MOUNTS.get(`b${b}_jet1`);
     const an = MOUNTS.get(`b${b}_ant`);

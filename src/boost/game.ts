@@ -87,6 +87,8 @@ function carQuat(c: World['cars'][number], out: THREE.Quaternion): THREE.Quatern
 }
 
 const NO_INPUT = noInput();
+/** how hard a slide marks the turf (1 = the old dug-out soil ruts; this keeps it a faint pale track) */
+const SLIDE_MARK = 0.3;
 /** scratch for the snow spray (no allocations per wheel per frame) */
 const SPRAY_O = new THREE.Vector3();
 const SPRAY_B = new THREE.Vector3();
@@ -472,11 +474,11 @@ export class Game {
       const sp = c.vel.len();
       const lat = Math.abs(c.vel.dot(c.rot.l));
       // sideways: from a hard carve up to a full powerslide (the handbrake at speed is always a mark)
-      let skid = THREE.MathUtils.smoothstep(lat, 260, 900);
-      if (c.handbrake > 0.5 && sp > 450) skid = Math.max(skid, 0.55 + 0.45 * THREE.MathUtils.smoothstep(sp, 450, 1400));
+      let skid = THREE.MathUtils.smoothstep(lat, 450, 1200);
+      if (c.handbrake > 0.5 && sp > 600) skid = Math.max(skid, 0.4 + 0.6 * THREE.MathUtils.smoothstep(sp, 600, 1500));
       // and spinning up from a standstill on full throttle
       const fwd = c.vel.dot(c.rot.f);
-      if (c.input.throttle > 0.9 && Math.abs(fwd) < 350 && c.onGround) skid = Math.max(skid, 0.35);
+      if (c.input.throttle > 0.9 && Math.abs(fwd) < 350 && c.onGround) skid = Math.max(skid, 0.15);
       const flat = THREE.MathUtils.smoothstep(sp, 60, 700) * 0.9;
       for (let k = 0; k < 4; k++) {
         v.wheelGround(k, p);
@@ -484,7 +486,9 @@ export class Game {
         const down = c.wheelContact[k] && p.z < 30;
         if (down && last && last.distanceToSquared(p) < 400 * 400) {
           // (the back wheels bite harder in a slide)
-          wear.add({ ax: last.x, ay: last.y, bx: p.x, by: p.y, hw: 14, skid: skid * (v.frontWheel(k) ? 0.7 : 1), flat });
+          // (a light track like the real game's, never dug down to the soil: SLIDE_MARK keeps the scuff in
+          // the pale, bruised range of the turf shader)
+          wear.add({ ax: last.x, ay: last.y, bx: p.x, by: p.y, hw: 10, skid: skid * SLIDE_MARK * (v.frontWheel(k) ? 0.6 : 1), flat });
         }
         if (down) (prev[k] ??= new THREE.Vector3()).copy(p);
         else prev[k] = undefined as unknown as THREE.Vector3;
@@ -504,12 +508,12 @@ export class Game {
       }
       // on grass: a slide tears the turf up off the back wheels, clods of soil and shreds of grass
       // thrown out behind and to the outside of the slide
-      if (!this.snowy && this.realTurf && c.onGround && v.group.position.z < 40 && sp > 400 && skid > 0.35 && Math.abs(c.pos.x) < 4096 && Math.abs(c.pos.y) < 5120) {
+      if (!this.snowy && this.realTurf && c.onGround && v.group.position.z < 40 && sp > 700 && skid > 0.6 && Math.abs(c.pos.x) < 4096 && Math.abs(c.pos.y) < 5120) {
         const lean = this.stage.lean;
         const q = v.group.quaternion;
         const side = Math.sign(c.vel.dot(c.rot.l)) || 1;
         for (const sy of [-1, 1]) {
-          if (Math.random() > skid * (lean ? 0.35 : 0.8)) continue;
+          if (Math.random() > skid * (lean ? 0.12 : 0.25)) continue;
           const o = SPRAY_O.set(-36, sy * 34, -14).applyQuaternion(q).add(v.group.position);
           const n = lean ? 1 : 2;
           for (let k = 0; k < n; k++) {

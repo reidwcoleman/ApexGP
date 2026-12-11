@@ -4,7 +4,7 @@ import { ARENA } from '../sim/arena.ts';
 /**
  * The pitch remembers what drove over it: a map over the turf (8 cm a texel, 13 on integrated GPUs) that the wheels and the
  * ball write into every frame and that fades on its own.
- *   r  a slide's scuff: the turf torn and smeared where a tyre went sideways (fades over ~75 s)
+ *   r  a slide's scuff: the turf bruised where a tyre went sideways (fades over ~18 s)
  *   g  trampled: blades laid flat by a tyre or the ball rolling over them (stand back up over ~16 s)
  *   ba the way they were laid, times g (so it fades with them)
  * The mown surface and the grass blades both read it. Off in Chromebook mode (no map is drawn and
@@ -154,7 +154,7 @@ export class Wear {
     const u = this.mat.uniforms;
     u.uPrev.value = this.rt[this.cur].texture;
     // (snow doesn't stand back up: ruts there stay till the falling snow fills them)
-    u.uDecay.value.set(Math.exp(-dt / (this.snow ? 150 : 75)), Math.exp(-dt / (this.snow ? 90 : 16)));
+    u.uDecay.value.set(Math.exp(-dt / (this.snow ? 150 : 18)), Math.exp(-dt / (this.snow ? 90 : 16)));
     u.uN.value = this.n;
     this.cur ^= 1;
     const was = r.getRenderTarget();

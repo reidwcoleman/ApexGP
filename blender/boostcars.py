@@ -281,7 +281,52 @@ def mirror_poly(pts):
     return pts
 
 
+# ------------------------------------------------------------------ the genre's stance
+# The genre's battle-cars are big wheels at the corners with a narrow car between them: the tyres sit
+# out flush with the bodywork, a fender pod swells over each one, the body pinches in at the doors and
+# under the cab (so the cab is narrow, the roof well inboard of the fenders), and the hood sits low
+# between the front fenders. rlify() reshapes each car's sections that way before the cage is built.
+# The game draws the wheels WHEEL_OUT further out than the specs' track (carmodel.ts, same number).
+WHEEL_OUT = 5.5
+
+
+def rlify(c):
+    wfx, wrx = c['wf'][0], c['wr'][0]
+    # (each fender just covers its pushed-out tyre, the tyre standing out past its lip)
+    fen = {wfx: c["wf"][3] + WHEEL_OUT + c["wf"][4] / 2 - 1.5, wrx: c["wr"][3] + WHEEL_OUT + c["wr"][4] / 2 - 1.5}
+    waist = c.get("waist", 0.2)
+    out = []
+    for s in c['secs']:
+        x, zb, ws, zs, wd, zd, top = s
+        pf = math.exp(-((x - wfx) / 19) ** 2)
+        pr = math.exp(-((x - wrx) / 21) ** 2)
+        pod = max(pf, pr)
+        F = fen[wfx] if pf >= pr else fen[wrx]
+        # between the axles the body pinches in; past them (nose, tail) it tapers less
+        k = 1 - (waist if wrx < x < wfx else waist * 0.45) * (1 - pod)
+        ws2 = (ws * k) * (1 - pod) + max(ws, F) * pod
+        r = ws2 / ws
+        # (the shoulder follows the side, a touch further in at the pods so each fender reads as a swell)
+        wd2 = wd * r * (1 - 0.06 * pod)
+        if isinstance(top, tuple):
+            wg, zg, wr_, zr, zt = top
+            # the cab: narrowed more than the body under it, so its sides lean in hard
+            kc = min(1.0, r) * 0.9
+            top2 = (min(wg * kc, wd2 - 1.5), zg, wr_ * kc * 0.97, zr, zt)
+        else:
+            top2 = top
+            # ahead of the cab, the hood dips between the front fenders
+            if x > wrx and pf > 0.25 and not c.get('truck'):
+                top2 = min(top, zd - 2.6 * pf)
+        out.append((x, zb, ws2, zs, wd2, zd, top2))
+    c['secs'] = out
+    c['wf'] = (c['wf'][0], c['wf'][1], c['wf'][2], c['wf'][3] + WHEEL_OUT, c['wf'][4])
+    c['wr'] = (c['wr'][0], c['wr'][1], c['wr'][2], c['wr'][3] + WHEEL_OUT, c['wr'][4])
+    return c
+
+
 def build(k, c):
+    c = rlify(dict(c))
     secs = c['secs']
     x0, x1 = secs[0][0], secs[-1][0]
     body = cage(f'b{k}_body', secs, c.get('crease', 0.55))
@@ -654,7 +699,7 @@ CARS = [
         head=[(17, 10), (31, 10.5), (31, 5.5), (17, 5.5)], headTrim=[(15.5, 11.5), (32.5, 12), (32.5, 4), (15.5, 4)],
         grille=[(-14, 2), (14, 2), (14, 11), (-14, 11)],
         tail=[(28, 20), (36, 20), (36, 10), (28, 10)],
-        carve=[(-49.5, -15.5, -35.5, 35.5, 13, 40)], truck=True, rollbar=-16, rb=(37, 27, 44),
+        carve=[(-49.5, -15.5, -35.5, 35.5, 13, 40)], truck=True, waist=0.05, rollbar=-16, rb=(37, 27, 44),
         lightbar=(6, 26, 46.5), vent=[(30.5, 3), (35, 3), (35, 12), (30.5, 12)], sillH=5, ant=-46, lipMat='carbon'),
 ]
 
