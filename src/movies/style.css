@@ -85,6 +85,18 @@ section header p { color: var(--ink3); font-size: 14px; }
 main > .none { padding: 80px var(--side); }
 .none a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 
+/* ad strips: a banner between shelves with a small label; nothing at all until Google fills one */
+.ad { display: flex; flex-direction: column; align-items: center; margin: 0 var(--side); }
+.ad ins.adsbygoogle { display: inline-block; width: 320px; height: 100px; }
+@media (min-width: 560px) { .ad ins.adsbygoogle { width: 468px; height: 60px; } }
+@media (min-width: 820px) { .ad ins.adsbygoogle { width: 728px; height: 90px; } }
+@media (min-width: 1100px) { .ad ins.adsbygoogle { width: 970px; height: 90px; } }
+.ad ins.adsbygoogle[data-ad-status='unfilled'] { display: none !important; }
+.ad:has(ins[data-ad-status='filled']) { margin-top: 36px; padding: 10px 0 14px; border-block: 1px solid var(--line); }
+.ad:has(ins[data-ad-status='filled'])::before { content: 'Advertisement'; align-self: stretch; margin-bottom: 8px; color: var(--ink3); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+/* Google's own floating ads stay off a film that is playing */
+body.watching > ins.adsbygoogle { display: none !important; }
+
 footer { margin-top: 24px; padding: 28px var(--side) 44px; border-top: 1px solid var(--line); color: var(--ink3); font-size: 13px; }
 footer p { max-width: 76ch; }
 footer p + p { margin-top: 6px; }

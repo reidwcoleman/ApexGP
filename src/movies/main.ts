@@ -61,6 +61,7 @@ function mark(id: string, t: number, of: number) {
 
 // ---------- the page ----------
 let films: Film[] = [];
+const homeBox = document.createElement('div'), foundBox = document.createElement('div');
 const cover = (f: Film) => (f.poster ? `<img src="movies/posters/${f.id}.webp" alt="" loading="lazy" decoding="async" width="400" height="600" />${f.art ? '' : `<b class="on">${esc(f.title)}</b>`}` : `<b>${esc(f.title)}</b>`);
 function card(f: Film) {
   const m = marks()[f.id];
@@ -76,7 +77,35 @@ function home() {
   const picks = films.filter((f) => FRONT.includes(f.title) && f.poster);
   const top = going[0] ?? picks[Math.floor(Date.now() / 864e5) % picks.length] ?? films[0];
   const names = [...new Set(films.map((f) => f.shelf))];
-  main.innerHTML = `<section class="hero" style="--art:url(${new URL(`movies/posters/${top.id}.webp`, location.href).href})"><div class="in"><h1>${esc(top.title)}</h1><p class="line">${[top.year, length(top.mins), top.by].filter(Boolean).map((x) => esc(String(x))).join(' · ')}</p><p class="about">${esc(top.about)}</p><a class="play" href="#${top.id}">${PLAY}${m[top.id] ? 'Carry on' : 'Play'}</a></div><a class="poster" href="#${top.id}" tabindex="-1" aria-hidden="true">${cover(top)}</a></section>${shelf('Carry on watching', going.slice(0, 12))}${names.map((n) => shelf(n, films.filter((f) => f.shelf === n))).join('')}`;
+  const zones = [
+    `<section class="hero" style="--art:url(${new URL(`movies/posters/${top.id}.webp`, location.href).href})"><div class="in"><h1>${esc(top.title)}</h1><p class="line">${[top.year, length(top.mins), top.by].filter(Boolean).map((x) => esc(String(x))).join(' · ')}</p><p class="about">${esc(top.about)}</p><a class="play" href="#${top.id}">${PLAY}${m[top.id] ? 'Carry on' : 'Play'}</a></div><a class="poster" href="#${top.id}" tabindex="-1" aria-hidden="true">${cover(top)}</a></section>${shelf('Carry on watching', going.slice(0, 12))}`,
+    ...names.map((n) => shelf(n, films.filter((f) => f.shelf === n))),
+  ];
+  // only the films are written again: the ad strips between them stay as they are
+  if (!homeBox.firstChild) homeBox.innerHTML = zones.map((_, i) => `<div class="zone"></div>${AFTER.has(i) ? strip : ''}`).join('');
+  homeBox.querySelectorAll('.zone').forEach((z, i) => (z.innerHTML = zones[i] ?? ''));
+  main.replaceChildren(foundBox, homeBox);
+  foundBox.hidden = true;
+  homeBox.hidden = false;
+  ads();
+}
+
+// ---------- ads (Google AdSense) ----------
+// between the shelves only: never asked for while a film is open, and none over the film
+const PUB = 'ca-pub-6480210605786899';
+const strip = `<aside class="ad" aria-label="Advertisement"><ins class="adsbygoogle" data-ad-client="${PUB}" data-ad-slot="2887667887"${/^(localhost|127\.)/.test(location.hostname) ? ' data-adtest="on"' : ''}></ins></aside>`;
+const AFTER = new Set([0, 2, 4]);
+let asking = false;
+function ads() {
+  if (asking || location.hash.length > 1) return;
+  asking = true;
+  const s = document.createElement('script');
+  s.async = true;
+  s.crossOrigin = 'anonymous';
+  s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + PUB;
+  document.head.append(s);
+  const list = ((window as unknown as { adsbygoogle: unknown[] }).adsbygoogle ||= []);
+  homeBox.querySelectorAll('ins.adsbygoogle').forEach(() => list.push({}));
 }
 
 // ---------- the finder ----------
@@ -100,7 +129,9 @@ function find() {
     return words.every((w) => hay.includes(' ' + w));
   });
   const free = here.length ? `<section><header><h2>Play now</h2></header><div class="grid">${here.map(card).join('')}</div></section>` : '';
-  main.innerHTML = `${free}<section id="else"><header><h2>${here.length ? 'Other movies' : 'Where to watch it'}</h2><p>These don’t play here. See who has them.</p></header><div class="list wait"><i></i><i></i><i></i></div></section>`;
+  homeBox.hidden = true;
+  foundBox.hidden = false;
+  foundBox.innerHTML = `${free}<section id="else"><header><h2>${here.length ? 'Other movies' : 'Where to watch it'}</h2><p>These don’t play here. See who has them.</p></header><div class="list wait"><i></i><i></i><i></i></div></section>`;
   wait = window.setTimeout(async () => {
     let found: Page[] = [], ok = true;
     try {
@@ -243,7 +274,7 @@ function route() {
   player.hidden = true;
   document.body.classList.remove('watching');
   document.title = 'Movies';
-  if (was && !q.value.trim()) {
+  if (!q.value.trim() && (was || !asking)) {
     const y = scrollY;
     home();
     scrollTo(0, y);
@@ -268,7 +299,7 @@ async function start() {
       find();
       q.blur();
     }
-    if (e.key === 'Enter') $<HTMLElement>('.card', main)?.click();
+    if (e.key === 'Enter') $<HTMLElement>('div:not([hidden]) .card', main)?.click();
   });
   addEventListener('keydown', (e) => {
     if (e.key === '/' && !stop && document.activeElement !== q) {
