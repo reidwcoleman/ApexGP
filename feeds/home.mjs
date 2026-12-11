@@ -41,8 +41,15 @@ const publishNow = () => (publishing = publishing.then(() => new Promise((done) 
     done();
   });
 })));
-/** Publish soon: a moment's wait, so two tunnels coming up together make one update. */
-const publish = () => { clearTimeout(publishT); publishT = setTimeout(publishNow, 1500); };
+/** Publish soon: a moment's wait, so two tunnels coming up together make one update, and never more than
+ * once a minute (a tunnel flickering up and down used to rewrite the gist every few seconds, ~1,500 times a
+ * day, until GitHub's rate limit refused every write, a real change of address included). */
+const GAP = 60000;
+let lastPublish = 0;
+const publish = () => {
+  clearTimeout(publishT);
+  publishT = setTimeout(() => { lastPublish = Date.now(); publishNow(); }, Math.max(1500, lastPublish + GAP - Date.now()));
+};
 
 // ---- is a tunnel answering, from the outside? ----
 // Names are looked up at public resolvers, not this machine's: a new tunnel's name does not exist for its
@@ -89,16 +96,24 @@ const run = async (t) => {
     // Watch it. It is offered to the page only while it answers; a short outage just takes it off the list
     // (cloudflared reconnects by itself and keeps its address), a long one gets it replaced.
     (async () => {
-      let misses = 0, ever = false;
+      let misses = 0, ever = false, hits = 0, killing = false;
       while (child.exitCode == null && !stopping) {
         await sleep(up.has(t.name) ? 45000 : 4000);
         if (!url || child.exitCode != null) continue;
         const state = await probe(url);
         if (state === 'unknown') continue;
-        if (state === 'up') { misses = 0; ever = true; if (up.get(t.name) !== url) { up.set(t.name, url); publish(); } continue; }
+        // (offered only once it has answered twice running: a flickering tunnel stays off the list)
+        if (state === 'up') { misses = 0; ever = true; hits++; if (hits >= 2 && up.get(t.name) !== url) { up.set(t.name, url); publish(); } continue; }
+        hits = 0;
         misses++;
         if (up.has(t.name) && misses >= 2) { up.delete(t.name); publish(); log(`tunnel ${t.name} is not answering`); }
-        if (misses >= (ever ? 8 : 40)) { log(`tunnel ${t.name} stayed down, replacing it`); child.kill('SIGTERM'); }
+        if (misses >= (ever ? 8 : 40) && !killing) {
+          // (cloudflared can hang in its shutdown and ignore SIGTERM for days: then it is killed outright)
+          killing = true;
+          log(`tunnel ${t.name} stayed down, replacing it`);
+          child.kill('SIGTERM');
+          setTimeout(() => { if (child.exitCode == null && child.signalCode == null) { log(`tunnel ${t.name} ignored SIGTERM, killing it`); child.kill('SIGKILL'); } }, 20000);
+        }
       }
     })();
 
@@ -119,6 +134,8 @@ const stop = async () => {
   up.clear();
   clearTimeout(publishT);
   await publishNow();
+  // (any tunnel still hanging in its shutdown would outlive this process)
+  for (const c of children) if (c.exitCode == null) c.kill('SIGKILL');
   process.exit(0);
 };
 process.on('SIGTERM', stop);
