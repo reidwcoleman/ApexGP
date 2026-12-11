@@ -217,7 +217,7 @@ export class Audio {
   }
 
   /** a gun (or a launcher, a ray gun, a reel): its own crack, body and tail */
-  gun(kind: 'pistol' | 'smg' | 'rifle' | 'shotgun' | 'sniper' | 'minigun' | 'launch' | 'zap' | 'throw' | 'click' | 'reload' | 'whoosh' | 'splash' | 'reel' | 'revolver' | 'heavy' | 'flame' | 'laser' | 'rail' | 'swing' | 'saw' | 'thump' | 'tommy' | 'cannon', vol = 1, dist = 0) {
+  gun(kind: 'pistol' | 'smg' | 'rifle' | 'shotgun' | 'sniper' | 'minigun' | 'launch' | 'zap' | 'throw' | 'click' | 'reload' | 'whoosh' | 'splash' | 'reel' | 'revolver' | 'heavy' | 'flame' | 'laser' | 'rail' | 'swing' | 'saw' | 'thump' | 'tommy' | 'cannon' | 'beep' | 'lock' | 'alarm' | 'wrench' | 'spray', vol = 1, dist = 0) {
     const C = this.ctx;
     if (!C) return;
     const att = Math.max(0, 1 - dist / 260) ** 2 * vol;
@@ -344,6 +344,25 @@ export class Audio {
       case 'saw':
         tone(95, 110, 0.4, 0.25, 'sawtooth');
         tone(190, 230, 0.4, 0.12, 'square');
+        break;
+      case 'beep':
+        tone(1560, 1560, 0.06, 0.12, 'square');
+        break;
+      case 'lock':
+        tone(1900, 1900, 0.35, 0.12, 'square');
+        tone(2400, 2400, 0.35, 0.08, 'square', t + 0.02);
+        break;
+      case 'alarm':
+        for (let k = 0; k < 3; k++) tone(520, 880, 0.28, 0.16, 'sawtooth', t + k * 0.34);
+        break;
+      case 'wrench':
+        for (let k = 0; k < 4; k++) {
+          noise(0.04, 'bandpass', 2600, 0.35, 3, t + k * 0.06);
+          tone(900 + k * 60, 700, 0.03, 0.1, 'square', t + k * 0.06);
+        }
+        break;
+      case 'spray':
+        noise(0.45, 'highpass', 3200, 0.28);
         break;
       case 'thump':
         noise(0.25, 'lowpass', 700, 0.7);

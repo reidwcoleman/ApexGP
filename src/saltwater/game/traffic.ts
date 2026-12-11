@@ -14,7 +14,7 @@ import { LITE } from '../lite/lite';
  */
 
 const LANE = 3.4;
-const TYPES = ['sedan', 'sedan', 'sedan', 'compact', 'compact', 'suv', 'suv', 'pickup', 'coupe', 'van', 'taxi', 'sports', 'sedan', 'suv', 'compact', 'tarpon', 'sedan', 'coupe', 'stiletto', 'compact', 'muscle', 'hatch', 'wagon', 'drift', 'jeep', 'wagon', 'hatch', 'limo', 'muscle', 'jeep', 'gt', 'rally', 'classic', 'ta', 'vortex', 'gt', 'classic'];
+const TYPES = ['sedan', 'sedan', 'sedan', 'compact', 'compact', 'suv', 'suv', 'pickup', 'coupe', 'van', 'taxi', 'sports', 'sedan', 'suv', 'compact', 'tarpon', 'sedan', 'coupe', 'stiletto', 'compact', 'muscle', 'hatch', 'wagon', 'drift', 'jeep', 'wagon', 'hatch', 'limo', 'muscle', 'jeep', 'gt', 'rally', 'classic', 'ta', 'vortex', 'gt', 'classic', 'minnow', 'minnow', 'lowrider', 'sovereign', 'fortress', 'fortress', 'hopper', 'medic', 'mako', 'monster', 'barracuda', 'bulwark', 'lowrider', 'minnow'];
 
 export interface AiDriver {
   edge: number;

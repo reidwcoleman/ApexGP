@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { L, L_GLSL, SHADOW_GLSL, LAMPS_GLSL } from './lite';
-import { shared } from '../render/kitMaterial';
+import { shared, CAR_SKIN } from '../render/kitMaterial';
 
 /**
  * Small stand-ins for the game's materials, made the first time each is drawn and then kept. They hold on to the
@@ -35,11 +35,13 @@ ${SHADOW_GLSL}
 #ifdef KIT_DENTS
 uniform vec4 uDent[6];
 uniform vec3 uDentN[6];
+varying vec3 vCar;
 #endif
 void main() {
   vec4 p = vec4(position, 1.0);
   vec3 n = normal;
 #ifdef KIT_DENTS
+  vCar = position;
   // crumpled metal: the skin pushed in round each hit
   if (uDent[0].w > 0.0) for (int i = 0; i < 6; i++) {
     if (uDent[i].w <= 0.0) continue;
@@ -117,6 +119,10 @@ varying vec4 vL;
 flat varying ivec2 vK;
 ${SHADOW_GLSL}
 ${LAMPS_GLSL}
+#ifdef KIT_DENTS
+varying vec3 vCar;
+${CAR_SKIN}
+#endif
 float h2(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 vec3 skyAt(float y) { return mix(uHaze, uZenith * 1.1, smoothstep(-0.25, 0.4, y)); }
 void main() {
@@ -188,7 +194,11 @@ void main() {
       if (vL.z > 18.5 && vL.z < 19.5) c = mix(c, c * vec3(0.56, 0.82, 0.42), smoothstep(14.0, 90.0, dist) * 0.9);
     }
 #else
-    c = a * vCol;
+    vec3 pc = vCol;
+#ifdef KIT_DENTS
+    if ((fl & 1) != 0 && uFinish.x + uFinish.y > 0.5) pc = carSkin(pc, vCar, normalize(vN).y, 1.0 - clamp(-dot(V / dist, normalize(vN)), 0.0, 1.0), uTime);
+#endif
+    c = a * pc;
 #endif
 #ifdef KIT_AO
     float ao = texture2D(aoMap, vAo).r;
@@ -207,10 +217,17 @@ void main() {
       vec3 R = reflect(V, N);
       float f = 1.0 - clamp(-dot(V, N), 0.0, 1.0);
       f *= f;
-      c += skyAt(R.y) * step(0.0, R.y) * (0.05 + 0.5 * f * f) * (0.35 + 0.65 * vL.y);
+      float coat = 1.0;
+#ifdef KIT_DENTS
+      if ((fl & 1) != 0 && uFinish.x > 0.5) {
+        if (uFinish.x < 1.5) coat = 0.0;
+        else if (uFinish.x > 2.5 && uFinish.x < 3.5) c = mix(c, pc * (skyAt(R.y) * smoothstep(-0.15, 0.1, R.y) + 0.06) * 1.5, 0.85);
+      }
+#endif
+      c += coat * skyAt(R.y) * step(0.0, R.y) * (0.05 + 0.5 * f * f) * (0.35 + 0.65 * vL.y);
       float s = max(dot(R, uSunDir), 0.0);
       s *= s; s *= s; s *= s; s *= s; s *= s;
-      c += uSun * s * s * 0.9 * step(0.05, vL.x);
+      c += coat * uSun * s * s * 0.9 * step(0.05, vL.x);
     }
 #endif
   }
@@ -234,7 +251,7 @@ function kitTwin(m: THREE.MeshStandardMaterial): THREE.ShaderMaterial {
     vertexShader: KIT_VS,
     fragmentShader: KIT_FS,
     defines: defs,
-    uniforms: { ...L, uTime: shared.uTime, uNight: shared.uNight, tAlbedo: u.tAlbedo, uPaint: u.uPaint, uLights: u.uLights, uSiren: u.uSiren, aoMap: { value: m.aoMap }, ...(u.uDent ? { uDent: u.uDent, uDentN: u.uDentN } : {}) },
+    uniforms: { ...L, uTime: shared.uTime, uNight: shared.uNight, tAlbedo: u.tAlbedo, uPaint: u.uPaint, uLights: u.uLights, uSiren: u.uSiren, aoMap: { value: m.aoMap }, ...(u.uDent ? { uDent: u.uDent, uDentN: u.uDentN, uPaint2: u.uPaint2, uFinish: u.uFinish } : {}) },
     glslVersion: null,
   });
   return t;
@@ -283,9 +300,26 @@ function light(t: THREE.MeshBasicMaterial, uniforms: KitU, extra?: (sh: THREE.We
   t.customProgramCacheKey = () => 'lite' + key;
 }
 
+const HURT = /* glsl */ `
+if (uWound[0].w + uSplash + uIce + uChar > 0.0) {
+  float n = fract(sin(dot(floor(vRest * 46.0), vec3(12.99, 78.23, 37.7))) * 43758.5), b = 0.0;
+  for (int i = 0; i < 8; i++) {
+    if (uWound[i].w <= 0.0) continue;
+    vec3 d = vRest - uWound[i].xyz;
+    if (d.y < 0.0) d.y *= 0.62;
+    b = max(b, 1.0 - smoothstep(0.7, 1.0, length(d) / uWound[i].w + n * 0.25));
+  }
+  b = max(b, step(1.0 - uSplash * 0.4, n) * 0.9);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.004, 0.006), b * 0.94);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.6, 0.8, 0.95), uIce * 0.75);
+  diffuseColor.rgb *= 1.0 - uChar * 0.9;
+}`;
+
 type Std = THREE.MeshStandardMaterial;
 function stdTwin(m: Std): THREE.MeshBasicMaterial {
   const cloth = m.userData.cloth as KitU | undefined;
+  /** blood, ice and soot on them (entities/wounds.ts) */
+  const hurt = m.userData.wounds as KitU | undefined;
   const t = new THREE.MeshBasicMaterial({ map: m.map, vertexColors: m.vertexColors, alphaMap: m.alphaMap });
   t.color = m.color; // (the same object: the game's changes show)
   const u = { uGlow: { value: m.emissive ?? new THREE.Color(0) }, uGlowK: { value: 0 } };
@@ -293,11 +327,12 @@ function stdTwin(m: Std): THREE.MeshBasicMaterial {
   if (cloth)
     light(
       t,
-      { ...u, ...cloth },
+      { ...u, ...cloth, ...hurt },
       (sh) => {
         sh.vertexShader = sh.vertexShader
           .replace('#include <common>', '#include <common>\nattribute float aPart;\nflat varying float vPart;\nvarying float vRy;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = aPart;\nvRy = position.y;');
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPart = aPart;\nvRy = position.y;' + (hurt ? '\nvRest = position;' : ''));
+        if (hurt) sh.vertexShader = sh.vertexShader.replace('varying float vRy;', 'varying float vRy;\nvarying vec3 vRest;');
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>
 uniform sampler2D uHeadMap, uMask;
@@ -330,9 +365,10 @@ varying float vRy;`)
   float wl = dot(a, LM);
   if (half1) a *= min(1.0, 0.5 / max(wl, 1e-3));
   diffuseColor.rgb *= a;
-}`);
+}${hurt ? HURT : ''}`);
+        if (hurt) sh.fragmentShader = sh.fragmentShader.replace('varying float vRy;', 'varying float vRy;\nvarying vec3 vRest;\nuniform vec4 uWound[8];\nuniform float uSplash, uIce, uChar;');
       },
-      'person',
+      hurt ? 'hurt' : 'person',
     );
   else light(t, u);
   return t;
@@ -347,11 +383,12 @@ export function twin(m: THREE.Material): THREE.Material {
   let t = twins.get(m);
   if (!t) {
     const std = m as Std & { isMeshStandardMaterial?: boolean; isMeshLambertMaterial?: boolean; isMeshPhongMaterial?: boolean };
-    if (m.userData.kit) t = kitTwin(std);
+    if (m.userData.twin) t = (m.userData.twin as () => THREE.Material)();
+    else if (m.userData.kit) t = kitTwin(std);
     else if (std.isMeshStandardMaterial || std.isMeshLambertMaterial || std.isMeshPhongMaterial) t = stdTwin(std);
     else t = m;
     if (t !== m) {
-      for (const k of COPY) if ((m as unknown as Record<string, unknown>)[k] !== undefined && !(k === 'fog' && m.userData.kit)) (t as unknown as Record<string, unknown>)[k] = (m as unknown as Record<string, unknown>)[k];
+      for (const k of COPY) if ((m as unknown as Record<string, unknown>)[k] !== undefined && !(k === 'fog' && (m.userData.kit || m.userData.twin))) (t as unknown as Record<string, unknown>)[k] = (m as unknown as Record<string, unknown>)[k];
       const made = t;
       m.addEventListener('dispose', function gone() {
         m.removeEventListener('dispose', gone);

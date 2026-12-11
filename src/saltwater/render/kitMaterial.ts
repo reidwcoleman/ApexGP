@@ -43,6 +43,51 @@ export interface KitMatOptions {
   emissive?: number;
 }
 
+/**
+ * Paint jobs (entities/mods.ts): uFinish = finish, livery, half the car's length, its height; uPaint2 the second colour.
+ * p is in the car's frame (nose +z), f how edge-on the panel is seen. Shared with the light renderer (lite/twins.ts).
+ */
+export const CAR_SKIN = /* glsl */ `
+uniform vec3 uPaint2;
+uniform vec4 uFinish;
+vec3 skHue(float h) { return pow(clamp(abs(fract(h + vec3(0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0), vec3(1.8)); }
+float skH(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float skN(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(skH(i), skH(i + vec3(1,0,0)), f.x), mix(skH(i + vec3(0,1,0)), skH(i + vec3(1,1,0)), f.x), f.y), mix(mix(skH(i + vec3(0,0,1)), skH(i + vec3(1,0,1)), f.x), mix(skH(i + vec3(0,1,1)), skH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+vec3 carSkin(vec3 c, vec3 p, float up, float f, float t) {
+  float fin = floor(uFinish.x + 0.5), lv = floor(uFinish.y + 0.5), L = uFinish.z, H = uFinish.w;
+  if (fin == 4.0) c = mix(c, uPaint2, f * f);
+  else if (fin == 5.0) c = skHue(0.55 + f * 0.75 + up * 0.12) * 0.55 + 0.01;
+  else if (fin == 6.0) c = skHue(t * 0.14 + p.z * 0.13 + p.y * 0.08) * 0.75 + 0.01;
+  else if (fin == 3.0) c = mix(vec3(0.82), c, 0.55);
+  if (lv < 0.5) return c;
+  vec3 c2 = uPaint2;
+  float k = 0.0;
+  if (lv == 1.0) k = 1.0 - smoothstep(0.10, 0.115, abs(abs(p.x) - 0.17));
+  else if (lv == 2.0) {
+    // flames licking back from the nose
+    float u = (L - p.z) / (2.0 * L);
+    float w = p.y * 8.5 + abs(p.x) * 4.0 + sin(p.z * 2.6) * 0.8;
+    float len = 0.2 + 0.36 * pow(abs(sin(w)), 1.6) + 0.1 * sin(w * 0.37 + 1.0);
+    k = 1.0 - smoothstep(len - 0.012, len, u);
+    c2 = mix(uPaint2, vec3(1.0, 0.62, 0.02), smoothstep(len - 0.06, len - 0.16, u));
+  } else if (lv == 3.0) k = 1.0 - smoothstep(-0.012, 0.012, p.y - (H * 0.4 + 0.16 * sin(p.z * 0.9 + 0.5)));
+  else if (lv == 4.0) k = mod(floor(p.x * 3.4 + 20.0) + floor(p.y * 3.4) + floor(p.z * 3.4 + 40.0), 2.0);
+  else if (lv == 5.0) {
+    float n = skN(p * 2.3 + 4.0) * 0.65 + skN(p * 5.1) * 0.35;
+    k = smoothstep(0.5, 0.52, n);
+    c = mix(c, c * 0.28, smoothstep(0.37, 0.35, n));
+  } else if (lv == 6.0) {
+    float n = sin(p.z * 8.5 + skN(p * vec3(2.0, 2.4, 1.6)) * 7.0 + abs(p.x) * 2.0);
+    k = smoothstep(0.35, 0.45, n - skN(p * 3.1) * 0.35);
+  } else if (lv == 7.0) {
+    // lightning down the sides
+    float y = H * 0.46 + (abs(fract(p.z * 0.9) - 0.5) - 0.25) * 0.5 + (skN(vec3(p.z * 5.0, 1.0, 2.0)) - 0.5) * 0.12;
+    k = 1.0 - smoothstep(0.045, 0.06, abs(p.y - y));
+  }
+  return mix(c, c2, clamp(k, 0.0, 1.0));
+}`;
+
 const COMMON = /* glsl */ `
 uniform highp sampler2DArray tAlbedo;
 uniform highp sampler2DArray tNormal;
@@ -64,6 +109,7 @@ varying float vKSeed;
 uniform vec4 uDent[6];
 uniform vec3 uDentN[6];
 varying float vKDent;
+varying vec3 vKCar;
 #endif
 float kHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float kHash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
@@ -98,7 +144,7 @@ export function makeKitMaterial(o: KitMatOptions): THREE.MeshStandardMaterial {
     uSiren: { value: -1 },
     uEmissive: { value: o.emissive ?? 1 },
     // (a car's dents: where (its own frame) and how deep, and which way the metal went; entities/vehicle.ts)
-    ...(o.car && !o.instanced ? { uDent: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) }, uDentN: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, 0, 1)) } } : {}),
+    ...(o.car && !o.instanced ? { uDent: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) }, uDentN: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, 0, 1)) }, uPaint2: { value: new THREE.Color(1, 1, 1) }, uFinish: { value: new THREE.Vector4(0, 0, 2.2, 1.4) } } : {}),
   };
   mat.userData.kit = uniforms;
   const defs: Record<string, string> = {};
@@ -149,6 +195,7 @@ for (int i = 0; i < 6; i++) {
         `#include <begin_vertex>
 #ifdef KIT_DENTS
 transformed += kPush;
+vKCar = position;
 #endif
 vKMat = aMat;
 vKCol = color;
@@ -198,6 +245,9 @@ if (mod(floor(aMat.z / 8.0), 2.0) > 0.5) {
         '#include <common>',
         `#include <common>
 ${COMMON}
+#ifdef KIT_DENTS
+${CAR_SKIN}
+#endif
 mat3 kTBN(vec3 eye_pos, vec3 surf_norm, vec2 uv) {
   vec3 q0 = dFdx(eye_pos); vec3 q1 = dFdy(eye_pos);
   vec2 st0 = dFdx(uv); vec2 st1 = dFdy(uv);
@@ -286,7 +336,12 @@ if (kLayer > 0.5) {
 vec3 kTint = pow(vKCol.rgb, vec3(2.2)); // stored gamma-encoded
 #ifdef KIT_CAR
 // car paint: the chosen colour is the colour (the Blender preview red is not)
-if (kPaint) kTint = vKTint;
+if (kPaint) {
+  kTint = vKTint;
+#ifdef KIT_DENTS
+  if (uFinish.x + uFinish.y > 0.5) kTint = carSkin(kTint, vKCar, normalize(vKWorldN).y, 1.0 - clamp(dot(normalize(vKWorldN), normalize(cameraPosition - vKWorld)), 0.0, 1.0), uTime);
+#endif
+}
 #else
 if (kPaint) kTint *= vKTint;
 #endif
@@ -376,7 +431,15 @@ if (!kGlass && vKMat.y > 128.0) roughnessFactor = max(roughnessFactor, smoothste
 roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.25, uWet * smoothstep(0.6, 0.95, vKWorldN.y));
 #endif`,
       )
-      .replace('#include <metalnessmap_fragment>', `float metalnessFactor = vKMat.y / 255.0;\nif (kGlass) metalnessFactor = 0.0;\n#ifdef KIT_CAR\n// car paint: a coloured, barely metallic base under a mirror clearcoat (a 40% metal base reads grey and dead)\nif (kPaint) { metalnessFactor = 0.08; roughnessFactor = 0.38; }\n#endif`)
+      .replace('#include <metalnessmap_fragment>', `float metalnessFactor = vKMat.y / 255.0;\nif (kGlass) metalnessFactor = 0.0;\n#ifdef KIT_CAR\n// car paint: a coloured, barely metallic base under a mirror clearcoat (a 40% metal base reads grey and dead)\nif (kPaint) { metalnessFactor = 0.08; roughnessFactor = 0.38; }\n#ifdef KIT_DENTS
+if (kPaint && uFinish.x > 0.5) {
+  // matte; metal flake; chrome; pearl, chameleon and rainbow
+  if (uFinish.x < 1.5) { metalnessFactor = 0.0; roughnessFactor = 0.82; }
+  else if (uFinish.x < 2.5) { metalnessFactor = 0.62; roughnessFactor = 0.2 + 0.35 * skH(floor(vKCar * 260.0)); }
+  else if (uFinish.x < 3.5) { metalnessFactor = 1.0; roughnessFactor = 0.045; }
+  else { metalnessFactor = 0.38; roughnessFactor = 0.26; }
+}
+#endif\n#endif`)
       .replace(
         '#include <normal_fragment_maps>',
         `{
@@ -479,6 +542,9 @@ if (kLeaf) {
         `#include <lights_physical_fragment>
 #ifdef USE_CLEARCOAT
 material.clearcoat = kCoat ? 1.0 : 0.0;
+#ifdef KIT_DENTS
+if (kPaint && abs(uFinish.x - 1.0) < 0.5) material.clearcoat = 0.0;
+#endif
 material.clearcoatRoughness = 0.055;
 #endif`,
       ).replace(

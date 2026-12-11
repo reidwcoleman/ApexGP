@@ -240,6 +240,18 @@ export class ParkedCars {
     return best;
   }
 
+  /** the ones standing within r of a point, nearest first */
+  within(x: number, z: number, r: number): number[] {
+    const out: [number, number][] = [];
+    for (let i = 0; i < this.list.length; i++) {
+      const p = this.list[i];
+      if (this.taken.has(i) || Math.abs(p.x - x) > r || Math.abs(p.z - z) > r) continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < r) out.push([d, i]);
+    }
+    return out.sort((a, b) => a[0] - b[0]).map((o) => o[1]);
+  }
+
   /** the parked car with this index, unless it has gone */
   at(index: number): ParkedCar | null {
     return this.taken.has(index) ? null : this.list[index];

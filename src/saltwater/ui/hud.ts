@@ -10,7 +10,7 @@ import type { CityMap } from '../world/map';
 export interface Blip {
   x: number;
   z: number;
-  kind: 'mission' | 'police' | 'target' | 'car' | 'dest' | 'shop' | 'race' | 'boat' | 'way' | 'jet';
+  kind: 'mission' | 'police' | 'target' | 'car' | 'dest' | 'shop' | 'race' | 'boat' | 'way' | 'jet' | 'bandit' | 'garage' | 'crowd';
   label?: string;
 }
 
@@ -52,6 +52,7 @@ const CSS = `
 #hud .xh.hit:before, #hud .xh.hit:after { background: #ff4d4d; }
 #hud .banner { position: absolute; left: 0; right: 0; top: 34%; text-align: center; opacity: 0; transition: opacity .5s; }
 #hud .banner.on { opacity: 1; }
+#hud .banner.slim { top: 7%; } #hud .banner.slim .big { font-size: 30px; text-shadow: 0 2px 8px rgba(0,0,0,.7); } #hud .banner.slim .sub { margin-top: 6px; font-size: 15px; letter-spacing: .06em; text-transform: none; }
 #hud .banner .big { font: 900 clamp(48px, 8vw, 110px)/1 'Bungee', 'Barlow', sans-serif; letter-spacing: .03em; text-shadow: 0 6px 0 rgba(0,0,0,.45), 0 0 40px rgba(0,0,0,.5); }
 #hud .banner .sub { margin-top: 10px; font: 700 22px/1 'Barlow', sans-serif; letter-spacing: .25em; text-transform: uppercase; text-shadow: 0 2px 8px rgba(0,0,0,.7); }
 #hud .toast { position: absolute; left: 28px; top: 22px; max-width: 380px; padding: 12px 16px; border-radius: 10px; background: rgba(10,14,20,.6); backdrop-filter: blur(3px); font: 500 16px/1.4 'Barlow', sans-serif; opacity: 0; transform: translateY(-8px); transition: all .3s; }
@@ -200,8 +201,10 @@ export class Hud {
     this.els.xh.classList.toggle('on', on);
     this.els.xh.classList.toggle('hit', hit);
   }
-  banner(big: string, sub: string, color: string, secs = 3.5) {
+  /** `slim`: a line near the top, for when the middle of the screen is what you are looking at */
+  banner(big: string, sub: string, color: string, secs = 3.5, slim = false) {
     const b = this.els.banner;
+    b.classList.toggle('slim', slim);
     (b.querySelector('.big') as HTMLElement).textContent = big;
     (b.querySelector('.big') as HTMLElement).style.color = color;
     (b.querySelector('.sub') as HTMLElement).textContent = sub;
@@ -323,13 +326,14 @@ export class Hud {
       g.save();
       g.translate(x, z);
       g.rotate(-camYaw);
-      const col = bl.kind === 'police' ? '#ff4d4d' : bl.kind === 'mission' ? '#ff8fa3' : bl.kind === 'race' ? '#7cf' : bl.kind === 'dest' || bl.kind === 'target' ? '#ffd166' : bl.kind === 'shop' ? '#9dffb0' : bl.kind === 'boat' ? '#5ee0ff' : bl.kind === 'way' ? '#c78bff' : bl.kind === 'jet' ? '#7dffb0' : '#fff';
+      const col = bl.kind === 'police' ? '#ff4d4d' : bl.kind === 'mission' ? '#ff8fa3' : bl.kind === 'race' ? '#7cf' : bl.kind === 'dest' || bl.kind === 'target' ? '#ffd166' : bl.kind === 'shop' ? '#9dffb0' : bl.kind === 'boat' ? '#5ee0ff' : bl.kind === 'way' ? '#c78bff' : bl.kind === 'jet' ? '#7dffb0' : bl.kind === 'bandit' ? '#ff4d4d' : bl.kind === 'garage' ? '#ffb02e' : bl.kind === 'crowd' ? '#ff5dd0' : '#fff';
       g.fillStyle = col;
       g.strokeStyle = '#111';
       g.lineWidth = 3;
       g.beginPath();
       if (bl.kind === 'police') g.arc(0, 0, 8, 0, Math.PI * 2);
-      else if (bl.kind === 'jet') {
+      else if (bl.kind === 'crowd') g.arc(0, 0, 13, 0, Math.PI * 2);
+      else if (bl.kind === 'jet' || bl.kind === 'bandit') {
         // a little plane
         g.moveTo(0, -13);
         g.lineTo(3, -4);

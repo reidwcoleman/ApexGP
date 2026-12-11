@@ -39,3 +39,16 @@ export function rayCar(o: THREE.Vector3, d: THREE.Vector3, v: Vehicle) {
   }
   return tmin;
 }
+
+/** ray vs a limp body's points (entities/ragdoll.ts): the distance to the nearest one within r, or -1 */
+export function rayBody(o: THREE.Vector3, d: THREE.Vector3, pts: THREE.Vector3[], r: number) {
+  let best = -1;
+  for (const p of pts) {
+    const x = p.x - o.x, y = p.y - o.y, z = p.z - o.z;
+    const t = x * d.x + y * d.y + z * d.z;
+    if (t <= 0 || (best > 0 && t >= best)) continue;
+    const cx = x - d.x * t, cy = y - d.y * t, cz = z - d.z * t;
+    if (cx * cx + cy * cy + cz * cz < r * r) best = t;
+  }
+  return best;
+}

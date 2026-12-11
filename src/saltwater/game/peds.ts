@@ -22,6 +22,8 @@ interface PedAI {
   fleeFrom: THREE.Vector2;
   /** crossing to a new sidewalk: walk straight to this point */
   goal: THREE.Vector2 | null;
+  /** its place in the crowd (gather.ts) */
+  stand?: { x: number; z: number; clip: string } | null;
 }
 
 export class Peds {
@@ -31,6 +33,8 @@ export class Peds {
   /** where it's all seen from (the light renderer leaves out who you can't see) */
   view: THREE.Camera | null = null;
   private spawnT = 0;
+  /** everybody is wanted here (gather.ts): they run over, whatever is going on, and dance */
+  gather: { x: number; z: number } | null = null;
   private r = Math.random;
 
   constructor(private map: CityMap, private kit: PeopleKit, private scene: THREE.Scene, private world: CollisionWorld, private groundY: (x: number, z: number) => number, private kerbY: (x: number, z: number) => number) {}
@@ -124,18 +128,18 @@ export class Peds {
     this.spawnT -= dt;
     if (this.spawnT <= 0 && this.list.length < this.max) {
       this.spawnT = 0.2;
-      this.spawn(focus);
+      this.spawn(this.gather ? new THREE.Vector3(this.gather.x, 0, this.gather.z) : focus);
     }
     const want = new THREE.Vector2();
     const tmp = new THREE.Vector2();
     for (let i = this.list.length - 1; i >= 0; i--) {
       const h = this.list[i];
       const d = Math.hypot(h.pos.x - focus.x, h.pos.z - focus.z);
-      if (d > 110 || (h.state === 'dead' && d > 70)) {
+      if (d > (this.gather ? 190 : 110) || (h.state === 'dead' && d > 70)) {
         this.despawn(h);
         continue;
       }
-      h.visible = d < (LITE ? 75 : 90);
+      h.visible = d < (LITE ? 75 : 90) + (this.gather ? 45 : 0);
       if (LITE && this.view) {
         // behind you: not drawn, not animated; far off: animated every second or third frame
         const vx = h.pos.x - this.view.position.x, vz = h.pos.z - this.view.position.z, m = this.view.matrixWorld.elements;
@@ -172,7 +176,30 @@ export class Peds {
         h.move(dt, want, this.world, this.groundY);
         continue;
       }
-      if (ai.fear > 0) {
+      if (this.gather) {
+        const G = this.gather;
+        ai.fear = 0;
+        if (!ai.stand || Math.hypot(ai.stand.x - G.x, ai.stand.z - G.z) > 9) {
+          const a = this.r() * 6.283, q = Math.sqrt(this.r()) * 7.5;
+          ai.stand = { x: G.x + Math.cos(a) * q, z: G.z + Math.sin(a) * q, clip: ['dance', 'dance', 'cheer3', 'talk', 'idle'][Math.floor(this.r() * 5)] };
+        }
+        tmp.set(ai.stand.x - h.pos.x, ai.stand.z - h.pos.z);
+        const l = tmp.length();
+        if (l > 1) {
+          want.copy(tmp.multiplyScalar(Math.min(5.6, 1 + l) / l));
+          h.state = 'flee';
+          h.idleClip = 'idle';
+        } else {
+          h.state = 'idle';
+          h.idleClip = ai.stand.clip;
+        }
+      } else if (ai.stand) {
+        // sent home (or what's left of them: they run)
+        ai.stand = null;
+        h.idleClip = 'idle';
+        ai.fear = 6;
+        ai.fleeFrom.set(h.pos.x + this.r() - 0.5, h.pos.z + this.r() - 0.5);
+      } else if (ai.fear > 0) {
         ai.fear -= dt;
         tmp.set(h.pos.x - ai.fleeFrom.x, h.pos.z - ai.fleeFrom.y);
         if (tmp.lengthSq() < 0.01) tmp.set(1, 0);
@@ -231,6 +258,14 @@ export class Peds {
       h.kerb = this.kerbY(h.pos.x, h.pos.z);
       h.move(dt, want, this.world, this.groundY, h.state === 'flee' ? 8 : 5);
     }
+  }
+
+  /** a crowd for gather.ts: up to n people near it, at once */
+  rally(n: number) {
+    const G = this.gather;
+    if (!G) return;
+    const at = new THREE.Vector3(G.x, 0, G.z);
+    for (let k = 0; k < n * 2 && this.list.filter((h) => h.alive).length < n; k++) this.spawn(at);
   }
 
   private resnap(h: Human, ai: PedAI) {

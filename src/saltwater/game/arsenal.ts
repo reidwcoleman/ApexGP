@@ -3,10 +3,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Game } from './game';
 import type { Human } from '../entities/human';
-import type { Vehicle } from '../entities/vehicle';
+import { Vehicle } from '../entities/vehicle';
 import type { AiDriver } from './traffic';
 import type { Audio } from '../audio/audio';
-import { rayCapsule, rayCar } from './rays';
+import { rayCapsule, rayCar, rayBody } from './rays';
+import { Insane, INSANE, type InsaneId } from './insane';
+import { INSANE_MUZZLE, INSANE_SUPPORT } from './insaneModels';
 
 /**
  * The arsenal: ten weapons on the number keys (and the mouse wheel), each held in Nico's hands (the
@@ -25,13 +27,14 @@ export type WeaponId =
   | 'minigun' | 'flamer' | 'laser'
   | 'rpg' | 'gl' | 'homing' | 'firework'
   | 'grenade' | 'sticky' | 'molotov'
-  | 'skyward' | 'yeet' | 'hole';
+  | 'skyward' | 'yeet' | 'hole'
+  | InsaneId;
 type Model =
   | 'pistol' | 'smg' | 'carbine' | 'shotgun' | 'rifle' | 'minigun' | 'rpg' | 'grenade' | 'skyward'
   | 'bat' | 'knife' | 'katana' | 'chainsaw' | 'revolver' | 'flaregun' | 'tommy' | 'lmg' | 'flamer' | 'laser' | 'railgun'
-  | 'gl' | 'homing' | 'firework' | 'sticky' | 'molotov' | 'yeet' | 'hole' | 'sawnoff';
+  | 'gl' | 'homing' | 'firework' | 'sticky' | 'molotov' | 'yeet' | 'hole' | 'sawnoff' | InsaneId;
 type Sound = Parameters<Audio['gun']>[0];
-type Fire = 'melee' | 'hit' | 'rocket' | 'throw' | 'ray' | 'beam' | 'flame' | 'gl' | 'homing' | 'firework' | 'sticky' | 'molotov' | 'yeet' | 'hole' | 'flare';
+type Fire = 'melee' | 'hit' | 'rocket' | 'throw' | 'ray' | 'beam' | 'flame' | 'gl' | 'homing' | 'firework' | 'sticky' | 'molotov' | 'yeet' | 'hole' | 'flare' | 'insane';
 
 interface Spec {
   name: string;
@@ -132,11 +135,23 @@ export const WEAPONS: Record<WeaponId, Spec> = {
   skyward: W({ name: 'Skyward Ray', slot: 9, model: 'skyward', cycle: 0.45, spread: 0.004, mag: 12, reload: 1.4, start: 96, max: 200, range: 160, kick: 0.03, shake: 0.08, sound: 'zap', fire: 'ray', hold: 'pistol', driveBy: true }),
   yeet: W({ name: 'Yeet Cannon', slot: 9, model: 'yeet', cycle: 0.5, spread: 0.006, mag: 10, reload: 1.6, start: 80, max: 160, range: 160, kick: 0.05, shake: 0.15, sound: 'thump', fire: 'yeet', hold: 'long', driveBy: true }),
   hole: W({ name: 'Singularity', slot: 9, model: 'hole', cycle: 2.5, spread: 0.002, mag: 1, reload: 2.5, start: 8, max: 16, range: 120, kick: 0.05, shake: 0.2, sound: 'zap', fire: 'hole', hold: 'shoulder', slow: 0.85 }),
+  // X: the insane ones (insane.ts), one to a number key (slots 10-19)
+  orbital: W({ name: 'Judgement', slot: 10, model: 'orbital', cycle: 1, mag: 1, reload: 2.2, start: 40, max: 80, range: 260, sound: 'zap', fire: 'insane', hold: 'pistol' }),
+  nuke: W({ name: 'Pocket Nuke', slot: 11, model: 'nuke', cycle: 1.2, mag: 1, reload: 2.4, start: 20, max: 40, range: 260, kick: 0.07, shake: 0.4, sound: 'thump', fire: 'insane', hold: 'shoulder', slow: 0.8, driveBy: true }),
+  shark: W({ name: 'Great White', slot: 12, model: 'shark', cycle: 0.8, mag: 2, reload: 1.8, start: 40, max: 80, range: 200, kick: 0.07, shake: 0.35, sound: 'launch', fire: 'insane', hold: 'shoulder', driveBy: true }),
+  twister: W({ name: 'Twister', slot: 13, model: 'twister', cycle: 1, mag: 1, reload: 2, start: 24, max: 48, range: 200, kick: 0.05, shake: 0.2, sound: 'thump', fire: 'insane', hold: 'hip', driveBy: true }),
+  zeus: W({ name: 'Zeus', slot: 14, model: 'zeus', cycle: 0.24, auto: true, mag: 40, reload: 1.6, start: 400, max: 800, range: 60, kick: 0.012, shake: 0.1, sound: 'zap', fire: 'insane', hold: 'long', driveBy: true }),
+  ripper: W({ name: 'Ripper', slot: 15, model: 'ripper', cycle: 0.3, auto: true, mag: 12, reload: 1.8, start: 120, max: 240, range: 200, kick: 0.02, shake: 0.12, sound: 'saw', fire: 'insane', hold: 'hip', driveBy: true }),
+  hive: W({ name: 'Hornet Hive', slot: 16, model: 'hive', cycle: 1.1, mag: 1, reload: 1.9, start: 30, max: 60, range: 150, kick: 0.05, shake: 0.3, sound: 'launch', fire: 'insane', hold: 'shoulder', driveBy: true }),
+  frost: W({ name: 'Absolute Zero', slot: 17, model: 'frost', cycle: 0.05, auto: true, mag: 160, reload: 2, start: 1200, max: 2400, range: 17, shake: 0.02, sound: 'flame', fire: 'insane', hold: 'hip', slow: 0.85 }),
+  inflator: W({ name: 'Inflator', slot: 18, model: 'inflator', cycle: 0.4, mag: 8, reload: 1.2, start: 80, max: 160, range: 60, kick: 0.02, shake: 0.05, sound: 'reel', fire: 'insane', hold: 'pistol', driveBy: true }),
+  gravity: W({ name: 'Gravity Gun', slot: 19, model: 'gravity', cycle: 0.35, range: 55, kick: 0.02, shake: 0.05, sound: 'zap', fire: 'insane', hold: 'long' }),
 };
 export const WEAPON_ORDER = Object.keys(WEAPONS) as WeaponId[];
 /** the number keys: each holds a few weapons, pressing it again goes to the next */
-export const SLOTS: WeaponId[][] = Array.from({ length: 10 }, (_, k) => WEAPON_ORDER.filter((id) => WEAPONS[id].slot === k));
+export const SLOTS: WeaponId[][] = Array.from({ length: 20 }, (_, k) => WEAPON_ORDER.filter((id) => WEAPONS[id].slot === k));
 const SLOT_NAMES = ['Melee', 'Handguns', 'SMGs', 'Shotguns', 'Rifles', 'Snipers', 'Heavy', 'Launchers', 'Thrown', 'Special'];
+const isInsane = (id: WeaponId): id is InsaneId => WEAPONS[id].slot >= 10;
 
 /** the model's own frame: +z out of the muzzle, +y up, origin at the grip. Muzzle and support hand there */
 const MUZZLE: Record<Model, [number, number, number]> = {
@@ -144,14 +159,14 @@ const MUZZLE: Record<Model, [number, number, number]> = {
   minigun: [0, 0.02, 0.78], rpg: [0, 0.11, 0.66], grenade: [0, 0, 0], skyward: [0, 0.06, 0.34],
   bat: [0, 0, 0.8], knife: [0, 0, 0.28], katana: [0, 0, 0.95], chainsaw: [0, 0.02, 0.85], revolver: [0, 0.06, 0.3], flaregun: [0, 0.05, 0.24],
   tommy: [0, 0.04, 0.72], lmg: [0, 0.05, 0.95], flamer: [0, 0.02, 0.8], laser: [0, 0.05, 0.75], railgun: [0, 0.06, 1.15],
-  gl: [0, 0.07, 0.62], homing: [0, 0.11, 0.7], firework: [0, 0.12, 0.6], sticky: [0, 0, 0], molotov: [0, 0, 0], yeet: [0, 0.08, 0.8], hole: [0, 0.1, 0.62], sawnoff: [0, 0.04, 0.42],
+  gl: [0, 0.07, 0.62], homing: [0, 0.11, 0.7], firework: [0, 0.12, 0.6], sticky: [0, 0, 0], molotov: [0, 0, 0], yeet: [0, 0.08, 0.8], hole: [0, 0.1, 0.62], sawnoff: [0, 0.04, 0.42], ...INSANE_MUZZLE,
 };
 const SUPPORT: Record<Model, [number, number, number]> = {
   pistol: [0, -0.02, 0], smg: [0, 0.008, 0.21], carbine: [0, 0.012, 0.29], shotgun: [0, 0.012, 0.34], rifle: [0, 0.02, 0.3],
   minigun: [0, 0.17, 0.2], rpg: [0, 0.03, 0.3], grenade: [0, 0, 0], skyward: [0, -0.02, 0],
   bat: [0, 0, 0.13], knife: [0, 0, 0], katana: [0, 0, 0.16], chainsaw: [0, 0.14, 0.1], revolver: [0, -0.02, 0], flaregun: [0, -0.02, 0],
   tommy: [0, -0.02, 0.32], lmg: [0, 0.01, 0.38], flamer: [0, 0.0, 0.34], laser: [0, 0.0, 0.3], railgun: [0, 0.0, 0.4],
-  gl: [0, 0.0, 0.3], homing: [0, 0.03, 0.3], firework: [0, 0.03, 0.28], sticky: [0, 0, 0], molotov: [0, 0, 0], yeet: [0, 0.0, 0.34], hole: [0, 0.02, 0.28], sawnoff: [0, -0.02, 0.18],
+  gl: [0, 0.0, 0.3], homing: [0, 0.03, 0.3], firework: [0, 0.03, 0.28], sticky: [0, 0, 0], molotov: [0, 0, 0], yeet: [0, 0.0, 0.34], hole: [0, 0.02, 0.28], sawnoff: [0, -0.02, 0.18], ...INSANE_SUPPORT,
 };
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -202,7 +217,12 @@ export class Arsenal {
   private sinceShot = 9;
   private spin = 0;
   private kickK = 0;
-  private hitT = 0;
+  /** the hit marker: seconds left */
+  hitT = 0;
+  readonly insane: Insane;
+  /** the number keys pick from the insane arsenal (X swaps) */
+  private bank = 0;
+  private lastPick: WeaponId[] = ['pistol', 'orbital'];
   private stripT = 0;
   private guns = new Map<Model, THREE.Group>();
   private held: THREE.Group | null = null;
@@ -233,6 +253,7 @@ export class Arsenal {
   private readonly v2 = new THREE.Vector3();
 
   constructor(private g: Game) {
+    this.insane = new Insane(g, this);
     this.refill(true);
     void this.loadGuns();
     // the weapon strip (shown for a moment when you switch) and the scope
@@ -248,6 +269,11 @@ export class Arsenal {
 #arsenal .w.on { background: rgba(255,209,102,.92); color: #1b1408; border-color: #ffd166; }
 #arsenal .w.on b, #arsenal .w.on i { color: rgba(27,20,8,.7); }
 #arsenal .w.out { opacity: .35; }
+#arsenal.mad .w { border-color: rgba(255,60,120,.45); background: rgba(40,6,22,.62); }
+#arsenal.mad .w.on { background: linear-gradient(135deg, #ff3b6b, #ff9f1c); color: #fff; border-color: #fff; }
+#arsenal.mad .w.on b, #arsenal.mad .w.on i { color: rgba(255,255,255,.85); }
+#arsenal .swap { position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%); white-space: nowrap; font: 700 14px/1 'Barlow', sans-serif; color: #fff; text-shadow: 0 1px 4px #000; }
+#arsenal .swap kbd { padding: 2px 7px; margin-right: 6px; border-radius: 4px; background: #fff; color: #111; font: 800 12px/1 'Barlow', sans-serif; }
 #sw-scope { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 15;
   background: radial-gradient(circle at 50% 50%, transparent 0, transparent 36vh, rgba(0,0,0,.55) 36.4vh, #000 37.5vh); }
 #sw-scope::before, #sw-scope::after { content: ''; position: absolute; background: rgba(0,0,0,.85); }
@@ -286,7 +312,10 @@ export class Arsenal {
 
   select(id: WeaponId) {
     if (id === this.weapon) return;
+    this.insane.letGo();
     this.weapon = id;
+    this.bank = isInsane(id) ? 1 : 0;
+    this.lastPick[this.bank] = id;
     this.slotPick[WEAPONS[id].slot] = id;
     this.reloadT = 0;
     this.fireT = Math.max(this.fireT, 0.25);
@@ -298,13 +327,15 @@ export class Arsenal {
 
   private drawStrip() {
     const cur = WEAPONS[this.weapon].slot;
-    this.el.innerHTML = SLOTS.map((ids, k) => {
+    this.el.classList.toggle('mad', this.bank === 1);
+    this.el.innerHTML = `<div class="swap"><kbd>X</kbd>${this.bank ? 'back to the ordinary guns' : 'the insane arsenal'}</div>` + SLOTS.slice(this.bank * 10, this.bank * 10 + 10).map((ids, k0) => {
+      const k = k0 + this.bank * 10;
       const id = k === cur ? this.weapon : this.slotPick[k];
       const s = WEAPONS[id];
       const n = s.mag === 0 ? '' : `${this.clip[id] + this.ammo[id]}`;
       const out = s.mag > 0 && this.clip[id] + this.ammo[id] <= 0;
       const dots = ids.length > 1 ? `<u>${ids.map((x) => (x === id ? '●' : '○')).join('')}</u>` : '';
-      return `<div class="w${k === cur ? ' on' : ''}${out ? ' out' : ''}"><b>${(k + 1) % 10} · ${SLOT_NAMES[k]}</b><span>${s.name}</span>${n ? `<i>${n}</i>` : ''}${dots}</div>`;
+      return `<div class="w${k === cur ? ' on' : ''}${out ? ' out' : ''}"><b>${(k + 1) % 10}${this.bank ? '' : ` · ${SLOT_NAMES[k]}`}</b><span>${s.name}</span>${n ? `<i>${n}</i>` : ''}${dots}</div>`;
     }).join('');
   }
 
@@ -350,7 +381,7 @@ export class Arsenal {
       if (o) grp.add(o.clone());
     }
     grp.add(rocketMesh(), nadeMesh(), boltMesh(), planeMesh(new THREE.Color(0xff5d8f)).group, skyrocketMesh(new THREE.Color(0x7cc6ff)).group, new THREE.Mesh(BOX_GEO, BOX_MAT));
-    grp.add(...g.fishing.warmables(), ...g.gore.warmables());
+    grp.add(...g.fishing.warmables(), ...g.gore.warmables(), ...this.insane.warmables());
     grp.position.set(g.d.camera.position.x, -400, g.d.camera.position.z); // (out of sight under the ground while it compiles)
     g.d.scene.add(grp);
     void (LITE ? g.d.pipe.compile(grp) : g.d.pipe.renderer.compileAsync(grp, g.d.camera, g.d.scene))
@@ -414,7 +445,8 @@ export class Arsenal {
       }
       return out.children.length ? out : null;
     };
-    if (m === 'pistol') g = take(['pistol', 'pistol_slide', 'pistol_mag', 'pistol_hammer', 'pistol_trigger']);
+    if ((INSANE as string[]).includes(m)) g = this.insane.gun(m as InsaneId);
+    else if (m === 'pistol') g = take(['pistol', 'pistol_slide', 'pistol_mag', 'pistol_hammer', 'pistol_trigger']);
     else if (m === 'carbine') g = take(['carbine', 'carbine_lens', 'carbine_mag', 'carbine_bolt']);
     else if (m === 'shotgun') g = take(['shotgun', 'shotgun_pump']);
     else if (m === 'rifle') g = take(['rifle', 'rifle_bolt', 'rifle_scope', 'rifle_trigger']);
@@ -450,8 +482,9 @@ export class Arsenal {
     if (alive) {
       this.slotKeys();
       if (i.wheel) {
-        const k = WEAPON_ORDER.indexOf(this.weapon);
-        this.select(WEAPON_ORDER[(k + (i.wheel > 0 ? 1 : -1) + WEAPON_ORDER.length) % WEAPON_ORDER.length]);
+        const list = WEAPON_ORDER.filter((w) => isInsane(w) === isInsane(this.weapon));
+        const k = list.indexOf(this.weapon);
+        this.select(list[(k + (i.wheel > 0 ? 1 : -1) + list.length) % list.length]);
       }
       if (i.hit('KeyR') && s.mag > 0 && this.clip[this.weapon] < s.mag && this.ammo[this.weapon] > 0 && this.reloadT <= 0) this.startReload();
     }
@@ -471,8 +504,14 @@ export class Arsenal {
   /** the number keys: a slot, and the next weapon in it when pressed again */
   private slotKeys() {
     const i = this.g.input;
-    for (let k = 0; k < 10; k++) {
-      if (!i.hit('Digit' + ((k + 1) % 10))) continue;
+    if (i.hit('KeyX')) {
+      this.select(this.lastPick[1 - this.bank]);
+      this.stripT = 5;
+      this.drawStrip();
+    }
+    for (let n = 0; n < 10; n++) {
+      if (!i.hit('Digit' + ((n + 1) % 10))) continue;
+      const k = n + this.bank * 10;
       const list = SLOTS[k];
       const cur = WEAPONS[this.weapon].slot;
       if (cur === k) this.select(list[(list.indexOf(this.weapon) + 1) % list.length]);
@@ -514,7 +553,7 @@ export class Arsenal {
       return;
     }
     if (id === 'minigun' && this.spin < 0.85) return;
-    if (this.clip[id] <= 0) {
+    if (s.mag > 0 && this.clip[id] <= 0) {
       if (this.ammo[id] > 0) {
         if (!fromCar) this.startReload();
         else {
@@ -529,7 +568,7 @@ export class Arsenal {
       }
       return;
     }
-    this.clip[id]--;
+    if (s.mag > 0) this.clip[id]--;
     this.fireT = s.cycle;
     this.sinceShot = 0;
     this.kickK = 1;
@@ -538,7 +577,9 @@ export class Arsenal {
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
     const muzzle = fromCar ? this.windowPos(fromCar, dir) : this.muzzlePos();
     const thrown = s.fire === 'throw' || s.fire === 'sticky' || s.fire === 'molotov';
-    if (s.fire === 'hit') {
+    if (s.fire === 'insane') {
+      if (!this.insane.fire(id as InsaneId, dir, muzzle) && s.mag > 0) this.clip[id]++;
+    } else if (s.fire === 'hit') {
       for (let p = 0; p < s.pellets; p++) this.hitscan(id, dir, muzzle, fromCar, p === 0);
       this.g.audio.gun(s.sound, 1);
     } else if (s.fire === 'rocket') this.fireRocket(dir, muzzle);
@@ -547,7 +588,7 @@ export class Arsenal {
     else if (s.fire === 'beam') this.fireBeam(id, dir, muzzle, fromCar);
     else if (s.fire === 'flame') this.fireFlame(dir, muzzle);
     else this.launch(id, dir, muzzle);
-    if (s.fire !== 'flame' && !thrown) this.g.fx.muzzle(muzzle, dir);
+    if (s.fire !== 'flame' && !thrown && !['orbital', 'frost', 'inflator', 'gravity', 'zeus'].includes(id)) this.g.fx.muzzle(muzzle, dir);
     if (s.fire === 'hit') {
       const side = new THREE.Vector3().crossVectors(dir, UP).normalize();
       this.g.fx.brass(muzzle.clone().addScaledVector(dir, -0.3), side);
@@ -564,6 +605,21 @@ export class Arsenal {
       this.ammo[id]--;
     }
     this.drawStrip();
+  }
+
+  /** a gun bolted to a car (garage.ts): one round of it, through the crosshair */
+  mounted(id: 'minigun' | 'rpg', muzzle: THREE.Vector3, car: Vehicle) {
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.g.d.camera.quaternion);
+    const s = WEAPONS[id], G = this.g as unknown as G;
+    if (s.fire === 'hit') {
+      this.hitscan(id, dir, muzzle, car, true);
+      this.g.audio.gun(s.sound, 0.9);
+      this.g.fx.brass(muzzle.clone().addScaledVector(dir, -0.9), new THREE.Vector3().crossVectors(dir, UP).normalize());
+    } else this.launch(id, this.insane.aimPoint(240).sub(muzzle).normalize(), muzzle);
+    this.g.fx.muzzle(muzzle, dir);
+    G.shake = Math.max(G.shake, s.shake * 0.5);
+    this.g.peds.scare(car.pos.x, car.pos.z, 45);
+    if (this.g.police.cops.some((c) => c.car.pos.distanceTo(car.pos) < 70)) this.g.police.crime(0.2, car.pos);
   }
 
   private driveByWeapon(): WeaponId {
@@ -627,8 +683,9 @@ export class Arsenal {
     }
     const hits: { t: number; ped: Human | null; car: Vehicle | null }[] = [];
     for (const h of this.targets()) {
-      if (!h.alive || h === g.me) continue;
-      const t = rayCapsule(origin, dir, h.pos, h.state === 'down' ? 0.4 : 1.75, 0.38);
+      if (h.gibbed || h === g.me) continue;
+      // (a limp body is hit where it lies, dead or not)
+      const t = h.rag ? rayBody(origin, dir, h.rag.p, 0.17) : h.alive ? rayCapsule(origin, dir, h.pos, 1.8, 0.34) : -1;
       if (t > 0 && t < wall) hits.push({ t, ped: h, car: null });
     }
     for (const v of g.allVehicles) {
@@ -655,8 +712,12 @@ export class Arsenal {
       const hitPed = hits[k].ped, hitCar = hits[k].car;
       if (hitPed) {
         g.fx.hit(hp);
-        g.gore.shot(hitPed, hp, dir, s.dmg * (s.pellets > 1 ? 2 : 1));
-        this.damagePerson(hitPed, s.dmg, dir, s.pellets > 1 && hits[k].t < 8 ? 6 : s.dmg >= 200 ? 5 : 2);
+        // the round goes on into them: where it really went in, and what is there
+        const z = g.gore.zone(hitPed, hp, dir);
+        const close = s.pellets > 1 && hits[k].t < 12;
+        g.gore.shot(hitPed, z.at, dir, s.dmg * (s.pellets > 1 ? 1.5 : 1));
+        this.damagePerson(hitPed, s.dmg * (z.part === 'head' ? 4 : 1), dir, close ? 6 : s.dmg >= 200 ? 5 : 2);
+        g.gore.wreck(hitPed, z.part, dir, close ? Math.max(90, s.dmg * 3) : s.dmg);
         this.hitT = 0.2;
       } else if (hitCar) {
         const police = hitCar.driver === 'police';
@@ -683,13 +744,15 @@ export class Arsenal {
   }
 
   /** everyone a bullet or a blast can hit */
-  private targets(): Human[] {
+  targets(): Human[] {
     const g = this.g;
-    return [...g.peds.list, ...g.police.officers, ...g.story.gangHumans];
+    return [...g.peds.list, ...g.police.officers, ...g.police.fallen, ...g.story.gangHumans];
   }
 
-  private damagePerson(h: Human, dmg: number, dir: THREE.Vector3, force: number) {
+  damagePerson(h: Human, dmg: number, dir: THREE.Vector3, force: number) {
     const g = this.g;
+    if (!h.alive || h.gibbed) return;
+    if (h.frozen) return h.knock(dir.x, dir.z, force, true);
     const wasCop = g.police.officers.includes(h);
     const wasGang = g.story.gangHumans.includes(h);
     h.health -= dmg;
@@ -732,7 +795,7 @@ export class Arsenal {
   }
 
   /** move a projectile from a to b: what it hits first (static, ground or water, a person, a car) */
-  private sweep(a: THREE.Vector3, b: THREE.Vector3, r = 0.3): { t: number; ped: Human | null; car: Vehicle | null; water: boolean } | null {
+  sweep(a: THREE.Vector3, b: THREE.Vector3, r = 0.3): { t: number; ped: Human | null; car: Vehicle | null; water: boolean } | null {
     const g = this.g;
     const d = this.v1.copy(b).sub(a);
     const len = d.length();
@@ -762,7 +825,7 @@ export class Arsenal {
     }
     for (const h of this.targets()) {
       if (!h.alive) continue;
-      const t = rayCapsule(a, d, h.pos, h.state === 'down' ? 0.5 : 1.8, 0.4 + r);
+      const t = h.rag ? rayBody(a, d, h.rag.p, 0.22 + r) : rayCapsule(a, d, h.pos, 1.8, 0.4 + r);
       if (t >= 0 && t < best) {
         best = t;
         ped = h;
@@ -812,9 +875,13 @@ export class Arsenal {
       hitAny = true;
       if (blade) g.gore.shot(h, at, dir.clone().add(new THREE.Vector3(0, 0.3, 0)), s.dmg * (id === 'chainsaw' ? 1.5 : 1));
       else g.audio.burst('thud', 1, 0);
+      if (id === 'chainsaw' && Math.random() < 0.3) g.gore.wreck(h, (['armL', 'armR', 'legL', 'legR', 'head'] as const)[Math.floor(Math.random() * (h.health <= 0 ? 5 : 2))], dir, 100, true);
       if (h.health <= 0) {
-        if ((id === 'chainsaw' && Math.random() < 0.5) || (id === 'katana' && Math.random() < 0.3)) g.gore.burst(h, dir.clone().multiplyScalar(4).add(new THREE.Vector3(0, 2, 0)), 0.7);
+        if (id === 'chainsaw' && Math.random() < 0.35) g.gore.burst(h, dir.clone().multiplyScalar(4).add(new THREE.Vector3(0, 2, 0)), 0.8);
         else h.knock(dir.x, dir.z, id === 'bat' ? 6 : 2, true);
+        // a clean cut, a cracked skull, an opened throat
+        if (id === 'katana') g.gore.wreck(h, Math.random() < 0.65 ? 'head' : Math.random() < 0.5 ? 'armL' : 'armR', dir, 100, true);
+        else if (id === 'bat' && Math.random() < 0.5) g.gore.headshot(h, dir, 0.5);
         g.police.crime(wasCop ? 0.8 : 0.5, g.player.pos);
         if (wasCop) this.dropBox(h.pos.x + 0.6, h.pos.z);
         else if (Math.random() < 0.6) (g as unknown as G).dropCash(h.pos.x, h.pos.z, 5 + Math.floor(Math.random() * 40));
@@ -1256,15 +1323,18 @@ export class Arsenal {
 
   /** a blast at `at`, radius R: cars, people, you, the furniture; heard and seen for blocks */
   blast(at: THREE.Vector3, R = 8, water = false) {
+    // cars at the kerb come loose and go up with the rest
+    if (R >= 5.5) for (const i of this.g.kerbside.within(at.x, at.z, R * 0.75).slice(0, LITE ? 2 : 4)) Vehicle.unpark?.(i);
     const g = this.g;
     const G = g as unknown as G;
     if (water) {
       g.fx.splash(at, 3);
       g.fx.explode(at.clone().setY(Math.max(at.y, -0.6)));
-    } else g.fx.explode(at);
+    } else if (R < 4.5) g.fx.pop(at);
+    else g.fx.explode(at);
     const dc = at.distanceTo(g.d.camera.position);
-    g.audio.burst('boom', 1, dc * 0.45);
-    G.shake = Math.max(G.shake, Math.max(0, 1.0 - dc / 70));
+    g.audio.burst('boom', R < 4.5 ? 0.6 : 1, dc * 0.45);
+    G.shake = Math.max(G.shake, Math.max(0, (R < 4.5 ? 0.35 : 1.0) - dc / 70));
     g.peds.scare(at.x, at.z, 70);
     for (const v of g.allVehicles) {
       const dd = v.pos.distanceTo(at);
@@ -1286,10 +1356,20 @@ export class Arsenal {
       const kill = dd < R * 0.75;
       h.knock((h.pos.x - at.x) / (dd || 1), (h.pos.z - at.z) / (dd || 1), kill ? 7 : 3, kill);
       if (kill) g.gore.blast(h, at, 1 - dd / R);
+      else if (!h.gibbed) h.launch(2 + (1 - dd / (R + 2)) * 5, 3);
       if (kill) {
         if (wasCop) this.dropBox(h.pos.x, h.pos.z);
         g.police.crime(wasCop ? 0.8 : 0.4, g.player.pos);
       }
+    }
+    // the ones already down are thrown about (and come apart)
+    for (const h of this.targets()) {
+      if (h.alive || h.gibbed || !h.rag) continue;
+      const dd = h.pos.distanceTo(at);
+      if (dd > R) continue;
+      const k = 1 - dd / R;
+      if (k > 0.6 && R > 5) g.gore.burst(h, new THREE.Vector3(h.pos.x - at.x, 5, h.pos.z - at.z).normalize().multiplyScalar(12), 1);
+      else h.rag.shove(((h.pos.x - at.x) / (dd || 1)) * k * 12, 2 + k * 8, ((h.pos.z - at.z) / (dd || 1)) * k * 12);
     }
     // you
     const me = g.player.pos;
@@ -1377,6 +1457,7 @@ export class Arsenal {
     this.stripT -= dt;
     this.swingK = Math.max(0, this.swingK - dt * 3.2);
     this.updateSpecials(dt);
+    this.insane.update(dt);
     this.el.style.opacity = this.stripT > 0 && !g.inCar ? '1' : '0';
     // rockets
     for (let k = this.rockets.length - 1; k >= 0; k--) {
@@ -1563,7 +1644,7 @@ export class Arsenal {
     const G = this.g as unknown as G;
     this.fireT -= dt;
     this.tickReload(dt);
-    this.slotKeys();
+    if (alive && dt > 0) this.slotKeys();
     G.aiming = alive && i.mouse(2);
     if (G.aiming && i.locked && i.mouse(0) && this.g.inCar) {
       const id = this.driveByWeapon();
@@ -1576,7 +1657,7 @@ export class Arsenal {
 
   get crosshairOn() {
     const G = this.g as unknown as G;
-    if (this.g.inCar) return G.aiming;
+    if (this.g.inCar) return G.aiming || (!!this.g.inCar.gun && !this.g.garage.open);
     return this.spec.fire !== 'melee' && (G.aiming || this.sinceShot < 1.5);
   }
   get hitMarker() {
@@ -1706,6 +1787,7 @@ export class Arsenal {
       const barrels = want.getObjectByName('barrels');
       if (barrels) barrels.rotation.z += dt * this.spin * 45;
     }
+    if (s.fire === 'insane') this.insane.pose(want, dt);
     want.position.copy(grip);
     want.updateMatrixWorld(true);
     // his hands onto it

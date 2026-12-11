@@ -124,7 +124,7 @@ export class LitePipeline {
     away.length = 0;
     for (const o of this.scene.children) {
       const p = o.position;
-      if (o.visible && (p.x !== 0 || p.z !== 0) && o.name !== 'water' && (p.x - cam.x) ** 2 + (p.z - cam.z) ** 2 > 420 * 420) {
+      if (o.visible && (p.x !== 0 || p.z !== 0) && o.name !== 'water' && !o.userData.far && (p.x - cam.x) ** 2 + (p.z - cam.z) ** 2 > 420 * 420) {
         o.visible = false;
         away.push(o);
       }

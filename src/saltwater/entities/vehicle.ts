@@ -8,6 +8,7 @@ import { newDrive, stepDrive, shove } from '../physics/carsim';
 import { tumbleStep, type Tumble } from '../physics/tumble';
 import { LITE } from '../lite/lite';
 import { oneCar, type OneCar } from '../lite/cars';
+import type { Mods } from './mods';
 
 /**
  * A car: the body (+ its see-through glass) and four wheels on springs, driven by the two-axle tyre model in
@@ -53,6 +54,17 @@ export const CAR_SPECS: Record<string, CarSpec> = {
   classic: { name: "Corsair '72", vmax: 72, accel: 10.2, grip: 7.2, mass: 1550, drifty: 1.8, paints: [0x2d5e3a, 0xf5b700, 0x6b1f22, 0x1c3f94, 0xe8e6e1, 0x0f1012] },
   ta: { name: 'Raijin TA', vmax: 86, accel: 12, grip: 10.8, mass: 1280, drifty: 1.2, paints: [0x00b3a4, 0x111214, 0xf2f2f2, 0xff2d55, 0xf5b700] },
   vortex: { name: 'Vortex', vmax: 102, accel: 13.5, grip: 12, mass: 1320, paints: [0xf2b705, 0x111214, 0x7a3cff, 0x1f8fff, 0xe8e6e1, 0xc8102e] },
+  // ten more (2026-12-11)
+  mako: { name: 'Mako One', vmax: 108, accel: 14.5, grip: 12.4, mass: 1300, paints: [0x0e7c86, 0x111214, 0xf2f2f2, 0xff5d1f, 0x2b1b6b, 0xb8ff2c] },
+  barracuda: { name: 'Barracuda LM', vmax: 104, accel: 14, grip: 12.8, mass: 1050, drifty: 1.15, paints: [0xe8e6e1, 0xd8262f, 0x1f8fff, 0xf5b700, 0x111214] },
+  lowrider: { name: "Del Rey '64", vmax: 54, accel: 8, grip: 6.4, mass: 1850, drifty: 1.4, paints: [0x6a1b9a, 0x0e7c4a, 0xb3122e, 0x1f4ed8, 0xe07a1f, 0x111214] },
+  sovereign: { name: 'Sovereign', vmax: 70, accel: 9.4, grip: 7.8, mass: 2500, paints: [0x0f1a2e, 0x3b1220, 0xe9e2d2, 0x0d0d0f, 0x5b6b5a] },
+  minnow: { name: 'Minnow', vmax: 36, accel: 6, grip: 7, mass: 720, paints: [0xffd23f, 0x7fc8c4, 0xf4a7b9, 0xff5d5d, 0xf2f2f2] },
+  fortress: { name: 'Fortress', vmax: 60, accel: 9.6, grip: 7, mass: 2600, paints: [0x111214, 0xf2f2f2, 0x4d5a3c, 0x5c1a22, 0x6d7a86] },
+  monster: { name: 'Gator Crusher', vmax: 52, accel: 10.5, grip: 8, mass: 4600, drifty: 1.2, paints: [0x39d353, 0xff3b2f, 0x7a3cff, 0x1f8fff, 0xff9f1c] },
+  hopper: { name: 'Dune Hopper', vmax: 66, accel: 11, grip: 7.8, mass: 1900, drifty: 1.5, paints: [0xff8a3d, 0xf2f2f2, 0x1c3f94, 0x111214, 0xf5b700] },
+  medic: { name: 'Medic 1', vmax: 52, accel: 8, grip: 6.4, mass: 3200, paints: [0xf6f6f2] },
+  bulwark: { name: 'Bulwark', vmax: 44, accel: 6.8, grip: 6.4, mass: 7500, paints: [0x23272b, 0x3a4636, 0x1b2438] },
 };
 
 export type Driver = 'player' | 'ai' | 'police' | null;
@@ -61,8 +73,8 @@ export class Vehicle {
   readonly group = new THREE.Group();
   readonly body = new THREE.Group();
   readonly wheels: THREE.Object3D[] = [];
-  readonly spec: CarSpec;
-  readonly meta: NonNullable<KitObject['car']>;
+  spec: CarSpec;
+  meta: NonNullable<KitObject['car']>;
   readonly mat: THREE.MeshStandardMaterial;
   /** position (ground contact centre), yaw (0 = facing +z) */
   readonly pos = new THREE.Vector3();
@@ -79,7 +91,7 @@ export class Vehicle {
   readonly drive = newDrive();
   /** the body on its springs: height, nose-down and left-up angle, and their rates */
   private heave = 0;
-  private heaveV = 0;
+  heaveV = 0;
   private pitch = 0;
   private pitchV = 0;
   private roll = 0;
@@ -97,6 +109,10 @@ export class Vehicle {
   /** an impact this frame (m/s), for sound / camera shake / damage */
   impact = 0;
   siren = false;
+  /** it has a light bar to switch on */
+  get hasSiren() {
+    return this.type === 'police' || this.type === 'medic' || this.type === 'bulwark';
+  }
   sirenPhase = 0;
   lights = false;
   indicate = 0;
@@ -106,18 +122,33 @@ export class Vehicle {
   readonly radius: number;
   paint = new THREE.Color();
   readonly halfL: number;
-  readonly halfW: number;
+  halfW: number;
   readonly type: string;
   destroyed = false;
   private fire: THREE.PointLight | null = null;
-  private hi!: { body: THREE.BufferGeometry; mat: THREE.Material; glass: THREE.BufferGeometry | null; wheel: THREE.BufferGeometry };
-  private lo: { body: THREE.BufferGeometry; mat: THREE.Material; glass: THREE.BufferGeometry | null; wheel: THREE.BufferGeometry } | null = null;
-  private bodyMesh!: THREE.Mesh;
-  private glassMesh: THREE.Mesh | null = null;
-  private spins: THREE.Mesh[] = [];
+  hi!: { body: THREE.BufferGeometry; mat: THREE.Material; glass: THREE.BufferGeometry | null; wheel: THREE.BufferGeometry };
+  lo: { body: THREE.BufferGeometry; mat: THREE.Material; glass: THREE.BufferGeometry | null; wheel: THREE.BufferGeometry } | null = null;
+  bodyMesh!: THREE.Mesh;
+  glassMesh: THREE.Mesh | null = null;
+  spins: THREE.Mesh[] = [];
   /** the dark under the car: ambient light never gets there */
   private contact!: THREE.Mesh;
-  private far = false;
+  far = false;
+  // ---- what the garage did to it (entities/mods.ts)
+  mods: Mods | null = null;
+  /** how much higher it rides, how much of a hit gets through, seconds of nitro being burnt, what's left in the bottle */
+  ride = 0;
+  hitK = 1;
+  boosting = false;
+  nitro = 1;
+  /** gadgets with moving parts */
+  readonly moving: ((dt: number) => void)[] = [];
+  bits: THREE.Group | null = null;
+  under: THREE.Mesh | null = null;
+  kit0: { hi: THREE.BufferGeometry; lo: THREE.BufferGeometry | null; glass: THREE.Material } | null = null;
+  baseMeta!: NonNullable<KitObject['car']>;
+  /** a gun on the roof */
+  gun: { kind: 'minigun' | 'rpg'; yaw: THREE.Object3D; pitch: THREE.Object3D; muzzles: THREE.Vector3[]; next: number; spin: THREE.Object3D | null; spinV: number } | null = null;
   private one: OneCar | null = null;
   private own = false;
 
@@ -162,7 +193,7 @@ export class Vehicle {
   constructor(kit: Kit, type: string, tex: Textures, materials: Map<string, THREE.MeshStandardMaterial>, paint?: number) {
     this.type = type;
     const ko = kit.objects.get(type)!;
-    this.meta = ko.car!;
+    this.meta = this.baseMeta = ko.car!;
     this.spec = CAR_SPECS[type];
     // per-car material (its paint colour and light state are uniforms)
     let base = materials.get(type);
@@ -318,7 +349,7 @@ export class Vehicle {
         return;
       }
     } else this.still = 0;
-    const s = this.spec;
+    const s = this.boosting ? { ...this.spec, vmax: this.spec.vmax * 1.35, accel: this.spec.accel * 1.5 + 9 } : this.spec;
     const dead = this.health <= 0 || this.sinking > 0;
     const d = this.drive;
     d.yaw = this.yaw;
@@ -556,7 +587,7 @@ export class Vehicle {
     const f = _v1.set(0, 0, 1).applyQuaternion(t.q);
     this.yaw = Math.atan2(f.x, f.z);
     this.contact.visible = false;
-    this.body.position.y = 0;
+    this.body.position.y = this.ride;
     this.body.rotation.set(0, 0, 0);
     for (let i = 0; i < 4; i++) this.wheels[i].position.y = this.meta.wr - 0.06;
     this.lampsAndPaint(0);
@@ -589,12 +620,13 @@ export class Vehicle {
     if (this.destroyed) {
       this.destroyed = false;
       (this.mat.userData.kit.uPaint.value as THREE.Color).copy(this.paint);
+      this.mat.userData.kit.uFinish.value.setX(this.mods?.finish ?? 0).setY(this.mods?.livery ?? 0);
     }
   }
 
   damage(amount: number) {
     if (this.health <= 0) return;
-    this.health -= amount;
+    this.health -= amount * this.hitK;
     if (this.health <= 0) this.health = 0;
   }
 
@@ -607,7 +639,7 @@ export class Vehicle {
     if (this.one && this.far && this.driver === 'ai' && !this.airborne && this.sinking === 0) {
       // in one piece on a flat lane: nothing on it moves
       this.lastVf = vf;
-      this.body.position.y = 0;
+      this.body.position.y = this.ride;
       this.body.rotation.set(0, 0, 0);
       this.lampsAndPaint(dt);
       return;
@@ -662,7 +694,7 @@ export class Vehicle {
       }
     }
     const lean = this.airborne ? this.airPitch : this.grade;
-    this.body.position.y = this.heave;
+    this.body.position.y = this.heave + this.ride;
     this.body.rotation.set(this.pitch - lean, 0, this.roll);
     if (this.sinking > 0) this.body.rotation.x = Math.min(0.5, this.sinking * 0.2);
     this.contact.visible = this.sinking === 0 && !this.airborne;
@@ -685,6 +717,7 @@ export class Vehicle {
 
   private lampsAndPaint(dt: number) {
     const u = this.mat.userData.kit;
+    if (dt > 0) for (const f of this.moving) f(dt);
     const braking = this.brake > 0.1 && this.vf > 0.5 && this.driver !== null;
     const blink = Math.sin(performance.now() / 160) > 0 ? 1 : 0;
     u.uLights.value.set(this.lights ? 1 : 0, braking ? 1 : 0, this.indicate < 0 || this.hazards ? blink : 0, this.indicate > 0 || this.hazards ? blink : 0);
@@ -694,6 +727,7 @@ export class Vehicle {
     if (this.health <= 0 && !this.destroyed) {
       this.destroyed = true;
       (u.uPaint.value as THREE.Color).setRGB(0.04, 0.035, 0.03);
+      u.uFinish.value.setX(1).setY(0);
     }
   }
   /** both indicators (a car knocked off the road) */
@@ -774,6 +808,8 @@ function cloneKitMat(base: THREE.MeshStandardMaterial, share?: Record<string, { 
     uEmissive: { value: 1 },
     uDent: { value: Array.from({ length: DENTS }, () => new THREE.Vector4(0, 0, 0, 0)) },
     uDentN: { value: Array.from({ length: DENTS }, () => new THREE.Vector3(0, 0, 1)) },
+    uPaint2: { value: new THREE.Color(1, 1, 1) },
+    uFinish: { value: new THREE.Vector4(0, 0, 2.2, 1.4) },
   };
   m.userData = { kit: mine };
   const obc = base.onBeforeCompile;

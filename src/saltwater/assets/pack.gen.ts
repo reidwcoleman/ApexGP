@@ -5,12 +5,12 @@ export const PACKS = {
     2505622
   ],
   "cars": [
-    "cars.fd86ca25e9.swp",
-    1370382
+    "cars.01e59f96a2.swp",
+    1983966
   ],
   "bodies": [
-    "bodies.6bc2c474af.swp",
-    2924528
+    "bodies.ff51ba5475.swp",
+    4170462
   ],
   "tex_lo": [
     "tex_lo.799ca0f49e.swp",
@@ -41,8 +41,8 @@ export const PACKS = {
     832782
   ],
   "lite": [
-    "lite.0e11b08f26.swp",
-    314818
+    "lite.df4dd13d09.swp",
+    432452
   ],
   "city_lite": [
     "city_lite.879bda1073.swp",

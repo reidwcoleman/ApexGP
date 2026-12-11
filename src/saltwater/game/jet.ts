@@ -3,17 +3,18 @@ import type { Game } from './game';
 import type { Vehicle } from '../entities/vehicle';
 import type { Human } from '../entities/human';
 import type { AiDriver } from './traffic';
-import { rayCapsule, rayCar } from './rays';
+import { rayCapsule, rayCar, rayBody } from './rays';
+import { Dogfight } from './dogfight';
 
 /**
  * The fighter: a twin-engined delta jet parked at the west end of the airport runway (and one more
  * anywhere: type "jet" in the chat). Mouse-aim flying: look where you want to go and the jet banks
  * and pulls round to it; W/S throttle, Shift afterburner, A/D roll. Left mouse the cannon, right mouse
  * a homing missile, Space drops a bomb. Land it gently on anything flat; fly it into a building and
- * it is over. F on the ground gets out; F in the air ejects.
+ * it is over. F on the ground gets out; F in the air ejects. Up there, somebody comes to fight you (dogfight.ts).
  */
 
-interface Jet {
+export interface Jet {
   mesh: THREE.Group;
   pos: THREE.Vector3;
   q: THREE.Quaternion;
@@ -28,12 +29,20 @@ interface Jet {
   empty: boolean;
   dead: boolean;
   side: number;
+  /** your jet's health (0..100), and seconds since it was last hit */
+  hp: number;
+  hitT: number;
+  /** shot down: trailing fire all the way to the ground */
+  burning: boolean;
 }
-interface Missile { mesh: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; t: number; target: Vehicle | null }
+type Foe = Dogfight['foes'][number];
+interface Missile { mesh: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; t: number; target: Vehicle | null; foe: Foe | null; dodged?: boolean }
 interface Bomb { mesh: THREE.Object3D; pos: THREE.Vector3; vel: THREE.Vector3; t: number }
 
 const GEAR_H = 1.55;
 const RUNWAY = { x: -640, z: -1567, yaw: Math.PI / 2 };
+/** two more on the flight line beside it */
+const LINE = [{ x: -628, z: -1512, yaw: Math.PI }, { x: -602, z: -1512, yaw: Math.PI }];
 const UP = new THREE.Vector3(0, 1, 0);
 
 interface G {
@@ -56,14 +65,18 @@ export class Jets {
   private readonly v2 = new THREE.Vector3();
   private readonly qi = new THREE.Quaternion();
   private crashT = 0;
+  readonly fight: Dogfight;
 
   constructor(private g: Game) {
     this.spawn(RUNWAY.x, RUNWAY.z, RUNWAY.yaw);
+    for (const l of LINE) this.spawn(l.x, l.z, l.yaw);
+    this.fight = new Dogfight(g, this);
     const css = document.createElement('style');
     css.textContent = `
 #sw-jet { position: fixed; left: 24px; bottom: 300px; z-index: 12; font: 700 15px/1.5 'Barlow Condensed', 'Barlow', sans-serif; color: #e8fff0; text-shadow: 0 1px 2px #000; letter-spacing: .06em; display: none; pointer-events: none; }
 #sw-jet b { color: #7dffb0; font-size: 22px; }
 #sw-jet .bar { width: 150px; height: 6px; background: rgba(255,255,255,.15); border-radius: 3px; overflow: hidden; margin: 2px 0 6px; }
+#sw-jet .hp i { background: linear-gradient(90deg, #ff6b4a, #7dffb0) !important; }
 #sw-jet .bar i { display: block; height: 100%; background: linear-gradient(90deg, #7dffb0, #ffd166, #ff6b4a); }
 #sw-jet .warn { color: #ff6b6b; animation: swjw .5s steps(2) infinite; }
 @keyframes swjw { 50% { opacity: .2; } }
@@ -81,15 +94,45 @@ export class Jets {
 
   /** a jet on the ground at (x, z) facing yaw */
   spawn(x: number, z: number, yaw: number): Jet {
-    const { group, burners, gear } = jetMesh();
-    const pos = new THREE.Vector3(x, this.g.groundY(x, z) + GEAR_H, z);
+    const j = this.make(new THREE.Vector3(x, this.g.groundY(x, z) + GEAR_H, z), yaw);
+    j.grounded = true;
+    this.list.push(j);
+    return j;
+  }
+
+  /** one in the air (not on the list of jets you can take) */
+  make(pos: THREE.Vector3, yaw: number, look: 'grey' | 'bandit' | 'ace' = 'grey'): Jet {
+    const { group, burners, gear } = jetMesh(look);
     const q = new THREE.Quaternion().setFromAxisAngle(UP, yaw);
     group.position.copy(pos);
     group.quaternion.copy(q);
+    group.userData.far = look !== 'grey'; // (the light renderer draws these however far off)
     this.g.d.scene.add(group);
-    const j: Jet = { mesh: group, pos, q, speed: 0, throttle: 0, grounded: true, sink: 0, burners, gear, empty: false, dead: false, side: 1 };
-    this.list.push(j);
-    return j;
+    for (const b of burners) b.scale.set(1, 1, 0.001); // (cold: flying lights them)
+    return { mesh: group, pos, q, speed: 0, throttle: 0, grounded: false, sink: 0, burners, gear, empty: false, dead: false, side: 1, hp: 100, hitT: 9, burning: false };
+  }
+  missileMesh() {
+    return missileMesh();
+  }
+
+  /** you were hit */
+  hurt(n: number, at: THREE.Vector3) {
+    const j = this.piloted, g = this.g;
+    if (!j || j.dead) return;
+    j.hp -= n;
+    j.hitT = 0;
+    const G = g as unknown as G;
+    G.shake = Math.max(G.shake, Math.min(0.8, 0.12 + n * 0.015));
+    g.fx.sparks(j.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 4, 0, (Math.random() - 0.5) * 4)), 8);
+    g.audio.burst('impact', Math.min(1, 0.3 + n * 0.03), 0);
+    void at;
+    if (j.hp <= 0) {
+      g.hud.banner('SHOT DOWN', 'There is another jet at the airport', '#ff6b6b', 4.5);
+      this.crash(j, true);
+    }
+  }
+  mend(n: number) {
+    if (this.piloted) this.piloted.hp = Math.min(100, this.piloted.hp + n);
   }
 
   /** (the chat's "jet") one in the air above you, flying, and you in it */
@@ -109,6 +152,19 @@ export class Jets {
     j.throttle = 0.75;
     this.enter(j);
     g.hud.toast('Your <b>jet</b>. Look where you want to go. <kbd>W</kbd>/<kbd>S</kbd> throttle · <kbd>Shift</kbd> burner · <kbd>LMB</kbd> cannon · <kbd>RMB</kbd> missile · <kbd>Space</kbd> bomb · <kbd>F</kbd> eject', 8);
+  }
+
+  /** walk up to the jets at the airport */
+  goTo() {
+    const g = this.g;
+    if (g.inCar) {
+      g.inCar.vel.set(0, 0);
+      g.exit();
+    }
+    for (const [k, l] of [RUNWAY, ...LINE].entries()) if (!this.list.some((j) => !j.dead && !j.empty && Math.hypot(j.pos.x - l.x, j.pos.z - l.z) < 12)) void this.spawn(l.x, l.z, l.yaw), void k;
+    g.me.pos.set(RUNWAY.x + 2.5, 0, RUNWAY.z + 6);
+    g.me.vel.set(0, 0);
+    g.camYaw = 0.35;
   }
 
   near(p: THREE.Vector3): Jet | null {
@@ -148,7 +204,19 @@ export class Jets {
       j.empty = true;
       g.hud.toast('Ejected. Your jet is going down somewhere.', 4);
       g.audio.gun('whoosh', 1, 0);
+      this.offshore(x, z);
     }
+  }
+
+  private adrift = 0;
+  /** down in the sea with no land in reach: the coast guard comes */
+  private offshore(x: number, z: number) {
+    const g = this.g;
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 8) * Math.PI * 2, r = k < 8 ? 60 : 150;
+      if (g.groundY(x + Math.cos(a) * r, z + Math.sin(a) * r) > -2) return;
+    }
+    this.adrift = 4;
   }
 
   /** the pilot's controls and the flight (call instead of the foot / car update) */
@@ -172,8 +240,10 @@ export class Jets {
     this.fly(j, dt, aim, roll, burner);
     // getting out
     if (i.hit('KeyF')) {
-      if (j.grounded && j.speed < 8) this.exit(false);
-      else this.exit(true);
+      if (j.grounded && j.speed < 8) {
+        this.mend(100);
+        this.exit(false);
+      } else this.exit(true);
       return;
     }
     // guns
@@ -195,7 +265,10 @@ export class Jets {
     // the readout
     const alt = Math.max(0, j.pos.y - Math.max(0, g.groundY(j.pos.x, j.pos.z)));
     const stall = !j.grounded && j.speed < 52;
-    this.el.innerHTML = `<b>${Math.round(j.speed * 1.944)}</b> KT &nbsp; <b>${Math.round(alt * 3.281)}</b> FT<div class="bar"><i style="width:${Math.round(j.throttle * 100)}%"></i></div>${burner ? 'AFTERBURNER' : j.grounded ? (j.speed > 55 ? 'PULL UP' : 'THROTTLE UP') : ''}${stall ? '<div class="warn">STALL</div>' : alt < 60 && !j.grounded && j.speed > 60 ? '<div class="warn">PULL UP</div>' : ''}`;
+    j.hitT += dt;
+    if (j.hitT > 5) j.hp = Math.min(100, j.hp + dt * 2.5);
+    if (j.hp < 45) g.fx.trail(this.nozzle(j, 0), 1.2, j.hp < 25 ? 0.12 : 0.4);
+    this.el.innerHTML = `<div class="bar hp"><i style="width:${Math.round(Math.max(0, j.hp))}%"></i></div><b>${Math.round(j.speed * 1.944)}</b> KT &nbsp; <b>${Math.round(alt * 3.281)}</b> FT<div class="bar"><i style="width:${Math.round(j.throttle * 100)}%"></i></div>${burner ? 'AFTERBURNER' : j.grounded ? (j.speed > 55 ? 'PULL UP' : 'THROTTLE UP') : ''}${stall ? '<div class="warn">STALL</div>' : alt < 60 && !j.grounded && j.speed > 60 ? '<div class="warn">PULL UP</div>' : ''}`;
     // where the nose points, on screen
     const np = this.v1.set(0, 0, 400).applyQuaternion(j.q).add(j.pos).project(g.d.camera);
     if (np.z < 1) {
@@ -207,7 +280,7 @@ export class Jets {
   }
 
   /** one step of flight for jet j: steer towards aim (mouse-aim), throttle, lift, stall, the ground */
-  private fly(j: Jet, dt: number, aim: THREE.Vector3 | null, rollIn: number, burner: boolean) {
+  fly(j: Jet, dt: number, aim: THREE.Vector3 | null, rollIn: number, burner: boolean, agility = 1) {
     const g = this.g;
     const fwd = this.v1.set(0, 0, 1).applyQuaternion(j.q);
     // speed: thrust, drag, climbing costs speed and diving gains it
@@ -217,7 +290,7 @@ export class Jets {
     if (burner) for (let k = 0; k < 2; k++) g.fx.flame(this.nozzle(j, k), fwd, 1.4);
     // steering
     this.qi.copy(j.q).invert();
-    const auth = THREE.MathUtils.clamp(j.speed / 70, 0.15, 1.2);
+    const auth = THREE.MathUtils.clamp(j.speed / 70, 0.15, 1.2) * agility;
     if (j.grounded) {
       // taxiing and the take-off roll: turn on the nosewheel, pull up when fast enough
       const la = aim ? aim.clone().applyQuaternion(this.qi) : new THREE.Vector3(0, 0, 1);
@@ -327,11 +400,12 @@ export class Jets {
     return new THREE.Vector3(k ? 0.55 : -0.55, 0.05, -5.9).applyQuaternion(j.q).add(j.pos);
   }
 
-  private crash(j: Jet) {
+  private crash(j: Jet, shot = false) {
     const g = this.g;
     const at = j.pos.clone();
     const gy = g.groundY(at.x, at.z);
     at.y = Math.max(at.y, (gy < -2 ? -0.5 : gy) + 0.5);
+    if (j === this.piloted && this.fight.on) this.fight.end();
     // (the pilot is thrown clear: the blast is for everyone else)
     const mine = j === this.piloted;
     if (mine) g.me.pos.set(at.x, -500, at.z);
@@ -344,11 +418,12 @@ export class Jets {
       this.exit(false);
       g.me.pos.set(at.x, gy < -2 ? -1.2 : Math.max(gy, g.kerbY(at.x, at.z)), at.z);
       g.hurt(45, at);
-      if (g.health > 0) g.hud.banner('CRASHED', 'You walked away from that. Somehow.', '#ff9f43', 3.5);
+      this.offshore(at.x, at.z);
+      if (g.health > 0 && !shot) g.hud.banner('CRASHED', 'You walked away from that. Somehow.', '#ff9f43', 3.5);
     }
     j.dead = true;
     j.mesh.removeFromParent();
-    this.list.splice(this.list.indexOf(j), 1);
+    if (this.list.includes(j)) this.list.splice(this.list.indexOf(j), 1);
     if (!this.list.some((x) => !x.dead && x.grounded && x.pos.distanceTo(new THREE.Vector3(RUNWAY.x, x.pos.y, RUNWAY.z)) < 30)) this.crashT = 25;
   }
 
@@ -368,17 +443,27 @@ export class Jets {
       const tg = (gy - from.y) / dir.y;
       if (tg > 0 && tg < best) best = tg;
     }
+    // the other jets (a little help: they are small and quick)
+    let foe: Foe | null = null;
+    for (const b of this.fight.foes) {
+      const x = b.j.pos.clone().sub(from), t = x.dot(dir);
+      if (t < 5 || t > 1100 || x.addScaledVector(dir, -t).length() > 5 + t * 0.011) continue;
+      if (!foe || t < best) {
+        foe = b;
+        best = t;
+      }
+    }
     let ped: Human | null = null, car: Vehicle | null = null;
-    for (const h of [...g.peds.list, ...g.police.officers, ...g.story.gangHumans]) {
+    if (!foe) for (const h of [...g.peds.list, ...g.police.officers, ...g.story.gangHumans]) {
       if (!h.alive) continue;
-      const t = rayCapsule(from, dir, h.pos, 1.8, 0.9);
+      const t = h.rag ? rayBody(from, dir, h.rag.p, 0.7) : rayCapsule(from, dir, h.pos, 1.8, 0.9);
       if (t > 0 && t < best) {
         best = t;
         ped = h;
         car = null;
       }
     }
-    for (const v of g.allVehicles) {
+    if (!foe) for (const v of g.allVehicles) {
       const t = rayCar(from, dir, v);
       if (t > 0 && t < best) {
         best = t;
@@ -386,10 +471,15 @@ export class Jets {
         ped = null;
       }
     }
-    const end = from.clone().addScaledVector(dir, best);
+    const end = foe ? foe.j.pos.clone() : from.clone().addScaledVector(dir, best);
     g.fx.tracer(from, end);
     g.fx.muzzle(from, dir);
     g.audio.gun('cannon', 0.9);
+    if (foe) {
+      g.fx.sparks(end, 7);
+      this.fight.hit(foe, 8);
+      return;
+    }
     if (ped) {
       g.gore.burst(ped, dir.clone().multiplyScalar(14), 0.9);
       g.police.crime(g.police.officers.includes(ped) ? 0.6 : 0.4, j.pos);
@@ -409,8 +499,9 @@ export class Jets {
     const g = this.g;
     const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(j.q);
     // the target: the car closest to the nose
+    const foe = this.fight.locked;
     let target: Vehicle | null = null, bd = 0.35;
-    for (const v of g.allVehicles) {
+    if (!foe) for (const v of g.allVehicles) {
       if (v.health <= 0) continue;
       this.v1.copy(v.pos).sub(j.pos);
       const d = this.v1.length();
@@ -424,11 +515,13 @@ export class Jets {
     const from = new THREE.Vector3(j.side * 2.6, -0.4, 0.5).applyQuaternion(j.q).add(j.pos);
     j.side = -j.side;
     const m = missileMesh();
+    m.userData.far = true;
     m.position.copy(from);
     g.d.scene.add(m);
-    this.missiles.push({ mesh: m, pos: from, vel: fwd.clone().multiplyScalar(j.speed + 30), t: 0, target });
+    this.missiles.push({ mesh: m, pos: from, vel: fwd.clone().multiplyScalar(j.speed + 30), t: 0, target, foe });
     g.audio.gun('launch', 1);
-    if (target) g.hud.toast(`Missile locked: <b>${target.spec.name}</b>`, 1.2);
+    if (foe) g.hud.toast('Fox two!', 1.2);
+    else if (target) g.hud.toast(`Missile locked: <b>${target.spec.name}</b>`, 1.2);
   }
 
   private dropBomb(j: Jet) {
@@ -447,7 +540,18 @@ export class Jets {
   update(dt: number) {
     const g = this.g;
     // jets with nobody in them, flying: going down
-    for (const j of [...this.list]) if (j.empty && !j.grounded && !j.dead) this.fly(j, dt, null, 0, false);
+    for (const j of [...this.list]) if (j.empty && !j.grounded && !j.dead) {
+      this.fly(j, dt, null, 0, false);
+      if (!j.burning || j.dead) continue;
+      const f = new THREE.Vector3(0, 0, 1).applyQuaternion(j.q);
+      g.fx.flame(j.pos.clone().addScaledVector(f, -3), f, 3);
+      g.fx.trail(j.pos.clone().addScaledVector(f, -5), 2.6, 0.08);
+    }
+    if (this.adrift > 0 && (this.adrift -= dt) <= 0 && g.health > 0 && !this.piloted) {
+      this.goTo();
+      g.hud.toast('The coast guard fished you out and dropped you at the airport. There is another jet.', 5);
+    }
+    this.fight.update(dt);
     // a new jet on the runway a while after the last one went
     if (this.crashT > 0) {
       this.crashT -= dt;
@@ -457,11 +561,27 @@ export class Jets {
     for (let k = this.missiles.length - 1; k >= 0; k--) {
       const m = this.missiles[k];
       m.t += dt;
-      if (m.target && g.allVehicles.includes(m.target) && m.t > 0.04) {
+      const foe = m.foe && this.fight.foes.includes(m.foe) ? m.foe : null;
+      if (foe && m.t > 0.04) {
+        const d = foe.j.pos.distanceTo(m.pos);
+        if (d < 190 && !m.dodged) {
+          m.dodged = true;
+          if (this.fight.dodge(foe)) m.foe = null;
+        }
+        const want = this.v1.copy(foe.j.pos).sub(m.pos).normalize().multiplyScalar(Math.max(200, m.vel.length()));
+        m.vel.lerp(want, Math.min(1, dt * 5));
+        if (d < 12) {
+          g.fx.explode(m.pos, 1.4);
+          this.fight.hit(foe, foe.ace ? 130 : 170);
+          m.mesh.removeFromParent();
+          this.missiles.splice(k, 1);
+          continue;
+        }
+      } else if (m.target && g.allVehicles.includes(m.target) && m.t > 0.04) {
         const want = this.v1.copy(m.target.pos).setY(m.target.pos.y + 0.7).sub(m.pos).normalize().multiplyScalar(Math.max(140, m.vel.length()));
         m.vel.lerp(want, Math.min(1, dt * 4));
       }
-      m.vel.setLength(Math.min(190, m.vel.length() + 90 * dt));
+      m.vel.setLength(Math.min(foe ? 290 : 190, m.vel.length() + (foe ? 170 : 90) * dt));
       const dir = m.vel.clone().normalize();
       const next = m.pos.clone().addScaledVector(m.vel, dt);
       g.fx.flame(m.pos.clone().addScaledVector(dir, -0.8), dir, 0.9);
@@ -532,11 +652,15 @@ export class Jets {
     const fov = 68 + Math.min(14, j.speed * 0.08);
     cam.fov += (fov - cam.fov) * Math.min(1, dt * 3);
     cam.updateProjectionMatrix();
+    this.fight.draw();
   }
 
   /** jets parked on the ground, for the radar */
   blips() {
-    return this.list.filter((j) => j !== this.piloted && !j.dead && !j.empty).map((j) => ({ x: j.pos.x, z: j.pos.z, kind: 'jet' as const }));
+    return [
+      ...this.list.filter((j) => j !== this.piloted && !j.dead && !j.empty).map((j) => ({ x: j.pos.x, z: j.pos.z, kind: 'jet' as const })),
+      ...this.fight.foes.map((b) => ({ x: b.j.pos.x, z: b.j.pos.z, kind: 'bandit' as const })),
+    ];
   }
 
   get flying() {
@@ -572,8 +696,15 @@ function plate(pts: [number, number][], t: number) {
   return g;
 }
 
-function jetMesh(): { group: THREE.Group; burners: THREE.Mesh[]; gear: THREE.Group } {
+const LOOKS = {
+  grey: { skin: grey, trim: coral },
+  bandit: { skin: new THREE.MeshStandardMaterial({ color: 0x2b2f38, metalness: 0.55, roughness: 0.4 }), trim: new THREE.MeshStandardMaterial({ color: 0xc8102e, metalness: 0.3, roughness: 0.4, emissive: 0x500008 }) },
+  ace: { skin: new THREE.MeshStandardMaterial({ color: 0xa80f1c, metalness: 0.45, roughness: 0.32 }), trim: new THREE.MeshStandardMaterial({ color: 0xffb02e, metalness: 0.6, roughness: 0.3, emissive: 0x4a2a00 }) },
+};
+
+function jetMesh(look: keyof typeof LOOKS = 'grey'): { group: THREE.Group; burners: THREE.Mesh[]; gear: THREE.Group } {
   const g = new THREE.Group();
+  const { skin: grey, trim: coral } = LOOKS[look];
   // the fuselage: a lathe along z (radius by station)
   const prof: [number, number][] = [[0, 6.4], [0.18, 6.0], [0.42, 5.2], [0.62, 4.2], [0.78, 3.0], [0.86, 1.5], [0.9, 0], [0.92, -2.5], [0.9, -4.6], [0.82, -5.6], [0.7, -5.9]];
   const lathe = new THREE.LatheGeometry(prof.map(([r, z]) => new THREE.Vector2(r, z)), 28);

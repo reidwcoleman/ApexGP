@@ -152,7 +152,7 @@ async function boot() {
   setTimeout(() => loading.remove(), 900);
   const timer = new THREE.Timer();
   timer.connect(document);
-  let acc = 0, frames = 0, busy = 0;
+  let acc = 0, frames = 0, busy = 0, seaOut = false;
   const fpsEl = document.getElementById('fps');
   const loop = () => {
     const t0 = performance.now();
@@ -163,6 +163,15 @@ async function boot() {
     game.update(dt);
     sky.update(game.paused ? 0 : dt, game.focus);
     city.update(camera.position);
+    // the sky and the sea go with you (a jet flies right out of the map)
+    sky.dome.position.copy(camera.position);
+    const out = Math.hypot(camera.position.x, camera.position.z) > 2200;
+    if (out || seaOut) {
+      water.mesh.position.x = out ? camera.position.x : 200;
+      water.mesh.position.z = out ? camera.position.z : 0;
+      water.mesh.updateMatrixWorld(true);
+      seaOut = out;
+    }
     grass?.update(camera.position);
     ground?.update(game.focus, sky.sunDir);
     pipe.exposure = sky.exposure;

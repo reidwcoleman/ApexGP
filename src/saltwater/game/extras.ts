@@ -348,7 +348,7 @@ export class Extras {
   /** set a wreck off now (a rocket, a grenade, a chain of them): once only */
   blowUp(v: Vehicle) {
     if (this.blown.has(v)) return;
-    v.damage(v.health);
+    v.health = 0;
     this.explode(v);
   }
 
@@ -387,6 +387,7 @@ export class Extras {
       const dd = Math.hypot(h.pos.x - v.pos.x, h.pos.z - v.pos.z);
       if (dd > R + 2 || !h.alive) continue;
       h.knock((h.pos.x - v.pos.x) / (dd || 1), (h.pos.z - v.pos.z) / (dd || 1), 2.2, dd < 6);
+      if (dd < 6) g.gore.blast(h, at, 1 - dd / 7);
     }
     if (g.inCar === v) this.p.hurt(250, at);
     else {
