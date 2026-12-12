@@ -1,0 +1,173 @@
+import * as THREE from 'three';
+import {
+  EffectComposer, RenderPass, EffectPass, Effect, EffectAttribute, BloomEffect, ToneMappingEffect, ToneMappingMode,
+  VignetteEffect, NoiseEffect, BlendFunction, ChromaticAberrationEffect, SMAAEffect,
+} from 'postprocessing';
+
+/**
+ * The lens. A per-pixel camera motion blur (each pixel's world point reprojected into the last frame,
+ * camera-relative so it holds 100 km down the road; traffic is blurred by its own motion, not the
+ * road's, and the rider's own bike stays sharp), bloom for the lamps, then a film grade: the drained,
+ * cool, low-key look of a phone filming a highway at dusk, grain and a soft vignette.
+ */
+
+const MB_FRAG = /* glsl */ `
+uniform mat4 uInvProj; uniform mat4 uInvViewRot; uniform mat4 uPrevViewRotProj;
+uniform vec3 uCamDelta; uniform float uScale; uniform float uNear;
+uniform vec4 uCarA[12]; uniform vec4 uCarB[12]; uniform vec3 uCarD[12]; uniform int uCars;
+void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
+  vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+  vec4 vp = uInvProj * clip; vp /= vp.w;
+  float dist = -vp.z;
+  if (dist < uNear || depth >= 1.0) {
+    // the rider's own bike: moves with the eye; the sky: only the camera's turning
+    if (depth >= 1.0) { vp.xyz = normalize(vp.xyz) * 4000.0; } else { outputColor = inputColor; return; }
+  }
+  vec3 rel = (uInvViewRot * vec4(vp.xyz, 0.0)).xyz;      // world offset from the camera
+  vec3 prevRel = rel + uCamDelta;                          // from last frame's camera
+  if (depth < 1.0) {
+    for (int i = 0; i < 12; i++) {
+      if (i >= uCars) break;
+      vec3 a = uCarA[i].xyz, b = uCarB[i].xyz;
+      vec3 ab = b - a; float t = clamp(dot(rel - a, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
+      if (length(rel - (a + ab * t)) < uCarA[i].w) { prevRel -= uCarD[i]; break; }
+    }
+  } else prevRel = rel;
+  vec4 pc = uPrevViewRotProj * vec4(prevRel, 1.0);
+  vec2 puv = pc.xy / pc.w * 0.5 + 0.5;
+  vec2 vel = (uv - puv) * uScale;
+  float len = length(vel);
+  float maxL = 0.09;
+  if (len > maxL) vel *= maxL / len;
+  if (len < 0.0006) { outputColor = inputColor; return; }
+  vec3 acc = inputColor.rgb; float w = 1.0;
+  float jit = fract(sin(dot(uv * 913.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+  for (int i = 1; i <= 12; i++) {
+    float t = (float(i) + jit) / 12.0 - 0.5;
+    vec2 suv = uv - vel * t;
+    acc += texture2D(inputBuffer, clamp(suv, 0.001, 0.999)).rgb;
+    w += 1.0;
+  }
+  outputColor = vec4(acc / w, inputColor.a);
+}`;
+
+export class MotionBlurEffect extends Effect {
+  constructor() {
+    super('MotionBlur', MB_FRAG, {
+      attributes: EffectAttribute.DEPTH,
+      uniforms: new Map<string, THREE.Uniform>([
+        ['uInvProj', new THREE.Uniform(new THREE.Matrix4())],
+        ['uInvViewRot', new THREE.Uniform(new THREE.Matrix4())],
+        ['uPrevViewRotProj', new THREE.Uniform(new THREE.Matrix4())],
+        ['uCamDelta', new THREE.Uniform(new THREE.Vector3())],
+        ['uScale', new THREE.Uniform(1)],
+        ['uNear', new THREE.Uniform(1.7)],
+        ['uCarA', new THREE.Uniform(Array.from({ length: 12 }, () => new THREE.Vector4()))],
+        ['uCarB', new THREE.Uniform(Array.from({ length: 12 }, () => new THREE.Vector4()))],
+        ['uCarD', new THREE.Uniform(Array.from({ length: 12 }, () => new THREE.Vector3()))],
+        ['uCars', new THREE.Uniform(0)],
+      ]),
+    });
+  }
+}
+
+const GRADE_FRAG = /* glsl */ `
+uniform float uSat; uniform float uContrast; uniform vec3 uLift; uniform vec3 uGain; uniform float uFade;
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+  vec3 c = inputColor.rgb;
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(l), c, uSat);
+  // split tone: cool shadows, neutral-warm highlights
+  c = mix(c * vec3(0.93, 0.98, 1.05), c * vec3(1.02, 1.0, 0.97), smoothstep(0.1, 0.7, l));
+  c = (c - 0.42) * uContrast + 0.42;
+  c = c * uGain + uLift * (1.0 - c);
+  c = mix(c, vec3(0.0), uFade);
+  outputColor = vec4(clamp(c, 0.0, 1.0), inputColor.a);
+}`;
+
+export class GradeEffect extends Effect {
+  constructor() {
+    super('Grade', GRADE_FRAG, {
+      uniforms: new Map<string, THREE.Uniform>([
+        ['uSat', new THREE.Uniform(0.6)], ['uContrast', new THREE.Uniform(1.1)],
+        ['uLift', new THREE.Uniform(new THREE.Vector3())], ['uGain', new THREE.Uniform(new THREE.Vector3(1, 1, 1))], ['uFade', new THREE.Uniform(0)],
+      ]),
+    });
+  }
+}
+
+export interface PostOpts { msaa: number; blur: boolean; lite: boolean }
+
+export class Post {
+  composer: EffectComposer;
+  mb: MotionBlurEffect | null = null;
+  bloom: BloomEffect;
+  grade: GradeEffect;
+  ca: ChromaticAberrationEffect | null = null;
+  vignette: VignetteEffect;
+  noise: NoiseEffect | null = null;
+  private prevPos = new THREE.Vector3();
+  private prevRotProj = new THREE.Matrix4();
+  private havePrev = false;
+  blurStrength = 1;
+
+  constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, private camera: THREE.PerspectiveCamera, o: PostOpts) {
+    this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: o.msaa });
+    this.composer.addPass(new RenderPass(scene, camera));
+    this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.85, luminanceSmoothing: 0.25, intensity: 0.9, radius: 0.72 });
+    this.grade = new GradeEffect();
+    this.vignette = new VignetteEffect({ offset: 0.32, darkness: 0.55 });
+    const tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
+    if (o.blur && !o.lite) {
+      this.mb = new MotionBlurEffect();
+      this.composer.addPass(new EffectPass(camera, this.mb));
+    }
+    const effects: Effect[] = [this.bloom, tone, this.grade, this.vignette];
+    if (!o.lite) {
+      this.ca = new ChromaticAberrationEffect({ offset: new THREE.Vector2(0.0006, 0.0004), radialModulation: true, modulationOffset: 0.35 });
+      this.noise = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: false });
+      this.noise.blendMode.opacity.value = 0.32;
+      effects.push(this.noise);
+      this.composer.addPass(new EffectPass(camera, ...effects));
+      this.composer.addPass(new EffectPass(camera, this.ca));
+    } else {
+      effects.push(new SMAAEffect());
+      this.composer.addPass(new EffectPass(camera, ...effects));
+    }
+  }
+
+  setSize(w: number, h: number) { this.composer.setSize(w, h); }
+
+  cut() { this.havePrev = false; }
+
+  /** feed the blur: cars near the camera as capsules with their per-frame displacement */
+  prepare(dt: number, cars: { a: THREE.Vector3; b: THREE.Vector3; r: number; disp: THREE.Vector3 }[]) {
+    if (!this.mb) return;
+    const cam = this.camera;
+    cam.updateMatrixWorld();
+    const u = this.mb.uniforms;
+    const pos = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+    const rot = new THREE.Matrix4().extractRotation(cam.matrixWorld);
+    const viewRot = rot.clone().transpose();
+    const rotProj = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, viewRot);
+    (u.get('uInvProj')!.value as THREE.Matrix4).copy(cam.projectionMatrixInverse);
+    (u.get('uInvViewRot')!.value as THREE.Matrix4).copy(rot);
+    if (!this.havePrev) { this.prevPos.copy(pos); this.prevRotProj.copy(rotProj); this.havePrev = true; }
+    (u.get('uPrevViewRotProj')!.value as THREE.Matrix4).copy(this.prevRotProj);
+    (u.get('uCamDelta')!.value as THREE.Vector3).copy(pos).sub(this.prevPos);
+    u.get('uScale')!.value = this.blurStrength * Math.min(2.5, (1 / 60) / Math.max(dt, 1e-3)) * 0.9;
+    const A = u.get('uCarA')!.value as THREE.Vector4[], B = u.get('uCarB')!.value as THREE.Vector4[], D = u.get('uCarD')!.value as THREE.Vector3[];
+    const n = Math.min(12, cars.length);
+    for (let i = 0; i < n; i++) {
+      const c = cars[i];
+      A[i].set(c.a.x - pos.x, c.a.y - pos.y, c.a.z - pos.z, c.r);
+      B[i].set(c.b.x - pos.x, c.b.y - pos.y, c.b.z - pos.z, 0);
+      D[i].copy(c.disp);
+    }
+    u.get('uCars')!.value = n;
+    this.prevPos.copy(pos);
+    this.prevRotProj.copy(rotProj);
+  }
+
+  render(dt: number) { this.composer.render(dt); }
+}

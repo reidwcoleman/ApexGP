@@ -1,0 +1,655 @@
+// Splitline: an original first-person sport-bike game. Ride a 1000 cc bike through highway traffic at
+// dusk, split lanes, scrape past mirrors, and don't touch anything. One mistake ends the run.
+import '../core/perf';
+import '@fontsource/barlow/latin-400.css';
+import '@fontsource/barlow/latin-600.css';
+import '@fontsource/barlow/latin-800.css';
+import '@fontsource/barlow-condensed/latin-600.css';
+import '@fontsource/barlow-condensed/latin-800.css';
+import '@fontsource/barlow-condensed/latin-800-italic.css';
+import './ui.css';
+import * as THREE from 'three';
+import { chromebook, chromebookPixelRatio } from '../core/chromebook';
+import { Centerline, LAYOUTS, CHUNK, SAMPLE, buildChunk, makeMaterials, makeSignAtlas, type Chunk, type Layout, type WorldMats, groundOffset } from './road';
+import { Trees } from './trees';
+import { Sky, LOOKS, type TimeId, type Look } from './sky';
+import { Traffic, type Car } from './traffic';
+import { BikeSim, Rider, BIKES, Tumble, type Input } from './bike';
+import { Post } from './post';
+import { Sound } from './audio';
+
+const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector(s) as T;
+const h = (html: string) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild as HTMLElement; };
+const step = (t: string, p: number) => { const l = $('#loading .lstep'); if (l) l.textContent = t; const b = $('#loading .lbar b'); if (b) b.style.width = p * 100 + '%'; };
+const touch = matchMedia('(pointer: coarse)').matches;
+const Q = new URLSearchParams(location.search);
+const LITE = chromebook() || Q.get('lite') === '1';
+const CHUNK_LEN = CHUNK * SAMPLE;
+
+// ---------------------------------------------------------------- modes + save
+
+type ModeId = 'rush' | 'twolane' | 'night' | 'free';
+interface Mode { id: ModeId; name: string; blurb: string; layout: Layout['kind']; time: TimeId; density: number; sneaky: number; scored: boolean }
+const MODES: Mode[] = [
+  { id: 'rush', name: 'Rush Hour', blurb: 'Six-lane interstate at dusk. Heavy traffic, every gap counts.', layout: 'divided', time: 'dusk', density: 1.35, sneaky: 0.3, scored: true },
+  { id: 'twolane', name: 'Two-Lane', blurb: 'Undivided highway. Oncoming traffic, double points over the line.', layout: 'twoway', time: 'overcast', density: 1.1, sneaky: 0.2, scored: true },
+  { id: 'night', name: 'Night Shift', blurb: 'Sodium lamps, wet asphalt, headlights in the mirror.', layout: 'divided', time: 'night', density: 1.0, sneaky: 0.3, scored: true },
+  { id: 'free', name: 'Free Ride', blurb: 'Light traffic, no score. Just ride.', layout: 'divided', time: 'golden', density: 0.55, sneaky: 0.05, scored: false },
+];
+interface Save { best: Partial<Record<ModeId, number>>; bike: string; mode: ModeId; time: TimeId | 'auto'; units: 'mph' | 'kmh'; auto: boolean; volume: number; blur: number; rides: number; seenHelp: boolean }
+const SKEY = 'splitline.v1';
+const save: Save = (() => {
+  const d: Save = { best: {}, bike: 'k1', mode: 'rush', time: 'auto', units: 'mph', auto: true, volume: 0.8, blur: 1, rides: 0, seenHelp: false };
+  try { return { ...d, ...JSON.parse(localStorage.getItem(SKEY) || '{}') }; } catch { return d; }
+})();
+const persist = () => { try { localStorage.setItem(SKEY, JSON.stringify(save)); } catch { /* */ } };
+
+// ---------------------------------------------------------------- renderer + scene
+
+const canvas = $<HTMLCanvasElement>('#gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NoToneMapping;
+let maxRatio = LITE ? chromebookPixelRatio(0.7) : Math.min(window.devicePixelRatio || 1, 1.5);
+let pixelRatio = LITE ? maxRatio : Math.min(maxRatio, 1.25);
+renderer.setPixelRatio(pixelRatio);
+renderer.setSize(innerWidth, innerHeight, false);
+
+const scene = new THREE.Scene();
+const world = new THREE.Group();
+scene.add(world);
+const sky = new Sky();
+scene.add(sky.mesh);
+const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
+const sun = new THREE.DirectionalLight(0xffffff, 1);
+scene.add(hemi, sun, sun.target);
+scene.fog = new THREE.FogExp2(0xaaaaaa, 0.001);
+
+const rider = new Rider(innerWidth / innerHeight);
+rider.units = save.units;
+scene.add(rider.root);
+const post = new Post(renderer, scene, rider.camera, { msaa: LITE ? 0 : 4, blur: true, lite: LITE });
+post.blurStrength = save.blur;
+const sound = new Sound();
+sound.volume = save.volume;
+
+// ---------------------------------------------------------------- textures
+
+const texLoader = new THREE.TextureLoader();
+const loadTex = (url: string, srgb: boolean, repeat = true) =>
+  new Promise<THREE.Texture>((res) => texLoader.load(url, (t) => {
+    if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.anisotropy = LITE ? 2 : 8;
+    res(t);
+  }, undefined, () => res(new THREE.Texture())));
+const B = import.meta.env.BASE_URL;
+
+let mats: WorldMats;
+let trees: Trees;
+let traffic: Traffic;
+
+// ---------------------------------------------------------------- the world for a mode
+
+let mode = MODES.find((m) => m.id === save.mode) ?? MODES[0];
+let layout: Layout = LAYOUTS[mode.layout];
+let cl = new Centerline(1);
+let chunks = new Map<number, Chunk>();
+let seed = 1;
+let look: Look = LOOKS.dusk;
+let timeId: TimeId = 'dusk';
+let solidsCache: [number, number, number, number][] = [];
+
+function clearWorld() {
+  for (const c of chunks.values()) c.dispose();
+  chunks.clear();
+}
+
+function syncTrees() {
+  const all = [];
+  for (const c of chunks.values()) for (const t of c.trees) all.push(t);
+  trees.set(all);
+  solidsCache = [];
+  for (const c of chunks.values()) for (const s of c.solids) solidsCache.push(s);
+}
+
+function streamChunks(s: number, budget = 1) {
+  const first = Math.max(0, Math.floor((s - 220) / CHUNK_LEN));
+  const last = Math.floor((s + (LITE ? 1700 : 2400)) / CHUNK_LEN);
+  let changed = false;
+  for (const [i, c] of chunks) if (i < first || i > last) { c.dispose(); chunks.delete(i); changed = true; }
+  for (let i = first; i <= last && budget > 0; i++) {
+    if (chunks.has(i)) continue;
+    const c = buildChunk(cl, layout, mats, i, seed);
+    world.add(c.group);
+    chunks.set(i, c);
+    changed = true;
+    budget--;
+  }
+  if (changed) syncTrees();
+}
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+let envRT: THREE.WebGLRenderTarget | null = null;
+function applyLook(id: TimeId) {
+  timeId = id;
+  look = LOOKS[id];
+  const night = id === 'night';
+  sky.apply(look, night);
+  hemi.color.set(look.hemiSky); hemi.groundColor.set(look.hemiGround); hemi.intensity = look.hemiI;
+  sun.color.set(look.sunCol); sun.intensity = look.sunI;
+  (scene.fog as THREE.FogExp2).color.set(look.fog);
+  (scene.fog as THREE.FogExp2).density = look.fogD;
+  mats.roadU.uWet.value = look.wet;
+  mats.roadU.uLamp.value = look.lamps;
+  mats.lamp.emissiveIntensity = look.lamps * 28;
+  mats.sign.emissiveIntensity = night ? 0.08 : 0;
+  mats.reflector.emissiveIntensity = night ? 0.35 : 0.02;
+  mats.ground.color.set(look.groundCol);
+  trees.uniforms.uTint.value.set(look.treeTint);
+  trees.uniforms.uAmb.value.set(look.hemiSky).multiplyScalar(look.hemiI * 0.45);
+  trees.uniforms.uSunCol.value.set(look.sunCol).multiplyScalar(look.sunI * 0.8);
+  trees.uniforms.uSun.value.set(...look.sunDir).normalize();
+  traffic.u.uLampK.value = look.carLights;
+  traffic.u.uHeadK.value = night ? 1.6 : look.carLights * 0.6;
+  (traffic.glare.material as THREE.ShaderMaterial).uniforms.uK.value = night ? 1.2 : look.carLights * 0.35;
+  rider.headlight.intensity = night ? 160 : 0;
+  post.bloom.intensity = look.bloom;
+  const g = post.grade.uniforms;
+  g.get('uSat')!.value = look.grade.sat;
+  g.get('uContrast')!.value = look.grade.contrast;
+  (g.get('uLift')!.value as THREE.Vector3).set(...look.grade.lift);
+  (g.get('uGain')!.value as THREE.Vector3).set(...look.grade.gain);
+  renderer.toneMappingExposure = look.exposure;
+  // reflections: the sky itself
+  const envScene = new THREE.Scene();
+  const s2 = new Sky(); s2.apply(look, night); envScene.add(s2.mesh);
+  envRT?.dispose();
+  envRT = pmrem.fromScene(envScene, 0.02, 1, 6000);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = night ? 0.25 : 0.9;
+  (s2.mesh.material as THREE.Material).dispose(); s2.mesh.geometry.dispose();
+  scene.background = null;
+}
+
+function setupMode(m: Mode, time: TimeId) {
+  mode = m;
+  layout = LAYOUTS[m.layout];
+  seed = 1 + Math.floor(Math.random() * 9000);
+  clearWorld();
+  cl = new Centerline(seed, m.layout === 'twoway' ? 1.6 : 1);
+  mats.roadU.uLines.value = layout.lines.map((l) => new THREE.Vector4(l.d, l.w, l.dash, l.yellow));
+  mats.roadU.uLanes.value = [0, 1, 2, 3, 4, 5].map((i) => (layout.lanes[i] ? layout.lanes[i].d : 999));
+  mats.roadU.uEdge.value = layout.edge;
+  mats.roadU.uLampD.value = layout.barrier ? 0 : layout.rail + 1.5;
+  traffic.setRoad(cl, layout);
+  traffic.density = m.density * (LITE ? 0.8 : 1);
+  traffic.sneakiness = m.sneaky;
+  streamChunks(200, 99);
+  applyLook(time);
+}
+
+// ---------------------------------------------------------------- input
+
+const keys = new Set<string>();
+const pressed = new Set<string>();
+addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  keys.add(e.code); pressed.add(e.code);
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  sound.start();
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+const touchState = { left: false, right: false, gas: false, brake: false };
+let steerKb = 0;
+let padPrev: boolean[] = [];
+
+function readInput(dt: number): Input & { pause: boolean; restart: boolean; toggleAuto: boolean } {
+  const k = (...c: string[]) => c.some((x) => keys.has(x));
+  const p = (...c: string[]) => c.some((x) => pressed.has(x));
+  let thr = k('KeyW', 'ArrowUp') || touchState.gas ? 1 : 0;
+  let brk = k('KeyS', 'ArrowDown', 'Space') || touchState.brake ? 1 : 0;
+  const want = (k('KeyD', 'ArrowRight') || touchState.right ? 1 : 0) - (k('KeyA', 'ArrowLeft') || touchState.left ? 1 : 0);
+  const rate = want === 0 ? 6 : Math.sign(want) !== Math.sign(steerKb) && steerKb !== 0 ? 7 : 2.4;
+  steerKb += THREE.MathUtils.clamp(want - steerKb, -rate * dt, rate * dt);
+  let steer = steerKb;
+  let up = p('KeyE', 'ShiftRight'), down = p('KeyQ', 'ControlRight');
+  let pause = p('Escape', 'KeyP'), restart = p('KeyR', 'Enter');
+  const toggleAuto = p('KeyT');
+  const pad = navigator.getGamepads?.().find((g) => g && g.connected);
+  if (pad) {
+    const b = (i: number) => pad.buttons[i]?.pressed ?? false;
+    const edge = (i: number) => b(i) && !padPrev[i];
+    const rt = pad.buttons[7]?.value ?? 0, lt = pad.buttons[6]?.value ?? 0;
+    if (rt > 0.02) thr = Math.max(thr, rt);
+    if (lt > 0.02) brk = Math.max(brk, lt);
+    const ax = pad.axes[0] ?? 0;
+    if (Math.abs(ax) > 0.08) steer = Math.sign(ax) * Math.pow((Math.abs(ax) - 0.08) / 0.92, 1.35);
+    up = up || edge(5) || edge(1); down = down || edge(4) || edge(2);
+    pause = pause || edge(9); restart = restart || edge(0) && state !== 'ride';
+    padPrev = pad.buttons.map((x) => x.pressed);
+  }
+  pressed.clear();
+  return { throttle: thr, brake: brk, steer, shiftUp: up, shiftDown: down, pause, restart, toggleAuto };
+}
+
+// ---------------------------------------------------------------- game state
+
+type State = 'menu' | 'ride' | 'crash' | 'over' | 'paused';
+let state: State = 'menu';
+let sim = new BikeSim(BIKES[1], cl);
+const tumble = new Tumble();
+let tAll = 0, timeScale = 1, crashT = 0;
+const run = { score: 0, combo: 0, comboT: 0, mult: 1, nears: 0, bestCombo: 0, splits: 0, oncoming: 0, lastPass: { t: -9, side: 0 }, banked: 0, startT: 0 };
+const slide = { v: 0, lean: 0 };
+
+function newRun(attract = false) {
+  const spec = BIKES.find((b) => b.id === save.bike) ?? BIKES[1];
+  sim = new BikeSim(spec, cl);
+  sim.autoShift = save.auto;
+  rider.setPaint(spec.color);
+  const ours = layout.lanes.filter((l) => l.dir > 0).sort((a, b) => a.d - b.d);
+  sim.s = 200;
+  if (attract) { sim.d = layout.edge - 1.4; sim.v = 0; sim.gear = 1; }
+  else { sim.d = ours[Math.floor(ours.length / 2)].d; sim.v = 27; sim.gear = 3; }
+  sim.rpm = spec.idle;
+  traffic.reset();
+  traffic.populate(sim.s);
+  // keep the start clear
+  traffic.cars = traffic.cars.filter((c) => { const ok = !(c.dir > 0 && ((Math.abs(c.s - sim.s) < 40) || (c.s - sim.s > 0 && c.s - sim.s < 260 && Math.abs(c.d - sim.d) < 2.5))); if (!ok) traffic.drop(c); return ok; });
+  Object.assign(run, { score: 0, combo: 0, comboT: 0, mult: 1, nears: 0, bestCombo: 0, splits: 0, oncoming: 0, lastPass: { t: -9, side: 0 }, banked: 0, startT: tAll });
+  if (rider.camera.parent !== rider.head) { rider.head.add(rider.camera); rider.camera.position.set(0, 0, 0); rider.camera.quaternion.identity(); rider.camera.rotation.x = -0.2; }
+  rider.cockpit.visible = true;
+  timeScale = 1;
+  post.cut();
+  post.grade.uniforms.get('uFade')!.value = 0;
+  streamChunks(sim.s, 99);
+}
+
+// ---------------------------------------------------------------- UI
+
+const ui = $('#ui');
+ui.innerHTML = `
+<div class="hud" hidden>
+  <div class="score"><b class="pts">0</b><span class="mult"></span><i class="ct"><u></u></i></div>
+  <div class="pops"></div>
+  <div class="speedo"><b class="spd">0</b><span class="unit">mph</span><span class="gear">3</span></div>
+  <div class="hint"></div>
+</div>
+<div class="touch" ${touch ? '' : 'hidden'}>
+  <button data-t="left" aria-label="Lean left">◀</button><button data-t="right" aria-label="Lean right">▶</button>
+  <button data-t="brake" class="pedal">BRAKE</button><button data-t="gas" class="pedal gas">GAS</button>
+</div>
+<div class="menu" hidden></div>
+<div class="card" hidden></div>
+<div class="pause" hidden><div class="pbox"><h2>Paused</h2><button data-a="resume" class="primary">Resume</button><button data-a="restart">Restart</button><button data-a="menu">Menu</button><p class="keys">Esc to resume</p></div></div>
+`;
+const hud = $('.hud', ui), menu = $('.menu', ui), card = $('.card', ui), pauseEl = $('.pause', ui);
+for (const b of ui.querySelectorAll<HTMLButtonElement>('.touch button')) {
+  const k = b.dataset.t as keyof typeof touchState;
+  const on = (v: boolean) => (e: Event) => { e.preventDefault(); touchState[k] = v; b.classList.toggle('on', v); sound.start(); };
+  b.addEventListener('pointerdown', on(true)); b.addEventListener('pointerup', on(false)); b.addEventListener('pointercancel', on(false)); b.addEventListener('pointerleave', on(false));
+}
+pauseEl.addEventListener('click', (e) => {
+  const a = (e.target as HTMLElement).closest('button')?.dataset.a;
+  if (a === 'resume') setPaused(false);
+  if (a === 'restart') { setPaused(false); startRide(); }
+  if (a === 'menu') { setPaused(false); showMenu(); }
+});
+
+const fmtSpeed = (v: number) => Math.round(save.units === 'mph' ? v * 2.23694 : v * 3.6);
+const unit = () => (save.units === 'mph' ? 'mph' : 'km/h');
+const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
+
+function showMenu() {
+  state = 'menu';
+  hud.hidden = true; card.hidden = true; pauseEl.hidden = true;
+  setupMode(mode, save.time === 'auto' ? mode.time : save.time);
+  newRun(true);
+  const bikeBtns = BIKES.map((b) => `<button class="bk ${b.id === save.bike ? 'on' : ''}" data-bike="${b.id}"><i style="background:${b.color}"></i><b>${b.name}</b><span>${b.hp} hp · ${b.blurb}</span></button>`).join('');
+  const modeBtns = MODES.map((m) => `<button class="md ${m.id === mode.id ? 'on' : ''}" data-mode="${m.id}"><b>${m.name}</b><span>${m.blurb}</span>${m.scored ? `<em>${save.best[m.id] ? 'Best ' + fmt(save.best[m.id]!) : 'No run yet'}</em>` : '<em>Untimed</em>'}</button>`).join('');
+  const times: (TimeId | 'auto')[] = ['auto', 'dusk', 'overcast', 'golden', 'night'];
+  const tnames: Record<string, string> = { auto: 'Mode default', dusk: 'Dusk', overcast: 'Overcast', golden: 'Golden hour', night: 'Night' };
+  menu.innerHTML = `
+    <div class="mwrap">
+      <div class="brand"><h1>SPLIT<span>LINE</span></h1><p>Highway traffic. One bike. No second chances.</p></div>
+      <div class="cols">
+        <section><h3>Ride</h3><div class="modes">${modeBtns}</div></section>
+        <section><h3>Bike</h3><div class="bikes">${bikeBtns}</div>
+          <h3>Settings</h3>
+          <div class="opts">
+            <label>Time <select data-o="time">${times.map((t) => `<option value="${t}" ${save.time === t ? 'selected' : ''}>${tnames[t]}</option>`).join('')}</select></label>
+            <label>Gears <select data-o="auto"><option value="1" ${save.auto ? 'selected' : ''}>Automatic</option><option value="0" ${!save.auto ? 'selected' : ''}>Manual (Q / E)</option></select></label>
+            <label>Units <select data-o="units"><option value="mph" ${save.units === 'mph' ? 'selected' : ''}>mph</option><option value="kmh" ${save.units === 'kmh' ? 'selected' : ''}>km/h</option></select></label>
+            <label>Motion blur <select data-o="blur"><option value="0" ${save.blur === 0 ? 'selected' : ''}>Off</option><option value="0.6" ${save.blur === 0.6 ? 'selected' : ''}>Subtle</option><option value="1" ${save.blur === 1 ? 'selected' : ''}>Real</option><option value="1.6" ${save.blur === 1.6 ? 'selected' : ''}>Heavy</option></select></label>
+            <label>Volume <input data-o="volume" type="range" min="0" max="1" step="0.05" value="${save.volume}"></label>
+          </div>
+        </section>
+      </div>
+      <button class="go primary">Ride <kbd>Enter</kbd></button>
+      <p class="keys">${touch ? 'Left buttons lean, right buttons gas and brake.' : '<b>W</b> throttle · <b>S</b> brake · <b>A D</b> lean · <b>Q E</b> shift · <b>Esc</b> pause · gamepad: triggers + left stick'}</p>
+    </div>`;
+  menu.hidden = false;
+  menu.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) => b.onclick = () => {
+    const m = MODES.find((x) => x.id === b.dataset.mode)!;
+    save.mode = m.id; persist();
+    mode = m;
+    showMenu();
+  });
+  menu.querySelectorAll<HTMLButtonElement>('[data-bike]').forEach((b) => b.onclick = () => {
+    save.bike = b.dataset.bike!; persist();
+    menu.querySelectorAll('[data-bike]').forEach((x) => x.classList.toggle('on', x === b));
+    const spec = BIKES.find((x) => x.id === save.bike)!;
+    rider.setPaint(spec.color);
+    sim = new BikeSim(spec, cl); sim.s = 200; sim.d = layout.edge - 1.4;
+  });
+  menu.querySelectorAll<HTMLSelectElement | HTMLInputElement>('[data-o]').forEach((el) => el.onchange = el.oninput = () => {
+    const o = el.dataset.o!;
+    if (o === 'time') { save.time = el.value as TimeId | 'auto'; applyLook(save.time === 'auto' ? mode.time : save.time); }
+    if (o === 'auto') save.auto = el.value === '1';
+    if (o === 'units') { save.units = el.value as 'mph' | 'kmh'; rider.units = save.units; }
+    if (o === 'blur') { save.blur = parseFloat(el.value); post.blurStrength = save.blur; }
+    if (o === 'volume') { save.volume = parseFloat(el.value); sound.setVolume(save.volume); }
+    persist();
+  });
+  $('.go', menu).onclick = () => startRide();
+}
+
+function startRide() {
+  sound.start();
+  menu.hidden = true; card.hidden = true;
+  if (state === 'over' || state === 'crash' || state === 'menu') {
+    // a fresh stretch of road each run
+    setupMode(mode, save.time === 'auto' ? mode.time : save.time);
+  }
+  newRun();
+  state = 'ride';
+  hud.hidden = false;
+  $('.pts', hud).textContent = '0';
+  $('.score', hud).hidden = !mode.scored;
+  save.rides++; persist();
+  hint(save.seenHelp ? '' : touch ? 'Hold GAS. Lean with the left buttons.' : 'Hold W for throttle, A / D to lean. Pass cars close for points.', 5);
+  save.seenHelp = true; persist();
+}
+
+let hintT = 0;
+function hint(text: string, secs: number) { const el = $('.hint', hud); el.textContent = text; el.classList.toggle('on', !!text); hintT = secs; }
+
+function pop(text: string, pts: number, kind: string) {
+  const el = h(`<div class="pop ${kind}"><b>${text}</b>${pts ? `<span>+${fmt(pts)}</span>` : ''}</div>`);
+  $('.pops', hud).prepend(el);
+  setTimeout(() => el.remove(), 1500);
+  const all = $('.pops', hud).children;
+  for (let i = 4; i < all.length; i++) all[i].remove();
+}
+
+function setPaused(p: boolean) {
+  if (p && state === 'ride') { state = 'paused'; pauseEl.hidden = false; sound.suspend(); }
+  else if (!p && state === 'paused') { state = 'ride'; pauseEl.hidden = true; sound.resume(); }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
+
+function onPass(e: { car: Car; gap: number; rel: number }) {
+  if (state !== 'ride') return;
+  const side = Math.sign(e.car.d - sim.d) || 1;
+  if (e.gap < 1.6 && e.gap > -0.5) sound.whoosh(side, Math.max(0, 1 - e.gap / 1.6), e.rel);
+  if (!mode.scored || sim.v < 20 || e.gap > 1.5) return;
+  const close = Math.max(0, 1 - Math.max(0, e.gap) / 1.5);
+  const label = e.gap < 0.35 ? 'Razor' : e.gap < 0.8 ? 'Close' : 'Near miss';
+  const speedK = 0.6 + Math.min(1.8, sim.v / 45);
+  let pts = Math.round((60 + 440 * close * close) * speedK);
+  const split = tAll - run.lastPass.t < 0.35 && run.lastPass.side === -side;
+  run.lastPass = { t: tAll, side };
+  run.combo++;
+  run.nears++;
+  run.comboT = 4;
+  run.bestCombo = Math.max(run.bestCombo, run.combo);
+  run.mult = Math.min(8, 1 + Math.floor(run.combo / 3) * 0.5);
+  if (e.car.dir < 0) pts *= 2;
+  if (split) { pts *= 2; run.splits++; pop('Lane split', pts * run.mult, 'split'); }
+  else pop(e.car.dir < 0 ? 'Oncoming' : label, pts * run.mult, e.gap < 0.35 ? 'razor' : '');
+  run.score += pts * run.mult;
+}
+
+function crash(why: string, carHit?: Car) {
+  if (state !== 'ride') return;
+  if (Q.get('nocrash') === '1') return;
+  state = 'crash';
+  crashT = 0;
+  sound.crash();
+  // the body leaves the bike with the bike's velocity (plus whatever the car gave it)
+  const fwd = new THREE.Vector3();
+  const hh = cl.at(sim.s, 0, fwd) + sim.psi;
+  const vel = new THREE.Vector3(Math.sin(hh), 0, -Math.cos(hh)).multiplyScalar(sim.v);
+  if (carHit) vel.multiplyScalar(0.55).add(new THREE.Vector3(Math.sin(hh), 0, -Math.cos(hh)).multiplyScalar(carHit.speed * carHit.dir * 0.4));
+  vel.add(new THREE.Vector3(Math.cos(hh), 0, Math.sin(hh)).multiplyScalar(sim.v * Math.sin(sim.psi) * 0.5 + (Math.random() - 0.5) * 3));
+  const wp = new THREE.Vector3(); const wq = new THREE.Quaternion();
+  rider.camera.getWorldPosition(wp); rider.camera.getWorldQuaternion(wq);
+  tumble.start(rider.camera, vel);
+  scene.add(rider.camera);
+  rider.camera.position.copy(wp); rider.camera.quaternion.copy(wq);
+  slide.v = sim.v * 0.85; slide.lean = sim.lean;
+  timeScale = 0.3;
+  hud.hidden = true;
+  run.combo = 0;
+  void why;
+}
+
+function gameOver() {
+  state = 'over';
+  const best = save.best[mode.id] ?? 0;
+  const isBest = mode.scored && run.score > best;
+  if (isBest) { save.best[mode.id] = Math.round(run.score); persist(); }
+  const dist = sim.distance / (save.units === 'mph' ? 1609.34 : 1000);
+  card.innerHTML = `<div class="cbox">
+    <p class="kicker">${mode.name}</p>
+    <h2>${isBest ? 'New best' : 'Wrecked'}</h2>
+    ${mode.scored ? `<div class="big">${fmt(run.score)}</div>` : ''}
+    <div class="stats">
+      <div><b>${dist.toFixed(2)}</b><span>${save.units === 'mph' ? 'miles' : 'km'}</span></div>
+      <div><b>${fmtSpeed(sim.topSpeed)}</b><span>top ${unit()}</span></div>
+      <div><b>${run.nears}</b><span>near misses</span></div>
+      <div><b>${run.bestCombo}</b><span>best chain</span></div>
+      <div><b>${run.splits}</b><span>lane splits</span></div>
+    </div>
+    ${mode.scored ? `<p class="best">Best ${fmt(Math.max(best, run.score))}</p>` : ''}
+    <div class="row"><button class="primary" data-a="again">Ride again <kbd>R</kbd></button><button data-a="menu">Menu</button></div>
+  </div>`;
+  card.hidden = false;
+  card.querySelector<HTMLButtonElement>('[data-a="again"]')!.onclick = () => startRide();
+  card.querySelector<HTMLButtonElement>('[data-a="menu"]')!.onclick = () => showMenu();
+}
+
+// ---------------------------------------------------------------- collisions
+
+function collide(dt: number) {
+  // traffic
+  for (const c of traffic.near(sim.s, sim.d, 12)) {
+    const ds = c.s - sim.s, dd = c.d - sim.d;
+    if (Math.abs(ds) < c.v.L * 0.48 + 0.95 && Math.abs(dd) < c.v.W * 0.43 + 0.3) { crash('car', c); return; }
+  }
+  // barriers, rails, piers
+  for (const [s0, s1, d0, d1] of solidsCache) {
+    if (sim.s < s0 - 1 || sim.s > s1 + 1) continue;
+    const r = 0.35;
+    if (sim.d + r > d0 && sim.d - r < d1) {
+      const latV = sim.v * Math.sin(sim.psi);
+      const pier = s1 - s0 < 20;
+      if (pier || Math.abs(latV) > 4.5 || sim.v > 5 && Math.abs(sim.psi) > 0.35) { crash('wall'); return; }
+      // a glancing scrape: pushed back off it
+      const mid = (d0 + d1) / 2;
+      sim.d = sim.d < mid ? d0 - r - 0.01 : d1 + r + 0.01;
+      sim.psi = -sim.psi * 0.3;
+      sim.v *= 1 - 0.6 * dt;
+      sim.lean *= 0.7;
+      if (Math.random() < 0.3) sound.click(0.6);
+    }
+  }
+  sim.offroad = Math.abs(sim.d) > layout.edge ? Math.min(1, (Math.abs(sim.d) - layout.edge) / 1.5) : 0;
+  if (sim.offroad > 0.6 && sim.v > 40 && Math.random() < dt * 0.8) crash('grass');
+}
+
+// ---------------------------------------------------------------- the loop
+
+const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
+const mbCars: { a: THREE.Vector3; b: THREE.Vector3; r: number; disp: THREE.Vector3 }[] = Array.from({ length: 12 }, () => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), r: 1, disp: new THREE.Vector3() }));
+let last = performance.now();
+let frameAvg = 16, govT = 0;
+
+function frame(now: number) {
+  requestAnimationFrame(frame);
+  let rdt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  frameAvg += (rdt * 1000 - frameAvg) * 0.05;
+  const inp = readInput(rdt);
+  if (inp.pause) { if (state === 'ride') setPaused(true); else if (state === 'paused') setPaused(false); }
+  if (state === 'paused') { post.render(rdt); return; }
+  if (inp.toggleAuto) { save.auto = !save.auto; sim.autoShift = save.auto; persist(); hint(save.auto ? 'Automatic gears' : 'Manual gears: Q down, E up', 2); }
+  if (inp.restart && (state === 'over' || state === 'menu')) startRide();
+  const dt = rdt * timeScale;
+  tAll += dt;
+
+  if (state === 'ride' || state === 'menu') {
+    const i: Input = state === 'ride' ? inp : { throttle: 0, brake: 1, steer: 0, shiftUp: false, shiftDown: false };
+    const sub = Math.max(1, Math.ceil(dt / (1 / 120)));
+    for (let k = 0; k < sub; k++) sim.step(dt / sub, i);
+    if (i.shiftUp || i.shiftDown) sound.click(0.25);
+    if (state === 'ride') collide(dt);
+  } else if (state === 'crash' || state === 'over') {
+    crashT += rdt;
+    timeScale = Math.min(1, timeScale + rdt * (crashT > 1.2 ? 1.2 : 0.1));
+    tumble.step(dt, (x, z) => {
+      // ground under the body: the road height nearest the bike's s, good enough near the road
+      void x; void z;
+      return cl.heightAt(sim.s + 8) + (Math.abs(sim.d) > layout.edge ? groundOffset(sim.s, sim.d, layout.edge, seed) : 0);
+    });
+    rider.camera.position.copy(tumble.p);
+    rider.camera.quaternion.copy(tumble.q);
+    // the bike slides on down the road on its side
+    slide.v = Math.max(0, slide.v - 7 * dt);
+    sim.s += slide.v * Math.cos(sim.psi) * dt;
+    sim.d += slide.v * Math.sin(sim.psi) * dt;
+    slide.lean += (Math.sign(slide.lean || 1) * 1.45 - slide.lean) * Math.min(1, dt * 4);
+    sim.lean = slide.lean;
+    sim.v = 0; sim.rpm += (sim.spec.idle - sim.rpm) * dt * 2;
+    sim.throttle = 0;
+    post.grade.uniforms.get('uFade')!.value = Math.min(0.55, Math.max(0, crashT - 2.2) * 0.3);
+    if (state === 'crash' && (crashT > 4.2 || (tumble.settled && crashT > 2.6))) gameOver();
+  }
+
+  // scoring over time
+  if (state === 'ride') {
+    if (run.comboT > 0) { run.comboT -= dt; if (run.comboT <= 0) { run.combo = 0; run.mult = 1; } }
+    if (mode.scored && sim.v > 44) run.score += (sim.v - 44) * 1.5 * dt * run.mult;
+    if (mode.scored && layout.kind === 'twoway' && sim.d < -0.3 && sim.v > 25) { run.score += 40 * dt * run.mult; run.oncoming += dt; }
+  }
+
+  // world
+  traffic.update(dt, tAll, { s: sim.s, d: sim.d, speed: state === 'ride' ? sim.v : state === 'menu' ? 0 : slide.v }, (e) => onPass(e));
+  streamChunks(sim.s, 1);
+  const lightsOn = timeId === 'night' || timeId === 'dusk' ? 1 : timeId === 'golden' ? 0.6 : 0.3;
+  if (state !== 'crash' && state !== 'over') {
+    const fovK = Math.min(1, Math.max(0, (sim.v - 20) / 60));
+    rider.place(sim, cl, tAll, dt, inp.steer, fovK);
+  } else {
+    // keep the bike sliding where the sim puts it
+    const hd = cl.at(sim.s, sim.d, tmpA);
+    rider.root.position.copy(tmpA);
+    rider.root.rotation.y = -(hd + sim.psi);
+    rider.root.rotation.z = sim.lean;
+  }
+  rider.drawDash(sim, tAll, lightsOn);
+  sky.u.uTime.value = tAll;
+  sky.mesh.position.copy(rider.camera.getWorldPosition(tmpA));
+  traffic.sync(lightsOn, tmpA);
+
+  // the blur's cars: nearest 12
+  const camP = tmpA;
+  const sorted = traffic.cars.map((c) => ({ c, d: Math.abs(c.s - sim.s) + Math.abs(c.d - sim.d) })).sort((a, b) => a.d - b.d).slice(0, 12);
+  sorted.forEach(({ c }, i) => {
+    const m = mbCars[i];
+    const hd = cl.at(c.s - c.dir * c.v.L / 2, c.d, m.a);
+    cl.at(c.s + c.dir * c.v.L / 2, c.d, m.b);
+    m.a.y += c.v.H * 0.45; m.b.y += c.v.H * 0.45;
+    m.r = Math.max(c.v.W, c.v.H) / 2 + 0.25;
+    m.disp.set(Math.sin(hd), 0, -Math.cos(hd)).multiplyScalar(c.speed * c.dir * dt);
+  });
+  void camP; void tmpB;
+  post.prepare(rdt, mbCars.slice(0, sorted.length));
+
+  // sound
+  sound.update({
+    rpm: sim.rpm, load: state === 'ride' ? sim.throttle : 0.05, thr: sim.throttle, back: sim.backfire, lim: sim.limiter, cut: sim.shiftT > 0.05 ? 1 : 0,
+    on: state === 'over' || state === 'crash' ? Math.max(0, 1 - crashT * 0.8) : 1, v: state === 'crash' || state === 'over' ? tumble.v.length() : sim.v, lean: sim.lean, offroad: sim.offroad, muffle: state === 'menu' ? 0.5 : 0,
+  });
+
+  // HUD
+  if (state === 'ride') {
+    $('.spd', hud).textContent = String(fmtSpeed(sim.v));
+    $('.unit', hud).textContent = unit();
+    $('.gear', hud).textContent = String(sim.gear);
+    $('.pts', hud).textContent = fmt(run.score);
+    $('.mult', hud).textContent = run.mult > 1 ? `×${run.mult}` : '';
+    ($('.ct u', hud) as HTMLElement).style.width = `${Math.max(0, run.comboT / 4) * 100}%`;
+    if (hintT > 0) { hintT -= rdt; if (hintT <= 0) hint('', 0); }
+  }
+
+  // a simple governor: hold ~60 fps by trading pixels
+  govT += rdt;
+  if (!LITE && govT > 2) {
+    govT = 0;
+    const want = frameAvg > 19 ? pixelRatio - 0.1 : frameAvg < 14.5 ? pixelRatio + 0.05 : pixelRatio;
+    const nr = THREE.MathUtils.clamp(want, 0.6, maxRatio);
+    if (Math.abs(nr - pixelRatio) > 0.01) { pixelRatio = nr; renderer.setPixelRatio(pixelRatio); post.setSize(innerWidth, innerHeight); }
+  }
+
+  post.render(rdt);
+}
+
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight, false);
+  post.setSize(innerWidth, innerHeight);
+  rider.camera.aspect = innerWidth / innerHeight;
+  rider.camera.updateProjectionMatrix();
+});
+
+// ---------------------------------------------------------------- boot
+
+async function boot() {
+  try {
+    step('Loading the road', 0.05);
+    const [asphalt, asphaltN, grass, grassN, concrete, impC, impN] = await Promise.all([
+      loadTex(`${B}saltwater/tex/asphalt_02_c.webp`, true), loadTex(`${B}saltwater/tex/asphalt_02_n.webp`, false),
+      loadTex(`${B}textures/grass_c.webp`, true), loadTex(`${B}textures/grass_n.webp`, false),
+      loadTex(`${B}textures/wear_concrete.webp`, true),
+      loadTex(`${B}trees/imp_c.webp`, false, false), loadTex(`${B}trees/imp_n.webp`, false, false),
+    ]);
+    asphaltN.repeat.set(1 / 3.6, 1 / 3.6);
+    grass.repeat.set(1, 1);
+    impC.generateMipmaps = true; impC.minFilter = THREE.LinearMipmapLinearFilter;
+    mats = makeMaterials(LAYOUTS.divided, { asphalt, asphaltN, grass, grassN, concrete, signs: makeSignAtlas() });
+    trees = new Trees(LITE ? 2400 : 4200, impC, impN);
+    world.add(trees.mesh);
+    step('Loading traffic', 0.2);
+    traffic = new Traffic(cl, LAYOUTS.divided);
+    world.add(traffic.group);
+    await Promise.all([traffic.load((f) => step('Loading traffic', 0.2 + f * 0.6)), rider.load()]);
+    step('Building the highway', 0.85);
+    await new Promise((r) => setTimeout(r, 30));
+    showMenu();
+    // compile everything once before the curtain lifts
+    renderer.compile(scene, rider.camera);
+    step('Ready', 1);
+    $('#loading').classList.add('done');
+    (window as unknown as { __ready: boolean }).__ready = true;
+    requestAnimationFrame(frame);
+    if (Q.get('autoplay') === '1') startRide();
+  } catch (e) {
+    console.error(e);
+    const el = $('#loading .lerr');
+    if (el) el.textContent = String((e as Error)?.stack || e);
+  }
+}
+(window as unknown as { __sl: unknown }).__sl = { get sim() { return sim; }, get traffic() { return traffic; }, get state() { return state; }, rider, post, scene, renderer, startRide, crash, applyLook, get run() { return run; }, keys, get frame() { return frameAvg; }, get ratio() { return pixelRatio; } };
+boot();
