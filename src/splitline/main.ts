@@ -130,46 +130,47 @@ function streamChunks(s: number, budget = 1) {
 }
 
 const pmrem = new THREE.PMREMGenerator(renderer);
-let envRT: THREE.WebGLRenderTarget | null = null;
+let lookReady: Promise<void> = Promise.resolve();
+let lookSeq = 0;
 function applyLook(id: TimeId) {
   timeId = id;
   look = LOOKS[id];
   const night = id === 'night';
-  sky.apply(look, night);
-  hemi.color.set(look.hemiSky); hemi.groundColor.set(look.hemiGround); hemi.intensity = look.hemiI;
-  sun.color.set(look.sunCol); sun.intensity = look.sunI;
-  (scene.fog as THREE.FogExp2).color.set(look.fog);
+  const seq = ++lookSeq;
   (scene.fog as THREE.FogExp2).density = look.fogD;
   mats.roadU.uWet.value = look.wet;
   mats.roadU.uLamp.value = look.lamps;
   mats.lamp.emissiveIntensity = look.lamps * 28;
   mats.sign.emissiveIntensity = night ? 0.08 : 0;
-  mats.reflector.emissiveIntensity = night ? 0.35 : 0.02;
+  mats.reflector.emissiveIntensity = night ? 0.6 : look.lamps * 0.3 + 0.02;
   mats.ground.color.set(look.groundCol);
   trees.uniforms.uTint.value.set(look.treeTint);
-  trees.uniforms.uAmb.value.set(look.hemiSky).multiplyScalar(look.hemiI * 0.45);
-  trees.uniforms.uSunCol.value.set(look.sunCol).multiplyScalar(look.sunI * 0.8);
-  trees.uniforms.uSun.value.set(...look.sunDir).normalize();
   traffic.u.uLampK.value = look.carLights;
-  traffic.u.uHeadK.value = night ? 1.6 : look.carLights * 0.6;
-  (traffic.glare.material as THREE.ShaderMaterial).uniforms.uK.value = night ? 1.2 : look.carLights * 0.35;
-  rider.headlight.intensity = night ? 160 : 0;
+  traffic.u.uHeadK.value = night ? 1.6 : look.carLights * 0.7;
+  (traffic.glare.material as THREE.ShaderMaterial).uniforms.uK.value = night ? 1.2 : look.carLights * 0.45;
+  rider.headlight.intensity = night ? 160 : look.headlight * 60;
   post.bloom.intensity = look.bloom;
   const g = post.grade.uniforms;
   g.get('uSat')!.value = look.grade.sat;
   g.get('uContrast')!.value = look.grade.contrast;
   (g.get('uLift')!.value as THREE.Vector3).set(...look.grade.lift);
   (g.get('uGain')!.value as THREE.Vector3).set(...look.grade.gain);
-  renderer.toneMappingExposure = look.exposure;
-  // reflections: the sky itself
-  const envScene = new THREE.Scene();
-  const s2 = new Sky(); s2.apply(look, night); envScene.add(s2.mesh);
-  envRT?.dispose();
-  envRT = pmrem.fromScene(envScene, 0.02, 1, 6000);
-  scene.environment = envRT.texture;
-  scene.environmentIntensity = night ? 0.25 : 0.9;
-  (s2.mesh.material as THREE.Material).dispose(); s2.mesh.geometry.dispose();
-  scene.background = null;
+  post.setExposure(look.exposure);
+  hemi.intensity = 0;
+  lookReady = sky.load(look, pmrem).then((L) => {
+    if (seq !== lookSeq) return;
+    scene.environment = L.envTex;
+    scene.environmentIntensity = look.envI;
+    scene.background = null;
+    (scene.fog as THREE.FogExp2).color.copy(L.fog);
+    sun.color.copy(L.sunColor);
+    sun.intensity = look.sunI;
+    sun.userData.dir = L.sunDir.clone();
+    trees.uniforms.uAmb.value.copy(L.ambient).multiplyScalar(0.9);
+    trees.uniforms.uSunCol.value.copy(L.sunColor).multiplyScalar(look.sunI * 0.8);
+    trees.uniforms.uSun.value.copy(L.sunDir);
+    trees.uniforms.fogColor.value.copy(L.fog);
+  }).catch((e) => console.error('sky', e));
 }
 
 function setupMode(m: Mode, time: TimeId) {
@@ -181,6 +182,7 @@ function setupMode(m: Mode, time: TimeId) {
   mats.roadU.uLines.value = layout.lines.map((l) => new THREE.Vector4(l.d, l.w, l.dash, l.yellow));
   mats.roadU.uLanes.value = [0, 1, 2, 3, 4, 5].map((i) => (layout.lanes[i] ? layout.lanes[i].d : 999));
   mats.roadU.uEdge.value = layout.edge;
+  (mats.roadU.uRum.value as THREE.Vector3).set(layout.barrier ? 12.6 : 7.5, layout.barrier ? 1.5 : 0, layout.barrier ? 1 : 0);
   mats.roadU.uLampD.value = layout.barrier ? 0 : layout.rail + 1.5;
   traffic.setRoad(cl, layout);
   traffic.density = m.density * (LITE ? 0.8 : 1);
@@ -562,7 +564,18 @@ function frame(now: number) {
   rider.drawDash(sim, tAll, lightsOn);
   sky.u.uTime.value = tAll;
   sky.mesh.position.copy(rider.camera.getWorldPosition(tmpA));
+  if (sun.userData.dir) { sun.position.copy(tmpA).addScaledVector(sun.userData.dir, 200); sun.target.position.copy(tmpA); }
   traffic.sync(lightsOn, tmpA);
+  {
+    // the nearest lamps light the road
+    const L = traffic.lamps.sort((a, b) => a[7] - b[7]);
+    const RL = mats.roadU.uRL.value as THREE.Vector4[], RC = mats.roadU.uRC.value as THREE.Vector3[];
+    const n = Math.min(24, L.length);
+    const k = look.carLights * (timeId === 'night' ? 1.4 : 1);
+    for (let i = 0; i < n; i++) { RL[i].set(L[i][0], L[i][1], L[i][2], L[i][6] * k); RC[i].set(L[i][3], L[i][4], L[i][5]); }
+    mats.roadU.uRN.value = n;
+    mats.roadU.uRPM.value = timeId === 'night' ? 1 : timeId === 'dusk' ? 0.35 : 0.05;
+  }
 
   // the blur's cars: nearest 12
   const camP = tmpA;
@@ -638,6 +651,8 @@ async function boot() {
     step('Building the highway', 0.85);
     await new Promise((r) => setTimeout(r, 30));
     showMenu();
+    step('Loading the sky', 0.92);
+    await lookReady;
     // compile everything once before the curtain lifts
     renderer.compile(scene, rider.camera);
     step('Ready', 1);

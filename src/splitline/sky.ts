@@ -1,15 +1,24 @@
 import * as THREE from 'three';
 
-/** Times of day. Dusk is the look of the clip this game was made from: a flat white overcast, the land
- *  nearly black, colour drained, tail lights the brightest thing on the road. */
+/**
+ * Skies and light: real captured skies (Poly Haven HDRIs, CC0) converted into log-encoded WebP:
+ * `<id>_sky.webp` (4096 wide, the upper 56 % of the sphere: the background) and `<id>_env.webp`
+ * (1024 x 512, the whole sphere: image-based light and reflections). A value v (0..1) per channel
+ * decodes to radiance (2^(v R) - 1) / K (skies.json). The same sky lights the cars, the road's sheen,
+ * the fog and the trees, so everything sits in one light.
+ */
 export type TimeId = 'dusk' | 'night' | 'overcast' | 'golden';
 
 export interface Look {
-  zenith: string; horizon: string; ground: string; glow: string;
-  sunDir: [number, number, number]; sunCol: string; sunI: number;
-  hemiSky: string; hemiGround: string; hemiI: number;
-  fog: string; fogD: number;
-  exposure: number; clouds: number; cloudCol: string;
+  sky: string;
+  /** brightness of the sky (the HDRI is scaled so its median sky = this) */
+  skyLevel: number;
+  /** where the sun / bright patch sits: degrees right of straight ahead at the start */
+  sunAz: number;
+  sunI: number; sunTint: string;
+  envI: number;
+  exposure: number;
+  fogD: number; fogTint: string;
   lamps: number; headlight: number; carLights: number; wet: number;
   grade: { sat: number; contrast: number; lift: [number, number, number]; gain: [number, number, number] };
   treeTint: string; groundCol: string; bloom: number;
@@ -17,94 +26,149 @@ export interface Look {
 
 export const LOOKS: Record<TimeId, Look> = {
   dusk: {
-    zenith: '#7d8389', horizon: '#d9d6d1', ground: '#3a3a38', glow: '#e8ddd0',
-    sunDir: [0.2, 0.08, -0.98], sunCol: '#ffe2c4', sunI: 0.5,
-    hemiSky: '#c9ccd0', hemiGround: '#3b3934', hemiI: 1.35,
-    fog: '#b9b8b5', fogD: 0.0011,
-    exposure: 0.95, clouds: 0.95, cloudCol: '#c6c4c1',
-    lamps: 0.0, headlight: 0.0, carLights: 1, wet: 0.15,
-    grade: { sat: 0.72, contrast: 1.1, lift: [0.0, 0.004, 0.01], gain: [1.0, 0.99, 0.97] },
-    treeTint: '#6c7262', groundCol: '#4f5444', bloom: 0.9,
+    sky: 'beach_parking', skyLevel: 0.55, sunAz: 14, sunI: 0.35, sunTint: '#ffd2a8', envI: 1.0,
+    exposure: 1.25, fogD: 0.00105, fogTint: '#ffffff',
+    lamps: 0.55, headlight: 0.5, carLights: 1, wet: 0.35,
+    grade: { sat: 1.1, contrast: 1.08, lift: [0.004, 0.005, 0.012], gain: [1.03, 1.0, 0.97] },
+    treeTint: '#7f8a6c', groundCol: '#5c6346', bloom: 1.05,
   },
   overcast: {
-    zenith: '#8a96a3', horizon: '#dfe3e6', ground: '#4b4d48', glow: '#f2f2ee',
-    sunDir: [0.4, 0.5, -0.6], sunCol: '#fff6ea', sunI: 0.9,
-    hemiSky: '#dfe5ea', hemiGround: '#4c4a42', hemiI: 1.9,
-    fog: '#cbd1d6', fogD: 0.0008,
-    exposure: 1.0, clouds: 0.8, cloudCol: '#d8dcdf',
-    lamps: 0, headlight: 0, carLights: 0.35, wet: 0,
-    grade: { sat: 0.8, contrast: 1.08, lift: [0, 0, 0.005], gain: [1, 1, 1] },
-    treeTint: '#8a9474', groundCol: '#69734f', bloom: 0.6,
+    sky: 'belfast_open_field', skyLevel: 1.1, sunAz: -30, sunI: 0.5, sunTint: '#fff4e6', envI: 1.0,
+    exposure: 0.95, fogD: 0.0008, fogTint: '#ffffff',
+    lamps: 0, headlight: 0, carLights: 0.4, wet: 0.08,
+    grade: { sat: 1.12, contrast: 1.06, lift: [0, 0.002, 0.006], gain: [1.02, 1.0, 0.98] },
+    treeTint: '#8f9c74', groundCol: '#6d7a4b', bloom: 0.6,
   },
   golden: {
-    zenith: '#5d7fae', horizon: '#f3c48f', ground: '#4a3c30', glow: '#ffb46a',
-    sunDir: [-0.35, 0.09, -0.93], sunCol: '#ffbf80', sunI: 3.2,
-    hemiSky: '#a9b9d4', hemiGround: '#4a3a2c', hemiI: 1.0,
-    fog: '#d9b08c', fogD: 0.0009,
-    exposure: 0.95, clouds: 0.35, cloudCol: '#f0c8a0',
+    sky: 'kloppenheim_06', skyLevel: 0.9, sunAz: -18, sunI: 3.2, sunTint: '#ffbe85', envI: 0.9,
+    exposure: 0.95, fogD: 0.0008, fogTint: '#ffe8d0',
     lamps: 0, headlight: 0, carLights: 0.8, wet: 0,
-    grade: { sat: 0.85, contrast: 1.12, lift: [0.01, 0.005, 0.0], gain: [1.04, 1.0, 0.92] },
-    treeTint: '#7c7d5a', groundCol: '#6f6a48', bloom: 1.0,
+    grade: { sat: 1.08, contrast: 1.1, lift: [0.008, 0.004, 0.0], gain: [1.04, 1.0, 0.93] },
+    treeTint: '#8a8c62', groundCol: '#7a7448', bloom: 1.0,
   },
   night: {
-    zenith: '#05070b', horizon: '#1b1f27', ground: '#050505', glow: '#2a2622',
-    sunDir: [0.3, 0.5, -0.8], sunCol: '#8ea4c8', sunI: 0.06,
-    hemiSky: '#3a4458', hemiGround: '#151310', hemiI: 0.6,
-    fog: '#14171c', fogD: 0.0013,
-    exposure: 1.55, clouds: 0.6, cloudCol: '#20242a',
-    lamps: 1, headlight: 1, carLights: 1.4, wet: 0.45,
-    grade: { sat: 0.7, contrast: 1.1, lift: [0.0, 0.003, 0.008], gain: [1.0, 0.98, 0.95] },
-    treeTint: '#3a3e36', groundCol: '#2e3226', bloom: 1.25,
+    sky: 'kloppenheim_02', skyLevel: 0.05, sunAz: 30, sunI: 0.04, sunTint: '#a8b8d8', envI: 1.0,
+    exposure: 1.6, fogD: 0.0012, fogTint: '#ffffff',
+    lamps: 1, headlight: 1, carLights: 1.4, wet: 0.55,
+    grade: { sat: 1.0, contrast: 1.08, lift: [0.0, 0.003, 0.008], gain: [1.0, 0.98, 0.95] },
+    treeTint: '#5d6656', groundCol: '#3a4030', bloom: 1.3,
   },
 };
+
+interface SkyMeta { K: number; R: number; horizon: number[]; sky: number; sunPix: number[]; sunLum: number; h: number }
+
+export interface SkyLight {
+  envTex: THREE.Texture;
+  sunDir: THREE.Vector3;
+  sunColor: THREE.Color;
+  fog: THREE.Color;
+  /** average upper-hemisphere radiance (lights the impostor trees) */
+  ambient: THREE.Color;
+}
+
+const B = import.meta.env.BASE_URL;
+let manifest: Record<string, SkyMeta> | null = null;
+const imgCache = new Map<string, Promise<ImageBitmap>>();
+const bitmap = (url: string) => {
+  if (!imgCache.has(url)) imgCache.set(url, fetch(url).then((r) => r.blob()).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })));
+  return imgCache.get(url)!;
+};
+const envCache = new Map<string, SkyLight>();
 
 export class Sky {
   mesh: THREE.Mesh;
   u: { [k: string]: THREE.IUniform };
+  private texCache = new Map<string, THREE.Texture>();
   constructor() {
     this.u = {
-      uZen: { value: new THREE.Color() }, uHor: { value: new THREE.Color() }, uGnd: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() },
-      uSun: { value: new THREE.Vector3(0, 0.1, -1) }, uSunCol: { value: new THREE.Color() }, uClouds: { value: 0.8 }, uCloudCol: { value: new THREE.Color() },
-      uTime: { value: 0 }, uNight: { value: 0 }, uDisc: { value: 18 },
+      uTex: { value: null }, uK: { value: 1 }, uR: { value: 12 }, uScale: { value: 1 }, uShift: { value: 0 }, uH: { value: 0.56 },
+      uFog: { value: new THREE.Color() }, uHaze: { value: 0.35 }, uTime: { value: 0 },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.u, side: THREE.BackSide, depthWrite: false, fog: false,
       vertexShader: `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }`,
       fragmentShader: /* glsl */ `
-        uniform vec3 uZen, uHor, uGnd, uGlow, uSun, uSunCol, uCloudCol; uniform float uClouds, uTime, uNight, uDisc;
+        uniform sampler2D uTex; uniform float uK, uR, uScale, uShift, uH, uHaze; uniform vec3 uFog;
         varying vec3 vDir;
-        float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
-        float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
-        float fbm(vec2 p){ float a=0., w=.5; for(int i=0;i<6;i++){ a+=w*n(p); p=p*2.03+vec2(1.7,9.2); w*=.5; } return a; }
         void main(){
           vec3 d = normalize(vDir);
-          float y = d.y;
-          vec3 col = mix(uHor, uZen, pow(clamp(y, 0.0, 1.0), 0.55));
-          col = mix(col, uGnd, smoothstep(0.0, -0.06, y));
-          float sd = max(dot(d, normalize(uSun)), 0.0);
-          col += uGlow * pow(sd, 6.0) * 0.35 * (1.0 - uClouds * 0.5);
-          col += uSunCol * pow(sd, mix(900.0, 6000.0, uNight)) * uDisc * (1.0 - uClouds);
-          // a cloud deck: projected onto a plane, thinning to the horizon
-          if (y > 0.0) {
-            vec2 cp = d.xz / (y + 0.06) * 1.6 + vec2(uTime * 0.004, 0.0);
-            float c = fbm(cp);
-            float cov = smoothstep(1.0 - uClouds - 0.15, 1.0 - uClouds + 0.45, c);
-            vec3 cc = uCloudCol * (0.8 + 0.35 * fbm(cp * 2.0 + 4.0)) + uGlow * pow(sd, 4.0) * 0.25;
-            col = mix(col, cc, cov * smoothstep(0.0, 0.18, y) * 0.92);
-          }
-          // stars at night
-          if (uNight > 0.5 && y > 0.05) { vec2 g = floor(d.xz / (y + 0.2) * 220.0); col += vec3(smoothstep(0.996, 1.0, h(g))) * 0.5 * (1.0 - uClouds * 0.8); }
-          gl_FragColor = vec4(col, 1.0);
+          float u = fract(atan(d.z, d.x) * 0.15915494 + 0.5 + uShift);
+          float th = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265;
+          vec3 e = texture2D(uTex, vec2(u, 1.0 - min(th / uH, 0.999))).rgb;
+          vec3 L = (exp2(e * uR) - 1.0) / uK * uScale;
+          // the land in the photo, below its horizon, gives way to our own haze
+          float below = smoothstep(0.0, -0.045, d.y);
+          float near = 1.0 - smoothstep(0.0, 0.1, d.y);
+          L = mix(L, uFog, clamp(below + near * uHaze, 0.0, 1.0));
+          gl_FragColor = vec4(L, 1.0);
         }`,
     });
-    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(5000, 32, 16), mat);
+    this.mesh = new THREE.Mesh(new THREE.SphereGeometry(5000, 48, 24), mat);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -10;
   }
-  apply(l: Look, night: boolean) {
-    this.u.uZen.value.set(l.zenith); this.u.uHor.value.set(l.horizon); this.u.uGnd.value.set(l.ground); this.u.uGlow.value.set(l.glow);
-    this.u.uSun.value.set(...l.sunDir).normalize(); this.u.uSunCol.value.set(l.sunCol); this.u.uClouds.value = l.clouds; this.u.uCloudCol.value.set(l.cloudCol);
-    this.u.uNight.value = night ? 1 : 0;
-    this.u.uDisc.value = night ? 1.6 : 18;
+
+  /** load and apply a look's sky; returns the light it casts */
+  async load(look: Look, pmrem: THREE.PMREMGenerator): Promise<SkyLight> {
+    if (!manifest) manifest = await (await fetch(`${B}splitline/sky/skies.json`)).json();
+    const m = manifest![look.sky];
+    const W = 4096;
+    // turn the sky so its bright side sits look.sunAz degrees right of the road ahead
+    const uSun = (m.sunPix[0] + 0.5) / W;
+    const az = THREE.MathUtils.degToRad(look.sunAz);
+    const uWant = Math.atan2(-Math.cos(az), Math.sin(az)) / (2 * Math.PI) + 0.5;
+    const shift = uSun - uWant;
+    const scale = look.skyLevel / m.sky;
+    let tex = this.texCache.get(look.sky);
+    if (!tex) {
+      const skyBmp = await bitmap(`${B}splitline/sky/${look.sky}_sky.webp`);
+      tex = new THREE.Texture(skyBmp);
+      tex.colorSpace = THREE.NoColorSpace; tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = 4; tex.flipY = true;
+      tex.needsUpdate = true;
+      this.texCache.set(look.sky, tex);
+    }
+    this.u.uTex.value = tex;
+    this.u.uK.value = m.K; this.u.uR.value = m.R; this.u.uScale.value = scale; this.u.uShift.value = shift; this.u.uH.value = m.h;
+    const key = `${look.sky}|${scale}|${shift}|${look.sunTint}|${look.fogTint}`;
+    let light = envCache.get(key);
+    if (!light) {
+      const envBmp = await bitmap(`${B}splitline/sky/${look.sky}_env.webp`);
+      const ew = envBmp.width, eh = envBmp.height;
+      const c = document.createElement('canvas'); c.width = ew; c.height = eh;
+      const g = c.getContext('2d', { willReadFrequently: true })!;
+      g.drawImage(envBmp, 0, 0);
+      const px = g.getImageData(0, 0, ew, eh).data;
+      const data = new Float32Array(ew * eh * 4);
+      const off = Math.round(shift * ew);
+      const lut = new Float32Array(256);
+      for (let i = 0; i < 256; i++) lut[i] = ((Math.pow(2, (i / 255) * m.R) - 1) / m.K) * scale;
+      const amb = new THREE.Color(0, 0, 0); let an = 0;
+      for (let y = 0; y < eh; y++)
+        for (let x = 0; x < ew; x++) {
+          const sx = (((x + off) % ew) + ew) % ew;
+          const si = (y * ew + sx) * 4, di = ((eh - 1 - y) * ew + x) * 4;
+          data[di] = lut[px[si]]; data[di + 1] = lut[px[si + 1]]; data[di + 2] = lut[px[si + 2]]; data[di + 3] = 1;
+          if (y < eh * 0.45 && (x & 7) === 0 && (y & 3) === 0) { amb.r += data[di]; amb.g += data[di + 1]; amb.b += data[di + 2]; an++; }
+        }
+      amb.multiplyScalar(1 / an);
+      const dt = new THREE.DataTexture(data, ew, eh, THREE.RGBAFormat, THREE.FloatType);
+      dt.mapping = THREE.EquirectangularReflectionMapping;
+      dt.colorSpace = THREE.LinearSRGBColorSpace;
+      dt.magFilter = THREE.LinearFilter; dt.minFilter = THREE.LinearFilter;
+      dt.needsUpdate = true;
+      const rt = pmrem.fromEquirectangular(dt);
+      dt.dispose();
+      const th = ((m.sunPix[1] + 0.5) / 2048) * Math.PI;
+      const phi = ((m.sunPix[0] + 0.5) / W - shift - 0.5) * 2 * Math.PI;
+      const sunDir = new THREE.Vector3(Math.cos(phi) * Math.sin(th), Math.cos(th), Math.sin(phi) * Math.sin(th));
+      sunDir.y = Math.max(sunDir.y, 0.07);
+      sunDir.normalize();
+      const fog = new THREE.Color(m.horizon[0], m.horizon[1], m.horizon[2]).multiplyScalar(scale).multiply(new THREE.Color(look.fogTint));
+      light = { envTex: rt.texture, sunDir, sunColor: new THREE.Color(look.sunTint), fog, ambient: amb };
+      envCache.set(key, light);
+    }
+    this.u.uFog.value.copy(light.fog);
+    return light;
   }
 }

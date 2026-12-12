@@ -156,72 +156,120 @@ export function makeMaterials(layout: Layout, tex: { asphalt: THREE.Texture; asp
     uWet: { value: 0 },
     uLamp: { value: 0 },
     uLampD: { value: layout.barrier ? 0 : layout.rail + 1.5 },
+    uRum: { value: new THREE.Vector3(layout.barrier ? 12.6 : 7.5, layout.barrier ? 1.5 : 0, layout.barrier ? 1 : 0) },
+    uRPM: { value: 0.2 },
+    uRL: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) },
+    uRC: { value: Array.from({ length: 24 }, () => new THREE.Vector3()) },
+    uRN: { value: 0 },
   };
-  const road = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, normalMap: tex.asphaltN, normalScale: new THREE.Vector2(0.9, 0.9) });
+  const road = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, normalMap: tex.asphaltN, normalScale: new THREE.Vector2(1.25, 1.25), envMapIntensity: 1.0 });
   road.defines = { USE_UV: '' };
   road.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, roadU);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform sampler2D uAsph; uniform vec4 uLines[8]; uniform float uLanes[6]; uniform float uEdge; uniform float uWet; uniform float uLamp; uniform float uLampD;
+uniform sampler2D uAsph; uniform vec4 uLines[8]; uniform float uLanes[6]; uniform float uEdge; uniform float uWet; uniform float uLamp; uniform float uLampD; uniform vec3 uRum; uniform float uRPM; uniform vec4 uRL[24]; uniform vec3 uRC[24]; uniform int uRN;
 varying vec3 vWp;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
 float roadMark; float roadRough;`)
       .replace('#include <map_fragment>', `
 {
-  float s = vUv.x, d = vUv.y;
+  float s = vUv.x, d = vUv.y, ad = abs(d);
   vec2 tuv = vec2(d, s) / 3.6;
   vec3 a = texture2D(uAsph, tuv).rgb;
-  vec3 a2 = texture2D(uAsph, tuv * 0.23 + 0.37).rgb;
-  vec3 base = mix(a, a2, 0.35);
+  vec3 a2 = texture2D(uAsph, tuv * 0.21 + 0.37).rgb;
+  vec3 a3 = texture2D(uAsph, tuv * 3.7 + 0.11).rgb;
+  vec3 base = mix(a, a2, 0.35) * (0.82 + 0.36 * dot(a3, vec3(0.333)));
   float lum = dot(base, vec3(0.333));
-  base = mix(vec3(lum), base, 0.35) * 0.82;
-  // large patches: resurfaced strips, darker sealant, faded lanes
+  base = mix(vec3(lum), base, 0.55) * vec3(0.96, 0.95, 0.92) * 0.78;
+  // large-scale: resurfaced strips, darker sealed patches with a seam, sun-faded areas
   float big = n21(vec2(s / 60.0, d / 9.0));
   float patchy = smoothstep(0.62, 0.66, n21(vec2(s / 35.0 + 3.1, floor(d / 3.7))));
-  base *= 0.9 + big * 0.2;
-  base = mix(base, base * 0.72, patchy * 0.6);
-  // wheel paths: polished darker bands in each lane, an oil stain line between them
+  float seam = smoothstep(0.66, 0.645, n21(vec2(s / 35.0 + 3.1, floor(d / 3.7)))) * patchy;
+  base *= 0.88 + big * 0.24;
+  base = mix(base, base * vec3(0.66, 0.66, 0.68), patchy * 0.65);
+  // wheel paths: polished and darker in each lane, an oil stain line between them
   float wear = 0.0, oil = 0.0;
   for (int i = 0; i < 6; i++) {
     float x = d - uLanes[i];
-    wear += exp(-pow((abs(x) - 0.82) / 0.3, 2.0));
-    oil += exp(-pow(x / 0.35, 2.0));
+    wear += exp(-pow((abs(x) - 0.82) / 0.32, 2.0));
+    oil += exp(-pow(x / 0.32, 2.0));
   }
-  base *= 1.0 - wear * 0.13 - oil * 0.12 * (0.6 + 0.4 * n21(vec2(s / 3.0, d)));
-  // tar snakes (crack sealant)
-  float crack = smoothstep(0.985, 1.0, 1.0 - abs(n21(vec2(s / 7.0, d / 2.5)) - 0.5) * 2.0) * step(0.55, n21(vec2(s / 40.0, d / 5.0 + 9.0)));
-  base = mix(base, vec3(0.018), crack * 0.8);
-  // lines
-  float m = 0.0; vec3 mc = vec3(0.78);
+  float oilN = 0.55 + 0.45 * n21(vec2(s / 2.3, d * 1.7));
+  base *= 1.0 - wear * 0.12 - oil * 0.16 * oilN;
+  // skid marks now and then
+  float skid = step(0.86, n21(vec2(floor(s / 40.0), 7.0))) * smoothstep(0.0, 4.0, mod(s, 40.0)) * smoothstep(26.0, 14.0, mod(s, 40.0));
+  float sk = 0.0;
+  for (int i = 0; i < 6; i++) { float x = d - uLanes[i] + 0.2 * sin(s * 0.08 + float(i)); sk += exp(-pow((abs(x) - 0.78) / 0.09, 2.0)); }
+  base *= 1.0 - skid * sk * 0.45;
+  // tar snakes (crack sealant): glossy black ribbons
+  float cn = n21(vec2(s / 7.0, d / 2.5)) + 0.25 * n21(vec2(s / 1.3, d / 0.9));
+  float crack = smoothstep(0.035, 0.0, abs(cn - 0.62)) * step(0.5, n21(vec2(s / 40.0, d / 5.0 + 9.0)));
+  base = mix(base, vec3(0.012), crack * 0.85);
+  // painted lines (worn, beaded)
+  float m = 0.0; vec3 mc = vec3(0.8);
   float fw = max(fwidth(d), 0.002);
   for (int i = 0; i < 8; i++) {
     vec4 L = uLines[i];
     float e = smoothstep(L.y * 0.5 + fw, L.y * 0.5 - fw, abs(d - L.x));
-    float dash = L.z > 0.5 ? step(fract(s / 12.0), 0.25) : 1.0;
+    float dash = L.z > 0.5 ? smoothstep(0.255, 0.245, fract(s / 12.0)) * smoothstep(0.0, 0.006, fract(s / 12.0)) : 1.0;
     float k = e * dash;
-    if (k > m) { m = k; mc = L.w > 0.5 ? vec3(0.62, 0.46, 0.12) : vec3(0.74); }
+    if (k > m) { m = k; mc = L.w > 0.5 ? vec3(0.7, 0.5, 0.1) : vec3(0.82); }
   }
-  float worn = 0.55 + 0.45 * smoothstep(0.2, 0.7, n21(vec2(s / 2.0, d * 7.0)));
-  m *= worn * (1.0 - wear * 0.35);
-  // the edge: rough gravel + dirt where the asphalt meets the verge
-  float edge = smoothstep(uEdge - 0.6, uEdge, abs(d));
-  base = mix(base, vec3(0.06, 0.055, 0.05), edge * 0.7);
-  roadMark = m;
-  roadRough = mix(0.9 - wear * 0.12, 0.6, m) - uWet * (0.55 - wear * 0.1);
+  float worn = 0.5 + 0.5 * smoothstep(0.15, 0.7, n21(vec2(s / 1.7, d * 9.0))) * (0.7 + 0.3 * n21(vec2(s * 6.0, d * 40.0)));
+  m *= worn * (1.0 - wear * 0.3);
+  // raised pavement markers between the dashes (retroreflective)
+  float rpm = 0.0;
+  for (int i = 0; i < 8; i++) {
+    vec4 L = uLines[i];
+    if (L.z < 0.5) continue;
+    vec2 q = vec2(d - L.x, mod(s, 12.0) - 7.5);
+    rpm = max(rpm, smoothstep(0.07, 0.05, max(abs(q.x), abs(q.y))));
+  }
+  // rumble strips: milled grooves outside the edge line (and inside the median line)
+  float rz = smoothstep(uRum.x + 0.25, uRum.x + 0.3, ad) * smoothstep(uRum.x + 0.75, uRum.x + 0.7, ad);
+  rz += uRum.z * smoothstep(uRum.y - 0.75, uRum.y - 0.7, ad) * smoothstep(uRum.y - 0.25, uRum.y - 0.3, ad);
+  float groove = rz * smoothstep(0.35, 0.65, abs(fract(s / 0.3) * 2.0 - 1.0));
+  base *= 1.0 - groove * 0.35;
+  // the shoulder edge: loose gravel and dirt where the asphalt meets the verge
+  float edge = smoothstep(uEdge - 0.7, uEdge, ad);
+  base = mix(base, vec3(0.07, 0.062, 0.052) * (0.7 + 0.6 * n21(vec2(s * 3.0, d * 5.0))), edge * 0.75);
+  roadMark = max(m, rpm);
+  // aggregate: stones in the mix catch the light at grazing angles
+  float agg = step(0.93, h21(floor(vec2(s, d) * 55.0)));
+  roadRough = mix(0.86 - wear * 0.2 - agg * 0.35 - crack * 0.4, 0.5, m) + groove * 0.05 - uWet * (0.58 - wear * 0.12);
+  roadRough = clamp(roadRough, 0.08, 1.0);
   base = mix(base, mc, m);
-  base *= 1.0 - uWet * 0.35;
+  base = mix(base, vec3(0.85, 0.85, 0.8), rpm);
+  base *= 1.0 - uWet * 0.38;
   // overhead lamps: pools of light every 50 m along the poles
   float lp = 0.0;
   if (uLamp > 0.0) {
     float ss = mod(s + 25.0, 50.0) - 25.0;
-    float dd = abs(d) - uLampD - 3.0;
+    float dd = ad - uLampD - 3.0;
     lp = exp(-(ss * ss) / 120.0 - (dd * dd) / 60.0) + 0.04 * exp(-(dd * dd) / 300.0);
   }
   diffuseColor.rgb *= base;
   totalEmissiveRadiance += base * lp * uLamp * vec3(1.0, 0.7, 0.4) * 2.6 * (1.0 + uWet * 1.5 * (1.0 - roadRough));
+  totalEmissiveRadiance += vec3(1.0, 0.95, 0.8) * rpm * uRPM * 1.4;
+  // car lamps on the road: glossy reflections (long streaks on a wet road) and a little spill
+  vec3 V = normalize(cameraPosition - vWp);
+  float a2r = pow(mix(0.42, 0.16, uWet) * (0.6 + roadRough * 0.6), 2.0);
+  for (int i = 0; i < 24; i++) {
+    if (i >= uRN) break;
+    vec3 Lp = uRL[i].xyz - vWp;
+    float dist2 = dot(Lp, Lp);
+    vec3 Ld = Lp * inversesqrt(dist2);
+    vec3 H = normalize(Ld + V);
+    float nh = max(H.y, 0.0);
+    float dd2 = nh * nh * (a2r - 1.0) + 1.0;
+    float D = a2r / (3.14159 * dd2 * dd2);
+    float F = 0.04 + 0.96 * pow(1.0 - max(dot(V, H), 0.0), 5.0);
+    float spill = 0.6 / (1.0 + dist2 * 0.5);
+    totalEmissiveRadiance += uRC[i] * uRL[i].w * (D * F * (0.35 + uWet * 1.6) * max(Ld.y, 0.0) / (1.0 + dist2 * 0.004) + spill * base * max(Ld.y, 0.0));
+  }
 }`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roadRough, 0.06, 1.0);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>');

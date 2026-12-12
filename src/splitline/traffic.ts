@@ -43,17 +43,7 @@ const PER_VARIANT = 10;
 type Part = { geo: THREE.BufferGeometry; mat: THREE.Material };
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
-function patchLamps(mat: THREE.Material, u: { [k: string]: THREE.IUniform }) {
-  const m = mat as THREE.MeshStandardMaterial;
-  if (!m.emissiveMap && !(m.emissive && m.emissive.getHex() !== 0)) return;
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uBlink = u.uBlink; sh.uniforms.uLampK = u.uLampK; sh.uniforms.uHeadK = u.uHeadK;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aLamp; varying vec4 vLamp; varying vec3 vLocal;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = aLamp; vLocal = position;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uBlink; uniform float uLampK; uniform float uHeadK; varying vec4 vLamp; varying vec3 vLocal;')
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+const LAMP_GLSL = /* glsl */ `
 {
   vec3 e = totalEmissiveRadiance;
   float red = step(e.g * 2.5 + 0.02, e.r);
@@ -62,13 +52,78 @@ function patchLamps(mat: THREE.Material, u: { [k: string]: THREE.IUniform }) {
   float rear = step(vLocal.z, 0.0);
   float sideL = step(0.0, vLocal.x);
   float sig = mix(vLamp.z, vLamp.y, sideL) * uBlink;
-  float k = red * (0.5 * vLamp.w * uLampK + vLamp.x * 2.6 + 0.04)
-          + amber * (0.03 + sig * 3.0)
-          + white * mix(vLamp.w * uHeadK * 1.6 + 0.04, 0.03, rear);
+  float k = red * (1.1 * vLamp.w * uLampK + vLamp.x * 5.0 + 0.05)
+          + amber * (0.04 + sig * 5.0)
+          + white * mix(vLamp.w * uHeadK * 2.2 + 0.05, 0.04, rear);
   totalEmissiveRadiance = e * k;
-}`);
+}`;
+
+/**
+ * The Kiln cars' materials, made to look like cars: the opaque palette (paint, trim, rubber, chrome)
+ * becomes clear-coated where it is glossy (paint and chrome, not tyres or plastics: the clear coat is
+ * masked by the palette's own roughness), the glass dark and mirror-like, the underside and wheel
+ * wells occluded and a film of road grime low on the body; lamps driven per instance.
+ */
+const upgraded = new Map<THREE.Material, THREE.Material>();
+function upgradeCarMaterial(src: THREE.Material, lod: number, u: { [k: string]: THREE.IUniform }): THREE.Material {
+  const key = upgraded.get(src);
+  if (key) return key;
+  const m0 = src as THREE.MeshStandardMaterial;
+  const game = (m0.userData?.game?.key as string | undefined) ?? '';
+  const glass = m0.transparent || /glass/.test(game);
+  let m: THREE.MeshStandardMaterial;
+  if (glass) {
+    m = new THREE.MeshPhysicalMaterial({
+      color: 0x0b0f12, roughness: 0.04, metalness: 0.0, transparent: true, opacity: 0.86, depthWrite: false,
+      envMapIntensity: 1.6, clearcoat: 0, ior: 1.52, specularIntensity: 1,
+    });
+    m.userData.twoPass = false;
+  } else if (lod < 2) {
+    const pm = new THREE.MeshPhysicalMaterial();
+    THREE.MeshStandardMaterial.prototype.copy.call(pm, m0);
+    pm.clearcoat = 1; pm.clearcoatRoughness = 0.035; pm.envMapIntensity = 1.15;
+    m = pm;
+  } else {
+    m = m0.clone();
+  }
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uBlink = u.uBlink; sh.uniforms.uLampK = u.uLampK; sh.uniforms.uHeadK = u.uHeadK;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aLamp; varying vec4 vLamp; varying vec3 vLocal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = aLamp; vLocal = position;');
+    let f = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uBlink; uniform float uLampK; uniform float uHeadK; varying vec4 vLamp; varying vec3 vLocal;');
+    if (!glass) {
+      f = f
+        .replace('#include <map_fragment>', '#include <map_fragment>\nfloat lowK = smoothstep(0.08, 0.62, vLocal.y);\ndiffuseColor.rgb *= mix(vec3(0.62, 0.58, 0.52), vec3(1.0), lowK);')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nfloat ccMask = smoothstep(0.52, 0.3, roughnessFactor) * mix(0.35, 1.0, lowK);\nroughnessFactor = mix(roughnessFactor, min(1.0, roughnessFactor + 0.25), 1.0 - lowK);')
+        .replace('material.clearcoat = clearcoat;', 'material.clearcoat = clearcoat * ccMask;')
+        .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+{
+  float ao = mix(0.22, 1.0, smoothstep(0.02, 0.5, vLocal.y));
+  reflectedLight.indirectDiffuse *= ao;
+  reflectedLight.indirectSpecular *= mix(0.35, 1.0, smoothstep(0.02, 0.45, vLocal.y));
+}`)
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + LAMP_GLSL);
+    }
+    sh.fragmentShader = f;
   };
+  m.customProgramCacheKey = () => `car${glass ? 'g' : lod < 2 ? 'p' : 's'}`;
   m.needsUpdate = true;
+  upgraded.set(src, m);
+  return m;
+}
+
+function patchTruck(mat: THREE.Material, u: { [k: string]: THREE.IUniform }) {
+  const m = mat as THREE.MeshStandardMaterial;
+  if (m.emissive.getHex() === 0) return m;
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uBlink = u.uBlink; sh.uniforms.uLampK = u.uLampK; sh.uniforms.uHeadK = u.uHeadK;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aLamp; varying vec4 vLamp; varying vec3 vLocal;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = aLamp; vLocal = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uBlink; uniform float uLampK; uniform float uHeadK; varying vec4 vLamp; varying vec3 vLocal;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + LAMP_GLSL);
+  };
+  m.customProgramCacheKey = () => 'truckLamp';
+  return m;
 }
 
 /** a semi: cab + 16 m box trailer, built here (no Kiln truck yet) */
@@ -111,6 +166,8 @@ export class Traffic {
   shadow: THREE.InstancedMesh;
   glare: THREE.InstancedMesh;
   private glareA: THREE.InstancedBufferAttribute;
+  /** this frame's lamps for the road's reflections: x, y, z, r, g, b, strength, distance */
+  lamps: number[][] = [];
   private r = rng(4242);
   private nextId = 1;
   density = 1;
@@ -122,10 +179,10 @@ export class Traffic {
     const c = document.createElement('canvas'); c.width = c.height = 64;
     const g = c.getContext('2d')!;
     const grad = g.createRadialGradient(32, 32, 4, 32, 32, 32);
-    grad.addColorStop(0, 'rgba(0,0,0,0.85)'); grad.addColorStop(0.6, 'rgba(0,0,0,0.5)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+    grad.addColorStop(0, 'rgba(0,0,0,0.97)'); grad.addColorStop(0.45, 'rgba(0,0,0,0.85)'); grad.addColorStop(0.75, 'rgba(0,0,0,0.35)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
     const st = new THREE.CanvasTexture(c);
-    this.shadow = new THREE.InstancedMesh(sg, new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false, opacity: 0.85, color: 0x000000, fog: false, polygonOffset: true, polygonOffsetFactor: -2 }), 160);
+    this.shadow = new THREE.InstancedMesh(sg, new THREE.MeshBasicMaterial({ map: st, transparent: true, depthWrite: false, color: 0x000000, fog: false, opacity: 1, polygonOffset: true, polygonOffsetFactor: -2 }), 160);
     this.shadow.frustumCulled = false;
     this.shadow.count = 0;
     this.shadow.renderOrder = 1;
@@ -192,8 +249,7 @@ export class Traffic {
       const meshes = parts.map(({ geo, mat }) => {
         const g = levels.indexOf(parts) < li ? geo.clone() : geo;
         g.setAttribute('aLamp', lamp);
-        patchLamps(mat, this.u);
-        const im = new THREE.InstancedMesh(g, mat, n);
+        const im = new THREE.InstancedMesh(g, truck ? patchTruck(mat, this.u) : upgradeCarMaterial(mat, li, this.u), n);
         im.count = 0;
         im.visible = false;
         im.frustumCulled = false;
@@ -405,6 +461,7 @@ export class Traffic {
   /** write every car's matrix and lamps */
   sync(lightsOn: number, camPos: THREE.Vector3) {
     let sh = 0, gl = 0;
+    this.lamps.length = 0;
     const ga = this.glareA.array as Float32Array;
     const used = new Map<Variant, number[]>();
     for (const c of this.cars) {
@@ -455,6 +512,10 @@ export class Traffic {
           ga[gl * 4 + 2] = 0;
           ga[gl * 4 + 3] = head ? 0.55 : brake ? 0.32 : 0.22;
           gl++;
+          if (dist < 160) {
+            const w = head ? lightsOn * 2.2 : lightsOn * (brake ? 1.6 : 0.45);
+            if (w > 0.01) this.lamps.push([this.P.x + rx * lx + fx * along, this.P.y + ly, this.P.z + rz * lx + fz * along, head ? 1 : 1, head ? 0.88 : 0.06, head ? 0.72 : 0.03, w, dist]);
+          }
         }
       }
     }

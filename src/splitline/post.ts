@@ -13,7 +13,7 @@ import {
 
 const MB_FRAG = /* glsl */ `
 uniform mat4 uInvProj; uniform mat4 uInvViewRot; uniform mat4 uPrevViewRotProj;
-uniform vec3 uCamDelta; uniform float uScale; uniform float uNear;
+uniform vec3 uCamDelta; uniform float uScale; uniform float uNear; uniform float uNearDepth;
 uniform vec4 uCarA[12]; uniform vec4 uCarB[12]; uniform vec3 uCarD[12]; uniform int uCars;
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
@@ -37,15 +37,17 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   vec2 puv = pc.xy / pc.w * 0.5 + 0.5;
   vec2 vel = (uv - puv) * uScale;
   float len = length(vel);
-  float maxL = 0.09;
+  float maxL = 0.13;
   if (len > maxL) vel *= maxL / len;
   if (len < 0.0006) { outputColor = inputColor; return; }
   vec3 acc = inputColor.rgb; float w = 1.0;
   float jit = fract(sin(dot(uv * 913.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-  for (int i = 1; i <= 12; i++) {
-    float t = (float(i) + jit) / 12.0 - 0.5;
-    vec2 suv = uv - vel * t;
-    acc += texture2D(inputBuffer, clamp(suv, 0.001, 0.999)).rgb;
+  for (int i = 1; i <= 16; i++) {
+    float t = (float(i) + jit) / 16.0 - 0.5;
+    vec2 suv = clamp(uv - vel * t, 0.001, 0.999);
+    // never gather the rider's own bike into the world behind it
+    if (readDepth(suv) < uNearDepth) continue;
+    acc += texture2D(inputBuffer, suv).rgb;
     w += 1.0;
   }
   outputColor = vec4(acc / w, inputColor.a);
@@ -62,6 +64,7 @@ export class MotionBlurEffect extends Effect {
         ['uCamDelta', new THREE.Uniform(new THREE.Vector3())],
         ['uScale', new THREE.Uniform(1)],
         ['uNear', new THREE.Uniform(1.7)],
+        ['uNearDepth', new THREE.Uniform(0)],
         ['uCarA', new THREE.Uniform(Array.from({ length: 12 }, () => new THREE.Vector4()))],
         ['uCarB', new THREE.Uniform(Array.from({ length: 12 }, () => new THREE.Vector4()))],
         ['uCarD', new THREE.Uniform(Array.from({ length: 12 }, () => new THREE.Vector3()))],
@@ -96,6 +99,14 @@ export class GradeEffect extends Effect {
   }
 }
 
+export class ExposureEffect extends Effect {
+  constructor() {
+    super('Exposure', 'uniform float uExp; void mainImage(const in vec4 c, const in vec2 uv, out vec4 o){ o = vec4(c.rgb * uExp, c.a); }', {
+      uniforms: new Map<string, THREE.Uniform>([['uExp', new THREE.Uniform(1)]]),
+    });
+  }
+}
+
 export interface PostOpts { msaa: number; blur: boolean; lite: boolean }
 
 export class Post {
@@ -103,6 +114,7 @@ export class Post {
   mb: MotionBlurEffect | null = null;
   bloom: BloomEffect;
   grade: GradeEffect;
+  exposure = new ExposureEffect();
   ca: ChromaticAberrationEffect | null = null;
   vignette: VignetteEffect;
   noise: NoiseEffect | null = null;
@@ -117,12 +129,12 @@ export class Post {
     this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.85, luminanceSmoothing: 0.25, intensity: 0.9, radius: 0.72 });
     this.grade = new GradeEffect();
     this.vignette = new VignetteEffect({ offset: 0.32, darkness: 0.55 });
-    const tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
+    const tone = new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL });
     if (o.blur && !o.lite) {
       this.mb = new MotionBlurEffect();
       this.composer.addPass(new EffectPass(camera, this.mb));
     }
-    const effects: Effect[] = [this.bloom, tone, this.grade, this.vignette];
+    const effects: Effect[] = [this.exposure, this.bloom, tone, this.grade, this.vignette];
     if (!o.lite) {
       this.ca = new ChromaticAberrationEffect({ offset: new THREE.Vector2(0.0006, 0.0004), radialModulation: true, modulationOffset: 0.35 });
       this.noise = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: false });
@@ -138,6 +150,8 @@ export class Post {
 
   setSize(w: number, h: number) { this.composer.setSize(w, h); }
 
+  setExposure(e: number) { this.exposure.uniforms.get('uExp')!.value = e; }
+
   cut() { this.havePrev = false; }
 
   /** feed the blur: cars near the camera as capsules with their per-frame displacement */
@@ -151,11 +165,13 @@ export class Post {
     const viewRot = rot.clone().transpose();
     const rotProj = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, viewRot);
     (u.get('uInvProj')!.value as THREE.Matrix4).copy(cam.projectionMatrixInverse);
+    const nz = new THREE.Vector4(0, 0, -1.7, 1).applyMatrix4(cam.projectionMatrix);
+    u.get('uNearDepth')!.value = (nz.z / nz.w) * 0.5 + 0.5;
     (u.get('uInvViewRot')!.value as THREE.Matrix4).copy(rot);
     if (!this.havePrev) { this.prevPos.copy(pos); this.prevRotProj.copy(rotProj); this.havePrev = true; }
     (u.get('uPrevViewRotProj')!.value as THREE.Matrix4).copy(this.prevRotProj);
     (u.get('uCamDelta')!.value as THREE.Vector3).copy(pos).sub(this.prevPos);
-    u.get('uScale')!.value = this.blurStrength * Math.min(2.5, (1 / 60) / Math.max(dt, 1e-3)) * 0.9;
+    u.get('uScale')!.value = this.blurStrength * Math.min(2.5, (1 / 60) / Math.max(dt, 1e-3)) * 1.5;
     const A = u.get('uCarA')!.value as THREE.Vector4[], B = u.get('uCarB')!.value as THREE.Vector4[], D = u.get('uCarD')!.value as THREE.Vector3[];
     const n = Math.min(12, cars.length);
     for (let i = 0; i < n; i++) {
