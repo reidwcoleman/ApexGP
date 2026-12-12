@@ -238,7 +238,7 @@ float roadMark; float roadRough;`)
   base = mix(base, vec3(0.07, 0.062, 0.052) * (0.7 + 0.6 * n21(vec2(s * 3.0, d * 5.0))), edge * 0.75);
   roadMark = max(m, rpm);
   // aggregate: stones in the mix catch the light at grazing angles
-  float agg = step(0.93, h21(floor(vec2(s, d) * 55.0)));
+  float agg = step(0.965, h21(floor(vec2(s, d) * 55.0))) * 0.6;
   roadRough = mix(0.86 - wear * 0.2 - agg * 0.35 - crack * 0.4, 0.5, m) + groove * 0.05 - uWet * (0.58 - wear * 0.12);
   // standing water: puddles in the dips and along the wheel ruts once it has rained long enough
   float pud = smoothstep(0.6, 0.68, n21(vec2(s * 0.07, d * 0.3)) + 0.12 * n21(vec2(s * 0.6, d * 2.0))) * smoothstep(0.35, 0.85, uWet) * (1.0 - m * 0.6);
@@ -670,7 +670,7 @@ export function buildChunk(cl: Centerline, layout: Layout, mats: WorldMats, inde
   for (const [b, m] of [[conc, mats.concrete], [steel, mats.steel], [dark, mats.dark], [refl, mats.reflector], [lampB, mats.lamp]] as const) {
     if (b.empty) continue;
     const mesh = new THREE.Mesh(b.geometry(), m);
-    mesh.castShadow = false;
+    mesh.castShadow = m !== mats.lamp && m !== mats.reflector;
     mesh.receiveShadow = true;
     ch.group.add(mesh);
   }

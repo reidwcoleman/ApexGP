@@ -52,7 +52,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPrefer
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
 let maxRatio = LITE ? chromebookPixelRatio(0.7) : Math.min(window.devicePixelRatio || 1, 1.5);
-let pixelRatio = LITE ? maxRatio : Math.min(maxRatio, 1.25);
+let pixelRatio = Q.get('ratio') ? parseFloat(Q.get('ratio')!) : LITE ? maxRatio : Math.min(maxRatio, 1.25);
 renderer.setPixelRatio(pixelRatio);
 renderer.setSize(innerWidth, innerHeight, false);
 
@@ -63,6 +63,16 @@ const sky = new Sky();
 scene.add(sky.mesh);
 const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
 const sun = new THREE.DirectionalLight(0xffffff, 1);
+if (!LITE) {
+  // real shadows from the sun over the stretch of road round the rider
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  const sc = sun.shadow.camera;
+  sc.left = -42; sc.right = 42; sc.top = 42; sc.bottom = -42; sc.near = 20; sc.far = 420;
+  sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.04; sun.shadow.radius = 2.2;
+}
 scene.add(hemi, sun, sun.target);
 scene.fog = new THREE.FogExp2(0xaaaaaa, 0.001);
 
@@ -228,6 +238,7 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 let lookReady: Promise<void> = Promise.resolve();
 let lookSeq = 0;
 function applyLook(id: TimeId) {
+  if (!LOOKS[id]) id = mode.time; // (a stale or damaged save)
   timeId = id;
   look = LOOKS[id];
   const night = id === 'night';
@@ -697,7 +708,20 @@ function frame(now: number) {
   rider.drawDash(sim, tAll, lightsOn);
   sky.u.uTime.value = tAll;
   sky.mesh.position.copy(rider.camera.getWorldPosition(tmpA));
-  if (sun.userData.dir) { sun.position.copy(tmpA).addScaledVector(sun.userData.dir, 200); sun.target.position.copy(tmpA); }
+  if (sun.userData.dir) {
+    // the shadow's box follows the rider, a little ahead, moving in whole texels so the shadows don't swim
+    const dir = sun.userData.dir as THREE.Vector3;
+    const yaw = rider.root.rotation.y;
+    const c = tmpB.copy(rider.groundP).add(tmpV.set(-Math.sin(yaw), 0, -Math.cos(yaw)).multiplyScalar(22));
+    const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir).normalize();
+    const up = new THREE.Vector3().crossVectors(dir, right);
+    const tx = 84 / 2048;
+    const r = Math.round(c.dot(right) / tx) * tx, u = Math.round(c.dot(up) / tx) * tx, d = c.dot(dir);
+    c.set(0, 0, 0).addScaledVector(right, r).addScaledVector(up, u).addScaledVector(dir, d);
+    sun.target.position.copy(c);
+    sun.position.copy(c).addScaledVector(dir, 220);
+    sun.castShadow = !LITE && !(window as unknown as { __noShadow?: boolean }).__noShadow && sun.intensity > 0.25 && dir.y > 0.03;
+  }
   traffic.sync(lightsOn, tmpA);
   {
     // the nearest lamps light the road
@@ -724,14 +748,19 @@ function frame(now: number) {
   void camP; void tmpB;
   let nmb = sorted.length;
   if (rider.view !== 'pov' && state !== 'crash' && state !== 'over') {
-    const m = mbCars[Math.min(11, nmb)];
+    // the bike moves with the camera: two capsules (body and rider; wheels and belly) keep it sharp
+    // without also freezing the road under it
+    nmb = Math.min(10, nmb);
     const yaw = rider.root.rotation.y;
     const f = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-    m.a.copy(rider.groundP).addScaledVector(f, -1.2); m.a.y += 0.7;
-    m.b.copy(rider.groundP).addScaledVector(f, 0.35); m.b.y += 0.7;
-    m.r = 0.75;
-    m.disp.copy(f).multiplyScalar(sim.v * dt);
-    nmb = Math.min(12, nmb + 1);
+    const side = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(-Math.sin(sim.lean));
+    for (const [y, r, z0, z1] of [[0.98, 0.62, -1.15, 0.25], [0.4, 0.37, -1.25, 0.45]] as const) {
+      const m = mbCars[nmb++];
+      m.a.copy(rider.groundP).addScaledVector(f, z0).addScaledVector(side, y); m.a.y += y * Math.cos(sim.lean);
+      m.b.copy(rider.groundP).addScaledVector(f, z1).addScaledVector(side, y); m.b.y += y * Math.cos(sim.lean);
+      m.r = r;
+      m.disp.copy(f).multiplyScalar(sim.v * dt);
+    }
   }
   post.prepare(rdt, mbCars.slice(0, nmb));
 
@@ -754,7 +783,7 @@ function frame(now: number) {
 
   // a simple governor: hold ~60 fps by trading pixels
   govT += rdt;
-  if (!LITE && govT > 2) {
+  if (!LITE && govT > 2 && !Q.get('ratio')) {
     govT = 0;
     const want = frameAvg > 19 ? pixelRatio - 0.1 : frameAvg < 14.5 ? pixelRatio + 0.05 : pixelRatio;
     const nr = THREE.MathUtils.clamp(want, 0.6, maxRatio);

@@ -255,6 +255,7 @@ export class Traffic {
         const g = levels.indexOf(parts) < li ? geo.clone() : geo;
         g.setAttribute('aLamp', lamp);
         const im = new THREE.InstancedMesh(g, truck ? patchTruck(mat, this.u) : upgradeCarMaterial(mat, li, this.u), n);
+        im.castShadow = li < 2; im.receiveShadow = true;
         im.count = 0;
         im.visible = false;
         im.frustumCulled = false;

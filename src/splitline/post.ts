@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { VisorEffect } from './weather';
+import { N8AOPostPass } from 'n8ao';
 import {
   EffectComposer, RenderPass, EffectPass, Effect, EffectAttribute, BloomEffect, ToneMappingEffect, ToneMappingMode,
   VignetteEffect, NoiseEffect, BlendFunction, ChromaticAberrationEffect, SMAAEffect,
@@ -123,14 +124,32 @@ export class Post {
   private prevRotProj = new THREE.Matrix4();
   private havePrev = false;
   blurStrength = 1;
+  ao: N8AOPostPass | null = null;
   visor = new VisorEffect();
 
   constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, private camera: THREE.PerspectiveCamera, o: PostOpts) {
     this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: o.msaa });
     this.composer.addPass(new RenderPass(scene, camera));
+    if (!o.lite) {
+      // ambient occlusion: the dark where a tyre meets the road, under cars, in the creases of the bike
+      const ao = new N8AOPostPass(scene, camera, 1, 1);
+      ao.configuration.aoRadius = 0.7;
+      ao.configuration.distanceFalloff = 0.6;
+      ao.configuration.intensity = 2.6;
+      ao.configuration.gammaCorrection = false;
+      ao.configuration.halfRes = true;
+      ao.configuration.depthAwareUpsampling = true;
+      ao.configuration.color = new THREE.Color(0x05060a);
+      ao.setQualityMode('Performance');
+      ao.configuration.aoSamples = 6; ao.configuration.denoiseSamples = 3; ao.configuration.denoiseRadius = 8;
+      ao.autoDetectTransparency = false;
+      ao.configuration.transparencyAware = false;
+      this.ao = ao;
+      this.composer.addPass(ao);
+    }
     this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.85, luminanceSmoothing: 0.25, intensity: 0.9, radius: 0.72 });
     this.grade = new GradeEffect();
-    this.vignette = new VignetteEffect({ offset: 0.32, darkness: 0.55 });
+    this.vignette = new VignetteEffect({ offset: 0.3, darkness: 0.42 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL });
     if (o.blur && !o.lite) {
       this.mb = new MotionBlurEffect();
@@ -140,7 +159,7 @@ export class Post {
     if (!o.lite) {
       this.ca = new ChromaticAberrationEffect({ offset: new THREE.Vector2(0.0006, 0.0004), radialModulation: true, modulationOffset: 0.35 });
       this.noise = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: false });
-      this.noise.blendMode.opacity.value = 0.32;
+      this.noise.blendMode.opacity.value = 0.17;
       effects.push(this.noise);
       this.composer.addPass(new EffectPass(camera, ...effects));
       this.composer.addPass(new EffectPass(camera, this.visor));

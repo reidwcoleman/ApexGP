@@ -293,7 +293,8 @@ export function buildSuperbike(style: BikeStyle): Superbike {
   const rimM = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(style.rim), metalness: style.rim === '#141416' ? 0.4 : 1, roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.15 });
   const caliperM = new THREE.MeshPhysicalMaterial({ color: style.rim === '#c69a3c' ? 0x8f1d1d : 0xc79a3a, metalness: 0.6, roughness: 0.32, clearcoat: 0.7 });
   const heat = new THREE.MeshStandardMaterial({ map: heatTex(), metalness: 1, roughness: 0.32 });
-  const ti = new THREE.MeshStandardMaterial({ color: 0xa8acb2, metalness: 1, roughness: 0.3, roughnessMap: brush });
+  const ti = new THREE.MeshStandardMaterial({ color: 0x6f7378, metalness: 1, roughness: 0.5, roughnessMap: brush });
+  const canM = new THREE.MeshStandardMaterial({ color: 0x9a968f, metalness: 1, roughness: 0.42, roughnessMap: brush });
   const tyreT = tread(1);
   const tyreM = new THREE.MeshStandardMaterial({ color: 0x1b1b1c, roughness: 0.88, roughnessMap: treadRough(), normalMap: tyreT, normalScale: new THREE.Vector2(1.6, 1.6) });
   const ct = chainTex(); ct.repeat.set(40, 1);
@@ -514,14 +515,15 @@ export function buildSuperbike(style: BikeStyle): Superbike {
     const dir = canBack.clone().sub(canFront); const len = dir.length(); dir.normalize();
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
     const mk = (g: THREE.BufferGeometry, m: THREE.Material, along: number) => { g.applyQuaternion(q); const p = canFront.clone().addScaledVector(dir, along); g.translate(p.x, p.y, p.z); add(group, m, g); };
-    const r = style.can === 'twin' ? 0.07 : 0.062;
-    const body = new THREE.CylinderGeometry(r, r * 0.92, len * 0.86, 6, 1); body.rotateY(Math.PI / 6);
-    mk(body, ti, len * 0.43);
-    mk(new THREE.CylinderGeometry(r * 0.82, r, len * 0.12, 6, 1).rotateY(Math.PI / 6), carbonM, len * 0.92);
-    mk(cyl(0.024, 0.03, 20), anod, len * 1.0);
-    mk(new THREE.CylinderGeometry(r * 0.98, r * 0.98, 0.012, 6, 1).rotateY(Math.PI / 6), anod, len * 0.02);
-    // a carbon heat shield on the can's outer face
-    const hs = rbox(0.008, len * 0.5, 0.08, 0.004); mk(hs.translate(-r * 0.95, 0, 0), carbonM, len * 0.42);
+    const r = style.can === 'twin' ? 0.068 : 0.06;
+    const oval = (g: THREE.BufferGeometry) => g.scale(0.78, 1, 1.12);
+    mk(oval(new THREE.CylinderGeometry(r, r * 0.94, len * 0.84, 40, 1)), canM, len * 0.44);
+    mk(oval(new THREE.CylinderGeometry(r * 0.8, r * 1.0, len * 0.13, 40, 1)), carbonM, len * 0.925);
+    mk(oval(new THREE.CylinderGeometry(r * 0.94, r * 0.6, len * 0.06, 40, 1)), canM, len * -0.01);
+    mk(cyl(0.026, 0.02, 24), new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.9 }), len * 0.985);
+    for (const a of [0.12, 0.8]) mk(oval(new THREE.CylinderGeometry(r * 1.02, r * 1.0, 0.012, 40, 1)), anod, len * a);
+    // the hanger strap up to the rearset
+    add(group, anod, tube([[canFront.x - 0.01, canFront.y + 0.1, canFront.z - 0.12], [-0.17, 0.4, -0.9], [-0.17, 0.44, -0.84]], 0.006, 12, 6));
   }
 
   // ================================================================ bodywork
@@ -546,8 +548,15 @@ export function buildSuperbike(style: BikeStyle): Superbike {
     own(group, m, sp.geo);
     // dark ducting seen through the gills
     add(group, plastic, panel(sideOutline, [], sx, (z, y) => sideBulge(z, y) - 0.035).geo);
-    const lp = panel(lowerOutline, [], sx, lowerBulge);
-    own(group, new THREE.MeshStandardMaterial({ color: 0x141516, roughness: 0.6, metalness: 0.1, normalMap: grain, normalScale: new THREE.Vector2(0.3, 0.3), alphaMap: lp.mask, alphaTest: 0.5, alphaToCoverage: true, side: THREE.DoubleSide }), lp.geo);
+    const vent: [number, number][] = [[-0.5, 0.2], [-0.2, 0.2], [-0.12, 0.3], [-0.42, 0.33]];
+    const lp = panel(lowerOutline, [vent], sx, lowerBulge);
+    const lm = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(style.color), alphaMap: lp.mask, alphaTest: 0.5, alphaToCoverage: true, metalness: 0.35, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.03, normalMap: flake, normalScale: new THREE.Vector2(0.06, 0.06), side: THREE.DoubleSide });
+    paints.push(lm);
+    own(group, lm, lp.geo);
+    // the black keel along the bottom edge and the dark duct behind the vent
+    const keel = panel([[-0.7, 0.2], [-0.08, 0.118], [0.07, 0.19], [0.06, 0.215], [-0.08, 0.155], [-0.7, 0.24]], [], sx, (z, y) => lowerBulge(z, y) + 0.003);
+    own(group, new THREE.MeshStandardMaterial({ color: 0x101112, roughness: 0.6, normalMap: grain, normalScale: new THREE.Vector2(0.3, 0.3), alphaMap: keel.mask, alphaTest: 0.5, side: THREE.DoubleSide }), keel.geo);
+    add(group, plastic, panel(lowerOutline, [], sx, (z, y) => lowerBulge(z, y) - 0.03).geo);
   }
   // belly pan floor
   add(group, plastic, at(rbox(0.36, 0.012, 0.6, 0.006), 0, 0.12, -0.38));
@@ -645,12 +654,21 @@ export function buildSuperbike(style: BikeStyle): Superbike {
     for (const sx of [-1, 1]) add(group, ledTail, at(rbox(0.05, 0.012, 0.01, 0.004), sx * 0.035, 0.905, -1.365, 0, sx * 0.35, 0));
     // plate hanger, plate, indicators
     add(group, plastic, tube([[0, 0.78, -1.25], [0, 0.72, -1.36], [0, 0.64, -1.42]], 0.02, 16, 8).scale(3, 1, 1));
-    add(group, new THREE.MeshStandardMaterial({ color: 0xe6e6e0, roughness: 0.6, metalness: 0.4 }), at(rbox(0.2, 0.1, 0.004, 0.008), 0, 0.6, -1.44, -0.25, 0, 0));
+    {
+      const pt = canvasTex(256, 128, (g) => {
+        g.fillStyle = '#c9c9c2'; g.fillRect(0, 0, 256, 128);
+        g.strokeStyle = '#22262c'; g.lineWidth = 5; g.strokeRect(6, 6, 244, 116);
+        g.fillStyle = '#1a2a52'; g.font = '800 68px "Barlow Condensed", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('SL 27R', 128, 70);
+      }, true);
+      const pg = new THREE.PlaneGeometry(0.17, 0.085); pg.rotateY(Math.PI); pg.rotateX(0.22); pg.translate(0, 0.61, -1.435);
+      own(group, new THREE.MeshStandardMaterial({ map: pt, roughness: 0.55, metalness: 0.1 }), pg);
+      add(group, plastic, at(rbox(0.18, 0.095, 0.006, 0.008), 0, 0.61, -1.431, -0.22, 0, 0));
+    }
     for (const sx of [-1, 1]) { add(group, plastic, at(cyl(0.005, 0.07, 8), sx * 0.08, 0.7, -1.4, 0, 0, Math.PI / 2)); add(group, amber, at(rbox(0.03, 0.014, 0.012, 0.004), sx * 0.12, 0.7, -1.4)); }
   }
   // rearsets: peg, heel plate, levers (gear on the left, brake on the right)
   for (const sx of [-1, 1]) {
-    add(group, alu, at(rbox(0.012, 0.14, 0.11, 0.01), sx * 0.17, 0.42, -0.8, 0.3, 0, 0));
+    add(group, anod, at(rbox(0.01, 0.12, 0.08, 0.01), sx * 0.17, 0.43, -0.8, 0.3, 0, 0));
     add(group, alu, at(cyl(0.012, 0.07, 16), sx * 0.21, 0.37, -0.86, 0, 0, Math.PI / 2));
     add(group, rubber, at(cyl(0.0125, 0.04, 16), sx * 0.235, 0.37, -0.86, 0, 0, Math.PI / 2));
     add(group, anod, tube([[sx * 0.2, 0.38, -0.82], [sx * 0.205, 0.36, -0.72], [sx * 0.21, 0.35, -0.66]], 0.006, 12, 8));
@@ -679,35 +697,6 @@ export function restyle(b: Superbike, st: BikeStyle) {
     if (m.map && m.alphaMap) { m.map.dispose(); m.map = sideLivery(st.color, st.accent, !!m.userData.mirror); m.needsUpdate = true; }
     else m.color.set(st.color);
   }
-}
-
-/** a full-face helmet for the rider's head bone: shell with a chin bar, a smoked visor, a spoiler */
-export function buildHelmet(color: string) {
-  const g = new THREE.Group();
-  const shellG = new THREE.SphereGeometry(0.135, 48, 32);
-  const p = shellG.getAttribute('position');
-  for (let i = 0; i < p.count; i++) {
-    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    // longer front to back, the chin bar pushed forward and down, the neck opening cut flat
-    z *= 1.12; y *= 1.05;
-    if (z > 0 && y < 0) { z += 0.035 * Math.min(1, -y / 0.08); y -= 0.02 * Math.min(1, z / 0.1); }
-    if (y < -0.11) y = -0.11 + (y + 0.11) * 0.2;
-    p.setXYZ(i, x, y, z);
-  }
-  shellG.computeVertexNormals();
-  const livery = canvasTex(512, 256, (c) => {
-    c.fillStyle = '#f4f4f2'; c.fillRect(0, 0, 512, 256);
-    c.fillStyle = color; c.fillRect(0, 60, 512, 40); c.fillRect(230, 0, 52, 256);
-    c.fillStyle = '#0d0e10'; c.fillRect(0, 100, 512, 8);
-  }, true);
-  g.add(new THREE.Mesh(shellG, new THREE.MeshPhysicalMaterial({ map: livery, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.05 })));
-  const visor = new THREE.SphereGeometry(0.142, 40, 16, -Math.PI * 0.32, Math.PI * 0.64, Math.PI * 0.4, Math.PI * 0.2);
-  visor.rotateY(Math.PI / 2 - Math.PI / 2);
-  visor.scale(1, 1.05, 1.14);
-  g.add(new THREE.Mesh(visor, new THREE.MeshPhysicalMaterial({ color: 0x0a0c10, metalness: 0.6, roughness: 0.05, clearcoat: 1, iridescence: 0.6, iridescenceIOR: 1.6, side: THREE.DoubleSide })));
-  const spoiler = rbox(0.12, 0.02, 0.06, 0.008); spoiler.rotateX(0.5); spoiler.translate(0, 0.07, -0.15);
-  g.add(new THREE.Mesh(spoiler, new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.5 })));
-  return g;
 }
 
 // ------------------------------------------------------------------ per frame: tyres on the road

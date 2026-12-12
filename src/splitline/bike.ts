@@ -6,7 +6,7 @@ import { Centerline, fbm1 } from './road';
 import { bakeGeometry } from './geo';
 import { RiderBody } from './riderBody';
 import { buildCockpit, repaint, type Cockpit, canvasTex } from './cockpit';
-import { buildSuperbike, buildHelmet, restyle, settle, STYLES, type Superbike } from './superbike';
+import { buildSuperbike, restyle, settle, STYLES, type Superbike } from './superbike';
 
 /**
  * The bike and the rider's head. Physics in road coordinates (s along, d across, psi = heading off the
@@ -356,12 +356,13 @@ export class Rider {
     this.root.add(this.headlight, this.headlight.target);
     // a soft contact shadow under the bike (seen from the chase camera)
     const sh = canvasTex(128, 256, (g) => {
-      const grd = g.createRadialGradient(64, 128, 4, 64, 128, 64);
-      grd.addColorStop(0, 'rgba(0,0,0,0.85)'); grd.addColorStop(0.6, 'rgba(0,0,0,0.45)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = '#000'; g.fillRect(0, 0, 128, 256);
+      const grd = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+      grd.addColorStop(0, '#fff'); grd.addColorStop(0.55, '#888'); grd.addColorStop(1, '#000');
       g.save(); g.scale(1, 2); g.fillStyle = grd; g.fillRect(0, 0, 128, 128); g.restore();
     }, false);
-    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 2.3), new THREE.MeshBasicMaterial({ map: sh, transparent: true, depthWrite: false, color: 0x000000, opacity: 0.75, polygonOffset: true, polygonOffsetFactor: -2 }));
-    (this.shadow.material as THREE.MeshBasicMaterial).alphaMap = sh;
+    sh.wrapS = sh.wrapT = THREE.ClampToEdgeWrapping;
+    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.5), new THREE.MeshBasicMaterial({ alphaMap: sh, transparent: true, depthWrite: false, color: 0x000000, opacity: 0.6, polygonOffset: true, polygonOffsetFactor: -2 }));
     this.shadow.renderOrder = 1;
   }
 
@@ -389,10 +390,10 @@ export class Rider {
     this.bike = sb;
     this.cockpit.add(sb.group);
     ck.bars.add(sb.steer);
-    this.helmet = buildHelmet('#1f5fa8');
-    this.body.group.add(this.helmet);
-    this.body.helmet = this.helmet;
-    this.helmet.visible = false;
+    this.helmet = this.body.helmet;
+    // everything solid on the bike and the rider casts and takes the sun's shadow
+    this.cockpit.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const mat = m.material as THREE.Material; if (mat.transparent || (mat as THREE.MeshBasicMaterial).isMeshBasicMaterial) return; m.castShadow = true; m.receiveShadow = true; });
+    if (this.helmet) this.helmet.visible = false;
     for (const sx of [-1, 1]) {
       const mk = new THREE.Object3D();
       mk.position.set(sx * 0.37, 0.817, -0.095);
@@ -429,6 +430,7 @@ export class Rider {
   setPaint(hex: string, id?: string) {
     if (this.built) repaint(this.built, hex);
     if (this.bike && id && STYLES[id]) restyle(this.bike, STYLES[id]);
+    this.body.setColor(id === 'h2' ? '#6d7479' : hex);
   }
 
   /** the TFT: a rev arc across the top, speed, gear, live lean angle, riding aids, fuel, temperature */
@@ -539,7 +541,8 @@ export class Rider {
     if (this.gripMarks.length === 2) {
       this.root.updateMatrixWorld(true);
       const g = this.gripMarks.map((m) => this.cockpit.worldToLocal(m.getWorldPosition(new THREE.Vector3()))) as [THREE.Vector3, THREE.Vector3];
-      this.body.pose({ grips: g, tuck: sim.tuck, throttle: sim.throttle, brake: sim.brake, hang: sim.lean * 0.25 });
+      const hp = this.head.position;
+      this.body.pose({ grips: g, eye: new THREE.Vector3(-hp.x, hp.y, -hp.z), headRoll: -this.head.rotation.z, tuck: sim.tuck, throttle: sim.throttle, brake: sim.brake, hang: sim.lean * 0.25 });
     }
     if (this.bike && this.bars) settle(this.bike, this.cockpit, this.bars, this.groundP, this.groundN, sim.v, dt, sim.brake, this.lights);
     // the shadow under the bike, pushed toward the low side as it leans
