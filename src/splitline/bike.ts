@@ -326,6 +326,7 @@ export class Rider {
   private built: Cockpit | null = null;
   private gripMarks: THREE.Object3D[] = [];
   bike: Superbike | null = null;
+  dashGlow: THREE.PointLight | null = null;
   helmet: THREE.Object3D | null = null;
   /** first person, a chase camera, or the showroom orbit on the menu */
   view: 'pov' | 'chase' | 'orbit' = 'pov';
@@ -341,7 +342,7 @@ export class Rider {
     this.camera = new THREE.PerspectiveCamera(68, aspect, 0.05, 6000);
     this.root.add(this.cockpit, this.head);
     this.cockpit.rotation.y = Math.PI; // Kiln faces +z; the bike drives toward local -z
-    this.head.position.set(0, 1.23, 0.5);
+    this.head.position.set(0, 1.265, 0.56);
     this.head.add(this.camera);
     this.camera.rotation.x = -0.2;
     const mk = (w: number, h: number) => {
@@ -402,13 +403,17 @@ export class Rider {
     }
     // the dash faces: canvases in place of the Kiln parts
     const face = (geo: THREE.BufferGeometry, tex: THREE.Texture, x: number, y: number, z: number) => {
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, toneMapped: true }));
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, toneMapped: true, color: new THREE.Color(1.7, 1.7, 1.7) }));
       m.rotation.set(THREE.MathUtils.degToRad(22), Math.PI, 0, 'XYZ');
       const n = new THREE.Vector3(0, Math.sin(THREE.MathUtils.degToRad(22)), -Math.cos(THREE.MathUtils.degToRad(22)));
       m.position.set(x, y, z).addScaledVector(n, 0.004);
       this.cockpit.add(m);
     };
     face(new THREE.PlaneGeometry(0.15, 0.09), this.lcd.tex, 0, 0.958 + 0.0088, 0.208 - 0.0218);
+    // the dash lights the cockpit: a cool glow on the clamp, the tank and the gloves after dark
+    this.dashGlow = new THREE.PointLight(0xbfd8ff, 0, 1.1, 1.6);
+    this.dashGlow.position.set(0, 0.99, 0.12);
+    this.cockpit.add(this.dashGlow);
     // the mirrors: one rear camera, its two halves on the two glasses (flipped, as a mirror is)
     this.head.parent!.add(this.mirrorCam);
     // behind the rider's back at shoulder height, looking back down the road (the root's +z)
@@ -416,9 +421,14 @@ export class Rider {
     this.mirrorCam.rotation.set(0, Math.PI, 0);
     this.mirrorCam.rotateX(-0.03);
     for (const sx of [-1, 1]) {
-      const g = new THREE.PlaneGeometry(0.135, 0.05);
-      const uv = g.getAttribute('uv') as THREE.BufferAttribute;
-      for (let i = 0; i < uv.count; i++) { const u = uv.getX(i); uv.setX(i, sx > 0 ? 1 - 0.5 * u : 0.5 - 0.5 * u); }
+      // rounded glass, set a little inside the pod so its painted rim shows round it
+      const W2 = 0.062, H2 = 0.021, rr = 0.017;
+      const sh = new THREE.Shape();
+      sh.moveTo(-W2 + rr, -H2); sh.lineTo(W2 - rr, -H2); sh.quadraticCurveTo(W2, -H2, W2, -H2 + rr); sh.lineTo(W2, H2 - rr); sh.quadraticCurveTo(W2, H2, W2 - rr, H2);
+      sh.lineTo(-W2 + rr, H2); sh.quadraticCurveTo(-W2, H2, -W2, H2 - rr); sh.lineTo(-W2, -H2 + rr); sh.quadraticCurveTo(-W2, -H2, -W2 + rr, -H2);
+      const g = new THREE.ShapeGeometry(sh, 8);
+      const gp = g.getAttribute('position'), uv = g.getAttribute('uv') as THREE.BufferAttribute;
+      for (let i = 0; i < uv.count; i++) { const u = (gp.getX(i) + W2) / (2 * W2), v = (gp.getY(i) + H2) / (2 * H2); uv.setXY(i, sx > 0 ? 1 - 0.5 * u : 0.5 - 0.5 * u, v); }
       const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xc8ced3 }));
       m.rotation.set(0, Math.PI, 0);
       m.position.set(sx * 0.4, 0.995, 0.2635);
@@ -436,6 +446,7 @@ export class Rider {
   /** the TFT: a rev arc across the top, speed, gear, live lean angle, riding aids, fuel, temperature */
   drawDash(sim: BikeSim, t: number, lights: number) {
     this.lights = lights;
+    if (this.dashGlow) this.dashGlow.intensity = this.view === 'pov' ? 0.03 + lights * lights * 0.16 : 0;
     if (t - this.lastDash < 1 / 20) return;
     this.lastDash = t;
     const sp = sim.spec;
@@ -496,7 +507,7 @@ export class Rider {
       this.mirrorRT = new THREE.WebGLRenderTarget(512, 160, { type: THREE.HalfFloatType });
       for (const m of this.mirrorFaces) { const mat = m.material as THREE.MeshBasicMaterial; mat.map = this.mirrorRT.texture; mat.needsUpdate = true; }
     }
-    if ((this.mirrorTick++ & 1) === 0) return;
+    if (this.mirrorTick++ % 3 !== 0) return;
     for (const m of this.mirrorFaces) m.visible = false;
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(this.mirrorRT);
@@ -531,12 +542,12 @@ export class Rider {
       fbm1(t * 7.3, 5, 3) * 0.005 * wind + fbm1(sim.s / 3, 9, 2) * 0.004 * Math.min(1, v / 20),
       0,
     );
-    this.head.position.set(this.shake.x - sim.lean * 0.06, 1.23 - sim.tuck * 0.075 + this.shake.y - sim.brake * 0.02 + sim.forkV * 0.004, 0.5 - sim.tuck * 0.07 - sim.brake * 0.05);
+    this.head.position.set(this.shake.x - sim.lean * 0.06, 1.265 - sim.tuck * 0.085 + this.shake.y - sim.brake * 0.02 + sim.forkV * 0.004, 0.56 - sim.tuck * 0.09 - sim.brake * 0.05);
     this.head.rotation.order = 'YXZ';
     this.head.rotation.z = -sim.lean * 0.42 + fbm1(t * 5.1, 11, 2) * 0.012 * wind;
     this.head.rotation.y = -sim.lean * 0.18 + fbm1(t * 3.7, 13, 2) * 0.008 * wind;
     this.head.rotation.x = -0.06 + sim.tuck * 0.05 - sim.lonAcc * 0.003 - sim.pitch * 0.35 + fbm1(t * 6.2, 17, 2) * 0.006 * wind;
-    if (this.view === 'pov') { this.camera.fov = 70 + fovK * 8; this.camera.updateProjectionMatrix(); }
+    if (this.view === 'pov') { this.camera.fov = 82 + fovK * 7; this.camera.updateProjectionMatrix(); }
     void dt;
     if (this.gripMarks.length === 2) {
       this.root.updateMatrixWorld(true);

@@ -130,6 +130,25 @@ export class RiderBody {
         g.translate(c.x, c.y, c.z);
         this.fix(`${side}_UpperArm`, new THREE.Mesh(g, ti));
       }
+      // glove armour: a carbon guard across the knuckles, a slider on the heel of the hand
+      {
+        const k1 = this.bindPos(`${side}_Finger1`), k4 = this.bindPos(`${side}_Finger4`);
+        const across = k4.clone().sub(k1); const w = across.length(); across.normalize();
+        const fd = k1.clone().add(k4).multiplyScalar(0.5).sub(ha).normalize();
+        const backDir = new THREE.Vector3(sx, 0, 0); backDir.addScaledVector(fd, -backDir.dot(fd)); backDir.addScaledVector(across, -backDir.dot(across)).normalize();
+        const g = rbox(w + 0.026, 0.03, 0.012, 0.006);
+        const basis = new THREE.Matrix4().makeBasis(across, new THREE.Vector3().crossVectors(backDir, across).normalize(), backDir);
+        g.applyMatrix4(basis);
+        const c = k1.clone().add(k4).multiplyScalar(0.5).addScaledVector(backDir, 0.02).addScaledVector(fd, -0.004);
+        g.translate(c.x, c.y, c.z);
+        this.fix(`${side}_Hand`, new THREE.Mesh(g, black));
+        // one ridge per knuckle on top of the guard
+        for (let f = 0; f < 4; f++) {
+          const kp = k1.clone().lerp(k4, f / 3).addScaledVector(backDir, 0.027).addScaledVector(fd, -0.004);
+          const r = new THREE.SphereGeometry(0.0085, 10, 8); r.scale(1, 1.3, 0.6); r.applyMatrix4(basis); r.translate(kp.x, kp.y, kp.z);
+          this.fix(`${side}_Hand`, new THREE.Mesh(r, black));
+        }
+      }
       // elbow slider on the point of the elbow
       {
         const g = rbox(0.05, 0.075, 0.016, 0.012);
@@ -180,7 +199,7 @@ export class RiderBody {
     }
     const v = new THREE.Vector3();
     const B: Record<string, THREE.Vector3> = {};
-    for (const sd of ['L', 'R']) for (const n of ['Hand', 'Forearm', 'UpperArm', 'Calf', 'Foot']) B[`${sd}_${n}`] = this.bindPos(`${sd}_${n}`);
+    for (const sd of ['L', 'R']) { for (const n of ['Hand', 'Forearm', 'UpperArm', 'Calf', 'Foot']) B[`${sd}_${n}`] = this.bindPos(`${sd}_${n}`); B[`${sd}_F1`] = this.bindPos(`${sd}_Finger1`); }
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i);
       let wh = 0, wf = 0, wu = 0, wft = 0, wc = 0;
@@ -196,7 +215,19 @@ export class RiderBody {
       const boot = Math.min(1, wft + (wc > 0.3 && tC > 0.42 ? 1 : 0));
       const arm = wh + wf + wu > 0.5 ? 1 : 0;
       const armT = wf + wh > wu ? 0.5 + 0.5 * THREE.MathUtils.clamp(tF, 0, 1) : 0.5 * THREE.MathUtils.clamp(tU, 0, 1);
-      z[i * 4] = glove; z[i * 4 + 1] = boot; z[i * 4 + 2] = arm; z[i * 4 + 3] = arm ? armT : 0;
+      // the back of the hand (the metacarpals, away from the palm): white on a race glove; carried as armT above 1
+      let back = 0;
+      if (wh > 0.5) {
+        let wHandOnly = 0;
+        for (let c = 0; c < 4; c++) if (si.getComponent(i, c) === idx(`${sd}_Hand`)) wHandOnly += sw.getComponent(i, c);
+        const sx = v.x >= 0 ? 1 : -1;
+        const f1 = B[`${sd}_F1`];
+        const fd = f1.clone().sub(hand).normalize();
+        const backDir = new THREE.Vector3(sx, 0, 0); backDir.addScaledVector(fd, -backDir.dot(fd)).normalize();
+        void wHandOnly;
+        back = v.clone().sub(hand).dot(backDir) > 0.003 ? 1 : 0;
+      }
+      z[i * 4] = glove; z[i * 4 + 1] = boot; z[i * 4 + 2] = arm; z[i * 4 + 3] = arm ? (wh > 0.5 ? 1 + 0.5 * back : Math.min(armT, 0.999)) : 0;
     }
     g.setAttribute('aZone', new THREE.BufferAttribute(z, 4));
   }
@@ -387,8 +418,13 @@ function leathers(av: RbAvatar, col: { value: THREE.Color }) {
   boot = mix(boot, C, smoothstep(0.05, 0.055, ax - 0.09) * smoothstep(0.1, 0.105, p.y) * (1.0 - smoothstep(0.27, 0.275, p.y)) * step(p.z, 0.03));
   c = mix(c, boot, vZone.y); rough = mix(rough, 0.38, vZone.y);
   // gloves: black palms and fingers, white over the back of the hand, a colour cuff
-  vec3 glove = mix(K * 1.3, W, step(0.5, vZone.x) * smoothstep(0.86, 0.87, vZone.w));
-  glove = mix(C, glove, smoothstep(0.855, 0.86, vZone.w));
+  // gloves: black leather fingers and palm, white over the back of the hand, a white gauntlet with a colour band
+  vec3 glove = K * 1.5;
+  glove = mix(glove, W, smoothstep(1.2, 1.3, vZone.w));
+  float gaunt = 1.0 - smoothstep(0.995, 1.0, vZone.w);
+  glove = mix(glove, W, gaunt);
+  glove = mix(glove, C, gaunt * smoothstep(0.9, 0.905, vZone.w) * (1.0 - smoothstep(0.94, 0.945, vZone.w)));
+  glove = mix(glove, K, gaunt * (1.0 - smoothstep(0.865, 0.87, vZone.w)));
   c = mix(c, glove, vZone.x); rough = mix(rough, 0.45, vZone.x);
   diffuseColor.rgb = c * fold;
   suitRough = rough;

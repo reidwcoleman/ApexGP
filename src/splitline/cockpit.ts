@@ -85,7 +85,12 @@ export function livery(color: string) {
     g.fillStyle = '#d8b04a'; g.fillRect(286, 0, 8, 1024);
     g.fillStyle = 'rgba(255,255,255,0.9)';
     g.font = '700 86px "Barlow Condensed", "Arial Narrow", sans-serif';
-    g.save(); g.translate(700, 520); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.fillText('SPLITLINE', 0, 0); g.restore();
+    // the caution label every tank carries, beside the filler
+    g.save(); g.translate(690, 660);
+    g.fillStyle = '#e9e7df'; g.fillRect(0, 0, 74, 40);
+    g.fillStyle = '#c8a200'; g.fillRect(0, 0, 74, 9);
+    g.fillStyle = '#2a2c30'; for (let i = 0; i < 5; i++) g.fillRect(4, 14 + i * 5, 44 + ((i * 17) % 24), 2);
+    g.restore();
   }, true);
 }
 
@@ -175,13 +180,13 @@ export function buildCockpit(color: string): Cockpit {
   const alu = new THREE.MeshStandardMaterial({ color: 0xc7c9cb, metalness: 1, roughness: 0.32, roughnessMap: brush });
   const anod = new THREE.MeshStandardMaterial({ color: 0x1d1e20, metalness: 0.9, roughness: 0.38, roughnessMap: brush });
   const frameBlack = new THREE.MeshStandardMaterial({ color: 0x1a1b1d, roughness: 0.42, metalness: 0.55, roughnessMap: brush });
-  const gold = new THREE.MeshStandardMaterial({ color: 0xd8ab4c, metalness: 1, roughness: 0.28, roughnessMap: brush });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xa9873c, metalness: 1, roughness: 0.36, roughnessMap: brush });
   const steel = new THREE.MeshStandardMaterial({ color: 0xd9dbdd, metalness: 1, roughness: 0.14 });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.92, normalMap: grain, normalScale: new THREE.Vector2(1.4, 1.4) });
   const carbonM = new THREE.MeshPhysicalMaterial({ map: carbon(), roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.05 });
   const braidM = new THREE.MeshStandardMaterial({ map: braid(), metalness: 0.7, roughness: 0.45 });
   const red = new THREE.MeshStandardMaterial({ color: 0xb3141b, roughness: 0.4 });
-  const fluid = new THREE.MeshPhysicalMaterial({ color: 0xd9c47a, roughness: 0.1, transparent: true, opacity: 0.75, depthWrite: false });
+  const fluid = new THREE.MeshPhysicalMaterial({ color: 0x6f5f2c, roughness: 0.15, transparent: true, opacity: 0.7, depthWrite: false });
   const screenM = new THREE.MeshPhysicalMaterial({ color: 0x1b2128, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.38, depthWrite: false, envMapIntensity: 1.4 });
   const mirrorM = new THREE.MeshStandardMaterial({ color: 0x8d969d, metalness: 1, roughness: 0.04 });
   const lensAmber = new THREE.MeshStandardMaterial({ color: 0x442200, emissive: 0xff8a1a, emissiveIntensity: 0.15, roughness: 0.2 });
@@ -201,11 +206,12 @@ export function buildCockpit(color: string): Cockpit {
   add(paint, tank);
   // tank pad (grippy rubber) on the rear slope, and the filler cap: aluminium with a bolt ring and a key
   add(rubber, at(rbox(0.17, 0.12, 0.008, 0.03), 0, 0.905, -0.52, -Math.PI / 2 + 0.28));
-  add(alu, at(cyl(0.042, 0.01, 48), 0, 0.947, -0.27));
-  add(alu, at(cyl(0.03, 0.008, 40), 0, 0.954, -0.27));
-  for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; add(steel, at(cyl(0.0035, 0.005, 8), Math.cos(a) * 0.037, 0.954, -0.27 + Math.sin(a) * 0.037)); }
-  add(anod, at(new THREE.BoxGeometry(0.008, 0.006, 0.02), 0.0, 0.96, -0.27));
-
+  // the filler: a black anodised ring bolted to the tank, a brushed flap with its keyhole cover
+  const capM = new THREE.MeshStandardMaterial({ color: 0x55585c, metalness: 1, roughness: 0.42, roughnessMap: brush });
+  add(anod, at(cyl(0.043, 0.008, 48), 0, 0.946, -0.27));
+  add(capM, at(cyl(0.031, 0.007, 40), 0, 0.9525, -0.27));
+  for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2 + 0.26; add(steel, at(cyl(0.003, 0.004, 8), Math.cos(a) * 0.0375, 0.951, -0.27 + Math.sin(a) * 0.0375)); }
+  add(anod, at(rbox(0.014, 0.022, 0.005, 0.004), 0, 0.957, -0.262, Math.PI / 2, 0, 0));
   // ---- frame spars beside the tank: brushed alloy, a weld bead where they meet the headstock
   for (const sx of [-1, 1]) {
     const spar = tube([[sx * 0.1, 0.8, 0.06], [sx * 0.19, 0.79, -0.1], [sx * 0.235, 0.76, -0.35], [sx * 0.24, 0.7, -0.62]], 0.03, 48, 4);
@@ -215,7 +221,8 @@ export function buildCockpit(color: string): Cockpit {
   add(frameBlack, at(cyl(0.06, 0.16, 32), 0, 0.78, 0.04, 0.42, 0, 0));
 
   // ---- steering damper across the frame, ahead of the tank
-  add(gold, at(cyl(0.017, 0.2, 24), 0.0, 0.845, 0.075, 0, 0, Math.PI / 2));
+  add(anod, at(cyl(0.015, 0.2, 24), 0.0, 0.845, 0.075, 0, 0, Math.PI / 2));
+  add(gold, at(cyl(0.017, 0.022, 24), 0.085, 0.845, 0.075, 0, 0, Math.PI / 2));
   add(anod, at(cyl(0.02, 0.06, 24), -0.06, 0.845, 0.075, 0, 0, Math.PI / 2));
   add(steel, at(cyl(0.006, 0.12, 12), 0.12, 0.845, 0.075, 0, 0, Math.PI / 2));
 
@@ -285,6 +292,21 @@ export function buildCockpit(color: string): Cockpit {
     at(housing, 0, 0.958, 0.208, -THREE.MathUtils.degToRad(22) + Math.PI, 0, 0);
     add(gloss, housing);
     add(anod, at(new THREE.BoxGeometry(0.03, 0.07, 0.02), 0, 0.91, 0.222));
+    // what lives behind a dash: its alloy stay off the headstock, the loom with its ties, the backs of
+    // the headlights and their plugs
+    for (const sx of [-1, 1]) {
+      add(anod, tube([[sx * 0.03, 0.84, 0.1], [sx * 0.06, 0.9, 0.16], [sx * 0.075, 0.935, 0.21]], 0.005, 12, 8));
+      add(plastic, at(rbox(0.1, 0.07, 0.07, 0.02), sx * 0.13, 0.83, 0.25, 0.2, sx * 0.35, 0));
+      add(new THREE.MeshStandardMaterial({ color: 0xd9d6cc, roughness: 0.6 }), at(rbox(0.026, 0.018, 0.02, 0.004), sx * 0.125, 0.845, 0.208, 0.2, sx * 0.35, 0));
+    }
+    add(rubber, tube([[0.04, 0.925, 0.205], [0.09, 0.9, 0.18], [0.14, 0.86, 0.17], [0.2, 0.83, 0.15]], 0.007, 24, 8));
+    add(rubber, tube([[-0.03, 0.925, 0.205], [-0.07, 0.88, 0.17], [-0.06, 0.82, 0.12]], 0.0055, 24, 8));
+    for (const [x, y, z] of [[0.09, 0.9, 0.18], [0.14, 0.86, 0.17], [-0.07, 0.88, 0.17]] as const) add(new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.4 }), at(new THREE.TorusGeometry(0.0085, 0.0016, 6, 14), x, y, z, 0.9, 0.6, 0));
+    // the ignition: its barrel ahead of the stem nut, the key in it, a ring and a red tag that swings with the bars
+    add(anod, at(cyl(0.017, 0.016, 24), 0, 0.882, 0.052), true);
+    add(plastic, at(rbox(0.024, 0.03, 0.007, 0.006), 0, 0.905, 0.052, 0, 0.5, 0), true);
+    add(steel, at(new THREE.TorusGeometry(0.011, 0.0012, 6, 20), 0.012, 0.912, 0.046, 0.5, 0.9, 0), true);
+    add(new THREE.MeshStandardMaterial({ color: 0xb3141b, roughness: 0.5 }), at(rbox(0.018, 0.045, 0.003, 0.005), 0.026, 0.893, 0.036, -0.9, 0.4, 0.5), true);
     // the mode buttons on the left switch cube's face toward the rider
     for (const k of [0, 1, 2]) add(plastic, at(rbox(0.012, 0.008, 0.006, 0.002), 0.25 + k * 0.016, 0.84, -0.088));
   }
@@ -325,29 +347,39 @@ export function buildCockpit(color: string): Cockpit {
       add(anod, tube([[R.x, R.y - 0.01, R.z], [sx * 0.33, 0.968, 0.27], [sx * 0.36, 0.988, 0.272]], 0.008, 16, 8));
       const head = new THREE.SphereGeometry(0.05, 32, 16); head.scale(1.6, 0.62, 0.5); head.translate(sx * 0.4, 0.995, 0.29);
       add(stripe, head);
-      add(gloss, at(rbox(0.145, 0.057, 0.004, 0.015), sx * 0.4, 0.995, 0.266));
+      add(gloss, at(rbox(0.134, 0.05, 0.004, 0.02), sx * 0.4, 0.995, 0.2665));
       add(lensAmber, at(rbox(0.06, 0.008, 0.01, 0.003), sx * 0.45, 0.995, 0.3, 0, 0, sx * 0.1));
     }
-    // the screen: smoked, rising off the fairing's rim and sweeping back over the dash, a double bubble
+    // the screen: smoked polycarbonate rising off the fairing's rim and sweeping back over the dash, a
+    // double bubble. Three layers: the tint you look through, the sky it reflects (added on top, as glass
+    // does), and the black printed band along its base; a rolled edge catches the light.
     {
-      const pos: number[] = [], uv: number[] = [], idx: number[] = [];
-      const NS = 40, NU = 12, TS = THREE.MathUtils.degToRad(76);
-      for (let i = 0; i <= NS; i++) {
-        const th = -TS + (2 * TS * i) / NS;
+      const TS = THREE.MathUtils.degToRad(76), NS = 48;
+      const pt = (th: number, u: number, off = 0) => {
         const R = rimAt(th);
-        const H = 0.155 * Math.pow(Math.cos(th * 0.95), 0.7);
-        for (let j = 0; j <= NU; j++) {
-          const u = j / NU;
-          const bubble = 0.018 * Math.sin(Math.PI * u) * Math.cos(th * 1.2);
-          pos.push(R.x * (1 - 0.32 * u * u), R.y + 0.004 + H * u + bubble, R.z - (0.07 * u + 0.05 * u * u) * Math.cos(th * 0.7) + bubble * 0.6);
-          uv.push(i / NS, u);
+        const H = 0.165 * Math.pow(Math.cos(th * 0.95), 0.7);
+        const bubble = 0.02 * Math.sin(Math.PI * u) * Math.cos(th * 1.2);
+        return new THREE.Vector3(R.x * (1 - 0.32 * u * u), R.y + 0.004 + H * u + bubble + off, R.z - (0.075 * u + 0.055 * u * u) * Math.cos(th * 0.7) + bubble * 0.6 - off * 0.6);
+      };
+      const sheet = (u0: number, u1: number, NU: number, off = 0) => {
+        const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+        for (let i = 0; i <= NS; i++) {
+          const th = -TS + (2 * TS * i) / NS;
+          for (let j = 0; j <= NU; j++) { const u = u0 + ((u1 - u0) * j) / NU; const p = pt(th, u, off); pos.push(p.x, p.y, p.z); uv.push(i / NS, u); }
         }
-      }
-      for (let i = 0; i < NS; i++) for (let j = 0; j < NU; j++) { const a2 = i * (NU + 1) + j, b2 = a2 + NU + 1; idx.push(a2, b2, a2 + 1, a2 + 1, b2, b2 + 1); }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-      screenM.side = THREE.DoubleSide;
-      add(screenM, g);
+        for (let i = 0; i < NS; i++) for (let j = 0; j < NU; j++) { const a2 = i * (NU + 1) + j, b2 = a2 + NU + 1; idx.push(a2, b2, a2 + 1, a2 + 1, b2, b2 + 1); }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+        return g;
+      };
+      const own = (g: THREE.BufferGeometry, m: THREE.Material, order: number) => { const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = order; group.add(mesh); };
+      own(sheet(0.16, 1, 12), new THREE.MeshBasicMaterial({ color: 0x1a2026, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide }), 2);
+      own(sheet(0.16, 1, 12, 0.0005), new THREE.MeshPhysicalMaterial({ color: 0x000000, roughness: 0.035, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.6, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), 3);
+      add(new THREE.MeshStandardMaterial({ color: 0x0a0b0c, roughness: 0.35, side: THREE.DoubleSide }), sheet(0, 0.17, 3));
+      const edge: [number, number, number][] = [];
+      for (let i = 0; i <= NS; i++) { const p = pt(-TS + (2 * TS * i) / NS, 1); edge.push([p.x, p.y, p.z]); }
+      add(new THREE.MeshPhysicalMaterial({ color: 0x8fa3ad, roughness: 0.15, clearcoat: 1, transparent: true, opacity: 0.85 }), tube(edge, 0.0022, 96, 6));
+      void screenM;
     }
     for (const d of [-55, 55]) { const R = rimAt(THREE.MathUtils.degToRad(d)); add(steel, at(cyl(0.005, 0.005, 12), R.x, R.y + 0.012, R.z, 0.3, 0, 0)); }
   }

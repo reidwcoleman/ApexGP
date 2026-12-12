@@ -67,6 +67,7 @@ if (!LITE) {
   // real shadows from the sun over the stretch of road round the rider
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
@@ -174,7 +175,9 @@ function applyWeather(dt: number) {
   vu.get('uWater')!.value = state === 'crash' || state === 'over' ? 0 : weather.visor;
   vu.get('uTime')!.value = tAll;
   vu.get('uSpeed')!.value = bv;
-  vu.get('uBrow')!.value = state === 'crash' || state === 'over' ? 0 : 0.55;
+  vu.get('uBrow')!.value = 0;
+  // (the pass only runs while there is water on the visor)
+  if (post.visorPass) post.visorPass.enabled = (vu.get('uWater')!.value as number) > 0.01;
   sound.weather(W.rain, wet, Math.min(1, weather.gust), bv);
 }
 
@@ -627,6 +630,10 @@ const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
 const mbCars: { a: THREE.Vector3; b: THREE.Vector3; r: number; disp: THREE.Vector3 }[] = Array.from({ length: 12 }, () => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), r: 1, disp: new THREE.Vector3() }));
 let last = performance.now();
 let frameAvg = 16, govT = 0;
+/** 2: ambient occlusion and sun shadows; 1: shadows only; 0: neither */
+let fx = Q.get('fx') ? parseInt(Q.get('fx')!, 10) : 2, fxCalm = 0;
+function applyFx() { if (post.ao) post.ao.enabled = fx >= 2; }
+applyFx();
 
 function frame(now: number) {
   requestAnimationFrame(frame);
@@ -698,6 +705,7 @@ function frame(now: number) {
     rider.place(sim, cl, tAll, dt, inp.steer, fovK);
     rider.view = state === 'menu' ? 'orbit' : save.view;
     if (!(window as unknown as { __freeCam?: boolean }).__freeCam) viewCamera(rider, scene, sim, tAll, rdt);
+    post.setLens(rider.view === 'pov' ? 0.2 : 0.06);
   } else {
     // keep the bike sliding where the sim puts it
     const hd = cl.at(sim.s, sim.d, tmpA);
@@ -720,7 +728,7 @@ function frame(now: number) {
     c.set(0, 0, 0).addScaledVector(right, r).addScaledVector(up, u).addScaledVector(dir, d);
     sun.target.position.copy(c);
     sun.position.copy(c).addScaledVector(dir, 220);
-    sun.castShadow = !LITE && !(window as unknown as { __noShadow?: boolean }).__noShadow && sun.intensity > 0.25 && dir.y > 0.03;
+    sun.castShadow = !LITE && !(window as unknown as { __noShadow?: boolean }).__noShadow && fx >= 1 && sun.intensity > 0.25 && dir.y > 0.03;
   }
   traffic.sync(lightsOn, tmpA);
   {
@@ -762,6 +770,7 @@ function frame(now: number) {
       m.disp.copy(f).multiplyScalar(sim.v * dt);
     }
   }
+  post.groundP.copy(rider.groundP); post.groundN.copy(rider.groundN);
   post.prepare(rdt, mbCars.slice(0, nmb));
 
   // sound
@@ -785,11 +794,17 @@ function frame(now: number) {
   govT += rdt;
   if (!LITE && govT > 2 && !Q.get('ratio')) {
     govT = 0;
+    // before giving up sharpness, shed the costly light: ambient occlusion first, then the sun's shadows;
+    // they come back once there is room at full resolution
+    if (frameAvg > 19 && pixelRatio <= 0.92 && fx > 0) { fx--; fxCalm = 0; applyFx(); frameAvg = 16; }
+    else if (frameAvg < 13 && pixelRatio >= maxRatio - 0.01 && fx < 2) { if (++fxCalm >= 3) { fx++; fxCalm = 0; applyFx(); } }
+    else fxCalm = 0;
     const want = frameAvg > 19 ? pixelRatio - 0.1 : frameAvg < 14.5 ? pixelRatio + 0.05 : pixelRatio;
     const nr = THREE.MathUtils.clamp(want, 0.6, maxRatio);
     if (Math.abs(nr - pixelRatio) > 0.01) { pixelRatio = nr; renderer.setPixelRatio(pixelRatio); post.setSize(innerWidth, innerHeight); }
   }
 
+  renderer.shadowMap.needsUpdate = true; // once a frame: whichever render comes first (mirror or main) draws them
   rider.renderMirrors(renderer, scene, LITE);
   post.render(rdt);
 }

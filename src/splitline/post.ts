@@ -15,17 +15,21 @@ import {
 
 const MB_FRAG = /* glsl */ `
 uniform mat4 uInvProj; uniform mat4 uInvViewRot; uniform mat4 uPrevViewRotProj;
-uniform vec3 uCamDelta; uniform float uScale; uniform float uNear; uniform float uNearDepth;
+uniform vec3 uCamDelta; uniform float uScale; uniform float uNear; uniform float uNearDepth; uniform vec3 uGroundRel; uniform vec3 uGroundN;
 uniform vec4 uCarA[12]; uniform vec4 uCarB[12]; uniform vec3 uCarD[12]; uniform int uCars;
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
   vec4 vp = uInvProj * clip; vp /= vp.w;
   float dist = -vp.z;
-  if (dist < uNear || depth >= 1.0) {
-    // the rider's own bike: moves with the eye; the sky: only the camera's turning
-    if (depth >= 1.0) { vp.xyz = normalize(vp.xyz) * 4000.0; } else { outputColor = inputColor; return; }
-  }
+  if (depth >= 1.0) vp.xyz = normalize(vp.xyz) * 4000.0;   // the sky: only the camera's turning
   vec3 rel = (uInvViewRot * vec4(vp.xyz, 0.0)).xyz;      // world offset from the camera
+  bool nearRoad = false;
+  if (depth < 1.0 && dist < uNear) {
+    // close to the eye: the rider's own bike (it moves with the eye, so it stays sharp) unless it lies
+    // on the road's plane, which is the road rushing by under a leaned-over bike
+    if (dot(rel - uGroundRel, uGroundN) > 0.1) { outputColor = inputColor; return; }
+    nearRoad = true;
+  }
   vec3 prevRel = rel + uCamDelta;                          // from last frame's camera
   if (depth < 1.0) {
     for (int i = 0; i < 12; i++) {
@@ -48,12 +52,31 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
     float t = (float(i) + jit) / 16.0 - 0.5;
     vec2 suv = clamp(uv - vel * t, 0.001, 0.999);
     // never gather the rider's own bike into the world behind it
-    if (readDepth(suv) < uNearDepth) continue;
+    if (!nearRoad && readDepth(suv) < uNearDepth) continue;
     acc += texture2D(inputBuffer, suv).rgb;
     w += 1.0;
   }
   outputColor = vec4(acc / w, inputColor.a);
 }`;
+
+/** an action camera's lens: barrel distortion (the centre magnified, the edges gathered in) and a little colour fringing toward the corners */
+const LENS_FRAG = /* glsl */ `
+uniform float uK, uCA, uAspect;
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+  vec2 d = uv - 0.5; d.x *= uAspect;
+  float r2 = dot(d, d);
+  float rc2 = 0.25 + 0.25 * uAspect * uAspect;
+  vec2 dd = d * (1.0 + uK * r2) / (1.0 + uK * rc2);
+  dd.x /= uAspect;
+  float ca = uCA * r2;
+  vec2 ur = clamp(dd * (1.0 - ca) + 0.5, 0.001, 0.999), ug = clamp(dd + 0.5, 0.001, 0.999), ub = clamp(dd * (1.0 + ca) + 0.5, 0.001, 0.999);
+  outputColor = vec4(texture2D(inputBuffer, ur).r, texture2D(inputBuffer, ug).g, texture2D(inputBuffer, ub).b, inputColor.a);
+}`;
+export class LensEffect extends Effect {
+  constructor() {
+    super('Lens', LENS_FRAG, { attributes: EffectAttribute.CONVOLUTION, uniforms: new Map<string, THREE.Uniform>([['uK', new THREE.Uniform(0.2)], ['uCA', new THREE.Uniform(0.006)], ['uAspect', new THREE.Uniform(1.78)]]) });
+  }
+}
 
 export class MotionBlurEffect extends Effect {
   constructor() {
@@ -65,8 +88,10 @@ export class MotionBlurEffect extends Effect {
         ['uPrevViewRotProj', new THREE.Uniform(new THREE.Matrix4())],
         ['uCamDelta', new THREE.Uniform(new THREE.Vector3())],
         ['uScale', new THREE.Uniform(1)],
-        ['uNear', new THREE.Uniform(1.7)],
+        ['uNear', new THREE.Uniform(1.1)],
         ['uNearDepth', new THREE.Uniform(0)],
+        ['uGroundRel', new THREE.Uniform(new THREE.Vector3(0, -1.2, 0))],
+        ['uGroundN', new THREE.Uniform(new THREE.Vector3(0, 1, 0))],
         ['uCarA', new THREE.Uniform(Array.from({ length: 12 }, () => new THREE.Vector4()))],
         ['uCarB', new THREE.Uniform(Array.from({ length: 12 }, () => new THREE.Vector4()))],
         ['uCarD', new THREE.Uniform(Array.from({ length: 12 }, () => new THREE.Vector3()))],
@@ -125,6 +150,11 @@ export class Post {
   private havePrev = false;
   blurStrength = 1;
   ao: N8AOPostPass | null = null;
+  lens: LensEffect | null = null;
+  visorPass: EffectPass | null = null;
+  /** the road under the rider (a point and its normal, world), so the blur can tell road from bike near the eye */
+  groundP = new THREE.Vector3();
+  groundN = new THREE.Vector3(0, 1, 0);
   visor = new VisorEffect();
 
   constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, private camera: THREE.PerspectiveCamera, o: PostOpts) {
@@ -141,7 +171,7 @@ export class Post {
       ao.configuration.depthAwareUpsampling = true;
       ao.configuration.color = new THREE.Color(0x05060a);
       ao.setQualityMode('Performance');
-      ao.configuration.aoSamples = 6; ao.configuration.denoiseSamples = 3; ao.configuration.denoiseRadius = 8;
+      ao.configuration.aoSamples = 5; ao.configuration.denoiseSamples = 2; ao.configuration.denoiseRadius = 8;
       ao.autoDetectTransparency = false;
       ao.configuration.transparencyAware = false;
       this.ao = ao;
@@ -157,21 +187,25 @@ export class Post {
     }
     const effects: Effect[] = [this.exposure, this.bloom, tone, this.grade, this.vignette];
     if (!o.lite) {
-      this.ca = new ChromaticAberrationEffect({ offset: new THREE.Vector2(0.0006, 0.0004), radialModulation: true, modulationOffset: 0.35 });
       this.noise = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: false });
       this.noise.blendMode.opacity.value = 0.17;
       effects.push(this.noise);
       this.composer.addPass(new EffectPass(camera, ...effects));
-      this.composer.addPass(new EffectPass(camera, this.visor));
-      this.composer.addPass(new EffectPass(camera, this.ca));
+      this.visorPass = new EffectPass(camera, this.visor);
+      this.composer.addPass(this.visorPass);
+      this.lens = new LensEffect();
+      this.composer.addPass(new EffectPass(camera, this.lens));
     } else {
       effects.push(new SMAAEffect());
       this.composer.addPass(new EffectPass(camera, ...effects));
-      this.composer.addPass(new EffectPass(camera, this.visor));
+      this.visorPass = new EffectPass(camera, this.visor);
+      this.composer.addPass(this.visorPass);
     }
   }
 
-  setSize(w: number, h: number) { this.composer.setSize(w, h); }
+  setSize(w: number, h: number) { this.composer.setSize(w, h); if (this.lens) this.lens.uniforms.get('uAspect')!.value = w / h; }
+  /** how strongly the lens bends the picture (first person: an action camera; chase: nearly rectilinear) */
+  setLens(k: number) { if (this.lens) this.lens.uniforms.get('uK')!.value = k; }
 
   setExposure(e: number) { this.exposure.uniforms.get('uExp')!.value = e; }
 
@@ -188,12 +222,14 @@ export class Post {
     const viewRot = rot.clone().transpose();
     const rotProj = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, viewRot);
     (u.get('uInvProj')!.value as THREE.Matrix4).copy(cam.projectionMatrixInverse);
-    const nz = new THREE.Vector4(0, 0, -1.7, 1).applyMatrix4(cam.projectionMatrix);
+    const nz = new THREE.Vector4(0, 0, -1.1, 1).applyMatrix4(cam.projectionMatrix);
     u.get('uNearDepth')!.value = (nz.z / nz.w) * 0.5 + 0.5;
     (u.get('uInvViewRot')!.value as THREE.Matrix4).copy(rot);
     if (!this.havePrev) { this.prevPos.copy(pos); this.prevRotProj.copy(rotProj); this.havePrev = true; }
     (u.get('uPrevViewRotProj')!.value as THREE.Matrix4).copy(this.prevRotProj);
     (u.get('uCamDelta')!.value as THREE.Vector3).copy(pos).sub(this.prevPos);
+    (u.get('uGroundRel')!.value as THREE.Vector3).copy(this.groundP).sub(pos);
+    (u.get('uGroundN')!.value as THREE.Vector3).copy(this.groundN);
     u.get('uScale')!.value = this.blurStrength * Math.min(2.5, (1 / 60) / Math.max(dt, 1e-3)) * 1.5;
     const A = u.get('uCarA')!.value as THREE.Vector4[], B = u.get('uCarB')!.value as THREE.Vector4[], D = u.get('uCarD')!.value as THREE.Vector3[];
     const n = Math.min(12, cars.length);
