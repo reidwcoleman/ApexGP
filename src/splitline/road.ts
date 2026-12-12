@@ -153,7 +153,7 @@ export function makeMaterials(layout: Layout, tex: { asphalt: THREE.Texture; asp
     uLines: { value: layout.lines.map((l) => new THREE.Vector4(l.d, l.w, l.dash, l.yellow)) },
     uLanes: { value: [0, 1, 2, 3, 4, 5].map((i) => (layout.lanes[i] ? layout.lanes[i].d : 999)) },
     uEdge: { value: layout.edge },
-    uWet: { value: 0 },
+    uWet: { value: 0 }, uRain: { value: 0 }, uRainT: { value: 0 },
     uLamp: { value: 0 },
     uLampD: { value: layout.barrier ? 0 : layout.rail + 1.5 },
     uRum: { value: new THREE.Vector3(layout.barrier ? 12.6 : 7.5, layout.barrier ? 1.5 : 0, layout.barrier ? 1 : 0) },
@@ -169,7 +169,7 @@ export function makeMaterials(layout: Layout, tex: { asphalt: THREE.Texture; asp
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform sampler2D uAsph; uniform vec4 uLines[8]; uniform float uLanes[6]; uniform float uEdge; uniform float uWet; uniform float uLamp; uniform float uLampD; uniform vec3 uRum; uniform float uRPM; uniform vec4 uRL[24]; uniform vec3 uRC[24]; uniform int uRN;
+uniform sampler2D uAsph; uniform vec4 uLines[8]; uniform float uLanes[6]; uniform float uEdge; uniform float uWet; uniform float uRain; uniform float uRainT; uniform float uLamp; uniform float uLampD; uniform vec3 uRum; uniform float uRPM; uniform vec4 uRL[24]; uniform vec3 uRC[24]; uniform int uRN;
 varying vec3 vWp;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
@@ -240,7 +240,24 @@ float roadMark; float roadRough;`)
   // aggregate: stones in the mix catch the light at grazing angles
   float agg = step(0.93, h21(floor(vec2(s, d) * 55.0)));
   roadRough = mix(0.86 - wear * 0.2 - agg * 0.35 - crack * 0.4, 0.5, m) + groove * 0.05 - uWet * (0.58 - wear * 0.12);
-  roadRough = clamp(roadRough, 0.08, 1.0);
+  // standing water: puddles in the dips and along the wheel ruts once it has rained long enough
+  float pud = smoothstep(0.6, 0.68, n21(vec2(s * 0.07, d * 0.3)) + 0.12 * n21(vec2(s * 0.6, d * 2.0))) * smoothstep(0.35, 0.85, uWet) * (1.0 - m * 0.6);
+  roadRough = mix(roadRough, 0.02, pud);
+  // rain landing: rings spreading in the water (near the eye only, they alias further out)
+  float camD = length(cameraPosition - vWp);
+  if (uRain > 0.01 && camD < 30.0) {
+    float ring = 0.0;
+    for (int k = 0; k < 2; k++) {
+      vec2 rp = vec2(s, d) * (2.6 + float(k) * 1.9) + float(k) * 7.3;
+      vec2 ci = floor(rp), cf = fract(rp) - 0.5;
+      float ph = fract(uRainT * (1.1 + 0.4 * float(k)) + h21(ci));
+      float r = length(cf - (vec2(h21(ci + 1.7), h21(ci + 3.1)) - 0.5) * 0.5);
+      ring += smoothstep(0.035, 0.0, abs(r - ph * 0.42)) * (1.0 - ph) * step(h21(ci + 9.1), uRain);
+    }
+    roadRough = mix(roadRough, 0.45, clamp(ring, 0.0, 1.0) * max(pud, uWet * 0.5) * (1.0 - smoothstep(10.0, 30.0, camD)));
+  }
+  roadRough = clamp(roadRough, 0.02, 1.0);
+  base *= 1.0 - pud * 0.3;
   base = mix(base, mc, m);
   base = mix(base, vec3(0.85, 0.85, 0.8), rpm);
   base *= 1.0 - uWet * 0.38;

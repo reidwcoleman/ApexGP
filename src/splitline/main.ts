@@ -17,6 +17,7 @@ import { Traffic, type Car } from './traffic';
 import { BikeSim, Rider, BIKES, Tumble, type Input } from './bike';
 import { Post } from './post';
 import { Sound } from './audio';
+import { Weather, RainFX, SprayFX, WSTATES, type WeatherId, type WeatherPick } from './weather';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector(s) as T;
 const h = (html: string) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild as HTMLElement; };
@@ -36,10 +37,10 @@ const MODES: Mode[] = [
   { id: 'night', name: 'Night Shift', blurb: 'Sodium lamps, wet asphalt, headlights in the mirror.', layout: 'divided', time: 'night', density: 1.0, sneaky: 0.3, scored: true },
   { id: 'free', name: 'Free Ride', blurb: 'Light traffic, no score. Just ride.', layout: 'divided', time: 'golden', density: 0.55, sneaky: 0.05, scored: false },
 ];
-interface Save { best: Partial<Record<ModeId, number>>; bike: string; mode: ModeId; time: TimeId | 'auto'; units: 'mph' | 'kmh'; auto: boolean; volume: number; blur: number; rides: number; seenHelp: boolean }
+interface Save { best: Partial<Record<ModeId, number>>; bike: string; mode: ModeId; time: TimeId | 'auto'; weather: WeatherPick; units: 'mph' | 'kmh'; auto: boolean; volume: number; blur: number; rides: number; seenHelp: boolean }
 const SKEY = 'splitline.v1';
 const save: Save = (() => {
-  const d: Save = { best: {}, bike: 'k1', mode: 'rush', time: 'auto', units: 'mph', auto: true, volume: 0.8, blur: 1, rides: 0, seenHelp: false };
+  const d: Save = { best: {}, bike: 'k1', mode: 'rush', time: 'auto', weather: 'dynamic', units: 'mph', auto: true, volume: 0.8, blur: 1, rides: 0, seenHelp: false };
   try { return { ...d, ...JSON.parse(localStorage.getItem(SKEY) || '{}') }; } catch { return d; }
 })();
 const persist = () => { try { localStorage.setItem(SKEY, JSON.stringify(save)); } catch { /* */ } };
@@ -72,6 +73,100 @@ const post = new Post(renderer, scene, rider.camera, { msaa: LITE ? 0 : 4, blur:
 post.blurStrength = save.blur;
 const sound = new Sound();
 sound.volume = save.volume;
+
+// ---------------------------------------------------------------- weather
+const weather = new Weather();
+const rain = new RainFX(LITE ? 2500 : 9000);
+const spray = new SprayFX(LITE ? 250 : 700);
+scene.add(rain.mesh, spray.mesh);
+const flashLight = new THREE.DirectionalLight(0xc8d4ff, 0);
+flashLight.position.set(0.3, 1, 0.2);
+scene.add(flashLight, flashLight.target);
+/** what the time of day's sky gives, before the weather changes it */
+const baseLight = { fog: new THREE.Color(), sunCol: new THREE.Color(), amb: new THREE.Color(), ready: false };
+const START_WEATHER: Record<string, WeatherId[]> = { rush: ['cloudy', 'clear', 'drizzle'], twolane: ['cloudy', 'fog', 'clear'], night: ['drizzle', 'rain', 'cloudy'], free: ['clear', 'cloudy'] };
+const QW = Q.get('weather') as WeatherPick | null;
+function resetWeather() {
+  const pick: WeatherPick = QW ?? save.weather;
+  const opts = START_WEATHER[mode.id] ?? ['cloudy'];
+  weather.reset(pick, opts[Math.floor(Math.random() * opts.length)]);
+  weather.hold = pick === 'dynamic' ? 25 + Math.random() * 20 : 1e9;
+}
+const WEATHER_NEWS: Record<WeatherId, string> = {
+  clear: 'Clearing up. The road will dry.', cloudy: 'Clouds rolling in.', drizzle: 'Drizzle. The lines get slick first.',
+  rain: 'Rain. Less grip, longer stops: ease off.', storm: 'Storm. Spray, standing water, gusts.', fog: 'Fog bank ahead. Watch for brake lights.',
+};
+weather.onChange = (id) => { if (state === 'ride') hint(WEATHER_NEWS[id], 3.5); };
+weather.onThunder = (loud) => sound.thunder(loud);
+const tmpW = new THREE.Vector3(), tmpV = new THREE.Vector3(), tmpC = new THREE.Color();
+function applyWeather(dt: number) {
+  const W = weather.cur, wet = Math.max(weather.wetness, look.wet * 0.45);
+  const fl = weather.flash;
+  const gloom = Math.min(1, Math.max(0, W.clouds - 0.4) / 0.6);
+  // weather fog and cloud take their light from the sky: dim at night (only the city's glow lights them)
+  const dim = THREE.MathUtils.clamp(look.skyLevel / 0.5, 0.22, 1);
+  // sky
+  sky.u.uCloud.value = W.clouds;
+  const cc = sky.u.uCloudCol.value as THREE.Color;
+  if (baseLight.ready) {
+    { const lum = baseLight.fog.r * 0.3 + baseLight.fog.g * 0.59 + baseLight.fog.b * 0.11; cc.copy(baseLight.fog).lerp(tmpC.setRGB(lum * 0.92, lum * 0.97, lum * 1.08), 0.35 + gloom * 0.45).multiplyScalar((1.05 - W.rain * 0.5 - gloom * 0.15) * dim); }
+    // fog: thicker and greyer with the weather
+    { const amt = Math.min(1, gloom * 0.6 + W.fog * 0.3); (scene.fog as THREE.FogExp2).color.copy(baseLight.fog).lerp(tmpC.copy(cc).multiplyScalar(0.95), amt).multiplyScalar(1 + (Math.min(1, dim * 1.4) - 1) * amt); }
+    sky.u.uFog.value.copy((scene.fog as THREE.FogExp2).color);
+    trees.uniforms.fogColor.value.copy((scene.fog as THREE.FogExp2).color);
+    sun.color.copy(baseLight.sunCol);
+    trees.uniforms.uSunCol.value.copy(baseLight.sunCol).multiplyScalar(look.sunI * 0.8 * (1 - gloom * 0.85));
+  }
+  sky.u.uFlash.value = fl;
+  sky.u.uHaze.value = 0.35 + W.fog * 0.5;
+  sky.u.uFogSky.value = Math.max(0, W.fog - 0.3) * 1.2;
+  (scene.fog as THREE.FogExp2).density = look.fogD * (1 + W.fog * 9 + W.rain * 2.5);
+  sun.intensity = look.sunI * (1 - gloom * 0.88);
+  scene.environmentIntensity = look.envI * (1 - gloom * 0.3) + fl * 2.5;
+  flashLight.intensity = fl * 7;
+  post.setExposure(look.exposure * (1 + gloom * 0.2));
+  post.grade.uniforms.get('uSat')!.value = look.grade.sat * (1 - gloom * 0.28);
+  // the road and the tyres
+  mats.roadU.uWet.value = wet;
+  mats.roadU.uRain.value = W.rain;
+  mats.roadU.uRainT.value = tAll;
+  sim.wet = wet;
+  sim.wind = state === 'ride' ? weather.gust * 1.3 : 0;
+  // drivers
+  traffic.speedK = 1 - wet * 0.12 - W.fog * 0.12;
+  traffic.u.uLampK.value = look.carLights + (Math.max(1, look.carLights) - look.carLights) * Math.max(gloom * 0.6, W.rain);
+  // rain round the camera
+  rider.camera.getWorldPosition(tmpW);
+  const hd = cl.at(sim.s, sim.d, tmpV);
+  const bv = state === 'ride' ? sim.v : 0;
+  tmpV.set(Math.sin(hd + sim.psi), 0, -Math.cos(hd + sim.psi)).multiplyScalar(bv);
+  const windV = new THREE.Vector3(Math.cos(hd), 0, Math.sin(hd)).multiplyScalar(weather.gust * 6 + W.wind * 2);
+  tmpC.copy(baseLight.ready ? (scene.fog as THREE.FogExp2).color : cc).multiplyScalar(1.5).addScalar(0.04);
+  rain.update(tAll, tmpW, tmpV, W.rain, windV, tmpC, fl);
+  // spray off the tyres of the cars close by
+  const sprayK = Math.max(0, wet - 0.25) / 0.75;
+  if (sprayK > 0 && !LITE || sprayK > 0.5) {
+    for (const c of traffic.cars) {
+      const gap = Math.abs(c.s - sim.s);
+      if (gap > 90 || c.speed < 8) continue;
+      if (Math.random() > sprayK * dt * 60 * 0.7) continue;
+      const chd = cl.at(c.s - c.dir * c.v.L * 0.38, c.d, tmpW);
+      const vx = Math.sin(chd) * c.speed * c.dir, vz = -Math.cos(chd) * c.speed * c.dir;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const px = Math.cos(chd) * side * c.v.W * 0.42, pz = Math.sin(chd) * side * c.v.W * 0.42;
+      spray.emit(tmpW.x + px, tmpW.y + 0.25, tmpW.z + pz, vx, vz, c.v.truck ? 3 : 1);
+    }
+  }
+  spray.color.copy(tmpC).multiplyScalar(0.8);
+  spray.update(dt, sprayK);
+  // the visor
+  const vu = post.visor.uniforms;
+  vu.get('uWater')!.value = state === 'crash' || state === 'over' ? 0 : weather.visor;
+  vu.get('uTime')!.value = tAll;
+  vu.get('uSpeed')!.value = bv;
+  vu.get('uBrow')!.value = state === 'crash' || state === 'over' ? 0 : 0.55;
+  sound.weather(W.rain, wet, Math.min(1, weather.gust), bv);
+}
 
 // ---------------------------------------------------------------- textures
 
@@ -163,6 +258,7 @@ function applyLook(id: TimeId) {
     scene.environmentIntensity = look.envI;
     scene.background = null;
     (scene.fog as THREE.FogExp2).color.copy(L.fog);
+    baseLight.fog.copy(L.fog); baseLight.sunCol.copy(L.sunColor); baseLight.amb.copy(L.ambient); baseLight.ready = true;
     sun.color.copy(L.sunColor);
     sun.intensity = look.sunI;
     sun.userData.dir = L.sunDir.clone();
@@ -189,6 +285,7 @@ function setupMode(m: Mode, time: TimeId) {
   traffic.sneakiness = m.sneaky;
   streamChunks(200, 99);
   applyLook(time);
+  resetWeather();
 }
 
 // ---------------------------------------------------------------- input
@@ -323,6 +420,7 @@ function showMenu() {
           <h3>Settings</h3>
           <div class="opts">
             <label>Time <select data-o="time">${times.map((t) => `<option value="${t}" ${save.time === t ? 'selected' : ''}>${tnames[t]}</option>`).join('')}</select></label>
+            <label>Weather <select data-o="weather">${(['dynamic', 'clear', 'cloudy', 'drizzle', 'rain', 'storm', 'fog'] as WeatherPick[]).map((w) => `<option value="${w}" ${save.weather === w ? 'selected' : ''}>${w === 'dynamic' ? 'Dynamic (changes)' : WSTATES[w].name}</option>`).join('')}</select></label>
             <label>Gears <select data-o="auto"><option value="1" ${save.auto ? 'selected' : ''}>Automatic</option><option value="0" ${!save.auto ? 'selected' : ''}>Manual (Q / E)</option></select></label>
             <label>Units <select data-o="units"><option value="mph" ${save.units === 'mph' ? 'selected' : ''}>mph</option><option value="kmh" ${save.units === 'kmh' ? 'selected' : ''}>km/h</option></select></label>
             <label>Motion blur <select data-o="blur"><option value="0" ${save.blur === 0 ? 'selected' : ''}>Off</option><option value="0.6" ${save.blur === 0.6 ? 'selected' : ''}>Subtle</option><option value="1" ${save.blur === 1 ? 'selected' : ''}>Real</option><option value="1.6" ${save.blur === 1.6 ? 'selected' : ''}>Heavy</option></select></label>
@@ -350,6 +448,7 @@ function showMenu() {
   menu.querySelectorAll<HTMLSelectElement | HTMLInputElement>('[data-o]').forEach((el) => el.onchange = el.oninput = () => {
     const o = el.dataset.o!;
     if (o === 'time') { save.time = el.value as TimeId | 'auto'; applyLook(save.time === 'auto' ? mode.time : save.time); }
+    if (o === 'weather') { save.weather = el.value as WeatherPick; resetWeather(); }
     if (o === 'auto') save.auto = el.value === '1';
     if (o === 'units') { save.units = el.value as 'mph' | 'kmh'; rider.units = save.units; }
     if (o === 'blur') { save.blur = parseFloat(el.value); post.blurStrength = save.blur; }
@@ -417,7 +516,6 @@ function onPass(e: { car: Car; gap: number; rel: number }) {
 
 function crash(why: string, carHit?: Car) {
   if (state !== 'ride') return;
-  (window as unknown as { __crash: unknown }).__crash = { why, lean: sim.lean, slide: sim.slide, d: sim.d, psi: sim.psi, v: sim.v };
   if (Q.get('nocrash') === '1') return;
   state = 'crash';
   crashT = 0;
@@ -532,7 +630,6 @@ function frame(now: number) {
   if (state === 'ride' || state === 'menu') {
     const i: Input = state === 'ride' ? inp : { throttle: 0, brake: 1, steer: 0, shiftUp: false, shiftDown: false };
     const sub = Math.max(1, Math.ceil(dt / (1 / 240)));
-    sim.wet = look.wet;
     for (let k = 0; k < sub; k++) {
       sim.step(dt / sub, i);
       if (state === 'ride' && sim.events.length) {
@@ -573,10 +670,14 @@ function frame(now: number) {
     if (mode.scored && layout.kind === 'twoway' && sim.d < -0.3 && sim.v > 25) { run.score += 40 * dt * run.mult; run.oncoming += dt; }
   }
 
+  // weather
+  weather.update(dt, state === 'ride' ? sim.v : 0);
+  applyWeather(dt);
+
   // world
   traffic.update(dt, tAll, { s: sim.s, d: sim.d, speed: state === 'ride' ? sim.v : state === 'menu' ? 0 : slide.v }, (e) => onPass(e));
   streamChunks(sim.s, 1);
-  const lightsOn = timeId === 'night' || timeId === 'dusk' ? 1 : timeId === 'golden' ? 0.6 : 0.3;
+  const lightsOn = Math.max(timeId === 'night' || timeId === 'dusk' ? 1 : timeId === 'golden' ? 0.6 : 0.3, Math.min(1, weather.cur.rain * 3), weather.cur.fog > 0.5 ? 1 : 0, weather.cur.clouds > 0.85 ? 0.8 : 0);
   if (state !== 'crash' && state !== 'over') {
     const fovK = Math.min(1, Math.max(0, (sim.v - 20) / 60));
     rider.place(sim, cl, tAll, dt, inp.steer, fovK);
@@ -597,10 +698,10 @@ function frame(now: number) {
     const L = traffic.lamps.sort((a, b) => a[7] - b[7]);
     const RL = mats.roadU.uRL.value as THREE.Vector4[], RC = mats.roadU.uRC.value as THREE.Vector3[];
     const n = Math.min(24, L.length);
-    const k = look.carLights * (timeId === 'night' ? 1.4 : 1);
+    const k = traffic.u.uLampK.value * (timeId === 'night' ? 1.4 : 1);
     for (let i = 0; i < n; i++) { RL[i].set(L[i][0], L[i][1], L[i][2], L[i][6] * k); RC[i].set(L[i][3], L[i][4], L[i][5]); }
     mats.roadU.uRN.value = n;
-    mats.roadU.uRPM.value = timeId === 'night' ? 1 : timeId === 'dusk' ? 0.35 : 0.05;
+    mats.roadU.uRPM.value = Math.max(timeId === 'night' ? 1 : timeId === 'dusk' ? 0.35 : 0.05, weather.cur.clouds > 0.8 ? 0.3 : 0);
   }
 
   // the blur's cars: nearest 12
@@ -643,6 +744,7 @@ function frame(now: number) {
     if (Math.abs(nr - pixelRatio) > 0.01) { pixelRatio = nr; renderer.setPixelRatio(pixelRatio); post.setSize(innerWidth, innerHeight); }
   }
 
+  rider.renderMirrors(renderer, scene, LITE);
   post.render(rdt);
 }
 
@@ -692,5 +794,5 @@ async function boot() {
     if (el) el.textContent = String((e as Error)?.stack || e);
   }
 }
-(window as unknown as { __sl: unknown }).__sl = { get sim() { return sim; }, get traffic() { return traffic; }, get state() { return state; }, rider, post, scene, renderer, startRide, crash, applyLook, get run() { return run; }, keys, get frame() { return frameAvg; }, get ratio() { return pixelRatio; } };
+(window as unknown as { __sl: unknown }).__sl = { get sim() { return sim; }, get traffic() { return traffic; }, get state() { return state; }, rider, post, scene, renderer, startRide, crash, applyLook, weather, get run() { return run; }, keys, get frame() { return frameAvg; }, get ratio() { return pixelRatio; } };
 boot();

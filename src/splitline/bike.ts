@@ -66,6 +66,9 @@ export class BikeSim {
   wobble = 0; wobblePhase = 0;
   tuck = 0; scrape = 0; abs = 0; tc = 0;
   wet = 0;
+  /** sideways push from a gust, m/s (the bike drifts, the rider leans into it) */
+  wind = 0;
+  private windV = 0;
   aids = { abs: true, tc: true, antiWheelie: true };
   events: BikeEvent[] = [];
   /** the road's surface under the wheels this step (bumps, m) */
@@ -275,7 +278,8 @@ export class BikeSim {
     this.psi += (-this.yawRate - k * ds) * dt;
     this.psi = THREE.MathUtils.clamp(this.psi, -1.3, 1.3);
     this.s += ds * dt;
-    this.d += this.v * Math.sin(this.psi) * dt;
+    this.windV += (this.wind * Math.min(1, this.v / 25) - this.windV) * Math.min(1, dt * 1.5);
+    this.d += (this.v * Math.sin(this.psi) + this.windV) * dt;
     this.distance += Math.max(0, ds * dt);
     this.topSpeed = Math.max(this.topSpeed, this.v);
   }
@@ -310,7 +314,10 @@ export class Rider {
   camera: THREE.PerspectiveCamera;
   head = new THREE.Group();
   lcd: { tex: THREE.CanvasTexture; g: CanvasRenderingContext2D; c: HTMLCanvasElement };
-  tacho: { tex: THREE.CanvasTexture; g: CanvasRenderingContext2D; c: HTMLCanvasElement };
+  mirrorRT: THREE.WebGLRenderTarget | null = null;
+  mirrorCam = new THREE.PerspectiveCamera(26, 3.2, 0.5, 900);
+  private mirrorFaces: THREE.Mesh[] = [];
+  private mirrorTick = 0;
   headlight: THREE.SpotLight;
   private lastDash = 0;
   units: 'mph' | 'kmh' = 'mph';
@@ -330,8 +337,7 @@ export class Rider {
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
       return { c, g: c.getContext('2d')!, tex: t };
     };
-    this.lcd = mk(320, 224);
-    this.tacho = mk(256, 256);
+    this.lcd = mk(640, 384);
     this.headlight = new THREE.SpotLight(0xfff2de, 0, 180, 0.42, 0.55, 1.4);
     this.headlight.position.set(0, 0.85, -0.75);
     this.headlight.target.position.set(0, 0, -45);
@@ -371,78 +377,98 @@ export class Rider {
       m.position.set(x, y, z).addScaledVector(n, 0.004);
       this.cockpit.add(m);
     };
-    face(new THREE.PlaneGeometry(0.1, 0.07), this.lcd.tex, -0.055, 0.968, 0.174);
-    face(new THREE.CircleGeometry(0.043, 48), this.tacho.tex, 0.06, 0.971, 0.174);
+    face(new THREE.PlaneGeometry(0.15, 0.09), this.lcd.tex, 0, 0.958 + 0.0088, 0.208 - 0.0218);
+    // the mirrors: one rear camera, its two halves on the two glasses (flipped, as a mirror is)
+    this.head.parent!.add(this.mirrorCam);
+    // behind the rider's back at shoulder height, looking back down the road (the root's +z)
+    this.mirrorCam.position.set(0, 1.1, 1.25);
+    this.mirrorCam.rotation.set(0, Math.PI, 0);
+    this.mirrorCam.rotateX(-0.03);
+    for (const sx of [-1, 1]) {
+      const g = new THREE.PlaneGeometry(0.135, 0.05);
+      const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+      for (let i = 0; i < uv.count; i++) { const u = uv.getX(i); uv.setX(i, sx > 0 ? 1 - 0.5 * u : 0.5 - 0.5 * u); }
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xc8ced3 }));
+      m.rotation.set(0, Math.PI, 0);
+      m.position.set(sx * 0.4, 0.995, 0.2635);
+      this.cockpit.add(m);
+      this.mirrorFaces.push(m);
+    }
   }
 
   setPaint(hex: string) {
     if (this.built) repaint(this.built, hex);
   }
 
-  /** draw the TFT: speed, gear, rev bar; and the analogue tacho */
+  /** the TFT: a rev arc across the top, speed, gear, live lean angle, riding aids, fuel, temperature */
   drawDash(sim: BikeSim, t: number, lights: number) {
     if (t - this.lastDash < 1 / 20) return;
     this.lastDash = t;
     const sp = sim.spec;
-    {
-      const { g, c } = this.lcd;
-      g.fillStyle = '#05080a'; g.fillRect(0, 0, c.width, c.height);
-      const frac = sim.rpm / sp.redline;
-      // rev bar
-      const n = 24;
-      for (let i = 0; i < n; i++) {
-        const on = i / n < frac;
-        const hot = i / n > 0.82;
-        g.fillStyle = on ? (hot ? (sim.limiter && t % 0.12 < 0.06 ? '#ffffff' : '#ff3b2f') : '#e9f1f5') : '#1a2126';
-        g.fillRect(14 + i * 12.2, 16 + (n - i) * 0.6, 9, 22 - (n - i) * 0.6);
-      }
-      const spd = this.units === 'mph' ? sim.v * 2.23694 : sim.v * 3.6;
-      g.fillStyle = '#eef6f8';
-      g.font = '700 104px "Barlow", "Arial Narrow", sans-serif';
-      g.textAlign = 'right'; g.textBaseline = 'alphabetic';
-      g.fillText(String(Math.round(spd)), 230, 160);
-      g.font = '600 24px "Barlow", sans-serif';
-      g.fillStyle = '#8fa3ad';
-      g.fillText(this.units === 'mph' ? 'MPH' : 'KM/H', 230, 196);
-      // gear box
-      g.strokeStyle = '#e9f1f5'; g.lineWidth = 3;
-      g.strokeRect(248, 66, 58, 90);
-      g.fillStyle = sim.shiftT > 0 ? '#ffb02e' : '#ffffff';
-      g.font = '700 82px "Barlow", sans-serif';
-      g.textAlign = 'center';
-      g.fillText(String(sim.gear), 277, 145);
-      g.font = '600 18px "Barlow", sans-serif'; g.fillStyle = '#8fa3ad';
-      g.fillText(sim.autoShift ? 'AUTO' : 'MAN', 277, 188);
-      g.textAlign = 'left';
-      g.fillText(`TC 3  ·  ${lights > 0.5 ? 'HI' : 'LO'}`, 16, 214);
-      if (sim.abs && t % 0.2 < 0.12) { g.fillStyle = '#ffb02e'; g.font = '700 20px "Barlow", sans-serif'; g.fillText('ABS', 150, 214); }
-      if (sim.tc && t % 0.2 < 0.12) { g.fillStyle = '#ffb02e'; g.font = '700 20px "Barlow", sans-serif'; g.fillText('TC', 196, 214); }
-      this.lcd.tex.needsUpdate = true;
+    const { g, c } = this.lcd;
+    const W = c.width, H = c.height;
+    const bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#05070b'); bg.addColorStop(1, '#0b1018');
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    // rev arc: segments along a shallow curve, white, then amber, then red past the shift point
+    const frac = Math.min(1, sim.rpm / sp.redline);
+    const n = 48;
+    for (let i = 0; i < n; i++) {
+      const u = i / n, x = 30 + u * (W - 60), y = 70 - Math.sin(u * Math.PI * 0.9) * 34 - u * 10;
+      const on = u < frac;
+      const col = u > 0.9 ? '#ff2a2a' : u > 0.75 ? '#ffb02e' : '#e9f3f7';
+      g.fillStyle = on ? (sim.limiter && t % 0.12 < 0.06 ? '#ffffff' : col) : 'rgba(255,255,255,0.08)';
+      g.fillRect(x, y, (W - 60) / n - 3, 16 + u * 10);
     }
-    {
-      const { g, c } = this.tacho;
-      const W = c.width, cx = W / 2, cy = W / 2, R = W / 2 - 8;
-      g.fillStyle = '#07090b'; g.fillRect(0, 0, W, W);
-      const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
-      const maxK = Math.ceil(sp.redline / 1000) + 1;
-      g.lineCap = 'round';
-      for (let k = 0; k <= maxK; k++) {
-        const a = a0 + (a1 - a0) * (k / maxK);
-        g.strokeStyle = k * 1000 >= sp.redline ? '#ff3b2f' : '#dfe7ea';
-        g.lineWidth = 5;
-        g.beginPath(); g.moveTo(cx + Math.cos(a) * (R - 4), cy + Math.sin(a) * (R - 4)); g.lineTo(cx + Math.cos(a) * (R - 22), cy + Math.sin(a) * (R - 22)); g.stroke();
-        g.fillStyle = '#c9d3d7'; g.font = '600 24px "Barlow", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillText(String(k), cx + Math.cos(a) * (R - 44), cy + Math.sin(a) * (R - 44));
-      }
-      g.strokeStyle = '#ff3b2f'; g.lineWidth = 8;
-      g.beginPath(); g.arc(cx, cy, R - 8, a0 + (a1 - a0) * (sp.redline / 1000 / maxK), a1); g.stroke();
-      const a = a0 + (a1 - a0) * (sim.rpm / 1000 / maxK);
-      g.strokeStyle = '#ff6a1a'; g.lineWidth = 6;
-      g.beginPath(); g.moveTo(cx - Math.cos(a) * 14, cy - Math.sin(a) * 14); g.lineTo(cx + Math.cos(a) * (R - 18), cy + Math.sin(a) * (R - 18)); g.stroke();
-      g.fillStyle = '#1b1f22'; g.beginPath(); g.arc(cx, cy, 16, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#8fa3ad'; g.font = '600 15px "Barlow", sans-serif'; g.fillText('x1000 r/min', cx, cy + 58);
-      this.tacho.tex.needsUpdate = true;
+    g.fillStyle = '#7f8d96'; g.font = '600 15px "Barlow", sans-serif'; g.textAlign = 'center';
+    const maxK = Math.ceil(sp.redline / 1000);
+    for (let k = 0; k <= maxK; k += 2) { const u = (k * 1000) / sp.redline; if (u > 1) break; g.fillText(String(k), 30 + u * (W - 60), 108 - Math.sin(u * Math.PI * 0.9) * 34 - u * 10 + 14); }
+    // speed
+    const spd = this.units === 'mph' ? sim.v * 2.23694 : sim.v * 3.6;
+    g.fillStyle = '#f4fbff'; g.font = '700 150px "Barlow Condensed", "Barlow", sans-serif'; g.textAlign = 'right'; g.textBaseline = 'alphabetic';
+    g.fillText(String(Math.round(spd)), 430, 300);
+    g.fillStyle = '#7f8d96'; g.font = '600 22px "Barlow", sans-serif'; g.fillText(this.units === 'mph' ? 'mph' : 'km/h', 430, 332);
+    // gear
+    g.strokeStyle = sim.shiftT > 0 ? '#ffb02e' : '#e9f3f7'; g.lineWidth = 4;
+    g.beginPath(); g.roundRect(470, 150, 130, 160, 14); g.stroke();
+    g.fillStyle = sim.shiftT > 0 ? '#ffb02e' : '#ffffff'; g.font = '700 140px "Barlow Condensed", sans-serif'; g.textAlign = 'center';
+    g.fillText(sim.v < 0.5 && sim.gear === 1 ? 'N' : String(sim.gear), 535, 290);
+    // left column: lean angle, mode, aids
+    g.textAlign = 'left'; g.font = '600 18px "Barlow", sans-serif'; g.fillStyle = '#7f8d96';
+    g.fillText('LEAN', 30, 160);
+    g.fillStyle = '#e9f3f7'; g.font = '700 44px "Barlow Condensed", sans-serif';
+    g.fillText(`${sim.lean > 0.02 ? 'L' : sim.lean < -0.02 ? 'R' : ''}${Math.round(Math.abs(sim.lean) * 57.3)}°`, 30, 204);
+    g.font = '600 18px "Barlow", sans-serif'; g.fillStyle = '#7f8d96'; g.fillText('MODE', 30, 244);
+    g.fillStyle = '#36c2ff'; g.font = '700 30px "Barlow Condensed", sans-serif'; g.fillText(sim.wet > 0.3 ? 'RAIN' : 'SPORT', 30, 274);
+    g.font = '700 20px "Barlow", sans-serif';
+    g.fillStyle = sim.tc ? (t % 0.2 < 0.12 ? '#ffb02e' : '#3a2a10') : '#2c3a44'; g.fillText('TC', 30, 312);
+    g.fillStyle = sim.abs ? (t % 0.2 < 0.12 ? '#ffb02e' : '#3a2a10') : '#2c3a44'; g.fillText('ABS', 72, 312);
+    g.fillStyle = sim.aids.antiWheelie && sim.pitch > 0.04 ? '#ffb02e' : '#2c3a44'; g.fillText('AW', 126, 312);
+    // bottom strip: fuel, temperature, trip, lights
+    g.fillStyle = '#16202a'; g.fillRect(0, H - 34, W, 34);
+    g.fillStyle = '#7f8d96'; g.font = '600 17px "Barlow", sans-serif';
+    g.fillText(`FUEL`, 20, H - 11);
+    for (let i = 0; i < 8; i++) { g.fillStyle = i < 6 ? '#e9f3f7' : '#2c3a44'; g.fillRect(70 + i * 13, H - 25, 9, 14); }
+    g.fillStyle = '#7f8d96'; g.fillText(`${Math.round(82 + sim.rpm / sp.redline * 14)}°C`, 200, H - 11);
+    g.fillText(`TRIP ${(sim.distance / (this.units === 'mph' ? 1609.34 : 1000)).toFixed(1)}`, 290, H - 11);
+    g.fillStyle = lights > 0.5 ? '#36c2ff' : '#2c3a44'; g.fillText('◖HI', W - 70, H - 11);
+    this.lcd.tex.needsUpdate = true;
+  }
+
+  /** the mirrors' view: a small render from the rear camera, every other frame */
+  renderMirrors(renderer: THREE.WebGLRenderer, scene: THREE.Scene, lite: boolean) {
+    if (lite) return;
+    if (!this.mirrorRT) {
+      this.mirrorRT = new THREE.WebGLRenderTarget(512, 160, { type: THREE.HalfFloatType });
+      for (const m of this.mirrorFaces) { const mat = m.material as THREE.MeshBasicMaterial; mat.map = this.mirrorRT.texture; mat.needsUpdate = true; }
     }
+    if ((this.mirrorTick++ & 1) === 0) return;
+    for (const m of this.mirrorFaces) m.visible = false;
+    const prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.mirrorRT);
+    renderer.render(scene, this.mirrorCam);
+    renderer.setRenderTarget(prev);
+    for (const m of this.mirrorFaces) m.visible = true;
   }
 
   // ---- placing the rig each frame

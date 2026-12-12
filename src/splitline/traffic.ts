@@ -175,6 +175,8 @@ export class Traffic {
   private nextId = 1;
   density = 1;
   sneakiness = 0.25;
+  /** drivers ease off in the wet and the fog */
+  speedK = 1;
   private totalW = 0;
 
   constructor(private cl: Centerline, private layout: Layout) {
@@ -415,7 +417,7 @@ export class Traffic {
       const lead = this.leaderGap(c, c.laneT < 1 ? c.to : c.lane, bike);
       const lead2 = c.laneT < 1 ? this.leaderGap(c, c.from, bike) : lead;
       const L = lead.gap < lead2.gap ? lead : lead2;
-      const v = c.speed, v0 = c.want, a = 1.6, b = 2.5, T = 1.3, s0 = 4;
+      const v = c.speed, v0 = c.want * this.speedK, a = 1.6, b = 2.5, T = 1.3, s0 = 4;
       const dv = v - L.speed * 1;
       const sStar = s0 + v * T + (v * dv) / (2 * Math.sqrt(a * b));
       let acc = a * (1 - Math.pow(v / v0, 4) - (L.gap < 1e8 ? Math.pow(Math.max(sStar, 0) / Math.max(L.gap, 0.5), 2) : 0));

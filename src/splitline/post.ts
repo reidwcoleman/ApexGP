@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VisorEffect } from './weather';
 import {
   EffectComposer, RenderPass, EffectPass, Effect, EffectAttribute, BloomEffect, ToneMappingEffect, ToneMappingMode,
   VignetteEffect, NoiseEffect, BlendFunction, ChromaticAberrationEffect, SMAAEffect,
@@ -122,6 +123,7 @@ export class Post {
   private prevRotProj = new THREE.Matrix4();
   private havePrev = false;
   blurStrength = 1;
+  visor = new VisorEffect();
 
   constructor(private renderer: THREE.WebGLRenderer, scene: THREE.Scene, private camera: THREE.PerspectiveCamera, o: PostOpts) {
     this.composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, multisampling: o.msaa });
@@ -141,10 +143,12 @@ export class Post {
       this.noise.blendMode.opacity.value = 0.32;
       effects.push(this.noise);
       this.composer.addPass(new EffectPass(camera, ...effects));
+      this.composer.addPass(new EffectPass(camera, this.visor));
       this.composer.addPass(new EffectPass(camera, this.ca));
     } else {
       effects.push(new SMAAEffect());
       this.composer.addPass(new EffectPass(camera, ...effects));
+      this.composer.addPass(new EffectPass(camera, this.visor));
     }
   }
 

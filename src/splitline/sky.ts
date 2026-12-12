@@ -83,23 +83,41 @@ export class Sky {
     this.u = {
       uTex: { value: null }, uK: { value: 1 }, uR: { value: 12 }, uScale: { value: 1 }, uShift: { value: 0 }, uH: { value: 0.56 },
       uFog: { value: new THREE.Color() }, uHaze: { value: 0.35 }, uTime: { value: 0 },
+      uCloud: { value: 0 }, uFogSky: { value: 0 }, uCloudCol: { value: new THREE.Color(0.5, 0.5, 0.5) }, uFlash: { value: 0 },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.u, side: THREE.BackSide, depthWrite: false, fog: false,
       vertexShader: `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }`,
       fragmentShader: /* glsl */ `
-        uniform sampler2D uTex; uniform float uK, uR, uScale, uShift, uH, uHaze; uniform vec3 uFog;
+        uniform sampler2D uTex; uniform float uK, uR, uScale, uShift, uH, uHaze, uTime, uCloud, uFlash, uFogSky; uniform vec3 uFog, uCloudCol;
         varying vec3 vDir;
+        float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(hs(i), hs(i+vec2(1,0)), f.x), mix(hs(i+vec2(0,1)), hs(i+vec2(1,1)), f.x), f.y); }
+        float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * vn(p); p = p * 2.03 + 1.7; a *= 0.5; } return s; }
         void main(){
           vec3 d = normalize(vDir);
           float u = fract(atan(d.z, d.x) * 0.15915494 + 0.5 + uShift);
           float th = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265;
           vec3 e = texture2D(uTex, vec2(u, 1.0 - min(th / uH, 0.999))).rgb;
           vec3 L = (exp2(e * uR) - 1.0) / uK * uScale;
+          // the weather's cloud deck: broken cumulus to a low overcast, drifting; lightning lights it from within
+          if (uCloud > 0.01 || uFlash > 0.0) {
+            vec2 cp = d.xz / max(d.y + 0.08, 0.05) * 0.55 + vec2(uTime * 0.012, uTime * 0.005);
+            float n = fbm(cp);
+            float t = 0.75 - uCloud * 0.6;
+            float cover = smoothstep(t, t + 0.25, n) * smoothstep(-0.03, 0.05, d.y);
+            float body = fbm(cp * 2.1 + 4.0);
+            vec3 cc = uCloudCol * (0.62 + 0.75 * body) * (1.0 - 0.35 * smoothstep(0.0, 0.6, d.y) * uCloud);
+            // thin edges keep a little of the sky behind
+            L = mix(L, cc + L * 0.12 * (1.0 - cover), cover);
+            L = mix(L, uCloudCol * (0.8 + 0.3 * body), smoothstep(0.85, 1.0, uCloud) * 0.6 * smoothstep(-0.03, 0.05, d.y));
+            L += uFlash * vec3(0.78, 0.84, 1.0) * 3.0 * (0.35 + 0.65 * n) * smoothstep(-0.05, 0.1, d.y);
+          }
           // the land in the photo, below its horizon, gives way to our own haze
           float below = smoothstep(0.0, -0.045, d.y);
           float near = 1.0 - smoothstep(0.0, 0.1, d.y);
           L = mix(L, uFog, clamp(below + near * uHaze, 0.0, 1.0));
+          L = mix(L, uFog, uFogSky * (1.0 - 0.4 * smoothstep(0.1, 0.9, d.y)));
           gl_FragColor = vec4(L, 1.0);
         }`,
     });

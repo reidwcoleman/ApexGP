@@ -78,6 +78,7 @@ export class Sound {
   private wind!: { g: GainNode; f: BiquadFilterNode; buffet: GainNode; bf: BiquadFilterNode };
   private tyre!: { g: GainNode; f: BiquadFilterNode };
   private noise!: AudioBuffer;
+  private rain!: { g: GainNode; patter: GainNode };
   private ready = false;
   volume = 0.8;
 
@@ -109,6 +110,14 @@ export class Sound {
     const tf = ctx.createBiquadFilter(); tf.type = 'bandpass'; tf.frequency.value = 380; tf.Q.value = 0.7;
     loop().connect(tf).connect(tg).connect(this.master);
     this.tyre = { g: tg, f: tf };
+    // rain: a hiss off the road and the patter on the helmet shell
+    const rg = ctx.createGain(); rg.gain.value = 0;
+    const rf = ctx.createBiquadFilter(); rf.type = 'highpass'; rf.frequency.value = 2500;
+    loop().connect(rf).connect(rg).connect(this.master);
+    const pg = ctx.createGain(); pg.gain.value = 0;
+    const pf = ctx.createBiquadFilter(); pf.type = 'bandpass'; pf.frequency.value = 5200; pf.Q.value = 1.4;
+    loop().connect(pf).connect(pg).connect(this.master);
+    this.rain = { g: rg, patter: pg };
     // engine
     this.engineGain = ctx.createGain(); this.engineGain.gain.value = 0.9;
     const eq = ctx.createBiquadFilter(); eq.type = 'peaking'; eq.frequency.value = 2400; eq.gain.value = -3; eq.Q.value = 0.8;
@@ -145,6 +154,26 @@ export class Sound {
     this.tyre.f.frequency.setTargetAtTime(300 + o.v * 4 + o.offroad * 400, t, 0.1);
     // the wind masks the engine at speed, as it does in a helmet
     this.engineGain.gain.setTargetAtTime(0.95 / (1 + windL * 0.9) * (1 - o.muffle * 0.6), t, 0.1);
+  }
+
+  /** the weather's sound: rain 0..1, wetness 0..1 (tyres hiss), gust 0..1 */
+  weather(rain: number, wet: number, gust: number, v: number) {
+    if (!this.ready || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.rain.g.gain.setTargetAtTime(rain * 0.16 + wet * Math.min(1, v / 30) * 0.1, t, 0.3);
+    this.rain.patter.gain.setTargetAtTime(rain * 0.09 * (0.6 + 0.4 * Math.random()), t, 0.02);
+    this.wind.buffet.gain.setTargetAtTime(gust * 0.5 + Math.min(1, Math.pow(v / 80, 2)) * 0.4 * (0.6 + 0.4 * Math.sin(t * 7.1) * Math.sin(t * 2.3)), t, 0.08);
+  }
+
+  /** thunder: a crack when close, then a long rolling rumble */
+  thunder(loud: number) {
+    if (!this.ready || !this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const src = ctx.createBufferSource(); src.buffer = this.noise; src.start(t, Math.random() * 1.5, 2.9);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(loud > 0.7 ? 2400 : 600, t); lp.frequency.exponentialRampToValueAtTime(90, t + 2.5);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.9 * loud, t + 0.05 + (1 - loud) * 0.4);
+    g.gain.setTargetAtTime(0.5 * loud, t + 0.4, 0.3); g.gain.setTargetAtTime(0, t + 1.2, 0.7);
+    src.connect(lp).connect(g).connect(this.master);
   }
 
   /** a car going by: side -1 left / +1 right, closeness 0..1, relative speed m/s */

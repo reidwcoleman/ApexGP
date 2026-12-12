@@ -280,56 +280,72 @@ export function buildCockpit(color: string): Cockpit {
   add(rubber, tube([[-0.29, 0.82, -0.07], [-0.25, 0.85, -0.01], [-0.17, 0.84, 0.05], [-0.15, 0.74, 0.09]], 0.0035, 48, 8), true);
   add(rubber, tube([[0.28, 0.835, -0.06], [0.25, 0.87, 0.0], [0.17, 0.86, 0.07], [0.15, 0.74, 0.1]], 0.005, 48, 8), true);
 
-  // ---- the dash: a TFT in a gloss housing on a bracket, under the screen
+  // ---- the dash: one wide TFT in a gloss housing on a bracket, under the screen (the face is drawn by the game)
   {
-    const housing = rbox(0.25, 0.115, 0.05, 0.02);
-    at(housing, 0, 0.958, 0.215, -THREE.MathUtils.degToRad(22) + Math.PI, 0, 0);
+    const housing = rbox(0.205, 0.122, 0.045, 0.018);
+    at(housing, 0, 0.958, 0.208, -THREE.MathUtils.degToRad(22) + Math.PI, 0, 0);
     add(gloss, housing);
-    add(anod, at(new THREE.BoxGeometry(0.03, 0.06, 0.02), 0, 0.92, 0.215));
-    add(carbonM, at(rbox(0.4, 0.07, 0.01, 0.01), 0, 0.93, 0.25, -1.2, 0, 0));
+    add(anod, at(new THREE.BoxGeometry(0.03, 0.07, 0.02), 0, 0.91, 0.222));
+    // the mode buttons on the left switch cube's face toward the rider
+    for (const k of [0, 1, 2]) add(plastic, at(rbox(0.012, 0.008, 0.006, 0.002), 0.25 + k * 0.016, 0.84, -0.088));
   }
 
-  // ---- the upper fairing: an inner panel in grained plastic with fasteners, the painted outer shell,
-  //      ram-air duct, mirrors on stalks with indicators, a double-bubble screen with an edge trim
+  // ---- the upper fairing: one horseshoe round the dash, black grained plastic inside, a painted lip and
+  //      outer skin, a ram-air duct in its nose, fasteners; mirrors on stalks; a double-bubble screen
   {
-    const inner = faceOut(loft([
-      { c: [0, 0.86, 0.255], w: 0.32, h: 0.1, n: 2.6 },
-      { c: [0, 0.865, 0.24], w: 0.3, h: 0.09, n: 2.6 },
-    ], 64), new THREE.Vector3(0, 0.86, 0.4));
-    add(plastic, inner);
-    for (const sx of [-1, 1]) for (const fy of [0.9, 0.82]) add(steel, at(cyl(0.006, 0.004, 12), sx * 0.24, fy, 0.243, Math.PI / 2, 0, 0));
-    const shell = faceOut(loft([
-      { c: [0, 0.83, 0.62], w: 0.08, h: 0.06, n: 2.2 },
-      { c: [0, 0.86, 0.48], w: 0.24, h: 0.11, n: 2.5 },
-      { c: [0, 0.875, 0.36], w: 0.31, h: 0.12, n: 2.7 },
-      { c: [0, 0.87, 0.27], w: 0.33, h: 0.115, n: 2.8 },
-    ], 64), new THREE.Vector3(0, 0.85, 0.42));
-    add(stripe, shell);
-    add(plastic, at(rbox(0.12, 0.05, 0.2, 0.02), 0, 0.79, 0.4));
-    // side panels sweeping back past the knees
+    const fairIn = new THREE.MeshStandardMaterial({ color: 0x111213, roughness: 0.8, normalMap: grain, normalScale: new THREE.Vector2(0.5, 0.5), side: THREE.DoubleSide });
+    const fairOut = stripe; fairOut.side = THREE.DoubleSide;
+    const TH = THREE.MathUtils.degToRad(104), N = 64;
+    const rimAt = (th: number) => {
+      const k = th / TH;
+      return { x: Math.sin(th) * 0.335, z: 0.07 + Math.cos(th) * 0.235, y: 0.958 - 0.1 * k * k - 0.02 * Math.pow(Math.abs(k), 4), r: new THREE.Vector3(Math.sin(th), 0, Math.cos(th) * 0.7).normalize() };
+    };
+    const strip = (rows: number, f: (th: number, u: number) => THREE.Vector3, mat: THREE.Material) => {
+      const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+      for (let i = 0; i <= N; i++) {
+        const th = -TH + (2 * TH * i) / N;
+        for (let j = 0; j <= rows; j++) { const p = f(th, j / rows); pos.push(p.x, p.y, p.z); uv.push(i / N * 6, j / rows); }
+      }
+      for (let i = 0; i < N; i++) for (let j = 0; j < rows; j++) { const a = i * (rows + 1) + j, b = a + rows + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+      add(mat, g);
+    };
+    // inside: from the rim down and in to the frame
+    strip(10, (th, u) => { const R = rimAt(th); const drop = (R.y - 0.76) * u; return new THREE.Vector3(R.x - R.r.x * (0.06 * u + 0.02 * u * u), R.y - drop, R.z - R.r.z * (0.06 * u)); }, fairIn);
+    // the lip: a rounded edge, then the painted outer skin falling away
+    strip(8, (th, u) => { const R = rimAt(th); const a = u * Math.PI * 0.9; return new THREE.Vector3(R.x + R.r.x * (0.012 * Math.sin(a) + 0.03 * u * u), R.y + 0.006 * Math.sin(a) - 0.17 * u * u, R.z + R.r.z * (0.012 * Math.sin(a) + 0.03 * u * u)); }, fairOut);
+    // fasteners round the inside
+    for (const d of [-80, -48, 48, 80]) { const R = rimAt(THREE.MathUtils.degToRad(d)); add(steel, at(cyl(0.0055, 0.004, 12), R.x - R.r.x * 0.03, R.y - 0.05, R.z - R.r.z * 0.03, Math.PI / 2 - 0.4, 0, 0)); }
+    // the ram-air duct: a dark mouth with a mesh grille, in the nose under the dash
+    const duct = new THREE.CircleGeometry(0.06, 40); duct.scale(1.4, 0.55, 1); duct.rotateY(Math.PI); duct.translate(0, 0.82, 0.255);
+    add(new THREE.MeshStandardMaterial({ color: 0x030303, roughness: 0.9, side: THREE.DoubleSide, map: canvasTex(64, 64, (g) => { g.fillStyle = '#060606'; g.fillRect(0, 0, 64, 64); g.strokeStyle = '#2a2a2a'; g.lineWidth = 2; for (let i = 0; i < 64; i += 8) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 32, 64); g.stroke(); g.beginPath(); g.moveTo(i + 32, 0); g.lineTo(i, 64); g.stroke(); } }, true, 4) }), duct);
     for (const sx of [-1, 1]) {
-      const side = faceOut(loft([
-        { c: [sx * 0.31, 0.83, 0.28], w: 0.035, h: 0.11, n: 2.4 },
-        { c: [sx * 0.34, 0.79, 0.12], w: 0.04, h: 0.15, n: 2.4 },
-        { c: [sx * 0.33, 0.73, -0.05], w: 0.035, h: 0.15, n: 2.4 },
-      ], 32), new THREE.Vector3(sx * 0.2, 0.78, 0.12));
-      add(stripe, side);
-      // mirror: stalk, housing, glass, an indicator strip along its outer edge
-      add(anod, tube([[sx * 0.27, 0.92, 0.28], [sx * 0.31, 0.965, 0.285], [sx * 0.35, 0.985, 0.28]], 0.008, 16, 8));
+      const R = rimAt(sx * THREE.MathUtils.degToRad(62));
+      // mirror: stalk off the lip, housing, glass (the game puts the live view on its face), an indicator strip
+      add(anod, tube([[R.x, R.y - 0.01, R.z], [sx * 0.33, 0.968, 0.27], [sx * 0.36, 0.988, 0.272]], 0.008, 16, 8));
       const head = new THREE.SphereGeometry(0.05, 32, 16); head.scale(1.6, 0.62, 0.5); head.translate(sx * 0.4, 0.995, 0.29);
       add(stripe, head);
-      add(mirrorM, at(rbox(0.14, 0.052, 0.004, 0.014), sx * 0.4, 0.995, 0.263));
+      add(gloss, at(rbox(0.145, 0.057, 0.004, 0.015), sx * 0.4, 0.995, 0.266));
       add(lensAmber, at(rbox(0.06, 0.008, 0.01, 0.003), sx * 0.45, 0.995, 0.3, 0, 0, sx * 0.1));
     }
     // the screen: smoked, a double bubble, a black edge trim and four bolts
     const scr = faceOut(loft([
-      { c: [0, 0.955, 0.3], w: 0.3, h: 0.012, n: 2.2 },
+      { c: [0, 0.957, 0.3], w: 0.29, h: 0.012, n: 2.2 },
       { c: [0, 1.02, 0.35], w: 0.25, h: 0.014, n: 2.2 },
       { c: [0, 1.075, 0.42], w: 0.17, h: 0.012, n: 2.0 },
       { c: [0, 1.09, 0.47], w: 0.1, h: 0.008, n: 2.0 },
     ], 48), new THREE.Vector3(0, 0.9, 0.5));
     add(screenM, scr);
-    for (const sx of [-1, 1]) add(steel, at(cyl(0.005, 0.005, 12), sx * 0.2, 0.975, 0.305, 1.2, 0, 0));
+    for (const sx of [-1, 1]) add(steel, at(cyl(0.005, 0.005, 12), sx * 0.2, 0.976, 0.302, 1.2, 0, 0));
+  }
+
+  // ---- grip pads on the tank's flanks where the knees go
+  for (const sx of [-1, 1]) {
+    const pad = rbox(0.17, 0.09, 0.008, 0.03);
+    pad.rotateY(sx * Math.PI / 2 - sx * 0.12); pad.rotateZ(sx * 0.35);
+    pad.translate(sx * 0.214, 0.86, -0.36);
+    add(rubber, pad);
   }
 
   const build = (map: Map<THREE.Material, THREE.BufferGeometry[]>, into: THREE.Group) => {
