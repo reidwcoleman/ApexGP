@@ -34,6 +34,8 @@ export class RiderBody {
   private av: RbAvatar | null = null;
   private bindLocal: { p: THREE.Vector3; q: THREE.Quaternion }[] = [];
   private bindWorldQ: THREE.Quaternion[] = [];
+  /** a helmet that follows the head bone (the head itself stays folded away) */
+  helmet: THREE.Object3D | null = null;
 
   async load() {
     const av = await loadAvatar(AVATAR);
@@ -172,7 +174,7 @@ export class RiderBody {
     const root = this.b('Pelvis').parent as THREE.Bone; // Bip01
     // the hips on the seat
     const hip = this.mesh.worldToLocal(this.b('Pelvis').getWorldPosition(new THREE.Vector3()));
-    const seat = this.mesh.worldToLocal(P(p.hang * 0.12, 0.9, -1.0));
+    const seat = this.mesh.worldToLocal(P(p.hang * 0.12, 0.9, -0.93));
     root.position.add(seat.sub(hip));
     root.updateMatrixWorld(true);
     // bend forward over the tank: aim the spine so the base of the neck sits just under and behind the eyes
@@ -218,9 +220,18 @@ export class RiderBody {
     }
     // legs: feet on the pegs, knees forward and in against the tank
     for (const [side, sx] of [['R', -1], ['L', 1]] as const) {
-      this.ik(this.b(`${side}_Thigh`), this.b(`${side}_Calf`), this.b(`${side}_Foot`), P(sx * 0.2, 0.36, -1.12), P(sx * 0.35, 0.8, 0.2));
+      this.ik(this.b(`${side}_Thigh`), this.b(`${side}_Calf`), this.b(`${side}_Foot`), P(sx * 0.215, 0.39, -0.87), P(sx * 0.27, 0.75, 0.35));
     }
     this.mesh.skeleton.update();
+    if (this.helmet && this.av) {
+      const hi = this.av.names.indexOf('Bip01_Head');
+      const head = this.b('Head');
+      const gqi = this.group.getWorldQuaternion(new THREE.Quaternion()).invert();
+      const qRel = gqi.multiply(head.getWorldQuaternion(new THREE.Quaternion())).multiply(this.bindWorldQ[hi].clone().invert());
+      const hp = this.group.worldToLocal(head.getWorldPosition(new THREE.Vector3()));
+      this.helmet.quaternion.copy(qRel);
+      this.helmet.position.copy(hp).add(new THREE.Vector3(0, 0.085, 0.025).applyQuaternion(qRel));
+    }
   }
 }
 

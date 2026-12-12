@@ -5,7 +5,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Centerline, fbm1 } from './road';
 import { bakeGeometry } from './geo';
 import { RiderBody } from './riderBody';
-import { buildCockpit, repaint, type Cockpit } from './cockpit';
+import { buildCockpit, repaint, type Cockpit, canvasTex } from './cockpit';
+import { buildSuperbike, buildHelmet, restyle, settle, STYLES, type Superbike } from './superbike';
 
 /**
  * The bike and the rider's head. Physics in road coordinates (s along, d across, psi = heading off the
@@ -324,6 +325,17 @@ export class Rider {
   body = new RiderBody();
   private built: Cockpit | null = null;
   private gripMarks: THREE.Object3D[] = [];
+  bike: Superbike | null = null;
+  helmet: THREE.Object3D | null = null;
+  /** first person, a chase camera, or the showroom orbit on the menu */
+  view: 'pov' | 'chase' | 'orbit' = 'pov';
+  shadow: THREE.Mesh;
+  groundP = new THREE.Vector3();
+  groundN = new THREE.Vector3(0, 1, 0);
+  lights = 1;
+  chaseYaw = 0;
+  chasePos = new THREE.Vector3();
+  chaseInit = false;
 
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(68, aspect, 0.05, 6000);
@@ -342,6 +354,15 @@ export class Rider {
     this.headlight.position.set(0, 0.85, -0.75);
     this.headlight.target.position.set(0, 0, -45);
     this.root.add(this.headlight, this.headlight.target);
+    // a soft contact shadow under the bike (seen from the chase camera)
+    const sh = canvasTex(128, 256, (g) => {
+      const grd = g.createRadialGradient(64, 128, 4, 64, 128, 64);
+      grd.addColorStop(0, 'rgba(0,0,0,0.85)'); grd.addColorStop(0.6, 'rgba(0,0,0,0.45)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+      g.save(); g.scale(1, 2); g.fillStyle = grd; g.fillRect(0, 0, 128, 128); g.restore();
+    }, false);
+    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 2.3), new THREE.MeshBasicMaterial({ map: sh, transparent: true, depthWrite: false, color: 0x000000, opacity: 0.75, polygonOffset: true, polygonOffsetFactor: -2 }));
+    (this.shadow.material as THREE.MeshBasicMaterial).alphaMap = sh;
+    this.shadow.renderOrder = 1;
   }
 
   async load() {
@@ -363,6 +384,15 @@ export class Rider {
     outer.add(pivot);
     this.bars = pivot;
     this.cockpit.add(outer);
+    // the rest of the bike: frame, engine, wheels, bodywork; its front end steers with the bars
+    const sb = buildSuperbike(STYLES.k1);
+    this.bike = sb;
+    this.cockpit.add(sb.group);
+    ck.bars.add(sb.steer);
+    this.helmet = buildHelmet('#1f5fa8');
+    this.body.group.add(this.helmet);
+    this.body.helmet = this.helmet;
+    this.helmet.visible = false;
     for (const sx of [-1, 1]) {
       const mk = new THREE.Object3D();
       mk.position.set(sx * 0.37, 0.817, -0.095);
@@ -396,12 +426,14 @@ export class Rider {
     }
   }
 
-  setPaint(hex: string) {
+  setPaint(hex: string, id?: string) {
     if (this.built) repaint(this.built, hex);
+    if (this.bike && id && STYLES[id]) restyle(this.bike, STYLES[id]);
   }
 
   /** the TFT: a rev arc across the top, speed, gear, live lean angle, riding aids, fuel, temperature */
   drawDash(sim: BikeSim, t: number, lights: number) {
+    this.lights = lights;
     if (t - this.lastDash < 1 / 20) return;
     this.lastDash = t;
     const sp = sim.spec;
@@ -478,6 +510,8 @@ export class Rider {
     const h = cl.at(sim.s, sim.d, this.P);
     this.root.position.copy(this.P);
     const slope = cl.slopeAt(sim.s);
+    this.groundP.copy(this.P);
+    this.groundN.set(0, 1, 0).applyEuler(new THREE.Euler(Math.atan(slope), -(h + sim.psi), 0, 'YXZ'));
     this.root.rotation.set(0, 0, 0);
     this.root.rotation.order = 'YXZ';
     this.root.rotation.y = -(h + sim.psi);
@@ -500,15 +534,70 @@ export class Rider {
     this.head.rotation.z = -sim.lean * 0.42 + fbm1(t * 5.1, 11, 2) * 0.012 * wind;
     this.head.rotation.y = -sim.lean * 0.18 + fbm1(t * 3.7, 13, 2) * 0.008 * wind;
     this.head.rotation.x = -0.06 + sim.tuck * 0.05 - sim.lonAcc * 0.003 - sim.pitch * 0.35 + fbm1(t * 6.2, 17, 2) * 0.006 * wind;
-    this.camera.fov = 70 + fovK * 8;
-    this.camera.updateProjectionMatrix();
+    if (this.view === 'pov') { this.camera.fov = 70 + fovK * 8; this.camera.updateProjectionMatrix(); }
     void dt;
     if (this.gripMarks.length === 2) {
       this.root.updateMatrixWorld(true);
       const g = this.gripMarks.map((m) => this.cockpit.worldToLocal(m.getWorldPosition(new THREE.Vector3()))) as [THREE.Vector3, THREE.Vector3];
       this.body.pose({ grips: g, tuck: sim.tuck, throttle: sim.throttle, brake: sim.brake, hang: sim.lean * 0.25 });
     }
+    if (this.bike && this.bars) settle(this.bike, this.cockpit, this.bars, this.groundP, this.groundN, sim.v, dt, sim.brake, this.lights);
+    // the shadow under the bike, pushed toward the low side as it leans
+    this.shadow.position.copy(this.groundP).addScaledVector(this.groundN, 0.025);
+    this.shadow.rotation.order = 'YXZ'; this.shadow.rotation.set(-Math.PI / 2, this.root.rotation.y, 0);
+    const side = new THREE.Vector3(Math.cos(this.root.rotation.y), 0, -Math.sin(this.root.rotation.y));
+    this.shadow.position.addScaledVector(side, -Math.sin(sim.lean) * 0.45);
+    this.shadow.position.addScaledVector(new THREE.Vector3(-Math.sin(this.root.rotation.y), 0, -Math.cos(this.root.rotation.y)), -0.45);
   }
+}
+
+// ------------------------------------------------------------------ the cameras
+
+const _c1 = new THREE.Vector3(), _c2 = new THREE.Vector3(), _c3 = new THREE.Vector3();
+/** put the camera for the current view; for chase and orbit the camera lives in the scene */
+export function viewCamera(r: Rider, scene: THREE.Scene, sim: BikeSim, t: number, dt: number) {
+  const cam = r.camera;
+  const pov = r.view === 'pov';
+  if (r.helmet) r.helmet.visible = !pov;
+  if (pov) {
+    if (cam.parent !== r.head) { r.head.add(cam); cam.position.set(0, 0, 0); cam.quaternion.identity(); cam.rotation.x = -0.2; }
+    r.chaseInit = false;
+    return;
+  }
+  if (cam.parent !== scene) scene.add(cam);
+  const yaw = r.root.rotation.y;
+  const base = _c1.copy(r.groundP);
+  if (r.view === 'orbit') {
+    const a = t * 0.16 + 2.2;
+    const rad = 4.3 + Math.sin(t * 0.07) * 0.3;
+    cam.position.set(base.x + Math.sin(a + yaw) * rad, base.y + 1.05 + Math.sin(t * 0.11) * 0.15, base.z + Math.cos(a + yaw) * rad);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(base.x, base.y + 0.62, base.z);
+    // the menu covers the left of the screen: frame the bike right of centre
+    cam.rotateY(0.4);
+    cam.fov = 40; cam.updateProjectionMatrix();
+    r.chaseInit = false;
+    return;
+  }
+  // chase: low behind the tail, lagging the bike's heading a little, rolling a little with it
+  if (!r.chaseInit) { r.chaseYaw = yaw; r.chaseInit = true; r.chasePos.set(0, 0, 0); }
+  let dy = yaw - r.chaseYaw;
+  dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  r.chaseYaw += dy * Math.min(1, dt * 4.5);
+  const cy = r.chaseYaw;
+  const fwd = _c2.set(-Math.sin(cy), 0, -Math.cos(cy));
+  const right = _c3.set(Math.cos(cy), 0, -Math.sin(cy));
+  const dist = 2.85 + Math.min(1, sim.v / 80) * 0.55;
+  const lag = r.chasePos as THREE.Vector3;
+  lag.lerp(new THREE.Vector3(sim.lean * 0.5, 0, 0), Math.min(1, dt * 3));
+  cam.position.copy(base).addScaledVector(fwd, -dist).addScaledVector(right, -lag.x);
+  cam.position.y += 1.2;
+  const look = base.clone().addScaledVector(fwd, 3.2);
+  look.y += 0.72;
+  cam.up.set(0, 1, 0).applyAxisAngle(fwd, -sim.lean * 0.22);
+  cam.lookAt(look);
+  cam.fov = 56 + Math.min(1, Math.max(0, (sim.v - 20) / 60)) * 10;
+  cam.updateProjectionMatrix();
 }
 
 // ------------------------------------------------------------------ crash: the rider's body thrown down the road

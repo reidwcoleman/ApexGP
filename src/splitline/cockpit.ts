@@ -14,7 +14,7 @@ export interface Cockpit { group: THREE.Group; bars: THREE.Group; paint: THREE.M
 
 // ------------------------------------------------------------------ textures (generated once)
 
-function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, srgb = true, repeat = 1) {
+export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, srgb = true, repeat = 1) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d')!);
   const t = new THREE.CanvasTexture(c);
@@ -23,9 +23,9 @@ function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => 
   t.anisotropy = 8;
   return t;
 }
-const rnd = (() => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+export const rnd = (() => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
 /** fine noise as a normal map (grained plastic, rubber, flake) */
-function noiseNormal(size: number, scale: number, strength: number) {
+export function noiseNormal(size: number, scale: number, strength: number) {
   return canvasTex(size, size, (g) => {
     const img = g.createImageData(size, size);
     const hgt = new Float32Array(size * size);
@@ -46,14 +46,14 @@ function noiseNormal(size: number, scale: number, strength: number) {
   }, false);
 }
 /** brushed metal: roughness streaks along u */
-function brushed() {
+export function brushed() {
   return canvasTex(256, 256, (g) => {
     g.fillStyle = '#5a5a5a'; g.fillRect(0, 0, 256, 256);
     for (let i = 0; i < 1400; i++) { const y = rnd() * 256; const v = 70 + rnd() * 60; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(0, y, 256, 0.6 + rnd()); }
   }, false);
 }
 /** 2x2 twill carbon weave */
-function carbon() {
+export function carbon() {
   return canvasTex(256, 256, (g) => {
     const n = 16, s = 256 / n;
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
@@ -65,7 +65,7 @@ function carbon() {
   }, true, 6);
 }
 /** braided stainless hose */
-function braid() {
+export function braid() {
   return canvasTex(64, 64, (g) => {
     g.fillStyle = '#3c3d3f'; g.fillRect(0, 0, 64, 64);
     for (let i = -64; i < 128; i += 6) {
@@ -76,7 +76,7 @@ function braid() {
   }, true);
 }
 /** the tank's livery: a pinstripe and a wide stripe off-centre, a number board feel without branding */
-function livery(color: string) {
+export function livery(color: string) {
   return canvasTex(1024, 1024, (g) => {
     g.fillStyle = color; g.fillRect(0, 0, 1024, 1024);
     // u runs across the tank (0 left .. 1 right), v from front to back
@@ -92,7 +92,7 @@ function livery(color: string) {
 // ------------------------------------------------------------------ geometry helpers
 
 /** skin through super-ellipse sections; each: centre, half-width, half-height, exponent; optional y-cut keeps only the top */
-function loft(sec: { c: [number, number, number]; w: number; h: number; n: number }[], around = 48, opts: { top?: boolean; caps?: boolean } = {}) {
+export function loft(sec: { c: [number, number, number]; w: number; h: number; n: number }[], around = 48, opts: { top?: boolean; caps?: boolean } = {}) {
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
   const a0 = opts.top ? 0 : 0, a1 = opts.top ? Math.PI : Math.PI * 2;
   for (let i = 0; i < sec.length; i++) {
@@ -119,7 +119,7 @@ function loft(sec: { c: [number, number, number]; w: number; h: number; n: numbe
   return g;
 }
 /** fix winding so faces point away from `inside` */
-function faceOut(g: THREE.BufferGeometry, inside: THREE.Vector3) {
+export function faceOut(g: THREE.BufferGeometry, inside: THREE.Vector3) {
   const p = g.getAttribute('position'), I = g.index!.array as Uint32Array | Uint16Array;
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), m = new THREE.Vector3();
   let neg = 0, tot = 0;
@@ -133,10 +133,10 @@ function faceOut(g: THREE.BufferGeometry, inside: THREE.Vector3) {
   if (neg > tot / 2) { for (let t = 0; t < I.length; t += 3) { const k = I[t + 1]; I[t + 1] = I[t + 2]; I[t + 2] = k; } g.computeVertexNormals(); }
   return g;
 }
-const tube = (pts: [number, number, number][], r: number, seg = 48, rad = 10) =>
+export const tube = (pts: [number, number, number][], r: number, seg = 48, rad = 10) =>
   new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), seg, r, rad, false);
-const cyl = (r: number, h: number, seg = 32, r2 = r) => new THREE.CylinderGeometry(r2, r, h, seg);
-const rbox = (w: number, h: number, d: number, r: number) => {
+export const cyl = (r: number, h: number, seg = 32, r2 = r) => new THREE.CylinderGeometry(r2, r, h, seg);
+export const rbox = (w: number, h: number, d: number, r: number) => {
   const s = new THREE.Shape();
   s.moveTo(-w / 2 + r, -h / 2); s.lineTo(w / 2 - r, -h / 2); s.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r);
   s.lineTo(w / 2, h / 2 - r); s.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2); s.lineTo(-w / 2 + r, h / 2);
@@ -145,11 +145,11 @@ const rbox = (w: number, h: number, d: number, r: number) => {
   g.translate(0, 0, -(d - 2 * Math.min(r, d / 2) * 0.6) / 2);
   return g;
 };
-const at = (g: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => {
+export const at = (g: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => {
   const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz, 'XYZ')).setPosition(x, y, z);
   return g.applyMatrix4(m);
 };
-const clean = (g: THREE.BufferGeometry) => {
+export const clean = (g: THREE.BufferGeometry) => {
   const out = g.index ? g : g;
   for (const k of Object.keys(out.attributes)) if (!['position', 'normal', 'uv'].includes(k)) out.deleteAttribute(k);
   if (!out.getAttribute('uv')) out.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(out.getAttribute('position').count * 2), 2));
@@ -174,6 +174,7 @@ export function buildCockpit(color: string): Cockpit {
   const gloss = new THREE.MeshPhysicalMaterial({ color: 0x0c0d0e, roughness: 0.25, clearcoat: 0.6 });
   const alu = new THREE.MeshStandardMaterial({ color: 0xc7c9cb, metalness: 1, roughness: 0.32, roughnessMap: brush });
   const anod = new THREE.MeshStandardMaterial({ color: 0x1d1e20, metalness: 0.9, roughness: 0.38, roughnessMap: brush });
+  const frameBlack = new THREE.MeshStandardMaterial({ color: 0x1a1b1d, roughness: 0.42, metalness: 0.55, roughnessMap: brush });
   const gold = new THREE.MeshStandardMaterial({ color: 0xd8ab4c, metalness: 1, roughness: 0.28, roughnessMap: brush });
   const steel = new THREE.MeshStandardMaterial({ color: 0xd9dbdd, metalness: 1, roughness: 0.14 });
   const rubber = new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.92, normalMap: grain, normalScale: new THREE.Vector2(1.4, 1.4) });
@@ -209,9 +210,9 @@ export function buildCockpit(color: string): Cockpit {
   for (const sx of [-1, 1]) {
     const spar = tube([[sx * 0.1, 0.8, 0.06], [sx * 0.19, 0.79, -0.1], [sx * 0.235, 0.76, -0.35], [sx * 0.24, 0.7, -0.62]], 0.03, 48, 4);
     spar.scale(1, 1.9, 1); spar.translate(0, -0.79 * 0.9, 0);
-    add(alu, spar);
+    add(frameBlack, spar);
   }
-  add(alu, at(cyl(0.06, 0.16, 32), 0, 0.78, 0.04, 0.42, 0, 0));
+  add(frameBlack, at(cyl(0.06, 0.16, 32), 0, 0.78, 0.04, 0.42, 0, 0));
 
   // ---- steering damper across the frame, ahead of the tank
   add(gold, at(cyl(0.017, 0.2, 24), 0.0, 0.845, 0.075, 0, 0, Math.PI / 2));
@@ -236,8 +237,6 @@ export function buildCockpit(color: string): Cockpit {
       add(gold, at(cyl(0.02, 0.008, 6), sx * 0.11, 0.905, 0), true);    // preload hex
       add(steel, at(cyl(0.007, 0.018, 16), sx * 0.11, 0.913, 0), true); // rebound adjuster
       add(red, at(cyl(0.0035, 0.003, 12), sx * 0.11, 0.922, 0), true);
-      // fork tubes below the clamp, raked back
-      add(gold, at(cyl(0.027, 0.2, 40), sx * 0.11, 0.78, 0.04, -0.42, 0, 0), true);
       add(anod, at(cyl(0.03, 0.022, 40), sx * 0.11, 0.84, 0.012, -0.42, 0, 0), true); // pinch-bolt clamp
       add(steel, at(cyl(0.005, 0.03, 10), sx * 0.142, 0.842, 0.012, 0, 0, Math.PI / 2), true);
     }
@@ -329,15 +328,28 @@ export function buildCockpit(color: string): Cockpit {
       add(gloss, at(rbox(0.145, 0.057, 0.004, 0.015), sx * 0.4, 0.995, 0.266));
       add(lensAmber, at(rbox(0.06, 0.008, 0.01, 0.003), sx * 0.45, 0.995, 0.3, 0, 0, sx * 0.1));
     }
-    // the screen: smoked, a double bubble, a black edge trim and four bolts
-    const scr = faceOut(loft([
-      { c: [0, 0.957, 0.3], w: 0.29, h: 0.012, n: 2.2 },
-      { c: [0, 1.02, 0.35], w: 0.25, h: 0.014, n: 2.2 },
-      { c: [0, 1.075, 0.42], w: 0.17, h: 0.012, n: 2.0 },
-      { c: [0, 1.09, 0.47], w: 0.1, h: 0.008, n: 2.0 },
-    ], 48), new THREE.Vector3(0, 0.9, 0.5));
-    add(screenM, scr);
-    for (const sx of [-1, 1]) add(steel, at(cyl(0.005, 0.005, 12), sx * 0.2, 0.976, 0.302, 1.2, 0, 0));
+    // the screen: smoked, rising off the fairing's rim and sweeping back over the dash, a double bubble
+    {
+      const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+      const NS = 40, NU = 12, TS = THREE.MathUtils.degToRad(76);
+      for (let i = 0; i <= NS; i++) {
+        const th = -TS + (2 * TS * i) / NS;
+        const R = rimAt(th);
+        const H = 0.155 * Math.pow(Math.cos(th * 0.95), 0.7);
+        for (let j = 0; j <= NU; j++) {
+          const u = j / NU;
+          const bubble = 0.018 * Math.sin(Math.PI * u) * Math.cos(th * 1.2);
+          pos.push(R.x * (1 - 0.32 * u * u), R.y + 0.004 + H * u + bubble, R.z - (0.07 * u + 0.05 * u * u) * Math.cos(th * 0.7) + bubble * 0.6);
+          uv.push(i / NS, u);
+        }
+      }
+      for (let i = 0; i < NS; i++) for (let j = 0; j < NU; j++) { const a2 = i * (NU + 1) + j, b2 = a2 + NU + 1; idx.push(a2, b2, a2 + 1, a2 + 1, b2, b2 + 1); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+      screenM.side = THREE.DoubleSide;
+      add(screenM, g);
+    }
+    for (const d of [-55, 55]) { const R = rimAt(THREE.MathUtils.degToRad(d)); add(steel, at(cyl(0.005, 0.005, 12), R.x, R.y + 0.012, R.z, 0.3, 0, 0)); }
   }
 
   // ---- grip pads on the tank's flanks where the knees go

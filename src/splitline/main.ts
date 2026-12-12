@@ -14,7 +14,7 @@ import { Centerline, LAYOUTS, CHUNK, SAMPLE, buildChunk, makeMaterials, makeSign
 import { Trees } from './trees';
 import { Sky, LOOKS, type TimeId, type Look } from './sky';
 import { Traffic, type Car } from './traffic';
-import { BikeSim, Rider, BIKES, Tumble, type Input } from './bike';
+import { BikeSim, Rider, BIKES, Tumble, viewCamera, type Input } from './bike';
 import { Post } from './post';
 import { Sound } from './audio';
 import { Weather, RainFX, SprayFX, WSTATES, type WeatherId, type WeatherPick } from './weather';
@@ -37,10 +37,10 @@ const MODES: Mode[] = [
   { id: 'night', name: 'Night Shift', blurb: 'Sodium lamps, wet asphalt, headlights in the mirror.', layout: 'divided', time: 'night', density: 1.0, sneaky: 0.3, scored: true },
   { id: 'free', name: 'Free Ride', blurb: 'Light traffic, no score. Just ride.', layout: 'divided', time: 'golden', density: 0.55, sneaky: 0.05, scored: false },
 ];
-interface Save { best: Partial<Record<ModeId, number>>; bike: string; mode: ModeId; time: TimeId | 'auto'; weather: WeatherPick; units: 'mph' | 'kmh'; auto: boolean; volume: number; blur: number; rides: number; seenHelp: boolean }
+interface Save { best: Partial<Record<ModeId, number>>; bike: string; mode: ModeId; time: TimeId | 'auto'; weather: WeatherPick; view: 'pov' | 'chase'; units: 'mph' | 'kmh'; auto: boolean; volume: number; blur: number; rides: number; seenHelp: boolean }
 const SKEY = 'splitline.v1';
 const save: Save = (() => {
-  const d: Save = { best: {}, bike: 'k1', mode: 'rush', time: 'auto', weather: 'dynamic', units: 'mph', auto: true, volume: 0.8, blur: 1, rides: 0, seenHelp: false };
+  const d: Save = { best: {}, bike: 'k1', mode: 'rush', time: 'auto', weather: 'dynamic', view: 'pov', units: 'mph', auto: true, volume: 0.8, blur: 1, rides: 0, seenHelp: false };
   try { return { ...d, ...JSON.parse(localStorage.getItem(SKEY) || '{}') }; } catch { return d; }
 })();
 const persist = () => { try { localStorage.setItem(SKEY, JSON.stringify(save)); } catch { /* */ } };
@@ -68,7 +68,7 @@ scene.fog = new THREE.FogExp2(0xaaaaaa, 0.001);
 
 const rider = new Rider(innerWidth / innerHeight);
 rider.units = save.units;
-scene.add(rider.root);
+scene.add(rider.root, rider.shadow);
 const post = new Post(renderer, scene, rider.camera, { msaa: LITE ? 0 : 4, blur: true, lite: LITE });
 post.blurStrength = save.blur;
 const sound = new Sound();
@@ -304,7 +304,7 @@ const touchState = { left: false, right: false, gas: false, brake: false };
 let steerKb = 0;
 let padPrev: boolean[] = [];
 
-function readInput(dt: number): Input & { pause: boolean; restart: boolean; toggleAuto: boolean } {
+function readInput(dt: number): Input & { pause: boolean; restart: boolean; toggleAuto: boolean; toggleView: boolean } {
   const k = (...c: string[]) => c.some((x) => keys.has(x));
   const p = (...c: string[]) => c.some((x) => pressed.has(x));
   let thr = k('KeyW', 'ArrowUp') || touchState.gas ? 1 : 0;
@@ -316,6 +316,7 @@ function readInput(dt: number): Input & { pause: boolean; restart: boolean; togg
   let up = p('KeyE', 'ShiftRight'), down = p('KeyQ', 'ControlRight');
   let pause = p('Escape', 'KeyP'), restart = p('KeyR', 'Enter');
   const toggleAuto = p('KeyT');
+  const toggleView = p('KeyC', 'KeyV');
   const pad = navigator.getGamepads?.().find((g) => g && g.connected);
   if (pad) {
     const b = (i: number) => pad.buttons[i]?.pressed ?? false;
@@ -330,7 +331,7 @@ function readInput(dt: number): Input & { pause: boolean; restart: boolean; togg
     padPrev = pad.buttons.map((x) => x.pressed);
   }
   pressed.clear();
-  return { throttle: thr, brake: brk, steer, shiftUp: up, shiftDown: down, pause, restart, toggleAuto };
+  return { throttle: thr, brake: brk, steer, shiftUp: up, shiftDown: down, pause, restart, toggleAuto, toggleView };
 }
 
 // ---------------------------------------------------------------- game state
@@ -347,7 +348,7 @@ function newRun(attract = false) {
   const spec = BIKES.find((b) => b.id === save.bike) ?? BIKES[1];
   sim = new BikeSim(spec, cl);
   sim.autoShift = save.auto;
-  rider.setPaint(spec.color);
+  rider.setPaint(spec.color, spec.id);
   const ours = layout.lanes.filter((l) => l.dir > 0).sort((a, b) => a.d - b.d);
   sim.s = 200;
   if (attract) { sim.d = layout.edge - 1.4; sim.v = 0; sim.gear = 1; }
@@ -421,6 +422,7 @@ function showMenu() {
           <div class="opts">
             <label>Time <select data-o="time">${times.map((t) => `<option value="${t}" ${save.time === t ? 'selected' : ''}>${tnames[t]}</option>`).join('')}</select></label>
             <label>Weather <select data-o="weather">${(['dynamic', 'clear', 'cloudy', 'drizzle', 'rain', 'storm', 'fog'] as WeatherPick[]).map((w) => `<option value="${w}" ${save.weather === w ? 'selected' : ''}>${w === 'dynamic' ? 'Dynamic (changes)' : WSTATES[w].name}</option>`).join('')}</select></label>
+            <label>Camera <select data-o="view"><option value="pov" ${save.view === 'pov' ? 'selected' : ''}>First person</option><option value="chase" ${save.view === 'chase' ? 'selected' : ''}>Chase</option></select></label>
             <label>Gears <select data-o="auto"><option value="1" ${save.auto ? 'selected' : ''}>Automatic</option><option value="0" ${!save.auto ? 'selected' : ''}>Manual (Q / E)</option></select></label>
             <label>Units <select data-o="units"><option value="mph" ${save.units === 'mph' ? 'selected' : ''}>mph</option><option value="kmh" ${save.units === 'kmh' ? 'selected' : ''}>km/h</option></select></label>
             <label>Motion blur <select data-o="blur"><option value="0" ${save.blur === 0 ? 'selected' : ''}>Off</option><option value="0.6" ${save.blur === 0.6 ? 'selected' : ''}>Subtle</option><option value="1" ${save.blur === 1 ? 'selected' : ''}>Real</option><option value="1.6" ${save.blur === 1.6 ? 'selected' : ''}>Heavy</option></select></label>
@@ -429,7 +431,7 @@ function showMenu() {
         </section>
       </div>
       <button class="go primary">Ride <kbd>Enter</kbd></button>
-      <p class="keys">${touch ? 'Left buttons lean, right buttons gas and brake.' : '<b>W</b> throttle · <b>S</b> brake · <b>A D</b> lean · <b>Q E</b> shift · <b>Esc</b> pause · gamepad: triggers + left stick'}</p>
+      <p class="keys">${touch ? 'Left buttons lean, right buttons gas and brake.' : '<b>W</b> throttle · <b>S</b> brake · <b>A D</b> lean · <b>Q E</b> shift · <b>C</b> camera · <b>Esc</b> pause · gamepad: triggers + left stick'}</p>
     </div>`;
   menu.hidden = false;
   menu.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) => b.onclick = () => {
@@ -442,13 +444,14 @@ function showMenu() {
     save.bike = b.dataset.bike!; persist();
     menu.querySelectorAll('[data-bike]').forEach((x) => x.classList.toggle('on', x === b));
     const spec = BIKES.find((x) => x.id === save.bike)!;
-    rider.setPaint(spec.color);
+    rider.setPaint(spec.color, spec.id);
     sim = new BikeSim(spec, cl); sim.s = 200; sim.d = layout.edge - 1.4;
   });
   menu.querySelectorAll<HTMLSelectElement | HTMLInputElement>('[data-o]').forEach((el) => el.onchange = el.oninput = () => {
     const o = el.dataset.o!;
     if (o === 'time') { save.time = el.value as TimeId | 'auto'; applyLook(save.time === 'auto' ? mode.time : save.time); }
     if (o === 'weather') { save.weather = el.value as WeatherPick; resetWeather(); }
+    if (o === 'view') save.view = el.value as 'pov' | 'chase';
     if (o === 'auto') save.auto = el.value === '1';
     if (o === 'units') { save.units = el.value as 'mph' | 'kmh'; rider.units = save.units; }
     if (o === 'blur') { save.blur = parseFloat(el.value); post.blurStrength = save.blur; }
@@ -624,6 +627,7 @@ function frame(now: number) {
   if (state === 'paused') { post.render(rdt); return; }
   if (inp.toggleAuto) { save.auto = !save.auto; sim.autoShift = save.auto; persist(); hint(save.auto ? 'Automatic gears' : 'Manual gears: Q down, E up', 2); }
   if (inp.restart && (state === 'over' || state === 'menu')) startRide();
+  if (inp.toggleView && state === 'ride') { save.view = save.view === 'pov' ? 'chase' : 'pov'; persist(); hint(save.view === 'pov' ? 'First person (C to change)' : 'Chase camera (C to change)', 1.5); post.cut(); }
   const dt = rdt * timeScale;
   tAll += dt;
 
@@ -681,6 +685,8 @@ function frame(now: number) {
   if (state !== 'crash' && state !== 'over') {
     const fovK = Math.min(1, Math.max(0, (sim.v - 20) / 60));
     rider.place(sim, cl, tAll, dt, inp.steer, fovK);
+    rider.view = state === 'menu' ? 'orbit' : save.view;
+    if (!(window as unknown as { __freeCam?: boolean }).__freeCam) viewCamera(rider, scene, sim, tAll, rdt);
   } else {
     // keep the bike sliding where the sim puts it
     const hd = cl.at(sim.s, sim.d, tmpA);
@@ -716,7 +722,18 @@ function frame(now: number) {
     m.disp.set(Math.sin(hd), 0, -Math.cos(hd)).multiplyScalar(c.speed * c.dir * dt);
   });
   void camP; void tmpB;
-  post.prepare(rdt, mbCars.slice(0, sorted.length));
+  let nmb = sorted.length;
+  if (rider.view !== 'pov' && state !== 'crash' && state !== 'over') {
+    const m = mbCars[Math.min(11, nmb)];
+    const yaw = rider.root.rotation.y;
+    const f = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+    m.a.copy(rider.groundP).addScaledVector(f, -1.2); m.a.y += 0.7;
+    m.b.copy(rider.groundP).addScaledVector(f, 0.35); m.b.y += 0.7;
+    m.r = 0.75;
+    m.disp.copy(f).multiplyScalar(sim.v * dt);
+    nmb = Math.min(12, nmb + 1);
+  }
+  post.prepare(rdt, mbCars.slice(0, nmb));
 
   // sound
   sound.update({
