@@ -32,6 +32,9 @@ export interface Car {
   cool: number; passed: boolean; scored: boolean; id: number; yaw: number;
   /** set when this car will pull out into the rider's lane (the hazard) */
   sneaky: boolean;
+  prevD?: number;
+  vd?: number;
+  roll?: number;
 }
 
 const CAR_FILES: [string, number][] = [
@@ -406,6 +409,7 @@ export class Traffic {
       }
       const k = c.laneT < 1 && c.signalT <= 0 ? (1 - Math.cos(c.laneT * Math.PI)) / 2 : c.laneT >= 1 ? 1 : 0;
       const dPrev = c.d;
+      c.prevD = c.d;
       c.d = lanes[c.from].d + (lanes[c.to].d - lanes[c.from].d) * k;
       // ---- speed (IDM)
       const lead = this.leaderGap(c, c.laneT < 1 ? c.to : c.lane, bike);
@@ -420,6 +424,14 @@ export class Traffic {
       c.speed = Math.max(0, c.speed + acc * dt);
       c.s += c.speed * c.dir * dt;
       c.yaw = Math.atan2((c.d - dPrev) * c.dir, Math.max(0.5, c.speed * dt));
+      // body roll in a lane change (a sprung mass on soft springs, lagging the steering)
+      if (dt > 0) {
+        const vd = (c.d - dPrev) / dt;
+        const ad = (vd - (c.vd ?? vd)) / dt;
+        c.vd = vd;
+        const want = THREE.MathUtils.clamp(ad * 0.02 * c.dir, -0.05, 0.05);
+        c.roll = (c.roll ?? 0) + (want - (c.roll ?? 0)) * Math.min(1, dt * 4);
+      }
       // ---- the rider passing (or being passed)
       const rel = (c.s - bike.s);
       const behind = rel < 0;
@@ -477,7 +489,9 @@ export class Traffic {
       const h = this.cl.at(c.s, c.d, this.P);
       const slope = this.cl.slopeAt(c.s);
       const yaw = (c.dir > 0 ? Math.PI - h : -h) - c.yaw * (c.dir > 0 ? 1 : -1);
-      this.E.set(-Math.atan(slope * c.dir), yaw, 0);
+      const bounce = Math.sin(c.s * 0.9 + c.id) * 0.004 + Math.sin(c.s * 2.3 + c.id * 3) * 0.002;
+      this.E.set(-Math.atan(slope * c.dir) - THREE.MathUtils.clamp(c.acc, -8, 3) * 0.0045 + bounce, yaw, c.roll ?? 0);
+      this.P.y += bounce * 2;
       this.Q.setFromEuler(this.E);
       this.M.compose(this.P, this.Q, this.S);
       for (const m of level.meshes) m.setMatrixAt(c.slot, this.M);

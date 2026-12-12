@@ -4,6 +4,8 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Centerline, fbm1 } from './road';
 import { bakeGeometry } from './geo';
+import { RiderBody } from './riderBody';
+import { buildCockpit, repaint, type Cockpit } from './cockpit';
 
 /**
  * The bike and the rider's head. Physics in road coordinates (s along, d across, psi = heading off the
@@ -25,17 +27,56 @@ export const BIKES: BikeSpec[] = [
 ];
 
 const G = 9.81, WHEEL_R = 0.31;
+/** chassis: wheelbase, centre of mass height (bike + rider), its distance behind the front / ahead of the rear axle, rake */
+const WB = 1.41, H_CG = 0.62, LF = 0.72, LR = WB - LF, RAKE = THREE.MathUtils.degToRad(24);
+const RIDER_MASS = 80;
 
 export interface Input { throttle: number; brake: number; steer: number; shiftUp: boolean; shiftDown: boolean }
 
+/** what the physics reports to the game each step */
+export type BikeEvent = 'lowside' | 'highside' | 'scrape' | 'land' | 'lock';
+
+/**
+ * A motorcycle, not a car. Rolling is an inverted pendulum about the tyres' contact line:
+ *   lean'' = (g sin lean − a_lat cos lean) / h
+ * and the rider steers the bars to lean the bike where they want it (a roll controller), so a lean to the
+ * left starts with a flick of the bars to the right: countersteer falls out of the physics. The bars set
+ * the yaw rate (kinematic, through the rake), capped by what the tyres can hold.
+ * Grip is a friction circle shared by cornering, drive and braking. Weight moves between the wheels with
+ * acceleration: under brakes the front loads up (until the rear lifts: a stoppie), under power the rear
+ * loads (until the front lifts: a wheelie, held down by anti-wheelie). Fork and shock are springs and
+ * dampers fed by that load and by the road's bumps and joints. ABS, traction control, anti-wheelie;
+ * peg scrape past ~48 degrees; lowsides when the tyres let go; a tank-slapper after a crooked landing.
+ */
 export class BikeSim {
-  s = 0; d = 7; psi = 0; v = 0; lean = 0; leanRate = 0;
+  s = 0; d = 7; psi = 0; v = 0;
+  lean = 0; leanRate = 0; leanTarget = 0;
+  steer = 0; yawRate = 0;
   gear = 1; rpm = 1200; clutch = 0; shiftT = 0; autoShift = true;
-  throttle = 0; brake = 0; latAcc = 0; lonAcc = 0; wheelie = 0; offroad = 0;
+  throttle = 0; brake = 0; latAcc = 0; lonAcc = 0; offroad = 0;
   limiter = 0; backfire = 0; distance = 0; topSpeed = 0;
+  /** pitch of the whole bike about a wheel's contact patch (wheelie > 0, stoppie < 0) */
+  pitch = 0; pitchRate = 0;
+  /** fork and shock compression (m) and their rates */
+  fork = 0; forkV = 0; shock = 0; shockV = 0;
+  /** loads on the tyres (N) */
+  nFront = 0; nRear = 0;
+  /** how much of the grip the tyres are using, 0..1+ */
+  gripUse = 0; slide = 0; slideT = 0;
+  wobble = 0; wobblePhase = 0;
+  tuck = 0; scrape = 0; abs = 0; tc = 0;
+  wet = 0;
+  aids = { abs: true, tc: true, antiWheelie: true };
+  events: BikeEvent[] = [];
+  /** the road's surface under the wheels this step (bumps, m) */
+  private bumpF = 0; private bumpR = 0;
   constructor(public spec: BikeSpec, private cl: Centerline) {
     this.rpm = spec.idle;
   }
+  get mass() { return this.spec.mass + RIDER_MASS; }
+  /** chassis pitch for the camera: wheelie/stoppie + the suspension (fork dive, squat) */
+  get chassisPitch() { return this.pitch + Math.atan2(this.fork - this.shock, WB); }
+  get heave() { return -(this.fork + this.shock) * 0.5; }
   ratio(g = this.gear) { return this.spec.gears[g - 1] * this.spec.final; }
   /** engine torque (Nm) at rpm, full throttle: a sport-bike curve shaped to the spec's peak power */
   torque(rpm: number) {
@@ -46,78 +87,205 @@ export class BikeSim {
     const fall = rpm > sp.peakRpm ? 1 - (rpm - sp.peakRpm) / (sp.redline - sp.peakRpm) * 0.35 : 1;
     return Math.max(0, peakT * shape * fall);
   }
+  /** tyre-road friction here */
+  mu() {
+    const base = 1.18 - this.wet * 0.38;
+    return base * (1 - this.offroad * 0.45);
+  }
+  /** road surface height variation (m) at s: fine texture, swells, and a joint every 15 m */
+  roadBump(s: number) {
+    const j = s % 15;
+    const joint = j < 0.12 ? -0.006 * Math.sin((j / 0.12) * Math.PI) : 0;
+    return fbm1(s / 1.7, 41, 3) * 0.0035 + fbm1(s / 23, 43, 2) * 0.012 + joint;
+  }
   step(dt: number, inp: Input) {
-    const sp = this.spec;
-    this.throttle += (inp.throttle - this.throttle) * Math.min(1, dt * 10);
-    this.brake += (inp.brake - this.brake) * Math.min(1, dt * 12);
-    // ---- gears
+    const sp = this.spec, m = this.mass;
+    this.events.length = 0;
+    this.throttle += (inp.throttle - this.throttle) * Math.min(1, dt * 12);
+    this.brake += (inp.brake - this.brake) * Math.min(1, dt * 14);
+    // ---- gearbox (quickshifter up, auto-blip down)
     if (this.shiftT > 0) this.shiftT -= dt;
     const wheelRpm = (this.v / WHEEL_R) * 60 / (2 * Math.PI);
     if (this.autoShift) {
       if (this.rpm > sp.redline * 0.965 && this.gear < 6 && this.shiftT <= 0 && this.throttle > 0.3) this.shift(1);
-      else if (this.gear > 1 && wheelRpm * this.ratio(this.gear - 1) < sp.redline * (this.brake > 0.2 ? 0.7 : 0.58) && this.shiftT <= 0) this.shift(-1);
+      else if (this.gear > 1 && wheelRpm * this.ratio(this.gear - 1) < sp.redline * (this.brake > 0.2 ? 0.72 : 0.58) && this.shiftT <= 0) this.shift(-1);
     } else {
       if (inp.shiftUp) this.shift(1);
       if (inp.shiftDown) this.shift(-1);
     }
     const target = Math.max(sp.idle, wheelRpm * this.ratio());
-    // clutch slips at take-off
-    this.clutch = Math.min(1, this.v / 6);
-    const freeRev = sp.idle + this.throttle * (sp.redline * 0.55 - sp.idle);
+    this.clutch = Math.min(1, this.v / 7);
+    const freeRev = sp.idle + this.throttle * (sp.redline * 0.6 - sp.idle);
     let rpm = target * this.clutch + Math.max(target, freeRev) * (1 - this.clutch);
     this.limiter = 0;
     if (rpm >= sp.redline) { rpm = sp.redline - Math.random() * 300; this.limiter = 1; }
     this.rpm += (rpm - this.rpm) * Math.min(1, dt * (this.shiftT > 0 ? 25 : 18));
-    // ---- forces
-    const shiftCut = this.shiftT > 0.06 ? 0.2 : 1;
+
+    // ---- loads on the tyres from last step's acceleration (+ the aero lifting the front a little)
+    const mu = this.mu();
+    const a0 = this.lonAcc;
+    const lift = 0.5 * 1.2 * 0.04 * this.v * this.v;
+    const wheelie = this.pitch > 0.002, stoppie = this.pitch < -0.002;
+    this.nFront = wheelie ? 0 : Math.max(0, (m * G * LR) / WB - (m * a0 * H_CG) / WB - lift);
+    this.nRear = stoppie ? 0 : Math.max(0, m * G * Math.cos(Math.atan(this.cl.slopeAt(this.s))) - this.nFront);
+    if (stoppie) this.nFront = m * G;
+    if (wheelie) this.nRear = m * G;
+    // cornering uses part of each tyre's grip
+    const aLatReq = Math.abs(this.v * this.yawRate);
+    const latUse = Math.min(0.999, aLatReq / (mu * G));
+    const longLeft = Math.sqrt(1 - latUse * latUse);
+
+    // ---- drive (rear) and brakes (front 75 %, rear 25 %)
+    const shiftCut = this.shiftT > 0.06 ? 0.15 : 1;
     let drive = this.limiter ? 0 : (this.torque(this.rpm) * this.throttle * this.ratio() * 0.9 * shiftCut) / WHEEL_R;
-    if (this.v > sp.vmax) drive = Math.min(drive, 0); // the ECU's limiter
-    const m = sp.mass;
-    // wheelie / traction: at most ~1.05 g forward, less when leaned
-    const leanK = Math.cos(this.lean);
-    const maxF = m * G * (1.05 * leanK * leanK);
-    if (drive > maxF) { this.wheelie = Math.min(1, this.wheelie + dt * 2); drive = maxF; } else this.wheelie = Math.max(0, this.wheelie - dt * 3);
-    const aero = 0.5 * 1.2 * sp.cda * (1 + (1 - this.throttle) * 0.25) * this.v * this.v;
-    const roll = m * G * 0.016 + 4.5 * this.v;
-    const engineBrake = (1 - this.throttle) * (this.rpm / sp.redline) * this.ratio() * 9;
-    // brakes: up to 1.15 g upright, traded against cornering grip
-    const latG = Math.abs(Math.tan(this.lean));
-    const brakeAvail = 1.15 * Math.sqrt(Math.max(0.05, 1 - Math.pow(latG / 1.25, 2)));
-    const brakeF = this.brake * brakeAvail * m * G;
-    let F = drive - aero - roll - engineBrake - brakeF * Math.sign(this.v);
-    if (this.offroad > 0) F -= this.offroad * m * G * 0.35 * Math.sign(this.v);
-    const slope = this.cl.slopeAt(this.s);
-    F -= m * G * slope;
+    if (this.v > sp.vmax) drive = Math.min(drive, 0);
+    const engineBrake = (1 - this.throttle) * (this.rpm / sp.redline) * this.ratio() * 10 * (this.clutch > 0.5 ? 1 : 0);
+    const rearCap = mu * this.nRear * longLeft;
+    this.tc = 0;
+    if (drive > rearCap) {
+      if (this.aids.tc) { drive = rearCap * 0.97; this.tc = 1; }
+      else { this.slide += (drive - rearCap) / (m * G) * dt * 4; drive = rearCap * 0.85; }
+    }
+    // anti-wheelie trims the torque as the front comes up
+    if (this.aids.antiWheelie && this.pitch > 0.05) drive *= THREE.MathUtils.clamp(1 - (this.pitch - 0.05) * 12, 0.25, 1);
+    const want = this.brake * 1.3 * m * G;
+    let bF = want * 0.75, bR = want * 0.25 + engineBrake;
+    const fCap = mu * this.nFront * longLeft, rCap = mu * this.nRear * longLeft;
+    this.abs = 0;
+    if (bF > fCap) {
+      if (this.aids.abs) { bF = fCap * (0.9 + 0.08 * Math.random()); this.abs = 1; }
+      else { bF = fCap * 0.75; if (Math.abs(this.lean) > 0.12 && this.v > 8) this.events.push('lowside'); else this.events.push('lock'); }
+    }
+    if (bR > rCap) { bR = rCap * (this.aids.abs ? 0.92 : 0.7); this.abs = this.aids.abs ? 1 : this.abs; }
+    // the stoppie limit: past ~1.1 g the rear comes up; ABS rear-lift mitigation holds it near there
+    const aero = 0.5 * 1.2 * sp.cda * (1 - this.tuck * 0.18) * (1 + (1 - this.throttle) * 0.2) * this.v * this.v;
+    const rolling = m * G * 0.015 + 3.5 * this.v;
+    let F = drive - aero - rolling - (bF + bR) * Math.sign(this.v);
+    if (this.offroad > 0) F -= this.offroad * m * G * 0.3 * Math.sign(this.v);
+    F -= m * G * this.cl.slopeAt(this.s);
     this.lonAcc = F / m;
     this.v = Math.max(0, this.v + this.lonAcc * dt);
     if (this.v < 0.3 && inp.throttle < 0.05) this.v = Math.max(0, this.v - 2 * dt);
     this.backfire = this.throttle < 0.1 && this.rpm > sp.redline * 0.55 ? 1 : 0;
-    // ---- lean: the bars ask for a lean; with them released the rider holds the road's line (and its curves)
+
+    // ---- pitch: wheelies and stoppies about the wheel that stays down
+    const I = H_CG * H_CG + LR * LR;
+    if (this.pitch > 0 || (this.nFront <= 0 && this.lonAcc > 0)) {
+      const tq = this.lonAcc * H_CG * Math.cos(this.pitch) - G * (LR * Math.cos(this.pitch) - H_CG * Math.sin(this.pitch));
+      this.pitchRate += (tq / I) * dt;
+    } else if (this.pitch < 0 || (this.nRear <= 0 && this.lonAcc < 0)) {
+      const tq = this.lonAcc * H_CG * Math.cos(this.pitch) + G * (LF * Math.cos(this.pitch) + H_CG * Math.sin(this.pitch));
+      this.pitchRate += (tq / (H_CG * H_CG + LF * LF)) * dt;
+      if (this.aids.abs && this.pitch < -0.03) this.brake *= 0.8;
+    }
+    this.pitchRate *= Math.exp(-dt * 0.8);
+    const before = this.pitch;
+    this.pitch += this.pitchRate * dt;
+    if ((before > 0 && this.pitch <= 0) || (before < 0 && this.pitch >= 0)) {
+      // a wheel comes back down: the fork (or shock) takes the hit
+      const hit = Math.abs(this.pitchRate) * WB;
+      if (before > 0) { this.forkV += hit * 1.2; if (hit > 0.5 && this.v > 15 && Math.abs(this.leanRate) + Math.abs(this.yawRate) > 0.15) this.wobble = Math.min(1, this.wobble + hit * 0.5); }
+      else this.shockV += hit;
+      if (hit > 0.3) this.events.push('land');
+      this.pitch = 0; this.pitchRate = 0;
+    }
+    if (this.pitch > 1.25) { this.events.push('highside'); this.pitch = 1.25; } // looped it
+    if (this.pitch < -0.5) { this.events.push('highside'); this.pitch = -0.5; }
+
+    // ---- suspension: springs and dampers between the load and the road
+    const bf = this.roadBump(this.s + LF), br = this.roadBump(this.s - LR);
+    const dbf = (bf - this.bumpF) / dt, dbr = (br - this.bumpR) / dt;
+    this.bumpF = bf; this.bumpR = br;
+    const kF = 70, cF = 2 * 0.55 * Math.sqrt(kF), kR = 85, cR = 2 * 0.6 * Math.sqrt(kR);
+    const staticF = (m * G * LR) / WB, staticR = m * G - staticF;
+    const fLoad = this.pitch > 0 ? -staticF : this.nFront - staticF; // fork tops out in a wheelie
+    const rLoad = this.pitch < 0 ? -staticR : this.nRear - staticR;
+    this.forkV += (fLoad / m * 2.2 - kF * this.fork - cF * this.forkV + (this.pitch > 0 ? 0 : dbf * 9)) * dt;
+    this.shockV += (rLoad / m * 2.2 - kR * this.shock - cR * this.shockV + (this.pitch < 0 ? 0 : dbr * 9)) * dt;
+    this.fork = THREE.MathUtils.clamp(this.fork + this.forkV * dt, -0.04, 0.12);
+    this.shock = THREE.MathUtils.clamp(this.shock + this.shockV * dt, -0.03, 0.08);
+    if (this.fork >= 0.12 || this.fork <= -0.04) this.forkV *= -0.2;
+    if (this.shock >= 0.08 || this.shock <= -0.03) this.shockV *= -0.2;
+
+    // ---- where the rider wants the bike: the bars ask for a lean; released, the rider holds the road's line
     const vk = this.v * 3.6;
-    const maxLean = THREE.MathUtils.degToRad(Math.min(48, 10 + vk * 0.45));
+    const maxLean = THREE.MathUtils.degToRad(Math.min(50, 8 + vk * 0.42));
     const kRoad = this.cl.curvAt(this.s);
-    const holdYaw = this.psi * 1.6 - kRoad * this.v;
-    const holdLean = THREE.MathUtils.clamp(Math.atan((holdYaw * Math.max(this.v, 3)) / G), -0.45, 0.45);
+    const holdYaw = this.psi * 1.5 - kRoad * this.v;
+    const holdLean = THREE.MathUtils.clamp(Math.atan((holdYaw * Math.max(this.v, 3)) / G), -0.5, 0.5);
     const free = 1 - Math.min(1, Math.abs(inp.steer) * 1.6);
-    const target2 = -inp.steer * maxLean + holdLean * free * (this.v > 4 ? 1 : 0);
-    const rate = THREE.MathUtils.lerp(3.0, 1.1, Math.min(1, vk / 300));
-    const want = THREE.MathUtils.clamp((target2 - this.lean) * 6, -rate, rate);
-    this.leanRate += (want - this.leanRate) * Math.min(1, dt * 8);
-    this.lean += this.leanRate * dt;
+    this.leanTarget = -Math.sign(inp.steer) * Math.pow(Math.abs(inp.steer), 1.5) * maxLean + holdLean * free * (this.v > 4 ? 1 : 0);
+    // tuck in behind the screen on a long pull
+    const tuckWant = this.v > 36 && this.throttle > 0.6 && Math.abs(inp.steer) < 0.3 ? 1 : 0;
+    this.tuck += (tuckWant - this.tuck) * Math.min(1, dt * 2.5);
+
+    // ---- the front end: the rider's roll controller sets the bars, the bars set the yaw rate
+    const k = kRoad;
+    if (this.v > 3) {
+      // the rider can roll a light bike faster than a heavy one, and anything slower at speed (gyroscopes)
+      const agility = sp.id === 'r6' ? 1.15 : sp.id === 'h2' ? 0.85 : 1;
+      const wn = THREE.MathUtils.lerp(6.5, 3.4, Math.min(1, this.v / 80)) * agility;
+      const accDes = THREE.MathUtils.clamp(wn * wn * (this.leanTarget - this.lean) - 2 * 0.95 * wn * this.leanRate, -9, 9);
+      // the rider asks only what the tyres can give (90 % of the grip left after drive / braking)
+      const aAvail = mu * G * Math.sqrt(Math.max(0.05, 1 - Math.pow(Math.abs(this.lonAcc) / (mu * G), 2))) * 0.9;
+      const rCmd = THREE.MathUtils.clamp((G * Math.sin(this.lean) - H_CG * accDes) / (this.v * Math.cos(this.lean)), -aAvail / this.v, aAvail / this.v);
+      let steer = Math.atan((rCmd * WB) / this.v) / Math.cos(RAKE);
+      // a tank-slapper: the bars shake themselves, the rider fights it
+      if (this.wobble > 0.01) {
+        this.wobblePhase += dt * 2 * Math.PI * 9;
+        steer += Math.sin(this.wobblePhase) * this.wobble * 0.08;
+        this.wobble *= Math.exp(-dt * (this.throttle > 0.3 ? 1.6 : 0.8));
+      }
+      const maxSteer = THREE.MathUtils.lerp(0.5, 0.06, Math.min(1, this.v / 40));
+      steer = THREE.MathUtils.clamp(steer, -maxSteer, maxSteer);
+      this.steer += THREE.MathUtils.clamp(steer - this.steer, -2.5 * dt, 2.5 * dt);
+      let r = (this.v * Math.tan(this.steer * Math.cos(RAKE))) / WB;
+      // the tyres hold only so much: past that the bike runs wide and the slide builds
+      const aMax = mu * G * Math.sqrt(Math.max(0.05, 1 - Math.pow(Math.abs(this.lonAcc) / (mu * G), 2)));
+      const aLat = this.v * r;
+      this.gripUse = Math.abs(aLat) / aMax;
+      if (Math.abs(aLat) > aMax) {
+        this.slide += (Math.abs(aLat) - aMax) / G * dt * 3;
+        r = (Math.sign(r) * aMax) / this.v;
+      } else this.slide = Math.max(0, this.slide - dt * 1.5);
+      this.yawRate = r;
+      this.latAcc = this.v * r;
+      // roll
+      const acc = (G * Math.sin(this.lean) - this.latAcc * Math.cos(this.lean)) / H_CG;
+      this.leanRate += acc * dt;
+      this.leanRate *= Math.exp(-dt * 0.6);
+      this.lean += this.leanRate * dt;
+    } else {
+      // walking pace: plain steering, the bike held upright
+      this.steer += (inp.steer * -0.5 - this.steer) * Math.min(1, dt * 6);
+      this.yawRate = (this.v * Math.tan(this.steer)) / WB;
+      this.lean += (0 - this.lean) * Math.min(1, dt * 4);
+      this.leanRate = 0;
+      this.latAcc = this.v * this.yawRate;
+      this.gripUse = 0;
+    }
+    // pegs and knees on the tarmac, then the bike goes down
+    const al = Math.abs(this.lean);
+    this.scrape = al > 0.84 ? Math.min(1, (al - 0.84) / 0.1) : 0;
+    if (this.scrape > 0) this.events.push('scrape');
+    if (al > 1.0 || this.slide > 0.6) this.events.push('lowside');
+
     // ---- motion in road coordinates
-    const k = this.cl.curvAt(this.s);
-    let yawRate: number;
-    if (this.v > 4) yawRate = (G * Math.tan(this.lean)) / this.v;
-    else yawRate = -inp.steer * 0.9 * Math.min(1, this.v / 2);
-    this.latAcc = yawRate * this.v;
     const ds = (this.v * Math.cos(this.psi)) / Math.max(0.2, 1 - k * this.d);
-    // the lean is right-positive here: tan(lean) > 0 turns toward -d... keep the sign the rider expects
-    this.psi += (-yawRate - k * ds) * dt;
-    this.psi = THREE.MathUtils.clamp(this.psi, -1.2, 1.2);
+    this.psi += (-this.yawRate - k * ds) * dt;
+    this.psi = THREE.MathUtils.clamp(this.psi, -1.3, 1.3);
     this.s += ds * dt;
     this.d += this.v * Math.sin(this.psi) * dt;
     this.distance += Math.max(0, ds * dt);
     this.topSpeed = Math.max(this.topSpeed, this.v);
+  }
+  /** a side-swipe or a barrier: pushed sideways, turned, slowed, the bars shaken */
+  knock(dd: number, dpsi: number, dvFrac: number, shake: number) {
+    this.d += dd;
+    this.psi += dpsi;
+    this.v *= 1 - dvFrac;
+    this.leanRate += dpsi * 3;
+    this.wobble = Math.min(1, this.wobble + shake);
   }
   shift(dir: number) {
     const g = this.gear + dir;
@@ -127,7 +295,7 @@ export class BikeSim {
       if (wheelRpm * this.ratio(g) > this.spec.redline * 1.02) return false;
     }
     this.gear = g;
-    this.shiftT = 0.14;
+    this.shiftT = 0.12;
     return true;
   }
 }
@@ -146,6 +314,9 @@ export class Rider {
   headlight: THREE.SpotLight;
   private lastDash = 0;
   units: 'mph' | 'kmh' = 'mph';
+  body = new RiderBody();
+  private built: Cockpit | null = null;
+  private gripMarks: THREE.Object3D[] = [];
 
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(68, aspect, 0.05, 6000);
@@ -153,7 +324,7 @@ export class Rider {
     this.cockpit.rotation.y = Math.PI; // Kiln faces +z; the bike drives toward local -z
     this.head.position.set(0, 1.23, 0.5);
     this.head.add(this.camera);
-    this.camera.rotation.x = -0.15;
+    this.camera.rotation.x = -0.2;
     const mk = (w: number, h: number) => {
       const c = document.createElement('canvas'); c.width = w; c.height = h;
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
@@ -168,63 +339,29 @@ export class Rider {
   }
 
   async load() {
-    const loader = new GLTFLoader();
-    loader.setMeshoptDecoder(MeshoptDecoder);
-    const gl = await loader.loadAsync(`${import.meta.env.BASE_URL}splitline/cockpit.glb`);
-    gl.scene.updateMatrixWorld(true);
-    // merge by material inside each named group (53 draws -> ~15); 'bars' stays its own node so it can steer
-    const groups: Record<string, THREE.Object3D> = {};
-    gl.scene.traverse((o) => { if (['bars', 'body', 'sleeves'].includes(o.name)) groups[o.name] = o; });
-    for (const [name, grp] of Object.entries(groups)) {
-      const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
-      grp.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (!m.isMesh || o.name === 'lcd' || o.name === 'tacho') return;
-        const mat = m.material as THREE.Material;
-        const pm = mat as THREE.MeshPhysicalMaterial;
-        if (pm.transmission > 0) {
-          // transmission renders the whole scene again every frame: plain alpha glass instead
-          pm.transmission = 0; pm.thickness = 0; pm.transparent = true; pm.opacity = 0.32; pm.depthWrite = false; pm.roughness = Math.min(pm.roughness, 0.08);
-        }
-        const vc = (mat as THREE.MeshStandardMaterial).vertexColors;
-        const g = bakeGeometry(m.geometry, m.matrixWorld, vc ? ['position', 'normal', 'uv', 'color'] : ['position', 'normal', 'uv']);
-        if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-        if (vc && !g.attributes.color) g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
-        if (vc && g.attributes.color.itemSize === 4) {
-          const c4 = g.attributes.color.array, c3 = new Float32Array((c4.length / 4) * 3);
-          for (let i = 0, j = 0; i < c4.length; i += 4, j += 3) { c3[j] = c4[i]; c3[j + 1] = c4[i + 1]; c3[j + 2] = c4[i + 2]; }
-          g.setAttribute('color', new THREE.BufferAttribute(c3, 3));
-        }
-        if (!byMat.has(mat)) byMat.set(mat, []);
-        if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i));
-        byMat.get(mat)!.push(g);
-      });
-      const node = new THREE.Group();
-      node.name = name;
-      for (const [mat, gs] of byMat) {
-        const merged = mergeGeometries(gs);
-        if (!merged) continue;
-        const mesh = new THREE.Mesh(merged, mat);
-        mesh.frustumCulled = false;
-        const sm = mat as THREE.MeshStandardMaterial;
-        if (sm.name && /car-paint/.test(sm.name)) this.paint = sm;
-        node.add(mesh);
-      }
-      if (name === 'bars') {
-        // steer about the steering head (Kiln origin at y 0.86, the axis raked back 24 degrees)
-        const outer = new THREE.Group();
-        outer.position.set(0, 0.86, 0);
-        outer.rotation.x = THREE.MathUtils.degToRad(24);
-        const pivot = new THREE.Group();
-        const inner = new THREE.Group();
-        inner.rotation.x = THREE.MathUtils.degToRad(-24);
-        node.position.set(0, -0.86, 0);
-        inner.add(node);
-        pivot.add(inner);
-        outer.add(pivot);
-        this.bars = pivot;
-        this.cockpit.add(outer);
-      } else this.cockpit.add(node);
+    await this.body.load();
+    this.cockpit.add(this.body.group);
+    const ck = buildCockpit('#1f5fa8');
+    this.built = ck;
+    this.cockpit.add(ck.group);
+    // steer about the steering head (y 0.86, the axis raked back 24 degrees)
+    const outer = new THREE.Group();
+    outer.position.set(0, 0.86, 0);
+    outer.rotation.x = THREE.MathUtils.degToRad(24);
+    const pivot = new THREE.Group();
+    const inner = new THREE.Group();
+    inner.rotation.x = THREE.MathUtils.degToRad(-24);
+    ck.bars.position.set(0, -0.86, 0);
+    inner.add(ck.bars);
+    pivot.add(inner);
+    outer.add(pivot);
+    this.bars = pivot;
+    this.cockpit.add(outer);
+    for (const sx of [-1, 1]) {
+      const mk = new THREE.Object3D();
+      mk.position.set(sx * 0.37, 0.817, -0.095);
+      ck.bars.add(mk);
+      this.gripMarks.push(mk);
     }
     // the dash faces: canvases in place of the Kiln parts
     const face = (geo: THREE.BufferGeometry, tex: THREE.Texture, x: number, y: number, z: number) => {
@@ -239,7 +376,7 @@ export class Rider {
   }
 
   setPaint(hex: string) {
-    if (this.paint) this.paint.color.set(hex);
+    if (this.built) repaint(this.built, hex);
   }
 
   /** draw the TFT: speed, gear, rev bar; and the analogue tacho */
@@ -278,6 +415,8 @@ export class Rider {
       g.fillText(sim.autoShift ? 'AUTO' : 'MAN', 277, 188);
       g.textAlign = 'left';
       g.fillText(`TC 3  ·  ${lights > 0.5 ? 'HI' : 'LO'}`, 16, 214);
+      if (sim.abs && t % 0.2 < 0.12) { g.fillStyle = '#ffb02e'; g.font = '700 20px "Barlow", sans-serif'; g.fillText('ABS', 150, 214); }
+      if (sim.tc && t % 0.2 < 0.12) { g.fillStyle = '#ffb02e'; g.font = '700 20px "Barlow", sans-serif'; g.fillText('TC', 196, 214); }
       this.lcd.tex.needsUpdate = true;
     }
     {
@@ -316,9 +455,11 @@ export class Rider {
     this.root.rotation.set(0, 0, 0);
     this.root.rotation.order = 'YXZ';
     this.root.rotation.y = -(h + sim.psi);
-    this.root.rotation.x = Math.atan(slope) + sim.wheelie * 0.05 - sim.brake * 0.025 * Math.min(1, sim.v / 10);
-    this.root.rotation.z = sim.lean;
-    if (this.bars) this.bars.rotation.y = THREE.MathUtils.clamp(-steerIn * 0.06 - sim.leanRate * 0.025, -0.25, 0.25) * (1 + 3 / Math.max(3, sim.v));
+    const pitch = sim.chassisPitch;
+    this.root.rotation.x = Math.atan(slope) + pitch;
+    // a wheelie pivots on the rear tyre, 1.4 m behind the steering head: lift the front with it
+    this.root.position.y += Math.sin(Math.max(0, sim.pitch)) * 1.41 + sim.heave;
+    if (this.bars) this.bars.rotation.y = THREE.MathUtils.clamp(sim.steer * (1.4 + 6 / Math.max(4, sim.v)), -0.45, 0.45);
     // the head: counter-leans part of the bike's roll, looks into the turn, buffets in the wind
     const v = sim.v;
     const wind = Math.min(1, Math.max(0, (v - 25) / 60));
@@ -328,14 +469,19 @@ export class Rider {
       fbm1(t * 7.3, 5, 3) * 0.005 * wind + fbm1(sim.s / 3, 9, 2) * 0.004 * Math.min(1, v / 20),
       0,
     );
-    this.head.position.set(this.shake.x - sim.lean * 0.06, 1.23 + this.shake.y - sim.brake * 0.02, 0.5 - sim.brake * 0.05);
+    this.head.position.set(this.shake.x - sim.lean * 0.06, 1.23 - sim.tuck * 0.075 + this.shake.y - sim.brake * 0.02 + sim.forkV * 0.004, 0.5 - sim.tuck * 0.07 - sim.brake * 0.05);
     this.head.rotation.order = 'YXZ';
     this.head.rotation.z = -sim.lean * 0.42 + fbm1(t * 5.1, 11, 2) * 0.012 * wind;
     this.head.rotation.y = -sim.lean * 0.18 + fbm1(t * 3.7, 13, 2) * 0.008 * wind;
-    this.head.rotation.x = -0.06 - sim.lonAcc * 0.003 + fbm1(t * 6.2, 17, 2) * 0.006 * wind;
-    this.camera.fov = 66 + fovK * 9;
+    this.head.rotation.x = -0.06 + sim.tuck * 0.05 - sim.lonAcc * 0.003 - sim.pitch * 0.35 + fbm1(t * 6.2, 17, 2) * 0.006 * wind;
+    this.camera.fov = 70 + fovK * 8;
     this.camera.updateProjectionMatrix();
     void dt;
+    if (this.gripMarks.length === 2) {
+      this.root.updateMatrixWorld(true);
+      const g = this.gripMarks.map((m) => this.cockpit.worldToLocal(m.getWorldPosition(new THREE.Vector3()))) as [THREE.Vector3, THREE.Vector3];
+      this.body.pose({ grips: g, tuck: sim.tuck, throttle: sim.throttle, brake: sim.brake, hang: sim.lean * 0.25 });
+    }
   }
 }
 

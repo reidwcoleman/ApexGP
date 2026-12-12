@@ -213,7 +213,7 @@ function readInput(dt: number): Input & { pause: boolean; restart: boolean; togg
   let thr = k('KeyW', 'ArrowUp') || touchState.gas ? 1 : 0;
   let brk = k('KeyS', 'ArrowDown', 'Space') || touchState.brake ? 1 : 0;
   const want = (k('KeyD', 'ArrowRight') || touchState.right ? 1 : 0) - (k('KeyA', 'ArrowLeft') || touchState.left ? 1 : 0);
-  const rate = want === 0 ? 6 : Math.sign(want) !== Math.sign(steerKb) && steerKb !== 0 ? 7 : 2.4;
+  const rate = want === 0 ? 6 : Math.sign(want) !== Math.sign(steerKb) && steerKb !== 0 ? 7 : 1.8;
   steerKb += THREE.MathUtils.clamp(want - steerKb, -rate * dt, rate * dt);
   let steer = steerKb;
   let up = p('KeyE', 'ShiftRight'), down = p('KeyQ', 'ControlRight');
@@ -263,6 +263,7 @@ function newRun(attract = false) {
   Object.assign(run, { score: 0, combo: 0, comboT: 0, mult: 1, nears: 0, bestCombo: 0, splits: 0, oncoming: 0, lastPass: { t: -9, side: 0 }, banked: 0, startT: tAll });
   if (rider.camera.parent !== rider.head) { rider.head.add(rider.camera); rider.camera.position.set(0, 0, 0); rider.camera.quaternion.identity(); rider.camera.rotation.x = -0.2; }
   rider.cockpit.visible = true;
+  rider.body.group.visible = true;
   timeScale = 1;
   post.cut();
   post.grade.uniforms.get('uFade')!.value = 0;
@@ -416,6 +417,7 @@ function onPass(e: { car: Car; gap: number; rel: number }) {
 
 function crash(why: string, carHit?: Car) {
   if (state !== 'ride') return;
+  (window as unknown as { __crash: unknown }).__crash = { why, lean: sim.lean, slide: sim.slide, d: sim.d, psi: sim.psi, v: sim.v };
   if (Q.get('nocrash') === '1') return;
   state = 'crash';
   crashT = 0;
@@ -432,6 +434,7 @@ function crash(why: string, carHit?: Car) {
   scene.add(rider.camera);
   rider.camera.position.copy(wp); rider.camera.quaternion.copy(wq);
   slide.v = sim.v * 0.85; slide.lean = sim.lean;
+  rider.body.group.visible = false;
   timeScale = 0.3;
   hud.hidden = true;
   run.combo = 0;
@@ -469,7 +472,21 @@ function collide(dt: number) {
   // traffic
   for (const c of traffic.near(sim.s, sim.d, 12)) {
     const ds = c.s - sim.s, dd = c.d - sim.d;
-    if (Math.abs(ds) < c.v.L * 0.48 + 0.95 && Math.abs(dd) < c.v.W * 0.43 + 0.3) { crash('car', c); return; }
+    const ox = c.v.W * 0.43 + 0.3 - Math.abs(dd), oz = c.v.L * 0.48 + 0.95 - Math.abs(ds);
+    if (ox > 0 && oz > 0) {
+      // rubbing a car's flank at a shallow angle: pushed off it with the bars shaking; anything else is a crash
+      const beside = Math.abs(ds) < c.v.L * 0.48 - 0.2;
+      const latV = sim.v * Math.sin(sim.psi) - (c.d - (c.prevD ?? c.d)) / Math.max(dt, 1e-3);
+      if (beside && ox < 0.18 && Math.abs(latV) < 3.2 && !c.v.truck) {
+        const away = -Math.sign(dd);
+        sim.knock(away * (ox + 0.02), away * 0.035, 0.03, 0.55);
+        sound.click(0.9); sound.whoosh(-away, 1, 10);
+        hint('', 0);
+        pop('Rubbed', 0, 'razor');
+        continue;
+      }
+      crash('car', c); return;
+    }
   }
   // barriers, rails, piers
   for (const [s0, s1, d0, d1] of solidsCache) {
@@ -514,8 +531,17 @@ function frame(now: number) {
 
   if (state === 'ride' || state === 'menu') {
     const i: Input = state === 'ride' ? inp : { throttle: 0, brake: 1, steer: 0, shiftUp: false, shiftDown: false };
-    const sub = Math.max(1, Math.ceil(dt / (1 / 120)));
-    for (let k = 0; k < sub; k++) sim.step(dt / sub, i);
+    const sub = Math.max(1, Math.ceil(dt / (1 / 240)));
+    sim.wet = look.wet;
+    for (let k = 0; k < sub; k++) {
+      sim.step(dt / sub, i);
+      if (state === 'ride' && sim.events.length) {
+        if (sim.events.includes('lowside')) { crash('lowside'); break; }
+        if (sim.events.includes('highside')) { crash('highside'); break; }
+        if (sim.events.includes('land')) sound.click(0.8);
+        if (sim.events.includes('scrape') && Math.random() < 0.05) sound.click(0.35);
+      }
+    }
     if (i.shiftUp || i.shiftDown) sound.click(0.25);
     if (state === 'ride') collide(dt);
   } else if (state === 'crash' || state === 'over') {
