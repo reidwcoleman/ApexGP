@@ -412,7 +412,8 @@ export class Rider {
     face(new THREE.PlaneGeometry(0.15, 0.09), this.lcd.tex, 0, 0.958 + 0.0088, 0.208 - 0.0218);
     // the dash lights the cockpit: a cool glow on the clamp, the tank and the gloves after dark
     this.dashGlow = new THREE.PointLight(0xbfd8ff, 0, 1.1, 1.6);
-    this.dashGlow.position.set(0, 0.99, 0.12);
+    // (low and forward, under the screen's face: higher up it sits at the mirror angle off the stem nut and glares)
+    this.dashGlow.position.set(0, 0.925, 0.185);
     this.cockpit.add(this.dashGlow);
     // the mirrors: one rear camera, its two halves on the two glasses (flipped, as a mirror is)
     this.head.parent!.add(this.mirrorCam);
@@ -446,7 +447,7 @@ export class Rider {
   /** the TFT: a rev arc across the top, speed, gear, live lean angle, riding aids, fuel, temperature */
   drawDash(sim: BikeSim, t: number, lights: number) {
     this.lights = lights;
-    if (this.dashGlow) this.dashGlow.intensity = this.view === 'pov' ? 0.03 + lights * lights * 0.16 : 0;
+    if (this.dashGlow) this.dashGlow.intensity = this.view === 'pov' ? 0.02 + lights * lights * 0.11 : 0;
     if (t - this.lastDash < 1 / 20) return;
     this.lastDash = t;
     const sp = sim.spec;
