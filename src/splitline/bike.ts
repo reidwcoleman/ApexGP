@@ -643,7 +643,7 @@ export class Rider {
       this.root.updateMatrixWorld(true);
       const g = this.gripMarks.map((m) => this.cockpit.worldToLocal(m.getWorldPosition(new THREE.Vector3()))) as [THREE.Vector3, THREE.Vector3];
       const hp = this.head.position;
-      this.body.pose({ grips: g, eye: new THREE.Vector3(-hp.x, hp.y, -hp.z), headRoll: -this.head.rotation.z, tuck: sim.tuck, throttle: sim.throttle, brake: sim.brake, hang: sim.lean * 0.25 });
+      this.body.pose({ grips: g, eye: new THREE.Vector3(-hp.x, hp.y, -hp.z), headRoll: -this.head.rotation.z, tuck: sim.tuck, throttle: sim.throttle, brake: sim.brake, hang: sim.lean * 0.25, pov: this.view === 'pov' });
     }
     if (this.bike && this.bars) settle(this.bike, this.cockpit, this.bars, this.groundP, this.groundN, sim.v, dt, sim.brake, this.lights);
     // the shadow under the bike, pushed toward the low side as it leans

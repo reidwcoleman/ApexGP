@@ -29,6 +29,8 @@ export interface RiderPose {
   tuck: number;
   /** throttle twist 0..1 (the right wrist rolls back) */
   throttle: number;
+  /** seen through the rider's own eyes (the head is folded out of the camera's way) */
+  pov?: boolean;
   /** brake lever pull 0..1 (two fingers on the lever) */
   brake: number;
   /** the rider's lean off the bike's centre-line in a turn (m, + left) */
@@ -148,6 +150,35 @@ export class RiderBody {
           const r = new THREE.SphereGeometry(0.0085, 10, 8); r.scale(1, 1.3, 0.6); r.applyMatrix4(basis); r.translate(kp.x, kp.y, kp.z);
           this.fix(`${side}_Hand`, new THREE.Mesh(r, black));
         }
+      }
+      // each finger armoured over its first two joints, and the gauntlet: a flared cuff over the sleeve with its strap
+      {
+        const k1 = this.bindPos(`${side}_Finger1`), k4 = this.bindPos(`${side}_Finger4`);
+        const across = k4.clone().sub(k1).normalize();
+        const fd0 = k1.clone().add(k4).multiplyScalar(0.5).sub(ha).normalize();
+        const backDir = new THREE.Vector3(sx, 0, 0); backDir.addScaledVector(fd0, -backDir.dot(fd0)); backDir.addScaledVector(across, -backDir.dot(across)).normalize();
+        for (let f = 1; f <= 4; f++) for (const [b0, b1, wd] of [[`${side}_Finger${f}`, `${side}_Finger${f}1`, 0.0165], [`${side}_Finger${f}1`, `${side}_Finger${f}2`, 0.0145]] as const) {
+          if (!this.byName.has('Bip01_' + b1)) continue;
+          const a = this.bindPos(b0), b = this.bindPos(b1), d = b.clone().sub(a), len = d.length(); d.normalize();
+          const sd = new THREE.Vector3().crossVectors(backDir, d).normalize(), up = new THREE.Vector3().crossVectors(d, sd).normalize();
+          const g = rbox(wd, len * 0.62, 0.007, 0.003);
+          g.applyMatrix4(new THREE.Matrix4().makeBasis(sd, d, up));
+          const c = a.clone().addScaledVector(d, len * 0.52).addScaledVector(up, 0.0105);
+          g.translate(c.x, c.y, c.z);
+          this.fix(b0, new THREE.Mesh(g, f === 1 || f === 2 ? black : paint));
+        }
+        const wd = fo.clone().sub(ha).normalize();
+        const qc = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), wd);
+        const leather = new THREE.MeshStandardMaterial({ color: 0xe7e7e3, roughness: 0.55, side: THREE.DoubleSide });
+        const cuff = new THREE.CylinderGeometry(0.056, 0.043, 0.085, 22, 1, true); cuff.applyQuaternion(qc);
+        const cc = ha.clone().addScaledVector(wd, 0.07); cuff.translate(cc.x, cc.y, cc.z);
+        this.fix(`${side}_Forearm`, new THREE.Mesh(cuff, leather));
+        const band = new THREE.CylinderGeometry(0.0585, 0.0555, 0.016, 22, 1, true); band.applyQuaternion(qc);
+        const bc = ha.clone().addScaledVector(wd, 0.103); band.translate(bc.x, bc.y, bc.z);
+        this.fix(`${side}_Forearm`, new THREE.Mesh(band, paint));
+        const strap = new THREE.CylinderGeometry(0.0445, 0.043, 0.016, 22, 1, true); strap.applyQuaternion(qc);
+        const sc = ha.clone().addScaledVector(wd, 0.03); strap.translate(sc.x, sc.y, sc.z);
+        this.fix(`${side}_Forearm`, new THREE.Mesh(strap, black));
       }
       // elbow slider on the point of the elbow
       {
@@ -290,6 +321,8 @@ export class RiderBody {
     const ck = this.group.parent as THREE.Object3D;
     // reset to the bind pose
     this.bones.forEach((b, i) => { b.position.copy(this.bindLocal[i].p); b.quaternion.copy(this.bindLocal[i].q); b.scale.set(1, 1, 1); });
+    // (the avatar's arms are short for a grown rider: 8 % on the upper arm and the forearm)
+    for (const sd of ['L', 'R']) { this.b(`${sd}_Forearm`).position.multiplyScalar(1.08); this.b(`${sd}_Hand`).position.multiplyScalar(1.08); }
     this.group.position.set(p.hang * 0.3, 0, 0);
     this.group.updateMatrixWorld(true);
     const P = (x: number, y: number, z: number) => ck.localToWorld(new THREE.Vector3(x, y, z));
@@ -298,15 +331,42 @@ export class RiderBody {
     const X = D(new THREE.Vector3(1, 0, 0));
     const root = this.b('Pelvis').parent as THREE.Bone; // Bip01
     // the pelvis rolled forward, as it is on a sport bike
-    this.rotateWorld(root, new THREE.Quaternion().setFromAxisAngle(X, 0.5 + p.tuck * 0.12));
+    this.rotateWorld(root, new THREE.Quaternion().setFromAxisAngle(X, 0.28 + p.tuck * 0.12));
     // the hips back against the seat's stop
     const hip = this.mesh.worldToLocal(this.b('Pelvis').getWorldPosition(new THREE.Vector3()));
-    const seat = this.mesh.worldToLocal(P(p.hang * 0.1, 0.955, -1.0));
+    const seat = this.mesh.worldToLocal(P(p.hang * 0.1, 0.93, -1.18));
     root.position.add(seat.sub(hip));
     root.updateMatrixWorld(true);
     // the back rounds over the tank and brings the head to where the eyes are
+    // (the spine carries the base of the neck to a point under and behind the skull, and the neck reaches
+    // up and forward from there: the shoulders then sit under the jaw, where a rider leaning on the bars
+    // has them. Bending the whole spine to the head instead humped the shoulders up behind the helmet and
+    // left the arms 17 cm short of the grips.)
     const headAt = P(p.eye.x, p.eye.y - 0.1, p.eye.z - 0.075);
-    this.ik(this.b('Spine'), this.b('Spine2'), this.b('Head'), headAt, P(0, 2.2, -1.6));
+    const neckL = this.bindPos('Head').distanceTo(this.bindPos('Neck'));
+    const nd = new THREE.Vector3(0, -0.82, -0.57).multiplyScalar(neckL);
+    const neckAt = P(p.eye.x * 0.7, p.eye.y - 0.1 + nd.y, p.eye.z - 0.075 + nd.z);
+    // (the back rounds evenly through its three joints, as far as it takes to bring the neck in to that
+    // distance, and the whole of it then swings to the point: one joint taking all the bend creased the suit)
+    {
+      const sp = [this.b('Spine'), this.b('Spine1'), this.b('Spine2')], neck = this.b('Neck');
+      const q0 = sp.map((b) => b.quaternion.clone());
+      const base = sp[0].getWorldPosition(new THREE.Vector3());
+      const want = neckAt.distanceTo(base);
+      const q = new THREE.Quaternion(), np = new THREE.Vector3();
+      const curl = (a: number) => {
+        q.setFromAxisAngle(X, a);
+        sp.forEach((b, i) => b.quaternion.copy(q0[i]));
+        sp[0].updateMatrixWorld(true);
+        for (const b of sp) this.rotateWorld(b, q);
+        return neck.getWorldPosition(np).distanceTo(base);
+      };
+      // (only a third of the curl that would bring the neck exactly there: the rest of the difference, a few
+      // centimetres, the neck takes. The full curl stood the shoulder blades up above the collar like a box.)
+      if (curl(0) > want) { let lo = 0, hi = 0.7; for (let k = 0; k < 8; k++) { const m = (lo + hi) / 2; if (curl(m) > want) lo = m; else hi = m; } curl(((lo + hi) / 2) * 0.35); }
+      this.aim(sp[0], neck, neckAt);
+    }
+    this.aim(this.b('Neck'), this.b('Head'), headAt);
     this.rotateWorld(this.b('Spine1'), new THREE.Quaternion().setFromAxisAngle(D(new THREE.Vector3(0, 0, 1)), -p.hang * 0.4));
     // the head up, looking down the road, rolled against the lean
     const hi = this.bi('Head');
@@ -315,7 +375,9 @@ export class RiderBody {
     // the camera is the rider's eyes, and from outside the helmet covers the head: fold it away
     // (only the head: the arms hang off the neck in a Biped rig)
     const headPos = this.b('Head').getWorldPosition(new THREE.Vector3());
-    this.b('Head').scale.setScalar(0.001);
+    // (from the saddle it is folded right away; seen from outside it only shrinks to sit inside the shell: folded
+    // to a point it dragged the collar up into a tent of shards behind the helmet)
+    this.b('Head').scale.setScalar(p.pov ? 0.001 : 0.45);
     this.b('Head').updateMatrixWorld(true);
     // arms to the grips, elbows bent, out and low
     for (const [side, gi, sx] of [['R', 0, -1], ['L', 1, 1]] as const) {
@@ -443,18 +505,32 @@ function leathers(av: RbAvatar, col: { value: THREE.Color }) {
 
 /** the helmet's paint, in (u round the head with the front at 0.5, v up) */
 function helmetLivery(color: string) {
-  return canvasTex(1024, 512, (c) => {
-    c.fillStyle = '#f1f1ef'; c.fillRect(0, 0, 1024, 512);
-    // a centre stripe over the crown, flashes sweeping back along the sides
-    c.fillStyle = color; c.fillRect(472, 0, 80, 512); c.fillRect(0, 0, 40, 512); c.fillRect(984, 0, 40, 512);
+  const W = 2048, H = 1024;
+  return canvasTex(W, H, (c) => {
+    const X = (u: number) => u * W, Y = (v: number) => (1 - v) * H;
+    c.fillStyle = '#f3f3f0'; c.fillRect(0, 0, W, H);
+    // the lower shell in satin black, its edge rising from the chin to a point at the back
+    const low = (s: number) => { c.beginPath(); c.moveTo(X(0.5), Y(0)); c.lineTo(X(0.5), Y(0.2)); c.bezierCurveTo(X(0.5 + s * 0.14), Y(0.2), X(0.5 + s * 0.3), Y(0.3), X(0.5 + s * 0.5), Y(0.47)); c.lineTo(X(0.5 + s * 0.5), Y(0)); c.closePath(); };
+    for (const s of [-1, 1]) { low(s); c.fillStyle = '#101113'; c.fill(); }
+    // a blade of the bike's colour sweeping back from each cheek over the ear, a thin line shadowing it
     for (const s of [-1, 1]) {
-      c.beginPath();
-      const x0 = 512 + s * 90;
-      c.moveTo(x0, 330); c.bezierCurveTo(x0 + s * 120, 300, x0 + s * 260, 230, x0 + s * 400, 250);
-      c.lineTo(x0 + s * 400, 330); c.bezierCurveTo(x0 + s * 260, 320, x0 + s * 120, 380, x0, 400); c.closePath(); c.fill();
+      const x = (u: number) => X(0.5 + s * u);
+      c.beginPath(); c.moveTo(x(0.06), Y(0.3)); c.bezierCurveTo(x(0.16), Y(0.36), x(0.3), Y(0.5), x(0.5), Y(0.62)); c.lineTo(x(0.5), Y(0.47)); c.bezierCurveTo(x(0.3), Y(0.3), x(0.14), Y(0.2), x(0.0), Y(0.2)); c.closePath();
+      c.fillStyle = color; c.fill();
+      c.strokeStyle = '#d8b04a'; c.lineWidth = 6; c.beginPath(); c.moveTo(x(0.09), Y(0.345)); c.bezierCurveTo(x(0.19), Y(0.4), x(0.32), Y(0.54), x(0.5), Y(0.655)); c.stroke();
+      c.strokeStyle = '#101113'; c.lineWidth = 10; c.beginPath(); c.moveTo(x(0.12), Y(0.39)); c.bezierCurveTo(x(0.22), Y(0.45), x(0.34), Y(0.59), x(0.5), Y(0.7)); c.stroke();
+      // a second, slimmer blade high on the crown
+      c.beginPath(); c.moveTo(x(0.05), Y(0.78)); c.bezierCurveTo(x(0.18), Y(0.8), x(0.34), Y(0.82), x(0.5), Y(0.86)); c.lineTo(x(0.5), Y(0.79)); c.bezierCurveTo(x(0.34), Y(0.76), x(0.18), Y(0.75), x(0.05), Y(0.755)); c.closePath();
+      c.fillStyle = color; c.fill();
+      // the maker's mark on the cheek (our own)
+      c.save(); c.translate(x(0.17), Y(0.27)); c.fillStyle = '#f3f3f0'; c.font = 'italic 800 44px "Barlow Condensed", "Arial Narrow", sans-serif'; c.textAlign = 'center'; c.fillText('SPLITLINE', 0, 0); c.restore();
     }
-    c.fillStyle = '#0d0e10'; c.fillRect(464, 0, 8, 512); c.fillRect(552, 0, 8, 512);
-    c.fillRect(0, 470, 1024, 42);
+    // the centre stripe over the crown, black with a keyline each side
+    c.fillStyle = '#101113'; c.fillRect(X(0.5) - 34, 0, 68, Y(0.56));
+    c.fillStyle = color; c.fillRect(X(0.5) - 46, 0, 8, Y(0.56)); c.fillRect(X(0.5) + 38, 0, 8, Y(0.56));
+    c.fillStyle = '#101113'; c.fillRect(0, 0, 34, Y(0.5)); c.fillRect(W - 34, 0, 34, Y(0.5));
+    // a small flash on the brow
+    c.fillStyle = '#f3f3f0'; c.beginPath(); c.moveTo(X(0.5) - 22, Y(0.74)); c.lineTo(X(0.5), Y(0.71)); c.lineTo(X(0.5) + 22, Y(0.74)); c.lineTo(X(0.5), Y(0.725)); c.closePath(); c.fill();
   }, true);
 }
 
@@ -462,14 +538,16 @@ function helmetLivery(color: string) {
 export function buildHelmet(color: string) {
   const g = new THREE.Group();
   const shape = (x: number, y: number, z: number): [number, number, number] => {
-    // from a unit sphere: longer front to back, a flat-ish base, the chin bar pushed forward, the back swept
-    let X = x * 0.128, Y = y * 0.142, Z = z * 0.152;
-    if (z > 0 && y < 0.05) Z += 0.022 * Math.min(1, (0.05 - y) / 0.5) * z;     // chin bar
-    if (z < 0 && y > -0.3) Z -= 0.014 * (1 - Math.abs(y)) * -z;                // swept back
-    if (y < -0.72) Y = -0.72 * 0.142 + (y + 0.72) * 0.142 * 0.25;              // cut flat at the neck
+    // from a unit sphere: longer front to back, flatter on the sides, the chin bar pushed forward and squared, the
+    // back drawn out low for the spoiler, cut flat at the neck
+    let X = x * 0.128 * (1 - 0.05 * Math.pow(Math.abs(x), 3)), Y = y * 0.143, Z = z * 0.158;
+    if (z > 0 && y < 0.06) Z += 0.03 * Math.min(1, (0.06 - y) / 0.42) * Math.pow(z, 0.8);   // chin bar
+    if (z > 0.3 && y > 0.36 && y < 0.6) Z += 0.004;                                          // the brow over the eye port
+    if (z < 0 && y > -0.35) Z -= 0.02 * (1 - Math.abs(y - 0.1)) * -z;                        // drawn out behind
+    if (y < -0.72) Y = -0.72 * 0.143 + (y + 0.72) * 0.143 * 0.25;                            // cut flat at the neck
     return [X, Y, Z];
   };
-  const shellG = new THREE.SphereGeometry(1, 64, 48);
+  const shellG = new THREE.SphereGeometry(1, 72, 56);
   {
     const p = shellG.getAttribute('position'), uv = shellG.getAttribute('uv');
     for (let i = 0; i < p.count; i++) {
@@ -480,19 +558,19 @@ export function buildHelmet(color: string) {
     }
     shellG.computeVertexNormals();
   }
-  const shell = new THREE.MeshPhysicalMaterial({ map: helmetLivery(color), roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.04 });
+  const shell = new THREE.MeshPhysicalMaterial({ map: helmetLivery(color), roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.03 });
   g.userData.shell = shell;
   g.add(new THREE.Mesh(shellG, shell));
-  // the eye port: a band across the front, the visor a touch proud of the shell with a dark gasket round it
-  const band = (grow: number, y0: number, y1: number, half: number) => {
+  /** a patch of the shell's surface, lifted off it: round the head by `half` each side of `turn` (0 the front), from y0 up to y1 */
+  const band = (grow: number, y0: number, y1: number, half: number, turn = 0, pinch = 0.45) => {
     const N = 40, M = 10, pos: number[] = [], idx: number[] = [];
     for (let j = 0; j <= M; j++) for (let i = 0; i <= N; i++) {
       const a = -half + (2 * half * i) / N;
       // narrower toward the sides, as a real aperture is
       const k = Math.cos((a / half) * Math.PI * 0.5);
-      const yy = (y0 + y1) / 2 + (j / M - 0.5) * (y1 - y0) * (0.55 + 0.45 * k);
+      const yy = (y0 + y1) / 2 + (j / M - 0.5) * (y1 - y0) * (1 - pinch + pinch * k);
       const r = Math.sqrt(Math.max(0, 1 - yy * yy));
-      const [X, Y, Z] = shape(Math.sin(a) * r, yy, Math.cos(a) * r);
+      const [X, Y, Z] = shape(Math.sin(a + turn) * r, yy, Math.cos(a + turn) * r);
       const n = new THREE.Vector3(X, Y * 0.8, Z).normalize();
       pos.push(X + n.x * grow, Y + n.y * grow, Z + n.z * grow);
     }
@@ -500,26 +578,34 @@ export function buildHelmet(color: string) {
     const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bg.setIndex(idx); bg.computeVertexNormals();
     return bg;
   };
-  g.add(new THREE.Mesh(band(0.0025, -0.12, 0.4, 1.32), new THREE.MeshStandardMaterial({ color: 0x0a0a0b, roughness: 0.7, side: THREE.DoubleSide })));
-  g.add(new THREE.Mesh(band(0.005, -0.07, 0.36, 1.24), new THREE.MeshPhysicalMaterial({ color: 0x0b0d12, metalness: 0.7, roughness: 0.04, clearcoat: 1, iridescence: 0.7, iridescenceIOR: 1.7, iridescenceThicknessRange: [200, 500], side: THREE.DoubleSide })));
-  const dark = new THREE.MeshStandardMaterial({ color: 0x0c0c0d, roughness: 0.6 });
-  // visor pivots, chin and crown vents, the rear spoiler, the base trim and a neck roll
+  const dark = new THREE.MeshStandardMaterial({ color: 0x0c0c0d, roughness: 0.55, side: THREE.DoubleSide });
+  const gloss = new THREE.MeshPhysicalMaterial({ color: 0x0b0b0c, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.05, side: THREE.DoubleSide });
+  // the eye port: a rubber gasket round it, the visor a touch proud of the shell, smoked, with a mirror coat
+  g.add(new THREE.Mesh(band(0.0025, -0.13, 0.41, 1.34), new THREE.MeshStandardMaterial({ color: 0x0a0a0b, roughness: 0.75, side: THREE.DoubleSide })));
+  g.add(new THREE.Mesh(band(0.0055, -0.08, 0.37, 1.26), new THREE.MeshPhysicalMaterial({ color: 0x07090d, metalness: 0.85, roughness: 0.035, clearcoat: 1, clearcoatRoughness: 0.02, iridescence: 0.45, iridescenceIOR: 1.6, iridescenceThicknessRange: [240, 420], envMapIntensity: 1.5, side: THREE.DoubleSide })));
+  // vents let into the shell: brow, two on the crown, the chin bar's intake with its mesh, exhausts behind the ears
+  g.add(new THREE.Mesh(band(0.003, 0.455, 0.5, 0.2, 0, 0.7), dark));
   for (const sx of [-1, 1]) {
-    const piv = new THREE.CylinderGeometry(0.014, 0.014, 0.006, 16); piv.rotateZ(Math.PI / 2); piv.translate(sx * 0.126, 0.02, 0.028);
-    g.add(new THREE.Mesh(piv, dark));
-    const cv = rbox(0.03, 0.01, 0.012, 0.004); cv.rotateY(sx * 0.5); cv.translate(sx * 0.045, -0.068, 0.158);
-    g.add(new THREE.Mesh(cv, dark));
-    const tv = rbox(0.016, 0.008, 0.04, 0.003); tv.rotateX(-0.5); tv.translate(sx * 0.04, 0.128, 0.06);
-    g.add(new THREE.Mesh(tv, dark));
+    g.add(new THREE.Mesh(band(0.0045, 0.62, 0.76, 0.13, sx * 0.42, 0.6), gloss));
+    g.add(new THREE.Mesh(band(0.0055, 0.66, 0.72, 0.07, sx * 0.42, 0.8), dark));
+    g.add(new THREE.Mesh(band(0.0035, -0.3, -0.12, 0.2, sx * 2.35, 0.7), dark));
+    // the visor's pivot covers, and the lifting tab at its lower edge
+    const piv = new THREE.CylinderGeometry(0.019, 0.021, 0.006, 20); piv.rotateZ(Math.PI / 2); piv.translate(sx * 0.1235, 0.02, 0.03);
+    g.add(new THREE.Mesh(piv, gloss));
+    const scr = new THREE.CylinderGeometry(0.005, 0.005, 0.008, 10); scr.rotateZ(Math.PI / 2); scr.translate(sx * 0.1245, 0.02, 0.03);
+    g.add(new THREE.Mesh(scr, new THREE.MeshStandardMaterial({ color: 0xb9bcc0, metalness: 1, roughness: 0.3 })));
   }
-  const sp = rbox(0.15, 0.012, 0.075, 0.006); sp.rotateX(0.32); sp.translate(0, 0.07, -0.158);
-  g.add(new THREE.Mesh(sp, dark));
-  const fin = rbox(0.008, 0.03, 0.11, 0.003); fin.rotateX(0.5); fin.translate(0, 0.1, -0.125);
-  g.add(new THREE.Mesh(fin, dark));
-  const trim = new THREE.TorusGeometry(0.098, 0.012, 10, 40); trim.rotateX(Math.PI / 2); trim.scale(1.05, 1, 1.22); trim.translate(0, -0.105, 0.004);
+  g.add(new THREE.Mesh(band(0.004, -0.4, -0.2, 0.3, 0, 0.5), gloss));
+  g.add(new THREE.Mesh(band(0.005, -0.36, -0.25, 0.2, 0, 0.6), new THREE.MeshStandardMaterial({ color: 0x3a3c40, metalness: 0.8, roughness: 0.5, side: THREE.DoubleSide })));
+  { const tab = rbox(0.022, 0.008, 0.006, 0.002); tab.translate(-0.05, -0.014, 0.183); g.add(new THREE.Mesh(tab, dark)); }
+  // the spoiler: a lip standing off the back of the shell, its edge turned up
+  g.add(new THREE.Mesh(band(0.011, -0.05, 0.3, 0.95, Math.PI, 0.75), gloss));
+  g.add(new THREE.Mesh(band(0.019, 0.2, 0.31, 0.8, Math.PI, 0.85), gloss));
+  // the base trim and the neck roll
+  const trim = new THREE.TorusGeometry(0.098, 0.011, 10, 44); trim.rotateX(Math.PI / 2); trim.scale(1.06, 1, 1.3); trim.translate(0, -0.106, 0.004);
   g.add(new THREE.Mesh(trim, dark));
-  const neck = new THREE.CylinderGeometry(0.066, 0.075, 0.11, 24); neck.translate(0, -0.15, -0.02);
-  g.add(new THREE.Mesh(neck, new THREE.MeshStandardMaterial({ color: 0x101011, roughness: 0.9 })));
+  const neck = new THREE.CylinderGeometry(0.07, 0.082, 0.12, 24); neck.scale(1, 1, 1.15); neck.translate(0, -0.155, -0.02);
+  g.add(new THREE.Mesh(neck, new THREE.MeshStandardMaterial({ color: 0x101011, roughness: 0.92 })));
   g.traverse((o) => { (o as THREE.Mesh).frustumCulled = false; });
   return g;
 }
