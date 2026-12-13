@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { chromebook, chromebookPixelRatio } from '../core/chromebook';
 import { Centerline, LAYOUTS, CHUNK, SAMPLE, buildChunk, makeMaterials, makeSignAtlas, type Chunk, type Layout, type WorldMats, groundOffset, Exits, setExits, RAMP } from './road';
 import { Trees } from './trees';
+import { loadTreeKit } from '../world/env/treeproto.ts';
 import { Sky, LOOKS, type TimeId, type Look } from './sky';
 import { Traffic, type Car } from './traffic';
 import { BikeSim, Rider, BIKES, Tumble, viewCamera, type Input } from './bike';
@@ -32,10 +33,10 @@ const CHUNK_LEN = CHUNK * SAMPLE;
 type ModeId = 'rush' | 'twolane' | 'night' | 'free';
 interface Mode { id: ModeId; name: string; blurb: string; layout: Layout['kind']; time: TimeId; density: number; sneaky: number; scored: boolean }
 const MODES: Mode[] = [
-  { id: 'rush', name: 'Rush Hour', blurb: 'Six-lane interstate at dusk. Heavy traffic, every gap counts.', layout: 'divided', time: 'dusk', density: 1.35, sneaky: 0.3, scored: true },
-  { id: 'twolane', name: 'Two-Lane', blurb: 'Undivided highway. Oncoming traffic, double points over the line.', layout: 'twoway', time: 'overcast', density: 1.1, sneaky: 0.2, scored: true },
+  { id: 'rush', name: 'Rush Hour', blurb: 'Six-lane interstate in the evening sun. Heavy traffic, every gap counts.', layout: 'divided', time: 'golden', density: 1.35, sneaky: 0.3, scored: true },
+  { id: 'twolane', name: 'Two-Lane', blurb: 'Undivided highway. Oncoming traffic, double points over the line.', layout: 'twoway', time: 'day', density: 1.1, sneaky: 0.2, scored: true },
   { id: 'night', name: 'Night Shift', blurb: 'Sodium lamps, wet asphalt, headlights in the mirror.', layout: 'divided', time: 'night', density: 1.0, sneaky: 0.3, scored: true },
-  { id: 'free', name: 'Free Ride', blurb: 'Light traffic, no score. Just ride.', layout: 'divided', time: 'golden', density: 0.55, sneaky: 0.05, scored: false },
+  { id: 'free', name: 'Free Ride', blurb: 'Light traffic, no score. Just ride.', layout: 'divided', time: 'day', density: 0.55, sneaky: 0.05, scored: false },
 ];
 interface Save { best: Partial<Record<ModeId, number>>; bike: string; mode: ModeId; time: TimeId | 'auto'; weather: WeatherPick; view: 'pov' | 'chase'; units: 'mph' | 'kmh'; auto: boolean; volume: number; blur: number; rides: number; seenHelp: boolean }
 const SKEY = 'splitline.v1';
@@ -124,15 +125,18 @@ function applyWeather(dt: number) {
     // fog: thicker and greyer with the weather
     { const amt = Math.min(1, gloom * 0.6 + W.fog * 0.3); (scene.fog as THREE.FogExp2).color.copy(baseLight.fog).lerp(tmpC.copy(cc).multiplyScalar(0.95), amt).multiplyScalar(1 + (Math.min(1, dim * 1.4) - 1) * amt); }
     sky.u.uFog.value.copy((scene.fog as THREE.FogExp2).color);
-    trees.uniforms.fogColor.value.copy((scene.fog as THREE.FogExp2).color);
     sun.color.copy(baseLight.sunCol);
-    trees.uniforms.uSunCol.value.copy(baseLight.sunCol).multiplyScalar(look.sunI * 0.8 * (1 - gloom * 0.85));
   }
   sky.u.uFlash.value = fl;
   sky.u.uHaze.value = 0.35 + W.fog * 0.5;
   sky.u.uFogSky.value = Math.max(0, W.fog - 0.3) * 1.2;
   (scene.fog as THREE.FogExp2).density = look.fogD * (1 + W.fog * 9 + W.rain * 2.5);
   sun.intensity = look.sunI * (1 - gloom * 0.88);
+  // the trees: how much of their light is direct sun, the wind in them, rain on the leaves
+  if (sun.userData.dir) mats.groundU.uSunW.value.copy(sun.userData.dir as THREE.Vector3);
+  if (sun.userData.dir) trees.light(sun.userData.dir as THREE.Vector3, Math.min(1, sun.intensity / 3));
+  trees.wind.set(2.2 + W.rain * 5 + gloom * 2, 1.1 + W.rain * 3);
+  trees.wet.value = wet;
   scene.environmentIntensity = look.envI * (1 - gloom * 0.3) + fl * 2.5;
   flashLight.intensity = fl * 7;
   post.setExposure(look.exposure * (1 + gloom * 0.2));
@@ -254,8 +258,6 @@ function applyLook(id: TimeId) {
   mats.lamp.emissiveIntensity = look.lamps * 28;
   mats.sign.emissiveIntensity = night ? 0.08 : 0;
   mats.reflector.emissiveIntensity = night ? 0.6 : look.lamps * 0.3 + 0.02;
-  mats.ground.color.set(look.groundCol);
-  trees.uniforms.uTint.value.set(look.treeTint);
   traffic.u.uLampK.value = look.carLights;
   traffic.u.uHeadK.value = night ? 1.6 : look.carLights * 0.7;
   (traffic.glare.material as THREE.ShaderMaterial).uniforms.uK.value = night ? 1.2 : look.carLights * 0.45;
@@ -278,10 +280,6 @@ function applyLook(id: TimeId) {
     sun.color.copy(L.sunColor);
     sun.intensity = look.sunI;
     sun.userData.dir = L.sunDir.clone();
-    trees.uniforms.uAmb.value.copy(L.ambient).multiplyScalar(0.9);
-    trees.uniforms.uSunCol.value.copy(L.sunColor).multiplyScalar(look.sunI * 0.8);
-    trees.uniforms.uSun.value.copy(L.sunDir);
-    trees.uniforms.fogColor.value.copy(L.fog);
   }).catch((e) => console.error('sky', e));
 }
 
@@ -294,6 +292,7 @@ function setupMode(m: Mode, time: TimeId) {
   mats.roadU.uLines.value = layout.lines.map((l) => new THREE.Vector4(l.d, l.w, l.dash, l.yellow));
   mats.roadU.uLanes.value = [0, 1, 2, 3, 4, 5].map((i) => (layout.lanes[i] ? layout.lanes[i].d : 999));
   mats.roadU.uEdge.value = layout.edge;
+  mats.groundU.uEdge.value = layout.edge;
   (mats.roadU.uRum.value as THREE.Vector3).set(layout.barrier ? 12.6 : 7.5, layout.barrier ? 1.5 : 0, layout.barrier ? 1 : 0);
   mats.roadU.uLampD.value = layout.barrier ? 0 : layout.rail + 1.5;
   exits = new Exits(seed, layout);
@@ -435,8 +434,8 @@ function showMenu() {
   newRun(true);
   const bikeBtns = BIKES.map((b) => `<button class="bk ${b.id === save.bike ? 'on' : ''}" data-bike="${b.id}"><i style="background:${b.color}"></i><b>${b.name}</b><span>${b.hp} hp · ${b.blurb}</span></button>`).join('');
   const modeBtns = MODES.map((m) => `<button class="md ${m.id === mode.id ? 'on' : ''}" data-mode="${m.id}"><b>${m.name}</b><span>${m.blurb}</span>${m.scored ? `<em>${save.best[m.id] ? 'Best ' + fmt(save.best[m.id]!) : 'No run yet'}</em>` : '<em>Untimed</em>'}</button>`).join('');
-  const times: (TimeId | 'auto')[] = ['auto', 'dusk', 'overcast', 'golden', 'night'];
-  const tnames: Record<string, string> = { auto: 'Mode default', dusk: 'Dusk', overcast: 'Overcast', golden: 'Golden hour', night: 'Night' };
+  const times: (TimeId | 'auto')[] = ['auto', 'day', 'golden', 'dusk', 'overcast', 'night'];
+  const tnames: Record<string, string> = { auto: 'Mode default', day: 'Sunny', dusk: 'Dusk', overcast: 'Overcast', golden: 'Golden hour', night: 'Night' };
   menu.innerHTML = `
     <div class="mwrap">
       <div class="brand"><h1>SPLIT<span>LINE</span></h1><p>Highway traffic. One bike. No second chances.</p></div>
@@ -844,6 +843,7 @@ function frame(now: number) {
       m.disp.copy(f).multiplyScalar(sim.v * dt);
     }
   }
+  trees.update(rider.camera.getWorldPosition(tmpW), tAll);
   post.groundP.copy(rider.groundP); post.groundN.copy(rider.groundN);
   post.prepare(rdt, mbCars.slice(0, nmb));
 
@@ -895,18 +895,17 @@ addEventListener('resize', () => {
 async function boot() {
   try {
     step('Loading the road', 0.05);
-    const [asphalt, asphaltN, grass, grassN, concrete, impC, impN] = await Promise.all([
+    const [asphalt, asphaltN, grass, grassN, concrete, treeKit] = await Promise.all([
       loadTex(`${B}saltwater/tex/asphalt_02_c.webp`, true), loadTex(`${B}saltwater/tex/asphalt_02_n.webp`, false),
       loadTex(`${B}textures/grass_c.webp`, true), loadTex(`${B}textures/grass_n.webp`, false),
       loadTex(`${B}textures/wear_concrete.webp`, true),
-      loadTex(`${B}trees/imp_c.webp`, false, false), loadTex(`${B}trees/imp_n.webp`, false, false),
+      loadTreeKit(),
     ]);
     asphaltN.repeat.set(1 / 3.6, 1 / 3.6);
     grass.repeat.set(1, 1);
-    impC.generateMipmaps = true; impC.minFilter = THREE.LinearMipmapLinearFilter;
     mats = makeMaterials(LAYOUTS.divided, { asphalt, asphaltN, grass, grassN, concrete, signs: makeSignAtlas() });
-    trees = new Trees(LITE ? 2400 : 4200, impC, impN);
-    world.add(trees.mesh);
+    trees = new Trees(LITE ? 2400 : 4200, treeKit, LITE ? 0 : 320);
+    world.add(trees.group);
     step('Loading traffic', 0.2);
     traffic = new Traffic(cl, LAYOUTS.divided);
     world.add(traffic.group);

@@ -74,7 +74,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
 }`;
 export class LensEffect extends Effect {
   constructor() {
-    super('Lens', LENS_FRAG, { attributes: EffectAttribute.CONVOLUTION, uniforms: new Map<string, THREE.Uniform>([['uK', new THREE.Uniform(0.2)], ['uCA', new THREE.Uniform(0.006)], ['uAspect', new THREE.Uniform(1.78)]]) });
+    super('Lens', LENS_FRAG, { attributes: EffectAttribute.CONVOLUTION, uniforms: new Map<string, THREE.Uniform>([['uK', new THREE.Uniform(0.2)], ['uCA', new THREE.Uniform(0.003)], ['uAspect', new THREE.Uniform(1.78)]]) });
   }
 }
 
@@ -177,7 +177,7 @@ export class Post {
       this.ao = ao;
       this.composer.addPass(ao);
     }
-    this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.85, luminanceSmoothing: 0.25, intensity: 0.9, radius: 0.72 });
+    this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.9, luminanceSmoothing: 0.7, intensity: 0.9, radius: 0.72 });
     this.grade = new GradeEffect();
     this.vignette = new VignetteEffect({ offset: 0.3, darkness: 0.42 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL });
@@ -188,7 +188,7 @@ export class Post {
     const effects: Effect[] = [this.exposure, this.bloom, tone, this.grade, this.vignette];
     if (!o.lite) {
       this.noise = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: false });
-      this.noise.blendMode.opacity.value = 0.17;
+      this.noise.blendMode.opacity.value = 0.075;
       effects.push(this.noise);
       this.composer.addPass(new EffectPass(camera, ...effects));
       this.visorPass = new EffectPass(camera, this.visor);

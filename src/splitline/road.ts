@@ -138,6 +138,7 @@ export class Centerline {
 export interface WorldMats {
   road: THREE.MeshStandardMaterial;
   ground: THREE.MeshStandardMaterial;
+  groundU: { uEdge: THREE.IUniform<number>; uSunW: THREE.IUniform<THREE.Vector3> };
   concrete: THREE.MeshStandardMaterial;
   steel: THREE.MeshStandardMaterial;
   dark: THREE.MeshStandardMaterial;
@@ -302,15 +303,66 @@ float roadMark; float roadRough;`)
     sh.fragmentShader = sh.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', '').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nvec3 totalEmissiveRadiance = emissive;');
   };
 
-  const ground = new THREE.MeshStandardMaterial({ color: 0x5e6450, roughness: 1, map: tex.grass, normalMap: tex.grassN });
+  const ground = new THREE.MeshStandardMaterial({ color: 0x8a8f78, roughness: 1, map: tex.grass, normalMap: tex.grassN });
   ground.defines = { USE_UV: '' };
+  ground.normalScale.set(0.7, 0.7);
+  // The land beside the road. One scan of grass, laid at two scales so it never tiles, then what a real
+  // verge has: a gravel edge to the asphalt, a mown strip, rough grass beyond it running dry and lush in
+  // patches, leaf litter and deep shade under the trees, and fields past the wood in their own colours.
+  // Grass stands up: a low sun lights it far more than it would a flat floor.
+  const groundU = { uEdge: { value: layout.edge }, uSunW: { value: new THREE.Vector3(0.3, 0.7, 0.4) } };
+  ground.onBeforeCompile = (sh) => {
+    sh.uniforms.uEdge = groundU.uEdge; sh.uniforms.uSunW = groundU.uSunW;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGW;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vGW; uniform float uEdge; uniform vec3 uSunW;
+float gh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(gh(i), gh(i+vec2(1,0)), f.x), mix(gh(i+vec2(0,1)), gh(i+vec2(1,1)), f.x), f.y); }
+float gfbm(vec2 p){ return gn(p) * 0.55 + gn(p * 2.3 + 7.1) * 0.3 + gn(p * 5.1 + 3.3) * 0.15; }`)
+      .replace('#include <map_fragment>', `
+{
+  float dd = abs(vMapUv.y * 6.0) - uEdge;
+  vec3 g1 = texture2D(map, vMapUv).rgb, g2 = texture2D(map, vMapUv * 0.21 + 0.37).rgb, g3 = texture2D(map, vMapUv * 3.1 + 0.11).rgb;
+  vec3 alb = g1 * (0.5 + 1.1 * g2.g) * (0.75 + 0.6 * g3.g);
+  float m1 = gfbm(vGW.xz / 19.0), m2 = gfbm(vGW.xz / 130.0 + 4.0);
+  // dry and lush patches
+  float dry = smoothstep(0.42, 0.72, m1 * 0.55 + m2 * 0.6);
+  alb *= mix(vec3(0.86, 1.0, 0.8), vec3(1.42, 1.22, 0.74), dry);
+  // the mown strip beside the road: shorter, paler, with the mower's lines
+  float mown = 1.0 - smoothstep(7.0, 10.5, dd + (m1 - 0.5) * 3.0);
+  alb = mix(alb, alb * vec3(1.16, 1.14, 0.86) * (0.94 + 0.08 * step(0.5, fract(dd / 1.9))), mown * 0.8);
+  // gravel and dust at the asphalt's edge
+  float grav = 1.0 - smoothstep(0.25, 1.3, dd + (gn(vGW.xz * 1.7) - 0.5) * 0.9);
+  alb = mix(alb, vec3(0.2, 0.185, 0.165) * (0.7 + 0.6 * gn(vGW.xz * 14.0)), grav);
+  // under the trees: leaf litter, and the wood's own shade
+  float wood = smoothstep(11.0, 19.0, dd + (m1 - 0.5) * 7.0) * (1.0 - smoothstep(48.0, 70.0, dd + (m2 - 0.5) * 30.0));
+  alb = mix(alb, alb * vec3(0.62, 0.52, 0.4) + vec3(0.012, 0.009, 0.004), wood * 0.75);
+  alb *= 1.0 - 0.42 * wood * (0.6 + 0.4 * gn(vGW.xz / 3.1));
+  // fields beyond: each its own crop
+  float fld = smoothstep(75.0, 110.0, dd);
+  vec2 cell = floor(vGW.xz / vec2(230.0, 170.0) + m2 * 0.6);
+  float fk = gh(cell);
+  vec3 crop = fk < 0.3 ? vec3(1.5, 1.32, 0.72) : fk < 0.55 ? vec3(0.8, 1.05, 0.62) : fk < 0.8 ? vec3(1.12, 1.1, 0.8) : vec3(1.3, 1.02, 0.7);
+  alb = mix(alb, alb * crop, fld * 0.8);
+  // (grass is a dull green to a camera: pull the scan's saturation in)
+  alb = mix(vec3(dot(alb, vec3(0.3, 0.55, 0.15))), alb, 0.72);
+  diffuseColor.rgb *= alb * 1.9;
+}`)
+      // the blades stand: lean the lighting normal toward the sun's side
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{ vec3 sv = (viewMatrix * vec4(normalize(vec3(uSunW.x, 0.0, uSunW.z) + 1e-4), 0.0)).xyz; normal = normalize(normal + sv * 0.55); }`);
+  };
   const concrete = new THREE.MeshStandardMaterial({ color: 0x8d8a84, roughness: 0.88, map: tex.concrete });
-  const steel = new THREE.MeshStandardMaterial({ color: 0xa9adb0, roughness: 0.45, metalness: 0.85 });
+  // (galvanised: a dull pale grey, not a mirror)
+  const steel = new THREE.MeshStandardMaterial({ color: 0xb9bdbf, roughness: 0.62, metalness: 0.5 });
   const dark = new THREE.MeshStandardMaterial({ color: 0x2b2c2d, roughness: 0.7 });
   const sign = new THREE.MeshStandardMaterial({ map: tex.signs, roughness: 0.55, emissive: 0xffffff, emissiveMap: tex.signs, emissiveIntensity: 0 });
   const lamp = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xffb36a, emissiveIntensity: 0 });
   const reflector = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, emissive: 0xffffff, emissiveIntensity: 0 });
-  return { road, ground, concrete, steel, dark, sign, lamp, reflector, roadU };
+  return { road, ground, groundU, concrete, steel, dark, sign, lamp, reflector, roadU };
 }
 
 // ------------------------------------------------------------------ signs (fictional places)
@@ -662,7 +714,7 @@ export function buildChunk(cl: Centerline, layout: Layout, mats: WorldMats, inde
       const s = i * SAMPLE + 2;
       const h = cl.at(s, d0 + side * 0.12, P);
       P.y += 0.38; P.sub(origin);
-      boxAt(dark, P, [0.1, 0.8, 0.15], h);
+      boxAt(steel, P, [0.1, 0.8, 0.15], h);
       if (i % 5 === 0) { // reflector on every fifth post
         cl.at(s, d0 - side * 0.05, P); P.y += 0.64; P.sub(origin);
         boxAt(refl, P, [0.06, 0.08, 0.02], h);

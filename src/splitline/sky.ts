@@ -7,7 +7,7 @@ import * as THREE from 'three';
  * decodes to radiance (2^(v R) - 1) / K (skies.json). The same sky lights the cars, the road's sheen,
  * the fog and the trees, so everything sits in one light.
  */
-export type TimeId = 'dusk' | 'night' | 'overcast' | 'golden';
+export type TimeId = 'dusk' | 'night' | 'overcast' | 'golden' | 'day';
 
 export interface Look {
   sky: string;
@@ -25,11 +25,19 @@ export interface Look {
 }
 
 export const LOOKS: Record<TimeId, Look> = {
+  // a summer afternoon: blue sky, fair-weather cumulus, a high sun and hard shadows
+  day: {
+    sky: 'kloofendal_48d', skyLevel: 0.74, sunAz: 58, sunI: 7.5, sunTint: '#fff1dc', envI: 1.0,
+    exposure: 0.86, fogD: 0.00045, fogTint: '#eef4ff',
+    lamps: 0, headlight: 0, carLights: 0.25, wet: 0,
+    grade: { sat: 1.06, contrast: 1.06, lift: [0, 0.001, 0.003], gain: [1.01, 1.0, 0.99] },
+    treeTint: '#8f9c74', groundCol: '#7c8a52', bloom: 0.55,
+  },
   dusk: {
     sky: 'beach_parking', skyLevel: 0.55, sunAz: 14, sunI: 0.35, sunTint: '#ffd2a8', envI: 1.0,
-    exposure: 1.25, fogD: 0.00105, fogTint: '#ffffff',
+    exposure: 1.4, fogD: 0.00105, fogTint: '#ffffff',
     lamps: 0.55, headlight: 0.5, carLights: 1, wet: 0.35,
-    grade: { sat: 1.1, contrast: 1.08, lift: [0.004, 0.005, 0.012], gain: [1.03, 1.0, 0.97] },
+    grade: { sat: 0.9, contrast: 1.06, lift: [0.004, 0.004, 0.006], gain: [1.1, 1.0, 0.86] },
     treeTint: '#7f8a6c', groundCol: '#5c6346', bloom: 1.05,
   },
   overcast: {
@@ -55,7 +63,7 @@ export const LOOKS: Record<TimeId, Look> = {
   },
 };
 
-interface SkyMeta { K: number; R: number; horizon: number[]; sky: number; sunPix: number[]; sunLum: number; h: number }
+interface SkyMeta { K: number; R: number; /** the background image's own range (the env map keeps R) */ Rs?: number; horizon: number[]; sky: number; sunPix: number[]; sunLum: number; h: number }
 
 export interface SkyLight {
   envTex: THREE.Texture;
@@ -81,6 +89,7 @@ export class Sky {
   private texCache = new Map<string, THREE.Texture>();
   constructor() {
     this.u = {
+      uSunD: { value: new THREE.Vector3(0, 1, 0) }, uSunL: { value: new THREE.Color(0, 0, 0) },
       uTex: { value: null }, uK: { value: 1 }, uR: { value: 12 }, uScale: { value: 1 }, uShift: { value: 0 }, uH: { value: 0.56 },
       uFog: { value: new THREE.Color() }, uHaze: { value: 0.35 }, uTime: { value: 0 },
       uCloud: { value: 0 }, uFogSky: { value: 0 }, uCloudCol: { value: new THREE.Color(0.5, 0.5, 0.5) }, uFlash: { value: 0 },
@@ -89,7 +98,7 @@ export class Sky {
       uniforms: this.u, side: THREE.BackSide, depthWrite: false, fog: false,
       vertexShader: `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }`,
       fragmentShader: /* glsl */ `
-        uniform sampler2D uTex; uniform float uK, uR, uScale, uShift, uH, uHaze, uTime, uCloud, uFlash, uFogSky; uniform vec3 uFog, uCloudCol;
+        uniform sampler2D uTex; uniform float uK, uR, uScale, uShift, uH, uHaze, uTime, uCloud, uFlash, uFogSky; uniform vec3 uFog, uCloudCol, uSunD, uSunL;
         varying vec3 vDir;
         float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(hs(i), hs(i+vec2(1,0)), f.x), mix(hs(i+vec2(0,1)), hs(i+vec2(1,1)), f.x), f.y); }
@@ -98,14 +107,27 @@ export class Sky {
           vec3 d = normalize(vDir);
           float u = fract(atan(d.z, d.x) * 0.15915494 + 0.5 + uShift);
           float th = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265;
-          vec3 e = texture2D(uTex, vec2(u, 1.0 - min(th / uH, 0.999))).rgb;
-          vec3 L = (exp2(e * uR) - 1.0) / uK * uScale;
+          // (the sky is stored in 8 bits of log radiance: steps of 3 %. Four taps on a turning ring, averaged as
+          // light, melt the steps into grain too fine to see)
+          vec2 uv0 = vec2(u, 1.0 - min(th / uH, 0.999));
+          float jn = hs(gl_FragCoord.xy + fract(uTime * 7.31) * 61.0);
+          vec3 L = vec3(0.0);
+          for (int i = 0; i < 4; i++) {
+            float a = (float(i) + jn) * 1.5707963;
+            vec2 o = vec2(cos(a), sin(a)) * (1.5 + 1.5 * float(i)) * vec2(1.0 / 4096.0, 1.0 / 1146.0);
+            vec2 q = uv0 + o; q.y = min(q.y, 0.999);
+            L += exp2(texture2D(uTex, q).rgb * uR) - 1.0;
+          }
+          L *= 0.25 / uK * uScale;
+          // the sun itself (the photograph's is clipped): the disc, and the glare the lens puts round it
+          { float c = max(dot(d, uSunD), 0.0); L += uSunL * (smoothstep(0.99995, 0.99999, c) + 0.012 * pow(c, 2400.0) + 0.0012 * pow(c, 160.0)); }
           // the weather's cloud deck: broken cumulus to a low overcast, drifting; lightning lights it from within
           if (uCloud > 0.01 || uFlash > 0.0) {
             vec2 cp = d.xz / max(d.y + 0.08, 0.05) * 0.55 + vec2(uTime * 0.012, uTime * 0.005);
             float n = fbm(cp);
             float t = 0.75 - uCloud * 0.6;
-            float cover = smoothstep(t, t + 0.25, n) * smoothstep(-0.03, 0.05, d.y);
+            // (fair weather keeps the photographed sky's own clouds: the drawn deck only comes in as it clouds over)
+            float cover = smoothstep(t, t + 0.25, n) * smoothstep(-0.03, 0.05, d.y) * smoothstep(0.22, 0.5, uCloud);
             float body = fbm(cp * 2.1 + 4.0);
             vec3 cc = uCloudCol * (0.62 + 0.75 * body) * (1.0 - 0.35 * smoothstep(0.0, 0.6, d.y) * uCloud);
             // thin edges keep a little of the sky behind
@@ -147,7 +169,7 @@ export class Sky {
       this.texCache.set(look.sky, tex);
     }
     this.u.uTex.value = tex;
-    this.u.uK.value = m.K; this.u.uR.value = m.R; this.u.uScale.value = scale; this.u.uShift.value = shift; this.u.uH.value = m.h;
+    this.u.uK.value = m.K; this.u.uR.value = m.Rs ?? m.R; this.u.uScale.value = scale; this.u.uShift.value = shift; this.u.uH.value = m.h;
     const key = `${look.sky}|${scale}|${shift}|${look.sunTint}|${look.fogTint}`;
     let light = envCache.get(key);
     if (!light) {
@@ -187,6 +209,8 @@ export class Sky {
       envCache.set(key, light);
     }
     this.u.uFog.value.copy(light.fog);
+    this.u.uSunD.value.copy(light.sunDir);
+    (this.u.uSunL.value as THREE.Color).set(look.sunTint).multiplyScalar(Math.min(m.sunLum, 4000 * m.sky) * scale);
     return light;
   }
 }
