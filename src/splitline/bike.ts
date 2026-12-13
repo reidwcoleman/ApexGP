@@ -55,6 +55,8 @@ export class BikeSim {
   steer = 0; yawRate = 0;
   gear = 1; rpm = 1200; clutch = 0; shiftT = 0; autoShift = true;
   throttle = 0; brake = 0; latAcc = 0; lonAcc = 0; offroad = 0;
+  /** extra gradient under the wheels on top of the road's own (a ramp) */
+  grade = 0;
   limiter = 0; backfire = 0; distance = 0; topSpeed = 0;
   /** pitch of the whole bike about a wheel's contact patch (wheelie > 0, stoppie < 0) */
   pitch = 0; pitchRate = 0;
@@ -121,7 +123,7 @@ export class BikeSim {
       if (this.trick !== 'wheelie') { this.trick = 'wheelie'; this.trickAsk = 0.5; this.trickT = 0; }
       this.trickT += dt;
       this.trickAsk += (inp.brake > 0.3 ? -0.9 : 0.075) * dt;
-      this.trickAsk = THREE.MathUtils.clamp(this.trickAsk, 0.3, 1.12);
+      this.trickAsk = THREE.MathUtils.clamp(this.trickAsk, 0.3, 1.0);
     } else if (wantStoppie) {
       if (this.trick !== 'stoppie') { this.trick = 'stoppie'; this.trickAsk = -0.2; this.trickT = 0; }
       this.trickT += dt;
@@ -155,7 +157,7 @@ export class BikeSim {
     const lift = 0.5 * 1.2 * 0.04 * this.v * this.v;
     const wheelie = this.pitch > 0.002, stoppie = this.pitch < -0.002;
     this.nFront = wheelie ? 0 : Math.max(0, (m * G * LR) / WB - (m * a0 * H_CG) / WB - lift);
-    this.nRear = stoppie ? 0 : Math.max(0, m * G * Math.cos(Math.atan(this.cl.slopeAt(this.s))) - this.nFront);
+    this.nRear = stoppie ? 0 : Math.max(0, m * G * Math.cos(Math.atan(this.cl.slopeAt(this.s) + this.grade)) - this.nFront);
     if (stoppie) this.nFront = m * G;
     if (wheelie) this.nRear = m * G;
     // cornering uses part of each tyre's grip
@@ -192,7 +194,7 @@ export class BikeSim {
     const rolling = m * G * 0.015 + 3.5 * this.v;
     let F = drive - aero - rolling - (bF + bR) * Math.sign(this.v);
     if (this.offroad > 0) F -= this.offroad * m * G * 0.3 * Math.sign(this.v);
-    F -= m * G * this.cl.slopeAt(this.s);
+    F -= m * G * (this.cl.slopeAt(this.s) + this.grade);
     this.lonAcc = F / m;
     this.v = Math.max(0, this.v + this.lonAcc * dt);
     if (this.v < 0.3 && inp.throttle < 0.05) this.v = Math.max(0, this.v - 2 * dt);
@@ -202,7 +204,9 @@ export class BikeSim {
     const I = H_CG * H_CG + LR * LR;
     if (this.pitch > 0 || (this.nFront <= 0 && this.lonAcc > 0) || (holding && this.trick === 'wheelie')) {
       const tq = this.lonAcc * H_CG * Math.cos(this.pitch) - G * (LR * Math.cos(this.pitch) - H_CG * Math.sin(this.pitch));
-      this.pitchRate += (tq / I) * dt;
+      // (holding a wheelie the rider rolls off as the front comes past the angle they want: the engine alone would loop it in first gear)
+      const roll = holding && this.trick === 'wheelie' && tq > 0 ? THREE.MathUtils.clamp(1 - (this.pitch - this.trickAsk) * 6, 0, 1) : 1;
+      this.pitchRate += ((tq * roll) / I) * dt;
       // the rider's hold: body, clutch and throttle working the front toward the angle asked for. Past
       // the balance point there is less and less to hold it with
       if (this.trick === 'wheelie') {
@@ -600,11 +604,15 @@ export class Rider {
   // ---- placing the rig each frame
   private P = new THREE.Vector3();
   private shake = new THREE.Vector3();
+  /** anything raised off the road's own surface under the bike (ramps and their banks) */
+  surface: ((s: number, d: number) => { h: number; slope: number } | null) | null = null;
   place(sim: BikeSim, cl: Centerline, t: number, dt: number, steerIn: number, fovK: number) {
     this.needle += (sim.rpm / 1000 - this.needle) * Math.min(1, dt * 14);
     const h = cl.at(sim.s, sim.d, this.P);
+    let slope = cl.slopeAt(sim.s);
+    const sf = this.surface ? this.surface(sim.s, sim.d) : null;
+    if (sf) { this.P.y += sf.h; slope += sf.slope; }
     this.root.position.copy(this.P);
-    const slope = cl.slopeAt(sim.s);
     this.groundP.copy(this.P);
     this.groundN.set(0, 1, 0).applyEuler(new THREE.Euler(Math.atan(slope), -(h + sim.psi), 0, 'YXZ'));
     this.root.rotation.set(0, 0, 0);

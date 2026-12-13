@@ -145,6 +145,12 @@ const box = (w: number, hh: number, d: number, x: number, y: number, z: number, 
 };
 const strip = (g: THREE.BufferGeometry) => { for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); return g.index ? g.toNonIndexed() : g; };
 
+const GROUP: Record<string, [string, number]> = {
+  paint: ['paint', 0xffffff], glass: ['glass', 0xffffff],
+  tyre: ['matte', 0x151515], trim: ['matte', 0x0c0c0d], dark: ['matte', 0x08080a], plate: ['matte', 0xcfcfc8],
+  rim: ['metal', 0xc4c8cd], disc: ['metal', 0x6e7175], chrome: ['metal', 0xd9dcdf], lens: ['metal', 0x16181a],
+  head: ['lamp', 0xfff2dc], tail: ['lamp', 0xff1a0a], amber: ['lamp', 0xff8a00],
+};
 export interface CarParts { parts: { geo: THREE.BufferGeometry; kind: string }[]; L: number; W: number; H: number }
 
 /** build one car's geometry, grouped by what it is made of */
@@ -308,7 +314,19 @@ export function buildCar(type: string, lod: number): CarParts {
     add('rim', new THREE.TorusGeometry(rr * 0.97, 0.018, 6, seg).rotateY(Math.PI / 2).translate(face + sx * 0.02, R, zc));
   }
 
-  const parts = Object.entries(out).map(([kind, gs]) => ({ kind, geo: mergeGeometries(gs, false)! }));
+  // five materials a car: paint (tinted per car), glass, and matte, metal and lamp parts coloured per vertex
+  const groups: Record<string, THREE.BufferGeometry[]> = {};
+  for (const [kind, gs] of Object.entries(out)) {
+    const [group, hex] = GROUP[kind] ?? ['matte', 0x08080a];
+    const g = mergeGeometries(gs, false)!;
+    if (group !== 'paint' && group !== 'glass') {
+      const c = new THREE.Color(hex), n = g.getAttribute('position').count, col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
+    (groups[lod === 2 && group === 'metal' ? 'matte' : group] ??= []).push(g);
+  }
+  const parts = Object.entries(groups).map(([kind, gs]) => ({ kind, geo: mergeGeometries(gs, false)! }));
   return { parts, L: S.L, W: S.W, H: S.H };
 }
 
@@ -329,48 +347,29 @@ const LAMP = /* glsl */ `
   totalEmissiveRadiance = e * k;
 }`;
 
-function plateTex() {
-  const c = document.createElement('canvas'); c.width = 128; c.height = 48;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#d6d6cf'; g.fillRect(0, 0, 128, 48);
-  g.strokeStyle = '#2b3140'; g.lineWidth = 3; g.strokeRect(2, 2, 124, 44);
-  g.fillStyle = '#1d2740'; g.font = '700 30px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('7KD·284', 64, 26);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-
 type U = { [k: string]: THREE.IUniform };
 const shared = new Map<string, THREE.Material>();
-/** the material for a kind of part; paints are per colour, the rest shared by every car */
-export function carMaterial(kind: string, lod: number, u: U, color = 0xffffff, metallic = false): THREE.Material {
-  const key = kind === 'paint' ? `paint${color}${metallic}${lod > 1 ? 's' : ''}` : `${kind}${lod > 1 ? 's' : ''}`;
+/** the material for a group of parts, shared by every car (the paint takes each car's own colour per instance) */
+export function carMaterial(kind: string, lod: number, u: U): THREE.Material {
+  const far = lod > 1;
+  const key = `${kind}${far ? 's' : ''}`;
   const have = shared.get(key);
   if (have) return have;
   let m: THREE.MeshStandardMaterial;
-  const far = lod > 1;
   switch (kind) {
     case 'paint':
-      m = far ? new THREE.MeshStandardMaterial({ color, metalness: metallic ? 0.5 : 0.05, roughness: 0.35 })
-        : new THREE.MeshPhysicalMaterial({ color, metalness: metallic ? 0.55 : 0.04, roughness: metallic ? 0.36 : 0.3, clearcoat: 1, clearcoatRoughness: 0.035, envMapIntensity: 1.1 });
+      m = far ? new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.3, roughness: 0.35 })
+        : new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.32, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.035, envMapIntensity: 1.1 });
       break;
     case 'glass':
       m = far ? new THREE.MeshStandardMaterial({ color: 0x0a0d10, metalness: 0.6, roughness: 0.1 })
         : new THREE.MeshPhysicalMaterial({ color: 0x07090b, metalness: 0.25, roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.5 });
       break;
-    case 'tyre': m = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.88 }); break;
-    case 'rim': m = new THREE.MeshStandardMaterial({ color: 0xc4c8cd, metalness: 0.75, roughness: 0.36 }); break;
-    case 'disc': m = new THREE.MeshStandardMaterial({ color: 0x6e7175, metalness: 1, roughness: 0.4 }); break;
-    case 'chrome': m = new THREE.MeshStandardMaterial({ color: 0xd9dcdf, metalness: 0.85, roughness: 0.2 }); break;
-    case 'trim': m = new THREE.MeshStandardMaterial({ color: 0x0c0c0d, roughness: 0.6 }); break;
-    case 'lens': m = new THREE.MeshStandardMaterial({ color: 0x16181a, metalness: 0.6, roughness: 0.08 }); break;
-    case 'plate': m = new THREE.MeshStandardMaterial({ color: 0xcfcfc8, roughness: 0.5 }); break;
-    case 'head': m = new THREE.MeshStandardMaterial({ color: 0x30353b, metalness: 0.7, roughness: 0.12, emissive: 0xfff2dc, emissiveIntensity: 1 }); break;
-    case 'tail': m = new THREE.MeshStandardMaterial({ color: 0x4a0606, roughness: 0.25, emissive: 0xff1a0a, emissiveIntensity: 1 }); break;
-    case 'amber': m = new THREE.MeshStandardMaterial({ color: 0x4a2600, roughness: 0.25, emissive: 0xff8a00, emissiveIntensity: 1 }); break;
-    default: m = new THREE.MeshStandardMaterial({ color: 0x08080a, roughness: 0.85 }); break;
+    case 'metal': m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.8, roughness: 0.3 }); break;
+    case 'lamp': m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.22, metalness: 0.2, emissive: 0xffffff, emissiveIntensity: 1 }); break;
+    default: m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.8 }); break;
   }
-  const lamp = kind === 'head' || kind === 'tail' || kind === 'amber';
-  const body = kind === 'paint' || kind === 'trim' || kind === 'tyre';
+  const lamp = kind === 'lamp', body = kind === 'paint' || kind === 'matte';
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uBlink = u.uBlink; sh.uniforms.uLampK = u.uLampK; sh.uniforms.uHeadK = u.uHeadK;
     sh.vertexShader = sh.vertexShader
@@ -380,7 +379,7 @@ export function carMaterial(kind: string, lod: number, u: U, color = 0xffffff, m
     if (body) {
       // road film low on the body, and the dark under the car
       f = f
-        .replace('#include <map_fragment>', '#include <map_fragment>\nfloat lowK = smoothstep(0.1, 0.6, vLocal.y);\ndiffuseColor.rgb *= mix(vec3(0.6, 0.56, 0.5), vec3(1.0), lowK);')
+        .replace('#include <color_fragment>', '#include <color_fragment>\nfloat lowK = smoothstep(0.1, 0.6, vLocal.y);\ndiffuseColor.rgb *= mix(vec3(0.6, 0.56, 0.5), vec3(1.0), lowK);')
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(min(1.0, roughnessFactor + 0.3), roughnessFactor, lowK);')
         .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 {
@@ -389,12 +388,13 @@ export function carMaterial(kind: string, lod: number, u: U, color = 0xffffff, m
   reflectedLight.indirectSpecular *= mix(0.35, 1.0, smoothstep(0.02, 0.45, vLocal.y));
 }`);
     }
-    if (lamp) f = f.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + LAMP);
+    // a lamp glows in its own colour (painted per vertex); its lens is a dark tint of it
+    if (lamp) f = f
+      .replace('#include <color_fragment>', '#include <color_fragment>\nvec3 lampCol = diffuseColor.rgb;\ndiffuseColor.rgb *= 0.22;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = lampCol;\n' + LAMP);
     sh.fragmentShader = f;
   };
   m.customProgramCacheKey = () => `veh-${kind}-${far ? 's' : 'p'}`;
-  if (kind === 'plate') m.map = null;
-  void plateTex;
   shared.set(key, m);
   return m;
 }

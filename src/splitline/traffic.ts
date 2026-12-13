@@ -3,7 +3,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { buildCar, carMaterial, FLEET } from './vehicles';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { Centerline, type Layout, rng } from './road';
+import { Centerline, type Layout, rng, hash, Exits, RAMP } from './road';
+const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 import { bakeGeometry } from './geo';
 
 /**
@@ -22,6 +23,8 @@ export interface Variant {
   L: number; W: number; H: number;
   truck: boolean;
   weight: number;
+  /** the colours this type comes in ([colour, how common]); each car carries one as its paint's instance colour */
+  colors?: [THREE.Color, number][];
 }
 
 export interface Car {
@@ -36,6 +39,9 @@ export interface Car {
   prevD?: number;
   vd?: number;
   roll?: number;
+  /** the interchange (its bridge station) whose ramp this car is taking, and the one it has decided to pass */
+  ramp?: number; rampSkip?: number; mergeT?: number;
+  tint?: THREE.Color;
 }
 
 const CAR_FILES: [string, number][] = [
@@ -44,8 +50,9 @@ const CAR_FILES: [string, number][] = [
   ['wagon_graphite', 1.2], ['van_white', 1.6], ['coupe_black', 0.8], ['coupe_red', 0.5], ['coupe_silver', 0.8],
 ];
 const PER_VARIANT = 14;
-type Part = { geo: THREE.BufferGeometry; mat: THREE.Material };
+type Part = { geo: THREE.BufferGeometry; mat: THREE.Material; kind?: string };
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+const WHITE = new THREE.Color(0xffffff);
 
 const LAMP_GLSL = /* glsl */ `
 {
@@ -181,7 +188,11 @@ export class Traffic {
   /** the road's traffic comes in stretches: open road, steady flow, heavy, a crawl */
   zoneSeed = 1;
   /** how busy the road is at s: 0.35 (open) .. 2.3 (a crawl); 1 is the mode's own density */
+  exits: Exits | null = null;
   zoneAt(s: number) {
+    return this.zoneBase(s) * (this.exits && this.exits.station(s, 900) >= 0 ? 1.25 : 1);
+  }
+  private zoneBase(s: number) {
     const L = 650;
     const lvl = (i: number) => {
       if (i <= 0) return 1;
@@ -238,33 +249,38 @@ export class Traffic {
 
   async load(onProgress: (f: number) => void) {
     // the cars are built here (vehicles.ts), a type at a time so the loading bar moves
-    const built = new Map<string, ReturnType<typeof buildCar>[]>();
+    const types = [...new Set(FLEET.map((f) => f[0]))];
+    const all = FLEET.reduce((a, f) => a + f[4], 0);
     let done = 0;
-    for (const [type, colour, paint, metallic, weight] of FLEET) {
-      if (!built.has(type)) { built.set(type, [buildCar(type, 0), buildCar(type, 1), buildCar(type, 2)]); await new Promise((r) => setTimeout(r, 0)); }
-      const lv = built.get(type)!;
-      const levels: Part[][] = lv.map((c, li) => c.parts.map(({ geo, kind }) => ({ geo, mat: carMaterial(kind, li, this.u, paint, metallic) })));
-      this.addVariant(`${type}_${colour}`, levels, lv[0].L, lv[0].W, lv[0].H, false, weight, true);
-      onProgress(++done / (FLEET.length + 1));
+    for (const type of types) {
+      const lv = [buildCar(type, 0), buildCar(type, 1), buildCar(type, 2)];
+      await new Promise((r) => setTimeout(r, 0));
+      const mine = FLEET.filter((f) => f[0] === type);
+      const weight = mine.reduce((a, f) => a + f[4], 0);
+      const levels: Part[][] = lv.map((c, li) => c.parts.map(({ geo, kind }) => ({ geo, kind, mat: carMaterial(kind, li, this.u) })));
+      this.addVariant(type, levels, lv[0].L, lv[0].W, lv[0].H, false, weight, true, Math.ceil((weight / all) * 250) + 12);
+      this.variants[this.variants.length - 1].colors = mine.map((f) => [new THREE.Color(f[2]), f[4]]);
+      onProgress(++done / (types.length + 1));
     }
     const semi = semiParts();
     this.addVariant('semi', [semi, semi, semi], 20.5, 2.55, 4.0, true, 2.2);
     onProgress(1);
   }
 
-  private addVariant(name: string, levels: Part[][], L: number, W: number, H: number, truck: boolean, weight: number, ready = false) {
-    const n = truck ? 8 : PER_VARIANT;
+  private addVariant(name: string, levels: Part[][], L: number, W: number, H: number, truck: boolean, weight: number, ready = false, cap = PER_VARIANT) {
+    const n = truck ? 8 : cap;
     const lods = levels.map((parts, li) => {
       const lamp = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
       lamp.setUsage(THREE.DynamicDrawUsage);
-      const meshes = parts.map(({ geo, mat }) => {
+      const meshes = parts.map(({ geo, mat, kind }) => {
         // (each variant and level needs its own lamp attribute, so its own copy of the geometry's header)
         let g: THREE.BufferGeometry;
         if (ready) { g = new THREE.BufferGeometry(); for (const k of Object.keys(geo.attributes)) g.setAttribute(k, geo.attributes[k]); if (geo.index) g.setIndex(geo.index); }
         else g = levels.indexOf(parts) < li ? geo.clone() : geo;
         g.setAttribute('aLamp', lamp);
         const im = new THREE.InstancedMesh(g, ready ? mat : truck ? patchTruck(mat, this.u) : upgradeCarMaterial(mat, li, this.u), n);
-        im.castShadow = li < 2; im.receiveShadow = true;
+        im.castShadow = li < 2 && (!kind || kind === 'paint' || kind === 'matte'); im.receiveShadow = true;
+        if (kind === 'paint') { im.setColorAt(0, WHITE); im.instanceColor!.setUsage(THREE.DynamicDrawUsage); im.userData.paint = true; }
         im.count = 0;
         im.visible = false;
         im.frustumCulled = false;
@@ -287,7 +303,10 @@ export class Traffic {
     this.reset();
     this.cl = cl;
     this.layout = layout;
+    // the outside lane of the rider's carriageway
+    this.rightLane = layout.lanes.reduce((b, l, i) => (l.dir > 0 && l.d > layout.lanes[b].d ? i : b), layout.lanes.findIndex((l) => l.dir > 0));
   }
+  private rightLane = 0;
 
   drop(c: Car) { this.release(c); }
 
@@ -329,11 +348,13 @@ export class Traffic {
     for (const c of this.cars) if (c.lane === lane && Math.abs(c.s - s) < (c.v.L + v.L) / 2 + 14) return;
     v.free--;
     const slot = 0;
+    let tint: THREE.Color | undefined;
+    if (v.colors) { let x = this.r() * v.colors.reduce((a, c) => a + c[1], 0); tint = v.colors[0][0]; for (const [col, w] of v.colors) { x -= w; if (x <= 0) { tint = col; break; } } }
     let want = this.laneSpeed(lane);
     if (v.truck) want = Math.min(want, (92 + this.r() * 8) / 3.6);
     const zs = this.zoneSpeed(s);
     const car: Car = {
-      v, slot, s, d: L.d, dir: L.dir, lane, from: lane, to: lane, laneT: 1, laneDur: 3,
+      v, slot, tint, s, d: L.d, dir: L.dir, lane, from: lane, to: lane, laneT: 1, laneDur: 3,
       speed: want * zs, want, acc: 0, signal: 0, signalT: 0, blinkPhase: this.r(), cool: 4 + this.r() * 10, passed: false, scored: false, id: this.nextId++, yaw: 0,
       sneaky: this.r() < this.sneakiness,
     };
@@ -351,10 +372,12 @@ export class Traffic {
 
   private leaderGap(c: Car, lane: number, bike: { s: number; d: number; speed: number }): { gap: number; speed: number } {
     let gap = 1e9, speed = 0;
-    const Ld = this.layout.lanes[lane].d;
+    const Ld = c.ramp !== undefined ? c.d : this.layout.lanes[lane].d;
     for (const o of this.cars) {
       if (o === c || o.dir !== c.dir) continue;
       if (o.lane !== lane && o.to !== lane) continue;
+      // (a ramp's cars share the right lane's number: they count only where they are actually in the way)
+      if ((o.ramp !== undefined || c.ramp !== undefined) && Math.abs(o.d - c.d) > 2.3) continue;
       const ds = (o.s - c.s) * c.dir;
       if (ds <= 0) continue;
       const g = ds - (o.v.L + c.v.L) / 2;
@@ -374,6 +397,7 @@ export class Traffic {
     for (const o of this.cars) {
       if (o === c || o.dir !== c.dir) continue;
       if (o.lane !== lane && o.to !== lane) continue;
+      if (o.ramp !== undefined && Math.abs(o.d - Ld) > 2.3) continue;
       const ds = (o.s - c.s) * c.dir;
       const need = (o.v.L + c.v.L) / 2 + (ds > 0 ? 10 : 18 + Math.max(0, o.speed - c.speed) * 3);
       if (Math.abs(ds) < need) return false;
@@ -397,7 +421,7 @@ export class Traffic {
           c.laneT = Math.min(1, c.laneT + dt / c.laneDur);
           if (c.laneT >= 1) { c.lane = c.to; c.from = c.to; c.signal = 0; c.cool = 6 + this.r() * 14; }
         }
-      } else if (c.cool <= 0) {
+      } else if (c.cool <= 0 && c.ramp === undefined) {
         c.cool = 2 + this.r() * 4;
         const opts = lanes.map((l, i) => i).filter((i) => lanes[i].dir === c.dir && Math.abs(Math.abs(lanes[i].d) - Math.abs(lanes[c.lane].d)) < 4.5 && i !== c.lane);
         // sneaky: pull into the rider's lane as the rider comes up behind
@@ -424,11 +448,44 @@ export class Traffic {
       const dPrev = c.d;
       c.prevD = c.d;
       c.d = lanes[c.from].d + (lanes[c.to].d - lanes[c.from].d) * k;
+      // ---- interchanges: some of the right lane's cars take the exit, cross the bridge and merge back from the on-ramp
+      let rampV = 1e9;
+      const E = this.exits;
+      if (E && E.at.length && c.dir > 0) {
+        if (c.ramp === undefined && c.laneT >= 1 && c.lane === this.rightLane) {
+          const x = E.station(c.s);
+          if (x >= 0 && x !== c.rampSkip) {
+            if (c.s - x < -RAMP.full - 30 && !c.v.truck && hash(c.id * 7.31 + x * 0.017) < 0.36) { c.ramp = x; c.mergeT = 0; c.sneaky = false; }
+            else c.rampSkip = x;
+          }
+        }
+        if (c.ramp !== undefined) {
+          const u = c.s - c.ramp, a = Math.abs(u), R = E.ramp(c.s);
+          const laneD = lanes[c.lane].d;
+          if (!R || (u > 0 && (c.mergeT ?? 0) >= 1)) { c.rampSkip = c.ramp; c.ramp = undefined; c.signal = 0; c.cool = 5; }
+          else if (u < 0) {
+            // across into the exit lane, then away with the ramp
+            c.d = laneD + (R.d - laneD) * sstep(RAMP.reach - 10, RAMP.full - 40, a);
+            c.signal = a > RAMP.split - 30 ? 1 : 0; c.signalT = 0;
+            rampV = RAMP.speed + (c.want - RAMP.speed) * sstep(RAMP.split - 30, RAMP.full, a);
+          } else {
+            // down the on-ramp, up to speed, and across into the right lane when there is room
+            rampV = RAMP.speed + (c.want - RAMP.speed) * sstep(RAMP.rise0 - 40, RAMP.split + 60, a);
+            if (a > RAMP.split + 30) {
+              c.signal = -1; c.signalT = 0;
+              if ((c.mergeT ?? 0) > 0 || this.laneFree(c, c.lane, bike, true)) c.mergeT = Math.min(1, (c.mergeT ?? 0) + dt / 3.4);
+              else rampV = Math.min(rampV, 3 + Math.max(0, RAMP.reach - 40 - a) * 0.22); // no gap yet: ease off before the lane runs out
+            }
+            const m = c.mergeT ?? 0;
+            c.d = R.d + (laneD - R.d) * ((1 - Math.cos(m * Math.PI)) / 2);
+          }
+        }
+      }
       // ---- speed (IDM)
       const lead = this.leaderGap(c, c.laneT < 1 ? c.to : c.lane, bike);
       const lead2 = c.laneT < 1 ? this.leaderGap(c, c.from, bike) : lead;
       const L = lead.gap < lead2.gap ? lead : lead2;
-      const v = c.speed, v0 = c.want * this.speedK * this.zoneSpeed(c.s), a = 1.6, b = 2.5, T = 1.3, s0 = 4;
+      const v = c.speed, v0 = Math.max(1, Math.min(rampV, c.want * this.speedK * this.zoneSpeed(c.s))), a = 1.6, b = 2.5, T = 1.3, s0 = 4;
       const dv = v - L.speed * 1;
       const sStar = s0 + v * T + (v * dv) / (2 * Math.sqrt(a * b));
       let acc = a * (1 - Math.pow(v / v0, 4) - (L.gap < 1e8 ? Math.pow(Math.max(sStar, 0) / Math.max(L.gap, 0.5), 2) : 0));
@@ -501,14 +558,15 @@ export class Traffic {
       c.slot = k;
       const level = c.v.lods[lod];
       const h = this.cl.at(c.s, c.d, this.P);
-      const slope = this.cl.slopeAt(c.s);
+      let slope = this.cl.slopeAt(c.s);
+      if (c.ramp !== undefined && this.exits) { const sf = this.exits.surface(c.s, c.d); if (sf) { this.P.y += sf.h; slope += sf.slope; } }
       const yaw = (c.dir > 0 ? Math.PI - h : -h) - c.yaw * (c.dir > 0 ? 1 : -1);
       const bounce = Math.sin(c.s * 0.9 + c.id) * 0.004 + Math.sin(c.s * 2.3 + c.id * 3) * 0.002;
       this.E.set(-Math.atan(slope * c.dir) - THREE.MathUtils.clamp(c.acc, -8, 3) * 0.0045 + bounce, yaw, c.roll ?? 0);
       this.P.y += bounce * 2;
       this.Q.setFromEuler(this.E);
       this.M.compose(this.P, this.Q, this.S);
-      for (const m of level.meshes) m.setMatrixAt(c.slot, this.M);
+      for (const m of level.meshes) { m.setMatrixAt(c.slot, this.M); if (c.tint && m.userData.paint) m.setColorAt(c.slot, c.tint); }
       const la = level.lamp.array as Float32Array;
       la[c.slot * 4] = c.acc < -0.6 || c.speed < 1 ? 1 : 0;
       la[c.slot * 4 + 1] = c.signal * c.dir < 0 ? 1 : 0;
@@ -555,7 +613,7 @@ export class Traffic {
     for (const v of this.variants) {
       const u = used.get(v) ?? [0, 0, 0];
       v.lods.forEach((l, i) => {
-        for (const m of l.meshes) { m.count = u[i]; m.visible = u[i] > 0; m.instanceMatrix.needsUpdate = true; }
+        for (const m of l.meshes) { m.count = u[i]; m.visible = u[i] > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
         l.lamp.needsUpdate = true;
       });
     }

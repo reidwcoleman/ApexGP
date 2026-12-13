@@ -10,7 +10,7 @@ import '@fontsource/barlow-condensed/latin-800-italic.css';
 import './ui.css';
 import * as THREE from 'three';
 import { chromebook, chromebookPixelRatio } from '../core/chromebook';
-import { Centerline, LAYOUTS, CHUNK, SAMPLE, buildChunk, makeMaterials, makeSignAtlas, type Chunk, type Layout, type WorldMats, groundOffset } from './road';
+import { Centerline, LAYOUTS, CHUNK, SAMPLE, buildChunk, makeMaterials, makeSignAtlas, type Chunk, type Layout, type WorldMats, groundOffset, Exits, setExits, RAMP } from './road';
 import { Trees } from './trees';
 import { Sky, LOOKS, type TimeId, type Look } from './sky';
 import { Traffic, type Car } from './traffic';
@@ -202,6 +202,8 @@ let traffic: Traffic;
 let mode = MODES.find((m) => m.id === save.mode) ?? MODES[0];
 let layout: Layout = LAYOUTS[mode.layout];
 let cl = new Centerline(1);
+let exits = new Exits(1, LAYOUTS.twoway);
+let rampSeen = -1;
 let chunks = new Map<number, Chunk>();
 let seed = 1;
 let look: Look = LOOKS.dusk;
@@ -294,7 +296,12 @@ function setupMode(m: Mode, time: TimeId) {
   mats.roadU.uEdge.value = layout.edge;
   (mats.roadU.uRum.value as THREE.Vector3).set(layout.barrier ? 12.6 : 7.5, layout.barrier ? 1.5 : 0, layout.barrier ? 1 : 0);
   mats.roadU.uLampD.value = layout.barrier ? 0 : layout.rail + 1.5;
+  exits = new Exits(seed, layout);
+  setExits(exits);
+  rampSeen = -1;
   traffic.setRoad(cl, layout);
+  traffic.exits = exits;
+  rider.surface = (s, d) => exits.surface(s, d);
   traffic.density = m.density * (LITE ? 0.8 : 1);
   traffic.sneakiness = m.sneaky;
   traffic.zoneSeed = seed;
@@ -627,7 +634,11 @@ function collide(dt: number) {
       if (Math.random() < 0.3) sound.click(0.6);
     }
   }
-  sim.offroad = Math.abs(sim.d) > layout.edge ? Math.min(1, (Math.abs(sim.d) - layout.edge) / 1.5) : 0;
+  const sf = exits.surface(sim.s, sim.d);
+  sim.grade = sf ? sf.slope : 0;
+  sim.offroad = sf ? (sf.paved ? 0 : Math.min(1, sf.out / 1.5)) : Math.abs(sim.d) > layout.edge ? Math.min(1, (Math.abs(sim.d) - layout.edge) / 1.5) : 0;
+  // over the top of an interchange: the quiet way round a jam
+  if (sf && sf.paved && sf.h > 6 && rampSeen !== exits.station(sim.s)) { rampSeen = exits.station(sim.s); run.score += 250; pop('Took the exit', 250, 'razor'); }
   if (sim.offroad > 0.6 && sim.v > 40 && Math.random() < dt * 0.8) crash('grass');
 }
 
@@ -679,7 +690,7 @@ function frame(now: number) {
     tumble.step(dt, (x, z) => {
       // ground under the body: the road height nearest the bike's s, good enough near the road
       void x; void z;
-      return cl.heightAt(sim.s + 8) + (Math.abs(sim.d) > layout.edge ? groundOffset(sim.s, sim.d, layout.edge, seed) : 0);
+      return cl.heightAt(sim.s + 8) + (exits.surface(sim.s, sim.d)?.h ?? (Math.abs(sim.d) > layout.edge ? groundOffset(sim.s, sim.d, layout.edge, seed) : 0));
     });
     rider.camera.position.copy(tumble.p);
     rider.camera.quaternion.copy(tumble.q);
@@ -792,6 +803,15 @@ function frame(now: number) {
     const k = traffic.u.uLampK.value * (timeId === 'night' ? 1.4 : 1);
     for (let i = 0; i < n; i++) { RL[i].set(L[i][0], L[i][1], L[i][2], L[i][6] * k); RC[i].set(L[i][3], L[i][4], L[i][5]); }
     mats.roadU.uRN.value = n;
+    // where a lane joins or leaves on the right (the next two interchanges)
+    const AUX = mats.roadU.uAux.value as THREE.Vector2[];
+    let ai = 0;
+    for (const x of exits.at) {
+      if (x < sim.s - 900 || ai >= 4) continue;
+      if (x > sim.s + 3200) break;
+      AUX[ai++].set(x - RAMP.reach, x - RAMP.split + 26); AUX[ai++].set(x + RAMP.split - 26, x + RAMP.reach);
+    }
+    for (; ai < 4; ai++) AUX[ai].set(-1, -1);
     mats.roadU.uRPM.value = Math.max(timeId === 'night' ? 1 : timeId === 'dusk' ? 0.35 : 0.05, weather.cur.clouds > 0.8 ? 0.3 : 0);
   }
 
@@ -909,5 +929,5 @@ async function boot() {
     if (el) el.textContent = String((e as Error)?.stack || e);
   }
 }
-(window as unknown as { __sl: unknown }).__sl = { get sim() { return sim; }, get traffic() { return traffic; }, get state() { return state; }, rider, post, scene, renderer, startRide, crash, applyLook, weather, get run() { return run; }, keys, get frame() { return frameAvg; }, get ratio() { return pixelRatio; } };
+(window as unknown as { __sl: unknown }).__sl = { get sim() { return sim; }, get traffic() { return traffic; }, get state() { return state; }, rider, post, scene, renderer, startRide, crash, applyLook, weather, get run() { return run; }, get exits() { return exits; }, keys, get frame() { return frameAvg; }, get ratio() { return pixelRatio; } };
 boot();

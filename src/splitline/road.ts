@@ -157,6 +157,8 @@ export function makeMaterials(layout: Layout, tex: { asphalt: THREE.Texture; asp
     uLamp: { value: 0 },
     uLampD: { value: layout.barrier ? 0 : layout.rail + 1.5 },
     uRum: { value: new THREE.Vector3(layout.barrier ? 12.6 : 7.5, layout.barrier ? 1.5 : 0, layout.barrier ? 1 : 0) },
+    /** stretches (s from, s to) where a lane joins the right edge: an exit's or entrance's auxiliary lane */
+    uAux: { value: [new THREE.Vector2(-1, -1), new THREE.Vector2(-1, -1), new THREE.Vector2(-1, -1), new THREE.Vector2(-1, -1)] },
     uRPM: { value: 0.2 },
     uRL: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) },
     uRC: { value: Array.from({ length: 24 }, () => new THREE.Vector3()) },
@@ -169,7 +171,7 @@ export function makeMaterials(layout: Layout, tex: { asphalt: THREE.Texture; asp
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform sampler2D uAsph; uniform vec4 uLines[8]; uniform float uLanes[6]; uniform float uEdge; uniform float uWet; uniform float uRain; uniform float uRainT; uniform float uLamp; uniform float uLampD; uniform vec3 uRum; uniform float uRPM; uniform vec4 uRL[24]; uniform vec3 uRC[24]; uniform int uRN;
+uniform sampler2D uAsph; uniform vec4 uLines[8]; uniform float uLanes[6]; uniform float uEdge; uniform float uWet; uniform float uRain; uniform float uRainT; uniform float uLamp; uniform float uLampD; uniform vec3 uRum; uniform vec2 uAux[4]; uniform float uRPM; uniform vec4 uRL[24]; uniform vec3 uRC[24]; uniform int uRN;
 varying vec3 vWp;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
@@ -211,10 +213,15 @@ float roadMark; float roadRough;`)
   // painted lines (worn, beaded)
   float m = 0.0; vec3 mc = vec3(0.8);
   float fw = max(fwidth(d), 0.002);
+  float aux = 0.0;
+  for (int i = 0; i < 4; i++) aux = max(aux, step(uAux[i].x, s) * step(s, uAux[i].y));
+  aux *= step(0.0, d);
   for (int i = 0; i < 8; i++) {
     vec4 L = uLines[i];
     float e = smoothstep(L.y * 0.5 + fw, L.y * 0.5 - fw, abs(d - L.x));
     float dash = L.z > 0.5 ? smoothstep(0.255, 0.245, fract(s / 12.0)) * smoothstep(0.0, 0.006, fract(s / 12.0)) : 1.0;
+    // beside an auxiliary lane the right edge line becomes the short, wide dashes of an exit lane
+    if (i == 6 && aux > 0.5) { dash = step(fract(s / 4.0), 0.25); e = smoothstep(L.y + fw, L.y - fw, abs(d - L.x)); }
     float k = e * dash;
     if (k > m) { m = k; mc = L.w > 0.5 ? vec3(0.7, 0.5, 0.1) : vec3(0.82); }
   }
@@ -231,10 +238,11 @@ float roadMark; float roadRough;`)
   // rumble strips: milled grooves outside the edge line (and inside the median line)
   float rz = smoothstep(uRum.x + 0.25, uRum.x + 0.3, ad) * smoothstep(uRum.x + 0.75, uRum.x + 0.7, ad);
   rz += uRum.z * smoothstep(uRum.y - 0.75, uRum.y - 0.7, ad) * smoothstep(uRum.y - 0.25, uRum.y - 0.3, ad);
+  rz *= 1.0 - aux;
   float groove = rz * smoothstep(0.35, 0.65, abs(fract(s / 0.3) * 2.0 - 1.0));
   base *= 1.0 - groove * 0.35;
   // the shoulder edge: loose gravel and dirt where the asphalt meets the verge
-  float edge = smoothstep(uEdge - 0.7, uEdge, ad);
+  float edge = smoothstep(uEdge - 0.7, uEdge, ad) * (1.0 - aux);
   base = mix(base, vec3(0.07, 0.062, 0.052) * (0.7 + 0.6 * n21(vec2(s * 3.0, d * 5.0))), edge * 0.75);
   roadMark = max(m, rpm);
   // aggregate: stones in the mix catch the light at grazing angles
@@ -309,6 +317,23 @@ float roadMark; float roadRough;`)
 
 const PLACES = ['Harlow', 'Kestrel Falls', 'Ashby', 'Millbrook', 'Dunmore', 'Calder', 'Westvale', 'Orrin', 'Fenwick', 'Larkspur', 'Bramwell', 'Corvin', 'Halbrook', 'Easton Ridge', 'Pell City', 'Norwood', 'Grayling', 'Stowe Hill', 'Redmond Gap', 'Quarry Rd'];
 export const SIGN_ROWS = 8;
+let exitMat: THREE.MeshStandardMaterial | null = null;
+/** the interchanges' signs (rows of the same height as the main atlas, so signQuad places them): advance, gore, ramp speed, merge */
+function exitSigns() {
+  if (exitMat) return exitMat;
+  const W = 1024, c = document.createElement('canvas');
+  c.width = W; c.height = 256 * SIGN_ROWS;
+  const g = c.getContext('2d')!;
+  const panel = (i: number, bg: string, fg: string) => { g.fillStyle = bg; g.fillRect(0, i * 256, W, 256); g.strokeStyle = fg; g.lineWidth = 8; g.beginPath(); g.roundRect(12, i * 256 + 12, W - 24, 232, 20); g.stroke(); g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; };
+  panel(0, '#0d5a34', '#eef2ee'); g.font = '700 120px "Barlow Condensed", "Arial Narrow", sans-serif'; g.fillText('EXIT  ½ MILE', W / 2 - 60, 128); g.font = '700 150px sans-serif'; g.fillText('↗', W - 130, 128);
+  panel(1, '#0d5a34', '#eef2ee'); g.font = '700 150px "Barlow Condensed", "Arial Narrow", sans-serif'; g.fillText('EXIT', W / 2 - 110, 132); g.font = '700 170px sans-serif'; g.fillText('↗', W - 250, 128);
+  panel(2, '#e0b21a', '#15171a'); g.font = '700 110px "Barlow Condensed", "Arial Narrow", sans-serif'; g.fillText('RAMP  45 MPH', W / 2, 132);
+  panel(3, '#e0b21a', '#15171a'); g.font = '700 120px "Barlow Condensed", "Arial Narrow", sans-serif'; g.fillText('MERGE', W / 2, 132);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  exitMat = new THREE.MeshStandardMaterial({ map: t, roughness: 0.55, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.08 });
+  return exitMat;
+}
+
 export function makeSignAtlas(): THREE.CanvasTexture {
   const W = 1024, H = 256 * SIGN_ROWS;
   const c = document.createElement('canvas');
@@ -463,7 +488,76 @@ export class Chunk {
 }
 
 /** ground height beyond the asphalt: a shallow ditch, then rolling land (relative to the road) */
+// ------------------------------------------------------------------ interchanges
+
+const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/**
+ * Diamond interchanges on the divided highway. A bridge carries a cross road over the highway; on the
+ * right an auxiliary lane opens (taper, then a full lane), peels away at the gore, climbs to the bridge,
+ * crosses the cross road at its level and comes back down the other side as the on-ramp, an
+ * acceleration lane and a taper. Everything is a function of u = s − the bridge's station, mirrored
+ * about it. All of it can be ridden.
+ */
+export const RAMP = { reach: 520, full: 420, split: 230, sep: 110, rise0: 150, rise1: 28, half: 2.75, off: 13, top: 7.4, speed: 24 };
+export class Exits {
+  at: number[] = [];
+  /** the auxiliary lane's centre line */
+  dA = 0;
+  edge: number;
+  constructor(seed: number, layout: Layout, upTo = 80000) {
+    this.edge = layout.edge;
+    if (layout.kind !== 'divided') return;
+    this.dA = Math.max(...layout.lanes.filter((l) => l.dir > 0).map((l) => l.d)) + layout.laneW;
+    const C = CHUNK * SAMPLE;
+    for (let x = 1900 + hash(seed * 3.17) * 700; x < upTo; x += 3100 + hash(seed + x * 0.013) * 1900) this.at.push(Math.floor(x / C) * C + C / 2);
+  }
+  /** the bridge station of the interchange s lies within, or −1 */
+  station(s: number, reach = RAMP.reach) {
+    for (const x of this.at) { if (Math.abs(s - x) <= reach) return x; if (x - s > reach) break; }
+    return -1;
+  }
+  /** the ramp at s: its centre line, height over the road, and the asphalt's inner and outer edges */
+  ramp(s: number): { u: number; d: number; h: number; inner: number; outer: number } | null {
+    const x = this.station(s);
+    if (x < 0) return null;
+    const u = s - x, a = Math.abs(u);
+    const d = this.dA + RAMP.off * (1 - sstep(RAMP.sep, RAMP.split, a));
+    const h = RAMP.top * (1 - sstep(RAMP.rise1, RAMP.rise0, a));
+    const k = 1 - sstep(RAMP.full, RAMP.reach, a);
+    return { u, d, h, inner: Math.max(this.edge - 0.02, d - RAMP.half), outer: this.edge + (d + RAMP.half - this.edge) * k };
+  }
+  /** height over the highway's own surface at (s, d) and whether that spot is paved; null away from a ramp or on the highway itself */
+  surface(s: number, d: number): { h: number; slope: number; paved: boolean; out: number } | null {
+    if (d <= this.edge) return null;
+    const R = this.ramp(s);
+    if (!R) return null;
+    const hAt = (q: number) => { const r = this.ramp(q); return r ? r.h : 0; };
+    const slope = (hAt(s + 1) - hAt(s - 1)) / 2;
+    if (d >= R.inner - 0.05 && d <= R.outer + 0.05) return { h: R.h, slope, paved: true, out: 0 };
+    if (d < R.inner) { const t = sstep(this.edge, R.inner, d); return { h: R.h * t, slope: slope * t, paved: false, out: Math.min(d - this.edge, R.inner - d) }; }
+    const span = 6 + R.h * 2.2, t = sstep(0, span, d - R.outer);
+    return { h: R.h * (1 - t), slope: slope * (1 - t), paved: false, out: d - R.outer };
+  }
+}
+let EX: Exits | null = null;
+/** the interchanges the chunk builder and the terrain should follow (set before building chunks) */
+export function setExits(e: Exits | null) { EX = e; }
+
 export function groundOffset(s: number, d: number, edge: number, seed: number) {
+  const nat = naturalGround(s, d, edge, seed);
+  if (EX && d > edge) {
+    const R = EX.ramp(s);
+    if (R) {
+      // the terrain carries the ramp: a gore slope up from the highway, a bench under the ramp, a bank back down
+      if (d < R.inner) return -0.1 + (R.h - 0.05) * sstep(edge, R.inner, d);
+      if (d <= R.outer + 0.3) return R.h - 0.15;
+      const t = sstep(0, 6 + R.h * 2.2, d - R.outer - 0.3);
+      return (R.h - 0.15) * (1 - t) + nat * t;
+    }
+  }
+  return nat;
+}
+function naturalGround(s: number, d: number, edge: number, seed: number) {
   const a = Math.abs(d) - edge;
   if (a <= 0) return -0.05;
   const side = d > 0 ? 1 : -1;
@@ -539,6 +633,7 @@ export function buildChunk(cl: Centerline, layout: Layout, mats: WorldMats, inde
   const dark = new Builder();
   const refl = new Builder();
   const lampB = new Builder();
+  const barrels = new Builder();
   if (layout.barrier) {
     const prof: [number, number][] = [[-0.3, 0], [-0.28, 0.08], [-0.2, 0.25], [-0.1, 0.82], [0.1, 0.82], [0.2, 0.25], [0.28, 0.08], [0.3, 0]];
     sweep(conc, cl, i0, i1, origin, prof, 0, 1, 1 / 3);
@@ -551,9 +646,19 @@ export function buildChunk(cl: Centerline, layout: Layout, mats: WorldMats, inde
     }
     const d0 = layout.rail * side;
     const beam: [number, number][] = [[0, 0.5], [-0.06, 0.56], [0, 0.62], [-0.06, 0.68], [0, 0.75]];
-    sweep(steel, cl, i0, i1, origin, beam.map(([a, h]) => [a, h] as [number, number]), d0, side);
+    // (the rail stops where a ramp or its lane runs along the right edge)
+    const open = (i: number) => side > 0 && !!EX && EX.station(i * SAMPLE, RAMP.reach + 12) >= 0;
+    const runs: [number, number][] = [];
+    for (let i = i0, a = -1; i <= i1; i++) {
+      if (!open(i) && a < 0) a = i;
+      if ((open(i) || i === i1) && a >= 0) { const b = open(i) ? i - 1 : i; if (b > a) runs.push([a, b]); a = -1; }
+    }
+    for (const [a, b] of runs) {
+      sweep(steel, cl, a, b, origin, beam.map(([x, h]) => [x, h] as [number, number]), d0, side);
+      ch.solids.push([a * SAMPLE, b * SAMPLE, side > 0 ? d0 - 0.1 : d0 - 0.3, side > 0 ? d0 + 0.3 : d0 + 0.1]);
+    }
     for (let i = i0; i < i1; i += 1) {
-      if (i % 1 !== 0) continue;
+      if (open(i) || open(i + 1)) continue;
       const s = i * SAMPLE + 2;
       const h = cl.at(s, d0 + side * 0.12, P);
       P.y += 0.38; P.sub(origin);
@@ -563,7 +668,6 @@ export function buildChunk(cl: Centerline, layout: Layout, mats: WorldMats, inde
         boxAt(refl, P, [0.06, 0.08, 0.02], h);
       }
     }
-    ch.solids.push([i0 * SAMPLE, i1 * SAMPLE, side > 0 ? d0 - 0.1 : d0 - 0.3, side > 0 ? d0 + 0.3 : d0 + 0.1]);
   }
 
   // light poles (on the median for divided roads, on the right otherwise) every 50 m
@@ -593,6 +697,7 @@ export function buildChunk(cl: Centerline, layout: Layout, mats: WorldMats, inde
   // delineator posts on the right shoulder every 40 m
   for (let s = Math.ceil((i0 * SAMPLE) / 40) * 40; s < i1 * SAMPLE; s += 40) {
     for (const side of [1, -1]) {
+      if (side > 0 && EX && EX.station(s) >= 0) continue;
       const h = cl.at(s, (layout.edge - 0.6) * side, P);
       P.y += 0.6; P.sub(origin);
       boxAt(conc, P, [0.1, 1.2, 0.1], h);
@@ -601,48 +706,66 @@ export function buildChunk(cl: Centerline, layout: Layout, mats: WorldMats, inde
     }
   }
 
-  // an overpass every few km, a sign gantry between them
+  // an overpass every few km, a sign gantry between them; an interchange's bridge where there is one
   const sMid = (i0 + CHUNK / 2) * SAMPLE;
-  if (index > 2 && r() < 0.16) {
-    const h = cl.at(sMid, 0, P);
+  const hereExit = EX ? EX.at.find((x) => x >= i0 * SAMPLE && x < i1 * SAMPLE) : undefined;
+  const nearExit = !!EX && EX.station(sMid, RAMP.reach + 260) >= 0;
+  const bridge = (sB: number, gap: [number, number] | null) => {
+    const h = cl.at(sB, 0, P);
     P.sub(origin);
-    const span = layout.edge + 14;
+    const span = layout.edge + 14, half = span + 10;
     const deckY = P.y + 6.2;
+    const along = new THREE.Vector3(Math.sin(h), 0, -Math.cos(h));
     const c = new THREE.Vector3(P.x, deckY + 0.6, P.z);
-    boxAt(conc, c, [span * 2 + 20, 1.2, 12], h, 0.4);
-    // parapets
-    for (const z of [-5.8, 5.8]) {
-      const pp = c.clone().addScaledVector(new THREE.Vector3(Math.sin(h), 0, -Math.cos(h)), z);
-      pp.y += 1.15;
-      boxAt(conc, pp, [span * 2 + 20, 1.1, 0.35], h, 0.4);
+    boxAt(conc, c, [half * 2, 1.2, 12], h, 0.4);
+    // parapets (open where the ramp crosses the cross road)
+    const segs: [number, number][] = gap ? [[-half, gap[0]], [gap[1], half]] : [[-half, half]];
+    for (const z of [-5.8, 5.8]) for (const [a, b] of segs) {
+      if (b - a < 0.5) continue;
+      const pp = new THREE.Vector3();
+      cl.at(sB, (a + b) / 2, pp); pp.sub(origin); pp.y = deckY + 1.75; pp.addScaledVector(along, z);
+      boxAt(conc, pp, [b - a, 1.1, 0.35], h, 0.4);
     }
     // girders underneath
     for (const z of [-4, -1.3, 1.3, 4]) {
-      const gp = c.clone().addScaledVector(new THREE.Vector3(Math.sin(h), 0, -Math.cos(h)), z);
+      const gp = c.clone().addScaledVector(along, z);
       gp.y -= 0.95;
-      boxAt(conc, gp, [span * 2 + 20, 0.8, 0.5], h, 0.4);
+      boxAt(conc, gp, [half * 2, 0.8, 0.5], h, 0.4);
     }
-    // piers + abutments
-    const piers = layout.barrier ? [0, span - 1.5, -(span - 1.5)] : [span - 1.5, -(span - 1.5)];
+    // piers + abutments (an interchange's right pier stands in the gore, clear of the ramp above)
+    const piers = layout.barrier ? [0, gap ? layout.edge + 3.4 : span - 1.5, -(span - 1.5)] : [span - 1.5, -(span - 1.5)];
     for (const d of piers) {
-      cl.at(sMid, d, P); P.sub(origin);
-      const hh = deckY - P.y;
+      cl.at(sB, d, P); P.sub(origin);
+      const base = P.y + (d > layout.edge ? groundOffset(sB, d, layout.edge, seed) : 0);
+      const hh = deckY - base;
       for (const z of [-3.6, 3.6]) {
-        const q = P.clone().addScaledVector(new THREE.Vector3(Math.sin(h), 0, -Math.cos(h)), z);
-        q.y += hh / 2 - 0.2;
+        const q = P.clone().addScaledVector(along, z);
+        q.y = base + hh / 2 - 0.2;
         boxAt(conc, q, [1.1, hh, 1.1], h, 0.4);
       }
       const cap = P.clone(); cap.y = deckY - 0.5;
       boxAt(conc, cap, [1.5, 0.9, 9.5], h, 0.4);
-      ch.solids.push([sMid - 4.2, sMid + 4.2, d - 0.7, d + 0.7]);
+      ch.solids.push([sB - 4.2, sB + 4.2, d - 0.7, d + 0.7]);
     }
     for (const side of [1, -1]) {
-      cl.at(sMid, side * (span + 6), P); P.sub(origin);
+      if (gap && side > 0) {
+        // past the ramp the cross road runs on along its own embankment
+        cl.at(sB, half + 16, P); P.sub(origin);
+        boxAt(conc, new THREE.Vector3(P.x, deckY - 6.4, P.z), [34, 15.2, 12.6], h, 0.4);
+        continue;
+      }
+      cl.at(sB, side * (span + 6), P); P.sub(origin);
       const hh = deckY - P.y + 1;
       const q = P.clone(); q.y += hh / 2 - 1;
       boxAt(conc, q, [12, hh, 13], h, 0.4);
     }
-  } else if (index > 1 && r() < 0.22) {
+  };
+  if (hereExit !== undefined && EX) {
+    const R = EX.ramp(hereExit)!;
+    bridge(hereExit, [R.inner - 0.4, R.outer + 0.4]);
+  } else if (index > 2 && !nearExit && r() < 0.16) {
+    bridge(sMid, null);
+  } else if (index > 1 && !nearExit && r() < 0.22) {
     const h = cl.at(sMid, 0, P);
     P.sub(origin);
     const legs = layout.barrier ? [layout.rail + 0.8, 0] : [layout.rail + 0.8, -(layout.rail + 0.8)];
@@ -667,6 +790,71 @@ export function buildChunk(cl: Centerline, layout: Layout, mats: WorldMats, inde
     });
   }
 
+  // ---- an interchange's ramp through this chunk: asphalt, its edge lines, retaining edges, signs, the gore's barrels
+  if (EX && EX.station(i0 * SAMPLE, RAMP.reach + CHUNK * SAMPLE + 260) >= 0) {
+    const top = new Builder(), white = new Builder(), yellow = new Builder();
+    const UP = new THREE.Vector3(0, 1, 0);
+    let prev: { a: number[]; w: number[]; y: number[]; sk: number[] } | null = null;
+    for (let i = i0; i <= i1; i++) {
+      const s = i * SAMPLE;
+      const R = EX.ramp(s);
+      if (!R || R.outer - R.inner < 0.4) { prev = null; continue; }
+      const lift = R.h + 0.02;
+      const at = (d: number, dy: number, out: THREE.Vector3) => { cl.at(s, d, out); out.y += lift + dy; return out.sub(origin); };
+      const row = { a: [] as number[], w: [] as number[], y: [] as number[], sk: [] as number[] };
+      // the asphalt, drawn by the road's own shader as a plain lane (its markings are laid as strips above it)
+      for (let k = 0; k <= 4; k++) row.a.push(top.vert(at(R.inner + ((R.outer - R.inner) * k) / 4, 0, P), UP, s, 9.35 + 2.8 * (k / 4)));
+      // right edge line, and the left one once the ramp has left the highway
+      const ro = R.outer - 0.45;
+      row.w.push(white.vert(at(ro - 0.08, 0.012, P), UP, 0, 0), white.vert(at(ro + 0.08, 0.012, P), UP, 1, 0));
+      const apart = R.inner > layout.edge + 0.4;
+      if (apart) row.y.push(yellow.vert(at(R.inner + 0.45 - 0.08, 0.012, P), UP, 0, 0), yellow.vert(at(R.inner + 0.45 + 0.08, 0.012, P), UP, 1, 0));
+      // retaining edges down into the bank
+      if (R.h > 0.25) {
+        const nIn = new THREE.Vector3(), nOut = new THREE.Vector3();
+        const hd = cl.at(s, R.d, P); nOut.set(Math.cos(hd), 0, Math.sin(hd)); nIn.copy(nOut).negate();
+        row.sk.push(conc.vert(at(R.inner, 0, P), nIn, s / 3, 0), conc.vert(at(R.inner, -2.2, P), nIn, s / 3, 0.7), conc.vert(at(R.outer, 0, P), nOut, s / 3, 0), conc.vert(at(R.outer, -2.2, P), nOut, s / 3, 0.7));
+      }
+      if (prev) {
+        for (let k = 0; k < 4; k++) top.quad(prev.a[k], row.a[k], row.a[k + 1], prev.a[k + 1]);
+        white.quad(prev.w[0], row.w[0], row.w[1], prev.w[1]);
+        if (prev.y.length && row.y.length) yellow.quad(prev.y[0], row.y[0], row.y[1], prev.y[1]);
+        if (prev.sk.length && row.sk.length) { conc.quad(prev.sk[0], row.sk[0], row.sk[1], prev.sk[1]); conc.quad(prev.sk[2], row.sk[2], row.sk[3], prev.sk[3]); }
+      }
+      prev = row;
+    }
+    if (!top.empty) {
+      const m = new THREE.Mesh(top.geometry(), mats.road); m.receiveShadow = true; m.name = 'ramp'; ch.group.add(m);
+      for (const [b, col] of [[white, 0xd2d2cc], [yellow, 0xb98a1c]] as const) {
+        if (b.empty) continue;
+        const lm = new THREE.Mesh(b.geometry(), new THREE.MeshStandardMaterial({ color: col, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -3 }));
+        lm.receiveShadow = true; ch.group.add(lm);
+      }
+    }
+    // signs and furniture at their stations, where they fall in this chunk
+    const st = EX.station(sMid, RAMP.reach + CHUNK * SAMPLE + 260);
+    const inChunk = (q: number) => q >= i0 * SAMPLE && q < i1 * SAMPLE;
+    const post = (sq: number, d: number, w: number, hgt: number, row: number, y = 2.6) => {
+      const hd = cl.at(sq, d, P); P.y += groundOffset(sq, d, layout.edge, seed); P.sub(origin);
+      for (const off of [-w * 0.32, w * 0.32]) { const q = new THREE.Vector3(); cl.at(sq, d + off, q); q.y += groundOffset(sq, d + off, layout.edge, seed) + y / 2; q.sub(origin); boxAt(steel, q, [0.1, y + hgt, 0.1], hd); }
+      const c = P.clone(); c.y += y + hgt / 2;
+      signQuad(ch, c, w, hgt, hd, row, exitSigns());
+    };
+    if (st >= 0) {
+      // the advance sign, the exit sign at the gore with its barrels, the ramp's advisory speed
+      if (inChunk(st - 760)) post(st - 760, layout.edge + 5, 5.2, 1.3, 0);
+      if (inChunk(st - RAMP.split + 14)) {
+        const sq = st - RAMP.split + 14, R = EX.ramp(sq)!;
+        const dg = (layout.edge + R.inner) / 2 + 0.4;
+        post(sq + 6, dg + 0.6, 3.4, 0.85, 1, 2.3);
+        for (let k = 0; k < 5; k++) { const hd = cl.at(sq - 2 - k * 1.5, dg - 0.3 + (k % 2) * 0.6, P); P.y += 0.45; P.sub(origin); boxAt(barrels, P, [0.62, 0.9, 0.62], hd); }
+      }
+      if (inChunk(st - 150)) { const R = EX.ramp(st - 150)!; post(st - 150, R.outer + 2.2, 1.5, 0.75, 2, 1.9); }
+      if (inChunk(st + 300)) { const R = EX.ramp(st + 300)!; post(st + 300, R.outer + 2.2, 1.5, 0.75, 3, 1.9); }
+    }
+    if (!barrels.empty) { const bm = new THREE.Mesh(barrels.geometry(), new THREE.MeshStandardMaterial({ color: 0xd9a514, roughness: 0.55 })); bm.castShadow = true; ch.group.add(bm); }
+  }
+
   for (const [b, m] of [[conc, mats.concrete], [steel, mats.steel], [dark, mats.dark], [refl, mats.reflector], [lampB, mats.lamp]] as const) {
     if (b.empty) continue;
     const mesh = new THREE.Mesh(b.geometry(), m);
@@ -685,6 +873,7 @@ export function buildChunk(cl: Centerline, layout: Layout, mats: WorldMats, inde
       let d = layout.edge + (near ? 16 + r() * 26 : 40 + r() * 140);
       if (fieldGap && d < 120 && r() < 0.85) continue;
       d *= side;
+      if (side > 0 && EX) { const R = EX.ramp(s); if (R && d < R.outer + 10 + R.h * 2.4) continue; }
       cl.at(s, d, P);
       P.y += groundOffset(s, d, layout.edge, seed) - 0.3;
       const fir = r() < 0.55;

@@ -85,6 +85,15 @@ export function livery(color: string) {
     g.fillStyle = '#d8b04a'; g.fillRect(286, 0, 8, 1024);
     g.fillStyle = 'rgba(255,255,255,0.9)';
     g.font = '700 86px "Barlow Condensed", "Arial Narrow", sans-serif';
+    // the airbox cover: satin black over the front of the tank, its edge swept back to the knees, a gold coach line round it
+    const cover = () => { g.beginPath(); g.moveTo(0, 1024); g.lineTo(0, 700); g.bezierCurveTo(180, 760, 330, 840, 512, 850); g.bezierCurveTo(694, 840, 844, 760, 1024, 700); g.lineTo(1024, 1024); g.closePath(); };
+    cover(); g.fillStyle = '#101113'; g.fill();
+    g.save(); cover(); g.clip();
+    g.globalAlpha = 0.5; for (let y = 690; y < 1024; y += 6) for (let x = (y / 6) % 2 ? 0 : 6; x < 1024; x += 12) { g.fillStyle = (x / 12 + y / 6) % 2 < 1 ? '#191b1e' : '#0a0b0c'; g.fillRect(x, y, 6, 6); }
+    g.restore();
+    g.strokeStyle = '#d8b04a'; g.lineWidth = 5; g.beginPath(); g.moveTo(0, 700); g.bezierCurveTo(180, 760, 330, 840, 512, 850); g.bezierCurveTo(694, 840, 844, 760, 1024, 700); g.stroke();
+    // knee recesses: the paint scuffed dull where leathers rub
+    for (const x of [70, 954]) { const rg = g.createRadialGradient(x, 330, 10, x, 330, 170); rg.addColorStop(0, 'rgba(255,255,255,0.10)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = rg; g.fillRect(x - 180, 150, 360, 360); }
     // the caution label every tank carries, beside the filler
     g.save(); g.translate(690, 660);
     g.fillStyle = '#e9e7df'; g.fillRect(0, 0, 74, 40);
