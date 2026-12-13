@@ -32,10 +32,10 @@ const G = 9.81, WHEEL_R = 0.31;
 const WB = 1.41, H_CG = 0.62, LF = 0.72, LR = WB - LF, RAKE = THREE.MathUtils.degToRad(24);
 const RIDER_MASS = 80;
 
-export interface Input { throttle: number; brake: number; steer: number; shiftUp: boolean; shiftDown: boolean }
+export interface Input { throttle: number; brake: number; steer: number; shiftUp: boolean; shiftDown: boolean; /** the trick button: with the throttle a wheelie, with the brake a stoppie */ trick?: number }
 
 /** what the physics reports to the game each step */
-export type BikeEvent = 'lowside' | 'highside' | 'scrape' | 'land' | 'lock';
+export type BikeEvent = 'lowside' | 'highside' | 'scrape' | 'land' | 'lock' | 'loop' | 'endo';
 
 /**
  * A motorcycle, not a car. Rolling is an inverted pendulum about the tyres' contact line:
@@ -71,6 +71,9 @@ export class BikeSim {
   wind = 0;
   private windV = 0;
   aids = { abs: true, tc: true, antiWheelie: true };
+  /** tricks: what the rider is holding the bike at ('' when both wheels are down), the angle asked for, and how long */
+  trick: '' | 'wheelie' | 'stoppie' = '';
+  trickAsk = 0; trickT = 0;
   events: BikeEvent[] = [];
   /** the road's surface under the wheels this step (bumps, m) */
   private bumpF = 0; private bumpR = 0;
@@ -107,6 +110,27 @@ export class BikeSim {
     this.events.length = 0;
     this.throttle += (inp.throttle - this.throttle) * Math.min(1, dt * 12);
     this.brake += (inp.brake - this.brake) * Math.min(1, dt * 14);
+    // ---- tricks: the rider's intent. Held with the throttle: sit back, snap it open and carry the front
+    // wheel, the angle creeping up the longer it is held (a dab of brake or a breath off the throttle
+    // brings it back; past the balance point it goes over backwards). Held with the brake: the rear
+    // comes up on the front tyre, deeper the longer it is held, until it tips over the bars.
+    const tk = inp.trick ?? 0;
+    const wantWheelie = tk > 0.5 && inp.throttle > 0.4 && this.v > 6 && this.v < 78 && this.pitch > -0.01 && Math.abs(this.lean) < 0.35;
+    const wantStoppie = tk > 0.5 && inp.brake > 0.4 && inp.throttle < 0.2 && this.v > 9 && this.pitch < 0.01 && Math.abs(this.lean) < 0.25 && this.offroad < 0.2;
+    if (wantWheelie) {
+      if (this.trick !== 'wheelie') { this.trick = 'wheelie'; this.trickAsk = 0.5; this.trickT = 0; }
+      this.trickT += dt;
+      this.trickAsk += (inp.brake > 0.3 ? -0.9 : 0.075) * dt;
+      this.trickAsk = THREE.MathUtils.clamp(this.trickAsk, 0.3, 1.12);
+    } else if (wantStoppie) {
+      if (this.trick !== 'stoppie') { this.trick = 'stoppie'; this.trickAsk = -0.2; this.trickT = 0; }
+      this.trickT += dt;
+      this.trickAsk = Math.max(-0.7, this.trickAsk - 0.11 * dt);
+    } else if (this.trick && Math.abs(this.pitch) < 0.01) this.trick = '';
+    else if (this.trick === 'wheelie' && !wantWheelie) this.trickAsk = Math.max(0, this.trickAsk - 1.6 * dt);
+    else if (this.trick === 'stoppie' && !wantStoppie) this.trickAsk = Math.min(0, this.trickAsk + 1.4 * dt);
+    const holding = this.trick !== '' && Math.abs(this.trickAsk) > 0.01;
+
     // ---- gearbox (quickshifter up, auto-blip down)
     if (this.shiftT > 0) this.shiftT -= dt;
     const wheelRpm = (this.v / WHEEL_R) * 60 / (2 * Math.PI);
@@ -151,9 +175,11 @@ export class BikeSim {
       else { this.slide += (drive - rearCap) / (m * G) * dt * 4; drive = rearCap * 0.85; }
     }
     // anti-wheelie trims the torque as the front comes up
-    if (this.aids.antiWheelie && this.pitch > 0.05) drive *= THREE.MathUtils.clamp(1 - (this.pitch - 0.05) * 12, 0.25, 1);
+    if (this.aids.antiWheelie && this.trick !== 'wheelie' && this.pitch > 0.05) drive *= THREE.MathUtils.clamp(1 - (this.pitch - 0.05) * 12, 0.25, 1);
     const want = this.brake * 1.3 * m * G;
     let bF = want * 0.75, bR = want * 0.25 + engineBrake;
+    if (this.pitch > 0.05) { bF = 0; bR = want * 0.2 + engineBrake; }      // the front is in the air
+    if (this.trick === 'stoppie') { bF = want * 0.98; bR = 0; }             // all on the front lever
     const fCap = mu * this.nFront * longLeft, rCap = mu * this.nRear * longLeft;
     this.abs = 0;
     if (bF > fCap) {
@@ -174,13 +200,23 @@ export class BikeSim {
 
     // ---- pitch: wheelies and stoppies about the wheel that stays down
     const I = H_CG * H_CG + LR * LR;
-    if (this.pitch > 0 || (this.nFront <= 0 && this.lonAcc > 0)) {
+    if (this.pitch > 0 || (this.nFront <= 0 && this.lonAcc > 0) || (holding && this.trick === 'wheelie')) {
       const tq = this.lonAcc * H_CG * Math.cos(this.pitch) - G * (LR * Math.cos(this.pitch) - H_CG * Math.sin(this.pitch));
       this.pitchRate += (tq / I) * dt;
-    } else if (this.pitch < 0 || (this.nRear <= 0 && this.lonAcc < 0)) {
+      // the rider's hold: body, clutch and throttle working the front toward the angle asked for. Past
+      // the balance point there is less and less to hold it with
+      if (this.trick === 'wheelie') {
+        const grip = THREE.MathUtils.clamp(1.35 - this.pitch, 0.15, 1);
+        this.pitchRate += (22 * (this.trickAsk - this.pitch) - 6.5 * this.pitchRate) * grip * dt;
+      } else if (this.throttle > 0.3 && this.pitchRate < -1.1) this.pitchRate = -1.1; // set it down on the throttle
+    } else if (this.pitch < 0 || (this.nRear <= 0 && this.lonAcc < 0) || (holding && this.trick === 'stoppie')) {
       const tq = this.lonAcc * H_CG * Math.cos(this.pitch) + G * (LF * Math.cos(this.pitch) + H_CG * Math.sin(this.pitch));
       this.pitchRate += (tq / (H_CG * H_CG + LF * LF)) * dt;
-      if (this.aids.abs && this.pitch < -0.03) this.brake *= 0.8;
+      if (this.trick === 'stoppie') {
+        const grip = THREE.MathUtils.clamp(0.85 + this.pitch, 0.15, 1);
+        this.pitchRate += (24 * (this.trickAsk - this.pitch) - 7 * this.pitchRate) * grip * dt;
+        if (this.v < 3.5) this.trickAsk = Math.min(0, this.trickAsk + 2.5 * dt); // nearly stopped: it sets itself down
+      } else if (this.aids.abs && this.pitch < -0.03) this.brake *= 0.8;
     }
     this.pitchRate *= Math.exp(-dt * 0.8);
     const before = this.pitch;
@@ -193,8 +229,8 @@ export class BikeSim {
       if (hit > 0.3) this.events.push('land');
       this.pitch = 0; this.pitchRate = 0;
     }
-    if (this.pitch > 1.25) { this.events.push('highside'); this.pitch = 1.25; } // looped it
-    if (this.pitch < -0.5) { this.events.push('highside'); this.pitch = -0.5; }
+    if (this.pitch > 1.2) { this.events.push('loop'); this.pitch = 1.2; }     // over backwards
+    if (this.pitch < -0.74) { this.events.push('endo'); this.pitch = -0.74; } // over the bars
 
     // ---- suspension: springs and dampers between the load and the road
     const bf = this.roadBump(this.s + LF), br = this.roadBump(this.s - LR);
@@ -219,8 +255,10 @@ export class BikeSim {
     const holdLean = THREE.MathUtils.clamp(Math.atan((holdYaw * Math.max(this.v, 3)) / G), -0.5, 0.5);
     const free = 1 - Math.min(1, Math.abs(inp.steer) * 1.6);
     this.leanTarget = -Math.sign(inp.steer) * Math.pow(Math.abs(inp.steer), 1.5) * maxLean + holdLean * free * (this.v > 4 ? 1 : 0);
+    // with a wheel in the air there is little to steer with: the body's weight only
+    if (Math.abs(this.pitch) > 0.06) this.leanTarget = THREE.MathUtils.clamp(this.leanTarget, -0.13, 0.13);
     // tuck in behind the screen on a long pull
-    const tuckWant = this.v > 36 && this.throttle > 0.6 && Math.abs(inp.steer) < 0.3 ? 1 : 0;
+    const tuckWant = this.v > 36 && this.throttle > 0.6 && Math.abs(inp.steer) < 0.3 && !this.trick ? 1 : 0;
     this.tuck += (tuckWant - this.tuck) * Math.min(1, dt * 2.5);
 
     // ---- the front end: the rider's roll controller sets the bars, the bars set the yaw rate
@@ -321,6 +359,9 @@ export class Rider {
   private mirrorTick = 0;
   headlight: THREE.SpotLight;
   private lastDash = 0;
+  /** the tachometer's needle (thousands of rpm), damped as a stepper motor is */
+  needle = 0;
+  spec: BikeSpec | null = null;
   units: 'mph' | 'kmh' = 'mph';
   body = new RiderBody();
   private built: Cockpit | null = null;
@@ -350,7 +391,7 @@ export class Rider {
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
       return { c, g: c.getContext('2d')!, tex: t };
     };
-    this.lcd = mk(640, 384);
+    this.lcd = mk(1024, 576);
     this.headlight = new THREE.SpotLight(0xfff2de, 0, 180, 0.42, 0.55, 1.4);
     this.headlight.position.set(0, 0.85, -0.75);
     this.headlight.target.position.set(0, 0, -45);
@@ -409,7 +450,7 @@ export class Rider {
       m.position.set(x, y, z).addScaledVector(n, 0.004);
       this.cockpit.add(m);
     };
-    face(new THREE.PlaneGeometry(0.15, 0.09), this.lcd.tex, 0, 0.958 + 0.0088, 0.208 - 0.0218);
+    face(new THREE.PlaneGeometry(0.192, 0.108), this.lcd.tex, 0, 0.962 + 0.0088, 0.206 - 0.0218);
     // the dash lights the cockpit: a cool glow on the clamp, the tank and the gloves after dark
     this.dashGlow = new THREE.PointLight(0xbfd8ff, 0, 1.1, 1.6);
     // (low and forward, under the screen's face: higher up it sits at the mirror angle off the stem nut and glares)
@@ -444,60 +485,99 @@ export class Rider {
     this.body.setColor(id === 'h2' ? '#6d7479' : hex);
   }
 
-  /** the TFT: a rev arc across the top, speed, gear, live lean angle, riding aids, fuel, temperature */
+  /**
+   * The instrument: a superbike's TFT. A round tachometer with a needle sweeping 270 degrees (numbers in
+   * thousands, the red zone marked, the swept arc lit behind the needle), the gear in its hub; the speed
+   * in large figures beside it; a row of shift lights across the top that fill toward the red line and
+   * flash on the limiter; riding mode, lean angle, the aids' lamps, fuel, coolant, trip and a clock.
+   */
   drawDash(sim: BikeSim, t: number, lights: number) {
     this.lights = lights;
     if (this.dashGlow) this.dashGlow.intensity = this.view === 'pov' ? 0.02 + lights * lights * 0.11 : 0;
-    if (t - this.lastDash < 1 / 20) return;
+    if (t - this.lastDash < 1 / 24) return;
     this.lastDash = t;
-    const sp = sim.spec;
+    const sp = this.spec ?? sim.spec;
     const { g, c } = this.lcd;
     const W = c.width, H = c.height;
-    const bg = g.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, '#05070b'); bg.addColorStop(1, '#0b1018');
-    g.fillStyle = bg; g.fillRect(0, 0, W, H);
-    // rev arc: segments along a shallow curve, white, then amber, then red past the shift point
-    const frac = Math.min(1, sim.rpm / sp.redline);
-    const n = 48;
-    for (let i = 0; i < n; i++) {
-      const u = i / n, x = 30 + u * (W - 60), y = 70 - Math.sin(u * Math.PI * 0.9) * 34 - u * 10;
-      const on = u < frac;
-      const col = u > 0.9 ? '#ff2a2a' : u > 0.75 ? '#ffb02e' : '#e9f3f7';
-      g.fillStyle = on ? (sim.limiter && t % 0.12 < 0.06 ? '#ffffff' : col) : 'rgba(255,255,255,0.08)';
-      g.fillRect(x, y, (W - 60) / n - 3, 16 + u * 10);
+    g.fillStyle = '#03050a'; g.fillRect(0, 0, W, H);
+    const F = (w: number, px: number, fam = 'Barlow Condensed') => `${w} ${px}px "${fam}", "Barlow", sans-serif`;
+    const maxK = Math.ceil(sp.redline / 1000) + 1;            // the dial's last number (thousands)
+    const redK = sp.redline / 1000 - 0.6;                     // where the red zone starts
+    const rpmK = Math.max(0, this.needle);
+    // ---- shift lights
+    const fr = sim.rpm / sp.redline;
+    for (let i = 0; i < 12; i++) {
+      const on = fr > 0.62 + i * 0.03;
+      const flash = sim.limiter && (t * 14) % 1 < 0.5;
+      g.fillStyle = flash ? '#ffffff' : on ? (i < 5 ? '#35d07f' : i < 9 ? '#ffc23a' : '#ff3b2f') : '#141a22';
+      g.beginPath(); g.roundRect(W / 2 - 252 + i * 42, 16, 34, 14, 4); g.fill();
     }
-    g.fillStyle = '#7f8d96'; g.font = '600 15px "Barlow", sans-serif'; g.textAlign = 'center';
-    const maxK = Math.ceil(sp.redline / 1000);
-    for (let k = 0; k <= maxK; k += 2) { const u = (k * 1000) / sp.redline; if (u > 1) break; g.fillText(String(k), 30 + u * (W - 60), 108 - Math.sin(u * Math.PI * 0.9) * 34 - u * 10 + 14); }
-    // speed
+    // ---- the tachometer
+    const cx = 600, cy = 322, R = 232;
+    const a0 = Math.PI * 0.75, sweep = Math.PI * 1.5;
+    const ang = (k: number) => a0 + sweep * (k / maxK);
+    g.lineCap = 'butt';
+    g.strokeStyle = '#10161f'; g.lineWidth = 30; g.beginPath(); g.arc(cx, cy, R - 22, a0, a0 + sweep); g.stroke();
+    // the swept arc behind the needle, white to amber to red
+    const grd = g.createConicGradient(a0, cx, cy);
+    grd.addColorStop(0, '#5ec8ff'); grd.addColorStop(0.75 * (redK / maxK) * 0.999, '#e9f6ff'); grd.addColorStop(0.75 * (redK / maxK), '#ff3b2f'); grd.addColorStop(0.75, '#ff3b2f'); grd.addColorStop(1, '#ff3b2f');
+    g.strokeStyle = grd; g.lineWidth = 30; g.beginPath(); g.arc(cx, cy, R - 22, a0, ang(Math.min(maxK, rpmK))); g.stroke();
+    g.strokeStyle = '#ff3b2f'; g.lineWidth = 7; g.beginPath(); g.arc(cx, cy, R + 2, ang(redK), a0 + sweep); g.stroke();
+    g.strokeStyle = '#8b98a5'; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, R + 2, a0, ang(redK)); g.stroke();
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (let k = 0; k <= maxK * 2; k++) {
+      const major = k % 2 === 0, a = ang(k / 2);
+      const r0 = R - (major ? 44 : 34), r1 = R - 8;
+      g.strokeStyle = k / 2 >= redK ? '#ff5a4d' : '#e9f3f7'; g.lineWidth = major ? 5 : 2.5;
+      g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.stroke();
+      if (major) { g.fillStyle = k / 2 >= redK ? '#ff5a4d' : '#f4fbff'; g.font = F(700, 40); g.fillText(String(k / 2), cx + Math.cos(a) * (R - 76), cy + Math.sin(a) * (R - 76)); }
+    }
+    g.fillStyle = '#7f8d96'; g.font = F(600, 17, 'Barlow'); g.fillText('x1000 r/min', cx, cy + 118);
+    // the needle, with a glow, over the hub
+    const na = ang(Math.min(maxK, rpmK));
+    g.save(); g.translate(cx, cy); g.rotate(na);
+    g.shadowColor = '#ff4a2e'; g.shadowBlur = 16;
+    g.fillStyle = '#ff4a2e'; g.beginPath(); g.moveTo(-34, -7); g.lineTo(R - 30, -2); g.lineTo(R - 30, 2); g.lineTo(-34, 7); g.closePath(); g.fill();
+    g.restore();
+    g.fillStyle = '#0a0f16'; g.beginPath(); g.arc(cx, cy, 74, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#2a3540'; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, 74, 0, Math.PI * 2); g.stroke();
+    // the gear in the hub
+    g.fillStyle = sim.shiftT > 0 ? '#ffc23a' : '#ffffff'; g.font = F(800, 112);
+    g.fillText(sim.v < 0.5 && sim.gear === 1 ? 'N' : String(sim.gear), cx, cy + 6);
+    // ---- the speed
     const spd = this.units === 'mph' ? sim.v * 2.23694 : sim.v * 3.6;
-    g.fillStyle = '#f4fbff'; g.font = '700 150px "Barlow Condensed", "Barlow", sans-serif'; g.textAlign = 'right'; g.textBaseline = 'alphabetic';
-    g.fillText(String(Math.round(spd)), 430, 300);
-    g.fillStyle = '#7f8d96'; g.font = '600 22px "Barlow", sans-serif'; g.fillText(this.units === 'mph' ? 'mph' : 'km/h', 430, 332);
-    // gear
-    g.strokeStyle = sim.shiftT > 0 ? '#ffb02e' : '#e9f3f7'; g.lineWidth = 4;
-    g.beginPath(); g.roundRect(470, 150, 130, 160, 14); g.stroke();
-    g.fillStyle = sim.shiftT > 0 ? '#ffb02e' : '#ffffff'; g.font = '700 140px "Barlow Condensed", sans-serif'; g.textAlign = 'center';
-    g.fillText(sim.v < 0.5 && sim.gear === 1 ? 'N' : String(sim.gear), 535, 290);
-    // left column: lean angle, mode, aids
-    g.textAlign = 'left'; g.font = '600 18px "Barlow", sans-serif'; g.fillStyle = '#7f8d96';
-    g.fillText('LEAN', 30, 160);
-    g.fillStyle = '#e9f3f7'; g.font = '700 44px "Barlow Condensed", sans-serif';
-    g.fillText(`${sim.lean > 0.02 ? 'L' : sim.lean < -0.02 ? 'R' : ''}${Math.round(Math.abs(sim.lean) * 57.3)}°`, 30, 204);
-    g.font = '600 18px "Barlow", sans-serif'; g.fillStyle = '#7f8d96'; g.fillText('MODE', 30, 244);
-    g.fillStyle = '#36c2ff'; g.font = '700 30px "Barlow Condensed", sans-serif'; g.fillText(sim.wet > 0.3 ? 'RAIN' : 'SPORT', 30, 274);
-    g.font = '700 20px "Barlow", sans-serif';
-    g.fillStyle = sim.tc ? (t % 0.2 < 0.12 ? '#ffb02e' : '#3a2a10') : '#2c3a44'; g.fillText('TC', 30, 312);
-    g.fillStyle = sim.abs ? (t % 0.2 < 0.12 ? '#ffb02e' : '#3a2a10') : '#2c3a44'; g.fillText('ABS', 72, 312);
-    g.fillStyle = sim.aids.antiWheelie && sim.pitch > 0.04 ? '#ffb02e' : '#2c3a44'; g.fillText('AW', 126, 312);
-    // bottom strip: fuel, temperature, trip, lights
-    g.fillStyle = '#16202a'; g.fillRect(0, H - 34, W, 34);
-    g.fillStyle = '#7f8d96'; g.font = '600 17px "Barlow", sans-serif';
-    g.fillText(`FUEL`, 20, H - 11);
-    for (let i = 0; i < 8; i++) { g.fillStyle = i < 6 ? '#e9f3f7' : '#2c3a44'; g.fillRect(70 + i * 13, H - 25, 9, 14); }
-    g.fillStyle = '#7f8d96'; g.fillText(`${Math.round(82 + sim.rpm / sp.redline * 14)}°C`, 200, H - 11);
-    g.fillText(`TRIP ${(sim.distance / (this.units === 'mph' ? 1609.34 : 1000)).toFixed(1)}`, 290, H - 11);
-    g.fillStyle = lights > 0.5 ? '#36c2ff' : '#2c3a44'; g.fillText('◖HI', W - 70, H - 11);
+    g.textAlign = 'right'; g.textBaseline = 'alphabetic';
+    g.fillStyle = '#f4fbff'; g.font = F(800, 190);
+    g.fillText(String(Math.round(spd)), 330, 352);
+    g.fillStyle = '#8b98a5'; g.font = F(600, 30, 'Barlow'); g.fillText(this.units === 'mph' ? 'mph' : 'km/h', 330, 392);
+    // ---- left column: mode and lean
+    g.textAlign = 'left';
+    g.fillStyle = '#8b98a5'; g.font = F(600, 20, 'Barlow'); g.fillText('MODE', 34, 86);
+    g.fillStyle = sim.wet > 0.3 ? '#5ec8ff' : '#ff8a2e'; g.font = F(800, 40); g.fillText(sim.wet > 0.3 ? 'RAIN' : sim.trick ? 'STUNT' : 'RACE', 34, 124);
+    g.fillStyle = '#8b98a5'; g.font = F(600, 20, 'Barlow'); g.fillText('LEAN', 34, 446);
+    g.fillStyle = '#f4fbff'; g.font = F(700, 40); g.fillText(`${sim.lean > 0.02 ? 'L ' : sim.lean < -0.02 ? 'R ' : ''}${Math.round(Math.abs(sim.lean) * 57.3)}°`, 34, 486);
+    // ---- right column: the aids' lamps
+    const lamp = (x: number, y: number, label: string, on: boolean, col: string) => {
+      g.fillStyle = on ? col : '#121820'; g.beginPath(); g.roundRect(x, y, 104, 44, 8); g.fill();
+      g.fillStyle = on ? '#05070a' : '#3a4651'; g.font = F(800, 26); g.textAlign = 'center'; g.fillText(label, x + 52, y + 31);
+    };
+    const blink = (t * 5) % 1 < 0.6;
+    lamp(890, 70, 'TC', !!sim.tc && blink, '#ffc23a');
+    lamp(890, 124, 'ABS', !!sim.abs && blink, '#ffc23a');
+    lamp(890, 178, 'WHEELIE', sim.pitch > 0.05, sim.trick === 'wheelie' ? '#35d07f' : '#ffc23a');
+    lamp(890, 232, lights > 0.5 ? 'HI BEAM' : 'LIGHTS', lights > 0.5, '#5ec8ff');
+    // ---- bottom strip: fuel, coolant, trip, clock
+    g.fillStyle = '#0c1219'; g.fillRect(0, H - 54, W, 54);
+    g.textAlign = 'left'; g.fillStyle = '#8b98a5'; g.font = F(600, 20, 'Barlow');
+    g.fillText('FUEL', 34, H - 20);
+    const fuel = Math.max(0.08, 0.82 - sim.distance / 160000);
+    for (let i = 0; i < 10; i++) { g.fillStyle = i < Math.round(fuel * 10) ? (fuel < 0.2 ? '#ff3b2f' : '#f4fbff') : '#1d2630'; g.fillRect(96 + i * 17, H - 38, 12, 22); }
+    g.fillStyle = '#8b98a5'; g.fillText('TEMP', 296, H - 20);
+    g.fillStyle = '#f4fbff'; g.font = F(700, 26); g.fillText(`${Math.round(this.units === 'mph' ? 180 + fr * 34 : 82 + fr * 19)}°`, 356, H - 18);
+    g.fillStyle = '#8b98a5'; g.font = F(600, 20, 'Barlow'); g.fillText('TRIP', 452, H - 20);
+    g.fillStyle = '#f4fbff'; g.font = F(700, 26); g.fillText((sim.distance / (this.units === 'mph' ? 1609.34 : 1000)).toFixed(1), 506, H - 18);
+    const d = new Date();
+    g.textAlign = 'right'; g.fillText(`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`, W - 34, H - 18);
     this.lcd.tex.needsUpdate = true;
   }
 
@@ -521,6 +601,7 @@ export class Rider {
   private P = new THREE.Vector3();
   private shake = new THREE.Vector3();
   place(sim: BikeSim, cl: Centerline, t: number, dt: number, steerIn: number, fovK: number) {
+    this.needle += (sim.rpm / 1000 - this.needle) * Math.min(1, dt * 14);
     const h = cl.at(sim.s, sim.d, this.P);
     this.root.position.copy(this.P);
     const slope = cl.slopeAt(sim.s);

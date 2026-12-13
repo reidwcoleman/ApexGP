@@ -297,6 +297,7 @@ function setupMode(m: Mode, time: TimeId) {
   traffic.setRoad(cl, layout);
   traffic.density = m.density * (LITE ? 0.8 : 1);
   traffic.sneakiness = m.sneaky;
+  traffic.zoneSeed = seed;
   streamChunks(200, 99);
   applyLook(time);
   resetWeather();
@@ -314,7 +315,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
-const touchState = { left: false, right: false, gas: false, brake: false };
+const touchState = { left: false, right: false, gas: false, brake: false, trick: false };
 let steerKb = 0;
 let padPrev: boolean[] = [];
 
@@ -331,6 +332,7 @@ function readInput(dt: number): Input & { pause: boolean; restart: boolean; togg
   let pause = p('Escape', 'KeyP'), restart = p('KeyR', 'Enter');
   const toggleAuto = p('KeyT');
   const toggleView = p('KeyC', 'KeyV');
+  let trick = k('ShiftLeft', 'KeyX') || touchState.trick ? 1 : 0;
   const pad = navigator.getGamepads?.().find((g) => g && g.connected);
   if (pad) {
     const b = (i: number) => pad.buttons[i]?.pressed ?? false;
@@ -341,11 +343,12 @@ function readInput(dt: number): Input & { pause: boolean; restart: boolean; togg
     const ax = pad.axes[0] ?? 0;
     if (Math.abs(ax) > 0.08) steer = Math.sign(ax) * Math.pow((Math.abs(ax) - 0.08) / 0.92, 1.35);
     up = up || edge(5) || edge(1); down = down || edge(4) || edge(2);
+    if (b(0) || b(3)) trick = 1;
     pause = pause || edge(9); restart = restart || edge(0) && state !== 'ride';
     padPrev = pad.buttons.map((x) => x.pressed);
   }
   pressed.clear();
-  return { throttle: thr, brake: brk, steer, shiftUp: up, shiftDown: down, pause, restart, toggleAuto, toggleView };
+  return { throttle: thr, brake: brk, steer, shiftUp: up, shiftDown: down, pause, restart, toggleAuto, toggleView, trick };
 }
 
 // ---------------------------------------------------------------- game state
@@ -355,7 +358,7 @@ let state: State = 'menu';
 let sim = new BikeSim(BIKES[1], cl);
 const tumble = new Tumble();
 let tAll = 0, timeScale = 1, crashT = 0;
-const run = { score: 0, combo: 0, comboT: 0, mult: 1, nears: 0, bestCombo: 0, splits: 0, oncoming: 0, lastPass: { t: -9, side: 0 }, banked: 0, startT: 0 };
+const run = { score: 0, combo: 0, comboT: 0, mult: 1, nears: 0, bestCombo: 0, splits: 0, oncoming: 0, lastPass: { t: -9, side: 0 }, banked: 0, startT: 0, trick: '' as '' | 'wheelie' | 'stoppie', trickDist: 0, trickPts: 0, bestWheelie: 0, bestStoppie: 0 };
 const slide = { v: 0, lean: 0 };
 
 function newRun(attract = false) {
@@ -372,7 +375,7 @@ function newRun(attract = false) {
   traffic.populate(sim.s);
   // keep the start clear
   traffic.cars = traffic.cars.filter((c) => { const ok = !(c.dir > 0 && ((Math.abs(c.s - sim.s) < 40) || (c.s - sim.s > 0 && c.s - sim.s < 260 && Math.abs(c.d - sim.d) < 2.5))); if (!ok) traffic.drop(c); return ok; });
-  Object.assign(run, { score: 0, combo: 0, comboT: 0, mult: 1, nears: 0, bestCombo: 0, splits: 0, oncoming: 0, lastPass: { t: -9, side: 0 }, banked: 0, startT: tAll });
+  Object.assign(run, { score: 0, combo: 0, comboT: 0, mult: 1, nears: 0, bestCombo: 0, splits: 0, oncoming: 0, lastPass: { t: -9, side: 0 }, banked: 0, startT: tAll, trick: '', trickDist: 0, trickPts: 0, bestWheelie: 0, bestStoppie: 0 });
   if (rider.camera.parent !== rider.head) { rider.head.add(rider.camera); rider.camera.position.set(0, 0, 0); rider.camera.quaternion.identity(); rider.camera.rotation.x = -0.2; }
   rider.cockpit.visible = true;
   rider.body.group.visible = true;
@@ -391,10 +394,11 @@ ui.innerHTML = `
   <div class="pops"></div>
   <div class="speedo"><b class="spd">0</b><span class="unit">mph</span><span class="gear">3</span></div>
   <div class="hint"></div>
+  <div class="trick" hidden><b></b><i><u></u></i><span></span></div>
 </div>
 <div class="touch" ${touch ? '' : 'hidden'}>
   <button data-t="left" aria-label="Lean left">◀</button><button data-t="right" aria-label="Lean right">▶</button>
-  <button data-t="brake" class="pedal">BRAKE</button><button data-t="gas" class="pedal gas">GAS</button>
+  <button data-t="trick" class="pedal trick">TRICK</button><button data-t="brake" class="pedal">BRAKE</button><button data-t="gas" class="pedal gas">GAS</button>
 </div>
 <div class="menu" hidden></div>
 <div class="card" hidden></div>
@@ -445,7 +449,7 @@ function showMenu() {
         </section>
       </div>
       <button class="go primary">Ride <kbd>Enter</kbd></button>
-      <p class="keys">${touch ? 'Left buttons lean, right buttons gas and brake.' : '<b>W</b> throttle · <b>S</b> brake · <b>A D</b> lean · <b>Q E</b> shift · <b>C</b> camera · <b>Esc</b> pause · gamepad: triggers + left stick'}</p>
+      <p class="keys">${touch ? 'Left buttons lean, right buttons gas and brake. TRICK with gas is a wheelie, with brake a stoppie.' : '<b>W</b> throttle · <b>S</b> brake · <b>A D</b> lean · <b>Shift</b> wheelie (with W) / stoppie (with S) · <b>Q E</b> shift · <b>C</b> camera · <b>Esc</b> pause · gamepad: triggers + left stick'}</p>
     </div>`;
   menu.hidden = false;
   menu.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) => b.onclick = () => {
@@ -526,13 +530,16 @@ function onPass(e: { car: Car; gap: number; rel: number }) {
   run.bestCombo = Math.max(run.bestCombo, run.combo);
   run.mult = Math.min(8, 1 + Math.floor(run.combo / 3) * 0.5);
   if (e.car.dir < 0) pts *= 2;
+  const onOne = sim.pitch > 0.15;
+  if (onOne) pts *= 2;
   if (split) { pts *= 2; run.splits++; pop('Lane split', pts * run.mult, 'split'); }
-  else pop(e.car.dir < 0 ? 'Oncoming' : label, pts * run.mult, e.gap < 0.35 ? 'razor' : '');
+  else pop(onOne ? 'Wheelie pass' : e.car.dir < 0 ? 'Oncoming' : label, pts * run.mult, onOne || e.gap < 0.35 ? 'razor' : '');
   run.score += pts * run.mult;
 }
 
 function crash(why: string, carHit?: Car) {
   if (state !== 'ride') return;
+  (window as unknown as { __why?: string }).__why = why;
   if (Q.get('nocrash') === '1') return;
   state = 'crash';
   crashT = 0;
@@ -630,6 +637,7 @@ const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
 const mbCars: { a: THREE.Vector3; b: THREE.Vector3; r: number; disp: THREE.Vector3 }[] = Array.from({ length: 12 }, () => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), r: 1, disp: new THREE.Vector3() }));
 let last = performance.now();
 let frameAvg = 16, govT = 0;
+let zoneCls = 1;
 /** 2: ambient occlusion and sun shadows; 1: shadows only; 0: neither */
 let fx = Q.get('fx') ? parseInt(Q.get('fx')!, 10) : 2, fxCalm = 0;
 function applyFx() { if (post.ao) post.ao.enabled = fx >= 2; }
@@ -657,6 +665,8 @@ function frame(now: number) {
       if (state === 'ride' && sim.events.length) {
         if (sim.events.includes('lowside')) { crash('lowside'); break; }
         if (sim.events.includes('highside')) { crash('highside'); break; }
+        if (sim.events.includes('loop')) { crash('loop'); break; }
+        if (sim.events.includes('endo')) { crash('endo'); break; }
         if (sim.events.includes('land')) sound.click(0.8);
         if (sim.events.includes('scrape') && Math.random() < 0.05) sound.click(0.35);
       }
@@ -685,6 +695,37 @@ function frame(now: number) {
     if (state === 'crash' && (crashT > 4.2 || (tumble.settled && crashT > 2.6))) gameOver();
   }
 
+  // tricks: distance on one wheel pays by the metre (more the steeper it is carried), banked when it comes down
+  {
+    const el = $('.trick', hud);
+    const now: '' | 'wheelie' | 'stoppie' = state !== 'ride' ? '' : sim.pitch > 0.12 ? 'wheelie' : sim.pitch < -0.08 ? 'stoppie' : '';
+    if (now && now !== run.trick) { run.trick = now; run.trickDist = 0; run.trickPts = 0; }
+    if (now) {
+      const step = sim.v * dt;
+      run.trickDist += step;
+      const steep = now === 'wheelie' ? 0.6 + sim.pitch * 1.6 : 1.5 + -sim.pitch * 4;
+      run.trickPts += step * steep * (now === 'wheelie' ? 2.2 : 9);
+      const deg = Math.round(Math.abs(sim.pitch) * 57.3);
+      const danger = now === 'wheelie' ? THREE.MathUtils.clamp((sim.pitch - 0.3) / 0.85, 0, 1) : THREE.MathUtils.clamp(-sim.pitch / 0.7, 0, 1);
+      $('b', el).textContent = now === 'wheelie' ? 'WHEELIE' : 'STOPPIE';
+      $('span', el).textContent = `${deg}°  ·  ${Math.round(run.trickDist * (save.units === 'mph' ? 3.281 : 1))} ${save.units === 'mph' ? 'ft' : 'm'}`;
+      ($('u', el) as HTMLElement).style.width = `${danger * 100}%`;
+      el.classList.toggle('hot', danger > 0.78);
+      el.hidden = false;
+    } else if (run.trick) {
+      if (state === 'ride' && run.trickDist > (run.trick === 'wheelie' ? 12 : 3)) {
+        const pts = Math.round(run.trickPts);
+        if (mode.scored) run.score += pts * run.mult;
+        const d = Math.round(run.trickDist * (save.units === 'mph' ? 3.281 : 1));
+        pop(`${run.trick === 'wheelie' ? 'Wheelie' : 'Stoppie'} ${d} ${save.units === 'mph' ? 'ft' : 'm'}`, mode.scored ? pts * run.mult : 0, 'split');
+        if (run.trick === 'wheelie') run.bestWheelie = Math.max(run.bestWheelie, run.trickDist); else run.bestStoppie = Math.max(run.bestStoppie, run.trickDist);
+        run.comboT = Math.max(run.comboT, 3);
+      }
+      run.trick = '';
+      el.hidden = true;
+    }
+  }
+
   // scoring over time
   if (state === 'ride') {
     if (run.comboT > 0) { run.comboT -= dt; if (run.comboT <= 0) { run.combo = 0; run.mult = 1; } }
@@ -695,6 +736,18 @@ function frame(now: number) {
   // weather
   weather.update(dt, state === 'ride' ? sim.v : 0);
   applyWeather(dt);
+
+  // the traffic ahead: say so when it thickens or opens up
+  if (state === 'ride') {
+    const z = traffic.zoneAt(sim.s + 450);
+    const cls = z > 1.9 ? 3 : z > 1.25 ? 2 : z < 0.55 ? 0 : 1;
+    if (cls !== zoneCls) {
+      if (cls === 3) hint('Traffic jam ahead: split the rows', 3);
+      else if (cls === 2 && zoneCls < 2) hint('Heavy traffic ahead', 2.5);
+      else if (cls === 0) hint('Open road', 2.5);
+      zoneCls = cls;
+    }
+  }
 
   // world
   traffic.update(dt, tAll, { s: sim.s, d: sim.d, speed: state === 'ride' ? sim.v : state === 'menu' ? 0 : slide.v }, (e) => onPass(e));
@@ -759,13 +812,14 @@ function frame(now: number) {
     // the bike moves with the camera: two capsules (body and rider; wheels and belly) keep it sharp
     // without also freezing the road under it
     nmb = Math.min(10, nmb);
+    // (in the bike's own frame, so they lean and pitch with it: local +z is the tail)
+    rider.root.updateMatrixWorld();
     const yaw = rider.root.rotation.y;
     const f = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-    const side = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(-Math.sin(sim.lean));
-    for (const [y, r, z0, z1] of [[0.98, 0.62, -1.15, 0.25], [0.4, 0.37, -1.25, 0.45]] as const) {
+    for (const [y, r, z0, z1] of [[0.98, 0.62, 1.15, -0.25], [0.4, 0.37, 1.25, -0.45]] as const) {
       const m = mbCars[nmb++];
-      m.a.copy(rider.groundP).addScaledVector(f, z0).addScaledVector(side, y); m.a.y += y * Math.cos(sim.lean);
-      m.b.copy(rider.groundP).addScaledVector(f, z1).addScaledVector(side, y); m.b.y += y * Math.cos(sim.lean);
+      rider.root.localToWorld(m.a.set(0, y, z0));
+      rider.root.localToWorld(m.b.set(0, y, z1));
       m.r = r;
       m.disp.copy(f).multiplyScalar(sim.v * dt);
     }

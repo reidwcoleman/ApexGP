@@ -288,8 +288,8 @@ export function buildCockpit(color: string): Cockpit {
 
   // ---- the dash: one wide TFT in a gloss housing on a bracket, under the screen (the face is drawn by the game)
   {
-    const housing = rbox(0.205, 0.122, 0.045, 0.018);
-    at(housing, 0, 0.958, 0.208, -THREE.MathUtils.degToRad(22) + Math.PI, 0, 0);
+    const housing = rbox(0.218, 0.132, 0.045, 0.016);
+    at(housing, 0, 0.962, 0.206, THREE.MathUtils.degToRad(22), 0, 0);
     add(gloss, housing);
     add(anod, at(new THREE.BoxGeometry(0.03, 0.07, 0.02), 0, 0.91, 0.222));
     // what lives behind a dash: its alloy stay off the headstock, the loom with its ties, the backs of

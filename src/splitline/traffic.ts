@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { buildCar, carMaterial, FLEET } from './vehicles';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Centerline, type Layout, rng } from './road';
 import { bakeGeometry } from './geo';
@@ -42,7 +43,7 @@ const CAR_FILES: [string, number][] = [
   ['pickup_white', 2], ['pickup_black', 1.5], ['pickup_red', 0.8], ['compact_grey', 1.5], ['compact_red', 0.8], ['hatch_white', 1.5], ['hatch_navy', 1.2],
   ['wagon_graphite', 1.2], ['van_white', 1.6], ['coupe_black', 0.8], ['coupe_red', 0.5], ['coupe_silver', 0.8],
 ];
-const PER_VARIANT = 10;
+const PER_VARIANT = 14;
 type Part = { geo: THREE.BufferGeometry; mat: THREE.Material };
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
@@ -177,6 +178,23 @@ export class Traffic {
   sneakiness = 0.25;
   /** drivers ease off in the wet and the fog */
   speedK = 1;
+  /** the road's traffic comes in stretches: open road, steady flow, heavy, a crawl */
+  zoneSeed = 1;
+  /** how busy the road is at s: 0.35 (open) .. 2.3 (a crawl); 1 is the mode's own density */
+  zoneAt(s: number) {
+    const L = 650;
+    const lvl = (i: number) => {
+      if (i <= 0) return 1;
+      const h = Math.sin(i * 127.1 + this.zoneSeed * 311.7) * 43758.5453;
+      const r = h - Math.floor(h);
+      return r < 0.22 ? 0.38 : r < 0.42 ? 0.7 : r < 0.66 ? 1 : r < 0.86 ? 1.55 : 2.3;
+    };
+    const x = s / L, i = Math.floor(x), f = x - i;
+    const t = f * f * (3 - 2 * f);
+    return lvl(i) + (lvl(i + 1) - lvl(i)) * t;
+  }
+  /** traffic slows as it thickens: free flow to about half speed in a crawl */
+  zoneSpeed(s: number) { const z = this.zoneAt(s); return z <= 1 ? 1 : Math.max(0.5, 1 - (z - 1) * 0.36); }
   private totalW = 0;
 
   constructor(private cl: Centerline, private layout: Layout) {
@@ -219,42 +237,33 @@ export class Traffic {
   }
 
   async load(onProgress: (f: number) => void) {
-    const loader = new GLTFLoader();
-    loader.setMeshoptDecoder(MeshoptDecoder);
+    // the cars are built here (vehicles.ts), a type at a time so the loading bar moves
+    const built = new Map<string, ReturnType<typeof buildCar>[]>();
     let done = 0;
-    const read = async (url: string) => {
-      const gl = await loader.loadAsync(url);
-      gl.scene.updateMatrixWorld(true);
-      const parts: Part[] = [];
-      gl.scene.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (!m.isMesh) return;
-        parts.push({ geo: bakeGeometry(m.geometry, m.matrixWorld, ['position', 'normal', 'uv', 'color']), mat: m.material as THREE.Material });
-      });
-      return { parts, box: new THREE.Box3().setFromObject(gl.scene) };
-    };
-    const tasks = CAR_FILES.map(async ([name, weight]) => {
-      const base = `${import.meta.env.BASE_URL}splitline/cars/${name}`;
-      const [l0, l1, l2] = await Promise.all([read(`${base}.glb`), read(`${base}.lod1.glb`).catch(() => null), read(`${base}.lod2.glb`).catch(() => null)]);
-      const size = l0.box.getSize(new THREE.Vector3());
-      this.addVariant(name, [l0.parts, (l1 ?? l0).parts, (l2 ?? l1 ?? l0).parts], size.z, size.x, size.y, false, weight);
-      onProgress(++done / (CAR_FILES.length + 1));
-    });
-    await Promise.all(tasks);
+    for (const [type, colour, paint, metallic, weight] of FLEET) {
+      if (!built.has(type)) { built.set(type, [buildCar(type, 0), buildCar(type, 1), buildCar(type, 2)]); await new Promise((r) => setTimeout(r, 0)); }
+      const lv = built.get(type)!;
+      const levels: Part[][] = lv.map((c, li) => c.parts.map(({ geo, kind }) => ({ geo, mat: carMaterial(kind, li, this.u, paint, metallic) })));
+      this.addVariant(`${type}_${colour}`, levels, lv[0].L, lv[0].W, lv[0].H, false, weight, true);
+      onProgress(++done / (FLEET.length + 1));
+    }
     const semi = semiParts();
     this.addVariant('semi', [semi, semi, semi], 20.5, 2.55, 4.0, true, 2.2);
     onProgress(1);
   }
 
-  private addVariant(name: string, levels: Part[][], L: number, W: number, H: number, truck: boolean, weight: number) {
+  private addVariant(name: string, levels: Part[][], L: number, W: number, H: number, truck: boolean, weight: number, ready = false) {
     const n = truck ? 8 : PER_VARIANT;
     const lods = levels.map((parts, li) => {
       const lamp = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
       lamp.setUsage(THREE.DynamicDrawUsage);
       const meshes = parts.map(({ geo, mat }) => {
-        const g = levels.indexOf(parts) < li ? geo.clone() : geo;
+        // (each variant and level needs its own lamp attribute, so its own copy of the geometry's header)
+        let g: THREE.BufferGeometry;
+        if (ready) { g = new THREE.BufferGeometry(); for (const k of Object.keys(geo.attributes)) g.setAttribute(k, geo.attributes[k]); if (geo.index) g.setIndex(geo.index); }
+        else g = levels.indexOf(parts) < li ? geo.clone() : geo;
         g.setAttribute('aLamp', lamp);
-        const im = new THREE.InstancedMesh(g, truck ? patchTruck(mat, this.u) : upgradeCarMaterial(mat, li, this.u), n);
+        const im = new THREE.InstancedMesh(g, ready ? mat : truck ? patchTruck(mat, this.u) : upgradeCarMaterial(mat, li, this.u), n);
         im.castShadow = li < 2; im.receiveShadow = true;
         im.count = 0;
         im.visible = false;
@@ -322,9 +331,10 @@ export class Traffic {
     const slot = 0;
     let want = this.laneSpeed(lane);
     if (v.truck) want = Math.min(want, (92 + this.r() * 8) / 3.6);
+    const zs = this.zoneSpeed(s);
     const car: Car = {
       v, slot, s, d: L.d, dir: L.dir, lane, from: lane, to: lane, laneT: 1, laneDur: 3,
-      speed: want, want, acc: 0, signal: 0, signalT: 0, blinkPhase: this.r(), cool: 4 + this.r() * 10, passed: false, scored: false, id: this.nextId++, yaw: 0,
+      speed: want * zs, want, acc: 0, signal: 0, signalT: 0, blinkPhase: this.r(), cool: 4 + this.r() * 10, passed: false, scored: false, id: this.nextId++, yaw: 0,
       sneaky: this.r() < this.sneakiness,
     };
     this.cars.push(car);
@@ -335,7 +345,7 @@ export class Traffic {
     for (let lane = 0; lane < this.layout.lanes.length; lane++) {
       const L = this.layout.lanes[lane];
       const per = (L.dir > 0 ? 1 / 70 : 1 / 110) * this.density;
-      for (let s = s0 - 150; s < s0 + 1300; s += 1 / per * (0.5 + this.r())) if (Math.abs(s - s0) > 30 || L.dir < 0) this.spawn(s, lane);
+      for (let s = s0 - 150; s < s0 + 1300; s += 1 / (per * this.zoneAt(s)) * (0.5 + this.r())) if (Math.abs(s - s0) > 30 || L.dir < 0) this.spawn(s, lane);
     }
   }
 
@@ -418,7 +428,7 @@ export class Traffic {
       const lead = this.leaderGap(c, c.laneT < 1 ? c.to : c.lane, bike);
       const lead2 = c.laneT < 1 ? this.leaderGap(c, c.from, bike) : lead;
       const L = lead.gap < lead2.gap ? lead : lead2;
-      const v = c.speed, v0 = c.want * this.speedK, a = 1.6, b = 2.5, T = 1.3, s0 = 4;
+      const v = c.speed, v0 = c.want * this.speedK * this.zoneSpeed(c.s), a = 1.6, b = 2.5, T = 1.3, s0 = 4;
       const dv = v - L.speed * 1;
       const sStar = s0 + v * T + (v * dv) / (2 * Math.sqrt(a * b));
       let acc = a * (1 - Math.pow(v / v0, 4) - (L.gap < 1e8 ? Math.pow(Math.max(sStar, 0) / Math.max(L.gap, 0.5), 2) : 0));
@@ -461,7 +471,8 @@ export class Traffic {
       const per = (L.dir > 0 ? 1 / 70 : 1 / 110) * this.density;
       // expected new cars entering the far edge this frame: ~ (bike speed relative to lane) * density
       const relV = L.dir > 0 ? Math.max(0, bike.speed - 30) : bike.speed + 30;
-      if (this.r() < relV * dt * per) this.spawn(bike.s + 1250 + this.r() * 400, lane);
+      const far = bike.s + 1250 + this.r() * 400;
+      if (this.r() < relV * dt * per * this.zoneAt(far)) this.spawn(far, lane);
       // faster traffic catching up from behind a slow rider
       if (L.dir > 0 && bike.speed < 25 && this.r() < (30 - bike.speed) * dt * per * 0.5) this.spawn(bike.s - 240, lane);
     }
