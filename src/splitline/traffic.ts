@@ -1,11 +1,7 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { buildCar, carMaterial, FLEET } from './vehicles';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { loadCars, carMaterial, FLEET } from './vehicles';
 import { Centerline, type Layout, rng, hash, Exits, RAMP } from './road';
 const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-import { bakeGeometry } from './geo';
 
 /**
  * Highway traffic. Each model (the Kiln cars from Saltwater, in real-world paint colours, and a semi
@@ -44,130 +40,10 @@ export interface Car {
   tint?: THREE.Color;
 }
 
-const CAR_FILES: [string, number][] = [
-  ['sedan_silver', 3], ['sedan_black', 3], ['sedan_white', 3], ['sedan_blue', 1.5], ['suv_black', 2.5], ['suv_white', 2.5], ['suv_slate', 1.5],
-  ['pickup_white', 2], ['pickup_black', 1.5], ['pickup_red', 0.8], ['compact_grey', 1.5], ['compact_red', 0.8], ['hatch_white', 1.5], ['hatch_navy', 1.2],
-  ['wagon_graphite', 1.2], ['van_white', 1.6], ['coupe_black', 0.8], ['coupe_red', 0.5], ['coupe_silver', 0.8],
-];
 const PER_VARIANT = 14;
 type Part = { geo: THREE.BufferGeometry; mat: THREE.Material; kind?: string };
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const WHITE = new THREE.Color(0xffffff);
-
-const LAMP_GLSL = /* glsl */ `
-{
-  vec3 e = totalEmissiveRadiance;
-  float red = step(e.g * 2.5 + 0.02, e.r);
-  float amber = (1.0 - red) * step(e.b * 2.5 + 0.02, e.g) * step(e.g * 1.15, e.r);
-  float white = (1.0 - red) * (1.0 - amber);
-  float rear = step(vLocal.z, 0.0);
-  float sideL = step(0.0, vLocal.x);
-  float sig = mix(vLamp.z, vLamp.y, sideL) * uBlink;
-  float k = red * (1.1 * vLamp.w * uLampK + vLamp.x * 5.0 + 0.05)
-          + amber * (0.04 + sig * 5.0)
-          + white * mix(vLamp.w * uHeadK * 2.2 + 0.05, 0.04, rear);
-  totalEmissiveRadiance = e * k;
-}`;
-
-/**
- * The Kiln cars' materials, made to look like cars: the opaque palette (paint, trim, rubber, chrome)
- * becomes clear-coated where it is glossy (paint and chrome, not tyres or plastics: the clear coat is
- * masked by the palette's own roughness), the glass dark and mirror-like, the underside and wheel
- * wells occluded and a film of road grime low on the body; lamps driven per instance.
- */
-const upgraded = new Map<THREE.Material, THREE.Material>();
-function upgradeCarMaterial(src: THREE.Material, lod: number, u: { [k: string]: THREE.IUniform }): THREE.Material {
-  const key = upgraded.get(src);
-  if (key) return key;
-  const m0 = src as THREE.MeshStandardMaterial;
-  const game = (m0.userData?.game?.key as string | undefined) ?? '';
-  const glass = m0.transparent || /glass/.test(game);
-  let m: THREE.MeshStandardMaterial;
-  if (glass) {
-    m = new THREE.MeshPhysicalMaterial({
-      color: 0x0b0f12, roughness: 0.04, metalness: 0.0, transparent: true, opacity: 0.86, depthWrite: false,
-      envMapIntensity: 1.6, clearcoat: 0, ior: 1.52, specularIntensity: 1,
-    });
-    m.userData.twoPass = false;
-  } else if (lod < 2) {
-    const pm = new THREE.MeshPhysicalMaterial();
-    THREE.MeshStandardMaterial.prototype.copy.call(pm, m0);
-    pm.clearcoat = 1; pm.clearcoatRoughness = 0.035; pm.envMapIntensity = 1.15;
-    m = pm;
-  } else {
-    m = m0.clone();
-  }
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uBlink = u.uBlink; sh.uniforms.uLampK = u.uLampK; sh.uniforms.uHeadK = u.uHeadK;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aLamp; varying vec4 vLamp; varying vec3 vLocal;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = aLamp; vLocal = position;');
-    let f = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uBlink; uniform float uLampK; uniform float uHeadK; varying vec4 vLamp; varying vec3 vLocal;');
-    if (!glass) {
-      f = f
-        .replace('#include <map_fragment>', '#include <map_fragment>\nfloat lowK = smoothstep(0.08, 0.62, vLocal.y);\ndiffuseColor.rgb *= mix(vec3(0.62, 0.58, 0.52), vec3(1.0), lowK);')
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nfloat ccMask = smoothstep(0.52, 0.3, roughnessFactor) * mix(0.35, 1.0, lowK);\nroughnessFactor = mix(roughnessFactor, min(1.0, roughnessFactor + 0.25), 1.0 - lowK);')
-        .replace('material.clearcoat = clearcoat;', 'material.clearcoat = clearcoat * ccMask;')
-        .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-{
-  float ao = mix(0.22, 1.0, smoothstep(0.02, 0.5, vLocal.y));
-  reflectedLight.indirectDiffuse *= ao;
-  reflectedLight.indirectSpecular *= mix(0.35, 1.0, smoothstep(0.02, 0.45, vLocal.y));
-}`)
-        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + LAMP_GLSL);
-    }
-    sh.fragmentShader = f;
-  };
-  m.customProgramCacheKey = () => `car${glass ? 'g' : lod < 2 ? 'p' : 's'}`;
-  m.needsUpdate = true;
-  upgraded.set(src, m);
-  return m;
-}
-
-function patchTruck(mat: THREE.Material, u: { [k: string]: THREE.IUniform }) {
-  const m = mat as THREE.MeshStandardMaterial;
-  if (m.emissive.getHex() === 0) return m;
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uBlink = u.uBlink; sh.uniforms.uLampK = u.uLampK; sh.uniforms.uHeadK = u.uHeadK;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aLamp; varying vec4 vLamp; varying vec3 vLocal;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = aLamp; vLocal = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uBlink; uniform float uLampK; uniform float uHeadK; varying vec4 vLamp; varying vec3 vLocal;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + LAMP_GLSL);
-  };
-  m.customProgramCacheKey = () => 'truckLamp';
-  return m;
-}
-
-/** a semi: cab + 16 m box trailer, built here (no Kiln truck yet) */
-function semiParts(): Part[] {
-  const paint = new THREE.MeshStandardMaterial({ color: 0xdedede, roughness: 0.45, metalness: 0.1 });
-  const cab = new THREE.MeshStandardMaterial({ color: 0x9b1c1c, roughness: 0.3, metalness: 0.3 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x1a1a1b, roughness: 0.7 });
-  const steel = new THREE.MeshStandardMaterial({ color: 0xb9bcbe, roughness: 0.35, metalness: 0.9 });
-  const lamp = new THREE.MeshStandardMaterial({ color: 0x400000, emissive: 0xff1a0a, emissiveIntensity: 1 });
-  const amberL = new THREE.MeshStandardMaterial({ color: 0x402000, emissive: 0xff8a00, emissiveIntensity: 1 });
-  const head = new THREE.MeshStandardMaterial({ color: 0x404040, emissive: 0xfff4e0, emissiveIntensity: 1 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x0a0d10, roughness: 0.05, metalness: 0.5 });
-  const B = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-  const C = (r: number, w: number, x: number, y: number, z: number) => new THREE.CylinderGeometry(r, r, w, 18).rotateZ(Math.PI / 2).translate(x, y, z);
-  const L = 20.5, z0 = -L / 2; // front of the truck faces +z
-  const trailer = [B(2.55, 2.75, 15.6, 0, 2.6, z0 + 7.8)];
-  const under = [B(2.3, 0.25, 15, 0, 1.1, z0 + 7.8), B(2.5, 0.2, 0.15, 0, 1.0, z0 + 0.05), B(0.02, 0.6, 0.5, 1.1, 0.75, z0 + 0.6), B(0.02, 0.6, 0.5, -1.1, 0.75, z0 + 0.6)];
-  const wheels: THREE.BufferGeometry[] = [];
-  for (const z of [z0 + 1.6, z0 + 2.9, L / 2 - 4.2, L / 2 - 5.5, L / 2 - 1.3]) for (const x of [-0.95, 0.95]) wheels.push(C(0.52, z > L / 2 - 2 ? 0.32 : 0.6, x, 0.52, z));
-  const cabG = [B(2.45, 1.9, 2.4, 0, 2.15, L / 2 - 1.3), B(2.45, 1.0, 1.6, 0, 1.6, L / 2 - 0.2), B(2.3, 0.6, 3.4, 0, 1.0, L / 2 - 3.6)];
-  const glassG = [B(2.2, 0.8, 0.05, 0, 2.6, L / 2 - 0.08 - 0.05).rotateX(0)];
-  const stacks = [new THREE.CylinderGeometry(0.1, 0.1, 2.2, 10).translate(1.15, 3.0, L / 2 - 2.6), new THREE.CylinderGeometry(0.1, 0.1, 2.2, 10).translate(-1.15, 3.0, L / 2 - 2.6)];
-  const tail = [B(0.25, 0.12, 0.04, 1.0, 1.25, z0 - 0.02), B(0.25, 0.12, 0.04, -1.0, 1.25, z0 - 0.02), B(2.3, 0.05, 0.03, 0, 3.92, z0 - 0.02)];
-  const amb = [B(0.18, 0.1, 0.04, 0.72, 1.25, z0 - 0.02), B(0.18, 0.1, 0.04, -0.72, 1.25, z0 - 0.02)];
-  const heads = [B(0.35, 0.2, 0.05, 0.85, 1.3, L / 2 + 0.6), B(0.35, 0.2, 0.05, -0.85, 1.3, L / 2 + 0.6)];
-  // rear doors: seams
-  const seams = [B(0.04, 2.6, 0.02, 0, 2.6, z0 - 0.01), B(2.5, 0.06, 0.02, 0, 1.28, z0 - 0.01)];
-  const M = (gs: THREE.BufferGeometry[]) => mergeGeometries(gs.map((g) => g.toNonIndexed()));
-  return [
-    { geo: M(trailer), mat: paint }, { geo: M([...under, ...seams]), mat: dark }, { geo: M(wheels), mat: dark }, { geo: M(cabG), mat: cab },
-    { geo: M(glassG), mat: glass }, { geo: M(stacks), mat: steel }, { geo: M(tail), mat: lamp }, { geo: M(amb), mat: amberL }, { geo: M(heads), mat: head },
-  ];
-}
 
 export class Traffic {
   group = new THREE.Group();
@@ -249,21 +125,26 @@ export class Traffic {
 
   async load(onProgress: (f: number) => void) {
     // the cars are built here (vehicles.ts), a type at a time so the loading bar moves
-    const types = [...new Set(FLEET.map((f) => f[0]))];
-    const all = FLEET.reduce((a, f) => a + f[4], 0);
+    const models = await loadCars(import.meta.env.BASE_URL);
+    const types = [...new Set(FLEET.map((f) => f[0]))].filter((t) => models[t] && t !== 'semi');
+    const all = FLEET.filter((f) => f[0] !== 'semi').reduce((a, f) => a + f[4], 0);
     let done = 0;
     for (const type of types) {
-      const lv = [buildCar(type, 0), buildCar(type, 1), buildCar(type, 2)];
-      await new Promise((r) => setTimeout(r, 0));
+      const M = models[type];
       const mine = FLEET.filter((f) => f[0] === type);
       const weight = mine.reduce((a, f) => a + f[4], 0);
-      const levels: Part[][] = lv.map((c, li) => c.parts.map(({ geo, kind }) => ({ geo, kind, mat: carMaterial(kind, li, this.u) })));
-      this.addVariant(type, levels, lv[0].L, lv[0].W, lv[0].H, false, weight, true, Math.ceil((weight / all) * 250) + 12);
+      const levels: Part[][] = M.lods.map((parts, li) => parts.map(({ geo, kind }) => ({ geo, kind, mat: carMaterial(kind, li, this.u) })));
+      this.addVariant(type, levels, M.L, M.W, M.H, false, weight, true, Math.ceil((weight / all) * 250) + 12);
       this.variants[this.variants.length - 1].colors = mine.map((f) => [new THREE.Color(f[2]), f[4]]);
       onProgress(++done / (types.length + 1));
+      await new Promise((r) => setTimeout(r, 0));
     }
-    const semi = semiParts();
-    this.addVariant('semi', [semi, semi, semi], 20.5, 2.55, 4.0, true, 2.2);
+    {
+      const M = models.semi;
+      const levels: Part[][] = M.lods.map((parts, li) => parts.map(({ geo, kind }) => ({ geo, kind, mat: carMaterial(kind, li, this.u) })));
+      this.addVariant('semi', levels, M.L, M.W, M.H, true, 2.2, true);
+      this.variants[this.variants.length - 1].colors = FLEET.filter((f) => f[0] === 'semi').map((f) => [new THREE.Color(f[2]), f[4]]);
+    }
     onProgress(1);
   }
 
@@ -278,7 +159,7 @@ export class Traffic {
         if (ready) { g = new THREE.BufferGeometry(); for (const k of Object.keys(geo.attributes)) g.setAttribute(k, geo.attributes[k]); if (geo.index) g.setIndex(geo.index); }
         else g = levels.indexOf(parts) < li ? geo.clone() : geo;
         g.setAttribute('aLamp', lamp);
-        const im = new THREE.InstancedMesh(g, ready ? mat : truck ? patchTruck(mat, this.u) : upgradeCarMaterial(mat, li, this.u), n);
+        const im = new THREE.InstancedMesh(g, mat, n);
         im.castShadow = li < 2 && (!kind || kind === 'paint' || kind === 'matte'); im.receiveShadow = true;
         if (kind === 'paint') { im.setColorAt(0, WHITE); im.instanceColor!.setUsage(THREE.DynamicDrawUsage); im.userData.paint = true; }
         im.count = 0;
