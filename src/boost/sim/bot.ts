@@ -37,6 +37,8 @@ export function ballPath(w: World): BallPt[] {
   b.pos.copy(w.ball.pos);
   b.vel.copy(w.ball.vel);
   b.w.copy(w.ball.w);
+  // (Heatseeker: the ball homes on a goal, so the path bends the way it really will)
+  if (w.heatOn && w.heat.dir) b.heat = { ...w.heat };
   path = [];
   const frozen = w.phase !== 'play';
   for (let k = 0; k <= 180; k++) {

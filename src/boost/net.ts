@@ -1,6 +1,6 @@
 import Peer, { type DataConnection } from '../core/link.ts';
 import type { Input } from './sim/car.ts';
-import type { Stats, WEvent } from './sim/world.ts';
+import type { GameMode, Stats, WEvent } from './sim/world.ts';
 
 /**
  * Online lobbies, peer to peer over WebRTC (PeerJS's public broker only introduces the browsers).
@@ -62,6 +62,8 @@ export interface LobbyState {
   players: LobbyPlayer[];
   size: 1 | 2 | 3 | 4;
   minutes: number;
+  /** the game mode (missing from an older host: soccar) */
+  mode?: GameMode;
   /** bots: 'even' adds only what evens the teams (4 players in a 2v2: none; 2 v 1: one on the short
    * side), 'full' fills both teams to size, 'none' plays with whoever is there */
   bots: BotMode;
@@ -79,7 +81,7 @@ export type CtlMsg =
   /** a guest changed their name or their car in the lobby */
   | { t: 'me'; name: string; color: number; paint?: number; alt?: [number, number]; rt?: number[] }
   | { t: 'chat'; from: string; text: string }
-  | { t: 'start'; roster: { name: string; team: 0 | 1; color: number; paint?: number; rt?: number[]; bot: boolean; skill: number; owner: string }[]; minutes: number; seed: number }
+  | { t: 'start'; roster: { name: string; team: 0 | 1; color: number; paint?: number; rt?: number[]; bot: boolean; skill: number; owner: string }[]; minutes: number; mode?: GameMode; seed: number }
   | { t: 'toLobby' }
   | { t: 'ping'; ts: number }
   | { t: 'pong'; ts: number }

@@ -238,6 +238,9 @@ export interface ArenaView {
   banner(items: BoardItem[]): void;
   /** the menus' showroom: only the grass and the scenery and sky past it (no bowl, goals, pads, lights) */
   showroom(on: boolean): void;
+  /** Heatseeker: the goal the ball is hunting (+1 orange's, −1 blue's, 0 none) pulses in the sender's
+   * colour, harder the hotter (k 0…1) */
+  heatTarget(dir: number, k: number): void;
 }
 
 /** the shrunk octagon as a loop of (x, y, nx, ny) samples with fanned corners; len = arc length at the wall */
@@ -1542,12 +1545,22 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
   const base = { strip: strip.color.clone(), edge: edgeM.color.clone() };
   const tmpC = new THREE.Color();
   g.add(goalPlane(sideSign, team));
-  g.userData.flash = (age: number, scorer: THREE.Color | null) => {
+  g.userData.flash = (age: number, scorer: THREE.Color | null, lock = 0, lockCol: THREE.Color | null = null, t = 0) => {
     if (!scorer || age > 3.2) {
       strip.color.copy(base.strip);
       edgeM.color.copy(base.edge);
       pl.color.copy(team);
       pl.intensity = 6;
+      // Heatseeker's lock: a warning pulse that quickens with the heat
+      if (lock > 0.01 && lockCol) {
+        const beat = 0.5 + 0.5 * Math.sin(t * (5 + 9 * lock));
+        const k = lock * (0.55 + 0.45 * beat);
+        tmpC.copy(lockCol).multiplyScalar(6 * k + 0.6);
+        strip.color.lerp(tmpC, Math.min(1, k * 1.8));
+        edgeM.color.lerp(tmpC, Math.min(1, k * 1.5));
+        pl.color.lerp(lockCol, Math.min(1, k * 2));
+        pl.intensity = 6 + 55 * k;
+      }
       return;
     }
     // fast strobe that slows and fades, with a hold-on at the start
@@ -2904,6 +2917,9 @@ export function buildArena(): ArenaView {
   // which net last took a goal, and when
   let lastScore: [number, number] | null = null;
   let flashSide = 0, flashT = -99, flashCol: THREE.Color | null = null;
+  // Heatseeker: the net the ball is after, how hot, and each net's eased glow
+  let heatDir = 0, heatHot = 0;
+  const heatK: Record<number, number> = { [-1]: 0, [1]: 0 };
   const pd = pads();
   root.add(pd.group);
   // the dressing that changes with the arena: built on first use, then only shown or hidden
@@ -3006,6 +3022,10 @@ export function buildArena(): ArenaView {
         if (sp) root.add(sp.group);
       }
     },
+    heatTarget(dir, k) {
+      heatDir = dir;
+      heatHot = dir ? 0.6 + 0.4 * k : 0;
+    },
     showroom(on) {
       // (everything but the pitch, its grass and the scenery: hidden, then put back as it was)
       const bowl: THREE.Object3D[] = [sh, goals[-1], goals[1], pd.group, rf, scr.group, snow, ...standsBy.values(), ...lightsBy.values(), ...[...specBy.values()].filter((x): x is Spectacle => !!x).map((x) => x.group)];
@@ -3041,7 +3061,11 @@ export function buildArena(): ArenaView {
         flashT = t;
       }
       lastScore = [score[0], score[1]];
-      for (const s of [-1, 1]) goals[s].userData.flash(t - flashT, s === flashSide ? flashCol : null);
+      for (const s of [-1, 1]) {
+        // (the lock eases in and out, so a turn-round fades one net and lights the other)
+        heatK[s] += ((s === heatDir ? heatHot : 0) - heatK[s]) * 0.12;
+        goals[s].userData.flash(t - flashT, s === flashSide ? flashCol : null, heatK[s], s === 1 ? BLUE : ORANGE, t);
+      }
       for (const m of pd.group.userData.anim as THREE.ShaderMaterial[]) m.uniforms.uT.value = t;
       const sl = pd.sparkLive.array as Float32Array;
       const seeds = (pd.sparks.geometry.attributes.seed as THREE.BufferAttribute).array as Float32Array;

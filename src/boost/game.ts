@@ -19,13 +19,14 @@ import { FX, SH } from './render/fx.ts';
 import { Ribbon, RibbonBatch, RK, type RibbonStyle } from './render/trail.ts';
 import { S, Stage } from './render/stage.ts';
 import { ARENA, PADS, type Team } from './sim/arena.ts';
+import { HEAT, heatLevel } from './sim/heat.ts';
 import { BALL } from './sim/ball.ts';
 import { aerialAssist, devAim } from './sim/assist.ts';
 import { Bot } from './sim/bot.ts';
 import { noInput, type Input } from './sim/car.ts';
 import { V3 } from './sim/math.ts';
 import { primeRocketSim } from './sim/rocketsim.ts';
-import { REPLAY_T, TICK, World, type Player, type WEvent } from './sim/world.ts';
+import { REPLAY_T, TICK, World, type GameMode, type Player, type WEvent } from './sim/world.ts';
 import { UI, type Profile } from './ui.ts';
 
 /**
@@ -193,7 +194,7 @@ export class Game {
   private hiddenTicker: Worker | null = null;
   private padsPrev = new Float32Array(PADS.length);
   private static padKind = setPadKind((k) => !!PADS[k]?.big);
-  private offlineOpts = { size: 2, skill: 0.55, minutes: 5 };
+  private offlineOpts: { size: number; skill: number; minutes: number; mode: GameMode } = { size: 2, skill: 0.55, minutes: 5, mode: 'soccar' };
 
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement) {
     this.stage = new Stage(canvas);
@@ -383,13 +384,13 @@ export class Game {
     this.buildShowcase();
   }
 
-  playOffline(size: number, skill: number, minutes: number): void {
-    this.offlineOpts = { size, skill, minutes };
+  playOffline(size: number, skill: number, minutes: number, mode: GameMode = 'soccar'): void {
+    this.offlineOpts = { size, skill, minutes, mode };
     this.mode = 'offline';
     this.setup(this.botRoster(size, skill, true), true);
     this.me = 0;
     this.pilot = import.meta.env.DEV && this.q.get('pilot') ? new Bot(0, 0.8) : null;
-    this.world.start({ minutes });
+    this.world.start({ minutes, mode });
     this.enterMatch();
   }
 
@@ -565,6 +566,7 @@ export class Game {
     this.ui.showMenu(false);
     this.ui.showLobby(false);
     this.ui.showHud(true);
+    if (this.world.heatOn) this.ui.toast('Heatseeker · every touch locks the ball onto the other goal, a little faster each time. Off the backboard, it turns round.', 5200);
     this.ui.hideEnd();
     // (a fresh pitch for every match)
     this.wear?.clear(this.stage.renderer);
@@ -589,7 +591,7 @@ export class Game {
     ui.onClick = () => this.audio.ui();
     ui.onCaptureStart = () => (this.controls.onCapture = (kind, code) => this.ui.bindTo(kind, code));
     ui.onCaptureEnd = () => (this.controls.onCapture = null);
-    ui.onPlay = (size, skill, minutes) => this.playOffline(size, skill, minutes);
+    ui.onPlay = (size, skill, minutes, mode) => this.playOffline(size, skill, minutes, mode);
     ui.onFreeplay = () => this.freeplay();
     ui.onHost = () => this.hostLobby();
     ui.onJoin = (code) => this.joinLobby(code);
@@ -636,7 +638,7 @@ export class Game {
     // (closing the tab in the middle of a rated match counts the same as leaving it)
     window.addEventListener('pagehide', () => this.abandon());
     ui.onAgain = () => {
-      if (this.mode === 'offline') this.playOffline(this.offlineOpts.size, this.offlineOpts.skill, this.offlineOpts.minutes);
+      if (this.mode === 'offline') this.playOffline(this.offlineOpts.size, this.offlineOpts.skill, this.offlineOpts.minutes, this.offlineOpts.mode);
       else if (this.mode === 'host') this.backToLobby();
     };
     ui.onLobbyTeam = (team) => {
@@ -798,6 +800,7 @@ export class Game {
         players: [{ id: 'host', name: this.ui.profile.name, team: 0, color: this.ui.carColor(), paint: this.ui.carPaint(), alt: this.myAlt(), rt: myRatings(), bot: false, skill: 1, ping: 0 }],
         size: 2,
         minutes: 5,
+        mode: this.ui.lastMode,
         bots: 'none',
         botSkill: 0.55,
         inMatch: false,
@@ -948,12 +951,12 @@ export class Game {
     this.lobbyIdle = false;
     const seed = (Math.random() * 1e9) | 0;
     this.host.newMatch();
-    this.host.broadcast({ t: 'start', roster, minutes: L.minutes, seed });
+    this.host.broadcast({ t: 'start', roster, minutes: L.minutes, mode: L.mode ?? 'soccar', seed });
     this.mode = 'host';
     this.setup(roster, true);
     this.me = roster.findIndex((p) => p.owner === 'host');
     this.world.seed = seed;
-    this.world.start({ minutes: L.minutes });
+    this.world.start({ minutes: L.minutes, mode: L.mode ?? 'soccar' });
     this.enterMatch();
     this.pushLobby();
   }
@@ -1041,7 +1044,7 @@ export class Game {
       this.setup(m.roster, false);
       this.me = m.roster.findIndex((p) => p.owner === this.myId);
       this.world.seed = m.seed;
-      this.world.start({ minutes: m.minutes });
+      this.world.start({ minutes: m.minutes, mode: m.mode ?? 'soccar' });
       // sequence numbers carry on across matches: the host keeps the last one it saw from us
       this.hist = [];
       this.snap = null;
@@ -1349,6 +1352,33 @@ export class Game {
         if (playing) this.audio.perfect(att(b.x, b.y, b.z), pan(b.x, b.y));
         if (e.car === this.me && this.ui.profile.shake) this.cam.shake(22, 0.25);
         if (e.car === this.me && playing) this.controls.rumble(1, 1, 220);
+        break;
+      }
+      case 'heat': {
+        // a lock-on: a flare at the ball, a streak of light toward the net it's now hunting (in the
+        // sender's colour), the lock chirp; off a backboard it all goes bigger
+        const b = w.ball.pos;
+        const big = e.why === 'wall';
+        const lv = Math.min(1, (e.speed - HEAT.START * 0.8) / (HEAT.MAX - HEAT.START * 0.8));
+        const sender = new THREE.Color(e.dir > 0 ? 0x4aa0ff : 0xff8a30);
+        this.fx.burst(b.x, b.y, b.z, big ? 54 : 22 + Math.round(lv * 18), big ? 1500 : 900 + lv * 500, new THREE.Color(3, 1.2 + lv, 0.3 + lv * 0.4), big ? 36 : 26, big ? 0.7 : 0.45, 150);
+        const gx = 0;
+        const gy = e.dir * ARENA.Y;
+        const dx = gx - b.x;
+        const dy = gy - b.y;
+        const dz = 320 - b.z;
+        const L = Math.hypot(dx, dy, dz) || 1;
+        const len = Math.min(L * 0.9, big ? 2600 : 1700);
+        this.fx.beam(b.x, b.y, b.z, b.x + (dx / L) * len, b.y + (dy / L) * len, b.z + (dz / L) * len, sender.clone().multiplyScalar(2.4), big ? 40 : 26, big ? 0.6 : 0.4);
+        this.ball.hit(big ? 3200 : 1500, e.dir > 0 ? 0 : 1);
+        if (playing) {
+          this.audio.heatLock(lv, att(b.x, b.y, b.z), pan(b.x, b.y), big);
+          this.ui.heatPulse(big);
+          if (big) this.ui.feed(`Off the backboard · it's hunting the ${e.dir > 0 ? 'orange' : 'blue'} goal now`, e.dir > 0 ? 0 : 1);
+          // hunting your own net: a nudge of rumble
+          const myTeam = this.me >= 0 ? w.players[this.me]?.team : -1;
+          if (myTeam !== undefined && myTeam >= 0 && (e.dir > 0 ? 1 : 0) === myTeam) this.controls.rumble(0.25, 0.5, 120);
+        }
         break;
       }
       case 'bounce':
@@ -1694,8 +1724,37 @@ export class Game {
       // (no pin over the ball: the ring under it is the only marker)
       this.ballPin.visible = false;
       const sp = w.ball.vel.len();
-      // a streak of light behind a hard-hit ball, in the colour of the team that hit it
-      if (sp > 2300 && this.ball.mesh.visible) {
+      // Heatseeker: embers shed off the burning ball, more and brighter the hotter it is
+      const hot = w.heatOn && w.heat.dir !== 0 && w.phase === 'play' && this.ball.mesh.visible;
+      if (hot) {
+        const lv = heatLevel(w.heat);
+        const v = w.ball.vel;
+        // the flame: soft puffs left behind the ball, lagging its speed so they stream out as a comet
+        // tail, white-yellow at the ball going orange and red as they swell and fade
+        const sp0 = Math.hypot(v.x, v.y, v.z) || 1;
+        this.flameAcc += dt * (70 + 130 * lv) * (this.stage.lean ? 0.4 : 1);
+        while (this.flameAcc >= 1) {
+          this.flameAcc--;
+          const j = () => (Math.random() - 0.5) * BALL.R * 0.9;
+          const back = BALL.R * (0.3 + Math.random() * 0.5);
+          const hot = Math.random();
+          const life = 0.22 + 0.22 * lv + Math.random() * 0.12;
+          this.fx.spark({ x: bp.x - (v.x / sp0) * back + j(), y: bp.y - (v.y / sp0) * back + j(), z: bp.z - (v.z / sp0) * back + j(), vx: v.x * 0.5 + j() * 2, vy: v.y * 0.5 + j() * 2, vz: v.z * 0.5 + j() * 2 + 60, r: 3, g: 1.0 + hot * (0.9 + lv), b: 0.12 + hot * hot * (0.3 + lv * 0.6), life, size: 60 + Math.random() * 50 + 50 * lv, grow: 90 + 90 * lv, drag: 3.2, grav: -120 });
+        }
+        this.emberAcc += dt * (30 + 110 * lv) * (this.stage.lean ? 0.4 : 1);
+        while (this.emberAcc >= 1) {
+          this.emberAcc--;
+          const a = Math.random() * Math.PI * 2;
+          const u = Math.random() * 2 - 1;
+          const q = Math.sqrt(1 - u * u);
+          const r = BALL.R * 0.9;
+          const w2 = 0.6 + Math.random() * 0.4;
+          this.fx.spark({ x: bp.x + Math.cos(a) * q * r, y: bp.y + Math.sin(a) * q * r, z: bp.z + u * r, vx: -v.x * 0.12 + Math.cos(a) * q * 260, vy: -v.y * 0.12 + Math.sin(a) * q * 260, vz: -v.z * 0.12 + u * 260 + 120, r: 3 * w2, g: (0.7 + 1.5 * lv) * w2, b: (0.1 + 0.6 * lv * lv) * w2, life: 0.35 + Math.random() * 0.35, size: 34 + Math.random() * 46 * (1 + lv), drag: 2.2, grav: -260 });
+        }
+      }
+      // a streak of light behind a hard-hit ball, in the colour of the team that hit it (Heatseeker:
+      // a trail of flame whenever it's locked on)
+      if ((sp > 2300 || (hot && sp > 400)) && this.ball.mesh.visible) {
         let rb = this.ribbons.get(BALL_RIBBON);
         if (!rb) {
           rb = { r: [new Ribbon()], fx: this.fx, i: BALL_RIBBON };
@@ -1806,6 +1865,18 @@ export class Game {
     const nearGoal = THREE.MathUtils.smoothstep(Math.abs(w.ball.pos.y), 2500, 5000);
     this.excite = Math.max(this.excite - dt * 0.25, nearGoal * 0.5);
     if (this.wear) this.scuff(dt);
+    // Heatseeker: the hunted net pulses, the ball burns, the bar under the score follows it
+    {
+      const live = w.heatOn && w.phase === 'play' && this.mode !== 'attract';
+      const lv = heatLevel(w.heat);
+      this.arena.heatTarget(live ? w.heat.dir : 0, lv);
+      this.ball.setHeat(live && w.heat.dir !== 0, lv);
+      this.ui.heat(w.heatOn && this.mode !== 'attract' && !this.paused && (w.phase === 'play' || w.phase === 'countdown'), live ? w.heat.dir : 0, lv, w.ball.vel.len());
+      const bp = w.ball.pos;
+      const cp = this.cam.pos;
+      const att = Math.min(1, 2500 / Math.max(800, Math.hypot(bp.x - cp.x, bp.y - cp.y, bp.z - cp.z)));
+      this.audio.heatBurn(live && w.heat.dir ? 0.25 + 0.75 * lv : 0, att, 0);
+    }
     this.arena.update(this.time, w.pads, this.excite, w.score, this.ui.clockText(w.clock, w.overtime));
     this.updateBoards(dt);
 
@@ -1843,6 +1914,9 @@ export class Game {
     this.padsPrev.set(w.pads);
   }
 
+  /** Heatseeker's embers owed to the next frame (fractional) */
+  private emberAcc = 0;
+  private flameAcc = 0;
   /** the boost ribbons per car (−1: the garage's, BALL_RIBBON: the ball's streak), one per nozzle */
   private ribbons = new Map<number, { r: Ribbon[]; fx: FX; i: number }>();
   /** the full-detail boost trails (normal mode; ?plaintrail draws the plain ones, to compare) */
@@ -1852,6 +1926,12 @@ export class Game {
   /** the ribbon look for car i's equipped trail */
   private ribbonStyle(i: number): RibbonStyle {
     if (i === BALL_RIBBON) {
+      // Heatseeker: a comet of flame, longer and whiter the hotter it is
+      if (this.world.heatOn && this.world.heat.dir) {
+        const lv = heatLevel(this.world.heat);
+        // (a thin white-hot core streak; the flame itself is puffs, see the frame loop)
+        return { head: new THREE.Color(3, 2.6, 1.9), body: new THREE.Color(3, 1.1 + lv * 0.9, 0.2 + lv * 0.4), life: 0.16 + 0.18 * lv, w0: 20 + 16 * lv, w1: 4, kind: RK.ENERGY };
+      }
       const t0 = this.world.touches[0] ? this.world.players[this.world.touches[0][0]]?.team : -1;
       const body = t0 === 0 ? new THREE.Color(0.5, 1.1, 3.0) : t0 === 1 ? new THREE.Color(3.0, 1.2, 0.35) : new THREE.Color(1.6, 1.7, 2.0);
       return { head: new THREE.Color(1.6, 1.6, 1.7), body, life: 0.35, w0: 60, w1: 20, kind: 0 };

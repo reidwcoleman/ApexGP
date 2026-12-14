@@ -1,4 +1,5 @@
 import { ARENA_MARGIN, normalAt, sdf } from './arena.ts';
+import { backboard, seek, type Heat } from './heat.ts';
 import { V3 } from './math.ts';
 
 /**
@@ -29,6 +30,8 @@ export class Ball {
   w = new V3();
   /** set when the ball bounced this tick (impact speed, for sound) */
   bounce = 0;
+  /** Heatseeker: when set (a copy of the match's), the ball homes on a goal like the real one does */
+  heat: Heat | null = null;
 
   reset(): void {
     this.pos.set(0, 0, BALL.REST_Z);
@@ -43,7 +46,12 @@ export class Ball {
     this.vel.clampLen(BALL.MAX_SPEED);
     this.w.clampLen(BALL.MAX_W);
     this.pos.addScaled(this.vel, dt);
+    const vy = this.vel.y;
     this.collide();
+    if (this.heat?.dir) {
+      backboard(this.heat, this.pos, vy, this.vel.y);
+      seek(this.heat, this.pos, this.vel, dt);
+    }
   }
 
   collide(): void {

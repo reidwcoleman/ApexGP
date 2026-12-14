@@ -133,14 +133,17 @@ export const AREAS: { id: AreaId; name: string }[] = [
 ];
 const zeroAreas = (): Record<AreaId, number> => ({ attack: 0, defence: 0, positioning: 0, mechanics: 0, speed: 0, boost: 0, teamplay: 0 });
 
-/** the playlists, by team size */
-export type ListId = '1' | '2' | '3' | '4';
+/** the playlists: by team size, and Heatseeker (any size) on its own */
+export type ListId = '1' | '2' | '3' | '4' | 'H';
 export const LISTS: { id: ListId; name: string }[] = [
   { id: '1', name: 'Duel 1v1' },
   { id: '2', name: 'Doubles 2v2' },
   { id: '3', name: 'Standard 3v3' },
   { id: '4', name: 'Chaos 4v4' },
+  { id: 'H', name: 'Heatseeker' },
 ];
+/** a playlist's place in the ratings players send each other online */
+const LIST_IX: Record<ListId, number> = { '1': 0, '2': 1, '3': 2, '4': 3, H: 4 };
 export const PLACEMENTS = 5;
 
 export interface Rate {
@@ -249,7 +252,7 @@ const RD_MIN = 55;
 const newRate = (): Rate => ({ r: START, rd: RD0, games: 0, wins: 0, losses: 0, peak: START, at: 0 });
 
 function blank(): Career {
-  return { v: 2, lists: { '1': newRate(), '2': newRate(), '3': newRate(), '4': newRate() }, games: 0, wins: 0, losses: 0, abandons: 0, mvps: 0, streak: 0, best: 0, minutes: 0, goals: 0, assists: 0, saves: 0, shots: 0, demos: 0, demoed: 0, touches: 0, score: 0, aerials: 0, aerialGoals: 0, hardest: 0, fastestGoal: 0, resets: 0, clears: 0, dodges: 0, kickoffs: 0, kickoffsWon: 0, bigPads: 0, smallPads: 0, dist: 0, superMin: 0, airMin: 0, possMin: 0, areas: zeroAreas(), recent: [] };
+  return { v: 2, lists: { '1': newRate(), '2': newRate(), '3': newRate(), '4': newRate(), H: newRate() }, games: 0, wins: 0, losses: 0, abandons: 0, mvps: 0, streak: 0, best: 0, minutes: 0, goals: 0, assists: 0, saves: 0, shots: 0, demos: 0, demoed: 0, touches: 0, score: 0, aerials: 0, aerialGoals: 0, hardest: 0, fastestGoal: 0, resets: 0, clears: 0, dodges: 0, kickoffs: 0, kickoffsWon: 0, bigPads: 0, smallPads: 0, dist: 0, superMin: 0, airMin: 0, possMin: 0, areas: zeroAreas(), recent: [] };
 }
 
 export function loadCareer(): Career {
@@ -304,10 +307,10 @@ export function rank(r: number): { name: string; tier: number; div: number; into
 /** a bot's skill (0…1) as a rating */
 export const botRating = (skill: number) => Math.round(300 + skill * 1100);
 
-/** your ratings for sending to the others in an online match: [1v1, 2v2, 3v3, 4v4] */
+/** your ratings for sending to the others in an online match: [1v1, 2v2, 3v3, 4v4, Heatseeker] */
 export function myRatings(): number[] {
   const c = loadCareer();
-  return (['1', '2', '3', '4'] as ListId[]).map((k) => Math.round(c.lists[k].r));
+  return (['1', '2', '3', '4', 'H'] as ListId[]).map((k) => Math.round(c.lists[k].r));
 }
 
 /** the best placed playlist, for the main page */
@@ -323,10 +326,15 @@ const clamp = (v: number, a = 0, b = 100) => Math.max(a, Math.min(b, v));
 const Q = Math.LN10 / 400;
 const gRD = (rd: number) => 1 / Math.sqrt(1 + (3 * Q * Q * rd * rd) / (Math.PI * Math.PI));
 
-/** the playlist of a match: the bigger team's size */
+/** the bigger team's size */
+function teamSize(w: World): number {
+  return Math.max(1, Math.min(4, Math.max(w.players.filter((p) => p.team === 0).length, w.players.filter((p) => p.team === 1).length)));
+}
+
+/** the playlist of a match: Heatseeker, or the bigger team's size */
 export function listOf(w: World): ListId {
-  const n = Math.max(1, Math.min(4, Math.max(w.players.filter((p) => p.team === 0).length, w.players.filter((p) => p.team === 1).length)));
-  return String(n) as ListId;
+  if (w.heatOn) return 'H';
+  return String(teamSize(w)) as ListId;
 }
 
 /**
@@ -342,7 +350,7 @@ export function analyse(w: World, me: number, tr: Tracker, online: boolean, mvp:
   const ga = w.score[1 - team];
   const won = !abandoned && gf > ga;
   const list = listOf(w);
-  const size = Number(list);
+  const size = teamSize(w);
   const minutes = Math.max(0.5, tr.t / 60);
   // (rates per five minutes; a short match isn't blown up past what a full one could show)
   const per5 = 5 / Math.max(2.5, minutes);
@@ -384,7 +392,7 @@ export function analyse(w: World, me: number, tr: Tracker, online: boolean, mvp:
   const days = rt.at ? (Date.now() - rt.at) / 86400000 : 0;
   rt.rd = Math.min(RD0, Math.sqrt(rt.rd * rt.rd + 15 * 15 * days));
   // who you played with and against: bots by their skill, people by the ratings they sent, else as you
-  const strength = (q: World['players'][number]) => (q.bot ? botRating(q.skill) : (q.rt?.[size - 1] ?? rt.r));
+  const strength = (q: World['players'][number]) => (q.bot ? botRating(q.skill) : (q.rt?.[LIST_IX[list]] ?? rt.r));
   const others = w.players.filter((q, i) => i !== me);
   const mates = others.filter((q) => q.team === team);
   const opps = others.filter((q) => q.team !== team);

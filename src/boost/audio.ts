@@ -237,6 +237,88 @@ export class Audio {
     }
   }
 
+  /**
+   * Heatseeker's lock-on: a quick rising two-note chirp (higher the hotter it is) over a burst of
+   * flame; a backboard turn (big) adds a deep reversed swell.
+   */
+  heatLock(level: number, att: number, pan: number, big: boolean): void {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const base = 520 + level * 420;
+    for (const [dt, mul] of [[0, 1], [0.075, 1.5]] as const) {
+      const o = ctx.createOscillator();
+      o.type = 'square';
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.frequency.value = 2400;
+      o.frequency.setValueAtTime(base * mul, t + dt);
+      o.frequency.exponentialRampToValueAtTime(base * mul * 1.18, t + dt + 0.06);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.setValueAtTime(0, t + dt);
+      g.gain.linearRampToValueAtTime(0.09 * att, t + dt + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.09);
+      const p = ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, pan));
+      o.connect(f).connect(g).connect(p).connect(this.sfx);
+      o.start(t + dt);
+      o.stop(t + dt + 0.12);
+    }
+    // the flame: bandpassed noise sweeping up
+    const n = this.noiseSrc(1.2);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 0.8;
+    bp.frequency.setValueAtTime(300, t);
+    bp.frequency.exponentialRampToValueAtTime(1800 + level * 1600, t + 0.25);
+    this.env(n.connect(bp), (0.16 + 0.14 * level) * att, 0.01, big ? 0.6 : 0.3, pan);
+    n.stop(t + (big ? 0.8 : 0.45));
+    if (big) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(200, t);
+      lp.frequency.exponentialRampToValueAtTime(1400, t + 0.35);
+      o.frequency.setValueAtTime(60, t);
+      o.frequency.exponentialRampToValueAtTime(140, t + 0.35);
+      this.env(o.connect(lp), 0.22 * att, 0.25, 0.3, pan);
+      o.start();
+      o.stop(t + 0.75);
+    }
+  }
+
+  /**
+   * Heatseeker's burn: a steady roar on the ball while it's locked on, louder and brighter the
+   * hotter it is (level 0 or a far ball fades it out). Called every frame.
+   */
+  heatBurn(level: number, att: number, pan: number): void {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    if (!this.burn) {
+      if (level <= 0) return;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise;
+      src.loop = true;
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.Q.value = 0.7;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      const p = ctx.createStereoPanner();
+      src.connect(f).connect(g).connect(p).connect(this.sfx);
+      src.start();
+      this.burn = { src, f, g, p };
+    }
+    const b = this.burn;
+    const t = ctx.currentTime;
+    b.g.gain.setTargetAtTime(level > 0 ? (0.03 + 0.09 * level) * att : 0, t, 0.08);
+    b.f.frequency.setTargetAtTime(380 + level * 900, t, 0.1);
+    b.p.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.05);
+  }
+  private burn: { src: AudioBufferSourceNode; f: BiquadFilterNode; g: GainNode; p: StereoPannerNode } | null = null;
+
   bounce(speed: number, att: number, pan: number): void {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;

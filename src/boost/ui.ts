@@ -19,7 +19,7 @@ import { asMap, asTime, MAP_IDS, MAPS, TIME_IDS, TIMES, type MapId, type MapLook
 import { AREAS, headline, LISTS, loadCareer, PLACEMENTS, rank, type Career, type ListId, type MatchReport } from './career.ts';
 import { loadCode, mirror, saveCode } from './save.ts';
 import { BODIES, BOOM_DEFS, BOOMS, DECALS, FINISHES, GLOWS, packLoadout, packPaint, RIMS, TINTS, TOPPERS, TRAIL_DEFS, TRAILS } from './loadout.ts';
-import type { Stats } from './sim/world.ts';
+import type { GameMode, Stats } from './sim/world.ts';
 import { inviteLink } from '../core/invite';
 import { chromebook } from '../core/chromebook';
 
@@ -43,6 +43,8 @@ const ICON = {
   controls: svg('<path d="M6.5 8h11a4.5 4.5 0 0 1 4.3 5.8l-1 3.4a2.4 2.4 0 0 1-4.1.9L14.6 16H9.4l-2.1 2.1a2.4 2.4 0 0 1-4.1-.9l-1-3.4A4.5 4.5 0 0 1 6.5 8z"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r=".6"/><circle cx="18" cy="13.5" r=".6"/>'),
   back: svg('<path d="M15 5l-7 7 7 7"/>'),
   go: svg('<path d="M7 4.5v15l12-7.5z"/>'),
+  ball: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.2l3.3 2.4-1.3 3.9h-4l-1.3-3.9z"/><path d="M12 3.5v3.7M15.3 9.6l3.7-1.2M14 13.5l2.3 3.2M10 13.5l-2.3 3.2M8.7 9.6L5 8.4"/>'),
+  heat: svg('<circle cx="14.5" cy="12.5" r="5.5"/><path d="M14.5 9.6c1.6 1 2 2.6 1.2 3.9-.6 1-1.9 1.3-2.8.7"/><path d="M8.5 9.5H2.5M8 12.5H4.5M8.5 15.5H2.5"/>'),
 };
 const TIME_ICON: Record<TimeId, string> = {
   morning: svg('<path d="M3 18h18M6 18a6 6 0 0 1 12 0"/><path d="M12 6v2M5.6 9.6l1.4 1.4M18.4 9.6L17 11"/>'),
@@ -222,7 +224,7 @@ export function saveProfile(p: Profile): void {
 export class UI {
   readonly root: HTMLElement;
   private $ = <T extends HTMLElement = HTMLElement>(s: string) => this.root.querySelector(s) as T;
-  onPlay: (size: number, skill: number, minutes: number) => void = () => {};
+  onPlay: (size: number, skill: number, minutes: number, mode: GameMode) => void = () => {};
   onFreeplay: () => void = () => {};
   onHost: () => void = () => {};
   onJoin: (code: string) => void = () => {};
@@ -233,7 +235,7 @@ export class UI {
   onLobbyLeave: () => void = () => {};
   /** the lobby's Garage button */
   onLobbyGarage: () => void = () => {};
-  onLobbyOpt: (o: Partial<Pick<LobbyState, 'size' | 'minutes' | 'bots' | 'botSkill' | 'map' | 'time'>>) => void = () => {};
+  onLobbyOpt: (o: Partial<Pick<LobbyState, 'size' | 'minutes' | 'mode' | 'bots' | 'botSkill' | 'map' | 'time'>>) => void = () => {};
   onLobbyKick: (id: string) => void = () => {};
   onChat: (text: string) => void = () => {};
   onResume: () => void = () => {};
@@ -258,6 +260,8 @@ export class UI {
   private playSize = 2;
   private playSkill = 0.55;
   private playMin = 5;
+  /** the game mode picked last (offline play and new lobbies start on it) */
+  lastMode: GameMode = 'soccar';
   private toastT = 0;
   /** the points pop-ups in a run: their total, and when the run ends */
   private awardSum = 0;
@@ -301,6 +305,11 @@ export class UI {
     </div>
     <div class="screen" id="s-play" hidden>
       <div class="playgrid"><div class="pcol">
+      <div class="mhead">Game mode</div>
+      <div class="modes" id="seg-mode">
+        <button class="mode on" data-mode="soccar"><i class="mi">${ICON.ball}</i><span><b>Soccar</b><em>The classic. Hit it in.</em></span></button>
+        <button class="mode hs" data-mode="heat"><i class="mi">${ICON.heat}</i><span><b>Heatseeker</b><em>Every touch sends it hunting a goal.</em></span></button>
+      </div>
       <div class="row3">
         <div><div class="mhead">Team size</div><div class="seg" id="seg-size"><button data-v="1">1v1</button><button data-v="2" class="on">2v2</button><button data-v="3">3v3</button></div></div>
         <div><div class="mhead">Bot skill</div><div class="seg" id="seg-skill"><button data-v="0.3">Rookie</button><button data-v="0.55" class="on">Pro</button><button data-v="0.85">All-Star</button></div></div>
@@ -404,6 +413,7 @@ export class UI {
     <div class="opts" id="l-host-opts">
       <div class="opt"><label>Bots</label><div class="seg small" id="l-fill" title="Even teams: bots only make up a short side (4 players in a 2v2 = no bots, 2 v 1 = one bot). Fill seats: every empty seat up to the team size."><button data-v="even">Even teams</button><button data-v="full">Fill seats</button><button data-v="none">No bots</button></div></div>
       <div class="opt" id="l-size-opt"><label>Team size</label><div class="seg small" id="l-size"><button data-v="1">1v1</button><button data-v="2">2v2</button><button data-v="3">3v3</button><button data-v="4">4v4</button></div></div>
+      <div class="opt"><label>Mode</label><div class="seg small" id="l-mode"><button data-v="soccar">Soccar</button><button data-v="heat">Heatseeker</button></div></div>
       <div class="opt"><label>Length</label><div class="seg small" id="l-min"><button data-v="3">3 min</button><button data-v="5">5 min</button><button data-v="10">10 min</button></div></div>
       <div class="opt full"><label>Arena</label><div class="arenas small" id="l-map">${arenaCards()}</div></div>
       <div class="opt"><label>Time of day</label><div class="pills small" id="l-time">${timePills()}</div></div>
@@ -419,6 +429,7 @@ export class UI {
 
 <div class="hud" id="hud" hidden>
   <div class="sb"><div class="s b"><span id="h-sb">0</span></div><div class="clock" id="h-clk"><span>5:00</span></div><div class="s o"><span id="h-so">0</span></div></div>
+  <div class="heatbar" id="h-heat"><i class="hb-ar l"><b></b><b></b><b></b></i><span class="hb-c"><span class="hb-t"><svg viewBox="0 0 24 24"><path d="M12 2.5c.6 3.2 3.4 4.8 4.6 7.6 1.6 3.6-.4 8.4-4.6 9.4-4.4 1-8-2.4-7.6-6.6.2-2.4 1.6-3.8 2.6-5 .2 1.8 1 2.8 2 3.2C8.6 8.6 10.4 5.4 12 2.5z"/></svg>Heatseeker</span><span class="hb-sp" id="h-heat-sp">Ready</span><span class="hb-pips">${'<i></i>'.repeat(8)}</span></span><i class="hb-ar r"><b></b><b></b><b></b></i></div>
   <div class="feed"></div>
   <div class="boost"><svg viewBox="0 0 200 200" id="h-bsvg"></svg><div class="num" id="h-bn">33</div><div class="lbl">BOOST</div></div>
   <div class="count" id="h-count"></div>
@@ -509,6 +520,16 @@ export class UI {
     seg('#seg-size', (v) => (this.playSize = Number(v)));
     seg('#seg-skill', (v) => (this.playSkill = Number(v)));
     seg('#seg-min', (v) => (this.playMin = Number(v)));
+    const pickMode = (v: string) => {
+      this.lastMode = v === 'heat' ? 'heat' : 'soccar';
+      this.$('#s-play').classList.toggle('heat', this.lastMode === 'heat');
+    };
+    this.$('#seg-mode').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-mode]');
+      if (!b) return;
+      this.$('#seg-mode').querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b));
+      pickMode(b.dataset.mode!);
+    });
     seg('#seg-map', (v) => {
       this.profile.map = asMap(v);
       this.save();
@@ -574,7 +595,7 @@ export class UI {
     });
     for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) sbBoost.addEventListener(ev, () => hold(false));
     this.$('#sb-boom').addEventListener('click', () => this.onPreview('boom'));
-    this.$('#b-go').addEventListener('click', () => this.onPlay(this.playSize, this.playSkill, this.playMin));
+    this.$('#b-go').addEventListener('click', () => this.onPlay(this.playSize, this.playSkill, this.playMin, this.lastMode));
     this.$('#b-free').addEventListener('click', () => this.onFreeplay());
     this.$('#b-games').addEventListener('click', () => (location.href = './play.html?pick'));
     this.$('#b-host').addEventListener('click', () => this.onHost());
@@ -659,6 +680,10 @@ export class UI {
     this.$('#l-leave').addEventListener('click', () => this.onLobbyLeave());
     seg('#l-size', (v) => this.onLobbyOpt({ size: Number(v) as 1 | 2 | 3 | 4 }));
     seg('#l-min', (v) => this.onLobbyOpt({ minutes: Number(v) }));
+    seg('#l-mode', (v) => {
+      this.lastMode = v === 'heat' ? 'heat' : 'soccar';
+      this.onLobbyOpt({ mode: this.lastMode });
+    });
     seg('#l-fill', (v) => this.onLobbyOpt({ bots: (v === 'full' || v === 'none' ? v : 'even') as BotMode }));
     // your name, changed right in the lobby (Enter or leaving the box keeps it; an empty box puts it back)
     const ln = this.$('#l-name') as HTMLInputElement;
@@ -1054,13 +1079,14 @@ export class UI {
     this.$('#l-start').style.display = host ? '' : 'none';
     const plan = botPlan(l);
     const nb = plan.blue + plan.orange;
-    const kick = `Kick-off: ${plan.size}v${plan.size}` + (nb ? ` · ${nb} bot${nb > 1 ? 's' : ''} (${plan.blue ? plan.blue + ' blue' : ''}${plan.blue && plan.orange ? ', ' : ''}${plan.orange ? plan.orange + ' orange' : ''})` : ' · no bots');
+    const kick = `Kick-off: ${l.mode === 'heat' ? 'Heatseeker ' : ''}${plan.size}v${plan.size}` + (nb ? ` · ${nb} bot${nb > 1 ? 's' : ''} (${plan.blue ? plan.blue + ' blue' : ''}${plan.blue && plan.orange ? ', ' : ''}${plan.orange ? plan.orange + ' orange' : ''})` : ' · no bots');
     this.$('#l-wait').textContent = host ? kick : `${kick} · waiting for the host to start… open the garage to customize your car meanwhile`;
     const mark = (id: string, v: string) => this.$(id).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.getAttribute('data-v') === v));
     mark('#l-size', String(l.size));
     // (the team size only matters when every seat is filled)
     this.$('#l-size-opt').style.display = l.bots === 'full' ? '' : 'none';
     mark('#l-min', String(l.minutes));
+    mark('#l-mode', l.mode ?? 'soccar');
     mark('#l-fill', l.bots ?? 'none');
     mark('#l-map', asMap(l.map));
     mark('#l-time', asTime(l.time));
@@ -1075,6 +1101,30 @@ export class UI {
   }
 
   // ------------------------------------------------------------ hud
+  /** Heatseeker's bar under the scoreboard: on (the mode), dir the goal it's hunting (+1 orange's, −1
+   * blue's, 0 waiting for the kickoff touch), level 0…1, its speed */
+  heat(on: boolean, dir: number, level: number, speed: number): void {
+    const el = this.$('#h-heat');
+    el.classList.toggle('on', on);
+    if (!on) return;
+    el.classList.toggle('to-o', dir > 0);
+    el.classList.toggle('to-b', dir < 0);
+    el.style.setProperty('--hk', level.toFixed(3));
+    const pips = el.querySelectorAll<HTMLElement>('.hb-pips i');
+    const lit = dir ? Math.max(1, Math.round(level * pips.length)) : 0;
+    pips.forEach((p, i) => p.classList.toggle('on', i < lit));
+    setText(this.$('#h-heat-sp'), dir ? `${Math.round(speed * 0.036)} km/h` : 'Touch to lock');
+  }
+
+  /** a lock-on (or a backboard turn, big): the bar flares */
+  heatPulse(big: boolean): void {
+    const el = this.$('#h-heat');
+    el.classList.remove('pulse', 'big');
+    void el.offsetWidth;
+    el.classList.add('pulse');
+    if (big) el.classList.add('big');
+  }
+
   score(s: [number, number], clock: number, overtime: boolean, free = false): void {
     for (const [id, v] of [['#h-sb', s[0]], ['#h-so', s[1]]] as const) {
       const el = this.$(id);
@@ -1561,7 +1611,7 @@ function statsHTML(c: Career): string {
     <div class="mhead sm">Last matches</div>
     <div class="st-recent">${c.recent
       .slice(0, 15)
-      .map((m) => `<div class="rm ${m.won ? 'w' : 'l'}"><b>${m.won ? 'W' : 'L'}</b><span>${m.gf}–${m.ga} <i>${(LISTS.find((l) => l.id === m.list)?.name ?? '').split(' ')[1] ?? ''}${m.online ? ' · online' : ''}${m.abandoned ? ' · left' : ''}${m.mvp ? ' · MVP' : ''}</i></span><span>${m.goals}G ${m.assists ?? 0}A ${m.saves}S · ${m.perf} perf</span><em class="${m.delta >= 0 ? 'up' : 'dn'}">${m.delta >= 0 ? '+' : ''}${m.delta}</em></div>`)
+      .map((m) => `<div class="rm ${m.won ? 'w' : 'l'}"><b>${m.won ? 'W' : 'L'}</b><span>${m.gf}–${m.ga} <i>${(LISTS.find((l) => l.id === m.list)?.name ?? '').split(' ').pop()}${m.online ? ' · online' : ''}${m.abandoned ? ' · left' : ''}${m.mvp ? ' · MVP' : ''}</i></span><span>${m.goals}G ${m.assists ?? 0}A ${m.saves}S · ${m.perf} perf</span><em class="${m.delta >= 0 ? 'up' : 'dn'}">${m.delta >= 0 ? '+' : ''}${m.delta}</em></div>`)
       .join('')}</div>
     ${save}`;
 }

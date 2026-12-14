@@ -46,6 +46,13 @@ export class BallView {
   private uT = { value: 0 };
   /** 0…1 how fast it's going (the seams and the rim burn brighter) */
   private uSpd = { value: 0 };
+  /** Heatseeker: 0…1 how hot (eased), and whether it's locked on at all (eased 0…1) */
+  private uHeat = { value: 0 };
+  private uHeatOn = { value: 0 };
+  private heatWant = 0;
+  private heatOnWant = 0;
+  /** the halo's own colour (the toucher's, or embers when it's hot) */
+  private uHalo = { value: new THREE.Color(1, 1, 1) };
 
   constructor() {
     const pts = panelCentres();
@@ -59,9 +66,11 @@ export class BallView {
       sh.uniforms.uCol = this.uCol;
       sh.uniforms.uT = this.uT;
       sh.uniforms.uSpd = this.uSpd;
+      sh.uniforms.uHeat = this.uHeat;
+      sh.uniforms.uHeatOn = this.uHeatOn;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDir;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDir = normalize(position);');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vDir;\nuniform vec3 uPts[32];\nuniform float uHit;\nuniform vec3 uCol;\nuniform float uT;\nuniform float uSpd;\nfloat bbH;\nfloat bbAO;\nfloat bbPlate;\nfloat bbWear;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vDir;\nuniform vec3 uPts[32];\nuniform float uHit;\nuniform vec3 uCol;\nuniform float uT;\nuniform float uSpd;\nuniform float uHeat;\nuniform float uHeatOn;\nfloat bbH;\nfloat bbAO;\nfloat bbPlate;\nfloat bbWear;')
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
@@ -111,6 +120,8 @@ export class BallView {
           base = mix(base, vec3(0.92, 0.93, 0.95), chamfer * 0.55 * (1.0 - bbPlate * 0.5));
           base *= bbAO;
           diffuseColor.rgb = mix(base, vec3(0.03, 0.032, 0.038), seam);
+          // Heatseeker: the shell scorches toward charcoal as it heats
+          diffuseColor.rgb *= 1.0 - uHeatOn * (0.25 + 0.45 * uHeat);
           `,
         )
         .replace(
@@ -123,7 +134,19 @@ export class BallView {
           totalEmissiveRadiance += uCol * (seamE * 0.8 + inset * (0.6 * uHit + 0.25 * uSpd) + pent * 0.1 * uSpd);
           // a rim of the last toucher's light round the silhouette
           float rimV = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
-          totalEmissiveRadiance += uCol * rimV * (0.3 * uSpd + 0.6 * uHit);`,
+          totalEmissiveRadiance += uCol * rimV * (0.3 * uSpd + 0.6 * uHit);
+          // Heatseeker: molten seams and cracks through the plates, ember orange going white-hot, a
+          // slow boil crawling over it, the rim burning
+          if (uHeatOn > 0.001) {
+            float hk = uHeat;
+            vec3 lava = mix(vec3(1.0, 0.22, 0.02), vec3(1.0, 0.62, 0.18), smoothstep(0.0, 0.6, hk));
+            lava = mix(lava, vec3(1.0, 0.92, 0.75), smoothstep(0.65, 1.0, hk));
+            float boil = 0.55 + 0.45 * sin(dot(d, vec3(4.1, 3.3, 5.2)) * 3.0 + uT * (3.0 + 5.0 * hk)) * sin(dot(d, vec3(-2.7, 5.1, 1.9)) * 4.0 - uT * 2.3);
+            float cracks = comb * bbPlate * (0.4 + 1.6 * hk) * boil;
+            float molten = seam * (1.4 + 5.0 * hk) * (0.75 + 0.25 * flow) + inset * (0.5 + 2.0 * hk) + cracks + (1.0 - bbPlate) * hk * 0.5 * boil;
+            totalEmissiveRadiance += lava * molten * uHeatOn;
+            totalEmissiveRadiance += lava * rimV * (0.6 + 1.8 * hk) * uHeatOn;
+          }`,
         )
         // the shell satin, the plates polished metal (scuffed), the seams matte
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.46 + 0.12 * bbWear, 0.42 + 0.14 * bbWear, bbPlate);\nroughnessFactor = mix(roughnessFactor, 0.8, seam);')
@@ -206,7 +229,7 @@ export class BallView {
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
-      uniforms: { uK: { value: 0 }, uCol: this.uCol },
+      uniforms: { uK: { value: 0 }, uCol: this.uHalo },
       vertexShader: `varying vec3 vN; varying vec3 vV; void main(){ vN = normalize(normalMatrix*normal); vec4 mv = modelViewMatrix*vec4(position,1.); vV = normalize(-mv.xyz); gl_Position = projectionMatrix*mv; }`,
       fragmentShader: `uniform float uK; uniform vec3 uCol; varying vec3 vN; varying vec3 vV; void main(){ float f = pow(max(1.0 - abs(dot(normalize(vN), normalize(vV))), 0.0), 2.5); gl_FragColor = vec4(uCol * f * uK * 1.5, f*uK); }`,
     });
@@ -230,6 +253,12 @@ export class BallView {
     u.uH.value = Math.min(1, h / 1600);
   }
 
+  /** Heatseeker: on = locked on to a goal, level 0…1 how hot (both eased in update()) */
+  setHeat(on: boolean, level: number): void {
+    this.heatOnWant = on ? 1 : 0;
+    this.heatWant = level;
+  }
+
   hit(power: number, team: number): void {
     this.uHit.value = Math.min(1, 0.3 + power / 3000);
     this.uCol.value.set(team === 0 ? 0x4aa0ff : team === 1 ? 0xff8a30 : 0xffffff);
@@ -249,9 +278,16 @@ export class BallView {
     this.uHit.value = Math.max(0, this.uHit.value - dt * 1.6);
     this.uT.value += dt;
     this.uSpd.value += (THREE.MathUtils.smoothstep(speed, 1800, 4500) - this.uSpd.value) * Math.min(1, dt * 6);
-    (this.glow.material as THREE.ShaderMaterial).uniforms.uK.value = THREE.MathUtils.smoothstep(speed, 2500, 5000) * 0.9 + this.uHit.value * 0.4;
+    this.uHeatOn.value += (this.heatOnWant - this.uHeatOn.value) * Math.min(1, dt * 3);
+    this.uHeat.value += (this.heatWant - this.uHeat.value) * Math.min(1, dt * 2.5);
+    const hk = this.uHeatOn.value;
+    // the halo: the toucher's colour, turning to embers as it heats
+    this.uHalo.value.copy(this.uCol.value).lerp(tHalo.setRGB(1.0, 0.36 + 0.4 * this.uHeat.value, 0.08 + 0.3 * this.uHeat.value * this.uHeat.value), hk);
+    (this.glow.material as THREE.ShaderMaterial).uniforms.uK.value = Math.max(THREE.MathUtils.smoothstep(speed, 2500, 5000) * 0.9 + this.uHit.value * 0.4, hk * (0.35 + 0.65 * this.uHeat.value));
   }
 }
+
+const tHalo = new THREE.Color();
 
 /** 1 over the flat floor, fading to 0 where it curves up into a wall (the distance to the walls, read
  * halfway up, where they stand upright and the floor and the ceiling are both well away) */
