@@ -365,7 +365,7 @@ function openHere() {
   const f = document.createElement('iframe');
   f.id = 'hub-f';
   f.src = dest();
-  f.allow = 'fullscreen; autoplay; gamepad; clipboard-read; clipboard-write; microphone; camera; screen-wake-lock; web-share; serial';
+  f.allow = 'fullscreen; autoplay; gamepad; clipboard-read; clipboard-write; microphone; camera; screen-wake-lock; web-share; serial; usb; hid';
   f.allowFullscreen = true;
   f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483647;background:#000';
   document.body.appendChild(f);
@@ -390,7 +390,7 @@ function openBlank() {
   d.head.appendChild(style);
   const f = d.createElement('iframe');
   f.src = dest();
-  f.allow = 'fullscreen; autoplay; gamepad; clipboard-read; clipboard-write; microphone; camera; screen-wake-lock; web-share; serial';
+  f.allow = 'fullscreen; autoplay; gamepad; clipboard-read; clipboard-write; microphone; camera; screen-wake-lock; web-share; serial; usb; hid';
   f.allowFullscreen = true;
   d.body.appendChild(f);
   f.focus();

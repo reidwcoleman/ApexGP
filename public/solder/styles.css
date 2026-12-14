@@ -267,3 +267,50 @@ a { color: var(--link); }
 }
 .prefs > label#prefUrlsRow { flex-direction: column; align-items: stretch; gap: 6px; }
 #prefUrls { height: auto; min-height: 64px; font: 12px/1.4 var(--mono); padding: 6px 8px; resize: vertical; }
+
+.fw-log { margin: 0; max-height: 170px; overflow: auto; font: 11.5px/1.45 var(--mono); background: var(--bg); border: 1px solid var(--line); padding: 8px; white-space: pre-wrap; color: var(--fg-2); }
+.fw-log .err { color: #da5b4a; }
+.cert-list { list-style: none; margin: 6px 0; padding: 0; border: 1px solid var(--line); max-height: 120px; overflow: auto; }
+.cert-list li { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; font-size: 12.5px; }
+.cert-list li + li { border-top: 1px solid var(--line); }
+.cert-list button { color: var(--fg-3); }
+#certAddForm { display: flex; gap: 8px; margin-bottom: 6px; }
+#certAddForm .field { flex: 1; }
+
+/* debugger */
+.dbg-bar { padding: 8px 14px 4px; display: flex; align-items: center; gap: 8px; }
+.dbg-ctl { display: flex; gap: 2px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 2px; }
+.dbg-ctl button { width: 28px; height: 26px; display: grid; place-items: center; border-radius: 3px; color: var(--primary); }
+.dbg-ctl button:hover { background: var(--bg-hover); }
+.dbg-ctl svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.dbg-ctl #dbgCont svg { fill: currentColor; }
+.dbg-ctl #dbgStop { color: #c0392b; }
+.dbg-scroll { overflow: auto; flex: 1; }
+.dbg-sec > summary { padding: 6px 14px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--fg-strong); cursor: pointer; border-top: 1px solid var(--line); user-select: none; }
+.dbg-list { font: 12px/1.6 var(--mono); padding: 0 0 6px; }
+.dbg-list .row { display: flex; gap: 6px; padding: 0 14px 0 22px; white-space: nowrap; }
+.dbg-list .row .n { color: #8e44ad; }
+.dbg-list .row .v { color: var(--fg-strong); overflow: hidden; text-overflow: ellipsis; }
+.dbg-list .row .t { color: var(--fg-3); margin-left: auto; padding-left: 8px; }
+.dbg-list .row.changed .v { color: #d35400; }
+.dbg-list .hd { padding: 2px 14px; color: var(--fg-2); font-size: 11px; }
+.dbg-list .row.frame { cursor: pointer; }
+.dbg-list .row.frame:hover { background: var(--bg-hover); }
+.dbg-list .row.frame.lib .n { color: var(--fg-3); }
+.dbg-list .row.frame.top { background: rgba(241, 196, 15, .18); }
+.dbg-list .row input { margin: 0; }
+.dbg-list .empty { padding: 0 14px 0 22px; color: var(--fg-3); font-family: var(--sans, inherit); }
+#dbgWatchForm { padding: 0 14px 6px 22px; }
+#dbgWatchForm .field { height: 26px; font-size: 12px; }
+.dbg-pins { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px 4px; padding: 4px 14px 12px; }
+.dbg-pins .pin { display: flex; flex-direction: column; align-items: center; gap: 2px; font: 10px var(--mono); color: var(--fg-2); }
+.dbg-pins .dot { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--fg-3); }
+.dbg-pins .high .dot { background: #f39c12; border-color: #e67e22; box-shadow: 0 0 6px rgba(243, 156, 18, .7); }
+.dbg-pins .low .dot { background: var(--fg-3); }
+.dbg-pins .led { color: var(--fg-strong); font-weight: 700; }
+.monaco-editor .solder-bp { background: #e51400; border-radius: 50%; width: 9px !important; height: 9px !important; margin-left: 5px; margin-top: 5px; }
+.monaco-editor .solder-bp.off { background: transparent; border: 1.5px solid #e51400; }
+.monaco-editor .solder-bp-hint { background: rgba(229, 20, 0, .35); border-radius: 50%; width: 9px !important; height: 9px !important; margin-left: 5px; margin-top: 5px; }
+.monaco-editor .solder-cur-line { background: rgba(255, 238, 0, .22); }
+.monaco-editor .solder-cur-arrow::before { content: ''; position: absolute; left: 3px; top: 4px; border: 6px solid transparent; border-left: 9px solid #f1c40f; }
+.theme-dark .monaco-editor .solder-cur-line { background: rgba(255, 238, 0, .12); }

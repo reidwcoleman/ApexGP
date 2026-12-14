@@ -38,7 +38,7 @@
     <a id="backLink" class="tb-back" hidden title="Back to games" aria-label="Back to games"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></a>
     <button id="verifyBtn" class="tb-btn" title="Verify" aria-label="Verify"><svg viewBox="0 0 24 24"><path d="M5.5 12.5l4 4L18.5 7.5"/></svg></button>
     <button id="uploadBtn" class="tb-btn" title="Upload" aria-label="Upload"><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg></button>
-    <button id="debugBtn" class="tb-btn" title="Start Debugging (not available for this board)" aria-label="Debug" disabled><svg viewBox="0 0 24 24"><path d="M8 6v12l10-6z"/></svg></button>
+    <button id="debugBtn" class="tb-btn" title="Start Debugging" aria-label="Debug"><svg viewBox="0 0 24 24"><path d="M8 6v12l10-6z"/></svg></button>
     <div class="board-select" id="boardSelect">
       <button id="boardSelBtn" class="bs-btn" aria-haspopup="listbox">
         <svg class="bs-usb" viewBox="0 0 24 24"><path d="M12 3v14M12 3l-2.5 3h5zM8 10v2.5l4 2.5M16 8v3l-4 2.5"/><circle cx="12" cy="19" r="2"/><rect x="6.8" y="8" width="2.4" height="2.4" rx=".4"/><circle cx="16" cy="7" r="1.2"/></svg>
@@ -60,6 +60,7 @@
       <button data-panel="sketchbook" title="Sketchbook"><svg viewBox="0 0 24 24"><path d="M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4.5l2 2.5H19a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg></button>
       <button data-panel="boards" title="Boards Manager"><svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1.5"/><rect x="9" y="9.5" width="6" height="5" rx=".5"/><path d="M7 3.5V6M10.5 3.5V6M14 3.5V6M17 3.5V6M7 18v2.5M10.5 18v2.5M14 18v2.5M17 18v2.5"/></svg></button>
       <button data-panel="libraries" title="Library Manager"><svg viewBox="0 0 24 24"><path d="M4 19V5M8 19V5M12 19l-1-14M15.5 5.5l3.5 13"/></svg></button>
+      <button data-panel="debug" title="Debug"><svg viewBox="0 0 24 24"><path d="M9 7.5a3 3 0 0 1 6 0M8 9h8v5a4 4 0 0 1-8 0zM12 9v9M4 13h4M16 13h4M5 8.5l3 1.5M19 8.5l-3 1.5M5 18l3-1.6M19 18l-3-1.6"/></svg></button>
       <button data-panel="search" title="Search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg></button>
       <div class="spacer"></div>
       <button data-action="preferences" title="Preferences"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
@@ -89,6 +90,28 @@
         <div id="libList" class="cards"></div>
       </div>
       <!-- search -->
+      <div class="sp-body" data-for="debug">
+        <div class="dbg-bar">
+          <button id="dbgStart" class="btn-primary">Start Debugging</button>
+          <div id="dbgCtl" class="dbg-ctl" hidden>
+            <button id="dbgCont" title="Continue (F5)" aria-label="Continue"><svg viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></svg></button>
+            <button id="dbgPause" title="Pause (F6)" aria-label="Pause" hidden><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+            <button id="dbgOver" title="Step Over (F10)" aria-label="Step Over"><svg viewBox="0 0 24 24"><path d="M4 13a8 8 0 0 1 15-3M19 5v5h-5"/><circle cx="12" cy="18" r="1.6"/></svg></button>
+            <button id="dbgInto" title="Step Into (F11)" aria-label="Step Into"><svg viewBox="0 0 24 24"><path d="M12 3v11M7.5 9.5L12 14l4.5-4.5"/><circle cx="12" cy="19" r="1.6"/></svg></button>
+            <button id="dbgOut" title="Step Out (Shift+F11)" aria-label="Step Out"><svg viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5"/><circle cx="12" cy="19" r="1.6"/></svg></button>
+            <button id="dbgRestart" title="Restart" aria-label="Restart"><svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2-5M5 4v4h4"/></svg></button>
+            <button id="dbgStop" title="Stop (Shift+F5)" aria-label="Stop"><svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1"/></svg></button>
+          </div>
+        </div>
+        <p id="dbgStatus" class="note">Runs the sketch on a simulated board so you can pause it, step through it line by line and watch its variables. Click left of a line number to add a breakpoint.</p>
+        <div class="dbg-scroll">
+          <details open class="dbg-sec"><summary>Variables</summary><div id="dbgVars" class="dbg-list"></div></details>
+          <details open class="dbg-sec"><summary>Watch</summary><form id="dbgWatchForm"><input id="dbgWatchIn" class="field" placeholder="Add a variable to watch"></form><div id="dbgWatch" class="dbg-list"></div></details>
+          <details open class="dbg-sec"><summary>Call Stack</summary><div id="dbgStack" class="dbg-list"></div></details>
+          <details open class="dbg-sec"><summary>Breakpoints</summary><div id="dbgBps" class="dbg-list"></div></details>
+          <details open class="dbg-sec"><summary>Board</summary><div id="dbgPins" class="dbg-pins"></div></details>
+        </div>
+      </div>
       <div class="sp-body" data-for="search">
         <form class="sp-row" id="findForm"><input id="findInput" class="field" placeholder="Search in this sketch"></form>
         <div class="sp-row small"><label class="check"><input type="checkbox" id="findCase"> Match case</label><label class="check"><input type="checkbox" id="findWord"> Whole word</label></div>
@@ -197,7 +220,34 @@
 <dialog id="bootDlg" class="dlg narrow">
   <div class="dlg-head"><h3>Allow the board in upload mode</h3></div>
   <p>The board restarted into upload mode and appeared as a new USB device. Chrome needs you to allow it once; after that, uploads to this board run on their own.</p>
-  <div class="dlg-foot"><button class="btn-secondary" data-close>Cancel</button><button id="bootPick" class="btn-primary">Choose the board</button></div>
+  <div class="dlg-foot"><button class="btn-secondary" data-close>Cancel</button><button id="bootAlt" class="btn-secondary" hidden>Download instead</button><button id="bootPick" class="btn-primary">Choose the board</button></div>
+</dialog>
+
+<!-- Firmware Updater -->
+<dialog id="fwDlg" class="dlg">
+  <div class="dlg-head"><h3>Firmware Updater</h3><button class="icon" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="prefs">
+    <p class="small dim" style="margin:0">Updates the WiFi module on the board. Your sketch is replaced while updating: upload it again afterwards.</p>
+    <label>1. Select board <select id="fwBoard" class="field-sm"></select></label>
+    <label>2. Select firmware version <select id="fwVersion" class="field-sm"></select></label>
+    <pre id="fwLog" class="fw-log" hidden></pre>
+  </div>
+  <div class="dlg-foot"><button class="btn-secondary" data-close>Close</button><button id="fwInstall" class="btn-primary">Install</button></div>
+</dialog>
+
+<!-- Upload SSL Root Certificates -->
+<dialog id="certDlg" class="dlg">
+  <div class="dlg-head"><h3>Upload SSL Root Certificates</h3><button class="icon" data-close aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="prefs">
+    <p class="small dim" style="margin:0">Adds the root certificates of the websites your sketch connects to, so the board can open HTTPS connections to them.</p>
+    <div><b class="small">1. Add the websites</b><ul id="certList" class="cert-list"></ul>
+      <form id="certAddForm"><input id="certAdd" class="field" placeholder="Enter a website, e.g. arduino.cc"><button class="btn-secondary">Add</button></form>
+      <span class="small"><input type="file" id="certFile" accept=".pem,.cer,.crt" hidden><a href="#" id="certFileLink">or add certificates from a .pem file</a> <span id="certFileName" class="dim"></span></span>
+    </div>
+    <label>2. Select board <select id="certBoard" class="field-sm"></select></label>
+    <pre id="certLog" class="fw-log" hidden></pre>
+  </div>
+  <div class="dlg-foot"><button class="btn-secondary" data-close>Close</button><button id="certUpload" class="btn-primary">Upload</button></div>
 </dialog>
 
 <!-- Preferences -->

@@ -4,6 +4,8 @@ import { Monitor } from './monitor.js';
 import { Plotter } from './plotter.js';
 import { registerArduino } from './arduino-lang.js';
 import { registerNavigation } from './navigate.js';
+import { updateModule, FW_BOARDS } from './fwupdate.js';
+import { AvrDebugger } from './debugger.js';
 import { buildMenuBar, popupMenu, closeMenus, keyLabel } from './menus.js';
 import * as F from './files.js';
 
@@ -170,7 +172,7 @@ const editor = monaco.editor.create($('#editor'), {
   minimap: { enabled: store.prefs.minimap }, automaticLayout: true, tabSize: 2, insertSpaces: true, scrollBeyondLastLine: false,
   padding: { top: 6 }, renderLineHighlight: 'all', fixedOverflowWidgets: true, quickSuggestions: store.prefs.quick,
   bracketPairColorization: { enabled: false }, matchBrackets: 'always', occurrencesHighlight: 'off', wordBasedSuggestions: 'off',
-  lineNumbersMinChars: 4, glyphMargin: false, folding: true, smoothScrolling: true, mouseWheelZoom: true,
+  lineNumbersMinChars: 4, glyphMargin: true, folding: true, smoothScrolling: true, mouseWheelZoom: true,
 });
 editor.onDidChangeCursorPosition((e) => ($('#cursorPos').textContent = `Ln ${e.position.lineNumber}, Col ${e.position.column}`));
 const models = new Map();
@@ -487,8 +489,11 @@ const USB = {
   '2341:0058': ['Arduino Nano Every', 'arduino:megaavr:nona4809'], '2341:0069': ['Arduino UNO R4 Minima', 'arduino:renesas_uno:minima'], '2341:1002': ['Arduino UNO R4 WiFi', 'arduino:renesas_uno:unor4wifi'],
   '2341:8057': ['Arduino Nano 33 IoT', 'arduino:samd:nano_33_iot'], '2341:804e': ['Arduino MKR WiFi 1010', 'arduino:samd:mkrwifi1010'], '2341:0070': ['Arduino Nano ESP32', 'arduino:esp32:nano_nora'],
   '1a86:7523': ['USB-SERIAL CH340'], '1a86:55d4': ['USB-SERIAL CH9102'], '10c4:ea60': ['CP210x USB to UART'], '0403:6001': ['FTDI USB Serial'], '0403:6015': ['FTDI USB Serial'],
-  '303a:1001': ['ESP32-S3/C3 USB JTAG/serial'], '303a:0002': ['ESP32-S2 USB'], '2e8a:000a': ['Raspberry Pi Pico'],
+  '303a:1001': ['ESP32-S3/C3 USB JTAG/serial'], '303a:0002': ['ESP32-S2 USB'], '2e8a:000a': ['Raspberry Pi Pico', 'rp2040:rp2040:rpipico'], '2e8a:0003': ['RP2040 in BOOTSEL mode'],
+  '16c0:0483': ['Teensy'], '16c0:0478': ['Teensy (program mode)'], '0483:5740': ['STM32 Virtual COM Port'], '0483:374b': ['ST-LINK/V2-1'], '0d28:0204': ['DAPLink / micro:bit'],
 };
+// Every installed core's boards, by USB ID (the table above wins for the common ones).
+api('/api/usbids').then((ids) => { for (const [k, v] of Object.entries(ids)) if (!USB[k]) USB[k] = v; }).catch(() => {});
 const usbName = (info) => USB[usbKey(info)]?.[0] || (info?.usbVendorId != null ? `USB device ${usbKey(info)}` : 'Serial port');
 const usbBoard = (info) => USB[usbKey(info)]?.[1] || null;
 const portText = (t) => (!t ? '' : t.kind === 'server' ? t.address : `USB ${usbKey(t.info)}`);
@@ -750,12 +755,19 @@ const CHIP_FQBN = { atmega2560: ['arduino:avr:mega', 'Arduino Mega or Mega 2560'
 async function upload() {
   if (busy) return;
   // Ask for the port before compiling, while the click still counts as a user gesture.
-  if (!target && hasWebSerial) { if (!(await requestPort())) return; }
+  // Boards that upload over USB DFU, as a drive (UF2) or as a Teensy don't need one.
+  const portless = NO_PORT_NEEDED.test(store.fqbn || '');
+  if (!target && hasWebSerial) {
+    // A running sketch's serial port lets Solder restart the board into its bootloader; boards
+    // already in upload mode (DFU, BOOTSEL, Teensy program mode) have none, so cancel is fine.
+    if (portless) await requestPort({ autoBoard: false });
+    else if (!(await requestPort())) return;
+  }
   if (!store.fqbn) {
     toast('Which board is this? Select the board type, then upload again.', { actions: [{ label: 'Select board', primary: true, run: openBoardDialog }] });
     openBoardDialog(); return;
   }
-  if (!target) { openBoardDialog(); return; }
+  if (!target && !portless) { openBoardDialog(); return; }
   busy = true; btnBusy('#uploadBtn', true);
   const monitorWasOpen = monitor.open, baud = +$('#baudSel').value;
   let ok = false;
@@ -763,7 +775,7 @@ async function upload() {
     const r = await compile();
     if (!['monitor', 'plotter'].includes($('.ptab.active')?.dataset.tab)) showTab('output');
     status('Uploading...');
-    if (target.kind === 'server') {
+    if (target?.kind === 'server') {
       if (monitorWasOpen) await monitor.stop();
       print(`Uploading to ${target.address} through the server...`, 'dim'); setBar(0.5);
       const u = await api('/api/upload-server', { buildId: r.buildId, port: target.address });
@@ -774,9 +786,10 @@ async function upload() {
         throw new Error(`${store.boardName} can’t be uploaded from the browser yet. ${remote ? 'Use Sketch › Export Compiled Binary and flash it with the board’s own tool.' : 'Plug it into the computer running Solder and pick it under “Plugged into the server”.'}`);
       }
       if (monitorWasOpen) { await monitor.stop(); await sleep(150); }
+      if (!target && SERIAL_METHODS.includes(r.plan.method)) { openBoardDialog(); throw Object.assign(new Error('Select the board’s port.'), { shown: true }); }
       const res = await uploadWeb({
-        port: target.port, plan: r.plan, hex: r.hex, images: r.images, print, setBar,
-        verbose: store.prefs.verboseUpload, verify: store.prefs.verify, askForBootPort,
+        port: target?.port || null, plan: r.plan, hex: r.hex, bin: r.bin, uf2: r.uf2, images: r.images, print, setBar,
+        verbose: store.prefs.verboseUpload, verify: store.prefs.verify, askForBootPort, askPermission,
         onSpeedFallback: (speed) => {
           if (baseFqbn(store.fqbn) === 'arduino:avr:nano') {
             const o = optsOf(store.fqbn);
@@ -786,7 +799,8 @@ async function upload() {
           } else print(`The bootloader answered at ${speed} baud instead of ${r.plan.speed}.`, 'warnl');
         },
       });
-      if (res.port !== target.port) setTarget({ kind: 'web', port: res.port, info: res.port.getInfo() }, { autoBoard: false });
+      if (res.port && res.port !== target?.port) setTarget({ kind: 'web', port: res.port, info: res.port.getInfo() }, { autoBoard: false });
+      if (res.manual) { ok = true; status(''); toast('Drag the downloaded .uf2 file onto the board’s RPI-RP2 drive to finish.'); return; }
     }
     ok = true;
     status(''); toast('Done uploading.');
@@ -807,7 +821,42 @@ async function upload() {
     if (reopen && target?.kind === 'web') { await sleep(ok ? 500 : 100); startMonitor(reopen).catch(() => {}); }
   }
 }
+const SERIAL_METHODS = ['stk500v1', 'stk500v2', 'avr109', 'esp', 'samba', 'updi'];
+const NO_PORT_NEEDED = /^(arduino:renesas_uno:minima|arduino:mbed_portenta|arduino:mbed_giga|arduino:mbed_nicla|arduino:mbed_opta|rp2040:|arduino:mbed_rp2040:pico|teensy:|STMicroelectronics:)/;
+// One click to let Chrome reach a board that changed into upload mode (WebUSB / WebHID / a drive).
+function askPermission({ kind, filters, title, body, uf2 }) {
+  const d = $('#bootDlg');
+  $('h3', d).textContent = title;
+  $('p', d).innerHTML = body;
+  const pick = $('#bootPick'), alt = $('#bootAlt');
+  pick.textContent = kind === 'drive' ? 'Choose the drive' : 'Choose the board';
+  alt.hidden = kind !== 'drive';
+  d.returnValue = ''; d.showModal();
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (v, err) => { if (settled) return; settled = true; d.close('picked'); err ? reject(err) : resolve(v); };
+    pick.onclick = async () => {
+      try {
+        if (kind === 'usb') finish(await navigator.usb.requestDevice({ filters }));
+        else if (kind === 'hid') { const [dev] = await navigator.hid.requestDevice({ filters }); if (!dev) throw new Error('No device chosen.'); finish(dev); }
+        else if (kind === 'drive') {
+          if (!(fsAccess && window.showDirectoryPicker)) { F.download('NEW.UF2', new Blob([uf2]), 'application/octet-stream'); finish('downloaded'); return; }
+          finish(await window.showDirectoryPicker({ mode: 'readwrite' }));
+        }
+      } catch (e) {
+        if (kind === 'drive' && e.name !== 'AbortError') { F.download('NEW.UF2', new Blob([uf2]), 'application/octet-stream'); finish('downloaded'); return; }
+        finish(null, new Error(e.name === 'NotFoundError' || e.name === 'AbortError' ? 'Upload cancelled: the board wasn’t chosen.' : e.message));
+      }
+    };
+    alt.onclick = () => { F.download('NEW.UF2', new Blob([uf2]), 'application/octet-stream'); finish('downloaded'); };
+    d.addEventListener('close', () => { if (!settled) { settled = true; reject(new Error('Upload cancelled.')); } }, { once: true });
+  });
+}
 function askForBootPort(vendorId) {
+  const d0 = $('#bootDlg');
+  $('h3', d0).textContent = 'Allow the board in upload mode';
+  $('p', d0).textContent = 'The board restarted into upload mode and appeared as a new USB device. Chrome needs you to allow it once; after that, uploads to this board run on their own.';
+  $('#bootPick').textContent = 'Choose the board'; $('#bootAlt').hidden = true;
   const d = $('#bootDlg'); d.returnValue = ''; d.showModal();
   return new Promise((resolve, reject) => {
     $('#bootPick').onclick = async () => {
@@ -817,6 +866,285 @@ function askForBootPort(vendorId) {
     d.addEventListener('close', () => { if (d.returnValue !== 'picked') reject(new Error('Upload cancelled.')); }, { once: true });
   });
 }
+// ================= Firmware Updater / Upload SSL Root Certificates =================
+let fwBoards = null;
+async function moduleTask(kind) {
+  const dlg = $(kind === 'firmware' ? '#fwDlg' : '#certDlg');
+  const sel = $(kind === 'firmware' ? '#fwBoard' : '#certBoard'), logEl = $(kind === 'firmware' ? '#fwLog' : '#certLog');
+  logEl.hidden = true; logEl.textContent = '';
+  sel.innerHTML = '<option>Loading…</option>';
+  dlg.showModal();
+  try {
+    fwBoards ||= (await api('/api/fw/boards')).boards;
+    sel.innerHTML = '';
+    for (const b of fwBoards) {
+      const o = document.createElement('option'); o.value = b.fqbn;
+      o.textContent = `${b.name}${FW_BOARDS[b.fqbn] ? '' : ' (desktop IDE only)'}`; o.disabled = !FW_BOARDS[b.fqbn];
+      sel.append(o);
+    }
+    const mine = fwBoards.find((b) => b.fqbn === baseFqbn(store.fqbn || '') && FW_BOARDS[b.fqbn]);
+    sel.value = mine?.fqbn || fwBoards.find((b) => FW_BOARDS[b.fqbn])?.fqbn;
+    if (kind === 'firmware') {
+      const fill = () => {
+        const b = fwBoards.find((x) => x.fqbn === sel.value);
+        $('#fwVersion').innerHTML = (b?.versions || []).map((v, i) => `<option value="${esc(v)}">${esc(v)}${i === 0 ? ' (latest)' : ''}</option>`).join('');
+      };
+      sel.onchange = fill; fill();
+    }
+  } catch (e) { sel.innerHTML = ''; logEl.hidden = false; logEl.textContent = e.message; }
+}
+const certUrls = ['arduino.cc'];
+let certPem = '';
+function renderCerts() {
+  $('#certList').innerHTML = certUrls.map((u, i) => `<li><span>${esc(u)}</span><button data-i="${i}" aria-label="Remove ${esc(u)}">✕</button></li>`).join('') || '<li class="dim">No websites yet</li>';
+  $$('#certList button').forEach((b) => (b.onclick = () => { certUrls.splice(+b.dataset.i, 1); renderCerts(); }));
+}
+renderCerts();
+$('#certAddForm').onsubmit = (e) => {
+  e.preventDefault();
+  const v = $('#certAdd').value.trim().replace(/^https?:[/][/]/, '').replace(/[/].*$/, '');
+  if (v && !certUrls.includes(v)) certUrls.push(v);
+  $('#certAdd').value = ''; renderCerts();
+};
+$('#certFileLink').onclick = (e) => { e.preventDefault(); $('#certFile').click(); };
+$('#certFile').onchange = async () => {
+  const f = $('#certFile').files[0]; if (!f) return;
+  const buf = new Uint8Array(await f.arrayBuffer()); const text = new TextDecoder().decode(buf);
+  certPem = /BEGIN CERTIFICATE/.test(text) ? text : `-----BEGIN CERTIFICATE-----\n${btoa(String.fromCharCode(...buf))}\n-----END CERTIFICATE-----\n`;
+  $('#certFileName').textContent = f.name;
+};
+async function runModuleTask(kind) {
+  if (busy) return;
+  const sel = $(kind === 'firmware' ? '#fwBoard' : '#certBoard'), logEl = $(kind === 'firmware' ? '#fwLog' : '#certLog'), btn = $(kind === 'firmware' ? '#fwInstall' : '#certUpload');
+  const fqbn = sel.value;
+  if (!FW_BOARDS[fqbn]) return;
+  logEl.hidden = false;
+  if (kind === 'certs' && !certUrls.length && !certPem) { logEl.textContent = 'Add at least one website.'; return; }
+  if (!target && hasWebSerial) { if (!(await requestPort({ autoBoard: false }))) return; }
+  if (target?.kind !== 'web') { logEl.textContent = 'Connect the board to this computer and choose its port.'; return; }
+  busy = true; btn.disabled = true; logEl.textContent = '';
+  const line = (m, cls) => { const span = document.createElement('span'); if (cls === 'err') span.className = 'err'; span.textContent = `${m}\n`; logEl.append(span); logEl.scrollTop = logEl.scrollHeight; print(m, cls); };
+  if (monitor.open) { await monitor.stop(); await sleep(150); }
+  try {
+    status(kind === 'firmware' ? 'Updating firmware…' : 'Uploading certificates…');
+    const r = await updateModule(kind, { fqbn, port: target.port, api, print: line, setBar, verbose: store.prefs.verboseUpload, askForBootPort, askPermission, version: $('#fwVersion').value, urls: certUrls, pem: certPem });
+    if (r.port && r.port !== target.port) setTarget({ kind: 'web', port: r.port, info: r.port.getInfo() }, { autoBoard: false });
+    lastBuild = null;
+    const msg = kind === 'firmware' ? 'Firmware successfully installed. Upload your sketch again: the updater replaced it.' : 'Certificates uploaded. Upload your sketch again: the uploader replaced it.';
+    line(msg);
+    toast(msg, { actions: [{ label: 'Upload sketch', primary: true, run: () => { $(kind === 'firmware' ? '#fwDlg' : '#certDlg').close(); upload(); } }] });
+  } catch (e) {
+    line(e.message, 'err');
+    toast(`${kind === 'firmware' ? 'Firmware update' : 'Certificate upload'} failed: ${e.message}`, { kind: 'error' });
+  } finally { busy = false; btn.disabled = false; status(''); setBar(null); }
+}
+$('#fwInstall').onclick = () => runModuleTask('firmware');
+$('#certUpload').onclick = () => runModuleTask('certs');
+
+// ================= debugger =================
+// Breakpoints live with the sketch: store.breakpoints[sketchId] = [{ file, line, enabled }].
+store.breakpoints ||= {};
+const bpsOf = (s = cur()) => (store.breakpoints[s.id] ||= []);
+let dbg = null, dbgCur = null, dbgTimer = null, dbgPrev = new Map(), dbgWatch = [], bpDecos = new Map(), curDeco = null;
+function renderBpDecorations() {
+  const s = cur();
+  for (const f of s.files) {
+    const m = models.get(`${s.id}/${f.name}`); if (!m) continue;
+    const list = bpsOf(s).filter((b) => b.file === f.name);
+    const decos = list.map((b) => ({ range: new monaco.Range(b.line, 1, b.line, 1), options: { glyphMarginClassName: `solder-bp${b.enabled ? '' : ' off'}`, glyphMarginHoverMessage: { value: b.actual && b.actual !== b.line ? `Breakpoint (moved to line ${b.actual})` : 'Breakpoint' }, stickiness: 1 } }));
+    bpDecos.set(m, m.deltaDecorations(bpDecos.get(m) || [], decos));
+  }
+}
+function toggleBreakpoint(file, line) {
+  const list = bpsOf();
+  const i = list.findIndex((b) => b.file === file && b.line === line);
+  if (i >= 0) { list.splice(i, 1); dbg?.clearBreakpoint(file, line); }
+  else {
+    const b = { file, line, enabled: true };
+    if (dbg) b.actual = dbg.setBreakpoint(file, line);
+    list.push(b);
+  }
+  save(); renderBpDecorations(); renderDebug();
+}
+// Click left of a line number to toggle a breakpoint (and a faint dot on hover), like the IDE.
+let hoverDeco = [];
+editor.onMouseDown((e) => {
+  if (e.target.type !== monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN) return;
+  const s = cur(), f = s.files[s.active];
+  if (langOf(f.name) !== 'arduino') return;
+  toggleBreakpoint(f.name, e.target.position.lineNumber);
+});
+editor.onMouseMove((e) => {
+  const on = e.target.type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN;
+  hoverDeco = editor.deltaDecorations(hoverDeco, on ? [{ range: new monaco.Range(e.target.position.lineNumber, 1, e.target.position.lineNumber, 1), options: { glyphMarginClassName: 'solder-bp-hint' } }] : []);
+});
+editor.onMouseLeave(() => { hoverDeco = editor.deltaDecorations(hoverDeco, []); });
+editor.onDidChangeModel(() => { renderBpDecorations(); showCurrentLine(); });
+
+function showCurrentLine() {
+  const m = editor.getModel(); if (!m) return;
+  const s = cur(), f = s.files[s.active];
+  const here = dbgCur && dbgCur.file === f?.name && !dbg?.running;
+  curDeco = editor.deltaDecorations(curDeco || [], here ? [{ range: new monaco.Range(dbgCur.line, 1, dbgCur.line, 1), options: { isWholeLine: true, className: 'solder-cur-line', glyphMarginClassName: 'solder-cur-arrow' } }] : []);
+}
+function goToFrame(fr) {
+  if (!fr?.file) return;
+  const s = cur(), i = s.files.findIndex((x) => x.name === fr.file);
+  if (i < 0) return;
+  dbgCur = { file: fr.file, line: fr.line };
+  if (s.active !== i) openFile(i); else showCurrentLine();
+  editor.revealLineInCenterIfOutsideViewport(fr.line);
+}
+function sketchNames() {
+  const text = cur().files.map((f) => f.content).join('\n');
+  return new Set(dbg.debug.vars.map((v) => v.name).filter((n) => new RegExp(`\\b${n}\\b`).test(text)));
+}
+function varRows(list, el, key) {
+  el.innerHTML = '';
+  if (!list.length) { el.innerHTML = '<div class="empty">None</div>'; return; }
+  for (const v of list) {
+    const k = `${key}:${v.name}`, changed = dbgPrev.has(k) && dbgPrev.get(k) !== v.value;
+    dbgPrev.set(k, v.value);
+    const row = document.createElement('div'); row.className = `row${changed ? ' changed' : ''}`; row.title = `${v.type}`;
+    row.innerHTML = `<span class="n"></span>=<span class="v"></span><span class="t"></span>`;
+    $('.n', row).textContent = v.name; $('.v', row).textContent = v.value; $('.t', row).textContent = v.type;
+    el.append(row);
+  }
+}
+function renderDebug() {
+  // breakpoints list (with or without a session)
+  const bl = $('#dbgBps'); bl.innerHTML = '';
+  const list = bpsOf();
+  if (!list.length) bl.innerHTML = '<div class="empty">Click left of a line number to add one.</div>';
+  for (const b of list) {
+    const row = document.createElement('div'); row.className = 'row';
+    row.innerHTML = '<input type="checkbox"><span class="n"></span><span class="t"></span>';
+    $('input', row).checked = b.enabled;
+    $('input', row).onchange = (e) => { b.enabled = e.target.checked; dbg?.enableBreakpoint(b.file, b.line, b.enabled); save(); renderBpDecorations(); };
+    $('.n', row).textContent = `${b.file}:${b.actual || b.line}`;
+    $('.t', row).textContent = '✕'; $('.t', row).style.cursor = 'pointer'; $('.t', row).onclick = () => toggleBreakpoint(b.file, b.line);
+    bl.append(row);
+  }
+  if (!dbg) { ['#dbgVars', '#dbgStack', '#dbgWatch'].forEach((id) => ($(id).innerHTML = '<div class="empty">Not running</div>')); renderPins(); return; }
+  const paused = !dbg.running;
+  // variables
+  const vars = $('#dbgVars'); vars.innerHTML = '';
+  if (paused) {
+    const locals = dbg.locals();
+    const lh = document.createElement('div'); lh.className = 'hd'; lh.textContent = 'Local'; vars.append(lh);
+    const ld = document.createElement('div'); vars.append(ld); varRows(locals, ld, 'l');
+  }
+  const gh = document.createElement('div'); gh.className = 'hd'; gh.textContent = 'Global'; vars.append(gh);
+  const gd = document.createElement('div'); vars.append(gd); varRows(dbg.globals(sketchNames()), gd, 'g');
+  // watch
+  const all = [...(paused ? dbg.locals() : []), ...dbg.globals()];
+  varRows(dbgWatch.map((n) => all.find((v) => v.name === n) || { name: n, value: 'not available here', type: '' }), $('#dbgWatch'), 'w');
+  [...$('#dbgWatch').children].forEach((row, i) => { if (!row.classList.contains('row')) return; row.oncontextmenu = (e) => { e.preventDefault(); dbgWatch.splice(i, 1); renderDebug(); }; row.title = 'Right-click to remove'; });
+  // call stack
+  const st = $('#dbgStack'); st.innerHTML = '';
+  if (!paused) st.innerHTML = '<div class="empty">Running…</div>';
+  else {
+    const frames = dbg.frames().filter((fr, i) => i === 0 || fr.fn !== '??');
+    frames.forEach((fr, i) => {
+      const row = document.createElement('div'); row.className = `row frame${fr.file ? '' : ' lib'}${fr.file && fr.file === dbgCur?.file && fr.line === dbgCur?.line ? ' top' : ''}`;
+      row.innerHTML = '<span class="n"></span><span class="t"></span>';
+      $('.n', row).textContent = `${fr.isr ? '[interrupt] ' : ''}${fr.fn}`;
+      $('.t', row).textContent = fr.file ? `${fr.file}:${fr.line}` : 'no source';
+      row.onclick = () => goToFrame(fr);
+      st.append(row);
+    });
+  }
+  renderPins();
+}
+function renderPins() {
+  const el = $('#dbgPins');
+  const pins = dbg ? dbg.pins() : [...Array(14)].map((_, i) => [`D${i}`, 'input']).concat([...Array(6)].map((_, i) => [`A${i}`, 'input']));
+  el.innerHTML = pins.map(([n, st]) => `<div class="pin ${st}" title="${n}: ${st === 'input' ? 'input (not driven)' : st}"><span class="dot"></span><span class="${n === 'D13' ? 'led' : ''}">${n === 'D13' ? 'D13 L' : n}</span></div>`).join('');
+}
+function debugUi(state) {
+  $('#dbgStart').hidden = state !== 'idle';
+  $('#dbgCtl').hidden = state === 'idle';
+  const running = state === 'running';
+  $('#dbgCont').hidden = running; $('#dbgPause').hidden = !running;
+  for (const id of ['#dbgOver', '#dbgInto', '#dbgOut']) $(id).disabled = running;
+  $('#debugBtn').classList.toggle('active', state !== 'idle');
+}
+async function startDebug() {
+  if (busy) return;
+  if (dbg) { stopDebug(); }
+  showPanel('debug', { keepOpen: true });
+  if (!store.fqbn) { toast('Select a board first.', { kind: 'error', actions: [{ label: 'Select board', primary: true, run: openBoardDialog }] }); return; }
+  busy = true; btnBusy('#debugBtn', true);
+  $('#dbgStatus').textContent = 'Compiling for debugging…';
+  try {
+    const s = cur();
+    showTab('output'); clearOutput();
+    status('Compiling sketch for debugging...'); setBar(0.2);
+    const r = await api('/api/compile', { files: Object.fromEntries(s.files.map((f) => [f.name, f.content])), fqbn: store.fqbn, sketchName: s.name, warnings: store.prefs.warnings, debug: true, debugInfo: true });
+    showDiagnostics(r);
+    if (r.errors?.trim()) printCompilerText(r.errors.trim());
+    if (!r.ok) { $('#dbgStatus').textContent = 'The sketch has errors: fix them and start again.'; toast('Compilation error: see the output.', { kind: 'error' }); return; }
+    if (r.output?.trim()) print(r.output.trim());
+    if (!r.debug || r.debug.mcu !== 'atmega328p') {
+      const why = `Debugging ${store.boardName} needs a hardware debug probe, which a browser can’t use. Solder debugs ATmega328P boards (UNO, Nano, Pro Mini, Mini) in a simulator: pick one of those to debug the sketch’s logic.`;
+      $('#dbgStatus').textContent = why;
+      message('Debugging', `<p>${esc(why)}</p>`);
+      return;
+    }
+    print(`Debugging ${s.name} on a simulated ${store.boardName} (ATmega328P, ${r.debug.fcpu / 1e6} MHz).`, 'dim');
+    // serial output goes to the Serial Monitor tab, which shows the simulator while debugging
+    monOut.textContent = ''; $('#monitorEmpty').hidden = true;
+    $('#sendInput').disabled = false; $('#sendInput').placeholder = `Message (Enter to send to the simulated ${store.boardName})`;
+    dbg = new AvrDebugger({
+      hex: r.hex, debug: r.debug,
+      onSerial: (t) => { monAppend(t); serialLine += t; let i; while ((i = serialLine.indexOf('\n')) >= 0) { plotter.push(serialLine.slice(0, i)); serialLine = serialLine.slice(i + 1); } },
+      onRun: () => { debugUi('running'); dbgCur = null; showCurrentLine(); $('#dbgStatus').textContent = 'Running'; renderDebug(); clearInterval(dbgTimer); dbgTimer = setInterval(() => dbg && dbg.running && renderDebug(), 300); },
+      onStop: (why) => {
+        clearInterval(dbgTimer);
+        debugUi('paused');
+        const fr = dbg.userFrame();
+        dbgCur = fr ? { file: fr.file, line: fr.line } : null;
+        const top = dbg.frames()[0];
+        $('#dbgStatus').textContent = `Paused ${why === 'breakpoint' ? 'on breakpoint' : why === 'step' ? 'after step' : ''}${fr ? ` at ${fr.file}:${fr.line}` : ''}${top.file ? '' : ` (inside ${top.fn.replace(/\(.*/, '')})`} · ${dbg.registers().ms} ms`;
+        if (fr) goToFrame(fr);
+        renderDebug();
+      },
+    });
+    serialLine = '';
+    for (const b of bpsOf()) { b.actual = dbg.setBreakpoint(b.file, b.line); if (!b.enabled) dbg.enableBreakpoint(b.file, b.line, false); }
+    save(); renderBpDecorations();
+    showTab('monitor');
+    dbg.continue();
+  } catch (e) { $('#dbgStatus').textContent = e.message; toast(e.message, { kind: 'error' }); }
+  finally { busy = false; btnBusy('#debugBtn', false); status(''); setBar(null); }
+}
+let serialLine = '';
+function stopDebug() {
+  if (!dbg) return;
+  dbg.stop(); dbg = null; dbgCur = null; clearInterval(dbgTimer); dbgPrev.clear();
+  showCurrentLine(); debugUi('idle'); renderDebug();
+  $('#dbgStatus').textContent = 'Debugging stopped.';
+  monitor.onState(monitor.open);
+}
+const dbgAct = (fn) => () => { if (dbg && !dbg.running) { dbgCur = null; showCurrentLine(); fn(); } };
+$('#dbgStart').onclick = startDebug;
+$('#debugBtn').onclick = () => (dbg ? showPanel('debug', { keepOpen: true }) : startDebug());
+$('#dbgCont').onclick = dbgAct(() => dbg.continue());
+$('#dbgPause').onclick = () => dbg?.pause();
+$('#dbgOver').onclick = dbgAct(() => dbg.stepOver());
+$('#dbgInto').onclick = dbgAct(() => dbg.stepInto());
+$('#dbgOut').onclick = dbgAct(() => dbg.stepOut());
+$('#dbgStop').onclick = stopDebug;
+$('#dbgRestart').onclick = () => { if (!dbg) return; dbg.stop(); dbg.stopped = false; dbg.reset(); monOut.textContent = ''; dbgPrev.clear(); dbg.continue(); };
+$('#dbgWatchForm').onsubmit = (e) => { e.preventDefault(); const n = $('#dbgWatchIn').value.trim(); if (n && !dbgWatch.includes(n)) dbgWatch.push(n); $('#dbgWatchIn').value = ''; renderDebug(); };
+// F5 continue / start, F6 pause, F9 breakpoint, F10 over, F11 into, Shift+F11 out, Shift+F5 stop
+addEventListener('keydown', (e) => {
+  const k = `${e.shiftKey ? 'Shift+' : ''}${e.key}`;
+  const map = { F5: () => (dbg ? dbgAct(() => dbg.continue())() : startDebug()), F6: () => dbg?.pause(), F10: dbgAct(() => dbg.stepOver()), F11: dbgAct(() => dbg.stepInto()), 'Shift+F11': dbgAct(() => dbg.stepOut()), 'Shift+F5': stopDebug,
+    F9: () => { const s = cur(), f = s.files[s.active]; if (langOf(f.name) === 'arduino') toggleBreakpoint(f.name, editor.getPosition().lineNumber); } };
+  if (map[k] && !$('dialog[open]')) { e.preventDefault(); e.stopPropagation(); map[k](); }
+}, true);
+
 // ================= programmer: Burn Bootloader / Upload Using Programmer =================
 const ispInfoCache = new Map();
 function ispInfo(fqbn = store.fqbn) {
@@ -962,16 +1290,17 @@ $('#plotInterp').onchange = (e) => { plotter.interpolate = e.target.checked; plo
 $('#sendForm').onsubmit = async (e) => {
   e.preventDefault();
   const eol = { '\\n': '\n', '\\r': '\r', '\\r\\n': '\r\n' }[$('#eolSel').value] || '';
+  if (dbg) { dbg.sendSerial($('#sendInput').value + eol); $('#sendInput').value = ''; return; }
   try { await monitor.send($('#sendInput').value + eol); $('#sendInput').value = ''; } catch (err) { toast(err.message, { kind: 'error' }); }
 };
 
 // ================= side panels =================
-function showPanel(name) {
+function showPanel(name, { keepOpen = false } = {}) {
   const sp = $('#sidepanel');
-  if (store.panel === name && !sp.hidden) { sp.hidden = true; $('#sideSplitter').hidden = true; store.panel = null; }
+  if (store.panel === name && !sp.hidden && !keepOpen) { sp.hidden = true; $('#sideSplitter').hidden = true; store.panel = null; }
   else {
     store.panel = name; sp.hidden = false; $('#sideSplitter').hidden = false;
-    $('#spTitle').textContent = { sketchbook: 'Sketchbook', boards: 'Boards Manager', libraries: 'Library Manager', search: 'Search' }[name];
+    $('#spTitle').textContent = { sketchbook: 'Sketchbook', boards: 'Boards Manager', libraries: 'Library Manager', search: 'Search', debug: 'Debug' }[name];
     $$('.sp-body').forEach((b) => b.classList.toggle('active', b.dataset.for === name));
     ({ sketchbook: renderSketches, boards: searchCores, libraries: searchLibs, search: () => $('#findInput').focus() })[name]?.();
   }
@@ -1408,6 +1737,9 @@ buildMenuBar($('#menus'), [
     { label: `Port${target ? `: "${portText(target)}"` : ''}`, items: portMenu },
     { label: 'Get Board Info', run: boardInfoDialog },
     'sep',
+    { label: 'Firmware Updater', run: () => moduleTask('firmware') },
+    { label: 'Upload SSL Root Certificates', run: () => moduleTask('certs') },
+    'sep',
     { label: `Programmer${chosenProgrammer() ? `: "${chosenProgrammer().name}"` : ''}`, items: programmerMenu },
     { label: 'Burn Bootloader', run: () => programmerTask('burn') },
   ] },
@@ -1476,6 +1808,7 @@ renderSketches();
 openFile(cur().active || 0);
 renderBoardSel();
 monitor.onState(false);
+renderDebug();
 if (store.panel) { const p = store.panel; store.panel = null; showPanel(p); }
 await health().catch(() => {});
 setInterval(health, 60000);
@@ -1488,4 +1821,4 @@ if (hasWebSerial) {
 // ?open=<link> opens code from a link (GitHub file or folder, gist, raw .ino or .zip).
 const openParam = new URLSearchParams(location.search).get('open');
 if (openParam) openLink(openParam);
-window.solder = { store, compile, api, monitor, plotter, upload, setTarget, editor, importFiles, toast };
+window.solder = { store, compile, api, monitor, plotter, upload, setTarget, editor, importFiles, toast, startDebug, debugger: () => dbg, toggleBreakpoint };
