@@ -2,7 +2,7 @@
 //   stk500v1 - Optiboot (UNO, Nano, Pro Mini, Duemilanove)
 //   stk500v2 - the "wiring" bootloader (Mega 2560)
 //   avr109   - Caterina (Leonardo, Micro, other ATmega32u4 boards)
-import { AVR, TimeoutError, checkSignature, hex2, pages, sleep } from './link.js';
+import { AVR, TimeoutError, NoSyncError, checkSignature, hex2, pages, sleep } from './link.js';
 
 const OK = 0x14, INSYNC = 0x14, STK_OK = 0x10, EOP = 0x20;
 
@@ -30,7 +30,7 @@ export async function flashStk500v1(link, image, { mcu, log = () => {}, progress
   link.flush();
 
   let synced = false;
-  for (let i = 0; i < 10 && !synced; i++) {
+  for (let i = 0; i < 8 && !synced; i++) {
     try {
       await link.write([0x30, EOP]);
       const r = await link.read(2, 300);
@@ -40,7 +40,7 @@ export async function flashStk500v1(link, image, { mcu, log = () => {}, progress
     }
     if (!synced) { await sleep(50); link.flush(); }
   }
-  if (!synced) throw new Error('The bootloader did not answer. Check the board type, close other programs using the port, and try again.');
+  if (!synced) throw new NoSyncError('not in sync');
   // Optiboot sometimes echoes an extra sync; drain it.
   await sleep(30);
   link.flush();
@@ -117,7 +117,7 @@ export async function flashStk500v2(link, image, { mcu, log = () => {}, progress
       await sleep(50); link.flush(); seq = 0;
     }
   }
-  if (!id) throw new Error('The bootloader did not answer. Check the board type and try again.');
+  if (!id) throw new NoSyncError('not in sync');
   log(`Bootloader ${id}`);
 
   await msg([0x10, 200, 100, 25, 32, 0, 0x53, 3, 0xac, 0x53, 0, 0]); // enter programming mode
@@ -173,7 +173,7 @@ export async function flashAvr109(link, image, { mcu, log = () => {}, progress =
     try { await link.write([ch('S')]); idStr = String.fromCharCode(...(await link.read(7, 500))); }
     catch (e) { if (!(e instanceof TimeoutError)) throw e; await sleep(200); link.flush(); }
   }
-  if (!idStr) throw new Error('The bootloader did not answer.');
+  if (!idStr) throw new NoSyncError('not in sync');
   log(`Bootloader ${idStr}`);
 
   await link.write([ch('b')]);

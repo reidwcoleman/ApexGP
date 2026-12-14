@@ -1,51 +1,58 @@
-import { SerialLink, parseHex, sleep } from './flash/link.js';
-import { flashStk500v1, flashStk500v2, flashAvr109 } from './flash/avr.js';
-import { flashEsp } from './flash/esp.js';
-import { Monitor, parseValues } from './monitor.js';
+import { sleep, WrongChipError } from './flash/link.js';
+import { uploadWeb, usbKey } from './upload.js';
+import { Monitor } from './monitor.js';
+import { Plotter } from './plotter.js';
 import { registerArduino } from './arduino-lang.js';
+import { buildMenuBar, popupMenu, closeMenus, keyLabel } from './menus.js';
+import * as F from './files.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const hasWebSerial = 'serial' in navigator;
+const CONFIG = window.SOLDER_CONFIG || {};
 let lastBuild = null; // { key, result } of the last good compile
-let uploading = false;
+let busy = false;
 
-// ---------------- storage ----------------
+// ================= storage =================
 const KEY = 'solder.v1';
-const BLANK = 'void setup() {\n  // put your setup code here, to run once:\n\n}\n\nvoid loop() {\n  // put your main code here, to run repeatedly:\n\n}\n';
-const store = JSON.parse(localStorage.getItem(KEY) || 'null') || { sketches: [], current: null, fqbn: null, boardName: null, baud: 9600, panelH: 240 };
-const save = () => localStorage.setItem(KEY, JSON.stringify(store));
+const BARE = 'void setup() {\n  // put your setup code here, to run once:\n\n}\n\nvoid loop() {\n  // put your main code here, to run repeatedly:\n\n}\n';
+const DEFAULT_PREFS = { font: 14, theme: 'light', verboseCompile: false, verboseUpload: false, warnings: 'default', verify: true, autosave: true, quick: true, minimap: false };
+const store = JSON.parse(localStorage.getItem(KEY) || 'null') || {};
+store.sketches ||= []; store.recent ||= []; store.baud ||= 9600; store.eol ??= '\\n';
+store.prefs = { ...DEFAULT_PREFS, ...(store.prefs || {}) };
+store.panelH ||= 230; store.sideW ||= 300;
+if (!('panel' in store)) store.panel = null;
+let saveTimer;
+const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { toast('This browser is out of space for sketches. Download and delete some.', { kind: 'error' }); } };
+const save = () => { clearTimeout(saveTimer); saveTimer = setTimeout(persist, 150); };
+const saveNow = () => { clearTimeout(saveTimer); persist(); };
+addEventListener('pagehide', saveNow);
 const uid = () => Math.random().toString(36).slice(2, 10);
-const today = () => new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' }).replace(' ', '');
-function newSketch(name, files) {
-  const s = { id: uid(), name, files: files || [{ name: `${name}.ino`, content: BLANK }], active: 0, updated: Date.now() };
-  store.sketches.unshift(s); store.current = s.id; save();
-  return s;
-}
-const cur = () => store.sketches.find((s) => s.id === store.current);
+const cleanName = (s) => s.trim().replace(/\.(ino|pde)$/i, '').replace(/[^A-Za-z0-9_\-]/g, '_').replace(/^[^A-Za-z0-9]/, 'sketch_$&').slice(0, 63) || 'sketch';
 function uniqueName(base) {
   const names = new Set(store.sketches.map((s) => s.name));
   if (!names.has(base)) return base;
   for (let i = 2; ; i++) if (!names.has(`${base}_${i}`)) return `${base}_${i}`;
 }
-const cleanSketchName = (s) => s.trim().replace(/\.ino$/i, '').replace(/[^A-Za-z0-9_]/g, '_').replace(/^(\d)/, '_$1').slice(0, 60);
-if (!store.sketches.length) newSketch(`sketch_${new Date().toLocaleString('en', { month: 'short' }).toLowerCase()}${new Date().getDate()}a`);
+function freshName() {
+  const d = new Date();
+  const base = `sketch_${d.toLocaleString('en', { month: 'short' }).toLowerCase()}${d.getDate()}`;
+  for (const ch of 'abcdefghijklmnopqrstuvwxyz') if (!store.sketches.some((s) => s.name === base + ch)) return base + ch;
+  return uniqueName(base);
+}
+function addSketch(name, files, extra = {}) {
+  const s = { id: uid(), name, files: files || [{ name: `${name}.ino`, content: BARE }], active: 0, updated: Date.now(), ...extra };
+  store.sketches.unshift(s); save();
+  return s;
+}
+const cur = () => store.sketches.find((s) => s.id === store.current);
+if (!store.sketches.length) store.current = addSketch(freshName()).id;
 if (!cur()) store.current = store.sketches[0].id;
 
-// ---------------- api ----------------
-// Served by server.mjs, the API is on the same address. Hosted elsewhere (config.js sets
-// SOLDER_CONFIG.list), the compiler is reached through whichever feed server address answers.
-const CONFIG = window.SOLDER_CONFIG || {};
-if (CONFIG.back) {
-  const a = document.createElement('a');
-  a.href = CONFIG.back; a.className = 'back'; a.title = 'Back to games'; a.setAttribute('aria-label', 'Back to games');
-  a.innerHTML = '<svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>';
-  document.querySelector('.topbar').prepend(a);
-}
+// ================= api =================
 let apiBase = CONFIG.list ? null : '';
-let remote = false;
-let finding = null;
+let remote = false, finding = null;
 const timed = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
 async function findApi() {
   if (apiBase !== null) return apiBase;
@@ -66,120 +73,125 @@ async function api(path, body) {
   const base = await findApi();
   let r;
   try { r = await fetch(base + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); }
-  catch (e) { if (CONFIG.list) apiBase = null; throw new Error('Can’t reach the compiler. Check your connection and try again.'); }
+  catch { if (CONFIG.list) apiBase = null; throw new Error('Can’t reach the compiler. Check your connection and try again.'); }
   if (CONFIG.list && r.status >= 500 && r.status !== 503) apiBase = null;
   const j = await r.json().catch(() => ({ error: `Server error ${r.status}` }));
   if (!r.ok) throw new Error(j.error || `Server error ${r.status}`);
   return j;
 }
 
-// ---------------- small UI helpers ----------------
-let toastTimer;
-function toast(msg, kind = '') {
-  const t = $('#toast'); t.textContent = msg; t.className = `toast ${kind}`; t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), kind === 'error' ? 6000 : 3200);
+// ================= notifications =================
+const history = [];
+function toast(msg, { kind = '', actions = [], timeout } = {}) {
+  history.unshift({ msg, kind, at: Date.now() }); history.length = Math.min(history.length, 30);
+  const box = $('#toasts');
+  const t = document.createElement('div'); t.className = `toast ${kind}`;
+  t.innerHTML = '<div class="t-msg"><div class="t-text"></div><div class="t-act"></div></div><span class="x" title="Close">✕</span>';
+  $('.t-text', t).textContent = msg;
+  if (!actions.length) $('.t-act', t).remove();
+  for (const a of actions) {
+    const b = document.createElement('button'); b.className = a.primary ? 'btn-primary' : 'btn-secondary'; b.textContent = a.label;
+    b.onclick = () => { t.remove(); a.run(); }; $('.t-act', t).append(b);
+  }
+  $('.x', t).onclick = () => t.remove();
+  box.append(t);
+  while (box.children.length > 4) box.firstChild.remove();
+  const ms = timeout ?? (kind === 'error' ? 12000 : actions.length ? 10000 : 4000);
+  if (ms) setTimeout(() => t.remove(), ms);
+  return t;
 }
 const status = (m) => ($('#statusMsg').textContent = m);
+$('#notifBtn').onclick = (e) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  popupMenu(r.left - 320, r.top - 10, history.length ? history.slice(0, 12).map((h) => ({ label: `${new Date(h.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}  ${h.msg.slice(0, 80)}`, run: () => {} })) : [{ header: 'No notifications' }]);
+};
 function ask(title, value = '', hint = '') {
   const d = $('#askDlg');
   $('#askTitle').textContent = title; $('#askInput').value = value; $('#askHint').textContent = hint;
-  d.showModal(); $('#askInput').select();
+  d.returnValue = ''; d.showModal(); $('#askInput').select();
   return new Promise((res) => d.addEventListener('close', () => res(d.returnValue === 'ok' ? $('#askInput').value.trim() : null), { once: true }));
 }
-function menu(x, y, items) {
-  $$('.menu').forEach((m) => m.remove());
-  const m = document.createElement('div'); m.className = 'menu';
-  for (const [label, fn, cls] of items) {
-    const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls;
-    b.onclick = () => { m.remove(); fn(); }; m.append(b);
-  }
-  document.body.append(m);
-  m.style.left = `${Math.min(x, innerWidth - m.offsetWidth - 8)}px`; m.style.top = `${Math.min(y, innerHeight - m.offsetHeight - 8)}px`;
-  setTimeout(() => addEventListener('pointerdown', (e) => { if (!m.contains(e.target)) m.remove(); }, { once: true }));
+function message(title, html, buttons = [{ label: 'OK', value: 'ok', primary: true }]) {
+  const d = $('#msgDlg');
+  $('#msgTitle').textContent = title; $('#msgBody').innerHTML = html;
+  const foot = $('#msgFoot'); foot.innerHTML = '';
+  for (const b of buttons) { const el = document.createElement('button'); el.className = b.primary ? 'btn-primary' : 'btn-secondary'; el.value = b.value; el.textContent = b.label; foot.append(el); }
+  d.returnValue = ''; d.showModal();
+  return new Promise((res) => d.addEventListener('close', () => res(d.returnValue), { once: true }));
 }
-document.addEventListener('click', (e) => {
-  const open = e.target.closest('[data-open]'); if (open) { e.preventDefault(); openDialog(open.dataset.open); }
-  const close = e.target.closest('[data-close]'); if (close) close.closest('dialog').close();
-});
-const dialogInit = {};
-function openDialog(id) {
-  $$('dialog[open]').forEach((d) => d.id !== id && d.close());
-  const d = $(`#${id}`); if (!d.open) d.showModal();
-  dialogInit[id]?.();
-}
+document.addEventListener('click', (e) => { const c = e.target.closest('[data-close]'); if (c) c.closest('dialog').close(); });
 
-// ---------------- output console ----------------
+// ================= output =================
 const out = $('#output');
 function print(text, cls = '') {
   const span = document.createElement('span'); if (cls) span.className = cls;
   span.textContent = text.endsWith('\n') ? text : `${text}\n`;
-  out.append(span); out.scrollTop = out.scrollHeight;
+  out.append(span);
+  if (out.childNodes.length > 4000) out.firstChild.remove();
+  out.scrollTop = out.scrollHeight;
 }
+const clearOutput = () => { out.textContent = ''; };
+$('#clearOutput').onclick = clearOutput;
 function showTab(name) {
   $$('.ptab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  $(`.ptab[data-tab=${name}]`).classList.add('shown');
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === `${name}View`));
-  $('.monitor-controls').style.visibility = name === 'output' ? 'hidden' : 'visible';
-  if (name === 'plotter') drawPlot();
+  $$('.panel-actions').forEach((a) => a.classList.toggle('active', a.dataset.for === name));
+  $('#monitorBtn').classList.toggle('active', name === 'monitor');
+  $('#plotterBtn').classList.toggle('active', name === 'plotter');
+  if (name === 'plotter') plotter.dirty = true;
 }
-$$('.ptab').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
-showTab('output');
-function setProgress(frac, label) {
-  const w = $('#progressWrap');
-  if (frac == null) { w.hidden = true; return; }
-  w.hidden = false; $('#progressBar').style.width = `${Math.round(frac * 100)}%`;
-  $('#progressText').textContent = `${label || ''} ${Math.round(frac * 100)}%`;
+$$('.ptab').forEach((b) => (b.onclick = (e) => {
+  const x = e.target.closest('[data-close-tab]');
+  if (x) { closeTab(x.dataset.closeTab); return; }
+  showTab(b.dataset.tab);
+}));
+function closeTab(name) {
+  $(`.ptab[data-tab=${name}]`).classList.remove('shown');
+  const other = name === 'monitor' ? 'plotter' : 'monitor';
+  const otherShown = $(`.ptab[data-tab=${other}]`).classList.contains('shown');
+  if (!otherShown && monitor.open) monitor.stop();
+  showTab(otherShown ? other : 'output');
+  if (!otherShown) $(`.ptab[data-tab=output]`).click();
 }
+const setBar = (f) => { $('#progress').hidden = f == null; $('#progressBar').style.width = `${Math.round((f || 0) * 100)}%`; };
 
-// ---------------- editor ----------------
-let monaco, editor;
-const models = new Map(); // `${sketchId}/${file}` -> model
+// ================= editor =================
 await new Promise((res) => {
   window.require.config({ paths: { vs: new URL('vendor/monaco/vs', location.href).href.replace(/\/$/, '') } });
   window.require(['vs/editor/editor.main'], () => res());
 });
-monaco = window.monaco;
-monaco.editor.defineTheme('solder', {
-  base: 'vs-dark', inherit: true,
-  rules: [
-    { token: 'comment', foreground: '7d776e', fontStyle: 'italic' },
-    { token: 'keyword', foreground: 'e38b4f' },
-    { token: 'number', foreground: 'b9d98c' },
-    { token: 'string', foreground: 'e6c07b' },
-    { token: 'type', foreground: '7fb2e8' },
-    { token: 'keyword.directive', foreground: 'c993d6' },
-  ],
-  colors: {
-    'editor.background': '#15171b', 'editor.foreground': '#e7e3dc', 'editorLineNumber.foreground': '#4a4f57',
-    'editorLineNumber.activeForeground': '#a9a49b', 'editor.lineHighlightBackground': '#1c1f24', 'editorCursor.foreground': '#f0a571',
-    'editor.selectionBackground': '#e38b4f40', 'editorIndentGuide.background1': '#24282e', 'editorWidget.background': '#1b1e23',
-    'editorSuggestWidget.background': '#1b1e23', 'editorSuggestWidget.selectedBackground': '#2e2a25',
-  },
-});
+const monaco = window.monaco;
 registerArduino(monaco);
-editor = monaco.editor.create($('#editor'), {
-  theme: 'solder', fontFamily: 'JetBrains Mono, SF Mono, Menlo, monospace', fontSize: 13.5, lineHeight: 21,
-  minimap: { enabled: false }, automaticLayout: true, tabSize: 2, scrollBeyondLastLine: false, padding: { top: 12 },
-  smoothScrolling: true, cursorSmoothCaretAnimation: 'on', renderLineHighlight: 'all', fixedOverflowWidgets: true,
-  bracketPairColorization: { enabled: true }, guides: { bracketPairs: true },
+const editor = monaco.editor.create($('#editor'), {
+  theme: store.prefs.theme === 'dark' ? 'arduino-dark' : 'arduino-light',
+  fontFamily: '"Roboto Mono", "SF Mono", Menlo, Consolas, monospace', fontSize: store.prefs.font,
+  minimap: { enabled: store.prefs.minimap }, automaticLayout: true, tabSize: 2, insertSpaces: true, scrollBeyondLastLine: false,
+  padding: { top: 6 }, renderLineHighlight: 'all', fixedOverflowWidgets: true, quickSuggestions: store.prefs.quick,
+  bracketPairColorization: { enabled: false }, matchBrackets: 'always', occurrencesHighlight: 'off', wordBasedSuggestions: 'off',
+  lineNumbersMinChars: 4, glyphMargin: false, folding: true, smoothScrolling: true, mouseWheelZoom: true,
 });
 editor.onDidChangeCursorPosition((e) => ($('#cursorPos').textContent = `Ln ${e.position.lineNumber}, Col ${e.position.column}`));
-
-const langOf = (f) => (/\.(md|txt)$/.test(f) ? 'plaintext' : 'cpp');
+const models = new Map();
+const langOf = (f) => (/\.(md|txt)$/i.test(f) ? 'plaintext' : 'arduino');
+let sbTimer;
+const scheduleSidebar = () => { clearTimeout(sbTimer); sbTimer = setTimeout(renderSketches, 600); };
 function modelFor(s, file) {
   const k = `${s.id}/${file.name}`;
   let m = models.get(k);
   if (!m) {
     m = monaco.editor.createModel(file.content, langOf(file.name));
-    let t;
     m.onDidChangeContent(() => {
       file.content = m.getValue(); s.updated = Date.now();
-      clearTimeout(t); t = setTimeout(() => { save(); renderSketches(); }, 400);
+      if (s.disk && !file.dirty) { file.dirty = true; renderTabs(); }
+      save(); scheduleSidebar();
       monaco.editor.setModelMarkers(m, 'gcc', []);
     });
     models.set(k, m);
   }
   return m;
 }
+function dropModels(s) { for (const f of s.files) { models.get(`${s.id}/${f.name}`)?.dispose(); models.delete(`${s.id}/${f.name}`); } }
 const viewStates = new Map();
 function openFile(i) {
   const s = cur(); if (!s) return;
@@ -195,706 +207,1115 @@ function renderTabs() {
   const s = cur(); const box = $('#fileTabs'); box.innerHTML = '';
   s.files.forEach((f, i) => {
     const t = document.createElement('div'); t.className = `ftab${i === s.active ? ' active' : ''}`;
-    t.innerHTML = `<span>${esc(f.name)}</span>${i ? '<span class="x" title="Close and delete this file"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span>' : ''}`;
-    t.onclick = (e) => {
-      if (e.target.closest('.x')) return removeFile(i);
-      openFile(i);
-    };
-    t.ondblclick = () => i && renameFile(i);
+    t.title = f.name;
+    t.innerHTML = `<span></span>${f.dirty ? '<span class="x" title="Unsaved changes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="currentColor"/></svg></span>' : i ? '<span class="x" title="Delete"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span>' : ''}`;
+    $('span', t).textContent = f.name;
+    t.onclick = (e) => { if (e.target.closest('.x') && i && !f.dirty) return deleteFile(i); openFile(i); };
+    t.oncontextmenu = (e) => { e.preventDefault(); tabMenu(e.clientX, e.clientY, i); };
     box.append(t);
   });
+  $('#windowTitle').textContent = `${s.name} | Solder`;
+  document.title = `${s.name} | Solder`;
 }
-async function addFile() {
-  const name = await ask('New file', '', 'For example helpers.h, motor.cpp or extra.ino');
+const validFile = (n) => /^[A-Za-z0-9_][A-Za-z0-9_.\-]*\.(ino|h|hpp|c|cpp|cc|S|txt)$/.test(n);
+async function newTab() {
+  const name = await ask('Name for new file', '', 'For example helpers.h, motor.cpp or another .ino');
   if (!name) return;
-  if (!/^[A-Za-z0-9_][A-Za-z0-9_.\-]*\.(ino|h|hpp|c|cpp|cc)$/.test(name)) return toast('Use a name ending in .ino, .h, .c or .cpp', 'error');
-  const s = cur(); if (s.files.some((f) => f.name === name)) return toast('That file already exists', 'error');
-  s.files.push({ name, content: name.endsWith('.h') ? `#pragma once\n\n` : '' }); save(); openFile(s.files.length - 1);
+  const fname = /\./.test(name) ? name : `${name}.ino`;
+  if (!validFile(fname)) return toast('Use letters, numbers and _ - . and end the name in .ino, .h, .c or .cpp.', { kind: 'error' });
+  const s = cur(); if (s.files.some((f) => f.name === fname)) return toast('A file with that name already exists.', { kind: 'error' });
+  s.files.push({ name: fname, content: fname.endsWith('.h') ? '#pragma once\n\n' : '', dirty: !!s.disk }); save(); openFile(s.files.length - 1);
 }
 async function renameFile(i) {
   const s = cur(); const f = s.files[i];
-  const name = await ask('Rename file', f.name);
+  if (i === 0) return renameSketch(s);
+  const name = await ask('New name for file', f.name);
   if (!name || name === f.name) return;
-  if (!/^[A-Za-z0-9_][A-Za-z0-9_.\-]*\.(ino|h|hpp|c|cpp|cc)$/.test(name)) return toast('Use a name ending in .ino, .h, .c or .cpp', 'error');
+  if (!validFile(name)) return toast('Use a name ending in .ino, .h, .c or .cpp.', { kind: 'error' });
+  if (s.files.some((x) => x.name === name)) return toast('A file with that name already exists.', { kind: 'error' });
   models.get(`${s.id}/${f.name}`)?.dispose(); models.delete(`${s.id}/${f.name}`);
-  f.name = name; save(); openFile(i);
+  f.name = name; f.dirty = !!s.disk; save(); openFile(i);
 }
-function removeFile(i) {
+async function deleteFile(i) {
   const s = cur(); const f = s.files[i];
-  if (f.content.trim() && !confirmInline(`Delete ${f.name}?`)) return;
+  if (!i) return;
+  if ((await message('Delete file', `Are you sure you want to delete <b>${esc(f.name)}</b>?`, [{ label: 'No', value: 'no' }, { label: 'Yes', value: 'yes', primary: true }])) !== 'yes') return;
   models.get(`${s.id}/${f.name}`)?.dispose(); models.delete(`${s.id}/${f.name}`);
   s.files.splice(i, 1); save(); openFile(Math.min(s.active, s.files.length - 1));
 }
-// A second click within 3 seconds confirms; no blocking browser dialogs.
-let pendingConfirm = null;
-function confirmInline(msg) {
-  if (pendingConfirm === msg) { pendingConfirm = null; return true; }
-  pendingConfirm = msg; toast(`${msg} Click again to confirm.`);
-  setTimeout(() => { if (pendingConfirm === msg) pendingConfirm = null; }, 3000);
-  return false;
+function tabMenu(x, y, i = cur().active) {
+  const s = cur();
+  popupMenu(x, y, [
+    { label: 'New Tab', key: 'Shift+Ctrl+N', run: newTab },
+    { label: 'Rename', run: () => renameFile(i) },
+    { label: 'Delete', run: () => deleteFile(i), disabled: i === 0 },
+    'sep',
+    { label: 'Previous Tab', key: 'Alt+Ctrl+Left', run: () => openFile((s.active - 1 + s.files.length) % s.files.length) },
+    { label: 'Next Tab', key: 'Alt+Ctrl+Right', run: () => openFile((s.active + 1) % s.files.length) },
+    'sep',
+    ...s.files.map((f, k) => ({ label: f.name, checked: k === s.active, run: () => openFile(k) })),
+  ]);
 }
-$('#addFileBtn').onclick = addFile;
+$('#tabMenuBtn').onclick = (e) => { const r = e.currentTarget.getBoundingClientRect(); tabMenu(r.right - 240, r.bottom + 2); };
 
-// ---------------- sketchbook ----------------
+// ================= sketches =================
+function selectSketch(id) {
+  const s = cur(); if (s && editor.getModel()) viewStates.set(`${s.id}/${s.files[s.active]?.name}`, editor.saveViewState());
+  store.current = id;
+  store.recent = [id, ...store.recent.filter((x) => x !== id)].slice(0, 10);
+  save(); renderSketches(); openFile(cur().active || 0); clearMarkers(); lastBuild = null;
+}
+function newSketch() { const s = addSketch(freshName()); selectSketch(s.id); toast(`New sketch ${s.name}`); }
+async function renameSketch(s = cur()) {
+  const raw = await ask('New name for sketch', s.name, 'Letters, numbers, _ and -');
+  if (!raw) return;
+  const name = cleanName(raw); if (name === s.name) return;
+  if (store.sketches.some((x) => x.name === name)) return toast('A sketch with that name already exists.', { kind: 'error' });
+  models.get(`${s.id}/${s.files[0].name}`)?.dispose(); models.delete(`${s.id}/${s.files[0].name}`);
+  s.files[0].name = `${name}.ino`; s.name = name; s.disk = null; save(); renderSketches(); if (s.id === store.current) openFile(s.active);
+}
+async function deleteSketch(s) {
+  if ((await message('Delete sketch', `Delete <b>${esc(s.name)}</b> from this browser’s sketchbook? Files on your computer are not touched.`, [{ label: 'Cancel', value: 'no' }, { label: 'Delete', value: 'yes', primary: true }])) !== 'yes') return;
+  dropModels(s);
+  store.sketches = store.sketches.filter((x) => x !== s);
+  store.recent = store.recent.filter((x) => x !== s.id);
+  if (!store.sketches.length) addSketch(freshName());
+  if (store.current === s.id) store.current = store.sketches[0].id;
+  save(); selectSketch(store.current); toast(`Deleted ${s.name}`);
+}
+function duplicateSketch(s) {
+  const name = uniqueName(`${s.name}_copy`);
+  const c = addSketch(name, s.files.map((f, i) => ({ name: i === 0 ? `${name}.ino` : f.name, content: f.content })));
+  selectSketch(c.id);
+}
 function renderSketches() {
   const q = $('#sketchSearch').value.toLowerCase();
   const ul = $('#sketchList'); ul.innerHTML = '';
   for (const s of store.sketches) {
     if (q && !s.name.toLowerCase().includes(q)) continue;
     const li = document.createElement('li'); if (s.id === store.current) li.className = 'active';
-    const when = new Date(s.updated);
-    const meta = Date.now() - s.updated < 864e5 ? when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : when.toLocaleDateString([], { month: 'short', day: 'numeric' });
-    li.innerHTML = `<span class="s-main"><span class="s-name">${esc(s.name)}</span><span class="s-meta">${s.files.length} file${s.files.length > 1 ? 's' : ''} · ${meta}</span></span><span class="icon s-more" title="More"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></span>`;
-    li.onclick = (e) => {
-      if (e.target.closest('.s-more')) {
-        const r = e.target.closest('.s-more').getBoundingClientRect();
-        return menu(r.left, r.bottom + 4, [
-          ['Rename', () => renameSketch(s)],
-          ['Duplicate', () => { const c = newSketch(uniqueName(`${s.name}_copy`), s.files.map((f, i) => ({ name: i === 0 ? `${uniqueName(`${s.name}_copy`)}.ino` : f.name, content: f.content }))); selectSketch(c.id); }],
-          ['Download', () => downloadSketch(s)],
-          ['Delete', () => deleteSketch(s), 'danger'],
-        ]);
-      }
-      selectSketch(s.id);
-    };
-    li.ondblclick = () => renameSketch(s);
+    const d = new Date(s.updated);
+    const when = Date.now() - s.updated < 864e5 ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    li.innerHTML = `<svg viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6z M14 3.5v4h4"/></svg><span class="name"></span><span class="when">${when}</span><span class="icon more" title="More"><svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/></svg></span>`;
+    $('.name', li).textContent = s.name;
+    const menu = (x, y) => popupMenu(x, y, [
+      { label: 'Open', run: () => selectSketch(s.id) },
+      { label: 'Rename…', run: () => renameSketch(s) },
+      { label: 'Duplicate', run: () => duplicateSketch(s) },
+      { label: 'Download (.zip)', run: () => archiveSketch(s) },
+      'sep',
+      { label: 'Delete…', run: () => deleteSketch(s) },
+    ]);
+    li.onclick = (e) => { if (e.target.closest('.more')) { const r = e.target.closest('.more').getBoundingClientRect(); return menu(r.left, r.bottom + 2); } selectSketch(s.id); };
+    li.oncontextmenu = (e) => { e.preventDefault(); menu(e.clientX, e.clientY); };
     ul.append(li);
   }
 }
-function selectSketch(id) {
-  const s = cur(); if (s && editor.getModel()) viewStates.set(`${s.id}/${s.files[s.active]?.name}`, editor.saveViewState());
-  store.current = id; save(); renderSketches(); openFile(cur().active || 0);
-  lastBuild = null;
-}
-async function renameSketch(s) {
-  const raw = await ask('Rename sketch', s.name, 'Letters, numbers and underscores');
-  if (!raw) return;
-  const name = cleanSketchName(raw); if (!name || name === s.name) return;
-  if (store.sketches.some((x) => x.name === name)) return toast('A sketch with that name exists', 'error');
-  const main = s.files[0];
-  models.get(`${s.id}/${main.name}`)?.dispose(); models.delete(`${s.id}/${main.name}`);
-  main.name = `${name}.ino`; s.name = name; save(); renderSketches(); if (s.id === store.current) openFile(s.active);
-}
-function deleteSketch(s) {
-  if (!confirmInline(`Delete sketch ${s.name}?`)) return;
-  s.files.forEach((f) => { models.get(`${s.id}/${f.name}`)?.dispose(); models.delete(`${s.id}/${f.name}`); });
-  store.sketches = store.sketches.filter((x) => x !== s);
-  if (!store.sketches.length) newSketch(uniqueName('sketch'));
-  if (store.current === s.id) store.current = store.sketches[0].id;
-  save(); selectSketch(store.current); toast(`Deleted ${s.name}`);
-}
-$('#newSketchBtn').onclick = () => { const s = newSketch(uniqueName(`sketch_${today().toLowerCase()}`)); selectSketch(s.id); };
 $('#sketchSearch').oninput = renderSketches;
-$('#importInput').onchange = async (e) => {
-  const files = [...e.target.files]; e.target.value = '';
-  if (!files.length) return;
-  const loaded = await Promise.all(files.map(async (f) => ({ name: f.name.replace(/[^A-Za-z0-9_.\-]/g, '_'), content: await f.text() })));
-  loaded.sort((a, b) => (b.name.endsWith('.ino') ? 1 : 0) - (a.name.endsWith('.ino') ? 1 : 0));
-  if (!loaded[0].name.endsWith('.ino')) return toast('Include at least one .ino file', 'error');
-  const name = uniqueName(cleanSketchName(loaded[0].name));
-  loaded[0].name = `${name}.ino`;
-  const s = newSketch(name, loaded); selectSketch(s.id); toast(`Opened ${name}`);
-};
+$('#sbNew').onclick = () => newSketch();
+$('#sbOpen').onclick = () => openFiles();
 
-// Zip writer (stored, no compression) for multi-file downloads.
-function crc32(buf) {
-  let c, crc = 0xffffffff;
-  for (let n = 0; n < buf.length; n++) { c = (crc ^ buf[n]) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crc = (crc >>> 8) ^ c; }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-function zip(entries) {
-  const enc = new TextEncoder(); const parts = []; const central = []; let offset = 0;
-  for (const { name, content } of entries) {
-    const nameB = enc.encode(name), data = enc.encode(content), crc = crc32(data);
-    const h = new DataView(new ArrayBuffer(30));
-    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nameB.length, true);
-    parts.push(new Uint8Array(h.buffer), nameB, data);
-    const c = new DataView(new ArrayBuffer(46));
-    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nameB.length, true); c.setUint32(42, offset, true);
-    central.push(new Uint8Array(c.buffer), nameB);
-    offset += 30 + nameB.length + data.length;
+// ---------- opening code ----------
+async function importFiles(list, { handles } = {}) {
+  const sketches = F.toSketches(list);
+  if (!sketches.length) { toast('Nothing to open: pick .ino, .h, .cpp or .zip files, or a sketch folder.', { kind: 'error' }); return; }
+  let last;
+  for (const sk of sketches) {
+    if (sk.noIno) {
+      // Only .h/.cpp files: add them to the open sketch.
+      const s = cur();
+      for (const f of sk.files) { const ex = s.files.find((x) => x.name === f.name); if (ex) { ex.content = f.content; models.get(`${s.id}/${f.name}`)?.setValue(f.content); } else s.files.push(f); }
+      save(); renderTabs(); toast(`Added ${sk.files.map((f) => f.name).join(', ')} to ${s.name}`);
+      continue;
+    }
+    const want = cleanName(sk.name);
+    const name = uniqueName(want);
+    const files = sk.files.map((f, i) => ({ name: i === 0 ? `${name}.ino` : f.name, content: f.content }));
+    const s = addSketch(name, files);
+    if (handles && name === want) {
+      s.disk = handles.dir ? 'dir' : 'files';
+      if (handles.dir) await F.putHandle(`${s.id}/__dir`, handles.dir);
+      for (const f of list) if (f.handle) await F.putHandle(`${s.id}/${f.path.split('/').pop().replace(/\.pde$/i, '.ino')}`, f.handle);
+    }
+    last = s;
   }
-  const size = central.reduce((a, b) => a + b.length, 0);
-  const e = new DataView(new ArrayBuffer(22));
-  e.setUint32(0, 0x06054b50, true); e.setUint16(8, entries.length, true); e.setUint16(10, entries.length, true); e.setUint32(12, size, true); e.setUint32(16, offset, true);
-  return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: 'application/zip' });
+  if (last) { selectSketch(last.id); toast(sketches.length > 1 ? `Opened ${sketches.length} sketches` : `Opened ${last.name}`); }
 }
-function downloadSketch(s = cur()) {
-  const a = document.createElement('a');
-  if (s.files.length === 1) { a.href = URL.createObjectURL(new Blob([s.files[0].content], { type: 'text/plain' })); a.download = s.files[0].name; }
-  else { a.href = URL.createObjectURL(zip(s.files.map((f) => ({ name: `${s.name}/${f.name}`, content: f.content })))); a.download = `${s.name}.zip`; }
-  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+async function openFiles() {
+  if (F.canPickFiles) {
+    try {
+      const files = await F.pickFilesWithHandles();
+      const list = await F.readFileList(files);
+      return await importFiles(list, { handles: { files: true } });
+    } catch (e) { if (e.name === 'AbortError') return; /* some frames block the new picker: use the plain one */ }
+  }
+  $('#openInput').click();
 }
-$('#downloadBtn').onclick = () => downloadSketch();
+async function openFolder() {
+  if (F.canPickFolders) {
+    try {
+      const { dir, files } = await F.pickFolderWithHandles();
+      return await importFiles(await F.readFileList(files), { handles: { dir } });
+    } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  $('#openFolderInput').click();
+}
+const fromInput = async (e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) importFiles(await F.readFileList(files)).catch((err) => toast(err.message, { kind: 'error' })); };
+$('#openInput').onchange = fromInput;
+$('#openFolderInput').onchange = fromInput;
+async function openLink(url) {
+  url ||= await ask('Open from link', '', 'A GitHub file or folder, a gist, or a raw .ino / .zip link');
+  if (!url) return;
+  try { status('Downloading…'); await importFiles(await F.readUrl(url)); status(''); }
+  catch (e) { status(''); toast(e.message, { kind: 'error' }); }
+}
+// Drag and drop anywhere.
+let dragDepth = 0;
+addEventListener('dragenter', (e) => { if (e.dataTransfer?.types?.includes('Files')) { dragDepth++; $('#dropZone').hidden = false; } });
+addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('#dropZone').hidden = true; } });
+addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
+addEventListener('drop', async (e) => {
+  if (!e.dataTransfer?.types?.includes('Files')) return;
+  e.preventDefault(); dragDepth = 0; $('#dropZone').hidden = true;
+  try { await importFiles(await F.readDrop(e.dataTransfer)); } catch (err) { toast(err.message, { kind: 'error' }); }
+});
 
-// ---------------- boards ----------------
-let boards = [];
-let pickedBoard = null; // { fqbn, name, options }
-function setBoard(fqbn, name) {
-  store.fqbn = fqbn; store.boardName = name; save();
-  $('#boardName').textContent = name || 'Choose a board';
-  $('#statusBoard').textContent = fqbn ? fqbn : '';
-  lastBuild = null;
+// ---------- saving ----------
+async function saveSketch() {
+  const s = cur();
+  saveNow();
+  if (!s.disk) { toast('Saved in this browser’s sketchbook.', { actions: F.canPickFolders ? [{ label: 'Save to computer…', run: () => saveAs(true) }] : [{ label: 'Download', run: () => archiveSketch(s) }] }); return; }
+  try {
+    const dir = s.disk === 'dir' ? await F.getHandle(`${s.id}/__dir`) : null;
+    for (const f of s.files) {
+      let h = await F.getHandle(`${s.id}/${f.name}`);
+      if (!h && dir) { h = await dir.getFileHandle(f.name, { create: true }); await F.putHandle(`${s.id}/${f.name}`, h); }
+      if (!h) { h = await window.showSaveFilePicker({ suggestedName: f.name }); await F.putHandle(`${s.id}/${f.name}`, h); }
+      await F.writeHandle(h, f.content);
+      f.dirty = false;
+    }
+    saveNow(); renderTabs(); toast(`Saved ${s.name} to your computer.`);
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+    toast(`Couldn’t save to disk (${e.message}). Your work is still saved in this browser.`, { kind: 'error', actions: [{ label: 'Download', run: () => archiveSketch(s) }] });
+  }
 }
-setBoard(store.fqbn, store.boardName);
+async function saveAs(toDisk = false) {
+  const s = cur();
+  if (toDisk && F.canPickFolders) {
+    try {
+      const parent = await window.showDirectoryPicker({ mode: 'readwrite' });
+      const dir = await parent.getDirectoryHandle(s.name, { create: true });
+      for (const f of s.files) { const h = await dir.getFileHandle(f.name, { create: true }); await F.writeHandle(h, f.content); await F.putHandle(`${s.id}/${f.name}`, h); f.dirty = false; }
+      await F.putHandle(`${s.id}/__dir`, dir); s.disk = 'dir'; saveNow(); renderTabs();
+      toast(`Saved to ${parent.name}/${s.name}/`);
+    } catch (e) { if (e.name !== 'AbortError') toast(e.message, { kind: 'error' }); }
+    return;
+  }
+  const raw = await ask('Save sketch as…', `${s.name}_copy`, 'Makes a copy with the new name in the sketchbook.');
+  if (!raw) return;
+  const name = uniqueName(cleanName(raw));
+  const c = addSketch(name, s.files.map((f, i) => ({ name: i === 0 ? `${name}.ino` : f.name, content: f.content })));
+  selectSketch(c.id);
+  toast(`Saved as ${name}.`, F.canPickFolders ? { actions: [{ label: 'Also save to computer…', run: () => saveAs(true) }] } : {});
+}
+function archiveSketch(s = cur()) {
+  F.download(`${s.name}.zip`, F.writeZip(s.files.map((f) => ({ name: `${s.name}/${f.name}`, content: f.content }))));
+}
+
+// ================= boards and ports =================
+let boards = [];
+async function loadBoards(force) { if (force || !boards.length) boards = (await api('/api/boards')).boards; return boards; }
 const baseFqbn = (f) => (f || '').split(':').slice(0, 3).join(':');
-function renderBoardList() {
+const optsOf = (f) => Object.fromEntries((f || '').split(':')[3]?.split(',').filter(Boolean).map((kv) => kv.split('=')) || []);
+const withOpts = (base, o) => { const e = Object.entries(o); return e.length ? `${base}:${e.map(([k, v]) => `${k}=${v}`).join(',')}` : base; };
+const boardInfoCache = new Map();
+function boardInfo(fqbn) {
+  const b = baseFqbn(fqbn);
+  if (!boardInfoCache.has(b)) {
+    const p = api(`/api/board?fqbn=${encodeURIComponent(b)}`);
+    p.then((d) => { p.resolved = d; }, () => boardInfoCache.delete(b));
+    boardInfoCache.set(b, p);
+  }
+  return boardInfoCache.get(b);
+}
+function setBoard(fqbn, name) {
+  if (fqbn !== store.fqbn) lastBuild = null;
+  store.fqbn = fqbn; store.boardName = name; save(); renderBoardSel();
+  if (fqbn) boardInfo(fqbn).catch(() => {});
+}
+
+// target: { kind: 'web', port, info } or { kind: 'server', address, label }
+let target = null;
+const USB = {
+  '2341:0043': ['Arduino Uno', 'arduino:avr:uno'], '2341:0001': ['Arduino Uno', 'arduino:avr:uno'], '2a03:0043': ['Arduino Uno', 'arduino:avr:uno'], '2341:0243': ['Arduino Uno', 'arduino:avr:uno'],
+  '2341:0010': ['Arduino Mega or Mega 2560', 'arduino:avr:mega'], '2341:0042': ['Arduino Mega or Mega 2560', 'arduino:avr:mega'], '2a03:0042': ['Arduino Mega or Mega 2560', 'arduino:avr:mega'], '2341:0242': ['Arduino Mega or Mega 2560', 'arduino:avr:mega'],
+  '2341:8036': ['Arduino Leonardo', 'arduino:avr:leonardo'], '2341:0036': ['Arduino Leonardo', 'arduino:avr:leonardo'], '2a03:8036': ['Arduino Leonardo', 'arduino:avr:leonardo'],
+  '2341:8037': ['Arduino Micro', 'arduino:avr:micro'], '2341:0037': ['Arduino Micro', 'arduino:avr:micro'],
+  '2341:0058': ['Arduino Nano Every', 'arduino:megaavr:nona4809'], '2341:0069': ['Arduino UNO R4 Minima', 'arduino:renesas_uno:minima'], '2341:1002': ['Arduino UNO R4 WiFi', 'arduino:renesas_uno:unor4wifi'],
+  '2341:8057': ['Arduino Nano 33 IoT', 'arduino:samd:nano_33_iot'], '2341:804e': ['Arduino MKR WiFi 1010', 'arduino:samd:mkrwifi1010'], '2341:0070': ['Arduino Nano ESP32', 'arduino:esp32:nano_nora'],
+  '1a86:7523': ['USB-SERIAL CH340'], '1a86:55d4': ['USB-SERIAL CH9102'], '10c4:ea60': ['CP210x USB to UART'], '0403:6001': ['FTDI USB Serial'], '0403:6015': ['FTDI USB Serial'],
+  '303a:1001': ['ESP32-S3/C3 USB JTAG/serial'], '303a:0002': ['ESP32-S2 USB'], '2e8a:000a': ['Raspberry Pi Pico'],
+};
+const usbName = (info) => USB[usbKey(info)]?.[0] || (info?.usbVendorId != null ? `USB device ${usbKey(info)}` : 'Serial port');
+const usbBoard = (info) => USB[usbKey(info)]?.[1] || null;
+const portText = (t) => (!t ? '' : t.kind === 'server' ? t.address : `USB ${usbKey(t.info)}`);
+function setTarget(t, { autoBoard = true } = {}) {
+  target = t;
+  let ready = Promise.resolve();
+  if (t?.kind === 'web') {
+    store.lastPort = usbKey(t.info);
+    const guess = usbBoard(t.info);
+    if (autoBoard && guess && baseFqbn(store.fqbn) !== guess) {
+      ready = loadBoards().then((bs) => {
+        const b = bs.find((x) => x.fqbn === guess);
+        if (b) { setBoard(guess, b.name); toast(`Found ${b.name}.`); }
+        else toast(`${usbName(t.info)} needs a board package that isn’t installed here.`, { kind: 'warn', actions: remote ? [] : [{ label: 'Boards Manager', run: () => showPanel('boards') }] });
+      }).catch(() => {});
+    }
+  }
+  save(); renderBoardSel();
+  return ready;
+}
+function renderBoardSel() {
+  const btn = $('#boardSelBtn');
+  const name = store.boardName;
+  $('#boardSelLabel').textContent = name || 'Select Board';
+  btn.classList.toggle('connected', !!target);
+  btn.title = name ? `${name}${target ? ` on ${portText(target)}` : ' (no port selected)'}` : 'Select a board and a port';
+  $('#statusBoard').textContent = name ? `${name}${target ? ` on ${portText(target)}` : ' [not connected]'}` : '';
+}
+async function webPorts() { return hasWebSerial ? timed(navigator.serial.getPorts(), 2500).catch(() => []) : []; }
+let serverPortsCache = [];
+async function serverPorts() { if (remote) return []; try { serverPortsCache = (await api('/api/ports')).ports; } catch { serverPortsCache = []; } return serverPortsCache; }
+
+async function requestPort() {
+  if (!hasWebSerial) { toast('This browser can’t reach USB ports. Use Chrome or Edge on a computer (Windows, Mac, Linux or a Chromebook).', { kind: 'error' }); return null; }
+  try {
+    const p = await navigator.serial.requestPort();
+    await setTarget({ kind: 'web', port: p, info: p.getInfo() });
+    return p;
+  } catch (e) { if (e.name !== 'NotFoundError') toast(e.message, { kind: 'error' }); return null; }
+}
+
+// toolbar board selector
+const USBICO = '<svg class="ico" viewBox="0 0 24 24"><path d="M12 3v14M12 3l-2.5 3h5zM8 10v2.5l4 2.5M16 8v3l-4 2.5"/><circle cx="12" cy="19" r="2"/></svg>';
+function closeBoardSel() { $('#boardSelMenu').hidden = true; $('#boardSelBtn').classList.remove('open'); }
+async function openBoardSel() {
+  const menu = $('#boardSelMenu');
+  if (!menu.hidden) return closeBoardSel();
+  const [wp, sp] = await Promise.all([webPorts(), serverPorts()]);
+  menu.innerHTML = '';
+  const add = (title, sub, sel, run) => {
+    const o = document.createElement('div'); o.className = `opt${sel ? ' sel' : ''}`;
+    o.innerHTML = `${USBICO}<div><b></b><small></small></div>`;
+    $('b', o).textContent = title; $('small', o).textContent = sub;
+    o.onclick = () => { closeBoardSel(); run(); };
+    menu.append(o);
+  };
+  for (const p of wp) {
+    const info = p.getInfo();
+    const known = USB[usbKey(info)];
+    const title = known?.[1] ? known[0] : (target?.port === p && store.boardName) || 'Unknown';
+    add(title, `${usbName(info)} · USB ${usbKey(info)}`, target?.port === p, () => setTarget({ kind: 'web', port: p, info }));
+  }
+  for (const p of sp) {
+    add(p.boards[0]?.name || 'Unknown', `${p.address} (plugged into the server)`, target?.kind === 'server' && target.address === p.address, () => {
+      setTarget({ kind: 'server', address: p.address, label: p.boards[0]?.name || p.label });
+      if (p.boards[0]) setBoard(p.boards[0].fqbn, p.boards[0].name);
+    });
+  }
+  if (!wp.length && !sp.length) menu.insertAdjacentHTML('beforeend', '<div class="empty">No boards connected yet.</div>');
+  if (hasWebSerial) { const c = document.createElement('div'); c.className = 'opt other'; c.textContent = 'Connect a new board (USB)…'; c.onclick = () => { closeBoardSel(); requestPort(); }; menu.append(c); }
+  const o = document.createElement('div'); o.className = 'opt'; o.style.color = 'var(--link)'; o.textContent = 'Select other board and port…';
+  o.onclick = () => { closeBoardSel(); openBoardDialog(); };
+  menu.append(o);
+  menu.hidden = false; $('#boardSelBtn').classList.add('open');
+}
+$('#boardSelBtn').onclick = (e) => { e.stopPropagation(); openBoardSel(); };
+addEventListener('pointerdown', (e) => { if (!e.target.closest('#boardSelect')) closeBoardSel(); });
+
+// Select Other Board and Port dialog
+let dlgBoard = null, dlgTarget = null;
+async function openBoardDialog() {
+  const d = $('#boardDlg'); if (!d.open) d.showModal();
+  dlgBoard = store.fqbn ? { fqbn: baseFqbn(store.fqbn), name: store.boardName, opts: optsOf(store.fqbn) } : null;
+  dlgTarget = target;
+  $('#boardSearch').value = '';
+  $('#noWebSerial').hidden = hasWebSerial; $('#addPortBtn').hidden = !hasWebSerial;
+  $('#boardList').innerHTML = '<li class="empty">Loading boards…</li>';
+  renderDlgPorts();
+  try { await loadBoards(); } catch (e) { toast(e.message, { kind: 'error' }); }
+  renderDlgBoards(); renderDlgOptions();
+  setTimeout(() => $('#boardSearch').focus(), 30);
+}
+function renderDlgBoards() {
   const q = $('#boardSearch').value.toLowerCase();
   const ul = $('#boardList'); ul.innerHTML = '';
   let group = null;
   const list = boards.filter((b) => !q || b.name.toLowerCase().includes(q) || b.fqbn.toLowerCase().includes(q));
-  if (!list.length) ul.innerHTML = '<li class="empty">No installed board matches. Try Boards Manager.</li>';
+  if (!list.length) ul.innerHTML = `<li class="empty">No installed board matches.${remote ? '' : ' Install more in the Boards Manager.'}</li>`;
   for (const b of list) {
-    if (b.platform !== group) { group = b.platform; const g = document.createElement('li'); g.className = 'group'; g.textContent = group; ul.append(g); }
-    const li = document.createElement('li');
-    if (pickedBoard && baseFqbn(pickedBoard.fqbn) === b.fqbn) li.className = 'active';
-    li.innerHTML = `<span>${esc(b.name)}</span><span class="sub">${esc(b.fqbn)}</span>`;
-    li.onclick = () => pickBoard(b.fqbn, b.name);
+    if (b.platform !== group) { group = b.platform; const g = document.createElement('li'); g.className = 'grp'; g.textContent = group; ul.append(g); }
+    const li = document.createElement('li'); if (dlgBoard?.fqbn === b.fqbn) li.className = 'sel';
+    li.innerHTML = '<span></span><span class="sub"></span>';
+    $('span', li).textContent = b.name; $('.sub', li).textContent = b.fqbn;
+    li.onclick = () => { dlgBoard = { fqbn: b.fqbn, name: b.name, opts: {} }; renderDlgBoards(); renderDlgOptions(); };
     li.ondblclick = () => $('#boardOk').click();
     ul.append(li);
   }
+  ul.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
 }
-async function pickBoard(fqbn, name) {
-  pickedBoard = { fqbn, name, options: [] };
-  renderBoardList();
-  const box = $('#boardOptions'); box.innerHTML = `<h5>${esc(name)}</h5><p class="muted small">Loading options…</p>`;
+const pickDlgBoardFor = (info) => {
+  const guess = usbBoard(info); const b = guess && boards.find((x) => x.fqbn === guess);
+  if (b && dlgBoard?.fqbn !== guess) { dlgBoard = { fqbn: b.fqbn, name: b.name, opts: {} }; renderDlgBoards(); renderDlgOptions(); }
+};
+async function renderDlgPorts() {
+  const ul = $('#portList'); ul.innerHTML = '<li class="empty">Looking for boards…</li>';
+  const [wp, sp] = await Promise.all([webPorts(), serverPorts()]);
+  ul.innerHTML = '';
+  if (wp.length) { const g = document.createElement('li'); g.className = 'grp'; g.textContent = 'This computer (USB)'; ul.append(g); }
+  for (const p of wp) {
+    const info = p.getInfo();
+    const li = document.createElement('li'); if (dlgTarget?.port === p) li.className = 'sel';
+    li.innerHTML = '<span></span><span class="sub"></span>';
+    $('span', li).textContent = usbName(info); $('.sub', li).textContent = `USB ${usbKey(info)}`;
+    li.onclick = () => { dlgTarget = { kind: 'web', port: p, info }; pickDlgBoardFor(info); renderDlgPorts(); };
+    ul.append(li);
+  }
+  if (sp.length) { const g = document.createElement('li'); g.className = 'grp'; g.textContent = 'Plugged into the server'; ul.append(g); }
+  for (const p of sp) {
+    const li = document.createElement('li'); if (dlgTarget?.kind === 'server' && dlgTarget.address === p.address) li.className = 'sel';
+    li.innerHTML = '<span></span><span class="sub"></span>';
+    $('span', li).textContent = p.boards[0]?.name || p.label; $('.sub', li).textContent = p.address;
+    li.onclick = () => {
+      dlgTarget = { kind: 'server', address: p.address, label: p.boards[0]?.name || p.label };
+      if (p.boards[0]) { dlgBoard = { fqbn: p.boards[0].fqbn, name: p.boards[0].name, opts: {} }; renderDlgBoards(); renderDlgOptions(); }
+      renderDlgPorts();
+    };
+    ul.append(li);
+  }
+  if (!wp.length && !sp.length) ul.innerHTML = `<li class="empty">${hasWebSerial ? 'No boards allowed yet. Plug in your board and click “Connect a new board”.' : 'No ports found.'}</li>`;
+}
+async function renderDlgOptions() {
+  const box = $('#boardOptions'); box.innerHTML = '';
+  if (!dlgBoard) return;
   try {
-    const d = await api(`/api/board?fqbn=${encodeURIComponent(fqbn)}`);
-    pickedBoard.options = d.options;
-    const chosen = Object.fromEntries((store.fqbn || '').split(':')[3]?.split(',').map((kv) => kv.split('=')) || []);
-    box.innerHTML = `<h5>${esc(name)}</h5><p class="how">${uploadHow(fqbn)}</p>`;
+    const want = dlgBoard.fqbn;
+    const d = await boardInfo(want);
+    if (dlgBoard?.fqbn !== want) return;
     for (const o of d.options) {
       const lab = document.createElement('label'); lab.textContent = o.label;
-      const sel = document.createElement('select'); sel.dataset.option = o.option;
-      for (const v of o.values) {
-        const op = document.createElement('option'); op.value = v.value; op.textContent = v.label;
-        op.selected = baseFqbn(store.fqbn) === fqbn && chosen[o.option] ? chosen[o.option] === v.value : v.selected;
-        sel.append(op);
-      }
+      const sel = document.createElement('select'); sel.className = 'field-sm'; sel.dataset.option = o.option;
+      for (const v of o.values) { const op = document.createElement('option'); op.value = v.value; op.textContent = v.label; op.selected = dlgBoard.opts[o.option] ? dlgBoard.opts[o.option] === v.value : v.selected; sel.append(op); }
+      sel.onchange = () => { dlgBoard.opts[o.option] = sel.value; };
       lab.append(sel); box.append(lab);
     }
-    if (!d.options.length) box.insertAdjacentHTML('beforeend', '<p class="muted small">This board has no extra options.</p>');
-  } catch (e) { box.innerHTML = `<p class="warn">${esc(e.message)}</p>`; }
+  } catch {}
 }
-function uploadHow(fqbn) {
-  if (/^arduino:avr:/.test(fqbn)) return 'Uploads straight from the browser over USB.';
-  if (/^esp(32|8266):/.test(fqbn)) return 'Uploads straight from the browser over USB (esptool).';
-  return 'This board uploads through the server: plug it into the machine running Solder.';
-}
-dialogInit.boardDlg = async () => {
-  $('#boardSearch').value = '';
-  pickedBoard = store.fqbn ? { fqbn: baseFqbn(store.fqbn), name: store.boardName, options: [] } : null;
-  try { boards = (await api('/api/boards')).boards; } catch (e) { toast(e.message, 'error'); }
-  renderBoardList();
-  if (pickedBoard) pickBoard(pickedBoard.fqbn, pickedBoard.name);
-  setTimeout(() => $('#boardSearch').focus(), 30);
-};
-$('#boardSearch').oninput = renderBoardList;
-$('#boardOk').onclick = () => {
-  if (!pickedBoard) return toast('Pick a board from the list');
-  const opts = $$('#boardOptions select').map((s) => `${s.dataset.option}=${s.value}`);
-  setBoard(opts.length ? `${pickedBoard.fqbn}:${opts.join(',')}` : pickedBoard.fqbn, pickedBoard.name);
-  $('#boardDlg').close(); toast(`Board: ${pickedBoard.name}`);
-};
-$('#boardBtn').onclick = () => openDialog('boardDlg');
-
-// ---------------- ports ----------------
-// target: { kind: 'web', port, info } or { kind: 'server', address, label }
-let target = null;
-let lastWebInfo = null;
-const USB_NAMES = {
-  '2341:0043': ['Arduino UNO', 'arduino:avr:uno'], '2341:0001': ['Arduino UNO', 'arduino:avr:uno'], '2a03:0043': ['Arduino UNO', 'arduino:avr:uno'], '2341:0243': ['Arduino UNO', 'arduino:avr:uno'],
-  '2341:0010': ['Arduino Mega 2560', 'arduino:avr:mega'], '2341:0042': ['Arduino Mega 2560', 'arduino:avr:mega'], '2a03:0042': ['Arduino Mega 2560', 'arduino:avr:mega'],
-  '2341:8036': ['Arduino Leonardo', 'arduino:avr:leonardo'], '2341:0036': ['Arduino Leonardo (upload mode)', 'arduino:avr:leonardo'],
-  '2341:8037': ['Arduino Micro', 'arduino:avr:micro'], '2341:0037': ['Arduino Micro (upload mode)', 'arduino:avr:micro'],
-  '1a86:7523': ['USB serial (CH340)'], '1a86:55d4': ['USB serial (CH9102)'], '10c4:ea60': ['USB serial (CP210x)'], '0403:6001': ['USB serial (FTDI)'],
-  '303a:1001': ['ESP32-S3 / C3 USB'], '303a:0002': ['ESP32-S2 USB'],
-};
-const BOARD_NAMES = { 'arduino:avr:uno': 'Arduino UNO', 'arduino:avr:mega': 'Arduino Mega or Mega 2560', 'arduino:avr:leonardo': 'Arduino Leonardo', 'arduino:avr:micro': 'Arduino Micro' };
-const usbKey = (info) => `${(info.usbVendorId ?? 0).toString(16).padStart(4, '0')}:${(info.usbProductId ?? 0).toString(16).padStart(4, '0')}`;
-const portLabel = (info) => (info?.usbVendorId != null ? (USB_NAMES[usbKey(info)]?.[0] || `USB device ${usbKey(info)}`) : 'Serial port');
-function setTarget(t) {
-  target = t;
-  const dot = $('#portDot');
-  dot.className = `dot${t ? (t.kind === 'server' ? ' server' : ' on') : ''}`;
-  $('#portName').textContent = t ? (t.kind === 'server' ? `Server: ${t.label}` : portLabel(t.info)) : 'Connect a board';
-  if (t?.kind === 'web') {
-    lastWebInfo = t.info;
-    const guess = USB_NAMES[usbKey(t.info)]?.[1];
-    if (guess && baseFqbn(store.fqbn) !== guess) {
-      if (!store.fqbn) { setBoard(guess, BOARD_NAMES[guess]); toast(`Found ${portLabel(t.info)}: board set`); }
-      else toast(`This looks like ${portLabel(t.info)}. Board is set to ${store.boardName}.`);
-    }
-  }
-}
-async function renderPorts() {
-  const ul = $('#webPorts'); ul.innerHTML = '';
-  if (!hasWebSerial) { $('#noWebSerial').hidden = false; $('#addPortBtn').hidden = true; }
-  else {
-    const ports = await navigator.serial.getPorts();
-    if (!ports.length) ul.innerHTML = '<li class="empty">No boards allowed yet.</li>';
-    for (const p of ports) {
-      const info = p.getInfo();
-      const li = document.createElement('li'); if (target?.port === p) li.className = 'active';
-      li.innerHTML = `<span>${esc(portLabel(info))}</span><span class="sub">${info.usbVendorId != null ? usbKey(info) : ''}</span>`;
-      li.onclick = () => { setTarget({ kind: 'web', port: p, info }); $('#portDlg').close(); };
-      ul.append(li);
-    }
-  }
-  if (!remote) renderServerPorts();
-}
-async function renderServerPorts() {
-  const ul = $('#serverPorts'); ul.innerHTML = '<li class="empty">Looking…</li>';
-  try {
-    const { ports } = await api('/api/ports');
-    ul.innerHTML = ports.length ? '' : '<li class="empty">Nothing plugged into the server.</li>';
-    for (const p of ports) {
-      const li = document.createElement('li'); if (target?.kind === 'server' && target.address === p.address) li.className = 'active';
-      const label = p.boards[0]?.name || p.label;
-      li.innerHTML = `<span>${esc(label)}</span><span class="sub">${esc(p.address)}</span>`;
-      li.onclick = () => {
-        setTarget({ kind: 'server', address: p.address, label });
-        if (p.boards[0] && baseFqbn(store.fqbn) !== p.boards[0].fqbn) setBoard(p.boards[0].fqbn, p.boards[0].name);
-        $('#portDlg').close();
-      };
-      ul.append(li);
-    }
-  } catch (e) { ul.innerHTML = `<li class="empty">${esc(e.message)}</li>`; }
-}
-dialogInit.portDlg = () => { $('#serverPortsBox').hidden = remote; renderPorts(); };
-$('#portBtn').onclick = () => openDialog('portDlg');
-$('#refreshServerPorts').onclick = renderServerPorts;
+$('#boardSearch').oninput = renderDlgBoards;
 $('#addPortBtn').onclick = async () => {
-  try {
-    const p = await navigator.serial.requestPort();
-    setTarget({ kind: 'web', port: p, info: p.getInfo() }); $('#portDlg').close();
-  } catch (e) { if (e.name !== 'NotFoundError') toast(e.message, 'error'); }
+  try { const p = await navigator.serial.requestPort(); dlgTarget = { kind: 'web', port: p, info: p.getInfo() }; pickDlgBoardFor(p.getInfo()); renderDlgPorts(); }
+  catch (e) { if (e.name !== 'NotFoundError') toast(e.message, { kind: 'error' }); }
 };
+$('#boardOk').onclick = () => {
+  if (dlgBoard) {
+    const opts = { ...dlgBoard.opts };
+    $$('#boardOptions select').forEach((s) => (opts[s.dataset.option] = s.value));
+    // Keep the FQBN short: only options that differ from the board's defaults.
+    const info = boardInfoCache.get(dlgBoard.fqbn)?.resolved;
+    for (const o of info?.options || []) if (opts[o.option] === o.values.find((v) => v.selected)?.value) delete opts[o.option];
+    setBoard(withOpts(dlgBoard.fqbn, opts), dlgBoard.name);
+  }
+  if (dlgTarget !== target) setTarget(dlgTarget, { autoBoard: false });
+  $('#boardDlg').close();
+};
+
 if (hasWebSerial) {
-  navigator.serial.addEventListener('disconnect', (e) => {
-    if (target?.kind === 'web' && target.port === e.target && !uploading) { setTarget(null); $('#portName').textContent = `${portLabel(lastWebInfo)} (unplugged)`; }
-  });
+  navigator.serial.addEventListener('disconnect', (e) => { if (target?.kind === 'web' && target.port === e.target && !busy) { target = null; renderBoardSel(); if (monitor.open) monitor.stop(); } });
   navigator.serial.addEventListener('connect', (e) => {
-    if (!target && lastWebInfo && usbKey(e.target.getInfo()) === usbKey(lastWebInfo) && !uploading) setTarget({ kind: 'web', port: e.target, info: e.target.getInfo() });
+    if (!target && !busy && usbKey(e.target.getInfo()) === store.lastPort) setTarget({ kind: 'web', port: e.target, info: e.target.getInfo() }, { autoBoard: false });
   });
-  navigator.serial.getPorts().then((ports) => { if (ports.length === 1) setTarget({ kind: 'web', port: ports[0], info: ports[0].getInfo() }); });
 } else {
   const b = $('#banner'); b.hidden = false;
-  b.textContent = 'This browser can’t upload over USB. Open Solder in Chrome or Edge on a computer, or plug boards into the server and pick them under Port.';
+  b.textContent = 'This browser can’t upload over USB. Use Chrome or Edge on a computer (Windows, Mac, Linux or a Chromebook). You can still write and verify code here.';
 }
 
-// ---------------- compile ----------------
-const buildKey = () => JSON.stringify([store.fqbn, cur().files]);
+// ================= compile =================
+const buildKey = () => JSON.stringify([store.fqbn, store.prefs.warnings, cur().name, cur().files.map((f) => [f.name, f.content])]);
 function clearMarkers() { for (const m of models.values()) monaco.editor.setModelMarkers(m, 'gcc', []); }
 function showDiagnostics(result) {
   clearMarkers();
   const s = cur(); const byFile = {};
   for (const d of result.diagnostics || []) (byFile[d.file] ||= []).push(d);
+  const sev = { error: monaco.MarkerSeverity.Error, warning: monaco.MarkerSeverity.Warning, note: monaco.MarkerSeverity.Info };
   for (const [file, ds] of Object.entries(byFile)) {
     const f = s.files.find((x) => x.name === file); if (!f) continue;
-    const sev = { error: monaco.MarkerSeverity.Error, warning: monaco.MarkerSeverity.Warning, note: monaco.MarkerSeverity.Info };
-    monaco.editor.setModelMarkers(modelFor(s, f), 'gcc', ds.map((d) => ({ startLineNumber: d.line, startColumn: d.col, endLineNumber: d.line, endColumn: d.col + 1e3, message: d.message, severity: sev[d.severity] ?? sev.error })));
+    const m = modelFor(s, f);
+    monaco.editor.setModelMarkers(m, 'gcc', ds.map((d) => {
+      const line = Math.max(1, Math.min(d.line, m.getLineCount()));
+      return { startLineNumber: line, startColumn: d.col, endLineNumber: line, endColumn: m.getLineMaxColumn(line), message: d.message, severity: sev[d.severity] ?? sev.error };
+    }));
   }
 }
-function printErrors(text) {
+function revealDiag(fileIdx, line, col) { openFile(fileIdx); editor.revealLineInCenter(line); editor.setPosition({ lineNumber: line, column: col || 1 }); editor.focus(); }
+function printCompilerText(text) {
   const s = cur();
   for (const line of text.split('\n')) {
-    const m = line.match(/^([\w.\-]+):(\d+):(\d+)?:? ?(error|warning|note|fatal error)/);
-    const f = m && s.files.findIndex((x) => x.name === m[1]);
+    const m = line.match(/^([\w.\-]+):(\d+):(?:(\d+):)? ?(fatal error|error|warning|note)/);
+    const f = m ? s.files.findIndex((x) => x.name === m[1]) : -1;
     if (m && f >= 0) {
-      const a = document.createElement('a'); a.className = 'diag'; a.textContent = `${line}\n`;
-      if (m[4] === 'warning') a.style.color = 'var(--yellow)';
-      a.onclick = () => { openFile(f); editor.revealLineInCenter(+m[2]); editor.setPosition({ lineNumber: +m[2], column: +(m[3] || 1) }); editor.focus(); };
+      const a = document.createElement('a'); a.className = `diag${m[4] === 'warning' ? ' w' : ''}`; a.textContent = `${line}\n`;
+      a.onclick = () => revealDiag(f, +m[2], +(m[3] || 1));
       out.append(a);
-    } else print(line, /error/i.test(line) ? 'err' : /warning/i.test(line) ? 'warnl' : 'info');
+    } else print(line, /\berror\b/i.test(line) ? 'err' : /\bwarning\b/i.test(line) ? 'warnl' : '');
   }
   out.scrollTop = out.scrollHeight;
 }
-async function compile({ quiet } = {}) {
-  if (!store.fqbn) { openDialog('boardDlg'); throw new Error('Choose a board first.'); }
+async function compile() {
+  if (!store.fqbn) {
+    toast('No board selected. Select a board to compile.', { kind: 'error', actions: [{ label: 'Select board', primary: true, run: openBoardDialog }] });
+    throw Object.assign(new Error('No board selected.'), { shown: true });
+  }
   const key = buildKey();
   if (lastBuild?.key === key && lastBuild.result.ok) return lastBuild.result;
   const s = cur();
-  showTab('output');
-  if (!quiet) out.textContent = '';
-  print(`Compiling ${s.name} for ${store.boardName}…`, 'info');
-  status('Compiling…');
-  const files = Object.fromEntries(s.files.map((f) => [f.name, f.content]));
-  const r = await api('/api/compile', { files, fqbn: store.fqbn, sketchName: s.name });
-  showDiagnostics(r);
-  if (r.errors?.trim()) printErrors(r.errors.trim());
-  if (!r.ok) { status('Compile failed'); throw Object.assign(new Error('Compilation failed. See the errors above.'), { shown: true }); }
-  if (r.output?.trim()) print(r.output.trim());
-  print(`Done compiling in ${r.seconds.toFixed(1)} s.`, 'ok');
-  status('Compiled');
-  lastBuild = { key, result: r };
-  return r;
+  if (!['monitor', 'plotter'].includes($('.ptab.active')?.dataset.tab)) showTab('output');
+  clearOutput();
+  if (store.prefs.verboseCompile) print(`FQBN: ${store.fqbn}\nWarnings: ${store.prefs.warnings}\nCompiling sketch ${s.name} (${s.files.length} file${s.files.length > 1 ? 's' : ''})...`, 'dim');
+  status('Compiling sketch...'); setBar(0.1);
+  let p = 0.1;
+  const ticker = setInterval(() => { p = Math.min(0.92, p + (0.95 - p) * 0.08); setBar(p); }, 300);
+  try {
+    const r = await api('/api/compile', { files: Object.fromEntries(s.files.map((f) => [f.name, f.content])), fqbn: store.fqbn, sketchName: s.name, warnings: store.prefs.warnings });
+    showDiagnostics(r);
+    if (r.errors?.trim()) printCompilerText(r.errors.trim());
+    if (!r.ok) {
+      showTab('output');
+      status('');
+      const first = (r.diagnostics || []).find((d) => d.severity === 'error');
+      const msg = first ? `Compilation error: ${first.message}` : `Compilation error: ${(r.errors || 'see the output').trim().split('\n').pop()}`;
+      toast(msg, { kind: 'error', actions: [{ label: 'Copy error messages', run: () => navigator.clipboard?.writeText(r.errors || '') }] });
+      throw Object.assign(new Error(msg), { shown: true });
+    }
+    if (r.output?.trim()) print(r.output.trim());
+    if (store.prefs.verboseCompile) print(`Compiled in ${r.seconds.toFixed(1)}s`, 'dim');
+    lastBuild = { key, result: r };
+    return r;
+  } finally { clearInterval(ticker); setBar(null); }
 }
 
-// ---------------- upload ----------------
-const busy = (btn, on) => btn.classList.toggle('busy', on);
+// ================= verify / upload =================
+const btnBusy = (id, on) => $(id).classList.toggle('busy', on);
 async function verify() {
-  if (uploading) return;
-  busy($('#verifyBtn'), true);
-  try { lastBuild = null; await compile(); }
-  catch (e) { if (!e.shown) { print(e.message, 'err'); toast(e.message, 'error'); } }
-  finally { busy($('#verifyBtn'), false); }
+  if (busy) return;
+  busy = true; btnBusy('#verifyBtn', true);
+  try { lastBuild = null; await compile(); status(''); toast('Done compiling.'); }
+  catch (e) { if (!e.shown) { print(e.message, 'err'); toast(e.message, { kind: 'error' }); } }
+  finally { busy = false; btnBusy('#verifyBtn', false); }
 }
-async function chooseWebPort() {
-  if (!hasWebSerial) throw new Error('This browser can’t reach USB. Use Chrome or Edge, or plug the board into the server.');
-  const p = await navigator.serial.requestPort();
-  setTarget({ kind: 'web', port: p, info: p.getInfo() });
-}
+const CHIP_FQBN = { atmega2560: ['arduino:avr:mega', 'Arduino Mega or Mega 2560', 'Mega 2560'], atmega32u4: ['arduino:avr:leonardo', 'Arduino Leonardo', 'Leonardo'], atmega328p: ['arduino:avr:uno', 'Arduino UNO', 'UNO'], atmega168: ['arduino:avr:nano:cpu=atmega168', 'Arduino Nano', 'Nano (ATmega168)'] };
 async function upload() {
-  if (uploading) return;
-  // Ask for a port before compiling, while the click still counts as a user gesture.
-  if (!target) {
-    try { await chooseWebPort(); }
-    catch (e) { if (e.name !== 'NotFoundError') toast(e.message, 'error'); else openDialog('portDlg'); return; }
+  if (busy) return;
+  // Ask for the port before compiling, while the click still counts as a user gesture.
+  if (!target && hasWebSerial) { if (!(await requestPort())) return; }
+  if (!store.fqbn) {
+    toast('Which board is this? Select the board type, then upload again.', { actions: [{ label: 'Select board', primary: true, run: openBoardDialog }] });
+    openBoardDialog(); return;
   }
-  uploading = true; busy($('#uploadBtn'), true);
-  const wasMonitoring = monitor.open; const baud = +$('#baudSel').value;
+  if (!target) { openBoardDialog(); return; }
+  busy = true; btnBusy('#uploadBtn', true);
+  const monitorWasOpen = monitor.open, baud = +$('#baudSel').value;
+  let ok = false;
   try {
     const r = await compile();
+    if (!['monitor', 'plotter'].includes($('.ptab.active')?.dataset.tab)) showTab('output');
+    status('Uploading...');
     if (target.kind === 'server') {
-      print(`Uploading through the server to ${target.address}…`, 'info'); status('Uploading…');
-      setProgress(0.5, 'Uploading');
-      if (wasMonitoring) await monitor.stop();
+      if (monitorWasOpen) await monitor.stop();
+      print(`Uploading to ${target.address} through the server...`, 'dim'); setBar(0.5);
       const u = await api('/api/upload-server', { buildId: r.buildId, port: target.address });
-      if (u.output) print(u.output, u.ok ? '' : 'err');
-      if (!u.ok) throw Object.assign(new Error('Upload failed.'), { shown: false });
+      if (u.output) print(u.output, u.ok ? 'dim' : 'err');
+      if (!u.ok) throw new Error('Upload error: see the output for details.');
     } else {
-      if (r.plan.method === 'server-only') throw new Error(`${store.boardName} can’t be flashed from the browser yet. Plug it into the server and pick it under Port.`);
-      if (wasMonitoring) { await monitor.stop(); await sleep(150); }
-      await flashWeb(r);
+      if (r.plan.method === 'server-only') {
+        throw new Error(`${store.boardName} can’t be uploaded from the browser yet. ${remote ? 'Use Sketch › Export Compiled Binary and flash it with the board’s own tool.' : 'Plug it into the computer running Solder and pick it under “Plugged into the server”.'}`);
+      }
+      if (monitorWasOpen) { await monitor.stop(); await sleep(150); }
+      const res = await uploadWeb({
+        port: target.port, plan: r.plan, hex: r.hex, images: r.images, print, setBar,
+        verbose: store.prefs.verboseUpload, verify: store.prefs.verify, askForBootPort,
+        onSpeedFallback: (speed) => {
+          if (baseFqbn(store.fqbn) === 'arduino:avr:nano') {
+            const o = optsOf(store.fqbn);
+            if (speed === 57600) o.cpu = 'atmega328old'; else delete o.cpu;
+            setBoard(withOpts('arduino:avr:nano', o), store.boardName);
+            toast(`Your Nano has the ${speed === 57600 ? 'old' : 'new'} bootloader. Processor set to ATmega328P${speed === 57600 ? ' (Old Bootloader)' : ''}.`);
+          } else print(`The bootloader answered at ${speed} baud instead of ${r.plan.speed}.`, 'warnl');
+        },
+      });
+      if (res.port !== target.port) setTarget({ kind: 'web', port: res.port, info: res.port.getInfo() }, { autoBoard: false });
     }
-    setProgress(1, 'Done');
-    print(`Upload complete: ${store.boardName} is running ${cur().name}.`, 'ok');
-    status('Uploaded'); toast('Upload complete');
-    if (wasMonitoring && target?.kind === 'web') { await sleep(600); startMonitor(baud).catch(() => {}); }
+    ok = true;
+    status(''); toast('Done uploading.');
   } catch (e) {
-    if (!e.shown) { print(e.message, 'err'); toast(e.message, 'error'); }
-    status('Upload failed');
+    status('');
+    if (!e.shown) {
+      showTab('output');
+      print(e.message, 'err');
+      const acts = [];
+      if (e instanceof WrongChipError && CHIP_FQBN[e.found]) { const [fq, nm, short] = CHIP_FQBN[e.found]; acts.push({ label: `Switch to ${short}`, primary: true, run: () => { setBoard(fq, nm); upload(); } }); }
+      acts.push({ label: 'Copy error messages', run: () => navigator.clipboard?.writeText(out.textContent.slice(-4000)) });
+      toast(/^Upload error/.test(e.message) ? e.message : `Upload error: ${e.message}`, { kind: 'error', actions: acts });
+    }
   } finally {
-    uploading = false; busy($('#uploadBtn'), false);
-    setTimeout(() => setProgress(null), 1500);
+    busy = false; btnBusy('#uploadBtn', false); setBar(null);
+    const reopen = monitorAfterUpload || (monitorWasOpen && baud);
+    monitorAfterUpload = 0;
+    if (reopen && target?.kind === 'web') { await sleep(ok ? 500 : 100); startMonitor(reopen).catch(() => {}); }
   }
 }
-
-async function flashWeb(r) {
-  const plan = r.plan;
-  const log = (m) => print(m, 'info');
-  const progress = (f, label) => setProgress(f, label);
-  const port = target.port;
-  print(`Uploading over USB (${plan.method}, ${plan.speed} baud)…`, 'info');
-  status('Uploading…');
-  if (plan.method === 'esp') {
-    await flashEsp(port, r.images, { speed: plan.speed, log, progress });
-    return;
-  }
-  const image = parseHex(r.hex);
-  if (plan.method === 'avr109') {
-    const bootPort = await enterBootloader(port, plan);
-    const link = new SerialLink(bootPort);
-    await link.open(57600);
-    try { await flashAvr109(link, image, { mcu: plan.mcu, log, progress }); }
-    finally { await link.close(); }
-    // The board comes back as the normal USB device; follow it.
-    const back = await waitForPort((p) => usbKey(p.getInfo()) === usbKey(target.info), 6000);
-    if (back) setTarget({ kind: 'web', port: back, info: back.getInfo() });
-    return;
-  }
-  const link = new SerialLink(port);
-  try { await link.open(plan.speed); }
-  catch (e) { throw new Error(`Couldn’t open the port (${e.message}). Close any other program using it, like another IDE or serial monitor.`); }
-  try {
-    const fn = plan.method === 'stk500v2' ? flashStk500v2 : flashStk500v1;
-    await fn(link, image, { mcu: plan.mcu, log, progress });
-  } finally { await link.close(); }
-}
-
-async function waitForPort(match, ms) {
-  const end = Date.now() + ms;
-  while (Date.now() < end) {
-    const ps = await navigator.serial.getPorts();
-    const p = ps.find((x) => match(x) && !(x.readable || x.writable));
-    if (p) return p;
-    await sleep(200);
-  }
-  return null;
-}
-
-// 32u4 boards: open at 1200 baud and close to drop into the bootloader, which
-// shows up as a different USB device.
-async function enterBootloader(port, plan) {
-  print('Restarting the board into upload mode…', 'info');
-  const before = new Set(await navigator.serial.getPorts());
-  try { await port.open({ baudRate: 1200 }); await port.setSignals({ dataTerminalReady: false }); await port.close(); } catch {}
-  const vid = port.getInfo().usbVendorId;
-  const isBoot = (p) => { const i = p.getInfo(); return i.usbVendorId === vid && usbKey(i) !== usbKey(port.getInfo()); };
-  let p = await waitForPort((x) => isBoot(x) || (!before.has(x) && x !== port), 2500);
-  if (p) return p;
-  // First time for this board: Chrome needs a click to allow the bootloader device.
-  const d = $('#bootDlg'); d.showModal();
-  p = await new Promise((resolve, reject) => {
+function askForBootPort(vendorId) {
+  const d = $('#bootDlg'); d.returnValue = ''; d.showModal();
+  return new Promise((resolve, reject) => {
     $('#bootPick').onclick = async () => {
-      try { const x = await navigator.serial.requestPort({ filters: vid != null ? [{ usbVendorId: vid }] : [] }); d.close(); resolve(x); }
-      catch (e) { d.close(); reject(new Error('Upload cancelled: the board left upload mode. Try Upload again; it is quicker the second time.')); }
+      try { const p = await navigator.serial.requestPort({ filters: vendorId != null ? [{ usbVendorId: vendorId }] : [] }); d.close('picked'); resolve(p); }
+      catch { d.close(); reject(new Error('The board left upload mode before it was allowed. Click Upload again; it is quicker the second time.')); }
     };
-    d.addEventListener('close', () => reject(new Error('Upload cancelled.')), { once: true });
+    d.addEventListener('close', () => { if (d.returnValue !== 'picked') reject(new Error('Upload cancelled.')); }, { once: true });
   });
-  return p;
 }
-
+async function exportBinary() {
+  if (busy) return;
+  busy = true;
+  try {
+    const r = await compile();
+    const s = cur(), short = baseFqbn(store.fqbn).replace(/:/g, '.');
+    if (r.hex) F.download(`${s.name}.ino.${short}.hex`, r.hex);
+    for (const im of r.images || []) F.download(`${s.name}.${im.name}`, new Blob([Uint8Array.from(atob(im.data), (c) => c.charCodeAt(0))]), 'application/octet-stream');
+    if (!r.hex && !r.images?.length) throw new Error('This board’s binary can’t be downloaded yet.');
+    toast('Compiled binary downloaded.');
+  } catch (e) { if (!e.shown) toast(e.message, { kind: 'error' }); }
+  finally { busy = false; }
+}
 $('#verifyBtn').onclick = verify;
 $('#uploadBtn').onclick = upload;
 
-// ---------------- serial monitor + plotter ----------------
+// ================= serial monitor + plotter =================
 const monOut = $('#monitorOut');
-let atLineStart = true;
-const series = new Map(); // name -> number[]
-const COLORS = ['#e38b4f', '#7fb2e8', '#7fc98a', '#e8c46a', '#c993d6', '#ef7a6d', '#6fd1c8', '#d0c9bd'];
-const MAX_POINTS = 600;
-let plotDirty = false;
+const plotter = new Plotter($('#plot'), $('#plotLegend'));
+let monitorAfterUpload = 0;
+let atLineStart = true, autoscroll = true, timestamps = false, pending = '', flushQueued = false;
+function monAppend(text) {
+  pending += text;
+  if (flushQueued) return;
+  flushQueued = true;
+  requestAnimationFrame(() => {
+    flushQueued = false;
+    monOut.append(pending); pending = '';
+    if (monOut.textContent.length > 400000) monOut.textContent = monOut.textContent.slice(-250000);
+    if (autoscroll) monOut.scrollTop = monOut.scrollHeight;
+    $('#monitorEmpty').hidden = true;
+  });
+}
 const monitor = new Monitor({
   onText(text) {
-    if (!$('#tsChk').checked) monOut.append(text);
-    else {
-      let outText = '';
-      for (const ch of text) {
-        if (atLineStart && ch !== '\n' && ch !== '\r') { const t = new Date(); outText += `${t.toLocaleTimeString([], { hour12: false })}.${String(t.getMilliseconds()).padStart(3, '0')} → `; atLineStart = false; }
-        outText += ch; if (ch === '\n') atLineStart = true;
-      }
-      monOut.append(outText);
+    if (!timestamps) return monAppend(text);
+    let o = '';
+    for (const ch of text) {
+      if (atLineStart && ch !== '\n' && ch !== '\r') { const t = new Date(); o += `${t.toLocaleTimeString([], { hour12: false })}.${String(t.getMilliseconds()).padStart(3, '0')} -> `; atLineStart = false; }
+      o += ch; if (ch === '\n') atLineStart = true;
     }
-    // Keep the log bounded.
-    if (monOut.textContent.length > 300000) monOut.textContent = monOut.textContent.slice(-200000);
-    if ($('#scrollChk').checked) monOut.scrollTop = monOut.scrollHeight;
+    monAppend(o);
   },
-  onLine(line) {
-    const vals = parseValues(line);
-    if (!vals.length) return;
-    for (const [name, v] of vals) {
-      if (!series.has(name)) { if (series.size >= 8) continue; series.set(name, []); }
-      const arr = series.get(name); arr.push(v); if (arr.length > MAX_POINTS) arr.shift();
-    }
-    plotDirty = true;
-  },
+  onLine(line) { plotter.push(line); },
   onState(open) {
-    $('#monitorBtn').textContent = open ? 'Close' : 'Open';
-    if (!open && !uploading) monOut.append('\n— disconnected —\n');
+    $('#monitorEmpty').hidden = open || !!monOut.textContent;
+    $('#sendInput').disabled = !open;
+    $('#sendInput').placeholder = open ? `Message (Enter to send message to '${store.boardName || 'board'}' on '${portText(target)}')` : 'Not connected. Select a board and a port to connect automatically.';
   },
 });
-async function startMonitor(baud) {
-  if (!target) { try { await chooseWebPort(); } catch (e) { if (e.name !== 'NotFoundError') toast(e.message, 'error'); return; } }
-  if (target.kind === 'server') return toast('The Serial Monitor needs a board plugged into this computer (pick it under Port).', 'error');
-  try {
-    await monitor.start(target.port, baud);
-    monOut.append(`— connected at ${baud} baud —\n`);
-  } catch (e) { toast(`Couldn’t open the port: ${e.message}`, 'error'); }
+async function startMonitor(baud = +$('#baudSel').value) {
+  if (!target) { if (!(await requestPort())) return; }
+  if (target.kind === 'server') { toast('The Serial Monitor works with boards plugged into this computer. Pick one with “Connect a new board”.', { kind: 'error' }); return; }
+  if (busy) { monitorAfterUpload = baud; status('The Serial Monitor connects when the upload finishes.'); return; }
+  try { await monitor.start(target.port, baud); }
+  catch (e) { toast(`Couldn’t open the port: ${/already open|in use|InvalidState/i.test(`${e.name} ${e.message}`) ? 'it is in use by another program or tab.' : e.message}`, { kind: 'error' }); }
 }
-$('#monitorBtn').onclick = async () => {
-  if (monitor.open) return monitor.stop();
-  if ($('.ptab.active').dataset.tab === 'output') showTab('monitor');
-  startMonitor(+$('#baudSel').value);
-};
-$('#baudSel').value = String(store.baud || 9600);
-$('#baudSel').onchange = async () => {
-  store.baud = +$('#baudSel').value; save();
-  if (monitor.open) { await monitor.stop(); startMonitor(store.baud); }
-};
-$('#clearBtn').onclick = () => {
-  const tab = $('.ptab.active').dataset.tab;
-  if (tab === 'plotter') { series.clear(); drawPlot(); } else if (tab === 'monitor') monOut.textContent = ''; else out.textContent = '';
-};
+async function openMonitor(tab = 'monitor') {
+  showTab(tab);
+  if (!monitor.open) await startMonitor();
+  if (tab === 'monitor' && monitor.open) $('#sendInput').focus();
+}
+$('#monitorBtn').onclick = () => openMonitor('monitor');
+$('#plotterBtn').onclick = () => openMonitor('plotter');
+$('#baudSel').value = String(store.baud);
+$('#eolSel').value = store.eol;
+$('#baudSel').onchange = async () => { store.baud = +$('#baudSel').value; save(); if (monitor.open) { await monitor.stop(); startMonitor(store.baud); } };
+$('#eolSel').onchange = () => { store.eol = $('#eolSel').value; save(); };
+$('#scrollToggle').onclick = (e) => { autoscroll = !autoscroll; e.currentTarget.classList.toggle('on', autoscroll); };
+$('#tsToggle').onclick = (e) => { timestamps = !timestamps; e.currentTarget.classList.toggle('on', timestamps); };
+$('#clearMonitor').onclick = () => { monOut.textContent = ''; };
+$('#clearPlot').onclick = () => plotter.clear();
+$('#plotPause').onclick = (e) => { plotter.paused = !plotter.paused; e.currentTarget.textContent = plotter.paused ? 'Start' : 'Stop'; };
+$('#plotInterp').onchange = (e) => { plotter.interpolate = e.target.checked; plotter.dirty = true; };
 $('#sendForm').onsubmit = async (e) => {
   e.preventDefault();
-  const v = $('#sendInput').value; const eol = { '\\n': '\n', '\\r': '\r', '\\r\\n': '\r\n' }[$('#eolSel').value] || '';
-  try { await monitor.send(v + eol); $('#sendInput').value = ''; } catch (err) { toast(err.message, 'error'); }
+  const eol = { '\\n': '\n', '\\r': '\r', '\\r\\n': '\r\n' }[$('#eolSel').value] || '';
+  try { await monitor.send($('#sendInput').value + eol); $('#sendInput').value = ''; } catch (err) { toast(err.message, { kind: 'error' }); }
 };
 
-const plot = $('#plot');
-function drawPlot() {
-  const view = $('#plotterView'); if (!view.classList.contains('active')) return;
-  const dpr = devicePixelRatio || 1; const w = plot.clientWidth, h = plot.clientHeight;
-  if (!w || !h) return;
-  if (plot.width !== w * dpr || plot.height !== h * dpr) { plot.width = w * dpr; plot.height = h * dpr; }
-  const g = plot.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-  const all = [...series.values()].flat();
-  const legend = $('#plotLegend');
-  if (!all.length) {
-    g.fillStyle = '#75716b'; g.font = '13px -apple-system, sans-serif'; g.textAlign = 'center';
-    g.fillText('Print numbers with Serial.println() and open the monitor to plot them.', w / 2, h / 2);
-    legend.hidden = true; return;
+// ================= side panels =================
+function showPanel(name) {
+  const sp = $('#sidepanel');
+  if (store.panel === name && !sp.hidden) { sp.hidden = true; $('#sideSplitter').hidden = true; store.panel = null; }
+  else {
+    store.panel = name; sp.hidden = false; $('#sideSplitter').hidden = false;
+    $('#spTitle').textContent = { sketchbook: 'Sketchbook', boards: 'Boards Manager', libraries: 'Library Manager', search: 'Search' }[name];
+    $$('.sp-body').forEach((b) => b.classList.toggle('active', b.dataset.for === name));
+    ({ sketchbook: renderSketches, boards: searchCores, libraries: searchLibs, search: () => $('#findInput').focus() })[name]?.();
   }
-  let lo = Math.min(...all), hi = Math.max(...all);
-  if (lo === hi) { lo -= 1; hi += 1; }
-  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
-  const L = 52, R = 12, T = 12, B = 18;
-  const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (h - T - B);
-  g.font = '11px JetBrains Mono, Menlo, monospace'; g.textAlign = 'right'; g.textBaseline = 'middle';
-  for (let i = 0; i <= 4; i++) {
-    const v = lo + ((hi - lo) * i) / 4; const yy = y(v);
-    g.strokeStyle = '#24282e'; g.beginPath(); g.moveTo(L, yy); g.lineTo(w - R, yy); g.stroke();
-    g.fillStyle = '#75716b'; g.fillText(Math.abs(v) >= 1000 ? v.toExponential(1) : v.toFixed(Math.abs(hi - lo) < 10 ? 2 : 0), L - 8, yy);
-  }
-  let i = 0; legend.innerHTML = '';
-  for (const [name, arr] of series) {
-    const c = COLORS[i++ % COLORS.length];
-    g.strokeStyle = c; g.lineWidth = 1.6; g.beginPath();
-    arr.forEach((v, k) => { const xx = L + ((k + MAX_POINTS - arr.length) / (MAX_POINTS - 1)) * (w - L - R); k ? g.lineTo(xx, y(v)) : g.moveTo(xx, y(v)); });
-    g.stroke();
-    legend.insertAdjacentHTML('beforeend', `<span><i style="background:${c}"></i>${esc(name)} <b>${arr.at(-1)?.toFixed?.(2) ?? ''}</b></span>`);
-  }
-  legend.hidden = false;
+  $$('#activity [data-panel]').forEach((b) => b.classList.toggle('active', !sp.hidden && b.dataset.panel === store.panel));
+  save();
 }
-(function tick() { if (plotDirty) { plotDirty = false; drawPlot(); } requestAnimationFrame(tick); })();
-new ResizeObserver(() => drawPlot()).observe(plot);
-
-// ---------------- examples ----------------
-let examples = null;
-dialogInit.examplesDlg = async () => {
-  $('#exampleSearch').value = '';
-  if (!examples) { $('#exampleTree').innerHTML = '<p class="muted">Loading…</p>'; examples = await api('/api/examples').catch((e) => ({ builtin: [], libs: [], error: e.message })); }
-  renderExamples(); setTimeout(() => $('#exampleSearch').focus(), 30);
+$$('#activity [data-panel]').forEach((b) => (b.onclick = () => showPanel(b.dataset.panel)));
+$('#activity [data-action=preferences]').onclick = () => openPrefs();
+$('#spClose').onclick = () => showPanel(store.panel);
+$('#sidepanel').style.width = `${store.sideW}px`;
+$('#sideSplitter').onpointerdown = (e) => {
+  const sp = e.currentTarget; sp.setPointerCapture(e.pointerId);
+  const x0 = e.clientX, w0 = $('#sidepanel').offsetWidth;
+  sp.onpointermove = (ev) => { $('#sidepanel').style.width = `${Math.max(220, Math.min(560, w0 + ev.clientX - x0))}px`; };
+  sp.onpointerup = () => { sp.onpointermove = null; store.sideW = $('#sidepanel').offsetWidth; save(); };
 };
-function renderExamples() {
-  const q = $('#exampleSearch').value.toLowerCase();
-  const tree = $('#exampleTree'); tree.innerHTML = '';
-  const groups = new Map();
-  for (const e of [...examples.builtin, ...examples.libs]) {
-    if (q && !e.name.toLowerCase().includes(q) && !e.group.toLowerCase().includes(q)) continue;
-    if (!groups.has(e.group)) groups.set(e.group, []);
-    groups.get(e.group).push(e);
-  }
-  if (!groups.size) tree.innerHTML = '<p class="muted">No examples match.</p>';
-  for (const [g, list] of groups) {
-    const div = document.createElement('div'); div.className = 'tgroup';
-    div.innerHTML = `<h5>${esc(g)}</h5>`;
-    for (const e of list) {
-      const b = document.createElement('button'); b.textContent = e.name;
-      b.onclick = () => openExample(e.ref);
-      div.append(b);
-    }
-    tree.append(div);
-  }
-}
-$('#exampleSearch').oninput = renderExamples;
-async function openExample(ref) {
-  try {
-    const ex = await api(`/api/example?ref=${encodeURIComponent(ref)}`);
-    const name = uniqueName(ex.name);
-    const files = Object.entries(ex.files).map(([n, c], i) => ({ name: i === 0 ? `${name}.ino` : n, content: c }));
-    const s = newSketch(name, files); selectSketch(s.id);
-    $('#examplesDlg').close(); toast(`Opened example ${ex.name} as a new sketch`);
-  } catch (e) { toast(e.message, 'error'); }
-}
 
-// ---------------- library + boards manager ----------------
 async function watchJob(job, card, done) {
   const pre = card.querySelector('pre') || card.appendChild(document.createElement('pre'));
   for (;;) {
     const j = await api(`/api/job?id=${job.id}`).catch(() => null);
     if (!j) break;
-    pre.textContent = j.log.slice(-12).join('\n') || `${j.label}…`;
-    pre.scrollTop = pre.scrollHeight;
-    if (j.status !== 'running') { toast(j.status === 'done' ? `${j.label.replace('Installing', 'Installed').replace('Removing', 'Removed')}` : `${j.label} failed`, j.status === 'done' ? '' : 'error'); done?.(j.status === 'done'); break; }
+    pre.textContent = j.log.slice(-10).join('\n') || `${j.label}…`; pre.scrollTop = pre.scrollHeight;
+    if (j.status !== 'running') {
+      toast(j.status === 'done' ? j.label.replace('Installing', 'Successfully installed').replace('Removing', 'Successfully uninstalled') : `${j.label} failed`, { kind: j.status === 'done' ? '' : 'error' });
+      done?.(j.status === 'done'); break;
+    }
     await sleep(900);
   }
 }
+let installedLibs = [];
+async function refreshInstalledLibs() { try { installedLibs = (await api(`/api/libs/installed?fqbn=${encodeURIComponent(store.fqbn || '')}`)).libs; } catch {} return installedLibs; }
+let libSeq = 0;
 async function searchLibs() {
-  const list = $('#libList'); list.innerHTML = '<p class="muted">Searching…</p>';
+  const seq = ++libSeq;
+  const list = $('#libList'); list.innerHTML = '<p class="note">Loading…</p>';
   try {
     const q = $('#libSearch').value.trim();
-    const { libs } = q ? await api(`/api/libs/search?q=${encodeURIComponent(q)}`) : await api('/api/libs/installed').then((r) => ({ libs: r.libs.map((l) => ({ ...l, installed: l.version })) }));
-    list.innerHTML = libs.length ? '' : `<p class="muted">${q ? 'No libraries found.' : 'No libraries installed yet. Search above to add one.'}</p>`;
-    if (!q && libs.length) list.innerHTML = '<p class="muted small">Installed libraries:</p>';
+    const onlyInstalled = $('#libFilter').value === 'installed';
+    await refreshInstalledLibs();
+    let libs;
+    if (!q || onlyInstalled) libs = installedLibs.filter((l) => !q || l.name.toLowerCase().includes(q.toLowerCase())).map((l) => ({ ...l, installed: l.version }));
+    else libs = (await api(`/api/libs/search?q=${encodeURIComponent(q)}`)).libs;
+    if (seq !== libSeq) return;
+    list.innerHTML = '';
+    if (!q && !onlyInstalled) list.insertAdjacentHTML('beforeend', '<p class="note">Search above to find and install libraries. Installed now:</p>');
+    if (!libs.length) list.insertAdjacentHTML('beforeend', `<p class="note">${q ? 'No libraries found.' : 'No libraries installed yet.'}</p>`);
     for (const l of libs) {
       const card = document.createElement('div'); card.className = 'card';
-      card.innerHTML = `<h5>${esc(l.name)}</h5><span class="act"></span><span class="meta">${l.author ? `by ${esc(l.author)} · ` : ''}${esc(l.version || '')}${l.category ? ` · ${esc(l.category)}` : ''}</span><p>${esc(l.sentence || '')}</p>`;
-      const act = card.querySelector('.act');
-      if (l.installed) {
-        act.insertAdjacentHTML('beforeend', `<span class="tag">Installed ${esc(l.installed)}</span>`);
-        if (remote) { list.append(card); continue; }
-        const rm = document.createElement('button'); rm.className = 'ghost small'; rm.textContent = 'Remove';
-        rm.onclick = async () => { rm.disabled = true; watchJob(await api('/api/libs/uninstall', { name: l.name }), card, () => { examples = null; searchLibs(); }); };
+      card.innerHTML = '<h5></h5><div class="by"></div><p></p><div class="act"></div>';
+      $('h5', card).textContent = l.name;
+      $('.by', card).innerHTML = `${l.author ? `by ${esc(l.author)}` : ''}${l.installed ? ` <span class="ver">${esc(l.installed)} installed</span>` : ''}`;
+      $('p', card).textContent = l.sentence || '';
+      const act = $('.act', card);
+      const inc = installedLibs.find((x) => x.name === l.name);
+      if (inc) { const b = document.createElement('button'); b.className = 'btn-secondary'; b.textContent = 'Include'; b.onclick = () => includeLib(inc); act.append(b); }
+      if (!remote && l.installed && inc?.location === 'user') {
+        const rm = document.createElement('button'); rm.className = 'btn-secondary'; rm.textContent = 'Remove';
+        rm.onclick = async () => { rm.disabled = true; watchJob(await api('/api/libs/uninstall', { name: l.name }), card, () => { examplesCache = null; searchLibs(); }); };
         act.append(rm);
-      } else {
-        const b = document.createElement('button'); b.className = 'primary small'; b.textContent = 'Install';
-        b.onclick = async () => { b.disabled = true; b.textContent = 'Installing…'; watchJob(await api('/api/libs/install', { name: l.name }), card, (ok) => { examples = null; b.textContent = ok ? 'Installed' : 'Failed'; }); };
+      }
+      if (!l.installed) {
+        const b = document.createElement('button'); b.className = 'btn-primary'; b.textContent = 'Install';
+        b.onclick = async () => { b.disabled = true; b.textContent = 'Installing…'; watchJob(await api('/api/libs/install', { name: l.name }), card, () => { examplesCache = null; searchLibs(); }); };
         act.append(b);
       }
+      if (!act.children.length) act.remove();
       list.append(card);
     }
-  } catch (e) { list.innerHTML = `<p class="warn">${esc(e.message)}</p>`; }
+  } catch (e) { list.innerHTML = `<p class="note warn">${esc(e.message)}</p>`; }
 }
-dialogInit.libsDlg = () => { searchLibs(); setTimeout(() => $('#libSearch').focus(), 30); };
+let libT;
+$('#libSearch').oninput = () => { clearTimeout(libT); libT = setTimeout(searchLibs, 400); };
 $('#libSearchForm').onsubmit = (e) => { e.preventDefault(); searchLibs(); };
-
+$('#libFilter').onchange = searchLibs;
+function includeLib(lib) {
+  const m = editor.getModel(); const text = m.getValue();
+  const lines = (lib.includes?.length ? lib.includes : [`${lib.name}.h`]).filter((h) => !text.includes(`<${h}>`)).map((h) => `#include <${h}>\n`).join('');
+  if (!lines) return toast(`${lib.name} is already included.`);
+  let at = 1;
+  text.split('\n').forEach((l, i) => { if (/^\s*#include/.test(l)) at = i + 2; });
+  editor.pushUndoStop();
+  editor.executeEdits('include', [{ range: new monaco.Range(at, 1, at, 1), text: lines }]);
+  editor.pushUndoStop();
+  editor.revealLine(at); toast(`Included ${lib.name}.`);
+}
 async function searchCores() {
-  const list = $('#coreList'); list.innerHTML = '<p class="muted">Loading…</p>';
+  const list = $('#coreList'); list.innerHTML = '<p class="note">Loading…</p>';
   try {
     const { cores } = await api(`/api/cores?q=${encodeURIComponent($('#coreSearch').value.trim())}`);
-    list.innerHTML = cores.length ? '' : '<p class="muted">No board packages found.</p>';
-    if (remote) list.insertAdjacentHTML('afterbegin', '<p class="muted small">Installed board packages are shared by everyone using Solder here. Ask the host to add more.</p>');
     cores.sort((a, b) => (b.installed ? 1 : 0) - (a.installed ? 1 : 0));
+    list.innerHTML = remote ? '<p class="note">Board packages are shared by everyone using Solder here. Installed ones work right away.</p>' : '';
+    if (!cores.length) list.insertAdjacentHTML('beforeend', '<p class="note">No board packages found.</p>');
     for (const c of cores) {
       const card = document.createElement('div'); card.className = 'card';
-      card.innerHTML = `<h5>${esc(c.name)}</h5><span class="act"></span><span class="meta">${esc(c.id)} · ${esc(c.maintainer || '')} · latest ${esc(c.latest || '')}</span><p>${esc(c.boards.join(', '))}${c.boards.length >= 12 ? '…' : ''}</p>`;
-      const act = card.querySelector('.act');
-      const b = document.createElement('button');
-      if (c.installed) {
-        act.insertAdjacentHTML('beforeend', `<span class="tag">Installed ${esc(c.installed)}</span>`);
-        if (c.installed !== c.latest) { b.className = 'primary small'; b.textContent = 'Update'; }
-        else { b.className = 'ghost small'; b.textContent = 'Remove'; }
-      } else { b.className = 'primary small'; b.textContent = 'Install'; }
-      if (remote) { if (!c.installed) act.insertAdjacentHTML('beforeend', '<span class="meta">Not installed</span>'); list.append(card); continue; }
-      b.onclick = async () => {
-        const remove = b.textContent === 'Remove';
-        b.disabled = true; b.textContent = remove ? 'Removing…' : 'Installing…';
-        const job = await api(remove ? '/api/cores/uninstall' : '/api/cores/install', { id: c.id });
-        watchJob(job, card, () => { boards = []; searchCores(); });
-      };
-      act.append(b); list.append(card);
+      card.innerHTML = '<h5></h5><div class="by"></div><p></p><div class="act"></div>';
+      $('h5', card).textContent = c.name;
+      $('.by', card).innerHTML = `by ${esc(c.maintainer || '')}${c.installed ? ` <span class="ver">${esc(c.installed)} installed</span>` : ''}`;
+      $('p', card).textContent = `Boards included in this package: ${c.boards.join(', ')}${c.boards.length >= 12 ? '…' : ''}`;
+      const act = $('.act', card);
+      if (!remote) {
+        const b = document.createElement('button');
+        if (c.installed && c.installed === c.latest) { b.className = 'btn-secondary'; b.textContent = 'Remove'; }
+        else { b.className = 'btn-primary'; b.textContent = c.installed ? `Update to ${c.latest}` : 'Install'; }
+        b.onclick = async () => {
+          const removing = b.textContent === 'Remove';
+          b.disabled = true; b.textContent = removing ? 'Removing…' : 'Installing…';
+          watchJob(await api(removing ? '/api/cores/uninstall' : '/api/cores/install', { id: c.id }), card, () => { boards = []; boardInfoCache.clear(); searchCores(); });
+        };
+        act.append(b);
+      } else act.remove();
+      list.append(card);
     }
-  } catch (e) { list.innerHTML = `<p class="warn">${esc(e.message)}</p>`; }
+  } catch (e) { list.innerHTML = `<p class="note warn">${esc(e.message)}</p>`; }
 }
-dialogInit.coresDlg = () => { searchCores(); setTimeout(() => $('#coreSearch').focus(), 30); };
+let coreT;
+$('#coreSearch').oninput = () => { clearTimeout(coreT); coreT = setTimeout(searchCores, 400); };
 $('#coreSearchForm').onsubmit = (e) => { e.preventDefault(); searchCores(); };
 
-// ---------------- layout + shortcuts ----------------
+// Search in the sketch
+function findInSketch() {
+  const q = $('#findInput').value; const ul = $('#findResults'); ul.innerHTML = '';
+  if (!q) return;
+  const s = cur(); const cs = $('#findCase').checked, word = $('#findWord').checked;
+  const src = `${word ? '\\b' : ''}${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${word ? '\\b' : ''}`;
+  let total = 0;
+  s.files.forEach((f, fi) => {
+    const hits = [];
+    f.content.split('\n').forEach((l, li) => { const m = new RegExp(src, cs ? '' : 'i').exec(l); if (m) hits.push({ li, l, col: m.index }); });
+    if (!hits.length) return;
+    total += hits.length;
+    ul.insertAdjacentHTML('beforeend', `<li class="fh">${esc(f.name)} (${hits.length})</li>`);
+    for (const h of hits.slice(0, 200)) {
+      const li = document.createElement('li'); li.className = 'hit';
+      li.innerHTML = `${h.li + 1}: ${esc(h.l.trim()).replace(new RegExp(src, cs ? 'g' : 'gi'), (x) => `<mark>${x}</mark>`)}`;
+      li.onclick = () => revealDiag(fi, h.li + 1, h.col + 1);
+      ul.append(li);
+    }
+  });
+  if (!total) ul.innerHTML = '<li class="fh" style="font-weight:400">No results.</li>';
+}
+$('#findForm').onsubmit = (e) => { e.preventDefault(); findInSketch(); };
+$('#findInput').oninput = findInSketch; $('#findCase').onchange = findInSketch; $('#findWord').onchange = findInSketch;
+
+// ================= examples =================
+let examplesCache = null;
+let examplesLoading = null;
+async function examples() {
+  if (examplesCache) return examplesCache;
+  examplesLoading ||= api('/api/examples').then((d) => (examplesCache = d)).finally(() => { examplesLoading = null; });
+  return examplesLoading;
+}
+function treeItems(list) {
+  const root = { kids: new Map(), leaves: [] };
+  for (const e of list) {
+    let node = root;
+    for (const p of e.path) { if (!node.kids.has(p)) node.kids.set(p, { kids: new Map(), leaves: [] }); node = node.kids.get(p); }
+    node.leaves.push(e);
+  }
+  const conv = (node) => [
+    ...[...node.kids].map(([label, n]) => ({ label, items: () => conv(n) })),
+    ...node.leaves.map((e) => ({ label: e.name, run: () => openExample(e.ref) })),
+  ];
+  return conv(root);
+}
+async function openExample(ref) {
+  try {
+    const ex = await api(`/api/example?ref=${encodeURIComponent(ref)}`);
+    const name = uniqueName(ex.name);
+    const s = addSketch(name, Object.entries(ex.files).map(([n, c], i) => ({ name: i === 0 ? `${name}.ino` : n, content: c })));
+    selectSketch(s.id);
+  } catch (e) { toast(e.message, { kind: 'error' }); }
+}
+
+// ================= auto format =================
+async function autoFormat() {
+  const m = editor.getModel(); if (!m) return;
+  const f = cur().files[cur().active];
+  if (/\.(txt|md)$/.test(f.name)) return;
+  try {
+    const { code } = await api('/api/format', { code: m.getValue(), file: f.name });
+    if (code === m.getValue()) { status('No changes made by Auto Format.'); setTimeout(() => status(''), 2500); return; }
+    const pos = editor.getPosition();
+    editor.pushUndoStop();
+    editor.executeEdits('format', [{ range: m.getFullModelRange(), text: code }]);
+    editor.pushUndoStop();
+    editor.setPosition(pos);
+    status('Auto Format finished.'); setTimeout(() => status(''), 2500);
+  } catch (e) { toast(e.message, { kind: 'error' }); }
+}
+
+// ================= preferences =================
+function applyPrefs() {
+  const p = store.prefs;
+  document.body.className = p.theme === 'dark' ? 'theme-dark' : 'theme-light';
+  monaco.editor.setTheme(p.theme === 'dark' ? 'arduino-dark' : 'arduino-light');
+  editor.updateOptions({ fontSize: p.font, minimap: { enabled: p.minimap }, quickSuggestions: p.quick });
+  plotter.dirty = true; plotter.legendDirty = true;
+}
+function openPrefs() {
+  const p = store.prefs;
+  $('#prefFont').value = p.font; $('#prefTheme').value = p.theme; $('#prefVerboseCompile').checked = p.verboseCompile; $('#prefVerboseUpload').checked = p.verboseUpload;
+  $('#prefWarnings').value = p.warnings; $('#prefVerify').checked = p.verify; $('#prefAutosave').checked = p.autosave; $('#prefQuick').checked = p.quick; $('#prefMinimap').checked = p.minimap;
+  $('#prefsDlg').showModal();
+}
+$('#prefsOk').onclick = () => {
+  Object.assign(store.prefs, {
+    font: Math.max(9, Math.min(28, +$('#prefFont').value || 14)), theme: $('#prefTheme').value, verboseCompile: $('#prefVerboseCompile').checked, verboseUpload: $('#prefVerboseUpload').checked,
+    warnings: $('#prefWarnings').value, verify: $('#prefVerify').checked, autosave: $('#prefAutosave').checked, quick: $('#prefQuick').checked, minimap: $('#prefMinimap').checked,
+  });
+  lastBuild = null; save(); applyPrefs(); $('#prefsDlg').close();
+};
+const fontStep = (d) => { store.prefs.font = Math.max(9, Math.min(28, store.prefs.font + d)); save(); applyPrefs(); };
+
+// ================= help =================
+function boardInfoDialog() {
+  if (!target) return toast('Select a port first.', { kind: 'error', actions: [{ label: 'Select board', run: openBoardDialog }] });
+  const i = target.info || {};
+  message('Board Info', target.kind === 'server'
+    ? `<table><tr><td>Port</td><td>${esc(target.address)}</td></tr><tr><td>Board</td><td>${esc(target.label || '')}</td></tr></table>`
+    : `<table><tr><td>BN</td><td>${esc(usbBoard(i) ? USB[usbKey(i)][0] : 'Unknown board')}</td></tr><tr><td>VID</td><td>0x${(i.usbVendorId ?? 0).toString(16).toUpperCase().padStart(4, '0')}</td></tr><tr><td>PID</td><td>0x${(i.usbProductId ?? 0).toString(16).toUpperCase().padStart(4, '0')}</td></tr><tr><td>USB chip</td><td>${esc(usbName(i))}</td></tr></table><p class="small">Browsers don’t share a board’s serial number.</p>`);
+}
+function shortcuts() {
+  const rows = [['Verify / Compile', 'Ctrl+R'], ['Upload', 'Ctrl+U'], ['Save', 'Ctrl+S'], ['Save As', 'Shift+Ctrl+S'], ['Open', 'Ctrl+O'], ['New Sketch', 'Alt+Ctrl+N'], ['New Tab', 'Shift+Ctrl+N'], ['Auto Format', 'Ctrl+T'], ['Auto Format (when Ctrl+T opens a tab)', 'Shift+Alt+F'], ['Comment / Uncomment', 'Ctrl+/'], ['Go to Line', 'Ctrl+L'], ['Find', 'Ctrl+F'], ['Serial Monitor', 'Shift+Ctrl+M'], ['Serial Plotter', 'Shift+Ctrl+L'], ['Manage Libraries', 'Shift+Ctrl+I'], ['Boards Manager', 'Shift+Ctrl+B'], ['Export Compiled Binary', 'Alt+Ctrl+S'], ['Font Size', 'Ctrl+= / Ctrl+-']];
+  message('Keyboard Shortcuts', `<table>${rows.map(([a, k]) => `<tr><td>${a}</td><td><kbd>${esc(keyLabel(k))}</kbd></td></tr>`).join('')}</table>`);
+}
+function gettingStarted() {
+  message('Getting Started', `<ol style="padding-left:18px;margin:0">
+  <li>Plug your board into this computer with a USB <b>data</b> cable.</li>
+  <li>Click the board selector in the toolbar, then <b>Connect a new board</b>, and pick it in Chrome’s list. Official Arduino boards are recognised; for clones (CH340, CP210x) choose the board type yourself.</li>
+  <li>Open an example (File › Examples › 01.Basics › Blink) or write your own sketch.</li>
+  <li>Click <b>Verify</b> to compile, then <b>Upload</b>.</li>
+  <li>Open the <b>Serial Monitor</b> to see what <code>Serial.println()</code> prints.</li></ol>
+  <p><b>If an upload fails:</b> check the board type and port, try another USB cable, and close other programs or tabs using the port. Old Nano clones are detected automatically. Leonardo and Micro boards ask you to allow them once more the first time.</p>
+  <p>Works in Chrome and Edge on Windows, Mac, Linux and Chromebooks.</p>`);
+}
+
+// ================= menus =================
+const openUrl = (url) => window.open(url, '_blank', 'noopener');
+function boardMenu() {
+  if (!boards.length) return loadBoards().then(() => boardMenu());
+  const items = [{ label: 'Boards Manager…', key: 'Shift+Ctrl+B', run: () => showPanel('boards') }, 'sep'];
+  const groups = new Map();
+  for (const b of boards) { if (!groups.has(b.platform)) groups.set(b.platform, []); groups.get(b.platform).push(b); }
+  for (const [g, list] of groups) items.push({ label: g, items: list.map((b) => ({ label: b.name, checked: baseFqbn(store.fqbn) === b.fqbn, run: () => setBoard(b.fqbn, b.name) })) });
+  if (!boards.length) items.push({ header: 'Loading boards…' });
+  return items;
+}
+let knownPorts = [];
+function portMenu() {
+  const items = [{ header: 'Serial ports' }];
+  for (const p of knownPorts) { const info = p.getInfo(); items.push({ label: `${usbName(info)} (USB ${usbKey(info)})`, checked: target?.port === p, run: () => setTarget({ kind: 'web', port: p, info }) }); }
+  for (const p of serverPortsCache) items.push({ label: `${p.address}${p.boards[0] ? ` (${p.boards[0].name})` : ''} · server`, checked: target?.kind === 'server' && target.address === p.address, run: () => setTarget({ kind: 'server', address: p.address, label: p.boards[0]?.name || p.label }) });
+  if (!knownPorts.length && !serverPortsCache.length) items.push({ label: 'No ports allowed yet', disabled: true });
+  items.push('sep', { label: 'Connect a new board…', run: requestPort, disabled: !hasWebSerial });
+  return items;
+}
+function optionMenus() {
+  const info = store.fqbn && boardInfoCache.get(baseFqbn(store.fqbn))?.resolved;
+  if (!info) return [];
+  const chosen = optsOf(store.fqbn);
+  return info.options.map((o) => {
+    const sel = o.values.find((v) => (chosen[o.option] ? chosen[o.option] === v.value : v.selected)) || o.values[0];
+    return { label: `${o.label}: "${sel?.label || ''}"`, items: o.values.map((v) => ({ label: v.label, checked: v === sel, run: () => { const c = optsOf(store.fqbn); if (v.selected) delete c[o.option]; else c[o.option] = v.value; setBoard(withOpts(baseFqbn(store.fqbn), c), store.boardName); } })) };
+  });
+}
+async function warmMenus() {
+  webPorts().then((p) => { knownPorts = p; });
+  if (!remote) serverPorts();
+  loadBoards().catch(() => {});
+  if (store.fqbn) boardInfo(store.fqbn).catch(() => {});
+  refreshInstalledLibs();
+  examples().catch(() => {});
+}
+$('#menus').addEventListener('pointerenter', warmMenus);
+$('#menus').addEventListener('pointerdown', warmMenus);
+
+const ed = (id) => () => { editor.focus(); editor.trigger('menu', id, null); };
+const clip = (cmd) => async () => {
+  editor.focus();
+  if (cmd === 'paste') { try { const t = await navigator.clipboard.readText(); editor.executeEdits('paste', [{ range: editor.getSelection(), text: t }]); } catch { toast('Use Ctrl+V to paste (the browser blocked menu paste).'); } return; }
+  editor.trigger('menu', cmd === 'cut' ? 'editor.action.clipboardCutAction' : 'editor.action.clipboardCopyAction', null);
+};
+async function addFilesToSketch() {
+  const picked = await new Promise((res) => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.accept = '.ino,.h,.hpp,.c,.cpp,.cc'; i.onchange = () => res([...i.files]); i.click(); });
+  if (!picked.length) return;
+  const s = cur();
+  for (const f of (await F.readFileList(picked)).filter((x) => x.text != null)) {
+    const name = f.path.split('/').pop();
+    const ex = s.files.find((x) => x.name === name);
+    if (ex) { ex.content = f.text; models.get(`${s.id}/${name}`)?.setValue(f.text); } else s.files.push({ name, content: f.text });
+  }
+  save(); renderTabs(); toast('Files added to the sketch.');
+}
+buildMenuBar($('#menus'), [
+  { label: 'File', items: () => [
+    { label: 'New Sketch', key: 'Alt+Ctrl+N', run: newSketch },
+    { label: 'Open…', key: 'Ctrl+O', run: openFiles },
+    { label: 'Open Folder…', run: openFolder },
+    { label: 'Open from Link…', run: () => openLink() },
+    { label: 'Open Recent', items: () => store.recent.map((id) => store.sketches.find((s) => s.id === id)).filter(Boolean).map((s) => ({ label: s.name, run: () => selectSketch(s.id) })) },
+    { label: 'Sketchbook', items: () => [{ label: 'Show Sketchbook', run: () => showPanel('sketchbook') }, 'sep', ...store.sketches.slice(0, 40).map((s) => ({ label: s.name, checked: s.id === store.current, run: () => selectSketch(s.id) }))] },
+    { label: 'Examples', items: () => {
+      const build = (ex) => [{ header: 'Built-in examples' }, ...treeItems(ex.builtin), ...(ex.libs.length ? ['sep', ...treeItems(ex.libs)] : [])];
+      return examplesCache ? build(examplesCache) : examples().then(build);
+    } },
+    'sep',
+    { label: 'Save', key: 'Ctrl+S', run: saveSketch },
+    { label: 'Save As…', key: 'Shift+Ctrl+S', run: () => saveAs(false) },
+    { label: 'Save to Computer…', run: () => saveAs(true), disabled: !F.canPickFolders },
+    { label: 'Download Sketch (.zip)', run: () => archiveSketch() },
+    'sep',
+    { label: 'Preferences…', key: 'Ctrl+,', run: openPrefs },
+    ...(CONFIG.back ? ['sep', { label: 'Back to Games', run: () => (location.href = CONFIG.back) }] : []),
+  ] },
+  { label: 'Edit', items: () => [
+    { label: 'Undo', key: 'Ctrl+Z', run: ed('undo') },
+    { label: 'Redo', key: 'Shift+Ctrl+Z', run: ed('redo') },
+    'sep',
+    { label: 'Cut', key: 'Ctrl+X', run: clip('cut') },
+    { label: 'Copy', key: 'Ctrl+C', run: clip('copy') },
+    { label: 'Copy for Forum (Markdown)', run: () => { const s = cur(), f = s.files[s.active]; navigator.clipboard?.writeText(`\`\`\`cpp\n${f.content}\n\`\`\``); toast('Copied as Markdown.'); } },
+    { label: 'Paste', key: 'Ctrl+V', run: clip('paste') },
+    { label: 'Select All', key: 'Ctrl+A', run: ed('editor.action.selectAll') },
+    'sep',
+    { label: 'Go to Line…', key: 'Ctrl+L', run: ed('editor.action.gotoLine') },
+    'sep',
+    { label: 'Comment/Uncomment', key: 'Ctrl+/', run: ed('editor.action.commentLine') },
+    { label: 'Increase Indent', key: 'Tab', run: ed('editor.action.indentLines') },
+    { label: 'Decrease Indent', key: 'Shift+Tab', run: ed('editor.action.outdentLines') },
+    { label: 'Auto Format', key: 'Ctrl+T', run: autoFormat },
+    'sep',
+    { label: 'Increase Font Size', key: 'Ctrl+=', run: () => fontStep(1) },
+    { label: 'Decrease Font Size', key: 'Ctrl+-', run: () => fontStep(-1) },
+    'sep',
+    { label: 'Find', key: 'Ctrl+F', run: ed('actions.find') },
+    { label: 'Find Next', key: 'Ctrl+G', run: ed('editor.action.nextMatchFindAction') },
+    { label: 'Find Previous', key: 'Shift+Ctrl+G', run: ed('editor.action.previousMatchFindAction') },
+    { label: 'Replace', key: 'Alt+Ctrl+F', run: ed('editor.action.startFindReplaceAction') },
+    { label: 'Search in Sketch', run: () => showPanel('search') },
+  ] },
+  { label: 'Sketch', items: () => [
+    { label: 'Verify/Compile', key: 'Ctrl+R', run: verify },
+    { label: 'Upload', key: 'Ctrl+U', run: upload },
+    { label: 'Upload Using Programmer', disabled: true },
+    { label: 'Export Compiled Binary', key: 'Alt+Ctrl+S', run: exportBinary },
+    'sep',
+    { label: 'Include Library', items: () => {
+      const plat = installedLibs.filter((l) => l.location !== 'user'), user = installedLibs.filter((l) => l.location === 'user');
+      return [
+        { label: 'Manage Libraries…', key: 'Shift+Ctrl+I', run: () => showPanel('libraries') },
+        'sep',
+        ...(plat.length ? [{ header: 'Arduino libraries' }, ...plat.map((l) => ({ label: l.name, run: () => includeLib(l) }))] : []),
+        ...(user.length ? [{ header: 'Contributed libraries' }, ...user.map((l) => ({ label: l.name, run: () => includeLib(l) }))] : []),
+      ];
+    } },
+    { label: 'Add File…', run: addFilesToSketch },
+    { label: 'New Tab', key: 'Shift+Ctrl+N', run: newTab },
+  ] },
+  { label: 'Tools', items: () => [
+    { label: 'Auto Format', key: 'Ctrl+T', run: autoFormat },
+    { label: 'Archive Sketch', run: () => archiveSketch() },
+    { label: 'Manage Libraries…', key: 'Shift+Ctrl+I', run: () => showPanel('libraries') },
+    { label: 'Serial Monitor', key: 'Shift+Ctrl+M', run: () => openMonitor('monitor') },
+    { label: 'Serial Plotter', key: 'Shift+Ctrl+L', run: () => openMonitor('plotter') },
+    'sep',
+    { label: `Board: "${store.boardName || 'none'}"`, items: boardMenu },
+    ...optionMenus(),
+    { label: `Port${target ? `: "${portText(target)}"` : ''}`, items: portMenu },
+    { label: 'Get Board Info', run: boardInfoDialog },
+    'sep',
+    { label: 'Programmer', disabled: true },
+    { label: 'Burn Bootloader', disabled: true },
+  ] },
+  { label: 'Help', items: () => [
+    { label: 'Getting Started', run: gettingStarted },
+    { label: 'Reference', run: () => openUrl('https://docs.arduino.cc/language-reference/') },
+    { label: 'Find in Reference', run: () => { const w = editor.getModel()?.getWordAtPosition(editor.getPosition()); openUrl(`https://docs.arduino.cc/search/?q=${encodeURIComponent(w?.word || '')}`); } },
+    { label: 'Keyboard Shortcuts', run: shortcuts },
+    'sep',
+    { label: 'About Solder', run: () => message('About Solder', '<p>Solder is a web Arduino IDE: write sketches here, compile them on the server with <code>arduino-cli</code>, and upload over USB with Web Serial.</p><p class="small">Built-in examples are Arduino’s own (CC0). Editor: Monaco. ESP uploads: esptool-js. Arduino is a trademark of Arduino SA; Solder is not affiliated with Arduino.</p>') },
+  ] },
+]);
+
+// ================= keyboard =================
+const KEYS = [
+  ['Ctrl+R', verify], ['Ctrl+U', upload], ['Ctrl+S', saveSketch], ['Shift+Ctrl+S', () => saveAs(false)], ['Ctrl+O', openFiles], ['Alt+Ctrl+N', newSketch],
+  ['Shift+Ctrl+N', newTab], ['Ctrl+T', autoFormat], ['Shift+Alt+F', autoFormat], ['Shift+Ctrl+M', () => openMonitor('monitor')], ['Shift+Ctrl+L', () => openMonitor('plotter')],
+  ['Shift+Ctrl+I', () => showPanel('libraries')], ['Shift+Ctrl+B', () => showPanel('boards')], ['Alt+Ctrl+S', exportBinary], ['Ctrl+,', openPrefs], ['Ctrl+=', () => fontStep(1)], ['Ctrl+-', () => fontStep(-1)],
+  ['Ctrl+L', ed('editor.action.gotoLine')], ['Alt+Ctrl+ArrowLeft', () => { const s = cur(); openFile((s.active - 1 + s.files.length) % s.files.length); }], ['Alt+Ctrl+ArrowRight', () => { const s = cur(); openFile((s.active + 1) % s.files.length); }],
+];
+const KEYMAP = new Map(KEYS.map(([k, fn]) => [k.toUpperCase(), fn]));
+addEventListener('keydown', (e) => {
+  if (!(e.metaKey || e.ctrlKey || (e.altKey && e.shiftKey))) return;
+  // Use the physical key so Alt/Option combinations work on a Mac.
+  const key = e.code?.startsWith('Key') ? e.code.slice(3) : e.code?.startsWith('Digit') ? e.code.slice(5) : ({ Equal: '=', Minus: '-', Comma: ',', Slash: '/' }[e.code] || e.key);
+  const k = `${e.shiftKey ? 'SHIFT+' : ''}${e.altKey ? 'ALT+' : ''}${e.metaKey || e.ctrlKey ? 'CTRL+' : ''}${key}`.toUpperCase();
+  const fn = KEYMAP.get(k);
+  if (fn && !$('dialog[open]')) { e.preventDefault(); e.stopPropagation(); closeMenus(); fn(); }
+}, true);
+
+// ================= layout =================
 const panel = $('#panel');
-panel.style.height = `${store.panelH || 240}px`;
+panel.style.height = `${store.panelH}px`;
 $('#splitter').onpointerdown = (e) => {
   const sp = e.currentTarget; sp.classList.add('drag'); sp.setPointerCapture(e.pointerId);
-  const startY = e.clientY, startH = panel.offsetHeight;
-  sp.onpointermove = (ev) => { panel.style.height = `${Math.max(80, Math.min(innerHeight - 220, startH + startY - ev.clientY))}px`; };
-  sp.onpointerup = () => { sp.classList.remove('drag'); sp.onpointermove = null; store.panelH = panel.offsetHeight; save(); drawPlot(); };
+  const y0 = e.clientY, h0 = panel.offsetHeight;
+  sp.onpointermove = (ev) => { panel.style.height = `${Math.max(60, Math.min(innerHeight - 200, h0 + y0 - ev.clientY))}px`; };
+  sp.onpointerup = () => { sp.classList.remove('drag'); sp.onpointermove = null; store.panelH = panel.offsetHeight; save(); plotter.dirty = true; };
 };
-addEventListener('keydown', (e) => {
-  const mod = e.metaKey || e.ctrlKey;
-  if (!mod) return;
-  const k = e.key.toLowerCase();
-  if (k === 'r' && !e.shiftKey) { e.preventDefault(); verify(); }
-  else if (k === 'u') { e.preventDefault(); upload(); }
-  else if (k === 's') { e.preventDefault(); save(); toast('Saved in this browser'); }
-  else if (k === 'm' && e.shiftKey) { e.preventDefault(); showTab('monitor'); if (!monitor.open) startMonitor(+$('#baudSel').value); }
-  else if (k === 'l' && e.shiftKey) { e.preventDefault(); showTab('plotter'); if (!monitor.open) startMonitor(+$('#baudSel').value); }
-});
-editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyR, verify);
-editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyU, upload);
+$('#panelMax').onclick = () => {
+  const max = innerHeight - 220;
+  panel.style.height = `${panel.offsetHeight >= max - 4 ? store.panelH : max}px`;
+  plotter.dirty = true;
+};
+if (CONFIG.back) { const a = $('#backLink'); a.hidden = false; a.href = CONFIG.back; }
 
-// ---------------- server health ----------------
+// ================= server health =================
 async function health() {
   const el = $('#statusServer');
   try {
     const h = await api('/api/health');
-    el.textContent = h.ok ? 'Compiler ready' : 'arduino-cli missing on the server'; el.classList.toggle('down', !h.ok);
-    remote = !!h.remote; $('#serverPortsBox').hidden = remote;
+    el.textContent = h.ok ? '' : 'Compiler unavailable'; el.classList.toggle('down', !h.ok);
+    remote = !!h.remote;
   } catch { el.textContent = 'Compiler offline'; el.classList.add('down'); }
 }
-health(); setInterval(health, 60000);
 
+// ================= start =================
+applyPrefs();
+showTab('output');
 renderSketches();
 openFile(cur().active || 0);
-window.solder = { store, compile, api, monitor };
+renderBoardSel();
+monitor.onState(false);
+if (store.panel) { const p = store.panel; store.panel = null; showPanel(p); }
+await health().catch(() => {});
+setInterval(health, 60000);
+warmMenus();
+if (hasWebSerial) {
+  const ps = await webPorts();
+  const p = ps.find((x) => usbKey(x.getInfo()) === store.lastPort) || (ps.length === 1 ? ps[0] : null);
+  if (p) setTarget({ kind: 'web', port: p, info: p.getInfo() }, { autoBoard: !store.fqbn });
+}
+// ?open=<link> opens code from a link (GitHub file or folder, gist, raw .ino or .zip).
+const openParam = new URLSearchParams(location.search).get('open');
+if (openParam) openLink(openParam);
+window.solder = { store, compile, api, monitor, plotter, upload, setTarget, editor, importFiles, toast };

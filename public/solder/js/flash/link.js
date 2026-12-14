@@ -2,6 +2,8 @@
 // The uploaders only use open/close/write/read/flush/setSignals, so tests can
 // swap in a simulated board with the same shape.
 export class TimeoutError extends Error {}
+// The bootloader never answered: wrong speed, wrong board type, or the board didn't reset.
+export class NoSyncError extends Error {}
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class SerialLink {
@@ -99,13 +101,24 @@ export const AVR = {
 
 export const hex2 = (b) => [...b].map((x) => x.toString(16).padStart(2, '0')).join(' ');
 
+const CHIP_BOARDS = {
+  atmega328p: 'Arduino UNO / Nano', atmega328: 'Arduino UNO / Nano', atmega328pb: 'an ATmega328PB board', atmega168: 'Arduino Nano (ATmega168)', atmega168p: 'Arduino Nano (ATmega168)',
+  atmega2560: 'Arduino Mega 2560', atmega1280: 'Arduino Mega (ATmega1280)', atmega32u4: 'Arduino Leonardo / Micro', atmega8: 'Arduino NG (ATmega8)',
+};
+export const chipName = (sig) => Object.keys(AVR).find((k) => AVR[k].sig.every((v, i) => v === sig[i])) || null;
+export class WrongChipError extends Error {}
 export function checkSignature(got, mcu) {
   const want = AVR[mcu]?.sig;
   if (!want) return;
   // The 328P and the plain 328 share a bootloader; accept either.
   const alias = mcu.startsWith('atmega328') ? [AVR.atmega328p.sig, AVR.atmega328.sig, AVR.atmega328pb.sig] : [want];
   if (!alias.some((s) => s.every((v, i) => v === got[i]))) {
-    throw new Error(`Wrong chip: the board reports signature ${hex2(got)}, but ${mcu} is ${hex2(want)}. Check the board you picked.`);
+    const found = chipName(got);
+    const e = new WrongChipError(found
+      ? `Wrong board selected: the connected board has an ${found.toUpperCase()} (${CHIP_BOARDS[found] || found}), but the selected board uses an ${mcu.toUpperCase()}. Pick the matching board and upload again.`
+      : `The connected chip reports signature ${hex2(got)}, which doesn't match ${mcu.toUpperCase()} (${hex2(want)}). Check the board you picked.`);
+    e.found = found;
+    throw e;
   }
 }
 
