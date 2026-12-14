@@ -76,12 +76,16 @@
       <!-- boards manager -->
       <div class="sp-body" data-for="boards">
         <form class="sp-row" id="coreSearchForm"><input id="coreSearch" class="field" placeholder="Filter your search..."></form>
+        <div class="sp-row small filters"><label>Type: <select id="coreType" class="field-sm"><option value="">All</option><option>Updatable</option><option>Arduino</option><option>Contributed</option><option>Arduino Certified</option><option>Partner</option><option>Arduino@Heart</option></select></label></div>
         <div id="coreList" class="cards"></div>
       </div>
       <!-- library manager -->
       <div class="sp-body" data-for="libraries">
         <form class="sp-row" id="libSearchForm"><input id="libSearch" class="field" placeholder="Filter your search..."></form>
-        <div class="sp-row small"><label>Show <select id="libFilter" class="field-sm"><option value="all">All</option><option value="installed">Installed</option></select></label></div>
+        <div class="sp-row small filters">
+          <label>Type: <select id="libType" class="field-sm"><option value="">All</option><option>Updatable</option><option>Installed</option><option>Arduino</option><option>Partner</option><option>Recommended</option><option>Contributed</option><option>Retired</option></select></label>
+          <label>Topic: <select id="libTopic" class="field-sm"><option value="">All</option><option>Communication</option><option>Data Processing</option><option>Data Storage</option><option>Device Control</option><option>Display</option><option>Other</option><option>Sensors</option><option>Signal Input/Output</option><option>Timing</option><option>Uncategorized</option></select></label>
+        </div>
         <div id="libList" class="cards"></div>
       </div>
       <!-- search -->
@@ -208,6 +212,7 @@
     <label class="check"><input type="checkbox" id="prefAutosave"> Auto save</label>
     <label class="check"><input type="checkbox" id="prefQuick"> Editor Quick Suggestions</label>
     <label class="check"><input type="checkbox" id="prefMinimap"> Show minimap</label>
+    <label id="prefUrlsRow" hidden>Additional boards manager URLs <span class="small dim">one per line</span><textarea id="prefUrls" class="field" rows="3" spellcheck="false"></textarea></label>
   </div>
   <div class="dlg-foot"><button class="btn-secondary" data-close>Cancel</button><button id="prefsOk" class="btn-primary">OK</button></div>
 </dialog>

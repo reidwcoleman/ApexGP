@@ -4,6 +4,7 @@
 import { SerialLink, parseHex, sleep, NoSyncError, chipName, hex2 } from './flash/link.js';
 import { flashStk500v1, flashStk500v2, flashAvr109 } from './flash/avr.js';
 import { flashEsp } from './flash/esp.js';
+import { burnBootloader, programFlash } from './flash/isp.js';
 
 export const usbKey = (info) => `${(info?.usbVendorId ?? 0).toString(16).padStart(4, '0')}:${(info?.usbProductId ?? 0).toString(16).padStart(4, '0')}`;
 
@@ -138,6 +139,24 @@ async function enterBootloader(port, opts, vlog) {
   vlog(`Upload port found: ${usbKey(boot.getInfo())}`);
   await sleep(200);
   return boot;
+}
+
+// Burn Bootloader / Upload Using Programmer through a serial ISP programmer on `port`.
+// opts: { port, speed, kind: 'burn'|'program', mcu, image, bootloader, print, setBar, verbose, verify }
+export async function ispWeb(opts) {
+  const { print, setBar, verbose } = opts;
+  const rep = phaseReporter(print);
+  const progress = (f, label) => rep.progress(f, label, setBar);
+  const t0 = performance.now();
+  if (verbose) print(`Using programmer: stk500v1 at ${opts.speed} baud, part ${opts.mcu}`, 'dim');
+  const link = await openLink(opts.port, opts.speed);
+  try {
+    const log = (m) => { if (/signature|written|erasing/i.test(m) || verbose) { rep.end(); print(m, 'dim'); } };
+    if (opts.kind === 'burn') await burnBootloader(link, { mcu: opts.mcu, bootloader: opts.bootloader, image: opts.image, log, progress, verify: opts.verify !== false });
+    else await programFlash(link, opts.image, { mcu: opts.mcu, log, progress, verify: opts.verify !== false });
+  } finally { await link.close(); }
+  rep.end();
+  print(`Done in ${((performance.now() - t0) / 1000).toFixed(1)}s.`, 'dim');
 }
 
 export { chipName, hex2 };
