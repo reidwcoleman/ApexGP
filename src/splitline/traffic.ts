@@ -40,6 +40,8 @@ export interface Car {
   /** the interchange (its bridge station) whose ramp this car is taking, and the one it has decided to pass */
   ramp?: number; rampSkip?: number; mergeT?: number;
   tint?: THREE.Color;
+  /** seconds left of a fright (the bike went by a hand's width away) */
+  startle?: number;
 }
 
 const PER_VARIANT = 14;
@@ -417,6 +419,8 @@ export class Traffic {
         acc = a * (1 - Math.pow(v / v0, 4) - (L.gap < 1e8 ? Math.pow(Math.max(sStar, 0) / Math.max(L.gap, 0.5), 2) : 0));
         acc = Math.max(-8, Math.min(a, acc));
       }
+      // (buzzed by the bike: off the gas and onto the brake for a moment)
+      if ((c.startle ?? 0) > 0) { c.startle! -= dt; acc = Math.min(acc, -2.8); }
       c.acc = acc;
       c.speed = Math.max(0, c.speed + acc * dt);
       c.s += c.speed * c.dir * dt;

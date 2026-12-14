@@ -89,3 +89,24 @@ button.primary kbd { border-color: rgba(0, 0, 0, 0.3); }
 .hud .trick.hot u { background: #ff4a2e; }
 .touch .pedal.trick { background: rgba(255, 176, 46, 0.2); }
 .touch [data-t="trick"] { right: 238px; height: 86px; bottom: 39px; }
+
+/* goals, slipstream, rider level */
+.hud .goals { position: absolute; top: 22px; left: 24px; display: flex; flex-direction: column; gap: 5px; font: 600 13px "Barlow", sans-serif; letter-spacing: 0.02em; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); opacity: 0.9; }
+.hud .goals div { display: flex; align-items: center; gap: 8px; }
+.hud .goals i { width: 9px; height: 9px; border: 1.5px solid rgba(255, 255, 255, 0.75); border-radius: 2px; flex: none; }
+.hud .goals .done { color: #8fe0a2; opacity: 0.75; }
+.hud .goals .done i { background: #8fe0a2; border-color: #8fe0a2; }
+.hud .pop.goal b { color: #8fe0a2; }
+.hud .draft { position: absolute; bottom: 30%; left: 50%; transform: translateX(-50%); text-align: center; font: 800 italic 15px "Barlow Condensed", sans-serif; letter-spacing: 0.16em; text-transform: uppercase; color: #7fd4ff; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.6); }
+.hud .draft i { display: block; width: 130px; height: 3px; margin: 5px auto 0; background: rgba(255, 255, 255, 0.18); }
+.hud .draft u { display: block; height: 100%; width: 0; background: #7fd4ff; }
+.brand .lvl { display: inline-block; margin-right: 10px; padding: 2px 9px; border: 1px solid rgba(255, 176, 58, 0.6); border-radius: 4px; color: #ffb03a; font: 700 13px "Barlow", sans-serif; letter-spacing: 0.08em; text-transform: uppercase; vertical-align: 1px; }
+.card .goalrow { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 14px 0 4px; }
+.card .goalrow span { padding: 4px 10px; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 4px; font: 600 12px "Barlow", sans-serif; opacity: 0.6; }
+.card .goalrow .done { border-color: #8fe0a2; color: #8fe0a2; opacity: 1; }
+.card .xp { margin: 12px auto 4px; max-width: 320px; display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font: 600 13px "Barlow", sans-serif; }
+.card .xp b { text-align: left; color: #ffb03a; letter-spacing: 0.04em; }
+.card .xp span { opacity: 0.75; }
+.card .xp i { grid-column: 1 / -1; height: 4px; background: rgba(255, 255, 255, 0.15); border-radius: 2px; overflow: hidden; }
+.card .xp u { display: block; height: 100%; background: #ffb03a; }
+@media (max-width: 760px) { .hud .goals { font-size: 11px; top: 14px; left: 12px; } }

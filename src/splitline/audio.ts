@@ -110,6 +110,12 @@ export class Sound {
     const tf = ctx.createBiquadFilter(); tf.type = 'bandpass'; tf.frequency.value = 380; tf.Q.value = 0.7;
     loop().connect(tf).connect(tg).connect(this.master);
     this.tyre = { g: tg, f: tf };
+    // a rumble strip under the tyres: a buzz at the grooves' own rate
+    const so = ctx.createOscillator(); so.type = 'sawtooth'; so.frequency.value = 120;
+    const sf2 = ctx.createBiquadFilter(); sf2.type = 'lowpass'; sf2.frequency.value = 520;
+    const sg = ctx.createGain(); sg.gain.value = 0;
+    so.connect(sf2).connect(sg).connect(this.master); so.start();
+    this.stripN = { o: so, g: sg };
     // rain: a hiss off the road and the patter on the helmet shell
     const rg = ctx.createGain(); rg.gain.value = 0;
     const rf = ctx.createBiquadFilter(); rf.type = 'highpass'; rf.frequency.value = 2500;
@@ -189,6 +195,33 @@ export class Sound {
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a, t + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
     const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, side * 0.85));
     s.connect(f).connect(g).connect(p).connect(this.master);
+  }
+
+  private stripN: { o: OscillatorNode; g: GainNode } | null = null;
+  /** the tyres on a rumble strip: how hard 0..1, and the grooves passing a second */
+  strip(level: number, hz: number) {
+    if (!this.ready || !this.ctx || !this.stripN) return;
+    const t = this.ctx.currentTime;
+    this.stripN.g.gain.setTargetAtTime(level * 0.22, t, 0.03);
+    this.stripN.o.frequency.setTargetAtTime(Math.min(320, Math.max(30, hz)), t, 0.03);
+  }
+
+  /** a driver leans on the horn as the bike goes by: it comes at the rider high and falls away low (Doppler) */
+  horn(side: number, rel: number, truck: boolean) {
+    if (!this.ready || !this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime, len = truck ? 1.1 : 0.55 + Math.random() * 0.35;
+    const k = Math.min(0.2, rel / 343);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(truck ? 0.3 : 0.2, t + 0.03);
+    g.gain.setValueAtTime(truck ? 0.3 : 0.2, t + len * 0.55); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = truck ? 1100 : 2200;
+    const p = ctx.createStereoPanner(); p.pan.setValueAtTime(Math.max(-1, Math.min(1, side * 0.9)), t); p.pan.linearRampToValueAtTime(side * 0.35, t + len);
+    for (const f of truck ? [155, 196, 233] : [415 + Math.random() * 40, 520 + Math.random() * 40]) {
+      const o = ctx.createOscillator(); o.type = truck ? 'sawtooth' : 'square';
+      o.frequency.setValueAtTime(f * (1 + k), t); o.frequency.exponentialRampToValueAtTime(f * (1 - k), t + Math.min(len, 0.5));
+      o.connect(lp); o.start(t); o.stop(t + len + 0.05);
+    }
+    lp.connect(g).connect(p).connect(this.master);
   }
 
   click(level = 0.3) {

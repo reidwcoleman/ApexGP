@@ -42,10 +42,10 @@ const MODES: Mode[] = [
   { id: 'night', name: 'Night Shift', blurb: 'Sodium lamps, wet asphalt, headlights in the mirror.', layout: 'divided', time: 'night', density: 1.0, sneaky: 0.3, scored: true },
   { id: 'free', name: 'Free Ride', blurb: 'Light traffic, no score. Just ride.', layout: 'divided', time: 'day', density: 0.55, sneaky: 0.05, scored: false },
 ];
-interface Save { best: Partial<Record<ModeId, number>>; bike: string; mode: ModeId; time: TimeId | 'auto'; weather: WeatherPick; view: 'pov' | 'chase'; units: 'mph' | 'kmh'; auto: boolean; volume: number; blur: number; rides: number; seenHelp: boolean }
+interface Save { best: Partial<Record<ModeId, number>>; bike: string; mode: ModeId; time: TimeId | 'auto'; weather: WeatherPick; view: 'pov' | 'chase'; units: 'mph' | 'kmh'; auto: boolean; volume: number; blur: number; rides: number; seenHelp: boolean; xp: number }
 const SKEY = 'splitline.v1';
 const save: Save = (() => {
-  const d: Save = { best: {}, bike: 'k1', mode: 'rush', time: 'auto', weather: 'dynamic', view: 'pov', units: 'mph', auto: true, volume: 0.8, blur: 1, rides: 0, seenHelp: false };
+  const d: Save = { best: {}, bike: 'k1', mode: 'rush', time: 'auto', weather: 'dynamic', view: 'pov', units: 'mph', auto: true, volume: 0.8, blur: 1, rides: 0, seenHelp: false, xp: 0 };
   try { return { ...d, ...JSON.parse(localStorage.getItem(SKEY) || '{}') }; } catch { return d; }
 })();
 const persist = () => { try { localStorage.setItem(SKEY, JSON.stringify(save)); } catch { /* */ } };
@@ -397,7 +397,7 @@ let state: State = 'menu';
 let sim = new BikeSim(BIKES[1], cl);
 const tumble = new Tumble();
 let tAll = 0, timeScale = 1, crashT = 0;
-const run = { score: 0, combo: 0, comboT: 0, mult: 1, nears: 0, bestCombo: 0, splits: 0, oncoming: 0, lastPass: { t: -9, side: 0 }, banked: 0, startT: 0, trick: '' as '' | 'wheelie' | 'stoppie', trickDist: 0, trickPts: 0, bestWheelie: 0, bestStoppie: 0 };
+const run = { score: 0, combo: 0, comboT: 0, mult: 1, nears: 0, bestCombo: 0, splits: 0, oncoming: 0, lastPass: { t: -9, side: 0 }, banked: 0, startT: 0, trick: '' as '' | 'wheelie' | 'stoppie', trickDist: 0, trickPts: 0, bestWheelie: 0, bestStoppie: 0, razors: 0, draftT: 0, slings: 0, exits: 0, towId: 0, towHold: 0, towAt: -9, goalsDone: 0 };
 const slide = { v: 0, lean: 0 };
 
 function newRun(attract = false) {
@@ -414,7 +414,8 @@ function newRun(attract = false) {
   traffic.populate(sim.s);
   // keep the start clear
   traffic.cars = traffic.cars.filter((c) => { const ok = !(c.dir > 0 && ((Math.abs(c.s - sim.s) < 40) || (c.s - sim.s > 0 && c.s - sim.s < 260 && Math.abs(c.d - sim.d) < 2.5))); if (!ok) traffic.drop(c); return ok; });
-  Object.assign(run, { score: 0, combo: 0, comboT: 0, mult: 1, nears: 0, bestCombo: 0, splits: 0, oncoming: 0, lastPass: { t: -9, side: 0 }, banked: 0, startT: tAll, trick: '', trickDist: 0, trickPts: 0, bestWheelie: 0, bestStoppie: 0 });
+  Object.assign(run, { score: 0, combo: 0, comboT: 0, mult: 1, nears: 0, bestCombo: 0, splits: 0, oncoming: 0, lastPass: { t: -9, side: 0 }, banked: 0, startT: tAll, trick: '', trickDist: 0, trickPts: 0, bestWheelie: 0, bestStoppie: 0, razors: 0, draftT: 0, slings: 0, exits: 0, towId: 0, towHold: 0, towAt: -9, goalsDone: 0 });
+  pickGoals();
   if (rider.camera.parent !== rider.head) { rider.head.add(rider.camera); rider.camera.position.set(0, 0, 0); rider.camera.quaternion.identity(); rider.camera.rotation.x = -0.2; }
   rider.cockpit.visible = true;
   rider.body.group.visible = true;
@@ -431,6 +432,8 @@ ui.innerHTML = `
 <div class="hud" hidden>
   <div class="score"><b class="pts">0</b><span class="mult"></span><i class="ct"><u></u></i></div>
   <div class="pops"></div>
+  <div class="goals"></div>
+  <div class="draft" hidden><b>Slipstream</b><i><u></u></i></div>
   <div class="speedo"><b class="spd">0</b><span class="unit">mph</span><span class="gear">3</span></div>
   <div class="hint"></div>
   <div class="trick" hidden><b></b><i><u></u></i><span></span></div>
@@ -471,7 +474,7 @@ function showMenu() {
   const tnames: Record<string, string> = { auto: 'Mode default', day: 'Sunny', dusk: 'Dusk', overcast: 'Overcast', golden: 'Golden hour', night: 'Night' };
   menu.innerHTML = `
     <div class="mwrap">
-      <div class="brand"><h1>SPLIT<span>LINE</span></h1><p>Highway traffic. One bike. No second chances.</p></div>
+      <div class="brand"><h1>SPLIT<span>LINE</span></h1><p><b class="lvl">Rider level ${level()}</b> Highway traffic. One bike. No second chances.</p></div>
       <div class="cols">
         <section><h3>Ride</h3><div class="modes">${modeBtns}</div></section>
         <section><h3>Bike</h3><div class="bikes">${bikeBtns}</div>
@@ -540,6 +543,51 @@ function startRide() {
 let hintT = 0;
 function hint(text: string, secs: number) { const el = $('.hint', hud); el.textContent = text; el.classList.toggle('on', !!text); hintT = secs; }
 
+// ---------------------------------------------------------------- goals and the rider's level
+
+/** every ride sets three things to do; each done pays a bonus and experience. The level raises the asks. */
+const level = () => Math.floor(Math.sqrt((save.xp || 0) / 400)) + 1;
+const levelSpan = (l: number) => [(l - 1) * (l - 1) * 400, l * l * 400];
+interface Goal { text: string; need: number; get: () => number; done: boolean }
+let goals: Goal[] = [];
+function pickGoals() {
+  const L = level(), k = Math.min(2.6, 1 + (L - 1) * 0.12);
+  const mph = save.units === 'mph';
+  const top = 140 + Math.min(6, L - 1) * 8;                       // mph
+  const far = 1.5 * k;                                            // miles
+  const pool: Goal[] = [
+    { text: `${Math.round(10 * k)} near misses`, need: Math.round(10 * k), get: () => run.nears, done: false },
+    { text: `${Math.round(3 * k)} razor passes`, need: Math.round(3 * k), get: () => run.razors, done: false },
+    { text: `${Math.round(3 * k)} lane splits`, need: Math.round(3 * k), get: () => run.splits, done: false },
+    { text: `Hit ${mph ? top : Math.round(top * 1.609)} ${mph ? 'mph' : 'km/h'}`, need: top / 2.237, get: () => sim.topSpeed, done: false },
+    { text: `Wheelie ${Math.round(120 * k)} m`, need: Math.round(120 * k), get: () => Math.max(run.bestWheelie, run.trick === 'wheelie' ? run.trickDist : 0), done: false },
+    { text: `Ride ${mph ? far.toFixed(1) + ' miles' : (far * 1.609).toFixed(1) + ' km'}`, need: far * 1609.34, get: () => sim.distance, done: false },
+    { text: `${Math.round(6 * k)} s in a slipstream`, need: Math.round(6 * k), get: () => run.draftT, done: false },
+    { text: `${Math.max(1, Math.round(1.5 * k))} slingshot${Math.round(1.5 * k) > 1 ? 's' : ''}`, need: Math.max(1, Math.round(1.5 * k)), get: () => run.slings, done: false },
+    { text: `A chain of ${Math.round(6 * k)}`, need: Math.round(6 * k), get: () => run.bestCombo, done: false },
+  ];
+  if (mode.layout === 'divided') pool.push({ text: 'Take an exit', need: 1, get: () => run.exits, done: false });
+  goals = [];
+  while (goals.length < 3 && pool.length) goals.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  drawGoals();
+}
+function drawGoals() {
+  const el = $('.goals', hud);
+  if (el) el.innerHTML = goals.map((g) => `<div class="${g.done ? 'done' : ''}"><i></i>${g.text}</div>`).join('');
+}
+function checkGoals() {
+  for (const g of goals) {
+    if (g.done || g.get() < g.need) continue;
+    g.done = true;
+    run.goalsDone++;
+    const bonus = mode.scored ? Math.round(1500 * (1 + (level() - 1) * 0.1)) : 0;
+    run.score += bonus;
+    pop('Goal: ' + g.text, bonus, 'goal');
+    sound.click(0.8);
+    drawGoals();
+  }
+}
+
 function pop(text: string, pts: number, kind: string) {
   const el = h(`<div class="pop ${kind}"><b>${text}</b>${pts ? `<span>+${fmt(pts)}</span>` : ''}</div>`);
   $('.pops', hud).prepend(el);
@@ -562,9 +610,23 @@ function onPass(e: { car: Car; gap: number; rel: number }) {
     // (and its bow wave: a shove and a shake, harder the closer and the faster the pass)
     rider.gust(side, Math.max(0, 1 - e.gap / 1.6) * Math.min(1, e.rel / 45) * (e.car.v.truck ? 1.5 : 1));
   }
+  // a driver buzzed that close hits the horn a beat later, and the brake
+  if (e.gap < 0.8 && e.rel > 8 && Math.random() < (e.gap < 0.35 ? 0.6 : 0.25)) {
+    const car = e.car;
+    car.startle = 0.5 + Math.random() * 0.4;
+    setTimeout(() => { if (state === 'ride') sound.horn(side, e.rel, car.v.truck); }, 90 + Math.random() * 160);
+  }
+  // out of its slipstream and past: a slingshot
+  if (e.car.id === run.towId && run.towHold > 1.2 && tAll - run.towAt < 3.5 && e.car.dir > 0) {
+    run.slings++; run.towHold = 0;
+    const pts = mode.scored ? Math.round(400 * Math.max(1, run.mult)) : 0;
+    run.score += pts;
+    pop('Slingshot', pts, 'split');
+  }
   if (!mode.scored || sim.v < 20 || e.gap > 1.5) return;
   const close = Math.max(0, 1 - Math.max(0, e.gap) / 1.5);
   const label = e.gap < 0.35 ? 'Razor' : e.gap < 0.8 ? 'Close' : 'Near miss';
+  if (e.gap < 0.35) run.razors++;
   const speedK = 0.6 + Math.min(1.8, sim.v / 45);
   let pts = Math.round((60 + 440 * close * close) * speedK);
   const split = tAll - run.lastPass.t < 0.35 && run.lastPass.side === -side;
@@ -586,6 +648,7 @@ function crash(why: string, carHit?: Car) {
   if (state !== 'ride') return;
   (window as unknown as { __why?: string }).__why = why;
   if (Q.get('nocrash') === '1') return;
+  sound.strip(0, 60); rider.rumble = 0; sim.draft = 0;
   state = 'crash';
   crashT = 0;
   sound.crash();
@@ -612,6 +675,11 @@ function gameOver() {
   state = 'over';
   const best = save.best[mode.id] ?? 0;
   const isBest = mode.scored && run.score > best;
+  // experience: what the ride scored, how far it went, and the goals it met
+  const was = level();
+  const gained = Math.round(run.score / 120 + sim.distance / 40 + run.goalsDone * 250);
+  save.xp = (save.xp || 0) + gained; persist();
+  const now2 = level(), [lo, hi] = levelSpan(now2);
   if (isBest) { save.best[mode.id] = Math.round(run.score); persist(); }
   const dist = sim.distance / (save.units === 'mph' ? 1609.34 : 1000);
   card.innerHTML = `<div class="cbox">
@@ -625,6 +693,8 @@ function gameOver() {
       <div><b>${run.bestCombo}</b><span>best chain</span></div>
       <div><b>${run.splits}</b><span>lane splits</span></div>
     </div>
+    <div class="goalrow">${goals.map((g) => `<span class="${g.done ? 'done' : ''}">${g.text}</span>`).join('')}</div>
+    <div class="xp"><b>${now2 > was ? 'Level up: rider level ' + now2 : 'Rider level ' + now2}</b><span>+${fmt(gained)} XP</span><i><u style="width:${Math.round(((save.xp - lo) / (hi - lo)) * 100)}%"></u></i></div>
     ${mode.scored ? `<p class="best">Best ${fmt(Math.max(best, run.score))}</p>` : ''}
     <div class="row"><button class="primary" data-a="again">Ride again <kbd>R</kbd></button><button data-a="menu">Menu</button></div>
   </div>`;
@@ -676,7 +746,7 @@ function collide(dt: number) {
   sim.grade = sf ? sf.slope : 0;
   sim.offroad = sf ? (sf.paved ? 0 : Math.min(1, sf.out / 1.5)) : Math.abs(sim.d) > layout.edge ? Math.min(1, (Math.abs(sim.d) - layout.edge) / 1.5) : 0;
   // over the top of an interchange: the quiet way round a jam
-  if (sf && sf.paved && sf.h > 6 && rampSeen !== exits.station(sim.s)) { rampSeen = exits.station(sim.s); run.score += 250; pop('Took the exit', 250, 'razor'); }
+  if (sf && sf.paved && sf.h > 6 && rampSeen !== exits.station(sim.s)) { rampSeen = exits.station(sim.s); run.score += 250; run.exits++; pop('Took the exit', 250, 'razor'); }
   if (sim.offroad > 0.6 && sim.v > 40 && Math.random() < dt * 0.8) crash('grass');
 }
 
@@ -768,6 +838,37 @@ function frame(now: number) {
     }
     if (i.shiftUp || i.shiftDown) sound.click(0.25);
     if (state === 'ride') collide(dt);
+    if (state === 'ride') {
+      // ---- the slipstream: close behind a vehicle, in line with it, the air is already moving
+      let tow = 0, towCar: Car | null = null;
+      for (const c of traffic.cars) {
+        if (c.dir < 0) continue;
+        const gap = c.s - sim.s - c.v.L / 2 - 1;
+        const reach = c.v.truck ? 70 : 38;
+        if (gap < 0.5 || gap > reach || Math.abs(c.d - sim.d) > c.v.W / 2 + 0.45) continue;
+        const k = Math.pow(1 - gap / reach, 1.2) * (c.v.truck ? 1 : 0.8) * THREE.MathUtils.clamp((Math.min(sim.v, c.speed + 30) - 12) / 18, 0, 1);
+        if (k > tow) { tow = k; towCar = c; }
+      }
+      sim.draft += (tow - sim.draft) * Math.min(1, dt * 3.5);
+      if (towCar && sim.draft > 0.3) {
+        if (run.towId !== towCar.id) { run.towId = towCar.id; run.towHold = 0; }
+        run.towHold += dt; run.towAt = tAll; run.draftT += dt;
+        if (mode.scored) run.score += 70 * sim.draft * dt * Math.max(1, run.mult);
+      }
+      const de = $('.draft', hud);
+      const showTow = sim.draft > 0.18;
+      if (de.hidden === showTow) de.hidden = !showTow;
+      if (showTow) setHud('.draft u', `${Math.round(sim.draft * 100)}%`, true);
+      // ---- rumble strips: the grooves outside the edge line and inside the median's drum the tyres
+      const ad = Math.abs(sim.d), rum = mats.roadU.uRum.value as THREE.Vector3;
+      let onStrip = ad > rum.x + 0.25 && ad < rum.x + 0.75;
+      if (onStrip && sim.d > 0) for (const ax of mats.roadU.uAux.value as THREE.Vector2[]) if (sim.s > ax.x && sim.s < ax.y) onStrip = false;
+      if (rum.z > 0 && ad > rum.y - 0.75 && ad < rum.y - 0.25) onStrip = true;
+      const strip = onStrip && sim.v > 4 && Math.abs(sim.pitch) < 0.05 ? Math.min(1, sim.v / 30) : 0;
+      rider.rumble += (strip - rider.rumble) * Math.min(1, dt * 14);
+      sound.strip(rider.rumble, sim.v / 0.3);
+      checkGoals();
+    } else { sim.draft = 0; rider.rumble = 0; sound.strip(0, 60); }
   } else if (state === 'crash' || state === 'over') {
     crashT += rdt;
     timeScale = Math.min(1, timeScale + rdt * (crashT > 1.2 ? 1.2 : 0.1));

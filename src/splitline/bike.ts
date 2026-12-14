@@ -52,6 +52,8 @@ export type BikeEvent = 'lowside' | 'highside' | 'scrape' | 'land' | 'lock' | 'l
  */
 export class BikeSim {
   s = 0; d = 7; psi = 0; v = 0;
+  /** how deep in a vehicle's slipstream the bike is (0..1): set by the game from the traffic ahead */
+  draft = 0;
   lean = 0; leanRate = 0; leanTarget = 0;
   /** lean a knock has put into the bike on top of what its turn needs (dies away) */
   leanKick = 0;
@@ -193,7 +195,8 @@ export class BikeSim {
     }
     if (bR > rCap) { bR = rCap * (this.aids.abs ? 0.92 : 0.7); this.abs = this.aids.abs ? 1 : this.abs; }
     // the stoppie limit: past ~1.1 g the rear comes up; ABS rear-lift mitigation holds it near there
-    const aero = 0.5 * 1.2 * sp.cda * (1 - this.tuck * 0.18) * (1 + (1 - this.throttle) * 0.2) * this.v * this.v;
+    // (in the hole a vehicle punches in the air the drag falls by up to two fifths: the tow)
+    const aero = 0.5 * 1.2 * sp.cda * (1 - this.tuck * 0.18) * (1 + (1 - this.throttle) * 0.2) * (1 - this.draft * 0.42) * this.v * this.v;
     const rolling = m * G * 0.015 + 3.5 * this.v;
     let F = drive - aero - rolling - (bF + bR) * Math.sign(this.v);
     if (this.offroad > 0) F -= this.offroad * m * G * 0.3 * Math.sign(this.v);
@@ -377,6 +380,8 @@ export class Rider {
   private mirrorTick = 0;
   headlight: THREE.SpotLight;
   private lastDash = 0;
+  /** tyres on a rumble strip, 0..1 */
+  rumble = 0;
   private buff = 0; private buffSide = 0; private push = 0; private fovNow = 80;
   /** 0 at town speeds .. 1 flat out: how hard the lens, the wind and the sound are leaning on the rider */
   speedK = 0;
@@ -829,7 +834,8 @@ export class Rider {
     const vib = sim.rpm / sim.spec.redline;
     // a car passed close throws its bow wave at the rider: a shove away from it and a shake, gone in a third of a second
     this.buff *= Math.exp(-dt * 7);
-    const amp = wind * (1 + 1.3 * gale) + this.buff * 2.2;
+    // (out of the wind in a slipstream; the tyres drumming on a rumble strip)
+    const amp = wind * (1 + 1.3 * gale) * (1 - sim.draft * 0.6) + this.buff * 2.2 + this.rumble * 1.6;
     this.shake.set(
       fbm1(t * (9 + 7 * gale), 3, 3) * 0.006 * amp + Math.sin(t * sim.rpm / 60 * 2) * 0.0006 * vib - this.buffSide * this.buff * 0.018,
       fbm1(t * (7.3 + 6 * gale), 5, 3) * 0.005 * amp + fbm1(sim.s / 3, 9, 2) * 0.004 * Math.min(1, v / 20),
