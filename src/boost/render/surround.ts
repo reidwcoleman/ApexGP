@@ -450,7 +450,7 @@ export function buildSurround(map: MapLook): SurroundView | null {
       U.uSunCol.value.setRGB(...(t.day > 0.25 ? t.keyCol : ([0.5, 0.6, 0.9] as [number, number, number]))).multiplyScalar(sun);
       U.uAmb.value.setRGB(...t.hemiSky).multiplyScalar(t.hemiI * (t.day > 0.25 ? 0.7 : 0.35));
       U.uFogCol.value.setRGB(...t.fog);
-      U.uHaze.value = t.day > 0.25 ? 0.00016 + (1 - t.day) * 0.0003 : 0.00035;
+      U.uHaze.value = (t.day > 0.25 ? 0.00016 + (1 - t.day) * 0.0003 : 0.00035) * (({ fog: 14, blizzard: 14, storm: 5, rain: 3.5, snow: 2.5, cloudy: 1.6 } as Record<string, number>)[t.wx ?? ''] ?? 1);
       U.uNight.value = 1 - Math.min(1, t.day * 1.6);
       U.uSnowLine.value = 0.27;
     },

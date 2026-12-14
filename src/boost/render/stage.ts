@@ -137,6 +137,8 @@ export class Stage {
     /** rain or a storm: the low grey deck over everything (0…1), and how wild (the wind, the scud) */
     uDeck: { value: 0 },
     uStorm: { value: 0 },
+    /** fog, a white-out: the sky itself lost in the air (0…1) */
+    uMist: { value: 0 },
     /** lightning: the sky lit (0…), the bolt (how bright, where round the horizon, its shape) */
     uFlash: { value: 0 },
     uBoltK: { value: 0 },
@@ -278,7 +280,9 @@ export class Stage {
   setLook(t: TimeLook, map: MapLook = this.map): void {
     this.look = t;
     // (rain and storms get their own grade by day: cooler, flatter, a little desaturated)
-    this.grade.setLook(t.wx === 'rain' || t.wx === 'storm' ? (t.day > 0.2 ? t.wx : 'night') : t.id, !this.graded);
+    // (and overcast, fog and a blizzard theirs)
+    const own = t.wx === 'rain' || t.wx === 'storm' || t.wx === 'cloudy' || t.wx === 'fog' || t.wx === 'blizzard';
+    this.grade.setLook(own ? (t.day > 0.2 ? t.wx! : 'night') : t.id, !this.graded);
     if (this.lean) this.renderer.toneMappingExposure = Math.max(0, LEAN_GRADE_IDS.indexOf(t.id as (typeof LEAN_GRADE_IDS)[number])) + 1;
     this.graded = true;
     this.map = map;
@@ -299,8 +303,9 @@ export class Stage {
     u.uOcean.value = map.surround === 'ocean' ? 1 : 0;
     u.uAurora.value = t.id === 'night' ? (map.surround === 'city' ? 0.35 : 1) : 0;
     u.uRays.value = t.disc <= 0 ? 0 : t.id === 'sunset' ? 1 : t.id === 'morning' ? 0.6 : 0;
-    u.uDeck.value = t.wx === 'storm' ? 1 : t.wx === 'rain' ? 0.85 : 0;
-    u.uStorm.value = t.wx === 'storm' ? 1 : 0;
+    u.uDeck.value = t.wx === 'storm' || t.wx === 'blizzard' ? 1 : t.wx === 'rain' ? 0.85 : t.wx === 'cloudy' ? 0.92 : 0;
+    u.uStorm.value = t.wx === 'storm' ? 1 : t.wx === 'blizzard' ? 0.7 : 0;
+    u.uMist.value = t.wx === 'fog' ? 0.85 : t.wx === 'blizzard' ? 0.55 : 0;
     const fog = sc.fog as THREE.FogExp2;
     fog.color.setRGB(...t.fog);
     fog.density = t.fogDensity;
@@ -333,7 +338,8 @@ export class Stage {
       // (and no fill light: its share goes to the sky light, one light fewer on every pixel)
       this.hemi.intensity = t.hemiI + t.envI * 0.95 + t.fillI * 0.5;
       // (rain and storms: no image light's sheen off the wet to lift them, so more from the sky)
-      if (t.wx === 'rain' || t.wx === 'storm') this.hemi.intensity *= t.wx === 'storm' ? 1.9 : 1.45;
+      const lift: Partial<Record<string, number>> = { storm: 1.9, rain: 1.45, cloudy: 1.2, fog: 1.25, blizzard: 1.3 };
+      this.hemi.intensity *= lift[t.wx ?? ''] ?? 1;
       this.fill.intensity = 0;
       this.fill.visible = false;
     }
@@ -672,7 +678,7 @@ export class Stage {
       fragmentShader: `${chromebook() ? '#define BB_LEAN' : ''}
         uniform float uTime; uniform vec3 uSun; uniform vec3 uZen; uniform vec3 uHor; uniform vec3 uGlow; uniform vec3 uSunCol;
         uniform float uDisc; uniform float uCloud; uniform vec3 uCloudLit; uniform vec3 uCloudShade; uniform float uStars; uniform float uCity; uniform float uOcean; uniform vec3 uMoon; uniform float uAurora; uniform float uRays;
-        uniform float uDeck; uniform float uStorm; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
+        uniform float uDeck; uniform float uStorm; uniform float uMist; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
         varying vec3 vP;
         float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
         float n2(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
@@ -843,6 +849,12 @@ export class Stage {
             float beams = pow(n2(vec2(ang * 9.0, 0.5 + uTime * 0.02)), 3.0) * 1.4 + pow(n2(vec2(ang * 23.0, 3.0)), 4.0);
             float near = pow(sd, 3.0) * (1.0 - pow(sd, 400.0));
             c += uSunCol * beams * near * uRays * 0.35 * smoothstep(-0.05, 0.1, h);
+          }
+          // fog: the sky lost in the air (all of it at the horizon, most of it overhead), the sun a
+          // soft glow through it
+          if (uMist > 0.001) {
+            c = mix(c, uHor * (1.0 + 0.12 * smoothstep(0.0, 0.8, h)), uMist * (1.0 - 0.3 * smoothstep(0.05, 0.9, h)));
+            c += uSunCol * (pow(sd, 1600.0) * uDisc * 0.5 + pow(sd, 30.0) * 0.35 * step(0.5, uDisc)) * uMist;
           }
           // below the horizon: the ground's shade
           c = mix(c, uHor * 0.35, smoothstep(0.0, -0.15, h));

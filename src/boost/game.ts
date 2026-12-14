@@ -6,7 +6,7 @@ import { botPlan, Guest2, Host, teamLook, makeCode, okAlt, packInputs, quant, ty
 import { buildArena, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
 import { Wear } from './render/wear.ts';
 import { buildPodium, PODIUM_H } from './render/podium.ts';
-import { asMap, asTime, asWeather, lightFor, mapFor, MAPS, TIMES, weatherFor, WEATHERS, type MapId, type TimeId, type WeatherId } from './render/looks.ts';
+import { asMap, asPick, asTime, lightFor, mapFor, MAPS, raining, rollWeather, TIMES, weatherFor, WEATHERS, type MapId, type TimeId, type WeatherId, type WeatherPick } from './render/looks.ts';
 import { Lightning } from './render/weather.ts';
 import { BallView } from './render/ball.ts';
 import { CAM, ChaseCam, placeCam } from './render/camera.ts';
@@ -272,15 +272,34 @@ export class Game {
     this.controls.pad = { deadzone: p.deadzone, steerSens: p.steerSens, airSens: p.airSens, rumble: p.rumble };
     this.ui.cam(this.cam.ballCam);
     // the arena follows your setting except inside an online lobby, where the host picks
-    if (!this.lobby && !this.inStudio) this.setLook(this.q.get('map') ?? p.map, this.q.get('time') ?? p.time, this.q.get('weather') ?? p.weather);
+    if (!this.lobby && !this.inStudio) this.myLook();
+  }
+  /** your own pick of arena, time and weather (or the link's) */
+  private myLook(): void {
+    const p = this.ui.profile;
+    this.setLook(this.q.get('map') ?? p.map, this.q.get('time') ?? p.time, this.q.get('weather') ?? p.weather);
+  }
+  /** an online lobby's arena, time and weather (its roll, when the host picked Random) */
+  private lobbyLook(L: LobbyState): void {
+    this.setLook(L.map, L.time, L.weather === 'random' ? (L.rolled ?? 'clear') : L.weather);
+  }
+  /** the weather the next match gets when the pick is Random: rolled again for every match */
+  private rolled: WeatherId = rollWeather();
+  private reroll(map: MapId | string | undefined): void {
+    this.rolled = rollWeather(asMap(map));
+  }
+  /** the pick in force now (yours, or the lobby's) */
+  private get pickNow(): WeatherPick {
+    return asPick(this.lobby ? this.lobby.weather : (this.q.get('weather') ?? this.ui.profile.weather));
   }
   /** ?map= and ?time= pin the look (links, screenshots) */
   private readonly q = new URLSearchParams(location.search);
 
   /** the arena and the time of day (the stage's light and the arena's dressing together) */
-  setLook(map: MapId | string | undefined, time: TimeId | string | undefined, weather?: WeatherId | string): void {
+  setLook(map: MapId | string | undefined, time: TimeId | string | undefined, weather?: WeatherPick | string): void {
     const m0 = MAPS[asMap(map)];
-    const wx = weatherFor(m0, asWeather(weather));
+    const pick = asPick(weather);
+    const wx = weatherFor(m0, pick === 'random' ? this.rolled : pick);
     const m = mapFor(m0, wx);
     const t = lightFor(TIMES[asTime(time)], m0, wx);
     if (this.lookKey === m.id + t.id + wx) return;
@@ -291,6 +310,9 @@ export class Game {
     this.stage.setLook(t, m);
     this.arena.setLook(t, m);
     this.snowy = m.theme.frost > 0.5;
+    this.wetK = !this.snowy && raining(wx) ? (wx === 'storm' ? 1 : 0.8) : 0;
+    this.dayK = t.day;
+    this.dropCol.setRGB(0.75, 0.8, 0.88).multiplyScalar((0.55 + 0.45 * Math.min(1, t.day * 1.5)) * 0.5);
     this.realTurf = m.theme.pattern !== 4;
     if (this.wear) {
       this.wear.snow = this.snowy;
@@ -375,7 +397,7 @@ export class Game {
     this.mode = 'attract';
     this.me = -1;
     this.tvSnap = true;
-    if (!this.lobby && !this.inStudio) this.setLook(this.q.get('map') ?? this.ui.profile.map, this.q.get('time') ?? this.ui.profile.time, this.q.get('weather') ?? this.ui.profile.weather);
+    if (!this.lobby && !this.inStudio) this.myLook();
     this.setup(this.botRoster(2, 0.75, false), true);
     this.world.start({ minutes: 99, freeplay: false });
     this.world.phaseT = 0.5;
@@ -391,6 +413,9 @@ export class Game {
   playOffline(size: number, skill: number, minutes: number, mode: GameMode = 'soccar'): void {
     this.offlineOpts = { size, skill, minutes, mode };
     this.mode = 'offline';
+    // (Random weather: a fresh roll for every match)
+    this.reroll(this.q.get('map') ?? this.ui.profile.map);
+    if (!this.inStudio) this.myLook();
     this.setup(this.botRoster(size, skill, true), true);
     this.me = 0;
     this.pilot = import.meta.env.DEV && this.q.get('pilot') ? new Bot(0, 0.8) : null;
@@ -522,6 +547,26 @@ export class Game {
           this.fx.smoke({ x: o.x, y: o.y, z: o.z, vx: back.x * vv + c.vel.x * 0.3, vy: back.y * vv + c.vel.y * 0.3, vz: 90 + Math.random() * 160 + skid * 120, r: 0.9, g: 0.93, b: 0.98, life: 0.7 + Math.random() * 0.5 + skid * 0.4, size: 34 + skid * 30, grow: 110 + skid * 90, drag: 2.4, grav: 180 });
         }
       }
+      // in the wet: a rooster tail of spray off every wheel, a mist hanging behind and drops flung
+      // back and up (more the faster, a sheet of it in a slide)
+      if (this.wetK > 0 && c.onGround && v.group.position.z < 60 && sp > 350 && Math.abs(c.pos.x) < 4096 && Math.abs(c.pos.y) < 5120) {
+        const lean = this.stage.lean;
+        const k = (THREE.MathUtils.smoothstep(sp, 350, 2000) * 0.7 + skid * 0.6) * this.wetK * (lean ? 0.45 : 1);
+        const q = v.group.quaternion;
+        const lit = 0.5 + 0.35 * Math.min(1, this.dayK * 1.5);
+        for (const sy of [-1, 1]) {
+          if (Math.random() > k) continue;
+          const o = SPRAY_O.set(-38, sy * 36, -14).applyQuaternion(q).add(v.group.position);
+          const back = SPRAY_B.set(-1, sy * 0.25 + sy * 0.4 * skid, 0).applyQuaternion(q);
+          const vv = 90 + sp * 0.1;
+          this.fx.smoke({ x: o.x, y: o.y, z: o.z, vx: back.x * vv + c.vel.x * 0.35, vy: back.y * vv + c.vel.y * 0.35, vz: 60 + Math.random() * 90, r: 0.6 * lit, g: 0.64 * lit, b: 0.7 * lit, life: 0.3 + Math.random() * 0.25 + skid * 0.25, size: 15 + skid * 18 + sp * 0.004, grow: 80 + sp * 0.03, drag: 3, grav: 160 });
+          if (!lean) for (let d = 0; d < 2; d++) {
+            const dv = 200 + Math.random() * 250 + sp * 0.08;
+            const bx = back.x + (Math.random() - 0.5) * 0.5, by = back.y + (Math.random() - 0.5) * 0.5;
+            this.fx.streak(o.x, o.y, o.z + 4, bx * dv + c.vel.x * 0.5, by * dv + c.vel.y * 0.5, 120 + Math.random() * 260, this.dropCol, 0.35 + Math.random() * 0.2, 0.02, 1.2, 900);
+          }
+        }
+      }
       // on grass: a slide tears the turf up off the back wheels, clods of soil and shreds of grass
       // thrown out behind and to the outside of the slide
       if (!this.snowy && this.realTurf && c.onGround && v.group.position.z < 40 && sp > 700 && skid > 0.6 && Math.abs(c.pos.x) < 4096 && Math.abs(c.pos.y) < 5120) {
@@ -550,6 +595,22 @@ export class Game {
       }
     }
     const bp = this.ball.mesh.visible ? this.ball.mesh.position : null;
+    // in the wet: the ball landing throws up a ring of spray
+    if (this.wetK > 0 && bp) {
+      const bv = this.world.ball.vel;
+      if (this.ballVz < -350 && bv.z > 0 && bp.z < 140 && Math.abs(bp.x) < 4000 && Math.abs(bp.y) < 5000) {
+        const p = Math.min(1, -this.ballVz / 1800);
+        const lit = 0.5 + 0.35 * Math.min(1, this.dayK * 1.5);
+        const n = this.stage.lean ? 4 : 10;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2 + Math.random() * 0.4;
+          const sv = 250 + Math.random() * 350 * p;
+          this.fx.streak(bp.x + Math.cos(a) * 60, bp.y + Math.sin(a) * 60, 6, Math.cos(a) * sv + bv.x * 0.2, Math.sin(a) * sv + bv.y * 0.2, 200 + Math.random() * 400 * p, this.dropCol, 0.4 + Math.random() * 0.25, 0.022, 1.0, 900);
+          if (i % 2 === 0) this.fx.smoke({ x: bp.x + Math.cos(a) * 70, y: bp.y + Math.sin(a) * 70, z: 10, vx: Math.cos(a) * sv * 0.4, vy: Math.sin(a) * sv * 0.4, vz: 40 + 80 * p, r: 0.78 * lit, g: 0.82 * lit, b: 0.88 * lit, life: 0.6 + Math.random() * 0.3, size: 30 + 30 * p, grow: 80, drag: 2.5, grav: 60 });
+        }
+      }
+      this.ballVz = bv.z;
+    }
     if (ok && bp && bp.z < 110) {
       if (this.ballPrev && this.ballPrev.distanceToSquared(bp) < 600 * 600 && this.ballPrev.distanceToSquared(bp) > 1) wear.add({ ax: this.ballPrev.x, ay: this.ballPrev.y, bx: bp.x, by: bp.y, hw: 34, skid: 0, flat: 0.7 });
       (this.ballPrev ??= new THREE.Vector3()).copy(bp);
@@ -574,7 +635,10 @@ export class Game {
     this.ui.showHud(true);
     if (this.world.heatOn) this.keeperUntil = this.time + 9;
     this.seenKeeper = -2;
-    if (this.world.heatOn) this.ui.toast('Heatseeker · unlimited boost. Every touch sends the ball at the other goal, faster each time it turns round. Off the backboard, it comes back.', 5200);
+    // (a random roll: say what came up)
+    const said = this.pickNow === 'random' ? `Weather: ${WEATHERS[this.weather].name}` : '';
+    if (this.world.heatOn) this.ui.toast(`${said ? said + ' · ' : ''}Heatseeker · unlimited boost. Every touch sends the ball at the other goal, faster each time it turns round. Off the backboard, it comes back.`, 5200);
+    else if (said) this.ui.toast(said, 2600);
     this.ui.hideEnd();
     // (a fresh pitch for every match)
     this.wear?.clear(this.stage.renderer);
@@ -660,7 +724,11 @@ export class Game {
     ui.onLobbyOpt = (o) => {
       if (!this.host || !this.lobby) return;
       Object.assign(this.lobby, o);
-      if (o.map || o.time || o.weather) this.setLook(this.lobby.map, this.lobby.time, this.lobby.weather);
+      if (o.weather === 'random' || o.map) {
+        this.reroll(this.lobby.map);
+        this.lobby.rolled = this.rolled;
+      }
+      if (o.map || o.time || o.weather) this.lobbyLook(this.lobby);
       this.pushLobby();
     };
     ui.onLobbyKick = (id) => this.host?.kick(id);
@@ -821,6 +889,7 @@ export class Game {
         map: this.ui.profile.map,
         time: this.ui.profile.time,
         weather: this.ui.profile.weather,
+        rolled: this.rolled,
       };
       this.ui.onlineMsg('');
       this.ui.showMenu(false);
@@ -972,6 +1041,11 @@ export class Game {
     L.inMatch = true;
     this.lobbyIdle = false;
     const seed = (Math.random() * 1e9) | 0;
+    // (Random weather: rolled for this match and sent to everyone before it starts)
+    this.reroll(L.map);
+    L.rolled = this.rolled;
+    this.lobbyLook(L);
+    this.pushLobby();
     this.host.newMatch();
     this.host.broadcast({ t: 'start', roster, minutes: L.minutes, mode: L.mode ?? 'soccar', seed });
     this.mode = 'host';
@@ -1050,7 +1124,7 @@ export class Game {
     if (m.t === 'welcome') {
       this.myId = m.id;
       this.lobby = m.lobby;
-      this.setLook(m.lobby.map, m.lobby.time, m.lobby.weather);
+      this.lobbyLook(m.lobby);
       this.ui.onlineMsg('');
       this.ui.showMenu(false);
       this.ui.showLobby(!m.lobby.inMatch);
@@ -1058,7 +1132,7 @@ export class Game {
       if (m.lobby.inMatch) this.ui.toast('A match is on — you are in the next one');
     } else if (m.t === 'lobby') {
       this.lobby = m.lobby;
-      this.setLook(m.lobby.map, m.lobby.time, m.lobby.weather);
+      this.lobbyLook(m.lobby);
       if (this.mode !== 'guest') this.ui.lobby(m.lobby, this.myId, false);
     } else if (m.t === 'chat') this.ui.chat(m.from, m.text);
     else if (m.t === 'start') {
@@ -1907,7 +1981,10 @@ export class Game {
       this.stage.lightning(lt.flash, lt.bolt, this.lightning.strike?.az ?? 0, lt.fresh?.seed);
       this.arena.flash(lt.flash);
       if (lt.fresh) this.audio.thunder(0.4 + lt.fresh.dist * 3.2, lt.fresh.dist < 0.55);
-      this.audio.rain(this.inStudio ? 0 : this.weather === 'storm' ? 1 : this.weather === 'rain' ? 0.6 : 0);
+      const wetHere = raining(this.weather) && !this.snowy;
+      this.audio.rain(this.inStudio || !wetHere ? 0 : this.weather === 'storm' ? 1 : 0.6);
+      // (the wind: a gale's howl in a blizzard or a snowstorm, a moan under a storm)
+      this.audio.wind(this.inStudio ? 0 : this.weather === 'blizzard' || (this.snowy && this.weather === 'storm') ? 1 : this.weather === 'storm' ? 0.45 : this.snowy && this.weather === 'rain' ? 0.35 : 0);
     }
     this.updateBoards(dt);
 
@@ -2328,6 +2405,11 @@ export class Game {
   }
   /** the arena and time of day, for the boards */
   private lookNames = 'Apex Stadium · Afternoon';
+  /** how wet the pitch is (0 dry, 0.8 rain, 1 a storm), how lit the day is, and the spray's drops */
+  private wetK = 0;
+  private dayK = 1;
+  private ballVz = 0;
+  private readonly dropCol = new THREE.Color(0.75, 0.8, 0.88);
   /** the weather now, and the storm's lightning */
   private weather: WeatherId = 'clear';
   private lightning = new Lightning();
@@ -2356,8 +2438,8 @@ export class Game {
       this.arena.showroom(true);
     }
     // (back to the next match's arena: the lobby's, or your own pick)
-    else if (this.lobby) this.setLook(this.lobby.map, this.lobby.time, this.lobby.weather);
-    else this.setLook(this.q.get('map') ?? this.ui.profile.map, this.q.get('time') ?? this.ui.profile.time, this.q.get('weather') ?? this.ui.profile.weather);
+    else if (this.lobby) this.lobbyLook(this.lobby);
+    else this.myLook();
   }
 
   private garage(dt: number): void {

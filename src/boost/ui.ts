@@ -15,7 +15,7 @@ function setupCard(id: string, name: string, k: KeyBinds): string {
   return `<button class="su-card" data-su="${id}"><b>${name}</b>${rows.map(([a, b]) => `<span><em>${a}</em><kbd>${b}</kbd></span>`).join('')}</button>`;
 }
 import { botPlan, teamLook, type BotMode, type LobbyState } from './net.ts';
-import { asMap, asTime, asWeather, MAP_IDS, MAPS, TIME_IDS, TIMES, WEATHER_IDS, WEATHERS, type MapId, type MapLook, type TimeId, type WeatherId } from './render/looks.ts';
+import { asMap, asPick, asTime, MAP_IDS, MAPS, PICK_IDS, TIME_IDS, TIMES, WEATHERS, type MapId, type MapLook, type TimeId, type WeatherPick } from './render/looks.ts';
 import { AREAS, headline, LISTS, loadCareer, PLACEMENTS, rank, type Career, type ListId, type MatchReport } from './career.ts';
 import { loadCode, mirror, saveCode } from './save.ts';
 import { BODIES, BOOM_DEFS, BOOMS, DECALS, FINISHES, GLOWS, packLoadout, packPaint, RIMS, TINTS, TOPPERS, TRAIL_DEFS, TRAILS } from './loadout.ts';
@@ -86,13 +86,18 @@ const BOOM_BLURB = BOOM_DEFS.map((b) => b.blurb);
 
 const arenaCards = (sel?: MapId) =>
   MAP_IDS.map((id) => `<button data-v="${id}" class="acard ${sel === id ? 'on' : ''}" title="${MAPS[id].blurb}"><span class="art" style="background:${MAPS[id].theme.css}">${arenaArt(id)}</span><b>${MAPS[id].name}</b><small>${MAPS[id].blurb}</small></button>`).join('');
-const WEATHER_ICON: Record<WeatherId, string> = {
+const WEATHER_ICON: Record<WeatherPick, string> = {
+  random: svg('<rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="8.5" cy="8.5" r="1.2"/><circle cx="15.5" cy="15.5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="15.5" cy="8.5" r="1.2"/><circle cx="8.5" cy="15.5" r="1.2"/>'),
+  cloudy: svg('<path d="M6.5 18a4.5 4.5 0 1 1 1-8.9A6 6 0 0 1 18.6 11 3.5 3.5 0 0 1 18 18H6.5z"/>'),
+  fog: svg('<path d="M4 8h16M6 12h12M4 16h16M8 20h8"/>'),
+  blizzard: svg('<path d="M3 7h11a2.5 2.5 0 1 0-2.5-2.5M3 12h16a2.5 2.5 0 1 1-2.5 2.5M3 17h8"/><path d="M17 18.5l1.5 1.5M18.5 18.5L17 20M8 20.5h.01"/>'),
   clear: svg('<circle cx="12" cy="12" r="3.6"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>'),
   rain: svg('<path d="M7 14.5a4.5 4.5 0 1 1 1.2-8.8A5.5 5.5 0 0 1 18.5 8 3.5 3.5 0 0 1 18 15H7z"/><path d="M8.5 18l-1 2.5M12.5 18l-1 2.5M16.5 18l-1 2.5"/>'),
   snow: svg('<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="M9.5 4.5L12 6l2.5-1.5M9.5 19.5L12 18l2.5 1.5"/>'),
   storm: svg('<path d="M7 13.5a4.5 4.5 0 1 1 1.2-8.8A5.5 5.5 0 0 1 18.5 7 3.5 3.5 0 0 1 18 14H7z"/><path d="M12.5 14l-2.5 4h3.5l-2 4"/>'),
 };
-const weatherPills = (sel?: WeatherId) => WEATHER_IDS.map((id) => `<button data-v="${id}" class="${sel === id ? 'on' : ''}" title="${WEATHERS[id].blurb}">${WEATHER_ICON[id]}<span>${WEATHERS[id].name}</span></button>`).join('');
+const pickName = (id: WeatherPick) => (id === 'random' ? 'Random' : WEATHERS[id].name);
+const weatherPills = (sel?: WeatherPick) => PICK_IDS.map((id) => `<button data-v="${id}" class="${sel === id ? 'on' : ''}" title="${id === 'random' ? 'A different weather every match' : WEATHERS[id].blurb}">${WEATHER_ICON[id]}<span>${pickName(id)}</span></button>`).join('');
 const timePills = (sel?: TimeId) => TIME_IDS.map((id) => `<button data-v="${id}" class="${sel === id ? 'on' : ''}">${TIME_ICON[id]}<span>${TIMES[id].name}</span></button>`).join('');
 /** a value for inside a double-quoted attribute */
 const attr = (s: string) => s.replace(/"/g, '&quot;');
@@ -132,7 +137,9 @@ export interface Profile {
   assistV?: number;
   map: MapId;
   time: TimeId;
-  weather: WeatherId;
+  weather: WeatherPick;
+  /** the weather picker's version (2: Random became everyone's default once) */
+  wxV?: number;
   /** keyboard / mouse binds, two per action */
   binds: KeyBinds;
   /** the Chromebook keyboard layout has been applied to this profile once */
@@ -179,7 +186,7 @@ function asBuilds(p: Profile, raw: { builds?: unknown }): Build[] {
 const KB_LABEL = chromebook() ? 'Chromebook keyboard · controller' : 'Keyboard & mouse · controller';
 
 export function loadProfile(): Profile {
-  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, main: -1, rim: 0, tint: 0, glow: 0, topper: 0, fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.45, trans: 1.2, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0.6, map: 'apex', time: 'day', weather: 'clear', binds: defaultKeys(), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
+  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, main: -1, rim: 0, tint: 0, glow: 0, topper: 0, fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.45, trans: 1.2, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0.6, map: 'apex', time: 'day', weather: 'random', wxV: 2, binds: defaultKeys(), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
   try {
     const raw = JSON.parse(localStorage.getItem('boostball.profile') ?? '{}');
     // (profiles from before arenas and times: the old Day / Night switch)
@@ -212,7 +219,12 @@ export function loadProfile(): Profile {
     if (p.assist !== 0 && p.assist !== 0.6) p.assist = 0.6;
     p.map = asMap(p.map);
     p.time = asTime(p.time);
-    p.weather = asWeather(p.weather);
+    // (Random is the new default: everyone starts on it once, a choice made since then stays)
+    if ((raw.wxV ?? 0) < 2) {
+      p.weather = 'random';
+      p.wxV = 2;
+    }
+    p.weather = asPick(p.weather);
     p.gTeam = p.gTeam === 1 ? 1 : 0;
     p.builds = asBuilds(p, raw);
     return p;
@@ -553,7 +565,7 @@ export class UI {
       this.save();
     });
     seg('#seg-weather', (v) => {
-      this.profile.weather = asWeather(v);
+      this.profile.weather = asPick(v);
       this.save();
     });
     seg('#seg-decal', (v) => {
@@ -726,7 +738,7 @@ export class UI {
     this.$('#l-garage').addEventListener('click', () => this.onLobbyGarage());
     seg('#l-map', (v) => this.onLobbyOpt({ map: asMap(v) }));
     seg('#l-time', (v) => this.onLobbyOpt({ time: asTime(v) }));
-    seg('#l-weather', (v) => this.onLobbyOpt({ weather: asWeather(v) }));
+    seg('#l-weather', (v) => this.onLobbyOpt({ weather: asPick(v) }));
     this.$('#l-copy').addEventListener('click', () => {
       const c = this.$('#l-code').textContent ?? '';
       const url = inviteLink({ join: c });
@@ -787,8 +799,8 @@ export class UI {
     const p = this.profile;
     const m = MAPS[asMap(p.map)];
     const t = TIMES[asTime(p.time)];
-    const wx = asWeather(p.weather);
-    this.$('#tb-look').textContent = `${m.name} · ${t.name}${wx === 'clear' ? '' : ' · ' + WEATHERS[wx].name}`;
+    const wx = asPick(p.weather);
+    this.$('#tb-look').textContent = `${m.name} · ${t.name}${wx === 'clear' ? '' : ' · ' + (wx === 'random' ? 'Random weather' : WEATHERS[wx].name)}`;
     (this.$('#tb-art') as HTMLElement).style.background = m.theme.css;
     this.$('#tb-name').textContent = p.name || 'Rookie';
     (this.$('#tb-av') as HTMLElement).textContent = (p.name || 'R').trim().charAt(0).toUpperCase();
@@ -1115,7 +1127,7 @@ export class UI {
     mark('#l-fill', l.bots ?? 'none');
     mark('#l-map', asMap(l.map));
     mark('#l-time', asTime(l.time));
-    mark('#l-weather', asWeather(l.weather));
+    mark('#l-weather', asPick(l.weather));
   }
 
   chat(from: string, text: string): void {

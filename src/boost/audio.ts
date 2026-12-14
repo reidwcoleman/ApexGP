@@ -409,6 +409,41 @@ export class Audio {
     this.rainBed.drum.gain.setTargetAtTime(Math.max(0, level - 0.6) * 0.16, t, 0.8);
   }
 
+  /** the wind over the stadium (0 none … 1 a blizzard's gale): low roar plus a whistle that rises
+   * and falls with the gusts */
+  private windBed: { roar: GainNode; howl: GainNode; howlF: BiquadFilterNode } | null = null;
+  wind(level: number): void {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    if (!this.windBed) {
+      if (level <= 0) return;
+      const mk = (f: number, q: number, rate: number) => {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noise;
+        src.loop = true;
+        src.playbackRate.value = rate;
+        const filt = ctx.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.value = f;
+        filt.Q.value = q;
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        src.connect(filt).connect(g).connect(this.master);
+        src.start(0, Math.random() * 2);
+        return { g, filt };
+      };
+      const roar = mk(260, 0.5, 0.6);
+      const howl = mk(900, 6, 1);
+      this.windBed = { roar: roar.g, howl: howl.g, howlF: howl.filt };
+    }
+    const t = ctx.currentTime;
+    // (gusts: two slow waves out of step)
+    const gust = 0.6 + 0.4 * Math.sin(t * 0.43) * Math.sin(t * 0.17 + 1.3);
+    this.windBed.roar.gain.setTargetAtTime(level * 0.09 * (0.6 + 0.4 * gust), t, 0.6);
+    this.windBed.howl.gain.setTargetAtTime(level * 0.035 * gust * gust, t, 0.6);
+    this.windBed.howlF.frequency.setTargetAtTime(650 + 600 * gust, t, 0.8);
+  }
+
   /** thunder: a crack (if it's close) and a long rolling rumble, after a delay (further: later) */
   thunder(delay: number, close: boolean): void {
     if (!this.ctx) return;

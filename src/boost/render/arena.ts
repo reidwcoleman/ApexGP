@@ -221,6 +221,8 @@ function simPatch(mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial, 
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += bbEmit;')
       // (a patch that defines BB_WET gives a roughness bbWetR the surface is at most: wet, it shines)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n#ifdef BB_WET\nroughnessFactor = min(roughnessFactor, bbWetR);\n#endif')
+      // (and standing water shows the light it mirrors cool and grey, not the colours of what's in it)
+      .replace('#include <opaque_fragment>', '#ifdef BB_WET\noutgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.9, 0.97, 1.08), bbWetGrey);\n#endif\n#include <opaque_fragment>')
       // (a patch that defines BB_NRM gives a height bbH, in metres, to relief the surface with)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef BB_NRM\nnormal = bbBump(-vViewPosition, normal, vec2(dFdx(bbH), dFdy(bbH)), faceDirection);\n#endif');
     if (chromebook()) sh.fragmentShader = leanShader(sh.fragmentShader);
@@ -711,15 +713,19 @@ function pitch(): THREE.Mesh {
     // floodlights in them), and close in, every drop landing: rings spreading in the puddles, a dimple
     // and a fleck of spray on the grass
     float bbWetR = 1.0;
+    float bbWetGrey = 0.0;
     #define BB_WET
     if (uWet > 0.0) {
       float wk = uWet * (1.0 - snowK) * (1.0 - L * 0.4);
       // (small and few: in the low spots, thinning out toward their edges)
       float pn = bbNoise(P * 0.0021) * 0.55 + bbNoise(P * 0.009 + 3.0) * 0.3 + bbNoise(P * 0.03 + 7.0) * 0.15;
       float pud = smoothstep(0.69 - uWet * 0.03, 0.74 - uWet * 0.03, pn) * wk * (1.0 - gIn) * (1.0 - L);
+      // (blades poking up through it: the water broken up, never one flat sheet)
+      pud *= 0.55 + 0.45 * smoothstep(0.3, 0.6, bbNoise(P * 0.11 + 9.0));
+      bbWetGrey = pud * 0.85;
       col *= mix(1.0, 0.66, wk);
       col = mix(col, col * 0.62 + vec3(0.004, 0.006, 0.008), pud * 0.8);
-      bbWetR = mix(mix(0.85, 0.4, wk), 0.07, pud);
+      bbWetR = mix(mix(0.85, 0.4, wk), 0.12, pud);
       #ifndef BB_LEAN
       // (only near enough for a drop to be bigger than a pixel)
       float near = 1.0 - smoothstep(2.0, 6.0, fw);
@@ -2863,9 +2869,16 @@ function snowfall(uT: { value: number }, lean: boolean): THREE.Group {
   const uH = { value: 900 };
   const uAmt = { value: 1 };
   const uWindK = { value: 1 };
+  const uBig = { value: 0 };
+  const layers: THREE.Points[] = [];
   grp.userData.set = (amt: number, wind: number) => {
     uAmt.value = amt;
     uWindK.value = wind;
+    // (only as many flakes drawn as the weather calls for: the seeds run in order, so the first
+    // amt of them are the ones that fall)
+    // (each layer holds twice the flakes a normal snowfall draws: a blizzard (amt 2) draws them all)
+    for (const l of layers) l.geometry.setDrawRange(0, Math.ceil((l.geometry.attributes.seed as THREE.BufferAttribute).count * 0.5 * Math.min(2, amt)));
+    uBig.value = amt > 1 ? 1 : 0;
   };
   const layer = (n: number, box: [number, number, number], size: [number, number], near: boolean) => {
     const pos = new Float32Array(n * 3);
@@ -2874,20 +2887,20 @@ function snowfall(uT: { value: number }, lean: boolean): THREE.Group {
       pos[i * 3] = Math.random();
       pos[i * 3 + 1] = Math.random();
       pos[i * 3 + 2] = Math.random();
-      seed[i] = Math.random();
+      seed[i] = ((i % (n / 2)) + Math.random()) / (n / 2);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
     const B = `vec3(${box.map((v) => v.toFixed(1)).join(', ')})`;
     const m = new THREE.ShaderMaterial({
-      uniforms: { uTime: uT, uDayS: uDay, uCam, uH, uAmt, uWindK },
+      uniforms: { uTime: uT, uDayS: uDay, uCam, uH, uAmt, uWindK, uBig },
       transparent: true,
       depthWrite: false,
       fog: false,
       vertexShader: /* glsl */ `
         attribute float seed;
-        uniform float uTime; uniform vec3 uCam; uniform float uH; uniform float uAmt; uniform float uWindK;
+        uniform float uTime; uniform vec3 uCam; uniform float uH; uniform float uAmt; uniform float uWindK; uniform float uBig;
         varying float vA; varying float vS;
         void main(){
           vec3 B = ${B};
@@ -2903,7 +2916,8 @@ function snowfall(uT: { value: number }, lean: boolean): THREE.Group {
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
           gl_Position = projectionMatrix * mv;
           float d = max(-mv.z, 0.05);
-          float px = (${size[0].toFixed(2)} + seed * ${(size[1] - size[0]).toFixed(2)}) * projectionMatrix[1][1] * uH / d;
+          // (a blizzard's flakes clump and blur past: bigger)
+          float px = (${size[0].toFixed(2)} + seed * ${(size[1] - size[0]).toFixed(2)}) * (1.0 + uBig * 0.5) * projectionMatrix[1][1] * uH / d;
           // (Chromebook mode: the biggest flakes, the ones right by the lens, capped smaller: a flake's
           // cost is its area, and those few big ones were most of the snow's pixels)
           gl_PointSize = clamp(px, 1.0, ${lean ? '12.0' : '26.0'});
@@ -2927,10 +2941,11 @@ function snowfall(uT: { value: number }, lean: boolean): THREE.Group {
     const pts = new THREE.Points(g, m);
     pts.frustumCulled = false;
     pts.renderOrder = 6;
+    layers.push(pts);
     return pts;
   };
-  const near = layer(lean ? 3000 : 15000, [3200, 3200, 2200], [0.03, 0.06], true);
-  const far = layer(lean ? 6000 : 34000, [15000, 18000, 4800], [0.07, 0.11], false);
+  const near = layer(lean ? 9000 : 30000, [3200, 3200, 2200], [0.03, 0.06], true);
+  const far = layer(lean ? 12000 : 68000, [15000, 18000, 4800], [0.07, 0.11], false);
   grp.add(far, near);
   const vs = new THREE.Vector2();
   near.onBeforeRender = (rd, _s, cam) => {
@@ -3053,11 +3068,15 @@ export function buildArena(): ArenaView {
         leanLit(li);
       }
       li.userData.theme(t);
+      // (the floodlights' beams stand out in thick air: solid shafts in fog, bright in the rain)
+      const bm = li.userData.beam as THREE.ShaderMaterial | undefined;
+      if (bm) bm.uniforms.uK.value *= ({ fog: 2.4, blizzard: 2, storm: 1.7, rain: 1.5, snow: 1.3, cloudy: 1.1 } as Record<string, number>)[t.wx ?? ''] ?? 1;
       rf.visible = map.roof;
       // the weather: snow (Frostpeak always; heavier in its rain, a blizzard in its storms), or rain
       const frosty = map.theme.frost > 0.5;
       snow.visible = frosty;
-      (snow.userData.set as (a: number, w: number) => void)(1, frosty && t.wx === 'storm' ? 3 : frosty && t.wx === 'rain' ? 1.6 : 1);
+      const gale = t.wx === 'blizzard' || (frosty && t.wx === 'storm');
+      (snow.userData.set as (a: number, w: number) => void)(t.wx === 'fog' ? 0.45 : gale ? 2 : frosty && t.wx === 'rain' ? 1.4 : 1, gale ? 3.2 : frosty && t.wx === 'rain' ? 1.6 : 1);
       const wet = !frosty && (t.wx === 'rain' || t.wx === 'storm');
       rain.group.visible = wet;
       rain.set(t.wx === 'storm' ? 1 : 0.55, t.wx === 'storm' ? 1 : 0);
