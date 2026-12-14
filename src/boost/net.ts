@@ -92,6 +92,8 @@ export type CtlMsg =
   | { t: 'skip' }
   /** guest -> host: this player's dev mode (the passcode) is on or off */
   | { t: 'dev'; on: boolean }
+  /** Heatseeker: a guest picks their team's keeper (a car index in the match) */
+  | { t: 'keeper'; car: number }
   | { t: 'skipv'; n: number; of: number };
 
 export const makeCode = () => Array.from({ length: 4 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');

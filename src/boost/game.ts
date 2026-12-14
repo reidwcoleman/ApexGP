@@ -390,6 +390,8 @@ export class Game {
     this.setup(this.botRoster(size, skill, true), true);
     this.me = 0;
     this.pilot = import.meta.env.DEV && this.q.get('pilot') ? new Bot(0, 0.8) : null;
+    // (a fresh seed each match: kickoff spots and Heatseeker's serves differ from game to game)
+    this.world.seed = (Math.random() * 1e9) | 0;
     this.world.start({ minutes, mode });
     this.enterMatch();
   }
@@ -566,6 +568,8 @@ export class Game {
     this.ui.showMenu(false);
     this.ui.showLobby(false);
     this.ui.showHud(true);
+    if (this.world.heatOn) this.keeperUntil = this.time + 9;
+    this.seenKeeper = -2;
     if (this.world.heatOn) this.ui.toast('Heatseeker · unlimited boost. Every touch sends the ball at the other goal, faster each time it turns round. Off the backboard, it comes back.', 5200);
     this.ui.hideEnd();
     // (a fresh pitch for every match)
@@ -648,6 +652,7 @@ export class Game {
         this.pushLobby();
       } else this.guest?.send({ t: 'team', team });
     };
+    ui.onKeeper = (car) => this.pickKeeper(car);
     ui.onLobbyOpt = (o) => {
       if (!this.host || !this.lobby) return;
       Object.assign(this.lobby, o);
@@ -687,7 +692,7 @@ export class Game {
   }
   private qcNext = 0;
 
-  private action(a: 'ballcam' | 'pause' | 'board' | 'boardUp' | 'skip' | 'skipReplay' | 'chat1' | 'chat2' | 'chat3' | 'chat4'): void {
+  private action(a: 'ballcam' | 'pause' | 'board' | 'boardUp' | 'skip' | 'skipReplay' | 'chat1' | 'chat2' | 'chat3' | 'chat4' | 'keeper'): void {
     // Esc / Options closes the controls screen first
     if (a === 'pause' && this.ui.bindsOpen()) {
       this.ui.root.querySelector<HTMLElement>('#b-done')!.click();
@@ -695,6 +700,11 @@ export class Game {
     }
     if (this.mode === 'attract') return;
     if (a.startsWith('chat')) return this.quickChat(Number(a.slice(4)) - 1);
+    // Heatseeker: the keeper's spot to the next car on your team
+    if (a === 'keeper') {
+      if (this.world.heatOn && this.me >= 0 && this.inMatch() && !this.paused) this.cycleKeeper();
+      return;
+    }
     if (a === 'ballcam') {
       this.cam.ballCam = !this.cam.ballCam;
       this.ui.profile.ballCam = this.cam.ballCam;
@@ -877,6 +887,13 @@ export class Game {
     } else if (m.t === 'dev') {
       if (m.on) this.devGuests.add(from);
       else this.devGuests.delete(from);
+    } else if (m.t === 'keeper') {
+      // (a guest may only pick from their own team)
+      const mine = this.owners.indexOf(from);
+      const team = mine >= 0 ? this.world.players[mine]?.team : undefined;
+      if (team !== undefined && this.world.players[m.car]?.team === team && this.world.keepers[team] !== m.car) {
+        this.world.setKeeper(team, m.car);
+      }
     } else if (m.t === 'chat') {
       const p = L.players.find((x) => x.id === from);
       const text = m.text.slice(0, 120);
@@ -1883,6 +1900,17 @@ export class Game {
     // hud + sound
     if (this.mode !== 'attract') {
       this.ui.score(w.score, w.opts.freeplay ? 0 : w.clock, w.overtime, !!w.opts.freeplay);
+      {
+        const team = this.me >= 0 ? w.players[this.me]?.team : undefined;
+        const items = w.heatOn && team !== undefined ? w.players.map((q, i) => ({ car: i, name: q.name, me: i === this.me, bot: q.bot, on: w.keepers[team] === i, team: q.team })).filter((q) => q.team === team).map(({ team: _t, ...q }) => q) : null;
+        // (any change to your team's keeper, yours or a teammate's from the host's snapshots, is announced)
+        const kNow = team !== undefined && w.heatOn ? w.keepers[team] : -1;
+        if (kNow !== this.seenKeeper) {
+          if (this.seenKeeper !== -2 && kNow >= 0 && team !== undefined) this.keeperChanged(team);
+          this.seenKeeper = kNow;
+        }
+        this.ui.keeper(!this.paused && this.time < this.keeperUntil && w.phase !== 'end', items, team ?? 0);
+      }
       const c = w.cars[this.me];
       if (c) this.ui.drawBoost(w.devBoost(this.me), w.players[this.me].team, w.devCars.has(this.me) ? 200 : 100);
       if (this.mode === 'guest' && this.guest) {
@@ -2365,6 +2393,49 @@ export class Game {
     this.ball.mesh.visible = this.ball.glow.visible = this.ball.shadow.visible = false;
     this.ballPin.visible = false;
     void dt;
+  }
+
+  /** Heatseeker: until when the keeper panel stays up (game time) */
+  private keeperUntil = 0;
+  /** the keeper last announced (−2: none yet this match) */
+  private seenKeeper = -2;
+
+  /** in a match you're playing (not the menus, not the attract loop) */
+  private inMatch(): boolean {
+    return this.mode === 'offline' || this.mode === 'host' || this.mode === 'guest';
+  }
+
+  /** Heatseeker: make car your team's keeper (from its next spawn); a guest asks the host */
+  pickKeeper(car: number): void {
+    const w = this.world;
+    const team = this.me >= 0 ? w.players[this.me]?.team : undefined;
+    if (!w.heatOn || team === undefined || w.players[car]?.team !== team || w.keepers[team] === car) return;
+    w.setKeeper(team, car);
+    if (this.mode === 'guest') this.guest?.send({ t: 'keeper', car });
+  }
+
+  /** G: the keeper's spot goes to the next car on your team */
+  private cycleKeeper(): void {
+    const w = this.world;
+    const team = w.players[this.me]?.team;
+    if (team === undefined) return;
+    const mine = w.players.map((q, i) => (q.team === team ? i : -1)).filter((i) => i >= 0);
+    if (mine.length < 2) {
+      this.keeperUntil = this.time + 2.5;
+      return;
+    }
+    const at = mine.indexOf(w.keepers[team]);
+    this.pickKeeper(mine[(at + 1) % mine.length]);
+  }
+
+  /** a team's keeper changed: say so to that team (the panel, the feed) */
+  private keeperChanged(team: number): void {
+    const w = this.world;
+    if (this.me < 0 || w.players[this.me]?.team !== team) return;
+    const k = w.keepers[team];
+    this.keeperUntil = this.time + 3;
+    this.ui.feed(`Keeper: ${k === this.me ? 'you' : (w.players[k]?.name ?? '?')} · from the next kickoff`, team);
+    this.audio.ui();
   }
 
   /** a fixed camera for screenshots: __boost.debugCam([x,y,z],[x,y,z],fov) in sim cm */

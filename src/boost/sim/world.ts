@@ -129,6 +129,9 @@ export class World {
   heat: Heat = freshHeat();
   /** which half the ball was served into this kickoff (+1 orange's, −1 blue's) */
   private serve = -1;
+  /** Heatseeker's keepers: each team's car (−1 none) that spawns in front of its own goal at every
+   * kickoff and every respawn. Picked at the start, changeable through the match (from the next spawn). */
+  keepers: [number, number] = [-1, -1];
   get heatOn(): boolean {
     return this.opts.mode === 'heat';
   }
@@ -302,6 +305,12 @@ export class World {
   }
 
   /** put the ball somewhere (free play's reset): at rest, held there until touched */
+  /** make car the keeper of its team (Heatseeker; −1 none); it spawns in goal from its next spawn */
+  setKeeper(team: Team, car: number): void {
+    if (car >= 0 && this.players[car]?.team !== team) return;
+    this.keepers[team] = car;
+  }
+
   placeBall(x: number, y: number, z: number): void {
     this.aim = null;
     this.ball.reset();
@@ -339,6 +348,14 @@ export class World {
     this.opts.mode = opts.mode ?? 'soccar';
     // (RocketSim runs the mode itself: Heatseeker's ball and its boost rules)
     this.rs.setMode(this.heatOn);
+    // Heatseeker: every team starts with a keeper (a bot if it has one, else its last player)
+    this.keepers = [-1, -1];
+    if (this.heatOn)
+      for (const team of [0, 1] as Team[]) {
+        const mine = this.players.map((q, i) => (q.team === team ? i : -1)).filter((i) => i >= 0);
+        const bots = mine.filter((i) => this.players[i].bot);
+        this.keepers[team] = bots.length ? bots[bots.length - 1] : (mine[mine.length - 1] ?? -1);
+      }
     this.score = [0, 0];
     this.clock = this.opts.minutes * 60;
     this.overtime = false;
@@ -368,7 +385,10 @@ export class World {
     const hOrder = [0, 1, 2, 3].sort(() => r() - 0.5);
     for (const team of [0, 1] as Team[]) {
       per[team].forEach((ci, k) => {
-        const s = hs ? HEAT.SPOTS[hOrder[k % 4]] : KICKOFFS[order[k % 5]];
+        // (the keeper in front of the goal; the rest along the back line, skipping the keeper's turn)
+        const kp = hs ? this.keepers[team] : -1;
+        const field = kp >= 0 ? per[team].filter((x) => x !== kp).indexOf(ci) : k;
+        const s = hs ? (ci === kp ? HEAT.KEEPER : HEAT.SPOTS[hOrder[field % 4]]) : KICKOFFS[order[k % 5]];
         const sx = team === 0 ? s.x : -s.x;
         const sy = team === 0 ? s.y : -s.y;
         const c = this.cars[ci];
@@ -483,6 +503,17 @@ export class World {
       const wasAlive = c.alive;
       const v0 = tV.copy(c.vel);
       this.pullCar(i);
+      // Heatseeker: a keeper back from a demolition respawns in front of its own goal
+      if (!wasAlive && c.alive && this.heatOn) {
+        const team = this.players[i]?.team ?? 0;
+        if (this.keepers[team] === i) {
+          const sy = team === 0 ? HEAT.KEEPER.y : -HEAT.KEEPER.y;
+          c.place(team === 0 ? HEAT.KEEPER.x : -HEAT.KEEPER.x, sy, team === 0 ? Math.PI / 2 : -Math.PI / 2);
+          c.boost = 100;
+          this.pushCar(i);
+          this.pullCar(i);
+        }
+      }
       const st = this.st;
       // events from the state's edges
       const flags = (c.jumped ? 1 : 0) | (c.flipped ? 2 : 0) | (c.onGround ? 4 : 0);
@@ -1084,7 +1115,7 @@ export class World {
 
   /** car vs car: capsules for contact, bumps and demolitions on top */
   // ------------------------------------------------------------ snapshots
-  static readonly HEAD = 17;
+  static readonly HEAD = 19;
   /** per car: RocketSim's state, the inputs, the ack */
   static readonly CARF = CS + 8 + 1;
   snapSize(): number {
@@ -1113,6 +1144,8 @@ export class World {
     w(this.heat.hits);
     w(this.serve);
     w(0);
+    w(this.keepers[0]);
+    w(this.keepers[1]);
     this.rs.getBall(out, o);
     o += BS;
     this.rs.getPads(out, o);
@@ -1149,6 +1182,8 @@ export class World {
     this.heat.hits = r();
     this.serve = r();
     r();
+    this.keepers[0] = r();
+    this.keepers[1] = r();
     this.rs.setBall(src, o);
     o += BS;
     this.pullBall();

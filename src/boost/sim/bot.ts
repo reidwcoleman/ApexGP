@@ -365,7 +365,10 @@ export class Bot {
     const mates = w.players.map((p, i) => (p.team === team ? i : -1)).filter((i) => i >= 0);
     const m = teamMind(w, team);
     // (a human teammate gets the ball when it's close to even: bots don't double-commit on you)
-    const etas = new Map(mates.map((i) => [i, eta(i) - (w.players[i].bot ? 0 : 0.35)]));
+    // (Heatseeker: the team's keeper isn't one of the cars that go for the ball)
+    // (a team of one: its keeper spawns in goal but has the whole field to play)
+    const kp = w.heatOn && mates.length > 1 ? w.keepers[team] : -1;
+    const etas = new Map(mates.map((i) => [i, eta(i) - (w.players[i].bot ? 0 : 0.35) + (i === kp && mates.length > 1 ? 99 : 0)]));
     const best = mates.reduce((a, i) => (etas.get(i)! < etas.get(a)! ? i : a), mates[0]);
     // the first man keeps the ball until a teammate is clearly better placed (no flip-flopping, no
     // two cars on one ball); whoever gives it up rotates out the back
@@ -424,8 +427,24 @@ export class Bot {
       }
       return;
     }
-    // Heatseeker: the ball's hunting our goal: whoever's deepest takes the net, where its path crosses in
-    if (hunting) {
+    // Heatseeker's keeper: home in the net, on the ball's line when it's hunting us; out only to clear a
+    // slow ball loose in the box
+    if (kp === this.idx) {
+      const loose = !hunting && fromGoal < 1400 && Math.abs(b.x) < 1600 && w.ball.vel.len() < 1200 && w.phase === 'play';
+      if (loose) {
+        p.role = 'attack';
+        this.attackPlan(w, pth, dirY, false);
+        return;
+      }
+      const cross = hunting ? pth.find((q) => (q.y - ownY) * dirY < 500) : undefined;
+      p.role = 'goal';
+      p.tx = cross ? clamp(cross.x, -850, 850) : clamp(b.x * 0.35, -650, 650);
+      p.ty = ownY + dirY * 300;
+      p.boost = Math.abs(c.pos.y - p.ty) > 1200;
+      return;
+    }
+    // Heatseeker: the ball's hunting our goal and nobody's keeping: whoever's deepest takes the net
+    if (hunting && kp < 0) {
       const deepest = mates.reduce((a, i) => ((w.cars[i].pos.y - ownY) * dirY < (w.cars[a].pos.y - ownY) * dirY ? i : a), mates[0]);
       if (this.idx === deepest) {
         const cross = pth.find((q) => (q.y - ownY) * dirY < 500);
@@ -439,12 +458,13 @@ export class Bot {
     // Heatseeker's serve landed in their half: don't charge the length of the field into it, wait
     // on our side of halfway for it to come (it will, the moment they touch it)
     if (w.heatOn && w.heat.dir === 0 && fromGoal > ARENA.Y + 400) {
-      p.role = slot === mates.length - 1 || mates.length === 1 ? 'goal' : 'support';
+      const home = kp < 0 && (slot === mates.length - 1 || mates.length === 1);
+      p.role = home ? 'goal' : 'support';
       p.tx = clamp(b.x * 0.5 + (slot - (mates.length - 1) / 2) * 1600, -ARENA.X + 800, ARENA.X - 800);
       // (the last back, or a lone car, on the goal line; the others just out in front of the box,
       // facing up the field, close enough to get across when it comes)
-      p.ty = ownY + dirY * (slot === mates.length - 1 || mates.length === 1 ? 300 : 1700);
-      if (slot === mates.length - 1 || mates.length === 1) p.tx = clamp(b.x * 0.3, -600, 600);
+      p.ty = ownY + dirY * (home ? 300 : 1700);
+      if (home) p.tx = clamp(b.x * 0.3, -600, 600);
       p.boost = true;
       return;
     }
@@ -465,7 +485,7 @@ export class Bot {
         }
     }
     // Heatseeker: the last man keeps the net (the ball comes back at it after every touch upfield)
-    if (w.heatOn && lastMan) {
+    if (w.heatOn && lastMan && kp < 0) {
       p.role = 'goal';
       // (lined up where the ball's path crosses into the box, or loosely with the ball)
       const cross = hunting ? pth.find((q) => (q.y - ownY) * dirY < 700) : undefined;

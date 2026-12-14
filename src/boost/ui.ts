@@ -430,6 +430,7 @@ export class UI {
 <div class="hud" id="hud" hidden>
   <div class="sb"><div class="s b"><span id="h-sb">0</span></div><div class="clock" id="h-clk"><span>5:00</span></div><div class="s o"><span id="h-so">0</span></div></div>
   <div class="heatbar" id="h-heat"><i class="hb-ar l"><b></b><b></b><b></b></i><span class="hb-c"><span class="hb-t"><svg viewBox="0 0 24 24"><path d="M12 2.5c.6 3.2 3.4 4.8 4.6 7.6 1.6 3.6-.4 8.4-4.6 9.4-4.4 1-8-2.4-7.6-6.6.2-2.4 1.6-3.8 2.6-5 .2 1.8 1 2.8 2 3.2C8.6 8.6 10.4 5.4 12 2.5z"/></svg>Heatseeker</span><span class="hb-sp" id="h-heat-sp">Ready</span><span class="hb-pips">${'<i></i>'.repeat(8)}</span></span><i class="hb-ar r"><b></b><b></b><b></b></i></div>
+  <div class="keeper" id="h-keeper"></div>
   <div class="feed"></div>
   <div class="boost"><svg viewBox="0 0 200 200" id="h-bsvg"></svg><div class="num" id="h-bn">33</div><div class="lbl">BOOST</div></div>
   <div class="count" id="h-count"></div>
@@ -462,6 +463,7 @@ export class UI {
         <div class="slider"><span>Stiffness</span><input type="range" id="p-stiff" min="0" max="1" step="0.05" value="${p.stiff}" /><b id="p-stiff-v">${p.stiff.toFixed(2)}</b></div>
         <div class="slider"><span>Transition speed</span><input type="range" id="p-trans" min="1" max="2" step="0.1" value="${p.trans}" /><b id="p-trans-v">${p.trans.toFixed(1)}</b></div>
       </div>
+      <div class="p-sec" id="p-keeper-sec" style="display:none"><div class="mhead">Keeper</div><div class="seg" id="p-keeper"></div><div class="p-note" id="p-keeper-note"></div></div>
       <div class="p-sec"><div class="mhead">Sound</div>
         <div class="slider"><span>Volume</span><input type="range" id="p-vol" min="0" max="1" step="0.05" value="${p.volume}" /><b id="p-vol-v">${Math.round(p.volume * 100)}</b></div>
         <div class="slider"><span>Music</span><input type="range" id="p-music" min="0" max="1" step="0.05" value="${p.music}" /><b id="p-music-v">${Math.round(p.music * 100)}</b></div>
@@ -754,6 +756,11 @@ export class UI {
       this.save();
     });
     this.$('#p-resume').addEventListener('click', () => this.onResume());
+    for (const id of ['#h-keeper', '#p-keeper'])
+      this.$(id).addEventListener('click', (e) => {
+        const b = (e.target as HTMLElement).closest<HTMLElement>('[data-car]');
+        if (b) this.onKeeper(Number(b.dataset.car));
+      });
     this.wireBinds(seg);
     this.$('#p-leave').addEventListener('click', () => this.onLeave());
   }
@@ -1114,6 +1121,34 @@ export class UI {
     const lit = dir ? Math.max(1, Math.round(level * pips.length)) : 0;
     pips.forEach((p, i) => p.classList.toggle('on', i < lit));
     setText(this.$('#h-heat-sp'), dir ? `${Math.round(speed * 0.036)} km/h` : 'Touch to lock');
+  }
+
+  /** Heatseeker's keeper: pick one of your team's cars */
+  onKeeper: (car: number) => void = () => {};
+  private keeperKey = '';
+  /**
+   * The keeper panel (in the match) and the pause menu's keeper picker: your team's cars, the keeper
+   * lit. show: the in-match panel is up; teamColor 0 blue / 1 orange; null items: not Heatseeker.
+   */
+  keeper(show: boolean, items: { car: number; name: string; me: boolean; bot: boolean; on: boolean }[] | null, team: number): void {
+    const el = this.$('#h-keeper');
+    const sec = this.$('#p-keeper-sec');
+    if (!items || !items.length) {
+      el.classList.remove('on');
+      sec.style.display = 'none';
+      return;
+    }
+    sec.style.display = '';
+    el.classList.toggle('on', show);
+    el.classList.toggle('o', team === 1);
+    const kb = this.profile.binds.keeper?.[0] ? keyName(this.profile.binds.keeper[0]) : '';
+    const key = JSON.stringify(items) + team + kb;
+    if (key === this.keeperKey) return;
+    this.keeperKey = key;
+    const label = (it: (typeof items)[number]) => `${esc(it.me ? 'You' : it.name)}${it.bot ? ' <em>BOT</em>' : ''}`;
+    el.innerHTML = `<div class="kp-h"><svg viewBox="0 0 24 24"><path d="M12 2.8 4.5 5.6v5.8c0 4.6 3.1 8.2 7.5 9.8 4.4-1.6 7.5-5.2 7.5-9.8V5.6z"/></svg>Keeper<span>spawns in goal</span></div>${items.map((it) => `<button data-car="${it.car}" class="${it.on ? 'on' : ''}">${it.on ? '<i></i>' : ''}${label(it)}</button>`).join('')}<div class="kp-hint">${kb ? `<b>${esc(kb)}</b> change · ` : 'Change it in the pause menu · '}from the next spawn</div>`;
+    this.$('#p-keeper-note').textContent = `Your team's keeper spawns in front of your goal at every kickoff and respawn. A change counts from the next one.${kb ? ` In a match, ${kb} changes it too.` : ''}`;
+    this.$('#p-keeper').innerHTML = items.map((it) => `<button data-car="${it.car}" class="${it.on ? 'on' : ''}">${label(it)}</button>`).join('');
   }
 
   /** a lock-on (or a backboard turn, big): the bar flares */

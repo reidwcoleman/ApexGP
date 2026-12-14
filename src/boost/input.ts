@@ -37,7 +37,8 @@ export type Act =
   | 'chat1'
   | 'chat2'
   | 'chat3'
-  | 'chat4';
+  | 'chat4'
+  | 'keeper';
 
 export const ACTS: { id: Act; name: string; pad: boolean }[] = [
   { id: 'forward', name: 'Drive forward', pad: true },
@@ -61,6 +62,7 @@ export const ACTS: { id: Act; name: string; pad: boolean }[] = [
   { id: 'chat2', name: 'Quick chat: compliments', pad: true },
   { id: 'chat3', name: 'Quick chat: reactions', pad: true },
   { id: 'chat4', name: 'Quick chat: apologies', pad: true },
+  { id: 'keeper', name: 'Change keeper (Heatseeker)', pad: true },
 ];
 
 export type KeyBinds = Record<Act, [string, string]>;
@@ -88,6 +90,7 @@ export const DEFAULT_KEYS: KeyBinds = {
   chat2: ['Digit2', ''],
   chat3: ['Digit3', ''],
   chat4: ['Digit4', ''],
+  keeper: ['KeyG', ''],
 };
 
 /**
@@ -119,6 +122,7 @@ export const CHROMEBOOK_KEYS: KeyBinds = {
   chat2: ['Digit2', ''],
   chat3: ['Digit3', ''],
   chat4: ['Digit4', ''],
+  keeper: ['KeyG', ''],
 };
 
 /** the Space-jump layout: jump on Space, ball cam on C, boost on the left click, Q / E air roll left
@@ -171,6 +175,7 @@ export const DEFAULT_PAD: PadBinds = {
   chat2: 14,
   chat3: 15,
   chat4: 13,
+  keeper: -1,
 };
 /** the pad defaults before they matched the genre's exactly (profiles still on them are moved over) */
 export const OLD_PAD_ROLL = [4, 5];
@@ -286,7 +291,7 @@ function readPad(p: Gamepad): PadState {
   return { b, ax: [p.axes[0] ?? 0, p.axes[1] ?? 0, p.axes[2] ?? 0, p.axes[5] ?? 0], ps, pad: p };
 }
 
-type ActionEvent = 'ballcam' | 'pause' | 'board' | 'boardUp' | 'skip' | 'skipReplay' | 'chat1' | 'chat2' | 'chat3' | 'chat4';
+type ActionEvent = 'ballcam' | 'pause' | 'board' | 'boardUp' | 'skip' | 'skipReplay' | 'chat1' | 'chat2' | 'chat3' | 'chat4' | 'keeper';
 const CHATS = ['chat1', 'chat2', 'chat3', 'chat4'] as const;
 
 export class Controls {
@@ -431,6 +436,7 @@ export class Controls {
     if (this.bound('ballCam', code)) this.onAction('ballcam');
     if (this.bound('board', code)) this.onAction('board');
     if (this.bound('reset', code)) this.onAction('skip');
+    if (this.bound('keeper', code)) this.onAction('keeper');
     if (this.bound('jump', code)) this.tapJump = true;
     if (this.bound('boost', code)) {
       this.tapBoost = true;
@@ -521,6 +527,7 @@ export class Controls {
       if (press(this.padBinds.board)) this.onAction('board');
       if (release(this.padBinds.board)) this.onAction('boardUp');
       if (press(this.padBinds.reset)) this.onAction('skip');
+      if (this.padBinds.keeper >= 0 && press(this.padBinds.keeper)) this.onAction('keeper');
       if (press(this.padBinds.jump)) this.tapJump = true;
       if (press(this.padBinds.boost)) this.onAction('skipReplay');
       for (const c of CHATS) if (press(this.padBinds[c])) this.onAction(c);

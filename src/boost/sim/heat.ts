@@ -38,6 +38,9 @@ export const HEAT = {
   /** the serve, for blue's half (orange's: y flipped), in our frame (RocketSim's x is our −x) */
   BALL_START: { x: 1000, y: -2220, z: 92.75 },
   BALL_START_VEL: { x: 0, y: -65, z: 650 },
+  /** where a team's keeper spawns (ours, not the game's: in front of its own goal, facing up the field;
+   * blue's, orange's flipped) */
+  KEEPER: { x: 0, y: -4900 },
   /** kickoff spots for blue (orange's: x and y flipped), facing +y */
   SPOTS: [
     { x: -1000, y: -4620 },

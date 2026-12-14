@@ -717,3 +717,24 @@
 @keyframes hbPulse { 0% { transform: translateX(-50%) scale(1.14); } 100% { transform: translateX(-50%) scale(1); } }
 @keyframes hbPulseBig { 0% { transform: translateX(-50%) scale(1.3); box-shadow: 0 0 40px rgba(255, 150, 40, 0.9), inset 0 0 0 2px #ffd38a; } 100% { transform: translateX(-50%) scale(1); } }
 .st-lists .pl:last-child:nth-child(odd) { grid-column: 1 / -1; }
+
+/* Heatseeker's keeper panel: left side, your team's cars, the keeper lit; clickable when the mouse is free */
+.keeper { position: absolute; left: 18px; top: 50%; transform: translate(-12px, -50%); display: flex; flex-direction: column; gap: 6px; min-width: 190px; padding: 12px; border-radius: 16px; background: rgba(6, 8, 14, 0.82); box-shadow: inset 0 0 0 1px var(--line), inset 3px 0 0 var(--blue), 0 14px 34px rgba(0, 0, 0, 0.45); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); opacity: 0; pointer-events: none; transition: opacity 0.3s, transform 0.35s var(--ease); --kc: var(--blue); --kc-hi: var(--blue-hi); }
+.keeper.o { box-shadow: inset 0 0 0 1px var(--line), inset 3px 0 0 var(--orange), 0 14px 34px rgba(0, 0, 0, 0.45); --kc: var(--orange); --kc-hi: var(--orange-hi); }
+.keeper.on { opacity: 1; transform: translate(0, -50%); pointer-events: auto; }
+.keeper .kp-h { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; font-family: var(--display); font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #fff; }
+.keeper .kp-h svg { width: 15px; height: 15px; fill: var(--kc); }
+.keeper .kp-h span { margin-left: auto; font-family: var(--text); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: none; color: var(--faint); }
+.keeper button { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 0; border-radius: 10px; background: rgba(255, 255, 255, 0.05); color: var(--dim); font: 700 14px/1 var(--text); text-align: left; cursor: pointer; transition: background 0.18s, color 0.18s; }
+.keeper button em { margin-left: auto; font-style: normal; font-size: 10px; letter-spacing: 0.08em; color: var(--faint); }
+.keeper button:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.keeper button.on { background: var(--kc); color: #fff; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
+.keeper button.on em { color: rgba(255, 255, 255, 0.75); }
+.keeper button i { width: 8px; height: 8px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px #fff; }
+.keeper .kp-hint { margin-top: 2px; font: 600 11.5px/1.3 var(--text); color: var(--faint); }
+.keeper .kp-hint b { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-right: 3px; border-radius: 5px; background: rgba(255, 255, 255, 0.12); color: #fff; font-family: var(--display); font-size: 10px; }
+.keeper.pulse { animation: kpPulse 0.45s var(--spring); }
+@keyframes kpPulse { 0% { transform: translate(0, -50%) scale(1.06); } 100% { transform: translate(0, -50%) scale(1); } }
+.pause .p-note { font: 500 12.5px/1.4 var(--text); color: var(--faint); }
+#p-keeper button { white-space: nowrap; }
+#p-keeper em { font-style: normal; opacity: 0.6; font-size: 10px; }

@@ -11,6 +11,7 @@ const size = Number(process.argv[2] ?? 2), skill = Number(process.argv[3] ?? 0.6
 const w = new World();
 for (const team of [0, 1]) for (let k = 0; k < size; k++) w.addCar({ name: `${team ? 'O' : 'B'}${k}`, team, bot: true, skill, color: 0, owner: 'bot' });
 const bots = w.cars.map((_, i) => new Bot(i, skill));
+w.seed = Number(process.env.SEED ?? (Math.random() * 1e9) | 0);
 w.start({ minutes, mode });
 let heatEv = 0, wallTurns = 0, topSpeed = 0, maxBallSp = 0;
 const t0 = Date.now();
