@@ -9,7 +9,7 @@ import '@fontsource/barlow-condensed/latin-800.css';
 import '@fontsource/barlow-condensed/latin-800-italic.css';
 import './ui.css';
 import * as THREE from 'three';
-import { chromebook, chromebookPixelRatio } from '../core/chromebook';
+import { chromebook, chromebookPixelRatio, chromebookBadge, setChromebook } from '../core/chromebook';
 import { Centerline, LAYOUTS, CHUNK, SAMPLE, buildChunk, makeMaterials, makeSignAtlas, type Chunk, type Layout, type WorldMats, groundOffset, Exits, setExits, RAMP } from './road';
 import { Trees } from './trees';
 import { loadTreeKit } from '../world/env/treeproto.ts';
@@ -26,6 +26,8 @@ const step = (t: string, p: number) => { const l = $('#loading .lstep'); if (l) 
 const touch = matchMedia('(pointer: coarse)').matches;
 const Q = new URLSearchParams(location.search);
 const LITE = chromebook() || Q.get('lite') === '1';
+/** Chromebook mode: how much of the scene is kept (1; less on the lowest rungs of its ladder, for a slow processor) */
+let cbScene = 1;
 const CHUNK_LEN = CHUNK * SAMPLE;
 
 // ---------------------------------------------------------------- modes + save
@@ -60,7 +62,7 @@ renderer.setSize(innerWidth, innerHeight, false);
 const scene = new THREE.Scene();
 const world = new THREE.Group();
 scene.add(world);
-const sky = new Sky();
+const sky = new Sky(LITE);
 scene.add(sky.mesh);
 const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
 const sun = new THREE.DirectionalLight(0xffffff, 1);
@@ -79,6 +81,7 @@ scene.add(hemi, sun, sun.target);
 scene.fog = new THREE.FogExp2(0xaaaaaa, 0.001);
 
 const rider = new Rider(innerWidth / innerHeight);
+if (LITE) rider.setLean();
 rider.units = save.units;
 scene.add(rider.root, rider.shadow);
 const post = new Post(renderer, scene, rider.camera, { msaa: LITE ? 0 : 4, blur: true, lite: LITE });
@@ -125,6 +128,7 @@ function applyWeather(dt: number) {
     // fog: thicker and greyer with the weather
     { const amt = Math.min(1, gloom * 0.6 + W.fog * 0.3); (scene.fog as THREE.FogExp2).color.copy(baseLight.fog).lerp(tmpC.copy(cc).multiplyScalar(0.95), amt).multiplyScalar(1 + (Math.min(1, dim * 1.4) - 1) * amt); }
     sky.u.uFog.value.copy((scene.fog as THREE.FogExp2).color);
+    if (LITE) rider.paintMirrors((scene.fog as THREE.FogExp2).color, timeId === 'night' ? 1 : timeId === 'dusk' ? 0.5 : 0);
     sun.color.copy(baseLight.sunCol);
   }
   sky.u.uFlash.value = fl;
@@ -229,18 +233,33 @@ function syncTrees() {
 
 function streamChunks(s: number, budget = 1) {
   const first = Math.max(0, Math.floor((s - 220) / CHUNK_LEN));
-  const last = Math.floor((s + (LITE ? 1700 : 2400)) / CHUNK_LEN);
+  const last = Math.floor((s + (LITE ? 1100 + 600 * cbScene : 2400)) / CHUNK_LEN);
   let changed = false;
   for (const [i, c] of chunks) if (i < first || i > last) { c.dispose(); chunks.delete(i); changed = true; }
   for (let i = first; i <= last && budget > 0; i++) {
     if (chunks.has(i)) continue;
     const c = buildChunk(cl, layout, mats, i, seed);
     world.add(c.group);
+    // (nothing in a chunk ever moves: its matrices are worked out once, not every frame)
+    c.group.updateMatrixWorld(true);
+    c.group.traverse((o) => { o.matrixAutoUpdate = false; });
     chunks.set(i, c);
     changed = true;
     budget--;
   }
   if (changed) syncTrees();
+  // far down the road the rails and posts are thinner than a pixel: not drawn
+  const reach = LITE ? 560 * cbScene : 1250;
+  const lit = timeId === 'night' || timeId === 'dusk';
+  for (const [i, c] of chunks) {
+    const far = i * CHUNK_LEN - s > reach, key = (far ? 1 : 0) + (lit ? 2 : 0);
+    if (c.group.userData.far === key) continue;
+    c.group.userData.far = key;
+    for (const m of c.group.children) {
+      if (m.userData.small) m.visible = !far;
+      else if (m.userData.glow) m.visible = !far || lit || !LITE;
+    }
+  }
 }
 
 const pmrem = new THREE.PMREMGenerator(renderer);
@@ -301,7 +320,7 @@ function setupMode(m: Mode, time: TimeId) {
   traffic.setRoad(cl, layout);
   traffic.exits = exits;
   rider.surface = (s, d) => exits.surface(s, d);
-  traffic.density = m.density * (LITE ? 0.8 : 1);
+  traffic.density = m.density * (LITE ? 0.8 * cbScene : 1);
   traffic.sneakiness = m.sneaky;
   traffic.zoneSeed = seed;
   streamChunks(200, 99);
@@ -450,6 +469,7 @@ function showMenu() {
             <label>Gears <select data-o="auto"><option value="1" ${save.auto ? 'selected' : ''}>Automatic</option><option value="0" ${!save.auto ? 'selected' : ''}>Manual (Q / E)</option></select></label>
             <label>Units <select data-o="units"><option value="mph" ${save.units === 'mph' ? 'selected' : ''}>mph</option><option value="kmh" ${save.units === 'kmh' ? 'selected' : ''}>km/h</option></select></label>
             <label>Motion blur <select data-o="blur"><option value="0" ${save.blur === 0 ? 'selected' : ''}>Off</option><option value="0.6" ${save.blur === 0.6 ? 'selected' : ''}>Subtle</option><option value="1" ${save.blur === 1 ? 'selected' : ''}>Real</option><option value="1.6" ${save.blur === 1.6 ? 'selected' : ''}>Heavy</option></select></label>
+            <label>Graphics <select data-o="gfx"><option value="full" ${!LITE ? 'selected' : ''}>Full</option><option value="cb" ${LITE ? 'selected' : ''}>Chromebook mode</option></select></label>
             <label>Volume <input data-o="volume" type="range" min="0" max="1" step="0.05" value="${save.volume}"></label>
           </div>
         </section>
@@ -478,7 +498,8 @@ function showMenu() {
     if (o === 'view') save.view = el.value as 'pov' | 'chase';
     if (o === 'auto') save.auto = el.value === '1';
     if (o === 'units') { save.units = el.value as 'mph' | 'kmh'; rider.units = save.units; }
-    if (o === 'blur') { save.blur = parseFloat(el.value); post.blurStrength = save.blur; }
+    if (o === 'blur') { save.blur = parseFloat(el.value); post.blurStrength = save.blur; if (LITE) applyCb(); }
+    if (o === 'gfx') { setChromebook(el.value === 'cb'); persist(); location.reload(); return; }
     if (o === 'volume') { save.volume = parseFloat(el.value); sound.setVolume(save.volume); }
     persist();
   });
@@ -647,11 +668,39 @@ const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
 const mbCars: { a: THREE.Vector3; b: THREE.Vector3; r: number; disp: THREE.Vector3 }[] = Array.from({ length: 12 }, () => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), r: 1, disp: new THREE.Vector3() }));
 let last = performance.now();
 let frameAvg = 16, govT = 0;
+// Chromebook mode's own ladder: [megapixels drawn, motion blur, anti-aliasing]. A small integrated GPU is
+// bound by the pixels it shades, so the steps are in pixels (whatever the screen's size), then the two
+// costly lens passes. It starts low in the middle, gives pixels back when the frame rate sags and takes
+// more, then the blur, then the anti-aliasing, when there is room.
+const CB_STEPS: [number, number, number, number][] = [[0.17, 0, 0, 0.5], [0.2, 0, 0, 0.7], [0.24, 0, 0, 1], [0.33, 0, 0, 1], [0.45, 0, 0, 1], [0.45, 1, 0, 1], [0.6, 1, 0, 1], [0.6, 1, 1, 1], [0.85, 1, 1, 1], [1.2, 1, 1, 1]];
+let cbLevel = Q.get('cb') ? THREE.MathUtils.clamp(parseInt(Q.get('cb')!, 10), 0, CB_STEPS.length - 1) : 3, cbCalm = 0, cbCeil = CB_STEPS.length - 1, cbCeilT = 0;
+function applyCb() {
+  const [mp, blur, aa, scene] = CB_STEPS[cbLevel];
+  // (the lowest rungs also thin the traffic and shorten the view: fewer pixels do nothing for a slow processor)
+  cbScene = scene;
+  if (traffic) traffic.density = mode.density * 0.8 * scene;
+  if (!Q.get('ratio')) {
+    pixelRatio = Math.min(Math.min(window.devicePixelRatio || 1, 1), Math.sqrt((mp * 1e6) / Math.max(1, innerWidth * innerHeight)));
+    renderer.setPixelRatio(pixelRatio); post.setSize(innerWidth, innerHeight);
+  }
+  if (post.mbPass) post.mbPass.enabled = blur > 0 && save.blur > 0;
+  post.setAA(aa > 0);
+}
+if (LITE) applyCb();
 let zoneCls = 1;
 /** 2: ambient occlusion and sun shadows; 1: shadows only; 0: neither */
 let fx = Q.get('fx') ? parseInt(Q.get('fx')!, 10) : 2, fxCalm = 0;
 function applyFx() { if (post.ao) post.ao.enabled = fx >= 2; }
 applyFx();
+
+const hudEls = new Map<string, { el: HTMLElement; v: string }>();
+function setHud(sel: string, v: string, width = false) {
+  let h = hudEls.get(sel);
+  if (!h || !h.el.isConnected) hudEls.set(sel, (h = { el: $(sel, hud), v: '\u0000' }));
+  if (h.v === v) return;
+  h.v = v;
+  if (width) h.el.style.width = v; else h.el.textContent = v;
+}
 
 function frame(now: number) {
   requestAnimationFrame(frame);
@@ -767,10 +816,18 @@ function frame(now: number) {
     const fovK = Math.min(1, Math.max(0, (sim.v - 20) / 60));
     rider.place(sim, cl, tAll, dt, inp.steer, fovK);
     rider.view = state === 'menu' ? 'orbit' : save.view;
-    if (!(window as unknown as { __freeCam?: boolean }).__freeCam) viewCamera(rider, scene, sim, tAll, rdt);
+    const freeCam = !!(window as unknown as { __freeCam?: boolean }).__freeCam;
+    if (!freeCam) viewCamera(rider, scene, sim, tAll, rdt);
+    if (LITE) {
+      // first person: the parts of the bike the eye can never see are not drawn
+      const pov = rider.view === 'pov' && !freeCam && Q.get('unseen') !== '0';
+      if (pov && !rider.unseenReady) { rider.root.updateMatrixWorld(true); rider.findUnseen(renderer); }
+      rider.hideUnseen(pov);
+    }
     post.setLens(rider.view === 'pov' ? 0.2 : 0.06);
   } else {
     // keep the bike sliding where the sim puts it
+    rider.hideUnseen(false);
     const hd = cl.at(sim.s, sim.d, tmpA);
     rider.root.position.copy(tmpA);
     rider.root.rotation.y = -(hd + sim.psi);
@@ -798,7 +855,7 @@ function frame(now: number) {
     // the nearest lamps light the road
     const L = traffic.lamps.sort((a, b) => a[7] - b[7]);
     const RL = mats.roadU.uRL.value as THREE.Vector4[], RC = mats.roadU.uRC.value as THREE.Vector3[];
-    const n = Math.min(24, L.length);
+    const n = Math.min(RL.length, L.length);
     const k = traffic.u.uLampK.value * (timeId === 'night' ? 1.4 : 1);
     for (let i = 0; i < n; i++) { RL[i].set(L[i][0], L[i][1], L[i][2], L[i][6] * k); RC[i].set(L[i][3], L[i][4], L[i][5]); }
     mats.roadU.uRN.value = n;
@@ -816,7 +873,8 @@ function frame(now: number) {
 
   // the blur's cars: nearest 12
   const camP = tmpA;
-  const sorted = traffic.cars.map((c) => ({ c, d: Math.abs(c.s - sim.s) + Math.abs(c.d - sim.d) })).sort((a, b) => a.d - b.d).slice(0, 12);
+  const mbCap = post.mb ? post.mb.cars : 12;
+  const sorted = traffic.cars.map((c) => ({ c, d: Math.abs(c.s - sim.s) + Math.abs(c.d - sim.d) })).sort((a, b) => a.d - b.d).slice(0, mbCap);
   sorted.forEach(({ c }, i) => {
     const m = mbCars[i];
     const hd = cl.at(c.s - c.dir * c.v.L / 2, c.d, m.a);
@@ -830,7 +888,7 @@ function frame(now: number) {
   if (rider.view !== 'pov' && state !== 'crash' && state !== 'over') {
     // the bike moves with the camera: two capsules (body and rider; wheels and belly) keep it sharp
     // without also freezing the road under it
-    nmb = Math.min(10, nmb);
+    nmb = Math.min(mbCap - 2, nmb);
     // (in the bike's own frame, so they lean and pitch with it: local +z is the tail)
     rider.root.updateMatrixWorld();
     const yaw = rider.root.rotation.y;
@@ -855,12 +913,13 @@ function frame(now: number) {
 
   // HUD
   if (state === 'ride') {
-    $('.spd', hud).textContent = String(fmtSpeed(sim.v));
-    $('.unit', hud).textContent = unit();
-    $('.gear', hud).textContent = String(sim.gear);
-    $('.pts', hud).textContent = fmt(run.score);
-    $('.mult', hud).textContent = run.mult > 1 ? `×${run.mult}` : '';
-    ($('.ct u', hud) as HTMLElement).style.width = `${Math.max(0, run.comboT / 4) * 100}%`;
+    // (each figure is written only when it changes: every write to the page costs a restyle)
+    setHud('.spd', String(fmtSpeed(sim.v)));
+    setHud('.unit', unit());
+    setHud('.gear', String(sim.gear));
+    setHud('.pts', fmt(run.score));
+    setHud('.mult', run.mult > 1 ? `×${run.mult}` : '');
+    setHud('.ct u', `${Math.round(Math.max(0, run.comboT / 4) * 100)}%`, true);
     if (hintT > 0) { hintT -= rdt; if (hintT <= 0) hint('', 0); }
   }
 
@@ -878,6 +937,15 @@ function frame(now: number) {
     if (Math.abs(nr - pixelRatio) > 0.01) { pixelRatio = nr; renderer.setPixelRatio(pixelRatio); post.setSize(innerWidth, innerHeight); }
   }
 
+  if (LITE && govT > 2 && !Q.get('ratio') && !Q.get('cb')) {
+    govT = 0;
+    if ((cbCeilT -= 2) <= 0) cbCeil = CB_STEPS.length - 1;
+    // (a step that proved too much is not tried again for a while, or the picture would pump)
+    if (frameAvg > 24 && cbLevel > 0) { cbCeil = cbLevel - 1; cbCeilT = 45; cbLevel--; cbCalm = 0; applyCb(); frameAvg = 18; }
+    else if (frameAvg < 17.6 && cbLevel < cbCeil) { if (++cbCalm >= 3) { cbLevel++; cbCalm = 0; applyCb(); } }
+    else cbCalm = 0;
+  }
+
   renderer.shadowMap.needsUpdate = true; // once a frame: whichever render comes first (mirror or main) draws them
   rider.renderMirrors(renderer, scene, LITE);
   post.render(rdt);
@@ -885,6 +953,7 @@ function frame(now: number) {
 
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight, false);
+  if (LITE) applyCb();
   post.setSize(innerWidth, innerHeight);
   rider.camera.aspect = innerWidth / innerHeight;
   rider.camera.updateProjectionMatrix();
@@ -903,13 +972,13 @@ async function boot() {
     ]);
     asphaltN.repeat.set(1 / 3.6, 1 / 3.6);
     grass.repeat.set(1, 1);
-    mats = makeMaterials(LAYOUTS.divided, { asphalt, asphaltN, grass, grassN, concrete, signs: makeSignAtlas() });
+    mats = makeMaterials(LAYOUTS.divided, { asphalt, asphaltN, grass, grassN, concrete, signs: makeSignAtlas() }, LITE);
     trees = new Trees(LITE ? 2400 : 4200, treeKit, LITE ? 0 : 320);
     world.add(trees.group);
     step('Loading traffic', 0.2);
     traffic = new Traffic(cl, LAYOUTS.divided);
     world.add(traffic.group);
-    await Promise.all([traffic.load((f) => step('Loading traffic', 0.2 + f * 0.6)), rider.load()]);
+    await Promise.all([traffic.load((f) => step('Loading traffic', 0.2 + f * 0.6), LITE), rider.load()]);
     step('Building the highway', 0.85);
     await new Promise((r) => setTimeout(r, 30));
     showMenu();
@@ -921,6 +990,7 @@ async function boot() {
     $('#loading').classList.add('done');
     (window as unknown as { __ready: boolean }).__ready = true;
     requestAnimationFrame(frame);
+    if (LITE) chromebookBadge('Splitline');
     if (Q.get('autoplay') === '1') startRide();
   } catch (e) {
     console.error(e);
@@ -928,5 +998,5 @@ async function boot() {
     if (el) el.textContent = String((e as Error)?.stack || e);
   }
 }
-(window as unknown as { __sl: unknown }).__sl = { get sim() { return sim; }, get traffic() { return traffic; }, get state() { return state; }, rider, post, scene, renderer, startRide, crash, applyLook, weather, get run() { return run; }, get exits() { return exits; }, keys, get frame() { return frameAvg; }, get ratio() { return pixelRatio; } };
+(window as unknown as { __sl: unknown }).__sl = { get sim() { return sim; }, get traffic() { return traffic; }, get state() { return state; }, rider, post, scene, renderer, startRide, crash, applyLook, weather, get run() { return run; }, get exits() { return exits; }, keys, get frame() { return frameAvg; }, get ratio() { return pixelRatio; }, get cb() { return cbLevel; }, lite: LITE };
 boot();

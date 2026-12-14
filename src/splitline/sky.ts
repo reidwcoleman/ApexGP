@@ -87,7 +87,8 @@ export class Sky {
   mesh: THREE.Mesh;
   u: { [k: string]: THREE.IUniform };
   private texCache = new Map<string, THREE.Texture>();
-  constructor() {
+  /** `lean` (Chromebook mode): one tap of the sky instead of four, three octaves of cloud instead of five */
+  constructor(lean = false) {
     this.u = {
       uSunD: { value: new THREE.Vector3(0, 1, 0) }, uSunL: { value: new THREE.Color(0, 0, 0) },
       uTex: { value: null }, uK: { value: 1 }, uR: { value: 12 }, uScale: { value: 1 }, uShift: { value: 0 }, uH: { value: 0.56 },
@@ -95,14 +96,18 @@ export class Sky {
       uCloud: { value: 0 }, uFogSky: { value: 0 }, uCloudCol: { value: new THREE.Color(0.5, 0.5, 0.5) }, uFlash: { value: 0 },
     };
     const mat = new THREE.ShaderMaterial({
-      uniforms: this.u, side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: this.u, side: THREE.BackSide, depthWrite: false, fog: false, defines: lean ? { SL_LEAN: '' } : {},
       vertexShader: `varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }`,
       fragmentShader: /* glsl */ `
         uniform sampler2D uTex; uniform float uK, uR, uScale, uShift, uH, uHaze, uTime, uCloud, uFlash, uFogSky; uniform vec3 uFog, uCloudCol, uSunD, uSunL;
         varying vec3 vDir;
         float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(hs(i), hs(i+vec2(1,0)), f.x), mix(hs(i+vec2(0,1)), hs(i+vec2(1,1)), f.x), f.y); }
+        #ifdef SL_LEAN
+        float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 3; i++) { s += a * vn(p); p = p * 2.03 + 1.7; a *= 0.5; } return s * 1.107; }
+        #else
         float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * vn(p); p = p * 2.03 + 1.7; a *= 0.5; } return s; }
+        #endif
         void main(){
           vec3 d = normalize(vDir);
           float u = fract(atan(d.z, d.x) * 0.15915494 + 0.5 + uShift);
@@ -112,12 +117,17 @@ export class Sky {
           vec2 uv0 = vec2(u, 1.0 - min(th / uH, 0.999));
           float jn = hs(gl_FragCoord.xy + fract(uTime * 7.31) * 61.0);
           vec3 L = vec3(0.0);
+          #ifdef SL_LEAN
+          // (one tap, its 8 bits dithered by a level before the curve is undone: the steps turn to fine grain)
+          L = (exp2((texture2D(uTex, uv0).rgb + (jn - 0.5) / 255.0) * uR) - 1.0) * 4.0;
+          #else
           for (int i = 0; i < 4; i++) {
             float a = (float(i) + jn) * 1.5707963;
             vec2 o = vec2(cos(a), sin(a)) * (1.5 + 1.5 * float(i)) * vec2(1.0 / 4096.0, 1.0 / 1146.0);
             vec2 q = uv0 + o; q.y = min(q.y, 0.999);
             L += exp2(texture2D(uTex, q).rgb * uR) - 1.0;
           }
+          #endif
           L *= 0.25 / uK * uScale;
           // the sun itself (the photograph's is clipped): the disc, and the glare the lens puts round it
           { float c = max(dot(d, uSunD), 0.0); L += uSunL * (smoothstep(0.99995, 0.99999, c) + 0.012 * pow(c, 2400.0) + 0.0012 * pow(c, 160.0)); }
@@ -145,7 +155,8 @@ export class Sky {
     });
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(5000, 48, 24), mat);
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = -10;
+    // (drawn after everything solid, at the far plane: only the pixels that stay sky are shaded)
+    this.mesh.renderOrder = 10;
   }
 
   /** load and apply a look's sky; returns the light it casts */

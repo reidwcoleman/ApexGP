@@ -168,6 +168,11 @@ def build_wheel(R, tw, lod=0):
         add_cyl(bm, R, R, tw, (0, 0, 0), 'tyre', seg=12)
         add_cyl(bm, rr, rr, tw + 0.004, (0, 0, 0), 'rim', seg=10)
         return bm
+    if lod >= 3:
+        # far: an eight-sided tyre and a disc for the wheel's face
+        add_cyl(bm, R, R, tw, (0, 0, 0), 'tyre', seg=8)
+        add_cyl(bm, rr, rr, 0.002, (tw / 2 + 0.003, 0, 0), 'rim', seg=6)
+        return bm
     # the tyre's section: bead, sidewall, shoulder, a tread with three grooves
     half = [(rr, tw / 2 - 0.012), (rr + (R - rr) * 0.45, tw / 2 + 0.006), (R - 0.03, tw / 2 + 0.002), (R - 0.008, tw / 2 - 0.02), (R, tw / 2 - 0.04)]
     tread = []
@@ -427,11 +432,66 @@ def build_car(name, S, lod=0):
     return bm
 
 
+def build_far(name, S):
+    """the car far down the road: the same lines through nine stations and a seven-sided half section, no cut arches"""
+    Ln = Lines(S)
+    h = Ln.h
+    notch = S['rearBase'] > -0.8
+    tall = not notch
+    ys = sorted([h, h - 0.14, h - 0.5, Ln.yC, Ln.yWT, (Ln.yWT + Ln.yRE) / 2, Ln.yRE, Ln.yRB, -h + 0.5, -h + 0.14, -h])
+    Y = []
+    for y in ys:
+        if not Y or y - Y[-1] > 0.12:
+            Y.append(y)
+    K = [0, 1, 5, 7, 8, 10, 11, 13]          # which of the section's 14 points are kept
+    n = len(K) * 2 - 2                        # the ring: both sides, the keel and the crown shared
+    def pt(p, j):
+        return (p[K[j]][0], p[K[j]][1]) if j < len(K) else (-p[K[n - j]][0], p[K[n - j]][1])
+    bm = bmesh.new()
+    rings, cab = [], []
+    for y in Y:
+        p, c = Ln.ring(y); cab.append(c)
+        rings.append([bm.verts.new((pt(p, j)[0], y, pt(p, j)[1])) for j in range(n)])
+    for i in range(len(Y) - 1):
+        ym = (Y[i] + Y[i + 1]) / 2; cabin = min(cab[i], cab[i + 1])
+        for j in range(n):
+            a = j if j < len(K) - 1 else n - 1 - j          # the interval, counted from the keel on either side
+            k0, k1 = K[a], K[a + 1]
+            kind = 'paint'
+            if k0 == 0:
+                kind = 'dark'
+            elif k0 == 5 and ym > h - 0.3:
+                kind = 'head'
+            elif k0 == 5 and ym < -h + 0.3:
+                kind = 'tail'
+            elif k0 == 8 and cabin > 0.3 and not (ym < Ln.yRE - 0.05 if notch else ym < Ln.yRB + 0.34):
+                kind = 'glass'
+            elif k0 >= 10 and k1 >= 13 and (cab[i] + cab[i + 1]) / 2 > 0.12 and ((Ln.yWT < ym < Ln.yC - 0.03) or (Ln.yRB + 0.03 < ym < Ln.yRE)):
+                kind = 'glass'
+            f = bm.faces.new((rings[i][j], rings[i][(j + 1) % n], rings[i + 1][(j + 1) % n], rings[i + 1][j]))
+            f.material_index = MI[kind]
+    bm.faces.new(rings[0]); bm.faces.new(rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    tw = 0.245 if name in ('suv', 'pickup') else 0.225
+    wheel = build_wheel(S['rw'], tw, 3)
+    for yc in (Ln.yF, Ln.yR):
+        x = Ln.plan(yc) - tw / 2 + 0.01
+        join(bm, wheel, Matrix.Translation((x, yc, S['rw'])))
+        join(bm, wheel, Matrix.Translation((-x, yc, S['rw'])) @ Matrix.Scale(-1, 4, (1, 0, 0)), mirror=True)
+    wheel.free()
+    bm.normal_update()
+    return bm
+
+
 def build_truck(lod=0):
     """an articulated lorry: a long-nosed tractor with a sleeper and a roof fairing, and a 46 ft box trailer"""
     bm = bmesh.new()
-    bv = 0.0 if lod == 2 else 1.0
-    B = lambda size, at, mat, bevel=0.0, rot=None: add_box(bm, size, at, mat, rot=rot, bevel=bevel * bv)
+    far = lod >= 3
+    bv = 0.0 if lod >= 2 else 1.0
+    def B(size, at, mat, bevel=0.0, rot=None):
+        if far and max(size) < 0.9:      # (far down the road only the big shapes show)
+            return None
+        return add_box(bm, size, at, mat, rot=rot, bevel=bevel * bv)
     # ---- the tractor (the nose at y = 10.25)
     B((2.38, 0.22, 0.34), (0, 10.12, 0.72), 'chrome', 0.05)                                   # bumper
     B((1.86, 1.95, 1.0), (0, 9.15, 1.5), 'paint', 0.16)                                       # hood
@@ -451,9 +511,10 @@ def build_truck(lod=0):
         B((0.03, 0.9, 0.012), (sg * 1.215, 7.55, 2.2), 'seam')
         B((0.06, 0.12, 0.55), (sg * 1.5, 8.05, 2.5), 'chrome', 0.02)                          # mirrors
         B((0.3, 0.04, 0.04), (sg * 1.36, 8.05, 2.74), 'trim'); B((0.3, 0.04, 0.04), (sg * 1.36, 8.05, 2.28), 'trim')
-        add_cyl(bm, 0.33, 0.33, 1.9, (sg * 1.02, 6.5, 0.78), 'chrome', axis='Y', seg=(20, 12, 8)[lod])   # fuel tanks
+        add_cyl(bm, 0.33, 0.33, 1.9, (sg * 1.02, 6.5, 0.78), 'chrome', axis='Y', seg=(20, 12, 8, 6)[lod])   # fuel tanks
         B((0.5, 1.2, 0.07), (sg * 1.05, 7.75, 0.55), 'chrome')                                # steps
-        add_cyl(bm, 0.08, 0.08, 2.9, (sg * 1.12, 4.78, 2.6), 'chrome', axis='Z', seg=(14, 8, 6)[lod])  # stacks
+        if not far:
+            add_cyl(bm, 0.08, 0.08, 2.9, (sg * 1.12, 4.78, 2.6), 'chrome', axis='Z', seg=(14, 8, 6)[lod])  # stacks
     B((2.5, 1.85, 2.6), (0, 5.75, 2.36), 'paint', 0.16)                                       # sleeper
     B((2.46, 2.6, 0.5), (0, 6.2, 3.62), 'paint', 0.2, Matrix.Rotation(-0.16, 3, 'X'))         # roof fairing
     B((0.95, 9.6, 0.26), (0, 5.3, 0.9), 'dark')                                               # frame
@@ -491,9 +552,9 @@ def build_truck(lod=0):
     B((0.31, 0.012, 0.105), (0, y0 - 0.014, 1.1), 'plate')
     # ---- wheels: steer axle, two driven pairs, the trailer's tandem (all but the steer axle are twins)
     R, tw = 0.52, 0.27
-    wheel = build_wheel(R, tw, min(2, lod + 1))     # (twenty of them: one level coarser than a car's)
+    wheel = build_wheel(R, tw * (2.1 if far else 1), min(3, lod + 1))     # (twenty of them: one level coarser than a car's)
     for yc, dual in ((9.05, False), (2.95, True), (1.6, True), (-7.7, True), (-8.98, True)):
-        for x in ((1.06, 0.76) if dual else (1.06,)):
+        for x in ((0.92,) if far else (1.06, 0.76) if dual else (1.06,)):
             join(bm, wheel, Matrix.Translation((x, yc, R)))
             join(bm, wheel, Matrix.Translation((-x, yc, R)) @ Matrix.Scale(-1, 4, (1, 0, 0)), mirror=True)
     wheel.free()
@@ -619,29 +680,32 @@ nt = w.node_tree; sky = nt.nodes.new('ShaderNodeTexSky')
 nt.links.new(sky.outputs[0], nt.nodes['Background'].inputs[0]); nt.nodes['Background'].inputs[1].default_value = 0.25
 
 only = arg('--only'); prev = arg('--preview')
-blob = bytearray(); man = dict(scale=8000, types={})
+blobs = [bytearray(), bytearray()]; man = dict(scale=8000, files=['cars0.bin', 'cars.bin'], types={})
 TRUCK = dict(L=20.5, W=2.55, H=4.0)
 for name, S in list(SPECS.items()) + [('semi', TRUCK)]:
     if only and name != only:
         continue
     lods, bvh = [], None
     sc = 3000 if name == 'semi' else 8000
-    for li in range(3):
-        lb = build_truck(li) if name == 'semi' else build_car(name, S, li)
+    for li in range(4):
+        lb = build_truck(li) if name == 'semi' else build_far(name, S) if li == 3 else build_car(name, S, li)
         if li == 0:
             tb = lb.copy(); bmesh.ops.triangulate(tb, faces=tb.faces)
             bvh = BVHTree.FromBMesh(tb)
         lb.normal_update(); lb.verts.index_update()
         ao = occlusion(lb, bvh)
-        if prev and li == 0:
+        if prev and li == int(arg('--plod') or 0):
             preview(lb, f'{prev}_{name}')
-        parts = pack(lb, ao, blob, sc)
+        parts = pack(lb, ao, blobs[0 if li == 0 else 1], sc)
+        for p in parts:
+            p['bin'] = 0 if li == 0 else 1
         lods.append(parts)
         print(f'[cars] {name} L{li}: {sum(p["i"] for p in parts) // 3} tris, {sum(p["v"] for p in parts)} verts', flush=True)
         lb.free()
     man['types'][name] = dict(L=S['L'], W=S['W'], H=S['H'], scale=sc, lods=lods)
 if not only:
     os.makedirs(OUT, exist_ok=True)
-    open(os.path.join(OUT, 'cars.bin'), 'wb').write(blob)
+    for f, b in zip(man['files'], blobs):
+        open(os.path.join(OUT, f), 'wb').write(b)
     json.dump(man, open(os.path.join(OUT, 'cars.json'), 'w'))
-    print(f'[cars] wrote {len(blob) // 1024} KB')
+    print(f'[cars] wrote {len(blobs[0]) // 1024} KB + {len(blobs[1]) // 1024} KB')

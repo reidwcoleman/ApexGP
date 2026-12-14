@@ -5,7 +5,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { Centerline, fbm1 } from './road';
 import { bakeGeometry } from './geo';
 import { RiderBody } from './riderBody';
-import { buildCockpit, repaint, type Cockpit, canvasTex } from './cockpit';
+import { buildCockpit, repaint, type Cockpit, canvasTex, detail } from './cockpit';
+import { fuse } from './geo';
 import { buildSuperbike, restyle, settle, STYLES, type Superbike } from './superbike';
 
 /**
@@ -363,6 +364,67 @@ export class Rider {
   private mirrorTick = 0;
   headlight: THREE.SpotLight;
   private lastDash = 0;
+  /** Chromebook mode: a quarter of the dash's pixels, redrawn half as often */
+  lean = false;
+  private unseen: THREE.Object3D[] | null = null;
+  private unseenOn = false;
+  get unseenReady() { return this.unseen !== null; }
+  /**
+   * Chromebook mode, first person. Most of the bike and the rider is out of the eye's sight (wheels,
+   * engine, tail, legs), yet those meshes straddle the view and are drawn every frame. Find the ones the
+   * eye can never see, whichever way the bars and the head turn: draw each in a flat colour of its own
+   * from the eye, wide, at several rolls, pitches and steering angles, and note which colours ever reach
+   * the picture. hideUnseen() then leaves the rest undrawn.
+   */
+  findUnseen(renderer: THREE.WebGLRenderer) {
+    const cam = this.camera;
+    const meshes: THREE.Mesh[] = [], glass: THREE.Mesh[] = [];
+    this.cockpit.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || Array.isArray(m.material)) return;
+      for (let p: THREE.Object3D | null = m; p && p !== this.cockpit; p = p.parent) if (!p.visible || p === this.helmet) return;
+      if (m.material.transparent || this.mirrorFaces.includes(m)) glass.push(m); else meshes.push(m);
+    });
+    const real = meshes.map((m) => m.material as THREE.Material);
+    meshes.forEach((m, i) => {
+      const id = i + 1;
+      m.material = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB((id & 255) / 255, ((id >> 8) & 255) / 255, 0, THREE.LinearSRGBColorSpace), fog: false, toneMapped: false, side: real[i].side });
+    });
+    for (const g of glass) g.visible = false;
+    const W = 640, H = 300;
+    const rt = new THREE.WebGLRenderTarget(W, H, { depthBuffer: true });
+    const px = new Uint8Array(W * H * 4);
+    const seen = new Set<number>();
+    const keep = { fov: cam.fov, aspect: cam.aspect, q: cam.quaternion.clone(), steer: this.bars ? this.bars.rotation.y : 0, target: renderer.getRenderTarget(), clear: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha() };
+    cam.fov = 118; cam.aspect = W / H; cam.updateProjectionMatrix();
+    renderer.setClearColor(0x000000, 1);
+    const tilt = new THREE.Quaternion(), e = new THREE.Euler();
+    for (const steer of [-0.3, 0, 0.3]) for (const roll of [-0.4, 0, 0.4]) for (const pitch of [-0.2, 0.1]) {
+      if (this.bars) this.bars.rotation.y = steer;
+      cam.quaternion.copy(keep.q).multiply(tilt.setFromEuler(e.set(pitch, 0, roll)));
+      renderer.setRenderTarget(rt);
+      renderer.clear();
+      renderer.render(this.root, cam);
+      renderer.readRenderTargetPixels(rt, 0, 0, W, H, px);
+      for (let i = 0; i < px.length; i += 4) { const id = px[i] | (px[i + 1] << 8); if (id) seen.add(id); }
+    }
+    renderer.setRenderTarget(keep.target);
+    renderer.setClearColor(keep.clear, keep.alpha);
+    cam.fov = keep.fov; cam.aspect = keep.aspect; cam.quaternion.copy(keep.q); cam.updateProjectionMatrix();
+    if (this.bars) this.bars.rotation.y = keep.steer;
+    meshes.forEach((m, i) => { (m.material as THREE.Material).dispose(); m.material = real[i]; });
+    for (const g of glass) g.visible = true;
+    rt.dispose();
+    this.unseen = meshes.filter((_, i) => !seen.has(i + 1));
+    this.unseenOn = false;
+    return { parts: meshes.length, unseen: this.unseen.length };
+  }
+  /** leave the never-seen parts undrawn (first person) or draw everything (any other view) */
+  hideUnseen(on: boolean) {
+    if (!this.unseen || on === this.unseenOn) return;
+    this.unseenOn = on;
+    for (const m of this.unseen) m.visible = !on;
+  }
   /** the tachometer's needle (thousands of rpm), damped as a stepper motor is */
   needle = 0;
   spec: BikeSpec | null = null;
@@ -410,6 +472,16 @@ export class Rider {
     sh.wrapS = sh.wrapT = THREE.ClampToEdgeWrapping;
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.5), new THREE.MeshBasicMaterial({ alphaMap: sh, transparent: true, depthWrite: false, color: 0x000000, opacity: 0.6, polygonOffset: true, polygonOffsetFactor: -2 }));
     this.shadow.renderOrder = 1;
+  }
+
+  /** Chromebook mode: a smaller dash canvas, drawn less often (before load()) */
+  setLean() {
+    this.lean = true;
+    detail.k = 0.6;
+    const c = document.createElement('canvas'); c.width = 512; c.height = 288;
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 2;
+    this.lcd.tex.dispose();
+    this.lcd = { c, g: c.getContext('2d')!, tex: t };
   }
 
   async load() {
@@ -481,6 +553,42 @@ export class Rider {
       this.cockpit.add(m);
       this.mirrorFaces.push(m);
     }
+    if (this.lean) {
+      // Chromebook mode: the bike is made of some eighty materials, most of them one dark plastic, rubber or
+      // anodised metal or another. At that resolution they cannot be told apart, and each is a draw call:
+      // plain ones that match to within a shade share one material (then the meshes fuse, below).
+      const pool = new Map<string, THREE.MeshStandardMaterial>();
+      this.cockpit.traverse((o) => {
+        const mesh = o as THREE.Mesh, m = mesh.material as THREE.MeshStandardMaterial;
+        if (!mesh.isMesh || Array.isArray(m) || m.type !== 'MeshStandardMaterial' || m.map || m.alphaMap || m.transparent || m.emissiveMap || m.emissive.getHex() !== 0 || m.vertexColors) return;
+        for (let p: THREE.Object3D | null = mesh; p; p = p.parent) if (p === this.body.group) return;
+        const q = (v: number, n: number) => Math.round(v * n);
+        const key = [q(m.color.r, 10), q(m.color.g, 10), q(m.color.b, 10), q(m.roughness, 3), q(m.metalness, 2), m.side].join(',');
+        let shared = pool.get(key);
+        if (!shared) { shared = m; m.roughnessMap = null; m.normalMap = null; pool.set(key, m); }
+        mesh.material = shared;
+      });
+    }
+    // several hundred small parts drawn one by one cost more than their triangles: one mesh per material
+    // under each part that moves (frame, bars, fork, wheels, swingarm)
+    const fused = fuse(this.cockpit, [ck.bars, sb.steer, sb.slider, sb.frontWheel, sb.swingarm, sb.rearWheel], [this.body.group, ...this.mirrorFaces]);
+    (this as unknown as { fused: unknown }).fused = fused;
+    if (this.lean) {
+      // The costliest pixels on the screen are the bike's own: clearcoat (a second reflection of the whole
+      // sky), sheen, iridescence and flake normal maps. A plain glossy surface keeps the look at arm's length.
+      const done = new Set<THREE.Material>();
+      this.cockpit.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.MeshPhysicalMaterial | undefined;
+        if (!m || Array.isArray(m) || done.has(m) || !(m as THREE.MeshStandardMaterial).isMeshStandardMaterial) return;
+        done.add(m);
+        if (m.isMeshPhysicalMaterial) {
+          if (m.clearcoat > 0) { m.roughness = Math.max(0.07, m.roughness * 0.45); m.envMapIntensity *= 1.15; }
+          m.clearcoat = 0; m.sheen = 0; m.iridescence = 0; m.clearcoatNormalMap = null;
+        }
+        if (m.normalMap && !m.map) m.normalMap = null;
+        m.needsUpdate = true;
+      });
+    }
   }
 
   setPaint(hex: string, id?: string) {
@@ -498,11 +606,13 @@ export class Rider {
   drawDash(sim: BikeSim, t: number, lights: number) {
     this.lights = lights;
     if (this.dashGlow) this.dashGlow.intensity = this.view === 'pov' ? 0.02 + lights * lights * 0.11 : 0;
-    if (t - this.lastDash < 1 / 24) return;
+    if (t - this.lastDash < (this.lean ? 1 / 12 : 1 / 24)) return;
     this.lastDash = t;
     const sp = this.spec ?? sim.spec;
     const { g, c } = this.lcd;
-    const W = c.width, H = c.height;
+    // (always drawn in the full screen's coordinates; a smaller canvas only scales them)
+    const W = 1024, H = 576;
+    g.setTransform(c.width / W, 0, 0, c.height / H, 0, 0);
     g.fillStyle = '#03050a'; g.fillRect(0, 0, W, H);
     const F = (w: number, px: number, fam = 'Barlow Condensed') => `${w} ${px}px "${fam}", "Barlow", sans-serif`;
     const maxK = Math.ceil(sp.redline / 1000) + 1;            // the dial's last number (thousands)
@@ -583,6 +693,64 @@ export class Rider {
     const d = new Date();
     g.textAlign = 'right'; g.fillText(`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`, W - 34, H - 18);
     this.lcd.tex.needsUpdate = true;
+  }
+
+  private fake: { c: HTMLCanvasElement; g: CanvasRenderingContext2D; tex: THREE.CanvasTexture; last: THREE.Color; night: number } | null = null;
+  /**
+   * Chromebook mode's mirrors. A second render of the world is far too dear there, so the glass shows a
+   * painted view of the road behind in the hour's own light: sky down to the haze, the tree lines closing
+   * on the vanishing point, the carriageway with its lane lines, the rider's own arm at the inner edge.
+   * `haze` is the horizon's colour as lit (the fog's), `night` 0..1.
+   */
+  paintMirrors(haze: THREE.Color, night: number) {
+    if (!this.fake) {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 80;
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+      this.fake = { c, g: c.getContext('2d')!, tex, last: new THREE.Color(-1, -1, -1), night: -1 };
+      for (const m of this.mirrorFaces) { const mat = m.material as THREE.MeshBasicMaterial; mat.map = tex; mat.needsUpdate = true; }
+    }
+    const f = this.fake;
+    if (Math.abs(f.last.r - haze.r) + Math.abs(f.last.g - haze.g) + Math.abs(f.last.b - haze.b) < 0.03 * (haze.r + haze.g + haze.b) + 0.002 && Math.abs(f.night - night) < 0.05) return;
+    f.last.copy(haze); f.night = night;
+    // the canvas holds the colours as a share of the brightest; the material's colour carries the level
+    const L = Math.max(haze.r, haze.g, haze.b, 1e-3);
+    const css = (r: number, g: number, b: number) => `rgb(${[r, g, b].map((v) => Math.round(255 * Math.pow(Math.min(1, Math.max(0, v)), 1 / 2.2))).join(',')})`;
+    const hz: [number, number, number] = [haze.r / L, haze.g / L, haze.b / L];
+    const g = f.g, W = 128, H = 80;
+    for (const half of [0, 1]) {
+      g.save(); g.translate(half * W, 0);
+      g.beginPath(); g.rect(0, 0, W, H); g.clip();
+      // (each half is one glass; the road's vanishing point sits toward the bike's own side of it)
+      const vx = half === 0 ? W * 0.3 : W * 0.7, vy = H * 0.46;
+      const sky = g.createLinearGradient(0, 0, 0, vy);
+      sky.addColorStop(0, css(hz[0] * 0.42, hz[1] * 0.56, hz[2] * 0.8)); sky.addColorStop(1, css(hz[0] * 0.95, hz[1] * 0.95, hz[2] * 0.95));
+      g.fillStyle = sky; g.fillRect(0, 0, W, vy + 1);
+      g.fillStyle = css(hz[0] * 0.2, hz[1] * 0.24, hz[2] * 0.16); g.fillRect(0, vy, W, H - vy);      // verge
+      // tree lines: tall at the glass's edges, down to nothing at the vanishing point
+      g.fillStyle = css(hz[0] * 0.1, hz[1] * 0.15, hz[2] * 0.09);
+      for (const sgn of [-1, 1]) {
+        g.beginPath(); g.moveTo(vx, vy);
+        for (let k = 1; k <= 12; k++) { const x = vx + sgn * k * 11; g.lineTo(x, vy - k * 2.6 - ((k * 37) % 5)); }
+        g.lineTo(vx + sgn * 140, vy + 2); g.closePath(); g.fill();
+      }
+      // the carriageway
+      g.fillStyle = css(hz[0] * 0.16, hz[1] * 0.16, hz[2] * 0.17);
+      g.beginPath(); g.moveTo(vx, vy); g.lineTo(vx - 95, H); g.lineTo(vx + 95, H); g.closePath(); g.fill();
+      g.strokeStyle = css(hz[0] * 0.7, hz[1] * 0.7, hz[2] * 0.68); g.lineWidth = 1.2;
+      for (const k of [-0.34, 0.34]) { g.setLineDash([5, 7]); g.beginPath(); g.moveTo(vx, vy); g.lineTo(vx + k * 95, H); g.stroke(); }
+      g.setLineDash([]);
+      for (const k of [-0.98, 0.98]) { g.beginPath(); g.moveTo(vx, vy); g.lineTo(vx + k * 95, H); g.stroke(); }
+      // headlights of the traffic behind after dark
+      if (night > 0.3) { g.fillStyle = css(1, 0.95, 0.8); for (const [x, y, r] of [[-9, 6, 1.6], [-4, 6, 1.6], [14, 3.4, 1], [17, 3.4, 1]]) { g.beginPath(); g.arc(vx + x, vy + y, r, 0, 7); g.fill(); } }
+      // the rider's own arm and shoulder at the inner edge
+      g.fillStyle = css(0.02, 0.02, 0.025);
+      g.beginPath();
+      if (half === 0) { g.moveTo(W, H * 0.2); g.quadraticCurveTo(W * 0.78, H * 0.5, W * 0.7, H); g.lineTo(W, H); } else { g.moveTo(0, H * 0.2); g.quadraticCurveTo(W * 0.22, H * 0.5, W * 0.3, H); g.lineTo(0, H); }
+      g.closePath(); g.fill();
+      g.restore();
+    }
+    f.tex.needsUpdate = true;
+    for (const m of this.mirrorFaces) (m.material as THREE.MeshBasicMaterial).color.setScalar(L * 0.9);
   }
 
   /** the mirrors' view: a small render from the rear camera, every other frame */

@@ -104,7 +104,8 @@ export class Trees {
       }
       (this as unknown as { shadeIds: number[] }).shadeIds = shadeIds;
       b.perObjectFrustumCulled = true; b.sortObjects = true; b.castShadow = false; b.receiveShadow = true; b.frustumCulled = false; b.renderOrder = -1;
-      sb.perObjectFrustumCulled = true; sb.sortObjects = false; sb.castShadow = true; sb.receiveShadow = false; sb.frustumCulled = false;
+      // (receiveShadow as the batch above: it shares that material, and a differing flag re-resolves the program at every switch)
+      sb.perObjectFrustumCulled = true; sb.sortObjects = false; sb.castShadow = true; sb.receiveShadow = true; sb.frustumCulled = false;
       sb.customDepthMaterial = treeDepthMaterial(kit, this.u);
       this.group.add(b, sb);
       this.bm = b; this.sm = sb;

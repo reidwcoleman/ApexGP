@@ -148,7 +148,19 @@ export interface WorldMats {
   roadU: { [k: string]: THREE.IUniform };
 }
 
-export function makeMaterials(layout: Layout, tex: { asphalt: THREE.Texture; asphaltN: THREE.Texture; grass: THREE.Texture; grassN: THREE.Texture; concrete: THREE.Texture; signs: THREE.Texture }): WorldMats {
+/** a tile of random values: the lean shaders read their noise from it (one fetch) instead of working it out (four hashes) */
+function noiseTile() {
+  const n = 256, d = new Uint8Array(n * n * 4);
+  let s = 1234567;
+  for (let i = 0; i < n * n; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; const v = (s >>> 8) & 255; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+  const t = new THREE.DataTexture(d, n, n, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true;
+  return t;
+}
+
+/** `lean` (Chromebook mode): the same road and verge from cheaper shaders: noise from a texture, fewer taps, six lamps not 24 */
+export function makeMaterials(layout: Layout, tex: { asphalt: THREE.Texture; asphaltN: THREE.Texture; grass: THREE.Texture; grassN: THREE.Texture; concrete: THREE.Texture; signs: THREE.Texture }, lean = false): WorldMats {
+  const nz = lean ? { value: noiseTile() } : null;
   const roadU: { [k: string]: THREE.IUniform } = {
     uAsph: { value: tex.asphalt },
     uLines: { value: layout.lines.map((l) => new THREE.Vector4(l.d, l.w, l.dash, l.yellow)) },
@@ -161,21 +173,30 @@ export function makeMaterials(layout: Layout, tex: { asphalt: THREE.Texture; asp
     /** stretches (s from, s to) where a lane joins the right edge: an exit's or entrance's auxiliary lane */
     uAux: { value: [new THREE.Vector2(-1, -1), new THREE.Vector2(-1, -1), new THREE.Vector2(-1, -1), new THREE.Vector2(-1, -1)] },
     uRPM: { value: 0.2 },
-    uRL: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) },
-    uRC: { value: Array.from({ length: 24 }, () => new THREE.Vector3()) },
+    uRL: { value: Array.from({ length: lean ? 6 : 24 }, () => new THREE.Vector4()) },
+    uRC: { value: Array.from({ length: lean ? 6 : 24 }, () => new THREE.Vector3()) },
     uRN: { value: 0 },
   };
+  if (nz) roadU.uNz = nz;
   const road = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, normalMap: tex.asphaltN, normalScale: new THREE.Vector2(1.25, 1.25), envMapIntensity: 1.0 });
-  road.defines = { USE_UV: '' };
+  road.defines = lean ? { USE_UV: '', SL_LEAN: '' } : { USE_UV: '' };
   road.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, roadU);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform sampler2D uAsph; uniform vec4 uLines[8]; uniform float uLanes[6]; uniform float uEdge; uniform float uWet; uniform float uRain; uniform float uRainT; uniform float uLamp; uniform float uLampD; uniform vec3 uRum; uniform vec2 uAux[4]; uniform float uRPM; uniform vec4 uRL[24]; uniform vec3 uRC[24]; uniform int uRN;
+uniform sampler2D uAsph; uniform vec4 uLines[8]; uniform float uLanes[6]; uniform float uEdge; uniform float uWet; uniform float uRain; uniform float uRainT; uniform float uLamp; uniform float uLampD; uniform vec3 uRum; uniform vec2 uAux[4]; uniform float uRPM;
 varying vec3 vWp;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+#ifdef SL_LEAN
+#define RLN 6
+uniform sampler2D uNz;
+float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return texture2D(uNz, (i + f + 0.5) / 256.0).r; }
+#else
+#define RLN 24
 float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
+#endif
+uniform vec4 uRL[RLN]; uniform vec3 uRC[RLN]; uniform int uRN;
 float roadMark; float roadRough;`)
       .replace('#include <map_fragment>', `
 {
@@ -183,7 +204,11 @@ float roadMark; float roadRough;`)
   vec2 tuv = vec2(d, s) / 3.6;
   vec3 a = texture2D(uAsph, tuv).rgb;
   vec3 a2 = texture2D(uAsph, tuv * 0.21 + 0.37).rgb;
+#ifdef SL_LEAN
+  vec3 a3 = a;
+#else
   vec3 a3 = texture2D(uAsph, tuv * 3.7 + 0.11).rgb;
+#endif
   vec3 base = mix(a, a2, 0.35) * (0.82 + 0.36 * dot(a3, vec3(0.333)));
   float lum = dot(base, vec3(0.333));
   base = mix(vec3(lum), base, 0.55) * vec3(0.96, 0.95, 0.92) * 0.78;
@@ -204,9 +229,11 @@ float roadMark; float roadRough;`)
   base *= 1.0 - wear * 0.12 - oil * 0.16 * oilN;
   // skid marks now and then
   float skid = step(0.86, n21(vec2(floor(s / 40.0), 7.0))) * smoothstep(0.0, 4.0, mod(s, 40.0)) * smoothstep(26.0, 14.0, mod(s, 40.0));
+#ifndef SL_LEAN
   float sk = 0.0;
   for (int i = 0; i < 6; i++) { float x = d - uLanes[i] + 0.2 * sin(s * 0.08 + float(i)); sk += exp(-pow((abs(x) - 0.78) / 0.09, 2.0)); }
   base *= 1.0 - skid * sk * 0.45;
+#endif
   // tar snakes (crack sealant): glossy black ribbons
   float cn = n21(vec2(s / 7.0, d / 2.5)) + 0.25 * n21(vec2(s / 1.3, d / 0.9));
   float crack = smoothstep(0.035, 0.0, abs(cn - 0.62)) * step(0.5, n21(vec2(s / 40.0, d / 5.0 + 9.0)));
@@ -247,13 +274,18 @@ float roadMark; float roadRough;`)
   base = mix(base, vec3(0.07, 0.062, 0.052) * (0.7 + 0.6 * n21(vec2(s * 3.0, d * 5.0))), edge * 0.75);
   roadMark = max(m, rpm);
   // aggregate: stones in the mix catch the light at grazing angles
+#ifdef SL_LEAN
+  float agg = 0.0;   // (single stones glinting alias into a field of white dots at this resolution)
+#else
   float agg = step(0.965, h21(floor(vec2(s, d) * 55.0))) * 0.6;
+#endif
   roadRough = mix(0.86 - wear * 0.2 - agg * 0.35 - crack * 0.4, 0.5, m) + groove * 0.05 - uWet * (0.58 - wear * 0.12);
   // standing water: puddles in the dips and along the wheel ruts once it has rained long enough
   float pud = smoothstep(0.6, 0.68, n21(vec2(s * 0.07, d * 0.3)) + 0.12 * n21(vec2(s * 0.6, d * 2.0))) * smoothstep(0.35, 0.85, uWet) * (1.0 - m * 0.6);
   roadRough = mix(roadRough, 0.02, pud);
   // rain landing: rings spreading in the water (near the eye only, they alias further out)
   float camD = length(cameraPosition - vWp);
+#ifndef SL_LEAN
   if (uRain > 0.01 && camD < 30.0) {
     float ring = 0.0;
     for (int k = 0; k < 2; k++) {
@@ -265,6 +297,7 @@ float roadMark; float roadRough;`)
     }
     roadRough = mix(roadRough, 0.45, clamp(ring, 0.0, 1.0) * max(pud, uWet * 0.5) * (1.0 - smoothstep(10.0, 30.0, camD)));
   }
+#endif
   roadRough = clamp(roadRough, 0.02, 1.0);
   base *= 1.0 - pud * 0.3;
   base = mix(base, mc, m);
@@ -283,7 +316,7 @@ float roadMark; float roadRough;`)
   // car lamps on the road: glossy reflections (long streaks on a wet road) and a little spill
   vec3 V = normalize(cameraPosition - vWp);
   float a2r = pow(mix(0.42, 0.16, uWet) * (0.6 + roadRough * 0.6), 2.0);
-  for (int i = 0; i < 24; i++) {
+  for (int i = 0; i < RLN; i++) {
     if (i >= uRN) break;
     vec3 Lp = uRL[i].xyz - vWp;
     float dist2 = dot(Lp, Lp);
@@ -303,8 +336,8 @@ float roadMark; float roadRough;`)
     sh.fragmentShader = sh.fragmentShader.replace('vec3 totalEmissiveRadiance = emissive;', '').replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nvec3 totalEmissiveRadiance = emissive;');
   };
 
-  const ground = new THREE.MeshStandardMaterial({ color: 0x8a8f78, roughness: 1, map: tex.grass, normalMap: tex.grassN });
-  ground.defines = { USE_UV: '' };
+  const ground = new THREE.MeshStandardMaterial({ color: 0x8a8f78, roughness: 1, map: tex.grass, normalMap: lean ? null : tex.grassN });
+  ground.defines = lean ? { USE_UV: '', SL_LEAN: '' } : { USE_UV: '' };
   ground.normalScale.set(0.7, 0.7);
   // The land beside the road. One scan of grass, laid at two scales so it never tiles, then what a real
   // verge has: a gravel edge to the asphalt, a mown strip, rough grass beyond it running dry and lush in
@@ -313,6 +346,7 @@ float roadMark; float roadRough;`)
   const groundU = { uEdge: { value: layout.edge }, uSunW: { value: new THREE.Vector3(0.3, 0.7, 0.4) } };
   ground.onBeforeCompile = (sh) => {
     sh.uniforms.uEdge = groundU.uEdge; sh.uniforms.uSunW = groundU.uSunW;
+    if (nz) sh.uniforms.uNz = nz;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGW;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -320,12 +354,23 @@ float roadMark; float roadRough;`)
       .replace('#include <common>', `#include <common>
 varying vec3 vGW; uniform float uEdge; uniform vec3 uSunW;
 float gh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+#ifdef SL_LEAN
+uniform sampler2D uNz;
+float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return texture2D(uNz, (i + f + 0.5) / 256.0).r; }
+float gfbm(vec2 p){ return gn(p) * 0.7 + gn(p * 2.3 + 7.1) * 0.3; }
+#else
 float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(gh(i), gh(i+vec2(1,0)), f.x), mix(gh(i+vec2(0,1)), gh(i+vec2(1,1)), f.x), f.y); }
-float gfbm(vec2 p){ return gn(p) * 0.55 + gn(p * 2.3 + 7.1) * 0.3 + gn(p * 5.1 + 3.3) * 0.15; }`)
+float gfbm(vec2 p){ return gn(p) * 0.55 + gn(p * 2.3 + 7.1) * 0.3 + gn(p * 5.1 + 3.3) * 0.15; }
+#endif`)
       .replace('#include <map_fragment>', `
 {
   float dd = abs(vMapUv.y * 6.0) - uEdge;
-  vec3 g1 = texture2D(map, vMapUv).rgb, g2 = texture2D(map, vMapUv * 0.21 + 0.37).rgb, g3 = texture2D(map, vMapUv * 3.1 + 0.11).rgb;
+  vec3 g1 = texture2D(map, vMapUv).rgb, g2 = texture2D(map, vMapUv * 0.21 + 0.37).rgb;
+#ifdef SL_LEAN
+  vec3 g3 = g1;
+#else
+  vec3 g3 = texture2D(map, vMapUv * 3.1 + 0.11).rgb;
+#endif
   vec3 alb = g1 * (0.5 + 1.1 * g2.g) * (0.75 + 0.6 * g3.g);
   float m1 = gfbm(vGW.xz / 19.0), m2 = gfbm(vGW.xz / 130.0 + 4.0);
   // dry and lush patches
@@ -654,9 +699,10 @@ export function buildChunk(cl: Centerline, layout: Layout, mats: WorldMats, inde
     ch.group.add(m);
   }
 
-  // ground on both sides
+  // ground on both sides (one mesh)
+  const gb = new Builder();
   for (const side of [1, -1] as const) {
-    const b = new Builder();
+    const b = gb, base = gb.pos.length / 3;
     const ds = GROUND_D.map((g) => side * (layout.edge + g));
     for (let i = i0; i <= i1; i += 2) {
       const s = i * SAMPLE;
@@ -670,11 +716,12 @@ export function buildChunk(cl: Centerline, layout: Layout, mats: WorldMats, inde
     const n = ds.length, rows = CHUNK / 2;
     for (let r0 = 0; r0 < rows; r0++)
       for (let j = 0; j < n - 1; j++) {
-        if (side > 0) b.quad(r0 * n + j, (r0 + 1) * n + j, (r0 + 1) * n + j + 1, r0 * n + j + 1);
-        else b.quad(r0 * n + j, r0 * n + j + 1, (r0 + 1) * n + j + 1, (r0 + 1) * n + j);
+        if (side > 0) b.quad(base + r0 * n + j, base + (r0 + 1) * n + j, base + (r0 + 1) * n + j + 1, base + r0 * n + j + 1);
+        else b.quad(base + r0 * n + j, base + r0 * n + j + 1, base + (r0 + 1) * n + j + 1, base + (r0 + 1) * n + j);
       }
-    const g = b.geometry(true);
-    const m = new THREE.Mesh(g, mats.ground);
+  }
+  {
+    const m = new THREE.Mesh(gb.geometry(true), mats.ground);
     m.receiveShadow = true;
     ch.group.add(m);
   }
@@ -876,7 +923,9 @@ export function buildChunk(cl: Centerline, layout: Layout, mats: WorldMats, inde
       prev = row;
     }
     if (!top.empty) {
-      const m = new THREE.Mesh(top.geometry(), mats.road); m.receiveShadow = true; m.name = 'ramp'; ch.group.add(m);
+      // (tangents like the road's own mesh: one material on meshes with and without them is re-resolved at every switch)
+      const rg = top.geometry(); rg.computeTangents?.();
+      const m = new THREE.Mesh(rg, mats.road); m.receiveShadow = true; m.name = 'ramp'; ch.group.add(m);
       for (const [b, col] of [[white, 0xd2d2cc], [yellow, 0xb98a1c]] as const) {
         if (b.empty) continue;
         const lm = new THREE.Mesh(b.geometry(), new THREE.MeshStandardMaterial({ color: col, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -3 }));
@@ -904,7 +953,7 @@ export function buildChunk(cl: Centerline, layout: Layout, mats: WorldMats, inde
       if (inChunk(st - 150)) { const R = EX.ramp(st - 150)!; post(st - 150, R.outer + 2.2, 1.5, 0.75, 2, 1.9); }
       if (inChunk(st + 300)) { const R = EX.ramp(st + 300)!; post(st + 300, R.outer + 2.2, 1.5, 0.75, 3, 1.9); }
     }
-    if (!barrels.empty) { const bm = new THREE.Mesh(barrels.geometry(), new THREE.MeshStandardMaterial({ color: 0xd9a514, roughness: 0.55 })); bm.castShadow = true; ch.group.add(bm); }
+    if (!barrels.empty) { const bm = new THREE.Mesh(barrels.geometry(), new THREE.MeshStandardMaterial({ color: 0xd9a514, roughness: 0.55 })); bm.castShadow = true; bm.userData.small = true; ch.group.add(bm); }
   }
 
   for (const [b, m] of [[conc, mats.concrete], [steel, mats.steel], [dark, mats.dark], [refl, mats.reflector], [lampB, mats.lamp]] as const) {
@@ -912,6 +961,10 @@ export function buildChunk(cl: Centerline, layout: Layout, mats: WorldMats, inde
     const mesh = new THREE.Mesh(b.geometry(), m);
     mesh.castShadow = m !== mats.lamp && m !== mats.reflector;
     mesh.receiveShadow = true;
+    // (rails and posts: thinner than a pixel far down the road, where main.ts stops drawing them)
+    mesh.userData.small = m === mats.steel || m === mats.dark;
+    // (lamp heads and reflectors: far off they show only as lights, after dark)
+    mesh.userData.glow = m === mats.lamp || m === mats.reflector;
     ch.group.add(mesh);
   }
 

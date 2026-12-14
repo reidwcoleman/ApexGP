@@ -23,21 +23,24 @@ export const FLEET: [string, string, number, boolean, number][] = [
 
 export interface CarPart { geo: THREE.BufferGeometry; kind: string }
 export interface CarModel { L: number; W: number; H: number; lods: CarPart[][] }
-interface PartRec { kind: string; v: number; i: number; off: number; ioff: number; i32: boolean }
+interface PartRec { kind: string; v: number; i: number; off: number; ioff: number; i32: boolean; bin?: number }
 
-/** fetch and unpack the cars (16 bytes a vertex: position int16 x3 + pad, normal int8 x3 + pad, colour sRGB uint8 x3 + pad) */
-export async function loadCars(base: string): Promise<Record<string, CarModel>> {
-  const [man, bin] = await Promise.all([
-    fetch(`${base}splitline/cars/cars.json`).then((r) => r.json()) as Promise<{ scale: number; types: Record<string, { L: number; W: number; H: number; scale?: number; lods: PartRec[][] }> }>,
-    fetch(`${base}splitline/cars/cars.bin`).then((r) => r.arrayBuffer()),
-  ]);
+/**
+ * fetch and unpack the cars (16 bytes a vertex: position int16 x3 + pad, normal int8 x3 + pad, colour sRGB uint8 x3 + pad).
+ * Four levels of detail in two files: the close-up level alone in the first, which `lean` (Chromebook mode)
+ * never fetches; its place in `lods` is then taken by the next level.
+ */
+export async function loadCars(base: string, lean = false): Promise<Record<string, CarModel>> {
+  const man = await (fetch(`${base}splitline/cars/cars.json`).then((r) => r.json()) as Promise<{ scale: number; files: string[]; types: Record<string, { L: number; W: number; H: number; scale?: number; lods: PartRec[][] }> }>);
+  const bins = await Promise.all(man.files.map((f, i) => (lean && i === 0 ? null : fetch(`${base}splitline/cars/${f}`).then((r) => r.arrayBuffer()))));
   const lin = new Float32Array(256);
   for (let i = 0; i < 256; i++) { const c = i / 255; lin[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
   const out: Record<string, CarModel> = {};
   for (const [name, T] of Object.entries(man.types)) {
     out[name] = {
       L: T.L, W: T.W, H: T.H,
-      lods: T.lods.map((parts) => parts.map((p) => {
+      lods: T.lods.filter((parts) => bins[parts[0].bin ?? 0]).map((parts) => parts.map((p) => {
+        const bin = bins[p.bin ?? 0]!;
         const dv = new DataView(bin, p.off, p.v * 16);
         const pos = new Float32Array(p.v * 3), nor = new Float32Array(p.v * 3), col = new Float32Array(p.v * 3);
         for (let i = 0; i < p.v; i++) {
@@ -78,6 +81,70 @@ const LAMP = /* glsl */ `
 }`;
 
 type U = { [k: string]: THREE.IUniform };
+
+const KIND: Record<string, number> = { paint: 0, glass: 1, matte: 2, metal: 3, lamp: 4 };
+const GLASS = new THREE.Color(0x0a0d10);
+/**
+ * A level's parts as ONE geometry, each vertex carrying what it is made of (aKind), for carOneMaterial:
+ * a car drawn with one call instead of five. Far down the road, and at every distance in Chromebook
+ * mode, the calls cost more than the difference shows.
+ */
+export function mergeCar(parts: CarPart[]): THREE.BufferGeometry {
+  let nv = 0, ni = 0;
+  for (const p of parts) { nv += p.geo.getAttribute('position').count; ni += p.geo.index!.count; }
+  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), kind = new Float32Array(nv);
+  const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  let vo = 0, io = 0;
+  for (const p of parts) {
+    const g = p.geo, n = g.getAttribute('position').count;
+    pos.set(g.getAttribute('position').array as Float32Array, vo * 3);
+    nor.set(g.getAttribute('normal').array as Float32Array, vo * 3);
+    const c = g.getAttribute('color').array as Float32Array;
+    if (p.kind === 'glass') for (let i = 0; i < n; i++) { col[(vo + i) * 3] = c[i * 3] * GLASS.r; col[(vo + i) * 3 + 1] = c[i * 3 + 1] * GLASS.g; col[(vo + i) * 3 + 2] = c[i * 3 + 2] * GLASS.b; }
+    else col.set(c, vo * 3);
+    kind.fill(KIND[p.kind] ?? 2, vo, vo + n);
+    const gi = g.index!.array;
+    for (let i = 0; i < gi.length; i++) idx[io + i] = gi[i] + vo;
+    vo += n; io += gi.length;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setAttribute('aKind', new THREE.BufferAttribute(kind, 1));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  return geo;
+}
+
+let one: THREE.MeshStandardMaterial | null = null;
+/** the whole car in one material: paint (tinted per car by aTint), glass, trim, metal and lamps told apart per vertex */
+export function carOneMaterial(u: U): THREE.Material {
+  if (one) return one;
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, metalness: 0.3, roughness: 0.4, emissive: 0xffffff, emissiveIntensity: 1 });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uBlink = u.uBlink; sh.uniforms.uLampK = u.uLampK; sh.uniforms.uHeadK = u.uHeadK;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aLamp; attribute float aKind; attribute vec3 aTint; varying vec4 vLamp; varying vec3 vLocal; varying vec3 vRMK;')
+      .replace('#include <color_vertex>', `#include <color_vertex>
+vColor.rgb *= mix(vec3(1.0), aTint, step(aKind, 0.5));
+// roughness, metalness, lamp
+vRMK = aKind < 0.5 ? vec3(0.35, 0.3, 0.0) : aKind < 1.5 ? vec3(0.1, 0.6, 0.0) : aKind < 2.5 ? vec3(0.8, 0.0, 0.0) : aKind < 3.5 ? vec3(0.3, 0.8, 0.0) : vec3(0.1, 0.55, 1.0);`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = aLamp; vLocal = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uBlink; uniform float uLampK; uniform float uHeadK; varying vec4 vLamp; varying vec3 vLocal; varying vec3 vRMK;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+float lowK = smoothstep(0.1, 0.6, vLocal.y);
+diffuseColor.rgb *= mix(vec3(0.6, 0.56, 0.5), vec3(1.0), lowK);
+vec3 lampCol = diffuseColor.rgb * vRMK.z;
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(dot(diffuseColor.rgb, vec3(0.33))), diffuseColor.rgb, 0.75) * 0.45, vRMK.z);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(min(1.0, vRMK.x + 0.3), vRMK.x, lowK);')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRMK.y;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = lampCol;\n' + LAMP);
+  };
+  m.customProgramCacheKey = () => 'veh-one';
+  one = m;
+  return m;
+}
 const shared = new Map<string, THREE.Material>();
 /** the material for a group of parts, shared by every car (the paint takes each car's own colour per instance) */
 export function carMaterial(kind: string, lod: number, u: U): THREE.Material {

@@ -31,6 +31,16 @@ export function chromebook(): boolean {
   return cached;
 }
 
+/** turn the preset on or off by hand (a game's own settings menu); the page must reload to take it */
+export function setChromebook(on: boolean): void {
+  try {
+    localStorage.setItem(KEY, on ? '1' : '0');
+  } catch {
+    /* no storage */
+  }
+  cached = on;
+}
+
 /** the pixel ratio a game renders at in Chromebook mode: well under the panel's, never above 1 */
 export function chromebookPixelRatio(scale = 0.7): number {
   return Math.min(window.devicePixelRatio || 1, 1) * scale;

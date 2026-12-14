@@ -147,9 +147,12 @@ export function faceOut(g: THREE.BufferGeometry, inside: THREE.Vector3) {
   if (neg > tot / 2) { for (let t = 0; t < I.length; t += 3) { const k = I[t + 1]; I[t + 1] = I[t + 2]; I[t + 2] = k; } g.computeVertexNormals(); }
   return g;
 }
+/** how finely the round parts are cut: 1, or less in Chromebook mode (set before anything is built) */
+export const detail = { k: 1 };
+const fine = (seg: number, least: number) => (seg >= 16 ? Math.max(least, Math.round(seg * detail.k)) : seg);
 export const tube = (pts: [number, number, number][], r: number, seg = 48, rad = 10) =>
-  new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), seg, r, rad, false);
-export const cyl = (r: number, h: number, seg = 32, r2 = r) => new THREE.CylinderGeometry(r2, r, h, seg);
+  new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), fine(seg, 12), r, detail.k < 1 ? Math.max(6, Math.round(rad * 0.7)) : rad, false);
+export const cyl = (r: number, h: number, seg = 32, r2 = r) => new THREE.CylinderGeometry(r2, r, h, fine(seg, 12));
 export const rbox = (w: number, h: number, d: number, r: number) => {
   const s = new THREE.Shape();
   s.moveTo(-w / 2 + r, -h / 2); s.lineTo(w / 2 - r, -h / 2); s.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { fuse } from './geo';
 import { loadAvatar, type RbAvatar } from '../people/rocketbox';
 import { canvasTex, rbox } from './cockpit';
 
@@ -72,7 +73,9 @@ export class RiderBody {
     this.mesh = mesh;
     this.group.add(mesh);
     this.armour();
+    this.bindArmour();
     this.helmet = buildHelmet('#1f5fa8');
+    fuse(this.helmet, []);
     this.helmetShell = this.helmet.userData.shell as THREE.MeshPhysicalMaterial;
     this.group.add(this.helmet);
   }
@@ -89,10 +92,60 @@ export class RiderBody {
 
   /** fix a rigid piece, modelled in the bind pose, to a bone */
   private fix(bone: string, mesh: THREE.Object3D) {
+    // (a mesh waits here: bindArmour() makes one skinned mesh per material of them all)
+    if ((mesh as THREE.Mesh).isMesh && !Array.isArray((mesh as THREE.Mesh).material)) { this.rigid.push({ bone: this.bi(bone), mesh: mesh as THREE.Mesh }); return; }
     mesh.matrixAutoUpdate = false;
     mesh.matrix.copy(this.av!.boneInverses[this.bi(bone)]);
     (mesh as THREE.Mesh).frustumCulled = false;
     this.b(bone).add(mesh);
+  }
+
+  private rigid: { bone: number; mesh: THREE.Mesh }[] = [];
+  /**
+   * The rigid pieces as skinned meshes, one per material, each vertex tied wholly to its piece's bone.
+   * Sixty small meshes hung on bones were sixty draw calls; these are five, and they move the same.
+   */
+  private bindArmour() {
+    const sets = new Map<string, { mat: THREE.Material; items: { bone: number; mesh: THREE.Mesh }[] }>();
+    for (const it of this.rigid) {
+      const m = it.mesh.material as THREE.MeshPhysicalMaterial;
+      const key = [m.type, m.color.getHexString(), m.roughness, m.metalness, m.side, m.clearcoat ?? 0, m.clearcoatRoughness ?? 0].join('|');
+      let st = sets.get(key);
+      if (!st) sets.set(key, (st = { mat: m, items: [] }));
+      else if (this.painted.includes(m) && st.mat !== m) this.painted.push(st.mat as THREE.MeshPhysicalMaterial);
+      st.items.push(it);
+    }
+    for (const st of sets.values()) {
+      let nv = 0, ni = 0;
+      for (const { mesh } of st.items) { const g = mesh.geometry; if (!g.getAttribute('normal')) g.computeVertexNormals(); nv += g.getAttribute('position').count; ni += g.index ? g.index.count : g.getAttribute('position').count; }
+      const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4);
+      const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+      let vo = 0, io = 0;
+      for (const { bone, mesh } of st.items) {
+        const g = mesh.geometry, gp = g.getAttribute('position'), gn = g.getAttribute('normal'), n = gp.count;
+        for (let i = 0; i < n; i++) {
+          const o = (vo + i) * 3;
+          pos[o] = gp.getX(i); pos[o + 1] = gp.getY(i); pos[o + 2] = gp.getZ(i);
+          nor[o] = gn.getX(i); nor[o + 1] = gn.getY(i); nor[o + 2] = gn.getZ(i);
+          si[(vo + i) * 4] = bone; sw[(vo + i) * 4] = 1;
+        }
+        const gi = g.index, cnt = gi ? gi.count : n;
+        for (let i = 0; i < cnt; i++) idx[io + i] = vo + (gi ? gi.getX(i) : i);
+        vo += n; io += cnt;
+        g.dispose();
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+      geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+      geo.setIndex(new THREE.BufferAttribute(idx, 1));
+      const sm = new THREE.SkinnedMesh(geo, st.mat);
+      sm.frustumCulled = false;
+      sm.bind(this.mesh!.skeleton, new THREE.Matrix4());
+      this.group.add(sm);
+    }
+    this.rigid.length = 0;
   }
 
   /** the hard parts of a race suit */

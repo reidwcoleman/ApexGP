@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { loadCars, carMaterial, FLEET } from './vehicles';
+import { loadCars, carMaterial, carOneMaterial, mergeCar, FLEET, type CarModel } from './vehicles';
 import { Centerline, type Layout, rng, hash, Exits, RAMP } from './road';
 const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -13,7 +13,7 @@ const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.
 
 export interface Variant {
   name: string;
-  /** level of detail 0 (near) .. 2 (far): each its own instanced meshes and lamp attribute */
+  /** levels of detail, near to far: each its own instanced meshes and lamp attribute */
   lods: { meshes: THREE.InstancedMesh[]; lamp: THREE.InstancedBufferAttribute }[];
   free: number;
   L: number; W: number; H: number;
@@ -57,6 +57,7 @@ export class Traffic {
   lamps: number[][] = [];
   private r = rng(4242);
   private nextId = 1;
+  private tick = 0;
   density = 1;
   sneakiness = 0.25;
   /** drivers ease off in the wet and the fog */
@@ -123,9 +124,22 @@ export class Traffic {
     this.group.add(this.shadow, this.glare);
   }
 
-  async load(onProgress: (f: number) => void) {
-    // the cars are built here (vehicles.ts), a type at a time so the loading bar moves
-    const models = await loadCars(import.meta.env.BASE_URL);
+  /** how far each level of detail reaches (m); the last level takes everything beyond */
+  private lodAt: number[] = [40, 130, 260];
+  /**
+   * A model's levels as drawable parts. Full: the two near levels in their five materials (clearcoat
+   * paint, glass, trim, metal, lamps), the two far ones as one mesh each. Lean (Chromebook mode): every
+   * level one mesh, and the close-up level left out altogether.
+   */
+  private levelsOf(M: CarModel, lean: boolean): Part[][] {
+    return M.lods.map((parts, li) => (lean || li >= 2
+      ? [{ geo: mergeCar(parts), kind: 'all', mat: carOneMaterial(this.u) }]
+      : parts.map(({ geo, kind }) => ({ geo, kind, mat: carMaterial(kind, li, this.u) }))));
+  }
+
+  async load(onProgress: (f: number) => void, lean = false) {
+    const models = await loadCars(import.meta.env.BASE_URL, lean);
+    if (lean) this.lodAt = [20, 75];
     const types = [...new Set(FLEET.map((f) => f[0]))].filter((t) => models[t] && t !== 'semi');
     const all = FLEET.filter((f) => f[0] !== 'semi').reduce((a, f) => a + f[4], 0);
     let done = 0;
@@ -133,16 +147,14 @@ export class Traffic {
       const M = models[type];
       const mine = FLEET.filter((f) => f[0] === type);
       const weight = mine.reduce((a, f) => a + f[4], 0);
-      const levels: Part[][] = M.lods.map((parts, li) => parts.map(({ geo, kind }) => ({ geo, kind, mat: carMaterial(kind, li, this.u) })));
-      this.addVariant(type, levels, M.L, M.W, M.H, false, weight, true, Math.ceil((weight / all) * 250) + 12);
+      this.addVariant(type, this.levelsOf(M, lean), M.L, M.W, M.H, false, weight, true, Math.ceil((weight / all) * 250) + 12);
       this.variants[this.variants.length - 1].colors = mine.map((f) => [new THREE.Color(f[2]), f[4]]);
       onProgress(++done / (types.length + 1));
       await new Promise((r) => setTimeout(r, 0));
     }
     {
       const M = models.semi;
-      const levels: Part[][] = M.lods.map((parts, li) => parts.map(({ geo, kind }) => ({ geo, kind, mat: carMaterial(kind, li, this.u) })));
-      this.addVariant('semi', levels, M.L, M.W, M.H, true, 2.2, true);
+      this.addVariant('semi', this.levelsOf(M, lean), M.L, M.W, M.H, true, 2.2, true);
       this.variants[this.variants.length - 1].colors = FLEET.filter((f) => f[0] === 'semi').map((f) => [new THREE.Color(f[2]), f[4]]);
     }
     onProgress(1);
@@ -162,6 +174,12 @@ export class Traffic {
         const im = new THREE.InstancedMesh(g, mat, n);
         im.castShadow = li < 2 && (!kind || kind === 'paint' || kind === 'matte'); im.receiveShadow = true;
         if (kind === 'paint') { im.setColorAt(0, WHITE); im.instanceColor!.setUsage(THREE.DynamicDrawUsage); im.userData.paint = true; }
+        if (kind === 'all') {
+          const tint = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3);
+          tint.setUsage(THREE.DynamicDrawUsage);
+          g.setAttribute('aTint', tint);
+          im.userData.tint = tint;
+        }
         im.count = 0;
         im.visible = false;
         im.frustumCulled = false;
@@ -293,6 +311,7 @@ export class Traffic {
   update(dt: number, t: number, bike: { s: number; d: number; speed: number }, events: (e: { kind: 'pass'; car: Car; gap: number; rel: number }) => void) {
     const lanes = this.layout.lanes;
     this.u.uBlink.value = (t * 1.5) % 1 < 0.55 ? 1 : 0;
+    this.tick++;
     for (const c of this.cars) {
       // ---- lane changes
       c.cool -= dt;
@@ -363,14 +382,19 @@ export class Traffic {
         }
       }
       // ---- speed (IDM)
-      const lead = this.leaderGap(c, c.laneT < 1 ? c.to : c.lane, bike);
-      const lead2 = c.laneT < 1 ? this.leaderGap(c, c.from, bike) : lead;
-      const L = lead.gap < lead2.gap ? lead : lead2;
-      const v = c.speed, v0 = Math.max(1, Math.min(rampV, c.want * this.speedK * this.zoneSpeed(c.s))), a = 1.6, b = 2.5, T = 1.3, s0 = 4;
-      const dv = v - L.speed * 1;
-      const sStar = s0 + v * T + (v * dv) / (2 * Math.sqrt(a * b));
-      let acc = a * (1 - Math.pow(v / v0, 4) - (L.gap < 1e8 ? Math.pow(Math.max(sStar, 0) / Math.max(L.gap, 0.5), 2) : 0));
-      acc = Math.max(-8, Math.min(a, acc));
+      // (finding the car ahead means a look at every car: far from the rider a driver thinks again
+      // only every fourth frame and holds the pedal in between)
+      let acc = c.acc;
+      if (Math.abs(c.s - bike.s) < 320 || ((c.id + this.tick) & 3) === 0) {
+        const lead = this.leaderGap(c, c.laneT < 1 ? c.to : c.lane, bike);
+        const lead2 = c.laneT < 1 ? this.leaderGap(c, c.from, bike) : lead;
+        const L = lead.gap < lead2.gap ? lead : lead2;
+        const v = c.speed, v0 = Math.max(1, Math.min(rampV, c.want * this.speedK * this.zoneSpeed(c.s))), a = 1.6, b = 2.5, T = 1.3, s0 = 4;
+        const dv = v - L.speed * 1;
+        const sStar = s0 + v * T + (v * dv) / (2 * Math.sqrt(a * b));
+        acc = a * (1 - Math.pow(v / v0, 4) - (L.gap < 1e8 ? Math.pow(Math.max(sStar, 0) / Math.max(L.gap, 0.5), 2) : 0));
+        acc = Math.max(-8, Math.min(a, acc));
+      }
       c.acc = acc;
       c.speed = Math.max(0, c.speed + acc * dt);
       c.s += c.speed * c.dir * dt;
@@ -432,8 +456,9 @@ export class Traffic {
       const dx = this.cl.x[Math.min(this.cl.x.length - 1, Math.max(0, Math.round(c.s / 4)))] - camPos.x;
       const dz = this.cl.z[Math.min(this.cl.z.length - 1, Math.max(0, Math.round(c.s / 4)))] - camPos.z;
       const dd = Math.hypot(dx, dz);
-      const lod = dd < 40 ? 0 : dd < 130 ? 1 : 2;
-      const u = used.get(c.v) ?? [0, 0, 0];
+      let lod = 0;
+      while (lod < this.lodAt.length && dd >= this.lodAt[lod]) lod++;
+      const u = used.get(c.v) ?? [0, 0, 0, 0];
       used.set(c.v, u);
       const k = u[lod]++;
       c.slot = k;
@@ -447,7 +472,12 @@ export class Traffic {
       this.P.y += bounce * 2;
       this.Q.setFromEuler(this.E);
       this.M.compose(this.P, this.Q, this.S);
-      for (const m of level.meshes) { m.setMatrixAt(c.slot, this.M); if (c.tint && m.userData.paint) m.setColorAt(c.slot, c.tint); }
+      for (const m of level.meshes) {
+        m.setMatrixAt(c.slot, this.M);
+        if (!c.tint) continue;
+        if (m.userData.paint) m.setColorAt(c.slot, c.tint);
+        else if (m.userData.tint) { const a = (m.userData.tint as THREE.InstancedBufferAttribute).array as Float32Array; a[c.slot * 3] = c.tint.r; a[c.slot * 3 + 1] = c.tint.g; a[c.slot * 3 + 2] = c.tint.b; }
+      }
       const la = level.lamp.array as Float32Array;
       la[c.slot * 4] = c.acc < -0.6 || c.speed < 1 ? 1 : 0;
       la[c.slot * 4 + 1] = c.signal * c.dir < 0 ? 1 : 0;
@@ -492,9 +522,9 @@ export class Traffic {
     this.glare.instanceMatrix.needsUpdate = true;
     this.glareA.needsUpdate = true;
     for (const v of this.variants) {
-      const u = used.get(v) ?? [0, 0, 0];
+      const u = used.get(v) ?? [0, 0, 0, 0];
       v.lods.forEach((l, i) => {
-        for (const m of l.meshes) { m.count = u[i]; m.visible = u[i] > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+        for (const m of l.meshes) { m.count = u[i]; m.visible = u[i] > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; if (m.userData.tint) (m.userData.tint as THREE.InstancedBufferAttribute).needsUpdate = true; }
         l.lamp.needsUpdate = true;
       });
     }

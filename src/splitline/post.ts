@@ -3,7 +3,7 @@ import { VisorEffect } from './weather';
 import { N8AOPostPass } from 'n8ao';
 import {
   EffectComposer, RenderPass, EffectPass, Effect, EffectAttribute, BloomEffect, ToneMappingEffect, ToneMappingMode,
-  VignetteEffect, NoiseEffect, BlendFunction, ChromaticAberrationEffect, SMAAEffect,
+  VignetteEffect, NoiseEffect, BlendFunction, ChromaticAberrationEffect, FXAAEffect,
 } from 'postprocessing';
 
 /**
@@ -16,7 +16,7 @@ import {
 const MB_FRAG = /* glsl */ `
 uniform mat4 uInvProj; uniform mat4 uInvViewRot; uniform mat4 uPrevViewRotProj;
 uniform vec3 uCamDelta; uniform float uScale; uniform float uNear; uniform float uNearDepth; uniform vec3 uGroundRel; uniform vec3 uGroundN;
-uniform vec4 uCarA[12]; uniform vec4 uCarB[12]; uniform vec3 uCarD[12]; uniform int uCars;
+uniform vec4 uCarA[MB_CARS]; uniform vec4 uCarB[MB_CARS]; uniform vec3 uCarD[MB_CARS]; uniform int uCars;
 void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
   vec4 clip = vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
   vec4 vp = uInvProj * clip; vp /= vp.w;
@@ -32,7 +32,7 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   }
   vec3 prevRel = rel + uCamDelta;                          // from last frame's camera
   if (depth < 1.0) {
-    for (int i = 0; i < 12; i++) {
+    for (int i = 0; i < MB_CARS; i++) {
       if (i >= uCars) break;
       vec3 a = uCarA[i].xyz, b = uCarB[i].xyz;
       vec3 ab = b - a; float t = clamp(dot(rel - a, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
@@ -48,8 +48,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth,
   if (len < 0.0006) { outputColor = inputColor; return; }
   vec3 acc = inputColor.rgb; float w = 1.0;
   float jit = fract(sin(dot(uv * 913.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-  for (int i = 1; i <= 16; i++) {
-    float t = (float(i) + jit) / 16.0 - 0.5;
+  for (int i = 1; i <= MB_TAPS; i++) {
+    float t = (float(i) + jit) / float(MB_TAPS) - 0.5;
     vec2 suv = clamp(uv - vel * t, 0.001, 0.999);
     // never gather the rider's own bike into the world behind it
     if (!nearRoad && readDepth(suv) < uNearDepth) continue;
@@ -79,9 +79,12 @@ export class LensEffect extends Effect {
 }
 
 export class MotionBlurEffect extends Effect {
-  constructor() {
+  cars: number;
+  /** taps: samples along each pixel's path; cars: how many moving cars it can tell from the road */
+  constructor(taps = 16, cars = 12) {
     super('MotionBlur', MB_FRAG, {
       attributes: EffectAttribute.DEPTH,
+      defines: new Map<string, string>([['MB_TAPS', String(taps)], ['MB_CARS', String(cars)]]),
       uniforms: new Map<string, THREE.Uniform>([
         ['uInvProj', new THREE.Uniform(new THREE.Matrix4())],
         ['uInvViewRot', new THREE.Uniform(new THREE.Matrix4())],
@@ -92,12 +95,13 @@ export class MotionBlurEffect extends Effect {
         ['uNearDepth', new THREE.Uniform(0)],
         ['uGroundRel', new THREE.Uniform(new THREE.Vector3(0, -1.2, 0))],
         ['uGroundN', new THREE.Uniform(new THREE.Vector3(0, 1, 0))],
-        ['uCarA', new THREE.Uniform(Array.from({ length: 12 }, () => new THREE.Vector4()))],
-        ['uCarB', new THREE.Uniform(Array.from({ length: 12 }, () => new THREE.Vector4()))],
-        ['uCarD', new THREE.Uniform(Array.from({ length: 12 }, () => new THREE.Vector3()))],
+        ['uCarA', new THREE.Uniform(Array.from({ length: cars }, () => new THREE.Vector4()))],
+        ['uCarB', new THREE.Uniform(Array.from({ length: cars }, () => new THREE.Vector4()))],
+        ['uCarD', new THREE.Uniform(Array.from({ length: cars }, () => new THREE.Vector3()))],
         ['uCars', new THREE.Uniform(0)],
       ]),
     });
+    this.cars = cars;
   }
 }
 
@@ -152,6 +156,16 @@ export class Post {
   ao: N8AOPostPass | null = null;
   lens: LensEffect | null = null;
   visorPass: EffectPass | null = null;
+  /** the blur's own pass (Chromebook mode switches it with the frame rate) */
+  mbPass: EffectPass | null = null;
+  private lastAA: EffectPass | null = null;
+  private lastPlain: EffectPass | null = null;
+  /** Chromebook mode: which of its two last passes draws the screen */
+  setAA(on: boolean) {
+    if (!this.lastAA || !this.lastPlain) return;
+    this.lastAA.enabled = this.lastAA.renderToScreen = on;
+    this.lastPlain.enabled = this.lastPlain.renderToScreen = !on;
+  }
   /** the road under the rider (a point and its normal, world), so the blur can tell road from bike near the eye */
   groundP = new THREE.Vector3();
   groundN = new THREE.Vector3(0, 1, 0);
@@ -177,13 +191,15 @@ export class Post {
       this.ao = ao;
       this.composer.addPass(ao);
     }
-    this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.9, luminanceSmoothing: 0.7, intensity: 0.9, radius: 0.72 });
+    this.bloom = new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.9, luminanceSmoothing: 0.7, intensity: 0.9, radius: 0.72, levels: o.lite ? 4 : 8 });
     this.grade = new GradeEffect();
     this.vignette = new VignetteEffect({ offset: 0.3, darkness: 0.42 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL });
-    if (o.blur && !o.lite) {
-      this.mb = new MotionBlurEffect();
-      this.composer.addPass(new EffectPass(camera, this.mb));
+    if (o.blur) {
+      // (Chromebook mode: a third of the samples, and only the four nearest cars told from the road)
+      this.mb = o.lite ? new MotionBlurEffect(6, 4) : new MotionBlurEffect();
+      this.mbPass = new EffectPass(camera, this.mb);
+      this.composer.addPass(this.mbPass);
     }
     const effects: Effect[] = [this.exposure, this.bloom, tone, this.grade, this.vignette];
     if (!o.lite) {
@@ -196,10 +212,23 @@ export class Post {
       this.lens = new LensEffect();
       this.composer.addPass(new EffectPass(camera, this.lens));
     } else {
-      effects.push(new SMAAEffect());
-      this.composer.addPass(new EffectPass(camera, ...effects));
+      // The water on the visor goes BEFORE the last pass here. The last pass is the one that draws to the
+      // screen, and the visor's pass is switched off in the dry: as the last pass that left nothing drawing
+      // to the screen at all (a black picture whenever it wasn't raining).
       this.visorPass = new EffectPass(camera, this.visor);
+      this.visorPass.enabled = false;
       this.composer.addPass(this.visorPass);
+      // (which pass draws the screen is set by hand below; the composer had handed it to each pass as it was added)
+      for (const p of this.composer.passes) p.renderToScreen = false;
+      // Two last passes, one of them on at a time: with anti-aliasing (a dozen taps a pixel) and without.
+      // (The anti-aliasing reads the picture itself, so it has to come first in its pass: placed last it
+      // replaces everything before it, and the frame came out with no exposure, bloom, tone curve or grade.)
+      this.composer.autoRenderToScreen = false;
+      this.lastAA = new EffectPass(camera, new FXAAEffect(), ...effects);
+      this.lastPlain = new EffectPass(camera, ...effects);
+      this.composer.addPass(this.lastAA);
+      this.composer.addPass(this.lastPlain);
+      this.setAA(false);
     }
   }
 
@@ -213,7 +242,7 @@ export class Post {
 
   /** feed the blur: cars near the camera as capsules with their per-frame displacement */
   prepare(dt: number, cars: { a: THREE.Vector3; b: THREE.Vector3; r: number; disp: THREE.Vector3 }[]) {
-    if (!this.mb) return;
+    if (!this.mb || (this.mbPass && !this.mbPass.enabled)) { this.havePrev = false; return; }
     const cam = this.camera;
     cam.updateMatrixWorld();
     const u = this.mb.uniforms;
@@ -232,7 +261,7 @@ export class Post {
     (u.get('uGroundN')!.value as THREE.Vector3).copy(this.groundN);
     u.get('uScale')!.value = this.blurStrength * Math.min(2.5, (1 / 60) / Math.max(dt, 1e-3)) * 1.5;
     const A = u.get('uCarA')!.value as THREE.Vector4[], B = u.get('uCarB')!.value as THREE.Vector4[], D = u.get('uCarD')!.value as THREE.Vector3[];
-    const n = Math.min(12, cars.length);
+    const n = Math.min(this.mb.cars, cars.length);
     for (let i = 0; i < n; i++) {
       const c = cars[i];
       A[i].set(c.a.x - pos.x, c.a.y - pos.y, c.a.z - pos.z, c.r);
