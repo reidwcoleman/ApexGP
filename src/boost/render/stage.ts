@@ -134,7 +134,17 @@ export class Stage {
     uAurora: { value: 0 },
     /** low sun: rays fanning out through the clouds */
     uRays: { value: 0 },
+    /** rain or a storm: the low grey deck over everything (0…1), and how wild (the wind, the scud) */
+    uDeck: { value: 0 },
+    uStorm: { value: 0 },
+    /** lightning: the sky lit (0…), the bolt (how bright, where round the horizon, its shape) */
+    uFlash: { value: 0 },
+    uBoltK: { value: 0 },
+    uBoltAz: { value: 0 },
+    uBoltSeed: { value: 0 },
   };
+  /** the sky light's own level, before any lightning */
+  private hemiBase = 0.5;
   private skyMat!: THREE.ShaderMaterial;
   private envCache = new Map<string, THREE.Texture>();
   day = true;
@@ -267,7 +277,8 @@ export class Stage {
   /** a time of day (and the arena, for the image light and the city glow) */
   setLook(t: TimeLook, map: MapLook = this.map): void {
     this.look = t;
-    this.grade.setLook(t.id, !this.graded);
+    // (rain and storms get their own grade by day: cooler, flatter, a little desaturated)
+    this.grade.setLook(t.wx === 'rain' || t.wx === 'storm' ? (t.day > 0.2 ? t.wx : 'night') : t.id, !this.graded);
     if (this.lean) this.renderer.toneMappingExposure = Math.max(0, LEAN_GRADE_IDS.indexOf(t.id as (typeof LEAN_GRADE_IDS)[number])) + 1;
     this.graded = true;
     this.map = map;
@@ -287,7 +298,9 @@ export class Stage {
     u.uCity.value = map.surround === 'city' ? 1 - t.day : 0;
     u.uOcean.value = map.surround === 'ocean' ? 1 : 0;
     u.uAurora.value = t.id === 'night' ? (map.surround === 'city' ? 0.35 : 1) : 0;
-    u.uRays.value = t.id === 'sunset' ? 1 : t.id === 'morning' ? 0.6 : 0;
+    u.uRays.value = t.disc <= 0 ? 0 : t.id === 'sunset' ? 1 : t.id === 'morning' ? 0.6 : 0;
+    u.uDeck.value = t.wx === 'storm' ? 1 : t.wx === 'rain' ? 0.85 : 0;
+    u.uStorm.value = t.wx === 'storm' ? 1 : 0;
     const fog = sc.fog as THREE.FogExp2;
     fog.color.setRGB(...t.fog);
     fog.density = t.fogDensity;
@@ -319,9 +332,24 @@ export class Stage {
       sc.environment = null;
       // (and no fill light: its share goes to the sky light, one light fewer on every pixel)
       this.hemi.intensity = t.hemiI + t.envI * 0.95 + t.fillI * 0.5;
+      // (rain and storms: no image light's sheen off the wet to lift them, so more from the sky)
+      if (t.wx === 'rain' || t.wx === 'storm') this.hemi.intensity *= t.wx === 'storm' ? 1.9 : 1.45;
       this.fill.intensity = 0;
       this.fill.visible = false;
     }
+    this.hemiBase = this.hemi.intensity;
+    this.lightning(0, 0, 0);
+  }
+
+  /** lightning: k lights the whole sky and everything under it (0 none), bolt draws the strike at
+   * azimuth az (three's frame, round the horizon) */
+  lightning(k: number, bolt: number, az: number, seed = 0): void {
+    const u = this.skyU;
+    u.uFlash.value = k;
+    u.uBoltK.value = bolt;
+    u.uBoltAz.value = az;
+    if (seed) u.uBoltSeed.value = seed;
+    this.hemi.intensity = this.hemiBase * (1 + k * 3.5) + k * 0.6;
   }
 
   /** reflections of the real stadium: the arena rendered from above the centre spot into a cube,
@@ -329,7 +357,7 @@ export class Stage {
    * stands, lights, pitch and sky of the arena they're in (cached per arena and time) */
   private capCache = new Map<string, THREE.Texture>();
   captureEnv(hide: THREE.Object3D[]): THREE.Texture {
-    const k = this.look.id + '/' + this.map.id;
+    const k = this.look.id + (this.look.wx ?? '') + '/' + this.map.id;
     const hit = this.capCache.get(k);
     if (hit) return hit;
     const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: false });
@@ -373,7 +401,7 @@ export class Stage {
   }
 
   private envFor(t: TimeLook, map: MapLook): THREE.Texture {
-    const k = t.id + '/' + map.id;
+    const k = t.id + (t.wx ?? '') + '/' + map.id;
     let e = this.envCache.get(k);
     if (!e) {
       e = this.envMap(t, map);
@@ -644,6 +672,7 @@ export class Stage {
       fragmentShader: `${chromebook() ? '#define BB_LEAN' : ''}
         uniform float uTime; uniform vec3 uSun; uniform vec3 uZen; uniform vec3 uHor; uniform vec3 uGlow; uniform vec3 uSunCol;
         uniform float uDisc; uniform float uCloud; uniform vec3 uCloudLit; uniform vec3 uCloudShade; uniform float uStars; uniform float uCity; uniform float uOcean; uniform vec3 uMoon; uniform float uAurora; uniform float uRays;
+        uniform float uDeck; uniform float uStorm; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
         varying vec3 vP;
         float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
         float n2(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
@@ -736,16 +765,74 @@ export class Stage {
             }
             c += aur * uAurora * 0.32 * smoothstep(0.03, 0.25, h) * (1.0 - smoothstep(0.75, 0.95, h));
           }
-          // cumulus, drifting: lit toward the sun, shaded underneath
-          vec2 cp = d.xz / max(h + 0.12, 0.05) * 1.6 + vec2(uTime * 0.006, uTime * 0.002);
-          float thr = mix(0.78, 0.42, uCloud);
-          float cl = smoothstep(thr, thr + 0.24, fbm(cp)) * smoothstep(0.01, 0.2, h);
-          float shade = fbm(cp + vec2(0.35, 0.2));
-          vec3 cloudC = mix(uCloudShade, uCloudLit, smoothstep(0.3, 0.75, shade)) * (1.0 + pow(sd, 5.0) * 0.8);
+          // a thin high veil of cirrus, combed out by the wind (fair weather)
+          #ifndef BB_LEAN
+          if (uDeck < 0.99 && h > 0.0) {
+            vec2 hc = d.xz / max(h + 0.3, 0.05) * vec2(0.7, 2.6) + vec2(uTime * 0.003, 0.0);
+            float ci = smoothstep(0.52, 0.86, fbm(hc * 1.3 + 20.0)) * smoothstep(0.05, 0.35, h) * (1.0 - uDeck) * 0.32;
+            c = mix(c, uCloudLit * 1.04 + uSunCol * pow(sd, 4.0) * 0.35, ci);
+          }
+          #endif
+          // cumulus, drifting: each puff lit on the side toward the sun and shaded through its body
+          // (a second look a little sunward: denser there means this side's in its own shade), flat
+          // dark bases, the thin edges near the sun silver
+          float wind = uTime * (0.006 + uStorm * 0.03);
+          vec2 cp = d.xz / max(h + 0.12, 0.05) * 1.6 + vec2(wind, wind * 0.33);
+          float thr = mix(0.7, 0.36, uCloud);
+          float dens = fbm(cp);
+          float cl = smoothstep(thr, thr + 0.2, dens) * smoothstep(0.01, 0.2, h);
+          #ifdef BB_LEAN
+          float lightK = smoothstep(0.3, 0.75, fbm(cp + vec2(0.35, 0.2)));
+          #else
+          vec2 sdir = normalize(uSun.xz + 1e-4) * 0.11;
+          float lightK = clamp(0.6 + (dens - fbm(cp + sdir)) * 5.0, 0.0, 1.0);
+          #endif
+          float body = smoothstep(thr, thr + 0.42, dens);
+          vec3 cloudC = mix(uCloudShade, uCloudLit, lightK) * mix(1.06, 0.8, body);
+          cloudC *= 1.0 + pow(sd, 5.0) * 0.8;
           // (edges near the sun glow with it)
-          cloudC += uSunCol * pow(sd, 14.0) * (1.0 - cl) * 1.5;
-          c = mix(c, cloudC, cl * 0.92);
+          cloudC += uSunCol * (pow(sd, 14.0) * (1.0 - cl) * 1.5 + pow(sd, 5.0) * cl * (1.0 - cl) * 2.2);
+          c = mix(c, cloudC, cl * 0.94);
           c += uSunCol * pow(sd, 1600.0) * uDisc * (1.0 - cl * 0.85);
+          // rain, a storm: a low grey deck over all of it, rolling past (fast and ragged in a storm),
+          // darker scud under it, the far sky lost in the rain
+          float az = atan(d.z, d.x);
+          if (uDeck > 0.01) {
+            vec2 dp = d.xz / max(h + 0.08, 0.04) * 0.85 + vec2(uTime * (0.012 + 0.05 * uStorm), uTime * 0.004);
+            float dd = fbm(dp);
+            #ifdef BB_LEAN
+            float dd2 = dd;
+            float scud = 0.0;
+            #else
+            float dd2 = fbm(dp * 2.3 + 5.0 + uTime * 0.01);
+            float scud = smoothstep(0.48, 0.74, fbm(dp * 1.6 + vec2(uTime * (0.03 + 0.08 * uStorm), 2.0)));
+            #endif
+            vec3 deckC = mix(uCloudShade, uCloudLit, smoothstep(0.25, 0.78, dd * 0.65 + dd2 * 0.35));
+            deckC = mix(deckC, uCloudShade * 0.55, scud * (0.45 + 0.3 * uStorm));
+            // (the rain hanging under it in veils toward the horizon)
+            float veil = (0.6 + 0.4 * n2(vec2(az * 9.0, uTime * 0.04))) * (1.0 - smoothstep(0.0, 0.25, h));
+            deckC = mix(deckC, uHor, veil * 0.5);
+            c = mix(c, deckC, uDeck * smoothstep(-0.08, 0.1, h));
+          }
+          // lightning: the cloud lit from inside (brightest round the strike), and the bolt itself, a
+          // forked line from the deck down behind the stands
+          if (uFlash > 0.001 || uBoltK > 0.001) {
+            float da = mod(az - uBoltAz + 3.14159265, 6.2831853) - 3.14159265;
+            float near = exp(-da * da * 3.0);
+            c += vec3(0.62, 0.66, 0.86) * uFlash * (0.25 + 0.75 * near) * (0.4 + 0.8 * cl + 0.6 * uDeck) * smoothstep(-0.05, 0.2, h);
+            float top = 0.5 + 0.18 * h21(vec2(uBoltSeed, 1.0));
+            float hh = clamp(h / top, 0.0, 1.0);
+            // (a jagged walk down: big kinks, then small ones)
+            float off = (n2(vec2(h * 14.0, uBoltSeed)) - 0.5) * 0.12 + (n2(vec2(h * 60.0, uBoltSeed + 3.0)) - 0.5) * 0.03 + (n2(vec2(h * 220.0, uBoltSeed + 6.0)) - 0.5) * 0.008 + (hh - 0.5) * 0.1 * (h21(vec2(uBoltSeed, 2.0)) - 0.5);
+            float x = da - off;
+            float inH = step(h, top) * smoothstep(-0.03, 0.0, h);
+            float bolt = (exp(-x * x / 0.000014) * 7.0 + exp(-x * x / 0.0012) * 0.7) * inH;
+            // (a fork off to one side, part of the way down)
+            float fy = top * (0.5 + 0.25 * h21(vec2(uBoltSeed, 4.0)));
+            float fx = x - (fy - h) * (0.35 + 0.3 * h21(vec2(uBoltSeed, 5.0))) * sign(h21(vec2(uBoltSeed, 8.0)) - 0.5) - (n2(vec2(h * 70.0, uBoltSeed + 9.0)) - 0.5) * 0.03;
+            float fork = (exp(-fx * fx / 0.000008) * 4.0 + exp(-fx * fx / 0.0006) * 0.3) * step(h, fy) * step(fy - 0.2, h);
+            c += vec3(0.82, 0.86, 1.0) * (bolt + fork) * uBoltK;
+          }
           // rays fanning out from a low sun through the gaps in the clouds
           if (uRays > 0.01) {
             vec3 sv = normalize(uSun);

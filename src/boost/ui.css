@@ -137,6 +137,8 @@
 .pills button.on svg { color: var(--volt); filter: drop-shadow(0 0 8px rgba(212, 255, 58, 0.6)); }
 .pills.small button { flex-direction: row; justify-content: center; padding: 8px 4px; }
 .pills.small button svg { width: 18px; height: 18px; }
+.pills button { min-width: 0; }
+.pills button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* fields */
 .field { display: flex; flex-direction: column; gap: 7px; }

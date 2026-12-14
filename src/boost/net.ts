@@ -35,7 +35,7 @@ export interface LobbyPlayer {
   skill: number;
   ping: number;
 }
-import type { MapId, TimeId } from './render/looks.ts';
+import type { MapId, TimeId, WeatherId } from './render/looks.ts';
 
 /** the car a lobby player drives for the team they're on: their orange build on orange */
 export function teamLook(p: Pick<LobbyPlayer, 'team' | 'color' | 'paint' | 'alt'>): { color: number; paint?: number } {
@@ -71,6 +71,8 @@ export interface LobbyState {
   inMatch: boolean;
   map?: MapId;
   time?: TimeId;
+  /** the weather (missing from an older host: clear) */
+  weather?: WeatherId;
 }
 
 export type CtlMsg =

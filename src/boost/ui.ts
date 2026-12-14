@@ -15,7 +15,7 @@ function setupCard(id: string, name: string, k: KeyBinds): string {
   return `<button class="su-card" data-su="${id}"><b>${name}</b>${rows.map(([a, b]) => `<span><em>${a}</em><kbd>${b}</kbd></span>`).join('')}</button>`;
 }
 import { botPlan, teamLook, type BotMode, type LobbyState } from './net.ts';
-import { asMap, asTime, MAP_IDS, MAPS, TIME_IDS, TIMES, type MapId, type MapLook, type TimeId } from './render/looks.ts';
+import { asMap, asTime, asWeather, MAP_IDS, MAPS, TIME_IDS, TIMES, WEATHER_IDS, WEATHERS, type MapId, type MapLook, type TimeId, type WeatherId } from './render/looks.ts';
 import { AREAS, headline, LISTS, loadCareer, PLACEMENTS, rank, type Career, type ListId, type MatchReport } from './career.ts';
 import { loadCode, mirror, saveCode } from './save.ts';
 import { BODIES, BOOM_DEFS, BOOMS, DECALS, FINISHES, GLOWS, packLoadout, packPaint, RIMS, TINTS, TOPPERS, TRAIL_DEFS, TRAILS } from './loadout.ts';
@@ -86,6 +86,13 @@ const BOOM_BLURB = BOOM_DEFS.map((b) => b.blurb);
 
 const arenaCards = (sel?: MapId) =>
   MAP_IDS.map((id) => `<button data-v="${id}" class="acard ${sel === id ? 'on' : ''}" title="${MAPS[id].blurb}"><span class="art" style="background:${MAPS[id].theme.css}">${arenaArt(id)}</span><b>${MAPS[id].name}</b><small>${MAPS[id].blurb}</small></button>`).join('');
+const WEATHER_ICON: Record<WeatherId, string> = {
+  clear: svg('<circle cx="12" cy="12" r="3.6"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>'),
+  rain: svg('<path d="M7 14.5a4.5 4.5 0 1 1 1.2-8.8A5.5 5.5 0 0 1 18.5 8 3.5 3.5 0 0 1 18 15H7z"/><path d="M8.5 18l-1 2.5M12.5 18l-1 2.5M16.5 18l-1 2.5"/>'),
+  snow: svg('<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/><path d="M9.5 4.5L12 6l2.5-1.5M9.5 19.5L12 18l2.5 1.5"/>'),
+  storm: svg('<path d="M7 13.5a4.5 4.5 0 1 1 1.2-8.8A5.5 5.5 0 0 1 18.5 7 3.5 3.5 0 0 1 18 14H7z"/><path d="M12.5 14l-2.5 4h3.5l-2 4"/>'),
+};
+const weatherPills = (sel?: WeatherId) => WEATHER_IDS.map((id) => `<button data-v="${id}" class="${sel === id ? 'on' : ''}" title="${WEATHERS[id].blurb}">${WEATHER_ICON[id]}<span>${WEATHERS[id].name}</span></button>`).join('');
 const timePills = (sel?: TimeId) => TIME_IDS.map((id) => `<button data-v="${id}" class="${sel === id ? 'on' : ''}">${TIME_ICON[id]}<span>${TIMES[id].name}</span></button>`).join('');
 /** a value for inside a double-quoted attribute */
 const attr = (s: string) => s.replace(/"/g, '&quot;');
@@ -125,6 +132,7 @@ export interface Profile {
   assistV?: number;
   map: MapId;
   time: TimeId;
+  weather: WeatherId;
   /** keyboard / mouse binds, two per action */
   binds: KeyBinds;
   /** the Chromebook keyboard layout has been applied to this profile once */
@@ -171,7 +179,7 @@ function asBuilds(p: Profile, raw: { builds?: unknown }): Build[] {
 const KB_LABEL = chromebook() ? 'Chromebook keyboard · controller' : 'Keyboard & mouse · controller';
 
 export function loadProfile(): Profile {
-  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, main: -1, rim: 0, tint: 0, glow: 0, topper: 0, fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.45, trans: 1.2, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0.6, map: 'apex', time: 'day', binds: defaultKeys(), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
+  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, main: -1, rim: 0, tint: 0, glow: 0, topper: 0, fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.45, trans: 1.2, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0.6, map: 'apex', time: 'day', weather: 'clear', binds: defaultKeys(), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
   try {
     const raw = JSON.parse(localStorage.getItem('boostball.profile') ?? '{}');
     // (profiles from before arenas and times: the old Day / Night switch)
@@ -204,6 +212,7 @@ export function loadProfile(): Profile {
     if (p.assist !== 0 && p.assist !== 0.6) p.assist = 0.6;
     p.map = asMap(p.map);
     p.time = asTime(p.time);
+    p.weather = asWeather(p.weather);
     p.gTeam = p.gTeam === 1 ? 1 : 0;
     p.builds = asBuilds(p, raw);
     return p;
@@ -235,7 +244,7 @@ export class UI {
   onLobbyLeave: () => void = () => {};
   /** the lobby's Garage button */
   onLobbyGarage: () => void = () => {};
-  onLobbyOpt: (o: Partial<Pick<LobbyState, 'size' | 'minutes' | 'mode' | 'bots' | 'botSkill' | 'map' | 'time'>>) => void = () => {};
+  onLobbyOpt: (o: Partial<Pick<LobbyState, 'size' | 'minutes' | 'mode' | 'bots' | 'botSkill' | 'map' | 'time' | 'weather'>>) => void = () => {};
   onLobbyKick: (id: string) => void = () => {};
   onChat: (text: string) => void = () => {};
   onResume: () => void = () => {};
@@ -317,6 +326,8 @@ export class UI {
       </div>
       <div class="mhead">Time of day</div>
       <div class="pills" id="seg-time">${timePills(p.time)}</div>
+      <div class="mhead">Weather</div>
+      <div class="pills" id="seg-weather">${weatherPills(p.weather)}</div>
       <button class="mbtn primary go" id="b-go"><i class="ic">${ICON.go}</i><span>Kick off<em>Into the arena</em></span></button>
       </div><div class="pcol">
       <div class="mhead">Arena</div>
@@ -416,7 +427,8 @@ export class UI {
       <div class="opt"><label>Mode</label><div class="seg small" id="l-mode"><button data-v="soccar">Soccar</button><button data-v="heat">Heatseeker</button></div></div>
       <div class="opt"><label>Length</label><div class="seg small" id="l-min"><button data-v="3">3 min</button><button data-v="5">5 min</button><button data-v="10">10 min</button></div></div>
       <div class="opt full"><label>Arena</label><div class="arenas small" id="l-map">${arenaCards()}</div></div>
-      <div class="opt"><label>Time of day</label><div class="pills small" id="l-time">${timePills()}</div></div>
+      <div class="opt full"><label>Time of day</label><div class="pills small" id="l-time">${timePills()}</div></div>
+      <div class="opt full"><label>Weather</label><div class="pills small" id="l-weather">${weatherPills()}</div></div>
     </div>
     <div class="chat"><div class="log" id="l-log"></div><input type="text" id="l-chat" maxlength="120" placeholder="Say something… (Enter)" /></div>
     <div class="row">
@@ -538,6 +550,10 @@ export class UI {
     });
     seg('#seg-time', (v) => {
       this.profile.time = asTime(v);
+      this.save();
+    });
+    seg('#seg-weather', (v) => {
+      this.profile.weather = asWeather(v);
       this.save();
     });
     seg('#seg-decal', (v) => {
@@ -710,6 +726,7 @@ export class UI {
     this.$('#l-garage').addEventListener('click', () => this.onLobbyGarage());
     seg('#l-map', (v) => this.onLobbyOpt({ map: asMap(v) }));
     seg('#l-time', (v) => this.onLobbyOpt({ time: asTime(v) }));
+    seg('#l-weather', (v) => this.onLobbyOpt({ weather: asWeather(v) }));
     this.$('#l-copy').addEventListener('click', () => {
       const c = this.$('#l-code').textContent ?? '';
       const url = inviteLink({ join: c });
@@ -770,7 +787,8 @@ export class UI {
     const p = this.profile;
     const m = MAPS[asMap(p.map)];
     const t = TIMES[asTime(p.time)];
-    this.$('#tb-look').textContent = `${m.name} · ${t.name}`;
+    const wx = asWeather(p.weather);
+    this.$('#tb-look').textContent = `${m.name} · ${t.name}${wx === 'clear' ? '' : ' · ' + WEATHERS[wx].name}`;
     (this.$('#tb-art') as HTMLElement).style.background = m.theme.css;
     this.$('#tb-name').textContent = p.name || 'Rookie';
     (this.$('#tb-av') as HTMLElement).textContent = (p.name || 'R').trim().charAt(0).toUpperCase();
@@ -1097,6 +1115,7 @@ export class UI {
     mark('#l-fill', l.bots ?? 'none');
     mark('#l-map', asMap(l.map));
     mark('#l-time', asTime(l.time));
+    mark('#l-weather', asWeather(l.weather));
   }
 
   chat(from: string, text: string): void {

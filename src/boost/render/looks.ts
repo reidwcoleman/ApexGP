@@ -8,6 +8,7 @@
 
 export type TimeId = 'morning' | 'day' | 'sunset' | 'night';
 export type MapId = 'apex' | 'alpine' | 'harbor' | 'meadow' | 'canyon' | 'reef';
+export type WeatherId = 'clear' | 'rain' | 'snow' | 'storm';
 
 export interface TimeLook {
   id: TimeId;
@@ -43,6 +44,8 @@ export interface TimeLook {
   cloudLit: [number, number, number];
   cloudShade: [number, number, number];
   stars: number;
+  /** the weather it's been made over for (none: clear) */
+  wx?: WeatherId;
 }
 
 export interface MapLook {
@@ -149,7 +152,7 @@ export const TIMES: Record<TimeId, TimeLook> = {
     glow: [0.75, 0.82, 0.92],
     sunCol: [1.0, 0.92, 0.78],
     disc: 40,
-    cloud: 0.5,
+    cloud: 0.62,
     cloudLit: [1.05, 1.04, 1.0],
     cloudShade: [0.62, 0.66, 0.74],
     stars: 0,
@@ -462,6 +465,80 @@ function snowy(t: TimeLook): TimeLook {
     },
   };
   return { ...t, ...by[t.id], envI: t.envI * 1.1 };
+}
+
+/**
+ * Weather, over any arena and time. Rain: a grey deck, soft light (no hard shadows), the floodlights
+ * on, the air thick with it and the pitch soaked and shining. A thunderstorm: all that heavier, near
+ * dark, wind-driven, with lightning. Snow: the arena under snow (the pitch, the aisles, the roof) with
+ * it coming down. Frostpeak always snows: rain there is heavy snow, a thunderstorm a blizzard with
+ * thunder. Under the sea there's no weather.
+ */
+export const WEATHERS: Record<WeatherId, { id: WeatherId; name: string; blurb: string }> = {
+  clear: { id: 'clear', name: 'Clear', blurb: 'The arena as it is' },
+  rain: { id: 'rain', name: 'Rain', blurb: 'A soaked, shining pitch under grey skies' },
+  snow: { id: 'snow', name: 'Snow', blurb: 'Snow on the pitch and coming down' },
+  storm: { id: 'storm', name: 'Storm', blurb: 'A thunderstorm: driving rain, near dark, lightning' },
+};
+export const WEATHER_IDS = Object.keys(WEATHERS) as WeatherId[];
+export const asWeather = (v: unknown): WeatherId => (WEATHER_IDS.includes(v as WeatherId) ? (v as WeatherId) : 'clear');
+
+/** the weather an arena actually gets (none under the sea) */
+export function weatherFor(map: MapLook, w: WeatherId): WeatherId {
+  return map.surround === 'ocean' ? 'clear' : w;
+}
+
+/** the arena dressed for the weather: under snow, the pitch, the aisles and the roof go white */
+export function mapFor(map: MapLook, w: WeatherId): MapLook {
+  if (weatherFor(map, w) !== 'snow' || map.theme.frost > 0.5) return map;
+  return { ...map, snow: 1, theme: { ...map.theme, frost: 1 } };
+}
+
+/** the light for a time, an arena and the weather */
+export function lightFor(t: TimeLook, map: MapLook, w: WeatherId): TimeLook {
+  const wx = weatherFor(map, w);
+  const base = lookFor(t, mapFor(map, wx));
+  if (wx === 'clear' || wx === 'snow' || map.theme.frost > 0.5) return { ...base, wx };
+  return rainy(base, wx === 'storm');
+}
+
+/** rain (or a storm): the sun gone behind a low grey deck, the light flat and soft from the whole
+ * sky, the floodlights on even by day, the far stands lost in the murk */
+function rainy(t: TimeLook, storm: boolean): TimeLook {
+  const d = t.day;
+  const s = storm ? 1 : 0;
+  const lit = d > 0.25;
+  // (how much of the day's light gets through: a storm by day is a dusk)
+  const k = storm ? 0.42 : 0.68;
+  const grey = (c: C3m, g: C3m, a: number): C3m => mix3(c, g, a);
+  const deck: C3m = lit ? mix3([0.52, 0.56, 0.62], [0.2, 0.22, 0.27], s) : mix3([0.06, 0.07, 0.09], [0.035, 0.04, 0.055], s);
+  return {
+    ...t,
+    wx: storm ? 'storm' : 'rain',
+    day: d * (storm ? 0.5 : 0.78),
+    floods: true,
+    keyCol: grey(t.keyCol, [0.82, 0.88, 1.0], 0.7),
+    keyI: lit ? t.keyI * (storm ? 0.2 : 0.4) : t.keyI * (storm ? 0.85 : 0.95),
+    hemiSky: grey(t.hemiSky, lit ? [0.62, 0.68, 0.78] : [0.3, 0.36, 0.5], 0.75),
+    hemiGround: grey(t.hemiGround, [0.16, 0.19, 0.2], 0.6),
+    hemiI: t.hemiI * (lit ? (storm ? 1.0 : 1.35) : 1.05),
+    fillCol: grey(t.fillCol, [0.7, 0.78, 1.0], 0.5),
+    fillI: t.fillI * (lit ? k * 1.2 : 1),
+    fog: lit ? mix3([0.46, 0.5, 0.55], [0.17, 0.19, 0.23], s) : mix3([0.05, 0.06, 0.08], [0.03, 0.035, 0.05], s),
+    fogDensity: Math.max(t.fogDensity, storm ? 0.0012 : 0.0008),
+    envI: t.envI * (lit ? k + 0.15 : 0.9),
+    bloom: t.bloom + (storm ? 0.3 : 0.2),
+    bloomThreshold: t.bloomThreshold - (lit ? 0.04 : 0.08),
+    zenith: deck,
+    horizon: mix3(deck, lit ? [0.62, 0.66, 0.7] : [0.1, 0.11, 0.14], 0.5),
+    glow: mix3(t.glow, deck, 0.8),
+    sunCol: mix3(t.sunCol, [0.7, 0.75, 0.85], 0.6),
+    disc: 0,
+    cloud: 1,
+    cloudLit: lit ? mix3([0.7, 0.73, 0.78], [0.36, 0.38, 0.44], s) : mix3([0.12, 0.13, 0.17], [0.07, 0.075, 0.1], s),
+    cloudShade: lit ? mix3([0.36, 0.39, 0.44], [0.1, 0.11, 0.14], s) : mix3([0.03, 0.035, 0.045], [0.015, 0.018, 0.025], s),
+    stars: 0,
+  };
 }
 
 export const MAP_IDS = Object.keys(MAPS) as MapId[];

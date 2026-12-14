@@ -6,7 +6,8 @@ import { botPlan, Guest2, Host, teamLook, makeCode, okAlt, packInputs, quant, ty
 import { buildArena, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
 import { Wear } from './render/wear.ts';
 import { buildPodium, PODIUM_H } from './render/podium.ts';
-import { asMap, asTime, lookFor, MAPS, TIMES, type MapId, type TimeId } from './render/looks.ts';
+import { asMap, asTime, asWeather, lightFor, mapFor, MAPS, TIMES, weatherFor, WEATHERS, type MapId, type TimeId, type WeatherId } from './render/looks.ts';
+import { Lightning } from './render/weather.ts';
 import { BallView } from './render/ball.ts';
 import { CAM, ChaseCam, placeCam } from './render/camera.ts';
 import { CarView, carNight, carShadows, shadowsBegin, shadowsEnd, TEAM_COLORS } from './render/car.ts';
@@ -271,18 +272,21 @@ export class Game {
     this.controls.pad = { deadzone: p.deadzone, steerSens: p.steerSens, airSens: p.airSens, rumble: p.rumble };
     this.ui.cam(this.cam.ballCam);
     // the arena follows your setting except inside an online lobby, where the host picks
-    if (!this.lobby && !this.inStudio) this.setLook(this.q.get('map') ?? p.map, this.q.get('time') ?? p.time);
+    if (!this.lobby && !this.inStudio) this.setLook(this.q.get('map') ?? p.map, this.q.get('time') ?? p.time, this.q.get('weather') ?? p.weather);
   }
   /** ?map= and ?time= pin the look (links, screenshots) */
   private readonly q = new URLSearchParams(location.search);
 
   /** the arena and the time of day (the stage's light and the arena's dressing together) */
-  setLook(map: MapId | string | undefined, time: TimeId | string | undefined): void {
-    const m = MAPS[asMap(map)];
-    const t = lookFor(TIMES[asTime(time)], m);
-    if (this.lookKey === m.id + t.id) return;
-    this.lookKey = m.id + t.id;
-    this.lookNames = `${m.name} · ${t.name}`;
+  setLook(map: MapId | string | undefined, time: TimeId | string | undefined, weather?: WeatherId | string): void {
+    const m0 = MAPS[asMap(map)];
+    const wx = weatherFor(m0, asWeather(weather));
+    const m = mapFor(m0, wx);
+    const t = lightFor(TIMES[asTime(time)], m0, wx);
+    if (this.lookKey === m.id + t.id + wx) return;
+    this.lookKey = m.id + t.id + wx;
+    this.weather = wx;
+    this.lookNames = `${m.name} · ${t.name}${wx === 'clear' ? '' : ' · ' + WEATHERS[wx].name}`;
     carNight.value = 1 - Math.min(1, t.day * 1.4);
     this.stage.setLook(t, m);
     this.arena.setLook(t, m);
@@ -371,7 +375,7 @@ export class Game {
     this.mode = 'attract';
     this.me = -1;
     this.tvSnap = true;
-    if (!this.lobby && !this.inStudio) this.setLook(this.q.get('map') ?? this.ui.profile.map, this.q.get('time') ?? this.ui.profile.time);
+    if (!this.lobby && !this.inStudio) this.setLook(this.q.get('map') ?? this.ui.profile.map, this.q.get('time') ?? this.ui.profile.time, this.q.get('weather') ?? this.ui.profile.weather);
     this.setup(this.botRoster(2, 0.75, false), true);
     this.world.start({ minutes: 99, freeplay: false });
     this.world.phaseT = 0.5;
@@ -656,7 +660,7 @@ export class Game {
     ui.onLobbyOpt = (o) => {
       if (!this.host || !this.lobby) return;
       Object.assign(this.lobby, o);
-      if (o.map || o.time) this.setLook(this.lobby.map, this.lobby.time);
+      if (o.map || o.time || o.weather) this.setLook(this.lobby.map, this.lobby.time, this.lobby.weather);
       this.pushLobby();
     };
     ui.onLobbyKick = (id) => this.host?.kick(id);
@@ -816,6 +820,7 @@ export class Game {
         inMatch: false,
         map: this.ui.profile.map,
         time: this.ui.profile.time,
+        weather: this.ui.profile.weather,
       };
       this.ui.onlineMsg('');
       this.ui.showMenu(false);
@@ -1045,7 +1050,7 @@ export class Game {
     if (m.t === 'welcome') {
       this.myId = m.id;
       this.lobby = m.lobby;
-      this.setLook(m.lobby.map, m.lobby.time);
+      this.setLook(m.lobby.map, m.lobby.time, m.lobby.weather);
       this.ui.onlineMsg('');
       this.ui.showMenu(false);
       this.ui.showLobby(!m.lobby.inMatch);
@@ -1053,7 +1058,7 @@ export class Game {
       if (m.lobby.inMatch) this.ui.toast('A match is on — you are in the next one');
     } else if (m.t === 'lobby') {
       this.lobby = m.lobby;
-      this.setLook(m.lobby.map, m.lobby.time);
+      this.setLook(m.lobby.map, m.lobby.time, m.lobby.weather);
       if (this.mode !== 'guest') this.ui.lobby(m.lobby, this.myId, false);
     } else if (m.t === 'chat') this.ui.chat(m.from, m.text);
     else if (m.t === 'start') {
@@ -1895,6 +1900,15 @@ export class Game {
       this.audio.heatBurn(live && w.heat.dir ? 0.25 + 0.75 * lv : 0, att, 0);
     }
     this.arena.update(this.time, w.pads, this.excite, w.score, this.ui.clockText(w.clock, w.overtime));
+    // the weather: lightning (the sky, the arena and the rain lit, thunder after), the rain's hiss
+    {
+      const storm = this.weather === 'storm';
+      const lt = this.lightning.update(this.time, storm && !this.inStudio);
+      this.stage.lightning(lt.flash, lt.bolt, this.lightning.strike?.az ?? 0, lt.fresh?.seed);
+      this.arena.flash(lt.flash);
+      if (lt.fresh) this.audio.thunder(0.4 + lt.fresh.dist * 3.2, lt.fresh.dist < 0.55);
+      this.audio.rain(this.inStudio ? 0 : this.weather === 'storm' ? 1 : this.weather === 'rain' ? 0.6 : 0);
+    }
     this.updateBoards(dt);
 
     // hud + sound
@@ -2314,6 +2328,9 @@ export class Game {
   }
   /** the arena and time of day, for the boards */
   private lookNames = 'Apex Stadium · Afternoon';
+  /** the weather now, and the storm's lightning */
+  private weather: WeatherId = 'clear';
+  private lightning = new Lightning();
   private logo: THREE.Object3D | null = null;
   /** the garage's car is showing off its boost trail */
   private previewTrail = false;
@@ -2339,8 +2356,8 @@ export class Game {
       this.arena.showroom(true);
     }
     // (back to the next match's arena: the lobby's, or your own pick)
-    else if (this.lobby) this.setLook(this.lobby.map, this.lobby.time);
-    else this.setLook(this.q.get('map') ?? this.ui.profile.map, this.q.get('time') ?? this.ui.profile.time);
+    else if (this.lobby) this.setLook(this.lobby.map, this.lobby.time, this.lobby.weather);
+    else this.setLook(this.q.get('map') ?? this.ui.profile.map, this.q.get('time') ?? this.ui.profile.time, this.q.get('weather') ?? this.ui.profile.weather);
   }
 
   private garage(dt: number): void {

@@ -37,9 +37,12 @@ export interface GradeLook {
 }
 
 export const GRADES: Record<string, GradeLook> = {
-  morning: { black: 0.022, contrast: 0.34, pivot: 0.44, sat: 1.12, vib: 0.36, green: 0.5, blue: 0.4, warm: 0.45, shadow: [0.94, 0.98, 1.07], mid: [1.02, 1.0, 0.97], high: [1.07, 1.01, 0.9], exposure: 0.16 },
-  day: { black: 0.03, contrast: 0.36, pivot: 0.45, sat: 1.12, vib: 0.34, green: 0.6, blue: 0.5, warm: 0.35, shadow: [0.93, 0.98, 1.07], mid: [1.0, 1.0, 1.0], high: [1.04, 1.02, 0.96], exposure: 0.02 },
-  sunset: { black: 0.025, contrast: 0.36, pivot: 0.42, sat: 1.16, vib: 0.42, green: 0.45, blue: 0.35, warm: 0.7, shadow: [0.97, 0.94, 1.07], mid: [1.04, 0.99, 0.97], high: [1.1, 1.0, 0.86], exposure: 0.18 },
+  morning: { black: 0.028, contrast: 0.4, pivot: 0.44, sat: 1.18, vib: 0.42, green: 0.5, blue: 0.4, warm: 0.45, shadow: [0.94, 0.98, 1.07], mid: [1.02, 1.0, 0.97], high: [1.07, 1.01, 0.9], exposure: 0.16 },
+  day: { black: 0.036, contrast: 0.42, pivot: 0.45, sat: 1.18, vib: 0.4, green: 0.6, blue: 0.5, warm: 0.35, shadow: [0.93, 0.98, 1.07], mid: [1.0, 1.0, 1.0], high: [1.04, 1.02, 0.96], exposure: 0.02 },
+  sunset: { black: 0.031, contrast: 0.42, pivot: 0.42, sat: 1.22, vib: 0.48, green: 0.45, blue: 0.35, warm: 0.7, shadow: [0.97, 0.94, 1.07], mid: [1.04, 0.99, 0.97], high: [1.1, 1.0, 0.86], exposure: 0.18 },
+  // rain and storms by day: cool, flatter, the colour pulled back (the lamps and the paint still sing)
+  rain: { black: 0.03, contrast: 0.32, pivot: 0.42, sat: 0.92, vib: 0.3, green: 0.4, blue: 0.45, warm: 0.3, shadow: [0.92, 0.97, 1.08], mid: [0.98, 1.0, 1.02], high: [1.0, 1.02, 1.04], exposure: 0.12 },
+  storm: { black: 0.035, contrast: 0.4, pivot: 0.38, sat: 0.88, vib: 0.32, green: 0.38, blue: 0.5, warm: 0.4, shadow: [0.88, 0.95, 1.12], mid: [0.97, 0.99, 1.03], high: [1.02, 1.02, 1.04], exposure: 0.1 },
   night: { black: 0.035, contrast: 0.44, pivot: 0.36, sat: 1.12, vib: 0.4, green: 0.5, blue: 0.6, warm: 0.5, shadow: [0.86, 0.94, 1.16], mid: [0.98, 1.0, 1.04], high: [1.05, 1.02, 0.96], exposure: 0.04 },
 };
 

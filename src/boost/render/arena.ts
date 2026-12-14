@@ -1,3 +1,4 @@
+import { rainfall } from './weather.ts';
 import * as THREE from 'three';
 import { mergeStatic } from '../../core/mergeStatic';
 import { chromebook } from '../../core/chromebook';
@@ -45,6 +46,8 @@ const TH = {
   uRim: { value: new THREE.Vector2(6600, 4300) },
   /** the canopy over the upper tier is up (its shadow falls across the crowd) */
   uRoofOn: { value: 0 },
+  /** rain: how soaked the pitch is (0 dry … 1 a storm's), and the clock its splashes run on */
+  uWet: { value: 0 },
   /** what's driven over the turf (see wear.ts) */
   uWear,
   uWearOn,
@@ -63,6 +66,7 @@ uniform sampler2D uWear;
 uniform float uWearOn;
 uniform vec4 uSunSh;
 uniform float uRoofOn;
+uniform float uWet;
 uniform vec2 uRim;
 float bbHash(vec2 p){ p = fract(p*vec2(233.34,851.73)); p += dot(p, p+23.45); return fract(p.x*p.y); }
 float bbNoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
@@ -215,6 +219,8 @@ function simPatch(mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial, 
       .replace('#include <common>', '#include <common>\nvarying vec3 vSim;\nvarying vec2 vBB;\n' + GLSL_COMMON + decl)
       .replace('#include <map_fragment>', frag)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += bbEmit;')
+      // (a patch that defines BB_WET gives a roughness bbWetR the surface is at most: wet, it shines)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n#ifdef BB_WET\nroughnessFactor = min(roughnessFactor, bbWetR);\n#endif')
       // (a patch that defines BB_NRM gives a height bbH, in metres, to relief the surface with)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifdef BB_NRM\nnormal = bbBump(-vViewPosition, normal, vec2(dFdx(bbH), dFdy(bbH)), faceDirection);\n#endif');
     if (chromebook()) sh.fragmentShader = leanShader(sh.fragmentShader);
@@ -231,6 +237,8 @@ export interface ArenaView {
   root: THREE.Group;
   setDay(day: boolean): void;
   setLook(t: TimeLook, map: MapLook): void;
+  /** lightning lighting the rain (0 none) */
+  flash(k: number): void;
   /** 0 low … 2 high: how much grass grows */
   setQuality(q: number): void;
   update(t: number, pads: Float32Array, excite: number, score: [number, number], clock: string): void;
@@ -699,6 +707,35 @@ function pitch(): THREE.Mesh {
     #ifndef BB_LEAN
     col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vec3(P, 0.0)) * (1.0 - gIn));
     #endif
+    // rain: the turf soaked darker and shining, water lying in the low spots (mirror-smooth, the
+    // floodlights in them), and close in, every drop landing: rings spreading in the puddles, a dimple
+    // and a fleck of spray on the grass
+    float bbWetR = 1.0;
+    #define BB_WET
+    if (uWet > 0.0) {
+      float wk = uWet * (1.0 - snowK) * (1.0 - L * 0.4);
+      // (small and few: in the low spots, thinning out toward their edges)
+      float pn = bbNoise(P * 0.0021) * 0.55 + bbNoise(P * 0.009 + 3.0) * 0.3 + bbNoise(P * 0.03 + 7.0) * 0.15;
+      float pud = smoothstep(0.69 - uWet * 0.03, 0.74 - uWet * 0.03, pn) * wk * (1.0 - gIn) * (1.0 - L);
+      col *= mix(1.0, 0.66, wk);
+      col = mix(col, col * 0.62 + vec3(0.004, 0.006, 0.008), pud * 0.8);
+      bbWetR = mix(mix(0.85, 0.4, wk), 0.07, pud);
+      #ifndef BB_LEAN
+      // (only near enough for a drop to be bigger than a pixel)
+      float near = 1.0 - smoothstep(2.0, 6.0, fw);
+      if (near > 0.0) {
+        vec2 cell = floor(P / 46.0);
+        vec2 f = P - (cell + 0.5) * 46.0;
+        float hR = bbHash(cell);
+        float ph = fract(uClock * (0.9 + 0.8 * hR) * (0.7 + uWet * 0.6) + hR * 7.0);
+        vec2 off = (vec2(bbHash(cell + 17.0 + floor(uClock * 0.9 + hR * 7.0)), bbHash(cell + 41.0 + floor(uClock * 0.9 + hR * 7.0))) - 0.5) * 22.0;
+        float dist = length(f - off);
+        float ring = exp(-pow((dist - ph * 21.0) / 2.2, 2.0)) * (1.0 - ph);
+        bbH += ring * 0.0024 * near * (0.25 + 0.75 * pud) * uWet;
+        col *= 1.0 + ring * near * 0.25 * (1.0 - pud) * uWet;
+      }
+      #endif
+    }
     diffuseColor.rgb *= col;
     float glowK = mix(1.0, 0.45, uDay);
     #ifdef BB_LEAN
@@ -2824,6 +2861,12 @@ function snowfall(uT: { value: number }, lean: boolean): THREE.Group {
   const grp = new THREE.Group();
   const uCam = { value: new THREE.Vector3() };
   const uH = { value: 900 };
+  const uAmt = { value: 1 };
+  const uWindK = { value: 1 };
+  grp.userData.set = (amt: number, wind: number) => {
+    uAmt.value = amt;
+    uWindK.value = wind;
+  };
   const layer = (n: number, box: [number, number, number], size: [number, number], near: boolean) => {
     const pos = new Float32Array(n * 3);
     const seed = new Float32Array(n);
@@ -2838,20 +2881,21 @@ function snowfall(uT: { value: number }, lean: boolean): THREE.Group {
     g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
     const B = `vec3(${box.map((v) => v.toFixed(1)).join(', ')})`;
     const m = new THREE.ShaderMaterial({
-      uniforms: { uTime: uT, uDayS: uDay, uCam, uH },
+      uniforms: { uTime: uT, uDayS: uDay, uCam, uH, uAmt, uWindK },
       transparent: true,
       depthWrite: false,
       fog: false,
       vertexShader: /* glsl */ `
         attribute float seed;
-        uniform float uTime; uniform vec3 uCam; uniform float uH;
+        uniform float uTime; uniform vec3 uCam; uniform float uH; uniform float uAmt; uniform float uWindK;
         varying float vA; varying float vS;
         void main(){
           vec3 B = ${B};
+          if (seed > uAmt) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; vA = 0.0; vS = 0.0; return; }
           // fall, flutter, the wind and its gusts (sim cm, z up)
           float fall = 85.0 + seed * 70.0;
           float gust = 0.5 + 0.5 * sin(uTime * 0.37 + position.x * 2.0) * sin(uTime * 0.23 + 1.3);
-          vec3 drift = vec3(vec2(0.85, 0.5) * (40.0 + 110.0 * gust) * uTime, -fall * uTime);
+          vec3 drift = vec3(vec2(0.85, 0.5) * (40.0 + 110.0 * gust) * uWindK * uTime, -fall * mix(1.0, 1.6, uWindK - 1.0) * uTime);
           drift.xy += vec2(sin(uTime * (0.7 + seed * 1.1) + seed * 40.0), cos(uTime * (0.6 + seed * 0.9) + seed * 17.0)) * (18.0 + 30.0 * seed);
           ${near
             ? '/* wrapped round the camera: always a full box of air in front of it */ vec3 p = uCam + (fract(position + drift / B - uCam / B) - 0.5) * B;'
@@ -2937,6 +2981,9 @@ export function buildArena(): ArenaView {
   const snow = snowfall(uT, lean);
   snow.visible = false;
   root.add(snow);
+  const rain = rainfall(uT, lean);
+  rain.group.visible = false;
+  root.add(rain.group);
   leanLit(root);
   let curMap: MapLook = MAPS.apex;
   let curTime: TimeLook = TIMES.day;
@@ -2970,7 +3017,8 @@ export function buildArena(): ArenaView {
         // (the key light's direction in three's frame → the sim's: x, −z, y)
         const [kx, ky, kz] = t.keyDir;
         const h = Math.hypot(kx, kz) || 1;
-        const k = map.surround === 'ocean' || lean ? 0 : t.id === 'morning' ? 0.9 : t.id === 'sunset' ? 0.55 : t.id === 'day' ? 0.85 : 0;
+        // (no sun's shadow under the grey of rain or a storm)
+        const k = map.surround === 'ocean' || lean || t.disc <= 0 ? 0 : t.id === 'morning' ? 0.9 : t.id === 'sunset' ? 0.55 : t.id === 'day' ? 0.85 : 0;
         TH.uSunSh.value.set(kx / h, -kz / h, Math.max(0.01, ky) / h, k);
         TH.uRim.value.set(...((map.tiers === 2 ? [6600, 4300] : [3600, 2000]) as [number, number]));
         TH.uRoofOn.value = map.roof && map.tiers === 2 ? 1 : 0;
@@ -3006,7 +3054,14 @@ export function buildArena(): ArenaView {
       }
       li.userData.theme(t);
       rf.visible = map.roof;
-      snow.visible = map.theme.frost > 0.5;
+      // the weather: snow (Frostpeak always; heavier in its rain, a blizzard in its storms), or rain
+      const frosty = map.theme.frost > 0.5;
+      snow.visible = frosty;
+      (snow.userData.set as (a: number, w: number) => void)(1, frosty && t.wx === 'storm' ? 3 : frosty && t.wx === 'rain' ? 1.6 : 1);
+      const wet = !frosty && (t.wx === 'rain' || t.wx === 'storm');
+      rain.group.visible = wet;
+      rain.set(t.wx === 'storm' ? 1 : 0.55, t.wx === 'storm' ? 1 : 0);
+      TH.uWet.value = !wet ? 0 : t.wx === 'storm' ? 1 : 0.8;
       for (const [id, sv] of surroundBy) if (sv) sv.group.visible = id === map.id;
       if (!surroundBy.has(map.id)) {
         // (Chromebook mode: the scenery round the stadium stays out; the sky and the haze are enough)
@@ -3022,19 +3077,25 @@ export function buildArena(): ArenaView {
         if (sp) root.add(sp.group);
       }
     },
+    flash(k) {
+      rain.uFlash.value = k;
+    },
     heatTarget(dir, k) {
       heatDir = dir;
       heatHot = dir ? 0.6 + 0.4 * k : 0;
     },
     showroom(on) {
       // (everything but the pitch, its grass and the scenery: hidden, then put back as it was)
-      const bowl: THREE.Object3D[] = [sh, goals[-1], goals[1], pd.group, rf, scr.group, snow, ...standsBy.values(), ...lightsBy.values(), ...[...specBy.values()].filter((x): x is Spectacle => !!x).map((x) => x.group)];
+      const bowl: THREE.Object3D[] = [sh, goals[-1], goals[1], pd.group, rf, scr.group, snow, rain.group, ...standsBy.values(), ...lightsBy.values(), ...[...specBy.values()].filter((x): x is Spectacle => !!x).map((x) => x.group)];
       if (on) {
         if (!hidden) hidden = bowl.map((o) => [o, o.visible] as [THREE.Object3D, boolean]);
         for (const o of bowl) o.visible = false;
       } else if (hidden) {
         for (const [o, v] of hidden) o.visible = v;
         hidden = null;
+        // (the look may have changed while the showroom was up, a lobby's arena or weather say:
+        // what's shown is put right for the one that's on now)
+        view.setLook(curTime, curMap);
       }
     },
     banner(items) {

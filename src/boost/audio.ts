@@ -379,6 +379,74 @@ export class Audio {
     o.stop(t + 1.2);
   }
 
+  /** the rain's hiss on the stadium (0 none … 1 a storm's downpour), eased in and out; a storm
+   * adds the drumming on the roof below it */
+  private rainBed: { hiss: GainNode; drum: GainNode } | null = null;
+  rain(level: number): void {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    if (!this.rainBed) {
+      if (level <= 0) return;
+      const mk = (type: BiquadFilterType, f: number, q: number, rate: number) => {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noise;
+        src.loop = true;
+        src.playbackRate.value = rate;
+        const filt = ctx.createBiquadFilter();
+        filt.type = type;
+        filt.frequency.value = f;
+        filt.Q.value = q;
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        src.connect(filt).connect(g).connect(this.master);
+        src.start();
+        return g;
+      };
+      this.rainBed = { hiss: mk('highpass', 1800, 0.4, 1.3), drum: mk('bandpass', 420, 0.7, 0.9) };
+    }
+    const t = ctx.currentTime;
+    this.rainBed.hiss.gain.setTargetAtTime(level * 0.11, t, 0.8);
+    this.rainBed.drum.gain.setTargetAtTime(Math.max(0, level - 0.6) * 0.16, t, 0.8);
+  }
+
+  /** thunder: a crack (if it's close) and a long rolling rumble, after a delay (further: later) */
+  thunder(delay: number, close: boolean): void {
+    if (!this.ctx) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime + delay;
+    const len = close ? 5 : 6.5;
+    const n = ctx.createBufferSource();
+    n.buffer = this.noise;
+    n.loop = true;
+    n.playbackRate.value = close ? 0.7 : 0.45;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(close ? 2400 : 700, t);
+    f.frequency.exponentialRampToValueAtTime(close ? 220 : 160, t + 0.6);
+    f.frequency.exponentialRampToValueAtTime(70, t + len);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(close ? 0.9 : 0.45, t + (close ? 0.02 : 0.25));
+    // (it rolls: swells again once or twice as it dies away)
+    g.gain.exponentialRampToValueAtTime(close ? 0.3 : 0.2, t + 0.9);
+    g.gain.exponentialRampToValueAtTime(close ? 0.42 : 0.3, t + 1.6);
+    g.gain.exponentialRampToValueAtTime(0.12, t + 2.8);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    n.connect(f).connect(g).connect(this.master);
+    n.start(t, Math.random() * 1.5);
+    n.stop(t + len + 0.1);
+    const o = ctx.createOscillator();
+    o.frequency.setValueAtTime(close ? 55 : 40, t);
+    o.frequency.exponentialRampToValueAtTime(26, t + 2.5);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(close ? 0.5 : 0.3, t + 0.15);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 3);
+    o.connect(og).connect(this.master);
+    o.start(t);
+    o.stop(t + 3.1);
+  }
+
   goal(): void {
     if (!this.ctx) return;
     this.explosion(1, 0, true);
