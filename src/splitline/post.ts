@@ -240,6 +240,13 @@ export class Post {
   /** how strongly the lens bends the picture (first person: an action camera; chase: nearly rectilinear) */
   setLens(k: number) { if (this.lens) this.lens.uniforms.get('uK')!.value = k; }
 
+  /** 0..1: at speed the picture closes in at the corners and the lens fringes harder (tunnel vision) */
+  setSpeed(k: number) {
+    this.vignette.darkness = 0.42 + 0.26 * k;
+    this.vignette.offset = 0.3 - 0.07 * k;
+    if (this.lens) this.lens.uniforms.get('uCA')!.value = 0.003 + 0.005 * k;
+  }
+
   setExposure(e: number) { this.exposure.uniforms.get('uExp')!.value = e; }
 
   cut() { this.havePrev = false; }

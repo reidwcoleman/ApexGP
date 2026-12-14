@@ -53,6 +53,8 @@ export type BikeEvent = 'lowside' | 'highside' | 'scrape' | 'land' | 'lock' | 'l
 export class BikeSim {
   s = 0; d = 7; psi = 0; v = 0;
   lean = 0; leanRate = 0; leanTarget = 0;
+  /** lean a knock has put into the bike on top of what its turn needs (dies away) */
+  leanKick = 0;
   steer = 0; yawRate = 0;
   gear = 1; rpm = 1200; clutch = 0; shiftT = 0; autoShift = true;
   throttle = 0; brake = 0; latAcc = 0; lonAcc = 0; offroad = 0;
@@ -252,43 +254,42 @@ export class BikeSim {
     if (this.fork >= 0.12 || this.fork <= -0.04) this.forkV *= -0.2;
     if (this.shock >= 0.08 || this.shock <= -0.03) this.shockV *= -0.2;
 
-    // ---- where the rider wants the bike: the bars ask for a lean; released, the rider holds the road's line
+    // ---- where the rider wants the bike. Left alone, a rider holds the road's line. The bars ask for a
+    // drift across it: so many metres a second toward that side (a lane a second, near enough, at any
+    // speed), which is a heading a few degrees off the road's. Let go and the bike is brought back to
+    // run along the road. So the input says where to go, a tap is a nudge and not a swerve that has to
+    // be caught, and a bend in the road is ridden for you unless you choose another line through it.
     const vk = this.v * 3.6;
-    const maxLean = THREE.MathUtils.degToRad(Math.min(50, 8 + vk * 0.42));
+    const maxLean = THREE.MathUtils.degToRad(Math.min(46, 12 + vk * 0.5));
     const kRoad = this.cl.curvAt(this.s);
-    const holdYaw = this.psi * 1.5 - kRoad * this.v;
-    const holdLean = THREE.MathUtils.clamp(Math.atan((holdYaw * Math.max(this.v, 3)) / G), -0.5, 0.5);
-    const free = 1 - Math.min(1, Math.abs(inp.steer) * 1.6);
-    this.leanTarget = -Math.sign(inp.steer) * Math.pow(Math.abs(inp.steer), 1.5) * maxLean + holdLean * free * (this.v > 4 ? 1 : 0);
-    // with a wheel in the air there is little to steer with: the body's weight only
-    if (Math.abs(this.pitch) > 0.06) this.leanTarget = THREE.MathUtils.clamp(this.leanTarget, -0.13, 0.13);
+    const psiMax = THREE.MathUtils.clamp((2.4 + 0.024 * this.v) / Math.max(this.v, 6), 0.04, 0.42);
+    // (and into a cross-wind, most of the way: a steady wind is leaned against, a gust still moves the bike)
+    const psiWant = inp.steer * psiMax - (this.windV * 0.7) / Math.max(this.v, 6);
     // tuck in behind the screen on a long pull
     const tuckWant = this.v > 36 && this.throttle > 0.6 && Math.abs(inp.steer) < 0.3 && !this.trick ? 1 : 0;
     this.tuck += (tuckWant - this.tuck) * Math.min(1, dt * 2.5);
 
-    // ---- the front end: the rider's roll controller sets the bars, the bars set the yaw rate
+    // ---- turning. The yaw rate that closes the heading error (as hard as a lane change is ridden: some
+    // 38 degrees of lean, less with a wheel in the air), on top of the yaw rate the road's bend takes,
+    // inside what the tyres can give. The bike takes a moment to roll into it: a light bike rolls faster
+    // than a heavy one, and anything rolls slower at speed. Its lean is the lean that turn needs, which
+    // is what a rider sees and feels; the bars flick the other way while it rolls in (countersteer).
     const k = kRoad;
     if (this.v > 3) {
-      // the rider can roll a light bike faster than a heavy one, and anything slower at speed (gyroscopes)
       const agility = sp.id === 'r6' ? 1.15 : sp.id === 'h2' ? 0.85 : 1;
-      const wn = THREE.MathUtils.lerp(6.5, 3.4, Math.min(1, this.v / 80)) * agility;
-      const accDes = THREE.MathUtils.clamp(wn * wn * (this.leanTarget - this.lean) - 2 * 0.95 * wn * this.leanRate, -9, 9);
+      // (38 degrees into a lane change; coming back to the road's line the rider is firmer about it)
+      const back = Math.abs(psiWant) < Math.abs(this.psi) && this.psi * psiWant >= 0;
+      const laneLean = Math.abs(this.pitch) > 0.06 ? 0.13 : Math.min(maxLean, back ? 0.77 : 0.66);
+      const laneR = (G * Math.tan(laneLean)) / this.v;
       // the rider asks only what the tyres can give (90 % of the grip left after drive / braking)
-      const aAvail = mu * G * Math.sqrt(Math.max(0.05, 1 - Math.pow(Math.abs(this.lonAcc) / (mu * G), 2))) * 0.9;
-      const rCmd = THREE.MathUtils.clamp((G * Math.sin(this.lean) - H_CG * accDes) / (this.v * Math.cos(this.lean)), -aAvail / this.v, aAvail / this.v);
-      let steer = Math.atan((rCmd * WB) / this.v) / Math.cos(RAKE);
-      // a tank-slapper: the bars shake themselves, the rider fights it
-      if (this.wobble > 0.01) {
-        this.wobblePhase += dt * 2 * Math.PI * 9;
-        steer += Math.sin(this.wobblePhase) * this.wobble * 0.08;
-        this.wobble *= Math.exp(-dt * (this.throttle > 0.3 ? 1.6 : 0.8));
-      }
-      const maxSteer = THREE.MathUtils.lerp(0.5, 0.06, Math.min(1, this.v / 40));
-      steer = THREE.MathUtils.clamp(steer, -maxSteer, maxSteer);
-      this.steer += THREE.MathUtils.clamp(steer - this.steer, -2.5 * dt, 2.5 * dt);
-      let r = (this.v * Math.tan(this.steer * Math.cos(RAKE))) / WB;
-      // the tyres hold only so much: past that the bike runs wide and the slide builds
       const aMax = mu * G * Math.sqrt(Math.max(0.05, 1 - Math.pow(Math.abs(this.lonAcc) / (mu * G), 2)));
+      const rCap = Math.min((aMax * 0.9) / this.v, (G * Math.tan(maxLean)) / this.v);
+      // (the error a tenth of a second on, at the rate the bike is already turning: it eases off before it arrives)
+      const ahead = this.psi - psiWant - (this.yawRate + kRoad * this.v) * 0.1;
+      const rWant = THREE.MathUtils.clamp(THREE.MathUtils.clamp(ahead * 4, -laneR, laneR) - kRoad * this.v, -rCap, rCap);
+      const lam = THREE.MathUtils.lerp(11, 7.5, Math.min(1, this.v / 80)) * agility;
+      let r = this.yawRate + (rWant - this.yawRate) * (1 - Math.exp(-dt * lam));
+      // the tyres hold only so much: past that the bike runs wide and the slide builds
       const aLat = this.v * r;
       this.gripUse = Math.abs(aLat) / aMax;
       if (Math.abs(aLat) > aMax) {
@@ -297,11 +298,23 @@ export class BikeSim {
       } else this.slide = Math.max(0, this.slide - dt * 1.5);
       this.yawRate = r;
       this.latAcc = this.v * r;
-      // roll
-      const acc = (G * Math.sin(this.lean) - this.latAcc * Math.cos(this.lean)) / H_CG;
-      this.leanRate += acc * dt;
-      this.leanRate *= Math.exp(-dt * 0.6);
-      this.lean += this.leanRate * dt;
+      // the lean that goes with the turn (plus whatever a knock has put into it, dying away)
+      const was = this.lean;
+      this.leanKick *= Math.exp(-dt * 3);
+      this.lean += (Math.atan(this.latAcc / G) + this.leanKick - this.lean) * (1 - Math.exp(-dt * 16));
+      this.leanRate = (this.lean - was) / Math.max(dt, 1e-4);
+      this.leanTarget = Math.atan((rWant * this.v) / G);
+      // the bars: turned for the corner, and against the roll while the bike is still going over
+      let steer = Math.atan((r * WB) / this.v) / Math.cos(RAKE) - this.leanRate * 0.02 * Math.min(1, 12 / this.v);
+      // a tank-slapper: the bars shake themselves, the rider fights it
+      if (this.wobble > 0.01) {
+        this.wobblePhase += dt * 2 * Math.PI * 9;
+        steer += Math.sin(this.wobblePhase) * this.wobble * 0.08;
+        this.lean += Math.sin(this.wobblePhase) * this.wobble * 0.012;
+        this.wobble *= Math.exp(-dt * (this.throttle > 0.3 ? 1.6 : 0.8));
+      }
+      const maxSteer = THREE.MathUtils.lerp(0.5, 0.06, Math.min(1, this.v / 40));
+      this.steer += THREE.MathUtils.clamp(THREE.MathUtils.clamp(steer, -maxSteer, maxSteer) - this.steer, -2.5 * dt, 2.5 * dt);
     } else {
       // walking pace: plain steering, the bike held upright
       this.steer += (inp.steer * -0.5 - this.steer) * Math.min(1, dt * 6);
@@ -332,7 +345,7 @@ export class BikeSim {
     this.d += dd;
     this.psi += dpsi;
     this.v *= 1 - dvFrac;
-    this.leanRate += dpsi * 3;
+    this.leanKick = THREE.MathUtils.clamp(this.leanKick + dpsi * 0.9, -0.3, 0.3);
     this.wobble = Math.min(1, this.wobble + shake);
   }
   shift(dir: number) {
@@ -364,6 +377,11 @@ export class Rider {
   private mirrorTick = 0;
   headlight: THREE.SpotLight;
   private lastDash = 0;
+  private buff = 0; private buffSide = 0; private push = 0; private fovNow = 80;
+  /** 0 at town speeds .. 1 flat out: how hard the lens, the wind and the sound are leaning on the rider */
+  speedK = 0;
+  /** the bow wave of a car passed close: side -1 / +1, strength 0..1 */
+  gust(side: number, strength: number) { this.buffSide = side; this.buff = Math.min(1.2, Math.max(this.buff, strength)); }
   /** Chromebook mode: a quarter of the dash's pixels, redrawn half as often */
   lean = false;
   private unseen: THREE.Object3D[] | null = null;
@@ -806,18 +824,30 @@ export class Rider {
     // the head: counter-leans part of the bike's roll, looks into the turn, buffets in the wind
     const v = sim.v;
     const wind = Math.min(1, Math.max(0, (v - 25) / 60));
+    // past 120 mph the air has the helmet by the chin: the buffeting doubles and gets quicker
+    const gale = Math.min(1, Math.max(0, (v - 52) / 36));
     const vib = sim.rpm / sim.spec.redline;
+    // a car passed close throws its bow wave at the rider: a shove away from it and a shake, gone in a third of a second
+    this.buff *= Math.exp(-dt * 7);
+    const amp = wind * (1 + 1.3 * gale) + this.buff * 2.2;
     this.shake.set(
-      fbm1(t * 9, 3, 3) * 0.006 * wind + Math.sin(t * sim.rpm / 60 * 2) * 0.0006 * vib,
-      fbm1(t * 7.3, 5, 3) * 0.005 * wind + fbm1(sim.s / 3, 9, 2) * 0.004 * Math.min(1, v / 20),
+      fbm1(t * (9 + 7 * gale), 3, 3) * 0.006 * amp + Math.sin(t * sim.rpm / 60 * 2) * 0.0006 * vib - this.buffSide * this.buff * 0.018,
+      fbm1(t * (7.3 + 6 * gale), 5, 3) * 0.005 * amp + fbm1(sim.s / 3, 9, 2) * 0.004 * Math.min(1, v / 20),
       0,
     );
-    this.head.position.set(this.shake.x - sim.lean * 0.06, 1.265 - sim.tuck * 0.085 + this.shake.y - sim.brake * 0.02 + sim.forkV * 0.004, 0.56 - sim.tuck * 0.09 - sim.brake * 0.05);
+    // (hard on the gas the rider is pressed back, hard on the brakes thrown forward)
+    this.push += (THREE.MathUtils.clamp(sim.lonAcc, -10, 12) - this.push) * Math.min(1, dt * 6);
+    this.head.position.set(this.shake.x - sim.lean * 0.06, 1.265 - sim.tuck * 0.085 + this.shake.y - sim.brake * 0.02 + sim.forkV * 0.004, 0.56 - sim.tuck * 0.09 - sim.brake * 0.05 + Math.max(0, this.push) * 0.0045);
     this.head.rotation.order = 'YXZ';
-    this.head.rotation.z = -sim.lean * 0.42 + fbm1(t * 5.1, 11, 2) * 0.012 * wind;
+    this.head.rotation.z = -sim.lean * 0.42 + fbm1(t * (5.1 + 5 * gale), 11, 2) * 0.012 * amp + this.buffSide * this.buff * 0.03;
     this.head.rotation.y = -sim.lean * 0.18 + fbm1(t * 3.7, 13, 2) * 0.008 * wind;
     this.head.rotation.x = -0.06 + sim.tuck * 0.05 - sim.lonAcc * 0.003 - sim.pitch * 0.35 + fbm1(t * 6.2, 17, 2) * 0.006 * wind;
-    if (this.view === 'pov') { this.camera.fov = 82 + fovK * 7; this.camera.updateProjectionMatrix(); }
+    // the view opens up with speed (the road pours in from the edges) and kicks wider under hard drive or a close pass
+    void fovK;
+    this.speedK = THREE.MathUtils.smoothstep(v, 10, 92);
+    const fovWant = 78 + this.speedK * 24 + Math.max(0, this.push) * 0.28 + this.buff * 2.5;
+    this.fovNow += (fovWant - this.fovNow) * Math.min(1, dt * 5);
+    if (this.view === 'pov') { this.camera.fov = this.fovNow; this.camera.updateProjectionMatrix(); }
     void dt;
     if (this.gripMarks.length === 2) {
       this.root.updateMatrixWorld(true);
@@ -880,7 +910,7 @@ export function viewCamera(r: Rider, scene: THREE.Scene, sim: BikeSim, t: number
   look.y += 0.72;
   cam.up.set(0, 1, 0).applyAxisAngle(fwd, -sim.lean * 0.22);
   cam.lookAt(look);
-  cam.fov = 56 + Math.min(1, Math.max(0, (sim.v - 20) / 60)) * 10;
+  cam.fov = 54 + r.speedK * 20;
   cam.updateProjectionMatrix();
 }
 

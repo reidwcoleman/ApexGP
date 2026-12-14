@@ -363,7 +363,8 @@ function readInput(dt: number): Input & { pause: boolean; restart: boolean; togg
   let thr = k('KeyW', 'ArrowUp') || touchState.gas ? 1 : 0;
   let brk = k('KeyS', 'ArrowDown', 'Space') || touchState.brake ? 1 : 0;
   const want = (k('KeyD', 'ArrowRight') || touchState.right ? 1 : 0) - (k('KeyA', 'ArrowLeft') || touchState.left ? 1 : 0);
-  const rate = want === 0 ? 6 : Math.sign(want) !== Math.sign(steerKb) && steerKb !== 0 ? 7 : 1.8;
+  // (keys: a quarter second to full, quicker back through centre; a tap is a small ask)
+  const rate = want === 0 ? 14 : Math.sign(want) !== Math.sign(steerKb) && steerKb !== 0 ? 9 : 4;
   steerKb += THREE.MathUtils.clamp(want - steerKb, -rate * dt, rate * dt);
   let steer = steerKb;
   let up = p('KeyE', 'ShiftRight'), down = p('KeyQ', 'ControlRight');
@@ -556,7 +557,11 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) setPa
 function onPass(e: { car: Car; gap: number; rel: number }) {
   if (state !== 'ride') return;
   const side = Math.sign(e.car.d - sim.d) || 1;
-  if (e.gap < 1.6 && e.gap > -0.5) sound.whoosh(side, Math.max(0, 1 - e.gap / 1.6), e.rel);
+  if (e.gap < 1.6 && e.gap > -0.5) {
+    sound.whoosh(side, Math.max(0, 1 - e.gap / 1.6), e.rel);
+    // (and its bow wave: a shove and a shake, harder the closer and the faster the pass)
+    rider.gust(side, Math.max(0, 1 - e.gap / 1.6) * Math.min(1, e.rel / 45) * (e.car.v.truck ? 1.5 : 1));
+  }
   if (!mode.scored || sim.v < 20 || e.gap > 1.5) return;
   const close = Math.max(0, 1 - Math.max(0, e.gap) / 1.5);
   const label = e.gap < 0.35 ? 'Razor' : e.gap < 0.8 ? 'Close' : 'Near miss';
@@ -856,6 +861,7 @@ function frame(now: number) {
       rider.hideUnseen(pov);
     }
     post.setLens(rider.view === 'pov' ? 0.2 : 0.06);
+    post.setSpeed(state === 'ride' ? rider.speedK : 0);
   } else {
     // keep the bike sliding where the sim puts it
     rider.hideUnseen(false);
