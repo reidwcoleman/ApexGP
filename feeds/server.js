@@ -123,7 +123,33 @@ const refuse = (socket, code, text) => {
   socket.end(`HTTP/1.1 ${code} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 };
 
+// Solder, the Arduino page on the games list, compiles sketches on the home computer
+// (~/Solder, port 5310). /arduino/api/... is passed on to it. The cloud copy has no compiler.
+const SOLDER = process.env.SOLDER_URL ?? (process.env.K_SERVICE ? '' : 'http://127.0.0.1:5310');
+function toSolder(req, res) {
+  const origin = req.headers.origin || '';
+  const allowed = ORIGINS.includes(origin) || LOCAL.test(origin);
+  const head = { 'Cache-Control': 'no-store', Vary: 'Origin' };
+  if (allowed) Object.assign(head, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Max-Age': '600' });
+  const fail = (code, error) => { res.writeHead(code, { ...head, 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error })); };
+  if (!allowed) return fail(403, 'Forbidden');
+  if (req.method === 'OPTIONS') { res.writeHead(204, head); return res.end(); }
+  if (!SOLDER || !req.url.startsWith('/arduino/api/') || !['GET', 'POST'].includes(req.method)) return fail(404, 'Not found');
+  const up = http.request(SOLDER + req.url.slice('/arduino'.length), {
+    method: req.method,
+    headers: { 'content-type': 'application/json', 'x-solder-remote': '1' },
+    timeout: 5 * 60e3,
+  }, (r) => {
+    res.writeHead(r.statusCode || 502, { ...head, 'Content-Type': r.headers['content-type'] || 'application/json' });
+    r.pipe(res);
+  });
+  up.on('timeout', () => up.destroy(new Error('timeout')));
+  up.on('error', () => { if (!res.headersSent) fail(503, 'The compiler is offline right now.'); else res.end(); });
+  req.pipe(up);
+}
+
 const server = http.createServer((req, res) => {
+  if (req.url && req.url.startsWith('/arduino/')) return toSolder(req, res);
   const origin = req.headers.origin;
   const head = { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
   if (origin && (ORIGINS.includes(origin) || LOCAL.test(origin))) head['Access-Control-Allow-Origin'] = origin;
