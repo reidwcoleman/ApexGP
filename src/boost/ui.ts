@@ -313,6 +313,7 @@ export class UI {
     <div class="logo"><b>BOOST</b><i>BALL</i><small>Rocket-powered car soccer</small></div>
     <div class="screen" id="s-main">
       <button class="mbtn primary" id="b-friends"><i class="ic">${ICON.friends}</i><span>Play with friends<em>Online lobby · share a code</em></span><b class="n">01</b></button>
+      <div class="joinrow" id="join-main"><input type="text" class="jcode" id="i-code-main" maxlength="200" placeholder="CODE" aria-label="Friend's lobby code" autocomplete="off" spellcheck="false" /><button class="jbtn" id="b-join-main"><span>Join a friend<em>Type their 4-letter code</em></span><i class="ic">${ICON.go}</i></button></div>
       <button class="mbtn" data-go="s-play"><i class="ic">${ICON.bots}</i><span>Play vs bots<em>1v1 · 2v2 · 3v3</em></span><b class="n">02</b></button>
       <button class="mbtn" id="b-free"><i class="ic">${ICON.free}</i><span>Free play<em>Just you and the ball</em></span><b class="n">03</b></button>
       <button class="mbtn" data-go="s-garage"><i class="ic">${ICON.garage}</i><span>Garage<em>Car · paint · boost · goal explosion</em></span><b class="n">04</b></button>
@@ -348,11 +349,12 @@ export class UI {
       <button class="mbtn back" data-go="s-main"><i class="ic">${ICON.back}</i><span>Back</span></button>
     </div>
     <div class="screen" id="s-online" hidden>
-      <div class="hint">Make a lobby and send your friends the code or the link. Up to 8 cars; empty seats can be filled with bots.</div>
-      <button class="mbtn primary" id="b-host"><span>Create lobby</span></button>
-      <div class="field" style="margin-top:12px"><label>Join with a code</label><input type="text" class="code-in" id="i-code" maxlength="4" placeholder="ABCD" autocomplete="off" spellcheck="false" /></div>
-      <button class="mbtn" id="b-join"><span>Join lobby</span></button>
+      <div class="hint">Got a code from a friend? Type it in to join their lobby. Or make your own and send them yours. Up to 8 cars; empty seats can be filled with bots.</div>
+      <div class="field"><label>Join with a code</label><input type="text" class="code-in" id="i-code" maxlength="200" placeholder="ABCD" autocomplete="off" spellcheck="false" /></div>
+      <button class="mbtn primary" id="b-join"><i class="ic">${ICON.go}</i><span>Join lobby<em>Into your friend's lobby</em></span></button>
       <div class="msg" id="online-msg"></div>
+      <div class="or"><span>or</span></div>
+      <button class="mbtn" id="b-host"><i class="ic">${ICON.friends}</i><span>Create a lobby<em>Get a code to send your friends</em></span></button>
       <button class="mbtn back" data-go="s-main"><i class="ic">${ICON.back}</i><span>Back</span></button>
     </div>
     <div class="screen ${p.gTeam === 1 ? 'orange' : ''}" id="s-garage" hidden>
@@ -629,10 +631,47 @@ export class UI {
     this.$('#b-free').addEventListener('click', () => this.onFreeplay());
     this.$('#b-games').addEventListener('click', () => (location.href = './play.html?pick'));
     this.$('#b-host').addEventListener('click', () => this.onHost());
+    // the code boxes (Play with friends, and the main menu's): letters only, and a pasted invite link
+    // gives up its code
+    const codeBox = (i: HTMLInputElement) =>
+      i.addEventListener('input', () => {
+        const link = /[?&]join=([A-Za-z0-9]{4})/.exec(i.value);
+        i.value = (link ? link[1] : i.value).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+        i.classList.remove('bad');
+        if (i.id === 'i-code') this.onlineMsg('');
+      });
     const code = this.$<HTMLInputElement>('#i-code');
-    code.addEventListener('input', () => (code.value = code.value.toUpperCase().replace(/[^A-Z0-9]/g, '')));
-    code.addEventListener('keydown', (e) => e.key === 'Enter' && this.onJoin(code.value));
-    this.$('#b-join').addEventListener('click', () => this.onJoin(code.value));
+    codeBox(code);
+    const joinOnline = () => {
+      if (code.value.length !== 4) {
+        this.onlineMsg('Codes are 4 letters, like ABCD.');
+        code.classList.add('bad');
+        code.focus();
+        return;
+      }
+      this.onJoin(code.value);
+    };
+    code.addEventListener('keydown', (e) => e.key === 'Enter' && joinOnline());
+    this.$('#b-join').addEventListener('click', joinOnline);
+    const codeM = this.$<HTMLInputElement>('#i-code-main');
+    codeBox(codeM);
+    const joinMain = () => {
+      const c = codeM.value;
+      if (c.length !== 4) {
+        codeM.classList.add('bad');
+        codeM.focus();
+        this.toast(c ? 'Codes are 4 letters, like ABCD' : "Type your friend's code first");
+        return;
+      }
+      // (online play needs a name on the car first; then straight into their lobby)
+      this.needName(() => {
+        this.screen('s-online');
+        this.setJoinCode(c);
+        this.onJoin(c);
+      });
+    };
+    codeM.addEventListener('keydown', (e) => e.key === 'Enter' && joinMain());
+    this.$('#b-join-main').addEventListener('click', joinMain);
     const name = this.$<HTMLInputElement>('#i-name');
     name.addEventListener('input', () => {
       this.profile.name = name.value.trim().slice(0, 16) || 'Player';

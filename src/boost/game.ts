@@ -1145,6 +1145,8 @@ export class Game {
       this.hist = [];
       this.snap = null;
       this.lastSnapTick = -1;
+      // (the clock on the host's silence starts now, not at the last match's final snapshot)
+      this.lastSnapAt = performance.now();
       this.enterMatch();
       if (this.me < 0) this.ui.tip('Spectating — you are in the next match');
     } else if (m.t === 'toLobby') {
@@ -2008,6 +2010,9 @@ export class Game {
         const age = performance.now() - this.lastSnapAt;
         const ping = this.lobby?.players.find((p) => p.id === this.myId)?.ping ?? 0;
         this.ui.net(age > 1500 ? 'CONNECTION LOST…' : ping ? `PING ${Math.round(ping)} ms` : '');
+        // (the host gone without a word, its tab closed or its connection dropped: after 12 s with
+        // nothing from it, give up on the match instead of sitting in a frozen one)
+        if (age > 12000 && this.lastSnapAt > 0 && w.phase !== 'end') this.guest.close('Lost the connection to the host.');
       } else if (this.mode === 'host') this.ui.net(`ROOM ${this.host?.code ?? ''}`);
       else this.ui.net('');
     }

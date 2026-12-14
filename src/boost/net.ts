@@ -178,6 +178,9 @@ interface Guest {
   lastInput: Input | null;
   acked: number;
   ping: number;
+  /** pings in a row it hasn't answered (anything from it at all counts as an answer) */
+  missed: number;
+  heard: boolean;
 }
 
 export class Host {
@@ -209,7 +212,7 @@ export class Host {
   private guest(id: string): Guest {
     let g = this.guests.get(id);
     if (!g) {
-      g = { id, ctl: null, gm: null, queue: [], lastSeq: -1, lastInput: null, acked: 0, ping: 0, seen: 0, sent: 0, n: 0 };
+      g = { id, ctl: null, gm: null, queue: [], lastSeq: -1, lastInput: null, acked: 0, ping: 0, seen: 0, sent: 0, n: 0, missed: 0, heard: true };
       this.guests.set(id, g);
     }
     return g;
@@ -222,6 +225,7 @@ export class Host {
       c.on('data', (d) => {
         const b = toBuf(d);
         if (!b) return;
+        g.heard = true;
         const p = unpackInputs(b);
         if (!p) return;
         if (p.snap > g.seen) g.seen = p.snap;
@@ -240,6 +244,7 @@ export class Host {
       g.ctl = c;
       c.on('open', () => this.onJoin(c.peer));
       c.on('data', (d) => {
+        g.heard = true;
         const m = d as CtlMsg;
         if (m.t === 'pong') g.ping = performance.now() - m.ts;
         else this.onCtl(c.peer, m);
@@ -264,7 +269,20 @@ export class Host {
   }
 
   private ping(): void {
-    for (const g of this.guests.values()) if (g.ctl?.open) g.ctl.send({ t: 'ping', ts: performance.now() });
+    for (const g of [...this.guests.values()]) {
+      if (!g.ctl?.open) continue;
+      // a guest gone without a word (its tab killed, its wifi dropped): WebRTC can take a minute to
+      // notice, its car frozen on the pitch all that while. Six pings unanswered (12 s) and it's out.
+      // (counted in pings, not seconds: a hidden host tab's timer slows right down, and so does this)
+      g.missed = g.heard ? 0 : g.missed + 1;
+      g.heard = false;
+      if (g.missed >= 6) {
+        g.ctl.close();
+        this.drop(g.id);
+        continue;
+      }
+      g.ctl.send({ t: 'ping', ts: performance.now() });
+    }
   }
 
   send(id: string, m: CtlMsg): void {
