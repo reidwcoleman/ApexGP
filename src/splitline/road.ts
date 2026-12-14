@@ -139,6 +139,8 @@ export interface WorldMats {
   road: THREE.MeshStandardMaterial;
   ground: THREE.MeshStandardMaterial;
   groundU: { uEdge: THREE.IUniform<number>; uSunW: THREE.IUniform<THREE.Vector3> };
+  /** lean only: the tree lines' drawn shadow (see makeMaterials) */
+  treeShade: THREE.IUniform<THREE.Vector3>;
   concrete: THREE.MeshStandardMaterial;
   steel: THREE.MeshStandardMaterial;
   dark: THREE.MeshStandardMaterial;
@@ -161,6 +163,21 @@ function noiseTile() {
 /** `lean` (Chromebook mode): the same road and verge from cheaper shaders: noise from a texture, fewer taps, six lamps not 24 */
 export function makeMaterials(layout: Layout, tex: { asphalt: THREE.Texture; asphaltN: THREE.Texture; grass: THREE.Texture; grassN: THREE.Texture; concrete: THREE.Texture; signs: THREE.Texture }, lean = false): WorldMats {
   const nz = lean ? { value: noiseTile() } : null;
+  // lean has no shadow map: the tree lines' shadow across the verge and the road is drawn by the shaders.
+  // x: where the casting tree line stands (signed d), y: how far its shadow reaches toward the road, z: how dark
+  const treeShade = { value: new THREE.Vector3(0, 0, 0) };
+  const SHADE = /* glsl */ `
+uniform vec3 uTS;
+float treeShade(float s, float d) {
+  if (uTS.z <= 0.0) return 0.0;
+  float q = (uTS.x - d) * sign(uTS.x);                 // metres from the tree line toward (and over) the road
+  if (q < -30.0 || q > uTS.y + 8.0) return 0.0;
+  float n1 = TS_N(vec2(s / 7.0, 3.3)), n2 = TS_N(vec2(s / 2.3, d / 2.1));
+  // each crown throws its own length: the far edge is ragged, and light comes through the gaps
+  float tip = smoothstep(uTS.y * (0.55 + 0.6 * n1), uTS.y * (0.3 + 0.5 * n1), q);
+  float gaps = smoothstep(0.28, 0.5, n2 * 0.6 + n1 * 0.5);
+  return uTS.z * tip * gaps * smoothstep(-30.0, -18.0, q);
+}`;
   const roadU: { [k: string]: THREE.IUniform } = {
     uAsph: { value: tex.asphalt },
     uLines: { value: layout.lines.map((l) => new THREE.Vector4(l.d, l.w, l.dash, l.yellow)) },
@@ -177,7 +194,7 @@ export function makeMaterials(layout: Layout, tex: { asphalt: THREE.Texture; asp
     uRC: { value: Array.from({ length: lean ? 6 : 24 }, () => new THREE.Vector3()) },
     uRN: { value: 0 },
   };
-  if (nz) roadU.uNz = nz;
+  if (nz) { roadU.uNz = nz; roadU.uTS = treeShade; }
   const road = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, normalMap: tex.asphaltN, normalScale: new THREE.Vector2(1.25, 1.25), envMapIntensity: 1.0 });
   road.defines = lean ? { USE_UV: '', SL_LEAN: '' } : { USE_UV: '' };
   road.onBeforeCompile = (sh) => {
@@ -197,6 +214,10 @@ float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return te
 float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
 #endif
 uniform vec4 uRL[RLN]; uniform vec3 uRC[RLN]; uniform int uRN;
+#ifdef SL_LEAN
+#define TS_N n21
+${SHADE}
+#endif
 float roadMark; float roadRough;`)
       .replace('#include <map_fragment>', `
 {
@@ -310,6 +331,9 @@ float roadMark; float roadRough;`)
     float dd = ad - uLampD - 3.0;
     lp = exp(-(ss * ss) / 120.0 - (dd * dd) / 60.0) + 0.04 * exp(-(dd * dd) / 300.0);
   }
+#ifdef SL_LEAN
+  base *= 1.0 - 0.62 * treeShade(s, d);
+#endif
   diffuseColor.rgb *= base;
   totalEmissiveRadiance += base * lp * uLamp * vec3(1.0, 0.7, 0.4) * 2.6 * (1.0 + uWet * 1.5 * (1.0 - roadRough));
   totalEmissiveRadiance += vec3(1.0, 0.95, 0.8) * rpm * uRPM * 1.4;
@@ -346,7 +370,7 @@ float roadMark; float roadRough;`)
   const groundU = { uEdge: { value: layout.edge }, uSunW: { value: new THREE.Vector3(0.3, 0.7, 0.4) } };
   ground.onBeforeCompile = (sh) => {
     sh.uniforms.uEdge = groundU.uEdge; sh.uniforms.uSunW = groundU.uSunW;
-    if (nz) sh.uniforms.uNz = nz;
+    if (nz) { sh.uniforms.uNz = nz; sh.uniforms.uTS = treeShade; }
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGW;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -358,6 +382,8 @@ float gh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 uniform sampler2D uNz;
 float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return texture2D(uNz, (i + f + 0.5) / 256.0).r; }
 float gfbm(vec2 p){ return gn(p) * 0.7 + gn(p * 2.3 + 7.1) * 0.3; }
+#define TS_N gn
+${SHADE}
 #else
 float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(gh(i), gh(i+vec2(1,0)), f.x), mix(gh(i+vec2(0,1)), gh(i+vec2(1,1)), f.x), f.y); }
 float gfbm(vec2 p){ return gn(p) * 0.55 + gn(p * 2.3 + 7.1) * 0.3 + gn(p * 5.1 + 3.3) * 0.15; }
@@ -394,6 +420,9 @@ float gfbm(vec2 p){ return gn(p) * 0.55 + gn(p * 2.3 + 7.1) * 0.3 + gn(p * 5.1 +
   alb = mix(alb, alb * crop, fld * 0.8);
   // (grass is a dull green to a camera: pull the scan's saturation in)
   alb = mix(vec3(dot(alb, vec3(0.3, 0.55, 0.15))), alb, 0.72);
+#ifdef SL_LEAN
+  alb *= 1.0 - 0.6 * treeShade(vMapUv.x * 6.0, vMapUv.y * 6.0);
+#endif
   diffuseColor.rgb *= alb * 1.9;
 }`)
       // the blades stand: lean the lighting normal toward the sun's side
@@ -407,7 +436,7 @@ float gfbm(vec2 p){ return gn(p) * 0.55 + gn(p * 2.3 + 7.1) * 0.3 + gn(p * 5.1 +
   const sign = new THREE.MeshStandardMaterial({ map: tex.signs, roughness: 0.55, emissive: 0xffffff, emissiveMap: tex.signs, emissiveIntensity: 0 });
   const lamp = new THREE.MeshStandardMaterial({ color: 0x222222, emissive: 0xffb36a, emissiveIntensity: 0 });
   const reflector = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, emissive: 0xffffff, emissiveIntensity: 0 });
-  return { road, ground, groundU, concrete, steel, dark, sign, lamp, reflector, roadU };
+  return { road, ground, groundU, treeShade, concrete, steel, dark, sign, lamp, reflector, roadU };
 }
 
 // ------------------------------------------------------------------ signs (fictional places)

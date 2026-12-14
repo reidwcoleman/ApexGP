@@ -138,6 +138,14 @@ function applyWeather(dt: number) {
   sun.intensity = look.sunI * (1 - gloom * 0.88);
   // the trees: how much of their light is direct sun, the wind in them, rain on the leaves
   if (sun.userData.dir) mats.groundU.uSunW.value.copy(sun.userData.dir as THREE.Vector3);
+  if (LITE && sun.userData.dir) {
+    // the tree line on the sun's side throws its shadow toward the road: longer as the sun gets low
+    const dir = sun.userData.dir as THREE.Vector3, hd = cl.at(sim.s, 0, tmpV);
+    const lat = dir.x * Math.cos(hd) + dir.z * Math.sin(hd);          // + : the sun stands to the right
+    const reach = Math.min(70, (11 * Math.abs(lat)) / Math.max(dir.y, 0.06));
+    const direct = THREE.MathUtils.clamp((sun.intensity - 0.25) / 1.2, 0, 1) * (dir.y > 0.03 ? 1 : 0);
+    mats.treeShade.value.set(Math.sign(lat || 1) * (layout.edge + 15), reach, reach > 4 ? direct : 0);
+  }
   if (sun.userData.dir) trees.light(sun.userData.dir as THREE.Vector3, Math.min(1, sun.intensity / 3));
   trees.wind.set(2.2 + W.rain * 5 + gloom * 2, 1.1 + W.rain * 3);
   trees.wet.value = wet;
