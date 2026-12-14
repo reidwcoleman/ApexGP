@@ -929,7 +929,12 @@ export class Tumble {
   w = new THREE.Vector3();
   t = 0;
   settled = false;
-  start(cam: THREE.Camera, vel: THREE.Vector3) {
+  /** how it meets the road: its radius, the bounce it keeps, how fast it loses speed sliding, and what a landing tells */
+  radius = 0.25; rest = 0.3; drag = 2.2; grounded = false;
+  /** sliding friction on the road (a body on asphalt loses about 0.7 g); 0 leaves only the drag */
+  mu = 0;
+  onHit: ((speed: number) => void) | null = null;
+  start(cam: THREE.Object3D, vel: THREE.Vector3) {
     cam.updateMatrixWorld(true);
     cam.getWorldPosition(this.p);
     cam.getWorldQuaternion(this.q);
@@ -943,11 +948,14 @@ export class Tumble {
     this.t += dt;
     this.v.y -= 9.81 * dt;
     this.p.addScaledVector(this.v, dt);
-    const gy = groundY(this.p.x, this.p.z) + 0.25;
+    const gy = groundY(this.p.x, this.p.z) + this.radius;
+    this.grounded = this.p.y < gy + 0.03;
     if (this.p.y < gy) {
       this.p.y = gy;
-      if (this.v.y < 0) this.v.y = -this.v.y * 0.3;
-      const f = Math.exp(-dt * 2.2);
+      if (this.v.y < -1.2 && this.onHit) this.onHit(-this.v.y);
+      if (this.v.y < 0) this.v.y = this.mu > 0 && this.v.y > -2.2 ? 0 : -this.v.y * this.rest;
+      if (this.mu > 0) { const hv = Math.hypot(this.v.x, this.v.z), k = hv > 1e-3 ? Math.max(0, hv - this.mu * 9.81 * dt) / hv : 0; this.v.x *= k; this.v.z *= k; }
+      const f = Math.exp(-dt * this.drag);
       this.v.x *= f; this.v.z *= f;
       this.w.multiplyScalar(Math.exp(-dt * 1.6));
     }

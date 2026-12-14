@@ -100,6 +100,44 @@ export class RiderBody {
     this.b(bone).add(mesh);
   }
 
+  /** how bloodied the suit is, 0..1 (a crash raises it) */
+  blood = bloodU;
+  private sprawl: number[] = [];
+  /**
+   * Thrown from the bike: no rider any more, a body. The limbs flail while it is in the air and tumbling
+   * (k 1) and go slack as it comes to rest (k 0), each ending where this crash happened to leave it.
+   */
+  ragdoll(t: number, k: number, fresh = false) {
+    if (!this.mesh || !this.av) return;
+    if (fresh || !this.sprawl.length) this.sprawl = Array.from({ length: 16 }, () => Math.random() * 2 - 1);
+    const sp = this.sprawl, q = new THREE.Quaternion(), e = new THREE.Euler();
+    this.bones.forEach((b, i) => { b.position.copy(this.bindLocal[i].p); b.quaternion.copy(this.bindLocal[i].q); b.scale.set(1, 1, 1); });
+    this.b('Head').scale.setScalar(0.45);
+    const turn = (name: string, x: number, y: number, z: number) => { const i = this.bi(name); if (i >= 0) this.bones[i].quaternion.multiply(q.setFromEuler(e.set(x, y, z))); };
+    const w = (f: number, ph: number) => Math.sin(t * f + ph) * k;
+    let n = 0;
+    for (const [side, ph] of [['L', 0], ['R', 2.3]] as const) {
+      turn(`${side}_UpperArm`, 0.5 * sp[n++] + 0.9 * w(7.1, ph), 0.6 * sp[n++] + 0.8 * w(5.3, ph + 1), 0.5 * sp[n++] + 1.0 * w(6.2, ph + 2));
+      turn(`${side}_Forearm`, 0, 0, -(0.35 + 0.3 * sp[n++] + 0.6 * Math.abs(w(8.3, ph))));
+      turn(`${side}_Thigh`, 0.25 * sp[n++] + 0.5 * w(4.7, ph + 3), 0.3 * sp[n++] + 0.4 * w(5.9, ph), 0.35 * sp[n++] + 0.7 * w(6.6, ph + 1.5));
+      turn(`${side}_Calf`, 0, 0, -(0.3 + 0.3 * Math.abs(sp[n++]) + 0.7 * Math.abs(w(7.4, ph + 0.7))));
+    }
+    turn('Spine', 0.2 * w(4.1, 0.4), 0.15 * w(5.2, 1.1), 0.25 * w(3.7, 2));
+    turn('Spine2', 0.2 * w(5.1, 1.4), 0.2 * w(4.3, 0.2), 0.2 * w(6.3, 0.9));
+    turn('Neck', 0.25 * w(6.8, 0.3), 0.3 * w(5.6, 1.8), 0.25 * w(7.7, 2.6));
+    this.mesh.updateMatrixWorld(true);
+    this.mesh.skeleton.update();
+    if (this.helmet) {
+      const head = this.b('Head');
+      const gq = this.group.getWorldQuaternion(new THREE.Quaternion());
+      const hw = head.getWorldQuaternion(new THREE.Quaternion()).multiply(this.bindWorldQ[this.bi('Head')].clone().invert());
+      this.helmet.visible = true;
+      this.helmet.quaternion.copy(gq.invert().multiply(hw));
+      this.helmet.position.copy(this.group.worldToLocal(head.getWorldPosition(new THREE.Vector3()))).add(new THREE.Vector3(0, 0.085, 0.02).applyQuaternion(this.helmet.quaternion));
+    }
+  }
+  /** where the hips are, in the world (the point a thrown body turns about) */
+  hips(out: THREE.Vector3) { this.group.updateMatrixWorld(true); return this.b('Pelvis').getWorldPosition(out); }
   private rigid: { bone: number; mesh: THREE.Mesh }[] = [];
   /**
    * The rigid pieces as skinned meshes, one per material, each vertex tied wholly to its piece's bone.
@@ -475,6 +513,7 @@ export class RiderBody {
   }
 }
 
+const bloodU = { value: 0 };
 /** race leathers, boots and gloves drawn over the avatar's own cloth folds (its diffuse luminance and normal map) */
 function leathers(av: RbAvatar, col: { value: THREE.Color }) {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color(0.25, 0.25, 0.27) });
@@ -482,13 +521,13 @@ function leathers(av: RbAvatar, col: { value: THREE.Color }) {
   m.normalMap = av.normal;
   m.normalScale.set(1, 1);
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uCol = col;
+    sh.uniforms.uCol = col; sh.uniforms.uBlood = bloodU;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aZone; varying vec4 vZone; varying vec3 vBind;')
       // leather over armour is thicker than cloth: push the surface out (not the gloves' fingers)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvZone = aZone; vBind = position;\ntransformed += normalize(objectNormal) * 0.007 * (1.0 - aZone.x * 0.8);');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec4 vZone; varying vec3 vBind; uniform vec3 uCol; float suitRough = 0.5;')
+      .replace('#include <common>', '#include <common>\nvarying vec4 vZone; varying vec3 vBind; uniform vec3 uCol; uniform float uBlood; float suitRough = 0.5; float bh3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); } float bn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(mix(bh3(i), bh3(i+vec3(1,0,0)), f.x), mix(bh3(i+vec3(0,1,0)), bh3(i+vec3(1,1,0)), f.x), f.y), mix(mix(bh3(i+vec3(0,0,1)), bh3(i+vec3(1,0,1)), f.x), mix(bh3(i+vec3(0,1,1)), bh3(i+vec3(1,1,1)), f.x), f.y), f.z); }')
       .replace('#include <map_fragment>', `
 {
   vec4 tx = texture2D(map, vMapUv);
@@ -541,6 +580,13 @@ function leathers(av: RbAvatar, col: { value: THREE.Color }) {
   glove = mix(glove, C, gaunt * smoothstep(0.9, 0.905, vZone.w) * (1.0 - smoothstep(0.94, 0.945, vZone.w)));
   glove = mix(glove, K, gaunt * (1.0 - smoothstep(0.865, 0.87, vZone.w)));
   c = mix(c, glove, vZone.x); rough = mix(rough, 0.45, vZone.x);
+  // blood after a crash: soaking through in patches that spread with every time the body meets the road
+  if (uBlood > 0.0) {
+    float bn = bn3(vBind * 9.0) * 0.65 + bn3(vBind * 31.0 + 4.0) * 0.35;
+    float wet = smoothstep(1.02 - uBlood * 0.8, 1.1 - uBlood * 0.8, bn + 0.12);
+    c = mix(c, vec3(0.17, 0.006, 0.006), wet * 0.93);
+    rough = mix(rough, 0.22, wet);
+  }
   diffuseColor.rgb = c * fold;
   suitRough = rough;
 }`)

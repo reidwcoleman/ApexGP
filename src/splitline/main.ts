@@ -396,8 +396,85 @@ type State = 'menu' | 'ride' | 'crash' | 'over' | 'paused';
 let state: State = 'menu';
 let sim = new BikeSim(BIKES[1], cl);
 const tumble = new Tumble();
+// ---- the crash, seen from outside: the rider thrown down the road, the road marked where they land
+const bodyPivot = new THREE.Group();
+scene.add(bodyPivot);
+let bodyHome: { parent: THREE.Object3D; p: THREE.Vector3; q: THREE.Quaternion } | null = null;
+let camLift = 0;
+let bodyK = 1, bleed = 0, crashSide = 1, bodyS = 0, bodyD = 0, bodyWasD = 0, lookOff = 0;
+const struck = new Set<number>();
+const crashDir = new THREE.Vector3(0, 0, -1), lastBlot = new THREE.Vector3(), camWant = new THREE.Vector3();
+const BLOTS = 56;
+const blots = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#000'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#fff';
+  for (let i = 0; i < 9; i++) { const a = Math.random() * 6.3, r = Math.random() * 20; g.beginPath(); g.ellipse(64 + Math.cos(a) * r, 64 + Math.sin(a) * r, 12 + Math.random() * 20, 9 + Math.random() * 14, Math.random() * 3, 0, 7); g.fill(); }
+  for (let i = 0; i < 26; i++) { const a = Math.random() * 6.3, r = 34 + Math.random() * 26; g.beginPath(); g.arc(64 + Math.cos(a) * r, 64 + Math.sin(a) * r, 1 + Math.random() * 3.5, 0, 7); g.fill(); }
+  const t = new THREE.CanvasTexture(c);
+  const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x4a0606, roughness: 0.28, alphaMap: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }), BLOTS);
+  m.frustumCulled = false; m.count = 0; m.renderOrder = 2;
+  scene.add(m);
+  return m;
+})();
+let blotN = 0;
+const blotM = new THREE.Matrix4(), blotQ = new THREE.Quaternion(), blotS = new THREE.Vector3(), blotP = new THREE.Vector3();
+/** the ground at a place on the road, and under the thrown rider (who is not where the bike slid to) */
+const groundAt = (s: number, d: number) => cl.heightAt(s) + (exits.surface(s, d)?.h ?? (Math.abs(d) > layout.edge ? groundOffset(s, d, layout.edge, seed) : 0));
+const crashGround = () => groundAt(bodyS, bodyD);
+function blot(at: THREE.Vector3, size: number, along?: THREE.Vector3) {
+  const yaw = along && along.lengthSq() > 0.01 ? Math.atan2(along.x, along.z) : Math.random() * 6.3;
+  blotQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
+  blotS.set(size, 1, size * (along ? 1.9 : 1));
+  blots.setMatrixAt(blotN % BLOTS, blotM.compose(blotP.set(at.x, crashGround() + 0.02, at.z), blotQ, blotS));
+  blotN++;
+  blots.count = Math.min(BLOTS, blotN);
+  blots.instanceMatrix.needsUpdate = true;
+  lastBlot.copy(at);
+}
+/** back on the bike, clean, for the next ride */
+function seatRider() {
+  const g = rider.body.group;
+  if (bodyHome && g.parent !== bodyHome.parent) { bodyHome.parent.add(g); g.position.copy(bodyHome.p); g.quaternion.copy(bodyHome.q); g.scale.set(1, 1, 1); }
+  g.visible = true;
+  rider.body.blood.value = 0;
+  blotN = 0; blots.count = 0;
+  traffic.hazards.length = 0; struck.clear(); lookOff = 0;
+}
+// ---- door mirrors the bike has taken off, bouncing down the road
+const debris = Array.from({ length: 3 }, () => {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.13, 0.08), new THREE.MeshStandardMaterial({ color: 0x101113, roughness: 0.35, metalness: 0.2 }));
+  mesh.visible = false; mesh.castShadow = true;
+  scene.add(mesh);
+  const t = new Tumble(); t.radius = 0.06; t.rest = 0.45; t.drag = 1.3;
+  return { mesh, t, life: 0, d: 0 };
+});
+let debrisN = 0;
+function clipMirror(c: Car, away: number) {
+  // a knock, not a crash: shoved off the car a hand's width, the bars shaken, a little speed gone
+  sim.knock(away * 0.1, away * 0.018, 0.01, 0.28);
+  rider.gust(-away, 1);
+  sound.smash();
+  c.startle = 0.6;
+  setTimeout(() => { if (state === 'ride') sound.horn(-away, Math.abs(sim.v - c.speed * c.dir), false); }, 140 + Math.random() * 200);
+  run.mirrors++;
+  const pts = mode.scored ? Math.round(300 * Math.max(1, run.mult)) : 0;
+  run.score += pts;
+  pop('Mirror', pts, 'razor');
+  // the mirror itself, off down the road
+  const d = debris[debrisN++ % debris.length];
+  const hd = cl.at(traffic.mirrorS(c), c.d + away * (c.v.W / 2 + 0.12), d.mesh.position);
+  d.mesh.position.y += 1.1;
+  d.mesh.quaternion.identity();
+  const f = tmpV.set(Math.sin(hd), 0, -Math.cos(hd));
+  const vel = f.clone().multiplyScalar(c.speed * c.dir * 0.55 + sim.v * 0.3).add(new THREE.Vector3(Math.cos(hd), 0, Math.sin(hd)).multiplyScalar(away * (1.5 + Math.random() * 2)));
+  d.t.start(d.mesh, vel);
+  d.t.v.y -= 1.5;
+  d.mesh.visible = true; d.life = 5; d.d = c.d + away * (c.v.W / 2 + 0.4);
+}
 let tAll = 0, timeScale = 1, crashT = 0;
-const run = { score: 0, combo: 0, comboT: 0, mult: 1, nears: 0, bestCombo: 0, splits: 0, oncoming: 0, lastPass: { t: -9, side: 0 }, banked: 0, startT: 0, trick: '' as '' | 'wheelie' | 'stoppie', trickDist: 0, trickPts: 0, bestWheelie: 0, bestStoppie: 0, razors: 0, draftT: 0, slings: 0, exits: 0, towId: 0, towHold: 0, towAt: -9, goalsDone: 0 };
+const run = { score: 0, combo: 0, comboT: 0, mult: 1, nears: 0, bestCombo: 0, splits: 0, oncoming: 0, lastPass: { t: -9, side: 0 }, banked: 0, startT: 0, trick: '' as '' | 'wheelie' | 'stoppie', trickDist: 0, trickPts: 0, bestWheelie: 0, bestStoppie: 0, razors: 0, draftT: 0, slings: 0, exits: 0, towId: 0, towHold: 0, towAt: -9, goalsDone: 0, mirrors: 0 };
 const slide = { v: 0, lean: 0 };
 
 function newRun(attract = false) {
@@ -414,11 +491,11 @@ function newRun(attract = false) {
   traffic.populate(sim.s);
   // keep the start clear
   traffic.cars = traffic.cars.filter((c) => { const ok = !(c.dir > 0 && ((Math.abs(c.s - sim.s) < 40) || (c.s - sim.s > 0 && c.s - sim.s < 260 && Math.abs(c.d - sim.d) < 2.5))); if (!ok) traffic.drop(c); return ok; });
-  Object.assign(run, { score: 0, combo: 0, comboT: 0, mult: 1, nears: 0, bestCombo: 0, splits: 0, oncoming: 0, lastPass: { t: -9, side: 0 }, banked: 0, startT: tAll, trick: '', trickDist: 0, trickPts: 0, bestWheelie: 0, bestStoppie: 0, razors: 0, draftT: 0, slings: 0, exits: 0, towId: 0, towHold: 0, towAt: -9, goalsDone: 0 });
+  Object.assign(run, { score: 0, combo: 0, comboT: 0, mult: 1, nears: 0, bestCombo: 0, splits: 0, oncoming: 0, lastPass: { t: -9, side: 0 }, banked: 0, startT: tAll, trick: '', trickDist: 0, trickPts: 0, bestWheelie: 0, bestStoppie: 0, razors: 0, draftT: 0, slings: 0, exits: 0, towId: 0, towHold: 0, towAt: -9, goalsDone: 0, mirrors: 0 });
   pickGoals();
   if (rider.camera.parent !== rider.head) { rider.head.add(rider.camera); rider.camera.position.set(0, 0, 0); rider.camera.quaternion.identity(); rider.camera.rotation.x = -0.2; }
   rider.cockpit.visible = true;
-  rider.body.group.visible = true;
+  seatRider();
   timeScale = 1;
   post.cut();
   post.grade.uniforms.get('uFade')!.value = 0;
@@ -566,6 +643,7 @@ function pickGoals() {
     { text: `${Math.max(1, Math.round(1.5 * k))} slingshot${Math.round(1.5 * k) > 1 ? 's' : ''}`, need: Math.max(1, Math.round(1.5 * k)), get: () => run.slings, done: false },
     { text: `A chain of ${Math.round(6 * k)}`, need: Math.round(6 * k), get: () => run.bestCombo, done: false },
   ];
+  pool.push({ text: 'Clip a mirror off a car', need: 1, get: () => run.mirrors, done: false });
   if (mode.layout === 'divided') pool.push({ text: 'Take an exit', need: 1, get: () => run.exits, done: false });
   goals = [];
   while (goals.length < 3 && pool.length) goals.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
@@ -660,11 +738,39 @@ function crash(why: string, carHit?: Car) {
   vel.add(new THREE.Vector3(Math.cos(hh), 0, Math.sin(hh)).multiplyScalar(sim.v * Math.sin(sim.psi) * 0.5 + (Math.random() - 0.5) * 3));
   const wp = new THREE.Vector3(); const wq = new THREE.Quaternion();
   rider.camera.getWorldPosition(wp); rider.camera.getWorldQuaternion(wq);
-  tumble.start(rider.camera, vel);
   scene.add(rider.camera);
   rider.camera.position.copy(wp); rider.camera.quaternion.copy(wq);
   slide.v = sim.v * 0.85; slide.lean = sim.lean;
-  rider.body.group.visible = false;
+  // the rider leaves the bike: the body turns about its hips, thrown with what speed the crash left it
+  const g = rider.body.group;
+  if (!bodyHome) bodyHome = { parent: g.parent!, p: g.position.clone(), q: g.quaternion.clone() };
+  rider.hideUnseen(false);
+  rider.root.updateMatrixWorld(true);
+  rider.body.hips(bodyPivot.position);
+  bodyPivot.quaternion.identity();
+  bodyPivot.updateMatrixWorld(true);
+  bodyPivot.attach(g);
+  tumble.radius = 0.24; tumble.rest = 0.3; tumble.drag = 0.35; tumble.mu = 0.72;
+  tumble.onHit = (sp) => {
+    // every landing opens the leathers a little more and leaves its mark on the road
+    bleed = Math.min(1, bleed + 0.3 + sp * 0.05);
+    rider.body.blood.value = Math.min(0.58, rider.body.blood.value + 0.09 + sp * 0.022);
+    blot(tumble.p, 0.45 + sp * 0.09);
+    sound.click(1);
+  };
+  tumble.start(bodyPivot, vel);
+  // (thrown a metre or two up, not into the sky: the speed goes into the tumble down the road)
+  tumble.v.y = vel.y + 2 + Math.random() * 2.2 + (carHit ? Math.min(2.5, Math.abs(sim.v - carHit.speed * carHit.dir) * 0.05) : 0);
+  bodyK = 1; bleed = 0; bodyS = sim.s; bodyD = bodyWasD = sim.d; lookOff = 0;
+  struck.clear(); if (carHit) struck.add(carHit.id);
+  camLift = 0;
+  rider.body.blood.value = carHit ? 0.14 : 0.05;
+  rider.body.ragdoll(tAll, 1, true);
+  // (off the bike the figure is no longer folded onto the seat: its hips are put back on the point it turns about)
+  g.position.sub(rider.body.hips(tmpA).sub(bodyPivot.position));
+  crashDir.set(vel.x, 0, vel.z); if (crashDir.lengthSq() < 1) crashDir.set(Math.sin(hh), 0, -Math.cos(hh)); crashDir.normalize();
+  crashSide = sim.d > layout.edge * 0.5 ? -1 : 1;
+  post.cut();
   timeScale = 0.3;
   hud.hidden = true;
   run.combo = 0;
@@ -710,6 +816,11 @@ function collide(dt: number) {
   for (const c of traffic.near(sim.s, sim.d, 12)) {
     const ds = c.s - sim.s, dd = c.d - sim.d;
     const ox = c.v.W * 0.43 + 0.3 - Math.abs(dd), oz = c.v.L * 0.48 + 0.95 - Math.abs(ds);
+    // a door mirror stands a hand's width proud of the body: the bar end takes it off before anything else touches
+    if (!c.v.truck && ox > -0.3 && ox <= 0.1 && Math.abs(traffic.mirrorS(c) - sim.s) < 0.8 && Math.abs(sim.v - c.speed * c.dir) > 4) {
+      const bit = traffic.mirrorBit(c, dd < 0);
+      if (!((c.mir ?? 0) & bit)) { c.mir = (c.mir ?? 0) | bit; clipMirror(c, -Math.sign(dd) || 1); continue; }
+    }
     if (ox > 0 && oz > 0) {
       // rubbing a car's flank at a shallow angle: pushed off it with the bars shaking; anything else is a crash
       const beside = Math.abs(ds) < c.v.L * 0.48 - 0.2;
@@ -872,13 +983,79 @@ function frame(now: number) {
   } else if (state === 'crash' || state === 'over') {
     crashT += rdt;
     timeScale = Math.min(1, timeScale + rdt * (crashT > 1.2 ? 1.2 : 0.1));
-    tumble.step(dt, (x, z) => {
-      // ground under the body: the road height nearest the bike's s, good enough near the road
-      void x; void z;
-      return cl.heightAt(sim.s + 8) + (exits.surface(sim.s, sim.d)?.h ?? (Math.abs(sim.d) > layout.edge ? groundOffset(sim.s, sim.d, layout.edge, seed) : 0));
-    });
-    rider.camera.position.copy(tumble.p);
-    rider.camera.quaternion.copy(tumble.q);
+    tumble.step(dt, crashGround);
+    if (tumble.grounded) {
+      // on the road the body lies down: its length falls level and the spin dies
+      const u = tmpA.set(0, 1, 0).applyQuaternion(tumble.q), flat = tmpB.set(u.x, 0, u.z);
+      if (flat.lengthSq() > 1e-4) tumble.w.addScaledVector(u.cross(flat.normalize()), 14 * dt);
+      tumble.w.multiplyScalar(Math.exp(-dt * 3));
+      // sliding, it leaves a smear
+      if (bleed > 0.1 && tumble.v.length() > 1 && tumble.p.distanceTo(lastBlot) > 0.7) { blot(tumble.p, 0.22 + bleed * 0.4, tumble.v); bleed *= 0.93; }
+    }
+    {
+      // where the body is on the road; the traffic behind brakes for it and for the bike, and a car that
+      // cannot stop in time throws it on down the road
+      const h0 = cl.at(bodyS, 0, tmpA);
+      const ox = tumble.p.x - tmpA.x, oz = tumble.p.z - tmpA.z;
+      bodyS += ox * Math.sin(h0) - oz * Math.cos(h0);
+      bodyD = ox * Math.cos(h0) + oz * Math.sin(h0);
+      if (tumble.p.y - crashGround() < 0.95) for (const [s0, s1, d0, d1] of solidsCache) {
+        if (bodyS < s0 - 0.5 || bodyS > s1 + 0.5 || bodyD + 0.28 < d0 || bodyD - 0.28 > d1) continue;
+        // a rail or a barrier: the body is stopped by it and thrown back off it
+        const to = bodyWasD < (d0 + d1) / 2 ? d0 - 0.3 : d1 + 0.3, lx = Math.cos(h0), lz = Math.sin(h0);
+        tumble.p.x += lx * (to - bodyD); tumble.p.z += lz * (to - bodyD);
+        const lat = tumble.v.x * lx + tumble.v.z * lz;
+        tumble.v.x -= lx * lat * 1.35; tumble.v.z -= lz * lat * 1.35;
+        tumble.v.multiplyScalar(0.8);
+        if (Math.abs(lat) > 1.5 && tumble.onHit) tumble.onHit(Math.abs(lat));
+        bodyD = to;
+        break;
+      }
+      bodyWasD = bodyD;
+      traffic.hazards.length = 0;
+      traffic.hazards.push({ s: bodyS, d: bodyD }, { s: sim.s, d: sim.d });
+      const along = tumble.v.x * Math.sin(h0) - tumble.v.z * Math.cos(h0);
+      if (tumble.p.y - crashGround() < 1.1) for (const c of traffic.near(bodyS, bodyD, 3)) {
+        const rel = c.speed * c.dir - along;
+        if (struck.has(c.id) || Math.abs(c.d - bodyD) > c.v.W / 2 + 0.25 || Math.abs(c.s - bodyS) > c.v.L / 2 + 0.3 || rel * c.dir < 3) continue;
+        struck.add(c.id);
+        const side = Math.sign(bodyD - c.d) || 1;
+        tumble.v.set(Math.sin(h0), 0, -Math.cos(h0)).multiplyScalar(c.speed * c.dir * 0.85).add(tmpB.set(Math.cos(h0), 0, Math.sin(h0)).multiplyScalar(side * (1.5 + Math.random() * 2.5)));
+        tumble.v.y = Math.min(7, 2.5 + Math.abs(rel) * 0.14);
+        tumble.w.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 12);
+        tumble.p.y += 0.25; tumble.settled = false; tumble.t = 0;
+        rider.body.blood.value = Math.min(0.66, rider.body.blood.value + 0.2);
+        bleed = 1;
+        blot(tumble.p, 0.9);
+        c.startle = 2.5;
+        sound.crash();
+        crashT = Math.min(crashT, 3.4);
+      }
+    }
+    bodyPivot.position.copy(tumble.p); bodyPivot.quaternion.copy(tumble.q);
+    bodyK += ((tumble.grounded ? Math.min(1, tumble.v.length() / 14) * 0.7 : 1) - bodyK) * Math.min(1, dt * 5);
+    rider.body.ragdoll(tAll, bodyK);
+    {
+      // the camera: a witness behind and to one side, keeping the body in the frame
+      const cam = rider.camera, gy = crashGround();
+      camWant.copy(tumble.p).addScaledVector(crashDir, -5.2).addScaledVector(tmpV.set(-crashDir.z, 0, crashDir.x), crashSide * 2.6);
+      // (traffic drives through where the witness stands: it rises over any roof that comes at it)
+      let lift = 0;
+      const camS = bodyS - 5.2, camD = bodyD + crashSide * 2.6;
+      for (const c of traffic.near(camS, camD, 9)) if (Math.abs(c.d - camD) < c.v.W / 2 + 0.7 && Math.abs(c.s - camS) < c.v.L / 2 + 5) lift = Math.max(lift, c.v.H + 0.7 - 1.7);
+      camLift += (lift - camLift) * Math.min(1, rdt * 7);
+      camWant.y = gy + 1.7 + camLift + Math.max(0, tumble.p.y - gy) * 0.35;
+      cam.position.lerp(camWant, 1 - Math.exp(-rdt * 14));
+      cam.position.y = Math.max(cam.position.y, gy + 1.7 + camLift * 0.98);
+      cam.up.set(0, 1, 0);
+      // (the result card sits in the middle of the screen: the body is kept to the left of it)
+      const rx = -(tumble.p.z - cam.position.z), rz = tumble.p.x - cam.position.x, rl = Math.hypot(rx, rz) || 1;
+      const wide = cam.aspect > 1.25 ? 0.6 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect * rl : 0;
+      lookOff += ((state === 'over' ? wide : 0) - lookOff) * Math.min(1, rdt * 2.5);
+      cam.lookAt(tumble.p.x + (rx / rl) * lookOff, tumble.p.y + 0.15 - lookOff * 0.2, tumble.p.z + (rz / rl) * lookOff);
+      cam.fov += (48 - cam.fov) * Math.min(1, rdt * 4); cam.updateProjectionMatrix();
+      post.setLens(0.05); post.setSpeed(0);
+    }
     // the bike slides on down the road on its side
     slide.v = Math.max(0, slide.v - 7 * dt);
     sim.s += slide.v * Math.cos(sim.psi) * dt;
@@ -887,8 +1064,8 @@ function frame(now: number) {
     sim.lean = slide.lean;
     sim.v = 0; sim.rpm += (sim.spec.idle - sim.rpm) * dt * 2;
     sim.throttle = 0;
-    post.grade.uniforms.get('uFade')!.value = Math.min(0.55, Math.max(0, crashT - 2.2) * 0.3);
-    if (state === 'crash' && (crashT > 4.2 || (tumble.settled && crashT > 2.6))) gameOver();
+    post.grade.uniforms.get('uFade')!.value = Math.min(0.32, Math.max(0, crashT - 4) * 0.2);
+    if (state === 'crash' && (crashT > 6.5 || (tumble.settled && crashT > 3.2))) gameOver();
   }
 
   // tricks: distance on one wheel pays by the metre (more the steeper it is carried), banked when it comes down
@@ -1038,6 +1215,13 @@ function frame(now: number) {
       m.r = r;
       m.disp.copy(f).multiplyScalar(sim.v * dt);
     }
+  }
+  for (const d of debris) {
+    if (d.life <= 0) continue;
+    d.life -= dt;
+    d.t.step(dt, () => groundAt(sim.s, d.d));
+    d.mesh.position.copy(d.t.p); d.mesh.quaternion.copy(d.t.q);
+    if (d.life <= 0) d.mesh.visible = false;
   }
   trees.update(rider.camera.getWorldPosition(tmpW), tAll);
   post.groundP.copy(rider.groundP); post.groundN.copy(rider.groundN);

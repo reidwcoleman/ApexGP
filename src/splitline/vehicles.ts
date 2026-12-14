@@ -82,6 +82,19 @@ const LAMP = /* glsl */ `
 
 type U = { [k: string]: THREE.IUniform };
 
+/**
+ * mark a car's door mirrors (the vertices standing outside the body's own width, at window height): aMir is
+ * +1 / -1 for the two sides. A car whose mirror the bike has taken off draws those vertices folded away.
+ */
+export function flagMirrors(geo: THREE.BufferGeometry, W: number) {
+  const p = geo.getAttribute('position'), a = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); if (Math.abs(x) > W / 2 + 0.03 && y > 0.75 && y < 1.6) a[i] = Math.sign(x); }
+  geo.setAttribute('aMir', new THREE.BufferAttribute(a, 1));
+  return geo;
+}
+const MIRROR_PARS = 'attribute float aMir; attribute vec2 aGone;';
+const MIRROR_VERT = '\nif ((aMir > 0.5 && aGone.x > 0.5) || (aMir < -0.5 && aGone.y > 0.5)) transformed = vec3(0.0, 0.7, 0.0);';
+
 const KIND: Record<string, number> = { paint: 0, glass: 1, matte: 2, metal: 3, lamp: 4 };
 const GLASS = new THREE.Color(0x0a0d10);
 /**
@@ -124,12 +137,12 @@ export function carOneMaterial(u: U): THREE.Material {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uBlink = u.uBlink; sh.uniforms.uLampK = u.uLampK; sh.uniforms.uHeadK = u.uHeadK;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aLamp; attribute float aKind; attribute vec3 aTint; varying vec4 vLamp; varying vec3 vLocal; varying vec3 vRMK;')
+      .replace('#include <common>', '#include <common>\n' + MIRROR_PARS + '\nattribute vec4 aLamp; attribute float aKind; attribute vec3 aTint; varying vec4 vLamp; varying vec3 vLocal; varying vec3 vRMK;')
       .replace('#include <color_vertex>', `#include <color_vertex>
 vColor.rgb *= mix(vec3(1.0), aTint, step(aKind, 0.5));
 // roughness, metalness, lamp
 vRMK = aKind < 0.5 ? vec3(0.35, 0.3, 0.0) : aKind < 1.5 ? vec3(0.1, 0.6, 0.0) : aKind < 2.5 ? vec3(0.8, 0.0, 0.0) : aKind < 3.5 ? vec3(0.3, 0.8, 0.0) : vec3(0.1, 0.55, 1.0);`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = aLamp; vLocal = position;');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = aLamp; vLocal = position;' + MIRROR_VERT);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uBlink; uniform float uLampK; uniform float uHeadK; varying vec4 vLamp; varying vec3 vLocal; varying vec3 vRMK;')
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -171,8 +184,8 @@ export function carMaterial(kind: string, lod: number, u: U): THREE.Material {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uBlink = u.uBlink; sh.uniforms.uLampK = u.uLampK; sh.uniforms.uHeadK = u.uHeadK;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aLamp; varying vec4 vLamp; varying vec3 vLocal;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = aLamp; vLocal = position;');
+      .replace('#include <common>', '#include <common>\n' + MIRROR_PARS + '\nattribute vec4 aLamp; varying vec4 vLamp; varying vec3 vLocal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = aLamp; vLocal = position;' + MIRROR_VERT);
     let f = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uBlink; uniform float uLampK; uniform float uHeadK; varying vec4 vLamp; varying vec3 vLocal;');
     if (body) {
       // road film low on the body, and the dark under the car

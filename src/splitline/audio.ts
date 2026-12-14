@@ -224,6 +224,19 @@ export class Sound {
     lp.connect(g).connect(p).connect(this.master);
   }
 
+  /** a door mirror torn off: the crack of the housing and its glass */
+  smash() {
+    if (!this.ready || !this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const n = ctx.createBufferSource(); n.buffer = this.noise; n.start(t, Math.random() * 2, 0.3);
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2200;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    n.connect(hp).connect(g).connect(this.master);
+    const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(240, t); o.frequency.exponentialRampToValueAtTime(70, t + 0.09);
+    const og = ctx.createGain(); og.gain.setValueAtTime(0.5, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    o.connect(og).connect(this.master); o.start(t); o.stop(t + 0.14);
+  }
+
   click(level = 0.3) {
     if (!this.ready || !this.ctx) return;
     const ctx = this.ctx, t = ctx.currentTime;

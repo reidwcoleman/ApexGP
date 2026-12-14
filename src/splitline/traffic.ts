@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { loadCars, carMaterial, carOneMaterial, mergeCar, FLEET, type CarModel } from './vehicles';
+import { loadCars, carMaterial, carOneMaterial, mergeCar, flagMirrors, FLEET, type CarModel } from './vehicles';
 import { Centerline, type Layout, rng, hash, Exits, RAMP } from './road';
 const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -14,7 +14,7 @@ const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.
 export interface Variant {
   name: string;
   /** levels of detail, near to far: each its own instanced meshes and lamp attribute */
-  lods: { meshes: THREE.InstancedMesh[]; lamp: THREE.InstancedBufferAttribute }[];
+  lods: { meshes: THREE.InstancedMesh[]; lamp: THREE.InstancedBufferAttribute; gone: THREE.InstancedBufferAttribute }[];
   free: number;
   L: number; W: number; H: number;
   truck: boolean;
@@ -40,6 +40,8 @@ export interface Car {
   /** the interchange (its bridge station) whose ramp this car is taking, and the one it has decided to pass */
   ramp?: number; rampSkip?: number; mergeT?: number;
   tint?: THREE.Color;
+  /** door mirrors the bike has taken off: bit 1 the car's own +x side, bit 2 the other */
+  mir?: number;
   /** seconds left of a fright (the bike went by a hand's width away) */
   startle?: number;
 }
@@ -138,9 +140,11 @@ export class Traffic {
    * level one mesh, and the close-up level left out altogether.
    */
   private levelsOf(M: CarModel, lean: boolean): Part[][] {
+    // (door mirrors are marked at every level that models them, so one can be knocked off and stay off)
+    const near = (_li: number) => M.L < 12;
     return M.lods.map((parts, li) => (lean || li >= 2
-      ? [{ geo: mergeCar(parts), kind: 'all', mat: carOneMaterial(this.u) }]
-      : parts.map(({ geo, kind }) => ({ geo, kind, mat: carMaterial(kind, li, this.u) }))));
+      ? [{ geo: near(li) ? flagMirrors(mergeCar(parts), M.W) : mergeCar(parts), kind: 'all', mat: carOneMaterial(this.u) }]
+      : parts.map(({ geo, kind }) => ({ geo: near(li) ? flagMirrors(geo, M.W) : geo, kind, mat: carMaterial(kind, li, this.u) }))));
   }
 
   async load(onProgress: (f: number) => void, lean = false) {
@@ -172,12 +176,15 @@ export class Traffic {
     const lods = levels.map((parts, li) => {
       const lamp = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
       lamp.setUsage(THREE.DynamicDrawUsage);
+      const gone = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2);
+      gone.setUsage(THREE.DynamicDrawUsage);
       const meshes = parts.map(({ geo, mat, kind }) => {
         // (each variant and level needs its own lamp attribute, so its own copy of the geometry's header)
         let g: THREE.BufferGeometry;
         if (ready) { g = new THREE.BufferGeometry(); for (const k of Object.keys(geo.attributes)) g.setAttribute(k, geo.attributes[k]); if (geo.index) g.setIndex(geo.index); }
         else g = levels.indexOf(parts) < li ? geo.clone() : geo;
         g.setAttribute('aLamp', lamp);
+        g.setAttribute('aGone', gone);
         const im = new THREE.InstancedMesh(g, mat, n);
         // (the sun's shadow comes from the variant's own outline mesh, below: none of these is drawn twice)
         im.castShadow = false; im.receiveShadow = true;
@@ -195,7 +202,7 @@ export class Traffic {
         this.group.add(im);
         return im;
       });
-      return { meshes, lamp };
+      return { meshes, lamp, gone };
     });
     // the shadow caster: the far level's few hundred triangles, drawn into the sun's shadow map and nowhere else
     let caster: THREE.InstancedMesh | undefined;
@@ -419,6 +426,12 @@ export class Traffic {
         acc = a * (1 - Math.pow(v / v0, 4) - (L.gap < 1e8 ? Math.pow(Math.max(sStar, 0) / Math.max(L.gap, 0.5), 2) : 0));
         acc = Math.max(-8, Math.min(a, acc));
       }
+      for (const hz of this.hazards) {
+        const gap = (hz.s - c.s) * c.dir - c.v.L / 2;
+        if (gap < -1 || gap > 170 || Math.abs(c.d - hz.d) > c.v.W / 2 + 2.6) continue;
+        const need = (c.speed * c.speed) / (2 * Math.max(0.5, gap - 3.5));
+        if (need > 1.4) acc = Math.min(acc, -Math.min(9.5, need * 1.25));
+      }
       // (buzzed by the bike: off the gas and onto the brake for a moment)
       if ((c.startle ?? 0) > 0) { c.startle! -= dt; acc = Math.min(acc, -2.8); }
       c.acc = acc;
@@ -518,6 +531,8 @@ export class Traffic {
       la[c.slot * 4 + 1] = c.signal * c.dir < 0 ? 1 : 0;
       la[c.slot * 4 + 2] = c.signal * c.dir > 0 ? 1 : 0;
       la[c.slot * 4 + 3] = lightsOn;
+      const go = level.gone.array as Float32Array, mir = c.mir ?? 0;
+      go[c.slot * 2] = mir & 1; go[c.slot * 2 + 1] = mir & 2 ? 1 : 0;
       // contact shadow
       if (sh < 160) {
         this.P.y += 0.03;
@@ -564,10 +579,20 @@ export class Traffic {
       v.lods.forEach((l, i) => {
         for (const m of l.meshes) { m.count = u[i]; m.visible = u[i] > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; if (m.userData.tint) (m.userData.tint as THREE.InstancedBufferAttribute).needsUpdate = true; }
         l.lamp.needsUpdate = true;
+        l.gone.needsUpdate = true;
       });
     }
   }
 
+  /** which of a car's mirrors faces a bike on its greater-d (`right` true) or lesser-d side: 1 or 2 */
+  mirrorBit(c: Car, right: boolean) { return (right ? 1 : -1) * c.dir * Traffic.MIR_SIGN > 0 ? 1 : 2; }
+  /** (a car heading up the road has its own +x toward the median) */
+  static MIR_SIGN = -1;
+  /** where along the road a car's door mirrors are (measured off the models) */
+  mirrorS(c: Car) { return c.s + c.dir * c.v.L * (Traffic.MIR_AT[c.v.name] ?? 0.19); }
+  static MIR_AT: Record<string, number> = { sedan: 0.17, suv: 0.19, pickup: 0.23, hatch: 0.2, wagon: 0.19, van: 0.3, coupe: 0.12 };
+  /** things lying in the road (a thrown rider, a bike on its side): traffic coming up on one brakes to a stop */
+  hazards: { s: number; d: number }[] = [];
   /** every car the rider might be touching: [car, ds, dd] */
   near(s: number, d: number, range = 14) {
     return this.cars.filter((c) => Math.abs(c.s - s) < range + c.v.L / 2 && Math.abs(c.d - d) < 4);
