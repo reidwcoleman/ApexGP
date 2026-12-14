@@ -25,6 +25,7 @@ interface RSModule {
   _rs_set_car(id: number, p: number): void;
   _rs_get_ball(p: number): void;
   _rs_set_ball(p: number): void;
+  _rs_set_mode(mode: number): void;
   _rs_pad_count(): number;
   _rs_pad_info(k: number, p: number): void;
   _rs_get_pads(p: number): void;
@@ -35,7 +36,10 @@ interface RSModule {
 
 /** a car's state in RocketSim's layout (see rsjs.cpp), 73 numbers */
 export const CS = 73;
-export const BS = 18;
+/** the ball's state: pos, vel, spin, rotation (18), then Heatseeker's target goal (y sign, 0 none),
+ * target speed and time since its last speed-up (BH + 0, 1, 2) */
+export const BS = 21;
+export const BH = 18;
 // offsets into a car state
 export const K = {
   pos: 0,
@@ -244,6 +248,11 @@ export class RSArena {
       m._rs_set_tick(0);
       this.events();
     }
+  }
+  /** the game mode RocketSim runs: soccar, or Heatseeker (its own seeking ball, 100 boost that never
+   * runs out) */
+  setMode(heat: boolean): void {
+    mod()._rs_set_mode(heat ? 1 : 0);
   }
   /** preset: the hitbox class (0 octane, 1 dominus, 2 plank, 3 breakout, 4 hybrid, 5 merc) */
   addCar(team: number, preset = 0): number {

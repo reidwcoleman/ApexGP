@@ -2,9 +2,9 @@ import { BODIES, unpackLoadout } from '../loadout.ts';
 import { ARENA, inGoal, KICKOFFS, PADS, type Team } from './arena.ts';
 import { Ball, BALL } from './ball.ts';
 import { Car, noInput, type Input } from './car.ts';
-import { backboard, freshHeat, heatDirFor, heatHit, seek, type Heat } from './heat.ts';
+import { freshHeat, HEAT, type Heat } from './heat.ts';
 import { rng, V3 } from './math.ts';
-import { BS, CS, K, RSArena, spinIn, spinOut, vecIn, vecOut } from './rocketsim.ts';
+import { BH, BS, CS, K, RSArena, spinIn, spinOut, vecIn, vecOut } from './rocketsim.ts';
 
 /**
  * One match: the cars, the ball, the 34 boost pads, the clock and the rules (kickoff countdown,
@@ -125,10 +125,10 @@ export class World {
   lastGoal: Extract<WEvent, { t: 'goal' }> | null = null;
   seed = 1;
   opts: MatchOpts = { minutes: 5, freeplay: false, unlimitedBoost: false, mode: 'soccar' };
-  /** Heatseeker's state this kickoff (sent in snapshots: guests steer the ball the same way) */
+  /** Heatseeker's state this kickoff, read back from RocketSim's ball every tick (RocketSim steers it) */
   heat: Heat = freshHeat();
-  private heatLastTick = -99;
-  private heatLastCar = -1;
+  /** which half the ball was served into this kickoff (+1 orange's, −1 blue's) */
+  private serve = -1;
   get heatOn(): boolean {
     return this.opts.mode === 'heat';
   }
@@ -304,10 +304,10 @@ export class World {
   /** put the ball somewhere (free play's reset): at rest, held there until touched */
   placeBall(x: number, y: number, z: number): void {
     this.aim = null;
-    this.resetHeat();
     this.ball.reset();
     this.ball.pos.set(x, y, z);
     this.pushBall();
+    this.clearHeat();
   }
 
   private pushBall(): void {
@@ -337,6 +337,8 @@ export class World {
   start(opts: Partial<MatchOpts> = {}): void {
     Object.assign(this.opts, opts);
     this.opts.mode = opts.mode ?? 'soccar';
+    // (RocketSim runs the mode itself: Heatseeker's ball and its boost rules)
+    this.rs.setMode(this.heatOn);
     this.score = [0, 0];
     this.clock = this.opts.minutes * 60;
     this.overtime = false;
@@ -361,19 +363,29 @@ export class World {
     const order = [0, 1, 2, 3, 4].sort(() => r() - 0.5);
     const per: number[][] = [[], []];
     this.cars.forEach((_, i) => per[this.players[i].team].push(i));
+    // Heatseeker: four spots in a row on each back line, facing up the field, a full tank
+    const hs = this.heatOn;
+    const hOrder = [0, 1, 2, 3].sort(() => r() - 0.5);
     for (const team of [0, 1] as Team[]) {
       per[team].forEach((ci, k) => {
-        const s = KICKOFFS[order[k % 5]];
+        const s = hs ? HEAT.SPOTS[hOrder[k % 4]] : KICKOFFS[order[k % 5]];
         const sx = team === 0 ? s.x : -s.x;
         const sy = team === 0 ? s.y : -s.y;
         const c = this.cars[ci];
-        c.place(sx, sy, Math.atan2(-sy, -sx));
-        c.boost = this.opts.unlimitedBoost ? 100 : 33.3;
+        c.place(sx, sy, hs ? (team === 0 ? Math.PI / 2 : -Math.PI / 2) : Math.atan2(-sy, -sx));
+        c.boost = this.opts.unlimitedBoost || hs ? 100 : 33.3;
         this.devTank[ci] = 0;
         this.pushCar(ci);
       });
     }
+    // Heatseeker's serve: the ball waits on one side, at random, and pops up at the go
+    if (hs) {
+      this.serve = r() < 0.5 ? -1 : 1;
+      // (serve −1: blue's half, y −2220, popping toward blue's goal; +1 orange's, mirrored in y)
+      this.ball.pos.set(HEAT.BALL_START.x, this.serve * Math.abs(HEAT.BALL_START.y), HEAT.BALL_START.z);
+    }
     this.pushBall();
+    this.clearHeat();
     const pst = new Float64Array(this.rs.padCount() * 3);
     for (let k = 0; k < this.rs.padCount(); k++) pst[k * 3] = 1;
     this.rs.setPads(pst);
@@ -403,6 +415,14 @@ export class World {
       if (this.phaseT <= 0 && this.authority) {
         this.setPhase('play', 0);
         this.events.push({ t: 'go' });
+        // Heatseeker: the serve pops up
+        if (this.heatOn) {
+          const st = this.st;
+          this.rs.getBall(st);
+          vecOut(tC.set(HEAT.BALL_START_VEL.x, this.serve * Math.abs(HEAT.BALL_START_VEL.y), HEAT.BALL_START_VEL.z), st, 3);
+          this.rs.setBall(st);
+          this.pullBall();
+        }
       }
     } else if (this.phase === 'goal' && this.phaseT <= 0 && this.authority) {
       if (this.opts.freeplay) {
@@ -455,7 +475,6 @@ export class World {
     // (after a goal the ball is parked out of reach, held still, until the kickoff)
     const ballLive = this.phase === 'play' || this.phase === 'countdown';
     if (this.devCars.size) this.devBefore();
-    const vy0 = this.ball.vel.y;
     this.rs.step(1);
     if (this.devCars.size) this.devAfter(inputs);
     const touched: [number, number][] = [];
@@ -494,7 +513,7 @@ export class World {
     if (ballLive) {
       if (this.authority && (this.aim || this.devCars.size)) this.devBall(touched);
       this.pullBall();
-      if (this.heatOn && this.phase === 'play') this.heatTick(touched, vy0);
+      if (this.heatOn) this.heatTick(touched);
       const vz = this.ball.vel.z;
       if (this.prevBallVz < -150 && vz > 0 && this.ball.pos.z < 200) this.events.push({ t: 'bounce', speed: -this.prevBallVz });
       this.prevBallVz = vz;
@@ -660,44 +679,45 @@ export class World {
 
   private resetHeat(): void {
     this.heat = freshHeat();
-    this.heatLastTick = -99;
-    this.heatLastCar = -1;
+  }
+
+  /** RocketSim's Heatseeker state back to a kickoff's: no goal, the starting pace */
+  private clearHeat(): void {
+    this.resetHeat();
+    const st = this.st;
+    this.rs.getBall(st);
+    st[BH] = 0;
+    st[BH + 1] = HEAT.START;
+    st[BH + 2] = 0;
+    this.rs.setBall(st);
   }
 
   /**
-   * Heatseeker, every tick of play: a touch locks the ball onto the goal the toucher attacks (and
-   * speeds it up, but one car's dribble or a multi-tick contact counts once); coming off the
-   * backboard round the goal it was after turns it for the other one. Then it's steered (sim/heat.ts).
+   * Heatseeker, every tick: RocketSim steered the ball; read its state back, and when the goal it's
+   * after or its pace changed, say so (a touch locked it, or the backboard turned it).
    */
-  private heatTick(touched: [number, number][], vy0: number): void {
+  private heatTick(touched: [number, number][]): void {
     const h = this.heat;
-    let why: 'touch' | 'wall' | null = null;
+    const st = this.st;
+    this.rs.getBall(st);
+    const dir = st[BH];
+    const speed = st[BH + 1];
+    h.t = st[BH + 2];
+    if (dir === h.dir && speed === h.speed) return;
+    const why: 'touch' | 'wall' = touched.length ? 'touch' : 'wall';
     let car = -1;
     if (touched.length) {
       let best = touched[0];
       for (const t of touched) if (t[1] > best[1]) best = t;
       car = best[0];
-      const dir = heatDirFor(this.players[car]?.team ?? 0);
-      if (h.dir !== dir || car !== this.heatLastCar || this.tick - this.heatLastTick > 30) {
-        heatHit(h, dir);
-        why = 'touch';
-      }
-      this.heatLastTick = this.tick;
-      this.heatLastCar = car;
-    } else if (backboard(h, this.ball.pos, vy0, this.ball.vel.y)) {
-      why = 'wall';
-      this.heatLastCar = -1;
     }
-    if (why) this.events.push({ t: 'heat', dir: h.dir, speed: h.speed, hits: h.hits, why, car });
-    if (!h.dir) return;
-    const st = this.st;
-    this.rs.getBall(st);
-    const p = vecIn(st, 0, tC);
-    const v = vecIn(st, 3, tD);
-    seek(h, p, v, TICK);
-    vecOut(v, st, 3);
-    this.rs.setBall(st);
-    this.pullBall();
+    const turned = dir !== h.dir;
+    h.dir = dir;
+    h.speed = speed;
+    if (turned && dir) {
+      h.hits++;
+      this.events.push({ t: 'heat', dir, speed, hits: h.hits, why, car });
+    }
   }
 
   /**
@@ -1087,11 +1107,12 @@ export class World {
     w(this.touches[0]?.[0] ?? -1);
     w(this.countShown);
     w(this.rs.tick);
+    // (Heatseeker's own state rides in the ball's; these are what the last tick saw, for the effects)
     w(this.heat.dir);
     w(this.heat.speed);
     w(this.heat.hits);
-    w(this.heatLastTick);
-    w(this.heatLastCar);
+    w(this.serve);
+    w(0);
     this.rs.getBall(out, o);
     o += BS;
     this.rs.getPads(out, o);
@@ -1126,8 +1147,8 @@ export class World {
     this.heat.dir = r();
     this.heat.speed = r();
     this.heat.hits = r();
-    this.heatLastTick = r();
-    this.heatLastCar = r();
+    this.serve = r();
+    r();
     this.rs.setBall(src, o);
     o += BS;
     this.pullBall();

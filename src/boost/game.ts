@@ -566,7 +566,7 @@ export class Game {
     this.ui.showMenu(false);
     this.ui.showLobby(false);
     this.ui.showHud(true);
-    if (this.world.heatOn) this.ui.toast('Heatseeker · every touch locks the ball onto the other goal, a little faster each time. Off the backboard, it turns round.', 5200);
+    if (this.world.heatOn) this.ui.toast('Heatseeker · unlimited boost. Every touch sends the ball at the other goal, faster each time it turns round. Off the backboard, it comes back.', 5200);
     this.ui.hideEnd();
     // (a fresh pitch for every match)
     this.wear?.clear(this.stage.renderer);
@@ -1359,7 +1359,7 @@ export class Game {
         // sender's colour), the lock chirp; off a backboard it all goes bigger
         const b = w.ball.pos;
         const big = e.why === 'wall';
-        const lv = Math.min(1, (e.speed - HEAT.START * 0.8) / (HEAT.MAX - HEAT.START * 0.8));
+        const lv = Math.max(0, Math.min(1, (e.speed - HEAT.START) / (HEAT.MAX - HEAT.START)));
         const sender = new THREE.Color(e.dir > 0 ? 0x4aa0ff : 0xff8a30);
         this.fx.burst(b.x, b.y, b.z, big ? 54 : 22 + Math.round(lv * 18), big ? 1500 : 900 + lv * 500, new THREE.Color(3, 1.2 + lv, 0.3 + lv * 0.4), big ? 36 : 26, big ? 0.7 : 0.45, 150);
         const gx = 0;

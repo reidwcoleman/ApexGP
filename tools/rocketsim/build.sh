@@ -20,6 +20,6 @@ wait
 em++ -O3 $OBJ/*.o -o $OUT/rs.mjs \
   -sMODULARIZE -sEXPORT_ES6 -sEXPORT_NAME=createRS -sALLOW_MEMORY_GROWTH -sENVIRONMENT=web,node \
   -sINITIAL_MEMORY=64MB -sSTACK_SIZE=1MB -sEXPORTED_RUNTIME_METHODS=HEAPF64,HEAPU8 \
-  -sEXPORTED_FUNCTIONS=_rs_init,_rs_create,_rs_add_car,_rs_clear_cars,_rs_controls,_rs_step,_rs_tick,_rs_set_tick,_rs_get_car,_rs_set_car,_rs_get_ball,_rs_set_ball,_rs_pad_count,_rs_pad_info,_rs_get_pads,_rs_set_pads,_rs_events,_rs_malloc,_rs_free
+  -sEXPORTED_FUNCTIONS=_rs_init,_rs_create,_rs_add_car,_rs_clear_cars,_rs_controls,_rs_step,_rs_tick,_rs_set_tick,_rs_get_car,_rs_set_car,_rs_get_ball,_rs_set_ball,_rs_set_mode,_rs_pad_count,_rs_pad_info,_rs_get_pads,_rs_set_pads,_rs_events,_rs_malloc,_rs_free
 rm -rf $OBJ
 ls -la $OUT/rs.mjs $OUT/rs.wasm

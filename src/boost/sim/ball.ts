@@ -1,5 +1,5 @@
 import { ARENA_MARGIN, normalAt, sdf } from './arena.ts';
-import { backboard, seek, type Heat } from './heat.ts';
+import { seek, wallBounce, type Heat } from './heat.ts';
 import { V3 } from './math.ts';
 
 /**
@@ -41,17 +41,14 @@ export class Ball {
 
   step(dt: number): void {
     this.bounce = 0;
+    // (Heatseeker steers before the physics, as RocketSim's pre-tick update does)
+    if (this.heat?.dir) seek(this.heat, this.pos, this.vel, dt);
     this.vel.z -= GRAVITY * dt;
     this.vel.scale(Math.pow(1 - BALL.DRAG, dt));
     this.vel.clampLen(BALL.MAX_SPEED);
     this.w.clampLen(BALL.MAX_W);
     this.pos.addScaled(this.vel, dt);
-    const vy = this.vel.y;
     this.collide();
-    if (this.heat?.dir) {
-      backboard(this.heat, this.pos, vy, this.vel.y);
-      seek(this.heat, this.pos, this.vel, dt);
-    }
   }
 
   collide(): void {
@@ -60,6 +57,7 @@ export class Ball {
     if (d >= BALL.R) return;
     const n = normalAt(p.x, p.y, p.z, tN);
     p.addScaled(n, BALL.R - d);
+    if (this.heat?.dir) wallBounce(this.heat, p, n, this.vel);
     const vn = this.vel.dot(n);
     if (vn >= 0) return;
     this.bounce = -vn;

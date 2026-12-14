@@ -46,6 +46,15 @@ EMSCRIPTEN_KEEPALIVE void rs_create() {
 	arena->SetCarBumpCallback(onBump, nullptr);
 }
 
+// the game mode, on the arena already built (same soccar field): 0 soccar, 1 heatseeker. Heatseeker is
+// RocketSim's own: the ball's seeking, speed-ups and backboard turns (Ball.cpp) and its mutators
+// (spawn with 100 boost, none used).
+EMSCRIPTEN_KEEPALIVE void rs_set_mode(int mode) {
+	GameMode gm = mode == 1 ? GameMode::HEATSEEKER : GameMode::SOCCAR;
+	arena->gameMode = gm;
+	arena->SetMutatorConfig(MutatorConfig(gm));
+}
+
 // preset: the hitbox class, 0 octane, 1 dominus, 2 plank, 3 breakout, 4 hybrid, 5 merc
 EMSCRIPTEN_KEEPALIVE int rs_add_car(int team, int preset) {
 	static const CarConfig* const presets[6] = { &CAR_CONFIG_OCTANE, &CAR_CONFIG_DOMINUS, &CAR_CONFIG_PLANK, &CAR_CONFIG_BREAKOUT, &CAR_CONFIG_HYBRID, &CAR_CONFIG_MERC };
@@ -128,12 +137,14 @@ EMSCRIPTEN_KEEPALIVE void rs_set_car(int id, const double* in) {
 	c->SetState(s);
 }
 
-// 18 doubles: pos, vel, angVel, rot (forward, right, up)
+// 21 doubles: pos, vel, angVel, rot (forward, right, up), then heatseeker's (target goal y sign, target
+// speed, time since the last speed-up)
 EMSCRIPTEN_KEEPALIVE void rs_get_ball(double* out) {
 	BallState s = arena->ball->GetState();
 	double* o = out;
 	putVec(o, s.pos); putVec(o, s.vel); putVec(o, s.angVel);
 	putVec(o, s.rotMat.forward); putVec(o, s.rotMat.right); putVec(o, s.rotMat.up);
+	*o++ = s.hsInfo.yTargetDir; *o++ = s.hsInfo.curTargetSpeed; *o++ = s.hsInfo.timeSinceHit;
 }
 
 EMSCRIPTEN_KEEPALIVE void rs_set_ball(const double* in) {
@@ -141,6 +152,7 @@ EMSCRIPTEN_KEEPALIVE void rs_set_ball(const double* in) {
 	const double* i = in;
 	s.pos = getVec(i); s.vel = getVec(i); s.angVel = getVec(i);
 	s.rotMat.forward = getVec(i); s.rotMat.right = getVec(i); s.rotMat.up = getVec(i);
+	s.hsInfo.yTargetDir = (float)*i++; s.hsInfo.curTargetSpeed = (float)*i++; s.hsInfo.timeSinceHit = (float)*i++;
 	arena->ball->SetState(s);
 	// (a resting ball goes to sleep in Bullet; a moved one must wake)
 	arena->ball->_rigidBody.activate(true);

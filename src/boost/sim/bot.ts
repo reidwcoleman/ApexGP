@@ -120,7 +120,22 @@ export class Bot {
     // arrive on time: ease off when early
     const need = dist / Math.max(900, speed);
     if (p.role !== 'goal' && p.t > 0.3 && need < p.t * 0.6 && dist < 2500) inp.throttle = clamp(need / (p.t * 0.6), 0.25, 1);
-    if (p.role === 'goal' && dist < 250) {
+    // a keeper shuffling across the box: back up onto a spot behind it rather than looping round, and
+    // come into the spot under control
+    if (p.role === 'goal' && dist >= 60 && dist < 1600) {
+      if (Math.abs(ang) > 1.9) {
+        inp.throttle = -1;
+        inp.steer = clamp((Math.PI - Math.abs(ang)) * Math.sign(ang) * 2, -1, 1);
+        inp.handbrake = false;
+        inp.boost = false;
+        this.last = inp;
+        return inp;
+      }
+      const want = Math.min(2300, 120 + dist * 1.6);
+      if (speed > want) inp.throttle = -0.6;
+      inp.handbrake = Math.abs(ang) > 1.2 && speed > 500;
+    }
+    if (p.role === 'goal' && dist < 60) {
       // in goal: stop and face the ball
       inp.throttle = clamp(-speed / 500, -1, 1);
       const bx = w.ball.pos.x - c.pos.x;
@@ -172,9 +187,40 @@ export class Bot {
       else if (b.z < 150 && bd < 330 && speed > 700 && Math.abs(toBall) < 0.35 && this.skill > 0.25) this.start('jump', toBall);
       else if (this.skill > 0.5 && b.z > 600 && b.z < 1700 && c.boost > 30 && bd < 1400 && Math.abs(toBall) < 0.3 && w.ball.vel.z < 400) this.start('aerial', 0);
     }
+    // a ball coming at us over our roof (a keeper's save, Heatseeker's ball): jump to meet it
+    if (c.onGround && w.phase === 'play' && !kickoff && this.skill > 0.2 && this.move === 'none') this.meetIncoming(w);
     void ownY;
     this.last = inp;
     return inp;
+  }
+
+  /**
+   * The ball's coming at us and will pass over where we'll be, at a height a jump reaches: jump (or
+   * double jump) early enough that the car is up there when it arrives. Timed from the jump's own
+   * numbers (jumpReach), not guessed.
+   */
+  private meetIncoming(w: World): boolean {
+    const c = w.cars[this.idx];
+    const bv = w.ball.vel;
+    // (only a ball heading our way)
+    if (bv.x * (c.pos.x - w.ball.pos.x) + bv.y * (c.pos.y - w.ball.pos.y) <= 0) return false;
+    for (const q of ballPath(w)) {
+      if (q.t > 1.1) break;
+      const px = c.pos.x + c.vel.x * q.t;
+      const py = c.pos.y + c.vel.y * q.t;
+      if (Math.hypot(q.x - px, q.y - py) > 165) continue;
+      // low enough to drive into: no jump; too high for a double: let it go
+      const h = q.z - 95;
+      if (q.z < 135 || h > 460) return false;
+      const dbl = h > 215;
+      const need = jumpReach(h, dbl);
+      if (q.t <= need + 0.02) {
+        this.start(dbl ? 'djump' : 'jump', 0, !dbl);
+        return true;
+      }
+      return false;
+    }
+    return false;
   }
 
   private start(m: Move, aimAng: number, single = false): void {
@@ -354,7 +400,9 @@ export class Bot {
     const slot = this.idx === first ? 0 : 1 + rest.indexOf(this.idx);
     // the ball near our goal, or coming at it fast (distances measured up the field from our line)
     const fromGoal = (b.y - ownY) * dirY;
-    const danger = (fromGoal < 2600 && Math.abs(b.x) < 2600) || (w.ball.vel.y * -dirY > 900 && fromGoal < 5000);
+    // (Heatseeker: a ball hunting our goal is dangerous from anywhere)
+    const hunting = w.heatOn && w.heat.dir !== 0 && Math.sign(w.heat.dir) === Math.sign(ownY);
+    const danger = (fromGoal < 2600 && Math.abs(b.x) < 2600) || (w.ball.vel.y * -dirY > 900 && fromGoal < 5000) || hunting;
     const p = this.plan;
     p.boost = true;
     p.tz = 0;
@@ -376,6 +424,30 @@ export class Bot {
       }
       return;
     }
+    // Heatseeker: the ball's hunting our goal: whoever's deepest takes the net, where its path crosses in
+    if (hunting) {
+      const deepest = mates.reduce((a, i) => ((w.cars[i].pos.y - ownY) * dirY < (w.cars[a].pos.y - ownY) * dirY ? i : a), mates[0]);
+      if (this.idx === deepest) {
+        const cross = pth.find((q) => (q.y - ownY) * dirY < 500);
+        p.role = 'goal';
+        p.tx = cross ? clamp(cross.x, -850, 850) : clamp(b.x * 0.35, -650, 650);
+        p.ty = ownY + dirY * 300;
+        p.boost = Math.abs(c.pos.y - p.ty) > 1200;
+        return;
+      }
+    }
+    // Heatseeker's serve landed in their half: don't charge the length of the field into it, wait
+    // on our side of halfway for it to come (it will, the moment they touch it)
+    if (w.heatOn && w.heat.dir === 0 && fromGoal > ARENA.Y + 400) {
+      p.role = slot === mates.length - 1 || mates.length === 1 ? 'goal' : 'support';
+      p.tx = clamp(b.x * 0.5 + (slot - (mates.length - 1) / 2) * 1600, -ARENA.X + 800, ARENA.X - 800);
+      // (the last back, or a lone car, on the goal line; the others just out in front of the box,
+      // facing up the field, close enough to get across when it comes)
+      p.ty = ownY + dirY * (slot === mates.length - 1 || mates.length === 1 ? 300 : 1700);
+      if (slot === mates.length - 1 || mates.length === 1) p.tx = clamp(b.x * 0.3, -600, 600);
+      p.boost = true;
+      return;
+    }
     if (slot === 0 || mates.length === 1) {
       p.role = 'attack';
       this.attackPlan(w, pth, dirY, mates.length > 1);
@@ -391,6 +463,16 @@ export class Bot {
           p.role = 'attack';
           return;
         }
+    }
+    // Heatseeker: the last man keeps the net (the ball comes back at it after every touch upfield)
+    if (w.heatOn && lastMan) {
+      p.role = 'goal';
+      // (lined up where the ball's path crosses into the box, or loosely with the ball)
+      const cross = hunting ? pth.find((q) => (q.y - ownY) * dirY < 700) : undefined;
+      p.tx = cross ? clamp(cross.x, -800, 800) : clamp(b.x * 0.35, -650, 650);
+      p.ty = ownY + dirY * 250;
+      p.boost = Math.abs(c.pos.y - p.ty) > 1500;
+      return;
     }
     const fx = w.cars[first].pos.x;
     if (rotating) {
@@ -568,4 +650,21 @@ function rankNear(w: World, idx: number, team: number): boolean {
     if (d < bd) ((bd = d), (best = i));
   });
   return best === idx;
+}
+
+/** seconds from pressing jump until the car's centre has risen h above the floor (a single jump held
+ * 0.2 s, or a double with the second at 0.25 s; RocketSim's jump numbers), Infinity if it never does */
+function jumpReach(h: number, double: boolean): number {
+  const dt = 1 / 120;
+  let z = 0;
+  let v = 291.667;
+  for (let k = 1; k <= 240; k++) {
+    const t = k * dt;
+    if (double && Math.abs(t - 0.25) < dt / 2) v += 291.667;
+    v += ((t <= 0.2 ? 1458.333 : 0) - 650) * dt;
+    z += v * dt;
+    if (z >= h) return t;
+    if (v < 0) return Infinity;
+  }
+  return Infinity;
 }

@@ -1,128 +1,130 @@
-import { ARENA } from './arena.ts';
-import { BALL } from './ball.ts';
 import type { V3 } from './math.ts';
 
 /**
- * Heatseeker: after every touch the ball locks onto the goal the toucher attacks and flies at it on
- * its own, a little faster each time anyone touches it. A ball that hits the backboard around the
- * goal it was chasing turns round and goes for the other one, hotter still.
+ * Heatseeker, the real game's rules (RocketSim's RLConst::Heatseeker and Ball.cpp, measured from the
+ * game). The real ball is steered inside RocketSim itself (the arena runs in its HEATSEEKER mode, see
+ * RSArena.setMode); this file holds the same numbers and a port of the steering for the predictor
+ * (bots, the shot-on-goal check) and the effects.
  *
- * One function steers the real ball (World, through RocketSim) and the predictor (Ball), so bots
- * and the shot-on-goal check see the same curve the ball really flies.
+ * - The ball is served into one half: it starts at (±1000, ∓2220) and pops up (650 up, 65 toward that
+ *   half's goal). It seeks nothing until someone touches it.
+ * - A touch sends it at the goal the toucher's team attacks. Its target speed starts at 2900 and goes
+ *   up 85 (to 4600 at most) when a touch turns it round, if a second has passed since the last rise.
+ * - Every tick its heading turns toward a point in that goal (x 0, y ±5120, z 320): yaw by 1.45 and
+ *   pitch by 0.78 of the difference, times its speed / 4600, times the tick; the pitch held within
+ *   ±7000/32768 π; the angles rounded the way Unreal 3's rotators round. Its speed closes 30% of the
+ *   gap to the target speed every tick.
+ * - Hitting the back wall round the goal it was after (within 300 of the end wall, the wall's normal
+ *   facing back up the field) turns it for the other goal, with a kick of a third of its speed, 30%
+ *   of it straight up.
+ * - Boost never runs out: cars spawn with 100 and boosting uses none. Kickoff spots are four in a row
+ *   on each team's back line (x ±1000 and ±2000, y ∓4620), facing up the field.
  */
 export const HEAT = {
-  /** the pace of the first lock (uu/s) and what each touch or backboard adds, up to MAX */
-  START: 1500,
-  STEP: 150,
-  MAX: 4400,
-  /** how fast it turns toward the goal (rad/s); quicker close in, so it doesn't orbit the mouth */
-  TURN: 1.2,
-  TURN_NEAR: 1.8,
-  /** how quickly the speed settles on the target pace (1/s) */
-  PACE: 3.2,
-  /** it aims at the mouth, a little under the bar, pulled toward the line it's already on (AIM_FX of
-   * its x, AIM_FZ of its height): wide or high balls can clip a post or hit the backboard and turn */
-  AIM_Z: 300,
-  AIM_FX: 0.7,
-  AIM_XMAX: 1.2,
-  AIM_FZ: 0.8,
-  /** heat levels the effects use (hits): warm, hot, white-hot */
-  LEVELS: [0, 3, 7, 12] as const,
+  START: 2900,
+  STEP: 85,
+  MIN_SPEEDUP_INTERVAL: 1,
+  TARGET_Y: 5120,
+  TARGET_Z: 320,
+  HORIZONTAL_BLEND: 1.45,
+  VERTICAL_BLEND: 0.78,
+  SPEED_BLEND: 0.3,
+  MAX_TURN_PITCH: (7000 * Math.PI) / (1 << 15),
+  MAX: 4600,
+  WALL_Y_THRESH: 300,
+  WALL_NORMAL: 0.5,
+  WALL_FORCE: 1 / 3,
+  WALL_UP: 0.3,
+  /** the serve, for blue's half (orange's: y flipped), in our frame (RocketSim's x is our −x) */
+  BALL_START: { x: 1000, y: -2220, z: 92.75 },
+  BALL_START_VEL: { x: 0, y: -65, z: 650 },
+  /** kickoff spots for blue (orange's: x and y flipped), facing +y */
+  SPOTS: [
+    { x: -1000, y: -4620 },
+    { x: 1000, y: -4620 },
+    { x: -2000, y: -4620 },
+    { x: 2000, y: -4620 },
+  ],
 };
 
 export interface Heat {
-  /** the goal it's after: +1 the orange goal (y > 0, blue attacks it), −1 the blue goal, 0 not locked yet */
+  /** the goal it's after: +1 the orange goal (y > 0, blue attacks it), −1 the blue goal, 0 none yet */
   dir: number;
-  /** the pace it's flying at */
+  /** the target speed it's closing on */
   speed: number;
-  /** touches and backboard turns so far this kickoff */
+  /** seconds since its target speed last went up */
+  t: number;
+  /** how many times it has locked on or turned this kickoff (ours, for the effects) */
   hits: number;
 }
 
-export const freshHeat = (): Heat => ({ dir: 0, speed: 0, hits: 0 });
+export const freshHeat = (): Heat => ({ dir: 0, speed: HEAT.START, t: 0, hits: 0 });
 
-/** the goal a team's touch sends it at */
-export const heatDirFor = (team: number): number => (team === 0 ? 1 : -1);
-
-/** 0…1: how hot it is (for glow, sound, trail) */
+/** 0…1: how hot it is, from the kickoff pace to the top speed (for glow, sound, trail) */
 export function heatLevel(h: Heat): number {
   if (!h.dir) return 0;
-  return Math.min(1, (h.speed - HEAT.START * 0.8) / (HEAT.MAX - HEAT.START * 0.8));
+  return Math.max(0, Math.min(1, (h.speed - HEAT.START) / (HEAT.MAX - HEAT.START)));
 }
 
-/** a touch (or a backboard turn): lock on and speed up */
-export function heatHit(h: Heat, dir: number): void {
-  h.speed = h.dir === 0 ? HEAT.START : Math.min(HEAT.MAX, h.speed + HEAT.STEP);
-  h.dir = dir;
-  h.hits++;
+// ---- RocketSim's angle maths (Math/MathTypes.cpp, Math.cpp), in its own frame
+const TO_INTS = (1 << 15) / Math.PI;
+const BACK_TO_RADIANS = (1 / TO_INTS) * 4;
+const EPS = 1.1920929e-7;
+function wrap(v: number, m: number): number {
+  let r = v % (m * 2);
+  if (r > m) r -= m * 2;
+  else if (r < -m) r += m * 2;
+  return r;
+}
+/** Unreal 3's rotator rounding (truncate to 16-bit units, drop the low two bits) */
+function roundUE3(a: number): number {
+  return ((Math.trunc(a * TO_INTS) >> 2) & 0x3fff) * BACK_TO_RADIANS;
+}
+function yawPitch(x: number, y: number, z: number): [number, number] {
+  if (Math.abs(y) > EPS || Math.abs(x) > EPS) return [Math.atan2(y, x), -Math.atan2(-z, Math.hypot(x, y))];
+  return [0, z > EPS ? Math.PI / 2 : z < -EPS ? -Math.PI / 2 : 0];
 }
 
-/**
- * Did the ball just come off the backboard of the goal it was chasing (the end wall around the mouth,
- * not the goal itself)? Then it turns for the other goal. vyBefore/vyAfter are its y speed either side
- * of the bounce.
- */
-export function backboard(h: Heat, p: { x: number; y: number; z: number }, vyBefore: number, vyAfter: number): boolean {
-  if (!h.dir) return false;
-  const along = p.y * h.dir;
-  if (along < ARENA.Y - BALL.R - 160) return false;
-  // inside the goal: that's a goal, not a backboard
-  if (along > ARENA.Y - 40 && Math.abs(p.x) < ARENA.GOAL_W && p.z < ARENA.GOAL_H) return false;
-  if (vyBefore * h.dir < 250 || vyAfter * h.dir > 0) return false;
-  heatHit(h, -h.dir);
-  return true;
-}
-
-/** turn the velocity toward the target goal and settle its pace, for dt seconds */
+/** one tick of the seeking (before the physics, as RocketSim does it); p and v in our frame */
 export function seek(h: Heat, p: { x: number; y: number; z: number }, v: V3, dt: number): void {
   if (!h.dir) return;
-  const xm = ARENA.GOAL_W * HEAT.AIM_XMAX;
-  const tx = Math.max(-xm, Math.min(xm, p.x * HEAT.AIM_FX));
-  const ty = h.dir * (ARENA.Y + 300);
-  const tz = HEAT.AIM_Z + (Math.min(1400, p.z) - HEAT.AIM_Z) * HEAT.AIM_FZ;
-  let dx = tx - p.x;
-  let dy = ty - p.y;
-  let dz = tz - p.z;
-  const dist = Math.hypot(dx, dy, dz) || 1;
-  dx /= dist;
-  dy /= dist;
-  dz /= dist;
-  let s = Math.hypot(v.x, v.y, v.z);
-  let cx = dx;
-  let cy = dy;
-  let cz = dz;
-  if (s > 1) {
-    cx = v.x / s;
-    cy = v.y / s;
-    cz = v.z / s;
-  }
-  const cos = Math.max(-1, Math.min(1, cx * dx + cy * dy + cz * dz));
-  const ang = Math.acos(cos);
-  const near = Math.max(0, 1 - dist / 3000);
-  const step = (HEAT.TURN + (HEAT.TURN_NEAR - HEAT.TURN) * near) * dt;
-  if (ang > 1e-4) {
-    // slerp the heading toward the goal by at most `step`
-    const t = Math.min(1, step / ang);
-    const sin = Math.sin(ang);
-    const a = Math.sin((1 - t) * ang) / sin;
-    const b = Math.sin(t * ang) / sin;
-    if (Number.isFinite(a) && Number.isFinite(b) && sin > 1e-4) {
-      cx = cx * a + dx * b;
-      cy = cy * a + dy * b;
-      cz = cz * a + dz * b;
-    } else {
-      // pointing straight away: swing round through the side nearest the goal
-      cx = cx * (1 - t) + dx * t;
-      cy = cy * (1 - t) + dy * t;
-      cz = cz * (1 - t) + dz * t;
-    }
-    const n = Math.hypot(cx, cy, cz) || 1;
-    cx /= n;
-    cy /= n;
-    cz /= n;
-  }
-  s += (h.speed - s) * Math.min(1, HEAT.PACE * dt);
-  v.x = cx * s;
-  v.y = cy * s;
-  v.z = cz * s;
+  // (worked in RocketSim's frame: x mirrored; the target is at x 0, so the ball's mirrored x is −p.x)
+  const [vYaw, vPitch] = yawPitch(-v.x, v.y, v.z);
+  const [gYaw, gPitch] = yawPitch(p.x, HEAT.TARGET_Y * h.dir - p.y, HEAT.TARGET_Z - p.z);
+  const dYaw = wrap(gYaw - vYaw, Math.PI);
+  const dPitch = wrap(gPitch - vPitch, Math.PI / 2);
+  const sp = Math.hypot(v.x, v.y, v.z);
+  const f = (sp / HEAT.MAX) * dt;
+  let yaw = wrap(vYaw + dYaw * f * HEAT.HORIZONTAL_BLEND, Math.PI);
+  let pitch = wrap(vPitch + dPitch * f * HEAT.VERTICAL_BLEND, Math.PI / 2);
+  pitch = Math.max(-HEAT.MAX_TURN_PITCH, Math.min(HEAT.MAX_TURN_PITCH, pitch));
+  yaw = roundUE3(yaw);
+  pitch = roundUE3(pitch);
+  const ns = sp + (h.speed - sp) * HEAT.SPEED_BLEND;
+  const cp = Math.cos(-pitch);
+  v.x = -(cp * Math.cos(yaw) * ns);
+  v.y = cp * Math.sin(yaw) * ns;
+  v.z = -Math.sin(-pitch) * ns;
+  h.t += dt;
+}
+
+/** a bounce off the arena (n the surface normal, our frame): the back wall round the goal it was
+ * after turns it round with a kick toward the other one. True when it turned. */
+export function wallBounce(h: Heat, p: { x: number; y: number; z: number }, n: { y: number }, v: V3): boolean {
+  if (!h.dir) return false;
+  if (n.y * h.dir > -HEAT.WALL_NORMAL || p.y * h.dir < HEAT.TARGET_Y - HEAT.WALL_Y_THRESH) return false;
+  h.dir = -h.dir;
+  h.hits++;
+  let dx = -p.x;
+  let dy = HEAT.TARGET_Y * h.dir - p.y;
+  let dz = HEAT.TARGET_Z - p.z;
+  const l = Math.hypot(dx, dy, dz) || 1;
+  dx /= l;
+  dy /= l;
+  dz /= l;
+  const k = Math.hypot(v.x, v.y, v.z) * HEAT.WALL_FORCE;
+  v.x += dx * (1 - HEAT.WALL_UP) * k;
+  v.y += dy * (1 - HEAT.WALL_UP) * k;
+  v.z += (dz * (1 - HEAT.WALL_UP) + HEAT.WALL_UP) * k;
+  return true;
 }
