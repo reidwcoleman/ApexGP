@@ -162,7 +162,8 @@ function noiseTile() {
 
 /** `lean` (Chromebook mode): the same road and verge from cheaper shaders: noise from a texture, fewer taps, six lamps not 24 */
 export function makeMaterials(layout: Layout, tex: { asphalt: THREE.Texture; asphaltN: THREE.Texture; grass: THREE.Texture; grassN: THREE.Texture; concrete: THREE.Texture; signs: THREE.Texture }, lean = false): WorldMats {
-  const nz = lean ? { value: noiseTile() } : null;
+  // (both modes read their noise from the tile: a fetch where the arithmetic took four hashes, some thirty times a pixel)
+  const nz = { value: noiseTile() };
   // lean has no shadow map: the tree lines' shadow across the verge and the road is drawn by the shaders.
   // x: where the casting tree line stands (signed d), y: how far its shadow reaches toward the road, z: how dark
   const treeShade = { value: new THREE.Vector3(0, 0, 0) };
@@ -194,7 +195,7 @@ float treeShade(float s, float d) {
     uRC: { value: Array.from({ length: lean ? 6 : 24 }, () => new THREE.Vector3()) },
     uRN: { value: 0 },
   };
-  if (nz) { roadU.uNz = nz; roadU.uTS = treeShade; }
+  roadU.uNz = nz; roadU.uTS = treeShade;
   const road = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, normalMap: tex.asphaltN, normalScale: new THREE.Vector2(1.25, 1.25), envMapIntensity: 1.0 });
   road.defines = lean ? { USE_UV: '', SL_LEAN: '' } : { USE_UV: '' };
   road.onBeforeCompile = (sh) => {
@@ -205,13 +206,12 @@ float treeShade(float s, float d) {
 uniform sampler2D uAsph; uniform vec4 uLines[8]; uniform float uLanes[6]; uniform float uEdge; uniform float uWet; uniform float uRain; uniform float uRainT; uniform float uLamp; uniform float uLampD; uniform vec3 uRum; uniform vec2 uAux[4]; uniform float uRPM;
 varying vec3 vWp;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-#ifdef SL_LEAN
-#define RLN 6
 uniform sampler2D uNz;
 float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return texture2D(uNz, (i + f + 0.5) / 256.0).r; }
+#ifdef SL_LEAN
+#define RLN 6
 #else
 #define RLN 24
-float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
 #endif
 uniform vec4 uRL[RLN]; uniform vec3 uRC[RLN]; uniform int uRN;
 #ifdef SL_LEAN
@@ -370,7 +370,7 @@ float roadMark; float roadRough;`)
   const groundU = { uEdge: { value: layout.edge }, uSunW: { value: new THREE.Vector3(0.3, 0.7, 0.4) } };
   ground.onBeforeCompile = (sh) => {
     sh.uniforms.uEdge = groundU.uEdge; sh.uniforms.uSunW = groundU.uSunW;
-    if (nz) { sh.uniforms.uNz = nz; sh.uniforms.uTS = treeShade; }
+    sh.uniforms.uNz = nz; sh.uniforms.uTS = treeShade;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGW;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -378,14 +378,13 @@ float roadMark; float roadRough;`)
       .replace('#include <common>', `#include <common>
 varying vec3 vGW; uniform float uEdge; uniform vec3 uSunW;
 float gh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-#ifdef SL_LEAN
 uniform sampler2D uNz;
 float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return texture2D(uNz, (i + f + 0.5) / 256.0).r; }
+#ifdef SL_LEAN
 float gfbm(vec2 p){ return gn(p) * 0.7 + gn(p * 2.3 + 7.1) * 0.3; }
 #define TS_N gn
 ${SHADE}
 #else
-float gn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(gh(i), gh(i+vec2(1,0)), f.x), mix(gh(i+vec2(0,1)), gh(i+vec2(1,1)), f.x), f.y); }
 float gfbm(vec2 p){ return gn(p) * 0.55 + gn(p * 2.3 + 7.1) * 0.3 + gn(p * 5.1 + 3.3) * 0.15; }
 #endif`)
       .replace('#include <map_fragment>', `

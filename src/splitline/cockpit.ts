@@ -150,9 +150,12 @@ export function faceOut(g: THREE.BufferGeometry, inside: THREE.Vector3) {
 /** how finely the round parts are cut: 1, or less in Chromebook mode (set before anything is built) */
 export const detail = { k: 1 };
 const fine = (seg: number, least: number) => (seg >= 16 ? Math.max(least, Math.round(seg * detail.k)) : seg);
+// A round part no wider than a finger needs few sides: cut finer, its triangles are smaller than a pixel,
+// and with multisampling every such pixel is shaded once for each triangle that touches it.
+const sides = (r: number, seg: number) => (seg < 16 ? seg : Math.min(seg, r < 0.006 ? 8 : r < 0.015 ? 12 : r < 0.03 ? 18 : seg));
 export const tube = (pts: [number, number, number][], r: number, seg = 48, rad = 10) =>
-  new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), fine(seg, 12), r, detail.k < 1 ? Math.max(6, Math.round(rad * 0.7)) : rad, false);
-export const cyl = (r: number, h: number, seg = 32, r2 = r) => new THREE.CylinderGeometry(r2, r, h, fine(seg, 12));
+  new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), fine(seg, 12), r, Math.min(detail.k < 1 ? Math.max(6, Math.round(rad * 0.7)) : rad, r < 0.004 ? 6 : r < 0.01 ? 8 : rad), false);
+export const cyl = (r: number, h: number, seg = 32, r2 = r) => new THREE.CylinderGeometry(r2, r, h, sides(Math.max(r, r2), fine(seg, 12)));
 export const rbox = (w: number, h: number, d: number, r: number) => {
   const s = new THREE.Shape();
   s.moveTo(-w / 2 + r, -h / 2); s.lineTo(w / 2 - r, -h / 2); s.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r);

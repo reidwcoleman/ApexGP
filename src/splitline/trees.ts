@@ -7,7 +7,7 @@ import { createTreeUniforms, impostorMaterial, setLeafFill, TREE_FADE, treeDepth
  * The tree lines: ApexGP's scanned trees (public/trees, Poly Haven scans baked by tools/bake_trees.mjs).
  *
  *   near   real 3D trees, trunk, limbs and hundreds of leaf-spray cards each, for every tree within
- *          ~105 m of the camera: one BatchedMesh, three levels of detail by distance, moving in the
+ *          ~92 m of the camera: one BatchedMesh, three levels of detail by distance, moving in the
  *          wind, lit through their leaves, and casting shadows (a second batch of the coarse level
  *          drawn into the sun's shadow map only);
  *   far    every tree as a camera-facing card showing the scan's baked views (8 around, blended),
@@ -20,8 +20,8 @@ import { createTreeUniforms, impostorMaterial, setLeafFill, TREE_FADE, treeDepth
 type Slot = TreeSlot & { _i?: number; _g?: number; _e?: Entry | null; _tint?: THREE.Color };
 interface Entry { slot: Slot | null; id: number; sid: number; lod: number; leaving: number; shade: boolean }
 
-const R_IN = 105, R_OUT = 118, R_SHADE = 78;
-const LOD_AT = [34, 68];
+const R_IN = 92, R_OUT = 104, R_SHADE = 78;
+const LOD_AT = [28, 58];
 const fadeCode = (flag: number, dirIn: number, t0: number) => flag + 3 * dirIn + 6 * (t0 > 0 ? Math.max(1, Math.round(t0 * 60)) : 0);
 
 /**

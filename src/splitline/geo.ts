@@ -113,3 +113,59 @@ export function fuse(root: THREE.Object3D, rigid: THREE.Object3D[], skip: THREE.
   }
   return { before, after: before - gone + made };
 }
+
+/**
+ * One shadow caster per rigid node. A fused bike is still a hundred meshes, and the sun's shadow pass drew
+ * every one of them again; the shadow needs only their outline. The meshes under each rigid node (the
+ * root and every node in `rigid`) that cast are copied into one position-only mesh that is drawn into
+ * the shadow map and nowhere else, and they stop casting themselves. Meshes marked `userData.proxy`.
+ */
+export function shadowProxies(root: THREE.Object3D, rigid: THREE.Object3D[], skip: THREE.Object3D[] = []): THREE.Mesh[] {
+  root.updateMatrixWorld(true);
+  const nodes = new Set<THREE.Object3D>([root, ...rigid]);
+  const skipped = new Set(skip);
+  const sets = new Map<THREE.Object3D, THREE.Mesh[]>();
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.castShadow || (m as unknown as THREE.SkinnedMesh).isSkinnedMesh) return;
+    let node: THREE.Object3D | null = null;
+    for (let q: THREE.Object3D | null = m; q; q = q.parent) { if (skipped.has(q)) return; if (!node && q !== m && nodes.has(q)) node = q; if (q === root) break; }
+    if (!node) return;
+    (sets.get(node) ?? sets.set(node, []).get(node)!).push(m);
+  });
+  const mat = new THREE.MeshBasicMaterial();
+  const inv = new THREE.Matrix4(), rel = new THREE.Matrix4(), v = new THREE.Vector3();
+  const out: THREE.Mesh[] = [];
+  for (const [node, meshes] of sets) {
+    let nv = 0, ni = 0;
+    for (const m of meshes) { const g = m.geometry; nv += g.getAttribute('position').count; ni += g.index ? g.index.count : g.getAttribute('position').count; }
+    const pos = new Float32Array(nv * 3), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+    let vo = 0, io = 0;
+    inv.copy(node.matrixWorld).invert();
+    for (const m of meshes) {
+      const g = m.geometry, gp = g.getAttribute('position'), n = gp.count;
+      rel.multiplyMatrices(inv, m.matrixWorld);
+      const flip = rel.determinant() < 0;
+      for (let i = 0; i < n; i++) { v.fromBufferAttribute(gp, i).applyMatrix4(rel); pos[(vo + i) * 3] = v.x; pos[(vo + i) * 3 + 1] = v.y; pos[(vo + i) * 3 + 2] = v.z; }
+      const gi = g.index, cnt = gi ? gi.count : n;
+      for (let i = 0; i + 2 < cnt; i += 3) {
+        const a = gi ? gi.getX(i) : i, b = gi ? gi.getX(i + 1) : i + 1, c = gi ? gi.getX(i + 2) : i + 2;
+        idx[io + i] = vo + a; idx[io + i + 1] = vo + (flip ? c : b); idx[io + i + 2] = vo + (flip ? b : c);
+      }
+      vo += n; io += cnt;
+      m.castShadow = false;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = true; mesh.receiveShadow = false; mesh.frustumCulled = false; mesh.matrixAutoUpdate = false;
+    mesh.userData.proxy = true;
+    // drawn for the sun only: nothing of it for any camera
+    mesh.onBeforeRender = () => { geo.setDrawRange(0, 0); };
+    mesh.onBeforeShadow = () => { geo.setDrawRange(0, Infinity); };
+    node.add(mesh);
+    out.push(mesh);
+  }
+  return out;
+}

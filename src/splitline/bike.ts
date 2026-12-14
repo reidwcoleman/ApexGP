@@ -6,7 +6,7 @@ import { Centerline, fbm1 } from './road';
 import { bakeGeometry } from './geo';
 import { RiderBody } from './riderBody';
 import { buildCockpit, repaint, type Cockpit, canvasTex, detail } from './cockpit';
-import { fuse } from './geo';
+import { fuse, shadowProxies } from './geo';
 import { buildSuperbike, restyle, settle, STYLES, type Superbike } from './superbike';
 
 /**
@@ -381,7 +381,7 @@ export class Rider {
     const meshes: THREE.Mesh[] = [], glass: THREE.Mesh[] = [];
     this.cockpit.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (!m.isMesh || Array.isArray(m.material)) return;
+      if (!m.isMesh || Array.isArray(m.material) || m.userData.proxy) return;
       for (let p: THREE.Object3D | null = m; p && p !== this.cockpit; p = p.parent) if (!p.visible || p === this.helmet) return;
       if (m.material.transparent || this.mirrorFaces.includes(m)) glass.push(m); else meshes.push(m);
     });
@@ -573,6 +573,13 @@ export class Rider {
     // under each part that moves (frame, bars, fork, wheels, swingarm)
     const fused = fuse(this.cockpit, [ck.bars, sb.steer, sb.slider, sb.frontWheel, sb.swingarm, sb.rearWheel], [this.body.group, ...this.mirrorFaces]);
     (this as unknown as { fused: unknown }).fused = fused;
+    if (!this.lean) {
+      // the sun's shadow of the bike comes from eight outline meshes, not a second drawing of every part;
+      // of the rider only the suit casts (its armour lies on it)
+      shadowProxies(this.cockpit, [ck.bars, sb.steer, sb.slider, sb.frontWheel, sb.swingarm, sb.rearWheel, ...(this.helmet ? [this.helmet] : [])], [this.body.group]);
+      this.body.group.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh && m !== this.body.mesh) m.castShadow = false; });
+      if (this.helmet) shadowProxies(this.helmet, []);
+    }
     if (this.lean) {
       // The costliest pixels on the screen are the bike's own: clearcoat (a second reflection of the whole
       // sky), sheen, iridescence and flake normal maps. A plain glossy surface keeps the look at arm's length.
@@ -762,10 +769,15 @@ export class Rider {
     }
     if (this.mirrorTick++ % 3 !== 0) return;
     for (const m of this.mirrorFaces) m.visible = false;
+    // (the rear camera looks back from behind the rider: none of the bike is in its view, and hidden it is not
+    // walked. Its lamps stay: a light that comes and goes makes every lit material compile a second program.)
+    const hid: THREE.Object3D[] = [];
+    for (const c of this.cockpit.children) if (c.visible && !(c as THREE.Light).isLight) { c.visible = false; hid.push(c); }
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(this.mirrorRT);
     renderer.render(scene, this.mirrorCam);
     renderer.setRenderTarget(prev);
+    for (const c of hid) c.visible = true;
     for (const m of this.mirrorFaces) m.visible = true;
   }
 

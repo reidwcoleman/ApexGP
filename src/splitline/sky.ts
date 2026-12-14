@@ -121,11 +121,12 @@ export class Sky {
           // (one tap, its 8 bits dithered by a level before the curve is undone: the steps turn to fine grain)
           L = (exp2((texture2D(uTex, uv0).rgb + (jn - 0.5) / 255.0) * uR) - 1.0) * 4.0;
           #else
-          for (int i = 0; i < 4; i++) {
-            float a = (float(i) + jn) * 1.5707963;
+          for (int i = 0; i < 2; i++) {
+            float a = (float(i) + jn) * 3.14159265;
             vec2 o = vec2(cos(a), sin(a)) * (1.5 + 1.5 * float(i)) * vec2(1.0 / 4096.0, 1.0 / 1146.0);
             vec2 q = uv0 + o; q.y = min(q.y, 0.999);
-            L += exp2(texture2D(uTex, q).rgb * uR) - 1.0;
+            // (two taps a half turn apart, each dithered by half a level: as smooth as the four were)
+            L += (exp2((texture2D(uTex, q).rgb + (hs(gl_FragCoord.yx + float(i) * 17.0) - 0.5) / 510.0) * uR) - 1.0) * 2.0;
           }
           #endif
           L *= 0.25 / uK * uScale;

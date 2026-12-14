@@ -81,7 +81,7 @@ export class LensEffect extends Effect {
 export class MotionBlurEffect extends Effect {
   cars: number;
   /** taps: samples along each pixel's path; cars: how many moving cars it can tell from the road */
-  constructor(taps = 16, cars = 12) {
+  constructor(taps = 12, cars = 12) {
     super('MotionBlur', MB_FRAG, {
       attributes: EffectAttribute.DEPTH,
       defines: new Map<string, string>([['MB_TAPS', String(taps)], ['MB_CARS', String(cars)]]),
@@ -231,6 +231,10 @@ export class Post {
       this.setAA(false);
     }
   }
+
+  /** samples per pixel of the scene's own buffer (4, 2 or 0) */
+  get msaa() { return this.composer.multisampling; }
+  set msaa(n: number) { if (this.composer.multisampling !== n) this.composer.multisampling = n; }
 
   setSize(w: number, h: number) { this.composer.setSize(w, h); if (this.lens) this.lens.uniforms.get('uAspect')!.value = w / h; }
   /** how strongly the lens bends the picture (first person: an action camera; chase: nearly rectilinear) */

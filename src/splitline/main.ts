@@ -26,6 +26,8 @@ const step = (t: string, p: number) => { const l = $('#loading .lstep'); if (l) 
 const touch = matchMedia('(pointer: coarse)').matches;
 const Q = new URLSearchParams(location.search);
 const LITE = chromebook() || Q.get('lite') === '1';
+/** the sun's shadow map, a side (it covers 84 m: 5.5 cm a texel) */
+const SHADOW_PX = 1536;
 /** Chromebook mode: how much of the scene is kept (1; less on the lowest rungs of its ladder, for a slow processor) */
 let cbScene = 1;
 const CHUNK_LEN = CHUNK * SAMPLE;
@@ -55,7 +57,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPrefer
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NoToneMapping;
 let maxRatio = LITE ? chromebookPixelRatio(0.7) : Math.min(window.devicePixelRatio || 1, 1.5);
-let pixelRatio = Q.get('ratio') ? parseFloat(Q.get('ratio')!) : LITE ? maxRatio : Math.min(maxRatio, 1.25);
+let pixelRatio = Q.get('ratio') ? parseFloat(Q.get('ratio')!) : LITE ? maxRatio : Math.min(maxRatio, 1);
 renderer.setPixelRatio(pixelRatio);
 renderer.setSize(innerWidth, innerHeight, false);
 
@@ -69,10 +71,12 @@ const sun = new THREE.DirectionalLight(0xffffff, 1);
 if (!LITE) {
   // real shadows from the sun over the stretch of road round the rider
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // (PCFSoftShadowMap is gone from three: it switched itself to this at the first shadow render, after some
+  // materials had already been compiled for the other kind of sampler)
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(SHADOW_PX, SHADOW_PX);
   const sc = sun.shadow.camera;
   sc.left = -42; sc.right = 42; sc.top = 42; sc.bottom = -42; sc.near = 20; sc.far = 420;
   sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.04; sun.shadow.radius = 2.2;
@@ -84,7 +88,8 @@ const rider = new Rider(innerWidth / innerHeight);
 if (LITE) rider.setLean();
 rider.units = save.units;
 scene.add(rider.root, rider.shadow);
-const post = new Post(renderer, scene, rider.camera, { msaa: LITE ? 0 : 4, blur: true, lite: LITE });
+// (two samples a pixel to start with; the ladder below raises it to four when the machine has the room)
+const post = new Post(renderer, scene, rider.camera, { msaa: LITE ? 0 : 2, blur: true, lite: LITE });
 post.blurStrength = save.blur;
 const sound = new Sound();
 sound.volume = save.volume;
@@ -697,9 +702,27 @@ function applyCb() {
 if (LITE) applyCb();
 let zoneCls = 1;
 /** 2: ambient occlusion and sun shadows; 1: shadows only; 0: neither */
-let fx = Q.get('fx') ? parseInt(Q.get('fx')!, 10) : 2, fxCalm = 0;
+let fx = Q.get('fx') ? parseInt(Q.get('fx')!, 10) : 2;
 function applyFx() { if (post.ao) post.ao.enabled = fx >= 2; }
-applyFx();
+// Full mode's ladder: [pixel ratio, samples a pixel, effects (0 none, 1 sun shadows, 2 + ambient occlusion)].
+// A frame is counted in screen refreshes, so the frame time alone can only say "too slow", never "room to
+// spare": the governor used to go down and never come back up. Now it climbs a rung after six steady
+// seconds, steps back at once if that proves too much, and leaves that rung alone for a while.
+const Q_ALL: [number, number, number][] = [[0.6, 2, 0], [0.7, 2, 0], [0.8, 2, 1], [0.9, 2, 1], [1, 2, 1], [1, 2, 2], [1.15, 2, 2], [1.25, 4, 2], [1.5, 4, 2]];
+// (rungs that differ only in a pixel ratio this screen cannot show are left out)
+const Q_STEPS = Q_ALL.filter((st, i) => i === 0 || Math.min(st[0], maxRatio) !== Math.min(Q_ALL[i - 1][0], maxRatio) || st[1] !== Q_ALL[i - 1][1] || st[2] !== Q_ALL[i - 1][2]);
+let qLevel = Q.get('q') ? THREE.MathUtils.clamp(parseInt(Q.get('q')!, 10), 0, Q_STEPS.length - 1) : Math.max(0, Q_STEPS.findIndex((st) => st[2] === 2)), qCalm = 0, qCeil = Q_STEPS.length - 1, qCeilT = 0;
+function applyQ() {
+  const [r, ms, f] = Q_STEPS[qLevel];
+  if (!Q.get('ratio')) {
+    const nr = Math.min(r, maxRatio);
+    if (Math.abs(nr - pixelRatio) > 0.005) { pixelRatio = nr; renderer.setPixelRatio(pixelRatio); post.setSize(innerWidth, innerHeight); }
+  }
+  post.msaa = ms;
+  if (!Q.get('fx')) fx = f;
+  applyFx();
+}
+if (!LITE) applyQ(); else applyFx();
 
 const hudEls = new Map<string, { el: HTMLElement; v: string }>();
 function setHud(sel: string, v: string, width = false) {
@@ -826,8 +849,8 @@ function frame(now: number) {
     rider.view = state === 'menu' ? 'orbit' : save.view;
     const freeCam = !!(window as unknown as { __freeCam?: boolean }).__freeCam;
     if (!freeCam) viewCamera(rider, scene, sim, tAll, rdt);
-    if (LITE) {
-      // first person: the parts of the bike the eye can never see are not drawn
+    {
+      // first person: the parts of the bike the eye can never see are not drawn (their shadow has its own meshes)
       const pov = rider.view === 'pov' && !freeCam && Q.get('unseen') !== '0';
       if (pov && !rider.unseenReady) { rider.root.updateMatrixWorld(true); rider.findUnseen(renderer); }
       rider.hideUnseen(pov);
@@ -851,7 +874,7 @@ function frame(now: number) {
     const c = tmpB.copy(rider.groundP).add(tmpV.set(-Math.sin(yaw), 0, -Math.cos(yaw)).multiplyScalar(22));
     const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir).normalize();
     const up = new THREE.Vector3().crossVectors(dir, right);
-    const tx = 84 / 2048;
+    const tx = 84 / SHADOW_PX;
     const r = Math.round(c.dot(right) / tx) * tx, u = Math.round(c.dot(up) / tx) * tx, d = c.dot(dir);
     c.set(0, 0, 0).addScaledVector(right, r).addScaledVector(up, u).addScaledVector(dir, d);
     sun.target.position.copy(c);
@@ -931,18 +954,15 @@ function frame(now: number) {
     if (hintT > 0) { hintT -= rdt; if (hintT <= 0) hint('', 0); }
   }
 
-  // a simple governor: hold ~60 fps by trading pixels
+  // the governor: hold the screen's frame rate by trading quality, a rung of the ladder at a time
   govT += rdt;
-  if (!LITE && govT > 2 && !Q.get('ratio')) {
+  if (!LITE && govT > 2 && !Q.get('ratio') && !Q.get('fx') && !Q.get('q')) {
     govT = 0;
-    // before giving up sharpness, shed the costly light: ambient occlusion first, then the sun's shadows;
-    // they come back once there is room at full resolution
-    if (frameAvg > 19 && pixelRatio <= 0.92 && fx > 0) { fx--; fxCalm = 0; applyFx(); frameAvg = 16; }
-    else if (frameAvg < 13 && pixelRatio >= maxRatio - 0.01 && fx < 2) { if (++fxCalm >= 3) { fx++; fxCalm = 0; applyFx(); } }
-    else fxCalm = 0;
-    const want = frameAvg > 19 ? pixelRatio - 0.1 : frameAvg < 14.5 ? pixelRatio + 0.05 : pixelRatio;
-    const nr = THREE.MathUtils.clamp(want, 0.6, maxRatio);
-    if (Math.abs(nr - pixelRatio) > 0.01) { pixelRatio = nr; renderer.setPixelRatio(pixelRatio); post.setSize(innerWidth, innerHeight); }
+    if ((qCeilT -= 2) <= 0) qCeil = Q_STEPS.length - 1;
+    // (a rung that proved too much is left alone for a while, or the picture would pump)
+    if (frameAvg > 19.5 && qLevel > 0) { qCeil = qLevel - 1; qCeilT = 45; qLevel--; qCalm = 0; applyQ(); frameAvg = 17; }
+    else if (frameAvg < 17.6 && qLevel < qCeil) { if (++qCalm >= 3) { qLevel++; qCalm = 0; applyQ(); } }
+    else qCalm = 0;
   }
 
   if (LITE && govT > 2 && !Q.get('ratio') && !Q.get('cb')) {
@@ -954,8 +974,11 @@ function frame(now: number) {
     else cbCalm = 0;
   }
 
-  renderer.shadowMap.needsUpdate = true; // once a frame: whichever render comes first (mirror or main) draws them
+  // (the mirrors first, with last frame's shadows: the bike is hidden for them, and must be in the sun's map)
+  // (the very first time there is no map yet for the mirrors' materials to read: draw one)
+  if (!LITE && sun.castShadow && !sun.shadow.map) renderer.shadowMap.needsUpdate = true;
   rider.renderMirrors(renderer, scene, LITE);
+  renderer.shadowMap.needsUpdate = true;
   post.render(rdt);
 }
 
@@ -1006,5 +1029,5 @@ async function boot() {
     if (el) el.textContent = String((e as Error)?.stack || e);
   }
 }
-(window as unknown as { __sl: unknown }).__sl = { get sim() { return sim; }, get traffic() { return traffic; }, get state() { return state; }, rider, post, scene, renderer, startRide, crash, applyLook, weather, get run() { return run; }, get exits() { return exits; }, keys, get frame() { return frameAvg; }, get ratio() { return pixelRatio; }, get cb() { return cbLevel; }, lite: LITE };
+(window as unknown as { __sl: unknown }).__sl = { get sim() { return sim; }, get traffic() { return traffic; }, get state() { return state; }, rider, post, scene, renderer, startRide, crash, applyLook, weather, get run() { return run; }, get exits() { return exits; }, keys, get frame() { return frameAvg; }, get ratio() { return pixelRatio; }, get cb() { return cbLevel; }, get q() { return qLevel; }, lite: LITE };
 boot();

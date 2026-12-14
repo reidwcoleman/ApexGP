@@ -19,6 +19,8 @@ export interface Variant {
   L: number; W: number; H: number;
   truck: boolean;
   weight: number;
+  /** the mesh that casts this type's shadows (full mode) */
+  caster?: THREE.InstancedMesh;
   /** the colours this type comes in ([colour, how common]); each car carries one as its paint's instance colour */
   colors?: [THREE.Color, number][];
 }
@@ -46,6 +48,7 @@ const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const WHITE = new THREE.Color(0xffffff);
 
 export class Traffic {
+  private static casterMat = new THREE.MeshBasicMaterial();
   group = new THREE.Group();
   variants: Variant[] = [];
   cars: Car[] = [];
@@ -125,7 +128,8 @@ export class Traffic {
   }
 
   /** how far each level of detail reaches (m); the last level takes everything beyond */
-  private lodAt: number[] = [40, 130, 260];
+  private lodAt: number[] = [18, 60, 200];
+  private lean = false;
   /**
    * A model's levels as drawable parts. Full: the two near levels in their five materials (clearcoat
    * paint, glass, trim, metal, lamps), the two far ones as one mesh each. Lean (Chromebook mode): every
@@ -139,6 +143,7 @@ export class Traffic {
 
   async load(onProgress: (f: number) => void, lean = false) {
     const models = await loadCars(import.meta.env.BASE_URL, lean);
+    this.lean = lean;
     if (lean) this.lodAt = [20, 75];
     const types = [...new Set(FLEET.map((f) => f[0]))].filter((t) => models[t] && t !== 'semi');
     const all = FLEET.filter((f) => f[0] !== 'semi').reduce((a, f) => a + f[4], 0);
@@ -172,7 +177,8 @@ export class Traffic {
         else g = levels.indexOf(parts) < li ? geo.clone() : geo;
         g.setAttribute('aLamp', lamp);
         const im = new THREE.InstancedMesh(g, mat, n);
-        im.castShadow = li < 2 && (!kind || kind === 'paint' || kind === 'matte'); im.receiveShadow = true;
+        // (the sun's shadow comes from the variant's own outline mesh, below: none of these is drawn twice)
+        im.castShadow = false; im.receiveShadow = true;
         if (kind === 'paint') { im.setColorAt(0, WHITE); im.instanceColor!.setUsage(THREE.DynamicDrawUsage); im.userData.paint = true; }
         if (kind === 'all') {
           const tint = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3);
@@ -189,7 +195,23 @@ export class Traffic {
       });
       return { meshes, lamp };
     });
-    this.variants.push({ name, lods, free: n, L, W, H, truck, weight });
+    // the shadow caster: the far level's few hundred triangles, drawn into the sun's shadow map and nowhere else
+    let caster: THREE.InstancedMesh | undefined;
+    if (!this.lean) {
+      const far = levels[levels.length - 1][0].geo;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', far.getAttribute('position'));
+      if (far.index) g.setIndex(far.index);
+      const c = new THREE.InstancedMesh(g, Traffic.casterMat, Math.min(n, 24));
+      c.castShadow = true; c.receiveShadow = false; c.frustumCulled = false; c.count = 0;
+      c.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      c.userData.n = 0;
+      c.onBeforeRender = () => { c.count = 0; };
+      c.onBeforeShadow = () => { c.count = c.userData.n as number; };
+      this.group.add(c);
+      caster = c;
+    }
+    this.variants.push({ name, lods, free: n, L, W, H, truck, weight, caster });
     this.totalW += weight;
   }
 
@@ -452,6 +474,7 @@ export class Traffic {
     this.lamps.length = 0;
     const ga = this.glareA.array as Float32Array;
     const used = new Map<Variant, number[]>();
+    for (const v of this.variants) if (v.caster) v.caster.userData.k = 0;
     for (const c of this.cars) {
       const dx = this.cl.x[Math.min(this.cl.x.length - 1, Math.max(0, Math.round(c.s / 4)))] - camPos.x;
       const dz = this.cl.z[Math.min(this.cl.z.length - 1, Math.max(0, Math.round(c.s / 4)))] - camPos.z;
@@ -478,6 +501,14 @@ export class Traffic {
         if (m.userData.paint) m.setColorAt(c.slot, c.tint);
         else if (m.userData.tint) { const a = (m.userData.tint as THREE.InstancedBufferAttribute).array as Float32Array; a[c.slot * 3] = c.tint.r; a[c.slot * 3 + 1] = c.tint.g; a[c.slot * 3 + 2] = c.tint.b; }
       }
+      // a shadow for the cars the sun's map can reach (a little inside the body, so the body does not shade itself)
+      const cs = c.v.caster;
+      if (cs && dd < 95 && (cs.userData.k as number) < cs.instanceMatrix.count) {
+        this.M.compose(this.P, this.Q, this.S.set(0.95, 0.97, 0.985));
+        cs.setMatrixAt(cs.userData.k++, this.M);
+        this.S.set(1, 1, 1);
+        this.M.compose(this.P, this.Q, this.S);
+      }
       const la = level.lamp.array as Float32Array;
       la[c.slot * 4] = c.acc < -0.6 || c.speed < 1 ? 1 : 0;
       la[c.slot * 4 + 1] = c.signal * c.dir < 0 ? 1 : 0;
@@ -485,7 +516,9 @@ export class Traffic {
       la[c.slot * 4 + 3] = lightsOn;
       // contact shadow
       if (sh < 160) {
-        this.M.compose(this.P.clone().setY(this.P.y + 0.03), this.Q, this.S.set(c.v.W * 1.35, 1, c.v.L * 1.15));
+        this.P.y += 0.03;
+        this.M.compose(this.P, this.Q, this.S.set(c.v.W * 1.35, 1, c.v.L * 1.15));
+        this.P.y -= 0.03;
         this.shadow.setMatrixAt(sh++, this.M);
         this.S.set(1, 1, 1);
       }
@@ -522,6 +555,7 @@ export class Traffic {
     this.glare.instanceMatrix.needsUpdate = true;
     this.glareA.needsUpdate = true;
     for (const v of this.variants) {
+      if (v.caster) { v.caster.userData.n = v.caster.userData.k; v.caster.visible = v.caster.userData.n > 0; v.caster.instanceMatrix.needsUpdate = true; }
       const u = used.get(v) ?? [0, 0, 0, 0];
       v.lods.forEach((l, i) => {
         for (const m of l.meshes) { m.count = u[i]; m.visible = u[i] > 0; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; if (m.userData.tint) (m.userData.tint as THREE.InstancedBufferAttribute).needsUpdate = true; }
