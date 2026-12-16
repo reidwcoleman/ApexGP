@@ -6,6 +6,9 @@ import type { Human } from '../entities/human';
 import { makeKitMaterial } from '../render/kitMaterial';
 import { LITE, L } from '../lite/lite';
 import { cash } from './wallet';
+import { planBoard, shareOut, CUT, type Way } from '../ui/heistboard';
+import type { Check } from './guide';
+import type { Vehicle } from '../entities/vehicle';
 
 /**
  * Robbing the bank. Coral Bay Bank has four branches you can walk into (kiln/saltwater/buildings/bank.lib.js has the
@@ -54,6 +57,11 @@ interface Job {
   /** police badges were up at some point */
   seen: boolean;
   out: boolean;
+  /** planned (the board), or walked in off the street */
+  way: Way | null;
+  crew: string[];
+  /** people hurt, money gone in the bag by the crew's hands */
+  hurt: number;
 }
 
 const NAMES: [string, string, number][] = [
@@ -113,6 +121,20 @@ export class Banks {
   private dial: HTMLDivElement;
   private bagEl: HTMLDivElement;
   private v = new THREE.Vector3();
+  /** the job as planned on the board, until it is over */
+  plan: { b: Branch; way: Way; crew: string[]; car: Vehicle | null; story: boolean } | null = null;
+  private board: (() => void) | null = null;
+  private fuse = 0;
+  private bomb: THREE.Mesh | null = null;
+  /** the last one's end, for the story: how it went */
+  result: { took: number; ok: boolean } | null = null;
+  /** a mission is on, and it isn't about a bank */
+  private get off() {
+    return !!this.g.missions.active && !this.plan?.story;
+  }
+  get planning() {
+    return !!this.board;
+  }
 
   constructor(private g: Game) {
     const kit = g.d.city.kits.props, city = g.d.city;
@@ -246,7 +268,7 @@ export class Banks {
   }
 
   get cap() {
-    return this.g.wallet.gear.bag ? 220000 : 60000;
+    return (this.g.wallet.gear.bag || this.plan ? 220000 : 60000) * (this.g.crew.has('moth') ? 1.6 : 1);
   }
   /** roughly what is in there */
   worth(b: Branch) {
@@ -328,7 +350,10 @@ export class Banks {
       w.gear.insider--;
       w.save();
     }
-    this.job = { b, t: 0, alarmIn: how === 'loud' ? 4 : inside ? 45 : 18, alarm: false, seen: g.police.level > 0, out: false };
+    const pl = this.plan?.b === b ? this.plan : null;
+    this.job = { b, t: 0, alarmIn: how === 'loud' || pl?.way === 'loud' ? 4 : pl?.way === 'quiet' ? 90 : pl?.way === 'drill' ? 40 : inside ? 45 : 18, alarm: false, seen: g.police.level > 0, out: false, way: pl?.way ?? null, crew: pl?.crew ?? [], hurt: 0 };
+    this.result = null;
+    this.places();
     g.hud.banner('THIS IS A ROBBERY', `${b.name} · ${cash(this.worth(b))} in the strongroom`, '#ffd166', 2.4);
     g.say(['Teller', 'Customer', 'Manager'][Math.floor(Math.random() * 3)], ['Take it! Take all of it!', 'Please, I just work here!', 'Everybody down, do what he says!', 'I knew I should have called in sick.'][Math.floor(Math.random() * 4)], 3.5);
     if (inside) setTimeout(() => g.toast('Your man inside is sitting on the alarm. <b>45 seconds</b> before anyone calls it in.'), 3200);
@@ -342,8 +367,10 @@ export class Banks {
   }
   private goals() {
     const g = this.g, j = this.job;
-    if (!j || g.missions.active) return;
+    if (!j || this.off) return;
     if (j.out) g.objective(this.bag > 0 ? `Lose the police to keep the <b>${cash(this.bag)}</b>` : '');
+    else if (this.vault === 'locked' && j.way === 'loud') g.objective('Plant the charge on the <b>strongroom</b> door');
+    else if (this.vault === 'locked' && j.way === 'drill') g.objective('Set the drill on the <b>strongroom</b> door');
     else if (this.vault === 'locked') g.objective(`Open the <b>strongroom</b>: crack the lock${g.wallet.gear.drill ? ', set the drill' : ''} or blow it`);
     else if (this.vault === 'drilling') g.objective('Hold them off while the <b>drill</b> goes through');
     else g.objective(this.bag >= this.cap - 1 ? 'Get <b>out</b> of there' : 'Fill the <b>bag</b> and get out');
@@ -369,6 +396,8 @@ export class Banks {
       this.level(l);
     }
     g.audio.vault();
+    this.places();
+    g.crew.say(g.crew.has('moth') ? 'moth' : 'rosa', ['Look at that. Look at all of that.', 'Bags open. Everything that folds.', 'I am going to buy a horse.'][Math.floor(Math.random() * 3)]);
     g.hud.banner('VAULT OPEN', blown ? 'Some of the notes are on fire' : 'Fill the bag', '#7dffb0', 2.6);
     this.goals();
   }
@@ -390,6 +419,7 @@ export class Banks {
     }
     if (this.job) this.finish();
     this.bag = 0;
+    this.drop();
   }
   private finish() {
     const j = this.job!;
@@ -397,14 +427,135 @@ export class Banks {
     this.job = null;
     this.closeDial();
     if (this.branches[this.hot] === j.b) this.hot = (this.hot + 1 + Math.floor(Math.random() * (NAMES.length - 1))) % NAMES.length;
-    if (!this.g.missions.active) this.g.objective('');
+    if (!this.off) this.g.objective('');
+  }
+  // ------------------------------------------------------------------- the plan
+  /** the board: how, and who */
+  openBoard(b: Branch) {
+    if (this.board || this.job) return;
+    const g = this.g;
+    document.exitPointerLock?.();
+    g.paused = true;
+    const done = () => {
+      this.board = null;
+      g.paused = false;
+      g.relock();
+    };
+    this.board = planBoard({
+      name: b.name,
+      worth: Math.min(this.worth(b), 220000),
+      no: done,
+      go: (way, crew) => {
+        done();
+        this.start(b, way, crew);
+      },
+    });
+  }
+  /** everybody here, the car at the kerb */
+  start(b: Branch, way: Way, crew: string[], story = false) {
+    const g = this.g;
+    this.drop();
+    b.shut = 0;
+    if (this.at === b) this.stage(b);
+    if (!story) g.homes.blink(() => {
+      const f = this.front(b, 12.5);
+      if (g.inCar) (g.inCar.vel.set(0, 0), g.exit());
+      g.me.pos.set(f.x, g.kerbY(f.x, f.z), f.z);
+      g.me.heading = b.lot.rot + Math.PI;
+      g.camYaw = b.lot.rot;
+      this.crewUp(b, crew);
+    }, 0.4);
+    else this.crewUp(b, crew);
+    this.plan = { b, way, crew, car: null, story };
+    const k = this.out(b, 9, 14.5), rd = g.d.city.map.roads, at = { x: k.x, z: k.z, rot: b.lot.rot + Math.PI / 2 };
+    // the kerb in front: the nearest road's lane, along it
+    let bd = 1e9;
+    for (const r of rd) {
+      const v = r.x0 === r.x1, d = v ? Math.abs(k.x - r.x0) : Math.abs(k.z - r.z0), in0 = v ? k.z > Math.min(r.z0, r.z1) && k.z < Math.max(r.z0, r.z1) : k.x > Math.min(r.x0, r.x1) && k.x < Math.max(r.x0, r.x1);
+      if (!in0 || d > bd) continue;
+      bd = d;
+      const side = Math.sign(v ? k.x - r.x0 : k.z - r.z0) || 1, off = r.width / 2 - 1.3;
+      if (v) (at.x = r.x0 + side * off), (at.z = k.z), (at.rot = side > 0 ? Math.PI : 0);
+      else (at.z = r.z0 + side * off), (at.x = k.x), (at.rot = side > 0 ? Math.PI / 2 : -Math.PI / 2);
+    }
+    for (const i of g.kerbside.within(at.x, at.z, 6)) g.kerbside.take(i);
+    const car = g.spawnCar(way === 'quiet' ? 'sovereign' : way === 'loud' ? 'suv' : 'muscle', at.x, at.z, at.rot, 0x0d0e11);
+    car.health = 1600;
+    this.plan.car = car;
+    if (way === 'loud') g.arsenal.give('carbine' as never, 180);
+    g.armour = 100;
+    g.saveNow();
+  }
+  private crewUp(b: Branch, crew: string[]) {
+    const g = this.g;
+    g.crew.dismiss();
+    g.crew.hire(crew, this.front(b, 12.5));
+    if (crew.length) setTimeout(() => g.crew.say(g.crew.any()!, ['Masks on. In and out.', 'Walk in like you own the place.', 'Nobody is a hero today.'][Math.floor(Math.random() * 3)]), 900);
+  }
+  /** where the crew stand: one on the doors, one on the people, one at the strongroom */
+  private places() {
+    const g = this.g, j = this.job;
+    if (!j || j.out) return;
+    const b = j.b, at = (lx: number, lz: number, fx: number, fz: number) => ({ ...this.out(b, lx, lz), face: this.out(b, fx, fz) });
+    const open = this.vault === 'open' || this.vault === 'opening';
+    g.crew.post('deke', at(-1.8, 5, 0, 12));
+    g.crew.post('rosa', open ? at(6.6, -2.2, 5.6, -2.9) : j.way === 'quiet' ? at(6.4, 1.6, -4, 2) : at(7.2, 1.5, -2, 3));
+    g.crew.post('moth', open ? at(11.2, -3.9, 11.2, -5.3) : at(-5.8, 3.4, -8, 0));
+  }
+  /** the plan is over: the crew go home */
+  drop() {
+    const p = this.plan;
+    this.plan = null;
+    this.fuse = 0;
+    if (this.bomb) this.bomb.visible = false;
+    if (!p) return;
+    this.g.crew.dismiss();
+  }
+  /** one of them down: it counts against you */
+  hurtOne() {
+    if (this.job) this.job.hurt++;
+  }
+  /** what is done and what is next, for the card on the screen */
+  checks(): { head: string; title: string; checks: Check[] } | null {
+    const j = this.job, p = this.plan, b = j?.b ?? p?.b;
+    if (!b) return null;
+    const open = this.vault === 'open' || this.vault === 'opening', way = j?.way ?? p?.way ?? null, full = Math.min(this.cap, this.worth(b)), part = Math.round((this.bag / full) * 100);
+    const list: Check[] = [
+      { text: 'Walk in and hold the place up', done: !!j },
+      { text: way === 'loud' ? (this.fuse > 0 ? `Get clear: ${Math.ceil(this.fuse)}` : 'Blow the strongroom door') : way === 'drill' ? (this.vault === 'drilling' ? `Hold the lobby: drill ${Math.round(this.drillT * 100)}%` : 'Set the drill') : 'Crack the strongroom lock', done: !!j && open },
+      { text: `Fill the bags${this.bag > 0 ? `: ${cash(this.bag)}` : ''}`, done: !!j && (j.out || part > 92) },
+      { text: this.plan?.car && !j?.out ? 'Get to the car' : 'Get out', done: !!j && j.out && !!this.g.inCar },
+      { text: this.g.police.level > 0 || !j?.alarm ? 'Lose the police' : 'Keep going', done: false },
+    ];
+    const now = list.findIndex((c) => !c.done);
+    if (now >= 0) list[now].now = true;
+    const alarm = !j ? '' : j.alarm ? 'Alarm ringing' : `Alarm in ${Math.max(0, Math.ceil(j.alarmIn - j.t))} s`;
+    return { head: alarm || 'Bank job', title: b.name, checks: list };
+  }
+  /** where the screen should point */
+  aim(): { x: number; z: number; label: string } | null {
+    const j = this.job, p = this.plan;
+    if (j && !j.out) {
+      const at = (l: [number, number], label: string) => ({ ...this.out(j.b, l[0], l[1]), label });
+      if (this.vault === 'locked' || (this.vault === 'drilling' && this.jam < 0)) return at(VAULT_AT, this.vault === 'locked' ? 'Strongroom' : 'Drill jammed');
+      if (this.vault === 'drilling') return null;
+      const l = this.bag < this.cap - 1 ? this.loads.filter((q) => q.left > 0).sort((a, b) => b.left - a.left)[0] : null;
+      if (l) return at([l.x, l.z], l.kind === 'gold' ? 'Gold' : 'Cash');
+    }
+    if (j && p?.car && !this.g.inCar && p.car.health > 0) return { x: p.car.pos.x, z: p.car.pos.z, label: 'Getaway car' };
+    if (!j && p) return { ...this.out(p.b, 0, 5.5), label: p.b.name };
+    return null;
   }
   /** nobody is looking for you any more */
   private clean() {
     const g = this.g, j = this.job!, w = g.wallet;
-    const n = this.bag, ghost = !j.seen && n > 0, total = Math.round(n * (ghost ? 1.2 : 1));
+    const n = this.bag, ghost = !j.seen && n > 0, quick = j.t < 180, kind = j.hurt === 0;
+    const cut = Math.round(n * CUT * j.crew.length), total = Math.round((n - cut) * (1 + (ghost ? 0.2 : 0) + (quick ? 0.1 : 0) + (kind ? 0.1 : 0)));
+    const base = n - cut, story = this.plan?.story;
+    this.result = { took: total, ok: true };
     this.finish();
     this.bag = 0;
+    if (!story) setTimeout(() => this.job || this.drop(), 6000);
     if (n <= 0) return;
     w.stats.jobs++;
     w.stats.taken += total;
@@ -412,7 +563,13 @@ export class Banks {
     if (ghost) w.stats.ghosts++;
     w.save();
     g.pay(total);
-    g.hud.banner(ghost ? 'GHOST JOB' : 'CLEAN GETAWAY', `+${cash(total)}${ghost ? ' · nobody saw a thing, +20%' : ''}`, '#7dffb0', 5);
+    shareOut(ghost ? 'Ghost job' : 'Clean getaway', [
+      { t: 'In the bags', v: cash(n) },
+      ...(cut ? [{ t: 'The crew', v: `-${cash(cut)}` }] : []),
+      { t: 'Nobody saw a thing', v: ghost ? `+${cash(base * 0.2)}` : '+20%', miss: !ghost },
+      { t: 'In and out in three minutes', v: quick ? `+${cash(base * 0.1)}` : '+10%', miss: !quick },
+      { t: 'Nobody in the bank hurt', v: kind ? `+${cash(base * 0.1)}` : '+10%', miss: !kind },
+    ], total);
     g.audio.burst('pass');
     if (w.tip('spend')) setTimeout(() => g.hud.toast('That money wants spending: press <kbd>P</kbd> for your <b>phone</b>. Homes, cars, kit for the next one.', 9), 5200);
   }
@@ -421,9 +578,15 @@ export class Banks {
   /** the prompt for where you stand (null: nothing of the bank's), and the key */
   foot(): string | null {
     const g = this.g, b = this.at;
-    if (!b || g.missions.active) return null;
+    if (!b || this.off) return null;
     const P = g.me.pos;
-    if (this.inside(P.x, P.z) !== b) return null;
+    if (this.inside(P.x, P.z) !== b) {
+      // on the step outside: the plan
+      const f = this.front(b, 9.5);
+      if (this.plan || this.job || this.closedFor(b) > 0 || g.police.level > 0 || Math.hypot(P.x - f.x, P.z - f.z) > 3.2) return null;
+      if (g.input.hit('KeyE')) this.openBoard(b);
+      return `<kbd>E</kbd>Plan the robbery · ${cash(Math.min(this.worth(b), 220000))}`;
+    }
     const p = this.into(b, P.x, P.z), e = g.input.hit('KeyE');
     const left = this.closedFor(b);
     if (!this.job && left > 0) return `Closed for repairs. Opens again in ${Math.ceil(left / 60)} min`;
@@ -439,6 +602,30 @@ export class Banks {
       return `<kbd>E</kbd>${this.job ? 'Empty the till' : 'Rob the till'}`;
     }
     const dv = Math.hypot(p.x - VAULT_AT[0], p.z - VAULT_AT[1]);
+    const way = this.plan?.b === b ? this.plan.way : null;
+    if (this.vault === 'locked' && dv < 1.9 && way === 'loud') {
+      if (this.fuse > 0) return 'Get back!';
+      if (e) {
+        if (!this.job) this.begin('loud');
+        this.fuse = 5;
+        g.audio.gun('reload', 1);
+        g.crew.say(g.crew.any() ?? '', 'Fire in the hole! Get back!', 2.6);
+        this.ring();
+      }
+      return '<kbd>E</kbd>Plant the charge';
+    }
+    if (this.vault === 'locked' && dv < 1.9 && way === 'drill') {
+      if (e) {
+        if (!this.job) this.begin('hand');
+        this.vault = 'drilling';
+        this.drillT = 0;
+        this.jam = 0.35 + Math.random() * 0.35;
+        this.drill.visible = true;
+        g.audio.gun('reload', 0.8);
+        this.goals();
+      }
+      return '<kbd>E</kbd>Set the drill';
+    }
     if (this.vault === 'locked' && dv < 1.9) {
       if (e) {
         if (!this.job) this.begin('hand');
@@ -595,7 +782,7 @@ export class Banks {
     }
     if (b) {
       // a gun out in the lobby is as good as a word
-      if (here && !j && this.closedFor(b) <= 0 && !g.missions.active && (g.aiming || g.arsenal.sinceShot < 0.2)) this.begin(g.arsenal.sinceShot < 0.2 ? 'loud' : 'hand');
+      if (here && !j && this.closedFor(b) <= 0 && !this.off && (g.aiming || g.arsenal.sinceShot < 0.2)) this.begin(g.arsenal.sinceShot < 0.2 ? 'loud' : 'hand');
       // ---- the door
       if (this.vault === 'opening') {
         this.wheel.rotation.z -= dt * 7 * (1 - this.swing);
@@ -612,7 +799,7 @@ export class Banks {
           g.hud.toast('The drill has <b>jammed</b>.', 3);
         }
         if (this.jam >= 0) {
-          this.drillT += dt / 20;
+          this.drillT += dt / (g.crew.has('rosa') ? 18 : 26);
           if ((this.tickT -= dt) <= 0) {
             this.tickT = 0.13;
             g.fx.sparks(this.world(VAULT_AT[0] + 0.6, 1.4, -0.45), 5);
@@ -622,6 +809,43 @@ export class Banks {
         }
       }
       if (this.crack) this.crackUpdate(dt);
+      // ---- the charge on the door
+      if (this.fuse > 0) {
+        const at = this.world(VAULT_AT[0], 1.3, 0.1), was = Math.ceil(this.fuse * 2);
+        if (!this.bomb) g.d.scene.add((this.bomb = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.24, 0.12), new THREE.MeshStandardMaterial({ color: 0x3b3a2e, emissive: 0xff2a1a, roughness: 0.7 }))));
+        this.bomb.visible = true;
+        this.bomb.position.copy(at);
+        this.bomb.rotation.y = b.lot.rot;
+        this.fuse -= dt;
+        (this.bomb.material as THREE.MeshStandardMaterial).emissiveIntensity = this.fuse * 2 - Math.floor(this.fuse * 2) > 0.5 ? 1.6 : 0.05;
+        if (Math.ceil(this.fuse * 2) !== was) g.audio.gun('beep', 0.7, at.distanceTo(g.me.pos));
+        if (this.fuse <= 0) {
+          this.bomb.visible = false;
+          g.fx.explode(at, 0.8);
+          g.audio.burst('boom', 1, at.distanceTo(g.me.pos) * 0.4);
+          g.shake = Math.max(g.shake, 0.8);
+          const dd = at.distanceTo(g.me.pos);
+          if (dd < 4.5) g.hurt(70 * (1 - dd / 4.5) + 8, at);
+          this.unlock(true);
+        }
+      }
+      // ---- the crew at the money
+      if (j && !j.out && this.vault === 'open' && g.crew.mates.length) {
+        for (const id of ['rosa', 'moth']) {
+          const m = g.crew.mates.find((q) => q.spec.id === id);
+          if (!m || m.car || m.aim) continue;
+          const q = this.into(b, m.h.pos.x, m.h.pos.z), l = this.loads.filter((w) => w.left > 0).sort((a, c) => Math.hypot(a.x - q.x, a.z - q.z) - Math.hypot(c.x - q.x, c.z - q.z))[0];
+          if (!l) continue;
+          if (Math.hypot(l.x - q.x, l.z - q.z) > 1.9) {
+            const s = this.out(b, l.x + (l.x > 9 ? -1.1 : 1.1), l.z + 0.9);
+            g.crew.post(id, { ...s, face: this.out(b, l.x, l.z) });
+            continue;
+          }
+          const n = this.take(Math.min(l.left, Math.ceil((l.worth / 9) * dt)), true);
+          l.left -= n;
+          this.level(l);
+        }
+      }
       // ---- filling the bag
       if (here && j && (this.vault === 'open' || this.vault === 'opening') && g.health > 0) {
         const p = this.into(b, P.x, P.z);
@@ -665,10 +889,14 @@ export class Banks {
             g.audio.bell(0.5, d * 1.3);
           }
         }
+        if (j.hurt === 0 && this.staff.some((h) => !h.alive)) j.hurt++;
+        // (drop what they are doing when you go)
+        if (!here && this.bag > 0) for (const m of g.crew.mates) m.post = null;
         if (d > 26 && alive) {
           j.out = true;
+          for (const m of g.crew.mates) m.post = null;
           this.goals();
-          if (this.bag <= 0) this.finish();
+          if (this.bag <= 0) (this.result = { took: 0, ok: false }), this.finish(), this.drop();
           else if (g.police.level > 0) g.hud.toast(`<b>${cash(this.bag)}</b> in the bag. It’s yours once you lose them.`, 5);
         }
       } else {

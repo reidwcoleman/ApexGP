@@ -254,6 +254,14 @@ export class Phone {
         this.tell(`Sold for ${cash(n)}.`);
         break;
       }
+      case 'plan-bank': {
+        if (g.police.level > 0) return this.tell('Lose the police first.');
+        if (g.missions.active || g.extras.racing || g.banks.job) return this.tell('Not in the middle of a job.');
+        if (g.health <= 0 || g.jets.flying || g.homes.inside) return this.tell('Get somewhere quiet first.');
+        this.close();
+        g.banks.openBoard(g.banks.branches.find((q) => q.id === id)!);
+        return;
+      }
       case 'way-bank': {
         const b = g.banks.branches.find((q) => q.id === id)!;
         g.extras.waypoint = { ...g.banks.front(b) };
@@ -320,7 +328,7 @@ export class Phone {
       h = nav('') + `<div class="body">${this.img('cars', t, 'hero car')}<h3>${s.name}</h3><div class="sw" role="group" aria-label="Colour">${s.paints.map((c, i) => `<button class="${i === this.paint ? 'on' : ''}" style="background:${hex(c)}" data-do="paint" data-id="${i}" aria-label="Colour ${i + 1}"></button>`).join('')}</div><div class="row">Top speed<b>${Math.round(s.vmax * 2.237)} mph</b></div><div class="row">0 to 60<b>${(26.8 / s.accel + 0.2).toFixed(1)} s</b></div><div class="row">Grip<b>${s.grip >= 10.5 ? 'Glued down' : s.grip >= 8.5 ? 'Very good' : s.grip >= 7 ? 'Good' : 'Easy does it'}</b></div><div class="row">Price<b>${cash(p)}</b></div><button class="big" data-do="buy-car" data-id="${t}" ${m < p ? 'disabled' : ''}>${m < p ? `${cash(p - m)} short` : 'Buy it, bring it here'}</button></div>`;
     } else if (page === 'jobs') {
       const P = g.player.pos;
-      h = nav('Banks') + `<div class="body"><p>Walk in, get the strongroom open, fill the bag, lose the police.</p>${g.banks.branches.map((b, i) => { const c = g.banks.closedFor(b), d = Math.hypot(b.x - P.x, b.z - P.z); return `<div class="card"><div class="t"><div>${b.name}${i === g.banks.hot && c <= 0 ? '<b class="tag">Full today</b>' : ''}</div><span>${c > 0 ? '' : cash(g.banks.worth(b))}</span></div><div class="s">${c > 0 ? `Closed for repairs, ${Math.ceil(c / 60)} min` : `${(d / 1609).toFixed(1)} miles away`}</div><div class="duo"><button class="big two" data-do="way-bank" data-id="${b.id}">Show me the way</button></div></div>`; }).join('')}</div>`;
+      h = nav('Banks') + `<div class="body"><p>Pick a bank and plan it: how you get in, and who comes with you.</p>${g.banks.branches.map((b, i) => { const c = g.banks.closedFor(b), d = Math.hypot(b.x - P.x, b.z - P.z); return `<div class="card"><div class="t"><div>${b.name}${i === g.banks.hot && c <= 0 ? '<b class="tag">Full today</b>' : ''}</div><span>${c > 0 ? '' : cash(g.banks.worth(b))}</span></div><div class="s">${c > 0 ? `Closed for repairs, ${Math.ceil(c / 60)} min` : `${(d / 1609).toFixed(1)} miles away`}</div><div class="duo">${c > 0 ? '' : `<button class="big" data-do="plan-bank" data-id="${b.id}">Plan it</button>`}<button class="big two" data-do="way-bank" data-id="${b.id}">The way</button></div></div>`; }).join('')}</div>`;
     } else if (page === 'kit') {
       h = nav('Kit') + `<div class="body">${this.kit().map((k) => `<div class="card${k.had ? '' : short(k.price)}"><div class="t">${k.name}<span>${k.had ? '' : cash(k.price)}</span></div><div class="s">${k.s}</div><div class="duo"><button class="big${k.had ? ' two' : ''}" data-do="kit" data-id="${k.id}" ${k.had || m < k.price ? 'disabled' : ''}>${k.had || (m < k.price ? `${cash(k.price - m)} short` : 'Buy')}</button></div></div>`).join('')}</div>`;
     } else {

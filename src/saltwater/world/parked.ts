@@ -15,8 +15,8 @@ import { contactGeo, contactMat } from '../entities/vehicle';
  * collider; taking one (F) hands it to the game as a real Vehicle and removes the instance.
  */
 
-const MAX = LITE ? 40 : 56;
-const RANGE = LITE ? 120 : 170;
+const MAX = LITE ? 40 : 90;
+const RANGE = LITE ? 120 : 190;
 /** (the light renderer) one draw for each kind of car: so a street has these few kinds */
 const FEW = ['sedan', 'compact', 'suv', 'pickup', 'coupe', 'wagon', 'fleet', 'van', 'sigil', 'lowrider'];
 
@@ -58,14 +58,14 @@ export class ParkedCars {
       const wko = kit.objects.get(type + '_wheel' + sfx);
       if (!ko || !wko || !car) continue;
       const mat = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal, ao: far ? undefined : ko.ao, physical: true, car: true, instanced: true, tex: true });
-      const geo = LITE ? oneCar(kit, type).whole.clone() : shareGeometry(ko);
+      const geo = LITE || far ? oneCar(kit, type).whole.clone() : shareGeometry(ko);
       const tint = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
       geo.setAttribute('iTint', tint);
       const body = new THREE.InstancedMesh(geo, mat, MAX);
       body.castShadow = body.receiveShadow = true;
       body.count = 0;
       body.frustumCulled = false;
-      const gko = LITE ? undefined : kit.objects.get(type + sfx + '_glass');
+      const gko = LITE || far ? undefined : kit.objects.get(type + sfx + '_glass');
       const gl = gko ? new THREE.InstancedMesh(gko.geometry, glass, MAX) : null;
       if (gl) {
         gl.count = 0;
@@ -83,9 +83,9 @@ export class ParkedCars {
         if (wx < 0) m.multiply(new THREE.Matrix4().makeRotationY(Math.PI));
         return m;
       });
-      if (LITE) wheelPose.length = 0;
+      if (LITE || far) wheelPose.length = 0;
       this.group.add(body);
-      if (!LITE) this.group.add(wheels);
+      if (!LITE && !far) this.group.add(wheels);
       if (gl) this.group.add(gl);
       (far ? this.lods : this.sets).set(type, { body, glass: gl, wheels, tint, wheelPose });
       if (LITE) {
@@ -253,7 +253,7 @@ export class ParkedCars {
       if (!s.body.count) continue;
       send(s.body.instanceMatrix, s.body.count * 16);
       send(s.tint, s.body.count * 3);
-      send(s.wheels.instanceMatrix, s.wheels.count * 16);
+      if (s.wheels.count) send(s.wheels.instanceMatrix, s.wheels.count * 16);
       if (s.glass) send(s.glass.instanceMatrix, s.glass.count * 16);
     }
   }

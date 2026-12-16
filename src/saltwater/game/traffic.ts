@@ -135,8 +135,8 @@ export class Traffic {
     // spawn / despawn around the focus
     this.spawnT -= dt;
     if (this.spawnT <= 0 && this.cars.length < this.max) {
-      this.spawnT = 0.15;
-      this.spawnOne(focus, 70, LITE ? 170 : 220);
+      this.spawnT = this.cars.length < this.max * 0.6 ? 0.04 : 0.15;
+      this.spawnOne(focus, 70, LITE ? 170 : 230);
     }
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const v = this.cars[i];

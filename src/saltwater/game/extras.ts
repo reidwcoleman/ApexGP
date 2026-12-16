@@ -769,7 +769,10 @@ export class Extras {
   private target(): { x: number; z: number } | null {
     if (this.run && this.run.over <= 0) return this.run.pts[Math.min(this.run.k, this.run.pts.length - 1)];
     if (this.p.markerOn && this.g.missions.active) return { x: this.p.markerPos.x, z: this.p.markerPos.z };
-    return this.waypoint;
+    if (this.waypoint) return this.waypoint;
+    if (this.g.missions.active) return null;
+    const a = this.g.guide?.aim();
+    return a && a.beam ? a : null;
   }
 
   private gps(dt: number) {

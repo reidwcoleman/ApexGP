@@ -41,6 +41,10 @@ const SAVE = 'saltwater.dogfight.v1';
 export class Dogfight {
   foes: Bandit[] = [];
   private wave = -1;
+  /** how many waves this time (a mission has fewer) */
+  private most = WAVES.length;
+  /** the last one was won */
+  beat = false;
   private next = 0;
   private airT = 0;
   /** beaten (or lost) on this flight: no more until the next take-off */
@@ -94,13 +98,15 @@ export class Dogfight {
   }
 
   /** start one now (the chat) */
-  begin() {
+  begin(waves = WAVES.length) {
     if (this.on || !this.jets.piloted) return;
+    this.most = waves;
+    this.beat = false;
     this.over = false;
     this.shot = this.won = 0;
     this.wave = 0;
     this.next = 0.8;
-    this.g.hud.banner('BANDITS INBOUND', 'Five waves. LMB cannon, RMB missile, X flares', '#ff6b5b', 4, true);
+    this.g.hud.banner('BANDITS INBOUND', `${['', 'One wave', 'Two waves', 'Three waves', 'Four waves', 'Five waves'][waves]}. LMB cannon, RMB missile, X flares`, '#ff6b5b', 4, true);
     this.g.audio.gun('alarm', 1);
   }
 
@@ -183,8 +189,9 @@ export class Dogfight {
     g.hud.banner(b.ace ? 'RED PELICAN DOWN' : 'SPLASH ONE', `+$${pay.toLocaleString()}`, '#ffd166', 2, true);
     if (this.foes.length) return;
     this.wave++;
-    if (this.wave >= WAVES.length) {
-      this.wave = WAVES.length - 1;
+    if (this.wave >= this.most) {
+      this.wave = this.most - 1;
+      this.beat = true;
       this.end(true);
     } else {
       this.next = 5;
@@ -338,13 +345,13 @@ export class Dogfight {
     const W = WAVES[this.wave];
     if (!this.foes.length) {
       this.next -= dt;
-      g.hud.objective(`Wave ${this.wave + 1} of ${WAVES.length} in <em>${Math.max(1, Math.ceil(this.next))}</em>`);
+      g.hud.objective(`Wave ${this.wave + 1} of ${this.most} in <em>${Math.max(1, Math.ceil(this.next))}</em>`);
       if (this.next <= 0) {
         for (let i = 0; i < W.n; i++) this.spawn(i, W.n, W.skill, !!W.ace && i === 0);
         g.hud.banner(W.ace ? 'RED PELICAN' : `WAVE ${this.wave + 1}`, W.name, '#ff6b5b', 3, true);
         g.audio.gun('alarm', 0.8);
       }
-    } else g.hud.objective(`Wave ${this.wave + 1} of ${WAVES.length} · <em>${this.foes.length}</em> left · ${this.shot} down`);
+    } else g.hud.objective(`Wave ${this.wave + 1} of ${this.most} · <em>${this.foes.length}</em> left · ${this.shot} down`);
     for (const b of [...this.foes]) {
       this.think(b, dt, p);
       if (b.j.dead) this.hit(b, 9999); // (flew into something: it still counts)

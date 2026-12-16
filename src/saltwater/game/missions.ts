@@ -50,6 +50,14 @@ export interface MissionAPI {
   front(l: Lot, out?: number): { x: number; z: number; yaw: number };
   race(start: { x: number; z: number; yaw: number }, points: { x: number; z: number }[]): { racers: Vehicle[]; place(): number; done(): boolean; cleanup(): void };
   toast(html: string): void;
+  /** people on your side (crew.ts), a planned bank job (bank.ts), the jets (jet.ts) */
+  crewUp(ids: string[]): void;
+  bankJob(branch: string, way: 'loud' | 'drill' | 'quiet', crew: string[]): { x: number; z: number };
+  readonly bankResult: { took: number; ok: boolean } | null;
+  bankDrop(): void;
+  toJet(): void;
+  airFight(waves: number): void;
+  readonly air: { flying: boolean; up: boolean; won: boolean; fighting: boolean };
 }
 
 type S = Record<string, unknown>;
@@ -70,10 +78,20 @@ export interface Mission {
   /** where the giver waits (default: beside the marker) */
   stand?(m: MissionAPI): { x: number; z: number };
   reward: number;
+  /** one line for the card: what it is about */
+  hook?: string;
   /** starts by itself straight after the mission before it */
   auto?: boolean;
   steps: Step[];
   cleanup?(m: MissionAPI, s: S): void;
+}
+
+/** the story as it was before there were thirteen of them: where an old save has got to */
+const FIRST = ['valet', 'courier', 'van', 'race', 'tail', 'chop', 'ledger', 'armored', 'rescue', 'finale'];
+export function whereIn(n: number, v?: number) {
+  if (v === 2) return n;
+  const k = MISSIONS.findIndex((m) => m.id === FIRST[n]);
+  return k < 0 ? (n >= FIRST.length ? MISSIONS.length : 0) : k;
 }
 
 export const CHAPTERS = ['', 'Night Shift', 'Harbor Kings', 'Low Tide'];
@@ -175,6 +193,7 @@ export const MISSIONS: Mission[] = [
     id: 'valet',
     title: 'Night Shift',
     chapter: 1,
+    hook: "Dahlia runs the night desk at the Seaglass. A guest wants his car across town.",
     giver: 'dahlia',
     reward: 400,
     where: (m) => seaglass(m),
@@ -186,12 +205,19 @@ export const MISSIONS: Mission[] = [
           const f = seaglass(m, 9);
           s.car = car(m, s, 'sports', f.x + Math.cos(f.yaw) * 4, f.z - Math.sin(f.yaw) * 4, f.yaw + Math.PI / 2, 0xff2d55);
           m.story.place('guest', f.x - Math.cos(f.yaw) * 3, f.z + Math.sin(f.yaw) * 3, f.yaw);
+          const S = seaglass(m, 0);
+          const opening: Shot[] = [
+            { cam: [760, 34, -330], to: [742, 26, -250], at: [640, 4, -120], secs: 5.5, who: 'Nico', line: 'Coral Bay. Eleven miles of beach, and somebody is getting rich on every one of them.' },
+            { cam: [664, 7, -196], to: [668, 5, -186], at: [692, 3, -168], secs: 4.6, who: 'Nico', line: 'There is a party every night. I have never been to one.' },
+            { cam: [612, 5, 34], to: [618, 7, 40], at: [674, 13, 72], secs: 4.6, who: 'Nico', line: 'I park the cars of the people who have.' },
+            { cam: [S.x + Math.sin(S.yaw) * 30, 5, S.z + Math.cos(S.yaw) * 30 + 12], to: [S.x + Math.sin(S.yaw) * 22, 3.4, S.z + Math.cos(S.yaw) * 22 + 6], at: [S.x, 6, S.z], secs: 4.6, who: 'Nico', line: 'The Seaglass, Seawall Avenue. Nights. Nine dollars an hour and whatever is in the cup holder.' },
+          ];
           m.play(
-            talk(m, 'dahlia', [
+            [...opening, ...talk(m, 'dahlia', [
               ['Dahlia', "Nico. You're late, and I don't care. 4B wants his Stingray at the Moonray before the band finishes."],
               ['Nico', "The Moonray's six blocks. I could walk it."],
               ['Dahlia', 'Then the car would get there in an hour. Not a scratch on it. He counts them.'],
-            ]),
+            ])],
           );
         },
         update: (m) => (m.inCut ? undefined : 'next'),
@@ -237,6 +263,7 @@ export const MISSIONS: Mission[] = [
     id: 'courier',
     title: 'Paper Bag',
     chapter: 1,
+    hook: "A bag in a motel room, and a boat that will not wait.",
     giver: 'dahlia',
     reward: 800,
     where: (m) => seaglass(m),
@@ -302,6 +329,7 @@ export const MISSIONS: Mission[] = [
     id: 'van',
     title: 'Hot Plates',
     chapter: 1,
+    hook: "One of Dahlia's vans has had its picture taken.",
     giver: 'dahlia',
     reward: 1500,
     where: (m) => seaglass(m),
@@ -369,9 +397,116 @@ export const MISSIONS: Mission[] = [
     ],
   },
   {
+    id: 'wheel',
+    title: 'Big Wheel',
+    chapter: 1,
+    hook: "A bagman goes round on the big wheel every night with forty thousand in his lap.",
+    giver: 'bram',
+    reward: 2500,
+    where: () => ({ x: 646, z: 57 }),
+    steps: [
+      {
+        start(m) {
+          m.hour(20.6);
+          m.giveAmmo(80);
+          m.play([
+            { cam: [632, 3, 44], to: [640, 5, 50], at: [676, 14, 70], secs: 4, who: 'Bram', line: 'You like fairs? I like fairs. Everybody is looking up.' },
+            ...talk(m, 'bram', [
+              ['Bram', "Skinny man, white van, works for a crew at the port. Rides the wheel at nine with the week's take in his lap."],
+              ['Nico', 'And I ask him for it nicely.'],
+              ['Bram', 'You ask him any way you like. He does not ride alone.'],
+            ]),
+          ]);
+        },
+        update: (m) => (m.inCut ? undefined : 'next'),
+      },
+      {
+        start(m) {
+          m.objective('Get to the foot of the <em>big wheel</em>.');
+        },
+        update(m) {
+          m.marker(666, 62, 3);
+          if (near(m.player.pos, 666, 62, 5) && !m.player.inCar) return 'next';
+        },
+      },
+      {
+        start(m, s) {
+          m.story.spawnGang([{ x: 680, z: 52 }, { x: 690, z: 62 }, { x: 688, z: 84 }, { x: 660, z: 88 }, { x: 648, z: 78 }]);
+          for (const g of m.story.gang) g.alert = true;
+          m.say('Bagman', "That's him! The valet! Do not let him near the van!", 4);
+          const v = car(m, s, 'van', 606, 92, 0, 0xf2f2f2);
+          v.health = 1300;
+          s.van = v;
+        },
+        update(m) {
+          m.clearMarker();
+          const n = m.story.gangAlive;
+          m.objective(`They were waiting for you. Take them down · <em>${n}</em> left`);
+          if (n <= 1) return 'next';
+        },
+      },
+      {
+        start(m, s) {
+          s.prog = m.routed(s.van as Vehicle, silasStore(m, 10), 19, true);
+          m.say('Nico', 'He is running. Of course he is running.', 3);
+          const near = m.parkedCar({ x: 604, z: 60 }, 'sports', 0xffc21a);
+          own(s, near);
+          s.ride = near;
+        },
+        update(m, s) {
+          const v = s.van as Vehicle, r = s.ride as Vehicle;
+          if (v.health <= 0) return 'next';
+          if ((s.prog as { arrived: boolean } | null)?.arrived) return 'The bagman got home with the money.';
+          if (Math.hypot(v.pos.x - m.player.pos.x, v.pos.z - m.player.pos.z) > 620) return 'You lost the van.';
+          if (!m.player.inCar && r.health > 0) {
+            m.marker(r.pos.x, r.pos.z, 2.6, 0x7cc6ff);
+            m.objective('Take the <em>yellow car</em> and go after the van.');
+          } else {
+            m.marker(v.pos.x, v.pos.z, 3, 0xff6b6b);
+            m.objective(`Stop the <em>white van</em>. Ram it or shoot it · ${Math.max(0, Math.round((v.health / 1300) * 100))}%`);
+          }
+        },
+      },
+      {
+        start(m, s) {
+          const v = s.van as Vehicle, fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+          s.bag = { x: v.pos.x - fx * 4.2, z: v.pos.z - fz * 4.2 };
+          m.item((s.bag as { x: number }).x, (s.bag as { z: number }).z);
+          m.objective('The money is all over the road. Grab the <em>bag</em>.');
+        },
+        update(m, s) {
+          const b = s.bag as { x: number; z: number };
+          m.marker(b.x, b.z, 1.6);
+          if (!m.player.inCar && near(m.player.pos, b.x, b.z, 2.4)) {
+            m.clearItem();
+            return 'next';
+          }
+        },
+      },
+      {
+        start(m) {
+          if (m.heatLevel < 2) m.heat(2);
+          m.say('Bram', 'I can hear the sirens from here. Lose them, then count it.', 4);
+          m.objective('Lose the <em>police</em>.');
+        },
+        update: (m) => (m.heatLevel === 0 ? 'next' : (m.clearMarker(), undefined)),
+      },
+      {
+        start(m) {
+          m.say('Bram', "Forty thousand, and he is telling everybody it was the valet. That crew is called the Harbor Kings. You'll be hearing from them.", 7);
+        },
+        update: () => 'next',
+      },
+    ],
+    cleanup(m) {
+      m.clearItem();
+    },
+  },
+  {
     id: 'race',
     title: 'Causeway Run',
     chapter: 1,
+    hook: "Dahlia has bet two grand on your driving.",
     giver: 'bram',
     reward: 2000,
     where: () => ({ x: 462, z: -326 }),
@@ -442,6 +577,7 @@ export const MISSIONS: Mission[] = [
     id: 'tail',
     title: 'Tail Light',
     chapter: 2,
+    hook: "Somebody is selling Dahlia out. Teo thinks he knows who.",
     giver: 'teo',
     reward: 2500,
     where: () => DOCK,
@@ -503,6 +639,7 @@ export const MISSIONS: Mission[] = [
     id: 'chop',
     title: 'Body Work',
     chapter: 2,
+    hook: "Bram has a buyer for three cars by morning.",
     giver: 'bram',
     reward: 3000,
     where: (m) => bramGas(m),
@@ -563,6 +700,7 @@ export const MISSIONS: Mission[] = [
     id: 'ledger',
     title: 'Dead Drop',
     chapter: 2,
+    hook: "Silas has the book with everybody's name in it.",
     giver: 'dahlia',
     reward: 4000,
     where: (m) => seaglass(m),
@@ -658,9 +796,72 @@ export const MISSIONS: Mission[] = [
     },
   },
   {
+    id: 'heist',
+    title: 'Withdrawal',
+    chapter: 2,
+    hook: "Silas keeps his money where everybody does: in the bank on the Calle.",
+    giver: 'dahlia',
+    reward: 8000,
+    where: (m) => seaglass(m),
+    stand: (m) => beside(seaglass(m)),
+    steps: [
+      {
+        start(m, s) {
+          m.hour(10.5);
+          const f = seaglass(m, 9);
+          s.ride = car(m, s, 'sovereign', f.x + Math.cos(f.yaw) * 4, f.z - Math.sin(f.yaw) * 4, f.yaw + Math.PI / 2, 0x0d0e11);
+          m.play(
+            talk(m, 'dahlia', [
+              ['Dahlia', "I read the ledger back to front. Silas doesn't keep his money at the port. He keeps it in the Calle Ocho bank, under a florist's name."],
+              ['Nico', 'So we wait for him to take it out.'],
+              ['Dahlia', "So we take it out. Rosa does doors. Deke does people. You drive, and you carry."],
+              ['Nico', 'Nine dollars an hour.'],
+              ['Dahlia', "I'll make it ten."],
+            ]),
+          );
+        },
+        update: (m) => (m.inCut ? undefined : 'next'),
+      },
+      {
+        start(m) {
+          m.bankJob('calle', 'drill', ['rosa', 'deke']);
+          m.objective('Drive Rosa and Deke to the <em>Calle Ocho bank</em>.');
+          m.say('Rosa', 'In, drill, bags, out. If anybody wants to be a hero, it is not us.', 5);
+        },
+        update(m, s, dt) {
+          s.t = ((s.t as number) ?? 0) + dt;
+          if (!s.a && (s.t as number) > 14 && m.player.inCar) (s.a = 1), m.say('Deke', 'My sister banks here. She says the queue is terrible.', 4);
+          if (!s.b && (s.t as number) > 24 && m.player.inCar) (s.b = 1), m.say('Rosa', 'Tell her to come Thursday.', 3);
+          m.clearMarker();
+          const r = m.bankResult;
+          if (r) return r.ok ? 'next' : 'You walked out with nothing. Rosa is not speaking to you.';
+        },
+      },
+      {
+        start(m) {
+          m.say('Deke', "That was my favourite Tuesday.", 3);
+        },
+        update(_m, s, dt) {
+          s.w = ((s.w as number) ?? 0) + dt;
+          if ((s.w as number) > 3.5) return 'next';
+        },
+      },
+      {
+        start(m) {
+          m.say('Dahlia', "I watched it on the news. They say it was a crew of ten. Silas will know better.", 6);
+        },
+        update: () => 'next',
+      },
+    ],
+    cleanup(m) {
+      m.bankDrop();
+    },
+  },
+  {
     id: 'armored',
     title: 'Armored Car',
     chapter: 2,
+    hook: "Silas moves his money on Fridays. This is Friday.",
     giver: 'teo',
     reward: 6000,
     where: () => DOCK,
@@ -748,9 +949,65 @@ export const MISSIONS: Mission[] = [
 
   // ================================================================ CHAPTER THREE: LOW TIDE
   {
+    id: 'sky',
+    title: 'Clear Skies',
+    chapter: 3,
+    hook: "Silas has friends with aeroplanes. Teo knows where one is parked.",
+    giver: 'teo',
+    reward: 7000,
+    where: () => DOCK,
+    stand: () => ({ x: DOCK.x + 1.2, z: DOCK.z + 1.8 }),
+    steps: [
+      {
+        start(m) {
+          m.hour(16.5);
+          m.chapter(3, 'Low Tide');
+          m.play(
+            talk(m, 'teo', [
+              ['Teo', "Silas is broke, and broke men call in favours. He has pilots coming in over the water to sink my boat."],
+              ['Nico', 'Pilots.'],
+              ['Teo', "There's an air show at the airport this week. They leave the keys in. Don't ask me how I know."],
+              ['Nico', 'I have never flown anything.'],
+              ['Teo', 'You had never robbed a bank.'],
+            ]),
+          );
+        },
+        update: (m) => (m.inCut ? undefined : 'next'),
+      },
+      {
+        start(m) {
+          m.toJet();
+          m.objective('Climb into the <em>jet</em> and take off. <kbd>W</kbd> throttle, then look up.');
+        },
+        update(m) {
+          m.clearMarker();
+          if (m.air.up) return 'next';
+        },
+      },
+      {
+        start(m) {
+          m.say('Teo', 'Two groups of them, coming in low from the sea. Keep them off my boat!', 5);
+          m.airFight(2);
+        },
+        update(m) {
+          if (m.air.won) return 'next';
+          if (!m.air.flying) return 'They shot you out of the sky.';
+        },
+      },
+      {
+        start(m) {
+          m.say('Teo', 'I am standing up. I am applauding. Put it down anywhere you like.', 5);
+          m.objective('Land it, or bail out with <kbd>F</kbd>.');
+        },
+        update: (m) => (m.air.flying ? undefined : 'next'),
+      },
+    ],
+  },
+  {
     id: 'rescue',
     title: 'Low Tide',
     chapter: 3,
+    hook: "The police are on their way to Dahlia.",
     giver: 'teo',
     reward: 5000,
     where: () => DOCK,
@@ -759,7 +1016,6 @@ export const MISSIONS: Mission[] = [
       {
         start(m) {
           m.hour(1.5);
-          m.chapter(3, 'Low Tide');
           m.play(
             talk(m, 'teo', [
               ['Teo', "Silas went to the police. He gave them everything: the garage, the van, the ledger's pages he copied."],
@@ -838,6 +1094,7 @@ export const MISSIONS: Mission[] = [
     id: 'finale',
     title: 'Saltwater',
     chapter: 3,
+    hook: "Silas and all of his men, on Teo's pier.",
     giver: 'dahlia',
     reward: 10000,
     auto: true,
@@ -931,6 +1188,11 @@ export class Missions {
 
   get next(): Mission | null {
     return MISSIONS[this.index] ?? null;
+  }
+
+  /** 0..1: how far through this one */
+  get progress() {
+    return this.active ? this.step / this.active.steps.length : 0;
   }
 
   get finished() {

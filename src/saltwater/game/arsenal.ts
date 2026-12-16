@@ -435,6 +435,12 @@ export class Arsenal {
     return [m[0] * k, m[1] * k, m[2] * k] as [number, number, number];
   }
 
+  /** one for somebody else to hold (armed.ts): a copy, or null while the guns are still on their way */
+  spare(m: 'pistol' | 'carbine' | 'smg' | 'shotgun'): THREE.Group | null {
+    if (!this.template) return null;
+    const g = this.model(m);
+    return g ? g.clone(true) : null;
+  }
   private model(m: Model): THREE.Group | null {
     let g: THREE.Group | null = this.guns.get(m) ?? null;
     if (g) return g;
