@@ -1,3 +1,4 @@
+import { PHYS } from './mutators.ts';
 import { ARENA, PADS } from './arena.ts';
 import { Ball, BALL } from './ball.ts';
 import { CAR, noInput, type Input } from './car.ts';
@@ -681,7 +682,7 @@ function jumpReach(h: number, double: boolean): number {
   for (let k = 1; k <= 240; k++) {
     const t = k * dt;
     if (double && Math.abs(t - 0.25) < dt / 2) v += 291.667;
-    v += ((t <= 0.2 ? 1458.333 : 0) - 650) * dt;
+    v += ((t <= 0.2 ? 1458.333 : 0) - PHYS.G) * dt;
     z += v * dt;
     if (z >= h) return t;
     if (v < 0) return Infinity;

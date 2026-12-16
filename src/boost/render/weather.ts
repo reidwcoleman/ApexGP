@@ -95,9 +95,9 @@ export function rainfall(uT: { value: number }, lean: boolean): { group: THREE.G
     return mesh;
   };
   const drops: THREE.Mesh[] = [];
-  const near = layer(lean ? 3500 : 14000, [2600, 2600, 1800], true);
-  const far = layer(lean ? 4000 : 16000, [15000, 18000, 4800], false);
-  const sp = splashes(lean ? 700 : 2600, uT, uAmt, uStorm, uFlash);
+  const near = layer(lean ? 2400 : 12000, [2600, 2600, 1800], true);
+  const far = layer(lean ? 2600 : 14000, [15000, 18000, 4800], false);
+  const sp = splashes(lean ? 450 : 2200, uT, uAmt, uStorm, uFlash);
   grp.add(far, near, sp);
   const vs = new THREE.Vector2();
   near.onBeforeRender = (rd, _s, cam) => {

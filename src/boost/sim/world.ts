@@ -2,6 +2,7 @@ import { BODIES, unpackLoadout } from '../loadout.ts';
 import { ARENA, inGoal, KICKOFFS, PADS, type Team } from './arena.ts';
 import { Ball, BALL } from './ball.ts';
 import { Car, noInput, type Input } from './car.ts';
+import { applyMut, asMut, MUT_BALL, MUT_GRAVITY, NO_MUT, PHYS, type Mutators } from './mutators.ts';
 import { freshHeat, HEAT, type Heat } from './heat.ts';
 import { rng, V3 } from './math.ts';
 import { BH, BS, CS, K, RSArena, spinIn, spinOut, vecIn, vecOut } from './rocketsim.ts';
@@ -93,6 +94,8 @@ export interface MatchOpts {
   freeplay: boolean;
   unlimitedBoost: boolean;
   mode: GameMode;
+  /** the match's mutators (gravity, the ball, boost) */
+  mut: Mutators;
 }
 
 export class World {
@@ -124,7 +127,7 @@ export class World {
   touches: [number, number][] = [];
   lastGoal: Extract<WEvent, { t: 'goal' }> | null = null;
   seed = 1;
-  opts: MatchOpts = { minutes: 5, freeplay: false, unlimitedBoost: false, mode: 'soccar' };
+  opts: MatchOpts = { minutes: 5, freeplay: false, unlimitedBoost: false, mode: 'soccar', mut: { ...NO_MUT } };
   /** Heatseeker's state this kickoff, read back from RocketSim's ball every tick (RocketSim steers it) */
   heat: Heat = freshHeat();
   /** which half the ball was served into this kickoff (+1 orange's, −1 blue's) */
@@ -320,6 +323,7 @@ export class World {
   }
 
   private pushBall(): void {
+    this.pgTick = -99;
     const b = this.ball;
     const st = this.st;
     this.rs.getBall(st);
@@ -348,6 +352,12 @@ export class World {
     this.opts.mode = opts.mode ?? 'soccar';
     // (RocketSim runs the mode itself: Heatseeker's ball and its boost rules)
     this.rs.setMode(this.heatOn);
+    // (and the mutators on top: RocketSim's physics and the predictor's together)
+    const mut = (this.opts.mut = asMut(opts.mut));
+    const mb = MUT_BALL[mut.ball];
+    this.rs.setMutators(MUT_GRAVITY[mut.gravity], mb.e, mb.max, mb.hit);
+    applyMut(mut);
+    if (mut.boost === 'unlimited') this.opts.unlimitedBoost = true;
     // Heatseeker: every team starts with a keeper (a bot if it has one, else its last player)
     this.keepers = [-1, -1];
     if (this.heatOn)
@@ -641,7 +651,7 @@ export class World {
       if (st[K.hasJumped] > 0.5 && !pre.jumped) for (let k = 0; k < 3; k++) st[K.vel + k] += st[K.up + k] * 95;
       if (air) {
         // gravity eased (about two thirds of it)
-        st[K.vel + 2] += 650 * 0.35 * dt;
+        st[K.vel + 2] += PHYS.G * 0.35 * dt;
         // the boost pushes harder in the air (a fifth more than the ground's 991.7 uu/s²... and more)
         if (inp.boost && st[K.boost] > 0) for (let k = 0; k < 3; k++) st[K.vel + k] += st[K.fwd + k] * 991.67 * 0.6 * dt;
         // the aimbot's pull: heading for the ball, the flight bends gently onto it (harder for a save)
@@ -782,7 +792,7 @@ export class World {
       // (no more than 2.4 s in the air: a long way out it's struck harder rather than lobbed sky high)
       sp = Math.max(sp, Math.min(4600, dist / 2.4));
       const tt = Math.max(0.1, dist / sp);
-      const want = new V3((T.x - p.x) / tt, (T.y - p.y) / tt, (T.z - p.z) / tt + 0.5 * 650 * tt);
+      const want = new V3((T.x - p.x) / tt, (T.y - p.y) / tt, (T.z - p.z) / tt + 0.5 * PHYS.G * tt);
       const ws = want.len();
       // how far it may be turned from where the touch really sent it
       const natDir = natSp > 50 ? nat.clone().scale(1 / natSp) : c.rot.f.clone();
@@ -831,7 +841,7 @@ export class World {
     // (RocketSim's frame is ours mirrored: x the other way)
     st[3] += (-dx / tt - st[3]) * k;
     st[4] += (dy / tt - st[4]) * k;
-    st[5] += (dz / tt + 325 * tt - st[5]) * k;
+    st[5] += (dz / tt + PHYS.G * 0.5 * tt - st[5]) * k;
     this.rs.setBall(st);
   }
 
@@ -1079,15 +1089,23 @@ export class World {
     };
   }
 
-  /** run a copy of the ball 2.5 s ahead: whose goal does it end up in? */
-  /** (every bot asks this each tick, and a touch asks again: the answer is kept for the ball's state) */
+  /** run a copy of the ball 4 s ahead: whose goal does it end up in? */
+  /** (every bot asks this each tick, and a touch asks again: the answer is kept for the ball's state,
+   * and for up to 4 ticks while nobody touches it (a ball in flight goes where it was going: working
+   * it out again every tick was more than all the bots' thinking put together)) */
   private pgKey = [NaN, NaN, NaN, NaN, NaN, NaN];
   private pgVal: Team | -1 = -1;
+  private pgTick = -99;
+  private pgTouch = -1;
   predictGoal(): Team | -1 {
     const p = this.ball.pos;
     const v = this.ball.vel;
     const k = this.pgKey;
     if (k[0] === p.x && k[1] === p.y && k[2] === p.z && k[3] === v.x && k[4] === v.y && k[5] === v.z) return this.pgVal;
+    const touch = this.touches[0]?.[1] ?? -1;
+    if (this.tick >= this.pgTick && this.tick - this.pgTick < 4 && touch === this.pgTouch && this.phase === 'play') return this.pgVal;
+    this.pgTick = this.tick;
+    this.pgTouch = touch;
     k[0] = p.x;
     k[1] = p.y;
     k[2] = p.z;
@@ -1104,8 +1122,9 @@ export class World {
     b.pos.copy(this.ball.pos);
     b.vel.copy(this.ball.vel);
     b.w.copy(this.ball.w);
-    for (let k = 0; k < 480; k++) {
-      b.step(TICK);
+    // (two ticks a step, as the bots' ball path: plenty for which net it ends up in)
+    for (let k = 0; k < 240; k++) {
+      b.step(TICK * 2);
       const g = inGoal(b.pos, BALL.R);
       if (g !== -1) return g;
       if (b.vel.len2() < 100) break;

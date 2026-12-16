@@ -55,6 +55,18 @@ EMSCRIPTEN_KEEPALIVE void rs_set_mode(int mode) {
 	arena->SetMutatorConfig(MutatorConfig(gm));
 }
 
+// mutators on top of the mode's own config (call after rs_set_mode): gravity (a scale of the real
+// game's), the ball's bounce off the arena (restitution, the real game's 0.6), its top speed (6000) and
+// the extra force a car's hit gives it (a scale, 1)
+EMSCRIPTEN_KEEPALIVE void rs_set_mutators(double gravity, double bounce, double maxSpeed, double hitScale) {
+	MutatorConfig m = arena->GetMutatorConfig();
+	m.gravity = Vec(0, 0, RLConst::GRAVITY_Z * (float)gravity);
+	m.ballWorldRestitution = (float)bounce;
+	m.ballMaxSpeed = (float)maxSpeed;
+	m.ballHitExtraForceScale = (float)hitScale;
+	arena->SetMutatorConfig(m);
+}
+
 // preset: the hitbox class, 0 octane, 1 dominus, 2 plank, 3 breakout, 4 hybrid, 5 merc
 EMSCRIPTEN_KEEPALIVE int rs_add_car(int team, int preset) {
 	static const CarConfig* const presets[6] = { &CAR_CONFIG_OCTANE, &CAR_CONFIG_DOMINUS, &CAR_CONFIG_PLANK, &CAR_CONFIG_BREAKOUT, &CAR_CONFIG_HYBRID, &CAR_CONFIG_MERC };

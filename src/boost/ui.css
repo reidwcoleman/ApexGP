@@ -762,3 +762,16 @@
 .pause .p-note { font: 500 12.5px/1.4 var(--text); color: var(--faint); }
 #p-keeper button { white-space: nowrap; }
 #p-keeper em { font-style: normal; opacity: 0.6; font-size: 10px; }
+
+/* ================================================================ mutators: three rows of choices */
+.muts { display: grid; gap: 7px; padding: 10px 10px 10px 12px; border-radius: 14px; background: rgba(8, 11, 19, 0.72); box-shadow: inset 0 0 0 1px var(--line); }
+.muts .mrow { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 10px; }
+.muts .mrow > span { font-family: var(--display); font-size: 11px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
+.muts .seg button { padding: 8px 0; font-size: 11.5px; }
+.mhead small { margin-left: 8px; color: var(--dim) !important; font-size: 11px; letter-spacing: 0.04em; text-transform: none; color: var(--faint); font-weight: 600; }
+
+/* the frame-rate counter (Settings: Frame rate) */
+.hud .fps { position: absolute; left: 14px; top: 12px; padding: 5px 10px; border-radius: 9px; background: rgba(6, 9, 16, 0.62); color: var(--dim); font: 700 12px/1 var(--display); letter-spacing: 0.04em; pointer-events: none; }
+.hud .fps b { color: var(--volt); font-size: 14px; }
+.hud .fps.low b { color: #ff8a5c; }
+.hud .fps span { color: var(--faint); }

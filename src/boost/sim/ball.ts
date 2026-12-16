@@ -1,6 +1,7 @@
 import { ARENA_MARGIN, normalAt, sdf } from './arena.ts';
 import { seek, wallBounce, type Heat } from './heat.ts';
 import { V3 } from './math.ts';
+import { PHYS } from './mutators.ts';
 
 /**
  * The ball: radius 91.25 (resting at 93.15 on the arena's collision margin), mass 30, 6000 uu/s and 6 rad/s caps, a little air drag, bounces off the
@@ -19,7 +20,6 @@ export const BALL = {
   REST_Z: 91.25 + ARENA_MARGIN,
 } as const;
 
-const GRAVITY = 650;
 const tN = new V3();
 const tA = new V3();
 const tS = new V3();
@@ -43,9 +43,10 @@ export class Ball {
     this.bounce = 0;
     // (Heatseeker steers before the physics, as RocketSim's pre-tick update does)
     if (this.heat?.dir) seek(this.heat, this.pos, this.vel, dt);
-    this.vel.z -= GRAVITY * dt;
+    // (the match's gravity, bounce and top speed: mutators change them)
+    this.vel.z -= PHYS.G * dt;
     this.vel.scale(Math.pow(1 - BALL.DRAG, dt));
-    this.vel.clampLen(BALL.MAX_SPEED);
+    this.vel.clampLen(PHYS.MAX);
     this.w.clampLen(BALL.MAX_W);
     this.pos.addScaled(this.vel, dt);
     this.collide();
@@ -62,7 +63,7 @@ export class Ball {
     if (vn >= 0) return;
     this.bounce = -vn;
     // (Bullet's restitution threshold: 0.2 bullet units = 10 uu/s)
-    const e = -vn < 10 ? 0 : BALL.E;
+    const e = -vn < 10 ? 0 : PHYS.E;
     // normal
     this.vel.addScaled(n, -(1 + e) * vn);
     // contact slip: v_t − R (w × n)

@@ -158,6 +158,8 @@ export class Stage {
   /** Chromebook mode: drawn straight to the screen (no post chain at all), at well under the panel's
    * resolution, without shadows, point lights or clearcoat */
   readonly lean = chromebook();
+  /** Chromebook mode on a low-end Intel GPU (see WEAK_GPU): no multisampling, a lower resolution floor */
+  readonly weakGpu: boolean;
   private leanT = 0;
   autoQuality = true;
   scale = 1;
@@ -168,7 +170,10 @@ export class Stage {
   constructor(readonly canvas: HTMLCanvasElement) {
     // (Chromebook mode draws straight to the screen, so the screen's own multisampling smooths its
     // edges: far cheaper than a post pass, and what keeps the lower resolution from looking grainy)
-    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: chromebook(), powerPreference: 'high-performance', stencil: false, depth: true }));
+    // (but not on the low-end Intel chips most school Chromebooks have: there multisampling costs a
+    // whole extra helping of memory traffic, which is what those GPUs run out of first)
+    this.weakGpu = chromebook() && WEAK_GPU.test(probeGpu());
+    const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: chromebook() && !this.weakGpu, powerPreference: 'high-performance', stencil: false, depth: true }));
     r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     // (Chromebook mode: no shadow maps at all, the single biggest pass after the pixels themselves)
     r.shadowMap.enabled = !chromebook();
@@ -423,7 +428,7 @@ export class Stage {
     // scaled up and nothing looks grainy; the scale below lowers it only when the GPU itself is
     // what's slow, never for a busy CPU, which a lower resolution can't help)
     const pr = this.lean
-      ? Math.min(Math.min(window.devicePixelRatio, 1), 1440 / Math.max(1, w)) * this.scale
+      ? Math.min(Math.min(window.devicePixelRatio, 1), 1280 / Math.max(1, w)) * this.scale
       : Math.min(window.devicePixelRatio, this.quality === 2 ? 2 : 1) * this.scale * (this.quality === 0 ? 0.7 : 1);
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
@@ -473,7 +478,7 @@ export class Stage {
       this.fast += dt;
       this.slow = 0;
     }
-    const floor = chromebook() ? (gpu ? 0.7 : 0.85) : 0.55;
+    const floor = chromebook() ? (gpu || this.weakGpu ? 0.6 : 0.75) : 0.55;
     if (this.slow > 1.5 && this.scale > floor) {
       this.scale = Math.max(floor, this.scale - 0.1);
       this.slow = 0;
@@ -861,9 +866,29 @@ export class Stage {
           gl_FragColor = vec4(c, 1.); }`,
     }));
     const s = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 24), m);
-    s.renderOrder = -10;
+    // (drawn after everything opaque: it sits at the far plane, so the depth test skips every pixel the
+    // stadium already covers; drawn first, it shaded the whole screen only to be painted over)
+    s.renderOrder = 100;
     s.frustumCulled = false;
     return s;
+  }
+}
+
+/** the low-end Intel graphics in budget Chromebooks (Celeron/Pentium: Braswell, Apollo Lake, Gemini
+ * Lake, Jasper Lake), by the renderer string ANGLE reports */
+const WEAK_GPU = /\b(U?HD Graphics (40[05]|50[05]|60[05]))\b|\((JSL|GLK|APL|BSW|BYT)\b|Gemini ?Lake|Apollo ?Lake|Jasper ?Lake|Braswell|Bay ?Trail/i;
+/** the GPU's name, from a throwaway context (the renderer's own context has to be made knowing it) */
+function probeGpu(): string {
+  try {
+    const c = document.createElement('canvas');
+    const gl = (c.getContext('webgl2') ?? c.getContext('webgl')) as WebGLRenderingContext | null;
+    if (!gl) return '';
+    const d = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = d ? String(gl.getParameter(d.UNMASKED_RENDERER_WEBGL)) : '';
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return name;
+  } catch {
+    return '';
   }
 }
 
