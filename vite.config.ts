@@ -26,6 +26,9 @@ function pixelBuild(): string {
   return h.digest('hex').slice(0, 10);
 }
 
+/** Sports Hub's own stories: every page in stories/ */
+const ownStories = Object.fromEntries((fs.existsSync('stories') ? fs.readdirSync('stories') : []).filter((f) => f.endsWith('.html')).map((f) => [`story-${f.slice(0, -5)}`, `stories/${f}`]));
+
 export default defineConfig(({ command }) => ({
   // relative asset URLs in the build so it works from any sub-path (GitHub Pages serves it at /ApexGP/)
   base: command === 'build' ? './' : '/',
@@ -39,7 +42,7 @@ export default defineConfig(({ command }) => ({
       // (a page that isn't there, one being taken out or not yet put in, is left out of the build
       // rather than failing every other game's deploy)
       input: Object.fromEntries(
-        Object.entries({ play: 'play.html', main: 'index.html', saltwater: 'saltwater.html', marbles: 'marbles.html', boost: 'boost.html', mogul: 'mogul.html', tracksmith: 'tracksmith.html', lastframe: 'lastframe.html', bluebird: 'bluebird.html', farafield: 'farafield.html', deepcut: 'deepcut.html', splitline: 'splitline.html' })
+        Object.entries({ play: 'play.html', main: 'index.html', saltwater: 'saltwater.html', marbles: 'marbles.html', boost: 'boost.html', mogul: 'mogul.html', tracksmith: 'tracksmith.html', lastframe: 'lastframe.html', bluebird: 'bluebird.html', farafield: 'farafield.html', deepcut: 'deepcut.html', splitline: 'splitline.html', ...ownStories })
           .map(([k, f]) => [k, resolve(__dirname, f)] as const)
           .filter(([, f]) => fs.existsSync(f)),
       ),

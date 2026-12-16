@@ -5,6 +5,8 @@
  * grim ones left out). The live copy is on the repo's news-data branch, refreshed every 30 minutes by
  * .github/workflows/news.yml; the copy shipped with the site (news/latest.json) stands in when the live
  * one can't be reached. Scores are read straight from ESPN's scoreboards, which allow any site.
+ *
+ * Sports Hub's own stories (stories/*.html) are listed in OWN below and take their place among the others.
  */
 import './news.css';
 
@@ -17,6 +19,7 @@ interface Story {
   src: string;
   sec: string;
   r: number; // its place in the newsroom's own feed (0 = their top story)
+  own?: boolean; // one of ours (stories/*.html): opens here, not in a new tab
 }
 interface Feed {
   updated: number;
@@ -42,6 +45,24 @@ interface Game {
 
 const LIVE = atob('aHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL3JlaWR3Y29sZW1hbi9BcGV4R1AvbmV3cy1kYXRhL2xhdGVzdC5qc29u'); // (the live copy, on the repo's news-data branch)
 const SHIPPED = './news/latest.json';
+
+// our own stories: a page in stories/, a picture in public/stories/, and a line here
+const OWN: Story[] = [
+  {
+    t: 'Green Level scored 81 goals. Penalties ended it.',
+    u: './stories/green-level-soccer.html',
+    s: 'The Gators started 10-0-1, their senior striker finished with 50 career goals, and a home playoff night in Cary came down to a shootout.',
+    i: './stories/green-level-soccer-card.jpg',
+    d: Date.parse('2026-12-16T15:54:00Z'),
+    src: 'Sports Hub',
+    sec: 'football',
+    r: 0,
+    own: true,
+  },
+];
+/** ours lead their sport for two weeks (the feeds' stories are gone after four days) */
+const fresh = (s: Story) => !!s.own && Date.now() - s.d < 14 * 86400e3;
+const byWeight = (a: Story, b: Story) => Number(fresh(b)) - Number(fresh(a)) || weight(a) - weight(b);
 
 // each sport: its name, its colour and its glyph, the same everywhere on the page
 const I = (d: string) => `<svg class="gl" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
@@ -99,7 +120,7 @@ const img = (s: Story, eager = false) =>
   `<img src="${esc(s.i)}" alt="" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" referrerpolicy="no-referrer" />`;
 const glyph = (s: Story) => `<span class="noimg" style="--c:${sportOf(s.sec).c}">${sportOf(s.sec).g}</span>`;
 const open = (s: Story, cls: string, inner: string, n = 0) =>
-  `<a class="${cls}" href="${esc(s.u)}" target="_blank" rel="noopener" style="--n:${n}">${inner}</a>`;
+  `<a class="${cls}" href="${esc(s.u)}"${s.own ? '' : ' target="_blank" rel="noopener"'} style="--n:${n}">${inner}</a>`;
 
 /** a story over its picture, the headline on a scrim */
 const over = (s: Story, cls: string, n: number, sum = false) =>
@@ -140,7 +161,7 @@ function topPage(all: Story[]) {
   const html: string[] = [`<section class="bento">${hero ? over(hero, 'big', 0, true) : ''}<div class="duo">${duo.map((s, k) => over(s, 'mid', k + 1)).join('')}</div></section>`];
   html.push(`<section class="hits"><header class="sh"><h2>Quick hits</h2></header><div class="hits-in">${hits.map(hit).join('')}</div></section>`);
   for (const sp of SPORTS.slice(1)) {
-    const list = all.filter((s) => s.sec === sp.id && !used.has(s)).sort((a, b) => weight(a) - weight(b));
+    const list = all.filter((s) => s.sec === sp.id && !used.has(s)).sort(byWeight);
     const row = [...list.filter((s) => s.i), ...list.filter((s) => !s.i)].slice(0, 4);
     if (row.length < 2) continue;
     row.forEach((s) => used.add(s));
@@ -153,7 +174,7 @@ function topPage(all: Story[]) {
 
 function sportPage(id: string, all: Story[]) {
   const sp = SPORT[id];
-  const list = all.filter((s) => s.sec === id).sort((a, b) => weight(a) - weight(b));
+  const list = all.filter((s) => s.sec === id).sort(byWeight);
   const head = `<header class="pg-head" style="--c:${sp.c}"><span class="big-g">${sp.g}</span><div><h1>${esc(sp.name)}</h1><p>${list.length ? `${list.length} stories today` : 'Quiet right now'}</p></div></header>`;
   if (!list.length) return [`${head}<div class="empty"><p>No ${esc(sp.name)} stories at the moment.</p><a class="btn" href="./">Back to the top stories</a></div>`];
   const used = new Set<Story>();
@@ -261,7 +282,7 @@ async function loadNews() {
     return;
   }
   if (feed && best.updated === feed.updated) return;
-  feed = best;
+  feed = { ...best, stories: [...OWN, ...best.stories] };
   render();
 }
 
