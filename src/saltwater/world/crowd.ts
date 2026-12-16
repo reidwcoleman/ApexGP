@@ -202,7 +202,8 @@ export class Crowd {
     for (const f of this.folk) {
       const k = (n.get(f.body) ?? 0) + 1;
       n.set(f.body, k);
-      if (k <= fair || this.seen.has(f) || f.fear > 0) continue;
+      // (too many of one person about, or two of them in sight of each other)
+      if (this.seen.has(f) || f.fear > 0 || (k <= fair && !this.folk.some((o) => o !== f && o.body === f.body && Math.hypot(o.x - f.x, o.z - f.z) < 25))) continue;
       const g = this.someone(f.spot?.who, !!f.spot && f.x > 640 && f.x < 735 && Math.abs(f.z) < 560 && f.spot.clip !== 'work', f.x, f.z);
       if (g.body === f.body) continue;
       f.body = g.body;
@@ -305,7 +306,18 @@ export class Crowd {
   private dyes = new Map<number, THREE.Color>();
   private byName = new Map<string, number>();
   private hour = 12;
+  /** somebody for this place, and not the double of anyone a stone's throw away (if the cast here stretches to it) */
   private someone(who?: Spot['who'], beach = false, x = 0, z = 0) {
+    let best = this.anyone(who, beach, x, z), far = -1;
+    for (let k = 0, f = best; k < 7; k++, f = this.anyone(who, beach, x, z)) {
+      let d = 60;
+      for (const o of this.folk) if (o.body === f.body) d = Math.min(d, Math.hypot(o.x - x, o.z - z));
+      if (d > far) (far = d), (best = f);
+      if (d >= 60) break;
+    }
+    return best;
+  }
+  private anyone(who?: Spot['who'], beach = false, x = 0, z = 0) {
     if (!LITE) {
       // whoever belongs here (cast.ts)
       const have = (n: string) => this.byName.has(n), pick = (l: string[]) => { const q = l.filter(have); return q.length ? q[Math.floor(this.r() * q.length)] : null; };
@@ -660,7 +672,7 @@ function crowdMaterial(u: U, map: THREE.Texture, normalMap: THREE.Texture | null
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nmat4 cP = cPose();\nobjectNormal = mat3(cP) * objectNormal;')
       .replace('#include <begin_vertex>', `${'#include <begin_vertex>'}\nvLook = iLook; vShirt = aShirt;\ntransformed = (cP * vec4(transformed, 1.0)).xyz;`);
   };
-  const m = new THREE.MeshStandardMaterial({ map, normalMap, roughness: hair ? 0.6 : 0.78, metalness: 0, ...(hair ? { alphaTest: 0.45, side: THREE.DoubleSide } : {}) });
+  const m = new THREE.MeshStandardMaterial({ map, normalMap, roughness: hair ? 0.88 : 0.78, metalness: 0, ...(hair ? { alphaTest: 0.45, side: THREE.DoubleSide } : {}) });
   m.name = 'crowd';
   m.onBeforeCompile = (sh) => {
     pose(sh);
@@ -670,7 +682,7 @@ function crowdMaterial(u: U, map: THREE.Texture, normalMap: THREE.Texture | null
         .replace('#include <lights_fragment_end>', SKIN_LIGHT('cSkin'));
     if (!hair) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uMask;\nuniform vec3 uShirtMean;\nvarying vec4 vLook;\nvarying float vShirt;').replace('#include <map_fragment>', `#include <map_fragment>\n${DYE}`);
   };
-  m.customProgramCacheKey = () => 'sw-crowd2' + (hair ? 'h' : 's');
+  m.customProgramCacheKey = () => 'sw-crowd3' + (hair ? 'h' : 's');
   // (their shadow walks too)
   const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, ...(hair ? { map, alphaTest: 0.45 } : {}) });
   d.onBeforeCompile = (sh) => {

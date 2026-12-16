@@ -164,6 +164,11 @@ export class Human {
     }
     this.person = new Person(kit, look, cheap);
     this.wounds = new Wounds(this.person);
+    // (out in this sun hair at a kart driver's gloss looks like a helmet)
+    this.person.root.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (m?.name?.startsWith('person-hair')) (m.roughness = 0.84), (m.envMapIntensity = 0.5);
+    });
     this.root = this.person.root;
     noFarShadow(this.root);
     this.root.userData.human = this;
