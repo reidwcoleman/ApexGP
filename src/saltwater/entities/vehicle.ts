@@ -707,7 +707,36 @@ export class Vehicle {
 
   /** the seat in the car's frame (game coords) */
   seatLocal(out = new THREE.Vector3()) {
-    return out.set(this.meta.seat[0], this.meta.seat[2] - 0.45, -this.meta.seat[1]);
+    const x = this.meta.seat[0], z = -this.meta.seat[1], y = this.meta.seat[2] - 0.45, roof = this.roofAt(x, z);
+    // (a low roof: they slide down in the seat until their head is under it)
+    return out.set(x, roof > 0 ? Math.max(y - 0.34, Math.min(y, roof - 1.53)) : y, z);
+  }
+
+  private static roofs = new Map<string, number>();
+  /** how high the roof is over a seat (0: there is none, an open car), measured on the body itself */
+  private roofAt(x: number, z: number): number {
+    const key = `${this.type} ${x} ${z}`, had = Vehicle.roofs.get(key);
+    if (had !== undefined) return had;
+    let low = Infinity;
+    for (const dz of [-0.16, 0, 0.12]) {
+      let top = 0;
+      for (const g of [(this.lo ?? this.hi).body, (this.lo ?? this.hi).glass]) {
+        const P = g?.attributes.position, I = g?.index;
+        if (!P || !I) continue;
+        for (let i = 0; i < I.count; i += 3) {
+          const a = I.getX(i), b = I.getX(i + 1), c = I.getX(i + 2);
+          const ax = P.getX(a) - x, az = P.getZ(a) - z - dz, bx = P.getX(b) - x, bz = P.getZ(b) - z - dz, cx = P.getX(c) - x, cz = P.getZ(c) - z - dz;
+          const u = bx * cz - cx * bz, v = cx * az - ax * cz, w = ax * bz - bx * az, n = u + v + w;
+          if (Math.abs(n) < 1e-9 || u / n < 0 || v / n < 0 || w / n < 0) continue;
+          top = Math.max(top, (u * P.getY(a) + v * P.getY(b) + w * P.getY(c)) / n);
+        }
+      }
+      // (nothing above the shoulders there: open to the sky)
+      if (top > this.meta.seat[2] + 0.5) low = Math.min(low, top);
+    }
+    const roof = low === Infinity ? 0 : low;
+    Vehicle.roofs.set(key, roof);
+    return roof;
   }
 
   dispose() {
