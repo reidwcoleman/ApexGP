@@ -1,0 +1,82 @@
+diff --git a/src/Sim/Ball/Ball.cpp b/src/Sim/Ball/Ball.cpp
+index 46a006d9..36c62301 100644
+--- a/src/Sim/Ball/Ball.cpp
++++ b/src/Sim/Ball/Ball.cpp
+@@ -166,39 +166,52 @@ void Ball::_PreTickUpdate(GameMode gameMode, float tickTime) {
+ 
+ 		float yTargetDir = _internalState.hsInfo.yTargetDir;
+ 		if (yTargetDir != 0) {
+-			Angle velAngle = Angle::FromVec(state.vel);
++			// (ApexGP: real flight. The ball spools up to its pace and a hard hit bleeds off its extra speed
++			// instead of both snapping to the pace in a few ticks; the turn can't pull harder than its grip;
++			// the steering won't climb or dive past the pitch limit but a hit or gravity still can, and
++			// nothing snaps the heading to the limit or to rotator steps.)
++			constexpr float
++				RAMP = 4.f,           // share of the gap to the pace closed per second, speeding up
++				THRUST_MAX = 4000.f,  // the most it can speed up, uu/s/s
++				DRAG = 1.1f,          // share of the speed over the pace lost per second
++				GRIP = 5000.f,        // the most sideways pull the steering has, uu/s/s
++				PITCH_EDGE = (float)M_PI / 2 - 0.001f;
+ 
+-			// Determine angle to goal
++			float curSpeed = state.vel.Length();
+ 			Vec goalTargetPos = Vec(0, Heatseeker::TARGET_Y * yTargetDir, Heatseeker::TARGET_Z);
+ 			Angle angleToGoal = Angle::FromVec(goalTargetPos - state.pos);
++			// (a ball all but at rest sets off toward its goal)
++			Angle velAngle = curSpeed > 50 ? Angle::FromVec(state.vel) : angleToGoal;
++
++			float dYaw = Math::WrapNormalizeFloat(angleToGoal.yaw - velAngle.yaw, M_PI);
++			float dPitch = angleToGoal.pitch - velAngle.pitch;
++
++			float baseInterpFactor = (curSpeed / Heatseeker::MAX_SPEED) * tickTime;
++			dYaw *= baseInterpFactor * Heatseeker::HORIZONTAL_BLEND;
++			dPitch *= baseInterpFactor * Heatseeker::VERTICAL_BLEND;
++
++			float cosPitch = cosf(velAngle.pitch);
++			float turn = sqrtf(dYaw * dYaw * cosPitch * cosPitch + dPitch * dPitch);
++			float maxTurn = GRIP * tickTime / RS_MAX(curSpeed, 1.f);
++			if (turn > maxTurn) {
++				float k = maxTurn / turn;
++				dYaw *= k;
++				dPitch *= k;
++			}
+ 
+-			// Find difference between target angle and current angle
+-			Angle deltaAngle = angleToGoal - velAngle;
+-			
+-			// Determine speed ratio
+-			float curSpeed = state.vel.Length();
+-			float speedRatio = curSpeed / Heatseeker::MAX_SPEED;
+-
+-			// Interpolate delta
+ 			Angle newAngle = velAngle;
+-			float baseInterpFactor = speedRatio * tickTime;
+-			newAngle.yaw += deltaAngle.yaw * baseInterpFactor * Heatseeker::HORIZONTAL_BLEND;
+-			newAngle.pitch += deltaAngle.pitch * baseInterpFactor * Heatseeker::VERTICAL_BLEND;
+-			newAngle.NormalizeFix();
+-
+-			// Limit pitch
+-			newAngle.pitch = RS_CLAMP(newAngle.pitch, -Heatseeker::MAX_TURN_PITCH, Heatseeker::MAX_TURN_PITCH);
++			newAngle.yaw = Math::WrapNormalizeFloat(velAngle.yaw + dYaw, M_PI);
++			float pitch = velAngle.pitch + dPitch;
++			if (abs(pitch) > Heatseeker::MAX_TURN_PITCH && abs(pitch) > abs(velAngle.pitch))
++				pitch = RS_MAX(Heatseeker::MAX_TURN_PITCH, abs(velAngle.pitch)) * (pitch > 0 ? 1 : -1);
++			newAngle.pitch = RS_CLAMP(pitch, -PITCH_EDGE, PITCH_EDGE);
+ 
+-			// Apply aggressive UE3 rotator rounding
+-			// (This is suprisingly important for accuracy)
+-			newAngle = Math::RoundAngleUE3(newAngle);
+-			
+-			// Determine new interpolated speed
+-			float newSpeed = curSpeed + ((state.hsInfo.curTargetSpeed - curSpeed) * Heatseeker::SPEED_BLEND);
++			float gap = state.hsInfo.curTargetSpeed - curSpeed;
++			float newSpeed = gap > 0
++				? curSpeed + RS_MIN(gap * (1 - expf(-RAMP * tickTime)), THRUST_MAX * tickTime)
++				: curSpeed + gap * (1 - expf(-DRAG * tickTime));
+ 
+-			// Update velocity
+ 			Vec newDir = newAngle.GetForwardVec();
+-
+ 			Vec newVel = newDir * newSpeed;
+ 			_rigidBody.m_linearVelocity = newVel * UU_TO_BT;
+ 

@@ -13,7 +13,7 @@ import type { V3 } from './math.ts';
  * - Every tick its heading turns toward a point in that goal (x 0, y ±5120, z 320): yaw by 1.45 and
  *   pitch by 0.78 of the difference, times its speed / 4600, times the tick; the pitch held within
  *   ±7000/32768 π; the angles rounded the way Unreal 3's rotators round. Its speed closes 30% of the
- *   gap to the target speed every tick.
+ *   gap to the target speed every tick. (Ours flies for real instead: see seek.)
  * - Hitting the back wall round the goal it was after (within 300 of the end wall, the wall's normal
  *   facing back up the field) turns it for the other goal, with a kick of a third of its speed, 30%
  *   of it straight up.
@@ -28,7 +28,12 @@ export const HEAT = {
   TARGET_Z: 320,
   HORIZONTAL_BLEND: 1.45,
   VERTICAL_BLEND: 0.78,
-  SPEED_BLEND: 0.3,
+  /** our flight (in place of the game's SPEED_BLEND of 0.3 a tick): spool-up rate, its cap, the drag
+   * on a hit faster than the pace, and the turn's grip (uu/s/s) */
+  RAMP: 4,
+  THRUST_MAX: 4000,
+  DRAG: 1.1,
+  GRIP: 5000,
   MAX_TURN_PITCH: (7000 * Math.PI) / (1 << 15),
   MAX: 4600,
   WALL_Y_THRESH: 300,
@@ -69,9 +74,7 @@ export function heatLevel(h: Heat): number {
   return Math.max(0, Math.min(1, (h.speed - HEAT.START) / (HEAT.MAX - HEAT.START)));
 }
 
-// ---- RocketSim's angle maths (Math/MathTypes.cpp, Math.cpp), in its own frame
-const TO_INTS = (1 << 15) / Math.PI;
-const BACK_TO_RADIANS = (1 / TO_INTS) * 4;
+// ---- the steering (RocketSim's, with our flight on top: tools/rocketsim/heatseeker-flight.patch), in its frame
 const EPS = 1.1920929e-7;
 function wrap(v: number, m: number): number {
   let r = v % (m * 2);
@@ -79,37 +82,46 @@ function wrap(v: number, m: number): number {
   else if (r < -m) r += m * 2;
   return r;
 }
-/** Unreal 3's rotator rounding (truncate to 16-bit units, drop the low two bits) */
-function roundUE3(a: number): number {
-  return ((Math.trunc(a * TO_INTS) >> 2) & 0x3fff) * BACK_TO_RADIANS;
-}
 function yawPitch(x: number, y: number, z: number): [number, number] {
   if (Math.abs(y) > EPS || Math.abs(x) > EPS) return [Math.atan2(y, x), -Math.atan2(-z, Math.hypot(x, y))];
   return [0, z > EPS ? Math.PI / 2 : z < -EPS ? -Math.PI / 2 : 0];
 }
 
-/** one tick of the seeking (before the physics, as RocketSim does it); p and v in our frame */
+/**
+ * one tick of the seeking (before the physics, as RocketSim does it); p and v in our frame. Real flight:
+ * it spools up to its pace (closing 4/s of the gap, 4000 uu/s/s at most) and a hit faster than the pace
+ * bleeds the extra off (1.1/s); the turn pulls 5000 uu/s/s at most; the steering won't climb or dive
+ * past the pitch limit, but a hit or gravity still can.
+ */
 export function seek(h: Heat, p: { x: number; y: number; z: number }, v: V3, dt: number): void {
   if (!h.dir) return;
   // (worked in RocketSim's frame: x mirrored; the target is at x 0, so the ball's mirrored x is −p.x)
-  const [vYaw, vPitch] = yawPitch(-v.x, v.y, v.z);
-  const [gYaw, gPitch] = yawPitch(p.x, HEAT.TARGET_Y * h.dir - p.y, HEAT.TARGET_Z - p.z);
-  const dYaw = wrap(gYaw - vYaw, Math.PI);
-  const dPitch = wrap(gPitch - vPitch, Math.PI / 2);
   const sp = Math.hypot(v.x, v.y, v.z);
+  const [gYaw, gPitch] = yawPitch(p.x, HEAT.TARGET_Y * h.dir - p.y, HEAT.TARGET_Z - p.z);
+  const [vYaw, vPitch] = sp > 50 ? yawPitch(-v.x, v.y, v.z) : [gYaw, gPitch];
   const f = (sp / HEAT.MAX) * dt;
-  let yaw = wrap(vYaw + dYaw * f * HEAT.HORIZONTAL_BLEND, Math.PI);
-  let pitch = wrap(vPitch + dPitch * f * HEAT.VERTICAL_BLEND, Math.PI / 2);
-  pitch = Math.max(-HEAT.MAX_TURN_PITCH, Math.min(HEAT.MAX_TURN_PITCH, pitch));
-  yaw = roundUE3(yaw);
-  pitch = roundUE3(pitch);
-  const ns = sp + (h.speed - sp) * HEAT.SPEED_BLEND;
-  const cp = Math.cos(-pitch);
+  let dYaw = wrap(gYaw - vYaw, Math.PI) * f * HEAT.HORIZONTAL_BLEND;
+  let dPitch = (gPitch - vPitch) * f * HEAT.VERTICAL_BLEND;
+  const cp0 = Math.cos(vPitch);
+  const turn = Math.sqrt(dYaw * dYaw * cp0 * cp0 + dPitch * dPitch);
+  const maxTurn = (HEAT.GRIP * dt) / Math.max(sp, 1);
+  if (turn > maxTurn) {
+    dYaw *= maxTurn / turn;
+    dPitch *= maxTurn / turn;
+  }
+  const yaw = wrap(vYaw + dYaw, Math.PI);
+  let pitch = vPitch + dPitch;
+  if (Math.abs(pitch) > HEAT.MAX_TURN_PITCH && Math.abs(pitch) > Math.abs(vPitch)) pitch = Math.max(HEAT.MAX_TURN_PITCH, Math.abs(vPitch)) * Math.sign(pitch);
+  pitch = Math.max(-PITCH_EDGE, Math.min(PITCH_EDGE, pitch));
+  const gap = h.speed - sp;
+  const ns = gap > 0 ? sp + Math.min(gap * (1 - Math.exp(-HEAT.RAMP * dt)), HEAT.THRUST_MAX * dt) : sp + gap * (1 - Math.exp(-HEAT.DRAG * dt));
+  const cp = Math.cos(pitch);
   v.x = -(cp * Math.cos(yaw) * ns);
   v.y = cp * Math.sin(yaw) * ns;
-  v.z = -Math.sin(-pitch) * ns;
+  v.z = Math.sin(pitch) * ns;
   h.t += dt;
 }
+const PITCH_EDGE = Math.PI / 2 - 0.001;
 
 /** a bounce off the arena (n the surface normal, our frame): the back wall round the goal it was
  * after turns it round with a kick toward the other one. True when it turned. */

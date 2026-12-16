@@ -7,6 +7,29 @@ import { AVR, TimeoutError, NoSyncError, checkSignature, hex2, pages, sleep } fr
 const OK = 0x14, INSYNC = 0x14, STK_OK = 0x10, EOP = 0x20;
 
 // ---------------- STK500 v1 (Optiboot) ----------------
+/**
+ * Reset into the bootloader (a DTR/RTS pulse, like avrdude's "arduino" programmer) and get in
+ * step with it. The chip takes 65 ms to start, then Optiboot flashes the LED for 0.4 s before it
+ * reads anything, and can hold only two or three bytes meanwhile. So: one request once it is up,
+ * and time to answer it. Asking again too soon leaves half a command behind, and the bootloader
+ * takes the next one for a mistake and quits.
+ */
+export async function syncStk500v1(link, tries = 5) {
+  await link.setSignals(false, false);
+  await sleep(250);
+  await link.setSignals(true, true);
+  await sleep(120);
+  link.flush();
+  for (let i = 0; i < tries; i++) {
+    await link.write([0x30, EOP]);
+    try {
+      const r = await link.read(2, i ? 300 : 650);
+      if (r[0] === INSYNC && r[1] === STK_OK) { await sleep(30); link.flush(); return; }
+    } catch (e) { if (!(e instanceof TimeoutError)) throw e; }
+    await sleep(30); link.flush();
+  }
+  throw new NoSyncError('not in sync');
+}
 export async function flashStk500v1(link, image, { mcu, log = () => {}, progress = () => {}, verify = true }) {
   const chip = AVR[mcu] || AVR.atmega328p;
   if (image.length > chip.flash) throw new Error('Sketch is larger than the chip flash.');
@@ -21,29 +44,8 @@ export async function flashStk500v1(link, image, { mcu, log = () => {}, progress
     return data;
   }
 
-  // Pulse DTR/RTS to reset into the bootloader, like avrdude's "arduino" programmer.
   log('Resetting the board…');
-  await link.setSignals(false, false);
-  await sleep(250);
-  await link.setSignals(true, true);
-  await sleep(50);
-  link.flush();
-
-  let synced = false;
-  for (let i = 0; i < 8 && !synced; i++) {
-    try {
-      await link.write([0x30, EOP]);
-      const r = await link.read(2, 300);
-      if (r[0] === INSYNC && r[1] === STK_OK) synced = true;
-    } catch (e) {
-      if (!(e instanceof TimeoutError)) throw e;
-    }
-    if (!synced) { await sleep(50); link.flush(); }
-  }
-  if (!synced) throw new NoSyncError('not in sync');
-  // Optiboot sometimes echoes an extra sync; drain it.
-  await sleep(30);
-  link.flush();
+  await syncStk500v1(link);
 
   const sig = await cmd([0x75], 3);
   log(`Chip signature ${hex2(sig)}`);

@@ -6,6 +6,7 @@ import { registerArduino } from './arduino-lang.js';
 import { registerNavigation } from './navigate.js';
 import { updateModule, FW_BOARDS } from './fwupdate.js';
 import { AvrDebugger } from './debugger.js';
+import { identifyAvr } from './flash/identify.js';
 import { buildMenuBar, popupMenu, closeMenus, keyLabel } from './menus.js';
 import * as F from './files.js';
 
@@ -52,10 +53,11 @@ function addSketch(name, files, extra = {}) {
 const cur = () => store.sketches.find((s) => s.id === store.current);
 if (!store.sketches.length) store.current = addSketch(freshName()).id;
 if (!cur()) store.current = store.sketches[0].id;
+if (!store.fqbn) { store.fqbn = 'arduino:avr:uno'; store.boardName = 'Arduino UNO'; save(); } // until a board says otherwise
 
 // ================= api =================
 let apiBase = CONFIG.list ? null : '';
-let remote = false, finding = null;
+let remote = !!CONFIG.list, finding = null;
 const timed = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
 async function findApi() {
   if (apiBase !== null) return apiBase;
@@ -65,7 +67,7 @@ async function findApi() {
       const list = (Array.isArray(d.feeds) ? d.feeds : []).filter((u) => typeof u === 'string' && /^wss:\/\/[a-z0-9.-]+\/feed\/$/.test(u)).map((u) => u.replace(/^wss/, 'https').replace(/feed\/$/, 'arduino'));
       const ok = await Promise.all(list.map((b) => timed(fetch(`${b}/api/health`, { cache: 'no-store' }), 6000).then((r) => r.ok).catch(() => false)));
       const pick = list.find((_, i) => ok[i]);
-      if (!pick) throw new Error('The compiler is offline right now. Try again in a minute.');
+      if (!pick) throw new Error('The Solder server isn’t reachable right now. UNO, Nano, Mega, Leonardo and Micro sketches still compile and upload; this needs the server.');
       apiBase = pick;
       return pick;
     } finally { finding = null; }
@@ -76,11 +78,48 @@ async function api(path, body) {
   const base = await findApi();
   let r;
   try { r = await fetch(base + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); }
-  catch { if (CONFIG.list) apiBase = null; throw new Error('Can’t reach the compiler. Check your connection and try again.'); }
+  catch { if (CONFIG.list) apiBase = null; throw new Error('Can’t reach the Solder server. Check your connection and try again.'); }
   if (CONFIG.list && r.status >= 500 && r.status !== 503) apiBase = null;
   const j = await r.json().catch(() => ({ error: `Server error ${r.status}` }));
   if (!r.ok) throw new Error(j.error || `Server error ${r.status}`);
   return j;
+}
+
+// ================= compiler in the browser =================
+// UNO, Nano, Mega, Leonardo and Micro sketches build right here (avrcc.js, in a worker): no
+// server needed. Other boards, and libraries that aren't packed, go to the Solder server.
+const LOCAL_BOARD = /^arduino:avr:(uno|nano(:cpu=atmega328(old)?)?|mega(:cpu=atmega2560)?|leonardo|micro)$/;
+let ccWorker = null, ccSeq = 0;
+const ccWaiting = new Map();
+function ccCall(what, args) {
+  if (!ccWorker) {
+    ccWorker = new Worker(new URL('./cc-worker.js', import.meta.url));
+    ccWorker.onmessage = ({ data }) => { const w = ccWaiting.get(data.id); ccWaiting.delete(data.id); if (w) data.error ? w.no(new Error(data.error)) : w.ok(data.result); };
+    ccWorker.onerror = (e) => { e.preventDefault?.(); for (const w of ccWaiting.values()) w.no(new Error(e.message || 'The compiler couldn’t start in this browser.')); ccWaiting.clear(); ccWorker = null; };
+  }
+  const id = ++ccSeq;
+  return new Promise((ok, no) => { ccWaiting.set(id, { ok, no }); ccWorker.postMessage({ id, what, args }); });
+}
+// Boards, their options and USB ids as they were when the page was built, for when no server answers.
+let offlineData = null;
+const offline = () => (offlineData ||= fetch(new URL('../avr/offline.json', import.meta.url)).then((r) => { if (!r.ok) throw new Error(`offline data: ${r.status}`); return r.json(); }).catch((e) => { offlineData = null; throw e; }));
+/** Compile: in the browser when it can (hosted pages first, this computer's server first when there is one). */
+async function build(body) {
+  const local = LOCAL_BOARD.test(body.fqbn) && !body.debugInfo && target?.kind !== 'server';
+  if (!local) return api('/api/compile', body);
+  if (!CONFIG.list || body.debug) { try { return await api('/api/compile', body); } catch { /* server not running: build here */ } }
+  let r = null, localErr = null;
+  try { r = await ccCall('build', body); } catch (e) { localErr = e; }
+  if (r && !r.unsupported) return r;
+  try { return await api('/api/compile', body); }
+  catch (e) {
+    if (localErr) throw localErr;
+    if (!r.missing) throw e;
+    // no server to ask: let gcc say which #include it can't find, and say why
+    const f = await ccCall('build', { ...body, force: true });
+    if (!f.ok && !f.unsupported) f.errors += `\n\n${r.missing.join(', ')}: this library isn’t one of those built into the page, and the server that has the rest isn’t reachable right now. Check the name, or try again later.`;
+    return f.unsupported ? Promise.reject(e) : f;
+  }
 }
 
 // ================= notifications =================
@@ -459,7 +498,15 @@ function archiveSketch(s = cur()) {
 
 // ================= boards and ports =================
 let boards = [];
-async function loadBoards(force) { if (force || !boards.length) boards = (await api('/api/boards')).boards; return boards; }
+let boardsFresh = false;
+async function loadBoards(force) {
+  if (force) { boards = (await api('/api/boards')).boards; boardsFresh = true; return boards; }
+  if (CONFIG.list && !boards.length) { try { boards = (await offline()).boards; } catch {} }
+  const ask = () => api('/api/boards').then((r) => { boards = r.boards; boardsFresh = true; });
+  if (!boards.length) { try { await ask(); } catch (e) { try { boards = (await offline()).boards; } catch { throw e; } } }
+  else if (!boardsFresh) ask().catch(() => {});
+  return boards;
+}
 const baseFqbn = (f) => (f || '').split(':').slice(0, 3).join(':');
 const optsOf = (f) => Object.fromEntries((f || '').split(':')[3]?.split(',').filter(Boolean).map((kv) => kv.split('=')) || []);
 const withOpts = (base, o) => { const e = Object.entries(o); return e.length ? `${base}:${e.map(([k, v]) => `${k}=${v}`).join(',')}` : base; };
@@ -467,7 +514,9 @@ const boardInfoCache = new Map();
 function boardInfo(fqbn) {
   const b = baseFqbn(fqbn);
   if (!boardInfoCache.has(b)) {
-    const p = api(`/api/board?fqbn=${encodeURIComponent(b)}`);
+    const ask = () => api(`/api/board?fqbn=${encodeURIComponent(b)}`);
+    const packed = () => offline().then((o) => o.board[b] || Promise.reject(new Error('not packed')));
+    const p = CONFIG.list ? packed().catch(ask) : ask().catch((e) => packed().catch(() => { throw e; }));
     p.then((d) => { p.resolved = d; }, () => boardInfoCache.delete(b));
     boardInfoCache.set(b, p);
   }
@@ -493,7 +542,9 @@ const USB = {
   '16c0:0483': ['Teensy'], '16c0:0478': ['Teensy (program mode)'], '0483:5740': ['STM32 Virtual COM Port'], '0483:374b': ['ST-LINK/V2-1'], '0d28:0204': ['DAPLink / micro:bit'],
 };
 // Every installed core's boards, by USB ID (the table above wins for the common ones).
-api('/api/usbids').then((ids) => { for (const [k, v] of Object.entries(ids)) if (!USB[k]) USB[k] = v; }).catch(() => {});
+const addUsbIds = (ids) => { for (const [k, v] of Object.entries(ids)) if (!USB[k]) USB[k] = v; };
+const usbReady = offline().then((o) => addUsbIds(o.usbids)).catch(() => {});
+api('/api/usbids').then(addUsbIds).catch(() => {});
 const usbName = (info) => USB[usbKey(info)]?.[0] || (info?.usbVendorId != null ? `USB device ${usbKey(info)}` : 'Serial port');
 const usbBoard = (info) => USB[usbKey(info)]?.[1] || null;
 const portText = (t) => (!t ? '' : t.kind === 'server' ? t.address : `USB ${usbKey(t.info)}`);
@@ -506,13 +557,41 @@ function setTarget(t, { autoBoard = true } = {}) {
     if (autoBoard && guess && baseFqbn(store.fqbn) !== guess) {
       ready = loadBoards().then((bs) => {
         const b = bs.find((x) => x.fqbn === guess);
-        if (b) { setBoard(guess, b.name); toast(`Found ${b.name}.`); }
+        if (b || LOCAL_BOARD.test(guess)) { const n = b?.name || USB[usbKey(t.info)][0]; setBoard(guess, n); toast(`Found ${n}.`); }
         else toast(`${usbName(t.info)} needs a board package that isn’t installed here.`, { kind: 'warn', actions: remote ? [] : [{ label: 'Boards Manager', run: () => showPanel('boards') }] });
       }).catch(() => {});
     }
   }
   save(); renderBoardSel();
   return ready;
+}
+// USB-to-serial chips (most UNO and Nano clones) say nothing about the board, so ask its bootloader.
+const SERIAL_CHIP = /^(1a86|10c4|0403|067b):/;
+const ATMEGA328 = /^arduino:avr:(uno|unomini|nano|mini|pro|diecimila|fio|ethernet|bt|lilypad|unowifi)/;
+async function identifyPort(port) {
+  if (busy || monitor.open || dbg) return;
+  busy = true; status('Finding out which board this is...');
+  let found = null;
+  try { found = await identifyAvr(port); } catch {} finally { busy = false; status(''); }
+  if (!found) return;
+  const base = baseFqbn(store.fqbn);
+  let want = null;
+  if (found.chip === 'atmega2560') want = base === 'arduino:avr:mega' ? null : ['arduino:avr:mega', 'Arduino Mega or Mega 2560'];
+  else if (/^atmega328/.test(found.chip)) {
+    if (found.speed === 57600) want = !ATMEGA328.test(base) || base === 'arduino:avr:uno' || base === 'arduino:avr:nano' ? ['arduino:avr:nano:cpu=atmega328old', 'Arduino Nano'] : null;
+    else want = base === 'arduino:avr:nano' ? ['arduino:avr:nano', 'Arduino Nano'] : ATMEGA328.test(base) ? null : ['arduino:avr:uno', 'Arduino UNO'];
+  }
+  if (want && want[0] !== store.fqbn) setBoard(want[0], want[1]);
+  toast(`Found ${store.boardName}.`);
+}
+// Boards Chrome already knows connect by themselves: the last one used, else the only likely one.
+async function autoConnect() {
+  if (target || busy || !hasWebSerial) return;
+  const ps = (await webPorts()).filter((p) => p.connected !== false);
+  await Promise.race([usbReady, sleep(1500)]);
+  const known = ps.filter((x) => usbBoard(x.getInfo()));
+  const p = ps.find((x) => usbKey(x.getInfo()) === store.lastPort) || known[0] || (ps.length === 1 ? ps[0] : null);
+  if (p && !target && !busy) await setTarget({ kind: 'web', port: p, info: p.getInfo() }, { autoBoard: !store.fqbn || usbKey(p.getInfo()) !== store.lastPort });
 }
 function renderBoardSel() {
   const btn = $('#boardSelBtn');
@@ -528,11 +607,21 @@ async function serverPorts() { if (remote) return []; try { serverPortsCache = (
 
 async function requestPort({ autoBoard = true } = {}) {
   if (!hasWebSerial) { toast('This browser can’t reach USB ports. Use Chrome or Edge on a computer (Windows, Mac, Linux or a Chromebook).', { kind: 'error' }); return null; }
+  const asked = performance.now();
   try {
     const p = await navigator.serial.requestPort();
     await setTarget({ kind: 'web', port: p, info: p.getInfo() }, { autoBoard });
+    if (autoBoard && !usbBoard(p.getInfo()) && SERIAL_CHIP.test(usbKey(p.getInfo()))) await identifyPort(p);
     return p;
-  } catch (e) { if (e.name !== 'NotFoundError') toast(e.message, { kind: 'error' }); return null; }
+  } catch (e) { noPort(e, performance.now() - asked); return null; }
+}
+// Why there's no port: the browser refused, or the list was empty or closed.
+function noPort(e, ms) {
+  if (e.name === 'SecurityError' || e.name === 'NotAllowedError' || (e.name === 'NotFoundError' && ms < 120)) {
+    message('USB is blocked here', '<p>This browser didn’t open its list of USB devices, so no website can reach the board from it.</p><p>On a school or work computer that is usually a rule set by its administrator. Try a personal computer with Chrome or Edge. Otherwise, check that serial ports are allowed under <b>Settings › Privacy and security › Site settings › Additional permissions › Serial ports</b>.</p>');
+  } else if (e.name === 'NotFoundError') {
+    toast('No board chosen. If yours wasn’t in the list: unplug it and plug it back in, try another USB port, and use a cable that carries data (many only charge).', { kind: 'warn', timeout: 15000, actions: [{ label: 'Try again', primary: true, run: () => requestPort() }] });
+  } else toast(e.message, { kind: 'error' });
 }
 
 // toolbar board selector
@@ -671,7 +760,7 @@ $('#boardOk').onclick = () => {
 if (hasWebSerial) {
   navigator.serial.addEventListener('disconnect', (e) => { if (target?.kind === 'web' && target.port === e.target && !busy) { target = null; renderBoardSel(); if (monitor.open) monitor.stop(); } });
   navigator.serial.addEventListener('connect', (e) => {
-    if (!target && !busy && usbKey(e.target.getInfo()) === store.lastPort) setTarget({ kind: 'web', port: e.target, info: e.target.getInfo() }, { autoBoard: false });
+    setTimeout(autoConnect, 300);
   });
 } else {
   const b = $('#banner'); b.hidden = false;
@@ -679,7 +768,7 @@ if (hasWebSerial) {
 }
 
 // ================= compile =================
-const buildKey = () => JSON.stringify([store.fqbn, store.prefs.warnings, !!store.debugOpt, cur().name, cur().files.map((f) => [f.name, f.content])]);
+const buildKey = () => JSON.stringify([target?.kind === 'server', store.fqbn, store.prefs.warnings, !!store.debugOpt, cur().name, cur().files.map((f) => [f.name, f.content])]);
 function clearMarkers() { for (const m of models.values()) monaco.editor.setModelMarkers(m, 'gcc', []); }
 function showDiagnostics(result) {
   clearMarkers();
@@ -724,7 +813,7 @@ async function compile() {
   let p = 0.1;
   const ticker = setInterval(() => { p = Math.min(0.92, p + (0.95 - p) * 0.08); setBar(p); }, 300);
   try {
-    const r = await api('/api/compile', { files: Object.fromEntries(s.files.map((f) => [f.name, f.content])), fqbn: store.fqbn, sketchName: s.name, warnings: store.prefs.warnings, debug: !!store.debugOpt });
+    const r = await build({ files: Object.fromEntries(s.files.map((f) => [f.name, f.content])), fqbn: store.fqbn, sketchName: s.name, warnings: store.prefs.warnings, debug: !!store.debugOpt });
     showDiagnostics(r);
     if (r.errors?.trim()) printCompilerText(r.errors.trim());
     if (!r.ok) {
@@ -1792,13 +1881,19 @@ $('#panelMax').onclick = () => {
 if (CONFIG.back) { const a = $('#backLink'); a.hidden = false; a.href = CONFIG.back; }
 
 // ================= server health =================
+let serverDown = false;
 async function health() {
   const el = $('#statusServer');
   try {
     const h = await api('/api/health');
-    el.textContent = h.ok ? '' : 'Compiler unavailable'; el.classList.toggle('down', !h.ok);
+    serverDown = !h.ok;
     remote = !!h.remote;
-  } catch { el.textContent = 'Compiler offline'; el.classList.add('down'); }
+  } catch { serverDown = true; if (CONFIG.list) remote = true; }
+  // UNO-class boards build in the browser, so a missing server only matters for the others.
+  const matters = serverDown && !LOCAL_BOARD.test(store.fqbn || '');
+  el.textContent = matters ? `No server for ${store.boardName}` : '';
+  el.title = matters ? 'This board’s compiler runs on the Solder server, which isn’t reachable. UNO, Nano, Mega, Leonardo and Micro build in the browser.' : '';
+  el.classList.toggle('down', matters);
 }
 
 // ================= start =================
@@ -1810,14 +1905,11 @@ renderBoardSel();
 monitor.onState(false);
 renderDebug();
 if (store.panel) { const p = store.panel; store.panel = null; showPanel(p); }
-await health().catch(() => {});
+autoConnect().catch(() => {});
+health().catch(() => {});
 setInterval(health, 60000);
 warmMenus();
-if (hasWebSerial) {
-  const ps = await webPorts();
-  const p = ps.find((x) => usbKey(x.getInfo()) === store.lastPort) || (ps.length === 1 ? ps[0] : null);
-  if (p) setTarget({ kind: 'web', port: p, info: p.getInfo() }, { autoBoard: !store.fqbn });
-}
+if (LOCAL_BOARD.test(store.fqbn || '') && CONFIG.list) setTimeout(() => ccCall('warm').catch(() => {}), 1200);
 // ?open=<link> opens code from a link (GitHub file or folder, gist, raw .ino or .zip).
 const openParam = new URLSearchParams(location.search).get('open');
 if (openParam) openLink(openParam);

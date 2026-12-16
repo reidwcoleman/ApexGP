@@ -1301,7 +1301,9 @@ export class Game {
   private myInput(): Input {
     // (a dev car aims itself: see devAim)
     if (this.world.devCars.has(this.me)) return devAim(this.world, this.me, this.controls.read());
-    return aerialAssist(this.world, this.me, this.controls.read(), this.ui.profile.assist ?? 0.6);
+    // (Heatseeker gives everyone a bit more: 0.2 with it off, 0.8 with it on)
+    const k = this.ui.profile.assist ?? 0.6;
+    return aerialAssist(this.world, this.me, this.controls.read(), this.world.heatOn ? Math.min(1, k + 0.2) : k);
   }
 
   private guestTick(): void {
