@@ -1803,7 +1803,14 @@ export class Game implements MissionAPI {
         const inA = -(A.vel.x * nx + A.vel.y * nz), inB = B.vel.x * nx + B.vel.y * nz;
         const blame = A === this.inCar ? inA > inB : inB > inA;
         // a hard hit knocks traffic loose
-        const hard = vn < -2.2;
+        // (two drivers touching bumpers stop and go on; it takes a proper hit to put them out of it)
+        const hard = vn < (kinA && kinB ? -6.5 : -2.2);
+        if (kinA && kinB && !hard && vn < 0) {
+          // whoever is behind gives way
+          const back = (B.pos.x - A.pos.x) * Math.sin(A.yaw) + (B.pos.z - A.pos.z) * Math.cos(A.yaw) > 0 ? A : B;
+          (back.ai as AiDriver).speed = 0;
+          continue;
+        }
         if (kinA && hard && A.ai) (A.ai as AiDriver).loose = 4;
         if (kinB && hard && B.ai) (B.ai as AiDriver).loose = 4;
         const ma = kinA && !hard ? 1e7 : A.spec.mass, mb = kinB && !hard ? 1e7 : B.spec.mass;

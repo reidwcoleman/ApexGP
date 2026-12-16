@@ -309,6 +309,17 @@ export class Traffic {
         tmp.z += e.dx * ai.dir * ai.pull;
       }
     }
+    // never a jump: back from a knock, or into a turn from out of its lane, it drives over to where it should be.
+    // (put there in one frame, it was "doing" 300 mph for that frame, and sent whatever it touched flying)
+    {
+      const gx = tmp.x - prev.x, gz = tmp.z - prev.z, gap = Math.hypot(gx, gz), most = (ai.speed * 1.12 + 1.6) * dt;
+      if (gap > most) {
+        tmp.x = prev.x + (gx / gap) * most;
+        tmp.z = prev.z + (gz / gap) * most;
+        // (its place in the lane waits for it)
+        if (gap > 2.5 && !ai.turn) ai.s = Math.max(0, ai.s - ai.speed * dt * 0.9);
+      }
+    }
     v.pos.x = tmp.x;
     v.pos.z = tmp.z;
     v.pos.y = 0;
