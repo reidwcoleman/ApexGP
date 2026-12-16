@@ -1,3 +1,4 @@
+import { SKIN_LIGHT } from '../render/skin';
 import * as THREE from 'three';
 import type { Person } from '../../people/Humans';
 
@@ -50,9 +51,10 @@ export class Wounds {
       const mark = 'gSkin = ( 1.0 - cloth ) * clamp( rbSkinLike( a.rgb, uSkinRef ), 0.0, 1.0 );\n}';
       sh.fragmentShader = sh.fragmentShader
         .replace('uniform sampler2D uHeadMap;', `uniform vec4 uWound[${N}]; uniform float uSplash; uniform float uIce; uniform float uChar; uniform sampler2D uHeadMap;`)
-        .replace(mark, mark + GLSL);
+        .replace(mark, mark + GLSL)
+        .replace('#include <lights_fragment_end>', SKIN_LIGHT('gSkin'));
     };
-    mat.customProgramCacheKey = () => 'sw-person-wounds-1';
+    mat.customProgramCacheKey = () => 'sw-person-wounds-2';
   }
 
   /** a wound at a world point, r metres across once it has soaked through */

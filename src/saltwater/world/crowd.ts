@@ -4,6 +4,7 @@ import { loadAvatar, type RbAvatar } from '../../people/rocketbox';
 import { litePeople } from '../assets/kit';
 import { noFarShadow } from './sky';
 import { shared } from '../render/kitMaterial';
+import { SKIN_LIGHT } from '../render/skin';
 import { L, L_GLSL, SHADOW_GLSL, LITE } from '../lite/lite';
 import type { CityMap } from './map';
 import type { CollisionWorld } from '../physics/collide';
@@ -663,9 +664,13 @@ function crowdMaterial(u: U, map: THREE.Texture, normalMap: THREE.Texture | null
   m.name = 'crowd';
   m.onBeforeCompile = (sh) => {
     pose(sh);
+    if (!hair)
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <roughnessmap_fragment>', 'float cSkin = vMapUv.x < 0.5 ? 1.0 - texture2D(uMask, vMapUv).r : 1.0;\nfloat roughnessFactor = mix(0.8, 0.5, cSkin);')
+        .replace('#include <lights_fragment_end>', SKIN_LIGHT('cSkin'));
     if (!hair) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uMask;\nuniform vec3 uShirtMean;\nvarying vec4 vLook;\nvarying float vShirt;').replace('#include <map_fragment>', `#include <map_fragment>\n${DYE}`);
   };
-  m.customProgramCacheKey = () => 'sw-crowd' + (hair ? 'h' : 's');
+  m.customProgramCacheKey = () => 'sw-crowd2' + (hair ? 'h' : 's');
   // (their shadow walks too)
   const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, ...(hair ? { map, alphaTest: 0.45 } : {}) });
   d.onBeforeCompile = (sh) => {

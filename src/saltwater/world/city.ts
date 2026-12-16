@@ -164,19 +164,23 @@ export class City {
     const holes = m.rects.filter((q) => q.kind === 'pond' || q.kind === 'apron');
     for (const r of m.rects) {
       if (r.kind === 'land' || r.kind === 'swamp') {
-        const step = 40;
-        for (let x = r.x0; x < r.x1; x += step)
-          for (let z = r.z0; z < r.z1; z += step) {
+        const tile = (x: number, z: number, step: number) => {
             const x1 = Math.min(r.x1, x + step), z1 = Math.min(r.z1, z + step);
             const mx = (x + x1) / 2, mz = (z + z1) / 2;
-            if (holes.some((q) => mx > q.x0 && mx < q.x1 && mz > q.z0 && mz < q.z1)) continue;
+            // (a tile the water's edge runs through is laid in quarters, down to 10 m)
+            if (step > 10 && holes.some((q) => q.kind === 'pond' && x < q.x1 && x1 > q.x0 && z < q.z1 && z1 > q.z0 && !(x >= q.x0 && x1 <= q.x1 && z >= q.z0 && z1 <= q.z1))) {
+              for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if (x + (a * step) / 2 < r.x1 && z + (b * step) / 2 < r.z1) tile(x + (a * step) / 2, z + (b * step) / 2, step / 2);
+              return;
+            }
+            if (holes.some((q) => mx > q.x0 && mx < q.x1 && mz > q.z0 && mz < q.z1)) return;
             const zone = m.zoneAt(mx, mz);
             const kind = r.kind === 'swamp' ? 'grass' : zone === 'downtown' || zone === 'port' || zone === 'airport' ? 'plaza' : zone === 'deco' ? 'pavers' : 'grass';
             const glades = zone === 'glades';
             if (kind === 'grass') g.rect(x, z, x1, z1, Y - 0.02, 'leafy_grass', 5, glades ? [0.5, 0.68, 0.3] : r.kind === 'swamp' ? [0.56, 0.76, 0.4] : [0.58, 0.84, 0.4]);
             else if (kind === 'plaza') g.rect(x, z, x1, z1, Y - 0.02, 'concrete_floor_01', 4, [0.95, 0.95, 0.93]);
             else g.rect(x, z, x1, z1, Y - 0.02, 'concrete_pavers_02', 3, [1, 0.97, 0.94]);
-          }
+        };
+        for (let x = r.x0; x < r.x1; x += 40) for (let z = r.z0; z < r.z1; z += 40) tile(x, z, 40);
         // seawall around the land edge (down to the seabed)
         this.seawall(g, r.x0, r.z0, r.x1, r.z1);
       } else if (r.kind === 'park') {
@@ -216,8 +220,8 @@ export class City {
         for (const [pa, pb, n] of sides) {
           const ix = n[0] * 7, iz = n[2] * 7;
           const L = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
-          for (let sgm = 0; sgm < L - 0.1; sgm += 20) {
-            const t0 = sgm / L, t1 = Math.min(1, (sgm + 20) / L);
+          for (let sgm = 0; sgm < L - 0.1; sgm += 10) {
+            const t0 = sgm / L, t1 = Math.min(1, (sgm + 10) / L);
             const ax = pa[0] + (pb[0] - pa[0]) * t0, az = pa[1] + (pb[1] - pa[1]) * t0;
             const bx = pa[0] + (pb[0] - pa[0]) * t1, bz = pa[1] + (pb[1] - pa[1]) * t1;
             // only where the land is outside (not where this pond runs on into the next rect)

@@ -319,13 +319,14 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
   }
   slant(bow, 1, 'The Crescent', { walk: 5, park: 0, width: 9 });
   // Heron Lake Drive: round the water, both ways, from Mahogany Avenue down to the last street
+  // (each arm leaves its junction at a little under 45 degrees: any flatter and it lies on top of the cross street, its lanes in the other's)
+  const arm = [[0, 0], [19, 23], [38, 47], [56, 74], [70, 106], [79, 138]];
   for (const side of [-1, 1]) {
-    const ring: [number, number][] = [];
-    for (let i = 0; i <= 14; i++) {
-      const t = i / 14, a = Math.PI * t;
-      ring.push([-520 + side * 82 * Math.pow(Math.sin(a), 0.55) * (1 + 0.06 * Math.sin(a * 3 + side)), i === 0 ? 1120 : i === 14 ? 1456 : 1288 - 168 * Math.cos(a)]);
-    }
-    ring[0][0] = ring[14][0] = -520;
+    const ring: [number, number][] = [
+      ...arm.map(([x, z]): [number, number] => [-520 + side * x, 1120 + z]),
+      [-520 + side * 82, 1288],
+      ...arm.slice().reverse().map(([x, z]): [number, number] => [-520 + side * x, 1456 - z]),
+    ];
     slant(ring, 1, side < 0 ? 'Heron Lake Drive' : 'East Lake Drive', { walk: 4, park: 0, width: 8.4 });
   }
   const shores: Shore[] = [];
@@ -371,6 +372,15 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
         pointsOn[j].push(bv ? z : x);
       }
     }
+  }
+  // a slanting road that ends part way along a street: a junction there as well (or the two run through each other unaware)
+  for (const s of roads) {
+    if (!s.slant) continue;
+    for (const [x, z] of [[s.x0, s.z0], [s.x1, s.z1]])
+      for (let i = 0; i < nGrid; i++) {
+        const a = roads[i], av = a.x0 === a.x1;
+        if (av ? a.x0 === x && z > Math.min(a.z0, a.z1) && z < Math.max(a.z0, a.z1) : a.z0 === z && x > Math.min(a.x0, a.x1) && x < Math.max(a.x0, a.x1)) pointsOn[i].push(av ? z : x);
+      }
   }
   const edges: Edge[] = [];
   for (const rd of roads) {
@@ -433,7 +443,8 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     [-1520, -680, -1280, -80], [-1560, -560, -1520, -240], [-1440, -720, -1320, -680], [-1280, -400, -1240, -160],
     [-1160, 520, -800, 840], [-1000, 480, -880, 520], [-800, 600, -760, 760],
     [-1560, 520, -1280, 840], [-1480, 840, -1320, 880],
-    [-560, 1200, -480, 1360], [-560, 1160, -520, 1200], [-520, 1360, -480, 1400],
+    // Heron Lake: rounded off, in 10 m steps (each piece runs a little way into the next: no shoreline between them)
+    [-570, 1250, -470, 1330], [-560, 1220, -480, 1254], [-560, 1326, -480, 1360], [-550, 1200, -490, 1224], [-550, 1356, -490, 1380], [-540, 1180, -500, 1204], [-540, 1376, -500, 1400],
   ]) rects.push({ x0, z0, x1, z1, kind: 'pond' });
 
   const ponds = rects.filter((q) => q.kind === 'pond');

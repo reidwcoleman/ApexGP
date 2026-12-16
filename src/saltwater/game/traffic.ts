@@ -40,6 +40,8 @@ export interface AiDriver {
   /** what it is going round, and how long it has been at it */
   passing?: { pos: { x: number; z: number }; halfL: number } | null;
   passT?: number;
+  /** how far over it goes to get by: left into the other lane (below 0), or a squeeze past on the kerb side */
+  over?: number;
   /** where it will go at the next junction (chosen on the way there), how sharp that is (0..1), and whether it crosses the traffic coming the other way */
   plan?: { from: number; next: number; bend: number; across: boolean; wait: number } | null;
   /** held up by something that isn't the lights (or behind somebody who is) */
@@ -212,7 +214,7 @@ export class Traffic {
         if (side < 2.2 && ahead - (o.halfL + v.halfL) < near) (near = ahead - (o.halfL + v.halfL)), (block = o);
       }
       for (const ob of obstacles) {
-        if (ai.passing && (ai.pull ?? 0) < -2.1 && Math.hypot(ob.x - ai.passing.pos.x, ob.z - ai.passing.pos.z) < 2.5) continue;
+        if (ai.passing && Math.abs(ai.pull ?? 0) > ((ai.over ?? 0) > 0 ? 1.45 : 2.1) && Math.hypot(ob.x - ai.passing.pos.x, ob.z - ai.passing.pos.z) < 2.5) continue;
         const dx = ob.x - v.pos.x, dz = ob.z - v.pos.z;
         const ahead = dx * fx + dz * fz;
         if (ahead <= 0 || ahead > look) continue;
@@ -235,13 +237,14 @@ export class Traffic {
       }
       // stuck behind something that isn't going anywhere: the horn, then round it if the other side is clear
       ai.temper ??= this.r();
-      const left = e.len - ai.s;
+      // (a curve is a string of short pieces: to a driver going round something it is all one road)
+      const bendy = this.map.nodes[ai.dir > 0 ? e.b : e.a].edges.length === 2, left = bendy ? 99 : e.len - ai.s;
       if (ai.passing) {
         ai.passT = (ai.passT ?? 0) + dt;
         const dx = ai.passing.pos.x - v.pos.x, dz = ai.passing.pos.z - v.pos.z, ahead = dx * fx + dz * fz;
-        if (ahead < -(ai.passing.halfL + v.halfL + 1.5) || ai.passT > 12 || ai.turn || left < 14) ai.passing = null;
-        else limit = Math.max(Math.min(ai.cruise, 6.5) * (near < 3 ? 0 : 1), (ai.pull ?? 0) < -2.1 ? 0 : 0.8);
-      } else if (ai.waitT > 0 && (block || walker) && !ai.turn) {
+        if (ahead < -(ai.passing.halfL + v.halfL + 1.5) || ai.passT > 12 || (ai.turn && !this.gentle(ai.turn)) || left < 14) ai.passing = null;
+        else limit = Math.max(Math.min(ai.cruise, (ai.over ?? 0) > 0 ? 3.5 : 6.5) * (near < 3 ? 0 : 1), Math.abs(ai.pull ?? 0) > 1.45 ? 0 : 0.8);
+      } else if (ai.waitT > 0 && (block || walker) && (!ai.turn || this.gentle(ai.turn))) {
         // (a queue at the lights is only a queue: what matters is what is at the front of it)
         const other = block && block.driver === 'ai' && this.cars.includes(block) ? (block.ai as AiDriver) : null, still = !block || (block.speed < 0.6 && (!other || other.loose > 0 || !!other.jam));
         ai.jam = still;
@@ -250,10 +253,13 @@ export class Traffic {
           this.hornT = this.t + 0.7 + this.r();
           this.onHonk?.(v, ai.temper > 0.6 || ai.waitT > 7);
         }
-        if (still && ai.waitT > 3 + (1 - ai.temper) * 5 && left > 46 && !ai.dest && this.clearBeside(v, allVehicles, fx, fz)) (ai.passing = block ?? { pos: { x: walker!.x, z: walker!.z }, halfL: walker!.r }), (ai.passT = 0);
+        // somebody standing in the middle of the road: there is room on the inside
+        const inside = walker && (walker.x - v.pos.x) * fz - (walker.z - v.pos.z) * fx > 0.15;
+        if (still && inside && ai.waitT > 2.5 + (1 - ai.temper) * 3 && left > 20 && !ai.dest) (ai.passing = { pos: { x: walker!.x, z: walker!.z }, halfL: walker!.r }), (ai.passT = 0), (ai.over = 1.95);
+        else if (still && ai.waitT > 3 + (1 - ai.temper) * 5 && left > 46 && !ai.dest && this.clearBeside(v, allVehicles, fx, fz)) (ai.passing = block ?? { pos: { x: walker!.x, z: walker!.z }, halfL: walker!.r }), (ai.passT = 0), (ai.over = -(LANE - 0.1));
       }
       else ai.jam = false;
-      const aside = ai.turn ? 0 : ai.passing ? -(LANE - 0.1) : yieldTo;
+      const aside = ai.turn && !(ai.passing && this.gentle(ai.turn)) ? 0 : ai.passing ? ai.over ?? -(LANE - 0.1) : yieldTo;
       ai.pull = (ai.pull ?? 0) + THREE.MathUtils.clamp(aside - (ai.pull ?? 0), -(ai.passing ? 2.4 : 1.2) * dt, 1.8 * dt);
       if (yieldTo) limit = Math.min(limit, 4);
       if (ai.fleeing) limit = Math.max(limit, ai.cruise * 1.4);
@@ -302,6 +308,10 @@ export class Traffic {
       } else {
         const t = tr.t, u = 1 - t;
         tmp.set(0, 0, 0).addScaledVector(tr.p0, u * u).addScaledVector(tr.p1, 2 * u * t).addScaledVector(tr.p2, t * t);
+        if (ai.pull && ai.passing) {
+          tmp.x -= Math.cos(v.yaw) * ai.pull;
+          tmp.z += Math.sin(v.yaw) * ai.pull;
+        }
       }
     } else {
       ai.s += ai.speed * dt;
@@ -409,14 +419,15 @@ export class Traffic {
     return { edge: e.id, dir, lane, s, speed: 0, cruise, turn: null, loose: 0, waitT: 0, honk: 0, fleeing: false };
   }
 
-  private stopDist(n: Node, rd: { width: number }) {
+  private stopDist(n: Node, rd: { width: number; slant?: boolean }) {
     if (n.roads.length < 2) return 0;
     let w = 0;
     for (const id of n.roads) {
       const r2 = this.map.roads[id];
       w = Math.max(w, r2.width / 2 + r2.walk);
     }
-    return w + 1.0 + 0 * rd.width;
+    // (a road that comes in at a slant stops further back: the corner beside it is a sharp one, and cars swing wide round it)
+    return w + 1.0 + (rd.slant && n.edges.length > 2 ? 5 : 0);
   }
 
   /** the way on from a junction: straight about half the time, never back where it came from unless there is nowhere else */
@@ -499,6 +510,12 @@ export class Traffic {
       }
     }
     return false;
+  }
+
+  /** a bend in the road, not a corner */
+  private gentle(q: NonNullable<AiDriver['turn']>) {
+    const ax = q.p1.x - q.p0.x, az = q.p1.z - q.p0.z, bx = q.p2.x - q.p1.x, bz = q.p2.z - q.p1.z;
+    return ax * bx + az * bz > 0.82 * Math.hypot(ax, az) * Math.hypot(bx, bz);
   }
 
   /** nothing coming, and nothing standing, in the lane to the left for as far as it takes to get by */
