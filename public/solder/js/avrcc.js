@@ -1,0 +1,251 @@
+// The Arduino AVR compiler in the browser: avr-gcc 7.3 and binutils (the ones the Arduino IDE
+// installs) as WebAssembly, with the core, headers and libraries packed by scripts/build-avr.mjs
+// from the official install. UNO-class sketches build here with no server and no internet.
+//
+// A classic script on purpose: cc-worker.js loads it with importScripts, the Node tests with vm.
+// The build follows arduino-cli's recipe without link-time optimisation (there is no linker
+// plugin in WebAssembly): preprocess the .ino files, cc1plus/cc1, as, ld, objcopy.
+(() => {
+  const enc = new TextEncoder(), dec = new TextDecoder();
+
+  // ---------- .ino files to one C++ file, with the prototypes the Arduino IDE adds ----------
+  // Blank out comments, strings and preprocessor lines (same length, newlines kept).
+  function mask(text) {
+    const out = text.split('');
+    const blank = (a, b) => { for (let i = a; i < b; i++) if (out[i] !== '\n') out[i] = ' '; };
+    let i = 0, bol = true;
+    while (i < text.length) {
+      const c = text[i], d = text[i + 1];
+      if (bol && c === '#') { let j = i; for (;;) { const n = text.indexOf('\n', j); if (n < 0) { j = text.length; break; } j = n; if (/\\\r?$/.test(text.slice(i, n))) { j = n + 1; continue; } break; } blank(i, j); i = j; continue; }
+      if (c === '/' && d === '/') { let n = text.indexOf('\n', i); if (n < 0) n = text.length; blank(i, n); i = n; continue; }
+      if (c === '/' && d === '*') { let n = text.indexOf('*/', i + 2); n = n < 0 ? text.length : n + 2; blank(i, n); i = n; continue; }
+      if (c === 'R' && d === '"' && !/\w/.test(text[i - 1] || ' ')) { const m = /^R"([^(\s]{0,16})\(/.exec(text.slice(i, i + 20)); if (m) { let n = text.indexOf(`)${m[1]}"`, i); n = n < 0 ? text.length : n + m[1].length + 2; blank(i, n); out[i] = '0'; i = n; bol = false; continue; } }
+      if (c === '"' || (c === "'" && !/[0-9a-fA-F]/.test(text[i - 1] || ' '))) { let j = i + 1; while (j < text.length && text[j] !== c && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1; blank(i, j + 1); out[i] = c === '"' ? '"' : '0'; i = j + 1; bol = false; continue; }
+      if (c === '\n') bol = true; else if (!/\s/.test(c)) bol = false;
+      i++;
+    }
+    return out.join('');
+  }
+  const NOT_FN = new Set(['if', 'for', 'while', 'switch', 'return', 'else', 'do', 'catch', 'sizeof', 'defined', 'asm', '__asm__', 'ISR', 'SIGNAL', 'extern']);
+  // Function definitions at file scope: { start (offset), line, proto }.
+  function functionsIn(text) {
+    const m = mask(text), found = [];
+    let depth = 0, stmt = 0, paren = 0;
+    for (let i = 0; i < m.length; i++) {
+      const c = m[i];
+      if (c === '(') paren++; else if (c === ')') paren--;
+      if (paren > 0) continue;
+      if (c === '{') {
+        if (depth === 0) {
+          const head = m.slice(stmt, i), lead = head.length - head.trimStart().length;
+          const h = head.trim().replace(/^template\s*<[^{}()]*?>\s*(?=[\w:])/, '');
+          const templ = h !== head.trim();
+          const f = /^([\s\S]*?[\s*&>])([A-Za-z_]\w*)\s*(\([\s\S]*\))\s*(?:const|noexcept|__attribute__\s*\(\([\s\S]*\)\))?\s*$/.exec(h);
+          const before = f?.[1].trim();
+          if (f && before && !NOT_FN.has(f[2]) && !/^(class|struct|union|enum|typedef|namespace|using|else|do|template)\b/.test(h) && !(templ && /^(class|struct)/.test(h)) && !/::\s*$/.test(before) && !/\)\s*:(?!:)/.test(before) && !/[=;{}]/.test(h.replace(/\([\s\S]*\)/, ''))) {
+            const start = stmt + lead;
+            const raw = text.slice(start, i);
+            const params = f[3];
+            if (!params.includes('=')) { // default arguments can't be declared twice
+              // the declaration itself, without comments
+              const clean = maskComments(raw).replace(/\s+/g, ' ').trim();
+              found.push({ start, line: text.slice(0, start).split('\n').length, proto: `${clean};` });
+            }
+          }
+        }
+        depth++;
+      } else if (c === '}') { depth = Math.max(0, depth - 1); if (depth === 0) stmt = i + 1; } else if (c === ';' && depth === 0) stmt = i + 1;
+    }
+    return found;
+  }
+  function maskComments(t) { return t.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ').replace(/^\s*#[^\n]*$/gm, ' '); }
+  /** [{ name, text }] (main .ino first) to the C++ the Arduino IDE would build. */
+  function sketchToCpp(inos, active = () => true) {
+    const q = (n) => `"${n.replace(/[\\"]/g, '\\$&')}"`;
+    const parts = inos.map((f) => ({ ...f, text: f.text.replace(/\r\n?/g, '\n') }));
+    const fns = parts.flatMap((f) => functionsIn(f.text).map((x) => ({ ...x, file: f }))).filter((x) => active(x.file.name, x.line));
+    let out = '#include <Arduino.h>\n';
+    const first = fns[0];
+    const protos = fns.map((x) => `#line ${x.line} ${q(x.file.name)}\n${x.proto}\n`).join('');
+    for (const f of parts) {
+      out += `#line 1 ${q(f.name)}\n`;
+      if (first && first.file === f) out += `${f.text.slice(0, first.start)}\n${protos}#line ${first.line} ${q(f.name)}\n${f.text.slice(first.start)}\n`;
+      else out += `${f.text}\n`;
+    }
+    return out;
+  }
+  function includesOf(text) {
+    // (comments out, but not the quotes: the names are in them)
+    const t = text.replace(/\/\*[\s\S]*?\*\//g, (x) => x.replace(/[^\n]/g, ' ')).replace(/(^|\s)\/\/[^\n]*/g, '$1');
+    return [...t.matchAll(/^[ \t]*#[ \t]*include[ \t]*[<"]([^>"]+)[>"]/gm)].map((m) => m[1]);
+  }
+
+  class AvrCC {
+    /** files: { json(path) -> object, tool(name) -> { factory, module } } (both async). */
+    constructor(files) { this.files = files; this.cache = new Map(); }
+    json(p) { if (!this.cache.has(p)) this.cache.set(p, this.files.json(p).catch((e) => { this.cache.delete(p); throw e; })); return this.cache.get(p); }
+    tool(n) { const k = `tool:${n}`; if (!this.cache.has(k)) this.cache.set(k, this.files.tool(n).catch((e) => { this.cache.delete(k); throw e; })); return this.cache.get(k); }
+
+    async run(name, args, inputs, outputs) {
+      const t = await this.tool(name);
+      const log = [];
+      let failed;
+      const m = await Promise.race([
+        t.factory({
+          print: (s) => log.push(s), printErr: (s) => { if (!/unsupported syscall/.test(s)) log.push(s); },
+          instantiateWasm: (imports, done) => { WebAssembly.instantiate(t.module, imports).then((i) => done(i), (e) => failed(e)); return {}; },
+        }),
+        new Promise((_, no) => { failed = no; }),
+      ]);
+      const dirs = new Set();
+      for (const [p, data] of inputs) { const d = p.slice(0, p.lastIndexOf('/')); if (d && !dirs.has(d)) { m.FS.mkdirTree(d); dirs.add(d); } m.FS.writeFile(p, data); }
+      m.FS.mkdirTree('/w'); m.FS.chdir('/w');
+      let code;
+      try { code = m.callMain([...args]); } catch (e) { if (typeof e?.status === 'number') code = e.status; else { log.push(String(e?.message || e)); code = 1; } }
+      const out = {};
+      for (const o of outputs) { try { out[o] = m.FS.readFile(o); } catch {} }
+      return { code: code || 0, log: log.join('\n'), out };
+    }
+
+    /** Which of the packed boards a full board name builds as, or null. */
+    async boardFor(fqbn) {
+      const idx = await this.json('index.json');
+      return idx.boards.find((b) => b.fqbns.includes(fqbn)) || null;
+    }
+
+    /** files: { name: text }; returns what the server's /api/compile returns, or { unsupported } when it can't build this here. */
+    async build({ files, fqbn, warnings = 'default', force = false }) {
+      const t0 = Date.now();
+      const idx = await this.json('index.json');
+      const board = await this.boardFor(fqbn);
+      if (!board) return { unsupported: `${fqbn} isn’t built in the browser` };
+      const names = Object.keys(files);
+      const inos = names.filter((n) => /\.(ino|pde)$/i.test(n));
+      if (!inos.length) return { ok: false, seconds: 0, output: '', errors: 'The sketch needs an .ino file.', diagnostics: [] };
+      const ordered = [inos[0], ...inos.slice(1).sort()];
+      const inoParts = ordered.map((n) => ({ name: n, text: files[n] }));
+
+      const [tc, hw] = await Promise.all([this.json('toolchain.json'), this.json(`${board.id}/core.json`)]);
+      const own = new Set(names), known = new Set(idx.coreHeaders), libs = [];
+      const headerKnown = (h) => own.has(h) || known.has(h) || tc.headers[`/tc/avr/include/${h}`] || tc.headers[`/tc/gcc/include/${h}`];
+      const addLib = (l) => { for (const x of [l, ...idx.libs[l].deps]) if (!libs.includes(x)) libs.push(x); };
+      // what the compiler sees: the toolchain's, core's, pins', libraries' and sketch's headers
+      const view = async () => {
+        const sources = new Map([...Object.entries(tc.headers), ...Object.entries(idx.core), ...Object.entries(hw.variant)]);
+        for (const p of await Promise.all(libs.map((l) => this.json(`lib/${idx.libs[l].dir}/headers.json`)))) for (const [k, v] of Object.entries(p)) sources.set(k, v);
+        for (const n of names) if (!/\.(ino|pde)$/i.test(n)) sources.set(`/w/${n}`, files[n]);
+        const incs = ['-nostdinc', '-I', '/hw/core', '-I', hw.include, ...libs.flatMap((l) => ['-I', `/lib/${idx.libs[l].dir}`]), '-isystem', '/tc/gcc/include', '-isystem', '/tc/gcc/include-fixed', '-isystem', '/tc/avr/include'];
+        return { sources, incs };
+      };
+
+      // Libraries: follow the #includes. A sketch with #if in it is preprocessed, as arduino-cli
+      // does, so code meant for other boards neither pulls in a library nor gets a prototype.
+      const units = names.filter((n) => /\.(c|cpp|cc|cxx|S)$/.test(n));
+      const conditional = names.some((n) => /^[ \t]*#[ \t]*if/m.test(files[n]));
+      const missing = [];
+      let active, env;
+      if (!conditional) {
+        for (const n of names) for (const h of includesOf(files[n])) if (!headerKnown(h)) { if (idx.headers[h]) addLib(idx.headers[h]); else missing.push(h); }
+        env = await view();
+      } else {
+        const scan = [['active.cpp', `#include <Arduino.h>\n${inoParts.map((f) => `#line 1 "${f.name}"\n${f.text}\n`).join('')}`], ...units.filter((n) => !/\.S$/.test(n)).map((n) => [n, files[n]])];
+        env = await view();
+        for (const [name, text] of scan) {
+          for (let tries = 0; tries < 30; tries++) {
+            const raw = new Map(env.sources); raw.set(`/w/${name}`, text);
+            const r = await this.run('cc1plus', ['-E', '-quiet', ...env.incs, ...board.defines, name, ...board.target, '-std=gnu++11', '-o', '/w/scan.ii'], raw, ['/w/scan.ii']);
+            const gone = /fatal error: (.+?): No such file or directory/.exec(r.log)?.[1];
+            if (gone && idx.headers[gone] && !libs.includes(idx.headers[gone])) { addLib(idx.headers[gone]); env = await view(); continue; }
+            if (gone) missing.push(gone);
+            else if (!r.code && name === 'active.cpp') {
+              const on = new Set(); let f = '', n = 0;
+              for (const l of dec.decode(r.out['/w/scan.ii']).split('\n')) {
+                const m = /^# (\d+) "([^"]*)"/.exec(l);
+                if (m) { n = +m[1]; f = m[2]; continue; }
+                if (l.trim()) on.add(`${f}:${n}`);
+                n++;
+              }
+              active = (file, line) => on.has(`${file}:${line}`);
+            }
+            break;
+          }
+        }
+      }
+      if (missing.length && !force) return { unsupported: `needs ${missing.join(', ')}`, missing };
+      for (const l of libs) if (!idx.libs[l].boards.includes(board.id)) return { unsupported: `${l} isn’t packed for this board` };
+      const { sources, incs } = env;
+      const objs = await Promise.all(libs.map((l) => (idx.libs[l].objects ? this.json(`lib/${idx.libs[l].dir}/${board.id}.json`) : {})));
+
+      const warn = { none: ['-w'], default: ['-w'], more: ['-Wall'], all: ['-Wall', '-Wextra'] }[warnings] || ['-w'];
+
+      const main = `${inos[0]}.cpp`;
+      const cpp = sketchToCpp(inoParts, active);
+      const jobs = [{ src: main, text: cpp }, ...units.map((n) => ({ src: n, text: files[n] }))];
+      let log = '';
+      const linked = new Map();
+      for (const u of jobs) {
+        const c = /\.c$/.test(u.src), S = /\.S$/.test(u.src), obj = `/w/${u.src}.o`, asm = `/w/${u.src}.s`;
+        sources.set(`/w/${u.src}`, u.text);
+        const args = S ? ['-E', '-lang-asm', '-quiet', ...incs, ...board.defines, u.src, ...board.target, '-fno-directives-only', '-o', asm]
+          : ['-quiet', ...incs, ...board.defines, u.src, ...board.target, '-quiet', '-dumpbase', u.src, '-auxbase-strip', obj, '-Os', ...warn, ...(c ? board.cflags : board.cxxflags), '-o', asm];
+        const r = await this.run(c || S ? 'cc1' : 'cc1plus', args, sources, [asm]);
+        if (r.log) log += `${r.log}\n`;
+        if (r.code || !r.out[asm]) return this.failed(log, t0, files);
+        const a = await this.run('as', [...board.asflags, '-o', obj, asm], [[asm, r.out[asm]]], [obj]);
+        if (a.log) log += `${a.log}\n`;
+        if (a.code || !a.out[obj]) return this.failed(log, t0, files);
+        linked.set(obj, a.out[obj]);
+      }
+      const b64 = (s) => Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0));
+      const inputs = new Map(linked), libObjs = [];
+      libs.forEach((l, i) => { for (const [n, data] of Object.entries(objs[i])) { const p = `/lib/${idx.libs[l].dir}/${n}`; inputs.set(p, b64(data)); libObjs.push(p); } });
+      const arch = await this.json(`arch-${board.arch}.json`);
+      for (const [p, d] of Object.entries(arch)) inputs.set(p, b64(d));
+      for (const [p, d] of Object.entries(hw.link)) inputs.set(p, b64(d));
+      const sketchObjs = [...linked.keys()].sort();
+      const ld = await this.run('ld', board.ld.flatMap((a) => (a === '@OBJECTS' ? [...sketchObjs, ...libObjs, '/hw/core.a'] : [a])), inputs, ['/w/out.elf']);
+      if (ld.log) log += `${ld.log}\n`;
+      if (ld.code || !ld.out['/w/out.elf']) return this.failed(log, t0, files);
+      const elf = ld.out['/w/out.elf'];
+      const oc = await this.run('objcopy', ['-O', 'ihex', '-R', '.eeprom', '/w/out.elf', '/w/out.hex'], [['/w/out.elf', elf]], ['/w/out.hex']);
+      if (oc.code || !oc.out['/w/out.hex']) return this.failed(`${log}${oc.log}`, t0, files);
+      const size = this.sizes(elf), max = board.max[fqbn] || board.max.default;
+      const pct = (a, b) => Math.floor((100 * a) / b);
+      const output = `Sketch uses ${size.flash} bytes (${pct(size.flash, max)}%) of program storage space. Maximum is ${max} bytes.\nGlobal variables use ${size.ram} bytes (${pct(size.ram, board.ram)}%) of dynamic memory, leaving ${board.ram - size.ram} bytes for local variables. Maximum is ${board.ram} bytes.`;
+      const res = { ok: true, local: true, seconds: (Date.now() - t0) / 1000, output, errors: this.clean(log), diagnostics: this.diagnostics(log, files), hex: dec.decode(oc.out['/w/out.hex']), plan: { ...board.plan, ...(board.planFor[fqbn] || {}) }, libraries: libs };
+      if (size.flash > max || size.ram > board.ram) return { ...res, ok: false, hex: undefined, errors: `${res.errors}${output}\n${size.flash > max ? 'Sketch too big; see https://support.arduino.cc/hc/en-us/articles/360013825179 for tips on reducing it.' : 'Not enough memory; see https://support.arduino.cc/hc/en-us/articles/360013825179 for tips on reducing your footprint.'}` };
+      return res;
+    }
+    clean(log) { return log.replace(/\/w\//g, '').replace(/^cc1(plus)?: /gm, '').replace(/\/lib\//g, 'libraries/').replace(/\/hw\/core\//g, 'core/'); }
+    failed(log, t0, files) {
+      const errors = this.clean(log).trim() || 'The compiler stopped without a message.';
+      return { ok: false, local: true, seconds: (Date.now() - t0) / 1000, output: '', errors, diagnostics: this.diagnostics(log, files) };
+    }
+    diagnostics(log, files) {
+      const out = [];
+      for (const line of this.clean(log).split('\n')) {
+        const m = line.match(/^([^:\s][^:]*):(\d+):(?:(\d+):)? ?(fatal error|error|warning|note): (.*)$/);
+        if (m && files[m[1]] != null) out.push({ file: m[1], line: +m[2], col: +(m[3] || 1), severity: m[4] === 'fatal error' ? 'error' : m[4], message: m[5] });
+      }
+      return out;
+    }
+    // arduino-cli's two numbers: .text + .data, and .data + .bss + .noinit
+    sizes(elf) {
+      const v = new DataView(elf.buffer, elf.byteOffset, elf.byteLength);
+      const sh = v.getUint32(32, true), es = v.getUint16(46, true), n = v.getUint16(48, true), names = v.getUint32(sh + v.getUint16(50, true) * es + 16, true);
+      let flash = 0, ram = 0;
+      for (let i = 0; i < n; i++) {
+        const o = sh + i * es; let name = '', p = names + v.getUint32(o, true);
+        while (elf[p]) name += String.fromCharCode(elf[p++]);
+        const s = v.getUint32(o + 20, true);
+        if (['.text', '.data', '.bootloader'].includes(name)) flash += s;
+        if (['.data', '.bss', '.noinit'].includes(name)) ram += s;
+      }
+      return { flash, ram };
+    }
+  }
+  globalThis.AvrCC = AvrCC;
+  globalThis.AvrCC.sketchToCpp = sketchToCpp;
+  globalThis.AvrCC.includesOf = includesOf;
+  void enc;
+})();
