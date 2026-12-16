@@ -518,10 +518,28 @@
           // script runs beside a race)
           if (PAGES[id]) location.href = PAGES[id]; else if (window.__ghAds) location.href = location.pathname + '?play=' + id; else start();
         };
+        // Google's full-screen ad between the games list and a game (the Ad Placement API, AdSense's H5 Games Ads:
+        // the one place its rules allow it). Google decides if there is one; the game opens when it's closed, or at
+        // once when there's none, when a blocker has stopped Google's script, or when nothing answers.
+        var adThen = function (id, next) {
+          var done = false, showing = false;
+          var on = function () { if (!done) { done = true; next(); } };
+          if (!window.__ghAds || !window.adsbygoogle || !window.adsbygoogle.loaded) return on();
+          setTimeout(function () { if (!showing) on(); }, 1500);
+          try {
+            window.adsbygoogle.push({ type: 'start', name: 'open_' + id, beforeAd: function () { showing = true; }, afterAd: function () { showing = false; }, adBreakDone: on });
+          } catch (e) { on(); }
+        };
+        var launching = false;
         var launch = function (id) {
-          if (calm) return pick(id);
-          pk.classList.add('going');
-          setTimeout(function () { pick(id); }, 360);
+          if (launching) return;
+          launching = true;
+          adThen(id, function () {
+            launching = false;
+            if (calm) return pick(id);
+            pk.classList.add('going');
+            setTimeout(function () { pick(id); }, 360);
+          });
         };
         var openWeb = function (url) { location.href = 'live/index.html?go=' + encodeURIComponent(url); };
 
@@ -686,13 +704,12 @@
           s.async = true;
           s.crossOrigin = 'anonymous';
           s.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + PUB;
-          // (not while the tab's opening ad covers this page: src/news/opening.ts)
-          var top = null;
-          try { top = window.top.document; top = top.getElementById('hub-opening') ? top : null; } catch (e) {}
-          if (top) top.addEventListener('hub-opened', function () { document.head.appendChild(s); }, { once: true });
-          else document.head.appendChild(s);
+          document.head.appendChild(s);
           window.adsbygoogle = window.adsbygoogle || [];
           pk.querySelectorAll('ins.adsbygoogle').forEach(function () { window.adsbygoogle.push({}); });
+          // (the ad before a game, fetched ahead so it's ready when one is picked)
+          window.adsbygoogle.push({ preloadAdBreaks: 'on', sound: 'on' });
+          if (/^(localhost|127\.)/.test(location.hostname)) s.setAttribute('data-adbreak-test', 'on');
           window.__ghAds = true;
         })();
         pk.addEventListener('scroll', function () { pk.classList.toggle('scrolled', pk.scrollTop > 8); }, { passive: true });
