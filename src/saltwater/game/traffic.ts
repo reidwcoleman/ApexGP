@@ -38,7 +38,7 @@ export interface AiDriver {
   /** how far it has pulled over to the kerb to let a siren by (m); below 0, out round something in the way */
   pull?: number;
   /** what it is going round, and how long it has been at it */
-  passing?: Vehicle | null;
+  passing?: { pos: { x: number; z: number }; halfL: number } | null;
   passT?: number;
   /** where it will go at the next junction (chosen on the way there), how sharp that is (0..1), and whether it crosses the traffic coming the other way */
   plan?: { from: number; next: number; bend: number; across: boolean; wait: number } | null;
@@ -200,21 +200,24 @@ export class Traffic {
       // look ahead along the heading for cars / people
       const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
       const look = 8 + v.speed * 1.4;
-      let near = Infinity, block: Vehicle | null = null;
+      let near = Infinity, block: Vehicle | null = null, walker: { x: number; z: number; r: number } | null = null;
       for (const o of allVehicles) {
         if (o === v || (o === ai.passing && (ai.pull ?? 0) < -2.1)) continue;
         const dx = o.pos.x - v.pos.x, dz = o.pos.z - v.pos.z;
         const ahead = dx * fx + dz * fz;
         if (ahead <= 0 || ahead > look) continue;
         const side = Math.abs(dx * fz - dz * fx);
+        // (two that have ended up inside each other: one of them has to go first)
+        if (ahead - (o.halfL + v.halfL) < -0.8 && side < 2.2 && this.cars.indexOf(v) < this.cars.indexOf(o)) continue;
         if (side < 2.2 && ahead - (o.halfL + v.halfL) < near) (near = ahead - (o.halfL + v.halfL)), (block = o);
       }
       for (const ob of obstacles) {
+        if (ai.passing && (ai.pull ?? 0) < -2.1 && Math.hypot(ob.x - ai.passing.pos.x, ob.z - ai.passing.pos.z) < 2.5) continue;
         const dx = ob.x - v.pos.x, dz = ob.z - v.pos.z;
         const ahead = dx * fx + dz * fz;
         if (ahead <= 0 || ahead > look) continue;
         const side = Math.abs(dx * fz - dz * fx);
-        if (side < 1.4 + ob.r) near = Math.min(near, ahead - v.halfL - ob.r);
+        if (side < 1.4 + ob.r && ahead - v.halfL - ob.r < near) (near = ahead - v.halfL - ob.r), (walker = ob), (block = null);
       }
       if (near < Infinity) limit = Math.min(limit, Math.max(0, (near - 2.5) * 0.8));
       // a siren coming up behind: over to the kerb and let it by
@@ -238,16 +241,16 @@ export class Traffic {
         const dx = ai.passing.pos.x - v.pos.x, dz = ai.passing.pos.z - v.pos.z, ahead = dx * fx + dz * fz;
         if (ahead < -(ai.passing.halfL + v.halfL + 1.5) || ai.passT > 12 || ai.turn || left < 14) ai.passing = null;
         else limit = Math.max(Math.min(ai.cruise, 6.5) * (near < 3 ? 0 : 1), (ai.pull ?? 0) < -2.1 ? 0 : 0.8);
-      } else if (ai.waitT > 0 && block && !ai.turn) {
+      } else if (ai.waitT > 0 && (block || walker) && !ai.turn) {
         // (a queue at the lights is only a queue: what matters is what is at the front of it)
-        const other = block.driver === 'ai' && this.cars.includes(block) ? (block.ai as AiDriver) : null, still = block.speed < 0.6 && (!other || other.loose > 0 || !!other.jam);
+        const other = block && block.driver === 'ai' && this.cars.includes(block) ? (block.ai as AiDriver) : null, still = !block || (block.speed < 0.6 && (!other || other.loose > 0 || !!other.jam));
         ai.jam = still;
         if (still && ai.waitT > 1.6 + (1 - ai.temper) * 3 && (ai.honk -= dt) <= 0 && this.t > this.hornT) {
           ai.honk = 3 + this.r() * 7;
           this.hornT = this.t + 0.7 + this.r();
           this.onHonk?.(v, ai.temper > 0.6 || ai.waitT > 7);
         }
-        if (still && ai.waitT > 3 + (1 - ai.temper) * 5 && left > 46 && !ai.dest && this.clearBeside(v, allVehicles, fx, fz)) (ai.passing = block), (ai.passT = 0);
+        if (still && ai.waitT > 3 + (1 - ai.temper) * 5 && left > 46 && !ai.dest && this.clearBeside(v, allVehicles, fx, fz)) (ai.passing = block ?? { pos: { x: walker!.x, z: walker!.z }, halfL: walker!.r }), (ai.passT = 0);
       }
       else ai.jam = false;
       const aside = ai.turn ? 0 : ai.passing ? -(LANE - 0.1) : yieldTo;
@@ -260,11 +263,13 @@ export class Traffic {
         if (dd < 40) limit = Math.min(limit, Math.max(0, (dd - 6) * 0.5));
         if (dd < 9) ai.dest.arrived = true;
       }
+      // nose to nose in the middle of a junction: after a few seconds of "after you", one of them creeps through
+      if (ai.turn && ai.waitT > 5 + (this.cars.indexOf(v) % 5) * 1.5 && !(walker && near < 1.2)) limit = Math.max(limit, 2.2);
       // speed control
       const acc = limit > ai.speed ? 3.0 : 8.0;
       ai.speed += THREE.MathUtils.clamp(limit - ai.speed, -acc * dt, acc * dt);
       if (ai.speed < 0) ai.speed = 0;
-      ai.waitT = ai.speed < 0.5 && near < 6 ? ai.waitT + dt : 0;
+      ai.waitT = (ai.speed < 0.5 || (ai.turn && ai.waitT > 5 && ai.speed < 2.6)) && near < 6 ? ai.waitT + dt : 0;
       this.advance(v, ai, dt, ai.dest ? (node, from) => this.towards(node, from, ai.dest!) : undefined);
       v.brake = limit < ai.speed - 0.5 || ai.speed < 0.3 ? 1 : 0;
       v.throttle = v.brake ? 0 : 0.5;
