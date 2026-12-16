@@ -195,7 +195,13 @@ async function boot() {
     grass?.update(camera.position);
     ground?.update(game.focus, sky.sunDir);
     pipe.exposure = sky.exposure;
-    if (!LITE) pipe.sunShafts?.(sky.sunDir, 1 - sky.night, sky.sun.color);
+    if (!LITE) {
+      pipe.sunShafts?.(sky.sunDir, 1 - sky.night, sky.sun.color);
+      sky.haze(pipe);
+      const c = game.inCar;
+      if (c) pipe.keep.set(c.pos.x, c.pos.y + 0.7, c.pos.z, c.halfL * 1.12);
+      else pipe.keep.set(game.focus.x, game.focus.y + 0.9, game.focus.z, 1.2);
+    }
     pipe.render(dt);
     busy += performance.now() - t0;
     acc += dt;
@@ -218,7 +224,7 @@ async function boot() {
 
   // ---------------- behind the game: the full cars, the rest of the people, the other skies, the sharp scans
   const later = async () => {
-    const folk = game.crowd2.build(inFrame).then(() => mark('folk'));
+    const folk = game.crowd2.build(inFrame, game.focus).then(() => mark('folk'));
     // (the street fills first: it is what you see)
     await Promise.race([folk, new Promise((r) => setTimeout(r, 12000))]);
     if (!LITE) await loadBodies(cars).then(() => mark('bodies'));

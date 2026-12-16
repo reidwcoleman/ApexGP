@@ -692,6 +692,857 @@
     "Male_Adult_16_m.png",
     "Male_Adult_16.glb"
    ]
+  },
+  "Business_Female_01": {
+   "name": "Business_Female_01",
+   "female": true,
+   "bones": 57,
+   "verts": 5998,
+   "tris": 8966,
+   "height": 1.733,
+   "skin": [
+    0.5457,
+    0.2502,
+    0.0999
+   ],
+   "shirt": [
+    0.0509,
+    0.0515,
+    0.0681
+   ],
+   "hair": [
+    0.0996,
+    0.077,
+    0.0542
+   ],
+   "hasHair": true,
+   "bytes": 780675,
+   "files": [
+    "Business_Female_01_c.webp",
+    "Business_Female_01_n.webp",
+    "Business_Female_01_m.png",
+    "Business_Female_01_h.webp",
+    "Business_Female_01.glb"
+   ]
+  },
+  "Business_Female_02": {
+   "name": "Business_Female_02",
+   "female": true,
+   "bones": 57,
+   "verts": 5426,
+   "tris": 8420,
+   "height": 1.727,
+   "skin": [
+    0.6514,
+    0.3515,
+    0.227
+   ],
+   "shirt": [
+    0.0656,
+    0.0191,
+    0.015
+   ],
+   "hair": [
+    0.1073,
+    0.0941,
+    0.0975
+   ],
+   "hasHair": true,
+   "bytes": 876558,
+   "files": [
+    "Business_Female_02_c.webp",
+    "Business_Female_02_n.webp",
+    "Business_Female_02_m.png",
+    "Business_Female_02_h.webp",
+    "Business_Female_02.glb"
+   ]
+  },
+  "Business_Male_02": {
+   "name": "Business_Male_02",
+   "female": false,
+   "bones": 57,
+   "verts": 4585,
+   "tris": 7448,
+   "height": 1.812,
+   "skin": [
+    0.7991,
+    0.4452,
+    0.2705
+   ],
+   "shirt": [
+    0.0338,
+    0.0343,
+    0.0438
+   ],
+   "hair": [
+    0.0734,
+    0.0625,
+    0.0513
+   ],
+   "hasHair": true,
+   "bytes": 655051,
+   "files": [
+    "Business_Male_02_c.webp",
+    "Business_Male_02_n.webp",
+    "Business_Male_02_m.png",
+    "Business_Male_02_h.webp",
+    "Business_Male_02.glb"
+   ]
+  },
+  "Business_Male_05": {
+   "name": "Business_Male_05",
+   "female": false,
+   "bones": 57,
+   "verts": 4450,
+   "tris": 7164,
+   "height": 1.801,
+   "skin": [
+    0.4851,
+    0.227,
+    0.1119
+   ],
+   "shirt": [
+    0.0224,
+    0.0173,
+    0.0205
+   ],
+   "hair": [
+    0.1,
+    0.07,
+    0.05
+   ],
+   "hasHair": false,
+   "bytes": 738492,
+   "files": [
+    "Business_Male_05_c.webp",
+    "Business_Male_05_n.webp",
+    "Business_Male_05_m.png",
+    "Business_Male_05.glb"
+   ]
+  },
+  "Business_Male_06": {
+   "name": "Business_Male_06",
+   "female": false,
+   "bones": 57,
+   "verts": 4150,
+   "tris": 6950,
+   "height": 1.809,
+   "skin": [
+    0.6308,
+    0.2462,
+    0.1529
+   ],
+   "shirt": [
+    0.6039,
+    0.6039,
+    0.6039
+   ],
+   "hair": [
+    0.1,
+    0.07,
+    0.05
+   ],
+   "hasHair": false,
+   "bytes": 577996,
+   "files": [
+    "Business_Male_06_c.webp",
+    "Business_Male_06_n.webp",
+    "Business_Male_06_m.png",
+    "Business_Male_06.glb"
+   ]
+  },
+  "Business_Male_07": {
+   "name": "Business_Male_07",
+   "female": false,
+   "bones": 57,
+   "verts": 4004,
+   "tris": 6722,
+   "height": 1.795,
+   "skin": [
+    0.7379,
+    0.3005,
+    0.1683
+   ],
+   "shirt": [
+    0.5051,
+    0.5162,
+    0.5593
+   ],
+   "hair": [
+    0.1,
+    0.07,
+    0.05
+   ],
+   "hasHair": false,
+   "bytes": 717434,
+   "files": [
+    "Business_Male_07_c.webp",
+    "Business_Male_07_n.webp",
+    "Business_Male_07_m.png",
+    "Business_Male_07.glb"
+   ]
+  },
+  "Chef_Female_01": {
+   "name": "Chef_Female_01",
+   "female": true,
+   "bones": 57,
+   "verts": 4867,
+   "tris": 7460,
+   "height": 1.733,
+   "skin": [
+    0.6445,
+    0.2831,
+    0.1845
+   ],
+   "shirt": [
+    0.634,
+    0.6369,
+    0.6563
+   ],
+   "hair": [
+    0.1,
+    0.07,
+    0.05
+   ],
+   "hasHair": false,
+   "bytes": 605330,
+   "files": [
+    "Chef_Female_01_c.webp",
+    "Chef_Female_01_n.webp",
+    "Chef_Female_01_m.png",
+    "Chef_Female_01.glb"
+   ]
+  },
+  "Construction_Male_03": {
+   "name": "Construction_Male_03",
+   "female": false,
+   "bones": 57,
+   "verts": 4154,
+   "tris": 6932,
+   "height": 1.806,
+   "skin": [
+    0.1981,
+    0.0802,
+    0.0382
+   ],
+   "shirt": [
+    0.0143,
+    0.0573,
+    0.183
+   ],
+   "hair": [
+    0.1,
+    0.07,
+    0.05
+   ],
+   "hasHair": false,
+   "bytes": 599334,
+   "files": [
+    "Construction_Male_03_c.webp",
+    "Construction_Male_03_n.webp",
+    "Construction_Male_03_m.png",
+    "Construction_Male_03.glb"
+   ]
+  },
+  "Construction_Male_07": {
+   "name": "Construction_Male_07",
+   "female": false,
+   "bones": 57,
+   "verts": 4369,
+   "tris": 7218,
+   "height": 1.81,
+   "skin": [
+    0.6584,
+    0.2874,
+    0.1714
+   ],
+   "shirt": [
+    0.4355,
+    0.1278,
+    0.1435
+   ],
+   "hair": [
+    0.1,
+    0.07,
+    0.05
+   ],
+   "hasHair": false,
+   "bytes": 675944,
+   "files": [
+    "Construction_Male_07_c.webp",
+    "Construction_Male_07_n.webp",
+    "Construction_Male_07_m.png",
+    "Construction_Male_07.glb"
+   ]
+  },
+  "Construction_Female_01": {
+   "name": "Construction_Female_01",
+   "female": true,
+   "bones": 57,
+   "verts": 4903,
+   "tris": 7822,
+   "height": 1.742,
+   "skin": [
+    0.6514,
+    0.2705,
+    0.1441
+   ],
+   "shirt": [
+    0.4618,
+    0.365,
+    0.1249
+   ],
+   "hair": [
+    0.1,
+    0.07,
+    0.05
+   ],
+   "hasHair": false,
+   "bytes": 663292,
+   "files": [
+    "Construction_Female_01_c.webp",
+    "Construction_Female_01_n.webp",
+    "Construction_Female_01_m.png",
+    "Construction_Female_01.glb"
+   ]
+  },
+  "Medical_Female_01": {
+   "name": "Medical_Female_01",
+   "female": true,
+   "bones": 57,
+   "verts": 5274,
+   "tris": 8328,
+   "height": 1.736,
+   "skin": [
+    0.6514,
+    0.3095,
+    0.1559
+   ],
+   "shirt": [
+    0.6014,
+    0.5733,
+    0.5407
+   ],
+   "hair": [
+    0.1102,
+    0.0743,
+    0.0585
+   ],
+   "hasHair": true,
+   "bytes": 705819,
+   "files": [
+    "Medical_Female_01_c.webp",
+    "Medical_Female_01_n.webp",
+    "Medical_Female_01_m.png",
+    "Medical_Female_01_h.webp",
+    "Medical_Female_01.glb"
+   ]
+  },
+  "Security_Male_01": {
+   "name": "Security_Male_01",
+   "female": false,
+   "bones": 57,
+   "verts": 4779,
+   "tris": 7742,
+   "height": 1.831,
+   "skin": [
+    0.6172,
+    0.2502,
+    0.159
+   ],
+   "shirt": [
+    0.0495,
+    0.0495,
+    0.0549
+   ],
+   "hair": [
+    0.1,
+    0.07,
+    0.05
+   ],
+   "hasHair": false,
+   "bytes": 794312,
+   "files": [
+    "Security_Male_01_c.webp",
+    "Security_Male_01_n.webp",
+    "Security_Male_01_m.png",
+    "Security_Male_01.glb"
+   ]
+  },
+  "Sports_Male_04": {
+   "name": "Sports_Male_04",
+   "female": false,
+   "bones": 57,
+   "verts": 4477,
+   "tris": 7520,
+   "height": 1.807,
+   "skin": [
+    0.7379,
+    0.3613,
+    0.2232
+   ],
+   "shirt": [
+    0.0634,
+    0.0867,
+    0.1622
+   ],
+   "hair": [
+    0.1,
+    0.07,
+    0.05
+   ],
+   "hasHair": false,
+   "bytes": 717081,
+   "files": [
+    "Sports_Male_04_c.webp",
+    "Sports_Male_04_n.webp",
+    "Sports_Male_04_m.png",
+    "Sports_Male_04.glb"
+   ]
+  },
+  "Sports_Female_01": {
+   "name": "Sports_Female_01",
+   "female": true,
+   "bones": 57,
+   "verts": 5069,
+   "tris": 8480,
+   "height": 1.731,
+   "skin": [
+    0.6376,
+    0.2918,
+    0.1683
+   ],
+   "shirt": [
+    0.3436,
+    0.0439,
+    0.1317
+   ],
+   "hair": [
+    0.1,
+    0.07,
+    0.05
+   ],
+   "hasHair": false,
+   "bytes": 597990,
+   "files": [
+    "Sports_Female_01_c.webp",
+    "Sports_Female_01_n.webp",
+    "Sports_Female_01_m.png",
+    "Sports_Female_01.glb"
+   ]
+  },
+  "Wood_Male_01": {
+   "name": "Wood_Male_01",
+   "female": false,
+   "bones": 57,
+   "verts": 4282,
+   "tris": 7108,
+   "height": 1.813,
+   "skin": [
+    0.4564,
+    0.1812,
+    0.0704
+   ],
+   "shirt": [
+    0.2472,
+    0.3083,
+    0.3324
+   ],
+   "hair": [
+    0.1,
+    0.07,
+    0.05
+   ],
+   "hasHair": false,
+   "bytes": 800346,
+   "files": [
+    "Wood_Male_01_c.webp",
+    "Wood_Male_01_n.webp",
+    "Wood_Male_01_m.png",
+    "Wood_Male_01.glb"
+   ]
+  },
+  "Female_Adult_03": {
+   "name": "Female_Adult_03",
+   "female": true,
+   "bones": 57,
+   "verts": 6115,
+   "tris": 9208,
+   "height": 1.731,
+   "skin": [
+    0.6514,
+    0.2831,
+    0.1779
+   ],
+   "shirt": [
+    0.2012,
+    0.0381,
+    0.1833
+   ],
+   "hair": [
+    0.0745,
+    0.0618,
+    0.0507
+   ],
+   "hasHair": true,
+   "bytes": 857874,
+   "files": [
+    "Female_Adult_03_c.webp",
+    "Female_Adult_03_n.webp",
+    "Female_Adult_03_m.png",
+    "Female_Adult_03_h.webp",
+    "Female_Adult_03.glb"
+   ]
+  },
+  "Female_Adult_05": {
+   "name": "Female_Adult_05",
+   "female": true,
+   "bones": 57,
+   "verts": 5569,
+   "tris": 8288,
+   "height": 1.734,
+   "skin": [
+    0.6514,
+    0.2918,
+    0.1714
+   ],
+   "shirt": [
+    0.1919,
+    0.1972,
+    0.2169
+   ],
+   "hair": [
+    0.1067,
+    0.0738,
+    0.0584
+   ],
+   "hasHair": true,
+   "bytes": 950649,
+   "files": [
+    "Female_Adult_05_c.webp",
+    "Female_Adult_05_n.webp",
+    "Female_Adult_05_m.png",
+    "Female_Adult_05_h.webp",
+    "Female_Adult_05.glb"
+   ]
+  },
+  "Female_Adult_06": {
+   "name": "Female_Adult_06",
+   "female": true,
+   "bones": 57,
+   "verts": 4372,
+   "tris": 6992,
+   "height": 1.735,
+   "skin": [
+    0.5776,
+    0.2705,
+    0.1413
+   ],
+   "shirt": [
+    0.096,
+    0.0668,
+    0.0217
+   ],
+   "hair": [
+    0.8314,
+    0.8254,
+    0.8197
+   ],
+   "hasHair": true,
+   "bytes": 601778,
+   "files": [
+    "Female_Adult_06_c.webp",
+    "Female_Adult_06_n.webp",
+    "Female_Adult_06_m.png",
+    "Female_Adult_06_h.webp",
+    "Female_Adult_06.glb"
+   ]
+  },
+  "Female_Adult_08": {
+   "name": "Female_Adult_08",
+   "female": true,
+   "bones": 57,
+   "verts": 5284,
+   "tris": 8276,
+   "height": 1.735,
+   "skin": [
+    0.5841,
+    0.2747,
+    0.162
+   ],
+   "shirt": [
+    0.1938,
+    0.1914,
+    0.1716
+   ],
+   "hair": [
+    0.1834,
+    0.1268,
+    0.0909
+   ],
+   "hasHair": true,
+   "bytes": 878200,
+   "files": [
+    "Female_Adult_08_c.webp",
+    "Female_Adult_08_n.webp",
+    "Female_Adult_08_m.png",
+    "Female_Adult_08_h.webp",
+    "Female_Adult_08.glb"
+   ]
+  },
+  "Female_Adult_13": {
+   "name": "Female_Adult_13",
+   "female": true,
+   "bones": 57,
+   "verts": 5661,
+   "tris": 8708,
+   "height": 1.742,
+   "skin": [
+    0.6514,
+    0.2664,
+    0.1441
+   ],
+   "shirt": [
+    0.0547,
+    0.053,
+    0.0483
+   ],
+   "hair": [
+    0.7092,
+    0.5627,
+    0.395
+   ],
+   "hasHair": true,
+   "bytes": 770440,
+   "files": [
+    "Female_Adult_13_c.webp",
+    "Female_Adult_13_n.webp",
+    "Female_Adult_13_m.png",
+    "Female_Adult_13_h.webp",
+    "Female_Adult_13.glb"
+   ]
+  },
+  "Female_Adult_17": {
+   "name": "Female_Adult_17",
+   "female": true,
+   "bones": 57,
+   "verts": 5210,
+   "tris": 8516,
+   "height": 1.745,
+   "skin": [
+    0.6867,
+    0.3005,
+    0.1746
+   ],
+   "shirt": [
+    0.1393,
+    0.3311,
+    0.2053
+   ],
+   "hair": [
+    0.5541,
+    0.4169,
+    0.2855
+   ],
+   "hasHair": true,
+   "bytes": 792611,
+   "files": [
+    "Female_Adult_17_c.webp",
+    "Female_Adult_17_n.webp",
+    "Female_Adult_17_m.png",
+    "Female_Adult_17_h.webp",
+    "Female_Adult_17.glb"
+   ]
+  },
+  "Female_Party_02": {
+   "name": "Female_Party_02",
+   "female": true,
+   "bones": 57,
+   "verts": 6732,
+   "tris": 9874,
+   "height": 1.757,
+   "skin": [
+    0.6514,
+    0.2582,
+    0.1095
+   ],
+   "shirt": [
+    0.045,
+    0.0311,
+    0.0284
+   ],
+   "hair": [
+    0.1037,
+    0.0658,
+    0.0391
+   ],
+   "hasHair": true,
+   "bytes": 1126401,
+   "files": [
+    "Female_Party_02_c.webp",
+    "Female_Party_02_n.webp",
+    "Female_Party_02_m.png",
+    "Female_Party_02_h.webp",
+    "Female_Party_02.glb"
+   ]
+  },
+  "Male_Adult_02": {
+   "name": "Male_Adult_02",
+   "female": false,
+   "bones": 57,
+   "verts": 4433,
+   "tris": 7312,
+   "height": 1.81,
+   "skin": [
+    0.6514,
+    0.3515,
+    0.227
+   ],
+   "shirt": [
+    0.0423,
+    0.0317,
+    0.0219
+   ],
+   "hair": [
+    0.1305,
+    0.0944,
+    0.0705
+   ],
+   "hasHair": true,
+   "bytes": 759189,
+   "files": [
+    "Male_Adult_02_c.webp",
+    "Male_Adult_02_n.webp",
+    "Male_Adult_02_m.png",
+    "Male_Adult_02_h.webp",
+    "Male_Adult_02.glb"
+   ]
+  },
+  "Male_Adult_03": {
+   "name": "Male_Adult_03",
+   "female": false,
+   "bones": 57,
+   "verts": 4426,
+   "tris": 7200,
+   "height": 1.806,
+   "skin": [
+    0.6172,
+    0.2462,
+    0.1559
+   ],
+   "shirt": [
+    0.075,
+    0.0616,
+    0.0489
+   ],
+   "hair": [
+    0.5106,
+    0.3848,
+    0.3192
+   ],
+   "hasHair": true,
+   "bytes": 1110753,
+   "files": [
+    "Male_Adult_03_c.webp",
+    "Male_Adult_03_n.webp",
+    "Male_Adult_03_m.png",
+    "Male_Adult_03_h.webp",
+    "Male_Adult_03.glb"
+   ]
+  },
+  "Male_Adult_04": {
+   "name": "Male_Adult_04",
+   "female": false,
+   "bones": 57,
+   "verts": 5448,
+   "tris": 8684,
+   "height": 1.847,
+   "skin": [
+    0.3372,
+    0.1559,
+    0.0742
+   ],
+   "shirt": [
+    0.0351,
+    0.0407,
+    0.0385
+   ],
+   "hair": [
+    0.1311,
+    0.0964,
+    0.075
+   ],
+   "hasHair": true,
+   "bytes": 896697,
+   "files": [
+    "Male_Adult_04_c.webp",
+    "Male_Adult_04_n.webp",
+    "Male_Adult_04_m.png",
+    "Male_Adult_04_h.webp",
+    "Male_Adult_04.glb"
+   ]
+  },
+  "Male_Adult_13": {
+   "name": "Male_Adult_13",
+   "female": false,
+   "bones": 57,
+   "verts": 3949,
+   "tris": 6710,
+   "height": 1.805,
+   "skin": [
+    0.7157,
+    0.3095,
+    0.2016
+   ],
+   "shirt": [
+    0.1053,
+    0.106,
+    0.1063
+   ],
+   "hair": [
+    0.1,
+    0.07,
+    0.05
+   ],
+   "hasHair": false,
+   "bytes": 779933,
+   "files": [
+    "Male_Adult_13_c.webp",
+    "Male_Adult_13_n.webp",
+    "Male_Adult_13_m.png",
+    "Male_Adult_13.glb"
+   ]
+  },
+  "Male_Adult_17": {
+   "name": "Male_Adult_17",
+   "female": false,
+   "bones": 57,
+   "verts": 4341,
+   "tris": 7084,
+   "height": 1.812,
+   "skin": [
+    0.4678,
+    0.1812,
+    0.0742
+   ],
+   "shirt": [
+    0.1426,
+    0.1591,
+    0.2102
+   ],
+   "hair": [
+    0.1,
+    0.07,
+    0.05
+   ],
+   "hasHair": false,
+   "bytes": 852511,
+   "files": [
+    "Male_Adult_17_c.webp",
+    "Male_Adult_17_n.webp",
+    "Male_Adult_17_m.png",
+    "Male_Adult_17.glb"
+   ]
   }
  },
  "anims": {

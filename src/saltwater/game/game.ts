@@ -50,7 +50,7 @@ import { boxContact } from '../physics/collide';
 import { LITE, L } from '../lite/lite';
 import { Contacts } from '../lite/contacts';
 import type { PeopleKit } from '../../people/Humans';
-import type { Lot } from '../world/map';
+import { onRoad, inShore, type Lot } from '../world/map';
 
 export interface GameDeps {
   scene: THREE.Scene;
@@ -538,11 +538,9 @@ export class Game implements MissionAPI {
     const m = this.d.city.map;
     for (const rd of m.roads) {
       if (rd.bridge) continue;
-      const v = rd.x0 === rd.x1;
-      const along = v ? z : x;
-      const lo = v ? Math.min(rd.z0, rd.z1) : Math.min(rd.x0, rd.x1), hi = v ? Math.max(rd.z0, rd.z1) : Math.max(rd.x0, rd.x1);
-      if (along < lo - rd.width / 2 || along > hi + rd.width / 2) continue;
-      const d = Math.abs(v ? x - rd.x0 : z - rd.z0);
+      const q = onRoad(rd, x, z);
+      if (q.s < -rd.width / 2 || q.s > q.len + rd.width / 2) continue;
+      const d = Math.abs(q.off);
       if (d < rd.width / 2) return 0;
       if (d < rd.width / 2 + rd.walk) {
         // not inside a junction's road area
@@ -559,6 +557,7 @@ export class Game implements MissionAPI {
   softGround(x: number, z: number) {
     const m = this.d.city.map;
     for (const q of m.rects) if ((q.kind === 'sand' || q.kind === 'green' || q.kind === 'park' || q.kind === 'swamp') && x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1) return !m.roadAt(x, z) && this.kerbY(x, z) === 0;
+    if (m.shores.some((q) => inShore(q, x, z))) return !m.roadAt(x, z) && this.kerbY(x, z) === 0;
     return false;
   }
 

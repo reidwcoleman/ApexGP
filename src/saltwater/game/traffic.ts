@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CityMap, Edge, Node } from '../world/map';
+import { steep, type CityMap, type Edge, type Node } from '../world/map';
 import { Vehicle } from '../entities/vehicle';
 import type { Kit } from '../assets/kit';
 import type { Textures } from '../world/city';
@@ -167,7 +167,7 @@ export class Traffic {
         const endNode = this.map.nodes[ai.dir > 0 ? e.b : e.a];
         const stopS = e.len - this.stopDist(endNode, rd);
         const toStop = stopS - ai.s;
-        const vertical = rd.x0 === rd.x1;
+        const vertical = steep(rd);
         const sig = this.signal(endNode, vertical);
         if (endNode.signal && !ai.dest?.runReds && (sig === 'r' || (sig === 'a' && toStop > 12))) {
           if (toStop > -1) limit = Math.min(limit, Math.max(0, (toStop - 1.5) * 0.9));

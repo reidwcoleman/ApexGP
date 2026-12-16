@@ -94,11 +94,14 @@ if (!has('anims-only')) {
     const t0 = Date.now();
     // texture sizes per atlas half (colour, normal+specular, hair cards): the faces need the normal detail
     const texOpts = { tex: Number(opt('tex', 1024)), ntex: Number(opt('ntex', 1024)), hair: Number(opt('hair', 1024)) };
-    const r = await page.evaluate(([n, o]) => window.__rbAvatar(n, o), [name, texOpts]);
+    // (one that cannot be converted is named and left out: the rest still come)
+    const r = await page.evaluate(([n, o]) => window.__rbAvatar(n, o), [name, texOpts]).catch((e) => void console.log(`SKIPPED ${name}: ${String(e.message).split('\n')[0]}`));
+    if (!r) continue;
     const bytes = write(r.files);
     const { log, boneNames, ...meta } = r.meta;
     bones = boneNames;
     index.avatars[name] = { ...meta, bytes, files: Object.keys(r.files) };
+    fs.writeFileSync(indexPath, JSON.stringify(index, null, 1));
     console.log(`${name}: ${(bytes / 1024).toFixed(0)} KB, ${meta.verts} verts, ${meta.tris} tris, ${Date.now() - t0} ms`);
     for (const l of log) console.log('   ', l);
   }

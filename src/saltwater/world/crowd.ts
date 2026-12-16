@@ -7,6 +7,7 @@ import { shared } from '../render/kitMaterial';
 import { L, L_GLSL, SHADOW_GLSL, LITE } from '../lite/lite';
 import type { CityMap } from './map';
 import type { CollisionWorld } from '../physics/collide';
+import { CAST, BEACHED, BUILDERS, EVERYBODY, PLAIN, isWoman, whoIsHere } from './cast';
 
 /**
  * The city's people beyond the few dozen real ones (game/peds.ts). Everybody here is an instance: each body's clips are
@@ -23,7 +24,7 @@ const MEN = LITE ? ['Male_Adult_08', 'Male_Adult_01', 'Male_Adult_14', 'Male_Adu
 const WOMEN = LITE ? ['Female_Adult_01', 'Female_Adult_02', 'Female_Adult_04'] : ['Female_Adult_01', 'Female_Adult_02', 'Female_Adult_04', 'Sports_Female_02', 'Pilot_Female_02'];
 const WORKERS = ['Gardener_Male_01', 'Delivery_Male_01'];
 const SHIRTS = [0xf4a7b9, 0x7fc8c4, 0xffffff, 0xf3e3c3, 0x2457c5, 0xff8a3d, 0x1d2a3a, 0xd8262f, 0x6c5ce7, 0x3a7d44, 0xffd23f, 0xe9e7e2, 0x111214, 0x8a2be2, 0x0f9ba8, 0xff5d8f].map((c) => new THREE.Color(c));
-const MAX = LITE ? 60 : 230;
+const MAX = LITE ? 60 : 300;
 /** how near somebody has to be to be real, and how far before they are one of the crowd again */
 const NEAR = LITE ? 13 : 17, FAR = LITE ? 20 : 27, RANGE = LITE ? 95 : 150;
 
@@ -165,9 +166,14 @@ export class Crowd {
 
   // ------------------------------------------------------------------- making the bodies
   /** bake everybody, a little at a time behind the game */
-  async build(frame: () => Promise<void>) {
+  async build(frame: () => Promise<void>, near?: THREE.Vector3) {
     const order: string[] = [];
-    for (let i = 0; i < MEN.length; i++) order.push(MEN[i], ...(WOMEN[i] ? [WOMEN[i]] : []), ...(WORKERS[i - 2] ? [WORKERS[i - 2]] : []));
+    if (LITE) for (let i = 0; i < MEN.length; i++) order.push(MEN[i], ...(WOMEN[i] ? [WOMEN[i]] : []), ...(WORKERS[i - 2] ? [WORKERS[i - 2]] : []));
+    // (one of each first, so the street fills at once, then the rest of the town)
+    else {
+      const local = near ? CAST[this.map.zoneAt(near.x, near.z)] : undefined;
+      order.push(...new Set(['Male_Adult_01', 'Female_Adult_01', ...(local?.day ?? []), ...EVERYBODY]));
+    }
     for (const name of order) {
       // (one that will not come down is left out: the street does without)
       const av = this.people.avatars.get(name) ?? (await loadAvatar(name).catch(() => null));
@@ -178,9 +184,29 @@ export class Crowd {
       const i = this.bodies.length;
       this.bodies.push(await this.bake(name, av, [s1, s2, h1, h2], frame));
       if (/^Sports_Male/.test(name)) this.swim.push(i);
-      (WORKERS.includes(name) ? this.workers : MEN.includes(name) ? this.men : this.women).push(i);
+      this.byName.set(name, i);
+      (WORKERS.includes(name) || BUILDERS.includes(name) ? this.workers : !isWoman(name) ? this.men : this.women).push(i);
+      this.recast();
       // (the street fills as they come)
       if (this.men.length && this.women.length) this.ready = true;
+    }
+  }
+
+  private seen = new WeakSet<Folk>();
+  /** somebody new has arrived: the stand-ins nobody can see (too many of one body to draw, or out of view) become
+   *  whoever belongs there */
+  private recast() {
+    if (LITE || this.bodies.length < 3) return;
+    const n = new Map<number, number>(), fair = Math.max(3, (this.folk.length / this.bodies.length) * 1.6);
+    for (const f of this.folk) {
+      const k = (n.get(f.body) ?? 0) + 1;
+      n.set(f.body, k);
+      if (k <= fair || this.seen.has(f) || f.fear > 0) continue;
+      const g = this.someone(f.spot?.who, !!f.spot && f.x > 640 && f.x < 735 && Math.abs(f.z) < 560 && f.spot.clip !== 'work', f.x, f.z);
+      if (g.body === f.body) continue;
+      f.body = g.body;
+      f.dyed = f.spot?.tint !== undefined ? f.dyed : g.dyed;
+      if (f.spot?.tint === undefined) f.tint = g.tint;
     }
   }
 
@@ -247,7 +273,7 @@ export class Crowd {
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 1.4);
       return g;
     };
-    const cap = LITE ? 14 : 40;
+    const cap = LITE ? 14 : 26;
     const at = () => new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
     const b: Body = { name, clips, near: [], far: [], anim: at(), look: at(), animF: at(), lookF: at(), n: 0, nf: 0 };
     const u = { tBones: { value: bones }, uCrowdT: uT, uMask: { value: asset.body.mask }, uShirtMean: { value: new THREE.Color().fromArray(asset.body.meta.shirt) } };
@@ -275,7 +301,27 @@ export class Crowd {
   }
   /** (two of the men have come dressed for the sea: on the sand they are most of them, in town never) */
   private swim: number[] = [];
-  private someone(who?: Spot['who'], beach = false) {
+  private dyes = new Map<number, THREE.Color>();
+  private byName = new Map<string, number>();
+  private hour = 12;
+  private someone(who?: Spot['who'], beach = false, x = 0, z = 0) {
+    if (!LITE) {
+      // whoever belongs here (cast.ts)
+      const have = (n: string) => this.byName.has(n), pick = (l: string[]) => { const q = l.filter(have); return q.length ? q[Math.floor(this.r() * q.length)] : null; };
+      let name: string | null = null, dye = -1;
+      if (who === 'worker') name = pick(BUILDERS);
+      else if (beach && this.r() < 0.72) name = pick((who ?? (this.r() < 0.5 ? 'man' : 'woman')) === 'man' ? BEACHED.men : BEACHED.women);
+      if (!name) {
+        const w = who === 'worker' ? null : whoIsHere(this.map.zoneAt(x, z), this.hour, have, this.r, who);
+        if (w) (name = w.name), (dye = w.dye);
+      }
+      if (name) {
+        const f = this.blank(this.byName.get(name)!);
+        if (PLAIN.has(name)) f.dyed = 0;
+        else if (dye >= 0) f.tint = this.dyes.get(dye) ?? (this.dyes.set(dye, new THREE.Color(dye)), this.dyes.get(dye)!);
+        return f;
+      }
+    }
     const man = who === 'man' || (who !== 'woman' && who !== 'worker' && this.r() < 0.5);
     if (man && this.swim.length) {
       const l = beach && this.r() < 0.7 ? this.swim : this.men.filter((b) => !this.swim.includes(b));
@@ -309,13 +355,13 @@ export class Crowd {
       const s = 7 + this.r() * Math.max(1, e.len - 14), side = this.r() < 0.5 ? 1 : -1, off = 0.28 + this.r() * 0.5, p = this.walkPoint(e.id, side, s, off), d = Math.hypot(p.x - P.x, p.z - P.z);
       if (d > R || (!anywhere && d < R * 0.55) || (anywhere && d < 6)) continue;
       if (this.r() > Crowd.busy(m.zoneAt(p.x, p.z), hour) || !m.isLand(p.x, p.z)) continue;
-      const f = this.someone(), jogs = this.r() < 0.06;
+      const zone = m.zoneAt(p.x, p.z), f = this.someone(undefined, false, p.x, p.z), jogs = this.r() < 0.06;
       Object.assign(f, { x: p.x, z: p.z, y: 0.15, edge: e.id, side, dir: this.r() < 0.5 ? 1 : -1, s, off, speed: jogs ? 2.6 : 1.05 + this.r() * 0.5, clip: jogs ? 'jog' : 'walk' });
       f.h = Math.atan2(e.dx * f.dir, e.dz * f.dir);
       this.folk.push(f);
       // two (or three) of them out together
-      if (!jogs) for (let q = this.r() < 0.4 ? (this.r() < 0.25 ? 2 : 1) : 0; q > 0; q--) {
-        const g = this.someone();
+      if (!jogs) for (let q = this.r() < (CAST[zone]?.company ?? 0.4) ? (this.r() < 0.25 ? 2 : 1) : 0; q > 0; q--) {
+        const g = this.someone(undefined, false, p.x, p.z);
         Object.assign(g, { x: p.x, z: p.z, y: 0.15, with: f, off: q * 0.62 * (off > 0.5 ? -1 : 1), speed: f.speed, clip: 'walk', h: f.h });
         this.folk.push(g);
       }
@@ -324,7 +370,7 @@ export class Crowd {
   }
 
   private atSpot(s: Spot) {
-    const f = this.someone(s.who, s.x > 612 && s.x < 735 && Math.abs(s.z) < 560 && s.clip !== 'work');
+    const f = this.someone(s.who, s.x > 612 && s.x < 735 && Math.abs(s.z) < 560 && s.clip !== 'work', s.x, s.z);
     Object.assign(f, { x: s.x, y: s.y, z: s.z, h: s.h, spot: s, clip: s.clip, rate: 0.9 + this.r() * 0.2 });
     if (s.to) (f.speed = s.pace ?? 1.2), (f.clip = f.speed > 2 ? 'jog' : 'walk'), (f.s = this.r());
     if (s.tint !== undefined) (f.tint = new THREE.Color(s.tint)), (f.dyed = 0.92);
@@ -388,6 +434,7 @@ export class Crowd {
   update(dt: number, P: THREE.Vector3, hour: number, cam: THREE.Camera, high: boolean) {
     this.t += dt;
     uT.value = this.t % 600;
+    this.hour = hour;
     if (!this.ready) return;
     const want = high ? 0 : Math.round(MAX * this.much);
     // ---- places near here, and who is at them
@@ -449,10 +496,12 @@ export class Crowd {
       } else this.walk(f, dt);
       // ---- drawn, if they are in front of the camera
       const vx = f.x - cx, vz = f.z - cz, vd = Math.hypot(vx, vz);
+      this.seen.delete(f);
       if (vd > 6 && (vx * fx + vz * fz < vd * 0.3 || vd > RANGE)) continue;
       const b = this.bodies[f.body], cl = b.clips.get(f.clip) ?? b.clips.get('idle')!, far = vd + Math.abs(cy - f.y) * 0.5 > (LITE ? 26 : 46);
       const k = far ? b.nf : b.n, mesh = far ? b.far : b.near, cap = mesh[0].instanceMatrix.count;
       if (k >= cap) continue;
+      if (vd < 70) this.seen.add(f);
       const M = mesh[0].instanceMatrix.array as Float32Array, o = k * 16, c = Math.cos(f.h) * f.size, s = Math.sin(f.h) * f.size;
       if (f.spot?.lie) {
         // on their back: head away from where they'd face

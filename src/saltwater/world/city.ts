@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { noFarShadow } from './sky';
 import { shareGeometry, type Kit, type KitObject } from '../assets/kit';
 import { makeKitMaterial } from '../render/kitMaterial';
-import { buildMap, type CityMap, type Lot, SEA_Y } from './map';
+import { buildMap, overRoad, type CityMap, type Lot, SEA_Y } from './map';
 import { CollisionWorld, type Box } from '../physics/collide';
 import type { LooseProps } from './loose';
 import { LITE } from '../lite/lite';
@@ -240,12 +240,16 @@ export class City {
       let v = 0, h = 0;
       for (const id of n.roads) {
         const rd = m.roads[id];
+        if (rd.slant) continue;
         if (rd.x0 === rd.x1) v = Math.max(v, rd.width / 2 + rd.walk);
         else h = Math.max(h, rd.width / 2 + rd.walk);
       }
       nodeWidths.set(n.id, { v, h });
     }
+    const slants = m.roads.filter((rd) => rd.slant);
+    const cutBy = (x: number, z: number, more = 0.1) => slants.some((rd) => overRoad(rd, x, z, more));
     for (const rd of m.roads) {
+      if (rd.slant) continue;
       const vert = rd.x0 === rd.x1;
       const hw = rd.width / 2;
       const y = rd.bridge ? 0.02 : 0.02;
@@ -255,6 +259,7 @@ export class City {
     }
     for (const e of m.edges) {
       const rd = m.roads[e.road];
+      if (rd.slant) continue;
       const a = m.nodes[e.a], b = m.nodes[e.b];
       const vert = rd.x0 === rd.x1;
       const hw = rd.width / 2;
@@ -273,6 +278,17 @@ export class City {
         const o0 = hw, o1 = hw + rd.walk;
         const P = (s: number, o: number, yy: number) => (vert ? [a.x + side * o, yy, a.z + e.dz * s] : [a.x + e.dx * s, yy, a.z + side * o]);
         const tile = 2.4;
+        // (an avenue at an angle comes through here: the pavement in the pieces it leaves)
+        const open = (s: number) => [o0, (o0 + o1) / 2, o1].every((o) => { const q = P(s, o, 0); return !cutBy(q[0], q[2]); });
+        const runs: [number, number][] = [];
+        if (!slants.length || (open(s0) && open(s1) && open(s0 + 4) && open(s1 - 4))) runs.push([s0, s1]);
+        else for (let s = s0, from = -1; ; s += 0.5) {
+          const on = s < s1 && open(s);
+          if (on && from < 0) from = s;
+          if (!on && from >= 0) { if (s - from > 0.6) runs.push([from, Math.min(s, s1)]); from = -1; }
+          if (s >= s1) break;
+        }
+        for (const [s0, s1] of runs) {
         const top = [P(s0, o0, KERB), P(s1, o0, KERB), P(s1, o1, KERB), P(s0, o1, KERB)];
         g.quad(orientUp(top), 'concrete_pavement', tile, [1, 1, 0.98], 1);
         const kf = [P(s0, o0, 0), P(s1, o0, 0), P(s1, o0, KERB), P(s0, o0, KERB)];
@@ -280,6 +296,7 @@ export class City {
         // end faces at the junctions
         g.quad(orientTo([P(s0, o0, 0), P(s0, o1, 0), P(s0, o1, KERB), P(s0, o0, KERB)], vert ? [0, 0, -e.dz] : [-e.dx, 0, 0]), 'concrete_wall_008', 1.5);
         g.quad(orientTo([P(s1, o0, 0), P(s1, o1, 0), P(s1, o1, KERB), P(s1, o0, KERB)], vert ? [0, 0, e.dz] : [e.dx, 0, 0]), 'concrete_wall_008', 1.5);
+        }
       }
       // markings
       const mk = (s: number, sEnd: number, o: number, w: number, col: [number, number, number]) => {
@@ -343,6 +360,7 @@ export class City {
       let vr = 0, hr = 0;
       for (const id of n.roads) {
         const rd = m.roads[id];
+        if (rd.slant) continue;
         if (rd.x0 === rd.x1) vr = Math.max(vr, rd.width / 2);
         else hr = Math.max(hr, rd.width / 2);
       }
@@ -354,9 +372,11 @@ export class City {
           const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), z0 = Math.min(za, zb), z1 = Math.max(za, zb);
           if (x1 - x0 < 0.3 || z1 - z0 < 0.3) continue;
           if (!m.isLand((x0 + x1) / 2, (z0 + z1) / 2)) continue;
+          if (cutBy((x0 + x1) / 2, (z0 + z1) / 2, 2)) continue;
           g.box(x0, 0, z0, x1, KERB, z1, 'concrete_pavement', 2.4, [1, 1, 0.98]);
         }
     }
+    this.offGrid(g, marks, KERB);
     const geo = g.geometry();
     const mmatOf = () => {
       const mmat = makeKitMaterial({ albedo: this.tex.albedo, normal: this.tex.normal });
@@ -473,6 +493,86 @@ export class City {
         g.box(Math.min(ax, bx + ox, ax + ox), 0, Math.min(az, bz + oz, az + oz), Math.max(ax, bx + ox, bx), 0.5, Math.max(az, bz + oz, bz), 'concrete_wall_008', 2, [0.9, 0.9, 0.88]);
         const cx = (ax + bx) / 2 + ox / 2, cz = (az + bz) / 2 + oz / 2;
         this.collide.add(cx, cz, Math.abs(bx - ax) / 2 + Math.abs(ox) / 2, Math.abs(bz - az) / 2 + Math.abs(oz) / 2, 0, 0.5, 'wall', -1);
+      }
+    }
+  }
+
+  /** the streets that leave the grid (avenues at an angle, curves), the squares they cut, the land with a shape of its own */
+  private offGrid(g: GeoBuilder, marks: GeoBuilder, KERB: number) {
+    const m = this.map, grid = m.roads.filter((rd) => !rd.slant);
+    const names = [...new Set(m.roads.filter((rd) => rd.slant).map((rd) => rd.name))];
+    /** a band following a line of points between two offsets from it, in short pieces, left out where `skip` says */
+    const band = (pts: [number, number][], o0: number, o1: number, y: number, put: (q: number[][]) => void, skip?: (x: number, z: number) => boolean, y1 = y, step = 2, dash = 0) => {
+      const n = pts.length, nor = pts.map((_, i) => {
+        // (square to the line at a bend: half way between the two pieces, lengthened so the width holds)
+        const a = pts[Math.max(0, i - 1)], b = pts[i], c = pts[Math.min(n - 1, i + 1)];
+        const u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - b[0], c[1] - b[1]], lu = Math.hypot(u[0], u[1]) || 1, lv = Math.hypot(v[0], v[1]) || 1;
+        const p = i ? [u[0] / lu, u[1] / lu] : [v[0] / lv, v[1] / lv], q = i < n - 1 ? [v[0] / lv, v[1] / lv] : p;
+        let nx = p[1] + q[1], nz = -(p[0] + q[0]);
+        const l = Math.hypot(nx, nz) || 1;
+        nx /= l; nz /= l;
+        const k = 1 / Math.max(0.5, nx * p[1] - nz * p[0]);
+        return [nx * k, nz * k];
+      });
+      for (let i = 0; i + 1 < n; i++) {
+        const L = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]), k = Math.max(1, Math.round(L / step));
+        const at = (t: number, o: number, h: number) => {
+          const x = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, z = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t;
+          return [x + (nor[i][0] + (nor[i + 1][0] - nor[i][0]) * t) * o, h, z + (nor[i][1] + (nor[i + 1][1] - nor[i][1]) * t) * o];
+        };
+        for (let q = 0; q < k; q++) {
+          if (dash && q % dash) continue;
+          const t0 = q / k, t1 = (q + 1) / k, mid = at((t0 + t1) / 2, (o0 + o1) / 2, y);
+          if (skip?.(mid[0], mid[2])) continue;
+          put([at(t0, o0, y), at(t1, o0, y), at(t1, o1, y1), at(t0, o1, y1)]);
+        }
+      }
+    };
+    for (const p of m.plazas) {
+      // a round of pavers under the crossing, darker at its rim
+      const N = 48;
+      for (let i = 0; i < N; i++) {
+        const a = (i / N) * Math.PI * 2, b = ((i + 1) / N) * Math.PI * 2, at = (r: number, t: number) => [p.x + Math.cos(t) * r, 0.008, p.z + Math.sin(t) * r];
+        g.quad(orientUp([at(p.r - 1.2, a), at(p.r - 1.2, b), at(0.01, b), at(0.01, a)]), 'herringbone_pavement', 3, [1, 0.9, 0.8]);
+        g.quad(orientUp([at(p.r, a), at(p.r, b), at(p.r - 1.2, b), at(p.r - 1.2, a)]), 'concrete_pavement', 2.4, [0.72, 0.6, 0.52]);
+      }
+    }
+    for (const q of m.shores) {
+      const c = q.pts.map(([x, z]) => new THREE.Vector2(x, z));
+      for (const t of THREE.ShapeUtils.triangulateShape(c, [])) {
+        const [a, b, d] = t.map((i) => [q.pts[i][0], 0.004, q.pts[i][1]]);
+        const up = (b[2] - a[2]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[2] - a[2]) > 0;
+        g.quad(up ? [a, b, d, d] : [a, d, b, b], 'leafy_grass', 5, [0.58, 0.84, 0.4]);
+      }
+      // its sea wall, and a promenade just inside it
+      for (let i = 0; i < q.pts.length; i++) {
+        const [ax, az] = q.pts[i], [bx, bz] = q.pts[(i + 1) % q.pts.length], L = Math.hypot(bx - ax, bz - az);
+        if (L < 0.2) continue;
+        const dx = (bx - ax) / L, dz = (bz - az) / L, mx = (ax + bx) / 2, mz = (az + bz) / 2;
+        const s = m.isLand(mx + dz * 1.5, mz - dx * 1.5) ? -1 : 1, nx = dz * s, nz = -dx * s;
+        if (m.isLand(mx + nx * 1.5, mz + nz * 1.5)) continue;
+        g.quad(orientTo([[ax, -4, az], [bx, -4, bz], [bx, 0.5, bz], [ax, 0.5, az]], [nx, 0, nz]), 'concrete_wall_008', 3, [0.85, 0.85, 0.82]);
+        const ix = -nx * 0.5, iz = -nz * 0.5;
+        g.quad(orientTo([[ax + ix, 0, az + iz], [bx + ix, 0, bz + iz], [bx + ix, 0.5, bz + iz], [ax + ix, 0.5, az + iz]], [-nx, 0, -nz]), 'concrete_wall_008', 2, [0.9, 0.9, 0.88]);
+        g.quad(orientUp([[ax, 0.5, az], [bx, 0.5, bz], [bx + ix, 0.5, bz + iz], [ax + ix, 0.5, az + iz]]), 'concrete_wall_008', 2, [0.95, 0.95, 0.92]);
+        this.collide.add(mx + ix / 2, mz + iz / 2, L / 2, 0.25, Math.atan2(-dz, dx), 0.5, 'wall', -1);
+      }
+      const edge = q.pts.filter(([x]) => x > 166), sgn = edge.length > 1 && edge[edge.length - 1][1] > edge[0][1] ? -1 : 1;
+      band(edge, sgn * 1.2, sgn * 6.2, 0.02, (p) => g.quad(orientUp(p), 'herringbone_pavement', 3, [1, 0.92, 0.85]), undefined, 0.02, 3);
+    }
+    for (const name of names) {
+      const part = m.roads.filter((rd) => rd.name === name && rd.slant), rd = part[0], hw = rd.width / 2;
+      const pts: [number, number][] = [[rd.x0, rd.z0], ...part.map((q) => [q.x1, q.z1] as [number, number])];
+      const onGrid = (x: number, z: number, more: number) => grid.some((q) => overRoad(q, x, z, more));
+      band(pts, -hw, hw, 0.026, (p) => g.quad(orientUp(p), 'asphalt_02', 7, [0.82, 0.82, 0.84]), undefined, 0.026, 4);
+      for (const s of [-1, 1]) {
+        band(pts, s * hw, s * (hw + rd.walk), KERB - 0.004, (p) => g.quad(orientUp(p), 'concrete_pavement', 2.4, [1, 1, 0.98]), (x, z) => onGrid(x, z, 0.3), KERB - 0.004, 1);
+        // the kerb's face, and the drop at the back of the pavement
+        band(pts, s * hw, s * hw, 0, (p) => g.quad(orientTo(p, [-(p[1][2] - p[0][2]) * s, 0, (p[1][0] - p[0][0]) * s]), 'concrete_wall_008', 1.5, [0.95, 0.95, 0.95]), (x, z) => onGrid(x, z, 0.3), KERB - 0.004, 1);
+        band(pts, s * (hw + rd.walk), s * (hw + rd.walk), 0, (p) => g.quad(orientTo(p, [(p[1][2] - p[0][2]) * s, 0, -(p[1][0] - p[0][0]) * s]), 'concrete_wall_008', 1.5, [0.95, 0.95, 0.95]), (x, z) => onGrid(x, z, 0.3), KERB - 0.004, 1);
+        const line = (o: number, w: number, col: [number, number, number]) => band(pts, o - w / 2, o + w / 2, 0.036, (p) => marks.quad(orientUp(p), 'flat', 1, col, 0.55), (x, z) => onGrid(x, z, 8), 0.036, 2);
+        line(s * (hw - 0.35), 0.14, WHITE);
+        line(s * 0.12, 0.12, YELLOW);
       }
     }
   }

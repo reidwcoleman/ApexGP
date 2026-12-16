@@ -61,8 +61,8 @@ export const PACKS = {
     513210
   ],
   "folk": [
-    "folk.1e446a7058.swp",
-    117766
+    "folk.ff771582fd.swp",
+    291815
   ],
   "sets": [
     "sets.b985946e1d.swp",

@@ -419,6 +419,16 @@ export class Sky {
     }
   }
 
+  private hazeSun = new THREE.Color();
+  private hazeSky = new THREE.Color();
+  /** the light in the air (render/post.ts): thicker and warmer with the sun low, thin and blue at noon */
+  haze(pipe: { air(dir: THREE.Vector3, sun: THREE.Color, sky: THREE.Color, thick: number): void }) {
+    const low = 1 - THREE.MathUtils.smoothstep(this.sunDir.y, 0.1, 0.75), day = 1 - this.night;
+    this.hazeSun.copy(this.sun.color).multiplyScalar(this.sun.intensity * (0.16 + 0.2 * low) * day);
+    this.hazeSky.copy((this.scene.fog as THREE.FogExp2).color).multiplyScalar(0.72 + 0.18 * day);
+    pipe.air(this.sunDir, this.hazeSun, this.hazeSky, 0.00042 + 0.00075 * low * day + 0.0003 * this.night);
+  }
+
   /** give everything in the scene its shadow cascades now (before the shaders are compiled, not after) */
   prime(root: THREE.Object3D = this.scene) {
     if (!this.csm) return;

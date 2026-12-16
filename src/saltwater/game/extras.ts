@@ -3,7 +3,7 @@ import type { Game } from './game';
 import type { Vehicle } from '../entities/vehicle';
 import type { Human } from '../entities/human';
 import type { Blip } from '../ui/hud';
-import { rng, REGIONS, SEA_Y } from '../world/map';
+import { rng, onRoad, REGIONS, SEA_Y } from '../world/map';
 import { makeKitMaterial } from '../render/kitMaterial';
 
 /**
@@ -261,11 +261,10 @@ export class Extras {
     // oncoming: right-hand traffic, so the wrong half of the road at speed
     const rd = this.g.d.city.map.roadAt(v.pos.x, v.pos.z);
     if (rd && v.speed > 14 && !v.airborne) {
-      const vert = rd.x0 === rd.x1;
-      const side = vert ? v.pos.x - rd.x0 : v.pos.z - rd.z0;
+      const len = Math.hypot(rd.x1 - rd.x0, rd.z1 - rd.z0) || 1, side = onRoad(rd, v.pos.x, v.pos.z).off;
       if (Math.abs(side) > rd.median / 2 + 0.5) {
-        const legal = vert ? (side > 0 ? -1 : 1) : side > 0 ? 1 : -1;
-        const along = vert ? v.vel.y : v.vel.x;
+        const legal = side > 0 ? -1 : 1;
+        const along = (v.vel.x * (rd.x1 - rd.x0) + v.vel.y * (rd.z1 - rd.z0)) / len;
         if (along * legal < -10) this.event('ONCOMING', v.speed * dt * 5, false);
       }
     }

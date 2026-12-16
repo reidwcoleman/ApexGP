@@ -276,7 +276,7 @@ export function layVenues(m: CityMap, rng: (seed: number) => () => number, occ: 
     P.music.push({ x, z, r: 24, hours: [11, 1], kind: 'busker' });
   };
   for (const rd of m.roads) {
-    if (rd.bridge || rd.walk < 3) continue;
+    if (rd.bridge || rd.slant || rd.walk < 3) continue;
     const L = roadLen(rd), mid = along(rd, 1, L / 2, 0), zone = m.zoneAt(mid[0], mid[1]);
     const lively = ({ deco: 1, calle: 1, island: 0.7, downtown: 0.8, grove: 0.35, key: 0.5 } as Record<string, number>)[zone] ?? 0;
     for (const side of [-1, 1]) {
@@ -391,6 +391,56 @@ export function layVenues(m: CityMap, rng: (seed: number) => () => number, occ: 
     }
   }
 
+  // =================================================================== the squares on Diagonal Sol
+  // each has two open corners (the avenue takes the other two), and a life of its own from breakfast until late
+  m.plazas.forEach((q, n) => {
+    const G = 0.01, y = { y: G };
+    for (const side of [1, -1]) {
+      const cx = q.x + 21 * side, cz = q.z - 21 * side;
+      if (!m.isLand(cx, cz)) continue;
+      clear(cx, cz, 13);
+      hush(cx, cz, 11);
+      take(cx, cz, 15);
+      const kind = (n * 2 + (side > 0 ? 0 : 1)) % 4;
+      if (kind === 0) {
+        // dominoes under the palms: the same men every day, and whoever wants to argue with them
+        for (const [dx, dz] of [[-4.5, -3.5], [4, -4], [-3.8, 4], [4.4, 3.6]]) {
+          table('metaltable', cx + dx, cz + dz, 0, SEATS.metaltable, 4, { hours: [8, 23], who: 'man', ...y });
+          ring(cx + dx, cz + dz, 1.5, 2, 2, ['listen', 'talk', 'idle'], { hours: [9, 22], ...y });
+        }
+        put('coffeecart', cx, cz, side > 0 ? Math.PI : 0);
+        spot(cx + 1.4, cz, Math.PI / 2, 'work_table', { hours: [6, 22], ...y });
+        P.music.push({ x: cx, z: cz, r: 34, hours: [9, 23], kind: 'latin' });
+      } else if (kind === 1) {
+        // the band, and a dance floor of pavers in front of it once the sun is off it
+        put('speaker', cx - 4.2, cz - 4.5, 0);
+        put('speaker', cx + 4.2, cz - 4.5, 0);
+        for (const dx of [-1.8, 0, 1.8]) put('conga', cx + dx, cz - 4.6, 0), spot(cx + dx, cz - 5.3, 0, 'work_table', { hours: [17, 1], ...y });
+        for (let i = 0; i < 18; i++) { const a = r() * 6.28, d = Math.sqrt(r()) * 5; spot(cx + Math.sin(a) * d, cz + 1.4 + Math.cos(a) * d * 0.8, r() * 6.28, 'dance', { hours: [18, 1], who: i % 2 ? 'woman' : 'man', ...y }); }
+        ring(cx, cz + 1, 7, 9, 14, ['cheer3', 'talk', 'listen', 'idle'], { hours: [17, 1], ...y }, -1.9, 3.8);
+        P.music.push({ x: cx, z: cz, r: 60, hours: [17, 1], kind: 'latin' });
+        P.stages.push({ x: cx, z: cz, rot: 0 });
+      } else if (kind === 2) {
+        // the fountain: grandparents on the rim, everybody's meeting place
+        put('fountain', cx, cz, 0);
+        ring(cx, cz, 3.2, 4.2, 9, ['talk', 'idle', 'listen'], { hours: [7, 24], ...y });
+        for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.28 + 0.5, bx = cx + Math.sin(a) * 8.4, bz = cz + Math.cos(a) * 8.4; put('bench', bx, bz, a + Math.PI); if (r() < 0.7) spot(bx, bz, a + Math.PI, 'sit', { hours: [7, 23], ...y }); }
+      } else {
+        // the Saturday market that forgot to go home
+        for (let i = 0; i < 6; i++) {
+          const sx = cx - 6 + (i % 3) * 6, sz = cz + (i < 3 ? -4.5 : 4.5), face = i < 3 ? 0 : Math.PI;
+          put(i % 3 === 1 ? 'lumpia' : 'fruitstall', sx, sz, face);
+          const f = i < 3 ? 1 : -1;
+          spot(sx, sz - f * 1.2, face, 'work_table', { hours: [7, 20], ...y });
+          for (let k = 0; k < 3; k++) spot(sx - 1 + k, sz + f * (1.9 + r() * 0.6), face + Math.PI + (r() - 0.5) * 0.7, pick(['idle', 'talk', 'listen', 'work_table']), { hours: [8, 20], ...y });
+        }
+      }
+      for (const [dx, dz] of [[-9.5, -9.5], [9.5, 9.5], [-9.5 * side, 9.5 * side]]) if (!m.roadAt(cx + dx, cz + dz)) put(dx > 0 ? 'palm_royal' : 'palm_coco', cx + dx, cz + dz, r() * 6.28);
+      for (const k of [-1, 0, 1]) P.bulbs.push({ x0: cx - 9, z0: cz + k * 5, x1: cx + 9, z1: cz + k * 5, h: 4.4 });
+    }
+    P.named.push({ name: q.name, x: q.x, z: q.z, r: 42, line: ['Meet me at the fountain', 'Nobody here has ever lost a game', 'Bring your own bag'][n] ?? '' });
+  });
+
   // =================================================================== the parks
   const greens = m.rects.filter((q) => q.kind === 'green');
   if (greens[0]) {
@@ -439,7 +489,7 @@ export function layVenues(m: CityMap, rng: (seed: number) => () => number, occ: 
     if (m.zoneAt(x, z) !== 'downtown' || !free(x, z, 30)) continue;
     let ok = true;
     for (const o of occ) if (x - h < o.x1 && x + h > o.x0 && z - h < o.z1 && z + h > o.z0) ok = false;
-    for (const rd of m.roads) { const v = rd.x0 === rd.x1, d = v ? Math.abs(x - rd.x0) : Math.abs(z - rd.z0); if (d < rd.width / 2 + rd.walk + h && (v ? z > Math.min(rd.z0, rd.z1) - h && z < Math.max(rd.z0, rd.z1) + h : x > Math.min(rd.x0, rd.x1) - h && x < Math.max(rd.x0, rd.x1) + h)) ok = false; }
+    for (const rd of m.roads) { if (rd.slant) continue; const v = rd.x0 === rd.x1, d = v ? Math.abs(x - rd.x0) : Math.abs(z - rd.z0); if (d < rd.width / 2 + rd.walk + h && (v ? z > Math.min(rd.z0, rd.z1) - h && z < Math.max(rd.z0, rd.z1) + h : x > Math.min(rd.x0, rd.x1) - h && x < Math.max(rd.x0, rd.x1) + h)) ok = false; }
     if (!ok) continue;
     sites++;
     clearBox(x - h, z - h, x + h, z + h);
@@ -454,7 +504,7 @@ export function layVenues(m: CityMap, rng: (seed: number) => () => number, occ: 
   }
   // road works: men looking into a hole
   if (!lite) for (let k = 0, n = 0; k < 90 && n < 12; k++) {
-    const rd = pick(m.roads.filter((q) => !q.bridge && q.park)), L = roadLen(rd), side = r() < 0.5 ? 1 : -1, s = 30 + r() * Math.max(1, L - 70);
+    const rd = pick(m.roads.filter((q) => !q.bridge && !q.slant && q.park)), L = roadLen(rd), side = r() < 0.5 ? 1 : -1, s = 30 + r() * Math.max(1, L - 70);
     if (!['calle', 'suburb', 'grove', 'island', 'downtown', 'estate'].includes(m.zoneAt(...along(rd, side, s, 0))) || !lane(rd, side, s, 12)) continue;
     n++;
     for (let i = 0; i < 4; i++) { const [x, z] = along(rd, side, s + i * 3.6, rd.width / 2 - 2.6); put(i % 2 ? 'drum' : 'jersey', x, z, rd.x0 === rd.x1 ? 0 : Math.PI / 2); }

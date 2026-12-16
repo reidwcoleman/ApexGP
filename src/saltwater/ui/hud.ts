@@ -128,6 +128,18 @@ export class Hud {
       g.fillStyle = r.kind === 'sand' ? '#e9d8a6' : r.kind === 'park' || r.kind === 'green' ? '#7fb069' : r.kind === 'swamp' ? '#5d7a4a' : r.kind === 'dock' ? '#9b7e5b' : r.kind === 'pond' ? '#2b6f7a' : r.kind === 'apron' ? '#a9aaa6' : '#c9c2b2';
       g.fillRect(X(r.x0), Z(r.z0), (r.x1 - r.x0) * s, (r.z1 - r.z0) * s);
     }
+    for (const q of this.map.shores) {
+      g.fillStyle = '#7fb069';
+      g.beginPath();
+      for (const [x, z] of q.pts) g.lineTo(X(x), Z(z));
+      g.fill();
+    }
+    for (const p of this.map.plazas) {
+      g.fillStyle = '#e0c9a8';
+      g.beginPath();
+      g.arc(X(p.x), Z(p.z), p.r * s, 0, 7);
+      g.fill();
+    }
     for (const l of this.map.lots) {
       g.fillStyle = l.zone === 'downtown' ? '#9a948a' : '#b3aa98';
       g.fillRect(X(l.x - l.hw), Z(l.z - l.hd), l.hw * 2 * s, l.hd * 2 * s);

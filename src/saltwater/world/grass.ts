@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CityMap } from './map';
+import { overRoad, inShore, type CityMap } from './map';
 import type { CollisionWorld } from '../physics/collide';
 import { shared } from '../render/kitMaterial';
 
@@ -118,18 +118,15 @@ export class Grass {
       if (q.kind === 'sand' || q.kind === 'dock' || q.kind === 'plaza' || q.kind === 'lot' || q.kind === 'apron' || q.kind === 'pond') return false;
       if (q.kind === 'swamp' || q.kind === 'land') land = true;
     }
-    if (!land) return false;
+    if (this.map.plazas.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 0.3)) return false;
+    if (!land) return this.map.shores.some((q) => q.kind === 'park' && inShore(q, x, z) && inShore(q, x + 8, z));
     const zone = m.zoneAt(x, z);
     return zone !== 'downtown' && zone !== 'port' && zone !== 'deco' && zone !== 'airport';
   }
 
   /** off the roads, sidewalks and buildings */
   private clear(x: number, z: number): boolean {
-    for (const rd of this.map.roads) {
-      const v = rd.x0 === rd.x1;
-      const hw = rd.width / 2 + rd.walk + 0.3;
-      if (v ? Math.abs(x - rd.x0) <= hw && z >= rd.z0 - hw && z <= rd.z1 + hw : Math.abs(z - rd.z0) <= hw && x >= rd.x0 - hw && x <= rd.x1 + hw) return false;
-    }
+    for (const rd of this.map.roads) if (overRoad(rd, x, z, rd.walk + 0.3)) return false;
     // (not on a bank's floor either)
     if (this.map.banks.some((b) => Math.abs(x - b.x) < b.hw + 0.5 && Math.abs(z - b.z) < b.hd + 0.5)) return false;
     return !this.collide.pushCircle(x, z, 0.3, 0.2);

@@ -184,7 +184,7 @@ if (doing('lite')) {
 if (doing('folk')) {
   const pack = new Pack(), people = {};
   // people: vertices as they are in the avatar's GLB
-  const PEOPLE = ['Sports_Male_01', 'Sports_Male_02', 'Male_Adult_07', 'Male_Adult_10', 'Male_Adult_12', 'Gardener_Male_01', 'Pilot_Female_02', 'Male_Adult_01', 'Male_Adult_14', 'Male_Adult_05', 'Male_Adult_08', 'Male_Adult_09', 'Male_Adult_15', 'Delivery_Male_01', 'Female_Adult_01', 'Female_Adult_02', 'Female_Adult_04', 'Sports_Female_02', 'Pilot_Male_03'];
+  const PEOPLE = ['Sports_Male_01', 'Sports_Male_02', 'Male_Adult_07', 'Male_Adult_10', 'Male_Adult_12', 'Gardener_Male_01', 'Pilot_Female_02', 'Male_Adult_01', 'Male_Adult_14', 'Male_Adult_05', 'Male_Adult_08', 'Male_Adult_09', 'Male_Adult_15', 'Male_Adult_16', 'Delivery_Male_01', 'Female_Adult_01', 'Female_Adult_02', 'Female_Adult_04', 'Sports_Female_02', 'Pilot_Male_03', 'Business_Female_01', 'Business_Female_02', 'Business_Male_02', 'Business_Male_05', 'Business_Male_06', 'Business_Male_07', 'Chef_Female_01', 'Construction_Male_03', 'Construction_Male_07', 'Construction_Female_01', 'Medical_Female_01', 'Security_Male_01', 'Sports_Male_04', 'Sports_Female_01', 'Wood_Male_01', 'Female_Adult_03', 'Female_Adult_05', 'Female_Adult_06', 'Female_Adult_08', 'Female_Adult_13', 'Female_Adult_17', 'Female_Party_02', 'Male_Adult_02', 'Male_Adult_03', 'Male_Adult_04', 'Male_Adult_13', 'Male_Adult_17'];
   for (const name of PEOPLE) {
     const glb = fs.readFileSync(path.join(ROOT, 'public/models/rocketbox', name + '.glb')), jl = glb.readUInt32LE(12), j = JSON.parse(glb.subarray(20, 20 + jl)), bin = glb.subarray(28 + jl);
     const read = (i) => {
