@@ -1,5 +1,6 @@
 import { CAR_SPECS, pickCar } from '../entities/cars';
 import { layVenues, type Places } from './venues';
+import { layYards, type Wire } from './yards';
 import { LITE } from '../lite/lite';
 /**
  * Coral Bay: the city's layout, generated deterministically.
@@ -175,6 +176,8 @@ export interface CityMap {
   plazas: { x: number; z: number; r: number; name: string }[];
   /** land with a shape of its own, on top of the rects (x, z pairs, clockwise seen from above) */
   shores: Shore[];
+  /** power lines, pole to pole (yards.ts) */
+  wires: Wire[];
   /** what goes on where (venues.ts) */
   places: Places;
 }
@@ -1041,6 +1044,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     },
   } as CityMap;
   map.places = layVenues(map, rng, occ, LITE);
+  map.wires = layYards(map, rng, occ, LITE);
   return map;
 }
 

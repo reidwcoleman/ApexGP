@@ -377,6 +377,7 @@ export class City {
         }
     }
     this.offGrid(g, marks, KERB);
+    this.powerLines();
     const geo = g.geometry();
     const mmatOf = () => {
       const mmat = makeKitMaterial({ albedo: this.tex.albedo, normal: this.tex.normal });
@@ -495,6 +496,24 @@ export class City {
         this.collide.add(cx, cz, Math.abs(bx - ax) / 2 + Math.abs(ox) / 2, Math.abs(bz - az) / 2 + Math.abs(oz) / 2, 0, 0.5, 'wall', -1);
       }
     }
+  }
+
+  /** the power lines: four wires from crossarm to crossarm, each with its sag */
+  private powerLines() {
+    if (!this.map.wires.length) return;
+    const pos: number[] = [], N = 7;
+    for (const w of this.map.wires)
+      for (const [o, y] of [[-1.05, 9.86], [-0.55, 9.86], [0.55, 9.86], [1.05, 9.86], [-0.6, 8.6]]) {
+        const L = Math.hypot(w.x1 - w.x0, w.z1 - w.z0), sag = (y > 9 ? 0.0009 : 0.0013) * L * L, at = (t: number) => [w.x0 + (w.x1 - w.x0) * t + w.ax * o, y - sag * 4 * t * (1 - t), w.z0 + (w.z1 - w.z0) * t + w.az * o];
+        for (let i = 0; i < N; i++) pos.push(...at(i / N), ...at((i + 1) / N));
+      }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    const lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x15171a, transparent: true, opacity: 0.72 }));
+    lines.name = 'wires';
+    lines.frustumCulled = false;
+    this.group.add(lines);
+    this.always.push(lines as unknown as THREE.Mesh);
   }
 
   /** the streets that leave the grid (avenues at an angle, curves), the squares they cut, the land with a shape of its own */
@@ -837,10 +856,10 @@ export class City {
   private pieceSets: Pieces[] = [];
   /** the imported pieces, and the palms, shrubs and boats (nothing baked of their own, so they can share a draw) */
   private batched(type: string) {
-    return !!this.kits.props.objects.get(type)?.set || /^(palm|seagrape|shrub|boat_)/.test(type);
+    return !!this.kits.props.objects.get(type)?.set || /^(palm|seagrape|shrub|boat_|oak|flametree|hedgerow|fence_|utilpole|bins)/.test(type);
   }
   private buildPieces(byType: Map<string, typeof this.map.props>) {
-    const objs = this.kits.props.objects, kind = (t: string) => (objs.get(t)!.set ? (objs.get(t)!.two ? 1 : 0) : /^boat/.test(t) ? 2 : 3);
+    const objs = this.kits.props.objects, kind = (t: string) => (objs.get(t)!.set ? (objs.get(t)!.two ? 1 : 0) : /^(boat|fence_|utilpole|bins)/.test(t) ? 2 : 3);
     const types = [...byType.keys()].filter((t) => this.batched(t));
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
     for (const sort of [0, 1, 2, 3]) {
@@ -870,7 +889,7 @@ export class City {
           m4.toArray(batch.mat4, k * 16);
           [P.hi[k], P.lo[k]] = ids.get(type)!;
           const c = ko.min.clone().add(ko.max).multiplyScalar(0.5).applyMatrix4(m4);
-          P.at.set([c.x, c.y, c.z, (R / 2) * f, set ? Math.min(420, 46 + R * 4.5) : 120, set ? Math.min(3500, 120 + R * 42) : big ? 900 : 240], k * 6);
+          P.at.set([c.x, c.y, c.z, (R / 2) * f, set ? Math.min(420, 46 + R * 4.5) : /^(oak|flametree)/.test(type) ? 30 : type === 'hedgerow' ? 30 : 120, set ? Math.min(3500, 120 + R * 42) : big ? 900 : 240], k * 6);
           P.small[k] = big ? 0 : 1;
           const inst: PlacedInstance = { type, mesh: batch, index: k, x: l.x, z: l.z, rot: l.rot };
           if (brk) this.breakables.push(inst);
@@ -891,7 +910,7 @@ export class City {
   pieceMesh(inst: PlacedInstance): { geometry: THREE.BufferGeometry; material: THREE.Material } | null {
     const ko = this.kits.props.objects.get(inst.type);
     if (!(inst.mesh instanceof Batch) || !ko) return null;
-    const k = (ko.set ? 0 : 2) + (ko.two || !ko.set ? 1 : 0), tx = ko.set ? this.tex.sets! : this.tex;
+    const k = (ko.set ? 0 : 2) + (ko.two || (!ko.set && !/^(boat|fence_|utilpole|bins)/.test(inst.type)) ? 1 : 0), tx = ko.set ? this.tex.sets! : this.tex;
     if (!this.loneMats[k]) {
       const m = makeKitMaterial({ albedo: tx.albedo, normal: tx.normal, tex: !!ko.set });
       if (k % 2) m.side = THREE.DoubleSide;

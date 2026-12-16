@@ -109,7 +109,7 @@ if (doing('city')) {
 }
 // city_lite / blds: the same city for the light renderer, the full buildings apart (their far versions stand in for them
 //                   until they are here)
-const LITE_SKIP = new Set(['planter', 'meter', 'mailbox', 'signpost', 'cafe', 'cone', 'bikerack', 'potpalm']);
+const LITE_SKIP = new Set(['planter', 'meter', 'mailbox', 'signpost', 'cafe', 'cone', 'bikerack', 'potpalm', 'oak', 'oak_lod', 'flametree', 'flametree_lod', 'hedgerow', 'hedgerow_lod', 'fence_board', 'fence_picket', 'fence_link', 'utilpole', 'bins']);
 if (doing('city') || doing('lite')) {
   const a = new Pack(), b = new Pack(), kits = {}, full = [];
   for (const k of ['buildings', 'props', 'buildings_lod']) {

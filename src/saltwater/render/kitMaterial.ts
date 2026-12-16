@@ -744,6 +744,19 @@ if (kGlass) {
     vec2 dd = abs(fract(vKUv + 0.5) - 0.5) / fw;
     vec2 wpx = vec2(0.045, 0.03) / fw;
     vec2 ln = clamp(wpx * 0.5 + 0.5 - dd, 0.0, 1.0) * min(vec2(1.0), wpx);
+    if (kd < 45.0 && !kSpandrel && !kStreet) {
+      // up close: the frame itself. A window has a light frame round it and a bar across the middle; how wide that is in
+      // the pane's own units comes from how fast it changes over the wall
+      vec2 perM = fw / max(length(fwidth(vKWorld)), 1e-5);
+      vec2 edge = abs(fract(vKUv + 0.5) - 0.5) / max(perM, vec2(1e-4));
+      float mid = abs(fract(vKUv.y) - 0.5) / max(perM.y, 1e-4);
+      float px = max(length(fwidth(vKWorld)), 1e-4), frame = 1.0 - smoothstep(0.055, 0.055 + px, min(min(edge.x, edge.y), mid + 0.025));
+      float lip = (1.0 - smoothstep(0.055, 0.1 + px, min(min(edge.x, edge.y), mid + 0.025))) * (1.0 - frame);
+      float nearF = 1.0 - smoothstep(28.0, 45.0, kd);
+      vec3 alu = vec3(0.5, 0.51, 0.5) * (reflectedLight.directDiffuse.g * 0.0 + (1.0 - uNight * 0.93)) * (0.55 + 0.45 * max(dot(normalize(vKWorldN), vec3(0.0, 1.0, 0.0)) + 0.6, 0.0)) * mix(0.5, 1.0, kAO);
+      outgoingLight = mix(outgoingLight, alu, frame * nearF);
+      outgoingLight *= 1.0 - lip * 0.45 * nearF;
+    }
     float bar = max(ln.x, ln.y) * smoothstep(8.0, 30.0, kd);
     outgoingLight = mix(outgoingLight, outgoingLight * 0.4 + vec3(0.025, 0.027, 0.03) * (1.0 - uNight), bar * 0.9);
   }
