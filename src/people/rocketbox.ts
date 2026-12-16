@@ -104,6 +104,16 @@ function plain(src: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 const avatarP = new Map<string, Promise<RbAvatar>>();
+/** a download that fails (the host busy for a moment) is asked for again, twice, before it counts */
+async function again<T>(get: () => Promise<T>): Promise<T> {
+  for (let k = 0; ; k++)
+    try {
+      return await get();
+    } catch (e) {
+      if (k === 2) throw e;
+      await new Promise((r) => setTimeout(r, 700 * (k + 1)));
+    }
+}
 
 export function loadAvatar(name: string): Promise<RbAvatar> {
   let p = avatarP.get(name);
@@ -113,11 +123,11 @@ export function loadAvatar(name: string): Promise<RbAvatar> {
       const meta = idx.avatars[name];
       if (!meta) throw new Error(`no rocketbox avatar ${name}`);
       const [g, map, normal, mask, hairMap] = await Promise.all([
-        new GLTFLoader().loadAsync(BASE + name + '.glb'),
-        tex(name + '_c.webp', true),
-        lean.on ? Promise.resolve(new THREE.Texture()) : tex(name + '_n.webp', false),
-        tex(name + '_m.png', false),
-        meta.hasHair ? tex(name + '_h.webp', true) : Promise.resolve(null),
+        again(() => new GLTFLoader().loadAsync(BASE + name + '.glb')),
+        again(() => tex(name + '_c.webp', true)),
+        lean.on ? Promise.resolve(new THREE.Texture()) : again(() => tex(name + '_n.webp', false)),
+        again(() => tex(name + '_m.png', false)),
+        meta.hasHair ? again(() => tex(name + '_h.webp', true)) : Promise.resolve(null),
       ]);
       let skinMesh: THREE.SkinnedMesh | null = null, hairMesh: THREE.SkinnedMesh | null = null;
       g.scene.traverse((o) => {
