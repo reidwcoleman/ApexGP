@@ -4,9 +4,12 @@
 #   git clone --depth 1 https://github.com/ZealanL/RocketSim.git <dir>
 #   tools/rocketsim/build.sh <dir>        (needs emsdk: source ~/emsdk/emsdk_env.sh)
 # Never build with -ffast-math: the host and every guest must run the same arithmetic.
+# heatseeker-flight.patch (our Heatseeker ball flight) is applied to the checkout first.
 set -e
 RS=${1:?path to a RocketSim checkout}
 HERE=$(cd "$(dirname $0)" && pwd)
+if git -C $RS apply --check $HERE/heatseeker-flight.patch 2>/dev/null; then git -C $RS apply $HERE/heatseeker-flight.patch
+elif ! git -C $RS apply --check -R $HERE/heatseeker-flight.patch 2>/dev/null; then echo "heatseeker-flight.patch doesn't apply"; exit 1; fi
 OUT=$HERE/../../src/boost/sim/rs
 OBJ=$(mktemp -d)
 source ~/emsdk/emsdk_env.sh >/dev/null 2>&1
