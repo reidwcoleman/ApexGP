@@ -211,6 +211,7 @@
             <input id="gh-q" type="text" placeholder="Find a game" autocomplete="off" spellcheck="false" aria-label="Find a game" />
             <kbd aria-hidden="true">/</kbd>
           </label>
+          <button class="gh-idea" id="gh-idea" type="button" aria-label="Suggest a feature"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5h6M10 20.5h4M8.6 14.6a6 6 0 1 1 6.8 0c-.6.5-.9 1.1-.9 1.9v1h-5v-1c0-.8-.3-1.4-.9-1.9z" /></svg><span>Suggest a feature</span></button>
           <a class="gh-web" href="live/index.html" aria-label="Sports Hub Live"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2" /><path d="M7 9h6M7 12.5h10M7 16h10M15.5 8.5h1.5v1.5h-1.5z" /></svg><span>Sports Hub Live</span></a>
         </div>
       </header>
@@ -226,6 +227,27 @@
         </section>
         <p class="gh-none" id="gh-none" hidden></p>
       </main>
+      <dialog id="gh-box" aria-labelledby="gh-box-h" tabindex="-1">
+        <button class="x" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg></button>
+        <form class="ask" novalidate>
+          <span class="gh-kick news-only">New</span>
+          <h2 id="gh-box-h">Suggest a feature</h2>
+          <p>Want a new game, or something added to one you play? Your idea goes straight to the person who makes these games.</p>
+          <label for="gh-for">Which game?</label>
+          <select id="gh-for"><option value="">Any game, or a brand new one</option></select>
+          <label for="gh-text">Your idea</label>
+          <textarea id="gh-text" maxlength="600" placeholder="I’d like to be able to…" aria-describedby="gh-err"></textarea>
+          <p class="err" id="gh-err" role="alert"></p>
+          <div class="acts"><button class="send" type="submit">Send idea</button><button class="alt" type="button">Not now</button></div>
+          <p class="where news-only">This only pops up once. To send an idea later, press the light bulb at the top of this page.</p>
+        </form>
+        <div class="done" role="status">
+          <span class="tick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4.2 4.2L18.5 8" /></svg></span>
+          <h2>Got it, thanks</h2>
+          <p>Your idea is saved and will be read.</p>
+          <div class="acts"><button class="send" type="button">Done</button><button class="alt" type="button">Send another</button></div>
+        </div>
+      </dialog>
       <div class="gh-black"></div>
     </div>
     <style>
@@ -255,6 +277,7 @@
       #picker .gh-mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--acc); color: #fff; }
       #picker .gh-mark svg { width: 22px; height: 22px; stroke-width: 2.2; }
       #picker .gh-find { flex: 1; max-width: 560px; margin: 0 auto; display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 10px 0 16px; border-radius: 23px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink3); cursor: text; transition: box-shadow 0.15s, background 0.15s; }
+      #picker .gh-find { min-width: 0; }
       #picker .gh-find:hover { box-shadow: inset 0 0 0 1px var(--line2); }
       #picker .gh-find:focus-within { background: var(--s2); box-shadow: inset 0 0 0 2px var(--acc); }
       #picker .gh-find svg { width: 20px; height: 20px; flex: none; }
@@ -335,10 +358,50 @@
       #picker .gh-ad.in-grid:has(ins.adsbygoogle[data-ad-status="filled"]) { margin: 6px 0; }
       #picker .gh-ad:has(ins.adsbygoogle[data-ad-status="filled"])::before { content: "Advertisement"; align-self: stretch; margin-bottom: 8px; color: var(--ink3); font-size: 10.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
       #picker.finding .gh-ad { display: none; }
-      #picker .gh-none button { margin-left: 8px; color: var(--acc); font-weight: 600; text-decoration: underline; }
+      #picker .gh-none button { margin-left: 8px; min-height: 44px; padding: 0 6px; color: var(--acc); font-weight: 600; text-decoration: underline; }
       #picker .gh-black { position: fixed; inset: 0; z-index: 5; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.35s; }
       #picker.going .gh-black { opacity: 1; pointer-events: auto; }
       @keyframes gh-rise { from { opacity: 0; transform: translateY(10px); } }
+      /* suggest a feature: the button in the bar, and its box (which also opens by itself, once, to say it's new) */
+      #picker .gh-idea { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 18px 0 13px; border-radius: 21px; background: rgba(255, 74, 43, 0.16); box-shadow: inset 0 0 0 1px rgba(255, 74, 43, 0.5); color: #ffb3a3; font-size: 14px; font-weight: 600; white-space: nowrap; transition: background 0.15s, color 0.15s, transform 0.15s var(--ease); }
+      #picker .gh-idea:hover { background: rgba(255, 74, 43, 0.28); color: #fff; }
+      #picker .gh-idea:active { transform: scale(0.97); }
+      #picker .gh-idea svg { width: 20px; height: 20px; }
+      #gh-box { width: min(480px, 100vw - 28px); max-height: calc(100dvh - 28px); margin: auto; padding: 28px; border: 0; border-radius: 26px; overflow: auto; background: var(--s1); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line2), 0 30px 80px rgba(0, 0, 0, 0.6); }
+      #gh-box[open] { animation: gh-pop 0.24s var(--ease); }
+      #gh-box::backdrop { background: rgba(6, 5, 4, 0.72); }
+      @keyframes gh-pop { from { opacity: 0; transform: translateY(8px) scale(0.97); } }
+      #gh-box:focus { outline: 0; }
+      #gh-box .x { position: absolute; top: 16px; right: 16px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--ink2); transition: background 0.15s, color 0.15s; }
+      #gh-box .x:hover { background: var(--s2); color: var(--ink); }
+      #gh-box .x svg { width: 20px; height: 20px; }
+      #gh-box .gh-kick { margin-bottom: 10px; color: var(--ink2); }
+      #gh-box h2 { margin: 0; padding-right: 48px; font-size: 26px; font-weight: 700; line-height: 1.15; letter-spacing: -0.015em; }
+      #gh-box p { margin: 8px 0 0; font-size: 15px; line-height: 1.5; color: var(--ink2); }
+      #gh-box label { display: block; margin: 20px 0 8px; font-size: 14px; font-weight: 600; }
+      #gh-box textarea, #gh-box select { display: block; width: 100%; border: 0; border-radius: 14px; outline: 0; background-color: var(--bg); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.36); color: var(--ink); font: inherit; font-size: 16px; }
+      #gh-box textarea { min-height: 112px; padding: 12px 14px; line-height: 1.45; resize: vertical; }
+      #gh-box textarea::placeholder { color: #9a9287; }
+      #gh-box select { height: 46px; padding: 0 40px 0 14px; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b9b1a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; background-size: 20px; }
+      #gh-box textarea:focus-visible, #gh-box select:focus-visible { outline: 0; }
+      #gh-box textarea:focus, #gh-box select:focus { box-shadow: inset 0 0 0 2px var(--acc); }
+      #gh-box textarea.bad { box-shadow: inset 0 0 0 2px #ff8a75; }
+      #gh-box .err { margin-top: 8px; font-size: 14px; color: #ff9d8b; }
+      #gh-box .err:empty { display: none; }
+      #gh-box .acts { display: flex; align-items: center; gap: 12px; margin-top: 20px; }
+      #gh-box .send { min-width: 132px; height: 48px; padding: 0 24px; border-radius: 24px; background: var(--acc); color: #1a0c08; font-size: 16px; font-weight: 700; transition: transform 0.15s var(--ease), box-shadow 0.2s; }
+      #gh-box .send:hover { box-shadow: 0 8px 26px rgba(255, 74, 43, 0.4); }
+      #gh-box .send:active { transform: scale(0.97); }
+      #gh-box .send:disabled { opacity: 0.6; cursor: default; box-shadow: none; }
+      #gh-box .alt { height: 48px; padding: 0 18px; border-radius: 24px; color: var(--ink2); font-weight: 600; }
+      #gh-box .alt:hover { background: var(--s2); color: var(--ink); }
+      #gh-box .where { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; }
+      #gh-box:not(.news) .news-only { display: none; }
+      #gh-box .done { display: none; }
+      #gh-box.sent .ask { display: none; }
+      #gh-box.sent .done { display: block; }
+      #gh-box .tick { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 16px; border-radius: 50%; background: rgba(60, 197, 122, 0.18); color: #7fdca7; }
+      #gh-box .tick svg { width: 26px; height: 26px; stroke-width: 2.4; }
       /* the wordmarks, each game's own lettering */
       #picker .wm { display: block; line-height: 1; color: #fff; text-shadow: 0 3px 22px rgba(0, 0, 0, 0.55); }
       #picker .wm-f1 { font: italic 800 calc(var(--wm) * 1.2) / 0.95 "Barlow Condensed", Arial, sans-serif; text-transform: uppercase; }
@@ -362,12 +425,12 @@
       }
       @media (max-width: 860px) {
         #picker .gh-grid.big { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        #picker .gh-web span { display: none; }
-        #picker .gh-web { width: 42px; padding: 0; justify-content: center; }
+        #picker .gh-web span, #picker .gh-idea span { display: none; }
+        #picker .gh-web, #picker .gh-idea { width: 44px; height: 44px; padding: 0; justify-content: center; }
       }
       @media (max-width: 560px) {
         #picker .gh-bar-in, #picker .gh-main { width: calc(100% - 28px); }
-        #picker .gh-bar-in { gap: 10px; }
+        #picker .gh-bar-in { gap: 8px; }
         #picker .gh-logo b { display: none; }
         #picker .gh-find kbd { display: none; }
         #picker .gh-grid.big { grid-template-columns: 1fr; }
@@ -375,6 +438,7 @@
         #picker .gh-hero .in { right: 20px; }
         #picker .gh-sh { flex-direction: column; gap: 4px; }
         #picker .gh-sec { margin-top: 44px; }
+        #gh-box { padding: 22px; }
       }
       @media (prefers-reduced-motion: reduce) {
         #picker *, #picker *::before { animation: none !important; transition-duration: 0.01ms !important; }
@@ -507,7 +571,7 @@
           $('#gh-ours').hidden = !shown.ours;
           $('#gh-pop').hidden = !shown.web;
           none.hidden = shown.ours + shown.web > 0;
-          if (!none.hidden) { none.innerHTML = 'No games match “' + esc(field.value.trim()) + '”.<button type="button">Show all games</button>'; none.querySelector('button').onclick = function () { field.value = ''; filter(); field.focus(); }; }
+          if (!none.hidden) { none.innerHTML = 'No games match “' + esc(field.value.trim()) + '”.<button type="button">Show all games</button><button type="button">Suggest it</button>'; var nb = none.querySelectorAll('button'); nb[0].onclick = function () { field.value = ''; filter(); field.focus(); }; nb[1].onclick = function () { if (pk.suggest) pk.suggest('finder', 'Please add ' + field.value.trim()); }; }
         };
         field.addEventListener('input', filter);
         field.addEventListener('keydown', function (e) {
@@ -519,6 +583,89 @@
           if (!document.getElementById('picker')) return removeEventListener('keydown', k);
           if (e.key === '/' && document.activeElement !== field) { e.preventDefault(); field.focus(); }
         });
+        // suggest a feature: the button in the bar (and under an empty search), and once by itself to say it's there.
+        // Ideas go to Firestore (suggestions, add-only: firebase-saves/firestore.rules); tools/suggestions.mjs reads them
+        (function () {
+          var box = $('#gh-box'), form = box.querySelector('.ask'), text = $('#gh-text'), game = $('#gh-for'), err = $('#gh-err');
+          var send = form.querySelector('.send'), done = box.querySelector('.done'), via = 'button';
+          if (!box.showModal) { $('#gh-idea').hidden = true; return; }
+          GAMES.forEach(function (g) { game.add(new Option(g[1], g[1])); });
+          var say = function (m) { err.textContent = m || ''; text.classList.toggle('bad', !!m); };
+          var show = function (how, draft) {
+            if (box.open) return;
+            via = how;
+            store('hub.suggest.seen', '1');
+            box.classList.remove('sent');
+            box.classList.toggle('news', how === 'popup');
+            form.querySelector('.alt').textContent = how === 'popup' ? 'Not now' : 'Cancel';
+            if (draft && !text.value) text.value = draft;
+            say('');
+            box.showModal();
+            // (by itself it takes the focus as a whole: no keyboard jumping up on a phone)
+            if (how === 'popup') box.focus(); else text.focus();
+          };
+          var hide = function () { box.close(); };
+          pk.suggest = show;
+          $('#gh-idea').addEventListener('click', function () { show('button'); });
+          box.querySelector('.x').addEventListener('click', hide);
+          form.querySelector('.alt').addEventListener('click', hide);
+          done.querySelector('.send').addEventListener('click', hide);
+          done.querySelector('.alt').addEventListener('click', function () { box.classList.remove('sent', 'news'); text.focus(); });
+          // a press outside closes it, unless something's been written
+          box.addEventListener('pointerdown', function (e) {
+            var r = box.getBoundingClientRect();
+            if (e.target === box && !text.value.trim() && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) hide();
+          });
+          // (typing here is never a shortcut for the page behind)
+          box.addEventListener('keydown', function (e) {
+            e.stopPropagation();
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target === text) { e.preventDefault(); form.requestSubmit(); }
+          });
+          text.addEventListener('input', function () { if (err.textContent) say(''); });
+
+          var DB = 'projects/saltwater-saves-rc26/databases/(default)/documents';
+          var post = function (idea, left) {
+            var id = new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + String(Math.floor(Math.random() * 1000)).padStart(3, '0');
+            var ac = new AbortController(), t = setTimeout(function () { ac.abort(); }, 12000);
+            return fetch('https://firestore.googleapis.com/v1/' + DB + ':commit?key=AIzaSyBN_QSAgkfikzuJ5WgKNMc_lstIniakVEE', {
+              method: 'POST', signal: ac.signal, headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ writes: [{
+                update: { name: DB + '/suggestions/' + id, fields: { text: { stringValue: idea.text }, game: { stringValue: idea.game }, via: { stringValue: idea.via } } },
+                updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }],
+                currentDocument: { exists: false },
+              }] }),
+            }).then(function (r) {
+              clearTimeout(t);
+              if (r.ok) return;
+              // (that number is taken today: another)
+              if ((r.status === 409 || r.status === 403) && left > 0) return post(idea, left - 1);
+              throw new Error('HTTP ' + r.status);
+            }, function (e) { clearTimeout(t); throw e; });
+          };
+          form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            if (send.disabled) return;
+            var idea = { text: text.value.trim(), game: game.value, via: via };
+            if (idea.text.length < 3) { say('Write your idea first, then send it.'); return text.focus(); }
+            say('');
+            send.disabled = true; send.textContent = 'Sending…';
+            post(idea, 4).then(function () {
+              text.value = ''; game.value = '';
+              box.classList.add('sent');
+              if (box.open) done.querySelector('.send').focus();
+            }, function () {
+              say('That didn’t send. Check your connection and press Send idea again.');
+            }).then(function () { send.disabled = false; send.textContent = 'Send idea'; });
+          });
+
+          // the one time it opens by itself (never where the browser can't remember that it has)
+          if (store('hub.suggest.seen')) return;
+          setTimeout(function () {
+            if (store('hub.suggest.seen') || pk.classList.contains('going') || field.value || !pk.isConnected) return;
+            store('hub.suggest.seen', '1');
+            if (store('hub.suggest.seen')) show('popup');
+          }, 900);
+        })();
         // ads (Google AdSense): only here, on the picker, never with a game running
         (function () {
           var PUB = 'ca-pub-6480210605786899';
