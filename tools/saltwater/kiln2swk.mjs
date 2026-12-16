@@ -89,8 +89,8 @@ function gameMat(m) {
     if (!s) throw new Error(`unknown Saltwater material "${g.key}"`);
     const tex = g.tex ?? s.tex;
     const layer = tex && LAYERS.includes(tex) ? LAYERS.indexOf(tex) : 0;
-    // spec tints are linear (Blender), game tags give sRGB hex
-    const tint = g.color ? hex(g.color) : (tex ? [255, 255, 255] : s.tint.map((c) => Math.round(lin2srgb(Math.max(0, Math.min(1, c))) * 255)));
+    // spec tints are linear (Blender), game tags give sRGB hex (a scan keeps its spec's tint too: hedge is tinted grass)
+    const tint = g.color ? hex(g.color) : s.tint.map((c) => Math.round(lin2srgb(Math.max(0, Math.min(1, c))) * 255));
     const rough = Math.min(1, g.rough ?? s.rough);
     const metal = g.metal ?? s.metal;
     const k = g.key;

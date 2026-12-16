@@ -34,6 +34,7 @@ function medHotel(name, lod) {
   for (const [k, F] of [['right', Fs.right], ['back', Fs.back], ['left', Fs.left]]) {
     const gr = swGrid(F.L, floors, 0, k === 'back' ? fh + 0.35 : fh + 0.35, 3.0, 1.1, 1.5, 1.1, () => false, 0.8);
     swFacade(mb, F, H, M.wall, gr.bands, { ...o, glass: swGlassFor(F, gr.pitch, gr.u0, 0, fh + 0.35) });
+    if (!lod) swDress(mb, F, H, gr.bands, { seed: 3 + k.length, lines: [fh + 0.2], surround: k === 'back', piers: false, meters: k === 'back' ? 4 : 0 });
     if (!lod && k !== 'back') for (const b of gr.bands) for (const [a, c] of b.open) { swProud(mb, F, a - 0.55, a - 0.05, b.v0, b.v1, 0, 0.05, M.shut); swProud(mb, F, c + 0.05, c + 0.55, b.v0, b.v1, 0, 0.05, M.shut); }
   }
   swHip(mb, -W / 2, -D / 2, W / 2, D / 2, H, 3.2, 0.7, M.tile, M.trim);
@@ -72,6 +73,7 @@ function mimoApts(name, lod) {
   for (const [k, F] of [['right', Fs.right], ['back', Fs.back], ['left', Fs.left]]) {
     const gr = swGrid(F.L, floors, 0, fh, k === 'back' ? 3.0 : 3.4, 1.4, 1.3, 1.0, () => false, 0.6);
     swFacade(mb, F, H + 0.6, M.wall, gr.bands, { ...o, sill: lod ? null : M.trim, glass: swGlassFor(F, gr.pitch, gr.u0, 0, fh) });
+    if (!lod) swDress(mb, F, H + 0.6, gr.bands, { seed: 11 + k.length, lines: [1, 2, 3].map((f) => f * fh - 0.08), piers: false, meters: k === 'back' ? 5 : 0, ac: k === 'back' ? 0 : 0.22 });
     if (!lod && k === 'back') for (const b of gr.bands) for (const [a, c] of b.open.filter((_, i) => i % 3 === 1)) mb.box(M.cond.key, M.cond.mat, swAt(F, a + 0.3, b.v0 - 0.05, 0).map((v, i) => (i === 1 ? v : v)), swAt(F, a + 1.0, b.v0 + 0.4, 0.5));
   }
   swRoof(mb, swRectPts(-W / 2, -D / 2, W / 2, D / 2), H + 0.6, 0.0, M.roof, M.trim);
@@ -105,6 +107,7 @@ function shopStrip(name, units, uw, two, seed, lod) {
     const gr = swGrid(Fk.L, two ? 2 : 1, 0, two ? g : H, 4.0, 1.0, 1.0, two ? 2.0 : 2.4, () => false, 1.0);
     if (k === 'back') gr.bands[0].open.push(...Array.from({ length: units }, (_, i) => [Fk.L - (i + 0.5) * uw - 0.5, Fk.L - (i + 0.5) * uw + 0.5, 'door']));
     gr.bands[0].v0 = k === 'back' ? 0 : gr.bands[0].v0;
+    if (!lod) swDress(mb, Fk, H + par, k === 'back' ? [{ v0: 0, v1: 2.2, open: Array.from({ length: units }, (_, i) => [Fk.L - (i + 0.5) * uw - 0.5, Fk.L - (i + 0.5) * uw + 0.5, 'door']) }] : gr.bands, { seed: seed + k.length, wall: M.wall, lines: [H - 0.1, ...(two ? [g - 0.1] : [])], meters: k === 'back' ? units : 0, ac: 0, louvres: k === 'back' ? [H - 1.3, ...(two ? [g - 1.1] : [])] : [] });
     swFacade(mb, Fk, H + par, M.wall, k === 'back' ? [{ v0: 0, v1: 2.2, open: Array.from({ length: units }, (_, i) => [Fk.L - (i + 0.5) * uw - 0.5, Fk.L - (i + 0.5) * uw + 0.5, 'door']) }] : gr.bands, { ...o, glass: swGlassFor(Fk, gr.pitch, gr.u0, 0, g) });
   }
   swRoof(mb, swRectPts(-W / 2, -D / 2, W / 2, D / 2), H, par, M.roof, M.trim);
@@ -139,6 +142,7 @@ function motel(name, lod) {
   }
   for (const F of [Fs.right, Fs.back, Fs.left]) {
     const gr = swGrid(F.L, 2, 0, fh, 3.4, 0.9, 0.7, 1.6, () => false, 0.4);
+    if (!lod) swDress(mb, F, H, gr.bands, { seed: 17 + Math.round(F.N[0]), lines: [fh - 0.1], ac: 0.3, wall: M.wall, meters: F === Fs.back ? 6 : 0 });
     swFacade(mb, F, H, M.wall, gr.bands, { ...o, glass: swGlassFor(F, gr.pitch, gr.u0, 0, fh) });
   }
   swRoof(mb, swRectPts(-W / 2, -D / 2, W / 2, D / 2), H, 0.5, M.roof, M.trim);

@@ -63,6 +63,7 @@ function decoHotel(name, W, D, floors, R, sign, accent, seed, lod = false) {
     if (back) gf.bands[0].open.push([L / 2 - 0.6, L / 2 + 0.6, 'door']);
     if (back) gf.bands[0].v0 = 0;
     swFacade(mb, F, H + par, M.wall, [...gf.bands, ...gr.bands], { ...o, eyebrow: back ? null : o.eyebrow, glass: swGlassFor(F, gr.pitch, gr.u0, g, fh) });
+    if (!lod) swDress(mb, F, H + par, [...gf.bands, ...gr.bands], { seed: seed * 5 + (back ? 1 : 0), lines: [g - 0.2], surround: back, wall: M.wall, piers: back, meters: back ? 5 : 0, ac: back ? 0.3 : 0.08 });
     if (!back) for (const k of [0, 1, 2]) swSlab(mb, F, 0, Math.min(L, 4.5), H - 0.3 + k * 0.42, 0.12, 0.05, M.acc);
   }
   swRoof(mb, pts, H, par, M.roof, M.trim);

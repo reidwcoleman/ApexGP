@@ -179,6 +179,44 @@ function swGrid(L, floors, g, fh, bay, ww, wh, sill, skip = () => false, margin 
   return { bands, pitch: bay, u0: m0 + bay / 2 - ww / 2 };
 }
 
+/**
+ * A plain side or back wall, dressed (never in the far version): a surround round each window, a base course, a line at
+ * each floor, shallow piers between the windows, a rainwater pipe at each end from a scupper head, a cooler hung out of
+ * some of the windows, meters, louvres, and at a back door a steel frame and a lamp. Nothing stands out past 0.45 m.
+ */
+function swDress(mb, F, H, bands, o = {}) {
+  const r = rand(o.seed ?? 7), T = swM('trim'), P = swM('concrete'), C = swM('condenser'), K = swM('darkframe'), G = swM('gutter'), L = F.L;
+  const open = bands.flatMap((b) => b.open.map(([a, c, k]) => ({ a, c, k, v0: b.v0, v1: b.v1 }))), doors = open.filter((q) => q.k === 'door'), wins = open.filter((q) => !q.k);
+  // base course, broken at the doors
+  let u = 0;
+  for (const q of [...doors].sort((p, q2) => p.a - q2.a)) { if (q.a - 0.12 > u) swProud(mb, F, u, q.a - 0.12, 0, 0.5, 0, 0.05, P); u = q.c + 0.12; }
+  if (L - u > 0.1) swProud(mb, F, u, L, 0, 0.5, 0, 0.05, P);
+  for (const v of o.lines ?? []) swProud(mb, F, 0, L, v, v + 0.16, 0, 0.07, T);
+  for (const q of wins) {
+    if (o.surround !== false) { for (const [a, c] of [[q.a - 0.1, q.a], [q.c, q.c + 0.1]]) swProud(mb, F, a, c, q.v0, q.v1, 0, 0.045, T); swProud(mb, F, q.a - 0.16, q.c + 0.16, q.v1, q.v1 + 0.15, 0, 0.075, T); }
+    if (r() < (o.ac ?? 0.16) && q.v1 - q.v0 < 2) {
+      const m = (q.a + q.c) / 2, w = Math.min(0.33, (q.c - q.a) / 2 - 0.05), v = q.v0 + 0.02;
+      swProud(mb, F, m - w, m + w, v, v + 0.42, -0.12, 0.4, C);
+      for (let k = 0; k < 4; k++) swProud(mb, F, m - w + 0.05, m + w - 0.05, v + 0.07 + k * 0.085, v + 0.1 + k * 0.085, 0.4, 0.41, K, false);
+    }
+  }
+  // piers, in the gaps the windows leave all the way up
+  if (o.piers !== false) for (let x = 2.4; x < L - 2; x += o.pier ?? 4.6) {
+    let at = null;
+    for (const d of [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2]) if (!open.some((q) => x + d > q.a - 0.42 && x + d < q.c + 0.42)) { at = x + d; break; }
+    if (at !== null) swProud(mb, F, at - 0.17, at + 0.17, 0.5, H - 0.35, 0, 0.055, o.wall ?? T);
+  }
+  for (const x of [0.42, L - 0.42]) if (!open.some((q) => x > q.a - 0.25 && x < q.c + 0.25)) { swProud(mb, F, x - 0.055, x + 0.055, 0.1, H - 0.75, 0.02, 0.13, G, false); swProud(mb, F, x - 0.17, x + 0.17, H - 0.78, H - 0.45, 0, 0.2, G); for (const v of [1.4, H * 0.55]) swProud(mb, F, x - 0.09, x + 0.09, v, v + 0.05, 0, 0.14, G); }
+  for (const q of doors) {
+    for (const [a, c, v0, v1] of [[q.a - 0.08, q.a, 0, q.v1], [q.c, q.c + 0.08, 0, q.v1], [q.a - 0.08, q.c + 0.08, q.v1, q.v1 + 0.09]]) swProud(mb, F, a, c, v0, v1, 0, 0.04, K);
+    const m = (q.a + q.c) / 2;
+    swProud(mb, F, m - 0.14, m + 0.14, q.v1 + 0.3, q.v1 + 0.46, 0, 0.2, K); swProud(mb, F, m - 0.1, m + 0.1, q.v1 + 0.26, q.v1 + 0.31, 0.03, 0.18, swM('lightwarm'));
+  }
+  for (const v of o.louvres ?? []) for (let x = 2.2; x < L - 1.5; x += 3.7) { swProud(mb, F, x, x + 0.9, v, v + 0.6, 0, 0.05, C); for (let k = 0; k < 5; k++) swProud(mb, F, x + 0.06, x + 0.84, v + 0.07 + k * 0.1, v + 0.11 + k * 0.1, 0.05, 0.06, K, false); }
+  // meters and the conduit up from them; a louvre or two high up
+  if (o.meters) { const n = o.meters, x0 = Math.min(L - 0.5 * n - 0.6, 1.1); if (!open.some((q) => q.v0 < 1.9 && q.c > x0 - 0.2 && q.a < x0 + n * 0.45)) { for (let i = 0; i < n; i++) { swProud(mb, F, x0 + i * 0.42, x0 + 0.32 + i * 0.42, 1.15, 1.65, 0, 0.15, C); swProud(mb, F, x0 + 0.08 + i * 0.42, x0 + 0.24 + i * 0.42, 1.35, 1.52, 0.15, 0.21, K); } swProud(mb, F, x0 - 0.05, x0 + n * 0.42, 1.75, 1.83, 0, 0.08, C); swProud(mb, F, x0, x0 + 0.06, 1.83, H - 0.5, 0, 0.07, C); } }
+}
+
 /** a hipped roof over [x0,x1]x[z0,z1] at height y (eaves `over` beyond the walls), ridge along the longer side */
 function swHip(mb, x0, z0, x1, z1, y, h, over, roof, fascia) {
   x0 -= over; x1 += over; z0 -= over; z1 += over;
