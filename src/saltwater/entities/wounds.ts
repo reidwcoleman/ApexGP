@@ -1,4 +1,4 @@
-import { SKIN_LIGHT } from '../render/skin';
+import { CLOSE_PARS, UNTUCKED, ASIS, type Wear } from '../render/people';
 import * as THREE from 'three';
 import type { Person } from '../../people/Humans';
 
@@ -8,6 +8,22 @@ import type { Person } from '../../people/Humans';
  * the person's own mesh: the head in their face, the arm in their sleeve.
  */
 const N = 8;
+/** the surface up close, before anything is spilt on it */
+const CLOSE = /* glsl */ `
+  {
+    float pt = floor(vPart + 0.5), px = length(fwidth(vRest));
+    float hem = uHem > 0.5 && vMapUv.x < 0.5 && pt > 0.5 && pt < 4.5 && vRest.y < uL0.z - 0.08 ? pplHem(a.rgb, uShirtMean, vRest.y, uL0.z - 0.08) : 0.0;
+    if (hem > 0.0 && uMode > 0.5 && uMode < 1.5) {
+      float rel = clamp((dot(a.rgb, RB_LUM) + 0.01) / (dot(uShirtMean, RB_LUM) + 0.01), 0.35, 1.6);
+      diffuseColor.rgb = mix(diffuseColor.rgb, min(uTopC * mix(1.0, rel, 0.55), vec3(0.6)), hem * gCloth * uTint);
+    }
+    if (hem < 0.5 && uLegs.a > 0.0 && vMapUv.x < 0.5 && pt < 7.5 && (pt > 5.5 || (pt > 0.5 && vRest.y < uL0.z - 0.08 && abs(vRest.x) < 0.27))) diffuseColor.rgb = pplLegs(diffuseColor.rgb, map, vMapUv, gCloth, uLegs);
+    if (uHairC.a > 0.0 && vMapUv.x >= 0.5) diffuseColor.rgb = pplScalp(diffuseColor.rgb, vRest, uSkull, uSkinRef, uHairC);
+    pO = pplClose(vRest, px, gSkin, gCloth, pH);
+    diffuseColor.rgb *= pO.x * mix(1.0, uTan, gSkin);
+    gRough = clamp(gRough + pO.y, 0.2, 1.0);
+  }
+`;
 const GLSL = /* glsl */ `
   {
     float bl = 0.0, core = 0.0;
@@ -36,7 +52,7 @@ const GLSL = /* glsl */ `
 `;
 
 export class Wounds {
-  private u = { uWound: { value: Array.from({ length: N }, () => new THREE.Vector4(0, 0, 0, 0)) }, uSplash: { value: 0 }, uIce: { value: 0 }, uChar: { value: 0 } };
+  private u = { uWound: { value: Array.from({ length: N }, () => new THREE.Vector4(0, 0, 0, 0)) }, uSplash: { value: 0 }, uIce: { value: 0 }, uChar: { value: 0 }, uLegs: { value: new THREE.Vector4() }, uTan: { value: 1 }, uHem: { value: 0 }, uHairC: { value: new THREE.Vector4() }, uSkull: { value: new THREE.Vector3() } };
   private grow: number[] = [];
   private n = 0;
   readonly material: THREE.Material;
@@ -48,13 +64,24 @@ export class Wounds {
     mat.onBeforeCompile = (sh, r) => {
       base.call(mat, sh, r);
       Object.assign(sh.uniforms, this.u);
-      const mark = 'gSkin = ( 1.0 - cloth ) * clamp( rbSkinLike( a.rgb, uSkinRef ), 0.0, 1.0 );\n}';
+      const mark = 'gSkin = ( 1.0 - cloth ) * clamp( rbSkinLike( a.rgb, uSkinRef ), 0.0, 1.0 );\n}', line = mark.slice(0, -2);
       sh.fragmentShader = sh.fragmentShader
         .replace('uniform sampler2D uHeadMap;', `uniform vec4 uWound[${N}]; uniform float uSplash; uniform float uIce; uniform float uChar; uniform sampler2D uHeadMap;`)
-        .replace(mark, mark + GLSL)
-        .replace('#include <lights_fragment_end>', SKIN_LIGHT('gSkin'));
+        .replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>\nuniform vec4 uLegs, uHairC; uniform vec3 uSkull; uniform float uTan, uHem; float pH; vec2 pO;\n${CLOSE_PARS}`)
+        .replace(mark, line + CLOSE + '}\n' + GLSL)
+        .replace('#include <lights_physical_fragment>', 'if (pH != 0.0) normal = pplBump(-vViewPosition, normal, pH);\n#include <lights_physical_fragment>');
     };
-    mat.customProgramCacheKey = () => 'sw-person-wounds-2';
+    mat.customProgramCacheKey = () => 'sw-person-wounds-6';
+  }
+
+  /** their trousers and how tanned they are (render/people.ts) */
+  wear(w: Wear = ASIS) {
+    this.u.uLegs.value.copy(w.legs);
+    this.u.uTan.value = w.skin;
+    this.u.uHem.value = UNTUCKED.has(this.p.asset.body.meta.name) ? 1 : 0;
+    this.u.uHairC.value.copy(w.hair);
+    const lm = this.p.asset.lm.pos, hd = lm.Head ?? lm.neck_01;
+    this.u.uSkull.value.set(0, hd.y + 0.085, hd.z + 0.01);
   }
 
   /** a wound at a world point, r metres across once it has soaked through */

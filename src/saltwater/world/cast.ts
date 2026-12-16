@@ -47,6 +47,9 @@ export const BEACHED = { men: ['Sports_Male_01', 'Sports_Male_01', 'Male_Adult_0
 export const BUILDERS = ['Construction_Male_03', 'Construction_Male_07', 'Construction_Female_01'];
 /** their clothes are never dyed */
 export const PLAIN = new Set([...OFFICE, ...BUILDERS, 'Chef_Female_01', 'Medical_Female_01', 'Security_Male_01', 'Sports_Male_01', 'Sports_Female_01', 'Gardener_Male_01', 'Delivery_Male_01', 'Pilot_Female_02', 'Female_Adult_06', 'Female_Party_02', 'Male_Adult_03', 'Male_Adult_13', 'Male_Adult_15']);
+/** whose hair can be another colour: dark, and all of it hair (the fair ones, the caps and scarves keep what they have) */
+const DYES = new Set(['Business_Female_01', 'Female_Adult_02', 'Female_Adult_03', 'Female_Adult_05', 'Female_Adult_08', 'Male_Adult_01', 'Male_Adult_05', 'Male_Adult_07', 'Male_Adult_08', 'Male_Adult_09', 'Male_Adult_10', 'Sports_Female_02']);
+export const HATS = { has: (n: string) => !DYES.has(n) };
 /** everybody the streets need, the ones seen most first */
 export const EVERYBODY = [...new Set([...CAST.deco.day, ...CAST.calle.day, ...OFFICE, ...OUT, ...BEACHED.men, ...BEACHED.women, ...BUILDERS, ...Object.values(CAST).flatMap((c) => [...c.day, ...(c.night ?? [])])])];
 export const isWoman = (n: string) => n.includes('Female');

@@ -1,3 +1,4 @@
+import { PLAIN, HATS } from '../world/cast';
 import * as THREE from 'three';
 import type { CityMap } from '../world/map';
 import type { PeopleKit } from '../../people/Humans';
@@ -95,7 +96,8 @@ export class Peds {
     u.uTopC.value.copy(f.tint);
     u.uTint.value = f.dyed;
     u.uMode.value = f.dyed > 0 ? 1 : 0;
-    h.person.root.children[0].scale.setScalar(f.size);
+    const w = h.wear(f.seed, PLAIN.has(name), HATS.has(name));
+    h.person.root.children[0].scale.set(f.size * w.girth, f.size, f.size);
     h.ai = { edge: f.edge, side: f.side, dir: f.dir, s: f.s, off: f.off, speed: f.speed, pause: f.pause, fear: f.fear, fleeFrom: new THREE.Vector2(f.x - f.fx, f.z - f.fz), goal: f.goal ? new THREE.Vector2(f.goal.x, f.goal.z) : null, spot: f.spot, k: f.s } as PedAI;
     if (f.with && !f.spot) {
       const g = f.with, ai = h.ai as PedAI;
@@ -119,6 +121,7 @@ export class Peds {
     const C = this.crowd!, ai = h.ai as PedAI, u = (h.person.body.material as THREE.Material).userData.cloth as Record<string, THREE.IUniform>;
     const f = C.take(h.person.asset.body.meta.name, u.uTopC.value, u.uMode.value ? u.uTint.value : 0, h.person.root.children[0].scale.y);
     if (!f) return false;
+    if (h.seed) f.seed = h.seed;
     Object.assign(f, { x: h.pos.x, y: h.pos.y, z: h.pos.z, h: h.heading, edge: ai.edge, side: ai.side, dir: ai.dir, s: ai.s, off: ai.off ?? 0.55, speed: ai.speed, pause: ai.pause, goal: ai.goal ? { x: ai.goal.x, z: ai.goal.y } : null, clip: ai.speed > 2 ? 'jog' : 'walk' });
     if (ai.spot) {
       f.spot = ai.spot;

@@ -5,10 +5,12 @@ import { litePeople } from '../assets/kit';
 import { noFarShadow } from './sky';
 import { shared } from '../render/kitMaterial';
 import { SKIN_LIGHT } from '../render/skin';
+import { CLOSE_PARS, UNTUCKED, wearOf, type Wear } from '../render/people';
+import { NOISE_GLSL } from '../../people/shading';
 import { L, L_GLSL, SHADOW_GLSL, LITE } from '../lite/lite';
 import type { CityMap } from './map';
 import type { CollisionWorld } from '../physics/collide';
-import { CAST, BEACHED, BUILDERS, EVERYBODY, PLAIN, isWoman, whoIsHere } from './cast';
+import { CAST, BEACHED, BUILDERS, EVERYBODY, PLAIN, HATS, isWoman, whoIsHere } from './cast';
 
 /**
  * The city's people beyond the few dozen real ones (game/peds.ts). Everybody here is an instance: each body's clips are
@@ -59,6 +61,9 @@ export interface Folk {
   body: number;
   tint: THREE.Color;
   dyed: number;
+  /** one number that says the rest of what they look like (render/people.ts), and what it came to */
+  seed: number;
+  wear?: Wear;
   size: number;
   clip: CrowdClip;
   phase: number;
@@ -88,6 +93,10 @@ interface Body {
   far: THREE.InstancedMesh[];
   anim: THREE.InstancedBufferAttribute;
   look: THREE.InstancedBufferAttribute;
+  legs: THREE.InstancedBufferAttribute;
+  legsF: THREE.InstancedBufferAttribute;
+  hair: THREE.InstancedBufferAttribute;
+  hairF: THREE.InstancedBufferAttribute;
   animF: THREE.InstancedBufferAttribute;
   lookF: THREE.InstancedBufferAttribute;
   n: number;
@@ -118,12 +127,14 @@ const DYE = /* glsl */ `
   vec3 a = diffuseColor.rgb;
   if (vMapUv.x < 0.5) {
     float cloth = texture2D(uMask, vMapUv).r, lm = dot(a, LM);
-    float shirt = cloth * vShirt;
+    float above = max(smoothstep(uWaist - 0.004, uWaist + 0.004, vRest.y), uHem * pplHem(a, uShirtMean, vRest.y, uWaist)), shirt = cloth * vShirt.x * above;
+    if (vLegs.a > 0.0) a = pplLegs(a, PMAP, vMapUv, cloth * min(1.0, vShirt.y + vShirt.x * (1.0 - above)), vLegs);
     float rel = clamp((lm + 0.01) / (dot(uShirtMean, LM) + 0.01), 0.35, 1.6);
     a = mix(a, min(vLook.rgb * mix(1.0, rel, 0.55), vec3(0.6)), shirt * vLook.a);
     a *= min(1.0, 0.5 / max(dot(a, LM), 1e-3));
-  }
+  } else if (vTress.a > 0.0) a = pplScalp(a, vRest, uSkull, uSkinRef, vTress);
   diffuseColor.rgb = a;
+  diffuseColor.rgb *= mix(1.0, vTan, vMapUv.x < 0.5 ? 1.0 - texture2D(uMask, vMapUv).r : 1.0);
 }`;
 
 const uT = { value: 0 };
@@ -170,14 +181,22 @@ export class Crowd {
   async build(frame: () => Promise<void>, near?: THREE.Vector3) {
     const order: string[] = [];
     if (LITE) for (let i = 0; i < MEN.length; i++) order.push(MEN[i], ...(WOMEN[i] ? [WOMEN[i]] : []), ...(WORKERS[i - 2] ? [WORKERS[i - 2]] : []));
-    // (one of each first, so the street fills at once, then the rest of the town)
+    // (whoever lives round here first, in a new order every time and men and women by turns, then the rest of the town)
     else {
       const local = near ? CAST[this.map.zoneAt(near.x, near.z)] : undefined;
-      order.push(...new Set(['Male_Adult_01', 'Female_Adult_01', ...(local?.day ?? []), ...EVERYBODY]));
+      const mixed = (l: string[]) => {
+        const q = [...new Set(l)].map((n) => ({ n, k: this.r() })).sort((a, b) => a.k - b.k).map((x) => x.n), w = q.filter(isWoman), m = q.filter((n) => !isWoman(n)), out: string[] = [];
+        while (w.length || m.length) out.push(...w.splice(0, 1), ...m.splice(0, 1));
+        return out;
+      };
+      order.push(...new Set([...mixed(local?.day ?? []), ...EVERYBODY]));
     }
-    for (const name of order) {
+    // (the next few are already on their way down while this one is made ready)
+    const coming = new Map<string, Promise<RbAvatar | null>>(), fetchOne = (n: string) => { if (!this.people.avatars.has(n) && !coming.has(n)) coming.set(n, loadAvatar(n).catch(() => null)); };
+    for (const [at, name] of order.entries()) {
+      for (const n of order.slice(at, at + (LITE ? 1 : 5))) fetchOne(n);
       // (one that will not come down is left out: the street does without)
-      const av = this.people.avatars.get(name) ?? (await loadAvatar(name).catch(() => null));
+      const av = this.people.avatars.get(name) ?? (await (coming.get(name) ?? null));
       if (!av) continue;
       this.people.avatars.set(name, av);
       const [s1, s2, h1, h2] = await Promise.all((['skin', 'skin2', 'hair', 'hair2'] as const).map((p) => litePeople(name, p)));
@@ -189,7 +208,7 @@ export class Crowd {
       (WORKERS.includes(name) || BUILDERS.includes(name) ? this.workers : !isWoman(name) ? this.men : this.women).push(i);
       this.recast();
       // (the street fills as they come)
-      if (this.men.length && this.women.length) this.ready = true;
+      if (this.men.length && this.women.length && (LITE || this.bodies.length >= 6)) this.ready = true;
     }
   }
 
@@ -207,6 +226,7 @@ export class Crowd {
       const g = this.someone(f.spot?.who, !!f.spot && f.x > 640 && f.x < 735 && Math.abs(f.z) < 560 && f.spot.clip !== 'work', f.x, f.z);
       if (g.body === f.body) continue;
       f.body = g.body;
+      f.wear = undefined;
       f.dyed = f.spot?.tint !== undefined ? f.dyed : g.dyed;
       if (f.spot?.tint === undefined) f.tint = g.tint;
     }
@@ -242,11 +262,11 @@ export class Crowd {
     const asset = p.asset;
     p.root.traverse((o) => void ((o as THREE.Mesh).material as THREE.Material)?.dispose?.());
     // ---- geometry: two bones a vertex
-    const geo = (src: THREE.BufferGeometry, index: THREE.BufferAttribute | null, anim: THREE.InstancedBufferAttribute, look: THREE.InstancedBufferAttribute) => {
+    const geo = (src: THREE.BufferGeometry, index: THREE.BufferAttribute | null, anim: THREE.InstancedBufferAttribute, look: THREE.InstancedBufferAttribute, legs: THREE.InstancedBufferAttribute, tress: THREE.InstancedBufferAttribute) => {
       const g = new THREE.BufferGeometry(), si = src.getAttribute('skinIndex'), sw = src.getAttribute('skinWeight'), n = si.count;
       const cache = src.userData as { b?: THREE.BufferAttribute; w?: THREE.BufferAttribute; s?: THREE.BufferAttribute };
       if (!cache.b) {
-        const B = new Uint8Array(n * 2), W = new Uint8Array(n * 2), S = new Uint8Array(n), part = src.getAttribute('aPart'), y0 = asset.lm.waistY - 0.08;
+        const B = new Uint8Array(n * 2), W = new Uint8Array(n * 2), S = new Uint8Array(n * 2), part = src.getAttribute('aPart');
         for (let i = 0; i < n; i++) {
           let a = 0, b = 1;
           if (sw.getComponent(i, b) > sw.getComponent(i, a)) [a, b] = [b, a];
@@ -258,11 +278,12 @@ export class Crowd {
           W[i * 2] = Math.round((sw.getComponent(i, a) / t) * 255);
           W[i * 2 + 1] = 255 - W[i * 2];
           const q = part ? part.getX(i) : 0;
-          S[i] = q > 0.5 && q < 4.5 && src.getAttribute('position').getY(i) > y0 ? 255 : 0;
+          S[i * 2] = q > 0.5 && q < 4.5 ? 255 : 0;
+          S[i * 2 + 1] = q > 5.5 && q < 7.5 ? 255 : 0;
         }
         cache.b = new THREE.BufferAttribute(B, 2);
         cache.w = new THREE.BufferAttribute(W, 2, true);
-        cache.s = new THREE.BufferAttribute(S, 1, true);
+        cache.s = new THREE.BufferAttribute(S, 2, true);
       }
       for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, src.getAttribute(k));
       g.setAttribute('aBone', cache.b);
@@ -270,6 +291,8 @@ export class Crowd {
       g.setAttribute('aShirt', cache.s!);
       g.setAttribute('iAnim', anim);
       g.setAttribute('iLook', look);
+      g.setAttribute('iLegs', legs);
+      g.setAttribute('iHair', tress);
       // (somebody given another head has other vertices: the short list is not for them)
       g.setIndex(index && +index.name === src.getAttribute('position').count ? index : src.index);
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 1.4);
@@ -277,8 +300,8 @@ export class Crowd {
     };
     const cap = LITE ? 14 : 26;
     const at = () => new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
-    const b: Body = { name, clips, near: [], far: [], anim: at(), look: at(), animF: at(), lookF: at(), n: 0, nf: 0 };
-    const u = { tBones: { value: bones }, uCrowdT: uT, uMask: { value: asset.body.mask }, uShirtMean: { value: new THREE.Color().fromArray(asset.body.meta.shirt) } };
+    const b: Body = { name, clips, near: [], far: [], anim: at(), look: at(), animF: at(), lookF: at(), legs: at(), legsF: at(), hair: at(), hairF: at(), n: 0, nf: 0 };
+    const u = { uHem: { value: UNTUCKED.has(name) ? 1 : 0 }, uSkinRef: { value: asset.skinRef }, uWaist: { value: asset.lm.waistY - 0.08 }, uSkull: { value: new THREE.Vector3(0, (asset.lm.pos.Head ?? asset.lm.pos.neck_01).y + 0.085, (asset.lm.pos.Head ?? asset.lm.pos.neck_01).z + 0.01) }, tBones: { value: bones }, uCrowdT: uT, uMask: { value: asset.body.mask }, uShirtMean: { value: new THREE.Color().fromArray(asset.body.meta.shirt) } };
     const skin = crowdMaterial(u, asset.body.map, LITE ? null : asset.body.normal, false), hair = asset.hair && asset.head.hairMap ? crowdMaterial(u, asset.head.hairMap, null, true) : null;
     const mesh = (g: THREE.BufferGeometry, m: THREE.Material, far: boolean) => {
       const q = new THREE.InstancedMesh(g, m, cap);
@@ -291,15 +314,15 @@ export class Crowd {
       noFarShadow(q);
       this.group.add(q);
     };
-    mesh(geo(asset.geometry, idx[0], b.anim, b.look), skin, false);
-    mesh(geo(asset.geometry, idx[1], b.animF, b.lookF), skin, true);
-    if (hair) mesh(geo(asset.hair!, idx[2], b.anim, b.look), hair, false), mesh(geo(asset.hair!, idx[3], b.animF, b.lookF), hair, true);
+    mesh(geo(asset.geometry, idx[0], b.anim, b.look, b.legs, b.hair), skin, false);
+    mesh(geo(asset.geometry, idx[1], b.animF, b.lookF, b.legsF, b.hairF), skin, true);
+    if (hair) mesh(geo(asset.hair!, idx[2], b.anim, b.look, b.legs, b.hair), hair, false), mesh(geo(asset.hair!, idx[3], b.animF, b.lookF, b.legsF, b.hairF), hair, true);
     return b;
   }
 
   // ------------------------------------------------------------------- who is about
   private blank(body: number): Folk {
-    return { x: 0, y: 0, z: 0, h: 0, body, tint: SHIRTS[Math.floor(this.r() * SHIRTS.length)], dyed: this.r() < 0.62 ? 0.55 + this.r() * 0.4 : 0, size: 0.94 + this.r() * 0.1, clip: 'idle', phase: this.r(), rate: 1, spot: null, edge: 0, side: 1, dir: 1, s: 0, off: 0.55, speed: 1.2, pause: 0, goal: null, with: null, fear: 0, fx: 0, fz: 0, gone: false };
+    return { x: 0, y: 0, z: 0, h: 0, body, tint: SHIRTS[Math.floor(this.r() * SHIRTS.length)], dyed: this.r() < 0.62 ? 0.55 + this.r() * 0.4 : 0, size: 0.94 + this.r() * 0.1, seed: 0.001 + this.r(), clip: 'idle', phase: this.r(), rate: 1, spot: null, edge: 0, side: 1, dir: 1, s: 0, off: 0.55, speed: 1.2, pause: 0, goal: null, with: null, fear: 0, fx: 0, fz: 0, gone: false };
   }
   /** (two of the men have come dressed for the sea: on the sand they are most of them, in town never) */
   private swim: number[] = [];
@@ -515,15 +538,19 @@ export class Crowd {
       const b = this.bodies[f.body], cl = b.clips.get(f.clip) ?? b.clips.get('idle')!, far = vd + Math.abs(cy - f.y) * 0.5 > (LITE ? 26 : 46);
       const k = far ? b.nf : b.n, mesh = far ? b.far : b.near, cap = mesh[0].instanceMatrix.count;
       if (k >= cap) continue;
-      if (vd < 70) this.seen.add(f);
+      if (vd < 38) this.seen.add(f);
+      const w = (f.wear ??= wearOf(f.seed, PLAIN.has(b.name), HATS.has(b.name)));
       const M = mesh[0].instanceMatrix.array as Float32Array, o = k * 16, c = Math.cos(f.h) * f.size, s = Math.sin(f.h) * f.size;
       if (f.spot?.lie) {
         // on their back: head away from where they'd face
         M.set([c, 0, -s, 0, -s, 0, -c, 0, 0, f.size, 0, 0, f.x + s * 0.9, f.y + 0.11, f.z + c * 0.9, 1], o);
-      } else M.set([c, 0, -s, 0, 0, f.size, 0, 0, s, 0, c, 0, f.x, f.y, f.z, 1], o);
+      } else M.set([c * w.girth, 0, -s * w.girth, 0, 0, f.size, 0, 0, s, 0, c, 0, f.x, f.y, f.z, 1], o);
       const sp = f.clip === 'walk' ? f.speed / 1.05 : f.clip === 'jog' ? f.speed / 2.4 : f.clip === 'run' ? 1.4 : f.rate;
       (far ? b.animF : b.anim).setXYZW(k, cl.row, cl.n, f.phase, cl.rate * Math.round(sp * 8) / 8);
       (far ? b.lookF : b.look).setXYZW(k, f.tint.r, f.tint.g, f.tint.b, f.dyed);
+      (far ? b.legsF : b.legs).setXYZW(k, w.legs.x, w.legs.y, w.legs.z, w.legs.w);
+      // (hair's share is whole tenths, how tanned they are rides on top: one number less to send)
+      (far ? b.hairF : b.hair).setXYZW(k, w.hair.x, w.hair.y, w.hair.z, w.hair.w > 0 ? 2 + w.skin : w.skin);
       if (far) b.nf++;
       else b.n++;
     }
@@ -532,13 +559,13 @@ export class Crowd {
       a.addUpdateRange(0, n);
       a.needsUpdate = true;
     };
-    for (const b of this.bodies) for (const [list, n, an, lk] of [[b.near, b.n, b.anim, b.look], [b.far, b.nf, b.animF, b.lookF]] as const) {
+    for (const b of this.bodies) for (const [list, n, an, lk, lg, hr] of [[b.near, b.n, b.anim, b.look, b.legs, b.hair], [b.far, b.nf, b.animF, b.lookF, b.legsF, b.hairF]] as const) {
       for (const m of list) {
         if (m !== list[0] && n) (m.instanceMatrix.array as Float32Array).set((list[0].instanceMatrix.array as Float32Array).subarray(0, n * 16));
         m.count = n;
         if (n) send(m.instanceMatrix, n * 16);
       }
-      if (n) send(an, n * 4), send(lk, n * 4);
+      if (n) send(an, n * 4), send(lk, n * 4), send(lg, n * 4), send(hr, n * 4);
     }
   }
 
@@ -664,25 +691,36 @@ export class Crowd {
 
 // --------------------------------------------------------------------------------------- how they are drawn
 type U = Record<string, THREE.IUniform>;
+/** (these normal maps keep how rough the surface is in blue: the third axis has to be worked out) */
+const CROWD_N = THREE.ShaderChunk.normal_fragment_maps.replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;', 'vec3 mapN = vec3(cNS.xy * 2.0 - 1.0, 0.0);\nmapN.z = sqrt(max(0.0, 1.0 - dot(mapN.xy, mapN.xy)));');
 function crowdMaterial(u: U, map: THREE.Texture, normalMap: THREE.Texture | null, hair: boolean): THREE.Material {
   const pose = (sh: { vertexShader: string; uniforms: U }) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', `#include <common>\n${SKIN_VS}\nattribute vec4 iLook;\nattribute float aShirt;\nvarying vec4 vLook;\nvarying float vShirt;`)
+      .replace('#include <common>', `#include <common>\n${SKIN_VS}\nattribute vec4 iLook, iLegs, iHair;\nattribute vec2 aShirt;\nvarying vec4 vLook, vLegs, vTress;\nvarying vec2 vShirt;\nvarying float vTan;\nvarying vec3 vRest;`)
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nmat4 cP = cPose();\nobjectNormal = mat3(cP) * objectNormal;')
-      .replace('#include <begin_vertex>', `${'#include <begin_vertex>'}\nvLook = iLook; vShirt = aShirt;\ntransformed = (cP * vec4(transformed, 1.0)).xyz;`);
+      .replace('#include <begin_vertex>', `${'#include <begin_vertex>'}\nvLook = iLook; vShirt = aShirt; vLegs = iLegs; vTan = iHair.a > 1.5 ? iHair.a - 2.0 : iHair.a; vTress = vec4(iHair.rgb, iHair.a > 1.5 ? 0.9 : 0.0); vRest = position;\ntransformed = (cP * vec4(transformed, 1.0)).xyz;`);
   };
-  const m = new THREE.MeshStandardMaterial({ map, normalMap, roughness: hair ? 0.88 : 0.78, metalness: 0, ...(hair ? { alphaTest: 0.45, side: THREE.DoubleSide } : {}) });
+  const m = new THREE.MeshStandardMaterial({ map, normalMap, roughness: hair ? 0.88 : 0.78, metalness: 0, ...(hair ? { alphaTest: 0.45, side: THREE.DoubleSide, envMapIntensity: 0.5 } : {}) });
   m.name = 'crowd';
   m.onBeforeCompile = (sh) => {
     pose(sh);
     if (!hair)
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <roughnessmap_fragment>', 'float cSkin = vMapUv.x < 0.5 ? 1.0 - texture2D(uMask, vMapUv).r : 1.0;\nfloat roughnessFactor = mix(0.8, 0.5, cSkin);')
+        .replace('#include <roughnessmap_fragment>', 'vec4 cNS = texture2D(normalMap, vMapUv);\nfloat cSkin = vMapUv.x < 0.5 ? 1.0 - texture2D(uMask, vMapUv).r : 1.0;\nfloat roughnessFactor = mix(0.88, 0.5, cNS.b);')
         .replace('#include <lights_fragment_end>', SKIN_LIGHT('cSkin'));
-    if (!hair) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uMask;\nuniform vec3 uShirtMean;\nvarying vec4 vLook;\nvarying float vShirt;').replace('#include <map_fragment>', `#include <map_fragment>\n${DYE}`);
+    if (!hair) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D uMask;\nuniform vec3 uShirtMean;\nuniform float uWaist, uHem;\nuniform vec3 uSkull, uSkinRef;\nvarying vec4 vLook, vLegs, vTress;\nvarying vec2 vShirt;\nvarying float vTan;\nvarying vec3 vRest;\n${NOISE_GLSL}`)
+        // (the close-up work reads the colour map: after it is declared)
+        .replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>\n${CLOSE_PARS}`)
+        .replace('#include <normal_fragment_maps>', `${CROWD_N}\nif (vViewPosition.z < 14.0) {\n  float pH; vec2 pO = pplClose(vRest, length(fwidth(vRest)), cSkin, 1.0 - cSkin, pH);\n  diffuseColor.rgb *= pO.x;\n  roughnessFactor = clamp(roughnessFactor + pO.y, 0.2, 1.0);\n  normal = pplBump(-vViewPosition, normal, pH);\n}`)
+       .replace('#include <map_fragment>', `#include <map_fragment>\n${DYE.replace('PMAP', 'map')}`);
+    else
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>\nvarying vec4 vTress;\nvarying vec3 vRest;\nuniform vec3 uSkull;\n${NOISE_GLSL}\n${CLOSE_PARS}`)
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = pplRound(normal, vRest, uSkull, -vViewPosition);')
+        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = pplHair(diffuseColor.rgb, map, vMapUv, vTress, length(fwidth(vViewPosition)));');
   };
-  m.customProgramCacheKey = () => 'sw-crowd3' + (hair ? 'h' : 's');
+  m.customProgramCacheKey = () => 'sw-crowd8' + (hair ? 'h' : 's');
   // (their shadow walks too)
   const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, ...(hair ? { map, alphaTest: 0.45 } : {}) });
   d.onBeforeCompile = (sh) => {
@@ -697,12 +735,12 @@ function crowdMaterial(u: U, map: THREE.Texture, normalMap: THREE.Texture | null
       side: hair ? THREE.DoubleSide : THREE.FrontSide,
       vertexShader: `${L_GLSL}
 ${SKIN_VS}
-attribute vec4 iLook; attribute float aShirt;
-varying vec4 vLook; varying float vShirt; varying vec2 vMapUv; varying vec3 vLit; varying float vD;
+attribute vec4 iLook, iLegs, iHair; attribute vec2 aShirt; varying vec3 vRest;
+varying vec4 vLook, vLegs, vTress; varying vec2 vShirt; varying float vTan; varying vec2 vMapUv; varying vec3 vLit; varying float vD;
 ${SHADOW_GLSL}
 void main() {
   mat4 cP = cPose();
-  vMapUv = uv; vLook = iLook; vShirt = aShirt;
+  vMapUv = uv; vRest = position; vLook = iLook; vShirt = aShirt; vLegs = iLegs; vTan = iHair.a > 1.5 ? iHair.a - 2.0 : iHair.a; vTress = vec4(iHair.rgb, iHair.a > 1.5 ? 0.9 : 0.0);
   vec4 w = modelMatrix * instanceMatrix * (cP * vec4(position, 1.0));
   vec3 n = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * mat3(cP) * normal);
   vLit = uSun * ${hair ? '(abs(dot(n, uSunDir)) * 0.8 + 0.1)' : 'max(dot(n, uSunDir), 0.0)'} * liteSun(w.xyz) + mix(uDown, uUp, n.y * 0.5 + 0.5);
@@ -710,11 +748,13 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * w;
 }`,
       fragmentShader: `${L_GLSL}
-uniform sampler2D tMap, uMask; uniform vec3 uShirtMean;
-varying vec4 vLook; varying float vShirt; varying vec2 vMapUv; varying vec3 vLit; varying float vD;
+uniform sampler2D tMap, uMask; uniform vec3 uShirtMean; uniform float uWaist, uHem; uniform vec3 uSkull, uSkinRef; varying vec3 vRest;
+varying vec4 vLook, vLegs, vTress; varying vec2 vShirt; varying float vTan; varying vec2 vMapUv; varying vec3 vLit; varying float vD;
+${NOISE_GLSL}
+${CLOSE_PARS}
 void main() {
   vec4 diffuseColor = texture2D(tMap, vMapUv);
-  ${hair ? 'if (diffuseColor.a < 0.45) discard;' : DYE}
+  ${hair ? 'if (diffuseColor.a < 0.45) discard;\n  diffuseColor.rgb = pplHair(diffuseColor.rgb, tMap, vMapUv, vTress, 1.0);' : DYE.replace('PMAP', 'tMap')}
   float f = vD * uHazeD;
   gl_FragColor = vec4(mix(uHaze, diffuseColor.rgb * vLit, exp(-f * f)), 1.0);
   #include <tonemapping_fragment>

@@ -1,3 +1,5 @@
+import { CLOSE_PARS, ASIS, wearOf } from '../render/people';
+import { NOISE_GLSL } from '../../people/shading';
 import * as THREE from 'three';
 import { noFarShadow } from '../world/sky';
 import { Person, type Look, type PeopleKit } from '../../people/Humans';
@@ -167,12 +169,41 @@ export class Human {
     // (out in this sun hair at a kart driver's gloss looks like a helmet)
     this.person.root.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      if (m?.name?.startsWith('person-hair')) (m.roughness = 0.84), (m.envMapIntensity = 0.5);
+      if (m?.name?.startsWith('person-hair')) this.strands(m);
     });
     this.root = this.person.root;
     noFarShadow(this.root);
     this.root.userData.human = this;
     this.person.play('idle', { fade: 0, offset: Math.random() });
+  }
+
+  private hairU = { uHairC: { value: new THREE.Vector4() }, uSkull: { value: new THREE.Vector3() } };
+  private strands(m: THREE.MeshStandardMaterial) {
+    (m.roughness = 0.84), (m.envMapIntensity = 0.5);
+    const lm = this.person.asset.lm.pos, hd = lm.Head ?? lm.neck_01;
+    this.hairU.uSkull.value.set(0, hd.y + 0.085, hd.z + 0.01);
+    const base = m.onBeforeCompile, key = m.customProgramCacheKey();
+    m.onBeforeCompile = (sh, r) => {
+      base.call(m, sh, r);
+      Object.assign(sh.uniforms, this.hairU);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRestH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRestH = position;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('vec3 q0 = dFdx( - vViewPosition )', 'normal = pplRound(normal, vRestH, uSkull, -vViewPosition);\n  vec3 q0 = dFdx( - vViewPosition )')
+        .replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>\nuniform vec4 uHairC;\nuniform vec3 uSkull;\nvarying vec3 vRestH;\n${NOISE_GLSL}\n${CLOSE_PARS}`)
+        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = pplHair(diffuseColor.rgb, map, vMapUv, uHairC, length(fwidth(vViewPosition)));')
+        // (the strands catch the light one by one, so the shine breaks up instead of lying in a band)
+        .replace('gHairTint = diffuseColor.rgb * 1.3;\n  gHairShift = 0.0;', 'gHairTint = diffuseColor.rgb * 1.1;\n  gHairShift = (apNoise(vec3(vMapUv.x * 18.0, vMapUv.y * 420.0, 2.0)) - 0.5) * 0.5;');
+    };
+    m.customProgramCacheKey = () => key + '-sw2';
+  }
+  /** one number that says what they have on (0: the look's own) */
+  seed = 0;
+  wear(seed: number, plain: boolean, hat = plain) {
+    this.seed = seed;
+    const w = seed ? wearOf(seed, plain, hat) : ASIS;
+    this.wounds.wear(w);
+    this.hairU.uHairC.value.copy(w.hair);
+    return w;
   }
 
   get alive() {
