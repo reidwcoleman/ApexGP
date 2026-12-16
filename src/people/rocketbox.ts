@@ -104,13 +104,13 @@ function plain(src: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 const avatarP = new Map<string, Promise<RbAvatar>>();
-/** a download that fails (the host busy for a moment) is asked for again, twice, before it counts */
+/** a download that fails (the host busy for a moment) is asked for again, three times, before it counts */
 async function again<T>(get: () => Promise<T>): Promise<T> {
   for (let k = 0; ; k++)
     try {
       return await get();
     } catch (e) {
-      if (k === 2) throw e;
+      if (k === 3) throw e;
       await new Promise((r) => setTimeout(r, 700 * (k + 1)));
     }
 }

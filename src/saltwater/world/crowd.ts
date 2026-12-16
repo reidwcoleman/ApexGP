@@ -169,7 +169,9 @@ export class Crowd {
     const order: string[] = [];
     for (let i = 0; i < MEN.length; i++) order.push(MEN[i], ...(WOMEN[i] ? [WOMEN[i]] : []), ...(WORKERS[i - 2] ? [WORKERS[i - 2]] : []));
     for (const name of order) {
-      const av = this.people.avatars.get(name) ?? (await loadAvatar(name));
+      // (one that will not come down is left out: the street does without)
+      const av = this.people.avatars.get(name) ?? (await loadAvatar(name).catch(() => null));
+      if (!av) continue;
       this.people.avatars.set(name, av);
       const [s1, s2, h1, h2] = await Promise.all((['skin', 'skin2', 'hair', 'hair2'] as const).map((p) => litePeople(name, p)));
       await frame();
