@@ -1498,7 +1498,8 @@ export class Game implements MissionAPI {
     }
     // ---------------- HUD
     const fast = this.inCar ? this.inCar.speed : this.extras.ride ? Math.abs(this.extras.ride.speed) : 0;
-    this.d.pipe.speedBlur = this.story.cut ? 0 : this.jets.flying ? THREE.MathUtils.clamp((this.jets.piloted!.speed - 90) / 80, 0, 0.45) : THREE.MathUtils.clamp((fast - 24) / 30, 0, 1) * (this.inCar?.airborne ? 0.5 : 1);
+    // (a shaken camera is not speed: a crash would smear its own smoke into bars)
+    this.d.pipe.speedBlur = this.story.cut || this.shake > 0.02 ? 0 : this.jets.flying ? THREE.MathUtils.clamp((this.jets.piloted!.speed - 90) / 80, 0, 0.45) : THREE.MathUtils.clamp((fast - 24) / 30, 0, 1) * (this.inCar?.airborne ? 0.5 : 1);
     if (this.helpT > 0) this.helpT -= realDt;
     this.hud.root.classList.toggle('flying', this.jets.flying);
     this.hud.helpOn = this.helpT > 0 && !this.story.cut && !this.phone.open;
