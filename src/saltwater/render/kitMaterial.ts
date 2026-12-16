@@ -23,6 +23,9 @@ export interface KitUniforms {
   uWet: THREE.IUniform<number>;
   /** what the lamps in a room send back, per unit of albedo */
   uIndoor: THREE.IUniform<THREE.Vector3>;
+  /** the buildings as seen from above: paint, and height (world/city.ts heightField), and where that picture lies */
+  tCityH: THREE.IUniform<THREE.Texture | null>;
+  uCityH: THREE.IUniform<THREE.Vector4>;
 }
 
 export const shared: KitUniforms = {
@@ -31,6 +34,8 @@ export const shared: KitUniforms = {
   uWind: { value: 1 },
   uWet: { value: 0 },
   uIndoor: { value: new THREE.Vector3(1.3, 1.2, 1.04) },
+  tCityH: { value: null },
+  uCityH: { value: new THREE.Vector4(0, 0, 1, 1) },
 };
 
 export interface KitMatOptions {
@@ -290,6 +295,41 @@ flat varying float vKLit;
 #endif
 #ifdef KIT_DENTS
 ${CAR_SKIN}
+#endif
+#ifdef KIT_CAR
+uniform sampler2D tCityH;
+uniform vec4 uCityH;
+/** what stands down the street in this direction: a facade's colour with its windows, and how surely it is there */
+vec4 kStreetSeen(vec3 p, vec3 r) {
+  if (r.y > 0.85) return vec4(0.0);
+  vec3 q = vec3(p.x, max(p.y, 0.6), p.z);
+  vec3 d = normalize(vec3(r.x, max(r.y, 0.015), r.z));
+  float t = 7.0, sure = 0.0;
+  vec3 got = vec3(0.0);
+  for (int i = 0; i < 14; i++) {
+    vec3 a = q + d * t;
+    vec2 cu = (a.xz - uCityH.xy) / uCityH.zw;
+    if (cu.x < 0.0 || cu.y < 0.0 || cu.x > 1.0 || cu.y > 1.0) break;
+    vec4 c = texture2D(tCityH, cu);
+    float top = c.a * 255.0;
+    float here = smoothstep(-1.0, 7.0, top - a.y) * step(0.004, c.a) * exp(-t * 0.006) * (1.0 - sure);
+    if (here > 0.01) {
+      // (what it has gathered is blended, never cut: the edge of the paint's colour is divided back out)
+      float along = abs(d.x) > abs(d.z) ? a.z : a.x;
+      vec2 g = fract(vec2(along / 3.1, a.y / 3.3));
+      float win = smoothstep(0.1, 0.4, g.x) * smoothstep(0.95, 0.65, g.x) * smoothstep(0.15, 0.45, g.y) * smoothstep(0.98, 0.7, g.y);
+      vec3 wall = c.r < 0.02 * c.a ? vec3(0.09, 0.13, 0.16) : pow(c.rgb, vec3(2.2)) * 0.62;
+      float lit = step(0.62, kHash(floor(vec2(along / 3.1, a.y / 3.3)) + 3.0));
+      vec3 day = mix(wall, vec3(0.035, 0.045, 0.055), win * 0.45) * 1.5;
+      vec3 dark = wall * 0.03 + vec3(1.0, 0.72, 0.42) * win * lit * 0.5;
+      got += mix(day, dark, uNight) * here;
+      sure += here;
+      if (sure > 0.95) break;
+    }
+    t = t * 1.2 + 1.6;
+  }
+  return sure > 0.0 ? vec4(got / sure, sure * 0.8) : vec4(0.0);
+}
 #endif
 mat3 kTBN(vec3 eye_pos, vec3 surf_norm, vec2 uv) {
   vec3 q0 = dFdx(eye_pos); vec3 q1 = dFdy(eye_pos);
@@ -741,7 +781,21 @@ material.clearcoatRoughness = 0.055;
         `#include <lights_fragment_end>
 #ifdef USE_CLEARCOAT
 // waxed paint: the sky in the hood and along the shoulders reads stronger than 4 %
-if (kCoat) clearcoatSpecularIndirect *= 1.9 * (1.0 - kScuff * 0.8);
+if (kCoat) {
+  clearcoatSpecularIndirect *= 1.9 * (1.0 - kScuff * 0.8);
+#ifdef KIT_CAR
+  // and the street itself: the hotels opposite slide along the doors as you go by
+  float kcd = length(vKWorld - cameraPosition);
+  if (kcd < 60.0 && uCityH.z > 2.0) {
+    vec3 kNw = normalize((vec4(normal, 0.0) * viewMatrix).xyz), kVw = normalize(vKWorld - cameraPosition);
+    vec4 seen = kStreetSeen(vKWorld, reflect(kVw, kNw));
+    if (seen.a > 0.0) {
+      float kF = 0.045 + 0.955 * pow(1.0 - clamp(dot(-kVw, kNw), 0.0, 1.0), 5.0);
+      clearcoatSpecularIndirect = mix(clearcoatSpecularIndirect, seen.rgb * kF * 1.9 * (1.0 - kScuff * 0.8), seen.a * (1.0 - smoothstep(40.0, 60.0, kcd)));
+    }
+  }
+#endif
+}
 #endif`,
       );
     }

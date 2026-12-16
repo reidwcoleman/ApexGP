@@ -126,7 +126,16 @@ async function boot() {
   // (?nocull: draw every building and prop in range, looked at or not, to compare)
   if (params.has('nocull')) city.cullOn = false;
   mark('city');
-  const water = new Water(city.map, LITE ? undefined : city.heightField());
+  const skyline = LITE ? undefined : city.heightField();
+  if (skyline) {
+    // (smoothed for the cars' paint: a door bends what it mirrors, and six-metre steps show as blocks)
+    const soft = skyline.tex.clone();
+    soft.minFilter = soft.magFilter = THREE.LinearFilter;
+    soft.needsUpdate = true;
+    shared.tCityH.value = soft;
+  }
+  if (skyline) shared.uCityH.value.set(skyline.x0, skyline.z0, skyline.w, skyline.h);
+  const water = new Water(city.map, skyline);
   scene.add(water.mesh);
   if (!LITE) sky.skyMirrors.push({ mat: water.material, k: 1.0 });
   sky.update(0);

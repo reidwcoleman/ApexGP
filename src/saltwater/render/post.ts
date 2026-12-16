@@ -238,7 +238,7 @@ export class Pipeline {
       ao.configuration.intensity = 3.0;
       ao.configuration.halfRes = true;
       ao.configuration.gammaCorrection = false;
-      ao.setQualityMode('Low');
+      ao.setQualityMode('Medium');
       // (perf) not transparency-aware: N8AO turns that on by itself when any material is transparent, and it
       // then walks the scene three times and draws it twice more every frame for the transparent things alone.
       // Off: 14 -> 20 fps on a slow processor; the occlusion under glass and particles is all it changes
@@ -316,8 +316,8 @@ export class Pipeline {
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    // (perf) at most one render pixel per screen point: a Retina screen's 2x (or the old 1.25x) cost 1.6-4x the pixels
-    this.renderer.setPixelRatio((chromebook() ? chromebookPixelRatio(0.65) : Math.min(window.devicePixelRatio, 1)) * this.scale);
+    // sharper than one pixel a point where the screen can show it (Retina), as far as 30 a second allows (adapt)
+    this.renderer.setPixelRatio((chromebook() ? chromebookPixelRatio(0.65) : Math.min(window.devicePixelRatio, 1.4)) * this.scale);
     this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
