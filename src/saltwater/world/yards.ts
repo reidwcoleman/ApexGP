@@ -35,7 +35,7 @@ export function layYards(m: CityMap, rng: (seed: number) => () => number, occ: {
     if (!m.isLand(x, z) || roads(x, z).some((rd) => overRoad(rd, x, z, rd.walk - walk + rad * 0.5))) return false;
     for (const o of boxes.get(key(x, z)) ?? []) if (x > o.x0 - wall && x < o.x1 + wall && z > o.z0 - wall && z < o.z1 + wall) return false;
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of near.get(key(x + i * C, z + j * C)) ?? []) if (Math.hypot(q.x - x, q.z - z) < q.r + rad) return false;
-    return !m.plazas.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + rad) && !m.rects.some((q) => (q.kind === 'sand' || q.kind === 'apron' || q.kind === 'pond' || q.kind === 'dock' || q.kind === 'green' || q.kind === 'park') && x > q.x0 - 1 && x < q.x1 + 1 && z > q.z0 - 1 && z < q.z1 + 1);
+    return !m.plazas.some((q) => Math.hypot(q.x - x, q.z - z) < q.r + rad) && !m.rects.some((q) => (q.kind === 'sand' || q.kind === 'apron' || q.kind === 'pond' || q.kind === 'lot' || q.kind === 'dock' || q.kind === 'green' || q.kind === 'park') && x > q.x0 - 1 && x < q.x1 + 1 && z > q.z0 - 1 && z < q.z1 + 1);
   };
   const put = (type: string, x: number, z: number, rot: number, rad: number, scale?: number) => {
     m.props.push({ type, x, z, rot, ...(scale ? { scale } : {}) });

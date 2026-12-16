@@ -203,12 +203,15 @@ export class City {
             g.quad(orientUp(q), 'coast_sand_01', 4, [1.08, 1.0, 0.86], 1);
           }
         }
+      } else if (r.kind === 'lot') {
+        this.lot(g, marks, r);
       } else if (r.kind === 'green') {
         g.rect(r.x0, r.z0, r.x1, r.z1, Y + 0.01, 'leafy_grass', 5, [0.58, 0.84, 0.4]);
         // paths crossing the lawn
         const cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2;
-        g.rect(cx - 2, r.z0, cx + 2, r.z1, Y + 0.03, 'herringbone_pavement', 3, [1, 0.92, 0.85]);
-        g.rect(r.x0, cz - 2, r.x1, cz + 2, Y + 0.035, 'herringbone_pavement', 3, [1, 0.92, 0.85]);
+        const pw = r.use ? 1.1 : 2;
+        g.rect(cx - pw, r.z0, cx + pw, r.z1, Y + 0.03, 'herringbone_pavement', 3, [1, 0.92, 0.85]);
+        g.rect(r.x0, cz - pw, r.x1, cz + pw, Y + 0.035, 'herringbone_pavement', 3, [1, 0.92, 0.85]);
       } else if (r.kind === 'pond') {
         // muddy banks shelving into dark water
         const sides: [number[], number[], number[]][] = [
@@ -499,6 +502,56 @@ export class City {
         const cx = (ax + bx) / 2 + ox / 2, cz = (az + bz) / 2 + oz / 2;
         this.collide.add(cx, cz, Math.abs(bx - ax) / 2 + Math.abs(ox) / 2, Math.abs(bz - az) / 2 + Math.abs(oz) / 2, 0, 0.5, 'wall', -1);
       }
+    }
+  }
+
+  /** the middle of a block (world/blocks.ts): parking, a court, a pool, a garden */
+  private lot(g: GeoBuilder, marks: GeoBuilder, r: CityMap['rects'][number]) {
+    const { x0, z0, x1, z1, use } = r, w = x1 - x0, d = z1 - z0, A = w > d, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, L = Math.max(w, d), W = Math.min(w, d);
+    /** a rectangle in the lot's own measure: u along its length, v across */
+    const R = (b: GeoBuilder, u0: number, v0: number, u1: number, v1: number, y: number, layer: string, tile: number, c: [number, number, number], rough = 1) =>
+      A ? b.rect(cx + u0, cz + v0, cx + u1, cz + v1, y, layer, tile, c, rough) : b.rect(cx + v0, cz + u0, cx + v1, cz + u1, y, layer, tile, c, rough);
+    const line = (u0: number, v0: number, u1: number, v1: number, c: [number, number, number] = [0.86, 0.86, 0.83]) => R(marks, u0, v0, u1, v1, 0.034, 'flat', 1, c, 0.6);
+    const frame = (u0: number, v0: number, u1: number, v1: number, t = 0.06) => (line(u0, v0, u1, v0 + t), line(u0, v1 - t, u1, v1), line(u0, v0, u0 + t, v1), line(u1 - t, v0, u1, v1));
+    const hu = L / 2, hv = W / 2;
+    if (use === 'parking') {
+      R(g, -hu, -hv, hu, hv, 0.02, 'asphalt_02', 6, [0.95, 0.95, 0.95]);
+      for (const s of [-1, 1]) for (let u = -hu + 2; u < hu - 1.8; u += 2.8) line(u - 0.05, s > 0 ? hv - 5.2 : -hv + 0.3, u + 0.05, s > 0 ? hv - 0.3 : -hv + 5.2);
+    } else if (use === 'court') {
+      R(g, -hu, -hv, hu, hv, 0.02, 'concrete_floor_01', 5, [0.5, 0.2, 0.15]);
+      R(g, -hu + 1.2, -hv + 1.2, hu - 1.2, hv - 1.2, 0.027, 'concrete_floor_01', 5, [0.1, 0.32, 0.36]);
+      frame(-hu + 1.2, -hv + 1.2, hu - 1.2, hv - 1.2);
+      line(-0.03, -hv + 1.2, 0.03, hv - 1.2);
+      for (const s of [-1, 1]) frame(s > 0 ? hu - 7 : -hu + 1.2, -2.45, s > 0 ? hu - 1.2 : -hu + 7, 2.45);
+      for (let k = 0; k < 20; k++) { const a = (k / 20) * 6.2832; line(Math.cos(a) * 1.8 - 0.2, Math.sin(a) * 1.8 - 0.03, Math.cos(a) * 1.8 + 0.2, Math.sin(a) * 1.8 + 0.03); }
+    } else if (use === 'pitch') {
+      R(g, -hu, -hv, hu, hv, 0.02, 'leafy_grass', 3, [0.34, 0.62, 0.26]);
+      frame(-hu + 1, -hv + 1, hu - 1, hv - 1, 0.1);
+      line(-0.05, -hv + 1, 0.05, hv - 1);
+      for (const s of [-1, 1]) {
+        frame(s > 0 ? hu - 7 : -hu + 1, -5, s > 0 ? hu - 1 : -hu + 7, 5, 0.1);
+        // the goal: two posts and a bar
+        const u = s * (hu - 0.9), bar = (a: number, b: number, y0: number, y1: number) => (A ? g.box(cx + u - 0.05, y0, cz + a, cx + u + 0.05, y1, cz + b, 'flat', 1, [0.9, 0.9, 0.9]) : g.box(cx + a, y0, cz + u - 0.05, cx + b, y1, cz + u + 0.05, 'flat', 1, [0.9, 0.9, 0.9]));
+        bar(-2.5, -2.4, 0, 2); bar(2.4, 2.5, 0, 2); bar(-2.5, 2.5, 1.95, 2.05);
+      }
+    } else if (use === 'pool') {
+      R(g, -hu, -hv, hu, hv, 0.02, 'terrazzo_tiles', 3, [0.98, 0.95, 0.9]);
+      const pu = hu - 4.4, pv = hv - 4.2;
+      for (const [a, b, c, e] of [[-pu - 0.4, -pv - 0.4, pu + 0.4, -pv], [-pu - 0.4, pv, pu + 0.4, pv + 0.4], [-pu - 0.4, -pv, -pu, pv], [pu, -pv, pu + 0.4, pv]]) {
+        if (A) g.box(cx + a, 0, cz + b, cx + c, 0.13, cz + e, 'concrete_floor_01', 2, [1, 0.99, 0.96]);
+        else g.box(cx + b, 0, cz + a, cx + e, 0.13, cz + c, 'concrete_floor_01', 2, [1, 0.99, 0.96]);
+      }
+      R(g, -pu, -pv, pu, pv, 0.075, 'flat', 1.2, [0.05, 0.42, 0.52], 0.04);
+      for (let v = -pv + 1.6; v < pv - 1; v += 2) R(marks, -pu + 0.8, v - 0.09, pu - 0.8, v + 0.09, 0.08, 'flat', 1, [0.02, 0.2, 0.3], 0.05);
+    } else if (use === 'garden') {
+      R(g, -hu, -hv, hu, hv, 0.015, 'gravel_concrete_03', 3, [0.95, 0.9, 0.8]);
+      for (let u = -hu + 2.4; u < hu - 2; u += 3.2) for (const s of [-1, 1]) {
+        const v = s * W * 0.25, e = W * 0.19, b = (a0: number, b0: number, a1: number, b1: number, h: number, layer: string, c: [number, number, number]) => (A ? g.box(cx + a0, 0, cz + b0, cx + a1, h, cz + b1, layer, 2, c) : g.box(cx + b0, 0, cz + a0, cx + b1, h, cz + a1, layer, 2, c));
+        b(u - 0.85, v - e, u + 0.85, v + e, 0.3, 'brown_planks_05', [0.62, 0.48, 0.36]);
+        R(g, u - 0.77, v - e + 0.08, u + 0.77, v + e - 0.08, 0.306, 'gravel_concrete_03', 2, [0.2, 0.13, 0.09]);
+      }
+    } else {
+      R(g, -hu, -hv, hu, hv, 0.02, 'concrete_pavers_02', 3, [0.92, 0.84, 0.76]);
     }
   }
 

@@ -114,7 +114,7 @@ export class Grass {
     for (const q of m.rects) {
       if (x < q.x0 || x > q.x1 || z < q.z0 || z > q.z1) continue;
       if (q.kind === 'park') return !(x > q.x0 + 9.5 && x < q.x0 + 16.5);
-      if (q.kind === 'green') return Math.abs(x - (q.x0 + q.x1) / 2) > 2.4 && Math.abs(z - (q.z0 + q.z1) / 2) > 2.4;
+      if (q.kind === 'green') { const p = q.use ? 1.5 : 2.4; return Math.abs(x - (q.x0 + q.x1) / 2) > p && Math.abs(z - (q.z0 + q.z1) / 2) > p; }
       if (q.kind === 'sand' || q.kind === 'dock' || q.kind === 'plaza' || q.kind === 'lot' || q.kind === 'apron' || q.kind === 'pond') return false;
       if (q.kind === 'swamp' || q.kind === 'land') land = true;
     }

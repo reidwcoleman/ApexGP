@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { steep, type CityMap, type Edge, type Node } from '../world/map';
+import { steep, type CityMap, type Edge, type Node, type Road } from '../world/map';
 import { Vehicle } from '../entities/vehicle';
 import type { Kit } from '../assets/kit';
 import type { Textures } from '../world/city';
@@ -419,15 +419,17 @@ export class Traffic {
     return { edge: e.id, dir, lane, s, speed: 0, cruise, turn: null, loose: 0, waitT: 0, honk: 0, fleeing: false };
   }
 
-  private stopDist(n: Node, rd: { width: number; slant?: boolean }) {
+  private stopDist(n: Node, rd: Road) {
     if (n.roads.length < 2) return 0;
+    // (a bend in one winding street is not a junction: just enough room to round it off)
+    if (n.edges.length === 2 && n.roads.every((id) => this.map.roads[id].slant)) return 2.4;
     let w = 0;
     for (const id of n.roads) {
       const r2 = this.map.roads[id];
       w = Math.max(w, r2.width / 2 + r2.walk);
     }
     // (a road that comes in at a slant stops further back: the corner beside it is a sharp one, and cars swing wide round it)
-    return w + 1.0 + (rd.slant && n.edges.length > 2 ? 5 : 0);
+    return w + 1.0 + (rd.slant && n.edges.length > 2 && Math.min(Math.abs(rd.x1 - rd.x0), Math.abs(rd.z1 - rd.z0)) > 0.5 * Math.hypot(rd.x1 - rd.x0, rd.z1 - rd.z0) ? 5 : 0);
   }
 
   /** the way on from a junction: straight about half the time, never back where it came from unless there is nowhere else */

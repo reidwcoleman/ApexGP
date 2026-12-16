@@ -1,5 +1,6 @@
 import { CAR_SPECS, pickCar } from '../entities/cars';
 import { layVenues, type Places } from './venues';
+import { layBlocks } from './blocks';
 import { layYards, type Wire } from './yards';
 import { LITE } from '../lite/lite';
 /**
@@ -66,6 +67,8 @@ export interface Rect {
   x1: number;
   z1: number;
   kind: 'land' | 'sand' | 'park' | 'plaza' | 'lot' | 'swamp' | 'dock' | 'pond' | 'green' | 'apron';
+  /** what a 'lot' (or a pocket park) in the middle of a block is (blocks.ts) */
+  use?: 'parking' | 'court' | 'pool' | 'garden' | 'park' | 'yard' | 'pitch';
   /** sand: flat to `from`, then sloping into the sea along axis in direction dir */
   slope?: { axis: 'x' | 'z'; from: number; dir: 1 | -1 };
 }
@@ -244,13 +247,28 @@ function zoneAt(x: number, z: number): string {
   return 'swamp';
 }
 
+/** stretches of avenue that are not there any more: a winding street runs in their place (WIND) */
+const SHUT = [{ x: -520, z0: -336, z1: 336 }, { x: -400, z0: 560, z1: 1008 }, { x: -70, z0: 0, z1: 336 }];
+const WIND: { name: string; at: [number, number][]; o: Partial<Road> }[] = [
+  { name: 'Banyan Way', at: [[-520, -336], [-548, -224], [-496, -112], [-532, 0], [-556, 112], [-500, 224], [-520, 336]], o: { walk: 4, park: 0, width: 8.6 } },
+  { name: 'Kingfisher Bend', at: [[-400, 560], [-430, 672], [-376, 784], [-424, 896], [-400, 1008]], o: { walk: 4, park: 0, width: 8.6 } },
+  { name: 'Calle Ceiba', at: [[-70, 0], [-98, 112], [-44, 224], [-70, 336]], o: { walk: 5, park: 0, width: 9 } },
+];
+
 export function buildMap(foot?: Record<string, { min: { x: number; z: number }; max: { x: number; z: number } }>): CityMap {
   const r = rng(20261201);
   const roads: Road[] = [];
+  /** the streets as first drawn, whole: the passes that lay the old town go by these, so it comes out as it always has */
+  const laid: Road[] = [];
   const add = (x0: number, z0: number, x1: number, z1: number, lanes: number, name: string, o: Partial<Road> = {}) => {
     const park = o.park ?? (lanes === 1 && !o.bridge ? 2.5 : 0);
     const width = o.width ?? lanes * 2 * 3.4 + (o.median ?? 0) + park * 2;
-    roads.push({ id: roads.length, x0, z0, x1, z1, lanes, width, median: o.median ?? 0, name, walk: o.walk ?? 4.0, bridge: o.bridge, park });
+    const one = (a: number, b: number): Road => ({ id: roads.length, x0, z0: a, x1, z1: b, lanes, width, median: o.median ?? 0, name, walk: o.walk ?? 4.0, bridge: o.bridge, park });
+    laid.push(one(z0, z1));
+    const gone = x0 === x1 && !o.bridge && !o.width ? SHUT.filter((q) => q.x === x0 && q.z0 >= z0 && q.z1 <= z1) : [];
+    let from = z0;
+    for (const q of gone) { if (q.z0 > from) roads.push(one(from, q.z0)); from = q.z1; }
+    if (!gone.length || from < z1) roads.push(one(from, z1));
   };
   // ---- the island
   const iz0 = -560, iz1 = 560;
@@ -274,7 +292,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     const big = z === -336 || z === 336 || z === 0;
     add(x0, z, 140, z, big ? 2 : 1, z === 0 ? 'Avenida Sol' : `${Math.abs(Math.round(z / 112))}${z < 0 ? ' North' : ' South'} Street`, { median: big ? 3 : 0 });
   }
-  const nOld = roads.length;
+  const nOld = laid.length;
   // ---- north: the avenues run on through the port yards to Airport Boulevard
   for (const x of xs) {
     const top = x < -400 ? -448 : -780;
@@ -302,7 +320,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
   add(400, 1880, 780, 1880, 1, 'Shore Road');
   for (const x of [400, 590, 780]) add(x, 1600, x, 1880, 1, x === 590 ? 'Conch Street' : x === 400 ? 'Bayside Lane' : 'Reef Lane');
   add(500, 1600, 500, 1740, 1, 'Harbor Lane');
-  const nGrid = roads.length;
+  const nGrid = roads.length, nLaid = laid.length;
   // ---- off the grid. Diagonal Sol: from Tamarind Boulevard down through the Calle into the Grove, corner to corner
   const slant = (pts: [number, number][], lanes: number, name: string, o: Partial<Road>) => {
     for (let i = 0; i + 1 < pts.length; i++) {
@@ -318,6 +336,16 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     bow.push([i === 0 || i === 12 ? 140 : 140 + 118 * Math.pow(Math.sin(Math.PI * t), 0.8), z]);
   }
   slant(bow, 1, 'The Crescent', { walk: 5, park: 0, width: 9 });
+  // the winding streets: square across each street they meet, swinging over in between
+  for (const w of WIND) {
+    const pts: [number, number][] = [];
+    for (let i = 0; i + 1 < w.at.length; i++) {
+      const [xa, za] = w.at[i], [xb, zb] = w.at[i + 1];
+      for (const k of [0, 2, 3, 4, 5, 6]) pts.push([xa + (xb - xa) * (0.5 - 0.5 * Math.cos((Math.PI * k) / 8)), za + ((zb - za) * k) / 8]);
+    }
+    pts.push(w.at[w.at.length - 1]);
+    slant(pts, 1, w.name, w.o);
+  }
   // Heron Lake Drive: round the water, both ways, from Mahogany Avenue down to the last street
   // (each arm leaves its junction at a little under 45 degrees: any flatter and it lies on top of the cross street, its lanes in the other's)
   const arm = [[0, 0], [19, 23], [38, 47], [56, 74], [70, 106], [79, 138]];
@@ -507,7 +535,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
   // ---- buildings along every road frontage (main roads first)
   const lots: Lot[] = [];
   const occ: { x0: number; z0: number; x1: number; z1: number }[] = [];
-  let roadsFor = roads.slice(0, nOld);
+  let roadsFor = laid.slice(0, nOld);
   const free = (x0: number, z0: number, x1: number, z1: number) => {
     for (const o of occ) if (x0 < o.x1 && x1 > o.x0 && z0 < o.z1 && z1 > o.z0) return false;
     // never on a road (+ its sidewalk)
@@ -578,12 +606,12 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
   }
   };
   const byLanes = (a: Road, b: Road) => b.lanes - a.lanes || (a.name.startsWith('Seawall') ? -1 : 1);
-  placeAlong(roads.slice(0, nOld).filter((rd) => !rd.bridge).sort(byLanes), r);
+  placeAlong(laid.slice(0, nOld).filter((rd) => !rd.bridge).sort(byLanes), r);
   // the new roads: drop the old lots they run through, then build along them
-  const grid = roads.slice(0, nGrid);
+  const grid = laid.slice(0, nLaid);
   roadsFor = grid;
   const r2 = rng(20261202);
-  const hitsRoad = (l: Lot) => roads.slice(nOld, nGrid).some((rd) => {
+  const hitsRoad = (l: Lot) => laid.slice(nOld, nLaid).some((rd) => {
     const v = rd.x0 === rd.x1;
     const hw = rd.width / 2 + rd.walk + 0.5;
     const rx0 = v ? rd.x0 - hw : Math.min(rd.x0, rd.x1) - hw, rx1 = v ? rd.x0 + hw : Math.max(rd.x0, rd.x1) + hw;
@@ -607,7 +635,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
   manual('ctower_a', 20, -1190, Math.PI);
   for (const x of [-620, -560, -500]) manual('ware_a', x, -1185, Math.PI, [0.93, 0.93, 0.92]);
   manual('garage_a', -420, -1175, 0);
-  placeAlong(roads.slice(nOld, nGrid).filter((rd) => !rd.bridge).sort(byLanes), r2);
+  placeAlong(laid.slice(nOld, nLaid).filter((rd) => !rd.bridge).sort(byLanes), r2);
   // skyline variety: half the towers swap for a same-footprint sibling (bronze glass, green glass)
   const r3 = rng(20261204);
   for (const l of lots) {
@@ -724,7 +752,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     }
     // road works: a few rows of cones on the quieter streets
     for (let i = 0; i < 18; i++) {
-      const rd = grid[Math.floor(rc() * nGrid)];
+      const rd = grid[Math.floor(rc() * nLaid)];
       if (rd.bridge || rd.lanes > 2) continue;
       const v = rd.x0 === rd.x1, L = v ? rd.z1 - rd.z0 : rd.x1 - rd.x0, s0 = 20 + rc() * Math.max(1, L - 60), off = rd.width / 2 - 1.6;
       for (let j = 0; j < 6; j++) {
@@ -931,19 +959,27 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
       for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) if (over(q.x0 + ((q.x1 - q.x0) * i) / nx, q.z0 + ((q.z1 - q.z0) * j) / nz, more)) return true;
       return false;
     };
+    // the avenues that went: their lamps, their parked cars and the houses that faced them go too
+    const shut = SHUT.map((q): Road => ({ ...laid.find((l) => l.x0 === q.x && l.x1 === q.x && l.z0 <= q.z0 && l.z1 >= q.z1)!, z0: q.z0 + 14, z1: q.z1 - 14 }));
+    const faced = (x: number, z: number, hd: number) => shut.some((q) => Math.abs(x - q.x0) < 34 && z + hd > q.z0 && z - hd < q.z1);
+    const went = lots.filter((l) => !banks.includes(l) && Math.abs(Math.sin(l.rot)) > 0.5 && faced(l.x, l.z, 0));
+    cut(lots, (l) => went.includes(l));
+    cut(occ, (o) => went.some((l) => Math.abs(l.x - (o.x0 + o.x1) / 2) < 1 && Math.abs(l.z - (o.z0 + o.z1) / 2) < 1));
+    cut(props, (p) => p.type !== 'signal' && shut.some((q) => overRoad(q, p.x, p.z, q.walk + 1)));
+    cut(parked, (p) => shut.some((q) => overRoad(q, p.x, p.z, 2)));
     const inWay = (q: { x0: number; z0: number; x1: number; z1: number }) => covers(q, 5.6) || plazas.some((p) => Math.hypot(Math.max(q.x0 - p.x, 0, p.x - q.x1), Math.max(q.z0 - p.z, 0, p.z - q.z1)) < p.r * 0.72);
     cut(lots, (l) => !banks.includes(l) && inWay({ x0: l.x - l.hw, z0: l.z - l.hd, x1: l.x + l.hw, z1: l.z + l.hd }));
     cut(occ, (o) => inWay({ x0: o.x0 + 0.5, z0: o.z0 + 0.5, x1: o.x1 - 0.5, z1: o.z1 - 0.5 }) && !banks.some((b) => Math.abs(b.x - (o.x0 + o.x1) / 2) < 1 && Math.abs(b.z - (o.z0 + o.z1) / 2) < 1));
     cut(props, (p) => p.type !== 'signal' && over(p.x, p.z, 5.4));
     cut(parked, (p) => over(p.x, p.z, 7));
     const rs = rng(20261216);
-    {
-      // shops and small hotels along the diagonal, turned to face it, wherever a block has the room
       const corners = (x: number, z: number, hw: number, hd: number, rot: number) => {
         const c = Math.cos(rot), s = Math.sin(rot), out: [number, number][] = [];
         for (let i = 0; i <= 8; i++) for (let j = 0; j <= 4; j++) { const a = (i / 4 - 1) * hw, b = (j / 2 - 1) * hd; out.push([x + a * c + b * s, z - a * s + b * c]); }
         return out;
       };
+    {
+      // shops and small hotels along the diagonal, turned to face it, wherever a block has the room
       for (const rd of slants.filter((q) => q.name === 'Diagonal Sol')) {
         const L = Math.hypot(rd.x1 - rd.x0, rd.z1 - rd.z0), dx = (rd.x1 - rd.x0) / L, dz = (rd.z1 - rd.z0) / L;
         for (const side of [-1, 1])
@@ -962,15 +998,37 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
           }
       }
     }
+    {
+      // and along the winding streets and the lake road: houses (shops among them in the Calle), each turned to its own bit of the bend
+      const rw = rng(20261219);
+      for (const name of [...WIND.map((w) => w.name), 'Heron Lake Drive', 'East Lake Drive']) {
+        const part = slants.filter((q) => q.name === name), at: { x: number; z: number; s: number }[] = [{ x: part[0].x0, z: part[0].z0, s: 0 }];
+        for (const q of part) { const p = at[at.length - 1]; at.push({ x: q.x1, z: q.z1, s: p.s + Math.hypot(q.x1 - p.x, q.z1 - p.z) }); }
+        const total = at[at.length - 1].s, on = (s: number) => { let i = 1; while (i < at.length - 1 && at[i].s < s) i++; const a = at[i - 1], b = at[i], t = (s - a.s) / (b.s - a.s || 1); return [a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t]; };
+        for (const side of name === 'Heron Lake Drive' ? [-1] : name === 'East Lake Drive' ? [1] : [-1, 1])
+          for (let s = 16; s < total - 16; s += 2.5) {
+            const [x0, z0] = on(Math.max(0, s - 7)), [x1, z1] = on(Math.min(total, s + 7)), l = Math.hypot(x1 - x0, z1 - z0), dx = (x1 - x0) / l, dz = (z1 - z0) / l, [cx, cz] = on(s);
+            const zone = zoneAt(cx + dz * 20 * side, cz - dx * 20 * side), k = rw();
+            const type = zone === 'calle' ? ['shops_b', 'house_b', 'house_a', 'shops_a', 'house_c'][Math.floor(k * 5)] : ['house_a', 'house_b', 'house_c', 'house_d', 'house_a', 'house_c'][Math.floor(k * 6)];
+            const ft = foot?.[type], W = ft ? ft.max.x - ft.min.x : (FOOT[type] ?? FOOT.house_a)[0], D = ft ? ft.max.z - ft.min.z : (FOOT[type] ?? FOOT.house_a)[1], off = part[0].width / 2 + part[0].walk + 1.6 + D / 2;
+            const x = cx + dz * off * side, z = cz - dx * off * side, rot = Math.atan2(-dz * side, dx * side), pts = corners(x, z, W / 2 + 0.6, D / 2 + 0.4, rot);
+            if (pts.some(([px, pz]) => occ.some((o) => px > o.x0 && px < o.x1 && pz > o.z0 && pz < o.z1) || roads.some((q) => overRoad(q, px, pz, q.walk + 0.4)) || plazas.some((q) => Math.hypot(q.x - px, q.z - pz) < q.r * 0.8) || !isLand(px, pz))) continue;
+            lots.push({ type, x, z, rot, tint: PASTELS[Math.floor(rw() * PASTELS.length)], hw: (Math.abs(dx) * W + Math.abs(dz) * D) / 2, hd: (Math.abs(dz) * W + Math.abs(dx) * D) / 2, zone });
+            for (const [px, pz] of pts) occ.push({ x0: px - 2.4, z0: pz - 2.4, x1: px + 2.4, z1: pz + 2.4 });
+            cut(props, (p) => p.type !== 'signal' && pts.some(([px, pz]) => Math.hypot(p.x - px, p.z - pz) < 3));
+            s += W + 1 + rw() * 5;
+          }
+      }
+    }
     for (const rd of slants) {
-      const L = Math.hypot(rd.x1 - rd.x0, rd.z1 - rd.z0), dx = (rd.x1 - rd.x0) / L, dz = (rd.z1 - rd.z0) / L, bow = rd.name === 'The Crescent', end = bow ? 3 : 16;
+      const L = Math.hypot(rd.x1 - rd.x0, rd.z1 - rd.z0), dx = (rd.x1 - rd.x0) / L, dz = (rd.z1 - rd.z0) / L, bow = L < 42 && !/Lake/.test(rd.name), end = bow ? 3 : 16;
       let k = Math.floor(rs() * 2);
       for (let s = end; s < L - end; s += bow ? 11 : 13, k++)
         for (const side of [-1, 1]) {
           const off = rd.width / 2 + 0.9, x = rd.x0 + dx * s + dz * off * side, z = rd.z0 + dz * s - dx * off * side;
-          if (!isLand(x, z) || grid.some((g) => overRoad(g, x, z, 1))) continue;
+          if (!isLand(x, z) || roads.some((g) => !g.slant && overRoad(g, x, z, 1))) continue;
           if ((k + (side > 0 ? 1 : 0)) % 2 === 0) P('streetlight', x, z, Math.atan2(dz * side, -dx * side));
-          else P(bow ? 'palm_royal' : rs() < 0.6 ? 'palm_royal' : 'palm_sabal', x + dz * 1.1 * side, z - dx * 1.1 * side, rs() * 6.28, 0.9 + rs() * 0.25);
+          else P(rd.name === 'The Crescent' ? 'palm_royal' : rs() < 0.6 ? 'palm_royal' : 'palm_sabal', x + dz * 1.1 * side, z - dx * 1.1 * side, rs() * 6.28, 0.9 + rs() * 0.25);
         }
     }
     // the park on the point: palms in loose groups, benches looking at the water
@@ -1067,6 +1125,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     },
   } as CityMap;
   map.places = layVenues(map, rng, occ, LITE);
+  if (!LITE) layBlocks(map, map.places, rng, occ, LITE);
   map.wires = layYards(map, rng, occ, LITE);
   return map;
 }
