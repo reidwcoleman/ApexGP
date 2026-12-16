@@ -145,6 +145,7 @@ async function boot() {
   const game = new Game({ scene, camera, pipe, sky, city, cars, tex, canvas, params, people });
   mark('game');
   let ground: GroundShadow | null = null;
+  if (!lite) city.settle();
   if (lite) {
     city.settle();
     water.mesh.updateMatrixWorld(true);

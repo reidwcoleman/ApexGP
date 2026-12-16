@@ -65,11 +65,25 @@ export interface Gunman {
   home: THREE.Vector2;
   strafe: number;
   boss: boolean;
+  /** how sure they are that somebody is there, 0..1 (only while they are unaware: `unaware`) */
+  wary?: number;
+  /** where they walk to and fro */
+  beat?: THREE.Vector2;
 }
 
 export class Director {
   readonly actors = new Map<string, Actor>();
   readonly gang: Gunman[] = [];
+  /** they don't know you are coming: they see only what is in front of them, and hear (hear()) */
+  unaware = false;
+  /** somebody has raised the alarm */
+  get alarm() {
+    return this.gang.some((g) => g.alert);
+  }
+  /** a noise at `at` that carries r metres */
+  hear(at: THREE.Vector3, r: number) {
+    for (const g of this.gang) if (g.h.alive && !g.alert && g.h.pos.distanceTo(at) < r) g.alert = true;
+  }
   /** the cutscene playing, if any */
   cut: { shots: Shot[]; i: number; t: number; said: number } | null = null;
   private bars: HTMLDivElement;
@@ -179,7 +193,8 @@ export class Director {
 
   // ----------------------------------------------------------------- the gang
   /** gunmen at these spots; the first is the boss when boss is set */
-  spawnGang(spots: { x: number; z: number }[], boss = false) {
+  spawnGang(spots: { x: number; z: number }[], boss = false, unaware = false) {
+    this.unaware = unaware;
     spots.forEach((p, k) => {
       const isBoss = boss && k === 0;
       const lk = isBoss ? CAST.silas.look : look(GANG_BODIES[k % GANG_BODIES.length], false, GANG_SHIRTS[k % GANG_SHIRTS.length], this.r(), 0.98 + this.r() * 0.06);
@@ -203,6 +218,7 @@ export class Director {
   clearGang() {
     for (const g of this.gang) g.h.dispose();
     this.gang.length = 0;
+    this.unaware = false;
   }
 
   get gangHumans(): Human[] {
@@ -283,7 +299,18 @@ export class Director {
       if (h.alive && h.state !== 'down') {
         const to = new THREE.Vector2(P.x - h.pos.x, P.z - h.pos.z);
         const d = to.length();
-        if (!g.alert && player.alive && d < 50 && los(h.pos, P)) g.alert = true;
+        if (!g.alert && this.unaware && player.alive) {
+          // what he is facing, near enough, and for long enough; a man on the ground in plain view will do it too
+          const fx = Math.sin(h.heading), fz = Math.cos(h.heading), ahead = (to.x * fx + to.y * fz) / (d || 1);
+          const sees = (d < 3.2 || (d < 26 && ahead > 0.5)) && los(h.pos, P);
+          g.wary = THREE.MathUtils.clamp((g.wary ?? 0) + (sees ? dt * (player.speed > 4 ? 1.7 : 0.8) * (d < 9 ? 2.6 : 1) : -dt * 0.3), 0, 1);
+          if (g.wary >= 1) g.alert = true;
+          for (const o of this.gang) {
+            if (o.h.alive || g.alert) continue;
+            const bx = o.h.pos.x - h.pos.x, bz = o.h.pos.z - h.pos.z, bd = Math.hypot(bx, bz);
+            if (bd < 13 && (bx * fx + bz * fz) / (bd || 1) > 0.5 && los(h.pos, o.h.pos)) g.alert = true;
+          }
+        } else if (!g.alert && player.alive && d < 50 && los(h.pos, P)) g.alert = true;
         if (g.alert) {
           // raise the others nearby
           for (const o of this.gang) if (!o.alert && o.h.pos.distanceTo(h.pos) < 35) o.alert = true;
@@ -303,9 +330,18 @@ export class Director {
             this.onShoot?.(h.pos.clone().setY(h.pos.y + 1.4), P.clone().setY(P.y + 1.1), hit);
           }
         } else {
-          // waiting about: drift around home
+          // waiting about: drift around home (or, standing guard, up and down a few steps of it)
+          if (this.unaware) {
+            g.fireT -= dt;
+            if (!g.beat && g.fireT <= 0) g.beat = new THREE.Vector2(g.home.x + (this.r() - 0.5) * 7, g.home.y + (this.r() - 0.5) * 7);
+            if (g.beat) {
+              const b = new THREE.Vector2(g.beat.x - h.pos.x, g.beat.y - h.pos.z);
+              if (b.length() > 0.5 && g.fireT > -6) w.copy(b).normalize().multiplyScalar(1.05);
+              else (g.beat = undefined), (g.fireT = 2.5 + this.r() * 4);
+            }
+          }
           const home = new THREE.Vector2(g.home.x - h.pos.x, g.home.y - h.pos.z);
-          if (home.length() > 3) w.copy(home).normalize().multiplyScalar(1.1);
+          if (!this.unaware && home.length() > 3) w.copy(home).normalize().multiplyScalar(1.1);
         }
         // run over
         for (const v of vehicles) {

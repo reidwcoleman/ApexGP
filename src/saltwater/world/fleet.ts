@@ -3,77 +3,77 @@ import type { Kit } from '../assets/kit';
 import type { Textures } from './city';
 import type { Vehicle } from '../entities/vehicle';
 import { makeKitMaterial } from '../render/kitMaterial';
+import { Batch, SEEN, SHADE } from '../render/batch';
 import { oneCar } from '../lite/cars';
-import { noFarShadow } from './sky';
 
 /**
- * Everybody else's car, once it is more than a few lengths off: all of one kind in a single draw (a car of its own is
- * seven), so there can be sixty of them on the road. Near ones, wrecks, anything with a siren on or a garage job is
- * drawn as itself. The full renderer only; the light one has its own way (lite/cars.ts).
+ * Everybody else's car, once it is more than a few lengths off, and every car along the kerb: all of them, whatever the
+ * model, in one draw (a car of its own is seven). Near ones, wrecks, anything with a siren on or a garage job is drawn as
+ * itself, and only its shadow comes from here. The full renderer only; the light one has its own way (lite/cars.ts).
  */
-const MOST = 26;
+const MOST = 260;
 
 export class Fleet {
-  readonly group = new THREE.Group();
-  private sets = new Map<string, { m: THREE.InstancedMesh; tint: THREE.InstancedBufferAttribute }>();
-  private mat: THREE.MeshStandardMaterial;
+  readonly mesh: Batch;
+  private id = new Map<string, number>();
+  private k = 0;
+  /** the cars along the kerb: the same from one frame to the next, so they keep the first places */
+  private kerb = 0;
 
-  constructor(private kit: Kit, tex: Textures) {
+  constructor(kit: Kit, tex: Textures, types: string[]) {
     const t = tex.cars ?? tex;
-    this.mat = makeKitMaterial({ albedo: t.albedo, normal: t.normal, physical: true, car: true, instanced: true, tex: true });
-    this.group.name = 'fleet';
+    const mat = makeKitMaterial({ albedo: t.albedo, normal: t.normal, physical: true, car: true, instanced: true, tex: true, batch: true });
+    const geos = types.map((type, i) => (this.id.set(type, i), oneCar(kit, type).whole));
+    this.mesh = new Batch(MOST, geos, mat);
+    this.mesh.name = 'fleet';
   }
 
-  private of(type: string) {
-    let s = this.sets.get(type);
-    if (!s) {
-      const geo = oneCar(this.kit, type).whole.clone();
-      const tint = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 3), 3);
-      tint.setUsage(THREE.DynamicDrawUsage);
-      geo.setAttribute('iTint', tint);
-      const m = new THREE.InstancedMesh(geo, this.mat, MOST);
-      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      m.castShadow = m.receiveShadow = true;
-      m.frustumCulled = false;
-      m.count = 0;
-      noFarShadow(m);
-      this.group.add(m);
-      this.sets.set(type, (s = { m, tint }));
-    }
-    return s;
+  private put(type: string, m: ArrayLike<number>, paint: THREE.Color, lit: number, show: number) {
+    const id = this.id.get(type), b = this.mesh, k = this.k;
+    if (id === undefined || k >= MOST) return false;
+    b.geo[k] = id;
+    b.show[k] = show;
+    const M = b.mat4, o = k * 16, T = b.tint, q = k * 4;
+    for (let i = 0; i < 16; i++) M[o + i] = m[i];
+    T[q] = paint.r;
+    T[q + 1] = paint.g;
+    T[q + 2] = paint.b;
+    T[q + 3] = lit;
+    this.k++;
+    return true;
+  }
+
+  /** the kerb's, whenever that list changes: each car's placement, paint, and whether it is drawn here or only shades */
+  kerbside(list: { type: string; m: Float32Array; paint: THREE.Color; full: boolean }[]) {
+    this.k = 0;
+    for (const c of list) this.put(c.type, c.m, c.paint, 0, c.full ? SHADE : SEEN | SHADE);
+    this.kerb = this.k;
+    this.mesh.n = this.k;
+    this.mesh.moved();
+    this.mesh.tinted();
   }
 
   update(cars: readonly Vehicle[], night: number, seen: (x: number, y: number, z: number, r: number) => boolean) {
-    for (const s of this.sets.values()) s.m.count = 0;
-    (this.mat.userData.kit.uLights.value as THREE.Vector4).set(night > 0.45 ? 1 : 0, night > 0.45 ? 0.35 : 0, 0, 0);
+    this.k = this.kerb;
+    const lit = night > 0.45 ? 1 : 0;
     for (const v of cars) {
-      const plain = v.far && !v.siren && !v.tumble && !v.airborne && !v.mods && v.health > 400 && v.sinking === 0 && v.driver !== 'player';
-      if (!plain) {
-        v.group.visible = true;
-        continue;
+      const there = this.id.has(v.type) && v.sinking === 0;
+      const plain = there && v.far && !v.siren && !v.tumble && !v.airborne && !v.mods && v.health > 400 && v.driver !== 'player';
+      const inView = seen(v.pos.x, 0.8, v.pos.z, 5);
+      let drawn = false;
+      if (there && inView) {
+        v.group.updateMatrix();
+        v.body.updateMatrix();
+        // (rolled over or in the air, the body's own tilt matters to its shadow)
+        const m = plain ? v.group.matrix : _m.multiplyMatrices(v.group.matrix, v.body.matrix);
+        drawn = this.put(v.type, m.elements, v.paint, lit, plain ? SEEN | SHADE : SHADE);
       }
-      const s = this.of(v.type);
-      if (s.m.count >= MOST) {
-        v.group.visible = true;
-        continue;
-      }
-      v.group.visible = false;
-      if (!seen(v.pos.x, 0.8, v.pos.z, 4)) continue;
-      const k = s.m.count++;
-      v.group.updateMatrix();
-      s.m.setMatrixAt(k, v.group.matrix);
-      const p = v.paint;
-      s.tint.setXYZ(k, Math.pow(p.r, 1 / 2.2), Math.pow(p.g, 1 / 2.2), Math.pow(p.b, 1 / 2.2));
+      v.group.visible = !(plain && (drawn || !inView));
+      v.shade(!drawn);
     }
-    for (const s of this.sets.values()) {
-      s.m.visible = s.m.count > 0;
-      if (!s.m.count) continue;
-      s.m.instanceMatrix.clearUpdateRanges();
-      s.m.instanceMatrix.addUpdateRange(0, s.m.count * 16);
-      s.m.instanceMatrix.needsUpdate = true;
-      s.tint.clearUpdateRanges();
-      s.tint.addUpdateRange(0, s.m.count * 3);
-      s.tint.needsUpdate = true;
-    }
+    this.mesh.n = this.k;
+    this.mesh.moved();
+    this.mesh.tinted();
   }
 }
+const _m = new THREE.Matrix4();

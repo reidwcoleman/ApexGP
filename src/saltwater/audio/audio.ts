@@ -271,7 +271,7 @@ export class Audio {
   }
 
   /** a gun (or a launcher, a ray gun, a reel): its own crack, body and tail */
-  gun(kind: 'pistol' | 'smg' | 'rifle' | 'shotgun' | 'sniper' | 'minigun' | 'launch' | 'zap' | 'throw' | 'click' | 'reload' | 'whoosh' | 'splash' | 'reel' | 'revolver' | 'heavy' | 'flame' | 'laser' | 'rail' | 'swing' | 'saw' | 'thump' | 'tommy' | 'cannon' | 'beep' | 'lock' | 'alarm' | 'wrench' | 'spray', vol = 1, dist = 0) {
+  gun(kind: 'hush' | 'pistol' | 'smg' | 'rifle' | 'shotgun' | 'sniper' | 'minigun' | 'launch' | 'zap' | 'throw' | 'click' | 'reload' | 'whoosh' | 'splash' | 'reel' | 'revolver' | 'heavy' | 'flame' | 'laser' | 'rail' | 'swing' | 'saw' | 'thump' | 'tommy' | 'cannon' | 'beep' | 'lock' | 'alarm' | 'wrench' | 'spray', vol = 1, dist = 0) {
     const C = this.ctx;
     if (!C) return;
     const att = Math.max(0, 1 - dist / 260) ** 2 * vol;
@@ -307,6 +307,12 @@ export class Audio {
       o.stop(t0 + dur + 0.05);
     };
     switch (kind) {
+      case 'hush':
+        // (the cough of a suppressor, and the action working)
+        noise(0.11, 'bandpass', 900, 0.55, 0.8, t, 420);
+        tone(140, 60, 0.06, 0.22);
+        tone(1900, 1500, 0.02, 0.07, 'square', t + 0.045);
+        break;
       case 'pistol':
         noise(0.28, 'lowpass', 3200, 0.85);
         tone(160, 45, 0.18, 0.55);

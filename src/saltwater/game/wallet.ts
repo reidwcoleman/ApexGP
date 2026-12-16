@@ -1,4 +1,5 @@
 import type { Mods } from '../entities/mods';
+import { readSave, writeSave } from './mode';
 
 /**
  * What you own and what you have done with a drill: homes, cars, kit for the jobs, and the running totals. Kept in
@@ -12,7 +13,6 @@ export interface OwnedCar {
   mods?: Mods;
 }
 
-const KEY = 'saltwater.life.v1';
 
 export class Wallet {
   homes: string[] = [];
@@ -28,29 +28,23 @@ export class Wallet {
   tips: string[] = [];
 
   constructor(fresh: boolean) {
-    if (fresh) return;
-    try {
-      const s = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-      if (!s) return;
-      const list = <T>(v: unknown, ok: (x: T) => boolean): T[] => (Array.isArray(v) ? (v as T[]).filter(ok) : []);
-      this.homes = list<string>(s.homes, (x) => typeof x === 'string');
-      this.cars = list<OwnedCar>(s.cars, (x) => !!x && typeof x.type === 'string' && typeof x.paint === 'number');
-      this.tips = list<string>(s.tips, (x) => typeof x === 'string');
-      Object.assign(this.gear, s.gear);
-      Object.assign(this.stats, s.stats);
-      this.rent = +s.rent || 0;
-      this.shirt = Number.isInteger(s.shirt) ? s.shirt : -1;
-    } catch {
-      /* nothing kept */
-    }
+    this.load(fresh);
+  }
+  /** this mode's, as it was left */
+  load(fresh = false) {
+    const s = fresh ? null : readSave<Record<string, unknown>>('life');
+    const list = <T>(v: unknown, ok: (x: T) => boolean): T[] => (Array.isArray(v) ? (v as T[]).filter(ok) : []);
+    this.homes = list<string>(s?.homes, (x) => typeof x === 'string');
+    this.cars = list<OwnedCar>(s?.cars, (x) => !!x && typeof x.type === 'string' && typeof x.paint === 'number');
+    this.tips = list<string>(s?.tips, (x) => typeof x === 'string');
+    Object.assign(this.gear, { drill: false, bag: false, insider: 0 }, s?.gear);
+    Object.assign(this.stats, { jobs: 0, taken: 0, best: 0, ghosts: 0, spent: 0 }, s?.stats);
+    this.rent = +(s?.rent ?? 0) || 0;
+    this.shirt = Number.isInteger(s?.shirt) ? (s!.shirt as number) : -1;
   }
 
   save() {
-    try {
-      localStorage.setItem(KEY, JSON.stringify({ homes: this.homes, cars: this.cars, gear: this.gear, rent: Math.round(this.rent), stats: this.stats, shirt: this.shirt, tips: this.tips }));
-    } catch {
-      /* private mode */
-    }
+    writeSave('life', { homes: this.homes, cars: this.cars, gear: this.gear, rent: Math.round(this.rent), stats: this.stats, shirt: this.shirt, tips: this.tips });
   }
 
   /** true the first time it is asked about a tip */

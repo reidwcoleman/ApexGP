@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { chromebook, chromebookPixelRatio } from '../../core/chromebook';
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, SMAAPreset, VignetteEffect, HueSaturationEffect, Effect, EffectAttribute, NoiseEffect, BlendFunction } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
+import { updateVisibleWorld } from '../../core/perf';
 
 /**
  * Two radial blurs in one pass: the world streaking past at speed (from the screen centre), and shafts of sunlight
@@ -212,6 +213,7 @@ export class Pipeline {
     this.stale = true;
   }
   private stale = false;
+  private away: THREE.Object3D[] = [];
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -238,7 +240,20 @@ export class Pipeline {
       this.stale = false;
       this.resize();
     }
+    // everybody and everything a long way off is left out, and so are the matrices of whatever is hidden
+    const cam = this.camera.position, away = this.away;
+    away.length = 0;
+    for (const o of this.scene.children) {
+      const p = o.position;
+      if (o.visible && ((o as THREE.Group).isGroup || (o as THREE.Mesh).isMesh) && (p.x !== 0 || p.z !== 0) && o.name !== 'water' && !o.userData.far && (p.x - cam.x) ** 2 + (p.z - cam.z) ** 2 > 800 * 800) {
+        o.visible = false;
+        away.push(o);
+      }
+    }
+    this.scene.matrixWorldAutoUpdate = false;
+    updateVisibleWorld(this.scene);
     this.renderer.info.reset();
     this.composer.render(dt);
+    for (const o of away) o.visible = true;
   }
 }

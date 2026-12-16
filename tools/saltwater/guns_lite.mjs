@@ -28,7 +28,7 @@ for (const m of j.meshes) for (const p of m.primitives) {
   const nk = N ? (N.a.componentType === 5120 ? 127 : N.a.componentType === 5122 ? 32767 : 1) : 1, uk = U ? (U.a.componentType === 5123 && U.a.normalized ? 65535 : 1) : 1;
   const at = new Float32Array(n * 5);
   for (let i = 0; i < n; i++) at.set([N ? N.out[i * N.s] / nk : 0, N ? N.out[i * N.s + 1] / nk : 0, N ? N.out[i * N.s + 2] / nk : 0, U ? U.out[i * 2] / uk : 0, U ? U.out[i * 2 + 1] / uk : 0], i * 5);
-  let ix = S.simplifyWithAttributes(idx, P.map((v) => v * k), 3, at, 5, [0.2, 0.2, 0.2, 1, 1], null, Math.min(idx.length, 4500), 0.06, ['Prune'])[0];
+  let ix = S.simplifyWithAttributes(idx, P.map((v) => v * k), 3, at, 5, [0.2, 0.2, 0.2, 1, 1], null, Math.min(idx.length, /^carbine/.test(m.name ?? '') ? 13500 : 6000), 0.025, [])[0];
   was += idx.length / 3; now += ix.length / 3;
   const [remap, used] = S.compactMesh((ix = Uint32Array.from(ix)));
   for (const [name, ai] of Object.entries(p.attributes)) {

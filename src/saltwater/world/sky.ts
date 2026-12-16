@@ -536,6 +536,7 @@ void main() {
 
 /** the farthest shadow cascade's camera: small things (props, cars, people) skip it */
 let farShadowCam: THREE.Camera | null = null;
+export const isFarShadow = (c: THREE.Camera) => c === farShadowCam;
 const SKIP = Symbol('skipFar');
 /** keep an object (and everything under it) out of the far shadow cascade: a few pixels there,
  * and drawn again for each cascade otherwise */

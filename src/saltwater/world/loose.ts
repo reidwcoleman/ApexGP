@@ -43,7 +43,8 @@ export class LooseProps {
   private pool(inst: PlacedInstance) {
     let p = this.pools.get(inst.type);
     if (!p) {
-      const src = inst.mesh;
+      // (a street piece is drawn from the batch on its spot: flying, it needs a mesh of its own)
+      const own = this.city.pieceMesh(inst), src = own ?? (inst.mesh as THREE.InstancedMesh);
       const mesh = new THREE.InstancedMesh(src.geometry, src.material, 8);
       mesh.count = 0;
       mesh.castShadow = true;

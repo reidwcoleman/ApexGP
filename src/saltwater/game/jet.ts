@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Game } from './game';
 import type { Vehicle } from '../entities/vehicle';
 import type { Human } from '../entities/human';
@@ -538,6 +539,8 @@ export class Jets {
 
   // ------------------------------------------------------------------ the world's part
   update(dt: number) {
+    // (the ones on the ground, from across the bay: not drawn)
+    for (const j of this.list) j.mesh.visible = j === this.piloted || j.mesh.position.distanceToSquared(this.g.d.camera.position) < 900 * 900;
     const g = this.g;
     // jets with nobody in them, flying: going down
     for (const j of [...this.list]) if (j.empty && !j.grounded && !j.dead) {
@@ -702,6 +705,22 @@ const LOOKS = {
   ace: { skin: new THREE.MeshStandardMaterial({ color: 0xa80f1c, metalness: 0.45, roughness: 0.32 }), trim: new THREE.MeshStandardMaterial({ color: 0xffb02e, metalness: 0.6, roughness: 0.3, emissive: 0x4a2a00 }) },
 };
 
+/** everything standing still in a group, made one mesh per material (a jet was thirty-odd draws, times every shadow map) */
+function fuse(g: THREE.Group) {
+  const by = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  for (const o of [...g.children]) {
+    const m = o as THREE.Mesh, mat = m.material as THREE.Material;
+    if (!m.isMesh || mat.transparent) continue;
+    m.updateMatrix();
+    const q = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix);
+    for (const n of Object.keys(q.attributes)) if (!['position', 'normal', 'uv'].includes(n)) q.deleteAttribute(n);
+    by.set(mat, [...(by.get(mat) ?? []), q]);
+    m.geometry.dispose();
+    g.remove(m);
+  }
+  for (const [mat, list] of by) g.add(mesh(mergeGeometries(list), mat));
+}
+
 function jetMesh(look: keyof typeof LOOKS = 'grey'): { group: THREE.Group; burners: THREE.Mesh[]; gear: THREE.Group } {
   const g = new THREE.Group();
   const { skin: grey, trim: coral } = LOOKS[look];
@@ -764,7 +783,8 @@ function jetMesh(look: keyof typeof LOOKS = 'grey'): { group: THREE.Group; burne
     gear.add(wh);
   }
   g.add(gear);
-  g.traverse((o) => (o.frustumCulled = false));
+  fuse(g);
+  fuse(gear);
   return { group: g, burners, gear };
 }
 

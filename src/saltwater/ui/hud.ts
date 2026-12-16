@@ -10,7 +10,7 @@ import type { CityMap } from '../world/map';
 export interface Blip {
   x: number;
   z: number;
-  kind: 'mission' | 'police' | 'target' | 'car' | 'dest' | 'shop' | 'race' | 'boat' | 'way' | 'jet' | 'bandit' | 'garage' | 'crowd' | 'bank' | 'home';
+  kind: 'mission' | 'police' | 'target' | 'car' | 'dest' | 'shop' | 'race' | 'boat' | 'way' | 'jet' | 'bandit' | 'garage' | 'crowd' | 'bank' | 'home' | 'guns';
   label?: string;
 }
 
@@ -335,7 +335,7 @@ export class Hud {
       g.save();
       g.translate(x, z);
       g.rotate(-camYaw);
-      const col = bl.kind === 'police' ? '#ff4d4d' : bl.kind === 'mission' ? '#ff8fa3' : bl.kind === 'race' ? '#7cf' : bl.kind === 'dest' || bl.kind === 'target' ? '#ffd166' : bl.kind === 'shop' ? '#9dffb0' : bl.kind === 'boat' ? '#5ee0ff' : bl.kind === 'way' ? '#c78bff' : bl.kind === 'jet' || bl.kind === 'home' ? '#7dffb0' : bl.kind === 'bank' ? '#4fd07a' : bl.kind === 'bandit' ? '#ff4d4d' : bl.kind === 'garage' ? '#ffb02e' : bl.kind === 'crowd' ? '#ff5dd0' : '#fff';
+      const col = bl.kind === 'police' ? '#ff4d4d' : bl.kind === 'mission' ? '#ff8fa3' : bl.kind === 'race' ? '#7cf' : bl.kind === 'dest' || bl.kind === 'target' ? '#ffd166' : bl.kind === 'shop' ? '#9dffb0' : bl.kind === 'boat' ? '#5ee0ff' : bl.kind === 'way' ? '#c78bff' : bl.kind === 'jet' || bl.kind === 'home' ? '#7dffb0' : bl.kind === 'bank' ? '#4fd07a' : bl.kind === 'guns' ? '#ff9a3c' : bl.kind === 'bandit' ? '#ff4d4d' : bl.kind === 'garage' ? '#ffb02e' : bl.kind === 'crowd' ? '#ff5dd0' : '#fff';
       g.fillStyle = col;
       g.strokeStyle = '#111';
       g.lineWidth = 3;
@@ -370,6 +370,10 @@ export class Hud {
         g.lineTo(-8, 10);
         g.lineTo(-8, -1);
         g.lineTo(-12, -1);
+        g.closePath();
+      } else if (bl.kind === 'guns') {
+        // a little pistol
+        for (const [px, py] of [[-12, -8], [12, -8], [12, -1], [1, -1], [-2, 10], [-10, 10], [-7, -1], [-12, -1]]) g.lineTo(px, py);
         g.closePath();
       } else if (bl.kind === 'bank') g.arc(0, 0, 11, 0, Math.PI * 2);
       else g.rect(-9, -9, 18, 18);

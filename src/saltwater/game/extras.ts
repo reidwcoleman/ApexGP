@@ -914,6 +914,7 @@ export class Extras {
     for (const b of this.boats) dot(b.pos.x, b.pos.z, '#5ee0ff', 5, 'ci');
     this.flamingos.forEach((fl, i) => this.found.has(i) && dot(fl.x, fl.z, '#ff8fa3', 4, 'ci'));
     for (const b of g.banks.blips()) dot(b.x, b.z, '#4fd07a', 8, 'ci');
+    for (const h of g.shop.blips()) dot(h.x, h.z, '#ff9a3c', 7);
     for (const h of g.homes.blips()) dot(h.x, h.z, '#7dffb0', 7);
     const sp = g.missions.startPoint();
     if (sp) dot(sp.x, sp.z, '#ff8fa3', 9, 'tri');
@@ -938,12 +939,13 @@ export class Extras {
     c.restore();
     const races = RACES.map((r) => `${r.name}${this.best[r.id] ? ` <span style="opacity:.7">${fmt(this.best[r.id])}</span>` : ''}`).join('<br>');
     side.innerHTML = `<h3>CORAL BAY</h3>
-      <div><i style="background:#ff8fa3"></i>Story mission</div>
+      ${sp ? '<div><i style="background:#ff8fa3"></i>Story mission</div>' : ''}
       <div><i style="background:#7cf"></i>Street race</div>
       <div><i style="background:#ffd166"></i>Stunt jump · ${this.stunts.size} / ${map.ramps.length} done</div>
       <div><i style="background:#5ee0ff;border-radius:50%"></i>Speedboat</div>
       <div><i style="background:#ff8fa3;border-radius:50%"></i>Flamingos · ${this.found.size} / ${this.flamingos.length} found</div>
       <div><i style="background:#4fd07a;border-radius:50%"></i>Coral Bay Bank</div>
+      <div><i style="background:#ff9a3c"></i>Gun shop</div>
       <div><i style="background:#7dffb0"></i>Your homes · ${g.wallet.homes.length}</div>
       <div><i style="background:#c78bff"></i>Your waypoint</div>
       <div class="tip" style="margin-top:12px">${races}</div>

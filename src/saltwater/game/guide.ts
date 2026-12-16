@@ -112,7 +112,7 @@ export class Guide {
   update(dt: number) {
     const g = this.g, P = g.player.pos, cam = g.d.camera;
     if (g.input.hit('KeyJ') && !g.phone.open) this.jump();
-    const a = g.story.cut || g.garage.open ? null : this.aim();
+    const a = g.story.cut || g.garage.open || g.shop.open ? null : this.aim();
     // ---------------- the pointer
     this.beam.visible = !!a?.beam && Math.hypot(a.x - P.x, a.z - P.z) > 14;
     if (this.beam.visible) {

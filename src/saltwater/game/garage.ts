@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Game } from './game';
 import { CAR_SPECS, type Vehicle } from '../entities/vehicle';
+import { inStory, readSave, writeSave } from './mode';
 import { COLOURS, PARTS, dress, nearestColour, stockMods, type Choice, type Mods, type PartId } from '../entities/mods';
 
 /**
@@ -9,7 +10,6 @@ import { COLOURS, PARTS, dress, nearestColour, stockMods, type Choice, type Mods
  * mods do while you drive: nitro (Shift), hydraulics (Z), and the gun on the roof (left mouse).
  */
 
-const SAVE = 'saltwater.garage.v1';
 const LABEL: Record<PartId | 'paint' | 'second', string> = {
   paint: 'Colour', second: 'Second colour', finish: 'Finish', livery: 'Livery', rims: 'Rims', size: 'Wheel size', height: 'Ride height', neon: 'Neon', tint: 'Glass', wing: 'Wing', hood: 'Bonnet', roof: 'Roof', engine: 'Engine', tyres: 'Tyres', armour: 'Armour', nitro: 'Nitro (Shift)', hydro: 'Hydraulics (Z)',
 };
@@ -69,13 +69,13 @@ export class Garage {
 #sw-garage .cars button:hover { background: rgba(255,255,255,.15); } #sw-garage .cars button.on { background: #ffd166; border-color: #ffd166; color: #24112e; }
 #sw-garage .cars small { font: 500 12.5px/1 'Barlow', sans-serif; opacity: .78; } #sw-garage .cars q { quotes: none; color: #ff7ac0; } #sw-garage .cars .on q { color: inherit; }
 #sw-garage p { margin: 0; padding: 12px 22px; font: 600 14px/1.35 'Barlow', sans-serif; color: #ffb3a8; }
-body.sw-shop #sw-chat { visibility: hidden; }
+body.sw-shop #sw-chat, body.sw-shop #arsenal { visibility: hidden; }
 #sw-garage footer { display: flex; gap: 8px; padding: 14px 22px 18px; border-top: 1px solid rgba(255,255,255,.1); }
 #sw-garage footer button { padding: 13px 16px; border: 0; border-radius: 11px; font: 800 15px/1 'Barlow', sans-serif; cursor: pointer; background: rgba(255,255,255,.12); color: #fff; }
 #sw-garage footer button:hover { background: rgba(255,255,255,.22); }
 #sw-garage footer .go { flex: 1; background: #ffd166; color: #24112e; } #sw-garage footer .go:hover { background: #ffe19a; }
 #sw-garage button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-`;
+`.replaceAll('#sw-garage', ':is(#sw-garage, #sw-bench)'); // (the gun shop's bench, gunshop.ts, looks the same)
     document.head.appendChild(css);
     this.el = document.createElement('div');
     this.el.id = 'sw-garage';
@@ -94,13 +94,12 @@ body.sw-shop #sw-chat { visibility: hidden; }
     });
     view.addEventListener('wheel', (e) => (this.dist = THREE.MathUtils.clamp(this.dist + Math.sign(e.deltaY) * 0.08, 0.6, 1.8)), { passive: true });
     this.el.addEventListener('click', (e) => this.click(e.target as HTMLElement));
-    if (!g.d.params.has('fresh'))
-      try {
-        const s = JSON.parse(localStorage.getItem(SAVE) ?? 'null');
-        if (s && typeof s === 'object') this.saved = { mine: CAR_SPECS[s.mine] ? s.mine : null, mods: s.mods ?? {}, owned: s.owned ?? [] };
-      } catch {
-        /* nothing saved */
-      }
+    this.load(g.d.params.has('fresh'));
+  }
+  /** this mode's, as it was left */
+  load(fresh = false) {
+    const s = fresh ? null : readSave<{ mine?: string; mods?: Record<string, Mods>; owned?: string[] }>('garage');
+    this.saved = { mine: s?.mine && CAR_SPECS[s.mine] ? s.mine : null, mods: s?.mods ?? {}, owned: s?.owned ?? [] };
   }
 
   /** the car you modded last (what a game starts in) */
@@ -109,11 +108,7 @@ body.sw-shop #sw-chat { visibility: hidden; }
   }
   private save() {
     if (this.g.d.params.has('fresh')) return;
-    try {
-      localStorage.setItem(SAVE, JSON.stringify(this.saved));
-    } catch {
-      /* private mode */
-    }
+    writeSave('garage', this.saved);
   }
   /** your own car: with what you did to it the last time */
   fit(v: Vehicle) {
@@ -181,6 +176,7 @@ body.sw-shop #sw-chat { visibility: hidden; }
         continue;
       }
       body += `<h3>${LABEL[p]}</h3><div class="op">${(PARTS[p] as Choice[]).map((c, i) => {
+        if (p === 'roof' && i > 4 && inStory()) return ''; // (no guns on the roof in the story)
         const owe = c.cost && !this.saved.owned.includes(this.key(v, p, i)) ? c.cost : 0;
         return `<button data-p="${p}" data-i="${i}" class="${i === m[p] ? 'on' : ''}${owe > this.g.money ? ' poor' : ''}">${c.hex !== undefined ? `<em style="background:#${c.hex.toString(16).padStart(6, '0')}"></em>` : ''}${c.name}${owe ? `<b>$${owe.toLocaleString()}</b>` : ''}</button>`;
       }).join('')}</div>`;
@@ -189,7 +185,7 @@ body.sw-shop #sw-chat { visibility: hidden; }
       body = `<div class="cars">${Object.entries(CAR_SPECS).sort((a, b) => +NEW.has(b[0]) - +NEW.has(a[0])).map(([k, c]) => `<button data-car="${k}" class="${k === v.type ? 'on' : ''}">${c.name}<small>${NEW.has(k) ? '<q>New</q> · ' : ''}${Math.round(c.vmax * 2.237)} mph</small></button>`).join('')}</div>`;
     side.innerHTML = `<header><h2>${CAR_SPECS[v.type].name}</h2><div class="cash">$${this.g.money.toLocaleString()}</div></header>
 <div class="stats">${bar('Speed', s.vmax / 150)}${bar('Power', s.accel / 30)}${bar('Grip', s.grip / 19)}${bar('Armour', [0.12, 0.4, 0.7, 1][m.armour])}</div>
-<nav>${TABS.map((t, i) => `<button data-tab="${i}" class="${i === this.tab ? 'on' : ''}">${t.name}</button>`).join('')}</nav>
+<nav>${TABS.filter((t) => t.name !== 'Car' || !inStory()).map((t, i) => `<button data-tab="${i}" class="${i === this.tab ? 'on' : ''}">${t.name}</button>`).join('')}</nav>
 <div class="body">${body}</div>${this.note ? `<p>${this.note}</p>` : ''}<footer><button data-do="rand">Surprise me</button><button data-do="stock">Reset</button><button class="go" data-do="go">Drive it</button></footer>`;
     side.querySelector('.body')!.scrollTop = top;
     this.note = '';

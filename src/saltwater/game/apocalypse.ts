@@ -212,6 +212,7 @@ export class Apocalypse {
       p.obj.quaternion.copy(p.quat);
     }
     this.pieces = [];
+    this.g.d.city.again();
     if (LITE) g.d.city.settle();
     this.active = false;
     this.overlay.style.opacity = '0';

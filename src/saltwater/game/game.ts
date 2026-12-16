@@ -25,6 +25,8 @@ import { Audio } from '../audio/audio';
 import { Fx } from '../render/fx';
 import { Extras } from './extras';
 import { Arsenal, WEAPONS } from './arsenal';
+import { GunShop } from './gunshop';
+import { inStory, mode, readSave, writeSave, type Mode } from './mode';
 import { Fishing } from './fishing';
 import { Gore } from './gore';
 import { Jets } from './jet';
@@ -189,6 +191,11 @@ export class Game implements MissionAPI {
     this.traffic = new Traffic(city.map, d.cars, d.tex, this.carMats, scene, city.collide, gy);
     this.kerbside = new ParkedCars(city.map.parked, d.cars, d.tex, city.collide);
     scene.add(this.kerbside.group);
+    if (!LITE) {
+      const fleet = (this.fleet = new Fleet(d.cars, d.tex, Object.keys(CAR_SPECS).filter((t) => d.cars.objects.has(t + '_lod'))));
+      scene.add(fleet.mesh);
+      this.kerbside.fleet = (l) => fleet.kerbside(l);
+    }
     // (parked cars out of view are not drawn: picked right after the city's own view test, each frame)
     if (!LITE) {
       this.kerbside.seen = (x, y, z, r) => city.visible(x, y, z, r);
@@ -251,7 +258,7 @@ export class Game implements MissionAPI {
     scene.add(this.lampPools.mesh);
     this.headlight = new THREE.SpotLight(0xfff1d6, 0, 70, 0.62, 0.5, 1.4);
     scene.add(this.headlight, this.headlight.target);
-    this.load();
+    mode.now = d.params.has('mission') || d.params.get('mode') === 'story' ? 'story' : 'free';
     account.beforeSnapshot = () => this.saveNow();
     this.wallet = new Wallet(d.params.has('fresh'));
     this.extras = new Extras(this);
@@ -284,6 +291,7 @@ export class Game implements MissionAPI {
     this.chat.onSay = (t) => this.said(t);
     this.chat.onClose = () => this.relock();
     this.garage = new Garage(this);
+    this.shop = new GunShop(this);
     this.gather = new Gather(this);
     // start position: outside the Seaglass
     const f = this.front(this.lot('deco_a', { x: 560, z: -60 }), 3.5);
@@ -292,7 +300,8 @@ export class Game implements MissionAPI {
     // camera behind him, looking at the hotel
     this.camYaw = f.yaw;
     const p = d.params;
-    if (p.has('fresh')) this.money = 250;
+    // (the title asks which of the two lives it is; a test link says)
+    this.live(mode.now);
     // test hooks
     // ?at=x,z,yaw: start somewhere else
     const at = (p.get('at') ?? '').split(',').map(Number);
@@ -309,18 +318,15 @@ export class Game implements MissionAPI {
     // a new game starts behind the wheel of your own Stiletto, in the lane outside the Seaglass (clear of the
     // parked row: the first press of W should go somewhere)
     if (!p.has('test') && !p.has('mission') && !atOk && !p.has('onfoot')) {
-      const v = this.spawnCar(this.garage.mine ?? 'stiletto', 601.8, f.z, Math.PI, 0x1f8fff);
-      this.garage.fit(v);
-      this.enter(v);
-      this.myCar = v;
+      this.startAt = { x: 601.8, z: f.z };
+      if (p.has('play')) this.startCar();
     }
     // cruisers at the kerb outside the station
     for (const dx of [0, 14, -14]) this.parkedCar({ x: STATION.x + dx, z: STATION.z }, 'police', 0x101214);
     if (p.has('wanted')) this.heat(parseInt(p.get('wanted')!));
     this.peds.view = d.camera;
     this.peds.prewarm(10);
-const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kbd>${q}</kbd>`).join('')}</span>${t}</div>`;
-    this.hud.help(`<h4>Keys</h4><section>${key('W A S D', 'Move, drive')}${key('Shift', 'Run')}${key('F', 'Get in, get out')}${key('E', 'Do the thing in front of you')}${key('J', 'Next story job')}${key('P', 'Phone: banks, homes, cars')}${key('M', 'Map')}${key('T', 'Chat (say help)')}</section><section>${key('Right-mouse', 'Aim')}${key('Left-mouse', 'Shoot')}${key('1 - 0', 'Weapons')}${key('X', 'The insane ones')}${key('R', 'Reload')}${key('Space', 'Handbrake, drift')}${key('V', 'Garage: mod your car')}${key('Q', 'Radio')}${key('H', 'Horn')}${key('C', 'Fish, at the water')}</section><p><kbd>F1</kbd> shows and hides this</p>`);
+    this.keys();
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'F1') return;
       e.preventDefault();
@@ -341,6 +347,34 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
     }
   }
 
+  shop!: GunShop;
+  private startAt: { x: number; z: number } | null = null;
+  private keys() {
+    const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kbd>${q}</kbd>`).join('')}</span>${t}</div>`;
+    this.hud.help(`<h4>Keys</h4><section>${key('W A S D', 'Move, drive')}${key('Shift', 'Run')}${key('F', 'Get in, get out')}${key('E', 'Do the thing in front of you')}${inStory() ? key('J', 'Next story job') : ''}${key('P', 'Phone: banks, homes, cars')}${key('M', 'Map')}${key('T', 'Chat (say help)')}</section><section>${key('Right-mouse', 'Aim')}${key('Left-mouse', 'Shoot')}${key('1 - 0', 'Weapons')}${inStory() ? '' : key('X', 'The insane ones')}${key('R', 'Reload')}${key('Space', 'Handbrake, drift')}${key('V', inStory() ? 'Garage: mod your car' : 'Mod your car, or your guns')}${key('Q', 'Radio')}${key('H', 'Horn')}${key('C', 'Fish, at the water')}</section><p><kbd>F1</kbd> shows and hides this</p>`);
+  }
+  /** pick up one of the two lives where it was left (mode.ts) */
+  private live(m: Mode) {
+    mode.now = m;
+    const fresh = this.d.params.has('fresh');
+    this.missions.off = m === 'free';
+    this.load(fresh);
+    this.wallet.load(fresh);
+    this.garage.load(fresh);
+    this.arsenal.load(fresh);
+    this.homes.dress();
+    if (m === 'story' && !fresh && !readSave('save') && !this.wallet.cars.length) this.wallet.cars.push({ type: 'retro', paint: 0x2c8a8f });
+  }
+  /** behind the wheel outside the Seaglass: of what you modded last, or the supercar (Free Play), or the old banger (Story) */
+  private startCar() {
+    const at = this.startAt;
+    if (!at || this.inCar) return;
+    const v = this.spawnCar(this.garage.mine ?? (inStory() ? 'retro' : 'stiletto'), at.x, at.z, Math.PI, inStory() ? 0x2c8a8f : 0x1f8fff);
+    this.garage.fit(v);
+    this.enter(v);
+    this.myCar = v;
+  }
+
   /** the mouse back on the camera (after typing, the phone) */
   relock() {
     try {
@@ -352,6 +386,7 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
 
   // ------------------------------------------------------------------- title / pause / save
   private showTitle() {
+    const story = this.storySave(), free = readSave<{ money?: number }>('save', 'free');
     const el = document.createElement('div');
     el.className = 'sw-title';
     el.innerHTML = `<style>
@@ -360,26 +395,36 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
       .sw-title .s { text-align: center; margin-top: 12px; font: 600 16px/1.5 'Barlow', sans-serif; letter-spacing: .32em; text-transform: uppercase; opacity: .9; }
       .sw-title button { display: block; margin: 34px auto 0; padding: 14px 46px; border: 0; border-radius: 999px; font: 800 20px/1 'Barlow', sans-serif; letter-spacing: .12em; color: #2b1036; background: #ffd166; cursor: pointer; box-shadow: 0 8px 30px rgba(255,140,160,.45); }
       .sw-title button:hover { background: #fff0b8; }
-      .sw-title .two { display: flex; gap: 14px; justify-content: center; }
-      .sw-title .two button { margin: 34px 0 0; padding: 17px 36px; letter-spacing: 0; }
-      .sw-title .two .free { background: rgba(255,255,255,.16); color: #fff; box-shadow: none; }
-      .sw-title .two .free:hover { background: rgba(255,255,255,.28); }
-      .sw-title .nx { margin: 20px auto 0; max-width: 560px; text-align: center; font: 500 18px/1.45 'Barlow', sans-serif; text-shadow: 0 1px 8px rgba(0,0,0,.6); }
+      .sw-title .two { display: flex; gap: 18px; justify-content: center; margin-top: 34px; }
+      .sw-title .two button { display: flex; flex-direction: column; width: min(370px, 43vw); margin: 0; padding: 22px 24px 20px; border-radius: 18px; text-align: left; letter-spacing: 0; background: rgba(20,12,30,.74); color: #fff; box-shadow: 0 12px 40px rgba(0,0,0,.35); transition: transform .14s, background .14s; }
+      .sw-title .two button:hover { background: rgba(20,12,30,.9); transform: translateY(-3px); }
+      .sw-title .two button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+      .sw-title .two b { font: 400 29px/1.1 'Bungee', 'Barlow', sans-serif; }
+      .sw-title .two .st b { color: #ffd166; } .sw-title .two .fr b { color: #ff8fb4; }
+      .sw-title .two p { flex: 1; margin: 10px 0 14px; font: 500 16px/1.45 'Barlow', sans-serif; color: rgba(255,255,255,.88); }
+      .sw-title .two i { font: 700 14.5px/1.3 'Barlow', sans-serif; font-style: normal; color: rgba(255,255,255,.72); }
+      @media (prefers-reduced-motion: reduce) { .sw-title .two button { transition: none; } }
+      @media (max-height: 700px) { .sw-title .t { font-size: 84px; } .sw-title .two { margin-top: 18px; } .sw-title .k { margin-top: 14px; } }
       .sw-title .k span { margin: 0 11px; white-space: nowrap; }
       .sw-title .k kbd { padding: 3px 7px; margin-right: 3px; border-radius: 5px; background: rgba(255,255,255,.9); color: #24142e; font: 800 12px/1 'Barlow', sans-serif; }
       .sw-title .k { margin-top: 26px; text-align: center; font: 500 14px/1.9 'Barlow', sans-serif; opacity: .8; }
-    </style><div><div class="t">SALTWATER</div><div class="s">Coral Bay · ${this.missions.index > 0 ? `${this.missions.index} of ${MISSIONS.length} missions done` : 'a night valet with ambitions'}</div><div class="two"><button data-story>${this.missions.finished ? 'Play' : this.missions.index > 0 ? 'Continue the story' : 'Start the story'}</button>${this.missions.finished ? '' : '<button class="free" data-free>Free roam</button>'}</div>
-      ${this.missions.finished || !this.missions.next ? '' : `<div class="nx">${this.missions.index > 0 ? 'Next' : 'First'}: <b>${this.missions.next.title}</b>. ${this.missions.next.hook ?? ''}</div>`}
+    </style><div><div class="t">SALTWATER</div><div class="s">Coral Bay</div><div class="two">
+      <button class="st" data-story><b>Story</b><p>An old car, one pistol and a job parking other people’s. Earn it, buy your guns, fit them out, and work up to the bank.</p><i>${story.n >= MISSIONS.length ? 'Finished' : story.n ? `Next: ${MISSIONS[story.n].title}` : 'Starts on the night shift'}${story.n ? ` · ${story.n} of ${MISSIONS.length} jobs · $${story.money.toLocaleString()}` : ''}</i></button>
+      <button class="fr" data-free><b>Free Play</b><p>The whole city and everything in it: every car, every gun, the crazy ones too, and no story to get on with.</p><i>${free ? `$${(free.money ?? 0).toLocaleString()} in your pocket` : 'Starts with $100,000'}</i></button></div>
       <div class="k"><span><kbd>W A S D</kbd> move</span><span><kbd>F</kbd> get in a car</span><span><kbd>Mouse</kbd> look, aim, shoot</span><span><kbd>J</kbd> next story job</span><span><kbd>P</kbd> phone</span><span><kbd>F1</kbd> every key</span><span><a href="saltwater-credits.html" target="_blank" rel="noopener" style="color:inherit;opacity:.8">Credits</a></span></div></div>`;
     el.querySelector('.k')!.before(accountStrip(() => this.hud.toast(`Signed in as ${account.name}. Your progress is saved to your account.`, 5)));
     document.body.appendChild(el);
     this.hud.root.style.display = 'none';
-    el.querySelector('[data-story]')!.addEventListener('click', () => {
+    const go = (m: Mode) => {
+      this.live(m);
+      this.keys();
+      this.startCar();
       this.startPlay();
-      const ms = this.missions.next;
-      if (ms) this.startMission(ms);
-    });
-    el.querySelector('[data-free]')?.addEventListener('click', () => this.startPlay());
+      // (the first night starts by itself; after that the card and the pink light say where)
+      if (m === 'story' && this.missions.index === 0) this.startMission(this.missions.next!);
+    };
+    el.querySelector('[data-story]')!.addEventListener('click', () => go('story'));
+    el.querySelector('[data-free]')!.addEventListener('click', () => go('free'));
     this.title = el;
     // a slow orbit behind the title
     this.paused = true;
@@ -405,6 +450,10 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
     if (!this.started) return;
     this.paused = !this.paused;
     if (this.paused) {
+      // (nothing of the game's own shows through the menu)
+      this.helpT = 0;
+      this.hud.helpOn = false;
+      this.hud.prompt(null);
       const el = document.createElement('div');
       const rows = MISSIONS.map((ms, k) => {
         const head = k === 0 || MISSIONS[k - 1].chapter !== ms.chapter ? `<div class="ch">Chapter ${['', 'One', 'Two', 'Three'][ms.chapter]} · ${CHAPTERS[ms.chapter]}</div>` : '';
@@ -413,6 +462,7 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
         const right = doneM ? `<button data-replay="${ms.id}">Replay</button>` : cur ? `<button data-start="${ms.id}">Start</button>` : '<i>locked</i>';
         return `${head}<div class="row ${doneM ? 'done' : cur ? 'cur' : 'lock'}"><span>${k + 1}. ${ms.title}</span>${right}</div>`;
       }).join('');
+      const todo = [['P', 'Plan a bank job, buy a home or a car'], ['V', 'Mod your car. On foot: your guns'], ['X', 'The insane guns, and back'], ['T', 'Chat: say <b>help</b>, <b>everyone</b>, <b>dogfight</b>'], ['M', 'Map: races, drift zones, stunts'], ['C', 'Fish, at the water']].map(([k, t]) => `<div class="row"><span><kbd style="display:inline-block;min-width:26px;margin-right:12px;padding:4px 0;border-radius:6px;background:#fff;color:#14181f;font:800 14px/1.2 Barlow;text-align:center">${k}</kbd>${t}</span></div>`).join('');
       el.innerHTML = `<style>
         .sw-pause { position: fixed; inset: 0; z-index: 16; display: grid; place-items: center; background: rgba(8,10,16,.6); color: #fff; font-family: Barlow, sans-serif; }
         .sw-pause .box { display: grid; grid-template-columns: auto 340px; gap: 56px; align-items: center; }
@@ -425,12 +475,18 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
         .sw-pause button { border: 0; border-radius: 999px; padding: 5px 14px; font: 800 12px Barlow; letter-spacing: .08em; background: #ffd166; color: #2b1036; cursor: pointer; }
       </style><div class="sw-pause"><div class="box">
         <div style="text-align:center"><div style="font:900 64px/1 Bungee,Barlow,sans-serif">PAUSED</div>
-        <div style="margin-top:14px;font:600 15px/1.8 Barlow;opacity:.85">$${this.money.toLocaleString()} · ${this.missions.index}/${MISSIONS.length} missions · ${this.d.sky.hourLabel}</div>
-        <div style="margin-top:22px;font:500 14px/1.9 Barlow;opacity:.75">Click anywhere to resume</div><div style="margin-top:8px;font:500 14px Barlow"><a href="saltwater-credits.html" target="_blank" rel="noopener" style="color:inherit;opacity:.8">Credits</a></div><div class="acct"></div></div>
-        <div><div style="font:800 13px/1 Barlow;letter-spacing:.24em;opacity:.7">STORY</div>${rows}</div></div></div>`;
+        <div style="margin-top:14px;font:600 15px/1.8 Barlow;opacity:.85">$${this.money.toLocaleString()} ${inStory() ? `· ${this.missions.index}/${MISSIONS.length} missions ` : ''}· ${this.d.sky.hourLabel}</div>
+        <div style="margin-top:22px;font:500 14px/1.9 Barlow;opacity:.75">Click anywhere to resume</div><div style="margin-top:8px;font:500 14px Barlow"><a href="saltwater-credits.html" target="_blank" rel="noopener" style="color:inherit;opacity:.8">Credits</a></div><div class="acct"></div><div style="margin-top:22px"><button data-mode>${inStory() ? 'Switch to Free Play' : 'Switch to Story'}</button></div></div>
+        <div>${inStory() ? `<div style="font:400 24px/1 Bungee,Barlow">Story</div>${rows}` : `<div style="font:400 24px/1 Bungee,Barlow;margin-bottom:12px">Free Play</div>${todo}`}</div></div></div>`;
       el.querySelector('.acct')!.replaceWith(accountStrip(() => this.hud.toast(`Signed in as ${account.name}. Your progress is saved to your account.`, 5)));
       document.body.appendChild(el);
       el.addEventListener('click', (e) => {
+        if ((e.target as HTMLElement).closest('[data-mode]')) {
+          // (the title again, the other life waiting)
+          this.save();
+          location.reload();
+          return;
+        }
         const b = (e.target as HTMLElement).closest('[data-replay]') as HTMLElement | null, go = (e.target as HTMLElement).closest('[data-start]');
         this.togglePause();
         if (go) return void setTimeout(() => this.guide.jump(), 30);
@@ -453,24 +509,25 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
     }
   }
 
-  private load() {
-    try {
-      const s = JSON.parse(localStorage.getItem('saltwater.save.v1') ?? 'null');
-      if (!s || this.d.params.has('fresh')) return;
-      this.money = s.money ?? this.money;
-      this.missions.index = whereIn(s.missions ?? 0, s.mv);
-      if (!this.d.params.has('time')) this.d.sky.hour = s.hour ?? this.d.sky.hour;
-    } catch {
-      /* no save */
-    }
+  /** how far the story has got. From before it had a save of its own: as far as the one game had, with what those jobs paid */
+  private storySave(): { n: number; money: number; hour?: number } {
+    const s = readSave<{ money?: number; missions?: number; mv?: number; hour?: number }>('save', 'story');
+    if (s) return { n: whereIn(s.missions ?? 0, s.mv), money: s.money ?? 300, hour: s.hour };
+    const old = readSave<{ missions?: number; mv?: number }>('save', 'free'), n = old?.missions ? whereIn(old.missions, old.mv) : 0;
+    return { n, money: 300 + MISSIONS.slice(0, n).reduce((a, m) => a + m.reward, 0) };
+  }
+  private load(fresh: boolean) {
+    const s = fresh ? null : inStory() ? this.storySave() : readSave<{ money?: number; missions?: number; mv?: number; hour?: number }>('save');
+    this.money = s?.money ?? (inStory() ? 300 : 100000);
+    this.missions.index = !s ? 0 : 'n' in s ? s.n : whereIn(s.missions ?? 0, s.mv);
+    if (s?.hour !== undefined && !this.d.params.has('time')) this.d.sky.hour = s.hour;
   }
   private save() {
-    try {
-      localStorage.setItem('saltwater.save.v1', JSON.stringify({ money: this.money, missions: this.missions.index, mv: 2, hour: this.d.sky.hour }));
-      this.extras?.save();
-    } catch {
-      /* private mode */
-    }
+    if (this.d.params.has('fresh') || !this.started) return;
+    writeSave('save', { money: this.money, missions: this.missions.index, mv: 3, hour: this.d.sky.hour });
+    this.arsenal.save();
+    this.wallet.save();
+    this.extras?.save();
   }
 
   // ------------------------------------------------------------------- world helpers
@@ -538,11 +595,19 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
     return h.t >= L;
   };
 
+  /** every car there is. (Asked for twenty times a frame: the list is made once, and again when one comes or goes) */
   get allVehicles(): Vehicle[] {
-    const out = [...this.traffic.cars, ...this.police.vehicles, ...this.parked];
-    if (this.inCar && !out.includes(this.inCar)) out.push(this.inCar);
-    return out;
+    const t = this.traffic.cars, c = this.police.cops, p = this.parked, o = this.allV;
+    const key = t.length * 1e6 + c.length * 1e4 + p.length;
+    if (o.frame !== this.frameNo || o.key !== key || o.car !== this.inCar || o.last !== p[p.length - 1]) {
+      const out = [...t, ...this.police.vehicles, ...p];
+      if (this.inCar && !out.includes(this.inCar)) out.push(this.inCar);
+      this.allV = { frame: this.frameNo, key, car: this.inCar, last: p[p.length - 1], list: out };
+    }
+    return this.allV.list;
   }
+  private frameNo = 0;
+  private allV: { frame: number; key: number; car: Vehicle | null; last: Vehicle | undefined; list: Vehicle[] } = { frame: -1, key: 0, car: null, last: undefined, list: [] };
 
   /** the list of keys goes away when something starts */
   quietHelp() {
@@ -575,6 +640,12 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
     const sys = (m: string) => this.chat.line('Coral Bay', m, true);
     if (t.includes('reid sucks') || t.includes('reidsucks')) {
       this.apocalypse.start();
+      return;
+    }
+    if (inStory()) {
+      // the cheats are Free Play's
+      if ((t === 'mod' || t === 'mods' || t === 'garage') && this.inCar) return void setTimeout(() => this.garage.show(), 60);
+      if (t.length > 2 && (/^(jet|fighter jet|plane|airport|dogfight|dog fight|bandits|boom|blow them up|nuke|explode|cash|money|rich|cars|insane|crazy|crazy guns|no cops|lose cops|clear|guns|ammo|arsenal|heal|health|help|mods?|garage|my car|mycar)$/.test(t) || /(street|gather|everyone|everybody|all the ai)/.test(t) || Object.entries(CAR_SPECS).some(([k, c]) => t === k || c.name.toLowerCase() === t))) sys('That only works in Free Play: Esc, then Switch to Free Play.');
       return;
     }
     if (t === 'jet' || t === 'fighter jet' || t === 'plane') {
@@ -781,6 +852,15 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
     this.banks.result = null;
     this.banks.start(b, way, crew, true);
     return { x: b.x, z: b.z };
+  }
+  get gunShop() {
+    return this.shop.shops[0];
+  }
+  gift(k: string) {
+    this.shop.gift = k;
+  }
+  fitted(id: 'pistol') {
+    return this.arsenal.fitted[id] ?? {};
   }
   get bankResult() {
     return this.banks.result;
@@ -1025,7 +1105,8 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
     this.me.revive();
     this.me.root.quaternion.identity();
     this.me.pos.set(where.x, 0.15, where.z);
-    this.arsenal.refill();
+    if (inStory()) this.arsenal.scrape();
+    else this.arsenal.refill();
     if (this.missions.active) {
       this.hud.toast(`Mission failed: ${this.missions.fail('You went down.')} Press <kbd>Enter</kbd> to retry.`, 7);
       this.story.clearAll();
@@ -1148,6 +1229,7 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
   // ------------------------------------------------------------------- update
   update(dt: number) {
     const i = this.input;
+    this.frameNo++;
     this.kerbside.update(dt, this.d.camera.position, this.d.camera);
     // the big map holds the world still
     if (this.extras.mapOpen) {
@@ -1165,11 +1247,19 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
       i.endFrame();
       return;
     }
-    if (this.garage.open) {
+    if (this.shop.open) {
+      if (i.hit('Escape') || i.hit('KeyV') || this.health <= 0 || this.story.cut) this.homes.blink(() => this.shop.close(), 0.16);
+    } else if (this.garage.open) {
       if (i.hit('Escape') || i.hit('KeyV') || !this.garage.canOpen()) this.garage.close();
     } else if (i.hit('KeyV') && this.started && !this.paused && !this.story.cut && !this.jets.flying && !this.homes.inside) {
       this.phone.close();
-      this.garage.show();
+      if (this.inCar) this.garage.show();
+      else if (!inStory()) this.shop.show();
+      else {
+        const s = this.shop.nearest(this.me.pos.x, this.me.pos.z);
+        if (!this.missions.active) this.extras.waypoint = { x: s.x, z: s.z };
+        this.hud.toast(`Guns are fitted at a gun shop. <b>${s.name}</b> is ${Math.round(Math.hypot(s.x - this.me.pos.x, s.z - this.me.pos.z))} m away${this.missions.active ? '' : ', on your radar'}.`, 5);
+      }
     } else if (this.started && !this.paused && !this.story.cut && i.hit('KeyP')) this.phone.toggle();
     else if (this.phone.open && (i.hit('Escape') || (i.locked && this.phone.age > 0.6) || this.story.cut || this.health <= 0)) this.phone.close();
     else if (i.hit('Escape')) this.togglePause();
@@ -1217,7 +1307,7 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
       this.bustedT -= dt;
       if (this.bustedT <= 0) this.respawn(STATION, 300);
     }
-    const alive = this.health > 0 && this.bustedT <= 0 && !this.garage.open;
+    const alive = this.health > 0 && this.bustedT <= 0 && !this.garage.open && !this.shop.open;
     // (prompts are set afresh each frame by whatever is near)
     if (this.inCar || this.jets.flying) this.hud.prompt(null);
     // ---------------- player (a cutscene holds him still and owns the camera)
@@ -1246,7 +1336,7 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
       this.arsenal.pose(dt);
     }
     if (this.extras.ride || this.story.cut || this.jets.flying) this.arsenal.carInput(0, false);
-    this.hud.root.style.opacity = this.story.cut || this.garage.open ? '0' : '';
+    this.hud.root.style.opacity = this.story.cut || this.garage.open || this.shop.open ? '0' : '';
     // ---------------- other vehicles + people
     let P = this.player.pos;
     // (a cutscene somewhere else: the street there is the one that is busy)
@@ -1317,6 +1407,7 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
     this.guide.update(dt);
     this.armUp(dt);
     this.homes.update(dt);
+    this.shop.update();
     this.valet.update(dt);
     this.apocalypse.update(realDt);
     // cruisers knocked out of a chase are parked cars now (take one), the fallen stay a while
@@ -1397,7 +1488,8 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
     this.lampPools.update(night);
     const hv = this.inCar;
     const s = this.headlight;
-    if (!hv || night < 0.35) s.intensity = 0;
+    if (this.shop.open) this.shop.light(s);
+    else if (!hv || night < 0.35) s.intensity = 0;
     else {
       const fx = Math.sin(hv.yaw), fz = Math.cos(hv.yaw);
       s.position.set(hv.pos.x + fx * hv.halfL, hv.pos.y + 0.75, hv.pos.z + fz * hv.halfL);
@@ -1428,12 +1520,12 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
     if (this.apocalypse.active) this.apocalypse.camera(realDt);
     else if (this.jets.flying) this.jets.camera(dt);
     else if (this.garage.open) this.garage.camera(dt);
+    else if (this.shop.open) this.shop.camera(dt);
     else if (!this.story.cut) this.updateCamera(dt);
     // cars swap to their light versions a little way off
     const cp = this.d.camera.position;
-    for (const v of this.allVehicles) v.setLod(Math.abs(v.pos.x - cp.x) + Math.abs(v.pos.z - cp.z) > (LITE ? 24 : 55));
-    if (!LITE) {
-      if (!this.fleet) this.d.scene.add((this.fleet = new Fleet(this.d.cars, this.d.tex)).group);
+    for (const v of this.allVehicles) v.setLod(Math.abs(v.pos.x - cp.x) + Math.abs(v.pos.z - cp.z) > (LITE ? 24 : 42));
+    if (this.fleet) {
       this.fleet.update(this.allVehicles, this.d.sky.night, (x, y, z, r) => this.d.city.inView(x, y, z, r));
     }
     if (this.contacts) this.lite();
@@ -1469,7 +1561,7 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
     const s = this.headlight;
     if (s.intensity > 0) {
       L.uHeadAt.value.copy(s.position);
-      L.uHeadDir.value.subVectors(s.target.position, s.position).normalize().multiplyScalar(34);
+      L.uHeadDir.value.subVectors(s.target.position, s.position).normalize().multiplyScalar(this.shop.open ? 1.6 : 34);
     } else L.uHeadDir.value.set(0, 0, 0);
     const f = this.fx.flash;
     L.uFlash.value.set(f.position.x, f.position.y, f.position.z, f.intensity * 0.25);
@@ -1489,7 +1581,7 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
       const run = i.down('ShiftLeft') || i.down('ShiftRight');
       want.multiplyScalar((this.aiming ? 1.6 : run ? 6.2 : 2.0) * this.arsenal.speedK);
       // the jet: climb in
-      const own = this.banks.foot() ?? this.homes.foot();
+      const own = this.banks.foot() ?? this.homes.foot() ?? this.shop.foot();
       const jn = own ? null : this.jets.near(me.pos);
       if (jn) {
         this.hud.prompt('<kbd>F</kbd>Fly the fighter jet');
@@ -1899,7 +1991,7 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
     }
     const jf = this.jets.piloted ? new THREE.Vector3(0, 0, 1).applyQuaternion(this.jets.piloted.q) : null;
     const heading = jf ? Math.atan2(jf.x, jf.z) : this.inCar ? this.inCar.yaw : this.me.heading;
-    blips.push(...this.extras.blips(), ...this.jets.blips(), ...this.drift.blips(), ...this.gather.blips(), ...(this.missions.active ? [] : this.banks.blips()), ...this.homes.blips(), ...this.events.blips());
+    blips.push(...this.extras.blips(), ...this.jets.blips(), ...this.drift.blips(), ...this.gather.blips(), ...(this.missions.active ? [] : this.banks.blips()), ...this.homes.blips(), ...this.shop.blips(), ...this.events.blips());
     if (this.banks.plan?.car && !this.inCar) blips.push({ x: this.banks.plan.car.pos.x, z: this.banks.plan.car.pos.z, kind: 'dest' });
     h.zoomOut = THREE.MathUtils.clamp(((this.inCar?.speed ?? Math.abs(this.extras.ride?.speed ?? 0)) - 10) / 30, 0, 1);
     h.update(dt, P.x, P.z, this.camYaw, heading, blips, way, this.extras.route);

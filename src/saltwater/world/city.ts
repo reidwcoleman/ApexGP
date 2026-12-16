@@ -1,3 +1,4 @@
+import { Batch, SEEN, SHADE, FARSHADE } from '../render/batch';
 import * as THREE from 'three';
 import { noFarShadow } from './sky';
 import { shareGeometry, type Kit, type KitObject } from '../assets/kit';
@@ -96,7 +97,8 @@ const YELLOW: [number, number, number] = [0.78, 0.56, 0.12];
 
 export interface PlacedInstance {
   type: string;
-  mesh: THREE.InstancedMesh;
+  /** what it is drawn by: a block of its own kind, or the street pieces' one draw */
+  mesh: THREE.InstancedMesh | Batch;
   index: number;
   x: number;
   z: number;
@@ -113,6 +115,17 @@ const MARGIN = 9;
 const MOVE = 3;
 
 /** street furniture a car, a blast or a bullet storm sends flying (besides what the kit marks breakable) */
+/** the imported street pieces, all in one draw (the full renderer): each one's place, size, how far off it changes to its
+ *  light version and how far off it goes */
+interface Pieces {
+  batch: Batch;
+  hi: Int16Array;
+  lo: Int16Array;
+  /** x, y, z, radius (< 0: knocked off its spot), near range, far range */
+  at: Float32Array;
+  small: Uint8Array;
+}
+
 const KNOCKABLE = new Set(['bench', 'bollard', 'lounger', 'umbrella_a', 'umbrella_b']);
 
 export class City {
@@ -120,6 +133,8 @@ export class City {
   readonly group = new THREE.Group();
   readonly collide = new CollisionWorld();
   readonly materials: THREE.Material[] = [];
+  /** (the full renderer) the ground and its paint: one piece each, drawn whatever the view */
+  private always: THREE.Object3D[] = [];
   /** instanced chunks, with their visibility range */
   private chunks: { mesh: THREE.Object3D; cx: number; cz: number; range: number; near?: number }[] = [];
   /** light positions (street lamps) for the night pools */
@@ -358,7 +373,7 @@ export class City {
     if (LITE) {
       // in tiles, so only the streets in front of you are drawn
       for (const [q, m2, name, range] of [[geo, mat, 'ground', 3000], [marks.geometry(), mmatOf(), 'markings', 480]] as const)
-        for (const t of tiles(q, 420)) {
+        for (const t of tiles(q, name === 'ground' ? 900 : 420)) {
           const m = new THREE.Mesh(t.geo, m2);
           m.name = name;
           this.group.add(m);
@@ -372,12 +387,14 @@ export class City {
     mesh.name = 'ground';
     mesh.frustumCulled = false;
     this.group.add(mesh);
+    this.always.push(mesh);
     const mmat = mmatOf();
     const mm = new THREE.Mesh(marks.geometry(), mmat);
     mm.receiveShadow = true;
     mm.name = 'markings';
     mm.frustumCulled = false;
     this.group.add(mm);
+    this.always.push(mm);
   }
 
   beachY(x: number) {
@@ -608,8 +625,10 @@ export class City {
       a.push(pp);
     }
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
+    if (!LITE) this.buildPieces(byType);
     for (const [type, list] of byType) {
       const ko = this.kits.props.objects.get(type)!;
+      if (!LITE && this.batched(type)) continue;
       const tx = ko.set ? this.tex.sets! : this.tex;
       const mat = makeKitMaterial({ albedo: tx.albedo, normal: tx.normal, ao: ko.ao, instanced: false, grime: false, tex: ko.set });
       mat.side = ko.two ? THREE.DoubleSide : type.startsWith('palm') || type.startsWith('shrub') || type.startsWith('seagrape') || type === 'umbrella_a' || type === 'umbrella_b' ? THREE.DoubleSide : THREE.FrontSide;
@@ -669,6 +688,7 @@ export class City {
           lm.castShadow = true;
           lm.receiveShadow = true;
           lm.computeBoundingSphere();
+          lm.name = type + '_lod';
           this.group.add(lm);
           if (small || (ko.set && !big)) noFarShadow(lm);
           // (the imported pieces: small ones change over, and go, nearer)
@@ -713,6 +733,89 @@ export class City {
     return { tex, x0: b.x0, z0: b.z0, w: W * cell, h: H * cell };
   }
 
+  /** one draw for those seen from both sides, one for the rest */
+  private pieceSets: Pieces[] = [];
+  /** the imported pieces, and the palms, shrubs and boats (nothing baked of their own, so they can share a draw) */
+  private batched(type: string) {
+    return !!this.kits.props.objects.get(type)?.set || /^(palm|seagrape|shrub|boat_)/.test(type);
+  }
+  private buildPieces(byType: Map<string, typeof this.map.props>) {
+    const objs = this.kits.props.objects, kind = (t: string) => (objs.get(t)!.set ? (objs.get(t)!.two ? 1 : 0) : /^boat/.test(t) ? 2 : 3);
+    const types = [...byType.keys()].filter((t) => this.batched(t));
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
+    for (const sort of [0, 1, 2, 3]) {
+      const two = sort % 2 === 1, set = sort < 2, tx = set ? this.tex.sets! : this.tex;
+      const mine = types.filter((t) => kind(t) === sort);
+      if (!mine.length) continue;
+      const geos: THREE.BufferGeometry[] = [], ids = new Map<string, [number, number]>();
+      for (const t of mine) {
+        const lo = objs.get(t + '_lod');
+        geos.push(objs.get(t)!.geometry);
+        if (lo) geos.push(lo.geometry);
+        ids.set(t, [geos.length - (lo ? 2 : 1), geos.length - 1]);
+      }
+      const n = mine.reduce((a, t) => a + byType.get(t)!.length, 0);
+      const mat = makeKitMaterial({ albedo: tx.albedo, normal: tx.normal, tex: set, batch: true });
+      if (two) mat.side = THREE.DoubleSide;
+      this.materials.push(mat);
+      const batch = new Batch(n, geos, mat), P: Pieces = { batch, hi: new Int16Array(n), lo: new Int16Array(n), at: new Float32Array(n * 6), small: new Uint8Array(n) };
+      batch.name = 'pieces';
+      let k = 0;
+      for (const type of mine) {
+        const ko = objs.get(type)!, floats = /^(boat|yacht|sailboat|cruise|fisher|rowboat)/.test(type), size = ko.max.clone().sub(ko.min), R = size.length(), big = size.y > 6 || type === 'seagrape' || type.startsWith('boat');
+        const brk = ko.breakable || KNOCKABLE.has(type), kind = brk ? 'breakable' : ko.soft ? 'soft' : 'prop';
+        for (const l of byType.get(type)!) {
+          const gy = this.map.heightAt(l.x, l.z), y = floats ? SEA_Y + 0.05 + (l.y ?? 0) : (gy < -2 ? 0 : Math.min(0, gy)) + (l.y ?? 0), f = l.scale ?? 1;
+          m4.compose(p.set(l.x, y, l.z), q.setFromAxisAngle(Y, l.rot), sc.setScalar(f));
+          m4.toArray(batch.mat4, k * 16);
+          [P.hi[k], P.lo[k]] = ids.get(type)!;
+          const c = ko.min.clone().add(ko.max).multiplyScalar(0.5).applyMatrix4(m4);
+          P.at.set([c.x, c.y, c.z, (R / 2) * f, set ? Math.min(420, 46 + R * 4.5) : 120, set ? Math.min(3500, 120 + R * 42) : big ? 900 : 240], k * 6);
+          P.small[k] = big ? 0 : 1;
+          const inst: PlacedInstance = { type, mesh: batch, index: k, x: l.x, z: l.z, rot: l.rot };
+          if (brk) this.breakables.push(inst);
+          if (!l.y || floats) this.addColliders(ko, l.x, l.z, l.rot, kind, inst);
+          k++;
+        }
+      }
+      batch.tint.fill(1);
+      batch.n = n;
+      batch.moved();
+      batch.tinted();
+      this.pieceSets.push(P);
+      this.group.add(batch);
+    }
+  }
+  private loneMats: THREE.Material[] = [];
+  /** one of them on its own: the model, and the same material outside the batch */
+  pieceMesh(inst: PlacedInstance): { geometry: THREE.BufferGeometry; material: THREE.Material } | null {
+    const ko = this.kits.props.objects.get(inst.type);
+    if (!(inst.mesh instanceof Batch) || !ko) return null;
+    const k = (ko.set ? 0 : 2) + (ko.two || !ko.set ? 1 : 0), tx = ko.set ? this.tex.sets! : this.tex;
+    if (!this.loneMats[k]) {
+      const m = makeKitMaterial({ albedo: tx.albedo, normal: tx.normal, tex: !!ko.set });
+      if (k % 2) m.side = THREE.DoubleSide;
+      this.loneMats[k] = m;
+    }
+    return { geometry: ko.geometry, material: this.loneMats[k] };
+  }
+  /** which of them are drawn, in which version, and whose shadows fall in view (with the rest of the view test) */
+  private cullPieces(cam: THREE.Vector3) {
+    for (const P of this.pieceSets) {
+      const { at, hi, lo, small, batch } = P, n = batch.n;
+      for (let i = 0; i < n; i++) {
+        const k = i * 6, r = at[k + 3], dx = at[k] - cam.x, dz = at[k + 2] - cam.z, d = Math.hypot(dx, dz);
+        if (r < 0 || d > at[k + 5] || !this.test(at[k], at[k + 1], at[k + 2], r)) {
+          batch.show[i] = 0;
+          continue;
+        }
+        batch.geo[i] = d < at[k + 4] ? hi[i] : lo[i];
+        // (a small thing's shadow, a street away, is a speck)
+        batch.show[i] = small[i] ? (d < 75 ? SEEN | SHADE : SEEN) : SEEN | SHADE | FARSHADE;
+      }
+    }
+  }
+
   /** the flying street furniture (world/loose.ts), set up by the game */
   loose: LooseProps | null = null;
   /** a breakable prop knocked off its spot with velocity `v`: it flies (loose.ts) and is put back up later */
@@ -753,11 +856,20 @@ export class City {
     return this.frustum.intersectsSphere(new THREE.Sphere(new THREE.Vector3(x, y, z), r));
   }
   /** the instance's placement as built (whatever order it is drawn in) */
-  matrixOf(mesh: THREE.InstancedMesh, i: number, out: THREE.Matrix4) {
+  matrixOf(mesh: THREE.InstancedMesh | Batch, i: number, out: THREE.Matrix4) {
+    if (mesh instanceof Batch) return out.fromArray(mesh.mat4, i * 16);
     const c = this.culls.get(mesh);
     return c ? out.fromArray(c.all, i * 16) : (mesh.getMatrixAt(i, out), out);
   }
-  setMatrix(mesh: THREE.InstancedMesh, i: number, m: THREE.Matrix4) {
+  setMatrix(mesh: THREE.InstancedMesh | Batch, i: number, m: THREE.Matrix4) {
+    if (mesh instanceof Batch) {
+      const P = this.pieceSets.find((q) => q.batch === mesh)!, gone = m.elements[0] === 0 && m.elements[10] === 0 && m.elements[8] === 0, r = Math.abs(P.at[i * 6 + 3]);
+      m.toArray(mesh.mat4, i * 16);
+      mesh.moved();
+      P.at[i * 6 + 3] = gone ? -r : r;
+      this.cullDirty = true;
+      return;
+    }
     const c = this.culls.get(mesh);
     if (c) {
       m.toArray(c.all, i * 16);
@@ -857,7 +969,7 @@ export class City {
     const look = (m: THREE.Object3D) => {
       if (!(m as THREE.InstancedMesh).isInstancedMesh) return;
       // (in range is what counts: a block hidden last time as out of view is looked at again)
-      if (!LITE && m.userData.inRange !== undefined) m.visible = m.userData.inRange;
+      if (!LITE && !this.group.userData.still && m.userData.inRange !== undefined) m.visible = m.userData.inRange;
       if (!m.visible) return;
       const mesh = m as THREE.InstancedMesh;
       const c = this.culls.get(mesh) ?? this.track(mesh);
@@ -929,15 +1041,24 @@ export class City {
         }
       }
     };
-    if (LITE) {
+    const still = !!this.group.userData.still;
+    if (LITE || still) {
       const shown: THREE.Object3D[] = [];
       for (const m of this.cands) {
         m.visible = true;
         look(m);
         if (m.visible) shown.push(m);
       }
-      if (this.group.userData.still) this.group.children = shown;
-    } else for (const m of this.group.children) look(m);
+      if (!LITE) {
+        this.cullPieces(camera.position);
+        shown.push(...this.always);
+        for (const p of this.pieceSets) shown.push(p.batch);
+      }
+      if (still) this.group.children = shown;
+    } else {
+      this.cullPieces(camera.position);
+      for (const m of this.group.children) look(m);
+    }
     this.lastCam.drawn = st.drawn;
     this.lastCam.total = st.total;
     for (const f of this.alsoCull) f();
@@ -972,6 +1093,7 @@ export class City {
   /** (the light renderer) every house and tree picks its version by its own distance, not its block's: near ones are
    *  moved to the front of the full mesh, the rest to the far one, whenever you have moved a few metres */
   private sorted = { x: 1e9, z: 1e9 };
+  private sortedY = 0;
   private sort(cam: THREE.Vector3) {
     if (Math.abs(cam.x - this.sorted.x) + Math.abs(cam.z - this.sorted.z) < 6) return;
     this.sorted.x = cam.x;
@@ -1053,6 +1175,15 @@ export class City {
     this.sorted.x = 1e9;
     this.group.updateMatrixWorld(true);
     this.group.userData.still = true;
+    // (and the renderer needn't ask again)
+    this.group.updateMatrixWorld = () => undefined;
+  }
+  /** everything is back where it stood (pieces()): drawn the quick way again */
+  again() {
+    this.cullOn = true;
+    for (const c of this.culls.values()) (c.nv = -1), (c.whole = false);
+    this.cullDirty = true;
+    this.settle();
   }
   /** every drawn piece of the city with its centre (the end of the world moves them about) */
   pieces(): { obj: THREE.Object3D; cx: number; cz: number }[] {
@@ -1072,15 +1203,35 @@ export class City {
     if (this.group.userData.still) {
       // everything back, and free to move
       this.group.userData.still = false;
-      this.group.children = [...this.chunks.map((c) => c.mesh), ...this.lodPairs.flatMap((p) => [p.hi, p.lo])];
+      this.group.children = [...this.always, ...this.chunks.map((c) => c.mesh), ...this.lodPairs.flatMap((p) => [p.hi, p.lo]), ...this.pieceSets.map((p) => p.batch)];
+      delete (this.group as { updateMatrixWorld?: unknown }).updateMatrixWorld;
+      for (const p of this.pieceSets) p.batch.matrixAutoUpdate = true, p.batch.show.fill(SEEN);
     }
     // (not the ground, which the light renderer has in tiles)
-    return [...this.chunks.filter((c) => c.mesh.name !== 'ground' && c.mesh.name !== 'markings').map((c) => ({ obj: c.mesh, cx: c.cx, cz: c.cz })), ...this.lodPairs.flatMap((p) => [{ obj: p.hi, cx: p.cx, cz: p.cz }, { obj: p.lo, cx: p.cx, cz: p.cz }])];
+    return [...this.chunks.filter((c) => c.mesh.name !== 'ground' && c.mesh.name !== 'markings').map((c) => ({ obj: c.mesh, cx: c.cx, cz: c.cz })), ...this.lodPairs.flatMap((p) => [{ obj: p.hi, cx: p.cx, cz: p.cz }, { obj: p.lo, cx: p.cx, cz: p.cz }]), ...this.pieceSets.map((p) => ({ obj: p.batch as THREE.Object3D, cx: 0, cz: 0 }))];
   }
   /** chunk visibility and detail by distance from the camera */
   update(cam: THREE.Vector3) {
     if (LITE) {
       this.sort(cam);
+      return;
+    }
+    if (this.group.userData.still) {
+      // (the renderer walks through every child of the city several times a frame, hidden or not: thousands of them. It
+      // is given the ones in range, and cull() keeps of those the ones in view)
+      if (Math.abs(cam.x - this.sorted.x) + Math.abs(cam.z - this.sorted.z) + Math.abs(cam.y - this.sortedY) < 5) return;
+      this.sorted.x = cam.x;
+      this.sorted.z = cam.z;
+      this.sortedY = cam.y;
+      const seen: THREE.Object3D[] = [];
+      for (const c of this.chunks) if (Math.hypot(c.cx - cam.x, c.cz - cam.z) < c.range) seen.push(c.mesh);
+      for (const p of this.lodPairs) {
+        const d = Math.hypot(p.cx - cam.x, p.cz - cam.z) - Math.min(120, cam.y * 0.5);
+        if (d < p.r) seen.push(p.hi);
+        else if (d < p.range) seen.push(p.lo);
+      }
+      this.cands = seen;
+      this.cullDirty = true;
       return;
     }
     // (in range or not; cull() then keeps of these the ones in view. A block coming into range is tested at once)

@@ -130,6 +130,14 @@ export class Vehicle {
     if (this.glassMesh && v.glass) this.glassMesh.geometry = v.glass;
     for (const s of this.spins) s.geometry = v.wheel;
   }
+  /** whether its own parts throw its shadow (or the fleet's one draw does: world/fleet.ts) */
+  private shades = true;
+  shade(own: boolean) {
+    if (own === this.shades) return;
+    this.shades = own;
+    this.bodyMesh.castShadow = own;
+    for (const s of this.spins) s.castShadow = own;
+  }
   /** vertical speed (m/s) and flight: ramps launch the car */
   vy = 0;
   airborne = false;

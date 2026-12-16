@@ -263,7 +263,7 @@ export class Homes {
   }
 
   /** the shirt from the wardrobe */
-  private dress() {
+  dress() {
     const i = this.g.wallet.shirt, me = this.g.me;
     me.root.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.Material | undefined;

@@ -261,7 +261,12 @@ export class Life {
     add(new THREE.BoxGeometry(0.1, 1.3, 1), y, 0, 0.7, -3);
     add(new THREE.BoxGeometry(0.95, 0.6, 1.5), d, 0, 0.45, 1);
     this.prop = add(new THREE.BoxGeometry(2.3, 0.14, 0.05), d, 0, 0, 3.75);
-    const flag = new THREE.Mesh(new THREE.PlaneGeometry(26, 3.4, 26, 1).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ map: banner(), side: THREE.DoubleSide }));
+    const words = banner(), flag = new THREE.Mesh(new THREE.PlaneGeometry(26, 3.4, 26, 1).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ map: words }));
+    // (lettered on both sides: the back is the same cloth with its picture turned round)
+    const back = new THREE.Mesh(flag.geometry.clone(), new THREE.MeshBasicMaterial({ map: words, side: THREE.BackSide })), uv = back.geometry.attributes.uv;
+    back.geometry.setAttribute('position', flag.geometry.attributes.position);
+    for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
+    flag.add(back);
     flag.position.set(0, -0.4, -24);
     g.add(flag);
     g.userData.flag = flag;

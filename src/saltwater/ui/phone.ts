@@ -2,6 +2,7 @@ import type { Game } from '../game/game';
 import { CAR_SPECS } from '../entities/vehicle';
 import { HOMES, rentOf } from '../game/homes';
 import { carPrice, cash, type OwnedCar } from '../game/wallet';
+import { inStory } from '../game/mode';
 
 /**
  * Nico's phone (P): where the money goes. Homes, cars, kit for the jobs, what the banks are holding, and the balance.
@@ -268,6 +269,12 @@ export class Phone {
         this.tell('On your radar.');
         break;
       }
+      case 'way-guns': {
+        const s = g.shop.nearest(g.player.pos.x, g.player.pos.z);
+        g.extras.waypoint = { x: s.x, z: s.z };
+        this.tell('On your radar.');
+        break;
+      }
       case 'kit': {
         const k = this.kit().find((q) => q.id === id);
         if (!k || k.had || !this.spend(k.price)) return;
@@ -288,7 +295,7 @@ export class Phone {
       { id: 'insider', name: 'A man inside', price: 6000, s: 'Sits on the alarm for 45 seconds. One job.', had: w.gear.insider > 0 ? 'Waiting for you' : '', done: 'He’ll know you when he sees you.', buy: () => (w.gear.insider = 1) },
       { id: 'vest', name: 'Body armour', price: 800, s: 'Stops most of it, for a while.', had: g.armour >= 100 ? 'Wearing it' : '', done: 'Strapped in.', buy: () => (g.armour = 100) },
       { id: 'medic', name: 'Back-seat doctor', price: 400, s: 'No forms, no questions.', had: g.health >= 100 ? 'You’re fine' : '', done: 'Good as new.', buy: () => (g.health = 100) },
-      { id: 'ammo', name: 'Ammo, the lot', price: 1500, s: 'Every gun you carry, filled up.', had: '', done: 'Loaded.', buy: () => g.arsenal.refill() },
+      { id: 'ammo', name: 'Ammo, the lot', price: inStory() ? 350 * Math.max(1, [...g.arsenal.owned].filter((id) => id !== 'fists').length) : 1500, s: 'Every gun you carry, filled up.', had: '', done: 'Loaded.', buy: () => g.arsenal.refill() },
       { id: 'lawyer', name: 'A very good lawyer', price: 4000 * Math.max(1, lv), s: lv ? `Makes ${lv === 1 ? 'a badge' : `${lv} badges`} go away. Now.` : 'For when there are badges to lose.', had: lv ? '' : 'Nobody’s after you', done: 'It was all a misunderstanding.', buy: () => g.police.clear() },
     ];
   }
@@ -330,7 +337,8 @@ export class Phone {
       const P = g.player.pos;
       h = nav('Banks') + `<div class="body"><p>Pick a bank and plan it: how you get in, and who comes with you.</p>${g.banks.branches.map((b, i) => { const c = g.banks.closedFor(b), d = Math.hypot(b.x - P.x, b.z - P.z); return `<div class="card"><div class="t"><div>${b.name}${i === g.banks.hot && c <= 0 ? '<b class="tag">Full today</b>' : ''}</div><span>${c > 0 ? '' : cash(g.banks.worth(b))}</span></div><div class="s">${c > 0 ? `Closed for repairs, ${Math.ceil(c / 60)} min` : `${(d / 1609).toFixed(1)} miles away`}</div><div class="duo">${c > 0 ? '' : `<button class="big" data-do="plan-bank" data-id="${b.id}">Plan it</button>`}<button class="big two" data-do="way-bank" data-id="${b.id}">The way</button></div></div>`; }).join('')}</div>`;
     } else if (page === 'kit') {
-      h = nav('Kit') + `<div class="body">${this.kit().map((k) => `<div class="card${k.had ? '' : short(k.price)}"><div class="t">${k.name}<span>${k.had ? '' : cash(k.price)}</span></div><div class="s">${k.s}</div><div class="duo"><button class="big${k.had ? ' two' : ''}" data-do="kit" data-id="${k.id}" ${k.had || m < k.price ? 'disabled' : ''}>${k.had || (m < k.price ? `${cash(k.price - m)} short` : 'Buy')}</button></div></div>`).join('')}</div>`;
+      const gs = g.shop.nearest(g.player.pos.x, g.player.pos.z), gd = Math.hypot(gs.x - g.player.pos.x, gs.z - g.player.pos.z);
+      h = nav('Kit') + `<div class="body"><div class="card"><div class="t">${gs.name}</div><div class="s">Guns, suppressors, scopes and the rest. ${(gd / 1609).toFixed(1)} miles away.</div><div class="duo"><button class="big" data-do="way-guns">The way</button></div></div>${this.kit().map((k) => `<div class="card${k.had ? '' : short(k.price)}"><div class="t">${k.name}<span>${k.had ? '' : cash(k.price)}</span></div><div class="s">${k.s}</div><div class="duo"><button class="big${k.had ? ' two' : ''}" data-do="kit" data-id="${k.id}" ${k.had || m < k.price ? 'disabled' : ''}>${k.had || (m < k.price ? `${cash(k.price - m)} short` : 'Buy')}</button></div></div>`).join('')}</div>`;
     } else {
       const s = w.stats, worth = w.homes.reduce((a, id) => a + (HOMES.find((q) => q.id === id)?.price ?? 0), 0) + w.cars.reduce((a, c) => a + (CAR_SPECS[c.type] ? carPrice(c.type, CAR_SPECS[c.type]) : 0), 0);
       h = nav('Wallet') + `<div class="body"><div class="bal" style="margin:14px 0 20px"><span>Everything you have</span><b>${cash(m + worth)}</b></div><div class="row">Cash<b>${cash(m)}</b></div><div class="row">Homes and cars<b>${cash(worth)}</b></div><div class="row">Rent waiting at home<b>${cash(w.rent)}</b></div><div class="row">Banks robbed<b>${s.jobs}</b></div><div class="row">Biggest job<b>${cash(s.best)}</b></div><div class="row">Ghost jobs, nobody saw<b>${s.ghosts}</b></div><div class="row">Taken from banks<b>${cash(s.taken)}</b></div><div class="row">Spent<b>${cash(s.spent)}</b></div></div>`;

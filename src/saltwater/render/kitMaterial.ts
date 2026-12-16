@@ -43,6 +43,8 @@ export interface KitMatOptions {
   car?: boolean;
   /** the cars' own textures (one picture a part, not scans that tile), their shade per vertex in uv1.x */
   tex?: boolean;
+  /** drawn by a Batch (render/batch.ts): the tint and the lamps come from its table */
+  batch?: boolean;
   /** world-space grime near the ground (buildings) */
   grime?: boolean;
   /** neon / emissive strength multiplier */
@@ -163,6 +165,7 @@ export function makeKitMaterial(o: KitMatOptions): THREE.MeshStandardMaterial {
   if (o.ao) defs.KIT_AO = '';
   if (o.car) defs.KIT_CAR = '';
   if (o.tex) defs.KIT_TEX = '';
+  if (o.batch) defs.KIT_BATCH = '';
   if (o.car && !o.instanced) defs.KIT_DENTS = '';
   mat.defines = { ...(mat.defines ?? {}), ...defs };
   mat.customProgramCacheKey = () => 'kit' + Object.keys(defs).join(',') + (o.physical ? 'p' : 's');
@@ -178,7 +181,9 @@ attribute vec4 color;
 #ifdef KIT_TEX
 attribute vec2 uv1;
 #endif
-#ifdef KIT_ITINT
+#ifdef KIT_BATCH
+flat varying float vKLit;
+#elif defined(KIT_ITINT)
 attribute vec3 iTint;
 #endif
 uniform float uWind;`,
@@ -217,7 +222,11 @@ vKUv = uv;
 #ifdef KIT_TEX
 vKAo = uv1.x;
 #endif
-#ifdef KIT_ITINT
+#ifdef KIT_BATCH
+vec4 kTab = getBatchingColor(getIndirectIndex(gl_DrawID));
+vKTint = kTab.rgb;
+vKLit = kTab.a;
+#elif defined(KIT_ITINT)
 vKTint = pow(iTint, vec3(2.2));
 #else
 vKTint = uPaint;
@@ -226,11 +235,17 @@ vKSeed = 0.0;
 #ifdef USE_INSTANCING
 vKSeed = kHash(instanceMatrix[3].xz * 0.137);
 #endif
+#ifdef USE_BATCHING
+vKSeed = kHash(batchingMatrix[3].xz * 0.137);
+#endif
 // foliage: sway with height, gusts travelling across the city
 if (mod(floor(aMat.z / 8.0), 2.0) > 0.5) {
   vec3 wp0 = (modelMatrix * vec4(position, 1.0)).xyz;
 #ifdef USE_INSTANCING
   wp0 = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xyz;
+#endif
+#ifdef USE_BATCHING
+  wp0 = (modelMatrix * batchingMatrix * vec4(position, 1.0)).xyz;
 #endif
   float h = max(0.0, position.y - 1.0);
   float gust = 0.6 + 0.4 * sin(uTime * 0.7 + wp0.x * 0.02 + wp0.z * 0.015);
@@ -248,20 +263,31 @@ if (mod(floor(aMat.z / 8.0), 2.0) > 0.5) {
 #ifdef USE_INSTANCING
   kwp = instanceMatrix * kwp;
 #endif
+#ifdef USE_BATCHING
+  kwp = batchingMatrix * kwp;
+#endif
   kwp = modelMatrix * kwp;
   vKWorld = kwp.xyz;
   vec3 kn = objectNormal;
 #ifdef USE_INSTANCING
   kn = mat3(instanceMatrix) * kn;
 #endif
+#ifdef USE_BATCHING
+  kn = mat3(batchingMatrix) * kn;
+#endif
   vKWorldN = normalize(mat3(modelMatrix) * kn);
 }`,
       );
+    // (a batch's table is the paint, not a tint over everything)
+    if (o.batch) sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '');
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
 ${COMMON}
+#ifdef KIT_BATCH
+flat varying float vKLit;
+#endif
 #ifdef KIT_DENTS
 ${CAR_SKIN}
 #endif
@@ -553,6 +579,7 @@ if (kPaint && uFinish.x > 0.5) {
     mat3 tbn = kTBN(-vViewPosition, normal, kUvF);
     normal = normalize(tbn * kmn);
   }
+#ifndef KIT_TEX
   if (kGlass) {
     vec2 cell = floor(vKUv) + floor(vKWorld.y / 3.3) * 17.0;
     vec2 j = vec2(kHash(cell + vKSeed * 13.0), kHash(cell.yx + 5.3)) - 0.5;
@@ -561,6 +588,7 @@ if (kPaint && uFinish.x > 0.5) {
     float jd = 1.0 - smoothstep(25.0, 90.0, length(vKWorld - cameraPosition));
     normal = normalize(normal + (tbn[0] * j.x + tbn[1] * j.y) * 0.035 * jd);
   }
+#endif
 }`,
       )
       .replace(
@@ -571,9 +599,14 @@ if (kEmit) {
   float on = 1.0;
   float k = 3.0;
 #ifdef KIT_CAR
-  if (grp == 1.0) { on = 0.02 + uLights.x * 1.4; k = 6.0; }
-  else if (grp == 2.0) { on = 0.04 + uLights.x * 1.0 + uLights.y * 3.0; k = 2.5; }
-  else if (grp == 3.0) { on = 0.1 + max(uLights.z, uLights.w) * 3.0; }
+#ifdef KIT_BATCH
+  vec4 kLights = vec4(vKLit, vKLit * 0.35, 0.0, 0.0);
+#else
+  vec4 kLights = uLights;
+#endif
+  if (grp == 1.0) { on = 0.02 + kLights.x * 1.4; k = 6.0; }
+  else if (grp == 2.0) { on = 0.04 + kLights.x * 1.0 + kLights.y * 3.0; k = 2.5; }
+  else if (grp == 3.0) { on = 0.1 + max(kLights.z, kLights.w) * 3.0; }
   else if (grp == 5.0) { on = 0.05; }
   else if (grp == 6.0) { on = uSiren < 0.0 ? 0.05 : step(0.5, fract(uSiren * 2.0)) * 6.0; }
   else if (grp == 7.0) { on = uSiren < 0.0 ? 0.05 : (1.0 - step(0.5, fract(uSiren * 2.0))) * 6.0; }
@@ -589,6 +622,9 @@ if (kEmit) {
 #endif
 #ifdef KIT_TEX
   // (a lamp is a picture of one: its lens and reflector light up, its black housing does not)
+#ifndef KIT_CAR
+  k = mix(1.2, 3.2, uNight); // (a ship's worth of cabins, not a lamp: lit at dusk without washing out, bright by night)
+#endif
   totalEmissiveRadiance += kA.rgb * kA.rgb * 1.3 * pow(vKCol.rgb, vec3(2.2)) * on * k * uEmissive;
 #else
   totalEmissiveRadiance += pow(vKCol.rgb, vec3(2.2)) * on * k * uEmissive;
@@ -612,7 +648,11 @@ if (kGlass) {
   float fres = pow(1.0 - clamp(dot(-Vw, normalize(vKWorldN)), 0.0, 1.0), 4.0);
   // spandrel glass (light group 9): opaque backing behind the glazing, no room, darker
   bool kSpandrel = abs(vKMat.w - 9.0) < 0.5;
+#ifdef KIT_TEX
+  vec4 room = vec4(0.0); // (a car's windows, not a building's: dark, with the street in them)
+#else
   vec4 room = kSpandrel ? vec4(0.0) : kRoom(vKWorld, normalize(vKWorldN), vKUv, vKSeed, uNight);
+#endif
   float dayVis = 0.16;
   vec3 interior = room.rgb * mix(dayVis, 0.0, uNight) + room.rgb * room.a * 0.9;
   // far away the rooms turn to noise: fade them, keep the lit ones at night
@@ -620,7 +660,11 @@ if (kGlass) {
   float near = 1.0 - smoothstep(70.0, 260.0, kd);
   interior *= mix(room.a * uNight, 1.0, near);
   // on the street: the shop, lit all day and half the night
+#ifdef KIT_TEX
+  bool kStreet = false;
+#else
   bool kStreet = !kSpandrel && vKWorld.y < 4.3 && abs(vKWorldN.y) < 0.3;
+#endif
   if (kStreet) {
     float sd = 1.0 - smoothstep(60.0, 110.0, kd);
     vec3 shop = sd > 0.01 ? kShop(vKWorld, normalize(vKWorldN), vKSeed) : vec3(0.0);

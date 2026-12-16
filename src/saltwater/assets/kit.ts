@@ -168,7 +168,9 @@ export async function litePeople(name: string, part: 'skin' | 'hair' | 'skin2' |
   if (!e) return null;
   const idx = new Uint32Array(e.idx);
   MeshoptDecoder.decodeIndexBuffer(new Uint8Array(idx.buffer), e.idx, 4, f.bytes(e.i));
-  return new THREE.BufferAttribute(Uint16Array.from(idx), 1);
+  const a = new THREE.BufferAttribute(Uint16Array.from(idx), 1);
+  a.name = String(e.verts); // (how many vertices it was made for)
+  return a;
 }
 
 /** one car's full body, when it is wanted (the light renderer: only the car you drive is drawn in full) */

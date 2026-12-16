@@ -9,6 +9,9 @@ import type { Audio } from '../audio/audio';
 import { rayCapsule, rayCar, rayBody } from './rays';
 import { Insane, INSANE, type InsaneId } from './insane';
 import { INSANE_MUZZLE, INSANE_SUPPORT } from './insaneModels';
+import { betterGun } from './gunModels';
+import { dressGun, muzzleLength, tuned, type GunMods } from './gunmods';
+import { inStory, readSave, writeSave } from './mode';
 
 /**
  * The arsenal: ten weapons on the number keys (and the mouse wheel), each held in Nico's hands (the
@@ -36,7 +39,7 @@ type Model =
 type Sound = Parameters<Audio['gun']>[0];
 type Fire = 'melee' | 'hit' | 'rocket' | 'throw' | 'ray' | 'beam' | 'flame' | 'gl' | 'homing' | 'firework' | 'sticky' | 'molotov' | 'yeet' | 'hole' | 'flare' | 'insane';
 
-interface Spec {
+export interface Spec {
   name: string;
   /** which number key (slot 0 = key 1 ... slot 9 = key 0) */
   slot: number;
@@ -79,6 +82,11 @@ interface Spec {
   blastR?: number;
   /** one-handed melee (the knife) */
   oneHand?: boolean;
+  /** with parts on it (gunmods.ts): suppressed; spread from the hip, a share of the usual; the view when aiming; a beam */
+  quiet?: boolean;
+  hip?: number;
+  fov?: number;
+  laser?: boolean;
 }
 
 const W = (o: Partial<Spec> & Pick<Spec, 'name' | 'slot' | 'model' | 'fire' | 'hold' | 'sound'>): Spec => ({
@@ -294,13 +302,107 @@ export class Arsenal {
   }
 
   get spec() {
-    return WEAPONS[this.weapon];
+    return this.stat(this.weapon);
+  }
+
+  // =============================================================================== what is his (mode.ts)
+  /** bought (Story); in Free Play everything is there for the taking */
+  readonly owned = new Set<WeaponId>(['fists', 'pistol']);
+  /** somebody else's, for one job */
+  private lent = new Set<WeaponId>();
+  /** what is on each gun, and the parts already paid for ("smg:muzzle:quiet") */
+  fitted: Partial<Record<WeaponId, GunMods>> = {};
+  readonly paid = new Set<string>();
+  has(id: WeaponId) {
+    return !inStory() || this.owned.has(id) || this.lent.has(id);
+  }
+  private mine(slot: number) {
+    return SLOTS[slot].filter((id) => this.has(id));
+  }
+  private tunedBy = new Map<WeaponId, Spec>();
+  /** the gun as it shoots, parts and all */
+  stat(id: WeaponId): Spec {
+    let t = this.tunedBy.get(id);
+    if (!t) this.tunedBy.set(id, (t = tuned(id, WEAPONS[id], this.fitted[id])));
+    return t;
+  }
+  fit(id: WeaponId, m: GunMods) {
+    this.fitted[id] = m;
+    this.tunedBy.delete(id);
+    const v = this.variants.get(id);
+    if (v) {
+      if (v === this.held) (v.removeFromParent(), (this.held = null));
+      this.variants.delete(id);
+    }
+    this.clip[id] = Math.min(this.clip[id], this.stat(id).mag);
+    this.drawStrip();
+  }
+  buy(id: WeaponId) {
+    this.owned.add(id);
+    const s = this.stat(id);
+    this.clip[id] = s.mag;
+    this.ammo[id] = Math.max(this.ammo[id], s.mag <= 1 ? 2 : s.mag * 2);
+    this.select(id);
+  }
+  /** a gun for the length of a job (a bank crew's), and back it goes */
+  lend(id: WeaponId, n: number) {
+    if (!this.has(id)) (this.lent.add(id), (this.clip[id] = this.stat(id).mag), (this.ammo[id] = 0));
+    this.give(id, n);
+  }
+  giveBack() {
+    if (!this.lent.size) return;
+    this.lent.clear();
+    if (!this.has(this.weapon)) this.select('pistol');
+    this.drawStrip();
+  }
+  /** this mode's guns, as they were left */
+  load(fresh = false) {
+    const d = fresh ? null : readSave<{ owned?: WeaponId[]; clip?: Record<string, number>; ammo?: Record<string, number>; fitted?: Partial<Record<WeaponId, GunMods>>; paid?: string[] }>('guns');
+    this.lent.clear();
+    this.owned.clear();
+    for (const id of ['fists', 'pistol', ...(d?.owned ?? [])] as WeaponId[]) if (WEAPONS[id] && !isInsane(id)) this.owned.add(id);
+    this.fitted = {};
+    for (const [id, m] of Object.entries(d?.fitted ?? {})) if (WEAPONS[id as WeaponId] && m && typeof m === 'object') this.fitted[id as WeaponId] = m;
+    this.paid.clear();
+    for (const k of d?.paid ?? []) this.paid.add(String(k));
+    this.tunedBy.clear();
+    this.held?.removeFromParent();
+    this.held = null;
+    this.variants.clear();
+    if (inStory())
+      for (const id of WEAPON_ORDER) {
+        const s = this.stat(id);
+        this.clip[id] = this.has(id) ? Math.min(s.mag, +(d?.clip?.[id] ?? s.mag) || 0) : s.mag;
+        this.ammo[id] = this.has(id) ? Math.min(s.max, +(d?.ammo?.[id] ?? (id === 'pistol' ? 45 : 0)) || 0) : 0;
+      }
+    else {
+      for (const id of WEAPON_ORDER) this.ammo[id] = 0;
+      this.refill(true);
+    }
+    this.slotPick = SLOTS.map((l, k) => this.mine(k)[0] ?? l[0]);
+    this.lastPick = ['pistol', 'orbital'];
+    this.bank = 0;
+    this.weapon = 'pistol';
+    this.reloadT = 0;
+    this.drawStrip();
+  }
+  save() {
+    const keep = (r: Record<WeaponId, number>) => Object.fromEntries([...this.owned].filter((id) => WEAPONS[id].mag > 0).map((id) => [id, r[id]]));
+    writeSave('guns', inStory() ? { owned: [...this.owned], clip: keep(this.clip), ammo: keep(this.ammo), fitted: this.fitted, paid: [...this.paid] } : { fitted: this.fitted });
+  }
+  /** patched up and let go, in Story: never without a few rounds for the pistol */
+  scrape() {
+    this.giveBack();
+    this.ammo.pistol = Math.max(this.ammo.pistol, 30);
+    this.reloadT = 0;
+    this.drawStrip();
   }
 
   /** back from hospital or the lockup: a full kit again (fresh = the very start) */
   refill(fresh = false) {
     for (const id of WEAPON_ORDER) {
-      const s = WEAPONS[id];
+      const s = this.stat(id);
+      if (!fresh && !this.has(id)) continue;
       this.clip[id] = s.mag;
       this.ammo[id] = fresh ? s.start : Math.max(this.ammo[id] ?? 0, s.start);
     }
@@ -308,12 +410,13 @@ export class Arsenal {
   }
 
   give(id: WeaponId, n: number) {
-    const s = WEAPONS[id];
+    if (!this.has(id)) return;
+    const s = this.stat(id);
     this.ammo[id] = Math.min(s.max, (this.ammo[id] ?? 0) + n);
   }
 
   select(id: WeaponId) {
-    if (id === this.weapon) return;
+    if (id === this.weapon || !this.has(id)) return;
     this.insane.letGo();
     this.weapon = id;
     this.bank = isInsane(id) ? 1 : 0;
@@ -330,10 +433,11 @@ export class Arsenal {
   private drawStrip() {
     const cur = WEAPONS[this.weapon].slot;
     this.el.classList.toggle('mad', this.bank === 1);
-    this.el.innerHTML = `<div class="swap"><kbd>X</kbd>${this.bank ? 'back to the ordinary guns' : 'the insane arsenal'}</div>` + SLOTS.slice(this.bank * 10, this.bank * 10 + 10).map((ids, k0) => {
-      const k = k0 + this.bank * 10;
-      const id = k === cur ? this.weapon : this.slotPick[k];
-      const s = WEAPONS[id];
+    this.el.innerHTML = (inStory() ? '' : `<div class="swap"><kbd>X</kbd>${this.bank ? 'back to the ordinary guns' : 'the insane arsenal'}</div>`) + SLOTS.slice(this.bank * 10, this.bank * 10 + 10).map((_, k0) => {
+      const k = k0 + this.bank * 10, ids = this.mine(k);
+      if (!ids.length) return '';
+      const id = k === cur ? this.weapon : ids.includes(this.slotPick[k]) ? this.slotPick[k] : ids[0];
+      const s = this.stat(id);
       const n = s.mag === 0 ? '' : `${this.clip[id] + this.ammo[id]}`;
       const out = s.mag > 0 && this.clip[id] + this.ammo[id] <= 0;
       const dots = ids.length > 1 ? `<u>${ids.map((x) => (x === id ? '●' : '○')).join('')}</u>` : '';
@@ -393,14 +497,18 @@ export class Arsenal {
 
   private variants = new Map<WeaponId, THREE.Group>();
   /** the gun a weapon is held as: its model, at its size and finish */
-  private modelFor(id: WeaponId): THREE.Group | null {
-    const s = WEAPONS[id];
+  modelFor(id: WeaponId): THREE.Group | null {
+    const s = this.stat(id);
     if (!s.model) return null;
     const base = this.model(s.model);
-    if (!base || (!s.scale && s.tint === undefined)) return base;
+    const m = this.fitted[id], on = !!m && Object.values(m).some(Boolean);
+    if (!base || (!on && !s.scale && s.tint === undefined)) return base;
     let v = this.variants.get(id);
     if (v) return v;
-    const inner = base.clone(true);
+    let inner = base.clone(true);
+    // (the shared model may be in his hands right now: its pose stays behind)
+    inner.position.set(0, 0, 0);
+    inner.quaternion.identity();
     if (s.tint !== undefined) {
       const tint = new THREE.Color(s.tint);
       const seen = new Map<THREE.Material, THREE.Material>();
@@ -420,6 +528,12 @@ export class Arsenal {
         m.material = Array.isArray(m.material) ? m.material.map(swap) : swap(m.material);
       });
     }
+    if (on) {
+      const w = new THREE.Group(); // (the model's own root may have a scale of its own)
+      w.add(inner);
+      dressGun(w, id, WEAPONS[id], m!, MUZZLE[s.model], SUPPORT[s.model]);
+      inner = w;
+    }
     v = new THREE.Group();
     inner.scale.setScalar(s.scale ?? 1);
     v.add(inner);
@@ -429,10 +543,10 @@ export class Arsenal {
   }
 
   private muzzleLocal(id: WeaponId) {
-    const s = WEAPONS[id];
+    const s = this.stat(id);
     const k = s.scale ?? 1;
     const m = MUZZLE[s.model!];
-    return [m[0] * k, m[1] * k, m[2] * k] as [number, number, number];
+    return [m[0] * k, m[1] * k, (m[2] + muzzleLength(id, WEAPONS[id], this.fitted[id])) * k] as [number, number, number];
   }
 
   /** one for somebody else to hold (armed.ts): a copy, or null while the guns are still on their way */
@@ -490,7 +604,7 @@ export class Arsenal {
     if (alive) {
       this.slotKeys();
       if (i.wheel) {
-        const list = WEAPON_ORDER.filter((w) => isInsane(w) === isInsane(this.weapon));
+        const list = WEAPON_ORDER.filter((w) => isInsane(w) === isInsane(this.weapon) && this.has(w));
         const k = list.indexOf(this.weapon);
         this.select(list[(k + (i.wheel > 0 ? 1 : -1) + list.length) % list.length]);
       }
@@ -513,7 +627,7 @@ export class Arsenal {
   /** the number keys: a slot, and the next weapon in it when pressed again */
   private slotKeys() {
     const i = this.g.input;
-    if (i.hit('KeyX')) {
+    if (i.hit('KeyX') && !inStory()) {
       this.select(this.lastPick[1 - this.bank]);
       this.stripT = 5;
       this.drawStrip();
@@ -521,10 +635,11 @@ export class Arsenal {
     for (let n = 0; n < 10; n++) {
       if (!i.hit('Digit' + ((n + 1) % 10))) continue;
       const k = n + this.bank * 10;
-      const list = SLOTS[k];
+      const list = this.mine(k);
+      if (!list.length) continue;
       const cur = WEAPONS[this.weapon].slot;
       if (cur === k) this.select(list[(list.indexOf(this.weapon) + 1) % list.length]);
-      else this.select(this.slotPick[k] ?? list[0]);
+      else this.select(list.includes(this.slotPick[k]) ? this.slotPick[k] : list[0]);
       this.stripT = 2.2;
       this.drawStrip();
     }
@@ -550,7 +665,7 @@ export class Arsenal {
   /** the trigger: one shot (or throw, or punch) if the gun is ready */
   private pull(fromCar: Vehicle | null = null) {
     const id = fromCar ? this.driveByWeapon() : this.weapon;
-    const s = WEAPONS[id];
+    const s = this.stat(id);
     const G = this.g as unknown as G;
     this.hot = 5;
     if (this.fireT > 0 || (this.reloadT > 0 && !fromCar)) return;
@@ -591,14 +706,14 @@ export class Arsenal {
       if (!this.insane.fire(id as InsaneId, dir, muzzle) && s.mag > 0) this.clip[id]++;
     } else if (s.fire === 'hit') {
       for (let p = 0; p < s.pellets; p++) this.hitscan(id, dir, muzzle, fromCar, p === 0);
-      this.g.audio.gun(s.sound, 1);
+      this.g.audio.gun(s.quiet ? 'hush' : s.sound, s.quiet && s.pellets > 1 ? 1.3 : 1);
     } else if (s.fire === 'rocket') this.fireRocket(dir, muzzle);
     else if (s.fire === 'throw') this.throwNade(dir);
     else if (s.fire === 'ray') this.fireRay(dir, muzzle);
     else if (s.fire === 'beam') this.fireBeam(id, dir, muzzle, fromCar);
     else if (s.fire === 'flame') this.fireFlame(dir, muzzle);
     else this.launch(id, dir, muzzle);
-    if (s.fire !== 'flame' && !thrown && !['orbital', 'frost', 'inflator', 'gravity', 'zeus'].includes(id)) this.g.fx.muzzle(muzzle, dir);
+    if (s.fire !== 'flame' && !thrown && !['orbital', 'frost', 'inflator', 'gravity', 'zeus'].includes(id)) s.quiet ? this.g.fx.trail(muzzle, 0.18, 0.5) : this.g.fx.muzzle(muzzle, dir);
     if (s.fire === 'hit') {
       const side = new THREE.Vector3().crossVectors(dir, UP).normalize();
       this.g.fx.brass(muzzle.clone().addScaledVector(dir, -0.3), side);
@@ -606,8 +721,10 @@ export class Arsenal {
     G.shake = Math.max(G.shake, s.shake);
     G.camPitch = THREE.MathUtils.clamp(G.camPitch + s.kick * (0.7 + Math.random() * 0.6), -1.2, 0.6);
     G.camYaw += (Math.random() - 0.5) * s.kick * 0.5;
-    this.g.peds.scare(this.g.player.pos.x, this.g.player.pos.z, 45);
-    const copsNear = this.g.police.cops.some((c) => c.car.pos.distanceTo(this.g.player.pos) < 70);
+    // (how far it carries: a street and a half, or with a suppressor the next few steps)
+    this.g.peds.scare(this.g.player.pos.x, this.g.player.pos.z, s.quiet ? 9 : 45);
+    this.g.story.hear(this.g.player.pos, s.quiet ? 11 : thrown ? 8 : 90);
+    const copsNear = this.g.police.cops.some((c) => c.car.pos.distanceTo(this.g.player.pos) < (s.quiet ? 16 : 70));
     if (copsNear) this.g.police.crime(0.2, this.g.player.pos);
     if (this.clip[id] === 0 && this.ammo[id] > 0 && !fromCar && !thrown) this.startReload();
     if (thrown && this.clip[id] === 0 && this.ammo[id] > 0) {
@@ -620,7 +737,7 @@ export class Arsenal {
   /** a gun bolted to a car (garage.ts): one round of it, through the crosshair */
   mounted(id: 'minigun' | 'rpg', muzzle: THREE.Vector3, car: Vehicle) {
     const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.g.d.camera.quaternion);
-    const s = WEAPONS[id], G = this.g as unknown as G;
+    const s = this.stat(id), G = this.g as unknown as G;
     if (s.fire === 'hit') {
       this.hitscan(id, dir, muzzle, car, true);
       this.g.audio.gun(s.sound, 0.9);
@@ -634,7 +751,7 @@ export class Arsenal {
 
   private driveByWeapon(): WeaponId {
     if (WEAPONS[this.weapon].driveBy && this.clip[this.weapon] + this.ammo[this.weapon] > 0) return this.weapon;
-    return this.clip.smg + this.ammo.smg > 0 ? 'smg' : 'pistol';
+    return this.has('smg') && this.clip.smg + this.ammo.smg > 0 ? 'smg' : 'pistol';
   }
 
   private windowPos(v: Vehicle, dir: THREE.Vector3) {
@@ -660,14 +777,14 @@ export class Arsenal {
   /** the ray from the camera through the crosshair (with spread): where the world stops it, and everyone
    *  and everything along it before that, nearest first */
   private castShot(id: WeaponId, aim: THREE.Vector3, fromCar: Vehicle | null) {
-    const s = WEAPONS[id];
+    const s = this.stat(id);
     const g = this.g;
     const G = g as unknown as G;
     const cam = g.d.camera;
     const origin = cam.position.clone();
     const dir = aim.clone();
     const moving = fromCar ? 1.6 : g.me.vel.length() > 2 ? 1.8 : 1;
-    const spread = s.spread * (G.aiming ? 1 : s.pellets > 1 ? 1.2 : 2.2) * moving;
+    const spread = s.spread * (G.aiming ? 1 : (s.pellets > 1 ? 1.2 : 2.2) * (s.hip ?? 1)) * moving;
     // a disc of spread round the aim
     const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
     const ux = new THREE.Vector3().crossVectors(dir, UP).normalize();
@@ -709,7 +826,7 @@ export class Arsenal {
   }
 
   private hitscan(id: WeaponId, aim: THREE.Vector3, muzzle: THREE.Vector3, fromCar: Vehicle | null, first: boolean) {
-    const s = WEAPONS[id];
+    const s = this.stat(id);
     const g = this.g;
     const cam = g.d.camera;
     const { origin, dir, wall, normal, hits } = this.castShot(id, aim, fromCar);
@@ -760,6 +877,13 @@ export class Arsenal {
     return [...g.peds.list, ...g.police.officers, ...g.police.fallen, ...g.story.gangHumans];
   }
 
+  /** done with a suppressor, with nobody near enough to say so */
+  private unseen(h: Human) {
+    const g = this.g;
+    if (!this.spec.quiet || g.inCar || g.police.watching(h.pos, 60) || g.police.level > 0) return false;
+    return !g.peds.list.some((o) => o !== h && o.alive && o.pos.distanceTo(h.pos) < 15);
+  }
+
   damagePerson(h: Human, dmg: number, dir: THREE.Vector3, force: number) {
     const g = this.g;
     if (!h.alive || h.gibbed) return;
@@ -769,7 +893,7 @@ export class Arsenal {
     h.health -= dmg;
     if (h.health <= 0) {
       h.knock(dir.x, dir.z, force, true);
-      g.police.crime(wasCop ? 0.8 : wasGang ? 0.1 : 0.5, g.player.pos);
+      if (wasCop || !this.unseen(h)) g.police.crime(wasCop ? 0.8 : wasGang ? 0.1 : 0.5, g.player.pos);
       if (wasCop) this.dropBox(h.pos.x + 0.6, h.pos.z);
       else if (!wasGang && Math.random() < 0.7) (g as unknown as G).dropCash(h.pos.x, h.pos.z, 5 + Math.floor(Math.random() * 40));
     } else if (!wasGang && !wasCop) h.knock(dir.x, dir.z, 2);
@@ -862,7 +986,7 @@ export class Arsenal {
   /** a swing (bat, knife, katana) or the chainsaw's bite: everyone in front of him within reach */
   private melee(id: WeaponId) {
     const g = this.g;
-    const s = WEAPONS[id];
+    const s = this.stat(id);
     const me = g.me;
     const fx = Math.sin(me.heading), fz = Math.cos(me.heading);
     const blade = id !== 'bat';
@@ -918,7 +1042,7 @@ export class Arsenal {
   /** a beam (laser, rail gun): instant, straight, through people (and for the rail gun through cars, which go up) */
   private fireBeam(id: WeaponId, aim: THREE.Vector3, muzzle: THREE.Vector3, fromCar: Vehicle | null) {
     const g = this.g;
-    const s = WEAPONS[id];
+    const s = this.stat(id);
     const rail = id === 'railgun';
     const { origin, dir, wall, hits } = this.castShot(id, aim, fromCar);
     const n = Math.min(hits.length, 1 + (s.pierce ?? 0));
@@ -1002,7 +1126,7 @@ export class Arsenal {
   /** everything that leaves a launcher (or a hand) and flies */
   private launch(id: WeaponId, aim: THREE.Vector3, muzzle: THREE.Vector3) {
     const g = this.g;
-    const s = WEAPONS[id];
+    const s = this.stat(id);
     const dir = aim.clone();
     const me = g.me;
     const hand = (g.inCar ? g.inCar.pos : me.pos).clone().add(new THREE.Vector3(0, 1.6, 0));
@@ -1639,7 +1763,7 @@ export class Arsenal {
       b.mesh.rotation.y += dt * 2;
       b.mesh.position.y = 0.35 + Math.sin(performance.now() / 300 + k) * 0.06;
       if (!g.inCar && Math.hypot(P.x - b.x, P.z - b.z) < 1.4) {
-        for (const id of WEAPON_ORDER) if (WEAPONS[id].mag > 0) this.give(id, WEAPONS[id].mag <= 2 ? 3 : Math.ceil(WEAPONS[id].mag * 1.5));
+        for (const id of WEAPON_ORDER) if (WEAPONS[id].mag > 0) this.give(id, WEAPONS[id].mag <= 2 ? 3 : Math.ceil(WEAPONS[id].mag * (inStory() ? 0.7 : 1.5)));
         g.audio.burst('cash', 0.6);
         g.hud.toast('Ammo', 1.5);
         this.drawStrip();
@@ -1679,7 +1803,7 @@ export class Arsenal {
   }
   /** the field of view to aim with (the scope's is narrow) */
   get aimFov() {
-    return this.spec.zoom ?? (this.weapon === 'minigun' ? 54 : 46);
+    return this.spec.zoom ?? this.spec.fov ?? (this.weapon === 'minigun' ? 54 : 46);
   }
   get speedK() {
     return this.spec.slow ?? 1;
@@ -1906,12 +2030,6 @@ function builtMore(m: Model, g: THREE.Group): boolean {
     g.add(part(tube(0.034, 0.034, 0.22, 14), lightWood, 0, 0, 0.66));
     g.add(part(new THREE.SphereGeometry(0.034, 12, 8), lightWood, 0, 0, 0.77));
     g.add(part(tube(0.018, 0.018, 0.14, 10), black, 0, 0, -0.04));
-  } else if (m === 'knife') {
-    g.add(part(new THREE.BoxGeometry(0.024, 0.03, 0.12), black, 0, 0, 0));
-    g.add(part(new THREE.BoxGeometry(0.05, 0.012, 0.012), steel, 0, 0, 0.065));
-    const blade = part(new THREE.BoxGeometry(0.004, 0.032, 0.19), chrome, 0, 0.004, 0.165);
-    g.add(blade);
-    g.add(part(new THREE.ConeGeometry(0.017, 0.05, 4).rotateX(Math.PI / 2).scale(0.25, 1, 1), chrome, 0, 0.004, 0.28));
   } else if (m === 'katana') {
     g.add(part(tube(0.017, 0.017, 0.27, 10), black, 0, 0, 0.0));
     for (let k = 0; k < 6; k++) g.add(part(new THREE.TorusGeometry(0.018, 0.004, 4, 10), whiteP, 0, 0, -0.11 + k * 0.045));
@@ -1928,33 +2046,10 @@ function builtMore(m: Model, g: THREE.Group): boolean {
     g.add(part(new THREE.BoxGeometry(0.016, 0.012, 0.64), black, 0.0, 0.062, 0.48));
     g.add(part(new THREE.BoxGeometry(0.016, 0.012, 0.64), black, 0.0, -0.022, 0.48));
     g.add(part(new THREE.CylinderGeometry(0.038, 0.038, 0.016, 14).rotateZ(Math.PI / 2), steel, 0, 0.02, 0.79));
-  } else if (m === 'revolver') {
-    g.add(part(new THREE.BoxGeometry(0.03, 0.11, 0.045), wood, 0, -0.04, -0.01, 0.3));
-    g.add(part(new THREE.BoxGeometry(0.03, 0.05, 0.12), steel, 0, 0.035, 0.05));
-    g.add(part(tube(0.024, 0.024, 0.05, 12), steel, 0, 0.04, 0.07));
-    g.add(part(tube(0.011, 0.011, 0.2, 10), steel, 0, 0.06, 0.2));
-    g.add(part(new THREE.BoxGeometry(0.012, 0.018, 0.2), steel, 0, 0.074, 0.2));
   } else if (m === 'flaregun') {
     g.add(part(new THREE.BoxGeometry(0.03, 0.1, 0.045), orange, 0, -0.04, -0.01, 0.25));
     g.add(part(tube(0.024, 0.024, 0.22, 14), orange, 0, 0.05, 0.12));
     g.add(part(tube(0.026, 0.026, 0.03, 14), black, 0, 0.05, 0.23));
-  } else if (m === 'tommy') {
-    g.add(part(new THREE.BoxGeometry(0.035, 0.07, 0.3), steel, 0, 0.03, 0.12));
-    g.add(part(new THREE.BoxGeometry(0.03, 0.06, 0.26), wood, 0, 0.0, -0.2));
-    g.add(part(new THREE.BoxGeometry(0.03, 0.1, 0.05), wood, 0, -0.05, -0.02, 0.3));
-    g.add(part(new THREE.BoxGeometry(0.03, 0.08, 0.05), wood, 0, -0.04, 0.32, -0.1));
-    g.add(part(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 18).rotateZ(Math.PI / 2), black, 0, -0.06, 0.18));
-    g.add(part(tube(0.012, 0.012, 0.3, 10), steel, 0, 0.04, 0.42));
-    for (let k = 0; k < 6; k++) g.add(part(new THREE.TorusGeometry(0.018, 0.005, 6, 12), steel, 0, 0.04, 0.32 + k * 0.03));
-  } else if (m === 'lmg') {
-    g.add(part(new THREE.BoxGeometry(0.06, 0.09, 0.42), black, 0, 0.03, 0.1));
-    g.add(part(new THREE.BoxGeometry(0.04, 0.08, 0.28), black, 0, 0.01, -0.25));
-    g.add(part(new THREE.BoxGeometry(0.03, 0.1, 0.04), black, 0, -0.05, -0.02, 0.25));
-    g.add(part(new THREE.BoxGeometry(0.1, 0.12, 0.12), olive, 0.04, -0.07, 0.12));
-    g.add(part(tube(0.018, 0.016, 0.62, 12), steel, 0, 0.05, 0.62));
-    g.add(part(new THREE.BoxGeometry(0.02, 0.05, 0.16), black, 0, 0.1, 0.12));
-    g.add(part(new THREE.BoxGeometry(0.01, 0.2, 0.01), steel, 0.03, -0.06, 0.78, 0.4));
-    g.add(part(new THREE.BoxGeometry(0.01, 0.2, 0.01), steel, -0.03, -0.06, 0.78, 0.4));
   } else if (m === 'flamer') {
     g.add(part(tube(0.03, 0.03, 0.5, 14), steel, 0, 0.02, 0.4));
     g.add(part(tube(0.04, 0.022, 0.08, 14), black, 0, 0.02, 0.68));
@@ -2016,11 +2111,6 @@ function builtMore(m: Model, g: THREE.Group): boolean {
     g.add(part(tube(0.035, 0.035, 0.45, 14), black, 0, 0.1, 0.12));
     g.add(part(new THREE.BoxGeometry(0.03, 0.12, 0.045), black, 0, 0.03, 0.0, 0.25));
     g.add(part(new THREE.BoxGeometry(0.03, 0.11, 0.04), black, 0, 0.04, 0.28, 0.1));
-  } else if (m === 'sawnoff') {
-    for (const x of [-0.014, 0.014]) g.add(part(tube(0.014, 0.014, 0.36, 12), steel, x, 0.04, 0.22));
-    g.add(part(new THREE.BoxGeometry(0.05, 0.05, 0.14), steel, 0, 0.03, 0.0));
-    g.add(part(new THREE.BoxGeometry(0.035, 0.11, 0.05), wood, 0, -0.04, -0.06, 0.4));
-    g.add(part(new THREE.BoxGeometry(0.04, 0.03, 0.18), wood, 0, 0.015, 0.16));
   } else return false;
   return true;
 }
@@ -2096,6 +2186,8 @@ function holeMesh(): THREE.Group {
 }
 
 function built(m: Model): THREE.Group {
+  const fine = betterGun(m);
+  if (fine) return fine;
   const g = new THREE.Group();
   if (builtMore(m, g)) return g;
   if (m === 'minigun') {
@@ -2129,10 +2221,6 @@ function built(m: Model): THREE.Group {
     g.add(part(new THREE.BoxGeometry(0.03, 0.12, 0.045), black, 0, 0.03, 0.0, 0.25));
     g.add(part(new THREE.BoxGeometry(0.03, 0.11, 0.04), black, 0, 0.04, 0.3, 0.1));
     g.add(part(new THREE.BoxGeometry(0.02, 0.07, 0.04), black, -0.06, 0.17, 0.1));
-  } else if (m === 'grenade') {
-    g.add(part(new THREE.SphereGeometry(0.035, 14, 10), olive, 0, 0, 0));
-    g.add(part(tube(0.012, 0.012, 0.025, 8).rotateX(Math.PI / 2), steel, 0, 0.04, 0));
-    g.add(part(new THREE.BoxGeometry(0.008, 0.06, 0.012), steel, 0.02, 0.01, 0));
   } else if (m === 'skyward') {
     // a chrome raygun: a bulb of light in coils, fins, a long nozzle
     g.add(part(new THREE.BoxGeometry(0.03, 0.11, 0.045), black, 0, -0.04, -0.01, 0.25));

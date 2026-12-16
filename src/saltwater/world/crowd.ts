@@ -240,7 +240,8 @@ export class Crowd {
       g.setAttribute('aShirt', cache.s!);
       g.setAttribute('iAnim', anim);
       g.setAttribute('iLook', look);
-      g.setIndex(index ?? src.index);
+      // (somebody given another head has other vertices: the short list is not for them)
+      g.setIndex(index && +index.name === src.getAttribute('position').count ? index : src.index);
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 1, 0), 1.4);
       return g;
     };

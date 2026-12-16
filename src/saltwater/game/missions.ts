@@ -50,6 +50,10 @@ export interface MissionAPI {
   front(l: Lot, out?: number): { x: number; z: number; yaw: number };
   race(start: { x: number; z: number; yaw: number }, points: { x: number; z: number }[]): { racers: Vehicle[]; place(): number; done(): boolean; cleanup(): void };
   toast(html: string): void;
+  /** the first gun shop (gunshop.ts), something paid for there, and what is on the pistol */
+  readonly gunShop: { name: string; x: number; z: number };
+  gift(key: string): void;
+  fitted(id: 'pistol'): { muzzle?: string };
   /** people on your side (crew.ts), a planned bank job (bank.ts), the jets (jet.ts) */
   crewUp(ids: string[]): void;
   bankJob(branch: string, way: 'loud' | 'drill' | 'quiet', crew: string[]): { x: number; z: number };
@@ -89,7 +93,9 @@ export interface Mission {
 /** the story as it was before there were thirteen of them: where an old save has got to */
 const FIRST = ['valet', 'courier', 'van', 'race', 'tail', 'chop', 'ledger', 'armored', 'rescue', 'finale'];
 export function whereIn(n: number, v?: number) {
-  if (v === 2) return n;
+  if (v === 3) return n;
+  // (the thirteen, before there was a gun shop to go to)
+  if (v === 2) return n > 3 ? n + 1 : n;
   const k = MISSIONS.findIndex((m) => m.id === FIRST[n]);
   return k < 0 ? (n >= FIRST.length ? MISSIONS.length : 0) : k;
 }
@@ -396,6 +402,116 @@ export const MISSIONS: Mission[] = [
         update: () => 'next',
       },
     ],
+  },
+  {
+    id: 'tools',
+    title: 'Quiet Work',
+    chapter: 1,
+    hook: 'Three men are watching the cold storage. Dahlia wants them gone without a sound.',
+    giver: 'dahlia',
+    reward: 2000,
+    where: (m) => seaglass(m),
+    stand: (m) => beside(seaglass(m)),
+    steps: [
+      {
+        start(m) {
+          m.hour(19.4);
+          m.play(
+            talk(m, 'dahlia', [
+              ['Dahlia', 'Three men have been standing outside the cold storage since your van went in. They are not waiting for a bus.'],
+              ['Nico', 'So I go and ask them to leave.'],
+              ['Dahlia', 'You go to Tidewater Arms first. There is a suppressor on the counter with my name on it. If the port hears you, the police hear you.'],
+            ]),
+          );
+        },
+        update: (m) => (m.inCut ? undefined : 'next'),
+      },
+      {
+        start(m) {
+          if (m.fitted('pistol').muzzle !== 'quiet') m.gift('pistol:muzzle:quiet');
+        },
+        update(m) {
+          if (m.fitted('pistol').muzzle === 'quiet') return 'next';
+          const g = m.gunShop, close = near(m.player.pos, g.x, g.z, 12);
+          m.marker(g.x, g.z, 2, 0xffa23a);
+          m.objective(close ? 'Go in and fit the <em>suppressor</em> to your pistol.' : `Go to <em>${g.name}</em>.`);
+        },
+      },
+      {
+        start(m) {
+          m.giveAmmo(30);
+          m.say('Dahlia', 'Now the port. Walk, do not run. And stay behind them.', 5);
+          m.objective('Go to the <em>cold storage</em> at the port.');
+        },
+        update(m, s) {
+          const f = m.front(m.lot('ware_a', PORT), 7);
+          m.marker(f.x, f.z, 5);
+          if (!near(m.player.pos, f.x, f.z, 70)) return;
+          const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
+          m.story.spawnGang([[-13, 1], [1, 5], [15, 0]].map(([a, b]) => ({ x: f.x + fz * a + fx * b, z: f.z - fx * a + fz * b })), false, true);
+          s.f = f;
+          return 'next';
+        },
+      },
+      {
+        start(m) {
+          m.toast('They see what is in front of them. Suppressed shots carry about 10 metres.');
+        },
+        update(m, s) {
+          m.clearMarker();
+          const n = m.story.gangAlive;
+          if (m.story.alarm && !s.loud) {
+            s.loud = true;
+            m.say('Nico', 'So much for quiet.', 3);
+          }
+          const l = m.story.gang.find((q) => !q.h.alive);
+          if (l) s.at = { x: l.h.pos.x, z: l.h.pos.z };
+          m.objective(s.loud ? `They know. Take out the <em>lookouts</em> · ${n} left` : `Take out the <em>lookouts</em> without being seen · ${n} left`);
+          if (n === 0) return 'next';
+        },
+      },
+      {
+        start(m, s) {
+          const a = s.at as { x: number; z: number };
+          m.item(a.x, a.z);
+          m.objective('Search the <em>lookout</em>.');
+        },
+        update(m, s) {
+          const a = s.at as { x: number; z: number };
+          m.marker(a.x, a.z, 1.5);
+          if (m.player.inCar || !near(m.player.pos, a.x, a.z, 1.8)) return;
+          m.clearItem();
+          return 'next';
+        },
+      },
+      {
+        start(m, s) {
+          m.say('Nico', 'A crown over an anchor, inked on the wrist. Same as the other two.', 5);
+          if (s.loud) m.heat(2);
+          else {
+            m.pay(1000);
+            m.toast('Nobody heard a thing: <b>+$1,000</b>');
+          }
+          m.clearMarker();
+          m.objective(s.loud ? 'The port heard you. Lose the <em>police</em>.' : '');
+          s.t = 0;
+        },
+        update(m, s, dt) {
+          s.t = (s.t as number) + dt;
+          if ((s.t as number) > 5.5 && m.heatLevel === 0) return 'next';
+        },
+      },
+      {
+        start(m) {
+          m.say('Dahlia', 'Harbor Kings. I was hoping you would not say that.', 5);
+        },
+        update: () => 'next',
+      },
+    ],
+    cleanup(m) {
+      m.clearItem();
+      m.gift('');
+    },
   },
   {
     id: 'wheel',
@@ -732,7 +848,7 @@ export const MISSIONS: Mission[] = [
             const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
             const sx = fz, sz = -fx;
             const spots = [-12, -6, 0, 5, 11, 16].map((a, k) => ({ x: f.x + sx * a + fx * (2 + (k % 3) * 3), z: f.z + sz * a + fz * (2 + (k % 3) * 3) }));
-            m.story.spawnGang(spots);
+            m.story.spawnGang(spots, false, true);
             s.f = f;
             return 'next';
           }
@@ -741,11 +857,13 @@ export const MISSIONS: Mission[] = [
       {
         start(m) {
           m.say('Nico', 'Six of them. Of course it is six.', 3);
+          m.toast('They have not seen you. A suppressor and a slow walk would keep it that way.');
         },
-        update(m) {
+        update(m, s) {
           m.clearMarker();
           const n = m.story.gangAlive;
-          m.objective(`Take out the <em>Harbor Kings</em> · ${n} left`);
+          if (m.story.alarm) s.loud = true;
+          m.objective(`Take out the <em>Harbor Kings</em>${s.loud ? '' : ', quietly if you can'} · ${n} left`);
           if (n === 0) return 'next';
         },
       },
@@ -767,7 +885,11 @@ export const MISSIONS: Mission[] = [
         },
       },
       {
-        start(m) {
+        start(m, s) {
+          if (!s.loud) {
+            m.pay(2000);
+            return m.toast('Nobody heard a thing: <b>+$2,000</b>');
+          }
           m.heat(2);
           m.say('Nico', 'And there are the sirens.', 3);
           m.objective('Lose the <em>police</em>.');
@@ -1178,6 +1300,8 @@ export class Missions {
   /** how far the story has got (missions done) */
   index = 0;
   active: Mission | null = null;
+  /** Free Play: no story */
+  off = false;
   /** replaying a finished mission from the pause menu (no story progress, a smaller reward) */
   replaying = false;
   lastFailed: Mission | null = null;
@@ -1188,7 +1312,7 @@ export class Missions {
   constructor(private m: MissionAPI) {}
 
   get next(): Mission | null {
-    return MISSIONS[this.index] ?? null;
+    return this.off ? null : (MISSIONS[this.index] ?? null);
   }
 
   /** 0..1: how far through this one */

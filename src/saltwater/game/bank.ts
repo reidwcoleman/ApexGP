@@ -422,6 +422,7 @@ export class Banks {
     this.drop();
   }
   private finish() {
+    this.g.arsenal.giveBack();
     const j = this.job!;
     j.b.shut = this.clock + CLOSED_FOR;
     this.job = null;
@@ -485,7 +486,7 @@ export class Banks {
     const car = g.spawnCar(way === 'quiet' ? 'sovereign' : way === 'loud' ? 'suv' : 'muscle', at.x, at.z, at.rot, 0x0d0e11);
     car.health = 1600;
     this.plan.car = car;
-    if (way === 'loud') g.arsenal.give('rifle', 180);
+    if (way === 'loud') g.arsenal.lend('rifle', 180); // (the crew's: it goes back with them)
     g.armour = 100;
     g.saveNow();
   }
