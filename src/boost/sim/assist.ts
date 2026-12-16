@@ -2,6 +2,7 @@ import { ballPath, type BallPt } from './bot.ts';
 import { CAR, type Input } from './car.ts';
 import { clamp, V3 } from './math.ts';
 import { ARENA } from './arena.ts';
+import { PHYS } from './mutators.ts';
 import type { World } from './world.ts';
 
 const tD = new V3();
@@ -31,7 +32,7 @@ export function aerialAssist(w: World, i: number, inp: Input, k: number): Input 
     const ox = q.x;
     const oy = q.y - goalY;
     const ol = Math.hypot(ox, oy) || 1;
-    const D = tD.set(q.x + (ox / ol) * 60 - c.pos.x - c.vel.x * t, q.y + (oy / ol) * 60 - c.pos.y - c.vel.y * t, q.z - 20 - c.pos.z - c.vel.z * t + 325 * t * t);
+    const D = tD.set(q.x + (ox / ol) * 60 - c.pos.x - c.vel.x * t, q.y + (oy / ol) * 60 - c.pos.y - c.vel.y * t, q.z - 20 - c.pos.z - c.vel.z * t + PHYS.G * 0.5 * t * t);
     const need = (2 * D.len()) / (t * t);
     const turn = Math.acos(clamp(D.dot(c.rot.f) / Math.max(1, D.len()), -1, 1)) / 3.5;
     if (need < CAR.BOOST_ACCEL_AIR * 0.92 * Math.max(0, 1 - turn / t)) {
@@ -104,7 +105,7 @@ export function devAim(w: World, i: number, inp: Input): Input {
     const ox = q.x;
     const oy = q.y - goalY;
     const ol = Math.hypot(ox, oy) || 1;
-    const D = tD.set(q.x + (ox / ol) * 60 - c.pos.x - c.vel.x * t, q.y + (oy / ol) * 60 - c.pos.y - c.vel.y * t, q.z - c.pos.z - c.vel.z * t + 325 * t * t);
+    const D = tD.set(q.x + (ox / ol) * 60 - c.pos.x - c.vel.x * t, q.y + (oy / ol) * 60 - c.pos.y - c.vel.y * t, q.z - c.pos.z - c.vel.z * t + PHYS.G * 0.5 * t * t);
     if ((2 * D.len()) / (t * t) < Math.max(acc, 200) * 1.1) {
       dir = D.norm();
       break;

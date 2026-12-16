@@ -1,3 +1,4 @@
+import type { Mutators } from './sim/mutators.ts';
 import Peer, { type DataConnection } from '../core/link.ts';
 import type { Input } from './sim/car.ts';
 import type { GameMode, Stats, WEvent } from './sim/world.ts';
@@ -75,6 +76,8 @@ export interface LobbyState {
    * match's roll came up */
   weather?: WeatherPick;
   rolled?: WeatherId;
+  /** the match's mutators (missing from an older host: none) */
+  mut?: Mutators;
 }
 
 export type CtlMsg =
@@ -85,7 +88,7 @@ export type CtlMsg =
   /** a guest changed their name or their car in the lobby */
   | { t: 'me'; name: string; color: number; paint?: number; alt?: [number, number]; rt?: number[] }
   | { t: 'chat'; from: string; text: string }
-  | { t: 'start'; roster: { name: string; team: 0 | 1; color: number; paint?: number; rt?: number[]; bot: boolean; skill: number; owner: string }[]; minutes: number; mode?: GameMode; seed: number }
+  | { t: 'start'; roster: { name: string; team: 0 | 1; color: number; paint?: number; rt?: number[]; bot: boolean; skill: number; owner: string }[]; minutes: number; mode?: GameMode; mut?: Mutators; seed: number }
   | { t: 'toLobby' }
   | { t: 'ping'; ts: number }
   | { t: 'pong'; ts: number }

@@ -20,6 +20,7 @@ import { AREAS, headline, LISTS, loadCareer, PLACEMENTS, rank, type Career, type
 import { loadCode, mirror, saveCode } from './save.ts';
 import { BODIES, BOOM_DEFS, BOOMS, DECALS, FINISHES, GLOWS, packLoadout, packPaint, RIMS, TINTS, TOPPERS, TRAIL_DEFS, TRAILS } from './loadout.ts';
 import type { GameMode, Stats } from './sim/world.ts';
+import { asMut, MUT_LABEL, mutText, type Mutators } from './sim/mutators.ts';
 import { inviteLink } from '../core/invite';
 import { chromebook } from '../core/chromebook';
 
@@ -97,6 +98,16 @@ const WEATHER_ICON: Record<WeatherPick, string> = {
   storm: svg('<path d="M7 13.5a4.5 4.5 0 1 1 1.2-8.8A5.5 5.5 0 0 1 18.5 7 3.5 3.5 0 0 1 18 14H7z"/><path d="M12.5 14l-2.5 4h3.5l-2 4"/>'),
 };
 const pickName = (id: WeatherPick) => (id === 'random' ? 'Random' : WEATHERS[id].name);
+/** the mutators' rows: gravity, the ball, boost, each a row of choices (the picked ones lit) */
+const mutRows = (m?: Mutators) =>
+  (['gravity', 'ball', 'boost'] as const)
+    .map((k) => `<div class="mrow"><span>${k === 'gravity' ? 'Gravity' : k === 'ball' ? 'Ball' : 'Boost'}</span><div class="seg small" data-k="${k}">${Object.entries(MUT_LABEL[k]).map(([v, label]) => `<button data-v="${v}" class="${(m ?? asMut(null))[k] === v ? 'on' : ''}" title="${MUT_TIP[k][v as keyof (typeof MUT_TIP)[typeof k]]}">${label}</button>`).join('')}</div></div>`)
+    .join('');
+const MUT_TIP = {
+  gravity: { normal: 'The real thing', low: 'Half gravity: higher jumps, floaty touches', moon: 'A fifth of it: everything hangs in the air' },
+  ball: { normal: 'The real ball', bouncy: 'Keeps most of its speed off every surface', fast: 'Hits send it half again as hard, and it goes much faster' },
+  boost: { normal: 'Pads and a tank', unlimited: 'The tank never empties' },
+} as const;
 const weatherPills = (sel?: WeatherPick) => PICK_IDS.map((id) => `<button data-v="${id}" class="${sel === id ? 'on' : ''}" title="${id === 'random' ? 'A different weather every match' : WEATHERS[id].blurb}">${WEATHER_ICON[id]}<span>${pickName(id)}</span></button>`).join('');
 const timePills = (sel?: TimeId) => TIME_IDS.map((id) => `<button data-v="${id}" class="${sel === id ? 'on' : ''}">${TIME_ICON[id]}<span>${TIMES[id].name}</span></button>`).join('');
 /** a value for inside a double-quoted attribute */
@@ -138,6 +149,10 @@ export interface Profile {
   map: MapId;
   time: TimeId;
   weather: WeatherPick;
+  /** the mutators for matches against bots */
+  mut?: Mutators;
+  /** a frame-rate counter in the corner during matches */
+  fps?: boolean;
   /** the weather picker's version (2: Random became everyone's default once) */
   wxV?: number;
   /** keyboard / mouse binds, two per action */
@@ -244,7 +259,16 @@ export function saveProfile(p: Profile): void {
 
 export class UI {
   readonly root: HTMLElement;
-  private $ = <T extends HTMLElement = HTMLElement>(s: string) => this.root.querySelector(s) as T;
+  // (the HUD asks for the same few elements every frame: looked up once, again only if one's been replaced)
+  private $found = new Map<string, HTMLElement>();
+  private $ = <T extends HTMLElement = HTMLElement>(s: string): T => {
+    let e = this.$found.get(s);
+    if (!e || !e.isConnected) {
+      e = this.root.querySelector<HTMLElement>(s) ?? undefined;
+      if (e) this.$found.set(s, e);
+    }
+    return e as T;
+  };
   onPlay: (size: number, skill: number, minutes: number, mode: GameMode) => void = () => {};
   onFreeplay: () => void = () => {};
   onHost: () => void = () => {};
@@ -256,7 +280,7 @@ export class UI {
   onLobbyLeave: () => void = () => {};
   /** the lobby's Garage button */
   onLobbyGarage: () => void = () => {};
-  onLobbyOpt: (o: Partial<Pick<LobbyState, 'size' | 'minutes' | 'mode' | 'bots' | 'botSkill' | 'map' | 'time' | 'weather'>>) => void = () => {};
+  onLobbyOpt: (o: Partial<Pick<LobbyState, 'size' | 'minutes' | 'mode' | 'bots' | 'botSkill' | 'map' | 'time' | 'weather' | 'mut'>>) => void = () => {};
   onLobbyKick: (id: string) => void = () => {};
   onChat: (text: string) => void = () => {};
   onResume: () => void = () => {};
@@ -345,6 +369,8 @@ export class UI {
       </div><div class="pcol">
       <div class="mhead">Arena</div>
       <div class="arenas" id="seg-map">${arenaCards(p.map)}</div>
+      <div class="mhead">Mutators <small>twists on the physics</small></div>
+      <div class="muts" id="seg-mut">${mutRows(p.mut)}</div>
       </div></div>
       <button class="mbtn back" data-go="s-main"><i class="ic">${ICON.back}</i><span>Back</span></button>
     </div>
@@ -443,6 +469,7 @@ export class UI {
       <div class="opt full"><label>Arena</label><div class="arenas small" id="l-map">${arenaCards()}</div></div>
       <div class="opt full"><label>Time of day</label><div class="pills small" id="l-time">${timePills()}</div></div>
       <div class="opt full"><label>Weather</label><div class="pills small" id="l-weather">${weatherPills()}</div></div>
+      <div class="opt full"><label>Mutators</label><div class="muts" id="l-mut">${mutRows()}</div></div>
     </div>
     <div class="chat"><div class="log" id="l-log"></div><input type="text" id="l-chat" maxlength="120" placeholder="Say something… (Enter)" /></div>
     <div class="row">
@@ -457,6 +484,7 @@ export class UI {
   <div class="sb"><div class="s b"><span id="h-sb">0</span></div><div class="clock" id="h-clk"><span>5:00</span></div><div class="s o"><span id="h-so">0</span></div></div>
   <div class="heatbar" id="h-heat"><i class="hb-ar l"><b></b><b></b><b></b></i><span class="hb-c"><span class="hb-t"><svg viewBox="0 0 24 24"><path d="M12 2.5c.6 3.2 3.4 4.8 4.6 7.6 1.6 3.6-.4 8.4-4.6 9.4-4.4 1-8-2.4-7.6-6.6.2-2.4 1.6-3.8 2.6-5 .2 1.8 1 2.8 2 3.2C8.6 8.6 10.4 5.4 12 2.5z"/></svg>Heatseeker</span><span class="hb-sp" id="h-heat-sp">Ready</span><span class="hb-pips">${'<i></i>'.repeat(8)}</span></span><i class="hb-ar r"><b></b><b></b><b></b></i></div>
   <div class="keeper" id="h-keeper"></div>
+  <div class="fps" id="h-fps" ${p.fps ? '' : 'hidden'}><b>–</b> fps<span></span></div>
   <div class="feed"></div>
   <div class="boost"><svg viewBox="0 0 200 200" id="h-bsvg"></svg><div class="num" id="h-bn">33</div><div class="lbl">BOOST</div></div>
   <div class="count" id="h-count"></div>
@@ -496,6 +524,7 @@ export class UI {
       </div>
       <div class="p-sec"><div class="mhead">Gameplay</div>
         <div class="p-row"><span>Aerial assist</span><div class="seg small" id="p-assist"><button data-v="0" class="${p.assist === 0 ? 'on' : ''}">Off</button><button data-v="0.6" class="${p.assist === 0.6 ? 'on' : ''}">On</button></div></div>
+        <div class="p-row"><span>Frame rate</span><div class="seg small" id="p-fps"><button data-v="0" class="${!p.fps ? 'on' : ''}">Hidden</button><button data-v="1" class="${p.fps ? 'on' : ''}">Show</button></div></div>
         <div class="p-row"><span>Ball marker</span><div class="seg small" id="p-land"><button data-v="0" class="${p.landing === false ? 'on' : ''}">Off</button><button data-v="1" class="${p.landing !== false ? 'on' : ''}">On</button></div></div>
         <div class="p-row"><span>Camera shake</span><div class="seg small" id="p-shake"><button data-v="0" class="${p.shake ? '' : 'on'}">Off</button><button data-v="1" class="${p.shake ? 'on' : ''}">On</button></div></div>
       </div>
@@ -562,6 +591,24 @@ export class UI {
       this.profile.map = asMap(v);
       this.save();
     });
+    // the mutators: one choice per row (the Play screen's are kept; the lobby's go to the host)
+    const muts = (id: string, f: (m: Mutators) => void) => {
+      const el = this.$(id);
+      el.addEventListener('click', (e) => {
+        const b = (e.target as HTMLElement).closest<HTMLElement>('button[data-v]');
+        const row = b?.closest<HTMLElement>('[data-k]');
+        if (!b || !row) return;
+        row.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+        const m: Record<string, string> = {};
+        el.querySelectorAll<HTMLElement>('[data-k]').forEach((r) => (m[r.dataset.k!] = r.querySelector<HTMLElement>('button.on')?.dataset.v ?? 'normal'));
+        f(asMut(m));
+      });
+    };
+    muts('#seg-mut', (m) => {
+      this.profile.mut = m;
+      this.save();
+    });
+    muts('#l-mut', (m) => this.onLobbyOpt({ mut: m }));
     seg('#seg-time', (v) => {
       this.profile.time = asTime(v);
       this.save();
@@ -814,6 +861,11 @@ export class UI {
     seg('#p-assist', (v) => {
       this.profile.assist = Number(v);
       this.save();
+    });
+    seg('#p-fps', (v) => {
+      this.profile.fps = v === '1';
+      this.save();
+      this.$('#h-fps').hidden = !this.profile.fps;
     });
     seg('#p-land', (v) => {
       this.profile.landing = v === '1';
@@ -1155,7 +1207,8 @@ export class UI {
     this.$('#l-start').style.display = host ? '' : 'none';
     const plan = botPlan(l);
     const nb = plan.blue + plan.orange;
-    const kick = `Kick-off: ${l.mode === 'heat' ? 'Heatseeker ' : ''}${plan.size}v${plan.size}` + (nb ? ` · ${nb} bot${nb > 1 ? 's' : ''} (${plan.blue ? plan.blue + ' blue' : ''}${plan.blue && plan.orange ? ', ' : ''}${plan.orange ? plan.orange + ' orange' : ''})` : ' · no bots');
+    const mt = mutText(asMut(l.mut));
+    const kick = `Kick-off: ${l.mode === 'heat' ? 'Heatseeker ' : ''}${plan.size}v${plan.size}` + (nb ? ` · ${nb} bot${nb > 1 ? 's' : ''} (${plan.blue ? plan.blue + ' blue' : ''}${plan.blue && plan.orange ? ', ' : ''}${plan.orange ? plan.orange + ' orange' : ''})` : ' · no bots') + (mt ? ` · ${mt}` : '');
     this.$('#l-wait').textContent = host ? kick : `${kick} · waiting for the host to start… open the garage to customize your car meanwhile`;
     const mark = (id: string, v: string) => this.$(id).querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.getAttribute('data-v') === v));
     mark('#l-size', String(l.size));
@@ -1167,6 +1220,8 @@ export class UI {
     mark('#l-map', asMap(l.map));
     mark('#l-time', asTime(l.time));
     mark('#l-weather', asPick(l.weather));
+    const lm = asMut(l.mut);
+    this.$('#l-mut').querySelectorAll<HTMLElement>('[data-k]').forEach((r) => r.querySelectorAll<HTMLElement>('button').forEach((b) => b.classList.toggle('on', b.dataset.v === lm[r.dataset.k as keyof Mutators])));
   }
 
   chat(from: string, text: string): void {
@@ -1180,16 +1235,35 @@ export class UI {
   // ------------------------------------------------------------ hud
   /** Heatseeker's bar under the scoreboard: on (the mode), dir the goal it's hunting (+1 orange's, −1
    * blue's, 0 waiting for the kickoff touch), level 0…1, its speed */
+  /** the frame-rate counter: frames a second, and how sharp the picture is (the auto-resolution's share) */
+  fps(fps: number, res: number): void {
+    if (!this.profile.fps) return;
+    const el = this.$('#h-fps');
+    setText(el.firstElementChild!, String(Math.round(fps)));
+    setText(el.lastElementChild!, res < 0.995 ? ` · ${Math.round(res * 100)}% res` : '');
+    el.classList.toggle('low', fps < 40);
+  }
+
+  private heatHk = '';
+  private heatLit = -1;
   heat(on: boolean, dir: number, level: number, speed: number): void {
     const el = this.$('#h-heat');
     el.classList.toggle('on', on);
     if (!on) return;
     el.classList.toggle('to-o', dir > 0);
     el.classList.toggle('to-b', dir < 0);
-    el.style.setProperty('--hk', level.toFixed(3));
+    // (only what changed: a style write every frame is a style recalculation every frame)
+    const hk = level.toFixed(2);
+    if (hk !== this.heatHk) {
+      this.heatHk = hk;
+      el.style.setProperty('--hk', hk);
+    }
     const pips = el.querySelectorAll<HTMLElement>('.hb-pips i');
     const lit = dir ? Math.max(1, Math.round(level * pips.length)) : 0;
-    pips.forEach((p, i) => p.classList.toggle('on', i < lit));
+    if (lit !== this.heatLit) {
+      this.heatLit = lit;
+      pips.forEach((p, i) => p.classList.toggle('on', i < lit));
+    }
     setText(this.$('#h-heat-sp'), dir ? `${Math.round(speed * 0.036)} km/h` : 'Touch to lock');
   }
 
@@ -1225,9 +1299,7 @@ export class UI {
   heatPulse(big: boolean): void {
     const el = this.$('#h-heat');
     el.classList.remove('pulse', 'big');
-    void el.offsetWidth;
-    el.classList.add('pulse');
-    if (big) el.classList.add('big');
+    nextFrame(() => el.classList.add(...(big ? ['pulse', 'big'] : ['pulse'])));
   }
 
   score(s: [number, number], clock: number, overtime: boolean, free = false): void {
@@ -1240,8 +1312,7 @@ export class UI {
         if (was !== '' && Number(was) < v) {
           const tile = el.parentElement!;
           tile.classList.remove('bump');
-          void tile.offsetWidth;
-          tile.classList.add('bump');
+          nextFrame(() => tile.classList.add('bump'));
         }
       }
     }
@@ -1267,8 +1338,7 @@ export class UI {
     if (this.lastBoost >= 0 && b - this.lastBoost >= 10) {
       const el = this.$('.boost');
       el.classList.remove('gain');
-      void (el as HTMLElement).offsetWidth;
-      el.classList.add('gain');
+      nextFrame(() => el.classList.add('gain'));
     }
     this.lastBoost = b;
     setText(this.$('#h-bn'), String(b));
@@ -1367,8 +1437,7 @@ export class UI {
     el.textContent = String(n);
     el.style.color = n === 'GO!' ? '#ffd34a' : '#fff';
     el.classList.remove('pop');
-    void el.offsetWidth;
-    el.classList.add('pop');
+    nextFrame(() => el.classList.add('pop'));
   }
 
   banner(big: string, sub: string, team: number, ms = 2600): void {
@@ -1378,8 +1447,7 @@ export class UI {
     bb.className = 'big ' + (team === 0 ? 'b' : team === 1 ? 'o' : '');
     this.$('#h-bsub').textContent = sub;
     b.classList.remove('on');
-    void b.offsetWidth;
-    b.classList.add('on');
+    nextFrame(() => b.classList.add('on'));
     clearTimeout((b as unknown as { _t: number })._t);
     (b as unknown as { _t: number })._t = window.setTimeout(() => b.classList.remove('on'), ms);
   }
@@ -1487,8 +1555,7 @@ export class UI {
     sum.innerHTML = `<i>+${this.awardSum}</i>`;
     sum.classList.toggle('on', many);
     sum.classList.remove('pop');
-    void sum.offsetWidth;
-    sum.classList.add('pop');
+    nextFrame(() => sum.classList.add('pop'));
     this.awardEnd = now + 2600;
     setTimeout(() => d.classList.add('out'), 2600);
     setTimeout(() => d.remove(), 3100);
@@ -1574,6 +1641,12 @@ export class UI {
 }
 
 /** set an element's text only if it changed (a write of the same text still replaces the node) */
+/** run f next frame: a class taken off now and put back then restarts its animation, without the
+ * forced layout that reading offsetWidth in between costs (a whole-page reflow, a goal's worst frame) */
+function nextFrame(f: () => void): void {
+  requestAnimationFrame(f);
+}
+
 function setText(el: Element, s: string): void {
   if (el.textContent !== s) el.textContent = s;
 }

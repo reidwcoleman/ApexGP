@@ -22,6 +22,7 @@ import { S, Stage } from './render/stage.ts';
 import { ARENA, PADS, type Team } from './sim/arena.ts';
 import { HEAT, heatLevel } from './sim/heat.ts';
 import { BALL } from './sim/ball.ts';
+import { asMut, mutText } from './sim/mutators.ts';
 import { aerialAssist, devAim } from './sim/assist.ts';
 import { Bot } from './sim/bot.ts';
 import { noInput, type Input } from './sim/car.ts';
@@ -134,6 +135,9 @@ export class Game {
   private visOff: { p: V3; q: THREE.Quaternion }[] = [];
   private ballOff = new V3();
   private acc = 0;
+  /** the frame-rate counter: frames counted over the last half second */
+  private fpsN = 0;
+  private fpsT = 0;
   private last = performance.now();
   private time = 0;
   paused = false;
@@ -366,6 +370,40 @@ export class Game {
     this.frames = [];
     this.lastPhase = '';
     this.fx.setViewport(this.stage.renderer.domElement.height, this.stage.camera.fov);
+    if (this.mode !== 'attract') void this.warmMatch();
+  }
+
+  /** a throwaway set of effects, kept for warming each match's programs */
+  private warmKit: { g: THREE.Group; fx: FX } | null = null;
+  /**
+   * A match's own programs compiled on the GPU's threads before they're first drawn: its cars' paints
+   * and the effects (a goal's explosion and flares, a demolition) under this match's sky and fog. A
+   * program is keyed by the fog too, so what the menu warmed doesn't always fit: without this the
+   * first goal compiled its flares on the spot, a hitch of a tenth of a second or more on a Chromebook.
+   * The effects stay alive in the kit (never drawn) until the next match: a program is freed once the
+   * last material using it is disposed, so each goal's flares, gone half a second later, compiled
+   * their program all over again at the next goal.
+   */
+  private async warmMatch(): Promise<void> {
+    if (!this.warmKit) {
+      const g = new THREE.Group();
+      const fx = new FX();
+      g.add(fx.group);
+      this.warmKit = { g, fx };
+    }
+    const { g, fx } = this.warmKit;
+    // (the last match's set burns out first)
+    for (let k = 0; k < 200; k++) fx.update(0.05);
+    for (let boom = 0; boom < 16; boom++) fx.preview((boom % 4) * 400, Math.floor(boom / 4) * 400, 300, boom % 2, boom, 0.3);
+    fx.goal(0, 0, 300, 0);
+    fx.demo(0, 0, 100);
+    for (let k = 0; k < 3; k++) fx.update(0.016);
+    try {
+      await this.stage.compile(g, this.stage.scene);
+      await this.stage.compile(this.field, this.stage.scene);
+    } catch (e) {
+      console.warn('[boost] match compile', e);
+    }
   }
 
   private botRoster(size: number, skill: number, withMe: boolean): Player[] {
@@ -421,7 +459,7 @@ export class Game {
     this.pilot = import.meta.env.DEV && this.q.get('pilot') ? new Bot(0, 0.8) : null;
     // (a fresh seed each match: kickoff spots and Heatseeker's serves differ from game to game)
     this.world.seed = (Math.random() * 1e9) | 0;
-    this.world.start({ minutes, mode });
+    this.world.start({ minutes, mode, mut: asMut(this.ui.profile.mut) });
     this.enterMatch();
   }
 
@@ -637,7 +675,9 @@ export class Game {
     this.seenKeeper = -2;
     // (a random roll: say what came up)
     const said = this.pickNow === 'random' ? `Weather: ${WEATHERS[this.weather].name}` : '';
-    if (this.world.heatOn) this.ui.toast(`${said ? said + ' · ' : ''}Heatseeker · unlimited boost. Every touch sends the ball at the other goal, faster each time it turns round. Off the backboard, it comes back.`, 5200);
+    const mt = mutText(this.world.opts.mut);
+    if (mt) this.ui.toast(`${said ? said + ' · ' : ''}${this.world.heatOn ? 'Heatseeker · ' : ''}${mt}`, 3600);
+    else if (this.world.heatOn) this.ui.toast(`${said ? said + ' · ' : ''}Heatseeker · unlimited boost. Every touch sends the ball at the other goal, faster each time it turns round. Off the backboard, it comes back.`, 5200);
     else if (said) this.ui.toast(said, 2600);
     this.ui.hideEnd();
     // (a fresh pitch for every match)
@@ -1047,12 +1087,12 @@ export class Game {
     this.lobbyLook(L);
     this.pushLobby();
     this.host.newMatch();
-    this.host.broadcast({ t: 'start', roster, minutes: L.minutes, mode: L.mode ?? 'soccar', seed });
+    this.host.broadcast({ t: 'start', roster, minutes: L.minutes, mode: L.mode ?? 'soccar', mut: asMut(L.mut), seed });
     this.mode = 'host';
     this.setup(roster, true);
     this.me = roster.findIndex((p) => p.owner === 'host');
     this.world.seed = seed;
-    this.world.start({ minutes: L.minutes, mode: L.mode ?? 'soccar' });
+    this.world.start({ minutes: L.minutes, mode: L.mode ?? 'soccar', mut: asMut(L.mut) });
     this.enterMatch();
     this.pushLobby();
   }
@@ -1140,7 +1180,7 @@ export class Game {
       this.setup(m.roster, false);
       this.me = m.roster.findIndex((p) => p.owner === this.myId);
       this.world.seed = m.seed;
-      this.world.start({ minutes: m.minutes, mode: m.mode ?? 'soccar' });
+      this.world.start({ minutes: m.minutes, mode: m.mode ?? 'soccar', mut: asMut(m.mut) });
       // sequence numbers carry on across matches: the host keeps the last one it saw from us
       this.hist = [];
       this.snap = null;
@@ -1202,6 +1242,13 @@ export class Game {
       if (this.qcCat >= 0 && this.time > this.qcT) this.qcCat = -1;
       this.advance(dt);
       this.render(dt);
+      this.fpsN++;
+      this.fpsT += dt;
+      if (this.fpsT >= 0.5) {
+        this.ui.fps(this.fpsN / this.fpsT, this.stage.scale);
+        this.fpsN = 0;
+        this.fpsT = 0;
+      }
     };
     requestAnimationFrame(frame);
   }
@@ -1988,7 +2035,7 @@ export class Game {
       const wetHere = raining(this.weather) && !this.snowy;
       this.audio.rain(this.inStudio || !wetHere ? 0 : this.weather === 'storm' ? 1 : 0.6);
       // (the wind: a gale's howl in a blizzard or a snowstorm, a moan under a storm)
-      this.audio.wind(this.inStudio ? 0 : this.weather === 'blizzard' || (this.snowy && this.weather === 'storm') ? 1 : this.weather === 'storm' ? 0.45 : this.snowy && this.weather === 'rain' ? 0.35 : 0);
+      this.audio.wind(this.inStudio ? 0 : this.weather === 'blizzard' || (this.snowy && this.weather === 'storm') ? 0.7 : this.weather === 'storm' ? 0.35 : this.snowy && this.weather === 'rain' ? 0.25 : 0);
     }
     this.updateBoards(dt);
 
@@ -2707,7 +2754,14 @@ export class Game {
     for (const [k, boom] of [0, 1, 2, 3, 4, 5].entries()) fx.preview(k * 400, 0, 300, k % 2, boom, 0.3);
     fx.goal(0, 0, 300, 0);
     fx.demo(0, 0, 100);
-    for (let k = 0; k < 40; k++) fx.update(0.016);
+    // (the short-lived parts first, the goal's flares among them (0.6 s): gone by the end of the run below)
+    for (let k = 0; k < 3; k++) fx.update(0.016);
+    try {
+      await this.stage.compile(g, this.stage.scene);
+    } catch (e) {
+      console.warn('[boost] background compile', e);
+    }
+    for (let k = 0; k < 37; k++) fx.update(0.016);
     for (const [k, finish] of [0, 1, 2, 3].entries()) {
       const v = new CarView(k % 2, packLoadout({ finish, trail: k }), 'warm');
       v.setEnv(this.reflect);

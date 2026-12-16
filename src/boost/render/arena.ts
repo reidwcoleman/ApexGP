@@ -2917,7 +2917,7 @@ function snowfall(uT: { value: number }, lean: boolean): THREE.Group {
           gl_Position = projectionMatrix * mv;
           float d = max(-mv.z, 0.05);
           // (a blizzard's flakes clump and blur past: bigger)
-          float px = (${size[0].toFixed(2)} + seed * ${(size[1] - size[0]).toFixed(2)}) * (1.0 + uBig * 0.5) * projectionMatrix[1][1] * uH / d;
+          float px = (${size[0].toFixed(2)} + seed * ${(size[1] - size[0]).toFixed(2)}) * (1.0 + uBig * 0.3) * projectionMatrix[1][1] * uH / d;
           // (Chromebook mode: the biggest flakes, the ones right by the lens, capped smaller: a flake's
           // cost is its area, and those few big ones were most of the snow's pixels)
           gl_PointSize = clamp(px, 1.0, ${lean ? '12.0' : '26.0'});
@@ -2944,8 +2944,8 @@ function snowfall(uT: { value: number }, lean: boolean): THREE.Group {
     layers.push(pts);
     return pts;
   };
-  const near = layer(lean ? 9000 : 30000, [3200, 3200, 2200], [0.03, 0.06], true);
-  const far = layer(lean ? 12000 : 68000, [15000, 18000, 4800], [0.07, 0.11], false);
+  const near = layer(lean ? 5000 : 26000, [3200, 3200, 2200], [0.03, 0.06], true);
+  const far = layer(lean ? 6000 : 52000, [15000, 18000, 4800], [0.07, 0.11], false);
   grp.add(far, near);
   const vs = new THREE.Vector2();
   near.onBeforeRender = (rd, _s, cam) => {
@@ -3070,16 +3070,17 @@ export function buildArena(): ArenaView {
       li.userData.theme(t);
       // (the floodlights' beams stand out in thick air: solid shafts in fog, bright in the rain)
       const bm = li.userData.beam as THREE.ShaderMaterial | undefined;
-      if (bm) bm.uniforms.uK.value *= ({ fog: 2.4, blizzard: 2, storm: 1.7, rain: 1.5, snow: 1.3, cloudy: 1.1 } as Record<string, number>)[t.wx ?? ''] ?? 1;
+      if (bm) bm.uniforms.uK.value *= ({ fog: 1.8, blizzard: 1.6, storm: 1.45, rain: 1.3, snow: 1.2, cloudy: 1.05 } as Record<string, number>)[t.wx ?? ''] ?? 1;
       rf.visible = map.roof;
       // the weather: snow (Frostpeak always; heavier in its rain, a blizzard in its storms), or rain
       const frosty = map.theme.frost > 0.5;
       snow.visible = frosty;
       const gale = t.wx === 'blizzard' || (frosty && t.wx === 'storm');
-      (snow.userData.set as (a: number, w: number) => void)(t.wx === 'fog' ? 0.45 : gale ? 2 : frosty && t.wx === 'rain' ? 1.4 : 1, gale ? 3.2 : frosty && t.wx === 'rain' ? 1.6 : 1);
+      // (a steady fall, a heavier one in Frostpeak's rain, a blizzard in a gale: none of them a white-out)
+      (snow.userData.set as (a: number, w: number) => void)(t.wx === 'fog' ? 0.35 : gale ? 1.5 : frosty && t.wx === 'rain' ? 1.15 : 0.8, gale ? 2.2 : frosty && t.wx === 'rain' ? 1.3 : 0.9);
       const wet = !frosty && (t.wx === 'rain' || t.wx === 'storm');
       rain.group.visible = wet;
-      rain.set(t.wx === 'storm' ? 1 : 0.55, t.wx === 'storm' ? 1 : 0);
+      rain.set(t.wx === 'storm' ? 0.8 : 0.45, t.wx === 'storm' ? 1 : 0);
       TH.uWet.value = !wet ? 0 : t.wx === 'storm' ? 1 : 0.8;
       for (const [id, sv] of surroundBy) if (sv) sv.group.visible = id === map.id;
       if (!surroundBy.has(map.id)) {

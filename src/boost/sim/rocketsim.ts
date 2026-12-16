@@ -26,6 +26,7 @@ interface RSModule {
   _rs_get_ball(p: number): void;
   _rs_set_ball(p: number): void;
   _rs_set_mode(mode: number): void;
+  _rs_set_mutators(gravity: number, bounce: number, maxSpeed: number, hitScale: number): void;
   _rs_pad_count(): number;
   _rs_pad_info(k: number, p: number): void;
   _rs_get_pads(p: number): void;
@@ -253,6 +254,10 @@ export class RSArena {
    * runs out) */
   setMode(heat: boolean): void {
     mod()._rs_set_mode(heat ? 1 : 0);
+  }
+  /** mutators on top of the mode (after setMode): gravity scale, the ball's bounce, top speed, hit scale */
+  setMutators(gravity: number, bounce: number, maxSpeed: number, hitScale: number): void {
+    mod()._rs_set_mutators(gravity, bounce, maxSpeed, hitScale);
   }
   /** preset: the hitbox class (0 octane, 1 dominus, 2 plank, 3 breakout, 4 hybrid, 5 merc) */
   addCar(team: number, preset = 0): number {

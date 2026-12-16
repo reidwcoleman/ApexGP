@@ -576,16 +576,17 @@ function foggy(t: TimeLook, blizzard: boolean): TimeLook {
     day: t.day * 0.9,
     floods: true,
     keyCol: mix3(t.keyCol, [0.92, 0.94, 1.0], 0.5),
-    keyI: lit ? t.keyI * (blizzard ? 0.25 : 0.45) : t.keyI * 0.9,
+    keyI: lit ? t.keyI * (blizzard ? 0.36 : 0.55) : t.keyI * 0.92,
     hemiSky: mix3(t.hemiSky, lit ? air : [0.32, 0.35, 0.42], 0.7),
     hemiI: t.hemiI * (lit ? 1.45 : 1.1),
     fillI: t.fillI * 0.85,
     fog: air,
-    fogDensity: blizzard ? 0.0135 : lit ? 0.0118 : 0.015,
+    // (thick, but the far end of the pitch still there to aim at)
+    fogDensity: blizzard ? 0.0092 : lit ? 0.0082 : 0.0105,
     envI: t.envI * (lit ? 0.75 : 0.9),
     bloom: t.bloom + (lit ? 0.08 : 0.35),
     bloomThreshold: t.bloomThreshold - (lit ? 0.02 : 0.1),
-    zenith: mix3(t.zenith, air, blizzard ? 0.9 : 0.8),
+    zenith: mix3(t.zenith, air, blizzard ? 0.82 : 0.7),
     horizon: air,
     glow: mix3(t.glow, air, 0.85),
     sunCol: mix3(t.sunCol, [1, 0.97, 0.9], 0.4),
@@ -605,16 +606,16 @@ function rainy(t: TimeLook, storm: boolean): TimeLook {
   const s = storm ? 1 : 0;
   const lit = d > 0.25;
   // (how much of the day's light gets through: a storm by day is a dusk)
-  const k = storm ? 0.42 : 0.68;
+  const k = storm ? 0.5 : 0.72;
   const grey = (c: C3m, g: C3m, a: number): C3m => mix3(c, g, a);
   const deck: C3m = lit ? mix3([0.52, 0.56, 0.62], [0.2, 0.22, 0.27], s) : mix3([0.06, 0.07, 0.09], [0.035, 0.04, 0.055], s);
   return {
     ...t,
     wx: storm ? 'storm' : 'rain',
-    day: d * (storm ? 0.5 : 0.78),
+    day: d * (storm ? 0.6 : 0.82),
     floods: true,
     keyCol: grey(t.keyCol, [0.82, 0.88, 1.0], 0.7),
-    keyI: lit ? t.keyI * (storm ? 0.2 : 0.4) : t.keyI * (storm ? 0.85 : 0.95),
+    keyI: lit ? t.keyI * (storm ? 0.28 : 0.45) : t.keyI * (storm ? 0.88 : 0.95),
     hemiSky: grey(t.hemiSky, lit ? [0.62, 0.68, 0.78] : [0.3, 0.36, 0.5], 0.75),
     hemiGround: grey(t.hemiGround, [0.16, 0.19, 0.2], 0.6),
     hemiI: t.hemiI * (lit ? (storm ? 1.0 : 1.35) : 1.05),
@@ -622,7 +623,7 @@ function rainy(t: TimeLook, storm: boolean): TimeLook {
     fillI: t.fillI * (lit ? k * 1.2 : 1),
     fog: lit ? mix3([0.46, 0.5, 0.55], [0.17, 0.19, 0.23], s) : mix3([0.05, 0.06, 0.08], [0.03, 0.035, 0.05], s),
     // (the far stands through sheets of rain: properly murky, more so in a storm)
-    fogDensity: Math.max(t.fogDensity, storm ? 0.0078 : 0.0052),
+    fogDensity: Math.max(t.fogDensity, storm ? 0.0058 : 0.004),
     envI: t.envI * (lit ? k + 0.15 : 0.9),
     bloom: t.bloom + (storm ? 0.3 : 0.2),
     bloomThreshold: t.bloomThreshold - (lit ? 0.04 : 0.08),
