@@ -191,6 +191,8 @@ export class Crowd {
       };
       order.push(...new Set([...mixed(local?.day ?? []), ...EVERYBODY]));
     }
+    // (the officers' body before anybody: a policeman in shorts fools nobody)
+    if (!this.people.avatars.has('Pilot_Male_03')) { const av = await loadAvatar('Pilot_Male_03').catch(() => null); if (av) this.people.avatars.set('Pilot_Male_03', av); }
     // (the next few are already on their way down while this one is made ready)
     const coming = new Map<string, Promise<RbAvatar | null>>(), fetchOne = (n: string) => { if (!this.people.avatars.has(n) && !coming.has(n)) coming.set(n, loadAvatar(n).catch(() => null)); };
     for (const [at, name] of order.entries()) {
@@ -712,7 +714,7 @@ function crowdMaterial(u: U, map: THREE.Texture, normalMap: THREE.Texture | null
     if (!hair) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform sampler2D uMask;\nuniform vec3 uShirtMean;\nuniform float uWaist, uHem;\nuniform vec3 uSkull, uSkinRef;\nvarying vec4 vLook, vLegs, vTress;\nvarying vec2 vShirt;\nvarying float vTan;\nvarying vec3 vRest;\n${NOISE_GLSL}`)
         // (the close-up work reads the colour map: after it is declared)
         .replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>\n${CLOSE_PARS}`)
-        .replace('#include <normal_fragment_maps>', `${CROWD_N}\nif (vViewPosition.z < 14.0) {\n  float pH; vec2 pO = pplClose(vRest, length(fwidth(vRest)), cSkin, 1.0 - cSkin, pH);\n  diffuseColor.rgb *= pO.x;\n  roughnessFactor = clamp(roughnessFactor + pO.y, 0.2, 1.0);\n  normal = pplBump(-vViewPosition, normal, pH);\n}`)
+        .replace('#include <normal_fragment_maps>', `${CROWD_N}\nif (vViewPosition.z < 12.0) {\n  float pH; vec2 pO = pplClose(vRest, length(fwidth(vRest)), cSkin, 1.0 - cSkin, pH);\n  diffuseColor.rgb *= pO.x;\n  roughnessFactor = clamp(roughnessFactor + pO.y, 0.2, 1.0);\n  normal = pplBump(-vViewPosition, normal, pH);\n}`)
        .replace('#include <map_fragment>', `#include <map_fragment>\n${DYE.replace('PMAP', 'map')}`);
     else
       sh.fragmentShader = sh.fragmentShader

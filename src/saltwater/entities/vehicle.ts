@@ -4,7 +4,7 @@ import type { Kit, KitObject } from '../assets/kit';
 import type { Textures } from '../world/city';
 import { makeKitMaterial, makeCarGlass } from '../render/kitMaterial';
 import type { CollisionWorld } from '../physics/collide';
-import { newDrive, stepDrive, shove } from '../physics/carsim';
+import { newDrive, stepDrive, shove, type DriveSpec } from '../physics/carsim';
 import { tumbleStep, type Tumble } from '../physics/tumble';
 import { LITE } from '../lite/lite';
 import { oneCar, type OneCar } from '../lite/cars';
@@ -296,6 +296,7 @@ export class Vehicle {
   private acc = 0;
 
   /** physics step (player, police and knocked AI cars) */
+  private worn: DriveSpec = { vmax: 1, accel: 1, grip: 1 };
   step(dt: number, world: CollisionWorld, groundY: (x: number, z: number) => number) {
     if (this.tumble) {
       this.rolling(dt, world, groundY);
@@ -312,14 +313,28 @@ export class Vehicle {
         return;
       }
     } else this.still = 0;
-    const s = this.boosting ? { ...this.spec, vmax: this.spec.vmax * 1.35, accel: this.spec.accel * 1.5 + 9 } : this.spec;
+    let s: DriveSpec = this.boosting ? { ...this.spec, vmax: this.spec.vmax * 1.35, accel: this.spec.accel * 1.5 + 9 } : this.spec;
     const dead = this.health <= 0 || this.sinking > 0;
+    if (this.blown || this.health < 420) {
+      const f = this.flats[0] + this.flats[1] + this.flats[2] + this.flats[3], hurt = THREE.MathUtils.clamp(1 - (this.health - 60) / 360, 0, 1);
+      Object.assign(this.worn, s, { vmax: s.vmax * (1 - f * 0.13) * (1 - hurt * 0.3), accel: s.accel * (1 - f * 0.07) * (1 - hurt * 0.35), grip: s.grip * (1 - f * 0.1) });
+      s = this.worn;
+    }
     const d = this.drive;
     d.yaw = this.yaw;
     d.vx = this.vel.x;
     d.vz = this.vel.y;
     d.r = this.yawRate;
-    const inp = { steer: this.steer, throttle: dead ? 0 : this.throttle, brake: dead ? 0.15 : this.brake, handbrake: this.handbrake, hold: this.driver ? 1 : 0.35 };
+    // down on its rims: slower, looser, and it wants to go the way of the flat one. A beaten-up engine pulls less
+    let pull = 0;
+    if (this.blown) {
+      for (let i = 0; i < 4; i++) {
+        if (this.flats[i] > 0) this.flats[i] = Math.min(1, this.flats[i] + dt * 0.9);
+        pull += this.flats[i] * Math.sign(this.meta.wheels[i][0]) * (this.meta.wheels[i][1] < 0 ? 0.13 : 0.05);
+      }
+      pull *= Math.min(1, this.speed / 9) * (1 + Math.sin(this.wheelSpin) * 0.35);
+    }
+    const inp = { steer: THREE.MathUtils.clamp(this.steer + pull, -1, 1), throttle: dead ? 0 : this.throttle, brake: dead ? 0.15 : this.brake, handbrake: this.handbrake, hold: this.driver ? 1 : 0.35 };
     const grip = this.airborne ? 0 : (dead ? 0.6 : 1) * (Vehicle.gripAt?.(this.pos.x, this.pos.z) ?? 1);
     if (this.airborne) d.r += (this.steer * 0.9 - d.r) * Math.min(1, dt * 1.5);
     this.acc = Math.min(this.acc + dt, 0.1);
@@ -576,6 +591,8 @@ export class Vehicle {
   }
   /** good as new */
   repair() {
+    this.flats.fill(0);
+    this.blown = 0;
     const u = this.mat.userData.kit as { uDent: { value: THREE.Vector4[] } };
     for (const d of u.uDent.value) d.set(0, 0, 0, 0);
     this.dents = 0;
@@ -585,6 +602,23 @@ export class Vehicle {
       (this.mat.userData.kit.uPaint.value as THREE.Color).copy(this.paint);
       this.mat.userData.kit.uFinish.value.setX(this.mods?.finish ?? 0).setY(this.mods?.livery ?? 0);
     }
+  }
+
+  /** tyres that have gone down, 0..1 each (front left, front right, back left, back right, as the wheels are listed) */
+  readonly flats = [0, 0, 0, 0];
+  private blown = 0;
+  /** a round into a wheel: the one nearest a point in the world, if it is near enough */
+  puncture(at: THREE.Vector3): boolean {
+    const dx = at.x - this.pos.x, dz = at.z - this.pos.z, c = Math.cos(this.yaw), s = Math.sin(this.yaw), lx = dx * c - dz * s, lz = dx * s + dz * c;
+    if (at.y - this.pos.y > this.meta.wr * 2 + 0.12) return false;
+    for (let i = 0; i < Math.min(4, this.meta.wheels.length); i++) {
+      const [wx, wy] = this.meta.wheels[i];
+      if (this.flats[i] || Math.abs(lz + wy) > this.meta.wr + 0.14 || Math.abs(lx - wx) > 0.6) continue;
+      this.flats[i] = 0.01;
+      this.blown++;
+      return true;
+    }
+    return false;
   }
 
   damage(amount: number) {
@@ -622,6 +656,7 @@ export class Vehicle {
       const [wx, wy] = this.meta.wheels[i];
       let to = onGround ? 0 : -0.09; // (hanging in the air)
       if (surf) to = Math.max(-0.2, Math.min(0.4, surf(this.pos.x + fz * wx - fx * wy, this.pos.z - fx * wx - fz * wy) - this.pos.y));
+      if (i < 4) to -= this.flats[i] * 0.075;
       h[i] += (to - h[i]) * Math.min(1, dt * 24);
       avg += h[i] / 4;
     }

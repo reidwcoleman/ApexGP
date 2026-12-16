@@ -19,7 +19,8 @@ const CLOSE = /* glsl */ `
     }
     if (hem < 0.5 && uLegs.a > 0.0 && vMapUv.x < 0.5 && pt < 7.5 && (pt > 5.5 || (pt > 0.5 && vRest.y < uL0.z - 0.08 && abs(vRest.x) < 0.27))) diffuseColor.rgb = pplLegs(diffuseColor.rgb, map, vMapUv, gCloth, uLegs);
     if (uHairC.a > 0.0 && vMapUv.x >= 0.5) diffuseColor.rgb = pplScalp(diffuseColor.rgb, vRest, uSkull, uSkinRef, uHairC);
-    pO = pplClose(vRest, px, gSkin, gCloth, pH);
+    pH = 0.0; pO = vec2(1.0, 0.0);
+    if (vViewPosition.z < 12.0) pO = pplClose(vRest, px, gSkin, gCloth, pH);
     diffuseColor.rgb *= pO.x * mix(1.0, uTan, gSkin);
     gRough = clamp(gRough + pO.y, 0.2, 1.0);
   }
@@ -71,7 +72,7 @@ export class Wounds {
         .replace(mark, line + CLOSE + '}\n' + GLSL)
         .replace('#include <lights_physical_fragment>', 'if (pH != 0.0) normal = pplBump(-vViewPosition, normal, pH);\n#include <lights_physical_fragment>');
     };
-    mat.customProgramCacheKey = () => 'sw-person-wounds-6';
+    mat.customProgramCacheKey = () => 'sw-person-wounds-7';
   }
 
   /** their trousers and how tanned they are (render/people.ts) */

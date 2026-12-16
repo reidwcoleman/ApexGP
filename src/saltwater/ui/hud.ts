@@ -46,10 +46,14 @@ const CSS = `
 #hud .prompt kbd { display: inline-block; min-width: 18px; padding: 2px 6px; margin-right: 6px; border-radius: 4px; background: #fff; color: #111; font: 800 13px/1.2 'Barlow', sans-serif; text-align: center; }
 #hud .xh { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; opacity: 0; transition: opacity .15s; }
 #hud .xh.on { opacity: 1; }
-#hud .xh:before, #hud .xh:after { content: ''; position: absolute; background: #fff; box-shadow: 0 0 3px #000; }
-#hud .xh:before { left: 10px; top: 0; width: 2px; height: 22px; }
-#hud .xh:after { top: 10px; left: 0; height: 2px; width: 22px; }
-#hud .xh.hit:before, #hud .xh.hit:after { background: #ff4d4d; }
+#hud .xh i { position: absolute; left: 10px; top: 10px; width: 2px; height: 2px; background: #fff; box-shadow: 0 0 3px #000; }
+#hud .xh i:nth-child(2), #hud .xh i:nth-child(3) { width: 7px; }
+#hud .xh i:nth-child(4), #hud .xh i:nth-child(5) { height: 7px; }
+#hud .xh i:nth-child(2) { transform: translateX(calc(-5px - var(--gap, 4px))); }
+#hud .xh i:nth-child(3) { transform: translateX(var(--gap, 4px)); }
+#hud .xh i:nth-child(4) { transform: translateY(calc(-5px - var(--gap, 4px))); }
+#hud .xh i:nth-child(5) { transform: translateY(var(--gap, 4px)); }
+#hud .xh.hit i { background: #ff4d4d; }
 #hud .banner { position: absolute; left: 0; right: 0; top: 34%; text-align: center; opacity: 0; transition: opacity .5s; }
 #hud .banner.on { opacity: 1; }
 #hud .banner.slim { top: 7%; } #hud .banner.slim .big { font-size: 30px; text-shadow: 0 2px 8px rgba(0,0,0,.7); } #hud .banner.slim .sub { margin-top: 6px; font-size: 15px; letter-spacing: .06em; text-transform: none; }
@@ -101,7 +105,7 @@ export class Hud {
       <div class="dlg"></div>
       <div class="obj"></div>
       <div class="prompt"></div>
-      <div class="xh"></div>
+      <div class="xh"><i></i><i></i><i></i><i></i><i></i></div>
       <div class="banner"><div class="big"></div><div class="sub"></div></div>
       <div class="toast"></div>
       <div class="area"></div>
@@ -213,7 +217,9 @@ export class Hud {
     if (html) this.els.prompt.innerHTML = html;
     this.els.prompt.classList.toggle('on', !!html);
   }
-  crosshair(on: boolean, hit = false) {
+  /** `gap`: how wide the shots are going, in pixels */
+  crosshair(on: boolean, hit = false, gap = 4) {
+    if (on && !this.same('xg', Math.round(gap))) this.els.xh.style.setProperty('--gap', `${Math.round(gap)}px`);
     if (this.same('xh', (on ? 1 : 0) + (hit ? 2 : 0))) return;
     this.els.xh.classList.toggle('on', on);
     this.els.xh.classList.toggle('hit', hit);

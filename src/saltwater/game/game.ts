@@ -16,6 +16,7 @@ import { Guide } from './guide';
 import { Crew } from './crew';
 import { Events } from './events';
 import { Armed } from './armed';
+import { AirUnit } from './airunit';
 import { Police } from './police';
 import { Missions, MISSIONS, CHAPTERS, whereIn, type MissionAPI } from './missions';
 import { Director, CAST, type Shot } from './story';
@@ -241,6 +242,7 @@ export class Game implements MissionAPI {
       this.hud.toast('You lost them.', 3);
       this.audio.burst('pass', 0.6);
     };
+    this.heli = new AirUnit(this);
     this.missions = new Missions(this);
     // the player: Nico Vega
     this.me = new Human(d.people, { female: false, body: 'Male_Adult_08', tone: 0.42, hair: 'none', hairColor: 0x1a120c, top: 'tshirt', topColor: 0xf4f1ea, tint: 0.15, bottom: 'none', bottomColor: 0x22252b, height: 1.0, build: 1.0 });
@@ -290,6 +292,7 @@ export class Game implements MissionAPI {
     this.guide = new Guide(this);
     this.homes.onSale = (id) => this.phone.show('home', id);
     this.phone.onClose = () => this.relock();
+    this.police.bystanders = (at) => !this.homes.inside && (this.peds.list.some((h) => h.alive && h.pos.distanceTo(at) < 38) || this.traffic.cars.some((c) => c.ai && c.pos.distanceTo(at) < 34) || this.crowd2.folk.some((f) => Math.hypot(f.x - at.x, f.z - at.z) < 38));
     this.police.through = (a, b) => this.banks.through(a, b);
     this.police.kerb = (p) => this.banks.kerb(p);
     this.chat = new Chat();
@@ -1012,6 +1015,7 @@ export class Game implements MissionAPI {
       const i = this.police.cops.findIndex((c) => c.car === v);
       if (i >= 0) {
         this.police.cops[i].officer?.dispose();
+        this.police.cops[i].mate?.dispose();
         this.police.cops.splice(i, 1);
         this.parked.push(v);
       }
@@ -1119,6 +1123,11 @@ export class Game implements MissionAPI {
     this.save();
   }
 
+  heli!: AirUnit;
+  /** how fast whoever the camera is on is going */
+  get focusSpeed() {
+    return this.inCar ? this.inCar.speed : this.me.vel.length();
+  }
   /** guns in the hands of everybody who shoots: the Kings and the police */
   private arms = new Map<Human, Armed>();
   private armUp(dt: number) {
@@ -1129,7 +1138,7 @@ export class Game implements MissionAPI {
       a.pose(dt, this.d.scene, this.arsenal, up ? at : null, cam);
     };
     this.story.gang.forEach((g, i) => use(g.h, g.boss ? 'carbine' : i % 3 === 1 ? 'smg' : 'pistol', g.alert));
-    for (const o of this.police.officers) use(o, this.police.level > 3 ? 'carbine' : 'pistol', true);
+    for (const o of this.police.officers) use(o, this.police.level > 3 ? 'carbine' : 'pistol', o.state !== 'cower');
     for (const [h, a] of this.arms) if (!h.root.parent || !h.alive) a.dispose(), this.arms.delete(h);
   }
 
@@ -1369,7 +1378,9 @@ export class Game implements MissionAPI {
     this.life.update(dt, P, this.d.camera, this.d.sky.hour, this.d.sky.night, high ? 0 : this.inCar ? 0.45 : 1);
     P = this.player.pos;
     this.police.night = this.d.sky.night;
+    this.police.threat = this.arsenal.hot > 0 || (this.aiming && this.arsenal.crosshairOn);
     this.police.update(dt, { pos: P, vel: this.inCar ? this.inCar.vel : this.me.vel, inCar: this.inCar, alive: this.health > 0 }, this.los, (n, from) => this.hurt(n, from), all);
+    this.heli.update(dt);
     this.story.update(dt, { pos: P, inCar: this.inCar, alive: this.health > 0, speed: this.inCar ? this.inCar.speed : this.me.vel.length() }, this.los, (n, from) => this.hurt(n, from), all);
     if (this.boat) {
       // Teo's boat heads out across the bay
@@ -1980,7 +1991,7 @@ export class Game implements MissionAPI {
     h.bars(this.health, this.armour);
     const boat = this.extras.ride;
     h.speed(this.jets.flying ? null : this.inCar ? this.inCar.speed * 2.237 : boat ? Math.abs(boat.speed) * 2.237 : null, this.inCar ? CAR_SPECS[this.inCar.type].name + (this.inCar.mods?.nitro ? ` · N₂O ${Math.round(this.inCar.nitro * 100)}%` : '') : boat ? 'Speedboat' : '');
-    h.crosshair(this.arsenal.crosshairOn && this.health > 0, this.arsenal.hitMarker);
+    h.crosshair(this.arsenal.crosshairOn && this.health > 0, this.arsenal.hitMarker, this.arsenal.crossGap);
     this.hurtT = Math.max(0, this.hurtT - dt);
     h.hurt(this.hurtT + (this.health < 30 ? 0.25 + Math.sin(performance.now() / 300) * 0.1 : 0));
     // district names
@@ -1994,6 +2005,7 @@ export class Game implements MissionAPI {
     // blips
     const blips: Blip[] = [];
     for (const c of this.police.cops) blips.push({ x: c.car.pos.x, z: c.car.pos.z, kind: 'police' });
+    if (this.heli.state === 'in') blips.push({ x: this.heli.pos.x, z: this.heli.pos.z, kind: 'police' });
     const sp = this.missions.startPoint();
     if (sp) blips.push({ x: sp.x, z: sp.z, kind: 'mission', label: '' });
     let way: { x: number; z: number } | null = null;

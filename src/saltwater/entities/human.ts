@@ -246,8 +246,8 @@ export class Human {
     // kerbs: step up onto sidewalks
     this.pos.y += (floor - this.pos.y) * Math.min(1, dt * 14);
     const sp = this.vel.length();
-    if (sp > 0.3 && this.state !== 'down' && this.state !== 'dead') {
-      const h = Math.atan2(this.vel.x, this.vel.y);
+    if ((sp > 0.3 || this.face !== null) && this.state !== 'down' && this.state !== 'dead') {
+      const h = this.face ?? Math.atan2(this.vel.x, this.vel.y);
       let d = h - this.heading;
       d = Math.atan2(Math.sin(d), Math.cos(d));
       this.heading += d * Math.min(1, dt * 10);
@@ -297,6 +297,9 @@ export class Human {
 
   /** flat on their back (on a towel): which way their head points is `heading` turned round */
   lie = false;
+
+  /** which way to look whatever way they are going (an officer backing off with a gun on you), or null: where they're headed */
+  face: number | null = null;
 
   /** something to do while standing about (a dance, a cheer) */
   idleClip = 'idle';

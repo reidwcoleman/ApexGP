@@ -7,6 +7,7 @@ import type { PeopleKit } from '../../people/Humans';
 import { Human } from '../entities/human';
 import type { CityMap, Node, Edge } from '../world/map';
 import type { Traffic, AiDriver } from './traffic';
+import { Tactics, type Orders } from './tactics';
 
 /**
  * Heat: crimes raise a wanted level of one to five badges when someone sees them; police
@@ -18,6 +19,8 @@ import type { Traffic, AiDriver } from './traffic';
 export interface Cop {
   car: Vehicle;
   officer: Human | null;
+  /** the other one in the car (from two badges up) */
+  mate?: Human | null;
   state: 'chase' | 'out' | 'leave';
   stuck: number;
   reverse: number;
@@ -27,8 +30,6 @@ export interface Cop {
   planT: number;
   /** lane driving (far away) until it has you in sight, then physical pursuit */
   lane: AiDriver | null;
-  /** shots fired at you in this stand-off */
-  shots?: number;
   /** searching: the point in the search area this cruiser is checking */
   search?: { x: number; z: number } | null;
   /** a roadblock: parked across the road until you reach it (seconds left) */
@@ -56,6 +57,15 @@ export class Police {
   /** where a car should pull up for somebody indoors at P */
   kerb: ((P: THREE.Vector3) => THREE.Vector3 | null) | null = null;
   private tmpT = new THREE.Vector3();
+  readonly tactics: Tactics;
+  /** you have a gun out or have fired one (the game says), and how long they go on treating you that way */
+  threat = false;
+  private callT = 2;
+  /** is there anybody near enough to see you go by (the game says) */
+  bystanders: (at: THREE.Vector3) => boolean = () => false;
+  /** the helicopter has you (airunit.ts) */
+  aloft = false;
+  private threatT = 0;
   /** cruisers knocked out of the chase (wrecked, or the crew down): the game takes them over as parked cars */
   readonly abandoned: Vehicle[] = [];
   /** officers who went down (left lying where they fell) */
@@ -96,7 +106,9 @@ export class Police {
     private world: CollisionWorld,
     private groundY: (x: number, z: number) => number,
     private traffic: Traffic,
-  ) {}
+  ) {
+    this.tactics = new Tactics(world);
+  }
 
   /** a crime: severity 1 = a badge, fractions add up */
   crime(sev: number, at: THREE.Vector3, witnessed = true) {
@@ -181,14 +193,14 @@ export class Police {
     // running: they come in from where you're heading
     if (vel && vel.length() > 14) target = target.clone().add(new THREE.Vector3(vel.x, 0, vel.y).multiplyScalar(3.2));
     // on a road 80-140 m away (out in the open, like the airport, anywhere up to 520 m)
-    const cand = this.map.edgesNear(target.x, target.z, 520);
-    for (let tries = 0; tries < 40 && cand.length; tries++) {
-      const e = cand[Math.floor(this.r() * cand.length)];
+    const near = this.map.edgesNear(target.x, target.z, 140), wide = this.map.edgesNear(target.x, target.z, 520);
+    for (let tries = 0; tries < 64 && wide.length; tries++) {
+      const cand = tries < 44 && near.length ? near : wide, e = cand[Math.floor(this.r() * cand.length)];
       const a = this.map.nodes[e.a];
       const s = this.r() * e.len;
       const x = a.x + e.dx * s, z = a.z + e.dz * s;
       const d = Math.hypot(x - target.x, z - target.z);
-      if (tries < 20 ? d < 80 || d > 140 : d < 60 || d > 520) continue;
+      if (tries < 44 ? d < 75 || d > 150 : d < 60 || d > 520) continue;
       const car = new Vehicle(this.kit, 'police', this.tex, this.mats);
       car.driver = 'police';
       // on the lane heading towards the target end of the edge
@@ -210,7 +222,7 @@ export class Police {
   update(dt: number, player: { pos: THREE.Vector3; vel: THREE.Vector2; inCar: Vehicle | null; alive: boolean }, losCheck: (a: THREE.Vector3, b: THREE.Vector3) => boolean, damagePlayer: (n: number, from: THREE.Vector3) => void, others: Vehicle[]) {
     const P = player.pos;
     // sight: a cop close enough with a clear line (less far at night, and a car moving fast is hard to follow)
-    this.seen = false;
+    this.seen = this.aloft;
     const range = (52 + this.level * 6) * (1 - this.night * 0.3);
     for (const c of this.cops) {
       if (c.state === 'leave') continue;
@@ -225,6 +237,16 @@ export class Police {
         this.lastKnown.copy(P);
       } else {
         this.lostT += dt;
+        // somebody rings it in: from two badges up, wherever there are people about, they hear where you went past
+        this.callT -= dt;
+        if (this.callT <= 0) {
+          this.callT = 2.2 + this.r() * 1.6;
+          if (this.level >= 2 && this.r() < 0.18 + this.level * 0.11 && this.bystanders(P)) {
+            this.lastKnown.copy(P);
+            this.escapeT = 0;
+            for (const c of this.cops) (c.search = null), (c.planT = 0);
+          }
+        }
         // out of the search area: they lose you altogether in a few seconds
         const out = Math.hypot(P.x - this.lastKnown.x, P.z - this.lastKnown.z) > this.searchR;
         this.escapeT = out ? this.escapeT + dt : Math.max(0, this.escapeT - dt * 0.5);
@@ -257,6 +279,16 @@ export class Police {
     this.blockT -= dt;
     if (this.level >= 3 && this.seen && this.blockT <= 0 && player.inCar && player.vel.length() > 20 && this.cops.length < want + 2) this.blockT = this.roadblock(P, player.vel) ? 26 - this.level * 3 : 2;
     const baseTarget = this.seen ? P : this.lastKnown;
+    this.tactics.tick();
+    this.threatT = this.threat ? 12 : Math.max(0, this.threatT - dt);
+    const orders: Orders = {
+      level: this.level, threat: this.threatT > 0 || this.level >= 3, player: P, vel: player.vel, inCar: !!player.inCar, alive: player.alive, los: losCheck,
+      cars: others.filter((v) => Math.abs(v.pos.x - P.x) < 60 && Math.abs(v.pos.z - P.z) < 60 && v !== player.inCar),
+      shoot: (o, hit) => {
+        if (hit) damagePlayer(3 + this.level * 0.8, o.pos);
+        this.onShoot?.(o.pos.clone().setY(o.pos.y + 1.4), P.clone().setY(P.y + 1.1), hit);
+      },
+    };
     // holed up indoors and they know it: the cars pull up outside, in a row
     const door = this.level > 0 && (this.seen || this.lastKnown.distanceTo(P) < 15) ? this.kerb?.(P) ?? null : null;
     for (let i = this.cops.length - 1; i >= 0; i--) {
@@ -272,6 +304,9 @@ export class Police {
         target = this.tmpT.set(c.search.x, 0, c.search.z);
       } else c.search = null;
       if (door) target = this.tmpT.copy(door);
+      // (one of the two down: the other fights on)
+      if (c.officer && !c.officer.alive && c.mate?.alive) (this.fallen.push(c.officer), (c.officer = c.mate), (c.mate = null));
+      else if (c.mate && !c.mate.alive) (this.fallen.push(c.mate), (c.mate = null));
       // a wrecked cruiser, or one whose officer is down, is out of it: the car stays where it is (yours to take)
       if (car.health <= 0 || car.upset || (c.officer && !c.officer.alive)) {
         car.siren = false;
@@ -280,6 +315,7 @@ export class Police {
         this.cops.splice(i, 1);
         this.abandoned.push(car);
         if (c.officer) this.fallen.push(c.officer);
+        if (c.mate) this.fallen.push(c.mate);
         continue;
       }
       const d = car.pos.distanceTo(door ?? P);
@@ -293,41 +329,24 @@ export class Police {
         if (d > 200) {
           car.dispose();
           c.officer?.dispose();
+          c.mate?.dispose();
           this.cops.splice(i, 1);
           continue;
         }
       }
       if (c.state === 'out' && c.officer) {
-        const o = c.officer;
-        const toP = new THREE.Vector2(P.x - o.pos.x, P.z - o.pos.z);
-        const dist = toP.length();
-        const w = new THREE.Vector2();
-        if (o.alive && o.state !== 'down') {
-          const via = dist < 60 ? this.through?.(o.pos, P) : null;
-          if (via) {
-            // in at the door, not through the wall
-            w.set(via.x - o.pos.x, via.z - o.pos.z);
-            w.multiplyScalar(4 / Math.max(0.3, w.length()));
-          } else if (dist > 9 || (dist > 3 && !losCheck(o.pos, P))) w.copy(toP).multiplyScalar(4 / dist);
-          o.heading = via ? Math.atan2(w.x, w.y) : Math.atan2(toP.x, toP.y);
-          c.fireT -= dt;
-          if (c.fireT <= 0 && player.alive && dist < 40 && losCheck(o.pos, P)) {
-            c.fireT = 1.3 + this.r() * 1.4;
-            // (they warn before they hit: the first shots of a stand-off go wide)
-            c.shots = (c.shots ?? 0) + 1;
-            const hitChance = c.shots < 3 ? 0 : THREE.MathUtils.clamp(0.36 - dist * 0.009 - player.vel.length() * 0.05, 0.04, 0.36);
-            const hit = this.r() < hitChance;
-            if (hit) damagePlayer(3 + this.level * 0.8, o.pos);
-            this.onShoot?.(o.pos.clone().setY(o.pos.y + 1.4), P.clone().setY(P.y + 1.1), hit);
-          }
-          // back in the car if you drive off
-          if (player.inCar ? dist > 30 : dist > 75) {
-            o.dispose();
-            c.officer = null;
-            c.state = 'chase';
-          }
+        for (const o of [c.officer, c.mate]) {
+          if (!o) continue;
+          if (!o.alive || o.state === 'down') o.move(dt, new THREE.Vector2(), this.world, this.groundY);
+          else this.tactics.act(o, dt, orders, car, Math.hypot(P.x - o.pos.x, P.z - o.pos.z) < 60 ? this.through?.(o.pos, P) ?? null : null, this.groundY);
         }
-        o.move(dt, w, this.world, this.groundY);
+        // back in the car if you drive off
+        const dist = Math.min(c.officer.pos.distanceTo(P), c.mate ? c.mate.pos.distanceTo(P) : 1e9);
+        if (c.officer.alive && (player.inCar ? dist > 30 && player.vel.length() > 5 : dist > 75)) {
+          for (const o of [c.officer, c.mate]) if (o) this.tactics.forget(o), o.dispose();
+          c.officer = c.mate = null;
+          c.state = 'chase';
+        }
         car.throttle = 0;
         car.brake = 1;
         car.step(dt, this.world, this.groundY);
@@ -348,7 +367,7 @@ export class Police {
         const inSight = (d < 55 && losCheck(car.pos, target)) || d < 20;
         if (!inSight && c.state === 'chase') {
           const ai = c.lane;
-          ai.speed += THREE.MathUtils.clamp((ai.turn ? 13 : this.seen ? 25 + this.level * 2.5 : 19) - ai.speed, -12 * dt, 7 * dt);
+          ai.speed += THREE.MathUtils.clamp((ai.turn ? 14 : this.seen ? 26 + this.level * 3 : 20 + this.level * 2.4) - ai.speed, -12 * dt, 7 * dt);
           this.traffic.advance(car, ai, dt, (node, from) => this.towards(node, from, target));
           car.throttle = 0.8;
           car.brake = 0;
@@ -375,8 +394,29 @@ export class Police {
       }
       const lead = player.inCar ? Math.min(1.2, d / 30) : 0;
       let tx = target.x + player.vel.x * lead, tz = target.z + player.vel.y * lead;
+      // each has a job: one on your tail (from three badges it leans on your back wheel until you spin), one up each side
+      // to get past and box you in
+      let pace = Infinity;
+      if (direct && this.seen && player.inCar && player.vel.length() > 6 && d < 34) {
+        const q = player.inCar, qx = Math.sin(q.yaw), qz = Math.cos(q.yaw), rx = car.pos.x - P.x, rz = car.pos.z - P.z, al = rx * qx + rz * qz, la = rx * qz - rz * qx;
+        const job = this.cops.filter((k) => k.state === 'chase' && !k.hold).indexOf(c) % 3, v = player.vel.length(), s = job === 0 ? Math.sign(la) || 1 : job === 1 ? 1 : -1;
+        if (job === 0) {
+          const turnIn = this.level >= 3 && al > -q.halfL - 4.5 && al < 0.5 && Math.abs(la) < 4.2;
+          const a = turnIn ? -q.halfL * 0.7 + v * 0.12 : -q.halfL - 1.5 + v * 0.35, b = turnIn ? -s * 0.6 : this.level >= 3 ? s * 1.9 : 0;
+          (tx = P.x + qx * a + qz * b), (tz = P.z + qz * a - qx * b);
+          pace = v + (al < -9 ? 12 : this.level >= 3 ? 5 : 1.5);
+        } else if (al > q.halfL + 2.5 && Math.abs(la) < 3.4 && al < 18) {
+          // in front: sit there and slow down
+          (tx = P.x + qx * (al + 14) + qz * la * 0.3), (tz = P.z + qz * (al + 14) - qx * la * 0.3);
+          pace = Math.max(0, v * 0.72 - 1);
+        } else {
+          const a = Math.min(al + 15, q.halfL + 9) + v * 0.3, b = al > q.halfL + 1 ? s * 0.8 : s * 3.1;
+          (tx = P.x + qx * a + qz * b), (tz = P.z + qz * a - qx * b);
+          pace = v + 10;
+        }
+      }
       // flat out they're no match for a fast car: a few m/s quicker at each badge
-      let want = 29 + this.level * 3.4;
+      let want = Math.min(29 + this.level * 3.4, pace);
       if (!direct && c.path.length >= 2) {
         const look = 9 + car.speed * 0.45;
         const ahead = pursuit(c.path, car.pos.x, car.pos.z, look);
@@ -427,18 +467,23 @@ export class Police {
         const o = this.ready.pop() ?? this.newOfficer();
         const door = car.doorPos();
         o.pos.copy(door);
-        o.health = 70;
+        o.health = this.level >= 4 ? 120 : 75;
         this.scene.add(o.root);
         c.officer = o;
-        c.shots = 0;
+        if (this.level >= 2) {
+          const q = (c.mate = this.ready.pop() ?? this.newOfficer());
+          q.pos.copy(car.pos).multiplyScalar(2).sub(door);
+          q.pos.y = door.y;
+          q.health = o.health;
+          this.scene.add(q.root);
+        }
       }
     }
     // arrest: you're stopped (or on foot) with an officer or cruiser right next to you
-    const close = this.cops.some((c) => c.state !== 'leave' && (c.officer ? c.officer.alive && c.officer.pos.distanceTo(P) < 2.6 : c.car.pos.distanceTo(P) < 4.5));
+    const close = this.cops.some((c) => c.state !== 'leave' && (c.officer ? [c.officer, c.mate].some((o) => o?.alive && o.state !== 'down' && o.pos.distanceTo(P) < 2.6) : c.car.pos.distanceTo(P) < 4.5));
     const still = player.inCar ? player.inCar.speed < 1.5 : player.vel.length() < 1.0;
     if (this.level > 0 && close && still && player.alive) this.bustT += dt;
     else this.bustT = Math.max(0, this.bustT - dt * 2);
-    void others;
   }
 
   /** officers dressed and waiting: making one takes a few frames' time, and the chase is no moment for it */
@@ -514,13 +559,14 @@ export class Police {
     return this.cops.map((c) => c.car);
   }
   get officers(): Human[] {
-    return this.cops.map((c) => c.officer).filter((o): o is Human => !!o);
+    return this.cops.flatMap((c) => [c.officer, c.mate]).filter((o): o is Human => !!o);
   }
 
   reset() {
     for (const c of this.cops) {
       c.car.dispose();
       c.officer?.dispose();
+      c.mate?.dispose();
     }
     this.cops.length = 0;
     for (const o of this.fallen) o.dispose();
@@ -529,6 +575,7 @@ export class Police {
     this.heat = 0;
     this.bustT = 0;
     this.escapeT = 0;
+    this.aloft = false;
   }
 }
 

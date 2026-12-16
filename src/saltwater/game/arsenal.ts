@@ -225,10 +225,15 @@ export class Arsenal {
   /** 0..1: the gun comes up when you aim or shoot, and goes back down after */
   private aimK = 0;
   sinceShot = 9;
+  /** how far the muzzle has climbed and not yet come back (rad), and how hot the barrel is: 0 steady .. 1 all over the place */
+  private climb = 0;
+  private sway = 0;
+  hotK = 0;
   private spin = 0;
   private kickK = 0;
   /** the hit marker: seconds left */
   hitT = 0;
+  private shotN = 0;
   readonly insane: Insane;
   /** the number keys pick from the insane arsenal (X swaps) */
   private bank = 0;
@@ -615,6 +620,14 @@ export class Arsenal {
     this.fireT -= dt;
     this.hot -= dt;
     this.sinceShot += dt;
+    this.hotK = Math.max(0, this.hotK - dt * (this.sinceShot > 0.16 ? 2.6 : 0.5));
+    if (this.sinceShot > 0.07 && (this.climb || this.sway)) {
+      const G = this.g as unknown as G, k = 1 - Math.exp(-dt * 7.5), p = this.climb * k, y = this.sway * k;
+      G.camPitch -= p * 0.72;
+      G.camYaw -= y * 0.72;
+      this.climb = Math.abs(this.climb - p) < 1e-5 ? 0 : this.climb - p;
+      this.sway = Math.abs(this.sway - y) < 1e-5 ? 0 : this.sway - y;
+    }
     const trigger = alive && i.locked && i.mouse(0);
     if (this.weapon === 'minigun') {
       // the barrels wind up before it fires, and run down after
@@ -719,8 +732,14 @@ export class Arsenal {
       this.g.fx.brass(muzzle.clone().addScaledVector(dir, -0.3), side);
     }
     G.shake = Math.max(G.shake, s.shake);
-    G.camPitch = THREE.MathUtils.clamp(G.camPitch + s.kick * (0.7 + Math.random() * 0.6), -1.2, 0.6);
-    G.camYaw += (Math.random() - 0.5) * s.kick * 0.5;
+    // it climbs (more the longer you hold it down, less from the shoulder) and wanders to one side, then settles back
+    const up = s.kick * (0.7 + Math.random() * 0.6) * (G.aiming ? 0.85 : 1.1) * (1 + this.hotK * 0.6), was = G.camPitch;
+    G.camPitch = THREE.MathUtils.clamp(G.camPitch + up, -1.2, 0.6);
+    this.climb += G.camPitch - was;
+    const off = (Math.random() - 0.5 + Math.sin(this.shotN++ * 0.55) * 0.45) * s.kick * 0.6;
+    G.camYaw += off;
+    this.sway += off;
+    this.hotK = Math.min(1, this.hotK + (s.auto ? Math.min(0.16, s.cycle * 1.5 + 0.03) : Math.min(0.5, 0.12 + s.kick * 4)));
     // (how far it carries: a street and a half, or with a suppressor the next few steps)
     this.g.peds.scare(this.g.player.pos.x, this.g.player.pos.z, s.quiet ? 9 : 45);
     this.g.story.hear(this.g.player.pos, s.quiet ? 11 : thrown ? 8 : 90);
@@ -784,7 +803,7 @@ export class Arsenal {
     const origin = cam.position.clone();
     const dir = aim.clone();
     const moving = fromCar ? 1.6 : g.me.vel.length() > 2 ? 1.8 : 1;
-    const spread = s.spread * (G.aiming ? 1 : (s.pellets > 1 ? 1.2 : 2.2) * (s.hip ?? 1)) * moving;
+    const spread = s.spread * (G.aiming ? 1 : (s.pellets > 1 ? 1.2 : 2.2) * (s.hip ?? 1)) * moving * (1 + this.hotK * (s.pellets > 1 ? 0.2 : 1.5));
     // a disc of spread round the aim
     const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
     const ux = new THREE.Vector3().crossVectors(dir, UP).normalize();
@@ -808,12 +827,14 @@ export class Arsenal {
         normal = new THREE.Vector3(0, 1, 0);
       }
     }
-    const hits: { t: number; ped: Human | null; car: Vehicle | null }[] = [];
+    const hits: { t: number; ped: Human | null; car: Vehicle | null; air?: boolean }[] = [];
+    const ta = g.heli.ray(origin, dir);
+    if (ta >= 0 && ta < wall) hits.push({ t: ta, ped: null, car: null, air: true });
     g.peds.wake(origin, dir, wall);
     for (const h of this.targets()) {
       if (h.gibbed || h === g.me) continue;
       // (a limp body is hit where it lies, dead or not)
-      const t = h.rag ? rayBody(origin, dir, h.rag.p, 0.17) : h.alive ? rayCapsule(origin, dir, h.pos, 1.8, 0.34) : -1;
+      const t = h.rag ? rayBody(origin, dir, h.rag.p, 0.17) : h.alive ? rayCapsule(origin, dir, h.pos, h.state === 'cower' ? 1.12 : 1.8, 0.34) : -1;
       if (t > 0 && t < wall) hits.push({ t, ped: h, car: null });
     }
     for (const v of g.allVehicles) {
@@ -835,9 +856,15 @@ export class Arsenal {
     const endT = n === 0 || (s.pierce && n >= hits.length) ? wall : hits[n - 1].t;
     const end = origin.clone().addScaledVector(dir, endT);
     if (first || Math.random() < 0.4) g.fx.tracer(muzzle, end);
+    if (first) g.police.tactics.whizz(origin, dir, endT);
     for (let k = 0; k < n; k++) {
       const hp = origin.clone().addScaledVector(dir, hits[k].t);
       const hitPed = hits[k].ped, hitCar = hits[k].car;
+      if (hits[k].air) {
+        g.heli.hit(s.dmg);
+        g.fx.sparks(hp, 8);
+        this.hitT = 0.2;
+      }
       if (hitPed) {
         g.fx.hit(hp);
         // the round goes on into them: where it really went in, and what is there
@@ -851,6 +878,14 @@ export class Arsenal {
         const police = hitCar.driver === 'police';
         hitCar.damage(s.dmg * s.car * (police ? 1.4 : 1));
         g.fx.sparks(hp, 6);
+        if (hitCar.puncture(hp)) {
+          // a tyre: it goes with a bang and a puff
+          g.audio.burst('thud', 1, hp.distanceTo(cam.position) * 0.5);
+          g.fx.trail(hp, 0.7);
+          this.hitT = 0.2;
+          const ai = hitCar.driver === 'ai' ? (hitCar.ai as AiDriver | null) : null;
+          if (ai) ai.cruise *= 0.6;
+        }
         // through the glass: whoever is driving
         if (hp.y - hitCar.pos.y > hitCar.meta.H * 0.6 && Math.random() < s.crew) {
           if (police && g.police.hitCrew(hitCar)) {
@@ -897,7 +932,12 @@ export class Arsenal {
       if (wasCop) this.dropBox(h.pos.x + 0.6, h.pos.z);
       else if (!wasGang && Math.random() < 0.7) (g as unknown as G).dropCash(h.pos.x, h.pos.z, 5 + Math.floor(Math.random() * 40));
     } else if (!wasGang && !wasCop) h.knock(dir.x, dir.z, 2);
-    else h.vel.set(dir.x * 1.2, dir.z * 1.2);
+    else {
+      // it stops them in their tracks, and somebody hit hard goes down on one hand
+      h.vel.set(dir.x * 2.2, dir.z * 2.2);
+      g.police.tactics.struck(h);
+      if (dmg > 70 && Math.random() < 0.6) h.knock(dir.x, dir.z, 2);
+    }
   }
 
   // =============================================================================== rockets, grenades, the ray
@@ -967,6 +1007,10 @@ export class Arsenal {
         car = null;
         any = true;
       }
+    }
+    {
+      const t = g.heli.ray(a, d, r);
+      if (t >= 0 && t < best) (best = t), (ped = null), (car = null), (any = true);
     }
     for (const v of g.allVehicles) {
       if (v === g.inCar) continue;
@@ -1459,6 +1503,7 @@ export class Arsenal {
   /** a blast at `at`, radius R: cars, people, you, the furniture; heard and seen for blocks */
   blast(at: THREE.Vector3, R = 8, water = false) {
     // cars at the kerb come loose and go up with the rest
+    this.g.heli.blast(at, R);
     if (R >= 5.5) for (const i of this.g.kerbside.within(at.x, at.z, R * 0.75).slice(0, LITE ? 2 : 4)) Vehicle.unpark?.(i);
     const g = this.g;
     const G = g as unknown as G;
@@ -1793,6 +1838,12 @@ export class Arsenal {
     this.scope.style.display = 'none';
   }
 
+  /** how far apart the crosshair's arms are: what the next shot's spread comes to on the screen */
+  get crossGap() {
+    const s = this.spec, g = this.g, G = g as unknown as G, cam = g.d.camera;
+    const sp = (s.spread || 0.004) * (G.aiming ? 1 : (s.pellets > 1 ? 1.2 : 2.2) * (s.hip ?? 1)) * (g.inCar ? 1.6 : g.me.vel.length() > 2 ? 1.8 : 1) * (1 + this.hotK * (s.pellets > 1 ? 0.2 : 1.5));
+    return Math.min(46, 3 + (sp / Math.tan((cam.fov * Math.PI) / 360)) * innerHeight * 0.5);
+  }
   get crosshairOn() {
     const G = this.g as unknown as G;
     if (this.g.inCar) return G.aiming || (!!this.g.inCar.gun && !this.g.garage.open);
