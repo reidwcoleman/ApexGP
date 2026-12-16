@@ -37,17 +37,13 @@ const chromebook = async (name) => {
   ctx.on('weberror', (e) => errs.push(`${name}: ${e.error().message.slice(0, 120)}`));
   return ctx;
 };
-/** the opening ad (src/news/opening.ts): wait out its five seconds */
-const pastAd = (page) => page.click('#hub-opening .go.ready', { timeout: 30000 });
 /** the front page, then 3: the about:blank tab, and the game's frame inside it */
 const pressThree = async (ctx, url) => {
   const front = await ctx.newPage();
   await front.goto(url);
   await front.waitForSelector('#main .zone, #main .empty', { timeout: 30000 }).catch(() => {});
-  await pastAd(front);
   const [tab] = await Promise.all([ctx.waitForEvent('page'), front.keyboard.press('3')]);
   await tab.waitForLoadState();
-  await pastAd(tab);
   const frame = async (re) => {
     for (let i = 0; i < 120; i++) {
       const f = tab.frames().find((x) => re.test(x.url()));
