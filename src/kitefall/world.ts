@@ -1,0 +1,306 @@
+import * as THREE from 'three';
+import { G, H, HALF, lerp } from './shared.ts';
+import { Island, type PropSpec } from './island.ts';
+import { Solids, BOX, CYL, type Solid } from './solids.ts';
+import { MAT, Structure, type Piece, type Mat } from './structure.ts';
+import { Shade, SUN, U, bakeMaps, dress, loadArrays, patchChunks } from './look.ts';
+import { Pool, type Inst } from './pool.ts';
+import { Geo } from './geo.ts';
+import { pieceGeo } from './piecekit.ts';
+import { PROPS, TREES } from './propkit.ts';
+import { Grass, Sky, Terrain, leafGeo, leafMaterial, makeSea } from './nature.ts';
+
+export interface Quality {
+  lean: boolean;
+  /** draw distance multiplier */
+  dist: number;
+  shadows: number;
+  grass: number;
+  grassR: number;
+}
+export interface Prop extends PropSpec {
+  id: number;
+  hp: number;
+  max: number;
+  mat: Mat | null;
+  give: number;
+  solids: Solid[];
+  inst: Inst;
+  pool: Pool;
+  dead: boolean;
+  tree: boolean;
+  shake: number;
+}
+const lin = (c: number): [number, number, number] => [((c >> 16) / 255) ** 2.2, (((c >> 8) & 255) / 255) ** 2.2, ((c & 255) / 255) ** 2.2];
+
+/** The island standing: land, sea, sky, every building and tree, drawn and collided. */
+export class World {
+  readonly scene = new THREE.Scene();
+  readonly isl: Island;
+  readonly solids: Solids;
+  readonly built: Structure;
+  readonly props: Prop[] = [];
+  sky!: Sky;
+  sea!: THREE.Mesh;
+  terrain!: Terrain;
+  grass: Grass | null = null;
+  readonly sun = new THREE.DirectionalLight(new THREE.Color(1, 0.86, 0.66), 4.1);
+  readonly hemi = new THREE.HemisphereLight(new THREE.Color(0.6, 0.76, 1), new THREE.Color(0.62, 0.5, 0.36), 1.35);
+  paint!: THREE.MeshStandardMaterial;
+  private pools: Pool[] = [];
+  private pieceP = new Map<string, Pool>();
+  private propP = new Map<string, Pool>();
+  private sails: THREE.Object3D[] = [];
+  private frustum = new THREE.Frustum();
+  private tick = 0;
+  q: Quality;
+
+  constructor(q: Quality, seed = 7) {
+    this.q = q;
+    patchChunks();
+    this.isl = new Island(seed);
+    this.solids = new Solids(this.isl);
+    this.built = new Structure(this.solids);
+  }
+
+  async load(r: THREE.WebGLRenderer, base: string, step: (f: number, s: string) => void) {
+    step(0.1, 'Painting the island');
+    await loadArrays(base, this.q.lean ? 2 : 8);
+    bakeMaps(this.isl);
+    this.sky = new Sky(r, this.q.lean ? 256 : 512);
+    this.scene.add(this.sky.mesh);
+    this.scene.environment = this.sky.env;
+    this.scene.environmentIntensity = 0.42;
+    this.scene.add(this.hemi, this.sun, this.sun.target);
+    const s = this.sun.shadow;
+    this.sun.castShadow = this.q.shadows > 0;
+    if (this.q.shadows) {
+      s.mapSize.set(this.q.shadows, this.q.shadows);
+      const R = 46;
+      Object.assign(s.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 260 });
+      s.bias = -0.0009;
+      s.normalBias = 0.045;
+      s.radius = 2.2;
+    }
+    U.uNear.value = this.q.shadows ? 1 : 0;
+    this.paint = dress(new THREE.MeshStandardMaterial({ roughness: 0.9 }), {
+      paint: true, state: true, key: 'paint',
+      vert: 'transformed.xz += uWind * sin( uTime * 2.6 + position.x * 2.0 + position.y ) * 0.06 * aMat.y * max( 0.3, abs( position.x ) );',
+      frag: `
+        if ( vTint.a < 0.999 ) {
+          // going up: it fills in from the bottom, its edge still glowing
+          float f = texture( uTexC, vec3( vUvm * 0.9, 3.0 ) ).g; float e = vTint.a * 1.5 - f;
+          if ( vTint.a >= 0.0 && e < 0.0 ) discard;
+          if ( vTint.a >= 0.0 ) totalEmissiveRadiance += vec3( 1.0, 0.55, 0.2 ) * smoothstep( 0.16, 0.0, e ) * 2.4;
+          // knocked about: cracks open and darken
+          if ( vTint.a < 0.0 ) { float dm = - vTint.a; float cr = texture( uTexC, vec3( vUvm * 0.35, 1.0 ) ).g * 0.6 + texture( uTexC, vec3( vUvm * 1.3, 18.0 ) ).g * 0.4; float k = smoothstep( dm * 0.52 + 0.16, dm * 0.52 + 0.1, cr ); diffuseColor.rgb *= mix( 1.0, 0.22, k ); if ( k > 0.9 && dm > 0.62 && cr < dm * 0.5 - 0.06 ) discard; }
+        }`,
+    });
+    step(0.25, 'Raising the land');
+    this.terrain = new Terrain(this.isl.h, this.q.lean);
+    this.scene.add(this.terrain.group);
+    this.sea = makeSea(this.sky);
+    this.scene.add(this.sea);
+    if (this.q.grass > 0) {
+      this.grass = new Grass(this.q.grass, this.q.grassR);
+      for (const m of this.grass.meshes) this.scene.add(m);
+    }
+    await frame();
+    step(0.4, 'Planting the woods');
+    const shade = new Shade(this.isl);
+    this.plant(shade);
+    await frame();
+    step(0.6, 'Building the towns');
+    this.built.onAdd = (p) => this.showPiece(p);
+    this.built.onChange = (p) => this.stain(p);
+    this.built.onGone = (p) => this.hidePiece(p);
+    this.built.seed(this.isl.pieces);
+    for (const p of this.isl.pieces) {
+      const x = p.i * G - HALF, z = p.k * G - HALF, y = p.j * H;
+      if (p.kind === 'floor' || p.kind === 'ramp' || p.kind === 'cone') shade.rect(x, z, x + G, z + G, p.kind === 'ramp' && p.v !== 'stair' ? y + H * 0.5 : p.kind === 'cone' ? y + H * 0.5 : y, !(p.kind === 'ramp' && p.v === 'stair') );
+      else if (p.kind === 'wall' && p.v !== 'half') shade.rect(p.rot ? x - 0.5 : x, p.rot ? z : z - 0.5, p.rot ? x + 0.5 : x + G, p.rot ? z + G : z + 0.5, y + H, false);
+    }
+    shade.bake();
+    await frame();
+  }
+
+  // ------------------------------------------------------------------------------- pieces
+  private poolOf(p: Piece): Pool {
+    const k = `${p.kind}|${p.skin}|${p.v}`;
+    let q = this.pieceP.get(k);
+    if (!q) {
+      const a = pieceGeo(p.kind, p.skin, p.v, 0).build(), b = pieceGeo(p.kind, p.skin, p.v, 1).build();
+      const inside = p.v === 'stair';
+      q = new Pool(this.scene, [[{ geo: a, mat: this.paint, far: inside ? 26 : 44, shadow: true }], [{ geo: b, mat: this.paint, far: inside ? 70 : 900, shadow: true }]], 64);
+      this.pieceP.set(k, q);
+      this.pools.push(q);
+    }
+    return q;
+  }
+  static pieceMatrix(kind: string, i: number, j: number, k: number, rot: number, out = new THREE.Matrix4()): THREE.Matrix4 {
+    const x = i * G - HALF, y = j * H, z = k * G - HALF;
+    if (kind === 'wall') return rot & 1 ? out.makeRotationY(-Math.PI / 2).setPosition(x, y, z) : out.makeTranslation(x, y, z);
+    if (kind !== 'ramp') return out.makeTranslation(x, y, z);
+    const c = G / 2;
+    return out.makeTranslation(x + c, y, z + c).multiply(new THREE.Matrix4().makeRotationY((rot * Math.PI) / 2)).multiply(new THREE.Matrix4().makeTranslation(-c, 0, -c));
+  }
+  private showPiece(p: Piece) {
+    const q = this.poolOf(p), t = lin(p.tint);
+    const inst = q.add(World.pieceMatrix(p.kind, p.i, p.j, p.k, p.rot), 3.4, [t[0], t[1], t[2], p.up < 1 ? p.up : 1]);
+    const c = G / 2;
+    inst.x = p.i * G - HALF + (p.kind === 'wall' && p.rot ? 0 : c);
+    inst.y += H / 2;
+    inst.z = p.k * G - HALF + (p.kind === 'wall' && !p.rot ? 0 : c);
+    const slot: { q: Pool; inst: Inst; q2?: Pool; foot?: Inst } = { q, inst };
+    if (p.foot) {
+      slot.q2 = this.poolOf({ ...p, v: 'solid' });
+      slot.foot = slot.q2.add(World.pieceMatrix('wall', p.i, p.j - 1, p.k, p.rot), 3.4, inst.tint);
+      Object.assign(slot.foot, { x: inst.x, y: inst.y - H, z: inst.z });
+    }
+    p.slot = slot;
+    this.stain(p);
+  }
+  private stain(p: Piece) {
+    const s = p.slot as { inst: Inst } | null;
+    if (!s) return;
+    // it springs up in under half a second, whatever it's made of; its strength comes in behind
+    const seen = p.up < 1 ? (p.up / p.rate) * 2.4 : 1, strong = p.up < 1 ? MAT[p.mat].start + p.up * (p.max - MAT[p.mat].start) : p.max;
+    s.inst.tint[3] = seen < 1 ? Math.max(0.02, seen) : p.hp < strong * 0.97 ? -(1 - p.hp / strong) : 1;
+  }
+  private hidePiece(p: Piece) {
+    const s = p.slot as { q: Pool; inst: Inst; q2?: Pool; foot?: Inst } | null;
+    if (s) s.q.remove(s.inst);
+    if (s?.foot) s.q2!.remove(s.foot);
+    p.slot = null;
+  }
+
+  // ------------------------------------------------------------------------------- props
+  private plant(shade: Shade) {
+    const trunkMat = this.paint, M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    let id = 1;
+    const far = this.q.lean ? 0.7 : 1;
+    for (const s of this.isl.props) {
+      const tree = TREES[s.t], kind = s.t === 'rock' && s.x * 7.3 % 1 > 0.5 ? 'rock2' : s.t, def = PROPS[kind];
+      if (!tree && !def) continue;
+      let q = this.propP.get(kind);
+      if (!q) {
+        if (tree) {
+          const tg = [0, 1].map((l) => { const g = new Geo(); tree.trunk(g, l); return g.build(); });
+          const lg = [0, 1, 2].map((l) => leafGeo(tree, l)), lm = leafMaterial(), b = s.t === 'bush';
+          q = new Pool(this.scene, b
+            ? [[{ geo: lg[0], mat: lm, far: 34, shadow: true }], [{ geo: lg[2], mat: lm, far: 130 * far }]]
+            : [[{ geo: tg[0], mat: trunkMat, far: 44, shadow: true }, { geo: lg[0], mat: lm, far: 44, shadow: true }], [{ geo: tg[1], mat: trunkMat, far: 120 * far, shadow: true }, { geo: lg[1], mat: lm, far: 120 * far, shadow: true }], [{ geo: tg[1], mat: trunkMat, far: 1100 }, { geo: lg[2], mat: lm, far: 1100 }]], 256);
+        } else {
+          const g = [0, 1].map((l) => { const k = new Geo(); def.make(k, l); return k.build(); });
+          const near = def.r > 6 ? 130 : Math.min(40, def.far * 0.5);
+          q = new Pool(this.scene, [[{ geo: g[0], mat: this.paint, far: near, shadow: true }], [{ geo: g[1], mat: this.paint, far: def.far, shadow: def.far > 60 }]], 32);
+        }
+        this.propP.set(kind, q);
+        this.pools.push(q);
+      }
+      Q.setFromAxisAngle(up, s.yaw);
+      M.compose(new THREE.Vector3(s.x, s.y, s.z), Q, new THREE.Vector3(s.s, s.s, s.s));
+      const t = lin(s.tint), v = tree ? 0.92 + ((id * 37) % 17) / 100 : 1;
+      const inst = q.add(M, (tree ? 7 : def.r) * s.s, tree ? [((s.tint >> 16) / 255) * v, (((s.tint >> 8) & 255) / 255) * v, ((s.tint & 255) / 255) * v, 1] : [t[0], t[1], t[2], 1]);
+      if (tree) inst.y += 4 * s.s;
+      const p: Prop = { ...s, id: id++, hp: 0, max: 0, mat: tree ? 'wood' : def.mat, give: tree ? (s.t === 'bush' ? 4 : 34) : def.give, solids: [], inst, pool: q, dead: false, tree: !!tree, shake: 0 };
+      p.hp = p.max = (tree ? tree.hp : def.hp) * (tree || s.t === 'rock' ? lerp(0.7, 1.1, Math.min(1, s.s)) : 1);
+      if (tree) {
+        if (tree.colR) p.solids.push(this.solids.add(CYL, s.x - tree.colR * s.s, s.y - 1, s.z - tree.colR * s.s, s.x + tree.colR * s.s, s.y + tree.colH * s.s, s.z + tree.colR * s.s, p));
+        else p.solids.push(this.solids.add(CYL, s.x - 0.6 * s.s, s.y, s.z - 0.6 * s.s, s.x + 0.6 * s.s, s.y + 0.9 * s.s, s.z + 0.6 * s.s, p, 0, true));
+        const c = tree.crown[0];
+        shade.disc(s.x + (c[0] * Math.cos(s.yaw) + c[2] * Math.sin(s.yaw)) * s.s, s.z + (c[2] * Math.cos(s.yaw) - c[0] * Math.sin(s.yaw)) * s.s, tree.shade[0] * s.s, s.y + tree.shade[1] * s.s, tree.shade[2]);
+      } else {
+        const c = Math.cos(s.yaw), n = Math.sin(s.yaw), sw = Math.abs(n) > 0.7;
+        for (const [k, x, y, z, rx, h, rz] of def.col) {
+          const wx = s.x + (x * c + z * n) * s.s, wz = s.z + (z * c - x * n) * s.s, a = (sw && k === 0 ? rz : rx) * s.s, b = (k === 0 ? (sw ? rx : rz) : rx) * s.s;
+          p.solids.push(this.solids.add(k === 0 ? BOX : CYL, wx - a, s.y + y * s.s, wz - b, wx + a, s.y + (y + h) * s.s, wz + b, p));
+        }
+        if (def.shade) shade.disc(s.x, s.z, def.shade[0], s.y + def.shade[1], 0.3);
+        else if (s.t === 'rock' && s.s > 1) shade.disc(s.x, s.z, s.s, s.y + s.s * 0.9, 0.3);
+      }
+      if (s.t === 'mill') this.sail(s);
+      this.props.push(p);
+    }
+  }
+  private sail(s: PropSpec) {
+    const g = new Geo();
+    for (let n = 0; n < 4; n++) {
+      g.at(0, 0, 0, 0, 0, (n * Math.PI) / 2).box(-0.09, 0, -0.06, 0.09, 6.2, 0.06, { l: 'wood', c: 0x8a6141, b: 0.02 });
+      g.box(0.1, 1.0, -0.02, 1.35, 6.0, 0.02, { l: 'cloth', c: n % 2 ? 0xf4ead2 : 0xe98a4d });
+      for (let q = 0; q < 6; q++) g.box(0.05, 1 + q, -0.05, 1.4, 1.07 + q, 0.05, { l: 'wood', c: 0x8a6141 });
+      g.box(1.33, 1, -0.05, 1.41, 6.07, 0.05, { l: 'wood', c: 0x8a6141 }).end();
+    }
+    g.ball(0, 0, 0.1, 0.35, 2, { l: 'plain', c: 0xc9794a, metal: 0.6 });
+    const geo = g.build(), n = geo.getAttribute('position').count;
+    geo.setAttribute('iTint', new THREE.BufferAttribute(new Float32Array(n * 4).fill(1), 4));
+    const m = new THREE.Mesh(geo, this.paint), o = new THREE.Group();
+    m.position.set(0, 8.9, 3.05);
+    m.castShadow = true;
+    m.name = 'sail';
+    o.add(m);
+    o.position.set(s.x, s.y, s.z);
+    o.rotation.y = s.yaw;
+    this.sails.push(o);
+    this.scene.add(o);
+  }
+  hurtProp(p: Prop, d: number): boolean {
+    if (p.dead) return false;
+    p.hp -= d;
+    p.shake = 1;
+    if (p.hp > 0) return false;
+    this.fellProp(p);
+    return true;
+  }
+  fellProp(p: Prop) {
+    if (p.dead) return;
+    p.dead = true;
+    p.pool.remove(p.inst);
+    for (const s of p.solids) this.solids.remove(s);
+  }
+
+  /** stand everything back up for another match */
+  reset() {
+    this.built.reset();
+    for (const p of this.props) {
+      p.hp = p.max;
+      if (!p.dead) continue;
+      p.dead = false;
+      p.pool.items.push(p.inst);
+      p.inst.on = true;
+      for (const s of p.solids) this.solids.put(s);
+    }
+    this.force = true;
+  }
+
+  // ------------------------------------------------------------------------------- every frame
+  update(dt: number, t: number, cam: THREE.PerspectiveCamera, focus: THREE.Vector3) {
+    U.uTime.value = t;
+    U.uBody.value.copy(focus);
+    this.sea.position.set(cam.position.x, 0, cam.position.z);
+    this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    for (const o of this.sails) o.children[0].rotation.z = t * 0.55 + o.position.x;
+    if (this.sun.castShadow) {
+      // the shadow map sits ahead of the camera, on whole texels so edges don't crawl
+      const f = new THREE.Vector3();
+      cam.getWorldDirection(f).setY(0).normalize();
+      const c = new THREE.Vector3().copy(cam.position).addScaledVector(f, 26), tex = 92 / this.q.shadows;
+      c.y = Math.min(cam.position.y, focus.y + 6);
+      const z = SUN, x = new THREE.Vector3(0, 1, 0).cross(z).normalize(), y = new THREE.Vector3().crossVectors(z, x);
+      const a = Math.round(c.dot(x) / tex) * tex, b = Math.round(c.dot(y) / tex) * tex, e = c.dot(z);
+      this.sun.target.position.set(0, 0, 0).addScaledVector(x, a).addScaledVector(y, b).addScaledVector(z, e);
+      this.sun.position.copy(this.sun.target.position).addScaledVector(z, 130);
+    } else this.sun.position.copy(SUN).multiplyScalar(100);
+    this.terrain.update(cam.position, this.frustum.planes, this.q.dist);
+    this.grass?.update(cam.position.x, cam.position.z);
+    const n = this.tick++;
+    // a third of the pools each frame is plenty at these speeds, all of them when anything moved fast
+    this.pools.forEach((p, i) => {
+      if ((i + n) % 2 === 0 || this.force) p.update(cam.position, this.frustum.planes, this.q.dist, this.sun.castShadow ? 40 : 0);
+    });
+    this.force = false;
+    void dt;
+  }
+  force = true;
+}
+const frame = () => new Promise<void>((r) => setTimeout(r, 0));
