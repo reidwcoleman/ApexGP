@@ -1,5 +1,7 @@
 // Runs the in-browser AVR compiler off the page's main thread (see avrcc.js).
-importScripts('avrcc.js');
+importScripts('avrcc.js', 'avrdebug.js', 'libstore.js');
+let libs = null, job = 0;
+try { new BroadcastChannel('solder-libraries').onmessage = () => { libs = null; }; } catch {}
 const BASE = new URL('../avr/', self.location.href).href;
 async function grab(path) {
   let err;
@@ -10,6 +12,10 @@ async function grab(path) {
   throw new Error(`Couldn’t load the compiler (${err.message}). Check your connection and try again.`);
 }
 const cc = new AvrCC({
+  // (no storage in this browser: only the packed libraries)
+  libraries: () => (libs ||= LibStore.all().catch(() => [])),
+  getObject: LibStore.getObject, putObject: LibStore.putObject,
+  progress: (text) => self.postMessage({ id: job, progress: text }),
   json: async (p) => (await grab(p)).json(),
   tool: async (n) => {
     const bytes = await (await grab(`tools/${n}.wasm`)).arrayBuffer();
@@ -24,6 +30,7 @@ let queue = Promise.resolve();
 self.onmessage = ({ data }) => {
   const { id, what, args } = data;
   queue = queue.then(async () => {
+    job = id;
     try {
       let result;
       if (what === 'build') result = await cc.build(args);

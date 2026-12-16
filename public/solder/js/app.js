@@ -7,6 +7,7 @@ import { registerNavigation } from './navigate.js';
 import { updateModule, FW_BOARDS } from './fwupdate.js';
 import { AvrDebugger } from './debugger.js';
 import { identifyAvr } from './flash/identify.js';
+import { LocalLibs } from './locallibs.js';
 import { buildMenuBar, popupMenu, closeMenus, keyLabel } from './menus.js';
 import * as F from './files.js';
 
@@ -67,7 +68,7 @@ async function findApi() {
       const list = (Array.isArray(d.feeds) ? d.feeds : []).filter((u) => typeof u === 'string' && /^wss:\/\/[a-z0-9.-]+\/feed\/$/.test(u)).map((u) => u.replace(/^wss/, 'https').replace(/feed\/$/, 'arduino'));
       const ok = await Promise.all(list.map((b) => timed(fetch(`${b}/api/health`, { cache: 'no-store' }), 6000).then((r) => r.ok).catch(() => false)));
       const pick = list.find((_, i) => ok[i]);
-      if (!pick) throw new Error('The Solder server isn’t reachable right now. UNO, Nano, Mega, Leonardo and Micro sketches still compile and upload; this needs the server.');
+      if (!pick) throw new Error('The Solder server isn’t reachable right now. The UNO, Nano, Mega, Leonardo and Micro don’t need it; this does.');
       apiBase = pick;
       return pick;
     } finally { finding = null; }
@@ -75,6 +76,8 @@ async function findApi() {
   return finding;
 }
 async function api(path, body) {
+  const here = CONFIG.list && localApi(path, body);
+  if (here) return here;
   const base = await findApi();
   let r;
   try { r = await fetch(base + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); }
@@ -94,7 +97,7 @@ const ccWaiting = new Map();
 function ccCall(what, args) {
   if (!ccWorker) {
     ccWorker = new Worker(new URL('./cc-worker.js', import.meta.url));
-    ccWorker.onmessage = ({ data }) => { const w = ccWaiting.get(data.id); ccWaiting.delete(data.id); if (w) data.error ? w.no(new Error(data.error)) : w.ok(data.result); };
+    ccWorker.onmessage = ({ data }) => { if (data.progress) { status(data.progress); return; } const w = ccWaiting.get(data.id); ccWaiting.delete(data.id); if (w) data.error ? w.no(new Error(data.error)) : w.ok(data.result); };
     ccWorker.onerror = (e) => { e.preventDefault?.(); for (const w of ccWaiting.values()) w.no(new Error(e.message || 'The compiler couldn’t start in this browser.')); ccWaiting.clear(); ccWorker = null; };
   }
   const id = ++ccSeq;
@@ -105,22 +108,65 @@ let offlineData = null;
 const offline = () => (offlineData ||= fetch(new URL('../avr/offline.json', import.meta.url)).then((r) => { if (!r.ok) throw new Error(`offline data: ${r.status}`); return r.json(); }).catch((e) => { offlineData = null; throw e; }));
 /** Compile: in the browser when it can (hosted pages first, this computer's server first when there is one). */
 async function build(body) {
-  const local = LOCAL_BOARD.test(body.fqbn) && !body.debugInfo && target?.kind !== 'server';
-  if (!local) return api('/api/compile', body);
-  if (!CONFIG.list || body.debug) { try { return await api('/api/compile', body); } catch { /* server not running: build here */ } }
-  let r = null, localErr = null;
-  try { r = await ccCall('build', body); } catch (e) { localErr = e; }
-  if (r && !r.unsupported) return r;
-  try { return await api('/api/compile', body); }
-  catch (e) {
-    if (localErr) throw localErr;
-    if (!r.missing) throw e;
-    // no server to ask: let gcc say which #include it can't find, and say why
-    const f = await ccCall('build', { ...body, force: true });
-    if (!f.ok && !f.unsupported) f.errors += `\n\n${r.missing.join(', ')}: this library isn’t one of those built into the page, and the server that has the rest isn’t reachable right now. Check the name, or try again later.`;
-    return f.unsupported ? Promise.reject(e) : f;
+  if (!LOCAL_BOARD.test(body.fqbn) || target?.kind === 'server') return api('/api/compile', body);
+  if (!CONFIG.list) { try { return await api('/api/compile', body); } catch { /* server not running: build here */ } }
+  const r = await ccCall('build', body);
+  if (!r.unsupported) return r;
+  if (!r.missing) return api('/api/compile', body); // a library only the desktop tools can build
+  // A library that isn't installed: gcc's own message, and what to do about it
+  const f = await ccCall('build', { ...body, force: true });
+  if (f.ok || f.unsupported) return f.ok ? f : Promise.reject(new Error(`This sketch ${f.unsupported}.`));
+  const h = r.missing[0], lib = await localLibs.forHeader(h).catch(() => null);
+  return { ...f, missing: { header: h, lib, by: r.library } };
+}
+
+// ================= what a hosted page does by itself =================
+// For UNO-class boards nothing here needs the Solder server: same paths, answered in the page.
+const packed = (p) => fetch(new URL(`../avr/${p}`, import.meta.url)).then((r) => { if (!r.ok) throw new Error(`Couldn’t load ${p} (${r.status}). Check your connection and try again.`); return r.json(); });
+const localLibs = new LocalLibs(packed);
+const isLocal = () => !!CONFIG.list && LOCAL_BOARD.test(store.fqbn || '');
+const kept = new Map();
+const keep = (p) => { if (!kept.has(p)) kept.set(p, packed(p).catch((e) => { kept.delete(p); throw e; })); return kept.get(p); };
+const localJobs = new Map();
+function localJob(label, work) {
+  const job = { id: `here${localJobs.size + 1}`, label, status: 'running', log: [] };
+  localJobs.set(job.id, job);
+  work((l) => job.log.push(l)).then(() => { job.status = 'done'; }, (e) => { job.log.push(e.message); job.error = e.message; job.status = 'failed'; });
+  return job;
+}
+let formatter = null;
+async function formatHere({ code, file }) {
+  formatter ||= (async () => {
+    const at = new URL('../vendor/clang-format/', import.meta.url), m = await import(new URL('clang-format-web.js', at).href);
+    const [style] = await Promise.all([fetch(new URL('arduino.clang-format', at)).then((r) => r.text()), m.default()]);
+    return (c, f) => m.format(c, f, style);
+  })().catch((e) => { formatter = null; throw new Error(`Auto Format couldn’t load: ${e.message}`); });
+  return { code: (await formatter)(code, /\.(h|hpp)$/.test(file || '') ? 'sketch.h' : 'sketch.cpp') };
+}
+/** Answers an api call in the page, or returns null for the server to answer. */
+function localApi(path, body) {
+  const u = new URL(path, 'http://x'), q = Object.fromEntries(u.searchParams);
+  if (u.pathname === '/api/format') return formatHere(body);
+  if (u.pathname === '/api/job' && localJobs.has(q.id)) return Promise.resolve(localJobs.get(q.id));
+  if (u.pathname === '/api/example' && /^mine:/.test(q.ref)) return localLibs.example(q.ref);
+  if (!isLocal()) return null;
+  switch (u.pathname) {
+    case '/api/isp': return LOCAL_BOARD.test(q.fqbn) ? keep('isp.json').then((d) => d[q.fqbn] || Promise.reject(new Error('Unknown board.'))) : null;
+    case '/api/examples': return Promise.all([keep('examples.json'), localLibs.examples()]).then(([d, mine]) => {
+      const over = new Set(mine.map((e) => e.path[1]));
+      return { builtin: d.builtin, libs: [...d.libs.filter((e) => !over.has(e.path[1])), ...mine].sort((a, b) => a.path.join().localeCompare(b.path.join())) };
+    });
+    case '/api/example': return keep('examples.json').then((d) => [...d.builtin, ...d.libs].find((e) => e.ref === q.ref) || Promise.reject(new Error('Unknown example.')));
+    case '/api/libs/installed': return localLibs.installed().then((libs) => ({ libs }));
+    case '/api/libs/search': return localLibs.search(q).then((libs) => ({ libs }));
+    case '/api/libs/install': return Promise.resolve(localJob(`Installing ${body.name}`, (log) => localLibs.install(body.name, body.version, log)));
+    case '/api/libs/uninstall': return Promise.resolve(localJob(`Removing ${body.name}`, () => localLibs.uninstall(body.name)));
+    case '/api/libs/zip': return Promise.resolve(localJob(`Installing ${body.name}`, (log) => localLibs.addZip(`${body.name}.zip`, Uint8Array.from(atob(body.data), (c) => c.charCodeAt(0)).buffer, log)));
+    default: return null;
   }
 }
+// Libraries changed (here or in another tab): build again, and list them again.
+try { new BroadcastChannel('solder-libraries').onmessage = () => { if (!isLocal()) return; lastBuild = null; examplesCache = null; refreshInstalledLibs(); }; } catch {}
 
 // ================= notifications =================
 const history = [];
@@ -524,7 +570,9 @@ function boardInfo(fqbn) {
 }
 function setBoard(fqbn, name) {
   if (fqbn !== store.fqbn) lastBuild = null;
+  const was = isLocal();
   store.fqbn = fqbn; store.boardName = name; save(); renderBoardSel();
+  if (was !== isLocal()) { examplesCache = null; refreshInstalledLibs(); }
   if (fqbn) boardInfo(fqbn).catch(() => {});
 }
 
@@ -821,7 +869,8 @@ async function compile() {
       status('');
       const first = (r.diagnostics || []).find((d) => d.severity === 'error');
       const msg = first ? `Compilation error: ${first.message}` : `Compilation error: ${(r.errors || 'see the output').trim().split('\n').pop()}`;
-      toast(msg, { kind: 'error', actions: [{ label: 'Copy error messages', run: () => navigator.clipboard?.writeText(r.errors || '') }] });
+      const m = r.missing && { label: r.missing.lib ? `Install ${r.missing.lib}` : 'Find a library', primary: true, run: () => findLibrary(r.missing) };
+      toast(m ? `${r.missing.header} isn’t installed${r.missing.by ? ` (${r.missing.by} needs it)` : ''}.` : msg, { kind: 'error', actions: [...(m ? [m] : []), { label: 'Copy error messages', run: () => navigator.clipboard?.writeText(r.errors || '') }] });
       throw Object.assign(new Error(msg), { shown: true });
     }
     if (r.output?.trim()) print(r.output.trim());
@@ -1169,7 +1218,7 @@ async function startDebug() {
     const s = cur();
     showTab('output'); clearOutput();
     status('Compiling sketch for debugging...'); setBar(0.2);
-    const r = await api('/api/compile', { files: Object.fromEntries(s.files.map((f) => [f.name, f.content])), fqbn: store.fqbn, sketchName: s.name, warnings: store.prefs.warnings, debug: true, debugInfo: true });
+    const r = await build({ files: Object.fromEntries(s.files.map((f) => [f.name, f.content])), fqbn: store.fqbn, sketchName: s.name, warnings: store.prefs.warnings, debug: true, debugInfo: true });
     showDiagnostics(r);
     if (r.errors?.trim()) printCompilerText(r.errors.trim());
     if (!r.ok) { $('#dbgStatus').textContent = 'The sketch has errors: fix them and start again.'; toast('Compilation error: see the output.', { kind: 'error' }); return; }
@@ -1414,11 +1463,20 @@ async function watchJob(job, card, done) {
     if (!j) break;
     pre.textContent = j.log.slice(-10).join('\n') || `${j.label}…`; pre.scrollTop = pre.scrollHeight;
     if (j.status !== 'running') {
-      toast(j.status === 'done' ? j.label.replace('Installing', 'Successfully installed').replace('Removing', 'Successfully uninstalled') : `${j.label} failed`, { kind: j.status === 'done' ? '' : 'error' });
+      toast(j.status === 'done' ? j.label.replace('Installing', 'Successfully installed').replace('Removing', 'Successfully uninstalled') : `${j.label} failed${j.error ? `: ${j.error}` : ''}`, { kind: j.status === 'done' ? '' : 'error' });
       done?.(j.status === 'done'); break;
     }
     await sleep(900);
   }
+}
+/** From a missing #include: install the library it names, or look for it. */
+async function findLibrary({ header, lib }) {
+  showPanel('libraries', { keepOpen: true });
+  $('#libSearch').value = lib || header.replace(/\.\w+$/, ''); $('#libType').value = ''; $('#libTopic').value = '';
+  await searchLibs();
+  if (!lib) return;
+  const card = [...$('#libList').children].find((c) => $('h5', c)?.textContent === lib);
+  if (card) watchJob(await api('/api/libs/install', { name: lib }), card, (ok) => { if (ok) searchLibs(); });
 }
 let installedLibs = [];
 async function refreshInstalledLibs() { try { installedLibs = (await api(`/api/libs/installed?fqbn=${encodeURIComponent(store.fqbn || '')}`)).libs; } catch {} return installedLibs; }
@@ -1469,7 +1527,7 @@ async function searchLibs() {
         b.disabled = !label(); if (!label()) b.textContent = 'Installed';
         act.append(b);
       }
-      if (!remote && l.installed && inc?.location === 'user') {
+      if (isLocal() ? inc?.removable : !remote && l.installed && inc?.location === 'user') {
         act.append(managerButton('Remove', 'btn-secondary', async (e) => {
           const b = e.currentTarget;
           if ((await message('Uninstall library', `Do you want to uninstall <b>${esc(l.name)}</b>?`, [{ label: 'No', value: 'no' }, { label: 'Yes', value: 'yes', primary: true }])) !== 'yes') return;
@@ -1719,7 +1777,7 @@ const clip = (cmd) => async () => {
   editor.trigger('menu', cmd === 'cut' ? 'editor.action.clipboardCutAction' : 'editor.action.clipboardCopyAction', null);
 };
 function addZipLibrary() {
-  if (remote) { message('Add .ZIP Library', '<p>Libraries from .zip files can only be added on the computer running Solder, because the library folder is shared by everyone using it here.</p><p>Most libraries are in the <b>Library Manager</b> (Tools › Manage Libraries), which works here.</p>'); return; }
+  if (remote && !isLocal()) { message('Add .ZIP Library', '<p>Libraries from .zip files can only be added on the computer running Solder, because the library folder is shared by everyone using it here.</p><p>Most libraries are in the <b>Library Manager</b> (Tools › Manage Libraries), which works here.</p>'); return; }
   const i = document.createElement('input'); i.type = 'file'; i.accept = '.zip';
   i.onchange = async () => {
     const f = i.files[0]; if (!f) return;
