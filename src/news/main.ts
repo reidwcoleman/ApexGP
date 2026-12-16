@@ -9,6 +9,7 @@
  * Sports Hub's own stories (stories/*.html) are listed in OWN below and take their place among the others.
  */
 import './news.css';
+import { isOpening, showOpening } from './opening';
 
 interface Story {
   t: string; // headline
@@ -391,7 +392,7 @@ function openHere() {
   f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483647;background:#000';
   document.body.appendChild(f);
   document.documentElement.style.overflow = 'hidden';
-  f.focus();
+  showOpening(document);
 }
 function openBlank() {
   let w: Window | null = null;
@@ -414,7 +415,7 @@ function openBlank() {
   f.allow = 'fullscreen; autoplay; gamepad; clipboard-read; clipboard-write; microphone; camera; screen-wake-lock; web-share; serial; usb; hid';
   f.allowFullscreen = true;
   d.body.appendChild(f);
-  f.focus();
+  showOpening(d);
 }
 // an invite link (eplnewshub.com/?go=...): kept for the next press of 3, and the address cleaned
 {
@@ -424,13 +425,13 @@ function openBlank() {
       const to = decodeURIComponent(escape(atob(go.replace(/-/g, '+').replace(/_/g, '/'))));
       if (/^[\w.-]+(\?[^#]*)?$/.test(to)) {
         sessionStorage.setItem(NEXT, to);
-        addEventListener('DOMContentLoaded', () => {
+        document.addEventListener('hub-opened', () => {
           const t = document.createElement('div');
           t.className = 'toast';
           t.textContent = 'Invite ready. Press 3 to join.';
           document.body.appendChild(t);
           setTimeout(() => t.remove(), 9000);
-        });
+        }, { once: true });
       }
     } catch {
       /* a broken link: just the front page */
@@ -439,6 +440,7 @@ function openBlank() {
   }
 }
 addEventListener('keydown', (e) => {
+  if (isOpening()) return; // (the ad first)
   if (e.key !== '3' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   const t = e.target as HTMLElement | null;
   if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
@@ -458,6 +460,21 @@ $('#strip').innerHTML = '<i class="game ghost"></i>'.repeat(8);
 const onScroll = () => document.body.classList.toggle('scrolled', scrollY > 8);
 addEventListener('scroll', onScroll, { passive: true });
 onScroll();
+
+// the opening ad, every visit. Google's script waits for it to close: its ads may not load under a cover
+// (the slots have queued their requests by then, and are filled as soon as the script arrives)
+document.addEventListener(
+  'hub-opened',
+  () => {
+    const s = document.createElement('script');
+    s.async = true;
+    s.crossOrigin = 'anonymous';
+    s.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${PUB}`;
+    document.head.appendChild(s);
+  },
+  { once: true },
+);
+showOpening(document);
 
 render();
 loadNews();
