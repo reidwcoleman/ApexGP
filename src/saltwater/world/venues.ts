@@ -500,6 +500,11 @@ export function layVenues(m: CityMap, rng: (seed: number) => () => number, occ: 
       put(pick(['monstera', 'dieffen', 'monstera', 'dieffen']), x, z, r() * 6.28, { scale: 0.8 + r() * 0.5 });
     }
   }
+  // nobody sits where the chair has since been cleared away
+  {
+    const seats = props.filter((p) => /metaltable|patio|bistro|picnic|beachtable|lounger|bench|beachchair/.test(p.type));
+    P.spots = P.spots.filter((s) => s.clip !== 'sit' || seats.some((p) => Math.abs(p.x - s.x) < 1.9 && Math.abs(p.z - s.z) < 1.9));
+  }
   // (the old planters' shrubs: real leaves instead)
   for (const p of props) if (p.type === 'planter') (p.type = r() < 0.5 ? 'monstera' : 'dieffen'), (p.rot = r() * 6.28);
   // ---- flat side walls big enough for a mural

@@ -201,7 +201,7 @@ export const MISSIONS: Mission[] = [
     steps: [
       {
         start(m, s) {
-          m.hour(21.5);
+          m.hour(18.7);
           const f = seaglass(m, 9);
           s.car = car(m, s, 'sports', f.x + Math.cos(f.yaw) * 4, f.z - Math.sin(f.yaw) * 4, f.yaw + Math.PI / 2, 0xff2d55);
           m.story.place('guest', f.x - Math.cos(f.yaw) * 3, f.z + Math.sin(f.yaw) * 3, f.yaw);
@@ -222,6 +222,7 @@ export const MISSIONS: Mission[] = [
         },
         update: (m) => (m.inCut ? undefined : 'next'),
       },
+      { start: (m) => m.hour(20.4), update: () => 'next' },
       getIn('car', 'Stingray'),
       {
         start(m, s) {
@@ -843,7 +844,7 @@ export const MISSIONS: Mission[] = [
         },
         update(_m, s, dt) {
           s.w = ((s.w as number) ?? 0) + dt;
-          if ((s.w as number) > 3.5) return 'next';
+          if ((s.w as number) > 7) return 'next';
         },
       },
       {

@@ -109,7 +109,7 @@ export class Life {
   }
 
   private towels(list: { x: number; z: number; y: number; rot: number; hue: number }[]) {
-    const by = 4, M = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0);
+    const by = LITE ? 1 : 4, M = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0);
     const geo = new THREE.PlaneGeometry(0.95, 1.95, 1, 1).rotateX(-Math.PI / 2);
     for (let k = 0; k < by; k++) {
       const mine = list.filter((_, i) => i % by === k);
@@ -161,7 +161,41 @@ export class Life {
   }
 
   /** the lights over a stage and a club's door: beams that swing about after dark */
+  private screen: THREE.ShaderMaterial | null = null;
   private stages(list: { x: number; z: number; rot: number }[]) {
+    if (list[0]) {
+      // the screen behind the band
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 192;
+      const q = c.getContext('2d')!;
+      q.fillStyle = '#fff';
+      q.textAlign = 'center';
+      q.textBaseline = 'middle';
+      q.font = "400 92px 'Bungee', Impact, sans-serif";
+      q.fillText('SANDBAR', 256, 70, 490);
+      q.font = "400 50px 'Bungee', Impact, sans-serif";
+      q.fillText('SESSIONS', 256, 142, 400);
+      this.screen = new THREE.ShaderMaterial({
+        uniforms: { t: { value: 0 }, beat: { value: 0 }, on: { value: 0 }, txt: { value: new THREE.CanvasTexture(c) } },
+        vertexShader: 'varying vec2 u; void main() { u = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `varying vec2 u; uniform float t, beat, on; uniform sampler2D txt;
+          void main() {
+            vec2 p = u * vec2(10.4, 4.6), px = floor(p * 14.0) / 14.0; vec2 q = px / vec2(10.4, 4.6);
+            float b = floor(q.x * 26.0), h = 0.18 + 0.5 * abs(sin(b * 1.7 + t * 3.1) * sin(b * 0.6 - t * 1.9)) * (0.5 + 0.5 * beat);
+            vec3 sky = 0.5 + 0.5 * cos(6.283 * (vec3(0.0, 0.33, 0.67) + q.x * 0.35 + t * 0.06 + 0.2 * sin(q.y * 3.0 + t)));
+            vec3 c = sky * 0.34 + step(q.y, h) * step(0.15, fract(q.x * 26.0)) * vec3(1.0, 0.35 + q.y, 0.75) * 0.8;
+            c = mix(c, vec3(1.5), texture2D(txt, q).a * (0.6 + 0.4 * beat));
+            c *= 0.75 + 0.25 * step(0.2, fract(p.x * 14.0)) * step(0.2, fract(p.y * 14.0));
+            gl_FragColor = vec4(c * on, 1.0);
+            #include <colorspace_fragment>
+          }`,
+      });
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(10.4, 4.6), this.screen), s = list[0];
+      m.position.set(s.x - Math.sin(s.rot) * 2.1, 4.1, s.z - Math.cos(s.rot) * 2.1);
+      m.rotation.y = s.rot;
+      this.group.add(m);
+    }
     const cv = document.createElement('canvas');
     cv.width = 4;
     cv.height = 64;
@@ -263,8 +297,17 @@ export class Life {
     return a < b ? hour >= a && hour < b : hour >= a || hour < b;
   }
 
+  /** what stands still, with how far off it is worth drawing */
+  private still: { m: THREE.Object3D; x: number; z: number; r: number }[] | null = null;
+  private stillT = 0;
+
   update(dt: number, P: THREE.Vector3, cam: THREE.Camera, hour: number, night: number, quiet: number) {
     this.t += dt;
+    if ((this.stillT -= dt) < 0) {
+      this.stillT = 0.4;
+      this.still ??= this.group.children.filter((m) => (m as THREE.InstancedMesh).isInstancedMesh && (m as THREE.InstancedMesh).boundingSphere && m !== this.gulls).map((m) => { const s = (m as THREE.InstancedMesh).boundingSphere!; return { m, x: s.center.x, z: s.center.z, r: s.radius }; });
+      for (const s of this.still) s.m.visible = Math.hypot(s.x - cam.position.x, s.z - cam.position.z) < s.r + (LITE ? 85 : 190);
+    }
     const t = this.t;
     this.bulbMat.color.setRGB(1, 0.78, 0.46).multiplyScalar(0.55 + night * 2.4);
     if (this.wheel && this.cabins && cam.position.distanceToSquared(this.wheel.getWorldPosition(_p)) < 1.2e6) {
@@ -273,6 +316,12 @@ export class Life {
       const a0 = this.wheel.rotation.z;
       for (let i = 0; i < 10; i++) { const a = a0 + (i * Math.PI) / 5; this.cabins.setMatrixAt(i, _m.makeRotationZ(Math.sin(t * 1.3 + i) * 0.03).setPosition(Math.sin(a) * -10.64, 14.1 + Math.cos(a) * 10.64 - 0.2, -1.4)); }
       this.cabins.instanceMatrix.needsUpdate = true;
+    }
+    if (this.screen) {
+      const u = this.screen.uniforms;
+      u.t.value = t;
+      u.beat.value = 0.5 + 0.5 * Math.cos(this.music.beat * Math.PI * 2);
+      u.on.value = Life.on([13, 4], hour) ? 0.75 + night * 0.5 : 0.02;
     }
     for (const b of this.beams) {
       const on = Life.on(b.hours, hour) ? Math.max(night, 0.0) : 0;

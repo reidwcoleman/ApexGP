@@ -137,7 +137,10 @@ vec4 skylineHit(vec3 p, vec3 r) {
   for (int i = 0; i < 30; i++) {
     vec3 q = p + r * t;
     if (q.y > 260.0) break;
-    vec4 c = texture2D(tCity, (q.xz - uCity.xy) / uCity.zw);
+    vec2 cu = (q.xz - uCity.xy) / uCity.zw;
+    // (off the edge of the map: open sea, nothing stands there)
+    if (cu.x < 0.0 || cu.y < 0.0 || cu.x > 1.0 || cu.y > 1.0) break;
+    vec4 c = texture2D(tCity, cu);
     if (c.a * 255.0 > q.y) return vec4(c.rgb, t);
     t *= 1.16;
     t += 1.5;
@@ -220,7 +223,8 @@ diffuseColor.rgb = wc * mix(1.0, 0.25, uNight);
       fac += vec3(1.0, 0.75, 0.45) * win * 0.12 * uNight;
       // distance haze: far shores fade into the sky colour
       fac = mix(fac, skyR, 1.0 - exp(-hit.a * 0.0022));
-      outgoingLight += (fac - skyR) * Fw;
+      // (never darker than a third of what was there: less than nothing came out as stripes of odd colours at dusk)
+      outgoingLight = max(outgoingLight + (fac - skyR) * Fw, outgoingLight * 0.35);
     }
   }
 #endif

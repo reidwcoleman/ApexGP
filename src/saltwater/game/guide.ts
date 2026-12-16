@@ -38,6 +38,8 @@ const CSS = `
 #hud .pin i { display: block; width: 18px; height: 18px; margin: 0 auto 5px; border-radius: 5px; transform: rotate(45deg); border: 3px solid #14181f; box-sizing: content-box; }
 #hud .pin span { display: block; font: 700 14px/1.1 'Barlow Condensed', sans-serif; opacity: .95; }
 #hud .toast { top: auto; bottom: 290px; }
+#hud.flying .toast { top: 22px; bottom: auto; }
+#hud .obj kbd, #hud .toast kbd { display: inline-block; padding: 1px 7px; border-radius: 4px; background: #fff; color: #14181f; font: 800 .8em/1.3 'Barlow', sans-serif; text-shadow: none; }
 `;
 
 export interface Aim {

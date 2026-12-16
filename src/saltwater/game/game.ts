@@ -370,7 +370,7 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
       .sw-title .k { margin-top: 26px; text-align: center; font: 500 14px/1.9 'Barlow', sans-serif; opacity: .8; }
     </style><div><div class="t">SALTWATER</div><div class="s">Coral Bay · ${this.missions.index > 0 ? `${this.missions.index} of ${MISSIONS.length} missions done` : 'a night valet with ambitions'}</div><div class="two"><button data-story>${this.missions.finished ? 'Play' : this.missions.index > 0 ? 'Continue the story' : 'Start the story'}</button>${this.missions.finished ? '' : '<button class="free" data-free>Free roam</button>'}</div>
       ${this.missions.finished || !this.missions.next ? '' : `<div class="nx">${this.missions.index > 0 ? 'Next' : 'First'}: <b>${this.missions.next.title}</b>. ${this.missions.next.hook ?? ''}</div>`}
-      <div class="k"><span><kbd>W A S D</kbd> move</span><span><kbd>F</kbd> get in a car</span><span><kbd>Mouse</kbd> look, aim, shoot</span><span><kbd>J</kbd> next story job</span><span><kbd>P</kbd> phone</span><span><kbd>F1</kbd> every key</span></div></div>`;
+      <div class="k"><span><kbd>W A S D</kbd> move</span><span><kbd>F</kbd> get in a car</span><span><kbd>Mouse</kbd> look, aim, shoot</span><span><kbd>J</kbd> next story job</span><span><kbd>P</kbd> phone</span><span><kbd>F1</kbd> every key</span><span><a href="saltwater-credits.html" target="_blank" rel="noopener" style="color:inherit;opacity:.8">Credits</a></span></div></div>`;
     el.querySelector('.k')!.before(accountStrip(() => this.hud.toast(`Signed in as ${account.name}. Your progress is saved to your account.`, 5)));
     document.body.appendChild(el);
     this.hud.root.style.display = 'none';
@@ -398,7 +398,7 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
       /* needs a click: the canvas asks again on mousedown */
     }
     this.hud.area(...AREA_NAMES.deco);
-    this.helpT = this.missions.index === 0 ? 20 : 0;
+    this.helpT = this.missions.index === 0 ? 14 : 0;
   }
 
   private togglePause() {
@@ -426,7 +426,7 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
       </style><div class="sw-pause"><div class="box">
         <div style="text-align:center"><div style="font:900 64px/1 Bungee,Barlow,sans-serif">PAUSED</div>
         <div style="margin-top:14px;font:600 15px/1.8 Barlow;opacity:.85">$${this.money.toLocaleString()} · ${this.missions.index}/${MISSIONS.length} missions · ${this.d.sky.hourLabel}</div>
-        <div style="margin-top:22px;font:500 14px/1.9 Barlow;opacity:.75">Click anywhere to resume</div><div class="acct"></div></div>
+        <div style="margin-top:22px;font:500 14px/1.9 Barlow;opacity:.75">Click anywhere to resume</div><div style="margin-top:8px;font:500 14px Barlow"><a href="saltwater-credits.html" target="_blank" rel="noopener" style="color:inherit;opacity:.8">Credits</a></div><div class="acct"></div></div>
         <div><div style="font:800 13px/1 Barlow;letter-spacing:.24em;opacity:.7">STORY</div>${rows}</div></div></div>`;
       el.querySelector('.acct')!.replaceWith(accountStrip(() => this.hud.toast(`Signed in as ${account.name}. Your progress is saved to your account.`, 5)));
       document.body.appendChild(el);
@@ -544,6 +544,10 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
     return out;
   }
 
+  /** the list of keys goes away when something starts */
+  quietHelp() {
+    this.helpT = 0;
+  }
   saveNow() {
     this.save();
   }
@@ -1048,6 +1052,7 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
   startMission(ms: (typeof MISSIONS)[number], replay = false) {
     if (this.missions.active) return;
     this.events.clear();
+    if (this.missions.index > 0) this.helpT = 0;
     if (!this.banks.job) this.banks.drop();
     this.homes.leave(true);
     this.police.reset();
@@ -1243,7 +1248,13 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
     if (this.extras.ride || this.story.cut || this.jets.flying) this.arsenal.carInput(0, false);
     this.hud.root.style.opacity = this.story.cut || this.garage.open ? '0' : '';
     // ---------------- other vehicles + people
-    const P = this.player.pos;
+    let P = this.player.pos;
+    // (a cutscene somewhere else: the street there is the one that is busy)
+    const cp0 = this.d.camera.position;
+    if (this.story.cut && Math.hypot(cp0.x - P.x, cp0.z - P.z) > 45) {
+      const e = this.d.camera.matrixWorld.elements, l = Math.hypot(e[8], e[10]) || 1, o = Math.min(40, cp0.y * 2);
+      P = new THREE.Vector3(cp0.x - (e[8] / l) * o, 0, cp0.z - (e[10] / l) * o);
+    }
     this.focus.copy(P);
     const obstacles: { x: number; z: number; r: number }[] = [];
     if (!this.inCar) obstacles.push({ x: this.me.pos.x, z: this.me.pos.z, r: 0.5 });
@@ -1262,6 +1273,7 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
     this.crowd2.much = (LITE ? this.crowd : this.fps < 32 ? 0.45 : this.fps < 42 ? 0.7 : 1) * (this.gather.at ? 0.5 : 1);
     this.crowd2.update(dt, P, this.d.sky.hour, this.d.camera, high);
     this.life.update(dt, P, this.d.camera, this.d.sky.hour, this.d.sky.night, high ? 0 : this.inCar ? 0.45 : 1);
+    P = this.player.pos;
     this.police.night = this.d.sky.night;
     this.police.update(dt, { pos: P, vel: this.inCar ? this.inCar.vel : this.me.vel, inCar: this.inCar, alive: this.health > 0 }, this.los, (n, from) => this.hurt(n, from), all);
     this.story.update(dt, { pos: P, inCar: this.inCar, alive: this.health > 0, speed: this.inCar ? this.inCar.speed : this.me.vel.length() }, this.los, (n, from) => this.hurt(n, from), all);
@@ -1321,6 +1333,7 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
       if (!r.chain && r.passed !== MISSIONS[MISSIONS.length - 1]) this.hud.banner('MISSION PASSED', `${r.passed.title} · +$${pay.toLocaleString()}`, '#ffd166', 4.5);
       this.audio.burst('pass');
       this.story.clearAll();
+      if (!r.chain && r.passed !== MISSIONS[MISSIONS.length - 1]) this.hud.objective('');
       if (r.chain) this.missions.begin(r.chain);
       this.save();
     } else if (r?.failed) {
@@ -1396,6 +1409,7 @@ const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kb
     const fast = this.inCar ? this.inCar.speed : this.extras.ride ? Math.abs(this.extras.ride.speed) : 0;
     this.d.pipe.speedBlur = this.story.cut ? 0 : this.jets.flying ? THREE.MathUtils.clamp((this.jets.piloted!.speed - 90) / 80, 0, 0.45) : THREE.MathUtils.clamp((fast - 24) / 30, 0, 1) * (this.inCar?.airborne ? 0.5 : 1);
     if (this.helpT > 0) this.helpT -= realDt;
+    this.hud.root.classList.toggle('flying', this.jets.flying);
     this.hud.helpOn = this.helpT > 0 && !this.story.cut && !this.phone.open;
     this.updateHud(dt);
     // the nearest light bar sweeps the street round it

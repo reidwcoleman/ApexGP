@@ -124,8 +124,9 @@ export class Dogfight {
         }
       }
       if (win) {
-        g.pay(15000);
-        g.hud.banner('ACE', `${this.shot} shot down · +$${(this.won + 15000).toLocaleString()}`, '#ffd166', 6, true);
+        const bonus = this.most === WAVES.length ? 15000 : 0;
+        if (bonus) g.pay(bonus);
+        g.hud.banner('ACE', `${this.shot} shot down · +$${(this.won + bonus).toLocaleString()}`, '#ffd166', 6, true);
       } else if (this.shot) g.hud.toast(`Dogfight over: <b>${this.shot}</b> shot down, $${this.won.toLocaleString()} earned.`, 5);
     }
     for (const b of this.foes) {

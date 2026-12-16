@@ -62,11 +62,11 @@ const CSS = `
 #hud .area small { display: block; font: 600 13px/1.4 'Barlow', sans-serif; letter-spacing: .2em; opacity: .8; text-transform: uppercase; }
 #hud .timer { position: absolute; top: 22px; left: 50%; transform: translateX(-50%); font: 800 34px/1 'Barlow Condensed', sans-serif; text-shadow: 0 2px 8px rgba(0,0,0,.7); }
 #hud .dmg { position: absolute; inset: 0; box-shadow: inset 0 0 160px rgba(200,0,0,0); transition: box-shadow .25s; }
-#hud .help { position: absolute; right: 28px; top: 50%; transform: translateY(-50%); width: 330px; padding: 18px 20px 14px; border-radius: 12px; background: rgba(14,17,24,.8); font: 500 15px/1.3 'Barlow', sans-serif; display: none; }
+#hud .help { position: absolute; right: 28px; top: 118px; width: 320px; padding: 18px 20px 14px; border-radius: 12px; background: rgba(14,17,24,.8); font: 500 15px/1.3 'Barlow', sans-serif; display: none; }
 #hud .help.on { display: block; }
 #hud .help h4 { margin: 0 0 8px; font: 800 20px/1 'Barlow', sans-serif; }
 #hud .help section + section { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.16); }
-#hud .help div { display: flex; justify-content: space-between; flex-direction: row-reverse; padding: 3px 0; }
+#hud .help div { display: flex; justify-content: space-between; flex-direction: row-reverse; padding: 2px 0; }
 #hud .help p { margin: 10px 0 0; color: rgba(255,255,255,.7); font-size: 14px; }
 #hud .help kbd { display: inline-block; padding: 2px 7px; margin-left: 3px; border-radius: 4px; background: rgba(255,255,255,.9); color: #14181f; font: 800 12px/1.3 'Barlow', sans-serif; }
 `;

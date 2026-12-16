@@ -12,7 +12,7 @@ export const WAYS: Record<Way, { name: string; line: string; steps: string[]; al
 export const CUT = 0.1;
 
 const CSS = `
-#sw-plan { position: fixed; inset: 0; z-index: 17; display: grid; place-items: center; background: rgba(9,12,18,.72); color: #f6efe2; font-family: 'Barlow', system-ui, sans-serif; }
+#sw-plan { position: fixed; inset: 0; z-index: 17; display: grid; place-items: center; background: rgba(9,12,18,.84); color: #f6efe2; font-family: 'Barlow', system-ui, sans-serif; }
 #sw-plan .sheet { width: min(1040px, 94vw); max-height: 94vh; overflow: auto; scrollbar-width: none; }
 #sw-plan header { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; margin-bottom: 18px; }
 #sw-plan h1 { margin: 0; font: 400 clamp(28px, 4vw, 46px)/1 'Bungee', 'Barlow', sans-serif; }

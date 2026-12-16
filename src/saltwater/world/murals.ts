@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { LITE } from '../lite/lite';
 
 /** Painted things, drawn once on a canvas: the murals on the side walls, beach towels, the banner behind the plane. */
 
-export const MURALS = 9;
+export const MURALS = LITE ? 4 : 9;
 const INK = '#14213d';
 const PAL = [
   ['#ff5d8f', '#ffb703', '#219ebc', '#8ecae6', '#fb8500'], ['#06d6a0', '#118ab2', '#ffd166', '#ef476f', '#f8f1e5'], ['#f72585', '#7209b7', '#3a0ca3', '#4cc9f0', '#ffd6e0'], ['#ff9f1c', '#2ec4b6', '#cbf3f0', '#e71d36', '#fdfffc'],

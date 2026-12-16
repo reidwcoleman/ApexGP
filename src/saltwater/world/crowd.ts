@@ -19,8 +19,8 @@ import type { CollisionWorld } from '../physics/collide';
 const CLIPS = ['idle', 'talk', 'listen', 'walk', 'jog', 'run', 'sit', 'dance', 'cheer3', 'crouch', 'work', 'work_table'] as const;
 export type CrowdClip = (typeof CLIPS)[number];
 const FPS = 12, LONGEST = 5, BLEND = 6;
-const MEN = LITE ? ['Male_Adult_08', 'Male_Adult_01', 'Male_Adult_05', 'Male_Adult_14', 'Male_Adult_09'] : ['Male_Adult_01', 'Male_Adult_14', 'Male_Adult_05', 'Male_Adult_08', 'Male_Adult_09', 'Male_Adult_15', 'Sports_Male_01', 'Sports_Male_02', 'Male_Adult_07', 'Male_Adult_12'];
-const WOMEN = LITE ? ['Female_Adult_01', 'Female_Adult_02', 'Female_Adult_04', 'Sports_Female_02'] : ['Female_Adult_01', 'Female_Adult_02', 'Female_Adult_04', 'Sports_Female_02', 'Pilot_Female_02'];
+const MEN = LITE ? ['Male_Adult_08', 'Male_Adult_01', 'Male_Adult_14', 'Male_Adult_09'] : ['Male_Adult_01', 'Male_Adult_14', 'Male_Adult_05', 'Male_Adult_08', 'Male_Adult_09', 'Male_Adult_15', 'Sports_Male_01', 'Sports_Male_02', 'Male_Adult_07', 'Male_Adult_12'];
+const WOMEN = LITE ? ['Female_Adult_01', 'Female_Adult_02', 'Female_Adult_04'] : ['Female_Adult_01', 'Female_Adult_02', 'Female_Adult_04', 'Sports_Female_02', 'Pilot_Female_02'];
 const WORKERS = ['Gardener_Male_01', 'Delivery_Male_01'];
 const SHIRTS = [0xf4a7b9, 0x7fc8c4, 0xffffff, 0xf3e3c3, 0x2457c5, 0xff8a3d, 0x1d2a3a, 0xd8262f, 0x6c5ce7, 0x3a7d44, 0xffd23f, 0xe9e7e2, 0x111214, 0x8a2be2, 0x0f9ba8, 0xff5d8f].map((c) => new THREE.Color(c));
 const MAX = LITE ? 60 : 230;
@@ -389,12 +389,23 @@ export class Crowd {
     const want = high ? 0 : Math.round(MAX * this.much);
     // ---- places near here, and who is at them
     this.spotT -= dt;
+    // (somewhere else altogether: whoever is left behind goes, and the street here fills at once)
+    if (Math.hypot(P.x - this.lastX, P.z - this.lastZ) > 90) {
+      this.first = true;
+      this.spotT = 0;
+      for (let i = this.folk.length - 1; i >= 0; i--) {
+        const f = this.folk[i], at = f.spot;
+        if (Math.hypot(f.x - P.x, f.z - P.z) < 40) continue;
+        this.drop(f);
+        if (at) at.empty = 0;
+      }
+      this.lastX = P.x;
+      this.lastZ = P.z;
+    }
     if (this.spotT <= 0) {
       this.spotT = 0.6;
       const c = Math.ceil(RANGE / 40), cx = Math.floor(P.x / 40), cz = Math.floor(P.z / 40);
       let atSpots = this.folk.reduce((a, f) => a + (f.spot && Math.hypot(f.x - P.x, f.z - P.z) < RANGE ? 1 : 0), 0);
-      // (somewhere else altogether: the street there fills at once)
-      if (Math.hypot(P.x - this.lastX, P.z - this.lastZ) > 90) this.first = true;
       this.lastX = P.x;
       this.lastZ = P.z;
       const free: [number, Spot][] = [];
@@ -412,7 +423,6 @@ export class Crowd {
       }
       // the folk on foot fill what's left
       if (this.first) {
-        for (let i = this.folk.length - 1; i >= 0; i--) if (Math.hypot(this.folk[i].x - P.x, this.folk[i].z - P.z) > RANGE) this.drop(this.folk[i]);
         for (let k = 0; k < want * 2 && this.folk.length < want; k++) this.walker(P, hour, true);
       }
       this.first = false;

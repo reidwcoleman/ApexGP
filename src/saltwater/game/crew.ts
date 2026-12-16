@@ -21,7 +21,7 @@ export interface MateSpec {
 }
 
 export const MATES: MateSpec[] = [
-  { id: 'rosa', name: 'Rosa', body: 'Female_Adult_04', female: true, top: 0x1b1d22, tone: 0.5, gun: 'smg', good: 'Steady hands. Cracks safes twice as fast' },
+  { id: 'rosa', name: 'Rosa', body: 'Female_Adult_04', female: true, top: 0x1b1d22, tone: 0.5, gun: 'smg', good: 'Steady hands. The drill goes a third faster' },
   { id: 'deke', name: 'Deke', body: 'Male_Adult_14', top: 0x22262c, tone: 0.75, gun: 'carbine', good: 'Used to be a marine. Keeps the police back' },
   { id: 'moth', name: 'Moth', body: 'Male_Adult_01', top: 0x2b3038, tone: 0.25, gun: 'pistol', good: 'Carries a second bag' },
 ];
@@ -37,6 +37,8 @@ interface Mate {
   hurt: number;
   stuck: number;
   aim: THREE.Vector3 | null;
+  /** shooting at somebody */
+  foe: boolean;
 }
 
 export class Crew {
@@ -61,7 +63,7 @@ export class Crew {
       h.heading = this.g.me.heading;
       h.health = 400;
       this.g.d.scene.add(h.root);
-      this.mates.push({ spec, h, arm: new Armed(h, spec.gun), fireT: 0.5 + i * 0.4, car: null, post: null, hurt: 0, stuck: 0, aim: null });
+      this.mates.push({ spec, h, arm: new Armed(h, spec.gun), fireT: 0.5 + i * 0.4, car: null, post: null, hurt: 0, stuck: 0, aim: null, foe: false });
     });
   }
 
@@ -91,6 +93,7 @@ export class Crew {
 
   private seat(m: Mate, car: Vehicle, k: number) {
     m.car = car;
+    m.arm.dispose();
     m.h.state = 'car';
     car.body.add(m.h.root);
     const p = car.seatLocal(m.h.root.position);
@@ -170,6 +173,7 @@ export class Crew {
       }
       if (want.lengthSq() > 0.1) h.heading = turn(h.heading, Math.atan2(want.x, want.y), dt * 9);
       m.aim = null;
+      m.foe = !!foe;
       if (foe) {
         h.heading = turn(h.heading, Math.atan2(foe.pos.x - h.pos.x, foe.pos.z - h.pos.z), dt * 12);
         m.aim = this.v.copy(foe.pos).setY(foe.pos.y + 1.25).clone();

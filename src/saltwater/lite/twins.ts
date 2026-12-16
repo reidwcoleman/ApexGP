@@ -169,6 +169,20 @@ void main() {
       c += (1.0 - uNight) * light * vec3(0.5, 0.45, 0.38) * mix(0.05, 0.05 + 0.1 * step(0.7, r), near) * (1.0 - f);
       c += uNight * uNight * step(0.62 + 0.14 * (1.0 - near), fract(r * 13.7)) * mix(vec3(1.0, 0.62, 0.3), vec3(0.7, 0.8, 1.0), step(0.75, fract(r * 7.1))) * (0.35 + 0.5 * r);
     }
+    // a shop behind the glass at street level: its back wall, with stock on the shelves
+    if (vW.y < 4.3 && abs(vN.y) < 0.3 && dist < 95.0) {
+      vec3 T = vec3(vN.z, 0.0, -vN.x);
+      vec2 q = vec2(dot(vW, T), vW.y) + vec2(dot(V, T), V.y) * (3.4 / max(-dot(V, vN), 0.2));
+      float unit = floor(dot(vW, T) / 5.0), st = h2(vec2(unit, 3.7));
+      vec2 g = vec2(floor(q.x / 0.46), floor(q.y / 0.42));
+      float k = h2(g + unit * 7.0);
+      vec3 wall = mix(vec3(0.62, 0.54, 0.44), vec3(0.66, 0.68, 0.66), step(0.5, st)), shop = wall;
+      vec3 item = (0.5 + 0.5 * cos(6.283 * (vec3(0.0, 0.33, 0.67) + k + st))) * 0.45 + 0.14;
+      if (q.y < 2.2 && q.y > 0.2) shop = fract(q.y / 0.42) < 0.12 ? wall * 0.5 : k > 0.16 && fract(q.y / 0.42) < 0.5 + k * 0.4 ? item : wall * 0.45;
+      else if (q.y >= 3.3) shop = fract(q.y * 0.6) < 0.2 ? vec3(1.3, 1.25, 1.1) : vec3(0.6);
+      else if (q.y <= 0.2) shop = wall * 0.5;
+      c = mix(c, shop * mix(0.5, 0.75, uNight) + c * 0.35, (1.0 - f) * (1.0 - smoothstep(60.0, 95.0, dist)));
+    }
     vec2 fw = max(fwidth(vUvK), vec2(1e-5));
     vec2 ln = clamp(vec2(0.0225, 0.015) / fw + 0.5 - abs(fract(vUvK + 0.5) - 0.5) / fw, 0.0, 1.0) * min(vec2(1.0), vec2(0.045, 0.03) / fw);
     c *= 1.0 - 0.6 * max(ln.x, ln.y);

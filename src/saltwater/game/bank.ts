@@ -436,7 +436,9 @@ export class Banks {
     const g = this.g;
     document.exitPointerLock?.();
     g.paused = true;
+    g.hud.root.style.visibility = 'hidden';
     const done = () => {
+      g.hud.root.style.visibility = '';
       this.board = null;
       g.paused = false;
       g.relock();
@@ -455,6 +457,7 @@ export class Banks {
   start(b: Branch, way: Way, crew: string[], story = false) {
     const g = this.g;
     this.drop();
+    g.quietHelp();
     b.shut = 0;
     if (this.at === b) this.stage(b);
     if (!story) g.homes.blink(() => {
@@ -482,7 +485,7 @@ export class Banks {
     const car = g.spawnCar(way === 'quiet' ? 'sovereign' : way === 'loud' ? 'suv' : 'muscle', at.x, at.z, at.rot, 0x0d0e11);
     car.health = 1600;
     this.plan.car = car;
-    if (way === 'loud') g.arsenal.give('carbine' as never, 180);
+    if (way === 'loud') g.arsenal.give('rifle', 180);
     g.armour = 100;
     g.saveNow();
   }
@@ -523,8 +526,8 @@ export class Banks {
     const list: Check[] = [
       { text: 'Walk in and hold the place up', done: !!j },
       { text: way === 'loud' ? (this.fuse > 0 ? `Get clear: ${Math.ceil(this.fuse)}` : 'Blow the strongroom door') : way === 'drill' ? (this.vault === 'drilling' ? `Hold the lobby: drill ${Math.round(this.drillT * 100)}%` : 'Set the drill') : 'Crack the strongroom lock', done: !!j && open },
-      { text: `Fill the bags${this.bag > 0 ? `: ${cash(this.bag)}` : ''}`, done: !!j && (j.out || part > 92) },
-      { text: this.plan?.car && !j?.out ? 'Get to the car' : 'Get out', done: !!j && j.out && !!this.g.inCar },
+      { text: `Fill the bags${this.bag > 0 ? `: ${cash(this.bag)}` : ''}`, done: !!j && (j.out || part > 92 || (this.bag > 0 && this.street)) },
+      { text: this.plan?.car && !j?.out ? 'Get to the car' : 'Get out', done: !!j && (j.out || (this.bag > 0 && this.street)) && !!this.g.inCar },
       { text: this.g.police.level > 0 || !j?.alarm ? 'Lose the police' : 'Keep going', done: false },
     ];
     const now = list.findIndex((c) => !c.done);
@@ -532,10 +535,15 @@ export class Banks {
     const alarm = !j ? '' : j.alarm ? 'Alarm ringing' : `Alarm in ${Math.max(0, Math.ceil(j.alarmIn - j.t))} s`;
     return { head: alarm || 'Bank job', title: b.name, checks: list };
   }
+  /** out on the pavement again */
+  private get street() {
+    const P = this.g.player.pos;
+    return !!this.job && this.inside(P.x, P.z) !== this.job.b;
+  }
   /** where the screen should point */
   aim(): { x: number; z: number; label: string } | null {
     const j = this.job, p = this.plan;
-    if (j && !j.out) {
+    if (j && !j.out && !(this.bag > 0 && this.street)) {
       const at = (l: [number, number], label: string) => ({ ...this.out(j.b, l[0], l[1]), label });
       if (this.vault === 'locked' || (this.vault === 'drilling' && this.jam < 0)) return at(VAULT_AT, this.vault === 'locked' ? 'Strongroom' : 'Drill jammed');
       if (this.vault === 'drilling') return null;
@@ -555,7 +563,10 @@ export class Banks {
     this.result = { took: total, ok: true };
     this.finish();
     this.bag = 0;
-    if (!story) setTimeout(() => this.job || this.drop(), 6000);
+    if (!story) {
+      this.plan = null;
+      setTimeout(() => this.job || this.plan || g.crew.dismiss(), 9000);
+    }
     if (n <= 0) return;
     w.stats.jobs++;
     w.stats.taken += total;
@@ -569,7 +580,7 @@ export class Banks {
       { t: 'Nobody saw a thing', v: ghost ? `+${cash(base * 0.2)}` : '+20%', miss: !ghost },
       { t: 'In and out in three minutes', v: quick ? `+${cash(base * 0.1)}` : '+10%', miss: !quick },
       { t: 'Nobody in the bank hurt', v: kind ? `+${cash(base * 0.1)}` : '+10%', miss: !kind },
-    ], total);
+    ], total, story ? 6.5 : 9);
     g.audio.burst('pass');
     if (w.tip('spend')) setTimeout(() => g.hud.toast('That money wants spending: press <kbd>P</kbd> for your <b>phone</b>. Homes, cars, kit for the next one.', 9), 5200);
   }
@@ -833,7 +844,7 @@ export class Banks {
       if (j && !j.out && this.vault === 'open' && g.crew.mates.length) {
         for (const id of ['rosa', 'moth']) {
           const m = g.crew.mates.find((q) => q.spec.id === id);
-          if (!m || m.car || m.aim) continue;
+          if (!m || m.car || m.foe) continue;
           const q = this.into(b, m.h.pos.x, m.h.pos.z), l = this.loads.filter((w) => w.left > 0).sort((a, c) => Math.hypot(a.x - q.x, a.z - q.z) - Math.hypot(c.x - q.x, c.z - q.z))[0];
           if (!l) continue;
           if (Math.hypot(l.x - q.x, l.z - q.z) > 1.9) {
@@ -891,6 +902,7 @@ export class Banks {
         }
         if (j.hurt === 0 && this.staff.some((h) => !h.alive)) j.hurt++;
         // (drop what they are doing when you go)
+        if (here === this.wasOut) (this.wasOut = !here), here || this.bag <= 0 ? this.goals() : g.objective(g.inCar ? '' : 'Get to the <b>car</b>');
         if (!here && this.bag > 0) for (const m of g.crew.mates) m.post = null;
         if (d > 26 && alive) {
           j.out = true;
@@ -917,11 +929,14 @@ export class Banks {
     }
   }
   private shown = '';
+  private wasOut = false;
 
   /** the guard: he has a gun too */
   private gun(dt: number) {
     const h = this.guard, g = this.g;
     if (!h || !h.alive || h.state === 'down' || !g.peds.list.includes(h)) return;
+    // (two or three guns on him: he knows when to lie down)
+    if (this.job!.crew.length) return void (h.state = 'cower');
     const P = g.me.pos, dx = P.x - h.pos.x, dz = P.z - h.pos.z;
     h.heading = Math.atan2(dx, dz);
     if ((this.guardT -= dt) > 0 || g.health <= 0) return;

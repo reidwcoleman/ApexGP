@@ -15,8 +15,8 @@ import { contactGeo, contactMat } from '../entities/vehicle';
  * collider; taking one (F) hands it to the game as a real Vehicle and removes the instance.
  */
 
-const MAX = LITE ? 40 : 90;
-const RANGE = LITE ? 120 : 190;
+const MAX = LITE ? 40 : 72;
+const RANGE = LITE ? 120 : 180;
 /** (the light renderer) one draw for each kind of car: so a street has these few kinds */
 const FEW = ['sedan', 'compact', 'suv', 'pickup', 'coupe', 'wagon', 'fleet', 'van', 'sigil', 'lowrider'];
 
@@ -218,7 +218,7 @@ export class ParkedCars {
       // (out of view, shadow and all: not drawn; its contact shadow stays, for the cars' own shadows)
       const inView = !this.seen || this.seen(p.x, 0.8, p.z, 3);
       // the nearest dozen in view in full, the rest in their light versions
-      const s = inView ? (shown < 12 && !LITE ? this.sets : this.lods).get(p.type) ?? this.sets.get(p.type) : null;
+      const s = inView ? (shown < 9 && !LITE ? this.sets : this.lods).get(p.type) ?? this.sets.get(p.type) : null;
       if (s && s.body.count >= MAX) continue;
       if (!s || s.body.count >= MAX) continue;
       pos.set(p.x, 0, p.z);

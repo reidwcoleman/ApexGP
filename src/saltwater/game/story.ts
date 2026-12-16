@@ -90,8 +90,8 @@ export class Director {
       .sw-bars.on { opacity: 1; }
       .sw-bars::before, .sw-bars::after { content: ''; position: absolute; left: 0; right: 0; height: 13vh; background: #000; }
       .sw-bars::before { top: 0; } .sw-bars::after { bottom: 0; }
-      .sw-bars .skip { position: absolute; right: 22px; bottom: calc(13vh + 12px); font: 600 13px/1 Barlow, sans-serif; color: #fff; opacity: .6; letter-spacing: .08em; }
-      .sw-bars .sub { position: absolute; left: 50%; bottom: 1.6vh; transform: translateX(-50%); width: min(1100px, 90vw); text-align: center; color: #fff; font: 500 clamp(14px, 1.65vw, 20px)/1.35 Barlow, sans-serif; text-shadow: 0 2px 6px #000; }
+      .sw-bars .skip { position: absolute; z-index: 1; right: 22px; bottom: calc(13vh + 12px); font: 600 13px/1 Barlow, sans-serif; color: #fff; opacity: .6; letter-spacing: .08em; }
+      .sw-bars .sub { position: absolute; z-index: 1; left: 50%; bottom: 3.4vh; transform: translateX(-50%); width: min(1100px, 90vw); text-align: center; color: #fff; font: 500 clamp(17px, 1.9vw, 25px)/1.3 Barlow, sans-serif; text-shadow: 0 2px 6px #000; }
       .sw-bars .sub b { color: #ffd166; font-weight: 800; margin-right: .4em; }
     </style><div class="sw-bars"><div class="skip">SPACE to skip</div><div class="sub"></div></div>`;
     document.body.appendChild(this.bars);

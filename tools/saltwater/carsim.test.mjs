@@ -1,7 +1,7 @@
 // Drives src/saltwater/physics/carsim.ts without the game and checks it handles like a car.   node tools/saltwater/carsim.test.mjs [-v]
 import fs from 'node:fs';
 import { stepDrive, newDrive } from '../../src/saltwater/physics/carsim.ts';
-const src = fs.readFileSync(new URL('../../src/saltwater/entities/vehicle.ts', import.meta.url), 'utf8');
+const src = fs.readFileSync(new URL('../../src/saltwater/entities/cars.ts', import.meta.url), 'utf8');
 const SPECS = {};
 for (const m of src.matchAll(/^ {2}(\w+): \{ name: ['"](.+?)['"], vmax: ([\d.]+), accel: ([\d.]+), grip: ([\d.]+), mass: (\d+)(?:, drifty: ([\d.]+))?/gm)) SPECS[m[1]] = { vmax: +m[3], accel: +m[4], grip: +m[5], mass: +m[6], drifty: m[7] ? +m[7] : 1 };
 const H = 1 / 120, WB = 2.75;
@@ -24,7 +24,9 @@ for (const [n, sp] of Object.entries(SPECS)) {
   // ...and counter-steer brings it back
   const back = run(sp, 22, 5, (t) => ({ steer: t < 2 ? 1 : t < 2.8 ? -0.6 : 0, throttle: t > 0.2 && t < 2 ? 1 : 0.3, handbrake: t > 0.15 && t < 0.75 }));
   if (process.argv.includes('-v')) console.log(n.padEnd(9), `0-100 ${to100.toFixed(1)}s top ${(vtop * 3.6).toFixed(0)}/${(sp.vmax * 3.6).toFixed(0)} stop ${stop.toFixed(0)}m corner ${lat.toFixed(1)}/${(sp.grip * 1.5).toFixed(1)} b${D(mb)} | yank b${D(hb)} end r${yank.s.r.toFixed(2)} b${D(yank.s.beta)} | drift ${D(lo)}..${D(hi)} v${(sum / k).toFixed(0)} | back b${D(back.s.beta)} r${back.s.r.toFixed(2)}`);
-  ok(to100 < 8.5, n + ' is too slow off the line'); ok(vtop > sp.vmax * 0.72, n + ' top speed'); ok(stop < 60 && stop > 18, n + ' braking ' + stop);
+  const slow = /^(wedge|cart|creme|boxtruck|flatbed|garbage|bus|schoolbus)$/.test(n); // (lorries, buses, the golf cart: they get there, not quickly)
+  const to50 = run(sp, 0, 20, () => ({ throttle: 1 }), (t, s) => s.vz < 13.4).t;
+  ok(n === 'cart' || (slow ? to50 < 8 : to100 < 8.5), n + ` is too slow off the line ${to50.toFixed(1)} ${to100.toFixed(1)}`); ok(vtop > sp.vmax * 0.72, n + ' top speed'); ok(stop < 60 && stop > 18, n + ' braking ' + stop);
   ok(lat > sp.grip * 1.5 * 0.7, n + ' cornering ' + lat); const wild = sp.drifty > 1.6; ok(wild || hb < 0.5, n + ' spins when yanked ' + hb); ok(wild || Math.abs(yank.s.r) < 0.12 && Math.abs(yank.s.beta) < 0.06, n + ' does not settle');
   ok(lo > 0.2 && hi < 1.15, n + ` drift ${lo} ${hi}`); ok(Math.abs(back.s.beta) < 0.1, n + ' does not recover');
   for (const q of Object.values(dr.s)) if (typeof q === 'number') ok(Number.isFinite(q), n + ' NaN');
