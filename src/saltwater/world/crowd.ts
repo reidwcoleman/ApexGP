@@ -361,7 +361,8 @@ export class Crowd {
       this.folk.push(f);
       // two (or three) of them out together
       if (!jogs) for (let q = this.r() < (CAST[zone]?.company ?? 0.4) ? (this.r() < 0.25 ? 2 : 1) : 0; q > 0; q--) {
-        const g = this.someone(undefined, false, p.x, p.z);
+        let g = this.someone(undefined, false, p.x, p.z);
+        for (let k2 = 0; k2 < 6 && (g.body === f.body || this.folk[this.folk.length - 1].body === g.body); k2++) g = this.someone(undefined, false, p.x, p.z); // (nobody walks out with themselves)
         Object.assign(g, { x: p.x, z: p.z, y: 0.15, with: f, off: q * 0.62 * (off > 0.5 ? -1 : 1), speed: f.speed, clip: 'walk', h: f.h });
         this.folk.push(g);
       }

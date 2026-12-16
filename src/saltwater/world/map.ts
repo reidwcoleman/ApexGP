@@ -284,10 +284,11 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
   add(-290, -1004, 140, -1004, 1, 'Container Row');
   add(-640, -1120, 140, -1120, 2, 'Airport Boulevard', { median: 3 });
   // ---- south: Kingfisher Grove and the estates
-  for (const x of xs) add(x, 560, x, 1456, x === -290 || x === 140 ? 2 : 1, x === -290 ? 'Tamarind Boulevard' : x === 140 ? 'Bayshore Drive' : `${['Cypress', 'Mahogany', 'Gumbo Limbo', 'Tamarind', 'Coconut', 'Poinciana', 'Hibiscus', 'Bayshore'][xs.indexOf(x)]} Avenue`, { median: x === -290 ? 6 : 0 });
+  // (the Estates' middle has no straight streets: a lake, and Heron Lake Drive round it, below)
+  for (const x of xs) add(x, 560, x, x === -520 ? 1120 : 1456, x === -290 || x === 140 ? 2 : 1, x === -290 ? 'Tamarind Boulevard' : x === 140 ? 'Bayshore Drive' : `${['Cypress', 'Mahogany', 'Gumbo Limbo', 'Tamarind', 'Coconut', 'Poinciana', 'Hibiscus', 'Bayshore'][xs.indexOf(x)]} Avenue`, { median: x === -290 ? 6 : 0 });
   for (let z = 672; z <= 1456; z += 112) {
     const big = z === 1008;
-    add(-640, z, 140, z, big ? 2 : 1, big ? 'Kingfisher Parkway' : `${Math.round((z - 560) / 112)} Grove Street`, { median: big ? 3 : 0 });
+    add(z === 1232 || z === 1344 ? -400 : -640, z, 140, z, big ? 2 : 1, big ? 'Kingfisher Parkway' : `${Math.round((z - 560) / 112)} Grove Street`, { median: big ? 3 : 0 });
   }
   // ---- west: the Glades
   add(-1700, 0, -640, 0, 2, 'Glades Parkway');
@@ -317,6 +318,16 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     bow.push([i === 0 || i === 12 ? 140 : 140 + 118 * Math.pow(Math.sin(Math.PI * t), 0.8), z]);
   }
   slant(bow, 1, 'The Crescent', { walk: 5, park: 0, width: 9 });
+  // Heron Lake Drive: round the water, both ways, from Mahogany Avenue down to the last street
+  for (const side of [-1, 1]) {
+    const ring: [number, number][] = [];
+    for (let i = 0; i <= 14; i++) {
+      const t = i / 14, a = Math.PI * t;
+      ring.push([-520 + side * 82 * Math.pow(Math.sin(a), 0.55) * (1 + 0.06 * Math.sin(a * 3 + side)), i === 0 ? 1120 : i === 14 ? 1456 : 1288 - 168 * Math.cos(a)]);
+    }
+    ring[0][0] = ring[14][0] = -520;
+    slant(ring, 1, side < 0 ? 'Heron Lake Drive' : 'East Lake Drive', { walk: 4, park: 0, width: 8.4 });
+  }
   const shores: Shore[] = [];
   {
     // the point it runs round: wider than the road by a park and a promenade, its edge never quite regular
@@ -422,6 +433,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     [-1520, -680, -1280, -80], [-1560, -560, -1520, -240], [-1440, -720, -1320, -680], [-1280, -400, -1240, -160],
     [-1160, 520, -800, 840], [-1000, 480, -880, 520], [-800, 600, -760, 760],
     [-1560, 520, -1280, 840], [-1480, 840, -1320, 880],
+    [-560, 1200, -480, 1360], [-560, 1160, -520, 1200], [-520, 1360, -480, 1400],
   ]) rects.push({ x0, z0, x1, z1, kind: 'pond' });
 
   const ponds = rects.filter((q) => q.kind === 'pond');
