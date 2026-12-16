@@ -1,8 +1,8 @@
 // written by tools/saltwater/pack.mjs: the packed assets, [file, bytes]
 export const PACKS = {
   "city": [
-    "city.86b9eae535.swp",
-    3191653
+    "city.22e50ae36a.swp",
+    3335885
   ],
   "cars": [
     "cars.01e59f96a2.swp",

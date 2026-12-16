@@ -1,3 +1,4 @@
+import { LITE } from '../lite/lite';
 /**
  * Coral Bay: the city's layout, generated deterministically.
  *
@@ -570,6 +571,63 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
       }
     }
   }
+  // the small things on the sidewalks (props/clutter.kiln.js), with their own dice so the rest of the city stays put;
+  // the light renderer goes without them (a draw each, on a machine short of draws)
+  if (!LITE) {
+    const rc = rng(20261211);
+    const taken: { x: number; z: number }[] = props.filter((p) => p.type === 'streetlight' || p.type === 'busstop' || p.type === 'bench' || p.type === 'signal' || p.type.startsWith('palm')).map((p) => ({ x: p.x, z: p.z }));
+    const clear = (x: number, z: number, d: number) => !taken.some((q) => Math.abs(q.x - x) < d && Math.abs(q.z - z) < d);
+    const put = (type: string, x: number, z: number, rot: number, d = 1.6) => {
+      if (!clear(x, z, d)) return;
+      taken.push({ x, z });
+      props.push({ type, x, z, rot });
+    };
+    for (const rd of roads) {
+      if (rd.bridge || rd.walk < 2) continue;
+      const v = rd.x0 === rd.x1;
+      const L = v ? rd.z1 - rd.z0 : rd.x1 - rd.x0;
+      const zone = zoneAt(v ? rd.x0 : (rd.x0 + rd.x1) / 2, v ? (rd.z0 + rd.z1) / 2 : rd.z0);
+      if (zone === 'glades' || zone === 'swamp' || zone === 'airport') continue;
+      const busy = zone === 'downtown' || zone === 'deco' || zone === 'calle' || zone === 'island';
+      for (const side of [-1, 1]) {
+        // across the sidewalk: by the kerb, and by the buildings
+        const kerb = rd.width / 2 + 0.5, wall = rd.width / 2 + rd.walk - 0.9;
+        const at = (s: number, off: number) => (v ? [rd.x0 + side * off, rd.z0 + s] : [rd.x0 + s, rd.z0 + side * off]);
+        const face = v ? (side > 0 ? -Math.PI / 2 : Math.PI / 2) : side > 0 ? Math.PI : 0;
+        const away = v ? (side > 0 ? Math.PI / 2 : -Math.PI / 2) : side > 0 ? 0 : Math.PI;
+        for (let s = 14; s < L - 12; s += 6) {
+          const [kx, kz] = at(s, kerb), [wx, wz] = at(s, wall);
+          if (nearNode(nodes, kx, kz, rd.width / 2 + 7)) continue;
+          const k = rc();
+          // by the kerb: meters along the parking, a planter or a post now and then
+          if (rd.park && k < (busy ? 0.32 : 0.16)) put('meter', kx, kz, face, 1);
+          else if (busy && k > 0.93) put('planter', kx + (v ? side * 0.2 : 0), kz + (v ? 0 : side * 0.2), v ? 0 : Math.PI / 2, 2.4);
+          else if (k > 0.89 && k <= 0.93) put('signpost', kx, kz, face);
+          const k2 = rc();
+          // by the buildings: cafe tables, potted palms, mailboxes, bike racks
+          if (busy && k2 < 0.12) put('cafe', wx, wz, v ? 0 : Math.PI / 2, 2.2);
+          else if (busy && k2 < 0.2) put('potpalm', wx, wz, rc() * 6.28, 1.4);
+          else if (k2 > 0.965) put('mailbox', wx, wz, away);
+          else if (busy && k2 > 0.94) put('bikerack', wx, wz, v ? Math.PI / 2 : 0, 2);
+          else if (k2 > 0.925 && zone === 'port') put('cone', kx, kz, rc() * 6.28, 0.6);
+        }
+        // a post on each corner it reaches
+        const [cx0, cz0] = at(rd.width / 2 + 7.5, kerb), [cx1, cz1] = at(L - rd.width / 2 - 7.5, kerb);
+        if (rc() < 0.7) put('signpost', cx0, cz0, face);
+        if (rc() < 0.7) put('signpost', cx1, cz1, face);
+      }
+    }
+    // road works: a few rows of cones on the quieter streets
+    for (let i = 0; i < 18; i++) {
+      const rd = roads[Math.floor(rc() * roads.length)];
+      if (rd.bridge || rd.lanes > 2) continue;
+      const v = rd.x0 === rd.x1, L = v ? rd.z1 - rd.z0 : rd.x1 - rd.x0, s0 = 20 + rc() * Math.max(1, L - 60), off = rd.width / 2 - 1.6;
+      for (let j = 0; j < 6; j++) {
+        const x = v ? rd.x0 + off : rd.x0 + s0 + j * 2.4, z = v ? rd.z0 + s0 + j * 2.4 : rd.z0 + off;
+        if (!nearNode(nodes, x, z, rd.width / 2 + 6)) props.push({ type: 'cone', x, z, rot: rc() * 6.28 });
+      }
+    }
+  }
   // parked cars in the parking lanes, nose with the traffic on that side, gaps for hydrants and stops
   const parked: ParkedCar[] = [];
   const PARK_TYPES: [string, number, number[]][] = [
@@ -600,7 +658,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     for (const t of PARK_TYPES) if ((k -= t[1]) <= 0) return t;
     return PARK_TYPES[0];
   };
-  const blockers = props.filter((p) => p.type === 'hydrant' || p.type === 'busstop');
+  const blockers = props.filter((p) => p.type === 'hydrant' || p.type === 'busstop' || p.type === 'cone');
   for (const rd of roads) {
     if (!rd.park) continue;
     const v = rd.x0 === rd.x1;

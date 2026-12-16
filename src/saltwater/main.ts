@@ -26,6 +26,7 @@ import { LitePipeline } from './lite/pipeline';
 import { GroundShadow } from './lite/shadow';
 import { oneCar, hasCar } from './lite/cars';
 import { Vehicle } from './entities/vehicle';
+import { syncAtStart } from './account';
 
 /**
  * Saltwater: an original open-world game set in Coral Bay, a made-up South Florida city.
@@ -77,6 +78,8 @@ const mark = (k: string) => (bootT[k] = Math.round(performance.now() - T0));
 (window as unknown as { swBoot: unknown }).swBoot = bootT;
 
 async function boot() {
+  // (a signed-in player's progress comes down while the city does)
+  const synced = syncAtStart();
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.15, 6000);
   // (each renderer is fetched only where it is used)
@@ -112,6 +115,8 @@ async function boot() {
   mark('assets');
   const city = new City({ buildings, props, lod }, tex);
   scene.add(city.group);
+  // (?nocull: draw every building and prop in range, looked at or not, to compare)
+  if (params.has('nocull')) city.cullOn = false;
   mark('city');
   const water = new Water(city.map, LITE ? undefined : city.heightField());
   scene.add(water.mesh);
@@ -119,10 +124,15 @@ async function boot() {
   sky.update(0);
   mark('water');
   const grass = LITE ? null : new Grass(city.map, city.collide);
-  if (grass) scene.add(grass.mesh);
+  if (grass) {
+    scene.add(grass.mesh);
+    grass.seen = (x, y, z, r) => city.visible(x, y, z, r);
+    grass.tick = () => city.cullTick;
+  }
   mark('grass');
   built = 0.6;
   const people = await peopleP;
+  await synced;
   mark('people');
   const game = new Game({ scene, camera, pipe, sky, city, cars, tex, canvas, params, people });
   mark('game');
@@ -163,6 +173,7 @@ async function boot() {
     game.update(dt);
     sky.update(game.paused ? 0 : dt, game.focus);
     city.update(camera.position);
+    city.cull(camera, LITE ? null : sky.sunDir);
     // the sky and the sea go with you (a jet flies right out of the map)
     sky.dome.position.copy(camera.position);
     const out = Math.hypot(camera.position.x, camera.position.z) > 2200;
@@ -175,12 +186,13 @@ async function boot() {
     grass?.update(camera.position);
     ground?.update(game.focus, sky.sunDir);
     pipe.exposure = sky.exposure;
+    if (!LITE) pipe.sunShafts?.(sky.sunDir, 1 - sky.night, sky.sun.color);
     pipe.render(dt);
     busy += performance.now() - t0;
     acc += dt;
     frames++;
     if (acc > 0.5) {
-      if (fpsEl) fpsEl.textContent = `${Math.round(frames / acc)} fps` + (params.has('debug') ? ` · ${sky.hourLabel} sun ${sky.sunDir.toArray().map((v) => v.toFixed(2))} calls ${pipe.renderer.info.render.calls} tris ${(pipe.renderer.info.render.triangles / 1e6).toFixed(2)}M` + (game.inCar ? ` car v${game.inCar.speed.toFixed(1)} t${game.inCar.throttle.toFixed(1)} b${game.inCar.brake.toFixed(1)} hb${+game.inCar.handbrake} hp${Math.round(game.inCar.health)} imp${game.inCar.impact.toFixed(1)}` : '') + ` traffic ${game.traffic.cars.length} peds ${game.peds.list.length} cops ${game.police.cops.length}` + game.police.cops.slice(0, 2).map((c) => ` [${c.state} d${Math.round(c.car.pos.distanceTo(game.focus))} v${c.car.speed.toFixed(1)} p${c.path.length} st${c.stuck.toFixed(1)} rv${c.reverse.toFixed(1)} th${c.car.throttle.toFixed(1)} hp${Math.round(c.car.health)} y${c.car.pos.y.toFixed(1)}]`).join('') : '');
+      if (fpsEl) fpsEl.textContent = `${Math.round(frames / acc)} fps` + (params.has('debug') ? ` · ${sky.hourLabel} sun ${sky.sunDir.toArray().map((v) => v.toFixed(2))} calls ${pipe.renderer.info.render.calls} inst ${city.cullStats.drawn}/${city.cullStats.total} tris ${(pipe.renderer.info.render.triangles / 1e6).toFixed(2)}M` + (game.inCar ? ` car v${game.inCar.speed.toFixed(1)} t${game.inCar.throttle.toFixed(1)} b${game.inCar.brake.toFixed(1)} hb${+game.inCar.handbrake} hp${Math.round(game.inCar.health)} imp${game.inCar.impact.toFixed(1)}` : '') + ` traffic ${game.traffic.cars.length} peds ${game.peds.list.length} cops ${game.police.cops.length}` + game.police.cops.slice(0, 2).map((c) => ` [${c.state} d${Math.round(c.car.pos.distanceTo(game.focus))} v${c.car.speed.toFixed(1)} p${c.path.length} st${c.stuck.toFixed(1)} rv${c.reverse.toFixed(1)} th${c.car.throttle.toFixed(1)} hp${Math.round(c.car.health)} y${c.car.pos.y.toFixed(1)}]`).join('') : '');
       game.fps = frames / acc;
       if (params.has('debug')) document.title = `me ${Math.round(game.focus.x)},${Math.round(game.focus.z)} ` + (game.police.cops.slice(0, 1).map((c) => `[${c.state} at ${Math.round(c.car.pos.x)},${Math.round(c.car.pos.z)} yaw${c.car.yaw.toFixed(1)} v${c.car.speed.toFixed(1)} st${c.car.steer.toFixed(1)} path ${c.path.map((p) => Math.round(p.x) + ',' + Math.round(p.z)).join(' ')}]`).join(' ') || 'no cops');
       if (lite) {

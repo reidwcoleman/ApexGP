@@ -127,7 +127,7 @@ export class ParkedCars {
     this.t = 0.5;
     this.lastX = cam.x;
     this.lastZ = cam.z;
-    this.rebuild(cam);
+    this.pick(cam);
   }
 
   // ---------------------------------------------------------------- the light renderer's way
@@ -179,8 +179,12 @@ export class ParkedCars {
     if (n) sent(this.contact.instanceMatrix, n * 16);
   }
 
-  private rebuild(cam: THREE.Vector3) {
-    const near: { i: number; d: number }[] = [];
+  /** the cars near enough to draw, nearest first (picked twice a second; which of them are in view, every frame) */
+  private near: { i: number; d: number }[] = [];
+  /** set by the game: a sphere (or its shadow) in view this frame */
+  seen: ((x: number, y: number, z: number, r: number) => boolean) | null = null;
+  private pick(cam: THREE.Vector3) {
+    const near = (this.near = [] as { i: number; d: number }[]);
     for (let i = 0; i < this.list.length; i++) {
       if (this.taken.has(i)) continue;
       const p = this.list[i];
@@ -188,6 +192,14 @@ export class ParkedCars {
       if (d < RANGE * 1.3 * this.crowd) near.push({ i, d });
     }
     near.sort((a, b) => a.d - b.d);
+    this.rebuild();
+  }
+  /** (after the city's view test, every frame) the ones in view: the nearest dozen of those in full */
+  place() {
+    if (!LITE) this.rebuild();
+  }
+  private rebuild() {
+    const near = this.near;
     for (const s of [...this.sets.values(), ...this.lods.values()]) {
       s.body.count = 0;
       s.wheels.count = 0;
@@ -197,17 +209,26 @@ export class ParkedCars {
     const pos = new THREE.Vector3(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
     const col = new THREE.Color();
     let n = 0;
+    let shown = 0, key = '';
     for (const { i } of near) {
       if (n >= MAX * this.crowd) break;
       const p = this.list[i];
-      // the nearest dozen in full, the rest in their light versions
-      const s = (n < 12 && !LITE ? this.sets : this.lods).get(p.type) ?? this.sets.get(p.type);
+      if (this.taken.has(i)) continue;
+      // (out of view, shadow and all: not drawn; its contact shadow stays, for the cars' own shadows)
+      const inView = !this.seen || this.seen(p.x, 0.8, p.z, 3);
+      // the nearest dozen in view in full, the rest in their light versions
+      const s = inView ? (shown < 12 && !LITE ? this.sets : this.lods).get(p.type) ?? this.sets.get(p.type) : null;
+      if (s && s.body.count >= MAX) continue;
       if (!s || s.body.count >= MAX) continue;
       pos.set(p.x, 0, p.z);
       q.setFromAxisAngle(up, p.rot);
       m.compose(pos, q, one);
       this.contact.setMatrixAt(n, w.compose(pos.setY(0.03), q, this.dims.get(p.type) ?? one));
       pos.setY(0);
+      n++;
+      if (!s) continue;
+      shown++;
+      key += i + (s === this.sets.get(p.type) ? 'f,' : ',');
       const k = s.body.count++;
       s.body.setMatrixAt(k, m);
       // vertex colours are gamma-encoded; the shader decodes iTint with pow 2.2
@@ -215,17 +236,27 @@ export class ParkedCars {
       s.tint.setXYZ(k, Math.pow(col.r, 1 / 2.2), Math.pow(col.g, 1 / 2.2), Math.pow(col.b, 1 / 2.2));
       if (s.glass) s.glass.setMatrixAt(s.glass.count++, m);
       for (const wp of s.wheelPose) s.wheels.setMatrixAt(s.wheels.count++, w.multiplyMatrices(m, wp));
-      n++;
     }
     this.contact.count = n;
-    this.contact.instanceMatrix.needsUpdate = true;
+    // (the same cars as last frame: nothing to send)
+    key += '|' + n;
+    if (key === this.lastKey) return;
+    this.lastKey = key;
+    const send = (a: THREE.BufferAttribute, count: number) => {
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, count);
+      a.needsUpdate = true;
+    };
+    if (n) send(this.contact.instanceMatrix, n * 16);
     for (const s of [...this.sets.values(), ...this.lods.values()]) {
-      s.body.instanceMatrix.needsUpdate = true;
-      s.tint.needsUpdate = true;
-      s.wheels.instanceMatrix.needsUpdate = true;
-      if (s.glass) s.glass.instanceMatrix.needsUpdate = true;
+      if (!s.body.count) continue;
+      send(s.body.instanceMatrix, s.body.count * 16);
+      send(s.tint, s.body.count * 3);
+      send(s.wheels.instanceMatrix, s.wheels.count * 16);
+      if (s.glass) send(s.glass.instanceMatrix, s.glass.count * 16);
     }
   }
+  private lastKey = '';
 
   /** the nearest untaken parked car whose side is within maxD of (x, z) */
   nearest(x: number, z: number, maxD: number): { index: number; car: ParkedCar; d: number } | null {

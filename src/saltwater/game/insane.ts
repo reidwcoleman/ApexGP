@@ -533,7 +533,8 @@ export class Insane {
     for (const b of g.d.city.collide.near(at.x, at.z, 34 * k)) {
       if (b.kind !== 'breakable' || !b.alive || Math.hypot(b.x - at.x, b.z - at.z) > 32 * k) continue;
       b.alive = false;
-      g.d.city.knock(b.ref as Parameters<Game['d']['city']['knock']>[0]);
+      const dx = b.x - at.x, dz = b.z - at.z, dd = Math.hypot(dx, dz) || 1, f = 1 - dd / (34 * k);
+      g.d.city.knock(b.ref as Parameters<Game['d']['city']['knock']>[0], new THREE.Vector3((dx / dd) * 26 * f, 8 + 16 * f, (dz / dd) * 26 * f));
     }
     if (this.g.police.watching(at, 220) || d < 200) g.police.crime(1.5, g.player.pos);
   }
@@ -836,7 +837,8 @@ export class Insane {
     for (const b of g.d.city.collide.near(s.pos.x, s.pos.z, 5)) {
       if (b.kind !== 'breakable' || !b.alive || Math.hypot(b.x - s.pos.x, b.z - s.pos.z) > 5) continue;
       b.alive = false;
-      g.d.city.knock(b.ref as Parameters<Game['d']['city']['knock']>[0]);
+      const dx = b.x - s.pos.x, dz = b.z - s.pos.z, dd = Math.hypot(dx, dz) || 1;
+      g.d.city.knock(b.ref as Parameters<Game['d']['city']['knock']>[0], new THREE.Vector3((dx / dd) * 9 - dz / dd * 6, 7, (dz / dd) * 9 + dx / dd * 6));
       g.fx.debris(V(b.x, 1, b.z), [0.6, 0.6, 0.55], 12);
     }
     g.peds.scare(s.pos.x, s.pos.z, 30);

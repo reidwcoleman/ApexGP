@@ -30,9 +30,12 @@ import { Banks } from './bank';
 import { Homes } from './homes';
 import { Valet } from './valet';
 import { Phone } from '../ui/phone';
+import { accountStrip } from '../ui/account';
+import { account } from '../account';
 import { Apocalypse } from './apocalypse';
 import { Chat } from '../ui/chat';
 import { LampPools } from '../render/lampPools';
+import { LooseProps } from '../world/loose';
 import { Skids } from '../render/skids';
 import { boxContact } from '../physics/collide';
 import { LITE, L } from '../lite/lite';
@@ -169,12 +172,24 @@ export class Game implements MissionAPI {
     this.traffic = new Traffic(city.map, d.cars, d.tex, this.carMats, scene, city.collide, gy);
     this.kerbside = new ParkedCars(city.map.parked, d.cars, d.tex, city.collide);
     scene.add(this.kerbside.group);
+    // (parked cars out of view are not drawn: picked right after the city's own view test, each frame)
+    if (!LITE) {
+      this.kerbside.seen = (x, y, z, r) => city.visible(x, y, z, r);
+      city.alsoCull.push(() => this.kerbside.place());
+    }
     this.skids = new Skids(scene);
     if (LITE) scene.add((this.contacts = new Contacts()).mesh);
     // what cars drive on: kerbs have a height, sand and grass give way
     Vehicle.surface = (x, z) => Math.max(city.groundY(x, z), this.kerbY(x, z));
     Vehicle.gripAt = (x, z) => (this.softGround(x, z) ? 0.68 : 1) * (this.arsenal?.insane.grip(x, z) ?? 1);
     Vehicle.unpark = (i) => this.unpark(i);
+    // street furniture that has been hit flies, tumbles and lands (world/loose.ts)
+    const loose = (city.loose = new LooseProps(city, scene, city.collide, (x, z) => Math.max(city.groundY(x, z), this.kerbY(x, z))));
+    loose.onHit = (at, sp) => {
+      this.audio.burst('impact', Math.min(0.7, sp / 14), at.distanceTo(this.focus));
+      if (sp > 5) this.fx.dust(at, 0, 0, false);
+    };
+    loose.gush = (at) => this.fx.splash(at.setY(0.3 + Math.random() * 0.2), 1.4);
     this.peds = new Peds(city.map, d.people, scene, city.collide, gy, (x, z) => this.kerbY(x, z));
     this.police = new Police(city.map, d.cars, d.tex, this.carMats, d.people, scene, city.collide, gy, this.traffic);
     this.police.onShoot = (a, b, hit) => {
@@ -217,6 +232,7 @@ export class Game implements MissionAPI {
     this.headlight = new THREE.SpotLight(0xfff1d6, 0, 70, 0.62, 0.5, 1.4);
     scene.add(this.headlight, this.headlight.target);
     this.load();
+    account.beforeSnapshot = () => this.saveNow();
     this.wallet = new Wallet(d.params.has('fresh'));
     this.extras = new Extras(this);
     this.gore = new Gore(this);
@@ -318,6 +334,7 @@ export class Game implements MissionAPI {
       .sw-title .k { margin-top: 26px; text-align: center; font: 500 14px/1.9 'Barlow', sans-serif; opacity: .8; }
     </style><div><div class="t">SALTWATER</div><div class="s">Coral Bay · ${this.missions.index > 0 ? `${this.missions.index} of ${MISSIONS.length} missions done` : 'a night valet with ambitions'}</div><button>${this.missions.index > 0 ? 'CONTINUE' : 'PLAY'}</button>
       <div class="k">WASD move · Shift run · F get in / out · Mouse look · Right mouse aim · Left mouse fire · 1–0: ten slots of weapons, press again for the next one · X the ten insane ones · R reload · P phone (homes, cars, banks) · T chat (say "help")<br>Space handbrake (drift) · Right + left mouse in a car: drive-by · V garage: mod your car · Fighter jets at the airport · C fish at the water · H horn · Q radio · E mission or race · M map · Esc pause</div></div>`;
+    el.querySelector('.k')!.before(accountStrip(() => this.hud.toast(`Signed in as ${account.name}. Your progress is saved to your account.`, 5)));
     document.body.appendChild(el);
     this.hud.root.style.display = 'none';
     el.querySelector('button')!.addEventListener('click', () => this.startPlay());
@@ -368,8 +385,9 @@ export class Game implements MissionAPI {
       </style><div class="sw-pause"><div class="box">
         <div style="text-align:center"><div style="font:900 64px/1 Bungee,Barlow,sans-serif">PAUSED</div>
         <div style="margin-top:14px;font:600 15px/1.8 Barlow;opacity:.85">$${this.money.toLocaleString()} · ${this.missions.index}/${MISSIONS.length} missions · ${this.d.sky.hourLabel}</div>
-        <div style="margin-top:22px;font:500 14px/1.9 Barlow;opacity:.75">Click anywhere to resume</div></div>
+        <div style="margin-top:22px;font:500 14px/1.9 Barlow;opacity:.75">Click anywhere to resume</div><div class="acct"></div></div>
         <div><div style="font:800 13px/1 Barlow;letter-spacing:.24em;opacity:.7">STORY</div>${rows}</div></div></div>`;
+      el.querySelector('.acct')!.replaceWith(accountStrip(() => this.hud.toast(`Signed in as ${account.name}. Your progress is saved to your account.`, 5)));
       document.body.appendChild(el);
       el.addEventListener('click', (e) => {
         const b = (e.target as HTMLElement).closest('[data-replay]') as HTMLElement | null;
@@ -1296,6 +1314,7 @@ export class Game implements MissionAPI {
     }
     this.fx.beacon = bar ? { at: this.beaconAt.set(bar.pos.x, bar.pos.y + 2.1, bar.pos.z), phase: bar.sirenPhase, k: 18 + night * 48 } : null;
     this.fx.update(dt);
+    this.d.city.loose?.update(dt, this.d.camera.position, (x, y, z, r) => this.d.city.inView(x, y, z, r));
     // ---------------- camera
     if (this.apocalypse.active) this.apocalypse.camera(realDt);
     else if (this.jets.flying) this.jets.camera(dt);
@@ -1488,9 +1507,13 @@ export class Game implements MissionAPI {
         const dx = b.x - v.pos.x, dz = b.z - v.pos.z;
         if (Math.hypot(dx, dz) < v.halfL) {
           b.alive = false;
-          this.d.city.knock(b.ref as Parameters<City['knock']>[0]);
-          this.fx.debris(new THREE.Vector3(b.x, 0.6, b.z), [0.8, 0.7, 0.2], 14);
+          // it takes off a little faster than the car, up and over the bonnet
+          const sp = v.speed;
+          this.d.city.knock(b.ref as Parameters<City['knock']>[0], new THREE.Vector3(v.vel.x * 1.15 + (Math.random() - 0.5) * 2, 1.5 + sp * 0.22, v.vel.y * 1.15 + (Math.random() - 0.5) * 2));
+          this.fx.debris(new THREE.Vector3(b.x, 0.6, b.z), [0.8, 0.7, 0.2], 6);
           this.audio.burst('impact', 0.5, 0);
+          // (a bench or a bin takes a little out of the car)
+          v.vel.multiplyScalar(0.96);
         }
       }
     }

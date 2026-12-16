@@ -1384,8 +1384,9 @@ export class Arsenal {
     for (const b of g.d.city.collide.near(at.x, at.z, R * 0.8)) {
       if (b.kind !== 'breakable' || !b.alive) continue;
       b.alive = false;
-      g.d.city.knock(b.ref as Parameters<Game['d']['city']['knock']>[0]);
-      g.fx.debris(new THREE.Vector3(b.x, 0.6, b.z), [0.8, 0.7, 0.2], 8);
+      const dx = b.x - at.x, dz = b.z - at.z, d = Math.hypot(dx, dz) || 1, k = Math.max(0.3, 1 - d / (R * 0.8));
+      g.d.city.knock(b.ref as Parameters<Game['d']['city']['knock']>[0], new THREE.Vector3((dx / d) * 16 * k, 5 + 9 * k, (dz / d) * 16 * k));
+      g.fx.debris(new THREE.Vector3(b.x, 0.6, b.z), [0.8, 0.7, 0.2], 5);
     }
     const copsSee = g.police.cops.some((c) => c.car.pos.distanceTo(at) < 90);
     if (copsSee) g.police.crime(0.5, at);

@@ -21,6 +21,9 @@ export interface Shell {
   l: number;
   down: number;
   up: number;
+  /** how much narrower the top is than the bottom, across and along (a car's roof: 0.72, 0.55; a box: 1, 1) */
+  topW?: number;
+  topL?: number;
 }
 
 export const GRAV = 11.5;
@@ -52,7 +55,7 @@ export function tumbleStep(T: Tumble, s: Shell, h: number, ground: (x: number, z
   for (let k = 0; k < 8; k++) {
     const roof = (k & 4) !== 0;
     // (the roof is narrower than the body)
-    r.set((k & 1 ? s.w : -s.w) * (roof ? 0.72 : 1), roof ? s.up : -s.down, (k & 2 ? s.l : -s.l) * (roof ? 0.55 : 1)).applyQuaternion(T.q);
+    r.set((k & 1 ? s.w : -s.w) * (roof ? (s.topW ?? 0.72) : 1), roof ? s.up : -s.down, (k & 2 ? s.l : -s.l) * (roof ? (s.topL ?? 0.55) : 1)).applyQuaternion(T.q);
     const gy = ground(T.com.x + r.x, T.com.z + r.z);
     if (gy < -2) continue;
     const pen = gy - (T.com.y + r.y);

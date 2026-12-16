@@ -3,22 +3,52 @@ import { chromebook, chromebookPixelRatio } from '../../core/chromebook';
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode, SMAAEffect, SMAAPreset, VignetteEffect, HueSaturationEffect, Effect, EffectAttribute, NoiseEffect, BlendFunction } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 
-/** a radial blur from the screen centre that grows with speed (the world streaking past) */
+/**
+ * Two radial blurs in one pass: the world streaking past at speed (from the screen centre), and shafts of sunlight
+ * (from the sun, wherever it is on or just off the screen: the bright sky between buildings and through palm fronds is
+ * smeared out from it, fading with distance, and laid over the picture). Off when neither is wanted.
+ */
 class SpeedBlurEffect extends Effect {
   constructor() {
     super(
       'SpeedBlur',
       /* glsl */ `
 uniform float strength;
+uniform vec3 sun;
+uniform vec3 sunCol;
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-  if (strength < 0.001) { outputColor = inputColor; return; }
-  vec2 dir = uv - vec2(0.5, 0.52);
-  float k = strength * smoothstep(0.12, 0.75, length(dir));
-  vec3 acc = inputColor.rgb;
-  for (int i = 1; i < 8; i++) acc += texture2D(inputBuffer, uv - dir * k * float(i) / 7.0).rgb;
-  outputColor = vec4(acc / 8.0, inputColor.a);
+  vec3 col = inputColor.rgb;
+  if (strength > 0.001) {
+    vec2 dir = uv - vec2(0.5, 0.52);
+    float k = strength * smoothstep(0.12, 0.75, length(dir));
+    vec3 acc = col;
+    for (int i = 1; i < 8; i++) acc += texture2D(inputBuffer, uv - dir * k * float(i) / 7.0).rgb;
+    col = acc / 8.0;
+  }
+  if (sun.z > 0.001) {
+    // march toward the sun, gathering what is near white (the open sky, the sun's own glare)
+    vec2 d = (sun.xy - uv) / 12.0;
+    vec2 p = uv + d * fract(sin(dot(uv, vec2(12.9898, 78.233))) * 43758.5453);
+    float w = 1.0, sum = 0.0;
+    vec3 glow = vec3(0.0);
+    for (int i = 0; i < 12; i++) {
+      // (a broken pixel upstream, NaN or huge, would be smeared into a line of dots: skipped)
+      vec3 c = texture2D(inputBuffer, p).rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      bool ok = l == l && l >= 0.0 && l <= 1.5 && p.x > 0.0 && p.x < 1.0 && p.y > 0.0 && p.y < 1.0;
+      glow += ok ? clamp(c, 0.0, 1.0) * smoothstep(0.72, 0.95, l) * w : vec3(0.0);
+      sum += w;
+      w *= 0.9;
+      p += d;
+    }
+    glow /= sum;
+    // strongest looking into the sun, gone a little way off it
+    float near = 1.0 - smoothstep(0.0, 0.9, length((uv - sun.xy) * vec2(1.6, 1.0)));
+    col += glow * sunCol * sun.z * (0.35 + 0.65 * near);
+  }
+  outputColor = vec4(col, inputColor.a);
 }`,
-      { attributes: EffectAttribute.CONVOLUTION, uniforms: new Map([['strength', new THREE.Uniform(0)]]) },
+      { attributes: EffectAttribute.CONVOLUTION, uniforms: new Map<string, THREE.Uniform>([['strength', new THREE.Uniform(0)], ['sun', new THREE.Uniform(new THREE.Vector3())], ['sunCol', new THREE.Uniform(new THREE.Color(1, 0.85, 0.6))]]) },
     );
   }
 }
@@ -46,6 +76,8 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   }
 }
 
+const Q_NO_SHAFTS = new URLSearchParams(location.search).has('noshafts');
+
 /**
  * Renderer + post: scene render (HDR half float), screen-space AO for contact shadows under
  * cars and people (the buildings carry baked AO), bloom for neon / lamps / sun glints, AgX
@@ -64,7 +96,25 @@ export class Pipeline {
   private speedPass: EffectPass;
   set speedBlur(v: number) {
     (this.speedFx.uniforms.get('strength') as THREE.Uniform).value = v * 0.09;
-    this.speedPass.enabled = v > 0.01;
+    this.speedOn = v > 0.01;
+    this.speedPass.enabled = this.speedOn || this.shaftsOn;
+  }
+  private speedOn = false;
+  private shaftsOn = false;
+  private sunNdc = new THREE.Vector3();
+  /** shafts of light from the sun, when it is low enough and on (or near) the screen: `dir` points at the sun, `day` 0..1 */
+  sunShafts(dir: THREE.Vector3, day: number, col: THREE.Color) {
+    const u = this.speedFx.uniforms.get('sun')!.value as THREE.Vector3;
+    const v = this.sunNdc.copy(dir).multiplyScalar(1000).add(this.camera.position).project(this.camera);
+    const ahead = this.camera.getWorldDirection(new THREE.Vector3()).dot(dir);
+    // in front of you, within a third of a screen of its edge; strongest with the sun low (morning, evening)
+    const off = Math.max(Math.abs(v.x), Math.abs(v.y));
+    const k = ahead > 0.1 && v.z < 1 ? (1 - THREE.MathUtils.smoothstep(off, 1.0, 1.6)) * day * (0.55 + 0.45 * (1 - THREE.MathUtils.smoothstep(dir.y, 0.15, 0.7))) * THREE.MathUtils.smoothstep(ahead, 0.1, 0.5) : 0;
+    u.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, k * 0.75);
+    (this.speedFx.uniforms.get('sunCol')!.value as THREE.Color).copy(col);
+    this.shaftsOn = k > 0.01 && !Q_NO_SHAFTS;
+    if (!this.shaftsOn) u.z = 0;
+    this.speedPass.enabled = this.speedOn || this.shaftsOn;
   }
   private scale = 1;
 

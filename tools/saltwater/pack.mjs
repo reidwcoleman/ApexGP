@@ -108,12 +108,15 @@ if (doing('city')) {
 }
 // city_lite / blds: the same city for the light renderer, the full buildings apart (their far versions stand in for them
 //                   until they are here)
+const LITE_SKIP = new Set(['planter', 'meter', 'mailbox', 'signpost', 'cafe', 'cone', 'bikerack', 'potpalm']);
 if (doing('city') || doing('lite')) {
   const a = new Pack(), b = new Pack(), kits = {}, full = [];
   for (const k of ['buildings', 'props', 'buildings_lod']) {
     const kit = readKit(k);
     kits[k] = { layers: kit.header.layers, objects: [] };
     for (const o of kit.header.objects) {
+      // (the sidewalk clutter of props/clutter.kiln.js is the full renderer's alone)
+      if (k === 'props' && LITE_SKIP.has(o.name)) continue;
       if (k !== 'buildings') { kits[k].objects.push(await object(a, kit, o)); continue; }
       const { blocks, verts, ao, ...meta } = o;
       kits[k].objects.push({ ...meta, standin: o.name + '_lod', hasAo: !!ao });

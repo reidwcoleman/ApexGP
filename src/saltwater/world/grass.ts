@@ -9,7 +9,7 @@ import { shared } from '../render/kitMaterial';
  * they never swim, swaying in the wind and shrinking away at the edge of the ring.
  */
 
-const R = 30;
+const R = 38;
 const CELL = 0.42;
 // (the chunks round the ring reach a little past it: room for them)
 const MAX = 26000;
@@ -172,8 +172,14 @@ export class Grass {
     return ch;
   }
 
+  /** set by main: a sphere in view (city.visible), and a number that changes whenever the view was tested again */
+  seen: ((x: number, y: number, z: number, r: number) => boolean) | null = null;
+  tick: (() => number) | null = null;
+  private lastTick = -1;
   update(cam: THREE.Vector3) {
-    if (Math.hypot(cam.x - this.lastX, cam.z - this.lastZ) < 5 && this.mesh.count > 0) return;
+    const tick = this.tick?.() ?? 0;
+    if (Math.hypot(cam.x - this.lastX, cam.z - this.lastZ) < 5 && this.mesh.count > 0 && tick === this.lastTick) return;
+    this.lastTick = tick;
     if (cam.y > 60) {
       this.mesh.count = 0;
       return;
@@ -189,7 +195,8 @@ export class Grass {
         // (the chunk's nearest point to the camera)
         const dx = Math.max(ci * S - cam.x, 0, cam.x - (ci + 1) * S), dz = Math.max(cj * S - cam.z, 0, cam.z - (cj + 1) * S);
         const d = Math.hypot(dx, dz);
-        if (d < R) near.push([d, ci, cj]);
+        // (only the patches in view: behind you, none)
+        if (d < R && (!this.seen || this.seen((ci + 0.5) * S, 0.3, (cj + 0.5) * S, S * 0.72 + 0.5))) near.push([d, ci, cj]);
       }
     near.sort((a, b) => a[0] - b[0]);
     const im = this.mesh.instanceMatrix.array as Float32Array, ic = this.mesh.instanceColor!.array as Float32Array;
