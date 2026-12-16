@@ -189,6 +189,11 @@ export class Game implements MissionAPI {
     this.fx = new Fx(scene);
     const gy = (x: number, z: number) => city.groundY(x, z);
     this.traffic = new Traffic(city.map, d.cars, d.tex, this.carMats, scene, city.collide, gy);
+    this.traffic.onHonk = (v, angry) => {
+      const far = v.pos.distanceTo(this.focus);
+      this.audio.burst('horn', 0.7, far);
+      if (angry) setTimeout(() => this.audio.burst('horn', 0.8, far), 520);
+    };
     this.kerbside = new ParkedCars(city.map.parked, d.cars, d.tex, city.collide);
     scene.add(this.kerbside.group);
     if (!LITE) {

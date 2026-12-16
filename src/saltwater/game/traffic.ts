@@ -35,8 +35,17 @@ export interface AiDriver {
   dest?: { x: number; z: number; arrived: boolean; runReds?: boolean };
   honk: number;
   fleeing: boolean;
-  /** how far it has pulled over to the kerb to let a siren by (m) */
+  /** how far it has pulled over to the kerb to let a siren by (m); below 0, out round something in the way */
   pull?: number;
+  /** what it is going round, and how long it has been at it */
+  passing?: Vehicle | null;
+  passT?: number;
+  /** where it will go at the next junction (chosen on the way there), how sharp that is (0..1), and whether it crosses the traffic coming the other way */
+  plan?: { from: number; next: number; bend: number; across: boolean; wait: number } | null;
+  /** held up by something that isn't the lights (or behind somebody who is) */
+  jam?: boolean;
+  /** how short-tempered (0..1) */
+  temper?: number;
 }
 
 export class Traffic {
@@ -47,6 +56,9 @@ export class Traffic {
   get patrols() {
     return this.cars.filter((c) => c.type === 'police');
   }
+  /** a horn, at this car (game.ts makes the noise) */
+  onHonk: ((v: Vehicle, angry: boolean) => void) | null = null;
+  private hornT = 0;
   private t = 0;
   private spawnT = 0;
   private r = Math.random;
@@ -172,18 +184,30 @@ export class Traffic {
         if (endNode.signal && !ai.dest?.runReds && (sig === 'r' || (sig === 'a' && toStop > 12))) {
           if (toStop > -1) limit = Math.min(limit, Math.max(0, (toStop - 1.5) * 0.9));
         }
+        if (!ai.dest && toStop < 38) {
+          if (ai.plan?.from !== e.id) ai.plan = this.choose(e, ai.dir, endNode);
+          const pl = ai.plan;
+          // brake for the corner before it, not in it
+          const slow = THREE.MathUtils.lerp(ai.cruise, ai.fleeing ? 11 : 6, pl.bend);
+          limit = Math.min(limit, Math.sqrt(slow * slow + 2 * 3.2 * Math.max(0, toStop)));
+          // turning across the oncoming lane: wait for a gap (but not for ever)
+          if (toStop < 9 && toStop > -1 && ((pl.wait < 25 && this.crossed(v, ai, e, endNode, pl.next)) || (pl.across && pl.wait < 9 && this.oncoming(v, e, ai.dir, endNode)))) {
+            pl.wait += dt;
+            limit = Math.min(limit, Math.max(0, (toStop - 0.8) * 0.9));
+          }
+        }
       }
       // look ahead along the heading for cars / people
       const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
       const look = 8 + v.speed * 1.4;
-      let near = Infinity;
+      let near = Infinity, block: Vehicle | null = null;
       for (const o of allVehicles) {
-        if (o === v) continue;
+        if (o === v || (o === ai.passing && (ai.pull ?? 0) < -2.1)) continue;
         const dx = o.pos.x - v.pos.x, dz = o.pos.z - v.pos.z;
         const ahead = dx * fx + dz * fz;
         if (ahead <= 0 || ahead > look) continue;
         const side = Math.abs(dx * fz - dz * fx);
-        if (side < 2.2) near = Math.min(near, ahead - (o.halfL + v.halfL));
+        if (side < 2.2 && ahead - (o.halfL + v.halfL) < near) (near = ahead - (o.halfL + v.halfL)), (block = o);
       }
       for (const ob of obstacles) {
         const dx = ob.x - v.pos.x, dz = ob.z - v.pos.z;
@@ -201,7 +225,33 @@ export class Traffic {
         if (o === v || d > 48 || v.type === 'police') continue;
         if ((dx * Math.sin(o.yaw) + dz * Math.cos(o.yaw)) / (d || 1) > 0.3) yieldTo = 1.5;
       }
-      ai.pull = (ai.pull ?? 0) + THREE.MathUtils.clamp((ai.turn ? 0 : yieldTo) - (ai.pull ?? 0), -1.2 * dt, 1.8 * dt);
+      // a corner is taken at a corner's speed, and slowed for before it
+      if (ai.turn) {
+        const q = ai.turn, bend = 1 - Math.abs(((q.p1.x - q.p0.x) * (q.p2.x - q.p1.x) + (q.p1.z - q.p0.z) * (q.p2.z - q.p1.z)) / ((q.p0.distanceTo(q.p1) || 1) * (q.p1.distanceTo(q.p2) || 1)));
+        limit = Math.min(limit, THREE.MathUtils.lerp(ai.cruise, ai.fleeing ? 11 : 6.2, Math.min(1, bend * 1.6)));
+      }
+      // stuck behind something that isn't going anywhere: the horn, then round it if the other side is clear
+      ai.temper ??= this.r();
+      const left = e.len - ai.s;
+      if (ai.passing) {
+        ai.passT = (ai.passT ?? 0) + dt;
+        const dx = ai.passing.pos.x - v.pos.x, dz = ai.passing.pos.z - v.pos.z, ahead = dx * fx + dz * fz;
+        if (ahead < -(ai.passing.halfL + v.halfL + 1.5) || ai.passT > 12 || ai.turn || left < 14) ai.passing = null;
+        else limit = Math.max(Math.min(ai.cruise, 6.5) * (near < 3 ? 0 : 1), (ai.pull ?? 0) < -2.1 ? 0 : 0.8);
+      } else if (ai.waitT > 0 && block && !ai.turn) {
+        // (a queue at the lights is only a queue: what matters is what is at the front of it)
+        const other = block.driver === 'ai' && this.cars.includes(block) ? (block.ai as AiDriver) : null, still = block.speed < 0.6 && (!other || other.loose > 0 || !!other.jam);
+        ai.jam = still;
+        if (still && ai.waitT > 1.6 + (1 - ai.temper) * 3 && (ai.honk -= dt) <= 0 && this.t > this.hornT) {
+          ai.honk = 3 + this.r() * 7;
+          this.hornT = this.t + 0.7 + this.r();
+          this.onHonk?.(v, ai.temper > 0.6 || ai.waitT > 7);
+        }
+        if (still && ai.waitT > 3 + (1 - ai.temper) * 5 && left > 46 && !ai.dest && this.clearBeside(v, allVehicles, fx, fz)) (ai.passing = block), (ai.passT = 0);
+      }
+      else ai.jam = false;
+      const aside = ai.turn ? 0 : ai.passing ? -(LANE - 0.1) : yieldTo;
+      ai.pull = (ai.pull ?? 0) + THREE.MathUtils.clamp(aside - (ai.pull ?? 0), -(ai.passing ? 2.4 : 1.2) * dt, 1.8 * dt);
       if (yieldTo) limit = Math.min(limit, 4);
       if (ai.fleeing) limit = Math.max(limit, ai.cruise * 1.4);
       if (ai.dest) {
@@ -252,7 +302,7 @@ export class Traffic {
       ai.s += ai.speed * dt;
       const endNode = this.map.nodes[ai.dir > 0 ? e.b : e.a];
       const sd = this.stopDist(endNode, rd);
-      if (ai.s >= e.len - sd) this.beginTurn(v, ai, e, endNode, choose?.(endNode, e) ?? undefined);
+      if (ai.s >= e.len - sd) this.beginTurn(v, ai, e, endNode, choose?.(endNode, e) ?? (ai.plan?.from === e.id ? ai.plan.next : undefined)), (ai.plan = null);
       this.lanePoint(e, ai.dir, ai.lane, Math.min(ai.s, e.len - sd), tmp);
       if (ai.pull) {
         tmp.x -= e.dz * ai.dir * ai.pull;
@@ -353,6 +403,28 @@ export class Traffic {
     return w + 1.0 + 0 * rd.width;
   }
 
+  /** the way on from a junction: straight about half the time, never back where it came from unless there is nowhere else */
+  private choose(e: Edge, dir: number, node: Node) {
+    const opts = node.edges.filter((id) => id !== e.id), fx = e.dx * dir, fz = e.dz * dir;
+    const way = (id: number) => { const ne = this.map.edges[id], d = ne.a === node.id ? 1 : -1; return [ne.dx * d, ne.dz * d]; };
+    const on = opts.find((id) => { const [x, z] = way(id); return x * fx + z * fz > 0.97; });
+    const next = !opts.length ? e.id : on !== undefined && this.r() < 0.6 ? on : opts[Math.floor(this.r() * opts.length)];
+    const [x, z] = way(next), along = x * fx + z * fz, left = x * fz - z * fx;
+    return { from: e.id, next, bend: THREE.MathUtils.clamp((1 - along) * 1.4, 0, 1), across: node.edges.length > 2 && left > 0.4, wait: 0 };
+  }
+
+  /** is anybody about to come through the junction the other way? */
+  private oncoming(v: Vehicle, e: Edge, dir: number, node: Node) {
+    const fx = e.dx * dir, fz = e.dz * dir;
+    for (const o of this.cars) {
+      const ai = o.ai as AiDriver;
+      if (o === v || !ai || ai.loose > 0 || ai.speed < 1.5) continue;
+      const hx = Math.sin(o.yaw), hz = Math.cos(o.yaw), dx = node.x - o.pos.x, dz = node.z - o.pos.z, d = Math.hypot(dx, dz);
+      if (hx * fx + hz * fz < -0.6 && d < 14 + ai.speed * 2.6 && (dx * hx + dz * hz > -4)) return true;
+    }
+    return false;
+  }
+
   private beginTurn(v: Vehicle, ai: AiDriver, e: Edge, node: Node, forced?: number) {
     // pick an outgoing edge (no U-turns unless it's a dead end)
     const opts = node.edges.filter((id) => id !== e.id);
@@ -364,6 +436,11 @@ export class Traffic {
       return Math.abs(ne.dx * d - e.dx * ai.dir) < 0.1 && Math.abs(ne.dz * d - e.dz * ai.dir) < 0.1;
     });
     if (forced === undefined && straight !== undefined && this.r() < 0.5) next = straight;
+    ai.turn = this.curve(ai, e, node, next);
+  }
+
+  /** the line through a junction, from the stop line of one lane to the start of the next */
+  private curve(ai: AiDriver, e: Edge, node: Node, next: number): NonNullable<AiDriver['turn']> {
     const ne = this.map.edges[next];
     const nextDir = ne.a === node.id ? 1 : -1;
     const nrd = this.map.roads[ne.road];
@@ -382,7 +459,43 @@ export class Traffic {
       p1 = new THREE.Vector3(p0.x + d0x * t, 0, p0.z + d0z * t);
     }
     const len = p0.distanceTo(p1) + p1.distanceTo(p2);
-    ai.turn = { p0, p1, p2, t: 0, len: Math.max(1, len * 0.92), next, nextDir, nextLane };
+    return { p0, p1, p2, t: 0, len: Math.max(1, len * 0.92), next, nextDir, nextLane };
+  }
+
+  /** is somebody already in the junction whose line crosses the one this car is about to take? */
+  private crossed(v: Vehicle, ai: AiDriver, e: Edge, node: Node, next: number) {
+    let mine: NonNullable<AiDriver['turn']> | null = null;
+    const at = (q: NonNullable<AiDriver['turn']>, t: number): [number, number] => {
+      const u = 1 - t;
+      return [q.p0.x * u * u + q.p1.x * 2 * u * t + q.p2.x * t * t, q.p0.z * u * u + q.p1.z * 2 * u * t + q.p2.z * t * t];
+    };
+    for (const o of this.cars) {
+      const q = (o.ai as AiDriver | null)?.turn;
+      if (o === v || !q || (o.ai as AiDriver).loose > 0 || Math.hypot(o.pos.x - node.x, o.pos.z - node.z) > 26) continue;
+      mine ??= this.curve(ai, e, node, next);
+      // (the rest of their way, against all of ours)
+      for (let i = 0; i <= 4; i++) {
+        const [ox, oz] = at(q, q.t + (1 - q.t) * (i / 4));
+        for (let k = 0; k <= 6; k++) {
+          const [mx, mz] = at(mine, k / 6);
+          if ((mx - ox) ** 2 + (mz - oz) ** 2 < (v.halfW + o.halfW + 1) ** 2) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** nothing coming, and nothing standing, in the lane to the left for as far as it takes to get by */
+  private clearBeside(v: Vehicle, all: Vehicle[], fx: number, fz: number) {
+    for (const o of all) {
+      if (o === v) continue;
+      const dx = o.pos.x - v.pos.x, dz = o.pos.z - v.pos.z, ahead = dx * fx + dz * fz, left = dx * fz - dz * fx;
+      if (left < 1.8 || left > 5.4 || ahead < -9) continue;
+      // (what is coming the other way needs a good deal more room)
+      const coming = -(o.vel.x * fx + o.vel.y * fz);
+      if (ahead < 24 + Math.max(0, coming) * 5) return false;
+    }
+    return true;
   }
 
   /** put a settled car back on the nearest lane */
