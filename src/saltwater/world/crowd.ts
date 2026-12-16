@@ -310,7 +310,7 @@ export class Crowd {
       const have = (n: string) => this.byName.has(n), pick = (l: string[]) => { const q = l.filter(have); return q.length ? q[Math.floor(this.r() * q.length)] : null; };
       let name: string | null = null, dye = -1;
       if (who === 'worker') name = pick(BUILDERS);
-      else if (beach && this.r() < 0.72) name = pick((who ?? (this.r() < 0.5 ? 'man' : 'woman')) === 'man' ? BEACHED.men : BEACHED.women);
+      else if (beach && (x > 718 || this.r() < 0.72)) name = pick((who ?? (this.r() < 0.5 ? 'man' : 'woman')) === 'man' ? BEACHED.men : BEACHED.women);
       if (!name) {
         const w = who === 'worker' ? null : whoIsHere(this.map.zoneAt(x, z), this.hour, have, this.r, who);
         if (w) (name = w.name), (dye = w.dye);

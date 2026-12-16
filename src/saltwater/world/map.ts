@@ -447,7 +447,8 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
       const inZ = sl.axis === 'z' ? z >= q.z0 && z <= q.z1 + ext : z >= q.z0 && z <= q.z1;
       if (inX && inZ) {
         const t = Math.max(0, ((sl.axis === 'x' ? x : z) - sl.from) * sl.dir);
-        return 0.02 - t * 0.032;
+        // a long easy beach to the waterline (52 m out), then it shelves quickly: waist deep ten metres in
+        return 0.02 - Math.min(t, 52) * 0.0177 - Math.max(0, t - 52) * 0.075;
       }
     }
     return isLand(x, z) ? 0 : -6;

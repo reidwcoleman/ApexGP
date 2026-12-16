@@ -141,7 +141,8 @@ vec4 skylineHit(vec3 p, vec3 r) {
     // (off the edge of the map: open sea, nothing stands there)
     if (cu.x < 0.0 || cu.y < 0.0 || cu.x > 1.0 || cu.y > 1.0) break;
     vec4 c = texture2D(tCity, cu);
-    if (c.a * 255.0 > q.y) return vec4(c.rgb, t);
+    // (a low ray starts out under street level: empty ground is not a building)
+    if (c.a > 0.004 && c.a * 255.0 > q.y) return vec4(c.rgb, t);
     t *= 1.16;
     t += 1.5;
   }
@@ -151,7 +152,7 @@ float shoreDist() {
   vec2 uv = (vWW.xz - uShore.xy) / uShore.zw;
   float d = texture2D(tShore, uv).r * 255.0;
   // the beach shelves gently: shallow out to ~120 m off the sand
-  float beach = max(0.0, vWW.x - (uBeachX - 41.5));
+  float beach = max(0.0, vWW.x - (uBeachX - 18.0));
   d = min(d, mix(255.0, beach * 1.2, step(-560.0, vWW.z) * step(vWW.z, 560.0) * step(uBeachX - 60.0, vWW.x)));
   return d;
 }`,
@@ -186,7 +187,7 @@ roughnessFactor = mix(0.06, 0.26, smoothstep(15.0, 400.0, length(vWW - cameraPos
           `#include <color_fragment>
 float sd = shoreDist();
 // sandy shallows only off the beach; seawalls and docks drop straight into the bay
-float beachD = max(0.0, vWW.x - (uBeachX - 41.5)) * step(-560.0, vWW.z) * step(vWW.z, 560.0) + 9999.0 * (1.0 - step(-560.0, vWW.z) * step(vWW.z, 560.0));
+float beachD = max(0.0, vWW.x - (uBeachX - 18.0)) * step(-560.0, vWW.z) * step(vWW.z, 560.0) + 9999.0 * (1.0 - step(-560.0, vWW.z) * step(vWW.z, 560.0));
 beachD = vWW.x > uBeachX - 60.0 ? beachD : 9999.0;
 vec3 deep = vec3(0.004, 0.022, 0.034);
 vec3 bay = vec3(0.008, 0.04, 0.045);
@@ -239,6 +240,21 @@ diffuseColor.rgb = wc * mix(1.0, 0.25, uNight);
   // foam where the water meets the land, pulsing with the swell
   float swell = sin(vWW.x * 0.25 + vWW.z * 0.05 - uTime * 1.6) * 0.5 + 0.5;
   float n = texture2D(normalMap, vWW.xz * 0.11 + uTime * 0.012).a * 0.6 + texture2D(normalMap, vWW.zx * 0.31 - uTime * 0.02).a * 0.5;
+  // off the beach: sets of breakers rolling in, each one steepening, breaking white and running out on the sand
+  float bd = max(0.0, vWW.x - (uBeachX - 18.0)) * step(abs(vWW.z), 600.0) + 999.0 * step(600.0, abs(vWW.z));
+  if (vWW.x > uBeachX - 60.0 && bd < 46.0) {
+    float wob = texture2D(normalMap, vec2(vWW.z * 0.004, uTime * 0.004)).a * 9.0 + sin(vWW.z * 0.021) * 2.5;
+    float ph = (bd + wob) / 13.0 + uTime * 0.16, k = fract(ph);
+    float set = 0.45 + 0.55 * sin(floor(ph) * 2.4 + vWW.z * 0.011);
+    float lace = smoothstep(0.38, 0.72, n);
+    // the white lip, and the torn foam it leaves behind it
+    float lip = smoothstep(0.0, 0.05, k) * (1.0 - smoothstep(0.05, 0.16, k));
+    float trail = (1.0 - smoothstep(0.1, 0.75, k)) * lace * 0.55;
+    float near2 = 1.0 - smoothstep(14.0, 40.0, bd);
+    float white = clamp((lip * (0.5 + 0.5 * lace) + trail) * near2 * max(set, 0.0), 0.0, 1.0);
+    outgoingLight += vec3(0.0, 0.05, 0.05) * smoothstep(0.75, 1.0, k) * near2 * (1.0 - uNight);
+    outgoingLight = mix(outgoingLight, vec3(0.9, 0.95, 0.95) * mix(1.0, 0.16, uNight), white * 0.9);
+  }
   float foam = smoothstep(1.2 + swell * 2.2, 0.0, sd2) * smoothstep(0.4, 0.7, n + 0.15);
   // a second, broken line of surf further out
   float surf2 = smoothstep(2.0, 0.0, abs(sd2 - (9.0 + swell * 4.0))) * smoothstep(0.55, 0.8, n) * 0.6;

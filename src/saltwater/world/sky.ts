@@ -376,7 +376,11 @@ export class Sky {
         this.prime();
       }
     }
-    this.hemi.intensity = A.hemi + (B.hemi - A.hemi) * t;
+    // shade is lit by what is round it: the open sky from above, the sunlit street from below
+    const low = 1 - THREE.MathUtils.smoothstep(this.sunDir.y, 0.15, 0.7), dayK = 1 - (A.night * (1 - t) + B.night * t);
+    this.hemi.color.setRGB(0.5 + 0.12 * low, 0.68, 1.0);
+    this.hemi.groundColor.copy(this.sun.color).multiplyScalar(0.5);
+    this.hemi.intensity = A.hemi + (B.hemi - A.hemi) * t + dayK * (0.3 + 0.75 * low);
     this.exposure = A.exposure + (B.exposure - A.exposure) * t;
     this.night = A.night + (B.night - A.night) * t;
     shared.uNight.value = this.night;

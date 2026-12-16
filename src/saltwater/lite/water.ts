@@ -28,7 +28,7 @@ void main() {
   float sd = texture2D(tShore, (p - uRect.xy) / uRect.zw).r * 255.0;
   // turquoise over the sand off the beach, deep further out, green-blue in the bay
   bool sea = vW.x > uBeachX - 60.0 && abs(vW.z) < 560.0;
-  float off = sea ? max(0.0, vW.x - (uBeachX - 41.5)) : 9999.0;
+  float off = sea ? max(0.0, vW.x - (uBeachX - 18.0)) : 9999.0;
   if (sea) sd = min(sd, off * 1.2);
   vec3 c = mix(vec3(0.075, 0.3, 0.26), vec3(0.006, 0.045, 0.055), smoothstep(1.0, 16.0, off));
   c = mix(c, vec3(0.004, 0.022, 0.034), smoothstep(30.0, 160.0, off));

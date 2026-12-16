@@ -528,6 +528,16 @@ if (abs(kLayer - 20.0) < 0.5) {
   float kWetSand = smoothstep(-0.42, -0.7, wetY);
   diffuseColor.rgb *= mix(1.0, 0.58, kWetSand);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.66, 0.58), smoothstep(0.02, 0.0, abs(wetY + 0.38)) * 0.6);
+  // the last of each wave: a thin sheet running up the sand and sliding back, lace at its edge
+  float swA = kNoise(vec2(sp.x + sp.y, sp.y - sp.x) * 0.035 + floor(uTime * 0.16) * 3.7);
+  float swT = fract(uTime * 0.16), swUp = sin(min(swT * 1.6, 1.0) * 1.5708) * (1.0 - smoothstep(0.55, 1.0, swT));
+  float swY = -0.9 + swUp * (0.1 + 0.2 * swA);
+  if (vKWorld.y < -0.45 && vKWorld.y < swY) {
+    float edge = smoothstep(0.022, 0.0, swY - vKWorld.y) * (0.45 + 0.55 * kNoise(sp * 3.1)), lace = smoothstep(0.52, 0.74, kFbm(sp * 1.7 + uTime * 0.1)) * smoothstep(0.35, 0.55, kFbm(sp * 6.0));
+    // (clear over wet sand where it is thin, the sea's own green where it meets it)
+    diffuseColor.rgb = mix(diffuseColor.rgb * 0.8, vec3(0.1, 0.36, 0.33), smoothstep(-0.8, -0.93, vKWorld.y) * 0.75);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.9, 0.9), clamp(edge * 0.8 + lace * 0.6 * swUp, 0.0, 0.85));
+  }
 }
 if (abs(kLayer - 19.0) < 0.5 && kGround) {
   // lawn and sawgrass: off in the distance the averaged scan reads straw-yellow, real grass
@@ -552,6 +562,7 @@ if (abs(kLayer - 16.0) < 0.5) {
 if (kGlass) roughnessFactor = 0.035;
 #ifndef KIT_TEX
 if (abs(kLayer - 20.0) < 0.5) roughnessFactor = mix(roughnessFactor, 0.18, smoothstep(-0.45, -0.75, vKWorld.y));
+if (abs(kLayer - 20.0) < 0.5 && vKWorld.y < -0.62) roughnessFactor = 0.09;
 #endif
 // specular anti-aliasing: thin metal trim far away is sub-pixel, so widen its highlight
 // instead of letting it sparkle

@@ -185,7 +185,7 @@ export class City {
         g.rect(r.x0 + 10, r.z0, r.x0 + 16, r.z1, Y + 0.03, 'herringbone_pavement', 3, [1, 0.92, 0.85]);
       } else if (r.kind === 'sand') {
         // a sloped beach down into the surf (along x or z)
-        const steps = 6;
+        const steps = 22;
         const alongX = r.slope?.axis !== 'z';
         const a0 = alongX ? r.x0 : r.z0, a1 = (alongX ? r.x1 : r.z1) + 20;
         const b0 = alongX ? r.z0 : r.x0, b1 = alongX ? r.z1 : r.x1;
@@ -420,7 +420,7 @@ export class City {
   beachY(x: number) {
     // flat sand to x=665, then sloping into the sea
     const t = Math.max(0, x - 665);
-    return 0.02 - t * 0.032;
+    return 0.02 - Math.min(t, 52) * 0.0177 - Math.max(0, t - 52) * 0.075; // (as map.heightAt)
   }
 
   /** ground height: the sand slopes, the ramps rise, the rest is flat (-6 in the water) */
@@ -533,7 +533,7 @@ export class City {
       const N = 48;
       for (let i = 0; i < N; i++) {
         const a = (i / N) * Math.PI * 2, b = ((i + 1) / N) * Math.PI * 2, at = (r: number, t: number) => [p.x + Math.cos(t) * r, 0.008, p.z + Math.sin(t) * r];
-        g.quad(orientUp([at(p.r - 1.2, a), at(p.r - 1.2, b), at(0.01, b), at(0.01, a)]), 'herringbone_pavement', 3, [1, 0.9, 0.8]);
+        g.quad(orientUp([at(p.r - 1.2, a), at(p.r - 1.2, b), at(0.01, b), at(0.01, a)]), 'herringbone_pavement', 3, [1.9, 1.62, 1.4]);
         g.quad(orientUp([at(p.r, a), at(p.r, b), at(p.r - 1.2, b), at(p.r - 1.2, a)]), 'concrete_pavement', 2.4, [0.72, 0.6, 0.52]);
       }
     }

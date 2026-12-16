@@ -4,6 +4,8 @@ import { Person, type Look, type PeopleKit } from '../../people/Humans';
 import type { CollisionWorld } from '../physics/collide';
 import { Ragdoll } from './ragdoll';
 import { Wounds } from './wounds';
+import { LITE } from '../lite/lite';
+import { PLAIN } from '../world/cast';
 
 export type Part = 'head' | 'armL' | 'armR' | 'legL' | 'legR';
 /** the bone each part hangs from: shrunk to nothing, the part is gone */
@@ -16,22 +18,23 @@ export const PART_BONE: Record<Part, string> = { head: 'Bip01_Head', armL: 'Bip0
  * it folds, tumbles, slides and comes to rest however it fell, and gets up from there.
  */
 
-export const BODIES_M = ['Male_Adult_01', 'Male_Adult_14', 'Male_Adult_05', 'Male_Adult_08', 'Male_Adult_09', 'Male_Adult_15', 'Delivery_Male_01'];
-export const BODIES_F = ['Female_Adult_01', 'Female_Adult_02', 'Female_Adult_04', 'Sports_Female_02'];
+/** who the real (close) people can be: the same town as the crowd (world/cast.ts); the light renderer keeps to a few */
+export const BODIES_M = ['Male_Adult_01', 'Male_Adult_14', 'Male_Adult_05', 'Male_Adult_08', 'Male_Adult_09', 'Male_Adult_15', 'Delivery_Male_01', ...(LITE ? [] : ['Male_Adult_12', 'Male_Adult_17', 'Male_Adult_04', 'Male_Adult_02', 'Business_Male_05', 'Wood_Male_01'])];
+export const BODIES_F = ['Female_Adult_01', 'Female_Adult_02', 'Female_Adult_04', 'Sports_Female_02', ...(LITE ? [] : ['Female_Adult_03', 'Female_Adult_17', 'Female_Adult_08', 'Business_Female_01', 'Female_Adult_06'])];
 const SHIRTS = [0xf4a7b9, 0x7fc8c4, 0xffffff, 0xf3e3c3, 0x2457c5, 0xff8a3d, 0x1d2a3a, 0xd8262f, 0x6c5ce7, 0x3a7d44, 0xffd23f, 0xe9e7e2];
 
 export function randomLook(r: () => number, female?: boolean): Look {
   const f = female ?? r() < 0.45;
-  const pool = f ? BODIES_F : BODIES_M;
+  const pool = f ? BODIES_F : BODIES_M, body = pool[Math.floor(r() * pool.length)];
   return {
     female: f,
-    body: pool[Math.floor(r() * pool.length)],
+    body,
     tone: r(),
     hair: 'none',
     hairColor: 0x2a1a10,
     top: 'tshirt',
     topColor: SHIRTS[Math.floor(r() * SHIRTS.length)],
-    tint: r() < 0.6 ? 0.5 + r() * 0.4 : 0,
+    tint: r() < 0.6 && !PLAIN.has(body) ? 0.5 + r() * 0.4 : 0,
     bottom: 'none',
     bottomColor: 0x333333,
     height: 0.94 + r() * 0.1,

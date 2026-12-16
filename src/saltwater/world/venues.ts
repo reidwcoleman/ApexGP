@@ -44,7 +44,7 @@ export function layVenues(m: CityMap, rng: (seed: number) => () => number, occ: 
   const clearBox = (x0: number, z0: number, x1: number, z1: number, keep = /signal|ramp|jet|streetlight/) => {
     for (let i = props.length - 1; i >= 0; i--) { const p = props[i]; if (p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && !keep.test(p.type)) props.splice(i, 1); }
   };
-  const ground = (x: number, z: number) => Math.max(Math.min(m.heightAt(x, z), 0.2), -0.6);
+  const ground = (x: number, z: number) => Math.max(Math.min(m.heightAt(x, z), 0.2), -1.9);
   const spot = (x: number, z: number, h: number, clip: CrowdClip, o: Partial<Spot> = {}): Spot => {
     const s: Spot = { x, z, y: o.y ?? ground(x, z), h, clip, ...o };
     P.spots.push(s);
@@ -180,8 +180,8 @@ export function layVenues(m: CityMap, rng: (seed: number) => () => number, occ: 
     if (r() < 0.1) put('surfboards', x + 0.6, z - 1.6, -Math.PI / 2 + (r() - 0.5));
   }
   // in and out of the water's edge, and along it
-  for (let z = -520; z < 520; z += lite ? 60 : 22) if (r() < 0.8) { const x = 711 + r() * 5; spot(x, z, Math.PI / 2 + (r() - 0.5), pick(['idle', 'cheer3', 'talk', 'idle']), { hours: [8, 19] }); }
-  for (let z = -520; z < 480; z += lite ? 130 : 62) spot(704, z, 0, 'walk', { to: { x: 704 + r() * 4, z: z + 55 }, pace: r() < 0.4 ? 2.7 : 1.2, hours: [6, 21] });
+  for (let z = -520; z < 520; z += lite ? 60 : 22) if (r() < 0.8) { const x = 722 + r() * 8; spot(x, z, Math.PI / 2 + (r() - 0.5), pick(['idle', 'cheer3', 'talk', 'idle']), { hours: [8, 19] }); }
+  for (let z = -520; z < 480; z += lite ? 130 : 62) spot(708, z, 0, 'walk', { to: { x: 706 + r() * 5, z: z + 55 }, pace: r() < 0.4 ? 2.7 : 1.2, hours: [6, 21] });
   // the promenade: runners, walkers, both ways, dawn till late
   for (let z = -530; z < 500; z += lite ? 60 : 17) {
     const jogs = r() < 0.38, x = 622.6 + r() * 4.6;
