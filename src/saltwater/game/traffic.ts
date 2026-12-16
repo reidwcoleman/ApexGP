@@ -5,6 +5,7 @@ import type { Kit } from '../assets/kit';
 import type { Textures } from '../world/city';
 import type { CollisionWorld } from '../physics/collide';
 import { LITE } from '../lite/lite';
+import { pickCar } from '../entities/cars';
 
 /**
  * Traffic on the lane graph: right-hand driving, one or two lanes each way, smooth turns
@@ -14,7 +15,6 @@ import { LITE } from '../lite/lite';
  */
 
 const LANE = 3.4;
-const TYPES = ['sedan', 'sedan', 'sedan', 'compact', 'compact', 'suv', 'suv', 'pickup', 'coupe', 'van', 'taxi', 'sports', 'sedan', 'suv', 'compact', 'tarpon', 'sedan', 'coupe', 'stiletto', 'compact', 'muscle', 'hatch', 'wagon', 'drift', 'jeep', 'wagon', 'hatch', 'limo', 'muscle', 'jeep', 'gt', 'rally', 'classic', 'ta', 'vortex', 'gt', 'classic', 'minnow', 'minnow', 'lowrider', 'sovereign', 'fortress', 'fortress', 'hopper', 'medic', 'mako', 'monster', 'barracuda', 'bulwark', 'lowrider', 'minnow'];
 
 export interface AiDriver {
   edge: number;
@@ -106,7 +106,7 @@ export class Traffic {
       if (dp < minD || dp > maxD) continue;
       if (this.cars.some((c) => Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < 12)) continue;
       // there is always a patrol car or two about
-      const type = this.patrols.length < this.patrolMax ? 'police' : TYPES[Math.floor(this.r() * TYPES.length)];
+      const type = this.patrols.length < this.patrolMax ? 'police' : pickCar(m.zoneAt(p.x, p.z), this.r());
       const v = new Vehicle(this.kit, type, this.tex, this.mats);
       const ai: AiDriver = { edge: e.id, dir, lane, s, speed: 8, cruise: (rd.lanes > 1 ? 16 : 12.5) * (0.85 + this.r() * 0.3), turn: null, loose: 0, waitT: 0, honk: 0, fleeing: false };
       v.ai = ai;

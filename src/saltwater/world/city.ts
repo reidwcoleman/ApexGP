@@ -17,6 +17,10 @@ import { LITE } from '../lite/lite';
 export interface Textures {
   albedo: THREE.DataArrayTexture;
   normal: THREE.DataArrayTexture;
+  /** the cars' own textures */
+  cars?: Textures;
+  /** the imported street furniture's (kit 'sets') */
+  sets?: Textures;
 }
 
 /** builds geometry in the kit vertex format */
@@ -123,7 +127,7 @@ export class City {
   /** signal lamp positions per junction: [node id] -> world positions of the heads + their axis */
   readonly signals: { node: number; x: number; z: number; rot: number }[] = [];
 
-  constructor(readonly kits: { buildings: Kit; props: Kit; lod?: Kit }, private tex: Textures) {
+  constructor(readonly kits: { buildings: Kit; props: Kit; lod?: Kit }, readonly tex: Textures) {
     const foot: Record<string, { min: THREE.Vector3; max: THREE.Vector3 }> = {};
     for (const [n, o] of kits.buildings.objects) foot[n] = { min: o.min, max: o.max };
     this.map = buildMap(foot);
@@ -606,10 +610,12 @@ export class City {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
     for (const [type, list] of byType) {
       const ko = this.kits.props.objects.get(type)!;
-      const mat = makeKitMaterial({ albedo: this.tex.albedo, normal: this.tex.normal, ao: ko.ao, instanced: false, grime: false });
-      mat.side = type.startsWith('palm') || type.startsWith('shrub') || type.startsWith('seagrape') || type === 'umbrella_a' || type === 'umbrella_b' ? THREE.DoubleSide : THREE.FrontSide;
+      const tx = ko.set ? this.tex.sets! : this.tex;
+      const mat = makeKitMaterial({ albedo: tx.albedo, normal: tx.normal, ao: ko.ao, instanced: false, grime: false, tex: ko.set });
+      mat.side = ko.two ? THREE.DoubleSide : type.startsWith('palm') || type.startsWith('shrub') || type.startsWith('seagrape') || type === 'umbrella_a' || type === 'umbrella_b' ? THREE.DoubleSide : THREE.FrontSide;
       this.materials.push(mat);
-      const big = type.startsWith('palm') || type === 'seagrape' || type === 'streetlight' || type === 'signal' || type === 'lifeguard' || type.startsWith('jet') || type === 'lighthouse' || type.startsWith('container') || type === 'ramp_a' || type.startsWith('boat');
+      const big = type.startsWith('palm') || type === 'seagrape' || type === 'streetlight' || type === 'signal' || type === 'lifeguard' || type.startsWith('jet') || type === 'lighthouse' || type.startsWith('container') || type === 'ramp_a' || type.startsWith('boat') || (!!ko.set && ko.max.y - ko.min.y > 6);
+      const floats = /^(boat|yacht|sailboat|cruise|fisher|rowboat)/.test(type);
       const lko = this.kits.props.objects.get(type + '_lod');
       const cell = big ? (lko ? (LITE ? 300 : 120) : LITE ? 280 : 200) : 120;
       const cells = new Map<string, typeof list>();
@@ -625,7 +631,7 @@ export class City {
         cl.forEach((l, i) => {
           // boats float at sea level; beach props sit on the sloped sand
           const gy = this.map.heightAt(l.x, l.z);
-          const y = type.startsWith('boat') ? SEA_Y + 0.05 : (gy < -2 ? 0 : Math.min(0, gy)) + (l.y ?? 0);
+          const y = floats ? SEA_Y + 0.05 + (l.y ?? 0) : (gy < -2 ? 0 : Math.min(0, gy)) + (l.y ?? 0);
           p.set(l.x, y, l.z);
           q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), l.rot);
           const k = l.scale ?? 1;
@@ -638,7 +644,7 @@ export class City {
           const kind = brk ? 'breakable' : ko.soft ? 'soft' : 'prop';
           const inst: PlacedInstance = { type, mesh: im, index: i, x: l.x, z: l.z, rot: l.rot };
           if (brk) this.breakables.push(inst);
-          if (!l.y) this.addColliders(ko, l.x, l.z, l.rot, kind, inst);
+          if (!l.y || floats) this.addColliders(ko, l.x, l.z, l.rot, kind, inst);
           if (type === 'streetlight' && ko.light) {
             const [lx, ly, lz] = ko.light[0];
             // kit light is in game-local coords already (x, y, z)
@@ -653,7 +659,7 @@ export class City {
         im.name = type;
         this.group.add(im);
         const small = ['streetlight', 'signal', 'bench', 'trash', 'hydrant', 'newsbox', 'bollard', 'busstop', 'umbrella_a', 'umbrella_b', 'lounger', 'shrub', 'ramp_a', 'flamingo', 'planter', 'meter', 'mailbox', 'signpost', 'cafe', 'cone', 'bikerack', 'potpalm'].includes(type);
-        if (small) noFarShadow(im);
+        if (small || (ko.set && !big)) noFarShadow(im);
         if (lko) {
           const lm = new THREE.InstancedMesh(lko.geometry, mat, cl.length);
           for (let k = 0; k < cl.length; k++) {
@@ -664,8 +670,10 @@ export class City {
           lm.receiveShadow = true;
           lm.computeBoundingSphere();
           this.group.add(lm);
-          if (small) noFarShadow(lm);
-          this.lodPairs.push({ hi: im, lo: lm, cx: cx / cl.length, cz: cz / cl.length, r: LITE ? 26 : 150, range: LITE ? 330 : 900 });
+          if (small || (ko.set && !big)) noFarShadow(lm);
+          // (the imported pieces: small ones change over, and go, nearer)
+          const R = ko.max.clone().sub(ko.min).length();
+          this.lodPairs.push({ hi: im, lo: lm, cx: cx / cl.length, cz: cz / cl.length, r: LITE ? 26 : ko.set ? Math.min(420, 78 + R * 5) : 150, range: LITE ? 330 : ko.set ? Math.min(3500, 150 + R * 45) : 900 });
         } else this.chunks.push({ mesh: im, cx: cx / cl.length, cz: cz / cl.length, range: type.startsWith('jet') || type === 'lighthouse' ? (LITE ? 900 : 1800) : big ? (LITE ? 260 : 850) : LITE ? 90 : 220 });
       }
     }

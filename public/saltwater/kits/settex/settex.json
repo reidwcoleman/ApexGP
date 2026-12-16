@@ -1,0 +1,777 @@
+{
+ "size": 512,
+ "layers": [
+  {
+   "name": "flat",
+   "file": null
+  },
+  {
+   "name": "aiStandardSurface1SG",
+   "file": "t01"
+  },
+  {
+   "name": "aiStandardSurface2SG",
+   "file": "t02"
+  },
+  {
+   "name": "aiStandardSurface3SG",
+   "file": "t03"
+  },
+  {
+   "name": "aiStandardSurface4SG",
+   "file": "t04"
+  },
+  {
+   "name": "aiStandardSurface5SG",
+   "file": "t05"
+  },
+  {
+   "name": "cheese_mat",
+   "file": "t06"
+  },
+  {
+   "name": "metal",
+   "file": "t07"
+  },
+  {
+   "name": "Truck_mat",
+   "file": "t08"
+  },
+  {
+   "name": "Material",
+   "file": "t09"
+  },
+  {
+   "name": "wood",
+   "file": "t10"
+  },
+  {
+   "name": "chalboard",
+   "file": "t11"
+  },
+  {
+   "name": "brick",
+   "file": "t12"
+  },
+  {
+   "name": "pizza_crust",
+   "file": "t13"
+  },
+  {
+   "name": "hot-dog",
+   "file": "t14"
+  },
+  {
+   "name": "props",
+   "file": "t15"
+  },
+  {
+   "name": "vehicle",
+   "file": "t16"
+  },
+  {
+   "name": "coffee-props",
+   "file": "t17"
+  },
+  {
+   "name": "coffee-machine",
+   "file": "t18"
+  },
+  {
+   "name": "grinding",
+   "file": "t19"
+  },
+  {
+   "name": "coffee-stand",
+   "file": "t20"
+  },
+  {
+   "name": "chair",
+   "file": "t21"
+  },
+  {
+   "name": "iceCream_tex",
+   "file": "t22"
+  },
+  {
+   "name": "Material__18",
+   "file": "t23"
+  },
+  {
+   "name": "Material__19",
+   "file": "t24"
+  },
+  {
+   "name": "Material__32",
+   "file": "t25"
+  },
+  {
+   "name": "Material__33",
+   "file": "t26"
+  },
+  {
+   "name": "Material__9",
+   "file": "t27"
+  },
+  {
+   "name": "Material__8",
+   "file": "t28"
+  },
+  {
+   "name": "Material__5",
+   "file": "t29"
+  },
+  {
+   "name": "Material__4",
+   "file": "t30"
+  },
+  {
+   "name": "Material__7",
+   "file": "t31"
+  },
+  {
+   "name": "Material__6",
+   "file": "t32"
+  },
+  {
+   "name": "Material__11",
+   "file": "t33"
+  },
+  {
+   "name": "Material__10",
+   "file": "t34"
+  },
+  {
+   "name": "Material__34",
+   "file": "t35"
+  },
+  {
+   "name": "Material__12",
+   "file": "t36"
+  },
+  {
+   "name": "Material__15",
+   "file": "t37"
+  },
+  {
+   "name": "Material__17",
+   "file": "t38"
+  },
+  {
+   "name": "Material__16",
+   "file": "t39"
+  },
+  {
+   "name": "Material__109",
+   "file": "t40"
+  },
+  {
+   "name": "props",
+   "file": "t41"
+  },
+  {
+   "name": "gerobak_mat",
+   "file": "t42"
+  },
+  {
+   "name": "translucent",
+   "file": "t43"
+  },
+  {
+   "name": "glass",
+   "file": "t44"
+  },
+  {
+   "name": "material_1",
+   "file": "t45"
+  },
+  {
+   "name": "material_2",
+   "file": "t46"
+  },
+  {
+   "name": "Wood_Cherry_Original",
+   "file": "t47"
+  },
+  {
+   "name": "material_4",
+   "file": "t48"
+  },
+  {
+   "name": "Patio_Chair",
+   "file": "t49"
+  },
+  {
+   "name": "Table_Body",
+   "file": "t50"
+  },
+  {
+   "name": "Glass_Top",
+   "file": "t51"
+  },
+  {
+   "name": "Patio_Umbrella",
+   "file": "t52"
+  },
+  {
+   "name": "Wood049_2K",
+   "file": "t53"
+  },
+  {
+   "name": "Metal028_2K",
+   "file": "t54"
+  },
+  {
+   "name": "lambert1",
+   "file": "t55"
+  },
+  {
+   "name": "lambert3",
+   "file": "t56"
+  },
+  {
+   "name": "lambert4",
+   "file": "t57"
+  },
+  {
+   "name": "Wood1",
+   "file": "t58"
+  },
+  {
+   "name": "Wood2",
+   "file": "t59"
+  },
+  {
+   "name": "Side_Support",
+   "file": "t60"
+  },
+  {
+   "name": "Cloth",
+   "file": "t61"
+  },
+  {
+   "name": "Side_rail",
+   "file": "t62"
+  },
+  {
+   "name": "Support",
+   "file": "t63"
+  },
+  {
+   "name": "Hemi",
+   "file": "t64"
+  },
+  {
+   "name": "Material_93",
+   "file": "t65"
+  },
+  {
+   "name": "booth",
+   "file": "t66"
+  },
+  {
+   "name": "tower",
+   "file": "t67"
+  },
+  {
+   "name": "lambert1",
+   "file": "t68"
+  },
+  {
+   "name": "lambert4",
+   "file": "t69"
+  },
+  {
+   "name": "Scene_-_Root",
+   "file": "t70"
+  },
+  {
+   "name": "DJControl",
+   "file": "t71"
+  },
+  {
+   "name": "DJControl02",
+   "file": "t72"
+  },
+  {
+   "name": "DMXController01",
+   "file": "t73"
+  },
+  {
+   "name": "DJMidiKeyboard01",
+   "file": "t74"
+  },
+  {
+   "name": "DJTable01",
+   "file": "t75"
+  },
+  {
+   "name": "Headphones01",
+   "file": "t76"
+  },
+  {
+   "name": "DJControlHolder01",
+   "file": "t77"
+  },
+  {
+   "name": "speaker_foam",
+   "file": "t78"
+  },
+  {
+   "name": "speaker_plates",
+   "file": "t79"
+  },
+  {
+   "name": "speaker_main",
+   "file": "t80"
+  },
+  {
+   "name": "prancha1",
+   "file": "t81"
+  },
+  {
+   "name": "prancha2",
+   "file": "t82"
+  },
+  {
+   "name": "prancha3",
+   "file": "t83"
+  },
+  {
+   "name": "prancha4",
+   "file": "t84"
+  },
+  {
+   "name": "prancha5",
+   "file": "t85"
+  },
+  {
+   "name": "Scene_-_Root",
+   "file": "t86"
+  },
+  {
+   "name": "test",
+   "file": "t87"
+  },
+  {
+   "name": "material",
+   "file": "t88"
+  },
+  {
+   "name": "ground",
+   "file": "t89"
+  },
+  {
+   "name": "ramp",
+   "file": "t90"
+  },
+  {
+   "name": "child_ground",
+   "file": "t91"
+  },
+  {
+   "name": "sand",
+   "file": "t92"
+  },
+  {
+   "name": "sandbox",
+   "file": "t93"
+  },
+  {
+   "name": "swing",
+   "file": "t94"
+  },
+  {
+   "name": "swing1",
+   "file": "t95"
+  },
+  {
+   "name": "swing2",
+   "file": "t96"
+  },
+  {
+   "name": "child_zabor",
+   "file": "t97"
+  },
+  {
+   "name": "lamp_em",
+   "file": "t98"
+  },
+  {
+   "name": "metal",
+   "file": "t99"
+  },
+  {
+   "name": "incline_bench",
+   "file": "t100"
+  },
+  {
+   "name": "DefaultFBXASC032Hardwood",
+   "file": "t101"
+  },
+  {
+   "name": "DefaultFBXASC032Metal",
+   "file": "t102"
+  },
+  {
+   "name": "HFBXASC195FBXASC188lle",
+   "file": "t103"
+  },
+  {
+   "name": "Material",
+   "file": "t104"
+  },
+  {
+   "name": "01_-_Default",
+   "file": "t105"
+  },
+  {
+   "name": "01_-_Default",
+   "file": "t106"
+  },
+  {
+   "name": "Fencing_Mesh_Blue",
+   "file": "t107"
+  },
+  {
+   "name": "Water_Pool_Light",
+   "file": "t108"
+  },
+  {
+   "name": "MainColor",
+   "file": "t109"
+  },
+  {
+   "name": "Wood",
+   "file": "t110"
+  },
+  {
+   "name": "Plastic",
+   "file": "t111"
+  },
+  {
+   "name": "Metal",
+   "file": "t112"
+  },
+  {
+   "name": "GreenLight",
+   "file": "t113"
+  },
+  {
+   "name": "Glass",
+   "file": "t114"
+  },
+  {
+   "name": "DefaultMaterial",
+   "file": "t115"
+  },
+  {
+   "name": "material",
+   "file": "t116"
+  },
+  {
+   "name": "frame",
+   "file": "t117"
+  },
+  {
+   "name": "CONCRETE",
+   "file": "t118"
+  },
+  {
+   "name": "IRON",
+   "file": "t119"
+  },
+  {
+   "name": "BUCKET",
+   "file": "t120"
+  },
+  {
+   "name": "ROPE",
+   "file": "t121"
+  },
+  {
+   "name": "GLASS",
+   "file": "t122"
+  },
+  {
+   "name": "Andaime",
+   "file": "t123"
+  },
+  {
+   "name": "Wood",
+   "file": "t124"
+  },
+  {
+   "name": "Escadas",
+   "file": "t125"
+  },
+  {
+   "name": "DefaultMaterial",
+   "file": "t126"
+  },
+  {
+   "name": "Loader_car_Material",
+   "file": "t127"
+  },
+  {
+   "name": "Pallet",
+   "file": "t128"
+  },
+  {
+   "name": "BODY",
+   "file": "t129"
+  },
+  {
+   "name": "Material",
+   "file": "t130"
+  },
+  {
+   "name": "TT_checker_1024x1024_UV_GRID",
+   "file": "t131"
+  },
+  {
+   "name": "short_barrier",
+   "file": "t132"
+  },
+  {
+   "name": "short_barrier_signed",
+   "file": "t133"
+  },
+  {
+   "name": "None.001",
+   "file": "t134"
+  },
+  {
+   "name": "warning_sing",
+   "file": "t135"
+  },
+  {
+   "name": "Dumpster_01",
+   "file": "t136"
+  },
+  {
+   "name": "Dumpster_02",
+   "file": "t137"
+  },
+  {
+   "name": "garbagebags",
+   "file": "t138"
+  },
+  {
+   "name": "Material.001",
+   "file": "t139"
+  },
+  {
+   "name": "M_WallVentsA",
+   "file": "t140"
+  },
+  {
+   "name": "Checker",
+   "file": "t141"
+  },
+  {
+   "name": "water_tank",
+   "file": "t142"
+  },
+  {
+   "name": "lambert1",
+   "file": "t143"
+  },
+  {
+   "name": "Atm_Metal",
+   "file": "t144"
+  },
+  {
+   "name": "Atm_Body",
+   "file": "t145"
+  },
+  {
+   "name": "Plastic",
+   "file": "t146"
+  },
+  {
+   "name": "ATM_BlueScreen",
+   "file": "t147"
+  },
+  {
+   "name": "ATM_Keypad",
+   "file": "t148"
+  },
+  {
+   "name": "Atm_Button",
+   "file": "t149"
+  },
+  {
+   "name": "Black_Glass",
+   "file": "t150"
+  },
+  {
+   "name": "Camera_Plastic",
+   "file": "t151"
+  },
+  {
+   "name": "GardenFountainBase",
+   "file": "t152"
+  },
+  {
+   "name": "GardenFountainBase2",
+   "file": "t153"
+  },
+  {
+   "name": "GardenFountainInner1",
+   "file": "t154"
+  },
+  {
+   "name": "GardenFountainInner2",
+   "file": "t155"
+  },
+  {
+   "name": "GardenFountainInner3",
+   "file": "t156"
+  },
+  {
+   "name": "GardenFountainTop",
+   "file": "t157"
+  },
+  {
+   "name": "BicycleBase.001",
+   "file": "t158"
+  },
+  {
+   "name": "Chain.001",
+   "file": "t159"
+  },
+  {
+   "name": "Socle",
+   "file": "t160"
+  },
+  {
+   "name": "Vespa",
+   "file": "t161"
+  },
+  {
+   "name": "hild",
+   "file": "t162"
+  },
+  {
+   "name": "Material.003",
+   "file": "t163"
+  },
+  {
+   "name": "hild.001",
+   "file": "t164"
+  },
+  {
+   "name": "diskl",
+   "file": "t165"
+  },
+  {
+   "name": "Material.001",
+   "file": "t166"
+  },
+  {
+   "name": "Material.004",
+   "file": "t167"
+  },
+  {
+   "name": "Material.001",
+   "file": "t168"
+  },
+  {
+   "name": "Material.002",
+   "file": "t169"
+  },
+  {
+   "name": "lambert1",
+   "file": "t170"
+  },
+  {
+   "name": "glass",
+   "file": "t171"
+  },
+  {
+   "name": "lambert2",
+   "file": "t172"
+  },
+  {
+   "name": "cover",
+   "file": "t173"
+  },
+  {
+   "name": "emission",
+   "file": "t174"
+  },
+  {
+   "name": "supports",
+   "file": "t175"
+  },
+  {
+   "name": "cables",
+   "file": "t176"
+  },
+  {
+   "name": "wall_mount",
+   "file": "t177"
+  },
+  {
+   "name": "tropical_plant",
+   "file": "t178"
+  },
+  {
+   "name": "Tree_0Mat",
+   "file": "t179"
+  },
+  {
+   "name": "Tree_1Mat",
+   "file": "t180"
+  },
+  {
+   "name": "Tree_0Mat",
+   "file": "t181"
+  },
+  {
+   "name": "Tree_1Mat",
+   "file": "t182"
+  },
+  {
+   "name": "Tree_2Mat",
+   "file": "t183"
+  },
+  {
+   "name": "Tree_0Mat",
+   "file": "t184"
+  },
+  {
+   "name": "Tree_1Mat",
+   "file": "t185"
+  },
+  {
+   "name": "Tree_2Mat",
+   "file": "t186"
+  },
+  {
+   "name": "Tree_3Mat",
+   "file": "t187"
+  },
+  {
+   "name": "Tree_4Mat",
+   "file": "t188"
+  },
+  {
+   "name": "Material",
+   "file": "t189"
+  },
+  {
+   "name": "material_0",
+   "file": "t190"
+  },
+  {
+   "name": "ComputerFrame",
+   "file": "t191"
+  },
+  {
+   "name": "ComputerScreen",
+   "file": "t192"
+  }
+ ]
+}

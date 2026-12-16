@@ -9,6 +9,7 @@ import { tumbleStep, type Tumble } from '../physics/tumble';
 import { LITE } from '../lite/lite';
 import { oneCar, type OneCar } from '../lite/cars';
 import type { Mods } from './mods';
+import { CAR_SPECS, type CarSpec } from './cars';
 
 /**
  * A car: the body (+ its see-through glass) and four wheels on springs, driven by the two-axle tyre model in
@@ -18,54 +19,7 @@ import type { Mods } from './mods';
  * ground) until it comes to rest on its wheels, its side or its roof.
  */
 
-export interface CarSpec {
-  name: string;
-  /** top speed m/s, acceleration m/s², grip */
-  vmax: number;
-  accel: number;
-  grip: number;
-  mass: number;
-  paints: number[];
-  /** how willingly the tail steps out (1 = an ordinary car) */
-  drifty?: number;
-}
-
-export const CAR_SPECS: Record<string, CarSpec> = {
-  sedan: { name: 'Cormorant', vmax: 52, accel: 7.5, grip: 7.0, mass: 1500, paints: [0x1d2a3a, 0x8a8f96, 0xe9e7e2, 0x6b1f22, 0x24452f, 0x0d0d0f, 0xc7b89a] },
-  coupe: { name: 'Riptide GT', vmax: 64, accel: 10, grip: 8.0, mass: 1400, paints: [0xd8262f, 0xf2f2f2, 0x1a1a1c, 0x2457c5, 0xf5b700] },
-  suv: { name: 'Everglade', vmax: 48, accel: 6.8, grip: 6.2, mass: 2100, paints: [0x2f3236, 0xe9e7e2, 0x4d5a3c, 0x1d2a3a, 0x8a8f96] },
-  pickup: { name: 'Mule 2500', vmax: 47, accel: 6.5, grip: 6.0, mass: 2300, paints: [0xb3261e, 0xe9e7e2, 0x2f3236, 0x1f4e79, 0x7c6a4f] },
-  compact: { name: 'Pipit', vmax: 45, accel: 7.0, grip: 7.2, mass: 1150, paints: [0x7fc8c4, 0xf4a7b9, 0xf3e3c3, 0x3a7d44, 0xe9e7e2, 0xff8a3d] },
-  sports: { name: 'Stingray RS', vmax: 76, accel: 10.5, grip: 9.5, mass: 1350, paints: [0xff2d55, 0x00b3a4, 0xffd23f, 0x111111, 0xf2f2f2, 0x7a3cff] },
-  stiletto: { name: 'Stiletto', vmax: 94, accel: 12.5, grip: 11.5, mass: 1380, paints: [0x1f8fff, 0xe8e6e1, 0x111214, 0xc8102e, 0xf2b705, 0x2f6f4f] },
-  tarpon: { name: 'Tarpon GT', vmax: 88, accel: 11.5, grip: 10.6, mass: 1550, paints: [0xa50f1a, 0x0f1012, 0xd9d6cf, 0x1d3b2a, 0x6d7a86, 0x0e2c5a] },
-  van: { name: 'Packet', vmax: 40, accel: 5.2, grip: 5.6, mass: 2600, paints: [0xf2f2f2, 0xc9c9c9, 0x1f4e79] },
-  taxi: { name: 'Cormorant Cab', vmax: 50, accel: 7.2, grip: 7.0, mass: 1500, paints: [0xf6c20f] },
-  police: { name: 'Interceptor', vmax: 60, accel: 9.2, grip: 8.0, mass: 1700, paints: [0x101214] },
-  muscle: { name: 'Bulldog SS', vmax: 80, accel: 11, grip: 7.6, mass: 1650, drifty: 1.3, paints: [0xf26a1b, 0x0f1012, 0xe8e6e1, 0x1c3f94, 0x2d5e3a, 0xb3122e] },
-  hatch: { name: 'Sandpiper GTI', vmax: 66, accel: 9.6, grip: 8.6, mass: 1250, paints: [0xd8262f, 0xf2f2f2, 0x1a1a1c, 0x3a6ea5, 0x8a8f96] },
-  wagon: { name: 'Gannet Estate', vmax: 54, accel: 7.6, grip: 7.2, mass: 1600, paints: [0x24452f, 0xc7b89a, 0x1d2a3a, 0x8a8f96, 0x6b1f22, 0xe9e7e2] },
-  drift: { name: 'Kaze R', vmax: 74, accel: 10.5, grip: 8.4, mass: 1240, drifty: 1.6, paints: [0xf2f2f2, 0x111214, 0xf5b700, 0x00b3a4, 0x7a3cff, 0xff2d55] },
-  limo: { name: 'Regent Stretch', vmax: 50, accel: 6.2, grip: 6.6, mass: 2900, paints: [0x0d0d0f, 0xf2f2f2, 0x1d2a3a] },
-  jeep: { name: 'Gator 4x4', vmax: 50, accel: 7.4, grip: 6.8, mass: 2000, paints: [0x4d5a3c, 0xc7b89a, 0x2f3236, 0xb3261e, 0xf2f2f2, 0x1f4e79] },
-  // drift and race cars (2026-12-07)
-  rally: { name: 'Sirocco Rally', vmax: 70, accel: 11, grip: 9.0, mass: 1300, drifty: 1.35, paints: [0x1c3f94, 0xf2f2f2, 0xf5b700, 0xd8262f, 0x111214] },
-  gt: { name: 'Hayate GT', vmax: 78, accel: 10.8, grip: 8.6, mass: 1380, drifty: 1.7, paints: [0xf2f2f2, 0xff2d55, 0x111214, 0x00b3a4, 0xf26a1b, 0x7a3cff] },
-  classic: { name: "Corsair '72", vmax: 72, accel: 10.2, grip: 7.2, mass: 1550, drifty: 1.8, paints: [0x2d5e3a, 0xf5b700, 0x6b1f22, 0x1c3f94, 0xe8e6e1, 0x0f1012] },
-  ta: { name: 'Raijin TA', vmax: 86, accel: 12, grip: 10.8, mass: 1280, drifty: 1.2, paints: [0x00b3a4, 0x111214, 0xf2f2f2, 0xff2d55, 0xf5b700] },
-  vortex: { name: 'Vortex', vmax: 102, accel: 13.5, grip: 12, mass: 1320, paints: [0xf2b705, 0x111214, 0x7a3cff, 0x1f8fff, 0xe8e6e1, 0xc8102e] },
-  // ten more (2026-12-11)
-  mako: { name: 'Mako One', vmax: 108, accel: 14.5, grip: 12.4, mass: 1300, paints: [0x0e7c86, 0x111214, 0xf2f2f2, 0xff5d1f, 0x2b1b6b, 0xb8ff2c] },
-  barracuda: { name: 'Barracuda LM', vmax: 104, accel: 14, grip: 12.8, mass: 1050, drifty: 1.15, paints: [0xe8e6e1, 0xd8262f, 0x1f8fff, 0xf5b700, 0x111214] },
-  lowrider: { name: "Del Rey '64", vmax: 54, accel: 8, grip: 6.4, mass: 1850, drifty: 1.4, paints: [0x6a1b9a, 0x0e7c4a, 0xb3122e, 0x1f4ed8, 0xe07a1f, 0x111214] },
-  sovereign: { name: 'Sovereign', vmax: 70, accel: 9.4, grip: 7.8, mass: 2500, paints: [0x0f1a2e, 0x3b1220, 0xe9e2d2, 0x0d0d0f, 0x5b6b5a] },
-  minnow: { name: 'Minnow', vmax: 36, accel: 6, grip: 7, mass: 720, paints: [0xffd23f, 0x7fc8c4, 0xf4a7b9, 0xff5d5d, 0xf2f2f2] },
-  fortress: { name: 'Fortress', vmax: 60, accel: 9.6, grip: 7, mass: 2600, paints: [0x111214, 0xf2f2f2, 0x4d5a3c, 0x5c1a22, 0x6d7a86] },
-  monster: { name: 'Gator Crusher', vmax: 52, accel: 10.5, grip: 8, mass: 4600, drifty: 1.2, paints: [0x39d353, 0xff3b2f, 0x7a3cff, 0x1f8fff, 0xff9f1c] },
-  hopper: { name: 'Dune Hopper', vmax: 66, accel: 11, grip: 7.8, mass: 1900, drifty: 1.5, paints: [0xff8a3d, 0xf2f2f2, 0x1c3f94, 0x111214, 0xf5b700] },
-  medic: { name: 'Medic 1', vmax: 52, accel: 8, grip: 6.4, mass: 3200, paints: [0xf6f6f2] },
-  bulwark: { name: 'Bulwark', vmax: 44, accel: 6.8, grip: 6.4, mass: 7500, paints: [0x23272b, 0x3a4636, 0x1b2438] },
-};
+export { CAR_SPECS, type CarSpec } from './cars';
 
 export type Driver = 'player' | 'ai' | 'police' | null;
 
@@ -111,7 +65,7 @@ export class Vehicle {
   siren = false;
   /** it has a light bar to switch on */
   get hasSiren() {
-    return this.type === 'police' || this.type === 'medic' || this.type === 'bulwark';
+    return ['police', 'medic', 'bulwark', 'firetruck', 'tow'].includes(this.type);
   }
   sirenPhase = 0;
   lights = false;
@@ -192,13 +146,14 @@ export class Vehicle {
 
   constructor(kit: Kit, type: string, tex: Textures, materials: Map<string, THREE.MeshStandardMaterial>, paint?: number) {
     this.type = type;
+    tex = tex.cars ?? tex;
     const ko = kit.objects.get(type)!;
     this.meta = this.baseMeta = ko.car!;
     this.spec = CAR_SPECS[type];
     // per-car material (its paint colour and light state are uniforms)
     let base = materials.get(type);
     if (!base) {
-      base = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal, ao: ko.ao, physical: true, car: true });
+      base = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal, ao: ko.ao, physical: true, car: true, tex: true });
       materials.set(type, base);
     }
     this.mat = cloneKitMat(base);
@@ -213,7 +168,7 @@ export class Vehicle {
     if (lko) {
       let lbase = materials.get(type + '_lod');
       if (!lbase) {
-        lbase = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal, physical: true, car: true });
+        lbase = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal, physical: true, car: true, tex: true });
         materials.set(type + '_lod', lbase);
       }
       this.lo = { body: lko.geometry, mat: cloneKitMat(lbase, this.mat.userData.kit), glass: kit.objects.get(type + '_lod_glass')?.geometry ?? null, wheel: kit.objects.get(type + '_wheel_lod')?.geometry ?? this.hi.wheel };
@@ -231,7 +186,7 @@ export class Vehicle {
     const wko = kit.objects.get(type + '_wheel')!;
     let wmat = materials.get(type + '_wheel');
     if (!wmat) {
-      wmat = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal });
+      wmat = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal, tex: true });
       materials.set(type + '_wheel', wmat);
     }
     for (const [wx, wy] of this.meta.wheels) {

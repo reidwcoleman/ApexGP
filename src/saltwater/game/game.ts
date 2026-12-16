@@ -9,6 +9,8 @@ import { Human } from '../entities/human';
 import { ParkedCars } from '../world/parked';
 import { Traffic, type AiDriver } from './traffic';
 import { Peds } from './peds';
+import { Crowd } from '../world/crowd';
+import { Life } from '../world/life';
 import { Police } from './police';
 import { Missions, MISSIONS, CHAPTERS, type MissionAPI } from './missions';
 import { Director, CAST, type Shot } from './story';
@@ -160,6 +162,10 @@ export class Game implements MissionAPI {
   private started = false;
   /** the Stiletto a new game starts in */
   myCar: Vehicle | null = null;
+  /** everybody further off (world/crowd.ts) */
+  crowd2!: Crowd;
+  /** the fair, the murals, the music, the sky (world/life.ts) */
+  life!: Life;
   private tmpV = new THREE.Vector3();
   private beaconAt = new THREE.Vector3();
 
@@ -191,6 +197,9 @@ export class Game implements MissionAPI {
     };
     loose.gush = (at) => this.fx.splash(at.setY(0.3 + Math.random() * 0.2), 1.4);
     this.peds = new Peds(city.map, d.people, scene, city.collide, gy, (x, z) => this.kerbY(x, z));
+    this.crowd2 = this.peds.crowd = new Crowd(city.map, d.people, scene, city.collide, gy);
+    this.crowd2.place(city.map.places.spots);
+    this.life = new Life(city, scene, this.audio);
     this.police = new Police(city.map, d.cars, d.tex, this.carMats, d.people, scene, city.collide, gy, this.traffic);
     this.police.onShoot = (a, b, hit) => {
       this.fx.muzzle(a, b.clone().sub(a).normalize());
@@ -1172,7 +1181,11 @@ export class Game implements MissionAPI {
     this.peds.max = LITE ? Math.round((high ? 4 : 13) * this.crowd) : high ? 6 : this.fps < 40 ? 18 : 30;
     this.peds.max += crowd;
     this.kerbside.crowd = this.crowd;
+    this.peds.alert = !!(this.aiming || this.police.level > 0 || this.arsenal.hot > 0);
     this.peds.update(dt, P, all);
+    this.crowd2.much = (LITE ? this.crowd : this.fps < 32 ? 0.45 : this.fps < 42 ? 0.7 : 1) * (this.gather.at ? 0.5 : 1);
+    this.crowd2.update(dt, P, this.d.sky.hour, this.d.camera, high);
+    this.life.update(dt, P, this.d.camera, this.d.sky.hour, this.d.sky.night, high ? 0 : this.inCar ? 0.45 : 1);
     this.police.night = this.d.sky.night;
     this.police.update(dt, { pos: P, vel: this.inCar ? this.inCar.vel : this.me.vel, inCar: this.inCar, alive: this.health > 0 }, this.los, (n, from) => this.hurt(n, from), all);
     this.story.update(dt, { pos: P, inCar: this.inCar, alive: this.health > 0, speed: this.inCar ? this.inCar.speed : this.me.vel.length() }, this.los, (n, from) => this.hurt(n, from), all);

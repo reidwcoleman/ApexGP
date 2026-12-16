@@ -97,6 +97,7 @@ async function object(pack, kit, o, withAo = true) {
   return e;
 }
 
+const fewer = (idx, pos, attrs, size, weights, tris, err) => MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, attrs, size, weights, null, Math.min(idx.length, tris * 3), err, ['Prune'])[0];
 if (doing('city')) {
   const pack = new Pack(), kits = {};
   for (const k of ['buildings', 'props', 'buildings_lod']) {
@@ -145,8 +146,7 @@ if (doing('cars')) {
 // lite: every car as one small mesh for the rows along the kerb and the traffic further off (body, dark windows, wheels
 //       on), and a short index for each person's mesh (the same vertices, far fewer triangles)
 if (doing('lite')) {
-  const pack = new Pack(), kit = readKit('cars'), by = new Map(kit.header.objects.map((o) => [o.name, o])), objects = [], people = {};
-  const fewer = (idx, pos, attrs, size, weights, tris, err) => MeshoptSimplifier.simplifyWithAttributes(idx, pos, 3, attrs, size, weights, null, Math.min(idx.length, tris * 3), err, ['Prune'])[0];
+  const pack = new Pack(), kit = readKit('cars'), by = new Map(kit.header.objects.map((o) => [o.name, o])), objects = [];
   for (const o of kit.header.objects) {
     if (!o.car || !by.has(o.name + '_lod')) continue;
     const parts = [{ a: arrays(kit, by.get(o.name + '_lod')) }];
@@ -160,24 +160,31 @@ if (doing('lite')) {
         out.position.push(...(at ? [p[0] * f + at[0], p[1] + at[1], p[2] * f + at[2]] : p));
         out.normal.push(a.normal[i * 4] * f, a.normal[i * 4 + 1], a.normal[i * 4 + 2] * f, 0);
         out.uv.push(a.uv[i * 2], a.uv[i * 2 + 1]);
-        out.uv1.push(0, 0);
+        out.uv1.push(glass ? 65535 : a.uv1[i * 2], 0);
         out.color.push(...a.color.subarray(i * 4, i * 4 + 4));
         out.mat.push(...(glass ? [0, 0, 2, 0] : a.mat.subarray(i * 4, i * 4 + 4)));
       }
       for (const i of a.index) out.index.push(i + base);
     }
-    const n = out.position.length / 3, at = new Float32Array(n * 7);
+    const n = out.position.length / 3, at = new Float32Array(n * 8);
     for (let i = 0; i < n; i++) {
-      for (let c = 0; c < 3; c++) (at[i * 7 + c] = out.normal[i * 4 + c] / 127), (at[i * 7 + 3 + c] = out.color[i * 4 + c] / 255);
-      at[i * 7 + 6] = out.mat[i * 4 + 2] / 16;
+      for (let c = 0; c < 3; c++) (at[i * 8 + c] = out.normal[i * 4 + c] / 127), (at[i * 8 + 3 + c] = out.color[i * 4 + c] / 255);
+      at[i * 8 + 6] = out.mat[i * 4 + 2] / 16;
+      at[i * 8 + 7] = out.mat[i * 4] / 8;
     }
     const d = Object.fromEntries(Object.entries(KINDS).map(([k, T]) => [k, T.from(out[k])]));
-    d.index = fewer(d.index, d.position, at, 7, [0.25, 0.25, 0.25, 0.5, 0.5, 0.5, 1], 850, 0.08);
+    d.index = fewer(d.index, d.position, at, 8, [0.25, 0.25, 0.25, 0.5, 0.5, 0.5, 1, 1], 950, 0.12);
     objects.push({ name: o.name + '_far', tris: d.index.length / 3, min: o.min, max: o.max, mesh: meshOf(pack, d), ao: null });
   }
   console.log('far cars:', objects.map((o) => o.tris).join(' '));
+  pack.write('lite', { kits: { far: { layers: kit.header.layers, objects } } });
+}
+
+// folk: short indices for the people's meshes (the crowd, src/saltwater/world/crowd.ts; the light renderer's everybody)
+if (doing('folk')) {
+  const pack = new Pack(), people = {};
   // people: vertices as they are in the avatar's GLB
-  const PEOPLE = ['Male_Adult_01', 'Male_Adult_14', 'Male_Adult_05', 'Male_Adult_08', 'Male_Adult_09', 'Male_Adult_15', 'Delivery_Male_01', 'Female_Adult_01', 'Female_Adult_02', 'Female_Adult_04', 'Sports_Female_02', 'Pilot_Male_03'];
+  const PEOPLE = ['Sports_Male_01', 'Sports_Male_02', 'Male_Adult_07', 'Male_Adult_10', 'Male_Adult_12', 'Gardener_Male_01', 'Pilot_Female_02', 'Male_Adult_01', 'Male_Adult_14', 'Male_Adult_05', 'Male_Adult_08', 'Male_Adult_09', 'Male_Adult_15', 'Delivery_Male_01', 'Female_Adult_01', 'Female_Adult_02', 'Female_Adult_04', 'Sports_Female_02', 'Pilot_Male_03'];
   for (const name of PEOPLE) {
     const glb = fs.readFileSync(path.join(ROOT, 'public/models/rocketbox', name + '.glb')), jl = glb.readUInt32LE(12), j = JSON.parse(glb.subarray(20, 20 + jl)), bin = glb.subarray(28 + jl);
     const read = (i) => {
@@ -191,13 +198,14 @@ if (doing('lite')) {
       const hair = j.materials?.[pr.material]?.name === 'hair';
       const P = Float32Array.from(read(pr.attributes.POSITION)), N = read(pr.attributes.NORMAL), U = read(pr.attributes.TEXCOORD_0), idx = Uint32Array.from(read(pr.indices)), n = P.length / 3, at = new Float32Array(n * 5);
       for (let i = 0; i < n; i++) at.set([N[i * 3], N[i * 3 + 1], N[i * 3 + 2], U[i * 2], U[i * 2 + 1]], i * 5);
-      const tris = hair ? 420 : 1500, ix = fewer(idx, P, at, 5, [0.3, 0.3, 0.3, 1, 1], tris, 0.05);
-      const o = Uint32Array.from(ix);
-      people[name][hair ? 'hair' : 'skin'] = { verts: n, from: idx.length, idx: o.length, i: pack.add(MeshoptEncoder.encodeIndexBuffer(new Uint8Array(o.buffer), o.length, 4)) };
+      for (const [sfx, tris, err] of [['', hair ? 420 : 1500, 0.05], ['2', hair ? 130 : 520, 0.2]]) {
+        const o = Uint32Array.from(fewer(idx, P, at, 5, [0.3, 0.3, 0.3, 1, 1], tris, err));
+        people[name][(hair ? 'hair' : 'skin') + sfx] = { verts: n, from: idx.length, idx: o.length, i: pack.add(MeshoptEncoder.encodeIndexBuffer(new Uint8Array(o.buffer), o.length, 4)) };
+      }
     }
     console.log(name, Object.entries(people[name]).map(([k, v]) => `${k} ${v.from / 3} -> ${v.idx / 3}`).join(', '));
   }
-  pack.write('lite', { kits: { far: { layers: kit.header.layers, objects } }, people });
+  pack.write('folk', { people });
 }
 
 // ---------- scans ----------
@@ -208,6 +216,32 @@ if (doing('tex')) {
     for (const l of layers)
       for (const [s, arr, q] of [['c', c, qc], ['n', n, qn]]) arr.push(pack.add(await sharp(path.join(SW, 'tex', `${l}_${s}.webp`)).resize(size, size).webp({ quality: q, effort: 6, smartSubsample: s === 'n' }).toBuffer()));
     pack.write(name, { size, layers, c, n });
+  }
+}
+// sets: the city's furniture (tools/saltwater/sets_from_glb.mjs); sets_lite: its far versions, for the light renderer
+if (doing('sets')) {
+  const kit = readKit('sets');
+  for (const lite of [false, true]) {
+    const pack = new Pack(), objects = [];
+    for (const o of kit.header.objects) {
+      const far = kit.header.objects.find((q) => q.name === o.name + '_lod');
+      if (!lite) objects.push(await object(pack, kit, o));
+      else if (!/_lod$/.test(o.name)) objects.push({ ...(await object(pack, kit, far ?? o)), ...(({ name, colliders, two, breakable, min, max }) => ({ name, colliders, two, breakable, min, max }))(o) });
+    }
+    pack.write(lite ? 'sets_lite' : 'sets', { kits: { sets: { layers: kit.header.layers, objects } } });
+  }
+}
+// cartex: the cars' own textures (tools/saltwater/cars_from_glb.mjs), colour at 512, the rest at 256; cartex_lite: colour alone
+for (const kind of ['cartex', 'settex']) if (doing(kind)) {
+  const list = JSON.parse(fs.readFileSync(path.join(SW, `kits/${kind}/${kind}.json`), 'utf8')).layers, dir = path.join(SW, 'kits', kind);
+  const blank = (size, bg) => sharp({ create: { width: size, height: size, channels: 3, background: bg } });
+  for (const [name, size, nsize] of kind === 'cartex' ? [['cartex', 512, 256], ['cartex_lite', 256, 0]] : [['settex', 320, 128], ['settex_lite', 128, 0]]) {
+    const pack = new Pack(), c = [], n = [];
+    for (const l of list) {
+      c.push(pack.add(await (l.file ? sharp(path.join(dir, l.file + '_c.webp')).resize(size, size) : blank(size, '#ffffff')).webp({ quality: size > 300 ? 72 : 66, alphaQuality: 70, effort: 6 }).toBuffer()));
+      if (nsize) n.push(pack.add(await (l.file ? sharp(path.join(dir, l.file + '_n.webp')).resize(nsize, nsize) : blank(nsize, { r: 128, g: 128, b: 255 })).webp({ quality: 74, effort: 6, smartSubsample: true }).toBuffer()));
+    }
+    pack.write(name, { size, nsize: nsize || undefined, layers: list.map((l) => l.name), c, ...(nsize ? { n } : {}) });
   }
 }
 // tex_lite: colour alone, for the light renderer (src/saltwater/lite)

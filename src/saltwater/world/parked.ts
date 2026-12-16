@@ -18,7 +18,7 @@ import { contactGeo, contactMat } from '../entities/vehicle';
 const MAX = LITE ? 40 : 56;
 const RANGE = LITE ? 120 : 170;
 /** (the light renderer) one draw for each kind of car: so a street has these few kinds */
-const FEW = ['sedan', 'compact', 'suv', 'pickup', 'coupe', 'wagon'];
+const FEW = ['sedan', 'compact', 'suv', 'pickup', 'coupe', 'wagon', 'fleet', 'van', 'sigil', 'lowrider'];
 
 const paintOf = new THREE.Color();
 
@@ -46,17 +46,18 @@ export class ParkedCars {
   private lastZ = Infinity;
 
   constructor(private list: ParkedCar[], kit: Kit, tex: Textures, collide: CollisionWorld) {
+    tex = tex.cars ?? tex;
     if (LITE) list.forEach((p, i) => (p.type = FEW.includes(p.type) ? p.type : FEW[i % FEW.length]));
     const types = new Set(list.map((p) => p.type));
     const glass = makeCarGlass();
-    const wmatShared = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal });
+    const wmatShared = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal, tex: true });
     for (const type of types) for (const far of LITE ? [true] : [false, true]) {
       const sfx = far ? '_lod' : '';
       const ko = kit.objects.get(type + sfx);
       const car = kit.objects.get(type)?.car;
       const wko = kit.objects.get(type + '_wheel' + sfx);
       if (!ko || !wko || !car) continue;
-      const mat = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal, ao: far ? undefined : ko.ao, physical: true, car: true, instanced: true });
+      const mat = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal, ao: far ? undefined : ko.ao, physical: true, car: true, instanced: true, tex: true });
       const geo = LITE ? oneCar(kit, type).whole.clone() : shareGeometry(ko);
       const tint = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
       geo.setAttribute('iTint', tint);

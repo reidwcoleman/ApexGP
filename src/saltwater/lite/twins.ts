@@ -20,6 +20,10 @@ attribute vec4 color;
 #ifdef KIT_ITINT
 attribute vec3 iTint;
 #endif
+#ifdef KIT_TEX
+attribute vec2 uv1;
+varying float vAo;
+#endif
 #ifdef KIT_AO
 attribute vec2 uv1;
 varying vec2 vAo;
@@ -72,6 +76,9 @@ void main() {
 #ifdef KIT_AO
   vAo = uv1;
 #endif
+#ifdef KIT_TEX
+  vAo = uv1.x;
+#endif
   vK = ivec2(flags, int(aMat.w + 0.5));
   vCol = pow(color.rgb, vec3(2.2)) * ((flags & 8) != 0 ? vec3(0.62, 0.66, 0.72) : vec3(1.0));
 #ifdef KIT_ITINT
@@ -81,6 +88,7 @@ void main() {
 #endif
 #ifdef KIT_CAR
   if ((flags & 1) != 0) vCol = tint;
+  else if ((flags & 128) != 0) vCol *= tint;
 #else
   if ((flags & 1) != 0) {
     vCol *= tint;
@@ -110,6 +118,9 @@ uniform float uSiren;
 #ifdef KIT_AO
 uniform sampler2D aoMap;
 varying vec2 vAo;
+#endif
+#ifdef KIT_TEX
+varying float vAo;
 #endif
 varying vec2 vUvK;
 varying vec3 vCol;
@@ -178,9 +189,21 @@ void main() {
     if ((fl & 32) != 0) on = 0.6;
     else if (vCol.b < 0.8 && vCol.g > 0.7 && vCol.r > 0.9) on = smoothstep(0.3, 0.65, uNight) * 1.4;
 #endif
+#ifdef KIT_TEX
+    vec3 lens = texture(tAlbedo, vec3(vUvK, floor(vL.z + 0.5))).rgb;
+    c = vCol * lens * (lens * 1.3 * on * k + light * 0.8);
+#else
     c = vCol * (on * k + light * 0.25);
+#endif
   } else {
+#ifdef KIT_TEX
+    vec4 a4 = texture(tAlbedo, vec3(vUvK, floor(vL.z + 0.5)));
+    if ((fl & 64) != 0 && a4.a < 0.45) discard;
+    vec3 a = a4.rgb * mix(0.5, 1.0, vAo);
+    light = uSun * sun + (light - uSun * sun) * vAo;
+#else
     vec3 a = texture(tAlbedo, vec3(vUvK, floor(vL.z + 0.5))).rgb;
+#endif
 #ifdef KIT_GROUND
     if (vL.z > 19.5 && vL.z < 20.5) {
       // pale shell sand, darker where the waves reach
@@ -248,7 +271,7 @@ L.tShadow.value = ONE;
 function kitTwin(m: THREE.MeshStandardMaterial): THREE.ShaderMaterial {
   const u = m.userData.kit as KitU, d = m.defines ?? {};
   const defs: Record<string, string> = {};
-  for (const k of ['KIT_ITINT', 'KIT_GRIME', 'KIT_AO', 'KIT_CAR', 'KIT_DENTS']) if (k in d) defs[k] = '';
+  for (const k of ['KIT_ITINT', 'KIT_GRIME', 'KIT_AO', 'KIT_CAR', 'KIT_DENTS', 'KIT_TEX']) if (k in d) defs[k] = '';
   if (m.userData.ground) defs.KIT_GROUND = '';
   const t = new THREE.ShaderMaterial({
     vertexShader: KIT_VS,

@@ -5,12 +5,12 @@ export const PACKS = {
     3335885
   ],
   "cars": [
-    "cars.01e59f96a2.swp",
-    1983966
+    "cars.de2f54ff66.swp",
+    3502581
   ],
   "bodies": [
-    "bodies.ff51ba5475.swp",
-    4170462
+    "bodies.d5f0a318d5.swp",
+    6405300
   ],
   "tex_lo": [
     "tex_lo.799ca0f49e.swp",
@@ -41,8 +41,8 @@ export const PACKS = {
     832782
   ],
   "lite": [
-    "lite.df4dd13d09.swp",
-    432452
+    "lite.e5e4b080af.swp",
+    1117396
   ],
   "city_lite": [
     "city_lite.33b44153c8.swp",
@@ -51,5 +51,33 @@ export const PACKS = {
   "blds": [
     "blds.b1303352e1.swp",
     1996769
+  ],
+  "cartex": [
+    "cartex.930dfdb3f7.swp",
+    1872952
+  ],
+  "cartex_lite": [
+    "cartex_lite.aa2f77ee2c.swp",
+    513210
+  ],
+  "folk": [
+    "folk.1e446a7058.swp",
+    117766
+  ],
+  "sets": [
+    "sets.b985946e1d.swp",
+    3646963
+  ],
+  "sets_lite": [
+    "sets_lite.f95649e7d2.swp",
+    665741
+  ],
+  "settex": [
+    "settex.506ce9bfac.swp",
+    1261777
+  ],
+  "settex_lite": [
+    "settex_lite.a60c412464.swp",
+    268018
   ]
 } as unknown as Record<string, [string, number]>;

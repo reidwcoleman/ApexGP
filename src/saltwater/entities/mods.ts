@@ -86,11 +86,10 @@ function rimmed(g: THREE.BufferGeometry, k: number): THREE.BufferGeometry {
     out = g.clone();
     const col = out.attributes.color as THREE.BufferAttribute, mat = out.attributes.aMat as THREE.BufferAttribute;
     for (let i = 0; i < mat.count; i++) {
-      const metal = mat.getY(i);
-      if (metal !== 204 && metal !== 255 && metal !== 153) continue;
+      if (mat.getW(i) !== 10) continue;
       col.setXYZ(i, ((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255);
-      if (glows && metal !== 153) mat.setXYZW(i, 0, 0, 4, 0);
-      else if (k === 1 || k === 4) mat.setXYZW(i, 0, 30, 16, 0);
+      if (glows) mat.setXYZW(i, 0, 0, 4, 0);
+      else mat.setXYZW(i, 0, k === 1 || k === 4 ? 30 : 200, 16, 0);
     }
     m.set(k, out);
   }

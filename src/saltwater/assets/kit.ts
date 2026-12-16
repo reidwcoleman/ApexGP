@@ -25,6 +25,10 @@ export interface KitObject {
   lamps?: number[][];
   breakable?: number;
   soft?: number;
+  /** seen from both sides */
+  two?: number;
+  /** one of the imported pieces (sets pack): drawn with their textures */
+  set?: boolean;
   tris: number;
   /** geometries that borrow this one's attributes (shareGeometry): they change with it */
   sharers?: THREE.BufferGeometry[];
@@ -50,6 +54,7 @@ interface Packed {
   lamps?: number[][];
   breakable?: number;
   soft?: number;
+  two?: number;
 }
 type Header = { kits: Record<string, { layers: string[]; objects: Packed[] }> };
 
@@ -134,7 +139,7 @@ export async function loadKits(pack: string, keep = false): Promise<Record<strin
       if (o.mesh) decode(f, o, geometry);
       const ko: KitObject = {
         name: o.name, geometry, min: new THREE.Vector3().fromArray(o.min), max: new THREE.Vector3().fromArray(o.max), ao: null,
-        colliders: o.colliders, car: o.car, light: o.light, lamps: o.lamps, breakable: o.breakable, soft: o.soft, tris: o.tris,
+        colliders: o.colliders, car: o.car, light: o.light, lamps: o.lamps, breakable: o.breakable, soft: o.soft, two: o.two, set: kname === 'sets', tris: o.tris,
       };
       if (o.ao) jobs.push(aoImage((ko.ao = aoTexture()), f, o.ao));
       else if (o.hasAo) {
@@ -156,9 +161,9 @@ export async function loadKits(pack: string, keep = false): Promise<Record<strin
   return out;
 }
 
-/** the light renderer's pack: the small cars join the others; the people's short indices are handed out by name */
-export async function litePeople(name: string, part: 'skin' | 'hair'): Promise<THREE.BufferAttribute | null> {
-  const [f] = await Promise.all([grab('lite', true), MeshoptDecoder.ready]);
+/** the people's short indices, by name: one the light renderer draws everybody with, and a shorter one for the crowd far off */
+export async function litePeople(name: string, part: 'skin' | 'hair' | 'skin2' | 'hair2'): Promise<THREE.BufferAttribute | null> {
+  const [f] = await Promise.all([grab('folk', true), MeshoptDecoder.ready]);
   const e = (f.header as unknown as { people: Record<string, Record<string, { verts: number; idx: number; i: [number, number] }>> }).people[name]?.[part];
   if (!e) return null;
   const idx = new Uint32Array(e.idx);
@@ -222,19 +227,24 @@ export class Scans {
   readonly albedo = new THREE.ExternalTexture() as unknown as THREE.DataArrayTexture;
   readonly normal = new THREE.ExternalTexture() as unknown as THREE.DataArrayTexture;
 
+  /** the cars' own set (made and loaded beside this one) */
+  cars!: Scans;
+  /** and the street furniture's */
+  sets!: Scans;
+
   constructor(private renderer: THREE.WebGLRenderer) {}
 
   async load(pack: string, gentle = false) {
     const f = await grab(pack);
-    const h = f.header as unknown as { size: number; layers: string[]; c: [number, number][]; n?: [number, number][] };
+    const h = f.header as unknown as { size: number; nsize?: number; layers: string[]; c: [number, number][]; n?: [number, number][] };
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     const state = this.renderer.state;
     const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
-    const make = (srgb: boolean) => {
+    const make = (srgb: boolean, size = h.size) => {
       const t = gl.createTexture()!;
       state.activeTexture(gl.TEXTURE0);
       state.bindTexture(gl.TEXTURE_2D_ARRAY, t);
-      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(h.size) + 1, srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, h.size, h.size, h.layers.length);
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.floor(Math.log2(size)) + 1, srgb ? gl.SRGB8_ALPHA8 : gl.RGBA8, size, size, h.layers.length);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -243,7 +253,7 @@ export class Scans {
       return t;
     };
     const pair: [WebGLTexture, [number, number][]][] = [[make(true), h.c]];
-    if (h.n) pair.push([make(false), h.n]); // (the light renderer's pack has colour alone)
+    if (h.n) pair.push([make(false, h.nsize), h.n]); // (the light renderer's pack has colour alone)
     const put = (t: WebGLTexture, i: number, bmp: ImageBitmap) => {
       state.activeTexture(gl.TEXTURE0);
       state.bindTexture(gl.TEXTURE_2D_ARRAY, t);
@@ -251,7 +261,7 @@ export class Scans {
       state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       state.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
       state.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
-      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, h.size, h.size, 1, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, bmp.width, bmp.height, 1, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
       bmp.close();
     };
     if (gentle)

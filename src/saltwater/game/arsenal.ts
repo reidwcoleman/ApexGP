@@ -211,6 +211,8 @@ export class Arsenal {
   readonly ammo = {} as Record<WeaponId, number>;
   reloadT = 0;
   private fireT = 0;
+  /** seconds since the last shot still count as a fight (peds.ts) */
+  hot = 0;
   private triggerHeld = false;
   /** 0..1: the gun comes up when you aim or shoot, and goes back down after */
   private aimK = 0;
@@ -491,6 +493,7 @@ export class Arsenal {
     G.aiming = alive && i.mouse(2) && s.fire !== 'melee';
     this.tickReload(dt);
     this.fireT -= dt;
+    this.hot -= dt;
     this.sinceShot += dt;
     const trigger = alive && i.locked && i.mouse(0);
     if (this.weapon === 'minigun') {
@@ -543,6 +546,7 @@ export class Arsenal {
     const id = fromCar ? this.driveByWeapon() : this.weapon;
     const s = WEAPONS[id];
     const G = this.g as unknown as G;
+    this.hot = 5;
     if (this.fireT > 0 || (this.reloadT > 0 && !fromCar)) return;
     if (s.fire === 'melee') {
       if (fromCar) return;
@@ -682,6 +686,7 @@ export class Arsenal {
       }
     }
     const hits: { t: number; ped: Human | null; car: Vehicle | null }[] = [];
+    g.peds.wake(origin, dir, wall);
     for (const h of this.targets()) {
       if (h.gibbed || h === g.me) continue;
       // (a limp body is hit where it lies, dead or not)
@@ -1335,6 +1340,7 @@ export class Arsenal {
     const dc = at.distanceTo(g.d.camera.position);
     g.audio.burst('boom', R < 4.5 ? 0.6 : 1, dc * 0.45);
     G.shake = Math.max(G.shake, Math.max(0, (R < 4.5 ? 0.35 : 1.0) - dc / 70));
+    g.peds.wakeNear(at.x, at.z, R * 1.15, LITE ? 6 : 14);
     g.peds.scare(at.x, at.z, 70);
     g.banks?.onBlast(at, R);
     for (const v of g.allVehicles) {

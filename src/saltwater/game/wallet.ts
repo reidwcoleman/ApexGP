@@ -64,9 +64,9 @@ export class Wallet {
 
 /** what a car costs new (anything not listed is priced by how quick it is) */
 const PRICES: Record<string, number> = {
-  compact: 9000, sedan: 18000, taxi: 21000, van: 24000, hatch: 27000, pickup: 31000, wagon: 29000, jeep: 38000, suv: 46000, police: 95000, limo: 120000,
-  classic: 72000, coupe: 64000, muscle: 78000, drift: 69000, rally: 98000, gt: 110000, sports: 145000, ta: 240000, tarpon: 320000, stiletto: 410000, vortex: 780000, roadster: 620000,
-  minnow: 5500, lowrider: 58000, medic: 80000, hopper: 125000, monster: 165000, fortress: 210000, bulwark: 240000, sovereign: 360000, barracuda: 860000, mako: 950000,
+  cart: 3500, wedge: 4200, minnow: 5500, retro: 6500, negotiator: 7000, fleet: 7500, town: 8200, wagon: 8800, compact: 12000, panel: 13000, hatch: 16000, sigil: 19000, sedan: 21000, sialia: 22000, taxi: 21000, van: 24000, lasley: 26000, minivan: 27000, suv: 31000, pickup: 33000, jeep: 34000, post: 28000, creme: 36000, utility: 38000, ranger: 39000, offroad: 42000,
+  boxtruck: 44000, flatbed: 46000, tow: 52000, garbage: 58000, bus: 70000, schoolbus: 48000, coupe: 48000, sovereign: 62000, rally: 68000, drift: 64000, fortress: 84000, gt: 72000, muscle: 78000, classic: 82000, medic: 80000, police: 95000, sports: 98000, hotrod: 105000, lowrider: 110000, limo: 120000, hopper: 125000, firetruck: 160000, monster: 165000, ta: 180000,
+  roadster: 210000, bulwark: 240000, tarpon: 290000, stiletto: 410000, vortex: 780000, barracuda: 860000, mako: 950000,
 };
 export function carPrice(type: string, spec: { vmax: number; accel: number }): number {
   return PRICES[type] ?? Math.round((spec.vmax * spec.vmax * spec.accel * 4.2) / 1000) * 1000;

@@ -102,6 +102,7 @@ export class Human {
     this.stuck.length = 0;
     this.wounds.clear();
     this.idleClip = 'idle';
+    this.lie = false;
     this.root.scale.setScalar(1);
     this.root.visible = this.visible = true;
     this.life++;
@@ -110,6 +111,7 @@ export class Human {
   /** go limp with this much speed (m/s) */
   private limp(vx: number, vy: number, vz: number) {
     if (this.rag || this.state === 'car') return;
+    this.lie = false;
     const sk = this.person.skeleton.bones;
     if (this.riseT <= 0) for (let i = 0; i < sk.length; i++) (this.stood[i] ??= new THREE.Quaternion()).copy(sk[i].quaternion);
     this.riseT = 0;
@@ -254,6 +256,9 @@ export class Human {
   /** the sidewalk's height under the person (set by the game from the city) */
   kerb = 0;
 
+  /** flat on their back (on a towel): which way their head points is `heading` turned round */
+  lie = false;
+
   /** something to do while standing about (a dance, a cheer) */
   idleClip = 'idle';
 
@@ -281,6 +286,12 @@ export class Human {
     }
     this.root.position.copy(this.pos);
     this.root.rotation.set(0, this.heading, 0);
+    if (this.lie) {
+      this.root.rotation.set(-Math.PI / 2, this.heading, 0, 'YXZ');
+      this.root.position.x += Math.sin(this.heading) * 0.9;
+      this.root.position.z += Math.cos(this.heading) * 0.9;
+      this.root.position.y += 0.11;
+    } else if (this.root.rotation.order !== 'XYZ') this.root.rotation.set(0, this.heading, 0, 'XYZ');
     if (this.visible) {
       this.owed += dt;
       if (this.every <= 1 || this.riseT > 0 || !(++this.tick % this.every)) {

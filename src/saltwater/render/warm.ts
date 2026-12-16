@@ -37,10 +37,11 @@ export function warmShaders(pipe: Pipeline, sky: Sky, scans: Scans) {
   put(makeKitMaterial({ ...tex, ao }), false);
   put(makeKitMaterial({ ...tex, ao, instanced: true, grime: true }), true);
   put(makeKitMaterial({ ...tex, instanced: true, grime: true }), true);
-  put(makeKitMaterial({ ...tex, ao, physical: true, car: true, instanced: true }), true);
-  put(makeKitMaterial({ ...tex, physical: true, car: true, instanced: true }), true);
-  put(makeKitMaterial({ ...tex, ao, physical: true, car: true }), false);
-  put(makeKitMaterial({ ...tex, physical: true, car: true }), false);
+  const cars = { albedo: scans.cars.albedo, normal: scans.cars.normal, tex: true };
+  put(makeKitMaterial({ ...cars, physical: true, car: true, instanced: true }), true);
+  put(makeKitMaterial({ ...cars, physical: true, car: true }), false);
+  put(makeKitMaterial(cars), true);
+  put(makeKitMaterial(cars), false);
   put(makeCarGlass(), true);
   put(makeCarGlass(), false);
   sky.prime(stage);

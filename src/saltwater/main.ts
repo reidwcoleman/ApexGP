@@ -95,6 +95,8 @@ async function boot() {
   setPeopleRest(false);
   const peopleP = loadPeople();
   const scans = new Scans(pipe.renderer);
+  scans.cars = new Scans(pipe.renderer);
+  scans.sets = new Scans(pipe.renderer);
   // the sky is tiny and comes first; with it the big shaders can be built while the rest downloads
   let stage: THREE.Scene | null = null;
   const warm = sky.load().then(async () => {
@@ -106,8 +108,14 @@ async function boot() {
   void grab(cityPack, true);
   void grab('cars', true);
   void grab(scanPack, true);
+  const carPack = LITE ? 'cartex_lite' : 'cartex';
+  void grab(carPack, true);
+  const setPack = LITE ? 'sets_lite' : 'sets', setTex = LITE ? 'settex_lite' : 'settex';
+  void grab(setPack, true);
+  void grab(setTex, true);
   if (LITE) void grab('lite', true);
-  const [{ buildings, props, buildings_lod: lod }, { cars }] = await Promise.all([loadKits(cityPack), loadKits('cars'), scans.load(scanPack), warm]);
+  const [{ buildings, props, buildings_lod: lod }, { cars }, { sets }] = await Promise.all([loadKits(cityPack), loadKits('cars'), loadKits(setPack), scans.load(scanPack), warm, scans.cars.load(carPack), scans.sets.load(setTex)]);
+  for (const [k, o] of sets.objects) props.objects.set(k, o);
   // (the light renderer's small cars)
   if (LITE) for (const [k, o] of (await loadKits('lite', true)).far.objects) cars.objects.set(k, o);
   const tex = scans;
@@ -209,6 +217,9 @@ async function boot() {
 
   // ---------------- behind the game: the full cars, the rest of the people, the other skies, the sharp scans
   const later = async () => {
+    const folk = game.crowd2.build(inFrame).then(() => mark('folk'));
+    // (the street fills first: it is what you see)
+    await Promise.race([folk, new Promise((r) => setTimeout(r, 12000))]);
     if (!LITE) await loadBodies(cars).then(() => mark('bodies'));
     else await loadBodies(buildings, 'blds').then(() => mark('blds'));
     for (const n of [...BODIES_M, ...BODIES_F, 'Pilot_Male_03']) if (!people.avatars.has(n)) people.avatars.set(n, await loadAvatar(n));
@@ -221,6 +232,7 @@ async function boot() {
         first = false;
       }
     }
+    await folk;
     await game.peds.mix(LITE ? 13 : 22, () => game.focus, inFrame);
     mark('everyone');
     await sky.rest();

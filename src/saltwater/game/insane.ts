@@ -294,6 +294,7 @@ export class Insane {
     this.g.shake = Math.max(this.g.shake, k);
   }
   private near(at: V3, r: number, dead = false): Human[] {
+    if (r < 30) this.g.peds.wakeNear(at.x, at.z, Math.min(r, 16), 6);
     return this.a.targets().filter((h) => !h.gibbed && (dead || h.alive) && h.visible !== false && Math.abs(h.pos.x - at.x) < r && Math.abs(h.pos.z - at.z) < r && Math.hypot(h.pos.x - at.x, h.pos.z - at.z) < r);
   }
   private loose(v: Vehicle, t = 5) {

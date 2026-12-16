@@ -1,0 +1,588 @@
+{
+ "licence": "CC Attribution 4.0 unless said otherwise",
+ "sets": {
+  "icetruck": {
+   "uid": "57ba94f1def5409d8588a15d497e1368",
+   "name": "Ice Cream Truck",
+   "by": "Pooi Woon Hoh",
+   "L": 6.4,
+   "tris": 9000,
+   "drop": "ground|plane|floor"
+  },
+  "pizzatruck": {
+   "uid": "f9faf8cfe0b44b6ca1dc146411bc651b",
+   "name": "Pizza Food Vendor Truck",
+   "by": "siapap",
+   "L": 6.2,
+   "tris": 8000
+  },
+  "hotdog": {
+   "uid": "d363905ab6db442789acf06e031e2b21",
+   "name": "New York Hot Dog Cart",
+   "by": "Outlier Spa",
+   "H": 2.5,
+   "tris": 5000,
+   "two": 1
+  },
+  "coffeecart": {
+   "uid": "1a97f872c1ac4a83a0132cd749d0b2a8",
+   "name": "Coffee Cart",
+   "by": "Outlier Spa",
+   "H": 2.45,
+   "tris": 8000,
+   "two": 1
+  },
+  "icecart": {
+   "uid": "4db2e349882a49e0b73e259d73257165",
+   "name": "Ice Cream Cart",
+   "by": "tylerlherring",
+   "H": 2.2,
+   "tris": 4500,
+   "two": 1
+  },
+  "fruitstall": {
+   "uid": "6bb15dc7056241bfac6ee747fc866e45",
+   "name": "market stall",
+   "by": "Kisielev Mikhail",
+   "H": 2.5,
+   "tris": 9000,
+   "drop": "floor|CScatter",
+   "two": 1
+  },
+  "lumpia": {
+   "uid": "bca4551289cb456dbf2de4ed91e4acfc",
+   "name": "煎饼车/Gerobak Lumpia",
+   "by": "billionlioe",
+   "H": 2.5,
+   "tris": 6000
+  },
+  "tikibar": {
+   "uid": "b13d13310ce6436a8e2a27bd81e44797",
+   "name": "TIKI BAR",
+   "by": "shirlanne",
+   "H": 3.6,
+   "tris": 9000
+  },
+  "metaltable": {
+   "uid": "3059668094e847e286d2a95716694b87",
+   "name": "Metallic garden table",
+   "by": "anDDDres",
+   "L": 2.2,
+   "tris": 3200
+  },
+  "patio": {
+   "uid": "37c3f6ee451f495ba183427a38a804b4",
+   "name": "Patio Set",
+   "by": "zhixson",
+   "H": 2.6,
+   "tris": 4000,
+   "two": 1
+  },
+  "bistro": {
+   "uid": "7193b868ef684578afd230a59ef9be8f",
+   "name": "Tables And Chairs",
+   "by": "OfekDavid",
+   "L": 1.9
+  },
+  "beachtable": {
+   "uid": "e559392994e04527b3f5ee35a8c3c418",
+   "name": "Beach table",
+   "by": "Jayson Stauffer",
+   "H": 2.6,
+   "two": 1
+  },
+  "picnic": {
+   "uid": "c962b28e2612421b9392d3ee403b9309",
+   "name": "Picnic Tables",
+   "by": "Caboose3d",
+   "L": 4.3
+  },
+  "beachchair": {
+   "uid": "57e9477018d244378302070a8738b566",
+   "name": "Beach Chair",
+   "by": "stealth86",
+   "H": 0.95,
+   "tris": 1500,
+   "two": 1,
+   "solid": false
+  },
+  "barstool": {
+   "uid": "518fe01989904bf48a4a04980bc578af",
+   "name": "Bar Stool",
+   "by": "CommonSpence",
+   "H": 0.78,
+   "solid": false
+  },
+  "lifetower": {
+   "uid": "2f147eeb428847f7b06244026db6c07e",
+   "name": "Lifeguard Tower",
+   "by": "Sololopenko",
+   "H": 5.2,
+   "tris": 6000
+  },
+  "ferris_base": {
+   "uid": "675ab80b477b40f280b7311f81fee730",
+   "name": "Ferris wheel",
+   "by": "David Aganov",
+   "K": 0.62,
+   "pick": "mount|block/",
+   "drop": "plane",
+   "keep": 1,
+   "tris": 3000
+  },
+  "ferris_wheel": {
+   "uid": "675ab80b477b40f280b7311f81fee730",
+   "name": "Ferris wheel",
+   "by": "David Aganov",
+   "K": 0.62,
+   "pick": "/wheel/",
+   "hub": 1,
+   "tris": 4800,
+   "solid": false
+  },
+  "ferris_cabin": {
+   "uid": "675ab80b477b40f280b7311f81fee730",
+   "name": "Ferris wheel",
+   "by": "David Aganov",
+   "K": 0.62,
+   "pick": "polySurface731/",
+   "hub": 1,
+   "tris": 700,
+   "solid": false
+  },
+  "stage": {
+   "uid": "d5c7733d06d24947bf60b3a0fe203f69",
+   "name": "Simple Concert Stage",
+   "by": "gluttonia",
+   "L": 13,
+   "tris": 6400
+  },
+  "djbooth": {
+   "uid": "31fe3b72d76842b1bcd0660a02f8ac09",
+   "name": "DJ RoomV01",
+   "by": "nyu_grad_alley_2020",
+   "L": 4.2,
+   "tris": 6000
+  },
+  "speaker": {
+   "uid": "d1830b98d13b43619e704ca96f0f3663",
+   "name": "PA concert bass_speaker - clean",
+   "by": "cabriocat",
+   "H": 1.1
+  },
+  "surfboards": {
+   "uid": "b1ba04cd49ef417db7c5f5bfdd7d2ff0",
+   "name": "Low Poly Surfboards",
+   "by": "gabrielmendesm",
+   "H": 2.0,
+   "two": 1
+  },
+  "beachball": {
+   "uid": "c915a99e9bae4dbe8dd7be3215e19ba0",
+   "name": "Beach Ball (Free Download)",
+   "by": "Riku_Tatsu",
+   "H": 0.42,
+   "tris": 500,
+   "solid": false
+  },
+  "cooler": {
+   "uid": "2d02192c6be8434f9bb74de4e8a67ca4",
+   "name": "Cooler Box",
+   "by": "Guy in a Poncho",
+   "H": 0.75,
+   "tris": 800,
+   "solid": false
+  },
+  "hoop": {
+   "uid": "a30a5de53a6748c39cbd2923946b5993",
+   "name": "Basketball Hoop Panel",
+   "by": "Nimrod Assaf",
+   "H": 3.9,
+   "tris": 3000,
+   "two": 1
+  },
+  "miniramp": {
+   "uid": "de4840bea4684b85a5306f73bcd20ffe",
+   "name": "Backyard Mini",
+   "by": "benjimanwilson947",
+   "L": 9,
+   "solid": false
+  },
+  "playground": {
+   "uid": "7901a2157cd94deda3d1e9621f9f04fc",
+   "name": "Playground",
+   "by": "Tetiana_Andronova",
+   "L": 14,
+   "tris": 8000,
+   "solid": false,
+   "two": 1
+  },
+  "benchpress": {
+   "uid": "bdc274649c234c188d2d4f4c732acb1c",
+   "name": "Incline Bench",
+   "by": "Sousinho",
+   "H": 1.15,
+   "tris": 2500
+  },
+  "ring": {
+   "uid": "5186fa82e0cc46ada580f72c1940e465",
+   "name": "Professional Boxing Ring Arena",
+   "by": "Inditrion Dradnon",
+   "L": 7,
+   "pick": "ring|rope|post|.",
+   "tris": 4000
+  },
+  "guitar": {
+   "uid": "4eeb8f55c0de4521af948a343094baa4",
+   "name": "DD Acoustic Guitar",
+   "by": "piscopancer",
+   "H": 1.0,
+   "tris": 2000,
+   "solid": false
+  },
+  "conga": {
+   "uid": "1d13ba6ff9974679a995692d4392d648",
+   "name": "Conga drum",
+   "by": "makou",
+   "H": 0.8,
+   "solid": false
+  },
+  "grill": {
+   "uid": "cef10222f7fa40e183d0ee8e35652ed5",
+   "name": "Propane Grill",
+   "by": "ghostbusterjeffrey",
+   "L": 1.4,
+   "tris": 3000
+  },
+  "balloon": {
+   "uid": "7dc8c30e10cc46a1a052e7a30cab8a83",
+   "name": "Hot Air Balloon",
+   "by": "protima",
+   "H": 24,
+   "solid": false
+  },
+  "yacht": {
+   "uid": "0dd451f295d049cea20c17d3ffa87ee3",
+   "name": "Yacht",
+   "by": "Sergei",
+   "L": 34,
+   "tris": 8500
+  },
+  "sailboat": {
+   "uid": "76d0b1e24be14d2f9a524bfce3001aeb",
+   "name": "Sailboat",
+   "by": "Sergei",
+   "L": 12,
+   "two": 1
+  },
+  "cruise": {
+   "uid": "bb782326932e4c179e34f3d6c8e36b86",
+   "name": "Cruise Ship",
+   "by": "farhad.Guli",
+   "L": 230,
+   "tris": 18000,
+   "far": 3500
+  },
+  "fisher": {
+   "uid": "385b039e95754dca8d8c045ed0c515cf",
+   "name": "Fisher boat",
+   "by": "Batuhan13",
+   "L": 8.5,
+   "tris": 7000
+  },
+  "rowboat": {
+   "uid": "f4b38ccf5ffb46018aa7931c0e106654",
+   "name": "Fishing boat",
+   "by": "Pabooklas",
+   "L": 3.6,
+   "tris": 2500
+  },
+  "towercrane": {
+   "uid": "49851dc7a51b43bda6aea06856c26a85",
+   "name": "Tower Crane",
+   "by": "Chamod1999",
+   "H": 52,
+   "tris": 9000,
+   "far": 1400,
+   "boxes": [
+    [
+     0,
+     0,
+     2.6,
+     2.6,
+     0,
+     50
+    ]
+   ]
+  },
+  "scaffold": {
+   "uid": "56c63eb16e5b479883cf3189932b38c9",
+   "name": "Scaffolding",
+   "by": "Gunnar Correa",
+   "L": 9,
+   "tris": 7000
+  },
+  "shed_scaffold": {
+   "uid": "a73967fe00f6418d838f8b57e69e7b43",
+   "name": "New York Scaffolding",
+   "by": "s4shko",
+   "H": 4.2
+  },
+  "forklift": {
+   "uid": "8ab650b3982243f8b661142de50f79c9",
+   "name": "Forklift low poly",
+   "by": "Ricardo Sanchez",
+   "H": 2.2
+  },
+  "pallets": {
+   "uid": "18fbfb830f294b44aa8dff530cc2ea12",
+   "name": "Low Poly | Pallets",
+   "by": "Anna Denisova",
+   "L": 2.4
+  },
+  "cargo": {
+   "uid": "772f4be391a245f699c54e6cf157c58d",
+   "name": "Classic Shipping Container (Free/Gameready)",
+   "by": "Sebastian Webster",
+   "L": 8,
+   "tris": 5000
+  },
+  "oiltank": {
+   "uid": "374a3d2f72364ad9bdaf29197ca2f843",
+   "name": "old oil tank",
+   "by": "Kwon_Hyuk",
+   "L": 4
+  },
+  "chemtank": {
+   "uid": "63c001e74ff5402fbcf1338479c9c0c5",
+   "name": "Chemical tank",
+   "by": "Mkc",
+   "H": 4,
+   "tris": 4000
+  },
+  "jersey": {
+   "uid": "23c4dfca76a24bf0b21894847867af2a",
+   "name": "Barrier & Traffic Cone Pack",
+   "by": "Sabri Ayeş",
+   "K": 0.9,
+   "pick": "Object_15/|Object_15 |short_barrier "
+  },
+  "jersey_sign": {
+   "uid": "23c4dfca76a24bf0b21894847867af2a",
+   "name": "Barrier & Traffic Cone Pack",
+   "by": "Sabri Ayeş",
+   "K": 0.9,
+   "pick": "short_barrier_signed"
+  },
+  "drum": {
+   "uid": "23c4dfca76a24bf0b21894847867af2a",
+   "name": "Barrier & Traffic Cone Pack",
+   "by": "Sabri Ayeş",
+   "H": 1.0,
+   "pick": "None.001"
+  },
+  "roadsign_warn": {
+   "uid": "23c4dfca76a24bf0b21894847867af2a",
+   "name": "Barrier & Traffic Cone Pack",
+   "by": "Sabri Ayeş",
+   "H": 1.1,
+   "pick": "warning_sing"
+  },
+  "dumpster": {
+   "uid": "b9ec48bea3544743a72590a979c68a63",
+   "name": "Low Poly | Dumpsters",
+   "by": "Anna Denisova",
+   "K": 1,
+   "pick": ".",
+   "tris": 3200
+  },
+  "bags": {
+   "uid": "9e769751ac3a4b6a893a5719349b78ca",
+   "name": "Garbage bags",
+   "by": "DJMaesen",
+   "H": 0.75,
+   "solid": false
+  },
+  "acbox": {
+   "uid": "2ee631cfd24542b4b47eb6d88b34d4a8",
+   "name": "Mitsubishi AC unit",
+   "by": "ZobboZ",
+   "H": 0.9
+  },
+  "duct": {
+   "uid": "bf8ad1cec1a44d74b57d343932226d5e",
+   "name": "Wall Vents A",
+   "by": "TUGBOAT GAMES",
+   "L": 5,
+   "tris": 2600,
+   "far": 500
+  },
+  "dish": {
+   "uid": "929f056abe02416da19d7b1aa805d235",
+   "name": "Rusty House Satellite Dish",
+   "by": "TomasKiniulis",
+   "H": 1.7,
+   "solid": false
+  },
+  "roofwater": {
+   "uid": "1745c92e50b441c6bf6588e11cdba538",
+   "name": "Overhead Water tank",
+   "by": "Nodeaxis Interactive",
+   "H": 2.1
+  },
+  "payphone": {
+   "uid": "d86b8632da384514965b9d920815334e",
+   "name": "Public Phone Booth",
+   "by": "tribhuvantechnoart",
+   "H": 2.3,
+   "tris": 3000
+  },
+  "atm": {
+   "uid": "22ca75eb5e0d4ee0a02c5b5100a55006",
+   "name": "ATM Machine",
+   "by": "oscarherry3d",
+   "H": 1.6,
+   "tris": 2000
+  },
+  "cctv": {
+   "uid": "e69d5eb37ffb4f188e4d3c84a5d79cdc",
+   "name": "CCTV Camera",
+   "by": "Smoggybeard",
+   "L": 0.5,
+   "tris": 900,
+   "solid": false
+  },
+  "fountain": {
+   "uid": "952a9c257db641229902c36abb97e8bc",
+   "name": "Medieval Fountain Empty (Free)",
+   "by": "wolfgar74",
+   "H": 4.2
+  },
+  "bike": {
+   "uid": "4cc719f387cb4cb4aea6e12a27e06e2e",
+   "name": "Yellow bicycle",
+   "by": "Tatyana Volkova",
+   "L": 1.75,
+   "tris": 4500,
+   "solid": false,
+   "two": 1
+  },
+  "trike": {
+   "uid": "25aa85eeba944baea33ce5cde985ca49",
+   "name": "Bicycle",
+   "by": "Lyskilde",
+   "L": 1.8,
+   "tris": 4500,
+   "solid": false,
+   "two": 1
+  },
+  "scooter": {
+   "uid": "5e9b5072b2224ba982366490ad5f31d9",
+   "name": "Old Scooter",
+   "by": "Nadia Ribitis",
+   "L": 1.8,
+   "breakable": 1
+  },
+  "motorbike": {
+   "uid": "13771fe558604aedae09b5157029e790",
+   "name": "Motorcycle - Custom Bike \"JAWA\" (LOW-POLY)",
+   "by": "kreems",
+   "L": 2.1,
+   "tris": 9000
+  },
+  "urn": {
+   "uid": "ea1e03b01f8d45039d900e379f1f87d0",
+   "name": "Flower pot",
+   "by": "Ryoce",
+   "H": 1.0
+  },
+  "motelsign": {
+   "uid": "c64f69ab7a6e4674826de6600f1a61d6",
+   "name": "Mojave Motel Sign",
+   "by": "aocrisan",
+   "H": 9,
+   "tris": 5000,
+   "far": 700,
+   "two": 1
+  },
+  "cocktails": {
+   "uid": "1698da3aa0c94ac2bdbc0f38ad178e04",
+   "name": "Game Ready Cocktails Neon Sign",
+   "by": "jQueary",
+   "L": 3.6,
+   "tris": 6000,
+   "far": 600,
+   "solid": false,
+   "glow": "neon|light|tube|letter"
+  },
+  "monstera": {
+   "uid": "3ee280726f1f496e9b2377d43b4cbb2d",
+   "name": "Tropical Plant",
+   "by": "alint",
+   "H": 1.1,
+   "leafy": 1,
+   "solid": false
+  },
+  "dieffen": {
+   "uid": "e5afe9e21dde4b11a951b7c8a286e56c",
+   "name": "Tropical Plant 2",
+   "by": "evolveduk",
+   "H": 1.5,
+   "tris": 2600,
+   "leafy": 1,
+   "solid": false
+  },
+  "banana": {
+   "uid": "85695b82c7ba4b3497a663616cc3bf25",
+   "name": "Banana Plant",
+   "by": "evolveduk",
+   "H": 3.6,
+   "tris": 3600,
+   "leafy": 1,
+   "solid": false
+  },
+  "cocopalm": {
+   "uid": "26e787f2ff2e4c0fb004c3b0210805a3",
+   "name": "Coconut Palm",
+   "by": "evolveduk",
+   "H": 11,
+   "tris": 6500,
+   "far": 700,
+   "leafy": 1,
+   "boxes": [
+    [
+     0,
+     0,
+     0.5,
+     0.5,
+     0,
+     8
+    ]
+   ]
+  },
+  "gullfly": {
+   "uid": "dc42ffc81c86480e9e7f7752fa134174",
+   "name": "Seagull",
+   "by": "Dayvable",
+   "L": 1.2,
+   "tris": 900,
+   "solid": false,
+   "two": 1
+  },
+  "cashcase": {
+   "uid": "6470ac1ca16f4769b65055a461bfe57a",
+   "name": "Suitcase Full of Money - #SuitcaseChallenge",
+   "by": "MMKH",
+   "L": 0.6,
+   "solid": false
+  },
+  "laptop": {
+   "uid": "7d870e900889481395b4a575b9fa8c3e",
+   "name": "Laptop",
+   "by": "Aullwen",
+   "L": 0.36,
+   "tris": 1200,
+   "solid": false
+  }
+ }
+}

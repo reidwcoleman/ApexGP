@@ -1,0 +1,537 @@
+{
+ "size": 512,
+ "layers": [
+  {
+   "name": "flat",
+   "file": null
+  },
+  {
+   "name": "solar_bottom",
+   "file": "t01"
+  },
+  {
+   "name": "solar_headlights",
+   "file": "t02"
+  },
+  {
+   "name": "solar_tier",
+   "file": "t03"
+  },
+  {
+   "name": "corr_interior",
+   "file": "t04"
+  },
+  {
+   "name": "corr_lights",
+   "file": "t05"
+  },
+  {
+   "name": "Material_573",
+   "file": "t06"
+  },
+  {
+   "name": "Material_1016",
+   "file": "t07"
+  },
+  {
+   "name": "GEN4DR_INTERIOR",
+   "file": "t08"
+  },
+  {
+   "name": "UCB_BOTTOM",
+   "file": "t09"
+  },
+  {
+   "name": "Riverside88_lights",
+   "file": "t10"
+  },
+  {
+   "name": "Numberplates",
+   "file": "t11"
+  },
+  {
+   "name": "RB4_StampedEuro_black",
+   "file": "t12"
+  },
+  {
+   "name": "MODERNHATCH_body",
+   "file": "t13"
+  },
+  {
+   "name": "MODERNHATCH_body",
+   "file": "t14"
+  },
+  {
+   "name": "MODERNHATCH_INTERIOR",
+   "file": "t15"
+  },
+  {
+   "name": "WX220_brakes_1s",
+   "file": "t16"
+  },
+  {
+   "name": "WX220_tier_1t",
+   "file": "t17"
+  },
+  {
+   "name": "WX220_ucb_bottom",
+   "file": "t18"
+  },
+  {
+   "name": "WX220_ucb_grill",
+   "file": "t19"
+  },
+  {
+   "name": "WX220_ucb_doorshut",
+   "file": "t20"
+  },
+  {
+   "name": "WX220_rim_colour",
+   "file": "t21"
+  },
+  {
+   "name": "Numberplates",
+   "file": "t22"
+  },
+  {
+   "name": "Material_31",
+   "file": "t23"
+  },
+  {
+   "name": "SHVAN95_HEADLIGHTS",
+   "file": "t24"
+  },
+  {
+   "name": "GENERIC_BADGES",
+   "file": "t25"
+  },
+  {
+   "name": "RIMSTOCK_01",
+   "file": "t26"
+  },
+  {
+   "name": "Taxi_old_bodycolour",
+   "file": "t27"
+  },
+  {
+   "name": "GENERIC_LIGHT_GLASS",
+   "file": "t28"
+  },
+  {
+   "name": "RIMSTOCK_05",
+   "file": "t29"
+  },
+  {
+   "name": "Riverside88_lights",
+   "file": "t30"
+  },
+  {
+   "name": "Bodycolor",
+   "file": "t31"
+  },
+  {
+   "name": "RIMMUSCLE_01",
+   "file": "t32"
+  },
+  {
+   "name": "krmlgtbdy85_headlights",
+   "file": "t33"
+  },
+  {
+   "name": "GENERIC_BADGES",
+   "file": "t34"
+  },
+  {
+   "name": "RB3_StampedEuro_chrome",
+   "file": "t35"
+  },
+  {
+   "name": "Riverside88_lights",
+   "file": "t36"
+  },
+  {
+   "name": "RM4_StragarSt8_rim",
+   "file": "t37"
+  },
+  {
+   "name": "wp_tire_01",
+   "file": "t38"
+  },
+  {
+   "name": "Material_2061",
+   "file": "t39"
+  },
+  {
+   "name": "GENERIC_BADGES",
+   "file": "t40"
+  },
+  {
+   "name": "RIMSTOCK_04",
+   "file": "t41"
+  },
+  {
+   "name": "wp_tire_offroad",
+   "file": "t42"
+  },
+  {
+   "name": "RO3_Stamped",
+   "file": "t43"
+  },
+  {
+   "name": "krmlgtbdy85_headlights",
+   "file": "t44"
+  },
+  {
+   "name": "RS8_Rally_rim",
+   "file": "t45"
+  },
+  {
+   "name": "plastic_lights",
+   "file": "t46"
+  },
+  {
+   "name": "body",
+   "file": "t47"
+  },
+  {
+   "name": "brakes",
+   "file": "t48"
+  },
+  {
+   "name": "tire",
+   "file": "t49"
+  },
+  {
+   "name": "Material_1402",
+   "file": "t50"
+  },
+  {
+   "name": "chrome",
+   "file": "t51"
+  },
+  {
+   "name": "body",
+   "file": "t52"
+  },
+  {
+   "name": "plastic",
+   "file": "t53"
+  },
+  {
+   "name": "light",
+   "file": "t54"
+  },
+  {
+   "name": "material",
+   "file": "t55"
+  },
+  {
+   "name": "tire",
+   "file": "t56"
+  },
+  {
+   "name": "bottom",
+   "file": "t57"
+  },
+  {
+   "name": "Material_1309",
+   "file": "t58"
+  },
+  {
+   "name": "ucb_grill",
+   "file": "t59"
+  },
+  {
+   "name": "DSV2581_BODYCOLOUR",
+   "file": "t60"
+  },
+  {
+   "name": "BRAKES_UCB",
+   "file": "t61"
+  },
+  {
+   "name": "DSV2581_interior",
+   "file": "t62"
+  },
+  {
+   "name": "RIMSPORT_03_1",
+   "file": "t63"
+  },
+  {
+   "name": "GENERIC_LIGHT_GLASS",
+   "file": "t64"
+  },
+  {
+   "name": "UCB_GLASS_CLEAN",
+   "file": "t65"
+  },
+  {
+   "name": "GENSPORT_INTERIOR",
+   "file": "t66"
+  },
+  {
+   "name": "RIMSPORT_03_2",
+   "file": "t67"
+  },
+  {
+   "name": "bottom",
+   "file": "t68"
+  },
+  {
+   "name": "rivets",
+   "file": "t69"
+  },
+  {
+   "name": "tier",
+   "file": "t70"
+  },
+  {
+   "name": "material",
+   "file": "t71"
+  },
+  {
+   "name": "lasley67_interior",
+   "file": "t72"
+  },
+  {
+   "name": "RIMSTOCK_01_3",
+   "file": "t73"
+  },
+  {
+   "name": "w451_lights",
+   "file": "t74"
+  },
+  {
+   "name": "GENERIC_BADGES",
+   "file": "t75"
+  },
+  {
+   "name": "krmlgtbdy85_interior",
+   "file": "t76"
+  },
+  {
+   "name": "RIMOFFROAD_01_3",
+   "file": "t77"
+  },
+  {
+   "name": "GENERIC_BADGES",
+   "file": "t78"
+  },
+  {
+   "name": "Body",
+   "file": "t79"
+  },
+  {
+   "name": "RB7_StampedHorace",
+   "file": "t80"
+  },
+  {
+   "name": "F700V_body",
+   "file": "t81"
+  },
+  {
+   "name": "F700V_RIM",
+   "file": "t82"
+  },
+  {
+   "name": "krmlgtbdy85_headlights",
+   "file": "t83"
+  },
+  {
+   "name": "RIMSTOCK_02_1",
+   "file": "t84"
+  },
+  {
+   "name": "material",
+   "file": "t85"
+  },
+  {
+   "name": "lasley67_interior",
+   "file": "t86"
+  },
+  {
+   "name": "RIMSPORT_05",
+   "file": "t87"
+  },
+  {
+   "name": "material",
+   "file": "t88"
+  },
+  {
+   "name": "tire",
+   "file": "t89"
+  },
+  {
+   "name": "Body",
+   "file": "t90"
+  },
+  {
+   "name": "RO2_Duster_white",
+   "file": "t91"
+  },
+  {
+   "name": "BODY",
+   "file": "t92"
+  },
+  {
+   "name": "BOTTOM",
+   "file": "t93"
+  },
+  {
+   "name": "PLASTIC",
+   "file": "t94"
+  },
+  {
+   "name": "GENERIC_BADGES",
+   "file": "t95"
+  },
+  {
+   "name": "RIMSTOCK_06",
+   "file": "t96"
+  },
+  {
+   "name": "plastic",
+   "file": "t97"
+  },
+  {
+   "name": "metal_grid",
+   "file": "t98"
+  },
+  {
+   "name": "Material_28",
+   "file": "t99"
+  },
+  {
+   "name": "bottom",
+   "file": "t100"
+  },
+  {
+   "name": "Chrome_lights",
+   "file": "t101"
+  },
+  {
+   "name": "rimstock_14",
+   "file": "t102"
+  },
+  {
+   "name": "body",
+   "file": "t103"
+  },
+  {
+   "name": "chrome",
+   "file": "t104"
+  },
+  {
+   "name": "Material_362",
+   "file": "t105"
+  },
+  {
+   "name": "citybus",
+   "file": "t106"
+  },
+  {
+   "name": "CityBus_optics",
+   "file": "t107"
+  },
+  {
+   "name": "CityBus_decals",
+   "file": "t108"
+  },
+  {
+   "name": "schoolbus_tex",
+   "file": "t109"
+  },
+  {
+   "name": "decals_tex_1",
+   "file": "t110"
+  },
+  {
+   "name": "firetruck",
+   "file": "t111"
+  },
+  {
+   "name": "firetruck_glass_0",
+   "file": "t112"
+  },
+  {
+   "name": "firetruck_decals",
+   "file": "t113"
+  },
+  {
+   "name": "garbagetruck_tex",
+   "file": "t114"
+  },
+  {
+   "name": "towtruck",
+   "file": "t115"
+  },
+  {
+   "name": "postvan",
+   "file": "t116"
+  },
+  {
+   "name": "postvan_decal",
+   "file": "t117"
+  },
+  {
+   "name": "cervicetruck_tex",
+   "file": "t118"
+  },
+  {
+   "name": "decals_tex_0",
+   "file": "t119"
+  },
+  {
+   "name": "Body_7",
+   "file": "t120"
+  },
+  {
+   "name": "Optics_7",
+   "file": "t121"
+  },
+  {
+   "name": "Wheel_6",
+   "file": "t122"
+  },
+  {
+   "name": "Body_7",
+   "file": "t123"
+  },
+  {
+   "name": "Body_3",
+   "file": "t124"
+  },
+  {
+   "name": "Wheel_2",
+   "file": "t125"
+  },
+  {
+   "name": "Body_2",
+   "file": "t126"
+  },
+  {
+   "name": "Wheel_1",
+   "file": "t127"
+  },
+  {
+   "name": "Body_5",
+   "file": "t128"
+  },
+  {
+   "name": "Wheel_4",
+   "file": "t129"
+  },
+  {
+   "name": "Body_6",
+   "file": "t130"
+  },
+  {
+   "name": "Wheel_5",
+   "file": "t131"
+  },
+  {
+   "name": "leather",
+   "file": "t132"
+  }
+ ]
+}

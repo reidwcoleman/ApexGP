@@ -4,6 +4,7 @@ import type { PeopleKit } from '../../people/Humans';
 import { Human, randomLook } from '../entities/human';
 import type { CollisionWorld } from '../physics/collide';
 import { LITE } from '../lite/lite';
+import { Crowd, type Folk, type Spot } from '../world/crowd';
 
 /**
  * Pedestrians on the sidewalks: each walks a sidewalk (edge, side) towards a junction, picks
@@ -24,6 +25,12 @@ interface PedAI {
   goal: THREE.Vector2 | null;
   /** its place in the crowd (gather.ts) */
   stand?: { x: number; z: number; clip: string } | null;
+  /** how far across the pavement they keep (0 kerb .. 1 wall) */
+  off?: number;
+  /** out of the crowd (world/crowd.ts), with a place of their own there */
+  spot?: Spot | null;
+  /** along the way between the spot's two ends */
+  k?: number;
   /** at their post (a bank's staff): they stand here, and get down when frightened. `own`: not one of the pool */
   post?: { x: number; z: number; heading: number; y: number; own: boolean };
 }
@@ -37,6 +44,11 @@ export class Peds {
   private spawnT = 0;
   /** everybody is wanted here (gather.ts): they run over, whatever is going on, and dance */
   gather: { x: number; z: number } | null = null;
+  /** everybody else in town: the ones near you step out of it */
+  crowd: Crowd | null = null;
+  /** there is shooting (or about to be): people further off are made real too */
+  alert = false;
+  private made = 0;
   private r = Math.random;
 
   constructor(private map: CityMap, private kit: PeopleKit, private scene: THREE.Scene, private world: CollisionWorld, private groundY: (x: number, z: number) => number, private kerbY: (x: number, z: number) => number) {}
@@ -58,12 +70,82 @@ export class Peds {
     for (const h of [...this.list]) if (h.standin && h.pos.distanceTo(focus()) > 32) this.despawn(h);
   }
 
-  private walkPoint(edgeId: number, side: number, s: number, out = new THREE.Vector2()) {
+  /** somebody in the crowd becomes a real person, in the same clothes, doing the same thing */
+  adopt(f: Folk, must = false): Human | null {
+    const C = this.crowd!, name = C.bodyName(f);
+    let i = this.pool.findIndex((h) => !h.standin && h.person.asset.body.meta.name === name), h: Human;
+    if (i >= 0) h = this.pool.splice(i, 1)[0];
+    else {
+      // (nobody of that build is free: a new one, if there hasn't just been one)
+      if (this.made > 0 && !must) return null;
+      this.made = 4;
+      if (this.pool.length > 26) this.pool.shift()!.dispose();
+      const look = randomLook(this.r, this.kit.avatars.get(name)?.meta.female);
+      h = new Human(this.kit, { ...look, body: name, head: name }, LITE);
+    }
+    h.revive();
+    h.state = 'idle';
+    h.health = 100;
+    h.downT = 0;
+    h.pos.set(f.x, f.y, f.z);
+    h.kerb = f.y;
+    h.vel.set(0, 0);
+    h.heading = f.h;
+    const u = (h.person.body.material as THREE.Material).userData.cloth as Record<string, THREE.IUniform>;
+    u.uTopC.value.copy(f.tint);
+    u.uTint.value = f.dyed;
+    u.uMode.value = f.dyed > 0 ? 1 : 0;
+    h.person.root.children[0].scale.setScalar(f.size);
+    h.ai = { edge: f.edge, side: f.side, dir: f.dir, s: f.s, off: f.off, speed: f.speed, pause: f.pause, fear: f.fear, fleeFrom: new THREE.Vector2(f.x - f.fx, f.z - f.fz), goal: f.goal ? new THREE.Vector2(f.goal.x, f.goal.z) : null, spot: f.spot, k: f.s } as PedAI;
+    if (f.with && !f.spot) {
+      const g = f.with, ai = h.ai as PedAI;
+      Object.assign(ai, { edge: g.edge, side: g.side, dir: g.dir, s: g.s, off: 0.55 });
+    }
+    if (f.spot) {
+      h.idleClip = f.spot.clip;
+      h.lie = !!f.spot.lie;
+    } else if (f.clip === 'walk' || f.clip === 'jog') h.vel.set(Math.sin(f.h) * f.speed, Math.cos(f.h) * f.speed);
+    const s = f.spot;
+    C.drop(f);
+    if (s) s.taken = f; // (the place is still theirs)
+    this.scene.add(h.root);
+    this.list.push(h);
+    h.move(1e-3, new THREE.Vector2(h.vel.x, h.vel.y), null, this.groundY);
+    return h;
+  }
+
+  /** they have been left behind: back into the crowd */
+  private melt(h: Human): boolean {
+    const C = this.crowd!, ai = h.ai as PedAI, u = (h.person.body.material as THREE.Material).userData.cloth as Record<string, THREE.IUniform>;
+    const f = C.take(h.person.asset.body.meta.name, u.uTopC.value, u.uMode.value ? u.uTint.value : 0, h.person.root.children[0].scale.y);
+    if (!f) return false;
+    Object.assign(f, { x: h.pos.x, y: h.pos.y, z: h.pos.z, h: h.heading, edge: ai.edge, side: ai.side, dir: ai.dir, s: ai.s, off: ai.off ?? 0.55, speed: ai.speed, pause: ai.pause, goal: ai.goal ? { x: ai.goal.x, z: ai.goal.y } : null, clip: ai.speed > 2 ? 'jog' : 'walk' });
+    if (ai.spot) {
+      f.spot = ai.spot;
+      ai.spot.taken = f;
+      f.clip = ai.spot.to ? f.clip : ai.spot.clip;
+      f.s = ai.k ?? 0;
+      if (!ai.spot.to) (f.x = ai.spot.x), (f.y = ai.spot.y), (f.z = ai.spot.z), (f.h = ai.spot.h);
+    } else if (ai.pause > 0) f.clip = 'idle';
+    ai.spot = null;
+    this.despawn(h);
+    return true;
+  }
+
+  /** whoever a shot may be about to meet steps out of the crowd first */
+  wake(o: THREE.Vector3, d: THREE.Vector3, range: number, most = 3) {
+    if (this.crowd) for (const f of this.crowd.along(o, d, range).slice(0, most)) this.adopt(f, true);
+  }
+  wakeNear(x: number, z: number, r: number, most = 10) {
+    if (this.crowd) for (const f of this.crowd.near(x, z, r).slice(0, most)) this.adopt(f, true);
+  }
+
+  private walkPoint(edgeId: number, side: number, s: number, out = new THREE.Vector2(), off = 0.55) {
     const e = this.map.edges[edgeId];
     const rd = this.map.roads[e.road];
     const a = this.map.nodes[e.a];
-    const off = rd.width / 2 + rd.walk * 0.55;
-    return out.set(a.x + e.dx * s - e.dz * off * side, a.z + e.dz * s + e.dx * off * side);
+    const o = rd.width / 2 + rd.walk * off;
+    return out.set(a.x + e.dx * s - e.dz * o * side, a.z + e.dz * s + e.dx * o * side);
   }
 
   private spawn(focus: THREE.Vector3) {
@@ -116,6 +198,8 @@ export class Peds {
   }
 
   despawn(h: Human) {
+    const sp = (h.ai as PedAI | null)?.spot;
+    if (sp && this.crowd) this.crowd.vacate(sp, h.alive ? 5 : 150);
     const own = (h.ai as PedAI | null)?.post?.own;
     const i = this.list.indexOf(h);
     if (i >= 0) this.list.splice(i, 1);
@@ -129,6 +213,7 @@ export class Peds {
 
   /** a noise / danger at (x, z): people within r panic */
   scare(x: number, z: number, r: number) {
+    this.crowd?.scare(x, z, r);
     for (const h of this.list) {
       const ai = h.ai as PedAI;
       if (!ai || !h.alive) continue;
@@ -146,7 +231,22 @@ export class Peds {
 
   update(dt: number, focus: THREE.Vector3, cars: { pos: THREE.Vector3; vel: THREE.Vector2; speed: number; halfL: number; halfW: number; yaw: number }[]) {
     this.spawnT -= dt;
-    if (this.spawnT <= 0 && this.list.length < this.max) {
+    this.made--;
+    const C = this.crowd?.ready && !this.gather ? this.crowd : null;
+    if (C) {
+      // the nearest of the crowd become real, the furthest of the real go back to it
+      const v = cars.find((c) => c.pos === focus), R = Crowd.NEAR + (this.alert ? (LITE ? 6 : 14) : 0) + (v ? Math.min(26, v.speed * 0.7) : 0), FAR = Math.max(Crowd.FAR, R + 8);
+      for (let i = this.list.length - 1; i >= 0; i--) {
+        const h = this.list[i], ai = h.ai as PedAI;
+        if (!h.alive || ai.post || ai.fear > 0 || h.rag || h.state === 'down' || h.frozen || h.bled || h.lost.size || h.stuck.length) continue;
+        if (Math.hypot(h.pos.x - focus.x, h.pos.z - focus.z) > FAR) this.melt(h);
+      }
+      let room = this.max - this.list.length;
+      if (room > 0) {
+        const near = C.folk.map((f) => [Math.hypot(f.x - focus.x, f.z - focus.z), f] as const).filter((q) => q[0] < R).sort((a, b) => a[0] - b[0]);
+        for (const [, f] of near.slice(0, 4)) if (room-- > 0 && !f.gone) this.adopt(f);
+      }
+    } else if (this.spawnT <= 0 && this.list.length < this.max) {
       this.spawnT = 0.2;
       this.spawn(this.gather ? new THREE.Vector3(this.gather.x, 0, this.gather.z) : focus);
     }
@@ -192,6 +292,16 @@ export class Peds {
           }
         }
       }
+      if (ai.spot && (ai.fear > 0 || !h.alive || h.state === 'down')) {
+        // whatever they were doing, they aren't now
+        this.crowd?.vacate(ai.spot, h.alive ? 60 : 200);
+        ai.spot = null;
+        ai.off = 0.55;
+        h.lie = false;
+        h.idleClip = 'idle';
+        h.pos.y = Math.max(this.kerbY(h.pos.x, h.pos.z), this.groundY(h.pos.x, h.pos.z));
+        if (ai.fear <= 0) ai.fear = 5;
+      }
       if (h.state === 'dead' || h.state === 'down') {
         h.move(dt, want, this.world, this.groundY);
         continue;
@@ -205,6 +315,24 @@ export class Peds {
         if (ai.fear > 0 || want.length() < 0.25) want.set(0, 0);
         else want.normalize();
         h.move(dt, want, this.world, this.groundY);
+        continue;
+      }
+      if (ai.spot) {
+        const S = ai.spot;
+        h.state = 'idle';
+        if (S.to) {
+          const L = Math.hypot(S.to.x - S.x, S.to.z - S.z) || 1;
+          ai.k = (ai.k ?? 0) + (ai.dir * ai.speed * dt) / L;
+          if (ai.k > 1) (ai.k = 1), (ai.dir = -1);
+          if (ai.k < 0) (ai.k = 0), (ai.dir = 1);
+          want.set(S.x + (S.to.x - S.x) * ai.k - h.pos.x, S.z + (S.to.z - S.z) * ai.k - h.pos.z).multiplyScalar(2).clampLength(0, ai.speed * 1.4);
+          h.state = 'walk';
+          h.kerb = Math.max(S.y > 0.3 ? S.y : 0, this.kerbY(h.pos.x, h.pos.z));
+          h.move(dt, want, this.world, this.groundY);
+        } else {
+          h.kerb = S.y;
+          h.move(dt, want, null, this.groundY);
+        }
         continue;
       }
       if (this.gather) {
@@ -265,7 +393,7 @@ export class Peds {
           const np = nrd.width / 2 + nrd.walk + 1.5;
           const ns = ndir > 0 ? np : ne.len - np;
           // the nearer side (stays on this corner), sometimes the far one (crosses the road)
-          const p1 = this.walkPoint(ne.id, 1, ns), p2 = this.walkPoint(ne.id, -1, ns);
+          const p1 = this.walkPoint(ne.id, 1, ns, undefined, ai.off), p2 = this.walkPoint(ne.id, -1, ns, undefined, ai.off);
           const d1 = Math.hypot(p1.x - h.pos.x, p1.y - h.pos.z), d2 = Math.hypot(p2.x - h.pos.x, p2.y - h.pos.z);
           let side = d1 < d2 ? 1 : -1;
           if (this.r() < 0.25) side = -side;
@@ -273,10 +401,10 @@ export class Peds {
           ai.side = side;
           ai.dir = ndir;
           ai.s = ns;
-          ai.goal = this.walkPoint(ne.id, side, ns).clone();
+          ai.goal = this.walkPoint(ne.id, side, ns, undefined, ai.off).clone();
           if (this.r() < 0.15) ai.pause = 2 + this.r() * 5;
         } else {
-          this.walkPoint(ai.edge, ai.side, ai.s, tmp);
+          this.walkPoint(ai.edge, ai.side, ai.s, tmp, ai.off);
           tmp.set(tmp.x - h.pos.x, tmp.y - h.pos.z);
           const l = tmp.length();
           // steer onto the path point ahead

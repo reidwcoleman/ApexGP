@@ -1,0 +1,377 @@
+{
+ "licence": "CC Attribution 4.0",
+ "cars": {
+  "sedan": {
+   "uid": "7fd6e15785fa4aa9bfd6e31eb7c97ba6",
+   "name": "Kiri '10",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.5
+  },
+  "coupe": {
+   "uid": "2e14302c06b546b0821af441da718b68",
+   "name": "Libeccio V6 '91",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.45
+  },
+  "suv": {
+   "uid": "2866efdfa943484391ef8313768e074d",
+   "name": "Urban '10",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.5
+  },
+  "pickup": {
+   "uid": "6c48c94be8974dc7a5932f697c0ba68f",
+   "name": "Conquer '89 Pickup",
+   "by": "Daniel Zhabotinsky",
+   "L": 5.3
+  },
+  "compact": {
+   "uid": "055ff8a21b8d4d279debca089e2fafcd",
+   "name": "Ace '11",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.05
+  },
+  "sports": {
+   "uid": "82fd2008ce304df688ec4dfcd42d41ce",
+   "name": "Roadster '00",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.05
+  },
+  "van": {
+   "uid": "09d718c9cf72401b8534d265a06a803f",
+   "name": "Shvan '92",
+   "by": "Daniel Zhabotinsky",
+   "L": 5.1
+  },
+  "taxi": {
+   "uid": "9e8f92a215784f3d8aaaaeab1bef54c4",
+   "name": "Canyon '75 Taxi",
+   "by": "Daniel Zhabotinsky",
+   "L": 5.1,
+   "livery": true
+  },
+  "police": {
+   "uid": "61766c1e6e1e4b2b803c174f33433a74",
+   "name": "Fairheaven LT '80 Cop Cruiser",
+   "by": "Daniel Zhabotinsky",
+   "L": 5.2,
+   "livery": true
+  },
+  "muscle": {
+   "uid": "955edc733c6d44fabc0ad7c246a15896",
+   "name": "Phoenix 455 '71",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.85
+  },
+  "hatch": {
+   "uid": "122a22d210234596ad23623588d0d166",
+   "name": "Milano '95",
+   "by": "Daniel Zhabotinsky",
+   "L": 3.95
+  },
+  "wagon": {
+   "uid": "aa0becb6e854422596cac6b21bf79787",
+   "name": "Fairheaven SW '84",
+   "by": "Daniel Zhabotinsky",
+   "L": 5.0
+  },
+  "drift": {
+   "uid": "59a0eaaa2af144b2956957e7032d0221",
+   "name": "Tiara GT '83 Tuned",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.25,
+   "livery": true
+  },
+  "limo": {
+   "uid": "8509a7f82665442592627940b7a1cfab",
+   "name": "Riverside '88",
+   "by": "Daniel Zhabotinsky",
+   "L": 5.0,
+   "stretch": {
+    "z": -0.25,
+    "by": 1.9
+   }
+  },
+  "jeep": {
+   "uid": "22015d1863d6455aa31cfd738b972c50",
+   "name": "Bokaroo '67",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.1
+  },
+  "rally": {
+   "uid": "97b15b067111443ebe05840137b49c65",
+   "name": "Asti Stradale '89",
+   "by": "Daniel Zhabotinsky",
+   "L": 3.95
+  },
+  "gt": {
+   "uid": "857f048c4bbb40b4be4fb0b765a52116",
+   "name": "Exterminator '00",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.7
+  },
+  "classic": {
+   "uid": "b2261c471645417a8b7e5882d541c248",
+   "name": "Sanremo '70",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.75
+  },
+  "ta": {
+   "uid": "d78bdfc34e024ac7926853f9ae863190",
+   "name": "Placeholder MV6 '83",
+   "by": "Daniel Zhabotinsky",
+   "L": 3.95,
+   "livery": true
+  },
+  "tarpon": {
+   "uid": "ef6411864cd24046aad6ae75dbdb7ea7",
+   "name": "Hazer Turbo '81",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.35
+  },
+  "mako": {
+   "uid": "3ab977050c334c13b6abb5de078b4957",
+   "name": "Saba V12 '95",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.5
+  },
+  "barracuda": {
+   "uid": "75040a15fa9c48318b5720e3d10900a4",
+   "name": "Sqarebird '70",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.3
+  },
+  "lowrider": {
+   "uid": "a6840c4f4b4b45ca805d0f76e809f042",
+   "name": "Duntov '57",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.5
+  },
+  "minnow": {
+   "uid": "25c6874d173a4f6ca63e150bbd505686",
+   "name": "Compact '07",
+   "by": "Daniel Zhabotinsky",
+   "L": 2.75
+  },
+  "hopper": {
+   "uid": "67beae18c3d24be68f9c8f0ec382d8e3",
+   "name": "Lightbody Lifted '85",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.6
+  },
+  "monster": {
+   "uid": "30700a84311c4bea9ef722f0773ce92a",
+   "name": "Doutrive '78",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.9,
+   "big": {
+    "lift": 0.95,
+    "k": 2.6
+   }
+  },
+  "medic": {
+   "uid": "2856dd3c61f940909dced9a5c0379484",
+   "name": "Shvan '92 Ambulance",
+   "by": "Daniel Zhabotinsky",
+   "L": 5.7,
+   "livery": true
+  },
+  "bulwark": {
+   "uid": "26e809cce40e4359a3199649f12ef295",
+   "name": "MD '84 Armored",
+   "by": "Daniel Zhabotinsky",
+   "L": 6.6
+  },
+  "fleet": {
+   "uid": "e2678da920cc4be68dbc193727919ffb",
+   "name": "Fairheaven LT '80",
+   "by": "Daniel Zhabotinsky",
+   "L": 5.2
+  },
+  "town": {
+   "uid": "8509a7f82665442592627940b7a1cfab",
+   "name": "Riverside '88",
+   "by": "Daniel Zhabotinsky",
+   "L": 5.0
+  },
+  "negotiator": {
+   "uid": "892b2684fb37442299bfad9222cf331c",
+   "name": "Negotiator '80",
+   "by": "Daniel Zhabotinsky",
+   "L": 5.2
+  },
+  "retro": {
+   "uid": "5c17c582ef9549798f694b660feea42a",
+   "name": "Kiri '86",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.5
+  },
+  "sialia": {
+   "uid": "eea2291a90f04a4b860c9e74be14f2d6",
+   "name": "Sialia SW '68",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.2
+  },
+  "lasley": {
+   "uid": "1269720ec7b84c899eac77c1d325141e",
+   "name": "Lasley '67",
+   "by": "Daniel Zhabotinsky",
+   "L": 3.1
+  },
+  "hotrod": {
+   "uid": "1f00f875bd594469ad41e377585dc0fc",
+   "name": "Coupe '33 Hotrod #1",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.5
+  },
+  "ranger": {
+   "uid": "22732575b0644cc9b65cf21857288189",
+   "name": "Eugene MK6 '65",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.5
+  },
+  "boxtruck": {
+   "uid": "3be03b6a43aa41898c9ca806b8787052",
+   "name": "LCT 3000 '07",
+   "by": "Daniel Zhabotinsky",
+   "L": 6.6
+  },
+  "flatbed": {
+   "uid": "663a0953c038434a918cb85725c88ffa",
+   "name": "LCT 3000 '95",
+   "by": "Daniel Zhabotinsky",
+   "L": 6.2
+  },
+  "wedge": {
+   "uid": "bc2f89ad9ace4f45b074b13172c7168f",
+   "name": "Colby '80",
+   "by": "Daniel Zhabotinsky",
+   "L": 2.9,
+   "livery": true
+  },
+  "cart": {
+   "uid": "5c3f4d1c558746808711eb84ec4b5731",
+   "name": "Club '90",
+   "by": "Daniel Zhabotinsky",
+   "L": 2.5
+  },
+  "sigil": {
+   "uid": "22abe5284d4c4b55920b8462eb24a8c1",
+   "name": "Sigil '07",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.3
+  },
+  "panel": {
+   "uid": "e9dd83b45ce841ac85da3feaa02b9274",
+   "name": "Miner W4 '70",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.0
+  },
+  "creme": {
+   "uid": "a350a422d200485ea57778dc42139edc",
+   "name": "French delivery van",
+   "by": "Daniel Zhabotinsky",
+   "L": 4.6,
+   "livery": true
+  },
+  "bus": {
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "name": "Generic civil service vehicles pack: city bus",
+   "by": "Comrade1280",
+   "L": 10.4,
+   "pick": "/citybus/",
+   "round": true,
+   "livery": true
+  },
+  "schoolbus": {
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "name": "Generic civil service vehicles pack: school bus",
+   "by": "Comrade1280",
+   "L": 8.3,
+   "pick": "/school_bus/",
+   "round": true,
+   "livery": true
+  },
+  "firetruck": {
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "name": "Generic civil service vehicles pack: fire truck",
+   "by": "Comrade1280",
+   "L": 8.7,
+   "pick": "/fire_truck/",
+   "round": true,
+   "livery": true,
+   "siren": "firetruck_glass_0$"
+  },
+  "garbage": {
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "name": "Generic civil service vehicles pack: refuse truck",
+   "by": "Comrade1280",
+   "L": 8.0,
+   "pick": "/garbage_truck/",
+   "round": true,
+   "livery": true
+  },
+  "tow": {
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "name": "Generic civil service vehicles pack: tow truck",
+   "by": "Comrade1280",
+   "L": 7.25,
+   "pick": "/towtruck/",
+   "round": true,
+   "livery": true
+  },
+  "post": {
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "name": "Generic civil service vehicles pack: post van",
+   "by": "Comrade1280",
+   "L": 5.6,
+   "pick": "/postvan/",
+   "round": true,
+   "livery": true
+  },
+  "utility": {
+   "uid": "8ff2a13f30914932a70c7950cfa58465",
+   "name": "Generic civil service vehicles pack: service truck",
+   "by": "Comrade1280",
+   "L": 5.5,
+   "pick": "/rdservtruck/",
+   "round": true,
+   "livery": true
+  },
+  "fortress": {
+   "uid": "20f9af9b8a404d5cb022ac6fe87f21f5",
+   "name": "Generic passenger car pack: SUV",
+   "by": "Comrade1280",
+   "L": 5.2,
+   "pick": "/SUV Body/"
+  },
+  "offroad": {
+   "uid": "20f9af9b8a404d5cb022ac6fe87f21f5",
+   "name": "Generic passenger car pack: off-roader",
+   "by": "Comrade1280",
+   "L": 4.5,
+   "pick": "/Offroad Body/"
+  },
+  "minivan": {
+   "uid": "20f9af9b8a404d5cb022ac6fe87f21f5",
+   "name": "Generic passenger car pack: minivan",
+   "by": "Comrade1280",
+   "L": 5.2,
+   "pick": "/minivan body/"
+  },
+  "sovereign": {
+   "uid": "20f9af9b8a404d5cb022ac6fe87f21f5",
+   "name": "Generic passenger car pack: sedan",
+   "by": "Comrade1280",
+   "L": 5.1,
+   "pick": "/Sedan Body/"
+  },
+  "roadster": {
+   "uid": "20f9af9b8a404d5cb022ac6fe87f21f5",
+   "name": "Generic passenger car pack: sports car",
+   "by": "Comrade1280",
+   "L": 4.4,
+   "pick": "/Sport body/"
+  }
+ }
+}

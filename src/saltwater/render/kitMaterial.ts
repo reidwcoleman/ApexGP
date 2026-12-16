@@ -41,6 +41,8 @@ export interface KitMatOptions {
   physical?: boolean;
   /** car state: [head, brake, indL, indR] 0..1 and siren phase */
   car?: boolean;
+  /** the cars' own textures (one picture a part, not scans that tile), their shade per vertex in uv1.x */
+  tex?: boolean;
   /** world-space grime near the ground (buildings) */
   grime?: boolean;
   /** neon / emissive strength multiplier */
@@ -110,6 +112,9 @@ varying vec3 vKWorld;
 varying vec3 vKWorldN;
 varying vec3 vKTint;
 varying float vKSeed;
+#ifdef KIT_TEX
+varying float vKAo;
+#endif
 #ifdef KIT_DENTS
 uniform vec4 uDent[6];
 uniform vec3 uDentN[6];
@@ -157,6 +162,7 @@ export function makeKitMaterial(o: KitMatOptions): THREE.MeshStandardMaterial {
   if (o.grime) defs.KIT_GRIME = '';
   if (o.ao) defs.KIT_AO = '';
   if (o.car) defs.KIT_CAR = '';
+  if (o.tex) defs.KIT_TEX = '';
   if (o.car && !o.instanced) defs.KIT_DENTS = '';
   mat.defines = { ...(mat.defines ?? {}), ...defs };
   mat.customProgramCacheKey = () => 'kit' + Object.keys(defs).join(',') + (o.physical ? 'p' : 's');
@@ -169,6 +175,9 @@ export function makeKitMaterial(o: KitMatOptions): THREE.MeshStandardMaterial {
 ${COMMON}
 attribute vec4 aMat;
 attribute vec4 color;
+#ifdef KIT_TEX
+attribute vec2 uv1;
+#endif
 #ifdef KIT_ITINT
 attribute vec3 iTint;
 #endif
@@ -205,6 +214,9 @@ vKCar = position;
 vKMat = aMat;
 vKCol = color;
 vKUv = uv;
+#ifdef KIT_TEX
+vKAo = uv1.x;
+#endif
 #ifdef KIT_ITINT
 vKTint = pow(iTint, vec3(2.2));
 #else
@@ -262,6 +274,74 @@ mat3 kTBN(vec3 eye_pos, vec3 surf_norm, vec2 uv) {
   float det = max(dot(T, T), dot(B, B));
   float sc = det == 0.0 ? 0.0 : inversesqrt(det);
   return mat3(T * sc, B * sc, surf_norm);
+}
+// a shop behind its window: five metres of it to a unit, shelves of stock round the walls, a table of it in the middle,
+// strip lights in the ceiling. Worked out in metres from the street, so it stays put whatever the panes are.
+vec3 kHue(float h, float sat, float v) { return v * mix(vec3(1.0), 0.5 + 0.5 * cos(6.283 * (vec3(0.0, 0.33, 0.67) + h)), sat); }
+vec3 kGoods(vec2 q, float style, float seed) {
+  float kind = fract(style * 13.7);
+  vec3 wall = mix(mix(vec3(0.66, 0.58, 0.48), vec3(0.74, 0.75, 0.73), step(0.45, fract(style * 5.7))), vec3(0.34, 0.42, 0.4), step(0.82, fract(style * 5.7)));
+  if (kind < 0.42) {
+    // a corner shop: shelves every 38 cm up to head height, what is on them in runs of the same thing
+    if (q.y > 2.15) return wall * 0.7;
+    float row = floor(q.y / 0.38), f = fract(q.y / 0.38), run = floor(q.x / 0.62), k = kHash(vec2(run, row + seed * 7.0));
+    float w = 0.055 + 0.09 * k, g = fract(q.x / w), h = 0.5 + 0.36 * kHash(vec2(run * 3.0, row + seed));
+    vec3 a = kHue(k * 0.9 + style, 0.55, 0.28 + 0.5 * kHash(vec2(run + 4.0, row)));
+    a *= 0.82 + 0.25 * smoothstep(0.1, 0.4, g) - 0.2 * smoothstep(0.6, 0.95, g);
+    a = mix(a, vec3(0.85, 0.82, 0.75), step(0.3, f / h) * step(f / h, 0.62) * step(0.4, k));
+    vec3 c = mix(vec3(0.16, 0.15, 0.14), a, step(f, h) * step(0.06, f));
+    return mix(c, vec3(0.5, 0.48, 0.45), step(f, 0.07));
+  }
+  if (kind < 0.7) {
+    // clothes: rails at two heights, sleeve after sleeve in a season's few colours
+    float lo = step(q.y, 1.25), y0 = mix(1.35, 0.35, lo), y = (q.y - y0) / 0.8, n = floor(q.x / 0.07), k = kHash(vec2(floor(q.x / 0.9) + lo * 5.0, seed)), gap = step(0.25, fract(q.x / 1.9 + lo * 0.37));
+    float drop = 0.12 + 0.3 * kHash(vec2(n, lo));
+    vec3 a = mix(kHue(style + floor(k * 3.0) * 0.21, 0.5, 0.62), vec3(0.8, 0.78, 0.74), step(0.66, k)) * (0.6 + 0.5 * sin(fract(q.x / 0.07) * 3.14));
+    float on = step(drop, y) * step(y, 1.0) * gap;
+    vec3 c = mix(wall * 0.9, a, on);
+    return mix(c, vec3(0.2), step(abs(q.y - y0 - 0.82), 0.012));
+  }
+  // a lobby or a cafe: panelled below, plaster above, a picture, a lamp on the wall
+  vec3 c = q.y < 1.05 ? mix(vec3(0.3, 0.2, 0.13), vec3(0.16, 0.24, 0.23), step(0.5, fract(style * 3.3))) * (0.8 + 0.2 * step(0.06, fract(q.x / 0.6))) : wall;
+  vec2 pc = vec2(abs(fract(q.x / 2.4) - 0.5) * 2.4, q.y - 1.75);
+  if (pc.x < 0.5 && abs(pc.y) < 0.38) c = pc.x < 0.45 && abs(pc.y) < 0.33 ? kHue(style + floor(q.x / 2.4) * 0.3, 0.4, 0.35 + 0.3 * kNoise(q * 5.0 + seed)) : vec3(0.1, 0.08, 0.06);
+  return c + vec3(1.0, 0.7, 0.36) * 0.7 * exp(-dot(vec2(abs(fract(q.x / 2.4 + 0.5) - 0.5) * 2.4, q.y - 2.1), vec2(abs(fract(q.x / 2.4 + 0.5) - 0.5) * 2.4, q.y - 2.1)) * 9.0);
+}
+vec3 kShop(vec3 wp, vec3 N, float seed) {
+  vec3 T = normalize(vec3(N.z, 0.0, -N.x));
+  vec3 V = normalize(wp - cameraPosition);
+  vec3 r = vec3(dot(V, T), V.y, -dot(V, N));
+  float along = dot(wp, T), W = 5.0, D = 5.5, H = 3.5;
+  float unit = floor(along / W), style = kHash(vec2(unit, seed * 57.0 + floor(dot(wp.xz, N.xz) * 0.2)));
+  vec3 p = vec3(along - unit * W, clamp(wp.y - 0.15, 0.02, H - 0.02), 0.0);
+  vec3 q = vec3(r.x > 0.0 ? (W - p.x) / r.x : -p.x / min(r.x, -1e-4), r.y > 0.0 ? (H - p.y) / max(r.y, 1e-4) : -p.y / min(r.y, -1e-4), D / max(r.z, 1e-3));
+  float t = min(q.x, min(q.y, q.z));
+  vec3 h = p + r * t;
+  vec3 c;
+  if (t == q.z) c = kGoods(h.xy, style, unit);
+  else if (t == q.x) c = kGoods(vec2(h.z, h.y), style, unit + 3.0) * 0.82;
+  else if (r.y > 0.0) {
+    // the ceiling, and the lights in it
+    float s = step(abs(fract(h.z / 1.8) - 0.5), 0.07) * step(0.15, fract(h.x / W)) * step(fract(h.x / W), 0.85);
+    c = mix(vec3(0.7, 0.69, 0.66), vec3(3.4, 3.2, 2.8), s);
+  } else {
+    vec2 tl = floor(h.xz / 0.5);
+    c = mix(vec3(0.46, 0.4, 0.34), vec3(0.62, 0.6, 0.57), mod(tl.x + tl.y, 2.0) * step(0.4, fract(style * 9.1))) * 0.85;
+  }
+  // something in the window, and a table half way back
+  for (int i = 0; i < 2; i++) {
+    float z = i == 0 ? 0.9 : 2.7, tz = z / max(r.z, 1e-3), top = i == 0 ? 1.25 : 0.95;
+    if (tz > t) continue;
+    vec2 a = p.xy + r.xy * tz;
+    if (a.y < top && a.y > 0.0 && a.x > 0.5 && a.x < W - 0.7) {
+      float n = floor(a.x / 0.3), ht = top * (0.62 + 0.36 * kHash(vec2(n, unit + float(i)))), e = abs(fract(a.x / 0.3) - 0.5) * 2.0;
+      vec3 g = a.y < top * 0.6 ? mix(vec3(0.42, 0.3, 0.2), vec3(0.74, 0.73, 0.7), step(0.5, fract(style * 4.3))) * (0.75 + 0.25 * step(a.y, top * 0.55)) : kHue(style + floor(kHash(vec2(n, unit)) * 3.0) * 0.17, 0.5, 0.6) * (1.0 - 0.35 * e * e);
+      if (a.y < top * 0.6 || (a.y < ht && e < 0.82 && kHash(vec2(n, unit + 2.0)) > 0.3)) { c = g; t = tz; break; }
+    }
+  }
+  // falls off towards the back; warm in some, white in others
+  float z = p.z + r.z * t;
+  return c * mix(1.0, 0.5, clamp(z / D, 0.0, 1.0)) * mix(vec3(1.0, 0.86, 0.68), vec3(0.95, 0.99, 1.0), step(0.55, fract(style * 11.7)));
 }
 // an interior-mapped room behind a window pane: returns colour (rgb) and light (a)
 vec4 kRoom(vec3 worldPos, vec3 N, vec2 uv, float seed, float night) {
@@ -326,6 +406,10 @@ vec2 kUvF = vec2(vKUv.x, -vKUv.y);
 vec4 kA = texture(tAlbedo, vec3(kUvF, kLayer));
 vec4 kN = texture(tNormal, vec3(kUvF, kLayer));
 bool kGround = vKWorldN.y > 0.8;
+#ifdef KIT_TEX
+// grilles, stickers and lettering: the empty parts of the picture are holes
+if (mod(floor(kFlags / 64.0), 2.0) > 0.5 && kA.a < 0.45) discard;
+#else
 if (kLayer > 0.5) {
   // break the tiling: blend in a second, rotated and rescaled read where a slow noise says so
   vec2 wp = kGround ? vKWorld.xz : vec2(dot(vKWorld.xz, normalize(vec2(-vKWorldN.z, vKWorldN.x) + 1e-5)), vKWorld.y);
@@ -339,6 +423,7 @@ if (kLayer > 0.5) {
   float macro = kFbm(wp * 0.09 + kLayer * 3.7);
   kA.rgb *= 0.86 + macro * 0.26;
 }
+#endif
 vec3 kTint = pow(vKCol.rgb, vec3(2.2)); // stored gamma-encoded
 #ifdef KIT_CAR
 // car paint: the chosen colour is the colour (the Blender preview red is not)
@@ -351,6 +436,10 @@ if (kPaint) {
 #else
 if (kPaint) kTint *= vKTint;
 #endif
+#ifdef KIT_TEX
+// (a car with its own paintwork: white leaves it as it is)
+if (kFlags > 127.5) kTint *= vKTint;
+#endif
 diffuseColor.rgb = kA.rgb * kTint;
 float kScuff = 0.0;
 #ifdef KIT_DENTS
@@ -362,6 +451,10 @@ if (vKDent > 0.01 && !kGlass) {
 }
 #endif
 float kAO = 1.0;
+#ifdef KIT_TEX
+kAO = vKAo;
+diffuseColor.rgb *= mix(0.55, 1.0, kAO);
+#endif
 #ifdef KIT_AO
 kAO = texture2D(aoMap, vAoMapUv).r;
 // cavities collect dirt: the baked AO darkens the albedo too
@@ -392,6 +485,7 @@ if (!kGlass && !kEmit && !kIndoor) {
 }
 #endif
 if (kGlass) diffuseColor.rgb = kTint * 0.35 + vec3(0.004, 0.006, 0.008);
+#ifndef KIT_TEX
 if (abs(kLayer - 20.0) < 0.5) {
   // sand: wind ripples, darker damp hollows and big soft dunes of tone, so it never reads as a tile
   vec2 sp = vKWorld.xz;
@@ -423,13 +517,16 @@ if (abs(kLayer - 16.0) < 0.5) {
   float patchN = step(0.82, kNoise(floor(vKWorld.xz / vec2(4.0, 2.5)) * 0.37));
   diffuseColor.rgb *= (1.0 - oil * 0.35) * (1.0 - patchN * 0.25);
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.12, 1.1, 1.06), kFbm(vKWorld.xz * 0.02) * 0.5);
-}`,
+}
+#endif`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
         `float roughnessFactor = clamp(kN.b * vKCol.a, 0.02, 1.0);
 if (kGlass) roughnessFactor = 0.035;
+#ifndef KIT_TEX
 if (abs(kLayer - 20.0) < 0.5) roughnessFactor = mix(roughnessFactor, 0.18, smoothstep(-0.45, -0.75, vKWorld.y));
+#endif
 // specular anti-aliasing: thin metal trim far away is sub-pixel, so widen its highlight
 // instead of letting it sparkle
 if (!kGlass && vKMat.y > 128.0) roughnessFactor = max(roughnessFactor, smoothstep(30.0, 220.0, length(vKWorld - cameraPosition)) * 0.65);
@@ -490,7 +587,12 @@ if (kEmit) {
   // warm-white lamp lenses are off in daylight
   if (vKCol.b < 0.9 && vKCol.g > 0.85 && vKCol.r > 0.95) on = smoothstep(0.3, 0.65, uNight) * 1.4;
 #endif
+#ifdef KIT_TEX
+  // (a lamp is a picture of one: its lens and reflector light up, its black housing does not)
+  totalEmissiveRadiance += kA.rgb * kA.rgb * 1.3 * pow(vKCol.rgb, vec3(2.2)) * on * k * uEmissive;
+#else
   totalEmissiveRadiance += pow(vKCol.rgb, vec3(2.2)) * on * k * uEmissive;
+#endif
 }
 if (kIndoor && !kEmit) {
   // a lit room: brightest on what faces the ceiling, the corners shaded by the bake
@@ -517,6 +619,13 @@ if (kGlass) {
   float kd = length(vKWorld - cameraPosition);
   float near = 1.0 - smoothstep(70.0, 260.0, kd);
   interior *= mix(room.a * uNight, 1.0, near);
+  // on the street: the shop, lit all day and half the night
+  bool kStreet = !kSpandrel && vKWorld.y < 4.3 && abs(vKWorldN.y) < 0.3;
+  if (kStreet) {
+    float sd = 1.0 - smoothstep(60.0, 110.0, kd);
+    vec3 shop = sd > 0.01 ? kShop(vKWorld, normalize(vKWorldN), vKSeed) : vec3(0.0);
+    interior = mix(vec3(0.3, 0.27, 0.23), shop, sd) * mix(0.62, 0.85, uNight);
+  }
   outgoingLight += interior * (1.0 - fres) * 0.85;
   // what the window really mirrors: below the skyline of the street opposite it sees
   // buildings and road, not sky (opposite wall ~18 m tall, ~26 m away)
@@ -529,9 +638,10 @@ if (kGlass) {
   // coated glass tints what it mirrors: blue, bronze, green towers read apart
   vec3 kGT = kTint / max(max(kTint.r, kTint.g), max(kTint.b, 1e-4));
   outgoingLight += spec * (mix(vec3(1.0), kGT, 0.6) - 1.0);
+  if (kStreet) seesSky *= 0.5;
   outgoingLight -= spec * (1.0 - seesSky) * 0.82;
   // a dim, warm-grey street reflection in its place
-  outgoingLight += (1.0 - seesSky) * (1.0 - uNight * 0.85) * vec3(0.05, 0.048, 0.045) * (0.4 + fres);
+  outgoingLight += (1.0 - seesSky) * (1.0 - uNight * 0.85) * vec3(0.05, 0.048, 0.045) * (0.4 + fres) * (kStreet ? 0.35 : 1.0);
   {
     // mullions and transoms as a pixel-filtered grid on the pane edges: sharp up close, an even
     // tone far away (thin bars as geometry only shimmer at a distance)
@@ -549,6 +659,16 @@ if (kGlass) {
   if (kSpandrel) outgoingLight *= 0.82;
 }
 #include <opaque_fragment>`,
+      );
+    if (o.tex)
+      sh.fragmentShader = sh.fragmentShader.replace(
+        '#include <aomap_fragment>',
+        `#include <aomap_fragment>
+reflectedLight.indirectDiffuse *= kAO;
+reflectedLight.indirectSpecular *= smoothstep(0.0, 0.8, kAO);
+#ifdef USE_CLEARCOAT
+clearcoatSpecularIndirect *= smoothstep(0.1, 0.7, kAO);
+#endif`,
       );
     if (o.physical) {
       sh.fragmentShader = sh.fragmentShader.replace(

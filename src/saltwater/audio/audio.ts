@@ -10,6 +10,10 @@ export class Audio {
   ctx: AudioContext | null = null;
   private master!: GainNode;
   private sfx!: GainNode;
+  /** where the street's music goes in (music.ts) */
+  get out() {
+    return this.sfx;
+  }
   private noiseBuf!: AudioBuffer;
   private engine: { o1: OscillatorNode; o2: OscillatorNode; f: BiquadFilterNode; g: GainNode } | null = null;
   private squeal: { g: GainNode; f: BiquadFilterNode } | null = null;

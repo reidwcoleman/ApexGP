@@ -1,3 +1,5 @@
+import { CAR_SPECS, pickCar } from '../entities/cars';
+import { layVenues, type Places } from './venues';
 import { LITE } from '../lite/lite';
 /**
  * Coral Bay: the city's layout, generated deterministically.
@@ -139,6 +141,8 @@ export interface CityMap {
   route(x0: number, z0: number, x1: number, z1: number): { x: number; z: number }[];
   roadAt(x: number, z: number): Road | null;
   zoneAt(x: number, z: number): string;
+  /** what goes on where (venues.ts) */
+  places: Places;
 }
 
 export function rng(seed: number) {
@@ -630,34 +634,6 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
   }
   // parked cars in the parking lanes, nose with the traffic on that side, gaps for hydrants and stops
   const parked: ParkedCar[] = [];
-  const PARK_TYPES: [string, number, number[]][] = [
-    ['sedan', 5, [0x1d2a3a, 0x8a8f96, 0xe9e7e2, 0x6b1f22, 0x24452f, 0x0d0d0f, 0xc7b89a, 0x9aa3ad]],
-    ['compact', 3, [0x7fc8c4, 0xf4a7b9, 0xf3e3c3, 0x3a7d44, 0xe9e7e2, 0xff8a3d, 0x8a8f96]],
-    ['suv', 3, [0x2f3236, 0xe9e7e2, 0x4d5a3c, 0x1d2a3a, 0x8a8f96, 0x0d0d0f]],
-    ['pickup', 2, [0xb3261e, 0xe9e7e2, 0x2f3236, 0x1f4e79, 0x7c6a4f]],
-    ['coupe', 1, [0xd8262f, 0xf2f2f2, 0x1a1a1c, 0x2457c5]],
-    ['van', 1, [0xf2f2f2, 0xc9c9c9]],
-    ['taxi', 0.4, [0xf6c20f]],
-    ['tarpon', 0.25, [0xa50f1a, 0x0f1012, 0xd9d6cf, 0x1d3b2a]],
-    ['stiletto', 0.15, [0x1f8fff, 0xe8e6e1, 0x111214, 0xf2b705]],
-    ['muscle', 0.6, [0xf26a1b, 0x0f1012, 0xe8e6e1, 0x1c3f94, 0xb3122e]],
-    ['hatch', 1, [0xd8262f, 0xf2f2f2, 0x1a1a1c, 0x3a6ea5, 0x8a8f96]],
-    ['wagon', 1, [0x24452f, 0xc7b89a, 0x1d2a3a, 0x8a8f96, 0xe9e7e2]],
-    ['drift', 0.4, [0xf2f2f2, 0x111214, 0xf5b700, 0x00b3a4]],
-    ['jeep', 0.8, [0x4d5a3c, 0xc7b89a, 0x2f3236, 0xf2f2f2]],
-    ['limo', 0.15, [0x0d0d0f, 0xf2f2f2]],
-    ['rally', 0.35, [0x1c3f94, 0xf2f2f2, 0xf5b700]],
-    ['gt', 0.4, [0xf2f2f2, 0xff2d55, 0x111214, 0x00b3a4]],
-    ['classic', 0.35, [0x2d5e3a, 0xf5b700, 0x6b1f22, 0x1c3f94]],
-    ['ta', 0.25, [0x00b3a4, 0x111214, 0xf2f2f2]],
-    ['vortex', 0.12, [0xf2b705, 0x111214, 0x7a3cff]],
-  ];
-  const wsum = PARK_TYPES.reduce((a, t) => a + t[1], 0);
-  const pickType = () => {
-    let k = r() * wsum;
-    for (const t of PARK_TYPES) if ((k -= t[1]) <= 0) return t;
-    return PARK_TYPES[0];
-  };
   const blockers = props.filter((p) => p.type === 'hydrant' || p.type === 'busstop' || p.type === 'cone');
   for (const rd of roads) {
     if (!rd.park) continue;
@@ -673,7 +649,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
         if (nearNode(nodes, x, z, 14)) continue;
         if (blockers.some((b) => Math.abs(b.x - x) < 4.5 && Math.abs(b.z - z) < 4.5)) continue;
         if (r() > fill) continue;
-        const [type, , paints] = pickType();
+        const type = pickCar(zone, r(), true), paints = CAR_SPECS[type].paints;
         // right-hand traffic: the +side of a vertical (+z) road drives toward -z... nose along its lane
         const dirSign = v ? (side > 0 ? -1 : 1) : side > 0 ? 1 : -1;
         const along = v ? (dirSign > 0 ? 0 : Math.PI) : dirSign > 0 ? Math.PI / 2 : -Math.PI / 2;
@@ -910,7 +886,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     }
     return out.reverse();
   };
-  return {
+  const map = {
     roads, rects, lots, banks, props, parked, nodes, edges, edgesNear, nearestNode, route, ramps,
     bounds: { x0: GLADES.x0 - 200, z0: NORTH.z0 - 200, x1: BEACH.x1 + 600, z1: KEY.z1 + 260 },
     shoreX: BEACH.x1,
@@ -924,7 +900,9 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
       }
       return false;
     },
-  };
+  } as CityMap;
+  map.places = layVenues(map, rng, occ, LITE);
+  return map;
 }
 
 function nearNode(nodes: Node[], x: number, z: number, d: number) {

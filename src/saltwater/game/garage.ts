@@ -20,7 +20,7 @@ const TABS: { name: string; parts: (PartId | 'paint' | 'second')[] }[] = [
   { name: 'Power', parts: ['engine', 'nitro', 'tyres', 'armour', 'hydro'] },
   { name: 'Car', parts: [] },
 ];
-const NEW = new Set(['mako', 'barracuda', 'lowrider', 'sovereign', 'minnow', 'fortress', 'monster', 'hopper', 'medic', 'bulwark']);
+const NEW = new Set(['mako', 'tarpon', 'bus', 'firetruck', 'hotrod', 'lowrider', 'classic', 'muscle', 'schoolbus', 'garbage', 'cart', 'monster']);
 
 export class Garage {
   open = false;
