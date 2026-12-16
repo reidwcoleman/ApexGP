@@ -81,10 +81,21 @@
   }
 
   class AvrCC {
-    /** files: { json(path) -> object, tool(name) -> { factory, module } } (both async). */
+    /**
+     * files: { json(path) -> object, tool(name) -> { factory, module } } (both async), and optionally
+     * libraries() -> installed ones (see libstore.js), getObject/putObject (a cache), progress(text).
+     */
     constructor(files) { this.files = files; this.cache = new Map(); }
     json(p) { if (!this.cache.has(p)) this.cache.set(p, this.files.json(p).catch((e) => { this.cache.delete(p); throw e; })); return this.cache.get(p); }
     tool(n) { const k = `tool:${n}`; if (!this.cache.has(k)) this.cache.set(k, this.files.tool(n).catch((e) => { this.cache.delete(k); throw e; })); return this.cache.get(k); }
+
+    /** Text to bytes, once per text: every tool run gets the same headers, and none writes to them. */
+    bytes(text) {
+      this.encoded ||= new Map();
+      let b = this.encoded.get(text);
+      if (!b) { b = enc.encode(text); if (text.length < 4096 || this.encoded.size < 20000) this.encoded.set(text, b); }
+      return b;
+    }
 
     async run(name, args, inputs, outputs) {
       const t = await this.tool(name);
@@ -98,7 +109,7 @@
         new Promise((_, no) => { failed = no; }),
       ]);
       const dirs = new Set();
-      for (const [p, data] of inputs) { const d = p.slice(0, p.lastIndexOf('/')); if (d && !dirs.has(d)) { m.FS.mkdirTree(d); dirs.add(d); } m.FS.writeFile(p, data); }
+      for (const [p, data] of inputs) { const d = p.slice(0, p.lastIndexOf('/')); if (d && !dirs.has(d)) { m.FS.mkdirTree(d); dirs.add(d); } m.FS.writeFile(p, typeof data === 'string' ? this.bytes(data) : data, { canOwn: true }); }
       m.FS.mkdirTree('/w'); m.FS.chdir('/w');
       let code;
       try { code = m.callMain([...args]); } catch (e) { if (typeof e?.status === 'number') code = e.status; else { log.push(String(e?.message || e)); code = 1; } }
@@ -113,8 +124,12 @@
       return idx.boards.find((b) => b.fqbns.includes(fqbn)) || null;
     }
 
-    /** files: { name: text }; returns what the server's /api/compile returns, or { unsupported } when it can't build this here. */
-    async build({ files, fqbn, warnings = 'default', force = false }) {
+    /**
+     * files: { name: text }; returns what the server's /api/compile returns, or { unsupported }
+     * when it can't build this here. debugInfo: an unoptimised build with what the debugger needs;
+     * debug: Optimize for Debugging; force: compile even if a library is missing (gcc says which).
+     */
+    async build({ files, fqbn, warnings = 'default', force = false, debugInfo = false, debug = false, level = debugInfo ? '-O0' : debug ? '-Og' : '-Os' }) {
       const t0 = Date.now();
       const idx = await this.json('index.json');
       const board = await this.boardFor(fqbn);
@@ -124,29 +139,59 @@
       if (!inos.length) return { ok: false, seconds: 0, output: '', errors: 'The sketch needs an .ino file.', diagnostics: [] };
       const ordered = [inos[0], ...inos.slice(1).sort()];
       const inoParts = ordered.map((n) => ({ name: n, text: files[n] }));
+      const [tc, hw, installed] = await Promise.all([this.json('toolchain.json'), this.json(`${board.id}/core.json`), this.files.libraries?.() || []]);
 
-      const [tc, hw] = await Promise.all([this.json('toolchain.json'), this.json(`${board.id}/core.json`)]);
-      const own = new Set(names), known = new Set(idx.coreHeaders), libs = [];
-      const headerKnown = (h) => own.has(h) || known.has(h) || tc.headers[`/tc/avr/include/${h}`] || tc.headers[`/tc/gcc/include/${h}`];
-      const addLib = (l) => { for (const x of [l, ...idx.libs[l].deps]) if (!libs.includes(x)) libs.push(x); };
-      // what the compiler sees: the toolchain's, core's, pins', libraries' and sketch's headers
+      // ---- libraries: the ones installed in this browser (compiled from source), then the packed ones
+      const byName = new Map(installed.map((l) => [l.name, l])), libs = []; // { name, dir, inc, src? }
+      const safe = (n) => n.replace(/[^\w.-]/g, '_'), plain = (n) => n.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const find = (h) => {
+        const stem = plain(h.replace(/\.\w+$/, ''));
+        const score = (name, arch) => (arch.includes('avr') ? 20 : !arch.length || arch.includes('*') ? 10 : 0) + (plain(name) === stem ? 5 : plain(name).startsWith(stem) || stem.startsWith(plain(name)) ? 3 : 0);
+        const c = installed.filter((l) => l.headers.includes(h)).map((l) => ({ name: l.name, s: score(l.name, l.architectures) + 1 }));
+        const p = idx.headers[h];
+        if (p && !byName.has(p)) c.push({ name: p, s: score(p, ['avr']) });
+        return c.sort((x, y) => y.s - x.s)[0]?.name || null;
+      };
+      const addLib = async (name) => {
+        if (libs.some((l) => l.name === name)) return false;
+        const k = idx.libs[name];
+        let src = byName.get(name) || null;
+        // a packed library was compiled against packed ones: if one of those is replaced by an
+        // installed version, it is compiled from source too
+        if (!src && k.deps.some((d) => byName.has(d))) src = await this.json(`lib/${k.dir}/src.json`);
+        const dir = src ? safe(name) : k.dir;
+        libs.push({ name, dir, src, inc: src?.base ? `/lib/${dir}/src` : `/lib/${dir}` });
+        if (!src) for (const d of k.deps) await addLib(d);
+        return true;
+      };
+      // what the compiler sees: the toolchain's, core's, pins', libraries' and sketch's files
       const view = async () => {
         const sources = new Map([...Object.entries(tc.headers), ...Object.entries(idx.core), ...Object.entries(hw.variant)]);
-        for (const p of await Promise.all(libs.map((l) => this.json(`lib/${idx.libs[l].dir}/headers.json`)))) for (const [k, v] of Object.entries(p)) sources.set(k, v);
+        for (const l of libs) {
+          if (l.src) for (const [k, v] of Object.entries(l.src.code)) sources.set(`/lib/${l.dir}/${k}`, v);
+          else for (const [k, v] of Object.entries(await this.json(`lib/${l.dir}/headers.json`))) sources.set(k, v);
+        }
         for (const n of names) if (!/\.(ino|pde)$/i.test(n)) sources.set(`/w/${n}`, files[n]);
-        const incs = ['-nostdinc', '-I', '/hw/core', '-I', hw.include, ...libs.flatMap((l) => ['-I', `/lib/${idx.libs[l].dir}`]), '-isystem', '/tc/gcc/include', '-isystem', '/tc/gcc/include-fixed', '-isystem', '/tc/avr/include'];
+        const incs = ['-nostdinc', '-I', '/hw/core', '-I', hw.include, ...libs.flatMap((l) => ['-I', l.inc]), '-isystem', '/tc/gcc/include', '-isystem', '/tc/gcc/include-fixed', '-isystem', '/tc/avr/include'];
         return { sources, incs };
       };
+      let env = null;
+      const goneIn = (log) => /fatal error: (.+?): No such file or directory/.exec(log)?.[1];
+      /** A header gcc couldn't find: add its library and say whether that's worth another go. */
+      const supply = async (h) => { const n = h && find(h); if (!n || !(await addLib(n))) return false; env = await view(); return true; };
 
-      // Libraries: follow the #includes. A sketch with #if in it is preprocessed, as arduino-cli
-      // does, so code meant for other boards neither pulls in a library nor gets a prototype.
+      // ---- which libraries: follow the sketch's #includes. With #if in it, preprocess, as
+      // arduino-cli does, so code for other boards neither pulls in a library nor gets a prototype.
       const units = names.filter((n) => /\.(c|cpp|cc|cxx|S)$/.test(n));
-      const conditional = names.some((n) => /^[ \t]*#[ \t]*if/m.test(files[n]));
-      const missing = [];
-      let active, env;
-      if (!conditional) {
-        for (const n of names) for (const h of includesOf(files[n])) if (!headerKnown(h)) { if (idx.headers[h]) addLib(idx.headers[h]); else missing.push(h); }
+      let missing = [], active;
+      if (!names.some((n) => /^[ \t]*#[ \t]*if/m.test(files[n]))) {
+        const own = new Set([...names, ...idx.coreHeaders]);
+        for (const n of names) for (const h of includesOf(files[n])) {
+          if (own.has(h) || tc.headers[`/tc/avr/include/${h}`] || tc.headers[`/tc/gcc/include/${h}`]) continue;
+          const l = find(h); if (l) await addLib(l); else missing.push(h);
+        }
         env = await view();
+        missing = missing.filter((h) => !libs.some((l) => env.sources.has(`${l.inc}/${h}`))); // <Fonts/FreeSans9pt7b.h>
       } else {
         const scan = [['active.cpp', `#include <Arduino.h>\n${inoParts.map((f) => `#line 1 "${f.name}"\n${f.text}\n`).join('')}`], ...units.filter((n) => !/\.S$/.test(n)).map((n) => [n, files[n]])];
         env = await view();
@@ -154,8 +199,8 @@
           for (let tries = 0; tries < 30; tries++) {
             const raw = new Map(env.sources); raw.set(`/w/${name}`, text);
             const r = await this.run('cc1plus', ['-E', '-quiet', ...env.incs, ...board.defines, name, ...board.target, '-std=gnu++11', '-o', '/w/scan.ii'], raw, ['/w/scan.ii']);
-            const gone = /fatal error: (.+?): No such file or directory/.exec(r.log)?.[1];
-            if (gone && idx.headers[gone] && !libs.includes(idx.headers[gone])) { addLib(idx.headers[gone]); env = await view(); continue; }
+            const gone = goneIn(r.log);
+            if (gone && (await supply(gone))) continue;
             if (gone) missing.push(gone);
             else if (!r.code && name === 'active.cpp') {
               const on = new Set(); let f = '', n = 0;
@@ -172,48 +217,81 @@
         }
       }
       if (missing.length && !force) return { unsupported: `needs ${missing.join(', ')}`, missing };
-      for (const l of libs) if (!idx.libs[l].boards.includes(board.id)) return { unsupported: `${l} isn’t packed for this board` };
-      const { sources, incs } = env;
-      const objs = await Promise.all(libs.map((l) => (idx.libs[l].objects ? this.json(`lib/${idx.libs[l].dir}/${board.id}.json`) : {})));
+      for (const l of libs) if (!l.src && !idx.libs[l.name].boards.includes(board.id)) return { unsupported: `${l.name} isn’t packed for this board` };
 
+      // ---- compiling
       const warn = { none: ['-w'], default: ['-w'], more: ['-Wall'], all: ['-Wall', '-Wextra'] }[warnings] || ['-w'];
-
-      const main = `${inos[0]}.cpp`;
-      const cpp = sketchToCpp(inoParts, active);
-      const jobs = [{ src: main, text: cpp }, ...units.map((n) => ({ src: n, text: files[n] }))];
       let log = '';
-      const linked = new Map();
+      /** One source file to its object, or null. `path` in the view (or with its own text). */
+      const compileOne = async (path, obj, { text, incs = [], opt = ['-Os'], warns = ['-w'], needs } = {}) => {
+        const c = /\.c$/.test(path), S = /\.S$/.test(path), asm = `${obj.replace(/\.o$/, '')}.s`;
+        for (let tries = 0; ; tries++) {
+          if (text != null) env.sources.set(`/w/${path}`, text);
+          const flags = [...env.incs, ...incs.flatMap((i) => ['-I', i]), ...board.defines, path, ...board.target];
+          const args = S ? ['-E', '-lang-asm', '-quiet', ...flags, '-fno-directives-only', '-o', asm]
+            : ['-quiet', ...flags, '-quiet', '-dumpbase', path, '-auxbase-strip', obj, ...opt, ...warns, ...(c ? board.cflags : board.cxxflags), '-o', asm];
+          const r = await this.run(c || S ? 'cc1' : 'cc1plus', args, env.sources, [asm]);
+          const gone = r.code ? goneIn(r.log) : null;
+          if (gone && tries < 30 && (await supply(gone))) { needs?.push(gone); continue; }
+          if (r.log) log += `${r.log}\n`;
+          if (r.code || !r.out[asm]) return { gone };
+          const a = await this.run('as', [...board.asflags, '-o', obj, asm], [[asm, r.out[asm]]], [obj]);
+          if (a.log) log += `${a.log}\n`;
+          return { obj: a.code ? null : a.out[obj] };
+        }
+      };
+      const main = `${inos[0]}.cpp`, linked = new Map();
+      const jobs = [{ src: main, text: sketchToCpp(inoParts, active) }, ...units.map((n) => ({ src: n, text: files[n] }))];
+      const opt = level === '-Os' ? ['-Os'] : ['-g', level];
       for (const u of jobs) {
-        const c = /\.c$/.test(u.src), S = /\.S$/.test(u.src), obj = `/w/${u.src}.o`, asm = `/w/${u.src}.s`;
-        sources.set(`/w/${u.src}`, u.text);
-        const args = S ? ['-E', '-lang-asm', '-quiet', ...incs, ...board.defines, u.src, ...board.target, '-fno-directives-only', '-o', asm]
-          : ['-quiet', ...incs, ...board.defines, u.src, ...board.target, '-quiet', '-dumpbase', u.src, '-auxbase-strip', obj, '-Os', ...warn, ...(c ? board.cflags : board.cxxflags), '-o', asm];
-        const r = await this.run(c || S ? 'cc1' : 'cc1plus', args, sources, [asm]);
-        if (r.log) log += `${r.log}\n`;
-        if (r.code || !r.out[asm]) return this.failed(log, t0, files);
-        const a = await this.run('as', [...board.asflags, '-o', obj, asm], [[asm, r.out[asm]]], [obj]);
-        if (a.log) log += `${a.log}\n`;
-        if (a.code || !a.out[obj]) return this.failed(log, t0, files);
-        linked.set(obj, a.out[obj]);
+        const r = await compileOne(u.src, `/w/${u.src}.o`, { text: u.text, opt, warns: warn });
+        if (!r.obj) { if (r.gone && !force) return { unsupported: `needs ${r.gone}`, missing: [r.gone] }; return this.failed(log, t0, files); }
+        linked.set(`/w/${u.src}.o`, r.obj);
       }
-      const b64 = (s) => Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0));
-      const inputs = new Map(linked), libObjs = [];
-      libs.forEach((l, i) => { for (const [n, data] of Object.entries(objs[i])) { const p = `/lib/${idx.libs[l].dir}/${n}`; inputs.set(p, b64(data)); libObjs.push(p); } });
-      const arch = await this.json(`arch-${board.arch}.json`);
-      for (const [p, d] of Object.entries(arch)) inputs.set(p, b64(d));
+      const b64 = (x) => Uint8Array.from(atob(x), (ch) => ch.charCodeAt(0));
+      const inputs = new Map(linked), libObjs = [], sketchLog = log;
+      const stamps = installed.map((l) => `${l.name}:${l.stamp || l.version}`).sort().join();
+      for (let i = 0; i < libs.length; i++) { // (compiling one can add another)
+        const l = libs[i];
+        if (!l.src) { if (idx.libs[l.name].objects) for (const [n, d] of Object.entries(await this.json(`lib/${l.dir}/${idx.libs[l.name].same?.[board.id] || board.id}.json`))) { inputs.set(`/lib/${l.dir}/${n}`, b64(d)); libObjs.push(`/lib/${l.dir}/${n}`); } continue; }
+        if (l.src.precompiled) return { unsupported: `${l.name} comes precompiled` };
+        const key = `1|${l.name}|${l.src.version}|${board.id}|${stamps}`;
+        let built = await this.files.getObject?.(key).catch(() => null);
+        if (built) { for (const h of built.needs) await supply(h); } else {
+          built = { needs: [], objs: {} }; log = '';
+          const incs = !l.src.base && l.src.sources.some((x) => x.startsWith('utility/')) ? [`/lib/${l.dir}/utility`] : [];
+          for (const [n, f] of l.src.sources.entries()) {
+            this.files.progress?.(`Compiling library ${l.name}${l.src.sources.length > 1 ? ` (${n + 1} of ${l.src.sources.length})` : ''}...`);
+            const r = await compileOne(`/lib/${l.dir}/${f}`, `/w/lib.o`, { incs, needs: built.needs });
+            if (!r.obj) { if (r.gone && !force) return { unsupported: `${l.name} needs ${r.gone}`, missing: [r.gone], library: l.name }; return this.failed(`${sketchLog}${log}`, t0, files); }
+            built.objs[`${f}.o`] = r.obj;
+          }
+          await this.files.putObject?.(key, built).catch(() => {});
+        }
+        for (const [n, d] of Object.entries(built.objs)) { inputs.set(`/lib/${l.dir}/${n}`, d); libObjs.push(`/lib/${l.dir}/${n}`); }
+      }
+      log = sketchLog;
+
+      // ---- linking
+      for (const [p, d] of Object.entries(await this.json(`arch-${board.arch}.json`))) inputs.set(p, b64(d));
       for (const [p, d] of Object.entries(hw.link)) inputs.set(p, b64(d));
-      const sketchObjs = [...linked.keys()].sort();
-      const ld = await this.run('ld', board.ld.flatMap((a) => (a === '@OBJECTS' ? [...sketchObjs, ...libObjs, '/hw/core.a'] : [a])), inputs, ['/w/out.elf']);
+      const ld = await this.run('ld', board.ld.flatMap((x) => (x === '@OBJECTS' ? [...[...linked.keys()].sort(), ...libObjs, '/hw/core.a'] : [x])), inputs, ['/w/out.elf']);
       if (ld.log) log += `${ld.log}\n`;
-      if (ld.code || !ld.out['/w/out.elf']) return this.failed(log, t0, files);
       const elf = ld.out['/w/out.elf'];
+      if (ld.code || !elf) {
+        if (debugInfo && level === '-O0' && /will not fit|overflowed/.test(ld.log)) return this.build({ files, fqbn, warnings, force, debugInfo, level: '-Og' });
+        return this.failed(log, t0, files);
+      }
       const oc = await this.run('objcopy', ['-O', 'ihex', '-R', '.eeprom', '/w/out.elf', '/w/out.hex'], [['/w/out.elf', elf]], ['/w/out.hex']);
       if (oc.code || !oc.out['/w/out.hex']) return this.failed(`${log}${oc.log}`, t0, files);
       const size = this.sizes(elf), max = board.max[fqbn] || board.max.default;
-      const pct = (a, b) => Math.floor((100 * a) / b);
+      // too big unoptimised to debug: gcc's own "optimise for debugging" level is far smaller
+      if (debugInfo && level === '-O0' && size.flash > max) return this.build({ files, fqbn, warnings, force, debugInfo, level: '-Og' });
+      const pct = (x, y) => Math.floor((100 * x) / y);
       const output = `Sketch uses ${size.flash} bytes (${pct(size.flash, max)}%) of program storage space. Maximum is ${max} bytes.\nGlobal variables use ${size.ram} bytes (${pct(size.ram, board.ram)}%) of dynamic memory, leaving ${board.ram - size.ram} bytes for local variables. Maximum is ${board.ram} bytes.`;
-      const res = { ok: true, local: true, seconds: (Date.now() - t0) / 1000, output, errors: this.clean(log), diagnostics: this.diagnostics(log, files), hex: dec.decode(oc.out['/w/out.hex']), plan: { ...board.plan, ...(board.planFor[fqbn] || {}) }, libraries: libs };
+      const res = { ok: true, local: true, seconds: (Date.now() - t0) / 1000, output, errors: this.clean(log), diagnostics: this.diagnostics(log, files), hex: dec.decode(oc.out['/w/out.hex']), plan: { ...board.plan, ...(board.planFor[fqbn] || {}) }, libraries: libs.map((l) => l.name) };
       if (size.flash > max || size.ram > board.ram) return { ...res, ok: false, hex: undefined, errors: `${res.errors}${output}\n${size.flash > max ? 'Sketch too big; see https://support.arduino.cc/hc/en-us/articles/360013825179 for tips on reducing it.' : 'Not enough memory; see https://support.arduino.cc/hc/en-us/articles/360013825179 for tips on reducing your footprint.'}` };
+      if (debugInfo) res.debug = { ...avrDebugInfo(elf, names), mcu: res.plan.mcu, fcpu: 16e6, level };
       return res;
     }
     clean(log) { return log.replace(/\/w\//g, '').replace(/^cc1(plus)?: /gm, '').replace(/\/lib\//g, 'libraries/').replace(/\/hw\/core\//g, 'core/'); }
@@ -247,5 +325,4 @@
   globalThis.AvrCC = AvrCC;
   globalThis.AvrCC.sketchToCpp = sketchToCpp;
   globalThis.AvrCC.includesOf = includesOf;
-  void enc;
 })();

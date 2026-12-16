@@ -44,7 +44,7 @@ async function inflateRaw(data) {
   return new Uint8Array(await out.arrayBuffer());
 }
 
-export async function readZip(buf) {
+export async function readZip(buf, keep = CODE_EXT) {
   const u8 = new Uint8Array(buf), dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   let eocd = -1;
   for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
@@ -63,7 +63,7 @@ export async function readZip(buf) {
     const lnlen = dv.getUint16(local + 26, true), lxlen = dv.getUint16(local + 28, true);
     const start = local + 30 + lnlen + lxlen;
     const raw = u8.subarray(start, start + csize);
-    if (!CODE_EXT.test(name)) { files.push({ path: name, skip: true }); continue; }
+    if (!keep.test(name)) { files.push({ path: name, skip: true }); continue; }
     const data = method === 0 ? raw : method === 8 ? await inflateRaw(raw) : null;
     if (data) files.push({ path: name, text: dec.decode(data) });
   }
@@ -183,8 +183,8 @@ export function download(name, blobOrText, type = 'text/plain') {
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
-export const canPickFiles = typeof window.showOpenFilePicker === 'function';
-export const canPickFolders = typeof window.showDirectoryPicker === 'function';
+export const canPickFiles = typeof globalThis.showOpenFilePicker === 'function';
+export const canPickFolders = typeof globalThis.showDirectoryPicker === 'function';
 
 // Open with the File System Access API so Save can write the files back where they came from.
 export async function pickFilesWithHandles() {
