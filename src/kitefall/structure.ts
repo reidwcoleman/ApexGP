@@ -1,0 +1,244 @@
+import { G, H, HALF, clamp } from './shared.ts';
+import { BOX, CONE, RAMP, type Solid, type Solids } from './solids.ts';
+import type { PieceKind, PieceSpec } from './island.ts';
+
+/**
+ * Every wall, floor, ramp and roof on the island, the village's and the players' alike, on one grid.
+ * Pieces hold each other up: they join along the grid's edges, and whatever is no longer joined to
+ * anything touching the earth comes down a moment after its support goes.
+ */
+export type Mat = 'wood' | 'stone' | 'metal';
+export const MAT: Record<Mat, { hp: number; start: number; time: number; skin: string; name: string }> = {
+  wood: { hp: 150, start: 80, time: 4, skin: 'bwood', name: 'Timber' },
+  stone: { hp: 300, start: 90, time: 10, skin: 'bstone', name: 'Chalk' },
+  metal: { hp: 450, start: 100, time: 16, skin: 'bmetal', name: 'Copper' },
+};
+export interface Piece extends PieceSpec {
+  id: number;
+  key: string;
+  hp: number;
+  max: number;
+  /** being put up: 0..1 */
+  up: number;
+  rate: number;
+  mat: Mat;
+  owner: number;
+  solids: Solid[];
+  edges: string[];
+  dead: boolean;
+  /** the render side's slot */
+  slot: unknown;
+  hitT: number;
+  static: boolean;
+  /** stands off the ground: carried down into it */
+  foot?: boolean;
+}
+
+const YIELD: Record<string, Mat> = { plaster: 'wood', planks: 'wood', thatch: 'wood', tiles: 'stone', slate: 'stone', brick: 'stone', stone: 'stone', ribs: 'metal', bwood: 'wood', bstone: 'stone', bmetal: 'metal' };
+
+export const keyOf = (kind: PieceKind, i: number, j: number, k: number, rot: number) => (kind === 'wall' ? `w${rot & 1}` : kind === 'floor' ? 'f' : 'r') + `,${i},${j},${k}`;
+
+export class Structure {
+  readonly map = new Map<string, Piece>();
+  readonly byId = new Map<number, Piece>();
+  private edges = new Map<string, Set<Piece>>();
+  private next = 1;
+  private falling: { p: Piece; t: number }[] = [];
+  private rising = new Set<Piece>();
+  /** the villages' own pieces that have come down, to stand again next match */
+  private lost: Piece[] = [];
+  onAdd: (p: Piece) => void = () => {};
+  onChange: (p: Piece) => void = () => {};
+  onGone: (p: Piece, fell: boolean) => void = () => {};
+  /** only the host decides what falls */
+  lead = true;
+  solids: Solids;
+
+  constructor(solids: Solids) {
+    this.solids = solids;
+  }
+
+  seed(list: PieceSpec[]) {
+    for (const s of list) {
+      const key = keyOf(s.kind, s.i, s.j, s.k, s.rot);
+      if (this.map.has(key)) continue;
+      const mat = YIELD[s.skin] ?? 'wood';
+      const hp = mat === 'wood' ? 180 : mat === 'stone' ? 320 : 380;
+      this.insert({ ...s, id: this.next++, key, hp, max: hp, up: 1, rate: 0, mat, owner: -1, solids: [], edges: [], dead: false, slot: null, hitT: -9, static: true });
+    }
+    this.next = 100000;
+  }
+
+  place(kind: PieceKind, i: number, j: number, k: number, rot: number, mat: Mat, owner: number, v = 'solid', id?: number): Piece | null {
+    const key = keyOf(kind, i, j, k, rot);
+    if (this.map.has(key)) return null;
+    const M = MAT[mat];
+    const p: Piece = { kind, i, j, k, rot, skin: M.skin, v: kind === 'wall' || kind === 'floor' ? v : 'solid', tint: 0xffffff, id: id ?? this.next++, key, hp: M.start, max: M.hp, up: 0, rate: 1 / M.time, mat, owner, solids: [], edges: [], dead: false, slot: null, hitT: -9, static: false };
+    if (kind === 'wall' && !this.map.has(keyOf('wall', i, j - 1, k, rot))) {
+      const x = i * G - HALF, z = k * G - HALF, I = this.solids.isl, lo = Math.min(I.heightAt(x, z), rot & 1 ? I.heightAt(x, z + G) : I.heightAt(x + G, z), rot & 1 ? I.heightAt(x, z + G / 2) : I.heightAt(x + G / 2, z));
+      p.foot = this.grounded(p) && lo < j * H - 0.05;
+    }
+    this.insert(p);
+    this.rising.add(p);
+    return p;
+  }
+  private insert(p: Piece) {
+    this.map.set(p.key, p);
+    this.byId.set(p.id, p);
+    p.edges = edgesOf(p);
+    for (const e of p.edges) (this.edges.get(e) ?? this.edges.set(e, new Set()).get(e)!).add(p);
+    this.solidify(p);
+    this.onAdd(p);
+  }
+  /** swap a wall between its openings (an edit) */
+  setVariant(p: Piece, v: string) {
+    p.v = v;
+    for (const s of p.solids) this.solids.remove(s);
+    p.solids = [];
+    this.solidify(p);
+    this.onGone(p, false);
+    this.onAdd(p);
+  }
+
+  private solidify(p: Piece) {
+    const x = p.i * G - HALF, y = p.j * H, z = p.k * G - HALF, S = this.solids;
+    const t = 0.11;
+    if (p.kind === 'floor') p.solids.push(S.add(BOX, x, y - 0.2, z, x + G, y, z + G, p));
+    else if (p.kind === 'ramp') p.solids.push(S.add(RAMP, x, y, z, x + G, y + H, z + G, p, p.rot));
+    else if (p.kind === 'cone') p.solids.push(S.add(CONE, x, y, z, x + G, y + (p.v === 'roof' ? H : H * 0.55), z + G, p));
+    else {
+      const w = (u0: number, v0: number, u1: number, v1: number) => p.solids.push(p.rot === 0 ? S.add(BOX, x + u0, y + v0, z - t, x + u1, y + v1, z + t, p) : S.add(BOX, x - t, y + v0, z + u0, x + t, y + v1, z + u1, p));
+      for (const r of wallRects(p.v)) w(r[0], r[1], r[2], r[3]);
+      if (p.foot) w(0, -1.7, G, 0);
+    }
+  }
+
+  get(kind: PieceKind, i: number, j: number, k: number, rot: number) {
+    return this.map.get(keyOf(kind, i, j, k, rot));
+  }
+  /** could something be put here: is it joined to the earth or to another piece */
+  supported(kind: PieceKind, i: number, j: number, k: number, rot: number): boolean {
+    const s = { kind, i, j, k, rot } as PieceSpec;
+    if (this.grounded(s)) return true;
+    for (const e of edgesOf(s)) if (this.edges.get(e)?.size) return true;
+    return false;
+  }
+  private grounded(p: PieceSpec): boolean {
+    const x = p.i * G - HALF, z = p.k * G - HALF, y = p.j * H, I = this.solids.isl;
+    const at = (a: number, b: number) => I.heightAt(x + a, z + b) > y - (p.kind === 'wall' ? 1.5 : 0.85);
+    if (p.kind === 'wall') return p.rot === 0 ? at(0, 0) || at(G, 0) || at(G / 2, 0) : at(0, 0) || at(0, G) || at(0, G / 2);
+    return at(0, 0) || at(G, 0) || at(0, G) || at(G, G) || at(G / 2, G / 2);
+  }
+
+  damage(p: Piece, d: number, now: number): boolean {
+    if (p.dead) return false;
+    p.hp -= d;
+    p.hitT = now;
+    if (p.hp <= 0) {
+      if (this.lead) this.destroy(p, false);
+      return true;
+    }
+    this.onChange(p);
+    return false;
+  }
+  destroy(p: Piece, fell: boolean) {
+    if (p.dead) return;
+    p.dead = true;
+    if (p.static) this.lost.push(p);
+    this.map.delete(p.key);
+    this.byId.delete(p.id);
+    this.rising.delete(p);
+    for (const s of p.solids) this.solids.remove(s);
+    const touch = new Set<Piece>();
+    for (const e of p.edges) {
+      const S = this.edges.get(e);
+      if (!S) continue;
+      S.delete(p);
+      if (!S.size) this.edges.delete(e);
+      else for (const q of S) touch.add(q);
+    }
+    this.onGone(p, fell);
+    if (this.lead) this.settle(touch);
+  }
+  /** after a loss: does each neighbour still reach the earth */
+  private settle(from: Set<Piece>) {
+    const safe = new Set<Piece>();
+    for (const s of from) {
+      if (s.dead || safe.has(s)) continue;
+      const seen = new Set<Piece>([s]), q = [s];
+      let held = false;
+      while (q.length && !held) {
+        const p = q.pop()!;
+        if (safe.has(p) || this.grounded(p) || (p.static && p.j <= 1)) {
+          held = true;
+          break;
+        }
+        for (const e of p.edges) for (const n of this.edges.get(e) ?? []) if (!n.dead && !seen.has(n)) seen.add(n), q.push(n);
+      }
+      if (held) for (const p of seen) safe.add(p);
+      else {
+        let n = 0;
+        for (const p of seen) if (!this.falling.some((f) => f.p === p)) this.falling.push({ p, t: 0.12 + Math.min(1.6, (n++ / 8) * 0.12) + p.j * 0.02 });
+      }
+    }
+  }
+
+  /** everything as it was before anyone landed */
+  reset() {
+    const lead = this.lead;
+    this.lead = false;
+    this.falling = [];
+    for (const p of [...this.map.values()]) {
+      if (!p.static) this.destroy(p, true);
+      else if (p.hp < p.max) (p.hp = p.max), this.onChange(p);
+    }
+    for (const p of this.lost) if (p.dead && !this.map.has(p.key)) (p.dead = false), (p.hp = p.max), (p.solids = []), this.insert(p);
+    this.lost = [];
+    this.next = 100000;
+    this.lead = lead;
+  }
+
+  update(dt: number) {
+    for (const p of this.rising) {
+      const d = Math.min(dt * p.rate, 1 - p.up);
+      p.up += d;
+      p.hp = Math.min(p.max, p.hp + d * (p.max - MAT[p.mat].start));
+      if (p.up >= 1 - 1e-6) {
+        p.up = 1;
+        this.rising.delete(p);
+      }
+      this.onChange(p);
+    }
+    if (this.falling.length) {
+      const due = this.falling.filter((f) => (f.t -= dt) <= 0);
+      if (due.length) {
+        this.falling = this.falling.filter((f) => f.t > 0);
+        for (const f of due) this.destroy(f.p, true);
+      }
+    }
+  }
+}
+
+/** a wall's solid rectangles (along, up), metres */
+export function wallRects(v: string): number[][] {
+  const T = G;
+  switch (v) {
+    case 'window': return [[0, 0, T, 1.0], [0, 2.25, T, H], [0, 1.0, 1.25, 2.25], [2.75, 1.0, T, 2.25]];
+    case 'door': return [[0, 0, 1.3, H], [2.7, 0, T, H], [1.3, 2.45, 2.7, H]];
+    case 'arch': return [[0, 0, 0.45, H], [T - 0.45, 0, T, H], [0.45, 2.7, T - 0.45, H]];
+    case 'shop': return [[0, 0, T, 0.75], [0, 2.4, T, H], [0, 0.75, 0.35, 2.4], [T - 0.35, 0.75, T, 2.4]];
+    case 'half': return [[0, 0, T, 1.0]];
+    case 'gableL': return [0, 1, 2, 3].map((n) => [n, 0, n + 1, ((n + 0.5) / 4) * H]);
+    case 'gableR': return [0, 1, 2, 3].map((n) => [n, 0, n + 1, (1 - (n + 0.5) / 4) * H]);
+    default: return [[0, 0, T, H]];
+  }
+}
+
+function edgesOf(p: Pick<PieceSpec, 'kind' | 'i' | 'j' | 'k' | 'rot'>): string[] {
+  const { i, j, k } = p, X = (a: number, b: number, c: number) => `x${a},${b},${c}`, Z = (a: number, b: number, c: number) => `z${a},${b},${c}`, Y = (a: number, b: number, c: number) => `y${a},${b},${c}`;
+  if (p.kind === 'wall') return p.rot === 0 ? [X(i, j, k), X(i, j + 1, k), Y(i, j, k), Y(i + 1, j, k)] : [Z(i, j, k), Z(i, j + 1, k), Y(i, j, k), Y(i, j, k + 1)];
+  if (p.kind === 'floor' || p.kind === 'cone') return [X(i, j, k), X(i, j, k + 1), Z(i, j, k), Z(i + 1, j, k)];
+  const lo = [X(i, j, k), Z(i, j, k), X(i, j, k + 1), Z(i + 1, j, k)][p.rot], hi = [X(i, j + 1, k + 1), Z(i + 1, j + 1, k), X(i, j + 1, k), Z(i, j + 1, k)][p.rot];
+  return p.rot & 1 ? [lo, hi, X(i, j, k), X(i, j, k + 1)] : [lo, hi, Z(i, j, k), Z(i + 1, j, k)];
+}
+void clamp;

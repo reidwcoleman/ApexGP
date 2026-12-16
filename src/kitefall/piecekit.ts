@@ -1,0 +1,302 @@
+import { G, H, type LayerName } from './shared.ts';
+import { Geo, type Paint } from './geo.ts';
+import { wallRects } from './structure.ts';
+
+/** The shape of every build piece, in its cell's own space (a wall runs along +x from the corner; a ramp climbs +z). */
+const OAK = 0x6b4a33, OAK2 = 0x8a6141, PALE = 0xe9dcc3, STONE = 0xd6cdbb, VERD = 0x5fae98, COPPER = 0xc9794a, ROPE = 0xd9b777, SAIL = 0xf4ead2;
+interface Style {
+  l: LayerName;
+  c: number;
+  t: number;
+  trim: number;
+  trimL: LayerName;
+  th: number;
+  metal?: number;
+}
+const STY: Record<string, Style> = {
+  plaster: { l: 'plaster', c: 0xffffff, t: 1, trim: OAK, trimL: 'wood', th: 0.075 },
+  planks: { l: 'planks', c: 0xffffff, t: 1, trim: 0xf3ead8, trimL: 'wood', th: 0.085 },
+  brick: { l: 'brick', c: 0xffffff, t: 1, trim: STONE, trimL: 'stone', th: 0.1 },
+  stone: { l: 'stone', c: 0xffffff, t: 1, trim: 0xe6dfd0, trimL: 'stone', th: 0.12 },
+  ribs: { l: 'ribs', c: 0xffffff, t: 1, trim: 0x59666c, trimL: 'plate', th: 0.06, metal: 0.35 },
+};
+
+export function pieceGeo(kind: string, skin: string, v: string, lod: number): Geo {
+  const g = new Geo();
+  if (kind === 'wall') return skin[0] === 'b' && skin !== 'brick' ? playerWall(g, skin, v, lod) : houseWall(g, STY[skin] ?? STY.plaster, skin, v, lod);
+  if (kind === 'floor') return floor(g, skin, lod);
+  if (kind === 'ramp') return v === 'stair' ? stair(g, skin, lod) : skin[0] === 'b' ? playerRamp(g, skin, lod) : roof(g, skin, v === 'eave', lod);
+  return cone(g, skin, lod);
+}
+
+function panel(g: Geo, v: string, th: number, p: Paint) {
+  if (v === 'gableL' || v === 'gableR') {
+    const L = v === 'gableL', a = L ? [0, 0] : [0, H], b = [G, 0], c = L ? [G, H] : [G, 0];
+    const pts = L ? [[0, 0], b, c] : [[0, 0], [G, 0], a];
+    for (const s of [1, -1]) {
+      const q = pts.map((k) => [k[0], k[1], s * th]);
+      s > 0 ? g.tri(q[0], q[1], q[2], p, pts) : g.tri(q[0], q[2], q[1], p, [pts[0], pts[2], pts[1]]);
+    }
+    return;
+  }
+  for (const r of wallRects(v)) g.box(r[0], r[1], -th, r[2], r[3], th, p);
+}
+
+function houseWall(g: Geo, s: Style, skin: string, v: string, lod: number): Geo {
+  const P: Paint = { l: s.l, c: s.c, t: s.t, metal: s.metal };
+  panel(g, v, s.th, P);
+  if (lod) {
+    if (v === 'gableL' || v === 'gableR') return g;
+    const T: Paint = { l: 'plain', c: s.trim };
+    if (v === 'half') return g.box(-0.05, 1.0, -0.17, G + 0.05, 1.1, 0.17, T);
+    g.box(0, H - 0.18, -0.13, G, H, 0.13, T);
+    if (skin === 'plaster') g.box(0, 0, -0.12, 0.14, H, 0.12, T), g.box(G - 0.14, 0, -0.12, G, H, 0.12, T);
+    if (v === 'window') g.box(1.15, 0.9, -0.14, 2.85, 1.02, 0.14, T), g.box(1.2, 1.02, -0.02, 2.8, 2.25, 0.02, { l: 'plain', c: 0x35464f });
+    return g;
+  }
+  const T: Paint = { l: s.trimL, c: s.trim, b: 0.018 }, TV: Paint = { ...T, turn: false }, TH: Paint = { ...T, turn: true };
+  const gab = v === 'gableL' || v === 'gableR';
+  if (gab) {
+    const L = v === 'gableL', len = Math.hypot(G, H), a = Math.atan2(H, G);
+    g.at(L ? 0 : G, 0, 0, L ? 0 : Math.PI, 0, a).box(0, -0.2, -0.14, len, 0.02, 0.14, TH).end();
+    g.box(0, -0.02, -0.13, G, 0.16, 0.13, TH);
+    if (skin === 'plaster' || skin === 'planks') g.box(L ? G - 0.1 : 0, 0, -0.12, L ? G : 0.1, H - 0.12, 0.12, TV), g.box(1.95, 0, -0.11, 2.07, H / 2 - 0.1, 0.11, TV);
+    return g;
+  }
+  const d = 0.125;
+  if (skin === 'plaster') {
+    const tp = v === 'half' ? 1 : H;
+    g.box(0, 0, -d, 0.15, tp, d, TV).box(G - 0.15, 0, -d, G, tp, d, TV).box(0.15, tp - 0.2, -d, G - 0.15, tp, d, TH);
+    if (v !== 'door' && v !== 'arch' && v !== 'shop') g.box(0.15, 0, -d, G - 0.15, 0.17, d, TH);
+    if (v === 'solid') {
+      g.box(1.93, 0.17, -d * 0.95, 2.07, H - 0.2, d * 0.95, TV);
+      for (const q of [0, 1]) {
+        const x0 = q ? 3.85 : 0.15, x1 = q ? 2.07 : 1.93, a = Math.atan2(H - 0.4, x1 - x0), len = Math.hypot(H - 0.4, x1 - x0);
+        g.at(x0, 0.2, 0, 0, 0, a).box(0, -0.055, -d * 0.85, len, 0.055, d * 0.85, TH).end();
+      }
+    } else if (v === 'window') g.box(1.1, 0.17, -d * 0.95, 1.22, 0.95, d * 0.95, TV).box(2.78, 0.17, -d * 0.95, 2.9, 0.95, d * 0.95, TV);
+  } else if (skin === 'planks') {
+    const tp = v === 'half' ? 1 : H;
+    g.box(0, 0, -d, 0.13, tp, d, TV).box(G - 0.13, 0, -d, G, tp, d, TV).box(0.13, tp - 0.16, -d, G - 0.13, tp, d, TH);
+    if (v !== 'door' && v !== 'arch') g.box(0.13, 0, -d, G - 0.13, 0.12, d, { l: 'stone', c: STONE, b: 0.02 });
+  } else if (skin === 'brick' || skin === 'stone') {
+    const C: Paint = { l: s.trimL, c: s.trim, b: 0.03 };
+    if (v !== 'half') g.box(0, H - 0.2, -d - 0.04, G, H - 0.02, d + 0.04, C);
+    if (v !== 'door' && v !== 'arch') g.box(0, 0, -d - 0.03, G, 0.24, d + 0.03, C);
+    if (v !== 'half') for (const x of [0, G]) for (let n = 0; n < 5; n++) g.box(x === 0 ? 0 : G - (n & 1 ? 0.2 : 0.3), 0.26 + n * 0.54, -d - 0.015, x === 0 ? (n & 1 ? 0.2 : 0.3) : G, 0.74 + n * 0.54, d + 0.015, C);
+  } else {
+    const tp = v === 'half' ? 1 : H;
+    g.box(0, 0, -d, 0.1, tp, d, T).box(G - 0.1, 0, -d, G, tp, d, T).box(0.1, tp - 0.12, -d, G - 0.1, tp, d, T);
+    if (v === 'solid') g.box(0.1, 1.5, -d * 0.8, G - 0.1, 1.62, d * 0.8, T);
+  }
+  const W: Paint = { l: 'wood', c: skin === 'plaster' ? OAK2 : 0xf3ead8, b: 0.015 }, WH: Paint = { ...W, turn: true };
+  if (v === 'half') g.box(-0.05, 1.0, -0.17, G + 0.05, 1.1, 0.17, { ...WH, b: 0.025 });
+  if (v === 'window') {
+    const f = 0.16;
+    g.box(1.17, 0.94, -f, 2.83, 1.05, f + 0.06, WH).box(1.17, 2.22, -f, 2.83, 2.34, f, WH).box(1.17, 1.05, -f, 1.28, 2.22, f, W).box(2.72, 1.05, -f, 2.83, 2.22, f, W);
+    g.box(1.97, 1.05, -0.035, 2.03, 2.22, 0.035, W).box(1.28, 1.6, -0.035, 2.72, 1.66, 0.035, WH);
+    if (skin !== 'stone' && skin !== 'ribs') {
+      // shutters folded back against the wall, louvred
+      const S: Paint = { l: 'wood', c: skin === 'planks' ? 0x3f6f78 : 0x4f8a80, b: 0.012 };
+      for (const x of [0.5, 2.88]) {
+        g.box(x, 1.0, 0.11, x + 0.62, 2.28, 0.165, S);
+        for (let n = 0; n < 6; n++) g.box(x + 0.07, 1.1 + n * 0.19, 0.16, x + 0.55, 1.2 + n * 0.19, 0.195, { ...S, c: skin === 'planks' ? 0x4c828c : 0x5f9d92 });
+      }
+      // a window box in flower
+      g.box(1.3, 0.72, 0.13, 2.7, 0.95, 0.42, { l: 'wood', c: OAK2, b: 0.015, turn: true });
+      for (let n = 0; n < 9; n++) g.ball(1.4 + n * 0.15, 1.0 + (n % 3) * 0.035, 0.28 + ((n * 7) % 3) * 0.04 - 0.04, 0.085, 1, { l: 'plain', c: [0xe8604a, 0x6f9d3f, 0xf2c14e][n % 3], sway: 0.15 });
+    }
+  }
+  if (v === 'door') {
+    const f = 0.17;
+    g.box(1.18, 0, -f, 1.32, 2.45, f, W).box(2.68, 0, -f, 2.82, 2.45, f, W).box(1.14, 2.42, -f - 0.02, 2.86, 2.62, f + 0.02, WH);
+    // the door itself stands open, flat against the inside wall
+    g.box(2.84, 0.04, -0.21, 3.98, 2.38, -0.14, { l: 'wood', c: 0x2f7f86, b: 0.015 });
+    for (const y of [0.4, 1.9]) g.box(2.86, y, -0.235, 3.8, y + 0.09, -0.2, { l: 'plate', c: 0x4a3a30, metal: 0.4 });
+    // a little lead hood over the step, and a lantern
+    g.at(2, 2.66, 0.1, 0, 0.35).box(-1.0, 0, 0, 1.0, 0.07, 0.72, { l: 'ribs', c: VERD, b: 0.01, metal: 0.2 }).end();
+    for (const x of [1.15, 2.77]) g.at(x + 0.04, 2.35, 0.14, 0, 0.75).box(-0.04, 0, 0, 0.04, 0.07, 0.62, W).end();
+    g.box(1.2, -0.02, 0.1, 2.8, 0.08, 0.62, { l: 'stone', c: STONE, b: 0.03 });
+    lantern(g, 3.25, 2.1, 0.28);
+  }
+  if (v === 'arch' && skin !== 'ribs') {
+    const C: Paint = { l: s.trimL, c: s.trim, b: 0.02 }, R = 1.55;
+    for (let n = 0; n < 9; n++) {
+      const a = (n / 9) * Math.PI, b = ((n + 1) / 9) * Math.PI, m = (a + b) / 2;
+      g.at(2 + Math.cos(m) * R, 1.16 + Math.sin(m) * R, 0, 0, 0, m - Math.PI / 2).box(-0.28, -0.12, -0.17, 0.28, 0.18, 0.17, C).end();
+    }
+  }
+  if (v === 'shop') {
+    g.box(0.3, 0.66, -0.2, G - 0.3, 0.78, 0.3, WH);
+    for (const x of [0.35, 1.45, 2.5, 3.6]) g.box(x - 0.04, 0.78, -0.04, x + 0.04, 2.4, 0.04, W);
+    // a striped awning
+    for (let n = 0; n < 8; n++) g.at(0.2 + n * 0.45, 2.62, 0.12, 0, 0.5).box(0, 0, 0, 0.45, 0.035, 1.15, { l: 'cloth', c: n & 1 ? 0xf4ead2 : 0xd9573f }).box(0, -0.2, 1.12, 0.45, 0.035, 1.15, { l: 'cloth', c: n & 1 ? 0xf4ead2 : 0xd9573f }).end();
+    g.box(0.5, 2.72, 0.12, 3.5, 3.08, 0.19, { l: 'wood', c: 0x2f4f58, b: 0.02, turn: true });
+    for (let n = 0; n < 7; n++) g.box(0.9 + n * 0.33, 2.83, 0.18, 1.08 + n * 0.33, 2.98, 0.21, { l: 'plain', c: 0xe8c069, metal: 0.5 });
+  }
+  return g;
+}
+
+export function lantern(g: Geo, x: number, y: number, z: number) {
+  const M: Paint = { l: 'plate', c: 0x4a3a30, metal: 0.4, b: 0.01 };
+  g.box(x - 0.1, y + 0.3, z - 0.1, x + 0.1, y + 0.35, z + 0.1, M).box(x - 0.1, y, z - 0.1, x + 0.1, y + 0.04, z + 0.1, M).box(x - 0.07, y + 0.04, z - 0.07, x + 0.07, y + 0.3, z + 0.07, { l: 'plain', c: 0xffc46a, glow: 1 });
+  g.box(x - 0.02, y + 0.35, z - 0.28, x + 0.02, y + 0.4, z + 0.02, M);
+}
+
+function playerWall(g: Geo, skin: string, v: string, lod: number): Geo {
+  const rects = v === 'gableL' || v === 'gableR' ? wallRects('solid') : wallRects(v);
+  if (skin === 'bwood') {
+    // ship's timber: planks lashed across two masts, gaps between them
+    const P: Paint = { l: 'wood', c: 0xd29a5c, t: 1, b: lod ? 0 : 0.022, turn: true };
+    if (lod) {
+      for (const r of rects) g.box(r[0], r[1], -0.07, r[2], r[3], 0.07, { ...P, l: 'planks', turn: false });
+      return g;
+    }
+    for (const r of rects) {
+      const n = Math.max(1, Math.round((r[3] - r[1]) / 0.4)), h = (r[3] - r[1]) / n;
+      for (let q = 0; q < n; q++) {
+        const w = ((q * 7 + r[0] * 3) % 5) * 0.012;
+        g.box(r[0] + w, r[1] + q * h + 0.014, -0.06 - w * 0.4, r[2] - w, r[1] + (q + 1) * h - 0.014, 0.055 + w * 0.4, { ...P, c: [0xd29a5c, 0xc48b50, 0xdca868][(q + Math.round(r[0])) % 3] });
+      }
+    }
+    for (const x of [0.12, G - 0.12]) g.cyl(x, 0, 0, 0.12, 0.11, v === 'half' ? 1 : H, 8, { l: 'bark', c: 0x9a6a42 });
+    if (v !== 'half') for (const x of [0.12, G - 0.12]) for (const y of [0.5, 2.7]) g.cyl(x, y, 0, 0.145, 0.145, 0.16, 8, { l: 'thatch', c: ROPE });
+    if (v === 'solid') {
+      const a = Math.atan2(H - 0.5, G - 0.3);
+      g.at(0.15, 0.25, 0.09, 0, 0, a).box(0, -0.08, -0.02, Math.hypot(G - 0.3, H - 0.5), 0.08, 0.05, { ...P, c: 0xb47c46 }).end();
+    }
+  } else if (skin === 'bstone') {
+    const P: Paint = { l: 'stone', c: 0xe9e1d0, t: 1 };
+    if (lod) {
+      for (const r of rects) g.box(r[0], r[1], -0.12, r[2], r[3], 0.12, P);
+      return g;
+    }
+    for (const r of rects) {
+      const n = Math.max(1, Math.round((r[3] - r[1]) / 0.53)), h = (r[3] - r[1]) / n;
+      for (let q = 0; q < n; q++) {
+        let x = r[0], k = 0;
+        const off = q & 1 ? 0.45 : 0.9;
+        while (x < r[2] - 0.02) {
+          const e = Math.min(r[2], x + (k === 0 ? off : 0.9)), z = 0.12 + ((q * 5 + k * 3) % 4) * 0.012;
+          g.box(x + 0.006, r[1] + q * h + 0.006, -z, e - 0.006, r[1] + (q + 1) * h - 0.006, z, { ...P, b: 0.035, c: [0xe9e1d0, 0xdcd3c0, 0xf1eadb][(q + k) % 3] });
+          x = e;
+          k++;
+        }
+      }
+    }
+    if (v === 'solid') for (const y of [0.8, 2.4]) for (const x of [1, 3]) g.box(x - 0.16, y - 0.05, -0.18, x + 0.16, y + 0.05, 0.18, { l: 'plate', c: COPPER, metal: 0.7, b: 0.015 });
+  } else {
+    const P: Paint = { l: 'plate', c: COPPER, t: 1, metal: 0.75 }, F: Paint = { l: 'plain', c: VERD, metal: 0.35, b: lod ? 0 : 0.025 };
+    for (const r of rects) g.box(r[0], r[1], -0.07, r[2], r[3], 0.07, P);
+    const top = v === 'half' ? 1 : H;
+    g.box(0, 0, -0.13, 0.16, top, 0.13, F).box(G - 0.16, 0, -0.13, G, top, 0.13, F).box(0.16, top - 0.16, -0.13, G - 0.16, top, 0.13, F);
+    if (v === 'solid' || v === 'window' || v === 'half') g.box(0.16, 0, -0.13, G - 0.16, 0.16, 0.13, F);
+    if (lod) return g;
+    if (v === 'solid') {
+      g.box(1.92, 0.16, -0.11, 2.08, H - 0.16, 0.11, F).box(0.16, 1.52, -0.11, G - 0.16, 1.68, 0.11, F);
+      for (const x of [0.3, 1.78, 2.22, 3.7]) for (const y of [0.3, 1.4, 1.8, 2.9]) for (const s of [1, -1]) g.ball(x, y, s * 0.07, [0.045, 0.045, 0.03], 1, { l: 'plain', c: 0xe3a06c, metal: 0.8 });
+    }
+  }
+  if (!lod) {
+    const E: Paint = { l: 'wood', c: skin === 'bmetal' ? 0x4f9c8c : OAK2, b: 0.02 };
+    if (v === 'window') g.box(1.15, 0.94, -0.17, 2.85, 1.04, 0.17, { ...E, turn: true }).box(1.15, 2.2, -0.15, 2.85, 2.3, 0.15, { ...E, turn: true });
+    if (v === 'door') g.box(1.2, 0, -0.15, 1.32, 2.5, 0.15, E).box(2.68, 0, -0.15, 2.8, 2.5, 0.15, E).box(1.2, 2.4, -0.15, 2.8, 2.52, 0.15, { ...E, turn: true });
+    if (v === 'half') g.box(0, 0.98, -0.16, G, 1.08, 0.16, { ...E, turn: true });
+  }
+  return g;
+}
+
+function floor(g: Geo, skin: string, lod: number): Geo {
+  const t = skin[0] === 'b' && skin !== 'brick' ? 1 : 1;
+  if (skin === 'planks' || skin === 'bwood') {
+    const c = skin === 'bwood' ? 0xd29a5c : 0xffffff;
+    if (lod) return g.box(0, -0.16, 0, G, 0, G, { l: 'planks', c, t });
+    for (let n = 0; n < 8; n++) g.box(0, -0.07, n * 0.5 + 0.004, G, -((n * 3) % 4) * 0.004, (n + 1) * 0.5 - 0.004, { l: 'wood', c: skin === 'bwood' ? [0xd29a5c, 0xc48b50, 0xdca868][n % 3] : [0xffffff, 0xeeeeee, 0xf8f8f8, 0xe6e6e6][n % 4], t, turn: true, b: 0.014 });
+    for (const x of [0.12, 2, G - 0.12]) g.box(x - 0.09, -0.22, 0, x + 0.09, -0.07, G, { l: 'wood', c: OAK, b: 0.015 });
+  } else if (skin === 'stone' || skin === 'bstone') {
+    if (lod) return g.box(0, -0.2, 0, G, 0, G, { l: 'cobble', c: 0xe9e1d0, t });
+    for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) g.box((a * G) / 3 + 0.008, -0.2, (b * G) / 3 + 0.008, ((a + 1) * G) / 3 - 0.008, -((a * 2 + b) % 3) * 0.006, ((b + 1) * G) / 3 - 0.008, { l: 'plaster', c: [0xffffff, 0xf0ece4, 0xe4ded2][(a + b * 2) % 3], t, b: 0.025 });
+  } else if (skin === 'bmetal') {
+    g.box(0.1, -0.12, 0.1, G - 0.1, -0.01, G - 0.1, { l: 'plate', c: COPPER, t, metal: 0.7 });
+    const F: Paint = { l: 'plain', c: VERD, metal: 0.35, b: lod ? 0 : 0.02 };
+    g.box(0, -0.2, 0, 0.14, 0, G, F).box(G - 0.14, -0.2, 0, G, 0, G, F).box(0.14, -0.2, 0, G - 0.14, 0, 0.14, F).box(0.14, -0.2, G - 0.14, G - 0.14, 0, G, F);
+  } else {
+    const L = (skin === 'plaster' || skin === 'brick' ? 'cobble' : skin) as LayerName;
+    g.box(0, -0.18, 0, G, 0, G, { l: L, c: 0xffffff, t, metal: L === 'ribs' ? 0.3 : 0 });
+  }
+  return g;
+}
+
+const SL = Math.hypot(G, H), SA = Math.atan2(H, G);
+function roof(g: Geo, skin: string, eave: boolean, lod: number): Geo {
+  const L = skin as LayerName, ext = eave ? 0.55 : 0, m = L === 'ribs' ? 0.25 : 0;
+  const th = skin === 'thatch' ? 0.3 : 0.12;
+  // slope frame: z runs up the slope, y out of it
+  g.at(0, 0, 0, 0, -SA);
+  if (skin === 'tiles' || skin === 'slate') {
+    const n = lod ? 1 : 7, h = (SL + ext) / n;
+    for (let q = 0; q < n; q++) {
+      const z0 = -ext + q * h;
+      if (lod) g.box(0, -0.06, z0, G, 0.08, z0 + h, { l: L, c: 0xffffff, t: 1 });
+      else g.at(0, 0.02, z0, 0, 0.05).box(0, -0.06, 0, G, 0.075, h + 0.06, { l: L, c: q & 1 ? 0xffffff : 0xf0f0f0, t: 1, b: 0.02 }).end();
+    }
+  } else g.box(0, -0.06, -ext, G, th, SL + (skin === 'thatch' ? 0.1 : 0.02), { l: L, c: 0xffffff, t: 1, b: lod ? 0 : skin === 'thatch' ? 0.1 : 0.02, metal: m, turn: L === 'ribs' });
+  if (L === 'ribs' && !lod) for (let x = 0; x <= 4; x++) g.box(Math.max(0, x - 0.04), th, -ext, Math.min(G, x + 0.04), th + 0.06, SL, { l: 'plain', c: 0xffffff, t: 1, metal: m, b: 0.012 });
+  if (!lod) {
+    g.box(0, -0.12, -ext, G, -0.06, SL, { l: 'planks', c: 0xb98a5c, turn: true });
+    for (const x of [0.3, 1.45, 2.55, 3.7]) g.box(x - 0.06, -0.26, -ext * 0.85, x + 0.06, -0.12, SL - 0.1, { l: 'wood', c: OAK, b: 0.012 });
+    if (eave) g.box(0, -0.2, -ext - 0.05, G, th + 0.02, -ext + 0.03, { l: 'wood', c: 0xf0e6d2, b: 0.015, turn: true });
+  }
+  g.end();
+  // the ridge
+  g.at(0, H + 0.06, G, 0, 0, -Math.PI / 2).cyl(0, 0, 0, skin === 'thatch' ? 0.3 : 0.14, skin === 'thatch' ? 0.3 : 0.14, G, lod ? 5 : 8, { l: skin === 'thatch' ? 'thatch' : 'plaster', c: 0xe6e6e6, t: 1 }).end();
+  return g;
+}
+function stair(g: Geo, skin: string, lod: number): Geo {
+  const n = 10, st = skin === 'stone', T: Paint = { l: st ? 'stone' : 'wood', c: 0xffffff, t: 1, b: lod ? 0 : 0.02, turn: true };
+  if (lod) {
+    g.at(0, 0, 0, 0, -SA).box(0.1, -0.15, 0, G - 0.1, 0.02, SL, { ...T, b: 0 }).end();
+    return g;
+  }
+  for (let q = 0; q < n; q++) {
+    const y = ((q + 1) / n) * H - H / n / 2 + 0.05, z = (q / n) * G;
+    g.box(0.16, st ? y - 0.32 : y - 0.07, z - 0.03, G - 0.16, y, z + G / n + 0.02, T);
+  }
+  g.at(0, 0, 0, 0, -SA);
+  for (const x of [0.05, G - 0.19]) g.box(x, -0.3, 0.05, x + 0.14, 0.12, SL - 0.05, { l: st ? 'stone' : 'wood', c: st ? 0xe6dfd0 : OAK2, b: 0.02 });
+  g.end();
+  return g;
+}
+function playerRamp(g: Geo, skin: string, lod: number): Geo {
+  const W = skin === 'bwood', S = skin === 'bstone';
+  g.at(0, 0, 0, 0, -SA);
+  if (lod) g.box(0, -0.12, 0, G, 0, SL, { l: W ? 'planks' : S ? 'stone' : 'plate', c: W ? 0xd29a5c : S ? 0xe9e1d0 : COPPER, t: 1, turn: true, metal: W || S ? 0 : 0.7 });
+  else {
+    const n = W ? 11 : S ? 6 : 5, h = SL / n;
+    for (let q = 0; q < n; q++)
+      g.box(0.02, -0.11, q * h + 0.014, G - 0.02, -(q % 2) * 0.012, (q + 1) * h - 0.014, W ? { l: 'wood', c: [0xd29a5c, 0xc48b50, 0xdca868][q % 3], t: 1, turn: true, b: 0.02 } : S ? { l: 'plaster', c: [0xf1eadb, 0xe2d9c8][q % 2], t: 1, b: 0.03 } : { l: 'plate', c: COPPER, t: 1, metal: 0.75, b: 0.02 });
+    for (const x of [0.08, G - 0.26]) g.box(x, -0.3, 0, x + 0.18, -0.1, SL, W ? { l: 'bark', c: 0x9a6a42, b: 0.03 } : S ? { l: 'plate', c: COPPER, metal: 0.6, b: 0.02 } : { l: 'plain', c: VERD, metal: 0.35, b: 0.02 });
+    if (W) for (const x of [0.17, G - 0.17]) for (const z of [0.6, 2.5, 4.4]) g.box(x - 0.12, -0.33, z, x + 0.12, 0.015, z + 0.14, { l: 'thatch', c: ROPE, b: 0.02 });
+  }
+  g.end();
+  return g;
+}
+function cone(g: Geo, skin: string, lod: number): Geo {
+  const b = skin[0] === 'b', h = b ? H * 0.55 : H, e = b ? 0 : 0.4, y0 = b ? 0 : (-e / (G / 2)) * h;
+  const p: Paint = b ? { l: skin === 'bwood' ? 'planks' : skin === 'bstone' ? 'stone' : 'plate', c: skin === 'bwood' ? 0xd29a5c : skin === 'bstone' ? 0xe9e1d0 : COPPER, t: 1, metal: skin === 'bmetal' ? 0.7 : 0 } : { l: skin as LayerName, c: 0xffffff, t: 1, metal: skin === 'ribs' ? 0.25 : 0 };
+  const c = [G / 2, h, G / 2], q = [[-e, y0, -e], [G + e, y0, -e], [G + e, y0, G + e], [-e, y0, G + e]];
+  const W = G + e * 2, S = Math.hypot(W / 2, h - y0);
+  for (let n = 0; n < 4; n++) {
+    const a = q[(n + 1) % 4], d = q[n];
+    g.tri(a, d, c, p, [[0, 0], [W, 0], [W / 2, S]]);
+    g.tri(d.map((v, i) => (i === 1 ? v - 0.1 : v)), a.map((v, i) => (i === 1 ? v - 0.1 : v)), [c[0], c[1] - 0.1, c[2]], { l: 'planks', c: 0xb98a5c }, [[0, 0], [W, 0], [W / 2, S]]);
+    g.quad([d[0], d[1] - 0.1, d[2]], d, a, [a[0], a[1] - 0.1, a[2]], { l: 'wood', c: b ? OAK2 : 0xf0e6d2 });
+  }
+  if (!lod) {
+    g.ball(G / 2, h + 0.1, G / 2, 0.16, 1, { l: 'plain', c: b ? ROPE : COPPER, metal: b ? 0 : 0.6 });
+    if (!b) g.cyl(G / 2, h + 0.1, G / 2, 0.035, 0.02, 1.1, 5, { l: 'plain', c: COPPER, metal: 0.6 }).box(G / 2, h + 0.75, G / 2 - 0.015, G / 2 + 0.55, h + 1.05, G / 2 + 0.015, { l: 'cloth', c: 0xe8604a, sway: 0.5 });
+  }
+  return g;
+}
+void SAIL;
+void PALE;

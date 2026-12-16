@@ -1,0 +1,272 @@
+import * as THREE from 'three';
+import { SIZE, HALF, TILE, clamp } from './shared.ts';
+import { N, type Island } from './island.ts';
+
+/**
+ * The look: one painted material for nearly everything (texture arrays tinted per vertex and per
+ * instance), the sun's shade and the sky's cover baked over the whole island once (a real shadow map
+ * takes over near the camera), and one atmosphere: warm toward the sun, blue away from it, and bruised
+ * violet past the squall's edge.
+ */
+export const SUN = new THREE.Vector3(-0.56, 0.6, 0.42).normalize();
+
+export const U = {
+  uShade: { value: null as THREE.Texture | null },
+  uHeight: { value: null as THREE.Texture | null },
+  uNormal: { value: null as THREE.Texture | null },
+  uSplat: { value: null as THREE.Texture | null },
+  uTone: { value: null as THREE.Texture | null },
+  uTexC: { value: null as THREE.Texture | null },
+  uTexN: { value: null as THREE.Texture | null },
+  uTime: { value: 0 },
+  uSun: { value: SUN },
+  uFog: { value: new THREE.Vector4(0.00125, 0.3, 80, 0) },
+  uFogCol: { value: new THREE.Color(0.36, 0.56, 0.76) },
+  uFogSun: { value: new THREE.Color(0.95, 0.72, 0.48) },
+  /** the squall: centre, radius, strength */
+  uZone: { value: new THREE.Vector4(0, 0, 9000, 1) },
+  uStormCol: { value: new THREE.Color(0.3, 0.27, 0.47) },
+  uNear: { value: 1 },
+  uWind: { value: new THREE.Vector2(0.8, 0.6) },
+  uTile: { value: TILE.map((t) => 1 / t) },
+  /** who is pushing through the grass */
+  uBody: { value: new THREE.Vector3(0, -99, 0) },
+};
+
+export const ATMOS = /* glsl */ `
+uniform vec3 uSun; uniform vec4 uFog; uniform vec3 uFogCol; uniform vec3 uFogSun; uniform vec4 uZone; uniform vec3 uStormCol; uniform float uTime;
+vec3 kfAir( vec3 col, vec3 w ) {
+  vec3 v = w - cameraPosition; float d = length( v ); v /= max( d, 1e-3 );
+  float f = 1.0 - exp( - pow( d * uFog.x, 1.35 ) );
+  f *= mix( 1.0, uFog.y, smoothstep( 0.0, uFog.z, w.y ) );
+  float s = pow( max( dot( v, uSun ), 0.0 ), 5.0 );
+  vec3 fc = mix( uFogCol, uFogSun, s * 0.75 );
+  col = mix( col, fc, clamp( f, 0.0, 0.96 ) );
+  float z = smoothstep( 0.0, 9.0, length( w.xz - uZone.xy ) - uZone.z ) * uZone.w;
+  float l = dot( col, vec3( 0.3, 0.55, 0.15 ) );
+  return mix( col, uStormCol * ( 0.25 + l * 0.9 ), z * 0.72 );
+}
+`;
+const SHADE = /* glsl */ `
+uniform sampler2D uShade; uniform float uNear;
+float kfSun = 1.0; float kfAmb = 1.0; float kfIn = 0.0;
+void kfShade( vec3 w, vec3 n ) {
+  vec4 s = texture2D( uShade, ( w.xz + n.xz * 0.9 ) / ${SIZE.toFixed(1)} + 0.5 );
+  float d = distance( w.xz, cameraPosition.xz );
+  float far = mix( 1.0, smoothstep( 40.0, 54.0, d ), uNear );
+  float land = 1.0 - smoothstep( 0.1, 2.2, s.g - w.y );
+  #ifdef KF_LEAF
+    kfSun = land;
+  #else
+    float all = 1.0 - smoothstep( -0.35, 0.95, s.r - w.y - 0.35 );
+    kfSun = min( land, mix( 1.0, all, far ) );
+    kfIn = smoothstep( 0.15, 1.1, s.b - w.y ); kfAmb = mix( 1.0, 0.66, kfIn );
+  #endif
+  #ifdef KF_GROUND
+    kfAmb *= 1.0 - 0.5 * s.a;
+  #endif
+}
+`;
+
+/** three's own chunks learn the two baked terms and the air, for materials that define KF */
+export function patchChunks() {
+  const C = THREE.ShaderChunk as Record<string, string>;
+  if (C.lights_fragment_begin.includes('KF')) return;
+  const i = C.lights_fragment_begin.indexOf('NUM_DIR_LIGHTS');
+  const j = C.lights_fragment_begin.indexOf('RE_Direct( directLight', i);
+  C.lights_fragment_begin = C.lights_fragment_begin.slice(0, j) + '\n#ifdef KF\n directLight.color *= kfSun;\n#endif\n' + C.lights_fragment_begin.slice(j);
+  C.aomap_fragment += '\n#ifdef KF\n reflectedLight.indirectDiffuse *= kfAmb * mix( vec3( 1.0 ), vec3( 1.32, 1.0, 0.72 ), kfIn ); reflectedLight.indirectSpecular *= kfAmb * kfAmb;\n#endif\n';
+  C.fog_fragment = '#ifdef KF\n gl_FragColor.rgb = kfAir( gl_FragColor.rgb, vW ); if ( ! ( dot( gl_FragColor.rgb, vec3( 1.0 ) ) < 400.0 ) ) gl_FragColor.rgb = vec3( 0.2 );\n#else\n' + C.fog_fragment + '\n#endif\n';
+}
+
+export interface DressOpt {
+  /** painted layers from the arrays (needs aCol, aMat, uv in metres) */
+  paint?: boolean;
+  leaf?: boolean;
+  ground?: boolean;
+  /** vertex code after begin_vertex (transformed, object space) */
+  vert?: string;
+  vertHead?: string;
+  /** fragment code once diffuseColor, roughnessFactor, metalnessFactor, normal are set */
+  frag?: string;
+  fragHead?: string;
+  uniforms?: Record<string, THREE.IUniform>;
+  key?: string;
+  state?: boolean;
+}
+
+/** give a standard material the island's shading */
+export function dress<T extends THREE.MeshStandardMaterial>(m: T, o: DressOpt = {}): T {
+  m.defines = { ...(m.defines ?? {}), KF: '' };
+  if (o.leaf) m.defines.KF_LEAF = '';
+  if (o.ground) m.defines.KF_GROUND = '';
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, U, o.uniforms ?? {});
+    const inst = o.paint ? `attribute vec4 aCol; attribute vec4 aMat; varying vec4 vCol; varying vec4 vMat; varying vec2 vUvm;${o.state ? 'attribute vec4 iTint; varying vec4 vTint;' : ''}` : '';
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vW; varying vec3 vNW; uniform float uTime; uniform vec2 uWind; ${inst}\n${o.vertHead ?? ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${o.paint ? `vCol = aCol; vMat = aMat; vUvm = uv;${o.state ? 'vTint = iTint;' : ''}` : ''}\n${o.vert ?? ''}`)
+      .replace('#include <project_vertex>', `
+        vec4 kw = vec4( transformed, 1.0 ); vec3 kn = objectNormal;
+        #ifdef USE_INSTANCING
+          kw = instanceMatrix * kw; kn = mat3( instanceMatrix ) * kn;
+        #endif
+        kw = modelMatrix * kw; kn = mat3( modelMatrix ) * kn;
+        ${o.paint && !o.state ? '' : ''}
+        vW = kw.xyz; vNW = normalize( kn );
+        #include <project_vertex>`);
+    const paint = o.paint
+      ? `
+        float lay = floor( vMat.x + 0.5 ); int li = int( lay );
+        vec3 tc = vec3( vUvm * uTile[ li ], lay );
+        vec4 tx = texture( uTexC, tc );
+        vec3 base = pow( vCol.rgb, vec3( 2.2 ) );
+        ${o.state ? 'base = mix( base, base * vTint.rgb, vCol.a );' : ''}
+        // a slow drift of colour across big surfaces, as if a brush went over them twice
+        float drift = texture( uTexC, vec3( ( vW.xz + vW.yx ) * 0.045, 1.0 ) ).g * 2.0;
+        diffuseColor.rgb = base * tx.rgb * 2.0 * mix( 1.0, drift, 0.22 );
+        vec4 tn = texture( uTexN, tc );`
+      : '';
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>\nprecision highp sampler2DArray;\nvarying vec3 vW; varying vec3 vNW;\n${ATMOS}\n${SHADE}\n${o.paint ? `uniform sampler2DArray uTexC; uniform sampler2DArray uTexN; uniform float uTile[ ${TILE.length} ]; varying vec4 vCol; varying vec4 vMat; varying vec2 vUvm;${o.state ? 'varying vec4 vTint;' : ''}
+        vec3 kfBump( vec3 n, vec3 p, vec2 uvv, vec3 t ) {
+          vec3 q0 = dFdx( p ), q1 = dFdy( p ); vec2 s0 = dFdx( uvv ), s1 = dFdy( uvv );
+          vec3 a = cross( q1, n ), b = cross( n, q0 ); vec3 T = a * s0.x + b * s1.x, B = a * s0.y + b * s1.y;
+          float det = max( dot( T, T ), dot( B, B ) ); float sc = det == 0.0 ? 0.0 : inversesqrt( det );
+          return normalize( T * ( t.x * sc ) + B * ( t.y * sc ) + n * t.z );
+        }` : ''}\n${o.fragHead ?? ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${paint}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.paint ? `
+        { vec2 nn = tn.xy * 2.0 - 1.0; normal = kfBump( normal, - vViewPosition, vUvm, vec3( nn * 1.15, 1.0 ) );
+          roughnessFactor = clamp( tn.z - vMat.w * 0.45, 0.14, 1.0 ); metalnessFactor = vMat.w * 0.85; }` : ''}
+        ${o.frag ?? ''}
+        kfShade( vW, normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz ) );`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${o.paint ? 'totalEmissiveRadiance += diffuseColor.rgb * vMat.z * 6.0;' : ''}`);
+  };
+  m.customProgramCacheKey = () => 'kf' + (o.key ?? '') + (o.paint ? 'p' : '') + (o.state ? 's' : '') + (o.leaf ? 'l' : '') + (o.ground ? 'g' : '');
+  return m;
+}
+
+/** the strips tools/kitefall/paint_tex.py packed, as mipmapped texture arrays */
+export async function loadArrays(base: string, aniso: number) {
+  const load = async (f: string, srgb: boolean) => {
+    const b = await fetch(base + f).then((r) => r.blob()).then((x) => createImageBitmap(x, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
+    const S = b.width, n = b.height / S;
+    const c = new OffscreenCanvas(S, b.height), g = c.getContext('2d', { willReadFrequently: true })!;
+    g.drawImage(b, 0, 0);
+    const t = new THREE.DataArrayTexture(new Uint8Array(g.getImageData(0, 0, S, b.height).data.buffer), S, S, n);
+    t.format = THREE.RGBAFormat;
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = true;
+    t.anisotropy = aniso;
+    t.needsUpdate = true;
+    return t;
+  };
+  [U.uTexC.value, U.uTexN.value] = await Promise.all([load('tex_c.webp', true), load('tex_n.webp', false)]);
+}
+
+/** bake the island's maps: heights, normals, splat, tone, and the sun's shade */
+export function bakeMaps(isl: Island) {
+  const tex = (d: Uint8Array | Float32Array | Uint16Array, w: number, f: THREE.PixelFormat, t: THREE.TextureDataType, lin = true) => {
+    const x = new THREE.DataTexture(d as Uint8Array<ArrayBuffer>, w, w, f, t);
+    x.minFilter = x.magFilter = lin ? THREE.LinearFilter : THREE.NearestFilter;
+    x.needsUpdate = true;
+    return x;
+  };
+  U.uHeight.value = tex(isl.h, N, THREE.RedFormat, THREE.FloatType, false);
+  const nm = new Uint8Array(SIZE * SIZE * 4);
+  for (let z = 0; z < SIZE; z++)
+    for (let x = 0; x < SIZE; x++) {
+      const i = z * N + x, h = isl.h;
+      const xa = x ? i - 1 : i, za = z ? i - N : i;
+      const dx = (h[i + 1] - h[xa]) / (x ? 2 : 1), dz = (h[i + N] - h[za]) / (z ? 2 : 1), l = Math.hypot(dx, 1, dz), o = (z * SIZE + x) * 4;
+      nm[o] = (-dx / l) * 127 + 128;
+      nm[o + 1] = (1 / l) * 127 + 128;
+      nm[o + 2] = (-dz / l) * 127 + 128;
+      nm[o + 3] = 255;
+    }
+  const mk = (d: Uint8Array, srgb = false) => {
+    const t = tex(d, SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = true;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  U.uNormal.value = mk(nm);
+  U.uSplat.value = mk(isl.splat);
+  U.uTone.value = mk(isl.tone, true);
+}
+
+/** blockers: tops of what stands on the land (trees as soft discs, roofs as squares) */
+export class Shade {
+  private top = new Float32Array(SIZE * SIZE);
+  private cover = new Float32Array(SIZE * SIZE).fill(-50);
+  private leaf = new Float32Array(SIZE * SIZE);
+  private data = new Uint16Array(SIZE * SIZE * 4);
+  readonly tex: THREE.DataTexture;
+  private landTop: Float32Array | null = null;
+  isl: Island;
+  constructor(isl: Island) {
+    this.isl = isl;
+    for (let z = 0; z < SIZE; z++) for (let x = 0; x < SIZE; x++) this.top[z * SIZE + x] = isl.h[z * N + x];
+    this.tex = new THREE.DataTexture(this.data, SIZE, SIZE, THREE.RGBAFormat, THREE.HalfFloatType);
+    this.tex.minFilter = this.tex.magFilter = THREE.LinearFilter;
+    U.uShade.value = this.tex;
+  }
+  disc(x: number, z: number, r: number, y: number, dense = 1) {
+    for (let b = Math.floor(z - r + HALF); b <= z + r + HALF; b++)
+      for (let a = Math.floor(x - r + HALF); a <= x + r + HALF; a++) {
+        if (a < 0 || b < 0 || a >= SIZE || b >= SIZE) continue;
+        const d = Math.hypot(a + 0.5 - HALF - x, b + 0.5 - HALF - z) / r;
+        if (d > 1) continue;
+        const i = b * SIZE + a;
+        this.top[i] = Math.max(this.top[i], y - d * d * r * 0.6);
+        this.leaf[i] = Math.min(1, this.leaf[i] + (1 - d * d) * 0.8 * dense);
+      }
+  }
+  rect(x0: number, z0: number, x1: number, z1: number, y: number, roof: boolean) {
+    for (let b = Math.round(z0 + HALF); b < z1 + HALF; b++)
+      for (let a = Math.round(x0 + HALF); a < x1 + HALF; a++) {
+        if (a < 0 || b < 0 || a >= SIZE || b >= SIZE) continue;
+        const i = b * SIZE + a;
+        this.top[i] = Math.max(this.top[i], y);
+        if (roof) this.cover[i] = Math.max(this.cover[i], y);
+      }
+  }
+  bake() {
+    const sweep = (src: ArrayLike<number>, own: boolean) => {
+      // march away from the sun: each texel's shade height is its neighbour's, lowered by the sun's slope
+      const out = new Float32Array(SIZE * SIZE).fill(-99);
+      const hx = SUN.x, hz = SUN.z, m = Math.max(Math.abs(hx), Math.abs(hz)), sx = hx / m, sz = hz / m, drop = SUN.y / m;
+      const zMajor = Math.abs(hz) >= Math.abs(hx);
+      const dirM = zMajor ? Math.sign(sz) : Math.sign(sx), off = zMajor ? sx : sz;
+      for (let q = 1; q < SIZE; q++) {
+        const p = dirM > 0 ? SIZE - 1 - q : q, pp = p + dirM;
+        for (let w = 0; w < SIZE; w++) {
+          const f = w + off, a = clamp(Math.floor(f), 0, SIZE - 2), t = clamp(f - a, 0, 1);
+          const i0 = zMajor ? pp * SIZE + a : a * SIZE + pp, i1 = zMajor ? i0 + 1 : i0 + SIZE;
+          const v0 = Math.max(out[i0], src[i0]), v1 = Math.max(out[i1], src[i1]);
+          out[zMajor ? p * SIZE + w : w * SIZE + p] = v0 + (v1 - v0) * t - drop;
+        }
+      }
+      void own;
+      return out;
+    };
+    if (!this.landTop) {
+      const land = new Float32Array(SIZE * SIZE);
+      for (let z = 0; z < SIZE; z++) for (let x = 0; x < SIZE; x++) land[z * SIZE + x] = this.isl.h[z * N + x];
+      this.landTop = sweep(land, false);
+    }
+    const all = sweep(this.top, false), hf = THREE.DataUtils.toHalfFloat;
+    for (let i = 0; i < SIZE * SIZE; i++) {
+      this.data[i * 4] = hf(clamp(all[i], -99, 400));
+      this.data[i * 4 + 1] = hf(clamp(this.landTop[i], -99, 400));
+      this.data[i * 4 + 2] = hf(this.cover[i]);
+      this.data[i * 4 + 3] = hf(this.leaf[i]);
+    }
+    this.tex.needsUpdate = true;
+  }
+}

@@ -1,0 +1,376 @@
+import './kitefall.css';
+import '@fontsource/barlow-condensed/600.css';
+import '@fontsource/barlow-condensed/700.css';
+import '@fontsource/barlow-condensed/600-italic.css';
+import '@fontsource/barlow-condensed/700-italic.css';
+import '@fontsource/bungee/400.css';
+import { HALF, SIZE, clamp } from './shared.ts';
+import { N, POIS, type Island } from './island.ts';
+import type { Actor, Match } from './match.ts';
+import { AMMO, ITEMS, TIERS, WEAPONS } from './arms.ts';
+import type { Mat } from './structure.ts';
+
+const el = <T extends HTMLElement = HTMLDivElement>(tag: string, cls = '', html = '', to?: HTMLElement): T => {
+  const e = document.createElement(tag) as T;
+  if (cls) e.className = cls;
+  if (html) e.innerHTML = html;
+  to?.appendChild(e);
+  return e;
+};
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+export const ICON = {
+  heart: '<svg class="ic" viewBox="0 0 24 24"><path fill="#8fce4a" d="M12 21C5 15.500 2.500 12 2.500 8.300 2.500 5.400 4.700 3.500 7.200 3.500c2 0 3.700 1.100 4.800 3 1.100-1.900 2.800-3 4.800-3 2.500 0 4.700 1.900 4.700 4.800 0 3.700-2.500 7.200-9.500 12.700z"/></svg>',
+  flask: '<svg class="ic" viewBox="0 0 24 24"><path fill="#35d0c3" d="M9 2h6v2.200l-1 .8v4l5.300 9c1 1.800-.2 4-2.300 4H7c-2.100 0-3.300-2.200-2.300-4L10 9V5l-1-.8z"/></svg>',
+  wood: '<svg viewBox="0 0 24 24"><g fill="#d29a5c"><rect x="2" y="4" width="20" height="4.600" rx="1"/><rect x="2" y="10" width="20" height="4.600" rx="1" fill="#b97f45"/><rect x="2" y="16" width="20" height="4.600" rx="1"/></g></svg>',
+  stone: '<svg viewBox="0 0 24 24"><g fill="#efe7d6"><rect x="2" y="4" width="12" height="7" rx="1.500"/><rect x="15.500" y="4" width="6.500" height="7" rx="1.500" fill="#cfc5b0"/><rect x="2" y="12.500" width="6.500" height="7" rx="1.500" fill="#cfc5b0"/><rect x="10" y="12.500" width="12" height="7" rx="1.500"/></g></svg>',
+  metal: '<svg viewBox="0 0 24 24"><rect x="2.500" y="4" width="19" height="16" rx="2" fill="#c9794a"/><path d="M2.500 12h19M12 4v16" stroke="#5fae98" stroke-width="2.600"/><g fill="#f1c39a"><circle cx="6" cy="7.500" r="1.200"/><circle cx="18" cy="7.500" r="1.200"/><circle cx="6" cy="16.500" r="1.200"/><circle cx="18" cy="16.500" r="1.200"/></g></svg>',
+  people: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 12a4.500 4.500 0 100-9 4.500 4.500 0 000 9zm0 2c-5 0-8.500 2.600-8.500 5.500V21h17v-1.500C20.500 16.600 17 14 12 14z"/></svg>',
+  axe: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M13.500 3.500c3.500-1.500 6.500 0 8 2-.5 3-2 5.200-4.500 6.500l-2.400-2.400L5.500 20.700 3.300 18.500 12.500 8.300z"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" d="M3 9.500c3-3 6-3 9 0s6 3 9 0M3 16c3-3 6-3 9 0s6 3 9 0"/></svg>',
+};
+const SHAPE = {
+  wall: '<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="1" fill="#fff3dc"/></svg>',
+  floor: '<svg viewBox="0 0 24 24"><path d="M12 7l10 5-10 5L2 12z" fill="#fff3dc"/></svg>',
+  ramp: '<svg viewBox="0 0 24 24"><path d="M3 20L21 4v16z" fill="#fff3dc"/></svg>',
+  cone: '<svg viewBox="0 0 24 24"><path d="M12 5l10 11-10 4L2 16z" fill="#fff3dc"/></svg>',
+};
+
+export class Hud {
+  root = document.getElementById('ui')!;
+  play = el('div', 'kf-hud off', '', this.root);
+  private h = { hp: -1, sh: -1 };
+  private e: Record<string, HTMLElement> = {};
+  private slots: HTMLElement[] = [];
+  private map!: HTMLCanvasElement;
+  private chart: CanvasRenderingContext2D;
+  private big: CanvasRenderingContext2D;
+  private comp: CanvasRenderingContext2D;
+  private nums: { e: HTMLElement; x: number; y: number; z: number; t: number; id: number; v: number; dx: number }[] = [];
+  private dirs: { e: HTMLElement; t: number; a: number }[] = [];
+  icons = new Map<string, HTMLCanvasElement>();
+  private last: Record<string, string> = {};
+
+  constructor() {
+    const p = this.play, e = this.e;
+    const v = el('div', 'vit sh', `<div class="stam"><i></i></div><div class="row">${ICON.flask}<div class="bar sh2"><u></u><i></i></div><b>0</b></div><div class="row">${ICON.heart}<div class="bar"><u></u><i></i></div><b>100</b></div>`, p);
+    [e.shB, e.hpB] = [...v.querySelectorAll<HTMLElement>('b')];
+    [e.shI, e.hpI] = [...v.querySelectorAll<HTMLElement>('.bar i')];
+    [e.shU, e.hpU] = [...v.querySelectorAll<HTMLElement>('.bar u')];
+    e.stam = v.querySelector('.stam')!;
+    const bag = el('div', 'bag sh', '', p);
+    e.wname = el('div', 'wname', '', bag);
+    e.ammo = el('div', 'ammo', '', bag);
+    const m = el('div', 'mats', '', bag);
+    for (const k of ['wood', 'stone', 'metal']) e[k] = el('div', '', `${ICON[k as 'wood']}<span>0</span>`, m);
+    const s = el('div', 'slots', '', bag);
+    for (let i = 0; i < 6; i++) this.slots.push(el('div', 'slot' + (i ? '' : ' axe'), `<canvas width="128" height="128"></canvas><span class="k">${i + 1}</span><span class="n"></span>`, s));
+    const c = el('div', 'chart', '<canvas width="310" height="310"></canvas>', p);
+    this.chart = c.querySelector('canvas')!.getContext('2d')!;
+    el('div', 'info sh', `<span class="zone">${ICON.clock}<b></b></span><span>${ICON.people}<b class="l"></b></span><span>${ICON.axe}<b class="k">0</b></span>`, c);
+    e.zone = c.querySelector('.zone')!;
+    e.left = c.querySelector('.l')!;
+    e.kills = c.querySelector('.k')!;
+    const cm = el('div', 'comp', '<canvas width="680" height="52"></canvas>', p);
+    this.comp = cm.querySelector('canvas')!.getContext('2d')!;
+    e.feed = el('div', 'feed sh', '', p);
+    e.cross = el('div', 'cross', '<i class="d"></i><i class="h"></i><i class="h"></i><i class="v"></i><i class="v"></i>', p);
+    e.mark = el('div', 'mark', '<svg viewBox="0 0 40 40"><path d="M6 6l9 9M34 6l-9 9M6 34l9-9M34 34l-9-9" fill="none"/></svg>', p);
+    e.nums = el('div', 'nums', '', p);
+    e.dirs = el('div', 'dirs', '', p);
+    e.hint = el('div', 'hint sh', '', p);
+    e.prog = el('div', 'prog sh', '<span></span><div><i></i></div>', p);
+    e.bmode = el('div', 'bmode', (['wall', 'floor', 'ramp', 'cone'] as const).map((k, i) => `<div data-k="${k}"><span class="key">${'QXZV'[i]}</span>${SHAPE[k]}</div>`).join(''), p);
+    e.say = el('div', 'say sh', '<div class="a"></div><div class="b"></div>', p);
+    e.elim = el('div', 'elim sh', '', p);
+    e.emotes = el('div', 'emotes sh', [['1', 'Wave'], ['2', 'Dance'], ['3', 'Cheer'], ['4', 'Clap']].map(([k, n]) => `<div><span class="key">${k}</span>${n}</div>`).join(''), p);
+    e.spec = el('div', 'spec sh', '', p);
+    e.scope = el('div', 'scope', '<i></i>', this.root);
+    this.root.insertBefore(e.scope, this.play);
+    e.big = el('div', 'bigmap', '<canvas width="1400" height="1400"></canvas>', this.root);
+    this.big = e.big.querySelector('canvas')!.getContext('2d')!;
+    for (const k of ['hint', 'prog', 'bmode', 'emotes', 'spec', 'scope', 'big']) e[k].hidden = true;
+  }
+  private set(k: string, v: string) {
+    if (this.last[k] === v) return;
+    this.last[k] = v;
+    this.e[k].innerHTML = v;
+  }
+
+  /** the island drawn as a chart, once */
+  drawMap(isl: Island) {
+    const c = (this.map = document.createElement('canvas')), S = SIZE;
+    c.width = c.height = S;
+    const g = c.getContext('2d')!, im = g.createImageData(S, S), d = im.data;
+    for (let z = 0; z < S; z++)
+      for (let x = 0; x < S; x++) {
+        const i = z * S + x, n = z * N + x, h = isl.h[n], dx = isl.h[n + 1] - h, dz = isl.h[n + N] - h;
+        let q = [isl.tone[i * 4], isl.tone[i * 4 + 1], isl.tone[i * 4 + 2]];
+        const mix = (b: number[], t: number) => (q = q.map((v, k) => v + (b[k] - v) * t));
+        mix([206, 172, 120], isl.splat[i * 4] / 255);
+        mix([240, 220, 168], isl.splat[i * 4 + 1] / 255);
+        mix([74, 110, 70], (isl.splat[i * 4 + 2] / 255) * 0.4);
+        mix([190, 180, 164], isl.splat[i * 4 + 3] / 255);
+        if (Math.hypot(dx, dz) > 0.75) q = [236, 228, 208];
+        let s = clamp(1 - (dx * 0.7 + dz * 0.5) * 0.8, 0.55, 1.35);
+        if (h < 0) (q = h > -0.7 ? [244, 238, 214] : h > -4 ? [96, 186, 182] : [52, 130, 152]), (s = 1);
+        for (let k = 0; k < 3; k++) d[i * 4 + k] = q[k] * s;
+        d[i * 4 + 3] = 255;
+      }
+    g.putImageData(im, 0, 0);
+    for (const p of isl.pieces) if (p.kind === 'ramp' || p.kind === 'cone' || (p.kind === 'floor' && p.j > 1)) {
+      g.fillStyle = '#' + p.tint.toString(16).padStart(6, '0');
+      g.globalAlpha = p.v === 'stair' ? 0 : 0.9;
+      g.fillRect(p.i * 4, p.k * 4, 4, 4);
+    }
+    g.globalAlpha = 1;
+  }
+  private plot(g: CanvasRenderingContext2D, W: number, cx: number, cz: number, span: number, m: Match, me: { x: number; z: number; yaw: number }, names: boolean, friends: Actor[]) {
+    const k = W / span, X = (x: number) => (x - cx) * k + W / 2, Z = (z: number) => (z - cz) * k + W / 2;
+    g.fillStyle = '#34829a';
+    g.fillRect(0, 0, W, W);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(this.map, X(-HALF), Z(-HALF), SIZE * k, SIZE * k);
+    const z = m.zone;
+    if (z.phase >= 0) {
+      g.save();
+      g.beginPath();
+      g.rect(0, 0, W, W);
+      g.moveTo(X(z.x) + z.r * k, Z(z.z));
+      g.arc(X(z.x), Z(z.z), z.r * k, 0, Math.PI * 2, true);
+      g.closePath();
+      g.fillStyle = 'rgba(70,48,140,.52)';
+      g.fill('evenodd');
+      g.restore();
+      g.lineWidth = W / 110;
+      g.strokeStyle = '#fff';
+      g.beginPath();
+      g.arc(X(z.nx), Z(z.nz), z.nr * k, 0, 7);
+      g.stroke();
+    }
+    if (m.ferry.t < m.ferry.dur) {
+      g.strokeStyle = '#ff6b35';
+      g.setLineDash([W / 40, W / 60]);
+      g.lineWidth = W / 120;
+      g.beginPath();
+      g.moveTo(X(m.ferry.x0), Z(m.ferry.z0));
+      g.lineTo(X(m.ferry.x1), Z(m.ferry.z1));
+      g.stroke();
+      g.setLineDash([]);
+      const f = m.ferryAt();
+      g.fillStyle = '#ff6b35';
+      g.beginPath();
+      g.arc(X(f.x), Z(f.z), W / 55, 0, 7);
+      g.fill();
+    }
+    for (const c of m.chests) if (c.big && !c.open) {
+      g.fillStyle = '#f5ab38';
+      g.strokeStyle = '#0f2a35';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.rect(X(c.x) - W / 70, Z(c.z) - W / 70, W / 35, W / 35);
+      g.fill();
+      g.stroke();
+    }
+    if (names) {
+      g.font = `700 ${W / 46}px 'Barlow Condensed', sans-serif`;
+      g.textAlign = 'center';
+      g.lineJoin = 'round';
+      for (const p of POIS) {
+        g.lineWidth = W / 190;
+        g.strokeStyle = 'rgba(10,29,38,.85)';
+        g.fillStyle = '#fff3dc';
+        g.strokeText(p.name, X(p.x), Z(p.z));
+        g.fillText(p.name, X(p.x), Z(p.z));
+      }
+    }
+    const arrow = (x: number, zz: number, yaw: number, c: string) => {
+      g.save();
+      g.translate(X(x), Z(zz));
+      g.rotate(Math.PI - yaw);
+      const s = W / (names ? 60 : 26);
+      g.beginPath();
+      g.moveTo(0, -s);
+      g.lineTo(s * 0.72, s * 0.8);
+      g.lineTo(0, s * 0.36);
+      g.lineTo(-s * 0.72, s * 0.8);
+      g.closePath();
+      g.fillStyle = c;
+      g.strokeStyle = '#0f2a35';
+      g.lineWidth = s * 0.22;
+      g.stroke();
+      g.fill();
+      g.restore();
+    };
+    for (const a of friends) if (a.alive) arrow(a.b.x, a.b.z, a.yaw, '#35d0c3');
+    arrow(me.x, me.z, me.yaw, '#fff');
+  }
+  charts(m: Match, me: { x: number; z: number; yaw: number }, wide: boolean, big: boolean, friends: Actor[]) {
+    this.e.big.hidden = !big;
+    if (big) this.plot(this.big, 1400, 0, 0, 960, m, me, true, friends);
+    else this.plot(this.chart, 310, me.x, me.z, wide ? 520 : 210, m, me, false, friends);
+    const g = this.comp, W = 680, deg = ((((Math.PI - me.yaw) * 180) / Math.PI) % 360 + 360) % 360;
+    g.clearRect(0, 0, W, 52);
+    g.textAlign = 'center';
+    for (let d = -60; d <= 60; d++) {
+      const a = Math.round(deg) + d, r = ((a % 360) + 360) % 360;
+      if (r % 15) continue;
+      const x = W / 2 + (a - deg) * 5.6, n = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' }[r];
+      g.font = n ? "700 30px 'Barlow Condensed'" : "600 19px 'Barlow Condensed'";
+      g.strokeStyle = 'rgba(10,29,38,.6)';
+      g.lineWidth = 5;
+      g.fillStyle = n ? '#fff3dc' : 'rgba(255,243,220,.8)';
+      g.strokeText(n ?? String(r), x, 32);
+      g.fillText(n ?? String(r), x, 32);
+    }
+    g.fillStyle = '#ff6b35';
+    g.fillRect(W / 2 - 2, 40, 4, 12);
+  }
+
+  vitals(a: Actor, m: Match) {
+    const e = this.e, hp = Math.ceil(a.hp), sh = Math.ceil(a.sh);
+    if (hp !== this.h.hp) (this.h.hp = hp), (e.hpI.style.transform = e.hpU.style.transform = `scaleX(${hp / 100})`), (e.hpB.textContent = String(hp));
+    if (sh !== this.h.sh) (this.h.sh = sh), (e.shI.style.transform = e.shU.style.transform = `scaleX(${sh / 100})`), (e.shB.textContent = String(sh));
+    e.stam.style.opacity = a.stamina < 0.99 ? '1' : '0';
+    (e.stam.firstElementChild as HTMLElement).style.transform = `scaleX(${a.stamina})`;
+    this.set('left', String(m.left));
+    this.set('kills', String(a.kills));
+    const z = m.zone, t = Math.ceil(m.zoneLeft), out = m.outside(a.b.x, a.b.z) > 0 && z.phase >= 0;
+    const zt = z.phase < 0 ? 'Fair' : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+    if (this.last.zt !== zt + z.closing + out) (this.last.zt = zt + z.closing + out), (e.zone.querySelector('b')!.textContent = zt), e.zone.classList.toggle('warn', z.closing || out);
+  }
+  pockets(a: Actor, mat: Mat) {
+    for (const k of ['wood', 'stone', 'metal'] as Mat[]) {
+      const e = this.e[k], v = String(a.mats[k]);
+      if (this.last['m' + k] !== v) (this.last['m' + k] = v), (e.querySelector('span')!.textContent = v);
+      e.classList.toggle('on', a.build && k === mat);
+    }
+    this.slots.forEach((e, i) => {
+      const s = i ? a.slots[i - 1] : null, id = i ? (s ? s.id + s.tier : '') : 'axe0', n = !s ? '' : WEAPONS[s.id] ? String(s.mag) : String(s.n);
+      const key = id + '|' + n;
+      e.classList.toggle('on', a.cur === i && !a.build);
+      if (this.last['s' + i] === key && this.icons.size) return;
+      this.last['s' + i] = key;
+      const c = e.querySelector('canvas')!.getContext('2d')!, im = this.icons.get(id);
+      c.clearRect(0, 0, 128, 128);
+      if (im) c.drawImage(im, 0, 0, 128, 128);
+      e.style.background = s ? `linear-gradient(0deg, ${TIERS[s.tier].css}aa, rgba(10,29,38,.45) 78%)` : '';
+      e.style.borderBottomColor = s ? TIERS[s.tier].css : '';
+      (e.querySelector('.n') as HTMLElement).textContent = i ? n : '';
+    });
+    const s = a.slot, W = s && WEAPONS[s.id];
+    this.set('ammo', a.build ? '' : W ? `${s!.mag}<small>${a.ammo[W.ammo]}</small>` : s ? `${s.n}` : '');
+    this.set('wname', a.build ? '' : W ? `<span style="color:${TIERS[s!.tier].css}">${TIERS[s!.tier].name}</span> ${W.name}` : s ? ITEMS[s.id].name : '');
+  }
+  buildBar(on: boolean, kind: string) {
+    this.e.bmode.hidden = !on;
+    if (on) for (const d of this.e.bmode.children as unknown as HTMLElement[]) d.classList.toggle('on', d.dataset.k === kind);
+  }
+  cross(spread: number, foe: boolean, show: boolean, dot: boolean) {
+    const c = this.e.cross;
+    c.hidden = !show;
+    if (!show) return;
+    c.classList.toggle('foe', foe);
+    const k = c.children as unknown as HTMLElement[], s = spread;
+    const v = dot ? 'none' : '';
+    for (let i = 1; i < 5; i++) k[i].style.display = v;
+    k[1].style.transform = `translateX(${-s - 6}px)`;
+    k[2].style.transform = `translateX(${s + 6}px)`;
+    k[3].style.transform = `translateY(${-s - 6}px)`;
+    k[4].style.transform = `translateY(${s + 6}px)`;
+  }
+  scope(on: boolean) {
+    this.e.scope.hidden = !on;
+  }
+  hit(head: boolean) {
+    const m = this.e.mark;
+    m.classList.remove('go', 'hd');
+    void m.offsetWidth;
+    m.classList.add('go');
+    if (head) m.classList.add('hd');
+  }
+  number(id: number, x: number, y: number, z: number, v: number, head: boolean, shield: boolean) {
+    // the same target, struck again quickly: one number, growing
+    const n = this.nums.find((q) => q.id === id && q.t < 0.45);
+    if (n) {
+      n.v += v;
+      n.t = 0;
+      n.x = x;
+      n.y = y;
+      n.z = z;
+      n.e.textContent = String(n.v);
+      if (head) n.e.className = 'h';
+      return;
+    }
+    const e = el('span', head ? 'h' : shield ? 's' : '', String(v), this.e.nums);
+    this.nums.push({ e, x, y, z, t: 0, id, v, dx: (Math.random() - 0.5) * 40 });
+  }
+  struck(a: number) {
+    const e = el('i', '', '', this.e.dirs);
+    this.dirs.push({ e, t: 0, a });
+  }
+  frame(dt: number, project: (x: number, y: number, z: number) => [number, number, number], yaw: number) {
+    for (const n of this.nums) {
+      n.t += dt;
+      const p = project(n.x, n.y, n.z), u = n.t / 0.95;
+      n.e.style.transform = `translate(${p[0] + n.dx}px, ${p[1] - 20 - 46 * (1 - (1 - Math.min(1, u)) ** 2)}px) translate(-50%,-50%) scale(${1 + 0.5 * Math.exp(-n.t * 16)})`;
+      n.e.style.opacity = p[2] > 1 ? '0' : String(clamp((1 - u) * 3));
+      if (u >= 1) n.e.remove();
+    }
+    this.nums = this.nums.filter((n) => n.t < 0.95);
+    for (const d of this.dirs) {
+      d.t += dt;
+      d.e.style.transform = `rotate(${yaw - d.a}rad)`;
+      d.e.style.opacity = String(clamp(1.6 - d.t * 1.6));
+      if (d.t > 1) d.e.remove();
+    }
+    this.dirs = this.dirs.filter((d) => d.t < 1);
+  }
+  hint(key: string, text: string) {
+    this.e.hint.hidden = !text;
+    if (text) this.set('hint', (key ? `<span class="key">${key}</span>` : '') + text);
+  }
+  prog(text: string, u: number) {
+    this.e.prog.hidden = !text;
+    if (!text) return;
+    this.e.prog.querySelector('span')!.textContent = text;
+    this.e.prog.querySelector('i')!.style.transform = `scaleX(${clamp(u)})`;
+  }
+  say(a: string, b = '') {
+    const e = this.e.say;
+    e.querySelector('.a')!.textContent = a;
+    e.querySelector('.b')!.textContent = b;
+    e.classList.remove('go');
+    void e.offsetWidth;
+    e.classList.add('go');
+  }
+  took(name: string, n: number) {
+    const e = this.e.elim;
+    e.innerHTML = `You sent <b>${esc(name)}</b> home${n > 1 ? ` <small>${n} so far</small>` : ''}`;
+    e.classList.remove('go');
+    void e.offsetWidth;
+    e.classList.add('go');
+  }
+  feed(by: string, who: string, how: string, me: boolean) {
+    const t = by ? `<b>${esc(by)}</b> <em>${how}</em> <b>${esc(who)}</b>` : `<b>${esc(who)}</b> <em>${how}</em>`, e = el('div', me ? 'me' : '', t, this.e.feed);
+    while (this.e.feed.children.length > 5) this.e.feed.firstElementChild!.remove();
+    setTimeout(() => e.remove(), 6500);
+  }
+  emotes(on: boolean) {
+    this.e.emotes.hidden = !on;
+  }
+  spectating(name: string) {
+    this.e.spec.hidden = !name;
+    if (name) this.set('spec', `Watching <b>${esc(name)}</b>`);
+  }
+  show(on: boolean) {
+    this.play.classList.toggle('off', !on);
+    if (!on) (this.e.scope.hidden = true), (this.e.big.hidden = true);
+  }
+  clear() {
+    this.e.feed.innerHTML = '';
+    this.spectating('');
+    this.hint('', '');
+    this.prog('', 0);
+  }
+}
+export { el, esc, AMMO };

@@ -1,0 +1,643 @@
+import { SIZE, HALF, G, H, CELLS, clamp, lerp, sstep, fbm, ridge, noise, rng, pick, type Rng } from './shared.ts';
+
+/**
+ * The island of Kitefall, made from a seed: the land (chalk cliffs on the weather side, beaches in the
+ * lee, a tarn, the Beacon hill), ten places with their buildings, the roads between them, and where
+ * every tree, rock, chest and scrap of loot stands. All of it is data; terrain.ts, pieces.ts and
+ * props.ts draw it and solids.ts collides with it.
+ */
+
+export const N = SIZE + 1;
+
+export type PieceKind = 'wall' | 'floor' | 'ramp' | 'cone';
+export type WallVar = 'solid' | 'window' | 'door' | 'arch' | 'half' | 'gableL' | 'gableR' | 'shop';
+export interface PieceSpec {
+  kind: PieceKind;
+  /** wall: 0 = across x (faces ±z), 1 = across z (faces ±x). ramp: the way up, 0 +z 1 +x 2 -z 3 -x */
+  rot: number;
+  i: number;
+  j: number;
+  k: number;
+  skin: string;
+  v: string;
+  tint: number;
+}
+export interface PropSpec {
+  t: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  s: number;
+  tint: number;
+}
+export interface Spot {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+export interface Poi {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  r: number;
+  kind: string;
+}
+
+export const POIS: Poi[] = [
+  { id: 'quay', name: 'Lantern Quay', x: 40, z: 318, r: 66, kind: 'harbour' },
+  { id: 'copper', name: 'Copperwick', x: 18, z: 8, r: 82, kind: 'town' },
+  { id: 'mill', name: 'Millbrow', x: -238, z: 92, r: 54, kind: 'farm' },
+  { id: 'gannet', name: 'Gannet Light', x: 356, z: 118, r: 40, kind: 'light' },
+  { id: 'tarn', name: 'Thornmere', x: -108, z: 214, r: 50, kind: 'village' },
+  { id: 'kiln', name: 'The Kiln Yard', x: 232, z: 26, r: 56, kind: 'works' },
+  { id: 'heather', name: 'Heatherfold', x: -268, z: -118, r: 56, kind: 'farm' },
+  { id: 'priory', name: 'Old Priory', x: -112, z: -236, r: 50, kind: 'ruin' },
+  { id: 'pine', name: 'Pinewatch', x: 92, z: -290, r: 52, kind: 'lodge' },
+  { id: 'slip', name: 'The Slipway', x: 236, z: 246, r: 50, kind: 'yard' },
+];
+const ROADS: [string, string][] = [
+  ['quay', 'copper'], ['quay', 'tarn'], ['quay', 'slip'], ['copper', 'kiln'], ['copper', 'mill'], ['copper', 'priory'],
+  ['mill', 'heather'], ['mill', 'tarn'], ['heather', 'priory'], ['priory', 'pine'], ['kiln', 'gannet'], ['kiln', 'slip'], ['slip', 'gannet'], ['copper', 'pine'],
+];
+
+export interface Style {
+  walls: string[];
+  base?: string;
+  roof: string;
+  floor: string;
+  tints: number[];
+  roofTints: number[];
+}
+const PLASTER = [0xf3e2c4, 0xe9d3b0, 0xf6ece0, 0xd8e2dc, 0xf0c9a4, 0xe8b7a0];
+const STYLES: Record<string, Style> = {
+  harbour: { walls: ['planks', 'plaster'], base: 'stone', roof: 'tiles', floor: 'planks', tints: [0x7fb7be, 0xf1e6d0, 0xe98a6d, 0xf0c765, 0xd9e6e4, 0x93b58a], roofTints: [0xb5573c, 0x8d4a3c, 0x55707c] },
+  town: { walls: ['plaster', 'brick'], base: 'brick', roof: 'ribs', floor: 'planks', tints: PLASTER, roofTints: [0x5fae98, 0x4f9c8c, 0x78b9a0, 0xc07a4a] },
+  farm: { walls: ['stone', 'planks'], base: 'stone', roof: 'thatch', floor: 'planks', tints: [0xf0e4cc, 0xb9523f, 0xe8dcc6, 0x9c5a45], roofTints: [0xd9b36a, 0xc9a45e, 0xb98f55] },
+  village: { walls: ['plaster', 'stone'], base: 'stone', roof: 'thatch', floor: 'planks', tints: PLASTER, roofTints: [0xd2ad68, 0xc09a5c] },
+  works: { walls: ['brick'], base: 'brick', roof: 'ribs', floor: 'stone', tints: [0xb9694f, 0xa85c49, 0xc67b58], roofTints: [0x6f7f86, 0xb3683f, 0x86959a] },
+  light: { walls: ['plaster'], base: 'stone', roof: 'slate', floor: 'planks', tints: [0xf7f1e6, 0xf2e8da], roofTints: [0x4d6474, 0xc5523e] },
+  lodge: { walls: ['planks'], base: 'stone', roof: 'slate', floor: 'planks', tints: [0x9c6b45, 0x85583a, 0xb07a4e], roofTints: [0x4a5c58, 0x5a6a50] },
+  ruin: { walls: ['stone'], roof: 'slate', floor: 'stone', tints: [0xd9d2c0, 0xcbc6b6], roofTints: [0x606d74] },
+  yard: { walls: ['ribs', 'planks'], base: 'stone', roof: 'ribs', floor: 'planks', tints: [0x6c9aa8, 0xd97a4e, 0xe9dcc0], roofTints: [0x8a979c, 0xb5603e] },
+};
+
+export class Island {
+  readonly h = new Float32Array(N * N);
+  /** per metre: path, sand, undergrowth, cobble (0-255) */
+  readonly splat = new Uint8Array(SIZE * SIZE * 4);
+  /** the ground's own colour, sRGB */
+  readonly tone = new Uint8Array(SIZE * SIZE * 4);
+  readonly pieces: PieceSpec[] = [];
+  readonly props: PropSpec[] = [];
+  readonly chests: Spot[] = [];
+  readonly loot: Spot[] = [];
+  readonly roads: { x: number; z: number }[][] = [];
+  private cellUse = new Uint8Array(CELLS * CELLS);
+  private pads: { x0: number; z0: number; x1: number; z1: number; y: number }[] = [];
+  private r: Rng;
+  private late: { p: Poi; t: string; a: number; b: number; tints: number[] }[] = [];
+
+  readonly seed: number;
+
+  constructor(seed = 7) {
+    this.seed = seed;
+    this.r = rng(seed * 7919 + 13);
+    this.land();
+    this.places();
+    this.applyPads();
+    this.paint();
+    this.wild();
+  }
+
+  // ------------------------------------------------------------------------------- the land
+  private rawHeight(x: number, z: number): number {
+    const th = Math.atan2(z, x), rr = Math.hypot(x, z);
+    const c = Math.cos(th), s = Math.sin(th);
+    const coast = 408 + (noise(c * 1.6 + 5, s * 1.6 + 5, 3) - 0.5) * 90 + (noise(c * 5 + 9, s * 5 + 9, 4) - 0.5) * 46 + (fbm(x / 34, z / 34, 3, 5) - 0.5) * 22;
+    const e = coast - rr; // metres inland
+    // the weather side (north and east) is cliff; the south and the west are beaches
+    const cliff = sstep(0.42, 0.6, noise(c * 1.9 + 20, s * 1.9 + 20, 8) * 0.55 + (0.5 + 0.5 * (c * 0.55 - s * 0.85)) * 0.55);
+    const roll = 5 + fbm(x / 170, z / 170, 4, 1) * 18 + (fbm(x / 46, z / 46, 3, 2) - 0.5) * 5;
+    const beacon = Math.exp(-((x - 150) ** 2 + (z + 168) ** 2) / (2 * 74 ** 2));
+    const hill = beacon * (44 + ridge(x / 70, z / 70, 4, 6) * 34);
+    const prior = Math.exp(-((x + 118) ** 2 + (z + 240) ** 2) / (2 * 78 ** 2)) * 17;
+    const west = Math.exp(-((x + 268) ** 2 + (z - 10) ** 2) / (2 * 66 ** 2)) * 14;
+    let h = roll + hill + prior + west;
+    // Thornmere's tarn, and the flats it drains across
+    const tarn = Math.exp(-((x + 52) ** 2 * 0.8 + (z - 182) ** 2) / (2 * 27 ** 2));
+    h = lerp(h, -4.5, sstep(0.18, 0.72, tarn + (noise(x / 16, z / 16, 31) - 0.5) * 0.12));
+    const beach = lerp(-9, h, sstep(-34, 74, e)) - (1 - sstep(30, 90, e)) * 1.2;
+    const crag = e < 0 ? lerp(-9, -3, sstep(-26, 0, e)) : lerp(-3, h + 4, sstep(0, 9 + noise(x / 20, z / 20, 12) * 7, e));
+    h = lerp(beach, crag, cliff);
+    // terraces in the chalk where it is steep and high
+    if (h > 24) {
+      const st = 6.5, q = h / st, f = q - Math.floor(q);
+      h = lerp(h, (Math.floor(q) + sstep(0.35, 0.95, f)) * st, 0.45 * sstep(24, 34, h));
+    }
+    return h;
+  }
+
+  private land() {
+    const step = 2, n = SIZE / step + 1;
+    const t = new Float32Array(n * n);
+    for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) t[b * n + a] = this.rawHeight(a * step - HALF, b * step - HALF);
+    for (let z = 0; z < N; z++)
+      for (let x = 0; x < N; x++) {
+        const a = Math.min(n - 2, x >> 1), b = Math.min(n - 2, z >> 1), fx = x / 2 - a, fz = z / 2 - b;
+        const v = lerp(lerp(t[b * n + a], t[b * n + a + 1], fx), lerp(t[(b + 1) * n + a], t[(b + 1) * n + a + 1], fx), fz);
+        this.h[z * N + x] = v;
+      }
+    // the places stand on easier ground
+    for (const p of POIS) {
+      const m = this.heightAt(p.x, p.z), R = p.r * 1.5;
+      const want = p.kind === 'harbour' || p.kind === 'yard' ? Math.max(3.4, Math.min(m, 5)) : Math.max(4.2, m);
+      this.each(p.x - R, p.z - R, p.x + R, p.z + R, (x, z, i) => {
+        const d = Math.hypot(x - p.x, z - p.z);
+        const w = (1 - sstep(p.r * 0.72, R, d)) * (this.h[i] < -1 && p.kind !== 'light' ? 0 : 1);
+        const soft = want + (this.h[i] - want) * 0.22;
+        this.h[i] = lerp(this.h[i], soft, w);
+      });
+    }
+    // roads: a wandering line, smoothed along its length, cut into the hillside
+    const by = new Map(POIS.map((p) => [p.id, p]));
+    for (const [a, b] of ROADS) {
+      const A = by.get(a)!, B = by.get(b)!;
+      const L = Math.hypot(B.x - A.x, B.z - A.z), n2 = Math.ceil(L / 3), nx = -(B.z - A.z) / L, nz = (B.x - A.x) / L;
+      const pts: { x: number; z: number; y: number }[] = [];
+      for (let i = 0; i <= n2; i++) {
+        const u = i / n2, w = Math.sin(u * Math.PI) * ((noise(u * 4, A.x + B.z, 40) - 0.5) * 80 + Math.sin(u * 5 + A.x) * 10);
+        let x = lerp(A.x, B.x, u) + nx * w, z = lerp(A.z, B.z, u) + nz * w;
+        // round the tarn, not through it
+        const dx = x + 52, dz = z - 182, d = Math.hypot(dx, dz);
+        if (d < 52 && d > 0.1) {
+          x = -52 + (dx / d) * 52;
+          z = 182 + (dz / d) * 52;
+        }
+        pts.push({ x, z, y: Math.max(2.2, this.heightAt(x, z)) });
+      }
+      for (let k = 0; k < 14; k++) for (let i = 1; i < n2; i++) pts[i].y = (pts[i - 1].y + pts[i].y * 2 + pts[i + 1].y) / 4;
+      this.roads.push(pts);
+    }
+    const acc = new Float32Array(N * N), wt = new Float32Array(N * N);
+    for (const pts of this.roads as { x: number; z: number; y: number }[][])
+      for (let q = 0; q < pts.length - 1; q++)
+        for (let f = 0; f < 3; f++) {
+          const u = f / 3, px = lerp(pts[q].x, pts[q + 1].x, u), pz = lerp(pts[q].z, pts[q + 1].z, u), py = lerp(pts[q].y, pts[q + 1].y, u);
+          this.each(px - 8, pz - 8, px + 8, pz + 8, (x, z, i) => {
+            const w = 1 - sstep(2.2, 8, Math.hypot(x - px, z - pz));
+            if (w > wt[i]) {
+              wt[i] = w;
+              acc[i] = py;
+            }
+          });
+        }
+    for (let i = 0; i < N * N; i++) if (wt[i] > 0) this.h[i] = lerp(this.h[i], acc[i], wt[i]);
+  }
+
+  private each(x0: number, z0: number, x1: number, z1: number, f: (x: number, z: number, i: number) => void) {
+    const a = Math.max(0, Math.floor(x0 + HALF)), b = Math.min(N - 1, Math.ceil(x1 + HALF)), c = Math.max(0, Math.floor(z0 + HALF)), d = Math.min(N - 1, Math.ceil(z1 + HALF));
+    for (let z = c; z <= d; z++) for (let x = a; x <= b; x++) f(x - HALF, z - HALF, z * N + x);
+  }
+
+  heightAt(x: number, z: number): number {
+    const u = clamp(x + HALF, 0, SIZE - 0.001), v = clamp(z + HALF, 0, SIZE - 0.001);
+    const a = Math.floor(u), b = Math.floor(v), fx = u - a, fz = v - b, i = b * N + a, h = this.h;
+    // (the same two triangles the ground is drawn with)
+    return fx + fz < 1 ? h[i] + (h[i + 1] - h[i]) * fx + (h[i + N] - h[i]) * fz : h[i + N + 1] + (h[i + N] - h[i + N + 1]) * (1 - fx) + (h[i + 1] - h[i + N + 1]) * (1 - fz);
+  }
+  slopeAt(x: number, z: number): number {
+    const dx = this.heightAt(x + 1, z) - this.heightAt(x - 1, z), dz = this.heightAt(x, z + 1) - this.heightAt(x, z - 1);
+    return Math.hypot(dx, dz) / 2;
+  }
+  splatAt(x: number, z: number, c: number): number {
+    const a = clamp(Math.floor(x + HALF), 0, SIZE - 1), b = clamp(Math.floor(z + HALF), 0, SIZE - 1);
+    return this.splat[(b * SIZE + a) * 4 + c] / 255;
+  }
+  cellFree(x: number, z: number, pad = 0): boolean {
+    const i = Math.floor((x + HALF) / G), k = Math.floor((z + HALF) / G);
+    for (let b = k - pad; b <= k + pad; b++) for (let a = i - pad; a <= i + pad; a++) if (this.cellUse[clamp(b, 0, CELLS - 1) * CELLS + clamp(a, 0, CELLS - 1)]) return false;
+    return true;
+  }
+
+  // ------------------------------------------------------------------------------- buildings
+  private put(kind: PieceKind, i: number, j: number, k: number, rot: number, skin: string, v: string, tint: number) {
+    this.pieces.push({ kind, i, j, k, rot, skin, v, tint });
+  }
+
+  /** find room for a w×d footprint near a place's middle; marks it used */
+  private room(p: Poi, w: number, d: number, gap = 1, rmin = 0, rmax = p.r): { i: number; k: number; j: number } | null {
+    const r = this.r;
+    for (let t = 0; t < 90; t++) {
+      const a = r() * Math.PI * 2, q = lerp(rmin, rmax, Math.sqrt(r()) * (0.35 + 0.65 * Math.min(1, t / 50)));
+      const i = Math.round((p.x + Math.cos(a) * q + HALF) / G - w / 2), k = Math.round((p.z + Math.sin(a) * q + HALF) / G - d / 2);
+      if (!this.fits(i, k, w, d, gap)) continue;
+      return this.claim(i, k, w, d);
+    }
+    return null;
+  }
+  private fits(i: number, k: number, w: number, d: number, gap: number): boolean {
+    let lo = 1e9, hi = -1e9;
+    for (let b = k - gap; b < k + d + gap; b++)
+      for (let a = i - gap; a < i + w + gap; a++) {
+        if (a < 2 || b < 2 || a >= CELLS - 2 || b >= CELLS - 2 || this.cellUse[b * CELLS + a]) return false;
+        const h = this.heightAt(a * G - HALF + 2, b * G - HALF + 2);
+        lo = Math.min(lo, h);
+        hi = Math.max(hi, h);
+      }
+    return lo > 1.6 && hi - lo < 5;
+  }
+  private claim(i: number, k: number, w: number, d: number): { i: number; k: number; j: number } {
+    let s = 0;
+    for (let b = k; b < k + d; b++) for (let a = i; a < i + w; a++) (this.cellUse[b * CELLS + a] = 1), (s += this.heightAt(a * G - HALF + 2, b * G - HALF + 2));
+    const j = Math.max(1, Math.round(s / (w * d) / H));
+    this.pads.push({ x0: i * G - HALF, z0: k * G - HALF, x1: (i + w) * G - HALF, z1: (k + d) * G - HALF, y: j * H - 0.06 });
+    return { i, k, j };
+  }
+
+  private house(at: { i: number; k: number; j: number }, w: number, d: number, floors: number, st: Style, opt: { shop?: boolean; flat?: boolean; open?: boolean; face?: number } = {}) {
+    const r = this.r, { i, k, j } = at;
+    const tint = pick(r, st.tints), rt = pick(r, st.roofTints);
+    const up = pick(r, st.walls), face = opt.face ?? Math.floor(r() * 4);
+    const stair = floors > 1 || opt.flat;
+    // the stairs climb along one wall, with the landing beside them
+    const sx = i + (r() < 0.5 ? 0 : w - 1), sz = k + Math.max(0, Math.floor((d - 1) / 2)), sRot = sz + 1 < k + d ? 0 : 2;
+    for (let f = 0; f < floors; f++) {
+      const skin = f === 0 && st.base && r() < 0.75 ? st.base : up;
+      const t = skin === st.base && skin !== up ? 0xd9cdb8 : tint;
+      for (let b = k; b < k + d; b++)
+        for (let a = i; a < i + w; a++) {
+          const hole = f > 0 && a === sx && b === sz;
+          if (!hole) this.put('floor', a, j + f, b, 0, f === 0 ? (st.floor === 'planks' ? 'stone' : st.floor) : 'planks', 'solid', f === 0 ? 0xcfc6b4 : 0xc79a66);
+        }
+      const side = (a: number, b: number, rot: number, s: number, n: number, m: number) => {
+        // s: which side (0 -z, 1 +z, 2 -x, 3 +x); n along, m its length
+        const mid = n === Math.floor(m / 2);
+        let v: string = r() < 0.62 ? 'window' : 'solid';
+        if (f === 0 && s === face && mid) v = 'door';
+        else if (f === 0 && s === face && opt.shop) v = 'shop';
+        else if (f === 0 && s === (face ^ 1) && n === 0 && w * d > 4) v = 'door';
+        if (opt.open && f === 0 && s === face) v = 'arch';
+        this.put('wall', a, j + f, b, rot, skin, v, t);
+      };
+      for (let a = 0; a < w; a++) side(i + a, k, 0, 0, a, w), side(i + a, k + d, 0, 1, a, w);
+      for (let b = 0; b < d; b++) side(i, k + b, 1, 2, b, d), side(i + w, k + b, 1, 3, b, d);
+      // a wall across the middle of bigger floors
+      if (w >= 3 && d >= 2 && r() < 0.8) {
+        const c = i + (sx === i ? 2 : w - 2);
+        for (let b = 0; b < d; b++) this.put('wall', c, j + f, k + b, 1, 'plaster', b === (d >> 1) ? 'door' : 'solid', 0xe9dcc3);
+      }
+      if (stair && (f < floors - 1 || opt.flat)) this.put('ramp', sx, j + f, sz, sRot, 'planks', 'stair', 0xb98653);
+      this.furnish(i, k, w, d, j + f, sx, sz, stair, opt.shop && f === 0);
+    }
+    const J = j + floors;
+    if (opt.flat) {
+      for (let b = k; b < k + d; b++) for (let a = i; a < i + w; a++) if (!(a === sx && b === sz)) this.put('floor', a, J, b, 0, 'planks', 'solid', 0xb9a78a);
+      for (let a = 0; a < w; a++) this.put('wall', i + a, J, k, 0, up, 'half', tint), this.put('wall', i + a, J, k + d, 0, up, 'half', tint);
+      for (let b = 0; b < d; b++) this.put('wall', i, J, k + b, 1, up, 'half', tint), this.put('wall', i + w, J, k + b, 1, up, 'half', tint);
+      if (r() < 0.6) this.spot(this.chests, (sx === i ? i + w - 1 : i) * G - HALF + 2, J * H, (k + (sz === k ? d - 1 : 0)) * G - HALF + 2, 0);
+      else this.spot(this.loot, (i + w / 2) * G - HALF, J * H, (k + d / 2) * G - HALF, 0);
+      return;
+    }
+    // a gable along the longer side; widths of two cells meet at a ridge, of three get a flat walk along it
+    const along = w <= d ? 0 : 1; // 0: the ridge runs along z
+    const span = along === 0 ? w : d, len = along === 0 ? d : w;
+    if (span === 1) {
+      for (let n = 0; n < len; n++) this.put('cone', along === 0 ? i : i + n, J, along === 0 ? k + n : k, 0, st.roof, 'roof', rt);
+      return;
+    }
+    const half = Math.floor(span / 2);
+    for (let s = 0; s < half; s++)
+      for (let n = 0; n < len; n++) {
+        if (along === 0) {
+          this.put('ramp', i + s, J + s, k + n, 1, st.roof, s === 0 ? 'eave' : 'roof', rt);
+          this.put('ramp', i + w - 1 - s, J + s, k + n, 3, st.roof, s === 0 ? 'eave' : 'roof', rt);
+        } else {
+          this.put('ramp', i + n, J + s, k + s, 0, st.roof, s === 0 ? 'eave' : 'roof', rt);
+          this.put('ramp', i + n, J + s, k + d - 1 - s, 2, st.roof, s === 0 ? 'eave' : 'roof', rt);
+        }
+      }
+    for (let s = half; s < span - half; s++) for (let n = 0; n < len; n++) this.put('floor', along === 0 ? i + s : i + n, J + half, along === 0 ? k + n : k + s, 0, st.roof, 'solid', rt);
+    for (const e of [0, 1])
+      for (let s = 0; s < span; s++) {
+        const m = Math.min(s, span - 1 - s);
+        for (let q = 0; q < Math.min(m, half); q++) along === 0 ? this.put('wall', i + s, J + q, e ? k + d : k, 0, up, q === 0 && floors > 1 ? 'window' : 'solid', tint) : this.put('wall', e ? i + w : i, J + q, k + s, 1, up, 'solid', tint);
+        if (m >= half) continue;
+        const v = s < span / 2 ? 'gableL' : 'gableR';
+        along === 0 ? this.put('wall', i + s, J + m, e ? k + d : k, 0, up, v, tint) : this.put('wall', e ? i + w : i, J + m, k + s, 1, up, v, tint);
+      }
+    // something worth climbing for, under the rafters
+    if (floors > 1 && r() < 0.4) this.spot(this.loot, (sx === i ? i + w - 1 : i) * G - HALF + 2, (J - 1) * H, k * G - HALF + 2, 0);
+  }
+
+  private spot(list: Spot[], x: number, y: number, z: number, yaw: number) {
+    list.push({ x, y, z, yaw });
+  }
+  private furnish(i: number, k: number, w: number, d: number, j: number, sx: number, sz: number, stair: boolean | undefined, shop?: boolean) {
+    const r = this.r;
+    for (let b = k; b < k + d; b++)
+      for (let a = i; a < i + w; a++) {
+        if (stair && a === sx && Math.abs(b - sz) <= 1) continue;
+        const x = a * G - HALF + 2, z = b * G - HALF + 2, y = j * H;
+        const ex = a === i ? -1 : a === i + w - 1 ? 1 : 0, ez = b === k ? -1 : b === k + d - 1 ? 1 : 0;
+        const q = r();
+        if (q < 0.16) this.spot(this.chests, x + ex * 1.2, y, z + ez * 1.2, ez ? (ez < 0 ? 0 : Math.PI) : ex < 0 ? Math.PI / 2 : -Math.PI / 2);
+        else if (q < 0.4) this.spot(this.loot, x, y, z, 0);
+        else if (q < 0.8) {
+          const t = shop ? pick(r, ['shelf', 'crate', 'barrel']) : pick(r, ['table', 'shelf', 'bed', 'crate', 'barrel', 'chair', 'shelf']);
+          const yaw = ez ? (ez < 0 ? 0 : Math.PI) : ex < 0 ? Math.PI / 2 : -Math.PI / 2;
+          const off = t === 'table' || t === 'chair' ? 0.4 : 1.35;
+          this.prop(t, x + ex * off * (ez ? 0.55 : 1), y, z + ez * off, yaw, 1, pick(r, [0xb98653, 0xa9744a, 0xc99a66]));
+        }
+      }
+  }
+  private prop(t: string, x: number, y: number | null, z: number, yaw: number, s: number, tint = 0xffffff) {
+    this.props.push({ t, x, y: y ?? this.heightAt(x, z), z, yaw, s, tint });
+  }
+
+  private tower(at: { i: number; k: number; j: number }, floors: number, st: Style) {
+    const tint = pick(this.r, st.tints), { i, j, k } = at;
+    for (let f = 0; f < floors; f++) {
+      if (f === 0) this.put('floor', i, j, k, 0, 'stone', 'solid', 0xcfc6b4);
+      const s = f === 0 ? st.base ?? st.walls[0] : st.walls[0];
+      const t = f === 0 ? 0xd9cdb8 : tint;
+      const a = (f * 2) % 4;
+      this.put('wall', i, j + f, k, 0, s, f === 0 ? 'door' : a === 2 ? 'window' : 'solid', t);
+      this.put('wall', i, j + f, k + 1, 0, s, a === 0 && f ? 'window' : 'solid', t);
+      this.put('wall', i, j + f, k, 1, s, f ? 'window' : 'solid', t);
+      this.put('wall', i + 1, j + f, k, 1, s, f ? 'window' : 'solid', t);
+      this.put('ramp', i, j + f, k, a, 'planks', 'stair', 0xb98653);
+    }
+    this.put('wall', i, j + floors, k, 0, 'planks', 'half', 0xb98653);
+    this.put('wall', i, j + floors, k + 1, 0, 'planks', 'half', 0xb98653);
+  }
+
+  private places() {
+    const r = this.r;
+    for (const p of POIS) {
+      const st = STYLES[p.kind];
+      const build = (n: number, w: [number, number], d: [number, number], fl: [number, number], opt: Parameters<Island['house']>[5] & { gap?: number; rmin?: number } = {}) => {
+        for (let q = 0; q < n; q++) {
+          let a = w[0] + Math.floor(r() * (w[1] - w[0] + 1)), b = d[0] + Math.floor(r() * (d[1] - d[0] + 1));
+          if (r() < 0.5) [a, b] = [b, a];
+          const at = this.room(p, a, b, opt.gap ?? 1, opt.rmin ?? 10);
+          if (!at) continue;
+          // the door looks at the square
+          const dx = p.x - ((at.i + a / 2) * G - HALF), dz = p.z - ((at.k + b / 2) * G - HALF);
+          this.house(at, a, b, fl[0] + Math.floor(r() * (fl[1] - fl[0] + 1)), st, { ...opt, face: opt.face ?? (Math.abs(dx) > Math.abs(dz) ? (dx < 0 ? 2 : 3) : dz < 0 ? 0 : 1) });
+        }
+      };
+      if (p.kind === 'town') {
+        const c = this.claimAt(p.x, p.z, 4, 4);
+        this.prop('fountain', p.x, c.j * H - 0.06, p.z, 0, 1);
+        for (const [a, b] of [[-5, -5], [5, 5], [-5, 5], [5, -5]]) this.prop('lamp', p.x + a * 1.2, c.j * H - 0.06, p.z + b * 1.2, 0, 1);
+        build(4, [3, 4], [3, 4], [2, 3], { shop: true, rmin: 14 });
+        build(3, [3, 3], [4, 5], [3, 3], { flat: true, rmin: 20 });
+        build(10, [2, 3], [2, 4], [1, 2], { rmin: 18 });
+        for (let q = 0; q < 6; q++) this.scatterProp(p, 'stall', 12, 34, [0xd9573f, 0x2f8f8a, 0xe6b23e]);
+        for (let q = 0; q < 3; q++) this.scatterProp(p, 'cart', 12, 60, [0xb98653]);
+      } else if (p.kind === 'harbour') {
+        build(3, [3, 4], [2, 3], [2, 2], { shop: true });
+        build(2, [3, 3], [5, 6], [1, 1], { open: true });
+        build(7, [2, 2], [2, 3], [1, 2]);
+        this.pier(p);
+        for (let q = 0; q < 12; q++) this.scatterProp(p, pick(r, ['crate', 'barrel', 'net', 'crate']), 8, 50, [0xb98653, 0xa9744a]);
+      } else if (p.kind === 'farm') {
+        const m = p.id === 'mill' ? 3 : 1;
+        for (let q = 0; q < m; q++) {
+          const at = this.room(p, 3, 3, 2, 8);
+          if (at) this.prop('mill', (at.i + 1.5) * G - HALF, at.j * H - 0.06, (at.k + 1.5) * G - HALF, r() * 6, 1, 0xf3ead8), this.spot(this.chests, (at.i + 1.5) * G - HALF + 4.4, at.j * H - 0.06, (at.k + 1.5) * G - HALF, 1.57);
+        }
+        build(2, [4, 4], [4, 6], [2, 2], { open: true, gap: 2 });
+        build(5, [2, 3], [2, 3], [1, 2]);
+        for (let q = 0; q < 16; q++) this.scatterProp(p, pick(r, ['hay', 'hay', 'cart', 'crate', 'barrel']), 8, 62, [0xd9b45c]);
+      } else if (p.kind === 'light') {
+        const at = this.claimAt(p.x + 6, p.z - 4, 4, 4);
+        this.prop('lighthouse', p.x + 6, at.j * H - 0.06, p.z - 4, 0, 1);
+        this.spot(this.chests, p.x + 6, at.j * H - 0.06, p.z + 4.5, 0);
+        build(4, [2, 3], [2, 3], [1, 2]);
+        for (let q = 0; q < 5; q++) this.scatterProp(p, pick(r, ['crate', 'barrel', 'boat']), 10, 34, [0xb98653]);
+      } else if (p.kind === 'works') {
+        build(2, [4, 4], [6, 7], [2, 2], { open: true, flat: true });
+        build(3, [3, 4], [3, 4], [1, 2], { flat: true });
+        build(3, [2, 2], [2, 3], [1, 1]);
+        for (let q = 0; q < 4; q++) {
+          const at = this.room(p, 2, 2, 1, 6);
+          if (at) this.prop('kiln', (at.i + 1) * G - HALF, at.j * H - 0.06, (at.k + 1) * G - HALF, 0, 1, 0xb9694f);
+        }
+        for (let q = 0; q < 14; q++) this.scatterProp(p, pick(r, ['bricks', 'crate', 'barrel', 'cart']), 6, 52, [0xb9694f]);
+      } else if (p.kind === 'ruin') {
+        this.ruin(p, st);
+        build(2, [2, 2], [2, 3], [1, 1], { rmin: 30 });
+      } else if (p.kind === 'lodge') {
+        build(1, [4, 4], [5, 5], [2, 2], { shop: false, gap: 2 });
+        build(6, [2, 3], [2, 3], [1, 2]);
+        for (let q = 0; q < 3; q++) {
+          const at = this.room(p, 1, 1, 2, 24, p.r * 1.2);
+          if (at) this.tower(at, 4, st), this.spot(this.chests, at.i * G - HALF + 3.3, (at.j + 3) * H + 0.02, at.k * G - HALF + 0.7, 0);
+        }
+        for (let q = 0; q < 8; q++) this.scatterProp(p, pick(r, ['logs', 'crate', 'logs']), 6, 50, [0x9c6b45]);
+      } else if (p.kind === 'yard') {
+        const at = this.claimAt(p.x - 8, p.z, 4, 9);
+        this.prop('hull', p.x - 8, at.j * H - 0.06, p.z, 0, 1);
+        this.spot(this.chests, p.x - 8, at.j * H - 0.06 + 2.65, p.z + 2, 0);
+        build(2, [3, 4], [4, 5], [1, 2], { open: true });
+        build(4, [2, 3], [2, 3], [1, 2]);
+        for (let q = 0; q < 14; q++) this.scatterProp(p, pick(r, ['crate', 'barrel', 'logs', 'net', 'boat']), 12, 50, [0xb98653]);
+      } else {
+        build(8, [2, 3], [2, 3], [1, 2]);
+        this.jetty(-84, 200);
+        for (let q = 0; q < 7; q++) this.scatterProp(p, pick(r, ['crate', 'barrel', 'hay', 'cart', 'boat']), 8, 46, [0xb98653]);
+      }
+    }
+    // a few lone crofts and watchtowers out between the places
+    let made = 0;
+    for (let t = 0; t < 900 && made < 22; t++) {
+      const x = (r() - 0.5) * 760, z = (r() - 0.5) * 760;
+      if (POIS.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 34) || this.heightAt(x, z) < 4) continue;
+      const fake: Poi = { id: '', name: '', x, z, r: 4, kind: '' };
+      if (r() < 0.25) {
+        const at = this.room(fake, 1, 1, 2);
+        if (!at) continue;
+        this.tower(at, 3, STYLES.lodge);
+        this.spot(this.loot, at.i * G - HALF + 3.2, (at.j + 2) * H + 0.02, at.k * G - HALF + 0.8, 0);
+      } else {
+        const w = 2 + (r() < 0.3 ? 1 : 0), at = this.room(fake, w, 2, 2);
+        if (!at) continue;
+        this.house(at, w, 2, r() < 0.3 ? 2 : 1, pick(r, [STYLES.farm, STYLES.village, STYLES.lodge]));
+      }
+      made++;
+    }
+  }
+  private claimAt(x: number, z: number, w: number, d: number) {
+    return this.claim(Math.round((x + HALF) / G - w / 2), Math.round((z + HALF) / G - d / 2), w, d);
+  }
+  private scatterProp(p: Poi, t: string, a: number, b: number, tints: number[]) {
+    this.late.push({ p, t, a, b, tints });
+  }
+  private pier(p: Poi) {
+    // out from the shore to the south, two planks wide, with sheds' worth of loot at the end
+    let z = p.z;
+    while (z < HALF - 40 && this.heightAt(p.x, z) > 1.2) z += 2;
+    const k0 = Math.floor((z + HALF) / G) - 2, i0 = Math.floor((p.x + HALF) / G);
+    for (let n = 0; n < 15; n++)
+      for (const a of n > 11 ? [-1, 0, 1, 2] : [0, 1]) this.put('floor', i0 + a, 1, k0 + n, 0, 'planks', 'solid', 0xb08a62);
+    for (let n = 1; n < 15; n += 2) this.prop('pile', i0 * G - HALF, 3.2, (k0 + n) * G - HALF, 0, 1, 0x7d5b3d), this.prop('pile', (i0 + 2) * G - HALF, 3.2, (k0 + n) * G - HALF, 0, 1, 0x7d5b3d);
+    this.prop('lamp', i0 * G - HALF + 0.4, 3.2, (k0 + 8) * G - HALF, 0, 1);
+    this.prop('ferryboat', (i0 + 4) * G - HALF + 3, 0, (k0 + 9) * G - HALF, 0.06, 1, 0x2f6f7c);
+    this.spot(this.chests, (i0 + 1) * G - HALF, 3.2, (k0 + 14) * G - HALF, Math.PI);
+    this.spot(this.loot, (i0 + 2.5) * G - HALF, 3.2, (k0 + 13.5) * G - HALF, 0);
+    this.prop('crate', (i0 - 0.5) * G - HALF, 3.2, (k0 + 13.5) * G - HALF, 0.3, 1, 0xb98653);
+  }
+  private jetty(x: number, z: number) {
+    const i0 = Math.floor((x + HALF) / G), k0 = Math.floor((z + HALF) / G);
+    for (let n = 0; n < 5; n++) this.put('floor', i0 + n, 1, k0, 0, 'planks', 'solid', 0xb08a62), this.prop('pile', (i0 + n + 1) * G - HALF, 3.2, k0 * G - HALF, 0, 1, 0x7d5b3d);
+    this.spot(this.loot, (i0 + 4) * G - HALF + 2, 3.2, k0 * G - HALF + 2, 0);
+  }
+  private ruin(p: Poi, st: Style) {
+    // the abbey: a roofless nave with arches down both sides, its west front standing three storeys
+    const r = this.r, w = 4, d = 9, at = this.claimAt(p.x, p.z, w, d), { i, j, k } = at;
+    for (let b = 0; b < d; b++)
+      for (let a = 0; a < w; a++) if (r() < 0.86) this.put('floor', i + a, j, k + b, 0, 'stone', 'solid', 0xc9c3b2);
+    for (let b = 0; b < d; b++)
+      for (const s of [0, w]) {
+        const hgt = b < 2 ? 3 : 1 + Math.floor(r() * 2.4);
+        for (let f = 0; f < hgt; f++) this.put('wall', i + s, j + f, k + b, 1, 'stone', f === 0 ? (b % 3 === 1 ? 'arch' : 'window') : r() < 0.5 ? 'arch' : 'window', pick(r, st.tints));
+      }
+    for (let a = 0; a < w; a++) {
+      for (let f = 0; f < 3; f++) this.put('wall', i + a, j + f, k, 0, 'stone', f === 0 && (a === 1 || a === 2) ? 'arch' : f === 1 ? 'window' : 'arch', st.tints[0]);
+      if (a < 2) this.put('wall', i + a, j, k + d, 0, 'stone', 'window', st.tints[0]);
+    }
+    this.put('floor', i, j + 1, k, 0, 'stone', 'solid', 0xc9c3b2);
+    this.put('floor', i + 3, j + 1, k, 0, 'stone', 'solid', 0xc9c3b2);
+    this.put('ramp', i, j, k + 1, 2, 'stone', 'stair', 0xc9c3b2);
+    this.spot(this.chests, i * G - HALF + 2, (j + 1) * H, k * G - HALF + 2, 0);
+    this.spot(this.chests, (i + 3) * G - HALF + 2, (j + 1) * H, k * G - HALF + 2, 0);
+    this.spot(this.chests, (i + 2) * G - HALF, j * H, (k + d - 1) * G - HALF, Math.PI);
+    for (let q = 0; q < 5; q++) this.spot(this.loot, (i + 1 + r() * 2) * G - HALF, j * H, (k + 1 + r() * 6) * G - HALF, 0);
+    for (let q = 0; q < 16; q++) this.scatterProp(p, pick(r, ['grave', 'grave', 'rubble']), 24, 48, [0xcfc9ba]);
+  }
+
+  private applyPads() {
+    const acc = new Float32Array(N * N), wt = new Float32Array(N * N), mx = new Float32Array(N * N);
+    for (const p of this.pads)
+      this.each(p.x0 - 11, p.z0 - 11, p.x1 + 11, p.z1 + 11, (x, z, i) => {
+        const dx = Math.max(p.x0 - x, 0, x - p.x1), dz = Math.max(p.z0 - z, 0, z - p.z1), d = Math.hypot(dx, dz);
+        const w = 1 - sstep(2, 11, d);
+        if (w <= 0) return;
+        const q = w >= 1 ? 1e4 : w * w;
+        acc[i] += p.y * q;
+        wt[i] += q;
+        mx[i] = Math.max(mx[i], w);
+      });
+    for (let i = 0; i < N * N; i++) if (wt[i] > 0) this.h[i] = lerp(this.h[i], acc[i] / wt[i], mx[i]);
+  }
+
+  // ------------------------------------------------------------------------------- ground colour
+  private paint() {
+    const road = new Float32Array(SIZE * SIZE);
+    for (const pts of this.roads)
+      for (let q = 0; q < pts.length - 1; q++)
+        for (let f = 0; f < 3; f++) {
+          const px = lerp(pts[q].x, pts[q + 1].x, f / 3), pz = lerp(pts[q].z, pts[q + 1].z, f / 3);
+          for (let z = Math.floor(pz - 5); z <= pz + 5; z++)
+            for (let x = Math.floor(px - 5); x <= px + 5; x++) {
+              const a = x + HALF, b = z + HALF;
+              if (a < 0 || b < 0 || a >= SIZE || b >= SIZE) continue;
+              const w = 1 - sstep(1.1, 3.4, Math.hypot(x + 0.5 - px, z + 0.5 - pz) + (noise(x / 2.3, z / 2.3, 70) - 0.5) * 1.6);
+              road[b * SIZE + a] = Math.max(road[b * SIZE + a], w);
+            }
+        }
+    const mix3 = (a: number[], b: number[], t: number) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+    const lush = [104, 142, 52], gold = [164, 150, 74], deep = [66, 106, 56], purple = [142, 92, 130], teal = [82, 132, 78];
+    for (let b = 0; b < SIZE; b++)
+      for (let a = 0; a < SIZE; a++) {
+        const x = a - HALF + 0.5, z = b - HALF + 0.5, o = (b * SIZE + a) * 4, hh = this.heightAt(x, z), sl = this.slopeAt(x, z);
+        const n1 = fbm(x / 90, z / 90, 3, 50), n2 = fbm(x / 17, z / 17, 3, 51);
+        // forest floor in the woods, heather on the western moor and the shoulders of the Beacon
+        const wood = this.woodland(x, z);
+        const moor = sstep(0.5, 0.64, fbm(x / 60, z / 60, 3, 52) + 0.16 * sstep(-40, -260, x) + 0.14 * sstep(16, 34, hh) - 0.1);
+        let town = 0;
+        for (const p of POIS) {
+          const d = Math.hypot(x - p.x, z - p.z) + (n2 - 0.5) * 26;
+          if (p.kind === 'town') town = Math.max(town, 1 - sstep(p.r * 0.46, p.r * 0.7, d));
+          else if (p.kind === 'harbour' || p.kind === 'works') town = Math.max(town, 0.9 * (1 - sstep(p.r * 0.36, p.r * 0.62, d)));
+        }
+        const sand = Math.max(1 - sstep(1.7, 3.1, hh + (n2 - 0.5) * 1.6), 0);
+        const path = Math.max(road[b * SIZE + a] * (1 - town * 0.8), 0);
+        this.splat[o] = clamp(path + sstep(0.62, 0.72, n2) * 0.25 * (1 - town)) * 255;
+        this.splat[o + 1] = sand * 255;
+        this.splat[o + 2] = wood * 255 * (1 - sand);
+        this.splat[o + 3] = town * (1 - sand) * 255;
+        let c = mix3(lush, gold, sstep(0.46, 0.66, n1));
+        c = mix3(c, teal, sstep(0.55, 0.7, fbm(x / 40, z / 40, 2, 53)) * 0.5);
+        c = mix3(c, deep, wood * 0.8);
+        c = mix3(c, purple, moor * (1 - wood) * (0.35 + 0.65 * sstep(0.42, 0.6, n2)) * 0.95);
+        const v = 0.9 + n2 * 0.24;
+        this.tone[o] = clamp(c[0] * v, 0, 255);
+        this.tone[o + 1] = clamp(c[1] * v, 0, 255);
+        this.tone[o + 2] = clamp(c[2] * v, 0, 255);
+        // alpha: how much grass grows here
+        const rock = sstep(0.62, 0.95, sl);
+        this.tone[o + 3] = clamp((1 - path * 1.2) * (1 - sand * 1.4) * (1 - rock) * (1 - town * 0.92) * (0.35 + 0.65 * sstep(0.25, 0.5, n2)) * (1 - wood * 0.45)) * 255;
+      }
+    for (const p of this.pads)
+      this.each(p.x0 - 0.5, p.z0 - 0.5, p.x1 + 0.5, p.z1 + 0.5, (x, z) => {
+        const a = Math.floor(x + HALF), b = Math.floor(z + HALF);
+        if (a < SIZE && b < SIZE) this.tone[(b * SIZE + a) * 4 + 3] = 0;
+      });
+  }
+
+  woodland(x: number, z: number): number {
+    const pw = Math.exp(-((x - 60) ** 2 + (z + 290) ** 2) / (2 * 96 ** 2)) * 0.34;
+    return sstep(0.56, 0.66, fbm(x / 74, z / 74, 3, 60) + pw);
+  }
+
+  // ------------------------------------------------------------------------------- what grows
+  private wild() {
+    const r = this.r;
+    const ok = (x: number, z: number, pad = 1) => this.cellFree(x, z, pad) && this.splatAt(x, z, 0) < 0.42 && this.splatAt(x, z, 3) < 0.4;
+    for (const l of this.late) {
+      for (let t = 0; t < 30; t++) {
+        const a = r() * 6.283, q = lerp(l.a, l.b, r()), x = l.p.x + Math.cos(a) * q, z = l.p.z + Math.sin(a) * q;
+        if (!this.cellFree(x, z, 0) || this.heightAt(x, z) < 1.5 || this.slopeAt(x, z) > 0.35) continue;
+        if (this.props.some((p) => Math.abs(p.x - x) < 2.4 && Math.abs(p.z - z) < 2.4)) continue;
+        this.prop(l.t, x, null, z, Math.floor(r() * 4) * (Math.PI / 2) + (l.t === 'hay' || l.t === 'barrel' ? r() : 0), 1, pick(r, l.tints));
+        break;
+      }
+    }
+    // trees on a jittered grid: pines high and north, broadleaf inland, wind-bent birch on the moor
+    const leaf = [0x7fa03c, 0x95a83e, 0xc9a13a, 0xd98a34, 0x6f9a46, 0xb7b04a], pine = [0x3f7a5a, 0x4b8460, 0x36705c], birch = [0xe0b64a, 0xd9cf63, 0xe89a45];
+    for (let gz = -HALF + 24; gz < HALF - 24; gz += 8.5)
+      for (let gx = -HALF + 24; gx < HALF - 24; gx += 8.5) {
+        const x = gx + (r() - 0.5) * 7.5, z = gz + (r() - 0.5) * 7.5, h = this.heightAt(x, z);
+        const roll = r(), kind = r(), size = r();
+        if (h < 3 || this.slopeAt(x, z) > 0.62) continue;
+        const w = this.woodland(x, z);
+        if (roll > 0.05 + w * 0.68 || !ok(x, z)) continue;
+        const north = sstep(60, -220, z) * 0.75 + sstep(18, 40, h) * 0.5;
+        if (kind < north) this.prop('pine', x, h - 0.15, z, r() * 6.28, 0.8 + size * 0.75, pick(r, pine));
+        else if (kind > 0.8) this.prop('birch', x, h - 0.1, z, r() * 6.28, 0.8 + size * 0.5, pick(r, birch));
+        else this.prop('oak', x, h - 0.15, z, r() * 6.28, 0.75 + size * 0.65, pick(r, leaf));
+      }
+    for (let t = 0; t < 2600; t++) {
+      const x = (r() - 0.5) * 880, z = (r() - 0.5) * 880, h = this.heightAt(x, z), q = r(), sl = this.slopeAt(x, z);
+      if (h < 0.4 || !ok(x, z, 1)) continue;
+      if (q < 0.5) {
+        if (h > 3 && sl < 0.6) this.prop('bush', x, h - 0.1, z, r() * 6.28, 0.7 + r() * 0.8, pick(r, [0x7c9a44, 0x8f9f48, 0xa45f93, 0x6f9350]));
+      } else if (q < 0.62 + sl * 0.3) this.prop('rock', x, h - 0.25, z, Math.floor(r() * 4) * 1.5708, 0.6 + r() * r() * 2.2, pick(r, [0xe8e2d4, 0xd9d2c4, 0xcfcabf]));
+      else if (q < 0.7 && h < 3.2 && h > 1.4) this.prop('palm', x, h - 0.15, z, r() * 6.28, 0.8 + r() * 0.5, 0x86a648);
+    }
+    // loot lying about, and chests tucked behind rocks
+    for (let t = 0; t < 400 && this.loot.length < 330; t++) {
+      const p = pick(r, POIS), a = r() * 6.28, q = r() * p.r * 1.15, x = p.x + Math.cos(a) * q, z = p.z + Math.sin(a) * q;
+      if (this.cellFree(x, z, 0) && this.heightAt(x, z) > 1.8) this.spot(this.loot, x, this.heightAt(x, z), z, 0);
+    }
+    for (let t = 0; t < 400 && t < 34; t++) {
+      const x = (r() - 0.5) * 720, z = (r() - 0.5) * 720, h = this.heightAt(x, z);
+      if (h > 3 && this.slopeAt(x, z) < 0.4 && ok(x, z)) this.spot(this.chests, x, h, z, r() * 6.28);
+    }
+  }
+}

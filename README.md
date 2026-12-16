@@ -1504,3 +1504,26 @@ to images) in the page; the Fish Book collects them. Angler levels: every metre 
   time. Streak, emoji share card. **Bottomless**: until three lives are lost (Common catch or out of time).
 - Save: `localStorage` `deepcut.v1`. `window.__deepcut` exposes the prompts, matcher and scene for tests.
 
+## Kitefall
+
+`kitefall.html`, `src/kitefall/`. An original battle royale: forty sailors leap from a sky-ferry on kites onto one
+island, scavenge, harvest timber, chalk and copper, build on a 4 m grid, and outlast a closing squall. Its name, island,
+cast, weapons, art, sounds and music are its own. Solo against bots, or a crew of up to eight friends by code.
+
+- World: `island.ts` makes the whole island from a seed as data (land, ten places, roads, buildings as grid pieces, props,
+  loot); `world.ts` draws it, `solids.ts` collides and casts rays, `structure.ts` holds every piece up (what loses its
+  support comes down). `piecekit.ts`, `propkit.ts`, `arms.ts`, `lootkit.ts` are the models, built in code with `geo.ts`.
+- Look: `look.ts` (one painted material, the sun's shade baked over the island, the air), `nature.ts` (ground, sea, sky,
+  grass, leaves), `post.ts`. A 2048 shadow map covers the near 45 m; beyond it the baked shade takes over.
+- People: `tools/kitefall/cast.mjs` sculpts the cast in `tools/kitefall/cast.json` from distance fields round the Rocketbox
+  skeleton (MIT) into `public/kitefall/cast/` (~1 min for all eight; pass names for some). `avatar.ts` plays the mocap and
+  poses spine and arms over it. The mixer leaves unmoving bones unwritten, so last frame's posing is undone first.
+- Textures: `python3 tools/kitefall/paint_tex.py` repaints CC0 Poly Haven scans (in `~/Kitefall-src/tex`) with a brush filter
+  into `public/kitefall/tex_c.webp` / `tex_n.webp`; layer order = `LAYER` in `shared.ts`.
+- Rules: `match.ts`. Every shared change is an `Act`: the host applies it and passes it on, a guest asks (`net.ts`). Each
+  browser moves its own player; the host runs the bots (`bots.ts`). One message holds 16 KB, so big lists go in slices.
+- Chromebook mode (`?lean` or `?chromebook=1`): no shadow map, AO, bloom or SMAA, fewer pixels and people, shorter distances.
+- Checks (dev server on 5190): `node tools/kitefall/soak.mjs 3 [--lean]` (an autopilot plays whole matches through the real
+  code), `node tools/kitefall/net.mjs [--relay]` (two browsers in a crew), `node tools/kitefall/perf.mjs [?lean]`.
+  `window.kf` is the game; `kf.hold = true` stops the clock and `kf.frame(1/60)` steps it, `kf.eye = [turn, distance, height]`
+  looks at the player from outside, `kf.skip(secs)` runs the bots on undrawn.
