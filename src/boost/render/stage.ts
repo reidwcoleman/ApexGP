@@ -163,6 +163,8 @@ export class Stage {
   private leanT = 0;
   autoQuality = true;
   scale = 1;
+  /** the scale last stored for next time (Chromebook mode) */
+  private savedScale = 1;
   private slow = 0;
   private fast = 0;
   private frameAvg = 16;
@@ -173,6 +175,16 @@ export class Stage {
     // (but not on the low-end Intel chips most school Chromebooks have: there multisampling costs a
     // whole extra helping of memory traffic, which is what those GPUs run out of first)
     this.weakGpu = chromebook() && WEAK_GPU.test(probeGpu());
+    // (Chromebook mode starts at the resolution this machine settled on last time, so a slow GPU
+    // isn't stepped down a notch at a time through the first seconds of every match)
+    if (chromebook()) {
+      try {
+        const v = Number(localStorage.getItem(SCALE_KEY));
+        if (v >= 0.6 && v < 1) this.scale = this.savedScale = Math.round(v * 10) / 10;
+      } catch {
+        /* no storage: start sharp */
+      }
+    }
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: chromebook() && !this.weakGpu, powerPreference: 'high-performance', stencil: false, depth: true }));
     r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     // (Chromebook mode: no shadow maps at all, the single biggest pass after the pixels themselves)
@@ -203,6 +215,7 @@ export class Stage {
     if (q === 'low' || q === 'medium' || q === 'high') {
       this.quality = q === 'low' ? 0 : q === 'medium' ? 1 : 2;
       this.autoQuality = false;
+      this.scale = 1;
     }
 
     this.camera = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 5000);
@@ -311,6 +324,7 @@ export class Stage {
     u.uDeck.value = t.wx === 'storm' || t.wx === 'blizzard' ? 1 : t.wx === 'rain' ? 0.85 : t.wx === 'cloudy' ? 0.92 : 0;
     u.uStorm.value = t.wx === 'storm' ? 1 : t.wx === 'blizzard' ? 0.7 : 0;
     u.uMist.value = t.wx === 'fog' ? 0.85 : t.wx === 'blizzard' ? 0.55 : 0;
+    if (this.skyCube) this.skyCube.dirty = true;
     const fog = sc.fog as THREE.FogExp2;
     fog.color.setRGB(...t.fog);
     fog.density = t.fogDensity;
@@ -424,7 +438,7 @@ export class Stage {
   resize(): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    // (Chromebook mode: the screen's own pixels (never over 1440 across), multisampled, so nothing is
+    // (Chromebook mode: the screen's own pixels (never over 1280 across), multisampled, so nothing is
     // scaled up and nothing looks grainy; the scale below lowers it only when the GPU itself is
     // what's slow, never for a busy CPU, which a lower resolution can't help)
     const pr = this.lean
@@ -453,6 +467,7 @@ export class Stage {
     if (this.lean) {
       this.leanMaterials(dt);
       this.gpuBegin();
+      this.skyFaces();
       this.renderer.render(this.scene, this.camera);
       this.gpuEnd();
     } else if (this.safe) {
@@ -471,8 +486,10 @@ export class Stage {
     const gpu = this.lean && this.gpuMs > 0;
     const slowNow = gpu ? this.gpuMs > 12.5 : this.frameAvg > 21;
     const fastNow = gpu ? this.gpuMs < 7.5 : this.frameAvg < 15;
+    // (far too slow, under about 33 fps: step down twice as soon)
+    const verySlow = gpu ? this.gpuMs > 20 : this.frameAvg > 30;
     if (slowNow) {
-      this.slow += dt;
+      this.slow += verySlow ? dt * 2 : dt;
       this.fast = 0;
     } else if (fastNow) {
       this.fast += dt;
@@ -488,10 +505,20 @@ export class Stage {
       this.fast = 0;
       this.resize();
     }
+    if (this.lean && this.scale !== this.savedScale) {
+      this.savedScale = this.scale;
+      try {
+        localStorage.setItem(SCALE_KEY, this.scale.toFixed(1));
+      } catch {
+        /* no storage */
+      }
+    }
   }
 
   /** the GPU's time per frame (ms, smoothed; 0 until the timer has reported), Chromebook mode only */
   gpuMs = 0;
+  /** the last frame's GPU time, unsmoothed (ms) */
+  gpuLast = 0;
   private gpuExt: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null | undefined;
   private gpuQ: WebGLQuery[] = [];
   private gpuCur: WebGLQuery | null = null;
@@ -517,6 +544,7 @@ export class Stage {
       const ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6;
       gl.deleteQuery(q);
       if (gl.getParameter(ext.GPU_DISJOINT_EXT) || !(ms > 0)) continue;
+      this.gpuLast = ms;
       this.gpuMs = this.gpuMs ? this.gpuMs + (ms - this.gpuMs) * 0.08 : ms;
     }
   }
@@ -825,25 +853,9 @@ export class Stage {
             deckC = mix(deckC, uHor, veil * 0.5);
             c = mix(c, deckC, uDeck * smoothstep(-0.08, 0.1, h));
           }
-          // lightning: the cloud lit from inside (brightest round the strike), and the bolt itself, a
-          // forked line from the deck down behind the stands
-          if (uFlash > 0.001 || uBoltK > 0.001) {
-            float da = mod(az - uBoltAz + 3.14159265, 6.2831853) - 3.14159265;
-            float near = exp(-da * da * 3.0);
-            c += vec3(0.62, 0.66, 0.86) * uFlash * (0.25 + 0.75 * near) * (0.4 + 0.8 * cl + 0.6 * uDeck) * smoothstep(-0.05, 0.2, h);
-            float top = 0.5 + 0.18 * h21(vec2(uBoltSeed, 1.0));
-            float hh = clamp(h / top, 0.0, 1.0);
-            // (a jagged walk down: big kinks, then small ones)
-            float off = (n2(vec2(h * 14.0, uBoltSeed)) - 0.5) * 0.12 + (n2(vec2(h * 60.0, uBoltSeed + 3.0)) - 0.5) * 0.03 + (n2(vec2(h * 220.0, uBoltSeed + 6.0)) - 0.5) * 0.008 + (hh - 0.5) * 0.1 * (h21(vec2(uBoltSeed, 2.0)) - 0.5);
-            float x = da - off;
-            float inH = step(h, top) * smoothstep(-0.03, 0.0, h);
-            float bolt = (exp(-x * x / 0.000014) * 7.0 + exp(-x * x / 0.0012) * 0.7) * inH;
-            // (a fork off to one side, part of the way down)
-            float fy = top * (0.5 + 0.25 * h21(vec2(uBoltSeed, 4.0)));
-            float fx = x - (fy - h) * (0.35 + 0.3 * h21(vec2(uBoltSeed, 5.0))) * sign(h21(vec2(uBoltSeed, 8.0)) - 0.5) - (n2(vec2(h * 70.0, uBoltSeed + 9.0)) - 0.5) * 0.03;
-            float fork = (exp(-fx * fx / 0.000008) * 4.0 + exp(-fx * fx / 0.0006) * 0.3) * step(h, fy) * step(fy - 0.2, h);
-            c += vec3(0.82, 0.86, 1.0) * (bolt + fork) * uBoltK;
-          }
+          #ifndef BB_CUBE
+          ${SKY_BOLT}
+          #endif
           // rays fanning out from a low sun through the gaps in the clouds
           if (uRays > 0.01) {
             vec3 sv = normalize(uSun);
@@ -863,16 +875,104 @@ export class Stage {
           }
           // below the horizon: the ground's shade
           c = mix(c, uHor * 0.35, smoothstep(0.0, -0.15, h));
-          gl_FragColor = vec4(c, 1.); }`,
+          #ifdef BB_CUBE
+          gl_FragColor = vec4(c, cl);
+          #else
+          gl_FragColor = vec4(c, 1.);
+          #endif
+          }`,
     }));
-    const s = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 24), m);
+    const geo = new THREE.SphereGeometry(900, 48, 24);
+    let s = new THREE.Mesh(geo, m);
+    if (this.lean) {
+      // Chromebook mode: the sky (noise for the clouds, the deck, the stars, on every pixel of it) is
+      // drawn into a small cube, a face a frame, and the screen's sky is one look-up into that; the
+      // lightning stays live on top (the cube's alpha is the cloud cover it lights)
+      const rt = new THREE.WebGLCubeRenderTarget(SKY_CUBE, { generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+      const cm = m.clone();
+      cm.uniforms = this.skyU;
+      cm.defines = { BB_CUBE: '' };
+      const cs = new THREE.Scene();
+      const cmesh = new THREE.Mesh(geo, cm);
+      cmesh.frustumCulled = false;
+      cs.add(cmesh);
+      const cc = new THREE.CubeCamera(1, 2000, rt);
+      cc.coordinateSystem = this.renderer.coordinateSystem;
+      cc.updateCoordinateSystem();
+      cc.updateMatrixWorld(true);
+      this.skyCube = { rt, scene: cs, cams: cc.children as THREE.PerspectiveCamera[], face: 0, dirty: true };
+      s = new THREE.Mesh(
+        geo,
+        new THREE.ShaderMaterial({
+          side: THREE.BackSide,
+          depthWrite: false,
+          fog: false,
+          uniforms: { ...this.skyU, tSky: { value: rt.texture } },
+          vertexShader: 'varying vec3 vP; void main(){ vP = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }',
+          fragmentShader: `uniform samplerCube tSky; uniform float uDeck; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
+            varying vec3 vP;
+            float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
+            float n2(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
+              return mix(mix(h21(i), h21(i+vec2(1,0)), u.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), u.x), u.y); }
+            void main(){ vec3 d = normalize(vP); float h = d.y; vec4 sk = textureCube(tSky, d); vec3 c = sk.rgb; float cl = sk.a;
+              float az = atan(d.z, d.x);
+              ${SKY_BOLT}
+              gl_FragColor = vec4(c, 1.); }`,
+        }),
+      );
+    }
     // (drawn after everything opaque: it sits at the far plane, so the depth test skips every pixel the
     // stadium already covers; drawn first, it shaded the whole screen only to be painted over)
     s.renderOrder = 100;
     s.frustumCulled = false;
     return s;
   }
+
+  /** Chromebook mode's sky cube: brought up to date a face a frame (all six when the look changes) */
+  private skyCube: { rt: THREE.WebGLCubeRenderTarget; scene: THREE.Scene; cams: THREE.PerspectiveCamera[]; face: number; dirty: boolean } | null = null;
+  private skyFaces(): void {
+    const sc = this.skyCube;
+    if (!sc) return;
+    const r = this.renderer;
+    const prev = r.getRenderTarget();
+    for (let k = sc.dirty ? 6 : 1; k > 0; k--) {
+      r.setRenderTarget(sc.rt, sc.face);
+      r.render(sc.scene, sc.cams[sc.face]);
+      sc.face = (sc.face + 1) % 6;
+    }
+    sc.dirty = false;
+    r.setRenderTarget(prev);
+  }
 }
+
+/** where Chromebook mode keeps the resolution scale it settled on */
+const SCALE_KEY = 'boost.lean.scale';
+
+/** Chromebook mode's sky cube, texels a face (a face spans 90°: about a sixth of the screen's sharpness,
+ * plenty for clouds and haze) */
+const SKY_CUBE = 256;
+
+/** lightning in the sky (needs d, h, az, cl: the cloud cover there, and the sky uniforms): the cloud lit from
+ * inside, brightest round the strike, and the bolt itself, a forked line from the deck down behind the stands */
+const SKY_BOLT = /* glsl */ `
+  if (uFlash > 0.001 || uBoltK > 0.001) {
+    float da = mod(az - uBoltAz + 3.14159265, 6.2831853) - 3.14159265;
+    float near = exp(-da * da * 3.0);
+    c += vec3(0.62, 0.66, 0.86) * uFlash * (0.25 + 0.75 * near) * (0.4 + 0.8 * cl + 0.6 * uDeck) * smoothstep(-0.05, 0.2, h);
+    float top = 0.5 + 0.18 * h21(vec2(uBoltSeed, 1.0));
+    float hh = clamp(h / top, 0.0, 1.0);
+    // (a jagged walk down: big kinks, then small ones)
+    float off = (n2(vec2(h * 14.0, uBoltSeed)) - 0.5) * 0.12 + (n2(vec2(h * 60.0, uBoltSeed + 3.0)) - 0.5) * 0.03 + (n2(vec2(h * 220.0, uBoltSeed + 6.0)) - 0.5) * 0.008 + (hh - 0.5) * 0.1 * (h21(vec2(uBoltSeed, 2.0)) - 0.5);
+    float x = da - off;
+    float inH = step(h, top) * smoothstep(-0.03, 0.0, h);
+    float bolt = (exp(-x * x / 0.000014) * 7.0 + exp(-x * x / 0.0012) * 0.7) * inH;
+    // (a fork off to one side, part of the way down)
+    float fy = top * (0.5 + 0.25 * h21(vec2(uBoltSeed, 4.0)));
+    float fx = x - (fy - h) * (0.35 + 0.3 * h21(vec2(uBoltSeed, 5.0))) * sign(h21(vec2(uBoltSeed, 8.0)) - 0.5) - (n2(vec2(h * 70.0, uBoltSeed + 9.0)) - 0.5) * 0.03;
+    float fork = (exp(-fx * fx / 0.000008) * 4.0 + exp(-fx * fx / 0.0006) * 0.3) * step(h, fy) * step(fy - 0.2, h);
+    c += vec3(0.82, 0.86, 1.0) * (bolt + fork) * uBoltK;
+  }
+`;
 
 /** the low-end Intel graphics in budget Chromebooks (Celeron/Pentium: Braswell, Apollo Lake, Gemini
  * Lake, Jasper Lake), by the renderer string ANGLE reports */

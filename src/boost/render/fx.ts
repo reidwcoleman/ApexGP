@@ -124,6 +124,78 @@ function shapeFrag(additive: boolean): string {
     }`;
 }
 
+/** a pool's particles one step on, the dead ones dropped and the live packed to the front, and their
+ * attributes filled for the GPU (a function of its own, small enough for the engine to compile it
+ * tight: inside FX.update every sum made a throwaway number, a garbage collection a second) */
+function stepPool(p: Pool, dt: number, clock: number): void {
+  p.uT.value = clock % 1000;
+  let j = 0;
+  for (let i = 0; i < p.n; i++) {
+    const age = p.age[i] + dt;
+    if (age >= p.life[i]) continue;
+    // compact into slot j
+    if (j !== i) {
+      p.pos.copyWithin(j * 3, i * 3, i * 3 + 3);
+      p.vel.copyWithin(j * 3, i * 3, i * 3 + 3);
+      p.col.copyWithin(j * 3, i * 3, i * 3 + 3);
+      p.life[j] = p.life[i];
+      p.size[j] = p.size[i];
+      p.grow[j] = p.grow[i];
+      p.drag[j] = p.drag[i];
+      p.grav[j] = p.grav[i];
+      p.shape[j] = p.shape[i];
+      p.orb.copyWithin(j * 4, i * 4, i * 4 + 4);
+    }
+    p.age[j] = age;
+    const dr = Math.exp(-p.drag[j] * dt);
+    p.vel[j * 3] *= dr;
+    p.vel[j * 3 + 1] *= dr;
+    p.vel[j * 3 + 2] = p.vel[j * 3 + 2] * dr - p.grav[j] * dt;
+    p.pos[j * 3] += p.vel[j * 3] * dt;
+    p.pos[j * 3 + 1] += p.vel[j * 3 + 1] * dt;
+    p.pos[j * 3 + 2] += p.vel[j * 3 + 2] * dt;
+    const ow = p.orb[j * 4 + 2];
+    const orr = p.orb[j * 4 + 3];
+    if (ow !== 0 || orr !== 0) {
+      // (the swirl: turned round its centre, spiralling out or in)
+      const cx = p.orb[j * 4];
+      const cy = p.orb[j * 4 + 1];
+      const dx = p.pos[j * 3] - cx;
+      const dy = p.pos[j * 3 + 1] - cy;
+      const r0 = Math.hypot(dx, dy);
+      const r1 = Math.max(0, r0 + orr * dt);
+      const a = Math.atan2(dy, dx) + ow * dt;
+      p.pos[j * 3] = cx + Math.cos(a) * r1;
+      p.pos[j * 3 + 1] = cy + Math.sin(a) * r1;
+    }
+    if (p.pos[j * 3 + 2] < 2) {
+      p.pos[j * 3 + 2] = 2;
+      p.vel[j * 3 + 2] *= -0.3;
+    }
+    p.size[j] += p.grow[j] * dt;
+    const t = age / p.life[j];
+    const pa = p.aPos.array as Float32Array;
+    pa[j * 3] = p.pos[j * 3];
+    pa[j * 3 + 1] = p.pos[j * 3 + 1];
+    pa[j * 3 + 2] = p.pos[j * 3 + 2];
+    const ca = p.aCol.array as Float32Array;
+    ca[j * 3] = p.col[j * 3];
+    ca[j * 3 + 1] = p.col[j * 3 + 1];
+    ca[j * 3 + 2] = p.col[j * 3 + 2];
+    (p.aSize.array as Float32Array)[j] = p.size[j];
+    (p.aShape.array as Float32Array)[j] = p.shape[j];
+    (p.aAlpha.array as Float32Array)[j] = (1 - t) * Math.min(1, age * 20);
+    j++;
+  }
+  p.n = j;
+  p.geo.setDrawRange(0, j);
+  for (const a of [p.aPos, p.aCol, p.aSize, p.aAlpha, p.aShape]) {
+    a.clearUpdateRanges();
+    a.addUpdateRange(0, j * a.itemSize);
+    a.needsUpdate = true;
+  }
+}
+
 function pool(max: number, additive: boolean): Pool {
   const geo = new THREE.BufferGeometry();
   const aPos = new THREE.BufferAttribute(new Float32Array(max * 3), 3);
@@ -1542,74 +1614,8 @@ export class FX {
     }
     this.clock += dt;
     this.beams.update(dt);
-    for (const p of [this.glow, this.soft]) {
-      p.uT.value = this.clock % 1000;
-      let j = 0;
-      for (let i = 0; i < p.n; i++) {
-        const age = p.age[i] + dt;
-        if (age >= p.life[i]) continue;
-        // compact into slot j
-        if (j !== i) {
-          p.pos.copyWithin(j * 3, i * 3, i * 3 + 3);
-          p.vel.copyWithin(j * 3, i * 3, i * 3 + 3);
-          p.col.copyWithin(j * 3, i * 3, i * 3 + 3);
-          p.life[j] = p.life[i];
-          p.size[j] = p.size[i];
-          p.grow[j] = p.grow[i];
-          p.drag[j] = p.drag[i];
-          p.grav[j] = p.grav[i];
-          p.shape[j] = p.shape[i];
-          p.orb.copyWithin(j * 4, i * 4, i * 4 + 4);
-        }
-        p.age[j] = age;
-        const dr = Math.exp(-p.drag[j] * dt);
-        p.vel[j * 3] *= dr;
-        p.vel[j * 3 + 1] *= dr;
-        p.vel[j * 3 + 2] = p.vel[j * 3 + 2] * dr - p.grav[j] * dt;
-        p.pos[j * 3] += p.vel[j * 3] * dt;
-        p.pos[j * 3 + 1] += p.vel[j * 3 + 1] * dt;
-        p.pos[j * 3 + 2] += p.vel[j * 3 + 2] * dt;
-        const ow = p.orb[j * 4 + 2];
-        const orr = p.orb[j * 4 + 3];
-        if (ow !== 0 || orr !== 0) {
-          // (the swirl: turned round its centre, spiralling out or in)
-          const cx = p.orb[j * 4];
-          const cy = p.orb[j * 4 + 1];
-          const dx = p.pos[j * 3] - cx;
-          const dy = p.pos[j * 3 + 1] - cy;
-          const r0 = Math.hypot(dx, dy);
-          const r1 = Math.max(0, r0 + orr * dt);
-          const a = Math.atan2(dy, dx) + ow * dt;
-          p.pos[j * 3] = cx + Math.cos(a) * r1;
-          p.pos[j * 3 + 1] = cy + Math.sin(a) * r1;
-        }
-        if (p.pos[j * 3 + 2] < 2) {
-          p.pos[j * 3 + 2] = 2;
-          p.vel[j * 3 + 2] *= -0.3;
-        }
-        p.size[j] += p.grow[j] * dt;
-        const t = age / p.life[j];
-        const pa = p.aPos.array as Float32Array;
-        pa[j * 3] = p.pos[j * 3];
-        pa[j * 3 + 1] = p.pos[j * 3 + 1];
-        pa[j * 3 + 2] = p.pos[j * 3 + 2];
-        const ca = p.aCol.array as Float32Array;
-        ca[j * 3] = p.col[j * 3];
-        ca[j * 3 + 1] = p.col[j * 3 + 1];
-        ca[j * 3 + 2] = p.col[j * 3 + 2];
-        (p.aSize.array as Float32Array)[j] = p.size[j];
-        (p.aShape.array as Float32Array)[j] = p.shape[j];
-        (p.aAlpha.array as Float32Array)[j] = (1 - t) * Math.min(1, age * 20);
-        j++;
-      }
-      p.n = j;
-      p.geo.setDrawRange(0, j);
-      for (const a of [p.aPos, p.aCol, p.aSize, p.aAlpha, p.aShape]) {
-        a.clearUpdateRanges();
-        a.addUpdateRange(0, j * a.itemSize);
-        a.needsUpdate = true;
-      }
-    }
+    stepPool(this.glow, dt, this.clock);
+    stepPool(this.soft, dt, this.clock);
     for (let k = this.waves.length - 1; k >= 0; k--) {
       const w = this.waves[k];
       w.age += dt;

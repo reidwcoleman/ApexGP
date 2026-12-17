@@ -396,8 +396,28 @@ function mouthFree(ax: number, ay: number, z: number): number {
   return -Math.hypot(cu, cd);
 }
 
+/** the floor's open middle and the air over it, clear by m of the walls, the goals' ramps and the
+ * ceiling: there the distance is just the height. The test follows arenaFree's own arithmetic, so the
+ * answer is the same to the last bit (the ball predictor rolls along here thousands of times a second) */
+const OPEN_Y = Math.min(GY0 - 400, ARENA.Y - R - 40);
+function openAt(x: number, y: number, z: number, m: number): boolean {
+  const ay = Math.abs(y);
+  if (ay >= OPEN_Y - m || z >= ARENA.Z / 2 - m) return false;
+  const ax = Math.abs(x);
+  const inside = Math.max(ax - SX, ay - SY, (ax + ay - SC) / Math.SQRT2);
+  if (inside > -m) return false;
+  const d2 = inside - RC;
+  const dz = R - z;
+  return d2 <= -m && (dz > m || d2 <= dz - m);
+}
+
 /** signed distance to the nearest surface, positive in the open air */
 export function sdf(x: number, y: number, z: number): number {
+  if (openAt(x, y, z, 0)) return R - (R - z);
+  return sdfFull(x, y, z);
+}
+/** sdf without the shortcut over the open floor (the tests check the two agree) */
+export function sdfFull(x: number, y: number, z: number): number {
   const a = arenaFree(x, y, z);
   if (Math.abs(y) < GY0 - 400) return a;
   const ax = Math.abs(x);
@@ -414,6 +434,8 @@ export function sdf(x: number, y: number, z: number): number {
 const E = 2;
 /** outward-from-wall normal (the direction of increasing free distance) */
 export function normalAt(x: number, y: number, z: number, out: V3): V3 {
+  // (over the open floor: straight up, by the same differences sdf would give)
+  if (openAt(x, y, z, 4)) return out.set(0, 0, R - (R - (z + E)) - (R - (R - (z - E)))).norm();
   const dx = sdf(x + E, y, z) - sdf(x - E, y, z);
   const dy = sdf(x, y + E, z) - sdf(x, y - E, z);
   const dz = sdf(x, y, z + E) - sdf(x, y, z - E);
