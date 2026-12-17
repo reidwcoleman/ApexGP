@@ -1528,6 +1528,11 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   steps from the GPU's own timer. Only surfaces within 44 m are shiny (`paint`); far ones are matte (`plain`), and only
   pieces going up or damaged wear the shader that can discard (`fresh`). `warm()` shows everything once behind the loading
   screen, so nothing compiles in a fight. `node tools/kitefall/gpu.mjs [?lean]` times the GPU part by part.
+- Houses: every building comes from a floor plan drawn in `plans.ts` (one character a cell); `house()` in `island.ts` turns and
+  mirrors it to face the street. Stairs are `straight` or `back` (double-back). `node tools/kitefall/houses.mjs` walks into every
+  building without jumping and fails if any floor, room or chest can't be reached: run it after touching plans, pieces or furniture.
+- Edits: `node tools/kitefall/edits.mjs` makes and uses every edit. Stairs `p` + quarters in climbing order, roofs `c` + corner bits,
+  slanted walls in `SLANT`, door leaves in `leafOf()` (`structure.ts`); `pre` in `game.ts` holds shapes chosen before building.
 - Rooms and lanes: `homes()` in `island.ts` gives each floor of each house a purpose and stands furniture
   (`furniture.ts`) against the walls it really has, clear of doors, stairs, chests and loot; `lanes()` does walls, hedges,
   gardens, flowers and street clutter. They use their own dice, so the island's layout doesn't move. A prop with `on` goes

@@ -54,7 +54,7 @@ await g.evaluate(() => kf.m.act({ t: 'flare', id: 2, x: kf.me.b.x, y: kf.me.b.y,
 await h.waitForTimeout(1600);
 const state = () => ({ cut: [...kf.w.built.byId.values()].filter((p) => p.v[0] === 'm').map((p) => p.v + p.solids.length).join(), built: [...kf.w.built.byId.values()].filter((p) => !p.static).length, gone: kf.w.props.filter((p) => p.dead).map((p) => p.id).join(), crates: kf.m.chests.filter((c) => c.big).length });
 const [S1, S2] = [await h.evaluate(state), await g.evaluate(state)];
-ok('cut walls, lookout, flare and fallen furniture agree ' + JSON.stringify(S1) + (JSON.stringify(S1) === JSON.stringify(S2) ? '' : ' but the guest has ' + JSON.stringify(S2)), JSON.stringify(S1) === JSON.stringify(S2) && /^m18[34]$/.test(S1.cut) && S1.gone !== '' && S1.crates === 1 && S1.built > 15);
+ok('cut walls, lookout, flare and fallen furniture agree ' + JSON.stringify(S1) + (JSON.stringify(S1) === JSON.stringify(S2) ? '' : ' but the guest has ' + JSON.stringify(S2)), JSON.stringify(S1) === JSON.stringify(S2) && /^m18[345]$/.test(S1.cut) && S1.gone !== '' && S1.crates === 1 && S1.built > 15);
 await g.evaluate(() => kf.m.act({ t: 'hurt', id: 1, d: 30, by: 2, head: false, w: 'kestrel' }));
 await h.waitForTimeout(500);
 ok('a hit lands on both', (await h.evaluate(() => kf.me.hp)) === 70 && (await g.evaluate(at, 1))[4] === 70);

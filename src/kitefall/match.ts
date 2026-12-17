@@ -762,8 +762,8 @@ export class Match {
     this.traps.push({ id: a.id, k: a.k, x: a.x, y: a.y, z: a.z, by: a.by, till: this.t + 150, shut: 0 });
   }
   /** walking into a shut door: bots put a hand out, and anybody at a run goes straight through */
-  private shoulder(a: Actor) {
-    if (a.b.wall <= 0 || (!a.bot && Math.hypot(a.b.vx, a.b.vz) < 5.4) || a.ride) return;
+  private shoulder(a: Actor, run: boolean) {
+    if (a.b.wall <= 0 || (!a.bot && !run) || a.ride) return;
     let p: Piece | null = null;
     this.w.solids.near(a.b.x, a.b.z, 0.75, (s) => { if (s.door && s.y1 > a.b.y + 0.4 && s.y0 < a.b.y + 1.2) p = s.ref as Piece; });
     if (p && this.t - this.knocked > 0.05) (this.knocked = this.t), this.act({ t: 'door', id: (p as Piece).id, on: true, by: a.id });
@@ -1001,7 +1001,7 @@ export class Match {
       }
     }
     a.jumpHeld = i.jump;
-    this.shoulder(a);
+    this.shoulder(a, i.sprint && i.mz > 0.5);
     for (const q of this.traps)
       if (q.k === 'spring' && b.vy < 1 && (b.x - q.x) ** 2 + (b.z - q.z) ** 2 < 1.7 && Math.abs(b.y - q.y) < 0.5) {
         b.vy = i.crouch ? 13 : 17.5;
