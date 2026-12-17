@@ -95,7 +95,8 @@ export class Traffic {
     const rd = this.map.roads[e.road];
     const a = this.map.nodes[dir > 0 ? e.a : e.b];
     const dx = e.dx * dir, dz = e.dz * dir;
-    const off = rd.median / 2 + (lane + 0.5) * LANE;
+    // (a winding street keeps its two lanes a little further apart: round a bend, a car's corners swing out)
+    const off = rd.median / 2 + (lane + 0.5) * LANE + (rd.slant && rd.lanes === 1 ? 0.3 : 0);
     // right of travel: (-dz, dx)
     return out.set(a.x + dx * s - dz * off, 0, a.z + dz * s + dx * off);
   }
@@ -221,6 +222,11 @@ export class Traffic {
         if (ahead <= 0 || ahead > look) continue;
         const side = Math.abs(dx * fz - dz * fx);
         if (side < 1.4 + ob.r && ahead - v.halfL - ob.r < near) (near = ahead - v.halfL - ob.r), (walker = ob), (block = null);
+      }
+      if (!ai.turn && (rd.slant || e.len - ai.s < look + 4)) {
+        // round a bend or up to a corner, the one in front is not straight ahead: look along the lane itself
+        const c = this.alongLane(v, ai, e, look, allVehicles);
+        if (c.who && c.near < near) (near = c.near), (block = c.who), (walker = null);
       }
       if (ai.turn && !this.gentle(ai.turn)) {
         // round a corner: along the line it is going to take, not off over the pavement
@@ -566,6 +572,33 @@ export class Traffic {
       }
     }
     return { near: near - v.halfL, who };
+  }
+
+  /** the gap to the first car on this car's way ahead: the rest of its lane, through the corner it means to take, and on */
+  private alongLane(v: Vehicle, ai: AiDriver, e: Edge, look: number, all: Vehicle[]) {
+    const pts: { x: number; z: number; d: number }[] = [], tmp = new THREE.Vector3(), node = this.map.nodes[ai.dir > 0 ? e.b : e.a], sd = this.stopDist(node, this.map.roads[e.road]);
+    let d = 0;
+    for (let s = ai.s + 1.5; s < e.len - sd && d < look; s += 1.5) (d = s - ai.s), this.lanePoint(e, ai.dir, ai.lane, s, tmp), pts.push({ x: tmp.x, z: tmp.z, d });
+    const next = ai.plan?.from === e.id ? ai.plan.next : node.edges.length === 2 ? node.edges.find((id) => id !== e.id) : undefined;
+    if (d < look && next !== undefined && next !== e.id) {
+      const q = this.curve(ai, e, node, next), base = Math.max(0, e.len - sd - ai.s);
+      for (let k = 1; k <= 6; k++) { const t = k / 6, u = 1 - t; pts.push({ x: q.p0.x * u * u + q.p1.x * 2 * u * t + q.p2.x * t * t, z: q.p0.z * u * u + q.p1.z * 2 * u * t + q.p2.z * t * t, d: base + q.len * t }); }
+      const ne = this.map.edges[next];
+      for (let s = this.stopDist(node, this.map.roads[ne.road]) + 1.5, k = 0; k < 12; s += 1.5, k++) this.lanePoint(ne, q.nextDir, q.nextLane, Math.min(s, ne.len), tmp), pts.push({ x: tmp.x, z: tmp.z, d: base + q.len + s });
+    }
+    let near = Infinity, who: Vehicle | null = null;
+    for (const o of all) {
+      if (o === v) continue;
+      const ox = o.pos.x - v.pos.x, oz = o.pos.z - v.pos.z;
+      if (ox * ox + oz * oz > (look + 6) ** 2) continue;
+      const hx = Math.sin(o.yaw), hz = Math.cos(o.yaw), r = v.halfW + o.halfW + 0.2;
+      for (const p of pts) {
+        if (p.d - v.halfL > near) break;
+        const rx = p.x - o.pos.x, rz = p.z - o.pos.z, a = THREE.MathUtils.clamp(rx * hx + rz * hz, -o.halfL + o.halfW, o.halfL - o.halfW);
+        if ((rx - hx * a) ** 2 + (rz - hz * a) ** 2 < r * r) { near = p.d - v.halfL - o.halfW; who = o; break; }
+      }
+    }
+    return { near, who };
   }
 
   /** a bend in the road, not a corner */

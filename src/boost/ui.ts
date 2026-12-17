@@ -1,8 +1,8 @@
-import { ACTS, defaultKeys, DEFAULT_PAD, keyName, OLD_PAD_ROLL, padName, PRESETS, type Act, type KeyBinds, type PadBinds } from './input.ts';
+import { ACTS, defaultKeys, DEFAULT_PAD, extraKeys, keyName, keysFor, OLD_PAD_ROLL, padName, PRESETS, type Act, type KeyBinds, type PadBinds } from './input.ts';
 
 /** a layout's card on the first-time setup: its name and its main keys */
 function setupCard(id: string, name: string, k: KeyBinds): string {
-  const key = (a: Act) => [k[a][0], k[a][1]].filter(Boolean).map(keyName).join(' / ') || '—';
+  const key = (a: Act) => keysFor(k, a).map(keyName).join(' / ') || '—';
   const drive = [k.forward[0], k.left[0], k.reverse[0], k.right[0]].map(keyName).join(' ');
   const rows: [string, string][] = [
     ['Drive', drive],
@@ -1075,7 +1075,9 @@ export class UI {
       ACTS.map((a) => {
         const k = p.binds[a.id];
         const pad = a.pad ? cell(a.id, 'pad', 0, padName(p.padBinds[a.id], ps)) : `<em class="fixed">${fixed[a.id] ?? '—'}</em>`;
-        return `<div class="br"><span>${esc(a.name)}</span>${cell(a.id, 'key', 0, keyName(k[0]))}${cell(a.id, 'key', 1, keyName(k[1]))}${pad}</div>`;
+        // (a partner key that does it too: Z beside C for the powerslide)
+        const also = extraKeys(p.binds, a.id).map(keyName).join(', ');
+        return `<div class="br"><span>${esc(a.name)}${also ? `<small class="also">${esc(also)} too</small>` : ''}</span>${cell(a.id, 'key', 0, keyName(k[0]))}${cell(a.id, 'key', 1, keyName(k[1]))}${pad}</div>`;
       }).join('');
   }
 
@@ -1530,7 +1532,7 @@ export class UI {
     }
     const b = this.profile.binds;
     const p = this.profile.padBinds;
-    const name = (a: Act) => (pad ? padName(p[a], this.padPS) : [b[a][0], b[a][1]].filter(Boolean).map(keyName).join(' / ') || '—');
+    const name = (a: Act) => (pad ? padName(p[a], this.padPS) : keysFor(b, a).map(keyName).join(' / ') || '—');
     const rows: [Act, string][] = [['jump', 'Jump'], ['boost', 'Boost'], ['slide', chromebook() || !pad ? 'Powerslide · air roll' : 'Powerslide'], ['ballCam', 'Ball cam'], ['pause', 'Pause']];
     el.innerHTML =
       rows.map(([a, l]) => `<span><kbd>${esc(name(a))}</kbd>${l}</span>`).join('') +

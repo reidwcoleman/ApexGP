@@ -36,6 +36,8 @@ interface Mate {
   post: { x: number; z: number; face?: { x: number; z: number } } | null;
   hurt: number;
   stuck: number;
+  /** told there is no seat for them in this car */
+  told?: boolean;
   aim: THREE.Vector3 | null;
   /** shooting at somebody */
   foe: boolean;
@@ -44,6 +46,7 @@ interface Mate {
 export class Crew {
   readonly mates: Mate[] = [];
   private v = new THREE.Vector3();
+  private v2 = new THREE.Vector3();
 
   constructor(private g: Game) {}
 
@@ -93,16 +96,12 @@ export class Crew {
 
   private seat(m: Mate, car: Vehicle, k: number) {
     m.car = car;
+    m.told = false;
     m.arm.dispose();
     m.h.state = 'car';
     car.body.add(m.h.root);
-    const p = car.seatLocal(m.h.root.position);
     // beside you, then the two behind
-    if (k === 0) p.x = -p.x;
-    else {
-      p.x = k === 1 ? -p.x : p.x;
-      p.z -= 0.82;
-    }
+    car.seatAt(k + 1, m.h.root.position);
     m.h.root.rotation.set(0, 0, 0);
   }
   private unseat(m: Mate, k: number) {
@@ -144,7 +143,10 @@ export class Crew {
       if (g.inCar) {
         const d = h.pos.distanceTo(g.inCar.pos);
         m.stuck += dt;
-        if (d < 3.6 || m.stuck > 5 || (g.inCar.speed > 5 && m.stuck > 0.8)) {
+        // (a two-seater takes you and one of them: the rest are told so, and wait)
+        if (k + 2 > g.inCar.seats) {
+          if (!m.told) (m.told = true), g.hud.toast(`${m.spec.name} needs a back seat. This one only takes two.`, 4);
+        } else if (d < 3.6 || m.stuck > 5 || (g.inCar.speed > 5 && m.stuck > 0.8)) {
           m.stuck = 0;
           return this.seat(m, g.inCar, k);
         }
@@ -156,8 +158,10 @@ export class Crew {
         if (d < fd && g.los(h.pos, f.pos)) (fd = d), (foe = f);
       }
       const want = new THREE.Vector2();
-      const to = g.inCar ? g.inCar.pos : m.post ? this.v.set(m.post.x, 0, m.post.z) : me;
-      const lead = m.post || g.inCar ? 0.5 : 2.4 + k * 0.9, dx = to.x - h.pos.x, dz = to.z - h.pos.z, d = Math.hypot(dx, dz);
+      // (no seat for them: they wait at the kerb beside it, never in the middle of the car)
+      const left = g.inCar && k + 2 > g.inCar.seats, c = g.inCar;
+      const to = left && c ? this.v.set(c.pos.x + Math.cos(c.yaw) * (c.halfW + 1.3), 0, c.pos.z - Math.sin(c.yaw) * (c.halfW + 1.3)).addScaledVector(this.v2.set(Math.sin(c.yaw), 0, Math.cos(c.yaw)), -1.2 * k) : c ? c.pos : m.post ? this.v.set(m.post.x, 0, m.post.z) : me;
+      const lead = m.post || c ? 0.5 : 2.4 + k * 0.9, dx = to.x - h.pos.x, dz = to.z - h.pos.z, d = Math.hypot(dx, dz);
       const via = g.banks.through(h.pos, to);
       if (via) want.set(via.x - h.pos.x, via.z - h.pos.z).setLength(4.4);
       else if (d > lead) want.set(dx, dz).setLength(d > 9 || g.inCar ? 5.4 : d > 4 ? 3.4 : 1.6);
