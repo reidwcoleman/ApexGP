@@ -16,7 +16,26 @@ const port = opt('port', '5191');
 const bots = opt('bots', 'full');
 const cb = opt('cb', 'both') === 'both' ? 'chromebook=1' : 'chromebook=0';
 const outage = Number(opt('outage', 60));
-const base = `http://localhost:${port}/boost.html?${cb}`;
+// (--base https://eplnewshub.com: the live site, its game page in the front page's frame)
+const base = `${opt('base', `http://localhost:${port}`)}/boost.html?${cb}`;
+const LIVE = !/^http:\/\/localhost/.test(base);
+const open = async (p, url) => {
+  if (!LIVE) {
+    await p.goto(url);
+    return p;
+  }
+  await p.route(/googlesyndication|doubleclick|adtrafficquality|googleadservices/, (rt) => rt.abort());
+  await p.goto(new URL(url).origin + '/');
+  await p.evaluate((u) => {
+    const f = document.createElement('iframe');
+    f.id = 'hub-f';
+    f.src = u;
+    f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:99999';
+    document.body.append(f);
+  }, url);
+  const h = await (await p.waitForSelector('#hub-f')).contentFrame();
+  return Object.assign(h, { keyboard: p.keyboard, bringToFront: () => p.bringToFront(), screenshot: (o) => p.screenshot(o) });
+};
 const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const errs = [];
 const lines = [];
@@ -31,8 +50,7 @@ const check = (what, ok, extra = '') => {
   results.push(ok);
   console.log(`${ok ? 'ok ' : 'BAD'} ${what}${extra ? ' · ' + extra : ''}`);
 };
-const A = await page('host');
-await A.goto(base);
+const A = await open(await page('host'), base);
 await A.waitForFunction(() => window.__ready === true, null, { timeout: 90000 });
 await A.click('text=Play with friends');
 await A.fill('#i-name2', 'Hosty');
@@ -41,8 +59,7 @@ await A.click('#b-host');
 await A.waitForFunction(() => window.__boost?.lobby?.code, null, { timeout: 30000 });
 const code = await A.evaluate(() => window.__boost.lobby.code);
 const join = async (name) => {
-  const P = await page(name);
-  await P.goto(`${base}&join=${code}`);
+  const P = await open(await page(name), `${base}&join=${code}`);
   const t = Date.now();
   await P.waitForFunction(() => window.__ready === true, null, { timeout: 90000 });
   console.log(`  (${name}'s page loaded in ${((Date.now() - t) / 1000).toFixed(1)} s)`);
