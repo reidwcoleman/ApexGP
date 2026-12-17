@@ -90,6 +90,8 @@ export type CtlMsg =
   | { t: 'welcome'; id: string; lobby: LobbyState; back?: boolean }
   /** host -> guests: the host is closing the lobby (so guests don't wait to reconnect) */
   | { t: 'bye' }
+  /** host -> guests in the match: car i is now this player's (someone joined mid-match: a new car, or a bot's seat) */
+  | { t: 'car'; i: number; p: { name: string; team: 0 | 1; color: number; paint?: number; rt?: number[]; bot: boolean; skill: number; owner: string } }
   | { t: 'lobby'; lobby: LobbyState }
   | { t: 'team'; team: 0 | 1 }
   /** a guest changed their name or their car in the lobby */
@@ -383,8 +385,8 @@ function token(code: string): string {
   return t;
 }
 
-/** how long a guest keeps trying to get back to a host after the line drops */
-const REJOIN_MS = 45000;
+/** a guest whose line drops keeps trying to get back until the host closes the lobby or the player leaves:
+ * nobody is put out of a game by their connection */
 
 export class Guest2 {
   peer!: Peer;
@@ -435,7 +437,7 @@ export class Guest2 {
     // (the first time: long enough for a school's network, where the direct way is tried and given up
     // on before the room server is reached)
     clearTimeout(this.fail);
-    this.fail = setTimeout(() => this.failed(g, 'Could not reach that lobby. Check the code, or the host may have left.'), this.joined ? 15000 : 25000);
+    this.fail = setTimeout(() => this.failed(g, 'Could not reach that lobby. Check the code, or the host may have left.'), this.joined ? 10000 : 25000);
     peer.on('open', (id) => {
       if (g !== this.gen) return;
       this.id = id;
@@ -484,7 +486,7 @@ export class Guest2 {
 
   /**
    * the line to the host dropped, or went quiet (school wifi, a Chromebook's lid, the room server
-   * restarting): get it back, a new connection each try, for up to 45 s. The host keeps the car
+   * restarting): get it back, a new connection each try, for as long as it takes. The host keeps the car
    * (a bot drives it meanwhile) and hands it back when this player's key turns up again.
    */
   lost(): void {
@@ -497,15 +499,19 @@ export class Guest2 {
     this.retry();
   }
 
+  /** how long the line has been down (0: it's up) */
+  get downFor(): number {
+    return this.lostAt ? performance.now() - this.lostAt : 0;
+  }
+
   private retry(): void {
     if (this.closed) return;
-    if (performance.now() - this.lostAt > REJOIN_MS) return this.close('Lost the connection to the host.');
     // (the old try silenced first: its connections closing must not count as a new drop)
     this.gen++;
     this.peer.destroy();
     this.ctl = this.gm = null;
     clearTimeout(this.again);
-    this.again = setTimeout(() => !this.closed && this.dial(), Math.min(3000, 400 + this.tries++ * 800));
+    this.again = setTimeout(() => !this.closed && this.dial(), Math.min(5000, 400 + this.tries++ * 800));
   }
 
   send(m: CtlMsg): void {
