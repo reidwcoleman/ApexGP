@@ -3,11 +3,12 @@ import { G, H, HALF, lerp } from './shared.ts';
 import { Island, type PropSpec } from './island.ts';
 import { Solids, BOX, CYL, type Solid } from './solids.ts';
 import { MAT, Structure, type Piece, type Mat } from './structure.ts';
-import { Shade, SUN, U, bakeMaps, dress, loadArrays, patchChunks } from './look.ts';
+import { DAYS, Shade, SUN, U, bakeMaps, dress, loadArrays, patchChunks } from './look.ts';
 import { Pool, type Inst } from './pool.ts';
 import { Geo } from './geo.ts';
 import { pieceGeo } from './piecekit.ts';
 import { PROPS, TREES } from './propkit.ts';
+import { Ways } from './ways.ts';
 import { Grass, Sky, Terrain, leafGeo, leafMaterial, makeSea } from './nature.ts';
 
 export interface Quality {
@@ -41,6 +42,7 @@ export class World {
   readonly built: Structure;
   readonly props: Prop[] = [];
   sky!: Sky;
+  ways!: Ways;
   sea!: THREE.Mesh;
   terrain!: Terrain;
   grass: Grass | null = null;
@@ -67,6 +69,7 @@ export class World {
     step(0.1, 'Painting the island');
     await loadArrays(base, this.q.lean ? 2 : 8);
     bakeMaps(this.isl);
+    this.hour(0, true);
     this.sky = new Sky(r, this.q.lean ? 256 : 512);
     this.scene.add(this.sky.mesh);
     this.scene.environment = this.sky.env;
@@ -83,6 +86,7 @@ export class World {
       s.radius = 2.2;
     }
     U.uNear.value = this.q.shadows ? 1 : 0;
+    this.hour(0, true);
     this.paint = dress(new THREE.MeshStandardMaterial({ roughness: 0.9 }), {
       paint: true, state: true, key: 'paint',
       vert: 'transformed.xz += uWind * sin( uTime * 2.6 + position.x * 2.0 + position.y ) * 0.06 * aMat.y * max( 0.3, abs( position.x ) );',
@@ -107,7 +111,7 @@ export class World {
     }
     await frame();
     step(0.4, 'Planting the woods');
-    const shade = new Shade(this.isl);
+    const shade = (this.shade = new Shade(this.isl));
     this.plant(shade);
     await frame();
     step(0.6, 'Building the towns');
@@ -120,10 +124,50 @@ export class World {
       if (p.kind === 'floor' || p.kind === 'ramp' || p.kind === 'cone') shade.rect(x, z, x + G, z + G, p.kind === 'ramp' && p.v !== 'stair' ? y + H * 0.5 : p.kind === 'cone' ? y + H * 0.5 : y, !(p.kind === 'ramp' && p.v === 'stair') );
       else if (p.kind === 'wall' && p.v !== 'half') shade.rect(p.rot ? x - 0.5 : x, p.rot ? z : z - 0.5, p.rot ? x + 0.5 : x + G, p.rot ? z + G : z + 0.5, y + H, false);
     }
+    this.ways = new Ways(this.isl, this.solids);
+    const lines = new THREE.Mesh(this.ways.geo(), this.paint);
+    lines.castShadow = true;
+    lines.frustumCulled = false;
+    this.scene.add(lines);
     shade.bake();
     await frame();
   }
 
+  private shade!: Shade;
+  day = -1;
+  /** set the hour: where the sun stands, every colour that follows from it, and the long shadows */
+  hour(n: number, first = false) {
+    const d = DAYS[n];
+    if (n === this.day && !first) return;
+    const moved = this.day !== n;
+    this.day = n;
+    SUN.set(...d.sun).normalize();
+    this.sun.color.setRGB(d.light[0], d.light[1], d.light[2]);
+    this.sun.intensity = d.power;
+    this.hemi.color.setRGB(d.hemi[0], d.hemi[1], d.hemi[2]);
+    this.hemi.groundColor.setRGB(d.land[0], d.land[1], d.land[2]);
+    this.hemi.intensity = d.fill;
+    this.scene.environmentIntensity = d.env;
+    U.uFog.value.x = d.fog;
+    U.uFogCol.value.setRGB(d.fogCol[0], d.fogCol[1], d.fogCol[2]);
+    U.uFogSun.value.setRGB(d.fogSun[0], d.fogSun[1], d.fogSun[2]);
+    U.kH.value.fromArray(d.hor);
+    U.kM.value.fromArray(d.mid);
+    U.kZ.value.fromArray(d.zen);
+    U.kG.value.fromArray(d.haze);
+    U.kL.value.fromArray(d.lit);
+    U.kD.value.fromArray(d.dim);
+    U.kS.value.fromArray(d.disc);
+    U.kCover.value = d.cover;
+    U.kGlow.value = d.glow;
+    U.kNight.value = n === 4 ? 1 : 0;
+    if (first || !moved) return;
+    this.sky.repaint();
+    this.scene.environment = this.sky.env;
+    this.shade.landTop = null;
+    this.shade.bake();
+    this.force = true;
+  }
   // ------------------------------------------------------------------------------- pieces
   private poolOf(p: Piece): Pool {
     const k = `${p.kind}|${p.skin}|${p.v}`;

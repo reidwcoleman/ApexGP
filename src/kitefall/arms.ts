@@ -45,13 +45,14 @@ export const WEAPONS: Record<string, WeaponDef> = {
   sandpiper: { id: 'sandpiper', name: 'Sandpiper', kind: 'pistol', ammo: 'light', dmg: T(25), head: 1.8, rate: 5, mag: 14, reload: 1.35, pellets: 1, spread: [0.4, 1.4, 0.5, 3], kick: 0.6, range: [30, 70, 0.5], auto: false, zoom: 1.2, build: 25, muzzle: [0, 0.085, 0.27], support: [0.01, -0.02, 0.02], tiers: [0, 2] },
   lobber: { id: 'lobber', name: 'Pot Lobber', kind: 'launcher', ammo: 'pot', dmg: T(82), head: 1, rate: 1, mag: 4, reload: 3, pellets: 1, spread: [0.5, 1, 0, 1], kick: 2, range: [200, 200, 1], auto: false, zoom: 1.2, build: 260, muzzle: [0, 0.08, 0.52], support: [0, 0.0, 0.28], tiers: [3, 4], speed: 30, blast: 4.2 },
 };
-export interface ItemDef { id: string; name: string; use: number; stack: number; hp?: number; hpMax?: number; sh?: number; shMax?: number; c: number; thrown?: boolean; tier: number; drop: number }
+export interface ItemDef { id: string; name: string; use: number; stack: number; hp?: number; hpMax?: number; sh?: number; shMax?: number; c: number; thrown?: boolean; hook?: boolean; tier: number; drop: number }
 export const ITEMS: Record<string, ItemDef> = {
   wraps: { id: 'wraps', name: 'Sailcloth Wraps', use: 3, stack: 15, hp: 15, hpMax: 75, c: 0xf4ead2, tier: 0, drop: 5 },
   broth: { id: 'broth', name: 'Harbour Broth', use: 7, stack: 3, hp: 100, hpMax: 100, c: 0xe8693a, tier: 2, drop: 1 },
   dram: { id: 'dram', name: 'Salt Dram', use: 1.8, stack: 6, sh: 25, shMax: 50, c: 0x35d0c3, tier: 1, drop: 3 },
   tonic: { id: 'tonic', name: 'Storm Tonic', use: 4, stack: 3, sh: 50, shMax: 100, c: 0x3a8ce8, tier: 2, drop: 1 },
   jar: { id: 'jar', name: 'Thunder Jar', use: 0.4, stack: 6, c: 0xf2c14e, thrown: true, tier: 0, drop: 3 },
+  grapnel: { id: 'grapnel', name: 'Grapnel', use: 0.4, stack: 12, c: 0xff6b35, hook: true, tier: 3, drop: 12 },
   updraft: { id: 'updraft', name: 'Updraft Jar', use: 0.4, stack: 4, c: 0xb9e8f0, thrown: true, tier: 3, drop: 2 },
 };
 export const AMMO: Record<AmmoT, { name: string; give: number; max: number }> = { light: { name: 'Light rounds', give: 18, max: 999 }, heavy: { name: 'Long rounds', give: 6, max: 60 }, shell: { name: 'Shells', give: 8, max: 120 }, bolt: { name: 'Bolts', give: 8, max: 60 }, pot: { name: 'Pots', give: 4, max: 24 } };
@@ -106,6 +107,7 @@ export function itemGeo(id: string): THREE.BufferGeometry {
   } else if (id === 'wraps') g.at(0, 0, 0, 0, 0, Math.PI / 2).lathe([[0, -0.05], [0.045, -0.05], [0.05, -0.045], [0.05, 0.045], [0.045, 0.05], [0, 0.05]], 14, WRAP).lathe([[0.0505, -0.012], [0.053, 0], [0.0505, 0.012]], 14, { l: 'plain', c: 0xd9402f }).end().box(-0.04, -0.06, 0.02, 0.04, -0.045, 0.09, WRAP);
   else if (id === 'broth') g.at(0, -0.06, 0).lathe([[0, 0], [0.07, 0], [0.09, 0.03], [0.092, 0.1], [0.085, 0.115], [0.092, 0.12], [0.078, 0.12], [0.07, 0.1], [0, 0.1]], 16, (i) => (i > 6 ? { l: 'plain', c: 0xe8893a, glow: 0.15 } : { ...BRASS, c: 0xc9794a })).tube([[-0.09, 0.1, 0, 0.006], [-0.07, 0.19, 0, 0.006], [0.07, 0.19, 0, 0.006], [0.09, 0.1, 0, 0.006]], 6, DARK).end();
   else if (id === 'jar' || id === 'updraft') g.at(0, -0.05, 0).lathe([[0, 0], [0.048, 0], [0.056, 0.02], [0.056, 0.09], [0.045, 0.11]], 14, { l: 'plain', c: ITEMS[id].c, glow: 1.2 }).lathe([[0.045, 0.108], [0.052, 0.112], [0.052, 0.14], [0, 0.145]], 14, BRASS).lathe([[0.057, 0.03], [0.06, 0.035], [0.057, 0.04]], 14, DARK).lathe([[0.057, 0.075], [0.06, 0.08], [0.057, 0.085]], 14, DARK).end();
+  else if (id === 'grapnel') { g.tube([[0, 0, -0.08, 0.016], [0, 0, 0.2, 0.016]], 8, DARK).ball(0, 0, 0.2, 0.03, 1, BRASS); for (let n = 0; n < 4; n++) { const a = (n * Math.PI) / 2, c = Math.cos(a), q = Math.sin(a); g.tube([[0, 0, 0.2, 0.012], [c * 0.09, q * 0.09, 0.25, 0.012], [c * 0.13, q * 0.13, 0.17, 0.009], [c * 0.135, q * 0.135, 0.12, 0.002]], 6, BRASS); } for (let n = 0; n < 5; n++) g.at(0, -0.07, -0.02 + n * 0.02).cyl(0, 0, 0, 0.045, 0.045, 0.012, 10, { l: 'cloth', c: 0xd9b777 }).end(); }
   else if (id === 'plan') g.at(0, 0, 0.1).box(-0.16, -0.005, -0.11, 0.16, 0, 0.11, { l: 'cloth', c: 0x2f6f9c }).at(-0.16, 0, 0, 0, Math.PI / 2).cyl(0, -0.12, 0, 0.014, 0.014, 0.24, 8, WOOD).end().at(0.16, 0, 0, 0, Math.PI / 2).cyl(0, -0.12, 0, 0.014, 0.014, 0.24, 8, WOOD).end().end();
   return whole(g);
 }

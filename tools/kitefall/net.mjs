@@ -1,6 +1,6 @@
 // Two browsers in one crew: join by code, sail, build, hurt, loot. node tools/kitefall/net.mjs [--relay]
 import { chromium } from 'playwright-core';
-const base = process.env.BASE ?? 'http://localhost:5190/', relay = process.argv.includes('--relay') ? '?link=relay' : '';
+const base = process.env.BASE ?? 'http://localhost:5291/', relay = process.argv.includes('--relay') ? '?link=relay' : '';
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'] });
 const open = async (n) => {
   const c = await b.newContext({ viewport: { width: 640, height: 400 } }), p = await c.newPage();
@@ -12,7 +12,7 @@ const open = async (n) => {
 };
 const [h, g] = await Promise.all([open('host'), open('guest')]);
 const ok = (n, v) => console.log(v ? 'PASS' : 'FAIL', n);
-const code = await h.evaluate(() => { kf.host(); return kf.net.code; });
+const code = await h.evaluate(() => { kf.test.prefs.together = false; kf.test.prefs.crew = 40; kf.host(); return kf.net.code; });
 await h.waitForTimeout(3000);
 await g.evaluate((c) => kf.join(c), code);
 await h.waitForFunction(() => kf.net.crew.length === 2, null, { timeout: 40000 }).catch(() => {});
@@ -59,7 +59,60 @@ ok('the guest wins', (await g.evaluate(() => kf.state + kf.me.alive + kf.m.over)
 await h.evaluate(() => kf.quit());
 await g.evaluate(() => kf.quit());
 await h.waitForTimeout(500);
+
+// ---- and now on the same side
+await h.evaluate(() => { kf.test.prefs.together = true; kf.net.hello(); });
+await g.evaluate(() => { kf.test.prefs.skin = 'gull'; kf.net.hello(); });
+await h.waitForTimeout(900);
+ok('friends stand on the quay in their own coats', (await h.evaluate(() => kf.net.crew[1].skin)) === 'gull' && (await g.evaluate(() => kf.net.opts.together)));
 await h.evaluate(() => kf.net.launch());
-await g.waitForTimeout(1500);
-ok('a second sailing, everything rebuilt', (await g.evaluate(() => kf.state)) === 'play' && (await h.evaluate(() => kf.w.built.map.size)) === n0);
+await g.waitForTimeout(1800);
+ok('a second sailing, everything rebuilt, one crew', (await g.evaluate(() => kf.state)) === 'play' && (await h.evaluate(() => kf.w.built.map.size)) === n0 && (await g.evaluate(() => kf.m.friends(kf.me, kf.m.byId.get(1)) && kf.w.day)) === (await h.evaluate(() => kf.w.day)));
+await h.evaluate(() => { kf.m.think = () => ({ mx: 0, mz: 0, yaw: 0, pitch: 0 }); });
+await Promise.all([h.evaluate(put, 130), g.evaluate(put, 132)]);
+await h.waitForTimeout(700);
+await g.evaluate(() => kf.m.act({ t: 'hurt', id: 1, d: 40, by: 2, head: false, w: 'kestrel' }));
+await h.waitForTimeout(400);
+ok("friends can't shoot each other", (await h.evaluate(() => kf.me.hp)) === 100);
+const foe = await h.evaluate(() => kf.m.actors.find((a) => a.bot && !kf.m.friends(a, kf.me)).id);
+await h.evaluate((f) => kf.m.act({ t: 'hurt', id: 2, d: 150, by: f, head: false, w: 'kestrel' }), foe);
+await h.waitForTimeout(600);
+ok('knocked down, not out, on both', (await g.evaluate(() => kf.me.down && kf.me.alive)) && (await h.evaluate(() => kf.m.byId.get(2).down)));
+await h.evaluate(() => { kf.keys.add('KeyE'); });
+await h.waitForTimeout(1500);
+ok('the friend sees help coming', (await g.evaluate(() => kf.m.byId.get(1).lifting)) === 2);
+await g.waitForFunction(() => !kf.me.down, null, { timeout: 9000 }).catch(() => {});
+await h.evaluate(() => kf.keys.delete('KeyE'));
+ok('helped up', (await g.evaluate(() => !kf.me.down && kf.me.hp)) === 30 && (await h.evaluate(() => !kf.m.byId.get(2).down)));
+await g.evaluate(() => kf.mark(100, 80));
+await h.waitForTimeout(400);
+ok('a mark on the chart reaches the crew', (await h.evaluate(() => kf.m.pings.some((p) => p.by === 2 && p.x === 100))));
+// a guest steers, the host rides along
+const boat = await h.evaluate(() => { const s = kf.m.skiffs[0]; return [s.id, s.b.x, s.b.z]; });
+await g.evaluate((q) => { const a = kf.me; a.b.x = q[1] + 2; a.b.z = q[2]; a.b.y = kf.w.solids.floorAt(a.b.x, a.b.z, 300).y; kf.m.act({ t: 'ride', id: 2, s: q[0], seat: 0 }); }, boat);
+await h.waitForTimeout(400);
+await h.evaluate((q) => kf.m.act({ t: 'ride', id: 1, s: q[0], seat: 1 }), boat);
+await h.waitForTimeout(400);
+await g.evaluate(() => kf.virtual.add('KeyW'));
+await g.waitForTimeout(1600);
+await g.evaluate(() => kf.virtual.clear());
+const pos = () => { const s = kf.m.skiffs.find((q) => q.seats[0] === 2); return s ? [s.b.x, s.b.z, kf.me.ride] : null; };
+await g.waitForTimeout(2500);
+const [hb, gb] = [await h.evaluate(pos), await g.evaluate(pos)];
+ok('one skiff, two aboard, in the same place ' + JSON.stringify([hb, gb]), hb && gb && hb[2] && gb[2] && Math.hypot(hb[0] - gb[0], hb[1] - gb[1]) < 1.5 && Math.hypot(gb[0] - boat[1], gb[1] - boat[2]) > 3);
+await h.evaluate(() => kf.m.act({ t: 'alight', id: 1 }));
+await g.evaluate(() => kf.m.act({ t: 'alight', id: 2 }));
+await h.waitForTimeout(500);
+// sent home, and rung back
+await h.evaluate((f) => { const m = kf.m; m.act({ t: 'hurt', id: 2, d: 300, by: f, head: false, w: 'kestrel' }); m.byId.get(2).downT = -9; m.act({ t: 'hurt', id: 2, d: 300, by: f, head: false, w: 'kestrel' }); }, foe);
+await h.waitForTimeout(700);
+ok('sent home, pennant left behind, still watching', !(await g.evaluate(() => kf.me.alive)) && (await g.evaluate(() => kf.state)) === 'play' && (await h.evaluate(() => [...kf.m.drops.values()].some((d) => d.kind === 'p' && d.item === '2'))));
+await h.evaluate(() => { const d = [...kf.m.drops.values()].find((q) => q.kind === 'p'); kf.m.act({ t: 'take', id: d.id, by: 1 }); const b = kf.w.ways.bells[1], a = kf.me; a.b.x = b.x + 1.2; a.b.z = b.z + 1; a.b.y = b.y; a.b.vx = a.b.vz = 0; kf.keys.add('KeyE'); });
+await g.waitForFunction(() => kf.me.alive, null, { timeout: 12000 }).catch(() => {});
+await h.evaluate(() => kf.keys.delete('KeyE'));
+await g.waitForTimeout(600);
+ok('rung back, on a kite, on both', (await g.evaluate(() => kf.me.alive && kf.me.air > 0 && kf.state === 'play')) && (await h.evaluate(() => kf.m.byId.get(2).alive)));
+await h.evaluate(() => kf.m.actors.filter((a) => a.bot && !kf.m.friends(a, kf.me)).forEach((a) => { a.air = 0; a.downT = -9; for (let i = 0; i < 2; i++) (a.downT = -9), kf.m.apply({ t: 'hurt', id: a.id, d: 900, by: 1, head: false, w: 'kestrel' }); }));
+await g.waitForTimeout(4200);
+ok('the crew wins together', (await g.evaluate(() => kf.state + kf.m.over + document.querySelector('.end h2')?.textContent)) === 'endtrueLast kite flying' && (await h.evaluate(() => kf.state)) === 'end');
 await b.close();

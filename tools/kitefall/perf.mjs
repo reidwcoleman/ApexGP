@@ -3,7 +3,7 @@ import { chromium } from 'playwright-core';
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-frame-rate-limit', '--disable-gpu-vsync'] });
 const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
 p.on('pageerror', (e) => console.log('ERR', e.message));
-await p.goto('http://localhost:5190/kitefall.html' + (process.argv[2] ?? ''));
+await p.goto('http://localhost:5291/kitefall.html' + (process.argv[2] ?? ''));
 await p.waitForFunction(() => window.kf?.menu && document.getElementById('loading').classList.contains('done'), null, { timeout: 120000 });
 const r = await p.evaluate(async () => {
   const g = kf, a = (g.solo(), g.me), gl = g.r.getContext(), px = new Uint8Array(4), out = {};

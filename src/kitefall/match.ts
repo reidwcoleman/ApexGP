@@ -4,6 +4,7 @@ import type { Prop, World } from './world.ts';
 import type { Body, Hit } from './solids.ts';
 import type { Mat, Piece } from './structure.ts';
 import { AMMO, ITEMS, WEAPONS, type AmmoT } from './arms.ts';
+import { SKIFF_HP, ropeAt, sail, seatAt, skiff, type Skiff } from './ways.ts';
 
 /**
  * The rules. Everything anyone does that others must see goes through `act`, which the host (or a
@@ -23,6 +24,28 @@ export class Actor {
   name: string;
   skin: string;
   bot = false;
+  /** everyone with the same number is on the same side */
+  team = 0;
+  /** knocked down: on hands and knees until a friend helps them up */
+  down = false;
+  downBy = -1;
+  downT = 0;
+  /** helping somebody up (their id), or ringing a bell (-1), and how far along */
+  lifting = 0;
+  lift = 0;
+  /** friends' pennants in the pocket, to ring them back with */
+  flags: number[] = [];
+  /** (the host) what a guest says they are carrying */
+  bag: { slots: (Slot | null)[]; ammo: Record<AmmoT, number>; mats: Record<Mat, number> } | null = null;
+  /** aboard a skiff: its id, and the seat */
+  ride = 0;
+  seat = 0;
+  rope: { r: number; u: number; d: number; v: number } | null = null;
+  hook: { x: number; y: number; z: number; t: number } | null = null;
+  fling = 0;
+  /** (somebody else's) on a ropeway */
+  roped = false;
+  kite = 0;
   /** moved by this browser */
   mine = false;
   b: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0.36, h: 1.8, ground: false, on: null, wall: 0 };
@@ -77,10 +100,10 @@ export class Actor {
     return this.cur ? this.slots[this.cur - 1] : null;
   }
   get eye(): number {
-    return this.b.y + (this.slide > 0 ? 0.75 : this.crouch ? 1.15 : 1.62);
+    return this.b.y + (this.down ? 0.6 : this.ride ? 1.35 : this.slide > 0 ? 0.75 : this.crouch ? 1.15 : 1.62);
   }
 }
-export interface Drop { id: number; x: number; y: number; z: number; kind: 'w' | 'i' | 'a' | 'm'; item: string; tier: number; n: number; mag: number; vy: number; rest: boolean; born: number }
+export interface Drop { id: number; x: number; y: number; z: number; kind: 'w' | 'i' | 'a' | 'm' | 'p'; item: string; tier: number; n: number; mag: number; vy: number; rest: boolean; born: number }
 export interface Chest extends Spot { id: number; open: boolean; big: boolean; fall: number }
 export interface Shell { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; kind: string; by: number; dmg: number; t: number; g: number }
 export interface Vent { x: number; y: number; z: number; t: number }
@@ -94,7 +117,16 @@ export type Act =
   | { t: 'goneW'; id: number }
   | { t: 'hurt'; id: number; d: number; by: number; head: boolean; w: string; true?: boolean }
   | { t: 'vital'; id: number; hp: number; sh: number; by: number; d: number; head: boolean; broke: boolean }
-  | { t: 'elim'; id: number; by: number; w: string; left: number }
+  | { t: 'elim'; id: number; by: number; w: string; left: number; place: number; out: boolean }
+  | { t: 'down'; id: number; by: number; w: string }
+  | { t: 'up'; id: number; by: number }
+  | { t: 'recall'; ids: number[]; by: number; x: number; y: number; z: number }
+  | { t: 'ping'; by: number; k: 'go' | 'foe' | 'loot'; x: number; y: number; z: number; n: string }
+  | { t: 'hook'; id: number; x: number; y: number; z: number }
+  | { t: 'ride'; id: number; s: number; seat: number }
+  | { t: 'alight'; id: number }
+  | { t: 'hitV'; id: number; d: number; by: number }
+  | { t: 'goneV'; id: number }
   | { t: 'chest'; id: number; by: number }
   | { t: 'take'; id: number; by: number }
   | { t: 'drop'; d: Omit<Drop, 'vy' | 'rest' | 'born'>[]; fromX?: number; fromY?: number; fromZ?: number }
@@ -109,7 +141,7 @@ export type Act =
 export interface Zone { x: number; z: number; r: number; nx: number; nz: number; nr: number; phase: number; t: number; closing: boolean }
 const PHASES: [number, number, number, number][] = [[75, 55, 250, 1], [50, 45, 142, 1], [40, 40, 74, 2], [32, 34, 34, 5], [25, 28, 12, 8], [18, 26, 0, 10]];
 export const START_R = 590;
-const NAMES = 'Pilchard,Saltbeard,Marrow,Tidewick,Bosun Bea,Squidge,Hollis,Rooke,Petra,Dunlin,Corky,Ferris,Maud,Jib,Keel Haul,Limpet,Osprey,Tamsin,Nettle,Barnaby,Wren,Cutter,Halyard,Sorrel,Ida Gale,Puffin,Moss,Larkin,Brindle,Scupper,Agnes,Tern,Flotsam,Jetsam,Dory,Haddock,Quill,Spindrift,Mercer,Bracken,Odd Job,Finch,Ballast,Gannetta,Thistle,Cobb'.split(',');
+const NAMES = 'tidepool_tom,xJibLord,mossy,captain crunchy,notabarnacle,sprat,Wickett07,lil haddock,RUDDER,ottersocks,saltyknees,breadboat,Nell_B,gullible,fernweh,ahoykay,dockmouse,Anchovy Al,quietkeel,bigkelp,tarn3r,jellied,brinebrain,pip.squeak,Oarsome,zephyrus,kipperkid,moth,lowtide,buoy george,Pilchard,Saltbeard,Marrow,Tidewick,Bosun Bea,Squidge,Hollis,Rooke,Petra,Dunlin,Corky,Ferris,Maud,Jib,Keel Haul,Limpet,Osprey,Tamsin,Nettle,Barnaby,Wren,Cutter,Halyard,Sorrel,Ida Gale,Puffin,Moss,Larkin,Brindle,Scupper,Agnes,Tern,Flotsam,Jetsam,Dory,Haddock,Quill,Spindrift,Mercer,Bracken,Odd Job,Finch,Ballast,Gannetta,Thistle,Cobb'.split(',');
 
 export class Match {
   w: World;
@@ -119,6 +151,12 @@ export class Match {
   chests: Chest[] = [];
   shells: Shell[] = [];
   vents: Vent[] = [];
+  skiffs: Skiff[] = [];
+  pings: { by: number; k: 'go' | 'foe' | 'loot'; x: number; y: number; z: number; n: string; t: number }[] = [];
+  /** how many sail together */
+  size = 1;
+  /** a sound someone might hear: where, how far it carries, whose */
+  noise: ((x: number, z: number, far: number, by: number, k: string) => void) | null = null;
   zone: Zone = { x: 0, z: 0, r: START_R, nx: 0, nz: 0, nr: START_R, phase: -1, t: 0, closing: false };
   t = 0;
   r: Rng;
@@ -161,19 +199,41 @@ export class Match {
         if (this.lead) this.on({ t: 'goneP', id: p.id, fell });
       }
     })(w.built.onGone);
+    // skiffs lie along the roads, not in the same places twice
+    const at = [...w.ways.berths];
+    for (let n = 0; n < 13 && at.length; n++) {
+      const [q] = at.splice(Math.floor(this.r() * at.length), 1);
+      if (this.skiffs.some((s) => Math.hypot(s.b.x - q.x, s.b.z - q.z) < 45)) { n--; continue; }
+      this.skiffs.push(skiff(n + 1, q.x, w.isl.heightAt(q.x, q.z) + 0.42, q.z, q.yaw));
+    }
     this.pickZone();
+  }
+  mates(a: Actor) {
+    return a.team ? this.actors.filter((q) => q !== a && q.team === a.team) : [];
+  }
+  friends(a: Actor, b: Actor) {
+    return a === b || (a.team > 0 && a.team === b.team);
+  }
+  get teamsLeft() {
+    const t = new Set<number>();
+    for (const a of this.actors) if (a.alive) t.add(a.team || -a.id);
+    return t.size;
   }
   add(a: Actor) {
     this.actors.push(a);
     this.byId.set(a.id, a);
     return a;
   }
-  fill(n: number, skins: string[], first = 100) {
-    const names = [...NAMES].sort(() => this.r() - 0.5);
+  /** bots for the empty places: first beside the people who want company, then in crews of their own */
+  fill(n: number, skins: string[], join: { team: number; n: number }[] = []) {
+    const names = [...NAMES].sort(() => this.r() - 0.5), places: number[] = [];
+    for (const j of join) for (let k = 0; k < j.n; k++) places.push(j.team);
     for (let i = 0; i < n; i++) {
-      const a = this.add(new Actor(first + i, names[i % names.length], pick(this.r, skins)));
+      const a = this.add(new Actor(100 + i, names[i % names.length], pick(this.r, skins)));
       a.bot = true;
       a.mine = this.lead;
+      a.kite = Math.floor(this.r() * 12);
+      a.team = places[i] ?? (this.size > 1 ? 50 + Math.floor((i - places.length) / this.size) : 0);
     }
   }
   get left() {
@@ -195,6 +255,12 @@ export class Match {
   /** host and solo: carry it out (guests run `hear` on what the host sends) */
   apply(a: Act) {
     const B = this.w.built;
+    if (this.noise) {
+      if (a.t === 'shot') this.noise(a.x, a.z, WEAPONS[a.w].kind === 'sniper' ? 210 : WEAPONS[a.w].kind === 'smg' || WEAPONS[a.w].kind === 'pistol' ? 100 : 140, a.by, 'shot');
+      else if (a.t === 'place') this.noise(a.i * G - HALF + 2, a.l * G - HALF + 2, 45, a.by, 'build');
+      else if (a.t === 'hitP' || a.t === 'hitW') { const q = this.byId.get(a.by); if (q) this.noise(q.b.x, q.b.z, 32, a.by, 'chop'); }
+      else if (a.t === 'chest') { const q = this.byId.get(a.by); if (q) this.noise(q.b.x, q.b.z, 22, a.by, 'chest'); }
+    }
     switch (a.t) {
       case 'place': {
         const who = this.byId.get(a.by);
@@ -230,6 +296,9 @@ export class Match {
       case 'hurt': {
         const v = this.byId.get(a.id), by = this.byId.get(a.by);
         if (!v || !v.alive || v.air === 3 || this.over) return;
+        if (by && by !== v && this.friends(by, v)) return;
+        // a moment's grace on the way down, so one burst doesn't do both
+        if (v.down && this.t - v.downT < 0.7) return;
         // bots go easier on each other, so the island isn't empty by the time you've found a rifle
         let d = a.d * (v.bot && by?.bot && by !== v ? 0.5 : 1);
         const had = v.sh;
@@ -242,7 +311,11 @@ export class Match {
         if (by && by !== v) by.dealt += a.d;
         if (by) (v.lastBy = by.id), (v.lastHurt = this.t);
         this.on({ t: 'vital', id: v.id, hp: v.hp, sh: v.sh, by: a.by, d: Math.round(a.d), head: a.head, broke: had > 0 && v.sh <= 0 });
-        if (v.hp <= 0) this.fell(v, a.by >= 0 && a.by !== v.id ? a.by : this.t - v.lastHurt < 12 ? v.lastBy : -1, a.w);
+        if (v.hp <= 0) {
+          const k = a.by >= 0 && a.by !== v.id ? a.by : this.t - v.lastHurt < 12 ? v.lastBy : -1;
+          if (!v.down && this.mates(v).some((q) => q.alive && !q.down)) this.apply({ t: 'down', id: v.id, by: k, w: a.w });
+          else this.fell(v, v.down && v.downBy >= 0 ? v.downBy : k, a.w);
+        }
         return;
       }
       case 'chest': {
@@ -259,6 +332,39 @@ export class Match {
         this.drops.delete(d.id);
         this.on(a);
         if (who.mine) this.gain(who, d);
+        return;
+      }
+      case 'down': this.knock(a); break;
+      case 'up': {
+        const v = this.byId.get(a.id), by = this.byId.get(a.by);
+        if (!v?.down || !v.alive || !by?.alive || !this.friends(v, by) || Math.hypot(v.b.x - by.b.x, v.b.z - by.b.z) > 6) return;
+        this.stand(a);
+        break;
+      }
+      case 'recall': {
+        const by = this.byId.get(a.by);
+        a.ids = a.ids.filter((q) => { const v = this.byId.get(q); return v && !v.alive && by && this.friends(v, by); });
+        if (!a.ids.length) return;
+        this.back(a);
+        break;
+      }
+      case 'ping': this.mark(a); break;
+      case 'ride': {
+        const s = this.skiffs.find((q) => q.id === a.s), v = this.byId.get(a.id);
+        if (!s || !v?.alive || v.down || s.seats.includes(a.id)) return;
+        const n = s.seats[a.seat] === null ? a.seat : s.seats.indexOf(null);
+        if (n < 0) return;
+        a.seat = n;
+        this.board(a);
+        break;
+      }
+      case 'alight': this.off(a.id); break;
+      case 'hitV': {
+        const s = this.skiffs.find((q) => q.id === a.id);
+        if (!s || s.hp <= 0) return;
+        s.hp -= a.d;
+        this.on(a);
+        if (s.hp <= 0) this.wreck(s, a.by);
         return;
       }
       case 'drop':
@@ -299,7 +405,15 @@ export class Match {
       case 'hitW': { const p = this.propById.get(a.id); if (p && !p.dead) (p.hp = Math.max(1, p.hp - a.d)), (p.shake = 1); break; }
       case 'goneW': { const p = this.propById.get(a.id); if (p) this.w.fellProp(p); break; }
       case 'vital': { const v = this.byId.get(a.id); if (v) (v.hp = a.hp), (v.sh = a.sh); break; }
-      case 'elim': { const v = this.byId.get(a.id), by = this.byId.get(a.by); if (v) (v.alive = false), (v.place = a.left + 1); if (by && by !== v) by.kills++; break; }
+      case 'elim': { const v = this.byId.get(a.id), by = this.byId.get(a.by); if (v) { this.off(v.id); v.alive = v.down = false; v.place = a.place; if (a.out) for (const q of this.mates(v)) q.place = a.place; } if (by && by !== v) by.kills++; break; }
+      case 'down': this.knock(a); break;
+      case 'up': this.stand(a); break;
+      case 'recall': this.back(a); break;
+      case 'ping': this.mark(a); break;
+      case 'ride': this.board(a); break;
+      case 'alight': this.off(a.id); break;
+      case 'hitV': { const s = this.skiffs.find((q) => q.id === a.id); if (s) s.hp = Math.max(1, s.hp - a.d); break; }
+      case 'goneV': { const s = this.skiffs.find((q) => q.id === a.id); if (s) { for (const q of s.seats) if (q !== null) this.off(q); s.hp = 0; } this.skiffs = this.skiffs.filter((q) => q.id !== a.id); break; }
       case 'chest': { const c = this.chests.find((q) => q.id === a.id); if (c) c.open = true; break; }
       case 'take': { const d = this.drops.get(a.id), who = this.byId.get(a.by); this.drops.delete(a.id); if (d && who?.mine) this.gain(who, d); break; }
       case 'drop': for (const d of a.d) this.lay(d, a); break;
@@ -313,10 +427,108 @@ export class Match {
     this.drops.set(d.id, { ...d, vy: a.fromX !== undefined ? 4 : 0, rest: a.fromX === undefined, born: this.t });
   }
 
+  private knock(a: { id: number; by: number }) {
+    const v = this.byId.get(a.id);
+    if (!v) return;
+    this.off(v.id);
+    Object.assign(v, { down: true, downBy: a.by, downT: this.t, hp: 100, sh: 0, rope: null, hook: null, slide: 0, use: 0, reload: 0, swing: 0, aim: false, build: false, emote: '', lift: 0, lifting: 0, cur: 0 });
+  }
+  private stand(a: { id: number; by: number }) {
+    const v = this.byId.get(a.id);
+    if (v) (v.down = false), (v.hp = 30), (v.crouch = false);
+  }
+  /** rung back: down they come on a fresh kite */
+  private back(a: { ids: number[]; by: number; x: number; y: number; z: number }) {
+    a.ids.forEach((id, n) => {
+      const v = this.byId.get(id);
+      if (!v) return;
+      Object.assign(v, { alive: true, down: false, hp: 100, sh: 0, air: 1, place: 0, cur: 1, flags: [], ai: null, net: null, rope: null, hook: null, ride: 0, emote: '', mantle: null, use: 0, reload: 0, swing: 0, lastHurt: -99, lastBy: -1, slots: [{ id: 'sandpiper', tier: 1, mag: 14, n: 1 }, null, null, null, null], mats: { wood: 50, stone: 0, metal: 0 } });
+      Object.assign(v.ammo, { light: 56, heavy: 0, shell: 0, bolt: 0, pot: 0 });
+      Object.assign(v.b, { x: a.x + n * 3, y: a.y + 115, z: a.z, vx: 0, vy: -10, vz: 0, ground: false });
+    });
+    const w = this.byId.get(a.by);
+    if (w) w.flags = [];
+  }
+  private mark(a: { by: number; k: 'go' | 'foe' | 'loot'; x: number; y: number; z: number; n: string }) {
+    this.pings = this.pings.filter((p) => p.by !== a.by || p.k !== a.k);
+    this.pings.push({ by: a.by, k: a.k, x: a.x, y: a.y, z: a.z, n: a.n, t: this.t });
+  }
+  // ------------------------------------------------------------------------------- skiffs
+  aboard(a: Actor): Skiff | null {
+    return a.ride ? this.skiffs.find((s) => s.id === a.ride) ?? null : null;
+  }
+  private board(a: { id: number; s: number; seat: number }) {
+    const s = this.skiffs.find((q) => q.id === a.s), v = this.byId.get(a.id);
+    if (!s || !v) return;
+    s.seats[a.seat] = v.id;
+    s.net = null;
+    Object.assign(v, { ride: s.id, seat: a.seat, rope: null, hook: null, slide: 0, build: false, emote: '', crouch: false, mantle: null, use: 0 });
+  }
+  private off(id: number) {
+    const v = this.byId.get(id);
+    if (!v?.ride) return;
+    const s = this.aboard(v);
+    if (s) {
+      s.seats = s.seats.map((q) => (q === id ? null : q));
+      // over the side, where there's room
+      const c = Math.cos(s.yaw), n = Math.sin(s.yaw);
+      for (const [x, z] of [[-1.9, 0], [1.9, 0], [0, -3], [0, 3.2], [0, 0]]) {
+        const px = s.b.x + x * c + z * n, pz = s.b.z + z * c - x * n, y = this.w.solids.floorAt(px, pz, s.b.y + 1, 0.2).y;
+        if ((x || z) && !this.w.solids.clear(px, y, pz, 0.35, 1.7)) continue;
+        Object.assign(v.b, { x: px, z: pz, y: Math.max(y, s.b.y - 0.3) + (x || z ? 0 : 1) });
+        break;
+      }
+      (v.b.vx = s.b.vx * 0.6), (v.b.vz = s.b.vz * 0.6), (v.b.vy = 2), (v.b.ground = false), (v.fallTop = v.b.y);
+    }
+    v.ride = 0;
+  }
+  private wreck(s: Skiff, by: number) {
+    for (const q of [...s.seats]) if (q !== null) this.apply({ t: 'alight', id: q });
+    this.skiffs = this.skiffs.filter((q) => q !== s);
+    this.on({ t: 'goneV', id: s.id });
+    this.boom(s.b.x, s.b.y + 0.4, s.b.z, 4.4, 55, by, 160);
+  }
+  private steer(a: Actor, s: Skiff, i: Input, dt: number) {
+    const b = s.b, was = Math.hypot(b.vx, b.vz), vx = b.vx, vz = b.vz, hit = sail(s, this.w.solids, this.w.isl, dt, i);
+    if (hit > 7) {
+      // through fences and saplings; off anything stouter
+      const seen = new Set<unknown>();
+      this.w.solids.near(b.x + (vx / (was || 1)) * 1.1, b.z + (vz / (was || 1)) * 1.1, 1.3, (q) => {
+        if (q.ref && !q.soft && !seen.has(q.ref) && q.y1 > b.y + 0.3 && q.y0 < b.y + 1.6) seen.add(q.ref);
+      });
+      for (const q of seen as Set<Piece | Prop>) 'key' in q ? this.act({ t: 'hitP', id: q.id, d: Math.round(hit * 14), by: a.id }) : this.act({ t: 'hitW', id: q.id, d: Math.round(hit * 26), by: a.id });
+      this.act({ t: 'hitV', id: s.id, d: Math.round(hit * 2.2), by: -1 });
+      this.step?.(a, 'bump', clamp(hit / 20, 0.2, 1));
+    }
+    if (was > 8) for (const v of this.actors) {
+      if (!v.alive || v.ride || v.air || this.friends(a, v) || Math.hypot(v.b.x - b.x, v.b.z - b.z) > 1.7 || Math.abs(v.b.y - b.y) > 1.6 || this.t - (s.bump.get(v.id) ?? -9) < 1) continue;
+      s.bump.set(v.id, this.t);
+      this.act({ t: 'hurt', id: v.id, d: Math.round(was * 2), by: a.id, head: false, w: 'skiff' });
+      if (v.mine) (v.b.vx = vx * 0.9), (v.b.vz = vz * 0.9), (v.b.vy = 6), (v.b.ground = false), (v.fling = 0.6);
+    }
+  }
+  /** which skiff a ray meets */
+  private hull(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, not: number): { t: number; s: Skiff } | null {
+    let best = max, who: Skiff | null = null;
+    for (const s of this.skiffs) {
+      if (s.id === not) continue;
+      const c = Math.cos(s.yaw), n = Math.sin(s.yaw), px = ox - s.b.x, pz = oz - s.b.z, o = [px * c - pz * n, oy - s.b.y, px * n + pz * c], d = [dx * c - dz * n, dy, dx * n + dz * c], lo = [-1, -0.3, -2.3], hi = [1, 0.5, 2.4];
+      let a = 0, b = best;
+      for (let k = 0; k < 3; k++) {
+        const i = 1 / (d[k] || 1e-9), t0 = (lo[k] - o[k]) * i, t1 = (hi[k] - o[k]) * i;
+        a = Math.max(a, Math.min(t0, t1));
+        b = Math.min(b, Math.max(t0, t1));
+      }
+      if (a < b && a > 0) (best = a), (who = s);
+    }
+    return who ? { t: best, s: who } : null;
+  }
   private fell(v: Actor, by: number, w: string) {
-    v.alive = false;
-    const left = this.left;
-    v.place = left + 1;
+    this.off(v.id);
+    v.alive = v.down = false;
+    const left = this.left, mates = this.mates(v), out = !mates.some((q) => q.alive);
+    v.place = this.teamsLeft + 1;
+    if (out) for (const q of mates) q.place = v.place;
     const k = this.byId.get(by);
     if (k && k !== v) {
       k.kills++;
@@ -325,11 +537,18 @@ export class Match {
     // their things, in a ring where they stood
     const d: Omit<Drop, 'vy' | 'rest' | 'born'>[] = [];
     const add = (kind: Drop['kind'], item: string, tier: number, n: number, mag = 0) => n > 0 && d.push({ id: 0, x: 0, y: 0, z: 0, kind, item, tier, n, mag });
-    for (const s of v.slots) if (s) add(WEAPONS[s.id] ? 'w' : 'i', s.id, s.tier, s.n, s.mag);
-    for (const k2 of Object.keys(v.ammo) as AmmoT[]) add('a', k2, 0, v.bot ? Math.min(60, Math.ceil(v.ammo[k2])) : v.ammo[k2]);
-    for (const m of ['wood', 'stone', 'metal'] as Mat[]) add('m', m, 0, Math.min(v.mats[m], v.bot ? 60 : 500));
+    const P = v.bag ?? v;
+    for (const s of P.slots) if (s) add(WEAPONS[s.id] ? 'w' : 'i', s.id, s.tier, s.n, s.mag);
+    for (const k2 of Object.keys(P.ammo) as AmmoT[]) add('a', k2, 0, v.bot ? Math.min(60, Math.ceil(P.ammo[k2])) : P.ammo[k2]);
+    for (const m of ['wood', 'stone', 'metal'] as Mat[]) add('m', m, 0, Math.min(P.mats[m], v.bot ? 60 : 500));
+    // and something to ring them back with
+    if (mates.some((q) => q.alive && !q.down)) add('p', String(v.id), 4, 1);
+    v.bag = null;
     this.scatter(d, v.b.x, v.b.y + 0.8, v.b.z);
-    this.on({ t: 'elim', id: v.id, by, w, left });
+    for (const k2 of v.slots.keys()) v.slots[k2] = null;
+    this.on({ t: 'elim', id: v.id, by, w, left, place: v.place, out });
+    // nobody left standing to help the fallen up
+    if (!mates.some((q) => q.alive && !q.down)) for (const q of mates) if (q.alive) this.fell(q, q.downBy, w);
   }
   private scatter(d: Omit<Drop, 'vy' | 'rest' | 'born'>[], x: number, y: number, z: number, yaw?: number) {
     d.forEach((q, i) => {
@@ -351,7 +570,7 @@ export class Match {
     return { id, tier, mag: WEAPONS[id].mag };
   }
   private rollItem(): { id: string; n: number } {
-    const q = this.r(), id = q < 0.28 ? 'wraps' : q < 0.58 ? 'dram' : q < 0.76 ? 'tonic' : q < 0.82 ? 'broth' : q < 0.94 ? 'jar' : 'updraft';
+    const q = this.r(), id = q < 0.28 ? 'wraps' : q < 0.58 ? 'dram' : q < 0.76 ? 'tonic' : q < 0.82 ? 'broth' : q < 0.91 ? 'jar' : q < 0.955 ? 'updraft' : 'grapnel';
     return { id, n: ITEMS[id].drop };
   }
   private spill(c: Chest) {
@@ -392,12 +611,14 @@ export class Match {
   fits(a: Actor, d: Drop): boolean {
     if (d.kind === 'a') return a.ammo[d.item as AmmoT] < AMMO[d.item as AmmoT].max;
     if (d.kind === 'm') return a.mats[d.item as Mat] < 999;
+    if (d.kind === 'p') return this.friends(a, this.byId.get(+d.item) ?? a);
     if (d.kind === 'i' && a.slots.some((s) => s?.id === d.item && s.n < ITEMS[d.item].stack)) return true;
     return a.slots.some((s) => !s);
   }
   private gain(a: Actor, d: Drop) {
     if (d.kind === 'a') a.ammo[d.item as AmmoT] = Math.min(AMMO[d.item as AmmoT].max, a.ammo[d.item as AmmoT] + d.n);
     else if (d.kind === 'm') a.mats[d.item as Mat] = Math.min(999, a.mats[d.item as Mat] + d.n);
+    else if (d.kind === 'p') a.flags.push(+d.item);
     else {
       let n = d.n;
       if (d.kind === 'i') {
@@ -456,6 +677,47 @@ export class Match {
       a.jumpHeld = i.jump;
       return;
     }
+    if (a.ride) {
+      const s = this.aboard(a);
+      if (!s) return void (a.ride = 0);
+      if (a.seat === 0) this.steer(a, s, i, dt);
+      const p = seatAt(s, a.seat);
+      Object.assign(b, { x: p[0], y: p[1], z: p[2], vx: s.b.vx, vz: s.b.vz, vy: 0, ground: true, on: null, h: 1.4 });
+      a.jumpHeld = i.jump;
+      a.fallTop = b.y;
+      const G2 = WEAPONS[a.held];
+      a.aim = i.aim && !!G2 && a.seat > 0 && a.reload <= 0;
+      return;
+    }
+    if (a.rope) {
+      const q = a.rope, R = this.w.ways.ropes[q.r];
+      q.v = lerp(q.v, 19, 1 - Math.exp(-1.6 * dt));
+      q.u += (q.d * q.v * dt) / R.len;
+      const p = ropeAt(R, clamp(q.u)), hx = ((R.bx - R.ax) / R.len) * q.d, hz = ((R.bz - R.az) / R.len) * q.d;
+      Object.assign(b, { x: p[0], y: p[1] - 2.15, z: p[2], vx: hx * q.v, vz: hz * q.v, vy: 0, ground: false, on: null });
+      a.fallTop = b.y;
+      if ((i.jump && !a.jumpHeld) || q.u < 0.012 || q.u > 0.988) (a.rope = null), (b.vy = 3), (a.fling = 1.2), this.step?.(a, 'jump', 1);
+      a.jumpHeld = i.jump;
+      const G2 = WEAPONS[a.held];
+      a.aim = i.aim && !!G2 && a.reload <= 0;
+      return;
+    }
+    a.fling = Math.max(0, a.fling - dt);
+    if (a.down) i = { ...i, sprint: false, crouch: false, jump: false, aim: false, fire: false };
+    if (a.hook) {
+      const h = a.hook, dx = h.x - b.x, dy = h.y - b.y - 1, dz = h.z - b.z, d = Math.hypot(dx, dy, dz) || 1, v = 27;
+      h.t += dt;
+      const k = 1 - Math.exp(-9 * dt);
+      b.vx = lerp(b.vx, (dx / d) * v, k);
+      b.vy = lerp(b.vy, (dy / d) * v, k);
+      b.vz = lerp(b.vz, (dz / d) * v, k);
+      b.ground = false;
+      this.w.solids.move(b, dt, 0.4);
+      a.fallTop = b.y;
+      if (d < 2 || h.t > 2.4 || (i.jump && !a.jumpHeld) || (h.t > 0.35 && Math.hypot(b.vx, b.vy, b.vz) < 4)) (a.hook = null), (a.fling = 1.3), (b.vy = Math.max(b.vy, 6.5)), (b.ground = false);
+      a.jumpHeld = i.jump;
+      return;
+    }
     const sn = Math.sin(a.yaw), cs = Math.cos(a.yaw), wx = sn * i.mz - cs * i.mx, wz = cs * i.mz + sn * i.mx, l = Math.hypot(wx, wz), nx = l > 0.01 ? wx / l : 0, nz = l > 0.01 ? wz / l : 0, m = Math.min(1, l);
     if (a.air) {
       const land = S.isl.heightAt(b.x, b.z), hgt = b.y - Math.max(0, land);
@@ -511,7 +773,7 @@ export class Match {
       this.step?.(a, 'slide', 1);
     }
     a.crouch = i.crouch && !a.swim;
-    b.h = a.slide > 0 ? 1.0 : a.crouch ? 1.3 : 1.8;
+    b.h = a.slide > 0 || a.down ? 1.0 : a.crouch ? 1.3 : 1.8;
     if (a.slide > 0) {
       const down = S.isl.heightAt(b.x, b.z) - S.isl.heightAt(b.x + nx * 0.8, b.z + nz * 0.8);
       a.slide -= dt * (down > 0.25 ? 0.2 : 1);
@@ -520,7 +782,7 @@ export class Match {
       b.vz *= f;
       if (!i.crouch || Math.hypot(b.vx, b.vz) < 3.2 || (i.jump && !a.jumpHeld)) a.slide = 0;
     } else {
-      const top = (a.swim ? 3.4 : a.crouch ? 3.1 : a.aim ? 4.1 : busy ? 3.6 : sprint ? 8.3 : back ? 5.2 : 6.3) * m, k = b.ground || a.swim ? (m > 0.01 ? 13 : 15) : 3.2;
+      const top = (a.down ? 1.5 : a.lift > 0 ? 0 : a.swim ? 3.4 : a.crouch ? 3.1 : a.aim ? 4.1 : busy ? 3.6 : sprint ? 8.3 : back ? 5.2 : 6.3) * m, k = b.ground || a.swim ? (m > 0.01 ? 13 : 15) : a.fling > 0 ? 0.7 : 3.2;
       b.vx = lerp(b.vx, nx * top, 1 - Math.exp(-k * dt));
       b.vz = lerp(b.vz, nz * top, 1 - Math.exp(-k * dt));
     }
@@ -576,7 +838,7 @@ export class Match {
     const moved = Math.hypot(a.b.vx, a.b.vz);
     const W = WEAPONS[a.held], s = a.slot, I = s && ITEMS[s.id];
     if (W) a.bloom = Math.max(0, a.bloom - dt * (W.auto ? 3.6 : 2.5));
-    if (a.air || a.mantle || a.swim || a.build) {
+    if (a.air || a.mantle || a.swim || a.build || a.down || a.lift > 0 || (a.ride && a.seat === 0)) {
       a.use = a.swing = 0;
       a.fireHeld = i.fire;
       return;
@@ -610,7 +872,18 @@ export class Match {
         } else if (!a.fireHeld) this.step?.(a, 'empty', 1), (a.cool = 0.25);
       }
     } else if (I && s) {
-      if (I.thrown) {
+      if (I.hook) {
+        if (i.fire && !a.fireHeld && a.cool <= 0 && a.draw <= 0 && !a.hook) {
+          const cp = Math.cos(a.pitch), d = dir ?? [Math.sin(a.yaw) * cp, Math.sin(a.pitch), Math.cos(a.yaw) * cp], o = from ?? [a.b.x, a.eye, a.b.z], h = this.w.solids.ray(o[0], o[1], o[2], d[0], d[1], d[2], 46);
+          if (h && Math.hypot(h.x - a.b.x, h.z - a.b.z) > 2.5) {
+            a.hook = { x: h.x, y: h.y, z: h.z, t: 0 };
+            a.rope = null;
+            a.cool = 0.9;
+            this.act({ t: 'hook', id: a.id, x: h.x, y: h.y, z: h.z });
+            this.spend(a, s);
+          } else this.step?.(a, 'empty', 1), (a.cool = 0.3);
+        }
+      } else if (I.thrown) {
         if (i.fire && !a.fireHeld && a.cool <= 0 && a.draw <= 0) a.use = 0.01;
         if (a.use > 0) {
           a.use += dt / 0.25;
@@ -654,7 +927,7 @@ export class Match {
       if (!a.alive || a.id === not || a.air === 3) continue;
       const px = a.b.x - ox, pz = a.b.z - oz, py = a.b.y + 0.9 - oy, t = px * dx + py * dy + pz * dz;
       if (t < -1 || t > best + 1.5 || px * px + py * py + pz * pz - t * t > 2.2) continue;
-      const low = a.slide > 0 ? 0.55 : a.crouch ? 0.8 : 1;
+      const low = a.slide > 0 || a.down ? 0.55 : a.crouch || a.ride ? 0.8 : 1;
       // head: a ball
       const hy = a.b.y + 1.7 * low + (low < 1 ? 0.1 : 0), qx = ox - a.b.x - Math.sin(a.yaw) * 0.05, qy = oy - hy, qz = oz - a.b.z - Math.cos(a.yaw) * 0.05, B = qx * dx + qy * dy + qz * dz, D = B * B - (qx * qx + qy * qy + qz * qz - 0.2 * 0.2);
       if (D > 0) {
@@ -675,7 +948,7 @@ export class Match {
     const d0 = dir ?? [sn * cp, Math.sin(a.pitch), cs * cp], o = from ?? [a.b.x, a.eye, a.b.z];
     const mz: [number, number, number] = [a.b.x + sn * 0.62 - cs * 0.22, a.eye - 0.16 + d0[1] * 0.5, a.b.z + cs * 0.62 + sn * 0.22];
     const spr = (this.spreadOf(a) * Math.PI) / 180, ends: number[] = [];
-    const dmg = W.dmg[s.tier], sum = new Map<string, { id: number; d: number; head: boolean }>(), walls = new Map<string, { p: Piece | Prop; d: number }>();
+    const dmg = W.dmg[s.tier], sum = new Map<string, { id: number; d: number; head: boolean }>(), walls = new Map<string, { p: Piece | Prop; d: number }>(), boats = new Map<number, number>();
     for (let n = 0; n < W.pellets; n++) {
       const ang = this.r() * 6.283, q = W.pellets > 1 ? Math.sqrt((n + 0.5) / W.pellets) * spr : Math.sqrt(this.r()) * spr;
       const rx = [cs, 0, -sn], ux = [-sn * d0[1], cp, -cs * d0[1]], c1 = Math.cos(ang) * q, c2 = Math.sin(ang) * q;
@@ -695,6 +968,12 @@ export class Match {
       const tp = this.aimPoint(o, d, a.id), e = [tp[0] - mz[0], tp[1] - mz[1], tp[2] - mz[2]];
       l = Math.hypot(e[0], e[1], e[2]) || 1;
       const v = e.map((x) => x / l), max = l + 0.4, hit = this.w.solids.ray(mz[0], mz[1], mz[2], v[0], v[1], v[2], max), who = this.trace(mz[0], mz[1], mz[2], v[0], v[1], v[2], hit ? hit.t : max, a.id);
+      const boat = this.hull(mz[0], mz[1], mz[2], v[0], v[1], v[2], Math.min(hit ? hit.t : max + 0.6, who ? who.t : 1e9), a.ride);
+      if (boat) {
+        ends.push(mz[0] + v[0] * boat.t, mz[1] + v[1] * boat.t, mz[2] + v[2] * boat.t, 2);
+        boats.set(boat.s.id, (boats.get(boat.s.id) ?? 0) + dmg);
+        continue;
+      }
       if (who) {
         const fall = lerp(1, W.range[2], sstep(W.range[0], W.range[1], who.t)), k = `${who.a.id}`, e2 = sum.get(k) ?? { id: who.a.id, d: 0, head: false };
         e2.d += dmg * fall * (who.head ? W.head : 1);
@@ -714,6 +993,7 @@ export class Match {
     a.bloom = Math.min(W.auto ? 9 : 3, a.bloom + 1);
     this.act({ t: 'shot', by: a.id, w: s.id, x: mz[0], y: mz[1], z: mz[2], e: ends.map((v) => Math.round(v * 100) / 100), tier: s.tier });
     for (const q of sum.values()) this.act({ t: 'hurt', id: q.id, d: Math.round(q.d), by: a.id, head: q.head, w: s.id });
+    for (const [id, d] of boats) this.act({ t: 'hitV', id, d: Math.round(d), by: a.id });
     for (const { p, d } of walls.values()) 'key' in p ? this.act({ t: 'hitP', id: p.id, d, by: a.id }) : this.act({ t: 'hitW', id: p.id, d: d * 0.6, by: a.id });
     void moved;
   }
@@ -738,10 +1018,10 @@ export class Match {
     }
     this.step?.(a, 'chop', 1);
     if (!a.bot) this.onChop?.(a, h, ref);
-    const sweet = this.sweet > 0 ? 2 : 1;
+    const sweet = a.bot ? 1.6 : this.sweet > 0 ? 2 : 1;
     if ('key' in ref) {
       const own = !ref.static;
-      this.give(a, ref.mat, own ? 0 : 4 * sweet);
+      this.give(a, ref.mat, own ? 0 : Math.round(4 * sweet));
       this.act({ t: 'hitP', id: ref.id, d: 50 * sweet, by: a.id });
     } else if (ref.mat) {
       const n = Math.max(1, Math.round((ref.give * Math.min(50 * sweet, Math.max(1, ref.hp))) / ref.max));
@@ -765,12 +1045,14 @@ export class Match {
   private boom(x: number, y: number, z: number, r: number, dmg: number, by: number, build: number) {
     if (!this.lead) return;
     this.on({ t: 'boom', x, y, z, r });
+    this.noise?.(x, z, 150, by, 'boom');
     for (const a of this.actors) {
       if (!a.alive || a.air === 3) continue;
       const d = Math.hypot(a.b.x - x, a.b.y + 0.9 - y, a.b.z - z);
       if (d > r + 0.4 || (d > 1.4 && !this.w.solids.sees(x, y + 0.3, z, a.b.x, a.b.y + 1, a.b.z))) continue;
       this.apply({ t: 'hurt', id: a.id, d: Math.round(dmg * lerp(1, 0.35, clamp((d - 1) / r)) * (a.id === by ? 0.5 : 1)), by, head: false, w: 'blast' });
     }
+    for (const s of [...this.skiffs]) if (Math.hypot(s.b.x - x, s.b.y - y, s.b.z - z) < r + 1) this.apply({ t: 'hitV', id: s.id, d: 220, by });
     const hit = new Set<unknown>();
     this.w.solids.near(x, z, r, (s) => {
       if (!s.ref || hit.has(s.ref)) return;
@@ -844,6 +1126,13 @@ export class Match {
     this.bite -= dt;
     if (this.bite <= 0 && this.lead) {
       this.bite = 1;
+      for (const a of this.actors) if (a.alive && a.down && a.lifting === 0) {
+        // the fallen fade, unless somebody is at their side
+        if (this.actors.some((q) => q.lifting === a.id && q.alive)) continue;
+        a.hp -= 2.2;
+        if (a.hp <= 0) this.fell(a, a.downBy, '');
+        else this.on({ t: 'vital', id: a.id, hp: a.hp, sh: 0, by: -1, d: 0, head: false, broke: false });
+      }
       for (const a of this.actors) if (a.alive && a.air !== 3 && this.outside(a.b.x, a.b.z) > 0) this.apply({ t: 'hurt', id: a.id, d: p[3], by: -1, head: false, w: 'squall', true: true });
     }
   }
@@ -874,6 +1163,7 @@ export class Match {
     const v = this.viewer;
     for (const a of this.actors) {
       if (!a.alive || !a.bot || !a.mine || !this.think) continue;
+      this.tend(a, dt);
       // those far from the player think and step less often, in longer strides
       const far = v ? Math.hypot(a.b.x - v.b.x, a.b.z - v.b.z) : 0, every = a.air ? 2 : far > 260 ? 6 : far > 130 ? 4 : far > 70 ? 2 : 1;
       if ((this.frame + a.id) % every) continue;
@@ -881,6 +1171,17 @@ export class Match {
       for (let q = 0, n = Math.ceil(d / 0.05); q < n; q++) this.move(a, i, d / n);
       this.hands(a, i, d);
     }
+    for (const s of this.skiffs) {
+      const d = s.seats[0] === null ? null : this.byId.get(s.seats[0]);
+      if (d) continue;
+      // nobody at the tiller: it drifts to a stop
+      if (this.lead && (Math.abs(s.b.vx) + Math.abs(s.b.vz) > 0.1 || Math.abs(s.b.vy) > 0.1 || (this.frame + s.id) % 30 === 0)) sail(s, this.w.solids, this.w.isl, Math.min(dt, 0.05), null);
+    }
+    for (const a of this.actors) if (a.ride && !a.mine) {
+      const s = this.aboard(a);
+      if (s) { const p = seatAt(s, a.seat); (a.b.x = p[0]), (a.b.y = p[1]), (a.b.z = p[2]); }
+    }
+    if (this.pings.length) this.pings = this.pings.filter((p) => this.t - p.t < (p.k === 'foe' ? 9 : 45));
     for (const c of this.chests) if (c.fall > 0) c.fall = Math.max(0, c.fall - dt * 4.5);
     this.w.built.update(dt);
     for (const u of this.vents) u.t -= dt;
@@ -895,9 +1196,25 @@ export class Match {
         if (y < d.y - 0.05) d.y = Math.max(y, d.y - 2.2);
       }
     if (this.lead) {
-      const n = this.left;
+      const n = this.teamsLeft;
       if (n <= 1 && this.actors.length > 1 && this.zone.phase >= -1 && this.ferry.t > 3) this.over = true;
     }
+  }
+  /** on with helping a friend up, or ringing the bell for them (whoever moves the actor calls it) */
+  tend(a: Actor, dt: number) {
+    if (!a.lifting) return void (a.lift = 0);
+    const v = a.lifting > 0 ? this.byId.get(a.lifting) : null, ok = a.alive && !a.down && !a.ride && (a.lifting < 0 ? a.flags.length > 0 && !!this.bellBy(a) : !!v?.alive && v.down && Math.hypot(v.b.x - a.b.x, v.b.z - a.b.z) < 2.9);
+    if (!ok) return void ((a.lifting = 0), (a.lift = 0));
+    a.lift += dt / (a.lifting < 0 ? 5 : 4.5);
+    if (a.lift < 1) return;
+    if (a.lifting < 0) {
+      const b = this.bellBy(a)!;
+      this.act({ t: 'recall', ids: a.flags, by: a.id, x: b.x, y: b.y, z: b.z });
+    } else this.act({ t: 'up', id: a.lifting, by: a.id });
+    a.lifting = a.lift = 0;
+  }
+  bellBy(a: Actor) {
+    return this.w.ways.bells.find((b) => Math.hypot(b.x - a.b.x, b.z - a.b.z) < 2.8 && Math.abs(b.y - a.b.y) < 3) ?? null;
   }
   private flights(dt: number) {
     for (let k = this.shells.length - 1; k >= 0; k--) {
@@ -966,3 +1283,5 @@ export class Match {
 }
 void angDiff;
 void POIS;
+
+void SKIFF_HP;

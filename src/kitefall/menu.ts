@@ -1,19 +1,25 @@
 import { el, esc } from './hud.ts';
 import { prefs, savePrefs, type Game } from './game.ts';
 import type { Actor } from './match.ts';
+import type { Net } from './net.ts';
+import { KITES, TRAILS, levelOf } from './progress.ts';
+import { inviteLink } from '../core/invite';
 
 /** The quayside: choose a sailor, gather friends, set off; and the panels for pausing and for the end. */
 const KEYS: [string, string[]][] = [
   ['Move', ['W', 'A', 'S', 'D']], ['Sprint', ['Shift']], ['Jump, climb, open kite', ['Space']], ['Crouch, slide', ['C']],
   ['Fire, swing, build', ['Left click']], ['Aim', ['Right click']], ['Reload', ['R']], ['Take, open', ['E']],
   ['Carry', ['1', '–', '6']], ['Drop', ['G']], ['Wall, floor', ['Q', 'X']], ['Ramp, roof', ['Z', 'V']],
-  ['Change material', ['Right click']], ['Turn a ramp', ['T']], ['Edit your wall', ['F']], ['Chart', ['M']], ['Emotes', ['B']], ['Pause', ['Esc']],
+  ['Change material', ['Right click']], ['Turn a ramp', ['T']], ['Edit your wall', ['F']], ['Chart', ['M']], ['Emotes', ['B']], ['Point out', ['Middle click', 'H']], ['Help up, board, ring', ['E']], ['Pause', ['Esc']],
 ];
 export class Menu {
   private g: Game;
   private root: HTMLElement;
   private who: HTMLElement;
   private side: HTMLElement;
+  private log: HTMLElement;
+  private kits: HTMLElement;
+  private sub: HTMLElement;
   private panel: HTMLElement | null = null;
   private faces: Record<string, string>;
 
@@ -33,6 +39,9 @@ export class Menu {
       b.style.backgroundImage = `url(${faces[id]})`;
       b.onclick = () => this.pick(id);
     }
+    this.kits = el('div', 'kits', '', this.who);
+    this.log = el('div', 'log sh', '', this.root);
+    this.sub = this.root.querySelector('.sub')!;
     this.side = el('div', 'side', '', this.root);
     this.draw();
     this.pick(g.cast.ids.includes(prefs.skin) ? prefs.skin : 'juno', true);
@@ -44,6 +53,7 @@ export class Menu {
     this.who.querySelector('h2')!.textContent = m.name;
     this.who.querySelector('p')!.textContent = m.title;
     this.who.querySelectorAll('button').forEach((b) => (b.classList.toggle('on', b.dataset.id === id), b.setAttribute('aria-pressed', String(b.dataset.id === id))));
+    this.ledger();
     if (!quiet) this.g.setStand(id), this.g.snd.play('ui'), this.g.net?.hello();
   }
   private seg(label: string, opts: [string, unknown][], now: unknown, set: (v: never) => void): HTMLElement {
@@ -62,15 +72,30 @@ export class Menu {
     }
     return w;
   }
-  /** the right-hand side: alone, or the crew waiting on the quay */
-  draw() {
-    const g = this.g, n = g.net, s = this.side;
-    s.innerHTML = '';
-    const o = el('div', 'opts', '', s);
-    if (!n || n.host) {
-      o.append(this.seg('Other sailors are', [['Landlubbers', 0], ['Able', 1], ['Old salts', 2]], prefs.level, (v) => (prefs.level = v)));
-      o.append(this.seg('How many on the ferry', [['20', 20], ['30', 30], ['40', 40]], prefs.crew, (v) => (prefs.crew = v)));
-    }
+  /** how far along they are, and the day's errands */
+  private ledger() {
+    const p = this.g.prog, l = p.level;
+    this.log.innerHTML = `<div class="lv"><b>${l.level}</b><div class="bar"><i style="transform:scaleX(${(l.into / l.need).toFixed(3)})"></i></div><small>${p.s.wins ? `${p.s.wins} ${p.s.wins === 1 ? 'win' : 'wins'}` : `${l.into} / ${l.need}`}</small></div><ul>${p.errands().map((e) => `<li class="${e.done ? 'done' : ''}"><span>${e.t}</span><b>${e.done ? `+${e.xp}` : `${e.did} / ${e.n}`}</b></li>`).join('')}</ul>`;
+    this.kits.innerHTML = '';
+    const row = (list: { name: string; at: number }[], now: number, paint: (n: number) => string, set: (n: number) => void, what: string) =>
+      list.forEach((k, n) => {
+        const b = el<HTMLButtonElement>('button', n === now ? 'on' : '', '', this.kits);
+        b.type = 'button';
+        b.style.background = paint(n);
+        b.disabled = l.level < k.at;
+        b.dataset.l = String(k.at);
+        b.title = b.disabled ? `${k.name} ${what}: level ${k.at}` : `${k.name} ${what}`;
+        b.setAttribute('aria-label', b.title);
+        b.onclick = () => (set(n), p.save(), this.g.snd.play('ui'), this.g.net?.hello(), this.ledger());
+      });
+    const hex = (c: number) => '#' + c.toString(16).padStart(6, '0'), own = this.g.cast.meta(prefs.skin).kite;
+    row(KITES, p.s.kite, (n) => { const c = n ? KITES[n].c : own; return `linear-gradient(135deg, ${hex(c[0])} 0 50%, ${hex(c[1])} 50%)`; }, (n) => (p.s.kite = n), 'kite');
+    el('div', '', '', this.kits).style.cssText = 'flex-basis:100%;height:.1em';
+    row(TRAILS, p.s.trail, (n) => (n ? `linear-gradient(0deg, ${TRAILS[n].c.map((c) => `rgb(${c.map((v) => Math.round(255 * Math.min(1, v / Math.max(...c)) ** 0.6)).join(' ')})`).join(', ')}${TRAILS[n].c.length < 2 ? ', #fff3dc' : ''})` : 'rgba(255,243,220,.16)'), (n) => (p.s.trail = n), 'trail');
+  }
+  private level = () => this.seg('Bots play like', [['New to it', 0], ['Regulars', 1], ['Experts', 2], ['A mix', 3]], prefs.level, (v) => (prefs.level = v));
+  private count = () => this.seg('How many on the ferry', [['20', 20], ['30', 30], ['40', 40]], prefs.crew, (v) => (prefs.crew = v));
+  private naming(o: HTMLElement) {
     el('label', '', 'Your name', o);
     const nm = el<HTMLInputElement>('input', '', '', o);
     nm.value = prefs.name;
@@ -78,38 +103,100 @@ export class Menu {
     nm.placeholder = 'Sailor';
     nm.setAttribute('aria-label', 'Your name');
     nm.oninput = () => ((prefs.name = nm.value.trim()), savePrefs());
-    nm.onchange = () => g.net?.hello();
+    nm.onchange = () => this.g.net?.hello();
     nm.style.marginBottom = '.8em';
-    if (n) {
-      el('label', '', n.code ? `Crew code <b style="font-size:1.5em;letter-spacing:.08em">${n.code}</b>` : 'Finding the crew', o);
-      el('div', 'crew', n.status ? esc(n.status) : n.crew.map((c) => esc(c.name)).join('<br>'), o);
-      const l = el<HTMLButtonElement>('button', '', 'Leave the crew', el('div', 'seg', '', o));
-      l.onclick = () => g.leave();
-    } else {
-      el('label', '', 'Sail with friends', o);
-      const r = el('div', 'seg', '', o), c = el<HTMLButtonElement>('button', '', 'Start a crew', r);
-      c.onclick = () => g.host();
-      const i = el<HTMLInputElement>('input', '', '', r);
-      i.placeholder = 'Code';
-      i.maxLength = 4;
-      i.style.cssText = 'flex:1;min-width:0;text-transform:uppercase;text-align:center';
-      i.setAttribute('aria-label', 'Crew code');
-      const j = el<HTMLButtonElement>('button', '', 'Join', r);
-      const go = () => i.value.trim().length === 4 && g.join(i.value.trim().toUpperCase());
-      j.onclick = go;
-      i.onkeydown = (e) => e.key === 'Enter' && go();
+  }
+  /** the right-hand side: alone, or the crew gathering on the quay */
+  draw() {
+    const g = this.g, n = g.net, s = this.side;
+    // (somebody half way through typing isn't interrupted)
+    if (n && s.contains(document.activeElement) && document.activeElement instanceof HTMLInputElement && s.dataset.k === n.code + n.crew.length + n.status) return;
+    s.dataset.k = n ? n.code + n.crew.length + n.status : '';
+    s.innerHTML = '';
+    this.ledger();
+    this.sub.hidden = !!n;
+    (this.root.querySelector('.back') as HTMLElement).hidden = !!n;
+    const o = el('div', 'opts', '', s);
+    if (n) this.crewed(n, o, s);
+    else {
+      o.append(this.seg('Sail as', [['Alone', 0], ['A pair', 1], ['A crew of four', 2]], prefs.mode, (v) => (prefs.mode = v)));
+      o.append(this.level());
+      o.append(this.count());
+      this.naming(o);
+      const b = el<HTMLButtonElement>('button', 'cta', 'Set sail', s);
+      b.type = 'button';
+      b.onclick = () => (g.snd.start(), g.solo());
+      const f = el<HTMLButtonElement>('button', 'cta two', 'Play with friends', s);
+      f.type = 'button';
+      f.onclick = () => (g.snd.start(), this.friends());
     }
-    const b = el<HTMLButtonElement>('button', 'cta', n && !n.host ? 'Waiting' : 'Set sail', s);
-    b.type = 'button';
-    b.disabled = !!n && !n.host;
-    b.onclick = () => {
-      g.snd.start();
-      if (n) n.launch();
-      else g.solo();
-    };
     const k = el<HTMLButtonElement>('button', '', 'Controls and settings', s);
     k.style.cssText = 'display:block;margin:.9em auto 0;background:none;border:0;cursor:pointer;font-size:1.2em;text-decoration:underline;text-underline-offset:.2em';
     k.onclick = () => this.settings(() => {}, 'Done');
+  }
+  /** start a crew, or join one */
+  private friends() {
+    this.close();
+    const g = this.g, p = (this.panel = el('div', 'panel', '', g.hud.root)), b = el('div', 'in', '<h2>Play with friends</h2>', p);
+    b.style.width = '34em';
+    const go = el<HTMLButtonElement>('button', 'cta', 'Start a crew', b);
+    go.onclick = () => (this.close(), g.host());
+    el('p', '', 'You get a link and a four-letter code to send them. Up to eight of you, on any computers.', b).style.cssText = 'font-size:1.2em;line-height:1.35;margin:.9em 0 1.4em';
+    el('label', '', 'Got a code from a friend?', b).style.cssText = 'display:block;font-size:1.2em;margin-bottom:.4em';
+    const r = el('div', 'opts', '', b);
+    r.style.cssText = 'display:flex;gap:.6em;margin:0 0 .4em;padding:0;background:none';
+    const i = el<HTMLInputElement>('input', '', '', r);
+    i.placeholder = 'CODE';
+    i.maxLength = 4;
+    i.style.cssText = 'flex:1;min-width:0;text-transform:uppercase;text-align:center;font-size:1.8em;letter-spacing:.2em';
+    i.setAttribute('aria-label', 'Crew code');
+    const j = el<HTMLButtonElement>('button', 'alt', 'Join', r);
+    j.style.cssText = 'width:7em;margin:0;font-size:1.3em';
+    const join = () => i.value.trim().length === 4 && (this.close(), g.join(i.value.trim().toUpperCase()));
+    j.onclick = join;
+    i.onkeydown = (e) => e.key === 'Enter' && join();
+    const x = el<HTMLButtonElement>('button', 'alt', 'Back', b);
+    x.onclick = () => this.close();
+    i.focus();
+  }
+  private crewed(n: Net, o: HTMLElement, s: HTMLElement) {
+    const g = this.g;
+    if (n.status && !n.crew.length) {
+      el('div', 'note', esc(n.status), o);
+      const l = el<HTMLButtonElement>('button', 'wide', 'Back', o);
+      l.style.margin = '0';
+      return void (l.onclick = () => g.leave());
+    }
+    el('label', '', n.host ? 'Send friends this code, or the link' : 'Crew', o);
+    el('div', 'code', [...n.code].map((c) => `<span>${c}</span>`).join(''), o);
+    if (n.host) {
+      const c = el<HTMLButtonElement>('button', 'wide', 'Copy the link', o);
+      c.onclick = () => {
+        const done = () => ((c.textContent = 'Link copied. Paste it to your friends'), setTimeout(() => (c.textContent = 'Copy the link'), 2600)), url = inviteLink({ join: n.code });
+        g.snd.play('ui');
+        const by = () => { const t = el<HTMLTextAreaElement>('textarea', '', '', document.body); t.value = url; t.select(); try { document.execCommand('copy'); done(); } catch { window.prompt('Invite link', url); } t.remove(); };
+        navigator.clipboard?.writeText ? navigator.clipboard.writeText(url).then(done, by) : by();
+      };
+    }
+    if (n.status) el('div', 'note', esc(n.status), o);
+    const l = el('ul', 'ship', '', o), apart = !n.opts.together;
+    for (const c of n.crew) {
+      const li = el('li', '', `<i></i>${esc(c.name)}${c.id === n.you ? ' (you)' : ''}${c.id === 1 ? '<em>Skipper</em>' : ''}`, l);
+      (li.querySelector('i') as HTMLElement).style.backgroundImage = `url(${this.faces[c.skin]})`;
+    }
+    if (n.crew.length < 2) el('li', 'none', '<i></i>Waiting for friends', l);
+    if (n.host) {
+      o.append(this.seg('Friends are', [['On my crew', 1], ['Against me', 0]], prefs.together ? 1 : 0, (v: number) => ((prefs.together = !!v), n.hello())));
+      o.append(this.seg('Bots', [['New', 0], ['Regular', 1], ['Expert', 2], ['Mix', 3]], prefs.level, (v) => (prefs.level = v)));
+      o.append(this.seg('On the ferry', [['Just us', 0], ['20', 20], ['40', 40]], prefs.crew === 30 ? 40 : prefs.crew, (v) => (prefs.crew = v)));
+    } else el('div', 'note', apart ? 'Every sailor for themselves. The skipper sets sail.' : 'You are all on one crew. The skipper sets sail.', o);
+    this.naming(o);
+    const w = el('div', 'seg', '', o);
+    for (const [t, f] of [['Wave', () => g.greet(0)], ['Dance', () => g.greet(1)], ['Leave', () => g.leave()]] as [string, () => void][]) { const b = el<HTMLButtonElement>('button', '', t, w); b.type = 'button'; b.onclick = f; }
+    const b = el<HTMLButtonElement>('button', 'cta', n.host ? 'Set sail' : 'Waiting', s);
+    b.type = 'button';
+    b.disabled = !n.host;
+    b.onclick = () => (g.snd.start(), n.launch());
   }
   show(on: boolean) {
     this.root.hidden = !on;
@@ -152,8 +239,12 @@ export class Menu {
     this.close();
     const g = this.g, p = (this.panel = el('div', 'end sh', '', g.hud.root));
     el('h2', '', won ? 'Last kite flying' : `${me.place}${['th', 'st', 'nd', 'rd'][me.place % 100 > 10 && me.place % 100 < 14 ? 0 : me.place % 10 < 4 ? me.place % 10 : 0]} of ${of}`, p);
-    el('p', '', won ? 'The island is yours until the next ferry.' : 'Your kite has carried you safely home.', p);
+    el('p', '', won ? (g.m && g.m.size > 1 ? 'Your crew has the island until the next ferry.' : 'The island is yours until the next ferry.') : 'Your kite has carried you safely home.', p);
     el('div', 'st', `<div><b>${me.kills}</b><span>sent home</span></div><div><b>${Math.round(me.dealt)}</b><span>damage</span></div><div><b>${Math.floor((g.m?.t ?? 0) / 60)}:${String(Math.floor((g.m?.t ?? 0) % 60)).padStart(2, '0')}</b><span>ashore</span></div>`, p);
+    const L = g.prog, lv = L.level, was = levelOf(Math.max(0, Math.floor(L.s.xp - L.got)));
+    const x = el('div', 'xp', `<b>${lv.level}</b><div><i></i></div><span>+${Math.round(L.got)}</span>`, p), got = [...KITES, ...TRAILS].filter((k) => k.at > was.level && k.at <= lv.level);
+    requestAnimationFrame(() => requestAnimationFrame(() => ((x.querySelector('i') as HTMLElement).style.transform = `scaleX(${lv.into / lv.need})`)));
+    if (lv.level > was.level) el('p', 'new', `Level ${lv.level}${got.length ? `. New: ${got.map((k) => k.name).join(', ')}` : ''}`, p);
     const b = el<HTMLButtonElement>('button', 'cta', online ? 'To the quay' : 'Sail again', p);
     b.onclick = () => (this.close(), online ? g.quit() : g.solo());
     if (!online) {

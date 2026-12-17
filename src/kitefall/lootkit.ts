@@ -36,7 +36,8 @@ export function crateGeo(): THREE.BufferGeometry {
 }
 export function stuffGeo(kind: string): THREE.BufferGeometry {
   const g = new Geo();
-  if (kind === 'wood') for (const [x, y] of [[-0.1, 0.07], [0.1, 0.07], [0, 0.2]]) g.at(x, y, -0.28, 0, Math.PI / 2).cyl(0, 0, 0, 0.085, 0.08, 0.56, 8, { l: 'bark', c: 0xa9744a }).end().at(x, y, 0.281, 0, Math.PI / 2).cyl(0, 0, 0, 0.07, 0.07, 0.005, 8, { l: 'wood', c: 0xe8c08a }).end();
+  if (kind === 'pennant') g.box(-0.02, 0, -0.02, 0.02, 1.25, 0.02, BR).box(0.02, 0.75, -0.01, 0.66, 1.2, 0.01, { l: 'cloth', c: 0xff6b35, glow: 0.6, sway: 0.4 });
+  else if (kind === 'wood') for (const [x, y] of [[-0.1, 0.07], [0.1, 0.07], [0, 0.2]]) g.at(x, y, -0.28, 0, Math.PI / 2).cyl(0, 0, 0, 0.085, 0.08, 0.56, 8, { l: 'bark', c: 0xa9744a }).end().at(x, y, 0.281, 0, Math.PI / 2).cyl(0, 0, 0, 0.07, 0.07, 0.005, 8, { l: 'wood', c: 0xe8c08a }).end();
   else if (kind === 'stone') for (const [x, y, z] of [[-0.13, 0, -0.1], [0.13, 0, 0.02], [0, 0.17, 0], [-0.06, 0, 0.2]]) g.box(x - 0.13, y, z - 0.09, x + 0.13, y + 0.16, z + 0.09, { l: 'stone', c: 0xe9e1d0, b: 0.02 });
   else if (kind === 'metal') for (let n = 0; n < 4; n++) g.at(0, n * 0.05, 0, n * 0.3).box(-0.2, 0, -0.14, 0.2, 0.04, 0.14, { l: 'plate', c: 0xc9794a, metal: 0.7, b: 0.01 }).end();
   else {

@@ -104,7 +104,7 @@ export class Solids {
     for (let i = 0; i < n; i++) {
       b.x += b.vx * h;
       b.z += b.vz * h;
-      this.push(b, step);
+      this.shove(b, step);
     }
     b.x = clamp(b.x, -HALF + 3, HALF - 3);
     b.z = clamp(b.z, -HALF + 3, HALF - 3);
@@ -142,7 +142,7 @@ export class Solids {
     }
   }
 
-  private push(b: Body, step: number) {
+  shove(b: Body, step: number) {
     for (let it = 0; it < 2; it++)
       this.near(b.x, b.z, b.r, (s) => {
         if (s.soft) return;

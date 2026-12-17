@@ -10,7 +10,20 @@ import { N, type Island } from './island.ts';
  */
 export const SUN = new THREE.Vector3(-0.56, 0.6, 0.42).normalize();
 
+/** the hours a match can be sailed in */
+export interface Day { name: string; sun: [number, number, number]; light: number[]; power: number; hemi: number[]; land: number[]; fill: number; env: number; fog: number; fogCol: number[]; fogSun: number[]; hor: number[]; mid: number[]; zen: number[]; haze: number[]; lit: number[]; dim: number[]; cover: number; disc: number[]; glow: number; w: number }
+export const DAYS: Day[] = [
+  { name: 'Fair', sun: [-0.56, 0.6, 0.42], light: [1, 0.86, 0.66], power: 4.3, hemi: [0.6, 0.76, 1], land: [0.62, 0.5, 0.36], fill: 1.25, env: 0.4, fog: 0.00115, fogCol: [0.36, 0.56, 0.76], fogSun: [0.95, 0.72, 0.48], hor: [0.34, 0.62, 0.84], mid: [0.075, 0.27, 0.66], zen: [0.03, 0.13, 0.44], haze: [0.92, 0.74, 0.54], lit: [1.5, 1.42, 1.3], dim: [0.46, 0.6, 0.86], cover: 0, disc: [1, 0.86, 0.62], glow: 1, w: 34 },
+  { name: 'First light', sun: [0.74, 0.25, 0.42], light: [1, 0.72, 0.5], power: 3.9, hemi: [0.62, 0.7, 0.98], land: [0.6, 0.46, 0.4], fill: 1.3, env: 0.42, fog: 0.0027, fogCol: [0.56, 0.6, 0.72], fogSun: [1.25, 0.78, 0.52], hor: [0.74, 0.66, 0.68], mid: [0.26, 0.42, 0.7], zen: [0.07, 0.18, 0.46], haze: [1.2, 0.72, 0.5], lit: [1.6, 1.16, 0.92], dim: [0.5, 0.5, 0.7], cover: -0.05, disc: [1.2, 0.72, 0.4], glow: 1.5, w: 20 },
+  { name: 'Golden evening', sun: [-0.78, 0.22, -0.36], light: [1, 0.6, 0.31], power: 4.6, hemi: [0.5, 0.56, 0.92], land: [0.66, 0.42, 0.3], fill: 1.12, env: 0.4, fog: 0.00145, fogCol: [0.5, 0.47, 0.6], fogSun: [1.5, 0.74, 0.32], hor: [0.95, 0.6, 0.42], mid: [0.3, 0.34, 0.62], zen: [0.06, 0.12, 0.4], haze: [1.5, 0.66, 0.26], lit: [1.9, 1.08, 0.62], dim: [0.48, 0.4, 0.62], cover: 0.02, disc: [1.4, 0.66, 0.26], glow: 1.9, w: 24 },
+  { name: 'Grey', sun: [-0.4, 0.72, 0.3], light: [0.9, 0.93, 1], power: 1.9, hemi: [0.72, 0.8, 0.95], land: [0.5, 0.48, 0.44], fill: 2.05, env: 0.6, fog: 0.0029, fogCol: [0.5, 0.57, 0.64], fogSun: [0.66, 0.68, 0.7], hor: [0.6, 0.66, 0.72], mid: [0.4, 0.48, 0.58], zen: [0.27, 0.34, 0.45], haze: [0.7, 0.74, 0.78], lit: [1.02, 1.05, 1.1], dim: [0.4, 0.47, 0.57], cover: 0.22, disc: [0.2, 0.2, 0.2], glow: 1.7, w: 11 },
+  { name: 'Moonlight', sun: [0.42, 0.56, -0.5], light: [0.56, 0.72, 1], power: 2.15, hemi: [0.3, 0.44, 0.82], land: [0.2, 0.22, 0.34], fill: 1.5, env: 0.6, fog: 0.0016, fogCol: [0.08, 0.13, 0.26], fogSun: [0.26, 0.36, 0.56], hor: [0.12, 0.2, 0.36], mid: [0.035, 0.07, 0.19], zen: [0.01, 0.022, 0.08], haze: [0.16, 0.24, 0.4], lit: [0.44, 0.54, 0.78], dim: [0.06, 0.09, 0.18], cover: -0.03, disc: [0.75, 0.88, 1.1], glow: 3.4, w: 11 },
+];
 export const U = {
+  kH: { value: new THREE.Vector3() }, kM: { value: new THREE.Vector3() }, kZ: { value: new THREE.Vector3() }, kG: { value: new THREE.Vector3() }, kL: { value: new THREE.Vector3() }, kD: { value: new THREE.Vector3() }, kS: { value: new THREE.Vector3() },
+  kCover: { value: 0 },
+  kGlow: { value: 1 },
+  kNight: { value: 0 },
   uShade: { value: null as THREE.Texture | null },
   uHeight: { value: null as THREE.Texture | null },
   uNormal: { value: null as THREE.Texture | null },
@@ -128,7 +141,7 @@ export function dress<T extends THREE.MeshStandardMaterial>(m: T, o: DressOpt = 
         vec4 tn = texture( uTexN, tc );`
       : '';
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nprecision highp sampler2DArray;\nvarying vec3 vW; varying vec3 vNW;\n${ATMOS}\n${SHADE}\n${o.paint ? `uniform sampler2DArray uTexC; uniform sampler2DArray uTexN; uniform float uTile[ ${TILE.length} ]; varying vec4 vCol; varying vec4 vMat; varying vec2 vUvm;${o.state ? 'varying vec4 vTint;' : ''}
+      .replace('#include <common>', `#include <common>\nprecision highp sampler2DArray; uniform float kGlow;\nvarying vec3 vW; varying vec3 vNW;\n${ATMOS}\n${SHADE}\n${o.paint ? `uniform sampler2DArray uTexC; uniform sampler2DArray uTexN; uniform float uTile[ ${TILE.length} ]; varying vec4 vCol; varying vec4 vMat; varying vec2 vUvm;${o.state ? 'varying vec4 vTint;' : ''}
         vec3 kfBump( vec3 n, vec3 p, vec2 uvv, vec3 t ) {
           vec3 q0 = dFdx( p ), q1 = dFdy( p ); vec2 s0 = dFdx( uvv ), s1 = dFdy( uvv );
           vec3 a = cross( q1, n ), b = cross( n, q0 ); vec3 T = a * s0.x + b * s1.x, B = a * s0.y + b * s1.y;
@@ -141,7 +154,7 @@ export function dress<T extends THREE.MeshStandardMaterial>(m: T, o: DressOpt = 
           roughnessFactor = clamp( tn.z - vMat.w * 0.45, 0.14, 1.0 ); metalnessFactor = vMat.w * 0.85; }` : ''}
         ${o.frag ?? ''}
         kfShade( vW, normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz ) );`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${o.paint ? 'totalEmissiveRadiance += diffuseColor.rgb * vMat.z * 6.0;' : ''}`);
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${o.paint ? 'totalEmissiveRadiance += diffuseColor.rgb * vMat.z * 6.0 * kGlow;' : ''}`);
   };
   m.customProgramCacheKey = () => 'kf' + (o.key ?? '') + (o.paint ? 'p' : '') + (o.state ? 's' : '') + (o.leaf ? 'l' : '') + (o.ground ? 'g' : '');
   return m;
@@ -207,7 +220,8 @@ export class Shade {
   private leaf = new Float32Array(SIZE * SIZE);
   private data = new Uint16Array(SIZE * SIZE * 4);
   readonly tex: THREE.DataTexture;
-  private landTop: Float32Array | null = null;
+  /** (the sun has moved: the land's own shade is out of date) */
+  landTop: Float32Array | null = null;
   isl: Island;
   constructor(isl: Island) {
     this.isl = isl;

@@ -109,7 +109,7 @@ export class Fx {
   }
   collapse(x: number, y: number, z: number, mat: string) {
     const c = mat === 'wood' ? [0.6, 0.35, 0.15] : mat === 'stone' ? [0.75, 0.7, 0.6] : [0.7, 0.38, 0.2];
-    this.burst(16, () => ({ x: x + (Math.random() - 0.5) * 3, y: y + Math.random() * 2.6, z: z + (Math.random() - 0.5) * 3, vx: (Math.random() - 0.5) * 4, vy: Math.random() * 3, vz: (Math.random() - 0.5) * 4, life: 0.8 + Math.random() * 0.6, s0: 0.1 + Math.random() * 0.16, s1: 0.05, kind: 2, r: c[0] * (0.7 + Math.random() * 0.6), g: c[1] * (0.7 + Math.random() * 0.6), b: c[2], grav: 14, vr: 9 }));
+    this.burst(12, () => ({ x: x + (Math.random() - 0.5) * 3, y: y + Math.random() * 2.6, z: z + (Math.random() - 0.5) * 3, vx: (Math.random() - 0.5) * 5, vy: Math.random() * 4, vz: (Math.random() - 0.5) * 5, life: 0.6 + Math.random() * 0.5, s0: 0.03 + Math.random() * 0.04, s1: 0.02, kind: 2, r: c[0] * (0.7 + Math.random() * 0.6), g: c[1] * (0.7 + Math.random() * 0.6), b: c[2], grav: 14, vr: 9 }));
     this.burst(6, () => ({ x: x + (Math.random() - 0.5) * 2.6, y: y + Math.random() * 2, z: z + (Math.random() - 0.5) * 2.6, vx: (Math.random() - 0.5) * 1.6, vy: 0.6, vz: (Math.random() - 0.5) * 1.6, life: 0.9 + Math.random() * 0.5, s0: 0.4, s1: 1.4, r: c[0] + 0.15, g: c[1] + 0.2, b: c[2] + 0.2, a: 0.42, vr: 0.7 }));
   }
   boom(x: number, y: number, z: number, r: number) {

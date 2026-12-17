@@ -9,6 +9,7 @@ import { N, POIS, type Island } from './island.ts';
 import type { Actor, Match } from './match.ts';
 import { AMMO, ITEMS, TIERS, WEAPONS } from './arms.ts';
 import type { Mat } from './structure.ts';
+import type { Ways } from './ways.ts';
 
 const el = <T extends HTMLElement = HTMLDivElement>(tag: string, cls = '', html = '', to?: HTMLElement): T => {
   const e = document.createElement(tag) as T;
@@ -84,9 +85,12 @@ export class Hud {
     e.elim = el('div', 'elim sh', '', p);
     e.emotes = el('div', 'emotes sh', [['1', 'Wave'], ['2', 'Dance'], ['3', 'Cheer'], ['4', 'Clap']].map(([k, n]) => `<div><span class="key">${k}</span>${n}</div>`).join(''), p);
     e.spec = el('div', 'spec sh', '', p);
+    e.crew = el('div', 'mates sh', '', p);
+    e.errand = el('div', 'errand sh', '', p);
+    e.tags = el('div', 'tags sh', '', this.root);
     e.scope = el('div', 'scope', '<i></i>', this.root);
     this.root.insertBefore(e.scope, this.play);
-    e.big = el('div', 'bigmap', '<canvas width="1400" height="1400"></canvas>', this.root);
+    e.big = el('div', 'bigmap', '<canvas width="1400" height="1400"></canvas><p class="sh">Click to mark a place. M closes the chart</p>', this.root);
     this.big = e.big.querySelector('canvas')!.getContext('2d')!;
     for (const k of ['hint', 'prog', 'bmode', 'emotes', 'spec', 'scope', 'big']) e[k].hidden = true;
   }
@@ -124,12 +128,18 @@ export class Hud {
     }
     g.globalAlpha = 1;
   }
-  private plot(g: CanvasRenderingContext2D, W: number, cx: number, cz: number, span: number, m: Match, me: { x: number; z: number; yaw: number }, names: boolean, friends: Actor[]) {
+  private plot(g: CanvasRenderingContext2D, W: number, cx: number, cz: number, span: number, m: Match, me: { x: number; z: number; yaw: number }, names: boolean, friends: Actor[], ways?: Ways) {
     const k = W / span, X = (x: number) => (x - cx) * k + W / 2, Z = (z: number) => (z - cz) * k + W / 2;
     g.fillStyle = '#34829a';
     g.fillRect(0, 0, W, W);
     g.imageSmoothingEnabled = true;
     g.drawImage(this.map, X(-HALF), Z(-HALF), SIZE * k, SIZE * k);
+    if (ways) {
+      g.strokeStyle = 'rgba(255,243,220,.5)';
+      g.lineWidth = W / (names ? 420 : 170);
+      for (const q of ways.ropes) g.beginPath(), g.moveTo(X(q.ax), Z(q.az)), g.lineTo(X(q.bx), Z(q.bz)), g.stroke();
+      for (const s of m.skiffs) (g.fillStyle = '#58e0ff'), (g.strokeStyle = '#0f2a35'), (g.lineWidth = W / 300), g.save(), g.translate(X(s.b.x), Z(s.b.z)), g.rotate(Math.PI - s.yaw), g.beginPath(), g.ellipse(0, 0, W / (names ? 190 : 80), W / (names ? 95 : 40), 0, 0, 7), g.stroke(), g.fill(), g.restore();
+    }
     const z = m.zone;
     if (z.phase >= 0) {
       g.save();
@@ -201,13 +211,28 @@ export class Hud {
       g.fill();
       g.restore();
     };
-    for (const a of friends) if (a.alive) arrow(a.b.x, a.b.z, a.yaw, '#35d0c3');
+    for (const q of m.pings) if (q.k !== 'foe' || m.t - q.t < 6) {
+      if (!friends.some((f) => f.id === q.by) && q.by !== m.viewer?.id) continue;
+      g.fillStyle = q.k === 'foe' ? '#ff5a44' : q.k === 'loot' ? '#f5ab38' : '#35d0c3';
+      g.strokeStyle = '#0f2a35';
+      g.lineWidth = W / 260;
+      const s2 = W / (names ? 80 : 34), px = Math.min(W - s2, Math.max(s2, X(q.x))), pz = Math.min(W - s2, Math.max(s2, Z(q.z)));
+      g.beginPath();
+      g.moveTo(px, pz);
+      g.lineTo(px - s2 * 0.6, pz - s2 * 1.3);
+      g.arc(px, pz - s2 * 1.5, s2 * 0.64, Math.PI * 0.9, Math.PI * 0.1);
+      g.closePath();
+      g.stroke();
+      g.fill();
+    }
+    if (ways && friends.length) for (const b of ways.bells) (g.fillStyle = '#f5ab38'), g.beginPath(), g.arc(X(b.x), Z(b.z), W / (names ? 260 : 100), 0, 7), g.fill();
+    for (const a of friends) if (a.alive) arrow(a.b.x, a.b.z, a.yaw, a.down ? '#ff5a44' : '#35d0c3');
     arrow(me.x, me.z, me.yaw, '#fff');
   }
-  charts(m: Match, me: { x: number; z: number; yaw: number }, wide: boolean, big: boolean, friends: Actor[]) {
+  charts(m: Match, me: { x: number; z: number; yaw: number }, wide: boolean, big: boolean, friends: Actor[], ways?: Ways) {
     this.e.big.hidden = !big;
-    if (big) this.plot(this.big, 1400, 0, 0, 960, m, me, true, friends);
-    else this.plot(this.chart, 310, me.x, me.z, wide ? 520 : 210, m, me, false, friends);
+    if (big) this.plot(this.big, 1400, 0, 0, 960, m, me, true, friends, ways);
+    else this.plot(this.chart, 310, me.x, me.z, wide ? 520 : 210, m, me, false, friends, ways);
     const g = this.comp, W = 680, deg = ((((Math.PI - me.yaw) * 180) / Math.PI) % 360 + 360) % 360;
     g.clearRect(0, 0, W, 52);
     g.textAlign = 'center';
@@ -343,9 +368,9 @@ export class Hud {
     void e.offsetWidth;
     e.classList.add('go');
   }
-  took(name: string, n: number) {
+  took(name: string, n: number, how = '') {
     const e = this.e.elim;
-    e.innerHTML = `You sent <b>${esc(name)}</b> home${n > 1 ? ` <small>${n} so far</small>` : ''}`;
+    e.innerHTML = how ? `You knocked <b>${esc(name)}</b> down` : `You sent <b>${esc(name)}</b> home${n > 1 ? ` <small>${n} so far</small>` : ''}`;
     e.classList.remove('go');
     void e.offsetWidth;
     e.classList.add('go');
@@ -354,6 +379,31 @@ export class Hud {
     const t = by ? `<b>${esc(by)}</b> <em>${how}</em> <b>${esc(who)}</b>` : `<b>${esc(who)}</b> <em>${how}</em>`, e = el('div', me ? 'me' : '', t, this.e.feed);
     while (this.e.feed.children.length > 5) this.e.feed.firstElementChild!.remove();
     setTimeout(() => e.remove(), 6500);
+  }
+  /** labels pinned to places in the world */
+  tags(l: { id: string; html: string; x: number; y: number; cls: string; o: number }[]) {
+    const have = this.tagE;
+    for (const [id, e] of have) if (!l.some((q) => q.id === id)) e.remove(), have.delete(id);
+    for (const q of l) {
+      let e = have.get(q.id);
+      if (!e) have.set(q.id, (e = el('div', '', '', this.e.tags)));
+      if (e.dataset.h !== q.html) (e.innerHTML = q.html), (e.dataset.h = q.html);
+      if (e.dataset.c !== q.cls) (e.className = q.cls), (e.dataset.c = q.cls);
+      e.style.transform = `translate(${q.x.toFixed(1)}px, ${q.y.toFixed(1)}px) translate(-50%, -100%)`;
+    }
+  }
+  private tagE = new Map<string, HTMLElement>();
+  /** friends' health, down the left */
+  crew(l: Actor[], m: Match) {
+    this.set('crew', l.map((a) => `<div class="${!a.alive ? 'gone' : a.down ? 'dn' : ''}"><span>${esc(a.name)}</span><i class="s"><b style="transform:scaleX(${a.alive && !a.down ? Math.round(a.sh / 5) / 20 : 0})"></b></i><i><b style="transform:scaleX(${a.alive ? Math.round(a.hp / 5) / 20 : 0})"></b></i></div>`).join(''));
+    void m;
+  }
+  errand(t: string, xp: number) {
+    const e = this.e.errand;
+    e.innerHTML = `<span>Errand done</span><b>${esc(t)}</b><em>+${xp}</em>`;
+    e.classList.remove('go');
+    void e.offsetWidth;
+    e.classList.add('go');
   }
   emotes(on: boolean) {
     this.e.emotes.hidden = !on;
