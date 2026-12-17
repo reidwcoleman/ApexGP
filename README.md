@@ -1524,8 +1524,12 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   (`furniture.ts`) against the walls it really has, clear of doors, stairs, chests and loot; `lanes()` does walls, hedges,
   gardens, flowers and street clutter. They use their own dice, so the island's layout doesn't move. A prop with `on` goes
   when the piece it stands on or hangs from goes. A house wall's `side` says which face is out of doors.
-- Editing: F picks up your own wall or floor; tiles knocked out are bits in its variant (`m` + nine, `q` + four;
-  `left()` in `structure.ts` turns them into colliders and `piecekit.ts` into planks). On a ramp, F turns it.
+- Keys: `keys.ts` holds every action, its standard PC key, and the player's changes (`prefs.keys`); ask with `this.on('use')`
+  (held) and `this.did('use')` (just pressed), and write it on screen with `cap('use')`, never a letter. `lock()` keeps asking
+  for the mouse for a moment (browsers refuse just after Esc), and "Click to play" shows when it's loose. Matches go full
+  screen so Ctrl (crouch) with W doesn't shut the tab. The games page announces the game once (`#gh-new` in `play.html`).
+- Editing: G picks up your own wall or floor; tiles knocked out are bits in its variant (`m` + nine, `q` + four;
+  `left()` in `structure.ts` turns them into colliders and `piecekit.ts` into planks). On a ramp, the same key turns it.
 - People: `tools/kitefall/cast.mjs` sculpts the cast in `tools/kitefall/cast.json` from distance fields round the Rocketbox
   skeleton (MIT) into `public/kitefall/cast/` (~1 min for all eight; pass names for some). `avatar.ts` plays the mocap and
   poses spine and arms over it. The mixer leaves unmoving bones unwritten, so last frame's posing is undone first.

@@ -40,6 +40,15 @@ console.log('   walls', n0, await h.evaluate(() => [kf.w.built.map.size, kf.me.m
 ok('walls stand on both', (await h.evaluate(() => kf.w.built.map.size)) === n0 + 2 && (await g.evaluate(() => kf.w.built.map.size)) === n0 + 2);
 // a guest cuts a doorway in their wall and throws down a lookout; somebody brings a house's floor down, furniture and all
 await g.evaluate(() => { const p = [...kf.w.built.byId.values()].find((q) => q.owner === 2); kf.m.act({ t: 'edit', id: p.id, v: 'm18' }); kf.m.act({ t: 'edit', id: p.id, v: 'm511' }); });
+// battered by the host, made good by the guest
+const worn = () => { const p = [...kf.w.built.byId.values()].find((q) => q.owner === 2); return [p.hp, p.max]; };
+await h.evaluate(() => { const p = [...kf.w.built.byId.values()].find((q) => q.owner === 2); p.up = 1; p.hp = p.max; kf.m.apply({ t: 'hitP', id: p.id, d: 60, by: 1 }); });
+await h.waitForTimeout(400);
+const hurtW = await h.evaluate(worn);
+await g.evaluate(() => { const p = [...kf.w.built.byId.values()].find((q) => q.owner === 2); kf.m.act({ t: 'mend', id: p.id, by: 2 }); });
+await h.waitForTimeout(500);
+const [w1, w2] = [await h.evaluate(worn), await g.evaluate(worn)];
+ok('a repair holds on both ' + [hurtW, w1, w2].join(' / '), hurtW[0] < hurtW[1] && w1[0] === w1[1] && w2[0] === w2[1]);
 await h.evaluate(() => { const a = kf.me; kf.m.nest(a.b.x, a.b.y, a.b.z + 20, 1); const on = kf.w.isl.props.filter((q) => q.on?.startsWith('f,')).slice(0, 400); for (const k of new Set(on.map((q) => q.on))) { const p = kf.w.built.map.get(k); if (p?.static) { kf.m.apply({ t: 'hitP', id: p.id, d: 9999, by: 1 }); break; } } });
 await g.evaluate(() => kf.m.act({ t: 'flare', id: 2, x: kf.me.b.x, y: kf.me.b.y, z: kf.me.b.z - 6 }));
 await h.waitForTimeout(1600);

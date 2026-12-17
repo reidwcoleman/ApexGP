@@ -248,6 +248,15 @@
           <div class="acts"><button class="send" type="button">Done</button><button class="alt" type="button">Send another</button></div>
         </div>
       </dialog>
+      <dialog id="gh-new" aria-labelledby="gh-new-h" aria-describedby="gh-new-p" tabindex="-1">
+        <button class="x" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg></button>
+        <div class="pic"><span class="tag">New game</span><h2 id="gh-new-h"><span class="wm wm-kf">Kite<u>fall</u></span></h2></div>
+        <div class="txt">
+          <p id="gh-new-p"><b>Our own battle royale.</b> Forty drop onto one island. Loot, build, edit your walls, and be the last one standing.</p>
+          <ul><li>The standard PC keys: Z X C V to build, G to edit</li><li>Play against bots, or with friends, up to eight of you</li></ul>
+          <div class="acts"><button class="play" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z"/></svg>Play now</button><button class="later" type="button">Not now</button></div>
+        </div>
+      </dialog>
       <div class="gh-black"></div>
     </div>
     <style>
@@ -367,6 +376,27 @@
       #picker .gh-idea:hover { background: rgba(255, 74, 43, 0.28); color: #fff; }
       #picker .gh-idea:active { transform: scale(0.97); }
       #picker .gh-idea svg { width: 20px; height: 20px; }
+      #gh-new { width: min(560px, 100vw - 28px); max-height: calc(100dvh - 28px); margin: auto; padding: 0; border: 0; border-radius: 26px; overflow: auto; background: var(--s1); color: var(--ink); box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6); }
+      #gh-new[open] { animation: gh-pop 0.28s var(--ease); }
+      #gh-new::backdrop { background: rgba(6, 5, 4, 0.76); }
+      #gh-new:focus { outline: 0; }
+      #gh-new .pic { position: relative; display: flex; flex-direction: column; justify-content: space-between; height: min(290px, 38dvh); padding: 20px 26px 22px; background: linear-gradient(0deg, rgba(8, 24, 32, 0.72), rgba(8, 24, 32, 0) 62%), var(--art) 38% 55% / cover; }
+      #gh-new .tag { align-self: flex-start; padding: 5px 12px 6px; border-radius: 20px; background: #ff6b35; color: #1c0d05; font-size: 14px; font-weight: 700; }
+      #gh-new h2 { margin: 0; font-size: 52px; line-height: 1; }
+      #gh-new h2 .wm { font: 400 1em / 1 "PK Bungee", Impact, sans-serif; }
+      #gh-new .txt { padding: 22px 26px 26px; }
+      #gh-new p { margin: 0; font-size: 17px; line-height: 1.45; }
+      #gh-new ul { margin: 14px 0 0; padding: 0 0 0 20px; color: var(--ink2); font-size: 15px; line-height: 1.6; }
+      #gh-new .acts { display: flex; align-items: center; gap: 12px; margin-top: 22px; }
+      #gh-new .play { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 190px; height: 54px; padding: 0 28px 0 22px; border-radius: 27px; background: #ff6b35; color: #1c0d05; font-size: 18px; font-weight: 800; transition: transform 0.15s var(--ease), box-shadow 0.2s; }
+      #gh-new .play svg { width: 24px; height: 24px; fill: currentColor; }
+      #gh-new .play:hover { box-shadow: 0 8px 28px rgba(255, 107, 53, 0.45); }
+      #gh-new .play:active { transform: scale(0.97); }
+      #gh-new .later { white-space: nowrap; height: 54px; padding: 0 20px; border-radius: 27px; color: var(--ink2); font-size: 16px; font-weight: 600; }
+      #gh-new .later:hover { background: var(--s2); color: var(--ink); }
+      #gh-new .x { position: absolute; z-index: 1; top: 14px; right: 14px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: rgba(8, 24, 32, 0.6); color: #fff; }
+      #gh-new .x:hover { background: rgba(8, 24, 32, 0.85); }
+      #gh-new .x svg { width: 20px; height: 20px; }
       #gh-box { width: min(480px, 100vw - 28px); max-height: calc(100dvh - 28px); margin: auto; padding: 28px; border: 0; border-radius: 26px; overflow: auto; background: var(--s1); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line2), 0 30px 80px rgba(0, 0, 0, 0.6); }
       #gh-box[open] { animation: gh-pop 0.24s var(--ease); }
       #gh-box::backdrop { background: rgba(6, 5, 4, 0.72); }
@@ -431,6 +461,8 @@
         #picker .gh-web, #picker .gh-idea { width: 44px; height: 44px; padding: 0; justify-content: center; }
       }
       @media (max-width: 560px) {
+        #gh-new .play { min-width: 160px; }
+        #gh-new h2 { font-size: 40px; }
         #picker .gh-bar-in, #picker .gh-main { width: calc(100% - 28px); }
         #picker .gh-bar-in { gap: 8px; }
         #picker .gh-logo b { display: none; }
@@ -604,6 +636,28 @@
           if (!document.getElementById('picker')) return removeEventListener('keydown', k);
           if (e.key === '/' && document.activeElement !== field) { e.preventDefault(); field.focus(); }
         });
+        // the new game, announced once in each browser (and never where the browser can't remember that it was)
+        var announcing = false;
+        (function () {
+          var box = $('#gh-new'), K = 'hub.new.kitefall', G = byId.kitefall;
+          if (!box.showModal || !G || store(K) || last === 'kitefall') return;
+          announcing = true;
+          box.querySelector('.pic').style.setProperty('--art', art(G));
+          var hide = function () { box.close(); };
+          box.querySelector('.x').addEventListener('click', hide);
+          box.querySelector('.later').addEventListener('click', hide);
+          box.querySelector('.play').addEventListener('click', function () { hide(); launch('kitefall'); });
+          box.addEventListener('click', function (e) {
+            var b = box.getBoundingClientRect();
+            if (e.target === box && (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom)) hide();
+          });
+          box.addEventListener('keydown', function (e) { e.stopPropagation(); });
+          setTimeout(function () {
+            if (pk.classList.contains('going') || launching || field.value || !pk.isConnected || $('#gh-box').open) return;
+            store(K, '1');
+            if (store(K)) { box.showModal(); box.querySelector('.play').focus({ focusVisible: false }); }
+          }, 700);
+        })();
         // suggest a feature: the button in the bar (and under an empty search), and once by itself to say it's there.
         // Ideas go to Firestore (suggestions, add-only: firebase-saves/firestore.rules); tools/suggestions.mjs reads them
         (function () {
@@ -680,7 +734,7 @@
           });
 
           // the one time it opens by itself (never where the browser can't remember that it has)
-          if (store('hub.suggest.seen')) return;
+          if (announcing || store('hub.suggest.seen')) return;
           setTimeout(function () {
             if (store('hub.suggest.seen') || pk.classList.contains('going') || field.value || !pk.isConnected) return;
             store('hub.suggest.seen', '1');

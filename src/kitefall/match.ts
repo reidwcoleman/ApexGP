@@ -113,6 +113,7 @@ export interface Vent { x: number; y: number; z: number; t: number }
 export type Act =
   | { t: 'place'; k: PieceKind; i: number; j: number; l: number; r: number; m: Mat; by: number; v?: string; id?: number }
   | { t: 'edit'; id: number; v: string }
+  | { t: 'mend'; id: number; by: number }
   | { t: 'hitP'; id: number; d: number; by: number }
   | { t: 'goneP'; id: number; fell: boolean }
   | { t: 'hitW'; id: number; d: number; by: number }
@@ -283,6 +284,12 @@ export class Match {
         B.setVariant(p, a.v);
         break;
       }
+      case 'mend': {
+        const p = B.byId.get(a.id), who = this.byId.get(a.by), o = p && this.byId.get(p.owner);
+        if (!p || p.static || !who?.alive || !o || !this.friends(who, o) || p.up < 1) return;
+        B.mend(p);
+        break;
+      }
       case 'hitP': {
         const p = B.byId.get(a.id);
         if (!p) return;
@@ -414,6 +421,7 @@ export class Match {
     switch (a.t) {
       case 'place': B.place(a.k, a.i, a.j, a.l, a.r, a.m, a.by, a.v, a.id); break;
       case 'edit': { const p = B.byId.get(a.id); if (p) B.setVariant(p, a.v); break; }
+      case 'mend': { const p = B.byId.get(a.id); if (p) B.mend(p); break; }
       case 'hitP': { const p = B.byId.get(a.id); if (p) B.damage(p, a.d, this.t); break; }
       case 'goneP': { const p = B.byId.get(a.id); if (p) B.destroy(p, a.fell); break; }
       case 'hitW': { const p = this.propById.get(a.id); if (p && !p.dead) (p.hp = Math.max(1, p.hp - a.d)), (p.shake = 1); break; }

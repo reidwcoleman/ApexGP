@@ -151,7 +151,7 @@ export class Net {
       // (they speak only for themselves)
       if ('by' in q && q.by !== a.id && q.t !== 'hurt') return;
       if (['heal', 'hook', 'ride', 'alight', 'flare'].includes(q.t) && q.id !== a.id) return;
-      if (['place', 'edit', 'hitP', 'hitW', 'hurt', 'chest', 'take', 'drop', 'shot', 'shell', 'heal', 'up', 'recall', 'ping', 'hook', 'ride', 'alight', 'hitV', 'flare'].includes(q.t)) g.m.apply(q);
+      if (['place', 'edit', 'mend', 'hitP', 'hitW', 'hurt', 'chest', 'take', 'drop', 'shot', 'shell', 'heal', 'up', 'recall', 'ping', 'hook', 'ride', 'alight', 'hitV', 'flare'].includes(q.t)) g.m.apply(q);
     }
   }
   private lost(c: DataConnection) {

@@ -148,6 +148,11 @@ export class Structure {
     this.onChange(p);
     return false;
   }
+  mend(p: Piece) {
+    if (p.dead) return;
+    p.hp = p.max;
+    this.onChange(p);
+  }
   destroy(p: Piece, fell: boolean) {
     if (p.dead) return;
     p.dead = true;

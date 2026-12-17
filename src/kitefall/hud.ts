@@ -10,6 +10,7 @@ import type { Actor, Match } from './match.ts';
 import { AMMO, ITEMS, TIERS, WEAPONS } from './arms.ts';
 import type { Mat } from './structure.ts';
 import type { Ways } from './ways.ts';
+import { cap, key, type Do } from './keys.ts';
 
 const el = <T extends HTMLElement = HTMLDivElement>(tag: string, cls = '', html = '', to?: HTMLElement): T => {
   const e = document.createElement(tag) as T;
@@ -64,7 +65,7 @@ export class Hud {
     const m = el('div', 'mats', '', bag);
     for (const k of ['wood', 'stone', 'metal']) e[k] = el('div', '', `${ICON[k as 'wood']}<span>0</span>`, m);
     const s = el('div', 'slots', '', bag);
-    for (let i = 0; i < 6; i++) this.slots.push(el('div', 'slot' + (i ? '' : ' axe'), `<canvas width="128" height="128"></canvas><span class="k">${i + 1}</span><span class="n"></span>`, s));
+    for (let i = 0; i < 6; i++) this.slots.push(el('div', 'slot' + (i ? '' : ' axe'), `<canvas width="128" height="128"></canvas><span class="k">${i ? key(('s' + i) as Do) : key('axe')}</span><span class="n"></span>`, s));
     const c = el('div', 'chart', '<canvas width="310" height="310"></canvas>', p);
     this.chart = c.querySelector('canvas')!.getContext('2d')!;
     el('div', 'info sh', `<span class="zone">${ICON.clock}<b></b></span><span>${ICON.people}<b class="l"></b></span><span>${ICON.axe}<b class="k">0</b></span>`, c);
@@ -80,20 +81,88 @@ export class Hud {
     e.dirs = el('div', 'dirs', '', p);
     e.hint = el('div', 'hint sh', '', p);
     e.prog = el('div', 'prog sh', '<span></span><div><i></i></div>', p);
-    e.bmode = el('div', 'bmode', (['wall', 'floor', 'ramp', 'cone'] as const).map((k, i) => `<div data-k="${k}"><span class="key">${'QXZV'[i]}</span>${SHAPE[k]}</div>`).join(''), p);
+    e.bmode = el('div', 'bmode', (['wall', 'floor', 'ramp', 'cone'] as const).map((k) => `<div data-k="${k}">${cap(k)}${SHAPE[k]}</div>`).join(''), p);
     e.say = el('div', 'say sh', '<div class="a"></div><div class="b"></div>', p);
     e.elim = el('div', 'elim sh', '', p);
     e.emotes = el('div', 'emotes sh', [['1', 'Wave'], ['2', 'Dance'], ['3', 'Cheer'], ['4', 'Clap']].map(([k, n]) => `<div><span class="key">${k}</span>${n}</div>`).join(''), p);
     e.spec = el('div', 'spec sh', '', p);
-    e.crew = el('div', 'mates sh', '', p);
+    const lc = el('div', 'leftcol', '', p);
+    e.crew = el('div', 'mates sh', '', lc);
+    e.guide = el('div', 'guide sh', '', lc);
     e.errand = el('div', 'errand sh', '', p);
     e.tip = el('div', 'tip sh', '', p);
     e.tags = el('div', 'tags sh', '', this.root);
     e.scope = el('div', 'scope', '<i></i>', this.root);
     this.root.insertBefore(e.scope, this.play);
-    e.big = el('div', 'bigmap', '<canvas width="1400" height="1400"></canvas><p class="sh">Click to mark a place. M closes the chart</p>', this.root);
+    e.big = el('div', 'bigmap', '<canvas width="1400" height="1400"></canvas><p class="sh">Click to mark a place. The same key closes the map</p>', this.root);
     this.big = e.big.querySelector('canvas')!.getContext('2d')!;
-    for (const k of ['hint', 'prog', 'bmode', 'emotes', 'spec', 'scope', 'big']) e[k].hidden = true;
+    this.grab = el('div', 'grab sh', '<div><b>Click to play</b><span>Your mouse locks to the game. <span class="key">Esc</span> lets it go.</span></div>', this.root);
+    e.inv = el('div', 'panel inv', '', this.root);
+    for (const k of ['hint', 'prog', 'bmode', 'emotes', 'spec', 'scope', 'big', 'guide', 'inv']) e[k].hidden = true;
+    this.grab.hidden = true;
+  }
+  /** what to click when the browser has let the mouse go */
+  grab!: HTMLElement;
+  /** keys have changed: write the new ones on everything that shows one */
+  rekey() {
+    this.slots.forEach((e, i) => (e.querySelector('.k')!.textContent = i ? key(('s' + i) as Do) : key('axe')));
+    for (const d of this.e.bmode.children as unknown as HTMLElement[]) d.querySelector('.key')!.textContent = key(d.dataset.k as Do);
+    this.guideK = '';
+  }
+  private guideK = '';
+  /** the keys that matter just now, down the left-hand side */
+  guide(k: '' | 'fight' | 'build' | 'edit' | 'air') {
+    if (k === this.guideK) return;
+    this.guideK = k;
+    this.e.guide.hidden = !k;
+    const M = (s: string) => `<span class="key">${s}</span>`, move = `${cap('fore')}${cap('left')}${cap('back')}${cap('right')}`;
+    const L: Record<string, [string, string][]> = {
+      fight: [['Move', move], ['Jump', cap('jump')], ['Sprint', cap('sprint')], ['Crouch, slide', cap('crouch')], ['Use', cap('use')], ['Reload', cap('reload')], ['Axe', cap('axe')], ['Build', cap('build')], ['Inventory', cap('bag')], ['Map', cap('map')]],
+      build: [['Place', M('Left click')], ['Material', M('Right click')], ['Rotate', cap('turn')], ['Edit', cap('edit')], ['Repair', cap('mend')], ['Weapons', cap('build')]],
+      edit: [['Pick tiles', M('Left click')], ['Reset', M('Right click')], ['Confirm', cap('edit')]],
+      air: [['Steer', move], ['Leap, open kite', cap('jump')], ['Map', cap('map')]],
+    };
+    if (k) this.e.guide.innerHTML = L[k].map(([n, c]) => `<div><span>${n}</span><span>${c}</span></div>`).join('');
+  }
+  private inv: { a: () => Actor | null; swap: (x: number, y: number) => void; drop: (n: number) => void; done: () => void } | null = null;
+  private held = -1;
+  bagShow(f: Hud['inv']) {
+    this.inv = f;
+    this.held = -1;
+    this.last.inv = '';
+    this.e.inv.hidden = !f;
+    if (f) this.bagDraw();
+  }
+  /** the five slots up close: press one then another to swap them, or drop it at your feet */
+  bagDraw() {
+    const f = this.inv, a = f?.a();
+    if (!f || !a) return;
+    const now = JSON.stringify([a.slots, a.ammo, a.mats, this.held]);
+    if (this.last.inv === now) return;
+    this.last.inv = now;
+    const at = (document.activeElement as HTMLElement | null)?.dataset?.f, b = (this.e.inv.innerHTML = '', el('div', 'in', '<h2>Inventory</h2>', this.e.inv)), row = el('div', 'big', '', b);
+    a.slots.forEach((s, n) => {
+      const W = s && WEAPONS[s.id], c = el('div', 'cell', '', row), t = el<HTMLButtonElement>('button', this.held === n ? 'it on' : 'it', `<span class="k">${key(('s' + (n + 1)) as Do)}</span>`, c);
+      t.type = 'button';
+      t.dataset.f = 's' + n;
+      t.setAttribute('aria-label', s ? `Slot ${n + 1}: ${W ? W.name : ITEMS[s.id].name}. Press to move it` : `Slot ${n + 1}, empty`);
+      const im = s && this.icons.get(s.id + s.tier);
+      if (im) { const v = el<HTMLCanvasElement>('canvas', '', '', t); v.width = v.height = 128; v.getContext('2d')!.drawImage(im, 0, 0, 128, 128); }
+      if (s) t.style.background = `linear-gradient(0deg, ${TIERS[s.tier].css}aa, rgba(255,243,220,.1) 78%)`;
+      t.onclick = () => {
+        if (this.held < 0) this.held = s ? n : -1;
+        else { const h = this.held; this.held = -1; if (h !== n) f.swap(h, n); }
+        this.bagDraw();
+      };
+      el('p', '', s ? `${W ? `<span style="color:${TIERS[s.tier].css}">${TIERS[s.tier].name}</span><br>${W.name}` : `${ITEMS[s.id].name}<br>×${s.n}`}` : 'Empty', c);
+      if (s) { const d = el<HTMLButtonElement>('button', 'drop', 'Drop', c); d.type = 'button'; d.dataset.f = 'd' + n; d.onclick = () => ((this.held = -1), f.drop(n), this.bagDraw()); }
+    });
+    el('p', 'say2', this.held < 0 ? 'Click an item, then another slot, to swap them.' : 'Now click the slot to swap it with.', b);
+    el('div', 'have', [...(Object.keys(AMMO) as (keyof typeof AMMO)[]).filter((k) => k !== 'bolt').map((k) => [AMMO[k].name, a.ammo[k]]), ['Timber', a.mats.wood], ['Chalk', a.mats.stone], ['Copper', a.mats.metal]].map(([n, v]) => `<div><span>${n}</span><b>${v}</b></div>`).join(''), b);
+    const d = el<HTMLButtonElement>('button', 'cta', 'Done', b);
+    d.type = 'button';
+    d.onclick = () => f.done();
+    if (at) (b.querySelector(`[data-f="${at}"]`) as HTMLElement | null)?.focus();
   }
   private set(k: string, v: string) {
     if (this.last[k] === v) return;

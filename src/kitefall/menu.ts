@@ -4,14 +4,9 @@ import type { Actor } from './match.ts';
 import type { Net } from './net.ts';
 import { KITES, TRAILS, levelOf } from './progress.ts';
 import { inviteLink } from '../core/invite';
+import { GROUPS, bind, key, standard, title, type Do } from './keys.ts';
 
 /** The quayside: choose a sailor, gather friends, set off; and the panels for pausing and for the end. */
-const KEYS: [string, string[]][] = [
-  ['Move', ['W', 'A', 'S', 'D']], ['Sprint', ['Shift']], ['Jump, climb, open kite', ['Space']], ['Crouch, slide', ['C']],
-  ['Fire, swing, build', ['Left click']], ['Aim', ['Right click']], ['Reload', ['R']], ['Take, open', ['E']],
-  ['Carry', ['1', '–', '6']], ['Drop', ['G']], ['Wall, floor', ['Q', 'X']], ['Ramp, roof', ['Z', 'V']],
-  ['Change material', ['Right click']], ['Turn a ramp', ['T']], ['Cut a wall or floor', ['F', 'click']], ['Chart', ['M']], ['Emotes', ['B']], ['Point out', ['Middle click', 'H']], ['Help up, board, ring', ['E']], ['Pause', ['Esc']],
-];
 export class Menu {
   private g: Game;
   private root: HTMLElement;
@@ -131,8 +126,8 @@ export class Menu {
       f.type = 'button';
       f.onclick = () => (g.snd.start(), this.friends());
     }
-    const k = el<HTMLButtonElement>('button', '', 'Controls and settings', s);
-    k.style.cssText = 'display:block;margin:.9em auto 0;background:none;border:0;cursor:pointer;font-size:1.2em;text-decoration:underline;text-underline-offset:.2em';
+    const k = el<HTMLButtonElement>('button', 'ctl', 'Controls and settings', s);
+    k.type = 'button';
     k.onclick = () => this.settings(() => {}, 'Done');
   }
   /** start a crew, or join one */
@@ -205,16 +200,55 @@ export class Menu {
     this.close();
     if (on) this.draw();
   }
+  private stop: (() => void) | null = null;
   close() {
+    this.stop?.();
     this.panel?.remove();
     this.panel = null;
   }
   private settings(done: () => void, label: string, leave = false) {
     this.close();
     const g = this.g, p = (this.panel = el('div', 'panel', '', g.hud.root)), b = el('div', 'in', `<h2>${leave ? 'Becalmed' : 'Controls'}</h2>`, p);
-    el('div', 'keys', KEYS.map(([n, k]) => `<div><span>${n}</span><span>${k.map((q) => (q === '–' ? ' – ' : `<span class="key">${q}</span>`)).join('')}</span></div>`).join(''), b);
+    b.classList.add('wide');
+    const cols = el('div', 'cols', '', b), ks = el('div', 'keys', '', cols), sc = el('div', 'set', '', cols);
+    const list = (ask: Do | '' = '') => {
+      ks.innerHTML = '';
+      for (const [n, l] of GROUPS) {
+        const c = el('div', 'grp', `<h3>${n}</h3>`, ks);
+        for (const d of l) {
+          if (typeof d !== 'string') { el('div', '', `<span>${d[0]}</span><span class="key">${d[1]}</span>`, c); continue; }
+          const w = el('div', '', `<span>${title(d)}</span>`, c), q = el<HTMLButtonElement>('button', ask === d ? 'key ask' : 'key', ask === d ? 'Press a key' : key(d), w);
+          q.type = 'button';
+          q.dataset.d = d;
+          q.setAttribute('aria-label', `${title(d)}: ${key(d)}. Press to change`);
+          q.onclick = () => wait(d);
+        }
+      }
+    };
+    const wait = (d: Do) => {
+      this.stop?.();
+      list(d);
+      const on = (e: KeyboardEvent) => {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        this.stop?.();
+        if (e.code && e.code !== 'Escape' && !/^(Meta|OS|F\d)/.test(e.code)) bind(d, e.code), g.hud.rekey(), g.snd.play('ui');
+        list();
+        (ks.querySelector(`[data-d="${d}"]`) as HTMLElement | null)?.focus();
+      };
+      addEventListener('keydown', on, true);
+      this.stop = () => (removeEventListener('keydown', on, true), (this.stop = null));
+    };
+    list();
+    const row = el('div', 'krow', '<p>Click a key to change it.</p>', sc), rs = el<HTMLButtonElement>('button', 'alt', 'Standard keys', row);
+    rs.type = 'button';
+    rs.onclick = () => (this.stop?.(), standard(), g.hud.rekey(), list(), g.snd.play('ui'));
+    const set = el('div', 'opts two', '', sc);
+    set.append(this.seg('Show keys while playing', [['On', true], ['Off', false]], prefs.guide, (v) => (prefs.guide = v)));
+    set.append(this.seg('Full screen while playing', [['On', true], ['Off', false]], prefs.full, (v: boolean) => ((prefs.full = v), !v && document.fullscreenElement && void document.exitFullscreen())));
+    const sl = el('div', 'sliders', '', sc);
     const range = (n: string, v: number, lo: number, hi: number, f: (v: number) => void) => {
-      const l = el('label', '', n, b), r = el<HTMLInputElement>('input', '', '', l);
+      const l = el('label', '', n, sl), r = el<HTMLInputElement>('input', '', '', l);
       r.type = 'range';
       r.min = String(lo);
       r.max = String(hi);
@@ -222,16 +256,17 @@ export class Menu {
       r.value = String(v);
       r.oninput = () => (f(+r.value), savePrefs());
     };
-    range('Look speed', prefs.sens, 0.2, 3, (v) => (prefs.sens = v));
+    range('Mouse speed', prefs.sens, 0.2, 3, (v) => (prefs.sens = v));
     range('Sound', prefs.sfx, 0, 1, (v) => ((prefs.sfx = g.snd.vol.sfx = v), g.snd.levels()));
     range('Music', prefs.music, 0, 1, (v) => ((prefs.music = g.snd.vol.music = v), g.snd.levels()));
-    const d = el<HTMLButtonElement>('button', 'cta', label, b);
+    const d = el<HTMLButtonElement>('button', 'cta', label, sc);
     d.onclick = () => (this.close(), done());
     if (leave) {
-      const l = el<HTMLButtonElement>('button', 'alt', 'Back to the quay', b);
+      const l = el<HTMLButtonElement>('button', 'alt', 'Back to the quay', sc);
       l.onclick = () => (this.close(), g.quit());
     }
-    d.focus();
+    d.focus({ preventScroll: true });
+    b.scrollTop = 0;
   }
   pause(on: boolean) {
     if (on) this.settings(() => this.g.pause(false), 'Carry on', true);

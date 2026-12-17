@@ -18,15 +18,16 @@ import { chestGeo, crateGeo, ferry, stuffGeo } from './lootkit.ts';
 import { Menu } from './menu.ts';
 import { Net } from './net.ts';
 import { Debris } from './debris.ts';
+import { bind, cap, codes, key, type Do } from './keys.ts';
 import { DAYS } from './look.ts';
 import { Progress, KITES, TRAILS } from './progress.ts';
 import { skiffGeo, type Skiff } from './ways.ts';
 
 const V = THREE.Vector3;
-export interface Prefs { skin: string; name: string; level: number; sens: number; music: number; sfx: number; crew: number; invert: boolean; mode: number; together: boolean; fill: boolean }
+export interface Prefs { skin: string; name: string; level: number; sens: number; music: number; sfx: number; crew: number; invert: boolean; mode: number; together: boolean; fill: boolean; keys: Partial<Record<Do, string>>; guide: boolean; full: boolean }
 export interface Mate { id: number; name: string; skin: string; kite: number; trail: number; team?: number }
 const KEY = 'kitefall.v1';
-export const prefs: Prefs = { skin: 'juno', name: '', level: 3, sens: 1, music: 0.55, sfx: 0.9, crew: 40, invert: false, mode: 0, together: true, fill: true, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
+export const prefs: Prefs = { skin: 'juno', name: '', level: 3, sens: 1, music: 0.55, sfx: 0.9, crew: 40, invert: false, mode: 0, together: true, fill: true, keys: {}, guide: true, full: true, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
 export const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* private window */ } };
 const EMOTE = ['wave', 'dance', 'cheer3', 'clap'];
 const HOW: Record<string, string> = { skiff: 'ran down', fall: 'misjudged a drop', squall: 'was taken by the squall', blast: 'blew away', axe: 'chopped', '': 'sent home' };
@@ -507,7 +508,10 @@ export class Game {
     this.snd.play('horn');
     this.camP.set(f.x0, f.y, f.z0);
     this.w.force = true;
+    this.duck = this.slip = this.auto = false;
+    this.bagOpen(false, true);
     this.lock();
+    this.wide();
   }
   solo() {
     const size = [1, 2, 4][prefs.mode] ?? 1;
@@ -538,11 +542,28 @@ export class Game {
     else this.menu.draw();
   }
   lock() {
-    if (navigator.webdriver) return;
-    try {
-      const p = this.r.domElement.requestPointerLock() as unknown as Promise<void> | undefined;
-      p?.catch?.(() => {});
-    } catch { /* not allowed just now */ }
+    if (navigator.webdriver || document.pointerLockElement) return;
+    const c = this.r.domElement, until = performance.now() + 2600;
+    // straight from the mouse, with no acceleration, where the computer can; and again for a moment after Esc, when browsers refuse
+    const ask = (raw: boolean): void => {
+      if (document.pointerLockElement || this.state !== 'play' || this.paused || this.free) return;
+      const no = (e?: unknown) => {
+        if (raw && (e as DOMException)?.name === 'NotSupportedError') return ask(false);
+        if (performance.now() < until) setTimeout(() => ask(raw), 280);
+      };
+      try {
+        const p = c.requestPointerLock(raw ? ({ unadjustedMovement: true } as never) : undefined) as unknown as Promise<void> | undefined;
+        p?.catch?.(no);
+      } catch (e) { no(e); }
+    };
+    ask(true);
+  }
+  /** the whole screen, so no key reaches the browser behind the game (Ctrl is crouch, and Ctrl+W shuts a tab) */
+  wide() {
+    if (!prefs.full || navigator.webdriver || document.fullscreenElement) return;
+    document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => {
+      for (const w of [window, window.top]) try { (w as unknown as { navigator: { keyboard?: { lock(k: string[]): Promise<void> } } }).navigator.keyboard?.lock(['ControlLeft', 'ControlRight', 'KeyW', 'KeyT', 'KeyN', 'Tab', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'AltLeft'])?.catch(() => {}); } catch { /* not ours to ask */ }
+    }, () => {});
   }
 
   // ------------------------------------------------------------------------------- what happened, seen and heard
@@ -708,17 +729,18 @@ export class Game {
   private ropeG: THREE.BufferGeometry | null = null;
   private ropeM = new THREE.MeshBasicMaterial({ color: 0x4a3a28 });
   private tip = 0;
+  private looseT = 0;
   private tipT = 0;
   /** the first few sailings: one thing at a time, when it's of use, gone once done */
   private teach(a: Actor, dt: number) {
     if (this.prog.s.games > 3 || !a.alive) return this.hud.tip('');
     const armed = a.slots.some((q) => q && WEAPONS[q.id]), T: [string, boolean, boolean][] = [
-      ['Aim for a place on the chart, then press <span class="key">Space</span> to leap', a.air === 3, a.air !== 3],
-      ['Follow the glow. <span class="key">E</span> opens chests and takes weapons', !a.air, armed],
-      ['<span class="key">1</span> then left click: chop trees and walls for something to build with', !a.air, a.mats.wood + a.mats.stone + a.mats.metal >= 40],
-      ['<span class="key">Q</span> puts up a wall, <span class="key">Z</span> a ramp. Click to place', !a.air, this.prog.s.did.build > 0],
-      ['Look at your own wall and press <span class="key">F</span>: click tiles out for a window or a door, <span class="key">F</span> again to cut it', !a.air, !!this.prog.s.did.cut],
-      ['<span class="key">Middle click</span> points things out. <span class="key">M</span> opens the chart', !a.air, false],
+      [`Aim for a place on the map, then press ${cap('jump')} to leap`, a.air === 3, a.air !== 3],
+      [`Follow the glow. ${cap('use')} opens chests and takes weapons`, !a.air, armed],
+      [`${cap('axe')} then left click: chop trees and walls for something to build with`, !a.air, a.mats.wood + a.mats.stone + a.mats.metal >= 40],
+      [`${cap('wall')} puts up a wall, ${cap('ramp')} stairs. Click to place`, !a.air, this.prog.s.did.build > 0],
+      [`Look at your own wall and press ${cap('edit')}: click tiles out for a window or a door, ${cap('edit')} again to confirm`, !a.air, !!this.prog.s.did.cut],
+      [`<span class="key">Middle click</span> places a marker. ${cap('map')} opens the map, ${cap('bag')} your inventory`, !a.air, false],
     ];
     this.tipT += dt;
     const t = T[this.tip];
@@ -801,12 +823,18 @@ export class Game {
     const typing = (e: Event) => e.target instanceof HTMLInputElement;
     addEventListener('keydown', (e) => {
       if (typing(e)) return;
-      if (this.state !== 'menu' && !e.metaKey) e.preventDefault();
+      // (a panel's own buttons still answer to Tab, Enter and Space)
+      const panel = this.paused && !e.ctrlKey && (e.code === 'Tab' || e.code === 'Enter' || e.code === 'Space');
+      if (this.state !== 'menu' && !e.metaKey && !panel) e.preventDefault();
       if (e.repeat) return;
       this.keys.add(e.code);
       this.hits.add(e.code);
       this.snd.start();
-      if (e.code === 'Escape' && this.state === 'play' && !document.pointerLockElement) this.pause(!this.paused);
+      if (e.code === 'Escape' && this.state === 'play' && !document.pointerLockElement) {
+        if (this.bag) this.bagOpen(false);
+        else if (this.big) this.chart(false);
+        else this.pause(!this.paused);
+      }
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => (this.keys.clear(), (this.mouse.l = this.mouse.r = false)));
@@ -819,7 +847,16 @@ export class Game {
     });
     addEventListener('mouseup', (e) => (e.button === 0 ? (this.mouse.l = false) : e.button === 2 && (this.mouse.r = false)));
     addEventListener('contextmenu', (e) => e.preventDefault());
-    addEventListener('wheel', (e) => this.state === 'play' && this.hits.add(e.deltaY > 0 ? 'WheelDown' : 'WheelUp'), { passive: true });
+    addEventListener('wheel', (e) => {
+      if (this.state !== 'play') return;
+      // (crouched, Ctrl is down, and the browser would zoom the page)
+      if (e.ctrlKey) e.preventDefault();
+      if (!this.paused && !this.free) this.hits.add(e.deltaY > 0 ? 'WheelDown' : 'WheelUp');
+    }, { passive: false });
+    // the mouse has got away in the middle of a match: one click anywhere brings it back
+    this.hud.grab.addEventListener('mousedown', (e) => (e.preventDefault(), this.snd.start(), this.lock(), this.wide()));
+    // a stray Ctrl+W asks first
+    addEventListener('beforeunload', (e) => { if (this.state === 'play' && this.me?.alive && !navigator.webdriver) e.preventDefault(); });
     document.addEventListener('mousemove', (e) => {
       if (!document.pointerLockElement || this.state === 'menu') return;
       const W = this.me && WEAPONS[this.me.held], k = 0.0021 * prefs.sens * (this.me?.aim && W ? 0.62 / Math.sqrt(W.zoom) + 0.18 : 1);
@@ -843,7 +880,7 @@ export class Game {
     this.mouse.l = this.mouse.r = false;
     this.menu.pause(on);
     if (on) document.exitPointerLock?.();
-    else this.lock();
+    else this.lock(), this.wide();
   }
   private down(k: string) {
     return this.keys.has(k) || this.virtual.has(k);
@@ -851,6 +888,17 @@ export class Game {
   press(k: string) {
     this.hits.add(k);
   }
+  /** is the key for this held; was it just pressed */
+  private on(d: Do) {
+    return this.virtual.has('@' + d) || codes(d).some((c) => this.down(c));
+  }
+  private did(d: Do) {
+    return !this.paused && (this.hits.has('@' + d) || codes(d).some((c) => this.hits.has(c)));
+  }
+  /** crouched by a tap; sliding for as long as it's held; running on by itself */
+  private duck = false;
+  private slip = false;
+  private auto = false;
   look(yaw: number, pitch: number) {
     this.yaw = yaw;
     this.pitch = pitch;
@@ -859,16 +907,27 @@ export class Game {
   private readInput(): Input {
     const i = emptyInput();
     if (this.paused) return Object.assign(i, { yaw: this.yaw, pitch: this.pitch });
-    i.mx = (this.down('KeyD') || this.down('ArrowRight') ? 1 : 0) - (this.down('KeyA') || this.down('ArrowLeft') ? 1 : 0);
-    i.mz = (this.down('KeyW') || this.down('ArrowUp') ? 1 : 0) - (this.down('KeyS') || this.down('ArrowDown') ? 1 : 0);
+    i.mx = (this.on('right') ? 1 : 0) - (this.on('left') ? 1 : 0);
+    i.mz = (this.on('fore') ? 1 : 0) - (this.on('back') ? 1 : 0);
+    if (this.did('auto')) this.auto = !this.auto;
+    if (i.mz) this.auto = false;
+    if (this.auto) i.mz = 1;
     i.yaw = this.yaw;
     i.pitch = this.pitch;
-    i.jump = this.down('Space');
-    i.sprint = this.down('ShiftLeft') || this.down('ShiftRight');
-    i.crouch = this.down('KeyC') || this.down('ControlLeft');
+    i.jump = this.on('jump');
+    i.sprint = this.on('sprint');
+    const a = this.me;
+    if (this.did('crouch')) {
+      if (a && Math.hypot(a.b.vx, a.b.vz) > 5.6 && !this.duck) this.slip = true;
+      else this.duck = !this.duck;
+    }
+    if (!this.on('crouch')) this.slip = false;
+    // jumping, running or leaving the ground stands you up
+    if (this.duck && (i.jump || (i.sprint && (i.mx || i.mz)) || a?.air || a?.swim || a?.ride || a?.down)) this.duck = false;
+    i.crouch = this.slip || this.duck;
     i.fire = this.mouse.l || this.virtual.has('Fire');
     i.aim = this.mouse.r || this.virtual.has('Aim');
-    i.reload = this.hits.has('KeyR');
+    i.reload = this.did('reload');
     // a game pad, if there's one
     const p = navigator.getGamepads?.()[0];
     if (p) {
@@ -887,15 +946,15 @@ export class Game {
         if (b(n) && !this.pad.has(n)) this.hits.add(key);
         b(n) ? this.pad.add(n) : this.pad.delete(n);
       };
-      edge(2, 'KeyE');
-      edge(2, 'KeyR');
-      edge(1, 'KeyQ');
+      edge(2, '@use');
+      edge(2, '@reload');
+      edge(1, '@build');
       edge(5, 'WheelDown');
       edge(4, 'WheelUp');
-      edge(8, 'KeyM');
-      edge(12, 'KeyB');
-      edge(3, 'Digit1');
-      i.reload ||= this.hits.has('KeyR');
+      edge(8, '@map');
+      edge(12, '@emote');
+      edge(3, '@axe');
+      i.reload ||= this.did('reload');
     }
     return i;
   }
@@ -926,40 +985,45 @@ export class Game {
   /** one frame of being this person */
   private playFrame(dt: number) {
     const m = this.m!, a = this.me!, i = this.readInput(), hit = (k: string) => !this.paused && this.hits.has(k);
-    if (hit('KeyM') || hit('Tab')) this.chart(!this.big);
+    if (this.did('map') && !this.bag) this.chart(!this.big);
+    if (this.did('bag') && !this.big && a.alive && !m.over) this.bagOpen(!this.bag);
+    else if (this.bag && (!a.alive || m.over)) this.bagOpen(false);
     if (a.alive && !m.over) {
-      for (let n = 1; n <= 6; n++)
-        if (hit('Digit' + n)) {
+      for (let n = 1; n <= 5; n++)
+        if (this.did(('s' + n) as Do)) {
           if (this.emoting && n <= 4) {
             a.emote = EMOTE[n - 1];
             this.prog.add('dance');
             this.emoting = false;
-          } else if (!a.down) m.select(a, n - 1);
+          } else if (!a.down) m.select(a, n);
         }
-      if (hit('Ping') || hit('KeyH')) this.ping(a);
-      if (hit('KeyB')) this.emoting = !this.emoting;
+      if (a.cur) this.lastCur = a.cur;
+      // the axe in hand, and whatever it was put away for back again
+      if (this.did('axe') && !a.down) m.select(a, a.cur || a.build ? 0 : this.lastCur);
+      if (hit('Ping') || this.did('ping')) this.ping(a);
+      if (this.did('emote')) this.emoting = !this.emoting;
       const w = (hit('WheelDown') ? 1 : 0) - (hit('WheelUp') ? 1 : 0);
       if (w && !a.build) {
         let n = a.cur;
         for (let k = 0; k < 6; k++) if (((n = (n + w + 6) % 6), n === 0 || a.slots[n - 1])) break;
         m.select(a, n);
       }
-      if (hit('KeyG') && a.cur) m.put(a, a.cur - 1), (a.cur = 0);
       // building
-      const kinds: [string, PieceKind][] = [['KeyQ', 'wall'], ['KeyX', 'floor'], ['KeyZ', 'ramp'], ['KeyV', 'cone']];
-      for (const [k, v] of kinds)
-        if (hit(k) && !a.air && !a.down && !a.ride && !a.rope) {
-          if (a.build && this.kind === v) a.build = false;
-          else (a.build = true), (this.kind = v), (a.emote = ''), (a.use = a.reload = 0);
-          this.snd.play('ui');
-        }
+      const can = !a.air && !a.down && !a.ride && !a.rope, up = (v: PieceKind) => ((a.build = true), (this.kind = v), (a.emote = ''), (a.use = a.reload = 0), this.ed && this.endEdit(), this.snd.play('ui'));
+      for (const v of ['wall', 'floor', 'ramp', 'cone'] as const) if (can && this.did(v)) up(v);
+      // between the two rows: what you shoot with, and what you build with
+      if (this.did('build')) {
+        if (a.build) (a.build = false), this.snd.play('ui');
+        else if (can) up('wall');
+      }
       if (a.build && w) {
         const o: PieceKind[] = ['wall', 'floor', 'ramp', 'cone'];
         this.kind = o[(o.indexOf(this.kind) + w + 4) % 4];
       }
       if (a.build && hit('Alt')) this.mat = this.mat === 'wood' ? 'stone' : this.mat === 'stone' ? 'metal' : 'wood';
-      if (a.build && hit('KeyT')) this.turn = (this.turn + 1) % 4;
-      if (hit('KeyF')) this.edit(a);
+      if (a.build && this.did('turn')) this.turn = (this.turn + 1) % 4;
+      if (this.did('edit')) this.edit(a);
+      if (this.did('mend')) this.mend(a);
       if (this.ed) this.editing(a, i);
       if (i.mx || i.mz || i.jump) a.emote = '';
       if (a.build) i.aim = false;
@@ -977,7 +1041,7 @@ export class Game {
       m.tend(a, dt);
       if (a.ride && a.seat === 0) { const v = Math.hypot(b.vx, b.vz) * dt; this.odo += v; if (this.odo > 10) this.prog.add('sail', this.odo), (this.odo = 0); }
       this.placing(a, i, dt);
-      this.reachFor(a, hit('KeyE'));
+      this.reachFor(a, this.did('use'));
     } else {
       this.ghost.visible = false;
       if (this.ed) this.endEdit();
@@ -994,6 +1058,11 @@ export class Game {
     }
     this.hud.emotes(this.emoting && a.alive);
     this.teach(a, dt);
+    this.hud.guide(prefs.guide && a.alive && !m.over && !this.big && !this.bag ? (this.ed ? 'edit' : a.build ? 'build' : a.air ? 'air' : 'fight') : '');
+    const loose = a.alive && !m.over && !this.paused && !this.free && !document.pointerLockElement && !navigator.webdriver;
+    this.looseT = loose ? this.looseT + dt : 0;
+    this.hud.grab.hidden = this.looseT < 0.45;
+    if (this.bag) this.hud.bagDraw();
   }
   private placing(a: Actor, i: Input, dt: number) {
     this.placeT -= dt;
@@ -1033,10 +1102,7 @@ export class Game {
   private sight() {
     return new V(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch));
   }
-  /** F: pick up the piece you're looking at; F again, and it's cut */
-  private edit(a: Actor) {
-    if (this.ed) return this.cut(this.ed.m);
-    if (a.air || a.down || a.ride || a.rope || a.swim) return;
+  private facing(a: Actor): Piece | null {
     // the nearest of ours the eye's line goes through, holes and all
     const d = this.sight(), o = this.camP, B = this.w.built, I = Math.floor((a.b.x + HALF) / G), K = Math.floor((a.b.z + HALF) / G), J = Math.floor((a.b.y + 0.6) / H);
     let best: Piece | null = null, bt = 99;
@@ -1047,6 +1113,47 @@ export class Game {
         const h = this.onPiece(p, o, d);
         if (h && h.t < bt && Math.hypot(h.x - a.b.x, h.y - a.eye, h.z - a.b.z) < 5.4) (bt = h.t), (best = p);
       }
+    return best;
+  }
+  /** make good a battered piece of ours, for a little of what it's made of */
+  private mend(a: Actor) {
+    const p = a.air || a.down || a.ride ? null : this.facing(a), cost = p ? Math.max(1, Math.ceil(10 * (1 - p.hp / p.max))) : 0;
+    if (!p || p.up < 1 || p.hp >= p.max || a.mats[p.mat] < cost) return void this.snd.play('no');
+    a.mats[p.mat] -= cost;
+    this.m!.act({ t: 'mend', id: p.id, by: a.id });
+    this.snd.play('place', null, 0.8);
+  }
+  // ------------------------------------------------------------------------------- what you're carrying
+  private bag = false;
+  private lastCur = 1;
+  private bagOpen(on: boolean, quiet = false) {
+    if (on === this.bag) return;
+    this.bag = this.free = on;
+    this.hud.bagShow(on ? { a: () => this.me, swap: (x, y) => this.swap(x, y), drop: (n) => this.letGo(n), done: () => this.bagOpen(false) } : null);
+    if (quiet) return;
+    this.snd.play('ui');
+    if (on) document.exitPointerLock?.();
+    else this.lock();
+  }
+  private swap(x: number, y: number) {
+    const a = this.me!, s = a.slots;
+    [s[x], s[y]] = [s[y], s[x]];
+    if (a.cur === x + 1) a.cur = s[y] ? y + 1 : 0;
+    else if (a.cur === y + 1) a.cur = s[x] ? x + 1 : 0;
+    this.snd.play('ui');
+  }
+  private letGo(n: number) {
+    const a = this.me!;
+    if (!a.slots[n] || a.air || a.down) return;
+    this.m!.put(a, n);
+    if (a.cur === n + 1) (a.cur = 0), (a.reload = a.use = 0);
+    this.snd.play('ui');
+  }
+  /** pick up the piece you're looking at; the same key again, and it's cut */
+  private edit(a: Actor) {
+    if (this.ed) return this.cut(this.ed.m);
+    if (a.air || a.down || a.ride || a.rope || a.swim) return;
+    const best = this.facing(a);
     if (!best) return void this.snd.play('no');
     if (best.kind === 'ramp') {
       this.m!.act({ t: 'edit', id: best.id, v: 'r' + ((best.rot + 1) % 4) });
@@ -1074,7 +1181,7 @@ export class Game {
   private editing(a: Actor, i: Input) {
     const e = this.ed!, p = e.p, far = Math.hypot(p.i * G - HALF + 2 - a.b.x, p.j * H + 1.6 - a.eye, p.k * G - HALF + 2 - a.b.z) > 8.5;
     if (p.dead || far || a.down || a.air || a.ride || a.build) return this.endEdit();
-    // click tiles out and back in, or drag across several; the other button makes it whole again
+    // click tiles out and back in, or drag across several; the other button puts them all back
     const h = this.onPiece(p, this.camP, this.sight()), on = h ? h.n : -1, bit = on < 0 ? 0 : 1 << on;
     if (!i.fire) e.paint = null;
     else if (bit) {
@@ -1084,10 +1191,7 @@ export class Game {
       if (e.m !== was) this.snd.play('ui');
     }
     i.fire = false;
-    if (i.aim) {
-      i.aim = false;
-      return this.cut(0);
-    }
+    if (i.aim) (i.aim = false), e.m && this.snd.play('ui'), (e.m = 0);
     const M = (this.edM ??= (() => {
       const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5, depthWrite: false, depthTest: false, fog: false, toneMapped: false }), 9);
       m.setColorAt(0, new THREE.Color());
@@ -1125,26 +1229,26 @@ export class Game {
   private reachFor(a: Actor, go: boolean) {
     const m = this.m!, b = a.b, d = new V(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     let best = 1e9, dr: Drop | null = null, ch: Chest | null = null;
-    const say = (k: string, t: string) => this.hud.hint(k, t), held = this.down('KeyE');
-    if (this.ed) return void (say('F', 'Cut it. Click tiles out first; right click makes it whole'), this.hud.prog('', 0));
+    const say = (k: string, t: string) => this.hud.hint(k, t), held = this.on('use');
+    if (this.ed) return void (say(key('edit'), 'Confirm the edit. Click tiles out first; right click resets'), this.hud.prog('', 0));
     if (a.down) return void (say('', 'Crawl to a friend'), this.hud.prog(m.actors.some((q) => q.lifting === a.id) ? 'Being helped up' : 'Fading', m.actors.find((q) => q.lifting === a.id)?.lift ?? a.hp / 100));
     if (a.ride) {
       if (go) m.act({ t: 'alight', id: a.id });
       const v = m.aboard(a);
-      say('E', a.seat ? 'Jump off' : 'Leave the tiller');
+      say(key('use'), a.seat ? 'Jump off' : 'Leave the tiller');
       return void this.hud.prog(a.seat === 0 && v && v.fuel < 0.98 ? 'Burner' : '', v?.fuel ?? 0);
     }
-    if (a.rope) return void (say('Space', 'Let go'), this.hud.prog('', 0));
+    if (a.rope) return void (say(key('jump'), 'Let go'), this.hud.prog('', 0));
     if (!a.air && !a.swim && m.size > 1) {
       const v = m.mates(a).find((q) => q.alive && q.down && Math.hypot(q.b.x - b.x, q.b.z - b.z) < 2.6 && Math.abs(q.b.y - b.y) < 2);
       if (v) {
         a.lifting = held ? v.id : 0;
-        say('E', `Hold to help ${esc(v.name)} up`);
+        say(key('use'), `Hold to help ${esc(v.name)} up`);
         return void this.hud.prog(held ? 'Helping up' : '', a.lift);
       }
       if (a.flags.length && m.bellBy(a)) {
         a.lifting = held ? -1 : 0;
-        say('E', `Hold to ring ${a.flags.map((f) => esc(m.byId.get(f)?.name ?? '')).join(' and ')} back`);
+        say(key('use'), `Hold to ring ${a.flags.map((f) => esc(m.byId.get(f)?.name ?? '')).join(' and ')} back`);
         return void this.hud.prog(held ? 'Ringing' : '', a.lift);
       }
     }
@@ -1172,10 +1276,10 @@ export class Game {
     }
     const sk = ch || dr || a.air || a.swim ? null : m.skiffs.find((q) => Math.hypot(q.b.x - b.x, q.b.z - b.z) < 3.1 && Math.abs(q.b.y - b.y) < 2.4 && q.seats.includes(null)) ?? null, rp = ch || dr || sk || a.air || a.swim ? null : this.w.ways.grab(b.x, b.y, b.z);
     if (sk) {
-      this.hud.hint('E', sk.seats[0] === null ? 'Take the tiller' : 'Climb aboard');
+      this.hud.hint(key('use'), sk.seats[0] === null ? 'Take the tiller' : 'Climb aboard');
       if (go) m.act({ t: 'ride', id: a.id, s: sk.id, seat: sk.seats.indexOf(null) });
     } else if (rp) {
-      this.hud.hint('E', 'Catch the ropeway');
+      this.hud.hint(key('use'), 'Catch the ropeway');
       if (go) {
         const R = this.w.ways.ropes[rp.r], ahead = (R.bx - R.ax) * d.x + (R.bz - R.az) * d.z;
         a.rope = { r: rp.r, u: rp.u, d: rp.u < 0.05 ? 1 : rp.u > 0.95 ? -1 : ahead > 0 ? 1 : -1, v: 5 };
@@ -1184,17 +1288,17 @@ export class Game {
         this.prog.add('rope');
       }
     } else if (ch) {
-      this.hud.hint('E', ch.big ? 'Open the supply crate' : 'Open the sea chest');
+      this.hud.hint(key('use'), ch.big ? 'Open the supply crate' : 'Open the sea chest');
       if (go) m.act({ t: 'chest', id: ch.id, by: a.id });
     } else if (dr) {
       const W = WEAPONS[dr.item], full = !m.fits(a, dr), n = W ? W.name : ITEMS[dr.item].name;
-      this.hud.hint('E', `${full ? 'Swap for' : 'Take'} <span style="color:${TIERS[dr.tier].css}">${W ? TIERS[dr.tier].name + ' ' : ''}${n}</span>${dr.n > 1 ? ' ×' + dr.n : ''}`);
+      this.hud.hint(key('use'), `${full ? 'Swap for' : 'Take'} <span style="color:${TIERS[dr.tier].css}">${W ? TIERS[dr.tier].name + ' ' : ''}${n}</span>${dr.n > 1 ? ' ×' + dr.n : ''}`);
       if (go && !this.asked.has(dr.id)) {
         this.asked.add(dr.id);
         m.act({ t: 'take', id: dr.id, by: a.id });
       }
-    } else if (a.air === 3) this.hud.hint('Space', 'Leap');
-    else if (a.air === 1) this.hud.hint('Space', 'Open your kite early');
+    } else if (a.air === 3) this.hud.hint(key('jump'), 'Leap');
+    else if (a.air === 1) this.hud.hint(key('jump'), 'Open your kite early');
     else if (this.gainT && this.gainT.t > 0) this.hud.hint('', `+${this.gainT.n} ${this.gainT.m === 'wood' ? 'timber' : this.gainT.m === 'stone' ? 'chalk' : 'copper'}`);
     else this.hud.hint('', '');
     if (this.asked.size > 300) this.asked.clear();
