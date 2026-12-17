@@ -36,7 +36,7 @@ console.log(await p.evaluate(async () => {
     'half the pixels': [() => (g.post.scale = 0.707), () => (g.post.scale = 1)],
   };
   out.push(`window ${g.r.domElement.width}x${g.r.domElement.height}, scene ${g.post.w}x${g.post.h}`);
-  for (const [n, x, z, y] of [['town', 14, 26, 2.6], ['moor', -190, -60, 2.4], ['woods', 60, -230, 3], ['harbour', 48, 360, 3.1]]) {
+  for (const [n, x, z, y] of [['town', 14, 26, 2.6], ['moor', -190, -60, 2.4], ['woods', 60, -230, 3], ['harbour', 48, 360, 3.1], ['Frostholm', 250, -215, 2.7], ['Saffron', -300, 290, 3.5], ['Brightwater', 384, -50, 3.1], ['fair', 120, 215, 2.7], ['Petal', -360, 10, 4.3], ['Mosswater', -250, -270, 3.9], ['Greywatch', -8, -350, 3.1], ['Starfall', -120, -20, 3.1]]) {
     put(x, z, y); for (let i = 0; i < 30; i++) g.frame(1 / 60);
     const base = await cost(40), r = [];
     if (n === 'town' || n === 'moor') for (const k in off) { if (!off[k]) continue; off[k][0](); const v = await cost(); off[k][1](); r.push(`${k} ${(base - v).toFixed(1)}`); }

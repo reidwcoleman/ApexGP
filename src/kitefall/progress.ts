@@ -9,13 +9,14 @@ export const KITES: { name: string; c: [number, number]; at: number }[] = [
 export const TRAILS: { name: string; c: [number, number, number][]; at: number }[] = [
   { name: 'None', c: [], at: 1 }, { name: 'Ribbons', c: [[1.6, 0.35, 0.15], [1.6, 1.4, 1.1]], at: 4 }, { name: 'Sea spray', c: [[0.3, 1.6, 1.6], [1.4, 1.7, 1.8]], at: 8 }, { name: 'Embers', c: [[4, 1.4, 0.25], [4, 2.6, 0.6]], at: 13 }, { name: 'Northern light', c: [[0.4, 2.6, 1.4], [1.6, 0.7, 3]], at: 20 }, { name: 'Gold dust', c: [[4, 2.8, 0.7]], at: 30 },
 ];
-export type Deed = 'home' | 'dealt' | 'chest' | 'timber' | 'build' | 'rope' | 'sail' | 'head' | 'lift' | 'top10' | 'dance' | 'win' | 'match' | 'slide' | 'hook' | 'cut' | 'crate';
+export type Deed = 'home' | 'dealt' | 'chest' | 'timber' | 'build' | 'rope' | 'sail' | 'head' | 'lift' | 'top10' | 'dance' | 'win' | 'match' | 'slide' | 'hook' | 'cut' | 'crate' | 'eat' | 'buy' | 'forge' | 'fire' | 'fish' | 'bounce' | 'captain' | 'guard';
 const ERRANDS: { k: Deed; n: number; t: string; xp: number }[] = [
   { k: 'home', n: 3, t: 'Send 3 sailors home', xp: 400 }, { k: 'dealt', n: 600, t: 'Deal 600 damage', xp: 350 }, { k: 'chest', n: 5, t: 'Open 5 sea chests', xp: 300 }, { k: 'timber', n: 400, t: 'Gather 400 timber, chalk or copper', xp: 300 },
   { k: 'build', n: 30, t: 'Put up 30 pieces', xp: 300 }, { k: 'rope', n: 3, t: 'Ride 3 ropeways', xp: 250 }, { k: 'sail', n: 600, t: 'Sail a skiff 600 metres', xp: 300 }, { k: 'head', n: 4, t: 'Land 4 headshots', xp: 400 },
   { k: 'top10', n: 2, t: 'Finish in the last ten twice', xp: 450 }, { k: 'dance', n: 3, t: 'Dance, wave or cheer 3 times', xp: 200 }, { k: 'match', n: 3, t: 'Sail 3 times', xp: 300 }, { k: 'slide', n: 10, t: 'Slide 10 times', xp: 250 }, { k: 'cut', n: 8, t: 'Cut 8 windows or doorways in your walls', xp: 300 }, { k: 'crate', n: 1, t: 'Open a supply crate', xp: 350 },
+  { k: 'captain', n: 1, t: 'Beat a captain and take the key', xp: 500 }, { k: 'fish', n: 4, t: 'Land 4 catches', xp: 300 }, { k: 'buy', n: 2, t: 'Buy 2 things from a shop', xp: 250 }, { k: 'forge', n: 2, t: 'Improve a weapon twice', xp: 300 }, { k: 'bounce', n: 5, t: 'Bounce 5 times at Whirligig Fair', xp: 250 }, { k: 'eat', n: 6, t: 'Eat 6 things you find growing', xp: 200 },
 ];
-const PAY: Partial<Record<Deed, number>> = { home: 90, dealt: 0.35, chest: 25, timber: 0.15, build: 2, rope: 15, sail: 0.05, head: 25, lift: 60, win: 500, match: 60 };
+const PAY: Partial<Record<Deed, number>> = { home: 90, dealt: 0.35, chest: 25, timber: 0.15, build: 2, rope: 15, sail: 0.05, head: 25, lift: 60, captain: 120, guard: 30, fish: 15, win: 500, match: 60 };
 interface Save { xp: number; wins: number; homes: number; games: number; day: string; did: Record<string, number>; paid: string[]; kite: number; trail: number }
 const KEY = 'kitefall.log.v1', today = () => new Date().toLocaleDateString('en-CA');
 /** each level asks a little more than the last */

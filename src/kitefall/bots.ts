@@ -1,3 +1,4 @@
+import { anvilCost } from './trade.ts';
 import { G, H, HALF, angDiff, clamp, lerp, pick, rng, type Rng } from './shared.ts';
 import { POIS, type PieceKind } from './island.ts';
 import { Match, emptyInput, type Actor, type Chest, type Drop, type Input, type Slot } from './match.ts';
@@ -13,7 +14,7 @@ import { Nav, type Pt, type Search } from './nav.ts';
  * each has their own temper: some rush every gunshot, some loot for ever, some box up at the first scratch, some
  * sit in a bush, and some just dance.
  */
-interface Goal { k: 'go' | 'take' | 'chest' | 'chop' | 'mate' | 'bell' | 'skiff' | 'rope' | 'sound' | 'camp'; x: number; y: number; z: number; ref?: unknown; t: number }
+interface Goal { k: 'go' | 'take' | 'chest' | 'chop' | 'mate' | 'bell' | 'skiff' | 'rope' | 'sound' | 'camp' | 'shop' | 'forge' | 'fire'; x: number; y: number; z: number; ref?: unknown; t: number }
 interface Cell { k: PieceKind; i: number; j: number; l: number; r: number }
 interface Mind {
   r: Rng;
@@ -77,9 +78,9 @@ export class Bots {
     if (a.ai) return a.ai as Mind;
     const M = this.m, r = rng(a.id * 7717 + Math.floor(M.r() * 1e6)), u = r();
     const mix = u < 0.34 ? 0.08 + r() * 0.2 : u < 0.8 ? 0.3 + r() * 0.3 : 0.64 + r() * 0.34;
-    const skill = this.level < 0 ? mix : clamp(this.level + (r() - 0.5) * 0.3, 0.04, 1);
+    const skill = a.npc ? (a.npc === 2 ? 0.6 : 0.34) : this.level < 0 ? mix : clamp(this.level + (r() - 0.5) * 0.3, 0.04, 1);
     const s: Mind = {
-      r, skill, rush: r(), builds: clamp(skill * 0.75 + (r() - 0.35) * 0.6), camps: r() ** 2, goof: r() ** 1.5, hop: r() ** 2, greed: r(),
+      r, skill, rush: r(), builds: M.bare || a.npc ? 0 : clamp(skill * 0.75 + (r() - 0.35) * 0.6), camps: r() ** 2, goof: r() ** 1.5, hop: r() ** 2, greed: r(),
       drop: this.landing(a, r), leap: 8 + r() * 70, goal: null, plan: 0, path: [], pi: 0, find: null, pathT: 0, pathTo: null, dwell: 0,
       look: r() * 0.3, foe: null, vis: false, seen: 0, lost: 99, react: 0, visT: 0, last: null, heard: null,
       vy: 0, vp: 0, ex: 0, ey: 0, flick: 0, gaze: 0, gazeT: 0, gazeP: 0,
@@ -125,6 +126,31 @@ export class Bots {
   }
 
   // ------------------------------------------------------------------------------- one bot, one moment
+  /** a captain or a guard: stands about at their post, sees off whoever comes near, and goes back to it */
+  private guard(a: Actor, s: Mind, i: Input, dt: number): Input {
+    const M = this.m, b = a.b, h = a.home!, off = Math.hypot(b.x - h.x, b.z - h.z);
+    s.lost += dt;
+    s.healT -= dt;
+    s.swap -= dt;
+    s.toss = 9;
+    if (a.kills > s.kills) s.kills = a.kills;
+    this.eyes(a, s, dt);
+    if (s.foe && (off > 34 || Math.hypot(s.foe.b.x - h.x, s.foe.b.z - h.z) > 58)) s.foe = null;
+    if (s.foe && s.react <= 0) return this.fight(a, s, i, dt), i;
+    if (a.slot && WEAPONS[a.held] && a.slot.mag < WEAPONS[a.held].mag) i.reload = true;
+    if (off > 2.5) {
+      s.goal = { k: 'go', ...h, t: M.t };
+      const w = this.route(a, s, dt, s.goal);
+      this.turn(a, s, i, Math.atan2(w.x - b.x, w.z - b.z), 0, dt, 4);
+      this.walk(i, i.yaw, w.x - b.x, w.z - b.z);
+      this.free(a, s, i, dt, w.x, w.z);
+      i.sprint = off > 14;
+      return i;
+    }
+    this.gun(a, s, 24);
+    this.turn(a, s, i, (h as { yaw?: number }).yaw! + Math.sin(M.t * 0.3 + a.id) * 1.3, -0.04, dt, 1.6);
+    return i;
+  }
   private think(a: Actor, dt: number): Input {
     const s = this.mind(a), i = emptyInput(), b = a.b, M = this.m;
     i.yaw = a.yaw;
@@ -132,6 +158,7 @@ export class Bots {
     if (a.air === 3) return this.leap(a, s, i);
     if (a.air) return this.glide(a, s, i, dt);
     if (a.down) return this.crawl(a, s, i, dt);
+    if (a.npc) return this.guard(a, s, i, dt);
     s.lost += dt;
     s.healT -= dt;
     s.toss -= dt;
@@ -287,11 +314,14 @@ export class Bots {
     if (s.look > 0) return;
     s.look = 0.16 + s.r() * 0.22;
     let best: Actor | null = null, bd = 1e9, n = 0;
-    const sight = lerp(62, 130, s.skill) * (M.zone.phase < 1 ? 0.75 : 1);
+    const sight = a.npc ? 30 : lerp(62, 130, s.skill) * (M.zone.phase < 1 ? 0.75 : 1);
     for (const q of M.actors) {
       if (q === a || !q.alive || q.air === 3 || M.friends(a, q)) continue;
       const dx = q.b.x - b.x, dz = q.b.z - b.z, d = Math.hypot(dx, dz);
-      if (d > (q.air ? 45 : sight)) continue;
+      if (d > (q.air ? (a.npc ? 0 : 45) : sight)) continue;
+      // guards are left alone by those with no business there, and a bush is a bush until it's close or runs
+      if (q.npc && (d > 26 || !this.armed(a) || s.rush < 0.35) && q !== s.foe) continue;
+      if (q.hide && q !== s.foe && d > 6 && (Math.hypot(q.b.vx, q.b.vz) < 3 || d > 22)) continue;
       const v = d * (q.down ? 2.2 : 1) * (q === s.foe ? 0.7 : 1);
       if (v > bd) continue;
       const off = Math.abs(angDiff(Math.atan2(dx, dz), a.yaw)), sp = Math.hypot(q.b.vx, q.b.vz);
@@ -333,7 +363,7 @@ export class Bots {
       const base = { ar: 10, shotgun: 9.5, smg: 8.5, sniper: 6.5, launcher: 6, pistol: 4 }[W.kind], twin = a.slots.filter((q) => q && q.id !== id && WEAPONS[q.id]?.kind === W.kind).length + (a.slots.filter((q) => q?.id === id).length > 1 ? 1 : 0);
       return (base + tier * 2.4) * (twin ? 0.5 : 1);
     }
-    return { broth: 7.5, tonic: 8, dram: 7, wraps: 5.5, jar: 4, grapnel: 5.5, updraft: 3.5, nest: 5, flare: 6 }[id] ?? 1;
+    return { bream: 6.5, sprat: 5, gale: 2.5, bush: 2, rod: 0, broth: 7.5, tonic: 8, dram: 7, wraps: 5.5, jar: 4, grapnel: 5.5, updraft: 3.5, nest: 5, flare: 6 }[id] ?? 1;
   }
   private worst(a: Actor): { n: number; v: number } {
     let n = -1, v = 1e9;
@@ -348,7 +378,10 @@ export class Bots {
       const W = a.slots.some((q) => q && WEAPONS[q.id]?.ammo === (d.item as AmmoT));
       return W && a.ammo[d.item as AmmoT] < 90 ? 0.8 : 0;
     }
-    if (d.kind === 'm') return a.mats[d.item as Mat] < 250 ? 0.7 : 0;
+    if (d.kind === 'm') return !this.m.bare && a.mats[d.item as Mat] < 250 ? 0.7 : 0;
+    if (d.kind === 'g') return 0.8;
+    if (d.kind === 'k') return 1.5;
+    if (d.kind === 'f') return this.m.fits(a, d) && a.hp + a.sh < 170 ? 0.5 : 0;
     if (d.kind === 'p') return this.m.friends(a, this.m.byId.get(+d.item) ?? a) && !this.m.byId.get(+d.item)?.alive ? 9 : 0;
     if (d.kind === 'i' && a.slots.some((q) => q?.id === d.item && q.n < ITEMS[d.item].stack)) return 1.4;
     const same = a.slots.find((q) => q?.id === d.item);
@@ -374,7 +407,7 @@ export class Bots {
     let n = -1, v = 0;
     a.slots.forEach((q, k) => {
       const I = q && ITEMS[q.id];
-      if (!I || I.thrown || I.hook || I.flare) return;
+      if (!I || I.thrown || I.hook || I.flare || I.rod || I.wear) return;
       const w = I.sh && a.sh < I.shMax! - 5 ? 3 - (a.hp < 40 ? 1.5 : 0) : I.hp && a.hp < I.hpMax! - 12 ? 2 : 0;
       if (w > v) (v = w), (n = k);
     });
@@ -756,7 +789,7 @@ export class Bots {
     const careful = g.k === 'sound' && dd < 45;
     i.sprint = (rush || dd > 9) && !careful && (i.mz > 0.5) && (a.stamina > 0.35 || s.lost < 9 || rush);
     // an axe swung at whatever's on the way: how most timber is got
-    if (!careful && !rush && !s.foe && dd > 3 && this.mats(a) < 60 + s.builds * 420 && s.hack <= 0) {
+    if (!M.bare && !careful && !rush && !s.foe && dd > 3 && this.mats(a) < 60 + s.builds * 420 && s.hack <= 0) {
       let hit = false;
       M.w.solids.near(b.x + Math.sin(i.yaw) * 1.5, b.z + Math.cos(i.yaw) * 1.5, 0.8, (q) => { const r = q.ref as Prop | Piece | null; if (r && q.y1 > b.y + 0.5 && q.y0 < b.y + 1.6 && ('key' in r ? r.static && !r.owner : r.mat)) hit = true; });
       if (hit) {
@@ -779,7 +812,7 @@ export class Bots {
         if (dd > 1.5 || !level) return false;
         face();
         s.dwell += dt;
-        if (d.kind !== 'a' && d.kind !== 'm' && s.dwell < lerp(0.5, 0.16, s.skill)) return true;
+        if (!'amgkf'.includes(d.kind) && s.dwell < lerp(0.5, 0.16, s.skill)) return true;
         if ((d.kind === 'w' || (d.kind === 'i' && !M.fits(a, d))) && a.slots.every(Boolean)) a.cur = this.worst(a).n + 1;
         M.act({ t: 'take', id: d.id, by: a.id });
         // (what they've just put down for it isn't wanted again)
@@ -797,6 +830,37 @@ export class Bots {
         M.act({ t: 'chest', id: c.id, by: a.id });
         s.pause = 0.25;
         return next(0);
+      }
+      case 'shop': {
+        const v = g.ref as (typeof M.shops)[number], o = M.offer(v);
+        if (o.cost > a.gold) return next();
+        if (dd > 1.6 || !level) return false;
+        s.dwell += dt;
+        if (s.dwell < 0.7) return true;
+        a.gold -= o.cost;
+        M.act({ t: 'buy', id: v.p.id, by: a.id });
+        s.bad.set('shop' + v.p.id, M.t + 60);
+        return next(0.2);
+      }
+      case 'forge': {
+        const q = g.ref as { w: Prop; n: number };
+        if (dd > 1.6 || !level) return false;
+        if (a.cur !== q.n + 1) M.select(a, q.n + 1);
+        s.dwell += dt;
+        if (s.dwell < 0.8) return true;
+        M.forge(a);
+        s.bad.set('forge' + q.w.id, M.t + 60);
+        return next(0.1);
+      }
+      case 'fire': {
+        const f = g.ref as (typeof M.fires)[number];
+        if (a.hp > 96 || s.foe || M.t - g.t > 45) return next();
+        if (dd > 1.8 || !level) return false;
+        if (f.till < M.t) { if (f.till > 0) return next(); M.act({ t: 'light', id: f.p.id, by: a.id }); }
+        const [y, p] = this.gazing(a, s, dt, a.yaw);
+        this.turn(a, s, i, y, p, dt, 2.4);
+        i.crouch = true;
+        return true;
       }
       case 'chop': {
         const p = g.ref as Prop, full = a.mats.wood > 90 + s.builds * 260;
@@ -890,7 +954,7 @@ export class Bots {
       if (v < best) (best = v), (item = d);
     }
     for (const c of M.chests) {
-      if (c.open || c.fall > 0 || !inZ(c.x, c.z) || this.isBad(s, 'chest' + c.id)) continue;
+      if (c.open || c.fall > 0 || (c.lock && !a.keys.includes(c.lock)) || !inZ(c.x, c.z) || this.isBad(s, 'chest' + c.id)) continue;
       const v = (Math.hypot(c.x - b.x, c.z - b.z) + Math.abs(c.y - b.y) * 4) * (c.big ? 0.4 : guns ? 0.75 : 0.5);
       if (v < best && v < 62) (best = v), (chest = c), (item = null);
     }
@@ -904,7 +968,15 @@ export class Bots {
       });
       return p;
     };
-    if (guns && this.mats(a) < 30 + s.builds * 130 && s.r() < 0.35 + s.builds * 0.6) { const p = wood(); if (p) return set('chop', p, p); }
+    // gold to spend, or a fire to sit at
+    if (guns && a.gold >= 25 && s.r() < 0.6) {
+      const v = M.shops.filter((q) => { const o = M.offer(q); return o.cost <= a.gold && Math.hypot(q.p.x - b.x, q.p.z - b.z) < 45 && inZ(q.p.x, q.p.z) && !this.isBad(s, 'shop' + q.p.id) && this.worth(a, o.item, o.tier) > this.worst(a).v + 1; })[0];
+      if (v) return set('shop', { x: v.p.x + Math.sin(v.p.yaw) * 1.4, y: v.p.y, z: v.p.z + Math.cos(v.p.yaw) * 1.4 }, v);
+      const n = a.slots.findIndex((q) => q && WEAPONS[q.id] && q.tier < WEAPONS[q.id].tiers[1] && anvilCost(q.tier) <= a.gold), w = n >= 0 && M.anvils.find((q) => Math.hypot(q.x - b.x, q.z - b.z) < 45 && inZ(q.x, q.z) && !this.isBad(s, 'forge' + q.id));
+      if (w) return set('forge', { x: w.x + Math.sin(w.yaw) * 1.3, y: w.y, z: w.z + Math.cos(w.yaw) * 1.3 }, { w, n });
+    }
+    if (a.hp < 65 && this.cure(a) < 0) { const f = M.fires.find((q) => (q.till < 0 || q.till > M.t) && Math.hypot(q.p.x - b.x, q.p.z - b.z) < 50 && inZ(q.p.x, q.p.z)); if (f) return set('fire', { x: f.p.x + 1.6, y: f.p.y, z: f.p.z }, f); }
+    if (!M.bare && guns && this.mats(a) < 30 + s.builds * 130 && s.r() < 0.35 + s.builds * 0.6) { const p = wood(); if (p) return set('chop', p, p); }
     if (item && best < 60) return set('take', item, item);
     if (chest) return set('chest', chest, chest);
     if (human && this.gap(a, boss) > 13) {
@@ -918,7 +990,7 @@ export class Bots {
       s.heard = null;
       return set('sound', h);
     }
-    if (a.mats.wood < 60 + s.builds * 240 && s.r() < 0.5 + s.builds * 0.5) { const p = wood(); if (p) return set('chop', p, p); }
+    if (!M.bare && a.mats.wood < 60 + s.builds * 240 && s.r() < 0.5 + s.builds * 0.5) { const p = wood(); if (p) return set('chop', p, p); }
     // late on, some would sooner be forgotten about
     if (Z.phase >= 2 && s.camps > 0.35 && s.r() < s.camps) {
       const l = M.w.props.filter((q) => !q.dead && (q.t === 'bush' || q.t === 'rock') && Math.hypot(q.x - Z.nx, q.z - Z.nz) < Z.nr * 0.9 && Math.hypot(q.x - b.x, q.z - b.z) < 70);

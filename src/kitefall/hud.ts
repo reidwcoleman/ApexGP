@@ -27,6 +27,7 @@ export const ICON = {
   stone: '<svg viewBox="0 0 24 24"><g fill="#efe7d6"><rect x="2" y="4" width="12" height="7" rx="1.500"/><rect x="15.500" y="4" width="6.500" height="7" rx="1.500" fill="#cfc5b0"/><rect x="2" y="12.500" width="6.500" height="7" rx="1.500" fill="#cfc5b0"/><rect x="10" y="12.500" width="12" height="7" rx="1.500"/></g></svg>',
   metal: '<svg viewBox="0 0 24 24"><rect x="2.500" y="4" width="19" height="16" rx="2" fill="#c9794a"/><path d="M2.500 12h19M12 4v16" stroke="#5fae98" stroke-width="2.600"/><g fill="#f1c39a"><circle cx="6" cy="7.500" r="1.200"/><circle cx="18" cy="7.500" r="1.200"/><circle cx="6" cy="16.500" r="1.200"/><circle cx="18" cy="16.500" r="1.200"/></g></svg>',
   people: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 12a4.500 4.500 0 100-9 4.500 4.500 0 000 9zm0 2c-5 0-8.500 2.600-8.500 5.500V21h17v-1.500C20.500 16.600 17 14 12 14z"/></svg>',
+  gold: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.500" fill="#c98a1e"/><circle cx="12" cy="11.300" r="8.600" fill="#f2b63a"/><path d="M12 6v10.500M8.200 13.500c1 2 2.300 3 3.800 3s2.800-1 3.800-3M9.500 8.200h5" stroke="#8a5a10" stroke-width="1.800" fill="none" stroke-linecap="round"/></svg>',
   axe: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M13.500 3.500c3.500-1.500 6.500 0 8 2-.5 3-2 5.200-4.500 6.500l-2.400-2.400L5.500 20.700 3.300 18.500 12.500 8.300z"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" d="M3 9.500c3-3 6-3 9 0s6 3 9 0M3 16c3-3 6-3 9 0s6 3 9 0"/></svg>',
 };
@@ -64,6 +65,7 @@ export class Hud {
     e.ammo = el('div', 'ammo', '', bag);
     const m = el('div', 'mats', '', bag);
     for (const k of ['wood', 'stone', 'metal']) e[k] = el('div', '', `${ICON[k as 'wood']}<span>0</span>`, m);
+    e.gold = el('div', 'gold', `${ICON.gold}<span>0</span>`, m);
     const s = el('div', 'slots', '', bag);
     for (let i = 0; i < 6; i++) this.slots.push(el('div', 'slot' + (i ? '' : ' axe'), `<canvas width="128" height="128"></canvas><span class="k">${i ? key(('s' + i) as Do) : key('axe')}</span><span class="n"></span>`, s));
     const c = el('div', 'chart', '<canvas width="310" height="310"></canvas>', p);
@@ -137,7 +139,7 @@ export class Hud {
   bagDraw() {
     const f = this.inv, a = f?.a();
     if (!f || !a) return;
-    const now = JSON.stringify([a.slots, a.ammo, a.mats, this.held]);
+    const now = JSON.stringify([a.slots, a.ammo, a.mats, a.gold, this.held]);
     if (this.last.inv === now) return;
     this.last.inv = now;
     const at = (document.activeElement as HTMLElement | null)?.dataset?.f, b = (this.e.inv.innerHTML = '', el('div', 'in', '<h2>Inventory</h2>', this.e.inv)), row = el('div', 'big', '', b);
@@ -158,7 +160,7 @@ export class Hud {
       if (s) { const d = el<HTMLButtonElement>('button', 'drop', 'Drop', c); d.type = 'button'; d.dataset.f = 'd' + n; d.onclick = () => ((this.held = -1), f.drop(n), this.bagDraw()); }
     });
     el('p', 'say2', this.held < 0 ? 'Click an item, then another slot, to swap them.' : 'Now click the slot to swap it with.', b);
-    el('div', 'have', [...(Object.keys(AMMO) as (keyof typeof AMMO)[]).filter((k) => k !== 'bolt').map((k) => [AMMO[k].name, a.ammo[k]]), ['Timber', a.mats.wood], ['Chalk', a.mats.stone], ['Copper', a.mats.metal]].map(([n, v]) => `<div><span>${n}</span><b>${v}</b></div>`).join(''), b);
+    el('div', 'have', [...(Object.keys(AMMO) as (keyof typeof AMMO)[]).map((k) => [AMMO[k].name, a.ammo[k]]), ['Timber', a.mats.wood], ['Chalk', a.mats.stone], ['Copper', a.mats.metal], ['Gold', a.gold]].map(([n, v]) => `<div><span>${n}</span><b>${v}</b></div>`).join(''), b);
     const d = el<HTMLButtonElement>('button', 'cta', 'Done', b);
     d.type = 'button';
     d.onclick = () => f.done();
@@ -263,6 +265,19 @@ export class Hud {
         g.fillText(p.name, X(p.x), Z(p.z));
       }
     }
+    if (names) for (const h of m.holds) {
+      // whose strongbox it is, while they still have it
+      if (!m.byId.get(h.cap)?.alive) continue;
+      const s = W / 70, x = X(h.x), y = Z(h.z) + W / 46;
+      g.beginPath();
+      g.moveTo(x - s, y + s * 0.7), g.lineTo(x - s, y - s * 0.6), g.lineTo(x - s * 0.45, y), g.lineTo(x, y - s * 0.9), g.lineTo(x + s * 0.45, y), g.lineTo(x + s, y - s * 0.6), g.lineTo(x + s, y + s * 0.7);
+      g.closePath();
+      g.fillStyle = '#f2b63a';
+      g.lineWidth = W / 260;
+      g.strokeStyle = 'rgba(10,29,38,.9)';
+      g.stroke();
+      g.fill();
+    }
     const arrow = (x: number, zz: number, yaw: number, c: string) => {
       g.save();
       g.translate(X(x), Z(zz));
@@ -333,7 +348,13 @@ export class Hud {
     const zt = z.phase < 0 ? 'Fair' : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
     if (this.last.zt !== zt + z.closing + out) (this.last.zt = zt + z.closing + out), (e.zone.querySelector('b')!.textContent = zt), e.zone.classList.toggle('warn', z.closing || out);
   }
-  pockets(a: Actor, mat: Mat) {
+  pockets(a: Actor, mat: Mat, bare = false) {
+    const gk = a.gold + '|' + a.keys.length + bare;
+    if (this.last.gold !== gk) {
+      this.last.gold = gk;
+      this.e.gold.querySelector('span')!.textContent = `${a.gold}${a.keys.length ? ' + key' : ''}`;
+      for (const k of ['wood', 'stone', 'metal', 'bmode']) this.e[k].style.display = bare ? 'none' : '';
+    }
     for (const k of ['wood', 'stone', 'metal'] as Mat[]) {
       const e = this.e[k], v = String(a.mats[k]);
       if (this.last['m' + k] !== v) (this.last['m' + k] = v), (e.querySelector('span')!.textContent = v);

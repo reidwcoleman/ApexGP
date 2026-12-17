@@ -34,7 +34,7 @@ export interface Piece extends PieceSpec {
   foot?: boolean;
 }
 
-const YIELD: Record<string, Mat> = { plaster: 'wood', planks: 'wood', thatch: 'wood', tiles: 'stone', slate: 'stone', brick: 'stone', stone: 'stone', ribs: 'metal', bwood: 'wood', bstone: 'stone', bmetal: 'metal', log: 'wood', adobe: 'stone', panel: 'stone', glass: 'metal', court: 'wood', fort: 'stone' };
+const YIELD: Record<string, Mat> = { plaster: 'wood', planks: 'wood', thatch: 'wood', tiles: 'stone', slate: 'stone', brick: 'stone', stone: 'stone', ribs: 'metal', bwood: 'wood', bstone: 'stone', bmetal: 'metal', log: 'wood', raft: 'wood', adobe: 'stone', panel: 'stone', glass: 'metal', court: 'wood', fort: 'stone' };
 
 export const keyOf = (kind: PieceKind, i: number, j: number, k: number, rot: number) => (kind === 'wall' ? `w${rot & 1}` : kind === 'floor' ? 'f' : 'r') + `,${i},${j},${k}`;
 

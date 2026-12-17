@@ -3,6 +3,7 @@ import { POIS, type PieceKind, type Spot } from './island.ts';
 import type { Prop, World } from './world.ts';
 import type { Body, Hit } from './solids.ts';
 import { fits, type Mat, type Piece } from './structure.ts';
+import { CAPTAINS, FORAGE, anvilCost, offerOf, type Offer } from './trade.ts';
 import { AMMO, ITEMS, WEAPONS, type AmmoT } from './arms.ts';
 import { SKIFF_HP, ropeAt, sail, seatAt, skiff, type Skiff } from './ways.ts';
 
@@ -36,7 +37,7 @@ export class Actor {
   /** friends' pennants in the pocket, to ring them back with */
   flags: number[] = [];
   /** (the host) what a guest says they are carrying */
-  bag: { slots: (Slot | null)[]; ammo: Record<AmmoT, number>; mats: Record<Mat, number> } | null = null;
+  bag: { slots: (Slot | null)[]; ammo: Record<AmmoT, number>; mats: Record<Mat, number>; gold: number } | null = null;
   /** aboard a skiff: its id, and the seat */
   ride = 0;
   seat = 0;
@@ -73,6 +74,18 @@ export class Actor {
   reload = 0;
   use = 0;
   bloom = 0;
+  gold = 0;
+  /** strongbox keys, by place */
+  keys: string[] = [];
+  /** 1 a captain's guard, 2 a captain: they belong to a place, not to the match */
+  npc = 0;
+  home: { x: number; y: number; z: number } | null = null;
+  /** inside a walking bush */
+  hide = false;
+  /** the next landing won't hurt */
+  soft = false;
+  /** where the line is in the water */
+  cast: { x: number; z: number; good: boolean } | null = null;
   /** shots still to come from one pull */
   burst = 0;
   draw = 0;
@@ -105,8 +118,8 @@ export class Actor {
     return this.b.y + (this.down ? 0.6 : this.ride ? 1.35 : this.slide > 0 ? 0.75 : this.crouch ? 1.15 : 1.62);
   }
 }
-export interface Drop { id: number; x: number; y: number; z: number; kind: 'w' | 'i' | 'a' | 'm' | 'p'; item: string; tier: number; n: number; mag: number; vy: number; rest: boolean; born: number }
-export interface Chest extends Spot { id: number; open: boolean; big: boolean; fall: number }
+export interface Drop { id: number; x: number; y: number; z: number; kind: 'w' | 'i' | 'a' | 'm' | 'p' | 'g' | 'f' | 'k'; item: string; tier: number; n: number; mag: number; vy: number; rest: boolean; born: number }
+export interface Chest extends Spot { id: number; open: boolean; big: boolean; fall: number; /** a strongbox: whose key opens it */ lock?: string }
 export interface Shell { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; kind: string; by: number; dmg: number; t: number; g: number }
 export interface Vent { x: number; y: number; z: number; t: number }
 
@@ -138,6 +151,13 @@ export type Act =
   | { t: 'boom'; x: number; y: number; z: number; r: number }
   | { t: 'vent'; x: number; y: number; z: number }
   | { t: 'heal'; id: number; item: string }
+  | { t: 'well'; id: number; hp: number; sh: number }
+  | { t: 'buy'; id: number; by: number }
+  | { t: 'light'; id: number; by: number }
+  | { t: 'gust'; x: number; y: number; z: number }
+  | { t: 'wear'; id: number; on: boolean }
+  | { t: 'cast'; id: number; x: number; z: number }
+  | { t: 'land'; id: number; x: number; z: number; good: boolean }
   | { t: 'flare'; id: number; x: number; y: number; z: number }
   | { t: 'crate'; x: number; y: number; z: number; id: number }
   | { t: 'mats'; id: number; m: Mat; n: number };
@@ -163,6 +183,17 @@ export class Match {
   free = false;
   /** how many sail together */
   size = 1;
+  /** nobody builds; everybody's shield comes back by itself instead */
+  bare = false;
+  /** what stands about to be used: shops and how often each has sold, workbenches, fires and when they go out, trampolines, fishing spots */
+  shops: { p: Prop; n: number }[] = [];
+  anvils: Prop[] = [];
+  fires: { p: Prop; till: number }[] = [];
+  springs: Prop[] = [];
+  shoals: { x: number; z: number }[] = [];
+  holds: { name: string; x: number; z: number; cap: number }[] = [];
+  private seed = 0;
+  private star: { x: number; z: number; y: number } | null = null;
   /** a sound someone might hear: where, how far it carries, whose */
   noise: ((x: number, z: number, far: number, by: number, k: string) => void) | null = null;
   zone: Zone = { x: 0, z: 0, r: START_R, nx: 0, nz: 0, nr: START_R, phase: -1, t: 0, closing: false };
@@ -189,11 +220,21 @@ export class Match {
     this.w = w;
     this.lead = lead;
     this.r = rng(seed);
-    for (const p of w.props) this.propById.set(p.id, p);
+    this.seed = seed;
+    for (const p of w.props) {
+      this.propById.set(p.id, p);
+      if (p.t === 'vendor') this.shops.push({ p, n: 0 });
+      else if (p.t === 'anvil') this.anvils.push(p);
+      else if (p.t === 'campfire') this.fires.push({ p, till: -1 });
+      else if (p.t === 'bouncer') this.springs.push(p);
+    }
+    { const s = POIS.find((p) => p.kind === 'star'); if (s) this.star = { x: s.x, z: s.z, y: w.isl.heightAt(s.x, s.z) }; }
+    { const q = rng(seed ^ 0x51f1); for (let t = 0; t < 900 && this.shoals.length < 34; t++) { const a = q() * 6.28, d = 200 + q() * 290, x = Math.cos(a) * d, z = Math.sin(a) * d, h = w.isl.heightAt(x, z); if (h < -0.7 && h > -5 && this.shoals.every((s) => Math.hypot(s.x - x, s.z - z) > 34)) this.shoals.push({ x, z }); } for (const [x, z] of [[-52, 178], [-45, 190]]) this.shoals.push({ x, z }); }
     w.isl.chests.forEach((c, i) => {
       // not every chest is there every time
       if (this.r() < 0.72) this.chests.push({ ...c, id: i + 1, open: false, big: false, fall: 0 });
     });
+    w.isl.holds.forEach((h, i) => this.chests.push({ ...h.box, id: 5000 + i, open: false, big: false, fall: 0, lock: POIS[h.poi].id }));
     const a = this.r() * Math.PI * 2, o = (this.r() - 0.5) * 260, nx = Math.cos(a), nz = Math.sin(a);
     Object.assign(this.ferry, { x0: -nx * 660 - nz * o, z0: -nz * 660 + nx * o, x1: nx * 660 - nz * o, z1: nz * 660 + nx * o });
     for (const p of w.isl.pieces)
@@ -224,7 +265,7 @@ export class Match {
   }
   get teamsLeft() {
     const t = new Set<number>();
-    for (const a of this.actors) if (a.alive) t.add(a.team || -a.id);
+    for (const a of this.actors) if (a.alive && !a.npc) t.add(a.team || -a.id);
     return t.size;
   }
   add(a: Actor) {
@@ -244,8 +285,26 @@ export class Match {
       a.team = places[i] ?? (this.size > 1 ? 50 + Math.floor((i - places.length) / this.size) : 0);
     }
   }
+  /** a captain at each stronghold, with two guards */
+  garrison(skins: string[]) {
+    this.w.isl.holds.forEach((h, n) => {
+      const p = POIS[h.poi], C = CAPTAINS[p.id];
+      h.at.forEach((q, k) => {
+        const a = this.add(new Actor(500 + n * 10 + k, k ? `${p.name} guard` : C.name, skins[(n * 3 + (k ? 1 : 0)) % skins.length]));
+        Object.assign(a, { bot: true, mine: this.lead, npc: k ? 1 : 2, team: 900 + n, air: 0, home: q, yaw: q.yaw, sh: k ? 50 : 200, cur: 1, kite: 0 });
+        Object.assign(a.b, { x: q.x, y: q.y, z: q.z, ground: true });
+        a.fallTop = q.y;
+        a.slots[0] = k ? { id: ['kestrel', 'petrel'][k - 1] ?? 'kestrel', tier: 1, mag: 30, n: 1 } : { id: C.arm, tier: 4, mag: WEAPONS[C.arm].mag, n: 1 };
+        if (!k) a.slots[1] = { id: 'tonic', tier: 2, mag: 0, n: 2 }, (a.keys = [p.id]), this.holds.push({ name: C.name, x: h.box.x, z: h.box.z, cap: a.id });
+        a.gold = k ? 20 : 80;
+      });
+    });
+  }
+  offer(s: { p: Prop; n: number }): Offer {
+    return offerOf(this.seed, s.p.id, s.n);
+  }
   get left() {
-    return this.actors.reduce((n, a) => n + (a.alive ? 1 : 0), 0);
+    return this.actors.reduce((n, a) => n + (a.alive && !a.npc ? 1 : 0), 0);
   }
   ferryAt(t = this.ferry.t) {
     const u = t / this.ferry.dur;
@@ -264,7 +323,7 @@ export class Match {
   apply(a: Act): void {
     const B = this.w.built;
     if (this.noise) {
-      if (a.t === 'shot') this.noise(a.x, a.z, WEAPONS[a.w].kind === 'sniper' ? 210 : WEAPONS[a.w].kind === 'smg' || WEAPONS[a.w].kind === 'pistol' ? 100 : 140, a.by, 'shot');
+      if (a.t === 'shot') this.noise(a.x, a.z, WEAPONS[a.w].quiet ? 26 : WEAPONS[a.w].kind === 'sniper' ? 210 : WEAPONS[a.w].kind === 'smg' || WEAPONS[a.w].kind === 'pistol' ? 100 : 140, a.by, 'shot');
       else if (a.t === 'place') this.noise(a.i * G - HALF + 2, a.l * G - HALF + 2, 45, a.by, 'build');
       else if (a.t === 'hitP' || a.t === 'hitW') { const q = this.byId.get(a.by); if (q) this.noise(q.b.x, q.b.z, 32, a.by, 'chop'); }
       else if (a.t === 'chest') { const q = this.byId.get(a.by); if (q) this.noise(q.b.x, q.b.z, 22, a.by, 'chest'); }
@@ -304,12 +363,17 @@ export class Match {
         const p = this.propById.get(a.id);
         if (!p || p.dead) return;
         this.on(a);
-        if (this.w.hurtProp(p, a.d)) this.on({ t: 'goneW', id: p.id });
+        if (this.w.hurtProp(p, a.d)) {
+          this.on({ t: 'goneW', id: p.id });
+          // a cask of tonic goes over everybody near it
+          if (p.t === 'tonics') for (const v of this.actors) if (v.alive && !v.down && Math.hypot(v.b.x - p.x, v.b.z - p.z) < 4.5 && Math.abs(v.b.y - p.y) < 3) this.better(v, 10, 30);
+        }
         return;
       }
       case 'hurt': {
         const v = this.byId.get(a.id), by = this.byId.get(a.by);
         if (!v || !v.alive || v.air === 3 || this.over) return;
+        if (v.npc && (a.w === 'squall' || a.w === 'fall')) return;
         if (by && by !== v && this.friends(by, v)) return;
         // a moment's grace on the way down, so one burst doesn't do both
         if (v.down && this.t - v.downT < 0.7) return;
@@ -324,18 +388,19 @@ export class Match {
         v.hp = Math.max(0, v.hp - d);
         if (by && by !== v) by.dealt += a.d;
         if (by) (v.lastBy = by.id), (v.lastHurt = this.t);
+        if (v.hide) this.apply({ t: 'wear', id: v.id, on: false });
         this.on({ t: 'vital', id: v.id, hp: v.hp, sh: v.sh, by: a.by, d: Math.round(a.d), head: a.head, broke: had > 0 && v.sh <= 0 });
         if (v.hp <= 0) {
           const k = a.by >= 0 && a.by !== v.id ? a.by : this.t - v.lastHurt < 12 ? v.lastBy : -1;
-          if (!v.down && this.mates(v).some((q) => q.alive && !q.down)) this.apply({ t: 'down', id: v.id, by: k, w: a.w });
+          if (!v.down && !v.npc && this.mates(v).some((q) => q.alive && !q.down)) this.apply({ t: 'down', id: v.id, by: k, w: a.w });
           else this.fell(v, v.down && v.downBy >= 0 ? v.downBy : k, a.w);
         }
         return;
       }
       case 'chest': {
         const c = this.chests.find((q) => q.id === a.id);
-        if (!c || c.open) return;
-        c.open = true;
+        if (!c || c.open || (c.lock && !this.byId.get(a.by)?.keys.includes(c.lock))) return;
+        (c.open = true), c.lock && this.unlock(a.by, c.lock);
         this.on(a);
         this.spill(c);
         return;
@@ -345,6 +410,9 @@ export class Match {
         if (!d || !who?.alive) return;
         this.drops.delete(d.id);
         this.on(a);
+        if (d.kind === 'f') { const F = FORAGE[d.item]; return this.better(who, F.hp, F.sh); }
+        // (whoever opens the box is asked for its key here, so it's noted here too)
+        if (d.kind === 'k' && !who.mine) who.keys.push(d.item);
         if (who.mine) this.gain(who, d);
         return;
       }
@@ -402,6 +470,31 @@ export class Match {
         this.on({ t: 'vital', id: v.id, hp: v.hp, sh: v.sh, by: -1, d: 0, head: false, broke: false });
         break;
       }
+      case 'buy': {
+        const s = this.shops.find((q) => q.p.id === a.id), v = this.byId.get(a.by);
+        if (!s || !v?.alive) return;
+        const o = this.offer(s), p = s.p;
+        s.n++;
+        this.on(a);
+        return this.apply({ t: 'drop', d: [{ id: 0, x: p.x + Math.sin(p.yaw) * 1.3, y: this.w.solids.floorAt(p.x + Math.sin(p.yaw) * 1.3, p.z + Math.cos(p.yaw) * 1.3, p.y + 1.5, 0.05).y, z: p.z + Math.cos(p.yaw) * 1.3, kind: o.kind, item: o.item, tier: o.tier, n: o.n, mag: o.mag }], fromX: p.x, fromY: p.y + 1, fromZ: p.z });
+      }
+      case 'light': {
+        const f = this.fires.find((q) => q.p.id === a.id);
+        if (!f || f.till > this.t) return;
+        f.till = this.t + 26;
+        break;
+      }
+      case 'gust': this.gust(a.x, a.y, a.z); break;
+      case 'wear': { const v = this.byId.get(a.id); if (!v?.alive) return; v.hide = a.on; break; }
+      case 'cast': break;
+      case 'land': {
+        const v = this.byId.get(a.id);
+        if (!v?.alive || Math.hypot(v.b.x - a.x, v.b.z - a.z) > 30) return;
+        const q = this.r(), g = a.good ? 0.16 : 0, mk = (kind: Drop['kind'], item: string, tier: number, n: number, mag = 0) => ({ id: 0, x: v.b.x + Math.sin(v.yaw) * 0.9, y: v.b.y, z: v.b.z + Math.cos(v.yaw) * 0.9, kind, item, tier, n, mag });
+        const w = this.rollWeapon(a.good ? 1.8 : 0.4);
+        this.on(a);
+        return this.apply({ t: 'drop', d: [q < 0.42 - g ? mk('i', 'sprat', 1, 1) : q < 0.72 - g ? mk('i', 'bream', 2, 1) : q < 0.86 - g * 0.5 ? mk('g', 'gold', 1, 15 + Math.floor(this.r() * 25)) : mk('w', w.id, w.tier, 1, w.mag)], fromX: a.x, fromY: 0.2, fromZ: a.z });
+      }
       case 'flare': {
         const v = this.byId.get(a.id);
         if (!v?.alive) return;
@@ -426,8 +519,13 @@ export class Match {
       case 'goneP': { const p = B.byId.get(a.id); if (p) B.destroy(p, a.fell); break; }
       case 'hitW': { const p = this.propById.get(a.id); if (p && !p.dead) (p.hp = Math.max(1, p.hp - a.d)), (p.shake = 1); break; }
       case 'goneW': { const p = this.propById.get(a.id); if (p) this.w.fellProp(p); break; }
+      case 'well': { const v = this.byId.get(a.id); if (v) (v.hp = a.hp), (v.sh = a.sh); break; }
+      case 'buy': { const s = this.shops.find((q) => q.p.id === a.id); if (s) s.n++; break; }
+      case 'light': { const f = this.fires.find((q) => q.p.id === a.id); if (f) f.till = this.t + 26; break; }
+      case 'gust': this.gust(a.x, a.y, a.z); break;
+      case 'wear': { const v = this.byId.get(a.id); if (v) v.hide = a.on; break; }
       case 'vital': { const v = this.byId.get(a.id); if (v) (v.hp = a.hp), (v.sh = a.sh); break; }
-      case 'elim': { const v = this.byId.get(a.id), by = this.byId.get(a.by); if (v) { this.off(v.id); v.alive = v.down = false; v.place = a.place; if (a.out) for (const q of this.mates(v)) q.place = a.place; } if (by && by !== v) by.kills++; break; }
+      case 'elim': { const v = this.byId.get(a.id), by = this.byId.get(a.by); if (v) { v.hide = false; this.off(v.id); v.alive = v.down = false; v.place = a.place; if (a.out) for (const q of this.mates(v)) q.place = a.place; } if (by && by !== v) by.kills++; break; }
       case 'down': this.knock(a); break;
       case 'up': this.stand(a); break;
       case 'recall': this.back(a); break;
@@ -436,7 +534,7 @@ export class Match {
       case 'alight': this.off(a.id); break;
       case 'hitV': { const s = this.skiffs.find((q) => q.id === a.id); if (s) s.hp = Math.max(1, s.hp - a.d); break; }
       case 'goneV': { const s = this.skiffs.find((q) => q.id === a.id); if (s) { for (const q of s.seats) if (q !== null) this.off(q); s.hp = 0; } this.skiffs = this.skiffs.filter((q) => q.id !== a.id); break; }
-      case 'chest': { const c = this.chests.find((q) => q.id === a.id); if (c) c.open = true; break; }
+      case 'chest': { const c = this.chests.find((q) => q.id === a.id); if (c) (c.open = true), c.lock && this.unlock(a.by, c.lock); break; }
       case 'take': { const d = this.drops.get(a.id), who = this.byId.get(a.by); this.drops.delete(a.id); if (d && who?.mine) this.gain(who, d); break; }
       case 'drop': for (const d of a.d) this.lay(d, a); break;
       case 'shell': this.shells.push({ ...a.s, t: 0 }); break;
@@ -553,7 +651,7 @@ export class Match {
     if (out) for (const q of mates) q.place = v.place;
     const k = this.byId.get(by);
     if (k && k !== v) {
-      k.kills++;
+      if (!v.npc) k.kills++;
       if (k.bot) (k.hp = Math.min(100, k.hp + 25)), (k.sh = Math.min(100, k.sh + 25));
     }
     // their things, in a ring where they stood
@@ -563,8 +661,13 @@ export class Match {
     for (const s of P.slots) if (s) add(WEAPONS[s.id] ? 'w' : 'i', s.id, s.tier, s.n, s.mag);
     for (const k2 of Object.keys(P.ammo) as AmmoT[]) add('a', k2, 0, v.bot ? Math.min(60, Math.ceil(P.ammo[k2])) : P.ammo[k2]);
     for (const m of ['wood', 'stone', 'metal'] as Mat[]) add('m', m, 0, Math.min(P.mats[m], v.bot ? 60 : 500));
+    if (v.gold || P.gold) add('g', 'gold', 1, Math.max(v.gold, P.gold ?? 0) + (v.npc ? 0 : 10));
+    for (const q of v.keys) add('k', q, 4, 1);
+    v.gold = 0;
+    v.keys = [];
+    v.hide = false;
     // and something to ring them back with
-    if (mates.some((q) => q.alive && !q.down)) add('p', String(v.id), 4, 1);
+    if (!v.npc && mates.some((q) => q.alive && !q.down)) add('p', String(v.id), 4, 1);
     v.bag = null;
     this.scatter(d, v.b.x, v.b.y + 0.8, v.b.z);
     for (const k2 of v.slots.keys()) v.slots[k2] = null;
@@ -587,12 +690,12 @@ export class Match {
   }
   private rollWeapon(boost = 0): { id: string; tier: number; mag: number } {
     const r = this.r, q = r() - boost * 0.25, tier = q > 0.58 ? 0 : q > 0.3 ? 1 : q > 0.12 ? 2 : q > 0.035 ? 3 : 4;
-    const pool = (['kestrel', 'kestrel', 'kestrel', 'petrel', 'petrel', 'petrel', 'broadside', 'broadside', 'broadside', 'sandpiper', 'curlew', 'curlew', 'bosun', 'longsight', 'longsight', 'lobber'] as const).filter((w) => WEAPONS[w].tiers[0] <= tier && WEAPONS[w].tiers[1] >= tier);
+    const pool = (['kestrel', 'kestrel', 'kestrel', 'petrel', 'petrel', 'petrel', 'broadside', 'broadside', 'broadside', 'sandpiper', 'curlew', 'curlew', 'bosun', 'harrier', 'thresher', 'gannet', 'longsight', 'longsight', 'lobber'] as const).filter((w) => WEAPONS[w].tiers[0] <= tier && WEAPONS[w].tiers[1] >= tier);
     const id = pick(r, pool);
     return { id, tier, mag: WEAPONS[id].mag };
   }
   private rollItem(): { id: string; n: number } {
-    const q = this.r(), id = q < 0.26 ? 'wraps' : q < 0.54 ? 'dram' : q < 0.71 ? 'tonic' : q < 0.77 ? 'broth' : q < 0.86 ? 'jar' : q < 0.9 ? 'updraft' : q < 0.94 ? 'grapnel' : q < 0.985 ? 'nest' : 'flare';
+    const q = this.r(), id = q < 0.22 ? 'wraps' : q < 0.47 ? 'dram' : q < 0.63 ? 'tonic' : q < 0.69 ? 'broth' : q < 0.77 ? 'jar' : q < 0.81 ? 'gale' : q < 0.84 ? 'bush' : q < 0.87 ? 'rod' : q < 0.9 ? 'updraft' : q < 0.94 ? 'grapnel' : q < 0.985 ? 'nest' : 'flare';
     return { id, n: ITEMS[id].drop };
   }
   private spill(c: Chest) {
@@ -608,6 +711,9 @@ export class Match {
       mk('i', 'tonic', 2, 2);
     }
     mk('m', pick(this.r, ['wood', 'stone', 'metal']), 0, c.big ? 100 : 30);
+    if (c.lock) for (let n = 0; n < 2; n++) { const q = this.rollWeapon(2.9); mk('w', q.id, Math.max(2, Math.min(q.tier, WEAPONS[q.id].tiers[1])), 1, q.mag); }
+    if (c.lock) mk('i', 'tonic', 2, 2), mk('i', 'flare', 4, 1);
+    if (c.lock || c.big || this.r() < 0.6) mk('g', 'gold', 1, c.lock ? 150 : c.big ? 60 : 10 + Math.floor(this.r() * 20));
     this.scatter(d, c.x, c.y + 0.5, c.z, c.yaw);
   }
   /** what's lying about before anyone lands */
@@ -626,13 +732,47 @@ export class Match {
       } else if (q < 0.92) d.push({ ...at(0, 0), kind: 'a', item: pick(this.r, ['light', 'shell', 'light', 'heavy']), tier: 0, n: 14, mag: 0 });
       else d.push({ ...at(0, 0), kind: 'm', item: pick(this.r, ['wood', 'stone', 'metal']), tier: 0, n: 30, mag: 0 });
     }
+    for (const f of this.w.isl.forage) if (this.r() < 0.8) d.push({ id: 0, x: f.x, y: f.y, z: f.z, kind: 'f', item: f.k, tier: 0, n: 1, mag: 0 });
+    // a rod by the water at each landing
+    for (const s of this.shoals.slice(-2)) d.push({ id: 0, x: s.x - 22, y: this.w.isl.heightAt(s.x - 22, s.z), z: s.z, kind: 'i', item: 'rod', tier: 1, n: 1, mag: 0 });
     this.apply({ t: 'drop', d });
+  }
+  /** a key turns once */
+  private unlock(by: number, k: string) {
+    const v = this.byId.get(by), i = v ? v.keys.indexOf(k) : -1;
+    if (i >= 0) v!.keys.splice(i, 1);
+  }
+  /** a little health, a little shield, quietly */
+  better(v: Actor, hp: number, sh: number) {
+    const a = Math.max(v.hp, Math.min(100, v.hp + hp)), b = Math.max(v.sh, Math.min(100, v.sh + sh));
+    if (a === v.hp && b === v.sh) return;
+    v.hp = a;
+    v.sh = b;
+    this.on({ t: 'well', id: v.id, hp: Math.round(a * 10) / 10, sh: Math.round(b * 10) / 10 });
+  }
+  /** everybody near is thrown clear, unhurt, and lands lightly */
+  private gust(x: number, y: number, z: number) {
+    for (const a of this.actors) {
+      if (!a.mine || !a.alive || a.air === 3 || a.down || a.ride || a.npc === 2) continue;
+      const dx = a.b.x - x, dy = a.b.y + 0.9 - y, dz = a.b.z - z, d = Math.hypot(dx, dy, dz);
+      if (d > 6.5) continue;
+      const k = 21 * (1 - d / 14), h = Math.hypot(dx, dz) || 1;
+      a.b.vx = (dx / h) * k;
+      a.b.vz = (dz / h) * k;
+      a.b.vy = 11.5;
+      a.b.ground = false;
+      a.fling = 1.5;
+      a.soft = true;
+      a.fallTop = a.b.y;
+    }
   }
 
   /** would this go in someone's pockets, and where */
   fits(a: Actor, d: Drop): boolean {
     if (d.kind === 'a') return a.ammo[d.item as AmmoT] < AMMO[d.item as AmmoT].max;
     if (d.kind === 'm') return a.mats[d.item as Mat] < 999;
+    if (d.kind === 'g' || d.kind === 'k') return true;
+    if (d.kind === 'f') { const F = FORAGE[d.item]; return (F.hp > 0 && a.hp < 100) || (F.sh > 0 && a.sh < 100); }
     if (d.kind === 'p') return this.friends(a, this.byId.get(+d.item) ?? a);
     if (d.kind === 'i' && a.slots.some((s) => s?.id === d.item && s.n < ITEMS[d.item].stack)) return true;
     return a.slots.some((s) => !s);
@@ -641,6 +781,9 @@ export class Match {
     if (d.kind === 'a') a.ammo[d.item as AmmoT] = Math.min(AMMO[d.item as AmmoT].max, a.ammo[d.item as AmmoT] + d.n);
     else if (d.kind === 'm') a.mats[d.item as Mat] = Math.min(999, a.mats[d.item as Mat] + d.n);
     else if (d.kind === 'p') a.flags.push(+d.item);
+    else if (d.kind === 'f') return;
+    else if (d.kind === 'g') a.gold = Math.min(999, a.gold + d.n);
+    else if (d.kind === 'k') a.keys.push(d.item);
     else {
       let n = d.n;
       if (d.kind === 'i') {
@@ -718,7 +861,7 @@ export class Match {
       const p = ropeAt(R, clamp(q.u)), hx = ((R.bx - R.ax) / R.len) * q.d, hz = ((R.bz - R.az) / R.len) * q.d;
       Object.assign(b, { x: p[0], y: p[1] - 2.15, z: p[2], vx: hx * q.v, vz: hz * q.v, vy: 0, ground: false, on: null });
       a.fallTop = b.y;
-      if ((i.jump && !a.jumpHeld) || q.u < 0.012 || q.u > 0.988) (a.rope = null), (b.vy = 3), (a.fling = 1.2), this.step?.(a, 'jump', 1);
+      if ((i.jump && !a.jumpHeld) || q.u < 0.012 || q.u > 0.988) ((a.rope = null), (a.soft = true)), (b.vy = 3), (a.fling = 1.2), this.step?.(a, 'jump', 1);
       a.jumpHeld = i.jump;
       const G2 = WEAPONS[a.held];
       a.aim = i.aim && !!G2 && a.reload <= 0;
@@ -826,6 +969,15 @@ export class Match {
       }
     }
     a.jumpHeld = i.jump;
+    for (const s of this.springs)
+      if (b.vy < 1 && (b.x - s.x) ** 2 + (b.z - s.z) ** 2 < 1.9 && b.y > s.y + 0.2 && b.y < s.y + 1) {
+        b.vy = i.crouch ? 14 : 20;
+        b.ground = false;
+        a.soft = true;
+        a.slide = 0;
+        a.fallTop = b.y;
+        this.step?.(a, 'boing', 1);
+      }
     for (const v of this.vents)
       if ((b.x - v.x) ** 2 + (b.z - v.z) ** 2 < 5.5 && b.y < v.y + 30 && b.y > v.y - 2) {
         b.vy = Math.max(b.vy, 23);
@@ -837,7 +989,12 @@ export class Match {
       b.vy = lerp(b.vy, (-1.15 - b.y) * 5, 1 - Math.exp(-8 * dt));
       if (i.jump) b.vy = Math.max(b.vy, 2);
       a.fallTop = b.y;
-    } else if (!b.ground) b.vy = Math.max(-46, b.vy - 21.5 * dt);
+    } else if (!b.ground) {
+      // over the crater things fall as if they'd half forgotten how
+      const S0 = this.star, light = S0 && (b.x - S0.x) ** 2 + (b.z - S0.z) ** 2 < 1900 && b.y < S0.y + 60;
+      b.vy = Math.max(light ? -12 : -46, b.vy - (light ? 7 : 21.5) * dt);
+      if (light) a.soft = true;
+    }
     const wasG = b.ground, vy = b.vy;
     if (b.ground) a.fallTop = b.y;
     else a.fallTop = Math.max(a.fallTop, b.y);
@@ -845,7 +1002,8 @@ export class Match {
     if (!wasG && b.ground) {
       const fell = a.fallTop - b.y;
       this.step?.(a, 'land', clamp(-vy / 16, 0.1, 1));
-      if (fell > 10) this.act({ t: 'hurt', id: a.id, d: Math.round((fell - 10) * 7 + 10), by: -1, head: false, w: 'fall', true: true });
+      if (a.soft) a.soft = false;
+      else if (fell > 10) this.act({ t: 'hurt', id: a.id, d: Math.round((fell - 10) * 7 + 10), by: -1, head: false, w: 'fall', true: true });
       a.fallTop = b.y;
     } else if (wasG && !b.ground) a.fallTop = b.y;
     // long drops: the kite opens on its own
@@ -897,12 +1055,16 @@ export class Match {
         } else if (!a.fireHeld) this.step?.(a, 'empty', 1), (a.cool = 0.25);
       }
     } else if (I && s) {
-      if (I.hook) {
+      if (I.rod) this.angle(a, i, dt, moved, from, dir);
+      else if (I.wear) {
+        if (a.use <= 0 && i.fire && !a.hide && a.draw <= 0) (a.use = 0.001), this.step?.(a, 'use', 1);
+        if (a.use > 0 && (a.use += dt / I.use) >= 1) (a.use = 0), this.act({ t: 'wear', id: a.id, on: true }), this.spend(a, s);
+      } else if (I.hook) {
         if (i.fire && !a.fireHeld && a.cool <= 0 && a.draw <= 0 && !a.hook) {
           const cp = Math.cos(a.pitch), d = dir ?? [Math.sin(a.yaw) * cp, Math.sin(a.pitch), Math.cos(a.yaw) * cp], o = from ?? [a.b.x, a.eye, a.b.z], h = this.w.solids.ray(o[0], o[1], o[2], d[0], d[1], d[2], 46);
           if (h && Math.hypot(h.x - a.b.x, h.z - a.b.z) > 2.5) {
             a.hook = { x: h.x, y: h.y, z: h.z, t: 0 };
-            a.rope = null;
+            (a.rope = null), (a.soft = true);
             a.cool = 0.9;
             this.act({ t: 'hook', id: a.id, x: h.x, y: h.y, z: h.z });
             this.spend(a, s);
@@ -945,6 +1107,36 @@ export class Match {
       }
     }
     a.fireHeld = i.fire;
+  }
+  /** the rod: out over water, wait for the pull (sooner where they're rising), keep still */
+  private angle(a: Actor, i: Input, dt: number, moved: number, from?: [number, number, number], dir?: [number, number, number]) {
+    if (a.cast) {
+      if (moved > 2.5 || (a.use > 0.15 && i.fire && !a.fireHeld)) return void ((a.cast = null), (a.use = 0), (a.cool = 0.4));
+      a.use += dt / (a.cast.good ? 2.8 : 5.5);
+      if (a.use < 1) return;
+      this.act({ t: 'land', id: a.id, ...a.cast });
+      (a.cast = null), (a.use = 0), (a.cool = 0.7);
+      return;
+    }
+    if (!i.fire || a.fireHeld || a.cool > 0 || a.draw > 0) return;
+    const cp = Math.cos(a.pitch), d = dir ?? [Math.sin(a.yaw) * cp, Math.sin(a.pitch), Math.cos(a.yaw) * cp], o = from ?? [a.b.x, a.eye, a.b.z];
+    // where the eye meets the sea, or as far out as the line will go
+    let t = d[1] < -0.02 ? (o[1] - 0) / -d[1] : 99;
+    const h = Math.hypot(d[0], d[2]) || 1;
+    t = Math.min(t, 19 / h);
+    const x = o[0] + d[0] * t, z = o[2] + d[2] * t;
+    if (this.w.isl.heightAt(x, z) > -0.35 || !this.w.solids.sees(a.b.x, a.eye, a.b.z, x, 0.3, z)) return void (this.step?.(a, 'empty', 1), (a.cool = 0.4));
+    a.cast = { x, z, good: this.shoals.some((s) => Math.hypot(s.x - x, s.z - z) < 3.2) };
+    a.use = 0.001;
+    this.act({ t: 'cast', id: a.id, x, z });
+  }
+  /** pay the bench to make what's in hand one better */
+  forge(a: Actor): boolean {
+    const s = a.slot, W = s && WEAPONS[s.id];
+    if (!s || !W || s.tier >= W.tiers[1] || a.gold < anvilCost(s.tier)) return false;
+    a.gold -= anvilCost(s.tier);
+    s.tier++;
+    return true;
   }
   spend(a: Actor, s: Slot) {
     if (--s.n <= 0) {
@@ -1002,7 +1194,7 @@ export class Match {
         l = Math.hypot(e[0], e[1], e[2]) || 1;
         const close = l < 1.2;
         const v = close ? d : e.map((x) => x / l);
-        this.act({ t: 'shell', s: { id: 0, x: close ? o[0] : mz[0], y: close ? o[1] : mz[1], z: close ? o[2] : mz[2], vx: v[0] * W.speed, vy: v[1] * W.speed + (W.blast ? 2.5 : 0), vz: v[2] * W.speed, kind: W.blast ? 'pot' : 'long', by: a.id, dmg, g: W.blast ? 16 : 5 } });
+        this.act({ t: 'shell', s: { id: 0, x: close ? o[0] : mz[0], y: close ? o[1] : mz[1], z: close ? o[2] : mz[2], vx: v[0] * W.speed, vy: v[1] * W.speed + (W.blast ? 2.5 : 0), vz: v[2] * W.speed, kind: W.blast ? 'pot' : W.id, by: a.id, dmg, g: W.blast ? 16 : 5 } });
         continue;
       }
       // from the eye first (or the camera), then from the muzzle to whatever that found, so nothing is shot through a wall at your shoulder
@@ -1104,7 +1296,7 @@ export class Match {
   }
   /** build where a ghost stands */
   raise(a: Actor, k: PieceKind, i: number, j: number, l: number, r: number, m: Mat): boolean {
-    if (a.mats[m] < 10) return false;
+    if (this.bare || a.mats[m] < 10) return false;
     const B = this.w.built;
     if (B.get(k, i, j, l, r) || !B.supported(k, i, j, l, r)) return false;
     a.mats[m] -= 10;
@@ -1134,6 +1326,17 @@ export class Match {
   }
   private from = { x: 0, z: 0, r: START_R };
   private bite = 0;
+  private tendT = 0;
+  /** a few times a second: fires warm whoever sits by them, and shields come back in a match without building */
+  private tending() {
+    const d = Math.min(1, this.t - this.tendT);
+    this.tendT = this.t;
+    for (const a of this.actors) {
+      if (!a.alive || a.down || a.air) continue;
+      if (a.hp < 100 && this.fires.some((f) => f.till > this.t && (f.p.x - a.b.x) ** 2 + (f.p.z - a.b.z) ** 2 < 20 && Math.abs(f.p.y - a.b.y) < 3)) this.better(a, 4 * d, 0);
+      if (this.bare && a.sh < 50 && this.t - a.lastHurt > 6) this.better(a, 0, Math.min(50 - a.sh, 9 * d));
+    }
+  }
   private weather(dt: number) {
     const Z = this.zone;
     if (this.free) return;
@@ -1213,6 +1416,7 @@ export class Match {
       for (let q = 0, n = Math.ceil(d / 0.05); q < n; q++) this.move(a, i, d / n);
       this.hands(a, i, d);
     }
+    if (this.lead && (this.frame & 15) === 0) this.tending();
     for (const s of this.skiffs) {
       const d = s.seats[0] === null ? null : this.byId.get(s.seats[0]);
       if (d) continue;
@@ -1267,16 +1471,20 @@ export class Match {
       const t = w ? w.t : h ? h.t : -1;
       if (t >= 0) {
         const x = s.x + dx * t, y = s.y + dy * t, z = s.z + dz * t;
-        if (s.kind === 'long') {
+        const bolt = WEAPONS[s.kind];
+        if (bolt) {
           gone = true;
           if (this.lead) {
-            if (w) this.apply({ t: 'hurt', id: w.a.id, d: Math.round(s.dmg * (w.head ? WEAPONS.longsight.head : 1)), by: s.by, head: w.head, w: 'longsight' });
+            if (w) this.apply({ t: 'hurt', id: w.a.id, d: Math.round(s.dmg * (w.head ? bolt.head : 1)), by: s.by, head: w.head, w: s.kind });
             else if (h?.solid?.ref) { const r = h.solid.ref as Piece | Prop; 'key' in r ? this.apply({ t: 'hitP', id: r.id, d: s.dmg, by: s.by }) : this.apply({ t: 'hitW', id: r.id, d: 40, by: s.by }); }
           }
           this.puffAt?.(x, y, z);
         } else if (s.kind === 'updraft') {
           gone = true;
           if (this.lead) this.apply({ t: 'vent', x, y: y + 0.1, z });
+        } else if (s.kind === 'gale') {
+          gone = true;
+          if (this.lead) this.apply({ t: 'gust', x, y: y + 0.2, z });
         } else if (s.kind === 'nest') {
           gone = true;
           if (this.lead) this.nest(x + (h?.nx ?? 0) * 0.4, y, z + (h?.nz ?? 0) * 0.4, s.by);

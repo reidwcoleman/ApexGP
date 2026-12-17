@@ -14,7 +14,8 @@ import { Fx } from './fx.ts';
 import { Sound } from './audio.ts';
 import { Hud, esc } from './hud.ts';
 import { pieceGeo } from './piecekit.ts';
-import { chestGeo, crateGeo, ferry, stuffGeo } from './lootkit.ts';
+import { bushGeo, chestGeo, crateGeo, ferry, strongGeo, stuffGeo } from './lootkit.ts';
+import { CAPTAINS, FORAGE, anvilCost } from './trade.ts';
 import { Menu } from './menu.ts';
 import { Net } from './net.ts';
 import { Debris } from './debris.ts';
@@ -24,10 +25,10 @@ import { Progress, KITES, TRAILS } from './progress.ts';
 import { skiffGeo, type Skiff } from './ways.ts';
 
 const V = THREE.Vector3;
-export interface Prefs { skin: string; name: string; level: number; sens: number; music: number; sfx: number; crew: number; invert: boolean; mode: number; together: boolean; fill: boolean; keys: Partial<Record<Do, string>>; guide: boolean; full: boolean }
+export interface Prefs { skin: string; name: string; level: number; sens: number; music: number; sfx: number; crew: number; invert: boolean; mode: number; together: boolean; fill: boolean; bare: boolean; keys: Partial<Record<Do, string>>; guide: boolean; full: boolean }
 export interface Mate { id: number; name: string; skin: string; kite: number; trail: number; team?: number }
 const KEY = 'kitefall.v1';
-export const prefs: Prefs = { skin: 'juno', name: '', level: 3, sens: 1, music: 0.55, sfx: 0.9, crew: 40, invert: false, mode: 0, together: true, fill: true, keys: {}, guide: true, full: true, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
+export const prefs: Prefs = { skin: 'juno', name: '', level: 3, sens: 1, music: 0.55, sfx: 0.9, crew: 40, invert: false, mode: 0, together: true, fill: true, bare: false, keys: {}, guide: true, full: true, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
 export const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* private window */ } };
 const EMOTE = ['wave', 'dance', 'cheer3', 'clap'];
 const HOW: Record<string, string> = { skiff: 'ran down', fall: 'misjudged a drop', squall: 'was taken by the squall', blast: 'blew away', axe: 'chopped', '': 'sent home' };
@@ -408,6 +409,10 @@ export class Game {
 
   // ------------------------------------------------------------------------------- a match
   private clearMatch() {
+    for (const o of this.bushes.values()) o.removeFromParent();
+    for (const q of this.casts.values()) q.o.removeFromParent();
+    this.bushes.clear();
+    this.casts.clear();
     for (const a of this.av.values()) a.dispose();
     this.av.clear();
     for (const g of this.gone) g.av.dispose();
@@ -437,7 +442,7 @@ export class Game {
     this.me = null;
   }
   /** crew: the people playing (me first when solo) */
-  begin(seed: number, crew: Mate[], mine: number, lead: boolean, size = 1, total = prefs.crew, join: { team: number; n: number }[] = []) {
+  begin(seed: number, crew: Mate[], mine: number, lead: boolean, size = 1, total = prefs.crew, join: { team: number; n: number }[] = [], bare = false) {
     this.clearMatch();
     for (const s of this.stands.values()) s.av.dispose();
     this.stands.clear();
@@ -461,7 +466,10 @@ export class Game {
       if (a.mine) this.me = a;
     }
     m.size = size;
+    m.bare = bare;
     m.fill(Math.max(0, total - crew.length), this.cast.ids, join);
+    m.garrison(this.cast.ids);
+    this.met.clear();
     m.free = m.teamsLeft < 2;
     this.tip = 0;
     this.tipT = 0;
@@ -515,7 +523,7 @@ export class Game {
   }
   solo() {
     const size = [1, 2, 4][prefs.mode] ?? 1;
-    this.begin(Math.floor(Math.random() * 1e9), [{ ...this.self(), id: 1, team: size > 1 ? 1 : 0 }], 1, true, size, prefs.crew || 40, size > 1 ? [{ team: 1, n: size - 1 }] : []);
+    this.begin(Math.floor(Math.random() * 1e9), [{ ...this.self(), id: 1, team: size > 1 ? 1 : 0 }], 1, true, size, prefs.crew || 40, size > 1 ? [{ team: 1, n: size - 1 }] : [], prefs.bare);
   }
   private trails = new Map<number, number>();
   self(): Mate {
@@ -678,7 +686,8 @@ export class Game {
         if (by === me && v !== me) {
           this.hud.took(v.name, me.kills);
           S.play('elim');
-          this.prog.add('home');
+          if (v.npc) this.prog.add(v.npc === 2 ? 'captain' : 'guard');
+          else this.prog.add('home');
         }
         if (v === me) {
           this.deadT = 0.001;
@@ -716,6 +725,27 @@ export class Game {
       case 'boom': fx.boom(a.x, a.y, a.z, a.r); S.play('boom', [a.x, a.y, a.z]); this.shake = Math.min(1, this.shake + clamp(1 - Math.hypot(a.x - me.b.x, a.z - me.b.z) / 26) * 0.9); break;
       case 'vent': S.play('vent', [a.x, a.y, a.z]); break;
       case 'heal': if (a.id === me.id) S.play('healed'); else S.play('use', this.placeOf(a.id)); { const v = m.byId.get(a.id); if (v) fx.burst(10, () => ({ x: v.b.x + (Math.random() - 0.5) * 0.8, y: v.b.y + Math.random() * 1.4, z: v.b.z + (Math.random() - 0.5) * 0.8, vy: 1.4, life: 0.8, s0: 0.07, s1: 0.02, kind: 1, r: ITEMS[a.item].sh ? 0.4 : 1.6, g: 3, b: ITEMS[a.item].sh ? 2.8 : 0.6 })); } break;
+      case 'buy': { const s = m.shops.find((q) => q.p.id === a.id); if (s) S.play('chest', a.by === me.id ? null : [s.p.x, s.p.y, s.p.z]); break; }
+      case 'light': { const f = m.fires.find((q) => q.p.id === a.id); if (f) S.play('vent', [f.p.x, f.p.y, f.p.z], 0.5); if (a.by === me.id) this.prog.add('fire'); break; }
+      case 'gust':
+        S.play('vent', [a.x, a.y, a.z]);
+        fx.burst(46, () => { const q = Math.random() * 6.28, v = 9 + Math.random() * 9; return { x: a.x, y: a.y + Math.random() * 0.8, z: a.z, vx: Math.cos(q) * v, vy: 2 + Math.random() * 6, vz: Math.sin(q) * v, life: 0.6, s0: 0.3, s1: 1.1, r: 0.9, g: 0.97, b: 1, a: 0.5 }; });
+        for (let n = 0; n < 3; n++) fx.add({ x: a.x, y: a.y + 0.2 + n * 0.5, z: a.z, life: 0.4 + n * 0.1, s0: 0.5, s1: 7, kind: 4, r: 1, g: 1.4, b: 1.6 });
+        break;
+      case 'wear': { const v = m.byId.get(a.id); if (v) S.play('cut', v === me ? null : [v.b.x, v.b.y, v.b.z]), fx.burst(18, () => ({ x: v.b.x + (Math.random() - 0.5), y: v.b.y + Math.random() * 1.7, z: v.b.z + (Math.random() - 0.5), vx: (Math.random() - 0.5) * 4, vy: 1 + Math.random() * 3, vz: (Math.random() - 0.5) * 4, life: 0.9, s0: 0.12, s1: 0.06, r: 0.35, g: 0.6, b: 0.2 })); break; }
+      case 'cast': {
+        const o = new THREE.Mesh((this.ropeG ??= new THREE.CylinderGeometry(0.018, 0.018, 1, 5).rotateX(Math.PI / 2).translate(0, 0, 0.5)), this.ropeM);
+        o.frustumCulled = false;
+        this.w.scene.add(o);
+        this.casts.get(a.id)?.o.removeFromParent();
+        this.casts.set(a.id, { o, x: a.x, z: a.z, t: 0 });
+        S.play('whoosh', a.id === me.id ? null : this.placeOf(a.id));
+        break;
+      }
+      case 'land':
+        fx.burst(16, () => ({ x: a.x, y: 0.1, z: a.z, vx: (Math.random() - 0.5) * 3, vy: 3 + Math.random() * 4, vz: (Math.random() - 0.5) * 3, life: 0.7, s0: 0.14, s1: 0.04, r: 0.85, g: 0.95, b: 1, a: 0.85 }));
+        if (a.id === me.id) S.play('sweet'), this.prog.add('fish');
+        break;
       case 'flare': {
         S.play('lobber', [a.x, a.y, a.z]);
         // a red star, climbing on its own smoke
@@ -798,6 +828,11 @@ export class Game {
   }
   private stepped(a: Actor, k: string, v: number) {
     if (k === 'slide' && a === this.me) this.prog.add('slide');
+    if (k === 'boing') {
+      this.snd.play('vent', a === this.me ? null : [a.b.x, a.b.y, a.b.z]);
+      this.fx.add({ x: a.b.x, y: a.b.y + 0.1, z: a.b.z, life: 0.35, s0: 0.6, s1: 3, kind: 4, r: 1.6, g: 1.2, b: 0.5 });
+      if (a === this.me) this.prog.add('bounce');
+    }
     if (k === 'bump') {
       this.snd.play('crash', a === this.me ? null : [a.b.x, a.b.y, a.b.z], 0.4 + v * 0.6);
       if (a === this.me) this.shake = Math.min(1, this.shake + v * 0.7);
@@ -1016,6 +1051,7 @@ export class Game {
         if (a.build) (a.build = false), this.snd.play('ui');
         else if (can) up('wall');
       }
+      if (m.bare && a.build) (a.build = false), this.snd.play('no'), this.hud.hint('', 'No building in this match');
       if (a.build && w) {
         const o: PieceKind[] = ['wall', 'floor', 'ramp', 'cone'];
         this.kind = o[(o.indexOf(this.kind) + w + 4) % 4];
@@ -1048,9 +1084,9 @@ export class Game {
       if (!a.alive) {
         this.deadT += dt;
         const w = m.byId.get(this.watch);
-        if (!w?.alive && this.deadT > 1.8) this.watch = (m.mates(a).find((q) => q.alive) ?? m.actors.find((q) => q.alive))?.id ?? -1;
+        if (!w?.alive && this.deadT > 1.8) this.watch = (m.mates(a).find((q) => q.alive) ?? m.actors.find((q) => q.alive && !q.npc))?.id ?? -1;
         if (hit('Click')) {
-          const mates = m.mates(a).filter((q) => q.alive), l = mates.length ? mates : m.actors.filter((q) => q.alive), k = l.findIndex((q) => q.id === this.watch);
+          const mates = m.mates(a).filter((q) => q.alive), l = mates.length ? mates : m.actors.filter((q) => q.alive && !q.npc), k = l.findIndex((q) => q.id === this.watch);
           if (l.length) this.watch = l[(k + 1) % l.length].id;
         }
         this.hud.spectating(this.deadT > 1.8 ? m.byId.get(this.watch)?.name ?? '' : '');
@@ -1258,11 +1294,16 @@ export class Game {
         const x = q.x - b.x, z = q.z - b.z, l = Math.hypot(x, z);
         if (l > 2.4 || Math.abs(q.y - b.y) > 1.8) continue;
         // ammunition and timber jump into your pockets; the rest you choose
-        if ((q.kind === 'a' || q.kind === 'm' || q.kind === 'p') && l < 1.7 && q.rest) {
+        if (q.kind === 'f') {
+          const s = l - ((x * d.x + z * d.z) / (l || 1)) * 1.1 + 0.5;
+          if (m.fits(a, q) && s < best) (best = s), (dr = q);
+          continue;
+        }
+        if ('ampgk'.includes(q.kind) && l < 1.7 && q.rest) {
           if (m.fits(a, q) && !this.asked.has(q.id)) this.asked.add(q.id), m.act({ t: 'take', id: q.id, by: a.id });
           continue;
         }
-        if (q.kind === 'a' || q.kind === 'm' || q.kind === 'p') continue;
+        if ('ampgk'.includes(q.kind)) continue;
         const s = l - ((x * d.x + z * d.z) / (l || 1)) * 1.1;
         if (s < best) (best = s), (dr = q);
       }
@@ -1287,9 +1328,18 @@ export class Game {
         this.snd.play('kite');
         this.prog.add('rope');
       }
+    } else if (ch?.lock && !a.keys.includes(ch.lock)) {
+      this.hud.hint('', `Locked. ${CAPTAINS[ch.lock].name} carries the key`);
+      if (go) this.snd.play('no');
     } else if (ch) {
-      this.hud.hint(key('use'), ch.big ? 'Open the supply crate' : 'Open the sea chest');
+      this.hud.hint(key('use'), ch.lock ? 'Unlock the strongbox' : ch.big ? 'Open the supply crate' : 'Open the sea chest');
       if (go) m.act({ t: 'chest', id: ch.id, by: a.id });
+    } else if (dr?.kind === 'f') {
+      const F = FORAGE[dr.item];
+      this.hud.hint(key('use'), `Eat the ${F.name.toLowerCase()} <small>${F.hp ? '+' + F.hp + ' health' : ''}${F.hp && F.sh ? ', ' : ''}${F.sh ? '+' + F.sh + ' shield' : ''}</small>`);
+      if (go && !this.asked.has(dr.id)) this.asked.add(dr.id), m.act({ t: 'take', id: dr.id, by: a.id }), this.prog.add('eat');
+    } else if (!dr && !a.air && !a.swim && this.serve(a, go)) {
+      // (a shop, a bench or a fire)
     } else if (dr) {
       const W = WEAPONS[dr.item], full = !m.fits(a, dr), n = W ? W.name : ITEMS[dr.item].name;
       this.hud.hint(key('use'), `${full ? 'Swap for' : 'Take'} <span style="color:${TIERS[dr.tier].css}">${W ? TIERS[dr.tier].name + ' ' : ''}${n}</span>${dr.n > 1 ? ' ×' + dr.n : ''}`);
@@ -1304,10 +1354,43 @@ export class Game {
     if (this.asked.size > 300) this.asked.clear();
     const W = WEAPONS[a.held], I = a.slot && ITEMS[a.slot.id];
     if (a.reload > 0 && W) this.hud.prog('Reloading', 1 - a.reload);
-    else if (a.use > 0 && I && !I.thrown) this.hud.prog(I.hp ? 'Mending' : 'Drinking', a.use);
+    else if (a.use > 0 && I && !I.thrown) this.hud.prog(I.rod ? (a.use > 0.85 ? 'A bite!' : 'Fishing') : I.wear ? 'Getting in' : I.hp ? 'Mending' : 'Drinking', a.use);
     else this.hud.prog('', 0);
   }
   private asked = new Set<number>();
+  private met = new Set<number>();
+  /** what stands here that can be used */
+  private serve(a: Actor, go: boolean): boolean {
+    const m = this.m!, b = a.b, near = (p: Prop, r: number) => Math.hypot(p.x - b.x, p.z - b.z) < r && Math.abs(p.y - b.y) < 2.2, gold = (n: number) => `<b class="gold">${n} gold</b>`;
+    const s = m.shops.find((q) => near(q.p, 2.2));
+    if (s) {
+      const o = m.offer(s), W = WEAPONS[o.item], can = a.gold >= o.cost;
+      this.hud.hint(can ? key('use') : '', `${can ? 'Buy' : 'For sale:'} <span style="color:${TIERS[o.tier].css}">${W ? TIERS[o.tier].name + ' ' : ''}${W?.name ?? ITEMS[o.item].name}</span>${o.n > 1 ? ' ×' + o.n : ''} for ${gold(o.cost)}${can ? '' : `. You have ${a.gold}`}`);
+      if (go && can && this.t - this.boughtT > 0.5) (this.boughtT = this.t), (a.gold -= o.cost), m.act({ t: 'buy', id: s.p.id, by: a.id }), this.prog.add('buy');
+      else if (go) this.snd.play('no');
+      return true;
+    }
+    const v = m.anvils.find((q) => near(q, 2.4));
+    if (v) {
+      const q = a.slot, W = q && WEAPONS[q.id];
+      if (!W) return this.hud.hint('', 'Workbench: hold a weapon to improve it'), true;
+      if (q.tier >= W.tiers[1]) return this.hud.hint('', `The ${W.name} is as good as it gets`), true;
+      const c = anvilCost(q.tier), can = a.gold >= c;
+      this.hud.hint(can ? key('use') : '', `${can ? 'Make' : 'To make'} it <span style="color:${TIERS[q.tier + 1].css}">${TIERS[q.tier + 1].name}</span> ${can ? 'for' : 'costs'} ${gold(c)}${can ? '' : `. You have ${a.gold}`}`);
+      if (go && m.forge(a)) this.snd.play('metal'), this.snd.play('sweet'), this.fx.burst(16, () => ({ x: v.x, y: v.y + 1.1, z: v.z, vx: (Math.random() - 0.5) * 5, vy: 2 + Math.random() * 4, vz: (Math.random() - 0.5) * 5, g: 2, life: 0.6, s0: 0.05, s1: 0.01, kind: 5, r: 5, b: 0.5 })), this.prog.add('forge');
+      else if (go) this.snd.play('no');
+      return true;
+    }
+    const f = m.fires.find((q) => near(q.p, 2.6));
+    if (f) {
+      const lit = f.till > m.t;
+      this.hud.hint(lit ? '' : key('use'), lit ? (a.hp < 100 ? 'Warming up' : 'A good fire') : 'Light the fire. Sitting by it mends you');
+      if (go && !lit) m.act({ t: 'light', id: f.p.id, by: a.id });
+      return true;
+    }
+    return false;
+  }
+  private boughtT = 0;
 
   // ------------------------------------------------------------------------------- the camera
   private camera(dt: number) {
@@ -1437,6 +1520,53 @@ export class Game {
     }
     this.gone = this.gone.filter((g) => g.t <= 1.5);
   }
+  private strong?: [THREE.BufferGeometry, THREE.BufferGeometry];
+  private bushG?: THREE.BufferGeometry;
+  private bushes = new Map<number, THREE.Mesh>();
+  private casts = new Map<number, { o: THREE.Mesh; x: number; z: number; t: number }>();
+  /** fires, fish, lines in the water, captains' crowns and walking bushes */
+  private sights(dt: number) {
+    const m = this.m!, me = this.me!, c = this.cam.position, t = this.t, fx = this.fx, near = (x: number, z: number, d: number) => (x - c.x) ** 2 + (z - c.z) ** 2 < d * d;
+    for (const f of m.fires) {
+      if (f.till < m.t || !near(f.p.x, f.p.z, 130)) continue;
+      if (Math.random() < dt * 26) fx.add({ x: f.p.x + (Math.random() - 0.5) * 0.4, y: f.p.y + 0.2, z: f.p.z + (Math.random() - 0.5) * 0.4, vy: 1.6 + Math.random(), life: 0.55, s0: 0.3, s1: 0.04, kind: 5, r: 5, g: 1.9, b: 0.35 });
+      if (Math.random() < dt * 5) fx.add({ x: f.p.x, y: f.p.y + 1, z: f.p.z, vx: 0.4, vy: 1.3, life: 3, s0: 0.25, s1: 1, r: 0.5, g: 0.5, b: 0.52, a: 0.3 });
+      fx.now({ x: f.p.x, y: f.p.y + 0.35, z: f.p.z, s0: 2.4 + Math.sin(t * 17) * 0.15, kind: 5, r: 0.75, g: 0.3, b: 0.06 });
+    }
+    for (const s of m.shoals) {
+      if (!near(s.x, s.z, 110)) continue;
+      for (let n = 0; n < 3; n++) { const u = (t * 0.45 + n / 3) % 1; fx.now({ x: s.x, y: 0.12, z: s.z, s0: 0.5 + u * 2.6, kind: 4, r: 0.8, g: 1, b: 1, a: (1 - u) * 0.5 }); }
+      if (Math.random() < dt * 0.6) fx.burst(8, () => ({ x: s.x + (Math.random() - 0.5) * 2, y: 0.15, z: s.z + (Math.random() - 0.5) * 2, vx: (Math.random() - 0.5) * 2, vy: 3 + Math.random() * 2, vz: (Math.random() - 0.5) * 2, life: 0.6, s0: 0.12, s1: 0.04, r: 0.85, g: 0.95, b: 1, a: 0.8 }));
+    }
+    for (const [id, q] of this.casts) {
+      const a = m.byId.get(id);
+      q.t += dt;
+      if (!a?.alive || (a.mine ? !a.cast : q.t > 6.5)) { q.o.removeFromParent(); this.casts.delete(id); continue; }
+      const hx = a.b.x + Math.sin(a.yaw) * 1.5 - Math.cos(a.yaw) * 0.2, hy = a.b.y + 1.9, hz = a.b.z + Math.cos(a.yaw) * 1.5 + Math.sin(a.yaw) * 0.2, u = Math.min(1, q.t / 0.4), bite = a.mine && a.use > 0.85, x = lerp(hx, q.x, u), y = lerp(hy, bite ? -0.15 + Math.sin(t * 22) * 0.1 : 0.08, u), z = lerp(hz, q.z, u);
+      q.o.position.set(hx, hy, hz);
+      q.o.lookAt(x, y, z);
+      q.o.scale.set(0.35, 0.35, Math.max(0.01, Math.hypot(x - hx, y - hy, z - hz)));
+      fx.now({ x, y: y + 0.06, z, s0: 0.12, kind: 0, r: 0.9, g: 0.15, b: 0.1 });
+      if (u >= 1) { const k = (t * (bite ? 2.4 : 0.8)) % 1; fx.now({ x, y: 0.1, z, s0: 0.2 + k * 1.1, kind: 4, r: 1, g: 1.1, b: 1.1, a: 1 - k }); }
+    }
+    for (const a of m.actors) {
+      if (a.npc === 2 && a.alive && near(a.b.x, a.b.z, 160)) {
+        const y = a.b.y + 2.35 + Math.sin(t * 2) * 0.06;
+        for (let n = 0; n < 5; n++) { const q = t * 1.2 + (n / 5) * 6.283; fx.now({ x: a.b.x + Math.cos(q) * 0.26, y: y + (n & 1) * 0.02, z: a.b.z + Math.sin(q) * 0.26, lx: 0, ly: 0.22, lz: 0, s0: 0.05, kind: 3, r: 4, g: 2.4, b: 0.4 }); }
+        fx.now({ x: a.b.x, y, z: a.b.z, s0: 0.6, kind: 5, r: 0.5, g: 0.3, b: 0.05 });
+        if (me.alive && !me.air && !this.met.has(a.id) && Math.hypot(a.b.x - me.b.x, a.b.z - me.b.z) < 32) this.met.add(a.id), this.hud.say(a.name, 'Beat them for the key to the strongbox'), this.snd.play('horn');
+      }
+      const o = this.bushes.get(a.id);
+      if (!a.hide || !a.alive) { if (o) o.removeFromParent(), this.bushes.delete(a.id); continue; }
+      const g = o ?? new THREE.Mesh((this.bushG ??= bushGeo()), this.w.paint), av = this.av.get(a.id);
+      if (!o) (g.castShadow = true), this.w.scene.add(g), this.bushes.set(a.id, g);
+      const sp = Math.hypot(a.b.vx, a.b.vz);
+      g.visible = near(a.b.x, a.b.z, 200);
+      g.position.set(a.b.x, a.b.y - (a.crouch ? 0.35 : 0) + Math.abs(Math.sin(t * 9)) * Math.min(0.12, sp * 0.02), a.b.z);
+      g.rotation.set(Math.sin(t * 9) * Math.min(0.08, sp * 0.015), a.yaw, 0);
+      if (av) av.root.visible = false;
+    }
+  }
   private things(dt: number) {
     const m = this.m!, c = this.cam.position, fx = this.fx, t = this.t, R = this.lean ? 26 : 46;
     // somebody's fire is lit: smoke leans off the chimneys nearby
@@ -1445,7 +1575,10 @@ export class Game {
       if (d < 190) fx.add({ x: q.x + (Math.random() - 0.5) * 0.3, y: q.y, z: q.z, vx: 0.55, vy: 1.1 + Math.random() * 0.3, vz: 0.25, life: 6 + Math.random() * 3, s0: 0.3, s1: 2.2, r: 0.8, g: 0.78, b: 0.8, a: 0.34, vr: 0.2 });
     }
     const use = new Map<string, number>();
-    for (const d of m.drops.values()) {
+    // what each shop is selling turns above it
+    const shelf: Drop[] = [];
+    for (const s of m.shops) if ((s.p.x - c.x) ** 2 + (s.p.z - c.z) ** 2 < 1600) { const o = m.offer(s); shelf.push({ ...o, id: s.p.id, x: s.p.x, y: s.p.y + 2.75, z: s.p.z, vy: 0, rest: true, born: -9 } as Drop); }
+    for (const d of [...m.drops.values(), ...shelf]) {
       const dx = d.x - c.x, dz = d.z - c.z, q = dx * dx + dz * dz;
       if (q > R * R) continue;
       const key = d.kind === 'w' ? d.item + d.tier : d.kind === 'i' ? d.item + ITEMS[d.item].tier : d.kind === 'p' ? 'pennant' : d.item, n = use.get(key) ?? 0;
@@ -1457,7 +1590,7 @@ export class Game {
         this.w.scene.add(L[n]);
       }
       use.set(key, n + 1);
-      const o = L[n], pop = clamp((m.t - d.born) / 0.5), small = d.kind === 'a' || d.kind === 'm';
+      const o = L[n], pop = clamp((m.t - d.born) / 0.5), small = 'amgf'.includes(d.kind);
       o.visible = true;
       o.position.set(d.x, d.y + (small ? 0.04 : 0.45 + Math.sin(t * 2 + d.id) * 0.05) + Math.sin(pop * Math.PI) * 0.7, d.z);
       o.rotation.set(0, small ? d.id : t * 1.1 + d.id, d.kind === 'w' ? 0.25 : 0);
@@ -1481,7 +1614,13 @@ export class Game {
       }
       if (!o) {
         const g = new THREE.Group(), lid = new THREE.Group();
-        if (ch.big) {
+        if (ch.lock) {
+          const G = (this.strong ??= strongGeo()), b = new THREE.Mesh(G[0], this.w.paint), l = new THREE.Mesh(G[1], this.w.paint);
+          b.castShadow = l.castShadow = true;
+          lid.position.set(0, 0.63, -0.42);
+          lid.add(l);
+          g.add(b, lid);
+        } else if (ch.big) {
           const b = new THREE.Mesh((this.crate ??= crateGeo()), this.w.paint);
           b.castShadow = true;
           g.add(b);
@@ -1517,6 +1656,7 @@ export class Game {
         if (q < hd) (hd = q), (hum = ch);
       }
     }
+    this.sights(dt);
     for (const v of m.skiffs) this.boatAt(v, dt);
     for (const l of this.lines) {
       l.t += dt;
@@ -1535,11 +1675,11 @@ export class Game {
       if (!o) (this.shellM[n] = o = new THREE.Mesh(heldGeo('jar'), this.w.paint)), this.w.scene.add(o);
       const k = ITEMS[s.kind] ? s.kind : 'jar';
       o.geometry = heldGeo(k, ITEMS[k].tier);
-      o.visible = s.kind !== 'long';
+      o.visible = !WEAPONS[s.kind];
       o.position.set(s.x, s.y, s.z);
       o.rotation.set(s.t * 9, 0, s.t * 7);
       o.scale.setScalar(1.3);
-      if (s.kind === 'long') {
+      if (WEAPONS[s.kind]) {
         const v = Math.hypot(s.vx, s.vy, s.vz), L = Math.min(14, s.t * v);
         fx.now({ x: s.x - (s.vx / v) * L * 0.5, y: s.y - (s.vy / v) * L * 0.5, z: s.z - (s.vz / v) * L * 0.5, lx: (s.vx / v) * L, ly: (s.vy / v) * L, lz: (s.vz / v) * L, s0: 0.06, kind: 3, r: 5, g: 4, b: 2.4 });
       } else fx.now({ x: s.x, y: s.y, z: s.z, s0: 0.5, kind: 5, r: k === 'jar' ? 1.6 : 0.4, g: k === 'jar' ? 1 : 1.2, b: k === 'jar' ? 0.3 : 1.4 });
@@ -1641,7 +1781,7 @@ export class Game {
     }, this.yaw);
     this.labels(m, me, watched);
     this.hud.vitals(watched, m);
-    this.hud.pockets(watched, this.mat);
+    this.hud.pockets(watched, this.mat, m.bare);
     this.hudT -= dt;
     if (this.hudT <= 0) {
       this.hudT = this.big ? 0.05 : 0.066;
@@ -1666,11 +1806,11 @@ export class Game {
         me.place = won ? 1 : me.place;
         if (won) this.prog.add('win');
         else if (me.place <= 10) this.prog.add('top10');
-        this.prog.earn(Math.round(220 * (1 - (me.place - 1) / Math.max(1, m.size > 1 ? m.actors.length / m.size : m.actors.length))));
+        this.prog.earn(Math.round(220 * (1 - (me.place - 1) / Math.max(1, (m.actors.length - m.actors.filter((q) => q.npc).length) / Math.max(1, m.size)))));
         this.prog.save();
         this.hud.spectating('');
         this.hud.show(false);
-        this.menu.end(me, m.size > 1 ? new Set(m.actors.map((q) => q.team || -q.id)).size : m.actors.length, won, !!this.net);
+        this.menu.end(me, m.size > 1 ? new Set(m.actors.filter((q) => !q.npc).map((q) => q.team || -q.id)).size : m.actors.filter((q) => !q.npc).length, won, !!this.net);
       }
     }
     if (this.state === 'end' && me.alive) this.yaw += dt * 0.25;

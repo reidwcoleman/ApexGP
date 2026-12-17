@@ -1510,9 +1510,17 @@ to images) in the page; the Fish Book collects them. Angler levels: every metre 
 island, scavenge, harvest timber, chalk and copper, build on a 4 m grid, and outlast a closing squall. Its name, island,
 cast, weapons, art, sounds and music are its own. Solo against bots, or a crew of up to eight friends by code.
 
-- World: `island.ts` makes the whole island from a seed as data (land, ten places, roads, buildings as grid pieces, props,
+- World: `island.ts` makes the whole island from a seed as data (land, eighteen places, roads, buildings as grid pieces, props,
   loot); `world.ts` draws it, `solids.ts` collides and casts rays, `structure.ts` holds every piece up (what loses its
   support comes down). `piecekit.ts`, `propkit.ts`, `arms.ts`, `lootkit.ts` are the models, built in code with `geo.ts`.
+- Lands: `LANDS` in `island.ts` says where the snow, desert, marsh, orchard and crater are; `lands(x, z)` gives how much of each
+  is anywhere, and the ground, paint, trees and scatter all ask it. Eight places have a method of their own (`NEW`: frost, souk,
+  city, fair, court, marsh, keep, star). Their models are in `landmarks.ts` (`SPIN` = what turns), their walls in `farWall()` in
+  `piecekit.ts`. A wall skin must not start with b (that means player-built). Snow is ground painted near white.
+- Trade: `trade.ts` has what shops sell (from the seed, the shop and how often it has sold, so every browser agrees), workbench
+  prices, what can be eaten and who the captains are. `services()` in `island.ts` stands shops, benches, fires, tonic casks and
+  strongboxes about. Captains and guards are actors with `npc` set: they don't count in `left` or `teamsLeft`, and a captain
+  drops the key to the strongbox at their `hold`. `Match.bare` is a match without building.
 - Look: `look.ts` (one painted material, the sun's shade baked over the island, the air), `nature.ts` (ground, sea, sky,
   grass, leaves), `post.ts`. A 2048 shadow map covers the near 45 m; beyond it the baked shade takes over.
 - Finishing: `post.ts` is our own chain in five small passes (contact shade, glow, sun shafts, grade, edges + sharpen), no
@@ -1550,6 +1558,8 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
 - Progress: `progress.ts` (levels, the day's errands, kites and trails), in this browser only.
 - Chromebook mode (`?lean` or `?chromebook=1`): no shadow map, AO, bloom or SMAA, fewer pixels and people, shorter distances.
 - Checks (dev server on 5291: `npx vite --port 5291`): `node tools/kitefall/soak.mjs 3 [--lean]` (an autopilot plays whole matches through the real
-  code), `node tools/kitefall/net.mjs [--relay]` (two browsers in a crew), `node tools/kitefall/perf.mjs [?lean]`.
+  code), `node tools/kitefall/net.mjs [--relay]` (two browsers in a crew), `node tools/kitefall/code.mjs
+  [live url]` (a friend types the code in by hand), `node tools/kitefall/lands.mjs` (shops, benches, fires, keys, fishing and the rest,
+  each really used), `node tools/kitefall/perf.mjs [?lean]`.
   `window.kf` is the game; `kf.hold = true` stops the clock and `kf.frame(1/60)` steps it, `kf.eye = [turn, distance, height]`
   looks at the player from outside, `kf.skip(secs)` runs the bots on undrawn.

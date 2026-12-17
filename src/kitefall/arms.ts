@@ -30,6 +30,8 @@ export interface WeaponDef {
   blast?: number;
   /** shots to one pull of the trigger */
   burst?: number;
+  /** hardly anybody hears it */
+  quiet?: boolean;
 }
 export const TIERS = [
   { name: 'Plain', c: 0xa9b4b8, css: '#aab6ba' },
@@ -47,9 +49,12 @@ export const WEAPONS: Record<string, WeaponDef> = {
   sandpiper: { id: 'sandpiper', name: 'Sandpiper', kind: 'pistol', ammo: 'light', dmg: T(25), head: 1.8, rate: 5, mag: 14, reload: 1.35, pellets: 1, spread: [0.4, 1.4, 0.5, 3], kick: 0.6, range: [30, 70, 0.5], auto: false, zoom: 1.2, build: 25, muzzle: [0, 0.085, 0.27], support: [0.01, -0.02, 0.02], tiers: [0, 2] },
   curlew: { id: 'curlew', name: 'Curlew Carbine', kind: 'ar', ammo: 'light', dmg: T(27), head: 1.6, rate: 1.95, burst: 3, mag: 24, reload: 2.3, pellets: 1, spread: [0.12, 1.2, 0.16, 2.2], kick: 0.42, range: [70, 140, 0.65], auto: true, zoom: 1.7, build: 27, muzzle: [0, 0.075, 0.74], support: [0, 0.02, 0.36], tiers: [1, 4] },
   bosun: { id: 'bosun', name: "Bosun's Sixgun", kind: 'pistol', ammo: 'heavy', dmg: T(56), head: 2, rate: 1.45, mag: 6, reload: 2.2, pellets: 1, spread: [0.15, 1.5, 0.9, 3.6], kick: 2.2, range: [45, 95, 0.6], auto: false, zoom: 1.35, build: 45, muzzle: [0, 0.095, 0.36], support: [0.01, -0.02, 0.02], tiers: [2, 4] },
+  harrier: { id: 'harrier', name: 'Harrier', kind: 'ar', ammo: 'heavy', dmg: T(44), head: 1.9, rate: 3, mag: 10, reload: 2.2, pellets: 1, spread: [0.04, 2.0, 0.5, 3], kick: 1.5, range: [110, 200, 0.75], auto: false, zoom: 2.5, build: 34, muzzle: [0, 0.075, 0.8], support: [0, 0.015, 0.38], tiers: [2, 4] },
+  thresher: { id: 'thresher', name: 'Thresher', kind: 'ar', ammo: 'light', dmg: T(18), head: 1.4, rate: 11, mag: 80, reload: 4.8, pellets: 1, spread: [0.9, 2.6, 0.1, 3.6], kick: 0.42, range: [40, 90, 0.55], auto: true, zoom: 1.25, build: 34, muzzle: [0, 0.06, 0.74], support: [0, -0.02, 0.3], tiers: [2, 4] },
+  gannet: { id: 'gannet', name: 'Gannet Crossbow', kind: 'sniper', ammo: 'bolt', dmg: T(74), head: 2, rate: 1, mag: 1, reload: 1.35, pellets: 1, spread: [0, 2.4, 0, 2.4], kick: 1, range: [300, 400, 1], auto: false, zoom: 1.9, build: 40, muzzle: [0, 0.07, 0.5], support: [0, 0.015, 0.3], tiers: [1, 4], speed: 105, quiet: true },
   lobber: { id: 'lobber', name: 'Pot Lobber', kind: 'launcher', ammo: 'pot', dmg: T(82), head: 1, rate: 1, mag: 4, reload: 3, pellets: 1, spread: [0.5, 1, 0, 1], kick: 2, range: [200, 200, 1], auto: false, zoom: 1.2, build: 260, muzzle: [0, 0.08, 0.52], support: [0, 0.0, 0.28], tiers: [3, 4], speed: 30, blast: 4.2 },
 };
-export interface ItemDef { id: string; name: string; use: number; stack: number; hp?: number; hpMax?: number; sh?: number; shMax?: number; c: number; thrown?: boolean; hook?: boolean; flare?: boolean; tier: number; drop: number }
+export interface ItemDef { id: string; name: string; use: number; stack: number; hp?: number; hpMax?: number; sh?: number; shMax?: number; c: number; thrown?: boolean; hook?: boolean; flare?: boolean; rod?: boolean; wear?: boolean; tier: number; drop: number }
 export const ITEMS: Record<string, ItemDef> = {
   wraps: { id: 'wraps', name: 'Sailcloth Wraps', use: 3, stack: 15, hp: 15, hpMax: 75, c: 0xf4ead2, tier: 0, drop: 5 },
   broth: { id: 'broth', name: 'Harbour Broth', use: 7, stack: 3, hp: 100, hpMax: 100, c: 0xe8693a, tier: 2, drop: 1 },
@@ -57,6 +62,11 @@ export const ITEMS: Record<string, ItemDef> = {
   tonic: { id: 'tonic', name: 'Storm Tonic', use: 4, stack: 3, sh: 50, shMax: 100, c: 0x3a8ce8, tier: 2, drop: 1 },
   jar: { id: 'jar', name: 'Thunder Jar', use: 0.4, stack: 6, c: 0xf2c14e, thrown: true, tier: 0, drop: 3 },
   grapnel: { id: 'grapnel', name: 'Grapnel', use: 0.4, stack: 12, c: 0xff6b35, hook: true, tier: 3, drop: 12 },
+  gale: { id: 'gale', name: 'Gale Jar', use: 0.4, stack: 6, c: 0xe9f4ff, thrown: true, tier: 2, drop: 3 },
+  bush: { id: 'bush', name: 'Walking Bush', use: 1.1, stack: 2, c: 0x6fa04a, wear: true, tier: 3, drop: 1 },
+  rod: { id: 'rod', name: 'Fishing Rod', use: 5, stack: 1, c: 0xc99a66, rod: true, tier: 1, drop: 1 },
+  sprat: { id: 'sprat', name: 'Silver Sprat', use: 1, stack: 4, hp: 40, hpMax: 100, c: 0xb9c9d6, tier: 1, drop: 1 },
+  bream: { id: 'bream', name: 'Storm Bream', use: 1, stack: 4, sh: 40, shMax: 100, c: 0x3a8ce8, tier: 2, drop: 1 },
   nest: { id: 'nest', name: "Crow's Nest Jar", use: 0.4, stack: 3, c: 0xd29a5c, thrown: true, tier: 3, drop: 1 },
   flare: { id: 'flare', name: 'Signal Flare', use: 1.1, stack: 2, c: 0xff4a3a, flare: true, tier: 4, drop: 1 },
   updraft: { id: 'updraft', name: 'Updraft Jar', use: 0.4, stack: 4, c: 0xb9e8f0, thrown: true, tier: 3, drop: 2 },
@@ -92,6 +102,15 @@ export function weaponGeo(id: string, tier: number): THREE.BufferGeometry {
     stock(-0.07, 0.24); grip(); guard(); g.tube([[0.02, 0.085, -0.02, 0.005], [0.06, 0.07, -0.025, 0.005]], 5, BRASS).ball(0.064, 0.068, -0.026, 0.011, 1, BRASS); for (const z of [0.27, 0.32, 0.37]) g.box(-0.026, 0.016, z, 0.026, 0.09, z + 0.03, WRAP); g.box(-0.027, 0.014, 0.42, 0.027, 0.092, 0.45, R);
   } else if (id === 'sandpiper') {
     g.box(-0.017, 0.06, -0.045, 0.017, 0.105, 0.2, DARK).box(-0.015, 0.03, -0.03, 0.015, 0.062, 0.14, BRASS); barrel(0.18, 0.27, 0.086, 0.011, BRASS); g.at(0, 0.04, -0.01, 0, 0.22).box(-0.018, -0.14, -0.028, 0.018, 0, 0.026, { ...WOOD, b: 0.01 }).box(-0.02, -0.09, -0.03, 0.02, -0.06, 0.028, R).end(); guard(); g.box(-0.003, 0.105, 0.18, 0.003, 0.118, 0.19, GL);
+  } else if (id === 'harrier') {
+    g.box(-0.022, 0.03, -0.08, 0.022, 0.1, 0.24, DARK).box(-0.026, 0.02, 0.22, 0.026, 0.086, 0.52, { ...WOOD, c: 0x9a6a44, b: 0.011 }); barrel(0.5, 0.8, 0.074, 0.013, DARK); barrel(0.72, 0.8, 0.074, 0.019, BRASS); g.box(-0.005, 0.085, 0.76, 0.005, 0.12, 0.775, BRASS);
+    g.at(0, 0.03, 0.12, 0, 0.1).box(-0.016, -0.11, -0.03, 0.016, 0, 0.03, DARK).end(); stock(-0.07, 0.23, { ...WOOD, c: 0x9a6a44 }); grip(0, { ...WOOD, c: 0x9a6a44 }); guard(); g.at(0, 0.14, -0.03, 0, Math.PI / 2).lathe([[0.018, 0], [0.024, 0.01], [0.02, 0.05], [0.02, 0.15], [0.027, 0.19], [0.023, 0.2]], 14, BRASS).end(); barrel(0.162, 0.168, 0.14, 0.022, GL); for (const z of [0.27, 0.45]) g.box(-0.028, 0.018, z, 0.028, 0.09, z + 0.03, R);
+  } else if (id === 'thresher') {
+    g.box(-0.036, 0.02, -0.08, 0.036, 0.11, 0.26, DARK).box(-0.04, 0.035, 0.0, 0.04, 0.07, 0.18, { ...BRASS, c: 0xc9794a }); for (let n = 0; n < 5; n++) { const a = (n / 5) * 6.2832; barrel(0.24, 0.72, 0.06 + Math.sin(a) * 0.024, 0.009, DARK, 6); g.at(Math.cos(a) * 0.024, 0.06 + Math.sin(a) * 0.024, 0.24, 0, Math.PI / 2).cyl(0, 0, 0, 0.009, 0.009, 0.48, 6, DARK).end(); } for (const z of [0.3, 0.48, 0.68]) barrel(z, z + 0.03, 0.06, 0.042, BRASS, 12);
+    g.at(-0.07, 0.0, 0.08, 0, 0, Math.PI / 2).cyl(0, -0.06, 0, 0.085, 0.085, 0.07, 16, { l: 'plain', c: 0x3f7d76, metal: 0.5 }).end(); stock(-0.07, 0.18); grip(); guard(); g.box(-0.012, 0.11, 0.06, 0.012, 0.15, 0.2, WOOD).box(-0.042, 0.015, 0.2, 0.042, 0.115, 0.235, R).box(-0.02, -0.05, 0.27, 0.02, 0.02, 0.33, WOOD);
+  } else if (id === 'gannet') {
+    g.box(-0.02, 0.03, -0.05, 0.02, 0.075, 0.48, { ...WOOD, b: 0.01 }).box(-0.008, 0.075, 0, 0.008, 0.083, 0.46, BRASS); for (const q of [-1, 1]) g.tube([[0, 0.055, 0.46, 0.014], [q * 0.13, 0.055, 0.45, 0.012], [q * 0.25, 0.055, 0.36, 0.008]], 6, { l: 'plain', c: 0x5fae98, metal: 0.5 }).tube([[q * 0.25, 0.06, 0.36, 0.003], [0, 0.08, 0.1, 0.003]], 4, { l: 'plain', c: 0xf4ead2 });
+    g.at(0, 0.092, 0.1, 0, Math.PI / 2).cyl(0, 0, 0, 0.006, 0.006, 0.4, 6, WOOD).lathe([[0.012, 0.4], [0, 0.45]], 6, DARK).end(); stock(-0.04, 0.2); grip(); guard(); g.box(-0.024, 0.026, 0.2, 0.024, 0.078, 0.24, R); barrel(-0.02, 0.1, 0.125, 0.014, BRASS); barrel(0.098, 0.103, 0.125, 0.012, GL);
   } else if (id === 'curlew') {
     // long and lean: three short barrels round one
     g.box(-0.022, 0.03, -0.08, 0.022, 0.1, 0.2, DARK).box(-0.025, 0.05, -0.04, 0.025, 0.08, 0.14, { ...BRASS, c: 0x5fae98 }).box(-0.023, 0.02, 0.2, 0.023, 0.084, 0.5, { ...WOOD, c: 0x6f4630, b: 0.011 });
@@ -127,6 +146,10 @@ export function itemGeo(id: string): THREE.BufferGeometry {
   } else if (id === 'wraps') g.at(0, 0, 0, 0, 0, Math.PI / 2).lathe([[0, -0.05], [0.045, -0.05], [0.05, -0.045], [0.05, 0.045], [0.045, 0.05], [0, 0.05]], 14, WRAP).lathe([[0.0505, -0.012], [0.053, 0], [0.0505, 0.012]], 14, { l: 'plain', c: 0xd9402f }).end().box(-0.04, -0.06, 0.02, 0.04, -0.045, 0.09, WRAP);
   else if (id === 'broth') g.at(0, -0.06, 0).lathe([[0, 0], [0.07, 0], [0.09, 0.03], [0.092, 0.1], [0.085, 0.115], [0.092, 0.12], [0.078, 0.12], [0.07, 0.1], [0, 0.1]], 16, (i) => (i > 6 ? { l: 'plain', c: 0xe8893a, glow: 0.15 } : { ...BRASS, c: 0xc9794a })).tube([[-0.09, 0.1, 0, 0.006], [-0.07, 0.19, 0, 0.006], [0.07, 0.19, 0, 0.006], [0.09, 0.1, 0, 0.006]], 6, DARK).end();
   else if (id === 'jar' || id === 'updraft') g.at(0, -0.05, 0).lathe([[0, 0], [0.048, 0], [0.056, 0.02], [0.056, 0.09], [0.045, 0.11]], 14, { l: 'plain', c: ITEMS[id].c, glow: 1.2 }).lathe([[0.045, 0.108], [0.052, 0.112], [0.052, 0.14], [0, 0.145]], 14, BRASS).lathe([[0.057, 0.03], [0.06, 0.035], [0.057, 0.04]], 14, DARK).lathe([[0.057, 0.075], [0.06, 0.08], [0.057, 0.085]], 14, DARK).end();
+  else if (id === 'gale') g.at(0, -0.05, 0).lathe([[0, 0], [0.045, 0], [0.06, 0.05], [0.045, 0.1]], 14, { l: 'plain', c: 0xe9f4ff, glow: 0.9 }).lathe([[0.045, 0.098], [0.05, 0.102], [0.05, 0.13], [0, 0.135]], 14, BRASS).end().tube([[0.062, 0.0, 0, 0.005], [0, 0.02, 0.062, 0.005], [-0.062, 0.035, 0, 0.005], [0, 0.05, -0.062, 0.005]], 5, { l: 'plain', c: 0x3aa0e0, glow: 0.6 });
+  else if (id === 'bush') { for (let n = 0; n < 9; n++) g.ball(Math.cos(n * 2.4) * 0.06 * (n % 3), -0.02 + (n % 4) * 0.035, Math.sin(n * 2.4) * 0.06 * (n % 3), 0.06, 1, { l: 'leaves', c: n & 1 ? 0x6fa04a : 0x86b45a }, undefined, true); }
+  else if (id === 'rod') g.tube([[0, 0, -0.15, 0.016], [0, 0.02, 0.4, 0.011], [0, 0.12, 1.1, 0.006], [0, 0.22, 1.5, 0.003]], 7, { l: 'wood', c: 0xc99a66 }).tube([[0, 0.22, 1.5, 0.002], [0, -0.5, 1.55, 0.002]], 3, WRAP).ball(0, -0.52, 1.55, 0.03, 1, { l: 'plain', c: 0xe0432e }).at(0.02, -0.04, 0.02, 0, 0, Math.PI / 2).cyl(0, -0.03, 0, 0.04, 0.04, 0.05, 12, BRASS).end();
+  else if (id === 'sprat' || id === 'bream') { const c = ITEMS[id].c; g.ball(0, 0, 0, [0.045, id === 'bream' ? 0.085 : 0.055, 0.15], 2, { l: 'plain', c, metal: 0.35, glow: id === 'bream' ? 0.25 : 0 }).tri([0, 0, -0.13], [0, 0.08, -0.23], [0, -0.08, -0.23], { l: 'plain', c }, [[0, 0], [1, 1], [1, 0]]).tri([0, -0.08, -0.23], [0, 0.08, -0.23], [0, 0, -0.13], { l: 'plain', c }, [[0, 0], [1, 1], [1, 0]]); for (const x of [-0.035, 0.035]) g.ball(x, 0.02, 0.1, 0.012, 0, { l: 'plain', c: 0x1a1a1a }); }
   else if (id === 'nest') { g.at(0, -0.05, 0).lathe([[0, 0], [0.05, 0], [0.058, 0.02], [0.058, 0.1], [0.045, 0.12]], 14, { l: 'wood', c: 0xd29a5c }).lathe([[0.045, 0.118], [0.052, 0.122], [0.052, 0.15], [0, 0.155]], 14, BRASS).end(); for (let n = 0; n < 8; n++) { const a = (n * Math.PI) / 4; g.box(Math.cos(a) * 0.05 - 0.01, 0.1, Math.sin(a) * 0.05 - 0.01, Math.cos(a) * 0.05 + 0.01, 0.15, Math.sin(a) * 0.05 + 0.01, { l: 'wood', c: 0x9a6a42 }); } }
   else if (id === 'flare') g.at(0, -0.12, 0).lathe([[0, 0], [0.024, 0], [0.026, 0.01], [0.026, 0.22], [0.02, 0.24], [0, 0.245]], 12, (i) => (i < 4 ? { l: 'cloth', c: 0xd9402f } : { l: 'plain', c: 0xffd27a, glow: 1.6 })).lathe([[0.0265, 0.05], [0.029, 0.055], [0.029, 0.085], [0.0265, 0.09]], 12, BRASS).lathe([[0.0265, 0.15], [0.0275, 0.15], [0.0275, 0.18], [0.0265, 0.18]], 12, { l: 'plain', c: 0xf4ead2 }).end();
   else if (id === 'grapnel') { g.tube([[0, 0, -0.08, 0.016], [0, 0, 0.2, 0.016]], 8, DARK).ball(0, 0, 0.2, 0.03, 1, BRASS); for (let n = 0; n < 4; n++) { const a = (n * Math.PI) / 2, c = Math.cos(a), q = Math.sin(a); g.tube([[0, 0, 0.2, 0.012], [c * 0.09, q * 0.09, 0.25, 0.012], [c * 0.13, q * 0.13, 0.17, 0.009], [c * 0.135, q * 0.135, 0.12, 0.002]], 6, BRASS); } for (let n = 0; n < 5; n++) g.at(0, -0.07, -0.02 + n * 0.02).cyl(0, 0, 0, 0.045, 0.045, 0.012, 10, { l: 'cloth', c: 0xd9b777 }).end(); }

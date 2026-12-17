@@ -10,14 +10,14 @@ import type { Skiff } from './ways.ts';
  * hit); everyone moves themselves and says where they are. One reliable line per guest: what happened,
  * in order, and a dozen times a second where everybody is.
  */
-const PREFIX = 'kitefall-v3-', ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAX = 8;
+const PREFIX = 'kitefall-v4-', ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAX = 8;
 const HELD = ['axe', ...Object.keys(WEAPONS), ...Object.keys(ITEMS)];
 export interface CrewOpts { together: boolean }
-interface Bag { s: Actor['slots']; a: Actor['ammo']; m: Actor['mats'] }
+interface Bag { s: Actor['slots']; a: Actor['ammo']; m: Actor['mats']; g?: number }
 type Msg =
   | { t: 'hi'; name: string; skin: string; kite: number; trail: number }
   | { t: 'crew'; crew: Mate[]; you: number; busy: boolean; o: CrewOpts }
-  | { t: 'go'; seed: number; crew: Mate[]; n: number; size: number; join: { team: number; n: number }[] }
+  | { t: 'go'; seed: number; crew: Mate[]; n: number; size: number; join: { team: number; n: number }[]; bare?: boolean }
   | { t: 'greet'; id: number; n: number }
   | { t: 'act'; a: Act }
   | { t: 'now'; a: number[][]; z?: Zone; f?: number; l?: number; v?: number[][] }
@@ -143,15 +143,15 @@ export class Net {
     if (!a) return;
     if (m.t === 'me') {
       if (a.alive) this.place(a, m.a);
-      if (m.b && a.alive) a.bag = { slots: m.b.s, ammo: m.b.a, mats: m.b.m };
+      if (m.b && a.alive) a.bag = { slots: m.b.s, ammo: m.b.a, mats: m.b.m, gold: m.b.g ?? 0 };
       if (m.v && a.ride === m.v[0] && a.seat === 0) this.berth(m.v);
     }
     else if (m.t === 'act') {
       const q = m.a as Act & { by?: number; id?: number };
       // (they speak only for themselves)
       if ('by' in q && q.by !== a.id && q.t !== 'hurt') return;
-      if (['heal', 'hook', 'ride', 'alight', 'flare'].includes(q.t) && q.id !== a.id) return;
-      if (['place', 'edit', 'mend', 'hitP', 'hitW', 'hurt', 'chest', 'take', 'drop', 'shot', 'shell', 'heal', 'up', 'recall', 'ping', 'hook', 'ride', 'alight', 'hitV', 'flare'].includes(q.t)) g.m.apply(q);
+      if (['heal', 'hook', 'ride', 'alight', 'flare', 'wear', 'cast', 'land'].includes(q.t) && q.id !== a.id) return;
+      if (['place', 'edit', 'mend', 'hitP', 'hitW', 'hurt', 'chest', 'take', 'drop', 'shot', 'shell', 'heal', 'up', 'recall', 'ping', 'hook', 'ride', 'alight', 'hitV', 'flare', 'buy', 'light', 'wear', 'cast', 'land'].includes(q.t)) g.m.apply(q);
     }
   }
   private lost(c: DataConnection) {
@@ -169,9 +169,9 @@ export class Net {
     const seed = Math.floor(Math.random() * 1e9), n = this.crew.length, one = prefs.together && n > 0;
     // friends on one crew, made up to a pair or a four; or everyone for themselves
     const size = one ? (n < 2 ? 2 : n === 2 ? 2 : 4) : 1, crew = this.crew.map((q) => ({ ...q, team: one ? 1 : 0 })), total = Math.max(prefs.crew, n), join = one && total > n ? [{ team: 1, n: Math.max(0, size - n) }] : [];
-    this.all({ t: 'go', seed, crew, n: total, size, join });
+    this.all({ t: 'go', seed, crew, n: total, size, join, bare: prefs.bare });
     this.clock = 0;
-    this.g.begin(seed, crew, 1, true, size, total, join);
+    this.g.begin(seed, crew, 1, true, size, total, join, prefs.bare);
   }
   greet(n: number) {
     if (this.host) this.all({ t: 'greet', id: 1, n });
@@ -202,7 +202,7 @@ export class Net {
       this.status = 'That crew is full';
       this.redraw();
     } else if (m.t === 'go') {
-      g.begin(m.seed, m.crew, this.you, false, m.size, m.n, m.join);
+      g.begin(m.seed, m.crew, this.you, false, m.size, m.n, m.join, m.bare);
       g.m!.ask = (a) => this.up && this.send(this.up, { t: 'act', a });
     } else if (m.t === 'greet') g.greet(m.n, m.id);
     else if (!g.m) return;
@@ -315,7 +315,7 @@ export class Net {
       const me = this.g.me;
       if (this.up && me?.alive) {
         const v = me.ride && me.seat === 0 ? m.aboard(me) : null;
-        this.send(this.up, { t: 'me', a: pack(me), ...(v ? { v: packV(v) } : {}), ...(this.beat % 10 === 0 ? { b: { s: me.slots, a: me.ammo, m: me.mats } } : {}) });
+        this.send(this.up, { t: 'me', a: pack(me), ...(v ? { v: packV(v) } : {}), ...(this.beat % 10 === 0 ? { b: { s: me.slots, a: me.ammo, m: me.mats, g: me.gold } } : {}) });
       }
       return;
     }

@@ -22,7 +22,7 @@ export class Menu {
     this.g = g;
     this.faces = faces;
     this.root = el('div', 'menu', '', g.hud.root);
-    el('div', 'mark1 sh', '<h1>Kite<u>fall</u></h1><div class="sub">Forty sailors leap from the sky-ferry. The last one standing keeps their kite.</div>', this.root);
+    el('div', 'mark1 sh', '<h1>Kite<u>fall</u></h1><div class="sub">Eighteen places to land. One kite left flying.</div>', this.root);
     el('a', 'back', 'All games', this.root).setAttribute('href', 'play.html');
     this.who = el('div', 'who sh', '<h2></h2><p></p><div class="cast"></div>', this.root);
     const c = this.who.querySelector('.cast')!;
@@ -88,6 +88,7 @@ export class Menu {
     el('div', '', '', this.kits).style.cssText = 'flex-basis:100%;height:.1em';
     row(TRAILS, p.s.trail, (n) => (n ? `linear-gradient(0deg, ${TRAILS[n].c.map((c) => `rgb(${c.map((v) => Math.round(255 * Math.min(1, v / Math.max(...c)) ** 0.6)).join(' ')})`).join(', ')}${TRAILS[n].c.length < 2 ? ', #fff3dc' : ''})` : 'rgba(255,243,220,.16)'), (n) => (p.s.trail = n), 'trail');
   }
+  private building = () => this.seg('Building', [['On', 0], ['Off', 1]], prefs.bare ? 1 : 0, (v: number) => (prefs.bare = !!v));
   private level = () => this.seg('Bots play like', [['New to it', 0], ['Regulars', 1], ['Experts', 2], ['A mix', 3]], prefs.level, (v) => (prefs.level = v));
   private count = () => this.seg('How many on the ferry', [['20', 20], ['30', 30], ['40', 40]], prefs.crew, (v) => (prefs.crew = v));
   private naming(o: HTMLElement) {
@@ -116,6 +117,7 @@ export class Menu {
     if (n) this.crewed(n, o, s);
     else {
       o.append(this.seg('Sail as', [['Alone', 0], ['A pair', 1], ['A crew of four', 2]], prefs.mode, (v) => (prefs.mode = v)));
+      o.append(this.building());
       o.append(this.level());
       o.append(this.count());
       this.naming(o);
@@ -150,7 +152,8 @@ export class Menu {
     j.style.cssText = 'width:7em;margin:0;font-size:1.3em';
     const join = () => i.value.trim().length === 4 && (this.close(), g.join(i.value.trim().toUpperCase()));
     j.onclick = join;
-    i.onkeydown = (e) => e.key === 'Enter' && join();
+    // (a handler that returns false blocks the key, so this one returns nothing)
+    i.onkeydown = (e) => { if (e.key === 'Enter') join(); };
     const x = el<HTMLButtonElement>('button', 'alt', 'Back', b);
     x.onclick = () => this.close();
     i.focus();
@@ -186,6 +189,7 @@ export class Menu {
     for (const [t, f] of [['Wave', () => g.greet(0)], ['Dance', () => g.greet(1)], ['Leave', () => g.leave()]] as [string, () => void][]) { const b = el<HTMLButtonElement>('button', '', t, w); b.type = 'button'; b.onclick = f; }
     if (n.host) {
       o.append(this.seg('Friends are', [['On my crew', 1], ['Against me', 0]], prefs.together ? 1 : 0, (v: number) => ((prefs.together = !!v), n.hello())));
+      o.append(this.building());
       o.append(this.seg('Bots', [['New', 0], ['Regular', 1], ['Expert', 2], ['Mix', 3]], prefs.level, (v) => (prefs.level = v)));
       o.append(this.seg('On the ferry', [['Just us', 0], ['20', 20], ['40', 40]], prefs.crew === 30 ? 40 : prefs.crew, (v) => (prefs.crew = v)));
     } else el('div', 'note', apart ? 'Every sailor for themselves. The skipper sets sail.' : 'You are all on one crew. The skipper sets sail.', o);

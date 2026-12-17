@@ -45,7 +45,7 @@ function panel(g: Geo, v: string, th: number, p: Paint) {
 
 /** the walls of the strange countries: each keeps the same openings, and dresses them its own way */
 function farWall(g: Geo, skin: string, v: string, lod: number, indoors: boolean): Geo {
-  const th = { log: 0.1, adobe: 0.16, panel: 0.1, glass: 0.05, court: 0.07, fort: 0.17 }[skin] ?? 0.1, gab = v.startsWith('gable'), low = v === 'half' || v === 'crenel', top = low ? 1 : H, b = lod ? 0 : 0.02;
+  const th = { log: 0.1, raft: 0.1, adobe: 0.16, panel: 0.1, glass: 0.05, court: 0.07, fort: 0.17 }[skin] ?? 0.1, gab = v.startsWith('gable'), low = v === 'half' || v === 'crenel', top = low ? 1 : H, b = lod ? 0 : 0.02;
   const t = 1, box = (l: LayerName, c: number, o: Partial<Paint> = {}): Paint => ({ l, c, b, ...o });
   const frame = (p: Paint, d: number) => {
     if (v === 'window') g.box(1.15, 0.92, -d, 2.85, 1.04, d, p).box(1.15, 2.22, -d, 2.85, 2.34, d, p).box(1.15, 1.04, -d, 1.27, 2.22, d, p).box(2.73, 1.04, -d, 2.85, 2.22, d, p);
@@ -53,13 +53,14 @@ function farWall(g: Geo, skin: string, v: string, lod: number, indoors: boolean)
     if (v === 'shop') g.box(0.28, 0.66, -d, 3.72, 0.78, d + 0.06, p).box(0.28, 2.38, -d, 3.72, 2.5, d, p).box(0.28, 0.78, -d, 0.38, 2.4, d, p).box(3.62, 0.78, -d, 3.72, 2.4, d, p);
     if (v === 'arch') g.box(0.36, 0, -d, 0.5, 2.7, d, p).box(3.5, 0, -d, 3.64, 2.7, d, p).box(0.36, 2.66, -d, 3.64, 2.82, d, p);
   };
-  if (skin === 'log') {
+  if (skin === 'log' || skin === 'raft') {
+    const snow = P0(skin === 'log' ? 0xf3f7fb : 0x6b7a3c), trim = skin === 'log' ? 0xe9ddc4 : 0xc9a66a;
     if (gab || lod) panel(g, v, 0.14, { l: 'planks', c: 0xffffff, t });
     if (gab) return g;
     if (!lod) for (const r of wallRects(v)) { const n = Math.max(1, Math.round((r[3] - r[1]) / 0.36)), h = (r[3] - r[1]) / n; for (let q = 0; q < n; q++) g.at(r[0], r[1] + (q + 0.5) * h, 0, 0, 0, -Math.PI / 2).cyl(0, 0, 0, h * 0.54, h * 0.54, r[2] - r[0], 8, { l: 'bark', c: q & 1 ? 0xffffff : 0xe9e9e9, t }).end(); }
-    frame(box('wood', 0xe9ddc4), 0.24);
+    frame(box('wood', trim), 0.24);
     for (const x of [0, G]) g.cyl(x, 0, 0, 0.2, 0.2, top, lod ? 5 : 9, { l: 'bark', c: 0x8a6141 });
-    if (!low && !indoors) { g.box(0, H - 0.1, 0.1, G, H + 0.02, 0.34, P0(0xf3f7fb)); if (v === 'window') g.box(1.1, 1.04, 0.14, 2.9, 1.12, 0.36, P0(0xf3f7fb)).box(1.96, 1.04, -0.03, 2.04, 2.22, 0.03, box('wood', 0xe9ddc4)).box(1.27, 1.04, -0.01, 2.73, 1.3, 0.01, P0(0xffd08a, 0.5)); if (v === 'door') lantern(g, 3.25, 2.1, 0.34); }
+    if (!low && !indoors) { g.box(0, H - 0.1, 0.1, G, H + 0.02, 0.34, snow); if (v === 'window') g.box(1.1, 1.04, 0.14, 2.9, 1.12, 0.36, snow).box(1.96, 1.04, -0.03, 2.04, 2.22, 0.03, box('wood', trim)).box(1.27, 1.04, -0.01, 2.73, 1.3, 0.01, P0(0xffd08a, 0.5)); if (v === 'door') lantern(g, 3.25, 2.1, 0.34); }
   } else if (skin === 'adobe') {
     panel(g, v, th, { l: 'plaster', c: 0xffffff, t, b: 0 });
     if (gab) return g;
@@ -119,7 +120,7 @@ function farWall(g: Geo, skin: string, v: string, lod: number, indoors: boolean)
 const P0 = (c: number, glow = 0): Paint => ({ l: 'plain', c, glow });
 
 function houseWall(g: Geo, s: Style, skin: string, v: string, lod: number, indoors = false): Geo {
-  if (['log', 'adobe', 'panel', 'glass', 'court', 'fort'].includes(skin)) return farWall(g, skin, v, lod, indoors);
+  if (['log', 'raft', 'adobe', 'panel', 'glass', 'court', 'fort'].includes(skin)) return farWall(g, skin, v, lod, indoors);
   const P: Paint = { l: s.l, c: s.c, t: s.t, metal: s.metal };
   panel(g, v, s.th, P);
   if (lod) {
