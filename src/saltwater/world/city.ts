@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { noFarShadow } from './sky';
 import { shareGeometry, type Kit, type KitObject } from '../assets/kit';
 import { makeKitMaterial } from '../render/kitMaterial';
-import { buildMap, overRoad, type CityMap, type Lot, SEA_Y } from './map';
+import { buildMap, roadNet, type CityMap, type Lot, SEA_Y } from './map';
 import { CollisionWorld, type Box } from '../physics/collide';
 import type { LooseProps } from './loose';
 import { LITE } from '../lite/lite';
@@ -254,7 +254,7 @@ export class City {
       nodeWidths.set(n.id, { v, h });
     }
     const slants = m.roads.filter((rd) => rd.slant);
-    const cutBy = (x: number, z: number, more = 0.1) => slants.some((rd) => overRoad(rd, x, z, more));
+    const cutNet = roadNet(slants, 1), cutBy = (x: number, z: number, more = 0.1) => cutNet.any(x, z, more);
     for (const rd of m.roads) {
       if (rd.slant) continue;
       const vert = rd.x0 === rd.x1;
@@ -576,7 +576,7 @@ export class City {
   /** the streets that leave the grid (avenues at an angle, curves), the squares they cut, the land with a shape of its own */
   private offGrid(g: GeoBuilder, marks: GeoBuilder, KERB: number) {
     const m = this.map, grid = m.roads.filter((rd) => !rd.slant);
-    const names = [...new Set(m.roads.filter((rd) => rd.slant).map((rd) => rd.name))];
+    const names = [...new Set(m.roads.filter((rd) => rd.slant).map((rd) => rd.name))], onGrid = roadNet(grid, 8).any;
     /** a band following a line of points between two offsets from it, in short pieces, left out where `skip` says */
     const band = (pts: [number, number][], o0: number, o1: number, y: number, put: (q: number[][]) => void, skip?: (x: number, z: number) => boolean, y1 = y, step = 2, dash = 0) => {
       const n = pts.length, nor = pts.map((_, i) => {
@@ -639,7 +639,6 @@ export class City {
     for (const name of names) {
       const part = m.roads.filter((rd) => rd.name === name && rd.slant), rd = part[0], hw = rd.width / 2;
       const pts: [number, number][] = [[rd.x0, rd.z0], ...part.map((q) => [q.x1, q.z1] as [number, number])];
-      const onGrid = (x: number, z: number, more: number) => grid.some((q) => overRoad(q, x, z, more));
       band(pts, -hw, hw, 0.026, (p) => g.quad(orientUp(p), 'asphalt_02', 7, [0.82, 0.82, 0.84]), undefined, 0.026, 4);
       for (const s of [-1, 1]) {
         band(pts, s * hw, s * (hw + rd.walk), KERB - 0.004, (p) => g.quad(orientUp(p), 'concrete_pavement', 2.4, [1, 1, 0.98]), (x, z) => onGrid(x, z, 0.3), KERB - 0.004, 1);

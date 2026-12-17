@@ -34,12 +34,12 @@ export function layVenues(m: CityMap, rng: (seed: number) => () => number, occ: 
   const P: Places = { spots: [], fair: { x: 0, z: 0, rot: 0 }, nets: [], towels: [], music: [], stages: [], bulbs: [], named: [], walls: [] };
   const props = m.props;
   const busy: Busy[] = [];
-  const free = (x: number, z: number, d: number) => !busy.some((b) => Math.hypot(b.x - x, b.z - z) < b.r + d);
+  const free = (x: number, z: number, d: number) => !busy.some((b) => Math.abs(b.x - x) < b.r + d + 0.01 && Math.hypot(b.x - x, b.z - z) < b.r + d);
   const take = (x: number, z: number, d: number) => void busy.push({ x, z, r: d });
   const put = (type: string, x: number, z: number, rot = 0, o: Partial<PropPlacement> = {}) => void props.push({ type, x, z, rot, ...o });
   /** anything already standing here makes way */
   const clear = (x: number, z: number, d: number, keep = /signal|ramp|jet|light$/) => {
-    for (let i = props.length - 1; i >= 0; i--) if (Math.hypot(props[i].x - x, props[i].z - z) < d && !keep.test(props[i].type)) props.splice(i, 1);
+    for (let i = props.length - 1; i >= 0; i--) if (Math.abs(props[i].x - x) < d + 0.01 && Math.abs(props[i].z - z) < d + 0.01 && Math.hypot(props[i].x - x, props[i].z - z) < d && !keep.test(props[i].type)) props.splice(i, 1);
   };
   const clearBox = (x0: number, z0: number, x1: number, z1: number, keep = /signal|ramp|jet|streetlight/) => {
     for (let i = props.length - 1; i >= 0; i--) { const p = props[i]; if (p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && !keep.test(p.type)) props.splice(i, 1); }
@@ -214,9 +214,9 @@ export function layVenues(m: CityMap, rng: (seed: number) => () => number, occ: 
   const roadLen = (rd: Road) => Math.max(Math.abs(rd.x1 - rd.x0), Math.abs(rd.z1 - rd.z0));
   /** facing the pavement from the road (+) or the road from the pavement (-) */
   const faceOut = (rd: Road, side: number) => (rd.x0 === rd.x1 ? (side > 0 ? Math.PI / 2 : -Math.PI / 2) : side > 0 ? 0 : Math.PI);
-  const nearJunction = (rd: Road, side: number, s: number, d: number) => { const [x, z] = along(rd, side, s, 0); return m.nodes.some((n) => Math.hypot(n.x - x, n.z - z) < d); };
+  const nearJunction = (rd: Road, side: number, s: number, d: number) => { const [x, z] = along(rd, side, s, 0); return m.nodes.some((n) => Math.abs(n.x - x) < d + 0.01 && Math.hypot(n.x - x, n.z - z) < d); };
   const hush = (x: number, z: number, d: number) => {
-    for (let i = m.parked.length - 1; i >= 0; i--) if (Math.hypot(m.parked[i].x - x, m.parked[i].z - z) < d) m.parked.splice(i, 1);
+    for (let i = m.parked.length - 1; i >= 0; i--) if (Math.abs(m.parked[i].x - x) < d + 0.01 && Math.abs(m.parked[i].z - z) < d + 0.01 && Math.hypot(m.parked[i].x - x, m.parked[i].z - z) < d) m.parked.splice(i, 1);
   };
   const lane = (rd: Road, side: number, s: number, len: number): boolean => {
     for (let k = 0; k <= len; k += 3) {
@@ -396,7 +396,7 @@ export function layVenues(m: CityMap, rng: (seed: number) => () => number, occ: 
   m.plazas.forEach((q, n) => {
     const G = 0.01, y = { y: G };
     for (const side of [1, -1]) {
-      const cx = q.x + 21 * side, cz = q.z - 21 * side;
+      const cx = q.x + 21 * side, cz = q.z + (q.up ? 21 : -21) * side;
       if (!m.isLand(cx, cz)) continue;
       clear(cx, cz, 13);
       hush(cx, cz, 11);
@@ -435,10 +435,10 @@ export function layVenues(m: CityMap, rng: (seed: number) => () => number, occ: 
           for (let k = 0; k < 3; k++) spot(sx - 1 + k, sz + f * (1.9 + r() * 0.6), face + Math.PI + (r() - 0.5) * 0.7, pick(['idle', 'talk', 'listen', 'work_table']), { hours: [8, 20], ...y });
         }
       }
-      for (const [dx, dz] of [[-9.5, -9.5], [9.5, 9.5], [-9.5 * side, 9.5 * side]]) if (!m.roadAt(cx + dx, cz + dz)) put(dx > 0 ? 'palm_royal' : 'palm_coco', cx + dx, cz + dz, r() * 6.28);
+      for (const [dx, dz] of [[-9.5, -9.5], [9.5, 9.5], [-9.5 * side, (q.up ? -9.5 : 9.5) * side]]) if (!m.roadAt(cx + dx, cz + dz)) put(dx > 0 ? 'palm_royal' : 'palm_coco', cx + dx, cz + dz, r() * 6.28);
       for (const k of [-1, 0, 1]) P.bulbs.push({ x0: cx - 9, z0: cz + k * 5, x1: cx + 9, z1: cz + k * 5, h: 4.4 });
     }
-    P.named.push({ name: q.name, x: q.x, z: q.z, r: 42, line: ['Meet me at the fountain', 'Nobody here has ever lost a game', 'Bring your own bag'][n] ?? '' });
+    P.named.push({ name: q.name, x: q.x, z: q.z, r: 42, line: ['Meet me at the fountain', 'Nobody here has ever lost a game', 'Bring your own bag', 'Everyone is late for something', 'Order, order', 'Ask what came in this morning', 'Halfway to the beach'][n] ?? '' });
   });
 
   // =================================================================== the parks
