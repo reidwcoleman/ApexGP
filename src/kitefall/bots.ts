@@ -96,7 +96,7 @@ export class Bots {
       const d = (mate.ai as Mind).drop;
       return { x: d.x + (r() - 0.5) * 26, z: d.z + (r() - 0.5) * 26 };
     }
-    if (r() < 0.2) return { x: (r() - 0.5) * 620, z: (r() - 0.5) * 620 };
+    if (r() < 0.2) return { x: (r() - 0.5) * 760, z: (r() - 0.5) * 760 };
     // near the ferry's line, mostly, and never off it by more than a kite can carry
     const dx = f.x1 - f.x0, dz = f.z1 - f.z0, L = Math.hypot(dx, dz), off = (p: { x: number; z: number }) => Math.abs((p.x - f.x0) * dz - (p.z - f.z0) * dx) / L;
     const w = POIS.map((p) => ({ p, v: Math.exp(-off(p) / 150) * (0.4 + r()) * (p.r / 50) })).sort((p, q) => q.v - p.v), p = w[Math.floor(r() ** 1.5 * 6)].p;

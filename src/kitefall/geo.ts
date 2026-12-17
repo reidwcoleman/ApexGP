@@ -61,6 +61,7 @@ export class Geo {
     this.vert(c, nn, q[2][0], q[2][1], p, shade);
     this.vert(d, nn, q[3][0], q[3][1], p, shade);
     this.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+    return this;
   }
   tri(a: number[], b: number[], c: number[], p: Paint, uvs: number[][]) {
     const n = new V(b[0] - a[0], b[1] - a[1], b[2] - a[2]).cross(new V(c[0] - a[0], c[1] - a[1], c[2] - a[2])).normalize().toArray();

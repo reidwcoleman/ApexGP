@@ -301,7 +301,7 @@ export class Hud {
   }
   charts(m: Match, me: { x: number; z: number; yaw: number }, wide: boolean, big: boolean, friends: Actor[], ways?: Ways) {
     this.e.big.hidden = !big;
-    if (big) this.plot(this.big, 1400, 0, 0, 960, m, me, true, friends, ways);
+    if (big) this.plot(this.big, 1400, 0, 0, 1010, m, me, true, friends, ways);
     else this.plot(this.chart, 310, me.x, me.z, wide ? 520 : 210, m, me, false, friends, ways);
     const g = this.comp, W = 680, deg = ((((Math.PI - me.yaw) * 180) / Math.PI) % 360 + 360) % 360;
     g.clearRect(0, 0, W, 52);

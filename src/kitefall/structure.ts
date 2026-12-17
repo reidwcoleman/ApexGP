@@ -34,7 +34,7 @@ export interface Piece extends PieceSpec {
   foot?: boolean;
 }
 
-const YIELD: Record<string, Mat> = { plaster: 'wood', planks: 'wood', thatch: 'wood', tiles: 'stone', slate: 'stone', brick: 'stone', stone: 'stone', ribs: 'metal', bwood: 'wood', bstone: 'stone', bmetal: 'metal' };
+const YIELD: Record<string, Mat> = { plaster: 'wood', planks: 'wood', thatch: 'wood', tiles: 'stone', slate: 'stone', brick: 'stone', stone: 'stone', ribs: 'metal', bwood: 'wood', bstone: 'stone', bmetal: 'metal', log: 'wood', adobe: 'stone', panel: 'stone', glass: 'metal', court: 'wood', fort: 'stone' };
 
 export const keyOf = (kind: PieceKind, i: number, j: number, k: number, rot: number) => (kind === 'wall' ? `w${rot & 1}` : kind === 'floor' ? 'f' : 'r') + `,${i},${j},${k}`;
 
@@ -266,6 +266,7 @@ export function wallRects(v: string): number[][] {
     case 'arch': return [[0, 0, 0.45, H], [T - 0.45, 0, T, H], [0.45, 2.7, T - 0.45, H]];
     case 'shop': return [[0, 0, T, 0.75], [0, 2.4, T, H], [0, 0.75, 0.35, 2.4], [T - 0.35, 0.75, T, 2.4]];
     case 'half': return [[0, 0, T, 1.0]];
+    case 'crenel': return [[0, 0, T, 0.9], [0, 0.9, 1.1, 1.75], [2.1, 0.9, 3.2, 1.75]];
     case 'gableL': return [0, 1, 2, 3].map((n) => [n, 0, n + 1, ((n + 0.5) / 4) * H]);
     case 'gableR': return [0, 1, 2, 3].map((n) => [n, 0, n + 1, (1 - (n + 0.5) / 4) * H]);
     default: return [[0, 0, T, H]];

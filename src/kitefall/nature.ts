@@ -61,6 +61,9 @@ export class Terrain {
             chalk = mix( chalk, chalk * vec3( 0.5, 0.56, 0.42 ), smoothstep( 2.6, 0.2, vW.y ) );
             col = mix( col, chalk, rk ); b = mix( b, rb * 1.4, rk );
           }
+          // snow lies on whatever the map paints white, deepest where it's level
+          { float sn = smoothstep( 0.66, 0.8, min( tone.r, min( tone.g, tone.b ) ) ) * ( 1.0 - smoothstep( 0.34, 0.5, sl + ( nz - 0.5 ) * 0.2 ) ) * ( 1.0 - cob );
+            if ( sn > 0.0 ) { float sk = smoothstep( 0.35, 0.65, sp.r ); col = mix( col, vec3( 0.80, 0.87, 0.97 ) * ( 0.9 + 0.1 * nz * 2.0 ) * ( 0.95 + 0.05 * g2 ) * ( 1.0 - sk * 0.16 ), sn * ( 1.0 - sk * 0.3 ) ); b *= 1.0 - sn * 0.85; } }
           diffuseColor.rgb = col;
           vec3 t1 = normalize( vec3( wn.y, - wn.x, 0.0 ) ), t2 = cross( t1, wn );
           float fade = close;

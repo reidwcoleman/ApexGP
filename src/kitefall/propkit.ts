@@ -2,6 +2,7 @@ import { noise, rng } from './shared.ts';
 import { Geo, type Paint } from './geo.ts';
 import { lantern } from './piecekit.ts';
 import { FURNITURE } from './furniture.ts';
+import { LANDMARKS } from './landmarks.ts';
 
 /** Everything that stands on the island that isn't a build piece: what it looks like, what stops you, what it yields. */
 export interface PropDef {
@@ -32,6 +33,7 @@ function rock(g: Geo, seed: number, lod: number) {
 
 export const PROPS: Record<string, PropDef> = {
   ...FURNITURE,
+  ...LANDMARKS,
   crate: {
     make(g, lod) {
       g.box(-0.5, 0.02, -0.5, 0.5, 1.0, 0.5, { l: 'planks', c: 0xffffff, t: 1 });
@@ -320,6 +322,15 @@ export const TREES: Record<string, TreeDef> = {
     },
     crown: [[0, 1.9, 0, 2.3], [0, 3.1, 0, 2.05], [0, 4.3, 0, 1.75], [0, 5.4, 0, 1.45], [0, 6.5, 0, 1.1], [0, 7.5, 0, 0.8], [0, 8.4, 0, 0.5]],
     form: 1, cards: 98, size: 1.5, hp: 150, colR: 0.3, colH: 6, shade: [2.1, 7.5, 1],
+  },
+  cherry: {
+    trunk(g, lod) {
+      const p: Paint = { l: 'bark', c: 0x6b4a44 }, s = lod ? 5 : 9;
+      g.tube([[0, -0.5, 0, 0.4], [0.1, 0.5, 0, 0.26], [-0.15, 1.6, 0.1, 0.2], [0.2, 2.8, 0, 0.14], [0.5, 4, 0, 0.06]], s, p, false);
+      if (!lod) g.tube([[-0.1, 1.5, 0.1, 0.13], [-1.1, 2.4, 0.4, 0.08], [-1.8, 3.1, 0.3, 0.03]], 6, p, false).tube([[0.05, 2.1, 0, 0.11], [0.5, 2.9, -0.9, 0.07], [0.6, 3.5, -1.5, 0.03]], 6, p, false);
+    },
+    crown: [[0.5, 4.2, 0, 1.5], [-1.6, 3.5, 0.3, 1.15], [0.7, 3.7, -1.4, 1.15], [1.7, 3.6, 0.5, 1.1], [-0.3, 3.9, 1.3, 1.1]],
+    form: 0, cards: 110, size: 1.25, hp: 120, colR: 0.26, colH: 3, shade: [2.5, 4.8, 0.9],
   },
   palm: {
     trunk(g, lod) {

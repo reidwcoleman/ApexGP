@@ -8,6 +8,7 @@ import { Pool, type Inst } from './pool.ts';
 import { Geo } from './geo.ts';
 import { pieceGeo } from './piecekit.ts';
 import { PROPS, TREES } from './propkit.ts';
+import { SPIN } from './landmarks.ts';
 import { Ways } from './ways.ts';
 import { Grass, Sky, Terrain, leafGeo, leafMaterial, makeSea } from './nature.ts';
 
@@ -279,9 +280,25 @@ export class World {
       }
       if (s.on) (this.held.get(s.on) ?? this.held.set(s.on, []).get(s.on)!).push(p);
       if (s.t === 'mill') this.sail(s);
+      if (SPIN[s.t]) this.spin(s);
       this.props.push(p);
     }
   }
+  private spin(s: PropSpec) {
+    const S = SPIN[s.t], g = new Geo();
+    S.make(g);
+    const geo = g.build(), n = geo.getAttribute('position').count;
+    geo.setAttribute('iTint', new THREE.BufferAttribute(new Float32Array(n * 4).fill(1), 4));
+    const m = new THREE.Mesh(geo, this.paint), o = new THREE.Group();
+    m.position.set(0, S.y, S.z);
+    m.castShadow = true;
+    o.add(m);
+    o.position.set(s.x, s.y, s.z);
+    o.rotation.y = s.yaw;
+    this.spins.push({ m, axis: S.axis, v: S.v });
+    this.scene.add(o);
+  }
+  private spins: { m: THREE.Mesh; axis: 'y' | 'z'; v: number }[] = [];
   private sail(s: PropSpec) {
     const g = new Geo();
     for (let n = 0; n < 4; n++) {
@@ -339,6 +356,7 @@ export class World {
     U.uBody.value.copy(focus);
     this.sea.position.set(cam.position.x, 0, cam.position.z);
     this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    for (const o of this.spins) o.m.rotation[o.axis] = t * o.v;
     for (const o of this.sails) o.children[0].rotation.z = t * 0.55 + o.position.x;
     if (this.sun.castShadow) {
       // the shadow map sits ahead of the camera, on whole texels so edges don't crawl

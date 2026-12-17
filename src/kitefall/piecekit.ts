@@ -43,7 +43,83 @@ function panel(g: Geo, v: string, th: number, p: Paint) {
   for (const r of wallRects(v)) g.box(r[0], r[1], -th, r[2], r[3], th, p);
 }
 
+/** the walls of the strange countries: each keeps the same openings, and dresses them its own way */
+function farWall(g: Geo, skin: string, v: string, lod: number, indoors: boolean): Geo {
+  const th = { log: 0.1, adobe: 0.16, panel: 0.1, glass: 0.05, court: 0.07, fort: 0.17 }[skin] ?? 0.1, gab = v.startsWith('gable'), low = v === 'half' || v === 'crenel', top = low ? 1 : H, b = lod ? 0 : 0.02;
+  const t = 1, box = (l: LayerName, c: number, o: Partial<Paint> = {}): Paint => ({ l, c, b, ...o });
+  const frame = (p: Paint, d: number) => {
+    if (v === 'window') g.box(1.15, 0.92, -d, 2.85, 1.04, d, p).box(1.15, 2.22, -d, 2.85, 2.34, d, p).box(1.15, 1.04, -d, 1.27, 2.22, d, p).box(2.73, 1.04, -d, 2.85, 2.22, d, p);
+    if (v === 'door') g.box(1.18, 0, -d, 1.32, 2.45, d, p).box(2.68, 0, -d, 2.82, 2.45, d, p).box(1.1, 2.43, -d - 0.02, 2.9, 2.6, d + 0.02, p);
+    if (v === 'shop') g.box(0.28, 0.66, -d, 3.72, 0.78, d + 0.06, p).box(0.28, 2.38, -d, 3.72, 2.5, d, p).box(0.28, 0.78, -d, 0.38, 2.4, d, p).box(3.62, 0.78, -d, 3.72, 2.4, d, p);
+    if (v === 'arch') g.box(0.36, 0, -d, 0.5, 2.7, d, p).box(3.5, 0, -d, 3.64, 2.7, d, p).box(0.36, 2.66, -d, 3.64, 2.82, d, p);
+  };
+  if (skin === 'log') {
+    if (gab || lod) panel(g, v, 0.14, { l: 'planks', c: 0xffffff, t });
+    if (gab) return g;
+    if (!lod) for (const r of wallRects(v)) { const n = Math.max(1, Math.round((r[3] - r[1]) / 0.36)), h = (r[3] - r[1]) / n; for (let q = 0; q < n; q++) g.at(r[0], r[1] + (q + 0.5) * h, 0, 0, 0, -Math.PI / 2).cyl(0, 0, 0, h * 0.54, h * 0.54, r[2] - r[0], 8, { l: 'bark', c: q & 1 ? 0xffffff : 0xe9e9e9, t }).end(); }
+    frame(box('wood', 0xe9ddc4), 0.24);
+    for (const x of [0, G]) g.cyl(x, 0, 0, 0.2, 0.2, top, lod ? 5 : 9, { l: 'bark', c: 0x8a6141 });
+    if (!low && !indoors) { g.box(0, H - 0.1, 0.1, G, H + 0.02, 0.34, P0(0xf3f7fb)); if (v === 'window') g.box(1.1, 1.04, 0.14, 2.9, 1.12, 0.36, P0(0xf3f7fb)).box(1.96, 1.04, -0.03, 2.04, 2.22, 0.03, box('wood', 0xe9ddc4)).box(1.27, 1.04, -0.01, 2.73, 1.3, 0.01, P0(0xffd08a, 0.5)); if (v === 'door') lantern(g, 3.25, 2.1, 0.34); }
+  } else if (skin === 'adobe') {
+    panel(g, v, th, { l: 'plaster', c: 0xffffff, t, b: 0 });
+    if (gab) return g;
+    if (low) return g.box(-0.1, 0.94, -0.24, G + 0.1, 1.14, 0.24, { l: 'plaster', c: 0xfff2dc, t, b: lod ? 0 : 0.08 });
+    frame(box('wood', 0x2f8f8a), 0.21);
+    if (!indoors) {
+      for (let n = 0; n < 5; n++) g.at(0.4 + n * 0.8, H - 0.5, 0, 0, Math.PI / 2).cyl(0, 0, 0, 0.075, 0.075, 0.5, lod ? 4 : 7, { l: 'bark', c: 0x8a6141 }).end();
+      g.box(0, 0, 0.1, G, 0.3, 0.2, { l: 'plaster', c: 0xb9855a });
+      if (v === 'window' && !lod) { for (let n = 1; n < 6; n++) g.box(1.27 + n * 0.243 - 0.02, 1.04, 0.05, 1.27 + n * 0.243 + 0.02, 2.22, 0.09, box('wood', 0x8a5a3c, { b: 0 })); for (let n = 1; n < 4; n++) g.box(1.27, 1.04 + n * 0.295 - 0.02, 0.04, 2.73, 1.04 + n * 0.295 + 0.02, 0.08, box('wood', 0x8a5a3c, { b: 0 })); }
+      if (v === 'solid') for (const x of [1, 3]) g.box(x - 0.2, 1.3, 0.14, x + 0.2, 1.7, 0.18, P0(0x2f8f8a)).box(x - 0.1, 1.4, 0.175, x + 0.1, 1.6, 0.19, P0(0xe6b23e));
+      if (v === 'shop') for (let n = 0; n < 8; n++) g.at(0.2 + n * 0.45, 2.66, 0.14, 0, 0.45).box(0, 0, 0, 0.45, 0.035, 1.4, { l: 'cloth', c: n & 1 ? 0xf4ead2 : 0xe0893a, sway: 0.03 }).end();
+      if (v === 'door') lantern(g, 3.25, 2.1, 0.3);
+    }
+  } else if (skin === 'court') {
+    const R = box('wood', 0xa8322a), RH: Paint = { ...R, turn: true };
+    panel(g, v, th, { l: 'plaster', c: 0xffffff, t });
+    if (gab) return g.box(0, -0.02, -0.12, G, 0.14, 0.12, RH);
+    for (const x of [0.11, G - 0.11]) g.cyl(x, 0, 0, 0.13, 0.12, top, lod ? 5 : 9, R);
+    g.box(0.2, top - 0.24, -0.1, G - 0.2, top - 0.04, 0.1, RH);
+    if (low) return g;
+    if (v !== 'door' && v !== 'arch') g.box(0.2, 0, -0.1, G - 0.2, 0.8, 0.1, box('planks', 0x6b4a33));
+    frame(R, 0.13);
+    if (v === 'window' && !lod) for (let n = 1; n < 9; n++) g.box(1.27 + n * 0.162 - 0.014, 1.04, -0.03, 1.27 + n * 0.162 + 0.014, 2.22, 0.03, box('wood', 0x6b2a22, { b: 0 }));
+    if (v === 'solid') g.box(1.93, 0.8, -0.09, 2.07, H - 0.24, 0.09, R);
+    if (!indoors && (v === 'door' || v === 'window')) for (const x of v === 'door' ? [0.75, 3.25] : [2]) g.at(x, v === 'door' ? 1.95 : 2.42, 0.32).lathe([[0.06, 0], [0.16, 0.08], [0.18, 0.2], [0.16, 0.32], [0.06, 0.4]], lod ? 6 : 10, P0(0xff5a3a, 1.1)).cyl(0, 0.4, 0, 0.01, 0.01, 0.2, 4, P0(0x2c343b)).end();
+  } else if (skin === 'fort') {
+    panel(g, v, th, { l: 'stone', c: 0xffffff, t });
+    if (gab) return g;
+    const C = box('stone', 0xe9e2d2, { b: lod ? 0 : 0.04 });
+    if (v === 'crenel') return g.box(-0.05, 0.84, -0.26, G + 0.05, 1.0, 0.26, C).box(-0.02, 1.72, -0.24, 1.14, 1.86, 0.24, C).box(2.06, 1.72, -0.24, 3.24, 1.86, 0.24, C);
+    if (low) return g.box(-0.05, 0.95, -0.24, G + 0.05, 1.1, 0.24, C);
+    g.box(0, H - 0.2, -0.24, G, H - 0.02, 0.24, C).box(0, 0, -0.26, G, 0.34, 0.26, C);
+    if (v === 'arch' || v === 'door') g.box(v === 'arch' ? 0.45 : 1.3, 0, -0.27, v === 'arch' ? 3.55 : 2.7, 0.36, 0.27, box('stone', 0x8d877a, { b: 0 }));
+    if (!lod) for (const x of [0, G]) for (let n = 0; n < 5; n++) g.box(x === 0 ? 0 : G - (n & 1 ? 0.35 : 0.5), 0.36 + n * 0.53, -0.21, x === 0 ? (n & 1 ? 0.35 : 0.5) : G, 0.86 + n * 0.53, 0.21, C);
+    frame(C, 0.23);
+    if (v === 'solid') g.box(1.92, 1.1, -0.185, 2.08, 2.3, 0.185, P0(0x24282c)).box(1.75, 1.62, -0.18, 2.25, 1.74, 0.18, P0(0x24282c));
+    if (v === 'window') for (const x of [1.7, 2.0, 2.3]) g.box(x - 0.03, 1.04, -0.03, x + 0.03, 2.22, 0.03, box('plate', 0x3d464c, { metal: 0.5, b: 0 }));
+    if (!indoors && v === 'door') lantern(g, 3.3, 2.1, 0.36);
+  } else {
+    // the city's: pale panels with dark bands, or glass from floor to floor
+    const gl = skin === 'glass', K = P0(gl ? 0xe6ecef : 0x39424c);
+    panel(g, v, th, gl ? { l: 'plate', c: 0xffffff, t, metal: 0.55 } : { l: 'plaster', c: 0xffffff, t });
+    if (gab) return g;
+    if (low) return g.box(-0.02, 0.96, -0.12, G + 0.02, 1.08, 0.12, K);
+    g.box(0, H - 0.24, -0.14, G, H, 0.14, K).box(0, 0, -0.13, G, 0.12, 0.13, K);
+    if (gl) for (const x of [0, 1, 3, G]) g.box(x - 0.04, 0.12, -0.1, x + 0.04, H - 0.24, 0.1, K); else for (const x of [0.06, G - 0.06]) g.box(x - 0.06, 0.12, -0.12, x + 0.06, H - 0.24, 0.12, P0(0xd9dfe2));
+    frame(K, 0.15);
+    if (v === 'window') g.box(1.97, 1.04, -0.03, 2.03, 2.22, 0.03, K);
+    if (!indoors) {
+      g.box(0, H - 0.16, 0.14, G, H - 0.09, 0.165, { l: 'plain', c: 0xffffff, t, glow: 0.9 });
+      if (v === 'shop' || v === 'door') g.box(0.3, 2.62, 0.12, 3.7, 2.92, 0.34, P0(0x1c2430)).box(0.5, 2.69, 0.34, 3.5, 2.85, 0.36, P0([0x35e0ff, 0xff7ad0][v === 'door' ? 1 : 0], 1.7));
+      if (v === 'shop') g.box(0.1, 2.5, 0.1, 3.9, 2.58, 1.1, K);
+    }
+  }
+  return g;
+}
+const P0 = (c: number, glow = 0): Paint => ({ l: 'plain', c, glow });
+
 function houseWall(g: Geo, s: Style, skin: string, v: string, lod: number, indoors = false): Geo {
+  if (['log', 'adobe', 'panel', 'glass', 'court', 'fort'].includes(skin)) return farWall(g, skin, v, lod, indoors);
   const P: Paint = { l: s.l, c: s.c, t: s.t, metal: s.metal };
   panel(g, v, s.th, P);
   if (lod) {

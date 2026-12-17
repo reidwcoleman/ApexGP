@@ -871,7 +871,7 @@ export class Game {
     addEventListener('pointerdown', () => this.snd.start(), { once: true });
     this.hud.root.querySelector('.bigmap canvas')!.addEventListener('click', (e) => {
       const q = e as MouseEvent, b = (q.target as HTMLElement).getBoundingClientRect();
-      this.mark(((q.clientX - b.left) / b.width - 0.5) * 960, ((q.clientY - b.top) / b.height - 0.5) * 960);
+      this.mark(((q.clientX - b.left) / b.width - 0.5) * 1010, ((q.clientY - b.top) / b.height - 0.5) * 1010);
     });
   }
   pause(on: boolean) {

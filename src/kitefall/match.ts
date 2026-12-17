@@ -144,7 +144,7 @@ export type Act =
 
 export interface Zone { x: number; z: number; r: number; nx: number; nz: number; nr: number; phase: number; t: number; closing: boolean }
 const PHASES: [number, number, number, number][] = [[75, 55, 250, 1], [50, 45, 142, 1], [40, 40, 74, 2], [32, 34, 34, 5], [25, 28, 12, 8], [18, 26, 0, 10]];
-export const START_R = 590;
+export const START_R = 620;
 const NAMES = 'tidepool_tom,xJibLord,mossy,captain crunchy,notabarnacle,sprat,Wickett07,lil haddock,RUDDER,ottersocks,saltyknees,breadboat,Nell_B,gullible,fernweh,ahoykay,dockmouse,Anchovy Al,quietkeel,bigkelp,tarn3r,jellied,brinebrain,pip.squeak,Oarsome,zephyrus,kipperkid,moth,lowtide,buoy george,Pilchard,Saltbeard,Marrow,Tidewick,Bosun Bea,Squidge,Hollis,Rooke,Petra,Dunlin,Corky,Ferris,Maud,Jib,Keel Haul,Limpet,Osprey,Tamsin,Nettle,Barnaby,Wren,Cutter,Halyard,Sorrel,Ida Gale,Puffin,Moss,Larkin,Brindle,Scupper,Agnes,Tern,Flotsam,Jetsam,Dory,Haddock,Quill,Spindrift,Mercer,Bracken,Odd Job,Finch,Ballast,Gannetta,Thistle,Cobb'.split(',');
 
 export class Match {
@@ -195,7 +195,7 @@ export class Match {
       if (this.r() < 0.72) this.chests.push({ ...c, id: i + 1, open: false, big: false, fall: 0 });
     });
     const a = this.r() * Math.PI * 2, o = (this.r() - 0.5) * 260, nx = Math.cos(a), nz = Math.sin(a);
-    Object.assign(this.ferry, { x0: -nx * 620 - nz * o, z0: -nz * 620 + nx * o, x1: nx * 620 - nz * o, z1: nz * 620 + nx * o });
+    Object.assign(this.ferry, { x0: -nx * 660 - nz * o, z0: -nz * 660 + nx * o, x1: nx * 660 - nz * o, z1: nz * 660 + nx * o });
     for (const p of w.isl.pieces)
       if (p.kind === 'wall' && (p.v === 'door' || p.v === 'arch' || p.v === 'shop')) {
         const x = p.i * G - HALF, z = p.k * G - HALF;
