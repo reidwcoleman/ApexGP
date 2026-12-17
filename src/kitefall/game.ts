@@ -97,7 +97,6 @@ export class Game {
   private still = 9;
   private hudT = 0;
   private ms = 16;
-  private px = 1;
   private prT = 0;
   private gone: { av: Avatar; t: number; c: [number, number] }[] = [];
   private falls: { o: THREE.Mesh | THREE.Group; t: number; ax: THREE.Vector3; v: number }[] = [];
@@ -106,10 +105,6 @@ export class Game {
   hold = false;
   eye: [number, number, number] | null = null;
   private clock = 0;
-  private easy = 0;
-  private tried = false;
-  private lid = 1;
-  private lidT = 0;
   private baseGone: (p: Piece, fell: boolean) => void = () => {};
 
   constructor(canvas: HTMLCanvasElement, lean: boolean) {
@@ -155,6 +150,7 @@ export class Game {
     const faces = this.portraits();
     this.menu = new Menu(this, faces);
     this.controls();
+    await this.warm(step);
     this.toMenu();
     step(1, 'Ready');
     let last = performance.now();
@@ -162,42 +158,107 @@ export class Game {
       requestAnimationFrame(loop);
       const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
       this.ms = lerp(this.ms, now - last, 0.05);
+      this.ms1 = now - last;
       last = now;
       if (!this.hold) this.frame(dt);
     };
     requestAnimationFrame(loop);
   }
+  /** everything the game can show, shown once behind the loading screen, so nothing is first met in the middle of a fight */
+  private async warm(step: (f: number, s: string) => void) {
+    const { w, r, cam } = this, g = new THREE.Group(), tint = (o: THREE.BufferGeometry) => o;
+    step(0.93, 'Trying the rigging');
+    const one = (geo: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; g.add(o); };
+    const many = (geo: THREE.BufferGeometry, m: THREE.Material) => { const q = geo.clone(), n = geo.getAttribute('position').count; void n; q.setAttribute('iTint', new THREE.InstancedBufferAttribute(new Float32Array([1, 1, 1, 0.5]), 4)); const o = new THREE.InstancedMesh(q, m, 1); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; g.add(o); };
+    const box = heldGeo('axe');
+    for (const m of [w.paint, w.plain, w.fresh]) one(tint(box), m), many(box, m);
+    g.add(new THREE.Mesh(skiffGeo(), w.paint));
+    this.skiffG = (g.children.at(-1) as THREE.Mesh).geometry;
+    for (const id of this.cast.ids) { const a = new Avatar(this.cast, id, w.paint); a.root.position.set(0, -40, 0); g.add(a.root); this.warmed.push(a); }
+    this.ropeM && one((this.ropeG ??= new THREE.CylinderGeometry(0.018, 0.018, 1, 5).rotateX(Math.PI / 2).translate(0, 0, 0.5)), this.ropeM);
+    w.scene.add(g);
+    cam.position.set(0, 60, 0);
+    cam.lookAt(40, 20, 60);
+    cam.updateMatrixWorld();
+    this.ghost.visible = this.boat.visible = true;
+    this.fx.zone(0, 0, 300, true);
+    this.fx.burst(8, (n) => ({ x: 4, y: 58, z: 6, kind: n, life: 1 }));
+    this.deb.prime();
+    w.force = true;
+    w.update(0.016, 1, cam, new V());
+    try { await r.compileAsync(w.scene, cam); } catch { /* compiled as it's met, then */ }
+    for (let n = 0; n < 3; n++) {
+      w.force = true;
+      w.update(0.016, 1 + n, cam, new V());
+      this.fx.update(0.016);
+      this.post.render(0.016);
+      await new Promise((q) => setTimeout(q, 0));
+    }
+    this.ghost.visible = this.boat.visible = false;
+    this.deb.clear();
+    for (const a of this.warmed) a.dispose();
+    this.warmed = [];
+    g.removeFromParent();
+  }
+  private warmed: Avatar[] = [];
   resize() {
-    const cap = this.lean ? 0.72 : Math.min(devicePixelRatio || 1, 1.25);
-    this.r.setPixelRatio(cap * this.px);
+    const d = devicePixelRatio || 1;
+    // the window is always filled at close to its own sharpness; the scene behind it is drawn at whatever the machine can keep up
+    const out = this.lean ? Math.min(d, 1) : Math.min(d, 1.4), most = this.lean ? 0.8 : Math.min(d, 1.35);
+    this.r.setPixelRatio(out);
     this.r.setSize(innerWidth, innerHeight, false);
-    this.post?.size(innerWidth, innerHeight);
+    this.post?.size(innerWidth * most, innerHeight * most);
     this.cam.aspect = innerWidth / innerHeight;
     this.cam.updateProjectionMatrix();
   }
-  /** fewer pixels before fewer frames */
+  // ------------------------------------------------------------------------------- keeping up
+  /** the graphics chip's own clock, where the browser lets us read it */
+  private clockX: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null = null;
+  private asked3: WebGLQuery[] = [];
+  gpu = 0;
+  private late = 0;
+  private fine = 0;
+  private lid = 1;
+  private lidT = 0;
+  /** sixty a second first: sharpness gives way in steps too small to see, and comes back when there's room */
   private govern(dt: number) {
+    if (this.noDraw || this.hold) return;
+    const P = this.post, late = this.ms1 > 21 ? 1 : 0;
+    this.late = lerp(this.late, late, 0.03);
     this.prT += dt;
-    if (this.prT < (this.ms > 24 ? 0.9 : 2.2) || this.noDraw) return;
+    if (this.prT < 0.35) return;
     this.prT = 0;
-    const was = this.px, ao = this.post.ao;
-    // sixty a second first. In order: a few pixels, the contact shade, then more pixels; back again when there's room,
-    // but not straight back to what was just too much
     if (this.t > this.lidT) this.lid = 1;
-    if (this.ms > 18.1) {
-      this.easy = 0;
-      this.lid = Math.min(this.lid, this.px - 0.03);
-      this.lidT = this.t + 50;
-      if (this.px > 0.8) this.px -= this.ms > 22 ? 0.12 : 0.06;
-      else if (ao?.enabled && this.ms > 19.5) ao.enabled = false;
-      else if (this.px > 0.62) this.px = Math.max(0.6, this.px - 0.08);
-    } else if (++this.easy > 2) {
-      this.easy = 0;
-      if (ao && !ao.enabled && !this.tried && this.px > 0.74) (ao.enabled = true), (this.tried = true);
-      else if (this.px < this.lid) this.px = Math.min(this.lid, this.px + 0.05);
+    // late because of the picture, not because of everything else going on
+    const heavy = this.gpu ? this.gpu > 10.5 : true, floor = this.lean ? 0.62 : 0.56;
+    if (this.late > 0.16 && heavy) {
+      this.fine = 0;
+      this.lid = Math.max(floor, P.scale - 0.02);
+      this.lidT = this.t + 25;
+      if (P.scale > floor + 0.005) P.scale = Math.max(floor, P.scale - (this.late > 0.5 ? 0.07 : 0.035));
+      else if (P.ao && this.late > 0.3) P.ao = false;
+      this.late *= 0.6;
+    } else if (this.late < 0.04 && ++this.fine > 4 && (!this.gpu || this.gpu < 12.5)) {
+      if (!P.ao && P.scale > 0.75) P.ao = true;
+      else if (P.scale < this.lid) P.scale = Math.min(1, this.lid, P.scale + 0.025);
     }
-    if (Math.abs(was - this.px) > 0.01) this.resize();
   }
+  private timing(f: () => void) {
+    const gl = this.r.getContext() as WebGL2RenderingContext, X = (this.clockX ??= gl.getExtension('EXT_disjoint_timer_query_webgl2'));
+    if (!X || this.asked3.length > 3 || (this.tick++ & 3)) return f();
+    const q = gl.createQuery()!;
+    gl.beginQuery(X.TIME_ELAPSED_EXT, q);
+    f();
+    gl.endQuery(X.TIME_ELAPSED_EXT);
+    this.asked3.push(q);
+    const o = this.asked3[0];
+    if (!gl.getQueryParameter(o, gl.QUERY_RESULT_AVAILABLE)) return;
+    this.asked3.shift();
+    if (!gl.getParameter(X.GPU_DISJOINT_EXT)) { const v = (gl.getQueryParameter(o, gl.QUERY_RESULT) as number) / 1e6; this.gpu = this.gpu ? lerp(this.gpu, v, 0.12) : v; }
+    gl.deleteQuery(o);
+  }
+  private tick = 0;
+  private ms1 = 16;
 
   // ------------------------------------------------------------------------------- pictures for the HUD
   private shoot(o: THREE.Object3D, cam: THREE.Camera, s: number, gamma = 0.4545): HTMLCanvasElement {
@@ -1332,7 +1393,7 @@ export class Game {
     if (!this.noDraw) {
       this.r.info.reset();
       this.post.set(this.hurtK, this.stormK, this.me && this.state !== 'menu' ? (this.me.alive ? clamp(1 - this.me.hp / 30) * 0.5 : 0) : 0);
-      this.post.render(dt);
+      this.timing(() => this.post.render(dt));
     }
     this.govern(dt);
   }

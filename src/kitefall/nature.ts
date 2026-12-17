@@ -9,65 +9,65 @@ import type { TreeDef } from './propkit.ts';
 
 const GROUND_GLSL = /* glsl */ `
 uniform sampler2D uSplat; uniform sampler2D uTone; uniform sampler2D uNormal; uniform sampler2DArray uTexC; uniform sampler2DArray uTexN; uniform float uTile[20];
-vec3 gTint( vec2 p ) { return texture2D( uTone, p / ${SIZE}.0 + 0.5 ).rgb; }
 `;
 
 export class Terrain {
   readonly group = new THREE.Group();
   private chunks: { x: number; z: number; lod: number; m: THREE.Mesh[] ; r: number; y: number }[] = [];
   constructor(h: Float32Array, lean: boolean) {
-    const mat = dress(new THREE.MeshStandardMaterial({ roughness: 0.95 }), {
+    const mat = dress(new THREE.MeshLambertMaterial(), {
       ground: true,
       key: 'terrain' + lean,
       vertHead: 'uniform sampler2D uHeight; uniform sampler2D uNormal; attribute float skirt;',
       vert: `
         vec2 cell = ( modelMatrix * vec4( position, 1.0 ) ).xz + ${HALF}.0;
         transformed.y = texelFetch( uHeight, ivec2( clamp( cell + 0.01, vec2( 0.0 ), vec2( ${SIZE}.0 ) ) ), 0 ).r - skirt * 6.0;`,
-      fragHead: GROUND_GLSL + `
-        vec4 lay( float l, vec2 p ) { return texture( uTexC, vec3( p * uTile[ int( l ) ], l ) ) * 2.0; }
-        vec3 bump( float l, vec2 p ) { vec3 t = texture( uTexN, vec3( p * uTile[ int( l ) ], l ) ).xyz; return vec3( t.xy * 2.0 - 1.0, t.z ); }`,
+      fragHead: GROUND_GLSL + ` float gSpec = 0.0;
+        // (gradients taken once, outside the branches: each pixel only looks up what is really there)
+        vec2 gx, gy;
+        vec4 lay( float l, vec2 p, float k ) { float t = uTile[ int( l ) ]; return textureGrad( uTexC, vec3( p * t, l ), gx * k * t, gy * k * t ) * 2.0; }
+        vec4 layg( float l, vec2 p, vec2 dx, vec2 dy ) { float t = uTile[ int( l ) ]; return textureGrad( uTexC, vec3( p * t, l ), dx * t, dy * t ) * 2.0; }
+        vec3 bump( float l, vec2 p, vec2 dx, vec2 dy ) { float t = uTile[ int( l ) ]; vec3 q = textureGrad( uTexN, vec3( p * t, l ), dx * t, dy * t ).xyz; return vec3( q.xy * 2.0 - 1.0, q.z ); }`,
       frag: `
         {
-          vec2 uvw = vW.xz / ${SIZE}.0 + 0.5;
+          vec2 uvw = vW.xz / ${SIZE}.0 + 0.5, P = vW.xz; vec3 wx = dFdx( vW ), wy = dFdy( vW ); gx = wx.xz; gy = wy.xz;
           vec3 wn = normalize( texture2D( uNormal, uvw ).xyz * 2.0 - 1.0 );
           vec4 sp = texture2D( uSplat, uvw ); vec3 tone = texture2D( uTone, uvw ).rgb;
-          float d = distance( vW, cameraPosition );
-          vec4 g1 = lay( 0.0, vW.xz ), g2 = lay( 0.0, vW.zx * 0.23 );
-          float gl = mix( g1.g * 0.55 + g2.g * 0.45, g2.g, smoothstep( 20.0, 90.0, d ) );
-          vec3 col = tone * mix( 0.5, 1.12, clamp( gl * 0.75, 0.0, 1.0 ) ) ; vec3 b = bump( 0.0, vW.xz ) * 0.8;
-          // the floor of the woods
-          vec4 lf = lay( 5.0, vW.xz ); float k = smoothstep( 0.25, 0.75, sp.b + ( lf.g - 1.0 ) * 0.22 );
-          col = mix( col, vec3( 0.235, 0.15, 0.065 ) * lf.rgb * mix( vec3( 1.0 ), tone * 6.0, 0.3 ), k * 0.75 );
-          vec4 dt = lay( 3.0, vW.xz ); k = smoothstep( 0.3, 0.62, sp.r + ( g1.g - 1.0 ) * -0.3 );
-          vec3 db = bump( 3.0, vW.xz );
-          col = mix( col, vec3( 0.52, 0.345, 0.18 ) * mix( vec3( 1.0 ), dt.rgb, 0.8 ), k ); b = mix( b, db, k );
-          vec4 cb = mix( lay( 4.0, vW.xz * 0.8 ), vec4( 1.0 ), smoothstep( 14.0, 70.0, d ) * 0.6 ); k = smoothstep( 0.35, 0.6, sp.a + ( cb.g - 1.0 ) * 0.3 );
-          col = mix( col, vec3( 0.40, 0.335, 0.265 ) * mix( vec3( 1.0 ), cb.rgb, 0.7 ) * mix( 0.8, 1.15, g2.g * 0.5 ), k ); b = mix( b, bump( 4.0, vW.xz ), k ); float cob = k;
-          vec4 sd = lay( 2.0, vW.xz ); k = smoothstep( 0.3, 0.7, sp.g );
-          col = mix( col, vec3( 0.86, 0.66, 0.4 ) * mix( vec3( 1.0 ), sd.rgb, 0.7 ), k ); b = mix( b, bump( 2.0, vW.xz ), k );
-          // wet where the sea has just been
-          float wet = 1.0 - smoothstep( 0.25, 0.85, vW.y + 0.18 * sin( uTime * 0.7 + vW.x * 0.05 ) );
-          col *= mix( 1.0, 0.52, wet * step( vW.y, 1.4 ) );
-          // chalk: three-way projected, in beds
-          float sl = 1.0 - wn.y; float nz = texture( uTexC, vec3( vW.xz * 0.021, 1.0 ) ).g;
-          float rk = smoothstep( 0.2, 0.31, sl + ( nz - 0.5 ) * 0.13 );
+          float d = distance( vW, cameraPosition ); bool near = d < 60.0; float close = 1.0 - smoothstep( 38.0, 60.0, d );
+          float g2 = lay( 0.0, P.yx * 0.23, 0.23 ).g, g1 = near ? mix( g2, lay( 0.0, P, 1.0 ).g, close ) : g2;
+          float sl = 1.0 - wn.y, nz = textureLod( uTexC, vec3( P * 0.021, 1.0 ), 0.0 ).g, rk = smoothstep( 0.2, 0.31, sl + ( nz - 0.5 ) * 0.13 );
+          vec3 col = tone * mix( 0.5, 1.12, clamp( ( g1 * 0.55 + g2 * 0.45 ) * 0.75, 0.0, 1.0 ) ), b = vec3( 0.0, 0.0, 1.0 ); float cob = 0.0, k;
+          float wet = ( 1.0 - smoothstep( 0.25, 0.85, vW.y + 0.18 * sin( uTime * 0.7 + vW.x * 0.05 ) ) ) * step( vW.y, 1.4 );
+          if ( rk < 0.995 ) {
+            float top = max( sp.r, max( sp.g, sp.a ) );
+            if ( near && top < 0.5 ) b = bump( 0.0, P, gx, gy ) * 0.8;
+            // the floor of the woods
+            if ( sp.b > 0.1 ) { vec4 lf = lay( 5.0, P, 1.0 ); k = smoothstep( 0.25, 0.75, sp.b + ( lf.g - 1.0 ) * 0.22 ); col = mix( col, vec3( 0.235, 0.15, 0.065 ) * lf.rgb * mix( vec3( 1.0 ), tone * 6.0, 0.3 ), k * 0.75 ); if ( near ) b = mix( b, bump( 5.0, P, gx, gy ), k * 0.7 ); }
+            if ( sp.r > 0.1 ) { k = smoothstep( 0.3, 0.62, sp.r + ( g1 - 1.0 ) * -0.3 ); if ( k > 0.0 ) { col = mix( col, vec3( 0.52, 0.345, 0.18 ) * mix( vec3( 1.0 ), lay( 3.0, P, 1.0 ).rgb, 0.8 ), k ); if ( near ) b = mix( b, bump( 3.0, P, gx, gy ), k ); } }
+            if ( sp.a > 0.1 ) { vec4 cb = mix( lay( 4.0, P * 0.8, 0.8 ), vec4( 1.0 ), smoothstep( 14.0, 70.0, d ) * 0.6 ); k = smoothstep( 0.35, 0.6, sp.a + ( cb.g - 1.0 ) * 0.3 ); cob = k;
+              col = mix( col, vec3( 0.40, 0.335, 0.265 ) * mix( vec3( 1.0 ), cb.rgb, 0.7 ) * mix( 0.8, 1.15, g2 * 0.5 ), k ); if ( near ) b = mix( b, bump( 4.0, P * 0.8, gx * 0.8, gy * 0.8 ) * vec3( 1.25, 1.25, 1.0 ), k ); }
+            if ( sp.g > 0.1 ) { k = smoothstep( 0.3, 0.7, sp.g ); col = mix( col, vec3( 0.86, 0.66, 0.4 ) * mix( vec3( 1.0 ), lay( 2.0, P, 1.0 ).rgb, 0.7 ), k ); if ( near ) b = mix( b, bump( 2.0, P, gx, gy ), k ); }
+            col *= mix( 1.0, 0.52, wet );
+          }
+          // chalk, in beds, laid on from whichever side it faces
           if ( rk > 0.001 ) {
-            vec3 w = pow( abs( wn ), vec3( 3.0 ) ); w /= w.x + w.y + w.z;
-            vec3 q = vW * 0.75;
-            vec3 rc = lay( 18.0, q.zy ).rgb * w.x + lay( 18.0, q.xy ).rgb * w.z + lay( 1.0, q.xz ).rgb * w.y;
-            vec3 rf = lay( 1.0, q.zy * 0.27 ).rgb * w.x + lay( 1.0, q.xy * 0.27 ).rgb * w.z + vec3( w.y );
-            vec3 rb = bump( 18.0, q.zy ) * w.x + bump( 18.0, q.xy ) * w.z + bump( 1.0, q.xz ) * w.y;
+            vec3 w = pow( abs( wn ), vec3( 5.0 ) ); w /= w.x + w.y + w.z; w = max( w - 0.12, 0.0 ); w /= w.x + w.y + w.z;
+            vec3 q = vW * 0.75, rc = vec3( 0.0 ), rb = vec3( 0.0 ); wx *= 0.75; wy *= 0.75;
+            if ( w.x > 0.0 ) rc += layg( 18.0, q.zy, wx.zy, wy.zy ).rgb * w.x, rb += near ? bump( 18.0, q.zy, wx.zy, wy.zy ) * w.x : vec3( 0.0 );
+            if ( w.z > 0.0 ) rc += layg( 18.0, q.xy, wx.xy, wy.xy ).rgb * w.z, rb += near ? bump( 18.0, q.xy, wx.xy, wy.xy ) * w.z : vec3( 0.0 );
+            if ( w.y > 0.0 ) rc += layg( 1.0, q.xz, wx.xz, wy.xz ).rgb * w.y, rb += near ? bump( 1.0, q.xz, wx.xz, wy.xz ) * w.y : vec3( 0.0 );
             float band = 0.5 + 0.5 * sin( vW.y * 1.35 + nz * 5.0 );
-            vec3 chalk = mix( vec3( 0.80, 0.735, 0.62 ), vec3( 0.66, 0.55, 0.44 ), band * 0.5 ) * rc * mix( vec3( 1.0 ), rf, 0.45 );
+            vec3 chalk = mix( vec3( 0.80, 0.735, 0.62 ), vec3( 0.66, 0.55, 0.44 ), band * 0.5 ) * rc * mix( 1.0, nz * 2.0, 0.35 );
             chalk = mix( chalk, chalk * vec3( 0.5, 0.56, 0.42 ), smoothstep( 2.6, 0.2, vW.y ) );
             col = mix( col, chalk, rk ); b = mix( b, rb * 1.4, rk );
           }
           diffuseColor.rgb = col;
           vec3 t1 = normalize( vec3( wn.y, - wn.x, 0.0 ) ), t2 = cross( t1, wn );
-          float fade = 1.0 - smoothstep( 40.0, 160.0, d ) * 0.6;
+          float fade = close;
           vec3 wn2 = normalize( wn + ( t1 * b.x - t2 * b.y ) * 0.9 * fade );
           normal = normalize( ( viewMatrix * vec4( wn2, 0.0 ) ).xyz );
-          roughnessFactor = mix( 0.96, 0.4, wet * step( vW.y, 1.4 ) * 0.8 + cob * 0.15 );
+          // the only shine the ground has: wet sand, and worn cobbles toward the sun
+          { vec3 hv = normalize( normalize( cameraPosition - vW ) + uSun ); float s1 = pow( max( dot( wn2, hv ), 0.0 ), 34.0 ); gSpec = s1 * ( wet * 0.55 + cob * 0.1 ); }
         }`,
     });
     const C = 64, geos = (lean ? [32, 16, 8] : [64, 32, 16, 8]).map((s) => grid(C, s));
@@ -250,13 +250,14 @@ export function makeSea(sky: Sky): THREE.Mesh {
     fragmentShader: `precision highp sampler2DArray; varying vec3 vW; uniform sampler2D uHeight; uniform samplerCube uCube; uniform sampler2DArray uTexC; uniform sampler2D uShade; uniform vec3 kS; ${ATMOS} ${SKY_GLSL}
       float ht( vec2 p ) { vec2 u = clamp( p + ${HALF}.0, vec2( 0.0 ), vec2( ${SIZE - 1}.0 ) ); ivec2 i = ivec2( u ); vec2 f = fract( u );
         return mix( mix( texelFetch( uHeight, i, 0 ).r, texelFetch( uHeight, i + ivec2( 1, 0 ), 0 ).r, f.x ), mix( texelFetch( uHeight, i + ivec2( 0, 1 ), 0 ).r, texelFetch( uHeight, i + ivec2( 1, 1 ), 0 ).r, f.x ), f.y ); }
-      float waves( vec2 p, float t ) { return vn( p * 0.16 + t * 0.12 ) * 1.0 + vn( p * 0.41 - t * vec2( 0.2, 0.13 ) ) * 0.45 + vn( p * 1.1 + t * vec2( 0.3, -0.35 ) ) * 0.2 + vn( p * 2.7 - t * 0.6 ) * 0.08; }
+      float far2 = 0.0;
+      float waves( vec2 p, float t ) { float w = vn( p * 0.16 + t * 0.12 ) + vn( p * 0.41 - t * vec2( 0.2, 0.13 ) ) * 0.45; if ( far2 < 90.0 ) w += vn( p * 1.1 + t * vec2( 0.3, -0.35 ) ) * 0.2 + ( far2 < 40.0 ? vn( p * 2.7 - t * 0.6 ) * 0.08 : 0.04 ); else w += 0.14; return w; }
       void main(){
         float out2 = max( abs( vW.x ), abs( vW.z ) );
         float dep = out2 > ${HALF - 2}.0 ? 9.0 : max( 0.0, vW.y - ht( vW.xz ) );
         if ( dep <= 0.0 ) discard;
         vec3 v = normalize( cameraPosition - vW ); float d = distance( cameraPosition, vW );
-        float t = uTime, e = 0.12 + d * 0.004, amp = 0.34 / ( 1.0 + d * 0.012 );
+        far2 = d; float t = uTime, e = 0.12 + d * 0.004, amp = 0.34 / ( 1.0 + d * 0.012 );
         float w0 = waves( vW.xz, t ); vec3 n = normalize( vec3( ( w0 - waves( vW.xz + vec2( e, 0.0 ), t ) ) / e * amp, 1.0, ( w0 - waves( vW.xz + vec2( 0.0, e ), t ) ) / e * amp ) );
         float dd = 1.0 - exp( - dep * 0.42 );
         vec3 c = mix( vec3( 0.28, 0.72, 0.66 ), vec3( 0.05, 0.34, 0.46 ), dd ); c = mix( c, vec3( 0.018, 0.13, 0.27 ), smoothstep( 4.0, 9.0, dep ) );
@@ -320,7 +321,7 @@ export class Grass {
       }
       g.setAttribute('aO', new THREE.InstancedBufferAttribute(off, 4));
       g.instanceCount = side * side;
-      const m = dress(new THREE.MeshStandardMaterial({ roughness: 0.9, side: THREE.DoubleSide }), {
+      const m = dress(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), {
         ground: true, key: 'grass' + ri,
         uniforms: { uGC: this.cam, uGR: { value: new THREE.Vector2(R, from) } },
         vertHead: `uniform sampler2D uHeight; uniform sampler2D uTone; uniform sampler2D uSplat; uniform vec2 uGC; uniform vec2 uGR; uniform vec3 uBody; attribute vec4 aO; attribute vec2 aB; varying vec3 vG; varying float vT;
@@ -342,7 +343,7 @@ export class Grass {
           transformed.xz += normalize( bd.xz + 0.001 ) * pr * bend * 1.6; transformed.y *= 1.0 - pr * 0.55 * aB.x;
           transformed.x += at.x; transformed.z += at.y; transformed.y += ht( at ) - 0.03;
           vT = aB.x; vec3 tip = mix( vec3( 1.28, 1.22, 0.9 ), vec3( 1.5, 1.2, 0.75 ), aO.z );
-          vG = tn.rgb * mix( vec3( 0.55, 0.6, 0.5 ), tip * ( 1.0 + gust * 0.18 ), aB.x ) * ( 0.88 + aB.y * 0.25 );
+          vG = tn.rgb * vec3( 0.97, 0.86, 1.06 ) * mix( vec3( 0.5, 0.55, 0.48 ), tip * ( 1.0 + gust * 0.18 ), aB.x ) * ( 0.88 + aB.y * 0.25 );
           // little flowers, in drifts
           float fl = step( 0.955, aO.z ) * smoothstep( 0.5, 0.62, patchy ) * step( 0.95, aB.x );
           vG = mix( vG, aO.w < 0.35 ? vec3( 1.0, 0.92, 0.75 ) : aO.w < 0.7 ? vec3( 0.95, 0.5, 0.2 ) : vec3( 0.72, 0.4, 0.8 ), fl );`,
@@ -425,10 +426,10 @@ function leafSheet(): THREE.Texture {
   t.needsUpdate = true;
   return t;
 }
-let leafMat: THREE.MeshStandardMaterial | null = null;
-export function leafMaterial(): THREE.MeshStandardMaterial {
+let leafMat: THREE.MeshLambertMaterial | null = null;
+export function leafMaterial(): THREE.MeshLambertMaterial {
   if (leafMat) return leafMat;
-  leafMat = dress(new THREE.MeshStandardMaterial({ map: leafSheet(), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.85 }), {
+  leafMat = dress(new THREE.MeshLambertMaterial({ map: leafSheet(), alphaTest: 0.42, side: THREE.DoubleSide }), {
     leaf: true, key: 'leaf',
     vertHead: 'attribute vec4 iTint; attribute vec4 aLeaf; varying vec3 vTi; varying vec4 vLf; varying vec3 vLn;',
     vert: `

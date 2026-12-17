@@ -119,6 +119,11 @@ export class Debris {
     });
     if (any) this.holes.instanceMatrix.needsUpdate = true;
   }
+  /** one of each in view, so their shaders are ready */
+  prime() {
+    for (const l of Object.values(this.heaps)) for (const h of l) h.toss(8, 56, 10, 0, 0, 0, 1), h.update(0, this.solids);
+    this.hole(8, 56, 10, 0, 1, 0, 0.1);
+  }
   update(dt: number) {
     for (const l of Object.values(this.heaps)) for (const h of l) h.update(dt, this.solids);
   }

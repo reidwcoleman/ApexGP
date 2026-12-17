@@ -49,6 +49,9 @@ export class World {
   readonly sun = new THREE.DirectionalLight(new THREE.Color(1, 0.86, 0.66), 4.1);
   readonly hemi = new THREE.HemisphereLight(new THREE.Color(0.6, 0.76, 1), new THREE.Color(0.62, 0.5, 0.36), 1.35);
   paint!: THREE.MeshStandardMaterial;
+  /** for what is far off, and for what is going up or coming down */
+  plain!: THREE.MeshLambertMaterial;
+  fresh!: THREE.MeshStandardMaterial;
   private pools: Pool[] = [];
   private pieceP = new Map<string, Pool>();
   private propP = new Map<string, Pool>();
@@ -87,9 +90,13 @@ export class World {
     }
     U.uNear.value = this.q.shadows ? 1 : 0;
     this.hour(0, true);
-    this.paint = dress(new THREE.MeshStandardMaterial({ roughness: 0.9 }), {
-      paint: true, state: true, key: 'paint',
-      vert: 'transformed.xz += uWind * sin( uTime * 2.6 + position.x * 2.0 + position.y ) * 0.06 * aMat.y * max( 0.3, abs( position.x ) );',
+    const sway = 'transformed.xz += uWind * sin( uTime * 2.6 + position.x * 2.0 + position.y ) * 0.06 * aMat.y * max( 0.3, abs( position.x ) );';
+    this.paint = dress(new THREE.MeshStandardMaterial({ roughness: 0.9 }), { paint: true, state: true, key: 'paint', vert: sway });
+    // from a way off nothing painted has any shine to speak of
+    this.plain = dress(new THREE.MeshLambertMaterial(), { paint: true, state: true, key: 'plain', vert: sway });
+    this.fresh = dress(new THREE.MeshStandardMaterial({ roughness: 0.9 }), {
+      paint: true, state: true, key: 'fresh',
+      vert: sway,
       frag: `
         if ( vTint.a < 0.999 ) {
           // going up: it fills in from the bottom, its edge still glowing
@@ -158,6 +165,9 @@ export class World {
     U.kL.value.fromArray(d.lit);
     U.kD.value.fromArray(d.dim);
     U.kS.value.fromArray(d.disc);
+    const sky = (n: number) => d.mid[n] * 0.48 + d.hor[n] * 0.3 + d.zen[n] * 0.12 + d.lit[n] * 0.1;
+    U.kUp.value.set(sky(0), sky(1), sky(2)).multiplyScalar(d.env);
+    U.kDn.value.set(d.hor[0] + d.haze[0], d.hor[1] + d.haze[1], d.hor[2] + d.haze[2]).multiplyScalar(d.env * 0.42);
     U.kCover.value = d.cover;
     U.kGlow.value = d.glow;
     U.kNight.value = n === 4 ? 1 : 0;
@@ -175,7 +185,7 @@ export class World {
     if (!q) {
       const a = pieceGeo(p.kind, p.skin, p.v, 0).build(), b = pieceGeo(p.kind, p.skin, p.v, 1).build();
       const inside = p.v === 'stair';
-      q = new Pool(this.scene, [[{ geo: a, mat: this.paint, far: inside ? 26 : 44, shadow: true }], [{ geo: b, mat: this.paint, far: inside ? 70 : 900, shadow: true }]], 64);
+      q = new Pool(this.scene, [[{ geo: a, mat: this.paint, alt: this.fresh, far: inside ? 26 : 44, shadow: true }], [{ geo: b, mat: this.plain, alt: this.fresh, far: inside ? 70 : 900, shadow: true }]], 64);
       this.pieceP.set(k, q);
       this.pools.push(q);
     }
@@ -209,6 +219,7 @@ export class World {
     if (!s) return;
     // it springs up in under half a second, whatever it's made of; its strength comes in behind
     const seen = p.up < 1 ? (p.up / p.rate) * 2.4 : 1, strong = p.up < 1 ? MAT[p.mat].start + p.up * (p.max - MAT[p.mat].start) : p.max;
+    (p.slot as { q: Pool }).q.dirty = true;
     s.inst.tint[3] = seen < 1 ? Math.max(0.02, seen) : p.hp < strong * 0.97 ? -(1 - p.hp / strong) : 1;
   }
   private hidePiece(p: Piece) {
@@ -233,11 +244,11 @@ export class World {
           const lg = [0, 1, 2].map((l) => leafGeo(tree, l)), lm = leafMaterial(), b = s.t === 'bush';
           q = new Pool(this.scene, b
             ? [[{ geo: lg[0], mat: lm, far: 34, shadow: true }], [{ geo: lg[2], mat: lm, far: 130 * far }]]
-            : [[{ geo: tg[0], mat: trunkMat, far: 44, shadow: true }, { geo: lg[0], mat: lm, far: 44, shadow: true }], [{ geo: tg[1], mat: trunkMat, far: 120 * far, shadow: true }, { geo: lg[1], mat: lm, far: 120 * far, shadow: true }], [{ geo: tg[1], mat: trunkMat, far: 1100 }, { geo: lg[2], mat: lm, far: 1100 }]], 256);
+            : [[{ geo: tg[0], mat: trunkMat, far: 44, shadow: true }, { geo: lg[0], mat: lm, far: 44, shadow: true }], [{ geo: tg[1], mat: this.plain, far: 120 * far, shadow: true }, { geo: lg[1], mat: lm, far: 120 * far, shadow: true }], [{ geo: tg[1], mat: this.plain, far: 1100 }, { geo: lg[2], mat: lm, far: 1100 }]], 256);
         } else {
           const g = [0, 1].map((l) => { const k = new Geo(); def.make(k, l); return k.build(); });
           const near = def.r > 6 ? 130 : Math.min(40, def.far * 0.5);
-          q = new Pool(this.scene, [[{ geo: g[0], mat: this.paint, far: near, shadow: true }], [{ geo: g[1], mat: this.paint, far: def.far, shadow: def.far > 60 }]], 32);
+          q = new Pool(this.scene, [[{ geo: g[0], mat: this.paint, far: near, shadow: true }], [{ geo: g[1], mat: this.plain, far: def.far, shadow: def.far > 60 }]], 32);
         }
         this.propP.set(kind, q);
         this.pools.push(q);
@@ -311,6 +322,7 @@ export class World {
       if (!p.dead) continue;
       p.dead = false;
       p.pool.items.push(p.inst);
+      p.pool.dirty = true;
       p.inst.on = true;
       for (const s of p.solids) this.solids.put(s);
     }
@@ -339,12 +351,19 @@ export class World {
     this.grass?.update(cam.position.x, cam.position.z);
     const n = this.tick++;
     // a third of the pools each frame is plenty at these speeds, all of them when anything moved fast
+    // laid out again only when the eye has moved enough to matter, or something in them changed
+    const f = cam.matrixWorld.elements, moved = (f[12] - this.seen[0]) ** 2 + (f[13] - this.seen[1]) ** 2 + (f[14] - this.seen[2]) ** 2 > 0.16 || f[8] * this.seen[3] + f[9] * this.seen[4] + f[10] * this.seen[5] < 0.99985 || Math.abs(cam.fov - this.seen[6]) > 0.4;
+    if (moved) (this.seen = [f[12], f[13], f[14], f[8], f[9], f[10], cam.fov]), (this.stale = 2);
+    const go = this.stale > 0;
+    if (go) this.stale--;
     this.pools.forEach((p, i) => {
-      if ((i + n) % 2 === 0 || this.force) p.update(cam.position, this.frustum.planes, this.q.dist, this.sun.castShadow ? 40 : 0);
+      if (p.dirty || (go && (i + n) % 2 === 0) || this.force) p.update(cam.position, this.frustum.planes, this.q.dist, this.sun.castShadow ? 40 : 0);
     });
     this.force = false;
     void dt;
   }
   force = true;
+  private seen = [0, 0, 0, 0, 0, 0, 0];
+  private stale = 2;
 }
 const frame = () => new Promise<void>((r) => setTimeout(r, 0));

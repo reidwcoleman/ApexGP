@@ -15,6 +15,8 @@ export interface Lod {
   mat: THREE.Material | THREE.Material[];
   /** used out to here */
   far: number;
+  /** worn instead by anything going up or knocked about (its tint's fourth number isn't 1) */
+  alt?: THREE.Material;
   shadow?: boolean;
 }
 export class Pool {
@@ -52,9 +54,11 @@ export class Pool {
   add(m: THREE.Matrix4, r: number, tint: [number, number, number, number] = [1, 1, 1, 1]): Inst {
     const e = m.elements, i: Inst = { x: e[12], y: e[13], z: e[14], r, m: new Float32Array(e), tint, on: true };
     this.items.push(i);
+    this.dirty = true;
     return i;
   }
   remove(i: Inst) {
+    this.dirty = true;
     i.on = false;
     const k = this.items.indexOf(i);
     if (k >= 0) {
@@ -62,9 +66,27 @@ export class Pool {
       this.items.pop();
     }
   }
+  /** something in here was added, taken away or marked since it was last laid out */
+  dirty = true;
+  private odd: (THREE.InstancedMesh[] | null)[] = [];
+  private oddCap = 48;
+  private oddly(b: number): THREE.InstancedMesh[] {
+    return (this.odd[b] ??= this.lods[b].map((l) => {
+      const g = l.geo.clone();
+      g.setAttribute('iTint', new THREE.InstancedBufferAttribute(new Float32Array(this.oddCap * 4), 4).setUsage(THREE.DynamicDrawUsage));
+      const m = new THREE.InstancedMesh(g, (l.alt ?? l.mat) as THREE.Material, this.oddCap);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.frustumCulled = false;
+      m.castShadow = !!l.shadow;
+      m.receiveShadow = true;
+      this.scene.add(m);
+      return m;
+    }));
+  }
   update(cam: THREE.Vector3, planes: THREE.Plane[], scale: number, shadowR: number) {
+    this.dirty = false;
     if (this.items.length > this.cap) this.grow(Math.ceil(this.items.length * 1.5));
-    const L = this.lods, M = this.meshes, n = new Array(L.length).fill(0);
+    const L = this.lods, M = this.meshes, n = new Array(L.length).fill(0), o = new Array(L.length).fill(0), split = !!L[0][0].alt;
     const far = L.map((l) => (l[0].far * scale) ** 2), end = far[far.length - 1];
     for (const it of this.items) {
       const dx = it.x - cam.x, dy = it.y - cam.y, dz = it.z - cam.z, d = dx * dx + dy * dy + dz * dz;
@@ -76,24 +98,26 @@ export class Pool {
       }
       let b = 0;
       while (d > far[b]) b++;
-      const k = n[b]++;
-      for (const m of M[b]) {
+      const strange = split && it.tint[3] !== 1 && o[b] < this.oddCap, k = strange ? o[b]++ : n[b]++;
+      for (const m of strange ? this.oddly(b) : M[b]) {
         (m.instanceMatrix.array as Float32Array).set(it.m, k * 16);
         (m.geometry.attributes.iTint.array as Float32Array).set(it.tint, k * 4);
       }
     }
-    M.forEach((ms, b) => {
+    const lay = (ms: THREE.InstancedMesh[], c: number) => {
       for (const m of ms) {
-        m.count = n[b];
-        m.visible = n[b] > 0;
-        if (!n[b]) continue;
+        m.count = c;
+        m.visible = c > 0;
+        if (!c) continue;
         const a = m.geometry.attributes.iTint as THREE.InstancedBufferAttribute;
         m.instanceMatrix.clearUpdateRanges();
         a.clearUpdateRanges();
-        m.instanceMatrix.addUpdateRange(0, n[b] * 16);
-        a.addUpdateRange(0, n[b] * 4);
+        m.instanceMatrix.addUpdateRange(0, c * 16);
+        a.addUpdateRange(0, c * 4);
         m.instanceMatrix.needsUpdate = a.needsUpdate = true;
       }
-    });
+    };
+    M.forEach((ms, b) => lay(ms, n[b]));
+    if (split) this.odd.forEach((ms, b) => ms && lay(ms, o[b]));
   }
 }

@@ -21,6 +21,8 @@ export const DAYS: Day[] = [
 ];
 export const U = {
   kH: { value: new THREE.Vector3() }, kM: { value: new THREE.Vector3() }, kZ: { value: new THREE.Vector3() }, kG: { value: new THREE.Vector3() }, kL: { value: new THREE.Vector3() }, kD: { value: new THREE.Vector3() }, kS: { value: new THREE.Vector3() },
+  /** the sky's own light on matte things, from above and from below */
+  kUp: { value: new THREE.Vector3() }, kDn: { value: new THREE.Vector3() },
   kCover: { value: 0 },
   kGlow: { value: 1 },
   kNight: { value: 0 },
@@ -88,7 +90,7 @@ export function patchChunks() {
   const i = C.lights_fragment_begin.indexOf('NUM_DIR_LIGHTS');
   const j = C.lights_fragment_begin.indexOf('RE_Direct( directLight', i);
   C.lights_fragment_begin = C.lights_fragment_begin.slice(0, j) + '\n#ifdef KF\n directLight.color *= kfSun;\n#endif\n' + C.lights_fragment_begin.slice(j);
-  C.aomap_fragment += '\n#ifdef KF\n reflectedLight.indirectDiffuse *= kfAmb * mix( vec3( 1.0 ), vec3( 1.32, 1.0, 0.72 ), kfIn ); reflectedLight.indirectSpecular *= kfAmb * kfAmb;\n#endif\n';
+  C.aomap_fragment += '\n#ifdef KF\n #ifdef KF_MATTE\n  reflectedLight.indirectDiffuse += diffuseColor.rgb * mix( kDn, kUp, ( vec4( normal, 0.0 ) * viewMatrix ).y * 0.5 + 0.5 );\n#endif\n reflectedLight.indirectDiffuse *= kfAmb * mix( vec3( 1.0 ), vec3( 1.32, 1.0, 0.72 ), kfIn ); reflectedLight.indirectSpecular *= kfAmb * kfAmb;\n#endif\n';
   C.fog_fragment = '#ifdef KF\n gl_FragColor.rgb = kfAir( gl_FragColor.rgb, vW ); if ( ! ( dot( gl_FragColor.rgb, vec3( 1.0 ) ) < 400.0 ) ) gl_FragColor.rgb = vec3( 0.2 );\n#else\n' + C.fog_fragment + '\n#endif\n';
 }
 
@@ -109,8 +111,10 @@ export interface DressOpt {
 }
 
 /** give a standard material the island's shading */
-export function dress<T extends THREE.MeshStandardMaterial>(m: T, o: DressOpt = {}): T {
+export function dress<T extends THREE.MeshStandardMaterial | THREE.MeshLambertMaterial>(m: T, o: DressOpt = {}): T {
+  const matte = !(m as THREE.MeshStandardMaterial).isMeshStandardMaterial;
   m.defines = { ...(m.defines ?? {}), KF: '' };
+  if (matte) m.defines.KF_MATTE = '';
   if (o.leaf) m.defines.KF_LEAF = '';
   if (o.ground) m.defines.KF_GROUND = '';
   m.onBeforeCompile = (s) => {
@@ -141,22 +145,22 @@ export function dress<T extends THREE.MeshStandardMaterial>(m: T, o: DressOpt = 
         vec4 tn = texture( uTexN, tc );`
       : '';
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nprecision highp sampler2DArray; uniform float kGlow;\nvarying vec3 vW; varying vec3 vNW;\n${ATMOS}\n${SHADE}\n${o.paint ? `uniform sampler2DArray uTexC; uniform sampler2DArray uTexN; uniform float uTile[ ${TILE.length} ]; varying vec4 vCol; varying vec4 vMat; varying vec2 vUvm;${o.state ? 'varying vec4 vTint;' : ''}
+      .replace('#include <common>', `#include <common>\nprecision highp sampler2DArray; uniform float kGlow; uniform vec3 kUp; uniform vec3 kDn; uniform vec3 kS;\nvarying vec3 vW; varying vec3 vNW;\n${ATMOS}\n${SHADE}\n${o.paint ? `uniform sampler2DArray uTexC; uniform sampler2DArray uTexN; uniform float uTile[ ${TILE.length} ]; varying vec4 vCol; varying vec4 vMat; varying vec2 vUvm;${o.state ? 'varying vec4 vTint;' : ''}
         vec3 kfBump( vec3 n, vec3 p, vec2 uvv, vec3 t ) {
           vec3 q0 = dFdx( p ), q1 = dFdy( p ); vec2 s0 = dFdx( uvv ), s1 = dFdy( uvv );
           vec3 a = cross( q1, n ), b = cross( n, q0 ); vec3 T = a * s0.x + b * s1.x, B = a * s0.y + b * s1.y;
           float det = max( dot( T, T ), dot( B, B ) ); float sc = det == 0.0 ? 0.0 : inversesqrt( det );
           return normalize( T * ( t.x * sc ) + B * ( t.y * sc ) + n * t.z );
         }` : ''}\n${o.fragHead ?? ''}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${paint}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${matte ? 'float roughnessFactor = 1.0; float metalnessFactor = 0.0;' : ''}${paint}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.paint ? `
         { vec2 nn = tn.xy * 2.0 - 1.0; normal = kfBump( normal, - vViewPosition, vUvm, vec3( nn * 1.15, 1.0 ) );
           roughnessFactor = clamp( tn.z - vMat.w * 0.45, 0.14, 1.0 ); metalnessFactor = vMat.w * 0.85; }` : ''}
         ${o.frag ?? ''}
         kfShade( vW, normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz ) );`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${o.paint ? 'totalEmissiveRadiance += diffuseColor.rgb * vMat.z * 6.0 * kGlow;' : ''}`);
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${o.paint ? 'totalEmissiveRadiance += diffuseColor.rgb * vMat.z * 6.0 * kGlow;' : ''}${o.ground && o.fragHead?.includes('gSpec') ? 'totalEmissiveRadiance += kS * gSpec * kfSun;' : ''}`);
   };
-  m.customProgramCacheKey = () => 'kf' + (o.key ?? '') + (o.paint ? 'p' : '') + (o.state ? 's' : '') + (o.leaf ? 'l' : '') + (o.ground ? 'g' : '');
+  m.customProgramCacheKey = () => 'kf' + (o.key ?? '') + (o.paint ? 'p' : '') + (o.state ? 's' : '') + (o.leaf ? 'l' : '') + (o.ground ? 'g' : '') + (matte ? 'm' : '');
   return m;
 }
 
