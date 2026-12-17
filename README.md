@@ -1563,3 +1563,9 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   each really used), `node tools/kitefall/perf.mjs [?lean]`.
   `window.kf` is the game; `kf.hold = true` stops the clock and `kf.frame(1/60)` steps it, `kf.eye = [turn, distance, height]`
   looks at the player from outside, `kf.skip(secs)` runs the bots on undrawn.
+
+## Players' ideas
+
+Players' ideas show on the games page (`#gh-ideas` in `play.html`), read from a gist. `tools/suggestions.mjs --board` (launchd
+`com.sportshub.ideas` on the Mac, every 10 minutes, from the copy in `~/.claude/hooks`) puts the clean ones there; swearing, links,
+contact details and people's names are held until `--show ID`, and `--hide ID` takes one off. `node tools/ideas-check.mjs` checks the page.

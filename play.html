@@ -221,6 +221,11 @@
           <header class="gh-sh"><h2>Our games</h2><p>Made here, saved in this browser</p></header>
           <div class="gh-grid big"></div>
         </section>
+        <section class="gh-sec" id="gh-ideas" aria-labelledby="gh-ideas-h" hidden>
+          <header class="gh-sh"><h2 id="gh-ideas-h" tabindex="-1">What players want next</h2><p>Ideas sent in on this page</p><button class="gh-add" type="button">Add your idea</button></header>
+          <ul></ul>
+          <button class="gh-more" type="button" hidden></button>
+        </section>
         <section class="gh-sec" id="gh-pop">
           <header class="gh-sh"><h2>Popular games</h2><p>Free web favourites, opened in Sports Hub Live</p></header>
           <div class="gh-grid small"></div>
@@ -232,7 +237,8 @@
         <form class="ask" novalidate>
           <span class="gh-kick news-only">New</span>
           <h2 id="gh-box-h">Suggest a feature</h2>
-          <p>Want a new game, or something added to one you play? Your idea goes straight to the person who makes these games.</p>
+          <p>Want a new game, or something added to one you play? Your idea goes to the person who makes these games, and other players can see it on this page. Leave out names and anything private.</p>
+          <button class="peek" type="button" hidden>See what others asked for</button>
           <label for="gh-for">Which game?</label>
           <select id="gh-for"><option value="">Any game, or a brand new one</option></select>
           <label for="gh-text">Your idea</label>
@@ -244,7 +250,7 @@
         <div class="done" role="status">
           <span class="tick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4.2 4.2L18.5 8" /></svg></span>
           <h2>Got it, thanks</h2>
-          <p>Your idea is saved and will be read.</p>
+          <p>Your idea is saved and will be read. Other players see it here after a quick check.</p>
           <div class="acts"><button class="send" type="button">Done</button><button class="alt" type="button">Send another</button></div>
         </div>
       </dialog>
@@ -432,6 +438,25 @@
       #gh-box.sent .done { display: block; }
       #gh-box .tick { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 16px; border-radius: 50%; background: rgba(60, 197, 122, 0.18); color: #7fdca7; }
       #gh-box .tick svg { width: 26px; height: 26px; stroke-width: 2.4; }
+      #gh-box .peek { margin-top: 10px; padding: 4px 0; color: #ffb3a3; font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+      #gh-box .peek:hover { color: #fff; }
+      #gh-box .peek[hidden] { display: none; }
+      /* what players want next */
+      #gh-ideas ul { list-style: none; margin: 0; padding: 0; columns: 3; column-gap: 20px; }
+      #gh-ideas li { break-inside: avoid; margin: 0 0 20px; padding: 18px 20px 16px; border-radius: 18px; background: var(--s1); }
+      #gh-ideas li p { margin: 0; font-size: 16px; line-height: 1.45; color: var(--ink); overflow-wrap: anywhere; }
+      #gh-ideas li div { display: flex; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 14px; color: var(--ink2); }
+      #gh-ideas li b { font-weight: 600; color: #ffb3a3; }
+      #gh-ideas li.mine { box-shadow: inset 0 0 0 1px rgba(255, 74, 43, 0.5); }
+      #gh-ideas h2:focus { outline: 0; }
+      #gh-ideas .gh-add { margin-left: auto; align-self: center; height: 44px; padding: 0 18px; border-radius: 22px; background: rgba(255, 74, 43, 0.16); box-shadow: inset 0 0 0 1px rgba(255, 74, 43, 0.5); color: #ffb3a3; font-size: 14px; font-weight: 600; white-space: nowrap; }
+      #gh-ideas .gh-add:hover { background: rgba(255, 74, 43, 0.28); color: #fff; }
+      #gh-ideas .gh-more { height: 44px; padding: 0 20px; border-radius: 22px; background: var(--s1); box-shadow: inset 0 0 0 1px var(--line2); font-size: 14px; font-weight: 600; }
+      #gh-ideas .gh-more:hover { background: var(--s2); }
+      #gh-ideas .gh-more[hidden] { display: none; }
+      @media (max-width: 1100px) { #gh-ideas ul { columns: 2; } }
+      @media (max-width: 640px) { #gh-ideas ul { columns: 1; } }
+      @media (max-width: 860px) { #gh-ideas .gh-add { margin: 8px 0 0; align-self: flex-start; } }
       /* the wordmarks, each game's own lettering */
       #picker .wm { display: block; line-height: 1; color: #fff; text-shadow: 0 3px 22px rgba(0, 0, 0, 0.55); }
       #picker .wm-f1 { font: italic 800 calc(var(--wm) * 1.2) / 0.95 "Barlow Condensed", Arial, sans-serif; text-transform: uppercase; }
@@ -623,6 +648,7 @@
           pk.classList.toggle('finding', words.length > 0);
           $('#gh-ours').hidden = !shown.ours;
           $('#gh-pop').hidden = !shown.web;
+          $('#gh-ideas').hidden = words.length > 0 || !$('#gh-ideas ul').children.length;
           none.hidden = shown.ours + shown.web > 0;
           if (!none.hidden) { none.innerHTML = 'No games match “' + esc(field.value.trim()) + '”.<button type="button">Show all games</button><button type="button">Suggest it</button>'; var nb = none.querySelectorAll('button'); nb[0].onclick = function () { field.value = ''; filter(); field.focus(); }; nb[1].onclick = function () { if (pk.suggest) pk.suggest('finder', 'Please add ' + field.value.trim()); }; }
         };
@@ -657,6 +683,47 @@
             store(K, '1');
             if (store(K)) { box.showModal(); box.querySelector('.play').focus({ focusVisible: false }); }
           }, 700);
+        })();
+        // what players have asked for. tools/suggestions.mjs --board checks each idea and puts the clean ones in this file;
+        // your own show to you straight away, marked as yours, until then
+        (function () {
+          var sec = $('#gh-ideas'), ul = sec.querySelector('ul'), more = sec.querySelector('.gh-more'), peek = $('#gh-box .peek');
+          var ideas = [], open = false, FEW = 6, MINE = 'hub.ideas.mine';
+          var mine = function () { try { var m = JSON.parse(store(MINE) || '[]'); return Array.isArray(m) ? m : []; } catch (e) { return []; } };
+          var ago = function (d) { var n = Math.round((Date.now() - Date.parse(d + 'T12:00:00')) / 864e5); return n < 1 ? 'Today' : n < 2 ? 'Yesterday' : n < 14 ? n + ' days ago' : new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
+          var norm = function (t) { return String(t).replace(/\s+/g, ' ').trim().toLowerCase(); };
+          var draw = function () {
+            var up = ideas.map(function (i) { return norm(i.t); }), own = mine(), ours = own.map(function (i) { return norm(i.t); });
+            var list = own.filter(function (i) { return up.indexOf(norm(i.t)) < 0; }).map(function (i) { return { t: i.t, g: i.g, d: i.d, wait: true }; }).concat(ideas);
+            ul.textContent = '';
+            list.slice(0, open ? list.length : FEW).forEach(function (i) {
+              var li = document.createElement('li'), p = document.createElement('p'), f = document.createElement('div'), b = document.createElement('b'), s = document.createElement('span'), known = GAMES.some(function (g) { return g[1] === i.g; });
+              var own = i.wait || ours.indexOf(norm(i.t)) >= 0;
+              // (always as text, never as markup: anyone can write these)
+              p.textContent = i.t; b.textContent = known ? i.g : 'New idea'; s.textContent = i.wait ? 'Yours, being checked' : own ? 'Yours' : ago(i.d);
+              if (own) li.className = 'mine';
+              f.append(b, s); li.append(p, f); ul.appendChild(li);
+            });
+            more.hidden = list.length <= FEW;
+            more.textContent = open ? 'Show fewer' : 'Show all ' + list.length;
+            more.setAttribute('aria-expanded', open);
+            sec.hidden = !list.length || pk.classList.contains('finding');
+            peek.hidden = !list.length;
+          };
+          more.addEventListener('click', function () { open = !open; draw(); });
+          sec.querySelector('.gh-add').addEventListener('click', function () { if (pk.suggest) pk.suggest('button'); });
+          if (!$('#gh-box').showModal) sec.querySelector('.gh-add').hidden = true;
+          peek.addEventListener('click', function () {
+            $('#gh-box').close(); $('#gh-q').value = ''; filter();
+            sec.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+            $('#gh-ideas-h').focus({ preventScroll: true });
+          });
+          pk.sent = function (i) { store(MINE, JSON.stringify([{ t: i.text, g: i.game, d: new Date().toLocaleDateString('en-CA') }].concat(mine()).slice(0, 5))); draw(); };
+          draw();
+          fetch('https://gist.githubusercontent.com/reidwcoleman/b137ccd3f2e2cc9f4a9429c72d927ef2/raw/ideas.json').then(function (r) { return r.ok ? r.json() : { ideas: [] }; }).then(function (j) {
+            ideas = (Array.isArray(j.ideas) ? j.ideas : []).filter(function (i) { return i && typeof i.t === 'string' && /^\d{4}-\d\d-\d\d$/.test(i.d); }).slice(0, 60);
+            draw();
+          }).catch(function () { /* (no list today: the section stays away) */ });
         })();
         // suggest a feature: the button in the bar (and under an empty search), and once by itself to say it's there.
         // Ideas go to Firestore (suggestions, add-only: firebase-saves/firestore.rules); tools/suggestions.mjs reads them
@@ -727,6 +794,7 @@
             post(idea, 4).then(function () {
               text.value = ''; game.value = '';
               box.classList.add('sent');
+              if (pk.sent) pk.sent(idea);
               if (box.open) done.querySelector('.send').focus();
             }, function () {
               say('That didn’t send. Check your connection and press Send idea again.');
