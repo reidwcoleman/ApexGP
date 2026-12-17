@@ -347,7 +347,7 @@ export class Avatar {
       };
       if (armed) {
         const bob = mv ? Math.sin(this.phase * Math.PI * 4) * 0.012 : Math.sin(this.t * 1.7) * 0.004, k = this.kick, rl = p.reload > 0 ? Math.sin(Math.min(1, p.reload) * Math.PI) : 0;
-        const pos = gunD.kind === 'pistol' ? mid.clone().addScaledVector(aim, 0.5 - k * 0.05).addScaledVector(right, 0.06) : sR.clone().addScaledVector(aim, 0.26 - k * 0.06).addScaledVector(right, lerp(0.1, 0.015, this.aimK));
+        const pos = gunD.kind === 'pistol' ? mid.clone().addScaledVector(aim, 0.5 - k * 0.05).addScaledVector(right, 0.06) : sR.clone().addScaledVector(aim, 0.26 - k * 0.06).addScaledVector(right, lerp(0.12, 0.1, this.aimK));
         // low-ready while running, up at the cheek when aiming or firing
         const ready = clamp(this.aimK + (k > 0.05 ? 1 : 0) + (sp < 6.3 ? 0.82 : 0), 0, 1);
         pos.addScaledVector(UP, lerp(-0.2, gunD.kind === 'pistol' ? -0.05 : -0.085, ready) + lerp(0, 0.035, this.aimK) + bob - rl * 0.04);

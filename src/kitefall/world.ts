@@ -124,7 +124,10 @@ export class World {
     step(0.6, 'Building the towns');
     this.built.onAdd = (p) => this.showPiece(p);
     this.built.onChange = (p) => this.stain(p);
-    this.built.onGone = (p) => this.hidePiece(p);
+    this.built.onGone = (p) => {
+      this.hidePiece(p);
+      if (p.dead && p.static) for (const q of this.held.get(p.key) ?? []) this.fellProp(q);
+    };
     this.built.seed(this.isl.pieces);
     for (const p of this.isl.pieces) {
       const x = p.i * G - HALF, z = p.k * G - HALF, y = p.j * H;
@@ -180,10 +183,10 @@ export class World {
   }
   // ------------------------------------------------------------------------------- pieces
   private poolOf(p: Piece): Pool {
-    const k = `${p.kind}|${p.skin}|${p.v}`;
+    const side = p.kind === 'wall' ? p.side ?? 0 : 0, k = `${p.kind}|${p.skin}|${p.v}|${side}`;
     let q = this.pieceP.get(k);
     if (!q) {
-      const a = pieceGeo(p.kind, p.skin, p.v, 0).build(), b = pieceGeo(p.kind, p.skin, p.v, 1).build();
+      const a = pieceGeo(p.kind, p.skin, p.v, 0, side).build(), b = pieceGeo(p.kind, p.skin, p.v, 1, side).build();
       const inside = p.v === 'stair';
       q = new Pool(this.scene, [[{ geo: a, mat: this.paint, alt: this.fresh, far: inside ? 26 : 44, shadow: true }], [{ geo: b, mat: this.plain, alt: this.fresh, far: inside ? 70 : 900, shadow: true }]], 64);
       this.pieceP.set(k, q);
@@ -274,6 +277,7 @@ export class World {
         if (def.shade) shade.disc(s.x, s.z, def.shade[0], s.y + def.shade[1], 0.3);
         else if (s.t === 'rock' && s.s > 1) shade.disc(s.x, s.z, s.s, s.y + s.s * 0.9, 0.3);
       }
+      if (s.on) (this.held.get(s.on) ?? this.held.set(s.on, []).get(s.on)!).push(p);
       if (s.t === 'mill') this.sail(s);
       this.props.push(p);
     }
@@ -363,6 +367,8 @@ export class World {
     void dt;
   }
   force = true;
+  /** what stands on or hangs from each of the villages' own pieces */
+  private held = new Map<string, Prop[]>();
   private seen = [0, 0, 0, 0, 0, 0, 0];
   private stale = 2;
 }

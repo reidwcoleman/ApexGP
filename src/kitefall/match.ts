@@ -2,7 +2,7 @@ import { G, H, HALF, angDiff, clamp, lerp, pick, rng, sstep, type Rng } from './
 import { POIS, type PieceKind, type Spot } from './island.ts';
 import type { Prop, World } from './world.ts';
 import type { Body, Hit } from './solids.ts';
-import type { Mat, Piece } from './structure.ts';
+import { fits, type Mat, type Piece } from './structure.ts';
 import { AMMO, ITEMS, WEAPONS, type AmmoT } from './arms.ts';
 import { SKIFF_HP, ropeAt, sail, seatAt, skiff, type Skiff } from './ways.ts';
 
@@ -276,7 +276,7 @@ export class Match {
       }
       case 'edit': {
         const p = B.byId.get(a.id);
-        if (!p || p.static || p.kind !== 'wall') return;
+        if (!p || p.static || !fits(p.kind, a.v) || p.v === a.v) return;
         B.setVariant(p, a.v);
         break;
       }

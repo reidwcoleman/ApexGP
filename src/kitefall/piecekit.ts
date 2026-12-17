@@ -1,6 +1,6 @@
 import { G, H, type LayerName } from './shared.ts';
 import { Geo, type Paint } from './geo.ts';
-import { wallRects } from './structure.ts';
+import { floorRects, tilesOut, wallRects } from './structure.ts';
 
 /** The shape of every build piece, in its cell's own space (a wall runs along +x from the corner; a ramp climbs +z). */
 const OAK = 0x6b4a33, OAK2 = 0x8a6141, PALE = 0xe9dcc3, STONE = 0xd6cdbb, VERD = 0x5fae98, COPPER = 0xc9794a, ROPE = 0xd9b777, SAIL = 0xf4ead2;
@@ -21,10 +21,11 @@ const STY: Record<string, Style> = {
   ribs: { l: 'ribs', c: 0xffffff, t: 1, trim: 0x59666c, trimL: 'plate', th: 0.06, metal: 0.35 },
 };
 
-export function pieceGeo(kind: string, skin: string, v: string, lod: number): Geo {
+export function pieceGeo(kind: string, skin: string, v: string, lod: number, side = 0): Geo {
   const g = new Geo();
-  if (kind === 'wall') return skin[0] === 'b' && skin !== 'brick' ? playerWall(g, skin, v, lod) : houseWall(g, STY[skin] ?? STY.plaster, skin, v, lod);
-  if (kind === 'floor') return floor(g, skin, lod);
+  if (kind === 'wall' && side === 1 && !v.startsWith('gable')) g.at(G, 0, 0, Math.PI);
+  if (kind === 'wall') return skin[0] === 'b' && skin !== 'brick' ? playerWall(g, skin, v, lod) : houseWall(g, STY[skin] ?? STY.plaster, skin, v, lod, side === 2);
+  if (kind === 'floor') return floor(g, skin, v, lod);
   if (kind === 'ramp') return v === 'stair' ? stair(g, skin, lod) : skin[0] === 'b' ? playerRamp(g, skin, lod) : roof(g, skin, v === 'eave', lod);
   return cone(g, skin, lod);
 }
@@ -42,7 +43,7 @@ function panel(g: Geo, v: string, th: number, p: Paint) {
   for (const r of wallRects(v)) g.box(r[0], r[1], -th, r[2], r[3], th, p);
 }
 
-function houseWall(g: Geo, s: Style, skin: string, v: string, lod: number): Geo {
+function houseWall(g: Geo, s: Style, skin: string, v: string, lod: number, indoors = false): Geo {
   const P: Paint = { l: s.l, c: s.c, t: s.t, metal: s.metal };
   panel(g, v, s.th, P);
   if (lod) {
@@ -51,7 +52,26 @@ function houseWall(g: Geo, s: Style, skin: string, v: string, lod: number): Geo 
     if (v === 'half') return g.box(-0.05, 1.0, -0.17, G + 0.05, 1.1, 0.17, T);
     g.box(0, H - 0.18, -0.13, G, H, 0.13, T);
     if (skin === 'plaster') g.box(0, 0, -0.12, 0.14, H, 0.12, T), g.box(G - 0.14, 0, -0.12, G, H, 0.12, T);
-    if (v === 'window') g.box(1.15, 0.9, -0.14, 2.85, 1.02, 0.14, T), g.box(1.2, 1.02, -0.02, 2.8, 2.25, 0.02, { l: 'plain', c: 0x35464f });
+    const F: Paint = { l: 'plain', c: skin === 'plaster' ? OAK2 : 0xf3ead8 };
+    if (v === 'window') {
+      g.box(1.2, 1.02, -0.02, 2.8, 2.25, 0.02, { l: 'plain', c: 0x35464f });
+      g.box(1.17, 0.94, -0.14, 2.83, 1.06, 0.18, F).box(1.17, 2.22, -0.14, 2.83, 2.34, 0.14, F).box(1.17, 1.05, -0.14, 1.28, 2.22, 0.14, F).box(2.72, 1.05, -0.14, 2.83, 2.22, 0.14, F).box(1.96, 1.05, 0.02, 2.04, 2.22, 0.05, F).box(1.28, 1.59, 0.02, 2.72, 1.67, 0.05, F);
+      if (skin !== 'stone' && skin !== 'ribs') {
+        const S: Paint = { l: 'plain', c: skin === 'planks' ? 0x467782 : 0x568f86 };
+        g.box(0.5, 1.0, 0.1, 1.12, 2.28, 0.18, S).box(2.88, 1.0, 0.1, 3.5, 2.28, 0.18, S).box(1.3, 0.72, 0.13, 2.7, 0.93, 0.4, { l: 'plain', c: OAK2 });
+        for (let n = 0; n < 3; n++) g.box(1.36 + n * 0.45, 0.92, 0.18, 1.74 + n * 0.45, 1.08, 0.38, { l: 'plain', c: [0xe8604a, 0x6f9d3f, 0xf2c14e][n] });
+      }
+    } else if (v === 'door' && !indoors) {
+      g.box(1.18, 0, -0.17, 1.32, 2.45, 0.17, F).box(2.68, 0, -0.17, 2.82, 2.45, 0.17, F).box(1.14, 2.42, -0.19, 2.86, 2.62, 0.19, F);
+      g.at(2, 2.66, 0.1, 0, 0.35).box(-1.0, 0, 0, 1.0, 0.07, 0.72, { l: 'plain', c: VERD }).end().box(3.18, 2.14, 0.2, 3.32, 2.4, 0.36, { l: 'plain', c: 0xffc46a, glow: 1 });
+    } else if (v === 'shop') {
+      for (let n = 0; n < 8; n++) g.at(0.2 + n * 0.45, 2.62, 0.12, 0, 0.5).box(0, 0, 0, 0.45, 0.035, 1.15, { l: 'plain', c: n & 1 ? 0xf4ead2 : 0xd9573f }).end();
+      g.box(0.5, 2.72, 0.12, 3.5, 3.08, 0.19, { l: 'plain', c: 0x2f4f58 }).box(0.9, 2.83, 0.18, 3.1, 2.98, 0.21, { l: 'plain', c: 0xe8c069 });
+    } else if (v === 'solid' && skin === 'plaster') {
+      g.box(1.93, 0.17, -0.11, 2.07, H - 0.2, 0.11, T);
+      for (const q of [0, 1]) { const x0 = q ? 3.85 : 0.15, x1 = q ? 2.07 : 1.93; g.at(x0, 0.2, 0, 0, 0, Math.atan2(H - 0.4, x1 - x0)).box(0, -0.055, -0.1, Math.hypot(H - 0.4, x1 - x0), 0.055, 0.1, T).end(); }
+    }
+    if (skin === 'brick' || skin === 'stone') for (const x of [0, G - 0.28]) g.box(x, 0.2, -0.14, x + 0.28, H - 0.2, 0.14, T);
     return g;
   }
   const T: Paint = { l: s.trimL, c: s.trim, b: 0.018 }, TV: Paint = { ...T, turn: false }, TH: Paint = { ...T, turn: true };
@@ -95,7 +115,7 @@ function houseWall(g: Geo, s: Style, skin: string, v: string, lod: number): Geo 
     const f = 0.16;
     g.box(1.17, 0.94, -f, 2.83, 1.05, f + 0.06, WH).box(1.17, 2.22, -f, 2.83, 2.34, f, WH).box(1.17, 1.05, -f, 1.28, 2.22, f, W).box(2.72, 1.05, -f, 2.83, 2.22, f, W);
     g.box(1.97, 1.05, -0.035, 2.03, 2.22, 0.035, W).box(1.28, 1.6, -0.035, 2.72, 1.66, 0.035, WH);
-    if (skin !== 'stone' && skin !== 'ribs') {
+    if (skin !== 'stone' && skin !== 'ribs' && !indoors) {
       // shutters folded back against the wall, louvred
       const S: Paint = { l: 'wood', c: skin === 'planks' ? 0x3f6f78 : 0x4f8a80, b: 0.012 };
       for (const x of [0.5, 2.88]) {
@@ -113,6 +133,7 @@ function houseWall(g: Geo, s: Style, skin: string, v: string, lod: number): Geo 
     // the door itself stands open, flat against the inside wall
     g.box(2.84, 0.04, -0.21, 3.98, 2.38, -0.14, { l: 'wood', c: 0x2f7f86, b: 0.015 });
     for (const y of [0.4, 1.9]) g.box(2.86, y, -0.235, 3.8, y + 0.09, -0.2, { l: 'plate', c: 0x4a3a30, metal: 0.4 });
+    if (indoors) return g;
     // a little lead hood over the step, and a lantern
     g.at(2, 2.66, 0.1, 0, 0.35).box(-1.0, 0, 0, 1.0, 0.07, 0.72, { l: 'ribs', c: VERD, b: 0.01, metal: 0.2 }).end();
     for (const x of [1.15, 2.77]) g.at(x + 0.04, 2.35, 0.14, 0, 0.75).box(-0.04, 0, 0, 0.04, 0.07, 0.62, W).end();
@@ -159,8 +180,9 @@ function playerWall(g: Geo, skin: string, v: string, lod: number): Geo {
         g.box(r[0] + w, r[1] + q * h + 0.014, -0.06 - w * 0.4, r[2] - w, r[1] + (q + 1) * h - 0.014, 0.055 + w * 0.4, { ...P, c: [0xd29a5c, 0xc48b50, 0xdca868][(q + Math.round(r[0])) % 3] });
       }
     }
-    for (const x of [0.12, G - 0.12]) g.cyl(x, 0, 0, 0.12, 0.11, v === 'half' ? 1 : H, 8, { l: 'bark', c: 0x9a6a42 });
-    if (v !== 'half') for (const x of [0.12, G - 0.12]) for (const y of [0.5, 2.7]) g.cyl(x, y, 0, 0.145, 0.145, 0.16, 8, { l: 'thatch', c: ROPE });
+    const gone = v[0] === 'm' ? tilesOut(v) : 0, high = (c: number) => (v === 'half' ? 1 : gone & (64 << c) ? (gone & (8 << c) ? (gone & (1 << c) ? 0 : H / 3) : (H * 2) / 3) : H);
+    for (const x of [0.12, G - 0.12]) if (high(x < 2 ? 0 : 2)) g.cyl(x, 0, 0, 0.12, 0.11, high(x < 2 ? 0 : 2), 8, { l: 'bark', c: 0x9a6a42 });
+    if (v !== 'half' && !gone) for (const x of [0.12, G - 0.12]) for (const y of [0.5, 2.7]) g.cyl(x, y, 0, 0.145, 0.145, 0.16, 8, { l: 'thatch', c: ROPE });
     if (v === 'solid') {
       const a = Math.atan2(H - 0.5, G - 0.3);
       g.at(0.15, 0.25, 0.09, 0, 0, a).box(0, -0.08, -0.02, Math.hypot(G - 0.3, H - 0.5), 0.08, 0.05, { ...P, c: 0xb47c46 }).end();
@@ -190,7 +212,7 @@ function playerWall(g: Geo, skin: string, v: string, lod: number): Geo {
     for (const r of rects) g.box(r[0], r[1], -0.07, r[2], r[3], 0.07, P);
     const top = v === 'half' ? 1 : H;
     g.box(0, 0, -0.13, 0.16, top, 0.13, F).box(G - 0.16, 0, -0.13, G, top, 0.13, F).box(0.16, top - 0.16, -0.13, G - 0.16, top, 0.13, F);
-    if (v === 'solid' || v === 'window' || v === 'half') g.box(0.16, 0, -0.13, G - 0.16, 0.16, 0.13, F);
+    if (v === 'solid' || v === 'window' || v === 'half' || (v[0] === 'm' && !(tilesOut(v) & 7))) g.box(0.16, 0, -0.13, G - 0.16, 0.16, 0.13, F);
     if (lod) return g;
     if (v === 'solid') {
       g.box(1.92, 0.16, -0.11, 2.08, H - 0.16, 0.11, F).box(0.16, 1.52, -0.11, G - 0.16, 1.68, 0.11, F);
@@ -202,11 +224,30 @@ function playerWall(g: Geo, skin: string, v: string, lod: number): Geo {
     if (v === 'window') g.box(1.15, 0.94, -0.17, 2.85, 1.04, 0.17, { ...E, turn: true }).box(1.15, 2.2, -0.15, 2.85, 2.3, 0.15, { ...E, turn: true });
     if (v === 'door') g.box(1.2, 0, -0.15, 1.32, 2.5, 0.15, E).box(2.68, 0, -0.15, 2.8, 2.5, 0.15, E).box(1.2, 2.4, -0.15, 2.8, 2.52, 0.15, { ...E, turn: true });
     if (v === 'half') g.box(0, 0.98, -0.16, G, 1.08, 0.16, { ...E, turn: true });
+    // a frame round whatever was knocked out
+    if (v[0] === 'm') {
+      const m = tilesOut(v), a = G / 3, b = H / 3, out = (c: number, r: number) => c >= 0 && c < 3 && r >= 0 && r < 3 && !!(m & (1 << (r * 3 + c)));
+      for (let r = 0; r < 3; r++) for (let c = 1; c < 3; c++) if (out(c - 1, r) !== out(c, r)) g.box(c * a - 0.06, r * b, -0.15, c * a + 0.06, (r + 1) * b, 0.15, E);
+      for (let r = 1; r < 3; r++) for (let c = 0; c < 3; c++) if (out(c, r - 1) !== out(c, r)) g.box(c * a - 0.06, r * b - 0.06, -0.17, (c + 1) * a + 0.06, r * b + 0.06, 0.17, { ...E, turn: true });
+    }
   }
   return g;
 }
 
-function floor(g: Geo, skin: string, lod: number): Geo {
+/** a floor with tiles out: what's left of it, planked, flagged or plated, with a lip round the hole */
+function holed(g: Geo, skin: string, v: string, lod: number): Geo {
+  const P: Paint = skin === 'bwood' ? { l: 'planks', c: 0xd29a5c, t: 1 } : skin === 'bstone' ? { l: 'cobble', c: 0xe9e1d0, t: 1 } : { l: 'plate', c: COPPER, t: 1, metal: 0.7 };
+  const E: Paint = skin === 'bmetal' ? { l: 'plain', c: VERD, metal: 0.35, b: 0.02 } : skin === 'bstone' ? { l: 'plaster', c: 0xd2c8b4, b: 0.03 } : { l: 'wood', c: OAK2, b: 0.02 };
+  for (const [a, b, c, d] of floorRects(v)) {
+    g.box(a, -0.16, b, c, 0, d, P);
+    if (lod) continue;
+    for (const x of [a, c]) if (x > 0 && x < G) g.box(x - 0.07, -0.22, b, x + 0.07, 0.015, d, E);
+    for (const z of [b, d]) if (z > 0 && z < G) g.box(a, -0.22, z - 0.07, c, 0.015, z + 0.07, { ...E, turn: true });
+  }
+  return g;
+}
+function floor(g: Geo, skin: string, v: string, lod: number): Geo {
+  if (v[0] === 'q') return holed(g, skin, v, lod);
   const t = skin[0] === 'b' && skin !== 'brick' ? 1 : 1;
   if (skin === 'planks' || skin === 'bwood') {
     const c = skin === 'bwood' ? 0xd29a5c : 0xffffff;

@@ -90,20 +90,27 @@ export class Structure {
     this.solidify(p);
     this.onAdd(p);
   }
-  /** swap a wall between its openings (an edit) */
+  /** an edit: tiles knocked out of a wall (`m` + nine bits) or a floor (`q` + four), or a ramp turned (`r` + which way) */
   setVariant(p: Piece, v: string) {
-    p.v = v;
+    if (p.dead || !fits(p.kind, v)) return;
+    this.onGone(p, false);
     for (const s of p.solids) this.solids.remove(s);
     p.solids = [];
+    if (p.kind === 'ramp') {
+      for (const e of p.edges) if (this.edges.get(e)?.delete(p) && !this.edges.get(e)!.size) this.edges.delete(e);
+      p.rot = +v[1];
+      p.edges = edgesOf(p);
+      for (const e of p.edges) (this.edges.get(e) ?? this.edges.set(e, new Set()).get(e)!).add(p);
+    } else p.v = v;
     this.solidify(p);
-    this.onGone(p, false);
     this.onAdd(p);
+    if (p.kind === 'ramp' && this.lead) this.settle(new Set([p]));
   }
 
   private solidify(p: Piece) {
     const x = p.i * G - HALF, y = p.j * H, z = p.k * G - HALF, S = this.solids;
     const t = 0.11;
-    if (p.kind === 'floor') p.solids.push(S.add(BOX, x, y - 0.2, z, x + G, y, z + G, p));
+    if (p.kind === 'floor') for (const r of floorRects(p.v)) p.solids.push(S.add(BOX, x + r[0], y - 0.2, z + r[1], x + r[2], y, z + r[3], p));
     else if (p.kind === 'ramp') p.solids.push(S.add(RAMP, x, y, z, x + G, y + H, z + G, p, p.rot));
     else if (p.kind === 'cone') p.solids.push(S.add(CONE, x, y, z, x + G, y + (p.v === 'roof' ? H : H * 0.55), z + G, p));
     else {
@@ -219,9 +226,35 @@ export class Structure {
   }
 }
 
+/** is this a shape that kind of piece can be given */
+export function fits(kind: PieceKind, v: string): boolean {
+  if (kind === 'ramp') return /^r[0-3]$/.test(v);
+  if (v === 'solid') return kind === 'wall' || kind === 'floor';
+  if (kind === 'floor') return /^q\d+$/.test(v) && +v.slice(1) > 0 && +v.slice(1) < 15;
+  return kind === 'wall' && (v === 'door' || v === 'window' || v === 'half' || (/^m\d+$/.test(v) && +v.slice(1) > 0 && +v.slice(1) < 511));
+}
+/** which tiles are out, as bits: three rows of three from the bottom left, or two of two */
+export const tilesOut = (v: string): number => (v[0] === 'm' || v[0] === 'q' ? +v.slice(1) || 0 : v === 'door' ? 18 : v === 'window' ? 16 : v === 'half' ? 504 : 0);
+/** what's left of an n by n sheet with some tiles out, in as few rectangles as rows allow */
+export function left(mask: number, n: number, w: number, h: number): number[][] {
+  const out: number[][] = [], a = w / n, b = h / n;
+  for (let r = 0; r < n; r++)
+    for (let c = 0; c < n; c++) {
+      if (mask & (1 << (r * n + c))) continue;
+      let e = c;
+      while (e + 1 < n && !(mask & (1 << (r * n + e + 1)))) e++;
+      const q = out.find((o) => o[0] === c * a && o[2] === (e + 1) * a && o[3] === r * b);
+      if (q) q[3] = (r + 1) * b;
+      else out.push([c * a, r * b, (e + 1) * a, (r + 1) * b]);
+      c = e;
+    }
+  return out;
+}
+export const floorRects = (v: string) => (v[0] === 'q' ? left(+v.slice(1), 2, G, G) : [[0, 0, G, G]]);
 /** a wall's solid rectangles (along, up), metres */
 export function wallRects(v: string): number[][] {
   const T = G;
+  if (v[0] === 'm') return left(+v.slice(1), 3, G, H);
   switch (v) {
     case 'window': return [[0, 0, T, 1.0], [0, 2.25, T, H], [0, 1.0, 1.25, 2.25], [2.75, 1.0, T, 2.25]];
     case 'door': return [[0, 0, 1.3, H], [2.7, 0, T, H], [1.3, 2.45, 2.7, H]];

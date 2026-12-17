@@ -56,17 +56,19 @@ export class Post {
     const { S, C, D } = this, T = (): THREE.IUniform => ({ value: null }), P = { value: new THREE.Vector2() };
     this.m.ao = pass(DEPTH + /* glsl */ `
       uniform vec2 uP;
+      // whole texels only: half this size, a pixel's middle falls between two of them, and rounding either way draws stripes
+      vec3 at( ivec2 c ) { vec2 q = ( vec2( c ) + 0.5 ) * uP; float d = texelFetch( tD, clamp( c, ivec2( 0 ), ivec2( 1.0 / uP ) - 1 ), 0 ).r, z = uC.x * uC.y / ( uC.y - d * ( uC.y - uC.x ) ); return vec3( ( q * 2.0 - 1.0 ) * uC.zw * z, z ); }
       void main(){
-        vec3 p = vp( uv );
+        ivec2 c = ivec2( gl_FragCoord.xy ) * 2; vec2 uv = ( vec2( c ) + 0.5 ) * uP; vec3 p = at( c );
         if ( p.z > 110.0 ) { o = vec4( 1.0, 1.0, 1.0, 1.0 ); return; }
-        vec3 r = vp( uv + vec2( uP.x, 0.0 ) ), l = vp( uv - vec2( uP.x, 0.0 ) ), t = vp( uv + vec2( 0.0, uP.y ) ), b = vp( uv - vec2( 0.0, uP.y ) );
+        vec3 r = at( c + ivec2( 1, 0 ) ), l = at( c - ivec2( 1, 0 ) ), t = at( c + ivec2( 0, 1 ) ), b = at( c - ivec2( 0, 1 ) );
         vec3 dx = abs( r.z - p.z ) < abs( p.z - l.z ) ? r - p : p - l, dy = abs( t.z - p.z ) < abs( p.z - b.z ) ? t - p : p - b;
         vec3 n = normalize( cross( dy, dx ) );
         vec2 rad = min( vec2( 1.15 / ( uC.z * 2.0 ), 1.15 / ( uC.w * 2.0 ) ) / p.z, vec2( 0.16 ) );
         float an = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) * 6.2832, oc = 0.0;
         for ( int i = 0; i < 9; i ++ ) {
           float f = ( float( i ) + 0.5 ) / 9.0, a = an + float( i ) * 2.39996;
-          vec3 v = vp( uv + vec2( cos( a ), sin( a ) ) * rad * f ) - p;
+          vec3 v = at( ivec2( ( uv + vec2( cos( a ), sin( a ) ) * rad * f ) / uP ) ) - p;
           float d2 = dot( v, v ); oc += max( 0.0, dot( v, n ) - 0.012 - p.z * 0.0022 ) / ( d2 + 0.03 ) * max( 0.0, 1.0 - d2 / 1.6 );
         }
         float k = clamp( 1.0 - oc * 0.21, 0.0, 1.0 ); k = mix( k, 1.0, smoothstep( 60.0, 110.0, p.z ) );

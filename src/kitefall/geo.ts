@@ -68,6 +68,7 @@ export class Geo {
     this.vert(b, n, uvs[1][0], uvs[1][1], p);
     this.vert(c, n, uvs[2][0], uvs[2][1], p);
     this.idx.push(i, i + 1, i + 2);
+    return this;
   }
   /** a box with bevelled edges (the bevels catch the light) */
   box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, p: Paint = {}, skip = ''): this {

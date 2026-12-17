@@ -3,7 +3,7 @@ import { G, H, HALF, angDiff, clamp, damp, lerp, sstep } from './shared.ts';
 import { U } from './look.ts';
 import { POIS, type PieceKind } from './island.ts';
 import { World, type Prop, type Quality } from './world.ts';
-import type { Piece, Mat } from './structure.ts';
+import { tilesOut, type Piece, type Mat } from './structure.ts';
 import { Post } from './post.ts';
 import { Cast } from './cast.ts';
 import { Avatar, loadClips, type Pose } from './avatar.ts';
@@ -419,6 +419,7 @@ export class Game {
     this.falls = [];
     this.boat.visible = false;
     this.ghost.visible = false;
+    this.endEdit();
     for (const g of this.skiffM.values()) g.removeFromParent();
     this.skiffM.clear();
     for (const l of this.lines) l.o.removeFromParent();
@@ -951,6 +952,7 @@ export class Game {
       if (a.build && hit('Alt')) this.mat = this.mat === 'wood' ? 'stone' : this.mat === 'stone' ? 'metal' : 'wood';
       if (a.build && hit('KeyT')) this.turn = (this.turn + 1) % 4;
       if (hit('KeyF')) this.edit(a);
+      if (this.ed) this.editing(a, i);
       if (i.mx || i.mz || i.jump) a.emote = '';
       if (a.build) i.aim = false;
       const b = a.b;
@@ -970,6 +972,7 @@ export class Game {
       this.reachFor(a, hit('KeyE'));
     } else {
       this.ghost.visible = false;
+      if (this.ed) this.endEdit();
       if (!a.alive) {
         this.deadT += dt;
         const w = m.byId.get(this.watch);
@@ -1011,18 +1014,111 @@ export class Game {
       }
     }
   }
-  /** F: turn your own wall into a window, a doorway, a half wall and back */
+  // ------------------------------------------------------------------------------- editing
+  /** the piece being cut, and which of its tiles are to go */
+  private ed: { p: Piece; m: number; n: number; paint: boolean | null } | null = null;
+  private edM: THREE.InstancedMesh | null = null;
+  private ours(p: Piece, a: Actor) {
+    const o = this.m!.byId.get(p.owner);
+    return !p.static && !!o && this.m!.friends(a, o);
+  }
+  private sight() {
+    return new V(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch));
+  }
+  /** F: pick up the piece you're looking at; F again, and it's cut */
   private edit(a: Actor) {
-    const d = [Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch)], h = this.w.solids.ray(a.b.x, a.eye, a.b.z, d[0], d[1], d[2], 4.5), p = h?.solid?.ref as Piece | undefined;
-    if (!p || !('key' in p) || p.static || p.kind !== 'wall' || p.owner !== a.id) return void this.snd.play('no');
-    const o = ['solid', 'door', 'window', 'half'];
-    this.m!.act({ t: 'edit', id: p.id, v: o[(o.indexOf(p.v) + 1) % 4] });
+    if (this.ed) return this.cut(this.ed.m);
+    if (a.air || a.down || a.ride || a.rope || a.swim) return;
+    // the nearest of ours the eye's line goes through, holes and all
+    const d = this.sight(), o = this.camP, B = this.w.built, I = Math.floor((a.b.x + HALF) / G), K = Math.floor((a.b.z + HALF) / G), J = Math.floor((a.b.y + 0.6) / H);
+    let best: Piece | null = null, bt = 99;
+    for (let k = K - 1; k <= K + 2; k++) for (let i = I - 1; i <= I + 2; i++) for (let j = J - 1; j <= J + 2; j++)
+      for (const [kind, rot] of [['wall', 0], ['wall', 1], ['floor', 0], ['ramp', 0]] as const) {
+        const p = B.get(kind, i, j, k, rot);
+        if (!p || !this.ours(p, a)) continue;
+        const h = this.onPiece(p, o, d);
+        if (h && h.t < bt && Math.hypot(h.x - a.b.x, h.y - a.eye, h.z - a.b.z) < 5.4) (bt = h.t), (best = p);
+      }
+    if (!best) return void this.snd.play('no');
+    if (best.kind === 'ramp') {
+      this.m!.act({ t: 'edit', id: best.id, v: 'r' + ((best.rot + 1) % 4) });
+      return void this.snd.play('place', null, 0.7);
+    }
+    this.ed = { p: best, m: tilesOut(best.v), n: best.kind === 'wall' ? 3 : 2, paint: null };
+    a.build = false;
+    this.snd.play('ui');
+  }
+  /** where a line crosses a piece's own sheet, and which tile that is */
+  private onPiece(p: Piece, o: THREE.Vector3, d: THREE.Vector3): { t: number; x: number; y: number; z: number; n: number } | null {
+    const x0 = p.i * G - HALF, y0 = p.j * H, z0 = p.k * G - HALF;
+    if (p.kind === 'ramp') {
+      const h = this.w.solids.ray(o.x, o.y, o.z, d.x, d.y, d.z, 9);
+      return h && h.solid?.ref === p ? { t: h.t, x: h.x, y: h.y, z: h.z, n: 0 } : null;
+    }
+    const wall = p.kind === 'wall', den = wall ? (p.rot ? d.x : d.z) : d.y;
+    if (Math.abs(den) < 1e-4) return null;
+    const t = (wall ? (p.rot ? x0 - o.x : z0 - o.z) : y0 - o.y) / den, x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t;
+    if (t < 0) return null;
+    const u = (wall && p.rot ? z - z0 : x - x0) / G, v = wall ? (y - y0) / H : (z - z0) / G, n = wall ? 3 : 2;
+    if (u < 0 || v < 0 || u >= 1 || v >= 1) return null;
+    return { t, x, y, z, n: Math.floor(v * n) * n + Math.floor(u * n) };
+  }
+  private editing(a: Actor, i: Input) {
+    const e = this.ed!, p = e.p, far = Math.hypot(p.i * G - HALF + 2 - a.b.x, p.j * H + 1.6 - a.eye, p.k * G - HALF + 2 - a.b.z) > 8.5;
+    if (p.dead || far || a.down || a.air || a.ride || a.build) return this.endEdit();
+    // click tiles out and back in, or drag across several; the other button makes it whole again
+    const h = this.onPiece(p, this.camP, this.sight()), on = h ? h.n : -1, bit = on < 0 ? 0 : 1 << on;
+    if (!i.fire) e.paint = null;
+    else if (bit) {
+      e.paint ??= !(e.m & bit);
+      const was = e.m;
+      e.m = e.paint ? e.m | bit : e.m & ~bit;
+      if (e.m !== was) this.snd.play('ui');
+    }
+    i.fire = false;
+    if (i.aim) {
+      i.aim = false;
+      return this.cut(0);
+    }
+    const M = (this.edM ??= (() => {
+      const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5, depthWrite: false, depthTest: false, fog: false, toneMapped: false }), 9);
+      m.setColorAt(0, new THREE.Color());
+      m.renderOrder = 8;
+      m.frustumCulled = false;
+      this.w.scene.add(m);
+      return m;
+    })()), n = e.n, base = World.pieceMatrix(p.kind, p.i, p.j, p.k, p.rot), q = new THREE.Matrix4(), c = new THREE.Color(), w = G / n, v = p.kind === 'wall' ? H / n : G / n;
+    M.visible = true;
+    M.count = n * n;
+    for (let k = 0; k < n * n; k++) {
+      const u0 = (k % n) * w + w / 2, v0 = Math.floor(k / n) * v + v / 2, gone = !!(e.m & (1 << k)), s = gone ? 0.42 : 0.94;
+      if (p.kind === 'wall') q.makeScale(w * s, v * s, 0.3).setPosition(u0, v0, 0);
+      else q.makeScale(w * s, 0.16, v * s).setPosition(u0, 0.02, v0);
+      M.setMatrixAt(k, q.premultiply(base));
+      if (gone) c.setRGB(1.5, 0.5, 0.16);
+      else c.setRGB(0.12, 0.62, 0.78);
+      M.setColorAt(k, k === on ? c.multiplyScalar(1.7) : c);
+    }
+    M.instanceMatrix.needsUpdate = M.instanceColor!.needsUpdate = true;
+  }
+  private cut(m: number) {
+    const e = this.ed!, all = (1 << (e.n * e.n)) - 1;
+    this.endEdit();
+    if (e.p.dead || m === all) return void this.snd.play('no');
+    if (tilesOut(e.p.v) === m) return void this.snd.play('ui');
+    this.m!.act({ t: 'edit', id: e.p.id, v: m ? (e.n === 3 ? 'm' : 'q') + m : 'solid' });
     this.snd.play('place', null, 0.7);
+    this.prog.add('cut');
+  }
+  private endEdit() {
+    this.ed = null;
+    if (this.edM) this.edM.visible = false;
   }
   private reachFor(a: Actor, go: boolean) {
     const m = this.m!, b = a.b, d = new V(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     let best = 1e9, dr: Drop | null = null, ch: Chest | null = null;
     const say = (k: string, t: string) => this.hud.hint(k, t), held = this.down('KeyE');
+    if (this.ed) return void (say('F', 'Cut it. Click tiles out, or the other button to make it whole'), this.hud.prog('', 0));
     if (a.down) return void (say('', 'Crawl to a friend'), this.hud.prog(m.actors.some((q) => q.lifting === a.id) ? 'Being helped up' : 'Fading', m.actors.find((q) => q.lifting === a.id)?.lift ?? a.hp / 100));
     if (a.ride) {
       if (go) m.act({ t: 'alight', id: a.id });
@@ -1127,7 +1223,7 @@ export class Game {
     this.pivot.z = pv.z;
     this.pivot.y = Math.abs(pv.y - this.pivot.y) > 3 ? pv.y : damp(this.pivot.y, pv.y, air ? 60 : 16, dt);
     const f = new V(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch)), r = new V(-Math.cos(this.yaw), 0, Math.sin(this.yaw)), up = new V().crossVectors(r, f);
-    const back = boat && who.seat === 0 ? 6.4 + Math.min(1.6, sp * 0.06) : boat ? lerp(4.2, 1.9, this.cz) : who.rope ? 4.6 : air === 3 ? 30 : air === 1 ? 6 : air === 2 ? 6.8 : who.build ? 4.1 : lerp(3.15, W?.kind === 'sniper' ? 0.1 : 1.65, this.cz), side = air ? 0.3 : lerp(0.78, W?.kind === 'sniper' ? 0.12 : 0.66, this.cz), rise = air ? 0.9 : lerp(0.3, 0.1, this.cz);
+    const back = boat && who.seat === 0 ? 6.4 + Math.min(1.6, sp * 0.06) : boat ? lerp(4.2, 1.9, this.cz) : who.rope ? 4.6 : air === 3 ? 30 : air === 1 ? 6 : air === 2 ? 6.8 : who.build ? 4.1 : lerp(3.2, W?.kind === 'sniper' ? 0.1 : 1.9, this.cz), side = air ? 0.3 : lerp(0.9, W?.kind === 'sniper' ? 0.12 : 0.92, this.cz), rise = air ? 0.9 : lerp(0.3, 0.1, this.cz);
     const p = this.pivot.clone(), reach = (d: THREE.Vector3, l: number) => {
       if (l < 0.01 || air === 3) return void p.addScaledVector(d, l);
       const h = this.w.solids.ray(p.x, p.y, p.z, d.x, d.y, d.z, l + 0.24);

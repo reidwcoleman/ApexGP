@@ -1,6 +1,7 @@
 import { noise, rng } from './shared.ts';
 import { Geo, type Paint } from './geo.ts';
 import { lantern } from './piecekit.ts';
+import { FURNITURE } from './furniture.ts';
 
 /** Everything that stands on the island that isn't a build piece: what it looks like, what stops you, what it yields. */
 export interface PropDef {
@@ -30,6 +31,7 @@ function rock(g: Geo, seed: number, lod: number) {
 }
 
 export const PROPS: Record<string, PropDef> = {
+  ...FURNITURE,
   crate: {
     make(g, lod) {
       g.box(-0.5, 0.02, -0.5, 0.5, 1.0, 0.5, { l: 'planks', c: 0xffffff, t: 1 });
