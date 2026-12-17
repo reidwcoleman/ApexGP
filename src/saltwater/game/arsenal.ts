@@ -743,6 +743,7 @@ export class Arsenal {
     // (how far it carries: a street and a half, or with a suppressor the next few steps)
     this.g.peds.scare(this.g.player.pos.x, this.g.player.pos.z, s.quiet ? 9 : 45);
     this.g.story.hear(this.g.player.pos, s.quiet ? 11 : thrown ? 8 : 90);
+    this.g.gangs.hear(this.g.player.pos, s.quiet ? 8 : thrown ? 6 : 30);
     const copsNear = this.g.police.cops.some((c) => c.car.pos.distanceTo(this.g.player.pos) < (s.quiet ? 16 : 70));
     if (copsNear) this.g.police.crime(0.2, this.g.player.pos);
     if (this.clip[id] === 0 && this.ammo[id] > 0 && !fromCar && !thrown) this.startReload();
@@ -909,7 +910,7 @@ export class Arsenal {
   /** everyone a bullet or a blast can hit */
   targets(): Human[] {
     const g = this.g;
-    return [...g.peds.list, ...g.police.officers, ...g.police.fallen, ...g.story.gangHumans];
+    return [...g.peds.list, ...g.police.officers, ...g.police.fallen, ...g.story.gangHumans, ...g.gangs.humans];
   }
 
   /** done with a suppressor, with nobody near enough to say so */
@@ -924,7 +925,8 @@ export class Arsenal {
     if (!h.alive || h.gibbed) return;
     if (h.frozen) return h.knock(dir.x, dir.z, force, true);
     const wasCop = g.police.officers.includes(h);
-    const wasGang = g.story.gangHumans.includes(h);
+    const wasGang = g.story.gangHumans.includes(h) || g.gangs.humans.includes(h);
+    if (g.gangs.humans.includes(h)) g.gangs.struck(h);
     h.health -= dmg;
     if (h.health <= 0) {
       h.knock(dir.x, dir.z, force, true);

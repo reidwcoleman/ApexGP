@@ -29,6 +29,8 @@ export class Wallet {
   shares: Record<string, { n: number; cost: number }> = {};
   /** the exchange as it was left (market.ts) */
   market: Record<string, { p: number; h: number[] }> = {};
+  /** the gang turfs you hold (gangs.ts) */
+  turf: string[] = [];
   /** the shirt from the wardrobe (-1 = the one he came in) */
   shirt = -1;
   /** the first-time tips already shown */
@@ -51,12 +53,13 @@ export class Wallet {
     for (const o of Object.values(this.fronts)) (o.ups = Array.isArray(o.ups) ? o.ups : []), (o.till = +o.till || 0), (o.made = +o.made || 0);
     this.shares = obj<{ n: number; cost: number }>(s?.shares);
     this.market = obj<{ p: number; h: number[] }>(s?.market);
+    this.turf = Array.isArray(s?.turf) ? (s!.turf as unknown[]).filter((x): x is string => typeof x === 'string') : [];
     this.rent = +(s?.rent ?? 0) || 0;
     this.shirt = Number.isInteger(s?.shirt) ? (s!.shirt as number) : -1;
   }
 
   save() {
-    writeSave('life', { homes: this.homes, cars: this.cars, gear: this.gear, rent: Math.round(this.rent), stats: this.stats, shirt: this.shirt, tips: this.tips, fronts: this.fronts, shares: this.shares, market: this.market });
+    writeSave('life', { homes: this.homes, cars: this.cars, gear: this.gear, rent: Math.round(this.rent), stats: this.stats, shirt: this.shirt, tips: this.tips, fronts: this.fronts, shares: this.shares, market: this.market, turf: this.turf });
   }
 
   /** true the first time it is asked about a tip */

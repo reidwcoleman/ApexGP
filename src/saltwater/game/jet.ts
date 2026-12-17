@@ -389,7 +389,7 @@ export class Jets {
     }
     // the cars and people it rolls into on the ground
     if (j.grounded && j.speed > 6) {
-      for (const h of [...g.peds.list, ...g.police.officers, ...g.story.gangHumans]) {
+      for (const h of [...g.peds.list, ...g.police.officers, ...g.story.gangHumans, ...g.gangs.humans]) {
         if (!h.alive || h.pos.distanceTo(j.pos) > 4) continue;
         h.knock(fwd.x, fwd.z, 8, true);
         g.gore.carHit(h, { pos: j.pos, vel: new THREE.Vector2(fwd.x * j.speed, fwd.z * j.speed), speed: j.speed, yaw: Math.atan2(fwd.x, fwd.z), halfL: 6 }, null);
@@ -455,7 +455,7 @@ export class Jets {
       }
     }
     let ped: Human | null = null, car: Vehicle | null = null;
-    if (!foe) for (const h of [...g.peds.list, ...g.police.officers, ...g.story.gangHumans]) {
+    if (!foe) for (const h of [...g.peds.list, ...g.police.officers, ...g.story.gangHumans, ...g.gangs.humans]) {
       if (!h.alive) continue;
       const t = h.rag ? rayBody(from, dir, h.rag.p, 0.7) : rayCapsule(from, dir, h.pos, 1.8, 0.9);
       if (t > 0 && t < best) {

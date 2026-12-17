@@ -618,7 +618,7 @@ export class Gore {
   private bodies(dt: number) {
     const g = this.g;
     const P = g.player.pos;
-    const others = [...g.police.officers, ...g.story.gangHumans];
+    const others = [...g.police.officers, ...g.story.gangHumans, ...g.gangs.humans];
     const inCar = g.inCar;
     // cars hit the ones peds.ts doesn't watch
     for (const h of others) {

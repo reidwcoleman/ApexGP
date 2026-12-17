@@ -4,6 +4,7 @@ import type { Vehicle } from '../entities/vehicle';
 import type { Human } from '../entities/human';
 import type { Blip } from '../ui/hud';
 import { rng, onRoad, REGIONS, SEA_Y } from '../world/map';
+import { CREWS, TURFS } from './gangs';
 import { makeKitMaterial } from '../render/kitMaterial';
 
 /**
@@ -382,7 +383,7 @@ export class Extras {
       o.vel.x += ((o.pos.x - v.pos.x) / (dd || 1)) * k;
       o.vel.y += ((o.pos.z - v.pos.z) / (dd || 1)) * k;
     }
-    const people: Human[] = [...g.peds.list, ...g.story.gangHumans];
+    const people: Human[] = [...g.peds.list, ...g.story.gangHumans, ...g.gangs.humans];
     for (const h of people) {
       const dd = Math.hypot(h.pos.x - v.pos.x, h.pos.z - v.pos.z);
       if (dd > R + 2 || !h.alive) continue;
@@ -406,7 +407,7 @@ export class Extras {
     const ko = city.kits.props.objects.get('flamingo');
     const R = rng(4242);
     const spots: { x: number; z: number }[] = [];
-    const regs: [{ x0: number; x1: number; z0: number; z1: number }, number][] = [[REGIONS.MAIN, 6], [REGIONS.ISLAND, 4], [REGIONS.NORTH, 5], [REGIONS.SOUTH, 6], [REGIONS.GLADES, 5], [REGIONS.KEY, 4]];
+    const regs: [{ x0: number; x1: number; z0: number; z1: number }, number][] = [[REGIONS.MAIN, 6], [REGIONS.ISLAND, 4], [REGIONS.NORTH, 5], [REGIONS.SOUTH, 6], [REGIONS.GLADES, 5], [REGIONS.KEY, 4], [REGIONS.SUR, 4]];
     for (const [reg, n] of regs) {
       let got = 0;
       for (let tries = 0; tries < 900 && got < n; tries++) {
@@ -884,7 +885,7 @@ export class Extras {
     const labels: [string, number, number][] = [
       ['OCEAN BEACH', 690, -250], ['CORAL ISLAND', 470, 120], ['DOWNTOWN', -110, -330], ['LA CALLE', -110, 250], ['TAMARIND HEIGHTS', -460, 120],
       ['PORT OF CORAL BAY', -80, -930], ['CORAL BAY INTERNATIONAL', -270, -1450], ['KINGFISHER GROVE', -100, 1200], ['THE ESTATES', -500, 1000],
-      ['THE GLADES', -1240, 260], ['COQUINA KEY', 590, 1660], ['OVERSEAS BRIDGE', 560, 1080], ['THE BAY', 255, -560],
+      ['THE GLADES', -1240, 260], ['COQUINA KEY', 590, 1660], ['SAPPHIRE STRIP', 40, 1980], ['LOS MANGOS', -470, 2160], ['OVERSEAS BRIDGE', 560, 1080], ['THE BAY', 255, -560],
     ];
     for (const [t, x, z] of labels) {
       c.lineWidth = 4 * dpr;
@@ -923,6 +924,20 @@ export class Extras {
     for (const b of g.banks.blips()) dot(b.x, b.z, '#4fd07a', 8, 'ci');
     for (const h of g.shop.blips()) dot(h.x, h.z, '#ff9a3c', 7);
     for (const h of g.homes.blips()) dot(h.x, h.z, '#7dffb0', 7);
+    for (const t of TURFS) {
+      const mine = g.gangs.owns(t), col = mine ? '#7dffb0' : CREWS.find((q) => q.id === t.crew)!.css;
+      c.save();
+      c.globalAlpha = mine ? 0.28 : 0.2;
+      c.fillStyle = col;
+      c.fillRect(f.X(t.x0), f.Z(t.z0), f.X(t.x1) - f.X(t.x0), f.Z(t.z1) - f.Z(t.z0));
+      c.globalAlpha = 0.9;
+      c.strokeStyle = col;
+      c.lineWidth = 2;
+      c.setLineDash([6, 4]);
+      c.strokeRect(f.X(t.x0), f.Z(t.z0), f.X(t.x1) - f.X(t.x0), f.Z(t.z1) - f.Z(t.z0));
+      c.restore();
+    }
+    for (const p of g.casinos.places) dot(p.door.x, p.door.z, '#ff4f8b', 8, 'di');
     // businesses: gold if yours, grey if for sale
     for (const p of g.fronts.places) dot(p.door.x, p.door.z, g.fronts.owns(p.spec.id) ? '#ffc94d' : '#d9d2c4', 6, 'di');
     const sp = g.missions.startPoint();
@@ -956,6 +971,9 @@ export class Extras {
       <div><i style="background:#4fd07a;border-radius:50%"></i>Coral Bay Bank</div>
       <div><i style="background:#ff9a3c"></i>Gun shop</div>
       <div><i style="background:#7dffb0"></i>Your homes · ${g.wallet.homes.length}</div>
+      <div><i style="background:#ff4f8b"></i>Casinos · the Sapphire Strip</div>
+      ${CREWS.map((c) => `<div><i style="background:${c.css};opacity:.7"></i>${c.name}’s turf</div>`).join('')}
+      <div><i style="background:#7dffb0;opacity:.7"></i>Your turf · ${g.wallet.turf.length} of ${TURFS.length}</div>
       <div><i style="background:#ffc94d;transform:rotate(45deg) scale(.85)"></i>Businesses · ${Object.keys(g.wallet.fronts).length} yours, grey for sale</div>
       <div><i style="background:#c78bff"></i>Your waypoint</div>
       <div class="tip" style="margin-top:12px">${races}</div>

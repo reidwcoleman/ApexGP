@@ -117,7 +117,7 @@ export class Crew {
   update(dt: number) {
     if (!this.mates.length) return;
     const g = this.g, me = g.player.pos, scene = g.d.scene, cam = g.d.camera.position;
-    const foes = [...g.police.officers, ...g.story.gang.filter((q) => q.alert).map((q) => q.h)].filter((h) => h.alive && h.state !== 'down');
+    const foes = [...g.police.officers, ...g.story.gang.filter((q) => q.alert).map((q) => q.h), ...g.gangs.members.filter((q) => q.alert).map((q) => q.h)].filter((h) => h.alive && h.state !== 'down');
     this.mates.forEach((m, k) => {
       const h = m.h;
       if (m.car) {

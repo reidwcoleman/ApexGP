@@ -39,6 +39,9 @@ import { Wallet } from './wallet';
 import { Banks } from './bank';
 import { Homes } from './homes';
 import { Fronts } from './fronts';
+import { Casinos } from './casino';
+import { Gangs } from './gangs';
+import { Holdups } from './holdups';
 import { Market } from './market';
 import { Valet } from './valet';
 import { Phone } from '../ui/phone';
@@ -143,6 +146,9 @@ export class Game implements MissionAPI {
   readonly banks: Banks;
   readonly homes: Homes;
   readonly fronts: Fronts;
+  readonly casinos: Casinos;
+  readonly gangs: Gangs;
+  readonly holdups: Holdups;
   readonly market: Market;
   readonly valet: Valet;
   readonly phone: Phone;
@@ -292,6 +298,9 @@ export class Game implements MissionAPI {
     this.banks = new Banks(this);
     this.homes = new Homes(this);
     this.fronts = new Fronts(this);
+    this.casinos = new Casinos(this);
+    this.gangs = new Gangs(this);
+    this.holdups = new Holdups(this);
     this.market = new Market(this);
     this.valet = new Valet(this);
     this.phone = new Phone(this);
@@ -567,7 +576,7 @@ export class Game implements MissionAPI {
     return 0;
   }
 
-  groundY = (x: number, z: number) => this.homes?.floor(x, z) ?? this.d.city.groundY(x, z);
+  groundY = (x: number, z: number) => this.homes?.floor(x, z) ?? this.casinos?.floor(x, z) ?? this.d.city.groundY(x, z);
 
   /** sand or grass (not a road, a pavement or concrete) */
   softGround(x: number, z: number) {
@@ -1074,7 +1083,7 @@ export class Game implements MissionAPI {
   punch() {
     const fx = Math.sin(this.me.heading), fz = Math.cos(this.me.heading);
     this.audio.burst('punch', 0.6, 0);
-    for (const h of [...this.peds.list, ...this.police.officers, ...this.story.gangHumans]) {
+    for (const h of [...this.peds.list, ...this.police.officers, ...this.story.gangHumans, ...this.gangs.humans]) {
       if (!h.alive || h.state === 'down') continue;
       const dx = h.pos.x - this.me.pos.x, dz = h.pos.z - this.me.pos.z;
       const d = Math.hypot(dx, dz);
@@ -1119,6 +1128,7 @@ export class Game implements MissionAPI {
   private respawn(where: { x: number; z: number }, cost: number) {
     this.banks.lose();
     this.homes.leave(true);
+    this.casinos?.leave(true);
     this.phone.close();
     this.money = Math.max(0, this.money - cost);
     this.health = 100;
@@ -1156,6 +1166,7 @@ export class Game implements MissionAPI {
       a.pose(dt, this.d.scene, this.arsenal, up ? at : null, cam);
     };
     this.story.gang.forEach((g, i) => use(g.h, g.boss ? 'carbine' : i % 3 === 1 ? 'smg' : 'pistol', g.alert));
+    for (const m of this.gangs.members) if (m.h.alive) use(m.h, m.gun, m.alert);
     for (const o of this.police.officers) use(o, this.police.level > 3 ? 'carbine' : 'pistol', o.state !== 'cower');
     for (const [h, a] of this.arms) if (!h.root.parent || !h.alive) a.dispose(), this.arms.delete(h);
   }
@@ -1167,6 +1178,7 @@ export class Game implements MissionAPI {
     if (this.missions.index > 0) this.helpT = 0;
     if (!this.banks.job) this.banks.drop();
     this.homes.leave(true);
+    this.casinos?.leave(true);
     this.police.reset();
     if (this.inCar) {
       this.inCar.vel.set(0, 0);
@@ -1441,6 +1453,9 @@ export class Game implements MissionAPI {
     this.armUp(dt);
     this.homes.update(dt);
     this.fronts.update(dt);
+    this.casinos.update(dt);
+    this.gangs.update(dt);
+    this.holdups.update(dt);
     this.market.update(dt);
     this.shop.update();
     this.valet.update(dt);
@@ -1616,7 +1631,7 @@ export class Game implements MissionAPI {
       const run = i.down('ShiftLeft') || i.down('ShiftRight');
       want.multiplyScalar((this.aiming ? 1.6 : run ? 6.2 : 2.0) * this.arsenal.speedK);
       // the jet: climb in
-      const own = this.banks.foot() ?? this.homes.foot() ?? this.fronts.foot() ?? this.shop.foot();
+      const own = this.banks.foot() ?? this.homes.foot() ?? this.casinos.foot() ?? this.fronts.foot() ?? this.shop.foot() ?? this.holdups.foot();
       const jn = own ? null : this.jets.near(me.pos);
       if (jn) {
         this.hud.prompt('<kbd>F</kbd>Fly the fighter jet');
@@ -1977,7 +1992,7 @@ export class Game implements MissionAPI {
     pos.y += height * (dd / dist);
     pos.y = Math.max(pos.y, this.groundY(pos.x, pos.z) + 0.3);
     // under a ceiling
-    if (!ride) pos.y = Math.min(pos.y, this.homes.inside ? this.homes.roof : this.banks.inside(target.x, target.z) ? 4.4 : Infinity);
+    if (!ride) pos.y = Math.min(pos.y, this.homes.inside ? this.homes.roof : this.casinos.inside ? this.casinos.roof : this.banks.inside(target.x, target.z) ? 4.4 : Infinity);
     if (this.shake > 0) {
       pos.x += (Math.random() - 0.5) * this.shake;
       pos.y += (Math.random() - 0.5) * this.shake;
@@ -2034,7 +2049,7 @@ export class Game implements MissionAPI {
     }
     const jf = this.jets.piloted ? new THREE.Vector3(0, 0, 1).applyQuaternion(this.jets.piloted.q) : null;
     const heading = jf ? Math.atan2(jf.x, jf.z) : this.inCar ? this.inCar.yaw : this.me.heading;
-    blips.push(...this.extras.blips(), ...this.jets.blips(), ...this.drift.blips(), ...this.gather.blips(), ...(this.missions.active ? [] : this.banks.blips()), ...this.homes.blips(), ...this.fronts.blips(), ...this.shop.blips(), ...this.events.blips());
+    blips.push(...this.extras.blips(), ...this.jets.blips(), ...this.drift.blips(), ...this.gather.blips(), ...(this.missions.active ? [] : this.banks.blips()), ...this.homes.blips(), ...this.casinos.blips(), ...this.gangs.blips(), ...this.fronts.blips(), ...this.shop.blips(), ...this.events.blips());
     if (this.banks.plan?.car && !this.inCar) blips.push({ x: this.banks.plan.car.pos.x, z: this.banks.plan.car.pos.z, kind: 'dest' });
     h.zoomOut = THREE.MathUtils.clamp(((this.inCar?.speed ?? Math.abs(this.extras.ride?.speed ?? 0)) - 10) / 30, 0, 1);
     h.update(dt, P.x, P.z, this.camYaw, heading, blips, way, this.extras.route);

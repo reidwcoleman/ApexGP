@@ -225,7 +225,9 @@ const NORTH = { x0: -720, x1: 150, z0: -1740, z1: -820 };
 const SOUTH = { x0: -720, x1: 150, z0: 640, z1: 1520 };
 const GLADES = { x0: -1760, x1: -720, z0: -760, z1: 900 };
 const KEY = { x0: 380, x1: 800, z0: 1580, z1: 1900 };
-export const REGIONS = { ISLAND, MAIN, NORTH, SOUTH, GLADES, KEY };
+// across the canal from the Grove: the Sapphire Strip (resorts and casinos on the water) and Los Mangos (the barrio behind it)
+const SUR = { x0: -720, x1: 150, z0: 1600, z1: 2420 };
+export const REGIONS = { ISLAND, MAIN, NORTH, SOUTH, GLADES, KEY, SUR };
 
 // real Deco-district paint: light, chalky, sun-faded pastels (and plenty of off-white)
 const PASTELS: [number, number, number][] = [
@@ -251,11 +253,14 @@ const ZONE_TYPES: Record<string, { types: string[]; tints: [number, number, numb
   glades: { types: ['house_b', 'gas_a', 'house_a', 'motel_a', 'shops_b'], tints: PASTELS, setback: 6, sparse: 0.8 },
   key: { types: ['deco_a', 'deco_b', 'med_a', 'mimo_a', 'shops_b', 'deco_c', 'house_a', 'house_b'], tints: PASTELS, setback: 1.5 },
   airport: { types: ['ware_a', 'garage_a'], tints: WHITES, setback: 6, sparse: 0.5 },
+  strip: { types: ['tower_b', 'deco_a', 'tower_e', 'med_a', 'deco_c', 'condo_a', 'tower_a', 'deco_b'], tints: [...PASTELS, ...WHITES], setback: 3.0 },
+  mangos: { types: ['house_b', 'house_a', 'shops_a', 'house_b', 'house_a', 'motel_a', 'shops_b', 'house_b', 'gas_a', 'house_b'], tints: PASTELS, setback: 2.0 },
 };
 
 function zoneAt(x: number, z: number): string {
   if (x > ISLAND.x0 && x < ISLAND.x1 + 100 && z > ISLAND.z0 && z < ISLAND.z1) return x > 545 ? 'deco' : 'island';
   if (x > KEY.x0 - 30 && x < KEY.x1 + 60 && z > KEY.z0 - 30 && z < KEY.z1 + 90) return 'key';
+  if (z > SUR.z0 - 20 && x < SUR.x1 + 20 && x > SUR.x0 - 20) return x > -235 ? 'strip' : 'mangos';
   if (x > MAIN.x1 + 20) return Math.abs(x - 500) < 30 && z > ISLAND.z1 ? 'overseas' : 'bay';
   if (x < MAIN.x0) return 'glades';
   if (z < -1110) return 'airport';
@@ -345,6 +350,24 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
   add(400, 1880, 780, 1880, 1, 'Shore Road');
   for (const x of [400, 590, 780]) add(x, 1600, x, 1880, 1, x === 590 ? 'Conch Street' : x === 400 ? 'Bayside Lane' : 'Reef Lane');
   add(500, 1600, 500, 1740, 1, 'Harbor Lane');
+  // ---- across the canal: the Sapphire Strip and Los Mangos (built on with their own dice, after the rest: the old town keeps its houses)
+  const nSur = laid.length;
+  const zsSur = [1680, 1792, 1904, 2016, 2128, 2240, 2352];
+  for (const x of [-640, -290, 140]) {
+    add(x, 1456, x, 1520, x === -640 ? 1 : 2, x === -290 ? 'Tamarind Boulevard' : x === 140 ? 'Bayshore Drive' : 'Cypress Avenue', { median: x === -640 ? 0 : 3 });
+    add(x, 1520, x, 1600, x === -640 ? 1 : 2, x === -290 ? 'Tamarind Bridge' : x === 140 ? 'Strip Bridge' : 'Mangos Bridge', { median: x === -640 ? 0 : 2, walk: 2, bridge: true });
+  }
+  for (const x of xs) {
+    const big = x === -290 || x === 140;
+    add(x, 1600, x, 2352, big ? 2 : 1, x === 140 ? 'Sapphire Strip' : x === -290 ? 'Tamarind Boulevard' : `${['Calle Mango', 'Calle Guava', 'Calle Papaya', 'Tamarind', 'Calle Coco', 'Avenida Azul', 'Avenida Perla', 'Sapphire Strip'][xs.indexOf(x)]}`, { median: x === 140 ? 4 : big ? 3 : 0, walk: x === 140 ? 6 : 4 });
+  }
+  add(-640, 1600, 140, 1600, 1, 'Canal Street', { walk: 5 });
+  for (const z of zsSur) {
+    const big = z === 1904 || z === 2240;
+    add(-640, z, 140, z, big ? 2 : 1, z === 1904 ? 'Sapphire Boulevard' : z === 2240 ? 'Avenida de los Mangos' : `${Math.round((z - 1568) / 112)} Canal Street`, { median: big ? 3 : 0 });
+  }
+  add(140, 1740, 400, 1740, 2, 'Sapphire Causeway', { median: 2, walk: 2, bridge: true });
+  const nSurEnd = laid.length;
   const nGrid = roads.length, nLaid = laid.length;
   // ---- off the grid. Diagonal Sol: from Tamarind Boulevard down through the Calle into the Grove, corner to corner
   const slant = (pts: [number, number][], lanes: number, name: string, o: Partial<Road>) => {
@@ -486,6 +509,11 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
   rects.push({ x0: SOUTH.x0, z0: SOUTH.z0, x1: SOUTH.x1 + 12, z1: SOUTH.z1, kind: 'land' });
   rects.push({ x0: GLADES.x0, z0: GLADES.z0, x1: GLADES.x1, z1: GLADES.z1, kind: 'swamp' });
   rects.push({ x0: KEY.x0, z0: KEY.z0, x1: KEY.x1, z1: KEY.z1, kind: 'land' });
+  rects.push({ x0: SUR.x0, z0: SUR.z0, x1: SUR.x1 + 12, z1: SUR.z1, kind: 'land' });
+  // the Strip's beach, south of the last street
+  rects.push({ x0: SUR.x0 + 60, z0: SUR.z1, x1: SUR.x1, z1: SUR.z1 + 60, kind: 'sand', slope: { axis: 'z', from: SUR.z1 + 16, dir: 1 } });
+  // Parque de los Mangos
+  rects.push({ x0: -500, z0: 2030, x1: -410, z1: 2115, kind: 'green' });
   // the key's beach faces south
   rects.push({ x0: KEY.x0 + 20, z0: KEY.z1, x1: KEY.x1, z1: KEY.z1 + 70, kind: 'sand', slope: { axis: 'z', from: KEY.z1 + 18, dir: 1 } });
   // the airport apron (runway, taxiway, stands) between Airport Boulevard and the sea
@@ -666,7 +694,12 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
   manual('ctower_a', 20, -1190, Math.PI);
   for (const x of [-620, -560, -500]) manual('ware_a', x, -1185, Math.PI, [0.93, 0.93, 0.92]);
   manual('garage_a', -420, -1175, 0);
-  placeAlong(laid.slice(nOld, nLaid).filter((rd) => !rd.bridge).sort(byLanes), r2);
+  const sur = new Set(laid.slice(nSur, nSurEnd));
+  // (the Strip's two casinos stand where they always will, before anything else is built there)
+  manual('tower_b', 108, 1848, Math.PI / 2, [1, 0.96, 0.9]);
+  manual('deco_a', 112, 2072, Math.PI / 2, [1, 0.9, 0.86]);
+  placeAlong(laid.slice(nOld, nLaid).filter((rd) => !rd.bridge && !sur.has(rd)).sort(byLanes), r2);
+  placeAlong([...sur].filter((rd) => !rd.bridge).sort(byLanes), rng(20261217));
   // skyline variety: half the towers swap for a same-footprint sibling (bronze glass, green glass)
   const r3 = rng(20261204);
   for (const l of lots) {
@@ -697,7 +730,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
     const v = rd.x0 === rd.x1;
     const L = v ? rd.z1 - rd.z0 : rd.x1 - rd.x0;
     const zone = zoneAt(v ? rd.x0 : (rd.x0 + rd.x1) / 2, v ? (rd.z0 + rd.z1) / 2 : rd.z0);
-    const tropical = ['deco', 'island', 'calle', 'downtown', 'grove', 'key', 'overseas', 'airport'].includes(zone);
+    const tropical = ['deco', 'island', 'calle', 'downtown', 'grove', 'key', 'overseas', 'airport', 'strip', 'mangos'].includes(zone);
     const wild = zone === 'glades';
     for (let s = 10; s < L - 6; s += rd.bridge ? 40 : 34) {
       for (const side of [-1, 1]) {
@@ -894,6 +927,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
   plantIn(NORTH, 160, gr);
   plantIn(SOUTH, 620, gr);
   plantIn(KEY, 140, gr);
+  plantIn(SUR, 520, rng(20261218));
   plantIn(GLADES, 1100, gr);
   // mangroves crowd the pond banks
   for (const q of ponds) {
@@ -1159,7 +1193,7 @@ export function buildMap(foot?: Record<string, { min: { x: number; z: number }; 
   };
   const map = {
     roads, rects, shores, plazas, lots, banks, props, parked, nodes, edges, edgesNear, nearestNode, route, ramps,
-    bounds: { x0: GLADES.x0 - 200, z0: NORTH.z0 - 200, x1: BEACH.x1 + 600, z1: KEY.z1 + 260 },
+    bounds: { x0: GLADES.x0 - 200, z0: NORTH.z0 - 200, x1: BEACH.x1 + 600, z1: SUR.z1 + 220 },
     shoreX: BEACH.x1,
     isLand, roadAt, zoneAt, heightAt, landGrid,
     aground: (x: number, z: number) => {

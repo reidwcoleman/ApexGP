@@ -106,7 +106,7 @@ export class Phone {
 
   constructor(private g: Game) {
     const css = document.createElement('style');
-    css.textContent = CSS + APP_CSS;
+    css.textContent = CSS + APP_CSS + '#sw-phone.table { right: calc(50% - 172px); bottom: 18px; } #sw-phone.table .nav button[data-do=back] { visibility: hidden; }';
     document.head.appendChild(css);
     this.el = document.createElement('div');
     this.el.id = 'sw-phone';
@@ -146,9 +146,27 @@ export class Phone {
     document.body.classList.add('sw-phoning');
     this.g.audio.gun('click', 0.5);
   }
+  /** sat down at a casino table: the phone becomes the table (null: get up) */
+  table(game: 'bj' | 'roulette' | 'slots' | null, max = 50000, label = '') {
+    if (!game) {
+      this.apps.lock = null;
+      this.el.classList.remove('table');
+      this.close();
+      return;
+    }
+    this.apps.game = game;
+    this.apps.lock = { max, label };
+    this.el.classList.add('table');
+    this.show('casino');
+  }
   close() {
     if (!this.open) return;
     this.open = false;
+    if (this.apps.lock) {
+      this.apps.lock = null;
+      this.el.classList.remove('table');
+      if (this.g.casinos) this.g.casinos.playing = null;
+    }
     this.el.classList.remove('on');
     document.body.classList.remove('sw-phoning');
     this.onClose?.();
@@ -335,7 +353,7 @@ export class Phone {
       f.paidIn = 0;
       const biz = f.hit ? `<div class="note" data-do="go" data-id="biz"><b>${f.spec(f.hit.id).name}</b>The Marlin crew are leaning on it. ${Math.ceil(f.hit.t)} seconds.</div>` : paid ? `<div class="note" data-do="go" data-id="biz"><b>+${cash(paid)} from your managers</b>Paid into your account.</div>` : f.tills >= 1 ? `<div class="note" data-do="go" data-id="biz"><b>${cash(f.tills)} in your tills</b>Take it at the door when you pass.</div>` : '';
       const note = biz || (g.banks.bag > 0 ? `<div class="note"><b>${cash(g.banks.bag)} in the bag</b>Lose the police and it’s yours.</div>` : w.rent > 0 ? `<div class="note" data-do="go" data-id="homes"><b>${cash(w.rent)} in rent</b>It’s on the table at home.</div>` : b ? `<div class="note" data-do="go" data-id="jobs"><b>Teo</b>${b.name} just had a delivery. Half as much again in there today.</div>` : '');
-      h = `<div class="body"><div class="bal"><span>Cash</span><b>${cash(m)}</b></div><div class="apps">${app('homes', 'Homes')}${app('cars', 'Cars')}${app('jobs', 'Banks')}${app('kit', 'Kit')}${app('biz', 'Business')}${app('market', 'Market')}${app('casino', 'Casino')}${app('wallet', 'Wallet')}</div>${note}</div>`;
+      h = `<div class="body"><div class="bal"><span>Cash</span><b>${cash(m)}</b></div><div class="apps">${app('homes', 'Homes')}${app('cars', 'Cars')}${app('jobs', 'Banks')}${app('kit', 'Kit')}${app('biz', 'Business')}${app('market', 'Market')}${app('casino', 'Casino')}${app('contracts', 'Contracts')}${app('wallet', 'Wallet')}</div>${note}</div>`;
     } else if (page === 'homes') {
       const list = [...HOMES].sort((a, b) => +w.homes.includes(b.id) - +w.homes.includes(a.id));
       h = nav('Homes') + `<div class="body">${list.map((q) => { const own = w.homes.includes(q.id); return `<button class="card${own ? '' : short(q.price)}" data-do="home" data-id="${q.id}">${this.img('homes', q.id)}<div class="t">${q.name}<span>${own ? 'Yours' : cash(q.price)}</span></div><div class="s">${q.area} · brings in ${cash(rentOf(q))} a minute</div></button>`; }).join('')}</div>`;
@@ -356,7 +374,7 @@ export class Phone {
     } else if (page === 'jobs') {
       const P = g.player.pos;
       h = nav('Banks') + `<div class="body"><p>Pick a bank and plan it: how you get in, and who comes with you.</p>${g.banks.branches.map((b, i) => { const c = g.banks.closedFor(b), d = Math.hypot(b.x - P.x, b.z - P.z); return `<div class="card"><div class="t"><div>${b.name}${i === g.banks.hot && c <= 0 ? '<b class="tag">Full today</b>' : ''}</div><span>${c > 0 ? '' : cash(g.banks.worth(b))}</span></div><div class="s">${c > 0 ? `Closed for repairs, ${Math.ceil(c / 60)} min` : `${(d / 1609).toFixed(1)} miles away`}</div><div class="duo">${c > 0 ? '' : `<button class="big" data-do="plan-bank" data-id="${b.id}">Plan it</button>`}<button class="big two" data-do="way-bank" data-id="${b.id}">The way</button></div></div>`; }).join('')}</div>`;
-    } else if (page === 'biz' || page === 'front' || page === 'market' || page === 'stock' || page === 'casino') {
+    } else if (page === 'biz' || page === 'front' || page === 'market' || page === 'stock' || page === 'casino' || page === 'contracts') {
       h = this.apps.page(page, this.arg, nav, short);
     } else if (page === 'kit') {
       const gs = g.shop.nearest(g.player.pos.x, g.player.pos.z), gd = Math.hypot(gs.x - g.player.pos.x, gs.z - g.player.pos.z);
