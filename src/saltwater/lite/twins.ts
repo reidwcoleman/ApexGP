@@ -229,7 +229,7 @@ void main() {
     } else {
       c = a * vCol;
       // the tile never shows: the same scan again, huge, as light and dark patches
-      c *= 0.72 + 0.62 * texture(tAlbedo, vec3(vUvK.yx * 0.071, 3.0)).g / 0.42 * 0.45;
+      c *= 0.72 + 0.62 * textureLod(tAlbedo, vec3(vUvK.yx * 0.071, 3.0), 2.0).g / 0.42 * 0.45;
       if (vL.z > 18.5 && vL.z < 19.5) c *= vec3(0.78, 0.92, 1.05);
       if (vL.z > 18.5 && vL.z < 19.5) c = mix(c, c * vec3(0.56, 0.82, 0.42), smoothstep(14.0, 90.0, dist) * 0.9);
     }
@@ -294,6 +294,8 @@ function kitTwin(m: THREE.MeshStandardMaterial): THREE.ShaderMaterial {
     uniforms: { ...L, uTime: shared.uTime, uNight: shared.uNight, tAlbedo: u.tAlbedo, uPaint: u.uPaint, uLights: u.uLights, uSiren: u.uSiren, aoMap: { value: m.aoMap }, ...(u.uDent ? { uDent: u.uDent, uDentN: u.uDentN, uPaint2: u.uPaint2, uFinish: u.uFinish } : {}) },
     glslVersion: null,
   });
+  // (its layers are drawn from the top down: where two are too close to tell apart, the one already there stays)
+  if (m.userData.ground) t.depthFunc = THREE.LessDepth;
   return t;
 }
 
@@ -451,12 +453,58 @@ export function twin(m: THREE.Material): THREE.Material {
   return t;
 }
 
+/**
+ * A shader met for the first time in the middle of the game (a new gun, the first explosion) would stop everything
+ * while the driver builds it: a third of a second on a fast Mac, far longer on a Chromebook. So such a thing is left out
+ * of the picture for the few frames its shader takes to build on the side, and the game goes on.
+ */
+export class Shaders {
+  /** from here on nothing waits (while the loading screen is up, waiting is fine) */
+  live = false;
+  private known = new WeakMap<THREE.Material, Set<number>>();
+  private wait: { o: THREE.Object3D; m: THREE.Material; kind: number }[] = [];
+  private building: { m: THREE.Material; kind: number; t: number }[] = [];
+  constructor(private r: THREE.WebGLRenderer) {}
+  /** may it be drawn? */
+  ok(o: THREE.Object3D, g: THREE.BufferGeometry, m: THREE.Material): boolean {
+    const q = o as THREE.InstancedMesh & { isSkinnedMesh?: boolean; isPoints?: boolean };
+    // (what makes three build another version of the same material)
+    const c = g.attributes.color as THREE.BufferAttribute | undefined, kind = (q.isInstancedMesh ? 1 : 0) | (q.isSkinnedMesh ? 2 : 0) | (q.instanceColor ? 4 : 0) | (c ? (c.itemSize === 4 ? 16 : 8) : 0) | (g.morphAttributes.position ? 32 : 0) | (q.isPoints ? 64 : 0);
+    let s = this.known.get(m);
+    if (s?.has(kind)) return true;
+    if (!s) this.known.set(m, (s = new Set()));
+    if (!this.live) return s.add(kind), true;
+    if (!this.wait.some((w) => w.m === m && w.kind === kind) && !this.building.some((w) => w.m === m && w.kind === kind)) this.wait.push({ o, m, kind });
+    return false;
+  }
+  /** once a frame, after the picture: start what is waiting (one a frame), let in what is done */
+  tick(camera: THREE.Camera, scene: THREE.Scene) {
+    const w = this.wait.shift();
+    if (w) {
+      // (the thing alone, without what hangs on it, in the material it is drawn with)
+      const o = Object.create(w.o, { material: { value: w.m, writable: true }, children: { value: [] }, visible: { value: true } }) as THREE.Object3D;
+      this.r.compile(o, camera, scene);
+      this.building.push({ m: w.m, kind: w.kind, t: performance.now() });
+    }
+    if (!this.building.length) return;
+    const props = (this.r as unknown as { properties: { get(m: THREE.Material): { programs?: Map<string, { isReady(): boolean }> } } }).properties;
+    this.building = this.building.filter((b) => {
+      const ps = props.get(b.m).programs;
+      if (ps && performance.now() - b.t < 4000 && [...ps.values()].some((p) => !p.isReady())) return true;
+      this.known.get(b.m)?.add(b.kind);
+      return false;
+    });
+  }
+}
+
 /** every draw of this renderer goes through the twins */
-export function drawTwins(r: THREE.WebGLRenderer) {
+export function drawTwins(r: THREE.WebGLRenderer, shaders: Shaders) {
   const draw = r.renderBufferDirect;
   r.renderBufferDirect = function (camera, scene, geometry, material, object, group) {
     const im = object as THREE.InstancedMesh;
     if (im.isInstancedMesh && im.count === 0) return;
-    return draw.call(this, camera, scene, geometry, twin(material), object, group);
+    const t = twin(material);
+    if (!shaders.ok(object, geometry, t)) return;
+    return draw.call(this, camera, scene, geometry, t, object, group);
   };
 }

@@ -6,7 +6,7 @@ import type { Textures } from './city';
 import { makeKitMaterial, makeCarGlass } from '../render/kitMaterial';
 import { noFarShadow } from './sky';
 import { LITE } from '../lite/lite';
-import { oneCar } from '../lite/cars';
+import { rowCar } from '../lite/cars';
 import { contactGeo, contactMat } from '../entities/vehicle';
 
 /**
@@ -61,7 +61,7 @@ export class ParkedCars {
       const wko = kit.objects.get(type + '_wheel' + sfx);
       if (!ko || !wko || !car) continue;
       const mat = makeKitMaterial({ albedo: tex.albedo, normal: tex.normal, ao: far ? undefined : ko.ao, physical: true, car: true, instanced: true, tex: true });
-      const geo = LITE ? oneCar(kit, type).whole.clone() : shareGeometry(ko);
+      const geo = LITE ? rowCar(kit, type, 'whole') : shareGeometry(ko);
       const tint = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
       geo.setAttribute('iTint', tint);
       const body = new THREE.InstancedMesh(geo, mat, MAX);
@@ -95,7 +95,7 @@ export class ParkedCars {
       (far ? this.lods : this.sets).set(type, { body, glass: gl, wheels, tint, wheelPose });
       if (LITE) {
         // the same again, small, for the ones further off
-        const g2 = oneCar(kit, type).far.clone(), t2 = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
+        const g2 = rowCar(kit, type, 'far'), t2 = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3);
         g2.setAttribute('iTint', t2);
         const b2 = new THREE.InstancedMesh(g2, mat, MAX);
         b2.count = 0;

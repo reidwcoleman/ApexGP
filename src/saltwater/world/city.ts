@@ -401,9 +401,11 @@ export class City {
     if (LITE) {
       // in tiles, so only the streets in front of you are drawn
       for (const [q, m2, name, range] of [[geo, mat, 'ground', 3000], [marks.geometry(), mmatOf(), 'markings', 480]] as const)
-        for (const t of tiles(q, name === 'ground' ? 900 : 420)) {
+        for (const t of tiles(q, name === 'ground' ? 560 : 420)) {
           const m = new THREE.Mesh(t.geo, m2);
           m.name = name;
+          // after everything that stands on it, so what they hide is never worked out; its paint straight after
+          m.renderOrder = name === 'ground' ? 8 : 9;
           this.group.add(m);
           this.chunks.push({ mesh: m, cx: t.x, cz: t.z, range });
         }
@@ -1456,6 +1458,8 @@ function tiles(g: THREE.BufferGeometry, size: number): { geo: THREE.BufferGeomet
     a.push(I[t], I[t + 1], I[t + 2]);
   }
   return [...by.values()].map((ix) => {
+    // (laid from the bottom up: drawn from the top down, the lawn under a road costs nothing)
+    for (let a = 0, b = ix.length - 3; a < b; a += 3, b -= 3) for (let k = 0; k < 3; k++) [ix[a + k], ix[b + k]] = [ix[b + k], ix[a + k]];
     const geo = new THREE.BufferGeometry(), box = new THREE.Box3(), v = new THREE.Vector3();
     for (const [n, a] of Object.entries(g.attributes)) geo.setAttribute(n, a);
     geo.setIndex(new THREE.BufferAttribute(g.attributes.position.count > 65535 ? Uint32Array.from(ix) : Uint16Array.from(ix), 1));

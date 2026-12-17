@@ -814,6 +814,16 @@ export class Game implements MissionAPI {
     const ai = this.traffic.addRouted(car, dest, cruise, runReds);
     return ai?.dest ?? null;
   }
+  ashore(x: number, z: number) {
+    const m = this.d.city.map;
+    if (m.isLand(x, z)) return { x, z };
+    let best = { x, z }, bd = Infinity;
+    for (const e of m.edgesNear(x, z, 400)) {
+      const a = m.nodes[e.a], s = THREE.MathUtils.clamp((x - a.x) * e.dx + (z - a.z) * e.dz, 4, Math.max(4, e.len - 4)), px = a.x + e.dx * s, pz = a.z + e.dz * s, d = Math.hypot(px - x, pz - z);
+      if (d < bd) (bd = d), (best = { x: px, z: pz });
+    }
+    return best;
+  }
   item(x: number, z: number) {
     if (!this.itemMesh) {
       this.itemMesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.28, 0.3), new THREE.MeshStandardMaterial({ color: 0x8a5a2a, emissive: 0xffb347, emissiveIntensity: 0.9, roughness: 0.6 }));

@@ -1,12 +1,13 @@
 // Saltwater on a pretend Chromebook: the built game (vite preview) in headless Chrome with a ChromeOS user agent and a
 // slowed CPU. Loads it, stands about, drives through town, starts a chase; reports load time, frame times (the bad ones
 // too), where the script time goes and how much memory it holds.
-//   node tools/saltwater/litebench.mjs [--port 5234] [--cpu 6] [--net] [--profile] [--only stand,drive,chase] [--secs 12]
+// --soft draws in software: the cost of pixels and vertices, which a fast Mac hides (compare runs with each other, not with a real machine)
+//   node tools/saltwater/litebench.mjs [--port 5234] [--cpu 6] [--net] [--soft] [--scale 0.6] [--profile] [--only stand,drive,chase] [--secs 12]
 import { chromium } from 'playwright-core';
 import { CHROME, ANGLE } from '../chrome.mjs';
 const A = process.argv.slice(2), opt = (k, d) => { const i = A.indexOf('--' + k); return i < 0 ? d : A[i + 1]; }, has = (k) => A.includes('--' + k);
 const port = opt('port', '5234'), cpu = +opt('cpu', 6), secs = +opt('secs', 12), only = opt('only', 'stand,drive,chase').split(',');
-const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: [...(Array.isArray(ANGLE) ? ANGLE : [ANGLE]).filter(Boolean), '--enable-precise-memory-info', '--disable-frame-rate-limit', '--disable-gpu-vsync'] });
+const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: [has('soft') ? '--use-angle=swiftshader' : ANGLE, '--enable-unsafe-swiftshader', '--enable-precise-memory-info', '--disable-frame-rate-limit', '--disable-gpu-vsync'] });
 const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1, userAgent: 'Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36' });
 const page = await ctx.newPage(), cdp = await ctx.newCDPSession(page);
 const errs = [];
@@ -15,7 +16,7 @@ let bytes = 0; await cdp.send('Network.enable'); cdp.on('Network.loadingFinished
 if (has('net')) await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 40, downloadThroughput: (20e6 / 8), uploadThroughput: 1e6 });
 await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpu });
 const t0 = Date.now();
-await page.goto(`http://localhost:${port}/saltwater.html?play&fresh&nohud&time=15&at=${opt('at', '590,-36,0')}`, { waitUntil: 'commit' });
+await page.goto(`http://localhost:${port}/saltwater.html?play&fresh&nohud&time=${opt('time', 15)}&at=${opt('at', '590,-36,0')}${A.includes('--scale') ? '&scale=' + opt('scale') : ''}${opt('query', '')}`, { waitUntil: 'commit' });
 await page.waitForFunction(() => window.saltwater, null, { timeout: 180000, polling: 100 });
 const load = (Date.now() - t0) / 1000, b0 = bytes;
 console.log(`playable after ${load.toFixed(1)} s, ${(b0 / 1e6).toFixed(1)} MB  boot ${JSON.stringify(await page.evaluate(() => window.swBoot))}`);
@@ -39,6 +40,7 @@ const rec = async (name, setup, each) => {
   if (has('profile')) {
     const { profile: p } = await cdp.send('Profiler.stop'), self = new Map(), dt = p.timeDeltas, by = new Map(p.nodes.map((x) => [x.id, x]));
     let total = 0; p.samples.forEach((id, i) => { const x = by.get(id).callFrame, k = `${x.functionName || '(anon)'} ${x.url.split('/').pop().slice(0, 24)}:${x.lineNumber + 1}:${x.columnNumber}`; self.set(k, (self.get(k) ?? 0) + dt[i]); total += dt[i]; });
+    if (has('total')) { const par = new Map(), tot = new Map(); for (const n of p.nodes) for (const k of n.children ?? []) par.set(k, n.id); p.samples.forEach((id, i) => { const seen = new Set(); for (let q = id; q; q = par.get(q)) { const c = by.get(q).callFrame, k = `${c.functionName || '(anon)'}:${c.lineNumber + 1}`; if (!seen.has(k)) seen.add(k), tot.set(k, (tot.get(k) ?? 0) + dt[i]); } }); for (const [k, v] of [...tot].sort((a, b) => b[1] - a[1]).slice(3, +opt('top', 28) + 3)) console.log(`   ${((v / total) * 100).toFixed(1).padStart(5)}%  ${k}`); return; }
     for (const [k, v] of [...self].sort((a, b) => b[1] - a[1]).slice(0, +opt('top', 28))) console.log(`   ${((v / total) * 100).toFixed(1).padStart(5)}%  ${k}`);
   }
 };

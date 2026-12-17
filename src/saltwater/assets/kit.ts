@@ -173,15 +173,56 @@ export async function litePeople(name: string, part: 'skin' | 'hair' | 'skin2' |
   return a;
 }
 
+/** (the light renderer) the cars as they start: each its small far version, whole, until the better ones are here */
+export function smallCars(cars: Kit, far: Kit) {
+  const none = new THREE.BufferGeometry(), v = (T: typeof Float32Array | typeof Uint8Array | typeof Int8Array | typeof Uint16Array, n: number, norm = false) => new THREE.BufferAttribute(new T(3 * n), n, norm);
+  for (const [k, a] of [['position', v(Float32Array, 3)], ['normal', v(Int8Array, 4, true)], ['uv', v(Float32Array, 2)], ['uv1', v(Uint16Array, 2, true)], ['color', v(Uint8Array, 4, true)], ['aMat', v(Uint8Array, 4)]] as const) none.setAttribute(k, a);
+  none.setIndex(new THREE.BufferAttribute(new Uint16Array([0, 1, 2]), 1));
+  none.computeBoundingBox();
+  none.computeBoundingSphere();
+  for (const [type, ko] of [...cars.objects]) {
+    const small = far.objects.get(type + '_far')!;
+    cars.objects.set(type + '_far', small);
+    borrow(ko.geometry, small.geometry);
+    for (const part of ['_lod', '_lod_glass', '_wheel_lod', '_glass', '_wheel']) {
+      const geometry = new THREE.BufferGeometry();
+      borrow(geometry, part === '_lod' ? small.geometry : none);
+      cars.objects.set(type + part, { name: type + part, geometry, min: ko.min, max: ko.max, ao: null, tris: 0 });
+    }
+  }
+}
+/** and the better ones, a car a frame; `ready` is told of each */
+export async function nearCars(cars: Kit, ready: (type: string) => void) {
+  const [f] = await Promise.all([grab('cars_lite'), MeshoptDecoder.ready]);
+  const by = new Map<string, Packed[]>();
+  for (const o of (f.header as unknown as Header).kits.cars.objects) {
+    const type = o.name.split('_')[0];
+    by.set(type, [...(by.get(type) ?? []), o]);
+  }
+  for (const [type, parts] of by) {
+    await inFrame();
+    // (whichever of its parts this car hasn't got stay empty)
+    for (const o of parts) {
+      const ko = cars.objects.get(o.name);
+      if (ko) decode(f, o, ko.geometry);
+    }
+    ready(type);
+  }
+  drop('cars_lite');
+}
+
 /** one car's full body, when it is wanted (the light renderer: only the car you drive is drawn in full) */
 const had = new Map<string, Promise<void>>();
 export function loadBody(cars: Kit, type: string): Promise<void> {
   let p = had.get(type);
   if (!p) {
     p = (async () => {
-      const [f] = await Promise.all([grab('bodies'), MeshoptDecoder.ready]);
-      const o = (f.header as unknown as Header).kits.cars.objects.find((q) => q.name === type), ko = cars.objects.get(type);
-      if (o && ko) await body(f, o, ko);
+      const [f] = await Promise.all([grab('car_' + type), MeshoptDecoder.ready]);
+      for (const o of (f.header as unknown as Header).kits.cars.objects) {
+        const ko = cars.objects.get(o.name);
+        if (ko) await body(f, o, ko);
+      }
+      drop('car_' + type);
     })().catch(() => void had.delete(type)); // (the far version goes on standing in)
     had.set(type, p);
   }

@@ -143,15 +143,27 @@ if (doing('cars')) {
 }
 
 // ---------- the light renderer's own (src/saltwater/lite) ----------
+const slim = (kit, o, tris, err, flags = []) => {
+  const a = arrays(kit, o), n = a.position.length / 3, at = new Float32Array(n * 8);
+  if (a.index.length / 3 <= tris) return a;
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < 3; c++) (at[i * 8 + c] = a.normal[i * 4 + c] / 127), (at[i * 8 + 3 + c] = a.color[i * 4 + c] / 255);
+    at[i * 8 + 6] = a.mat[i * 4 + 2] / 16;
+    at[i * 8 + 7] = a.mat[i * 4] / 8;
+  }
+  return { ...a, index: MeshoptSimplifier.simplifyWithAttributes(a.index, a.position, 3, at, 8, [0.2, 0.2, 0.2, 0.4, 0.4, 0.4, 1, 1], null, tris * 3, err, flags)[0] };
+};
 // lite: every car as one small mesh for the rows along the kerb and the traffic further off (body, dark windows, wheels
 //       on), and a short index for each person's mesh (the same vertices, far fewer triangles)
 if (doing('lite')) {
   const pack = new Pack(), kit = readKit('cars'), by = new Map(kit.header.objects.map((o) => [o.name, o])), objects = [];
   for (const o of kit.header.objects) {
     if (!o.car || !by.has(o.name + '_lod')) continue;
-    const parts = [{ a: arrays(kit, by.get(o.name + '_lod')) }];
-    if (by.has(o.name + '_lod_glass')) parts.push({ a: arrays(kit, by.get(o.name + '_lod_glass')), glass: true });
-    for (const [x, y] of o.car.wheels) parts.push({ a: arrays(kit, by.get(o.name + '_wheel_lod')), at: [x, o.car.wr, -y], turn: x < 0 });
+    // (each part made simpler by itself: all in one, the windows and the wheels were the first to go)
+    const parts = [{ a: slim(kit, by.get(o.name + '_lod'), 1150, 0.05, ['Permissive']) }];
+    if (by.has(o.name + '_lod_glass')) parts.push({ a: slim(kit, by.get(o.name + '_lod_glass'), 90, 0.03, ['Permissive']), glass: true });
+    const wheel = slim(kit, by.get(o.name + '_wheel_lod'), 56, 0.2, ['Permissive']);
+    for (const [x, y] of o.car.wheels) parts.push({ a: wheel, at: [x, o.car.wr, -y], turn: x < 0 });
     const out = { position: [], normal: [], uv: [], uv1: [], color: [], mat: [], index: [] };
     for (const { a, glass, at, turn } of parts) {
       const base = out.position.length / 3, n = a.position.length / 3, f = turn ? -1 : 1;
@@ -166,18 +178,41 @@ if (doing('lite')) {
       }
       for (const i of a.index) out.index.push(i + base);
     }
-    const n = out.position.length / 3, at = new Float32Array(n * 8);
-    for (let i = 0; i < n; i++) {
-      for (let c = 0; c < 3; c++) (at[i * 8 + c] = out.normal[i * 4 + c] / 127), (at[i * 8 + 3 + c] = out.color[i * 4 + c] / 255);
-      at[i * 8 + 6] = out.mat[i * 4 + 2] / 16;
-      at[i * 8 + 7] = out.mat[i * 4] / 8;
-    }
     const d = Object.fromEntries(Object.entries(KINDS).map(([k, T]) => [k, T.from(out[k])]));
-    d.index = fewer(d.index, d.position, at, 8, [0.25, 0.25, 0.25, 0.5, 0.5, 0.5, 1, 1], 950, 0.12);
     objects.push({ name: o.name + '_far', tris: d.index.length / 3, min: o.min, max: o.max, mesh: meshOf(pack, d), ao: null });
   }
   console.log('far cars:', objects.map((o) => o.tris).join(' '));
-  pack.write('lite', { kits: { far: { layers: kit.header.layers, objects } } });
+  // (with each car's measurements: it starts on the small ones alone)
+  const metas = kit.header.objects.filter((o) => o.car && by.has(o.name + '_lod')).map(({ blocks, verts, ao, ...meta }) => ({ ...meta, hasAo: !!ao }));
+  pack.write('lite', { kits: { far: { layers: kit.header.layers, objects }, cars: { layers: kit.header.layers, objects: metas } } });
+
+  // cars_lite: what stands near you, lighter than the full game's far versions; it comes in behind the game.
+  // car_<type>: one car's whole body, its glass and its wheel, fetched when you get in it
+  const near = new Pack(), nearO = [];
+  let n0 = 0, n1 = 0, b0 = 0, b1 = 0;
+  for (const m of metas) {
+    for (const [k, tris] of [['_lod', 2300], ['_lod_glass', 160], ['_wheel_lod', 200]]) {
+      const o = by.get(m.name + k);
+      if (!o) continue;
+      const a = slim(kit, o, tris, 0.02);
+      if (k === '_lod') (n0 += o.blocks.index[1] / 12), (n1 += a.index.length / 3);
+      const { blocks, verts, ao, ...meta } = o;
+      nearO.push({ ...meta, mesh: meshOf(near, a), ao: null });
+    }
+    const one = new Pack(), oneO = [];
+    for (const [k, tris] of [['', 9000], ['_glass', 400], ['_wheel', 700]]) {
+      const o = by.get(m.name + k);
+      if (!o) continue;
+      const a = slim(kit, o, tris, 0.01);
+      if (!k) (b0 += o.blocks.index[1] / 12), (b1 += a.index.length / 3);
+      const { blocks, verts, ao, ...meta } = o, e = { ...meta, mesh: meshOf(one, a), ao: null };
+      if (ao && !k) e.ao = one.add(await sharp(path.join(SW, 'kits/ao', ao)).greyscale().webp({ quality: 62, effort: 6 }).toBuffer());
+      oneO.push(e);
+    }
+    one.write('car_' + m.name, { kits: { cars: { layers: kit.header.layers, objects: oneO } } });
+  }
+  console.log(`near cars ${n0 | 0} -> ${n1 | 0} triangles, bodies ${b0 | 0} -> ${b1 | 0}`);
+  near.write('cars_lite', { kits: { cars: { layers: kit.header.layers, objects: nearO } } });
 }
 
 // folk: short indices for the people's meshes (the crowd, src/saltwater/world/crowd.ts; the light renderer's everybody)

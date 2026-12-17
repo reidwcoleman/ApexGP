@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { updateVisibleWorld } from '../../core/perf';
 import { installGrade } from './lite';
-import { drawTwins, twin } from './twins';
+import { drawTwins, Shaders, twin } from './twins';
 
 /**
  * The light renderer's frame: the scene straight to the screen, no passes after it. It keeps the frame rate by itself
@@ -20,6 +20,7 @@ export class LitePipeline {
   private scale = 0.8;
   private stale = false;
   private away: THREE.Object3D[] = [];
+  readonly shaders: Shaders;
 
   constructor(canvas: HTMLCanvasElement, readonly scene: THREE.Scene, readonly camera: THREE.PerspectiveCamera) {
     installGrade();
@@ -30,7 +31,7 @@ export class LitePipeline {
     r.info.autoReset = false;
     // (asking the driver whether each shader is sound waits for it to be built: only when looking for a fault)
     r.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug');
-    drawTwins(r);
+    drawTwins(r, (this.shaders = new Shaders(r)));
     this.renderer = r;
     const fixed = parseFloat(new URLSearchParams(location.search).get('scale') ?? '');
     if (fixed) {
@@ -53,10 +54,12 @@ export class LitePipeline {
   private capS = 1;
   private capC = 1;
   private wait = 0;
+  private age = 0;
   private lastUp: 's' | 'c' | null = null;
   /** every half second, with the frame rate and the script's share of a frame (ms) */
   adapt(fps: number, busy = 0) {
     this.wait -= 0.5;
+    this.age += 0.5;
     if (fps < 55) {
       this.good = 0;
       if (++this.slow < (fps < 45 ? 1 : 2)) return;
@@ -66,17 +69,18 @@ export class LitePipeline {
       if (this.lastUp === 'c') this.capC = this.crowd - 0.02;
       if (this.lastUp) this.wait = 60;
       this.lastUp = null;
-      const cpu = busy > 11;
+      // (while the rest of the game is still coming in, a slow moment says nothing about the street)
+      const cpu = busy > 11 && this.age > 25;
       if (cpu && this.crowd > 0.4) this.crowd = Math.max(0.4, this.crowd - 0.2);
       else if (this.scale > (cpu ? 0.6 : 0.4)) this.setScale(Math.max(0.4, this.scale - (fps < 40 ? 0.15 : 0.08)));
-      else this.crowd = Math.max(0.4, this.crowd - 0.2);
+      else if (this.age > 25) this.crowd = Math.max(0.4, this.crowd - 0.2);
     } else {
       this.slow = 0;
       if (fps < 58.5 || ++this.good < 8) return;
       this.good = 0;
       this.lastUp = null;
       if (this.wait <= 0) this.capS = this.capC = 1;
-      if (this.crowd < this.capC - 0.01 && busy < 8) {
+      if (this.crowd < this.capC - 0.01 && busy < 10.5) {
         this.crowd = Math.min(this.capC, this.crowd + 0.1);
         this.lastUp = 'c';
       } else if (this.scale < this.capS - 0.01) {
@@ -134,6 +138,7 @@ export class LitePipeline {
     this.renderer.info.reset();
     for (const f of this.before) f();
     this.renderer.render(this.scene, this.camera);
+    if (this.shaders.live) this.shaders.tick(this.camera, this.scene);
     for (const o of away) o.visible = true;
   }
 }

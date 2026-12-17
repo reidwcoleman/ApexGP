@@ -34,6 +34,8 @@ export interface MissionAPI {
   /** a glowing thing to pick up (a bag, a ledger, the money) */
   item(x: number, z: number): void;
   clearItem(): void;
+  /** this spot, or the nearest bit of street to it if it is in the water */
+  ashore(x: number, z: number): { x: number; z: number };
   timer(secs: number | null): void;
   heat(level: number): void;
   readonly heatLevel: number;
@@ -103,6 +105,9 @@ export function whereIn(n: number, v?: number) {
 export const CHAPTERS = ['', 'Night Shift', 'Harbor Kings', 'Low Tide'];
 
 const near = (a: THREE.Vector3 | { x: number; z: number }, x: number, z: number, r: number) => Math.hypot(a.x - x, a.z - z) < r;
+
+/** a car that is finished: wrecked, or at the bottom of the bay */
+const gone = (v: Vehicle) => v.health <= 0 || v.sinking > 0.8;
 
 // places
 const HOTEL = { x: 560, z: -60 };
@@ -175,7 +180,7 @@ const getIn = (key: string, label: string): Step => ({
   update(m, s) {
     const v = s[key] as Vehicle;
     m.marker(v.pos.x, v.pos.z, 2.6, 0x7cc6ff);
-    if (v.health <= 0) return `The ${label} is wrecked.`;
+    if (gone(v)) return `The ${label} is wrecked.`;
     if (m.player.inCar === v) return 'next';
   },
 });
@@ -359,7 +364,7 @@ export const MISSIONS: Mission[] = [
         update(m, s) {
           const v = s.van as Vehicle;
           m.marker(v.pos.x, v.pos.z, 3, 0x7cc6ff);
-          if (v.health <= 0) return 'The van is wrecked.';
+          if (gone(v)) return 'The van is wrecked.';
           if (m.player.inCar === v) return 'next';
         },
       },
@@ -371,7 +376,7 @@ export const MISSIONS: Mission[] = [
         },
         update(m, s) {
           const v = s.van as Vehicle;
-          if (v.health <= 0) return 'The van is wrecked.';
+          if (gone(v)) return 'The van is wrecked.';
           m.clearMarker();
           if (m.player.inCar !== v) m.objective('Get back in the <em>van</em>, then lose the police.');
           else m.objective('Lose the <em>police</em>.');
@@ -386,7 +391,7 @@ export const MISSIONS: Mission[] = [
           const v = s.van as Vehicle;
           const f = m.front(m.lot('ware_a', PORT), 8);
           m.marker(f.x, f.z, 5);
-          if (v.health <= 0) return 'The van is wrecked.';
+          if (gone(v)) return 'The van is wrecked.';
           if (m.heatLevel > 0) {
             m.objective("You're being followed. Lose the <em>police</em> first.");
             return;
@@ -572,7 +577,7 @@ export const MISSIONS: Mission[] = [
         },
         update(m, s) {
           const v = s.van as Vehicle, r = s.ride as Vehicle;
-          if (v.health <= 0) return 'next';
+          if (gone(v)) return 'next';
           if ((s.prog as { arrived: boolean } | null)?.arrived) return 'The bagman got home with the money.';
           if (Math.hypot(v.pos.x - m.player.pos.x, v.pos.z - m.player.pos.z) > 620) return 'You lost the van.';
           if (!m.player.inCar && r.health > 0) {
@@ -587,7 +592,7 @@ export const MISSIONS: Mission[] = [
       {
         start(m, s) {
           const v = s.van as Vehicle, fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
-          s.bag = { x: v.pos.x - fx * 4.2, z: v.pos.z - fz * 4.2 };
+          s.bag = m.ashore(v.pos.x - fx * 4.2, v.pos.z - fz * 4.2);
           m.item((s.bag as { x: number }).x, (s.bag as { z: number }).z);
           m.objective('The money is all over the road. Grab the <em>bag</em>.');
         },
@@ -732,7 +737,7 @@ export const MISSIONS: Mission[] = [
           const P = m.player.pos;
           const d = Math.hypot(c.pos.x - P.x, c.pos.z - P.z);
           m.marker(c.pos.x, c.pos.z, 2.6, 0xff6b6b);
-          if (c.health <= 0) return 'You wrecked the courier. Silas will know.';
+          if (gone(c)) return 'You wrecked the courier. Silas will know.';
           s.lostT = d > 170 ? (s.lostT as number) + dt : 0;
           if ((s.lostT as number) > 14) return 'You lost him.';
           s.closeT = d < 13 && c.speed > 1 ? (s.closeT as number) + dt : Math.max(0, (s.closeT as number) - dt);
@@ -783,7 +788,7 @@ export const MISSIONS: Mission[] = [
         update(m, s) {
           const g = bramGas(m);
           const left = (s.targets as Vehicle[]).filter((v) => !(v as unknown as { delivered?: boolean }).delivered);
-          for (const v of left) if (v.health < 350) return "One of the cars is wrecked. The buyer won't take it.";
+          for (const v of left) if (v.health < 350 || gone(v)) return "One of the cars is wrecked. The buyer won't take it.";
           const mine = left.find((v) => v === m.player.inCar);
           if (mine) {
             m.marker(g.x, g.z, 5);
@@ -1008,17 +1013,18 @@ export const MISSIONS: Mission[] = [
         start(m, s) {
           const g = m.front(m.lot('garage_a', GARAGE), 6);
           const van = car(m, s, 'van', g.x, g.z, g.yaw + Math.PI / 2, 0x2f3236);
-          van.health = 2600;
+          van.health = 2200;
           s.van = van;
-          s.prog = m.routed(van, silasStore(m, 10), 15.5, true);
+          // (Cordova Way takes it there nearly straight: slower, so there is time to cross the bay front and catch it)
+          s.prog = m.routed(van, silasStore(m, 10), 10, true);
           m.objective('Wreck the <em>armored van</em> before it reaches the port. Ram it or shoot it.');
         },
         update(m, s) {
           const v = s.van as Vehicle;
           m.marker(v.pos.x, v.pos.z, 3, 0xff6b6b);
-          const hp = Math.max(0, Math.round((v.health / 2600) * 100));
+          const hp = Math.max(0, Math.round((v.health / 2200) * 100));
           m.objective(`Wreck the <em>armored van</em> before it reaches the port · armour ${hp}%`);
-          if (v.health <= 0) return 'next';
+          if (gone(v)) return 'next';
           if ((s.prog as { arrived: boolean } | null)?.arrived) return 'The van made it inside. The money is gone.';
         },
       },
@@ -1027,9 +1033,9 @@ export const MISSIONS: Mission[] = [
           const v = s.van as Vehicle;
           const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
           // the crew bail out shooting
-          m.story.spawnGang([{ x: v.pos.x + fz * 2.5, z: v.pos.z - fx * 2.5 }, { x: v.pos.x - fz * 2.5 - fx * 2, z: v.pos.z + fx * 2.5 - fz * 2 }]);
+          m.story.spawnGang([m.ashore(v.pos.x + fz * 2.5, v.pos.z - fx * 2.5), m.ashore(v.pos.x - fz * 2.5 - fx * 2, v.pos.z + fx * 2.5 - fz * 2)]);
           for (const g of m.story.gang) g.alert = true;
-          s.bag = { x: v.pos.x - fx * 3.5, z: v.pos.z - fz * 3.5 };
+          s.bag = m.ashore(v.pos.x - fx * 3.5, v.pos.z - fz * 3.5);
           m.item((s.bag as { x: number }).x, (s.bag as { z: number }).z);
           m.objective('Deal with the guards and grab the <em>money</em>.');
         },
@@ -1174,7 +1180,7 @@ export const MISSIONS: Mission[] = [
         },
         update(m, s, dt) {
           const v = s.ride as Vehicle;
-          if (v.health <= 0) return 'The car is wrecked, and Dahlia with it.';
+          if (gone(v)) return 'The car is wrecked, and Dahlia with it.';
           s.outT = m.player.inCar === v ? 0 : (s.outT as number) + dt;
           if ((s.outT as number) > 25) return "You left Dahlia behind. The police didn't.";
           m.clearMarker();
@@ -1190,7 +1196,12 @@ export const MISSIONS: Mission[] = [
         },
         update(m, s) {
           const v = s.ride as Vehicle;
-          if (v.health <= 0) return 'The car is wrecked, and Dahlia with it.';
+          if (gone(v)) return 'The car is wrecked, and Dahlia with it.';
+          if (m.player.inCar !== v) {
+            m.marker(v.pos.x, v.pos.z, 2.6, 0x7cc6ff);
+            m.objective('Get back in the car with <em>Dahlia</em>.');
+            return;
+          }
           m.marker(DOCK.x - 12, DOCK.z, 6);
           if (m.heatLevel > 0) m.objective('Lose the <em>police</em> before the marina.');
           else m.objective('Take Dahlia to the <em>marina</em>.');

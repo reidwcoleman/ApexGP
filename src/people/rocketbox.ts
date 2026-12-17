@@ -55,8 +55,8 @@ export interface RbAvatar {
   hairMap: THREE.Texture | null;
 }
 
-/** a light renderer wants no normal maps and no soft hair ends (Saltwater on a Chromebook): set before anything loads */
-export const lean: { on: boolean; index: ((name: string, part: 'skin' | 'hair') => Promise<THREE.BufferAttribute | null>) | null } = { on: false, index: null };
+/** a light renderer wants no normal maps, no soft hair ends, and smaller pictures of everybody but those in `full` (Saltwater on a Chromebook): set before anything loads */
+export const lean: { on: boolean; full?: string[]; index: ((name: string, part: 'skin' | 'hair') => Promise<THREE.BufferAttribute | null>) | null } = { on: false, index: null };
 
 let indexP: Promise<RbIndex> | null = null;
 export function rbIndex(): Promise<RbIndex> {
@@ -67,13 +67,13 @@ export function rbIndex(): Promise<RbIndex> {
  * Textures arrive as ImageBitmaps: decoded off the main thread while the rest boots (an <img> is only
  * decoded when it is first uploaded, which stalled the garage's first frames on ~100 avatar images).
  */
-function tex(file: string, srgb: boolean): Promise<THREE.Texture> {
+function tex(file: string, srgb: boolean, width = 0): Promise<THREE.Texture> {
   return fetch(BASE + file)
     .then((r) => {
       if (!r.ok) throw new Error(`${file}: ${r.status}`);
       return r.blob();
     })
-    .then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))
+    .then((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...(width ? { resizeWidth: width, resizeQuality: 'medium' as const } : {}) }))
     .then((bmp) => {
       const t = new THREE.Texture(bmp);
       t.flipY = false;
@@ -122,12 +122,13 @@ export function loadAvatar(name: string): Promise<RbAvatar> {
       const idx = await rbIndex();
       const meta = idx.avatars[name];
       if (!meta) throw new Error(`no rocketbox avatar ${name}`);
+      const small = lean.on && !lean.full?.includes(name);
       const [g, map, normal, mask, hairMap] = await Promise.all([
         again(() => new GLTFLoader().loadAsync(BASE + name + '.glb')),
-        again(() => tex(name + '_c.webp', true)),
+        again(() => tex(name + '_c.webp', true, small ? 640 : 0)),
         lean.on ? Promise.resolve(new THREE.Texture()) : again(() => tex(name + '_n.webp', false)),
         again(() => tex(name + '_m.png', false)),
-        meta.hasHair ? again(() => tex(name + '_h.webp', true)) : Promise.resolve(null),
+        meta.hasHair ? again(() => tex(name + '_h.webp', true, small ? 320 : 0)) : Promise.resolve(null),
       ]);
       let skinMesh: THREE.SkinnedMesh | null = null, hairMesh: THREE.SkinnedMesh | null = null;
       g.scene.traverse((o) => {

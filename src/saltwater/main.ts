@@ -8,7 +8,7 @@ import '@fontsource/barlow/700.css';
 import '@fontsource/barlow/800.css';
 import '@fontsource/barlow-condensed/700.css';
 import '@fontsource/barlow-condensed/800.css';
-import { loadKits, loadBodies, loadBody, litePeople, Scans } from './assets/kit';
+import { loadKits, loadBodies, loadBody, litePeople, nearCars, smallCars, Scans } from './assets/kit';
 import { grab, progress, frameJobs, inFrame } from './assets/grab';
 import { City } from './world/city';
 import { Sky } from './world/sky';
@@ -24,7 +24,7 @@ import { chromebookNote } from '../core/chromebook';
 import { LITE } from './lite/lite';
 import { LitePipeline } from './lite/pipeline';
 import { GroundShadow } from './lite/shadow';
-import { oneCar, hasCar } from './lite/cars';
+import { carCame } from './lite/cars';
 import { Vehicle } from './entities/vehicle';
 import { syncAtStart } from './account';
 
@@ -62,6 +62,7 @@ const params = new URLSearchParams(location.search);
 /** a Chromebook gets the light renderer (lite/lite.ts) */
 if (LITE) chromebookNote('Saltwater');
 leanPeople.on = LITE;
+leanPeople.full = ['Male_Adult_08']; // (you)
 if (LITE) leanPeople.index = litePeople;
 
 /** the bar follows the bytes, then the last of the building work */
@@ -106,18 +107,18 @@ async function boot() {
   const scanPack = LITE ? 'tex_lite' : 'tex_lo';
   const cityPack = LITE ? 'city_lite' : 'city';
   void grab(cityPack, true);
-  void grab('cars', true);
+  const carKit = LITE ? 'lite' : 'cars';
+  void grab(carKit, true);
   void grab(scanPack, true);
   const carPack = LITE ? 'cartex_lite' : 'cartex';
   void grab(carPack, true);
   const setPack = LITE ? 'sets_lite' : 'sets', setTex = LITE ? 'settex_lite' : 'settex';
   void grab(setPack, true);
   void grab(setTex, true);
-  if (LITE) void grab('lite', true);
-  const [{ buildings, props, buildings_lod: lod }, { cars }, { sets }] = await Promise.all([loadKits(cityPack), loadKits('cars'), loadKits(setPack), scans.load(scanPack), warm, scans.cars.load(carPack), scans.sets.load(setTex)]);
+  const [{ buildings, props, buildings_lod: lod }, { cars, far: smalls }, { sets }] = await Promise.all([loadKits(cityPack), loadKits(carKit), loadKits(setPack), scans.load(scanPack), warm, scans.cars.load(carPack), scans.sets.load(setTex)]);
   for (const [k, o] of sets.objects) props.objects.set(k, o);
-  // (the light renderer's small cars)
-  if (LITE) for (const [k, o] of (await loadKits('lite', true)).far.objects) cars.objects.set(k, o);
+  // (the light renderer starts on its small cars)
+  if (LITE) smallCars(cars, smalls);
   const tex = scans;
   built = 0.3;
   mark('assets');
@@ -173,11 +174,17 @@ async function boot() {
   pipe.render(0);
   bootT.programs = programs;
   bootT.late = pipe.renderer.info.programs!.length - programs;
+  if (lite) lite.shaders.live = true;
   mark('compile');
   (window as unknown as { saltwater: unknown }).saltwater = { game, city, sky, scene, camera, pipe };
-  clearInterval(barT);
-  loading.classList.add('done');
-  setTimeout(() => loading.remove(), 900);
+  // (the first few frames, when the graphics card takes everything in, are drawn behind the loading screen)
+  let curtain = 8;
+  const raise = () => {
+    clearInterval(barT);
+    loading.classList.add('done');
+    setTimeout(() => loading.remove(), 900);
+  };
+  setTimeout(() => curtain > 0 && ((curtain = 0), raise()), 2500);
   const timer = new THREE.Timer();
   timer.connect(document);
   let acc = 0, frames = 0, busy = 0, seaOut = false;
@@ -212,6 +219,7 @@ async function boot() {
       else pipe.keep.set(game.focus.x, game.focus.y + 0.9, game.focus.z, 1.2);
     }
     pipe.render(dt);
+    if (curtain > 0 && --curtain === 0) raise();
     busy += performance.now() - t0;
     acc += dt;
     frames++;
@@ -237,12 +245,14 @@ async function boot() {
     // (the street fills first: it is what you see)
     await Promise.race([folk, new Promise((r) => setTimeout(r, 12000))]);
     if (!LITE) await loadBodies(cars).then(() => mark('bodies'));
-    else await loadBodies(buildings, 'blds').then(() => mark('blds'));
+    else {
+      await nearCars(cars, (t) => carCame(cars, t)).then(() => mark('cars'));
+      await loadBodies(buildings, 'blds').then(() => mark('blds'));
+    }
     for (const n of [...BODIES_M, ...BODIES_F, 'Pilot_Male_03']) if (!people.avatars.has(n)) people.avatars.set(n, await loadAvatar(n));
     game.story.recast();
     if (lite) {
       // what a chase or a new car would otherwise stop the game for
-      for (const t of new Set([...cars.objects.keys()].map((k) => k.split('_')[0]))) if (cars.objects.has(t + '_lod') && !hasCar(t)) await inFrame().then(() => oneCar(cars, t));
       for (let o = (await inFrame(), game.police.standby()), first = true; o; o = (await inFrame(), game.police.standby())) {
         if (first) await lite.compile(o.root);
         first = false;

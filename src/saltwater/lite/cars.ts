@@ -55,25 +55,57 @@ export interface OneCar {
   body: THREE.BufferGeometry;
   /** the same with the wheels on */
   whole: THREE.BufferGeometry;
-  /** all of it in under 900 triangles, for further off (packed: tools/saltwater/pack.mjs lite) */
+  /** all of it in under 1000 triangles, for further off (packed: tools/saltwater/pack.mjs lite) */
   far: THREE.BufferGeometry;
 }
-const made = new Map<string, OneCar>();
-export const hasCar = (type: string) => made.has(type);
+const made = new Map<string, OneCar & { shares: [THREE.BufferGeometry, 'whole' | 'far'][] }>();
+/** the types whose near versions are here (assets/kit.ts nearCars); until then a car is its far version, wheels and all */
+const near = new Set<string>();
+function wear(g: THREE.BufferGeometry, from: THREE.BufferGeometry) {
+  for (const k of ATTRS) g.setAttribute(k, from.attributes[k]);
+  g.setIndex(from.index);
+  g.boundingBox = from.boundingBox;
+  g.boundingSphere = from.boundingSphere;
+}
+function fill(kit: Kit, type: string, c: OneCar) {
+  if (!near.has(type)) return wear(c.body, c.far), wear(c.whole, c.far);
+  const body = kit.objects.get(type + '_lod')!.geometry, glass = kit.objects.get(type + '_lod_glass')?.geometry, wheel = kit.objects.get(type + '_wheel_lod')!.geometry;
+  const car = kit.objects.get(type)!.car!;
+  const shell = [{ g: body }, ...(glass ? [{ g: glass, glass: true }] : [])];
+  const wheels = car.wheels.map(([x, y]) => {
+    const m = new THREE.Matrix4().makeTranslation(x, car.wr, -y);
+    if (x < 0) m.multiply(new THREE.Matrix4().makeRotationY(Math.PI));
+    return { g: wheel, m };
+  });
+  wear(c.body, join(shell));
+  wear(c.whole, join([...shell, ...wheels]));
+}
 export function oneCar(kit: Kit, type: string): OneCar {
   let c = made.get(type);
   if (!c) {
-    const body = kit.objects.get(type + '_lod')!.geometry, glass = kit.objects.get(type + '_lod_glass')?.geometry, wheel = kit.objects.get(type + '_wheel_lod')!.geometry;
-    const car = kit.objects.get(type)!.car!;
-    const shell = [{ g: body }, ...(glass ? [{ g: glass, glass: true }] : [])];
-    const wheels = car.wheels.map(([x, y]) => {
-      const m = new THREE.Matrix4().makeTranslation(x, car.wr, -y);
-      if (x < 0) m.multiply(new THREE.Matrix4().makeRotationY(Math.PI));
-      return { g: wheel, m };
-    });
-    const whole = join([...shell, ...wheels]);
-    c = { body: join(shell), whole, far: kit.objects.get(type + '_far')?.geometry ?? whole };
+    // (the full renderer has no far pack: its cars are all here from the start)
+    const small = kit.objects.get(type + '_far')?.geometry;
+    if (!small) near.add(type);
+    c = { body: new THREE.BufferGeometry(), whole: new THREE.BufferGeometry(), far: small!, shares: [] };
+    fill(kit, type, c);
+    c.far ??= c.whole;
     made.set(type, c);
   }
   return c;
+}
+/** a geometry of its own on a car's vertices, for rows of them (no copy); it follows when the better version comes */
+export function rowCar(kit: Kit, type: string, which: 'whole' | 'far'): THREE.BufferGeometry {
+  oneCar(kit, type);
+  const c = made.get(type)!, g = new THREE.BufferGeometry();
+  wear(g, c[which]);
+  c.shares.push([g, which]);
+  return g;
+}
+/** a car's near version has come */
+export function carCame(kit: Kit, type: string) {
+  near.add(type);
+  const c = made.get(type);
+  if (!c) return;
+  fill(kit, type, c);
+  for (const [g, which] of c.shares) if (which === 'whole') wear(g, c.whole);
 }
