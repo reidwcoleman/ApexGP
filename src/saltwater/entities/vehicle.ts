@@ -8,6 +8,7 @@ import { newDrive, stepDrive, shove, type DriveSpec } from '../physics/carsim';
 import { tumbleStep, type Tumble } from '../physics/tumble';
 import { LITE } from '../lite/lite';
 import { oneCar, type OneCar } from '../lite/cars';
+import { SEATS } from './seats';
 import type { Mods } from './mods';
 import { CAR_SPECS, type CarSpec } from './cars';
 
@@ -156,6 +157,8 @@ export class Vehicle {
     this.type = type;
     tex = tex.cars ?? tex;
     const ko = kit.objects.get(type)!;
+    const fix = SEATS[type];
+    if (fix && !(ko.car as { seated?: boolean }).seated) Object.assign(ko.car!, { seat: fix.slice(0, 3), seated: true });
     this.meta = this.baseMeta = ko.car!;
     this.spec = CAR_SPECS[type];
     // per-car material (its paint colour and light state are uniforms)
@@ -738,6 +741,25 @@ export class Vehicle {
     const lx = fz, lz = -fx;
     const seatZ = -this.meta.seat[1];
     return out.set(this.pos.x + lx * (this.halfW + 0.6) + fx * seatZ, this.pos.y, this.pos.z + lz * (this.halfW + 0.6) + fz * seatZ);
+  }
+
+  /** how many can ride: you and one beside you, and two more if it has a back seat */
+  get seats() {
+    return SEATS[this.type]?.[3] === 0 ? 2 : 4;
+  }
+
+  /** seat k in the car's frame: 0 the driver's, 1 beside, 2 and 3 behind (a bus: in rows behind the driver) */
+  seatAt(k: number, out = new THREE.Vector3()) {
+    this.seatLocal(out);
+    if (/bus$/.test(this.type) && k > 0) return out.set(out.x * (k % 2 ? 1 : -1), out.y, out.z - 1.1 - Math.floor((k - 1) / 2) * 1.0);
+    if (k === 1) out.x = -out.x;
+    else if (k >= 2) {
+      // (further back, where the roof comes down: a little lower in the seat)
+      out.x = k === 2 ? -out.x : out.x;
+      out.z -= 0.82;
+      out.y -= 0.08;
+    }
+    return out;
   }
 
   /** the seat in the car's frame (game coords) */

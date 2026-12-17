@@ -1015,13 +1015,20 @@ export const MISSIONS: Mission[] = [
           const van = car(m, s, 'van', g.x, g.z, g.yaw + Math.PI / 2, 0x2f3236);
           van.health = 2200;
           s.van = van;
-          // (Cordova Way takes it there nearly straight: slower, so there is time to cross the bay front and catch it)
-          s.prog = m.routed(van, silasStore(m, 10), 10, true);
-          m.objective('Wreck the <em>armored van</em> before it reaches the port. Ram it or shoot it.');
+          s.wait = 0;
+          m.objective('The <em>armored van</em> is loading at the downtown garage. Get there before it leaves.');
         },
-        update(m, s) {
+        update(m, s, dt) {
           const v = s.van as Vehicle;
           m.marker(v.pos.x, v.pos.z, 3, 0xff6b6b);
+          // it sets off when you are close enough to see it go (or when the loading is done), and goes the long way round
+          if (!s.prog) {
+            s.wait = (s.wait as number) + dt;
+            if (gone(v)) return 'next';
+            if (Math.hypot(v.pos.x - m.player.pos.x, v.pos.z - m.player.pos.z) > 180 && (s.wait as number) < 40) return;
+            s.prog = m.routed(v, silasStore(m, 10), 12.5, true);
+            m.say('Teo', 'There it goes. Do not let it reach the port.', 3);
+          }
           const hp = Math.max(0, Math.round((v.health / 2200) * 100));
           m.objective(`Wreck the <em>armored van</em> before it reaches the port · armour ${hp}%`);
           if (gone(v)) return 'next';

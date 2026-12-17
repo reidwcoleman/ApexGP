@@ -1580,9 +1580,7 @@ export class Game implements MissionAPI {
     const c = this.contacts!;
     c.start();
     for (const v of this.allVehicles) if (v.sinking === 0 && !v.airborne && !v.tumble && Math.abs(v.pos.x - this.focus.x) + Math.abs(v.pos.z - this.focus.z) < 190) c.add(v.pos.x, v.pos.y + 0.04, v.pos.z, v.yaw, v.halfW * 2.44, v.halfL * 2.2);
-    const who = (h: Human) => h.root.visible && !h.airborne && c.add(h.pos.x, h.pos.y + 0.025, h.pos.z, h.heading, 0.75, 0.75);
-    for (const h of this.peds.list) who(h);
-    if (!this.inCar && !this.jets.flying) who(this.me);
+    // (people have none: a dark square under their feet looked like a box they stood on)
     c.done();
     const s = this.headlight;
     if (s.intensity > 0) {

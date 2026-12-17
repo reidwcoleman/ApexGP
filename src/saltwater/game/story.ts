@@ -169,8 +169,7 @@ export class Director {
     a.walkTo = null;
     a.h.state = 'car';
     car.body.add(a.h.root);
-    car.seatLocal(a.h.root.position);
-    a.h.root.position.x = -a.h.root.position.x;
+    car.seatAt(1, a.h.root.position);
     a.h.root.rotation.set(0, 0, 0);
   }
 

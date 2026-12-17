@@ -21,6 +21,8 @@ export class LitePipeline {
   private stale = false;
   private away: THREE.Object3D[] = [];
   readonly shaders: Shaders;
+  /** which graphics chip (for the debug line and the starting resolution) */
+  readonly gpu: string;
 
   constructor(canvas: HTMLCanvasElement, readonly scene: THREE.Scene, readonly camera: THREE.PerspectiveCamera) {
     installGrade();
@@ -33,6 +35,10 @@ export class LitePipeline {
     r.debug.checkShaderErrors = new URLSearchParams(location.search).has('debug');
     drawTwins(r, (this.shaders = new Shaders(r)));
     this.renderer = r;
+    // a graphics chip known to be small (the Celerons' and the Arm Chromebooks') starts lower; the frame rate moves it from there
+    const gl = r.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    this.gpu = String((dbg && gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) || gl.getParameter(gl.RENDERER) || '');
+    if (/Mali-(G5[0-9]|G3|T)|PowerVR|Adreno.{0,8}[3-5]\d\d|HD Graphics (4\d\d|5\d\d|[45]\d{3})|UHD Graphics 60\d|SwiftShader|llvmpipe/i.test(this.gpu)) this.scale = 0.6;
     const fixed = parseFloat(new URLSearchParams(location.search).get('scale') ?? '');
     if (fixed) {
       this.scale = fixed;
