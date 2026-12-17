@@ -142,9 +142,6 @@ void main() {
   float dist = length(V);
   vec3 c;
   float sun = vL.x;
-#ifdef KIT_GROUND
-  sun *= liteSun(vW);
-#endif
   vec3 light = uSun * sun + mix(uDown, uUp, vL.y);
   // indoors: the lamps in the ceiling, not the sky
   if ((fl & 32) != 0) light = uIndoor * (vL.y > 0.5 ? mix(0.74, 0.95, vL.y * 2.0 - 1.0) : mix(0.6, 0.74, vL.y * 2.0));
@@ -218,28 +215,11 @@ void main() {
 #else
     vec3 a = texture(tAlbedo, vec3(vUvK, floor(vL.z + 0.5))).rgb;
 #endif
-#ifdef KIT_GROUND
-    if (vL.z > 19.5 && vL.z < 20.5) {
-      // pale shell sand, darker where the waves reach
-      float gr = dot(a, vec3(0.33));
-      a = vec3(0.70, 0.60, 0.455) * mix(1.0, clamp(gr * 3.4, 0.55, 1.35), 0.45);
-      a *= 0.94 + 0.06 * sin(dot(vW.xz, vec2(0.8, 2.6)) * 1.7 + sin(vW.x * 0.21) * 3.0) * smoothstep(60.0, 12.0, dist);
-      a *= mix(1.0, 0.55, smoothstep(-0.42, -0.7, vW.y));
-      c = a * mix(vec3(1.0), vCol, 0.35);
-    } else {
-      c = a * vCol;
-      // the tile never shows: the same scan again, huge, as light and dark patches
-      c *= 0.72 + 0.62 * textureLod(tAlbedo, vec3(vUvK.yx * 0.071, 3.0), 2.0).g / 0.42 * 0.45;
-      if (vL.z > 18.5 && vL.z < 19.5) c *= vec3(0.78, 0.92, 1.05);
-      if (vL.z > 18.5 && vL.z < 19.5) c = mix(c, c * vec3(0.56, 0.82, 0.42), smoothstep(14.0, 90.0, dist) * 0.9);
-    }
-#else
     vec3 pc = vCol;
 #ifdef KIT_DENTS
     if ((fl & 1) != 0 && uFinish.x + uFinish.y > 0.5) pc = carSkin(pc, vCar, normalize(vN).y, 1.0 - clamp(-dot(V / dist, normalize(vN)), 0.0, 1.0), uTime);
 #endif
     c = a * pc;
-#endif
 #ifdef KIT_AO
     float ao = texture2D(aoMap, vAo).r;
     c *= mix(1.0, ao, 0.45);
@@ -277,6 +257,47 @@ void main() {
   ${END}
 }`;
 
+/**
+ * The ground, by itself: half of every picture, so it has the shortest shader here (nothing about windows, lamps, dents
+ * or rooms), and what changes slowly across it (haze, the patches in the lawn) is worked out as cheaply as it can be.
+ */
+const GROUND_FS = /* glsl */ `
+precision highp sampler2DArray;
+${L_GLSL}
+uniform sampler2DArray tAlbedo;
+varying vec2 vUvK;
+varying vec3 vCol;
+varying vec3 vW;
+varying vec3 vN;
+varying vec4 vL;
+flat varying ivec2 vK;
+${SHADOW_GLSL}
+${LAMPS_GLSL}
+void main() {
+  vec3 V = vW - cameraPosition;
+  float d2 = dot(V, V);
+  vec3 c = texture(tAlbedo, vec3(vUvK, floor(vL.z + 0.5))).rgb;
+  vec3 light = uSun * (vL.x * liteSun(vW)) + mix(uDown, uUp, vL.y);
+  if (uHeadDir.x + uHeadDir.z != 0.0 || uFlash.w > 0.0) light += liteLamps(vW, vN);
+  // the tile never shows: light and dark patches, far bigger than it and never in step with it
+  float patchy = sin(vW.x * 0.23 + 1.7 * sin(vW.z * 0.11)) * sin(vW.z * 0.19 + 1.3 * sin(vW.x * 0.083));
+  if (vL.z > 19.5 && vL.z < 20.5) {
+    // pale shell sand, darker where the waves reach
+    float gr = dot(c, vec3(0.33)), dist = sqrt(d2);
+    c = vec3(0.70, 0.60, 0.455) * mix(1.0, clamp(gr * 3.4, 0.55, 1.35), 0.45);
+    c *= 0.94 + 0.06 * sin(dot(vW.xz, vec2(0.8, 2.6)) * 1.7 + sin(vW.x * 0.21) * 3.0) * smoothstep(60.0, 12.0, dist);
+    c *= mix(1.0, 0.55, smoothstep(-0.42, -0.7, vW.y));
+    c *= mix(vec3(1.0), vCol, 0.35);
+  } else {
+    c *= vCol * (1.0 + 0.11 * patchy);
+    if (vL.z > 18.5 && vL.z < 19.5) c *= vec3(0.78, 0.92, 1.05) * mix(vec3(1.0), vec3(0.56, 0.82, 0.42), clamp(d2 * 0.00014, 0.0, 0.9));
+  }
+  c *= light;
+  c = mix(uHaze, c, exp(-d2 * uHazeD * uHazeD));
+  gl_FragColor = vec4(c, 1.0);
+  ${END}
+}`;
+
 type KitU = Record<string, THREE.IUniform>;
 const ONE = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
 ONE.needsUpdate = true;
@@ -286,10 +307,9 @@ function kitTwin(m: THREE.MeshStandardMaterial): THREE.ShaderMaterial {
   const u = m.userData.kit as KitU, d = m.defines ?? {};
   const defs: Record<string, string> = {};
   for (const k of ['KIT_ITINT', 'KIT_GRIME', 'KIT_AO', 'KIT_CAR', 'KIT_DENTS', 'KIT_TEX']) if (k in d) defs[k] = '';
-  if (m.userData.ground) defs.KIT_GROUND = '';
   const t = new THREE.ShaderMaterial({
     vertexShader: KIT_VS,
-    fragmentShader: KIT_FS,
+    fragmentShader: m.userData.ground ? GROUND_FS : KIT_FS,
     defines: defs,
     uniforms: { ...L, uTime: shared.uTime, uNight: shared.uNight, tAlbedo: u.tAlbedo, uPaint: u.uPaint, uLights: u.uLights, uSiren: u.uSiren, aoMap: { value: m.aoMap }, ...(u.uDent ? { uDent: u.uDent, uDentN: u.uDentN, uPaint2: u.uPaint2, uFinish: u.uFinish } : {}) },
     glslVersion: null,
