@@ -237,12 +237,14 @@
         <form class="ask" novalidate>
           <span class="gh-kick news-only">New</span>
           <h2 id="gh-box-h">Suggest a feature</h2>
-          <p>Want a new game, or something added to one you play? Your idea goes to the person who makes these games, and other players can see it on this page. Leave out names and anything private.</p>
+          <p>Want a new game, or something added to one you play? Your idea goes to the person who makes these games, and other players can see it on this page and reply. Leave out anything private.</p>
           <button class="peek" type="button" hidden>See what others asked for</button>
           <label for="gh-for">Which game?</label>
           <select id="gh-for"><option value="">Any game, or a brand new one</option></select>
           <label for="gh-text">Your idea</label>
           <textarea id="gh-text" maxlength="600" placeholder="I’d like to be able to…" aria-describedby="gh-err"></textarea>
+          <label for="gh-name">Your name <span class="opt">(if you want it shown)</span></label>
+          <input id="gh-name" maxlength="24" autocomplete="nickname" placeholder="A name or nickname" />
           <p class="err" id="gh-err" role="alert"></p>
           <div class="acts"><button class="send" type="submit">Send idea</button><button class="alt" type="button">Not now</button></div>
           <p class="where news-only">This only pops up once. To send an idea later, press the light bulb at the top of this page.</p>
@@ -416,6 +418,10 @@
       #gh-box p { margin: 8px 0 0; font-size: 15px; line-height: 1.5; color: var(--ink2); }
       #gh-box label { display: block; margin: 20px 0 8px; font-size: 14px; font-weight: 600; }
       #gh-box textarea, #gh-box select { display: block; width: 100%; border: 0; border-radius: 14px; outline: 0; background-color: var(--bg); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.36); color: var(--ink); font: inherit; font-size: 16px; }
+      #gh-box input { display: block; box-sizing: border-box; width: 100%; height: 48px; padding: 0 14px; border: 0; border-radius: 14px; outline: 0; background: var(--bg); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.36); color: var(--ink); font: inherit; font-size: 16px; }
+      #gh-box input:focus { box-shadow: inset 0 0 0 2px #ff6b4d; }
+      #gh-box input::placeholder { color: #9a9287; }
+      #gh-box label .opt { font-weight: 400; color: var(--ink2); }
       #gh-box textarea { min-height: 112px; padding: 12px 14px; line-height: 1.45; resize: vertical; }
       #gh-box textarea::placeholder { color: #9a9287; }
       #gh-box select { height: 46px; padding: 0 40px 0 14px; appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b9b1a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; background-size: 20px; }
@@ -448,6 +454,26 @@
       #gh-ideas li div { display: flex; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: 14px; color: var(--ink2); }
       #gh-ideas li b { font-weight: 600; color: #ffb3a3; }
       #gh-ideas li.mine { box-shadow: inset 0 0 0 1px rgba(255, 74, 43, 0.5); }
+      #gh-ideas li .by { color: var(--ink); font-weight: 600; }
+      #gh-ideas li div.meta { flex-wrap: wrap; }
+      #gh-ideas .reps { list-style: none; margin: 14px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--line2); columns: auto; }
+      #gh-ideas .reps li { margin: 0 0 10px; padding: 0; border-radius: 0; background: none; }
+      #gh-ideas .reps li p { font-size: 15px; }
+      #gh-ideas .reps li div { margin-top: 4px; font-size: 13px; }
+      #gh-ideas .reps li.maker { margin-left: -14px; padding: 10px 12px 10px 12px; border-left: 3px solid #ff6b35; border-radius: 0 12px 12px 0; background: rgba(255, 107, 53, 0.12); }
+      #gh-ideas .reps li.maker b { color: #ff9a6b; }
+      #gh-ideas .reps li.wait { opacity: 0.75; }
+      #gh-ideas .rb { margin-top: 12px; height: 36px; padding: 0 14px; border-radius: 18px; background: var(--s2); color: var(--ink); font-size: 14px; font-weight: 600; }
+      #gh-ideas .rb:hover { background: var(--line2); }
+      #gh-ideas form.rf { margin-top: 12px; display: grid; gap: 8px; }
+      #gh-ideas form.rf textarea, #gh-ideas form.rf input { box-sizing: border-box; width: 100%; border: 0; border-radius: 12px; outline: 0; background: var(--bg); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3); color: var(--ink); font: inherit; font-size: 15px; }
+      #gh-ideas form.rf textarea { min-height: 76px; padding: 10px 12px; line-height: 1.4; resize: vertical; }
+      #gh-ideas form.rf input { height: 42px; padding: 0 12px; }
+      #gh-ideas form.rf textarea:focus, #gh-ideas form.rf input:focus { box-shadow: inset 0 0 0 2px #ff6b4d; }
+      #gh-ideas form.rf .row { display: flex; justify-content: flex-start; gap: 8px; align-items: center; margin: 0; }
+      #gh-ideas form.rf .go { height: 40px; padding: 0 18px; border-radius: 20px; background: #ff4a2b; color: #fff; font-size: 14px; font-weight: 700; }
+      #gh-ideas form.rf .no { height: 40px; padding: 0 14px; border-radius: 20px; color: var(--ink2); font-size: 14px; font-weight: 600; }
+      #gh-ideas form.rf .err { margin: 0; font-size: 13px; color: #ff8f7a; }
       #gh-ideas h2:focus { outline: 0; }
       #gh-ideas .gh-add { margin-left: auto; align-self: center; height: 44px; padding: 0 18px; border-radius: 22px; background: rgba(255, 74, 43, 0.16); box-shadow: inset 0 0 0 1px rgba(255, 74, 43, 0.5); color: #ffb3a3; font-size: 14px; font-weight: 600; white-space: nowrap; }
       #gh-ideas .gh-add:hover { background: rgba(255, 74, 43, 0.28); color: #fff; }
@@ -476,7 +502,6 @@
       #picker .wm-sl u { text-decoration: none; color: #ff5a2e; }
       #picker .wm-dc { font: 400 calc(var(--wm) * 0.95) / 0.92 "PK Lilita", Impact, sans-serif; color: #fff7e6; text-shadow: 0 0.06em 0 #7a3f17, 0 0.12em 0.3em rgba(0, 0, 0, 0.5); }
       #picker .wm-dc u { text-decoration: none; color: #f08a2e; }
-      #picker .wm-sd { font: 700 calc(var(--wm) * 0.9) / 0.95 "JetBrains Mono", "SF Mono", Menlo, monospace; letter-spacing: -0.04em; color: #fff3e8; text-shadow: 0 0.05em 0 #7a3f17, 0 0.12em 0.3em rgba(0, 0, 0, 0.6); }
       @media (max-width: 1100px) {
         #picker .gh-grid.small { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       }
@@ -542,10 +567,9 @@
           ['tracksmith', 'Tracksmith', '<span class="wm wm-ts">Track<br>smith</span>', 'tracksmith_hero', '62% 50%', '50% 62%', 'Stunt racing', false, 'Loops, jumps and boost pads, then build and share your own tracks.', 'polytrack stunt racing track editor'],
           ['bluebird', 'Bluebird Peak', '<span class="wm wm-bb">Bluebird<br>Peak</span>', 'bluebird_hero', '50% 45%', '50% 40%', 'Idle tycoon', false, 'Grow a sleepy bunny hill into a legendary ski resort.', 'ski resort idle tycoon snow'],
           ['deepcut', 'Deep Cut', '<span class="wm wm-dc">Deep<br><u>Cut</u></span>', 'deepcut_hero', '50% 40%', '50% 30%', 'Word game', true, 'Name something nobody else would and hook rarer fish the deeper you go. A new Daily Cast every day, or a party with friends.', 'krillion trivia word daily rare answers quiz party fishing'],
-          ['solder', 'Solder', '<span class="wm wm-sd">Solder</span>', 'solder_hero', '72% 70%', '62% 72%', 'Make', false, 'Write Arduino code and upload it to your board over USB, with a serial monitor and live plotter. Works in Chrome.', 'arduino code coding ide electronics microcontroller upload serial esp32 robot'],
           ['farafield', 'Far Afield', '<span class="wm wm-fa"><u>Far</u><br>Afield</span>', 'farafield_hero', '50% 50%', '50% 50%', 'Geography', false, 'Dropped somewhere real on Earth. Look around, read the signs, then pin it.', 'geoguessr geography map world guess'],
         ];
-        var PAGES = { splitline: 'splitline.html', saltwater: 'saltwater.html', marbles: 'marbles.html', boost: 'boost.html', mogul: 'mogul.html', tracksmith: 'tracksmith.html', bluebird: 'bluebird.html', lastframe: 'lastframe.html', farafield: 'farafield.html', deepcut: 'deepcut.html', solder: 'solder/index.html', kitefall: 'kitefall.html' };
+        var PAGES = { splitline: 'splitline.html', saltwater: 'saltwater.html', marbles: 'marbles.html', boost: 'boost.html', mogul: 'mogul.html', tracksmith: 'tracksmith.html', bluebird: 'bluebird.html', lastframe: 'lastframe.html', farafield: 'farafield.html', deepcut: 'deepcut.html', kitefall: 'kitefall.html' };
         // the popular web games: name, initials, colour, what it is, its own site (opened in the web browser), words to find it by
         var WEB = [
           ['Minecraft Classic', 'Mc', '#3d8c40', 'Sandbox', 'https://classic.minecraft.net/', 'build blocks mojang'],
@@ -688,21 +712,84 @@
         // your own show to you straight away, marked as yours, until then
         (function () {
           var sec = $('#gh-ideas'), ul = sec.querySelector('ul'), more = sec.querySelector('.gh-more'), peek = $('#gh-box .peek');
-          var ideas = [], open = false, FEW = 6, MINE = 'hub.ideas.mine';
-          var mine = function () { try { var m = JSON.parse(store(MINE) || '[]'); return Array.isArray(m) ? m : []; } catch (e) { return []; } };
+          var ideas = [], open = false, FEW = 6, MINE = 'hub.ideas.mine', REPS = 'hub.ideas.reps', writing = null;
+          var list0 = function (k) { try { var m = JSON.parse(store(k) || '[]'); return Array.isArray(m) ? m : []; } catch (e) { return []; } };
+          var mine = function () { return list0(MINE); };
           var ago = function (d) { var n = Math.round((Date.now() - Date.parse(d + 'T12:00:00')) / 864e5); return n < 1 ? 'Today' : n < 2 ? 'Yesterday' : n < 14 ? n + ' days ago' : new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
           var norm = function (t) { return String(t).replace(/\s+/g, ' ').trim().toLowerCase(); };
+          var el = function (tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+          // (always as text, never as markup: anyone can write these)
+          var meta = function (left, name, right) {
+            var f = el('div', 'meta'), l = el('span');
+            l.append(el('b', '', left));
+            if (name) l.append(document.createTextNode(' · '), el('span', 'by', name));
+            f.append(l, el('span', '', right));
+            return f;
+          };
+          var replyForm = function (li, i) {
+            var form = el('form', 'rf'), t = el('textarea'), n = el('input'), row = el('div', 'row'), go = el('button', 'go', 'Reply'), no = el('button', 'no', 'Cancel'), err = el('p', 'err');
+            form.noValidate = true;
+            t.maxLength = 600; t.placeholder = 'Your reply'; t.setAttribute('aria-label', 'Your reply');
+            n.maxLength = 24; n.placeholder = 'Your name (if you want it shown)'; n.setAttribute('aria-label', 'Your name, if you want it shown'); n.autocomplete = 'nickname'; n.value = store('hub.ideas.name') || '';
+            go.type = 'submit'; no.type = 'button'; err.setAttribute('role', 'alert');
+            row.append(go, no); form.append(t, n, err, row);
+            no.addEventListener('click', function () { writing = null; draw(); });
+            form.addEventListener('keydown', function (e) { e.stopPropagation(); });
+            form.addEventListener('submit', function (e) {
+              e.preventDefault();
+              if (go.disabled) return;
+              var text = t.value.trim(), name = n.value.trim();
+              if (text.length < 3) { err.textContent = 'Write your reply first.'; return t.focus(); }
+              if (!pk.post) return;
+              go.disabled = true; go.textContent = 'Sending…'; err.textContent = '';
+              pk.post({ text: text, game: '', via: 'reply', name: name, re: i.id }, 4).then(function () {
+                if (name) store('hub.ideas.name', name);
+                store(REPS, JSON.stringify([{ re: i.id, t: text, n: name, d: new Date().toLocaleDateString('en-CA') }].concat(list0(REPS)).slice(0, 20)));
+                writing = null; draw();
+              }, function () {
+                err.textContent = 'That didn’t send. Check your connection and try again.';
+                go.disabled = false; go.textContent = 'Reply';
+              });
+            });
+            li.append(form);
+            setTimeout(function () { t.focus(); }, 0);
+          };
           var draw = function () {
-            var up = ideas.map(function (i) { return norm(i.t); }), own = mine(), ours = own.map(function (i) { return norm(i.t); });
-            var list = own.filter(function (i) { return up.indexOf(norm(i.t)) < 0; }).map(function (i) { return { t: i.t, g: i.g, d: i.d, wait: true }; }).concat(ideas);
+            var up = ideas.map(function (i) { return norm(i.t); }), own = mine(), ours = own.map(function (i) { return norm(i.t); }), myReps = list0(REPS);
+            var list = own.filter(function (i) { return up.indexOf(norm(i.t)) < 0; }).map(function (i) { return { t: i.t, g: i.g, d: i.d, n: i.n, wait: true }; }).concat(ideas);
             ul.textContent = '';
             list.slice(0, open ? list.length : FEW).forEach(function (i) {
-              var li = document.createElement('li'), p = document.createElement('p'), f = document.createElement('div'), b = document.createElement('b'), s = document.createElement('span'), known = GAMES.some(function (g) { return g[1] === i.g; });
+              var li = el('li'), known = GAMES.some(function (g) { return g[1] === i.g; });
               var own = i.wait || ours.indexOf(norm(i.t)) >= 0;
-              // (always as text, never as markup: anyone can write these)
-              p.textContent = i.t; b.textContent = known ? i.g : 'New idea'; s.textContent = i.wait ? 'Yours, being checked' : own ? 'Yours' : ago(i.d);
+              li.append(el('p', '', i.t), meta(known ? i.g : 'New idea', i.n, i.wait ? 'Yours, being checked' : own ? 'Yours' : ago(i.d)));
               if (own) li.className = 'mine';
-              f.append(b, s); li.append(p, f); ul.appendChild(li);
+              // the replies: the maker's stand out; your own show at once, until they're up
+              var reps = (Array.isArray(i.r) ? i.r : []).filter(function (r) { return r && typeof r.t === 'string'; }), seen = reps.map(function (r) { return norm(r.t); });
+              var waiting = i.id ? myReps.filter(function (r) { return r.re === i.id && seen.indexOf(norm(r.t)) < 0; }) : [];
+              if (reps.length || waiting.length) {
+                var rl = el('ul', 'reps');
+                reps.forEach(function (r) {
+                  var x = el('li', r.m ? 'maker' : '');
+                  x.append(el('p', '', r.t), meta(r.m ? 'The maker of these games' : r.n || 'A player', '', ago(r.d)));
+                  rl.append(x);
+                });
+                waiting.forEach(function (r) {
+                  var x = el('li', 'wait');
+                  x.append(el('p', '', r.t), meta(r.n || 'You', '', 'Yours, being checked'));
+                  rl.append(x);
+                });
+                li.append(rl);
+              }
+              if (i.id && pk.post) {
+                if (writing === i.id) replyForm(li, i);
+                else {
+                  var rb = el('button', 'rb', reps.length ? 'Reply' : 'Be the first to reply');
+                  rb.type = 'button';
+                  rb.addEventListener('click', function () { writing = i.id; draw(); });
+                  li.append(rb);
+                }
+              }
+              ul.appendChild(li);
             });
             more.hidden = list.length <= FEW;
             more.textContent = open ? 'Show fewer' : 'Show all ' + list.length;
@@ -718,7 +805,8 @@
             sec.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
             $('#gh-ideas-h').focus({ preventScroll: true });
           });
-          pk.sent = function (i) { store(MINE, JSON.stringify([{ t: i.text, g: i.game, d: new Date().toLocaleDateString('en-CA') }].concat(mine()).slice(0, 5))); draw(); };
+          pk.sent = function (i) { store(MINE, JSON.stringify([{ t: i.text, g: i.game, n: i.name, d: new Date().toLocaleDateString('en-CA') }].concat(mine()).slice(0, 5))); draw(); };
+          pk.redraw = draw;
           draw();
           fetch('https://gist.githubusercontent.com/reidwcoleman/b137ccd3f2e2cc9f4a9429c72d927ef2/raw/ideas.json').then(function (r) { return r.ok ? r.json() : { ideas: [] }; }).then(function (j) {
             ideas = (Array.isArray(j.ideas) ? j.ideas : []).filter(function (i) { return i && typeof i.t === 'string' && /^\d{4}-\d\d-\d\d$/.test(i.d); }).slice(0, 60);
@@ -766,13 +854,19 @@
           text.addEventListener('input', function () { if (err.textContent) say(''); });
 
           var DB = 'projects/saltwater-saves-rc26/databases/(default)/documents';
+          var fields = function (idea) {
+            var f = { text: { stringValue: idea.text }, game: { stringValue: idea.game }, via: { stringValue: idea.via } };
+            if (idea.name) f.name = { stringValue: idea.name.slice(0, 24) };
+            if (idea.re) f.re = { stringValue: idea.re };
+            return f;
+          };
           var post = function (idea, left) {
             var id = new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + String(Math.floor(Math.random() * 1000)).padStart(3, '0');
             var ac = new AbortController(), t = setTimeout(function () { ac.abort(); }, 12000);
             return fetch('https://firestore.googleapis.com/v1/' + DB + ':commit?key=AIzaSyBN_QSAgkfikzuJ5WgKNMc_lstIniakVEE', {
               method: 'POST', signal: ac.signal, headers: { 'content-type': 'application/json' },
               body: JSON.stringify({ writes: [{
-                update: { name: DB + '/suggestions/' + id, fields: { text: { stringValue: idea.text }, game: { stringValue: idea.game }, via: { stringValue: idea.via } } },
+                update: { name: DB + '/suggestions/' + id, fields: fields(idea) },
                 updateTransforms: [{ fieldPath: 'at', setToServerValue: 'REQUEST_TIME' }],
                 currentDocument: { exists: false },
               }] }),
@@ -784,10 +878,15 @@
               throw new Error('HTTP ' + r.status);
             }, function (e) { clearTimeout(t); throw e; });
           };
+          pk.post = post;
+          if (pk.redraw) pk.redraw();
+          var nameF = $('#gh-name');
+          nameF.value = store('hub.ideas.name') || '';
           form.addEventListener('submit', function (e) {
             e.preventDefault();
             if (send.disabled) return;
-            var idea = { text: text.value.trim(), game: game.value, via: via };
+            var idea = { text: text.value.trim(), game: game.value, via: via, name: nameF.value.trim() };
+            if (idea.name) store('hub.ideas.name', idea.name);
             if (idea.text.length < 3) { say('Write your idea first, then send it.'); return text.focus(); }
             say('');
             send.disabled = true; send.textContent = 'Sending…';

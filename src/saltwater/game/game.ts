@@ -38,6 +38,8 @@ import { Drift } from './drift';
 import { Wallet } from './wallet';
 import { Banks } from './bank';
 import { Homes } from './homes';
+import { Fronts } from './fronts';
+import { Market } from './market';
 import { Valet } from './valet';
 import { Phone } from '../ui/phone';
 import { accountStrip } from '../ui/account';
@@ -140,6 +142,8 @@ export class Game implements MissionAPI {
   readonly wallet: Wallet;
   readonly banks: Banks;
   readonly homes: Homes;
+  readonly fronts: Fronts;
+  readonly market: Market;
   readonly valet: Valet;
   readonly phone: Phone;
   /** what to do next (guide.ts), who is with you (crew.ts), what the city is up to (events.ts) */
@@ -287,10 +291,13 @@ export class Game implements MissionAPI {
     this.events = new Events(this);
     this.banks = new Banks(this);
     this.homes = new Homes(this);
+    this.fronts = new Fronts(this);
+    this.market = new Market(this);
     this.valet = new Valet(this);
     this.phone = new Phone(this);
     this.guide = new Guide(this);
     this.homes.onSale = (id) => this.phone.show('home', id);
+    this.fronts.onSale = (id) => this.phone.show('front', id);
     this.phone.onClose = () => this.relock();
     this.police.bystanders = (at) => !this.homes.inside && (this.peds.list.some((h) => h.alive && h.pos.distanceTo(at) < 38) || this.traffic.cars.some((c) => c.ai && c.pos.distanceTo(at) < 34) || this.crowd2.folk.some((f) => Math.hypot(f.x - at.x, f.z - at.z) < 38));
     this.police.through = (a, b) => this.banks.through(a, b);
@@ -359,7 +366,7 @@ export class Game implements MissionAPI {
   private startAt: { x: number; z: number } | null = null;
   private keys() {
     const key = (k: string, t: string) => `<div><span>${k.split(' ').map((q) => `<kbd>${q}</kbd>`).join('')}</span>${t}</div>`;
-    this.hud.help(`<h4>Keys</h4><section>${key('W A S D', 'Move, drive')}${key('Shift', 'Run')}${key('F', 'Get in, get out')}${key('E', 'Do the thing in front of you')}${inStory() ? key('J', 'Next story job') : ''}${key('P', 'Phone: banks, homes, cars')}${key('M', 'Map')}${key('T', 'Chat (say help)')}</section><section>${key('Right-mouse', 'Aim')}${key('Left-mouse', 'Shoot')}${key('1 - 0', 'Weapons')}${inStory() ? '' : key('X', 'The insane ones')}${key('R', 'Reload')}${key('Space', 'Handbrake, drift')}${key('V', inStory() ? 'Garage: mod your car' : 'Mod your car, or your guns')}${key('Q', 'Radio')}${key('H', 'Horn')}${key('C', 'Fish, at the water')}</section><p><kbd>F1</kbd> shows and hides this</p>`);
+    this.hud.help(`<h4>Keys</h4><section>${key('W A S D', 'Move, drive')}${key('Shift', 'Run')}${key('F', 'Get in, get out')}${key('E', 'Do the thing in front of you')}${inStory() ? key('J', 'Next story job') : ''}${key('P', 'Phone: banks, homes, cars, business, market, casino')}${key('M', 'Map')}${key('T', 'Chat (say help)')}</section><section>${key('Right-mouse', 'Aim')}${key('Left-mouse', 'Shoot')}${key('1 - 0', 'Weapons')}${inStory() ? '' : key('X', 'The insane ones')}${key('R', 'Reload')}${key('Space', 'Handbrake, drift')}${key('V', inStory() ? 'Garage: mod your car' : 'Mod your car, or your guns')}${key('Q', 'Radio')}${key('H', 'Horn')}${key('C', 'Fish, at the water')}</section><p><kbd>F1</kbd> shows and hides this</p>`);
   }
   /** pick up one of the two lives where it was left (mode.ts) */
   private live(m: Mode) {
@@ -368,6 +375,7 @@ export class Game implements MissionAPI {
     this.missions.off = m === 'free';
     this.load(fresh);
     this.wallet.load(fresh);
+    this.market?.load();
     this.garage.load(fresh);
     this.arsenal.load(fresh);
     this.homes.dress();
@@ -1432,6 +1440,8 @@ export class Game implements MissionAPI {
     this.guide.update(dt);
     this.armUp(dt);
     this.homes.update(dt);
+    this.fronts.update(dt);
+    this.market.update(dt);
     this.shop.update();
     this.valet.update(dt);
     this.apocalypse.update(realDt);
@@ -1445,6 +1455,7 @@ export class Game implements MissionAPI {
     // ---------------- missions
     const r = this.missions.update(dt);
     if (r?.passed) {
+      if (!this.missions.replaying) this.market.storyDone(r.passed.title);
       const pay = this.missions.replaying ? Math.round(r.passed.reward / 4) : r.passed.reward;
       if (!r.chain && r.passed !== MISSIONS[MISSIONS.length - 1]) this.hud.banner('MISSION PASSED', `${r.passed.title} · +$${pay.toLocaleString()}`, '#ffd166', 4.5);
       this.audio.burst('pass');
@@ -1605,7 +1616,7 @@ export class Game implements MissionAPI {
       const run = i.down('ShiftLeft') || i.down('ShiftRight');
       want.multiplyScalar((this.aiming ? 1.6 : run ? 6.2 : 2.0) * this.arsenal.speedK);
       // the jet: climb in
-      const own = this.banks.foot() ?? this.homes.foot() ?? this.shop.foot();
+      const own = this.banks.foot() ?? this.homes.foot() ?? this.fronts.foot() ?? this.shop.foot();
       const jn = own ? null : this.jets.near(me.pos);
       if (jn) {
         this.hud.prompt('<kbd>F</kbd>Fly the fighter jet');
@@ -2023,7 +2034,7 @@ export class Game implements MissionAPI {
     }
     const jf = this.jets.piloted ? new THREE.Vector3(0, 0, 1).applyQuaternion(this.jets.piloted.q) : null;
     const heading = jf ? Math.atan2(jf.x, jf.z) : this.inCar ? this.inCar.yaw : this.me.heading;
-    blips.push(...this.extras.blips(), ...this.jets.blips(), ...this.drift.blips(), ...this.gather.blips(), ...(this.missions.active ? [] : this.banks.blips()), ...this.homes.blips(), ...this.shop.blips(), ...this.events.blips());
+    blips.push(...this.extras.blips(), ...this.jets.blips(), ...this.drift.blips(), ...this.gather.blips(), ...(this.missions.active ? [] : this.banks.blips()), ...this.homes.blips(), ...this.fronts.blips(), ...this.shop.blips(), ...this.events.blips());
     if (this.banks.plan?.car && !this.inCar) blips.push({ x: this.banks.plan.car.pos.x, z: this.banks.plan.car.pos.z, kind: 'dest' });
     h.zoomOut = THREE.MathUtils.clamp(((this.inCar?.speed ?? Math.abs(this.extras.ride?.speed ?? 0)) - 10) / 30, 0, 1);
     h.update(dt, P.x, P.z, this.camYaw, heading, blips, way, this.extras.route);

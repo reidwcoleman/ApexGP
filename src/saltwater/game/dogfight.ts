@@ -176,6 +176,7 @@ export class Dogfight {
     const pay = b.ace ? 5000 : 800 + this.wave * 400;
     this.won += pay;
     g.pay(pay);
+    g.market.planeDown();
     g.fx.explode(b.j.pos, 2.4);
     g.fx.debris(b.j.pos, [0.3, 0.3, 0.32], 40);
     const d = b.j.pos.distanceTo(g.d.camera.position);

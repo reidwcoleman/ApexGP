@@ -355,6 +355,7 @@ export class Extras {
     const g = this.g;
     this.blown.add(v);
     this.burn.delete(v);
+    g.market.wreck(v.pos.x);
     const at = v.pos.clone().setY(v.pos.y + 0.8);
     g.fx.explode(at);
     const d = at.distanceTo(g.d.camera.position);
@@ -892,7 +893,7 @@ export class Extras {
       c.fillStyle = '#fff';
       c.fillText(t, f.X(x), f.Z(z));
     }
-    const dot = (x: number, z: number, col: string, r: number, shape: 'sq' | 'tri' | 'ci' = 'sq') => {
+    const dot = (x: number, z: number, col: string, r: number, shape: 'sq' | 'tri' | 'ci' | 'di' = 'sq') => {
       c.fillStyle = col;
       c.strokeStyle = '#111';
       c.lineWidth = 2 * dpr;
@@ -904,6 +905,13 @@ export class Extras {
         c.lineTo(X - R, Z + R * 0.8);
         c.closePath();
       } else if (shape === 'ci') c.arc(X, Z, R, 0, Math.PI * 2);
+      else if (shape === 'di') {
+        c.moveTo(X, Z - R * 1.3);
+        c.lineTo(X + R * 1.3, Z);
+        c.lineTo(X, Z + R * 1.3);
+        c.lineTo(X - R * 1.3, Z);
+        c.closePath();
+      }
       else c.rect(X - R, Z - R, R * 2, R * 2);
       c.fill();
       c.stroke();
@@ -915,6 +923,8 @@ export class Extras {
     for (const b of g.banks.blips()) dot(b.x, b.z, '#4fd07a', 8, 'ci');
     for (const h of g.shop.blips()) dot(h.x, h.z, '#ff9a3c', 7);
     for (const h of g.homes.blips()) dot(h.x, h.z, '#7dffb0', 7);
+    // businesses: gold if yours, grey if for sale
+    for (const p of g.fronts.places) dot(p.door.x, p.door.z, g.fronts.owns(p.spec.id) ? '#ffc94d' : '#d9d2c4', 6, 'di');
     const sp = g.missions.startPoint();
     if (sp) dot(sp.x, sp.z, '#ff8fa3', 9, 'tri');
     if (this.waypoint) dot(this.waypoint.x, this.waypoint.z, '#c78bff', 8);
@@ -946,6 +956,7 @@ export class Extras {
       <div><i style="background:#4fd07a;border-radius:50%"></i>Coral Bay Bank</div>
       <div><i style="background:#ff9a3c"></i>Gun shop</div>
       <div><i style="background:#7dffb0"></i>Your homes · ${g.wallet.homes.length}</div>
+      <div><i style="background:#ffc94d;transform:rotate(45deg) scale(.85)"></i>Businesses · ${Object.keys(g.wallet.fronts).length} yours, grey for sale</div>
       <div><i style="background:#c78bff"></i>Your waypoint</div>
       <div class="tip" style="margin-top:12px">${races}</div>
       <div class="tip">Click to set a waypoint, right-click to clear it. The radar shows the way. <b>M</b> or <b>Esc</b> to close.</div>`;
