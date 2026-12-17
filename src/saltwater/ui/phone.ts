@@ -3,13 +3,14 @@ import { CAR_SPECS } from '../entities/vehicle';
 import { HOMES, rentOf } from '../game/homes';
 import { carPrice, cash, type OwnedCar } from '../game/wallet';
 import { inStory } from '../game/mode';
+import { Apps, APP_CSS, APP_ICONS, APP_TINTS, type AppPage } from './phoneapps';
 
 /**
  * Nico's phone (P): where the money goes. Homes, cars, kit for the jobs, what the banks are holding, and the balance.
  * The game goes on behind it: you can walk while you shop. Everything is plain page elements, built when you open it.
  */
 
-type Page = 'top' | 'homes' | 'home' | 'cars' | 'car' | 'mine' | 'jobs' | 'kit' | 'wallet';
+type Page = 'top' | 'homes' | 'home' | 'cars' | 'car' | 'mine' | 'jobs' | 'kit' | 'wallet' | AppPage;
 
 const I = {
   homes: '<path d="M4 11.5 12 4l8 7.5V20h-5.5v-5h-5v5H4z"/>',
@@ -17,6 +18,7 @@ const I = {
   jobs: '<path fill-rule="evenodd" d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18m0 3.200a5.800 5.800 0 1 1 0 11.600 5.800 5.800 0 0 1 0-11.600"/><path d="M11 7.500h2v9h-2z"/><path d="M7.500 11h9v2h-9z"/>',
   kit: '<path d="M8.500 6.500V5a1.500 1.500 0 0 1 1.500-1.500h4A1.500 1.500 0 0 1 15.500 5v1.500H20V11H4V6.500zM4 12.500h6.500V14h3v-1.500H20V20H4z"/>',
   wallet: '<path d="M4 6.500h14V9h2v9.500H4zM15 12v3h5v-3z"/>',
+  ...APP_ICONS,
 };
 
 const CSS = `
@@ -83,7 +85,7 @@ body.sw-phoning #hud .help { display: none; }
 @media (max-height: 560px) { #sw-phone .bal { margin: 12px 8px 16px; } #sw-phone .apps { gap: 12px 8px; } #sw-phone .note { margin-top: 14px; } }
 `;
 
-const TINTS: Record<string, string> = { homes: '#1f9d8b', cars: '#e0484f', jobs: '#7a4be0', kit: '#e88a1a', wallet: '#1f8a54' };
+const TINTS: Record<string, string> = { homes: '#1f9d8b', cars: '#e0484f', jobs: '#7a4be0', kit: '#e88a1a', wallet: '#1f8a54', ...APP_TINTS };
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
 
 export class Phone {
@@ -104,7 +106,7 @@ export class Phone {
 
   constructor(private g: Game) {
     const css = document.createElement('style');
-    css.textContent = CSS;
+    css.textContent = CSS + APP_CSS;
     document.head.appendChild(css);
     this.el = document.createElement('div');
     this.el.id = 'sw-phone';
@@ -117,6 +119,18 @@ export class Phone {
     });
     // (the wheel is the phone's while the pointer is on it)
     this.el.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+    this.apps = new Apps(g, { spend: (n) => this.spend(n), tell: (s, secs) => this.tell(s, secs), go: (p, a = '') => this.goto(p as Page, a), close: () => this.close() });
+  }
+  private apps: Apps;
+  private anim = -1;
+  private goto(p: Page, a = '') {
+    this.page = p;
+    this.arg = a;
+    this.paint = 0;
+    this.said = '';
+    this.msgT = 0;
+    this.g.audio.gun('click', 0.35);
+    this.draw(true);
   }
 
   show(page: Page = 'top', arg = '') {
@@ -197,7 +211,7 @@ export class Phone {
       case 'car':
         return go(what, id);
       case 'back':
-        return go(this.page === 'home' ? 'homes' : this.page === 'car' ? 'cars' : 'top');
+        return go(this.page === 'home' ? 'homes' : this.page === 'car' ? 'cars' : this.page === 'front' ? 'biz' : this.page === 'stock' ? 'market' : 'top');
       case 'close':
         return this.close();
       case 'buy-home': {
@@ -283,20 +297,23 @@ export class Phone {
         this.tell(k.done);
         break;
       }
+      default:
+        if (this.apps.act(what, id)) return;
     }
     this.draw(true);
   }
 
   private kit() {
-    const g = this.g, w = g.wallet, lv = g.police.level;
+    const g = this.g, w = g.wallet, lv = g.police.level, yard = g.fronts.perk('yard'), tower = g.fronts.perk('tower');
+    const half = (n: number) => (yard ? Math.round(n / 2) : n);
     return [
       { id: 'drill', name: 'Thermal drill', price: 12000, s: 'Set it on the strongroom door and it goes through by itself in 20 seconds. Yours to keep.', had: w.gear.drill ? 'In the bag' : '', done: 'Press G at the strongroom door.', buy: () => (w.gear.drill = true) },
       { id: 'bag', name: 'The big bag', price: 18000, s: `Holds ${cash(220000)} in place of ${cash(60000)}. Yours to keep.`, had: w.gear.bag ? 'Yours' : '', done: 'That should hold it.', buy: () => (w.gear.bag = true) },
-      { id: 'insider', name: 'A man inside', price: 6000, s: 'Sits on the alarm for 45 seconds. One job.', had: w.gear.insider > 0 ? 'Waiting for you' : '', done: 'He’ll know you when he sees you.', buy: () => (w.gear.insider = 1) },
-      { id: 'vest', name: 'Body armour', price: 800, s: 'Stops most of it, for a while.', had: g.armour >= 100 ? 'Wearing it' : '', done: 'Strapped in.', buy: () => (g.armour = 100) },
-      { id: 'medic', name: 'Back-seat doctor', price: 400, s: 'No forms, no questions.', had: g.health >= 100 ? 'You’re fine' : '', done: 'Good as new.', buy: () => (g.health = 100) },
-      { id: 'ammo', name: 'Ammo, the lot', price: inStory() ? 350 * Math.max(1, [...g.arsenal.owned].filter((id) => id !== 'fists').length) : 1500, s: 'Every gun you carry, filled up.', had: '', done: 'Loaded.', buy: () => g.arsenal.refill() },
-      { id: 'lawyer', name: 'A very good lawyer', price: 4000 * Math.max(1, lv), s: lv ? `Makes ${lv === 1 ? 'a badge' : `${lv} badges`} go away. Now.` : 'For when there are badges to lose.', had: lv ? '' : 'Nobody’s after you', done: 'It was all a misunderstanding.', buy: () => g.police.clear() },
+      { id: 'insider', name: 'A man inside', price: tower ? 3000 : 6000, s: 'Sits on the alarm for 45 seconds. One job.', had: w.gear.insider > 0 ? 'Waiting for you' : '', done: 'He’ll know you when he sees you.', buy: () => (w.gear.insider = 1) },
+      { id: 'vest', name: 'Body armour', price: yard ? 400 : 800, s: 'Stops most of it, for a while.', had: g.armour >= 100 ? 'Wearing it' : '', done: 'Strapped in.', buy: () => (g.armour = 100) },
+      { id: 'medic', name: 'Back-seat doctor', price: yard ? 200 : 400, s: 'No forms, no questions.', had: g.health >= 100 ? 'You’re fine' : '', done: 'Good as new.', buy: () => (g.health = 100) },
+      { id: 'ammo', name: 'Ammo, the lot', price: half(inStory() ? 350 * Math.max(1, [...g.arsenal.owned].filter((id) => id !== 'fists').length) : 1500), s: 'Every gun you carry, filled up.', had: '', done: 'Loaded.', buy: () => g.arsenal.refill() },
+      { id: 'lawyer', name: 'A very good lawyer', price: (tower ? 2000 : 4000) * Math.max(1, lv), s: lv ? `Makes ${lv === 1 ? 'a badge' : `${lv} badges`} go away. Now.` : 'For when there are badges to lose.', had: lv ? '' : 'Nobody’s after you', done: 'It was all a misunderstanding.', buy: () => g.police.clear() },
     ];
   }
 
@@ -314,8 +331,11 @@ export class Phone {
     if (page === 'top') {
       const b = g.banks.branches[g.banks.hot];
       const app = (id: Page, t: string) => `<button data-do="go" data-id="${id}"><i style="background:${TINTS[id === 'mine' ? 'cars' : id]}"><svg viewBox="0 0 24 24">${I[id as keyof typeof I]}</svg></i>${t}</button>`;
-      const note = g.banks.bag > 0 ? `<div class="note"><b>${cash(g.banks.bag)} in the bag</b>Lose the police and it’s yours.</div>` : w.rent > 0 ? `<div class="note" data-do="go" data-id="homes"><b>${cash(w.rent)} in rent</b>It’s on the table at home.</div>` : b ? `<div class="note" data-do="go" data-id="jobs"><b>Teo</b>${b.name} just had a delivery. Half as much again in there today.</div>` : '';
-      h = `<div class="body"><div class="bal"><span>Cash</span><b>${cash(m)}</b></div><div class="apps">${app('homes', 'Homes')}${app('cars', 'Cars')}${app('jobs', 'Banks')}${app('kit', 'Kit')}${app('wallet', 'Wallet')}</div>${note}</div>`;
+      const f = g.fronts, paid = f.paidIn;
+      f.paidIn = 0;
+      const biz = f.hit ? `<div class="note" data-do="go" data-id="biz"><b>${f.spec(f.hit.id).name}</b>The Marlin crew are leaning on it. ${Math.ceil(f.hit.t)} seconds.</div>` : paid ? `<div class="note" data-do="go" data-id="biz"><b>+${cash(paid)} from your managers</b>Paid into your account.</div>` : f.tills >= 1 ? `<div class="note" data-do="go" data-id="biz"><b>${cash(f.tills)} in your tills</b>Take it at the door when you pass.</div>` : '';
+      const note = biz || (g.banks.bag > 0 ? `<div class="note"><b>${cash(g.banks.bag)} in the bag</b>Lose the police and it’s yours.</div>` : w.rent > 0 ? `<div class="note" data-do="go" data-id="homes"><b>${cash(w.rent)} in rent</b>It’s on the table at home.</div>` : b ? `<div class="note" data-do="go" data-id="jobs"><b>Teo</b>${b.name} just had a delivery. Half as much again in there today.</div>` : '');
+      h = `<div class="body"><div class="bal"><span>Cash</span><b>${cash(m)}</b></div><div class="apps">${app('homes', 'Homes')}${app('cars', 'Cars')}${app('jobs', 'Banks')}${app('kit', 'Kit')}${app('biz', 'Business')}${app('market', 'Market')}${app('casino', 'Casino')}${app('wallet', 'Wallet')}</div>${note}</div>`;
     } else if (page === 'homes') {
       const list = [...HOMES].sort((a, b) => +w.homes.includes(b.id) - +w.homes.includes(a.id));
       h = nav('Homes') + `<div class="body">${list.map((q) => { const own = w.homes.includes(q.id); return `<button class="card${own ? '' : short(q.price)}" data-do="home" data-id="${q.id}">${this.img('homes', q.id)}<div class="t">${q.name}<span>${own ? 'Yours' : cash(q.price)}</span></div><div class="s">${q.area} · brings in ${cash(rentOf(q))} a minute</div></button>`; }).join('')}</div>`;
@@ -336,12 +356,14 @@ export class Phone {
     } else if (page === 'jobs') {
       const P = g.player.pos;
       h = nav('Banks') + `<div class="body"><p>Pick a bank and plan it: how you get in, and who comes with you.</p>${g.banks.branches.map((b, i) => { const c = g.banks.closedFor(b), d = Math.hypot(b.x - P.x, b.z - P.z); return `<div class="card"><div class="t"><div>${b.name}${i === g.banks.hot && c <= 0 ? '<b class="tag">Full today</b>' : ''}</div><span>${c > 0 ? '' : cash(g.banks.worth(b))}</span></div><div class="s">${c > 0 ? `Closed for repairs, ${Math.ceil(c / 60)} min` : `${(d / 1609).toFixed(1)} miles away`}</div><div class="duo">${c > 0 ? '' : `<button class="big" data-do="plan-bank" data-id="${b.id}">Plan it</button>`}<button class="big two" data-do="way-bank" data-id="${b.id}">The way</button></div></div>`; }).join('')}</div>`;
+    } else if (page === 'biz' || page === 'front' || page === 'market' || page === 'stock' || page === 'casino') {
+      h = this.apps.page(page, this.arg, nav, short);
     } else if (page === 'kit') {
       const gs = g.shop.nearest(g.player.pos.x, g.player.pos.z), gd = Math.hypot(gs.x - g.player.pos.x, gs.z - g.player.pos.z);
       h = nav('Kit') + `<div class="body"><div class="card"><div class="t">${gs.name}</div><div class="s">Guns, suppressors, scopes and the rest. ${(gd / 1609).toFixed(1)} miles away.</div><div class="duo"><button class="big" data-do="way-guns">The way</button></div></div>${this.kit().map((k) => `<div class="card${k.had ? '' : short(k.price)}"><div class="t">${k.name}<span>${k.had ? '' : cash(k.price)}</span></div><div class="s">${k.s}</div><div class="duo"><button class="big${k.had ? ' two' : ''}" data-do="kit" data-id="${k.id}" ${k.had || m < k.price ? 'disabled' : ''}>${k.had || (m < k.price ? `${cash(k.price - m)} short` : 'Buy')}</button></div></div>`).join('')}</div>`;
     } else {
-      const s = w.stats, worth = w.homes.reduce((a, id) => a + (HOMES.find((q) => q.id === id)?.price ?? 0), 0) + w.cars.reduce((a, c) => a + (CAR_SPECS[c.type] ? carPrice(c.type, CAR_SPECS[c.type]) : 0), 0);
-      h = nav('Wallet') + `<div class="body"><div class="bal" style="margin:14px 0 20px"><span>Everything you have</span><b>${cash(m + worth)}</b></div><div class="row">Cash<b>${cash(m)}</b></div><div class="row">Homes and cars<b>${cash(worth)}</b></div><div class="row">Rent waiting at home<b>${cash(w.rent)}</b></div><div class="row">Banks robbed<b>${s.jobs}</b></div><div class="row">Biggest job<b>${cash(s.best)}</b></div><div class="row">Ghost jobs, nobody saw<b>${s.ghosts}</b></div><div class="row">Taken from banks<b>${cash(s.taken)}</b></div><div class="row">Spent<b>${cash(s.spent)}</b></div></div>`;
+      const s = w.stats, worth = w.homes.reduce((a, id) => a + (HOMES.find((q) => q.id === id)?.price ?? 0), 0) + w.cars.reduce((a, c) => a + (CAR_SPECS[c.type] ? carPrice(c.type, CAR_SPECS[c.type]) : 0), 0) + g.fronts.worth + this.apps.sharesWorth;
+      h = nav('Wallet') + `<div class="body"><div class="bal" style="margin:14px 0 20px"><span>Everything you have</span><b>${cash(m + worth)}</b></div><div class="row">Cash<b>${cash(m)}</b></div><div class="row">Homes and cars<b>${cash(worth - g.fronts.worth - this.apps.sharesWorth)}</b></div><div class="row">Businesses<b>${cash(g.fronts.worth)}</b></div><div class="row">Shares<b>${cash(this.apps.sharesWorth)}</b></div><div class="row">Waiting in the tills<b>${cash(g.fronts.tills)}</b></div><div class="row">Rent waiting at home<b>${cash(w.rent)}</b></div><div class="row">Banks robbed<b>${s.jobs}</b></div><div class="row">Biggest job<b>${cash(s.best)}</b></div><div class="row">Ghost jobs, nobody saw<b>${s.ghosts}</b></div><div class="row">Taken from banks<b>${cash(s.taken)}</b></div><div class="row">Spent<b>${cash(s.spent)}</b></div><div class="row">At the Lucky Pelican<b>${s.casino >= 0 ? '+' : '-'}${cash(Math.abs(s.casino))}</b></div></div>`;
     }
     const html = `<div class="stat"><span>${g.d.sky.hourLabel}</span><span>Coral 5G</span></div>${h}<div class="msg${this.msgT > 0 ? ' on' : ''}">${this.said}</div>`;
     // (only when something on it has changed, and never under a finger: the list keeps its place)
@@ -353,6 +375,9 @@ export class Phone {
     this.scr.className = 'scr' + (page === 'top' ? ' top' : '');
     this.scr.innerHTML = html;
     if (at) this.scr.querySelector('.body')!.scrollTop = at;
+    // (a redraw for the clock doesn't deal the cards again)
+    if (this.anim === this.apps.animKey) this.scr.querySelectorAll<HTMLElement>('.card2, .ball, .reels div').forEach((e) => (e.style.animation = 'none'));
+    this.anim = this.apps.animKey;
   }
   private last = '';
 }

@@ -559,7 +559,8 @@ export class Banks {
   private clean() {
     const g = this.g, j = this.job!, w = g.wallet;
     const n = this.bag, ghost = !j.seen && n > 0, quick = j.t < 180, kind = j.hurt === 0;
-    const cut = Math.round(n * CUT * j.crew.length), total = Math.round((n - cut) * (1 + (ghost ? 0.2 : 0) + (quick ? 0.1 : 0) + (kind ? 0.1 : 0)));
+    const wash = g.fronts.perk('spin');
+    const cut = Math.round(n * CUT * j.crew.length), total = Math.round((n - cut) * (1 + (ghost ? 0.2 : 0) + (quick ? 0.1 : 0) + (kind ? 0.1 : 0) + (wash ? 0.1 : 0)));
     const base = n - cut, story = this.plan?.story;
     this.result = { took: total, ok: true };
     this.finish();
@@ -575,12 +576,14 @@ export class Banks {
     if (ghost) w.stats.ghosts++;
     w.save();
     g.pay(total);
+    g.market.robbed(j.b.name);
     shareOut(ghost ? 'Ghost job' : 'Clean getaway', [
       { t: 'In the bags', v: cash(n) },
       ...(cut ? [{ t: 'The crew', v: `-${cash(cut)}` }] : []),
       { t: 'Nobody saw a thing', v: ghost ? `+${cash(base * 0.2)}` : '+20%', miss: !ghost },
       { t: 'In and out in three minutes', v: quick ? `+${cash(base * 0.1)}` : '+10%', miss: !quick },
       { t: 'Nobody in the bank hurt', v: kind ? `+${cash(base * 0.1)}` : '+10%', miss: !kind },
+      ...(wash ? [{ t: 'Washed at Spin Cycle', v: `+${cash(base * 0.1)}` }] : []),
     ], total, story ? 6.5 : 9);
     g.audio.burst('pass');
     if (w.tip('spend')) setTimeout(() => g.hud.toast('That money wants spending: press <kbd>P</kbd> for your <b>phone</b>. Homes, cars, kit for the next one.', 9), 5200);

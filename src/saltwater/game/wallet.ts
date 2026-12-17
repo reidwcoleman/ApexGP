@@ -1,4 +1,5 @@
 import type { Mods } from '../entities/mods';
+import type { Owned } from './fronts';
 import { readSave, writeSave } from './mode';
 
 /**
@@ -21,7 +22,13 @@ export class Wallet {
   gear = { drill: false, bag: false, insider: 0 };
   /** rent the homes have made since you last picked it up */
   rent = 0;
-  stats = { jobs: 0, taken: 0, best: 0, ghosts: 0, spent: 0 };
+  stats = { jobs: 0, taken: 0, best: 0, ghosts: 0, spent: 0, casino: 0 };
+  /** the businesses you own (fronts.ts) */
+  fronts: Record<string, Owned> = {};
+  /** shares: how many, and what they cost you all told */
+  shares: Record<string, { n: number; cost: number }> = {};
+  /** the exchange as it was left (market.ts) */
+  market: Record<string, { p: number; h: number[] }> = {};
   /** the shirt from the wardrobe (-1 = the one he came in) */
   shirt = -1;
   /** the first-time tips already shown */
@@ -38,13 +45,18 @@ export class Wallet {
     this.cars = list<OwnedCar>(s?.cars, (x) => !!x && typeof x.type === 'string' && typeof x.paint === 'number');
     this.tips = list<string>(s?.tips, (x) => typeof x === 'string');
     Object.assign(this.gear, { drill: false, bag: false, insider: 0 }, s?.gear);
-    Object.assign(this.stats, { jobs: 0, taken: 0, best: 0, ghosts: 0, spent: 0 }, s?.stats);
+    Object.assign(this.stats, { jobs: 0, taken: 0, best: 0, ghosts: 0, spent: 0, casino: 0 }, s?.stats);
+    const obj = <T>(v: unknown): Record<string, T> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, T>) : {});
+    this.fronts = obj<Owned>(s?.fronts);
+    for (const o of Object.values(this.fronts)) (o.ups = Array.isArray(o.ups) ? o.ups : []), (o.till = +o.till || 0), (o.made = +o.made || 0);
+    this.shares = obj<{ n: number; cost: number }>(s?.shares);
+    this.market = obj<{ p: number; h: number[] }>(s?.market);
     this.rent = +(s?.rent ?? 0) || 0;
     this.shirt = Number.isInteger(s?.shirt) ? (s!.shirt as number) : -1;
   }
 
   save() {
-    writeSave('life', { homes: this.homes, cars: this.cars, gear: this.gear, rent: Math.round(this.rent), stats: this.stats, shirt: this.shirt, tips: this.tips });
+    writeSave('life', { homes: this.homes, cars: this.cars, gear: this.gear, rent: Math.round(this.rent), stats: this.stats, shirt: this.shirt, tips: this.tips, fronts: this.fronts, shares: this.shares, market: this.market });
   }
 
   /** true the first time it is asked about a tip */

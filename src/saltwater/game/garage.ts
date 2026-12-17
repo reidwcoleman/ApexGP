@@ -97,6 +97,11 @@ body.sw-shop #sw-chat, body.sw-shop #arsenal { visibility: hidden; }
     this.load(g.d.params.has('fresh'));
   }
   /** this mode's, as it was left */
+  /** a quarter off with the car wash (fronts.ts) */
+  private off(n: number) {
+    return this.g.fronts?.perk('wash') ? Math.round((n * 0.75) / 50) * 50 : n;
+  }
+
   load(fresh = false) {
     const s = fresh ? null : readSave<{ mine?: string; mods?: Record<string, Mods>; owned?: string[] }>('garage');
     this.saved = { mine: s?.mine && CAR_SPECS[s.mine] ? s.mine : null, mods: s?.mods ?? {}, owned: s?.owned ?? [] };
@@ -177,7 +182,7 @@ body.sw-shop #sw-chat, body.sw-shop #arsenal { visibility: hidden; }
       }
       body += `<h3>${LABEL[p]}</h3><div class="op">${(PARTS[p] as Choice[]).map((c, i) => {
         if (p === 'roof' && i > 4 && inStory()) return ''; // (no guns on the roof in the story)
-        const owe = c.cost && !this.saved.owned.includes(this.key(v, p, i)) ? c.cost : 0;
+        const owe = c.cost && !this.saved.owned.includes(this.key(v, p, i)) ? this.off(c.cost) : 0;
         return `<button data-p="${p}" data-i="${i}" class="${i === m[p] ? 'on' : ''}${owe > this.g.money ? ' poor' : ''}">${c.hex !== undefined ? `<em style="background:#${c.hex.toString(16).padStart(6, '0')}"></em>` : ''}${c.name}${owe ? `<b>$${owe.toLocaleString()}</b>` : ''}</button>`;
       }).join('')}</div>`;
     }
@@ -212,7 +217,7 @@ body.sw-shop #sw-chat, body.sw-shop #arsenal { visibility: hidden; }
       this.put(m);
     } else if (d.p) {
       const p = d.p as keyof Mods, i = +d.i!;
-      const cost = p === 'paint' || p === 'second' ? 0 : ((PARTS[p] as Choice[])[i].cost ?? 0);
+      const cost = p === 'paint' || p === 'second' ? 0 : this.off((PARTS[p] as Choice[])[i].cost ?? 0);
       const k = this.key(v, p, i);
       if (cost && !this.saved.owned.includes(k)) {
         if (g.money < cost) {
