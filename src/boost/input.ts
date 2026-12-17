@@ -96,8 +96,8 @@ export const DEFAULT_KEYS: KeyBinds = {
 /**
  * Chromebook layout: all on the keyboard. A Chromebook has a touchpad, where a right click is a
  * two-finger tap and ChromeOS mutes the pad while keys are held, so nothing important sits on a mouse
- * button. Left hand on WASD: thumb Space jumps, little finger Shift boosts, C powerslides and air
- * rolls, F is ball cam; or K / J / L on the right hand with the arrows. Nothing is bound to Ctrl
+ * button. Left hand on WASD: thumb Space jumps, little finger Shift boosts, C or Z powerslides and air
+ * rolls (C turning left, Z turning right: see extraKeys), F is ball cam; or K / J / L on the right hand with the arrows. Nothing is bound to Ctrl
  * (Ctrl+W closes the tab), Alt (Alt+E / Alt+F open Chrome's menu) or Search.
  */
 export const CHROMEBOOK_KEYS: KeyBinds = {
@@ -125,6 +125,22 @@ export const CHROMEBOOK_KEYS: KeyBinds = {
   keeper: ['KeyG', ''],
 };
 
+/**
+ * keys that do an action beside its two bound ones: Z partners C for the powerslide and air roll (the
+ * Chromebook layout's). Turning right the index finger is on D and can't reach C, but the ring finger is
+ * free for Z; turning left it's the other way round. Only while Z isn't bound to anything itself.
+ */
+const PARTNER: Partial<Record<Act, [string, string]>> = { slide: ['KeyC', 'KeyZ'], airRoll: ['KeyC', 'KeyZ'] };
+export function extraKeys(k: KeyBinds, a: Act): string[] {
+  const pt = PARTNER[a];
+  if (!pt || (k[a][0] !== pt[0] && k[a][1] !== pt[0])) return [];
+  for (const x of Object.keys(k) as Act[]) if (PARTNER[x]?.[1] !== pt[1] && (k[x][0] === pt[1] || k[x][1] === pt[1])) return [];
+  if (k[a][0] === pt[1] || k[a][1] === pt[1]) return [];
+  return [pt[1]];
+}
+/** every key that does an action: its two bound ones and any partner (extraKeys) */
+export const keysFor = (k: KeyBinds, a: Act): string[] => [k[a][0], ...extraKeys(k, a), k[a][1]].filter(Boolean);
+
 /** the Space-jump layout: jump on Space, ball cam on C, boost on the left click, Q / E air roll left
  * and right, everything else the PC defaults */
 export const SPACE_KEYS: KeyBinds = {
@@ -140,7 +156,7 @@ export const SPACE_KEYS: KeyBinds = {
 export const PRESETS: { id: string; name: string; info: string; keys: KeyBinds }[] = [
   { id: 'space', name: 'Space jump', info: 'Space jump · Left click boost · C ball cam · Q / E air roll', keys: SPACE_KEYS },
   { id: 'pc', name: 'Classic', info: 'Right click jump · Left click boost · Space ball cam', keys: DEFAULT_KEYS },
-  { id: 'cb', name: 'Chromebook', info: 'All keyboard: Space jump · Shift boost · F ball cam', keys: CHROMEBOOK_KEYS },
+  { id: 'cb', name: 'Chromebook', info: 'All keyboard: Space jump · Shift boost · C or Z powerslide · F ball cam', keys: CHROMEBOOK_KEYS },
 ];
 
 /** the keyboard defaults on this machine: the Chromebook layout there, the genre's PC one elsewhere */
@@ -459,11 +475,17 @@ export class Controls {
 
   private bound(a: Act, code: string): boolean {
     const b = this.keyBinds[a];
-    return !!code && (b[0] === code || b[1] === code);
+    return !!code && (b[0] === code || b[1] === code || this.extra(a).includes(code));
   }
   private held(a: Act): boolean {
     const b = this.keyBinds[a];
-    return (!!b[0] && this.keys.has(b[0])) || (!!b[1] && this.keys.has(b[1]));
+    if ((!!b[0] && this.keys.has(b[0])) || (!!b[1] && this.keys.has(b[1]))) return true;
+    const x = this.extra(a);
+    return x.length > 0 && this.keys.has(x[0]);
+  }
+  /** the partner keys of an action (extraKeys: a few comparisons, and only for the two actions that have one) */
+  private extra(a: Act): string[] {
+    return extraKeys(this.keyBinds, a);
   }
   private padV(a: Act): number {
     const n = this.padBinds[a];

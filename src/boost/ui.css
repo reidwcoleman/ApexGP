@@ -808,3 +808,4 @@
 /* (a narrower window: the count drops under the other chips rather than into the logo) */
 .topbar { flex-wrap: wrap; justify-content: flex-end; row-gap: 8px; max-width: 56vw; }
 .topbar .chip.live { order: 3; }
+.btable .br .also { display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--volt); text-transform: none; }
