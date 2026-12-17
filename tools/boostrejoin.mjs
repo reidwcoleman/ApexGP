@@ -15,12 +15,14 @@ const opt = (k, d) => {
   return i >= 0 ? args[i + 1] : d;
 };
 const port = opt('port', '5191');
-const base = `http://localhost:${port}/boost.html`;
+// (--base https://eplnewshub.com: the live site, its game page in the front page's frame; no reload case there)
+const base = `${opt('base', `http://localhost:${port}`)}/boost.html`;
+const LIVE = !/^http:\/\/localhost/.test(base);
 const cb = opt('cb', 'both');
 const cbQ = (name) => (cb === 'both' || cb === name ? 'chromebook=1' : 'chromebook=0');
 const noRtc = opt('nortc', 'none');
 const [cpuWho, cpuRate] = (opt('cpu', 'none') + ':4').split(':');
-const only = opt('only', 'close,quiet,hostdrop,reload,bye').split(',');
+const only = opt('only', LIVE ? 'close,quiet,hostdrop,bye' : 'close,quiet,hostdrop,reload,bye').split(',');
 const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const lines = [];
 const errs = [];
@@ -33,9 +35,27 @@ const page = async (name) => {
   p.on('pageerror', (e) => errs.push(`${name}: ${e.message}`));
   return p;
 };
-const A = await page('host');
-const B = await page('guest');
-await A.goto(`${base}?${cbQ('host')}`);
+const open = async (p, url) => {
+  if (!LIVE) {
+    await p.goto(url);
+    return p;
+  }
+  await p.route(/googlesyndication|doubleclick|adtrafficquality|googleadservices/, (rt) => rt.abort());
+  await p.goto(new URL(url).origin + '/');
+  await p.evaluate((u) => {
+    const f = document.createElement('iframe');
+    f.id = 'hub-f';
+    f.src = u;
+    f.allow = 'autoplay; fullscreen; gamepad';
+    f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:99999';
+    document.body.append(f);
+  }, url);
+  const h = await (await p.waitForSelector('#hub-f')).contentFrame();
+  return Object.assign(h, { keyboard: p.keyboard, bringToFront: () => p.bringToFront(), goto: (u) => p.goto(u) });
+};
+const PA = await page('host');
+const PB = await page('guest');
+const A = await open(PA, `${base}?${cbQ('host')}`);
 await A.waitForFunction(() => window.__ready === true, null, { timeout: 90000 });
 await A.click('text=Play with friends');
 await A.fill('#i-name2', 'Hosty');
@@ -51,7 +71,7 @@ const join = async () => {
     await B.click('#b-name-ok');
   }
 };
-await B.goto(`${base}?${cbQ('guest')}&join=${code}`);
+const B = await open(PB, `${base}?${cbQ('guest')}&join=${code}`);
 await join();
 await B.waitForFunction(() => window.__boost?.lobby?.players?.length >= 2, null, { timeout: 40000 });
 // (a long match, so it's still on through every drop)
@@ -81,26 +101,30 @@ async function driving(label) {
   console.log(`${label}: guest car ${me}, owned on the host by ${owner === id ? 'the guest' : owner}, moved ${Math.round(moved)} uu on the host's screen, guest HUD "${hud}" -> ${ok ? 'ok' : 'BAD'}`);
   return ok;
 }
-async function back(label, t0) {
+async function back(label, t0, was) {
   try {
-    await B.waitForFunction(() => window.__boost.guest && !window.__boost.guest.reconnecting && window.__boost.mode === 'guest' && window.__boost.me >= 0 && performance.now() - window.__boost.lastSnapAt < 200, null, { timeout: 60000, polling: 100 });
+    await B.waitForFunction((was) => window.__boost.guest && !window.__boost.guest.reconnecting && window.__boost.guest.id !== was && window.__boost.myId === window.__boost.guest.id && window.__boost.mode === 'guest' && window.__boost.me >= 0 && performance.now() - window.__boost.lastSnapAt < 200, was, { timeout: 60000, polling: 100 });
   } catch {
     console.log(`${label}: never came back (${await B.evaluate(() => JSON.stringify({ mode: window.__boost.mode, me: window.__boost.me, rec: window.__boost.guest?.reconnecting, has: !!window.__boost.guest }))})`);
     return false;
   }
   // (the host has the guest's car owned by its new connection once its welcome went out)
-  await A.waitForFunction((id) => window.__boost.owners.includes(id), await guestId(), { timeout: 10000, polling: 100 }).catch(() => {});
+  // (polled from here: a background tab's own waiting is slowed right down)
+  const id = await guestId();
+  for (let k = 0; k < 100 && !(await A.evaluate((id) => window.__boost.owners.includes(id), id)); k++) await new Promise((r) => setTimeout(r, 100));
   console.log(`${label}: back in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   return true;
 }
 const results = [];
 results.push(await driving('before'));
 if (only.includes('close')) {
+  const was = await guestId();
   const t0 = Date.now();
   await B.evaluate(() => window.__boost.guest.ctl.close());
-  results.push((await back('close', t0)) && (await driving('close')));
+  results.push((await back('close', t0, was)) && (await driving('close')));
 }
 if (only.includes('quiet')) {
+  const was = await guestId();
   const t0 = Date.now();
   // (nothing in or out: snapshots and pings ignored, inputs not sent, for 7 s)
   await B.evaluate(() => {
@@ -117,19 +141,21 @@ if (only.includes('quiet')) {
     setTimeout(() => (mute = false), 7000);
   });
   await B.waitForFunction(() => window.__boost.guest?.reconnecting, null, { timeout: 9000, polling: 50 }).then(() => console.log(`quiet: noticed after ${((Date.now() - t0) / 1000).toFixed(1)} s`), () => console.log('quiet: never noticed'));
-  results.push((await back('quiet', t0)) && (await driving('quiet')));
+  results.push((await back('quiet', t0, was)) && (await B.waitForTimeout(Math.max(0, 7300 - (Date.now() - t0))), await driving('quiet')));
 }
 if (only.includes('hostdrop')) {
+  const was = await guestId();
   // (the host's side of the line drops instead: its wifi blinking)
   const t0 = Date.now();
   await A.evaluate(() => [...window.__boost.host.guests.values()].forEach((g) => g.ctl?.close()));
-  results.push((await back('hostdrop', t0)) && (await driving('hostdrop')));
+  results.push((await back('hostdrop', t0, was)) && (await driving('hostdrop')));
 }
 if (only.includes('reload')) {
+  const was = await guestId();
   const t0 = Date.now();
   await B.reload();
   await join();
-  results.push((await back('reload', t0)) && (await driving('reload')));
+  results.push((await back('reload', t0, was)) && (await driving('reload')));
 }
 if (only.includes('bye')) {
   const t0 = Date.now();
