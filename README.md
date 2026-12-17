@@ -1515,6 +1515,17 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   support comes down). `piecekit.ts`, `propkit.ts`, `arms.ts`, `lootkit.ts` are the models, built in code with `geo.ts`.
 - Look: `look.ts` (one painted material, the sun's shade baked over the island, the air), `nature.ts` (ground, sea, sky,
   grass, leaves), `post.ts`. A 2048 shadow map covers the near 45 m; beyond it the baked shade takes over.
+- Finishing: `post.ts` is our own chain in five small passes (contact shade, glow, sun shafts, grade, edges + sharpen), no
+  library. Its buffer is allocated once; `scale` is how much of it is drawn, and `govern()` in `game.ts` moves that in small
+  steps from the GPU's own timer. Only surfaces within 44 m are shiny (`paint`); far ones are matte (`plain`), and only
+  pieces going up or damaged wear the shader that can discard (`fresh`). `warm()` shows everything once behind the loading
+  screen, so nothing compiles in a fight. `node tools/kitefall/gpu.mjs [?lean]` times the GPU part by part.
+- Rooms and lanes: `homes()` in `island.ts` gives each floor of each house a purpose and stands furniture
+  (`furniture.ts`) against the walls it really has, clear of doors, stairs, chests and loot; `lanes()` does walls, hedges,
+  gardens, flowers and street clutter. They use their own dice, so the island's layout doesn't move. A prop with `on` goes
+  when the piece it stands on or hangs from goes. A house wall's `side` says which face is out of doors.
+- Editing: F picks up your own wall or floor; tiles knocked out are bits in its variant (`m` + nine, `q` + four;
+  `left()` in `structure.ts` turns them into colliders and `piecekit.ts` into planks). On a ramp, F turns it.
 - People: `tools/kitefall/cast.mjs` sculpts the cast in `tools/kitefall/cast.json` from distance fields round the Rocketbox
   skeleton (MIT) into `public/kitefall/cast/` (~1 min for all eight; pass names for some). `avatar.ts` plays the mocap and
   poses spine and arms over it. The mixer leaves unmoving bones unwritten, so last frame's posing is undone first.

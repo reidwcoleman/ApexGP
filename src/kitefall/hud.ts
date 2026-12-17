@@ -363,6 +363,7 @@ export class Hud {
   }
   say(a: string, b = '') {
     const e = this.e.say;
+    this.saidAt = performance.now();
     e.querySelector('.a')!.textContent = a;
     e.querySelector('.b')!.textContent = b;
     e.classList.remove('go');
@@ -402,7 +403,10 @@ export class Hud {
     this.set('crew', l.map((a) => `<div class="${!a.alive ? 'gone' : a.down ? 'dn' : ''}"><span>${esc(a.name)}</span><i class="s"><b style="transform:scaleX(${a.alive && !a.down ? Math.round(a.sh / 5) / 20 : 0})"></b></i><i><b style="transform:scaleX(${a.alive ? Math.round(a.hp / 5) / 20 : 0})"></b></i></div>`).join(''));
     void m;
   }
+  private saidAt = -1e9;
   tip(t: string) {
+    // a headline has the same place on the screen: the tip waits for it
+    if (performance.now() - this.saidAt < 4600) t = '';
     this.e.tip.classList.toggle('on', !!t);
     if (t) this.set('tip', t);
   }

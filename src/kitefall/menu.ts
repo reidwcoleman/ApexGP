@@ -10,7 +10,7 @@ const KEYS: [string, string[]][] = [
   ['Move', ['W', 'A', 'S', 'D']], ['Sprint', ['Shift']], ['Jump, climb, open kite', ['Space']], ['Crouch, slide', ['C']],
   ['Fire, swing, build', ['Left click']], ['Aim', ['Right click']], ['Reload', ['R']], ['Take, open', ['E']],
   ['Carry', ['1', '–', '6']], ['Drop', ['G']], ['Wall, floor', ['Q', 'X']], ['Ramp, roof', ['Z', 'V']],
-  ['Change material', ['Right click']], ['Turn a ramp', ['T']], ['Edit your wall', ['F']], ['Chart', ['M']], ['Emotes', ['B']], ['Point out', ['Middle click', 'H']], ['Help up, board, ring', ['E']], ['Pause', ['Esc']],
+  ['Change material', ['Right click']], ['Turn a ramp', ['T']], ['Cut a wall or floor', ['F', 'click']], ['Chart', ['M']], ['Emotes', ['B']], ['Point out', ['Middle click', 'H']], ['Help up, board, ring', ['E']], ['Pause', ['Esc']],
 ];
 export class Menu {
   private g: Game;

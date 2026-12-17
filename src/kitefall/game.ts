@@ -717,6 +717,7 @@ export class Game {
       ['Follow the glow. <span class="key">E</span> opens chests and takes weapons', !a.air, armed],
       ['<span class="key">1</span> then left click: chop trees and walls for something to build with', !a.air, a.mats.wood + a.mats.stone + a.mats.metal >= 40],
       ['<span class="key">Q</span> puts up a wall, <span class="key">Z</span> a ramp. Click to place', !a.air, this.prog.s.did.build > 0],
+      ['Look at your own wall and press <span class="key">F</span>: click tiles out for a window or a door, <span class="key">F</span> again to cut it', !a.air, !!this.prog.s.did.cut],
       ['<span class="key">Middle click</span> points things out. <span class="key">M</span> opens the chart', !a.air, false],
     ];
     this.tipT += dt;
@@ -1125,7 +1126,7 @@ export class Game {
     const m = this.m!, b = a.b, d = new V(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     let best = 1e9, dr: Drop | null = null, ch: Chest | null = null;
     const say = (k: string, t: string) => this.hud.hint(k, t), held = this.down('KeyE');
-    if (this.ed) return void (say('F', 'Cut it. Click tiles out, or the other button to make it whole'), this.hud.prog('', 0));
+    if (this.ed) return void (say('F', 'Cut it. Click tiles out first; right click makes it whole'), this.hud.prog('', 0));
     if (a.down) return void (say('', 'Crawl to a friend'), this.hud.prog(m.actors.some((q) => q.lifting === a.id) ? 'Being helped up' : 'Fading', m.actors.find((q) => q.lifting === a.id)?.lift ?? a.hp / 100));
     if (a.ride) {
       if (go) m.act({ t: 'alight', id: a.id });
