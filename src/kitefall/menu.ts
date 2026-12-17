@@ -114,7 +114,8 @@ export class Menu {
     s.dataset.k = n ? n.code + n.crew.length + n.status : '';
     s.innerHTML = '';
     this.ledger();
-    this.sub.hidden = !!n;
+    this.sub.hidden = this.log.hidden = !!n;
+    s.classList.toggle('crewed', !!n);
     (this.root.querySelector('.back') as HTMLElement).hidden = !!n;
     const o = el('div', 'opts', '', s);
     if (n) this.crewed(n, o, s);
@@ -185,14 +186,15 @@ export class Menu {
       (li.querySelector('i') as HTMLElement).style.backgroundImage = `url(${this.faces[c.skin]})`;
     }
     if (n.crew.length < 2) el('li', 'none', '<i></i>Waiting for friends', l);
+    l.classList.toggle('many', n.crew.length > 2);
+    const w = el('div', 'seg', '', o);
+    for (const [t, f] of [['Wave', () => g.greet(0)], ['Dance', () => g.greet(1)], ['Leave', () => g.leave()]] as [string, () => void][]) { const b = el<HTMLButtonElement>('button', '', t, w); b.type = 'button'; b.onclick = f; }
     if (n.host) {
       o.append(this.seg('Friends are', [['On my crew', 1], ['Against me', 0]], prefs.together ? 1 : 0, (v: number) => ((prefs.together = !!v), n.hello())));
       o.append(this.seg('Bots', [['New', 0], ['Regular', 1], ['Expert', 2], ['Mix', 3]], prefs.level, (v) => (prefs.level = v)));
       o.append(this.seg('On the ferry', [['Just us', 0], ['20', 20], ['40', 40]], prefs.crew === 30 ? 40 : prefs.crew, (v) => (prefs.crew = v)));
     } else el('div', 'note', apart ? 'Every sailor for themselves. The skipper sets sail.' : 'You are all on one crew. The skipper sets sail.', o);
     this.naming(o);
-    const w = el('div', 'seg', '', o);
-    for (const [t, f] of [['Wave', () => g.greet(0)], ['Dance', () => g.greet(1)], ['Leave', () => g.leave()]] as [string, () => void][]) { const b = el<HTMLButtonElement>('button', '', t, w); b.type = 'button'; b.onclick = f; }
     const b = el<HTMLButtonElement>('button', 'cta', n.host ? 'Set sail' : 'Waiting', s);
     b.type = 'button';
     b.disabled = !n.host;

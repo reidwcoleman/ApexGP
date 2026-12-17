@@ -295,7 +295,7 @@ export class Game {
   }
   private standT = 0;
   /** friends stand on the quay too: [id, name, skin] */
-  private static PLACES: [number, number, number][] = [[-1.25, -0.75, 0.25], [1.15, -0.8, -0.1], [-2.35, -1.7, 0.35], [2.15, -1.9, -0.2], [-0.15, -1.9, 0.1], [-1.6, -3.2, 0.2], [1.3, -3.3, -0.1]];
+  private static PLACES: [number, number, number][] = [[-1.25, -0.75, 0.25], [0.88, -0.9, -0.1], [-2.35, -1.7, 0.35], [-0.62, -1.9, 0.12], [0.5, -2.9, 0], [-1.6, -3.3, 0.2], [1.25, -3.9, -0.1]];
   private muster(dt: number, x: number, y: number, z: number, yaw: number) {
     const crew = this.net ? this.net.crew.filter((c) => c.id !== this.net!.you) : [], tags: { name: string; x: number; y: number; z: number }[] = [];
     for (const [id, s] of this.stands) if (!crew.some((c) => c.id === id && c.skin === s.id)) s.av.dispose(), this.stands.delete(id);
