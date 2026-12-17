@@ -333,7 +333,7 @@ export class Bots {
       const base = { ar: 10, shotgun: 9.5, smg: 8.5, sniper: 6.5, launcher: 6, pistol: 4 }[W.kind], twin = a.slots.filter((q) => q && q.id !== id && WEAPONS[q.id]?.kind === W.kind).length + (a.slots.filter((q) => q?.id === id).length > 1 ? 1 : 0);
       return (base + tier * 2.4) * (twin ? 0.5 : 1);
     }
-    return { broth: 7.5, tonic: 8, dram: 7, wraps: 5.5, jar: 4, grapnel: 5.5, updraft: 3.5 }[id] ?? 1;
+    return { broth: 7.5, tonic: 8, dram: 7, wraps: 5.5, jar: 4, grapnel: 5.5, updraft: 3.5, nest: 5, flare: 6 }[id] ?? 1;
   }
   private worst(a: Actor): { n: number; v: number } {
     let n = -1, v = 1e9;
@@ -374,7 +374,7 @@ export class Bots {
     let n = -1, v = 0;
     a.slots.forEach((q, k) => {
       const I = q && ITEMS[q.id];
-      if (!I || I.thrown || I.hook) return;
+      if (!I || I.thrown || I.hook || I.flare) return;
       const w = I.sh && a.sh < I.shMax! - 5 ? 3 - (a.hp < 40 ? 1.5 : 0) : I.hp && a.hp < I.hpMax! - 12 ? 2 : 0;
       if (w > v) (v = w), (n = k);
     });
@@ -565,7 +565,14 @@ export class Bots {
     return true;
   }
   private flee(a: Actor, s: Mind, i: Input, dt: number, to: number, d: number) {
-    const M = this.m, b = a.b;
+    const M = this.m, b = a.b, nest = a.slots.findIndex((q) => q?.id === 'nest');
+    // a lookout thrown down at their own feet
+    if (nest >= 0 && s.toss <= 0 && s.vis && d > 7 && b.ground && a.use <= 0.5) {
+      if (a.cur !== nest + 1) M.select(a, nest + 1);
+      this.turn(a, s, i, to, -1.1, dt, 9);
+      if (a.pitch < -0.8 && a.draw <= 0) (i.fire = !a.fireHeld), i.fire && (s.toss = 6);
+      return;
+    }
     if ((!s.vis && s.lost > 0.6 && d > 9) || a.use > 0) {
       if (this.mend(a, i)) {
         i.crouch = true;
@@ -917,6 +924,12 @@ export class Bots {
       const l = M.w.props.filter((q) => !q.dead && (q.t === 'bush' || q.t === 'rock') && Math.hypot(q.x - Z.nx, q.z - Z.nz) < Z.nr * 0.9 && Math.hypot(q.x - b.x, q.z - b.z) < 70);
       s.plan = 14 + s.r() * 16;
       if (l.length) { const q = pick(s.r, l), an = s.r() * 6.28; return set('camp', { x: q.x + Math.cos(an) * 0.9, z: q.z + Math.sin(an) * 0.9 }); }
+    }
+    const fl = a.slots.findIndex((q) => q?.id === 'flare');
+    if (fl >= 0 && !s.foe && b.ground && s.r() < 0.5) {
+      const x = b.x + Math.sin(a.yaw) * 5, z = b.z + Math.cos(a.yaw) * 5;
+      M.act({ t: 'flare', id: a.id, x, y: M.w.solids.floorAt(x, z, 300).y, z });
+      M.spend(a, a.slots[fl]!);
     }
     s.plan = 16;
     const bells = M.w.ways.bells;

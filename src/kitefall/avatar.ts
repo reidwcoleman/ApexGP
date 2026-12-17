@@ -385,7 +385,7 @@ export class Avatar {
           if (full) this.grip('R', L(-0.9, 0.3, 0.2).normalize(), L(0, 0, -1), 1);
           for (const n of ['Spine1', 'Spine2']) this.turn(n, UP, (-wind * 0.35 + hit * 0.45) * 0.5);
         } else {
-          const thr = p.use > 0 && (p.held === 'jar' || p.held === 'updraft');
+          const thr = p.use > 0 && (p.held === 'jar' || p.held === 'updraft' || p.held === 'nest');
           const k = use > 0 ? sstep(0, 0.15, use) : 0;
           if (thr) pos.addScaledVector(right, 0.12).addScaledVector(UP, 0.18).addScaledVector(fwd, -0.15);
           else if (p.held === 'wraps' && use > 0) pos.copy(mid).addScaledVector(fwd, 0.34).addScaledVector(UP, -0.18 + Math.sin(this.t * 9) * 0.04).addScaledVector(right, Math.cos(this.t * 9) * 0.06);

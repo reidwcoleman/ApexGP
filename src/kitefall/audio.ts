@@ -184,6 +184,12 @@ export class Sound {
       case 'kestrel': case 'sandpiper':
         if ((n = go(260, 0.62, 0.5))) (this.noise(n, t, 0.11, 1, 'bandpass', 2400 * R(), 700, 0.5), this.noise(n, t, 0.2, 0.7, 'lowpass', 1300, 160), this.tone(n, t, 0.1, 0.9, 210 * R(), 55, 'triangle'));
         break;
+      case 'curlew':
+        if ((n = go(260, 0.56, 0.45))) (this.noise(n, t, 0.07, 1, 'bandpass', 3000 * R(), 1100, 0.6), this.noise(n, t, 0.16, 0.6, 'lowpass', 1700, 200), this.tone(n, t, 0.08, 0.9, 260 * R(), 75, 'triangle'));
+        break;
+      case 'bosun':
+        if ((n = go(300, 0.9, 0.8))) (this.noise(n, t, 0.07, 1, 'highpass', 1800, 900), this.noise(n, t, 0.32, 0.9, 'lowpass', 2300, 120), this.tone(n, t, 0.2, 1.1, 165 * R(), 40, 'triangle'), this.noise(n, t + 0.3, 0.03, 0.16, 'bandpass', 2600, 2100, 4));
+        break;
       case 'petrel':
         if ((n = go(220, 0.46, 0.4))) (this.noise(n, t, 0.07, 1, 'bandpass', 3300 * R(), 1200, 0.6), this.noise(n, t, 0.1, 0.5, 'lowpass', 1500, 300), this.tone(n, t, 0.06, 0.6, 290 * R(), 90, 'triangle'));
         break;

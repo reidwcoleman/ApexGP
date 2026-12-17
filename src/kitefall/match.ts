@@ -73,6 +73,8 @@ export class Actor {
   reload = 0;
   use = 0;
   bloom = 0;
+  /** shots still to come from one pull */
+  burst = 0;
   draw = 0;
   kills = 0;
   place = 0;
@@ -135,6 +137,7 @@ export type Act =
   | { t: 'boom'; x: number; y: number; z: number; r: number }
   | { t: 'vent'; x: number; y: number; z: number }
   | { t: 'heal'; id: number; item: string }
+  | { t: 'flare'; id: number; x: number; y: number; z: number }
   | { t: 'crate'; x: number; y: number; z: number; id: number }
   | { t: 'mats'; id: number; m: Mat; n: number };
 
@@ -257,7 +260,7 @@ export class Match {
     this.apply(a);
   }
   /** host and solo: carry it out (guests run `hear` on what the host sends) */
-  apply(a: Act) {
+  apply(a: Act): void {
     const B = this.w.built;
     if (this.noise) {
       if (a.t === 'shot') this.noise(a.x, a.z, WEAPONS[a.w].kind === 'sniper' ? 210 : WEAPONS[a.w].kind === 'smg' || WEAPONS[a.w].kind === 'pistol' ? 100 : 140, a.by, 'shot');
@@ -391,6 +394,13 @@ export class Match {
         if (I.sh) v.sh = Math.max(v.sh, Math.min(I.shMax!, v.sh + I.sh));
         this.on({ t: 'vital', id: v.id, hp: v.hp, sh: v.sh, by: -1, d: 0, head: false, broke: false });
         break;
+      }
+      case 'flare': {
+        const v = this.byId.get(a.id);
+        if (!v?.alive) return;
+        this.on(a);
+        this.noise?.(a.x, a.z, 190, a.id, 'boom');
+        return this.apply({ t: 'crate', x: a.x, y: a.y, z: a.z, id: 9000 + this.next++ });
       }
       case 'crate':
         this.chests.push({ id: a.id, x: a.x, y: a.y, z: a.z, yaw: 0, open: false, big: true, fall: 90 });
@@ -569,12 +579,12 @@ export class Match {
   }
   private rollWeapon(boost = 0): { id: string; tier: number; mag: number } {
     const r = this.r, q = r() - boost * 0.25, tier = q > 0.58 ? 0 : q > 0.3 ? 1 : q > 0.12 ? 2 : q > 0.035 ? 3 : 4;
-    const pool = (['kestrel', 'kestrel', 'kestrel', 'petrel', 'petrel', 'petrel', 'broadside', 'broadside', 'broadside', 'sandpiper', 'longsight', 'longsight', 'lobber'] as const).filter((w) => WEAPONS[w].tiers[0] <= tier && WEAPONS[w].tiers[1] >= tier);
+    const pool = (['kestrel', 'kestrel', 'kestrel', 'petrel', 'petrel', 'petrel', 'broadside', 'broadside', 'broadside', 'sandpiper', 'curlew', 'curlew', 'bosun', 'longsight', 'longsight', 'lobber'] as const).filter((w) => WEAPONS[w].tiers[0] <= tier && WEAPONS[w].tiers[1] >= tier);
     const id = pick(r, pool);
     return { id, tier, mag: WEAPONS[id].mag };
   }
   private rollItem(): { id: string; n: number } {
-    const q = this.r(), id = q < 0.28 ? 'wraps' : q < 0.58 ? 'dram' : q < 0.76 ? 'tonic' : q < 0.82 ? 'broth' : q < 0.91 ? 'jar' : q < 0.955 ? 'updraft' : 'grapnel';
+    const q = this.r(), id = q < 0.26 ? 'wraps' : q < 0.54 ? 'dram' : q < 0.71 ? 'tonic' : q < 0.77 ? 'broth' : q < 0.86 ? 'jar' : q < 0.9 ? 'updraft' : q < 0.94 ? 'grapnel' : q < 0.985 ? 'nest' : 'flare';
     return { id, n: ITEMS[id].drop };
   }
   private spill(c: Chest) {
@@ -841,9 +851,10 @@ export class Match {
     a.draw = Math.max(0, a.draw - dt);
     const moved = Math.hypot(a.b.vx, a.b.vz);
     const W = WEAPONS[a.held], s = a.slot, I = s && ITEMS[s.id];
+    if (!W?.burst || a.reload > 0) a.burst = 0;
     if (W) a.bloom = Math.max(0, a.bloom - dt * (W.auto ? 3.6 : 2.5));
     if (a.air || a.mantle || a.swim || a.build || a.down || a.lift > 0 || (a.ride && a.seat === 0)) {
-      a.use = a.swing = 0;
+      a.use = a.swing = a.burst = 0;
       a.fireHeld = i.fire;
       return;
     }
@@ -868,10 +879,12 @@ export class Match {
           this.step?.(a, 'loaded', 1);
         }
       } else if ((i.reload && s.mag < W.mag && have > 0) || (s.mag <= 0 && have > 0 && a.cool <= 0)) (a.reload = 1), this.step?.(a, 'reload', 1);
-      else if (i.fire && (W.auto || !a.fireHeld || a.bot) && a.cool <= 0 && a.draw <= 0) {
+      else if ((a.burst > 0 || (i.fire && (W.auto || !a.fireHeld || a.bot))) && a.cool <= 0 && a.draw <= 0) {
         if (s.mag > 0) {
           s.mag--;
-          a.cool = 1 / W.rate;
+          if (W.burst) a.burst = a.burst > 0 ? a.burst - 1 : W.burst - 1;
+          if (!s.mag) a.burst = 0;
+          a.cool = a.burst > 0 ? 0.068 : 1 / W.rate;
           this.shoot(a, moved, from, dir);
         } else if (!a.fireHeld) this.step?.(a, 'empty', 1), (a.cool = 0.25);
       }
@@ -886,6 +899,22 @@ export class Match {
             this.act({ t: 'hook', id: a.id, x: h.x, y: h.y, z: h.z });
             this.spend(a, s);
           } else this.step?.(a, 'empty', 1), (a.cool = 0.3);
+        }
+      } else if (I.flare) {
+        // up it goes, and somebody overhead answers: anyone looking will have seen it too
+        if (a.use <= 0 && i.fire && !a.fireHeld && a.draw <= 0) {
+          const x = a.b.x + Math.sin(a.yaw) * 5, z = a.b.z + Math.cos(a.yaw) * 5, y = this.w.solids.floorAt(x, z, 300).y;
+          if (y > 0.4) (a.use = 0.001), this.step?.(a, 'use', 1);
+          else this.step?.(a, 'empty', 1);
+        }
+        if (a.use > 0) {
+          a.use += dt / I.use;
+          if (a.use >= 1) {
+            a.use = 0;
+            const x = a.b.x + Math.sin(a.yaw) * 5, z = a.b.z + Math.cos(a.yaw) * 5;
+            this.act({ t: 'flare', id: a.id, x, y: this.w.solids.floorAt(x, z, 300).y, z });
+            this.spend(a, s);
+          }
         }
       } else if (I.thrown) {
         if (i.fire && !a.fireHeld && a.cool <= 0 && a.draw <= 0) a.use = 0.01;
@@ -909,7 +938,7 @@ export class Match {
     }
     a.fireHeld = i.fire;
   }
-  private spend(a: Actor, s: Slot) {
+  spend(a: Actor, s: Slot) {
     if (--s.n <= 0) {
       a.slots[a.slots.indexOf(s)] = null;
       a.cur = 0;
@@ -1240,6 +1269,9 @@ export class Match {
         } else if (s.kind === 'updraft') {
           gone = true;
           if (this.lead) this.apply({ t: 'vent', x, y: y + 0.1, z });
+        } else if (s.kind === 'nest') {
+          gone = true;
+          if (this.lead) this.nest(x + (h?.nx ?? 0) * 0.4, y, z + (h?.nz ?? 0) * 0.4, s.by);
         } else if (s.kind === 'pot' || w) {
           gone = true;
           this.boom(x, y, z, s.kind === 'pot' ? 4.2 : 4.4, s.dmg, s.by, s.kind === 'pot' ? 260 : 190);
@@ -1265,6 +1297,19 @@ export class Match {
       }
       if (gone) this.shells.splice(k, 1);
     }
+  }
+  /** a lookout, all at once: four walls with a way in, a ramp up the middle, and a parapet to shoot over */
+  private nest(x: number, y: number, z: number, by: number) {
+    const i = Math.floor((x + HALF) / G), l = Math.floor((z + HALF) / G), j = Math.max(0, Math.round((y + 0.4) / H)), put = (k: PieceKind, a: number, b: number, c: number, r: number, v = 'solid') => this.apply({ t: 'place', k, i: a, j: b, l: c, r, m: 'wood', by, v });
+    // the way in is at the foot of the ramp, on whichever side the ground comes nearest to it
+    const I = this.w.isl, cx = i * G - HALF + 2, cz = l * G - HALF + 2, gap = (a: number, b: number) => Math.abs(I.heightAt(cx + a * 2.6, cz + b * 2.6) - j * H), side = [[0, -1], [-1, 0], [0, 1], [1, 0]].map(([a, b]) => gap(a, b)), d = side.indexOf(Math.min(...side));
+    put('floor', i, j, l, 0);
+    for (const [q, v] of [[j, 'solid'], [j + 1, 'solid'], [j + 2, 'half']] as const) {
+      const at = (n: number) => (q === j && n === d ? 'door' : v);
+      put('wall', i, q, l, 0, at(0)); put('wall', i, q, l + 1, 0, at(2)); put('wall', i, q, l, 1, at(1)); put('wall', i + 1, q, l, 1, at(3));
+      if (q < j + 2) put('ramp', i, q, l, q === j ? d : (d + 2) % 4);
+    }
+    for (const [a, b] of [[i, l - 1], [i, l + 1], [i - 1, l], [i + 1, l]]) if (!this.w.built.get('floor', a, j + 2, b, 0)) put('floor', a, j + 2, b, 0);
   }
   puffAt: ((x: number, y: number, z: number) => void) | null = null;
   /** the piece someone looking along a yaw would set down next to them */

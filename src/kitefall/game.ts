@@ -690,11 +690,18 @@ export class Game {
       }
       case 'goneW': this.topple(m.propById.get(a.id)!); break;
       case 'mats': if (a.id === me.id) this.prog.add('timber', a.n); if (a.id === me.id) this.gainT = { m: a.m, n: (this.gainT && this.gainT.m === a.m && this.gainT.t > 0.4 ? this.gainT.n : 0) + a.n, t: 1 }; break;
-      case 'chest': { if (a.by === me.id) this.prog.add('chest'); const c = m.chests.find((q) => q.id === a.id); if (c) S.play('chest', [c.x, c.y, c.z]), fx.burst(14, () => ({ x: c.x, y: c.y + 0.5, z: c.z, vx: (Math.random() - 0.5) * 3, vy: 2 + Math.random() * 3, vz: (Math.random() - 0.5) * 3, life: 0.7, s0: 0.07, s1: 0.01, kind: 1, r: 5, g: 3.2, b: 1, grav: 6 })); break; }
+      case 'chest': { const c = m.chests.find((q) => q.id === a.id); if (a.by === me.id) this.prog.add('chest'), c?.big && this.prog.add('crate'); if (c) S.play('chest', [c.x, c.y, c.z]), fx.burst(14, () => ({ x: c.x, y: c.y + 0.5, z: c.z, vx: (Math.random() - 0.5) * 3, vy: 2 + Math.random() * 3, vz: (Math.random() - 0.5) * 3, life: 0.7, s0: 0.07, s1: 0.01, kind: 1, r: 5, g: 3.2, b: 1, grav: 6 })); break; }
       case 'take': if (a.by === me.id) S.play('take'); break;
       case 'boom': fx.boom(a.x, a.y, a.z, a.r); S.play('boom', [a.x, a.y, a.z]); this.shake = Math.min(1, this.shake + clamp(1 - Math.hypot(a.x - me.b.x, a.z - me.b.z) / 26) * 0.9); break;
       case 'vent': S.play('vent', [a.x, a.y, a.z]); break;
       case 'heal': if (a.id === me.id) S.play('healed'); else S.play('use', this.placeOf(a.id)); { const v = m.byId.get(a.id); if (v) fx.burst(10, () => ({ x: v.b.x + (Math.random() - 0.5) * 0.8, y: v.b.y + Math.random() * 1.4, z: v.b.z + (Math.random() - 0.5) * 0.8, vy: 1.4, life: 0.8, s0: 0.07, s1: 0.02, kind: 1, r: ITEMS[a.item].sh ? 0.4 : 1.6, g: 3, b: ITEMS[a.item].sh ? 2.8 : 0.6 })); } break;
+      case 'flare': {
+        S.play('lobber', [a.x, a.y, a.z]);
+        // a red star, climbing on its own smoke
+        for (let n = 0; n < 34; n++) fx.add({ x: a.x + Math.sin(n * 0.5) * n * 0.02, y: a.y + 2 + n * 1.5, z: a.z + Math.cos(n * 0.5) * n * 0.02, vy: 0.6, life: 1.4 + n * 0.09, s0: 0.25, s1: 1.4, r: 0.95, g: 0.42, b: 0.34, a: 0.55 });
+        fx.add({ x: a.x, y: a.y + 53, z: a.z, vy: -1.5, life: 9, s0: 4.5, s1: 1.2, kind: 5, r: 5, g: 0.9, b: 0.5 });
+        break;
+      }
       case 'crate': this.hud.say('Supplies on the wind', 'Follow the gold marker on your chart'); S.play('bell'); break;
     }
   }
@@ -1327,6 +1334,11 @@ export class Game {
   }
   private things(dt: number) {
     const m = this.m!, c = this.cam.position, fx = this.fx, t = this.t, R = this.lean ? 26 : 46;
+    // somebody's fire is lit: smoke leans off the chimneys nearby
+    if (!this.lean && Math.random() < dt * 16) {
+      const l = this.w.isl.smokes, q = l[Math.floor(Math.random() * l.length)], d = q ? Math.hypot(q.x - c.x, q.z - c.z) : 999;
+      if (d < 190) fx.add({ x: q.x + (Math.random() - 0.5) * 0.3, y: q.y, z: q.z, vx: 0.55, vy: 1.1 + Math.random() * 0.3, vz: 0.25, life: 6 + Math.random() * 3, s0: 0.3, s1: 2.2, r: 0.8, g: 0.78, b: 0.8, a: 0.34, vr: 0.2 });
+    }
     const use = new Map<string, number>();
     for (const d of m.drops.values()) {
       const dx = d.x - c.x, dz = d.z - c.z, q = dx * dx + dz * dz;
@@ -1416,7 +1428,7 @@ export class Game {
     m.shells.forEach((s, n) => {
       let o = this.shellM[n];
       if (!o) (this.shellM[n] = o = new THREE.Mesh(heldGeo('jar'), this.w.paint)), this.w.scene.add(o);
-      const k = s.kind === 'updraft' ? 'updraft' : 'jar';
+      const k = ITEMS[s.kind] ? s.kind : 'jar';
       o.geometry = heldGeo(k, ITEMS[k].tier);
       o.visible = s.kind !== 'long';
       o.position.set(s.x, s.y, s.z);
