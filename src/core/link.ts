@@ -96,6 +96,9 @@ let found: { at: number; p: Promise<Relays> } | null = null;
 export function relays(): Promise<Relays> {
   if (FORCED) return Promise.resolve({ home: FORCED, backup: null });
   if (found && Date.now() - found.at < 60e3) return found.p;
+  // (the backup asked at the same time as the list, not after it: on a slow school network the two in a
+  // row could take longer than a guest waits)
+  const back = answers(BACKUP).catch(() => false);
   const p = (async () => {
     let home: string[] = [];
     try {
@@ -106,10 +109,14 @@ export function relays(): Promise<Relays> {
     } catch {
       /* the list can't be read from here */
     }
-    const backup = (await answers(BACKUP).catch(() => false)) ? BACKUP : null;
+    const backup = (await back) ? BACKUP : null;
     return { home, backup };
   })();
-  found = { at: Date.now(), p };
+  const me = (found = { at: Date.now(), p });
+  // (nothing answered: a moment's trouble, most likely. Not kept, so the next try asks again)
+  void p.then((r) => {
+    if (!r.home.length && !r.backup && found === me) found = null;
+  });
   return p;
 }
 
@@ -363,6 +370,9 @@ export default class Peer extends Emitter {
       this.relayFailed = true;
       console.warn('[link] no room server answers');
       if (this.realFailed && !this.opened) this.emit('error', err('network', 'no way to host'));
+      // (asked again in a while: a host the room server missed once can't be reached from a school's
+      // network at all, so keep looking while the room is open)
+      else setTimeout(() => this.listen(), 20000);
       return;
     }
     let failed = 0;
@@ -390,6 +400,7 @@ export default class Peer extends Emitter {
         if (allFailed()) {
           this.relayFailed = true;
           if (this.realFailed && !this.opened) this.emit('error', err('network', 'no way to host'));
+          else setTimeout(() => this.listen(), 30000);
         }
         return;
       }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Audio } from './audio.ts';
 import { Controls, keyName } from './input.ts';
 import { chromebook } from '../core/chromebook';
+import { Lobbies } from './lobbies.ts';
 import { botPlan, Guest2, Host, teamLook, makeCode, okAlt, packInputs, quant, type CtlMsg, type LobbyPlayer, type LobbyState } from './net.ts';
 import { buildArena, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
 import { Wear } from './render/wear.ts';
@@ -194,6 +195,15 @@ export class Game {
   private acks: number[] = [];
   private snapBuf = new Float32Array(4096);
   private owners: string[] = [];
+  /** host: each guest's key (net.ts token), by peer id; what a guest who dropped out had, by key */
+  private toks = new Map<string, string>();
+  private away = new Map<string, { team: 0 | 1; car: number; at: number }>();
+  /** guest: the match the host started (its seed), so a reconnect's 'start' for the same match keeps it going */
+  private netSeed = NaN;
+  private stallAt = 0;
+  private toldStuck = false;
+  /** the live count and the open lobbies (lobbies.ts) */
+  private lobbies = new Lobbies();
   private lastPhase = '';
   private lastSnapAt = 0;
   private hiddenTicker: Worker | null = null;
@@ -707,6 +717,7 @@ export class Game {
     ui.onFreeplay = () => this.freeplay();
     ui.onHost = () => this.hostLobby();
     ui.onJoin = (code) => this.joinLobby(code);
+    this.lobbies.onChange = () => this.ui.openBoard(this.lobbies.n, this.lobbies.list);
     ui.onProfile = (p) => {
       this.applyProfile(p);
       if (this.showcase) this.buildShowcase();
@@ -748,7 +759,11 @@ export class Game {
     ui.onResume = () => this.setPause(false);
     ui.onLeave = () => this.leaveMatch();
     // (closing the tab in the middle of a rated match counts the same as leaving it)
-    window.addEventListener('pagehide', () => this.abandon());
+    window.addEventListener('pagehide', () => {
+      this.abandon();
+      // (the host's tab closing: the guests told at once, not left trying to reconnect)
+      this.host?.broadcast({ t: 'bye' });
+    });
     ui.onAgain = () => {
       if (this.mode === 'offline') this.playOffline(this.offlineOpts.size, this.offlineOpts.skill, this.offlineOpts.minutes, this.offlineOpts.mode);
       else if (this.mode === 'host') this.backToLobby();
@@ -771,7 +786,13 @@ export class Game {
       if (o.map || o.time || o.weather) this.lobbyLook(this.lobby);
       this.pushLobby();
     };
-    ui.onLobbyKick = (id) => this.host?.kick(id);
+    ui.onLobbyKick = (id) => {
+      // (a kicked player's key is forgotten: no coming back by reconnecting)
+      const t = this.toks.get(id);
+      if (t) this.away.delete(t);
+      this.toks.delete(id);
+      this.host?.kick(id);
+    };
     ui.onLobbyStart = () => this.startOnline();
     ui.onLobbyLeave = () => this.attract();
     ui.onChat = (text) => {
@@ -908,6 +929,8 @@ export class Game {
     const h = (this.host = new Host());
     this.myId = 'host';
     this.devGuests.clear();
+    this.toks.clear();
+    this.away.clear();
     h.onError = (e) => {
       if (e === 'taken') {
         h.close();
@@ -944,6 +967,11 @@ export class Game {
       const p = this.lobby.players.find((x) => x.id === id);
       this.lobby.players = this.lobby.players.filter((x) => x.id !== id);
       this.devGuests.delete(id);
+      // (kept a while: a dropped line that comes back gets its team, and its car mid-match, back)
+      const tok = this.toks.get(id);
+      this.toks.delete(id);
+      if (tok && p) console.info(`[net] ${p.name} dropped out: their place is kept`);
+      if (tok && p) this.away.set(tok, { team: p.team, car: this.mode === 'host' && this.lobby.inMatch ? this.owners.indexOf(id) : -1, at: performance.now() });
       if (p) {
         this.ui.chat('Lobby', `${p.name} left.`);
         this.host?.broadcast({ t: 'chat', from: 'Lobby', text: `${p.name} left.` });
@@ -969,14 +997,20 @@ export class Game {
     const L = this.lobby;
     if (!L || !this.host) return;
     if (m.t === 'hello') {
+      const tok = typeof m.tok === 'string' && m.tok ? m.tok.slice(0, 40) : '';
+      if (tok && this.rejoin(from, tok, m)) return;
+      if (tok) this.toks.set(from, tok);
       const blue = L.players.filter((p) => p.team === 0).length;
       const orange = L.players.filter((p) => p.team === 1).length;
       const name = (m.name || 'Player').slice(0, 16);
       L.players.push({ id: from, name, team: blue <= orange ? 0 : 1, color: m.color, paint: Number.isFinite(m.paint) ? m.paint : undefined, alt: okAlt(m.alt), rt: okRt(m.rt), bot: false, skill: 1, ping: 0 });
-      this.host.send(from, { t: 'welcome', id: from, lobby: L });
-      this.ui.chat('Lobby', `${name} joined.`);
-      this.host.broadcast({ t: 'chat', from: 'Lobby', text: `${name} joined.` });
-      if (L.inMatch) this.host.send(from, { t: 'chat', from: 'Lobby', text: 'A match is on; you will be in the next one.' });
+      // a match on: straight into it (a bot's seat on their team, or a car of their own)
+      const live = this.canJoinLive();
+      this.host.send(from, { t: 'welcome', id: from, lobby: L, back: live });
+      if (live) this.joinLive(from);
+      this.ui.chat('Lobby', `${name} joined${live ? ' the match' : ''}.`);
+      this.host.broadcast({ t: 'chat', from: 'Lobby', text: `${name} joined${live ? ' the match' : ''}.` });
+      if (L.inMatch && !live) this.host.send(from, { t: 'chat', from: 'Lobby', text: 'This match is ending; you will be in the next one.' });
       this.pushLobby();
     } else if (m.t === 'team') {
       const p = L.players.find((x) => x.id === from);
@@ -1014,6 +1048,128 @@ export class Game {
       this.host.broadcast({ t: 'chat', from: p?.name ?? '?', text });
       this.ui.chat(p?.name ?? '?', text);
     }
+  }
+
+  /**
+   * a guest back after a dropped line (or a reload), known by their key: their place in the lobby and,
+   * mid-match, their car back from the bot that was minding it. False: not someone we know.
+   */
+  private rejoin(from: string, tok: string, m: Extract<CtlMsg, { t: 'hello' }>): boolean {
+    const L = this.lobby;
+    const h = this.host;
+    if (!L || !h) return false;
+    const name = (m.name || 'Player').slice(0, 16);
+    let back = false;
+    // still listed under their old connection (the host hadn't noticed it go yet): moved to the new one
+    const old = L.players.find((p) => p.id !== 'host' && p.id !== from && this.toks.get(p.id) === tok);
+    if (old) {
+      const was = old.id;
+      this.toks.delete(was);
+      h.forget(was);
+      old.id = from;
+      this.owners = this.owners.map((o) => (o === was ? from : o));
+      if (this.devGuests.delete(was)) this.devGuests.add(from);
+      back = true;
+    } else {
+      const a = this.away.get(tok);
+      // (kept as long as the lobby is open: a dropped player is never put out of it)
+      if (!a) return false;
+      this.away.delete(tok);
+      L.players.push({ id: from, name, team: a.team, color: m.color, paint: Number.isFinite(m.paint) ? m.paint : undefined, alt: okAlt(m.alt), rt: okRt(m.rt), bot: false, skill: 1, ping: 0 });
+      // (their car, if this is still the match they dropped out of and a bot or nobody has it)
+      const i = a.car;
+      if (L.inMatch && this.mode === 'host' && i >= 0 && !this.world.players[i]?.bot && (this.owners[i] === 'bot' || this.owners[i] === 'gone')) {
+        this.owners[i] = from;
+        this.bots.delete(i);
+        back = true;
+      } else if (this.canJoinLive()) {
+        // (their car's gone, a new match since: a seat in this one instead)
+        h.send(from, { t: 'welcome', id: from, lobby: L, back: true });
+        this.joinLive(from);
+        this.toks.set(from, tok);
+        this.ui.chat('Lobby', `${name} is back.`);
+        h.broadcast({ t: 'chat', from: 'Lobby', text: `${name} is back.` });
+        this.pushLobby();
+        return true;
+      }
+    }
+    this.toks.set(from, tok);
+    console.info(`[net] ${name} is back${old ? ' (on a new connection)' : ''}${back && L.inMatch ? ', driving their car again' : ''}`);
+    h.send(from, { t: 'welcome', id: from, lobby: L, back: back && L.inMatch });
+    if (back && L.inMatch && this.mode === 'host') this.sendMatch(from);
+    this.ui.chat('Lobby', `${name} is back.`);
+    h.broadcast({ t: 'chat', from: 'Lobby', text: `${name} is back.` });
+    if (L.inMatch && back) this.ui.feed(`${name} is back`, -1);
+    this.pushLobby();
+    return true;
+  }
+
+  /** whether someone joining now goes straight into the match on (not in its last seconds, and a seat free) */
+  private canJoinLive(): boolean {
+    const L = this.lobby;
+    const w = this.world;
+    if (!L?.inMatch || this.mode !== 'host' || this.lobbyIdle || w.phase === 'end') return false;
+    return w.cars.length < 8 || w.players.some((p, k) => p.bot && this.owners[k] === 'bot');
+  }
+
+  /**
+   * a player who joined mid-match into it: a bot's seat on their team if there's one (the teams stay as
+   * even as they were), else a car of their own on their team's back line; everyone in the match told,
+   * and the newcomer sent the whole match
+   */
+  private joinLive(id: string): void {
+    const L = this.lobby;
+    const h = this.host;
+    const w = this.world;
+    const lp = L?.players.find((p) => p.id === id);
+    if (!L || !h || !lp) return;
+    const look = teamLook(lp);
+    const pl: Player = { name: lp.name, team: lp.team, bot: false, skill: 1, color: look.color, paint: look.paint, rt: lp.rt, owner: id };
+    let i = w.players.findIndex((p, k) => p.bot && p.team === lp.team && this.owners[k] === 'bot');
+    // (no bot on their team: the other team's, the player moving across, if their own team has no room)
+    if (i < 0 && w.cars.length >= 8) {
+      i = w.players.findIndex((p, k) => p.bot && this.owners[k] === 'bot');
+      if (i >= 0) pl.team = lp.team = w.players[i].team;
+    }
+    if (i < 0 && w.cars.length >= 8) return;
+    i = this.liveCar(i < 0 ? w.cars.length : i, pl);
+    h.broadcast({ t: 'car', i, p: { ...pl } });
+    this.sendMatch(id);
+    console.info(`[net] ${pl.name} joined mid-match: car ${i}`);
+  }
+
+  /** car i becomes this player's (i past the end: a new car); host and guests alike. Returns the car. */
+  private liveCar(i: number, p: Player): number {
+    const w = this.world;
+    if (i > w.cars.length) return -1;
+    if (i === w.cars.length) {
+      w.joinCar(p);
+      this.prev.push({ p: new V3().copy(w.cars[i].pos), q: carQuat(w.cars[i], new THREE.Quaternion()) });
+      this.visOff.push({ p: new V3(), q: new THREE.Quaternion() });
+      this.owners.push(p.owner);
+      this.acks.push(0);
+    } else {
+      // (a bot's seat: the car stays where it is, in the newcomer's paint)
+      w.players[i] = p;
+      this.owners[i] = p.owner;
+      this.bots.delete(i);
+      this.field.remove(this.views[i].group);
+    }
+    const v = new CarView(p.team, p.color, p.name, p.paint);
+    v.setEnv(this.reflect);
+    this.views[i] = v;
+    this.field.add(v.group);
+    return i;
+  }
+
+  /** the match as it stands, to one guest coming back into it (the snapshots that follow catch them up) */
+  private sendMatch(to: string): void {
+    const L = this.lobby;
+    const w = this.world;
+    if (!L || !this.host) return;
+    const roster = w.players.map((p, i) => ({ name: p.name, team: p.team, color: p.color, paint: p.paint, rt: p.rt, bot: p.bot, skill: p.skill, owner: this.owners[i] }));
+    this.host.send(to, { t: 'start', roster, minutes: L.minutes, mode: L.mode ?? 'soccar', mut: asMut(L.mut), seed: this.netSeed });
+    this.host.send(to, { t: 'stats', stats: w.stats });
   }
 
   /** the garage's Back, opened from a lobby: back to the lobby */
@@ -1061,6 +1217,7 @@ export class Game {
 
   private pushLobby(): void {
     if (!this.lobby || !this.host) return;
+    this.listLobby();
     for (const p of this.lobby.players) if (p.id !== 'host') p.ping = this.host.guests.get(p.id)?.ping ?? 0;
     this.host.broadcast({ t: 'lobby', lobby: this.lobby });
     if (!this.lobby.inMatch) this.ui.lobby(this.lobby, 'host', true);
@@ -1080,7 +1237,9 @@ export class Game {
     }
     L.inMatch = true;
     this.lobbyIdle = false;
+    for (const a of this.away.values()) a.car = -1;
     const seed = (Math.random() * 1e9) | 0;
+    this.netSeed = seed;
     // (Random weather: rolled for this match and sent to everyone before it starts)
     this.reroll(L.map);
     L.rolled = this.rolled;
@@ -1124,17 +1283,34 @@ export class Game {
       return;
     }
     this.leaveNet();
+    // (the code kept in the address: a reload, or a Chromebook bringing a thrown-out tab back, joins again
+    // and the host hands back this player's place, their car too mid-match)
+    {
+      const u = new URLSearchParams(location.search);
+      u.set('join', code);
+      history.replaceState(null, '', `?${u}`);
+    }
     this.ui.onlineMsg(`Connecting to ${code}…`);
     const g = (this.guest = new Guest2(code, { name: this.ui.profile.name, color: this.ui.carColor(), paint: this.ui.carPaint(), alt: this.myAlt(), rt: myRatings() }));
     g.onClose = (why) => {
       if (this.guest !== g) return;
       this.guest = null;
       this.lobby = null;
+      if (location.search.includes('join=')) history.replaceState(null, '', location.pathname);
       if (this.mode === 'guest' || !this.ui.root.querySelector<HTMLElement>('#m-lobby')!.hidden) {
         this.attract();
         this.ui.screen('s-online');
       }
       this.ui.onlineMsg(why);
+    };
+    g.onLink = (up) => {
+      if (this.guest !== g) return;
+      // (the match carries on meanwhile, the HUD saying so; the host's snapshots set it right once back)
+      if (up) {
+        this.lastSnapAt = performance.now();
+        this.sentDev = null;
+        this.ui.toast('Reconnected', 1600);
+      } else if (this.mode !== 'guest') this.ui.chat('Lobby', 'Connection lost. Reconnecting…');
     };
     g.onCtl = (m) => this.guestCtl(m);
     // (this host hasn't heard our dev mode yet)
@@ -1162,6 +1338,8 @@ export class Game {
 
   private guestCtl(m: CtlMsg): void {
     if (m.t === 'welcome') {
+      // (back from a dropped line to find the match we were in over, or a new one on without us: the lobby)
+      if (this.mode === 'guest' && !m.back) this.guestToLobby();
       this.myId = m.id;
       this.lobby = m.lobby;
       this.lobbyLook(m.lobby);
@@ -1169,13 +1347,22 @@ export class Game {
       this.ui.showMenu(false);
       this.ui.showLobby(!m.lobby.inMatch);
       this.ui.lobby(m.lobby, this.myId, false);
-      if (m.lobby.inMatch) this.ui.toast('A match is on — you are in the next one');
+      if (m.lobby.inMatch && !m.back) this.ui.toast('A match is on — you are in the next one');
     } else if (m.t === 'lobby') {
       this.lobby = m.lobby;
       this.lobbyLook(m.lobby);
       if (this.mode !== 'guest') this.ui.lobby(m.lobby, this.myId, false);
     } else if (m.t === 'chat') this.ui.chat(m.from, m.text);
     else if (m.t === 'start') {
+      // back in the match we were already playing (a dropped line made again): it carries on, the car
+      // ours again, the next snapshot setting everything right
+      if (this.mode === 'guest' && m.seed === this.netSeed && this.world.cars.length === m.roster.length) {
+        this.owners = m.roster.map((p) => p.owner);
+        this.me = m.roster.findIndex((p) => p.owner === this.myId);
+        this.lastSnapAt = performance.now();
+        return;
+      }
+      this.netSeed = m.seed;
       this.mode = 'guest';
       this.setup(m.roster, false);
       this.me = m.roster.findIndex((p) => p.owner === this.myId);
@@ -1189,17 +1376,15 @@ export class Game {
       this.lastSnapAt = performance.now();
       this.enterMatch();
       if (this.me < 0) this.ui.tip('Spectating — you are in the next match');
-    } else if (m.t === 'toLobby') {
-      this.snap = null;
-      this.mode = 'attract';
-      this.me = -1;
-      this.ui.showHud(false);
-      this.ui.hideEnd();
-      this.ui.showLobby(true);
-      if (this.lobby) this.ui.lobby(this.lobby, this.myId, false);
-      this.setup(this.botRoster(2, 0.75, false), true);
-      this.world.start({ minutes: 99 });
-    } else if (m.t === 'skipv') {
+    } else if (m.t === 'toLobby') this.guestToLobby();
+    else if (m.t === 'car') {
+      // (someone joined the match: their car, new or a bot's seat; the snapshots place it)
+      if (this.mode === 'guest' && m.i >= 0 && m.i <= this.world.cars.length) {
+        // (the lobby's chat line says who, in the feed)
+        this.liveCar(m.i, { ...m.p });
+      }
+    }
+    else if (m.t === 'skipv') {
       if (this.mode === 'guest') this.ui.skipVotes(m.n, m.of, this.controls.lastPad, this.skipVotes.has('me'));
     } else if (m.t === 'ev') {
       if (this.mode === 'guest') this.onEvent(m.ev, true);
@@ -1211,7 +1396,29 @@ export class Game {
     }
   }
 
+  private guestToLobby(): void {
+    this.snap = null;
+    this.netSeed = NaN;
+    this.mode = 'attract';
+    this.me = -1;
+    this.ui.showHud(false);
+    this.ui.hideEnd();
+    this.ui.showLobby(true);
+    if (this.lobby) this.ui.lobby(this.lobby, this.myId, false);
+    this.setup(this.botRoster(2, 0.75, false), true);
+    this.world.start({ minutes: 99 });
+  }
+
+  /** a public lobby onto the open list (as it stands now), a private one off it */
+  private listLobby(): void {
+    const L = this.lobby;
+    if (!L || !this.host || !L.pub) return this.lobbies.publish(null);
+    const me = L.players.find((p) => p.id === 'host');
+    this.lobbies.publish({ code: L.code, name: me?.name ?? 'Player', mode: L.mode ?? 'soccar', map: L.map ?? '', players: L.players.filter((p) => !p.bot).length, max: 8, inMatch: L.inMatch });
+  }
+
   private leaveNet(): void {
+    this.lobbies.publish(null);
     this.host?.close();
     this.host = null;
     this.guest?.close();
@@ -1227,6 +1434,9 @@ export class Game {
       this.syncDev();
       requestAnimationFrame(frame);
       const now = performance.now();
+      // (a long frame: a Chromebook compiling, a tab coming back. The host's news queued meanwhile isn't
+      // in yet, so the silence check waits a moment rather than call it a dropped line)
+      if (now - this.last > 700) this.stallAt = now;
       const dt = Math.min(0.1, (now - this.last) / 1000);
       this.last = now;
       this.controls.menuMode = this.mode === 'attract' || this.paused || this.ui.menuOpen();
@@ -2058,10 +2268,15 @@ export class Game {
       if (this.mode === 'guest' && this.guest) {
         const age = performance.now() - this.lastSnapAt;
         const ping = this.lobby?.players.find((p) => p.id === this.myId)?.ping ?? 0;
-        this.ui.net(age > 1500 ? 'CONNECTION LOST…' : ping ? `PING ${Math.round(ping)} ms` : '');
-        // (the host gone without a word, its tab closed or its connection dropped: after 12 s with
-        // nothing from it, give up on the match instead of sitting in a frozen one)
-        if (age > 12000 && this.lastSnapAt > 0 && w.phase !== 'end') this.guest.close('Lost the connection to the host.');
+        this.ui.net(this.guest.reconnecting ? 'RECONNECTING…' : age > 1500 ? 'CONNECTION LOST…' : ping ? `PING ${Math.round(ping)} ms` : '');
+        // (nothing from the host for 5 s, though the line says it's open: a stalled line. Made again
+        // (net.ts Guest2.lost), and only given up on if that fails for 45 s)
+        if (age > 5000 && this.lastSnapAt > 0 && performance.now() - this.stallAt > 2500 && w.phase !== 'end' && !this.guest.reconnecting) this.guest.lost();
+        // (a long time trying: how to stop, if they want to; it keeps trying otherwise)
+        if (this.guest.downFor > 20000 && !this.toldStuck) {
+          this.toldStuck = true;
+          this.ui.toast('Still reconnecting to the host… your car is kept for you. Esc, then Leave, to stop trying.', 6000);
+        } else if (!this.guest.reconnecting) this.toldStuck = false;
       } else if (this.mode === 'host') this.ui.net(`ROOM ${this.host?.code ?? ''}`);
       else this.ui.net('');
     }

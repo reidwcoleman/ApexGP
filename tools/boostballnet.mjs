@@ -23,7 +23,10 @@ const browser = await chromium.launch({ executablePath: CHROME, headless: true, 
 const extraQ = opt('q', '');
 const noRtc = opt('nortc', 'none');
 const links = [];
+// (--cpu host|guest|both[:rate]: slow those browsers' processors down that many times (default 4), like a Chromebook)
+const [cpuWho, cpuRate] = (opt('cpu', 'none') + ':4').split(':');
 const prep = async (p, name) => {
+  if (cpuWho === 'both' || cpuWho === name) await (await p.context().newCDPSession(p)).send('Emulation.setCPUThrottlingRate', { rate: Number(cpuRate) });
   if (noRtc === 'both' || (noRtc === 'guest' && name === 'guest')) await p.addInitScript(() => { delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection; delete window.RTCDataChannel; });
   // (stuck: WebRTC is there but gets nowhere, like a network that lets nothing through: the direct try times out)
   if (noRtc === 'stuck' && name === 'guest') await p.addInitScript(() => { const R = window.RTCPeerConnection; window.RTCPeerConnection = function (c) { return new R({ ...(c || {}), iceServers: [], iceTransportPolicy: 'relay' }); }; window.RTCPeerConnection.prototype = R.prototype; });
@@ -89,10 +92,18 @@ for (const k of ['KeyW']) { await A.keyboard.down(k); await B.keyboard.down(k); 
 while ((Date.now() - t0) / 1000 < secs) {
   await A.waitForTimeout(1000);
   const [a, b] = await Promise.all([A.evaluate(look), B.evaluate(look)]);
-  rows.push({ a, b });
+  rows.push({ a, b, at: Date.now() });
   if (out && n++ % 8 === 2) await Promise.all([A.screenshot({ path: `${out}/boost-${n}-host.png` }), B.screenshot({ path: `${out}/boost-${n}-guest.png` })]);
 }
 let hidden = 0, nan = 0, apart = 0, play = 0;
+{
+  // (the match's clock against real time, on the host; how far behind the host the guest's view runs)
+  const tps = ((rows.at(-1).a.tick - rows[0].a.tick) / ((rows.at(-1).at - rows[0].at) / 1000)).toFixed(0);
+  const lags = rows.map(({ a, b }) => ((a.tick - b.snapTick) / 120) * 1000).sort((x, y) => x - y);
+  const ages = rows.map(({ b }) => b.age).sort((x, y) => x - y);
+  const fa = rows.map(({ a }) => a.fps), fb = rows.map(({ b }) => b.fps);
+  console.log(`host ticks/s ${tps} (120 = real time) · guest behind host: median ${Math.round(lags[lags.length >> 1])} ms, worst ${Math.round(lags.at(-1))} ms · snapshot age worst ${ages.at(-1)} ms · fps host ${Math.min(...fa)}-${Math.max(...fa)} guest ${Math.min(...fb)}-${Math.max(...fb)}`);
+}
 for (const { a, b } of rows) {
   if (a.phase !== 'play') continue;
   play++;

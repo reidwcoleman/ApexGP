@@ -197,6 +197,24 @@ export class World {
     return this.cars.length - 1;
   }
 
+  /**
+   * a car for someone joining a match already on: on its team's back line (the respawn spots, spread
+   * out by how many that team has), facing up the field, the tank a kickoff's
+   */
+  joinCar(p: Player): number {
+    const i = this.addCar(p);
+    const k = this.players.filter((q) => q.team === p.team).length - 1;
+    const xs = [-2304, 2304, -2688, 2688];
+    const sx = xs[k % 4] * (p.team === 0 ? 1 : -1);
+    const sy = p.team === 0 ? -4608 : 4608;
+    const c = this.cars[i];
+    c.place(sx, sy, p.team === 0 ? Math.PI / 2 : -Math.PI / 2);
+    c.boost = this.opts.unlimitedBoost || this.heatOn ? 100 : 33.3;
+    this.devTank[i] = 0;
+    this.pushCar(i);
+    return i;
+  }
+
   // ------------------------------------------------------------ RocketSim in and out
   /** our car i (position, orientation, velocities, boost) into RocketSim, as a fresh start */
   pushCar(i: number): void {
