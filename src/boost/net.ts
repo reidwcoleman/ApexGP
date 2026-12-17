@@ -1,5 +1,5 @@
 import type { Mutators } from './sim/mutators.ts';
-import Peer, { type DataConnection } from '../core/link.ts';
+import Peer, { relays, type DataConnection } from '../core/link.ts';
 import type { Input } from './sim/car.ts';
 import type { GameMode, Stats, WEvent } from './sim/world.ts';
 
@@ -81,8 +81,13 @@ export interface LobbyState {
 }
 
 export type CtlMsg =
-  | { t: 'hello'; name: string; color: number; paint?: number; alt?: [number, number]; rt?: number[] }
-  | { t: 'welcome'; id: string; lobby: LobbyState }
+  /** tok: the guest's own key for this lobby, the same after a dropped line or a reload, so the host
+   * can hand back their place (and their car, mid-match) */
+  | { t: 'hello'; name: string; color: number; paint?: number; alt?: [number, number]; rt?: number[]; tok?: string }
+  /** back: a player who dropped out and came back (their car is coming with a 'start') */
+  | { t: 'welcome'; id: string; lobby: LobbyState; back?: boolean }
+  /** host -> guests: the host is closing the lobby (so guests don't wait to reconnect) */
+  | { t: 'bye' }
   | { t: 'lobby'; lobby: LobbyState }
   | { t: 'team'; team: 0 | 1 }
   /** a guest changed their name or their car in the lobby */
@@ -209,8 +214,9 @@ export class Host {
       // lost the broker (not the guests): reconnect so new friends can still join
       setTimeout(() => !this.peer.destroyed && this.peer.reconnect(), 1000);
     });
-    setInterval(() => this.ping(), 2000);
+    this.pinger = setInterval(() => this.ping(), 2000);
   }
+  private pinger: ReturnType<typeof setInterval>;
 
   private guest(id: string): Guest {
     let g = this.guests.get(id);
@@ -261,6 +267,15 @@ export class Host {
     if (!this.guests.has(id)) return;
     this.guests.delete(id);
     this.onLeave(id);
+  }
+
+  /** let go of a guest's old connection without calling it a leave (they're back on a new one) */
+  forget(id: string): void {
+    const g = this.guests.get(id);
+    if (!g) return;
+    this.guests.delete(id);
+    g.ctl?.close();
+    g.gm?.close();
   }
 
   kick(id: string): void {
@@ -337,54 +352,158 @@ export class Host {
   }
 
   close(): void {
-    this.peer.destroy();
+    if (this.closing) return;
+    this.closing = true;
+    clearInterval(this.pinger);
+    // (tell the guests first, so they go back to the menu at once instead of trying to reconnect)
+    this.broadcast({ t: 'bye' });
+    setTimeout(() => this.peer.destroy(), 250);
   }
+  private closing = false;
 }
 
 // ---------------------------------------------------------------- guest
+/** this tab's key for a lobby (kept through a reload: sessionStorage is the tab's own) */
+function token(code: string): string {
+  const k = 'boost.tok.' + code;
+  try {
+    const t = sessionStorage.getItem(k);
+    if (t) return t;
+  } catch {
+    /* storage blocked */
+  }
+  const t = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => (b % 36).toString(36)).join('');
+  try {
+    sessionStorage.setItem(k, t);
+  } catch {
+    /* storage blocked */
+  }
+  return t;
+}
+
+/** how long a guest keeps trying to get back to a host after the line drops */
+const REJOIN_MS = 45000;
+
 export class Guest2 {
-  peer: Peer;
+  peer!: Peer;
   ctl: DataConnection | null = null;
   gm: DataConnection | null = null;
   id = '';
+  readonly tok: string;
   onCtl: (m: CtlMsg) => void = () => {};
   onSnap: (s: Float32Array) => void = () => {};
   onOpen: () => void = () => {};
   onClose: (why: string) => void = () => {};
+  /** the line to the host dropped (false: trying to get it back) or is back (true) */
+  onLink: (up: boolean) => void = () => {};
   ping = 0;
   private closed = false;
+  /** in the lobby at least once: from then on a dropped line is tried again, not given up on */
+  private joined = false;
+  /** when the line dropped (0: it's up) */
+  private lostAt = 0;
+  private tries = 0;
+  /** which try is current (a dropped try's late events are ignored) */
+  private gen = 0;
+  private again: ReturnType<typeof setTimeout> | undefined;
+  private fail: ReturnType<typeof setTimeout> | undefined;
+  readonly code: string;
 
   constructor(
-    readonly code: string,
-    hello: { name: string; color: number; paint?: number; alt?: [number, number]; rt?: number[] },
+    code: string,
+    private hello: { name: string; color: number; paint?: number; alt?: [number, number]; rt?: number[] },
   ) {
-    this.peer = new Peer({ config: { iceServers: ICE }, debug: 1 });
-    const fail = setTimeout(() => this.close('Could not reach that lobby. Check the code, or the host may have left.'), 15000);
-    this.peer.on('open', (id) => {
+    this.code = code.toUpperCase();
+    this.tok = token(this.code);
+    // (the room servers looked up now, while the direct way is tried: a school's network that blocks
+    // the direct way doesn't then wait on the lookup too)
+    void relays();
+    this.dial();
+  }
+
+  /** whether the line is down and being made again */
+  get reconnecting(): boolean {
+    return this.lostAt > 0;
+  }
+
+  private dial(): void {
+    const g = ++this.gen;
+    if (this.lostAt) console.info(`[net] reconnecting, try ${this.tries}`);
+    const peer = (this.peer = new Peer({ config: { iceServers: ICE }, debug: 1 }));
+    // (the first time: long enough for a school's network, where the direct way is tried and given up
+    // on before the room server is reached)
+    clearTimeout(this.fail);
+    this.fail = setTimeout(() => this.failed(g, 'Could not reach that lobby. Check the code, or the host may have left.'), this.joined ? 15000 : 25000);
+    peer.on('open', (id) => {
+      if (g !== this.gen) return;
       this.id = id;
-      const host = PREFIX + code.toUpperCase();
-      const ctl = (this.ctl = this.peer.connect(host, { label: 'ctl', reliable: true, serialization: 'json' }));
-      const gm = (this.gm = this.peer.connect(host, { label: 'gm', reliable: false, serialization: 'raw' }));
+      const host = PREFIX + this.code;
+      const ctl = (this.ctl = peer.connect(host, { label: 'ctl', reliable: true, serialization: 'json' }));
+      const gm = (this.gm = peer.connect(host, { label: 'gm', reliable: false, serialization: 'raw' }));
       ctl.on('open', () => {
-        clearTimeout(fail);
-        ctl.send({ t: 'hello', ...hello } satisfies CtlMsg);
-        this.onOpen();
+        if (g !== this.gen) return;
+        clearTimeout(this.fail);
+        ctl.send({ t: 'hello', ...this.hello, tok: this.tok } satisfies CtlMsg);
+        this.joined = true;
+        this.tries = 0;
+        if (this.lostAt) {
+          this.lostAt = 0;
+          this.onLink(true);
+        } else this.onOpen();
       });
       ctl.on('data', (d) => {
+        if (g !== this.gen) return;
         const m = d as CtlMsg;
         if (m.t === 'ping') ctl.send({ t: 'pong', ts: m.ts } satisfies CtlMsg);
+        else if (m.t === 'bye') this.close('The host left the lobby.');
         else this.onCtl(m);
       });
-      ctl.on('close', () => this.close('The host left the lobby.'));
+      ctl.on('close', () => g === this.gen && this.lost());
+      gm.on('close', () => g === this.gen && this.lost());
       gm.on('data', (d) => {
+        if (g !== this.gen) return;
         const b = toBuf(d);
         if (b) this.onSnap(new Float32Array(b));
       });
     });
-    this.peer.on('error', (e: Error & { type?: string }) => {
-      if (e.type === 'peer-unavailable') this.close(`No lobby with code ${code.toUpperCase()}.`);
-      else if (e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error') this.close('Network trouble reaching the lobby server.');
+    peer.on('error', (e: Error & { type?: string }) => {
+      if (g !== this.gen) return;
+      if (e.type === 'peer-unavailable') this.failed(g, `No lobby with code ${this.code}.`);
+      else if (e.type === 'network' || e.type === 'server-error' || e.type === 'socket-error') this.failed(g, 'Network trouble reaching the lobby server.');
     });
+  }
+
+  /** a try that didn't get through: the end of a first join, but only a retry once in */
+  private failed(g: number, why: string): void {
+    if (g !== this.gen || this.closed) return;
+    if (!this.joined) this.close(why);
+    else this.retry();
+  }
+
+  /**
+   * the line to the host dropped, or went quiet (school wifi, a Chromebook's lid, the room server
+   * restarting): get it back, a new connection each try, for up to 45 s. The host keeps the car
+   * (a bot drives it meanwhile) and hands it back when this player's key turns up again.
+   */
+  lost(): void {
+    if (this.closed) return;
+    if (!this.joined) return this.close('Could not reach that lobby. Check the code, or the host may have left.');
+    if (this.lostAt) return;
+    this.lostAt = performance.now();
+    console.info('[net] lost the host: reconnecting');
+    this.onLink(false);
+    this.retry();
+  }
+
+  private retry(): void {
+    if (this.closed) return;
+    if (performance.now() - this.lostAt > REJOIN_MS) return this.close('Lost the connection to the host.');
+    // (the old try silenced first: its connections closing must not count as a new drop)
+    this.gen++;
+    this.peer.destroy();
+    this.ctl = this.gm = null;
+    clearTimeout(this.again);
+    this.again = setTimeout(() => !this.closed && this.dial(), Math.min(3000, 400 + this.tries++ * 800));
   }
 
   send(m: CtlMsg): void {
@@ -398,6 +517,10 @@ export class Guest2 {
   close(why = ''): void {
     if (this.closed) return;
     this.closed = true;
+    if (why) console.info('[net] ' + why);
+    this.gen++;
+    clearTimeout(this.again);
+    clearTimeout(this.fail);
     this.peer.destroy();
     this.onClose(why);
   }
