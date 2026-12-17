@@ -62,7 +62,7 @@ const BOT = () => {
       // (on rails: what is tested is the mission and the police, not the bot's steering)
       c.pos.x += Math.sin(a) * sp * dt; c.pos.z += Math.cos(a) * sp * dt; c.vel.set(Math.sin(a) * sp * 0.02, Math.cos(a) * sp * 0.02); B.sp = sp; c.yaw = a; c.yawRate = 0; if (c.tumble) c.tumble = null;
       // held up by something it cannot drive through: round it
-      if (Math.hypot(P.x - (B.px ?? 0), P.z - (B.pz ?? 0)) < sp * dt * 0.3 && sp >= 3) { if ((B.still += dt) > 1.5 && d < 45 && !losing && !hunted && !tail && !want && ms.id !== 'rescue' && ms.id !== 'van') { B.still = 0; c.vel.set(0, 0); g.exit(); } else if (B.still > 2.5) { c.pos.x += Math.sin(a) * 9 + Math.cos(a) * 3; c.pos.z += Math.cos(a) * 9 - Math.sin(a) * 3; B.still = 0; B.jumps = (B.jumps ?? 0) + 1; } } else B.still = 0;
+      if (Math.hypot(P.x - (B.px ?? 0), P.z - (B.pz ?? 0)) < sp * dt * 0.3 && sp >= 3) { if ((B.still += dt) > 1.5 && d < 45 && !losing && !hunted && !tail && !want && ms.id !== 'rescue' && ms.id !== 'van') { B.still = 0; c.vel.set(0, 0); g.exit(); } else if (B.still > 2.5) { const side = map.roadAt(P.x, P.z)?.bridge ? 0 : 3; c.pos.x += Math.sin(a) * 9 + Math.cos(a) * side; c.pos.z += Math.cos(a) * 9 - Math.sin(a) * side; B.still = 0; B.jumps = (B.jumps ?? 0) + 1; } } else B.still = 0;
       B.px = P.x; B.pz = P.z;
       if (d < (ms.id === 'van' || ms.id === 'rescue' ? 5.5 : 3.2) && !losing && !hunted && !tail && ms.id !== 'race') { c.vel.set(0, 0); B.sat = (B.sat ?? 0) + dt; if (B.sat > 1.2 && ms.id !== 'rescue') { g.exit(); B.sat = 0; } } else B.sat = 0;
       if (!losing && heat === 0 && d < 12 && /marina|Teo|Get out|bag|money|Dahlia.* at|Pelican|Arms|ledger|wheel|pier/i.test(hud()) && ms.id !== 'rescue') { c.vel.set(0, 0); g.exit(); }
