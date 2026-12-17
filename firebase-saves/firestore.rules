@@ -10,16 +10,20 @@ service cloud.firestore {
         && request.resource.data.data is string && request.resource.data.data.size() < 600000
         && request.resource.data.name is string && request.resource.data.name.size() <= 24;
     }
-    // Ideas sent from the games page (play.html): anyone may add one, nobody may read, change or delete them
+    // Ideas sent from the games page (play.html), and replies to them (with `re`): anyone may add one, nobody may read, change or delete them
     // from a browser. A document's name is today's date (UTC) and one of 1,000 numbers, so however hard
     // somebody tries, a day never holds more than 1,000 and the saves above keep the rest of the free quota.
     match /suggestions/{id} {
       allow create: if id.matches('^[0-9]{8}-[0-9]{3}$')
         && int(id[0:8]) == request.time.year() * 10000 + request.time.month() * 100 + request.time.day()
-        && request.resource.data.keys().hasOnly(['text', 'game', 'via', 'at'])
+        && request.resource.data.keys().hasOnly(['text', 'game', 'via', 'at', 'name', 're'])
         && request.resource.data.text is string && request.resource.data.text.size() >= 3 && request.resource.data.text.size() <= 600
         && request.resource.data.game is string && request.resource.data.game.size() <= 40
-        && request.resource.data.via in ['popup', 'button', 'finder']
+        && request.resource.data.via in ['popup', 'button', 'finder', 'reply']
+        // a name or nickname to show with it, if they want one
+        && (!('name' in request.resource.data) || (request.resource.data.name is string && request.resource.data.name.size() <= 24))
+        // a reply: the idea it answers
+        && (!('re' in request.resource.data) || (request.resource.data.re is string && request.resource.data.re.matches('^[0-9]{8}-[0-9]{3}$')))
         && request.resource.data.at == request.time;
     }
     match /{doc=**} { allow read, write: if false; }
