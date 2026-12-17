@@ -18,6 +18,24 @@ const D = (w: number, d: number, h: number, hp = 60, mat: PropDef['mat'] = 'wood
 const SOFT = (r: number, far = 36): Omit<PropDef, 'make'> => ({ col: [], hp: 20, mat: 'wood', give: 4, far, r });
 
 export const FURNITURE: Record<string, PropDef> = {
+  bath: {
+    make(g, lod) {
+      const T: Paint = { l: 'plain', c: 0xffffff, t: 1, b: 0.03 };
+      g.box(-0.82, 0.16, -0.36, 0.82, 0.62, -0.28, T).box(-0.82, 0.16, 0.28, 0.82, 0.62, 0.36, T).box(-0.86, 0.16, -0.36, -0.76, 0.62, 0.36, T).box(0.76, 0.16, -0.36, 0.86, 0.62, 0.36, T).box(-0.8, 0.14, -0.32, 0.8, 0.22, 0.32, T).box(-0.76, 0.46, -0.28, 0.76, 0.48, 0.28, { l: 'plain', c: 0x8fdfe6, metal: 0.2 });
+      if (lod) return;
+      for (const x of [-0.7, 0.7]) for (const z of [-0.26, 0.26]) g.ball(x, 0.08, z, 0.08, 1, BR);
+      g.tube([[0.6, 0.6, -0.34, 0.02], [0.6, 0.86, -0.34, 0.02], [0.6, 0.88, -0.2, 0.018], [0.6, 0.82, -0.18, 0.018]], 6, BR);
+      for (const [x, y, r] of [[-0.5, 0.5, 0.12], [-0.34, 0.5, 0.09], [-0.55, 0.51, 0.08]]) g.ball(x, y, 0.05, r, 1, P(0xffffff));
+    }, ...D(1.75, 0.76, 0.64, 70, 'stone'),
+  },
+  basin: {
+    make(g, lod) {
+      const T: Paint = { l: 'plain', c: 0xffffff, t: 1, b: 0.02 };
+      g.box(-0.11, 0, -0.12, 0.11, 0.72, 0.1, T).box(-0.33, 0.72, -0.24, 0.33, 0.86, 0.24, T).box(-0.25, 0.84, -0.14, 0.25, 0.865, 0.18, P(0x9fd3da));
+      if (lod) return;
+      g.tube([[0, 0.86, -0.19, 0.018], [0, 1.02, -0.19, 0.018], [0, 1.02, -0.08, 0.014]], 6, BR).box(-0.28, 1.24, -0.3, 0.28, 1.96, -0.26, W(MID)).box(-0.24, 1.28, -0.265, 0.24, 1.92, -0.25, { l: 'plain', c: 0xcfe6ec, metal: 0.6 });
+    }, ...D(0.66, 0.5, 0.9, 50, 'stone'),
+  },
   hearth: {
     make(g, lod) {
       g.box(-0.85, 0, -0.25, -0.5, 1.15, 0.25, { l: 'brick', c: 0xffffff, t: 0.5, b: 0.02 }).box(0.5, 0, -0.25, 0.85, 1.15, 0.25, { l: 'brick', c: 0xffffff, t: 0.5, b: 0.02 }).box(-0.85, 1.1, -0.25, 0.85, 1.35, 0.25, { l: 'brick', c: 0xffffff, t: 0.5, b: 0.02 });

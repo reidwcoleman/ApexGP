@@ -63,6 +63,8 @@ export const ITEMS: Record<string, ItemDef> = {
   jar: { id: 'jar', name: 'Thunder Jar', use: 0.4, stack: 6, c: 0xf2c14e, thrown: true, tier: 0, drop: 3 },
   grapnel: { id: 'grapnel', name: 'Grapnel', use: 0.4, stack: 12, c: 0xff6b35, hook: true, tier: 3, drop: 12 },
   gale: { id: 'gale', name: 'Gale Jar', use: 0.4, stack: 6, c: 0xe9f4ff, thrown: true, tier: 2, drop: 3 },
+  spring: { id: 'spring', name: 'Spring Board', use: 0.4, stack: 4, c: 0xe6b23e, thrown: true, tier: 2, drop: 2 },
+  thorn: { id: 'thorn', name: 'Snap Board', use: 0.4, stack: 4, c: 0xd9573f, thrown: true, tier: 2, drop: 2 },
   bush: { id: 'bush', name: 'Walking Bush', use: 1.1, stack: 2, c: 0x6fa04a, wear: true, tier: 3, drop: 1 },
   rod: { id: 'rod', name: 'Fishing Rod', use: 5, stack: 1, c: 0xc99a66, rod: true, tier: 1, drop: 1 },
   sprat: { id: 'sprat', name: 'Silver Sprat', use: 1, stack: 4, hp: 40, hpMax: 100, c: 0xb9c9d6, tier: 1, drop: 1 },
@@ -147,6 +149,7 @@ export function itemGeo(id: string): THREE.BufferGeometry {
   else if (id === 'broth') g.at(0, -0.06, 0).lathe([[0, 0], [0.07, 0], [0.09, 0.03], [0.092, 0.1], [0.085, 0.115], [0.092, 0.12], [0.078, 0.12], [0.07, 0.1], [0, 0.1]], 16, (i) => (i > 6 ? { l: 'plain', c: 0xe8893a, glow: 0.15 } : { ...BRASS, c: 0xc9794a })).tube([[-0.09, 0.1, 0, 0.006], [-0.07, 0.19, 0, 0.006], [0.07, 0.19, 0, 0.006], [0.09, 0.1, 0, 0.006]], 6, DARK).end();
   else if (id === 'jar' || id === 'updraft') g.at(0, -0.05, 0).lathe([[0, 0], [0.048, 0], [0.056, 0.02], [0.056, 0.09], [0.045, 0.11]], 14, { l: 'plain', c: ITEMS[id].c, glow: 1.2 }).lathe([[0.045, 0.108], [0.052, 0.112], [0.052, 0.14], [0, 0.145]], 14, BRASS).lathe([[0.057, 0.03], [0.06, 0.035], [0.057, 0.04]], 14, DARK).lathe([[0.057, 0.075], [0.06, 0.08], [0.057, 0.085]], 14, DARK).end();
   else if (id === 'gale') g.at(0, -0.05, 0).lathe([[0, 0], [0.045, 0], [0.06, 0.05], [0.045, 0.1]], 14, { l: 'plain', c: 0xe9f4ff, glow: 0.9 }).lathe([[0.045, 0.098], [0.05, 0.102], [0.05, 0.13], [0, 0.135]], 14, BRASS).end().tube([[0.062, 0.0, 0, 0.005], [0, 0.02, 0.062, 0.005], [-0.062, 0.035, 0, 0.005], [0, 0.05, -0.062, 0.005]], 5, { l: 'plain', c: 0x3aa0e0, glow: 0.6 });
+  else if (id === 'spring' || id === 'thorn') trapGeo(g, id, 0.16);
   else if (id === 'bush') { for (let n = 0; n < 9; n++) g.ball(Math.cos(n * 2.4) * 0.06 * (n % 3), -0.02 + (n % 4) * 0.035, Math.sin(n * 2.4) * 0.06 * (n % 3), 0.06, 1, { l: 'leaves', c: n & 1 ? 0x6fa04a : 0x86b45a }, undefined, true); }
   else if (id === 'rod') g.tube([[0, 0, -0.15, 0.016], [0, 0.02, 0.4, 0.011], [0, 0.12, 1.1, 0.006], [0, 0.22, 1.5, 0.003]], 7, { l: 'wood', c: 0xc99a66 }).tube([[0, 0.22, 1.5, 0.002], [0, -0.5, 1.55, 0.002]], 3, WRAP).ball(0, -0.52, 1.55, 0.03, 1, { l: 'plain', c: 0xe0432e }).at(0.02, -0.04, 0.02, 0, 0, Math.PI / 2).cyl(0, -0.03, 0, 0.04, 0.04, 0.05, 12, BRASS).end();
   else if (id === 'sprat' || id === 'bream') { const c = ITEMS[id].c; g.ball(0, 0, 0, [0.045, id === 'bream' ? 0.085 : 0.055, 0.15], 2, { l: 'plain', c, metal: 0.35, glow: id === 'bream' ? 0.25 : 0 }).tri([0, 0, -0.13], [0, 0.08, -0.23], [0, -0.08, -0.23], { l: 'plain', c }, [[0, 0], [1, 1], [1, 0]]).tri([0, -0.08, -0.23], [0, 0.08, -0.23], [0, 0, -0.13], { l: 'plain', c }, [[0, 0], [1, 1], [1, 0]]); for (const x of [-0.035, 0.035]) g.ball(x, 0.02, 0.1, 0.012, 0, { l: 'plain', c: 0x1a1a1a }); }
@@ -162,6 +165,16 @@ function whole(g: Geo): THREE.BufferGeometry {
   return b;
 }
 const cache = new Map<string, THREE.BufferGeometry>();
+/** a laid board: canvas stretched over springs, or a toothed jaw */
+export function trapGeo(g: Geo, k: string, s: number, shut = false) {
+  const R = s, I: Paint = { l: 'plate', c: 0x4a555d, metal: 0.55 };
+  if (k === 'spring') {
+    g.lathe([[R * 0.9, 0], [R, R * 0.06], [R, R * 0.14], [R * 0.82, R * 0.16], [R * 0.82, R * 0.08]], 20, { l: 'plain', c: 0xe6b23e }).lathe([[R * 0.84, R * 0.14], [0, R * 0.12]], 20, { l: 'cloth', c: 0x2f8f8a }).lathe([[R * 0.5, R * 0.135], [R * 0.36, R * 0.134]], 20, { l: 'plain', c: 0xfff3dc, glow: 0.8 });
+    return;
+  }
+  g.box(-R, 0, -R, R, R * 0.1, R, { l: 'planks', c: 0x8a5a3c }).box(-R * 0.5, R * 0.1, -R * 0.5, R * 0.5, R * 0.14, R * 0.5, { l: 'plain', c: 0xd9573f, glow: 0.4 });
+  for (const q of [-1, 1]) { g.at(0, R * 0.12, q * R * 0.86, 0, shut ? -q * 1.35 : 0); for (let n = 0; n < 5; n++) g.at((n - 2) * R * 0.4, 0, 0, 0, -q * Math.PI / 2 + (q > 0 ? 0 : 0)).lathe([[R * 0.12, 0], [0, R * 0.5]], 5, I).end(); g.box(-R * 0.95, -R * 0.06, -R * 0.07, R * 0.95, R * 0.06, R * 0.07, I).end(); }
+}
 export const heldGeo = (id: string, tier = 0) => {
   const k = id + tier;
   let g = cache.get(k);

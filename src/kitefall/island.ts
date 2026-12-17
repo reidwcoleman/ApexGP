@@ -1,3 +1,5 @@
+import { COTTAGES, HOUSES, ROOMS, SHOPS, barn, type Floor, type Plan, type Up } from './plans.ts';
+import { PROPS } from './propkit.ts';
 import { SIZE, HALF, G, H, CELLS, clamp, lerp, sstep, fbm, ridge, noise, rng, pick, type Rng } from './shared.ts';
 
 /**
@@ -10,7 +12,7 @@ import { SIZE, HALF, G, H, CELLS, clamp, lerp, sstep, fbm, ridge, noise, rng, pi
 export const N = SIZE + 1;
 
 export type PieceKind = 'wall' | 'floor' | 'ramp' | 'cone';
-export type WallVar = 'solid' | 'window' | 'door' | 'arch' | 'half' | 'crenel' | 'gableL' | 'gableR' | 'shop';
+export type WallVar = 'solid' | 'window' | 'door' | 'arch' | 'half' | 'crenel' | 'gableL' | 'gableR' | 'shop' | 'rail' | 'railL' | 'railR';
 export interface PieceSpec {
   kind: PieceKind;
   /** wall: 0 = across x (faces ±z), 1 = across z (faces ±x). ramp: the way up, 0 +z 1 +x 2 -z 3 -x */
@@ -127,11 +129,14 @@ export class Island {
   private r: Rng;
   /** smoke goes up from these */
   readonly smokes: Spot[] = [];
-  private rooms: { i: number; k: number; w: number; d: number; j: number; f: number; sx: number; sz: number; stair: boolean; kind: string; split: number; shop: boolean }[] = [];
+  /** every floor of every building: its cells by room letter, the stairs that leave it and the one that arrives */
+  readonly rooms: Room[] = [];
   private now = '';
   /** the city's corner cell */
   private town = [-99, -99];
-  private tops: { i: number; k: number; w: number; d: number; J: number; sx: number; sz: number; kind: string }[] = [];
+  /** flat roofs: the cells with nothing in the way; pitched ones: where they sit, for chimneys */
+  private tops: { i: number; k: number; w: number; d: number; J: number; free: [number, number][]; kind: string }[] = [];
+  private pitched: { i: number; k: number; w: number; d: number; J: number; kind: string }[] = [];
   private late: { p: Poi; t: string; a: number; b: number; tints: number[] }[] = [];
 
   readonly seed: number;
@@ -311,125 +316,200 @@ export class Island {
     return { i, k, j };
   }
 
-  private house(at: { i: number; k: number; j: number }, w: number, d: number, floors: number, st: Style, opt: { shop?: boolean; flat?: boolean; open?: boolean; face?: number } = {}) {
-    const r = this.r, { i, k, j } = at;
-    const tint = pick(r, st.tints), rt = pick(r, st.roofTints);
-    const up = pick(r, st.walls), face = opt.face ?? Math.floor(r() * 4);
-    const stair = floors > 1 || opt.flat;
-    // the stairs climb along one wall, with the landing beside them
-    const sx = i + (r() < 0.5 ? 0 : w - 1), sz = k + Math.max(0, Math.floor((d - 1) / 2)), sRot = sz + 1 < k + d ? 0 : 2;
-    for (let f = 0; f < floors; f++) {
-      const skin = f === 0 && st.base && r() < 0.75 ? st.base : up;
-      const t = skin === st.base && skin !== up ? 0xd9cdb8 : tint;
-      for (let b = k; b < k + d; b++)
-        for (let a = i; a < i + w; a++) {
-          const hole = f > 0 && a === sx && b === sz;
-          if (!hole) this.put('floor', a, j + f, b, 0, f === 0 ? (st.floor === 'planks' ? 'stone' : st.floor) : 'planks', 'solid', f === 0 ? 0xcfc6b4 : 0xc79a66);
-        }
-      const side = (a: number, b: number, rot: number, s: number, n: number, m: number) => {
-        // s: which side (0 -z, 1 +z, 2 -x, 3 +x); n along, m its length
-        const mid = n === Math.floor(m / 2);
-        let v: string = r() < (st.win ?? 0.62) ? 'window' : 'solid';
-        if (f === 0 && s === face && mid) v = 'door';
-        else if (f === 0 && s === face && opt.shop) v = 'shop';
-        else if (f === 0 && s === (face ^ 1) && n === 0 && w * d > 4) v = 'door';
-        if (opt.open && f === 0 && s === face) v = 'arch';
-        this.put('wall', a, j + f, b, rot, skin, v, t, s === 0 || s === 3 ? 1 : 0);
-      };
-      for (let a = 0; a < w; a++) side(i + a, k, 0, 0, a, w), side(i + a, k + d, 0, 1, a, w);
-      for (let b = 0; b < d; b++) side(i, k + b, 1, 2, b, d), side(i + w, k + b, 1, 3, b, d);
-      // a wall across the middle of bigger floors
-      if (w >= 3 && d >= 2 && r() < 0.8) {
-        const c = i + (sx === i ? 2 : w - 2);
-        for (let b = 0; b < d; b++) this.put('wall', c, j + f, k + b, 1, 'plaster', b === (d >> 1) ? 'door' : 'solid', 0xe9dcc3, 2);
-      }
-      if (stair && (f < floors - 1 || opt.flat)) this.put('ramp', sx, j + f, sz, sRot, 'planks', 'stair', 0xb98653);
-      this.furnish(i, k, w, d, j + f, sx, sz, stair, opt.shop && f === 0);
-      this.rooms.push({ i, k, w, d, j: j + f, f, sx, sz, stair: !!stair, kind: this.now, split: w >= 3 && d >= 2 ? i + (sx === i ? 2 : w - 2) : -1, shop: !!opt.shop && f === 0 });
+  /** raise a building from a drawn plan (plans.ts), turned to face the street and sometimes mirrored */
+  private house(at: { i: number; k: number; j: number }, w: number, d: number, floors: number, st: Style, opt: { shop?: boolean; flat?: boolean; open?: boolean; face?: number; /** a flat top nobody goes up to */ lid?: boolean } = {}) {
+    const r = this.r, { i, k, j } = at, face = opt.face ?? Math.floor(r() * 4), turned = face > 1, pw = turned ? d : w, pd = turned ? w : d, size = `${pw}x${pd}`;
+    const tall = floors > 1 || !!opt.flat;
+    let plan: Plan;
+    if (opt.open) {
+      plan = barn(pw, pd, floors > 1 || !!opt.flat);
+      floors = plan.floors.length;
+      if (opt.flat) plan.floors[floors - 1].up = floors > 1 ? [0, pd - 1, 'back', 0] : [pw - 1, 1, 'back', 0];
+    } else {
+      const L = [...(opt.shop && SHOPS[size] ? SHOPS[size] : tall ? HOUSES[size] ?? [] : COTTAGES[size] ?? []), ...(tall && !HOUSES[size]?.length ? SHOPS[size] ?? [] : [])];
+      // (a plan is used as drawn, or stacked higher if its last floor has a stair going on up)
+      const fit = L.filter((q) => { const n = q.floors.length, up = q.floors[Math.min(floors, n) - 1].up; return (floors === 1 && !opt.flat) || (floors <= n ? (opt.flat ? !!up : true) : q.floors[n - 1].up?.[2] === 'back' && (!opt.flat || !!up)) && (floors >= n || !!q.floors[floors - 1]); });
+      plan = fit.length ? pick(r, fit) : pick(r, (tall ? HOUSES : COTTAGES)[size]);
     }
-    const J = j + floors;
-    if (opt.flat) {
-      this.tops.push({ i, k, w, d, J, sx, sz, kind: this.now });
-      const edge = st === STYLES.keep ? 'crenel' : 'half';
-      for (let b = k; b < k + d; b++) for (let a = i; a < i + w; a++) if (!(a === sx && b === sz)) this.put('floor', a, J, b, 0, 'planks', 'solid', 0xb9a78a);
-      for (let a = 0; a < w; a++) this.put('wall', i + a, J, k, 0, up, edge, tint), this.put('wall', i + a, J, k + d, 0, up, edge, tint);
-      for (let b = 0; b < d; b++) this.put('wall', i, J, k + b, 1, up, edge, tint), this.put('wall', i + w, J, k + b, 1, up, edge, tint);
-      if (r() < 0.6) this.spot(this.chests, (sx === i ? i + w - 1 : i) * G - HALF + 2, J * H, (k + (sz === k ? d - 1 : 0)) * G - HALF + 2, 0);
-      else this.spot(this.loot, (i + w / 2) * G - HALF, J * H, (k + d / 2) * G - HALF, 0);
+    const flip = r() < 0.5, n = plan.floors.length, fl = (f: number): Floor => plan.floors[Math.min(f, n - 1)];
+    // a plan's cell or direction, on the ground
+    const C = (c: number, q: number): [number, number] => { const u = flip ? pw - 1 - c : c; return face === 0 ? [i + u, k + q] : face === 1 ? [i + w - 1 - u, k + d - 1 - q] : face === 2 ? [i + q, k + d - 1 - u] : [i + w - 1 - q, k + u]; };
+    const V = (x: number, z: number): [number, number] => { const [a, b] = C(0, 0), [c, e] = C(x ? (x > 0 ? 1 : -1) : 0, z ? (z > 0 ? 1 : -1) : 0); return [c - a, e - b]; };
+    const tint = pick(r, st.tints), rt = pick(r, st.roofTints), up = pick(r, st.walls), base = st.base && r() < 0.75 ? st.base : up, odd = Math.floor(r() * 2);
+    const at2 = (f: number, c: number, q: number) => (c < 0 || q < 0 || c >= pw || q >= pd ? '.' : fl(f).g[q][c]), inn = (l: string) => l !== '.' && l !== 'P';
+    const wall = (f: number, c: number, q: number, dx: number, dz: number, skin: string, v: string, t: number, inside: boolean) => {
+      const [a, b] = C(c, q), [vx, vz] = V(dx, dz);
+      // (which way is out: the far side of this edge from the cell it was asked for)
+      if (vz) this.put('wall', a, j + f, b + (vz > 0 ? 1 : 0), 0, skin, v, t, inside ? 2 : vz > 0 ? 0 : 1);
+      else this.put('wall', a + (vx > 0 ? 1 : 0), j + f, b, 1, skin, v, t, inside ? 2 : vx > 0 ? 1 : 0);
+    };
+    const DIR = [[0, 1], [1, 0], [0, -1], [-1, 0]], step = (u: Up) => DIR[u[3]];
+    const stairs = (f: number) => { const u = fl(f).up; return u && (f < floors - 1 || opt.flat) ? u : null; };
+    const exit = (u: Up): [number, number] => { const [x, z] = step(u); return u[2] === 'back' ? [u[0] - x, u[1] - z] : [u[0] + x, u[1] + z]; };
+    for (let f = 0; f < floors; f++) {
+      const F = fl(f), skin = f === 0 ? base : up, t = f === 0 && base === st.base && base !== up ? 0xd9cdb8 : tint, S = stairs(f), from = f ? stairs(f - 1) : null;
+      const links = F.link.split(' ').filter(Boolean), link = (a: string, b: string) => links.find((q) => (q[0] === a && q[2] === b) || (q[0] === b && q[2] === a))?.[1] ?? '';
+      const cells: Room['cells'] = [];
+      for (let q = 0; q < pd; q++) for (let c = 0; c < pw; c++) {
+        const l = at2(f, c, q), hole = !!from && from[0] === c && from[1] === q, [a, b] = C(c, q);
+        if (l === '.' || l === '*') continue;
+        const wet = l === 'K' || l === 'T' || l === 'V';
+        if (!hole) this.put('floor', a, j + f, b, 0, f === 0 && st.floor !== 'planks' ? st.floor : l === 'G' || wet ? 'stone' : 'planks', 'solid', l === 'G' ? 0xcfc6b4 : wet ? 0xe9e2d2 : l === 'P' ? 0xb9a78a : 0xc79a66);
+        cells.push({ a, b, l, hole, up: !!S && S[0] === c && S[1] === q });
+      }
+      // inner walls: between two rooms, one door where they're linked, nowhere near a stair's side
+      const seams = new Map<string, [number, number, number, number, boolean][]>();
+      const onStair = (c: number, q: number) => (!!S && S[0] === c && S[1] === q) || (!!from && from[0] === c && from[1] === q);
+      for (let q = 0; q < pd; q++) for (let c = 0; c < pw; c++) for (const [dx, dz] of [[1, 0], [0, 1]]) {
+        const l = at2(f, c, q), m = at2(f, c + dx, q + dz);
+        if (l === '.' || m === '.' || (l === 'P') !== (m === 'P') && (l === '*' || m === '*')) continue;
+        const holeA = !!from && from[0] === c && from[1] === q, holeB = !!from && from[0] === c + dx && from[1] === q + dz;
+        if (holeA || holeB) {
+          // round a stairwell: open where you step off (or on again), a wall or a rail everywhere else
+          const [ex, ez] = exit(from!), ox = holeA ? c + dx : c, oz = holeA ? q + dz : q, o = holeA ? m : l, h = holeA ? l : m, [sx, sz] = step(from!);
+          if (o === '*') continue;
+          if (ox === ex && oz === ez) {
+            if (from![2] === 'back' && !S) { const side = this.lateral(V(sx, sz), from![4] ?? 0), [vx, vz] = V(dx, dz); wall(f, c, q, dx, dz, 'planks', (vz ? side[0] : side[1]) > 0 ? 'railR' : 'railL', 0xb98653, true); void vx; }
+            continue;
+          }
+          if (o !== h) { wall(f, c, q, dx, dz, 'plaster', 'solid', 0xe9dcc3, true); continue; }
+          // (the next flight's foot, where stairs go straight on up through the same well)
+          if (S && S[2] === 'straight' && ox === S[0] - step(S)[0] && oz === S[1] - step(S)[1]) continue;
+          wall(f, c, q, dx, dz, 'planks', 'rail', 0xb98653, true);
+          continue;
+        }
+        if (l === m) continue;
+        if (l === '*' || m === '*') { wall(f, c, q, dx, dz, 'planks', 'rail', 0xb98653, true); continue; }
+        const key = l < m ? l + m : m + l;
+        (seams.get(key) ?? seams.set(key, []).get(key)!).push([c, q, dx, dz, onStair(c, q) || onStair(c + dx, q + dz)]);
+      }
+      const doors = new Set<string>();
+      for (const [key, list] of seams) {
+        const how = link(key[0], key[1]), good = list.filter((e) => !e[4]), out = key.includes('P');
+        const door = how === '-' ? good[Math.floor(good.length / 2)] : null;
+        for (const e of list) {
+          const [c, q, dx, dz, stairside] = e;
+          if (how === '=' && !stairside) continue;
+          if (e === door) doors.add(`${c},${q}`), doors.add(`${c + dx},${q + dz}`);
+          const v = e === door ? 'door' : out && !stairside ? 'window' : 'solid';
+          if (out) { const flipIt = at2(f, c, q) === 'P'; wall(f, flipIt ? c + dx : c, flipIt ? q + dz : q, flipIt ? -dx : dx, flipIt ? -dz : dz, up, v, tint, false); }
+          else wall(f, c, q, dx, dz, 'plaster', v, 0xe9dcc3, true);
+        }
+      }
+      // outer walls: windows line up from floor to floor, the front has the most
+      for (let q = 0; q < pd; q++) for (let c = 0; c < pw; c++) for (const [dx, dz, name] of [[0, -1, 'N'], [0, 1, 'S'], [-1, 0, 'W'], [1, 0, 'E']] as [number, number, 'N' | 'S' | 'W' | 'E'][]) {
+        if (at2(f, c + dx, q + dz) !== '.') continue;
+        const l = at2(f, c, q);
+        if (l === '.') continue;
+        if (l === 'P') { wall(f, c, q, dx, dz, up, 'half', tint, false); continue; }
+        const way = f === 0 ? plan.ways.find((e) => e[0] === c && e[1] === q && e[2] === name) : undefined, along = dx ? q : c, win = st.win ?? 0.62;
+        let v = 'solid';
+        if (way) (v = way[3] ?? 'door'), doors.add(`${c},${q}`);
+        else if (f === 0 && (l === 'W' || l === 'M') && name === 'N') v = 'shop';
+        else if (onStair(c, q) || l === 'T' || l === 'V') v = l === 'V' && win > 0.8 ? 'window' : 'solid';
+        else if (name === 'N' ? win > 0.3 || along % 2 === odd : win > 0.8 || (along + (dx ? 1 : 0)) % 2 === odd) v = 'window';
+        wall(f, c, q, dx, dz, skin, v, t, false);
+      }
+      // the stairs
+      if (S) {
+        const [a, b] = C(S[0], S[1]), [sx, sz] = step(S), [vx, vz] = V(sx, sz);
+        if (S[2] === 'straight') this.put('ramp', a, j + f, b, vz > 0 ? 0 : vx > 0 ? 1 : vz < 0 ? 2 : 3, 'planks', 'stair', 0xb98653);
+        else {
+          const [lx, lz] = this.lateral([vx, vz], S[4] ?? 0), at4 = (far: boolean, first: boolean) => { const x = vx ? (vx > 0) === far : (lx > 0) === first, z = vz ? (vz > 0) === far : (lz > 0) === first; return (z ? 2 : 0) + (x ? 1 : 0); };
+          this.put('ramp', a, j + f, b, 0, 'planks', `s${at4(false, true)}${at4(true, true)}${at4(true, false)}${at4(false, false)}`, 0xb98653);
+        }
+      }
+      const keep = new Set<string>(doors), mark = (c: number, q: number) => keep.add(`${c},${q}`);
+      for (const u of [S, from]) if (u) { mark(u[0], u[1]); const [x, z] = step(u); mark(u[0] - x, u[1] - z); }
+      if (from) mark(...exit(from));
+      const E = new Set([...keep].map((q) => { const [c, e] = q.split(',').map(Number); return C(c, e).join(); }));
+      const R: Room = { i, k, w, d, j: j + f, f, cells, kind: this.now, stair: S ? [...C(S[0], S[1]), ...V(step(S)[0], step(S)[1])] : null, well: from ? [...C(from[0], from[1]), ...V(exit(from)[0] - from[0], exit(from)[1] - from[1])] : null, keep: E };
+      this.rooms.push(R);
+      this.stash(R, f > 0);
+    }
+    const J = j + floors, top = fl(floors - 1), last = stairs(floors - 1);
+    if (opt.lid) {
+      for (let b = k; b < k + d; b++) for (let a = i; a < i + w; a++) this.put('floor', a, J, b, 0, 'stone', 'solid', 0xe9e4d8);
       return;
     }
+    if (opt.flat) {
+      const free: [number, number][] = [], ex = last ? exit(last) : [-9, -9], cells: Room['cells'] = [];
+      for (let q = 0; q < pd; q++) for (let c = 0; c < pw; c++) {
+        const hole = !!last && last[0] === c && last[1] === q, [a, b] = C(c, q);
+        cells.push({ a, b, l: 'R', hole, up: false });
+        if (!hole) this.put('floor', a, J, b, 0, 'planks', 'solid', 0xb9a78a);
+        if (!hole && !(ex[0] === c && ex[1] === q)) free.push([a, b]);
+        for (const [dx, dz] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) if (c + dx < 0 || q + dz < 0 || c + dx >= pw || q + dz >= pd) wall(floors, c, q, dx, dz, up, st === STYLES.keep ? 'crenel' : 'half', tint, false);
+        else if (hole && !(c + dx === ex[0] && q + dz === ex[1])) wall(floors, c, q, dx, dz, 'planks', 'rail', 0xb98653, true);
+        else if (hole && last![2] === 'back') { const side = this.lateral(V(...(step(last!) as [number, number])), last![4] ?? 0), [, vz] = V(dx, dz); wall(floors, c, q, dx, dz, 'planks', (vz ? side[0] : side[1]) > 0 ? 'railR' : 'railL', 0xb98653, true); }
+      }
+      this.rooms.push({ i, k, w, d, j: J, f: floors, cells, kind: this.now, stair: null, well: null, keep: new Set(), roof: true });
+      this.tops.push({ i, k, w, d, J, free, kind: this.now });
+      const far = [...free].sort((a, b) => Math.hypot(b[0] - C(ex[0], ex[1])[0], b[1] - C(ex[0], ex[1])[1]) - Math.hypot(a[0] - C(ex[0], ex[1])[0], a[1] - C(ex[0], ex[1])[1]))[0];
+      if (far) this.spot(r() < 0.6 ? this.chests : this.loot, X2(far[0]) + 2, J * H, X2(far[1]) + 2, 0);
+      return;
+    }
+    // the roof sits on whatever of the top floor is indoors
+    let i0 = 1e9, i1 = -1e9, k0 = 1e9, k1 = -1e9;
+    for (let q = 0; q < pd; q++) for (let c = 0; c < pw; c++) if (inn(top.g[q][c])) { const [a, b] = C(c, q); (i0 = Math.min(i0, a)), (i1 = Math.max(i1, a)), (k0 = Math.min(k0, b)), (k1 = Math.max(k1, b)); }
+    const rw = i1 - i0 + 1, rd = k1 - k0 + 1;
+    this.roof(i0, k0, rw, rd, J, up, st.roof, tint, rt, floors > 1);
+    this.pitched.push({ i: i0, k: k0, w: rw, d: rd, J, kind: this.now });
+  }
+  /** which way the first half of a double-back stair lies, for someone facing up it */
+  private lateral([x, z]: [number, number], flip: number): [number, number] {
+    return flip ? [z, -x] : [-z, x];
+  }
+  private roof(i: number, k: number, w: number, d: number, J: number, up: string, skin: string, tint: number, rt: number, lit: boolean) {
     // a gable along the longer side; widths of two cells meet at a ridge, of three get a flat walk along it
-    const along = w <= d ? 0 : 1; // 0: the ridge runs along z
-    const span = along === 0 ? w : d, len = along === 0 ? d : w;
+    const along = w <= d ? 0 : 1, span = along === 0 ? w : d, len = along === 0 ? d : w;
     if (span === 1) {
-      for (let n = 0; n < len; n++) this.put('cone', along === 0 ? i : i + n, J, along === 0 ? k + n : k, 0, st.roof, 'roof', rt);
+      for (let n = 0; n < len; n++) this.put('cone', along === 0 ? i : i + n, J, along === 0 ? k + n : k, 0, skin, 'roof', rt);
       return;
     }
     const half = Math.floor(span / 2);
     for (let s = 0; s < half; s++)
       for (let n = 0; n < len; n++) {
-        if (along === 0) {
-          this.put('ramp', i + s, J + s, k + n, 1, st.roof, s === 0 ? 'eave' : 'roof', rt);
-          this.put('ramp', i + w - 1 - s, J + s, k + n, 3, st.roof, s === 0 ? 'eave' : 'roof', rt);
-        } else {
-          this.put('ramp', i + n, J + s, k + s, 0, st.roof, s === 0 ? 'eave' : 'roof', rt);
-          this.put('ramp', i + n, J + s, k + d - 1 - s, 2, st.roof, s === 0 ? 'eave' : 'roof', rt);
-        }
+        const v = s === 0 ? 'eave' : 'roof';
+        if (along === 0) this.put('ramp', i + s, J + s, k + n, 1, skin, v, rt), this.put('ramp', i + w - 1 - s, J + s, k + n, 3, skin, v, rt);
+        else this.put('ramp', i + n, J + s, k + s, 0, skin, v, rt), this.put('ramp', i + n, J + s, k + d - 1 - s, 2, skin, v, rt);
       }
-    for (let s = half; s < span - half; s++) for (let n = 0; n < len; n++) this.put('floor', along === 0 ? i + s : i + n, J + half, along === 0 ? k + n : k + s, 0, st.roof, 'solid', rt);
+    for (let s = half; s < span - half; s++) for (let n = 0; n < len; n++) this.put('floor', along === 0 ? i + s : i + n, J + half, along === 0 ? k + n : k + s, 0, skin, 'solid', rt);
     for (const e of [0, 1])
       for (let s = 0; s < span; s++) {
         const m = Math.min(s, span - 1 - s);
-        for (let q = 0; q < Math.min(m, half); q++) along === 0 ? this.put('wall', i + s, J + q, e ? k + d : k, 0, up, q === 0 && floors > 1 ? 'window' : 'solid', tint, e ? 0 : 1) : this.put('wall', e ? i + w : i, J + q, k + s, 1, up, 'solid', tint, e ? 1 : 0);
+        for (let q = 0; q < Math.min(m, half); q++) along === 0 ? this.put('wall', i + s, J + q, e ? k + d : k, 0, up, q === 0 && lit ? 'window' : 'solid', tint, e ? 0 : 1) : this.put('wall', e ? i + w : i, J + q, k + s, 1, up, q === 0 && lit ? 'window' : 'solid', tint, e ? 1 : 0);
         if (m >= half) continue;
         const v = s < span / 2 ? 'gableL' : 'gableR';
         along === 0 ? this.put('wall', i + s, J + m, e ? k + d : k, 0, up, v, tint) : this.put('wall', e ? i + w : i, J + m, k + s, 1, up, v, tint);
       }
-    // something worth climbing for, under the rafters
-    if (floors > 1 && r() < 0.4) this.spot(this.loot, (sx === i ? i + w - 1 : i) * G - HALF + 2, (J - 1) * H, k * G - HALF + 2, 0);
   }
-
+  /** chests and loot: never in a doorway or at the foot of the stairs; the good things are upstairs and at the back */
+  private stash(R: Room, high: boolean) {
+    const r = this.r, y = R.j * H, worth: Record<string, number> = { V: 0.5, A: 0.6, S: 0.34, B: 0.22, C: 0.22, E: 0.26, F: 0.22, P: 0.3, W: 0.2, M: 0.2, G: 0.14, K: 0.12, D: 0.16, L: 0.1, T: 0.1, H: 0 };
+    const seen = new Set<string>();
+    for (const c of R.cells) {
+      if (c.hole || c.up || R.keep.has(`${c.a},${c.b}`)) continue;
+      const q = r(), p = (worth[c.l] ?? 0.1) * (high ? 1.35 : 1);
+      if (q < p && !seen.has(c.l)) {
+        // against an outside wall if it has one, opening into the room
+        const e = [[0, -1, 0], [0, 1, Math.PI], [-1, 0, Math.PI / 2], [1, 0, -Math.PI / 2]].filter(([x, z]) => !R.cells.some((o) => o.a === c.a + x && o.b === c.b + z));
+        const [x, z, yaw] = e.length ? pick(r, e) : [0, 0, 0];
+        seen.add(c.l);
+        this.spot(this.chests, X2(c.a) + 2 + x * 1.25, y, X2(c.b) + 2 + z * 1.25, yaw);
+      } else if (q < p + 0.34) this.spot(this.loot, X2(c.a) + 2, y, X2(c.b) + 2, 0);
+    }
+  }
   private spot(list: Spot[], x: number, y: number, z: number, yaw: number) {
     list.push({ x, y, z, yaw });
-  }
-  private furnish(i: number, k: number, w: number, d: number, j: number, sx: number, sz: number, stair: boolean | undefined, shop?: boolean) {
-    const r = this.r;
-    for (let b = k; b < k + d; b++)
-      for (let a = i; a < i + w; a++) {
-        if (stair && a === sx && Math.abs(b - sz) <= 1) continue;
-        const x = a * G - HALF + 2, z = b * G - HALF + 2, y = j * H;
-        const ex = a === i ? -1 : a === i + w - 1 ? 1 : 0, ez = b === k ? -1 : b === k + d - 1 ? 1 : 0;
-        const q = r();
-        if (q < 0.16) this.spot(this.chests, x + ex * 1.2, y, z + ez * 1.2, ez ? (ez < 0 ? 0 : Math.PI) : ex < 0 ? Math.PI / 2 : -Math.PI / 2);
-        else if (q < 0.4) this.spot(this.loot, x, y, z, 0);
-        else if (q < 0.8) {
-          const t = shop ? pick(r, ['shelf', 'crate', 'barrel']) : pick(r, ['table', 'shelf', 'bed', 'crate', 'barrel', 'chair', 'shelf']);
-          const yaw = ez ? (ez < 0 ? 0 : Math.PI) : ex < 0 ? Math.PI / 2 : -Math.PI / 2;
-          const off = t === 'table' || t === 'chair' ? 0.4 : 1.35;
-          // (furniture proper comes later, see homes(); the dice are still thrown so every house stands where it always has)
-          void [t, yaw, off, pick(r, [0, 0, 0])];
-        }
-      }
   }
   private prop(t: string, x: number, y: number | null, z: number, yaw: number, s: number, tint = 0xffffff) {
     this.props.push({ t, x, y: y ?? this.heightAt(x, z), z, yaw, s, tint });
   }
 
+  /** a lookout: a tall house two cells square with a deck on top */
   private tower(at: { i: number; k: number; j: number }, floors: number, st: Style) {
-    const tint = pick(this.r, st.tints), { i, j, k } = at;
-    for (let f = 0; f < floors; f++) {
-      if (f === 0) this.put('floor', i, j, k, 0, 'stone', 'solid', 0xcfc6b4);
-      const s = f === 0 ? st.base ?? st.walls[0] : st.walls[0];
-      const t = f === 0 ? 0xd9cdb8 : tint;
-      const a = (f * 2) % 4;
-      this.put('wall', i, j + f, k, 0, s, f === 0 ? 'door' : a === 2 ? 'window' : 'solid', t, 1);
-      this.put('wall', i, j + f, k + 1, 0, s, a === 0 && f ? 'window' : 'solid', t);
-      this.put('wall', i, j + f, k, 1, s, f ? 'window' : 'solid', t);
-      this.put('wall', i + 1, j + f, k, 1, s, f ? 'window' : 'solid', t, 1);
-      this.put('ramp', i, j + f, k, a, 'planks', 'stair', 0xb98653);
-    }
-    this.put('wall', i, j + floors, k, 0, 'planks', 'half', 0xb98653);
-    this.put('wall', i, j + floors, k + 1, 0, 'planks', 'half', 0xb98653);
+    this.house(at, 2, 2, floors - 1, st, { flat: true });
   }
 
   private places() {
@@ -494,8 +574,8 @@ export class Island {
         build(1, [4, 4], [5, 5], [2, 2], { shop: false, gap: 2 });
         build(6, [2, 3], [2, 3], [1, 2]);
         for (let q = 0; q < 3; q++) {
-          const at = this.room(p, 1, 1, 2, 24, p.r * 1.2);
-          if (at) this.tower(at, 4, st), this.spot(this.chests, at.i * G - HALF + 3.3, (at.j + 3) * H + 0.02, at.k * G - HALF + 0.7, 0);
+          const at = this.room(p, 2, 2, 2, 24, p.r * 1.2);
+          if (at) this.tower(at, 4, st);
         }
         for (let q = 0; q < 8; q++) this.scatterProp(p, pick(r, ['logs', 'crate', 'logs']), 6, 50, [0x9c6b45]);
       } else if (p.kind === 'yard') {
@@ -521,10 +601,9 @@ export class Island {
       if (Object.values(this.lands(x, z)).some((v) => v > 0.3) || POIS.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 34) || this.heightAt(x, z) < 4) continue;
       const fake: Poi = { id: '', name: '', x, z, r: 4, kind: '' };
       if (r() < 0.25) {
-        const at = this.room(fake, 1, 1, 2);
+        const at = this.room(fake, 2, 2, 2);
         if (!at) continue;
         this.tower(at, 3, STYLES.lodge);
-        this.spot(this.loot, at.i * G - HALF + 3.2, (at.j + 2) * H + 0.02, at.k * G - HALF + 0.8, 0);
       } else {
         const w = 2 + (r() < 0.3 ? 1 : 0), at = this.room(fake, w, 2, 2);
         if (!at) continue;
@@ -540,7 +619,7 @@ export class Island {
     this.prop('firtree', p.x, c.j * H - 0.06, p.z, 0, 1);
     build(1, [4, 4], [5, 5], [2, 2], { shop: true, gap: 1, rmin: 16 });
     build(9, [2, 3], [2, 4], [1, 2], { rmin: 14 });
-    for (let q = 0; q < 2; q++) { const at = this.room(p, 1, 1, 2, 24, p.r * 1.1); if (at) this.tower(at, 4, st), this.spot(this.chests, at.i * G - HALF + 3.3, (at.j + 3) * H + 0.02, at.k * G - HALF + 0.7, 0); }
+    for (let q = 0; q < 2; q++) { const at = this.room(p, 2, 2, 2, 24, p.r * 1.1); if (at) this.tower(at, 4, st); }
   }
   /** Saffron Bazaar: flat-roofed adobe, domes, and a pool to sit round */
   private souk(p: Poi, _st: Style, build: Build) {
@@ -550,7 +629,7 @@ export class Island {
     if (m) this.prop('minaret', (m.i + 1) * G - HALF, m.j * H - 0.06, (m.k + 1) * G - HALF, 0, 1);
     build(4, [3, 4], [3, 4], [2, 3], { flat: true, shop: true, rmin: 16 });
     build(10, [2, 3], [2, 3], [1, 2], { flat: true, rmin: 14 });
-    for (const t of this.tops.filter((q) => q.kind === 'souk' && q.w * q.d >= 6)) { const i = t.sx === t.i ? t.i + t.w - 1 : t.i, k = t.sz > t.k ? t.k : t.k + t.d - 1; this.props.push({ t: 'dome', x: i * G - HALF + 2, y: t.J * H, z: k * G - HALF + 2, yaw: 0, s: 1, tint: pick(this.r, [0x2f9a94, 0xd9773f, 0x3f7fa8, 0xe6b23e]), on: `f,${i},${t.J},${k}` }); }
+    for (const t of this.tops.filter((q) => q.kind === 'souk' && q.w * q.d >= 9)) { const c = t.free.find(([a, b]) => (a === t.i || a === t.i + t.w - 1) && (b === t.k || b === t.k + t.d - 1) && !this.chests.some((q) => q.y === t.J * H && Math.abs(q.x - X2(a) - 2) < 1 && Math.abs(q.z - X2(b) - 2) < 1) && !this.loot.some((q) => q.y === t.J * H && Math.abs(q.x - X2(a) - 2) < 1 && Math.abs(q.z - X2(b) - 2) < 1)); if (!c) continue; const [i, k] = c; this.props.push({ t: 'dome', x: i * G - HALF + 2, y: t.J * H, z: k * G - HALF + 2, yaw: 0, s: 1, tint: pick(this.r, [0x2f9a94, 0xd9773f, 0x3f7fa8, 0xe6b23e]), on: `f,${i},${t.J},${k}` }); }
   }
   /** Brightwater: a few blocks of town by the sea, laid out square, with a tower in the middle you can see from anywhere */
   private city(p: Poi, st: Style) {
@@ -565,12 +644,13 @@ export class Island {
     for (const [a, b, w, d, f] of lots) {
       const face = a < 8 ? 3 : a > 16 ? 2 : b < 8 ? 1 : 0, o = { i: at.i + a, k: at.k + b, j: at.j };
       this.house(o, w, d, f, { ...st, walls: [pick(r, st.walls)] }, { flat: true, shop: true, face });
-      const J = at.j + f, t = this.tops[this.tops.length - 1], on = (i: number, k: number) => `f,${i},${J},${k}`, cx = t.sx === o.i ? o.i + w - 2 : o.i + 1;
+      const J = at.j + f, t = this.tops[this.tops.length - 1], on = (i: number, k: number) => `f,${i},${J},${k}`, clear = t.free.filter(([a, b]) => ![...this.chests, ...this.loot].some((q) => q.y === J * H && Math.abs(q.x - X2(a) - 2) < 2 && Math.abs(q.z - X2(b) - 2) < 2));
       // a sign down the street front, and something on the roof
       const s = face === 3 ? [X(a + w) + 0.2, Z(b + 0.5), 0] : face === 2 ? [X(a) - 0.2, Z(b + 0.5), Math.PI] : face === 1 ? [X(a + 0.5), Z(b + d) + 0.2, -Math.PI / 2] : [X(a + 0.5), Z(b) - 0.2, Math.PI / 2];
       if (f > 2) this.props.push({ t: 'neon', x: s[0], y: (at.j + 1) * H + 0.3, z: s[1], yaw: s[2], s: 1, tint: pick(r, glow), on: `${face > 1 ? 'w1' : 'w0'},${face === 3 ? o.i + w : o.i},${at.j + 1},${face === 1 ? o.k + d : o.k}` });
-      if (r() < 0.6) this.props.push({ t: 'billboard', x: cx * G - HALF + 1, y: J * H, z: (o.k + 1) * G - HALF - 1.5, yaw: r() < 0.5 ? 0 : Math.PI, s: 1, tint: pick(r, [0x2f6f9c, 0x7c3a6a, 0x1f7f86]), on: on(cx, o.k) });
-      for (let q = 0; q < 2; q++) this.props.push({ t: 'aircon', x: cx * G - HALF + 1.2, y: J * H, z: (o.k + d - 1 - q) * G - HALF + 2, yaw: 0, s: 1, tint: 0xffffff, on: on(cx, o.k + d - 1 - q) });
+      const edge = clear.filter(([a, b]) => (a === o.i || a === o.i + w - 1) && b > o.k && b < o.k + d - 1);
+      if (edge.length && r() < 0.7) { const [a, b] = pick(r, edge); this.props.push({ t: 'billboard', x: X2(a) + (a === o.i ? 0.9 : 3.1), y: J * H, z: X2(b) + 2, yaw: Math.PI / 2, s: 1, tint: pick(r, [0x2f6f9c, 0x7c3a6a, 0x1f7f86]), on: on(a, b) }); clear.splice(clear.findIndex((q) => q[0] === a && q[1] === b), 1); }
+      for (let q = 0; q < 2 && clear.length; q++) { const [a, b] = clear.splice(Math.floor(r() * clear.length), 1)[0]; this.props.push({ t: 'aircon', x: X2(a) + 1.1, y: J * H, z: X2(b) + 2, yaw: 0, s: 1, tint: 0xffffff, on: on(a, b) }); }
     }
     for (const a of [7.6, 18.4]) for (const b of [3, 12, 21]) this.prop('streetlight', X(a), y + 0.06, Z(b), a < 13 ? Math.PI / 2 : -Math.PI / 2, 1), this.prop('streetlight', X(b), y + 0.06, Z(a), a < 13 ? 0 : Math.PI, 1);
     const paint = [0xd9573f, 0xe6b23e, 0x2f8f8a, 0xe9edf0, 0x3f5f9c, 0x8a4a7a];
@@ -658,7 +738,7 @@ export class Island {
   /** Starfall: the hole, what fell in it, rocks that won't come down, and somebody's telescope on the rim */
   private star(p: Poi, st: Style) {
     const r = this.r, at = this.claimAt(p.x + 42, p.z + 18, 4, 4);
-    this.house(at, 4, 4, 1, st, { flat: true, face: 2 });
+    this.house(at, 4, 4, 1, st, { lid: true, face: 2 });
     this.props.push({ t: 'stardome', x: (at.i + 2) * G - HALF, y: (at.j + 1) * H, z: (at.k + 2) * G - HALF, yaw: 2.4, s: 1, tint: 0xffffff, on: `f,${at.i + 1},${at.j + 1},${at.k + 1}` });
     this.fallen = p;
     for (let q = 0; q < 9; q++) { const a = q * 0.7, d = 8 + (q % 3) * 7 + r() * 3; this.hover.push({ x: p.x + Math.cos(a) * d, y: 2.5 + q * 1.75, z: p.z + Math.sin(a) * d, s: 0.9 + r() * 0.6 }); }
@@ -874,79 +954,118 @@ export class Island {
     const r = this.r2, at = new Map<string, PieceSpec>();
     for (const p of this.pieces) { const q = (p.kind === 'wall' ? `w${p.rot & 1}` : p.kind === 'floor' ? 'f' : 'r') + `,${p.i},${p.j},${p.k}`; if (!at.has(q)) at.set(q, p); }
     const wood = [0xb98653, 0xa9744a, 0xc99a66, 0x8a5a3c], cloth = [0xb8483a, 0x2f6f7c, 0xc98a2a, 0x4f6a8c, 0x7c4a6a, 0x5c7a4a];
-    const LOW: Record<string, string[]> = { kitchen: ['counter', 'counter', 'range', 'round', 'sacks'], parlour: ['settle', 'settle', 'desk', 'pot', 'round'], bedroom: ['bed', 'bed', 'desk', 'pot'], study: ['desk', 'desk', 'settle', 'pot'], store: ['sacks', 'crate', 'barrel', 'counter', 'crate'], shed: ['workbench', 'crate', 'sacks', 'barrel'], barn: ['sacks', 'barrow', 'churns', 'crate', 'workbench'] };
-    const TALL: Record<string, string[]> = { kitchen: ['dresser', 'hearth', 'shelf', 'range', 'counter'], parlour: ['hearth', 'clock', 'dresser', 'shelf', 'settle'], bedroom: ['wardrobe', 'wardrobe', 'bed', 'shelf'], study: ['shelf', 'shelf', 'clock', 'desk'], store: ['shelf', 'casks', 'shelf', 'casks', 'sacks'], shed: ['workbench', 'shelf', 'casks', 'crate'], barn: ['casks', 'sacks', 'workbench', 'crate'] };
-    const SIZE2: Record<string, [number, number]> = { hearth: [1.9, 0.5], range: [1.28, 0.66], counter: [1.86, 0.64], dresser: [1.58, 0.48], wardrobe: [1.32, 0.6], desk: [1.4, 0.68], settle: [1.72, 0.62], workbench: [1.84, 0.7], clock: [0.56, 0.38], sacks: [1.2, 0.66], casks: [1.7, 0.78], shelf: [1.8, 0.46], bed: [1.28, 2.1], crate: [1.08, 1.08], barrel: [0.88, 0.88], round: [1.2, 1.2], pot: [0.5, 0.5], barrow: [0.8, 1.9], churns: [1, 0.9] };
+    const SIZES: Record<string, [number, number]> = { hearth: [1.9, 0.5], range: [1.28, 0.66], counter: [1.86, 0.64], dresser: [1.58, 0.48], wardrobe: [1.32, 0.6], desk: [1.4, 0.68], settle: [1.72, 0.62], workbench: [1.84, 0.7], clock: [0.56, 0.38], sacks: [1.2, 0.66], casks: [1.7, 0.78], shelf: [1.8, 0.46], bed: [1.3, 2.1], pot: [0.5, 0.5], bath: [1.75, 0.82], basin: [0.7, 0.5], pegs: [1.2, 0.2] };
+    const TALL = new Set(['hearth', 'dresser', 'wardrobe', 'clock', 'shelf', 'casks', 'pegs']), FAB = new Set(['settle', 'pot', 'bed']);
     for (const R of this.rooms) {
-      const { i, k, w, d, j, f } = R, y = j * H, busy: number[][] = [], X = (a: number) => a * G - HALF;
+      if (R.roof) continue;
+      const y = R.j * H, busy: number[][] = [], first = this.props.length, X = X2, fab = pick(r, cloth), oak = pick(r, wood);
       const open = (x: number, z: number, a: number, b: number) => !busy.some((q) => Math.abs(q[0] - x) < q[2] + a + 0.04 && Math.abs(q[1] - z) < q[3] + b + 0.04);
-      const home = R.kind === 'city' ? (f ? ['study', 'parlour', 'bedroom', 'study'] : R.shop ? ['store', 'store'] : ['parlour', 'study']) : R.kind === 'keep' ? (f ? ['study', 'bedroom', 'store'] : ['parlour', 'store']) : R.kind === 'works' || R.kind === 'yard' ? (f ? ['study', 'store'] : ['shed', 'shed', 'store']) : R.shop ? ['store', 'store', 'kitchen'] : R.kind === 'farm' && w >= 4 ? (f ? ['store', 'bedroom'] : ['barn']) : f ? ['bedroom', 'bedroom', 'study', 'parlour'] : ['kitchen', 'parlour', 'kitchen', 'store'];
-      const themes = [pick(r, home), pick(r, home)], fab = pick(r, cloth), oak = pick(r, wood);
-      let hearth = false, range = false;
-      // keep clear: stairs and their landings, doorways both sides, chests and loot
-      if (R.stair) for (const b of [R.sz - 1, R.sz, R.sz + 1]) busy.push([X(R.sx) + 2, X(b) + 2, 2, 2]);
-      const inside = (q: Spot) => Math.abs(q.y - y) < 1 && q.x > X(i) && q.x < X(i + w) && q.z > X(k) && q.z < X(k + d);
-      for (const q of this.chests) if (inside(q)) busy.push([q.x, q.z, 0.75, 0.75], [q.x + Math.sin(q.yaw) * 0.9, q.z + Math.cos(q.yaw) * 0.9, 0.5, 0.5]);
-      for (const q of this.loot) if (inside(q)) busy.push([q.x, q.z, 0.45, 0.45]);
-      const sides = (a: number, b: number) => [
-        { q: at.get(`w0,${a},${j},${b}`), x: X(a) + 2, z: X(b), nx: 0, nz: 1, yaw: 0, on: `w0,${a},${j},${b}` }, { q: at.get(`w0,${a},${j},${b + 1}`), x: X(a) + 2, z: X(b + 1), nx: 0, nz: -1, yaw: Math.PI, on: `w0,${a},${j},${b + 1}` },
-        { q: at.get(`w1,${a},${j},${b}`), x: X(a), z: X(b) + 2, nx: 1, nz: 0, yaw: Math.PI / 2, on: `w1,${a},${j},${b}` }, { q: at.get(`w1,${a + 1},${j},${b}`), x: X(a + 1), z: X(b) + 2, nx: -1, nz: 0, yaw: -Math.PI / 2, on: `w1,${a + 1},${j},${b}` },
-      ];
-      for (let b = k; b < k + d; b++) for (let a = i; a < i + w; a++) for (const s of sides(a, b)) if (s.q && (s.q.v === 'door' || s.q.v === 'arch' || s.q.v === 'shop')) { const n = s.q.v === 'shop' ? 0.5 : 0.75, l = s.q.v === 'door' ? 0.95 : 1.8; busy.push([s.x + s.nx * n, s.z + s.nz * n, s.nx ? n : l, s.nx ? l : n]); if (s.q.v === 'door') busy.push([s.x + s.nx * 0.2 + (s.nx ? 0 : s.q.side === 1 ? -1.4 : 1.4), s.z + s.nz * 0.2 + (s.nx ? (s.q.side === 1 ? -1.4 : 1.4) : 0), 0.62, 0.62]); }
-      for (let b = k; b < k + d; b++)
-        for (let a = i; a < i + w; a++) {
-          const fl = `f,${a},${j},${b}`;
-          if (!at.has(fl)) continue;
-          const th = themes[R.split > 0 && a >= R.split ? 1 : 0], steps = R.stair && a === R.sx && Math.abs(b - R.sz) <= 1;
-          if (!steps) for (const s of sides(a, b)) {
-            if (!s.q || s.q.v === 'door' || s.q.v === 'arch' || s.q.v === 'shop') continue;
-            const solid = s.q.v === 'solid';
-            for (const o of r() < 0.5 ? [-0.98, 0.98] : [0.98, -0.98]) {
-              if (r() > 0.74) continue;
-              for (let n = 0; n < 4; n++) {
-                const t = pick(r, solid ? TALL[th] : LOW[th]), [sw, sd] = SIZE2[t];
-                if ((t === 'hearth' && (hearth || !solid)) || (t === 'range' && range)) continue;
-                const v = 0.2 + sd / 2, x = s.x + s.nx * v + (s.nx ? 0 : o), z = s.z + s.nz * v + (s.nx ? o : 0), hx = s.nx ? sd / 2 : sw / 2, hz = s.nx ? sw / 2 : sd / 2;
-                if (!open(x, z, hx, hz)) continue;
-                busy.push([x, z, hx, hz]);
-                if (t === 'hearth') hearth = true;
-                if (t === 'range') range = true;
-                this.put2(t, x, y, z, s.yaw, t === 'settle' || t === 'pot' ? fab : t === 'hearth' ? 0xb9694f : oak, fl);
-                if (solid && (t === 'bed' || t === 'settle' || t === 'desk' || t === 'sacks' || t === 'workbench' || t === 'counter') && r() < 0.75) {
-                  const h = t === 'counter' || t === 'sacks' ? 'ledge' : t === 'workbench' ? 'ledge' : pick(r, ['picture', 'picture', 'helm']);
-                  this.put2(h, s.x + s.nx * 0.15 + (s.nx ? 0 : o), y + (h === 'picture' || h === 'helm' ? 0.18 : 0), s.z + s.nz * 0.15 + (s.nx ? o : 0), s.yaw, fab, s.on);
-                }
-                break;
-              }
+      // kept clear: the stair, the foot of it and its head, both sides of every doorway, chests and loot
+      for (const u of [R.stair, R.well]) if (u) busy.push([X(u[0]) + 2, X(u[1]) + 2, 2, 2]);
+      if (R.stair) busy.push([X(R.stair[0]) + 2 - R.stair[2] * 2.9, X(R.stair[1]) + 2 - R.stair[3] * 2.9, R.stair[2] ? 0.9 : 2, R.stair[3] ? 0.9 : 2]);
+      if (R.well) busy.push([X(R.well[0]) + 2 + R.well[2] * 2.9, X(R.well[1]) + 2 + R.well[3] * 2.9, R.well[2] ? 0.9 : 2, R.well[3] ? 0.9 : 2]);
+      const inside = (q: Spot) => Math.abs(q.y - y) < 1 && q.x > X(R.i) && q.x < X(R.i + R.w) && q.z > X(R.k) && q.z < X(R.k + R.d);
+      for (const q of this.chests) if (inside(q)) busy.push([q.x, q.z, 0.75, 0.75], [q.x + Math.sin(q.yaw) * 1.1, q.z + Math.cos(q.yaw) * 1.1, 0.6, 0.6]);
+      for (const q of this.loot) if (inside(q)) busy.push([q.x, q.z, 0.6, 0.6]);
+      const J = R.j, sides = (a: number, b: number) => [[0, 0, 0, 1, `w0,${a},${J},${b}`], [0, 1, 0, -1, `w0,${a},${J},${b + 1}`], [1, 0, 1, 0, `w1,${a},${J},${b}`], [1, 1, -1, 0, `w1,${a + 1},${J},${b}`]].map(([rot, far, nx, nz, on]) => ({ q: at.get(on as string), x: rot ? X(a + (far as number)) : X(a) + 2, z: rot ? X(b) + 2 : X(b + (far as number)), nx: nx as number, nz: nz as number, yaw: Math.atan2(nx as number, nz as number), on: on as string }));
+      const ways: [number, number][] = [];
+      for (const c of R.cells) for (const s of sides(c.a, c.b)) if (s.q && (s.q.v === 'door' || s.q.v === 'arch')) { const l = s.q.v === 'door' ? 0.95 : 1.6; busy.push([s.x + s.nx * 0.8, s.z + s.nz * 0.8, s.nx ? 0.8 : l, s.nx ? l : 0.8]); ways.push([s.x + s.nx * 0.9, s.z + s.nz * 0.9]); }
+      if (R.stair) ways.push([X(R.stair[0]) + 2 - R.stair[2] * 2.7, X(R.stair[1]) + 2 - R.stair[3] * 2.7]);
+      if (R.well) ways.push([X(R.well[0]) + 2 + R.well[2] * 2.7, X(R.well[1]) + 2 + R.well[3] * 2.7]);
+      const rooms = new Map<string, Room['cells']>();
+      for (const c of R.cells) if (!c.hole && !c.up) (rooms.get(c.l) ?? rooms.set(c.l, []).get(c.l)!).push(c);
+      for (const [l, cells] of rooms) {
+        const kit = ROOMS[l];
+        if (!kit) continue;
+        const slots: { x: number; z: number; nx: number; nz: number; yaw: number; on: string; solid: boolean; fl: string; u: number }[] = [], done: { t: string; x: number; z: number }[] = [], mine = this.props.length, held = busy.length;
+        for (const c of cells) for (const s of sides(c.a, c.b)) if (s.q && (s.q.v === 'solid' || s.q.v === 'window' || s.q.v === 'shop')) for (const u of [-1, 1]) slots.push({ x: s.x, z: s.z, nx: s.nx, nz: s.nz, yaw: s.yaw, on: s.on, solid: s.q.v === 'solid', fl: `f,${c.a},${J},${c.b}`, u });
+        const place = (t: string): boolean => {
+          const [sw, sd] = SIZES[t], gap = t === 'bed' ? 0.12 : 0.2, v = gap + sd / 2;
+          let best: (typeof slots)[0] | null = null, bx = 0, bz = 0, bs = -1e9;
+          for (const s of slots) {
+            if (TALL.has(t) && !s.solid) continue;
+            if (t === 'bed' && !s.solid && r() < 0.6) continue;
+            const o = s.u * (2 - 0.14 - sw / 2 - (t === 'bed' ? 0 : 0.04)) * (sw < 1 ? 0.9 : 1), x = s.x + s.nx * v + (s.nx ? 0 : o), z = s.z + s.nz * v + (s.nx ? o : 0);
+            if (!open(x, z, s.nx ? sd / 2 : sw / 2, s.nx ? sw / 2 : sd / 2)) continue;
+            // what belongs together stands together: counters by the stove, seats where they face the fire
+            let k = r() * 2;
+            for (const q of done) {
+              const D = Math.hypot(q.x - x, q.z - z), kitchen = (w: string) => w === 'range' || w === 'counter';
+              if (kitchen(t) && kitchen(q.t)) k += D < 2.3 ? 4 : -D * 0.3;
+              if (t === 'settle' && q.t === 'hearth') { const f = (q.x - x) * s.nx + (q.z - z) * s.nz; k += f > 0.8 ? 4 - Math.abs(D - 3) : -2; }
+              if (t === 'wardrobe' && q.t === 'bed') k += D < 3.2 ? 1.5 : 0;
+              if (t === q.t && (t === 'bed' || t === 'shelf')) k += s.nx * 0 + (D < 3 ? 1.5 : 0);
             }
-            // a wall left bare gets something hung on it
-            if (solid && r() < 0.5) { const x = s.x + s.nx * 0.35, z = s.z + s.nz * 0.35; if (open(x, z, s.nx ? 0.18 : 0.6, s.nx ? 0.6 : 0.18)) this.put2(th === 'store' || th === 'shed' || th === 'barn' ? 'pegs' : pick(r, ['picture', 'pegs', 'helm']), s.x + s.nx * 0.15, y, s.z + s.nz * 0.15, s.yaw, fab, s.on); }
+            if (k > bs) (bs = k), (best = s), (bx = x), (bz = z);
           }
-          // the middle of the floor
-          const x = X(a) + 2, z = X(b) + 2;
-          if (!steps && th !== 'store' && th !== 'shed' && th !== 'barn') {
-            if (r() < 0.62) this.put2('rug', x, y, z, r() < 0.5 ? 0 : Math.PI / 2, fab, fl);
-            if (r() < 0.5 && open(x, z, 0.95, 0.95)) {
-              busy.push([x, z, 0.62, 0.62]);
-              this.put2('round', x, y, z, r() * 6, oak, fl);
-              const q = r() * 6.28;
-              for (const e of [0, 2.2, 4.1]) if (r() < 0.8) this.put2(r() < 0.6 ? 'stool' : 'chair', x + Math.sin(q + e) * 0.92, y, z + Math.cos(q + e) * 0.92, q + e + Math.PI, oak, fl);
-            } else if (r() < 0.3) this.put2('books', x + (r() - 0.5), y, z + (r() - 0.5), r() * 6, 0xffffff, fl);
+          if (!best) return false;
+          busy.push([bx, bz, best.nx ? sd / 2 : sw / 2, best.nx ? sw / 2 : sd / 2]);
+          done.push({ t, x: bx, z: bz });
+          this.put2(t, bx, y + (t === 'pegs' ? 0 : 0), bz, best.yaw, FAB.has(t) ? fab : t === 'hearth' ? 0xb9694f : t === 'bath' || t === 'basin' ? 0xf4f1ea : oak, best.fl);
+          if (best.solid && ['bed', 'settle', 'desk', 'counter', 'workbench', 'sacks'].includes(t) && r() < 0.75) {
+            const h = t === 'counter' || t === 'sacks' || t === 'workbench' ? 'ledge' : pick(r, ['picture', 'picture', 'helm']);
+            this.put2(h, best.nx ? best.x + best.nx * 0.15 : bx, y + (h === 'ledge' ? 0 : 0.18), best.nx ? bz : best.z + best.nz * 0.15, best.yaw, fab, best.on);
           }
-          const over = `f,${a},${j + 1},${b}`;
-          if (!steps && at.has(over) && r() < 0.42) this.put2('pendant', x, y, z, 0, 0xffffff, over);
+          return true;
+        };
+        for (const t of kit.must) place(t);
+        for (let n = 0; n < Math.min(cells.length + 1, kit.may.length); n++) if (r() < 0.62) place(kit.may[n]);
+        // the middle: a table with seats where there's room to walk all the way round it, or a rug
+        for (const c of cells) {
+          const x = X(c.a) + 2, z = X(c.b) + 2, fl = `f,${c.a},${J},${c.b}`;
+          if ((kit.mid === 'round' || kit.mid === 'rug') && r() < 0.7) this.put2('rug', x, y, z, r() < 0.5 ? 0 : Math.PI / 2, fab, fl);
+          if (kit.mid === 'round' && done.filter((q) => q.t === 'round').length < Math.max(1, cells.length >> 2) && open(x, z, 1.42, 1.42)) {
+            busy.push([x, z, 1.1, 1.1]);
+            done.push({ t: 'round', x, z });
+            this.put2('round', x, y, z, r() * 6, oak, fl);
+            const q = r() * 6.28;
+            for (const e of [0, 2.1, 4.2]) this.put2(r() < 0.5 ? 'stool' : 'chair', x + Math.sin(q + e) * 0.86, y, z + Math.cos(q + e) * 0.86, q + e + Math.PI, oak, fl);
+          }
+          const over = `f,${c.a},${J + 1},${c.b}`;
+          if (at.has(over) && r() < 0.5) this.put2('pendant', x, y, z, 0, 0xffffff, over);
         }
+        // if it can't be walked through any more, out it goes again, the last thing in first
+        while (this.props.length > mine && !this.passes(R, at, first, ways)) { this.props.pop(); if (busy.length > held) busy.length = Math.max(held, busy.length - 1); if (this.props.length === mine) busy.length = held; }
+      }
     }
     // chimneys on the pitched roofs, near one end of the ridge
-    for (const R of this.rooms) {
-      const last = !this.rooms.some((q) => q.i === R.i && q.k === R.k && q.j === R.j + 1), along = R.w <= R.d ? 0 : 1, span = along ? R.d : R.w, len = along ? R.w : R.d, half = Math.floor(span / 2), J = R.j + 1;
-      if (!last || span < 2 || ['ruin', 'souk', 'city', 'court', 'star', 'fair'].includes(R.kind)) continue;
+    for (const R of this.pitched) {
+      const along = R.w <= R.d ? 0 : 1, span = along ? R.d : R.w, len = along ? R.w : R.d, half = Math.floor(span / 2), J = R.J;
+      if (span < 2 || ['ruin', 'souk', 'city', 'court', 'star', 'fair'].includes(R.kind)) continue;
       const e = r() < 0.5 ? 0 : len - 1, s = half - 1, i = along ? R.i + e : R.i + s, k = along ? R.k + s : R.k + e, on = `r,${i},${J + s},${k}`;
       if (!at.has(on) || at.get(on)!.kind !== 'ramp') continue;
       const u = X2(along ? k : i) + G - 1.15, v = X2(along ? i : k) + 2, y = (J + s) * H + ((G - 1.15) / G) * H, x = along ? v : u, z = along ? u : v;
       this.put2('chimney', x, y + 0.55, z, along ? Math.PI / 2 : 0, pick(r, [0xb9694f, 0xa85c49, 0xd9cdb8]), on);
       if (r() < 0.7) this.smokes.push({ x, y: y + 2.5, z, yaw: 0 });
     }
+  }
+  /** can somebody walk from every door, stair and bit of floor on this storey to every other */
+  private passes(R: Room, at: Map<string, PieceSpec>, first: number, ways: [number, number][]): boolean {
+    const Q = 0.5, nx = R.w * 8, nz = R.d * 8, x0 = X2(R.i) + Q / 2, z0 = X2(R.k) + Q / 2, ok = new Uint8Array(nx * nz), J = R.j, by = new Map(R.cells.map((c) => [`${c.a},${c.b}`, c]));
+    const solid = this.props.slice(first).filter((p) => p.on?.startsWith('f,') && Math.abs(p.y - J * H) < 0.1 && p.x > X2(R.i) && p.x < X2(R.i + R.w) && p.z > X2(R.k) && p.z < X2(R.k + R.d) && PROPS[p.t].col.length);
+    let n = 0;
+    for (let b = 0; b < nz; b++) for (let a = 0; a < nx; a++) {
+      const c = by.get(`${R.i + (a >> 3)},${R.k + (b >> 3)}`), x = x0 + a * Q, z = z0 + b * Q;
+      if (!c || c.hole || c.up) continue;
+      if (solid.some((p) => { const s = Math.abs(Math.sin(p.yaw)) > 0.7, [k, cx, , cz, rx, , rz] = PROPS[p.t].col[0], hx = k === 3 ? rx : s ? rz ?? rx : rx, hz = k === 3 ? rx : s ? rx : rz ?? rx; return Math.abs(x - p.x - cx) < hx + 0.36 && Math.abs(z - p.z - cz) < hz + 0.36; })) continue;
+      (ok[b * nx + a] = 1), n++;
+    }
+    const wall = (a: number, b: number, dx: number, dz: number) => {
+      // crossing from one cell to the next, is there a wall, and is there a door in it here
+      const ca = R.i + (a >> 3), cb = R.k + (b >> 3), da = R.i + ((a + dx) >> 3), db = R.k + ((b + dz) >> 3);
+      if (ca === da && cb === db) return false;
+      const q = at.get(ca !== da ? `w1,${Math.max(ca, da)},${J},${cb}` : `w0,${ca},${J},${Math.max(cb, db)}`), u = ca !== da ? b & 7 : a & 7;
+      return !!q && (q.v === 'door' ? u < 3 || u > 4 : q.v === 'arch' ? u < 1 || u > 6 : true);
+    };
+    const go: number[] = [], near = (x: number, z: number) => { for (let d = 0; d < 3; d++) for (let b = -d; b <= d; b++) for (let a = -d; a <= d; a++) { const u = Math.floor((x - X2(R.i)) / Q) + a, v = Math.floor((z - X2(R.k)) / Q) + b; if (u >= 0 && v >= 0 && u < nx && v < nz && ok[v * nx + u]) return v * nx + u; } return -1; };
+    const s = ways.length ? near(ways[0][0], ways[0][1]) : ok.indexOf(1);
+    if (s < 0) return false;
+    ok[s] = 2;
+    go.push(s);
+    let got = 1;
+    while (go.length) { const q = go.pop()!, a = q % nx, b = (q / nx) | 0; for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const u = a + dx, v = b + dz; if (u < 0 || v < 0 || u >= nx || v >= nz || ok[v * nx + u] !== 1 || wall(a, b, dx, dz)) continue; (ok[v * nx + u] = 2), got++, go.push(v * nx + u); } }
+    // (both sides of a stairwell can belong to one storey and still meet only by way of another: those rooms are judged by their own doors)
+    return got >= n * 0.93 && ways.every(([x, z]) => { const q = near(x, z); return q >= 0 && ok[q] === 2; });
   }
   private put2(t: string, x: number, y: number, z: number, yaw: number, tint: number, on?: string) {
     this.props.push({ t, x, y, z, yaw, s: 1, tint, on });
@@ -1057,6 +1176,18 @@ export class Island {
   }
 }
 const X2 = (a: number) => a * G - HALF;
+export interface Room {
+  i: number; k: number; w: number; d: number; j: number; f: number;
+  cells: { a: number; b: number; l: string; /** over the stairs from below */ hole: boolean; /** where the next stairs stand */ up: boolean }[];
+  kind: string;
+  /** the stairs up from here: cell, and the way you face to climb them */
+  stair: number[] | null;
+  /** the stairs that arrive: their cell, and which way you step off */
+  well: number[] | null;
+  /** cells with a door or the end of a stair in them */
+  keep: Set<string>;
+  roof?: boolean;
+}
 type Build = (n: number, w: [number, number], d: [number, number], fl: [number, number], opt?: { shop?: boolean; flat?: boolean; open?: boolean; face?: number; gap?: number; rmin?: number }) => void;
 /** which places are laid out by a method of their own */
 const NEW = { frost: 'frost', souk: 'souk', city: 'city', fair: 'fair', court: 'court', marsh: 'marsh', keep: 'keep', star: 'star' } as const;

@@ -31,7 +31,7 @@ export class Search {
     return Math.max(a, b) + 0.414 * Math.min(a, b) + Math.abs(y - this.to.y) * 1.3;
   }
   private node(x: number, y: number, z: number, g: number, from: number) {
-    const k = ((x + 512) * 1024 + z + 512) * 512 + clamp(Math.round(y * 2) + 20, 0, 511), was = this.at.get(k), h = this.h(x, y, z);
+    const k = ((x + HALF) * HALF * 2 + z + HALF) * 512 + clamp(Math.round(y * 2) + 20, 0, 511), was = this.at.get(k), h = this.h(x, y, z);
     if (was !== undefined) {
       if (this.shut[was] || this.g[was] <= g) return;
       this.g[was] = g;
@@ -85,14 +85,14 @@ export class Search {
         if (Math.abs(nx) > HALF - 6 || Math.abs(nz) > HALF - 6) continue;
         let ny = S.floorAt(nx, nz, y + 0.95, 0.12).y, c = l;
         if (ny > y + 0.65) c += 0.3;
-        if (S.clear(nx, ny, nz, 0.3, 1.6)) {
+        if (S.clear(nx, ny, nz, 0.3, 1.6, true)) {
           const d = ny - y;
           if (d < -9) continue;
           if (d < -1) c += 0.5 - d * 0.25;
         } else {
           if (dx && dz) continue;
           ny = S.floorAt(nx, nz, y + 2.25, 0.12).y;
-          if (ny < y + 0.6 || !S.clear(nx, ny, nz, 0.3, 1.6) || !S.clear(x, ny, z, 0.2, 1.1)) continue;
+          if (ny < y + 0.6 || !S.clear(nx, ny, nz, 0.3, 1.6, true) || !S.clear(x, ny, z, 0.2, 1.1, true)) continue;
           c += 2.6;
         }
         if (ny < -0.9) (c *= 2.6), (ny = -1.1);

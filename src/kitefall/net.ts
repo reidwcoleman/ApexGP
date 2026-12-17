@@ -10,7 +10,7 @@ import type { Skiff } from './ways.ts';
  * hit); everyone moves themselves and says where they are. One reliable line per guest: what happened,
  * in order, and a dozen times a second where everybody is.
  */
-const PREFIX = 'kitefall-v4-', ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAX = 8;
+const PREFIX = 'kitefall-v5-', ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAX = 8;
 const HELD = ['axe', ...Object.keys(WEAPONS), ...Object.keys(ITEMS)];
 export interface CrewOpts { together: boolean }
 interface Bag { s: Actor['slots']; a: Actor['ammo']; m: Actor['mats']; g?: number }
@@ -151,7 +151,7 @@ export class Net {
       // (they speak only for themselves)
       if ('by' in q && q.by !== a.id && q.t !== 'hurt') return;
       if (['heal', 'hook', 'ride', 'alight', 'flare', 'wear', 'cast', 'land'].includes(q.t) && q.id !== a.id) return;
-      if (['place', 'edit', 'mend', 'hitP', 'hitW', 'hurt', 'chest', 'take', 'drop', 'shot', 'shell', 'heal', 'up', 'recall', 'ping', 'hook', 'ride', 'alight', 'hitV', 'flare', 'buy', 'light', 'wear', 'cast', 'land'].includes(q.t)) g.m.apply(q);
+      if (['place', 'edit', 'mend', 'hitP', 'hitW', 'hurt', 'chest', 'take', 'drop', 'shot', 'shell', 'heal', 'up', 'recall', 'ping', 'hook', 'ride', 'alight', 'hitV', 'flare', 'buy', 'light', 'door', 'wear', 'cast', 'land'].includes(q.t)) g.m.apply(q);
     }
   }
   private lost(c: DataConnection) {

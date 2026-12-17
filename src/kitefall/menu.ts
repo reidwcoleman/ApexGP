@@ -249,6 +249,8 @@ export class Menu {
     rs.onclick = () => (this.stop?.(), standard(), g.hud.rekey(), list(), g.snd.play('ui'));
     const set = el('div', 'opts two', '', sc);
     set.append(this.seg('Show keys while playing', [['On', true], ['Off', false]], prefs.guide, (v) => (prefs.guide = v)));
+    set.append(this.seg('Let go to confirm an edit', [['On', true], ['Off', false]], prefs.relEdit, (v) => (prefs.relEdit = v)));
+    set.append(this.seg('One-press edits', [['On', true], ['Off', false]], prefs.easyEdit, (v) => (prefs.easyEdit = v)));
     set.append(this.seg('Full screen while playing', [['On', true], ['Off', false]], prefs.full, (v: boolean) => ((prefs.full = v), !v && document.fullscreenElement && void document.exitFullscreen())));
     const sl = el('div', 'sliders', '', sc);
     const range = (n: string, v: number, lo: number, hi: number, f: (v: number) => void) => {

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { G, H, HALF, lerp } from './shared.ts';
 import { Island, type PropSpec } from './island.ts';
 import { Solids, BOX, CYL, type Solid } from './solids.ts';
-import { MAT, Structure, type Piece, type Mat } from './structure.ts';
+import { leafOf, MAT, Structure, type Piece, type Mat } from './structure.ts';
 import { DAYS, Shade, SUN, U, bakeMaps, dress, loadArrays, patchChunks } from './look.ts';
 import { Pool, type Inst } from './pool.ts';
 import { Geo } from './geo.ts';
@@ -125,6 +125,7 @@ export class World {
     step(0.6, 'Building the towns');
     this.built.onAdd = (p) => this.showPiece(p);
     this.built.onChange = (p) => this.stain(p);
+    this.built.onDoor = (p) => this.turnDoor(p);
     this.built.onGone = (p) => {
       this.hidePiece(p);
       if (p.dead && p.static) for (const q of this.held.get(p.key) ?? []) this.fellProp(q);
@@ -217,6 +218,7 @@ export class World {
     }
     p.slot = slot;
     this.stain(p);
+    this.hang(p);
   }
   private stain(p: Piece) {
     const s = p.slot as { inst: Inst } | null;
@@ -231,6 +233,43 @@ export class World {
     if (s) s.q.remove(s.inst);
     if (s?.foot) s.q2!.remove(s.foot);
     p.slot = null;
+    const d = this.doors.get(p);
+    if (d) d.q.remove(d.inst), this.doors.delete(p), this.moving.delete(p);
+  }
+  // ------------------------------------------------------------------------------- doors
+  private doors = new Map<Piece, { q: Pool; inst: Inst; a: number; w: number; x: number }>();
+  private moving = new Set<Piece>();
+  private hang(p: Piece) {
+    const l = leafOf(p);
+    if (!l) return;
+    const w = l[2] - l[0], skin = p.skin[0] === 'b' && p.skin !== 'brick' ? p.skin : 'house', k = `leaf|${skin}|${w.toFixed(3)}`;
+    let q = this.pieceP.get(k);
+    if (!q) {
+      q = new Pool(this.scene, [[{ geo: pieceGeo('leaf', skin, w.toFixed(3), 0).build(), mat: this.paint, alt: this.fresh, far: 34, shadow: true }], [{ geo: pieceGeo('leaf', skin, w.toFixed(3), 1).build(), mat: this.plain, alt: this.fresh, far: 260, shadow: true }]], 64);
+      this.pieceP.set(k, q);
+      this.pools.push(q);
+    }
+    const t = lin([0x2f6f7c, 0xb8483a, 0x4f7a4a, 0xc98a2a, 0x4f5f8c][(p.i * 7 + p.k * 3) % 5]), inst = q.add(new THREE.Matrix4(), 1.6, [t[0], t[1], t[2], 1]);
+    this.doors.set(p, { q, inst, a: p.open ? 1 : 0, w, x: l[0] });
+    this.swung(p);
+  }
+  private swung(p: Piece) {
+    const d = this.doors.get(p)!, m = World.pieceMatrix('wall', p.i, p.j, p.k, p.rot).multiply(new THREE.Matrix4().makeTranslation(d.x, 0, 0)).multiply(new THREE.Matrix4().makeRotationY(d.a * 1.72));
+    d.inst.m.set(m.elements);
+    Object.assign(d.inst, { x: m.elements[12], y: m.elements[13] + 1, z: m.elements[14] });
+    d.q.dirty = true;
+  }
+  private turnDoor(p: Piece) {
+    if (this.doors.has(p)) this.moving.add(p);
+  }
+  swingDoors(dt: number) {
+    for (const p of this.moving) {
+      const d = this.doors.get(p), to = p.open ? 1 : 0;
+      if (!d) { this.moving.delete(p); continue; }
+      d.a += Math.sign(to - d.a) * Math.min(Math.abs(to - d.a), dt * 5);
+      this.swung(p);
+      if (d.a === to) this.moving.delete(p);
+    }
   }
 
   // ------------------------------------------------------------------------------- props
@@ -356,6 +395,7 @@ export class World {
     U.uBody.value.copy(focus);
     this.sea.position.set(cam.position.x, 0, cam.position.z);
     this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    this.swingDoors(dt);
     for (const o of this.spins) o.m.rotation[o.axis] = t * o.v;
     for (const o of this.sails) o.children[0].rotation.z = t * 0.55 + o.position.x;
     if (this.sun.castShadow) {

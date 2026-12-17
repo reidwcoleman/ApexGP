@@ -363,7 +363,7 @@ export class Bots {
       const base = { ar: 10, shotgun: 9.5, smg: 8.5, sniper: 6.5, launcher: 6, pistol: 4 }[W.kind], twin = a.slots.filter((q) => q && q.id !== id && WEAPONS[q.id]?.kind === W.kind).length + (a.slots.filter((q) => q?.id === id).length > 1 ? 1 : 0);
       return (base + tier * 2.4) * (twin ? 0.5 : 1);
     }
-    return { bream: 6.5, sprat: 5, gale: 2.5, bush: 2, rod: 0, broth: 7.5, tonic: 8, dram: 7, wraps: 5.5, jar: 4, grapnel: 5.5, updraft: 3.5, nest: 5, flare: 6 }[id] ?? 1;
+    return { bream: 6.5, sprat: 5, gale: 2.5, spring: 2, thorn: 2, bush: 2, rod: 0, broth: 7.5, tonic: 8, dram: 7, wraps: 5.5, jar: 4, grapnel: 5.5, updraft: 3.5, nest: 5, flare: 6 }[id] ?? 1;
   }
   private worst(a: Actor): { n: number; v: number } {
     let n = -1, v = 1e9;

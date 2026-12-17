@@ -3,11 +3,12 @@ import { G, H, HALF, angDiff, clamp, damp, lerp, sstep } from './shared.ts';
 import { U } from './look.ts';
 import { POIS, type PieceKind } from './island.ts';
 import { World, type Prop, type Quality } from './world.ts';
-import { tilesOut, type Piece, type Mat } from './structure.ts';
+import { fits, leafOf, pathOf, tilesOut, type Piece, type Mat } from './structure.ts';
 import { Post } from './post.ts';
 import { Cast } from './cast.ts';
 import { Avatar, loadClips, type Pose } from './avatar.ts';
-import { AMMO, ITEMS, TIERS, WEAPONS, heldGeo, kiteGeo } from './arms.ts';
+import { AMMO, ITEMS, TIERS, WEAPONS, heldGeo, kiteGeo, trapGeo } from './arms.ts';
+import { Geo } from './geo.ts';
 import { Actor, Match, emptyInput, type Act, type Chest, type Drop, type Input } from './match.ts';
 import { Bots } from './bots.ts';
 import { Fx } from './fx.ts';
@@ -25,13 +26,13 @@ import { Progress, KITES, TRAILS } from './progress.ts';
 import { skiffGeo, type Skiff } from './ways.ts';
 
 const V = THREE.Vector3;
-export interface Prefs { skin: string; name: string; level: number; sens: number; music: number; sfx: number; crew: number; invert: boolean; mode: number; together: boolean; fill: boolean; bare: boolean; keys: Partial<Record<Do, string>>; guide: boolean; full: boolean }
+export interface Prefs { skin: string; name: string; level: number; sens: number; music: number; sfx: number; crew: number; invert: boolean; mode: number; together: boolean; fill: boolean; bare: boolean; /** letting go of the button confirms an edit */ relEdit: boolean; /** one press cuts what you're looking at */ easyEdit: boolean; keys: Partial<Record<Do, string>>; guide: boolean; full: boolean }
 export interface Mate { id: number; name: string; skin: string; kite: number; trail: number; team?: number }
 const KEY = 'kitefall.v1';
-export const prefs: Prefs = { skin: 'juno', name: '', level: 3, sens: 1, music: 0.55, sfx: 0.9, crew: 40, invert: false, mode: 0, together: true, fill: true, bare: false, keys: {}, guide: true, full: true, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
+export const prefs: Prefs = { skin: 'juno', name: '', level: 3, sens: 1, music: 0.55, sfx: 0.9, crew: 40, invert: false, mode: 0, together: true, fill: true, bare: false, relEdit: false, easyEdit: false, keys: {}, guide: true, full: true, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
 export const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* private window */ } };
 const EMOTE = ['wave', 'dance', 'cheer3', 'clap'];
-const HOW: Record<string, string> = { skiff: 'ran down', fall: 'misjudged a drop', squall: 'was taken by the squall', blast: 'blew away', axe: 'chopped', '': 'sent home' };
+const HOW: Record<string, string> = { skiff: 'ran down', fall: 'misjudged a drop', squall: 'was taken by the squall', blast: 'blew away', thorn: 'caught out', axe: 'chopped', '': 'sent home' };
 
 export class Game {
   r: THREE.WebGLRenderer;
@@ -411,6 +412,8 @@ export class Game {
   private clearMatch() {
     for (const o of this.bushes.values()) o.removeFromParent();
     for (const q of this.casts.values()) q.o.removeFromParent();
+    for (const o of this.trapM.values()) o.removeFromParent();
+    this.trapM.clear();
     this.bushes.clear();
     this.casts.clear();
     for (const a of this.av.values()) a.dispose();
@@ -726,6 +729,9 @@ export class Game {
       case 'vent': S.play('vent', [a.x, a.y, a.z]); break;
       case 'heal': if (a.id === me.id) S.play('healed'); else S.play('use', this.placeOf(a.id)); { const v = m.byId.get(a.id); if (v) fx.burst(10, () => ({ x: v.b.x + (Math.random() - 0.5) * 0.8, y: v.b.y + Math.random() * 1.4, z: v.b.z + (Math.random() - 0.5) * 0.8, vy: 1.4, life: 0.8, s0: 0.07, s1: 0.02, kind: 1, r: ITEMS[a.item].sh ? 0.4 : 1.6, g: 3, b: ITEMS[a.item].sh ? 2.8 : 0.6 })); } break;
       case 'buy': { const s = m.shops.find((q) => q.p.id === a.id); if (s) S.play('chest', a.by === me.id ? null : [s.p.x, s.p.y, s.p.z]); break; }
+      case 'door': { const p = this.w.built.byId.get(a.id); if (p) S.play('wood', a.by === me.id ? null : [p.i * G - HALF, p.j * H + 1, p.k * G - HALF], 0.55); break; }
+      case 'trap': S.play('place', [a.x, a.y, a.z]); break;
+      case 'snap': { const q = m.traps.find((o) => o.id === a.id); if (q) S.play('metal', [q.x, q.y, q.z]); break; }
       case 'light': { const f = m.fires.find((q) => q.p.id === a.id); if (f) S.play('vent', [f.p.x, f.p.y, f.p.z], 0.5); if (a.by === me.id) this.prog.add('fire'); break; }
       case 'gust':
         S.play('vent', [a.x, a.y, a.z]);
@@ -1104,21 +1110,24 @@ export class Game {
     this.placeT -= dt;
     this.hud.buildBar(a.build, this.kind);
     if (!a.build || a.air || a.swim) return void (this.ghost.visible = false);
-    const g = Match.ghost(a, this.kind, this.pitch, this.turn), key = this.kind + (this.kind === 'cone' ? '' : '');
+    const g = Match.ghost(a, this.kind, this.pitch, this.turn), shape = this.preV(this.kind, g.r), key = this.kind + shape;
     if (this.ghost.userData.k !== key) {
       this.ghost.geometry.dispose();
-      this.ghost.geometry = pieceGeo(this.kind, 'bwood', 'solid', 1).build();
+      this.ghost.geometry = pieceGeo(this.kind, 'bwood', shape, 1).build();
       this.ghost.userData.k = key;
     }
-    World.pieceMatrix(this.kind, g.i, g.j, g.l, g.r, this.ghost.matrix);
+    if (this.ed?.blue) return void (this.ghost.visible = false);
+    World.pieceMatrix(this.kind, g.i, g.j, g.l, shape[0] === 'p' ? 0 : g.r, this.ghost.matrix);
     this.ghost.matrixAutoUpdate = false;
     this.ghost.matrixWorldNeedsUpdate = true;
+    // out of one material: on to the next that there's enough of
+    if (a.mats[this.mat] < 10) this.mat = (['wood', 'stone', 'metal'] as Mat[]).find((q) => a.mats[q] >= 10) ?? this.mat;
     const B = this.w.built, taken = !!B.get(this.kind, g.i, g.j, g.l, g.r), ok = !taken && B.supported(this.kind, g.i, g.j, g.l, g.r) && a.mats[this.mat] >= 10;
     this.ghost.visible = !taken;
     this.ghostM.color.set(ok ? 0x58c8ff : 0xff5a44);
     this.ghostM.opacity = 0.3 + Math.sin(this.t * 6) * 0.05;
     if (i.fire && ok && this.placeT <= 0) {
-      if (this.m!.raise(a, this.kind, g.i, g.j, g.l, g.r, this.mat)) (this.placeT = 0.09), (this.shake = Math.min(1, this.shake + 0.05));
+      if (this.m!.raise(a, this.kind, g.i, g.j, g.l, g.r, this.mat, shape)) (this.placeT = 0.09), (this.shake = Math.min(1, this.shake + 0.05));
     } else if (i.fire && this.hits.has('Click') && !ok) {
       this.snd.play('no');
       if (a.mats[this.mat] < 10) {
@@ -1129,7 +1138,7 @@ export class Game {
   }
   // ------------------------------------------------------------------------------- editing
   /** the piece being cut, and which of its tiles are to go */
-  private ed: { p: Piece; m: number; n: number; paint: boolean | null } | null = null;
+  private ed: { p: Piece; m: number; n: number; paint: boolean | null; path: number[]; was: string; blue: boolean; held: boolean; r: number } | null = null;
   private edM: THREE.InstancedMesh | null = null;
   private ours(p: Piece, a: Actor) {
     const o = this.m!.byId.get(p.owner);
@@ -1185,49 +1194,93 @@ export class Game {
     if (a.cur === n + 1) (a.cur = 0), (a.reload = a.use = 0);
     this.snd.play('ui');
   }
-  /** pick up the piece you're looking at; the same key again, and it's cut */
+  /** shapes chosen before a piece goes up, kept for each kind until they're reset; stairs remember which way they were drawn facing */
+  private pre: Record<PieceKind, { v: string; r: number }> = { wall: { v: 'solid', r: 0 }, floor: { v: 'solid', r: 0 }, ramp: { v: 'solid', r: 0 }, cone: { v: 'solid', r: 0 } };
+  private preV(kind: PieceKind, r: number): string {
+    const q = this.pre[kind], path = kind === 'ramp' ? pathOf(q.v) : null;
+    if (!path) return q.v;
+    // turned with the player: a quarter at a time
+    const t = (c: number) => (c >> 1) + (1 - (c & 1)) * 2;
+    let l = path;
+    for (let n = (r - q.r + 4) % 4; n > 0; n--) l = l.map(t);
+    return 'p' + l.join('');
+  }
+  /** pick up the piece you're looking at; the same key again, and it's cut. With a blueprint in hand, the blueprint */
   private edit(a: Actor) {
-    if (this.ed) return this.cut(this.ed.m);
+    if (this.ed) return this.cut();
     if (a.air || a.down || a.ride || a.rope || a.swim) return;
-    const best = this.facing(a);
-    if (!best) return void this.snd.play('no');
-    if (best.kind === 'ramp') {
-      this.m!.act({ t: 'edit', id: best.id, v: 'r' + ((best.rot + 1) % 4) });
-      return void this.snd.play('place', null, 0.7);
+    let p = a.build ? null : this.facing(a), blue = false;
+    if (a.build) {
+      const g = Match.ghost(a, this.kind, this.pitch, this.turn);
+      p = { kind: this.kind, i: g.i, j: g.j, k: g.l, rot: g.r, v: this.preV(this.kind, g.r), skin: 'bwood', tint: 0, dead: false } as Piece;
+      blue = true;
     }
-    this.ed = { p: best, m: tilesOut(best.v), n: best.kind === 'wall' ? 3 : 2, paint: null };
-    a.build = false;
+    if (!p) return void this.snd.play('no');
+    const n = p.kind === 'wall' ? 3 : 2;
+    this.ed = { p, m: p.kind === 'ramp' ? 0 : tilesOut(p.v), n, paint: null, path: p.kind === 'ramp' ? pathOf(p.v) ?? [] : [], was: p.v, blue, held: false, r: p.rot };
+    if (prefs.easyEdit && !blue) return this.oneCut(p);
+    if (!blue) a.build = false;
     this.snd.play('ui');
+  }
+  /** the one-press edit: a door, a window, a hatch, a turn of the stairs, by where you're looking */
+  private oneCut(p: Piece) {
+    const e = this.ed!, h = this.onPiece(p, this.camP, this.sight()), n = h ? h.n : 4;
+    if (p.v !== 'solid' && p.kind !== 'ramp') e.m = 0;
+    else if (p.kind === 'wall') e.m = n < 6 && n % 3 === 1 ? 18 : n < 3 ? 9 << n % 3 : 1 << n;
+    else if (p.kind !== 'ramp') e.m = 1 << n;
+    else if (p.v !== 'solid') e.path = [];
+    this.cut();
   }
   /** where a line crosses a piece's own sheet, and which tile that is */
   private onPiece(p: Piece, o: THREE.Vector3, d: THREE.Vector3): { t: number; x: number; y: number; z: number; n: number } | null {
-    const x0 = p.i * G - HALF, y0 = p.j * H, z0 = p.k * G - HALF;
-    if (p.kind === 'ramp') {
-      const h = this.w.solids.ray(o.x, o.y, o.z, d.x, d.y, d.z, 9);
-      return h && h.solid?.ref === p ? { t: h.t, x: h.x, y: h.y, z: h.z, n: 0 } : null;
-    }
-    const wall = p.kind === 'wall', den = wall ? (p.rot ? d.x : d.z) : d.y;
+    const x0 = p.i * G - HALF, y0 = p.j * H, z0 = p.k * G - HALF, wall = p.kind === 'wall', S = this.sheet(p);
+    // the sheet is level or leans: its height is y0 + S[0] + S[1] * across + S[2] * along
+    const den = wall ? (p.rot ? d.x : d.z) : d.y - S[1] * d.x - S[2] * d.z;
     if (Math.abs(den) < 1e-4) return null;
-    const t = (wall ? (p.rot ? x0 - o.x : z0 - o.z) : y0 - o.y) / den, x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t;
+    const t = (wall ? (p.rot ? x0 - o.x : z0 - o.z) : y0 + S[0] + S[1] * (o.x - x0) + S[2] * (o.z - z0) - o.y) / den, x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t;
     if (t < 0) return null;
     const u = (wall && p.rot ? z - z0 : x - x0) / G, v = wall ? (y - y0) / H : (z - z0) / G, n = wall ? 3 : 2;
     if (u < 0 || v < 0 || u >= 1 || v >= 1) return null;
     return { t, x, y, z, n: Math.floor(v * n) * n + Math.floor(u * n) };
   }
+  private sheet(p: Pick<Piece, 'kind' | 'v' | 'rot'>): [number, number, number] {
+    if (p.kind === 'cone') return [H * 0.3, 0, 0];
+    if (p.kind !== 'ramp') return [0, 0, 0];
+    if (p.v !== 'solid') return [H * 0.4, 0, 0];
+    const s = H / G;
+    return p.rot === 0 ? [0, 0, s] : p.rot === 1 ? [0, s, 0] : p.rot === 2 ? [H, 0, -s] : [H, -s, 0];
+  }
   private editing(a: Actor, i: Input) {
     const e = this.ed!, p = e.p, far = Math.hypot(p.i * G - HALF + 2 - a.b.x, p.j * H + 1.6 - a.eye, p.k * G - HALF + 2 - a.b.z) > 8.5;
-    if (p.dead || far || a.down || a.air || a.ride || a.build) return this.endEdit();
-    // click tiles out and back in, or drag across several; the other button puts them all back
+    if (p.dead || far || a.down || a.air || a.ride || (a.build && !e.blue)) return this.endEdit();
+    // click tiles out and back in, or drag across several; for stairs, drag along the way they should climb. The other button puts it all back
     const h = this.onPiece(p, this.camP, this.sight()), on = h ? h.n : -1, bit = on < 0 ? 0 : 1 << on;
-    if (!i.fire) e.paint = null;
-    else if (bit) {
-      e.paint ??= !(e.m & bit);
-      const was = e.m;
-      e.m = e.paint ? e.m | bit : e.m & ~bit;
-      if (e.m !== was) this.snd.play('ui');
+    if (!i.fire) {
+      e.paint = null;
+      if (e.held && prefs.relEdit) return (i.fire = false), this.cut();
+      e.held = false;
+    } else if (bit) {
+      if (p.kind === 'ramp') {
+        if (!e.held) e.path = [];
+        const l = e.path, last = l[l.length - 1];
+        if (!l.length || ([1, 2].includes(last ^ on) && !l.includes(on))) l.push(on), this.snd.play('ui');
+        else if (l.length > 1 && l[l.length - 2] === on) l.pop(), this.snd.play('ui');
+      } else {
+        e.paint ??= !(e.m & bit);
+        const was = e.m;
+        e.m = e.paint ? e.m | bit : e.m & ~bit;
+        if (e.m !== was) this.snd.play('ui');
+      }
+      e.held = true;
     }
     i.fire = false;
-    if (i.aim) (i.aim = false), e.m && this.snd.play('ui'), (e.m = 0);
+    if (i.aim) {
+      i.aim = false;
+      if (e.m || e.path.length) this.snd.play('ui');
+      e.m = 0;
+      e.path = [];
+      if (prefs.relEdit) return this.cut();
+    }
     const M = (this.edM ??= (() => {
       const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5, depthWrite: false, depthTest: false, fog: false, toneMapped: false }), 9);
       m.setColorAt(0, new THREE.Color());
@@ -1235,26 +1288,41 @@ export class Game {
       m.frustumCulled = false;
       this.w.scene.add(m);
       return m;
-    })()), n = e.n, base = World.pieceMatrix(p.kind, p.i, p.j, p.k, p.rot), q = new THREE.Matrix4(), c = new THREE.Color(), w = G / n, v = p.kind === 'wall' ? H / n : G / n;
+    })()), n = e.n, flat = p.kind !== 'wall', base = flat ? new THREE.Matrix4().makeTranslation(p.i * G - HALF, p.j * H, p.k * G - HALF) : World.pieceMatrix(p.kind, p.i, p.j, p.k, p.rot), q = new THREE.Matrix4(), c = new THREE.Color(), w = G / n, v = flat ? G / n : H / n, S = this.sheet(p);
     M.visible = true;
     M.count = n * n;
     for (let k = 0; k < n * n; k++) {
-      const u0 = (k % n) * w + w / 2, v0 = Math.floor(k / n) * v + v / 2, gone = !!(e.m & (1 << k)), s = gone ? 0.42 : 0.94;
-      if (p.kind === 'wall') q.makeScale(w * s, v * s, 0.3).setPosition(u0, v0, 0);
-      else q.makeScale(w * s, 0.16, v * s).setPosition(u0, 0.02, v0);
+      const u0 = (k % n) * w + w / 2, v0 = Math.floor(k / n) * v + v / 2, step = e.path.indexOf(k), gone = p.kind === 'ramp' ? step >= 0 : !!(e.m & (1 << k)), s = gone ? (p.kind === 'ramp' ? 0.9 - step * 0.09 : 0.42) : 0.94;
+      if (!flat) q.makeScale(w * s, v * s, 0.3).setPosition(u0, v0, 0);
+      else {
+        // laid along the sheet, so it lies on a full flight of stairs
+        q.set(w * s, 0, 0, u0, S[1] * w * s, 0.16, S[2] * v * s, 0.02 + S[0] + S[1] * u0 + S[2] * v0, 0, 0, v * s, v0, 0, 0, 0, 1);
+      }
       M.setMatrixAt(k, q.premultiply(base));
-      if (gone) c.setRGB(1.5, 0.5, 0.16);
+      if (gone) c.setRGB(1.5, 0.5 + Math.max(0, step) * 0.28, 0.16);
       else c.setRGB(0.12, 0.62, 0.78);
       M.setColorAt(k, k === on ? c.multiplyScalar(1.7) : c);
     }
     M.instanceMatrix.needsUpdate = M.instanceColor!.needsUpdate = true;
   }
-  private cut(m: number) {
-    const e = this.ed!, all = (1 << (e.n * e.n)) - 1;
+  private cut() {
+    const e = this.ed!, p = e.p, m = e.m, all = (1 << (e.n * e.n)) - 1;
     this.endEdit();
-    if (e.p.dead || m === all) return void this.snd.play('no');
-    if (tilesOut(e.p.v) === m) return void this.snd.play('ui');
-    this.m!.act({ t: 'edit', id: e.p.id, v: m ? (e.n === 3 ? 'm' : 'q') + m : 'solid' });
+    let v = 'solid';
+    if (p.kind === 'ramp') {
+      if (e.path.length > 1) v = 'p' + e.path.join('');
+      // (nothing drawn: a full flight, turned a quarter if that's what it was already)
+      else v = e.blue ? 'solid' : 'r' + (e.was === 'solid' ? (p.rot + 1) % 4 : p.rot);
+    } else if (p.kind === 'cone') v = m ? 'c' + m : 'solid';
+    else if (m === all) return void this.snd.play('no');
+    else v = m ? (e.n === 3 ? 'm' : 'q') + m : 'solid';
+    if (p.dead || !fits(p.kind, v)) return void this.snd.play('no');
+    if (e.blue) {
+      this.pre[p.kind] = { v, r: e.r };
+      return void this.snd.play('place', null, 0.7);
+    }
+    if (v === e.was || (tilesOut(e.was) === m && p.kind !== 'ramp')) return void this.snd.play('ui');
+    this.m!.act({ t: 'edit', id: p.id, v });
     this.snd.play('place', null, 0.7);
     this.prog.add('cut');
   }
@@ -1262,11 +1330,23 @@ export class Game {
     this.ed = null;
     if (this.edM) this.edM.visible = false;
   }
+  /** the door within arm's length, if you're facing it */
+  private doorway(a: Actor): Piece | null {
+    const b = a.b, I = Math.floor((b.x + HALF) / G), K = Math.floor((b.z + HALF) / G), J = Math.floor((b.y + 0.6) / H), B = this.w.built;
+    let best: Piece | null = null, bd = 2.5;
+    for (let k = K - 1; k <= K + 1; k++) for (let i = I - 1; i <= I + 1; i++) for (const rot of [0, 1]) {
+      const p = B.get('wall', i, J, k, rot), l = p && leafOf(p);
+      if (!p || !l) continue;
+      const u = (l[0] + l[2]) / 2, x = i * G - HALF + (rot ? 0 : u) - b.x, z = k * G - HALF + (rot ? u : 0) - b.z, d = Math.hypot(x, z);
+      if (d < bd && (d < 0.9 || (x * Math.sin(this.yaw) + z * Math.cos(this.yaw)) / d > 0.35)) (bd = d), (best = p);
+    }
+    return best;
+  }
   private reachFor(a: Actor, go: boolean) {
     const m = this.m!, b = a.b, d = new V(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     let best = 1e9, dr: Drop | null = null, ch: Chest | null = null;
     const say = (k: string, t: string) => this.hud.hint(k, t), held = this.on('use');
-    if (this.ed) return void (say(key('edit'), 'Confirm the edit. Click tiles out first; right click resets'), this.hud.prog('', 0));
+    if (this.ed) return void (say(key('edit'), this.ed.p.kind === 'ramp' ? 'Confirm. Drag across two, three or four tiles, the way the stairs should climb' : this.ed.p.kind === 'cone' ? 'Confirm. Click corners to pull them up; right click resets' : 'Confirm the edit. Click tiles out first; right click resets'), this.hud.prog('', 0));
     if (a.down) return void (say('', 'Crawl to a friend'), this.hud.prog(m.actors.some((q) => q.lifting === a.id) ? 'Being helped up' : 'Fading', m.actors.find((q) => q.lifting === a.id)?.lift ?? a.hp / 100));
     if (a.ride) {
       if (go) m.act({ t: 'alight', id: a.id });
@@ -1340,6 +1420,10 @@ export class Game {
       if (go && !this.asked.has(dr.id)) this.asked.add(dr.id), m.act({ t: 'take', id: dr.id, by: a.id }), this.prog.add('eat');
     } else if (!dr && !a.air && !a.swim && this.serve(a, go)) {
       // (a shop, a bench or a fire)
+    } else if (!dr && !a.air && !a.swim && this.doorway(a)) {
+      const p = this.doorway(a)!;
+      this.hud.hint(key('use'), p.open ? 'Close the door' : 'Open the door');
+      if (go) m.act({ t: 'door', id: p.id, on: !p.open, by: a.id });
     } else if (dr) {
       const W = WEAPONS[dr.item], full = !m.fits(a, dr), n = W ? W.name : ITEMS[dr.item].name;
       this.hud.hint(key('use'), `${full ? 'Swap for' : 'Take'} <span style="color:${TIERS[dr.tier].css}">${W ? TIERS[dr.tier].name + ' ' : ''}${n}</span>${dr.n > 1 ? ' ×' + dr.n : ''}`);
@@ -1522,6 +1606,8 @@ export class Game {
   }
   private strong?: [THREE.BufferGeometry, THREE.BufferGeometry];
   private bushG?: THREE.BufferGeometry;
+  private trapM = new Map<number, THREE.Mesh>();
+  private trapG: Record<string, THREE.BufferGeometry> = {};
   private bushes = new Map<number, THREE.Mesh>();
   private casts = new Map<number, { o: THREE.Mesh; x: number; z: number; t: number }>();
   /** fires, fish, lines in the water, captains' crowns and walking bushes */
@@ -1538,6 +1624,21 @@ export class Game {
       for (let n = 0; n < 3; n++) { const u = (t * 0.45 + n / 3) % 1; fx.now({ x: s.x, y: 0.12, z: s.z, s0: 0.5 + u * 2.6, kind: 4, r: 0.8, g: 1, b: 1, a: (1 - u) * 0.5 }); }
       if (Math.random() < dt * 0.6) fx.burst(8, () => ({ x: s.x + (Math.random() - 0.5) * 2, y: 0.15, z: s.z + (Math.random() - 0.5) * 2, vx: (Math.random() - 0.5) * 2, vy: 3 + Math.random() * 2, vz: (Math.random() - 0.5) * 2, life: 0.6, s0: 0.12, s1: 0.04, r: 0.85, g: 0.95, b: 1, a: 0.8 }));
     }
+    for (const q of m.traps) {
+      if (!near(q.x, q.z, 120)) continue;
+      const k = q.k + (q.shut > m.t ? 1 : 0), o = this.trapM.get(q.id);
+      if (!o || o.userData.k !== k) {
+        const G2 = (this.trapG[k] ??= (() => { const g = new Geo(); trapGeo(g, q.k, 0.95, q.shut > m.t); const b = g.build(); b.setAttribute('iTint', new THREE.BufferAttribute(new Float32Array(b.getAttribute('position').count * 4).fill(1), 4)); return b; })());
+        o?.removeFromParent();
+        const n = new THREE.Mesh(G2, this.w.paint);
+        n.position.set(q.x, q.y + 0.01, q.z);
+        n.castShadow = n.receiveShadow = true;
+        n.userData.k = k;
+        this.w.scene.add(n);
+        this.trapM.set(q.id, n);
+      }
+    }
+    if (this.trapM.size) for (const [id, o] of this.trapM) if (!m.traps.some((q) => q.id === id)) o.removeFromParent(), this.trapM.delete(id);
     for (const [id, q] of this.casts) {
       const a = m.byId.get(id);
       q.t += dt;

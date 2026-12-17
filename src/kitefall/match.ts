@@ -2,7 +2,7 @@ import { G, H, HALF, angDiff, clamp, lerp, pick, rng, sstep, type Rng } from './
 import { POIS, type PieceKind, type Spot } from './island.ts';
 import type { Prop, World } from './world.ts';
 import type { Body, Hit } from './solids.ts';
-import { fits, type Mat, type Piece } from './structure.ts';
+import { fits, leafOf, type Mat, type Piece } from './structure.ts';
 import { CAPTAINS, FORAGE, anvilCost, offerOf, type Offer } from './trade.ts';
 import { AMMO, ITEMS, WEAPONS, type AmmoT } from './arms.ts';
 import { SKIFF_HP, ropeAt, sail, seatAt, skiff, type Skiff } from './ways.ts';
@@ -154,6 +154,9 @@ export type Act =
   | { t: 'well'; id: number; hp: number; sh: number }
   | { t: 'buy'; id: number; by: number }
   | { t: 'light'; id: number; by: number }
+  | { t: 'door'; id: number; on: boolean; by: number }
+  | { t: 'trap'; k: 'spring' | 'thorn'; x: number; y: number; z: number; by: number; id: number }
+  | { t: 'snap'; id: number }
   | { t: 'gust'; x: number; y: number; z: number }
   | { t: 'wear'; id: number; on: boolean }
   | { t: 'cast'; id: number; x: number; z: number }
@@ -191,6 +194,8 @@ export class Match {
   fires: { p: Prop; till: number }[] = [];
   springs: Prop[] = [];
   shoals: { x: number; z: number }[] = [];
+  /** what players have laid: boards that throw you, boards that bite */
+  traps: { id: number; k: 'spring' | 'thorn'; x: number; y: number; z: number; by: number; till: number; shut: number }[] = [];
   holds: { name: string; x: number; z: number; cap: number }[] = [];
   private seed = 0;
   private star: { x: number; z: number; y: number } | null = null;
@@ -478,6 +483,19 @@ export class Match {
         this.on(a);
         return this.apply({ t: 'drop', d: [{ id: 0, x: p.x + Math.sin(p.yaw) * 1.3, y: this.w.solids.floorAt(p.x + Math.sin(p.yaw) * 1.3, p.z + Math.cos(p.yaw) * 1.3, p.y + 1.5, 0.05).y, z: p.z + Math.cos(p.yaw) * 1.3, kind: o.kind, item: o.item, tier: o.tier, n: o.n, mag: o.mag }], fromX: p.x, fromY: p.y + 1, fromZ: p.z });
       }
+      case 'door': {
+        const p = B.byId.get(a.id);
+        if (!p || !leafOf(p) || !!p.open === a.on) return;
+        B.swing(p, a.on);
+        break;
+      }
+      case 'trap': {
+        if (this.traps.length > 60) this.traps.shift();
+        a.id = this.next++;
+        this.setTrap(a);
+        break;
+      }
+      case 'snap': { const q = this.traps.find((o) => o.id === a.id); if (!q) return; q.shut = this.t + 3.5; break; }
       case 'light': {
         const f = this.fires.find((q) => q.p.id === a.id);
         if (!f || f.till > this.t) return;
@@ -521,6 +539,9 @@ export class Match {
       case 'goneW': { const p = this.propById.get(a.id); if (p) this.w.fellProp(p); break; }
       case 'well': { const v = this.byId.get(a.id); if (v) (v.hp = a.hp), (v.sh = a.sh); break; }
       case 'buy': { const s = this.shops.find((q) => q.p.id === a.id); if (s) s.n++; break; }
+      case 'door': { const p = B.byId.get(a.id); if (p) B.swing(p, a.on); break; }
+      case 'trap': this.setTrap(a); break;
+      case 'snap': { const q = this.traps.find((o) => o.id === a.id); if (q) q.shut = this.t + 3.5; break; }
       case 'light': { const f = this.fires.find((q) => q.p.id === a.id); if (f) f.till = this.t + 26; break; }
       case 'gust': this.gust(a.x, a.y, a.z); break;
       case 'wear': { const v = this.byId.get(a.id); if (v) v.hide = a.on; break; }
@@ -695,7 +716,7 @@ export class Match {
     return { id, tier, mag: WEAPONS[id].mag };
   }
   private rollItem(): { id: string; n: number } {
-    const q = this.r(), id = q < 0.22 ? 'wraps' : q < 0.47 ? 'dram' : q < 0.63 ? 'tonic' : q < 0.69 ? 'broth' : q < 0.77 ? 'jar' : q < 0.81 ? 'gale' : q < 0.84 ? 'bush' : q < 0.87 ? 'rod' : q < 0.9 ? 'updraft' : q < 0.94 ? 'grapnel' : q < 0.985 ? 'nest' : 'flare';
+    const q = this.r(), id = q < 0.22 ? 'wraps' : q < 0.47 ? 'dram' : q < 0.63 ? 'tonic' : q < 0.69 ? 'broth' : q < 0.75 ? 'jar' : q < 0.775 ? 'spring' : q < 0.79 ? 'thorn' : q < 0.81 ? 'gale' : q < 0.84 ? 'bush' : q < 0.87 ? 'rod' : q < 0.9 ? 'updraft' : q < 0.94 ? 'grapnel' : q < 0.985 ? 'nest' : 'flare';
     return { id, n: ITEMS[id].drop };
   }
   private spill(c: Chest) {
@@ -737,6 +758,17 @@ export class Match {
     for (const s of this.shoals.slice(-2)) d.push({ id: 0, x: s.x - 22, y: this.w.isl.heightAt(s.x - 22, s.z), z: s.z, kind: 'i', item: 'rod', tier: 1, n: 1, mag: 0 });
     this.apply({ t: 'drop', d });
   }
+  private setTrap(a: { k: 'spring' | 'thorn'; x: number; y: number; z: number; by: number; id: number }) {
+    this.traps.push({ id: a.id, k: a.k, x: a.x, y: a.y, z: a.z, by: a.by, till: this.t + 150, shut: 0 });
+  }
+  /** walking into a shut door: bots put a hand out, and anybody at a run goes straight through */
+  private shoulder(a: Actor) {
+    if (a.b.wall <= 0 || (!a.bot && Math.hypot(a.b.vx, a.b.vz) < 5.4) || a.ride) return;
+    let p: Piece | null = null;
+    this.w.solids.near(a.b.x, a.b.z, 0.75, (s) => { if (s.door && s.y1 > a.b.y + 0.4 && s.y0 < a.b.y + 1.2) p = s.ref as Piece; });
+    if (p && this.t - this.knocked > 0.05) (this.knocked = this.t), this.act({ t: 'door', id: (p as Piece).id, on: true, by: a.id });
+  }
+  private knocked = -1;
   /** a key turns once */
   private unlock(by: number, k: string) {
     const v = this.byId.get(by), i = v ? v.keys.indexOf(k) : -1;
@@ -969,6 +1001,16 @@ export class Match {
       }
     }
     a.jumpHeld = i.jump;
+    this.shoulder(a);
+    for (const q of this.traps)
+      if (q.k === 'spring' && b.vy < 1 && (b.x - q.x) ** 2 + (b.z - q.z) ** 2 < 1.7 && Math.abs(b.y - q.y) < 0.5) {
+        b.vy = i.crouch ? 13 : 17.5;
+        b.ground = false;
+        a.soft = true;
+        a.slide = 0;
+        a.fallTop = b.y;
+        this.step?.(a, 'boing', 1);
+      }
     for (const s of this.springs)
       if (b.vy < 1 && (b.x - s.x) ** 2 + (b.z - s.z) ** 2 < 1.9 && b.y > s.y + 0.2 && b.y < s.y + 1) {
         b.vy = i.crouch ? 14 : 20;
@@ -1295,12 +1337,12 @@ export class Match {
     for (const q of hit as Set<Piece | Prop>) 'key' in q ? this.apply({ t: 'hitP', id: q.id, d: build, by }) : this.apply({ t: 'hitW', id: q.id, d: build, by });
   }
   /** build where a ghost stands */
-  raise(a: Actor, k: PieceKind, i: number, j: number, l: number, r: number, m: Mat): boolean {
+  raise(a: Actor, k: PieceKind, i: number, j: number, l: number, r: number, m: Mat, v?: string): boolean {
     if (this.bare || a.mats[m] < 10) return false;
     const B = this.w.built;
     if (B.get(k, i, j, l, r) || !B.supported(k, i, j, l, r)) return false;
     a.mats[m] -= 10;
-    this.act({ t: 'place', k, i, j, l, r, m, by: a.id });
+    this.act({ t: 'place', k, i, j, l, r, m, by: a.id, ...(v && v !== 'solid' && fits(k, v) ? { v } : {}) });
     return true;
   }
 
@@ -1331,6 +1373,13 @@ export class Match {
   private tending() {
     const d = Math.min(1, this.t - this.tendT);
     this.tendT = this.t;
+    for (let n = this.traps.length - 1; n >= 0; n--) {
+      const q = this.traps[n];
+      if (q.till < this.t) { this.traps.splice(n, 1); continue; }
+      if (q.k !== 'thorn' || q.shut > this.t) continue;
+      const who = this.byId.get(q.by), v = this.actors.find((a) => a.alive && !a.air && !a.ride && a.id !== q.by && !(who && this.friends(a, who)) && (a.b.x - q.x) ** 2 + (a.b.z - q.z) ** 2 < 1.5 && Math.abs(a.b.y - q.y) < 0.8);
+      if (v) this.apply({ t: 'snap', id: q.id }), this.apply({ t: 'hurt', id: v.id, d: 60, by: q.by, head: false, w: 'thorn' });
+    }
     for (const a of this.actors) {
       if (!a.alive || a.down || a.air) continue;
       if (a.hp < 100 && this.fires.some((f) => f.till > this.t && (f.p.x - a.b.x) ** 2 + (f.p.z - a.b.z) ** 2 < 20 && Math.abs(f.p.y - a.b.y) < 3)) this.better(a, 4 * d, 0);
@@ -1485,6 +1534,9 @@ export class Match {
         } else if (s.kind === 'gale') {
           gone = true;
           if (this.lead) this.apply({ t: 'gust', x, y: y + 0.2, z });
+        } else if (s.kind === 'spring' || s.kind === 'thorn') {
+          gone = true;
+          if (this.lead) this.apply({ t: 'trap', k: s.kind, x, y: this.w.solids.floorAt(x, z, y + 0.6, 0.1).y, z, by: s.by, id: 0 });
         } else if (s.kind === 'nest') {
           gone = true;
           if (this.lead) this.nest(x + (h?.nx ?? 0) * 0.4, y, z + (h?.nz ?? 0) * 0.4, s.by);

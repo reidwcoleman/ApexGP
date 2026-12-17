@@ -13,6 +13,10 @@ export interface Solid {
   ref: unknown;
   /** bodies pass, bullets don't (or neither: foliage) */
   soft?: boolean;
+  /** a roof with corners pulled up (bits: 1 x0z0, 2 x1z0, 4 x0z1, 8 x1z1) */
+  m?: number;
+  /** a door's leaf: pathfinding goes through it, since it can be opened */
+  door?: boolean;
   stamp: number;
 }
 export interface Hit {
@@ -36,6 +40,13 @@ export interface Body {
 export function surf(s: Solid, x: number, z: number): number {
   const u = clamp((x - s.x0) / (s.x1 - s.x0)), v = clamp((z - s.z0) / (s.z1 - s.z0)), hh = s.y1 - s.y0;
   if (s.t === RAMP) return s.y0 + hh * (s.d === 0 ? v : s.d === 1 ? u : s.d === 2 ? 1 - v : 1 - u);
+  if (s.m) {
+    // nine heights: the middle up, each corner up if pulled, each side's middle up if both its corners are
+    const c = (a: number, b: number): number => (a === 1 && b === 1 ? 1 : a === 1 ? +(!!(s.m! & (1 << b)) && !!(s.m! & (2 << b))) : b === 1 ? +(!!(s.m! & (a ? 2 : 1)) && !!(s.m! & (a ? 8 : 4))) : +!!(s.m! & (1 << ((a ? 1 : 0) + (b ? 2 : 0)))));
+    const a = u < 0.5 ? 0 : 1, b = v < 0.5 ? 0 : 1, p = u * 2 - a, q = v * 2 - b;
+    const h0 = c(a, b) * (1 - p) + c(a + 1, b) * p, h1 = c(a, b + 1) * (1 - p) + c(a + 1, b + 1) * p;
+    return s.y0 + hh * (h0 * (1 - q) + h1 * q);
+  }
   return s.y0 + hh * Math.min(1, 2 * Math.min(u, 1 - u, v, 1 - v));
 }
 
@@ -207,16 +218,16 @@ export class Solids {
   }
 
   /** is there room for a body here */
-  clear(x: number, y: number, z: number, r: number, h: number): boolean {
+  clear(x: number, y: number, z: number, r: number, h: number, doors = false): boolean {
     let ok = this.isl.heightAt(x, z) < y + 0.3;
     this.near(x, z, r, (s) => {
-      if (!ok || s.soft) return;
+      if (!ok || s.soft || (doors && s.door)) return;
       if (s.t === RAMP || s.t === CONE) {
         if (x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) {
           const q = surf(s, x, z);
           if (q > y + 0.1 && q - 0.2 < y + h) ok = false;
         }
-      } else if (x > s.x0 - r && x < s.x1 + r && z > s.z0 - r && z < s.z1 + r && y + 0.1 < s.y1 && y + h > s.y0) ok = false;
+      } else if (x > s.x0 - r && x < s.x1 + r && z > s.z0 - r && z < s.z1 + r && y + 0.34 < s.y1 && y + h > s.y0) ok = false;
     });
     return ok;
   }
