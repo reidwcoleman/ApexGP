@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Audio } from './audio.ts';
 import { Controls, keyName } from './input.ts';
 import { chromebook } from '../core/chromebook';
+import { Lobbies } from './lobbies.ts';
 import { botPlan, Guest2, Host, teamLook, makeCode, okAlt, packInputs, quant, type CtlMsg, type LobbyPlayer, type LobbyState } from './net.ts';
 import { buildArena, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
 import { Wear } from './render/wear.ts';
@@ -199,6 +200,8 @@ export class Game {
   private away = new Map<string, { team: 0 | 1; car: number; at: number }>();
   /** guest: the match the host started (its seed), so a reconnect's 'start' for the same match keeps it going */
   private netSeed = NaN;
+  /** the live count and the open lobbies (lobbies.ts) */
+  private lobbies = new Lobbies();
   private lastPhase = '';
   private lastSnapAt = 0;
   private hiddenTicker: Worker | null = null;
@@ -712,6 +715,7 @@ export class Game {
     ui.onFreeplay = () => this.freeplay();
     ui.onHost = () => this.hostLobby();
     ui.onJoin = (code) => this.joinLobby(code);
+    this.lobbies.onChange = () => this.ui.openBoard(this.lobbies.n, this.lobbies.list);
     ui.onProfile = (p) => {
       this.applyProfile(p);
       if (this.showcase) this.buildShowcase();
@@ -1140,6 +1144,7 @@ export class Game {
 
   private pushLobby(): void {
     if (!this.lobby || !this.host) return;
+    this.listLobby();
     for (const p of this.lobby.players) if (p.id !== 'host') p.ping = this.host.guests.get(p.id)?.ping ?? 0;
     this.host.broadcast({ t: 'lobby', lobby: this.lobby });
     if (!this.lobby.inMatch) this.ui.lobby(this.lobby, 'host', true);
@@ -1324,7 +1329,16 @@ export class Game {
     this.world.start({ minutes: 99 });
   }
 
+  /** a public lobby onto the open list (as it stands now), a private one off it */
+  private listLobby(): void {
+    const L = this.lobby;
+    if (!L || !this.host || !L.pub) return this.lobbies.publish(null);
+    const me = L.players.find((p) => p.id === 'host');
+    this.lobbies.publish({ code: L.code, name: me?.name ?? 'Player', mode: L.mode ?? 'soccar', map: L.map ?? '', players: L.players.filter((p) => !p.bot).length, max: 8, inMatch: L.inMatch });
+  }
+
   private leaveNet(): void {
+    this.lobbies.publish(null);
     this.host?.close();
     this.host = null;
     this.guest?.close();

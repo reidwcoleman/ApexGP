@@ -78,6 +78,8 @@ export interface LobbyState {
   rolled?: WeatherId;
   /** the match's mutators (missing from an older host: none) */
   mut?: Mutators;
+  /** listed under Open lobbies for anyone to join (false / missing: private, only by the code) */
+  pub?: boolean;
 }
 
 export type CtlMsg =

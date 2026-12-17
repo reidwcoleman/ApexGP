@@ -15,6 +15,7 @@ function setupCard(id: string, name: string, k: KeyBinds): string {
   return `<button class="su-card" data-su="${id}"><b>${name}</b>${rows.map(([a, b]) => `<span><em>${a}</em><kbd>${b}</kbd></span>`).join('')}</button>`;
 }
 import { botPlan, teamLook, type BotMode, type LobbyState } from './net.ts';
+import type { OpenLobby } from './lobbies.ts';
 import { asMap, asPick, asTime, MAP_IDS, MAPS, PICK_IDS, TIME_IDS, TIMES, WEATHERS, type MapId, type MapLook, type TimeId, type WeatherPick } from './render/looks.ts';
 import { AREAS, headline, LISTS, loadCareer, PLACEMENTS, rank, type Career, type ListId, type MatchReport } from './career.ts';
 import { loadCode, mirror, saveCode } from './save.ts';
@@ -280,7 +281,7 @@ export class UI {
   onLobbyLeave: () => void = () => {};
   /** the lobby's Garage button */
   onLobbyGarage: () => void = () => {};
-  onLobbyOpt: (o: Partial<Pick<LobbyState, 'size' | 'minutes' | 'mode' | 'bots' | 'botSkill' | 'map' | 'time' | 'weather' | 'mut'>>) => void = () => {};
+  onLobbyOpt: (o: Partial<Pick<LobbyState, 'size' | 'minutes' | 'mode' | 'bots' | 'botSkill' | 'map' | 'time' | 'weather' | 'mut' | 'pub'>>) => void = () => {};
   onLobbyKick: (id: string) => void = () => {};
   onChat: (text: string) => void = () => {};
   onResume: () => void = () => {};
@@ -381,6 +382,8 @@ export class UI {
       <div class="msg" id="online-msg"></div>
       <div class="or"><span>or</span></div>
       <button class="mbtn" id="b-host"><i class="ic">${ICON.friends}</i><span>Create a lobby<em>Get a code to send your friends</em></span></button>
+      <div class="mhead openhead">Open lobbies <small id="ol-sub"></small></div>
+      <div class="openlist" id="open-list"><div class="ol-empty">Looking for open lobbies…</div></div>
       <button class="mbtn back" data-go="s-main"><i class="ic">${ICON.back}</i><span>Back</span></button>
     </div>
     <div class="screen ${p.gTeam === 1 ? 'orange' : ''}" id="s-garage" hidden>
@@ -429,6 +432,7 @@ export class UI {
     <div class="foot">An original fan-made game. Physics tuned to the published numbers of the rocket-car genre.</div>
   </div>
   <div class="topbar">
+    <div class="chip live" id="tb-live" hidden><i class="dot"></i><span><small>Online now</small><b id="tb-live-n"></b></span></div>
     <div class="chip look"><i class="tb-art" id="tb-art"></i><span><small>Next match</small><b id="tb-look"></b></span></div>
     <div class="chip me"><i class="av" id="tb-av"></i><span><small>Driver</small><b id="tb-name"></b></span></div>
   </div>
@@ -451,7 +455,7 @@ export class UI {
   <div class="box screen">
     <div class="top">
       <div><div class="mhead">Online lobby</div><div class="title" id="l-title">Private match</div></div>
-      <div class="code"><small>ROOM CODE</small><b id="l-code">----</b><br /><button id="l-copy">Copy invite link</button></div>
+      <div class="code"><small>ROOM CODE</small><b id="l-code">----</b><br /><button id="l-pub" class="pubtog" title="Public: anyone can see this lobby under Open lobbies and join it. Private: only people with the code."><i></i><span>Private</span></button><button id="l-copy">Copy invite link</button></div>
     </div>
     <div class="lme">
       <div class="lme-name"><label for="l-name">Your name</label><input type="text" class="i-name" id="l-name" maxlength="16" spellcheck="false" autocomplete="off" /></div>
@@ -825,6 +829,19 @@ export class UI {
     seg('#l-map', (v) => this.onLobbyOpt({ map: asMap(v) }));
     seg('#l-time', (v) => this.onLobbyOpt({ time: asTime(v) }));
     seg('#l-weather', (v) => this.onLobbyOpt({ weather: asPick(v) }));
+    this.$('#l-pub').addEventListener('click', () => {
+      if (!this.lobbyHost) return;
+      const pub = !this.$('#l-pub').classList.contains('on');
+      this.onLobbyOpt({ pub });
+      this.toast(pub ? 'Public: anyone can find this lobby under Open lobbies' : 'Private: only people with the code can join', 2600);
+    });
+    this.$('#open-list').addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLElement>('[data-code]');
+      if (!b || b.classList.contains('full')) return;
+      const c = b.dataset.code ?? '';
+      this.setJoinCode(c);
+      this.onJoin(c);
+    });
     this.$('#l-copy').addEventListener('click', () => {
       const c = this.$('#l-code').textContent ?? '';
       const url = inviteLink({ join: c });
@@ -1179,6 +1196,31 @@ export class UI {
       this.$('#o-end').hidden = true;
     }
   }
+  /** the live count in the top corner, and the open lobbies on the online screen (n < 0: not known) */
+  openBoard(n: number, list: OpenLobby[]): void {
+    const chip = this.$('#tb-live');
+    chip.hidden = n < 1;
+    if (n >= 1) setText(this.$('#tb-live-n'), `${n} ${n === 1 ? 'player' : 'players'}`);
+    const el = this.$('#open-list');
+    setText(this.$('#ol-sub'), n < 0 ? '' : list.length ? `${list.length} open` : '');
+    if (n < 0) {
+      el.innerHTML = `<div class="ol-empty">Can't see the open lobbies right now. Joining with a code still works.</div>`;
+      return;
+    }
+    if (!list.length) {
+      el.innerHTML = `<div class="ol-empty">No open lobbies right now. Create one and switch it to <b>Public</b> so anyone can join.</div>`;
+      return;
+    }
+    el.innerHTML = list
+      .map((o) => {
+        const full = o.players >= o.max;
+        const map = MAPS[asMap(o.map)]?.name ?? '';
+        const mode = o.mode === 'heat' ? 'Heatseeker' : 'Soccar';
+        return `<button class="olrow ${full ? 'full' : ''}" data-code="${esc(o.code)}"><b class="olcode">${esc(o.code)}</b><span class="oltxt"><strong>${esc(o.name)}'s lobby</strong><em>${mode}${map ? ' · ' + esc(map) : ''} · ${o.players} ${o.players === 1 ? 'player' : 'players'}${o.inMatch ? ' · match on' : ''}</em></span><span class="oljoin">${full ? 'Full' : 'Join'}</span></button>`;
+      })
+      .join('');
+  }
+
   onlineMsg(s: string): void {
     this.$('#online-msg').textContent = s;
   }
@@ -1186,8 +1228,14 @@ export class UI {
     this.$<HTMLInputElement>('#i-code').value = c;
   }
 
+  private lobbyHost = false;
   lobby(l: LobbyState, me: string, host: boolean): void {
     this.$('#l-code').textContent = l.code;
+    this.lobbyHost = host;
+    const pt = this.$('#l-pub');
+    pt.classList.toggle('on', !!l.pub);
+    pt.classList.toggle('ro', !host);
+    setText(pt.lastElementChild!, l.pub ? 'Public' : 'Private');
     const ln = this.$('#l-name') as HTMLInputElement;
     if (document.activeElement !== ln) ln.value = this.profile.name;
     const myTeam = l.players.find((x) => x.id === me)?.team === 1 ? 1 : 0;
@@ -1198,7 +1246,7 @@ export class UI {
     (this.$('#l-paint') as HTMLElement).style.background = `linear-gradient(135deg, ${b.main >= 0 ? hex(b.main) : teamHex} 0 55%, ${hex(b.accent)} 55%)`;
     (this.$('#l-trail') as HTMLElement).style.background = TRAIL_ART[this.profile.trail] ?? '';
     (this.$('#l-boom') as HTMLElement).style.background = BOOM_ART[this.profile.boom] ?? '';
-    this.$('#l-title').textContent = l.inMatch ? 'Match in progress' : `${l.bots === 'full' ? `${l.size}v${l.size} ` : ''}private match`;
+    this.$('#l-title').textContent = l.inMatch ? 'Match in progress' : `${l.bots === 'full' ? `${l.size}v${l.size} ` : ''}${l.pub ? 'public' : 'private'} match`;
     const card = (p: LobbyState['players'][number]) =>
       `<div class="pl ${p.id === me ? 'me' : ''}"><i style="background:${hex(teamLook(p).color)}"></i>${esc(p.name)}${p.bot ? ' <em>BOT</em>' : `<em>${p.id === 'host' ? 'HOST' : p.ping ? Math.round(p.ping) + ' ms' : ''}</em>`}${host && p.id !== 'host' && !p.bot ? `<button data-kick="${esc(p.id)}" title="Kick">✕</button>` : ''}</div>`;
     this.$('#l-blue').innerHTML = l.players.filter((p) => p.team === 0).map(card).join('');

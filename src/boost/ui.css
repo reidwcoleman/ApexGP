@@ -775,3 +775,36 @@
 .hud .fps b { color: var(--volt); font-size: 14px; }
 .hud .fps.low b { color: #ff8a5c; }
 .hud .fps span { color: var(--faint); }
+
+/* ---- the live count (top corner) and the open lobbies (online screen) ---- */
+.chip.live { padding: 6px 16px 6px 14px; gap: 10px; }
+.chip.live .dot { position: relative; width: 10px; height: 10px; border-radius: 50%; background: #3dff8b; box-shadow: 0 0 10px #3dff8b; }
+.chip.live .dot::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 2px solid #3dff8b; opacity: 0; animation: livepulse 2.2s ease-out infinite; }
+@keyframes livepulse { 0% { opacity: 0.8; transform: scale(0.5); } 100% { opacity: 0; transform: scale(1.4); } }
+.lean .chip.live .dot::after { animation: none; }
+.openhead { margin-top: 14px; }
+.openhead small { letter-spacing: 0.1em; color: var(--volt); font-size: 11px; }
+.openlist { display: flex; flex-direction: column; gap: 8px; max-height: 34vh; overflow-y: auto; scrollbar-width: thin; }
+.ol-empty { padding: 14px 16px; border-radius: var(--r-sm); border: 1px dashed var(--line-hi); color: var(--dim); font-size: 14px; line-height: 1.4; }
+.ol-empty b { color: var(--volt); }
+.olrow { display: flex; align-items: center; gap: 14px; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); color: var(--ink); text-align: left; cursor: pointer; transition: background 0.18s, border-color 0.18s, transform 0.2s var(--ease); }
+.olrow:hover, .olrow:focus-visible { background: var(--panel-hi); border-color: var(--line-hi); transform: translateX(3px); outline: none; }
+.olcode { flex: none; min-width: 74px; padding: 6px 8px; border-radius: 9px; background: rgba(212, 255, 58, 0.1); color: var(--volt); font: 800 17px var(--display); letter-spacing: 0.12em; text-align: center; }
+.oltxt { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.oltxt strong { font: 700 14px var(--display); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oltxt em { font: normal 600 13px var(--text); color: var(--dim); margin-top: 3px; }
+.oljoin { margin-left: auto; flex: none; padding: 7px 14px; border-radius: 999px; background: var(--volt); color: var(--volt-ink); font: 800 12px var(--text); letter-spacing: 0.12em; text-transform: uppercase; }
+.olrow.full { cursor: default; opacity: 0.55; }
+.olrow.full:hover { transform: none; background: var(--panel); }
+.olrow.full .oljoin { background: rgba(255, 255, 255, 0.12); color: var(--dim); }
+.lobby .code .pubtog { display: inline-flex; align-items: center; gap: 8px; margin-right: 8px; }
+.lobby .code .pubtog i { width: 26px; height: 15px; border-radius: 999px; background: rgba(255, 255, 255, 0.2); position: relative; transition: background 0.18s; }
+.lobby .code .pubtog i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #fff; transition: transform 0.2s var(--ease); }
+.lobby .code .pubtog.on { background: rgba(61, 255, 139, 0.16); color: #7dffb3; }
+.lobby .code .pubtog.on i { background: #3dff8b; }
+.lobby .code .pubtog.on i::after { transform: translateX(11px); }
+.lobby .code .pubtog.ro { pointer-events: none; }
+.lobby .code .pubtog.ro:not(.on) { display: none; }
+/* (a narrower window: the count drops under the other chips rather than into the logo) */
+.topbar { flex-wrap: wrap; justify-content: flex-end; row-gap: 8px; max-width: 56vw; }
+.topbar .chip.live { order: 3; }
