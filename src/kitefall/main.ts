@@ -8,6 +8,7 @@ async function boot() {
   const q = new URLSearchParams(location.search), $ = (i: string) => document.getElementById(i)!;
   const g = new Game($('gl') as HTMLCanvasElement, chromebook() || q.has('lean'));
   Object.assign(window, { kf: g, THREE });
+  (g as unknown as { test: unknown }).test = { prefs };
   g.snd.vol.sfx = prefs.sfx;
   g.snd.vol.music = prefs.music;
   await g.load(BASE, (f, s) => {
@@ -17,7 +18,7 @@ async function boot() {
   $('loading').classList.add('done');
   chromebookBadge('Kitefall');
   if (q.has('play')) g.solo();
-  const crew = q.get('crew');
+  const crew = q.get('join') ?? q.get('crew');
   if (crew && /^[A-Z0-9]{4}$/i.test(crew)) g.join(crew.toUpperCase());
 }
 boot().catch((e) => {

@@ -128,6 +128,7 @@ function grid(C: number, s: number): THREE.BufferGeometry {
 
 // ---------------------------------------------------------------------------------- the sky
 export const SKY_GLSL = /* glsl */ `
+uniform vec3 kH, kM, kZ, kG, kL, kD; uniform float kCover, kNight;
 float h21( vec2 p ) { p = fract( p * vec2( 123.34, 456.21 ) ); p += dot( p, p + 45.32 ); return fract( p.x * p.y ); }
 float vn( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( h21( i ), h21( i + vec2( 1, 0 ) ), f.x ), mix( h21( i + vec2( 0, 1 ) ), h21( i + vec2( 1, 1 ) ), f.x ), f.y ); }
 float fb( vec2 p ) { float v = 0.0, a = 0.5; for ( int i = 0; i < 5; i ++ ) { v += a * vn( p ); p = mat2( 1.6, 1.2, -1.2, 1.6 ) * p; a *= 0.5; } return v; }
@@ -137,11 +138,11 @@ float vn3( vec3 p ) { vec3 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2
 float fb3( vec3 p ) { float v = 0.0, a = 0.5; for ( int i = 0; i < 6; i ++ ) { v += a * vn3( p ); p = p * 2.07 + 3.1; a *= 0.5; } return v; }
 vec3 skyBase( vec3 v, vec3 sun ) {
   float y = max( v.y, 0.0 );
-  vec3 c = mix( vec3( 0.34, 0.62, 0.84 ), vec3( 0.075, 0.27, 0.66 ), 1.0 - exp( - y * 3.6 ) );
-  c = mix( c, vec3( 0.03, 0.13, 0.44 ), smoothstep( 0.35, 1.0, y ) );
+  vec3 c = mix( kH, kM, 1.0 - exp( - y * 3.6 ) );
+  c = mix( c, kZ, smoothstep( 0.35, 1.0, y ) );
   float s = max( dot( v, sun ), 0.0 );
-  c += vec3( 1.0, 0.6, 0.28 ) * pow( s, 6.0 ) * 0.24 * ( 1.0 - y * 0.6 );
-  c = mix( c, vec3( 0.92, 0.74, 0.54 ), exp( - y * 11.0 ) * 0.5 * ( 0.25 + 0.75 * pow( s * 0.5 + 0.5, 2.0 ) ) );
+  c += kG * vec3( 1.08, 0.82, 0.52 ) * pow( s, 6.0 ) * 0.24 * ( 1.0 - y * 0.6 );
+  c = mix( c, kG, exp( - y * 11.0 ) * 0.5 * ( 0.25 + 0.75 * pow( s * 0.5 + 0.5, 2.0 ) ) );
   return c;
 }
 // heaped clouds standing on the horizon, painted in flat-ish tones
@@ -152,15 +153,15 @@ vec4 heap( vec3 v, vec3 sun, float t ) {
     float fi = float( i ), sc = 2.4 + fi * 1.9, ky = 5.2 + fi * 2.2;
     vec2 ring = v.xz / max( sl, 1e-3 ) * sc;
     vec3 p = vec3( ring.x, y * ky, ring.y ) + fi * 13.7;
-    float base = smoothstep( 0.36, 0.78, vn3( vec3( ring * 0.75, 3.0 + fi * 9.0 ) ) );
+    float base = smoothstep( 0.36 - kCover, 0.78 - kCover, vn3( vec3( ring * 0.75, 3.0 + fi * 9.0 ) ) );
     float top = base * ( 0.46 - fi * 0.13 );
     float puff = fb3( p * 1.9 );
     float den = smoothstep( 0.0, 0.055, top - y + ( puff - 0.5 ) * 0.34 ) * smoothstep( 0.0, 0.05, y + ( puff - 0.5 ) * 0.06 );
     vec3 q = p * 1.9 + normalize( vec3( sun.x, sun.y * 1.3, sun.z ) ) * 0.32;
     float sh = smoothstep( -0.09, 0.12, puff - fb3( q ) + ( y / max( top, 0.05 ) - 0.5 ) * 0.1 );
     float s = pow( max( dot( v, sun ), 0.0 ), 3.0 );
-    vec3 c = mix( vec3( 0.46, 0.6, 0.86 ), vec3( 1.5, 1.42, 1.3 ), sh ); c = mix( c, vec3( 1.7, 1.3, 0.9 ), s * 0.5 );
-    c = mix( vec3( 0.5, 0.68, 0.84 ), c, smoothstep( 0.0, 0.16, y ) * 0.8 + 0.2 );
+    vec3 c = mix( kD, kL, sh ); c = mix( c, kL * vec3( 1.13, 0.92, 0.7 ), s * 0.5 );
+    c = mix( mix( kH, kD, 0.4 ), c, smoothstep( 0.0, 0.16, y ) * 0.8 + 0.2 );
     if ( i == 0 ) o = vec4( c, den * 0.97 ); else o = vec4( mix( c, o.rgb, o.a ), max( o.a, den * 0.9 ) );
   }
   return o;
@@ -170,8 +171,9 @@ vec3 sky( vec3 v, vec3 sun, float t ) {
   if ( v.y > 0.02 ) {
     vec2 p = v.xz / ( v.y + 0.12 );
     float w = fb( p * 0.9 + t * 0.006 ), w2 = fb( p * vec2( 2.6, 1.1 ) + 4.0 + t * 0.004 );
-    float ci = smoothstep( 0.6, 0.95, w * 0.75 + w2 * 0.4 ) * smoothstep( 0.1, 0.45, v.y );
-    c = mix( c, vec3( 0.86, 0.86, 0.88 ), ci * 0.3 );
+    float ci = smoothstep( 0.6 - kCover * 1.6, 0.95 - kCover, w * 0.75 + w2 * 0.4 ) * smoothstep( 0.1, 0.45, v.y );
+    c = mix( c, kL * 0.62, ci * ( 0.3 + kCover * 2.0 ) );
+    if ( kNight > 0.0 ) { vec2 sp = vec2( atan( v.z, v.x ) * 90.0, v.y * 120.0 ); float st = h21( floor( sp ) ); vec2 f = fract( sp ) - 0.5; c += vec3( 0.8, 0.9, 1.2 ) * step( 0.985, st ) * smoothstep( 0.32, 0.0, length( f ) ) * ( 0.5 + st ) * kNight * ( 1.0 - ci ) * smoothstep( 0.02, 0.3, v.y ); }
   }
   vec4 h = heap( v, sun, t ); c = mix( c, h.rgb, h.a * smoothstep( -0.02, 0.02, v.y ) );
   return c;
@@ -179,34 +181,41 @@ vec3 sky( vec3 v, vec3 sun, float t ) {
 `;
 export class Sky {
   readonly mesh: THREE.Mesh;
-  readonly env: THREE.Texture;
+  env!: THREE.Texture;
+  private shot: () => void;
   constructor(r: THREE.WebGLRenderer, size: number) {
     // painted once into a cube: the clouds drift by turning it
     const rt = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     const m = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false,
-      uniforms: { uSun: { value: SUN } },
+      uniforms: { ...U },
       vertexShader: 'varying vec3 v; void main(){ v = position; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
       fragmentShader: `varying vec3 v; uniform vec3 uSun; ${SKY_GLSL} void main(){ gl_FragColor = vec4( sky( normalize( v ), uSun, 0.0 ), 1.0 ); }`,
     });
     const s = new THREE.Scene();
     s.add(new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), m));
     const cc = new THREE.CubeCamera(0.1, 50, rt);
-    cc.update(r, s);
-    const pm = new THREE.PMREMGenerator(r);
-    this.env = pm.fromCubemap(rt.texture).texture;
-    pm.dispose();
+    let was: THREE.WebGLRenderTarget | null = null;
+    this.shot = () => {
+      cc.update(r, s);
+      const pm = new THREE.PMREMGenerator(r), e = pm.fromCubemap(rt.texture);
+      was?.dispose();
+      was = e;
+      this.env = e.texture;
+      pm.dispose();
+    };
+    this.shot();
     this.cube.value = rt.texture;
     const dome = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false,
       uniforms: { ...U, uCube: this.cube, uStorm: this.storm },
       vertexShader: 'varying vec3 v; void main(){ v = position; vec4 p = projectionMatrix * mat4( mat3( viewMatrix ) ) * vec4( position, 1.0 ); gl_Position = p.xyww; gl_Position.z *= 0.99999; }',
-      fragmentShader: `varying vec3 v; uniform samplerCube uCube; uniform float uStorm; ${ATMOS}
+      fragmentShader: `varying vec3 v; uniform samplerCube uCube; uniform float uStorm; uniform vec3 kS; ${ATMOS}
         void main(){
           vec3 d = normalize( v ); float a = uTime * 0.0012; vec3 q = vec3( cos( a ) * d.x - sin( a ) * d.z, d.y, sin( a ) * d.x + cos( a ) * d.z ); q.x *= -1.0;
           vec3 c = textureCube( uCube, q ).rgb;
           float s = max( dot( d, uSun ), 0.0 );
-          c += vec3( 1.0, 0.86, 0.62 ) * ( smoothstep( 0.9993, 0.9997, s ) * 14.0 + pow( s, 420.0 ) * 1.6 + pow( s, 40.0 ) * 0.22 );
+          c += kS * ( smoothstep( 0.9988, 0.99975, s ) * 9.0 + pow( s, 1100.0 ) * 2.4 + pow( s, 160.0 ) * 0.7 + pow( s, 30.0 ) * 0.24 );
           c = mix( c, uFogCol, smoothstep( 0.03, -0.06, d.y ) );
           float l = dot( c, vec3( 0.3, 0.55, 0.15 ) );
           c = mix( c, uStormCol * ( 0.3 + l * 0.75 ), uStorm );
@@ -216,6 +225,10 @@ export class Sky {
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), dome);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 5;
+  }
+  /** the same sky, at another hour */
+  repaint() {
+    this.shot();
   }
   readonly cube = { value: null as THREE.Texture | null };
   readonly storm = { value: 0 };
@@ -234,7 +247,7 @@ export function makeSea(sky: Sky): THREE.Mesh {
   const m = new THREE.ShaderMaterial({
     uniforms: { ...U, uCube: sky.cube },
     vertexShader: `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4( position, 1.0 ); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `precision highp sampler2DArray; varying vec3 vW; uniform sampler2D uHeight; uniform samplerCube uCube; uniform sampler2DArray uTexC; uniform sampler2D uShade; ${ATMOS} ${SKY_GLSL}
+    fragmentShader: `precision highp sampler2DArray; varying vec3 vW; uniform sampler2D uHeight; uniform samplerCube uCube; uniform sampler2DArray uTexC; uniform sampler2D uShade; uniform vec3 kS; ${ATMOS} ${SKY_GLSL}
       float ht( vec2 p ) { vec2 u = clamp( p + ${HALF}.0, vec2( 0.0 ), vec2( ${SIZE - 1}.0 ) ); ivec2 i = ivec2( u ); vec2 f = fract( u );
         return mix( mix( texelFetch( uHeight, i, 0 ).r, texelFetch( uHeight, i + ivec2( 1, 0 ), 0 ).r, f.x ), mix( texelFetch( uHeight, i + ivec2( 0, 1 ), 0 ).r, texelFetch( uHeight, i + ivec2( 1, 1 ), 0 ).r, f.x ), f.y ); }
       float waves( vec2 p, float t ) { return vn( p * 0.16 + t * 0.12 ) * 1.0 + vn( p * 0.41 - t * vec2( 0.2, 0.13 ) ) * 0.45 + vn( p * 1.1 + t * vec2( 0.3, -0.35 ) ) * 0.2 + vn( p * 2.7 - t * 0.6 ) * 0.08; }
@@ -247,19 +260,19 @@ export function makeSea(sky: Sky): THREE.Mesh {
         float w0 = waves( vW.xz, t ); vec3 n = normalize( vec3( ( w0 - waves( vW.xz + vec2( e, 0.0 ), t ) ) / e * amp, 1.0, ( w0 - waves( vW.xz + vec2( 0.0, e ), t ) ) / e * amp ) );
         float dd = 1.0 - exp( - dep * 0.42 );
         vec3 c = mix( vec3( 0.28, 0.72, 0.66 ), vec3( 0.05, 0.34, 0.46 ), dd ); c = mix( c, vec3( 0.018, 0.13, 0.27 ), smoothstep( 4.0, 9.0, dep ) );
-        c *= 0.78 + 0.3 * w0;
+        c *= ( 0.78 + 0.3 * w0 ) * mix( vec3( 1.0 ), clamp( ( kH + kM ) * 1.15, 0.0, 1.15 ), 0.8 );
         float sun = smoothstep( -0.4, 0.9, 1.0 - ( texture2D( uShade, vW.xz / ${SIZE}.0 + 0.5 ).g - vW.y ) ); c *= mix( 0.55, 1.0, out2 > ${HALF - 2}.0 ? 1.0 : sun );
         float fr = 0.02 + 0.98 * pow( 1.0 - max( dot( n, v ), 0.0 ), 5.0 );
         vec3 r = reflect( - v, n ); r.y = abs( r.y ); vec3 q = r; q.x *= -1.0;
         c = mix( c, textureLod( uCube, q, 2.0 ).rgb, fr * 0.85 );
-        vec3 h = normalize( v + uSun ); float sp = pow( max( dot( n, h ), 0.0 ), 380.0 ); c += vec3( 1.0, 0.85, 0.6 ) * sp * 5.0 * sun;
+        vec3 h = normalize( v + uSun ); float sp = pow( max( dot( n, h ), 0.0 ), 380.0 ); c += kS * sp * 5.0 * sun;
         // foam: a swash line breathing in and out, and lacy edges behind it
         float lace = texture( uTexC, vec3( vW.xz * 0.16 + w0 * 0.05, 4.0 ) ).g; float lace2 = texture( uTexC, vec3( vW.zx * 0.07 - t * 0.004, 1.0 ) ).g;
         float ph = dep * 1.35 - t * 0.55 + vn( vW.xz * 0.12 ) * 5.0; float line = smoothstep( 0.72, 1.0, sin( ph ) ) * smoothstep( 3.4, 0.4, dep );
         float foam = max( smoothstep( 0.42, 0.06, dep + ( lace2 - 0.5 ) * 0.4 ), line * smoothstep( 0.42, 0.62, lace * 0.6 + lace2 * 0.4 ) );
         float cap = smoothstep( 1.22, 1.45, w0 + lace2 * 0.2 ) * smoothstep( 3.0, 8.0, dep ) * ( 1.0 - smoothstep( 40.0, 170.0, d ) );
         foam = clamp( foam + cap * 0.6, 0.0, 1.0 );
-        c = mix( c, vec3( 0.96, 0.97, 0.94 ) * mix( 0.7, 1.0, sun ), foam * 0.9 );
+        c = mix( c, clamp( kL * 0.66, 0.1, 1.0 ) * mix( 0.7, 1.0, sun ), foam * 0.9 );
         float al = clamp( max( smoothstep( 0.0, 1.5, dep ) * 0.55 + 0.42 + fr * 0.4, foam ), 0.0, 1.0 ) * smoothstep( 0.0, 0.05, dep );
         c = kfAir( c, vW );
         gl_FragColor = vec4( c, al );
@@ -425,8 +438,12 @@ export function leafMaterial(): THREE.MeshStandardMaterial {
       transformed.xz += uWind * gu * 0.05 * aLeaf.w * max( position.y, 0.0 );
       transformed += normal * sin( uTime * 4.2 + aLeaf.z * 40.0 ) * 0.035 * aLeaf.w;
       vLn = normalize( mat3( instanceMatrix ) * normal );`,
-    fragHead: 'varying vec3 vTi; varying vec4 vLf; varying vec3 vLn;',
+    fragHead: 'varying vec3 vTi; varying vec4 vLf; varying vec3 vLn; uniform vec3 uBody;',
     frag: `
+      // leaves part for the eye: those right in front of it, and those hiding whoever it follows
+      { vec3 cw = vW - cameraPosition, cb = uBody + vec3( 0.0, 1.1, 0.0 ) - cameraPosition; float dc = length( cw ), lb = length( cb ); vec3 cd = cb / max( lb, 1e-3 ); float al = dot( cw, cd ), of = length( cw - cd * al );
+        float keep = smoothstep( 0.7, 2.6, dc ); if ( lb < 12.0 && al > 0.0 && al < lb - 0.2 ) keep = min( keep, mix( 0.16, 1.0, smoothstep( 0.7, 1.9, of ) ) );
+        if ( keep < 0.999 && fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) > keep ) discard; }
       vec3 base = pow( vTi, vec3( 2.2 ) ); float ao = vLf.x;
       vec3 sunny = base * vec3( 1.22, 1.16, 0.82 ), deep = base * vec3( 0.34, 0.5, 0.5 );
       diffuseColor.rgb *= mix( deep, sunny, smoothstep( 0.1, 1.0, ao ) ) * 1.75 * ( 0.86 + vLf.z * 0.28 );

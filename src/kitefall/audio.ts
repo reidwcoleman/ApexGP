@@ -10,6 +10,7 @@ export class Sound {
   private verb!: ConvolverNode;
   private wind: { g: GainNode; f: BiquadFilterNode } | null = null;
   private squall: GainNode | null = null;
+  private motor: { o: OscillatorNode; o2: OscillatorNode; g: GainNode; n: GainNode; f: BiquadFilterNode } | null = null;
   private hum: { g: GainNode; p: StereoPannerNode } | null = null;
   private lx = 0; private ly = 0; private lz = 0; private yaw = 0;
   vol = { sfx: 0.9, music: 0.55 };
@@ -72,7 +73,29 @@ export class Sound {
     o2.start();
     l.start();
     this.hum = { g: hg, p: hp };
+    const m1 = c.createOscillator(), m2 = c.createOscillator(), mg = c.createGain(), mf = c.createBiquadFilter();
+    m1.type = 'sawtooth';
+    m2.type = 'triangle';
+    mf.type = 'lowpass';
+    mg.gain.value = 0;
+    m1.connect(mf);
+    m2.connect(mf);
+    mf.connect(mg).connect(this.sfx);
+    m1.start();
+    m2.start();
+    this.motor = { o: m1, o2: m2, g: mg, f: mf, n: loop('bandpass', 1100, 0.7, this.sfx).g };
     this.levels();
+  }
+  /** the nearest skiff's burner: how near (0..1), how fast, boosting */
+  engine(near: number, speed: number, boost: boolean) {
+    const m = this.motor;
+    if (!m || !this.c) return;
+    const t = this.c.currentTime, f = 46 + speed * 3.4 + (boost ? 22 : 0);
+    m.o.frequency.setTargetAtTime(f, t, 0.09);
+    m.o2.frequency.setTargetAtTime(f * 2.01, t, 0.09);
+    m.f.frequency.setTargetAtTime(260 + speed * 34 + (boost ? 700 : 0), t, 0.1);
+    m.g.gain.setTargetAtTime(near * (0.05 + speed * 0.0022), t, 0.08);
+    m.n.gain.setTargetAtTime(near * (speed * 0.0035 + (boost ? 0.07 : 0)), t, 0.08);
   }
   levels() {
     if (!this.c) return;

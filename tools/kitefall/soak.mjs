@@ -6,7 +6,7 @@ const p = await b.newPage({ viewport: { width: 960, height: 600 } });
 let errs = 0;
 p.on('pageerror', (e) => (errs++, console.log('ERR', e.message, (e.stack ?? '').split('\n').slice(1, 4).join(' | '))));
 p.on('console', (m) => m.type() === 'error' && !/favicon|404/.test(m.text()) && (errs++, console.log('CONSOLE', m.text().slice(0, 400))));
-await p.goto('http://localhost:5190/kitefall.html' + lean);
+await p.goto('http://localhost:5291/kitefall.html' + lean);
 await p.waitForFunction(() => window.kf?.menu && document.getElementById('loading').classList.contains('done'), null, { timeout: 120000 });
 for (let k = 0; k < N; k++) {
   const r = await p.evaluate(async () => {

@@ -1521,9 +1521,20 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
 - Textures: `python3 tools/kitefall/paint_tex.py` repaints CC0 Poly Haven scans (in `~/Kitefall-src/tex`) with a brush filter
   into `public/kitefall/tex_c.webp` / `tex_n.webp`; layer order = `LAYER` in `shared.ts`.
 - Rules: `match.ts`. Every shared change is an `Act`: the host applies it and passes it on, a guest asks (`net.ts`). Each
-  browser moves its own player; the host runs the bots (`bots.ts`). One message holds 16 KB, so big lists go in slices.
+  browser moves its own player (and the skiff they steer); the host runs the bots. One message holds 16 KB, so big lists go
+  in slices.
+- Crews: `Actor.team` (0 = alone). In a crew, no hp means knocked down (`down`), a friend holds E to help them up, and the
+  eliminated leave a pennant that any friend can take to a bell (`ways.ts`) to ring them back. Friends join by a four-letter
+  code or an invite link (`core/invite.ts`). "Just us" on one crew is the island to roam, with no squall and no end.
+- Bots: `bots.ts` decides, `nav.ts` finds the way (A* made up from the live solids, a small budget a frame). They know only
+  what they could see or hear, react late, aim with a hand that overshoots and drifts, and each has a temper (rush, build,
+  camp, goof, greed). Solids without an owner (masts, bells) have `ref: null`: never assume one.
+- Getting about: `ways.ts` has the ropeways, bells and skiffs. `debris.ts` is the tumbling rubble and bullet holes.
+- Hours: `DAYS` in `look.ts`; each match's seed picks one, and `World.hour` moves the sun, repaints the sky and rebakes the
+  shade. `kf.hour = n` pins it for tests.
+- Progress: `progress.ts` (levels, the day's errands, kites and trails), in this browser only.
 - Chromebook mode (`?lean` or `?chromebook=1`): no shadow map, AO, bloom or SMAA, fewer pixels and people, shorter distances.
-- Checks (dev server on 5190): `node tools/kitefall/soak.mjs 3 [--lean]` (an autopilot plays whole matches through the real
+- Checks (dev server on 5291: `npx vite --port 5291`): `node tools/kitefall/soak.mjs 3 [--lean]` (an autopilot plays whole matches through the real
   code), `node tools/kitefall/net.mjs [--relay]` (two browsers in a crew), `node tools/kitefall/perf.mjs [?lean]`.
   `window.kf` is the game; `kf.hold = true` stops the clock and `kf.frame(1/60)` steps it, `kf.eye = [turn, distance, height]`
   looks at the player from outside, `kf.skip(secs)` runs the bots on undrawn.
