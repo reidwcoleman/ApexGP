@@ -215,7 +215,7 @@ export class Sky {
           vec3 d = normalize( v ); float a = uTime * 0.0012; vec3 q = vec3( cos( a ) * d.x - sin( a ) * d.z, d.y, sin( a ) * d.x + cos( a ) * d.z ); q.x *= -1.0;
           vec3 c = textureCube( uCube, q ).rgb;
           float s = max( dot( d, uSun ), 0.0 );
-          c += kS * ( smoothstep( 0.9993, 0.9997, s ) * 14.0 + pow( s, 420.0 ) * 1.6 + pow( s, 40.0 ) * 0.22 );
+          c += kS * ( smoothstep( 0.9988, 0.99975, s ) * 9.0 + pow( s, 1100.0 ) * 2.4 + pow( s, 160.0 ) * 0.7 + pow( s, 30.0 ) * 0.24 );
           c = mix( c, uFogCol, smoothstep( 0.03, -0.06, d.y ) );
           float l = dot( c, vec3( 0.3, 0.55, 0.15 ) );
           c = mix( c, uStormCol * ( 0.3 + l * 0.75 ), uStorm );

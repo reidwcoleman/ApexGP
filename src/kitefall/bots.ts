@@ -311,7 +311,7 @@ export class Bots {
       const d = this.gap(a, best), t = s.leave.get(best.id);
       if (t !== undefined && M.t < t && d > 18) return;
       const reach = Math.max(...a.slots.map((q) => ({ sniper: 170, ar: 72, launcher: 45, pistol: 34, smg: 34, shotgun: 20 })[WEAPONS[q?.id ?? '']?.kind ?? ''] ?? 8));
-      const keen = (0.25 + s.rush * 0.75) * (M.zone.phase >= 3 ? 1.5 : 1) * (best.down ? 0.6 : 1) * (a.hp + a.sh > 80 ? 1 : 0.55);
+      const keen = (0.25 + s.rush * 0.75) * (M.zone.phase >= 3 ? 1.5 : M.zone.phase <= 0 ? 0.7 : 1) * (best.down ? 0.6 : 1) * (a.hp + a.sh > 80 ? 1 : 0.55);
       if (d > reach || (d > 20 && s.r() > keen)) return void s.leave.set(best.id, M.t + 4 + s.r() * 7);
     }
     if (best && best !== s.foe && (!s.foe || !s.vis || bd < this.gap(a, s.foe) * 0.6)) this.notice(a, s, best);

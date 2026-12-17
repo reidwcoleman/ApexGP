@@ -286,6 +286,7 @@ export class Avatar {
     const fwd = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw)), right = new THREE.Vector3(-fwd.z, 0, fwd.x), aim = new THREE.Vector3(Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), Math.cos(p.yaw) * Math.cos(p.pitch));
     const still = 1 - this.emoteK;
 
+    if (this.downK > 0.01) for (const [n, k] of [['Pelvis', 0.5], ['Spine', 0.3], ['Spine1', 0.22], ['Spine2', 0.12]] as const) this.turn(n, new THREE.Vector3(Math.cos(this.legYaw), 0, -Math.sin(this.legYaw)), 1.18 * k * this.downK);
     // legs: bent under a crouch, gathered in a jump, trailing in a dive, hanging under the kite
     const legs = Math.max(drop > 0.03 ? 1 : 0, this.airK, this.diveK, this.kiteK, this.ropeK);
     if (legs > 0.02 && (full || drop > 0.1)) {
@@ -324,7 +325,6 @@ export class Avatar {
       this.turn(n, UP, tw * k);
       this.turn(n, right, pt * k * 0.62 - (this.crouchK * 0.1 + this.slideK * -0.18 + runK * 0.05) * 0.6);
     }
-    if (this.downK > 0.01) for (const [n, k] of [['Pelvis', 0.5], ['Spine', 0.3], ['Spine1', 0.22], ['Spine2', 0.12]] as const) this.turn(n, new THREE.Vector3(Math.cos(this.legYaw), 0, -Math.sin(this.legYaw)), 1.18 * k * this.downK);
     // knocked back by a blow, from wherever it came
     if (this.hurtK > 0.01) { const ha = p.hurtA ?? 0, ax = new THREE.Vector3(-Math.cos(ha), 0, Math.sin(ha)); this.turn('Spine1', ax, 0.3 * this.hurtK); this.turn('Head', ax, 0.22 * this.hurtK); }
     this.aimK = damp(this.aimK, p.aim ? 1 : 0, 14, dt);
@@ -347,7 +347,7 @@ export class Avatar {
       };
       if (armed) {
         const bob = mv ? Math.sin(this.phase * Math.PI * 4) * 0.012 : Math.sin(this.t * 1.7) * 0.004, k = this.kick, rl = p.reload > 0 ? Math.sin(Math.min(1, p.reload) * Math.PI) : 0;
-        const pos = gunD.kind === 'pistol' ? mid.clone().addScaledVector(aim, 0.5 - k * 0.05).addScaledVector(right, 0.06) : sR.clone().addScaledVector(aim, 0.24 - k * 0.06).addScaledVector(right, 0.02);
+        const pos = gunD.kind === 'pistol' ? mid.clone().addScaledVector(aim, 0.5 - k * 0.05).addScaledVector(right, 0.06) : sR.clone().addScaledVector(aim, 0.26 - k * 0.06).addScaledVector(right, lerp(0.1, 0.015, this.aimK));
         // low-ready while running, up at the cheek when aiming or firing
         const ready = clamp(this.aimK + (k > 0.05 ? 1 : 0) + (sp < 6.3 ? 0.82 : 0), 0, 1);
         pos.addScaledVector(UP, lerp(-0.2, gunD.kind === 'pistol' ? -0.05 : -0.085, ready) + lerp(0, 0.035, this.aimK) + bob - rl * 0.04);

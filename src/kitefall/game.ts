@@ -108,6 +108,8 @@ export class Game {
   private clock = 0;
   private easy = 0;
   private tried = false;
+  private lid = 1;
+  private lidT = 0;
   private baseGone: (p: Piece, fell: boolean) => void = () => {};
 
   constructor(canvas: HTMLCanvasElement, lean: boolean) {
@@ -176,23 +178,24 @@ export class Game {
   /** fewer pixels before fewer frames */
   private govern(dt: number) {
     this.prT += dt;
-    if (this.prT < 2.5 || this.noDraw) return;
+    if (this.prT < (this.ms > 24 ? 0.9 : 2.2) || this.noDraw) return;
     this.prT = 0;
     const was = this.px, ao = this.post.ao;
-    // in order: a few pixels, the contact shade, then more pixels; and back again when there's room
-    if (this.ms > 21) {
-      if (this.px > 0.86) this.px -= 0.08;
-      else if (ao?.enabled) ao.enabled = false;
-      else if (this.px > 0.62) this.px = Math.max(0.6, this.px - 0.1);
-    } else if (this.ms < 17.4) {
-      this.easy++;
-      if (this.easy > 2) {
-        this.easy = 0;
-        if (this.px < 0.8) this.px += 0.08;
-        else if (ao && !ao.enabled && !this.tried) (ao.enabled = true), (this.tried = true);
-        else if (this.px < 1) this.px = Math.min(1, this.px + 0.05);
-      }
-    } else this.easy = 0;
+    // sixty a second first. In order: a few pixels, the contact shade, then more pixels; back again when there's room,
+    // but not straight back to what was just too much
+    if (this.t > this.lidT) this.lid = 1;
+    if (this.ms > 18.1) {
+      this.easy = 0;
+      this.lid = Math.min(this.lid, this.px - 0.03);
+      this.lidT = this.t + 50;
+      if (this.px > 0.8) this.px -= this.ms > 22 ? 0.12 : 0.06;
+      else if (ao?.enabled && this.ms > 19.5) ao.enabled = false;
+      else if (this.px > 0.62) this.px = Math.max(0.6, this.px - 0.08);
+    } else if (++this.easy > 2) {
+      this.easy = 0;
+      if (ao && !ao.enabled && !this.tried && this.px > 0.74) (ao.enabled = true), (this.tried = true);
+      else if (this.px < this.lid) this.px = Math.min(this.lid, this.px + 0.05);
+    }
     if (Math.abs(was - this.px) > 0.01) this.resize();
   }
 
@@ -396,6 +399,9 @@ export class Game {
     }
     m.size = size;
     m.fill(Math.max(0, total - crew.length), this.cast.ids, join);
+    m.free = m.teamsLeft < 2;
+    this.tip = 0;
+    this.tipT = 0;
     this.prog.got = 0;
     this.prog.add('match');
     this.prog.onDone = (t, xp) => (this.hud.errand(t, xp), this.snd.play('sweet'));
@@ -419,6 +425,7 @@ export class Game {
       this.spot = { ref, x: h.x + (t.x * Math.cos(a) + q.x * Math.sin(a)) * R + h.nx * 0.05, y: clamp(h.y + (t.y * Math.cos(a) + q.y * Math.sin(a)) * R, this.me!.b.y + 0.4, this.me!.b.y + 2.2), z: h.z + (t.z * Math.cos(a) + q.z * Math.sin(a)) * R + h.nz * 0.05, t: 3, n };
     };
     m.puffAt = (x, y, z) => this.fx.chips(x, y, z, 0, 1, 0, 'stone');
+    m.ease = [0.6, 0.8, 1, 0.75][prefs.level] ?? 0.75;
     this.bots = new Bots(m, [0.14, 0.42, 0.85, -1][prefs.level] ?? -1);
     if (lead) m.layGround();
     const f = m.ferry;
@@ -442,7 +449,7 @@ export class Game {
   }
   solo() {
     const size = [1, 2, 4][prefs.mode] ?? 1;
-    this.begin(Math.floor(Math.random() * 1e9), [{ ...this.self(), id: 1, team: size > 1 ? 1 : 0 }], 1, true, size, prefs.crew, size > 1 ? [{ team: 1, n: size - 1 }] : []);
+    this.begin(Math.floor(Math.random() * 1e9), [{ ...this.self(), id: 1, team: size > 1 ? 1 : 0 }], 1, true, size, prefs.crew || 40, size > 1 ? [{ team: 1, n: size - 1 }] : []);
   }
   private trails = new Map<number, number>();
   self(): Mate {
@@ -631,6 +638,24 @@ export class Game {
   }
   private ropeG: THREE.BufferGeometry | null = null;
   private ropeM = new THREE.MeshBasicMaterial({ color: 0x4a3a28 });
+  private tip = 0;
+  private tipT = 0;
+  /** the first few sailings: one thing at a time, when it's of use, gone once done */
+  private teach(a: Actor, dt: number) {
+    if (this.prog.s.games > 3 || !a.alive) return this.hud.tip('');
+    const armed = a.slots.some((q) => q && WEAPONS[q.id]), T: [string, boolean, boolean][] = [
+      ['Aim for a place on the chart, then press <span class="key">Space</span> to leap', a.air === 3, a.air !== 3],
+      ['Follow the glow. <span class="key">E</span> opens chests and takes weapons', !a.air, armed],
+      ['<span class="key">1</span> then left click: chop trees and walls for something to build with', !a.air, a.mats.wood + a.mats.stone + a.mats.metal >= 40],
+      ['<span class="key">Q</span> puts up a wall, <span class="key">Z</span> a ramp. Click to place', !a.air, this.prog.s.did.build > 0],
+      ['<span class="key">Middle click</span> points things out. <span class="key">M</span> opens the chart', !a.air, false],
+    ];
+    this.tipT += dt;
+    const t = T[this.tip];
+    if (!t) return this.hud.tip('');
+    if (t[2] || this.tipT > (this.tip ? 26 : 60)) return void (this.tip++, (this.tipT = -1.5), this.hud.tip(''));
+    this.hud.tip(t[1] && this.tipT > 0 ? t[0] : '');
+  }
   private toldOver = false;
   private gainT: { m: Mat; n: number; t: number } | null = null;
   private placeOf(id: number): [number, number, number] | null {
@@ -640,7 +665,7 @@ export class Game {
   private matAt(x: number, y: number, z: number): string {
     let mt = 'earth';
     this.w.solids.near(x, z, 0.25, (s) => {
-      if (y > s.y0 - 0.2 && y < s.y1 + 0.2 && x > s.x0 - 0.2 && x < s.x1 + 0.2 && z > s.z0 - 0.2 && z < s.z1 + 0.2) mt = (s.ref as Piece).mat ?? 'stone';
+      if (y > s.y0 - 0.2 && y < s.y1 + 0.2 && x > s.x0 - 0.2 && x < s.x1 + 0.2 && z > s.z0 - 0.2 && z < s.z1 + 0.2) mt = (s.ref as Piece | null)?.mat ?? 'wood';
     });
     return mt;
   }
@@ -896,6 +921,7 @@ export class Game {
       }
     }
     this.hud.emotes(this.emoting && a.alive);
+    this.teach(a, dt);
   }
   private placing(a: Actor, i: Input, dt: number) {
     this.placeT -= dt;
@@ -1368,6 +1394,8 @@ export class Game {
         else if (me.place <= 10) this.prog.add('top10');
         this.prog.earn(Math.round(220 * (1 - (me.place - 1) / Math.max(1, m.size > 1 ? m.actors.length / m.size : m.actors.length))));
         this.prog.save();
+        this.hud.spectating('');
+        this.hud.show(false);
         this.menu.end(me, m.size > 1 ? new Set(m.actors.map((q) => q.team || -q.id)).size : m.actors.length, won, !!this.net);
       }
     }
@@ -1391,7 +1419,7 @@ export class Game {
     };
     for (const a of m.mates(me)) if (a.alive && a.air !== 3 && a !== w) {
       const d = Math.hypot(a.b.x - c.x, a.b.z - c.z);
-      put('m' + a.id, a.b.x, a.b.y + (a.down ? 1.2 : 2.2), a.b.z, `${a.down ? '<em>+</em>' : ''}${esc(a.name)}${d > 25 ? `<small>${Math.round(d)} m</small>` : ''}`, 'mate' + (a.down ? ' dn' : ''), true);
+      put('m' + a.id, a.b.x, a.b.y + (a.down ? 1.2 : 2.2), a.b.z, `${a.down ? '<em>+</em>' : ''}${esc(a.name)}${d > 25 ? `<small>${Math.round(d)} m</small>` : ''}`, 'mate' + (a.down ? ' dn' : ''), a.down);
     }
     for (const q of m.pings) {
       const by = m.byId.get(q.by);

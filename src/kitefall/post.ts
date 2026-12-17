@@ -13,7 +13,7 @@ class Grade extends Effect {
         vec3 x = c.rgb * 0.7;
         // hold the hue of bright colours instead of clipping them to primaries
         float m = max( x.r, max( x.g, x.b ) ); vec3 a = curve( x ), b = x / max( m, 1e-4 ) * curve( vec3( m ) ).r;
-        x = mix( a, b, 0.45 );
+        x = mix( a, b, 0.45 * ( 1.0 - smoothstep( 0.9, 2.6, m ) ) );
         float l = dot( x, vec3( 0.2126, 0.7152, 0.0722 ) );
         x = mix( vec3( l ), x, 1.16 );
         x += vec3( -0.012, 0.0, 0.03 ) * ( 1.0 - smoothstep( 0.0, 0.45, l ) ) + vec3( 0.022, 0.01, -0.02 ) * smoothstep( 0.45, 1.0, l );

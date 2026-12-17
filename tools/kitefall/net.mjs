@@ -106,8 +106,8 @@ await h.waitForTimeout(500);
 // sent home, and rung back
 await h.evaluate((f) => { const m = kf.m; m.act({ t: 'hurt', id: 2, d: 300, by: f, head: false, w: 'kestrel' }); m.byId.get(2).downT = -9; m.act({ t: 'hurt', id: 2, d: 300, by: f, head: false, w: 'kestrel' }); }, foe);
 await h.waitForTimeout(700);
-ok('sent home, pennant left behind, still watching', !(await g.evaluate(() => kf.me.alive)) && (await g.evaluate(() => kf.state)) === 'play' && (await h.evaluate(() => [...kf.m.drops.values()].some((d) => d.kind === 'p' && d.item === '2'))));
-await h.evaluate(() => { const d = [...kf.m.drops.values()].find((q) => q.kind === 'p'); kf.m.act({ t: 'take', id: d.id, by: 1 }); const b = kf.w.ways.bells[1], a = kf.me; a.b.x = b.x + 1.2; a.b.z = b.z + 1; a.b.y = b.y; a.b.vx = a.b.vz = 0; kf.keys.add('KeyE'); });
+ok('sent home, pennant left behind, still watching', !(await g.evaluate(() => kf.me.alive)) && (await g.evaluate(() => kf.state)) === 'play' && (await h.evaluate(() => kf.me.flags.includes(2) || [...kf.m.drops.values()].some((d) => d.kind === 'p' && d.item === '2'))));
+await h.evaluate(() => { const d = [...kf.m.drops.values()].find((q) => q.kind === 'p'); if (d) kf.m.act({ t: 'take', id: d.id, by: 1 }); /* (or it has jumped into the pocket already) */ const b = kf.w.ways.bells[1], a = kf.me; a.b.x = b.x + 1.2; a.b.z = b.z + 1; a.b.y = b.y; a.b.vx = a.b.vz = 0; kf.keys.add('KeyE'); });
 await g.waitForFunction(() => kf.me.alive, null, { timeout: 12000 }).catch(() => {});
 await h.evaluate(() => kf.keys.delete('KeyE'));
 await g.waitForTimeout(600);

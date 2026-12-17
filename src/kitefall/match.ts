@@ -153,6 +153,10 @@ export class Match {
   vents: Vent[] = [];
   skiffs: Skiff[] = [];
   pings: { by: number; k: 'go' | 'foe' | 'loot'; x: number; y: number; z: number; n: string; t: number }[] = [];
+  /** how hard bots hit people */
+  ease = 1;
+  /** nobody to beat: friends with the island to themselves */
+  free = false;
   /** how many sail together */
   size = 1;
   /** a sound someone might hear: where, how far it carries, whose */
@@ -300,7 +304,7 @@ export class Match {
         // a moment's grace on the way down, so one burst doesn't do both
         if (v.down && this.t - v.downT < 0.7) return;
         // bots go easier on each other, so the island isn't empty by the time you've found a rifle
-        let d = a.d * (v.bot && by?.bot && by !== v ? 0.5 : 1);
+        let d = a.d * (by?.bot && by !== v ? (v.bot ? 0.5 : this.ease) : 1);
         const had = v.sh;
         if (!a.true) {
           const s = Math.min(v.sh, d);
@@ -1095,6 +1099,7 @@ export class Match {
   private bite = 0;
   private weather(dt: number) {
     const Z = this.zone;
+    if (this.free) return;
     if (Z.phase < 0) {
       if (this.lead && this.ferry.t >= this.ferry.dur) (Z.phase = 0), (Z.t = 0), this.zoneNews?.('set');
       return;
@@ -1197,7 +1202,7 @@ export class Match {
       }
     if (this.lead) {
       const n = this.teamsLeft;
-      if (n <= 1 && this.actors.length > 1 && this.zone.phase >= -1 && this.ferry.t > 3) this.over = true;
+      if (n <= 1 && !this.free && this.actors.length > 1 && this.zone.phase >= -1 && this.ferry.t > 3) this.over = true;
     }
   }
   /** on with helping a friend up, or ringing the bell for them (whoever moves the actor calls it) */

@@ -87,6 +87,7 @@ export class Hud {
     e.spec = el('div', 'spec sh', '', p);
     e.crew = el('div', 'mates sh', '', p);
     e.errand = el('div', 'errand sh', '', p);
+    e.tip = el('div', 'tip sh', '', p);
     e.tags = el('div', 'tags sh', '', this.root);
     e.scope = el('div', 'scope', '<i></i>', this.root);
     this.root.insertBefore(e.scope, this.play);
@@ -384,7 +385,10 @@ export class Hud {
   tags(l: { id: string; html: string; x: number; y: number; cls: string; o: number }[]) {
     const have = this.tagE;
     for (const [id, e] of have) if (!l.some((q) => q.id === id)) e.remove(), have.delete(id);
-    for (const q of l) {
+    // names that would sit on top of each other stack up instead
+    const set: { x: number; y: number }[] = [], u = innerHeight / 45;
+    for (const q of [...l].sort((a, b) => b.y - a.y)) {
+      if (q.cls.startsWith('mate')) { for (const o of set) if (Math.abs(o.x - q.x) < u * 7 && Math.abs(o.y - q.y) < u * 1.7) q.y = o.y - u * 1.7; set.push(q); }
       let e = have.get(q.id);
       if (!e) have.set(q.id, (e = el('div', '', '', this.e.tags)));
       if (e.dataset.h !== q.html) (e.innerHTML = q.html), (e.dataset.h = q.html);
@@ -397,6 +401,10 @@ export class Hud {
   crew(l: Actor[], m: Match) {
     this.set('crew', l.map((a) => `<div class="${!a.alive ? 'gone' : a.down ? 'dn' : ''}"><span>${esc(a.name)}</span><i class="s"><b style="transform:scaleX(${a.alive && !a.down ? Math.round(a.sh / 5) / 20 : 0})"></b></i><i><b style="transform:scaleX(${a.alive ? Math.round(a.hp / 5) / 20 : 0})"></b></i></div>`).join(''));
     void m;
+  }
+  tip(t: string) {
+    this.e.tip.classList.toggle('on', !!t);
+    if (t) this.set('tip', t);
   }
   errand(t: string, xp: number) {
     const e = this.e.errand;
