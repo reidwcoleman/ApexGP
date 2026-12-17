@@ -150,7 +150,8 @@ export class Menu {
     j.style.cssText = 'width:7em;margin:0;font-size:1.3em';
     const join = () => i.value.trim().length === 4 && (this.close(), g.join(i.value.trim().toUpperCase()));
     j.onclick = join;
-    i.onkeydown = (e) => e.key === 'Enter' && join();
+    // (a handler that returns false blocks the key, so this one returns nothing)
+    i.onkeydown = (e) => { if (e.key === 'Enter') join(); };
     const x = el<HTMLButtonElement>('button', 'alt', 'Back', b);
     x.onclick = () => this.close();
     i.focus();
