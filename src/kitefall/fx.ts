@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ATMOS, SUN, U } from './look.ts';
-import { lerp } from './shared.ts';
+import { HALF, SIZE, lerp } from './shared.ts';
 
 /** Dust, sparks, splinters, smoke, tracers, glows: one batch of camera-facing quads. */
 const CAP = 2600;
@@ -54,16 +54,34 @@ export class Fx {
     const sm = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { ...U },
       vertexShader: 'varying vec3 vW; varying vec2 u; void main(){ vec4 w = modelMatrix * vec4( position, 1.0 ); vW = w.xyz; u = uv; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: `precision highp sampler2DArray; varying vec3 vW; varying vec2 u; uniform sampler2DArray uTexC; uniform vec4 uZone; uniform float uTime;
-        void main(){ float R = uZone.z; float arc = u.x * 6.28318 * R; vec2 p = vec2( arc, vW.y );
-          float n1 = texture( uTexC, vec3( p * vec2( 0.011, 0.007 ) + vec2( uTime * 0.05, - uTime * 0.012 ), 1.0 ) ).g, n2 = texture( uTexC, vec3( p * vec2( 0.032, 0.012 ) + vec2( uTime * 0.12, uTime * 0.03 ), 18.0 ) ).g, rain = texture( uTexC, vec3( p * vec2( 0.16, 0.022 ) + vec2( uTime * 0.2, uTime * 0.55 ), 13.0 ) ).g;
-          float h = smoothstep( 150.0, 20.0, vW.y ); float cl = smoothstep( 0.28, 0.9, n1 * 0.9 + n2 * 0.55 );
-          float d = distance( vW, cameraPosition ); float near = smoothstep( 0.5, 9.0, d );
-          vec3 c = mix( vec3( 0.16, 0.13, 0.32 ), vec3( 0.62, 0.58, 0.92 ), cl ); c += vec3( 0.5, 0.75, 1.0 ) * smoothstep( 0.78, 1.0, rain ) * 0.35;
-          float fl = step( 0.985, fract( sin( floor( uTime * 7.0 ) * 12.9898 + floor( u.x * 9.0 ) * 4.1 ) * 43758.5 ) ); c += vec3( 0.7, 0.75, 1.0 ) * fl * cl * 1.4;
-          float edge = smoothstep( 2.2, 0.0, abs( vW.y - 0.0 ) ) * 0.0;
-          float a = ( 0.34 + cl * 0.5 + smoothstep( 0.7, 1.0, rain ) * 0.2 ) * h * near + edge;
-          gl_FragColor = vec4( c, clamp( a, 0.0, 0.93 ) ); }`,
+      fragmentShader: `precision highp sampler2DArray; varying vec3 vW; varying vec2 u; uniform sampler2DArray uTexC; uniform sampler2D uHeight; uniform vec4 uZone; uniform float uTime;
+        float ht( vec2 p ) { vec2 q = clamp( p + ${HALF}.0, vec2( 0.0 ), vec2( ${SIZE - 1}.0 ) ); return texelFetch( uHeight, ivec2( q ), 0 ).r; }
+        float h1( float n ) { return fract( sin( n * 91.345 ) * 47453.5 ); }
+        void main(){ float R = uZone.z, arc = u.x * 6.28318 * R, y = vW.y; vec2 p = vec2( arc, y );
+          // three sheets of cloud going round at their own speeds, the big one slow and the torn one quick
+          float n1 = texture( uTexC, vec3( p * vec2( 0.0042, 0.0035 ) + vec2( uTime * 0.012, - uTime * 0.006 ), 1.0 ) ).g;
+          float n2 = texture( uTexC, vec3( p * vec2( 0.013, 0.008 ) + vec2( uTime * 0.034, uTime * 0.012 ) + n1 * 0.2, 1.0 ) ).g;
+          float n3 = texture( uTexC, vec3( p * vec2( 0.045, 0.02 ) + vec2( uTime * 0.09, uTime * 0.05 ) + n2 * 0.15, 18.0 ) ).g;
+          float cl = smoothstep( 0.22, 0.95, n1 * 0.6 + n2 * 0.42 + n3 * 0.16 );
+          float rain = texture( uTexC, vec3( p * vec2( 0.2, 0.016 ) + vec2( uTime * 0.16, uTime * 0.7 ), 13.0 ) ).g;
+          float g = max( 0.0, y - max( 0.0, ht( vW.xz ) ) ), top = 1.0 - smoothstep( 120.0, 230.0, y );
+          float d = distance( vW, cameraPosition ), near = smoothstep( 0.4, 7.0, d );
+          vec3 deep = vec3( 0.105, 0.05, 0.24 ), mid = vec3( 0.34, 0.2, 0.62 ), lit = vec3( 0.7, 0.52, 0.98 );
+          vec3 c = mix( deep, mid, cl * 0.8 ); c = mix( c, lit, smoothstep( 0.8, 1.0, cl ) * 0.3 );
+          // long streaks of rain hanging in it
+          c *= 0.86 + 0.28 * texture( uTexC, vec3( p * vec2( 0.05, 0.004 ) + vec2( uTime * 0.02, uTime * 0.16 ), 13.0 ) ).g;
+          c *= 0.72 + 0.4 * smoothstep( 0.0, 120.0, y );
+          c += vec3( 0.55, 0.66, 1.0 ) * smoothstep( 0.8, 1.0, rain ) * 0.16;
+          // lightning: now and then a stretch of the wall is lit from within, with a vein of it running down
+          float seg = floor( u.x * 14.0 ), tk = floor( uTime * 5.0 ), on = step( 0.972, h1( seg * 7.13 + tk * 3.7 ) ) * step( 0.25, fract( uTime * 5.0 ) * 0.0 + 1.0 );
+          float bx = ( fract( u.x * 14.0 ) - 0.5 ) * 6.28318 * R / 14.0, wig = ( texture( uTexC, vec3( vec2( y * 0.03, seg * 0.37 + tk * 0.11 ), 1.0 ) ).g - 0.5 ) * 26.0;
+          float bolt = smoothstep( 1.6, 0.0, abs( bx - wig ) ) * smoothstep( 150.0, 60.0, y );
+          c += on * ( vec3( 0.62, 0.6, 1.0 ) * ( 0.35 + cl * 0.5 ) + vec3( 1.0, 0.96, 1.0 ) * bolt * 2.2 );
+          // where it meets the ground it burns: a bright hem that crawls
+          float hem = exp( - g * 0.5 ) * ( 0.65 + 0.35 * sin( arc * 0.4 + uTime * 3.0 + n3 * 6.0 ) ), hem2 = exp( - g * 0.09 );
+          c += vec3( 1.0, 0.62, 1.0 ) * hem * 1.5 + vec3( 0.5, 0.26, 0.85 ) * hem2 * 0.38;
+          float a = ( 0.8 + cl * 0.14 + hem * 0.3 + on * 0.06 ) * top * near;
+          gl_FragColor = vec4( c, clamp( a, 0.0, 0.96 ) ); }`,
     });
     this.storm = new THREE.Mesh(sg, sm);
     this.storm.frustumCulled = false;
@@ -73,7 +91,7 @@ export class Fx {
   zone(x: number, z: number, r: number, on: boolean) {
     this.storm.visible = on;
     this.storm.position.set(x, -4, z);
-    this.storm.scale.set(Math.max(0.5, r), 155, Math.max(0.5, r));
+    this.storm.scale.set(Math.max(0.5, r), 240, Math.max(0.5, r));
     U.uZone.value.set(x, z, on ? r : 9000, 1);
   }
   add(p: Partial<P>) {

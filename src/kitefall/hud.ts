@@ -5,7 +5,6 @@ import '@fontsource/barlow-condensed/600-italic.css';
 import '@fontsource/barlow-condensed/700-italic.css';
 import '@fontsource/bungee/400.css';
 import { HALF, SIZE, clamp } from './shared.ts';
-import { EMOTES } from './emotes.ts';
 import { N, POIS, type Island } from './island.ts';
 import type { Actor, Match } from './match.ts';
 import { AMMO, ITEMS, TIERS, WEAPONS, statsOf } from './arms.ts';
@@ -93,6 +92,7 @@ export class Hud {
     e.crew = el('div', 'mates sh', '', lc);
     e.guide = el('div', 'guide sh', '', lc);
     e.errand = el('div', 'errand sh', '', p);
+    e.prize = el('div', 'prize', '', p);
     e.tip = el('div', 'tip sh', '', p);
     e.tags = el('div', 'tags sh', '', this.root);
     e.scope = el('div', 'scope', '<div class="dark"></div><i></i><svg viewBox="-50 -50 100 100"></svg><div class="read"><b></b><span></span></div>', this.root);
@@ -324,7 +324,7 @@ export class Hud {
   }
   charts(m: Match, me: { x: number; z: number; yaw: number }, wide: boolean, big: boolean, friends: Actor[], ways?: Ways) {
     this.e.big.hidden = !big;
-    if (big) this.plot(this.big, 1400, 0, 0, 1262, m, me, true, friends, ways);
+    if (big) this.plot(this.big, 1400, 0, 0, HALF * 1.972, m, me, true, friends, ways);
     else this.plot(this.chart, 310, me.x, me.z, wide ? 520 : 210, m, me, false, friends, ways);
     const g = this.comp, W = 680, deg = ((((Math.PI - me.yaw) * 180) / Math.PI) % 360 + 360) % 360;
     g.clearRect(0, 0, W, 52);
@@ -538,17 +538,26 @@ export class Hud {
     void e.offsetWidth;
     e.classList.add('go');
   }
+  /** something won: a skin, a dance, a kite */
+  prize(img: string, how: string, name: string) {
+    const e = this.e.prize;
+    e.innerHTML = `${img ? `<img src="${img}" alt="">` : '<i></i>'}<div><span>${esc(how)}</span><b>${esc(name)}</b></div>`;
+    e.classList.remove('go');
+    void e.offsetWidth;
+    e.classList.add('go');
+  }
   private wheelP = -1;
   /** the wheel of waves and dances: eight at a time, one lit by where the mouse has been pushed */
-  emotes(on: boolean, page = 0, sel = -1, v: number[] = [0, 0]) {
+  emotes(on: boolean, page = 0, sel = -1, v: number[] = [0, 0], names: string[] = []) {
     const e = this.e.emotes;
     e.hidden = !on;
     if (!on) return;
     const d = [...e.querySelectorAll('div')] as HTMLElement[];
-    if (this.wheelP !== page) { this.wheelP = page; d.forEach((q, n) => (q.firstElementChild!.textContent = EMOTES[page * 8 + n]?.name ?? '')); }
+    const pages = Math.ceil(names.length / 8), k = page + names.length * 10;
+    if (this.wheelP !== k) { this.wheelP = k; d.forEach((q, n) => (q.firstElementChild!.textContent = names[page * 8 + n] ?? '')); }
     d.forEach((q, n) => q.classList.toggle('on', n === sel));
     (e.firstElementChild as HTMLElement).style.transform = `translate(${v[0] * 0.03}em, ${v[1] * 0.03}em)`;
-    e.querySelector('p')!.innerHTML = sel >= 0 ? `<b>${EMOTES[page * 8 + sel]?.name ?? ''}</b>click, or let go` : `push the mouse toward one<small>scroll for ${page ? 'the first' : 'more'}</small>`;
+    e.querySelector('p')!.innerHTML = sel >= 0 && names[page * 8 + sel] ? `<b>${names[page * 8 + sel]}</b>click, or let go` : `push the mouse toward one<small>${pages > 1 ? `scroll for more · ${page + 1} of ${pages}` : ''}</small>`;
   }
 
   spectating(name: string) {

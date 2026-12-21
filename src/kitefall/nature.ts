@@ -36,7 +36,7 @@ export class Terrain {
           vec4 sp = texture2D( uSplat, uvw ); vec3 tone = texture2D( uTone, uvw ).rgb;
           float d = distance( vW, cameraPosition ); bool near = d < 60.0; float close = 1.0 - smoothstep( 38.0, 60.0, d );
           float g2 = lay( 0.0, P.yx * 0.23, 0.23 ).g, g1 = near ? mix( g2, lay( 0.0, P, 1.0 ).g, close ) : g2;
-          float sl = 1.0 - wn.y, nz = textureLod( uTexC, vec3( P * 0.021, 1.0 ), 0.0 ).g, rk = smoothstep( 0.2, 0.31, sl + ( nz - 0.5 ) * 0.13 );
+          float sl = 1.0 - wn.y, nz = textureLod( uTexC, vec3( P * 0.021, 1.0 ), 0.0 ).g, rk = smoothstep( 0.3, 0.44, sl + ( nz - 0.5 ) * 0.14 );
           vec3 col = tone * mix( 0.5, 1.12, clamp( ( g1 * 0.55 + g2 * 0.45 ) * 0.75, 0.0, 1.0 ) ), b = vec3( 0.0, 0.0, 1.0 ); float cob = 0.0, k;
           float wet = ( 1.0 - smoothstep( 0.25, 0.85, vW.y + 0.18 * sin( uTime * 0.7 + vW.x * 0.05 ) ) ) * step( vW.y, 1.4 );
           if ( rk < 0.995 ) {
@@ -56,9 +56,20 @@ export class Terrain {
             vec3 q = vW * 0.75, rc = vec3( 0.0 ), rb = vec3( 0.0 ); wx *= 0.75; wy *= 0.75;
             if ( w.x > 0.0 ) rc += layg( 18.0, q.zy, wx.zy, wy.zy ).rgb * w.x, rb += near ? bump( 18.0, q.zy, wx.zy, wy.zy ) * w.x : vec3( 0.0 );
             if ( w.z > 0.0 ) rc += layg( 18.0, q.xy, wx.xy, wy.xy ).rgb * w.z, rb += near ? bump( 18.0, q.xy, wx.xy, wy.xy ) * w.z : vec3( 0.0 );
-            if ( w.y > 0.0 ) rc += layg( 1.0, q.xz, wx.xz, wy.xz ).rgb * w.y, rb += near ? bump( 1.0, q.xz, wx.xz, wy.xz ) * w.y : vec3( 0.0 );
+            // (what lies on top is broken stone, not smooth rock)
+            if ( w.y > 0.0 ) rc += mix( layg( 1.0, q.xz, wx.xz, wy.xz ).rgb, layg( 4.0, q.xz * 0.9, wx.xz * 0.9, wy.xz * 0.9 ).rgb * 1.08, near ? 0.75 * close : 0.0 ) * w.y, rb += near ? bump( 4.0, q.xz * 0.9, wx.xz * 0.9, wy.xz * 0.9 ) * w.y : vec3( 0.0 );
             float band = 0.5 + 0.5 * sin( vW.y * 1.35 + nz * 5.0 );
             vec3 chalk = mix( vec3( 0.80, 0.735, 0.62 ), vec3( 0.66, 0.55, 0.44 ), band * 0.5 ) * rc * mix( 1.0, nz * 2.0, 0.35 );
+            if ( near ) {
+              // finer grain from the same faces, the dark line between one bed and the next, and cracks running down
+              vec3 q2 = vW * 2.9, fx2 = wx * 3.87, fy2 = wy * 3.87; float fine = 0.0, side = w.x + w.z;
+              if ( w.x > 0.0 ) fine += layg( 18.0, q2.zy, fx2.zy, fy2.zy ).g * w.x;
+              if ( w.z > 0.0 ) fine += layg( 18.0, q2.xy, fx2.xy, fy2.xy ).g * w.z;
+              if ( w.y > 0.0 ) fine += layg( 1.0, q2.xz, fx2.xz, fy2.xz ).g * w.y;
+              float bed = fract( vW.y * 0.62 + nz * 1.6 + fine * 0.07 ), seam = smoothstep( 0.0, 0.05, bed ) * ( 1.0 - smoothstep( 0.93, 1.0, bed ) );
+              float crack = smoothstep( 0.42, 0.5, abs( fract( ( vW.x + vW.z ) * 0.19 + fine * 0.35 + floor( vW.y * 0.62 + nz * 1.6 ) * 0.37 ) - 0.5 ) * 2.0 * 0.52 + 0.26 );
+              chalk *= mix( 1.0, ( 0.62 + 0.76 * fine * 0.5 ) * mix( 1.0, mix( 0.6, 1.0, seam ) * mix( 0.72, 1.0, crack ), side ), close );
+            }
             chalk = mix( chalk, chalk * vec3( 0.5, 0.56, 0.42 ), smoothstep( 2.6, 0.2, vW.y ) );
             col = mix( col, chalk, rk ); b = mix( b, rb * 1.4, rk );
           }

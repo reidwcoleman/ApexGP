@@ -40,7 +40,7 @@ export const U = {
   uFogSun: { value: new THREE.Color(0.95, 0.72, 0.48) },
   /** the squall: centre, radius, strength */
   uZone: { value: new THREE.Vector4(0, 0, 9000, 1) },
-  uStormCol: { value: new THREE.Color(0.3, 0.27, 0.47) },
+  uStormCol: { value: new THREE.Color(0.34, 0.2, 0.6) },
   uNear: { value: 1 },
   uWind: { value: new THREE.Vector2(0.8, 0.6) },
   uTile: { value: TILE.map((t) => 1 / t) },
@@ -61,7 +61,8 @@ vec3 kfAir( vec3 col, vec3 w ) {
   col = mix( col, fc, clamp( f, 0.0, 0.96 ) );
   float z = smoothstep( 0.0, 9.0, length( w.xz - uZone.xy ) - uZone.z ) * uZone.w;
   float l = dot( col, vec3( 0.3, 0.55, 0.15 ) );
-  return mix( col, uStormCol * ( 0.25 + l * 0.9 ), z * 0.72 );
+  // inside the squall everything goes the colour of a bruise, and darker the deeper in
+  return mix( col, uStormCol * ( 0.16 + l * 0.95 ), z * 0.78 );
 }
 `;
 const SHADE = /* glsl */ `
@@ -144,6 +145,8 @@ export function dress<T extends THREE.MeshStandardMaterial | THREE.MeshLambertMa
         // a slow drift of colour across big surfaces, as if a brush went over them twice
         float drift = texture( uTexC, vec3( ( vW.xz + vW.yx ) * 0.045, 1.0 ) ).g * 2.0;
         diffuseColor.rgb = base * tx.rgb * 2.0 * mix( 1.0, drift, 0.22 );
+        // up close, the same weave again at a finer grain, so a wall you're pressed against is still brick and board and not a smear
+        { float nd = distance( vW, cameraPosition ); if ( uNear > 0.5 && nd < 11.0 ) { float fine = texture( uTexC, vec3( vUvm * uTile[ li ] * 3.7 + 0.37, lay ) ).g * 2.0; diffuseColor.rgb *= mix( 1.0, 0.55 + 0.45 * fine, 0.75 * ( 1.0 - smoothstep( 4.0, 11.0, nd ) ) ); } }
         vec4 tn = texture( uTexN, tc );`
       : '';
     s.fragmentShader = s.fragmentShader

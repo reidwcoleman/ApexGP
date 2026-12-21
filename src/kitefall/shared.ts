@@ -1,5 +1,7 @@
 /** Kitefall: numbers and small maths every part shares. */
-export const SIZE = 1280; // the map's side, metres
+export const SIZE = 1792; // the map's side, metres
+/** the island was drawn at 1,280 m; everything laid out on that drawing is moved outward by this much */
+export const K = SIZE / 1280;
 export const HALF = SIZE / 2;
 export const G = 4; // a build cell's side
 export const H = 3.2; // a storey

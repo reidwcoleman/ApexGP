@@ -22,7 +22,7 @@ import { Net } from './net.ts';
 import { Debris } from './debris.ts';
 import { bind, cap, codes, key, type Do } from './keys.ts';
 import { DAYS } from './look.ts';
-import { Progress, KITES, TRAILS } from './progress.ts';
+import { Progress, KITES, TRAILS, type Reward } from './progress.ts';
 import { buggyGeo, skiffGeo, type Skiff } from './ways.ts';
 
 const V = THREE.Vector3;
@@ -37,6 +37,7 @@ const KEY = 'kitefall.v1';
 export const prefs: Prefs = { scope: 1, skin: 'juno', name: '', level: 3, sens: 1, music: 0.55, sfx: 0.9, crew: 40, invert: false, mode: 0, together: true, fill: true, bare: false, relEdit: false, easyEdit: false, keys: {}, guide: true, full: true, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
 export const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* private window */ } };
 import { BEAT, EMOTES, EMOTE_IDS, VICTORY } from './emotes.ts';
+import { skinOf } from './cast.ts';
 const EMOTE = EMOTE_IDS;
 const HOW: Record<string, string> = { skiff: 'ran down', fall: 'misjudged a drop', squall: 'was taken by the squall', blast: 'blew away', thorn: 'caught out', axe: 'chopped', '': 'sent home' };
 
@@ -331,21 +332,32 @@ export class Game {
     one('axe0', heldGeo('axe'), Math.PI / 2, 0.7);
     U.uNear.value = this.lean ? 0 : 1;
   }
-  private portraits(): Record<string, string> {
-    const out: Record<string, string> = {};
-    for (const id of this.cast.ids) {
-      const b = this.cast.body(id), g = new THREE.Group(), cam = new THREE.PerspectiveCamera(22, 1, 0.1, 20), hy = b.meta.head + 0.09;
+  private faced = new Map<string, string>();
+  /** a picture of somebody in a skin: head and shoulders, or (whole) from hat to boots. Drawn the first time it's asked for */
+  face(skin: string, whole: boolean | 'bust' = false): string {
+    const key = skin + (whole === 'bust' ? '^' : whole ? '+' : '');
+    let u = this.faced.get(key);
+    if (!u) {
+      const b = this.cast.body(skin), g = new THREE.Group(), cam = new THREE.PerspectiveCamera(22, 1, 0.1, 20), hy = b.meta.head + 0.09;
       g.add(b.root);
       g.position.set(0, 600, 0);
       g.rotation.y = -0.35;
       g.updateMatrixWorld(true);
-      cam.position.set(0, 600 + hy + 0.03, 1.55);
-      cam.lookAt(0, 600 + hy - 0.02, 0);
+      if (whole === 'bust') (cam.position.set(0, 600 + hy * 0.8, 2.9), cam.lookAt(0, 600 + hy * 0.77, 0));
+      else if (whole) (cam.position.set(0, 600 + hy * 0.52, 5.3), cam.lookAt(0, 600 + hy * 0.5, 0));
+      else (cam.position.set(0, 600 + hy + 0.03, 1.55), cam.lookAt(0, 600 + hy - 0.02, 0));
       cam.updateMatrixWorld();
-      out[id] = this.shoot(g, cam, 150, 0.8).toDataURL('image/webp', 0.9);
+      const near = U.uNear.value;
+      U.uNear.value = 1;
+      u = this.shoot(g, cam, whole ? 300 : 150, 0.8).toDataURL('image/webp', 0.9);
+      U.uNear.value = near;
       b.skeleton.dispose();
+      this.faced.set(key, u);
     }
-    return out;
+    return u;
+  }
+  private portraits(): Record<string, string> {
+    return Object.fromEntries(this.cast.ids.map((id) => [id, this.face(id)]));
   }
 
   // ------------------------------------------------------------------------------- the quay
@@ -393,8 +405,20 @@ export class Game {
   private wheelSel = -1;
   private wheelHeld = false;
   /** strike up a wave, a cheer or a dance */
+  /** what this match has won so far, for the end of it */
+  won: Reward[] = [];
+  /** what a prize is called */
+  nameOf(q: Reward): string {
+    if (q.kind === 'skin') { const o = skinOf(q.id); return `${this.cast.meta(q.id).name}, ${o.outfit.name}`; }
+    if (q.kind === 'emote') return EMOTES.find((e) => e.id === q.id)?.name ?? '';
+    return q.kind === 'kite' ? `${KITES[+q.id].name} kite` : `${TRAILS[+q.id].name} trail`;
+  }
+  /** the dances this sailor has: everybody's sixteen, and whatever the pass has given */
+  get dances() {
+    return EMOTES.filter((e) => this.prog.has('emote', e.id));
+  }
   private strike(a: Actor, n: number) {
-    const e = EMOTES[n];
+    const e = this.dances[n];
     this.emoting = false;
     if (!e || a.air || a.down || a.ride || a.swim) return void this.snd.play('no');
     a.emote = e.id;
@@ -409,6 +433,14 @@ export class Game {
     else { const s = this.stands.get(id); if (s) (s.e = e), (s.t = n === 1 ? 5 : 2.4); }
   }
   private standE = 'wave';
+  /** (the lobby) show a dance on the quay */
+  preview(id: string, secs = 6) {
+    this.standE = id;
+    this.standT = secs;
+  }
+  /** (the lobby) how far to one side the sailor stands, as a share of the screen */
+  menuShift = 0;
+  private shiftNow = 0;
   private menuFrame(dt: number) {
     const s = this.stand, i0 = Math.floor((POIS[0].x + HALF) / G) * G - HALF + G, x = i0 + 0.6, y = 3.2;
     let z = POIS[0].z;
@@ -423,6 +455,9 @@ export class Game {
     this.cam.position.set(x - 0.75 + Math.sin(a) * 4.3, y + 1.28 + Math.sin(this.t * 0.4) * 0.03, z + 4.15);
     this.cam.lookAt(x - 0.1, y + 1.12, z);
     this.cam.fov = 40;
+    this.shiftNow = damp(this.shiftNow, this.menuShift, 7, dt);
+    if (Math.abs(this.shiftNow) > 0.001) this.cam.setViewOffset(innerWidth, innerHeight, -this.shiftNow * innerWidth, 0, innerWidth, innerHeight);
+    else if (this.cam.view) this.cam.clearViewOffset();
     this.cam.updateProjectionMatrix();
     this.cam.updateMatrixWorld();
     this.hud.tags(tags.map((q) => { const p = new V(q.x, q.y, q.z).project(this.cam); return { id: q.name + q.x, html: esc(q.name), x: (p.x * 0.5 + 0.5) * innerWidth, y: (-p.y * 0.5 + 0.5) * innerHeight, cls: 'mate', o: 1 }; }));
@@ -494,7 +529,8 @@ export class Game {
     }
     m.size = size;
     m.bare = bare;
-    m.fill(Math.max(0, total - crew.length), this.cast.ids, join);
+    // (the others on the ferry have been collecting too: about half of them are in something they've won)
+    m.fill(Math.max(0, total - crew.length), [...this.cast.ids, ...this.cast.ids, ...this.cast.ids, ...this.cast.skins.filter((q) => !q.endsWith('~gilt'))], join);
     m.garrison(this.cast.ids);
     this.met.clear();
     m.free = m.teamsLeft < 2;
@@ -503,6 +539,8 @@ export class Game {
     this.prog.got = 0;
     this.prog.add('match');
     this.prog.onDone = (t, xp) => (this.hud.errand(t, xp), this.snd.play('sweet'));
+    this.won = [];
+    this.prog.onGain = (q) => { this.won.push(q); if (this.state === 'play') this.hud.prize(q.kind === 'skin' ? this.face(q.id) : '', q.tier ? `Pass tier ${q.tier}` : q.how ?? 'Found', this.nameOf(q)), this.snd.play('sweet'); };
     m.viewer = this.me;
     m.on = (a) => {
       this.net?.tell(a);
@@ -746,7 +784,7 @@ export class Game {
         if (by === me && v !== me) {
           this.hud.took(v.name, me.kills, '', Math.hypot(v.b.x - me.b.x, v.b.y - me.b.y, v.b.z - me.b.z));
           S.play('elim');
-          if (v.npc) this.prog.add(v.npc === 2 ? 'captain' : 'guard');
+          if (v.npc) this.prog.add(v.npc === 2 ? 'captain' : 'guard'), v.npc === 2 && this.prog.find('captain');
           else this.prog.add('home');
         }
         if (v === me) {
@@ -780,7 +818,7 @@ export class Game {
       }
       case 'goneW': this.topple(m.propById.get(a.id)!); break;
       case 'mats': if (a.id === me.id) this.prog.add('timber', a.n); if (a.id === me.id) this.gainT = { m: a.m, n: (this.gainT && this.gainT.m === a.m && this.gainT.t > 0.4 ? this.gainT.n : 0) + a.n, t: 1 }; break;
-      case 'chest': { const c = m.chests.find((q) => q.id === a.id); if (a.by === me.id) this.prog.add('chest'), c?.big && this.prog.add('crate'); if (c) S.play('chest', [c.x, c.y, c.z]), fx.burst(14, () => ({ x: c.x, y: c.y + 0.5, z: c.z, vx: (Math.random() - 0.5) * 3, vy: 2 + Math.random() * 3, vz: (Math.random() - 0.5) * 3, life: 0.7, s0: 0.07, s1: 0.01, kind: 1, r: 5, g: 3.2, b: 1, grav: 6 })); break; }
+      case 'chest': { const c = m.chests.find((q) => q.id === a.id); if (a.by === me.id) this.prog.add('chest'), c?.big && this.prog.add('crate'), this.prog.find(c?.big || c?.lock ? 'crate' : 'chest'); if (c) S.play('chest', [c.x, c.y, c.z]), fx.burst(14, () => ({ x: c.x, y: c.y + 0.5, z: c.z, vx: (Math.random() - 0.5) * 3, vy: 2 + Math.random() * 3, vz: (Math.random() - 0.5) * 3, life: 0.7, s0: 0.07, s1: 0.01, kind: 1, r: 5, g: 3.2, b: 1, grav: 6 })); break; }
       case 'take': if (a.by === me.id) S.play('take'); break;
       case 'boom': fx.boom(a.x, a.y, a.z, a.r); S.play('boom', [a.x, a.y, a.z]); this.shake = Math.min(1, this.shake + clamp(1 - Math.hypot(a.x - me.b.x, a.z - me.b.z) / 26) * 0.9); break;
       case 'vent': S.play('vent', [a.x, a.y, a.z]); break;
@@ -970,7 +1008,7 @@ export class Game {
     addEventListener('pointerdown', () => this.snd.start(), { once: true });
     this.hud.root.querySelector('.bigmap canvas')!.addEventListener('click', (e) => {
       const q = e as MouseEvent, b = (q.target as HTMLElement).getBoundingClientRect();
-      this.mark(((q.clientX - b.left) / b.width - 0.5) * 1262, ((q.clientY - b.top) / b.height - 0.5) * 1262);
+      this.mark(((q.clientX - b.left) / b.width - 0.5) * HALF * 1.972, ((q.clientY - b.top) / b.height - 0.5) * HALF * 1.972);
     });
   }
   pause(on: boolean) {
@@ -1096,12 +1134,17 @@ export class Game {
       if (a.cur) this.lastCur = a.cur;
       // the axe in hand, and whatever it was put away for back again
       if (this.did('axe') && !a.down) m.select(a, a.cur || a.build ? 0 : this.lastCur);
+      // the trap key: whichever board is in the bag comes to hand
+      if (this.did('trap') && !a.down) { const n = a.slots.findIndex((q) => q && (q.id === 'spring' || q.id === 'thorn')); if (n >= 0) m.select(a, n + 1); else this.snd.play('no'); }
+      // along the bench to the next empty seat
+      if (a.ride && this.did('crouch')) { const v = m.aboard(a); if (v) { let n = -1; for (let q = 1; q < v.seats.length; q++) if (v.seats[(a.seat + q) % v.seats.length] === null) { n = (a.seat + q) % v.seats.length; break; } if (n >= 0) m.act({ t: 'ride', id: a.id, s: v.id, seat: n }), this.snd.play('ui'); else this.snd.play('no'); } }
       if (hit('Ping') || this.did('ping')) this.ping(a);
       if (this.did('emote')) (this.emoting = !this.emoting), (this.wheelV = [0, 0]), (this.wheelHeld = this.emoting);
       if (this.emoting) {
         // the wheel: push the mouse toward one and let go of the key, or click; the scroll wheel turns to the other eight
         const [vx, vy] = this.wheelV, far = Math.hypot(vx, vy), sel = far > 30 ? (Math.round((Math.atan2(vx, -vy) / (Math.PI * 2)) * 8) + 8) % 8 : -1;
-        if (hit('WheelDown') || hit('WheelUp')) (this.wheelPage ^= 1), this.hits.delete('WheelDown'), this.hits.delete('WheelUp'), this.snd.play('ui');
+        const pages = Math.ceil(this.dances.length / 8);
+        if (hit('WheelDown') || hit('WheelUp')) (this.wheelPage = (this.wheelPage + (hit('WheelDown') ? 1 : pages - 1)) % pages), this.hits.delete('WheelDown'), this.hits.delete('WheelUp'), this.snd.play('ui');
         const let2 = this.wheelHeld && !this.on('emote');
         if (let2) this.wheelHeld = false;
         if ((hit('Click') || let2) && sel >= 0) this.strike(a, this.wheelPage * 8 + sel);
@@ -1165,7 +1208,7 @@ export class Game {
         this.hud.spectating(this.deadT > 1.8 ? m.byId.get(this.watch)?.name ?? '' : '');
       }
     }
-    this.hud.emotes(this.emoting && a.alive, this.wheelPage, this.wheelSel, this.wheelV);
+    this.hud.emotes(this.emoting && a.alive, this.wheelPage, this.wheelSel, this.wheelV, this.emoting ? this.dances.map((e) => e.name) : []);
     this.teach(a, dt);
     this.hud.guide(prefs.guide && a.alive && !m.over && !this.big && !this.bag ? (this.ed ? 'edit' : a.build ? 'build' : a.air ? 'air' : 'fight') : '');
     const loose = a.alive && !m.over && !this.paused && !this.free && !document.pointerLockElement && !navigator.webdriver;
@@ -2060,6 +2103,7 @@ export class Game {
     this.t += dt;
     this.clock += dt;
     if (this.state === 'menu') this.menuFrame(dt);
+    else if (this.cam.view) this.cam.clearViewOffset(), (this.shiftNow = 0);
     else this.matchFrame(dt);
     this.fx.update(dt);
     this.deb.update(dt);
@@ -2088,7 +2132,7 @@ export class Game {
     const z = m.zone, out = z.phase >= 0 ? m.outside(this.cam.position.x, this.cam.position.z) : -99;
     this.stormK = damp(this.stormK, out > 0 ? 1 : 0, 4, dt);
     this.w.sky.storm.value = this.stormK * 0.75;
-    this.fx.zone(z.x, z.z, z.r, z.phase >= 0 && z.r < 585);
+    this.fx.zone(z.x, z.z, z.r, z.phase >= 0 && z.r < HALF * 0.92);
     if (this.stormK > 0.3 && Math.random() < dt * 70 * this.fx.scale) {
       const c = this.cam.position;
       for (let q = 0; q < 2; q++) this.fx.add({ x: c.x + (Math.random() - 0.5) * 16, y: c.y + 6 + Math.random() * 3, z: c.z + (Math.random() - 0.5) * 16, vx: 5, vy: -26, vz: 3, lx: 0.12, ly: -0.65, lz: 0.08, life: 0.45, s0: 0.012, s1: 0.012, kind: 3, r: 0.8, g: 0.85, b: 1.2, a: 0.6, drag: 0 });
@@ -2126,8 +2170,8 @@ export class Game {
         this.state = 'end';
         document.exitPointerLock?.();
         me.place = won ? 1 : me.place;
-        if (won) this.prog.add('win');
-        else if (me.place <= 10) this.prog.add('top10');
+        if (won) this.prog.add('win'), this.prog.find('win');
+        else if (me.place <= 10) this.prog.add('top10'), this.prog.find('top10');
         this.prog.earn(Math.round(220 * (1 - (me.place - 1) / Math.max(1, (m.actors.length - m.actors.filter((q) => q.npc).length) / Math.max(1, m.size)))));
         this.prog.save();
         this.hud.spectating('');

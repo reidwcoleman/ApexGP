@@ -27,7 +27,7 @@ const run = (road) => ev((road) => { kf.hold = kf.noDraw = true; const c = CARS[
   kf.virtual.clear(); kf.hold = kf.noDraw = false; return [best, I.splatAt(c.b.x, c.b.z, 0), kf.me.ride]; }, road);
 const onRoad = await run(true);
 // off the road: the nearest open grass
-await ev(() => { const c = CARS[0], I = kf.w.isl; for (let n = 0; n < 4000; n++) { const x = c.b.x + (Math.random() - 0.5) * 300, z = c.b.z + (Math.random() - 0.5) * 300; let good = I.heightAt(x, z) > 4; for (let d = 0; d < 90 && good; d += 6) if (I.splatAt(x, z + d, 0) > 0.2 || I.slopeAt(x, z + d) > 0.3 || !I.cellFree(x, z + d, 1) || I.heightAt(x, z + d) < 3) good = false; if (good) { c.b.x = x; c.b.z = z; c.b.y = I.heightAt(x, z) + 0.5; c.yaw = 0; c.b.vx = c.b.vz = 0; break; } } });
+await ev(() => { const c = CARS[0], I = kf.w.isl; for (let n = 0; n < 4000; n++) { const x = c.b.x + (Math.random() - 0.5) * 300, z = c.b.z + (Math.random() - 0.5) * 300; let good = I.heightAt(x, z) > 4; for (let d = 0; d < 170 && good; d += 6) if (I.splatAt(x, z + d, 0) > 0.2 || I.splatAt(x, z + d, 3) > 0.2 || I.slopeAt(x, z + d) > 0.3 || !I.cellFree(x, z + d, 1) || I.heightAt(x, z + d) < 3) good = false; if (good) { c.b.x = x; c.b.z = z; c.b.y = I.heightAt(x, z) + 0.5; c.yaw = 0; c.b.vx = c.b.vz = 0; break; } } });
 const off = await run(false);
 ok('quicker on a road than over grass', onRoad[0] > 23 && off[0] < 19 && off[0] > 10, `${onRoad[0].toFixed(1)} m/s on the road, ${off[0].toFixed(1)} off it`);
 // into the sea

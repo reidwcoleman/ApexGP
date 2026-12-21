@@ -60,7 +60,7 @@ await h.waitForTimeout(500);
 ok('a hit lands on both', (await h.evaluate(() => kf.me.hp)) === 70 && (await g.evaluate(at, 1))[4] === 70);
 const took = await g.evaluate(async () => { const d = [...kf.m.drops.values()].find((q) => q.kind === 'w'); kf.m.act({ t: 'take', id: d.id, by: 2 }); await new Promise((r) => setTimeout(r, 600)); return [kf.me.slots[0]?.id === d.item, kf.m.drops.has(d.id), d.id]; });
 ok('loot goes to one pocket', took[0] && !took[1] && !(await h.evaluate((i) => kf.m.drops.has(i), took[2])));
-await h.evaluate(() => Object.assign(kf.m.zone, { phase: 0, t: 79.6 }));
+await h.evaluate(() => Object.assign(kf.m.zone, { phase: 0, t: 149.6 }));
 await h.waitForTimeout(1500);
 const z = await g.evaluate(() => [kf.m.zone.phase, kf.m.zone.closing]);
 ok('the squall agrees ' + z, z[0] === 0 && z[1] === true);

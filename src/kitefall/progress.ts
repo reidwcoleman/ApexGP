@@ -1,13 +1,16 @@
 import { rng } from './shared.ts';
 
-/** What carries over between matches: experience, the day's errands, and the kites and trails they earn. All in this browser. */
-export const KITES: { name: string; c: [number, number]; at: number }[] = [
+/** What carries over between matches: experience, the day's errands, the season's pass, and the skins, dances, kites and trails they earn. All in this browser, and none of it for sale. */
+export const KITES: { name: string; c: [number, number]; at: number; /** from the pass, not from a level */ pass?: boolean }[] = [
   { name: "Sailor's own", c: [0, 0], at: 1 }, { name: 'Chalk and rust', c: [0xd9502e, 0xf4ead2], at: 2 }, { name: 'Deep water', c: [0x14506e, 0x35d0c3], at: 3 }, { name: 'Buttercup', c: [0xf2b63a, 0xfff3dc], at: 5 },
   { name: 'Heather', c: [0x8a4fa8, 0xe6c3ef], at: 7 }, { name: 'Pine and gold', c: [0x1f5a43, 0xf2b63a], at: 9 }, { name: 'Coral', c: [0xff6f61, 0xffd9c2], at: 12 }, { name: 'Midnight', c: [0x1b1f4a, 0x8fb7ff], at: 15 },
   { name: 'Signal flag', c: [0xe02d2d, 0x1d4fd8], at: 18 }, { name: 'Copper green', c: [0x2fa08c, 0xc97a44], at: 22 }, { name: 'Squall', c: [0x4a3a86, 0xc9d8ff], at: 27 }, { name: 'Fabled', c: [0xf5ab38, 0x14202a], at: 33 },
+  // the season's own
+  ...([['Storm glass', 0x5b3fa8, 0xf0a8ff], ['Lobster pot', 0xc8322c, 0xf6e3c4], ['Sea holly', 0x3a7bd5, 0xd9f2ff], ['Marmalade', 0xf08a24, 0x4a2c12], ['Kelp', 0x2f6a3a, 0xb7d66a], ['Pearl', 0xf4efe6, 0xb8c6d8], ['Foxglove', 0xd24f9a, 0x2a1840], ['Tarred rope', 0x20262c, 0xd9a441], ['Harbour light', 0xffd34d, 0xe8502a], ['Squall heart', 0x1a1038, 0x35e0d0]] as [string, number, number][]).map(([name, a, b]) => ({ name, c: [a, b] as [number, number], at: 0, pass: true })),
 ];
-export const TRAILS: { name: string; c: [number, number, number][]; at: number }[] = [
+export const TRAILS: { name: string; c: [number, number, number][]; at: number; pass?: boolean }[] = [
   { name: 'None', c: [], at: 1 }, { name: 'Ribbons', c: [[1.6, 0.35, 0.15], [1.6, 1.4, 1.1]], at: 4 }, { name: 'Sea spray', c: [[0.3, 1.6, 1.6], [1.4, 1.7, 1.8]], at: 8 }, { name: 'Embers', c: [[4, 1.4, 0.25], [4, 2.6, 0.6]], at: 13 }, { name: 'Northern light', c: [[0.4, 2.6, 1.4], [1.6, 0.7, 3]], at: 20 }, { name: 'Gold dust', c: [[4, 2.8, 0.7]], at: 30 },
+  ...([['Lavender', [[1.6, 0.8, 2.6], [2.4, 1.6, 3]]], ['Petals', [[3, 1, 1.6], [3, 2.2, 2.4]]], ['Brine', [[0.3, 1.8, 1.2], [1, 2.6, 2]]], ['Lantern', [[4, 2.4, 0.5], [4, 3.4, 1.4]]], ['Frost', [[1.6, 2.4, 3.4], [3, 3.2, 3.6]]], ['Thunderhead', [[1.2, 0.6, 3.4], [0.4, 2.6, 3.2]]], ['Rainbow', [[4, 0.6, 0.4], [4, 3, 0.4], [0.5, 3, 0.8], [0.5, 1.4, 4], [2.4, 0.6, 3.6]]]] as [string, [number, number, number][]][]).map(([name, c]) => ({ name, c, at: 0, pass: true })),
 ];
 export type Deed = 'home' | 'dealt' | 'chest' | 'timber' | 'build' | 'rope' | 'sail' | 'head' | 'lift' | 'top10' | 'dance' | 'win' | 'match' | 'slide' | 'hook' | 'cut' | 'crate' | 'eat' | 'buy' | 'forge' | 'fire' | 'fish' | 'bounce' | 'captain' | 'guard';
 const ERRANDS: { k: Deed; n: number; t: string; xp: number }[] = [
@@ -17,19 +20,56 @@ const ERRANDS: { k: Deed; n: number; t: string; xp: number }[] = [
   { k: 'captain', n: 1, t: 'Beat a captain and take the key', xp: 500 }, { k: 'fish', n: 4, t: 'Land 4 catches', xp: 300 }, { k: 'buy', n: 2, t: 'Buy 2 things from a shop', xp: 250 }, { k: 'forge', n: 2, t: 'Improve a weapon twice', xp: 300 }, { k: 'bounce', n: 5, t: 'Bounce 5 times at Whirligig Fair', xp: 250 }, { k: 'eat', n: 6, t: 'Eat 6 things you find growing', xp: 200 },
 ];
 const PAY: Partial<Record<Deed, number>> = { home: 90, dealt: 0.35, chest: 25, timber: 0.15, build: 2, rope: 15, sail: 0.05, head: 25, lift: 60, captain: 120, guard: 30, fish: 15, win: 500, match: 60 };
-interface Save { xp: number; wins: number; homes: number; games: number; day: string; did: Record<string, number>; paid: string[]; kite: number; trail: number }
+/** something won: a skin ('juno~night'), a dance (its id), a kite or a trail (its number in the list) */
+export interface Reward { kind: 'skin' | 'emote' | 'kite' | 'trail'; id: string; /** where it comes from: the pass tier, or how it's earned */ tier?: number; how?: string }
+export const SEASON = { n: 1, name: 'First Squall', tiers: 50, step: 700 };
+const SKIN_AT: Record<number, string> = { 1: 'marlow~rise', 5: 'juno~deep', 6: 'tansy~heath', 10: 'wick~rise', 11: 'reed~deep', 16: 'gull~rise', 20: 'brine~heath', 21: 'hush~moss', 25: 'juno~chalk', 26: 'marlow~moss', 30: 'tansy~chalk', 31: 'wick~moss', 36: 'reed~night', 40: 'gull~night', 41: 'marlow~night', 45: 'juno~night', 46: 'hush~night', 50: 'brine~gilt' };
+const NEW_EMOTES = ['d:jig', 'd:salute', 'd:crab', 'd:anchor', 'd:spyglass', 'd:sidestep', 'd:row', 'd:flex', 'd:kite', 'd:bell', 'd:shiver', 'd:laugh', 'd:clockwork', 'd:shrug', 'd:twirl'];
+/** the season's fifty tiers, in order: a skin, a dance, a kite, a trail, a skin, and round again */
+export const PASS: Reward[] = (() => {
+  const out: Reward[] = [], k0 = KITES.findIndex((k) => k.pass), t0 = TRAILS.findIndex((t) => t.pass);
+  let e = 0, k = 0, t = 0;
+  for (let n = 1; n <= SEASON.tiers; n++) {
+    const m = n % 5;
+    if (SKIN_AT[n]) out.push({ kind: 'skin', id: SKIN_AT[n], tier: n });
+    else if (m === 3) out.push({ kind: 'kite', id: String(k0 + k++), tier: n });
+    else if (m === 4 && t < TRAILS.length - t0) out.push({ kind: 'trail', id: String(t0 + t++), tier: n });
+    else out.push({ kind: 'emote', id: NEW_EMOTES[e++], tier: n });
+  }
+  return out;
+})();
+/** skins for things done over a whole career */
+export const FEATS: { k: Deed; n: number; skin: string; t: string }[] = [
+  { k: 'match', n: 5, skin: 'marlow~deep', t: 'Sail 5 times' }, { k: 'match', n: 25, skin: 'reed~rise', t: 'Sail 25 times' }, { k: 'match', n: 60, skin: 'wick~chalk', t: 'Sail 60 times' },
+  { k: 'home', n: 10, skin: 'tansy~deep', t: 'Send 10 sailors home' }, { k: 'home', n: 50, skin: 'gull~heath', t: 'Send 50 sailors home' }, { k: 'home', n: 150, skin: 'tansy~night', t: 'Send 150 sailors home' },
+  { k: 'win', n: 1, skin: 'juno~rise', t: 'Win a match' }, { k: 'win', n: 5, skin: 'brine~chalk', t: 'Win 5 matches' }, { k: 'win', n: 15, skin: 'juno~gilt', t: 'Win 15 matches' },
+  { k: 'chest', n: 60, skin: 'wick~deep', t: 'Open 60 sea chests' }, { k: 'fish', n: 15, skin: 'gull~deep', t: 'Land 15 catches' }, { k: 'head', n: 30, skin: 'hush~chalk', t: 'Land 30 headshots' },
+  { k: 'build', n: 400, skin: 'reed~moss', t: 'Put up 400 pieces' }, { k: 'captain', n: 5, skin: 'hush~gilt', t: 'Beat 5 captains' },
+];
+const OUTFIT_IDS = ['deep', 'rise', 'heath', 'moss', 'chalk', 'night', 'gilt'], SCULPTS = ['marlow', 'juno', 'brine', 'tansy', 'wick', 'gull', 'hush', 'reed'];
+/** every other skin is somewhere on the island: in a chest, on a captain, or waiting for whoever wins */
+export const FINDS: string[] = SCULPTS.flatMap((c) => OUTFIT_IDS.map((o) => `${c}~${o}`)).filter((q) => !Object.values(SKIN_AT).includes(q) && !FEATS.some((f) => f.skin === q));
+/** how likely each thing is to have a skin in it */
+const LUCK = { chest: 0.03, crate: 0.14, captain: 0.3, top10: 0.2, win: 1 };
+interface Save { xp: number; wins: number; homes: number; games: number; day: string; did: Record<string, number>; paid: string[]; kite: number; trail: number; /** every deed, ever */ life: Record<string, number>; /** all that's been won: 'skin:juno~night' */ have: string[]; /** won, and not yet looked at */ fresh: string[] }
 const KEY = 'kitefall.log.v1', today = () => new Date().toLocaleDateString('en-CA');
 /** each level asks a little more than the last */
 export const levelOf = (xp: number) => { let l = 1, need = 400; while (xp >= need) (xp -= need), l++, (need = 400 + l * 90); return { level: l, into: xp, need }; };
 
 export class Progress {
-  s: Save = { xp: 0, wins: 0, homes: 0, games: 0, day: '', did: {}, paid: [], kite: 0, trail: 0 };
+  s: Save = { xp: 0, wins: 0, homes: 0, games: 0, day: '', did: {}, paid: [], kite: 0, trail: 0, life: {}, have: [], fresh: [] };
+  /** told whenever something is won */
+  onGain: (r: Reward) => void = () => {};
   /** this match's takings */
   got = 0;
   onDone: (text: string, xp: number) => void = () => {};
   constructor() {
     try { Object.assign(this.s, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* none yet */ }
+    // (a career that began before the pass did still counts)
+    const s = this.s;
+    s.life.match ??= s.games; s.life.home ??= s.homes; s.life.win ??= s.wins;
     this.roll();
+    this.check(true);
   }
   private roll() {
     if (this.s.day !== today()) (this.s.day = today()), (this.s.did = {}), (this.s.paid = []);
@@ -46,6 +86,7 @@ export class Progress {
   add(k: Deed, n = 1) {
     const s = this.s, pay = (PAY[k] ?? 0) * n;
     s.did[k] = (s.did[k] ?? 0) + n;
+    s.life[k] = (s.life[k] ?? 0) + n;
     if (k === 'win') s.wins++;
     if (k === 'home') s.homes++;
     if (k === 'match') s.games++;
@@ -55,6 +96,46 @@ export class Progress {
   earn(n: number) {
     this.s.xp += n;
     this.got += n;
+    this.check();
+  }
+  /** how far up the pass: the tier reached, and the way to the next */
+  get pass() {
+    const x = Math.floor(this.s.xp), tier = Math.min(SEASON.tiers, 1 + Math.floor(x / SEASON.step));
+    return { tier, into: tier >= SEASON.tiers ? SEASON.step : x % SEASON.step, need: SEASON.step };
+  }
+  has(kind: Reward['kind'], id: string): boolean {
+    if (kind === 'skin') return !id.includes('~') || this.s.have.includes('skin:' + id);
+    if (kind === 'emote') return !NEW_EMOTES.includes(id) || this.s.have.includes('emote:' + id);
+    const l = kind === 'kite' ? KITES : TRAILS, q = l[+id];
+    return !!q && (q.pass ? this.s.have.includes(kind + ':' + id) : this.level.level >= q.at);
+  }
+  private gain(r: Reward, quiet = false) {
+    const key = r.kind + ':' + r.id;
+    if (this.s.have.includes(key)) return false;
+    this.s.have.push(key);
+    this.s.fresh.push(key);
+    if (!quiet) this.onGain(r);
+    return true;
+  }
+  /** hand over whatever the pass and the feats now owe */
+  private check(quiet = false) {
+    const t = this.pass.tier, s = this.s;
+    for (const r of PASS) if (r.tier! <= t) this.gain(r, quiet);
+    for (const f of FEATS) if ((s.life[f.k] ?? 0) >= f.n) this.gain({ kind: 'skin', id: f.skin, how: f.t }, quiet);
+  }
+  /** was there a skin in it? The rarest are only ever won or taken from a captain */
+  find(from: keyof typeof LUCK, r = Math.random): Reward | null {
+    if (r() > LUCK[from]) return null;
+    const rare = from === 'win' || from === 'captain', left = FINDS.filter((q) => !this.s.have.includes('skin:' + q) && (rare || !/~(gilt|night)$/.test(q)));
+    if (!left.length) return null;
+    const got: Reward = { kind: 'skin', id: left[Math.floor(r() * left.length)], how: from === 'win' ? 'Won' : from === 'captain' ? "A captain's" : 'Found in a chest' };
+    this.gain(got);
+    return got;
+  }
+  /** the NEW marks go once they've been looked at */
+  seen(kind?: Reward['kind']) {
+    this.s.fresh = kind ? this.s.fresh.filter((q) => !q.startsWith(kind + ':')) : [];
+    this.save();
   }
   get level() {
     return levelOf(Math.floor(this.s.xp));

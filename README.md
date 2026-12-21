@@ -1543,13 +1543,21 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
 - Houses: every building comes from a floor plan drawn in `plans.ts` (one character a cell); `house()` in `island.ts` turns and
   mirrors it to face the street. Stairs are `straight` or `back` (double-back). `node tools/kitefall/houses.mjs` walks into every
   building without jumping and fails if any floor, room or chest can't be reached: run it after touching plans, pieces or furniture.
-- The island is 1,280 m across (`SIZE` in `shared.ts`); `POIS`, `ROADS`, `LANDS` and `BROOKS` in `island.ts` place its 24 places, roads,
+- The island is 1,792 m across (`SIZE` in `shared.ts`), twice the area it was drawn at: `K = SIZE / 1280` moves everything laid out on the
+  old drawing outward, so new fixed positions are either multiplied by `K` or written in today's metres (as the eleven newest places are).
+  `POIS`, `ROADS`, `LANDS` and `BROOKS` in `island.ts` place its 35 places, roads,
   odd countries and streams. Streams: `brooks()` lays each out (always downhill), `carve()` cuts the beds and is run again after anything
   that levels ground, `wet`/`waterAt()` say where water runs, and `makeStreams()` in `nature.ts` draws them. A road crosses on its own
   embankment with a `culvert` prop each side. `doorsteps()` and the door pads in `applyPads()` keep every outside door clear and level.
 - Buggies are skiffs with `car: true` (`ways.ts`: `sail()`, `buggyGeo()`, `CAR_SEATS`); `node tools/kitefall/cars.mjs` drives one.
 - Emotes: `emotes.ts` lists all sixteen (the list's order is what goes over the network) and holds the ten stepped-out dances as functions
   of time; `Avatar.jig()` performs them. The wheel is in `game.ts` (`strike`, `wheelV`) and `hud.emotes()`.
+- The storm: `PHASES` in `match.ts` is [wait, close, radius, damage a second] for each circle; it closes at a walk (about 2 m/s), and a
+  full match is some 17 minutes. Its wall is the shader in `fx.ts`.
+- Pass, skins and dances: `progress.ts` holds the season (`SEASON`, `PASS`: 50 tiers at 700 XP), the feats (`FEATS`) and what can be found
+  in chests (`FINDS`); nothing is sold. A skin is a sculpt or a sculpt in an outfit (`'juno~night'`): `OUTFITS` in `cast.ts` recolours the
+  sculpt's vertex colours, so a new outfit is one line. Dances are `Step` functions in `emotes.ts`; the first 16 are everybody's.
+  The lobby (`menu.ts`) has Play, Locker and Pass pages; `kf.menu.go('pass')` turns to one.
 - Weapons: every number is in `arms.ts`. `RARITY` is what a better rarity is worth (damage, reload, spread) for every weapon at once;
   `statsOf()` gives the figures the pickup prompt and inventory show. `steady` weapons (shotguns) throw a fixed pattern that ignores
   movement; `first` weapons put a standing first shot dead on. `node tools/kitefall/weapons.mjs [url] [--table]` fires each one at set

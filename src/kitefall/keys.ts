@@ -8,7 +8,7 @@ export type Do =
   | 'fore' | 'back' | 'left' | 'right' | 'jump' | 'sprint' | 'crouch' | 'auto'
   | 'use' | 'reload' | 'axe' | 's1' | 's2' | 's3' | 's4' | 's5'
   | 'build' | 'wall' | 'floor' | 'ramp' | 'cone' | 'edit' | 'turn' | 'mend'
-  | 'bag' | 'map' | 'emote' | 'ping';
+  | 'bag' | 'map' | 'emote' | 'ping' | 'trap';
 /** what it's called, its key, and a second key that always works too */
 const A: Record<Do, [string, string, string?]> = {
   fore: ['Forward', 'KeyW', 'ArrowUp'], left: ['Left', 'KeyA', 'ArrowLeft'], back: ['Back', 'KeyS', 'ArrowDown'], right: ['Right', 'KeyD', 'ArrowRight'],
@@ -17,14 +17,15 @@ const A: Record<Do, [string, string, string?]> = {
   s1: ['Slot 1', 'Digit1'], s2: ['Slot 2', 'Digit2'], s3: ['Slot 3', 'Digit3'], s4: ['Slot 4', 'Digit4'], s5: ['Slot 5', 'Digit5'],
   build: ['Building or weapons', 'KeyQ'], wall: ['Wall', 'KeyZ'], floor: ['Floor', 'KeyX'], ramp: ['Stairs', 'KeyC'], cone: ['Roof', 'KeyV'],
   edit: ['Edit', 'KeyG'], turn: ['Rotate', 'KeyR'], mend: ['Repair', 'KeyH'],
-  bag: ['Inventory', 'Tab', 'KeyI'], map: ['Map', 'KeyM'], emote: ['Emote', 'KeyB'], ping: ['Place marker', ''],
+  bag: ['Inventory', 'Tab', 'KeyI'], map: ['Map', 'KeyM'], emote: ['Emote', 'KeyB'], ping: ['Place marker', ''], trap: ['Trap in hand', 'KeyT'],
 };
 /** how the Controls page sets them out; a name with no action belongs to the mouse */
 export const GROUPS: [string, (Do | [string, string])[]][] = [
   ['Movement', ['fore', 'left', 'back', 'right', 'jump', 'sprint', 'crouch', 'auto']],
   ['Combat and more', [['Fire', 'Left click'], ['Aim', 'Right click'], 'reload', 'use', 'axe', ['Next, last slot', 'Wheel'], 'bag', 'map', 'emote', ['Place marker', 'Middle click'], ['Pause', 'Esc']]],
-  ['Building', ['build', 'wall', 'floor', 'ramp', 'cone', ['Place', 'Left click'], ['Change material', 'Right click'], 'turn', 'edit', ['Pick edit tiles', 'Left click'], ['Reset edit', 'Right click'], 'mend']],
+  ['Building', ['build', 'wall', 'floor', 'ramp', 'cone', 'trap', ['Place', 'Left click'], ['Change material', 'Right click'], 'turn', 'edit', ['Pick edit tiles', 'Left click'], ['Reset edit', 'Right click'], 'mend']],
   ['Slots', ['s1', 's2', 's3', 's4', 's5']],
+  ['Buggies and skiffs', [['Get in, get out', 'E'], ['Drive, steer', 'W A S D'], ['Boost', 'Shift'], ['Change seat', 'Ctrl'], ['Shoot from a seat', 'Left click']]],
 ];
 export const title = (d: Do) => A[d][0];
 const main = (d: Do) => prefs.keys?.[d] ?? A[d][1];

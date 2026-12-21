@@ -1,5 +1,5 @@
 import { RARITY } from './arms.ts';
-import { G, H, HALF, angDiff, clamp, lerp, pick, rng, sstep, type Rng } from './shared.ts';
+import { K, G, H, HALF, angDiff, clamp, lerp, pick, rng, sstep, type Rng } from './shared.ts';
 import { POIS, type PieceKind, type Spot } from './island.ts';
 import type { Prop, World } from './world.ts';
 import type { Body, Hit } from './solids.ts';
@@ -167,8 +167,9 @@ export type Act =
   | { t: 'mats'; id: number; m: Mat; n: number };
 
 export interface Zone { x: number; z: number; r: number; nx: number; nz: number; nr: number; phase: number; t: number; closing: boolean }
-const PHASES: [number, number, number, number][] = [[80, 60, 310, 1], [52, 48, 176, 1], [40, 42, 90, 2], [32, 34, 38, 5], [25, 28, 12, 8], [18, 26, 0, 10]];
-export const START_R = 775;
+/** the squall, a circle at a time: how long it waits, how long it takes to close, how small it gets (metres across the half), and what it costs a second to stand in. It comes on at a walk, never a run */
+const PHASES: [number, number, number, number][] = [[150, 150, 520, 1], [110, 110, 280, 1], [90, 90, 150, 2], [75, 70, 68, 5], [60, 55, 26, 8], [45, 45, 0, 10]];
+export const START_R = Math.round(775 * K);
 const NAMES = 'tidepool_tom,xJibLord,mossy,captain crunchy,notabarnacle,sprat,Wickett07,lil haddock,RUDDER,ottersocks,saltyknees,breadboat,Nell_B,gullible,fernweh,ahoykay,dockmouse,Anchovy Al,quietkeel,bigkelp,tarn3r,jellied,brinebrain,pip.squeak,Oarsome,zephyrus,kipperkid,moth,lowtide,buoy george,Pilchard,Saltbeard,Marrow,Tidewick,Bosun Bea,Squidge,Hollis,Rooke,Petra,Dunlin,Corky,Ferris,Maud,Jib,Keel Haul,Limpet,Osprey,Tamsin,Nettle,Barnaby,Wren,Cutter,Halyard,Sorrel,Ida Gale,Puffin,Moss,Larkin,Brindle,Scupper,Agnes,Tern,Flotsam,Jetsam,Dory,Haddock,Quill,Spindrift,Mercer,Bracken,Odd Job,Finch,Ballast,Gannetta,Thistle,Cobb'.split(',');
 
 export class Match {
@@ -208,7 +209,7 @@ export class Match {
   lead = true;
   over = false;
   /** the ferry's line across the sky */
-  ferry = { x0: 0, z0: 0, x1: 0, z1: 0, y: 190, t: 0, dur: 42 };
+  ferry = { x0: 0, z0: 0, x1: 0, z1: 0, y: 190, t: 0, dur: 54 };
   private next = 1;
   private spawned = new Set<number>();
   /** hears everything that happens, after it has */
@@ -241,8 +242,8 @@ export class Match {
       if (this.r() < 0.72) this.chests.push({ ...c, id: i + 1, open: false, big: false, fall: 0 });
     });
     w.isl.holds.forEach((h, i) => this.chests.push({ ...h.box, id: 5000 + i, open: false, big: false, fall: 0, lock: POIS[h.poi].id }));
-    const a = this.r() * Math.PI * 2, o = (this.r() - 0.5) * 260, nx = Math.cos(a), nz = Math.sin(a);
-    Object.assign(this.ferry, { x0: -nx * 825 - nz * o, z0: -nz * 825 + nx * o, x1: nx * 825 - nz * o, z1: nz * 825 + nx * o });
+    const a = this.r() * Math.PI * 2, o = (this.r() - 0.5) * 260 * K, nx = Math.cos(a), nz = Math.sin(a);
+    Object.assign(this.ferry, { x0: -nx * 825 * K - nz * o, z0: -nz * 825 * K + nx * o, x1: nx * 825 * K - nz * o, z1: nz * 825 * K + nx * o });
     for (const p of w.isl.pieces)
       if (p.kind === 'wall' && (p.v === 'door' || p.v === 'arch' || p.v === 'shop')) {
         const x = p.i * G - HALF, z = p.k * G - HALF;
@@ -441,7 +442,9 @@ export class Match {
       case 'ping': this.mark(a); break;
       case 'ride': {
         const s = this.skiffs.find((q) => q.id === a.s), v = this.byId.get(a.id);
-        if (!s || !v?.alive || v.down || s.seats.includes(a.id)) return;
+        if (!s || !v?.alive || v.down) return;
+        // (already aboard: moving along the bench to an empty seat)
+        if (s.seats.includes(a.id) && s.seats[a.seat] !== null) return;
         const n = s.seats[a.seat] === null ? a.seat : s.seats.indexOf(null);
         if (n < 0) return;
         a.seat = n;
@@ -604,6 +607,7 @@ export class Match {
   private board(a: { id: number; s: number; seat: number }) {
     const s = this.skiffs.find((q) => q.id === a.s), v = this.byId.get(a.id);
     if (!s || !v) return;
+    s.seats = s.seats.map((q) => (q === v.id ? null : q));
     s.seats[a.seat] = v.id;
     s.net = null;
     Object.assign(v, { ride: s.id, seat: a.seat, rope: null, hook: null, slide: 0, build: false, emote: '', crouch: false, mantle: null, use: 0 });
@@ -1373,7 +1377,7 @@ export class Match {
     if (n >= PHASES.length) return;
     const nr = PHASES[n][2];
     for (let t = 0; t < 40; t++) {
-      const a = this.r() * 6.283, q = Math.sqrt(this.r()) * Math.max(0, Z.r > 620 ? 240 : Z.r - nr) * 0.92;
+      const a = this.r() * 6.283, q = Math.sqrt(this.r()) * Math.max(0, Z.r > 620 * K ? 240 * K : Z.r - nr) * 0.92;
       const x = Z.x + Math.cos(a) * q, z = Z.z + Math.sin(a) * q;
       if (t < 39 && this.w.isl.heightAt(x, z) < 3) continue;
       Object.assign(Z, { nx: x, nz: z, nr });

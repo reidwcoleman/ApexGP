@@ -14,18 +14,19 @@ await p.evaluate(() => {
   m.think = (a, d) => (window.freeze ? { mx: 0, mz: 0, yaw: a.yaw, pitch: 0 } : think(a, d));
   kf.me.air = 0;
   window.put = (x, z, yaw, y) => { const a = kf.me; a.air = 0; a.b.x = x; a.b.z = z; a.b.y = y ?? kf.w.solids.floorAt(x, z, 300).y; a.b.vx = a.b.vy = a.b.vz = 0; a.fallTop = a.b.y; kf.look(yaw, -0.1); kf.w.force = true; };
-  window.by = (q, d = 1.5) => put(q.x + Math.sin(q.yaw ?? 0) * d, q.z + Math.cos(q.yaw ?? 0) * d, (q.yaw ?? 0) + Math.PI);
+  // (beside it on its own floor, not on the roof over it)
+  window.by = (q, d = 1.5) => { const x = q.x + Math.sin(q.yaw ?? 0) * d, z = q.z + Math.cos(q.yaw ?? 0) * d; put(x, z, (q.yaw ?? 0) + Math.PI, q.y === undefined ? undefined : kf.w.solids.floorAt(x, z, q.y + 1.6).y); };
   window.give = (id, tier = 2, n = 1) => { const a = kf.me; a.slots[0] = { id, tier, mag: 30, n }; a.cur = 1; a.draw = 0; };
 });
 const ev = (f, x) => p.evaluate(f, x), w = (t) => p.waitForTimeout(t), shot = async (n) => out && p.screenshot({ path: `${out}/f-${n}.png` }), hint = () => ev(() => kf.hud.e.hint?.textContent ?? ''), use = async () => { await ev(() => kf.press('@use')); await w(350); };
 const st = () => ev(() => ({ gold: kf.me.gold, hp: kf.me.hp, sh: kf.me.sh, keys: kf.me.keys.length, y: kf.me.b.y, tier: kf.me.slots[0]?.tier, hide: kf.me.hide, left: kf.m.left, drops: kf.m.drops.size }));
 console.log(JSON.stringify(await ev(() => ({ shops: kf.m.shops.length, anvils: kf.m.anvils.length, fires: kf.m.fires.length, springs: kf.m.springs.length, shoals: kf.m.shoals.length, holds: kf.m.holds, npc: kf.m.actors.filter((a) => a.npc).length, left: kf.m.left, forage: kf.w.isl.forage.length }))));
 ok('captains are not counted among those left', (await st()).left === 40);
-await ev(() => { kf.me.gold = 600; give('kestrel', 1); by(kf.m.shops[0].p); }); await w(900); await shot('shop');
+await ev(() => { kf.me.gold = 600; give('kestrel', 1); by(kf.m.shops.find((q) => !kf.m.chests.some((c) => Math.hypot(c.x - q.p.x, c.z - q.p.z) < 5) && ![...kf.m.drops.values()].some((d) => Math.hypot(d.x - q.p.x, d.z - q.p.z) < 4)).p); }); await w(900); await shot('shop');
 let s0 = await st(); await use(); let s = await st(); ok('shop sells', s.gold < s0.gold && s.drops > s0.drops, `${s0.gold} -> ${s.gold}`);
 await ev(() => { kf.me.gold = 600; give('kestrel', 1); by(kf.m.anvils[0]); }); await w(900); await shot('bench');
 s0 = await st(); await use(); s = await st(); ok('workbench improves', s.tier === 2 && s.gold === 560, `tier ${s0.tier} -> ${s.tier}`);
-await ev(() => { kf.me.hp = 40; kf.me.slots[0] = null; kf.me.cur = 0; by({ ...kf.m.fires[0].p }, 1.5); }); await w(700); await use(); await w(2600); await shot('fire'); s = await st(); ok('fire mends', s.hp > 46, `hp ${s.hp}`);
+await ev(() => { kf.me.hp = 40; kf.me.slots[0] = null; kf.me.cur = 0; by({ ...kf.m.fires.find((f) => !kf.m.chests.some((c) => Math.hypot(c.x - f.p.x, c.z - f.p.z) < 5) && ![...kf.m.drops.values()].some((d) => Math.hypot(d.x - f.p.x, d.z - f.p.z) < 4)).p }, 1.5); }); await w(700); await use(); await w(2600); await shot('fire'); s = await st(); ok('fire mends', s.hp > 46, `hp ${s.hp}`);
 await ev(() => { const h = kf.w.isl.holds[0], a = kf.m.byId.get(kf.m.holds[0].cap); put(a.b.x, a.b.z - 4, 0); }); await w(1200); await shot('captain');
 await ev(() => { const c = kf.m.chests.find((c) => c.lock); window.box = c; by(c); }); await w(500); await use();
 ok('strongbox stays shut without the key', await ev(() => !box.open));
@@ -40,7 +41,7 @@ await w(900); await ev(() => kf.virtual.add('Fire')); await w(120); await ev(() 
 await ev(() => { give('bush', 3); const q = kf.w.isl.pois?.[0]; put(-30, 60, 0); }); await w(500); await ev(() => kf.virtual.add('Fire')); await w(1700); await ev(() => { kf.virtual.delete('Fire'); kf.eye = [0.6, 5, 2]; }); await w(400); await shot('bush'); ok('walking bush worn', (await st()).hide);
 await ev(() => { kf.eye = null; kf.m.apply({ t: 'hurt', id: 1, d: 5, by: 100, head: false, w: 'kestrel' }); }); await w(200); ok('a hit knocks it off', !(await st()).hide);
 await ev(() => { give('gale', 2, 3); kf.me.hp = 100; kf.m.act({ t: 'gust', x: kf.me.b.x + 1, y: kf.me.b.y, z: kf.me.b.z }); }); await w(450); s = await st(); ok('gale throws you up unhurt', s.hp === 100 && (await ev(() => Math.hypot(kf.me.b.vx, kf.me.b.vz))) > 4);
-await ev(() => { put(-120, -64, 0, kf.w.isl.heightAt(-120, -64) + 30); }); await w(1500); ok('things fall slowly over Starfall', await ev(() => kf.me.b.vy > -12.1 && kf.me.b.vy < -5), await ev(() => kf.me.b.vy.toFixed(1)));
+await ev(() => { const s = kf.m.star, x = s.x + 30, z = s.z + 16; put(x, z, 0, kf.w.isl.heightAt(x, z) + 30); }); await w(1500); ok('things fall slowly over Starfall', await ev(() => kf.me.b.vy > -12.1 && kf.me.b.vy < -5), await ev(() => kf.me.b.vy.toFixed(1)));
 await ev(() => { kf.me.mats.wood = 100; kf.m.bare = true; put(-30, 60, 0); kf.me.sh = 0; kf.me.lastHurt = -99; }); await w(400); await ev(() => kf.press('@wall')); await w(200); await ev(() => kf.virtual.add('Fire')); await w(400); await ev(() => kf.virtual.delete('Fire')); await w(1500); await shot('bare'); s = await st();
 ok('no-build: nothing goes up, shield comes back', (await ev(() => kf.me.mats.wood)) === 100 && s.sh > 5, `shield ${s.sh}`);
 for (const g of ['harrier', 'thresher', 'gannet']) { await ev((g) => { give(g, 3); kf.me.ammo.bolt = 9; kf.me.ammo.heavy = 30; kf.me.ammo.light = 90; kf.eye = [2.4, 2.6, 1.5]; put(-30, 60, 0); }, g); await w(700); await shot(g); const m0 = await ev(() => (kf.me.reload = kf.me.cool = 0, kf.me.slots[0].mag = 5)); await ev(() => kf.virtual.add('Fire')); await w(250); await ev(() => kf.virtual.delete('Fire')); ok(g + ' fires', (await ev(() => kf.me.slots[0].mag)) < m0); }

@@ -11,6 +11,59 @@ export interface CastMeta {
   kite: [number, number];
   head: number;
 }
+/**
+ * Outfits: the same sculpt in other cloth. Each one says what every colour of the original becomes (six slices of the colour wheel, so a coat
+ * and its trousers stay different from each other), how bright and how strong, and whether the cloth turns to metal or its trim lights up.
+ */
+export interface Outfit { id: string; name: string; tier: number; hues: number[]; sat: number; lum: [number, number]; grey?: [number, number]; metal?: boolean; glow?: number }
+export const OUTFITS: Outfit[] = [
+  { id: '', name: 'Own colours', tier: 0, hues: [], sat: 1, lum: [0, 1] },
+  { id: 'deep', name: 'Deepwater', tier: 1, hues: [0.58, 0.53, 0.47, 0.5, 0.6, 0.63], sat: 0.95, lum: [0, 0.96] },
+  { id: 'rise', name: 'Sunrise', tier: 1, hues: [0.02, 0.09, 0.13, 0.96, 0.92, 0.05], sat: 1.05, lum: [0.03, 1] },
+  { id: 'heath', name: 'Heather', tier: 1, hues: [0.8, 0.86, 0.91, 0.74, 0.78, 0.83], sat: 0.9, lum: [0.02, 1] },
+  { id: 'moss', name: 'Mossback', tier: 2, hues: [0.08, 0.11, 0.24, 0.29, 0.34, 0.1], sat: 0.72, lum: [0, 0.9] },
+  { id: 'chalk', name: 'Chalk and Signal', tier: 2, hues: [0.01, 0.1, 0.1, 0.1, 0.58, 0.01], sat: 0.22, lum: [0.5, 0.5], grey: [0.1, 0.1] },
+  { id: 'night', name: 'Midnight Watch', tier: 3, hues: [0.62, 0.66, 0.7, 0.6, 0.64, 0.68], sat: 0.6, lum: [0, 0.42], glow: 0.5 },
+  { id: 'gilt', name: 'Gilded', tier: 4, hues: [0.115, 0.125, 0.12, 0.11, 0.13, 0.12], sat: 0.8, lum: [0.1, 0.8], grey: [0.1, 0.3], metal: true },
+];
+/** a skin is a sculpt, or a sculpt in an outfit: 'juno', 'juno~night' */
+export const skinOf = (skin: string) => { const [id, o] = skin.split('~'); return { id, outfit: OUTFITS.find((q) => q.id === (o ?? '')) ?? OUTFITS[0] }; };
+function hsl(r: number, g: number, b: number): [number, number, number] {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  if (d < 1e-5) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1) + 1e-6), h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h / 6, Math.min(1, s), l];
+}
+function rgb(h: number, s: number, l: number): [number, number, number] {
+  const f = (n: number) => { const k = (n + h * 12) % 12; return l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return [f(0), f(8), f(4)];
+}
+/** the sculpt's own colours, cut again for an outfit */
+function recut(c: Uint8Array, o: Outfit): Uint8Array {
+  const out = new Uint8Array(c.length), memo = new Map<number, number>();
+  for (let i = 0; i < c.length; i += 4) {
+    const key = (c[i] << 24) | (c[i + 1] << 16) | (c[i + 2] << 8) | c[i + 3];
+    let v = memo.get(key);
+    if (v === undefined) {
+      let mt = c[i + 3], q: [number, number, number] = [c[i] / 255, c[i + 1] / 255, c[i + 2] / 255];
+      // skin and eyes are theirs to keep; cloth, leather, metal and lamps change
+      if (mt !== 1 && mt !== 5) {
+        const [h, s0, l0] = hsl(...q), plain = s0 < 0.16, l = o.lum[0] + l0 * o.lum[1];
+        if (o.metal) { q = mt === 0 ? rgb(o.hues[Math.floor(h * 6) % 6], plain ? 0.55 : o.sat, 0.22 + l0 * 0.5) : rgb(0.07, 0.4, l0 * 0.5); if (mt === 0) mt = 3; }
+        else if (plain) q = rgb(o.grey?.[0] ?? o.hues[0], o.grey?.[1] ?? 0.1, l);
+        else {
+          q = rgb(o.hues[Math.floor(h * 6) % 6], Math.min(1, s0 * o.sat + (o.id === 'chalk' && s0 > 0.55 ? 0.6 : 0)), o.id === 'chalk' && s0 > 0.55 ? 0.46 : l);
+          // the brightest trim of a night outfit is lit from inside
+          if (o.glow && mt === 0 && s0 > 0.5 && l0 > o.glow) (q = rgb(0.5, 0.9, 0.56)), (mt = 4);
+        }
+      }
+      v = ((Math.round(q[0] * 255) << 24) | (Math.round(q[1] * 255) << 16) | (Math.round(q[2] * 255) << 8) | mt) >>> 0;
+      memo.set(key, v);
+    }
+    out[i] = v >>> 24; out[i + 1] = (v >>> 16) & 255; out[i + 2] = (v >>> 8) & 255; out[i + 3] = v & 255;
+  }
+  return out;
+}
 interface CastFile { names: string[]; parents: number[]; scale: number; cast: Record<string, CastMeta> }
 export class Cast {
   file!: CastFile;
@@ -24,8 +77,25 @@ export class Cast {
   get ids() {
     return Object.keys(this.file.cast);
   }
-  meta(id: string) {
-    return this.file.cast[id];
+  meta(skin: string) {
+    return this.file.cast[skinOf(skin).id] ?? this.file.cast[this.ids[0]];
+  }
+  /** every skin there is to wear: each sculpt, in each outfit */
+  get skins() {
+    return this.ids.flatMap((id) => OUTFITS.map((o) => (o.id ? `${id}~${o.id}` : id)));
+  }
+  private cut = new Map<string, THREE.BufferGeometry[]>();
+  /** a sculpt's three levels of detail in an outfit's colours (the shape is shared, only the colours are new) */
+  private geoOf(skin: string): THREE.BufferGeometry[] {
+    const { id, outfit } = skinOf(skin), base = this.geo.get(this.file.cast[id] ? id : this.ids[0])!;
+    if (!outfit.id) return base;
+    let g = this.cut.get(skin);
+    if (!g) {
+      const col = new THREE.BufferAttribute(recut(base[0].getAttribute('aSkin').array as Uint8Array, outfit), 4, true);
+      g = base.map((b) => { const q = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(b.attributes)) q.setAttribute(k, k === 'aSkin' ? col : a); q.setIndex(b.index); q.boundingSphere = b.boundingSphere; return q; });
+      this.cut.set(skin, g);
+    }
+    return g;
   }
   async load(id: string) {
     if (this.geo.has(id)) return;
@@ -56,8 +126,8 @@ export class Cast {
     this.inv.set(id, W.map((w) => w.invert()));
   }
   /** a body: one skeleton, three levels of detail */
-  body(id: string): { root: THREE.Group; bones: Record<string, THREE.Bone>; meshes: THREE.SkinnedMesh[]; skeleton: THREE.Skeleton; meta: CastMeta } {
-    const m = this.file.cast[id], root = new THREE.Group(), list = m.bones.map((b, i) => {
+  body(skin: string): { root: THREE.Group; bones: Record<string, THREE.Bone>; meshes: THREE.SkinnedMesh[]; skeleton: THREE.Skeleton; meta: CastMeta } {
+    const id = this.file.cast[skinOf(skin).id] ? skinOf(skin).id : this.ids[0], m = this.file.cast[id], root = new THREE.Group(), list = m.bones.map((b, i) => {
       const o = new THREE.Bone();
       o.name = this.file.names[i];
       o.position.set(b[0], b[1], b[2]);
@@ -66,7 +136,7 @@ export class Cast {
     });
     list.forEach((b, i) => (this.file.parents[i] >= 0 ? list[this.file.parents[i]].add(b) : root.add(b)));
     const sk = new THREE.Skeleton(list, this.inv.get(id)!), mat = castMaterial();
-    const meshes = this.geo.get(id)!.map((g, i) => {
+    const meshes = this.geoOf(skin).map((g, i) => {
       const o = new THREE.SkinnedMesh(g, mat);
       o.bind(sk, new THREE.Matrix4());
       o.frustumCulled = false;

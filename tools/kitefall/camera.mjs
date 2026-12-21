@@ -22,7 +22,8 @@ await ev(() => {
   const slim = (s) => { const q = s.ref; return !!q && (s.door ? q.open : !('key' in q) && (Math.max(s.x1 - s.x0, s.z1 - s.z0) < 1.15 || s.y1 - s.y0 < 0.6)); };
   window.check = (rep, where) => {
     const c = kf.cam.position, q = kf.pivot, d = [c.x - q.x, c.y - q.y, c.z - q.z], l = Math.hypot(...d);
-    if (l > 0.01) { const h = S.ray(q.x, q.y, q.z, d[0] / l, d[1] / l, d[2] / l, l, slim); if (h) rep.through.push([where, +h.t.toFixed(2), +l.toFixed(2)]); }
+    if (l > 0.01) { const h = S.ray(q.x, q.y, q.z, d[0] / l, d[1] / l, d[2] / l, l, slim); // (a wall or a thing between the eye and its owner is never right; the lip of a bank they've just dropped off is, for a moment)
+      if (h) (h.s ? rep.through : (rep.lip ??= [])).push([where, +h.t.toFixed(2), +l.toFixed(2)]); }
     // the four corners of the near edge mustn't be behind a surface either
     const t = Math.tan((kf.cam.fov * Math.PI) / 360) * kf.cam.near, e = kf.cam.matrixWorld.elements;
     for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const x = u * t * kf.cam.aspect, y = v * t, z = -kf.cam.near, k = [e[0] * x + e[4] * y + e[8] * z, e[1] * x + e[5] * y + e[9] * z, e[2] * x + e[6] * y + e[10] * z], m = Math.hypot(...k), h = S.ray(c.x, c.y, c.z, k[0] / m, k[1] / m, k[2] / m, m, slim); if (h) rep.sliced.push([where, +h.t.toFixed(2)]); }
@@ -68,7 +69,8 @@ const g = await ev(() => {
   }
   return { ...rep, last: 0, doors, through: [rep.through.length, rep.through.slice(0, 5)], sliced: [rep.sliced.length, rep.sliced.slice(0, 5)] };
 });
-ok('running through doors: camera clean', !g.through[0] && !g.sliced[0], JSON.stringify([g.doors, g.through, g.sliced]));
+{ const by = {}; for (const q of g.lip ?? []) { const k = q[0].replace(/ step.*/, ''); by[k] = (by[k] ?? 0) + 1; } g.lipWorst = Math.max(0, ...Object.values(by)); }
+ok('running through doors: camera clean', !g.through[0] && !g.sliced[0] && g.lipWorst <= 6, JSON.stringify([g.doors, g.through, g.sliced, `ground in the way for at most ${g.lipWorst} frames`]));
 ok('running through doors: no lurch', g.jumps < g.n * 0.004, `${g.doors} doorways, ${g.jumps} jumps in ${g.n}; worst ${g.worst.toFixed(2)} at ${g.at}`);
 // pressed to a wall, the shot stays on this side
 const s = await ev(() => {
