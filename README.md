@@ -1467,16 +1467,20 @@ passport (gold for 4,500+). Save: `localStorage` `farafield.v1`. `?spot=<id>` st
 An original pixel football game (`muddysunday.html`, `src/muddy`): twelve made-up small towns, a season for the Kettle,
 and a field that is churned to mud as you play on it. You throw, run, call and play the defense, kick, cover and return
 kicks, and run the club between Sundays: squad, contracts and a wage budget, a three-round draft, scouting, free agents,
-trades, morale, injuries and six buildings.
+trades, morale, injuries and six buildings. Pull back to throw (that also snaps it), tap the back to hand off, flick to
+cut, dive or stiff-arm. Opponents adapt to the player by default, and the weather and the light change during a game.
 
 - `match.ts` is the football (rules, player AI, ball), with no DOM. `playbook.ts` has the plays and defensive calls.
 - `sprites.ts` draws players from posed skeletons, faces, helmets and badges; `field.ts` the pitch, its wear, the stands
   and the town; `render.ts` puts a match on the screen; `scene.ts` the club grounds.
 - `season.ts` is the club and the league (saves in localStorage, old saves are carried over), `office.ts` its screens,
   `main.ts` the title, the game's controls and the loop.
+- `weather.ts`: a game's fronts, how rain, snow, fog and wind build, the light by the clock; `adapt.ts`: the adaptive
+  level (remembered in the settings, leans during a game); `dares.ts`: three side goals a game, paid in money.
+- `node tools/muddy/pace.mjs [games]`: stand-in players of three skills; each should settle at its own level and win over half.
 - `node tools/muddy/sim.mjs [games]`: computer games, football statistics, anything stuck.
 - `node tools/muddy/feel.mjs [plays]`: how each difficulty treats the player, and each defensive call.
-- `node tools/muddy/play.mjs [--only offense,defense,kicks,house,phone,full]`: plays it in a real browser with keys, drags and taps.
+- `node tools/muddy/play.mjs [--only offense,moves,defense,kicks,weather,fun,office,phone,full]`: plays it in a real browser with keys, drags and taps.
 - `node tools/muddy/hero.mjs out.png`: the games-page picture.
 
 ## Deep Cut

@@ -8,8 +8,16 @@ export interface Player {
   /** season totals */
   yds?: number; tds?: number; tkl?: number; int?: number; gp?: number;
   /** the office: wage, years left, morale and legs (0–100), weeks hurt, how good they could be, trained this week, year signed */
-  pay?: number; yrs?: number; mood?: number; fit?: number; out?: number; pot?: number; drilled?: boolean; blur?: number; scouted?: boolean; rookie?: boolean;
+  pay?: number; yrs?: number; mood?: number; fit?: number; out?: number; pot?: number; drilled?: boolean; blur?: number; scouted?: boolean; rookie?: boolean; /** something they are known for; null when nothing yet */ trait?: Trait | null;
 }
+export type Trait = 'cannon' | 'cool' | 'slippery' | 'truck' | 'glue' | 'burner' | 'wall' | 'motor' | 'hitter' | 'hawk' | 'mudder' | 'boot';
+export const TRAITS: Record<Trait, { name: string; note: string; pos: Pos[] }> = {
+  cannon: { name: 'Cannon arm', note: 'Throws further and faster', pos: ['QB'] }, cool: { name: 'Ice cold', note: 'Pressure does not spoil the throw', pos: ['QB'] }, slippery: { name: 'Slippery', note: 'Cuts and spins cost less and work more', pos: ['RB', 'WR'] }, truck: { name: 'Truck', note: 'Runs through arm tackles', pos: ['RB', 'TE'] },
+  glue: { name: 'Glue hands', note: 'Catches in a crowd', pos: ['WR', 'TE'] }, burner: { name: 'Burner', note: 'A step faster than the numbers say', pos: ['WR', 'RB', 'CB', 'S'] }, wall: { name: 'Brick wall', note: 'Holds blocks longer', pos: ['OL', 'TE'] }, motor: { name: 'Never stops', note: 'Sheds blocks sooner', pos: ['DL', 'LB'] },
+  hitter: { name: 'Big hitter', note: 'Tackles stick, and the ball comes loose', pos: ['LB', 'S', 'DL'] }, hawk: { name: 'Ball hawk', note: 'Takes passes away', pos: ['CB', 'S'] }, mudder: { name: 'Mudder', note: 'Mud does not slow them down', pos: ['RB', 'WR', 'TE', 'OL', 'DL', 'LB', 'CB', 'S'] }, boot: { name: 'Big boot', note: 'Kicks go further', pos: ['K'] },
+};
+/** what a player is known for: the better they are, the likelier it is to be something */
+export function known(p: Player): Trait | null { const h = Math.abs(Math.sin(p.id * 127.1 + p.num * 3.7)) % 1, q = (h * 7919) % 1, list = (Object.keys(TRAITS) as Trait[]).filter((t) => TRAITS[t].pos.includes(p.pos)); return h < 0.1 + Math.max(0, ovr(p) - 55) * 0.013 ? list[Math.floor(q * list.length)] : null; }
 export interface Kit { helm: string; stripe: string; jersey: string; trim: string; pants: string; sock: string }
 export interface Club {
   id: string; town: string; name: string; abbr: string; home: Kit; away: Kit; main: string; alt: string;
@@ -56,7 +64,7 @@ let nextId = 1;
 export const bumpIds = (over: number) => { nextId = Math.max(nextId, over + 1); };
 export function makePlayer(pos: Pos, level: number, age = ri(21, 32)): Player {
   const s = SHAPE[pos], v = (k: number) => Math.round(clamp(level + s[k] + bell() * 11, 25, 99));
-  return { id: nextId++, first: pickOf(FIRST), last: pickOf(LAST), pos, num: ri(...NUMS[pos]), age, tone: ri(0, 4), spd: v(0), pow: v(1), skl: v(2) };
+  const p: Player = { id: nextId++, first: pickOf(FIRST), last: pickOf(LAST), pos, num: ri(...NUMS[pos]), age, tone: ri(0, 4), spd: v(0), pow: v(1), skl: v(2) }; p.trait = known(p); return p;
 }
 /** one number for a player, on the same scale whatever they play */
 export function ovr(p: Player) {

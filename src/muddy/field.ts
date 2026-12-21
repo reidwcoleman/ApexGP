@@ -2,7 +2,8 @@
 // fine grid of wear, and the pixels under it go from grass to scuffed grass to mud to wet mud. Behind it the home
 // club's stands (from a grass bank with a few planks up to a roofed, two-deck stadium), the town and the sky.
 import { SLOTS, type Club } from './data.ts';
-import type { Sky } from './match.ts';
+import type { Match, Sky } from './match.ts';
+import { light, type Clock } from './weather.ts';
 import { canvas, mix, badge, inks, sprite, ramp, INK, SKIN, FOOT, MIDX, buildOf } from './sprites.ts';
 void SLOTS;
 
@@ -31,17 +32,38 @@ export const PAL = (sky: Sky, hour: Hour): Pal => {
 };
 
 export class Ground {
-  field: HTMLCanvasElement; front: HTMLCanvasElement; town: HTMLCanvasElement; clouds: HTMLCanvasElement; stands: HTMLCanvasElement[]; shade: HTMLCanvasElement; pal: Pal; host: 0 | 1 = 0;
-  private fg: CanvasRenderingContext2D; private clean: ImageData; private wear: Float32Array; private ww: number; private wh: number; private pw: [number, number, number][];
+  field: HTMLCanvasElement; front: HTMLCanvasElement; town!: HTMLCanvasElement; clouds!: HTMLCanvasElement; stands: HTMLCanvasElement[]; shade: HTMLCanvasElement; pal: Pal; host: 0 | 1 = 0;
+  private fg: CanvasRenderingContext2D; private clean!: ImageData; private wear: Float32Array; private ww: number; private wh: number; private pw!: [number, number, number][];
   /** the painted scoreboard in the stands: where its panels are */
   board = { x: OX + 60 * XS - 62, y: 34, w: 124, h: 40 };
+  /** the light (0 afternoon, 1 sunset, 2 night), and the picture of the sky before the one showing now */
+  lit = 0; look = ''; was: { town: HTMLCanvasElement; clouds: HTMLCanvasElement } | null = null; fade = 1; start: Clock;
+  private white!: ImageData; private mask: Uint8Array; private snowWear = PAL('snow', 'day').wear.map(rgb); private cov = 0; private wet = 0; private sweepX = -1; private skies = new Map<string, { town: HTMLCanvasElement; clouds: HTMLCanvasElement; pal: Pal }>();
   constructor(public club: Club, public away: Club, public sky: Sky, public hour: Hour, public level: number) {
-    this.pal = PAL(sky, hour); this.pw = this.pal.wear.map(rgb);
-    [this.field, this.fg] = canvas(WORLD_W, FIELD_H + 40); this.ww = Math.ceil(WORLD_W / 2); this.wh = Math.ceil((FIELD_H + 40) / 2); this.wear = new Float32Array(this.ww * this.wh);
-    this.paintField(); this.clean = this.fg.getImageData(0, 0, this.field.width, this.field.height);
+    this.start = hour; const w = WORLD_W, h = FIELD_H + 40; [this.field, this.fg] = canvas(w, h); this.ww = Math.ceil(w / 2); this.wh = Math.ceil(h / 2); this.wear = new Float32Array(this.ww * this.wh); this.mask = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) this.mask[y * w + x] = Math.max(2, Math.min(250, (soft(x / 13, y / 8) * 0.55 + BAYER[(y & 3) * 4 + (x & 3)] * 0.3 + hash(x, y) * 0.15) * 255));
+    // the same field twice, green and under snow; which one shows is decided pixel by pixel as it falls and melts
+    const paint = (k: Sky) => { this.sky = k; this.pal = PAL(k, 'day'); this.paintField(); return this.fg.getImageData(0, 0, w, h); }; this.pal = PAL(sky, hour); this.white = paint('snow'); this.clean = paint('clear'); this.pw = this.pal.wear.map(rgb); this.sky = sky; this.cov = sky === 'snow' ? 1 : 0; this.wet = sky === 'rain' ? 0.8 : 0; if (this.cov || this.wet) this.repaint(0, 0, w, h);
     // other Sundays: the middle is always a little tired
     for (let i = 0; i < 46; i++) this.churn(14 + hash(i, 9) * 92, 17 + hash(i, 8) * 19, 0.03 + hash(i, 7) * 0.05);
-    this.town = this.paintTown(); this.clouds = this.paintClouds(); this.stands = [0, 1, 2].map((i) => this.paintStands(i)); this.front = this.paintFront(); this.shade = this.paintShade();
+    this.lit = light(hour, 0); this.scene(sky, hour); this.stands = [0, 1, 2].map((i) => this.paintStands(i)); this.front = this.paintFront(); this.shade = this.paintShade();
+  }
+  /** change what is above the stands: the old sky fades into the new one */
+  private above(sky: Sky, hour: Hour) { let q = this.skies.get(sky + hour); if (!q) { const keep = [this.sky, this.hour, this.pal] as const; this.sky = sky; this.hour = hour; this.pal = PAL(sky, hour); q = { town: this.paintTown(), clouds: this.paintClouds(), pal: this.pal }; [this.sky, this.hour, this.pal] = keep; this.skies.set(sky + hour, q); } return q; }
+  private hourAt(far: number): Hour { const l = light(this.start, far); return l < 0.62 ? 'day' : l < 1.5 ? 'dusk' : 'night'; }
+  private todo: [Sky, Hour][] | null = null; private wait = 0;
+  private scene(sky: Sky, hour: Hour) {
+    const key = sky + hour; if (key === this.look) return; const q = this.above(sky, hour); this.sky = sky; this.hour = hour; this.pal = q.pal;
+    if (this.look) { this.was = { town: this.town, clouds: this.clouds }; this.fade = 0; } this.look = key; this.town = q.town; this.clouds = q.clouds;
+  }
+  /** follow the match's weather and clock. New skies are only painted between plays, so nothing stutters */
+  update(m: Match, dt: number) {
+    // paint every sky this game will need while the teams are being introduced, one at a time
+    if (!this.todo) { this.todo = []; const L = m.wx.list; for (let k = 0; k <= 10; k++) { const far = k / 10, f = L.filter((x) => x.at <= far + 0.05).pop() ?? L[0], h = this.hourAt(far); if (!this.todo.some(([a, b]) => a === f.to && b === h)) this.todo.push([f.to, h]); } }
+    if (this.todo.length && m.phase !== 'live' && ++this.wait % 8 === 0) this.above(...this.todo.shift()!);
+    this.lit = light(this.start, m.far); const hour = this.hourAt(m.far); if (m.phase !== 'live' && this.fade >= 1) this.scene(m.wx.look, hour); if (this.fade < 1) { this.fade = Math.min(1, this.fade + dt / 3.5); if (this.fade >= 1) this.was = null; }
+    if (this.sweepX < 0 && (Math.abs(m.wx.cover - this.cov) > 0.03 || Math.abs(m.wx.damp - this.wet) > 0.08)) { this.cov = m.wx.cover; this.wet = m.wx.damp; this.sweepX = 0; }
+    if (this.sweepX >= 0) { this.repaint(this.sweepX, 0, 40, this.field.height); this.sweepX += 40; if (this.sweepX >= this.field.width) this.sweepX = -1; }
   }
 
   // ------------------------------------------------------------------ grass
@@ -83,12 +105,13 @@ export class Ground {
   }
   private repaint(x0: number, y0: number, w: number, h: number) {
     const W = this.field.width; w = Math.min(w, W - x0); h = Math.min(h, this.field.height - y0); if (w <= 0 || h <= 0) return;
-    const im = this.fg.createImageData(w, h), D = im.data, S = this.clean.data, wet = this.sky === 'rain';
+    const im = this.fg.createImageData(w, h), D = im.data, S = this.clean.data;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const X = x0 + x, Y = y0 + y, s = (Y * W + X) * 4, d = (y * w + x) * 4, at = (i: number, j: number) => this.wear[Math.min(this.wh - 1, j) * this.ww + Math.min(this.ww - 1, i)];
-      const v = (X & 1 ? (at(X >> 1, Y >> 1) + at((X >> 1) + 1, Y >> 1)) / 2 : at(X >> 1, Y >> 1)) + (BAYER[(Y & 3) * 4 + (X & 3)] - 0.5) * 0.16 + (hash(X, Y) - 0.5) * 0.1;
-      let c: [number, number, number] | null = null; if (v > 0.98) c = this.pw[3]; else if (v > 0.62) c = this.pw[2]; else if (v > 0.4) c = this.pw[1]; else if (v > 0.2) c = this.pw[0];
-      if (!c) { D[d] = S[s]; D[d + 1] = S[s + 1]; D[d + 2] = S[s + 2]; } else { const sp = hash(X + 9, Y) > 0.93 ? 16 : hash(X, Y + 5) < 0.06 ? -14 : 0, gl = wet && v > 1.02 && ((X + Y * 2) % 7 < 3) ? 46 : 0; D[d] = c[0] + sp + gl * 0.6; D[d + 1] = c[1] + sp + gl * 0.8; D[d + 2] = c[2] + sp * 0.8 + gl; }
+      const i = Y * W + X, white = this.mask[i] < this.cov * 256, B = white ? this.white.data : S, v = (X & 1 ? (at(X >> 1, Y >> 1) + at((X >> 1) + 1, Y >> 1)) / 2 : at(X >> 1, Y >> 1)) + (BAYER[(Y & 3) * 4 + (X & 3)] - 0.5) * 0.16 + (hash(X, Y) - 0.5) * 0.1;
+      let c: [number, number, number] | null = null; const w4 = white ? this.snowWear : this.pw; if (v > 0.98) c = w4[3]; else if (v > 0.62) c = w4[2]; else if (v > 0.4) c = w4[1]; else if (v > 0.2) c = w4[0];
+      if (!c) { D[d] = B[s]; D[d + 1] = B[s + 1]; D[d + 2] = B[s + 2]; } else { const sp = hash(X + 9, Y) > 0.93 ? 16 : hash(X, Y + 5) < 0.06 ? -14 : 0, gl = this.wet > 0.4 && v > 1.02 && ((X + Y * 2) % 7 < 3) ? 46 : 0; D[d] = c[0] + sp + gl * 0.6; D[d + 1] = c[1] + sp + gl * 0.8; D[d + 2] = c[2] + sp * 0.8 + gl; }
+      if (this.wet > 0.02 && !white) { const k = 1 - this.wet * 0.2; D[d] *= k * 0.95; D[d + 1] *= k; D[d + 2] = D[d + 2] * k + this.wet * 9; }
       D[d + 3] = 255;
     }
     this.fg.putImageData(im, x0, y0);
@@ -172,6 +195,6 @@ export class Ground {
   }
   /** evening falls in at the edges of the picture; drawn over everything, screen-sized by the renderer */
   private paintShade() {
-    const [c, g] = canvas(128, 96), k = this.pal.dim; if (k <= 0.01) return c; for (let y = 0; y < 96; y++) for (let x = 0; x < 128; x++) { const d = Math.hypot((x - 64) / 74, (y - 50) / 58), a = Math.max(0, d - 0.45) * k * 3.4; g.fillStyle = `rgba(14,12,44,${Math.min(0.6, a).toFixed(3)})`; g.fillRect(x, y, 1, 1); } return c;
+    const [c, g] = canvas(128, 96), k = 0.16; for (let y = 0; y < 96; y++) for (let x = 0; x < 128; x++) { const d = Math.hypot((x - 64) / 74, (y - 50) / 58), a = Math.max(0, d - 0.45) * k * 3.4; g.fillStyle = `rgba(14,12,44,${Math.min(0.6, a).toFixed(3)})`; g.fillRect(x, y, 1, 1); } return c;
   }
 }

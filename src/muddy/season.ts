@@ -1,7 +1,9 @@
 // Muddy Sunday: running a club. Ten Sundays and a knockout for the Kettle; a squad with wages, morale and tired legs;
 // free agents, trades, scouting, a three-round draft with the other eleven clubs, and six buildings to put money into.
-import { CLUBS, club, makeSquad, makePlayer, distinct, bumpIds, offence, defence, rating, ovr, pickOf, ri, SLOTS, type Player, type Pos } from './data.ts';
+import { CLUBS, club, makeSquad, makePlayer, distinct, known, bumpIds, offence, defence, rating, ovr, pickOf, ri, SLOTS, type Player, type Pos } from './data.ts';
 import { paperScore, type Sky } from './match.ts';
+import { fronts, seeded, light, type Front, type Clock } from './weather.ts';
+import { three, met, DARES, type Tally } from './dares.ts';
 
 export interface Row { w: number; l: number; pf: number; pa: number; form?: string }
 export type Stage = 'draft' | 'season' | 'semi' | 'final' | 'over' | 'sign';
@@ -11,7 +13,7 @@ export interface Save {
   v: 2; club: string; year: number; week: number; stage: Stage; squads: Record<string, Player[]>; table: Record<string, Row>; rounds: [string, string][][];
   money: number; fans: number; up: Record<UpId, number>; market: Player[]; letter: number | null; seen: number[]; semis: [string, string][]; final: [string, string] | null; champ: string | null; cups: number; log: string[]; boost: number;
   /** this year's draft: the class, the order, and where it has got to */
-  rookies: Player[]; picks: Pick[]; at: number; owned: string[][]; gone: string[]; past: { year: number; w: number; l: number; end: string }[];
+  rookies: Player[]; picks: Pick[]; at: number; owned: string[][]; gone: string[]; /** this Sunday's three dares */ dares: number[]; past: { year: number; w: number; l: number; end: string }[];
 }
 export const UPS: { id: UpId; name: string; what: string; now: (l: number) => string }[] = [
   { id: 'stand', name: 'Stadium', what: 'Room for more people, more gate money and a louder ground', now: (l) => `$${25 + l * 14} at the gate on a home Sunday` },
@@ -46,7 +48,7 @@ export const LETTERS: Letter[] = [
 ];
 const KEY = 'muddysunday.v1';
 /** office details for a player who has none yet */
-export function settle(p: Player, rookie = false): Player { const o = ovr(p); p.pay ??= rookie ? Math.max(1, Math.round(wage(p) * 0.45)) : wage(p); p.yrs ??= rookie ? 3 : ri(1, 3); p.mood ??= ri(55, 80); p.fit ??= 100; p.out ??= 0; p.pot ??= Math.round(clamp(o + (p.age <= 23 ? ri(3, 20) : p.age <= 26 ? ri(1, 9) : ri(0, 3)), 30, 97)); return p; }
+export function settle(p: Player, rookie = false): Player { const o = ovr(p); p.pay ??= rookie ? Math.max(1, Math.round(wage(p) * 0.45)) : wage(p); p.yrs ??= rookie ? 3 : ri(1, 3); p.mood ??= ri(55, 80); p.fit ??= 100; p.out ??= 0; if (p.trait === undefined) p.trait = known(p); p.pot ??= Math.round(clamp(o + (p.age <= 23 ? ri(3, 20) : p.age <= 26 ? ri(1, 9) : ri(0, 3)), 30, 97)); return p; }
 /** a new club's wages always start inside its budget */
 const fitWages = (q: Player[], budget: number) => { const t = q.reduce((n, p) => n + wage(p), 0), k = Math.min(1, budget / t); for (const p of q) p.pay = Math.max(1, Math.round(wage(p) * k)); };
 const bench = (lv: number) => (['RB', 'WR', 'OL', 'DL', 'LB', 'CB'] as Pos[]).map((pos) => makePlayer(pos, lv - 9));
@@ -56,7 +58,7 @@ export function load(): Save | null {
     if (s.v === 1) {
       const up = s.up; s.v = 2; s.fans = 45 + s.cups * 10; s.up = { stand: up.stand, gym: up.gym, clinic: 0, scout: up.film, drain: up.drain, office: 1 }; const mine: Player[] = s.squads[s.club]; mine.push(...distinct(bench(rating(mine)), mine)); fitWages(mine, CAP(1) - 12); s.gone = []; s.past = []; s.at = 0; s.owned = own(); s.rookies = classOf(); s.picks = []; if (s.stage === 'over') s.stage = 'sign';
     }
-    if (s.v !== 2) return null; bumpIds(Math.max(...(Object.values(s.squads) as Player[][]).flat().concat(s.market, s.rookies).map((p) => p.id))); for (const p of s.squads[s.club].concat(s.market)) settle(p); return s as Save;
+    if (s.v !== 2) return null; bumpIds(Math.max(...(Object.values(s.squads) as Player[][]).flat().concat(s.market, s.rookies).map((p) => p.id))); for (const p of s.squads[s.club].concat(s.market)) settle(p); for (const q of Object.values(s.squads) as Player[][]) for (const p of q) if (p.trait === undefined) p.trait = known(p); s.dares ??= three(); return s as Save;
   } catch { return null; }
 }
 export const store = (s: Save) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* full or blocked: the season lives until the tab closes */ } };
@@ -73,7 +75,7 @@ const own = () => Array.from({ length: ROUNDS }, () => CLUBS.map((c) => c.id));
 const classOf = () => Array.from({ length: 48 }, (_, i) => { const p = settle(makePlayer(i < 23 ? SLOTS[i] : pickOf(SLOTS), 50 + ri(0, 13) + (Math.random() < 0.16 ? ri(6, 16) : 0), ri(21, 22)), true); p.rookie = true; p.blur = Math.random() * 2 - 1; return p; });
 export function start(id: string): Save {
   const squads = Object.fromEntries(CLUBS.map((c) => [c.id, makeSquad(c.base)])), up = { stand: 1, gym: 0, clinic: 0, scout: 0, drain: 0, office: 0 }; const mine = squads[id]; mine.push(...distinct(bench(club(id).base), mine)); fitWages(mine, CAP(0) - 16); mine.forEach((p) => settle(p));
-  const s: Save = { v: 2, club: id, year: 1, week: 0, stage: 'draft', squads, table: blank(), rounds: fixtures(), money: 120, fans: 45, up, market: [], letter: null, seen: [], semis: [], final: null, champ: null, cups: 0, log: [], boost: 0, rookies: classOf(), picks: [], at: 0, owned: own(), gone: [], past: [] };
+  const s: Save = { v: 2, club: id, year: 1, week: 0, stage: 'draft', squads, table: blank(), rounds: fixtures(), money: 120, fans: 45, up, market: [], letter: null, seen: [], semis: [], final: null, champ: null, cups: 0, log: [], boost: 0, rookies: classOf(), picks: [], at: 0, owned: own(), gone: [], dares: three(), past: [] };
   s.market = agents(s, club(id).base); order(s, CLUBS.map((c) => c).sort((a, b) => a.base - b.base).map((c) => c.id)); store(s); return s;
 }
 
@@ -137,8 +139,14 @@ export function endDraft(s: Save) { while (s.at < s.picks.length) autoPick(s); s
 // ------------------------------------------------------------------ Sundays
 export const standings = (s: Save) => CLUBS.map((c) => ({ c, ...s.table[c.id] })).sort((a, b) => b.w - a.w || b.pf - b.pa - (a.pf - a.pa) || b.pf - a.pf);
 export function fixture(s: Save): [string, string] | null { if (s.stage === 'season') return s.rounds[s.week].find((g) => g.includes(s.club)) ?? null; if (s.stage === 'semi') return s.semis.find((g) => g.includes(s.club)) ?? null; if (s.stage === 'final') return s.final?.includes(s.club) ? s.final : null; return null; }
-export const skyFor = (s: Save): Sky => { const n = s.stage === 'season' ? s.week : 11, r = Math.abs(Math.sin((s.year * 31 + n) * 12.9898)); return n >= 7 ? (r < 0.5 ? 'snow' : r < 0.7 ? 'fog' : 'clear') : r < 0.5 ? 'clear' : r < 0.8 ? 'rain' : 'fog'; };
-export const hourFor = (s: Save): 'day' | 'dusk' | 'night' => (s.stage !== 'season' ? 'night' : (['day', 'dusk', 'day', 'night', 'dusk'] as const)[(s.week + s.year) % 5]);
+/** this Sunday's weather, fixed by the date so the forecast is what happens */
+export const weekFronts = (s: Save): Front[] => { const n = s.stage === 'season' ? s.week : 11; return fronts(seeded(s.year * 131 + n * 17), Math.max(0, (n - 4) / 6)); };
+export const skyFor = (s: Save): Sky => weekFronts(s)[0].to;
+/** what to expect in each quarter */
+export const forecast = (s: Save) => { const f = weekFronts(s), h = hourFor(s); return [0, 1, 2, 3].map((q) => { const at = (q + 0.55) / 4, w = [...f].reverse().find((x) => x.at <= at) ?? f[0], l = light(h, at); return { sky: w.to, wind: w.wind, night: l > 1.5 }; }); };
+/** pay for the dares that came off */
+export function payDares(s: Save, t: Tally): { n: number; pay: number } { const d = s.dares.filter((i) => met(i, t)), pay = d.reduce((a, i) => a + DARES[i].pay, 0); s.money += pay; s.fans = clamp(s.fans + d.length, 5, 100); store(s); return { n: d.length, pay }; }
+export const hourFor = (s: Save): 'day' | 'dusk' | 'night' => (s.stage !== 'season' ? 'night' : (['day', 'dusk', 'day', 'day', 'dusk'] as const)[(s.week + s.year) % 5]);
 /** offence and defence as they stand; mine counts who is fit */
 export const sides = (s: Save, id: string): [number, number] => { const q = id === s.club ? lineup(s) : s.squads[id]; return [offence(q), defence(q)]; };
 /** how grand a club's ground is, 0–4 */
@@ -157,7 +165,7 @@ export function finishWeek(s: Save, mine: [number, number] | null, used?: Player
     res.pay = 25 + (won ? 25 : 0) + (home ? Math.round((25 + s.up.stand * 14) * (0.6 + s.fans / 125)) : 0) + (s.stage !== 'season' ? 30 : 0); s.money += res.pay; note(s, g, mine);
     for (const p of q) { if (!played.has(p.id)) { p.mood = clamp((p.mood ?? 60) - (ovr(p) > 68 ? 3 : 1), 10, 100); continue; } p.gp = (p.gp ?? 0) + 1; p.fit = clamp((p.fit ?? 100) - ri(12, 26), 20, 100); p.mood = clamp((p.mood ?? 60) + (won ? ri(1, 4) : -ri(0, 3)), 10, 100); if (Math.random() < 0.022 - s.up.clinic * 0.0032 + (100 - p.fit) / 4500) { p.out = ri(1, 3); res.hurt.push(`${p.last} is out for ${p.out} ${p.out > 1 ? 'weeks' : 'week'}`); } }
   }
-  s.boost = 0;
+  s.boost = 0; s.dares = three();
   if (s.stage === 'season') {
     for (const f of s.rounds[s.week]) { const r = f === g && mine ? mine : paper(s, f); record(s, f, r); if (f !== g) note(s, f, r); } s.week++; if (s.week >= WEEKS) { const t = standings(s); s.stage = 'semi'; s.semis = [[t[0].c.id, t[3].c.id], [t[1].c.id, t[2].c.id]]; }
   } else if (s.stage === 'semi') { const w = s.semis.map((f) => { const r = f === g && mine ? mine : paper(s, f); if (f !== g) note(s, f, r); return r[0] > r[1] ? f[0] : f[1]; }); s.final = [w[0], w[1]]; s.stage = 'final'; } else if (s.stage === 'final') {
@@ -186,7 +194,7 @@ export function answer(s: Save, yes: boolean): string {
 /** everyone is a year older; returns who has changed most and who has retired */
 export function winter(s: Save): { up: [Player, number][]; down: [Player, number][]; gone: string[] } {
   const moved: [Player, number][] = [], gone: string[] = [];
-  for (const c of CLUBS) { const q = s.squads[c.id], me = c.id === s.club; for (const p of [...q]) { const was = ovr(p); p.age++; settle(p); const room = (p.pot ?? was) - was, g = p.age <= 26 ? Math.min(7, room * 0.35 + ri(0, 2)) : p.age <= 29 ? ri(-1, 2) : -ri(0, 4); for (const k of ['spd', 'pow', 'skl'] as const) p[k] = Math.round(clamp(p[k] + g * (0.6 + Math.random() * 0.7), 25, 99)); if (me) { p.yrs = (p.yrs ?? 1) - 1; p.fit = 100; p.out = 0; moved.push([p, ovr(p) - was]); } if (p.age >= 36 || (p.age >= 33 && Math.random() < 0.3)) { if (me) { q.splice(q.indexOf(p), 1); gone.push(`${p.first} ${p.last}`); } else q[q.indexOf(p)] = makePlayer(p.pos, c.base - 4 + ri(0, 10), ri(21, 23)); } } }
+  for (const c of CLUBS) { const q = s.squads[c.id], me = c.id === s.club; for (const p of [...q]) { const was = ovr(p); p.age++; settle(p); p.trait ??= known(p); const room = (p.pot ?? was) - was, g = p.age <= 26 ? Math.min(7, room * 0.35 + ri(0, 2)) : p.age <= 29 ? ri(-1, 2) : -ri(0, 4); for (const k of ['spd', 'pow', 'skl'] as const) p[k] = Math.round(clamp(p[k] + g * (0.6 + Math.random() * 0.7), 25, 99)); if (me) { p.yrs = (p.yrs ?? 1) - 1; p.fit = 100; p.out = 0; moved.push([p, ovr(p) - was]); } if (p.age >= 36 || (p.age >= 33 && Math.random() < 0.3)) { if (me) { q.splice(q.indexOf(p), 1); gone.push(`${p.first} ${p.last}`); } else q[q.indexOf(p)] = makePlayer(p.pos, c.base - 4 + ri(0, 10), ri(21, 23)); } } }
   // the other clubs have budgets too: each drifts back towards its own level
   for (const c of CLUBS) if (c.id !== s.club) { const q = s.squads[c.id], d = Math.round((c.base + ri(-3, 4) - rating(q)) * 0.75); for (const p of q) for (const k of ['spd', 'pow', 'skl'] as const) p[k] = clamp(p[k] + d, 25, 99); }
   const left = moved.filter(([p]) => s.squads[s.club].includes(p)).sort((a, b) => b[1] - a[1]); s.gone = gone; s.stage = 'sign'; store(s); return { up: left.slice(0, 3).filter((x) => x[1] > 0), down: left.slice(-3).reverse().filter((x) => x[1] < 0), gone };

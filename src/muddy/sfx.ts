@@ -24,6 +24,8 @@ export class Sfx {
   throw() { this.noise(0.24, 700, 2300, 0.28, 0, 2); }
   catch() { this.noise(0.05, 1900, 1100, 0.7); this.tone(420, 640, 0.09, 'square', 0.1); }
   juke() { this.noise(0.16, 500, 1700, 0.35, 0, 2); }
+  thunder() { this.noise(1.6, 130, 45, 0.9, 0.35, 0.6); this.noise(0.5, 420, 90, 0.5, 0.3, 0.7); }
+  blaze() { this.noise(0.7, 400, 2600, 0.45, 0, 0.8); [[523, 0], [659, 0.08], [784, 0.16], [1046, 0.24]].forEach(([f, d]) => this.tone(f, f, 0.16, 'square', 0.1, d)); }
   whistle() { for (const [d, l] of [[0, 0.1], [0.13, 0.3]]) { this.tone(2350, 2300, l, 'square', 0.07, d); this.tone(2410, 2470, l, 'square', 0.06, d); } }
   tick() { this.tone(900, 860, 0.05, 'square', 0.12); }
   bad() { this.tone(250, 110, 0.35, 'sawtooth', 0.12); }
