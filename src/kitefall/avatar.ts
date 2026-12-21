@@ -34,6 +34,8 @@ export interface Pose {
   hurt?: number;
   hurtA?: number;
   kneel?: boolean;
+  /** 0..1 how close to a wall the barrel is */
+  tuck?: number;
 }
 const UP = new THREE.Vector3(0, 1, 0);
 const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), D = new THREE.Vector3(), E = new THREE.Vector3(), F = new THREE.Vector3();
@@ -64,6 +66,7 @@ export class Avatar {
   private heldId = '';
   private kick = 0;
   private aimK = 0;
+  private tuckK = 0;
   private crouchK = 0;
   private slideK = 0;
   private airK = 0;
@@ -328,7 +331,8 @@ export class Avatar {
     // knocked back by a blow, from wherever it came
     if (this.hurtK > 0.01) { const ha = p.hurtA ?? 0, ax = new THREE.Vector3(-Math.cos(ha), 0, Math.sin(ha)); this.turn('Spine1', ax, 0.3 * this.hurtK); this.turn('Head', ax, 0.22 * this.hurtK); }
     this.aimK = damp(this.aimK, p.aim ? 1 : 0, 14, dt);
-    this.kick = damp(this.kick, 0, 15, dt);
+    this.kick = damp(this.kick, 0, gunD?.kick > 2 ? 8 : 15, dt);
+    this.tuckK = damp(this.tuckK, p.tuck ?? 0, 14, dt);
 
     // the hands
     if (this.heldId !== (p.build ? 'plan' : p.held) + p.tier) {
@@ -351,7 +355,9 @@ export class Avatar {
         // low-ready while running, up at the cheek when aiming or firing
         const ready = clamp(this.aimK + (k > 0.05 ? 1 : 0) + (sp < 6.3 ? 0.82 : 0), 0, 1);
         pos.addScaledVector(UP, lerp(-0.2, gunD.kind === 'pistol' ? -0.05 : -0.085, ready) + lerp(0, 0.035, this.aimK) + bob - rl * 0.04);
-        const z = aim.clone().addScaledVector(UP, k * 0.1 - (1 - ready) * 0.55 + rl * 0.35).addScaledVector(right, -(1 - ready) * 0.5 - rl * 0.25).normalize();
+        const tk = this.tuckK;
+        pos.addScaledVector(aim, -0.12 * tk).addScaledVector(UP, -0.05 * tk);
+        const z = aim.clone().multiplyScalar(1 - 0.6 * tk).addScaledVector(UP, (k * 0.1 - (1 - ready) * 0.55) * (1 - tk) + rl * 0.35 + tk * 1.1).addScaledVector(right, -(1 - ready) * 0.5 * (1 - tk) - rl * 0.25).normalize();
         set(pos, z, UP.clone().addScaledVector(right, rl * 0.5));
         const at = (x: number, y: number, zz: number) => L(x, y, zz).add(this.hand.position);
         this.reach('R_UpperArm', 'R_Forearm', 'R_Hand', at(-0.03, -0.03, -0.075), right.clone().multiplyScalar(0.75).addScaledVector(UP, -1));

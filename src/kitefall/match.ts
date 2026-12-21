@@ -1218,10 +1218,22 @@ export class Match {
     }
     return who ? { t: best, a: who, head: hd } : null;
   }
+  /** where the barrel ends: never the far side of something you're standing against */
+  muzzleOf(a: Actor, d: ArrayLike<number>): [number, number, number] {
+    const sn = Math.sin(a.yaw), cs = Math.cos(a.yaw), y = a.eye - 0.12, e = [sn * 0.62 - cs * 0.22, -0.04 + d[1] * 0.5, cs * 0.62 + sn * 0.22], l = Math.hypot(e[0], e[1], e[2]), h = this.w.solids.ray(a.b.x, y, a.b.z, e[0] / l, e[1] / l, e[2] / l, l + 0.12), k = h ? Math.max(0, h.t - 0.12) / l : 1;
+    return [a.b.x + e[0] * k, y + e[1] * k, a.b.z + e[2] * k];
+  }
+  /** something between the barrel and what the eye is on: where the shot would stop short */
+  blocked(a: Actor, o: [number, number, number], d: [number, number, number]): Hit | null {
+    const t = this.aimPoint(o, d, a.id), z = this.muzzleOf(a, d), e = [t[0] - z[0], t[1] - z[1], t[2] - z[2]], l = Math.hypot(e[0], e[1], e[2]);
+    if (l < 1.2) return null;
+    const h = this.w.solids.ray(z[0], z[1], z[2], e[0] / l, e[1] / l, e[2] / l, l);
+    return h && h.t < l - Math.max(0.6, l * 0.04) ? h : null;
+  }
   private shoot(a: Actor, moved: number, from?: [number, number, number], dir?: [number, number, number]) {
     const s = a.slot!, W = WEAPONS[s.id], sn = Math.sin(a.yaw), cs = Math.cos(a.yaw), cp = Math.cos(a.pitch);
     const d0 = dir ?? [sn * cp, Math.sin(a.pitch), cs * cp], o = from ?? [a.b.x, a.eye, a.b.z];
-    const mz: [number, number, number] = [a.b.x + sn * 0.62 - cs * 0.22, a.eye - 0.16 + d0[1] * 0.5, a.b.z + cs * 0.62 + sn * 0.22];
+    const mz = this.muzzleOf(a, d0);
     const spr = (this.spreadOf(a) * Math.PI) / 180, ends: number[] = [];
     const dmg = W.dmg[s.tier], sum = new Map<string, { id: number; d: number; head: boolean }>(), walls = new Map<string, { p: Piece | Prop; d: number }>(), boats = new Map<number, number>();
     for (let n = 0; n < W.pellets; n++) {
@@ -1527,7 +1539,7 @@ export class Match {
             if (w) this.apply({ t: 'hurt', id: w.a.id, d: Math.round(s.dmg * (w.head ? bolt.head : 1)), by: s.by, head: w.head, w: s.kind });
             else if (h?.solid?.ref) { const r = h.solid.ref as Piece | Prop; 'key' in r ? this.apply({ t: 'hitP', id: r.id, d: s.dmg, by: s.by }) : this.apply({ t: 'hitW', id: r.id, d: 40, by: s.by }); }
           }
-          this.puffAt?.(x, y, z);
+          this.puffAt?.(x, y, z, s, w ? null : h);
         } else if (s.kind === 'updraft') {
           gone = true;
           if (this.lead) this.apply({ t: 'vent', x, y: y + 0.1, z });
@@ -1579,7 +1591,7 @@ export class Match {
     }
     for (const [a, b] of [[i, l - 1], [i, l + 1], [i - 1, l], [i + 1, l]]) if (!this.w.built.get('floor', a, j + 2, b, 0)) put('floor', a, j + 2, b, 0);
   }
-  puffAt: ((x: number, y: number, z: number) => void) | null = null;
+  puffAt: ((x: number, y: number, z: number, s: Shell, h: Hit | null) => void) | null = null;
   /** the piece someone looking along a yaw would set down next to them */
   static ghost(a: Actor, k: PieceKind, pitch: number, turn = 0): { i: number; j: number; l: number; r: number } {
     const sn = Math.sin(a.yaw), cs = Math.cos(a.yaw), q = ((Math.round(a.yaw / (Math.PI / 2)) % 4) + 4) % 4; // 0 +z, 1 +x, 2 -z, 3 -x

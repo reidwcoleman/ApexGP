@@ -93,6 +93,8 @@ export function castMaterial(): THREE.MeshStandardMaterial {
     fragHead: 'varying vec4 vSk; varying vec3 vBp; varying vec3 vBn; precision highp sampler2DArray; uniform sampler2DArray uTexC; uniform sampler2DArray uTexN;',
     uniforms: {},
     frag: `
+      // somebody right up against the camera melts away, so they're never a wall of coat
+      { float nd = distance( vW, cameraPosition ); if ( nd < 1.05 ) { float dz = fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ); if ( dz > smoothstep( 0.4, 1.05, nd ) ) discard; } }
       float mt = floor( vSk.a * 255.0 + 0.5 ); vec3 bc = pow( vSk.rgb, vec3( 2.2 ) );
       vec3 an = abs( normalize( vBn ) ); vec2 cuv = an.z > an.x && an.z > an.y ? vBp.xy : an.x > an.y ? vBp.zy : vBp.xz;
       float wv = texture( uTexC, vec3( cuv * 2.1, 16.0 ) ).g * 2.0; float fine = texture( uTexC, vec3( cuv * 9.0, mt == 2.0 ? 16.0 : 6.0 ) ).g * 2.0;

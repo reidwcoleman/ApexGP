@@ -26,10 +26,15 @@ import { Progress, KITES, TRAILS } from './progress.ts';
 import { skiffGeo, type Skiff } from './ways.ts';
 
 const V = THREE.Vector3;
-export interface Prefs { skin: string; name: string; level: number; sens: number; music: number; sfx: number; crew: number; invert: boolean; mode: number; together: boolean; fill: boolean; bare: boolean; /** letting go of the button confirms an edit */ relEdit: boolean; /** one press cuts what you're looking at */ easyEdit: boolean; keys: Partial<Record<Do, string>>; guide: boolean; full: boolean }
+import type { Solid } from './solids.ts';
+/** things too slight to hold the camera off: posts, trunks, lamps, chairs */
+const slim = (s: Solid) => { const q = s.ref as (Piece | Prop) | null; return !!q && (s.door ? !!(q as Piece).open : !('key' in q) && (Math.max(s.x1 - s.x0, s.z1 - s.z0) < 1.15 || s.y1 - s.y0 < 0.6)); };
+/** the feelers: how far round, and how little each one counts */
+const FEEL = [0.1, 0.2, 0.3, 0.4, 0.52, 0.66, 0.82];
+export interface Prefs { /** mouse speed through a scope */ scope: number; skin: string; name: string; level: number; sens: number; music: number; sfx: number; crew: number; invert: boolean; mode: number; together: boolean; fill: boolean; bare: boolean; /** letting go of the button confirms an edit */ relEdit: boolean; /** one press cuts what you're looking at */ easyEdit: boolean; keys: Partial<Record<Do, string>>; guide: boolean; full: boolean }
 export interface Mate { id: number; name: string; skin: string; kite: number; trail: number; team?: number }
 const KEY = 'kitefall.v1';
-export const prefs: Prefs = { skin: 'juno', name: '', level: 3, sens: 1, music: 0.55, sfx: 0.9, crew: 40, invert: false, mode: 0, together: true, fill: true, bare: false, relEdit: false, easyEdit: false, keys: {}, guide: true, full: true, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
+export const prefs: Prefs = { scope: 1, skin: 'juno', name: '', level: 3, sens: 1, music: 0.55, sfx: 0.9, crew: 40, invert: false, mode: 0, together: true, fill: true, bare: false, relEdit: false, easyEdit: false, keys: {}, guide: true, full: true, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
 export const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* private window */ } };
 const EMOTE = ['wave', 'dance', 'cheer3', 'clap'];
 const HOW: Record<string, string> = { skiff: 'ran down', fall: 'misjudged a drop', squall: 'was taken by the squall', blast: 'blew away', thorn: 'caught out', axe: 'chopped', '': 'sent home' };
@@ -95,6 +100,7 @@ export class Game {
   private boat!: THREE.Group;
   private spot: { ref: unknown; x: number; y: number; z: number; t: number; n: number } | null = null;
   private shellM: THREE.Mesh[] = [];
+  private whizzed = new WeakSet<object>();
   private free = false;
   /** since the mouse last moved */
   private still = 9;
@@ -498,7 +504,14 @@ export class Game {
       const t = Math.abs(h.ny) > 0.8 ? new V(1, 0, 0) : new V(-h.nz, 0, h.nx).normalize(), q = new V().crossVectors(new V(h.nx, h.ny, h.nz), t), a = Math.random() * 6.28, R = 0.22 + Math.random() * 0.22;
       this.spot = { ref, x: h.x + (t.x * Math.cos(a) + q.x * Math.sin(a)) * R + h.nx * 0.05, y: clamp(h.y + (t.y * Math.cos(a) + q.y * Math.sin(a)) * R, this.me!.b.y + 0.4, this.me!.b.y + 2.2), z: h.z + (t.z * Math.cos(a) + q.z * Math.sin(a)) * R + h.nz * 0.05, t: 3, n };
     };
-    m.puffAt = (x, y, z) => this.fx.chips(x, y, z, 0, 1, 0, 'stone');
+    m.puffAt = (x, y, z, s, h) => {
+      const v = Math.hypot(s.vx, s.vy, s.vz) || 1, nx = h?.nx ?? -s.vx / v, ny = h?.ny ?? -s.vy / v, nz = h?.nz ?? -s.vz / v, mt = !h ? 'cloth' : h.solid ? this.matAt(x, y, z) : 'earth';
+      if (!h) return;
+      this.fx.chips(x, y, z, nx, ny, nz, mt, s.kind === 'longsight' ? 2 : 1);
+      this.snd.play(mt === 'earth' || mt === 'leaf' ? 'step' : mt, [x, y, z], 1.4);
+      if (h.solid && h.solid.t !== 3) this.deb.hole(x, y, z, nx, ny, nz, s.kind === 'longsight' ? 0.12 : 0.07);
+      if (h.solid) this.deb.splinter(x, y, z, nx, ny, nz, mt, s.kind === 'longsight' ? 4 : 1);
+    };
     m.ease = [0.6, 0.8, 1, 0.75][prefs.level] ?? 0.75;
     this.bots = new Bots(m, [0.14, 0.42, 0.85, -1][prefs.level] ?? -1);
     if (lead) m.layGround();
@@ -577,6 +590,15 @@ export class Game {
     }, () => {});
   }
 
+  /** what a shot does to the one who fired it */
+  private jolt(W: (typeof WEAPONS)[string]) {
+    const k = W.kick * (this.me!.aim ? 0.65 : 1), big = W.kick > 2;
+    // a heavy gun throws the view up and lets it fall back on the mark; a light one climbs
+    if (big) this.punchV += k * (W.kind === 'sniper' ? 0.42 : 0.3) * (this.scopeK > 0 ? 0.62 : 1);
+    this.recoil[0] += k * (big ? 0.003 : 0.011);
+    this.recoil[1] += (Math.random() - 0.5) * k * (big ? 0.003 : 0.009);
+    this.shake = Math.min(1, this.shake + k * (big ? 0.11 : 0.06));
+  }
   // ------------------------------------------------------------------------------- what happened, seen and heard
   private heard(a: Act) {
     const m = this.m!, me = this.me!, fx = this.fx, S = this.snd;
@@ -605,12 +627,29 @@ export class Game {
             }
           }
         }
-        if (by === me) {
-          const k = W.kick * (me.aim ? 0.65 : 1);
-          this.recoil[0] += k * 0.011;
-          this.recoil[1] += (Math.random() - 0.5) * k * 0.009;
-          this.shake = Math.min(1, this.shake + k * 0.06);
+        if (by === me) this.jolt(W);
+        break;
+      }
+      case 'shell': {
+        // a bolt, a pot or the one round of a long gun, on its way
+        const q = a.s, W = WEAPONS[q.kind], av = this.av.get(q.by), mine = q.by === me.id;
+        if (!W) { S.play('whoosh', mine ? null : [q.x, q.y, q.z]); break; }
+        S.play(q.kind, mine ? null : [q.x, q.y, q.z]);
+        av?.fire(W.kick > 2 ? 1.4 : 0.8);
+        if (mine) this.jolt(W);
+        if (!near(q.x, q.z, 260) || W.quiet) break;
+        const v = Math.hypot(q.vx, q.vy, q.vz) || 1, dx = q.vx / v, dy = q.vy / v, dz = q.vz / v;
+        let x = q.x, y = q.y, z = q.z;
+        if (av && av.gun.visible && !(mine && this.scopeK > 0)) (x = av.muzzle.x), (y = av.muzzle.y), (z = av.muzzle.z);
+        fx.flash(x, y, z, 22);
+        if (mine && this.scopeK > 0) {
+          // through the glass there's only a lick of flame and smoke rolling off the end
+          fx.burst(7, () => ({ x: x + dx * 1.6, y: y + dy * 1.6 - 0.12, z: z + dz * 1.6, vx: dx * 3 + (Math.random() - 0.5), vy: 0.5 + Math.random() * 0.6, vz: dz * 3 + (Math.random() - 0.5), life: 0.5 + Math.random() * 0.35, s0: 0.05, s1: 0.24, r: 0.8, g: 0.8, b: 0.84, a: 0.22, drag: 3 }));
+          break;
         }
+        fx.muzzle(x, y, z, 1.9);
+        // gas out of both sides of the brake, and dust off the ground beneath
+        for (const sd of [-1, 1]) fx.burst(5, () => ({ x, y, z, vx: -dz * sd * (2 + Math.random() * 4) + dx, vy: Math.random() * 0.8, vz: dx * sd * (2 + Math.random() * 4) + dz, life: 0.35 + Math.random() * 0.3, s0: 0.07, s1: 0.42, r: 0.85, g: 0.84, b: 0.82, a: 0.35, drag: 4 }));
         break;
       }
       case 'vital': {
@@ -687,7 +726,7 @@ export class Game {
         fx.away(v.b.x, v.b.y, v.b.z, c);
         if (av) this.av.delete(a.id), this.gone.push({ av, t: 0, c });
         if (by === me && v !== me) {
-          this.hud.took(v.name, me.kills);
+          this.hud.took(v.name, me.kills, '', Math.hypot(v.b.x - me.b.x, v.b.y - me.b.y, v.b.z - me.b.z));
           S.play('elim');
           if (v.npc) this.prog.add(v.npc === 2 ? 'captain' : 'guard');
           else this.prog.add('home');
@@ -900,7 +939,7 @@ export class Game {
     addEventListener('beforeunload', (e) => { if (this.state === 'play' && this.me?.alive && !navigator.webdriver) e.preventDefault(); });
     document.addEventListener('mousemove', (e) => {
       if (!document.pointerLockElement || this.state === 'menu') return;
-      const W = this.me && WEAPONS[this.me.held], k = 0.0021 * prefs.sens * (this.me?.aim && W ? 0.62 / Math.sqrt(W.zoom) + 0.18 : 1);
+      const W = this.me && WEAPONS[this.me.held], k = 0.0021 * prefs.sens * (this.scopeK > 0.4 && W ? (Math.tan((33 / W.zoom) * (Math.PI / 180)) / 0.649) * 1.35 * prefs.scope : this.me?.aim && W ? 0.62 / Math.sqrt(W.kind === 'sniper' ? 1.45 : W.zoom) + 0.18 : 1);
       if (Math.abs(e.movementX) > 1) this.still = 0;
       this.yaw -= clamp(e.movementX, -220, 220) * k;
       this.pitch = clamp(this.pitch - clamp(e.movementY, -220, 220) * k * (prefs.invert ? -1 : 1), -1.42, 1.42);
@@ -1492,31 +1531,100 @@ export class Game {
     this.yaw += rc[1] * k;
     rc[0] *= 1 - k;
     rc[1] *= 1 - k;
-    const W = WEAPONS[who.held], aim = who.aim && !!W && who === me && !who.build, scoped = aim && W?.kind === 'sniper' && this.cz > 0.75;
+    // how fast the view is being swung
+    this.turnV = damp(this.turnV, angDiff(this.yaw, this.swungYaw) / Math.max(dt, 0.004), 14, dt);
+    this.tiltV = damp(this.tiltV, (this.pitch - this.swungPitch) / Math.max(dt, 0.004), 14, dt);
+    this.swungYaw = this.yaw;
+    this.swungPitch = this.pitch;
+    const W = WEAPONS[who.held], aim = who.aim && !!W && who === me && !who.build, long = W?.kind === 'sniper';
     this.cz = damp(this.cz, aim ? 1 : 0, 15, dt);
-    const air = who.air, want = 66 / (aim ? W.zoom : 1) + (air === 1 ? 12 : 0) + (boat ? Math.min(13, sp * 0.5) : sp > 7.4 && !air ? 5 : 0);
-    this.fov = damp(this.fov, want, aim ? 18 : 7, dt);
+    const air = who.air, want = 66 / (aim ? (long ? 1.45 : W.zoom) : 1) + (air === 1 ? 12 : 0) + (boat ? Math.min(13, sp * 0.5) : sp > 7.4 && !air ? 5 : 0);
+    // a long gun: up to the cheek, then the eye goes to the glass, and the dark of the tube hides the jump
+    const glass = aim && long && me.alive && this.cz > 0.6 && !dead, was = this.scopeK > 0;
+    this.scopeK = clamp(this.scopeK + dt * (glass ? 1 / 0.17 : -1 / 0.1), 0, 1);
+    const scoped = this.scopeK > 0 && long;
+    if (scoped) this.fov = lerp(88 / W.zoom, 66 / W.zoom, 1 - (1 - this.scopeK) ** 3);
+    else if (was) this.fov = 52;
+    else this.fov = damp(this.fov, want, aim ? 18 : 7, dt);
     this.cam.fov = this.fov;
-    const low = boat ? 1.75 : who.down ? 0.8 : who.slide > 0 ? 0.85 : who.crouch ? 1.2 : 1.58, pv = new V(b.x, b.y + low + (air === 3 ? 3 : 0), b.z);
-    this.pivot.x = pv.x;
-    this.pivot.z = pv.z;
-    this.pivot.y = Math.abs(pv.y - this.pivot.y) > 3 ? pv.y : damp(this.pivot.y, pv.y, air ? 60 : 16, dt);
-    const f = new V(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch)), r = new V(-Math.cos(this.yaw), 0, Math.sin(this.yaw)), up = new V().crossVectors(r, f);
-    const back = boat && who.seat === 0 ? 6.4 + Math.min(1.6, sp * 0.06) : boat ? lerp(4.2, 1.9, this.cz) : who.rope ? 4.6 : air === 3 ? 30 : air === 1 ? 6 : air === 2 ? 6.8 : who.build ? 4.1 : lerp(3.2, W?.kind === 'sniper' ? 0.1 : 1.9, this.cz), side = air ? 0.3 : lerp(0.9, W?.kind === 'sniper' ? 0.12 : 0.92, this.cz), rise = air ? 0.9 : lerp(0.3, 0.1, this.cz);
-    const p = this.pivot.clone(), reach = (d: THREE.Vector3, l: number) => {
-      if (l < 0.01 || air === 3) return void p.addScaledVector(d, l);
-      const h = this.w.solids.ray(p.x, p.y, p.z, d.x, d.y, d.z, l + 0.24);
-      p.addScaledVector(d, h ? Math.max(0, h.t - 0.24) : l);
-    };
-    reach(r, side);
-    reach(up, rise);
-    reach(f.clone().negate(), back);
+    const S = this.w.solids, low = boat ? 1.75 : who.down ? 0.8 : who.slide > 0 ? 0.85 : who.crouch ? 1.2 : 1.58;
+    let py = b.y + low + (air === 3 ? 3 : 0);
+    // never up through a ceiling
+    if (!air && !boat) { const c = S.ray(b.x, b.y + 0.7, b.z, 0, 1, 0, low - 0.7 + 0.24); if (c) py = Math.max(b.y + 0.6, c.y - 0.24); }
+    this.pivot.x = b.x;
+    this.pivot.z = b.z;
+    this.pivot.y = Math.abs(py - this.pivot.y) > 3 ? py : damp(this.pivot.y, py, air ? 60 : 16, dt);
+    // a shot jolts the view and it settles back where it was
+    this.punchV += (-this.punch * 190 - this.punchV * 21) * dt;
+    this.punch += this.punchV * dt;
+    const look = this.pitch + this.punch, f = new V(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw) * Math.cos(this.pitch)), r = new V(-Math.cos(this.yaw), 0, Math.sin(this.yaw)), up = new V().crossVectors(r, f);
+    this.roofK = damp(this.roofK, !air && !boat && S.ray(b.x, b.y + 1, b.z, 0, 1, 0, 4.6, (q) => !q.ref || !('key' in (q.ref as object))) ? 1 : 0, 4, dt);
+    const back = (boat && who.seat === 0 ? 6.4 + Math.min(1.6, sp * 0.06) : boat ? lerp(4.2, 1.9, this.cz) : who.rope ? 4.6 : air === 3 ? 30 : air === 1 ? 6 : air === 2 ? 6.8 : who.build ? 4.1 : lerp(3.2, 1.9, this.cz)) * (who.build || aim ? 1 : 1 - 0.2 * this.roofK), side = air ? 0.3 : lerp(0.9 - 0.15 * this.roofK, 0.92 - 0.15 * this.roofK, this.cz), rise = air ? 0.9 : lerp(0.3, 0.1, this.cz);
+    const p = this.pivot.clone();
+    if (scoped) {
+      this.boomL = this.sideL = 0.5;
+      const h = S.ray(p.x, p.y, p.z, f.x, f.y, f.z, 0.4);
+      p.addScaledVector(f, h ? Math.max(0, h.t - 0.25) : 0.15);
+    } else if (air === 3) {
+      p.addScaledVector(r, side).addScaledVector(up, rise).addScaledVector(f, -back);
+      this.boomL = back;
+    } else {
+      const R = 0.16, gx = b.vx * 0.22, gz = b.vz * 0.22, plain = !air && !boat;
+      // out over the shoulder: a wall coming up on that side eases it in before it's reached
+      const t = S.sweep(p.x, p.y, p.z, r.x, r.y, r.z, side + 0.6, R, slim), hardS = Math.min(side, t);
+      let softS = Math.max(0, Math.min(hardS, side - (side + 0.6 - t) * 0.5));
+      // and what's two strides on: a doorway draws it in behind the head before the frame gets there
+      if (plain && sp > 1.5) {
+        const ta = S.sweep(p.x + gx, p.y, p.z + gz, r.x, r.y, r.z, side, R, slim);
+        if (ta < side) softS = Math.min(softS, S.sweep(p.x + gx, p.y, p.z + gz, -r.x, -r.y, -r.z, 1.1, R, slim) < 1.1 ? ta * 0.35 : ta);
+      }
+      // where over the shoulder keeps the long view: past a doorway behind, or a cupboard the next stride brings alongside, it tucks in
+      // behind the head before it has to, and comes back out when the room does
+      if (plain && softS > 0.15) {
+        const sides = [softS, softS * 0.62, softS * 0.3, Math.min(softS, 0.08)], far2 = (ox: number, oz: number, sd: number) => S.sweep(ox + r.x * sd + up.x * rise, p.y + up.y * rise, oz + r.z * sd + up.z * rise, -f.x, -f.y, -f.z, back, R, slim);
+        const now = sides.map((q) => far2(p.x, p.z, q)), then = sp > 1.5 ? sides.map((q) => far2(p.x + gx, p.z + gz, q)) : now, a0 = Math.max(...now) * 0.9 - 0.05, a1 = Math.max(...then) * 0.9 - 0.05, k = sides.findIndex((_, n) => now[n] >= a0 && then[n] >= a1);
+        softS = sides[k < 0 ? now.indexOf(Math.max(...now)) : k];
+      }
+      this.sideL = Math.min(hardS, damp(this.sideL, softS, softS < this.sideL ? 22 : 5, dt));
+      p.addScaledVector(r, this.sideL);
+      p.addScaledVector(up, S.sweep(p.x, p.y, p.z, up.x, up.y, up.z, rise, R, slim));
+      // and back: a ball can't go through what the camera can't, and feelers to either side see what the turn is about to meet
+      const hard = S.sweep(p.x, p.y, p.z, -f.x, -f.y, -f.z, back, R, slim);
+      let soft = hard;
+      if (plain) {
+        const vr = b.vx * r.x + b.vz * r.z;
+        for (let n = 0; n < FEEL.length * 2; n++) {
+          const an = FEEL[n >> 1] * (n & 1 ? -1 : 1), c = Math.cos(an), sn = Math.sin(an), q = S.ray(p.x, p.y, p.z, -f.x * c - r.x * sn, -f.y * c, -f.z * c - r.z * sn, back + R, slim);
+          if (!q || q.ny > 0.5 || q.t > soft + R) continue;
+          // how soon the camera's own width gets there, at the rate the view is turning and the feet are moving
+          const gap = Math.abs(an) - Math.asin(Math.min(1, R / q.t)), rate = -Math.sign(an) * (this.turnV + vr / q.t), due = rate > 0.02 ? gap / rate : 9;
+          if (due < 0.3) soft = Math.min(soft, lerp(Math.max(0.5, q.t - R), back, clamp(due / 0.3, 0, 1)));
+        }
+        for (const an of [0.16, -0.16, 0.34, -0.34]) {
+          const c = Math.cos(an), sn = Math.sin(an), q = S.ray(p.x, p.y, p.z, -f.x * c + up.x * sn, -f.y * c + up.y * sn, -f.z * c + up.z * sn, back + R, slim);
+          if (!q || q.t > soft + R || (q.ny > 0.5 && an < 0)) continue;
+          const gap = Math.abs(an) - Math.asin(Math.min(1, R / q.t)), rate = -Math.sign(an) * this.tiltV, due = rate > 0.02 ? gap / rate : 9;
+          if (due < 0.3) soft = Math.min(soft, lerp(Math.max(0.5, q.t - R), back, clamp(due / 0.3, 0, 1)));
+        }
+      }
+      // a trunk or a post is let by, unless the camera would end up inside it
+      let L = soft;
+      const ex = p.x - f.x * L, ey = p.y - f.y * L, ez = p.z - f.z * L;
+      let inside = false;
+      S.near(ex, ez, 0.2, (q) => { if (!q.soft && slim(q) && ex > q.x0 - 0.2 && ex < q.x1 + 0.2 && ez > q.z0 - 0.2 && ez < q.z1 + 0.2 && ey > q.y0 - 0.2 && ey < q.y1 + 0.2) inside = true; });
+      if (inside) L = Math.min(L, S.sweep(p.x, p.y, p.z, -f.x, -f.y, -f.z, L + 0.3, R));
+      // eased in no faster than a quick step back, unless something solid says otherwise
+      this.boomL = Math.min(hard, Math.max(damp(this.boomL, L, L < this.boomL ? 26 : 5, dt), this.boomL - 13 * dt));
+      p.addScaledVector(f, -this.boomL);
+    }
+    // close in, the near edge comes closer too, so nothing is sliced open
+    this.cam.near = scoped || this.boomL < back - 0.02 || this.sideL < side - 0.05 || this.roofK > 0.3 || air === 3 ? 0.07 : 0.12;
     this.camP.copy(p);
     this.shake = damp(this.shake, 0, 7, dt);
     const s = this.shake * this.shake, n = (o: number) => Math.sin(this.t * 43 + o * 17) * 0.6 + Math.sin(this.t * 71 + o * 5) * 0.4;
     this.cam.position.copy(p).addScaledVector(r, n(1) * s * 0.07).addScaledVector(up, n(2) * s * 0.07);
     this.cam.rotation.order = 'YXZ';
-    this.cam.rotation.set(this.pitch + n(3) * s * 0.018, this.yaw + Math.PI, n(4) * s * 0.02);
+    this.cam.rotation.set(look + n(3) * s * 0.018, this.yaw + Math.PI, n(4) * s * 0.02);
     if (this.eye) {
       // (tests) look at them from somewhere else: turn, distance, height
       const [an, ds, h] = this.eye;
@@ -1526,19 +1634,46 @@ export class Game {
     }
     this.cam.updateProjectionMatrix();
     this.cam.updateMatrixWorld();
-    this.hud.scope(!!scoped && me.alive);
-    const av = this.av.get(me.id);
-    if (av) av.root.visible = !scoped && p.distanceTo(new V(b.x, p.y, b.z)) > 0.28;
+    this.hideMe = scoped || (!air && p.distanceTo(this.pivot) < 0.5);
+    this.nearMe = p.distanceTo(this.pivot);
     // the crosshair opens with the spread, and reddens on somebody
     const spr = m.spreadOf(me), pxr = ((spr * Math.PI) / 180 / ((this.fov * Math.PI) / 360)) * innerHeight * 0.5;
     const d = f, o = p.clone().addScaledVector(d, Math.max(0, new V(b.x, me.eye, b.z).sub(p).dot(d)));
-    let foe = false;
-    if (me.alive && W) {
-      const h = this.w.solids.ray(o.x, o.y, o.z, d.x, d.y, d.z, 180), q = m.trace(o.x, o.y, o.z, d.x, d.y, d.z, h ? h.t : 180, me.id);
-      foe = !!q;
+    let foe = false, stop: THREE.Vector3 | null = null, far = 0;
+    if (me.alive && W && !air) {
+      const h = S.ray(o.x, o.y, o.z, d.x, d.y, d.z, 600), q = m.trace(o.x, o.y, o.z, d.x, d.y, d.z, h ? h.t : 600, me.id);
+      foe = !!q && (scoped || q.t < 180) && !m.friends(q.a, me);
+      far = q ? q.t : h ? h.t : 0;
+      // the barrel can't reach what the eye can: say where the shot would go instead
+      const x = m.blocked(me, [o.x, o.y, o.z], [d.x, d.y, d.z]);
+      if (x) (foe = false), (stop = new V(x.x, x.y, x.z).project(this.cam));
     }
+    this.hud.stop(stop && stop.z < 1 && !scoped ? stop : null);
     this.hud.cross(W ? pxr : 3, foe, me.alive && !me.air && !scoped && !this.big && me.use <= 0, !W);
+    // the glass: its own dark edge lags behind the hand a little; the marks don't
+    const vy = angDiff(this.yaw, this.lastYaw) / Math.max(dt, 0.004), vp = (look - this.lastLook) / Math.max(dt, 0.004);
+    this.lastYaw = this.yaw;
+    this.lastLook = look;
+    this.lagX = damp(this.lagX, clamp(vy * 3.2, -3, 3), 12, dt);
+    this.lagY = damp(this.lagY, clamp(vp * 3.2, -3, 3), 12, dt);
+    this.hud.scope(me.alive && scoped ? this.scopeK : 0, scoped ? { id: W.id, zoom: W.zoom, speed: W.speed ?? 0, fov: 66 / W.zoom, far, foe, x: this.lagX, y: this.lagY + this.punch * 60 } : null);
   }
+  private scopeK = 0;
+  private turnV = 0;
+  private tiltV = 0;
+  private swungYaw = 0;
+  private swungPitch = 0;
+  private boomL = 3.2;
+  private sideL = 0.9;
+  private roofK = 0;
+  private punch = 0;
+  private punchV = 0;
+  private lagX = 0;
+  private lagY = 0;
+  private lastYaw = 0;
+  private lastLook = 0;
+  private hideMe = false;
+  private nearMe = 9;
 
   // ------------------------------------------------------------------------------- everybody, drawn
   private people(dt: number) {
@@ -1578,7 +1713,7 @@ export class Game {
         this.w.scene.add(av.root);
         this.av.set(a.id, av);
       }
-      av.root.visible = true;
+      av.root.visible = a !== this.me || !this.hideMe;
       av.setLod(d < 11 ? 0 : d < 34 ? 1 : 2);
       const b = a.b, held = a.held, pose: Pose = { x: b.x, y: b.y, z: b.z, vx: b.vx, vz: b.vz, vy: b.vy, yaw: a.yaw, pitch: a.pitch, ground: b.ground && !a.mantle, crouch: a.crouch, slide: a.slide > 0, air: a.air, aim: a.aim, held, tier: a.slot?.tier ?? 0, reload: a.reload > 0 ? 1 - a.reload : 0, swing: a.swing, use: a.use, build: a.build, swim: a.swim, emote: a.emote, down: a.down, ride: a.ride ? (a.seat === 0 ? 1 : 2) : 0, rope: !!a.rope || (!!a.net && a.roped), hurt: 0, hurtA: 0, kneel: a.lift > 0 || a.lifting !== 0 };
       const hq = this.hurts.get(a.id);
@@ -1587,7 +1722,10 @@ export class Game {
       // a step's jolt is smoothed on the body, not on the collision
       av.root.userData.y = av.root.userData.y === undefined || Math.abs(av.root.userData.y - b.y) > 1.2 || !b.ground || a.ride ? b.y : damp(av.root.userData.y, b.y, 18, dt);
       pose.y = av.root.userData.y;
+      // up against something, the gun comes up out of the way
+      if ((a === this.me || d < 25) && WEAPONS[held] && !a.air && !a.ride) { const q = this.w.solids.ray(b.x, a.eye - 0.22, b.z, Math.sin(a.yaw), 0, Math.cos(a.yaw), 1.05); pose.tuck = q ? clamp((1.05 - q.t) / 0.55, 0, 1) : 0; }
       av.update(dt, pose, d < 45);
+      if (a === this.me && this.nearMe < 0.95 && !a.air) av.gun.visible = false;
       if (a.emote && Math.hypot(b.vx, b.vz) > 0.5) a.emote = '';
       // what streams off them on the way down
       const tr = a.air && a.air !== 3 ? TRAILS[this.trails.get(a.id) ?? (a.bot ? (a.id * 7) % 11 : 0)] : null;
@@ -1613,6 +1751,16 @@ export class Game {
   /** fires, fish, lines in the water, captains' crowns and walking bushes */
   private sights(dt: number) {
     const m = this.m!, me = this.me!, c = this.cam.position, t = this.t, fx = this.fx, near = (x: number, z: number, d: number) => (x - c.x) ** 2 + (z - c.z) ** 2 < d * d;
+    // a long gun's glass catches the light when it's turned your way
+    for (const a of m.actors) {
+      if (a === me || !a.alive || !a.aim || a.held !== 'longsight' || m.friends(a, me)) continue;
+      const dx = c.x - a.b.x, dy = c.y - a.eye, dz = c.z - a.b.z, d = Math.hypot(dx, dy, dz);
+      if (d < 22 || d > 320) continue;
+      const cp = Math.cos(a.pitch), k = (dx * Math.sin(a.yaw) * cp + dy * Math.sin(a.pitch) + dz * Math.cos(a.yaw) * cp) / d;
+      if (k < 0.985) continue;
+      const u = sstep(0.985, 0.999, k) * (0.75 + 0.25 * Math.sin(t * 9 + a.id)), z = (d / 60) * (this.fov / 66);
+      fx.now({ x: a.b.x + (dx / d) * 0.7, y: a.eye + (dy / d) * 0.7, z: a.b.z + (dz / d) * 0.7, s0: (0.5 + u * 0.9) * Math.max(0.6, z), kind: 6, r: 3.4 * u, g: 3.8 * u, b: 4.4 * u });
+    }
     for (const f of m.fires) {
       if (f.till < m.t || !near(f.p.x, f.p.z, 130)) continue;
       if (Math.random() < dt * 26) fx.add({ x: f.p.x + (Math.random() - 0.5) * 0.4, y: f.p.y + 0.2, z: f.p.z + (Math.random() - 0.5) * 0.4, vy: 1.6 + Math.random(), life: 0.55, s0: 0.3, s1: 0.04, kind: 5, r: 5, g: 1.9, b: 0.35 });
@@ -1780,9 +1928,14 @@ export class Game {
       o.position.set(s.x, s.y, s.z);
       o.rotation.set(s.t * 9, 0, s.t * 7);
       o.scale.setScalar(1.3);
-      if (WEAPONS[s.kind]) {
-        const v = Math.hypot(s.vx, s.vy, s.vz), L = Math.min(14, s.t * v);
-        fx.now({ x: s.x - (s.vx / v) * L * 0.5, y: s.y - (s.vy / v) * L * 0.5, z: s.z - (s.vz / v) * L * 0.5, lx: (s.vx / v) * L, ly: (s.vy / v) * L, lz: (s.vz / v) * L, s0: 0.06, kind: 3, r: 5, g: 4, b: 2.4 });
+      if (WEAPONS[s.kind] && s.kind !== 'lobber' && s.kind !== 'pot') {
+        const v = Math.hypot(s.vx, s.vy, s.vz), dx = s.vx / v, dy = s.vy / v, dz = s.vz / v, L = Math.min(s.kind === 'longsight' ? 11 : 4, s.t * v), go = Math.min(s.t * v, v * dt);
+        fx.now({ x: s.x - dx * L * 0.5, y: s.y - dy * L * 0.5, z: s.z - dz * L * 0.5, lx: dx * L, ly: dy * L, lz: dz * L, s0: s.kind === 'longsight' ? 0.05 : 0.035, kind: 3, r: 5, g: 4, b: 2.4 });
+        // a thread of vapour hangs where it went
+        if (s.kind === 'longsight' && go > 0.2) fx.add({ x: s.x - dx * go * 0.5, y: s.y - dy * go * 0.5, z: s.z - dz * go * 0.5, lx: dx * go * 1.15, ly: dy * go * 1.15, lz: dz * go * 1.15, vy: 0.12, life: 0.75, s0: 0.035, s1: 0.0, kind: 3, r: 0.55, g: 0.62, b: 0.7, a: 0.55 });
+        // and one that only just misses is heard
+        const me = this.me!;
+        if (s.by !== me.id && !this.whizzed.has(s)) { const px = me.b.x - s.x, py = me.eye - s.y, pz = me.b.z - s.z, al = px * dx + py * dy + pz * dz; if (al < 0 && al > -v * dt - 3 && Math.hypot(px - dx * al, py - dy * al, pz - dz * al) < 5) this.whizzed.add(s), this.snd.play('whiz'); }
       } else fx.now({ x: s.x, y: s.y, z: s.z, s0: 0.5, kind: 5, r: k === 'jar' ? 1.6 : 0.4, g: k === 'jar' ? 1 : 1.2, b: k === 'jar' ? 0.3 : 1.4 });
     });
     for (let n = m.shells.length; n < this.shellM.length; n++) this.shellM[n].visible = false;

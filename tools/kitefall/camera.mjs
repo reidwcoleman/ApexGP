@@ -1,0 +1,109 @@
+// node tools/kitefall/camera.mjs [url] [rooms]: stands in rooms all over the island, spins, aims, walks into walls, and measures the camera:
+// never through a wall, floor or roof; never a jump; the gun never reaches past what it's pressed against; long guns through the glass
+import { chromium } from 'playwright-core';
+const url = process.argv[2] ?? 'http://localhost:5291/kitefall.html', N = +(process.argv[3] ?? 40), out = process.env.SHOTS;
+const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }), p = await b.newPage({ viewport: { width: 1280, height: 720 } });
+const T0 = Date.now(); let bad = 0; const errs = [], ok = (n, v, x = '') => (v || bad++, console.log(v ? 'PASS' : 'FAIL', n, x)), ev = (f, x) => p.evaluate(f, x), w = (t) => p.waitForTimeout(t);
+p.on('pageerror', (e) => errs.push(e.message + ' ' + (e.stack ?? '').split('\n')[1]));
+await p.goto(url);
+await p.waitForFunction(() => window.kf?.menu && document.getElementById('loading').classList.contains('done'), null, { timeout: 120000 });
+await ev(() => {
+  kf.hour = 0; kf.prog.s.games = 9; kf.solo(); kf.m.think = (a) => ({ mx: 0, mz: 0, yaw: a.yaw, pitch: 0 });
+  const a = kf.me, S = kf.w.solids;
+  kf.hold = kf.noDraw = true; a.air = 0; kf.m.free = true; a.mates = 0;
+  window.stand = (x, y, z, yaw, pitch = 0) => { a.air = 0; a.hp = 100; a.alive = true; a.down = 0; Object.assign(a.b, { x, y, z, vx: 0, vy: 0, vz: 0 }); a.fallTop = y; a.b.ground = true; kf.look(yaw, pitch); };
+  window.give = (id) => { a.slots[0] = { id, tier: 2, mag: 1, n: 1 }; a.cur = 1; a.ammo = { light: 99, heavy: 99, shell: 99, bolt: 99, pot: 9 }; a.reload = a.cool = a.draw = 0; };
+  const slim = (s) => { const q = s.ref; return !!q && (s.door ? q.open : !('key' in q) && (Math.max(s.x1 - s.x0, s.z1 - s.z0) < 1.15 || s.y1 - s.y0 < 0.6)); };
+  window.check = (rep, where) => {
+    const c = kf.cam.position, q = kf.pivot, d = [c.x - q.x, c.y - q.y, c.z - q.z], l = Math.hypot(...d);
+    if (l > 0.01) { const h = S.ray(q.x, q.y, q.z, d[0] / l, d[1] / l, d[2] / l, l, slim); if (h) rep.through.push([where, +h.t.toFixed(2), +l.toFixed(2)]); }
+    // the four corners of the near edge mustn't be behind a surface either
+    const t = Math.tan((kf.cam.fov * Math.PI) / 360) * kf.cam.near, e = kf.cam.matrixWorld.elements;
+    for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const x = u * t * kf.cam.aspect, y = v * t, z = -kf.cam.near, k = [e[0] * x + e[4] * y + e[8] * z, e[1] * x + e[5] * y + e[9] * z, e[2] * x + e[6] * y + e[10] * z], m = Math.hypot(...k), h = S.ray(c.x, c.y, c.z, k[0] / m, k[1] / m, k[2] / m, m, slim); if (h) rep.sliced.push([where, +h.t.toFixed(2)]); }
+    // how far the camera sits from the head: a sudden change in that is a lurch
+    if (rep.last !== null) { const j = Math.abs(l - rep.last); rep.n++; if (j > rep.worst) (rep.worst = j), (rep.at = where); if (j > 0.3) rep.jumps++, rep.list.push(where + ' ' + rep.last.toFixed(2) + '>' + l.toFixed(2)); }
+    rep.last = l;
+  };
+});
+// rooms: every few cells of every building, spun right round at three tilts, hip and aimed
+const r = await ev((N) => {
+  const I = kf.w.isl, rep = { through: [], sliced: [], worst: 0, jumps: 0, n: 0, rooms: 0, last: null, at: '', list: [] }, all = [], HALF = kf.w.isl.h.length ** 0.5 >> 1, a = kf.me;
+  for (const rm of I.rooms) for (const c of rm.cells) if (!c.hole && !c.up) all.push([c.a * 4 - HALF + 2, (rm.y ?? (rm.j !== undefined ? rm.j * 3.2 : 0)) + 0.06, c.b * 4 - HALF + 2, c.l]);
+  const step = Math.max(1, Math.floor(all.length / N)); give('kestrel');
+  for (let n = 0; n < all.length; n += step) {
+    const [x, y, z, l] = all[n]; let X = x, Z = z;
+    if (!kf.w.solids.clear(X, y + 0.1, Z, 0.36, 1.8)) { let f = false; for (let t = 0; t < 12 && !f; t++) { X = x + Math.cos(t) * 1.2; Z = z + Math.sin(t * 1.7) * 1.2; f = kf.w.solids.clear(X, y + 0.1, Z, 0.36, 1.8); } if (!f) continue; }
+    rep.rooms++;
+    for (const [pitch, aim] of [[0, 0], [-0.5, 0], [0.45, 0], [0, 1]]) {
+      stand(X, y, Z, 0, pitch); aim ? kf.virtual.add('Aim') : kf.virtual.delete('Aim'); rep.last = null; for (let q = 0; q < 30; q++) kf.frame(1 / 60);
+      // a brisk look round: all the way in two seconds
+      for (let q = 0; q < 120; q++) { kf.look((q / 120) * 6.283, pitch); kf.frame(1 / 60); check(rep, `${l}${n} ${X.toFixed(0)},${y.toFixed(1)},${Z.toFixed(0)} yaw ${((q / 120) * 360) | 0} tilt ${pitch}${aim ? ' aimed' : ''}`); }
+    }
+    kf.virtual.clear();
+  }
+  return { ...rep, last: 0, through: [rep.through.length, rep.through.slice(0, 5)], sliced: [rep.sliced.length, rep.sliced.slice(0, 5)], total: all.length };
+}, N);
+console.log(`${r.rooms} rooms of ${r.total}, ${r.n} frames, ${((Date.now() - T0) / 1000).toFixed(0)} s`);
+ok('the camera never goes through anything', !r.through[0], JSON.stringify(r.through));
+ok('nothing is sliced open by the near edge', !r.sliced[0], JSON.stringify(r.sliced));
+if (process.env.LIST) console.log(r.list.join('\n'));
+ok('turning never throws it', r.jumps < r.n * 0.0015, `${r.jumps} jumps over 0.3 m in ${r.n}; worst ${r.worst.toFixed(2)} at ${r.at}`);
+// in and out of doors, through houses, at a run
+const g = await ev(() => {
+  const rep = { through: [], sliced: [], worst: 0, jumps: 0, n: 0, last: null, at: '', list: [] }, a = kf.me, HALF = kf.w.isl.h.length ** 0.5 >> 1; let doors = 0;
+  const D = [...kf.w.built.byId.values()].filter((q) => q.static && q.kind === 'wall' && q.solids.some((s) => s.door)); window.DOORS = D;
+  for (let n = 0; n < D.length; n += Math.ceil(D.length / 40)) for (const sd of [-1, 1]) {
+    const q = D[n], u = 2, x = q.i * 4 - HALF + (q.rot ? 0 : u), z = q.k * 4 - HALF + (q.rot ? u : 0), nx = q.rot ? sd : 0, nz = q.rot ? 0 : sd, y = kf.w.solids.floorAt(x - nx * 2.4, z - nz * 2.4, q.j * 3.2 + 1.2, 0.2).y;
+    if (Math.abs(y - q.j * 3.2) > 0.9 || !kf.w.solids.clear(x - nx * 2.4, y + 0.1, z - nz * 2.4, 0.36, 1.8)) continue;
+    doors++; stand(x - nx * 2.4, y + 0.03, z - nz * 2.4, Math.atan2(nx, nz)); rep.last = null; for (let t = 0; t < 12; t++) kf.frame(1 / 60);
+    kf.virtual.add('KeyW'); kf.virtual.add('ShiftLeft');
+    for (let t = 0; t < 75; t++) { kf.frame(1 / 60); check(rep, `door ${n} side ${sd} step ${t}`); }
+    kf.virtual.clear();
+  }
+  return { ...rep, last: 0, doors, through: [rep.through.length, rep.through.slice(0, 5)], sliced: [rep.sliced.length, rep.sliced.slice(0, 5)] };
+});
+ok('running through doors: camera clean', !g.through[0] && !g.sliced[0], JSON.stringify([g.doors, g.through, g.sliced]));
+ok('running through doors: no lurch', g.jumps < g.n * 0.004, `${g.doors} doorways, ${g.jumps} jumps in ${g.n}; worst ${g.worst.toFixed(2)} at ${g.at}`);
+// pressed to a wall, the shot stays on this side
+const s = await ev(() => {
+  const a = kf.me, HALF = kf.w.isl.h.length ** 0.5 >> 1; let tried = 0, past = 0;
+  for (const q of [...kf.w.built.byId.values()].filter((q) => q.static && q.kind === 'wall' && q.v === 'solid').filter((_, n) => n % 9 === 0)) for (const sd of [-1, 1]) {
+    const x = q.i * 4 - HALF + (q.rot ? 0 : 2), z = q.k * 4 - HALF + (q.rot ? 2 : 0), nx = q.rot ? sd : 0, nz = q.rot ? 0 : sd;
+    for (const t of [-0.6, 0, 0.6]) { a.yaw = Math.atan2(nx, nz) + t; a.pitch = 0; a.b.x = x - nx * 0.52; a.b.z = z - nz * 0.52; a.b.y = q.j * 3.2 + 0.05; const m = kf.m.muzzleOf(a, [Math.sin(a.yaw), 0, Math.cos(a.yaw)]); tried++; if ((m[0] - x) * nx + (m[2] - z) * nz > 0) past++; }
+  }
+  return [tried, past];
+});
+ok('pressed against a wall, the barrel never comes out the other side', s[0] > 100 && !s[1], s.join(' tried, past: '));
+// the long gun: up, through the glass, fired, back
+const sn = await ev(() => {
+  const I = kf.w.isl, HALF = I.h.length ** 0.5 >> 1, a = kf.me; let spot = null;
+  for (let n = 0; n < 9000 && !spot; n++) { const x = (Math.random() - 0.5) * HALF * 1.5, z = (Math.random() - 0.5) * HALF * 1.5, y = I.heightAt(x, z); if (y < 6) continue; for (const yaw of [0, 1.57, 3.14, 4.71]) { const X = x + Math.sin(yaw) * 130, Z = z + Math.cos(yaw) * 130, Y = I.heightAt(X, Z); if (Y > 2 && Math.abs(Y - y) < 14 && kf.w.solids.clear(x, y + 0.1, z, 0.5, 2) && kf.w.solids.clear(X, Y + 0.1, Z, 0.6, 2) && kf.w.solids.sees(x, y + 1.6, z, X, Y + 1.5, Z) && kf.w.solids.sees(x, y + 1.6, z, X, Y + 0.6, Z)) { spot = [x, y, z, X, Y, Z]; break; } } }
+  window.SPOT = spot; const v = kf.m.byId.get(100); window.V = v; v.air = 0; v.hp = 100; v.sh = 100; Object.assign(v.b, { x: spot[3], y: spot[4], z: spot[5], vx: 0, vy: 0, vz: 0 });
+  stand(spot[0], spot[1], spot[2], Math.atan2(spot[3] - spot[0], spot[5] - spot[2]), 0); give('longsight');
+  const cam = kf.camP; window.onto = (dy) => { const c = kf.cam.position, dx = v.b.x - c.x, dz = v.b.z - c.z, d = Math.hypot(dx, dz); kf.look(Math.atan2(dx, dz), Math.atan2(v.b.y + dy - c.y, d)); return d; };
+  for (let n = 0; n < 40; n++) kf.frame(1 / 60);
+  const fov0 = kf.cam.fov; kf.virtual.add('Aim'); const f = []; let seen = null, shown = 0; const E = document.querySelector('.scope');
+  for (let n = 0; n < 40; n++) { kf.frame(1 / 60); if (!E.hidden && seen === null) seen = n; f.push(+kf.cam.fov.toFixed(1)); }
+  let d = 0; for (let n = 0; n < 6; n++) (d = onto(1.2)), kf.frame(1 / 60);
+  const drop = (5 * d * d) / (2 * 260 * 260);
+  for (let n = 0; n < 4; n++) onto(1.2 + drop), kf.frame(1 / 60);
+  const read = document.querySelector('.scope .read b').textContent;
+  return { fov0, f, seen, d, drop, read, aim: !E.hidden };
+});
+ok('scope comes up in a quarter second, magnified', sn.seen > 1 && sn.seen < 14 && Math.abs(sn.f.at(-1) - 66 / 4.2) < 0.4, `glass at frame ${sn.seen}, view ${sn.fov0.toFixed(0)}° to ${sn.f.at(-1)}°`);
+ok('the range finder reads true', Math.abs(parseInt(sn.read) - sn.d) < 4, `${sn.read}, really ${sn.d.toFixed(0)} m`);
+if (out) { await ev(() => { kf.noDraw = false; kf.frame(1 / 60); }); await w(300); await p.screenshot({ path: `${out}/scope.png` }); await ev(() => (kf.noDraw = true)); }
+const sh = await ev(() => { const l = []; const on = kf.snd.play.bind(kf.snd); kf.snd.play = (k, ...r) => (l.push(k), on(k, ...r)); const pit = kf.pitch; kf.virtual.add('Fire'); kf.frame(1 / 60); kf.virtual.delete('Fire'); let top = 0, up = 0; const E = document.querySelector('.scope'); for (let n = 0; n < 70; n++) { kf.frame(1 / 60); top = Math.max(top, kf.punch); if (!E.hidden) up++; } const r = { l, top, left: kf.punch, hp: V.hp + V.sh, up }; return r; });
+ok('it is heard, it kicks, and it settles', sh.l.includes('longsight') && sh.top > 0.01 && Math.abs(sh.left) < 0.002, `kick ${(sh.top * 57.3).toFixed(1)}°, after ${(sh.left * 57.3).toFixed(2)}°`);
+ok('aimed for the drop at 130 m, it lands', sh.hp < 200, `target ${sh.hp} of 200`);
+ok('the glass stays up long enough to see it land', sh.up > 25 && sh.up < 60, `${sh.up} frames`);
+ok('no errors', !errs.length, errs.slice(0, 3).join(' | '));
+if (out) {
+  await ev(() => { kf.noDraw = false; kf.virtual.clear(); give('kestrel'); kf.m.byId.get(100).b.y = -50; });
+  // nose to a wall: the gun comes up, the camera stays this side
+  await ev(() => { const HALF = kf.w.isl.h.length ** 0.5 >> 1, q = [...kf.w.built.byId.values()].filter((q) => q.static && q.kind === 'wall' && q.v === 'solid' && !q.rot && kf.w.solids.clear(q.i * 4 - HALF + 2, q.j * 3.2 + 0.1, q.k * 4 - HALF - 0.6, 0.36, 1.8) && Math.abs(kf.w.solids.floorAt(q.i * 4 - HALF + 2, q.k * 4 - HALF - 0.6, q.j * 3.2 + 1, 0.2).y - q.j * 3.2) < 0.3)[40]; stand(q.i * 4 - HALF + 2, q.j * 3.2 + 0.05, q.k * 4 - HALF - 0.55, 0, 0); for (let n = 0; n < 40; n++) kf.frame(1 / 60); });
+  await w(200); await p.screenshot({ path: `${out}/wall.png` });
+  let k = 0;
+  for (const i of [3, 11, 19, 27]) { await ev((i) => { const I = kf.w.isl, HALF = I.h.length ** 0.5 >> 1, rm = I.rooms[(i * 7) % I.rooms.length], c = rm.cells.find((c) => !c.hole && !c.up) ?? rm.cells[0]; stand(c.a * 4 - HALF + 2, (rm.y ?? rm.j * 3.2) + 0.06, c.b * 4 - HALF + 2, i); for (let n = 0; n < 40; n++) kf.look(i + n * 0.02, -0.05), kf.frame(1 / 60); }, i); await w(200); await p.screenshot({ path: `${out}/room${k++}.png` }); }
+}
+await b.close(); process.exit(bad ? 1 : 0);

@@ -263,6 +263,7 @@ export class Menu {
       r.oninput = () => (f(+r.value), savePrefs());
     };
     range('Mouse speed', prefs.sens, 0.2, 3, (v) => (prefs.sens = v));
+    range('Scope speed', prefs.scope, 0.2, 3, (v) => (prefs.scope = v));
     range('Sound', prefs.sfx, 0, 1, (v) => ((prefs.sfx = g.snd.vol.sfx = v), g.snd.levels()));
     range('Music', prefs.music, 0, 1, (v) => ((prefs.music = g.snd.vol.music = v), g.snd.levels()));
     const d = el<HTMLButtonElement>('button', 'cta', label, sc);

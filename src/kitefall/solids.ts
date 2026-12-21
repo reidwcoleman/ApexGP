@@ -233,6 +233,18 @@ export class Solids {
   }
 
   /** the first thing a ray meets (d is a unit vector) */
+  /** how far a ball can go: five lines, one down the middle and four round the rim */
+  sweep(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, r: number, skip?: (s: Solid) => boolean): number {
+    // two directions across the way it's going
+    const h = Math.hypot(dx, dz), ax = h > 0.01 ? -dz / h : 1, az = h > 0.01 ? dx / h : 0, bx = -dy * az, by = dx * az - dz * ax, bz = dy * ax;
+    let t = max;
+    for (let n = 0; n < 5; n++) {
+      const a = n === 1 ? r : n === 2 ? -r : 0, b = n === 3 ? r : n === 4 ? -r : 0;
+      const q = this.ray(ox + ax * a + bx * b, oy + by * b, oz + az * a + bz * b, dx, dy, dz, max + r, skip);
+      if (q) t = Math.min(t, q.t - (n ? 0.1 : r));
+    }
+    return Math.max(0, t);
+  }
   ray(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, skip?: (s: Solid) => boolean, land = true): Hit | null {
     let best = max, bs: Solid | null = null, nx = 0, ny = 0, nz = 0, got = false;
     const st = ++this.stamp;

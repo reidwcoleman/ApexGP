@@ -1531,6 +1531,10 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
 - Houses: every building comes from a floor plan drawn in `plans.ts` (one character a cell); `house()` in `island.ts` turns and
   mirrors it to face the street. Stairs are `straight` or `back` (double-back). `node tools/kitefall/houses.mjs` walks into every
   building without jumping and fails if any floor, room or chest can't be reached: run it after touching plans, pieces or furniture.
+- Camera: `camera()` in `game.ts` sweeps a ball (`Solids.sweep`) out over the shoulder and back, with feelers that see a turn or a
+  doorway coming. `node tools/kitefall/camera.mjs [url] [rooms]` spins and runs through rooms and doors and fails if the camera goes
+  through anything, the near edge slices anything, or the barrel passes a wall (`Match.muzzleOf`); it also checks the scope, the
+  range finder and a 130 m shot. Run it after touching the camera, solids, plans or weapons.
 - Edits: `node tools/kitefall/edits.mjs` makes and uses every edit. Stairs `p` + quarters in climbing order, roofs `c` + corner bits,
   slanted walls in `SLANT`, door leaves in `leafOf()` (`structure.ts`); `pre` in `game.ts` holds shapes chosen before building.
 - Rooms and lanes: `homes()` in `island.ts` gives each floor of each house a purpose and stands furniture

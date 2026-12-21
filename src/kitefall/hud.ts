@@ -94,13 +94,14 @@ export class Hud {
     e.errand = el('div', 'errand sh', '', p);
     e.tip = el('div', 'tip sh', '', p);
     e.tags = el('div', 'tags sh', '', this.root);
-    e.scope = el('div', 'scope', '<i></i>', this.root);
+    e.scope = el('div', 'scope', '<div class="dark"></div><i></i><svg viewBox="-50 -50 100 100"></svg><div class="read"><b></b><span></span></div>', this.root);
+    e.stop = el('div', 'stop', '<svg viewBox="0 0 20 20"><path d="M4 4l12 12M16 4L4 16"/></svg>', p);
     this.root.insertBefore(e.scope, this.play);
     e.big = el('div', 'bigmap', '<canvas width="1400" height="1400"></canvas><p class="sh">Click to mark a place. The same key closes the map</p>', this.root);
     this.big = e.big.querySelector('canvas')!.getContext('2d')!;
     this.grab = el('div', 'grab sh', '<div><b>Click to play</b><span>Your mouse locks to the game. <span class="key">Esc</span> lets it go.</span></div>', this.root);
     e.inv = el('div', 'panel inv', '', this.root);
-    for (const k of ['hint', 'prog', 'bmode', 'emotes', 'spec', 'scope', 'big', 'guide', 'inv']) e[k].hidden = true;
+    for (const k of ['hint', 'prog', 'bmode', 'emotes', 'spec', 'scope', 'stop', 'big', 'guide', 'inv']) e[k].hidden = true;
     this.grab.hidden = true;
   }
   /** what to click when the browser has let the mouse go */
@@ -394,8 +395,33 @@ export class Hud {
     k[3].style.transform = `translateY(${-s - 6}px)`;
     k[4].style.transform = `translateY(${s + 6}px)`;
   }
-  scope(on: boolean) {
-    this.e.scope.hidden = !on;
+  /** where a shot would stop short, when the barrel isn't clear */
+  stop(p: { x: number; y: number } | null) {
+    const e = this.e.stop;
+    e.hidden = !p;
+    if (p) e.style.transform = `translate(${(p.x * 0.5 + 0.5) * innerWidth}px, ${(0.5 - p.y * 0.5) * innerHeight}px)`;
+  }
+  private glass = '';
+  /** the view down a scope, k of the way to the eye */
+  scope(k: number, s: { id: string; zoom: number; speed: number; fov: number; far: number; foe: boolean; x: number; y: number } | null) {
+    const e = this.e.scope;
+    e.hidden = k <= 0;
+    if (k <= 0 || !s) return;
+    const [dark, ring, svg, read] = e.children as unknown as [HTMLElement, HTMLElement, SVGElement, HTMLElement], q = 1 - (1 - k) ** 3;
+    if (this.glass !== s.id) {
+      this.glass = s.id;
+      // marks where the round will have fallen to, worked out from how fast it flies
+      const vh = 100 / ((s.fov * Math.PI) / 180), bolt = s.speed < 150, at = bolt ? [50, 100, 150] : [100, 200, 300], y = (d: number) => ((5 * d) / (2 * s.speed * s.speed)) * vh;
+      svg.innerHTML = `<path class="l" d="M-37 0H-3M3 0H37M0 -37V-3M0 3V37"/><path class="b" d="M-37 0H-17M17 0H37M0 17V37"/>${[-12, -9, -6, 6, 9, 12].map((x) => `<path class="l" d="M${x} -.7V.7"/>`).join('')}${at.map((d, n) => `<path class="l" d="M${-2.6 + n * 0.5} ${y(d).toFixed(2)}H${2.6 - n * 0.5}"/><text x="3.6" y="${(y(d) + 0.55).toFixed(2)}">${d}</text>`).join('')}<circle class="c" r=".42"/>`;
+      read.querySelector('span')!.textContent = `${s.zoom}×`;
+    }
+    svg.classList.toggle('foe', s.foe);
+    read.querySelector('b')!.textContent = s.far > 1 && s.far < 590 ? `${Math.round(s.far)} m` : '—';
+    // the tube opens out as it comes to the eye, and its edge swims a little as you swing it
+    const z = 0.25 + 0.75 * q;
+    dark.style.transform = `translate(${s.x * 0.5}vh, ${s.y * 0.5}vh) scale(${z})`;
+    ring.style.transform = `translate(${s.x * 0.14}vh, ${s.y * 0.14}vh) scale(${z})`;
+    svg.style.opacity = read.style.opacity = String(Math.max(0, q * 2 - 1));
   }
   hit(head: boolean) {
     const m = this.e.mark;
@@ -460,9 +486,9 @@ export class Hud {
     void e.offsetWidth;
     e.classList.add('go');
   }
-  took(name: string, n: number, how = '') {
+  took(name: string, n: number, how = '', far = 0) {
     const e = this.e.elim;
-    e.innerHTML = how ? `You knocked <b>${esc(name)}</b> down` : `You sent <b>${esc(name)}</b> home${n > 1 ? ` <small>${n} so far</small>` : ''}`;
+    e.innerHTML = how ? `You knocked <b>${esc(name)}</b> down` : `You sent <b>${esc(name)}</b> home${n > 1 ? ` <small>${n} so far</small>` : ''}${far > 60 ? ` <small>from ${Math.round(far)} m</small>` : ''}`;
     e.classList.remove('go');
     void e.offsetWidth;
     e.classList.add('go');

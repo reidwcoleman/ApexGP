@@ -71,9 +71,14 @@
 .say.go { animation: kf-say 3.6s both; }
 @keyframes kf-say { 0% { opacity: 0; transform: translate(-50%, .8em) scale(.94); } 8% { opacity: 1; transform: translate(-50%, 0) scale(1); } 84% { opacity: 1; } 100% { opacity: 0; } }
 .elim { position: absolute; left: 50%; top: 63%; transform: translateX(-50%); font-size: 1.7em; text-align: center; white-space: nowrap; } .elim b { color: var(--gold); } .elim.go { animation: kf-say 2.6s both; }
-.scope { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, transparent 0, transparent 39vh, #060d10 39.6vh); }
-.scope::before, .scope::after { content: ''; position: absolute; background: rgba(10, 20, 24, .8); } .scope::before { left: 50%; width: 2px; top: 11vh; bottom: 11vh; margin-left: -1px; } .scope::after { top: 50%; height: 2px; left: calc(50% - 39vh); width: 78vh; margin-top: -1px; }
-.scope i { position: absolute; left: 50%; top: 50%; width: 79.2vh; height: 79.2vh; margin: -39.6vh; border-radius: 50%; box-shadow: inset 0 0 0 1.1vh #b5803c, inset 0 0 0 1.5vh #5a3c1c, inset 0 0 7vh 2vh rgba(8, 16, 20, .75); }
+.scope { position: absolute; inset: 0; overflow: hidden; }
+.scope > * { position: absolute; left: 50%; top: 50%; }
+.scope .dark { width: 400vmax; height: 400vmax; margin: -200vmax; background: radial-gradient(circle, transparent 0, transparent 36.5vh, rgba(4, 9, 12, .3) 39.5vh, rgba(4, 9, 12, .9) 42vh, #04090c 43vh); }
+.scope i { width: 86vh; height: 86vh; margin: -43vh; border-radius: 50%; box-shadow: 0 0 0 4vh #0b1418, 0 0 0 4.3vh #8a6230, 0 0 0 5.4vh #5a3c1c, 0 0 0 200vmax #04090c, inset 0 0 0 .25vh rgba(181, 128, 60, .75), inset 0 0 5vh 1vh rgba(4, 9, 12, .8); background: linear-gradient(155deg, rgba(190, 225, 255, .10), transparent 26%, transparent 78%, rgba(255, 190, 120, .06)); }
+.scope svg { width: 100vh; height: 100vh; margin: -50vh; } .scope path { fill: none; stroke: #0b1519; } .scope .l { stroke-width: .16; } .scope .b { stroke-width: .62; } .scope text { font: 600 1.7px 'Barlow Condensed', sans-serif; fill: #0b1519; }
+.scope .c { fill: #ff4a36; } .scope .foe .c { r: .62; fill: #ff2a16; }
+.scope .read { margin: 27vh 0 0 11vh; display: flex; gap: .8vh; align-items: baseline; padding: .3vh 1vh; border-radius: .6vh; background: rgba(6, 14, 18, .62); color: #ffe9c4; font-size: 2.1vh; } .scope .read span { font-size: 1.6vh; opacity: .75; }
+.stop { position: absolute; left: 0; top: 0; } .stop svg { width: 2.4em; height: 2.4em; margin: -1.2em; display: block; } .stop path { fill: none; stroke: #ff4a36; stroke-width: 3.4; stroke-linecap: round; filter: drop-shadow(0 0 1px #000); }
 /* the big chart */
 .bigmap { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(8, 24, 32, .72); } .bigmap canvas { width: 84vh; height: 84vh; border-radius: 1vh; box-shadow: 0 0 0 .6vh var(--sail); }
 /* the quay side: menu */

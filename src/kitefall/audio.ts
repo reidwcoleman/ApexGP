@@ -197,8 +197,15 @@ export class Sound {
         if ((n = go(290, 0.95, 0.7))) (this.noise(n, t, 0.34, 1, 'lowpass', 3200, 130), this.noise(n, t, 0.09, 0.8, 'bandpass', 1800, 600, 0.5), this.tone(n, t, 0.24, 1.1, 130, 34, 'triangle'), this.noise(n, t + 0.42, 0.05, 0.2, 'bandpass', 1900, 1500, 3), this.noise(n, t + 0.56, 0.06, 0.24, 'bandpass', 1300, 1000, 3));
         break;
       case 'longsight':
-        if ((n = go(420, 0.95, 1))) (this.noise(n, t, 0.06, 1, 'highpass', 2600, 1500), this.noise(n, t, 0.6, 0.9, 'lowpass', 2400, 90), this.tone(n, t, 0.3, 1, 170, 36, 'triangle'));
+        // a crack, a chest-deep thump, the valley answering, then the bolt worked
+        if ((n = go(460, 1.05, 1.15))) (this.noise(n, t, 0.035, 1.2, 'highpass', 4200, 2200), this.noise(n, t, 0.11, 1, 'bandpass', 1500, 500, 0.5), this.noise(n, t, 0.75, 0.95, 'lowpass', 2600, 70), this.tone(n, t, 0.34, 1.25, 150, 30, 'triangle'), this.noise(n, t + 0.16, 0.9, 0.22, 'lowpass', 900, 90, 0.5, 0.08));
+        if (!p && (n = go(1, 0.34))) (this.noise(n, t + 0.72, 0.035, 0.8, 'bandpass', 2300, 1700, 5), this.noise(n, t + 0.86, 0.06, 0.7, 'bandpass', 1500, 2600, 3), this.tone(n, t + 0.9, 0.16, 0.22, 3100, 2900), this.noise(n, t + 1.12, 0.05, 0.8, 'bandpass', 2500, 1400, 3), this.noise(n, t + 1.22, 0.035, 0.9, 'bandpass', 1700, 1300, 5));
         break;
+      case 'gannet':
+        if ((n = go(46, 0.6, 0.1))) (this.tone(n, t, 0.16, 0.9, 190, 88, 'triangle'), this.noise(n, t, 0.05, 0.8, 'bandpass', 1300, 600, 2), this.noise(n, t + 0.03, 0.2, 0.35, 'bandpass', 2400, 900, 1.2, 0.02));
+        break;
+      case 'scope': n = go(1, 0.2); n && (this.noise(n, t, 0.05, 0.6, 'bandpass', 1500, 2500, 2.5, 0.01), this.tone(n, t + 0.05, 0.03, 0.25, 900, 700, 'triangle')); break;
+      case 'whiz': n = go(1, 0.5); n && (this.noise(n, t, 0.03, 1, 'highpass', 5000, 3000), this.noise(n, t, 0.22, 0.6, 'bandpass', 3400, 900, 3)); break;
       case 'lobber': if ((n = go(160, 0.8, 0.3))) (this.tone(n, t, 0.22, 1, 260, 70), this.noise(n, t, 0.14, 0.5, 'lowpass', 900, 200)); break;
       case 'boom': if ((n = go(380, 1.25, 1))) (this.noise(n, t, 1.1, 1, 'lowpass', 1600, 45), this.tone(n, t, 0.7, 1.2, 95, 24), this.noise(n, t, 0.12, 0.7, 'highpass', 1500, 700)); break;
       case 'hit': n = go(1, 0.34); n && (this.tone(n, t, 0.05, 0.8, 1250 * R(), 900, 'triangle'), this.noise(n, t, 0.03, 0.5, 'highpass', 4000, 3000)); break;
