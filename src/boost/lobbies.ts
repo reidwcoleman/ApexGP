@@ -30,7 +30,7 @@ export class Lobbies {
   private sent = '';
   private tries = 0;
 
-  constructor() {
+  constructor(private readonly game = 'boost') {
     void this.open();
   }
 
@@ -42,7 +42,7 @@ export class Lobbies {
       /* no list */
     }
     if (!base) return this.later();
-    const ws = (this.ws = new WebSocket(`${base}?watch=boost`));
+    const ws = (this.ws = new WebSocket(`${base}?watch=${this.game}`));
     ws.addEventListener('open', () => {
       this.tries = 0;
       this.sent = '';

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The scanned guns for the light renderer: public/lastframe/guns.glb (4.7 MB, twelve big textures) -> guns_lite.glb with
+// The scanned guns for the light renderer: public/saltwater/guns.glb (4.7 MB, twelve big textures) -> guns_lite.glb with
 // the colour textures alone at 512 and at most 1500 triangles a part. Run after guns.glb changes.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,7 +10,7 @@ const kreq = createRequire(path.join(process.env.KILN_ROOT ?? path.join(process.
 const { MeshoptSimplifier: S } = await import('file://' + kreq.resolve('meshoptimizer'));
 await S.ready;
 const sharp = kreq('sharp');
-const src = fs.readFileSync(path.join(ROOT, 'public/lastframe/guns.glb')), jl = src.readUInt32LE(12), j = JSON.parse(src.subarray(20, 20 + jl)), bin = src.subarray(28 + jl);
+const src = fs.readFileSync(path.join(ROOT, 'public/saltwater/guns.glb')), jl = src.readUInt32LE(12), j = JSON.parse(src.subarray(20, 20 + jl)), bin = src.subarray(28 + jl);
 const TY = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }, SZ = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
 const blobs = [], views = [], accessors = [];
 let off = 0;
@@ -63,5 +63,5 @@ hj = Buffer.concat([hj, Buffer.from(' '.repeat((4 - (hj.length % 4)) % 4))]);
 const h = Buffer.alloc(20), h2 = Buffer.alloc(8);
 h.write('glTF', 0); h.writeUInt32LE(2, 4); h.writeUInt32LE(28 + hj.length + data.length, 8); h.writeUInt32LE(hj.length, 12); h.writeUInt32LE(0x4e4f534a, 16);
 h2.writeUInt32LE(data.length, 0); h2.writeUInt32LE(0x004e4942, 4);
-fs.writeFileSync(path.join(ROOT, 'public/lastframe/guns_lite.glb'), Buffer.concat([h, hj, h2, data]));
+fs.writeFileSync(path.join(ROOT, 'public/saltwater/guns_lite.glb'), Buffer.concat([h, hj, h2, data]));
 console.log(`guns_lite.glb ${((28 + hj.length + data.length) / 1e6).toFixed(2)} MB, ${was} -> ${now} triangles, ${images.length} textures`);
