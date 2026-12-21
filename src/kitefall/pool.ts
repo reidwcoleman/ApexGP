@@ -19,6 +19,16 @@ export interface Lod {
   alt?: THREE.Material;
   shadow?: boolean;
 }
+/** the same shape under another name: its own list of who's wearing what, but one copy of its points between them all */
+function share(o: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  for (const k of Object.keys(o.attributes)) g.setAttribute(k, o.attributes[k]);
+  g.setIndex(o.index);
+  g.drawRange = { ...o.drawRange };
+  g.userData = o.userData;
+  g.boundingSphere = o.boundingSphere;
+  return g;
+}
 export class Pool {
   readonly items: Inst[] = [];
   readonly meshes: THREE.InstancedMesh[][] = [];
@@ -38,12 +48,13 @@ export class Pool {
     for (const L of this.lods)
       this.meshes.push(
         L.map((l) => {
-          const g = l.geo.clone();
+          const g = share(l.geo);
           g.setAttribute('iTint', new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage));
           const m = new THREE.InstancedMesh(g, l.mat as THREE.Material, cap);
           m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           m.frustumCulled = false;
           m.castShadow = !!l.shadow;
+          Pool.stand(m);
           m.receiveShadow = true;
           m.count = 0;
           this.scene.add(m);
@@ -51,9 +62,17 @@ export class Pool {
         }),
       );
   }
+  /** a shape that carries a plainer one behind it (world.ts, shaded) is drawn as itself and throws the plain one's shadow */
+  private static stand(m: THREE.InstancedMesh) {
+    const s = m.geometry.userData.shadow as [number, number] | undefined, g = m.geometry;
+    if (!s) return;
+    m.onBeforeShadow = () => g.setDrawRange(s[0], s[1]);
+    m.onAfterShadow = () => g.setDrawRange(0, s[0]);
+  }
   add(m: THREE.Matrix4, r: number, tint: [number, number, number, number] = [1, 1, 1, 1]): Inst {
     const e = m.elements, i: Inst = { x: e[12], y: e[13], z: e[14], r, m: new Float32Array(e), tint, on: true };
     this.items.push(i);
+    this.twin?.items.push(i);
     this.dirty = true;
     return i;
   }
@@ -65,32 +84,39 @@ export class Pool {
       this.items[k] = this.items[this.items.length - 1];
       this.items.pop();
     }
+    if (this.twin) { const l = this.twin.items, t = l.indexOf(i); if (t >= 0) (l[t] = l[l.length - 1]), l.pop(); }
   }
   /** something in here was added, taken away or marked since it was last laid out */
-  dirty = true;
+  private _dirty = true;
+  get dirty() { return this._dirty; }
+  set dirty(v: boolean) { this._dirty = v; if (v && this.twin) this.twin._dirty = true; }
+  /** where these are drawn once they're too far off for their differences to show: one shape for many pools, from `from` metres out */
+  twin: Pool | null = null;
+  from = 0;
   private odd: (THREE.InstancedMesh[] | null)[] = [];
   private oddCap = 48;
   private oddly(b: number): THREE.InstancedMesh[] {
     return (this.odd[b] ??= this.lods[b].map((l) => {
-      const g = l.geo.clone();
+      const g = share(l.geo);
       g.setAttribute('iTint', new THREE.InstancedBufferAttribute(new Float32Array(this.oddCap * 4), 4).setUsage(THREE.DynamicDrawUsage));
       const m = new THREE.InstancedMesh(g, (l.alt ?? l.mat) as THREE.Material, this.oddCap);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       m.frustumCulled = false;
       m.castShadow = !!l.shadow;
+      Pool.stand(m);
       m.receiveShadow = true;
       this.scene.add(m);
       return m;
     }));
   }
   update(cam: THREE.Vector3, planes: THREE.Plane[], scale: number, shadowR: number) {
-    this.dirty = false;
+    this._dirty = false;
     if (this.items.length > this.cap) this.grow(Math.ceil(this.items.length * 1.5));
     const L = this.lods, M = this.meshes, n = new Array(L.length).fill(0), o = new Array(L.length).fill(0), split = !!L[0][0].alt;
-    const far = L.map((l) => (l[0].far * scale) ** 2), end = far[far.length - 1];
+    const far = L.map((l) => (l[0].far * scale) ** 2), end = far[far.length - 1], start = this.from ? (this.from * scale - 0.5) ** 2 : -1;
     for (const it of this.items) {
       const dx = it.x - cam.x, dy = it.y - cam.y, dz = it.z - cam.z, d = dx * dx + dy * dy + dz * dz;
-      if (d > end) continue;
+      if (d > end || d < start) continue;
       if (d > (shadowR + it.r) ** 2) {
         let out = false;
         for (const p of planes) if (p.normal.x * it.x + p.normal.y * it.y + p.normal.z * it.z + p.constant < -it.r) { out = true; break; }

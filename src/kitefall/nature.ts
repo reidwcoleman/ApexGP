@@ -275,19 +275,22 @@ export function makeSea(sky: Sky): THREE.Mesh {
         far2 = d; float t = uTime, e = 0.12 + d * 0.004, amp = 0.34 / ( 1.0 + d * 0.012 );
         float w0 = waves( vW.xz, t ); vec3 n = normalize( vec3( ( w0 - waves( vW.xz + vec2( e, 0.0 ), t ) ) / e * amp, 1.0, ( w0 - waves( vW.xz + vec2( 0.0, e ), t ) ) / e * amp ) );
         float dd = 1.0 - exp( - dep * 0.42 );
-        vec3 c = mix( vec3( 0.28, 0.72, 0.66 ), vec3( 0.05, 0.34, 0.46 ), dd ); c = mix( c, vec3( 0.018, 0.13, 0.27 ), smoothstep( 4.0, 9.0, dep ) );
+        float inland = 1.0 - smoothstep( 600.0, 720.0, length( vW.xz ) );
+        vec3 c = mix( vec3( 0.25, 0.62, 0.56 ), vec3( 0.045, 0.29, 0.38 ), dd ); c = mix( c, vec3( 0.018, 0.125, 0.25 ), smoothstep( 4.0, 9.0, dep ) );
+        // fresh water is browner in the shallows and bottle green over the bed
+        c = mix( c, mix( vec3( 0.23, 0.36, 0.22 ), vec3( 0.03, 0.165, 0.17 ), 1.0 - exp( - dep * 1.5 ) ), inland );
         c *= ( 0.78 + 0.3 * w0 ) * mix( vec3( 1.0 ), clamp( ( kH + kM ) * 1.15, 0.0, 1.15 ), 0.8 );
         float sun = smoothstep( -0.4, 0.9, 1.0 - ( texture2D( uShade, vW.xz / ${SIZE}.0 + 0.5 ).g - vW.y ) ); c *= mix( 0.55, 1.0, out2 > ${HALF - 2}.0 ? 1.0 : sun );
         float fr = 0.02 + 0.98 * pow( 1.0 - max( dot( n, v ), 0.0 ), 5.0 );
         vec3 r = reflect( - v, n ); r.y = abs( r.y ); vec3 q = r; q.x *= -1.0;
-        c = mix( c, textureLod( uCube, q, 2.0 ).rgb, fr * 0.85 );
+        c = mix( c, textureLod( uCube, q, 2.0 ).rgb, min( 1.0, fr * 0.85 + inland * 0.1 ) );
         vec3 h = normalize( v + uSun ); float sp = pow( max( dot( n, h ), 0.0 ), 380.0 ); c += kS * sp * 5.0 * sun;
         // foam: a swash line breathing in and out, and lacy edges behind it
-        float lace = texture( uTexC, vec3( vW.xz * 0.16 + w0 * 0.05, 4.0 ) ).g; float lace2 = texture( uTexC, vec3( vW.zx * 0.07 - t * 0.004, 1.0 ) ).g;
+        float lace = vn( vW.xz * 1.9 + w0 ) * 0.6 + vn( vW.zx * 4.3 - t * 0.2 ) * 0.4; float lace2 = vn( vW.zx * 0.8 - t * 0.05 ) * 0.55 + vn( vW.xz * 2.3 + t * 0.09 ) * 0.45;
         float ph = dep * 1.35 - t * 0.55 + vn( vW.xz * 0.12 ) * 5.0; float line = smoothstep( 0.72, 1.0, sin( ph ) ) * smoothstep( 3.4, 0.4, dep );
         float foam = max( smoothstep( 0.42, 0.06, dep + ( lace2 - 0.5 ) * 0.4 ), line * smoothstep( 0.42, 0.62, lace * 0.6 + lace2 * 0.4 ) );
         float cap = smoothstep( 1.22, 1.45, w0 + lace2 * 0.2 ) * smoothstep( 3.0, 8.0, dep ) * ( 1.0 - smoothstep( 40.0, 170.0, d ) );
-        foam = clamp( foam + cap * 0.6, 0.0, 1.0 );
+        foam = clamp( foam + cap * 0.7 * smoothstep( 0.45, 0.8, lace ), 0.0, 1.0 );
         c = mix( c, clamp( kL * 0.66, 0.1, 1.0 ) * mix( 0.7, 1.0, sun ), foam * 0.9 );
         float al = clamp( max( smoothstep( 0.0, 1.5, dep ) * 0.55 + 0.42 + fr * 0.4, foam ), 0.0, 1.0 ) * smoothstep( 0.0, 0.05, dep );
         c = kfAir( c, vW );
@@ -340,7 +343,7 @@ export function makeStreams(isl: Island, sky: Sky): THREE.Mesh | null {
         vec2 q = vec2( vU.x * 1.6, vU.y * 0.5 - uTime * sp * 0.55 ); float w0 = run( q ), e = 0.2;
         vec3 n = normalize( vec3( ( w0 - run( q + vec2( e, 0.0 ) ) ) / e * 0.22, 1.0, ( w0 - run( q + vec2( 0.0, e ) ) ) / e * 0.22 ) );
         vec3 v = normalize( cameraPosition - vW );
-        vec3 c = mix( vec3( 0.34, 0.74, 0.68 ), vec3( 0.07, 0.38, 0.47 ), 1.0 - exp( - dep * 2.4 ) );
+        vec3 c = mix( vec3( 0.27, 0.42, 0.27 ), vec3( 0.035, 0.2, 0.2 ), 1.0 - exp( - dep * 2.6 ) );
         c *= ( 0.8 + 0.22 * w0 ) * mix( vec3( 1.0 ), clamp( ( kH + kM ) * 1.15, 0.0, 1.15 ), 0.8 );
         float sun = smoothstep( -0.4, 0.9, 1.0 - ( texture2D( uShade, vW.xz / ${SIZE}.0 + 0.5 ).g - vW.y ) ); c *= mix( 0.55, 1.0, sun );
         float fr = 0.02 + 0.98 * pow( 1.0 - max( dot( n, v ), 0.0 ), 5.0 );
@@ -376,7 +379,7 @@ export class Grass {
     rings.forEach(([R, den, blades, from], ri) => {
       const g = new THREE.InstancedBufferGeometry(), pos: number[] = [], bl: number[] = [], idx: number[] = [], r = rng(5 + ri);
       for (let b = 0; b < blades; b++) {
-        const a = r() * 6.283, rad = Math.sqrt(r()) * 0.34, x = Math.cos(a) * rad, z = Math.sin(a) * rad, f = r() * 6.283, w = (0.026 + r() * 0.02) * (ri ? 2.1 : 1), h = 0.65 + r() * 0.6, lean = 0.12 + r() * 0.3;
+        const a = r() * 6.283, rad = Math.sqrt(r()) * 0.34, x = Math.cos(a) * rad, z = Math.sin(a) * rad, f = r() * 6.283, w = (0.018 + r() * 0.015) * (ri ? 2.1 : 1), h = 0.65 + r() * 0.6, lean = 0.12 + r() * 0.3;
         const seg = ri ? 1 : 2, o = pos.length / 3;
         for (let s = 0; s <= seg; s++) {
           const u = s / (seg + 0.0), ww = w * (1 - u * 0.75), cx = x + Math.cos(f) * lean * u * u * h, cz = z + Math.sin(f) * lean * u * u * h;
@@ -579,12 +582,15 @@ export function leafGeo(d: TreeDef, lod: number, seed = 1): THREE.BufferGeometry
     for (const c of d.crown) {
       const k = Math.max(4, Math.round((n * c[3]) / d.crown.reduce((a, q) => a + q[3], 0)));
       for (let i = 0; i < k; i++) {
-        const ph = (i / k) * 6.283 + c[1] * 1.7 + r() * 0.3, dn = 0.42 + r() * 0.16;
+        const ph = (i / k) * 6.283 + c[1] * 1.7 + (r() - 0.5) * 0.7, dn = 0.2 + r() * 0.42;
         D.set(Math.cos(ph), -dn, Math.sin(ph)).normalize();
         A.set(-Math.sin(ph), 0, Math.cos(ph));
-        const len = c[3] * 0.56 * (0.9 + r() * 0.25);
-        P.set(c[0], c[1] + 0.35, c[2]).addScaledVector(D, len);
-        card(P.clone(), A.clone(), D.clone(), len * (lod ? 0.95 : 0.72), len, 1, (p) => new THREE.Vector3(p.x - c[0], 0.75 * c[3], p.z - c[2]).normalize(), (p) => Math.min(1, 0.12 + 0.75 * (Math.hypot(p.x - c[0], p.z - c[2]) / c[3]) ** 1.3 + (p.y / top) * 0.2), 0.7);
+        const len = c[3] * 0.56 * (0.72 + r() * 0.5);
+        P.set(c[0], c[1] + 0.35 + (r() - 0.5) * 0.5, c[2]).addScaledVector(D, len);
+        // (each rolled a little on its own stem, so a tier has depth and daylight in it)
+        A.y += (r() - 0.5) * 0.9;
+        A.normalize();
+        card(P.clone(), A.clone(), D.clone(), len * (lod ? 0.85 : 0.5), len, 1, (p) => new THREE.Vector3(p.x - c[0], 0.75 * c[3], p.z - c[2]).normalize(), (p) => Math.min(1, 0.12 + 0.75 * (Math.hypot(p.x - c[0], p.z - c[2]) / c[3]) ** 1.3 + (p.y / top) * 0.2), 0.7);
       }
     }
   else

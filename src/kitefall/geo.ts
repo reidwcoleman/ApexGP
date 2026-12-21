@@ -220,8 +220,25 @@ export class Geo {
     g.dispose();
     return this;
   }
-  build(): THREE.BufferGeometry {
+  /** `small`: normals, colours and the rest in as few bytes as will do (for what there are hundreds of kinds of) */
+  build(small = false): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
+    if (small) {
+      const n = this.pos.length / 3, nor = new Int8Array(n * 4), col = new Uint8Array(n * 4), mat = new Uint16Array(n * 4), H = THREE.DataUtils.toHalfFloat;
+      for (let i = 0; i < n; i++) {
+        for (let k = 0; k < 3; k++) (nor[i * 4 + k] = Math.round(this.nor[i * 3 + k] * 127)), (col[i * 4 + k] = Math.min(255, Math.round(this.col[i * 4 + k] * 255)));
+        col[i * 4 + 3] = Math.round(this.col[i * 4 + 3] * 255);
+        for (let k = 0; k < 4; k++) mat[i * 4 + k] = H(this.mat[i * 4 + k]);
+      }
+      g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+      g.setAttribute('aCol', new THREE.BufferAttribute(col, 4, true));
+      g.setAttribute('aMat', new THREE.Float16BufferAttribute(mat, 4));
+      g.setIndex(this.idx);
+      g.computeBoundingSphere();
+      return g;
+    }
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));

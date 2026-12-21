@@ -1,5 +1,6 @@
 import { G, H, type LayerName } from './shared.ts';
 import { Geo, type Paint } from './geo.ts';
+import { kit, type Palette } from './kit.ts';
 import { SLANT, floorRects, pathOf, steps, tilesOut, wallRects } from './structure.ts';
 
 /** The shape of every build piece, in its cell's own space (a wall runs along +x from the corner; a ramp climbs +z). */
@@ -21,16 +22,109 @@ const STY: Record<string, Style> = {
   ribs: { l: 'ribs', c: 0xffffff, t: 1, trim: 0x59666c, trimL: 'plate', th: 0.06, metal: 0.35 },
 };
 
-export function pieceGeo(kind: string, skin: string, v: string, lod: number, side = 0): Geo {
+/** what `alt` (PieceSpec) says about a piece of a house: which dress it wears, which of three accent colours, and where it stands */
+export const ALT = { style: 7, accent: 8, ground: 32, ridge: 1, snow: 2 };
+/** shutters, shopfronts and awnings in one of three schemes to a skin: main, lighter, the awning's stripe */
+const ACC: Record<string, [number, number, number][]> = {
+  plaster: [[0x4f8a80, 0x68a89c, 0xd9573f], [0x9c4a3c, 0xb8604e, 0x2f8f8a], [0x3c5f86, 0x5479a4, 0xe6b23e]],
+  brick: [[0x2f5f58, 0x457f76, 0xd9573f], [0x27415c, 0x3d5f82, 0xe6b23e], [0x6b3a34, 0x8a5048, 0x4f8a80]],
+  stone: [[0x5c7a4a, 0x7a9a62, 0xd9573f], [0x4f8a80, 0x68a89c, 0xe0893a], [0x8a4a3c, 0xa8604e, 0x27415c]],
+  planks: [[0x3f6f78, 0x568c96, 0xd9573f], [0xb8503c, 0xd0684f, 0x3c5f86], [0xd09a3a, 0xe4b458, 0x2f8f8a]],
+};
+/** the outside of a house wall: the kit's parts, chosen to suit what it's built of */
+function facade(g: Geo, skin: string, v: string, lod: number, alt: number): Geo {
+  const st = alt & ALT.style, a = (ACC[skin] ?? ACC.plaster)[((alt >> 3) & 3) % 3], ground = !!(alt & ALT.ground), P: Palette = { acc: { c: a[0] }, acc2: { c: a[1] }, stripe: { c: a[2] } };
+  const K = (n: string, pal: Palette = P) => kit(g, n, lod, pal), way = v === 'door' || v === 'arch' ? '_' + v : '', lamp = (x: number, y: number) => { g.at(x, y, skin === 'adobe' || skin === 'fort' ? 0.09 : 0); K('lamp'); g.end(); };
+  const vines = () => { if (st === 3) K('ivy'); else if (st === 4) K('trellis'); else if (st === 5) K('rose'); else if (st === 6) K('niche'); };
+  if (v === 'shop') K('shopfront'), K('shopname' + (st & 3)), K('awn_shop');
+  if (skin === 'plaster') {
+    if (v === 'solid') K('tim_solid' + (st < 3 ? st : 0)), vines();
+    else K('tim_' + v);
+    if (v === 'arch') K('arch_cap');
+    if (ground) K('stone_base' + way);
+  } else if (skin === 'brick') {
+    if (v === 'solid') K('brick_solid' + (st < 3 ? st : 0)), vines();
+    else if (v !== 'arch' && v !== 'shop') K('brick_' + v);
+    if (v === 'arch') K('arch_brick');
+    if (v !== 'shop') K('brick_top');
+    if (ground && v !== 'shop') K('brick_base' + way);
+  } else if (skin === 'stone') {
+    if (v === 'solid') K('stone_solid' + (st & 1)), vines();
+    else if (v !== 'shop') K('stone_' + v);
+    if (v === 'arch') K('arch_stone');
+    if (v !== 'shop') K('stone_top');
+    if (ground && v !== 'shop') K('stone_base' + way);
+  } else if (skin === 'planks') {
+    K('clap_' + v);
+    if (v === 'solid') vines();
+    if (v === 'arch') K('arch_cap', { wall: { l: 'wood', c: 0xffffff, t: 1 }, cap: { l: 'wood', c: 0xf3ead8 } });
+    if (v !== 'shop') K('clap_top');
+    if (ground && v !== 'shop') K('clap_base' + way);
+  } else if (skin === 'ribs') {
+    if (v === 'solid') K('sheet_solid' + (st & 1)); else K('sheet_' + v);
+    if (ground) K('clap_base' + way);
+  } else if (skin === 'log' || skin === 'raft') {
+    if (skin === 'log') K('log_top');
+    if (v === 'solid' && st === 1 && ground) K('log_solid1');
+    if (v === 'solid' && st === 2) K('log_solid0');
+  } else if (skin === 'adobe') {
+    K('ad_top');
+    if (v === 'solid') K('ad_solid' + (st & 1));
+    if (v === 'window') K('ad_window');
+    if (v === 'door') K('ad_door'), lamp(3.55, 1.75);
+    return g;
+  } else if (skin === 'fort') {
+    K('ft_top');
+    if (v !== 'shop') K('ft_' + v);
+    if (v === 'solid' && st === 1) K('ft_flag');
+    if (v === 'door') lamp(3.4, 1.8);
+    return g;
+  } else if (skin === 'court') {
+    K('ct_top');
+    if (v === 'solid') K('ct_solid0');
+    if (v === 'window') K('ct_window');
+    return g;
+  } else {
+    K((skin === 'glass' ? 'gl_' : 'pn_') + v);
+    if (v === 'window') K('win_deep'), st === 1 ? K('pn_balc') : st === 2 ? K('awn_small') : g;
+    if (v === 'solid' && st === 1 && !ground) K('pn_ac');
+    if (v === 'door') lamp(3.5, 1.8);
+    return g;
+  }
+  if (v === 'window') {
+    // (logs stand proud of where a flat wall's face would be)
+    if (skin === 'log' || skin === 'raft') g.at(0, 0, 0.1);
+    const boards = skin === 'planks' || skin === 'log' || skin === 'raft', masonry = skin === 'brick' || skin === 'stone';
+    if (skin === 'ribs' || st === 6) K('win_steel');
+    else if (st === 3) K('oriel', { ...P, verd: { l: 'plain', c: 0xffffff, t: 0.55 } });
+    else {
+      K(masonry && st !== 1 && st !== 4 ? 'win_stone' : 'win_wood');
+      if (st === 0) K('fbox'), masonry ? g : K('shut_louvre');
+      if (st === 1) K('shut_panel'), skin === 'brick' ? K('eyebrow') : K('fbox2');
+      if (st === 2) K('juliet'), boards || masonry ? g : K('shut_louvre');
+      if (st === 4) K('shut_board'), skin !== 'plaster' && skin !== 'log' ? K('ped') : g;
+      if (st === 5) K('awn_small'), K('fbox2');
+    }
+    if (skin === 'log' || skin === 'raft') g.end();
+  }
+  if (v === 'door') {
+    K(skin === 'brick' || skin === 'stone' ? 'door_stone' : 'door_wood');
+    if (skin === 'ribs' || skin === 'raft') K('canopy');
+    else K(['hood_tile', 'canopy', skin === 'log' ? 'hood_tile' : 'portico'][st % 3], { ...P, roof: { l: 'plain', c: a[0] } });
+    lamp(3.55, 1.8);
+  }
+  return g;
+}
+export function pieceGeo(kind: string, skin: string, v: string, lod: number, side = 0, alt = -1): Geo {
   const g = new Geo();
   if (kind === 'wall' && side === 1 && !v.startsWith('gable')) g.at(G, 0, 0, Math.PI);
   if (kind === 'leaf') return leaf(g, skin, +v, lod);
   if (kind === 'wall' && v.startsWith('rail')) return rail(g, v, lod);
-  if (kind === 'wall') return skin[0] === 'b' && skin !== 'brick' ? playerWall(g, skin, v, lod) : houseWall(g, STY[skin] ?? STY.plaster, skin, v, lod, side === 2);
+  if (kind === 'wall') return skin[0] === 'b' && skin !== 'brick' ? playerWall(g, skin, v, lod) : houseWall(g, STY[skin] ?? STY.plaster, skin, v, lod, side === 2, alt);
   if (kind === 'floor') return floor(g, skin, v, lod);
   if (kind === 'ramp' && pathOf(v)) return turning(g, skin, pathOf(v)!, v[0] === 's', lod);
   if (kind === 'cone' && v[0] === 'c') return pulled(g, skin, +v.slice(1), lod);
-  if (kind === 'ramp') return v === 'stair' ? stair(g, skin, lod) : skin[0] === 'b' ? playerRamp(g, skin, lod) : roof(g, skin, v === 'eave', lod);
+  if (kind === 'ramp') return v === 'stair' ? stair(g, skin, lod) : skin[0] === 'b' ? playerRamp(g, skin, lod) : roof(g, skin, v === 'eave', lod, alt);
   return cone(g, skin, lod);
 }
 
@@ -48,7 +142,8 @@ function panel(g: Geo, v: string, th: number, p: Paint) {
 }
 
 /** the walls of the strange countries: each keeps the same openings, and dresses them its own way */
-function farWall(g: Geo, skin: string, v: string, lod: number, indoors: boolean): Geo {
+function farWall(g: Geo, skin: string, v: string, lod: number, indoors: boolean, alt = -1): Geo {
+  const kitted = alt >= 0 && !indoors && ['solid', 'window', 'door', 'arch', 'shop'].includes(v);
   const th = { log: 0.1, raft: 0.1, adobe: 0.16, panel: 0.1, glass: 0.05, court: 0.07, fort: 0.17 }[skin] ?? 0.1, gab = v.startsWith('gable'), low = v === 'half' || v === 'crenel', top = low ? 1 : H, b = lod ? 0 : 0.02;
   const t = 1, box = (l: LayerName, c: number, o: Partial<Paint> = {}): Paint => ({ l, c, b, ...o });
   const frame = (p: Paint, d: number) => {
@@ -63,13 +158,16 @@ function farWall(g: Geo, skin: string, v: string, lod: number, indoors: boolean)
     if (gab) return g;
     if (!lod) for (const r of wallRects(v)) { const n = Math.max(1, Math.round((r[3] - r[1]) / 0.36)), h = (r[3] - r[1]) / n; for (let q = 0; q < n; q++) g.at(r[0], r[1] + (q + 0.5) * h, 0, 0, 0, -Math.PI / 2).cyl(0, 0, 0, h * 0.54, h * 0.54, r[2] - r[0], 8, { l: 'bark', c: q & 1 ? 0xffffff : 0xe9e9e9, t }).end(); }
     frame(box('wood', trim), 0.24);
+    if (kitted) { for (const x of [0, G]) g.cyl(x, 0, 0, 0.17, 0.17, top, 5, { l: 'bark', c: 0x8a6141 }); return facade(g, skin, v, lod, alt); }
     for (const x of [0, G]) g.cyl(x, 0, 0, 0.2, 0.2, top, lod ? 5 : 9, { l: 'bark', c: 0x8a6141 });
     if (!low && !indoors) { g.box(0, H - 0.1, 0.1, G, H + 0.02, 0.34, snow); if (v === 'window') g.box(1.1, 1.04, 0.14, 2.9, 1.12, 0.36, snow).box(1.96, 1.04, -0.03, 2.04, 2.22, 0.03, box('wood', trim)).box(1.27, 1.04, -0.01, 2.73, 1.3, 0.01, P0(0xffd08a, 0.5)); if (v === 'door') lantern(g, 3.25, 2.1, 0.34); }
   } else if (skin === 'adobe') {
     panel(g, v, th, { l: 'plaster', c: 0xffffff, t, b: 0 });
     if (gab) return g;
     if (low) return g.box(-0.1, 0.94, -0.24, G + 0.1, 1.14, 0.24, { l: 'plaster', c: 0xfff2dc, t, b: lod ? 0 : 0.08 });
-    frame(box('wood', 0x2f8f8a), 0.21);
+    if (kitted && v === 'half') return g;
+    frame(box('wood', 0x2f8f8a), kitted ? 0.12 : 0.21);
+    if (kitted) { if (v === 'shop') for (let n = 0; n < 8; n++) g.at(0.2 + n * 0.45, 2.66, 0.14, 0, 0.45).box(0, 0, 0, 0.45, 0.035, 1.4, { l: 'cloth', c: n & 1 ? 0xf4ead2 : 0xe0893a, sway: 0.03 }).end(); return facade(g, skin, v, lod, alt); }
     if (!indoors) {
       for (let n = 0; n < 5; n++) g.at(0.4 + n * 0.8, H - 0.5, 0, 0, Math.PI / 2).cyl(0, 0, 0, 0.075, 0.075, 0.5, lod ? 4 : 7, { l: 'bark', c: 0x8a6141 }).end();
       g.box(0, 0, 0.1, G, 0.3, 0.2, { l: 'plaster', c: 0xb9855a });
@@ -89,6 +187,7 @@ function farWall(g: Geo, skin: string, v: string, lod: number, indoors: boolean)
     frame(R, 0.13);
     if (v === 'window' && !lod) for (let n = 1; n < 9; n++) g.box(1.27 + n * 0.162 - 0.014, 1.04, -0.03, 1.27 + n * 0.162 + 0.014, 2.22, 0.03, box('wood', 0x6b2a22, { b: 0 }));
     if (v === 'solid') g.box(1.93, 0.8, -0.09, 2.07, H - 0.24, 0.09, R);
+    if (kitted) facade(g, skin, v, lod, alt);
     if (!indoors && (v === 'door' || v === 'window')) for (const x of v === 'door' ? [0.75, 3.25] : [2]) g.at(x, v === 'door' ? 1.95 : 2.42, 0.32).lathe([[0.06, 0], [0.16, 0.08], [0.18, 0.2], [0.16, 0.32], [0.06, 0.4]], lod ? 6 : 10, P0(0xff5a3a, 1.1)).cyl(0, 0.4, 0, 0.01, 0.01, 0.2, 4, P0(0x2c343b)).end();
   } else if (skin === 'fort') {
     panel(g, v, th, { l: 'stone', c: 0xffffff, t });
@@ -98,6 +197,7 @@ function farWall(g: Geo, skin: string, v: string, lod: number, indoors: boolean)
     if (low) return g.box(-0.05, 0.95, -0.24, G + 0.05, 1.1, 0.24, C);
     g.box(0, H - 0.2, -0.24, G, H - 0.02, 0.24, C).box(0, 0, -0.26, G, 0.34, 0.26, C);
     if (v === 'arch' || v === 'door') g.box(v === 'arch' ? 0.45 : 1.3, 0, -0.27, v === 'arch' ? 3.55 : 2.7, 0.36, 0.27, box('stone', 0x8d877a, { b: 0 }));
+    if (kitted) { frame(C, 0.23); if (v === 'window') for (const x of [1.7, 2.0, 2.3]) g.box(x - 0.03, 1.04, -0.03, x + 0.03, 2.22, 0.03, box('plate', 0x3d464c, { metal: 0.5, b: 0 })); return facade(g, skin, v, lod, alt); }
     if (!lod) for (const x of [0, G]) for (let n = 0; n < 5; n++) g.box(x === 0 ? 0 : G - (n & 1 ? 0.35 : 0.5), 0.36 + n * 0.53, -0.21, x === 0 ? (n & 1 ? 0.35 : 0.5) : G, 0.86 + n * 0.53, 0.21, C);
     frame(C, 0.23);
     if (v === 'solid') g.box(1.92, 1.1, -0.185, 2.08, 2.3, 0.185, P0(0x24282c)).box(1.75, 1.62, -0.18, 2.25, 1.74, 0.18, P0(0x24282c));
@@ -112,7 +212,8 @@ function farWall(g: Geo, skin: string, v: string, lod: number, indoors: boolean)
     g.box(0, H - 0.24, -0.14, G, H, 0.14, K).box(0, 0, -0.13, G, 0.12, 0.13, K);
     if (gl) for (const x of [0, 1, 3, G]) g.box(x - 0.04, 0.12, -0.1, x + 0.04, H - 0.24, 0.1, K); else for (const x of [0.06, G - 0.06]) g.box(x - 0.06, 0.12, -0.12, x + 0.06, H - 0.24, 0.12, P0(0xd9dfe2));
     frame(K, 0.15);
-    if (v === 'window') g.box(1.97, 1.04, -0.03, 2.03, 2.22, 0.03, K);
+    if (kitted) facade(g, skin, v, lod, alt);
+    else if (v === 'window') g.box(1.97, 1.04, -0.03, 2.03, 2.22, 0.03, K);
     if (!indoors) {
       g.box(0, H - 0.16, 0.14, G, H - 0.09, 0.165, { l: 'plain', c: 0xffffff, t, glow: 0.9 });
       if (v === 'shop' || v === 'door') g.box(0.3, 2.62, 0.12, 3.7, 2.92, 0.34, P0(0x1c2430)).box(0.5, 2.69, 0.34, 3.5, 2.85, 0.36, P0([0x35e0ff, 0xff7ad0][v === 'door' ? 1 : 0], 1.7));
@@ -123,10 +224,18 @@ function farWall(g: Geo, skin: string, v: string, lod: number, indoors: boolean)
 }
 const P0 = (c: number, glow = 0): Paint => ({ l: 'plain', c, glow });
 
-function houseWall(g: Geo, s: Style, skin: string, v: string, lod: number, indoors = false): Geo {
-  if (['log', 'raft', 'adobe', 'panel', 'glass', 'court', 'fort'].includes(skin)) return farWall(g, skin, v, lod, indoors);
+function houseWall(g: Geo, s: Style, skin: string, v: string, lod: number, indoors = false, alt = -1): Geo {
+  if (['log', 'raft', 'adobe', 'panel', 'glass', 'court', 'fort'].includes(skin)) return farWall(g, skin, v, lod, indoors, alt);
   const P: Paint = { l: s.l, c: s.c, t: s.t, metal: s.metal };
   panel(g, v, s.th, P);
+  if (alt >= 0 && !indoors) {
+    if (v === 'gableL' || v === 'gableR') return kit(g, v, lod);
+    if (['solid', 'window', 'door', 'arch', 'shop'].includes(v)) {
+      // a skirting and a picture rail for whoever's inside
+      if (!lod) for (const r of wallRects(v)) if (r[1] === 0 && r[3] > 0.9) g.box(r[0], 0, -s.th - 0.02, r[2], 0.14, -s.th, { l: 'wood', c: OAK2, turn: true });
+      return facade(g, skin, v, lod, alt);
+    }
+  }
   if (lod) {
     if (v === 'gableL' || v === 'gableR') return g;
     const T: Paint = { l: 'plain', c: s.trim };
@@ -426,7 +535,17 @@ function floor(g: Geo, skin: string, v: string, lod: number): Geo {
 }
 
 const SL = Math.hypot(G, H), SA = Math.atan2(H, G);
-function roof(g: Geo, skin: string, eave: boolean, lod: number): Geo {
+function roof(g: Geo, skin: string, eave: boolean, lod: number, alt = -1): Geo {
+  if (alt >= 0) {
+    const th = skin === 'thatch', under: Paint = { l: 'planks', c: 0xb98a5c, turn: true }, e = eave ? 0.55 : 0;
+    g.at(0, 0, 0, 0, -SA);
+    kit(g, `rf_${th ? 'thatch' : skin === 'ribs' ? 'ribs' : skin === 'slate' ? 'slate' : 'tiles'}${eave ? '_eave' : ''}`, lod);
+    if (!lod) { g.box(0, -0.1, -e, G, -0.02, SL, under); for (const x of [0.3, 1.45, 2.55, 3.7]) g.box(x - 0.06, -0.26, eave ? 0.5 : 0, x + 0.06, -0.1, SL - 0.1, { l: 'wood', c: OAK, b: 0.012 }); }
+    if (eave && alt & ALT.snow) kit(g, 'rf_snow', lod);
+    g.end();
+    if (alt & ALT.ridge) { g.at(0, H + 0.08, G); kit(g, th ? 'ridge_thatch' : skin === 'slate' ? 'ridge_crest' : 'ridge_tiles', lod); g.end(); }
+    return g;
+  }
   const L = skin as LayerName, ext = eave ? 0.55 : 0, m = L === 'ribs' ? 0.25 : 0;
   const th = skin === 'thatch' ? 0.3 : 0.12;
   // slope frame: z runs up the slope, y out of it

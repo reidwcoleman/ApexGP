@@ -174,14 +174,14 @@ export function dress<T extends THREE.MeshStandardMaterial | THREE.MeshLambertMa
   return m;
 }
 
-/** the strips tools/kitefall/paint_tex.py packed, as mipmapped texture arrays */
-export async function loadArrays(base: string, aniso: number) {
+/** the sheets tools/kitefall/paint_tex.py packed (two layers to a row), as mipmapped texture arrays; a small machine takes the half-size ones */
+export async function loadArrays(base: string, aniso: number, small: boolean) {
   const load = async (f: string, srgb: boolean) => {
-    const b = await fetch(base + f).then((r) => r.blob()).then((x) => createImageBitmap(x, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
-    const S = b.width, n = b.height / S;
-    const c = new OffscreenCanvas(S, b.height), g = c.getContext('2d', { willReadFrequently: true })!;
-    g.drawImage(b, 0, 0);
-    const t = new THREE.DataArrayTexture(new Uint8Array(g.getImageData(0, 0, S, b.height).data.buffer), S, S, n);
+    const b = await fetch(base + f + (small ? '_s' : '') + '.webp').then((r) => r.blob()).then((x) => createImageBitmap(x, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
+    const S = b.width >> 1, n = (b.height / S) * 2, c = new OffscreenCanvas(S, S), g = c.getContext('2d', { willReadFrequently: true })!, d = new Uint8Array(S * S * 4 * n);
+    for (let i = 0; i < n; i++) g.drawImage(b, -(i & 1) * S, -(i >> 1) * S), d.set(g.getImageData(0, 0, S, S).data, i * S * S * 4);
+    b.close();
+    const t = new THREE.DataArrayTexture(d, S, S, n);
     t.format = THREE.RGBAFormat;
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -190,9 +190,11 @@ export async function loadArrays(base: string, aniso: number) {
     t.generateMipmaps = true;
     t.anisotropy = aniso;
     t.needsUpdate = true;
+    // (once it's on the graphics chip there's no call to keep eighty megabytes of it here as well)
+    t.onUpdate = () => { (t.image as { data: Uint8Array | null }).data = null; t.onUpdate = null; };
     return t;
   };
-  [U.uTexC.value, U.uTexN.value] = await Promise.all([load('tex_c.webp', true), load('tex_n.webp', false)]);
+  [U.uTexC.value, U.uTexN.value] = await Promise.all([load('surf_c', true), load('surf_n', false)]);
 }
 
 /** bake the island's maps: heights, normals, splat, tone, and the sun's shade */

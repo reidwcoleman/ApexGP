@@ -1,0 +1,39 @@
+import type { Geo, Paint } from './geo.ts';
+import type { LayerName } from './shared.ts';
+
+/**
+ * The building kit: window frames, shutters, porches, timbering, laid tiles, chimneys and the rest, modelled in Blender
+ * (tools/kitefall/blender/kit.py) and packed in public/kitefall/kit.bin. piecekit.ts puts them together; here they're only unpacked.
+ */
+interface Slot { n: string; l: LayerName; c: number; t: number; metal: number; glow: number; sway: number }
+type Info = [off: number, verts: number, tris: number, scale: number] | null;
+let slots: Slot[] = [], parts: Record<string, Info[]> = {}, buf: ArrayBuffer | null = null, base = 0;
+
+export async function loadKit(at: string) {
+  const b = await fetch(at + 'kit.bin').then((r) => { if (!r.ok) throw new Error('kit.bin ' + r.status); return r.arrayBuffer(); }), n = new Uint32Array(b, 0, 1)[0], h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n)));
+  slots = h.slots;
+  parts = h.parts;
+  base = 4 + n;
+  buf = b;
+}
+/** what a slot is to be made of this time: another colour, layer or shine */
+export type Palette = Record<string, Partial<Paint>>;
+/** add a part where the geometry stands. A part with nothing to show from far off adds nothing at lod 1 */
+export function kit(g: Geo, name: string, lod: number, pal?: Palette): Geo {
+  const P = parts[name];
+  if (!P) throw new Error(buf ? 'no kit part ' + name : 'the kit is not here yet: ' + name);
+  const q = P[lod ? 1 : 0];
+  if (!q || !buf) return g;
+  const [off, n, m, sc] = q, o = base + off, pos = new Int16Array(buf, o, n * 3).slice(), d = new DataView(buf);
+  let at = o + n * 6;
+  const uv: number[] = [], idx: number[] = [], nor: number[] = [], ss: number[] = [];
+  for (let i = 0; i < n * 2; i++, at += 2) uv.push(d.getInt16(at, true) / 1000);
+  for (let i = 0; i < m * 3; i++, at += 2) idx.push(d.getUint16(at, true));
+  for (let i = 0; i < n * 3; i++, at++) nor.push(d.getInt8(at) / 127);
+  for (let i = 0; i < n * 2; i++, at++) ss.push(d.getUint8(at));
+  const paint: Paint[] = slots.map((s) => ({ l: s.l, c: s.c, t: s.t, metal: s.metal, glow: s.glow, sway: s.sway, ...(pal?.[s.n] ?? {}) }));
+  const v0 = g.pos.length / 3;
+  for (let i = 0; i < n; i++) g.vert([pos[i * 3] / sc, pos[i * 3 + 1] / sc, pos[i * 3 + 2] / sc], [nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]], uv[i * 2], uv[i * 2 + 1], paint[ss[i * 2]], ss[i * 2 + 1] / 200);
+  for (const i of idx) g.idx.push(v0 + i);
+  return g;
+}
