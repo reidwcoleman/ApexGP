@@ -4,7 +4,7 @@ import { chromium } from 'playwright-core';
 const url = process.argv[2] ?? 'http://localhost:5291/kitefall.html', N = +(process.argv[3] ?? 40), out = process.env.SHOTS;
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-popup-blocking'] }); let P = await b.newPage({ viewport: { width: 1280, height: 720 } }), p = P;
 const T0 = Date.now(); let bad = 0; const errs = [], ok = (n, v, x = '') => (v || bad++, console.log(v ? 'PASS' : 'FAIL', n, x)), ev = (f, x) => p.evaluate(f, x), w = (t) => P.waitForTimeout(t);
-P.on('pageerror', (e) => errs.push(e.message + ' ' + (e.stack ?? '').split('\n')[1]));
+P.on('pageerror', (e) => errs.push(e.message + ' | ' + String(e.stack ?? '').split('\n').slice(0, 5).join(' | ')));
 if (/^https/.test(url)) {
   // (the live site only runs its games inside an about:blank tab)
   await P.goto(new URL('/', url).href, { waitUntil: 'domcontentloaded' });
