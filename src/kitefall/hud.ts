@@ -5,7 +5,7 @@ import '@fontsource/barlow-condensed/600-italic.css';
 import '@fontsource/barlow-condensed/700-italic.css';
 import '@fontsource/bungee/400.css';
 import { HALF, SIZE, clamp } from './shared.ts';
-import { N, POIS, type Island } from './island.ts';
+import { AREAS, N, areaAt, type Island } from './island.ts';
 import type { Actor, Match } from './match.ts';
 import { AMMO, ITEMS, TIERS, WEAPONS, statsOf } from './arms.ts';
 import type { Mat } from './structure.ts';
@@ -41,7 +41,7 @@ const SHAPE = {
 export class Hud {
   root = document.getElementById('ui')!;
   play = el('div', 'kf-hud off', '', this.root);
-  private h = { hp: -1, sh: -1 };
+  private h = { hp: -1, sh: -1, where: '', php: '' };
   private e: Record<string, HTMLElement> = {};
   private slots: HTMLElement[] = [];
   private map!: HTMLCanvasElement;
@@ -73,11 +73,14 @@ export class Hud {
     el('div', 'info sh', `<span class="zone">${ICON.clock}<b></b></span><span>${ICON.people}<b class="l"></b></span><span>${ICON.axe}<b class="k">0</b></span>`, c);
     e.zone = c.querySelector('.zone')!;
     e.left = c.querySelector('.l')!;
+    e.where = el('div', 'where sh', '', c);
     e.kills = c.querySelector('.k')!;
     const cm = el('div', 'comp', '<canvas width="680" height="52"></canvas>', p);
     this.comp = cm.querySelector('canvas')!.getContext('2d')!;
     e.feed = el('div', 'feed sh', '', p);
     e.cross = el('div', 'cross', '<i class="d"></i><i class="h"></i><i class="h"></i><i class="v"></i><i class="v"></i>', p);
+    e.php = el('div', 'php sh', '<i></i><b></b>', p);
+    e.php.hidden = true;
     e.mark = el('div', 'mark', '<svg viewBox="0 0 40 40"><path d="M6 6l9 9M34 6l-9 9M6 34l9-9M34 34l-9-9" fill="none"/></svg>', p);
     e.nums = el('div', 'nums', '', p);
     e.dirs = el('div', 'dirs', '', p);
@@ -305,9 +308,9 @@ export class Hud {
         g.beginPath(), g.moveTo(u, 0), g.lineTo(u, W), g.moveTo(0, v), g.lineTo(W, v), g.stroke();
         if (n < 8) g.fillText('ABCDEFGH'[n], X(-HALF + ((n + 0.5) * SIZE) / 8), W / 38), g.fillText(String(n + 1), W / 62, Z(-HALF + ((n + 0.5) * SIZE) / 8) + W / 170);
       }
-      // every place on a plate of its own, the towns a size up
-      for (const p of POIS) {
-        const big = p.kind === 'town' || p.kind === 'city' || p.kind === 'harbour', f = W / (big ? 43 : 52), x = X(p.x), y = Z(p.z) - W / 64;
+      // one plate for each district (places that lie close together share a name), the towns a size up
+      for (const p of AREAS) {
+        const big = p.big, f = W / (big ? 40 : p.of.length > 1 ? 46 : 52), x = X(p.x), y = Z(p.z) - (p.of.length > 1 ? -f * 0.3 : W / 64);
         g.font = `700 ${f}px 'Barlow Condensed', sans-serif`;
         const w = g.measureText(p.name).width, pad = f * 0.42;
         g.fillStyle = 'rgba(10,29,38,.78)';
@@ -396,6 +399,8 @@ export class Hud {
     e.stam.style.opacity = a.stamina < 0.99 ? '1' : '0';
     (e.stam.firstElementChild as HTMLElement).style.transform = `scaleX(${a.stamina})`;
     this.set('left', String(m.left));
+    // the name of the district you're in, under the map
+    { const w = a.air ? '' : areaAt(a.b.x, a.b.z)?.name ?? ''; if (w !== this.h.where) (this.h.where = w), w && (e.where.textContent = w), e.where.classList.toggle('on', !!w); }
     this.set('kills', String(a.kills));
     const z = m.zone, t = Math.ceil(m.zoneLeft), out = m.outside(a.b.x, a.b.z) > 0 && z.phase >= 0;
     const zt = z.phase < 0 ? 'Fair' : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
@@ -516,6 +521,17 @@ export class Hud {
       if (d.t > 1) d.e.remove();
     }
     this.dirs = this.dirs.filter((d) => d.t < 1);
+  }
+  /** what's left of the built piece under the crosshair */
+  left(p: { hp: number; max: number; mat: string } | null) {
+    const e = this.e.php, k = p ? `${Math.ceil(p.hp)}|${p.max}|${p.mat}` : '';
+    if (k === this.h.php) return;
+    this.h.php = k;
+    e.hidden = !p;
+    if (!p) return;
+    e.className = 'php sh ' + p.mat;
+    (e.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.min(1, p.hp / p.max)})`;
+    e.lastElementChild!.textContent = `${Math.ceil(p.hp)} / ${p.max}`;
   }
   hint(key: string, text: string) {
     this.e.hint.hidden = !text;

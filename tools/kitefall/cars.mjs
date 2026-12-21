@@ -3,11 +3,14 @@ import { chromium } from 'playwright-core';
 const url = process.argv[2] ?? 'http://localhost:5291/kitefall.html', out = process.env.SHOTS;
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-popup-blocking'] }); let P = await b.newPage({ viewport: { width: 1280, height: 720 } }), p = P;
 let bad = 0; const errs = [], ok = (n, v, x = '') => (v || bad++, console.log(v ? 'PASS' : 'FAIL', n, x));
-P.on('pageerror', (e) => errs.push(e.message + ' | ' + String(e.stack ?? '').split('\n').slice(0, 5).join(' | ')));
+// (on the live site the first page is the site's own front page: what it says is noted, and only the game's page is held to account)
+const home = [], hear = (pg, to) => pg.on('pageerror', (e) => to.push(e.message + ' | ' + String(e.stack ?? '').split('\n').slice(0, 5).join(' | ')));
+hear(P, /^https/.test(url) ? home : errs);
 if (/^https/.test(url)) {
   await P.goto(new URL('/', url).href, { waitUntil: 'domcontentloaded' });
   [P] = await Promise.all([P.context().waitForEvent('page'), P.evaluate((u) => { const w = window.open('about:blank'), i = w.document.createElement('iframe'); i.allow = 'fullscreen; pointer-lock; clipboard-write'; i.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0'; i.src = u; w.document.body.append(i); }, url)]);
   await P.setViewportSize({ width: 1280, height: 720 });
+  hear(P, errs);
   for (let n = 0; n < 80 && !(p = P.frames().find((x) => x.url().includes('kitefall'))); n++) await P.waitForTimeout(250);
 } else await P.goto(url);
 await p.waitForFunction(() => window.kf?.menu && document.getElementById('loading').classList.contains('done'), null, { timeout: 120000 });
@@ -46,5 +49,6 @@ const sea = await ev(() => { kf.hold = kf.noDraw = true; const c = CARS[0], I = 
 ok('a river stops it', sea[0] < 4, `${sea[0].toFixed(1)} m/s at most, in water ${(-sea[1]).toFixed(1)} m deep`);
 await ev(() => kf.press('@use')); await w(400);
 ok('E gets out', await ev(() => !kf.me.ride));
+if (home.length) console.log("  (the site's front page, not the game, said: " + home.slice(0, 2).join(' ; ').slice(0, 160) + ')');
 ok('no errors', !errs.length, errs.slice(0, 3).join(' | '));
 await b.close(); process.exit(bad ? 1 : 0);

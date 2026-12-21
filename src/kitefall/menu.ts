@@ -253,7 +253,7 @@ export class Menu {
   }
   private building = () => this.seg('Building', [['On', 0], ['Off', 1]], prefs.bare ? 1 : 0, (v: number) => (prefs.bare = !!v));
   private level = () => this.seg('Bots play like', [['New to it', 0], ['Regulars', 1], ['Experts', 2], ['A mix', 3]], prefs.level, (v) => (prefs.level = v));
-  private count = () => this.seg('How many on the ferry', [['24', 24], ['40', 40], ['60', 60]], [24, 40, 60].includes(prefs.crew) ? prefs.crew : 40, (v) => (prefs.crew = v));
+  private count = () => this.seg('How many on the ferry', [['40', 40], ['60', 60], ['100', 100]], [40, 60, 100].includes(this.g.crowd()) ? this.g.crowd() : 100, (v) => (prefs.ferry = v));
   private naming(o: HTMLElement) {
     el('label', '', 'Your name', o);
     const nm = el<HTMLInputElement>('input', '', '', o);
@@ -351,7 +351,7 @@ export class Menu {
       o.append(this.seg('Friends are', [['On my crew', 1], ['Against me', 0]], prefs.together ? 1 : 0, (v: number) => ((prefs.together = !!v), n.hello())));
       o.append(this.building());
       o.append(this.seg('Bots', [['New', 0], ['Regular', 1], ['Expert', 2], ['Mix', 3]], prefs.level, (v) => (prefs.level = v)));
-      o.append(this.seg('On the ferry', [['Just us', 0], ['24', 24], ['40', 40]], [0, 24, 40].includes(prefs.crew) ? prefs.crew : 40, (v) => (prefs.crew = v)));
+      o.append(this.seg('On the ferry', [['Just us', 0], ['40', 40], ['60', 60], ['100', 100]], [0, 40, 60, 100].includes(this.g.crowd()) ? this.g.crowd() : 100, (v) => (prefs.ferry = v)));
     } else el('div', 'note', apart ? 'Every sailor for themselves. The skipper sets sail.' : 'You are all on one crew. The skipper sets sail.', o);
     this.naming(o);
     const b = el<HTMLButtonElement>('button', 'cta', n.host ? 'Set sail' : 'Waiting', s);

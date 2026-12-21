@@ -21,7 +21,7 @@ await p.evaluate(() => {
 const ev = (f, x) => p.evaluate(f, x), w = (t) => p.waitForTimeout(t), shot = async (n) => out && p.screenshot({ path: `${out}/f-${n}.png` }), hint = () => ev(() => kf.hud.e.hint?.textContent ?? ''), use = async () => { await ev(() => kf.press('@use')); await w(350); };
 const st = () => ev(() => ({ gold: kf.me.gold, hp: kf.me.hp, sh: kf.me.sh, keys: kf.me.keys.length, y: kf.me.b.y, tier: kf.me.slots[0]?.tier, hide: kf.me.hide, left: kf.m.left, drops: kf.m.drops.size }));
 console.log(JSON.stringify(await ev(() => ({ shops: kf.m.shops.length, anvils: kf.m.anvils.length, fires: kf.m.fires.length, springs: kf.m.springs.length, shoals: kf.m.shoals.length, holds: kf.m.holds, npc: kf.m.actors.filter((a) => a.npc).length, left: kf.m.left, forage: kf.w.isl.forage.length }))));
-ok('captains are not counted among those left', (await st()).left === 40);
+ok('captains are not counted among those left', (await st()).left === 100, String((await st()).left));
 await ev(() => { kf.me.gold = 600; give('kestrel', 1); by(kf.m.shops.find((q) => !kf.m.chests.some((c) => Math.hypot(c.x - q.p.x, c.z - q.p.z) < 5) && ![...kf.m.drops.values()].some((d) => Math.hypot(d.x - q.p.x, d.z - q.p.z) < 4)).p); }); await w(900); await shot('shop');
 let s0 = await st(); await use(); let s = await st(); ok('shop sells', s.gold < s0.gold && s.drops > s0.drops, `${s0.gold} -> ${s.gold}`);
 await ev(() => { kf.me.gold = 600; give('kestrel', 1); by(kf.m.anvils[0]); }); await w(900); await shot('bench');

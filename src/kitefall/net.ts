@@ -11,7 +11,7 @@ import type { Skiff } from './ways.ts';
  * hit); everyone moves themselves and says where they are. One reliable line per guest: what happened,
  * in order, and a dozen times a second where everybody is.
  */
-const PREFIX = 'kitefall-v10-', ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAX = 8;
+const PREFIX = 'kitefall-v11-', ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAX = 8;
 const HELD = ['axe', ...Object.keys(WEAPONS), ...Object.keys(ITEMS)];
 export interface CrewOpts { together: boolean }
 interface Bag { s: Actor['slots']; a: Actor['ammo']; m: Actor['mats']; g?: number }
@@ -169,7 +169,7 @@ export class Net {
     if (!this.host) return;
     const seed = Math.floor(Math.random() * 1e9), n = this.crew.length, one = prefs.together && n > 0;
     // friends on one crew, made up to a pair or a four; or everyone for themselves
-    const size = one ? (n < 2 ? 2 : n === 2 ? 2 : 4) : 1, crew = this.crew.map((q) => ({ ...q, team: one ? 1 : 0 })), total = Math.max(prefs.crew, n), join = one && total > n ? [{ team: 1, n: Math.max(0, size - n) }] : [];
+    const size = one ? (n < 2 ? 2 : n === 2 ? 2 : 4) : 1, crew = this.crew.map((q) => ({ ...q, team: one ? 1 : 0 })), total = Math.max(this.g.crowd(), n), join = one && total > n ? [{ team: 1, n: Math.max(0, size - n) }] : [];
     this.all({ t: 'go', seed, crew, n: total, size, join, bare: prefs.bare });
     this.clock = 0;
     this.g.begin(seed, crew, 1, true, size, total, join, prefs.bare);
