@@ -25,6 +25,9 @@ export interface PieceSpec {
   tint: number;
   /** which face of a wall is out of doors: 0 its own front, 1 its back, 2 neither */
   side?: number;
+  /** which house it belongs to, and what it wears (ALT in piecekit.ts): looks only */
+  b?: number;
+  alt?: number;
 }
 export interface PropSpec {
   t: string;
@@ -202,7 +205,7 @@ export class Island {
   /** water above the sea: its level by the metre, fifty to the metre (-32768: dry) */
   readonly wet = new Int16Array(N * N).fill(-32768);
   /** where a road goes over a stream: the middle, and the way the water runs */
-  readonly fords: { x: number; z: number; y: number; yaw: number; w: number }[] = [];
+  readonly fords: { /** how far from the road's middle its bank comes down to the water */ off: number; x: number; z: number; y: number; yaw: number; w: number }[] = [];
   private roadD: Float32Array | null = null;
   private cellUse = new Uint8Array(CELLS * CELLS);
   private pads: { x0: number; z0: number; x1: number; z1: number; y: number }[] = [];
@@ -237,6 +240,7 @@ export class Island {
     this.lanes();
     this.services();
     this.doorsteps();
+    this.dressUp();
   }
 
   // ------------------------------------------------------------------------------- the land
@@ -343,6 +347,66 @@ export class Island {
     for (let i = 0; i < N * N; i++) if (wt[i] > 0) this.h[i] = lerp(this.h[i], acc[i], wt[i]);
   }
 
+  /**
+   * What every house wears. Nothing here changes where anything stands or can be walked: each wall is told which of the kit's parts
+   * to put on (one scheme to a house, with the odd bay window or balcony), and corners, drains, signs, dormers and finials are hung on it.
+   * Dice come from the house's own number, not the island's, so the layout is what it was.
+   */
+  private dressUp() {
+    const dice = (...n: number[]) => { let h = 2166136261; for (const v of n) h = Math.imul(h ^ (v | 0), 16777619), (h ^= h >>> 13); h = Math.imul(h ^ (h >>> 15), 2246822519); return ((h ^ (h >>> 13)) >>> 0) / 4294967296; };
+    const at = new Map<string, PieceSpec>(), OUT = new Set(['solid', 'window', 'door', 'arch', 'shop']);
+    for (const p of this.pieces) { const q = (p.kind === 'wall' ? `w${p.rot & 1}` : p.kind === 'floor' ? 'f' : 'r') + `,${p.i},${p.j},${p.k}`; if (!at.has(q)) at.set(q, p); }
+    const COR: Record<string, string> = { plaster: 'cor_timber', brick: 'cor_brick', stone: 'cor_stone', planks: 'cor_board', ribs: 'cor_steel', log: 'cor_log', raft: 'cor_log', adobe: 'cor_adobe', fort: 'cor_fort', panel: 'cor_panel', glass: 'cor_panel', court: 'cor_court' };
+    const nodes = new Map<string, { x: number; z: number; j: number; rot: number; p: PieceSpec; on: string }[]>(), shops = new Set<number>(), signed = new Set<number>(), piped = new Map<number, string>();
+    for (const p of this.pieces) if (p.v === 'shop') shops.add(p.b ?? 0);
+    // from a wall's own space (x along it, z out of it) to the ground
+    const spot = (p: PieceSpec, x: number, z: number): [number, number, number] => { const X = X2(p.i), Z = X2(p.k), s = p.side === 1; return p.rot & 1 ? (s ? [X + z, Z + G - x, Math.PI / 2] : [X - z, Z + x, -Math.PI / 2]) : s ? [X + G - x, Z - z, Math.PI] : [X + x, Z + z, 0]; };
+    for (const p of this.pieces) {
+      const b = p.b ?? 0;
+      if (p.kind === 'ramp' && (p.v === 'eave' || p.v === 'roof')) {
+        const [dx, dz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][p.rot], up = at.get(`r,${p.i + dx},${p.j + 1},${p.k + dz}`), q = `r,${p.i},${p.j},${p.k}`, top = !up || up.kind !== 'ramp', snow = p.tint >= 0xe6eef6;
+        p.alt = (top ? 1 : 0) + (snow ? 2 : 0);
+        const cx = X2(p.i) + 2, cz = X2(p.k) + 2, a = (p.rot * Math.PI) / 2, on = (x: number, z: number): [number, number] => [cx + x * Math.cos(a) + z * Math.sin(a), cz - x * Math.sin(a) + z * Math.cos(a)];
+        const end = [[-dz, -dx], [dz, dx]].map(([x, z]) => at.get(`r,${p.i + x},${p.j},${p.k + z}`)?.rot !== p.rot);
+        if (top && p.rot < 2) end.forEach((e, n) => { if (!e) return; const s = (dz ? -dz : 0) || (dx ? -dx : 0), w = n ? -s : s, [x, z] = [cx + dx * 2 + (dz ? w * 1.95 : 0), cz + dz * 2 + (dx ? w * 1.95 : 0)]; this.put2(n && dice(b, 5) < 0.5 ? 'vane' : 'finial', x, (p.j + 1) * H + 0.16, z, dice(b, 6) * 6, 0xffffff, q); });
+        const mid = !end[0] && !end[1];
+        if (p.v === 'eave' && !snow && p.skin !== 'thatch' && (mid ? dice(b, p.i, p.k) < 0.62 : end[0] !== end[1] && dice(b, p.i, p.k) < 0.12) && !this.props.some((c) => c.on === q)) { const [x, z] = on(0, -0.9); this.put2('dormer', x, p.j * H + (1.1 / G) * H + 0.12, z, a, p.tint, q); }
+        else if (top && mid && p.rot < 2 && p.skin === 'ribs' && dice(b, 9) < 0.5 && !piped.has(-b - 1)) { piped.set(-b - 1, q); this.put2('cupola', cx + dx * 2, (p.j + 1) * H + 0.05, cz + dz * 2, 0, 0xf3ead8, q); }
+        continue;
+      }
+      if (p.kind !== 'wall' || p.side === 2) continue;
+      if (p.v === 'gableL' || p.v === 'gableR') { p.alt = 0; continue; }
+      if (!OUT.has(p.v)) continue;
+      const w = `w${p.rot & 1}`, on = `${w},${p.i},${p.j},${p.k}`, ground = !at.has(`${w},${p.i},${p.j - 1},${p.k}`) && at.has(`f,${p.i - (p.rot & 1 && p.side === 1 ? 1 : 0)},${p.j},${p.k - (!(p.rot & 1) && p.side === 0 ? 1 : 0)}`);
+      const [ox, oz] = spot(p, 2, 1.5), porch = at.has(`f,${Math.floor((ox + HALF) / G)},${p.j},${Math.floor((oz + HALF) / G)}`), accent = Math.floor(dice(b, 1) * 3), d = dice(b, p.i, p.j, p.k, p.rot & 1), clear = !porch;
+      let s = 0;
+      if (p.v === 'window') {
+        const works = p.skin === 'brick' && p.tint !== 0xd9cdb8 && [0xb9694f, 0xa85c49, 0xc67b58].includes(p.tint);
+        s = works && dice(b, 2) < 0.7 ? 6 : [0, 1, 4, ground ? 5 : 0, 0][Math.floor(dice(b, 3) * 5)];
+        if (!clear) s = s === 6 ? 6 : 4;
+        else if (!ground && s !== 6) s = d < 0.2 ? 3 : d < 0.42 ? 2 : s;
+        if (p.skin === 'panel' || p.skin === 'glass') s = !ground && clear ? (d < 0.4 ? 1 : 0) : clear && d < 0.4 ? 2 : 0;
+      } else if (p.v === 'solid') s = !clear ? Math.floor(dice(b, 4) * 3) : ground && d < 0.45 ? [3, 4, 5, 6][Math.floor(d * 8.8)] : Math.floor(dice(b, 4, d < 0.75 ? 0 : p.i) * 3);
+      else if (p.v === 'door') s = porch ? 1 : Math.floor(dice(b, 7) * 3);
+      if (['log', 'raft', 'adobe', 'fort', 'panel', 'glass', 'ribs'].includes(p.skin) && p.v === 'solid') s = p.skin === 'fort' ? +(d < 0.35) : p.skin === 'panel' ? +(d < 0.4) : Math.floor(d * 3);
+      if (p.v === 'shop') s = Math.floor(dice(b, p.rot & 1, p.side ?? 0) * 4);
+      // (only what shows: a wall with nothing painted on it has no accent, and only some sorts have a plinth. Every difference is a draw call)
+      const painted = p.v === 'shop' || p.v === 'door' || (p.v === 'window' && s !== 6), house = ['plaster', 'brick', 'stone', 'planks'].includes(p.skin), plinth = (house && p.v !== 'shop') || p.skin === 'ribs' || ((p.skin === 'log' || p.skin === 'raft' || p.skin === 'panel') && p.v === 'solid');
+      if ((p.skin === 'court' || p.skin === 'glass') && p.v === 'solid') s = 0;
+      p.alt = s + (painted && (house || p.skin === 'log' || p.v === 'shop') ? accent * 8 : 0) + (ground && plinth ? 32 : 0);
+      for (const e of [0, 1]) { const x = X2(p.i) + (p.rot & 1 ? 0 : e * G), z = X2(p.k) + (p.rot & 1 ? e * G : 0), n = `${x},${p.j},${z}`; (nodes.get(n) ?? nodes.set(n, []).get(n)!).push({ x, z, j: p.j, rot: p.rot & 1, p, on }); }
+      if (p.v === 'door' && clear && shops.has(b) && !signed.has(b)) { signed.add(b); const [x, z, yaw] = spot(p, 0.42, 0.02); this.put2(['sign_loaf', 'sign_anchor', 'sign_boot'][Math.floor(dice(b, 8) * 3)], x, p.j * H + 2.35, z, yaw, 0xffffff, on); }
+    }
+    for (const l of nodes.values()) {
+      const a = l.find((q) => q.rot === 0), c = l.find((q) => q.rot === 1);
+      if (!a || !c || a.p.b !== c.p.b) continue;
+      const t = COR[a.p.skin];
+      if (t) this.put2(t, a.x, a.j * H, a.z, 0, a.p.tint, a.on);
+      // rain comes down one corner of each house, the same corner all the way
+      const b = a.p.b ?? 0, n = `${a.x},${a.z}`;
+      if (['plaster', 'brick', 'stone', 'planks', 'ribs'].includes(a.p.skin) && (piped.get(b) ?? n) === n) { piped.set(b, n); const e = a.p.i * G - HALF === a.x, x = a.p.side === 1 ? (e ? 3.62 : 0.38) : e ? 0.38 : 3.62, [u, v, yaw] = spot(a.p, x, 0.06); if (a.p.v !== 'shop') this.put2('drain', u, a.j * H, v, yaw, 0xffffff, a.on); }
+    }
+  }
   /** nothing that stops a body is left standing on a doorstep, inside or out */
   private doorsteps() {
     const at: [number, number, number][] = [];
@@ -427,27 +491,32 @@ export class Island {
         const i = Math.floor((p.x + HALF) / G), k = Math.floor((p.z + HALF) / G);
         for (let b = k - q; b <= k + q; b++) for (let a = i - q; a <= i + q; a++) if (a >= 0 && b >= 0 && a < CELLS && b < CELLS && Math.hypot(a * G - HALF + 2 - p.x, b * G - HALF + 2 - p.z) < p.w + 3.4) this.cellUse[b * CELLS + a] = 1;
         const d = rd[clamp(Math.round(p.z + HALF), 0, N - 1) * N + clamp(Math.round(p.x + HALF), 0, N - 1)];
-        if (d < 1.4 && n - lastF > 8 && n > 2 && n < S.pts.length - 3) { lastF = n; const a = S.pts[n - 2], b = S.pts[n + 2]; this.fords.push({ x: p.x, z: p.z, y: p.y, yaw: Math.atan2(b.x - a.x, b.z - a.z), w: p.w }); }
+        if (d < 1.4 && n - lastF > 8 && n > 2 && n < S.pts.length - 3) { lastF = n; const a = S.pts[n - 2], b = S.pts[n + 2]; this.fords.push({ off: Math.max(4.6, 3 + clamp((this.heightAt(p.x, p.z) - p.y) * 1.7, 3.2, 26) * 0.72 - 0.7), x: p.x, z: p.z, y: p.y, yaw: Math.atan2(b.x - a.x, b.z - a.z), w: p.w }); }
       });
     }
   }
   /** cut the beds (again, after anything that levels ground): a bed below the water, banks that rise from it, and a lip where the land falls away */
   private carve() {
     const rd = this.roadD!, D = new Float32Array(N * N).fill(99), LV = new Float32Array(N * N), W = new Float32Array(N * N), SEA = new Uint8Array(N * N);
+    // (over deep water a road rides on a bank, and the bank is wide: measure from the road further out there)
+    for (const S of this.streams) if (S.sea) for (const l of this.roads) for (const q of l) if (S.pts.some((p) => Math.abs(p.x - q.x) < 12 && Math.abs(p.z - q.z) < 12))
+      this.each(q.x - 30, q.z - 30, q.x + 30, q.z + 30, (x, z, i) => { const d = Math.max(0, Math.hypot(x - q.x, z - q.z) - 0.4); if (d < rd[i]) rd[i] = d; });
     for (const S of this.streams) for (const p of S.pts) {
-      const R = p.w + (S.sea ? 30 : 16);
+      const R = p.w + (S.sea ? 46 : 24);
       this.each(p.x - R, p.z - R, p.x + R, p.z + R, (x, z, i) => { const d = Math.hypot(x - p.x, z - p.z); if (d < D[i] && d < R) (D[i] = d), (LV[i] = p.y), (W[i] = p.w), (SEA[i] = S.sea ? 1 : 0); });
     }
     for (let i = 0; i < N * N; i++) {
       const d = D[i];
       if (d > 90) continue;
-      const L = LV[i], w = W[i], sea = SEA[i], h0 = this.h[i], dep = sea ? 1.7 : 0.6, under = sstep(3.0, 6.2, rd[i]);
+      const L = LV[i], w = W[i], sea = SEA[i], h0 = this.h[i], dep = sea ? 1.7 : 0.6, under = sstep(3.0, 3 + clamp((h0 - L) * 1.7, 3.2, 26), rd[i]);
       let h = h0;
       if (d < w) {
         const bed = L - dep * (1 - sstep(w * 0.4, w, d));
         h = sea ? Math.min(h, bed) : bed;
       } else {
-        h = Math.min(h, L + (sea ? 0.25 : 0.2) + (d - w) * (sea ? 0.5 : 0.62));
+        // (the bank steepens as it goes, so it always climbs out to the land it was cut from: a valley side, never a step with a torn edge)
+        const o = d - w, k = Math.max(0, o - (sea ? 14 : 7));
+        h = Math.min(h, L + (sea ? 0.25 : 0.2) + o * (sea ? 0.5 : 0.62) + k * k * (sea ? 0.045 : 0.09));
         if (!sea && d < w + 1.8) h = Math.max(h, L + 0.2);
       }
       this.h[i] = lerp(h0, h, under);
@@ -481,8 +550,9 @@ export class Island {
   }
 
   // ------------------------------------------------------------------------------- buildings
+  private bid = 0;
   private put(kind: PieceKind, i: number, j: number, k: number, rot: number, skin: string, v: string, tint: number, side = 0) {
-    this.pieces.push({ kind, i, j, k, rot, skin, v, tint, side });
+    this.pieces.push({ kind, i, j, k, rot, skin, v, tint, side, b: this.bid });
   }
 
   /** find room for a w×d footprint near a place's middle; marks it used */
@@ -519,6 +589,7 @@ export class Island {
   private house(at: { i: number; k: number; j: number }, w: number, d: number, floors: number, st: Style, opt: { shop?: boolean; flat?: boolean; open?: boolean; face?: number; /** a flat top nobody goes up to */ lid?: boolean } = {}) {
     const r = this.r, { i, k, j } = at, face = opt.face ?? Math.floor(r() * 4), turned = face > 1, pw = turned ? d : w, pd = turned ? w : d, size = `${pw}x${pd}`;
     const tall = floors > 1 || !!opt.flat;
+    this.bid++;
     let plan: Plan;
     if (opt.open) {
       plan = barn(pw, pd, floors > 1 || !!opt.flat);
@@ -1106,7 +1177,8 @@ export class Island {
           if (p.kind === 'town' || p.kind === 'hamlet') town = Math.max(town, (p.kind === 'town' ? 1 : 0.8) * (1 - sstep(p.r * 0.46, p.r * 0.7, d)));
           else if (p.kind === 'harbour' || p.kind === 'works' || p.kind === 'depot' || p.kind === 'pit') town = Math.max(town, 0.9 * (1 - sstep(p.r * 0.36, p.r * 0.62, d)));
         }
-        const sand = Math.max(1 - sstep(1.7, 3.1, hh + (n2 - 0.5) * 1.6), 0);
+        // (beaches are for the sea: up a river there's only a strip of it at the water's edge)
+        const sand = Math.max(1 - sstep(1.7, 3.1, hh + (n2 - 0.5) * 1.6 + 1.7 * (1 - sstep(610, 730, Math.hypot(x, z)))), 0);
         const path = Math.max(road[b * SIZE + a] * (1 - town * 0.8), 0);
         const brook = this.wet[Math.round(z + HALF) * N + Math.round(x + HALF)] !== -32768 ? 1 : 0;
         this.splat[o] = clamp(path + sstep(0.62, 0.72, n2) * 0.25 * (1 - town)) * 255;
@@ -1294,7 +1366,7 @@ export class Island {
       const e = r() < 0.5 ? 0 : len - 1, s = half - 1, i = along ? R.i + e : R.i + s, k = along ? R.k + s : R.k + e, on = `r,${i},${J + s},${k}`;
       if (!at.has(on) || at.get(on)!.kind !== 'ramp') continue;
       const u = X2(along ? k : i) + G - 1.15, v = X2(along ? i : k) + 2, y = (J + s) * H + ((G - 1.15) / G) * H, x = along ? v : u, z = along ? u : v;
-      this.put2('chimney', x, y + 0.55, z, along ? Math.PI / 2 : 0, pick(r, [0xb9694f, 0xa85c49, 0xd9cdb8]), on);
+      this.put2(['chimney', 'chimney1', 'chimney2'][(R.i * 7 + R.k * 13) % 3], x, y + 0.55, z, along ? Math.PI / 2 : 0, pick(r, [0xb9694f, 0xa85c49, 0xd9cdb8]), on);
       if (r() < 0.7) this.smokes.push({ x, y: y + 2.5, z, yaw: 0 });
     }
   }
@@ -1400,7 +1472,7 @@ export class Island {
       if (grow || town || p.kind === 'keep') for (let t = 0; t < 60; t++) { const a = r() * 6.28, x = p.x + Math.cos(a) * p.r * (0.25 + r() * 0.5), z = p.z + Math.sin(a) * p.r * (0.25 + r() * 0.5); if (!this.cellFree(x, z, 0) || !free(x, z, 1.6) || this.slopeAt(x, z) > 0.15 || road(x, z)) continue; add('well', x, z, 0, 0xffffff, 1.6); break; }
     }
     // where a road goes over running water: a stone face on either side, with the stream coming out of its arch
-    for (const f of this.fords) for (const sd of [-1, 1]) this.prop('culvert', f.x + Math.sin(f.yaw) * sd * 4.6, f.y - 0.1, f.z + Math.cos(f.yaw) * sd * 4.6, f.yaw + (sd > 0 ? 0 : Math.PI), Math.max(1, f.w / 2.4));
+    for (const f of this.fords) for (const sd of [-1, 1]) this.prop('culvert', f.x + Math.sin(f.yaw) * sd * f.off, f.y - 0.1, f.z + Math.cos(f.yaw) * sd * f.off, f.yaw + (sd > 0 ? 0 : Math.PI), Math.max(1, f.w / 2.4));
     // where roads meet a place, a post says what's down them
     for (const l of this.roads) for (const e of [Math.floor(l.length * 0.2), Math.floor(l.length * 0.8)]) { const a = l[e], b = l[e + 1], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, x = a.x - ((b.z - a.z) / L) * 4.2, z = a.z + ((b.x - a.x) / L) * 4.2; if (this.cellFree(x, z, 0) && free(x, z, 0.6)) add('signpost', x, z, r() * 6.28, 0xffffff, 0.6); }
     // dry-stone walls, hedges and fences along the roads, with gaps to go through
@@ -1443,8 +1515,8 @@ export class Island {
       const x = c * d, z = sn * d;
       if (Math.abs(x) > HALF - 16 || Math.abs(z) > HALF - 16 || this.heightAt(x, z) > -2) continue;
       const big = 1.9 + r() * 1.5;
-      this.prop('stack', x, -3.5 - r() * 2, z, r() * 6.28, big);
-      if (r() < 0.6) this.prop('stack', x + (14 + r() * 8) * (r() < 0.5 ? 1 : -1), -4.5, z + (r() - 0.5) * 22, r() * 6.28, 0.8 + r() * 0.6);
+      this.prop('stack' + (1 + (Math.abs(Math.round(x)) % 3)), x, -3.5 - r() * 2, z, r() * 6.28, big * 0.8);
+      if (r() < 0.6) this.prop('stack' + (1 + (Math.abs(Math.round(z)) % 3)), x + (14 + r() * 8) * (r() < 0.5 ? 1 : -1), -4.5, z + (r() - 0.5) * 22, r() * 6.28, 0.8 + r() * 0.6);
     }
     { const far = (x: number, z: number, d: number) => POIS.every((p) => Math.hypot(p.x - x, p.z - z) > p.r + d), rings: number[][] = [], oaks: number[][] = [];
       for (let t = 0; t < 6000 && rings.length < 5; t++) {

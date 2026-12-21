@@ -1,6 +1,7 @@
 import { G, H, rng } from './shared.ts';
 import type { Geo, Paint } from './geo.ts';
 import type { PropDef } from './propkit.ts';
+import { kit } from './kit.ts';
 
 /**
  * What people live among: furniture that stands with its back to a wall (back at -z, facing +z), things hung on walls
@@ -173,12 +174,11 @@ export const FURNITURE: Record<string, PropDef> = {
   books: { make(g) { const r = rng(3); let y = 0; for (let n = 0; n < 6; n++) { const h = 0.04 + r() * 0.03; g.at(r() * 0.04, y, r() * 0.04, r() * 0.7).box(-0.15, 0, -0.11, 0.15, h, 0.11, C([RUST, SEA, GOLD, NAVY, CREAM, 0x8c4a5f][n], 0.008)).end(); y += h; } }, ...SOFT(0.4, 24) },
 
   // ------------------------------------------------------------------------------- out of doors
-  chimney: {
-    make(g, lod) {
-      g.box(-0.42, -1.6, -0.36, 0.42, 1.35, 0.36, { l: 'brick', c: 0xffffff, t: 0.6, b: lod ? 0 : 0.02 }).box(-0.5, 1.35, -0.44, 0.5, 1.5, 0.44, ST(0xd6cdbb)).box(-0.46, 1.16, -0.4, 0.46, 1.24, 0.4, ST(0xd6cdbb));
-      for (const x of [-0.2, 0.2]) g.at(x, 1.5, 0).lathe([[0.14, 0], [0.11, 0.1], [0.11, 0.36], [0.15, 0.4], [0.15, 0.46], [0.09, 0.46]], lod ? 6 : 10, { l: 'plaster', c: 0xc9704e }).end();
-    }, col: [[0, 0, -1, 0, 0.44, 2.6, 0.38]], hp: 160, mat: 'stone', give: 24, far: 420, r: 2.2,
-  },
+  ...Object.fromEntries(['chimney', 'chimney1', 'chimney2'].map((n, i) => [n, { make: (g: Geo, lod: number) => void kit(g, 'chim' + i, lod), col: [[0, 0, -1, 0, 0.44, 2.6, 0.38]], hp: 160, mat: 'stone', give: 24, far: 420, r: 2.2 } as PropDef])),
+  // what's hung on the houses (island.ts, dressUp): looks only, and it goes when the wall does
+  ...Object.fromEntries((Object.entries({ cor_timber: 420, cor_brick: 420, cor_stone: 420, cor_board: 420, cor_steel: 420, cor_log: 420, cor_adobe: 420, cor_fort: 420, cor_panel: 420, cor_court: 420, drain: 160, sign_loaf: 130, sign_anchor: 130, sign_boot: 130, vane: 220, finial: 160 }) as [string, number][]).map(([n, far]) => [n, { make: (g: Geo, lod: number) => void kit(g, n, lod), col: [], hp: 90, mat: null, give: 0, far, r: 2 } as PropDef])),
+  dormer: { make: (g, lod) => void kit(g, 'dormer', lod), col: [[0, 0, -0.3, 0.8, 0.8, 1.7, 0.85]], hp: 150, mat: 'wood', give: 16, far: 420, r: 2.4 },
+  cupola: { make: (g, lod) => void kit(g, 'cupola', lod), col: [[0, 0, -0.4, 0, 0.6, 2.2, 0.6]], hp: 150, mat: 'wood', give: 16, far: 500, r: 2 },
   dry: {
     make(g, lod) {
       if (lod) return void g.box(-1.02, -0.5, -0.26, 1.02, 0.92, 0.26, ST(0xd9d2c0, 0)).box(-1.02, 0.92, -0.2, 1.02, 1.08, 0.2, ST(0xc6bfae, 0));

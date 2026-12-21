@@ -7,6 +7,7 @@ import { DAYS, Shade, SUN, U, bakeMaps, dress, loadArrays, patchChunks } from '.
 import { Pool, type Inst } from './pool.ts';
 import { Geo } from './geo.ts';
 import { pieceGeo } from './piecekit.ts';
+import { loadKit } from './kit.ts';
 import { PROPS, TREES } from './propkit.ts';
 import { SPIN } from './landmarks.ts';
 import { Ways } from './ways.ts';
@@ -71,7 +72,8 @@ export class World {
 
   async load(r: THREE.WebGLRenderer, base: string, step: (f: number, s: string) => void) {
     step(0.1, 'Painting the island');
-    await loadArrays(base, this.q.lean ? 2 : 8);
+    const kit = loadKit(base);
+    await loadArrays(base, this.q.lean ? 2 : 4, this.q.lean);
     bakeMaps(this.isl);
     this.hour(0, true);
     this.sky = new Sky(r, this.q.lean ? 256 : 512);
@@ -108,6 +110,7 @@ export class World {
           if ( vTint.a < 0.0 ) { float dm = - vTint.a; float cr = texture( uTexC, vec3( vUvm * 0.35, 1.0 ) ).g * 0.6 + texture( uTexC, vec3( vUvm * 1.3, 18.0 ) ).g * 0.4; float k = smoothstep( dm * 0.52 + 0.16, dm * 0.52 + 0.1, cr ); diffuseColor.rgb *= mix( 1.0, 0.22, k ); if ( k > 0.9 && dm > 0.62 && cr < dm * 0.5 - 0.06 ) discard; }
         }`,
     });
+    await kit;
     step(0.25, 'Raising the land');
     this.terrain = new Terrain(this.isl.h, this.q.lean);
     this.scene.add(this.terrain.group);
@@ -187,16 +190,47 @@ export class World {
   }
   // ------------------------------------------------------------------------------- pieces
   private poolOf(p: Piece): Pool {
-    const side = p.kind === 'wall' ? p.side ?? 0 : 0, k = `${p.kind}|${p.skin}|${p.v}|${side}`;
+    const side = p.kind === 'wall' ? p.side ?? 0 : 0, alt = p.alt ?? -1, k = `${p.kind}|${p.skin}|${p.v}|${side}|${alt}`;
     let q = this.pieceP.get(k);
     if (!q) {
-      const a = pieceGeo(p.kind, p.skin, p.v, 0, side).build(), b = pieceGeo(p.kind, p.skin, p.v, 1, side).build();
-      const inside = p.v === 'stair';
-      q = new Pool(this.scene, [[{ geo: a, mat: this.paint, alt: this.fresh, far: inside ? 26 : 44, shadow: true }], [{ geo: b, mat: this.plain, alt: this.fresh, far: inside ? 70 : 900, shadow: true }]], 64);
+      const far = this.q.lean ? (p.kind === 'ramp' ? 50 : 32) : 36, a = pieceGeo(p.kind, p.skin, p.v, 0, side, alt).build(true), b = pieceGeo(p.kind, p.skin, p.v, 1, side, alt).build(true), inside = p.v === 'stair';
+      if (alt < 0) q = new Pool(this.scene, [[{ geo: a, mat: this.paint, alt: this.fresh, far: inside ? 26 : 44, shadow: true }], [{ geo: b, mat: this.plain, alt: this.fresh, far: inside ? 70 : 900, shadow: true }]], 64);
+      else {
+        // a house's wall: its own dress close to, and one shape for all of its sort from further off
+        q = new Pool(this.scene, [[{ geo: World.shaded(a, b), mat: this.paint, alt: this.fresh, far, shadow: true }]], 16);
+        const plain = p.kind === 'wall' ? (p.v === 'window' ? (alt & 7) === 3 ? alt & 63 : alt & 56 : p.v === 'shop' ? alt & 24 : alt & 32) : alt, fk = `far|${p.kind}|${p.skin}|${p.v}|${side}|${plain}`;
+        let t = this.pieceP.get(fk);
+        if (!t) {
+          t = new Pool(this.scene, [[{ geo: pieceGeo(p.kind, p.skin, p.v, 1, side, plain).build(true), mat: this.plain, alt: this.fresh, far: 900, shadow: true }]], 64);
+          t.from = far;
+          this.pieceP.set(fk, t);
+          this.pools.push(t);
+        }
+        q.twin = t;
+      }
       this.pieceP.set(k, q);
       this.pools.push(q);
     }
     return q;
+  }
+  /** the detailed shape, which throws the shadow of the plain one: nobody can tell, and it's a tenth of the work */
+  private static shaded(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {
+    const n = a.getAttribute('position').count, i = a.index!.count, j = b.index!.count, g = new THREE.BufferGeometry(), ix = new (n + b.getAttribute('position').count > 65535 ? Uint32Array : Uint16Array)(i + j);
+    for (const k of Object.keys(a.attributes)) {
+      const p = a.getAttribute(k) as THREE.BufferAttribute, q = b.getAttribute(k) as THREE.BufferAttribute, d = new (p.array.constructor as Float32ArrayConstructor)(p.array.length + q.array.length);
+      d.set(p.array), d.set(q.array, p.array.length);
+      const t = p.clone();
+      t.array = d;
+      (t as { count: number }).count = d.length / p.itemSize;
+      g.setAttribute(k, t);
+    }
+    ix.set(a.index!.array);
+    for (let k = 0; k < j; k++) ix[i + k] = b.index!.array[k] + n;
+    g.setIndex(new THREE.BufferAttribute(ix, 1));
+    g.setDrawRange(0, i);
+    g.userData.shadow = [i, j];
+    g.boundingSphere = a.boundingSphere;
+    return g;
   }
   static pieceMatrix(kind: string, i: number, j: number, k: number, rot: number, out = new THREE.Matrix4()): THREE.Matrix4 {
     const x = i * G - HALF, y = j * H, z = k * G - HALF;
@@ -214,7 +248,7 @@ export class World {
     inst.z = p.k * G - HALF + (p.kind === 'wall' && !p.rot ? 0 : c);
     const slot: { q: Pool; inst: Inst; q2?: Pool; foot?: Inst } = { q, inst };
     if (p.foot) {
-      slot.q2 = this.poolOf({ ...p, v: 'solid' });
+      slot.q2 = this.poolOf({ ...p, v: 'solid', alt: undefined });
       slot.foot = slot.q2.add(World.pieceMatrix('wall', p.i, p.j - 1, p.k, p.rot), 3.4, inst.tint);
       Object.assign(slot.foot, { x: inst.x, y: inst.y - H, z: inst.z });
     }
@@ -291,9 +325,9 @@ export class World {
             ? [[{ geo: lg[0], mat: lm, far: 34, shadow: true }], [{ geo: lg[2], mat: lm, far: 130 * far }]]
             : [[{ geo: tg[0], mat: trunkMat, far: 44, shadow: true }, { geo: lg[0], mat: lm, far: 44, shadow: true }], [{ geo: tg[1], mat: this.plain, far: 120 * far, shadow: true }, { geo: lg[1], mat: lm, far: 120 * far, shadow: true }], [{ geo: tg[1], mat: this.plain, far: 1100 }, { geo: lg[2], mat: lm, far: 1100 }]], 256);
         } else {
-          const g = [0, 1].map((l) => { const k = new Geo(); def.make(k, l); return k.build(); });
+          const g = [0, 1].map((l) => { const k = new Geo(); def.make(k, l); return k.build(true); });
           const near = def.r > 6 ? 130 : Math.min(40, def.far * 0.5);
-          q = new Pool(this.scene, [[{ geo: g[0], mat: this.paint, far: near, shadow: true }], [{ geo: g[1], mat: this.plain, far: def.far, shadow: def.far > 60 }]], 32);
+          q = new Pool(this.scene, [[{ geo: g[1].index!.count && g[1].index!.count < g[0].index!.count * 0.7 ? World.shaded(g[0], g[1]) : g[0], mat: this.paint, far: near, shadow: true }], [{ geo: g[1], mat: this.plain, far: def.far, shadow: def.far > 60 }]], 32);
         }
         this.propP.set(kind, q);
         this.pools.push(q);

@@ -1571,6 +1571,14 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
 - A hundred go out on the ferry (`Game.crowd()`: `prefs.ferry`, else 100, or 60 in lean mode); bots are ids 100 up, `NAMES` in `match.ts`.
 - Places that lie close together share one name on the map: `AREAS` in `island.ts` groups `POIS` (nearest first, at most three, one
   town to a district); `areaAt()` names the district under the minimap.
+- Houses are dressed from a kit modelled in Blender: `blender -b -P tools/kitefall/blender/kit.py` writes `public/kitefall/kit.bin`
+  (window frames, shutters, bays, balconies, porches, shopfronts, timbering, laid roofs, corners, dormers, chimneys, sea stacks; each part
+  has a near and a far shape and its corner shade baked in). `kit.ts` unpacks it, `facade()` in `piecekit.ts` says which parts a wall
+  wears, and `dressUp()` in `island.ts` gives each house its scheme (`PieceSpec.alt`) and hangs corners, drains, signs and dormers on it.
+  It is looks only: holes, floors and dice are untouched. Every distinct `alt` is a draw call close to; far off they share one shape
+  (`Pool.twin`), and the near shape throws the far one's shadow (`World.shaded`).
+- Surfaces are made in Blender too: `blender -b -P tools/kitefall/blender/textures.py -- <dir>` then `python3 tools/kitefall/paint_tex.py <dir>`
+  packs them (`surf_c`/`surf_n`, 1024 a layer, and `_s` at 512 for lean mode). No scans.
 - The cast: 24 sculpts, each its own character (`tools/kitefall/cast.json` says what each wears; `node tools/kitefall/cast.mjs [ids]`
   sculpts them in a few seconds each). New heads, hats, hair and accessories are a few lines of distance shapes in `cast.mjs` (`hats()`,
   `hair()`, the head branches in `sculpt()`). The first eight (`FIRST` in `cast.ts`) load before the quay shows and are everybody's; the
@@ -1605,8 +1613,6 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
 - People: `tools/kitefall/cast.mjs` sculpts the cast in `tools/kitefall/cast.json` from distance fields round the Rocketbox
   skeleton (MIT) into `public/kitefall/cast/` (~1 min for all eight; pass names for some). `avatar.ts` plays the mocap and
   poses spine and arms over it. The mixer leaves unmoving bones unwritten, so last frame's posing is undone first.
-- Textures: `python3 tools/kitefall/paint_tex.py` repaints CC0 Poly Haven scans (in `~/Kitefall-src/tex`) with a brush filter
-  into `public/kitefall/tex_c.webp` / `tex_n.webp`; layer order = `LAYER` in `shared.ts`.
 - Rules: `match.ts`. Every shared change is an `Act`: the host applies it and passes it on, a guest asks (`net.ts`). Each
   browser moves its own player (and the skiff they steer); the host runs the bots. One message holds 16 KB, so big lists go
   in slices.
