@@ -108,6 +108,15 @@ export class Stage {
     else { this.r.toneMapping = THREE.ACESFilmicToneMapping; this.r.setRenderTarget(null); this.r.render(this.scene, this.cam); this.r.toneMapping = THREE.NoToneMapping; }
   }
   private stale = true;
+  /** make every shader ready for the way the frame is really drawn (on low straight to the screen, else into the effects' own picture) */
+  async ready() {
+    if (this.tier > 0) this.r.setRenderTarget(this.composer.inputBuffer); else this.r.toneMapping = THREE.ACESFilmicToneMapping;
+    await this.r.compileAsync(this.scene, this.cam);
+    this.r.setRenderTarget(null);
+    this.r.toneMapping = THREE.NoToneMapping;
+    this.stale = true;
+    this.render();
+  }
 
   private sky() {
     const m = new THREE.ShaderMaterial({

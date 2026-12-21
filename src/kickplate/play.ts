@@ -31,6 +31,8 @@ export class Play {
   private armM!: THREE.Material;
   private nav!: Nav;
   private readonly bodies = new Map<number, Body>();
+  /** everybody made so far, to be used again: making one takes a good part of a tenth of a second */
+  private readonly spare = new Map<string, Body>();
   private readonly things = new Map<number, THREE.Object3D>();
   private cases: THREE.Group[] = [];
   private readonly steel: { m: THREE.Mesh; panel: number; u: number }[] = [];
@@ -83,6 +85,7 @@ export class Play {
     const m = this.match!, c = this.stage.cam, at = { x: 5, y: 1, z: 5 };
     c.position.set(5, 1.6, 7);
     c.rotation.set(0, 0, 0);
+    c.updateMatrixWorld();
     this.lens(FOV);
     this.fx.explode(at, 1);
     this.fx.hit(at, { x: 0, y: 0, z: 1 }, 'metal');
@@ -93,14 +96,13 @@ export class Play {
     this.stage.shell.update(this.stage.space.boards);
     this.on({ t: 'thing', what: 'eye', n: 1, p: at, id: 0 });
     this.on({ t: 'sheet', panel: this.stage.b.panels.all.find((p) => p.kind === 'soft' && p.ax !== 1)!.id, side: 1, u: 3, v: 0 });
-    for (const [id, b] of this.bodies) { Object.assign(m.actors[id].b, { x: 3 + id * 0.4, y: 0, z: 3 }); b.update(0.02, m.actors[id], c, true); }
+    for (const [id, b] of this.bodies) { Object.assign(m.actors[id].b, { x: 3 + id * 0.4, y: 0, z: 3 }); b.update(0.02, m.actors[id], c, true); b.p.root.visible = b.gun.visible = true; }
     for (const g of this.cases) g.visible = true;
     const all: THREE.Object3D[] = [];
     this.stage.scene.traverse((o) => { if (o.frustumCulled && (o as THREE.Mesh).isMesh) { all.push(o); o.frustumCulled = false; } });
     this.hands.show(true);
     this.hands.flash.visible = true;
-    await this.stage.r.compileAsync(this.stage.scene, c);
-    this.stage.render();
+    await this.stage.ready();
     for (const o of all) o.frustumCulled = true;
     this.stage.space.boards[0].up = 0;
     this.stage.shell.update(this.stage.space.boards);
@@ -145,7 +147,11 @@ export class Play {
     this.me.who = p.in;
     this.me.guns = [p.inGun, 'pistol'];
     m.fill(p.size);
-    for (const a of m.actors) if (a !== this.me) this.bodies.set(a.id, new Body(this.kit, a, this.arms, this.lite, this.armM, this.stage.space, this.stage.scene, a.team));
+    for (const a of m.actors) if (a !== this.me) {
+      const k = `${a.id}:${a.team}`, old = this.spare.get(k), b = old ?? new Body(this.kit, a, this.arms, this.lite, this.armM, this.stage.space, this.stage.scene, a.team);
+      if (old) old.again(a, a.team); else this.spare.set(k, b);
+      this.bodies.set(a.id, b);
+    }
     this.hud.hud.hidden = false;
     this.paused = false;
     m.start();

@@ -461,7 +461,7 @@ export class Arsenal {
   // =============================================================================== models
   private async loadGuns() {
     try {
-      const base = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + (LITE ? 'lastframe/guns_lite.glb' : 'lastframe/guns.glb');
+      const base = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + (LITE ? 'saltwater/guns_lite.glb' : 'saltwater/guns.glb');
       const gl = await new GLTFLoader().loadAsync(base);
       const t = new Map<string, THREE.Object3D>();
       gl.scene.traverse((o) => {

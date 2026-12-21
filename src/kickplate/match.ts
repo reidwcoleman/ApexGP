@@ -152,7 +152,10 @@ export class Match {
     } else {
       const c = this.cases[k % 2], n = this.nav.nodes.filter((q) => !q.low && Math.abs(q.y - c.y) < 0.3 && Math.hypot(q.x - c.x, q.z - c.z) < 3.4 && this.inSite(q)), s = n[Math.floor(this.rnd() * n.length)] ?? this.nav.nearest(c)!;
       x = s.x; y = s.y; z = s.z;
-      a.yaw = this.rnd() * 6.28;
+      // (looking down the longest way there is, not into a shelf)
+      let far = 0;
+      const turn0 = this.rnd() * 6.28;
+      for (let q = 0; q < 12; q++) { const w = turn0 + q * 0.524, t = this.s.ray({ x, y: y + 1.5, z }, Match.dir(w, 0), 9)?.t ?? 9; if (t > far + 0.4) { far = t; a.yaw = w; } }
     }
     Object.assign(a, { hp: 100, alive: true, pitch: 0, crouch: false, aim: false, run: false, lean: 0, cool: 0, reload: 0, tool: p.count, has: -1, job: null, stagger: 0, blind: 0, held: 0, kick: { up: 0, side: 0 } });
     a.ammo = a.guns.map((g) => ({ mag: GUNS[g].mag + 1, spare: GUNS[g].spare }));

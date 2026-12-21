@@ -23,19 +23,19 @@
     <style>
       html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
       #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-      #loading { position: fixed; inset: 0; z-index: 50; background: #0b0c0d; color: #e7e7e2; font: 12px ui-monospace, Menlo, monospace; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 32px 32px; box-sizing: border-box; transition: opacity .5s; }
+      #loading { position: fixed; inset: 0; z-index: 50; background: #14130f; color: #e7e7e2; font: 600 15px 'Barlow', system-ui, sans-serif; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 32px 32px; box-sizing: border-box; transition: opacity .5s; }
       #loading.done { opacity: 0; pointer-events: none; }
       #loading .top { position: absolute; left: 32px; top: 32px; color: rgba(231,231,226,.64); display: flex; align-items: center; gap: 8px; }
       #loading .top i { width: 8px; height: 8px; border-radius: 50%; background: #e5392c; }
       #loading .lb { height: 2px; background: rgba(231,231,226,.16); }
-      #lbar { height: 100%; background: #e7e7e2; transform: scaleX(0); transform-origin: left; transition: transform .2s; }
+      #lbar { height: 100%; background: #ffb43a; transform: scaleX(0); transform-origin: left; transition: transform .2s; }
       #lstep { margin-bottom: 8px; color: rgba(231,231,226,.64); }
     </style>
   </head>
   <body>
     <canvas id="gl"></canvas>
     <div id="ui"></div>
-    <div id="loading"><div class="top">KICKPLATE</div><div id="lstep">Loading</div><div class="lb"><div id="lbar"></div></div></div>
+    <div id="loading"><div class="top">Kickplate</div><div id="lstep">Loading</div><div class="lb"><div id="lbar"></div></div></div>
     <script type="module" src="/src/kickplate/main.ts"></script>
   </body>
 </html>

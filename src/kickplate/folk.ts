@@ -32,7 +32,7 @@ export class Body {
   private kick = 0;
   private readonly at = new THREE.Vector3();
   private fresh = true;
-  readonly tag: THREE.Sprite;
+  tag: THREE.Sprite;
 
   constructor(kit: PeopleKit, a: Actor, arms: Map<string, ArmPart>, lite: Map<string, ArmPart>, mat: THREE.Material, private readonly s: Space, private readonly scene: THREE.Object3D, side: 0 | 1) {
     const look = { female: false, tone: 0.4, hair: 'buzzed', hairColor: 0x222222, top: 'jacket', topColor: side ? 0x4d3f35 : 0x4a5648, top2: side ? 0x382d27 : 0x3a4439, accent: 0x222222, bottom: 'trousers', bottomColor: side ? 0x2c2a2a : 0x3b3f38, shoeColor: 0x1b1a19, gloves: 0x24231f, head: HEADS[a.id % HEADS.length] } as Look;
@@ -82,7 +82,7 @@ export class Body {
     if (this.fresh || this.at.distanceTo(v.set(b.x, b.y, b.z)) > 1.6) this.at.set(b.x, b.y, b.z);
     this.fresh = false;
     this.at.lerp(v.set(b.x, b.y, b.z), 1 - Math.exp(-dt * 22));
-    const fwd = -(b.vx * Math.sin(a.yaw) + b.vz * Math.cos(a.yaw)), clip = a.crouch && sp < 0.5 ? 'crouch' : sp < 0.35 ? 'idle' : sp < 3.3 ? 'walk' : 'run';
+    const fwd = -(b.vx * Math.sin(a.yaw) + b.vz * Math.cos(a.yaw)), clip = sp < 0.35 ? 'idle' : sp < 3.3 ? 'walk' : 'run';
     if (clip !== this.clip) { this.p.play(clip, { fade: 0.18, offset: Math.random() }); this.clip = clip; }
     const root = this.p.root;
     root.position.copy(this.at);
@@ -91,7 +91,8 @@ export class Body {
     root.rotation.y = a.yaw + Math.PI - turn * 0.75;
     this.p.update(dt * (clip === 'walk' ? Math.max(0.6, sp / 1.45) * (fwd < -0.3 ? -1 : 1) : clip === 'run' ? sp / 4.2 : 1));
     const B = this.p.bones, sin = Math.sin(a.yaw), cos = Math.cos(a.yaw);
-    if (a.crouch && sp >= 0.5) { root.position.y -= 0.3; this.bend('thigh_l', 0.75); this.bend('thigh_r', 0.75); this.bend('calf_l', -1.1); this.bend('calf_r', -1.1); }
+    this.low += ((a.crouch ? 0.46 : 0) - this.low) * (1 - Math.exp(-dt * 10));
+    if (this.low > 0.01) this.squat(this.low, a.yaw - turn * 0.75);
     // the back: turned to face the way they look, bent with it, tipped by a lean
     for (const [n, k] of [['spine_01', 0.25], ['spine_02', 0.35], ['spine_03', 0.4]] as const) this.twist(n, turn * 0.75 * k, -a.pitch * k * 0.6 + (sp > 3.3 ? 0.06 : 0.04), -a.lean * 0.42 * k, a.yaw);
     B.Head && this.twist('Head', 0, -a.pitch * 0.3, a.lean * 0.12, a.yaw);
@@ -127,7 +128,26 @@ export class Body {
     b.quaternion.premultiply(q3.clone().invert().multiply(q).multiply(q3));
     b.updateMatrixWorld(true);
   }
-  private bend(n: string, x: number) { const r = this.p.root.rotation.y - Math.PI; this.twist(n, 0, -x, 0, r); }
+  private low = 0;
+  /** down on bent knees: the hips come down, the feet stay where they were, one a step ahead of the other */
+  private squat(d: number, yaw: number) {
+    const B = this.p.bones, root = this.p.root, k = d / 0.46, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    root.updateMatrixWorld(true);
+    const feet = (['l', 'r'] as const).map((s) => { const f = B[`foot_${s}`]; return { s, p: f.getWorldPosition(new THREE.Vector3()), q: f.getWorldQuaternion(new THREE.Quaternion()) }; });
+    root.position.y -= d;
+    root.updateMatrixWorld(true);
+    for (const { s, p, q: was } of feet) {
+      const e = (s === 'l' ? 0.2 : -0.24) * k, w = (s === 'l' ? -1 : 1) * 0.05 * k;
+      p.x += fx * e - fz * w; p.z += fz * e + fx * w;
+      if (s === 'r') p.y += 0.07 * k;
+      this.limb(`thigh_${s}`, `calf_${s}`, `foot_${s}`, p, { x: fx - fz * w * 6, y: s === 'l' ? 0.5 : -0.5, z: fz + fx * w * 6 });
+      const f = B[`foot_${s}`];
+      f.parent!.getWorldQuaternion(q3).invert();
+      f.quaternion.copy(q3.multiply(was));
+      if (s === 'r') this.twist('foot_r', 0, 0.6 * k, 0, yaw);
+      f.updateMatrixWorld(true);
+    }
+  }
 
   /** lay a bone along a direction (from it to the bone it carries) */
   private point(n: string, child: string, d: THREE.Vector3) {
@@ -139,15 +159,17 @@ export class Body {
     b.quaternion.copy(q3.multiply(q));
     b.updateMatrixWorld(true);
   }
-  private reach(s: 'l' | 'r', to: THREE.Vector3, pole: V3) {
-    const B = this.p.bones, t = to.clone(), a = B[`upperarm_${s}`].getWorldPosition(new THREE.Vector3()), e = B[`lowerarm_${s}`].getWorldPosition(new THREE.Vector3()), h = B[`hand_${s}`].getWorldPosition(new THREE.Vector3());
+  private reach(s: 'l' | 'r', to: THREE.Vector3, pole: V3) { this.limb(`upperarm_${s}`, `lowerarm_${s}`, `hand_${s}`, to, pole); }
+  /** an arm or a leg brought to a place, its joint towards the pole */
+  private limb(A: string, E: string, H: string, to: THREE.Vector3, pole: V3) {
+    const B = this.p.bones, t = to.clone(), a = B[A].getWorldPosition(new THREE.Vector3()), e = B[E].getWorldPosition(new THREE.Vector3()), h = B[H].getWorldPosition(new THREE.Vector3());
     const l1 = a.distanceTo(e), l2 = e.distanceTo(h), d = t.clone().sub(a), l = Math.min(d.length(), (l1 + l2) * 0.995);
     d.normalize();
     const k = (l1 * l1 - l2 * l2 + l * l) / (2 * l), o = Math.sqrt(Math.max(0, l1 * l1 - k * k)), p = new THREE.Vector3(pole.x, pole.y, pole.z);
     p.addScaledVector(d, -p.dot(d)).normalize();
     const elbow = a.clone().addScaledVector(d, k).addScaledVector(p, o), end = a.clone().addScaledVector(d, l);
-    this.point(`upperarm_${s}`, `lowerarm_${s}`, elbow.clone().sub(a).normalize());
-    this.point(`lowerarm_${s}`, `hand_${s}`, end.sub(elbow).normalize());
+    this.point(A, E, elbow.clone().sub(a).normalize());
+    this.point(E, H, end.sub(elbow).normalize());
   }
 
   private flop(dt: number) {
@@ -192,6 +214,16 @@ export class Body {
   }
   head(out: THREE.Vector3) { return this.p.bones.Head.getWorldPosition(out); }
   remove() { this.scene.remove(this.p.root, this.gun, this.tag); }
+  /** the same body for somebody in another match */
+  again(a: Actor, side: 0 | 1) {
+    this.tag.material.map?.dispose();
+    this.tag.material.dispose();
+    this.tag = label(a.name, side ? '#e08a63' : '#7fb2dd');
+    this.held = null;
+    this.low = 0;
+    this.scene.add(this.p.root, this.gun, this.tag);
+    this.stand();
+  }
 }
 const dist = (a: V3, b: V3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 

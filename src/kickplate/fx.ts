@@ -123,7 +123,9 @@ export class Fx {
   constructor(s: Space) {
     this.s = s;
     const lit = () => light(new THREE.MeshStandardMaterial({ roughness: 0.95 }));
-    const slab = new THREE.CylinderGeometry(0.62, 0.55, 1, 6).toNonIndexed();
+    // a snapped-off bit of board: seven corners, no two sides alike
+    const ring = [0.62, 0.3, 0.55, 0.42, 0.68, 0.34, 0.5].map((d, k) => new THREE.Vector2(Math.cos(k * 0.898) * d, Math.sin(k * 0.898) * d));
+    const slab = new THREE.ExtrudeGeometry(new THREE.Shape(ring), { depth: 1, bevelEnabled: false }).translate(0, 0, -0.5).rotateX(Math.PI / 2);
     slab.computeVertexNormals();
     this.bits = new Chunks(s, 700, slab, lit());
     this.sticks = new Chunks(s, 160, new THREE.BoxGeometry(1, 1, 1), lit());
@@ -190,11 +192,11 @@ export class Fx {
     const big = rad > 0.2, n = big ? Math.round(60 + rad * 90) : 4;
     this.bits.wake(p, rad + 1); this.sticks.wake(p, rad + 1); this.brass.wake(p, rad + 1);
     for (let k = 0; k < n; k++) {
-      const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * rad, u = Math.cos(a) * d, v = Math.sin(a) * d, s = Math.random() < 0.5 ? 1 : -1, z = big ? 0.03 + Math.random() ** 2 * 0.13 : 0.02 + Math.random() * 0.04, f = push * (0.3 + Math.random());
+      const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * rad, u = Math.cos(a) * d, v = Math.sin(a) * d, s = Math.random() < 0.5 ? 1 : -1, z = big ? 0.025 + Math.random() ** 2.4 * 0.12 : 0.02 + Math.random() * 0.04, f = push * (0.3 + Math.random());
       const at = ax === 0 ? { x: p.x + s * 0.09, y: p.y + v, z: p.z + u } : ax === 1 ? { x: p.x + u, y: p.y + s * 0.14, z: p.z + v } : { x: p.x + u, y: p.y + v, z: p.z + s * 0.09 };
       const vel = { x: (ax === 0 ? s * f : u * push * 0.8) + r(0.4), y: (ax === 1 ? -Math.abs(f) * 0.5 : v * push * 0.5) + r(0.6) + 0.5, z: (ax === 2 ? s * f : (ax === 0 ? u : v) * push * 0.8) + r(0.4) };
       if (big && k % 7 === 0) this.sticks.add(at, vel, [0.045 * Math.random() + 0.012, 0.03, 0.1 + Math.random() * 0.3], PINE, 9);
-      else this.bits.add(at, vel, [z, 0.013, z * (0.6 + Math.random() * 0.6)], PLASTER.clone().multiplyScalar(0.8 + Math.random() * 0.25), 12);
+      else this.bits.add(at, vel, [z * (0.6 + Math.random() * 0.8), 0.013, z * (0.5 + Math.random() * 0.9)], PLASTER.clone().multiplyScalar(0.8 + Math.random() * 0.25), 12);
     }
     for (let k = 0; k < (big ? 34 : 2); k++) this.puff.add({ x: p.x + r(rad * 0.7), y: p.y + r(rad * 0.7), z: p.z + r(rad * 0.7) }, { x: r(push * 0.7) + (ax === 0 ? r(push) : 0), y: r(0.7), z: r(push * 0.7) + (ax === 2 ? r(push) : 0) }, big ? 0.35 : 0.08, big ? 1.5 : 0.4, big ? 2.4 + Math.random() * 3.4 : 0.9, [0.6, 0.58, 0.53], big ? 0.34 : 0.25, 0.03, 2.2);
   }

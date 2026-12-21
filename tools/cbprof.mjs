@@ -2,7 +2,7 @@
 // Chromebook-class CPU), as a Chromebook (CrOS user agent) or not. Reports frames per second, draw calls
 // per frame, the canvas size, and where the main thread's time goes (CPU profile, self time).
 //   node tools/cbprof.mjs [games=all] [--cb 1|0] [--rate 4] [--top 12] [--port 5190] [--wait 30]
-// games: apex,boost,lastframe,saltwater,marbles,mogul,tracksmith,bluebird,farafield (comma list)
+// games: apex,boost,kickplate,saltwater,marbles,mogul,tracksmith,bluebird,farafield (comma list)
 import { chromium } from 'playwright-core';
 import { CHROME, ANGLE } from './chrome.mjs';
 
@@ -23,7 +23,7 @@ const Q = opt('q', '');
 const PAGES = {
   apex: 'play.html?track=monza&demo=race&cam=chase&skip=30&weather=clear&time=afternoon',
   boost: 'boost.html?auto=1&size=3',
-  lastframe: 'lastframe.html?dev',
+  kickplate: 'kickplate.html',
   saltwater: 'saltwater.html',
   marbles: 'marbles.html?round=0&auto=1&go=1',
   mogul: 'mogul.html',
@@ -33,7 +33,7 @@ const PAGES = {
 };
 // (games whose test URL lands on a menu: what starts play, run once the page has loaded)
 const GO = {
-  lastframe: "document.querySelector('#m-solo')?.click(); setTimeout(() => document.querySelector('#s-go')?.click(), 800)",
+  kickplate: "document.querySelector('#play')?.click()",
   mogul: "(() => { const i = document.querySelector('input[placeholder*=company]'); if (i) { i.value = 'Test Co'; i.dispatchEvent(new Event('input', { bubbles: true })); } [...document.querySelectorAll('button')].find((b) => /open for business/i.test(b.textContent))?.click(); })()",
   farafield: "[...document.querySelectorAll('button')].find((b) => /^\\s*Classic/i.test(b.textContent))?.click()",
 };
