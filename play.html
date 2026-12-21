@@ -242,7 +242,8 @@
           <label for="gh-for">Which game?</label>
           <select id="gh-for"><option value="">Any game, or a brand new one</option></select>
           <label for="gh-text">Your idea</label>
-          <textarea id="gh-text" maxlength="600" placeholder="I’d like to be able to…" aria-describedby="gh-err"></textarea>
+          <textarea id="gh-text" maxlength="600" placeholder="I’d like to be able to…" aria-describedby="gh-clean gh-err"></textarea>
+          <p class="gh-clean" id="gh-clean">If you use bad language, your comment won’t be published</p>
           <label for="gh-name">Your name <span class="opt">(if you want it shown)</span></label>
           <input id="gh-name" maxlength="24" autocomplete="nickname" placeholder="A name or nickname" />
           <p class="err" id="gh-err" role="alert"></p>
@@ -428,6 +429,10 @@
       #gh-box textarea:focus-visible, #gh-box select:focus-visible { outline: 0; }
       #gh-box textarea:focus, #gh-box select:focus { box-shadow: inset 0 0 0 2px var(--acc); }
       #gh-box textarea.bad { box-shadow: inset 0 0 0 2px #ff8a75; }
+      /* (big, and there from the first press in the box to the end: coming and going would move the buttons from under the pointer) */
+      #picker .gh-clean { display: none; margin: 12px 0 0; padding: 12px 16px; border-radius: 14px; background: #ffd23f; color: #1a1400; font-size: 22px; font-weight: 800; line-height: 1.2; letter-spacing: 0.01em; text-transform: uppercase; text-wrap: balance; }
+      #picker .typing .gh-clean { display: block; animation: gh-rise 0.24s var(--ease); }
+      #picker form.rf .gh-clean { margin: 0; font-size: 18px; }
       #gh-box .err { margin-top: 8px; font-size: 14px; color: #ff9d8b; }
       #gh-box .err:empty { display: none; }
       #gh-box .acts { display: flex; align-items: center; gap: 12px; margin-top: 20px; }
@@ -732,7 +737,11 @@
             t.maxLength = 600; t.placeholder = 'Your reply'; t.setAttribute('aria-label', 'Your reply');
             n.maxLength = 24; n.placeholder = 'Your name (if you want it shown)'; n.setAttribute('aria-label', 'Your name, if you want it shown'); n.autocomplete = 'nickname'; n.value = store('hub.ideas.name') || '';
             go.type = 'submit'; no.type = 'button'; err.setAttribute('role', 'alert');
-            row.append(go, no); form.append(t, n, err, row);
+            // the warning about bad language, from the first press in the box
+            var tidy = el('p', 'gh-clean', $('#gh-clean').textContent);
+            tidy.id = 'gh-clean-r'; t.setAttribute('aria-describedby', tidy.id);
+            t.addEventListener('focus', function () { form.classList.add('typing'); });
+            row.append(go, no); form.append(t, tidy, n, err, row);
             no.addEventListener('click', function () { writing = null; draw(); });
             form.addEventListener('keydown', function (e) { e.stopPropagation(); });
             form.addEventListener('submit', function (e) {
@@ -826,6 +835,7 @@
             via = how;
             store('hub.suggest.seen', '1');
             box.classList.remove('sent');
+            form.classList.toggle('typing', !!text.value);
             box.classList.toggle('news', how === 'popup');
             form.querySelector('.alt').textContent = how === 'popup' ? 'Not now' : 'Cancel';
             if (draft && !text.value) text.value = draft;
@@ -852,6 +862,7 @@
             if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target === text) { e.preventDefault(); form.requestSubmit(); }
           });
           text.addEventListener('input', function () { if (err.textContent) say(''); });
+          text.addEventListener('focus', function () { form.classList.add('typing'); });
 
           var DB = 'projects/saltwater-saves-rc26/databases/(default)/documents';
           var fields = function (idea) {
