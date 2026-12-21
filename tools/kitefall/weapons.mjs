@@ -4,10 +4,13 @@ import { chromium } from 'playwright-core';
 const url = process.argv.find((a) => /^http/.test(a)) ?? 'http://localhost:5291/kitefall.html', table = process.argv.includes('--table');
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-popup-blocking'] }); let P = await b.newPage({ viewport: { width: 1000, height: 600 } }), p = P;
 let bad = 0; const errs = [], ok = (n, v, x = '') => (v || bad++, console.log(v ? 'PASS' : 'FAIL', n, x));
-P.on('pageerror', (e) => errs.push(e.message + ' ' + (e.stack ?? '').split('\n')[1]));
+// (on the live site the first page is the site's own front page: what it says is noted, and only the game's page is held to account)
+const home = [], hear = (pg, to) => pg.on('pageerror', (e) => to.push(e.message + ' | ' + String(e.stack ?? '').split('\n').slice(0, 5).join(' | ')));
+hear(P, /^https/.test(url) ? home : errs);
 if (/^https/.test(url)) {
   await P.goto(new URL('/', url).href, { waitUntil: 'domcontentloaded' });
   [P] = await Promise.all([P.context().waitForEvent('page'), P.evaluate((u) => { const w = window.open('about:blank'), i = w.document.createElement('iframe'); i.allow = 'fullscreen; pointer-lock; clipboard-write'; i.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0'; i.src = u; w.document.body.append(i); }, url)]);
+  hear(P, errs);
   for (let n = 0; n < 80 && !(p = P.frames().find((x) => x.url().includes('kitefall'))); n++) await P.waitForTimeout(250);
 } else await P.goto(url);
 await p.waitForFunction(() => window.kf?.menu && document.getElementById('loading').classList.contains('done'), null, { timeout: 120000 });
@@ -64,5 +67,6 @@ ok('every weapon: the best rarity hits harder and reloads faster than the worst'
 const G = R.guns;
 ok('rifles keep their punch at 50 m; the repeater and the shotgun do not', G.kestrel.at[50][0] > G.kestrel.at[10][0] * 0.75 && G.petrel.at[50][0] < G.petrel.at[10][0] * 0.8 && G.broadside.at[50][0] < 5, `rifle ${f(G.kestrel.at[10][0])}→${f(G.kestrel.at[50][0])}, repeater ${f(G.petrel.at[10][0])}→${f(G.petrel.at[50][0])}`);
 ok('the long gun: one to the head ends it, one to the body does not', G.longsight.head >= 200 && G.longsight.at[100][0] >= 95 && G.longsight.at[100][0] < 200, `body ${f(G.longsight.at[100][0])}, head ${f(G.longsight.head)}`);
+if (home.length) console.log("  (the site's front page, not the game, said: " + home.slice(0, 2).join(' ; ').slice(0, 160) + ')');
 ok('no errors', !errs.length, errs.slice(0, 3).join(' | '));
 await b.close(); process.exit(bad ? 1 : 0);

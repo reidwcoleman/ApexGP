@@ -2,12 +2,20 @@
 // boxing up, a ramp rush with the button held, a covered push (wall, floor, ramp), a tower straight up, and a wall below from an edge
 import { chromium } from 'playwright-core';
 const url = process.argv[2]?.startsWith('http') ? process.argv[2] : 'http://localhost:5291/kitefall.html', list = process.argv.includes('--list');
-const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }), P0 = await b.newPage({ viewport: { width: 1280, height: 720 } });
-let P = P0, bad = 0; const errs = [], ok = (n, v, x = '') => (v || bad++, console.log(v ? 'PASS' : 'FAIL', n, x));
-P0.on('pageerror', (e) => errs.push(e.message + ' | ' + String(e.stack ?? '').split('\n').slice(0, 4).join(' | ')));
-if (/^https/.test(url)) { await P0.goto('about:blank'); await P0.setContent(`<iframe src="${url}" style="position:fixed;inset:0;width:100%;height:100%;border:0" allow="fullscreen; pointer-lock"></iframe>`); const f = await (await P0.waitForSelector('iframe')).contentFrame(); P = f; } else await P0.goto(url);
-await P.waitForFunction(() => window.kf?.menu && document.getElementById('loading').classList.contains('done'), null, { timeout: 240000 });
-const ev = (f, x) => P.evaluate(f, x);
+const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-popup-blocking'] }); let P = await b.newPage({ viewport: { width: 1280, height: 720 } }), p = P;
+let bad = 0; const errs = [], ok = (n, v, x = '') => (v || bad++, console.log(v ? 'PASS' : 'FAIL', n, x));
+// (on the live site the first page is the site's own front page: what it says is noted, and only the game's page is held to account)
+const home = [], hear = (pg, to) => pg.on('pageerror', (e) => to.push(e.message + ' | ' + String(e.stack ?? '').split('\n').slice(0, 5).join(' | ')));
+hear(P, /^https/.test(url) ? home : errs);
+if (/^https/.test(url)) {
+  await P.goto(new URL('/', url).href, { waitUntil: 'domcontentloaded' });
+  [P] = await Promise.all([P.context().waitForEvent('page'), P.evaluate((u) => { const w = window.open('about:blank'), i = w.document.createElement('iframe'); i.allow = 'fullscreen; pointer-lock; clipboard-write'; i.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0'; i.src = u; w.document.body.append(i); }, url)]);
+  await P.setViewportSize({ width: 1280, height: 720 });
+  hear(P, errs);
+  for (let n = 0; n < 80 && !(p = P.frames().find((x) => x.url().includes('kitefall'))); n++) await P.waitForTimeout(250);
+} else await P.goto(url);
+await p.waitForFunction(() => window.kf?.menu && document.getElementById('loading').classList.contains('done'), null, { timeout: 240000 });
+const ev = (f, x) => p.evaluate(f, x);
 await ev(() => {
   kf.hour = 0; kf.prog.s.games = 9; kf.solo(); kf.m.free = true; kf.m.think = (a) => ({ mx: 0, mz: 0, yaw: a.yaw, pitch: 0 }); kf.hold = kf.noDraw = true;
   const a = kf.me, I = kf.w.isl, G = 4, H = 3.2, HALF = I.h.length ** 0.5 >> 1; a.air = 0;
@@ -54,6 +62,7 @@ ok('a tower: four walls, stairs inside, a floor on top, and the same again from 
 r = await ev(() => { clear(); stand(0, 0, 0); const c = cell(), a = kf.me; key('KeyC'); kf.look(0, 0); click(); kf.virtual.add('KeyW'); run(60); kf.virtual.clear(); key('KeyX'); kf.look(0, 0); run(3); click(); kf.virtual.add('KeyW'); run(22); kf.virtual.clear(); run(8); const at = cell().map((v, n) => v - c[n]); key('KeyZ'); kf.look(0, -1.0); run(4); click(); return [rel(c), at, a.b.y - F.H * c[1]]; });
 show('below', r);
 ok('from the edge of a floor, looking down, the wall goes in under it', r[0].some((q) => /^w0 0,0,\d$/.test(q)), `standing at ${r[1].join(',')}, ${r[2].toFixed(1)} m up: ${r[0].join(' | ')}`);
+if (home.length) console.log("  (the site's front page, not the game, said: " + home.slice(0, 2).join(' ; ').slice(0, 160) + ')');
 ok('no errors', !errs.length, errs.slice(0, 3).join(' ; '));
 await b.close();
 process.exit(bad ? 1 : 0);
