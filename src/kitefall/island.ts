@@ -951,6 +951,15 @@ export class Island {
   }
 
   private applyPads() {
+    // every outside door gets a doorstep at its own floor's height, so the ground comes up to meet it
+    const floors = this.pads.slice(), inside = (x: number, z: number) => floors.find((p) => x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1);
+    for (const q of this.pieces) if (q.kind === 'wall' && (q.v === 'door' || q.v === 'arch' || q.v === 'shop')) {
+      const x = q.i * G - HALF + (q.rot ? 0 : 2), z = q.k * G - HALF + (q.rot ? 2 : 0), y = q.j * H;
+      const a = inside(x + (q.rot ? 1.5 : 0), z + (q.rot ? 0 : 1.5)), b = inside(x - (q.rot ? 1.5 : 0), z - (q.rot ? 0 : 1.5));
+      if (!!a === !!b || Math.abs((a ?? b)!.y - y) > 0.2) continue;
+      const sd = a ? -1 : 1, px = x + (q.rot ? sd * 2.1 : 0), pz = z + (q.rot ? 0 : sd * 2.1);
+      if (this.waterAt(px, pz) < -90) this.pads.push({ x0: px - 1.7, z0: pz - 1.7, x1: px + 1.7, z1: pz + 1.7, y: y - 0.04 });
+    }
     const acc = new Float32Array(N * N), wt = new Float32Array(N * N), mx = new Float32Array(N * N);
     for (const p of this.pads)
       this.each(p.x0 - 11, p.z0 - 11, p.x1 + 11, p.z1 + 11, (x, z, i) => {

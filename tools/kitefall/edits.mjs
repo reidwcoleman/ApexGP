@@ -18,7 +18,9 @@ await ev(() => {
   const a = kf.me, HALF = Math.sqrt(kf.w.solids.cells.length) * 2; a.mats = { wood: 999, stone: 999, metal: 999 };
   // a flat, empty spot
   const I = kf.w.isl; let c = null;
-  for (let n = 0; n < 60000 && !c; n++) { const i = Math.floor(60 + Math.random() * (HALF / 2 - 120)), k = Math.floor(60 + Math.random() * (HALF / 2 - 120)); let lo = 1e9, hi = -1e9, f = true; for (let x = -3; x < 4 && f; x++) for (let z = -3; z < 4; z++) { const X = (i + x) * 4 - HALF + 2, Z = (k + z) * 4 - HALF + 2, h = I.heightAt(X, Z); lo = Math.min(lo, h); hi = Math.max(hi, h); if (!I.cellFree(X, Z, 0)) f = false; kf.w.solids.near(X, Z, 2, () => (f = false)); } const y = Math.ceil((hi - 0.02) / 3.2) * 3.2; if (f && lo > 4 && hi - lo < 1.3 && y - lo < 0.8) c = [i, k, hi]; }
+  for (let n = 0; n < 400000 && !c; n++) { const i = Math.floor(60 + Math.random() * (HALF / 2 - 120)), k = Math.floor(60 + Math.random() * (HALF / 2 - 120)); let lo = 1e9, hi = -1e9, f = true; for (let x = -2.5; x < 3 && f; x++) for (let z = -2.5; z < 3; z++) { const X = (i + x) * 4 - HALF + 2, Z = (k + z) * 4 - HALF + 2, h = I.heightAt(X, Z); lo = Math.min(lo, h); hi = Math.max(hi, h); if (!I.cellFree(X, Z, 0) || I.waterAt(X, Z) > -90) f = false; } const y = Math.ceil((hi - 0.02) / 3.2) * 3.2; if (f && lo > 4 && hi - lo < 1.3 && y - lo < 0.8) c = [i, k, hi]; }
+  // (the woods are thick: fell whatever stands on the patch)
+  for (const q of kf.w.props) if (!q.dead && Math.hypot(q.x - (c[0] * 4 - HALF + 2), q.z - (c[1] * 4 - HALF + 2)) < 20) kf.m.apply({ t: 'hitW', id: q.id, d: 1e7, by: 1 });
   window.C = c; window.X = (i) => i * 4 - HALF; window.J = Math.ceil((c[2] - 0.02) / 3.2);
   window.clear = () => { for (const q of [...kf.w.built.byId.values()]) if (!q.static) kf.w.built.destroy(q, true); kf.pre.wall.v = kf.pre.floor.v = kf.pre.ramp.v = kf.pre.cone.v = 'solid'; };
   window.stand = (x, y, z, yaw, pitch = 0) => { a.air = 0; Object.assign(a.b, { x, y, z, vx: 0, vy: 0, vz: 0 }); a.fallTop = y; a.b.ground = true; kf.look(yaw, pitch); };

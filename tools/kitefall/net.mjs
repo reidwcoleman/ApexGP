@@ -49,7 +49,7 @@ await g.evaluate(() => { const p = [...kf.w.built.byId.values()].find((q) => q.o
 await h.waitForTimeout(500);
 const [w1, w2] = [await h.evaluate(worn), await g.evaluate(worn)];
 ok('a repair holds on both ' + [hurtW, w1, w2].join(' / '), hurtW[0] < hurtW[1] && w1[0] === w1[1] && w2[0] === w2[1]);
-await h.evaluate(() => { const a = kf.me; kf.m.nest(a.b.x, kf.w.isl.heightAt(a.b.x, a.b.z + 20), a.b.z + 20, 1); const on = kf.w.isl.props.filter((q) => q.on?.startsWith('f,')).slice(0, 400); for (const k of new Set(on.map((q) => q.on))) { const p = kf.w.built.map.get(k); if (p?.static) { kf.m.apply({ t: 'hitP', id: p.id, d: 9999, by: 1 }); break; } } });
+await h.evaluate(() => { const a = kf.me; const own = () => [...kf.w.built.byId.values()].filter((p) => !p.static).length; for (const [u, v] of [[0, 20], [20, 0], [-20, 0], [0, -20], [30, 30], [-30, 30], [40, 0], [0, 40], [60, 0], [0, 60], [-60, 0], [0, -60], [80, 80], [-80, 80]]) { const n = own(); kf.m.nest(a.b.x + u, kf.w.isl.heightAt(a.b.x + u, a.b.z + v), a.b.z + v, 1); if (own() > n + 10) break; } const on = kf.w.isl.props.filter((q) => q.on?.startsWith('f,')).slice(0, 400); for (const k of new Set(on.map((q) => q.on))) { const p = kf.w.built.map.get(k); if (p?.static) { kf.m.apply({ t: 'hitP', id: p.id, d: 9999, by: 1 }); break; } } });
 await g.evaluate(() => kf.m.act({ t: 'flare', id: 2, x: kf.me.b.x, y: kf.me.b.y, z: kf.me.b.z - 6 }));
 await h.waitForTimeout(1600);
 const state = () => ({ cut: [...kf.w.built.byId.values()].filter((p) => p.v[0] === 'm').map((p) => p.v + p.solids.length).join(), built: [...kf.w.built.byId.values()].filter((p) => !p.static).length, gone: kf.w.props.filter((p) => p.dead).map((p) => p.id).join(), crates: kf.m.chests.filter((c) => c.big).length });
@@ -60,7 +60,7 @@ await h.waitForTimeout(500);
 ok('a hit lands on both', (await h.evaluate(() => kf.me.hp)) === 70 && (await g.evaluate(at, 1))[4] === 70);
 const took = await g.evaluate(async () => { const d = [...kf.m.drops.values()].find((q) => q.kind === 'w'); kf.m.act({ t: 'take', id: d.id, by: 2 }); await new Promise((r) => setTimeout(r, 600)); return [kf.me.slots[0]?.id === d.item, kf.m.drops.has(d.id), d.id]; });
 ok('loot goes to one pocket', took[0] && !took[1] && !(await h.evaluate((i) => kf.m.drops.has(i), took[2])));
-await h.evaluate(() => Object.assign(kf.m.zone, { phase: 0, t: 74.6 }));
+await h.evaluate(() => Object.assign(kf.m.zone, { phase: 0, t: 79.6 }));
 await h.waitForTimeout(1500);
 const z = await g.evaluate(() => [kf.m.zone.phase, kf.m.zone.closing]);
 ok('the squall agrees ' + z, z[0] === 0 && z[1] === true);

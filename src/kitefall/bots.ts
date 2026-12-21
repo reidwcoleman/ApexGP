@@ -51,6 +51,8 @@ interface Mind {
   kills: number;
   bad: Map<string, number>;
   sail: { back: number; stuck: number };
+  /** where they last got anywhere, and when */
+  ax: number; az: number; at: number;
   /** where the long way leads */
   far: { x: number; z: number } | null;
   /** seen, and left alone for now */
@@ -85,7 +87,7 @@ export class Bots {
       look: r() * 0.3, foe: null, vis: false, seen: 0, lost: 99, react: 0, visT: 0, last: null, heard: null,
       vy: 0, vp: 0, ex: 0, ey: 0, flick: 0, gaze: 0, gazeT: 0, gazeP: 0,
       side: 1, sideT: 0, jumpT: r() * 3, stuck: 0, hack: 0, lx: 0, lz: 0, tries: 0, duck: 0,
-      tactic: 'trade', tacT: 0, burst: 0, swap: 0, box: null, q: [], qt: 0, built: 0, toss: 4, healT: 0, party: 0, partyAt: 0, pause: 0, kills: a.kills, bad: new Map(), sail: { back: 0, stuck: 0 }, far: null, leave: new Map(),
+      tactic: 'trade', tacT: 0, burst: 0, swap: 0, box: null, q: [], qt: 0, built: 0, toss: 4, healT: 0, party: 0, partyAt: 0, pause: 0, kills: a.kills, bad: new Map(), sail: { back: 0, stuck: 0 }, ax: 0, az: 0, at: 0, far: null, leave: new Map(),
     };
     a.ai = s;
     return s;
@@ -674,6 +676,14 @@ export class Bots {
   // ------------------------------------------------------------------------------- getting there
   private route(a: Actor, s: Mind, dt: number, to: Pt): Pt {
     const b = a.b, d = Math.hypot(to.x - b.x, to.z - b.z);
+    // nowhere in four seconds, with nothing else going on: whatever it is, it can't be got to from here
+    if (Math.hypot(b.x - s.ax, b.z - s.az) > 1.5 || a.use > 0 || s.pause > 0 || s.foe || a.ride || a.rope) (s.ax = b.x), (s.az = b.z), (s.at = this.m.t);
+    else if (s.goal && this.m.t - s.at > 4 && (s.goal.k === 'take' || s.goal.k === 'chest' || s.goal.k === 'go')) {
+      s.bad.set(this.name(s.goal), this.m.t);
+      s.goal = null;
+      s.plan = 0;
+      s.at = this.m.t;
+    }
     s.pathT -= dt;
     if (s.find?.done) {
       s.path = s.find.path;
