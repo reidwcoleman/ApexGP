@@ -16,7 +16,6 @@ const PREFIX = 'wobblemania-v2-';
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ICE: RTCIceServer[] = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
-  { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
 ];
 /** the most humans in a show (the rest of the 24 are bots) */
 export const MAX_PLAYERS = 12;
@@ -366,7 +365,7 @@ export class PartyGuest {
     this.host = PREFIX + code.toUpperCase();
     this.peer = new Peer({ config: { iceServers: ICE }, debug: 1 });
     // (a guest on a slow Chromebook or a locked-down network can take a while: the direct try, then the room server)
-    setTimeout(() => !this.welcomed && this.close('Could not reach that party. Check the code, or the host may have left.'), 30000);
+    setTimeout(() => !this.welcomed && this.close('Could not reach that party. Check the code, or the host may have left.'), 40000);
     this.peer.on('open', (id) => {
       this.id = id;
       this.lines();

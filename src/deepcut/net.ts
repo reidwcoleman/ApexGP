@@ -82,7 +82,7 @@ export class RoomGuest {
 
   constructor(readonly code: string, name: string) {
     this.peer = new Peer({ config: { iceServers: ICE }, debug: 1 });
-    const fail = setTimeout(() => this.close('Could not reach that party. Check the code, or the host may have left.'), 20000);
+    const fail = setTimeout(() => this.close('Could not reach that party. Check the code, or the host may have left.'), 40000);
     this.peer.on('open', (id) => {
       this.id = id;
       const c = (this.conn = this.peer.connect(PREFIX + code.toUpperCase(), { label: 'ctl', reliable: true, serialization: 'json' }));

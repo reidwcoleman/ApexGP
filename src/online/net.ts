@@ -14,7 +14,6 @@ const PREFIX = 'apexgp-race-v1-';
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ICE: RTCIceServer[] = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
-  { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
 ];
 /** the most humans in a lobby */
 export const MAX_PLAYERS = 12;
@@ -234,7 +233,7 @@ export class RaceGuest {
     hello: { name: string; team: number },
   ) {
     this.peer = new Peer({ config: { iceServers: ICE }, debug: 1 });
-    const fail = setTimeout(() => this.close('Could not reach that room. Check the code, or the host may have left.'), 15000);
+    const fail = setTimeout(() => this.close('Could not reach that room. Check the code, or the host may have left.'), 40000);
     this.peer.on('open', (id) => {
       this.id = id;
       const host = PREFIX + code.toUpperCase();

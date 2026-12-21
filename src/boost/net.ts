@@ -18,7 +18,6 @@ const RELAY_INFLIGHT = 48;
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ICE: RTCIceServer[] = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
-  { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
 ];
 
 export interface LobbyPlayer {
@@ -437,7 +436,7 @@ export class Guest2 {
     // (the first time: long enough for a school's network, where the direct way is tried and given up
     // on before the room server is reached)
     clearTimeout(this.fail);
-    this.fail = setTimeout(() => this.failed(g, 'Could not reach that lobby. Check the code, or the host may have left.'), this.joined ? 10000 : 25000);
+    this.fail = setTimeout(() => this.failed(g, 'Could not reach that lobby. Check the code, or the host may have left.'), this.joined ? 10000 : 40000);
     peer.on('open', (id) => {
       if (g !== this.gen) return;
       this.id = id;

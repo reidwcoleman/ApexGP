@@ -92,6 +92,24 @@ interface Relays {
   backup: string | null;
 }
 let found: { at: number; p: Promise<Relays> } | null = null;
+const KEPT = 'link.rooms';
+const ROOM = /^wss:\/\/[a-z0-9.-]+\/room\/$/;
+/** the room servers that answered last time here (at most a few, newest first) */
+function remembered(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(KEPT) ?? '[]');
+    return Array.isArray(v) ? v.filter((u): u is string => typeof u === 'string' && ROOM.test(u)).slice(0, 4) : [];
+  } catch {
+    return [];
+  }
+}
+function remember(home: string[]): void {
+  try {
+    localStorage.setItem(KEPT, JSON.stringify([...new Set([...home, ...remembered()])].slice(0, 4)));
+  } catch {
+    /* storage blocked */
+  }
+}
 /** the room servers that answer, looked up at most once a minute */
 export function relays(): Promise<Relays> {
   if (FORCED) return Promise.resolve({ home: FORCED, backup: null });
@@ -100,15 +118,36 @@ export function relays(): Promise<Relays> {
   // row could take longer than a guest waits)
   const back = answers(BACKUP).catch(() => false);
   const p = (async () => {
-    let home: string[] = [];
+    // the published list, and the addresses that worked last time on this computer (kept: the list lives on
+    // GitHub, which a network may not let through, and is cached there for minutes after a change). All
+    // asked at once; the ones that answer, in the list's order, are the room servers.
+    let list: string[] = [];
     try {
       const d = (await (await timed(fetch(LIST + '?v=' + Math.floor(Date.now() / 20000), { cache: 'no-store' }), 6000)).json()) as { feeds?: unknown };
-      const list = (Array.isArray(d.feeds) ? d.feeds : []).filter((u): u is string => typeof u === 'string' && /^wss:\/\/[a-z0-9.-]+\/feed\/$/.test(u)).map((u) => u.replace(/feed\/$/, 'room/'));
-      const ok = await Promise.all(list.map((u) => answers(u).catch(() => false)));
-      home = list.filter((_, i) => ok[i]);
+      list = (Array.isArray(d.feeds) ? d.feeds : []).filter((u): u is string => typeof u === 'string' && /^wss:\/\/[a-z0-9.-]+\/feed\/$/.test(u)).map((u) => u.replace(/feed\/$/, 'room/'));
     } catch {
       /* the list can't be read from here */
     }
+    for (const u of remembered()) if (!list.includes(u)) list.push(u);
+    // (all asked at once; once one answers, the rest get a moment more, not the full five seconds a dead
+    // address takes to give up on)
+    const ok: boolean[] = list.map(() => false);
+    await new Promise<void>((done) => {
+      let left = list.length;
+      if (!left) return done();
+      let grace: ReturnType<typeof setTimeout> | undefined;
+      list.forEach((u, i) =>
+        answers(u)
+          .catch(() => false)
+          .then((yes) => {
+            ok[i] = yes;
+            if (yes && !grace) grace = setTimeout(done, 700);
+            if (--left === 0) done();
+          }),
+      );
+    });
+    const home = list.filter((_, i) => ok[i]);
+    if (home.length) remember(home);
     const backup = (await back) ? BACKUP : null;
     return { home, backup };
   })();
@@ -276,6 +315,10 @@ const rid = () => 'p' + Array.from(crypto.getRandomValues(new Uint8Array(10)), (
 
 /** how long a guest gives the direct way before using the room server */
 const DIRECT_MS = 5000;
+/** how long a guest keeps trying the room server before saying the lobby can't be reached */
+const RELAY_TRY_MS = 20000;
+/** relays that no longer exist (they only slow the connection down): left out of every game's list */
+const DEAD_ICE = /openrelay\.metered\.ca/;
 
 export default class Peer extends Emitter {
   readonly id: string;
@@ -304,7 +347,8 @@ export default class Peer extends Emitter {
     const rtc = typeof RTCPeerConnection !== 'undefined' && !RELAY_ONLY;
     if (rtc) {
       try {
-        this.real = new RealPeer(this.id, { config: opts.config, debug: opts.debug ?? 1 });
+        const config = opts.config && { ...opts.config, iceServers: (opts.config.iceServers ?? []).filter((s) => ![s.urls].flat().some((u) => DEAD_ICE.test(u))) };
+        this.real = new RealPeer(this.id, { config, debug: opts.debug ?? 1 });
         this.real.on('open', () => {
           this.realOpen = true;
           this.opened1();
@@ -361,26 +405,45 @@ export default class Peer extends Emitter {
 
   // ---------------------------------------------------------------- the host's side
 
+  /** the room servers this host has a line to, or is getting one to */
+  private bases = new Set<string>();
+  /** lines through which the server has the host (said 'ready') */
+  private readyLines = new Set<WebSocket>();
+  private refresher: ReturnType<typeof setInterval> | undefined;
+  private listenTries = 0;
+
+  /**
+   * a line to every room server that answers, and, every minute while the room is open, a line to any new
+   * one (a tunnel replaced comes back at a new address: a host kept trying only the old, dead one and could
+   * no longer be reached from a school's network until its page was reloaded)
+   */
   private async listen() {
     const r = await relays();
     if (this.dead) return;
     // (the paid backup only while no home address answers: a host on it holds it open the whole time)
     const list = r.home.length ? r.home : r.backup ? [r.backup] : [];
+    this.refresher ??= setInterval(() => !this.dead && void this.listen(), 60000);
     if (!list.length) {
-      this.relayFailed = true;
+      if (!this.bases.size) this.relayFailed = true;
       console.warn('[link] no room server answers');
-      if (this.realFailed && !this.opened) this.emit('error', err('network', 'no way to host'));
-      // (asked again in a while: a host the room server missed once can't be reached from a school's
-      // network at all, so keep looking while the room is open)
-      else setTimeout(() => this.listen(), 20000);
+      // (a host with no other way gives it a few tries, a few seconds apart, before saying it can't host;
+      // one already open keeps looking, once a minute)
+      if (this.realFailed && !this.opened && !this.bases.size) {
+        if (++this.listenTries >= 3) this.emit('error', err('network', 'no way to host'));
+        else
+          setTimeout(() => {
+            found = null;
+            void this.listen();
+          }, 4000);
+      }
       return;
     }
-    let failed = 0;
-    for (const base of list) this.line(base, () => ++failed === list.length);
+    for (const base of list) if (!this.bases.has(base)) this.line(base);
   }
 
-  private line(base: string, allFailed: () => boolean, tries = 0) {
+  private line(base: string, tries = 0) {
     if (this.dead) return;
+    this.bases.add(base);
     const ws = new WebSocket(`${base}?host=${encodeURIComponent(this.id)}`);
     let ready = false;
     this.lines.push(ws);
@@ -390,22 +453,30 @@ export default class Peer extends Emitter {
       if (op === 'ready') {
         ready = true;
         tries = 0;
+        this.relayFailed = false;
+        this.readyLines.add(ws);
         this.opened1();
       } else if (op === 'conn' && cid && from && label) this.accept(base, cid, from, label, ser || 'json');
     });
     ws.addEventListener('close', (e) => {
       this.lines = this.lines.filter((x) => x !== ws);
+      this.readyLines.delete(ws);
       if (this.dead) return;
-      if (!ready && tries >= 2 && e.code !== 4009) {
-        if (allFailed()) {
+      // (our last line through gone: the other addresses tried now, not at the next minute's look)
+      if (ready && !this.readyLines.size) setTimeout(() => !this.dead && void this.listen(), 1000);
+      // 'taken' while another of our lines is through: the same server at another address (both tunnels
+      // lead to it), nothing to add. Otherwise it's our own old line, not yet cleared away: again shortly.
+      const dup = e.code === 4009 && this.readyLines.size > 0;
+      if (dup || (!ready && tries >= 2 && e.code !== 4009)) {
+        this.bases.delete(base);
+        if (!this.bases.size) {
           this.relayFailed = true;
           if (this.realFailed && !this.opened) this.emit('error', err('network', 'no way to host'));
-          else setTimeout(() => this.listen(), 30000);
         }
         return;
       }
-      // (dropped, or our own old line not yet cleared away: back on in a moment)
-      setTimeout(() => this.line(base, allFailed, tries + 1), e.code === 4009 ? 3000 : Math.min(15000, 1500 * (tries + 1)));
+      // (dropped: back on in a moment)
+      setTimeout(() => this.line(base, tries + 1), e.code === 4009 ? 3000 : Math.min(15000, 1500 * (tries + 1)));
     });
   }
 
@@ -489,40 +560,74 @@ export default class Peer extends Emitter {
     return link;
   }
 
+  /**
+   * a guest's link through the room server. Tried again for a while when it doesn't get through: the host's
+   * own line to the server may be a moment from coming back (a tunnel restarting, its wifi blinking), or the
+   * server list a moment from being found, and either used to end a join with "no such lobby".
+   */
   private async viaRelay(link: Link, to: string) {
-    const r = await relays();
-    if (this.dead) return;
-    const known = this.relayFor.get(to);
-    const list = known ? [known] : [...r.home, ...(r.backup ? [r.backup] : [])];
+    const until = Date.now() + RELAY_TRY_MS;
     let missing = false;
-    for (const base of list) {
-      const out = await new Promise<'open' | 'missing' | 'down'>((res) => {
-        const ws = new WebSocket(`${base}?to=${encodeURIComponent(to)}&from=${encodeURIComponent(this.id)}&label=${encodeURIComponent(link.label)}&ser=${encodeURIComponent(link.serialization)}`);
-        ws.binaryType = 'arraybuffer';
-        const fail = (e: CloseEvent | Event) => {
-          ws.removeEventListener('message', ok);
-          res('code' in e && (e.code === 4004 || e.code === 4000) ? 'missing' : 'down');
-        };
-        const ok = (e: MessageEvent) => {
-          if (e.data !== '\0open') return;
-          ws.removeEventListener('message', ok);
-          ws.removeEventListener('close', fail);
-          link.useWs(ws, true);
-          res('open');
-        };
-        ws.addEventListener('message', ok);
-        ws.addEventListener('close', fail);
-      });
+    for (let round = 0; ; round++) {
+      if (round > 0) await new Promise((r) => setTimeout(r, Math.min(3000, 800 * round)));
+      if (this.dead || link.retired) return;
+      // (looked up afresh after a round where nothing answered at all)
+      if (round > 0 && !missing) found = null;
+      const r = await relays();
       if (this.dead) return;
-      if (out === 'open') {
-        this.relayFor.set(to, base);
-        return;
+      const known = round === 0 ? this.relayFor.get(to) : undefined;
+      const list = known ? [known] : [...r.home, ...(r.backup ? [r.backup] : [])];
+      missing = false;
+      for (const base of list) {
+        const out = await this.relayTry(link, base, to);
+        if (this.dead) return;
+        if (out === 'open') {
+          this.relayFor.set(to, base);
+          if (round) console.info(`[link] ${link.label} through the room server on try ${round + 1}`);
+          return;
+        }
+        if (out === 'missing') missing = true;
       }
-      if (out === 'missing') missing = true;
+      if (Date.now() > until) break;
     }
     if (this.dead) return;
     // no way through at all
     this.emit('error', missing ? err('peer-unavailable', `Could not connect to peer ${to}`) : err('network', 'no room server answers'));
+  }
+
+  /** one try at a room server: open, the host isn't there (missing), or the server didn't answer (down) */
+  private relayTry(link: Link, base: string, to: string): Promise<'open' | 'missing' | 'down'> {
+    return new Promise((res) => {
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(`${base}?to=${encodeURIComponent(to)}&from=${encodeURIComponent(this.id)}&label=${encodeURIComponent(link.label)}&ser=${encodeURIComponent(link.serialization)}`);
+      } catch {
+        return res('down');
+      }
+      ws.binaryType = 'arraybuffer';
+      // (a server that neither answers nor refuses: given up on, the next one tried)
+      const slow = setTimeout(() => {
+        ws.removeEventListener('message', ok);
+        ws.removeEventListener('close', fail);
+        ws.close();
+        res('down');
+      }, 15000);
+      const fail = (e: CloseEvent | Event) => {
+        clearTimeout(slow);
+        ws.removeEventListener('message', ok);
+        res('code' in e && (e.code === 4004 || e.code === 4000) ? 'missing' : 'down');
+      };
+      const ok = (e: MessageEvent) => {
+        if (e.data !== '\0open') return;
+        clearTimeout(slow);
+        ws.removeEventListener('message', ok);
+        ws.removeEventListener('close', fail);
+        link.useWs(ws, true);
+        res('open');
+      };
+      ws.addEventListener('message', ok);
+      ws.addEventListener('close', fail);
+    });
   }
 
   /** forget how this guest reached a host (the next link finds the way afresh: direct, or the room server) */
@@ -539,6 +644,7 @@ export default class Peer extends Emitter {
     if (this.dead) return;
     this.dead = true;
     for (const l of [...this.links]) l.close();
+    clearInterval(this.refresher);
     for (const ws of this.lines) ws.close();
     this.lines = [];
     this.real?.destroy();

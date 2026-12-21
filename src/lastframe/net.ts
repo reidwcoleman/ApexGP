@@ -233,7 +233,7 @@ export class Guest_ {
     let found = false;
     const fail = setTimeout(() => this.close(found
       ? "Found the room, but your network and the host's will not connect directly. Try another network (a phone hotspot often works)."
-      : 'Could not reach that room. Check the code, or the host may have left.'), 15000);
+      : 'Could not reach that room. Check the code, or the host may have left.'), 40000);
     this.peer.on('open', () => {
       const host = PREFIX + code.toUpperCase();
       const ctl = (this.ctl = this.peer.connect(host, { label: 'ctl', reliable: true, serialization: 'json' }));

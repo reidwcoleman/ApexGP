@@ -90,7 +90,7 @@ export class Net {
       c.on('close', () => this.gone());
     });
     p.on('error', () => fail('No crew answers to that code'));
-    setTimeout(() => fail('No answer yet. Check the code with your friend'), 15000);
+    setTimeout(() => fail('No answer yet. Check the code with your friend'), 40000);
   }
   private hi(): Msg {
     const { name, skin, kite, trail } = this.g.self();

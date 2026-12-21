@@ -11,7 +11,6 @@ const PREFIX = 'farafield-v1-';
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ICE: RTCIceServer[] = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
-  { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
 ];
 export const MAX_PLAYERS = 8;
 export const COLORS = ['#e2553a', '#2f7de1', '#2b8a57', '#d6a20f', '#8a4bd6', '#e0478f', '#1aa3a3', '#7a5a3a'];
@@ -89,7 +88,7 @@ export class RoomGuest {
 
   constructor(readonly code: string, name: string) {
     this.peer = new Peer({ config: { iceServers: ICE }, debug: 1 });
-    const fail = setTimeout(() => this.close('Could not reach that room. Check the code, or the host may have left.'), 15000);
+    const fail = setTimeout(() => this.close('Could not reach that room. Check the code, or the host may have left.'), 40000);
     this.peer.on('open', (id) => {
       this.id = id;
       const c = (this.conn = this.peer.connect(PREFIX + code.toUpperCase(), { label: 'ctl', reliable: true, serialization: 'json' }));
