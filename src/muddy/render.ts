@@ -1,124 +1,151 @@
 // Muddy Sunday: draws a match on a low-resolution canvas that is scaled up in whole pixels.
 import { Match, W, MID, type Body, type Sky } from './match.ts';
-import { ROUTES } from './playbook.ts';
-import { Ground, XS, YS, OX, TOP, WORLD_W, WORLD_H, wx, wy } from './field.ts';
-import { canvas, sprite, FW, FH, PADX, PADY } from './sprites.ts';
+import { Ground, XS, YS, OX, TOP, FIELD_H, WORLD_W, WORLD_H, wx, wy, letters, type Hour } from './field.ts';
+import { canvas, sprite, buildOf, mix, FOOT, MIDX, INK } from './sprites.ts';
 
-interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; col: string; s: number; flat?: boolean }
-const INK = '#1a1420';
+interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; col: string; s: number; flat?: boolean; puff?: boolean }
+const Z = 7, LAMP = '#ffc93c';
+export const RT = ['#ff7a59', '#5cc8ff', '#ffe066', '#a8ec6a', '#e09cff'];
 export class View {
-  g: CanvasRenderingContext2D; buf: HTMLCanvasElement; w = 480; h = 270; scale = 3; css = 1;
-  camX = 300; camY = 20; ground!: Ground; bits: Bit[] = []; shake = 0; roar = 0; time = 0; zoomed = false;
+  g: CanvasRenderingContext2D; w = 480; h = 270; scale = 3; css = 1; camX = 300; camY = 20; ground!: Ground; bits: Bit[] = []; trail: [number, number][] = []; shake = 0; roar = 0; time = 0; cut = 0; flash = 0;
   /** room the page's own panels take at the bottom, in css pixels */
   floor = 0;
-  constructor(public el: HTMLCanvasElement) { this.buf = el; this.g = el.getContext('2d', { alpha: false })!; this.resize(); }
+  constructor(public el: HTMLCanvasElement) { this.g = el.getContext('2d', { alpha: false })!; this.resize(); }
   resize() {
     const dpr = Math.min(3, devicePixelRatio || 1), W0 = innerWidth * dpr, H0 = innerHeight * dpr;
-    this.scale = Math.max(1, Math.round(W0 < H0 ? (H0 * 0.6) / WORLD_H : Math.min(H0 / 262, W0 / 380) + 0.15));
-    this.w = Math.ceil(W0 / this.scale); this.h = Math.ceil(H0 / this.scale); this.css = this.scale / dpr;
-    this.el.width = this.w; this.el.height = this.h; this.el.style.width = `${this.w * this.css}px`; this.el.style.height = `${this.h * this.css}px`; this.g.imageSmoothingEnabled = false;
+    this.scale = Math.max(1, Math.round(W0 < H0 ? (H0 * 0.62) / WORLD_H : Math.min(H0 / 358, W0 / 500)));
+    this.w = Math.ceil(W0 / this.scale); this.h = Math.ceil(H0 / this.scale); this.css = this.scale / dpr; this.el.width = this.w; this.el.height = this.h; this.el.style.width = `${this.w * this.css}px`; this.el.style.height = `${this.h * this.css}px`; this.g.imageSmoothingEnabled = false;
   }
-  load(m: Match, sky: Sky, host = 0) { this.ground = new Ground(m.teams[host].club, m.teams[1 - host].club, sky); this.bits = []; this.camX = wx(m.los) - this.w / 2; }
+  load(m: Match, sky: Sky, host: 0 | 1 = 0, hour: Hour = 'dusk', level = 2) { this.ground = new Ground(m.teams[host].club, m.teams[1 - host].club, sky, hour, level); this.ground.host = host; this.bits = []; this.snapCam(m); }
   toWorld(cx: number, cy: number) { return { x: (cx / this.css + this.camX - OX) / XS, y: (cy / this.css + this.camY - TOP) / YS }; }
-  toScreen(x: number, y: number, z = 0) { return { x: (wx(x) - this.camX) * this.css, y: (wy(y) - z * 6 - this.camY) * this.css }; }
+  toScreen(x: number, y: number, z = 0) { return { x: (wx(x) - this.camX) * this.css, y: (wy(y) - z * Z - this.camY) * this.css }; }
 
-  splash(x: number, y: number, n: number, col?: string[]) { const c = col ?? (this.ground.sky === 'snow' ? ['#ffffff', '#dfe9f2', '#8a7a72'] : ['#6f4e32', '#4a3223', '#86643f', '#4f9a4a']); for (let i = 0; i < n; i++) this.bits.push({ x, y, z: 0.3, vx: (Math.random() - 0.5) * 9, vy: (Math.random() - 0.5) * 7, vz: 3 + Math.random() * 7, t: 0.5 + Math.random() * 0.4, col: c[(Math.random() * c.length) | 0], s: Math.random() < 0.4 ? 2 : 1 }); }
-  confetti(cols: string[]) { for (let i = 0; i < 160; i++) { const p = this.toWorld(Math.random() * innerWidth, 0); this.bits.push({ x: p.x, y: p.y + Math.random() * 50, z: 18 + Math.random() * 25, vx: (Math.random() - 0.5) * 6, vy: 0, vz: -2, t: 3.4, col: cols[i % cols.length], s: 2, flat: true }); } }
+  splash(x: number, y: number, n: number, dx = 0) { const p = this.ground.pal, c = [p.wear[1], p.wear[2], p.wear[3], p.grass[1], mix(p.grass[0], '#ffffff', 0.2)]; for (let i = 0; i < n; i++) this.bits.push({ x, y, z: 0.2, vx: (Math.random() - 0.5) * 8 + dx * 3, vy: (Math.random() - 0.5) * 6, vz: 3 + Math.random() * 7, t: 0.45 + Math.random() * 0.4, col: c[(Math.random() * c.length) | 0], s: Math.random() < 0.45 ? 2 : 1 }); }
+  puff(x: number, y: number, n = 5) { for (let i = 0; i < n; i++) this.bits.push({ x: x + (Math.random() - 0.5), y: y + (Math.random() - 0.5) * 0.8, z: 0.2, vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.5) * 2, vz: 1, t: 0.32 + Math.random() * 0.2, col: mix(this.ground.pal.wear[1], '#ffffff', 0.45), s: 4, puff: true }); }
+  confetti(cols: string[]) { for (let i = 0; i < 190; i++) { const p = this.toWorld(Math.random() * innerWidth, 0); this.bits.push({ x: p.x, y: 2 + Math.random() * 50, z: 16 + Math.random() * 30, vx: (Math.random() - 0.5) * 5, vy: 0, vz: -2, t: 3.6, col: cols[i % cols.length], s: 2, flat: true }); } }
 
-  frame(m: Match, dt: number, alpha: { trail?: boolean } = {}) {
-    void alpha; this.time += dt; this.roar = Math.max(0, this.roar - dt * 0.35); this.shake = Math.max(0, this.shake - dt * 9);
-    const g = this.g, b = m.ball, dirn = m.dir(m.poss);
-    // the camera leads the play; before a snap it leans the way the ball is going
-    let fx = b.x, fy = b.y;
-    if (m.phase === 'live' && m.carrier && !(m.scrimmage && !m.runner)) { fx = b.x + dirn * 7; } else if (m.phase === 'live' && b.mode === 'air') { fx = b.x + (b.tx - b.x) * 0.45; fy = b.y + (b.ty - b.y) * 0.45; } else if (m.phase === 'huddle' || m.phase === 'set' || (m.phase === 'live' && m.scrimmage)) fx = b.x + dirn * 13;
-    else if (m.phase === 'kick') fx = m.kick.type === 'kickoff' || m.kick.type === 'punt' ? b.x + dirn * 14 : (b.x + (dirn > 0 ? 122 : -2)) / 2;
-    if (m.phase === 'live' && m.aiming && m.carrier) fx = m.carrier.x * 0.45 + m.aiming.x * 0.55;
-    const fl = this.floor / this.css, viewH = this.h - fl, tx = wx(fx) - this.w / 2, ty = wy(fy) - viewH * 0.56, k = 1 - Math.exp(-dt * (m.phase === 'live' ? 4.6 : 3.2));
-    this.camX += (tx - this.camX) * k; this.camY += ((m.o.user === -1 ? 0 : ty) - this.camY) * k;
-    this.camX = Math.max(0, Math.min(WORLD_W - this.w, this.camX)); if (WORLD_W < this.w) this.camX = (WORLD_W - this.w) / 2;
-    const maxY = WORLD_H - this.h + fl; this.camY = Math.max(0, Math.min(Math.max(0, maxY), this.camY));
-    const cx = Math.round(this.camX + (this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0)), cy = Math.round(this.camY + (this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0));
+  private aimAt(m: Match): [number, number] {
+    const b = m.ball, d = m.dir(m.poss); let fx = b.x, fy = b.y;
+    if (m.unit === 'fg' || m.unit === 'xp') return [m.phase === 'live' ? b.x + d * 6 : (b.x + (d > 0 ? 123 : -3)) / 2, MID - 4];
+    if (m.phase === 'kick') return [b.x + d * (m.kick.by === m.o.user ? 13 : 19), MID];
+    if (m.phase === 'live' && b.mode === 'air') { const u = Math.min(1, b.u * 1.25); fx = b.x + (b.tx - b.x) * 0.5 * u + d * 5; fy = b.y + (b.ty - b.y) * 0.5; } else if (m.phase === 'live' && m.carrier && (m.runner || !m.scrimmage)) { fx = b.x + d * 9 + m.carrier.vx * 0.25; fy = b.y + m.carrier.vy * 0.25; } else if (m.unit === 'scrimmage' && m.phase !== 'dead') { fx = Math.min(b.x, m.los) * (d > 0 ? 1 : 0) + Math.max(b.x, m.los) * (d < 0 ? 1 : 0) + d * 14; fy = m.phase === 'live' ? b.y : (b.y + MID) / 2; }
+    if (m.phase === 'live' && m.aiming && m.carrier) { fx = m.carrier.x * 0.42 + m.aiming.x * 0.58; fy = m.carrier.y * 0.6 + m.aiming.y * 0.4; }
+    return [fx, fy];
+  }
+  private clampCam() { const fl = this.floor / this.css, my = WORLD_H - this.h + fl; this.camX = WORLD_W < this.w ? (WORLD_W - this.w) / 2 : Math.max(0, Math.min(WORLD_W - this.w, this.camX)); this.camY = Math.max(0, Math.min(Math.max(0, my), this.camY)); }
+  /** jump straight to the next picture, for the cut between plays */
+  snapCam(m: Match) { const [x, y] = this.aimAt(m), vh = this.h - this.floor / this.css; this.camX = wx(x) - this.w / 2; this.camY = m.o.user === -1 ? 0 : wy(y) - vh * 0.63; this.clampCam(); }
 
-    // town, stands, pitch
-    g.fillStyle = '#241d34'; g.fillRect(0, 0, this.w, this.h);
-    const T = this.ground.town, px = Math.round(-cx * 0.35); for (let x = (px % T.width) - T.width; x < this.w; x += T.width) g.drawImage(T, x, -cy);
-    const fr = this.roar > 0.15 ? (((this.time * 7) | 0) % 2) + 1 : ((this.time * 1.2) | 0) % 4 === 0 ? 1 : 0;
-    this.lights(cx, cy); g.drawImage(this.ground.stands[fr], -cx, -cy); g.drawImage(this.ground.field, -cx, TOP - 8 - cy);
+  frame(m: Match, dt: number) {
+    this.time += dt; this.roar = Math.max(0, this.roar - dt * 0.35); this.shake = Math.max(0, this.shake - dt * 14); this.cut = Math.max(0, this.cut - dt); this.flash = Math.max(0, this.flash - dt);
+    const g = this.g, b = m.ball, G = this.ground, [fx, fy] = this.aimAt(m), vh = this.h - this.floor / this.css, live = m.phase === 'live', k = 1 - Math.exp(-dt * (live ? 5 : 3.6));
+    this.camX += (wx(fx) - this.w / 2 - this.camX) * k; this.camY += ((m.o.user === -1 ? 0 : wy(fy) - vh * 0.63) - this.camY) * k * (live ? 0.8 : 1); this.clampCam();
+    const jig = () => (this.shake > 0.2 ? (Math.random() - 0.5) * this.shake : 0), cx = Math.round(this.camX + jig()), cy = Math.round(this.camY + jig());
+    // sky, town, stands, pitch
+    if (cy < 124) { const T = G.town; g.fillStyle = G.pal.near; g.fillRect(0, 0, this.w, 130); for (let x = -((Math.round(cx * 0.3) % 900) + 900) % 900; x < this.w; x += 900) g.drawImage(T, x, -Math.round(cy * 0.92)); for (let x = -((Math.round(cx * 0.12 + this.time * 2) % 900) + 900) % 900; x < this.w; x += 900) g.drawImage(G.clouds, x, -cy + 4); }
+    const fr = this.roar > 0.15 ? (((this.time * 7) | 0) % 2) + 1 : ((this.time * 1.5) | 0) % 5 === 0 ? 1 : 0;
+    if (cy < TOP) { this.towers(cx, cy); g.drawImage(G.stands[fr], -cx, -cy); this.board(m, cx, cy); }
+    g.fillStyle = G.pal.grass[1]; g.fillRect(0, Math.max(0, TOP - 20 - cy), this.w, this.h); g.drawImage(G.field, -cx, TOP - 20 - cy);
+    // the last of the touchline people stand on the grass
+    if (cy < TOP) g.drawImage(G.stands[fr], 0, TOP - 22, WORLD_W, 22, -cx, TOP - 22 - cy, WORLD_W, 22);
     g.save(); g.translate(-cx, -cy);
-    this.posts(0, false); this.posts(120, false);
-    if (m.unit === 'scrimmage' && m.phase !== 'half' && m.phase !== 'final') { this.vline(m.los, '#4fb7ff'); if (Math.abs(m.first - (m.poss === 0 ? 110 : 10)) > 0.2) this.vline(m.first, '#ffc93c'); }
-    if (m.unit === 'scrimmage' && (m.phase === 'set' || m.phase === 'huddle') && m.userOff) this.routes(m);
-    // the one being moved, and where a ball will come down
-    const me = m.me; if (me && (m.phase === 'live' || m.phase === 'set' || m.phase === 'kick')) this.ring(me.x, me.y, '#ffc93c', 1.05 + Math.sin(this.time * 8) * 0.06);
-    if (b.mode === 'air' && m.phase === 'live' && !(m.unit === 'fg' || m.unit === 'xp')) { const s = 1.6 - Math.min(1, b.u) * 0.9; this.ring(b.tx, b.ty, '#ffffff', s); this.cross(b.tx, b.ty, '#ffffff'); }
+    const scr = m.unit === 'scrimmage' && m.phase !== 'half' && m.phase !== 'final', fd = Math.abs(m.first - (m.poss === 0 ? 110 : 10)) > 0.2; if (scr) { this.vline(m.los, '#3f9bff'); if (fd) this.vline(m.first, LAMP); this.chain(m.los, '#ff8a2a', false); if (fd) this.chain(m.first, '#ff8a2a', true); }
+    if (scr && (m.phase === 'set' || m.phase === 'huddle') && m.userOff) this.routes(m);
+    const me = m.me, hands = me && (live || m.phase === 'set' || m.phase === 'huddle'); if (hands) this.ring(me.x, me.y, LAMP, 1.02 + Math.sin(this.time * 7) * 0.05, 2);
+    if (b.mode === 'air' && live && !(m.unit === 'fg' || m.unit === 'xp')) { const s = 1.9 - Math.min(1, b.u) * 1.1; this.ring(b.tx, b.ty, INK, s + 0.09, 1); this.ring(b.tx, b.ty, '#ffffff', s, 1); this.cross(b.tx, b.ty, '#ffffff'); }
     if (m.aiming && m.carrier) this.arc(m);
-    // everyone, back to front
-    const list = [...m.bodies].sort((p, q) => p.y - q.y); let ballDrawn = false;
-    for (const p of list) this.shadow(p);
-    this.ballShadow(m);
-    for (const p of list) { if (!ballDrawn && b.mode !== 'held' && b.y < p.y - 0.4) { this.ball(m); ballDrawn = true; } this.person(m, p); }
-    if (!ballDrawn && b.mode !== 'held') this.ball(m);
-    if ((m.phase === 'set' || m.phase === 'live') && m.userOff && m.unit === 'scrimmage' && !m.thrown && !m.isRun) this.tags(m);
-    if (me && m.phase !== 'dead' && (m.phase === 'live' || m.phase === 'set')) { const x = Math.round(wx(me.x)), y = Math.round(wy(me.y)) - FH - 9 + Math.round(Math.sin(this.time * 6)); g.fillStyle = INK; g.fillRect(x - 4, y - 1, 9, 3); g.fillRect(x - 3, y + 2, 7, 1); g.fillRect(x - 2, y + 3, 5, 1); g.fillRect(x - 1, y + 4, 3, 1); g.fillStyle = '#ffc93c'; g.fillRect(x - 3, y, 7, 1); g.fillRect(x - 2, y + 1, 5, 1); g.fillRect(x - 1, y + 2, 3, 1); g.fillRect(x, y + 3, 1, 1); }
-    this.fx(dt); g.restore();
-    this.weather(dt, cx, cy);
+    this.post(0, true); this.post(120, true);
+    const list = [...m.bodies].sort((p, q) => p.y - q.y || p.key - q.key); for (const p of list) this.shadow(p); this.ballShadow(m); let done = b.mode === 'held' || b.mode === 'dead' && !scr && m.unit === 'scrimmage';
+    if (live && b.mode === 'air') { this.trail.push([wx(b.x), wy(b.y) - b.z * Z]); if (this.trail.length > 7) this.trail.shift(); } else this.trail.length = 0;
+    this.trail.forEach(([x, y], i) => { g.globalAlpha = i / 12; g.fillStyle = '#ffffff'; g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 2); }); g.globalAlpha = 1;
+    for (const p of list) { if (!done && b.y < p.y - 0.3) { this.ball(m); done = true; } this.person(m, p, list); } if (!done) this.ball(m);
+    this.post(0, false); this.post(120, false);
+    if ((m.phase === 'set' || m.phase === 'huddle' || live) && m.userOff && scr && !m.thrown && !m.isRun) this.tags(m);
+    if (hands) { const x = Math.round(wx(me.x)), y = Math.round(wy(me.y)) - 41 + Math.round(Math.sin(this.time * 7)); for (let i = 0; i < 5; i++) { g.fillStyle = INK; g.fillRect(x - 5 + i, y + i, 11 - i * 2, 2); } for (let i = 0; i < 4; i++) { g.fillStyle = i ? LAMP : '#ffe9a0'; g.fillRect(x - 4 + i, y + i, 9 - i * 2, 1); } }
+    this.fx(dt); g.drawImage(G.front, 0, TOP + FIELD_H + 20); g.restore();
+    const under = WORLD_H - cy; if (under < this.h) { g.fillStyle = '#151027'; g.fillRect(0, under, this.w, this.h - under); }
+    this.weather(cx, cy); if (G.pal.dim > 0.01) g.drawImage(G.shade, 0, 0, this.w, Math.min(this.h, under)); if (this.flash > 0) { g.globalAlpha = Math.min(0.5, this.flash * 4); g.fillStyle = '#fff6da'; g.fillRect(0, 0, this.w, this.h); g.globalAlpha = 1; }
+    // the cut: shutters slide away in the club's colours
+    if (this.cut > 0) { const u = 1 - this.cut / 0.3, n = 9, bw = Math.ceil(this.w / n) + 1; for (let i = 0; i < n; i++) { const q = Math.max(0, Math.min(1, u * 1.7 - i * 0.075)), hh = Math.round(this.h * (1 - q)); g.fillStyle = i & 1 ? '#17352f' : '#1d4239'; g.fillRect(i * bw, i & 1 ? 0 : this.h - hh, bw, hh); } }
   }
-  private lights(cx: number, cy: number) {
-    const g = this.g; for (let i = 0; i < 5; i++) { const x = Math.round(80 + i * 290 - cx * 0.8), y = 2 - cy; g.fillStyle = '#1f1830'; g.fillRect(x + 9, y + 8, 3, 40); g.fillRect(x, y, 21, 10); g.fillStyle = '#fff3c4'; for (let a = 0; a < 4; a++) for (let b = 0; b < 2; b++) g.fillRect(x + 2 + a * 5, y + 1 + b * 5, 3, 3); g.fillStyle = 'rgba(255,240,180,.09)'; g.fillRect(x - 8, y - 6, 37, 22); g.fillRect(x - 3, y - 2, 27, 14); }
+  private towers(cx: number, cy: number) {
+    const g = this.g, on = this.ground.hour !== 'day' || this.ground.sky !== 'clear'; for (let i = 0; i < 5; i++) { const x = Math.round(70 + i * 330 - cx * 0.94), y = -cy + 2; if (x < -60 || x > this.w + 60) continue; g.fillStyle = '#2c2742'; g.fillRect(x + 13, y + 16, 5, 110); g.fillStyle = '#4b4568'; g.fillRect(x + 13, y + 16, 1, 110); for (let k = 0; k < 9; k++) { g.fillStyle = '#4b4568'; g.fillRect(x + 13 + (k & 1 ? 3 : 0), y + 20 + k * 8, 2, 1); } if (on) { g.fillStyle = 'rgba(255,238,180,.07)'; g.fillRect(x - 18, y - 12, 67, 42); g.fillRect(x - 11, y - 8, 53, 34); g.fillRect(x - 5, y - 4, 41, 26); } g.fillStyle = INK; g.fillRect(x - 1, y - 1, 33, 18); g.fillStyle = '#4a4466'; g.fillRect(x, y, 31, 16); for (let a = 0; a < 5; a++) for (let b = 0; b < 2; b++) { g.fillStyle = on ? '#fff0b0' : '#c9d2dc'; g.fillRect(x + 2 + a * 6, y + 2 + b * 7, 4, 5); g.fillStyle = '#ffffff'; g.fillRect(x + 2 + a * 6, y + 2 + b * 7, 2, 2); } }
   }
-  private vline(x: number, col: string) { const g = this.g; g.globalAlpha = 0.75; g.fillStyle = col; g.fillRect(Math.round(wx(x)) - 1, TOP, 2, Math.round(W * YS)); g.globalAlpha = 1; }
-  private posts(x: number, _f: boolean) {
-    const g = this.g, X = Math.round(wx(x)), a = Math.round(wy(MID - 3.08)), b = Math.round(wy(MID + 3.08)); g.fillStyle = INK; g.fillRect(X - 1, wy(MID) - 20, 4, 22); g.fillStyle = '#ffc93c'; g.fillRect(X, wy(MID) - 19, 2, 20);
-    for (const y of [a, b]) { g.fillStyle = INK; g.fillRect(X - 1, y - 62, 4, 44); g.fillStyle = '#ffc93c'; g.fillRect(X, y - 61, 2, 43); g.fillStyle = '#e8503a'; g.fillRect(X + 2, y - 61, 5, 2); } g.fillStyle = INK; g.fillRect(X - 1, a - 19, 4, b - a + 3); g.fillStyle = '#ffc93c'; g.fillRect(X, a - 19, 2, b - a + 2);
+  private board(m: Match, cx: number, cy: number) {
+    const g = this.g, B = this.ground.board, x = B.x - cx, y = B.y - cy; if (x > this.w || x + B.w < 0 || y + B.h < 0) return; const h = this.ground.host, t = (s: 0 | 1) => m.teams[s], a = t(h), b = t((1 - h) as 0 | 1);
+    const num = (v: number, px: number) => { g.fillStyle = '#0b1b18'; g.fillRect(px, y + 17, 30, 19); const s = String(v); letters(g, s, px + 15 - (s.length * 6 - 1), y + 20, 2, '#ffe9a0'); };
+    letters(g, a.club.abbr, x + 11, y + 6, 1, '#f4f1e4'); letters(g, b.club.abbr, x + B.w - 28, y + 6, 1, '#f4f1e4'); num(m.score[h], x + 6); num(m.score[1 - h], x + B.w - 36); g.fillStyle = a.club.main; g.fillRect(x + 5, y + 6, 3, 7); g.fillStyle = b.club.main; g.fillRect(x + B.w - 8, y + 6, 3, 7);
+    const s = Math.ceil(m.clock), c1 = String((s / 60) | 0), c2 = String(s % 60).padStart(2, '0'); letters(g, c1, x + 45, y + 8, 1, LAMP, 2); g.fillStyle = LAMP; g.fillRect(x + 53, y + 12, 2, 2); g.fillRect(x + 53, y + 17, 2, 2); letters(g, c2, x + 58, y + 8, 1, LAMP, 2); g.fillRect(x + 73, y + 14, 1, 1); for (let i = 0; i < 4; i++) { g.fillStyle = i < m.q ? LAMP : '#2b5a4d'; g.fillRect(x + 45 + i * 9, y + 28, 6, 4); }
   }
-  private ring(x: number, y: number, col: string, r: number) { const g = this.g, X = wx(x), Y = wy(y), rx = r * 9, ry = r * 4.4; g.fillStyle = col; for (let a = 0; a < 6.283; a += 0.16) g.fillRect(Math.round(X + Math.cos(a) * rx), Math.round(Y + Math.sin(a) * ry), 1, 1); }
-  private cross(x: number, y: number, col: string) { const g = this.g, X = Math.round(wx(x)), Y = Math.round(wy(y)); g.fillStyle = col; g.fillRect(X - 2, Y, 5, 1); g.fillRect(X, Y - 1, 1, 3); }
-  private dots(x0: number, y0: number, x1: number, y1: number, col: string, off = 0) { const g = this.g, d = Math.hypot(x1 - x0, y1 - y0); g.fillStyle = col; for (let i = off; i < d; i += 5) { const t = i / d; g.fillRect(Math.round(x0 + (x1 - x0) * t), Math.round(y0 + (y1 - y0) * t), 2, 2); } }
-  private static RT = ['#ff7d5c', '#6fd3ff', '#ffe066', '#b7f07a', '#e6a4ff'];
+  private vline(x: number, col: string) { const g = this.g, X = Math.round(wx(x)); g.globalAlpha = 0.3; g.fillStyle = col; g.fillRect(X - 2, TOP, 5, FIELD_H); g.globalAlpha = 0.9; g.fillRect(X - 1, TOP, 2, FIELD_H); g.globalAlpha = 1; }
+  private chain(x: number, col: string, dot: boolean) { const g = this.g, X = Math.round(wx(x)), y = TOP - 8; g.fillStyle = INK; g.fillRect(X - 1, y - 26, 4, 28); g.fillStyle = col; g.fillRect(X, y - 25, 2, 26); g.fillStyle = INK; g.fillRect(X - 5, y - 36, 12, 12); g.fillStyle = col; g.fillRect(X - 4, y - 35, 10, 10); g.fillStyle = INK; if (dot) g.fillRect(X - 1, y - 32, 4, 4); else { g.fillRect(X, y - 33, 2, 6); } }
+  /** the goal: a padded post, a bar across the field and two uprights. The far half goes behind the players */
+  private post(x: number, back: boolean) {
+    const g = this.g, d = x ? 1 : -1, X = Math.round(wx(x)) + d * 16, a = Math.round(wy(MID - 3.08)), b = Math.round(wy(MID + 3.08)), bar = 23, sk = 11, main = this.ground.club.main, R = (px: number, py: number, w: number, h: number, c: string) => { g.fillStyle = c; g.fillRect(px, py, w, h); };
+    // the bar runs across the field, so it is drawn on the slant and the two uprights stand apart
+    const up = (px: number, y: number) => { R(px - 2, y - bar - 63, 6, 64, INK); R(px - 1, y - bar - 62, 4, 62, '#f5b92e'); R(px - 1, y - bar - 62, 1, 62, '#ffe48c'); R(px + 2, y - bar - 62, 1, 62, '#c07d12'); const f = Math.sin(this.time * 6 + y) > 0 ? 1 : 0; R(px + 3, y - bar - 62, 7, 2, '#e8503a'); R(px + 5, y - bar - 60 + f, 6, 1, '#b5321f'); };
+    if (back) { g.fillStyle = 'rgba(14,10,34,.3)'; g.fillRect(X - 5, Math.round(wy(MID)) - 1, 12, 4); up(X + sk, a); return; }
+    const m = Math.round(wy(MID)); R(X - 3, m - bar + 1, 8, bar + 1, INK); R(X - 2, m - bar + 1, 6, bar, main); R(X - 2, m - bar + 1, 2, bar, mix(main, '#ffffff', 0.35)); R(X + 2, m - bar + 1, 2, bar, mix(main, INK, 0.4)); const n = b - a; for (let k = 0; k <= n; k++) R(Math.round(X + sk - (k / n) * sk * 2) - 2, a - bar - 2 + k, 6, 5, INK); for (let k = 0; k <= n; k++) { const q = Math.round(X + sk - (k / n) * sk * 2); R(q - 1, a - bar - 1 + k, 4, 3, '#f5b92e'); R(q - 1, a - bar - 1 + k, 1, 1, '#ffe48c'); } up(X - sk, b);
+  }
+  private ring(x: number, y: number, col: string, r: number, th = 1) { const g = this.g, X = wx(x), Y = wy(y), rx = r * XS, ry = r * YS * 0.92; g.fillStyle = col; const n = Math.ceil(rx * 5); for (let i = 0; i < n; i++) { const a = (i / n) * 6.283; g.fillRect(Math.round(X + Math.cos(a) * rx), Math.round(Y + Math.sin(a) * ry), th, 1); } }
+  private cross(x: number, y: number, col: string) { const g = this.g, X = Math.round(wx(x)), Y = Math.round(wy(y)); g.fillStyle = col; g.fillRect(X - 3, Y, 7, 1); g.fillRect(X, Y - 2, 1, 5); }
+  private dots(x0: number, y0: number, x1: number, y1: number, col: string, off: number) { const g = this.g, d = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / (d || 1), uy = (y1 - y0) / (d || 1); for (const [c, o] of [[INK, 1], [col, 0]] as [string, number][]) { g.fillStyle = c; for (let i = off; i < d; i += 7) { const X = Math.round(x0 + ux * i), Y = Math.round(y0 + uy * i); g.fillRect(X - 1 + o, Y - 1 + o, 3, 2); } } }
+  private head(x: number, y: number, dx: number, dy: number, col: string) { const g = this.g; for (const [c, o] of [[INK, 1], [col, 0]] as [string, number][]) { g.fillStyle = c; for (let i = 0; i < 6; i++) for (const s of [-1, 1]) g.fillRect(Math.round(x - dx * i - dy * i * s) + o, Math.round(y - dy * i + dx * i * s) + o, 2, 2); } }
   private routes(m: Match) {
-    const off = (this.time * 14) % 5, d = m.dir(m.poss);
-    if (m.isRun) { const rb = m.bodies.find((b) => b.role === 'RB' && b.side === m.poss)!, hx = wx(m.los + d * 1), hy = wy(Math.max(3, Math.min(W - 3, m.spotY + (m.play.gap ?? 0)))); this.dots(wx(rb.hx), wy(rb.hy), hx, hy, '#ffc93c', off); this.dots(hx, hy, hx + d * 50, hy, '#ffc93c', off); this.head(hx + d * 50, hy, d, 0, '#ffc93c'); return; }
-    for (const b of m.bodies) if (b.elig >= 0 && b.side === m.poss && b.route.length) {
-      const col = View.RT[b.elig]; let x = wx(b.hx), y = wy(b.hy), lx = 1, ly = 0;
-      for (const [rx, ry] of b.route) { const nx = wx(Math.max(1, Math.min(119, rx))), ny = wy(ry); this.dots(x, y, nx, ny, col, off); const l = Math.hypot(nx - x, ny - y) || 1; lx = (nx - x) / l; ly = (ny - y) / l; x = nx; y = ny; }
-      if (b.stopRt) { this.g.fillStyle = col; this.g.fillRect(x - 2, y - 2, 5, 5); } else this.head(x, y, lx, ly, col);
-    }
-    void ROUTES;
+    const off = (this.time * 16) % 7, d = m.dir(m.poss);
+    if (m.isRun) { const rb = m.bodies.find((b) => b.role === 'RB' && b.side === m.poss)!, hx = wx(m.los + d), hy = wy(Math.max(3, Math.min(W - 3, m.spotY + (m.play.gap ?? 0)))); this.dots(wx(rb.hx), wy(rb.hy), hx, hy, LAMP, off); this.dots(hx, hy, hx + d * 66, hy, LAMP, off); this.head(hx + d * 66, hy, d, 0, LAMP); return; }
+    for (const b of m.bodies) if (b.elig >= 0 && b.side === m.poss && b.route.length) { const c = RT[b.elig]; let x = wx(b.hx), y = wy(b.hy), lx = 1, ly = 0; for (const [rx, ry] of b.route) { const nx = wx(Math.max(1, Math.min(119, rx))), ny = wy(ry); this.dots(x, y, nx, ny, c, off); const l = Math.hypot(nx - x, ny - y) || 1; lx = (nx - x) / l; ly = (ny - y) / l; x = nx; y = ny; } if (b.stopRt) { this.g.fillStyle = INK; this.g.fillRect(x - 3, y - 3, 8, 8); this.g.fillStyle = c; this.g.fillRect(x - 3, y - 3, 7, 7); } else this.head(x, y, lx, ly, c); }
   }
-  private head(x: number, y: number, dx: number, dy: number, col: string) { const g = this.g; g.fillStyle = col; for (let i = 0; i < 5; i++) { const w = i; g.fillRect(Math.round(x - dx * i - dy * w), Math.round(y - dy * i + dx * w), 2, 2); g.fillRect(Math.round(x - dx * i + dy * w), Math.round(y - dy * i - dx * w), 2, 2); } }
   private tags(m: Match) {
-    const g = this.g; for (const b of m.bodies) if (b.elig >= 0 && b.side === m.poss && b.route.length) { const x = Math.round(wx(b.x)) - 3, y = Math.round(wy(b.y)) - FH - 9; g.fillStyle = INK; g.fillRect(x - 1, y - 1, 9, 9); g.fillStyle = View.RT[b.elig]; g.fillRect(x, y, 7, 7); g.fillStyle = INK; const N = ['010110010010111', '110001010100111', '110001010001110', '101101111001001', '111100110001110'][b.elig]; for (let k = 0; k < 15; k++) if (N[k] === '1') g.fillRect(x + 2 + (k % 3), y + 1 + ((k / 3) | 0), 1, 1); }
+    const g = this.g, N = ['010110010010111', '110001010100111', '110001010001110', '101101111001001', '111100110001110'], hot = m.aimHot;
+    for (const b of m.bodies) if (b.elig >= 0 && b.side === m.poss && b.route.length) { const x = Math.round(wx(b.x)) - 5, y = Math.round(wy(b.y)) - 45, on = hot === b.elig; g.fillStyle = on ? '#ffffff' : INK; g.fillRect(x - 1, y - 1, 13, 12); g.fillRect(x + 4, y + 11, 3, 2); g.fillStyle = RT[b.elig]; g.fillRect(x, y, 11, 10); g.fillStyle = mix(RT[b.elig], '#ffffff', 0.5); g.fillRect(x, y, 11, 1); g.fillStyle = INK; for (let k = 0; k < 15; k++) if (N[b.elig][k] === '1') g.fillRect(x + 4 + (k % 3), y + 3 + ((k / 3) | 0), 1, 1); if (on) this.ring(b.x, b.y, '#8dff7a', 1.15, 2); }
   }
   private arc(m: Match) {
     const q = m.carrier!, a = m.aiming!, max = 34 + q.who.pow * 0.3; let dx = a.x - q.x, dy = a.y - q.y; const d0 = Math.hypot(dx, dy), d = Math.min(d0, max); if (d0 > 0) { dx *= d / d0; dy *= d / d0; }
-    const ap = 0.8 + d * 0.15, n = Math.max(6, (d * 0.8) | 0), g = this.g, off = (this.time * 3) % 1;
-    for (let i = 0; i < n; i++) { const u = (i + off) / n, z = 2 + (1.2 - 2) * u + 4 * ap * u * (1 - u), x = Math.round(wx(q.x + dx * u)), y = Math.round(wy(q.y + dy * u) - z * 6); g.fillStyle = INK; g.fillRect(x - 1, y - 1, 4, 4); g.fillStyle = '#fff7e0'; g.fillRect(x, y, 2, 2); }
-    this.ring(q.x + dx, q.y + dy, INK, 1.42); this.ring(q.x + dx, q.y + dy, '#ffc93c', 1.3); this.cross(q.x + dx, q.y + dy, '#ffc93c');
+    const ap = 0.8 + d * 0.15, n = Math.max(6, (d * 0.75) | 0), g = this.g, off = (this.time * 3) % 1, col = m.aimHot >= 0 ? '#8dff7a' : LAMP;
+    for (let i = 0; i < n; i++) { const u = (i + off) / n, z = 2 - 0.8 * u + 4 * ap * u * (1 - u), x = Math.round(wx(q.x + dx * u)), y = Math.round(wy(q.y + dy * u) - z * Z); g.fillStyle = INK; g.fillRect(x - 2, y - 2, 5, 5); g.fillStyle = '#fff9e6'; g.fillRect(x - 1, y - 1, 3, 3); }
+    this.ring(q.x + dx, q.y + dy, INK, 1.5, 2); this.ring(q.x + dx, q.y + dy, col, 1.36, 2); this.cross(q.x + dx, q.y + dy, col);
   }
-  private shadow(p: Body) { const g = this.g, x = Math.round(wx(p.x)), y = Math.round(wy(p.y)), w = p.st === 'down' || p.st === 'dive' ? 9 : 6; g.fillStyle = 'rgba(16,10,30,.34)'; g.fillRect(x - w, y - 1, w * 2, 3); g.fillRect(x - w + 2, y - 2, w * 2 - 4, 5); }
-  private person(m: Match, p: Body) {
-    const v = Math.hypot(p.vx, p.vy), has = m.carrier === p && m.ball.mode === 'held', team = m.teams[p.side], kit = team.kitAway ? team.club.away : team.club.home; let f = 'stand', face = p.face, bob = 0;
-    const st = ((p.step * 2) | 0) & 3;
-    if (p.st === 'dive') f = 'dive'; else if (p.st === 'down') f = 'down'; else if (p.st === 'cheer') { f = `cheer${((this.time * 5 + p.key) | 0) & 1}`; bob = Math.abs(Math.sin(this.time * 9 + p.key)) * 4; } else if (p.jump > 0) { f = 'catch'; bob = Math.sin(Math.min(1, p.jump / 0.42) * Math.PI) * 9; } else if (p.st === 'spin') { f = has ? 'ball1' : 'run1'; face = (((this.time * 16) | 0) & 1 ? 1 : -1) as 1 | -1; } else if (p.eng) f = `block${((this.time * 6 + p.key) | 0) & 1}`; else if (m.passer === p && m.thrown && m.liveT < 6 && m.ball.mode === 'air' && m.ball.u < 0.5 && !m.ball.kick) f = 'throw'; else if (m.ball.mode === 'air' && !m.ball.kick && (m.target === p) && m.ball.u > 0.7) f = 'catch'; else if (v > 0.9) { f = `${has ? 'ball' : 'run'}${st}`; bob = st & 1 ? 1 : 0; } else if (has) f = 'hold'; else if ((m.phase === 'set' || m.phase === 'huddle') && m.unit === 'scrimmage' && ['OL', 'DL', 'WR', 'LB', 'TE'].includes(p.role) && Math.hypot(p.hx - p.x, p.hy - p.y) < 0.3) f = 'ready';
-    const s = sprite(kit, f, p.who.tone, face, p.mud), low = f === 'dive' || f === 'down';
-    this.g.drawImage(s, Math.round(wx(p.x) - s.width / 2), Math.round(wy(p.y) - (low ? s.height / 2 + 2 : FH + PADY - 1) - bob - (f === 'dive' ? 3 : 0)));
-    void PADX; void FW;
-    if (p.st === 'stun') { this.g.fillStyle = '#ffe066'; for (let i = 0; i < 3; i++) { const a = this.time * 7 + i * 2.1; this.g.fillRect(Math.round(wx(p.x) + Math.cos(a) * 7), Math.round(wy(p.y) - FH - 2 + Math.sin(a) * 2), 1, 1); } }
+  private shadow(p: Body) { const g = this.g, x = Math.round(wx(p.x)), y = Math.round(wy(p.y)), lie = p.st === 'down' || p.st === 'dive', w = lie ? 13 : 8; g.fillStyle = this.ground.sky === 'snow' ? 'rgba(50,80,120,.28)' : 'rgba(12,14,34,.34)'; g.fillRect(x - w, y - 1, w * 2, 3); g.fillRect(x - w + 2, y - 2, w * 2 - 4, 5); if (!lie) g.fillRect(x - w + 5, y - 3, w * 2 - 10, 7); }
+
+  /** which pose fits what this player is doing right now */
+  private pose(m: Match, p: Body): [string, 1 | -1, number] {
+    const v = Math.hypot(p.vx, p.vy), b = m.ball, has = m.carrier === p && b.mode === 'held', T = this.time, live = m.phase === 'live', leg = ((p.step * 3.2) | 0) & 7, face = p.face, ph = ((T * 6 + p.key) | 0) & 1;
+    if (p.st === 'dive') return ['dive', face, 5]; if (p.st === 'down') { if (p.age < 0.07) return ['fall0', face, 3]; if (p.age < 0.15) return ['fall1', face, 1]; if (live && p.t < 0.3 && p.t > 0) return ['rise', face, 0]; return [p.key % 3 === 0 ? 'down1' : 'down0', face, 0]; }
+    if (p.st === 'cheer') { if (p.age < 0.4 && p === m.scorer) return ['spike', face, 0]; const j = Math.abs(Math.sin(T * 8 + p.key)); return [j > 0.4 ? 'up1' : 'up0', face, j * 6]; }
+    if (p.jump > 0) return ['jump', face, Math.sin(Math.min(1, p.jump / 0.42) * Math.PI) * 11];
+    if (p.st === 'spin') return [`${has ? 'carry' : 'run'}${(p.age * 26) & 7}`, ((p.age * 13) | 0) & 1 ? (-face as 1 | -1) : face, 1]; if (p.st === 'juke') return [p.age < 0.11 ? 'juke0' : 'juke1', face, p.age < 0.11 ? 1 : 0]; if (p.st === 'stun') return [p.age < 0.25 ? 'rise' : 'crouch', face, 0];
+    if (p.eng) return [`block${ph}`, face, 0];
+    if (live && p.role === 'K' && this.kicked(m)) { if (m.liveT < 0.1) return ['kick0', face, 0]; if (m.liveT < 0.55) return ['kick1', face, 0]; } if (p.role === 'HOLD') return ['knee', face, 0];
+    if (p === m.passer && m.scrimmage && live) {
+      if (m.thrown) { if (m.sinceThrow < 0.13) return ['throw0', face, 0]; if (m.sinceThrow < 0.55) return ['throw1', face, 0]; } else if (m.isRun && !m.handed) return ['hand', face, 0]; else if (!m.runner && has) { if (m.aiming) return ['wind', face, 0]; if (v < 4.4) return [v < 0.6 ? `qb${((T * 4) | 0) & 1}` : `qb${leg >> 1 & 1}`, face, leg & 2 ? 1 : 0]; }
+    }
+    if (live && b.mode === 'air' && !b.kick && b.u > 0.5 && (p === m.target || p === m.me)) { const d = Math.hypot(p.x - b.x, p.y - b.y); if (d < 3.4) return [b.z > 2.1 ? 'catch0' : 'catch1', face, 0]; } if (live && b.kick && b.mode === 'air' && p.role === 'RET' && b.u > 0.8) return ['catch0', face, 0];
+    if (has && v > 0.9) { const near = m.bodies.some((o) => o.side !== p.side && !o.eng && o.st !== 'down' && Math.hypot(o.x - p.x, o.y - p.y) < 1.9 && (o.x - p.x) * p.face > 0); return [`${near ? 'stiff' : 'carry'}${leg}`, face, 0]; }
+    if (v > 0.9) { const c = m.carrier; if (live && c && c.side !== p.side && Math.hypot(c.x - p.x, c.y - p.y) < 1.6) return ['wrap', c.x > p.x ? 1 : -1, 0]; return [`run${leg}`, face, 0]; }
+    if (has) return ['hold', face, 0]; if (m.phase === 'dead' && p.age > 0.2) return [p.key % 5 === 0 ? 'hips' : p.key % 7 === 1 ? 'sad' : `stand${((T * 2 + p.key * 0.7) | 0) & 1}`, face, 0];
+    if (m.phase === 'huddle' || m.phase === 'set' || (m.phase === 'kick' && m.unit !== 'kickoff')) { if (p.role === 'OL' || p.role === 'DL') return ['three', face, 0]; if (p.role === 'WR' || p.role === 'TE') return ['ready', face, 0]; if (p.role !== 'K') return [p.role === 'QB' ? 'under' : ((T * 2 + p.key * 0.37) | 0) & 3 ? 'crouch' : 'ready', face, 0]; }
+    return [`stand${((T * 2.2 + p.key * 0.61) | 0) & 1}`, face, 0];
   }
-  private ballShadow(m: Match) { const b = m.ball; if (b.mode === 'held') return; const g = this.g; g.fillStyle = 'rgba(16,10,30,.4)'; g.fillRect(Math.round(wx(b.x)) - 3, Math.round(wy(b.y)), 6, 2); }
+  private kicked(m: Match) { return m.unit !== 'scrimmage' && m.ball.kick; }
+  private person(m: Match, p: Body, _l: Body[]) {
+    const team = m.teams[p.side], kit = team.kitAway ? team.club.away : team.club.home, [f, face, up] = this.pose(m, p), s = sprite(kit, { tone: p.who.tone, num: p.who.num, build: buildOf(p.who.pos) }, f, face, p.mud), g = this.g, x = Math.round(wx(p.x)), y = Math.round(wy(p.y) - up);
+    g.drawImage(s, x - (face === 1 ? MIDX : s.width - MIDX), y - FOOT); if (p.st === 'stun') for (let i = 0; i < 3; i++) { const a = this.time * 8 + i * 2.1; g.fillStyle = INK; g.fillRect(Math.round(x + Math.cos(a) * 9) - 1, Math.round(y - 32 + Math.sin(a) * 3) - 1, 4, 4); g.fillStyle = '#ffe066'; g.fillRect(Math.round(x + Math.cos(a) * 9), Math.round(y - 32 + Math.sin(a) * 3), 2, 2); }
+  }
+  private ballShadow(m: Match) { const b = m.ball; if (b.mode === 'held') return; const g = this.g, w = Math.max(2, 5 - b.z * 0.15); g.fillStyle = 'rgba(12,12,34,.45)'; g.fillRect(Math.round(wx(b.x) - w), Math.round(wy(b.y)), Math.round(w * 2), 2); }
   private ball(m: Match) {
-    const g = this.g, b = m.ball, x = Math.round(wx(b.x)), y = Math.round(wy(b.y) - b.z * 6), tilt = b.mode === 'dead' ? 0 : b.zip ? 0 : ((this.time * 14) | 0) & 3; g.fillStyle = INK;
-    if (tilt === 1 || tilt === 3) { g.fillRect(x - 3, y - 5, 6, 9); g.fillStyle = '#a65a2a'; g.fillRect(x - 2, y - 4, 4, 7); g.fillStyle = '#f7ecd8'; g.fillRect(x - 1, y - 2, 1, 3); } else { g.fillRect(x - 5, y - 3, 10, 5); g.fillRect(x - 3, y - 4, 6, 7); g.fillStyle = '#a65a2a'; g.fillRect(x - 4, y - 2, 8, 3); g.fillRect(x - 2, y - 3, 4, 5); g.fillStyle = '#f7ecd8'; g.fillRect(x - 1, y - 2, 3, 1); }
+    const g = this.g, b = m.ball, x = Math.round(wx(b.x)), y = Math.round(wy(b.y) - b.z * Z) - 2; let a = 0; if (b.mode === 'air' && !b.kick) { const vx = (b.tx - b.x0) * XS, vz = -((1.2 - b.z0) + 4 * b.apex * (1 - 2 * b.u)) * Z + (b.ty - b.y0) * YS; a = Math.atan2(vz, vx); } else if (b.mode === 'air' || (b.mode === 'loose' && Math.hypot(b.vx, b.vy, b.vz) > 1)) a = this.time * 13; const c = Math.cos(a), s = Math.sin(a), lace = ((this.time * 18) | 0) & 1;
+    for (let pass = 0; pass < 2; pass++) for (let j = -7; j <= 7; j++) for (let i = -7; i <= 7; i++) { const u = i * c + j * s, v = -i * s + j * c, d = (u * u) / 23 + (v * v) / 8.2, e = (u * u) / 35 + (v * v) / 15; if (pass === 0) { if (e <= 1) { g.fillStyle = INK; g.fillRect(x + i, y + j, 1, 1); } } else if (d <= 1) { g.fillStyle = Math.abs(v) < 0.6 && Math.abs(u) < 2 && (lace || b.mode !== 'air') ? '#fff4de' : Math.abs(Math.abs(u) - 3.3) < 0.6 ? '#f0dfc4' : v < -0.6 ? '#cf8049' : v > 1.2 ? '#7a3c1a' : '#a65a2a'; g.fillRect(x + i, y + j, 1, 1); } }
   }
   private fx(dt: number) {
     const g = this.g; this.bits = this.bits.filter((p) => (p.t -= dt) > 0);
-    for (const p of this.bits) { if (p.flat) { p.vx += (Math.random() - 0.5) * 20 * dt; p.z += p.vz * dt * 3; if (p.z < 0) { p.z = 0; p.vz = 0; p.vx = 0; } } else { p.vz -= 26 * dt; p.z += p.vz * dt; if (p.z < 0) { p.z = 0; p.vx = p.vy = p.vz = 0; } } p.x += p.vx * dt; p.y += p.vy * dt; g.fillStyle = p.col; g.fillRect(Math.round(wx(p.x)), Math.round(wy(p.y) - p.z * 6), p.s, p.s); }
+    for (const p of this.bits) { if (p.flat) { p.vx += (Math.random() - 0.5) * 20 * dt; p.z += p.vz * dt * 3; if (p.z < 0) { p.z = 0; p.vz = 0; p.vx = 0; } } else if (!p.puff) { p.vz -= 26 * dt; p.z += p.vz * dt; if (p.z < 0) { p.z = 0; p.vx = p.vy = p.vz = 0; } } else p.z += p.vz * dt; p.x += p.vx * dt; p.y += p.vy * dt; const s = p.puff ? Math.max(1, Math.round(p.t * 11)) : p.s; g.globalAlpha = p.puff ? 0.55 : 1; g.fillStyle = p.col; const X = Math.round(wx(p.x) - s / 2), Y = Math.round(wy(p.y) - p.z * Z - s / 2); g.fillRect(X, Y, s, p.flat && ((p.t * 9) | 0) & 1 ? 1 : s); } g.globalAlpha = 1;
   }
-  private weather(dt: number, cx: number, cy: number) {
-    const g = this.g, s = this.ground.sky; void dt;
-    if (s === 'rain') { g.fillStyle = 'rgba(190,215,240,.42)'; for (let i = 0; i < 130; i++) { const sp = 330 + (i % 5) * 40, x = (((i * 97.3 - this.time * 90 - cx * 0.9) % (this.w + 20)) + this.w + 20) % (this.w + 20), y = (i * 53.7 + this.time * sp - cy) % (this.h + 12); g.fillRect(Math.round(x), Math.round(y) - 6, 1, 6); } g.fillStyle = 'rgba(20,34,66,.16)'; g.fillRect(0, 0, this.w, this.h); }
-    if (s === 'snow') { g.fillStyle = '#ffffff'; for (let i = 0; i < 110; i++) { const sp = 22 + (i % 7) * 7, x = (((i * 71.1 + Math.sin(this.time * 0.8 + i) * 14 - cx * 0.9) % this.w) + this.w) % this.w, y = (i * 37.9 + this.time * sp - cy) % this.h; g.fillRect(Math.round(x), Math.round(y < 0 ? y + this.h : y), i % 3 ? 1 : 2, i % 3 ? 1 : 2); } }
-    if (s === 'fog') for (let i = 0; i < 4; i++) { const [y, hh] = [i * 62 + Math.sin(this.time * 0.3 + i) * 10, 40]; g.fillStyle = `rgba(214,222,214,${0.1 + (i & 1) * 0.05})`; g.fillRect(0, Math.round(y - cy * 0.4), this.w, hh); }
+  private weather(cx: number, cy: number) {
+    const g = this.g, s = this.ground.sky, w = this.w, h = this.h, md = (a: number, b: number) => ((a % b) + b) % b;
+    if (s === 'rain') { for (let i = 0; i < 170; i++) { const sp = 420 + (i % 5) * 60, x = md(i * 97.3 - this.time * 120 - cx * 0.95, w + 20), y = md(i * 53.7 + this.time * sp - cy, h + 14), n = 5 + (i % 3) * 2; g.fillStyle = i % 3 ? 'rgba(190,214,240,.34)' : 'rgba(225,238,250,.5)'; for (let k = 0; k < n; k++) g.fillRect(Math.round(x + (n - k) * 0.28), Math.round(y) - n + k, 1, 1); } g.fillStyle = 'rgba(214,232,246,.5)'; for (let i = 0; i < 26; i++) { const t = (this.time * 3 + i * 0.37) % 1, k = Math.floor(this.time * 3 + i * 0.37), x = md(k * 71.7 + i * 131 - cx, w), y = TOP + md(k * 37.1 + i * 59, FIELD_H) - cy, r = Math.round(t * 4); g.fillRect(Math.round(x - r), Math.round(y), 1, 1); g.fillRect(Math.round(x + r), Math.round(y), 1, 1); } }
+    if (s === 'snow') for (let i = 0; i < 150; i++) { const sp = 22 + (i % 7) * 8, x = md(i * 71.1 + Math.sin(this.time * 0.8 + i) * 16 - cx * 0.95, w), y = md(i * 37.9 + this.time * sp - cy, h), z = i % 4 ? 1 : 2; g.fillStyle = i % 4 ? '#f4f8fb' : '#ffffff'; g.fillRect(Math.round(x), Math.round(y), z, z); }
+    if (s === 'fog') for (let i = 0; i < 5; i++) { const y = i * 74 + Math.sin(this.time * 0.25 + i) * 12 - md(cy * 0.6, 74); for (let r = 0; r < 3; r++) { g.fillStyle = `rgba(222,228,220,${0.07 + (i & 1) * 0.03})`; g.fillRect(0, Math.round(y + r * 7), w, 46 - r * 14); } }
   }
 }
 export { canvas };

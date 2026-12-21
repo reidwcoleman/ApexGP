@@ -11,7 +11,7 @@ function part(hard) {
     if (i % 20 === 0) m = new Match({ club: CLUBS[0], squad: makeSquad(68) }, { club: CLUBS[7], squad: makeSquad(68) }, { quarter: 1e6, sky: 'clear', user: 0, hard });
     const mode = i % 3; m.phase = 'dead'; m.newSeries(mode === 2 ? 1 : 0, mode === 2 ? 75 : 45); m.evs.length = 0; Object.assign(c, { mx: 0, my: 0, act: false });
     const call = CALLS[(Math.random() * 6) | 0]; if (mode === 2) m.chooseCall(call); else m.choose(mode === 1 ? m.offer[0] : m.offer[1 + ((Math.random() * 3) | 0)]);
-    let t = 0; while (m.phase === 'set' && t++ < 600) { c.act = mode !== 2 && t > 60; m.step(1 / 60, c); } c.act = false;
+    let t = 0; while (m.phase === 'huddle' && t++ < 900) { c.act = t > 60; m.step(1 / 60, c); } c.act = false;
     const los = m.los, blind = Math.random() < 0.3, when = 1.1 + Math.random() * 0.5, before = m.teams[0].squad.map((p) => p.tkl ?? 0); let who = null, hx = 0, hy = 0, int = false, td = false; t = 0;
     while (m.phase === 'live' && t++ < 1500) {
       c.act = false; c.swap = false;
@@ -19,10 +19,10 @@ function part(hard) {
         let best = -1, bs = -1; for (const b of m.bodies) if (b.elig >= 0 && b.route.length) { const p = m.lead(b, true); let o = 9; for (const q of m.bodies) if (q.side === 1) o = Math.min(o, Math.hypot(q.x + q.vx * 0.5 - p[0], q.y + q.vy * 0.5 - p[1])); o += (Math.random() - 0.5) * 1.4; if (o > bs) { bs = o; best = b.elig; } }
         if (blind) m.throwAt(m.bodies.filter((b) => b.elig >= 0 && b.route.length)[(Math.random() * 4) | 0]?.elig ?? 0); else if (bs > 3.6 - m.liveT * 0.6) m.throwAt(best);
       }
-      if (m.carrier?.side === 0 && m.runner) { if (t % 14 === 0) { let u = 0; for (const q of m.bodies) if (q.side === 1 && q.x > m.carrier.x - 1 && Math.hypot(q.x - m.carrier.x, q.y - m.carrier.y) < 7) u += q.y > m.carrier.y ? -1 : 1; c.my = Math.sign(u); } c.mx = c.my ? 0.6 : 0; if (m.bodies.some((q) => q.side === 1 && !q.eng && Math.hypot(q.x - m.carrier.x, q.y - m.carrier.y) < 1.9)) c.act = Math.random() < 0.12; } else if (m.poss === 1 && m.me) {
+      if (m.carrier?.side === 0 && m.runner) { if (t % 14 === 0) { let u = 0; for (const q of m.bodies) if (q.side === 1 && q.x > m.carrier.x - 1 && Math.hypot(q.x - m.carrier.x, q.y - m.carrier.y) < 7) u += q.y > m.carrier.y ? -1 : 1; c.my = Math.sign(u); } c.mx = c.my ? 0.6 : 0; c.juke = 0; const near = m.bodies.find((q) => q.side === 1 && !q.eng && q.st !== 'down' && Math.hypot(q.x - m.carrier.x, q.y - m.carrier.y) < 1.9); if (near && Math.random() < 0.1) { if (Math.random() < 0.5) c.act = true; else c.juke = near.y > m.carrier.y ? -1 : 1; } } else if (m.poss === 1 && m.me) {
         const b = m.carrier ?? { x: m.ball.tx, y: m.ball.ty, vx: 0, vy: 0 }; if (t % 9 === 0) { hx = b.x + b.vx * 0.3 - m.me.x; hy = b.y + b.vy * 0.3 - m.me.y; } const l = Math.hypot(hx, hy) || 1; if (m.liveT > 0.35) { c.mx = hx / l; c.my = hy / l; } const d = Math.hypot(b.x - m.me.x, b.y - m.me.y);
         if (m.me.eng) { if (t % 10 === 0) m.shed(); } else if (m.carrier && d < 2 && t % 10 === 0) c.act = true; if (d > 10 && t % 50 === 0) c.swap = true; who = m.me.who;
-      } else { c.mx = c.my = 0; }
+      } else { c.mx = c.my = 0; c.juke = 0; }
       m.step(1 / 60, c); for (const e of m.evs.splice(0)) { if (e.t === 'int') int = true; if (e.t === 'td') td = true; }
     }
     if (m.phase === 'live') continue; const caught = m.stats[0].comp; m.stats[0].comp = 0; const g = m.ball.x - los;

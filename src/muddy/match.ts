@@ -9,7 +9,7 @@ export const W = 53.3, MID = 26.65;
 export type Sky = 'clear' | 'rain' | 'snow' | 'fog';
 export type Phase = 'huddle' | 'set' | 'live' | 'kick' | 'dead' | 'pat' | 'half' | 'final';
 export type Unit = 'scrimmage' | 'kickoff' | 'punt' | 'fg' | 'xp';
-type St = 'up' | 'stun' | 'dive' | 'down' | 'spin' | 'cheer';
+type St = 'up' | 'stun' | 'dive' | 'down' | 'spin' | 'juke' | 'cheer';
 
 export interface Body {
   key: number; side: Side; who: Player; role: string; x: number; y: number; vx: number; vy: number; face: 1 | -1;
@@ -19,9 +19,12 @@ export interface Body {
   // defence
   job: Job | null; read: number; lagx: number; lagy: number; immune: number; tryT: number; jump: number;
   eng: Body | null; engT: number; tried: boolean;
+  /** seconds in the present state, for the drawing */
+  age: number; was: St;
 }
 export interface Ball { x: number; y: number; z: number; mode: 'held' | 'air' | 'loose' | 'dead'; x0: number; y0: number; tx: number; ty: number; z0: number; u: number; T: number; apex: number; vx: number; vy: number; vz: number; kick: boolean; zip: boolean }
-export interface Ctl { mx: number; my: number; act: boolean; swap: boolean }
+/** juke: -1 cut up the screen, 1 cut down it. lay: throw yourself forward */
+export interface Ctl { mx: number; my: number; act: boolean; swap: boolean; juke?: -1 | 0 | 1; lay?: boolean }
 export interface Team { club: Club; squad: Player[]; kitAway?: boolean }
 export interface Stat { yds: number; pass: number; rush: number; first: number; tos: number; sacks: number; plays: number; comp: number; att: number }
 export interface Ev { t: string; side?: Side; x?: number; y?: number; text?: string; sub?: string; who?: Player; n?: number; good?: boolean }
@@ -55,6 +58,8 @@ export class Match {
   runner = false; handed = false; thrown = false; liveT = 0; scrimmage = true;
   passer: Body | null = null; target: Body | null = null; snapX = 0;
   gas = 1; aiming: { x: number; y: number } | null = null;
+  /** the receiver the aim is on, if any; who just scored; time since the ball left the passer's hand */
+  aimHot = -1; scorer: Body | null = null; sinceThrow = 9;
   kick = { type: 'kickoff' as Unit, by: 0 as Side, step: 0, t: 0, aim: 0, pow: 0, wind: 0, onside: false };
   result = ''; evs: Ev[] = [];
   mudmap = new Float32Array(120 * 27);
@@ -107,9 +112,9 @@ export class Match {
   private body(side: Side, who: Player, role: string, x: number, y: number, face: 1 | -1): Body {
     const old = this.benched.get(who.id);
     return {
-      key: this.keyN++, side, who, role, x: old ? old[0] : clamp(this.los + (rnd() - 0.5) * 16, 14, 106), y: old ? old[1] : W + 3 + rnd() * 2, vx: 0, vy: 0, face, st: 'up', t: 0, hx: x, hy: clamp(y, 1.5, W - 1.5),
+      key: this.keyN++, side, who, role, x, y: clamp(y, 1.5, W - 1.5), vx: 0, vy: 0, face, st: 'up', t: 0, hx: x, hy: clamp(y, 1.5, W - 1.5),
       top: 5.9 + 3.5 * (who.spd / 99), mud: old ? old[2] : 0, step: rnd() * 4, elig: -1, wp: 0, route: [], stopRt: false, job: null, read: (0.25 + rnd() * 0.4) * (1.35 - who.skl / 130), lagx: 0, lagy: 0,
-      immune: 0, tryT: 0, jump: 0, eng: null, engT: 0, tried: false,
+      immune: 0, tryT: 0, jump: 0, eng: null, engT: 0, tried: false, age: 9, was: 'up',
     };
   }
   private keep() { this.benched.clear(); for (const b of this.bodies) this.benched.set(b.who.id, [b.x, b.y, b.mud]); }
@@ -178,10 +183,10 @@ export class Match {
 
   // ---------------------------------------------------------------- between plays
   private toHuddle() {
-    this.phase = 'huddle'; this.phaseT = 0; this.ran = 0; this.ready = false; this.kick.step = 0;
+    this.phase = 'huddle'; this.phaseT = 0; this.ran = 0; this.ready = false; this.readyT = -1; this.kick.step = 0; this.scorer = null;
     this.makeOffer();
     const late = this.q >= 4 && this.score[this.poss] < this.score[this.other(this.poss)];
-    this.aiSnap = late || (this.q === 2 && this.clock < 30) ? 1.2 : 2.6 + rnd() * 1.6;
+    this.aiSnap = (late || (this.q === 2 && this.clock < 30) ? 2.4 : 4) + rnd() * 1.6;
     this.fourth = 'go';
     if (this.poss !== this.o.user) { this.aiOffence(); if (this.down === 4 && !this.twoPt) this.fourth = this.aiFourth(); }
     if (this.other(this.poss) !== this.o.user) this.call = this.aiDefence();
@@ -197,15 +202,15 @@ export class Match {
     const old = this.offer.map((p) => p.id).join();
     this.offer = [runs[0], short, long, rest];
     if (this.offer.map((p) => p.id).join() === old) this.offer[0] = runs[1];
-    this.play = this.offer[1];
+    if (this.phase === 'huddle' && this.userOff && this.bodies.length && this.passer) this.relay(() => { this.play = this.offer[1]; }); else this.play = this.offer[1];
   }
   /** the player's pick for the down */
-  choose(p: Play) { if (this.phase !== 'huddle' || !this.userOff) return; this.play = p; this.setScrimmage(); this.toSet(); }
-  preview(p: Play) { if (this.phase !== 'huddle' || !this.userOff || this.play === p) return; this.play = p; this.setScrimmage(); }
-  chooseCall(c: Call) { if (this.phase !== 'huddle' || this.userOff) return; if (this.fourth !== 'go') return this.setPlaceKick(this.fourth); this.call = c; this.setScrimmage(); this.toSet(); }
+  choose(p: Play) { if (this.phase !== 'huddle' || !this.userOff || this.play === p) return; this.relay(() => { this.play = p; }); }
+  /** change the call: everyone moves across from where they stand */
+  private relay(f: () => void) { const at = new Map(this.bodies.map((b) => [b.who.id, [b.x, b.y] as const])), me = this.me?.who.id; f(); this.setScrimmage(); for (const b of this.bodies) { const o = at.get(b.who.id); if (o) [b.x, b.y] = o; } if (!this.userOff) this.me = this.bodies.find((b) => b.who.id === me) ?? this.me; }
+  chooseCall(c: Call) { if (this.phase !== 'huddle' || this.userOff) return; this.relay(() => { this.call = c; }); }
   private toSet() { this.phase = 'set'; this.phaseT = 0; this.ready = true; this.ev('set'); }
   /** go back to the play cards before the snap */
-  audible() { if (this.phase === 'set' && this.unit === 'scrimmage' && this.userOff && !this.twoPt) { this.phase = 'huddle'; this.phaseT = 0; this.ready = false; this.ev('huddle'); } }
   timeout(s: Side) {
     if (this.timeouts[s] <= 0 || !this.running || !(this.phase === 'huddle' || this.phase === 'set')) return false;
     this.timeouts[s]--; this.running = false; this.ev('timeout', { side: s }); return true;
@@ -314,7 +319,7 @@ export class Match {
     if (this.phase !== 'set' || this.phaseT < 0.35) return;
     this.snapHome();
     this.phase = 'live'; this.phaseT = 0; this.liveT = 0; this.runner = false; this.handed = false; this.thrown = false; this.target = null; this.scrimmage = true; this.ownEz = false; this.catchDive = false;
-    this.snapX = this.los; this.carrier = this.passer; this.aiming = null; this.gas = 1; this.aiT = 0; this.aiH = 0;
+    this.snapX = this.los; this.carrier = this.passer; this.aiming = null; this.aimHot = -1; this.laid = false; this.gas = 1; this.aiT = 0; this.aiH = 0;
     this.ball.mode = 'held'; this.ball.kick = false;
     this.stats[this.poss].plays++;
     if (this.ran < 0) this.ran = 0;
@@ -337,7 +342,7 @@ export class Match {
     tx += gauss() * sig; ty += gauss() * sig;
     const sp = zip ? 25 + w.pow * 0.06 : 17 + dist * 0.09 + w.pow * 0.02;
     Object.assign(b, { mode: 'air', kick: false, zip, x0: q.x + this.dir(q.side) * 0.5, y0: q.y, z0: 2, u: 0, T: Math.max(0.32, dist / sp), apex: zip ? 0.25 + dist * 0.035 : 0.8 + dist * 0.15, tx, ty, z: 2 });
-    this.carrier = null; this.thrown = true; this.aiming = null; this.catchDive = false;
+    this.carrier = null; this.thrown = true; this.aiming = null; this.aimHot = -1; this.sinceThrow = 0; this.catchDive = false;
     for (const o of this.bodies) { o.tried = false; o.read = ((0.12 + rnd() * 0.3) * (1.4 - o.who.skl / 120)) / this.sharp(o.side); }
     // whoever on our side can get there
     let best: Body | null = null, bs = 1e9;
@@ -345,6 +350,12 @@ export class Match {
     this.target = best;
     this.stats[q.side].att++;
     this.ev('throw'); this.pickMe();
+  }
+  /** a throw let go near a receiver's path is drawn the rest of the way to them */
+  nudge(x: number, y: number): { x: number; y: number; hot: number } {
+    let hot = -1, bd = 3.6, bx = x, by = y;
+    for (const r of this.bodies) if (r.elig >= 0 && r.side === this.poss && r.route.length) { const [lx, ly] = this.lead(r, false), d = hyp(lx - x, ly - y); if (d < bd) { bd = d; hot = r.elig; bx = lx; by = ly; } }
+    const k = hot < 0 ? 0 : 0.85; return { x: x + (bx - x) * k, y: y + (by - y) * k, hot };
   }
   /** where a receiver will be `t` seconds from now if they keep running their route */
   ahead(r: Body, t: number): [number, number] {
@@ -370,7 +381,8 @@ export class Match {
 
   // ---------------------------------------------------------------- every step
   step(dt: number, ctl: Ctl) {
-    this.phaseT += dt;
+    this.phaseT += dt; this.sinceThrow += dt;
+    for (const b of this.bodies) { if (b.st !== b.was) { b.was = b.st; b.age = 0; } else b.age += dt; }
     if (this.running && this.phase !== 'live') {
       if (this.phase === 'huddle' || this.phase === 'set' || this.phase === 'dead') { if (this.ran < 11) { this.ran += dt * 1.35; this.clock = Math.max(0, this.clock - dt * 1.35); } }
     }
@@ -378,7 +390,14 @@ export class Match {
       case 'huddle': {
         this.jog(dt, 13);
         if (this.running && this.clock <= 0) return this.quarterOver();
-        const ai = this.poss !== this.o.user;
+        const ai = this.poss !== this.o.user, u = this.o.user;
+        if (u >= 0 && !ai) { if (ctl.act && this.phaseT > 0.4) { this.phase = 'set'; this.phaseT = 1; this.ready = true; return this.snap(); } break; }
+        if (u >= 0) {
+          this.walk(dt, ctl); if (ctl.act && this.phaseT > 0.4) this.ready = true;
+          const go = this.ready ? Math.min(this.aiSnap, 0.5) : this.aiSnap; if (this.ready && this.readyT < 0) this.readyT = this.phaseT;
+          if (this.phaseT > this.aiSnap + 1.6 || (this.ready && this.phaseT - this.readyT > go)) { if (this.fourth !== 'go') return this.setPlaceKick(this.fourth); this.phase = 'set'; this.phaseT = 1; this.ready = true; return this.snap(); }
+          break;
+        }
         if (ai && this.fourth !== 'go' && this.phaseT > 1.2) return this.setPlaceKick(this.fourth);
         if (this.o.user < 0 && this.phaseT > 0.9) this.toSet();
         break;
@@ -386,7 +405,7 @@ export class Match {
       case 'set': {
         this.jog(dt, 15);
         if (this.running && this.clock <= 0) return this.quarterOver();
-        if (this.me && this.o.user >= 0 && !this.userOff) { const m = this.me, sp = 6; m.hx = clamp(m.hx + ctl.mx * sp * dt, 11, 109); m.hy = clamp(m.hy + ctl.my * sp * dt, 1.5, W - 1.5); const d = this.dir(this.poss); if ((m.hx - this.los) * d < 1) m.hx = this.los + d; if (ctl.swap) this.cycle(); }
+        if (this.o.user >= 0 && !this.userOff) this.walk(dt, ctl);
         if (this.poss === this.o.user) { if (ctl.act) this.snap(); } else if (this.phaseT > this.aiSnap) this.snap();
         break;
       }
@@ -404,11 +423,14 @@ export class Match {
         break;
       }
       case 'live': this.live(dt, ctl); break;
-      case 'dead': this.coast(dt); if (this.phaseT > 1.75) { const f = this.after; this.after = null; f?.(); } break;
+      case 'dead': this.coast(dt); if (this.phaseT > this.rest || (ctl.act && this.phaseT > 0.55)) { const f = this.after; this.after = null; f?.(); } break;
       case 'pat': this.coast(dt); if (this.poss !== this.o.user && this.phaseT > 0.8) this.pat(this.aiTwo()); break;
       default: this.coast(dt);
     }
   }
+  private readyT = -1;
+  /** before the snap a defender can be walked about */
+  private walk(dt: number, ctl: Ctl) { const m = this.me; if (!m) return; const sp = 7, d = this.dir(this.poss); m.hx = clamp(m.hx + ctl.mx * sp * dt, 11, 109); m.hy = clamp(m.hy + ctl.my * sp * dt, 1.5, W - 1.5); if ((m.hx - this.los) * d < 1) m.hx = this.los + d; if (ctl.swap) this.cycle(); }
   private aiTwo() { const d = this.score[this.poss] - this.score[this.other(this.poss)]; return this.q >= 4 && (d === -2 || d === 1 || d === 5); }
   private jog(dt: number, sp: number) {
     for (const b of this.bodies) {
@@ -439,7 +461,7 @@ export class Match {
     }
     for (const b of this.bodies) {
       b.t -= dt; b.immune -= dt; b.tryT -= dt; b.jump -= dt; b.read -= dt;
-      if (b.t <= 0 && (b.st === 'stun' || b.st === 'spin' || b.st === 'down')) b.st = 'up';
+      if (b.t <= 0 && (b.st === 'stun' || b.st === 'spin' || b.st === 'juke' || b.st === 'down')) b.st = 'up';
       if (b.t <= 0 && b.st === 'dive') { b.st = 'down'; b.t = 1; }
     }
     // the handoff
@@ -477,6 +499,7 @@ export class Match {
 
   private think(b: Body, dt: number, ctl: Ctl) {
     if (b.st === 'down' || b.st === 'cheer') { const f = Math.exp(-dt * 7); b.vx *= f; b.vy *= f; return; }
+    if (b.st === 'juke' && b !== this.me) { const f = Math.exp(-dt * 2); b.vx *= f; b.vy *= f; return; }
     if (b.st === 'dive') { const f = Math.exp(-dt * 1.4); b.vx *= f; b.vy *= f; return; }
     if (b.st === 'stun') { const f = Math.exp(-dt * 4); b.vx *= f; b.vy *= f; return; }
     const ball = this.ball, d = this.dir(b.side), mine = b === this.me;
@@ -525,6 +548,9 @@ export class Match {
     }
     if (ctl.act && this.fairOk(b)) return;
     if (ctl.act && b.st === 'up') this.spin(b);
+    if (ctl.juke && b.st === 'up') this.juke(b, ctl.juke);
+    if (ctl.lay && b.st !== 'dive') { b.st = 'dive'; b.t = 0.3; b.vx = d * 11; b.vy *= 0.4; this.laid = true; this.ev('dive', { x: b.x, y: b.y }); return; }
+    if (b.st === 'juke') return;
     const mx = ctl.mx, my = ctl.my, near = this.toGoal(b.x, b.side);
     void near;
     // legs keep churning upfield on their own; steering bends the run, pulling back holds up
@@ -545,6 +571,9 @@ export class Match {
     if (rnd() < (mud - 0.45) * 0.3) { b.st = 'stun'; b.t = 0.45; this.ev('slip', { x: b.x, y: b.y }); return; }
     b.st = 'spin'; b.t = 0.42; this.ev('spin', { x: b.x, y: b.y });
   }
+  private laid = false;
+  /** plant a foot and cut across */
+  private juke(b: Body, way: -1 | 1) { if (b === this.me) { if (this.gas < 0.2) { this.ev('nogas'); return; } this.gas -= 0.2; } b.st = 'juke'; b.t = 0.24; b.vy = way * 10.5; b.vx *= 0.84; this.ev('juke', { x: b.x, y: b.y }); }
   private userDefend(b: Body, dt: number, ctl: Ctl) {
     if (ctl.act) {
       if (this.ball.mode === 'air' && !this.ball.kick) { b.jump = 0.42; this.ev('jump'); } else if (b.st === 'up') return this.lunge(b, ctl.mx, ctl.my);
@@ -728,7 +757,7 @@ export class Match {
         if (s > bs) { bs = s; this.aiH = r; }
       }
     }
-    if (b.st === 'up' && rnd() < dt * 2.2) { const o = this.bodies.find((q) => q.side !== b.side && !q.eng && q.st === 'up' && (q.x - b.x) * d > 0 && hyp(q.x - b.x, q.y - b.y) < 2.2); if (o && rnd() < 0.25 + b.who.skl / 250) this.spin(b); }
+    if (b.st === 'juke') return; if (b.st === 'up' && rnd() < dt * 2.2) { const o = this.bodies.find((q) => q.side !== b.side && !q.eng && q.st === 'up' && (q.x - b.x) * d > 0 && hyp(q.x - b.x, q.y - b.y) < 2.2); if (o && rnd() < 0.25 + b.who.skl / 250) { if (rnd() < 0.5) this.spin(b); else this.juke(b, o.y > b.y ? -1 : 1); } }
     this.go(b, Math.cos(this.aiH) * d, Math.sin(this.aiH), 0.95, dt);
   }
 
@@ -764,7 +793,7 @@ export class Match {
       // hold them face to face
       const mx = (b.x + f.x) / 2, my = (b.y + f.y) / 2; let ux = f.x - b.x, uy = f.y - b.y; const m = hyp(ux, uy) || 1; ux /= m; uy /= m; const s = 1 - Math.exp(-dt * 8);
       b.x += (mx - ux * 0.55 - b.x) * s; b.y += (my - uy * 0.55 - b.y) * s; f.x += (mx + ux * 0.55 - f.x) * s; f.y += (my + uy * 0.55 - f.y) * s;
-      const rate = b.engT < (pass ? 1.1 : 0.55) ? 0.03 : clamp((pass ? 0.42 : 0.62) + diff * 1.5 + (pass ? this.liveT * 0.09 : 0), 0.1, 1.8);
+      const rate = b.engT < (pass ? 1.1 : 0.66) ? 0.03 : clamp((pass ? 0.42 : 0.5) + diff * 1.5 + (pass ? this.liveT * 0.09 : 0), 0.1, 1.8);
       if (rnd() < rate * dt || hyp(b.x - f.x, b.y - f.y) > 2.2) { b.eng = f.eng = null; f.immune = 1.1; b.st = 'stun'; b.t = 0.55; }
     }
   }
@@ -779,7 +808,7 @@ export class Match {
       if (dd > reach) continue;
       const qb = c === this.passer && !this.runner;
       let p = 0.76 + (o.who.skl * 0.5 + o.who.pow * 0.5 - c.who.pow * 0.6 - c.who.skl * 0.25 - 12) / 170;
-      if (c.st === 'spin') p -= 0.46; if (o.eng) p *= 0.22; if (o.st === 'dive') p -= 0.06; if (o === this.me) p += 0.14; if (qb) p += 0.12;
+      if (c.st === 'spin') p -= 0.46; if (c.st === 'juke') p -= 0.4; if (o.eng) p *= 0.22; if (o.st === 'dive') p -= 0.06; if (o === this.me) p += 0.14; if (qb) p += 0.12;
       const crowd = this.bodies.filter((q) => q.side === o.side && q !== o && hyp(q.x - c.x, q.y - c.y) < 1.8).length; p += crowd * 0.12;
       if (c.side === this.o.user) p += -0.07 + this.o.hard * 0.26; else if (this.o.user >= 0) p += 0.12 - this.o.hard * 0.16;
       if (rnd() < p) return this.down1(o);
@@ -792,7 +821,7 @@ export class Match {
     this.ev('hit', { x: c.x, y: c.y, side: o.side, who: o.who });
     this.addMud(c.x, c.y, 0.16); this.addMud(c.x + 1, c.y, 0.08); this.addMud(c.x - 1, c.y, 0.08); this.addMud(c.x, c.y + 2, 0.06); this.addMud(c.x, c.y - 2, 0.06);
     const dove = o.st === 'dive';
-    c.st = 'down'; c.t = 9; o.st = 'down'; o.t = 9; o.vx = c.vx; o.vy = c.vy; c.mud = Math.min(1, c.mud + 0.08 + this.mudAt(c.x, c.y) * 0.2); o.mud = Math.min(1, o.mud + 0.06); o.who.tkl = (o.who.tkl ?? 0) + 1;
+    const px = c.vx * 0.55 + o.vx * 0.4, py = c.vy * 0.5 + o.vy * 0.4; c.st = 'down'; c.t = 9; o.st = 'down'; o.t = 9; c.vx = px; c.vy = py; o.vx = px * 0.9; o.vy = py * 0.9; if (Math.abs(px) > 1) c.face = px > 0 ? 1 : -1; c.mud = Math.min(1, c.mud + 0.08 + this.mudAt(c.x, c.y) * 0.2); o.mud = Math.min(1, o.mud + 0.06); o.who.tkl = (o.who.tkl ?? 0) + 1;
     if (rnd() < 0.011 + this.wet * 0.008 + (dove ? 0.005 : 0) && this.toGoal(c.x, c.side) > 2) {
       this.ev('fumble', { x: c.x, y: c.y, side: c.side, who: c.who });
       this.free(c); this.carrier = null; c.t = 1.4; o.t = 1.1; const a = rnd() * 6.28;
@@ -899,6 +928,7 @@ export class Match {
 
   private lines() {
     const c = this.carrier; if (!c) return;
+    if (this.laid && c.st !== 'dive') { this.laid = false; if (this.toGoal(c.x + this.dir(c.side) * 0.6, c.side) > 0) { c.st = 'down'; c.t = 9; return this.stopAt(c, c.x, c.y, null); } }
     const g = this.toGoal(c.x + this.dir(c.side) * 0.3, c.side);
     if (!(c.side === 0 ? c.x < 10 : c.x > 110)) this.ownEz = false;
     if (g <= 0 && c.y > -0.2 && c.y < W + 0.2) return this.touchdown(c);
@@ -910,7 +940,7 @@ export class Match {
   // ---------------------------------------------------------------- the whistle
   private whistle(text: string, next: () => void, stop = true) {
     if (stop) this.running = false;
-    this.phase = 'dead'; this.phaseT = 0; this.result = text; this.after = next; this.ran = 0; this.aiming = null;
+    this.phase = 'dead'; this.phaseT = 0; this.result = text; this.rest = 1.35; this.after = next; this.ran = 0; this.aiming = null;
     for (const b of this.bodies) this.free(b);
     this.ev('whistle', { text });
   }
@@ -942,7 +972,7 @@ export class Match {
     this.whistle(text, () => this.nextDown(x), oob);
     if (!oob) this.running = true;
   }
-  private patBy: Side = 0;
+  private patBy: Side = 0; private rest = 1.3;
   private touchdown(c: Body) {
     c.st = 'cheer'; c.t = 9; for (const b of this.bodies) if (b.side === c.side && rnd() < 0.6) { b.st = 'cheer'; b.t = 9; }
     const s = c.side;
@@ -952,7 +982,7 @@ export class Match {
     if (this.thrown && this.scrimmage && this.passer) this.passer.who.tds = (this.passer.who.tds ?? 0) + 1;
     this.add(s, 6); this.poss = s; this.patBy = s;
     this.ev('td', { side: s, who: c.who, x: c.x, y: c.y });
-    this.whistle('Touchdown!', () => this.scored(() => { this.phase = 'pat'; this.phaseT = 0; this.ev('pat'); if (this.o.user < 0) this.pat(this.aiTwo()); }));
+    this.scorer = c; this.whistle('Touchdown!', () => this.scored(() => { this.phase = 'pat'; this.phaseT = 0; this.ev('pat'); if (this.o.user < 0) this.pat(this.aiTwo()); }));
   }
   /** after a touchdown: one kick, or one play for two */
   pat(two: boolean) {

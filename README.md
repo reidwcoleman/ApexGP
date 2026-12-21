@@ -1465,10 +1465,15 @@ passport (gold for 4,500+). Save: `localStorage` `farafield.v1`. `?spot=<id>` st
 ## Muddy Sunday
 
 An original pixel football game (`muddysunday.html`, `src/muddy`): twelve made-up small towns, a season for the Kettle,
-and a field that is churned to mud as you play on it. You throw, run, call and play the defense, kick, cover and return kicks.
+and a field that is churned to mud as you play on it. You throw, run, call and play the defense, kick, cover and return
+kicks, and run the club between Sundays: squad, contracts and a wage budget, a three-round draft, scouting, free agents,
+trades, morale, injuries and six buildings.
 
-- `match.ts` is the football (rules, player AI, ball), with no DOM. `render.ts`, `field.ts` and `sprites.ts` draw everything in code.
-  `playbook.ts` has the plays and defensive calls, `season.ts` the league and the clubhouse, `main.ts` the screens and controls.
+- `match.ts` is the football (rules, player AI, ball), with no DOM. `playbook.ts` has the plays and defensive calls.
+- `sprites.ts` draws players from posed skeletons, faces, helmets and badges; `field.ts` the pitch, its wear, the stands
+  and the town; `render.ts` puts a match on the screen; `scene.ts` the club grounds.
+- `season.ts` is the club and the league (saves in localStorage, old saves are carried over), `office.ts` its screens,
+  `main.ts` the title, the game's controls and the loop.
 - `node tools/muddy/sim.mjs [games]`: computer games, football statistics, anything stuck.
 - `node tools/muddy/feel.mjs [plays]`: how each difficulty treats the player, and each defensive call.
 - `node tools/muddy/play.mjs [--only offense,defense,kicks,house,phone,full]`: plays it in a real browser with keys, drags and taps.

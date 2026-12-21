@@ -1,114 +1,177 @@
-// Muddy Sunday: the ground. The pitch is painted once and then churned by the match; behind it a bank of
-// bleachers, the home crowd, and the town on the skyline under Friday-night floodlights.
-import type { Club } from './data.ts';
+// Muddy Sunday: the ground. Grass, chalk and a field that is really worn away: every footfall and tackle adds to a
+// fine grid of wear, and the pixels under it go from grass to scuffed grass to mud to wet mud. Behind it the home
+// club's stands (from a grass bank with a few planks up to a roofed, two-deck stadium), the town and the sky.
+import { SLOTS, type Club } from './data.ts';
 import type { Sky } from './match.ts';
-import { canvas, mix } from './sprites.ts';
+import { canvas, mix, badge, inks, sprite, ramp, INK, SKIN, FOOT, MIDX, buildOf } from './sprites.ts';
+void SLOTS;
 
 /** pixels per yard along and across, where the pitch starts in the world, and the size of the world */
-export const XS = 9, YS = 4.6, OX = 90, TOP = 74, FIELD_H = Math.round(53.3 * YS), WORLD_W = 120 * XS + OX * 2, WORLD_H = TOP + FIELD_H + 24;
+export const XS = 11, YS = 4.7, OX = 120, TOP = 136, FIELD_H = Math.round(53.3 * YS), WORLD_W = 120 * XS + OX * 2, WORLD_H = TOP + FIELD_H + 54;
 export const wx = (x: number) => OX + x * XS, wy = (y: number) => TOP + y * YS;
 
-// 3×5 and 5×7 letters for paint on grass
-const GLYPH: Record<string, string> = { A: '01110100011000111111100011000110001', B: '11110100011000111110100011000111110', C: '01111100001000010000100001000001111', D: '11110100011000110001100011000111110', E: '11111100001000011110100001000011111', F: '11111100001000011110100001000010000', G: '01111100001000010011100011000101111', H: '10001100011000111111100011000110001', I: '01110001000010000100001000010001110', J: '00111000100001000010000101001001100', K: '10001100101010011000101001001010001', L: '10000100001000010000100001000011111', M: '10001110111010110101100011000110001', N: '10001110011010110011100011000110001', O: '01110100011000110001100011000101110', P: '11110100011000111110100001000010000', Q: '01110100011000110001101011001001101', R: '11110100011000111110101001001010001', S: '01111100001000001110000010000111110', T: '11111001000010000100001000010000100', U: '10001100011000110001100011000101110', V: '10001100011000110001010100101000100', W: '10001100011000110101101011101110001', X: '10001010100010000100001000101010001', Y: '10001010100010000100001000010000100', Z: '11111000010001000100010001000011111', 0: '01110100011001110101110011000101110', 1: '00100011000010000100001000010001110', 2: '01110100010000100110010001000011111', 3: '11110000010000101110000010000111110', 4: '00010001100101010010111110001000010', 5: '11111100001111000001000011000101110' };
-function letters(g: CanvasRenderingContext2D, t: string, x: number, y: number, s: number, col: string, rot = false, sy = s) {
-  g.fillStyle = col;
-  [...t].forEach((ch, i) => { const m = GLYPH[ch]; if (!m) return; for (let k = 0; k < 35; k++) if (m[k] === '1') { const a = k % 5, b = (k / 5) | 0; if (rot) g.fillRect(x + b * s, y - (i * 6 + a + 1) * sy, s, sy); else g.fillRect(x + (i * 6 + a) * s, y + b * sy, s, sy); } });
-}
+const GLYPH: Record<string, string> = { A: '01110100011000111111100011000110001', B: '11110100011000111110100011000111110', C: '01111100001000010000100001000001111', D: '11110100011000110001100011000111110', E: '11111100001000011110100001000011111', F: '11111100001000011110100001000010000', G: '01111100001000010011100011000101111', H: '10001100011000111111100011000110001', I: '01110001000010000100001000010001110', J: '00111000100001000010000101001001100', K: '10001100101010011000101001001010001', L: '10000100001000010000100001000011111', M: '10001110111010110101100011000110001', N: '10001110011010110011100011000110001', O: '01110100011000110001100011000101110', P: '11110100011000111110100001000010000', Q: '01110100011000110001101011001001101', R: '11110100011000111110101001001010001', S: '01111100001000001110000010000111110', T: '11111001000010000100001000010000100', U: '10001100011000110001100011000101110', V: '10001100011000110001010100101000100', W: '10001100011000110101101011101110001', X: '10001010100010000100001000101010001', Y: '10001010100010000100001000010000100', Z: '11111000010001000100010001000011111', 0: '01110100011001110101110011000101110', 1: '00100011000010000100001000010001110', 2: '01110100010000100110010001000011111', 3: '11110000010000101110000010000111110', 4: '00010001100101010010111110001000010', 5: '11111100001111000001000011000101110', 6: '01110100001000011110100011000101110', 7: '11111000010001000100010000100001000', 8: '01110100011000101110100011000101110', 9: '01110100011000101111000010000101110' };
+export function letters(g: CanvasRenderingContext2D, t: string, x: number, y: number, s: number, col: string, sy = s) { g.fillStyle = col; [...t].forEach((ch, i) => { const m = GLYPH[ch]; if (m) for (let k = 0; k < 35; k++) if (m[k] === '1') g.fillRect(x + (i * 6 + (k % 5)) * s, y + ((k / 5) | 0) * sy, s, sy); }); }
 const hash = (x: number, y: number) => { let n = (x * 374761393 + y * 668265263) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+/** soft noise for patches */
+const soft = (x: number, y: number) => { const i = Math.floor(x), j = Math.floor(y), f = x - i, h = y - j, u = f * f * (3 - 2 * f), v = h * h * (3 - 2 * h), a = hash(i, j), b = hash(i + 1, j), c = hash(i, j + 1), d = hash(i + 1, j + 1); return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+const rgb = (c: string): [number, number, number] => { const n = parseInt(c.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
 
-export const SKIES: Record<Sky, { top: string; mid: string; low: string; grass: [string, string]; line: string; far: string; near: string }> = {
-  clear: { top: '#2a2357', mid: '#8a3f73', low: '#f59a5b', grass: ['#4f9a4a', '#458c46'], line: '#eef3df', far: '#5a3568', near: '#33224a' },
-  rain: { top: '#1c2740', mid: '#33466a', low: '#6d86a0', grass: ['#3f7f51', '#37734b'], line: '#d5e2d8', far: '#35486a', near: '#1f2b47' },
-  snow: { top: '#38507d', mid: '#7d9cc4', low: '#dfe9f2', grass: ['#c9d8dc', '#bccdd4'], line: '#4d7fa8', far: '#7f97ba', near: '#4b6289' },
-  fog: { top: '#3f4f5c', mid: '#71838a', low: '#b7c0b8', grass: ['#5e8f5c', '#558455'], line: '#e6ebdd', far: '#8d9c9e', near: '#62747a' },
+export type Hour = 'day' | 'dusk' | 'night';
+interface Pal { sky: string[]; far: string; mid: string; near: string; lit: number; grass: [string, string]; line: string; wear: string[]; dim: number }
+const WEAR = ['#7d8a3f', '#8a6a3c', '#6d4a2c', '#4f3421'];
+export const PAL = (sky: Sky, hour: Hour): Pal => {
+  if (sky === 'snow') return { sky: ['#6f8fb8', '#93b0d0', '#b9cfe2', '#dfe9f0', '#f2f4f2'], far: '#a3b9cf', mid: '#7f97b3', near: '#5b7090', lit: 0.5, grass: ['#e4ecee', '#d6e1e6'], line: '#5a86b4', wear: ['#a9bfae', '#8d9a6c', '#7a5c40', '#5a402c'], dim: 0 };
+  if (sky === 'rain') return { sky: ['#26334d', '#34456a', '#4a5f82', '#667d98', '#8597a6'], far: '#4b5f7c', mid: '#34455f', near: '#222f47', lit: 0.75, grass: ['#3d8a55', '#347d4c'], line: '#dbe7e0', wear: ['#5f7a40', '#6b5332', '#553923', '#3c2819'], dim: 0.16 };
+  if (sky === 'fog') return { sky: ['#8c9a9c', '#a0adaa', '#b3bdb6', '#c5cbc0', '#d3d6ca'], far: '#aab4ae', mid: '#93a09b', near: '#74837f', lit: 0.6, grass: ['#619a5e', '#568e56'], line: '#eceee2', wear: WEAR, dim: 0.04 };
+  if (hour === 'day') return { sky: ['#3f8fd0', '#5fa8de', '#86c1e8', '#b2d9ef', '#dcebea'], far: '#8fb4c8', mid: '#5f8b8e', near: '#3f6a62', lit: 0.12, grass: ['#5cb04c', '#4fa244'], line: '#fbfaf0', wear: WEAR, dim: 0 };
+  if (hour === 'night') return { sky: ['#0d1230', '#141b42', '#1d2654', '#2a3566', '#3b4676'], far: '#27305a', mid: '#1b2246', near: '#111632', lit: 0.8, grass: ['#41955a', '#36874f'], line: '#f0f3ea', wear: WEAR, dim: 0.14 };
+  return { sky: ['#2b2459', '#5a2f6e', '#a4466f', '#e57a5b', '#f9b765'], far: '#8a4a72', mid: '#5c3565', near: '#38234c', lit: 0.65, grass: ['#54a24b', '#489443'], line: '#fbf5e2', wear: WEAR, dim: 0.05 };
 };
 
 export class Ground {
-  field: HTMLCanvasElement; private fg: CanvasRenderingContext2D;
-  town: HTMLCanvasElement; stands: HTMLCanvasElement[];
-  constructor(public club: Club, public away: Club, public sky: Sky) {
-    [this.field, this.fg] = canvas(WORLD_W, WORLD_H - TOP + 8);
-    this.paintField(); this.town = this.paintTown(); this.stands = [0, 1, 2].map((i) => this.paintStands(i));
+  field: HTMLCanvasElement; front: HTMLCanvasElement; town: HTMLCanvasElement; clouds: HTMLCanvasElement; stands: HTMLCanvasElement[]; shade: HTMLCanvasElement; pal: Pal; host: 0 | 1 = 0;
+  private fg: CanvasRenderingContext2D; private clean: ImageData; private wear: Float32Array; private ww: number; private wh: number; private pw: [number, number, number][];
+  /** the painted scoreboard in the stands: where its panels are */
+  board = { x: OX + 60 * XS - 62, y: 34, w: 124, h: 40 };
+  constructor(public club: Club, public away: Club, public sky: Sky, public hour: Hour, public level: number) {
+    this.pal = PAL(sky, hour); this.pw = this.pal.wear.map(rgb);
+    [this.field, this.fg] = canvas(WORLD_W, FIELD_H + 40); this.ww = Math.ceil(WORLD_W / 2); this.wh = Math.ceil((FIELD_H + 40) / 2); this.wear = new Float32Array(this.ww * this.wh);
+    this.paintField(); this.clean = this.fg.getImageData(0, 0, this.field.width, this.field.height);
+    // other Sundays: the middle is always a little tired
+    for (let i = 0; i < 46; i++) this.churn(14 + hash(i, 9) * 92, 17 + hash(i, 8) * 19, 0.03 + hash(i, 7) * 0.05);
+    this.town = this.paintTown(); this.clouds = this.paintClouds(); this.stands = [0, 1, 2].map((i) => this.paintStands(i)); this.front = this.paintFront(); this.shade = this.paintShade();
   }
+
+  // ------------------------------------------------------------------ grass
   private paintField() {
-    const g = this.fg, S = SKIES[this.sky], w = this.field.width, h = this.field.height, oy = 8;
-    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
-      const band = Math.floor((x - OX) / (XS * 5)) & 1, r = hash(x, y);
-      if (r < 0.12) continue; void band;
+    const g = this.fg, P = this.pal, w = this.field.width, h = this.field.height, oy = 20, snow = this.sky === 'snow';
+    const a = rgb(P.grass[0]), b = rgb(P.grass[1]), im = g.createImageData(w, h), D = im.data;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const band = Math.floor((x - OX) / (XS * 5)) & 1, c = band ? b : a, n = soft(x / 26, y / 15) - 0.5, r = hash(x, y), blade = hash(x, y >> 1) > 0.86 ? 7 : r < 0.1 ? -8 : 0, j = (y * w + x) * 4, k = (snow ? 7 : 15) * (n > 0.18 ? 1 : n < -0.2 ? -1 : 0) * (BAYER[(y & 3) * 4 + (x & 3)] > 0.5 ? 1 : 0.4);
+      D[j] = c[0] + k * 0.8 + blade; D[j + 1] = c[1] + k + blade; D[j + 2] = c[2] + k * 0.5 + blade * 0.5; D[j + 3] = 255;
     }
-    for (let b = -2; b < 26; b++) { g.fillStyle = S.grass[b & 1]; g.fillRect(OX + b * XS * 5, 0, XS * 5, h); }
-    g.fillStyle = S.grass[0]; g.fillRect(0, 0, OX, h); g.fillStyle = S.grass[1]; g.fillRect(OX + 120 * XS, 0, OX, h);
-    // blades and wear
-    for (let i = 0; i < 9000; i++) { const x = (hash(i, 1) * w) | 0, y = (hash(i, 2) * h) | 0, v = hash(i, 3); g.fillStyle = v < 0.5 ? 'rgba(20,45,45,.16)' : 'rgba(255,255,190,.13)'; g.fillRect(x, y, v < 0.25 ? 2 : 1, 1); }
-    // end zones: each club's colours, hatched, name down the side
-    const ez = (x0: number, c: Club, flip: boolean) => {
-      g.fillStyle = mix(c.main, S.grass[0], this.sky === 'snow' ? 0.45 : 0.16); g.fillRect(x0, oy, 10 * XS, FIELD_H);
-      g.fillStyle = mix(c.main, '#160f26', 0.25); for (let y = 0; y < FIELD_H; y++) for (let x = 0; x < 10 * XS; x++) if ((x + y) % 14 < 2) g.fillRect(x0 + x, oy + y, 1, 1);
-      const t = c.name.toUpperCase(), s = t.length > 9 ? 3 : 4, len = (t.length * 6 - 1) * s, bx = x0 + 45 - (7 * 5) / 2;
-      const draw = (dx: number, dy: number, col: string) => { if (!flip) letters(g, t, bx + dx, oy + FIELD_H / 2 + len / 2 + dy, 5, col, true, s); else { g.save(); g.translate(x0 + 45, oy + FIELD_H / 2); g.rotate(Math.PI); letters(g, t, -17.5 + -dx, len / 2 - dy, 5, col, true, s); g.restore(); } };
-      draw(2, 2, 'rgba(18,10,34,.45)'); draw(0, 0, c.alt === '#2b2730' || c.alt === '#22335c' || c.alt === '#5a2f22' || c.alt === '#26231f' ? '#f7f0de' : c.alt);
+    g.putImageData(im, 0, 0);
+    // the apron outside the chalk
+    g.fillStyle = 'rgba(16,20,40,.13)'; g.fillRect(0, 0, w, oy - 5); g.fillRect(0, oy + FIELD_H + 5, w, h);
+    const ez = (x0: number, turn: boolean) => {
+      const c = this.club, [z, q] = canvas(10 * XS, FIELD_H), base = mix(c.main, P.grass[0], snow ? 0.3 : 0.08), low = mix(c.main, INK, 0.18), light = (v: string) => { const [r, gg, bb] = rgb(v); return r * 0.3 + gg * 0.6 + bb * 0.1; }, ink = Math.abs(light(c.alt) - light(c.main)) > 60 ? c.alt : '#f7f0de';
+      q.fillStyle = base; q.fillRect(0, 0, z.width, z.height); for (let y = 0; y < z.height; y++) for (let x = 0; x < z.width; x++) { if ((x + y) % 24 < 11) { q.fillStyle = (x + y) % 24 === 0 || (x + y) % 24 === 10 ? mix(base, low, 0.5) : low; q.fillRect(x, y, 1, 1); } if (hash(x + x0, y) < 0.05) { q.fillStyle = 'rgba(255,255,255,.12)'; q.fillRect(x, y, 1, 1); } }
+      const t = c.name.toUpperCase(), s = Math.min(6, Math.floor((FIELD_H - 24) / (t.length * 6 - 1))), len = (t.length * 6 - 1) * s, [l, lg] = canvas(len + 6, 7 * 8 + 6);
+      for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [2, 2], [3, 3]]) letters(lg, t, 2 + dx, 2 + dy, s, mix(c.main, INK, 0.65), 8); letters(lg, t, 2, 2, s, ink, 8);
+      q.save(); q.translate(z.width / 2, z.height / 2); q.rotate(turn ? Math.PI / 2 : -Math.PI / 2); q.drawImage(l, -Math.floor(l.width / 2), -Math.floor(l.height / 2)); q.restore(); g.drawImage(z, x0, oy);
     };
-    ez(OX, this.club, false); ez(OX + 110 * XS, this.club, true);
-    // chalk
-    const L = S.line; g.fillStyle = L;
-    g.fillRect(OX - 3, oy - 3, 120 * XS + 6, 3); g.fillRect(OX - 3, oy + FIELD_H, 120 * XS + 6, 3); g.fillRect(OX - 3, oy, 3, FIELD_H); g.fillRect(OX + 120 * XS, oy, 3, FIELD_H);
-    for (let y = 10; y <= 110; y += 5) { g.fillStyle = L; g.globalAlpha = y % 10 ? 0.6 : 0.85; g.fillRect(OX + y * XS - (y === 10 || y === 110 ? 1 : 0), oy, y === 10 || y === 110 ? 3 : 1, FIELD_H); }
-    g.globalAlpha = 0.7;
-    for (let y = 11; y < 110; y++) for (const k of [1, 20.6, 32.7, 52]) g.fillRect(OX + y * XS, oy + Math.round(k * YS), 1, 4);
-    for (let y = 20; y <= 100; y += 10) { const n = String(y <= 60 ? y - 10 : 110 - y), px = OX + y * XS; for (const yy of [6.5, 42]) { letters(g, n[0], px - 13, oy + yy * YS, 2, L, false, 3); letters(g, n[1], px + 4, oy + yy * YS, 2, L, false, 3); } }
+    ez(OX, false); ez(OX + 110 * XS, true);
+    const L = P.line, box = (x: number, y: number, ww: number, hh: number) => { g.fillStyle = L; g.fillRect(x, y, ww, hh); };
+    box(OX - 5, oy - 5, 120 * XS + 10, 5); box(OX - 5, oy + FIELD_H, 120 * XS + 10, 5); box(OX - 5, oy, 5, FIELD_H); box(OX + 120 * XS, oy, 5, FIELD_H);
+    for (let y = 10; y <= 110; y += 5) { g.globalAlpha = y % 10 ? 0.72 : 0.95; const goal = y === 10 || y === 110; box(OX + y * XS - (goal ? 2 : 1), oy, goal ? 4 : 2, FIELD_H); }
+    g.globalAlpha = 0.8; for (let y = 11; y < 110; y++) if (y % 5) for (const k of [0.7, 20.6, 32, 52]) box(OX + y * XS, oy + Math.round(k * YS), 1, 5);
+    for (let y = 20; y <= 100; y += 10) { const n = String(y <= 60 ? y - 10 : 110 - y), px = OX + y * XS; for (const yy of [6.4, 41.6]) { for (const [dx, dy, c] of [[1, 1, 'rgba(18,24,40,.35)'], [0, 0, L]] as [number, number, string][]) { letters(g, n[0], px - 16 + dx, oy + yy * YS + dy, 2, c, 4); letters(g, n[1], px + 6 + dx, oy + yy * YS + dy, 2, c, 4); } if (y !== 60) { g.fillStyle = L; for (let i = 0; i < 4; i++) g.fillRect(y < 60 ? px - 21 - 3 + i : px + 20 + 3 - i, oy + yy * YS + 14 - i, 1, i * 2 + 1); } } }
     g.globalAlpha = 1;
-    // the middle: a ring and the club's letter
-    const cx = OX + 60 * XS, cy = oy + FIELD_H / 2; g.fillStyle = mix(this.club.main, S.grass[0], 0.15);
-    for (let y = -26; y <= 26; y++) { const hw = Math.round(Math.sqrt(26 * 26 - y * y) * 1.35); g.fillRect(cx - hw, cy + y, hw * 2, 1); }
-    letters(g, this.club.name[0], cx - 14, cy - 20, 6, 'rgba(18,10,34,.4)', false, 6); letters(g, this.club.name[0], cx - 16, cy - 22, 6, '#f7f0de', false, 6);
-    // worn earth from other Sundays
-    for (let i = 0; i < 40; i++) this.churn(12 + hash(i, 9) * 96, 21 + hash(i, 8) * 12, 0.02);
+    // the club's badge on halfway
+    const c = this.club, s = 5, cx = OX + 60 * XS, cy = oy + FIELD_H / 2, R = 44; for (let y = -R; y <= R; y++) for (let x = -R * 1.25; x <= R * 1.25; x++) { const d = Math.hypot(x / 1.25, y) / R; if (d > 1) continue; g.fillStyle = d > 0.93 ? L : d > 0.88 ? mix(c.main, INK, 0.4) : mix(P.grass[0], c.main, snow ? 0.5 : 0.62); if (d > 0.88 || BAYER[(y & 3) * 4 + (x & 3)] < 0.92) g.fillRect(Math.round(cx + x), Math.round(cy + y), 1, 1); }
+    const bx = cx - 6.5 * s, by = cy - 6.5 * s, rim = inks(c.main, c.alt)[0] === '#f7f0de' ? mix(c.main, INK, 0.7) : mix(c.main, '#ffffff', 0.55), dark = badge(c.id, rim, rim, s); for (const [dx, dy] of [[-2, 0], [2, 0], [0, 2], [0, -2], [3, 3]]) g.drawImage(dark, bx + dx, by + dy); g.drawImage(badge(c.id, ...inks(c.main, c.alt), s), bx, by);
+    // fade the paint into the turf
+    for (let i = 0; i < 26000; i++) { const x = (hash(i, 31) * w) | 0, y = (hash(i, 32) * h) | 0; g.fillStyle = `rgba(${snow ? '225,235,238' : '60,120,60'},.28)`; g.fillRect(x, y, 1, 1); }
   }
-  /** boots and bodies tear the grass up */
+  /** boots and bodies wear the grass away: `a` is about 0.01 for a step and 0.16 for a pile-up */
   churn(x: number, y: number, a: number) {
-    if (a < 0.04 && Math.random() < 0.45) return;
-    const g = this.fg, n = Math.min(60, 2 + a * 230), rad = 3 + Math.sqrt(a) * 22, snow = this.sky === 'snow';
-    for (let i = 0; i < n; i++) {
-      const an = Math.random() * 6.283, r = Math.random() * rad, px = (wx(x) + Math.cos(an) * r) | 0, py = (wy(y) - TOP + 8 + Math.sin(an) * r * 0.5) | 0, v = Math.random();
-      g.fillStyle = v < 0.45 ? '#5d4029' : v < 0.8 ? '#6f4e32' : v < 0.93 ? '#4a3223' : snow ? '#8a7a72' : '#86643f'; g.fillRect(px, py, v < 0.3 ? 2 : 1, 1);
-    }
+    const cx = wx(x) / 2, cy = (y * YS + 20) / 2, step = a < 0.04, R = step ? 1.9 : 3.5 + a * 34, amp = step ? a * 5 : 0.2 + a * 1.5, x0 = Math.max(0, Math.floor(cx - R * 1.5)), x1 = Math.min(this.ww - 1, Math.ceil(cx + R * 1.5)), y0 = Math.max(0, Math.floor(cy - R)), y1 = Math.min(this.wh - 1, Math.ceil(cy + R));
+    for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) { const d = Math.hypot((i - cx) / 1.45, j - cy) / R; if (d < 1) { const k = j * this.ww + i; this.wear[k] = Math.min(1.25, this.wear[k] + amp * (1 - d * d) * (0.35 + soft(i / 2.6, j / 1.9) * 1.1)); } }
+    this.repaint(x0 * 2, y0 * 2, (x1 - x0 + 1) * 2, (y1 - y0 + 1) * 2);
   }
+  private repaint(x0: number, y0: number, w: number, h: number) {
+    const W = this.field.width; w = Math.min(w, W - x0); h = Math.min(h, this.field.height - y0); if (w <= 0 || h <= 0) return;
+    const im = this.fg.createImageData(w, h), D = im.data, S = this.clean.data, wet = this.sky === 'rain';
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const X = x0 + x, Y = y0 + y, s = (Y * W + X) * 4, d = (y * w + x) * 4, at = (i: number, j: number) => this.wear[Math.min(this.wh - 1, j) * this.ww + Math.min(this.ww - 1, i)];
+      const v = (X & 1 ? (at(X >> 1, Y >> 1) + at((X >> 1) + 1, Y >> 1)) / 2 : at(X >> 1, Y >> 1)) + (BAYER[(Y & 3) * 4 + (X & 3)] - 0.5) * 0.16 + (hash(X, Y) - 0.5) * 0.1;
+      let c: [number, number, number] | null = null; if (v > 0.98) c = this.pw[3]; else if (v > 0.62) c = this.pw[2]; else if (v > 0.4) c = this.pw[1]; else if (v > 0.2) c = this.pw[0];
+      if (!c) { D[d] = S[s]; D[d + 1] = S[s + 1]; D[d + 2] = S[s + 2]; } else { const sp = hash(X + 9, Y) > 0.93 ? 16 : hash(X, Y + 5) < 0.06 ? -14 : 0, gl = wet && v > 1.02 && ((X + Y * 2) % 7 < 3) ? 46 : 0; D[d] = c[0] + sp + gl * 0.6; D[d + 1] = c[1] + sp + gl * 0.8; D[d + 2] = c[2] + sp * 0.8 + gl; }
+      D[d + 3] = 255;
+    }
+    this.fg.putImageData(im, x0, y0);
+  }
+
+  // ------------------------------------------------------------------ sky and town
   private paintTown() {
-    const S = SKIES[this.sky], w = 760, h = TOP, [c, g] = canvas(w, h), stops = [S.top, mix(S.top, S.mid, 0.5), S.mid, mix(S.mid, S.low, 0.5), S.low];
-    // dithered evening
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x += 2) { const f = Math.min(3.99, (y / 52) * 4), i = f | 0, t = f - i, th = ((x >> 1) & 1) === (y & 1) ? 0.3 : 0.7; g.fillStyle = stops[t > th ? i + 1 : i]; g.fillRect(x, y, 2, 1); }
-    if (this.sky === 'clear') for (let i = 0; i < 40; i++) { g.fillStyle = 'rgba(255,240,210,.8)'; g.fillRect((hash(i, 5) * w) | 0, (hash(i, 6) * 18) | 0, 1, 1); }
-    const house = (x: number, y: number, bw: number, col: string, tall: number, roof: boolean) => {
-      g.fillStyle = col; g.fillRect(x, y - tall, bw, tall + 40); if (roof) for (let k = 0; k < bw / 2; k++) g.fillRect(x + k - 1, y - tall - Math.min(k, 7), bw - k * 2 + 2, 1);
-      for (let yy = y - tall + 3; yy < y; yy += 5) for (let xx = x + 2; xx < x + bw - 2; xx += 4) if (hash(xx, yy) < 0.5) { g.fillStyle = this.sky === 'snow' ? '#ffe9a8' : '#ffc861'; g.fillRect(xx, yy, 2, 2); }
-      g.fillStyle = col;
-    };
-    for (let i = 0; i < 26; i++) house(i * 30 + ((hash(i, 11) * 10) | 0), 52, 16 + ((hash(i, 12) * 14) | 0), S.far, 8 + ((hash(i, 13) * 14) | 0), hash(i, 14) < 0.5);
-    // the water tower, the steeple and the mill chimney
-    g.fillStyle = S.near; g.fillRect(212, 14, 26, 13); g.fillRect(215, 11, 20, 3); g.fillRect(221, 8, 8, 3); for (const k of [214, 224, 234]) g.fillRect(k, 27, 2, 30); g.fillRect(212, 36, 26, 1);
-    letters(g, this.club.abbr, 216, 17, 1, '#ffe2a6');
-    g.fillStyle = S.near; g.fillRect(470, 24, 14, 34); for (let k = 0; k < 14; k++) g.fillRect(470 + (k >> 1), 24 - k, 14 - (k >> 1) * 2, 1); g.fillRect(476, 5, 2, 6); g.fillRect(474, 7, 6, 1);
-    g.fillRect(620, 10, 8, 50); g.fillRect(619, 10, 10, 2);
-    for (let i = 0; i < 24; i++) house(i * 33 + 4, 60, 18 + ((hash(i, 21) * 12) | 0), S.near, 6 + ((hash(i, 22) * 10) | 0), true);
+    const P = this.pal, w = 900, h = 124, [c, g] = canvas(w, h), dark = P.lit;
+    for (let y = 0; y < h; y++) { const f = Math.min(3.999, (y / 84) * 4), i = f | 0, t = f - i; for (let x = 0; x < w; x++) { g.fillStyle = P.sky[t > BAYER[(y & 3) * 4 + (x & 3)] ? i + 1 : i]; g.fillRect(x, y, 1, 1); } }
+    if (this.hour !== 'day' && this.sky === 'clear') for (let i = 0; i < 90; i++) { g.fillStyle = hash(i, 3) < 0.2 ? '#ffffff' : 'rgba(255,240,220,.55)'; g.fillRect((hash(i, 5) * w) | 0, (hash(i, 6) * 36) | 0, 1, 1); }
+    if (this.sky === 'clear') { const mx = 640, my = this.hour === 'dusk' ? 56 : 22, r = this.hour === 'dusk' ? 13 : 9, mc = this.hour === 'night' ? '#f4efd8' : '#ffe9a0'; for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r && !(this.hour === 'night' && Math.hypot(x - 4, y + 3) < r - 1)) { g.fillStyle = mc; g.fillRect(mx + x, my + y, 1, 1); } }
+    // hills, two ranges
+    for (let x = 0; x < w; x++) { const q = (x / w) * Math.PI * 2, a = 66 + Math.sin(q * 2) * 7 + Math.sin(q * 5 + 1) * 4, b = 76 + Math.sin(q * 3 + 2) * 5 + Math.sin(q * 7) * 2.5; g.fillStyle = P.far; g.fillRect(x, a, 1, h); g.fillStyle = mix(P.far, P.mid, 0.55); g.fillRect(x, b, 1, h); if (hash(x, 4) < 0.4) g.fillRect(x, b - 2 - hash(x, 6) * 3, 1, 4); }
+    const win = (x: number, y: number, q: number) => { g.fillStyle = q < dark ? (q < dark * 0.25 ? '#fff2b8' : '#ffc861') : mix(P.near, '#ffffff', 0.12); };
+    const house = (x: number, base: number, bw: number, tall: number, col: string, roof: number) => { g.fillStyle = col; g.fillRect(x, base - tall, bw, h); g.fillStyle = mix(col, '#ffffff', 0.1); g.fillRect(x, base - tall, 1, h); g.fillStyle = mix(col, INK, 0.3); if (roof === 0) for (let k = 0; k < 8; k++) g.fillRect(x - 1 + k, base - tall - k, bw + 2 - k * 2, 1); else if (roof === 1) { g.fillRect(x - 1, base - tall - 2, bw + 2, 3); g.fillRect(x + 3, base - tall - 6, 3, 5); } else { g.fillRect(x, base - tall - 3, bw, 3); } for (let yy = base - tall + 4; yy < base; yy += 6) for (let xx = x + 3; xx < x + bw - 3; xx += 5) { win(xx, yy, hash(xx, yy)); g.fillRect(xx, yy, 2, 3); } };
+    for (let i = 0; i < 30; i++) house(i * 30 + ((hash(i, 11) * 9) | 0), 90, 18 + ((hash(i, 12) * 10) | 0), 9 + ((hash(i, 13) * 12) | 0), P.mid, (hash(i, 14) * 3) | 0);
+    // landmarks: water tower with the club's letters, church, mill
+    const N = P.near, N2 = mix(N, '#ffffff', 0.12); g.fillStyle = N; for (const k of [0, 13, 27]) g.fillRect(236 + k, 48, 2, 60); g.fillRect(236, 62, 29, 1); g.fillRect(236, 76, 29, 1); for (let i = 0; i < 5; i++) g.fillRect(238 + i * 3, 16 - i + 4, 26 - i * 6 + 0, 1); g.fillRect(231, 21, 39, 22); g.fillRect(234, 43, 33, 4); g.fillStyle = N2; g.fillRect(231, 21, 39, 2); g.fillRect(231, 21, 2, 22); letters(g, this.club.abbr, 242, 29, 1, '#ffe2a6');
+    g.fillStyle = N; g.fillRect(500, 50, 18, 60); g.fillRect(516, 64, 34, 50); for (let k = 0; k < 22; k++) g.fillRect(500 + (k * 9 / 22 | 0), 50 - k, 18 - ((k * 9 / 22) | 0) * 2, 1); g.fillRect(508, 20, 2, 8); g.fillRect(506, 23, 6, 1); for (let k = 0; k < 8; k++) g.fillRect(516, 64 - k, 34 - k * 2, 1); g.fillStyle = '#ffc861'; g.fillRect(507, 56, 4, 6); for (let k = 0; k < 4; k++) g.fillRect(523 + k * 7, 72, 2, 6);
+    g.fillStyle = N; g.fillRect(730, 24, 9, 80); g.fillRect(728, 24, 13, 3); g.fillRect(744, 34, 7, 70); g.fillRect(700, 66, 72, 50); for (let k = 0; k < 6; k++) for (let j = 0; j < 7; j++) g.fillRect(700 + k * 12 + j, 66 - j, 12 - j, 1);
+    g.fillStyle = 'rgba(255,255,255,.16)'; for (let i = 0; i < 16; i++) { const r = 2 + i * 0.35; g.fillRect((735 + i * 3.4 - r) | 0, (20 - i * 0.9 - r / 2) | 0, r * 2, r); }
+    for (let i = 0; i < 26; i++) house(i * 35 + 4, 104, 20 + ((hash(i, 21) * 11) | 0), 8 + ((hash(i, 22) * 11) | 0), N, (hash(i, 24) * 3) | 0);
+    // trees along the road
+    for (let i = 0; i < 60; i++) { const x = (hash(i, 41) * w) | 0, r = 3 + hash(i, 42) * 3; g.fillStyle = mix(N, this.sky === 'snow' ? '#ffffff' : '#2c5a3c', this.sky === 'snow' ? 0.35 : 0.35); for (let y = -r; y <= r; y++) { const q = Math.sqrt(r * r - y * y); g.fillRect((x - q) | 0, (98 + y) | 0, (q * 2) | 0, 1); } }
     return c;
   }
+  private paintClouds() {
+    const [c, g] = canvas(900, 60), P = this.pal; if (this.sky === 'fog') return c; const lit = mix(P.sky[this.sky === 'clear' ? 4 : 3], '#ffffff', this.hour === 'day' ? 0.7 : 0.1), low = P.sky[this.sky === 'clear' ? 2 : 1], n = this.sky === 'clear' ? 8 : 20;
+    for (let i = 0; i < n; i++) { const x = hash(i, 61) * 860, y = 8 + hash(i, 62) * 30, L = 22 + hash(i, 63) * 42; for (let k = 0; k < 7; k++) { const u = k / 6, r = 2.5 + Math.sin(u * Math.PI) * (4 + hash(i, k) * 4), cx = x + u * L; for (let yy = -r; yy <= r * 0.5; yy++) { const q = Math.sqrt(r * r - yy * yy) * 1.5; g.fillStyle = yy < -r * 0.3 ? lit : mix(lit, low, 0.45); g.fillRect((cx - q) | 0, (y + yy) | 0, (q * 2) | 0, 1); } } }
+    return c;
+  }
+
+  // ------------------------------------------------------------------ stands
+  private fan(g: CanvasRenderingContext2D, x: number, y: number, s: number, frame: number, dim: number) {
+    const A = this.club, h = (k: number) => hash(s * 17 + 3, k * 29), pick = h(1), top = pick < 0.42 ? A.main : pick < 0.62 ? A.alt : pick < 0.7 ? A.home.jersey : pick < 0.78 ? this.away.main : ['#efe7d6', '#53618a', '#7a4a3c', '#3d3a4c', '#8c8f9c'][(h(2) * 5) | 0], sk = SKIN[(h(3) * 5) | 0], d = (c: string) => (dim ? mix(c, '#151230', dim) : c), T = ramp(top);
+    const up = frame === 0 ? 0 : h(4 + frame) < (frame === 1 ? 0.35 : 0.85) ? 1 : 0, Y = y - up * 2;
+    g.fillStyle = d(T[1]); g.fillRect(x, Y + 5, 6, 6); g.fillStyle = d(T[2]); g.fillRect(x + 4, Y + 6, 2, 5); g.fillStyle = d(T[0]); g.fillRect(x, Y + 5, 3, 1);
+    g.fillStyle = d(sk[0]); g.fillRect(x + 1, Y + 1, 4, 4); g.fillStyle = d(sk[1]); g.fillRect(x + 4, Y + 2, 1, 3); g.fillStyle = d('#2a1c1c'); g.fillRect(x + 2, Y + 2, 1, 1);
+    const hat = h(8); if (hat < 0.34) { g.fillStyle = d(A.main); g.fillRect(x + 1, Y - 1, 4, 2); g.fillStyle = d(A.alt); g.fillRect(x + 1, Y, 4, 1); if (hat < 0.1) g.fillRect(x + 2, Y - 2, 2, 1); } else if (hat < 0.5) { g.fillStyle = d(A.alt); g.fillRect(x + 1, Y, 5, 1); g.fillRect(x + 1, Y - 1, 3, 1); } else { g.fillStyle = d(['#2a1c18', '#5a3822', '#a8783f', '#8d8a88', '#1a1418'][(h(9) * 5) | 0]); g.fillRect(x + 1, Y, 4, 1 + (hat > 0.8 ? 1 : 0)); if (hat > 0.85) g.fillRect(x, Y + 1, 1, 4); }
+    if (up) { g.fillStyle = d(sk[0]); g.fillRect(x - 1, Y - 1, 1, 4); g.fillRect(x + 6, Y - 1, 1, 4); g.fillStyle = d(T[1]); g.fillRect(x - 1, Y + 3, 1, 3); g.fillRect(x + 6, Y + 3, 1, 3); if (h(11) < 0.14) { g.fillStyle = d(A.main); g.fillRect(x - 3, Y - 6, 13, 5); g.fillStyle = d(A.alt); g.fillRect(x - 3, Y - 4, 13, 1); } } else if (h(12) < 0.1) { g.fillStyle = d(A.alt); g.fillRect(x, Y + 5, 6, 2); }
+  }
   private paintStands(frame: number) {
-    const [c, g] = canvas(WORLD_W, TOP + 2), S = SKIES[this.sky], y0 = 30, w = WORLD_W;
-    const A = this.club, cols = [A.main, A.main, A.alt, A.home.jersey, '#f3ead8', '#3c3550', this.away.main];
-    const skin = ['#f0c39a', '#dba577', '#b27a4e', '#8a5735', '#5d3a26'];
-    for (let r = 0; r < 5; r++) {
-      const y = y0 + r * 7; g.fillStyle = r & 1 ? '#3a3350' : '#443c5c'; g.fillRect(24, y + 4, w - 48, 7); g.fillStyle = '#6c6488'; g.fillRect(24, y + 9, w - 48, 1);
-      for (let x = 28; x < w - 32; x += 7) {
-        const k = hash(x, r * 31); if (k < 0.13 || (x % 210) < 10) continue;
-        const up = frame === 0 ? 0 : hash(x + frame * 3, r) < (frame === 1 ? 0.3 : 0.75) ? 2 : 0, px = x + ((k * 3) | 0), py = y - up, col = cols[(hash(x, r + 7) * cols.length) | 0];
-        g.fillStyle = '#1a1420'; g.fillRect(px - 1, py - 1, 6, 9); g.fillStyle = col; g.fillRect(px, py + 4, 4, 5); g.fillStyle = skin[(hash(x, r + 3) * 5) | 0]; g.fillRect(px, py, 4, 4);
-        g.fillStyle = hash(x, r + 5) < 0.45 ? col : hash(x, r + 6) < 0.5 ? '#2a1d1a' : '#7a5230'; g.fillRect(px, py - 1, 4, 2);
-        if (up && frame === 2) { g.fillStyle = skin[(hash(x, r + 3) * 5) | 0]; g.fillRect(px - 1, py - 1, 1, 4); g.fillRect(px + 4, py - 1, 1, 4); }
+    const [c, g] = canvas(WORLD_W, TOP), A = this.club, L = this.level, w = WORLD_W, wall = TOP - 28, steel = '#3a3550', steelL = '#5c5678', B = this.board, mid = B.x + B.w / 2, R = (x: number, y: number, ww: number, h: number, col: string) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), Math.round(ww), Math.round(h)); };
+    const rows = (x0: number, x1: number, y0: number, n: number, full: number, seed: number, dim: number) => {
+      for (let r = 0; r < n; r++) { const y = y0 + r * 9, dk = dim + (n - r) * 0.025; R(x0, y + 7, x1 - x0, 9, mix('#6b6484', '#17122a', dk)); R(x0, y + 7, x1 - x0, 1, mix('#9c95b4', '#17122a', dk)); for (let x = x0 + 3; x < x1 - 7; x += 8) { const a = ((x - x0) % 132) > 120; if (a) { R(x, y + 7, 8, 9, mix('#8b84a4', '#17122a', dk)); R(x, y + 11, 8, 1, mix('#4d4766', '#17122a', dk)); continue; } if (hash(x, seed + r) < full) this.fan(g, x + ((hash(x, seed + r + 50) * 2) | 0), y - 3, x * 7 + r * 131 + seed, frame, dk); } }
+    };
+    const flag = (x: number, y: number, col: string, k: number) => { R(x, y, 1, 16, '#cfc9dc'); const o = (frame + k) % 3; for (let i = 0; i < 11; i++) R(x + 1 + i, y + 1 + (((i + o * 2) >> 2) & 1), 1, 6, i < 3 ? A.alt : col); };
+    const x0 = 34, x1 = w - 34, full = 0.62 + L * 0.075;
+    if (L === 0) {
+      // a grass bank, a few planks, people on blankets
+      for (let x = 0; x < w; x++) { const y = wall - 26 - Math.sin(x / 70) * 5 - Math.sin(x / 23) * 1.5; R(x, y, 1, 80, this.pal.grass[1]); R(x, y, 1, 2, mix(this.pal.grass[0], '#ffffff', 0.12)); if (hash(x, 3) < 0.2) R(x, y + 5 + hash(x, 5) * 20, 1, 2, mix(this.pal.grass[1], INK, 0.2)); }
+      for (let i = 0; i < 90; i++) this.fan(g, 30 + ((hash(i, 71) * (w - 70)) | 0), wall - 22 + ((i * 14) / 90 | 0), i * 31, frame, 0);
+      for (const bx of [190, 420, 880, 1130]) { rows(bx, bx + 150, wall - 33, 3, 0.8, bx, 0.06); R(bx, wall - 26, 1, 27, steelL); R(bx + 149, wall - 26, 1, 27, steelL); }
+    } else {
+      const deck = L >= 2 ? 4 : 5, yLow = wall - deck * 9 - 6;
+      if (L >= 2) {
+        const n = L >= 3 ? 5 : 4, yUp = yLow - 14 - n * 9, a = L >= 4 ? x0 : 120, z = L >= 4 ? x1 : w - 120; R(a, yUp - 2, z - a, wall - yUp, mix(steel, INK, 0.25)); rows(a, z, yUp, n, full, 400, L >= 3 ? 0.3 : 0.12);
+        // the front of the upper deck: a painted band with bunting
+        const yb = yUp + n * 9 + 6; R(a, yb, z - a, 8, A.main); R(a, yb, z - a, 1, mix(A.main, '#ffffff', 0.35)); R(a, yb + 7, z - a, 2, mix(A.main, INK, 0.5)); for (let x = a + 4; x < z - 10; x += 14) for (let k = 0; k < 4; k++) R(x + k, yb + 2 + k, 8 - k * 2, 1, A.alt); for (let x = a; x < z; x += 66) R(x, yb + 9, 3, 40, steelL);
+        if (L >= 3) { for (let x = a + 10; x < z; x += 88) { R(x, yUp - 24, 2, 70, steelL); R(x + 2, yUp - 24, 1, 70, steel); } R(a - 8, yUp - 32, z - a + 16, 8, '#4a4466'); R(a - 8, yUp - 32, z - a + 16, 1, '#8d86a8'); R(a - 8, yUp - 24, z - a + 16, 2, '#241f38'); for (let x = a - 6; x < z + 6; x += 6) R(x, yUp - 31, 1, 7, '#3b3654'); for (let x = a + 30; x < z; x += 44) R(x, yUp - 23, 6, 2, '#fff3c4'); if (L >= 4) for (let i = 0, x = a + 20; x < z; x += 92, i++) flag(x, yUp - 48, i & 1 ? A.main : this.away.main === A.main ? A.alt : A.main, i); }
       }
+      rows(x0, x1, yLow, deck, full, 900, L >= 2 ? 0.04 : 0.08); if (L === 1) { R(x0, yLow + 3, x1 - x0, 1, steelL); for (let x = x0; x < x1; x += 40) R(x, yLow - 3, 1, 10, steelL); for (let i = 0; i < 6; i++) flag(110 + i * 250, yLow - 14, A.main, i); }
     }
-    // the wall with painted boards
-    g.fillStyle = '#241d34'; g.fillRect(0, TOP - 9, w, 11); const boards = ['BAIT AND TACKLE', 'NANS PIES', 'LUMBER', 'EGGS 24 HRS', 'TRACTOR PARTS', 'THE ODEON', 'WELL WATER', 'BOOTS']; const bc = ['#c8463c', '#2f6f8f', '#d79a2f', '#3f7f51', '#6b4a8c'];
-    for (let i = 0, x = 14; x < w - 100; i++) { const t = boards[i % boards.length], bw = t.length * 6 + 10; g.fillStyle = bc[i % bc.length]; g.fillRect(x, TOP - 8, bw, 9); letters(g, t, x + 5, TOP - 7, 1, '#f7f0de'); x += bw + 16; }
-    void S; return c;
+    // the scoreboard: posts, a painted face, blank panels (render.ts writes the numbers)
+    const by = B.y; for (const x of [mid - 44, mid + 40]) { R(x, by + B.h, 4, wall - by - B.h, '#3c2b22'); R(x, by + B.h, 1, wall - by - B.h, '#6b4e3c'); } R(B.x - 4, by - 4, B.w + 8, B.h + 8, '#241a18'); R(B.x - 3, by - 3, B.w + 6, B.h + 6, '#7a573e'); R(B.x, by, B.w, B.h, '#17352f'); R(B.x, by, B.w, 1, '#2b5a4d'); if (L >= 2) { R(B.x - 4, by - 12, B.w + 8, 8, A.main); R(B.x - 4, by - 12, B.w + 8, 1, mix(A.main, '#ffffff', 0.4)); const t = A.town.toUpperCase().replace(/[^A-Z ]/g, ''); letters(g, t, mid - (t.length * 6 - 1) / 2, by - 11, 1, '#f7f0de'); }
+    // the wall: painted boards for town businesses
+    R(0, wall, w, 14, '#241d34'); R(0, wall, w, 1, '#5c5278'); const T = ['BAIT AND TACKLE', 'NANS PIES', 'HOLLIS LUMBER', 'EGGS 24 HRS', 'TRACTOR PARTS', 'THE ODEON', 'WELL WATER', 'GOOD BOOTS', 'CREEK RADIO'], C = [['#c8463c', '#fff0d8'], ['#2f6f8f', '#fff0d8'], ['#d79a2f', '#2a1d14'], ['#3f7f51', '#fff0d8'], ['#6b4a8c', '#ffe08a'], ['#e9dfc8', '#7a2430'], [A.main, '#f7f0de']];
+    for (let i = 0, x = 16; x < w - 90; i++) { const t = T[i % T.length], k = C[(i * 3) % C.length], bw = t.length * 6 + 12; R(x, wall + 2, bw, 11, k[0]); R(x, wall + 2, bw, 1, mix(k[0], '#ffffff', 0.35)); R(x, wall + 12, bw, 1, mix(k[0], INK, 0.4)); letters(g, t, x + 6, wall + 4, 1, k[1]); x += bw + 7; }
+    R(0, wall + 14, w, 1, INK);
+    // touchline: benches, kit, and everyone who is not playing
+    const gy = TOP - 8, teams: [Club, 'home' | 'away', number][] = [[A, 'home', wx(34)], [this.away, 'away', wx(66)]];
+    for (const [cl, side, bx] of teams) { const kit = cl[side]; R(bx, gy - 9, 190, 3, '#a8763f'); R(bx, gy - 9, 190, 1, '#d6a566'); R(bx, gy - 6, 190, 1, '#5b3a20'); for (let x = bx + 6; x < bx + 190; x += 44) R(x, gy - 6, 3, 7, '#5b3a20'); for (let i = 0; i < 9; i++) { const s = sprite(kit, { tone: (i * 7 + (side === 'home' ? 1 : 3)) % 5, num: 10 + ((i * 17) % 80), build: buildOf(i % 3 ? 'WR' : 'OL') }, frame === 2 && i % 2 ? 'up0' : i % 4 === 0 ? 'hips' : (i + frame) % 3 ? 'stand0' : 'stand1', i % 5 === 3 ? -1 : 1, 0); g.drawImage(s, Math.round(bx + 6 + i * 21 - MIDX + hash(i, 5) * 6), gy - FOOT + 1); } g.drawImage(sprite(kit, { tone: side === 'home' ? 1 : 3, num: 1, build: 'mid', kind: 1 }, frame === 2 ? 'up1' : frame ? 'point' : 'hips', side === 'home' ? 1 : -1), Math.round(side === 'home' ? bx + 200 : bx - 34), gy - FOOT + 3); R(bx + 202, gy - 12, 12, 13, '#f08a2e'); R(bx + 202, gy - 12, 12, 2, '#ffffff'); R(bx + 206, gy - 3, 3, 2, '#7a3f12'); }
+    return c;
+  }
+  /** the near touchline: a rail and the backs of the front row */
+  private paintFront() {
+    const h = 34, [c, g] = canvas(WORLD_W, h), A = this.club, R = (x: number, y: number, w: number, hh: number, col: string) => { g.fillStyle = col; g.fillRect(x, y, w, hh); }; R(0, 5, WORLD_W, 2, '#d8d2e2'); R(0, 7, WORLD_W, 1, '#3a3350'); for (let x = 10; x < WORLD_W; x += 34) R(x, 5, 2, 30, '#8d86a8');
+    R(0, 18, WORLD_W, 20, '#1b1630');
+    for (let x = 4; x < WORLD_W - 12; x += 13) { const k = hash(x, 91), y = 9 + ((hash(x, 92) * 5) | 0); if (k < 0.1) continue; const col = k < 0.45 ? A.main : k < 0.65 ? A.alt : ['#4a4468', '#6a3f38', '#33506a'][(hash(x, 93) * 3) | 0], hair = hash(x, 94) < 0.4 ? A.main : ['#2a1c18', '#5a3822', '#a8783f', '#1a1418'][(hash(x, 95) * 4) | 0]; R(x - 1, y - 1, 10, 9, INK); R(x, y, 8, 7, mix(hair, '#17122a', 0.2)); R(x, y, 8, 2, mix(hair, '#ffffff', 0.18)); R(x - 3, y + 7, 14, 1, INK); R(x - 3, y + 8, 14, 20, mix(col, '#17122a', 0.3)); R(x - 3, y + 8, 14, 1, mix(col, '#ffffff', 0.2)); }
+    return c;
+  }
+  /** evening falls in at the edges of the picture; drawn over everything, screen-sized by the renderer */
+  private paintShade() {
+    const [c, g] = canvas(128, 96), k = this.pal.dim; if (k <= 0.01) return c; for (let y = 0; y < 96; y++) for (let x = 0; x < 128; x++) { const d = Math.hypot((x - 64) / 74, (y - 50) / 58), a = Math.max(0, d - 0.45) * k * 3.4; g.fillStyle = `rgba(14,12,44,${Math.min(0.6, a).toFixed(3)})`; g.fillRect(x, y, 1, 1); } return c;
   }
 }
