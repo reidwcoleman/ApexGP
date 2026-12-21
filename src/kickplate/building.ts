@@ -173,7 +173,7 @@ export function build(): Building {
   box(4, 0, -7, 1.9, 1.5, 4.4, 'metal', 'van');
   box(16.5, 0, -5, 2.6, 1, 0.6, 'stone', 'planter');
   box(19, 0, 21, 2.4, 1.35, 1.4, 'metal', 'skip');
-  box(27, 0, 8, 1, 1.2, 1.6, 'wood', 'crate');
+  box(26.5, 0, 9.5, 1, 1.2, 1.6, 'wood', 'crate');
   box(-5.5, 0, 8, 0.6, 1.1, 3, 'stone', 'planter');
 
   const warm: [number, number, number] = [9, 6.4, 3.8], cool: [number, number, number] = [6.5, 7, 7.2];

@@ -31,8 +31,8 @@ export class Nav {
     const old = this.find(x, y, z);
     if (old) return old;
     if (x < -9 || x > 33 || z < -14 || z > 26) return null;
-    const tall = this.s.fits(x, y, z, STAND, 0.2);
-    if (!tall && !this.s.fits(x, y, z, CROUCH, 0.2)) return null;
+    const tall = this.s.fits(x, y, z, STAND, 0.25);
+    if (!tall && !this.s.fits(x, y, z, CROUCH, 0.25)) return null;
     const n: Node = { i: this.nodes.length, x, y, z, low: !tall, next: [], by: [] };
     this.nodes.push(n);
     const k = this.key(x, z);
