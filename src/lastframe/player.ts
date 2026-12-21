@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { move, type Mover, type World } from './collide.ts';
-import { F, WEAPONS, WEAPON_LIST, W_BOOT, ZONE, zoneK, type NadeKind, type WeaponId , BUILD_T, CHARGE_T, hitDamage, recoilAt , REINF_T, SIEGE, WALL_CHARGE_T, type KitId } from './shared.ts';
+import { F, WEAPONS, WEAPON_LIST, W_BOOT, ZONE, zoneK, type NadeKind, type WeaponId , BUILD_T, CHARGE_T, hitDamage, recoilAt , REINF_T, SIEGE, UPLINK, WALL_CHARGE_T, type KitId, armourOf } from './shared.ts';
 import { trace, type Tracer } from './ballistics.ts';
 import type { Soldier } from './soldier.ts';
 import type { Sound } from './audio.ts';
@@ -162,6 +162,9 @@ export interface PlayerCtx {
     revive(to: number): void;
     lift(to: number, on: boolean): void;
     trip(i: number): void;
+    plant(): void;
+    cut(): void;
+    upwork(on: boolean): void;
   };
   /** the piece of partition being looked at, if a hole could go there: which side of it this is, and what is on it already */
   wallAt(ex: number, ey: number, ez: number, dx: number, dy: number, dz: number, fy: number): { site: number[]; side: number; sheeted: boolean; charged: boolean } | null;
@@ -172,7 +175,7 @@ export interface PlayerCtx {
   /** the doorways that take a barricade, and which boards each has up */
   forts: { o: { i: number; x: number; y: number; z: number; w: number; alongX: boolean }; boards: number; charge: unknown }[];
   /** the attack-and-defend game: is it on, may this one act now, is it attacking, charges left */
-  siege(): { on: boolean; act: boolean; attacker: boolean; charges: number; sheets: number; trips: number; kit: KitId; tripAt(i: number): boolean };
+  siege(): { on: boolean; act: boolean; attacker: boolean; charges: number; sheets: number; trips: number; kit: KitId; tripAt(i: number): boolean; up: { mine: boolean; plant: boolean; cut: boolean } };
   muzzleLight(p: THREE.Vector3, dir?: THREE.Vector3): void;
   /** what can be done here; k: how far along the thing being done is (0..1) */
   prompt(s: string, k?: number): void;
@@ -181,8 +184,14 @@ export interface PlayerCtx {
 
 const Q180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const WALK = 2.75, RUN = 5.1, CROUCH = 1.55;
+/** the eyes, standing, above the feet (a head's height: not a camera on the vest) */
+const EYE_H = 1.56;
+const HIP_OFF = [0.035, -0.04, 0.07];
 /** a head-mounted lens sees wide */
-const FOV = 100;
+/** the eye's field of view, up and down, in degrees (no body camera's wide lens) */
+const FOV = 80;
+/** a sight brings the view in by as much as it did through the old wide lens */
+const ADS_K = 0.8;
 const BANDAGE = 3.2;
 
 export class LocalPlayer {
@@ -202,7 +211,7 @@ export class LocalPlayer {
   slots: WeaponId[] = ['carbine', 'pistol'];
   cur = 0;
   ammo = new Map<WeaponId, { mag: number; res: number }>();
-  nades: Record<NadeKind, number> = { frag: 1, flash: 1 };
+  nades: Record<NadeKind, number> = { frag: 1, flash: 1, smoke: 0 };
   /** waiting for the word: the gun is up, and nothing leaves it or the hands */
   safe = false;
   private cool = 0;
@@ -250,6 +259,8 @@ export class LocalPlayer {
   private downK = 0;
   private workKind = '';
   private liftSent = -1;
+  /** told the host I am planting or cutting the uplink */
+  private upSent = false;
   /** which shot of the burst the next one is, and the spread the burst has gathered, degrees */
   private spray = 0;
   private bloomV = 0;
@@ -347,7 +358,7 @@ export class LocalPlayer {
     this.cur = 0;
     this.ammo.clear();
     for (const w of this.slots) this.ammo.set(w, { mag: WEAPONS[w].mag, res: WEAPONS[w].reserve });
-    this.nades = { frag: 1, flash: 1 };
+    this.nades = { frag: 1, flash: 1, smoke: 0 };
     this.reloadT = this.switchT = this.cycleT = 0;
     this.crouch = false;
     this.hurtK = 0;
@@ -411,7 +422,7 @@ export class LocalPlayer {
     const m = this.m;
     const spec = this.spec;
     // ---- look
-    const sensK = this.sens * (1 - this.adsK * (1 - spec.adsFov / FOV) * 0.9);
+    const sensK = this.sens * (1 - this.adsK * (1 - (spec.adsFov * ADS_K) / FOV) * 0.9);
     const rawYaw = -i.dx * sensK, rawPitch = -i.dy * sensK;
     // the arms move first, inside a small box; past its edge the head turns too. Raising the sights
     // shrinks the box, so the frame slides onto wherever the gun was already pointing.
@@ -441,7 +452,8 @@ export class LocalPlayer {
     const run = wantRun && !freeze;
     this.stamina = Math.min(1, Math.max(0, this.stamina + (run ? -dt / 7 : dt / 5)));
     let top = this.crouch ? CROUCH : run ? RUN : WALK;
-    top *= spec.speed * (1 - this.adsK * 0.42) * (1 - this.stun * 0.55) * (1 - this.limp * 0.36) * (this.healT > 0 ? 0.5 : 1) * (1 - this.supK * 0.12);
+    const sgK = c.siege();
+    top *= (sgK.on ? armourOf(sgK.kit).speed : 1) * spec.speed * (1 - this.adsK * 0.42) * (1 - this.stun * 0.55) * (1 - this.limp * 0.36) * (this.healT > 0 ? 0.5 : 1) * (1 - this.supK * 0.12);
     if (this.down) top = Math.min(top, 0.7);
     if (freeze) top = 0;
     this.stun = Math.max(0, this.stun - dt * 2.6);
@@ -534,7 +546,7 @@ export class LocalPlayer {
     this.leanK += (lt - this.leanK) * Math.min(1, dt * 10);
     // ---- the head
     // the camera's on the vest, a hand below the eyes: the world sits a little higher in the picture
-    const eyeH = 1.4 - this.crouchK * 0.5 - (this.slideT > 0 ? 0.12 : 0) - this.downK * 0.52;
+    const eyeH = EYE_H - this.crouchK * 0.5 - (this.slideT > 0 ? 0.12 : 0) - this.downK * 0.52;
     // a camera on a head: every footfall lands in the picture, and a bad leg lands harder on one side
     const bobY = (Math.abs(Math.sin(this.bob)) * 0.046 + this.limp * Math.max(0, Math.sin(this.bob * 0.5)) ** 3 * 0.075) * this.bobK * (1 - this.adsK * 0.6);
     const bobX = Math.cos(this.bob) * 0.046 * this.bobK * (1 - this.adsK * 0.7);
@@ -638,7 +650,7 @@ export class LocalPlayer {
     }
     this.e.set(this.mountP + this.jigP.x + fixP, this.mountY, this.mountR + this.jigR.x + fixR, 'YXZ');
     cam.quaternion.copy(this.bodyQ).multiply(this.q.setFromEuler(this.e));
-    const fov = THREE.MathUtils.lerp(FOV, spec.adsFov, this.adsK) + this.sprintK * 3;
+    const fov = THREE.MathUtils.lerp(FOV, spec.adsFov * ADS_K, this.adsK) + this.sprintK * 2;
     if (Math.abs(cam.fov - fov) > 0.01) {
       cam.fov = fov;
       cam.updateProjectionMatrix();
@@ -652,6 +664,11 @@ export class LocalPlayer {
     this.retract += (want - this.retract) * Math.min(1, dt * 10);
     const hp = spec.hipPos, ap = spec.adsPos;
     let gx = THREE.MathUtils.lerp(hp[0], ap[0], a), gy = THREE.MathUtils.lerp(hp[1], ap[1], a), gz = THREE.MathUtils.lerp(hp[2], ap[2], a);
+    // (seen from the eyes, not a chest camera: at the hip the gun sits lower, further out and more to the right, so the
+    // support arm does not fill the left of the picture)
+    gx += HIP_OFF[0] * (1 - a);
+    gy += HIP_OFF[1] * (1 - a);
+    gz += HIP_OFF[2] * (1 - a);
     const free = 1 - a * 0.72;
     const sy2 = this.swayY.x, sp2 = this.swayP.x;
     gx += Math.cos(this.bob) * 0.012 * this.bobK * (1 - a * 0.85) - sy2 * 0.28 * free + this.inX.x * free;
@@ -984,7 +1001,7 @@ export class LocalPlayer {
       c.sound.clack(null, 'shell');
     }
     if (!this.safe && i.take('KeyG') && this.nades.frag > 0) this.throwNade('frag', c, cam);
-    if (!this.safe && i.take('KeyV') && this.nades.flash > 0) this.throwNade('flash', c, cam);
+    if (!this.safe && i.take('KeyV') && (this.nades.smoke > 0 || this.nades.flash > 0)) this.throwNade(this.nades.smoke > 0 ? 'smoke' : 'flash', c, cam);
     // ---- a bandage: both hands, and you can walk but not much else
     const hurtNow = this.hp < 100 || this.bleed > 0 || this.limp > 0.05 || this.arm > 0.05;
     if (i.keys.has('KeyH') && this.wraps > 0 && hurtNow && !this.busy && this.kickT <= 0) {
@@ -1045,7 +1062,13 @@ export class LocalPlayer {
     }
     const canCharge = !!fort && fort.boards !== 0 && sg.attacker && sg.charges > 0 && !fort.charge;
     const wall = sg.on && sg.act && free && !lift && !(fort && (fort.boards === 0 || canCharge)) ? c.wallAt(this.eye.x, this.eye.y, this.eye.z, fw.x, fw.y, fw.z, this.m.y) : null;
-    if (lift) {
+    // the uplink: planting it in the room, or cutting it, comes before anything but a teammate on the floor
+    const upJob = !lift && free && (sg.up.plant || sg.up.cut);
+    if (upJob) {
+      job = sg.up.plant
+        ? { kind: 'plant', need: UPLINK.plant, key: 'KeyF', doing: 'Planting the uplink. Stay still', ask: 'Hold F  Plant the uplink', done: () => c.send.plant(), tick: true }
+        : { kind: 'cut', need: UPLINK.cut, key: 'KeyF', doing: 'Cutting the uplink. Stay still', ask: 'Hold F  Cut the uplink', done: () => c.send.cut(), tick: true };
+    } else if (lift) {
       const l = lift;
       job = { kind: 'lift' + l.slot, need: sg.kit === 'medic' ? SIEGE.revive / 2 : SIEGE.revive, key: 'KeyF', doing: `Getting ${l.name} up`, ask: `Hold F  Get ${l.name} up`, done: () => c.send.revive(l.slot) };
     } else if (fort && free && fort.boards === 0) {
@@ -1073,7 +1096,9 @@ export class LocalPlayer {
         this.workKind = job.kind;
         this.workT = Math.min(0, this.workT);
       }
-      if (i.keys.has(job.key)) {
+      // planting or cutting the uplink is done kneeling, not on the move
+      const moving = (job.kind === 'plant' || job.kind === 'cut') && (i.keys.has('KeyW') || i.keys.has('KeyA') || i.keys.has('KeyS') || i.keys.has('KeyD'));
+      if (i.keys.has(job.key) && !moving) {
         const b = this.workT;
         this.workT += dt;
         if (job.tick && Math.floor(b / 0.4) !== Math.floor(this.workT / 0.4)) c.sound.clack(null, 'pump_b');
@@ -1090,6 +1115,11 @@ export class LocalPlayer {
     }
     c.prompt(this.healT > 0 ? 'Bandaging' : closer ? `F  Take ${WEAPONS[gunId!].name}` : near ? (near.want > 0 ? 'F  Close' : 'F  Open') : work, this.healT > 0 ? this.healT / BANDAGE : workK);
     // the one on the floor is told that someone has come
+    const upNow = !!job && (job.kind === 'plant' || job.kind === 'cut') && this.workT > 0;
+    if (upNow !== this.upSent) {
+      this.upSent = upNow;
+      c.send.upwork(upNow);
+    }
     const lifting = job && job.kind.startsWith('lift') && this.workT > 0 ? Number(job.kind.slice(4)) : -1;
     if (lifting !== this.liftSent) {
       if (this.liftSent >= 0) c.send.lift(this.liftSent, false);
@@ -1338,7 +1368,7 @@ export class LocalPlayer {
     const o = this.eye.clone().addScaledVector(f, 0.45);
     const speed = 13;
     c.sound.clack(null, 'draw');
-    c.send.nade(kind, [o.x, o.y, o.z], [f.x * speed + this.m.vx * 0.6, f.y * speed + 2.8, f.z * speed + this.m.vz * 0.6], kind === 'frag' ? 2.4 : 1.7);
+    c.send.nade(kind, [o.x, o.y, o.z], [f.x * speed + this.m.vx * 0.6, f.y * speed + 2.8, f.z * speed + this.m.vz * 0.6], kind === 'frag' ? 2.4 : kind === 'smoke' ? 1.4 : 1.7);
   }
 
   /** rounds close enough to hear: k from 0 to 1 */

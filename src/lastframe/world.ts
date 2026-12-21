@@ -32,11 +32,12 @@ function forInstances<T extends THREE.Material>(m: T): T {
 export const BASE = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + 'lastframe/';
 /** which map this page is on: picking another reloads the page, so nothing has to be torn down */
 const MAP_Q = new URLSearchParams(location.search).get('map');
-/** the hospital opens the game; the supermarket is a pick away */
-export const DEFAULT_MAP = 'ward';
+/** the supermarket opens the game (the hospital was deleted with Last Frame, 2026-12-21) */
+export const DEFAULT_MAP = 'store';
 /** every location is played indoors for now: the cove (out in the open) is kept but not offered, and ?map=cove opens the hospital */
 export const OUTDOOR = false;
-export const MAP_ID: 'ward' | 'store' = MAP_Q === 'store' ? 'store' : 'ward';
+export const MAP_ID: 'ward' | 'store' = 'store';
+void MAP_Q;
 /** the map's own files; textures, guns and gear are shared */
 export const MB = BASE + MAP_ID + '/';
 

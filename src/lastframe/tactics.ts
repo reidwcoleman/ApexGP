@@ -2,7 +2,7 @@ import type { Match } from './match.ts';
 import type { Node } from './nav.ts';
 import type { Opening } from './fort.ts';
 import { barPassable } from './fort.ts';
-import { BOARDS_ALL, isUp } from './shared.ts';
+import { BOARDS_ALL, SIEGE, isUp } from './shared.ts';
 import { siteMid, siteOut, sitesAround, type Site } from './walls.ts';
 
 /**
@@ -13,6 +13,8 @@ import { siteMid, siteOut, sitesAround, type Site } from './walls.ts';
  *   build    nail a barricade across a doorway
  *   breach   get a barricade out of a doorway: a charge if it has one, its boot if not
  *   secure   into the room and stay in it
+ *   plant    the uplink's carrier: into the room and plant it
+ *   cut      a defender: to the planted uplink and cut it
  *   hunt     nothing in particular: go and find them
  */
 export type Order =
@@ -21,6 +23,10 @@ export type Order =
   | { kind: 'build'; bar: number; node: Node }
   | { kind: 'breach'; bar: number; node: Node }
   | { kind: 'secure'; node: Node }
+  /** the uplink's carrier: into the room, down, and plant it */
+  | { kind: 'plant'; node: Node }
+  /** the uplink is in: to it, and cut it */
+  | { kind: 'cut'; node: Node }
   /** get one of the side's own off the floor */
   | { kind: 'revive'; slot: number }
   /** a steel sheet over a piece of wall, from this side of it */
@@ -108,6 +114,9 @@ export class Tactics {
     this.retake = false;
     this.contestT = 0;
     this.sweepAt.clear();
+    this.plantOrder = null;
+    this.plantSmoked = false;
+    this.cutOrder = null;
     this.reviving.clear();
     this.flankAt.clear();
     this.sites = [];
@@ -130,6 +139,67 @@ export class Tactics {
     if (M.phase === 'live') this.pickUps();
     this.defend();
     if (M.phase === 'live') this.attack();
+    if (M.phase === 'live') this.uplinkOrders();
+  }
+
+  /**
+   * The uplink, over whatever else each side was doing. Its carrier goes in and plants it once the way is open (some of
+   * the side are in the room, it is in there itself, or time is getting short); dropped, the nearest attacker fetches it.
+   * Planted: every defender left goes for it, and the attackers hold the room round it.
+   */
+  private plantOrder: { slot: number; o: Order } | null = null;
+  private plantSmoked = false;
+  private cutOrder: Extract<Order, { kind: 'cut' }> | null = null;
+  private uplinkOrders() {
+    const M = this.M, u = M.uplink;
+    if (u.planted && u.at) {
+      const node = M.nav.nearest(u.at[0], u.at[1], u.at[2]);
+      if (node && this.cutOrder?.node !== node) this.cutOrder = { kind: 'cut', node };
+      // (the same order every time: a new one each look would start the job over)
+      if (this.cutOrder) for (const s of this.bots(1 - M.atk)) if (!this.reviving.has(s)) this.give(s, this.cutOrder);
+      for (const s of this.bots(M.atk)) {
+        const o = this.orders.get(s);
+        if (o?.kind !== 'secure' && o?.kind !== 'revive') this.give(s, { kind: 'secure', node: this.insideNode(s) });
+      }
+      return;
+    }
+    // the plant has started: whoever carries smoke puts it across the room's doorways, so nobody coming sees the one planting
+    if (u.work && u.work[1] === 0 && !this.plantSmoked && M.obj) {
+      this.plantSmoked = true;
+      const doors = M.obj.doors.map((d) => M.openings[d]).filter(Boolean);
+      for (const s of this.bots(M.atk)) {
+        const q = M.bodies[s];
+        for (const o of doors) {
+          if (!M.world.sees({ x: q.x, y: q.y + 1.4, z: q.z }, { x: o.x, y: o.y + 1, z: o.z })) continue;
+          if (!M.bots.get(s)?.spend('smoke')) break;
+          const dx = o.x - q.x, dz = o.z - q.z, d = Math.hypot(dx, dz) || 1, sp = Math.min(9, 2.5 + d * 0.9);
+          M.toss(s, 'smoke', [q.x + (dx / d) * 0.4, q.y + 1.4, q.z + (dz / d) * 0.4], [(dx / d) * sp, 2.2, (dz / d) * sp]);
+        }
+      }
+    }
+    if (u.carrier >= 0 && M.bots.has(u.carrier) && !this.reviving.has(u.carrier)) {
+      const b = M.bodies[u.carrier];
+      if (this.plantOrder?.slot !== u.carrier) this.plantOrder = null;
+      const defLeft = M.players.filter((q) => q.team !== M.atk && q.team < 2 && isUp(q)).length;
+      if (!this.plantOrder && (M.secureN[0] > 0 || M.inObj(b.x, b.y, b.z) || this.groups.some((g) => g.entered) || defLeft <= 2 || this.liveT > SIEGE.live - 55)) this.plantOrder = { slot: u.carrier, o: { kind: 'plant', node: this.insideNode(u.carrier) } };
+      if (this.plantOrder) this.give(u.carrier, this.plantOrder.o);
+      return;
+    }
+    if (u.carrier < 0 && u.at) {
+      const node = M.nav.nearest(u.at[0], u.at[1], u.at[2]);
+      if (!node) return;
+      let best = -1, bd = 1e9;
+      for (const s of this.bots(M.atk)) {
+        if (this.reviving.has(s)) continue;
+        const c = M.bodies[s];
+        const d = Math.hypot(c.x - u.at[0], c.z - u.at[2]) + Math.abs(c.y - u.at[1]) * 6;
+        if (d < bd) {
+          bd = d;
+          best = s;
+        }
+      }
+      if (best >= 0) this.give(best, { kind: 'go', node, fast: true });
+    }
   }
 
   private bots(team: number) {

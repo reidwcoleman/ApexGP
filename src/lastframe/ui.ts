@@ -2,26 +2,22 @@ import './ui.css';
 import { TacMap } from './tacmap.ts';
 import type { Game } from './game.ts';
 import { Guest_, Host, makeCode, type Down } from './net.ts';
-import { MAX_PEOPLE, PRIMARIES, TEAM_NAME, WEAPONS, ZONE_NAME, fmtClock, solo, type Ev, type MatchConfig, type Mode, type PlayerInfo, type Req, type WeaponId , ATK_KITS, DEF_KITS, KITS, type KitId , SIEGE, oneLife } from './shared.ts';
+import { MAX_PEOPLE, PRIMARIES, TEAM_NAME, WEAPONS, ZONE_NAME, fmtClock, solo, type Ev, type MatchConfig, type Mode, type PlayerInfo, type Req, type WeaponId , ATK_KITS, DEF_KITS, KITS, type KitId , SIEGE, UPLINK, oneLife } from './shared.ts';
 import type * as THREE from 'three';
 import { BASE, DEFAULT_MAP, MAP_ID } from './world.ts';
 import { inviteLink } from '../core/invite';
 
 const MODES: { id: Mode; name: string; note: string; limit: number }[] = [
-  { id: 'siege', name: 'Breach and Hold', note: 'One side boards a room up, the other breaks in. One life a round, sides swap, five a side at most. First to 4.', limit: 4 },
-  { id: 'tdm', name: 'Team Fight', note: 'First side to 100 kills. Respawns on.', limit: 100 },
-  { id: 'rounds', name: 'Last Team Standing', note: 'One life a round, four minutes each. First to 8.', limit: 8 },
-  { id: 'hold', name: 'Hold Ground', note: 'Keep the zone. First to 400. It moves.', limit: 400 },
-  { id: 'ffa', name: 'Free For All', note: 'Everyone against everyone. First to 50.', limit: 50 },
-  { id: 'gun', name: 'Gun Game', note: 'A new gun every two kills. A boot sets them back. First through all four.', limit: 8 },
+  { id: 'siege', name: 'Uplink', note: 'Attackers plant the uplink in the target room; defenders board it up, reinforce the walls and stop them, or cut it once it is in. One life, sides swap every round. First to 4.', limit: 4 },
+  { id: 'rounds', name: 'Elimination', note: 'No objective. One life a round, four minutes each. First to 8.', limit: 8 },
+  { id: 'tdm', name: 'Warm-up', note: 'Respawns on. First side to 100. For getting a feel for the guns.', limit: 100 },
 ];
 const MAPS: { id: string; name: string; note: string }[] = [
-  { id: 'ward', name: 'Ashgrove Ward', note: 'Condemned hospital. An atrium, wards, the tunnels under it.' },
   { id: 'store', name: "Halden's Hypermarket", note: 'Shut supermarket. Aisles, cold rooms, the stockroom, a loft.' },
 ];
 const HERE = MAPS.find((x) => x.id === MAP_ID) ?? MAPS[0];
 const thumb = (id: string) => `${BASE}thumbs/${id}.webp`;
-const KEYS: [string, string][] = [['WASD', 'Move'], ['Shift', 'Run'], ['Left click', 'Fire'], ['Right click', 'Aim'], ['C', 'Crouch, slide'], ['Space', 'Jump, climb'], ['Q E', 'Lean'], ['R', 'Reload'], ['F', 'Door, take gun'], ['Hold F', 'Barricade, charge, wall, revive'], ['Z', 'Kick'], ['B', 'Cameras'], ['X', 'Kit'], ['M', 'Plan'], ['H', 'Bandage'], ['T', 'Weapon light'], ['G', 'Frag'], ['V', 'Flash'], ['1 2', 'Swap'], ['Tab', 'Case sheet']];
+const KEYS: [string, string][] = [['WASD', 'Move'], ['Shift', 'Run'], ['Left click', 'Fire'], ['Right click', 'Aim'], ['C', 'Crouch, slide'], ['Space', 'Jump, climb'], ['Q E', 'Lean'], ['R', 'Reload'], ['F', 'Door, take gun'], ['Hold F', 'Plant / cut the uplink, barricade, charge, reinforce, revive'], ['Z', 'Kick'], ['B', 'Rover (attack), cameras (defend)'], ['X', 'Gadget'], ['M', 'Plan'], ['H', 'Bandage'], ['T', 'Weapon light'], ['G', 'Frag'], ['V', 'Flash or smoke'], ['1 2', 'Swap'], ['Tab', 'Scoreboard']];
 interface Case { id: string; at: number; mode: Mode; won: number; line: string; k: number; d: number; len: number; marks: [number, number][] }
 const SKILL = [['Rookie', 0.2], ['Regular', 0.5], ['Veteran', 0.85]] as const;
 
@@ -56,6 +52,8 @@ const tz = (d: Date) => {
 };
 const stampNow = (d = new Date()) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())} ${tz(d)}`;
 const scrub = (marks: [number, number][], len: number) => `<div class="scrub"><i></i>${marks.map(([t, k]) => `<u class="${k ? '' : 'dn'}" style="left:${((t / Math.max(1, len)) * 100).toFixed(2)}%"></u>`).join('')}</div>`;
+/** what an operator's armour means, in a line */
+const armourWord = (a: number) => (a === 3 ? 'Heavy armour: takes a fifth less, moves slower.' : a === 1 ? 'Light armour: quickest on their feet.' : 'Medium armour.');
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 export class Hud {
@@ -96,6 +94,8 @@ export class Hud {
   private objEl = el('div', 'obj', '<i></i><b></b><span></span>');
   private secEl = el('div', 'secure', '<b></b><div><i></i></div>');
   private objMark = { x: 0, y: 0, on: false, dist: 0, inside: false };
+  /** the uplink, where it lies or stands */
+  private upEl = el('div', 'obj up', '<i></i><b></b><span></span>');
   /** through a lens: what it is, in the corner */
   private lensEl = el('div', 'lens');
   private spotBox = el('div', 'spots');
@@ -158,7 +158,7 @@ export class Hud {
     const ka = store.get('kitA', 'breacher') as KitId, kd = store.get('kitD', 'fortifier') as KitId;
     g.kits = [ATK_KITS.includes(ka) ? ka : 'breacher', DEF_KITS.includes(kd) ? kd : 'fortifier'];
     this.vitals.append(this.wounds, this.hp);
-    this.hudEl.append(this.lensFx, this.downEl, this.tagBox, this.spotBox, this.fallBox, this.objEl, this.secEl, this.lensEl, this.kitEl, this.stamp, this.top, this.feedEl, this.center, this.countEl, this.promptEl, this.healBar, this.ammo, this.vitals, this.tick, this.dmgEl, this.scope, this.hint);
+    this.hudEl.append(this.lensFx, this.downEl, this.tagBox, this.spotBox, this.fallBox, this.objEl, this.upEl, this.secEl, this.lensEl, this.kitEl, this.stamp, this.top, this.feedEl, this.center, this.countEl, this.promptEl, this.healBar, this.ammo, this.vitals, this.tick, this.dmgEl, this.scope, this.hint);
     this.hudEl.append(this.tmap.el, this.cutEl);
     this.sheet.append(this.shTop, this.report, this.tables, this.shActs);
     this.boardEl.append(this.sheet);
@@ -239,7 +239,7 @@ export class Hud {
       <div class="still" style="background-image:url('${thumb(MAP_ID)}')"></div>
       <div class="ldg" data-load><span>Loading ${esc(HERE.name)}</span><b class="num" data-pct>${Math.round(this.g.loadF * 100)}%</b><i style="transform:scaleX(${this.g.loadF})"></i></div>
       <div class="stamp"><span data-now>${stampNow()}</span><br>LF BODY 4 &nbsp;X${this.unit}0${this.unit.slice(-3)} &nbsp;<span class="rec">REC</span></div>
-      <div class="transport"><span>${last ? `CASE ${last.id}` : 'NO FOOTAGE'}</span>${scrub(last?.marks ?? [], last?.len ?? 1)}<span>${last ? fmtClock(last.len) : '0:00'}</span></div>
+      <div class="transport"><span>${last ? `MATCH ${last.id}` : 'NO MATCHES YET'}</span>${scrub(last?.marks ?? [], last?.len ?? 1)}<span>${last ? fmtClock(last.len) : '0:00'}</span></div>
     </div>`;
   }
 
@@ -250,13 +250,13 @@ export class Hud {
     const log = all.slice(0, 3);
     const k = all.reduce((a, c) => a + c.k, 0), d = all.reduce((a, c) => a + c.d, 0), w = all.filter((c) => c.won).length;
     const mins = Math.round(all.reduce((a, c) => a + c.len, 0) / 60);
-    const rec: [string, string][] = [['Cases', String(all.length)], ['Won', String(w)], ['K / D', all.length ? (k / Math.max(1, d)).toFixed(2) : '0.00'], ['On camera', `${mins} min`]];
+    const rec: [string, string][] = [['Matches', String(all.length)], ['Won', String(w)], ['K / D', all.length ? (k / Math.max(1, d)).toFixed(2) : '0.00'], ['Played', `${mins} min`]];
     m.innerHTML = `${this.viewer()}<div class="home">
-        <div class="h-top"><div class="mast"><i class="dot"></i>REC<span>Evidence console</span></div></div>
+        <div class="h-top"><div class="mast"><i class="dot"></i>HARD ENTRY<span>Operations</span></div></div>
         <div class="h-main">
-          <h1>Last Frame</h1>
-          <p class="tag">Everything you see is what the camera saw.</p>
-          <label class="field h-name"><span>Callsign</span><input id="m-name" maxlength="14" spellcheck="false" autocomplete="off" placeholder="Officer" value="${esc(this.name)}"></label>
+          <h1>Hard Entry</h1>
+          <p class="tag">Five a side. One life. Breach the room, or hold it.</p>
+          <label class="field h-name"><span>Callsign</span><input id="m-name" maxlength="14" spellcheck="false" autocomplete="off" placeholder="Operator" value="${esc(this.name)}"></label>
           <div class="acts">
             <button class="primary" id="m-solo"><span>Play<small>${esc(HERE.name)}, against bots</small></span><kbd>Enter</kbd></button>
             <div class="h-two">
@@ -268,7 +268,7 @@ export class Hud {
         <div class="h-foot">
           <div class="h-loc"><div class="lab">Location</div><div class="h-maps">${MAPS.map((x) => `<button data-map="${x.id}" class="${x.id === MAP_ID ? 'sel' : ''}" aria-pressed="${x.id === MAP_ID}"><img src="${thumb(x.id)}" alt=""><span><b>${esc(x.name)}</b><em>${x.id === MAP_ID ? 'On screen now' : 'Switch the feed'}</em></span></button>`).join('')}</div></div>
           <div class="h-rec"><div class="lab">Service record</div><div class="h-stats">${rec.map(([l, v]) => `<div><b class="num">${v}</b><span>${l}</span></div>`).join('')}</div>
-            <div class="log">${log.length ? log.map((c) => `<div class="r"><b>${esc(c.line)}</b><span class="num">${c.k} / ${c.d}</span><small>${c.id}</small><span class="num">${MODES.find((x) => x.id === c.mode)?.name ?? ''}</span></div>`).join('') : '<div class="none">No cases on file yet. Your first match lands here.</div>'}</div>
+            <div class="log">${log.length ? log.map((c) => `<div class="r"><b>${esc(c.line)}</b><span class="num">${c.k} / ${c.d}</span><small>${c.id}</small><span class="num">${MODES.find((x) => x.id === c.mode)?.name ?? ''}</span></div>`).join('') : '<div class="none">No matches yet. Your first one lands here.</div>'}</div>
           </div>
         </div>
       </div>`;
@@ -291,7 +291,7 @@ export class Hud {
     window.addEventListener('keydown', onKey);
     const name = m.querySelector('#m-name') as HTMLInputElement;
     const remember = () => {
-      this.name = name.value.trim().slice(0, 14) || 'Officer';
+      this.name = name.value.trim().slice(0, 14) || 'Operator';
       store.set('name', name.value.trim());
     };
     m.querySelector('#m-solo')!.addEventListener('click', () => {
@@ -337,8 +337,8 @@ export class Hud {
 
   /** Breach and Hold: what to carry on each side of the round */
   private kitPickers() {
-    const one = (id: string, lab: string, list: KitId[], cur: KitId) => `<div class="group"><div class="lab">${lab}</div><div class="list" data-seg="${id}">${list.map((k) => `<button data-v="${k}" class="${k === cur ? 'sel' : ''}"><b>${KITS[k].name}</b><span>${KITS[k].note}</span></button>`).join('')}</div></div>`;
-    return `<div class="kits"${this.mode === 'siege' ? '' : ' hidden'}>${one('kitA', 'Attacking as', ATK_KITS, this.g.kits[0]) + one('kitD', 'Defending as', DEF_KITS, this.g.kits[1])}</div>`;
+    const one = (id: string, lab: string, list: KitId[], cur: KitId) => `<div class="group"><div class="lab">${lab}</div><div class="list ops" data-seg="${id}">${list.map((k) => `<button data-v="${k}" class="${k === cur ? 'sel' : ''}"><b>${KITS[k].name} <em>${KITS[k].role}</em><i class="arm a${KITS[k].armour}" title="Armour ${KITS[k].armour}"><u></u><u></u><u></u></i></b><span>${KITS[k].note} ${armourWord(KITS[k].armour)}</span></button>`).join('')}</div></div>`;
+    return `<div class="kits"${this.mode === 'siege' ? '' : ' hidden'}>${one('kitA', 'Operator when attacking', ATK_KITS, this.g.kits[0]) + one('kitD', 'Operator when defending', DEF_KITS, this.g.kits[1])}</div>`;
   }
 
   private bind(root: HTMLElement, after: () => void = () => {}) {
@@ -375,13 +375,13 @@ export class Hud {
     const m = this.menu;
     this.nextCase();
     m.innerHTML = `<div class="rail wide">
-      <div class="mast"><i class="dot"></i>REC<span class="sp">Case ${this.caseId}</span></div>
+      <div class="mast"><i class="dot"></i>HARD ENTRY<span class="sp">Match ${this.caseId}</span></div>
       <button class="plain" id="s-back">Back</button>
-      <h2>${kind === 'solo' ? 'New case' : 'Open a room'}</h2>
+      <h2>${kind === 'solo' ? 'New match' : 'Open a room'}</h2>
       <div class="group"><div class="lab">Location</div><div class="maps" data-seg="map">${MAPS.map((x) => `<button data-v="${x.id}" class="${x.id === MAP_ID ? 'sel' : ''}"><img src="${thumb(x.id)}" alt=""><b>${esc(x.name)}</b><span>${esc(x.note)}</span></button>`).join('')}</div></div>
       ${this.pickers(kind)}
       ${this.loadout()}
-      <div class="acts push"><button class="primary" id="s-go">${kind === 'solo' ? 'Start recording' : 'Open the room'}</button></div>
+      <div class="acts push"><button class="primary" id="s-go">${kind === 'solo' ? 'Deploy' : 'Open the room'}</button></div>
     </div>${this.viewer()}`;
     (m.querySelector('.viewer') as HTMLElement).style.left = '560px';
     m.querySelector('[data-seg="map"]')!.addEventListener('click', (e) => {
@@ -406,7 +406,7 @@ export class Hud {
       this.whenLoaded(go, () => {
         if (kind === 'solo') {
           this.menu.className = 'menu';
-          this.g.startSolo(this.config(), this.name || 'Officer', this.team, this.primary);
+          this.g.startSolo(this.config(), this.name || 'Operator', this.team, this.primary);
         } else this.openRoom();
       }),
     );
@@ -468,7 +468,7 @@ export class Hud {
       ${this.pickers('host')}
       <div class="group"><div class="lab">Your side</div>${this.seg('team', [['0', TEAM_NAME[0]], ['1', TEAM_NAME[1]]], String(this.team))}</div>
       ${this.loadout()}
-      <div class="acts push"><button class="primary" id="l-go">Start recording</button></div>
+      <div class="acts push"><button class="primary" id="l-go">Deploy</button></div>
     </div>${this.viewer()}`;
     (m.querySelector('.viewer') as HTMLElement).style.left = '560px';
     this.bind(m, () => {
@@ -523,10 +523,10 @@ export class Hud {
     guest.onDown = (m: Down) => {
       if (m.t === 'ev') early.push(m.e);
       else if (m.t === 'welcome') {
-        if ((m.cfg.map ?? 'ward') !== MAP_ID) {
+        if ((m.cfg.map ?? 'store') !== MAP_ID) {
           // the host is on the other location: come back on it and join again
           const u = new URL(location.href);
-          const want = m.cfg.map ?? 'ward';
+          const want = m.cfg.map ?? 'store';
           if (want !== DEFAULT_MAP) u.searchParams.set('map', want);
           else u.searchParams.delete('map');
           u.searchParams.set('join', code);
@@ -574,7 +574,7 @@ export class Hud {
     p.className = 'pause on';
     const q = this.g;
     p.innerHTML = `<div class="rail">
-      <div class="mast"><i class="dot"></i>${q.role === 'solo' ? 'Still recording' : 'Room still live'}<span class="sp">Case ${this.caseId || '--'}</span></div>
+      <div class="mast"><i class="dot"></i>${q.role === 'solo' ? 'Paused' : 'Room still live'}<span class="sp">Match ${this.caseId || '--'}</span></div>
       <h2>Paused</h2>
       <div class="group">
         <label class="line"><span>Mouse</span><input id="p-sens" type="range" min="0.0006" max="0.005" step="0.0001" value="${q.me.sens}"></label>
@@ -691,7 +691,7 @@ export class Hud {
     const head = '<tr><th></th><th>K</th><th>D</th><th>Score</th></tr>';
     const by = (t: number) => this.roster.filter((p) => p.team === t).sort((a, b) => b.score - a.score || b.kills - a.kills);
     const ffa = solo(g.cfg?.mode);
-    this.shTop.innerHTML = `<span>CASE ${this.caseId}</span><span>${MODES.find((x) => x.id === g.cfg?.mode)?.name ?? ''}${g.phase === 'live' ? ' &nbsp;' + fmtClock(g.timer()) : ''}</span>`;
+    this.shTop.innerHTML = `<span>MATCH ${this.caseId}</span><span>${MODES.find((x) => x.id === g.cfg?.mode)?.name ?? ''}${g.phase === 'live' ? ' &nbsp;' + fmtClock(g.timer()) : ''}</span>`;
     this.tables.className = 'sh-tables' + (ffa ? ' one' : '');
     this.tables.innerHTML = ffa
       ? `<div><h3>Free For All</h3><table>${head}${[...this.roster].sort((a, b) => b.kills - a.kills).map(row).join('')}</table></div>`
@@ -776,7 +776,9 @@ export class Hud {
     const secs = Math.max(0, Math.floor((performance.now() - this.recAt) / 1000));
     const dur = `${pad2(Math.floor(secs / 3600))}:${pad2(Math.floor(secs / 60) % 60)}:${pad2(secs % 60)}`;
     const file = `BC4_${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}_${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}.MP4`;
-    this.lostEl.innerHTML = `<div class="l-top"><i></i>RECORDING ENDED<span>SIGNAL LOST</span></div><div class="l-in"><small>LF BODY 4 &nbsp;X${this.unit}0${this.unit.slice(-3)} &nbsp;&middot;&nbsp; ${file}</small><small>LAST FRAME ${now.toTimeString().slice(0, 8)}.${String(Math.floor(now.getMilliseconds() / 40)).padStart(2, '0')} &nbsp;&middot;&nbsp; DURATION ${dur}</small><h2>${esc(killer)}</h2><p>${weapon}, ${zone}, ${Math.round(dist)} m</p>${rounds ? '<em>Out until the next round</em>' : '<em>Next camera</em><div class="l-bar"><i></i></div>'}</div>`;
+    void file;
+    void dur;
+    this.lostEl.innerHTML = `<div class="l-top"><i></i>ELIMINATED<span>${now.toTimeString().slice(0, 8)}</span></div><div class="l-in"><small>KILLED BY</small><h2>${esc(killer)}</h2><p>${weapon}, ${zone}, ${Math.round(dist)} m</p>${rounds ? '<em>Out until the next round. Watch your team, or use the cameras.</em>' : '<em>Back in a moment</em><div class="l-bar"><i></i></div>'}</div>`;
     this.lostEl.className = 'lost pre';
   }
 
@@ -786,13 +788,13 @@ export class Hud {
 
   spectating(name: string) {
     this.lostEl.className = 'lost spec';
-    this.lostEl.innerHTML = `<div class="l-in"><small>WATCHING</small><p>${esc(name)}</p><em>Click for the next camera</em></div>`;
+    this.lostEl.innerHTML = `<div class="l-in"><small>WATCHING</small><p>${esc(name)}</p><em>Click for the next teammate</em></div>`;
   }
 
   /** the three kits of the side I am on this round, the one I have marked, and what it is */
   private kitBlock() {
     const g = this.g, cur = g.myKit();
-    return `<div class="rc-kits">${(g.attacking() ? ATK_KITS : DEF_KITS).map((k, i) => `<span class="${k === cur ? 'on' : ''}"><kbd>${i + 1}</kbd>${esc(KITS[k].name)}</span>`).join('')}</div><p class="rc-kit">${esc(KITS[cur].note)}</p>`;
+    return `<div class="rc-kits">${(g.attacking() ? ATK_KITS : DEF_KITS).map((k, i) => `<span class="${k === cur ? 'on' : ''}"><kbd>${i + 1}</kbd>${esc(KITS[k].name)}</span>`).join('')}</div><p class="rc-kit"><b>${esc(KITS[cur].name)}, ${esc(KITS[cur].role.toLowerCase())}.</b> ${esc(KITS[cur].note)} ${armourWord(KITS[cur].armour)}</p>`;
   }
 
   /** another kit chosen at the briefing: the card says so, and it is remembered for next time */
@@ -824,6 +826,13 @@ export class Hud {
     const row = (t: number) => `<em class="rp t${t}${lim > 5 ? ' many' : ''}">${Array.from({ length: lim }, (_, k) => `<i class="${k < score[t] ? 'w' : ''}${k === score[t] - 1 && t === fresh ? ' new' : ''}"></i>`).join('')}</em>`;
     const name = (t: number) => `<u class="t${t}${t === myTeam ? ' me' : ''}">${TEAM_NAME[t]}${t === myTeam ? '<small>you</small>' : ''}</u>`;
     return `<div class="rc-score">${name(0)}${row(0)}<b>${score[0]}<s>:</s>${score[1]}</b>${row(1)}${name(1)}</div>`;
+  }
+
+  /** a line across the top, now, whatever has been said already (the uplink: planted, picked up, being cut) */
+  alert(title: string, sec = 2.6) {
+    this.said.delete('alert:' + title);
+    this.call('alert:' + title, title, '', 'up', sec);
+    this.said.delete('alert:' + title);
   }
 
   /** a line across the top for something that has just changed */
@@ -935,10 +944,10 @@ export class Hud {
         const stake = mine === lim - 1 && theirs === lim - 1 ? 'Last round. Whoever takes it takes the match.' : mine === lim - 1 ? 'Match point. Take this one and it is over.' : theirs === lim - 1 ? 'Their match point. Lose this one and it is over.' : '';
         const head = siege ? (atk ? 'Attack' : 'Defend') : 'Last team standing';
         const task = siege
-          ? atk ? `Break into the <b>${room}</b> and hold it, or leave nobody to stop you.` : `Keep them out of the <b>${room}</b> until the clock runs out.`
+          ? atk ? `Get the uplink into the <b>${room}</b> and plant it (hold F), or leave nobody standing.` : `Hold the <b>${room}</b>. Stop the plant, or cut the uplink (hold F) if they get it in.`
           : 'One life. The side with anyone left on their feet takes the round.';
         const kit = siege ? `<div class="rc-kitbox">${this.kitBlock()}</div>` : e.round <= 1 ? '<div class="rc-kitbox"><p class="rc-kit">In the dark your light is what they see. T turns it off. Lamps can be shot out.</p></div>' : '';
-        this.card(`<div class="rc-top"><span>CASE ${this.caseId}</span><span>FIRST TO ${lim}</span></div>
+        this.card(`<div class="rc-top"><span>MATCH ${this.caseId}</span><span>FIRST TO ${lim}</span></div>
           <h2><small>Round ${e.round}</small>${head}</h2><p class="rc-task">${task}</p>${this.scoreRow(e.score, myTeam, -1)}
           ${stake ? `<p class="rc-stake">${stake}</p>` : ''}${kit}`, 'intro' + (stake ? ' hot' : ''), siege ? Math.max(4, e.clock - 0.15) : Math.max(2.4, e.clock - 3.2));
         this.center.classList.remove('on');
@@ -952,17 +961,18 @@ export class Hud {
         }
         return;
       }
-      this.say(`${m?.name ?? ''}<small>CASE ${this.caseId} &nbsp;${m?.note ?? ''}${e.round <= 1 ? '<br>In the dark your light is what they see. T turns it off. Lamps can be shot out.' : ''}</small>`, e.round <= 1 ? 5.5 : 3.8);
+      this.say(`${m?.name ?? ''}<small>MATCH ${this.caseId} &nbsp;${m?.note ?? ''}${e.round <= 1 ? '<br>In the dark your light is what they see. T turns it off. Lamps can be shot out.' : ''}</small>`, e.round <= 1 ? 5.5 : 3.8);
       this.boardEl.classList.remove('on', 'final');
     } else if (e.phase === 'prep') {
       const atk = myTeam === e.atk;
       this.card('', '', 0);
-      this.say(`${atk ? 'Stand by' : 'Board it up'}<small>${atk ? 'You go when the clock does. Study the plan, and get where you want to start from.' : 'Hold F in a doorway for boards, on a thin wall for steel. B for the cameras, M for the plan.'}</small>`, 5);
+      this.say(`${atk ? 'Stand by' : 'Board it up'}<small>${atk ? 'B: drive a rover in and find them. M: the plan.' : 'Hold F: boards in a doorway, steel on a wall. B: cameras.'}</small>`, 5);
       g.sound.beep(false);
     } else if (e.phase === 'live') {
       this.card('', '', 0);
       this.countEl.className = 'count';
-      this.say(g.cfg?.mode === 'siege' ? (myTeam === e.atk ? 'Go' : 'They are coming') : g.cfg?.mode === 'rounds' ? 'Go' : 'Recording', oneLife(g.cfg?.mode) ? 1.4 : 0.8, 'go');
+      if (g.cfg?.mode === 'siege' && myTeam === e.atk && g.uplink.carrier === g.mySlot) this.alert('YOU HAVE THE UPLINK. PLANT IT IN THE ROOM', 3);
+      this.say(g.cfg?.mode === 'siege' ? (myTeam === e.atk ? 'Go' : 'They are coming') : 'Go', oneLife(g.cfg?.mode) ? 1.4 : 0.8, 'go');
       g.sound.beep(true);
     } else if (e.phase === 'between') {
       this.roundOver(e, myTeam);
@@ -975,13 +985,13 @@ export class Hud {
       if (oneLife(g.cfg?.mode) && e.msg) this.rlog.push({ n: e.round, w: e.winner ?? -1, why: e.msg, atk: e.atk ?? -1 });
       this.card('', '', 0);
       this.callEl.className = 'call';
-      const title = e.winner === -1 ? 'Draw' : won ? 'Case closed. You won.' : `${esc(who)} won`;
+      const title = e.winner === -1 ? 'Draw' : won ? 'Victory' : `${esc(who)} won`;
       const line = ffa ? `${esc(who)} first to ${g.cfg?.limit}` : `${TEAM_NAME[0]} ${g.score[0]}, ${TEAM_NAME[1]} ${g.score[1]}`;
       const parts = [`${me?.kills ?? 0} down`, `${me?.deaths ?? 0} lost`];
       if (this.heads) parts.push(`${this.heads} to the head`);
       if (this.far >= 1) parts.push(`longest ${Math.round(this.far)} m`);
       this.report.innerHTML = `<h2>${title}</h2><p>${line}. ${parts.join(', ')}.</p>
-        ${this.rlog.length ? `<div class="rounds">${this.rlog.map((r) => `<div class="${r.w < 0 ? '' : 't' + r.w}${r.w === myTeam ? ' mine' : ''}"><b>${r.n}</b><span>${r.w < 0 ? 'Draw' : TEAM_NAME[r.w]}</span><i title="${esc(r.why)}">${/secured/i.test(r.why) ? 'Room taken' : /eliminated/i.test(r.why) ? 'Wiped out' : esc(r.why)}</i></div>`).join('')}</div>` : ''}
+        ${this.rlog.length ? `<div class="rounds">${this.rlog.map((r) => `<div class="${r.w < 0 ? '' : 't' + r.w}${r.w === myTeam ? ' mine' : ''}"><b>${r.n}</b><span>${r.w < 0 ? 'Draw' : TEAM_NAME[r.w]}</span><i title="${esc(r.why)}">${/upload/i.test(r.why) ? 'Upload done' : /cut/i.test(r.why) ? 'Uplink cut' : /eliminated/i.test(r.why) ? 'Wiped out' : esc(r.why)}</i></div>`).join('')}</div>` : ''}
         <div class="tl">${scrub(this.marks, len)}<div class="legend"><span>0:00</span><span>Up: your kills. Down, red: your deaths.</span><span>${fmtClock(len)}</span></div></div>`;
       this.renderBoard();
       this.boardEl.classList.add('on', 'final');
@@ -1046,8 +1056,8 @@ export class Hud {
     const info = g.player(g.mySlot);
     const mode = g.cfg?.mode;
     const score = solo(mode) ? `${info?.kills ?? 0}/${g.cfg?.limit}` : `${g.score[0]} : ${g.score[1]}`;
-    const over = mode === 'siege' && g.phase === 'live' && g.timer() <= 0;
-    const clock = over ? 'OVERTIME' : g.phase === 'live' || g.phase === 'warmup' || g.phase === 'prep' ? fmtClock(Math.max(0, g.timer())) : '';
+    const over = false;
+    const clock = mode === 'siege' && g.phase === 'live' && g.uplink.planted ? `UPLOAD ${fmtClock(Math.max(0, g.timer()))}` : over ? 'OVERTIME' : g.phase === 'live' || g.phase === 'warmup' || g.phase === 'prep' ? fmtClock(Math.max(0, g.timer())) : '';
     const hot = g.phase === 'live' && oneLife(mode) && g.timer() <= 10;
     let extra = mode === 'hold' && this.holdInfo ? `<span>${esc(this.holdInfo)}</span>` : '';
     let pre = '', post = '';
@@ -1075,15 +1085,32 @@ export class Hud {
       if (sp.textContent !== lab) sp.textContent = lab;
       if (nm.textContent !== g.objName) nm.textContent = g.objName;
     }
-    const sec = mode === 'siege' && g.phase === 'live' && (g.secureProg > 0 || g.secureN[0] > 0);
+    // the uplink: who has it, and once it is in, how far the upload has got
+    const u = g.uplink;
+    const sec = mode === 'siege' && g.phase === 'live';
     this.secEl.classList.toggle('on', sec);
     if (sec) {
-      const held = g.secureN[0] > 0 && g.secureN[1] > 0;
-      const txt = held ? 'CONTESTED' : g.secureN[0] > 0 ? (g.attacking() ? 'SECURING' : 'THEY ARE IN THE ROOM') : 'LOSING IT';
+      const atk = g.attacking();
+      const cutting = !!u.work && u.work[1] === 1, planting = !!u.work && u.work[1] === 0;
+      const who = g.upCarrier();
+      const txt = u.planted
+        ? cutting ? (atk ? 'THEY ARE CUTTING IT' : 'CUTTING THE UPLINK') : atk ? 'UPLINK PLANTED. HOLD THE ROOM' : 'UPLINK PLANTED. CUT IT'
+        : planting ? (atk ? 'PLANTING THE UPLINK' : 'THEY ARE PLANTING') : atk ? (u.carrier === g.mySlot ? 'YOU HAVE THE UPLINK' : who ? `UPLINK: ${who.toUpperCase()}` : 'UPLINK DROPPED. PICK IT UP') : g.secureN[0] > 0 ? 'THEY ARE IN THE ROOM' : 'DEFEND THE ROOM';
       const b = this.secEl.firstChild as HTMLElement;
       if (b.textContent !== txt) b.textContent = txt;
-      this.secEl.classList.toggle('bad', !g.attacking() && g.secureN[0] > 0);
-      (this.secEl.lastChild!.firstChild as HTMLElement).style.transform = `scaleX(${g.secureProg.toFixed(3)})`;
+      this.secEl.classList.toggle('bad', atk ? cutting || (!u.planted && !who) : u.planted || planting || g.secureN[0] > 0);
+      const k = u.planted ? 1 - Math.max(0, g.timer()) / UPLINK.run : 0;
+      (this.secEl.lastChild!.firstChild as HTMLElement).style.transform = `scaleX(${k.toFixed(3)})`;
+      (this.secEl.lastChild as HTMLElement).style.visibility = u.planted ? '' : 'hidden';
+    }
+    const um = me.alive ? g.upMark() : null;
+    this.upEl.classList.toggle('on', !!um);
+    if (um) {
+      this.upEl.style.transform = `translate(${(um.x * innerWidth).toFixed(0)}px, ${(um.y * innerHeight).toFixed(0)}px)`;
+      const sp = this.upEl.lastChild as HTMLElement, nm = this.upEl.children[1] as HTMLElement;
+      const lab = `${Math.round(um.dist)} m`;
+      if (sp.textContent !== lab) sp.textContent = lab;
+      if (nm.textContent !== um.label) nm.textContent = um.label;
     }
     this.tmap.draw(g);
     // what I carry

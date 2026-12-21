@@ -8,7 +8,7 @@ import { capture } from './capture.ts';
 async function boot() {
   const canvas = document.getElementById('gl') as HTMLCanvasElement;
   const g = new Game(canvas);
-  chromebookBadge('Last Frame');
+  chromebookBadge('Hard Entry');
   g.hud.applyPrefs();
   const q = new URLSearchParams(location.search);
   if (q.has('dev')) g.autoInput = true;

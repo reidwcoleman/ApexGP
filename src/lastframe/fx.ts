@@ -1017,7 +1017,7 @@ export class Fx {
 
   constructor(roofs: THREE.Vector4[], private phys: Phys, glassMat: THREE.Material) {
     const puff = puffSheet();
-    this.soft = new Pool(900, true, puff);
+    this.soft = new Pool(1800, true, puff);
     this.glow = new Pool(500, false, puff);
     this.air.add(this.soft.points, this.glow.points);
     // ---- marks
@@ -1580,6 +1580,34 @@ vGore = vec3( aLife, step( 15.5, aCell ) * step( aCell, 17.5 ) );`);
     }
   }
 
+  /** smoke grenades going: where, how long each has been going, and for how long it goes */
+  private clouds: { p: THREE.Vector3; t: number; life: number; acc: number }[] = [];
+  /** a smoke grenade: a thick grey cloud that boils out over the floor and hangs, then thins */
+  smoke(p: THREE.Vector3, life: number) {
+    const g = this.groundAt(p.x, p.y + 0.3, p.z);
+    this.clouds.push({ p: new THREE.Vector3(p.x, g, p.z), t: 0, life, acc: 0 });
+  }
+  private cloudsUpdate(dt: number) {
+    for (let i = this.clouds.length - 1; i >= 0; i--) {
+      const c = this.clouds[i];
+      c.t += dt;
+      if (c.t > c.life) {
+        this.clouds.splice(i, 1);
+        continue;
+      }
+      // pouring out hard for the first seconds, then just enough to keep it full; nothing new in the last few
+      const rate = c.t < 2.2 ? 130 : c.t < c.life - 4 ? 52 : 0;
+      c.acc += dt * rate;
+      const spread = Math.min(1, 0.35 + c.t / 2.2);
+      while (c.acc >= 1) {
+        c.acc -= 1;
+        const a = Math.random() * 6.283, r = Math.random() ** 0.5 * 2.3 * spread, out = c.t < 2.2 ? 1.6 : 0.25;
+        const k = 0.5 + Math.random() * 0.12;
+        this.soft.emit(c.p.x + Math.cos(a) * r * 0.55, c.p.y + 0.2 + Math.random() * 1.7 * spread, c.p.z + Math.sin(a) * r * 0.55, Math.cos(a) * out, 0.08 + Math.random() * 0.18, Math.sin(a) * out, 0.75 + Math.random() * 0.45, 0.32, 4 + Math.random() * 2, k, k, k * 1.02, 0.7, -0.02, 1.4);
+      }
+    }
+  }
+
   /** something small in the air for a frame or two: a moth, a falling drop. Called every frame it's there */
   mote(x: number, y: number, z: number, size: number, r: number, g: number, b: number, a: number, lit = false) {
     (lit ? this.glow : this.soft).emit(x, y, z, 0, 0, 0, size, 0, 0.05, r, g, b, a, 0, 0);
@@ -1627,6 +1655,7 @@ vGore = vec3( aLife, step( 15.5, aCell ) * step( aCell, 17.5 ) );`);
   update(dt: number, time: number, cam: THREE.Camera, indoors: boolean) {
     this.eye.copy(cam.position);
     this.now = time;
+    this.cloudsUpdate(dt);
     // the bleeding: heavy at first, then a trickle
     for (let i = this.bleeders.length - 1; i >= 0; i--) {
       const b = this.bleeders[i];

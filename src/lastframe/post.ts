@@ -449,6 +449,8 @@ uniform float caK;
 uniform float satK;
 uniform vec2 srcPx;
 uniform float sharpK;
+/** 1: the body camera's housing (image circle, grease on the window); 0: a clean eye */
+uniform float bodyK;
 
 // the picture is drawn at its own size and laid onto the screen's: five taps of a Catmull-Rom filter, which keeps an edge an
 // edge where a plain stretch would smear it. Weighed in a squeezed range, so a window ten stops over the wall beside it
@@ -611,7 +613,7 @@ void main() {
   float expo = texture2D( tExp, vec2( 0.5 ) ).r;
   // grease and dust on the housing's window: nothing in the dark, a smeared glow round anything bright
   vec2 dq = vUv * vec2( aspect, 1.0 );
-  float dirt = smoothstep( 0.42, 0.95, vnoise( dq * 3.1 + 7.0 ) * 0.65 + vnoise( dq * 7.3 ) * 0.35 );
+  float dirt = smoothstep( 0.42, 0.95, vnoise( dq * 3.1 + 7.0 ) * 0.65 + vnoise( dq * 7.3 ) * 0.35 ) * bodyK;
   vec3 hdr = c + bloom * ( 0.06 + dirt * 0.16 ) + whiteout * 9.0;
   if ( flare.z > 0.003 ) {
     // the sun in a cheap plastic lens: a veil across the frame, the iris's star, and ghosts strung along the line through the centre
@@ -646,12 +648,12 @@ void main() {
   // crushed blacks, hot highlights
   col = pow( col, vec3( 1.14 ) ) * 1.05;
   // lens falloff and the housing's rounded corners, with a coloured rim
-  float vig = 1.0 - smoothstep( 0.5, 1.1, edge ) * 0.5;
+  float vig = 1.0 - smoothstep( 0.5, 1.1, edge ) * mix( 0.22, 0.5, bodyK );
   col *= vig;
   // the lens does not cover the sensor: its image circle crosses the corners of the frame, and the edge of it is where the
   // glass splits the light worst, red furthest out and blue cut off first, so the black corner has a warm rim
-  col *= mix( vec3( 1.0 ), vec3( 1.1, 0.97, 0.88 ), smoothstep( 0.8, 0.93, edge ) );
-  col *= 1.0 - vec3( smoothstep( 0.925, 0.985, edge ), smoothstep( 0.905, 0.962, edge ), smoothstep( 0.89, 0.945, edge ) );
+  col *= mix( vec3( 1.0 ), mix( vec3( 1.0 ), vec3( 1.1, 0.97, 0.88 ), smoothstep( 0.8, 0.93, edge ) ), bodyK );
+  col *= 1.0 - vec3( smoothstep( 0.925, 0.985, edge ), smoothstep( 0.905, 0.962, edge ), smoothstep( 0.89, 0.945, edge ) ) * bodyK;
   // what a starved encoder leaves: flat blocks in too few colours, the chroma gone wrong
   if ( gBlk > 0.0 ) col = mix( col, floor( col * 4.0 + 0.5 ) / 4.0 * vec3( 0.86, 1.06, 0.9 ), 0.85 );
   if ( lensBlood > 0.0 ) {
@@ -759,7 +761,7 @@ export class Post {
   private mBlur = pass(BLUR, { tSrc: { value: null }, tDepth: { value: null }, reproj: { value: new THREE.Matrix4() }, amount: { value: 1 } });
   mFinal = pass(FINAL, {
     tSrc: { value: null }, tBloom: { value: null }, tHalf: { value: null }, tBlock: { value: null }, tExp: { value: null }, tDepthF: AIR.tDepth, nfF: AIR.nf, res: { value: new THREE.Vector2() }, time: { value: 0 },
-    tanHalf: { value: 0.9 }, fish: { value: 0.85 }, wb: { value: new THREE.Vector3(1.03, 1, 0.88) }, whiteout: { value: 0 }, hurt: { value: 0 }, glitch: { value: 0 }, feedCut: { value: 0 }, grainK: { value: 0.5 }, lensWet: { value: 0 }, lensBlood: { value: 0 }, cover: { value: 0 }, faces: { value: this.faces }, faceN: { value: 0 }, bloodSeed: { value: new THREE.Vector3() }, shutter: { value: new THREE.Vector2() }, flare: { value: new THREE.Vector3() }, caK: { value: 0.0035 }, satK: { value: 0.82 }, srcPx: { value: new THREE.Vector2() }, sharpK: { value: 0.55 },
+    tanHalf: { value: 0.9 }, fish: { value: 0.85 }, wb: { value: new THREE.Vector3(1.03, 1, 0.88) }, whiteout: { value: 0 }, hurt: { value: 0 }, glitch: { value: 0 }, feedCut: { value: 0 }, grainK: { value: 0.5 }, lensWet: { value: 0 }, lensBlood: { value: 0 }, cover: { value: 0 }, faces: { value: this.faces }, faceN: { value: 0 }, bloodSeed: { value: new THREE.Vector3() }, shutter: { value: new THREE.Vector2() }, flare: { value: new THREE.Vector3() }, caK: { value: 0.0035 }, satK: { value: 0.82 }, srcPx: { value: new THREE.Vector2() }, sharpK: { value: 0.55 }, bodyK: { value: 0 },
   });
   private prevVP = new THREE.Matrix4();
   private curVP = new THREE.Matrix4();
