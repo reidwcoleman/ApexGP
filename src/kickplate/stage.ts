@@ -63,7 +63,7 @@ export class Stage {
     this.composer.addPass(new EffectPass(this.cam, bloom, new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }), new VignetteEffect({ darkness: 0.36, offset: 0.3 })));
     this.composer.addPass(new EffectPass(this.cam, new SMAAEffect()));
     this.r.toneMappingExposure = 0.92;
-    this.resize();
+    this.quality();
     addEventListener('resize', () => this.resize());
 
     this.worker = new Worker(new URL('./light.worker.ts', import.meta.url), { type: 'module' });
@@ -71,6 +71,14 @@ export class Stage {
     step(1);
   }
 
+  /** the picture setting has changed */
+  quality() {
+    this.ao.enabled = this.tier > 0;
+    this.sun.shadow.mapSize.setScalar(this.tier > 0 ? 2048 : 1024);
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+    this.resize();
+  }
   resize() {
     const k = [0.8, 1, 1.5][this.tier];
     this.r.setPixelRatio(Math.min(devicePixelRatio, k));

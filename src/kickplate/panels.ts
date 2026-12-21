@@ -133,11 +133,10 @@ export class Panel {
     }
     if (this.kind === 'hard') {
       // solid through: going in by a window and meeting the reveal
-      const steps = Math.max(2, Math.ceil(((far - near) * Math.hypot(du, dv)) / (CELL * 0.5)));
-      if (steps > 2) for (let k = 1; k < steps; k++) {
-        const t = near + ((far - near) * k) / steps;
-        if (t < t0 || t > t1) continue;
-        const u = a.u + du * t, v = a.v + dv * t;
+      // (only as far as the ray goes: one nearly along the wall would otherwise be followed for ever)
+      const from = Math.max(near, t0), to = Math.min(far, t1), run = (to - from) * Math.hypot(du, dv), steps = Math.max(2, Math.ceil(run / (CELL * 0.5)));
+      if (run > 1e-4) for (let k = near >= t0 ? 1 : 0; k < steps; k++) {
+        const t = from + ((to - from) * k) / steps, u = a.u + du * t, v = a.v + dv * t;
         if (this.at(first, u, v) === WHOLE) return { t, panel: this, layer: side > 0 ? HIGH : LOW, u, v, side };
       }
       return null;

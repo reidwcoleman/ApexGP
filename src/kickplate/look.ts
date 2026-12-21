@@ -107,3 +107,55 @@ export async function loadMats(aniso: number, step: () => void): Promise<Mats> {
   out.plain = light(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
   return out;
 }
+
+/** give a material made elsewhere (the people's) the building's light on top of what it does already */
+export function relight<T extends THREE.Material>(m: T): T {
+  const was = m.onBeforeCompile, key = m.customProgramCacheKey;
+  m.onBeforeCompile = (s, r) => {
+    was.call(m, s, r);
+    Object.assign(s.uniforms, LIT);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 kpP; varying vec3 kpN;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nkpP = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz; kpN = inverseTransformDirection( transformedNormal, viewMatrix );');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 kpP; varying vec3 kpN;\n${VOL}`)
+      .replace('#include <lights_fragment_maps>', `{ vec3 kwN = inverseTransformDirection( normal, viewMatrix ); irradiance += PI * kpLight( kpP, kwN ); radiance += kpLight( kpP, inverseTransformDirection( reflect( - geometryViewDir, normal ), viewMatrix ) ) * 0.7; }
+        #include <lights_fragment_maps>`);
+  };
+  m.customProgramCacheKey = () => key.call(m) + '|kp';
+  return m;
+}
+
+export interface ArmPart { geo: THREE.BufferGeometry; lo: THREE.Vector3; hi: THREE.Vector3 }
+/** the guns and hands (tools/kickplate/packguns.mjs) */
+export async function loadArms(): Promise<Map<string, ArmPart>> {
+  const [info, bin] = await Promise.all([fetch(url('arms.json')).then((r) => r.json()), fetch(url('arms.bin')).then((r) => r.arrayBuffer())]) as [Record<string, { n: number; i: number; wide: boolean; lo: number[]; hi: number[]; p: number; nor: number; c: number; r: number; idx: number }>, ArrayBuffer];
+  const out = new Map<string, ArmPart>();
+  for (const [k, q] of Object.entries(info)) {
+    const p = new Uint16Array(bin, q.p, q.n * 4), pos = new Float32Array(q.n * 3), c = new Uint8Array(bin, q.c, q.n * 4), col = new Float32Array(q.n * 3);
+    for (let i = 0; i < q.n; i++) for (let r = 0; r < 3; r++) { pos[i * 3 + r] = q.lo[r] + (p[i * 4 + r] / 65535) * (q.hi[r] - q.lo[r]); col[i * 3 + r] = (c[i * 4 + r] / 255) ** 2; }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(bin, q.nor, q.n * 4), 4, true));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('rm', new THREE.BufferAttribute(new Uint8Array(bin, q.r, q.n * 4), 4, true));
+    g.setIndex(new THREE.BufferAttribute(q.wide ? new Uint32Array(bin, q.idx, q.i) : new Uint16Array(bin, q.idx, q.i), 1));
+    out.set(k, { geo: g, lo: new THREE.Vector3(...q.lo), hi: new THREE.Vector3(...q.hi) });
+  }
+  return out;
+}
+/** what they are drawn with. `own`: in one's own hands, seen with a narrower lens than the world and never cut by a wall */
+export const OWN = { proj: { value: new THREE.Matrix4() } };
+export function armMat(own: boolean): THREE.MeshStandardMaterial {
+  const m = light(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 }));
+  const was = m.onBeforeCompile;
+  m.onBeforeCompile = (s, r) => {
+    was.call(m, s, r);
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute vec4 rm; varying vec2 vRm; ${own ? 'uniform mat4 kpProj;' : ''}`).replace('#include <begin_vertex>', '#include <begin_vertex>\nvRm = rm.xy;');
+    if (own) {
+      s.uniforms.kpProj = OWN.proj;
+      s.vertexShader = s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position = kpProj * mvPosition; gl_Position.z = mix( - gl_Position.w, gl_Position.z, 0.06 );');
+    }
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRm;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = max( 0.28, vRm.x );').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRm.y * 0.75;');
+  };
+  m.customProgramCacheKey = () => (own ? 'kp-own' : 'kp-arm');
+  return m;
+}

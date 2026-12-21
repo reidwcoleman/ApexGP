@@ -269,12 +269,48 @@ export class Shell {
     s.poly('asphalt', [{ x: -40, y: -0.01, z: -40 }, { x: 62, y: -0.01, z: -40 }, { x: 62, y: -0.01, z: 55 }, { x: -40, y: -0.01, z: 55 }], { x: 0, y: 1, z: 0 }, col('#5d5a55'));
     s.box('conc', [-14, -0.01, -3], [40, 0.02, -0.15], col('#8f897c'));
     s.box('brick', [-14, 0, 27], [40, 2.6, 27.3], BRICK);
-    for (let k = 0; k < 7; k++) {
-      const x = -26 + k * 11, y = 6.5 + hash(k, 1, 2) * 3.5;
-      s.box('brick', [x, 0, -30], [x + 10.9, y, -19], BRICK.clone().lerp(col('#a88f74'), hash(k, 5, 1)));
-      for (let f = 0; f < 2; f++) for (let w = 0; w < 3; w++) s.box('plain', [x + 1.4 + w * 3.2, 1 + f * 3.1, -19.01], [x + 2.7 + w * 3.2, 2.7 + f * 3.1, -18.98], col('#2a3138'));
+    this.terrace(s, 0, -19, -1, -37, 62, 1);
+    this.terrace(s, 0, 36, 1, -37, 62, 2);
+    this.terrace(s, 1, -21, -1, -19, 36, 3);
+    this.terrace(s, 1, 43, 1, -19, 36, 4);
+    // the auction house itself: a course of stone at the first floor, a cornice, and pots on the roof
+    const stone = col('#cbbfa6');
+    for (const [y0, y1, d] of [[3.02, 3.16, 0.05], [6.16, 6.34, 0.12], [6.34, 6.46, 0.22]]) {
+      s.box('conc', [-0.15 - d, y0, -0.15 - d], [22.15 + d, y1, -0.15], stone); s.box('conc', [-0.15 - d, y0, 15.15], [22.15 + d, y1, 15.15 + d], stone);
+      s.box('conc', [-0.15 - d, y0, -0.15], [-0.15, y1, 15.15], stone); s.box('conc', [22.15, y0, -0.15], [22.15 + d, y1, 15.15], stone);
     }
+    for (const [x, z] of [[5, 4], [16.5, 11]]) { s.box('brick', [x, 6.2, z], [x + 1.5, 7.9, z + 0.7], BRICK); s.box('conc', [x - 0.06, 7.9, z - 0.06], [x + 1.56, 8.02, z + 0.76], stone); }
     this.keep(s);
+  }
+
+  /** a row of houses facing in: ax 0 along x with its front at z = c, 1 along z with its front at x = c; out: which way is behind it */
+  private terrace(s: Soup, ax: 0 | 1, c: number, out: 1 | -1, a: number, b: number, seed: number) {
+    const put = (key: string, u0: number, u1: number, y0: number, y1: number, d0: number, d1: number, k: THREE.Color) => {
+      const p = c + out * d0, q = c + out * d1, lo = Math.min(p, q), hi = Math.max(p, q);
+      s.box(key, ax === 0 ? [u0, y0, lo] : [lo, y0, u0], ax === 0 ? [u1, y1, hi] : [hi, y1, u1], k);
+    };
+    const trim = col('#cfc6b2'), glass = col('#1d2429'), doors = ['#2e4a3f', '#5b2a24', '#2b3a52', '#4b4438'];
+    let u = a, n = 0;
+    while (u < b - 4) {
+      const w = Math.min(b - u, 6.4 + Math.floor(hash(n, seed, 1) * 3) * 1.6), floors = 2 + (hash(n, seed, 2) > 0.45 ? 1 : 0), top = floors * 3.1 + 0.5, bays = Math.round(w / 2.1);
+      put('brick', u, u + w, 0, top, 0, 9, BRICK.clone().lerp(col(hash(n, seed, 3) > 0.5 ? '#b59a7c' : '#6d4538'), hash(n, seed, 4) * 0.8));
+      put('conc', u, u + w, top - 0.28, top, -0.18, 0.02, trim);
+      put('conc', u, u + w, 0, 0.45, -0.05, 0.02, col('#8f897c'));
+      put('brick', u + 0.5, u + 1.9, top, top + 1.3, 3, 3.8, BRICK);
+      put('metal', u + 0.08, u + 0.18, 0, top - 0.3, -0.12, -0.02, col('#26292b'));
+      const door = Math.floor(hash(n, seed, 5) * bays);
+      for (let f = 0; f < floors; f++) for (let k = 0; k < bays; k++) {
+        const m = u + ((k + 0.5) * w) / bays, y = f * 3.1 + 0.95;
+        if (!f && k === door) { put('conc', m - 0.62, m + 0.62, 0, 2.45, -0.04, 0.01, trim); put('plain', m - 0.48, m + 0.48, 0.12, 2.1, -0.06, 0.01, col(doors[Math.floor(hash(n, seed, 6) * 4)])); continue; }
+        put('conc', m - 0.62, m + 0.62, y - 0.12, y, -0.1, 0.01, trim);
+        put('conc', m - 0.6, m + 0.6, y + 1.55, y + 1.75, -0.04, 0.01, trim);
+        put('plain', m - 0.5, m + 0.5, y, y + 1.55, -0.012, 0.01, glass);
+        for (const [p, q, r, t] of [[m - 0.5, m - 0.44, y, y + 1.55], [m + 0.44, m + 0.5, y, y + 1.55], [m - 0.5, m + 0.5, y + 0.74, y + 0.8], [m - 0.02, m + 0.02, y, y + 1.55]]) put('plain', p, q, r, t, -0.035, 0, trim);
+        if (hash(n * 9 + k, f, seed) > 0.55) put('plain', m - 0.44, m + 0.44, y + 0.8 + hash(k, f, seed) * 0.4, y + 1.55, -0.02, 0, col('#8d8878'));
+      }
+      u += w;
+      n++;
+    }
   }
 
   /** what is on a shelf: a run of upright things, no two alike */
