@@ -8,7 +8,7 @@ import { HALF, SIZE, clamp } from './shared.ts';
 import { EMOTES } from './emotes.ts';
 import { N, POIS, type Island } from './island.ts';
 import type { Actor, Match } from './match.ts';
-import { AMMO, ITEMS, TIERS, WEAPONS } from './arms.ts';
+import { AMMO, ITEMS, TIERS, WEAPONS, statsOf } from './arms.ts';
 import type { Mat } from './structure.ts';
 import type { Ways } from './ways.ts';
 import { cap, key, type Do } from './keys.ts';
@@ -158,7 +158,7 @@ export class Hud {
         else { const h = this.held; this.held = -1; if (h !== n) f.swap(h, n); }
         this.bagDraw();
       };
-      el('p', '', s ? `${W ? `<span style="color:${TIERS[s.tier].css}">${TIERS[s.tier].name}</span><br>${W.name}` : `${ITEMS[s.id].name}<br>×${s.n}`}` : 'Empty', c);
+      el('p', '', s ? `${W ? `<span style="color:${TIERS[s.tier].css}">${TIERS[s.tier].name}</span><br>${W.name}<small>${((q) => `${q.dmg} damage · ${q.rate.toFixed(1)} a second<br>${q.reload.toFixed(1)} s reload · holds ${q.mag}`)(statsOf(s.id, s.tier))}</small>` : `${ITEMS[s.id].name}<br>×${s.n}`}` : 'Empty', c);
       if (s) { const d = el<HTMLButtonElement>('button', 'drop', 'Drop', c); d.type = 'button'; d.dataset.f = 'd' + n; d.onclick = () => ((this.held = -1), f.drop(n), this.bagDraw()); }
     });
     el('p', 'say2', this.held < 0 ? 'Click an item, then another slot, to swap them.' : 'Now click the slot to swap it with.', b);
@@ -419,16 +419,14 @@ export class Hud {
       this.glass = s.id;
       // marks where the round will have fallen to, worked out from how fast it flies
       const vh = 100 / ((s.fov * Math.PI) / 180), bolt = s.speed < 150, at = bolt ? [50, 100, 150] : [100, 200, 300], y = (d: number) => ((5 * d) / (2 * s.speed * s.speed)) * vh;
-      svg.innerHTML = `<path class="l" d="M-37 0H-3M3 0H37M0 -37V-3M0 3V37"/><path class="b" d="M-37 0H-17M17 0H37M0 17V37"/>${[-12, -9, -6, 6, 9, 12].map((x) => `<path class="l" d="M${x} -.7V.7"/>`).join('')}${at.map((d, n) => `<path class="l" d="M${-2.6 + n * 0.5} ${y(d).toFixed(2)}H${2.6 - n * 0.5}"/><text x="3.6" y="${(y(d) + 0.55).toFixed(2)}">${d}</text>`).join('')}<circle class="c" r=".42"/>`;
-      read.querySelector('span')!.textContent = `${s.zoom}×`;
+      svg.innerHTML = `<path class="l" d="M-50 0H-1.6M1.6 0H50M0 -50V-1.6M0 1.6V50"/><path class="b" d="M-50 0H-15M15 0H50M0 15V50"/>${at.map((d, n) => `<path class="l" d="M${-1.5 + n * 0.3} ${y(d).toFixed(2)}H${1.5 - n * 0.3}"/>`).join('')}<circle class="c" r=".2"/>`;
     }
-    svg.classList.toggle('foe', s.foe);
-    read.querySelector('b')!.textContent = s.far > 1 && s.far < 590 ? `${Math.round(s.far)} m` : '—';
+    void read;
     // the tube opens out as it comes to the eye, and its edge swims a little as you swing it
     const z = 0.25 + 0.75 * q;
     dark.style.transform = `translate(${s.x * 0.5}vh, ${s.y * 0.5}vh) scale(${z})`;
     ring.style.transform = `translate(${s.x * 0.14}vh, ${s.y * 0.14}vh) scale(${z})`;
-    svg.style.opacity = read.style.opacity = String(Math.max(0, q * 2 - 1));
+    svg.style.opacity = String(Math.max(0, q * 2 - 1));
   }
   hit(head: boolean) {
     const m = this.e.mark;

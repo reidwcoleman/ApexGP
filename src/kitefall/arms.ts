@@ -32,6 +32,10 @@ export interface WeaponDef {
   burst?: number;
   /** hardly anybody hears it */
   quiet?: boolean;
+  /** standing still, the first shot goes exactly where it's pointed */
+  first?: boolean;
+  /** its pattern is the same every time, running, jumping or not */
+  steady?: boolean;
 }
 export const TIERS = [
   { name: 'Plain', c: 0xa9b4b8, css: '#aab6ba' },
@@ -40,26 +44,34 @@ export const TIERS = [
   { name: 'Storied', c: 0xb060d8, css: '#b768e0' },
   { name: 'Fabled', c: 0xf2a93a, css: '#f5ab38' },
 ];
-const T = (a: number, s = 0.07) => [0, 1, 2, 3, 4].map((n) => Math.round(a * (1 + s * n)));
+/** what a better rarity is worth: a harder hit, quicker hands on the reload, a steadier barrel */
+export const RARITY = { dmg: [1, 1.06, 1.12, 1.18, 1.24], reload: [1, 0.95, 0.9, 0.86, 0.82], spread: [1, 0.95, 0.9, 0.85, 0.8] };
+const T = (a: number) => RARITY.dmg.map((k) => (a < 15 ? Math.round(a * k * 10) / 10 : Math.round(a * k)));
+/** a weapon's numbers at a rarity, as they're shown and as they're played */
+export function statsOf(id: string, tier: number) {
+  const W = WEAPONS[id], dmg = Math.round(W.dmg[tier] * W.pellets), reload = W.reload * RARITY.reload[tier], rate = W.burst ? W.rate * W.burst : W.rate;
+  return { dmg, head: Math.round(dmg * W.head), rate, mag: W.mag, reload, dps: Math.round(dmg * rate) };
+}
 export const WEAPONS: Record<string, WeaponDef> = {
-  kestrel: { id: 'kestrel', name: 'Kestrel Rifle', kind: 'ar', ammo: 'light', dmg: T(29), head: 1.6, rate: 5.6, mag: 30, reload: 2.2, pellets: 1, spread: [0.25, 1.5, 0.28, 2.6], kick: 0.6, range: [50, 110, 0.6], auto: true, zoom: 1.45, build: 29, muzzle: [0, 0.075, 0.66], support: [0, 0.02, 0.34], tiers: [0, 4] },
-  petrel: { id: 'petrel', name: 'Petrel Repeater', kind: 'smg', ammo: 'light', dmg: T(17), head: 1.5, rate: 11.5, mag: 32, reload: 1.8, pellets: 1, spread: [0.9, 2.0, 0.22, 3.4], kick: 0.32, range: [18, 50, 0.4], auto: true, zoom: 1.2, build: 19, muzzle: [0, 0.07, 0.42], support: [0, 0.015, 0.24], tiers: [0, 4] },
-  broadside: { id: 'broadside', name: 'Broadside', kind: 'shotgun', ammo: 'shell', dmg: T(9.4), head: 1.6, rate: 1.05, mag: 5, reload: 3.6, pellets: 10, spread: [2.3, 3.0, 0, 3.4], kick: 2.4, range: [8, 24, 0.12], auto: false, zoom: 1.15, build: 50, muzzle: [0, 0.075, 0.68], support: [0, 0.005, 0.36], tiers: [0, 4] },
-  longsight: { id: 'longsight', name: 'Longsight', kind: 'sniper', ammo: 'heavy', dmg: T(100), head: 2.4, rate: 1.6, mag: 1, reload: 2.7, pellets: 1, spread: [0, 3.4, 0, 3.4], kick: 3.4, range: [400, 500, 1], auto: false, zoom: 4.2, build: 100, muzzle: [0, 0.075, 0.98], support: [0, 0.015, 0.38], tiers: [2, 4], speed: 260 },
-  sandpiper: { id: 'sandpiper', name: 'Sandpiper', kind: 'pistol', ammo: 'light', dmg: T(25), head: 1.8, rate: 5, mag: 14, reload: 1.35, pellets: 1, spread: [0.4, 1.4, 0.5, 3], kick: 0.6, range: [30, 70, 0.5], auto: false, zoom: 1.2, build: 25, muzzle: [0, 0.085, 0.27], support: [0.01, -0.02, 0.02], tiers: [0, 2] },
-  curlew: { id: 'curlew', name: 'Curlew Carbine', kind: 'ar', ammo: 'light', dmg: T(27), head: 1.6, rate: 1.95, burst: 3, mag: 24, reload: 2.3, pellets: 1, spread: [0.12, 1.2, 0.16, 2.2], kick: 0.42, range: [70, 140, 0.65], auto: true, zoom: 1.7, build: 27, muzzle: [0, 0.075, 0.74], support: [0, 0.02, 0.36], tiers: [1, 4] },
-  bosun: { id: 'bosun', name: "Bosun's Sixgun", kind: 'pistol', ammo: 'heavy', dmg: T(56), head: 2, rate: 1.45, mag: 6, reload: 2.2, pellets: 1, spread: [0.15, 1.5, 0.9, 3.6], kick: 2.2, range: [45, 95, 0.6], auto: false, zoom: 1.35, build: 45, muzzle: [0, 0.095, 0.36], support: [0.01, -0.02, 0.02], tiers: [2, 4] },
-  harrier: { id: 'harrier', name: 'Harrier', kind: 'ar', ammo: 'heavy', dmg: T(44), head: 1.9, rate: 3, mag: 10, reload: 2.2, pellets: 1, spread: [0.04, 2.0, 0.5, 3], kick: 1.5, range: [110, 200, 0.75], auto: false, zoom: 2.5, build: 34, muzzle: [0, 0.075, 0.8], support: [0, 0.015, 0.38], tiers: [2, 4] },
+  kestrel: { id: 'kestrel', name: 'Kestrel Rifle', kind: 'ar', ammo: 'light', dmg: T(30), head: 1.5, rate: 5.5, mag: 30, reload: 2.3, pellets: 1, spread: [0.25, 1.2, 0.26, 2.6], kick: 0.6, range: [50, 110, 0.66], auto: true, zoom: 1.45, build: 29, muzzle: [0, 0.075, 0.66], support: [0, 0.02, 0.34], tiers: [0, 4], first: true },
+  petrel: { id: 'petrel', name: 'Petrel Repeater', kind: 'smg', ammo: 'light', dmg: T(17), head: 1.5, rate: 12, mag: 30, reload: 2.1, pellets: 1, spread: [0.9, 1.8, 0.2, 3.2], kick: 0.32, range: [20, 60, 0.5], auto: true, zoom: 1.2, build: 19, muzzle: [0, 0.07, 0.42], support: [0, 0.015, 0.24], tiers: [0, 4] },
+  broadside: { id: 'broadside', name: 'Broadside', kind: 'shotgun', ammo: 'shell', dmg: T(9.2), head: 1.75, rate: 0.95, mag: 5, reload: 3.4, pellets: 10, spread: [1.7, 2.4, 0, 2.4], kick: 2.4, range: [8, 30, 0.12], auto: false, zoom: 1.15, build: 50, muzzle: [0, 0.075, 0.68], support: [0, 0.005, 0.36], tiers: [0, 4], steady: true },
+  sweeper: { id: 'sweeper', name: 'Deck Sweeper', kind: 'shotgun', ammo: 'shell', dmg: T(7.2), head: 1.5, rate: 1.5, mag: 8, reload: 5, pellets: 10, spread: [2.2, 3, 0, 3], kick: 1.5, range: [7, 26, 0.1], auto: true, zoom: 1.15, build: 38, muzzle: [0, 0.075, 0.68], support: [0, 0.005, 0.36], tiers: [0, 4], steady: true },
+  longsight: { id: 'longsight', name: 'Longsight', kind: 'sniper', ammo: 'heavy', dmg: T(93.8), head: 2.5, rate: 1.6, mag: 1, reload: 2.9, pellets: 1, spread: [0, 3.4, 0, 3.4], kick: 3.4, range: [400, 500, 1], auto: false, zoom: 4.2, build: 100, muzzle: [0, 0.075, 0.98], support: [0, 0.015, 0.38], tiers: [2, 4], speed: 260 },
+  sandpiper: { id: 'sandpiper', name: 'Sandpiper', kind: 'pistol', ammo: 'light', dmg: T(23), head: 2, rate: 6.75, mag: 16, reload: 1.5, pellets: 1, spread: [0.4, 1.2, 0.45, 3], kick: 0.6, range: [30, 70, 0.5], auto: false, zoom: 1.2, build: 25, muzzle: [0, 0.085, 0.27], support: [0.01, -0.02, 0.02], tiers: [0, 2], first: true },
+  curlew: { id: 'curlew', name: 'Curlew Carbine', kind: 'ar', ammo: 'light', dmg: T(27), head: 1.5, rate: 1.95, burst: 3, mag: 24, reload: 2.3, pellets: 1, spread: [0.12, 1.2, 0.16, 2.2], kick: 0.42, range: [70, 140, 0.65], auto: true, zoom: 1.7, build: 27, muzzle: [0, 0.075, 0.74], support: [0, 0.02, 0.36], tiers: [1, 4], first: true },
+  bosun: { id: 'bosun', name: "Bosun's Sixgun", kind: 'pistol', ammo: 'heavy', dmg: T(59), head: 2, rate: 1.1, mag: 7, reload: 2.2, pellets: 1, spread: [0.15, 1.5, 0.9, 3.6], kick: 2.2, range: [45, 95, 0.6], auto: false, zoom: 1.35, build: 45, muzzle: [0, 0.095, 0.36], support: [0.01, -0.02, 0.02], tiers: [2, 4], first: true },
+  harrier: { id: 'harrier', name: 'Harrier', kind: 'ar', ammo: 'heavy', dmg: T(37.5), head: 2, rate: 4, mag: 8, reload: 2.3, pellets: 1, spread: [0.04, 2.0, 0.5, 3], kick: 1.5, range: [110, 200, 0.75], auto: false, zoom: 2.5, build: 34, muzzle: [0, 0.075, 0.8], support: [0, 0.015, 0.38], tiers: [2, 4], first: true },
   thresher: { id: 'thresher', name: 'Thresher', kind: 'ar', ammo: 'light', dmg: T(18), head: 1.4, rate: 11, mag: 80, reload: 4.8, pellets: 1, spread: [0.9, 2.6, 0.1, 3.6], kick: 0.42, range: [40, 90, 0.55], auto: true, zoom: 1.25, build: 34, muzzle: [0, 0.06, 0.74], support: [0, -0.02, 0.3], tiers: [2, 4] },
-  gannet: { id: 'gannet', name: 'Gannet Crossbow', kind: 'sniper', ammo: 'bolt', dmg: T(74), head: 2, rate: 2.2, mag: 1, reload: 1.7, pellets: 1, spread: [0, 2.4, 0, 2.4], kick: 1, range: [300, 400, 1], auto: false, zoom: 1.9, build: 40, muzzle: [0, 0.07, 0.5], support: [0, 0.015, 0.3], tiers: [1, 4], speed: 105, quiet: true },
+  gannet: { id: 'gannet', name: 'Gannet Crossbow', kind: 'sniper', ammo: 'bolt', dmg: T(70.8), head: 2.5, rate: 2.2, mag: 1, reload: 1.7, pellets: 1, spread: [0, 2.4, 0, 2.4], kick: 1, range: [300, 400, 1], auto: false, zoom: 1.9, build: 40, muzzle: [0, 0.07, 0.5], support: [0, 0.015, 0.3], tiers: [1, 4], speed: 105, quiet: true },
   lobber: { id: 'lobber', name: 'Pot Lobber', kind: 'launcher', ammo: 'pot', dmg: T(82), head: 1, rate: 1, mag: 4, reload: 3, pellets: 1, spread: [0.5, 1, 0, 1], kick: 2, range: [200, 200, 1], auto: false, zoom: 1.2, build: 260, muzzle: [0, 0.08, 0.52], support: [0, 0.0, 0.28], tiers: [3, 4], speed: 30, blast: 4.2 },
 };
 export interface ItemDef { id: string; name: string; use: number; stack: number; hp?: number; hpMax?: number; sh?: number; shMax?: number; c: number; thrown?: boolean; hook?: boolean; flare?: boolean; rod?: boolean; wear?: boolean; tier: number; drop: number }
 export const ITEMS: Record<string, ItemDef> = {
   wraps: { id: 'wraps', name: 'Sailcloth Wraps', use: 3, stack: 15, hp: 15, hpMax: 75, c: 0xf4ead2, tier: 0, drop: 5 },
-  broth: { id: 'broth', name: 'Harbour Broth', use: 7, stack: 3, hp: 100, hpMax: 100, c: 0xe8693a, tier: 2, drop: 1 },
-  dram: { id: 'dram', name: 'Salt Dram', use: 1.8, stack: 6, sh: 25, shMax: 50, c: 0x35d0c3, tier: 1, drop: 3 },
-  tonic: { id: 'tonic', name: 'Storm Tonic', use: 4, stack: 3, sh: 50, shMax: 100, c: 0x3a8ce8, tier: 2, drop: 1 },
+  broth: { id: 'broth', name: 'Harbour Broth', use: 10, stack: 3, hp: 100, hpMax: 100, c: 0xe8693a, tier: 2, drop: 1 },
+  dram: { id: 'dram', name: 'Salt Dram', use: 2, stack: 6, sh: 25, shMax: 50, c: 0x35d0c3, tier: 1, drop: 3 },
+  tonic: { id: 'tonic', name: 'Storm Tonic', use: 5, stack: 3, sh: 50, shMax: 100, c: 0x3a8ce8, tier: 2, drop: 1 },
   jar: { id: 'jar', name: 'Thunder Jar', use: 0.4, stack: 6, c: 0xf2c14e, thrown: true, tier: 0, drop: 3 },
   grapnel: { id: 'grapnel', name: 'Grapnel', use: 0.4, stack: 12, c: 0xff6b35, hook: true, tier: 3, drop: 12 },
   gale: { id: 'gale', name: 'Gale Jar', use: 0.4, stack: 6, c: 0xe9f4ff, thrown: true, tier: 2, drop: 3 },
@@ -71,6 +83,7 @@ export const ITEMS: Record<string, ItemDef> = {
   bream: { id: 'bream', name: 'Storm Bream', use: 1, stack: 4, sh: 40, shMax: 100, c: 0x3a8ce8, tier: 2, drop: 1 },
   nest: { id: 'nest', name: "Crow's Nest Jar", use: 0.4, stack: 3, c: 0xd29a5c, thrown: true, tier: 3, drop: 1 },
   flare: { id: 'flare', name: 'Signal Flare', use: 1.1, stack: 2, c: 0xff4a3a, flare: true, tier: 4, drop: 1 },
+  flagon: { id: 'flagon', name: 'Full Flagon', use: 15, stack: 1, hp: 100, hpMax: 100, sh: 100, shMax: 100, c: 0xf2a93a, tier: 4, drop: 1 },
   updraft: { id: 'updraft', name: 'Updraft Jar', use: 0.4, stack: 4, c: 0xb9e8f0, thrown: true, tier: 3, drop: 2 },
 };
 export const AMMO: Record<AmmoT, { name: string; give: number; max: number }> = { light: { name: 'Light rounds', give: 18, max: 999 }, heavy: { name: 'Long rounds', give: 6, max: 60 }, shell: { name: 'Shells', give: 8, max: 120 }, bolt: { name: 'Bolts', give: 8, max: 60 }, pot: { name: 'Pots', give: 4, max: 24 } };
@@ -93,6 +106,11 @@ export function weaponGeo(id: string, tier: number): THREE.BufferGeometry {
     g.box(-0.025, 0.025, -0.05, 0.025, 0.1, 0.24, DARK).box(-0.028, 0.035, 0.0, 0.028, 0.06, 0.2, BRASS); barrel(0.22, 0.4, 0.068, 0.018, { ...BRASS, c: 0xc9794a }); for (let n = 0; n < 5; n++) barrel(0.25 + n * 0.03, 0.262 + n * 0.03, 0.068, 0.023, DARK, 8);
     g.at(0, 0.02, 0.13, Math.PI / 2, 0, Math.PI / 2).lathe([[0, -0.02], [0.062, -0.02], [0.066, 0], [0.062, 0.02], [0, 0.02]], 16, { l: 'plain', c: 0xc9794a, metal: 0.7 }).end(); g.box(-0.024, -0.03, 0.12, 0.024, -0.018, 0.14, GL);
     g.box(-0.005, 0.07, -0.2, 0.005, 0.08, -0.05, BRASS).box(-0.005, -0.02, -0.21, 0.005, 0.085, -0.2, BRASS); grip(); guard(); g.box(-0.02, -0.055, 0.205, 0.02, 0.03, 0.245, { ...WOOD, b: 0.009 }).box(-0.03, 0.06, -0.02, 0.03, 0.106, 0.015, R).box(-0.004, 0.1, 0.2, 0.004, 0.122, 0.215, BRASS);
+  } else if (id === 'sweeper') {
+    // one fat barrel over a tube, and a box of shells hung under it
+    g.at(0, 0.082, 0.1, 0, Math.PI / 2).lathe([[0.021, 0], [0.021, 0.42], [0.03, 0.46], [0.03, 0.5], [0.019, 0.5], [0.017, 0.3]], 12, DARK).end(); barrel(0.1, 0.5, 0.05, 0.012, DARK, 8);
+    g.box(-0.034, 0.03, -0.06, 0.034, 0.105, 0.14, DARK).box(-0.03, 0.01, 0.2, 0.03, 0.06, 0.4, { ...WOOD, c: 0x5a4636, b: 0.012 }).box(-0.027, -0.09, 0.03, 0.027, 0.03, 0.12, { ...BRASS, c: 0x8a979c }); for (const z of [0.16, 0.44]) g.box(-0.038, 0.035, z, 0.038, 0.1, z + 0.022, BRASS);
+    stock(-0.05, 0.2, { ...WOOD, c: 0x5a4636 }); grip(0, { ...WOOD, c: 0x5a4636 }); guard(); g.box(-0.035, 0.012, 0.26, 0.035, 0.066, 0.3, R); g.ball(0, 0.112, 0.0, 0.014, 1, GL);
   } else if (id === 'broadside') {
     for (const x of [-0.019, 0.019]) g.at(x, 0.075, 0.1, 0, Math.PI / 2).lathe([[0.017, 0], [0.017, 0.48], [0.026, 0.57], [0.027, 0.58], [0.019, 0.58], [0.015, 0.4]], 12, DARK).end();
     g.box(-0.036, 0.03, -0.05, 0.036, 0.1, 0.12, { ...BRASS, c: 0xc9794a }).box(-0.032, 0.015, 0.2, 0.032, 0.062, 0.46, { ...WOOD, b: 0.012 }); for (const z of [0.16, 0.5]) g.box(-0.041, 0.05, z, 0.041, 0.1, z + 0.025, BRASS);
@@ -142,8 +160,8 @@ export function itemGeo(id: string): THREE.BufferGeometry {
     const B = (s: number) => { const p: Paint = { l: 'plate', c: 0xc9d3d6, metal: 0.75 }, a = [[0.02, 0.05, 0.455], [0.02, 0.05, 0.515], [0.0, 0.235, 0.57], [0.0, 0.215, 0.4]].map((q) => [q[0] * s, q[1], q[2]]); s > 0 ? g.quad(a[0], a[3], a[2], a[1], p) : g.quad(a[0], a[1], a[2], a[3], p); };
     B(1); B(-1); g.quad([0.02, 0.05, 0.515], [0, 0.235, 0.57], [-0.02, 0.05, 0.515], [0, 0.04, 0.515], { l: 'plate', c: 0x9aa6aa, metal: 0.6 }); g.quad([-0.02, 0.05, 0.455], [0, 0.215, 0.4], [0.02, 0.05, 0.455], [0, 0.04, 0.455], { l: 'plate', c: 0x9aa6aa, metal: 0.6 });
     g.tube([[0, -0.04, 0.485, 0.02], [0, -0.13, 0.475, 0.013], [0, -0.17, 0.42, 0.003]], 7, { l: 'plate', c: 0xc9d3d6, metal: 0.75 });
-  } else if (id === 'tonic' || id === 'dram') {
-    const s = id === 'tonic' ? 1 : 0.68, c = ITEMS[id].c;
+  } else if (id === 'tonic' || id === 'dram' || id === 'flagon') {
+    const s = id === 'tonic' ? 1 : id === 'flagon' ? 1.3 : 0.68, c = ITEMS[id].c;
     g.at(0, -0.05, 0, 0, 0, 0, s).lathe([[0, 0], [0.05, 0], [0.058, 0.02], [0.058, 0.09], [0.04, 0.125], [0.021, 0.145], [0.021, 0.18], [0.027, 0.185], [0.027, 0.2], [0, 0.2]], 14, (i) => (i < 5 ? { l: 'plain', c, glow: 0.5, metal: 0.3 } : { l: 'plain', c: 0xdff3f2, metal: 0.3 })).cyl(0, 0.195, 0, 0.018, 0.02, 0.04, 8, { l: 'bark', c: 0xc99a66 }).lathe([[0.0585, 0.035], [0.061, 0.04], [0.061, 0.075], [0.0585, 0.08]], 14, WRAP).end();
   } else if (id === 'wraps') g.at(0, 0, 0, 0, 0, Math.PI / 2).lathe([[0, -0.05], [0.045, -0.05], [0.05, -0.045], [0.05, 0.045], [0.045, 0.05], [0, 0.05]], 14, WRAP).lathe([[0.0505, -0.012], [0.053, 0], [0.0505, 0.012]], 14, { l: 'plain', c: 0xd9402f }).end().box(-0.04, -0.06, 0.02, 0.04, -0.045, 0.09, WRAP);
   else if (id === 'broth') g.at(0, -0.06, 0).lathe([[0, 0], [0.07, 0], [0.09, 0.03], [0.092, 0.1], [0.085, 0.115], [0.092, 0.12], [0.078, 0.12], [0.07, 0.1], [0, 0.1]], 16, (i) => (i > 6 ? { l: 'plain', c: 0xe8893a, glow: 0.15 } : { ...BRASS, c: 0xc9794a })).tube([[-0.09, 0.1, 0, 0.006], [-0.07, 0.19, 0, 0.006], [0.07, 0.19, 0, 0.006], [0.09, 0.1, 0, 0.006]], 6, DARK).end();

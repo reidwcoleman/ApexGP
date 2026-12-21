@@ -73,12 +73,13 @@
 .elim { position: absolute; left: 50%; top: 63%; transform: translateX(-50%); font-size: 1.7em; text-align: center; white-space: nowrap; } .elim b { color: var(--gold); } .elim.go { animation: kf-say 2.6s both; }
 .scope { position: absolute; inset: 0; overflow: hidden; }
 .scope > * { position: absolute; left: 50%; top: 50%; }
-.scope .dark { width: 400vmax; height: 400vmax; margin: -200vmax; background: radial-gradient(circle, transparent 0, transparent 36.5vh, rgba(4, 9, 12, .3) 39.5vh, rgba(4, 9, 12, .9) 42vh, #04090c 43vh); }
-.scope i { width: 86vh; height: 86vh; margin: -43vh; border-radius: 50%; box-shadow: 0 0 0 4vh #0b1418, 0 0 0 4.3vh #8a6230, 0 0 0 5.4vh #5a3c1c, 0 0 0 200vmax #04090c, inset 0 0 0 .25vh rgba(181, 128, 60, .75), inset 0 0 5vh 1vh rgba(4, 9, 12, .8); background: linear-gradient(155deg, rgba(190, 225, 255, .10), transparent 26%, transparent 78%, rgba(255, 190, 120, .06)); }
-.scope svg { width: 100vh; height: 100vh; margin: -50vh; } .scope path { fill: none; stroke: #0b1519; } .scope .l { stroke-width: .16; } .scope .b { stroke-width: .62; } .scope text { font: 600 1.7px 'Barlow Condensed', sans-serif; fill: #0b1519; }
-.scope .c { fill: #ff4a36; } .scope .foe .c { r: .62; fill: #ff2a16; }
-.scope .read { margin: 27vh 0 0 11vh; display: flex; gap: .8vh; align-items: baseline; padding: .3vh 1vh; border-radius: .6vh; background: rgba(6, 14, 18, .62); color: #ffe9c4; font-size: 2.1vh; } .scope .read span { font-size: 1.6vh; opacity: .75; }
+.scope .dark { width: 400vmax; height: 400vmax; margin: -200vmax; background: radial-gradient(circle, transparent 0, transparent 40.5vh, rgba(0, 0, 0, .55) 42.4vh, #000 43.4vh); }
+.scope i { width: 88vh; height: 88vh; margin: -44vh; border-radius: 50%; box-shadow: 0 0 0 200vmax #000, inset 0 0 0 .35vh #000, inset 0 0 3.4vh .6vh rgba(0, 0, 0, .55); }
+.scope svg { width: 100vh; height: 100vh; margin: -50vh; clip-path: circle(43.8vh); } .scope path { fill: none; stroke: #000; } .scope .l { stroke-width: .11; } .scope .b { stroke-width: .7; }
+.scope .c { fill: #000; } .scope .read { display: none; }
 .stop { position: absolute; left: 0; top: 0; } .stop svg { width: 2.4em; height: 2.4em; margin: -1.2em; display: block; } .stop path { fill: none; stroke: #ff4a36; stroke-width: 3.4; stroke-linecap: round; filter: drop-shadow(0 0 1px #000); }
+.hint small { display: block; font-size: .72em; opacity: .9; margin-top: .1em; } .hint .up { color: #8fe36a; font-weight: 700; } .hint .dn { color: #ff9a7a; font-weight: 700; }
+.inv .cell p small { display: block; font-size: .72em; opacity: .85; margin-top: .25em; line-height: 1.25; }
 /* the big chart */
 .bigmap { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(8, 24, 32, .72); } .bigmap canvas { width: 84vh; height: 84vh; border-radius: 1vh; box-shadow: 0 0 0 .6vh var(--sail); }
 /* the quay side: menu */

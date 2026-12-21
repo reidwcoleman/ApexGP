@@ -93,11 +93,11 @@ const sn = await ev(() => {
   let d = 0; for (let n = 0; n < 6; n++) (d = onto(1.2)), kf.frame(1 / 60);
   const drop = (5 * d * d) / (2 * 260 * 260);
   for (let n = 0; n < 4; n++) onto(1.2 + drop), kf.frame(1 / 60);
-  const read = document.querySelector('.scope .read b').textContent;
-  return { fov0, f, seen, d, drop, read, aim: !E.hidden };
+  const read = '', plain = document.querySelectorAll('.scope svg path').length >= 2 && getComputedStyle(document.querySelector('.scope .read')).display === 'none' && !document.querySelector('.scope svg text');
+  return { fov0, f, seen, d, drop, read, plain, aim: !E.hidden };
 });
 ok('scope comes up in a quarter second, magnified', sn.seen > 1 && sn.seen < 14 && Math.abs(sn.f.at(-1) - 66 / 4.2) < 0.4, `glass at frame ${sn.seen}, view ${sn.fov0.toFixed(0)}° to ${sn.f.at(-1)}°`);
-ok('the range finder reads true', Math.abs(parseInt(sn.read) - sn.d) < 4, `${sn.read}, really ${sn.d.toFixed(0)} m`);
+ok('the glass is plain: crosshairs and nothing else', sn.plain, '');
 if (out) { await ev(() => { kf.noDraw = false; kf.frame(1 / 60); }); await w(300); await P.screenshot({ path: `${out}/scope.png` }); await ev(() => (kf.noDraw = true)); }
 // moving about with the glass up: nothing of your own in front of it, and the grass at your feet laid flat
 const mv = await ev(async () => { const a = kf.me, av = () => kf.av.get(a.id), bad = []; let clear = 99;

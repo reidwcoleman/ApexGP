@@ -1538,6 +1538,10 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
 - Buggies are skiffs with `car: true` (`ways.ts`: `sail()`, `buggyGeo()`, `CAR_SEATS`); `node tools/kitefall/cars.mjs` drives one.
 - Emotes: `emotes.ts` lists all sixteen (the list's order is what goes over the network) and holds the ten stepped-out dances as functions
   of time; `Avatar.jig()` performs them. The wheel is in `game.ts` (`strike`, `wheelV`) and `hud.emotes()`.
+- Weapons: every number is in `arms.ts`. `RARITY` is what a better rarity is worth (damage, reload, spread) for every weapon at once;
+  `statsOf()` gives the figures the pickup prompt and inventory show. `steady` weapons (shotguns) throw a fixed pattern that ignores
+  movement; `first` weapons put a standing first shot dead on. `node tools/kitefall/weapons.mjs [url] [--table]` fires each one at set
+  distances and fails if a rarity isn't better, or the shotgun, rifles or long gun stop doing their jobs. Run it after any balance change.
 - Camera: `camera()` in `game.ts` sweeps a ball (`Solids.sweep`) out over the shoulder and back, with feelers that see a turn or a
   doorway coming. `node tools/kitefall/camera.mjs [url] [rooms]` spins and runs through rooms and doors and fails if the camera goes
   through anything, the near edge slices anything, or the barrel passes a wall (`Match.muzzleOf`); it also checks the scope, the

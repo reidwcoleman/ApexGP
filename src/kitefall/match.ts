@@ -1,3 +1,4 @@
+import { RARITY } from './arms.ts';
 import { G, H, HALF, angDiff, clamp, lerp, pick, rng, sstep, type Rng } from './shared.ts';
 import { POIS, type PieceKind, type Spot } from './island.ts';
 import type { Prop, World } from './world.ts';
@@ -713,12 +714,12 @@ export class Match {
   }
   private rollWeapon(boost = 0): { id: string; tier: number; mag: number } {
     const r = this.r, q = r() - boost * 0.25, tier = q > 0.58 ? 0 : q > 0.3 ? 1 : q > 0.12 ? 2 : q > 0.035 ? 3 : 4;
-    const pool = (['kestrel', 'kestrel', 'kestrel', 'petrel', 'petrel', 'petrel', 'broadside', 'broadside', 'broadside', 'sandpiper', 'curlew', 'curlew', 'bosun', 'harrier', 'thresher', 'gannet', 'longsight', 'longsight', 'lobber'] as const).filter((w) => WEAPONS[w].tiers[0] <= tier && WEAPONS[w].tiers[1] >= tier);
+    const pool = (['kestrel', 'kestrel', 'kestrel', 'petrel', 'petrel', 'petrel', 'broadside', 'broadside', 'sweeper', 'sweeper', 'sandpiper', 'curlew', 'curlew', 'bosun', 'harrier', 'thresher', 'gannet', 'longsight', 'longsight', 'lobber'] as const).filter((w) => WEAPONS[w].tiers[0] <= tier && WEAPONS[w].tiers[1] >= tier);
     const id = pick(r, pool);
     return { id, tier, mag: WEAPONS[id].mag };
   }
   private rollItem(): { id: string; n: number } {
-    const q = this.r(), id = q < 0.22 ? 'wraps' : q < 0.47 ? 'dram' : q < 0.63 ? 'tonic' : q < 0.69 ? 'broth' : q < 0.75 ? 'jar' : q < 0.775 ? 'spring' : q < 0.79 ? 'thorn' : q < 0.81 ? 'gale' : q < 0.84 ? 'bush' : q < 0.87 ? 'rod' : q < 0.9 ? 'updraft' : q < 0.94 ? 'grapnel' : q < 0.985 ? 'nest' : 'flare';
+    const q = this.r(), id = q < 0.22 ? 'wraps' : q < 0.47 ? 'dram' : q < 0.63 ? 'tonic' : q < 0.69 ? 'broth' : q < 0.75 ? 'jar' : q < 0.775 ? 'spring' : q < 0.79 ? 'thorn' : q < 0.81 ? 'gale' : q < 0.84 ? 'bush' : q < 0.87 ? 'rod' : q < 0.9 ? 'updraft' : q < 0.94 ? 'grapnel' : q < 0.975 ? 'nest' : q < 0.989 ? 'flare' : 'flagon';
     return { id, n: ITEMS[id].drop };
   }
   private spill(c: Chest) {
@@ -732,10 +733,11 @@ export class Match {
       const w2 = this.rollWeapon(3.4);
       mk('w', w2.id, w2.tier, 1, w2.mag);
       mk('i', 'tonic', 2, 2);
+      if (this.r() < 0.35) mk('i', 'flagon', 4, 1);
     }
     mk('m', pick(this.r, ['wood', 'stone', 'metal']), 0, c.big ? 100 : 30);
     if (c.lock) for (let n = 0; n < 2; n++) { const q = this.rollWeapon(2.9); mk('w', q.id, Math.max(2, Math.min(q.tier, WEAPONS[q.id].tiers[1])), 1, q.mag); }
-    if (c.lock) mk('i', 'tonic', 2, 2), mk('i', 'flare', 4, 1);
+    if (c.lock) mk('i', 'tonic', 2, 2), mk('i', 'flare', 4, 1), mk('i', 'flagon', 4, 1);
     if (c.lock || c.big || this.r() < 0.6) mk('g', 'gold', 1, c.lock ? 150 : c.big ? 60 : 10 + Math.floor(this.r() * 20));
     this.scatter(d, c.x, c.y + 0.5, c.z, c.yaw);
   }
@@ -1079,7 +1081,7 @@ export class Match {
     } else if (W && s) {
       const have = a.bot ? 999 : a.ammo[W.ammo];
       if (a.reload > 0) {
-        a.reload -= dt / (W.kind === 'shotgun' ? W.reload / W.mag : W.reload);
+        a.reload -= dt / ((W.kind === 'shotgun' ? W.reload / W.mag : W.reload) * RARITY.reload[s.tier]);
         if (W.kind === 'shotgun' && i.fire && !a.fireHeld && s.mag > 0) a.reload = 0;
         else if (a.reload <= 0) {
           const n = W.kind === 'shotgun' ? Math.min(1, have, W.mag - s.mag) : Math.min(have, W.mag - s.mag);
@@ -1194,8 +1196,12 @@ export class Match {
   spreadOf(a: Actor): number {
     const W = WEAPONS[a.held];
     if (!W) return 0;
-    const mv = Math.hypot(a.b.vx, a.b.vz), base = a.aim ? W.spread[0] : W.spread[1];
-    return Math.min(W.spread[3] * (a.b.ground ? 1 : 1.5), (base + a.bloom * W.spread[2]) * (a.crouch ? 0.75 : 1) * (1 + (mv / 8) * (a.aim ? 0.35 : 0.5)) * (a.b.ground ? 1 : 1.6));
+    const mv = Math.hypot(a.b.vx, a.b.vz), k = RARITY.spread[a.slot?.tier ?? 0], base = (a.aim ? W.spread[0] : W.spread[1]) * k;
+    // a shotgun throws the same pattern whatever the feet are doing
+    if (W.steady) return base;
+    // standing still, the first one goes exactly where it's pointed
+    if (W.first && mv < 0.7 && a.b.ground && a.bloom < 0.05) return Math.min(base, 0.06);
+    return Math.min(W.spread[3] * (a.b.ground ? 1 : 1.5), (base + a.bloom * W.spread[2] * k) * (a.crouch ? 0.75 : 1) * (1 + (mv / 8) * (a.aim ? 0.35 : 0.5)) * (a.b.ground ? 1 : 1.6));
   }
   /** who a ray meets before `max`: [distance, actor, head] */
   trace(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, not: number): { t: number; a: Actor; head: boolean } | null {
@@ -1239,7 +1245,8 @@ export class Match {
     const spr = (this.spreadOf(a) * Math.PI) / 180, ends: number[] = [];
     const dmg = W.dmg[s.tier], sum = new Map<string, { id: number; d: number; head: boolean }>(), walls = new Map<string, { p: Piece | Prop; d: number }>(), boats = new Map<number, number>();
     for (let n = 0; n < W.pellets; n++) {
-      const ang = this.r() * 6.283, q = W.pellets > 1 ? Math.sqrt((n + 0.5) / W.pellets) * spr : Math.sqrt(this.r()) * spr;
+      // shot goes out in a set pattern: one down the middle, three round it, the rest round those
+      const ang = W.pellets > 1 ? (n < 1 ? 0 : n < 4 ? 1.571 + (n - 1) * 2.094 : 0.26 + ((n - 4) * 6.283) / Math.max(1, W.pellets - 4)) : this.r() * 6.283, q = W.pellets > 1 ? (n < 1 ? 0 : n < 4 ? 0.44 : 0.94) * spr : Math.sqrt(this.r()) * spr;
       const rx = [cs, 0, -sn], ux = [-sn * d0[1], cp, -cs * d0[1]], c1 = Math.cos(ang) * q, c2 = Math.sin(ang) * q;
       let d = [d0[0] + rx[0] * c1 + ux[0] * c2, d0[1] + ux[1] * c2, d0[2] + rx[2] * c1 + ux[2] * c2];
       let l = Math.hypot(d[0], d[1], d[2]);
@@ -1328,7 +1335,7 @@ export class Match {
   }
   private hurl(a: Actor, s: Slot) {
     const p = a.pitch + 0.2, cp = Math.cos(p), v = 19;
-    this.act({ t: 'shell', s: { id: 0, x: a.b.x + Math.sin(a.yaw) * 0.4 - Math.cos(a.yaw) * 0.3, y: a.eye + 0.1, z: a.b.z + Math.cos(a.yaw) * 0.4 + Math.sin(a.yaw) * 0.3, vx: Math.sin(a.yaw) * cp * v + a.b.vx * 0.5, vy: Math.sin(p) * v, vz: Math.cos(a.yaw) * cp * v + a.b.vz * 0.5, kind: s.id, by: a.id, dmg: 75, g: 18 } });
+    this.act({ t: 'shell', s: { id: 0, x: a.b.x + Math.sin(a.yaw) * 0.4 - Math.cos(a.yaw) * 0.3, y: a.eye + 0.1, z: a.b.z + Math.cos(a.yaw) * 0.4 + Math.sin(a.yaw) * 0.3, vx: Math.sin(a.yaw) * cp * v + a.b.vx * 0.5, vy: Math.sin(p) * v, vz: Math.cos(a.yaw) * cp * v + a.b.vz * 0.5, kind: s.id, by: a.id, dmg: 100, g: 18 } });
     this.spend(a, s);
   }
   private boom(x: number, y: number, z: number, r: number, dmg: number, by: number, build: number) {

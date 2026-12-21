@@ -7,7 +7,7 @@ import { fits, leafOf, pathOf, tilesOut, type Piece, type Mat } from './structur
 import { Post } from './post.ts';
 import { Cast } from './cast.ts';
 import { Avatar, loadClips, type Pose } from './avatar.ts';
-import { AMMO, ITEMS, TIERS, WEAPONS, heldGeo, kiteGeo, trapGeo } from './arms.ts';
+import { AMMO, ITEMS, TIERS, WEAPONS, heldGeo, kiteGeo, statsOf, trapGeo } from './arms.ts';
 import { Geo } from './geo.ts';
 import { Actor, Match, emptyInput, type Act, type Chest, type Drop, type Input } from './match.ts';
 import { Bots } from './bots.ts';
@@ -1491,7 +1491,13 @@ export class Game {
       if (go) m.act({ t: 'door', id: p.id, on: !p.open, by: a.id });
     } else if (dr) {
       const W = WEAPONS[dr.item], full = !m.fits(a, dr), n = W ? W.name : ITEMS[dr.item].name;
-      this.hud.hint(key('use'), `${full ? 'Swap for' : 'Take'} <span style="color:${TIERS[dr.tier].css}">${W ? TIERS[dr.tier].name + ' ' : ''}${n}</span>${dr.n > 1 ? ' ×' + dr.n : ''}`);
+      // what it does, and whether it's better than the one of its kind you're carrying
+      let card = '';
+      if (W && dr.kind === 'w') {
+        const q = statsOf(dr.item, dr.tier), mine = a.slots.filter((o) => o && WEAPONS[o.id]?.kind === W.kind).map((o) => statsOf(o!.id, o!.tier)).sort((x, y) => y.dps - x.dps)[0];
+        card = `<small>${q.dmg} damage · ${q.reload.toFixed(1)} s reload${mine ? (q.dps > mine.dps * 1.02 ? ' · <b class="up">better than yours</b>' : q.dps < mine.dps * 0.98 ? ' · <b class="dn">yours is better</b>' : ' · same as yours') : ''}</small>`;
+      } else if (!W) { const I = ITEMS[dr.item]; if (I?.hp || I?.sh) card = `<small>${I.hp ? '+' + I.hp + ' health' : ''}${I.hp && I.sh ? ', ' : ''}${I.sh ? '+' + I.sh + ' shield' : ''} · ${I.use} s</small>`; }
+      this.hud.hint(key('use'), `${full ? 'Swap for' : 'Take'} <span style="color:${TIERS[dr.tier].css}">${W ? TIERS[dr.tier].name + ' ' : ''}${n}</span>${dr.n > 1 ? ' ×' + dr.n : ''}${card}`);
       if (go && !this.asked.has(dr.id)) {
         this.asked.add(dr.id);
         m.act({ t: 'take', id: dr.id, by: a.id });

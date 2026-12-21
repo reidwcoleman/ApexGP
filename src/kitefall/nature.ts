@@ -509,11 +509,11 @@ export function leafMaterial(): THREE.MeshLambertMaterial {
       transformed.xz += uWind * gu * 0.05 * aLeaf.w * max( position.y, 0.0 );
       transformed += normal * sin( uTime * 4.2 + aLeaf.z * 40.0 ) * 0.035 * aLeaf.w;
       vLn = normalize( mat3( instanceMatrix ) * normal );`,
-    fragHead: 'varying vec3 vTi; varying vec4 vLf; varying vec3 vLn; uniform vec3 uBody;',
+    fragHead: 'varying vec3 vTi; varying vec4 vLf; varying vec3 vLn; uniform vec3 uBody; uniform float uClear;',
     frag: `
       // leaves part for the eye: those right in front of it, and those hiding whoever it follows
       { vec3 cw = vW - cameraPosition, cb = uBody + vec3( 0.0, 1.1, 0.0 ) - cameraPosition; float dc = length( cw ), lb = length( cb ); vec3 cd = cb / max( lb, 1e-3 ); float al = dot( cw, cd ), of = length( cw - cd * al );
-        float keep = smoothstep( 0.7, 2.6, dc ); if ( lb < 12.0 && al > 0.0 && al < lb - 0.2 ) keep = min( keep, mix( 0.16, 1.0, smoothstep( 0.7, 1.9, of ) ) );
+        float keep = smoothstep( 0.7, 2.6, dc ); if ( uClear > 0.0 ) keep = min( keep, smoothstep( uClear * 0.22, uClear * 0.36, dc ) ); if ( lb < 12.0 && al > 0.0 && al < lb - 0.2 ) keep = min( keep, mix( 0.16, 1.0, smoothstep( 0.7, 1.9, of ) ) );
         if ( keep < 0.999 && fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) > keep ) discard; }
       vec3 base = pow( vTi, vec3( 2.2 ) ); float ao = vLf.x;
       vec3 sunny = base * vec3( 1.22, 1.16, 0.82 ), deep = base * vec3( 0.34, 0.5, 0.5 );

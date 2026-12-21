@@ -202,6 +202,9 @@ export class Sound {
       case 'broadside':
         if ((n = go(290, 0.95, 0.7))) (this.noise(n, t, 0.34, 1, 'lowpass', 3200, 130), this.noise(n, t, 0.09, 0.8, 'bandpass', 1800, 600, 0.5), this.tone(n, t, 0.24, 1.1, 130, 34, 'triangle'), this.noise(n, t + 0.42, 0.05, 0.2, 'bandpass', 1900, 1500, 3), this.noise(n, t + 0.56, 0.06, 0.24, 'bandpass', 1300, 1000, 3));
         break;
+      case 'sweeper':
+        if ((n = go(270, 0.8, 0.55))) (this.noise(n, t, 0.2, 1, 'lowpass', 3600, 180), this.noise(n, t, 0.07, 0.9, 'bandpass', 2200, 800, 0.5), this.tone(n, t, 0.15, 1, 150, 44, 'triangle'));
+        break;
       case 'longsight':
         // a crack, a chest-deep thump, the valley answering, then the bolt worked
         if ((n = go(460, 1.05, 1.15))) (this.noise(n, t, 0.035, 1.2, 'highpass', 4200, 2200), this.noise(n, t, 0.11, 1, 'bandpass', 1500, 500, 0.5), this.noise(n, t, 0.75, 0.95, 'lowpass', 2600, 70), this.tone(n, t, 0.34, 1.25, 150, 30, 'triangle'), this.noise(n, t + 0.16, 0.9, 0.22, 'lowpass', 900, 90, 0.5, 0.08));
