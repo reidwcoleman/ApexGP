@@ -170,7 +170,7 @@ export interface Zone { x: number; z: number; r: number; nx: number; nz: number;
 /** the squall, a circle at a time: how long it waits, how long it takes to close, how small it gets (metres across the half), and what it costs a second to stand in. It comes on at a walk, never a run */
 const PHASES: [number, number, number, number][] = [[150, 150, 520, 1], [110, 110, 280, 1], [90, 90, 150, 2], [75, 70, 68, 5], [60, 55, 26, 8], [45, 45, 0, 10]];
 export const START_R = Math.round(775 * K);
-const NAMES = 'tidepool_tom,xJibLord,mossy,captain crunchy,notabarnacle,sprat,Wickett07,lil haddock,RUDDER,ottersocks,saltyknees,breadboat,Nell_B,gullible,fernweh,ahoykay,dockmouse,Anchovy Al,quietkeel,bigkelp,tarn3r,jellied,brinebrain,pip.squeak,Oarsome,zephyrus,kipperkid,moth,lowtide,buoy george,Pilchard,Saltbeard,Marrow,Tidewick,Bosun Bea,Squidge,Hollis,Rooke,Petra,Dunlin,Corky,Ferris,Maud,Jib,Keel Haul,Limpet,Osprey,Tamsin,Nettle,Barnaby,Wren,Cutter,Halyard,Sorrel,Ida Gale,Puffin,Moss,Larkin,Brindle,Scupper,Agnes,Tern,Flotsam,Jetsam,Dory,Haddock,Quill,Spindrift,Mercer,Bracken,Odd Job,Finch,Ballast,Gannetta,Thistle,Cobb'.split(',');
+const NAMES = 'tidepool_tom,xJibLord,mossy,captain crunchy,notabarnacle,sprat,Wickett07,lil haddock,RUDDER,ottersocks,saltyknees,breadboat,Nell_B,gullible,fernweh,ahoykay,dockmouse,Anchovy Al,quietkeel,bigkelp,tarn3r,jellied,brinebrain,pip.squeak,Oarsome,zephyrus,kipperkid,moth,lowtide,buoy george,Pilchard,Saltbeard,Marrow,Tidewick,Bosun Bea,Squidge,Hollis,Rooke,Petra,Dunlin,Corky,Ferris,Maud,Jib,Keel Haul,Limpet,Osprey,Tamsin,Nettle,Barnaby,Wren,Cutter,Halyard,Sorrel,Ida Gale,Puffin,Moss,Larkin,Brindle,Scupper,Agnes,Tern,Flotsam,Jetsam,Dory,Haddock,Quill,Spindrift,Mercer,Bracken,Odd Job,Finch,Ballast,Gannetta,Thistle,Cobb,low tide larry,Marrow,seaglass_,BILGE,pondskater,Quillon,mr kelp,Dab Hand,saltlick,Petrel,the_real_mussel,Fathoms,Wobbegong,nine knots,Clove Hitch,jellyfishing,Tamsin,GULLIVERx,Skerry,old rope,Pilchard Pete,windsock,Limpet,Bosun Bob,foghornn,Samphire,eelgrass,Dory,catspaw,Maroon'.split(',');
 
 export class Match {
   w: World;
@@ -344,6 +344,7 @@ export class Match {
         const p = B.place(a.k, a.i, a.j, a.l, a.r, a.m, a.by, a.v);
         if (!p) return;
         a.id = p.id;
+        this.seat(p);
         break;
       }
       case 'edit': {
@@ -536,7 +537,7 @@ export class Match {
   hear(a: Act) {
     const B = this.w.built;
     switch (a.t) {
-      case 'place': B.place(a.k, a.i, a.j, a.l, a.r, a.m, a.by, a.v, a.id); break;
+      case 'place': { const p = B.place(a.k, a.i, a.j, a.l, a.r, a.m, a.by, a.v, a.id); if (p) this.seat(p); break; }
       case 'edit': { const p = B.byId.get(a.id); if (p) B.setVariant(p, a.v); break; }
       case 'mend': { const p = B.byId.get(a.id); if (p) B.mend(p); break; }
       case 'hitP': { const p = B.byId.get(a.id); if (p) B.damage(p, a.d, this.t); break; }
@@ -1606,21 +1607,46 @@ export class Match {
   }
   puffAt: ((x: number, y: number, z: number, s: Shell, h: Hit | null) => void) | null = null;
   /** the piece someone looking along a yaw would set down next to them */
-  static ghost(a: Actor, k: PieceKind, pitch: number, turn = 0): { i: number; j: number; l: number; r: number } {
+  /** whoever a new floor or flight of stairs comes up through is stood on top of it, not left inside */
+  private seat(p: Piece) {
+    if ((p.kind !== 'floor' && p.kind !== 'ramp') || p.v !== 'solid') return;
+    const x0 = p.i * G - HALF, z0 = p.k * G - HALF, y0 = p.j * H;
+    for (const v of this.actors) {
+      const b = v.b;
+      if (!v.alive || !v.mine || v.air || v.ride || b.x < x0 + 0.1 || b.x > x0 + G - 0.1 || b.z < z0 + 0.1 || b.z > z0 + G - 0.1) continue;
+      const t = p.kind === 'floor' ? 0 : clamp(p.rot === 0 ? (b.z - z0) / G : p.rot === 1 ? (b.x - x0) / G : p.rot === 2 ? 1 - (b.z - z0) / G : 1 - (b.x - x0) / G), top = y0 + t * H;
+      // (a floor put in over your head is a ceiling, and stays one)
+      if (b.y < top - 0.02 && b.y > (p.kind === 'floor' ? top - 0.95 : y0 - 0.9) && !this.w.solids.ray(b.x, top + 0.1, b.z, 0, 1, 0, 1.7, (q) => q.ref === p, false)) (b.y = top + 0.02), (b.vy = Math.max(0, b.vy)), (v.fallTop = b.y);
+    }
+  }
+  /** where the piece in hand would go. `at` (when given) says what stairs already stand in a cell, so a staircase can be carried on from */
+  static ghost(a: Actor, k: PieceKind, pitch: number, turn = 0, at?: (i: number, j: number, l: number) => Piece | undefined): { i: number; j: number; l: number; r: number } {
     const sn = Math.sin(a.yaw), cs = Math.cos(a.yaw), q = ((Math.round(a.yaw / (Math.PI / 2)) % 4) + 4) % 4; // 0 +z, 1 +x, 2 -z, 3 -x
     // on open ground a wall takes the level that gives real cover (its footing reaches down to the earth)
     const b = a.b, up = Math.floor((b.y + (k === 'wall' && !b.on ? 1.4 : 0.6)) / H);
     if (k === 'wall') {
       // the cell edge ahead
-      const x = b.x + sn * 2.1, z = b.z + cs * 2.1, j = up + (pitch > 0.62 ? 1 : 0);
+      // (looking well up, the storey above; looking down off the edge of something built, the one below your feet)
+      const x = b.x + sn * 2.1, z = b.z + cs * 2.1, j = up + (pitch > 0.62 ? 1 : pitch < -0.8 && b.on && b.y > H - 0.5 ? -1 : 0);
       if (q === 0 || q === 2) return { i: Math.floor((x + HALF) / G), j, l: Math.round((b.z + (q === 0 ? 2.3 : -2.3) + HALF) / G), r: 0 };
       return { i: Math.round((b.x + (q === 1 ? 2.3 : -2.3) + HALF) / G), j, l: Math.floor((z + HALF) / G), r: 1 };
     }
-    const reach = k === 'ramp' ? 2.4 : pitch < -0.75 || pitch > 0.8 ? 0.2 : 3, x = b.x + sn * reach, z = b.z + cs * reach;
+    // (looking at your feet, or straight up: the cell you're standing in)
+    const reach = k === 'ramp' ? (pitch < -0.7 ? 0.2 : 2.4) : pitch < -0.75 || pitch > 0.8 ? 0.2 : 3, x = b.x + sn * reach, z = b.z + cs * reach;
     let j = up;
-    if (k === 'floor') j = pitch > 0.35 ? up + 1 : Math.round((b.y + 0.2) / H);
+    // a floor goes at the level the stairs from here would start on, so the two always agree (and it never comes through your middle)
+    if (k === 'floor') j = pitch > 0.35 ? up + 1 : Math.floor((b.y + 0.7) / H);
     if (k === 'cone') j = pitch > -0.2 ? up + 1 : up;
-    if (k === 'ramp') j = Math.floor((b.y + 0.7) / H);
+    if (k === 'ramp') {
+      j = Math.floor((b.y + 0.7) / H);
+      // on a flight already, and facing up it: the next one goes on from its top, wherever on it you happen to be standing.
+      // (Without this, a staircase built on the run got a second flight under every step.)
+      const rr = (q + turn) % 4, ci = Math.floor((b.x + HALF) / G), cl = Math.floor((b.z + HALF) / G);
+      let P = (b.on as { ref?: unknown } | null)?.ref as Piece | undefined;
+      // (its lowest steps can be under the turf: being in its cell is as good as being on it)
+      if (!(P && P.kind === 'ramp') && at) P = at(ci, j, cl) ?? at(ci, j - 1, cl);
+      if (P && (P as Piece).kind === 'ramp' && P.v === 'solid' && P.rot === rr && pitch > -0.6 && b.y > P.j * H - 0.4) return { i: P.i + [0, 1, 0, -1][rr], j: P.j + 1, l: P.k + [1, 0, -1, 0][rr], r: rr };
+    }
     return { i: Math.floor((x + HALF) / G), j, l: Math.floor((z + HALF) / G), r: k === 'ramp' ? (q + turn) % 4 : 0 };
   }
 }

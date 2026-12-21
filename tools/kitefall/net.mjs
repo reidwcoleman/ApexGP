@@ -12,7 +12,7 @@ const open = async (n) => {
 };
 const [h, g] = await Promise.all([open('host'), open('guest')]);
 const ok = (n, v) => console.log(v ? 'PASS' : 'FAIL', n);
-const code = await h.evaluate(() => { kf.test.prefs.together = false; kf.test.prefs.crew = 40; kf.host(); return kf.net.code; });
+const code = await h.evaluate(() => { kf.test.prefs.together = false; kf.test.prefs.ferry = 40; kf.host(); return kf.net.code; });
 await h.waitForTimeout(3000);
 await g.evaluate((c) => kf.join(c), code);
 await Promise.all([h, g].map((p) => p.waitForFunction(() => kf.net.crew.length === 2, null, { timeout: 40000 }).catch(() => {})));

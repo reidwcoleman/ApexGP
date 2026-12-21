@@ -31,7 +31,7 @@ import type { Solid } from './solids.ts';
 const slim = (s: Solid) => { const q = s.ref as (Piece | Prop) | null; return !!q && (s.door ? !!(q as Piece).open : !('key' in q) && (Math.max(s.x1 - s.x0, s.z1 - s.z0) < 1.15 || s.y1 - s.y0 < 0.6)); };
 /** the feelers: how far round, and how little each one counts */
 const FEEL = [0.1, 0.2, 0.3, 0.4, 0.52, 0.66, 0.82];
-export interface Prefs { /** a different sailor every match */ shuffle?: boolean; /** mouse speed through a scope */ scope: number; skin: string; name: string; level: number; sens: number; music: number; sfx: number; crew: number; invert: boolean; mode: number; together: boolean; fill: boolean; bare: boolean; /** letting go of the button confirms an edit */ relEdit: boolean; /** one press cuts what you're looking at */ easyEdit: boolean; keys: Partial<Record<Do, string>>; guide: boolean; full: boolean }
+export interface Prefs { /** how many on the ferry, if it's been chosen (`crew` is the old setting, when the most was 60) */ ferry?: number; /** a different sailor every match */ shuffle?: boolean; /** mouse speed through a scope */ scope: number; skin: string; name: string; level: number; sens: number; music: number; sfx: number; crew: number; invert: boolean; mode: number; together: boolean; fill: boolean; bare: boolean; /** letting go of the button confirms an edit */ relEdit: boolean; /** one press cuts what you're looking at */ easyEdit: boolean; keys: Partial<Record<Do, string>>; guide: boolean; full: boolean }
 export interface Mate { id: number; name: string; skin: string; kite: number; trail: number; team?: number }
 const KEY = 'kitefall.v1';
 export const prefs: Prefs = { scope: 1, skin: 'juno', name: '', level: 3, sens: 1, music: 0.55, sfx: 0.9, crew: 40, invert: false, mode: 0, together: true, fill: true, bare: false, relEdit: false, easyEdit: false, keys: {}, guide: true, full: true, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
@@ -510,7 +510,9 @@ export class Game {
     this.me = null;
   }
   /** crew: the people playing (me first when solo) */
-  begin(seed: number, crew: Mate[], mine: number, lead: boolean, size = 1, total = prefs.crew, join: { team: number; n: number }[] = [], bare = false) {
+  /** how many go out on the ferry: a hundred, unless told otherwise (sixty on a small machine) */
+  crowd(): number { return prefs.ferry ?? (this.lean ? 60 : 100); }
+  begin(seed: number, crew: Mate[], mine: number, lead: boolean, size = 1, total = this.crowd(), join: { team: number; n: number }[] = [], bare = false) {
     this.clearMatch();
     for (const s of this.stands.values()) s.av.dispose();
     this.stands.clear();
@@ -608,7 +610,7 @@ export class Game {
   solo() {
     if (prefs.shuffle && this.state !== 'menu') this.roll();
     const size = [1, 2, 4][prefs.mode] ?? 1;
-    this.begin(Math.floor(Math.random() * 1e9), [{ ...this.self(), id: 1, team: size > 1 ? 1 : 0 }], 1, true, size, prefs.crew || 40, size > 1 ? [{ team: 1, n: size - 1 }] : [], prefs.bare);
+    this.begin(Math.floor(Math.random() * 1e9), [{ ...this.self(), id: 1, team: size > 1 ? 1 : 0 }], 1, true, size, this.crowd() || 100, size > 1 ? [{ team: 1, n: size - 1 }] : [], prefs.bare);
   }
   private trails = new Map<number, number>();
   self(): Mate {
@@ -1232,8 +1234,13 @@ export class Game {
   private placing(a: Actor, i: Input, dt: number) {
     this.placeT -= dt;
     this.hud.buildBar(a.build, this.kind);
+    // how much is left in what you're looking at, while you've the plans or the axe out
+    if ((a.build || !a.cur) && !a.air && !a.ride && !this.ed) {
+      const d = this.sight(), o = this.camP, h = this.w.solids.ray(o.x, o.y, o.z, d.x, d.y, d.z, 34, undefined, false), p = h?.solid?.ref as Piece | undefined;
+      this.hud.left(p && 'key' in p && !p.dead ? p : null);
+    } else this.hud.left(null);
     if (!a.build || a.air || a.swim) return void (this.ghost.visible = false);
-    const g = Match.ghost(a, this.kind, this.pitch, this.turn), shape = this.preV(this.kind, g.r), key = this.kind + shape;
+    const g = Match.ghost(a, this.kind, this.pitch, this.turn, (i, j, l) => this.w.built.get('ramp', i, j, l, 0) ?? undefined), shape = this.preV(this.kind, g.r), key = this.kind + shape;
     if (this.ghost.userData.k !== key) {
       this.ghost.geometry.dispose();
       this.ghost.geometry = pieceGeo(this.kind, 'bwood', shape, 1).build();
@@ -1334,7 +1341,7 @@ export class Game {
     if (a.air || a.down || a.ride || a.rope || a.swim) return;
     let p = a.build ? null : this.facing(a), blue = false;
     if (a.build) {
-      const g = Match.ghost(a, this.kind, this.pitch, this.turn);
+      const g = Match.ghost(a, this.kind, this.pitch, this.turn, (i, j, l) => this.w.built.get('ramp', i, j, l, 0) ?? undefined);
       p = { kind: this.kind, i: g.i, j: g.j, k: g.l, rot: g.r, v: this.preV(this.kind, g.r), skin: 'bwood', tint: 0, dead: false } as Piece;
       blue = true;
     }

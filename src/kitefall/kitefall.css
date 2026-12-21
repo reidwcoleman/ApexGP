@@ -41,6 +41,8 @@
 .info span { display: flex; align-items: center; gap: .35em; background: rgba(10, 29, 38, .62); padding: .16em .6em; border-radius: .35em; font-size: 1.15em; }
 .info svg { width: 1.1em; height: 1.1em; }
 .info .zone.warn { background: #5a3f9c; }
+.where { margin-top: .5em; text-align: right; font: 700 1.5em/1 'Barlow Condensed', sans-serif; letter-spacing: .04em; color: #ffe9bd; opacity: 0; transform: translateY(-.3em); transition: opacity .35s ease-out, transform .35s ease-out; }
+.where.on { opacity: 1; transform: none; }
 .comp { position: absolute; left: 50%; top: 1.3em; width: 34em; height: 2.6em; transform: translateX(-50%); overflow: hidden; -webkit-mask: linear-gradient(90deg, transparent, #000 18% 82%, transparent); mask: linear-gradient(90deg, transparent, #000 18% 82%, transparent); }
 .comp canvas { width: 100%; height: 100%; }
 .feed { position: absolute; left: 2em; bottom: 11.5em; display: flex; flex-direction: column; gap: .2em; font-size: 1.05em; }
@@ -48,6 +50,10 @@
 .feed em { font-style: normal; opacity: .7; } .feed .me { color: #ffd27a; }
 @keyframes kf-in { from { transform: translateX(-1em); opacity: 0; } }
 .cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.php { position: absolute; left: 50%; top: 50%; width: 8em; margin: 2.6em 0 0 -4em; height: .5em; border-radius: .3em; background: rgba(10, 29, 38, .7); box-shadow: 0 0 0 .12em rgba(10, 29, 38, .7); }
+.php i { position: absolute; inset: 0; border-radius: .3em; transform-origin: 0 50%; background: #e0a25c; transition: transform .12s ease-out; }
+.php.stone i { background: #e4e6df; } .php.metal i { background: #e58a5e; }
+.php b { position: absolute; left: 0; right: 0; top: .75em; text-align: center; font: 700 1.05em/1 'Barlow Condensed', sans-serif; color: #fff3dc; }
 .cross i { position: absolute; background: #fff; box-shadow: 0 0 .15em rgba(0, 0, 0, .85); border-radius: 1em; }
 .cross .d { width: .28em; height: .28em; margin: -.14em; }
 .cross .h { width: .72em; height: .19em; margin: -.095em; } .cross .v { width: .19em; height: .72em; margin: -.095em; }

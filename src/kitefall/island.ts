@@ -93,6 +93,35 @@ POIS.push(
   { id: 'gull', name: 'Gullsand', x: 200, z: 540, r: 46, kind: 'hamlet' },
   { id: 'lark', name: 'Lark Meadow', x: -30, z: 250, r: 46, kind: 'village' },
 );
+/** Places that lie close together go by one name, the best known of them: a town before anywhere, then somewhere with a look of its own. */
+export interface Area { name: string; x: number; z: number; big: boolean; of: Poi[] }
+const TOWNS = ['town', 'city', 'harbour'], KNOWN = ['fair', 'souk', 'frost', 'keep', 'star', 'court', 'marsh', 'ruin', 'light', 'cove'];
+export const AREAS: Area[] = (() => {
+  const rank = (p: Poi) => (TOWNS.includes(p.kind) ? 3 : KNOWN.includes(p.kind) ? 2 : 1), D = (a: Poi, b: Poi) => Math.hypot(a.x - b.x, a.z - b.z);
+  const cl = POIS.map((p) => [p]), pairs: [number, Poi, Poi][] = [];
+  POIS.forEach((a, i) => POIS.forEach((b, j) => j > i && pairs.push([D(a, b), a, b])));
+  // nearest neighbours first; never two towns under one name, never more than three places, never a district too wide to call one place
+  for (const [d, a, b] of pairs.sort((p, q) => p[0] - q[0])) {
+    if (d > 215) break;
+    const A = cl.find((c) => c.includes(a))!, C = cl.find((c) => c.includes(b))!, U = [...A, ...C];
+    if (A === C || U.length > 3 || U.filter((p) => rank(p) === 3).length > 1 || U.some((p) => U.some((q) => D(p, q) > 330))) continue;
+    cl.splice(cl.indexOf(C), 1);
+    A.push(...C);
+  }
+  return cl.map((c) => {
+    c.sort((p, q) => rank(q) - rank(p) || q.r - p.r);
+    const w = c.reduce((s, p) => s + p.r, 0);
+    return { name: c[0].name, x: c.reduce((s, p) => s + p.x * p.r, 0) / w, z: c.reduce((s, p) => s + p.z * p.r, 0) / w, big: rank(c[0]) === 3, of: c };
+  });
+})();
+/** the named district a spot is in, if it's in one: inside any of its places, or in the ground between them */
+export function areaAt(x: number, z: number): Area | null {
+  for (const a of AREAS) {
+    for (const p of a.of) if ((p.x - x) ** 2 + (p.z - z) ** 2 < (p.r * 1.35) ** 2) return a;
+    if (a.of.length > 1 && (a.x - x) ** 2 + (a.z - z) ** 2 < 70 * 70) return a;
+  }
+  return null;
+}
 /** where the tarn lies: beside Thornmere, as it always has */
 const TARN = [Math.round(-136 * K) + 71, Math.round(268 * K) - 40];
 const ROADS: [string, string][] = [

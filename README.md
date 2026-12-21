@@ -1563,6 +1563,14 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   of time; `Avatar.jig()` performs them. The wheel is in `game.ts` (`strike`, `wheelV`) and `hud.emotes()`.
 - The storm: `PHASES` in `match.ts` is [wait, close, radius, damage a second] for each circle; it closes at a walk (about 2 m/s), and a
   full match is some 17 minutes. Its wall is the shader in `fx.ts`.
+- Building: `Match.ghost()` decides where the piece in hand goes. Stairs carry on from the top of the flight you're on (or in), a floor
+  goes at the level stairs from there would start on, a wall goes in below when you look down off an edge, and looking at your feet
+  puts stairs or a floor in your own cell; `seat()` stands you on top of a floor or flight that comes up through you. The numbers are
+  `MAT` in `structure.ts`. `node tools/kitefall/build.mjs [url] [--list]` does the drills with the keys: box up, ramp rush with the
+  button held, covered push, a 1x1 tower, a wall below an edge. The health of the piece under the crosshair is `hud.left()`.
+- A hundred go out on the ferry (`Game.crowd()`: `prefs.ferry`, else 100, or 60 in lean mode); bots are ids 100 up, `NAMES` in `match.ts`.
+- Places that lie close together share one name on the map: `AREAS` in `island.ts` groups `POIS` (nearest first, at most three, one
+  town to a district); `areaAt()` names the district under the minimap.
 - The cast: 24 sculpts, each its own character (`tools/kitefall/cast.json` says what each wears; `node tools/kitefall/cast.mjs [ids]`
   sculpts them in a few seconds each). New heads, hats, hair and accessories are a few lines of distance shapes in `cast.mjs` (`hats()`,
   `hair()`, the head branches in `sculpt()`). The first eight (`FIRST` in `cast.ts`) load before the quay shows and are everybody's; the
