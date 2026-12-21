@@ -23,7 +23,7 @@ import { Debris } from './debris.ts';
 import { bind, cap, codes, key, type Do } from './keys.ts';
 import { DAYS } from './look.ts';
 import { Progress, KITES, TRAILS } from './progress.ts';
-import { skiffGeo, type Skiff } from './ways.ts';
+import { buggyGeo, skiffGeo, type Skiff } from './ways.ts';
 
 const V = THREE.Vector3;
 import type { Solid } from './solids.ts';
@@ -36,7 +36,8 @@ export interface Mate { id: number; name: string; skin: string; kite: number; tr
 const KEY = 'kitefall.v1';
 export const prefs: Prefs = { scope: 1, skin: 'juno', name: '', level: 3, sens: 1, music: 0.55, sfx: 0.9, crew: 40, invert: false, mode: 0, together: true, fill: true, bare: false, relEdit: false, easyEdit: false, keys: {}, guide: true, full: true, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
 export const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* private window */ } };
-const EMOTE = ['wave', 'dance', 'cheer3', 'clap'];
+import { BEAT, EMOTES, EMOTE_IDS, VICTORY } from './emotes.ts';
+const EMOTE = EMOTE_IDS;
 const HOW: Record<string, string> = { skiff: 'ran down', fall: 'misjudged a drop', squall: 'was taken by the squall', blast: 'blew away', thorn: 'caught out', axe: 'chopped', '': 'sent home' };
 
 export class Game {
@@ -100,6 +101,7 @@ export class Game {
   private boat!: THREE.Group;
   private spot: { ref: unknown; x: number; y: number; z: number; t: number; n: number } | null = null;
   private shellM: THREE.Mesh[] = [];
+  private danceT = new Map<number, number>();
   private whizzed = new WeakSet<object>();
   private free = false;
   /** since the mouse last moved */
@@ -383,6 +385,20 @@ export class Game {
       tags.push({ name: c.name, x: ax, y: y + 2.02, z: az });
     });
     return tags;
+  }
+  private wheelV = [0, 0];
+  private wheelPage = 0;
+  private wheelSel = -1;
+  private wheelHeld = false;
+  /** strike up a wave, a cheer or a dance */
+  private strike(a: Actor, n: number) {
+    const e = EMOTES[n];
+    this.emoting = false;
+    if (!e || a.air || a.down || a.ride || a.swim) return void this.snd.play('no');
+    a.emote = e.id;
+    a.build = false;
+    this.prog.add('dance');
+    this.snd.play('ui');
   }
   /** wave, dance, cheer or clap on the quay */
   greet(n: number, id = 0) {
@@ -940,6 +956,7 @@ export class Game {
     document.addEventListener('mousemove', (e) => {
       if (!document.pointerLockElement || this.state === 'menu') return;
       const W = this.me && WEAPONS[this.me.held], k = 0.0021 * prefs.sens * (this.scopeK > 0.4 && W ? (Math.tan((33 / W.zoom) * (Math.PI / 180)) / 0.649) * 1.35 * prefs.scope : this.me?.aim && W ? 0.62 / Math.sqrt(W.kind === 'sniper' ? 1.45 : W.zoom) + 0.18 : 1);
+      if (this.emoting) { const v = this.wheelV, l = Math.hypot(v[0] + e.movementX, v[1] + e.movementY), k = l > 110 ? 110 / l : 1; this.wheelV = [(v[0] + e.movementX) * k, (v[1] + e.movementY) * k]; return; }
       if (Math.abs(e.movementX) > 1) this.still = 0;
       this.yaw -= clamp(e.movementX, -220, 220) * k;
       this.pitch = clamp(this.pitch - clamp(e.movementY, -220, 220) * k * (prefs.invert ? -1 : 1), -1.42, 1.42);
@@ -1071,17 +1088,26 @@ export class Game {
     if (a.alive && !m.over) {
       for (let n = 1; n <= 5; n++)
         if (this.did(('s' + n) as Do)) {
-          if (this.emoting && n <= 4) {
-            a.emote = EMOTE[n - 1];
-            this.prog.add('dance');
-            this.emoting = false;
-          } else if (!a.down) m.select(a, n);
+          if (this.emoting) this.strike(a, this.wheelPage * 8 + n - 1);
+          else if (!a.down) m.select(a, n);
         }
       if (a.cur) this.lastCur = a.cur;
       // the axe in hand, and whatever it was put away for back again
       if (this.did('axe') && !a.down) m.select(a, a.cur || a.build ? 0 : this.lastCur);
       if (hit('Ping') || this.did('ping')) this.ping(a);
-      if (this.did('emote')) this.emoting = !this.emoting;
+      if (this.did('emote')) (this.emoting = !this.emoting), (this.wheelV = [0, 0]), (this.wheelHeld = this.emoting);
+      if (this.emoting) {
+        // the wheel: push the mouse toward one and let go of the key, or click; the scroll wheel turns to the other eight
+        const [vx, vy] = this.wheelV, far = Math.hypot(vx, vy), sel = far > 30 ? (Math.round((Math.atan2(vx, -vy) / (Math.PI * 2)) * 8) + 8) % 8 : -1;
+        if (hit('WheelDown') || hit('WheelUp')) (this.wheelPage ^= 1), this.hits.delete('WheelDown'), this.hits.delete('WheelUp'), this.snd.play('ui');
+        const let2 = this.wheelHeld && !this.on('emote');
+        if (let2) this.wheelHeld = false;
+        if ((hit('Click') || let2) && sel >= 0) this.strike(a, this.wheelPage * 8 + sel);
+        else if (hit('Click')) this.emoting = false;
+        i.fire = i.aim = false;
+        this.mouse.l = false;
+        this.wheelSel = sel;
+      }
       const w = (hit('WheelDown') ? 1 : 0) - (hit('WheelUp') ? 1 : 0);
       if (w && !a.build) {
         let n = a.cur;
@@ -1137,7 +1163,7 @@ export class Game {
         this.hud.spectating(this.deadT > 1.8 ? m.byId.get(this.watch)?.name ?? '' : '');
       }
     }
-    this.hud.emotes(this.emoting && a.alive);
+    this.hud.emotes(this.emoting && a.alive, this.wheelPage, this.wheelSel, this.wheelV);
     this.teach(a, dt);
     this.hud.guide(prefs.guide && a.alive && !m.over && !this.big && !this.bag ? (this.ed ? 'edit' : a.build ? 'build' : a.air ? 'air' : 'fight') : '');
     const loose = a.alive && !m.over && !this.paused && !this.free && !document.pointerLockElement && !navigator.webdriver;
@@ -1390,7 +1416,7 @@ export class Game {
     if (a.ride) {
       if (go) m.act({ t: 'alight', id: a.id });
       const v = m.aboard(a);
-      say(key('use'), a.seat ? 'Jump off' : 'Leave the tiller');
+      say(key('use'), a.seat ? 'Jump off' : m.aboard(a)?.car ? 'Get out' : 'Leave the tiller');
       return void this.hud.prog(a.seat === 0 && v && v.fuel < 0.98 ? 'Burner' : '', v?.fuel ?? 0);
     }
     if (a.rope) return void (say(key('jump'), 'Let go'), this.hud.prog('', 0));
@@ -1436,7 +1462,7 @@ export class Game {
     }
     const sk = ch || dr || a.air || a.swim ? null : m.skiffs.find((q) => Math.hypot(q.b.x - b.x, q.b.z - b.z) < 3.1 && Math.abs(q.b.y - b.y) < 2.4 && q.seats.includes(null)) ?? null, rp = ch || dr || sk || a.air || a.swim ? null : this.w.ways.grab(b.x, b.y, b.z);
     if (sk) {
-      this.hud.hint(key('use'), sk.seats[0] === null ? 'Take the tiller' : 'Climb aboard');
+      this.hud.hint(key('use'), sk.car ? (sk.seats[0] === null ? 'Drive the buggy' : 'Hop in') : sk.seats[0] === null ? 'Take the tiller' : 'Climb aboard');
       if (go) m.act({ t: 'ride', id: a.id, s: sk.id, seat: sk.seats.indexOf(null) });
     } else if (rp) {
       this.hud.hint(key('use'), 'Catch the ropeway');
@@ -1617,8 +1643,24 @@ export class Game {
       this.boomL = Math.min(hard, Math.max(damp(this.boomL, L, L < this.boomL ? 26 : 5, dt), this.boomL - 13 * dt));
       p.addScaledVector(f, -this.boomL);
     }
+    // the four corners of the near edge: if one of them is behind a surface, step in until none is
+    let tight = false;
+    if (!scoped && air !== 3) for (let n = 0; n < 4; n++) {
+      const tn = Math.tan((this.fov * Math.PI) / 360) * 0.13, ar = this.cam.aspect;
+      let cut = false;
+      for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        const dx = f.x * 0.13 + r.x * u * tn * ar + up.x * v * tn, dy = f.y * 0.13 + up.y * v * tn, dz = f.z * 0.13 + r.z * u * tn * ar + up.z * v * tn, l = Math.hypot(dx, dy, dz);
+        if (S.ray(p.x, p.y, p.z, dx / l, dy / l, dz / l, l + 0.02, slim)) { cut = true; break; }
+      }
+      if (!cut) break;
+      tight = true;
+      const back2 = Math.min(0.12, this.boomL);
+      p.addScaledVector(f, back2);
+      this.boomL -= back2;
+      if (back2 < 0.01) break;
+    }
     // close in, the near edge comes closer too, so nothing is sliced open
-    this.cam.near = scoped || this.boomL < back - 0.02 || this.sideL < side - 0.05 || this.roofK > 0.3 || air === 3 ? 0.07 : 0.12;
+    this.cam.near = tight || scoped || this.boomL < back - 0.02 || this.sideL < side - 0.05 || this.roofK > 0.3 || air === 3 ? 0.07 : 0.12;
     this.camP.copy(p);
     this.shake = damp(this.shake, 0, 7, dt);
     const s = this.shake * this.shake, n = (o: number) => Math.sin(this.t * 43 + o * 17) * 0.6 + Math.sin(this.t * 71 + o * 5) * 0.4;
@@ -1717,7 +1759,7 @@ export class Game {
       }
       av.root.visible = a !== this.me || !this.hideMe;
       av.setLod(d < 11 ? 0 : d < 34 ? 1 : 2);
-      const b = a.b, held = a.held, pose: Pose = { x: b.x, y: b.y, z: b.z, vx: b.vx, vz: b.vz, vy: b.vy, yaw: a.yaw, pitch: a.pitch, ground: b.ground && !a.mantle, crouch: a.crouch, slide: a.slide > 0, air: a.air, aim: a.aim, held, tier: a.slot?.tier ?? 0, reload: a.reload > 0 ? 1 - a.reload : 0, swing: a.swing, use: a.use, build: a.build, swim: a.swim, emote: a.emote, down: a.down, ride: a.ride ? (a.seat === 0 ? 1 : 2) : 0, rope: !!a.rope || (!!a.net && a.roped), hurt: 0, hurtA: 0, kneel: a.lift > 0 || a.lifting !== 0 };
+      const b = a.b, held = a.held, pose: Pose = { x: b.x, y: b.y, z: b.z, vx: b.vx, vz: b.vz, vy: b.vy, yaw: a.yaw, pitch: a.pitch, ground: b.ground && !a.mantle, crouch: a.crouch, slide: a.slide > 0, air: a.air, aim: a.aim, held, tier: a.slot?.tier ?? 0, reload: a.reload > 0 ? 1 - a.reload : 0, swing: a.swing, use: a.use, build: a.build, swim: a.swim, emote: a.emote, down: a.down, ride: a.ride ? (a.seat === 0 ? (m.aboard(a)?.car ? 3 : 1) : 2) : 0, rope: !!a.rope || (!!a.net && a.roped), hurt: 0, hurtA: 0, kneel: a.lift > 0 || a.lifting !== 0 };
       const hq = this.hurts.get(a.id);
       if (hq) (pose.hurt = hq.t), (pose.hurtA = hq.a), this.hurts.delete(a.id);
       if (a.ride) { const v = m.aboard(a); if (v) pose.y += 0.02; }
@@ -1729,6 +1771,13 @@ export class Game {
       av.update(dt, pose, d < 45);
       if (a === this.me && this.nearMe < 0.95 && !a.air) av.gun.visible = false;
       if (a.emote && Math.hypot(b.vx, b.vz) > 0.5) a.emote = '';
+      // a dance brings its own tune: a drum on the beat and a line of notes over it
+      const tune = a.emote && d < 40 ? EMOTES.find((q) => q.id === a.emote)?.tune : undefined;
+      if (tune) {
+        const st = (this.danceT.get(a.id) ?? 0) + dt * BEAT * 2, was = Math.floor(st - dt * BEAT * 2), nowB = Math.floor(st), at = a === this.me ? null : ([b.x, b.y + 1, b.z] as [number, number, number]);
+        this.danceT.set(a.id, st);
+        if (nowB !== was) { if (nowB % 2 === 0) this.snd.play(nowB % 4 === 0 ? 'kick' : 'snap', at, 0.8); this.snd.play('pluck' + (tune[nowB % tune.length] + 12 * (nowB % 16 >= 8 && nowB % 2 ? 1 : 0)), at, 0.7); }
+      } else if (this.danceT.has(a.id)) this.danceT.delete(a.id);
       // what streams off them on the way down
       const tr = a.air && a.air !== 3 ? TRAILS[this.trails.get(a.id) ?? (a.bot ? (a.id * 7) % 11 : 0)] : null;
       if (tr?.c.length && d < 160) for (const sd of [-0.5, 0.5]) { const c2 = tr.c[Math.floor(Math.random() * tr.c.length)]; this.fx.add({ x: b.x + Math.cos(a.yaw) * sd, y: b.y + 0.4, z: b.z - Math.sin(a.yaw) * sd, vx: (Math.random() - 0.5) * 0.6, vy: 0.4, vz: (Math.random() - 0.5) * 0.6, life: 0.9 + Math.random() * 0.5, s0: 0.14, s1: 0.02, kind: 1, r: c2[0], g: c2[1], b: c2[2], drag: 1 }); }
@@ -1969,7 +2018,7 @@ export class Game {
     if (d > (this.lean ? 170 : 340)) return void (g && (g.visible = false));
     if (!g) {
       g = new THREE.Group();
-      const o = new THREE.Mesh((this.skiffG ??= skiffGeo()), this.w.paint);
+      const o = new THREE.Mesh(v.car ? (this.buggyG[v.id % 4] ??= buggyGeo([0xd9573f, 0x2f8f8a, 0xe6b23e, 0x5f78c8][v.id % 4])) : (this.skiffG ??= skiffGeo()), this.w.paint);
       o.castShadow = o.receiveShadow = true;
       g.add(o);
       g.rotation.order = 'YXZ';
@@ -1977,15 +2026,16 @@ export class Game {
       this.skiffM.set(v.id, g);
     }
     g.visible = true;
-    const sp = Math.hypot(v.b.vx, v.b.vz), idle = Math.sin(this.t * 1.7 + v.id) * 0.03;
+    const sp = Math.hypot(v.b.vx, v.b.vz), idle = v.car ? 0 : Math.sin(this.t * 1.7 + v.id) * 0.03;
     g.position.set(v.b.x, v.b.y + idle, v.b.z);
-    g.rotation.set(v.pitch, v.yaw, v.roll + Math.sin(this.t * 1.3 + v.id) * 0.012);
+    g.rotation.set(v.pitch, v.yaw, v.car ? v.roll * 0.35 : v.roll + Math.sin(this.t * 1.3 + v.id) * 0.012);
     if (d > 90) return;
     const sn = Math.sin(v.yaw), cs = Math.cos(v.yaw), wet = this.w.isl.heightAt(v.b.x, v.b.z) < 0;
     if (sp > 3 && Math.random() < dt * (16 + sp * 2.4)) this.fx.add({ x: v.b.x - sn * 1.8 + (Math.random() - 0.5) * 1.6, y: v.b.y - 0.3, z: v.b.z - cs * 1.8 + (Math.random() - 0.5) * 1.6, vx: -sn * 2 + (Math.random() - 0.5) * 2, vy: 0.8 + Math.random() * 1.4, vz: -cs * 2 + (Math.random() - 0.5) * 2, life: 0.8, s0: 0.2, s1: wet ? 0.8 : 1.1, r: wet ? 0.95 : 0.78, g: wet ? 1 : 0.68, b: wet ? 1 : 0.52, a: 0.4, drag: 2, vr: 1 });
-    if (v.seats[0] !== null) for (const s of [-0.2, 0.2]) this.fx.now({ x: v.b.x - sn * 2.75 + cs * s, y: v.b.y + 0.72, z: v.b.z - cs * 2.75 - sn * s, lx: -sn * (v.boost ? 2.6 : 0.7), ly: 0, lz: -cs * (v.boost ? 2.6 : 0.7), s0: v.boost ? 0.2 : 0.12, kind: 3, r: v.boost ? 5 : 0.7, g: v.boost ? 2.4 : 1.6, b: v.boost ? 0.7 : 2.2, a: 0.9 });
+    if (v.seats[0] !== null && !v.car) for (const s of [-0.2, 0.2]) this.fx.now({ x: v.b.x - sn * 2.75 + cs * s, y: v.b.y + 0.72, z: v.b.z - cs * 2.75 - sn * s, lx: -sn * (v.boost ? 2.6 : 0.7), ly: 0, lz: -cs * (v.boost ? 2.6 : 0.7), s0: v.boost ? 0.2 : 0.12, kind: 3, r: v.boost ? 5 : 0.7, g: v.boost ? 2.4 : 1.6, b: v.boost ? 0.7 : 2.2, a: 0.9 });
     if (v.hp < 260 && Math.random() < dt * 14) this.fx.add({ x: v.b.x - sn * 2, y: v.b.y + 0.9, z: v.b.z - cs * 2, vy: 2.2, vx: (Math.random() - 0.5), vz: (Math.random() - 0.5), life: 1.3, s0: 0.2, s1: 0.9, r: 0.16, g: 0.15, b: 0.16, a: 0.55, drag: 0.8, vr: 1 });
   }
+  private buggyG: THREE.BufferGeometry[] = [];
   private crate: THREE.BufferGeometry | null = null;
   private sup: THREE.BufferGeometry | null = null;
 
@@ -2052,7 +2102,7 @@ export class Game {
     if (this.state === 'play' && (m.over || (!me.alive && !hope && this.deadT > 2.4))) {
       this.endT += dt;
       if (m.over && me.alive && this.endT > 0.05 && !me.emote && this.endT < 1) {
-        me.emote = 'cheer3';
+        me.emote = VICTORY[Math.floor(Math.random() * VICTORY.length)];
         this.snd.music('win');
         this.fx.burst(120, () => ({ x: me.b.x + (Math.random() - 0.5) * 6, y: me.b.y + 4 + Math.random() * 4, z: me.b.z + (Math.random() - 0.5) * 6, vy: -0.6, vx: (Math.random() - 0.5) * 2, vz: (Math.random() - 0.5) * 2, life: 4, s0: 0.08, s1: 0.08, kind: 7, r: Math.random() * 1.2, g: Math.random() * 0.9, b: Math.random(), grav: 0.9, drag: 1.3, vr: 6 }));
       }

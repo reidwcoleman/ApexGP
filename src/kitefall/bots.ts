@@ -765,7 +765,7 @@ export class Bots {
     }
     if (s.party > 0 && calm && !rush) {
       s.party -= dt;
-      a.emote = s.party > 0.1 ? ['dance', 'clap', 'cheer3'][s.partyAt] : '';
+      a.emote = s.party > 0.1 ? ['dance', 'clap', 'cheer3', 'd:windmill', 'd:hornpipe', 'd:reel', 'd:gull', 'd:stomp', 'cheer4', 'd:star'][(s.partyAt + a.id) % 10] : '';
       return;
     }
     // a friend dancing is hard to resist

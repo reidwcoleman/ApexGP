@@ -1531,6 +1531,13 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
 - Houses: every building comes from a floor plan drawn in `plans.ts` (one character a cell); `house()` in `island.ts` turns and
   mirrors it to face the street. Stairs are `straight` or `back` (double-back). `node tools/kitefall/houses.mjs` walks into every
   building without jumping and fails if any floor, room or chest can't be reached: run it after touching plans, pieces or furniture.
+- The island is 1,280 m across (`SIZE` in `shared.ts`); `POIS`, `ROADS`, `LANDS` and `BROOKS` in `island.ts` place its 24 places, roads,
+  odd countries and streams. Streams: `brooks()` lays each out (always downhill), `carve()` cuts the beds and is run again after anything
+  that levels ground, `wet`/`waterAt()` say where water runs, and `makeStreams()` in `nature.ts` draws them. A road crosses on its own
+  embankment with a `culvert` prop each side. `doorsteps()` and the door pads in `applyPads()` keep every outside door clear and level.
+- Buggies are skiffs with `car: true` (`ways.ts`: `sail()`, `buggyGeo()`, `CAR_SEATS`); `node tools/kitefall/cars.mjs` drives one.
+- Emotes: `emotes.ts` lists all sixteen (the list's order is what goes over the network) and holds the ten stepped-out dances as functions
+  of time; `Avatar.jig()` performs them. The wheel is in `game.ts` (`strike`, `wheelV`) and `hud.emotes()`.
 - Camera: `camera()` in `game.ts` sweeps a ball (`Solids.sweep`) out over the shoulder and back, with feelers that see a turn or a
   doorway coming. `node tools/kitefall/camera.mjs [url] [rooms]` spins and runs through rooms and doors and fails if the camera goes
   through anything, the near edge slices anything, or the barrel passes a wall (`Match.muzzleOf`); it also checks the scope, the

@@ -3,6 +3,7 @@ import { angDiff, clamp, damp, lerp, sstep } from './shared.ts';
 import type { Cast } from './cast.ts';
 import { WEAPONS, heldGeo, kiteGeo } from './arms.ts';
 import { loadAnims, type RbClips } from '../people/rocketbox.ts';
+import { DANCES } from './emotes.ts';
 
 /** what the game tells a body about itself each frame */
 export interface Pose {
@@ -56,6 +57,8 @@ export class Avatar {
   private emoteA: THREE.AnimationAction | null = null;
   private emoteK = 0;
   private emoteName = '';
+  private jigName = '';
+  private jigT = 0;
   private legYaw = 0;
   private bodyYaw = 0;
   private w: Record<string, number> = {};
@@ -195,7 +198,7 @@ export class Avatar {
     this.t += dt;
     const R = this.root, sp = Math.hypot(p.vx, p.vz), mv = p.ground && sp > 0.4 && !p.slide && !p.ride && !p.down;
     R.position.set(p.x, p.y, p.z);
-    const gunD = WEAPONS[p.held], armed = !!gunD && !p.build && !p.down && p.ride !== 1;
+    const gunD = WEAPONS[p.held], armed = !!gunD && !p.build && !p.down && p.ride !== 1 && p.ride !== 3;
     // the chest faces the aim; the legs face the way they run (backing up past a point)
     const fight = armed || p.aim || p.swing > 0 || p.use > 0 || p.build;
     let want = p.yaw;
@@ -238,7 +241,14 @@ export class Avatar {
     const em = p.emote && !mv && p.ground ? p.emote : '';
     if (em !== this.emoteName) {
       this.emoteName = em;
-      if (em) {
+      if (em && DANCES[em]) {
+        // (a dance worked out in steps: nothing for the mixer to play)
+        this.emoteA?.stop();
+        this.emoteA = null;
+        this.jigName = em;
+        this.jigT = this.t;
+      } else if (em) {
+        this.jigName = '';
         this.emoteA?.stop();
         this.emoteA = this.mixer.clipAction(clips!.clips.get(em) ?? clips!.clips.get('cheer')!);
         this.emoteA.reset().play();
@@ -339,7 +349,7 @@ export class Avatar {
       this.heldId = (p.build ? 'plan' : p.held) + p.tier;
       this.gun.geometry = heldGeo(p.build ? 'plan' : p.held, p.tier);
     }
-    const hang = this.ropeK > 0.3, free = this.emoteK > 0.4 || this.diveK > 0.3 || this.kiteK > 0.3 || p.swim || !!p.down || p.ride === 1 || (hang && !armed) || !!p.kneel;
+    const hang = this.ropeK > 0.3, free = this.emoteK > 0.4 || this.diveK > 0.3 || this.kiteK > 0.3 || p.swim || !!p.down || p.ride === 1 || p.ride === 3 || (hang && !armed) || !!p.kneel;
     this.gun.visible = !free && !!p.held;
     const L = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyQuaternion(this.hand.quaternion);
     if (!free) {
@@ -414,6 +424,9 @@ export class Avatar {
         const sg = s === 'L' ? 1 : -1, go = Math.sin(this.t * 7 + (s === 'L' ? Math.PI : 0)) * Math.min(1, sp);
         this.reach(`${s}_UpperArm`, `${s}_Forearm`, `${s}_Hand`, R.position.clone().addScaledVector(lf, 0.52 + go * 0.16).addScaledVector(lr, sg * 0.2).addScaledVector(UP, 0.08 + Math.max(0, go) * 0.06), lr.clone().multiplyScalar(sg).addScaledVector(lf, -0.6));
       }
+    } else if (p.ride === 3) {
+      // both hands on the wheel, feeding it through the bends
+      for (const s of ['L', 'R'] as const) { const sg = s === 'L' ? -1 : 1; this.reach(`${s}_UpperArm`, `${s}_Forearm`, `${s}_Hand`, R.position.clone().addScaledVector(fwd, 0.44).addScaledVector(UP, 0.46 + sg * clamp(this.lean, -0.25, 0.25) * 0.35).addScaledVector(right, sg * 0.15), right.clone().multiplyScalar(sg).addScaledVector(UP, -0.6)); }
     } else if (p.ride === 1) {
       const back = fwd.clone().multiplyScalar(-1);
       this.reach('R_UpperArm', 'R_Forearm', 'R_Hand', R.position.clone().addScaledVector(back, 0.28).addScaledVector(UP, 0.52).addScaledVector(right, 0.1 + clamp(-this.lean, -0.2, 0.2)), right.clone().addScaledVector(UP, -0.5));
@@ -440,6 +453,8 @@ export class Avatar {
       this.kite.position.set(0, 2.02 + Math.sin(this.t * 2.3) * 0.02, 0.22);
       this.kite.rotation.set(-0.1 + Math.sin(this.t * 1.7) * 0.03, 0, Math.sin(this.t * 1.3) * 0.04 + this.lean * 0.6);
     }
+    if (this.jigName && this.emoteK > 0.01) this.jig(p, this.emoteK);
+    else if (this.emoteK <= 0.01) this.jigName = '';
     // the head looks where the eyes do
     if (still > 0.5) {
       const hd = this.wpos('Head', A);
@@ -450,8 +465,45 @@ export class Avatar {
     if (full) this.keepFeet(p);
     this.headAt.setFromMatrixPosition(this.b.Head.matrixWorld).addScaledVector(UP, 0.12);
   }
+  /** one moment of a stepped-out dance, laid over whatever the body was doing */
+  private jig(p: Pose, k: number) {
+    const q = DANCES[this.jigName](this.t - this.jigT), R = this.root, yaw = p.yaw + (q.spin ?? 0) * k;
+    const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), right = new THREE.Vector3(-fwd.z, 0, fwd.x), hop = (q.hop ?? 0) * k;
+    if (q.spin) R.rotation.y += q.spin * k;
+    R.position.y += hop;
+    R.position.addScaledVector(right, (q.sway ?? 0) * k);
+    this.b.Bip01.position.y -= (q.bob ?? 0) * k;
+    R.updateMatrixWorld(true);
+    // the feet first: where they stand (or kick), with the knees left to find their own way
+    for (const s of ['L', 'R'] as const) {
+      const sg = s === 'R' ? 1 : -1, f = (s === 'L' ? q.fL : q.fR) ?? [0, 0, 0];
+      const to = new THREE.Vector3(p.x, p.y + 0.1 + hop + f[1] * k, p.z).addScaledVector(right, sg * (0.12 + f[0] * k)).addScaledVector(fwd, f[2] * k);
+      this.reach(`${s}_Thigh`, `${s}_Calf`, `${s}_Foot`, to, fwd.clone().addScaledVector(right, sg * 0.25));
+    }
+    // then the back: a bend, a lean, a twist, or a ripple going up it
+    const sp = ['Spine', 'Spine1', 'Spine2'];
+    sp.forEach((n, i) => {
+      if (q.twist) this.turn(n, UP, (q.twist * k) / 3);
+      if (q.lean) this.turn(n, fwd, (q.lean * k) / 3);
+      if (q.bend) this.turn(n, right, (q.bend * k) / 3);
+      if (q.roll) this.turn(n, right, q.roll * k * (i - 1) * 0.5);
+    });
+    if (q.nod) this.turn('Head', right, q.nod * k);
+    // and the hands, from the middle of the chest as it now is
+    const mid = this.wpos('R_UpperArm', new THREE.Vector3()).add(this.wpos('L_UpperArm', new THREE.Vector3())).multiplyScalar(0.5), cq = this.b.Spine2.getWorldQuaternion(new THREE.Quaternion()), base = new THREE.Quaternion().setFromAxisAngle(UP, yaw);
+    // (the chest's own lean carries the arms with it)
+    const tilt = cq.multiply(R.getWorldQuaternion(new THREE.Quaternion()).invert()), ax = (v: THREE.Vector3) => v.applyQuaternion(tilt);
+    void base;
+    for (const s of ['L', 'R'] as const) {
+      const sg = s === 'R' ? 1 : -1, h = s === 'L' ? q.hL : q.hR, e = (s === 'L' ? q.eL : q.eR) ?? -0.6;
+      const off = ax(right.clone().multiplyScalar(sg * h[0]).addScaledVector(UP, h[1]).addScaledVector(fwd, h[2])).multiplyScalar(k);
+      const rest = this.wpos(`${s}_Hand`, new THREE.Vector3()).sub(mid).multiplyScalar(1 - k);
+      this.reach(`${s}_UpperArm`, `${s}_Forearm`, `${s}_Hand`, mid.clone().add(off).add(rest), right.clone().multiplyScalar(sg).addScaledVector(UP, e).addScaledVector(fwd, -0.3));
+    }
+  }
   /** nobody floats or sinks: the lower foot meets the ground it is over */
   private keepFeet(p: Pose) {
+    if (this.jigName) return;
     if (!p.ground || this.slideK > 0.2 || this.airK > 0.3 || this.downK > 0.1 || this.sitK > 0.1 || this.ropeK > 0.1) return;
     const a = this.wpos('L_Toe0', A).y, b = this.wpos('R_Toe0', B).y, low = Math.min(a, b) - p.y - this.restFoot;
     const d = clamp(-low, -0.06, 0.3);

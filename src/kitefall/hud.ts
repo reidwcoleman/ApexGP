@@ -5,6 +5,7 @@ import '@fontsource/barlow-condensed/600-italic.css';
 import '@fontsource/barlow-condensed/700-italic.css';
 import '@fontsource/bungee/400.css';
 import { HALF, SIZE, clamp } from './shared.ts';
+import { EMOTES } from './emotes.ts';
 import { N, POIS, type Island } from './island.ts';
 import type { Actor, Match } from './match.ts';
 import { AMMO, ITEMS, TIERS, WEAPONS } from './arms.ts';
@@ -86,7 +87,7 @@ export class Hud {
     e.bmode = el('div', 'bmode', (['wall', 'floor', 'ramp', 'cone'] as const).map((k) => `<div data-k="${k}">${cap(k)}${SHAPE[k]}</div>`).join(''), p);
     e.say = el('div', 'say sh', '<div class="a"></div><div class="b"></div>', p);
     e.elim = el('div', 'elim sh', '', p);
-    e.emotes = el('div', 'emotes sh', [['1', 'Wave'], ['2', 'Dance'], ['3', 'Cheer'], ['4', 'Clap']].map(([k, n]) => `<div><span class="key">${k}</span>${n}</div>`).join(''), p);
+    e.emotes = el('div', 'emotes sh', '<i></i>' + [0, 1, 2, 3, 4, 5, 6, 7].map((n) => `<div style="--a:${n * 45}deg"><span></span></div>`).join('') + '<p></p>', p);
     e.spec = el('div', 'spec sh', '', p);
     const lc = el('div', 'leftcol', '', p);
     e.crew = el('div', 'mates sh', '', lc);
@@ -217,7 +218,7 @@ export class Hud {
       g.strokeStyle = 'rgba(255,243,220,.5)';
       g.lineWidth = W / (names ? 420 : 170);
       for (const q of ways.ropes) g.beginPath(), g.moveTo(X(q.ax), Z(q.az)), g.lineTo(X(q.bx), Z(q.bz)), g.stroke();
-      for (const s of m.skiffs) (g.fillStyle = '#58e0ff'), (g.strokeStyle = '#0f2a35'), (g.lineWidth = W / 300), g.save(), g.translate(X(s.b.x), Z(s.b.z)), g.rotate(Math.PI - s.yaw), g.beginPath(), g.ellipse(0, 0, W / (names ? 190 : 80), W / (names ? 95 : 40), 0, 0, 7), g.stroke(), g.fill(), g.restore();
+      for (const s of m.skiffs) (g.fillStyle = s.car ? '#ffb347' : '#58e0ff'), (g.strokeStyle = '#0f2a35'), (g.lineWidth = W / 300), g.save(), g.translate(X(s.b.x), Z(s.b.z)), g.rotate(Math.PI - s.yaw), g.beginPath(), g.ellipse(0, 0, W / (names ? 190 : 80), W / (names ? 95 : 40), 0, 0, 7), g.stroke(), g.fill(), g.restore();
     }
     const z = m.zone;
     if (z.phase >= 0) {
@@ -539,9 +540,19 @@ export class Hud {
     void e.offsetWidth;
     e.classList.add('go');
   }
-  emotes(on: boolean) {
-    this.e.emotes.hidden = !on;
+  private wheelP = -1;
+  /** the wheel of waves and dances: eight at a time, one lit by where the mouse has been pushed */
+  emotes(on: boolean, page = 0, sel = -1, v: number[] = [0, 0]) {
+    const e = this.e.emotes;
+    e.hidden = !on;
+    if (!on) return;
+    const d = [...e.querySelectorAll('div')] as HTMLElement[];
+    if (this.wheelP !== page) { this.wheelP = page; d.forEach((q, n) => (q.firstElementChild!.textContent = EMOTES[page * 8 + n]?.name ?? '')); }
+    d.forEach((q, n) => q.classList.toggle('on', n === sel));
+    (e.firstElementChild as HTMLElement).style.transform = `translate(${v[0] * 0.03}em, ${v[1] * 0.03}em)`;
+    e.querySelector('p')!.innerHTML = sel >= 0 ? `<b>${EMOTES[page * 8 + sel]?.name ?? ''}</b>click, or let go` : `push the mouse toward one<small>scroll for ${page ? 'the first' : 'more'}</small>`;
   }
+
   spectating(name: string) {
     this.e.spec.hidden = !name;
     if (name) this.set('spec', `Watching <b>${esc(name)}</b>`);

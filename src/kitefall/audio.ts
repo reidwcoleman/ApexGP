@@ -180,6 +180,12 @@ export class Sound {
     const t = c.currentTime + 0.002, R = () => 0.94 + Math.random() * 0.12;
     const go = (reach: number, g: number, wet = 0) => this.at(p, reach, g * v, wet)?.n;
     let n: GainNode | undefined;
+    if (k.startsWith('pluck')) {
+      // a plucked string, a fifth above middle C and up the scale from there
+      const f = 392 * 2 ** (+k.slice(5) / 12);
+      if ((n = go(46, 0.26, 0.35))) (this.tone(n, t, 0.34, 0.8, f, f * 0.995, 'triangle'), this.tone(n, t, 0.12, 0.25, f * 2, f * 2, 'sine'), this.noise(n, t, 0.012, 0.3, 'highpass', 3000, 2000));
+      return;
+    }
     switch (k) {
       case 'kestrel': case 'sandpiper':
         if ((n = go(260, 0.62, 0.5))) (this.noise(n, t, 0.11, 1, 'bandpass', 2400 * R(), 700, 0.5), this.noise(n, t, 0.2, 0.7, 'lowpass', 1300, 160), this.tone(n, t, 0.1, 0.9, 210 * R(), 55, 'triangle'));
@@ -204,6 +210,8 @@ export class Sound {
       case 'gannet':
         if ((n = go(46, 0.6, 0.1))) (this.tone(n, t, 0.16, 0.9, 190, 88, 'triangle'), this.noise(n, t, 0.05, 0.8, 'bandpass', 1300, 600, 2), this.noise(n, t + 0.03, 0.2, 0.35, 'bandpass', 2400, 900, 1.2, 0.02));
         break;
+      case 'kick': if ((n = go(46, 0.5, 0.1))) (this.tone(n, t, 0.16, 1, 130, 44), this.noise(n, t, 0.02, 0.3, 'highpass', 2500, 1500)); break;
+      case 'snap': if ((n = go(46, 0.3, 0.15))) (this.noise(n, t, 0.07, 0.8, 'bandpass', 2100, 1500, 1.4), this.tone(n, t, 0.04, 0.3, 320, 200, 'triangle')); break;
       case 'scope': n = go(1, 0.2); n && (this.noise(n, t, 0.05, 0.6, 'bandpass', 1500, 2500, 2.5, 0.01), this.tone(n, t + 0.05, 0.03, 0.25, 900, 700, 'triangle')); break;
       case 'whiz': n = go(1, 0.5); n && (this.noise(n, t, 0.03, 1, 'highpass', 5000, 3000), this.noise(n, t, 0.22, 0.6, 'bandpass', 3400, 900, 3)); break;
       case 'lobber': if ((n = go(160, 0.8, 0.3))) (this.tone(n, t, 0.22, 1, 260, 70), this.noise(n, t, 0.14, 0.5, 'lowpass', 900, 200)); break;

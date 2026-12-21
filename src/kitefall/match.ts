@@ -255,10 +255,12 @@ export class Match {
     })(w.built.onGone);
     // skiffs lie along the roads, not in the same places twice
     const at = [...w.ways.berths];
-    for (let n = 0; n < 13 && at.length; n++) {
+    for (let n = 0; n < 30 && at.length; n++) {
       const [q] = at.splice(Math.floor(this.r() * at.length), 1);
       if (this.skiffs.some((s) => Math.hypot(s.b.x - q.x, s.b.z - q.z) < 45)) { n--; continue; }
-      this.skiffs.push(skiff(n + 1, q.x, w.isl.heightAt(q.x, q.z) + 0.42, q.z, q.yaw));
+      // (every other one is a buggy, which stays by the road it was left on)
+      const car = n % 2 === 1 && w.isl.heightAt(q.x, q.z) > 1.5;
+      this.skiffs.push(skiff(n + 1, q.x, w.isl.heightAt(q.x, q.z) + (car ? 0.52 : 0.42), q.z, q.yaw, car));
     }
     this.pickZone();
   }

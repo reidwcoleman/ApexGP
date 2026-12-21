@@ -1,3 +1,4 @@
+import { EMOTE_IDS } from './emotes.ts';
 import Peer, { type DataConnection } from '../core/link.ts';
 import type { Act, Actor, Zone } from './match.ts';
 import { angDiff } from './shared.ts';
@@ -10,7 +11,7 @@ import type { Skiff } from './ways.ts';
  * hit); everyone moves themselves and says where they are. One reliable line per guest: what happened,
  * in order, and a dozen times a second where everybody is.
  */
-const PREFIX = 'kitefall-v6-', ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAX = 8;
+const PREFIX = 'kitefall-v7-', ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAX = 8;
 const HELD = ['axe', ...Object.keys(WEAPONS), ...Object.keys(ITEMS)];
 export interface CrewOpts { together: boolean }
 interface Bag { s: Actor['slots']; a: Actor['ammo']; m: Actor['mats']; g?: number }
@@ -28,7 +29,7 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 const pack = (a: Actor): number[] => [
   a.id, r2(a.b.x), r2(a.b.y), r2(a.b.z), r2(a.b.vx), r2(a.b.vy), r2(a.b.vz), r2(a.yaw), r2(a.pitch),
   (a.b.ground ? 1 : 0) | (a.crouch ? 2 : 0) | (a.slide > 0 ? 4 : 0) | (a.aim ? 8 : 0) | (a.build ? 16 : 0) | (a.swim ? 32 : 0) | (a.air << 6) | (a.rope ? 256 : 0) | (a.down ? 512 : 0),
-  Math.max(0, HELD.indexOf(a.held)), a.slot?.tier ?? 0, r2(a.reload), r2(a.swing), r2(a.use), a.emote ? ['wave', 'dance', 'cheer3', 'clap'].indexOf(a.emote) + 1 : 0, a.lifting, r2(a.lift),
+  Math.max(0, HELD.indexOf(a.held)), a.slot?.tier ?? 0, r2(a.reload), r2(a.swing), r2(a.use), a.emote ? EMOTE_IDS.indexOf(a.emote) + 1 : 0, a.lifting, r2(a.lift),
 ];
 const packV = (s: Skiff): number[] => [s.id, r2(s.b.x), r2(s.b.y), r2(s.b.z), r2(s.yaw), r2(s.pitch), r2(s.roll), r2(s.b.vx), r2(s.b.vy), r2(s.b.vz), s.boost ? 1 : 0, Math.round(s.hp)];
 
@@ -273,7 +274,7 @@ export class Net {
     a.reload = q[12];
     a.swing = q[13];
     a.use = q[14];
-    a.emote = ['', 'wave', 'dance', 'cheer3', 'clap'][q[15]] ?? '';
+    a.emote = EMOTE_IDS[q[15] - 1] ?? '';
   }
   update(dt: number) {
     const m = this.g.m;
