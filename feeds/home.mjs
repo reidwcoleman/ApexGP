@@ -165,10 +165,10 @@ const run = async (t) => {
     if (up.delete(t.name)) publish();
     if (stopping) break;
     // a tunnel that lived a while gets replaced at once; one that died young waits longer each time
-    wait = Date.now() - started > 10 * 60e3 ? 5000 : Math.min(wait * 2, 5 * 60e3);
     // (Cloudflare refusing new quick tunnels for a while, 1015: asking again every few seconds only keeps the
-    // refusal going. Ten minutes off; the other roads carry the games meanwhile)
-    if (limited) wait = Math.max(wait, 10 * 60e3);
+    // refusal going. Ten minutes off, then twenty, then forty; the other road carries the games meanwhile)
+    if (limited) wait = Math.min(Math.max(wait * 2, 10 * 60e3), 40 * 60e3);
+    else wait = Date.now() - started > 10 * 60e3 ? 5000 : Math.min(wait * 2, 5 * 60e3);
     log(`tunnel ${t.name}: a new one in ${Math.round(wait / 1000)}s`);
     await sleep(wait);
   }
