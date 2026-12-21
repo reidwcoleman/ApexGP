@@ -1,7 +1,7 @@
 // Online play's connections (src/core/link.ts), game by game, without the games: two browsers, a host opens
 // a room with the game's own net classes, a guest joins; checks the guest is let in and messages go both
-// ways. For the games with no full online test of their own (Last Frame, Far Afield).
-//   node tools/linknet.mjs [--port 5190] [--game lastframe|farafield|online] [--nortc none|guest|stuck] [--q relay=ws://localhost:5399/room/]
+// ways. For the games with no full online test of their own (Far Afield).
+//   node tools/linknet.mjs [--port 5190] [--game farafield|online] [--nortc none|guest|stuck] [--q relay=ws://localhost:5399/room/]
 // --nortc guest: the guest's browser has no WebRTC at all (a locked-down Chromebook); stuck: it has, but
 // gets nowhere (a network that lets nothing through). Either way it should get in through the room server.
 import { chromium } from 'playwright-core';
@@ -67,26 +67,6 @@ if (game === 'farafield') {
       g.onClose = (why) => r('closed: ' + why);
       g.onCtl = (msg) => msg && msg.t === 'echo' && r('echo ok');
       setTimeout(() => r('timed out'), 25000);
-    });
-  }, code);
-} else {
-  const code = await A.evaluate(async () => {
-    const m = await import('/src/lastframe/net.ts');
-    const h = (window.__h = new m.Host());
-    h.onReq = (from, msg) => h.send(from, { t: 'echo', back: msg });
-    await new Promise((r, no) => { h.onOpen = r; h.onError = no; setTimeout(() => no('host never opened'), 20000); });
-    return h.code;
-  });
-  result = await B.evaluate(async (code) => {
-    const m = await import('/src/lastframe/net.ts');
-    let g;
-    return await new Promise((r) => {
-      g = new m.Guest_(code, { t: 'hello', name: 'Guesty' });
-      g.onClose = (why) => r('closed: ' + why);
-      g.onDown = (msg) => msg && msg.t === 'echo' && r('echo ok');
-      setTimeout(() => g.send({ t: 'ping-test', n: 7 }), 3000);
-      const again = setInterval(() => g.send({ t: 'ping-test', n: 7 }), 1500);
-      setTimeout(() => { clearInterval(again); r('timed out'); }, 25000);
     });
   }, code);
 }

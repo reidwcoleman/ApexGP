@@ -1,0 +1,106 @@
+import type { GunId } from './arms.ts';
+import type { V3 } from './panels.ts';
+
+/** Every sound in Kickplate is made here, out of noise and a few tones: nothing is played from a file. */
+export class Sound {
+  private c: AudioContext | null = null;
+  private out!: GainNode; private room!: ConvolverNode; private noise!: AudioBuffer;
+  private ear: V3 = { x: 0, y: 0, z: 0 }; private yaw = 0;
+  /** is there a clear line between two points? what is behind a wall is dulled */
+  clear: (a: V3, b: V3) => boolean = () => true;
+  volume = 0.8;
+  private n = 0;
+
+  start() {
+    if (this.c) return void this.c.resume();
+    const c = (this.c = new AudioContext());
+    const lim = c.createDynamicsCompressor();
+    Object.assign(lim.threshold, { value: -12 }); lim.ratio.value = 9; lim.attack.value = 0.002; lim.release.value = 0.16;
+    this.out = c.createGain();
+    this.out.gain.value = this.volume;
+    this.out.connect(lim).connect(c.destination);
+    this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+    const d = this.noise.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const ir = c.createBuffer(2, c.sampleRate * 0.9, c.sampleRate);
+    for (let k = 0; k < 2; k++) { const a = ir.getChannelData(k); for (let i = 0; i < a.length; i++) { const t = i / c.sampleRate; a[i] = (Math.random() * 2 - 1) * Math.exp(-t * 8.5) * (t < 0.006 ? 0 : 1) + ([0.011, 0.019, 0.031].some((e) => Math.abs(t - e - k * 0.002) < 3e-5) ? 1.6 : 0); } }
+    this.room = c.createConvolver();
+    this.room.buffer = ir;
+    this.room.connect(this.out);
+    // the air of the place: a low hush
+    const hush = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    hush.buffer = this.noise; hush.loop = true; f.type = 'lowpass'; f.frequency.value = 240; g.gain.value = 0.02;
+    hush.connect(f).connect(g).connect(this.out);
+    hush.start();
+  }
+  setVolume(v: number) { this.volume = v; if (this.c) this.out.gain.value = v; }
+  listen(p: V3, yaw: number) { this.ear = p; this.yaw = yaw; }
+
+  /** where a sound goes in: at a place (null: in one's own hands) */
+  private at(p: V3 | null, gain: number, wet = 0.3): AudioNode | null {
+    const c = this.c;
+    if (!c || this.n > 46) return null;
+    const g = c.createGain();
+    if (!p) { g.gain.value = gain; g.connect(this.out); const w = c.createGain(); w.gain.value = wet; g.connect(w).connect(this.room); return g; }
+    const dx = p.x - this.ear.x, dy = p.y - this.ear.y, dz = p.z - this.ear.z, d = Math.hypot(dx, dy, dz);
+    if (d > 70) return null;
+    g.gain.value = gain / (1 + d * 0.32);
+    const pan = c.createStereoPanner(), f = c.createBiquadFilter(), w = c.createGain(), l = Math.hypot(dx, dz) || 1;
+    pan.pan.value = Math.max(-0.92, Math.min(0.92, ((dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw)) / l) * Math.min(1, d / 1.5)));
+    f.type = 'lowpass';
+    f.frequency.value = this.clear(this.ear, p) ? Math.max(2500, 17000 - d * 260) : Math.max(340, 1500 - d * 45);
+    w.gain.value = wet * (1 + d * 0.06);
+    g.connect(f).connect(pan).connect(this.out);
+    f.connect(w).connect(this.room);
+    return g;
+  }
+  private hiss(to: AudioNode, t: number, len: number, gain: number, type: BiquadFilterType, freq: number, q = 0.7, end = freq) {
+    const c = this.c!, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), w = c.currentTime + t;
+    s.buffer = this.noise;
+    f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, w); f.frequency.exponentialRampToValueAtTime(Math.max(30, end), w + len);
+    g.gain.setValueAtTime(0.0001, w); g.gain.linearRampToValueAtTime(gain, w + 0.0012); g.gain.exponentialRampToValueAtTime(0.0001, w + len);
+    s.connect(f).connect(g).connect(to);
+    s.start(w, Math.random() * 1.4, len + 0.02);
+    this.n++; s.onended = () => this.n--;
+  }
+  private tone(to: AudioNode, t: number, len: number, gain: number, f0: number, f1: number, type: OscillatorType = 'sine') {
+    const c = this.c!, o = c.createOscillator(), g = c.createGain(), w = c.currentTime + t;
+    o.type = type; o.frequency.setValueAtTime(f0, w); o.frequency.exponentialRampToValueAtTime(f1, w + len);
+    g.gain.setValueAtTime(gain, w); g.gain.exponentialRampToValueAtTime(0.0001, w + len);
+    o.connect(g).connect(to); o.start(w); o.stop(w + len + 0.02);
+    this.n++; o.onended = () => this.n--;
+  }
+
+  shot(g: GunId, p: V3 | null) {
+    const [big, sharp, body] = { carbine: [1, 5200, 150], smg: [0.72, 4300, 190], shotgun: [1.35, 2600, 95], dmr: [1.3, 6000, 110], pistol: [0.75, 3800, 210] }[g], o = this.at(p, p ? 1.5 : 0.62, 0.55);
+    if (!o) return;
+    this.hiss(o, 0, 0.022, 1.5 * big, 'highpass', sharp * 0.5);
+    this.hiss(o, 0, 0.11 * big, 1.5 * big, 'lowpass', sharp, 0.6, 420);
+    this.tone(o, 0, 0.13 * big, 1.4 * big, body * 1.9, body * 0.32);
+    this.hiss(o, 0.01, 0.4 * big, 0.3 * big, 'bandpass', 700, 0.5, 170);
+    if (!p) this.hiss(o, 0.045, 0.03, 0.16, 'bandpass', 3400, 4);
+  }
+  hit(p: V3, surf: string) {
+    const o = this.at(p, 0.55);
+    if (!o) return;
+    if (surf === 'metal') { this.tone(o, 0, 0.24, 0.35, 2100 + Math.random() * 1300, 1500, 'triangle'); this.hiss(o, 0, 0.03, 0.8, 'highpass', 3500); }
+    else if (surf === 'wood') this.hiss(o, 0, 0.07, 1.2, 'bandpass', 900, 1.4, 380);
+    else if (surf === 'plaster') this.hiss(o, 0, 0.09, 1, 'bandpass', 1500, 0.8, 500);
+    else this.hiss(o, 0, 0.06, 0.9, 'bandpass', 2600, 1, 900);
+  }
+  whip(p: V3) { const o = this.at(p, 1, 0.1); if (o) this.hiss(o, 0, 0.035, 1.1, 'highpass', 5200); }
+  crumble(p: V3, k: number) { const o = this.at(p, 0.5 + k, 0.4); if (!o) return; this.hiss(o, 0, 0.16 + k * 0.2, 1, 'lowpass', 1500, 0.7, 260); for (let i = 0; i < 4 + k * 20; i++) this.hiss(o, 0.08 + Math.random() ** 1.6 * (0.4 + k), 0.03 + Math.random() * 0.05, 0.25 + Math.random() * 0.3, 'bandpass', 500 + Math.random() * 2300, 2); }
+  bang(p: V3) { const o = this.at(p, 3.2, 0.9); if (!o) return; this.tone(o, 0, 0.7, 2.4, 95, 24); this.hiss(o, 0, 0.09, 2, 'lowpass', 9000, 0.6, 900); this.hiss(o, 0.02, 1.3, 1.1, 'lowpass', 900, 0.5, 90); }
+  step(p: V3 | null, k: number, surf: 'wood' | 'stone' | 'cloth') { const o = this.at(p, p ? 0.75 * k : 0.13 * k, 0.2); if (!o) return; const f = surf === 'wood' ? 170 : surf === 'cloth' ? 120 : 260; this.tone(o, 0, 0.07, surf === 'wood' ? 0.9 : 0.5, f * (0.9 + Math.random() * 0.2), f * 0.5); this.hiss(o, 0.004, 0.05, surf === 'cloth' ? 0.2 : 0.45, 'bandpass', surf === 'stone' ? 1900 : 900, 0.8, 500); if (surf === 'wood' && Math.random() < 0.08) this.tone(o, 0.03, 0.22, 0.1, 420 + Math.random() * 260, 330, 'sawtooth'); }
+  /** the parts of a gun and other small hard things */
+  click(p: V3 | null, f = 2400, n = 1) { const o = this.at(p, p ? 0.6 : 0.24, 0.12); if (o) for (let i = 0; i < n; i++) { this.hiss(o, i * 0.07, 0.022, 1, 'bandpass', f * (1 - i * 0.18), 5); this.tone(o, i * 0.07, 0.03, 0.16, f * 0.5, f * 0.36, 'square'); } }
+  knock(p: V3) { const o = this.at(p, 1.1); if (!o) return; for (let i = 0; i < 3; i++) { this.hiss(o, i * 0.13, 0.05, 1.1, 'bandpass', 760, 2.4, 420); this.tone(o, i * 0.13, 0.06, 0.5, 320, 170); } }
+  crash(p: V3) { const o = this.at(p, 1.7, 0.5); if (!o) return; this.tone(o, 0, 0.2, 1.4, 150, 45); for (let i = 0; i < 9; i++) this.hiss(o, Math.random() * 0.22, 0.05 + Math.random() * 0.07, 0.9, 'bandpass', 400 + Math.random() * 1500, 2.2); }
+  glass(p: V3) { const o = this.at(p, 1); if (!o) return; for (let i = 0; i < 16; i++) this.tone(o, Math.random() ** 2 * 0.5, 0.09 + Math.random() * 0.16, 0.16, 2600 + Math.random() * 5200, 2300, 'triangle'); this.hiss(o, 0, 0.12, 0.9, 'highpass', 4200); }
+  gas(p: V3) { const o = this.at(p, 0.5); if (o) { this.hiss(o, 0, 0.05, 1.2, 'bandpass', 1300, 2); this.hiss(o, 0.05, 3.2, 0.4, 'bandpass', 3600, 0.7, 2300); } }
+  rattle(p: V3) { const o = this.at(p, 1.2); if (o) for (let i = 0; i < 12; i++) this.tone(o, i * 0.055 + Math.random() * 0.03, 0.1, 0.3, 1500 + Math.random() * 1500, 1200, 'triangle'); }
+  hurt() { const o = this.at(null, 0.5); if (o) { this.tone(o, 0, 0.16, 0.9, 130, 60); this.hiss(o, 0, 0.09, 0.5, 'lowpass', 700); } }
+  tick(good = true) { const o = this.at(null, 0.17, 0); if (o) this.tone(o, 0, 0.05, 1, good ? 1500 : 760, good ? 1300 : 600, 'triangle'); }
+  got() { const o = this.at(null, 0.2, 0.05); if (o) { this.tone(o, 0, 0.08, 1, 880, 860, 'triangle'); this.tone(o, 0.07, 0.16, 0.9, 1320, 1290, 'triangle'); } }
+  end(won: boolean) { const o = this.at(null, 0.22, 0.6); if (o) (won ? [392, 494, 587, 784] : [392, 370, 311, 247]).forEach((f, i) => { this.tone(o, i * 0.15, 0.7, 0.6, f, f * 0.995, 'triangle'); this.tone(o, i * 0.15, 0.7, 0.3, f / 2, f / 2); }); }
+}

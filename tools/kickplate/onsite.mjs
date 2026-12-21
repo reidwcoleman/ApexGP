@@ -1,0 +1,30 @@
+// Kickplate on the live site, inside the front page as visitors have it: one opens a room, another walks in. node tools/kickplate/onsite.mjs OUT
+import { chromium } from 'playwright-core';
+import fs from 'node:fs';
+import { CHROME, ANGLE } from '../chrome.mjs';
+const out = process.argv[2]; fs.mkdirSync(out, { recursive: true });
+const S = 'https://eplnewshub.com/';
+const b = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle'] });
+const open = async (page, n) => {
+  const p = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  p.on('pageerror', (e) => console.log(n, 'pageerror', e.message.slice(0, 200)));
+  p.on('response', (r) => r.status() >= 400 && r.url().includes('kickplate') && console.log(n, r.status(), r.url()));
+  await p.goto(S, { waitUntil: 'domcontentloaded' });
+  await p.evaluate((u) => { document.body.innerHTML = `<iframe id="hub-f" src="${u}" allow="fullscreen; clipboard-write" style="position:fixed;inset:0;width:100%;height:100%;border:0;z-index:9"></iframe>`; }, S + page);
+  await p.waitForTimeout(500);
+  p.f = p.frames().find((f) => f.url().includes(page.split('?')[0]));
+  return p;
+};
+const g = await open('play.html?pick=1', 'games'); await g.waitForTimeout(3500);
+console.log('on the games page:', await g.f.evaluate(() => ({ kickplate: document.body.innerText.includes('Tactical shooter') || !!document.querySelector('.wm-kp'), hardEntry: !!document.querySelector('.wm-lf') })));
+await g.screenshot({ path: `${out}/games.png` });
+const A = await open('kickplate.html', 'host'), t = Date.now(), rdy = (p) => p.f.waitForFunction(() => window.__kp, null, { timeout: 120000 });
+await rdy(A); console.log(`loaded in ${((Date.now() - t) / 1000).toFixed(1)} s`);
+const B = await open('kickplate.html', 'guest'); await rdy(B); await A.waitForTimeout(900);
+await A.f.click('#open'); await A.f.waitForFunction(() => __kp.play.host?.net.peer.open !== false && document.querySelector('.room')?.textContent, null, { timeout: 30000 }).catch(() => {}); await A.waitForTimeout(5000);
+const code = await A.f.evaluate(() => __kp.play.host.net.code);
+const t1 = Date.now(); await B.f.fill('#code', code); await B.f.press('#code', 'Enter');
+await B.f.waitForFunction(() => !!__kp.play.guest && !!__kp.play.match, null, { timeout: 45000 });
+console.log(`walked in ${((Date.now() - t1) / 1000).toFixed(1)} s, ${await B.f.evaluate(() => __kp.play.guest.net.ctl.via)}; people in: ${await A.f.evaluate(() => __kp.play.host.people())}`);
+await A.waitForTimeout(6000); await A.screenshot({ path: `${out}/host.png` });
+await b.close();
