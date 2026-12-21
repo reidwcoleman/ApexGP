@@ -227,3 +227,8 @@ b.gold { color: #ffd27a; font-weight: 700; }
 .prize img, .prize i { width: 3em; height: 3em; border-radius: .5em; background: rgba(255, 243, 220, .1); display: block; } .prize span { display: block; font-size: .9em; color: var(--gold); text-transform: uppercase; letter-spacing: .08em; } .prize b { font-size: 1.35em; } .prize.go { animation: kf-say 5s both; }
 @media (prefers-reduced-motion: reduce) { .menu * { transition: none !important; } }
 #ui .end { padding-bottom: 3.5vh; } .end .xp { margin-bottom: .75em; } .end .won { margin-bottom: 1em; } .end .new { margin: 0 0 .7em; }
+/* the locker with all two dozen sailors in it */
+.menu .lock { width: 44em; } .menu .faces { grid-template-columns: repeat(8, 1fr); gap: .4em; } .menu .tile.face img { aspect-ratio: 1.12; object-position: 50% 30%; } .menu .tile.face > span { font-size: .88em; padding: .15em .1em .3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menu .outs { grid-template-columns: repeat(8, 1fr); gap: .4em; } .menu .outs img { aspect-ratio: 1.2; } .menu .tile.out > span { font-size: .8em; line-height: 1.05; min-height: 2.1em; display: grid; place-items: center; padding: .2em .1em 0; } .menu .tile.out em { font-size: .72em; padding-bottom: .35em; }
+.menu .shuffle { display: flex; align-items: center; justify-content: space-between; gap: 1em; margin: .8em 0 -.2em; } .menu .shuffle label { font-size: 1.1em; } .menu .shuffle .seg { display: flex; gap: .25em; width: 9em; }
+.menu .shuffle .seg button { flex: 1; border: 0; cursor: pointer; background: rgba(255, 243, 220, .12); border-radius: .3em; padding: .3em 0 .38em; font-size: 1.05em; } #ui .menu .shuffle .seg button.on { background: var(--sail); color: var(--ink); }

@@ -23,7 +23,8 @@ const PAY: Partial<Record<Deed, number>> = { home: 90, dealt: 0.35, chest: 25, t
 /** something won: a skin ('juno~night'), a dance (its id), a kite or a trail (its number in the list) */
 export interface Reward { kind: 'skin' | 'emote' | 'kite' | 'trail'; id: string; /** where it comes from: the pass tier, or how it's earned */ tier?: number; how?: string }
 export const SEASON = { n: 1, name: 'First Squall', tiers: 50, step: 700 };
-const SKIN_AT: Record<number, string> = { 1: 'marlow~rise', 5: 'juno~deep', 6: 'tansy~heath', 10: 'wick~rise', 11: 'reed~deep', 16: 'gull~rise', 20: 'brine~heath', 21: 'hush~moss', 25: 'juno~chalk', 26: 'marlow~moss', 30: 'tansy~chalk', 31: 'wick~moss', 36: 'reed~night', 40: 'gull~night', 41: 'marlow~night', 45: 'juno~night', 46: 'hush~night', 50: 'brine~gilt' };
+// (ten of the sixteen sailors there are to win come up the pass, the last of them at the top; between them, outfits for the first eight)
+const SKIN_AT: Record<number, string> = { 1: 'pip', 5: 'juno~deep', 6: 'wren', 10: 'wick~rise', 11: 'brack', 16: 'ember', 20: 'brine~heath', 21: 'nettle', 25: 'juno~chalk', 26: 'salt', 30: 'tansy~chalk', 31: 'flint', 36: 'fathom', 40: 'gull~night', 41: 'cog', 45: 'juno~night', 46: 'hush~night', 50: 'tide' };
 const NEW_EMOTES = ['d:jig', 'd:salute', 'd:crab', 'd:anchor', 'd:spyglass', 'd:sidestep', 'd:row', 'd:flex', 'd:kite', 'd:bell', 'd:shiver', 'd:laugh', 'd:clockwork', 'd:shrug', 'd:twirl'];
 /** the season's fifty tiers, in order: a skin, a dance, a kite, a trail, a skin, and round again */
 export const PASS: Reward[] = (() => {
@@ -40,14 +41,16 @@ export const PASS: Reward[] = (() => {
 })();
 /** skins for things done over a whole career */
 export const FEATS: { k: Deed; n: number; skin: string; t: string }[] = [
-  { k: 'match', n: 5, skin: 'marlow~deep', t: 'Sail 5 times' }, { k: 'match', n: 25, skin: 'reed~rise', t: 'Sail 25 times' }, { k: 'match', n: 60, skin: 'wick~chalk', t: 'Sail 60 times' },
-  { k: 'home', n: 10, skin: 'tansy~deep', t: 'Send 10 sailors home' }, { k: 'home', n: 50, skin: 'gull~heath', t: 'Send 50 sailors home' }, { k: 'home', n: 150, skin: 'tansy~night', t: 'Send 150 sailors home' },
-  { k: 'win', n: 1, skin: 'juno~rise', t: 'Win a match' }, { k: 'win', n: 5, skin: 'brine~chalk', t: 'Win 5 matches' }, { k: 'win', n: 15, skin: 'juno~gilt', t: 'Win 15 matches' },
+  { k: 'match', n: 5, skin: 'puffin', t: 'Sail 5 times' }, { k: 'match', n: 25, skin: 'reed~rise', t: 'Sail 25 times' }, { k: 'match', n: 60, skin: 'wick~chalk', t: 'Sail 60 times' },
+  { k: 'home', n: 10, skin: 'tansy~deep', t: 'Send 10 sailors home' }, { k: 'home', n: 50, skin: 'sable', t: 'Send 50 sailors home' }, { k: 'home', n: 150, skin: 'tansy~night', t: 'Send 150 sailors home' },
+  { k: 'win', n: 1, skin: 'octavia', t: 'Win a match' }, { k: 'win', n: 5, skin: 'brine~chalk', t: 'Win 5 matches' }, { k: 'win', n: 15, skin: 'juno~gilt', t: 'Win 15 matches' },
   { k: 'chest', n: 60, skin: 'wick~deep', t: 'Open 60 sea chests' }, { k: 'fish', n: 15, skin: 'gull~deep', t: 'Land 15 catches' }, { k: 'head', n: 30, skin: 'hush~chalk', t: 'Land 30 headshots' },
   { k: 'build', n: 400, skin: 'reed~moss', t: 'Put up 400 pieces' }, { k: 'captain', n: 5, skin: 'hush~gilt', t: 'Beat 5 captains' },
 ];
 const OUTFIT_IDS = ['deep', 'rise', 'heath', 'moss', 'chalk', 'night', 'gilt'], SCULPTS = ['marlow', 'juno', 'brine', 'tansy', 'wick', 'gull', 'hush', 'reed'];
 /** every other skin is somewhere on the island: in a chest, on a captain, or waiting for whoever wins */
+/** three sailors nobody is handed: they are won, or taken from a captain */
+export const RARE = ['lure', 'bones', 'flurry'];
 export const FINDS: string[] = SCULPTS.flatMap((c) => OUTFIT_IDS.map((o) => `${c}~${o}`)).filter((q) => !Object.values(SKIN_AT).includes(q) && !FEATS.some((f) => f.skin === q));
 /** how likely each thing is to have a skin in it */
 const LUCK = { chest: 0.03, crate: 0.14, captain: 0.3, top10: 0.2, win: 1 };
@@ -104,7 +107,7 @@ export class Progress {
     return { tier, into: tier >= SEASON.tiers ? SEASON.step : x % SEASON.step, need: SEASON.step };
   }
   has(kind: Reward['kind'], id: string): boolean {
-    if (kind === 'skin') return !id.includes('~') || this.s.have.includes('skin:' + id);
+    if (kind === 'skin') return SCULPTS.includes(id) || this.s.have.includes('skin:' + id);
     if (kind === 'emote') return !NEW_EMOTES.includes(id) || this.s.have.includes('emote:' + id);
     const l = kind === 'kite' ? KITES : TRAILS, q = l[+id];
     return !!q && (q.pass ? this.s.have.includes(kind + ':' + id) : this.level.level >= q.at);
@@ -126,11 +129,16 @@ export class Progress {
   /** was there a skin in it? The rarest are only ever won or taken from a captain */
   find(from: keyof typeof LUCK, r = Math.random): Reward | null {
     if (r() > LUCK[from]) return null;
-    const rare = from === 'win' || from === 'captain', left = FINDS.filter((q) => !this.s.have.includes('skin:' + q) && (rare || !/~(gilt|night)$/.test(q)));
+    const rare = from === 'win' || from === 'captain', new1 = rare && r() < 0.4 ? RARE.filter((q) => !this.s.have.includes('skin:' + q)) : [];
+    const left = new1.length ? new1 : FINDS.filter((q) => !this.s.have.includes('skin:' + q) && (rare || !/~(gilt|night)$/.test(q)));
     if (!left.length) return null;
     const got: Reward = { kind: 'skin', id: left[Math.floor(r() * left.length)], how: from === 'win' ? 'Won' : from === 'captain' ? "A captain's" : 'Found in a chest' };
     this.gain(got);
     return got;
+  }
+  /** every skin this sailor may wear */
+  wardrobe(all: string[]) {
+    return all.filter((q) => this.has('skin', q));
   }
   /** the NEW marks go once they've been looked at */
   seen(kind?: Reward['kind']) {

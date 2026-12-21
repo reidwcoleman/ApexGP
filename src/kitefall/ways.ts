@@ -26,11 +26,13 @@ export class Ways {
       }
       if (best) this.bells.push({ x: best[0], y: isl.heightAt(best[0], best[1]), z: best[1], name: p.name });
     }
+    const busy = isl.props.filter((q) => q.t === 'vendor' || q.t === 'anvil' || q.t === 'campfire');
     const foot = (p: { x: number; z: number; r: number }, q: { x: number; z: number }): [number, number] | null => {
       const a = Math.atan2(q.z - p.z, q.x - p.x);
       for (let k = 0; k < 60; k++) {
         const t = a + (k % 2 ? 1 : -1) * Math.floor(k / 10) * 0.16, R = p.r * (0.55 + (k % 10) * 0.07), x = p.x + Math.cos(t) * R, z = p.z + Math.sin(t) * R;
-        if (open(x, z, 1.2) && this.bells.every((b) => Math.hypot(b.x - x, b.z - z) > 5)) return [x, z];
+        // (not on top of the bell, nor of anybody's stall, bench or fire: whoever comes to those means to use them)
+        if (open(x, z, 1.2) && this.bells.every((b) => Math.hypot(b.x - x, b.z - z) > 5) && busy.every((b) => Math.hypot(b.x - x, b.z - z) > 6)) return [x, z];
       }
       return null;
     };

@@ -2,8 +2,8 @@ import { el, esc } from './hud.ts';
 import { prefs, savePrefs, type Game } from './game.ts';
 import type { Actor } from './match.ts';
 import type { Net } from './net.ts';
-import { FEATS, KITES, PASS, SEASON, TRAILS, levelOf, type Reward } from './progress.ts';
-import { OUTFITS, skinOf } from './cast.ts';
+import { FEATS, KITES, PASS, RARE, SEASON, TRAILS, levelOf, type Reward } from './progress.ts';
+import { FIRST, OUTFITS, skinOf } from './cast.ts';
 import { EMOTES } from './emotes.ts';
 import { TIERS } from './arms.ts';
 import { inviteLink } from '../core/invite';
@@ -76,6 +76,13 @@ export class Menu {
     else this.ledger();
     this.marks();
   }
+  /** the last of the sculpts have come: draw whoever was missing */
+  arrived() {
+    if (this.root.hidden) return;
+    if (this.tab === 'locker') this.locker();
+    else if (this.tab === 'pass') this.pass();
+    else this.ledger();
+  }
   /** a dot on a tab that has something new behind it */
   private marks() {
     const f = this.g.prog.s.fresh.length > 0;
@@ -112,7 +119,7 @@ export class Menu {
     if (r.kind === 'trail') { const c = TRAILS[+r.id].c, css = (q: number[]) => `rgb(${q.map((v) => Math.round(255 * Math.min(1, v / Math.max(...q)) ** 0.6)).join(' ')})`; return `<span class="trail" style="background:${c.length ? `linear-gradient(90deg, ${c.map(css).join(', ')}${c.length < 2 ? ', #fff3dc' : ''})` : 'rgba(255,243,220,.16)'}"></span>`; }
     return DANCER;
   }
-  private kindOf = (r: Reward) => (r.kind === 'skin' ? TIERS[skinOf(r.id).outfit.tier].name + ' skin' : r.kind === 'emote' ? 'Dance' : r.kind === 'kite' ? 'Kite' : 'Trail');
+  private kindOf = (r: Reward) => (r.kind === 'skin' ? (r.id.includes('~') ? TIERS[skinOf(r.id).outfit.tier].name + ' outfit' : 'Sailor') : r.kind === 'emote' ? 'Dance' : r.kind === 'kite' ? 'Kite' : 'Trail');
   /** the play page's left side: the pass so far, the day's errands, and who is standing on the quay */
   private ledger() {
     const g = this.g, p = g.prog, l = p.level, ps = p.pass, next = PASS.find((r) => r.tier === ps.tier + 1);
@@ -154,7 +161,7 @@ export class Menu {
       if (t) return `Pass tier ${t.tier}`;
       const f = FEATS.find((q) => kind === 'skin' && q.skin === id);
       if (f) return `${f.t} (${Math.min(f.n, Math.floor(p.s.life[f.k] ?? 0))} of ${f.n})`;
-      if (kind === 'skin') return /~(gilt|night)$/.test(id) ? 'Win a match, or beat a captain' : 'Hidden in sea chests and supply crates';
+      if (kind === 'skin') return RARE.includes(id) || /~(gilt|night)$/.test(id) ? 'Win a match, or beat a captain' : 'Hidden in sea chests and supply crates';
       const q = (kind === 'kite' ? KITES : TRAILS)[+id];
       return q ? `Level ${q.at}` : '';
     };
@@ -167,15 +174,23 @@ export class Menu {
       return b;
     };
     if (this.shelf === 'skin') {
-      const worn = skinOf(prefs.skin), look = this.tried || prefs.skin;
-      el('h3', '', 'Sailor', sh);
+      const look = this.tried || prefs.skin;
+      // a different sailor every time: one of your own, chosen for you each match
+      const rnd = this.seg('A different sailor every match', [['On', true], ['Off', false]], !!prefs.shuffle, (v: boolean) => { prefs.shuffle = v; if (v) g.roll(), (this.tried = ''), (this.sculpt = skinOf(prefs.skin).id), g.setStand(prefs.skin), g.net?.hello(); setTimeout(() => this.locker(), 0); });
+      rnd.className = 'shuffle';
+      sh.append(rnd);
+      el('h3', '', 'Sailors', sh);
       const row = el('div', 'grid faces', '', sh);
-      for (const id of g.cast.ids) tile(row, 'face', `<img src="${this.faces[id]}" alt=""><span>${esc(g.cast.meta(id).name.replace(/^Old /, '').split(' ')[0])}</span>`, g.cast.meta(id).name, true, id === this.sculpt, p.s.fresh.some((q) => q.startsWith(`skin:${id}~`)), () => {
-        this.sculpt = id;
-        // (their own colours are always theirs to wear)
-        if (worn.id !== id) this.wear(id);
-        this.locker();
-      });
+      for (const id of g.cast.ids) {
+        const own = p.has('skin', id), m = g.cast.meta(id);
+        tile(row, 'face', `<img src="${g.face(id)}" alt=""><span>${esc(m.name.replace(/^(Old|Dame|King|Bosun|Admiral|Barnaby|Mercy) /, '').split(' ')[0])}</span>`, m.name, own, id === this.sculpt, p.s.fresh.some((q) => q === 'skin:' + id || q.startsWith(`skin:${id}~`)), () => {
+          this.sculpt = id;
+          if (own) { if (skinOf(prefs.skin).id !== id) this.wear(id); (prefs.shuffle = false), savePrefs(); this.locker(); }
+          // (somebody not yet won can still be tried on, once their sculpt has come down the wire)
+          else void g.cast.load(id).then(() => { if (this.tab !== 'locker' || this.sculpt !== id) return; (this.tried = id), g.setStand(id), g.snd.play('ui'); this.locker(); });
+        });
+      }
+      if (!FIRST.includes(this.sculpt)) { const m = g.cast.meta(look), own = p.has('skin', look); say(m.name, own ? (look === prefs.skin ? `${m.title}. Wearing it now` : m.title) : `${m.title}. Trying it on. ${how('skin', look)}`); sh.scrollTop = at; return; }
       el('h3', '', `${g.cast.meta(this.sculpt).name}'s outfits`, sh);
       const outs = el('div', 'grid outs', '', sh);
       for (const o of OUTFITS) {
@@ -216,7 +231,7 @@ export class Menu {
   private pass() {
     const g = this.g, p = g.prog, ps = p.pass, pg = this.pg.pass;
     pg.innerHTML = '';
-    el('div', 'card head', `<span class="eye">Season ${SEASON.n}</span><h2>${SEASON.name}</h2><div class="row"><b>${ps.tier}</b><div><em>Tier ${ps.tier} of ${SEASON.tiers}</em><div class="bar"><i style="transform:scaleX(${(ps.into / ps.need).toFixed(3)})"></i></div><small>${ps.tier < SEASON.tiers ? `${ps.into} / ${ps.need} to tier ${ps.tier + 1}` : 'Every tier reached'}</small></div></div><p>Everything on the pass is won by playing: matches, eliminations, chests and the day's errands all move it along. Nothing is for sale.</p><p class="more">${g.cast.skins.length - PASS.filter((r) => r.kind === 'skin').length - g.cast.ids.length} more skins are out on the island: in chests, on captains, and for feats. The Locker says where.</p>`, pg);
+    el('div', 'card head', `<span class="eye">Season ${SEASON.n}</span><h2>${SEASON.name}</h2><div class="row"><b>${ps.tier}</b><div><em>Tier ${ps.tier} of ${SEASON.tiers}</em><div class="bar"><i style="transform:scaleX(${(ps.into / ps.need).toFixed(3)})"></i></div><small>${ps.tier < SEASON.tiers ? `${ps.into} / ${ps.need} to tier ${ps.tier + 1}` : 'Every tier reached'}</small></div></div><p>Everything on the pass is won by playing: matches, eliminations, chests and the day's errands all move it along. Nothing is for sale.</p><p class="more">${g.cast.skins.length - PASS.filter((r) => r.kind === 'skin').length - FIRST.length} more sailors and outfits are out on the island: in chests, on captains, and for feats. The Locker says where.</p>`, pg);
     const say = el('div', 'tell sh', '', pg), tr = el('div', 'track', '', pg);
     for (const r of PASS) {
       const got = r.tier! <= ps.tier, b = el<HTMLButtonElement>('button', `tier ${r.kind}${got ? ' got' : ''}${r.tier === ps.tier + 1 ? ' due' : ''}`, `<b>${r.tier}</b><div class="art">${this.art(r)}</div><span>${esc(g.nameOf(r))}</span><small>${got ? 'Won' : this.kindOf(r)}</small>`, tr);
@@ -226,7 +241,7 @@ export class Menu {
         g.snd.play('ui');
         tr.querySelectorAll('.on').forEach((q) => q.classList.remove('on'));
         b.classList.add('on');
-        if (r.kind === 'skin') (this.tried = r.id), g.setStand(r.id);
+        if (r.kind === 'skin') void g.cast.load(skinOf(r.id).id).then(() => this.tab === 'pass' && ((this.tried = r.id), g.setStand(r.id)));
         else if (r.kind === 'emote') g.preview(r.id);
         say.innerHTML = `<b>${esc(g.nameOf(r))}</b>${this.kindOf(r)} · ${got ? 'yours' : `tier ${r.tier}`}`;
       };

@@ -1563,6 +1563,13 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   of time; `Avatar.jig()` performs them. The wheel is in `game.ts` (`strike`, `wheelV`) and `hud.emotes()`.
 - The storm: `PHASES` in `match.ts` is [wait, close, radius, damage a second] for each circle; it closes at a walk (about 2 m/s), and a
   full match is some 17 minutes. Its wall is the shader in `fx.ts`.
+- The cast: 24 sculpts, each its own character (`tools/kitefall/cast.json` says what each wears; `node tools/kitefall/cast.mjs [ids]`
+  sculpts them in a few seconds each). New heads, hats, hair and accessories are a few lines of distance shapes in `cast.mjs` (`hats()`,
+  `hair()`, the head branches in `sculpt()`). The first eight (`FIRST` in `cast.ts`) load before the quay shows and are everybody's; the
+  other sixteen load behind it and are won (pass, feats, `RARE`). Only the first eight have outfits. `prefs.shuffle` wears a different one
+  each match.
+- The map (`drawMap` in `hud.ts`) is drawn once from the height, tone and splat maps: relief, contours, sea depth, woods as trees, roads,
+  roofs; `plot()` adds the grid and the name plates. Cloud shadows are `kfCloud` in `look.ts` (off in lean mode).
 - Pass, skins and dances: `progress.ts` holds the season (`SEASON`, `PASS`: 50 tiers at 700 XP), the feats (`FEATS`) and what can be found
   in chests (`FINDS`); nothing is sold. A skin is a sculpt or a sculpt in an outfit (`'juno~night'`): `OUTFITS` in `cast.ts` recolours the
   sculpt's vertex colours, so a new outfit is one line. Dances are `Step` functions in `emotes.ts`; the first 16 are everybody's.

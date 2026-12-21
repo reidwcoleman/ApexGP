@@ -178,19 +178,48 @@ export class Hud {
   drawMap(isl: Island) {
     const c = (this.map = document.createElement('canvas')), S = SIZE;
     c.width = c.height = S;
-    const g = c.getContext('2d')!, im = g.createImageData(S, S), d = im.data;
+    const g = c.getContext('2d')!, im = g.createImageData(S, S), d = im.data, Hh = isl.h, T = isl.tone, P = isl.splat;
+    const hash = (x: number, z: number) => { let h = Math.imul(x, 374761393) ^ Math.imul(z, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+    const q = [0, 0, 0], to = (r: number, gr: number, b: number, t: number) => { q[0] += (r - q[0]) * t; q[1] += (gr - q[1]) * t; q[2] += (b - q[2]) * t; };
     for (let z = 0; z < S; z++)
       for (let x = 0; x < S; x++) {
-        const i = z * S + x, n = z * N + x, h = isl.h[n], dx = isl.h[n + 1] - h, dz = isl.h[n + N] - h;
-        let q = [isl.tone[i * 4], isl.tone[i * 4 + 1], isl.tone[i * 4 + 2]];
-        const mix = (b: number[], t: number) => (q = q.map((v, k) => v + (b[k] - v) * t));
-        mix([206, 172, 120], isl.splat[i * 4] / 255);
-        mix([240, 220, 168], isl.splat[i * 4 + 1] / 255);
-        mix([74, 110, 70], (isl.splat[i * 4 + 2] / 255) * 0.4);
-        mix([190, 180, 164], isl.splat[i * 4 + 3] / 255);
-        if (Math.hypot(dx, dz) > 0.75) q = [236, 228, 208];
-        let s = clamp(1 - (dx * 0.7 + dz * 0.5) * 0.8, 0.55, 1.35);
-        if (h < 0) (q = h > -0.7 ? [244, 238, 214] : h > -4 ? [96, 186, 182] : [52, 130, 152]), (s = 1);
+        const i = z * S + x, n = z * N + x, h = Hh[n], x0 = Math.max(x - 2, 0), x1 = Math.min(x + 2, S), z0 = Math.max(z - 2, 0), z1 = Math.min(z + 2, S);
+        const gx = (Hh[z * N + x1] - Hh[z * N + x0]) / (x1 - x0), gz = (Hh[z1 * N + x] - Hh[z0 * N + x]) / (z1 - z0);
+        let s = 1;
+        if (h < 0) {
+          // the sea: pale where it shoals, dark where it's deep, white where it breaks, and faint lines every fathom or so
+          const dp = clamp(-h / 8.5);
+          q[0] = 150; q[1] = 222; q[2] = 212;
+          to(74, 172, 190, clamp(dp * 2.2));
+          to(38, 110, 150, clamp(dp * 1.6 - 0.55));
+          if (h > -0.55) to(252, 248, 236, 1 + h / 0.55);
+          else if (h > -7 && -h % 2.1 < 0.13) to(190, 232, 228, 0.22);
+        } else {
+          // the land in fields, not in grains: each point takes the colour of the ground about it
+          let r = 0, gr = 0, b = 0;
+          for (let a = -1; a <= 1; a++) for (let e = -1; e <= 1; e++) { const k = (clamp(z + a * 3, 0, S - 1) * S + clamp(x + e * 3, 0, S - 1)) * 4; r += T[k]; gr += T[k + 1]; b += T[k + 2]; }
+          const av = (r + gr + b) / 27;
+          q[0] = av + (r / 9 - av) * 1.18; q[1] = av + (gr / 9 - av) * 1.18; q[2] = av + (b / 9 - av) * 1.18;
+          const wood = P[i * 4 + 2] / 255, sand = P[i * 4 + 1] / 255, path = P[i * 4] / 255, town = P[i * 4 + 3] / 255;
+          if (wood > 0.02) {
+            to(62, 110, 70, wood * 0.55);
+            // every wood is drawn as its trees
+            if (wood > 0.4) { const cx = Math.floor(x / 6), cz = Math.floor(z / 6), u = cx * 6 + 1.5 + hash(cx, cz) * 3, v = cz * 6 + 1.5 + hash(cz + 91, cx) * 3, dd = Math.hypot(x - u, z - v); if (dd < 2.3) to(dd < 1.2 && x < u ? 84 : 40, dd < 1.2 && x < u ? 138 : 84, dd < 1.2 && x < u ? 84 : 58, 0.8); }
+          }
+          to(240, 222, 172, sand);
+          to(202, 192, 176, town);
+          if (Math.hypot(gx, gz) > 0.7) to(238, 231, 212, 0.9);
+          // higher ground is paler, as it is on any chart
+          to(246, 240, 224, clamp((h - 20) / 70) * 0.38);
+          s = clamp(1 - (gx * 0.8 + gz * 0.6) * 1.05, 0.58, 1.32);
+          // a line every eight metres up
+          if (h > 3 && (Math.floor(h / 8) !== Math.floor(Hh[n + 1] / 8) || Math.floor(h / 8) !== Math.floor(Hh[n + N] / 8))) s *= 0.86;
+          // roads: pale, with a darker edge
+          if (path > 0.52) (q[0] = 238), (q[1] = 214), (q[2] = 162), (s = 0.6 + s * 0.4);
+          else if (path > 0.3) to(116, 92, 62, 0.55);
+          // and the shore inked in
+          if (h < 1.2 && (Hh[z * N + x1] < 0 || Hh[z * N + x0] < 0 || Hh[z1 * N + x] < 0 || Hh[z0 * N + x] < 0)) (q[0] = 52), (q[1] = 70), (q[2] = 72), (s = 1);
+        }
         for (let k = 0; k < 3; k++) d[i * 4 + k] = q[k] * s;
         d[i * 4 + 3] = 255;
       }
@@ -201,6 +230,9 @@ export class Hud {
       if (s.sea) continue;
       for (const [c, k] of [['#3d8f98', 2.2], ['#7fd0cf', 1.2]] as const) { g.strokeStyle = c; g.lineWidth = Math.max(2, s.pts[s.pts.length >> 1].w * k); g.beginPath(); s.pts.forEach((p, n) => (n ? g.lineTo(p.x + HALF, p.z + HALF) : g.moveTo(p.x + HALF, p.z + HALF))); g.stroke(); }
     }
+    // every roof, with the shadow it throws
+    g.fillStyle = 'rgba(18, 34, 40, .38)';
+    for (const p of isl.pieces) if (p.kind === 'ramp' || p.kind === 'cone' || (p.kind === 'floor' && p.j > 1)) if (p.v !== 'stair') g.fillRect(p.i * 4 + 1.6, p.k * 4 + 1.8, 4, 4);
     for (const p of isl.pieces) if (p.kind === 'ramp' || p.kind === 'cone' || (p.kind === 'floor' && p.j > 1)) {
       g.fillStyle = '#' + p.tint.toString(16).padStart(6, '0');
       g.globalAlpha = p.v === 'stair' ? 0 : 0.9;
@@ -210,7 +242,7 @@ export class Hud {
   }
   private plot(g: CanvasRenderingContext2D, W: number, cx: number, cz: number, span: number, m: Match, me: { x: number; z: number; yaw: number }, names: boolean, friends: Actor[], ways?: Ways) {
     const k = W / span, X = (x: number) => (x - cx) * k + W / 2, Z = (z: number) => (z - cz) * k + W / 2;
-    g.fillStyle = '#34829a';
+    g.fillStyle = '#266e96';
     g.fillRect(0, 0, W, W);
     g.imageSmoothingEnabled = true;
     g.drawImage(this.map, X(-HALF), Z(-HALF), SIZE * k, SIZE * k);
@@ -262,15 +294,28 @@ export class Hud {
       g.stroke();
     }
     if (names) {
-      g.font = `700 ${W / 46}px 'Barlow Condensed', sans-serif`;
+      // the squares a crew calls places by
       g.textAlign = 'center';
-      g.lineJoin = 'round';
+      g.strokeStyle = 'rgba(255,243,220,.13)';
+      g.lineWidth = Math.max(1, W / 1100);
+      g.font = `700 ${W / 58}px 'Barlow Condensed', sans-serif`;
+      g.fillStyle = 'rgba(255,243,220,.6)';
+      for (let n = 0; n <= 8; n++) {
+        const u = X(-HALF + (n * SIZE) / 8), v = Z(-HALF + (n * SIZE) / 8);
+        g.beginPath(), g.moveTo(u, 0), g.lineTo(u, W), g.moveTo(0, v), g.lineTo(W, v), g.stroke();
+        if (n < 8) g.fillText('ABCDEFGH'[n], X(-HALF + ((n + 0.5) * SIZE) / 8), W / 38), g.fillText(String(n + 1), W / 62, Z(-HALF + ((n + 0.5) * SIZE) / 8) + W / 170);
+      }
+      // every place on a plate of its own, the towns a size up
       for (const p of POIS) {
-        g.lineWidth = W / 190;
-        g.strokeStyle = 'rgba(10,29,38,.85)';
-        g.fillStyle = '#fff3dc';
-        g.strokeText(p.name, X(p.x), Z(p.z));
-        g.fillText(p.name, X(p.x), Z(p.z));
+        const big = p.kind === 'town' || p.kind === 'city' || p.kind === 'harbour', f = W / (big ? 43 : 52), x = X(p.x), y = Z(p.z) - W / 64;
+        g.font = `700 ${f}px 'Barlow Condensed', sans-serif`;
+        const w = g.measureText(p.name).width, pad = f * 0.42;
+        g.fillStyle = 'rgba(10,29,38,.78)';
+        g.beginPath();
+        if (g.roundRect) g.roundRect(x - w / 2 - pad, y - f * 0.86, w + pad * 2, f * 1.22, f * 0.34); else g.rect(x - w / 2 - pad, y - f * 0.86, w + pad * 2, f * 1.22);
+        g.fill();
+        g.fillStyle = big ? '#ffd98a' : '#fff3dc';
+        g.fillText(p.name, x, y);
       }
     }
     if (names) for (const h of m.holds) {

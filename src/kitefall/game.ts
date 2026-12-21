@@ -31,13 +31,13 @@ import type { Solid } from './solids.ts';
 const slim = (s: Solid) => { const q = s.ref as (Piece | Prop) | null; return !!q && (s.door ? !!(q as Piece).open : !('key' in q) && (Math.max(s.x1 - s.x0, s.z1 - s.z0) < 1.15 || s.y1 - s.y0 < 0.6)); };
 /** the feelers: how far round, and how little each one counts */
 const FEEL = [0.1, 0.2, 0.3, 0.4, 0.52, 0.66, 0.82];
-export interface Prefs { /** mouse speed through a scope */ scope: number; skin: string; name: string; level: number; sens: number; music: number; sfx: number; crew: number; invert: boolean; mode: number; together: boolean; fill: boolean; bare: boolean; /** letting go of the button confirms an edit */ relEdit: boolean; /** one press cuts what you're looking at */ easyEdit: boolean; keys: Partial<Record<Do, string>>; guide: boolean; full: boolean }
+export interface Prefs { /** a different sailor every match */ shuffle?: boolean; /** mouse speed through a scope */ scope: number; skin: string; name: string; level: number; sens: number; music: number; sfx: number; crew: number; invert: boolean; mode: number; together: boolean; fill: boolean; bare: boolean; /** letting go of the button confirms an edit */ relEdit: boolean; /** one press cuts what you're looking at */ easyEdit: boolean; keys: Partial<Record<Do, string>>; guide: boolean; full: boolean }
 export interface Mate { id: number; name: string; skin: string; kite: number; trail: number; team?: number }
 const KEY = 'kitefall.v1';
 export const prefs: Prefs = { scope: 1, skin: 'juno', name: '', level: 3, sens: 1, music: 0.55, sfx: 0.9, crew: 40, invert: false, mode: 0, together: true, fill: true, bare: false, relEdit: false, easyEdit: false, keys: {}, guide: true, full: true, ...(() => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; } })() };
 export const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* private window */ } };
 import { BEAT, EMOTES, EMOTE_IDS, VICTORY } from './emotes.ts';
-import { skinOf } from './cast.ts';
+import { FIRST, skinOf } from './cast.ts';
 const EMOTE = EMOTE_IDS;
 const HOW: Record<string, string> = { skiff: 'ran down', fall: 'misjudged a drop', squall: 'was taken by the squall', blast: 'blew away', thorn: 'caught out', axe: 'chopped', '': 'sent home' };
 
@@ -139,7 +139,9 @@ export class Game {
     this.fx = new Fx(w.scene);
     this.fx.scale = this.lean ? 0.5 : 1;
     this.deb = new Debris(w.scene, paint, w.solids, this.lean);
-    await Promise.all(this.cast.ids.map((i) => this.cast.load(i)));
+    // (the eight everybody has come first; the sixteen to win follow while the quay is up)
+    await Promise.all(FIRST.map((i) => this.cast.load(i)));
+    void this.cast.all().then(() => this.menu?.arrived());
     this.ghostM = new THREE.MeshBasicMaterial({ color: 0x58c8ff, transparent: true, opacity: 0.34, depthWrite: false, side: THREE.DoubleSide });
     this.ghost = new THREE.Mesh(pieceGeo('wall', 'bwood', 'solid', 1).build(), this.ghostM);
     this.ghost.visible = false;
@@ -188,7 +190,7 @@ export class Game {
     for (const m of [w.paint, w.plain, w.fresh]) one(tint(box), m), many(box, m);
     g.add(new THREE.Mesh(skiffGeo(), w.paint));
     this.skiffG = (g.children.at(-1) as THREE.Mesh).geometry;
-    for (const id of this.cast.ids) { const a = new Avatar(this.cast, id, w.paint); a.root.position.set(0, -40, 0); g.add(a.root); this.warmed.push(a); }
+    for (const id of this.cast.ready) { const a = new Avatar(this.cast, id, w.paint); a.root.position.set(0, -40, 0); g.add(a.root); this.warmed.push(a); }
     this.ropeM && one((this.ropeG ??= new THREE.CylinderGeometry(0.018, 0.018, 1, 5).rotateX(Math.PI / 2).translate(0, 0, 0.5)), this.ropeM);
     w.scene.add(g);
     cam.position.set(0, 60, 0);
@@ -334,8 +336,10 @@ export class Game {
   }
   private faced = new Map<string, string>();
   /** a picture of somebody in a skin: head and shoulders, or (whole) from hat to boots. Drawn the first time it's asked for */
-  face(skin: string, whole: boolean | 'bust' = false): string {
-    const key = skin + (whole === 'bust' ? '^' : whole ? '+' : '');
+  face(skin: string, whole: boolean | 'bust' | 'head' = false): string {
+    // (nobody is drawn before their sculpt has arrived: a blank, and the lobby asks again when it has)
+    if (!this.cast.has(skin)) return 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+    const key = skin + (whole === 'bust' ? '^' : whole === 'head' ? '!' : whole ? '+' : '');
     let u = this.faced.get(key);
     if (!u) {
       const b = this.cast.body(skin), g = new THREE.Group(), cam = new THREE.PerspectiveCamera(22, 1, 0.1, 20), hy = b.meta.head + 0.09;
@@ -343,8 +347,9 @@ export class Game {
       g.position.set(0, 600, 0);
       g.rotation.y = -0.35;
       g.updateMatrixWorld(true);
-      if (whole === 'bust') (cam.position.set(0, 600 + hy * 0.8, 2.9), cam.lookAt(0, 600 + hy * 0.77, 0));
-      else if (whole) (cam.position.set(0, 600 + hy * 0.52, 5.3), cam.lookAt(0, 600 + hy * 0.5, 0));
+      if (whole === 'head') (g.rotation.y = -0.5), g.updateMatrixWorld(true), (cam.position.set(0, 600 + hy + 0.08, 2.1), cam.lookAt(0, 600 + hy + 0.03, 0));
+      else if (whole === 'bust') (cam.position.set(0, 600 + hy * 0.8, 2.9), cam.lookAt(0, 600 + hy * 0.77, 0));
+      else if (whole) (cam.position.set(0, 600 + hy * 0.56, 5.9), cam.lookAt(0, 600 + hy * 0.56, 0));
       else (cam.position.set(0, 600 + hy + 0.03, 1.55), cam.lookAt(0, 600 + hy - 0.02, 0));
       cam.updateMatrixWorld();
       const near = U.uNear.value;
@@ -357,7 +362,7 @@ export class Game {
     return u;
   }
   private portraits(): Record<string, string> {
-    return Object.fromEntries(this.cast.ids.map((id) => [id, this.face(id)]));
+    return Object.fromEntries(this.cast.ready.map((id) => [id, this.face(id)]));
   }
 
   // ------------------------------------------------------------------------------- the quay
@@ -366,6 +371,7 @@ export class Game {
     document.exitPointerLock?.();
     this.clearMatch();
     this.hud.show(false);
+    if (prefs.shuffle) this.roll();
     this.menu.show(true);
     this.setStand(prefs.skin);
     this.snd.music('menu');
@@ -530,8 +536,9 @@ export class Game {
     m.size = size;
     m.bare = bare;
     // (the others on the ferry have been collecting too: about half of them are in something they've won)
-    m.fill(Math.max(0, total - crew.length), [...this.cast.ids, ...this.cast.ids, ...this.cast.ids, ...this.cast.skins.filter((q) => !q.endsWith('~gilt'))], join);
-    m.garrison(this.cast.ids);
+    // (the others on the ferry have been collecting too: every kind of sailor is aboard, some in outfits they've won)
+    { const here = this.cast.ready; m.fill(Math.max(0, total - crew.length), [...here, ...here, ...here, ...this.cast.skins.filter((q) => q.includes('~') && !q.endsWith('~gilt'))], join); }
+    m.garrison(FIRST);
     this.met.clear();
     m.free = m.teamsLeft < 2;
     this.tip = 0;
@@ -593,7 +600,13 @@ export class Game {
     this.lock();
     this.wide();
   }
+  /** (a different sailor every match) put on another of their own */
+  roll() {
+    const l = this.prog.wardrobe(this.cast.skins).filter((q) => this.cast.has(q) && q !== prefs.skin);
+    if (l.length) (prefs.skin = l[Math.floor(Math.random() * l.length)]), savePrefs();
+  }
   solo() {
+    if (prefs.shuffle && this.state !== 'menu') this.roll();
     const size = [1, 2, 4][prefs.mode] ?? 1;
     this.begin(Math.floor(Math.random() * 1e9), [{ ...this.self(), id: 1, team: size > 1 ? 1 : 0 }], 1, true, size, prefs.crew || 40, size > 1 ? [{ team: 1, n: size - 1 }] : [], prefs.bare);
   }
@@ -1505,7 +1518,7 @@ export class Game {
         if (s < best) (best = s), (ch = q), (dr = null);
       }
     }
-    const sk = ch || dr || a.air || a.swim ? null : m.skiffs.find((q) => Math.hypot(q.b.x - b.x, q.b.z - b.z) < 3.1 && Math.abs(q.b.y - b.y) < 2.4 && q.seats.includes(null)) ?? null, rp = ch || dr || sk || a.air || a.swim ? null : this.w.ways.grab(b.x, b.y, b.z);
+    const sk = ch || dr || a.air || a.swim ? null : m.skiffs.find((q) => Math.hypot(q.b.x - b.x, q.b.z - b.z) < 3.1 && Math.abs(q.b.y - b.y) < 2.4 && q.seats.includes(null)) ?? null, rp = ch || dr || sk || a.air || a.swim ? null : ((q) => (q && q.u > 0.02 && q.u < 0.98 && [...m.shops.map((v) => v.p), ...m.anvils, ...m.fires.map((v) => v.p)].some((v) => Math.hypot(v.x - b.x, v.z - b.z) < 2.6 && Math.abs(v.y - b.y) < 2.2) ? null : q))(this.w.ways.grab(b.x, b.y, b.z)); // (a line passing overhead doesn't come between a sailor and a shop)
     if (sk) {
       this.hud.hint(key('use'), sk.car ? (sk.seats[0] === null ? 'Drive the buggy' : 'Hop in') : sk.seats[0] === null ? 'Take the tiller' : 'Climb aboard');
       if (go) m.act({ t: 'ride', id: a.id, s: sk.id, seat: sk.seats.indexOf(null) });

@@ -11,7 +11,7 @@ import type { Skiff } from './ways.ts';
  * hit); everyone moves themselves and says where they are. One reliable line per guest: what happened,
  * in order, and a dozen times a second where everybody is.
  */
-const PREFIX = 'kitefall-v9-', ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAX = 8;
+const PREFIX = 'kitefall-v10-', ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', MAX = 8;
 const HELD = ['axe', ...Object.keys(WEAPONS), ...Object.keys(ITEMS)];
 export interface CrewOpts { together: boolean }
 interface Bag { s: Actor['slots']; a: Actor['ammo']; m: Actor['mats']; g?: number }
@@ -123,7 +123,7 @@ export class Net {
   private fromGuest(c: DataConnection, m: Msg) {
     const g = this.g, who = this.lines.get(c);
     if (m.t === 'hi') {
-      const name = String(m.name).slice(0, 14) || 'Sailor', skin = g.cast.ids.includes(m.skin) ? m.skin : 'reed', kite = Math.max(0, Math.floor(+m.kite || 0)) % 12, trail = Math.max(0, Math.floor(+m.trail || 0)) % 6;
+      const name = String(m.name).slice(0, 14) || 'Sailor', skin = typeof m.skin === 'string' && g.cast.ids.includes(m.skin.split('~')[0]) ? m.skin : 'reed', kite = Math.max(0, Math.floor(+m.kite || 0)) % 12, trail = Math.max(0, Math.floor(+m.trail || 0)) % 6;
       if (who) Object.assign(who, { name, skin, kite, trail });
       else {
         if (this.crew.length >= MAX) return this.send(c, { t: 'full' });

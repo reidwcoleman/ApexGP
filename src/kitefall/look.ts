@@ -68,6 +68,10 @@ vec3 kfAir( vec3 col, vec3 w ) {
 const SHADE = /* glsl */ `
 uniform sampler2D uShade; uniform float uNear;
 float kfSun = 1.0; float kfAmb = 1.0; float kfIn = 0.0;
+// clouds going over: their shadows cross the land a field at a time
+float kfH( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
+float kfN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f ); return mix( mix( kfH( i ), kfH( i + vec2( 1.0, 0.0 ) ), f.x ), mix( kfH( i + vec2( 0.0, 1.0 ) ), kfH( i + vec2( 1.0, 1.0 ) ), f.x ), f.y ); }
+float kfCloud( vec3 w ) { vec2 p = w.xz + vec2( uTime * 3.4, uTime * 1.5 ); return smoothstep( 0.46, 0.7, kfN( p * 0.0042 ) * 0.66 + kfN( p * 0.0115 + 7.0 ) * 0.34 ); }
 void kfShade( vec3 w, vec3 n ) {
   vec4 s = texture2D( uShade, ( w.xz + n.xz * 0.9 ) / ${SIZE.toFixed(1)} + 0.5 );
   float d = distance( w.xz, cameraPosition.xz );
@@ -80,6 +84,7 @@ void kfShade( vec3 w, vec3 n ) {
     kfSun = min( land, mix( 1.0, all, far ) );
     kfIn = smoothstep( 0.15, 1.1, s.b - w.y ); kfAmb = mix( 1.0, 0.66, kfIn );
   #endif
+  if ( uNear > 0.5 ) { float cl = kfCloud( w ); kfSun *= 1.0 - 0.46 * cl; kfAmb *= 1.0 - 0.1 * cl; }
   #ifdef KF_GROUND
     kfAmb *= 1.0 - 0.5 * s.a;
   #endif

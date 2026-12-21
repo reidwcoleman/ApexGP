@@ -27,12 +27,23 @@ const run = (road) => ev((road) => { kf.hold = kf.noDraw = true; const c = CARS[
   kf.virtual.clear(); kf.hold = kf.noDraw = false; return [best, I.splatAt(c.b.x, c.b.z, 0), kf.me.ride]; }, road);
 const onRoad = await run(true);
 // off the road: the nearest open grass
-await ev(() => { const c = CARS[0], I = kf.w.isl; for (let n = 0; n < 4000; n++) { const x = c.b.x + (Math.random() - 0.5) * 300, z = c.b.z + (Math.random() - 0.5) * 300; let good = I.heightAt(x, z) > 4; for (let d = 0; d < 170 && good; d += 6) if (I.splatAt(x, z + d, 0) > 0.2 || I.splatAt(x, z + d, 3) > 0.2 || I.slopeAt(x, z + d) > 0.3 || !I.cellFree(x, z + d, 1) || I.heightAt(x, z + d) < 3) good = false; if (good) { c.b.x = x; c.b.z = z; c.b.y = I.heightAt(x, z) + 0.5; c.yaw = 0; c.b.vx = c.b.vz = 0; break; } } });
+const found = await ev(() => { const c = CARS[0], I = kf.w.isl, HALF = I.h.length ** 0.5 >> 1;
+  // a wide strip of open grass with no road, yard or wall anywhere in it: a lane crossing it would spoil the run
+  for (let n = 0; n < 40000; n++) { const x = (Math.random() - 0.5) * HALF * 1.5, z = (Math.random() - 0.5) * HALF * 1.5; let good = I.heightAt(x, z) > 4;
+    for (let d = -6; d < 130 && good; d += 3) for (const e of [-8, 0, 8]) if (I.splatAt(x + e, z + d, 0) > 0.15 || I.splatAt(x + e, z + d, 3) > 0.15 || (!e && (I.slopeAt(x, z + d) > 0.25 || !I.cellFree(x, z + d, 1) || I.heightAt(x, z + d) < 3))) good = false;
+    // (whatever grows or stands in the strip is felled first, as the weapons check does with its lane)
+    if (good) { for (const q of kf.w.props) if (!q.dead && Math.abs(q.x - x) < 7 && q.z > z - 8 && q.z < z + 134) kf.m.apply({ t: 'hitW', id: q.id, d: 1e7, by: 1 }); c.b.x = x; c.b.z = z; c.b.y = I.heightAt(x, z) + 0.5; c.yaw = 0; c.b.vx = c.b.vz = 0; return true; } }
+  return false; });
+if (!found) console.log('  (no open strip of grass was found for the run off the road)');
 const off = await run(false);
 ok('quicker on a road than over grass', onRoad[0] > 23 && off[0] < 19 && off[0] > 10, `${onRoad[0].toFixed(1)} m/s on the road, ${off[0].toFixed(1)} off it`);
 // into the sea
-const sea = await ev(() => { kf.hold = kf.noDraw = true; const c = CARS[0], I = kf.w.isl, s = I.streams.find((q) => q.sea), q = s.pts[s.pts.length >> 1]; c.b.x = q.x; c.b.z = q.z; c.b.y = 0.5; c.b.vx = c.b.vz = 0; kf.virtual.add('KeyW'); let v = 0; for (let t = 0; t < 200; t++) kf.frame(1 / 60), (v = Math.hypot(c.b.vx, c.b.vz)); kf.virtual.clear(); kf.hold = kf.noDraw = false; return [v, c.b.y]; });
-ok('a river stops it', sea[0] < 4, `${sea[0].toFixed(1)} m/s, sitting at ${sea[1].toFixed(1)} m`);
+// (set down in the deepest of the river and told to go: a buggy in water only crawls)
+const sea = await ev(() => { kf.hold = kf.noDraw = true; const c = CARS[0], I = kf.w.isl, s = I.streams.find((q) => q.sea), mid = s.pts.slice(s.pts.length >> 2, (s.pts.length * 3) >> 2), q = mid.reduce((a, e) => (I.heightAt(e.x, e.z) < I.heightAt(a.x, a.z) ? e : a));
+  c.b.x = q.x; c.b.z = q.z; c.b.y = 0.2; c.b.vx = c.b.vz = 0; kf.virtual.add('KeyW'); let v = 0;
+  for (let t = 0; t < 70; t++) kf.frame(1 / 60), (v = Math.max(v, t > 20 ? Math.hypot(c.b.vx, c.b.vz) : 0));
+  kf.virtual.clear(); kf.hold = kf.noDraw = false; return [v, I.heightAt(q.x, q.z)]; });
+ok('a river stops it', sea[0] < 4, `${sea[0].toFixed(1)} m/s at most, in water ${(-sea[1]).toFixed(1)} m deep`);
 await ev(() => kf.press('@use')); await w(400);
 ok('E gets out', await ev(() => !kf.me.ride));
 ok('no errors', !errs.length, errs.slice(0, 3).join(' | '));

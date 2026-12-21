@@ -1405,6 +1405,35 @@ export class Island {
       run(x0, z0 + s * 0.4, x0, z1); run(x0, z1, x1, z1); run(x1, z1, x1, z0 + s * 0.4);
       for (let n = 0; n < 7; n++) { const x = lerp(x0 + 1, x1 - 1, r()), z = lerp(z0 + s * 1.2, z1 - s, r()); if (this.cellFree(x, z, 0) && free(x, z, 0.4)) add('bloom', x, z, r() * 6, pick(r, [0xe8604a, 0xf2c14e, 0xf6d3dc, 0xb070c8]), 0.7); }
     }
+    // things to steer by: stacks standing off the shore, rings of old stones on the high ground, and a few oaks older than the towns
+    for (let n = 0; n < 26; n++) {
+      const a = (n / 26) * 6.283 + r() * 0.2, c = Math.cos(a), sn = Math.sin(a);
+      let d = HALF * 0.55;
+      while (d < HALF - 30 && this.heightAt(c * d, sn * d) > -2.4) d += 3;
+      d += 8 + r() * 30;
+      const x = c * d, z = sn * d;
+      if (Math.abs(x) > HALF - 16 || Math.abs(z) > HALF - 16 || this.heightAt(x, z) > -2) continue;
+      const big = 1.9 + r() * 1.5;
+      this.prop('stack', x, -3.5 - r() * 2, z, r() * 6.28, big);
+      if (r() < 0.6) this.prop('stack', x + (14 + r() * 8) * (r() < 0.5 ? 1 : -1), -4.5, z + (r() - 0.5) * 22, r() * 6.28, 0.8 + r() * 0.6);
+    }
+    { const far = (x: number, z: number, d: number) => POIS.every((p) => Math.hypot(p.x - x, p.z - z) > p.r + d), rings: number[][] = [], oaks: number[][] = [];
+      for (let t = 0; t < 6000 && rings.length < 5; t++) {
+        const x = (r() - 0.5) * SIZE * 0.8, z = (r() - 0.5) * SIZE * 0.8, h = this.heightAt(x, z);
+        if (h < 14 || this.slopeAt(x, z) > 0.16 || !far(x, z, 50) || rings.some((q) => Math.hypot(q[0] - x, q[1] - z) < 300) || Object.keys(this.lands(x, z)).length) continue;
+        let ok2 = true; for (let n = 0; n < 9 && ok2; n++) { const a = (n / 9) * 6.283; ok2 = this.cellFree(x + Math.cos(a) * 8.5, z + Math.sin(a) * 8.5, 0) && Math.abs(this.heightAt(x + Math.cos(a) * 8.5, z + Math.sin(a) * 8.5) - h) < 1.6; }
+        if (!ok2) continue;
+        rings.push([x, z]);
+        for (let n = 0; n < 9; n++) { const a = (n / 9) * 6.283, u = x + Math.cos(a) * 8.5, v = z + Math.sin(a) * 8.5; if (n !== 4) this.prop('menhir', u, this.heightAt(u, v) - 0.4, v, a + 1.57, 1.35 + r() * 0.6, pick(r, [0xe8e2d4, 0xd9d2c4, 0xcfcabf])); }
+        this.spot(this.chests, x, h, z, r() * 6.28);
+      }
+      for (let t = 0; t < 6000 && oaks.length < 8; t++) {
+        const x = (r() - 0.5) * SIZE * 0.78, z = (r() - 0.5) * SIZE * 0.78, h = this.heightAt(x, z);
+        if (h < 5 || h > 26 || this.slopeAt(x, z) > 0.14 || !far(x, z, 40) || this.woodland(x, z) > 0.35 || !this.cellFree(x, z, 1) || Object.keys(this.lands(x, z)).length || [...oaks, ...rings].some((q) => Math.hypot(q[0] - x, q[1] - z) < 220)) continue;
+        oaks.push([x, z]);
+        this.prop('oak', x, h - 0.3, z, r() * 6.28, 2.3 + r() * 0.5, pick(r, [0x7fa03c, 0x95a83e, 0x6f9a46]));
+      }
+    }
     // wildflowers, in drifts
     for (let n = 0, t = 0; n < 130 * K * K && t < 3000; t++) {
       const x = (r() - 0.5) * 1125 * K, z = (r() - 0.5) * 1125 * K, c = pick(r, [0xe8503a, 0xf6f0e0, 0xf2c14e, 0xb888e0, 0x7fa8e8, 0xf4a8c0]);

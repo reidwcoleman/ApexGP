@@ -64,6 +64,8 @@ function recut(c: Uint8Array, o: Outfit): Uint8Array {
   }
   return out;
 }
+/** the eight sailors everybody starts with; only these have outfits */
+export const FIRST = ['marlow', 'juno', 'brine', 'tansy', 'wick', 'gull', 'hush', 'reed'];
 interface CastFile { names: string[]; parents: number[]; scale: number; cast: Record<string, CastMeta> }
 export class Cast {
   file!: CastFile;
@@ -74,30 +76,57 @@ export class Cast {
     this.base = base + 'cast/';
     this.file = await fetch(this.base + 'cast.json').then((r) => r.json());
   }
+  /** everybody: the eight who were always here, then the sixteen there are to win */
   get ids() {
-    return Object.keys(this.file.cast);
+    const all = Object.keys(this.file.cast);
+    return [...FIRST.filter((q) => all.includes(q)), ...all.filter((q) => !FIRST.includes(q))];
+  }
+  /** the ones whose sculpts have arrived */
+  get ready() {
+    return this.ids.filter((q) => this.geo.has(q));
+  }
+  private wait: Promise<void> | null = null;
+  /** fetch the rest, one after another, while the quay is on screen */
+  all(): Promise<void> {
+    return (this.wait ??= (async () => { for (const id of this.ids) await this.load(id).catch(() => {}); })());
+  }
+  /** what to stand in for somebody whose sculpt hasn't come yet */
+  private got(skin: string) {
+    const id = skinOf(skin).id;
+    return this.geo.has(id) ? id : FIRST.find((q) => this.geo.has(q)) ?? this.ids[0];
   }
   meta(skin: string) {
     return this.file.cast[skinOf(skin).id] ?? this.file.cast[this.ids[0]];
   }
+  /** has this skin's sculpt arrived? */
+  has(skin: string) {
+    return this.geo.has(skinOf(skin).id);
+  }
   /** every skin there is to wear: each sculpt, in each outfit */
   get skins() {
-    return this.ids.flatMap((id) => OUTFITS.map((o) => (o.id ? `${id}~${o.id}` : id)));
+    return this.ids.flatMap((id) => (FIRST.includes(id) ? OUTFITS.map((o) => (o.id ? `${id}~${o.id}` : id)) : [id]));
   }
   private cut = new Map<string, THREE.BufferGeometry[]>();
   /** a sculpt's three levels of detail in an outfit's colours (the shape is shared, only the colours are new) */
   private geoOf(skin: string): THREE.BufferGeometry[] {
-    const { id, outfit } = skinOf(skin), base = this.geo.get(this.file.cast[id] ? id : this.ids[0])!;
+    const { outfit } = skinOf(skin), id = this.got(skin), base = this.geo.get(id)!;
     if (!outfit.id) return base;
-    let g = this.cut.get(skin);
+    const key = id + '~' + outfit.id;
+    let g = this.cut.get(key);
     if (!g) {
       const col = new THREE.BufferAttribute(recut(base[0].getAttribute('aSkin').array as Uint8Array, outfit), 4, true);
       g = base.map((b) => { const q = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(b.attributes)) q.setAttribute(k, k === 'aSkin' ? col : a); q.setIndex(b.index); q.boundingSphere = b.boundingSphere; return q; });
-      this.cut.set(skin, g);
+      this.cut.set(key, g);
     }
     return g;
   }
-  async load(id: string) {
+  private loading = new Map<string, Promise<void>>();
+  load(id: string): Promise<void> {
+    let q = this.loading.get(id);
+    if (!q) this.loading.set(id, (q = this.fetch(id)));
+    return q;
+  }
+  private async fetch(id: string) {
     if (this.geo.has(id)) return;
     const m = this.file.cast[id], buf = await fetch(this.base + id + '.bin').then((r) => r.arrayBuffer()), n = m.n;
     let o = 0;
@@ -113,7 +142,7 @@ export class Cast {
     const gs = m.lods.map((l) => {
       const g = new THREE.BufferGeometry();
       for (const [a, b] of Object.entries(A)) g.setAttribute(a, b);
-      g.setIndex(new THREE.BufferAttribute(new Uint32Array(buf, at(l * 4), l), 1));
+      g.setIndex(new THREE.BufferAttribute(new Uint16Array(buf, at(l * 2), l), 1));
       g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.5);
       return g;
     });
@@ -127,7 +156,7 @@ export class Cast {
   }
   /** a body: one skeleton, three levels of detail */
   body(skin: string): { root: THREE.Group; bones: Record<string, THREE.Bone>; meshes: THREE.SkinnedMesh[]; skeleton: THREE.Skeleton; meta: CastMeta } {
-    const id = this.file.cast[skinOf(skin).id] ? skinOf(skin).id : this.ids[0], m = this.file.cast[id], root = new THREE.Group(), list = m.bones.map((b, i) => {
+    const id = this.got(skin), m = this.file.cast[id], root = new THREE.Group(), list = m.bones.map((b, i) => {
       const o = new THREE.Bone();
       o.name = this.file.names[i];
       o.position.set(b[0], b[1], b[2]);
