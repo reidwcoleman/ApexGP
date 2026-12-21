@@ -2,20 +2,22 @@ import type { Game } from '../game/game';
 import { FRONTS, UPS, upPrice, type UpId } from '../game/fronts';
 import { STOCKS } from '../game/market';
 import { cash } from '../game/wallet';
+import { CREWS, TURFS } from '../game/gangs';
 
 /**
  * The phone's newer apps: Business (fronts.ts), Market (market.ts) and the Lucky Pelican casino (blackjack, roulette,
  * slots). Pages come back as HTML for phone.ts to show; the buttons come back through act().
  */
 
-export type AppPage = 'biz' | 'front' | 'market' | 'stock' | 'casino';
+export type AppPage = 'biz' | 'front' | 'market' | 'stock' | 'casino' | 'contracts';
 
 export const APP_ICONS = {
+  contracts: '<path fill-rule="evenodd" d="M11 2h2v3.100A7 7 0 0 1 18.900 11H22v2h-3.100A7 7 0 0 1 13 18.900V22h-2v-3.100A7 7 0 0 1 5.100 13H2v-2h3.100A7 7 0 0 1 11 5.100zm1 5a5 5 0 1 0 0 10 5 5 0 0 0 0-10m0 3.300a1.700 1.700 0 1 1 0 3.400 1.700 1.700 0 0 1 0-3.400"/>',
   biz: '<path d="M4 9.5 5.5 4h13L20 9.5a2.6 2.6 0 0 1-4 2.200 2.600 2.600 0 0 1-4 0 2.600 2.600 0 0 1-4 0A2.600 2.600 0 0 1 4 9.500M5 13.300a4 4 0 0 0 1.500.300V20h4.500v-4.500h2V20H17.500v-6.400a4 4 0 0 0 1.500-.300V21.500H5z"/>',
   market: '<path d="M3.500 18.500 9 12l3.500 3.500 6-7.500V11h2V4.500H14v2h3.200l-4.800 6L9 9l-7 8.200z"/><path d="M3 20h18v1.500H3z"/>',
   casino: '<path fill-rule="evenodd" d="M6.500 3h11A3.500 3.500 0 0 1 21 6.500v11a3.500 3.500 0 0 1-3.500 3.500h-11A3.500 3.500 0 0 1 3 17.500v-11A3.500 3.500 0 0 1 6.500 3M8 6.300a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400m8 0a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400m-4 4a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400m-4 4a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400m8 0a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400"/>',
 };
-export const APP_TINTS: Record<string, string> = { biz: '#c9971c', market: '#2a6fdb', casino: '#b8233f' };
+export const APP_TINTS: Record<string, string> = { biz: '#c9971c', market: '#2a6fdb', casino: '#b8233f', contracts: '#2b2b33' };
 
 export const APP_CSS = `
 #sw-phone .lede { display: flex; gap: 10px; margin: 0 0 14px; }
@@ -107,8 +109,10 @@ export interface Ctx {
 
 export class Apps {
   // the casino
-  private game: 'bj' | 'roulette' | 'slots' = 'bj';
-  private chip = 1000;
+  game: 'bj' | 'roulette' | 'slots' = 'bj';
+  /** sat at a table in a casino: that game only, the room's limit, the room's name */
+  lock: { max: number; label: string } | null = null;
+  chip = 1000;
   private deck: Card[] = [];
   private you: Card[] = [];
   private dealer: Card[] = [];
@@ -191,6 +195,32 @@ export class Apps {
         }
         return false;
       }
+      case 'take-hit': {
+        const c = g.gangs.contracts.find((q) => q.id === id);
+        if (!c) return false;
+        if (g.missions.active) return this.c.tell('Not in the middle of a job.'), false;
+        if (g.gangs.job) return this.c.tell('One at a time. Finish the one you’ve got.'), false;
+        g.gangs.take(c);
+        this.c.close();
+        return true;
+      }
+      case 'drop-hit':
+        g.gangs.job = null;
+        g.extras.waypoint = null;
+        this.c.tell('Called off. Somebody else will get it.');
+        return false;
+      case 'way-turf': {
+        const t = TURFS.find((q) => q.id === id);
+        if (t) g.extras.waypoint = { ...t.at };
+        this.c.tell('On your radar.');
+        return false;
+      }
+      case 'new-hits':
+        g.gangs.deal();
+        return false;
+      case 'leave-table':
+        g.casinos.stopPlaying();
+        return true;
       case 'game':
         this.game = id as typeof this.game;
         return false;
@@ -316,6 +346,19 @@ export class Apps {
       }).join('');
       return nav('') + `<div class="body" style="padding-top:8px"><h3>${q.name}</h3><p>${q.blurb}</p><div class="perk"><b>What it gets you</b>${q.perk}</div><div class="row">Where<b>${q.area}</b></div><div class="row">Makes<b>${cash(f.rate(q.id, o))} a minute${q.id === 'club' ? ' · double at night' : ''}</b></div>${own ? `<div class="row">In the till<b>${cash(o.till)} of ${cash(f.cap(q.id))}</b></div><div class="row">Made so far<b>${cash(o.made)}</b></div>` : `<div class="row">Pays for itself in<b>about ${Math.round(q.price / f.rate(q.id, o) / 60)} hours of play</b></div>`}<div class="ups">${ups}</div>${own ? `<div class="grid2"><button class="big" data-do="way-front" data-id="${q.id}">Show me the way</button><button class="big two" data-do="sell-front" data-id="${q.id}">Sell for ${cash(q.price * 0.6 + o.till)}</button></div>` : `<button class="big" data-do="buy-front" data-id="${q.id}" ${m < q.price ? 'disabled' : ''}>${m < q.price ? `${cash(q.price - m)} short` : `Buy it · ${cash(q.price)}`}</button><button class="big two" data-do="way-front" data-id="${q.id}">Go and look at it</button>`}</div>`;
     }
+    if (p === 'contracts') {
+      const gg = g.gangs, job = gg.job, mine = TURFS.filter((t) => gg.owns(t));
+      const crewOf = (id: string) => CREWS.find((c) => c.id === id)!;
+      const card = (c: (typeof gg.contracts)[number]) => {
+        const t = TURFS.find((q) => q.id === c.turf)!, cr = crewOf(c.crew), on = job?.id === c.id;
+        return `<div class="card"><div class="chip"><i style="background:${cr.css}33"><svg viewBox="0 0 24 24" style="fill:${cr.css}">${APP_ICONS.contracts}</svg></i><div>${c.who}<small>${cr.name} · ${t.name}</small></div><span>${cash(c.pay)}</span></div><div class="s">With ${c.guards} of his crew around him, armed.${on ? ' <b style="color:#c23a55">Yours now.</b>' : ''}</div><div class="duo">${on ? '<button class="big two" data-do="drop-hit">Call it off</button>' : `<button class="big" data-do="take-hit" data-id="${c.id}" ${job ? 'disabled' : ''}>Take the contract</button>`}</div></div>`;
+      };
+      const turf = TURFS.map((t) => {
+        const own = gg.owns(t), cr = crewOf(t.crew);
+        return `<div class="up"><div>${t.name}<small>${own ? 'Yours' : cr.name}${gg.war?.turf === t ? ' · war on' : ''}</small></div><button class="big two" data-do="way-turf" data-id="${t.id}">The way</button></div>`;
+      }).join('');
+      return nav('Contracts') + `<div class="body"><div class="lede"><div>Your turf<b>${mine.length} of ${TURFS.length}</b></div><div>It pays<b>${cash(gg.rate)}/min</b></div></div><p>Paid hits on the crews’ lieutenants. Or take a corner: clear it, then hold it while they come back for it.</p>${gg.contracts.map(card).join('')}<button class="big two" data-do="new-hits" ${job ? 'disabled' : ''}>Different names</button><h3 style="margin:18px 0 4px;font-size:20px">The turfs</h3><div class="ups">${turf}</div></div>`;
+    }
     if (p === 'market') {
       const held = Object.entries(w.shares), value = held.reduce((a, [id, s]) => a + s.n * mk.price(id), 0), cost = held.reduce((a, [, s]) => a + s.cost, 0);
       const news = mk.news.slice(0, 3).map((n) => `<div class="${n.up ? 'u' : 'd'}">${n.up ? '▲' : '▼'} ${n.t}</div>`).join('') || '<div>Quiet on the exchange.</div>';
@@ -331,9 +374,11 @@ export class Apps {
       return nav(s.id) + `<div class="body" style="padding-top:6px"><h3>${s.name}</h3><p style="margin:0 0 4px">${s.what}. ${s.moves}</p><div class="price">${cash2(p0)} <span class="${ch >= 0 ? 'g' : 'r'}" style="font-size:20px">${ch >= 0 ? '+' : ''}${(ch * 100).toFixed(1)}%</span></div>${chart(q.h, ch >= 0)}${own ? `<div class="row">You own<b>${own.n.toLocaleString()} shares</b></div><div class="row">Worth<b>${cash(val0)}</b></div><div class="row">Up or down<b class="${gain >= 0 ? 'g' : 'r'}">${gain >= 0 ? '+' : '-'}${cash(Math.abs(gain))}</b></div>` : '<div class="row">You own<b>None yet</b></div>'}<div class="grid3">${[10, 100, 1000].map((n) => `<button class="big" data-do="trade" data-id="BUY:${s.id}:${n}" ${canBuy(n) ? '' : 'disabled'}>Buy ${n.toLocaleString()}</button>`).join('')}</div><button class="big" data-do="trade" data-id="BUY:${s.id}:max" ${canBuy(1) ? '' : 'disabled'}>Buy with everything · ${Math.floor(m / (p0 * 1.005)).toLocaleString()}</button>${own ? `<div class="grid3">${[10, 100].map((n) => `<button class="big two" data-do="trade" data-id="SELL:${s.id}:${n}" ${own.n >= n ? '' : 'disabled'}>Sell ${n}</button>`).join('')}<button class="big two" data-do="trade" data-id="SELL:${s.id}:all">Sell all</button></div>` : ''}<p style="margin-top:10px;font-size:13px">Bought a little above the price, sold a little below: the broker’s half a percent.</p></div>`;
     }
     // the casino
-    const tabs = `<div class="tabs">${(['bj', 'roulette', 'slots'] as const).map((k) => `<button class="${this.game === k ? 'on' : ''}" data-do="game" data-id="${k}">${k === 'bj' ? 'Blackjack' : k === 'roulette' ? 'Roulette' : 'Slots'}</button>`).join('')}</div>`;
+    const tabs = this.lock ? '' : `<div class="tabs">${(['bj', 'roulette', 'slots'] as const).map((k) => `<button class="${this.game === k ? 'on' : ''}" data-do="game" data-id="${k}">${k === 'bj' ? 'Blackjack' : k === 'roulette' ? 'Roulette' : 'Slots'}</button>`).join('')}</div>`;
     const playing = this.game === 'bj' && this.bjState === 'play';
-    const chips = `<div class="chips">${[100, 1000, 10000, 50000].map((n) => `<button class="${this.chip === n ? 'on' : ''}" data-do="chip" data-id="${n}" ${playing ? 'disabled' : ''}>${n >= 1000 ? `$${n / 1000}k` : `$${n}`}</button>`).join('')}</div>`;
+    const stakes = this.lock ? [100, 1000, 10000, 50000, 250000].filter((n) => n <= this.lock!.max) : [100, 1000, 10000, 50000];
+    if (!stakes.includes(this.chip)) this.chip = stakes[Math.min(1, stakes.length - 1)];
+    const chips = `<div class="chips">${stakes.map((n) => `<button class="${this.chip === n ? 'on' : ''}" data-do="chip" data-id="${n}" ${playing ? 'disabled' : ''}>${n >= 1000 ? `$${n / 1000}k` : `$${n}`}</button>`).join('')}</div>`;
     let table = '';
     if (this.game === 'bj') {
       const hide = this.bjState === 'play';
@@ -350,7 +395,7 @@ export class Apps {
       table = `<div class="felt"><h4>Pelican Gold</h4><div class="reels" data-k="${this.spinKey}">${r.map((x) => `<div style="color:${x === '7' ? '#c8213b' : x === 'BAR' ? '#1d1d1f' : '#1f6e8a'}">${x}</div>`).join('')}</div><div class="say">${this.reels ? this.slotSay : 'Three in a row pays big.'}</div></div><button class="big" data-do="pull" ${m < this.stake ? 'disabled' : ''}>Pull · ${cash(this.stake)}</button><p class="pays" style="margin-top:10px">Three 7s pay 60×, BAR 25×, Pelican 15×, Palm 10×, Shell 6×, Lime 4×. A pair of 7s 4×, any other pair 1.3×.</p>`;
     }
     const net = w.stats.casino;
-    return nav('Lucky Pelican') + `<div class="body">${tabs}${chips}${table}<p class="pays" style="margin-top:12px">All told at the Lucky Pelican: <b class="${net >= 0 ? 'g' : 'r'}">${net >= 0 ? '+' : '-'}${cash(Math.abs(net))}</b></p></div>`;
+    return nav(this.lock ? this.lock.label : 'Lucky Pelican') + `<div class="body">${tabs}${chips}${table}${this.lock ? '<button class="big two" style="margin-top:10px" data-do="leave-table">Leave the table</button>' : ''}<p class="pays" style="margin-top:12px">All told at the Lucky Pelican: <b class="${net >= 0 ? 'g' : 'r'}">${net >= 0 ? '+' : '-'}${cash(Math.abs(net))}</b></p></div>`;
   }
 
   /** for the wallet: what the shares are worth */

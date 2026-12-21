@@ -31,6 +31,9 @@ for (const [name, w, h] of [['wide', 1366, 768], ['phone', 390, 844]]) {
   if (dir) await (await p.waitForTimeout(400), p.screenshot({ path: `${dir}/ideas-${name}-form.png` }));
   await f.locator('#gh-text').click();
   await p.keyboard.type('zt <b>a test</b> idea');
+  const big = (l) => l.evaluate((e) => { const s = getComputedStyle(e), r = e.getBoundingClientRect(), b = e.closest('dialog, li').getBoundingClientRect(); return e.checkVisibility() && /bad language/i.test(e.textContent) && s.textTransform === 'uppercase' && parseFloat(s.fontSize) >= 18 && r.right <= b.right && e.scrollWidth <= e.clientWidth; });
+  ok(name + ': the bad language warning is there in big letters while typing', await big(f.locator('#gh-clean')));
+  if (dir) await (await p.waitForTimeout(400), p.screenshot({ path: `${dir}/ideas-${name}-typing.png` }));
   await f.locator('#gh-name').fill('zt Tester');
   await f.locator('#gh-box .ask .send').click();
   await f.locator('#gh-box .done .send').click();
@@ -41,6 +44,7 @@ for (const [name, w, h] of [['wide', 1366, 768], ['phone', 390, 844]]) {
   const card = f.locator('#gh-ideas > ul > li').filter({ hasText: 'More cars in Saltwater' });
   await card.locator('.rb').click();
   await card.locator('form.rf textarea').fill('zt <i>a reply</i>');
+  ok(name + ': and while typing a reply', await big(card.locator('.gh-clean')));
   await card.locator('form.rf input').fill('zt Replier');
   if (dir) await (await f.evaluate(() => document.querySelector('form.rf').scrollIntoView({ block: 'center' })), p.waitForTimeout(400), p.screenshot({ path: `${dir}/ideas-${name}-replying.png` }));
   await card.locator('form.rf .go').click();

@@ -133,7 +133,7 @@ export class Apocalypse {
       }
     }
     // and every person
-    for (const h of [...g.peds.list, ...g.police.officers, ...g.story.gangHumans]) {
+    for (const h of [...g.peds.list, ...g.police.officers, ...g.story.gangHumans, ...g.gangs.humans]) {
       if (h.gibbed || !h.root.parent) continue;
       const d = Math.hypot(h.pos.x - C.x, h.pos.z - C.z);
       if (d > this.wave || (!h.alive && !h.airborne && Math.random() > 0.02)) continue;

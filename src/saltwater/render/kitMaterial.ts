@@ -344,10 +344,17 @@ mat3 kTBN(vec3 eye_pos, vec3 surf_norm, vec2 uv) {
 // a shop behind its window: five metres of it to a unit, shelves of stock round the walls, a table of it in the middle,
 // strip lights in the ceiling. Worked out in metres from the street, so it stays put whatever the panes are.
 vec3 kHue(float h, float sat, float v) { return v * mix(vec3(1.0), 0.5 + 0.5 * cos(6.283 * (vec3(0.0, 0.33, 0.67) + h)), sat); }
+// a person seen side-on through a window: 0..1 coverage of a silhouette standing at x0 (room units: storey = 1)
+float kPerson(vec2 a, float x0, float h) {
+  float head = 1.0 - smoothstep(0.03, 0.038, length(vec2((a.x - x0) * 1.3, a.y - h * 0.9)));
+  float body = step(abs(a.x - x0), 0.045 - 0.012 * step(a.y, h * 0.42)) * step(a.y, h * 0.8) * step(0.0, a.y);
+  float arms = step(abs(a.x - x0), 0.065) * step(h * 0.48, a.y) * step(a.y, h * 0.78);
+  return max(head, max(body, arms));
+}
 vec3 kGoods(vec2 q, float style, float seed) {
   float kind = fract(style * 13.7);
   vec3 wall = mix(mix(vec3(0.66, 0.58, 0.48), vec3(0.74, 0.75, 0.73), step(0.45, fract(style * 5.7))), vec3(0.34, 0.42, 0.4), step(0.82, fract(style * 5.7)));
-  if (kind < 0.42) {
+  if (kind < 0.36) {
     // a corner shop: shelves every 38 cm up to head height, what is on them in runs of the same thing
     if (q.y > 2.15) return wall * 0.7;
     float row = floor(q.y / 0.38), f = fract(q.y / 0.38), run = floor(q.x / 0.62), k = kHash(vec2(run, row + seed * 7.0));
@@ -357,6 +364,19 @@ vec3 kGoods(vec2 q, float style, float seed) {
     a = mix(a, vec3(0.85, 0.82, 0.75), step(0.3, f / h) * step(f / h, 0.62) * step(0.4, k));
     vec3 c = mix(vec3(0.16, 0.15, 0.14), a, step(f, h) * step(0.06, f));
     return mix(c, vec3(0.5, 0.48, 0.45), step(f, 0.07));
+  }
+  if (kind < 0.6) {
+    // electronics: a wall of televisions, all on, over a counter of phones
+    if (q.y > 0.9 && q.y < 2.4) {
+      vec2 cell = vec2(floor(q.x / 0.95), floor((q.y - 0.9) / 0.5)), f = vec2(fract(q.x / 0.95), fract((q.y - 0.9) / 0.5));
+      if (f.x > 0.06 && f.x < 0.94 && f.y > 0.1 && f.y < 0.9) {
+        float ch = kHash(cell + seed + floor(uTime * 0.25 + kHash(cell) * 4.0));
+        return kHue(ch + f.y * 0.3, 0.7, 1.1 + 0.4 * kNoise(f * 6.0 + uTime * 0.3)) * (0.75 + 0.25 * step(0.5, fract(f.y * 40.0)));
+      }
+      return vec3(0.04);
+    }
+    if (q.y < 0.95 && q.y > 0.85) return vec3(0.75, 0.76, 0.78);
+    return q.y < 0.85 ? vec3(0.18, 0.19, 0.21) : wall * 0.6;
   }
   if (kind < 0.7) {
     // clothes: rails at two heights, sleeve after sleeve in a season's few colours
@@ -394,6 +414,18 @@ vec3 kShop(vec3 wp, vec3 N, float seed) {
     vec2 tl = floor(h.xz / 0.5);
     c = mix(vec3(0.46, 0.4, 0.34), vec3(0.62, 0.6, 0.57), mod(tl.x + tl.y, 2.0) * step(0.4, fract(style * 9.1))) * 0.85;
   }
+  // people in the shop: at the counter at the back, browsing half way in
+  for (int k = 0; k < 2; k++) {
+    float z = k == 0 ? 4.6 : 3.2, tz = z / max(r.z, 1e-3);
+    if (tz > t || kHash(vec2(unit, seed + float(k) * 3.0)) < 0.45) continue;
+    vec2 a = p.xy + r.xy * tz;
+    float x0 = k == 0 ? W * (0.3 + 0.4 * kHash(vec2(unit, 5.0))) : W * 0.5 + W * 0.3 * sin(uTime * 0.12 + unit * 3.7);
+    if (kPerson(a / 3.3, x0 / 3.3, 0.53) > 0.5) {
+      c = kHue(kHash(vec2(unit, float(k) + 8.0)), 0.5, 0.45) * mix(1.0, 0.6, step(a.y, 0.9)) * 0.85;
+      if (a.y > 1.5) c = mix(vec3(0.55, 0.4, 0.3), vec3(0.3, 0.22, 0.16), kHash(vec2(unit, 2.0)));
+      t = tz;
+    }
+  }
   // something in the window, and a table half way back
   for (int i = 0; i < 2; i++) {
     float z = i == 0 ? 0.9 : 2.7, tz = z / max(r.z, 1e-3), top = i == 0 ? 1.25 : 0.95;
@@ -409,7 +441,10 @@ vec3 kShop(vec3 wp, vec3 N, float seed) {
   float z = p.z + r.z * t;
   return c * mix(1.0, 0.5, clamp(z / D, 0.0, 1.0)) * mix(vec3(1.0, 0.86, 0.68), vec3(0.95, 0.99, 1.0), step(0.55, fract(style * 11.7)));
 }
-// an interior-mapped room behind a window pane: returns colour (rgb) and light (a)
+// an interior-mapped room behind a window pane: returns colour (rgb) and light (a).
+// The box of the room, then what stands in it, front to back, as flat cut-outs at their depths: offices get desks,
+// screens and partitions under panel lights; homes a living room, a bedroom or a kitchen; plants and curtains at the
+// glass; and, in a lit room at night, somebody walking about.
 vec4 kRoom(vec3 worldPos, vec3 N, vec2 uv, float seed, float night) {
   vec3 up = vec3(0.0, 1.0, 0.0);
   vec3 T = normalize(cross(up, N));
@@ -417,43 +452,173 @@ vec4 kRoom(vec3 worldPos, vec3 N, vec2 uv, float seed, float night) {
   vec3 B = cross(N, T);
   vec3 V = normalize(worldPos - cameraPosition);
   vec3 r = vec3(dot(V, T), dot(V, B), -dot(V, N));
-  // one room per pane cell: uv.x counts panes across, uv.y 0..1 the storey
   vec2 cell = floor(uv);
   vec2 f = fract(uv);
   vec3 p = vec3(f, 0.0);
-  float depth = 1.2;
-  vec3 tt = (step(0.0, r) - p) / max(abs(r), 1e-4) * sign(r + 1e-6);
-  tt = vec3(r.x > 0.0 ? (1.0 - p.x) / r.x : -p.x / r.x, r.y > 0.0 ? (1.0 - p.y) / r.y : -p.y / r.y, depth / max(r.z, 1e-4));
+  float depth = 1.35;
+  vec3 tt = vec3(r.x > 0.0 ? (1.0 - p.x) / r.x : -p.x / r.x, r.y > 0.0 ? (1.0 - p.y) / r.y : -p.y / r.y, depth / max(r.z, 1e-4));
   float t = min(min(tt.x, tt.y), tt.z);
   vec3 h = p + r * t;
   float rs = kHash3(vec3(cell, seed * 97.0) + floor(worldPos.y / 3.3) * 1.31 + floor(dot(worldPos.xz, T.xz) / 2.0) * 0.71);
-  vec3 wallC = mix(vec3(0.62, 0.56, 0.48), vec3(0.5, 0.58, 0.6), step(0.6, rs));
+  float kind = fract(rs * 5.31);
+  bool office = worldPos.y > 13.0 ? fract(rs * 2.7) < 0.8 : kind < 0.1;
+  // 0 living room, 1 bedroom, 2 kitchen
+  float home = floor(fract(rs * 9.17) * 3.0);
+  vec3 wallC = office ? vec3(0.8, 0.8, 0.78) : kHue(fract(rs * 3.9), 0.18 + 0.2 * step(0.7, fract(rs * 2.3)), 0.62 + 0.14 * fract(rs * 6.1));
+  vec3 fabric = kHue(fract(rs * 7.7), 0.55, 0.42);
+  float litP = mix(0.5, 0.3, smoothstep(14.0, 40.0, worldPos.y));
+  float lit = step(1.0 - litP, fract(rs * 13.7)) * night;
   vec3 col;
   if (t == tt.z) {
-    col = wallC * 0.75; // back wall
-    // a picture / shelf on the back wall
-    float pic = step(0.35, h.x) * step(h.x, 0.65) * step(0.45, h.y) * step(h.y, 0.7);
-    col = mix(col, vec3(0.2 + rs * 0.6, 0.25, 0.3 + (1.0 - rs) * 0.4), pic * step(0.3, rs));
+    col = wallC * 0.78; // back wall
+    vec2 q = h.xy;
+    if (office) {
+      // a whiteboard, a clock, a doorway into the next office
+      if (abs(q.x - 0.5) < 0.26 && abs(q.y - 0.55) < 0.14) col = vec3(0.92) - 0.25 * step(0.5, fract((q.x + q.y * 3.0) * 9.0)) * step(abs(q.y - 0.55), 0.06) * 0.4;
+      if (length(vec2(q.x - 0.86, q.y - 0.78)) < 0.05) col = vec3(0.95, 0.94, 0.9);
+      if (q.x < 0.16 && q.y < 0.72) col = vec3(0.32, 0.3, 0.28);
+    } else if (home < 0.5) {
+      // pictures over the sofa, a shelf of books
+      if (abs(q.x - 0.5) < 0.2 && abs(q.y - 0.62) < 0.13) col = abs(q.x - 0.5) < 0.18 && abs(q.y - 0.62) < 0.11 ? kHue(rs + floor(q.x * 4.0) * 0.2, 0.5, 0.35 + 0.4 * kNoise(q * 9.0 + rs * 20.0)) : vec3(0.12, 0.09, 0.06);
+      if (q.x > 0.8 && q.y < 0.8) {
+        float sh = fract(q.y / 0.16);
+        col = sh < 0.08 ? vec3(0.3, 0.2, 0.12) : kHue(kHash(vec2(floor(q.x * 60.0), floor(q.y / 0.16))), 0.55, 0.3 + 0.3 * kHash(vec2(floor(q.x * 60.0) + 3.0, floor(q.y / 0.16)))) * step(sh, 0.8 + 0.15 * kHash(vec2(floor(q.x * 60.0), 9.0)));
+      }
+    } else if (home < 1.5) {
+      // a padded headboard and a print over it
+      if (abs(q.x - 0.42) < 0.32 && q.y < 0.42 && q.y > 0.15) col = fabric * (0.7 + 0.15 * step(0.5, fract(q.x * 8.0)));
+      if (abs(q.x - 0.42) < 0.12 && abs(q.y - 0.62) < 0.09) col = kHue(rs * 3.0, 0.35, 0.6);
+    } else {
+      // kitchen units: cupboards under a worktop, tiles, wall cupboards
+      if (q.y < 0.28) col = mix(vec3(0.9, 0.88, 0.84), kHue(rs * 4.0, 0.3, 0.5), step(0.5, fract(rs * 8.3))) * (0.85 + 0.15 * step(0.04, fract(q.x * 3.0)));
+      else if (q.y < 0.3) col = vec3(0.25, 0.24, 0.23);
+      else if (q.y < 0.48) col = vec3(0.88, 0.9, 0.9) * (0.9 + 0.1 * step(0.08, fract(q.x * 16.0)) * step(0.08, fract(q.y * 16.0)));
+      else if (q.y < 0.78) col = mix(vec3(0.92, 0.9, 0.86), kHue(rs * 4.0, 0.3, 0.55), step(0.5, fract(rs * 8.3))) * (0.88 + 0.12 * step(0.04, fract(q.x * 3.0)));
+    }
   } else if (t == tt.y) {
-    col = r.y > 0.0 ? vec3(0.85, 0.84, 0.8) : vec3(0.32, 0.24, 0.18) * (0.8 + 0.4 * rs); // ceiling / floor
+    if (r.y > 0.0) {
+      col = vec3(0.86, 0.85, 0.82); // ceiling
+      // the light in it: office panels in a grid, a round fitting in a home
+      float glow = office ? step(abs(fract(h.x * 2.0) - 0.5), 0.2) * step(abs(fract(h.z * 1.2) - 0.5), 0.14) : 1.0 - smoothstep(0.06, 0.09, length(vec2(h.x - 0.5, h.z - depth * 0.5)));
+      col = mix(col, vec3(1.0, 0.97, 0.9) * (office ? 1.1 + 0.9 * lit : 1.2 + 2.4 * lit), glow * (0.6 + 0.4 * lit));
+    } else {
+      // the floor: boards in a home, carpet tiles in an office
+      col = office ? vec3(0.34, 0.36, 0.4) * (0.9 + 0.1 * step(0.5, fract(floor(h.x * 3.0) * 0.5 + floor(h.z * 3.0) * 0.5))) : mix(vec3(0.42, 0.28, 0.17), vec3(0.62, 0.48, 0.32), fract(rs * 4.4)) * (0.82 + 0.18 * kHash(vec2(floor(h.x * 7.0), floor(h.z * 1.5 + kHash(vec2(floor(h.x * 7.0), 1.0))))));
+    }
   } else {
     col = wallC * 0.9;
+    // the side walls: a door in one, a television on the other in the living room
+    if (!office && home < 0.5 && r.x < 0.0 && abs(h.z - depth * 0.55) < 0.22 && abs(h.y - 0.36) < 0.1) {
+      float flick = 0.6 + 0.4 * kNoise(vec2(uTime * 2.0 + rs * 40.0, 0.0));
+      col = abs(h.z - depth * 0.55) < 0.2 && abs(h.y - 0.36) < 0.085 ? mix(vec3(0.03), kHue(fract(uTime * 0.05 + rs), 0.6, 1.4) * flick, lit) : vec3(0.05);
+    }
+    if (r.x > 0.0 && abs(h.z - depth * 0.7) < 0.12 && h.y < 0.66) col = office ? vec3(0.5, 0.45, 0.4) : vec3(0.45, 0.32, 0.2);
   }
   float d = h.z / depth;
-  col *= 0.55 + 0.45 * (1.0 - d);
-  // lights on at night in most rooms
-  // about half the rooms of homes and hotels are lit at night, a quarter of the office floors
-  float litP = mix(0.5, 0.24, smoothstep(14.0, 40.0, worldPos.y));
-  float lit = step(1.0 - litP, fract(rs * 13.7)) * night;
-  // blinds / curtains on some panes
-  float blinds = step(0.72, fract(rs * 7.3));
-  vec3 blindC = mix(vec3(0.85, 0.82, 0.74), vec3(0.75, 0.6, 0.45), step(0.5, fract(rs * 3.1)));
+  col *= 0.6 + 0.4 * (1.0 - d);
+  // what stands in the room, front to back
+  for (int i = 0; i < 6; i++) {
+    float zc = office ? (i == 0 ? 0.22 : i == 1 ? 0.42 : i == 2 ? 0.45 : i == 3 ? 0.8 : i == 4 ? 0.55 : 1.0) : (i == 0 ? 0.12 : i == 1 ? 0.4 : i == 2 ? 0.62 : i == 3 ? 0.8 : i == 4 ? 0.5 : 1.0);
+    zc *= depth;
+    float tz = zc / max(r.z, 1e-3);
+    if (tz > t) continue;
+    vec2 a = p.xy + r.xy * tz;
+    if (a.x < 0.0 || a.x > 1.0 || a.y < 0.0 || a.y > 1.0) continue;
+    vec3 c = vec3(-1.0);
+    if (office) {
+      if (i == 0 && fract(rs * 3.3) > 0.4) {
+        // the back of a chair
+        float cx = 0.3 + 0.4 * fract(rs * 6.6);
+        if (abs(a.x - cx) < 0.07 && a.y > 0.14 && a.y < 0.33) c = vec3(0.08, 0.08, 0.09);
+        if (abs(a.x - cx) < 0.012 && a.y < 0.14) c = vec3(0.2);
+      } else if (i == 1) {
+        // the desk
+        if (a.y > 0.215 && a.y < 0.235 && a.x > 0.08 && a.x < 0.92) c = mix(vec3(0.75, 0.72, 0.66), vec3(0.42, 0.3, 0.2), step(0.5, fract(rs * 7.1)));
+        if ((abs(a.x - 0.1) < 0.012 || abs(a.x - 0.9) < 0.012) && a.y < 0.215) c = vec3(0.25);
+      } else if (i == 2) {
+        // two screens on it, lit when somebody is working late
+        for (int k = 0; k < 2; k++) {
+          float mx = k == 0 ? 0.34 : 0.62;
+          if (abs(a.x - mx) < 0.09 && a.y > 0.25 && a.y < 0.37) c = abs(a.x - mx) < 0.08 && a.y > 0.255 && a.y < 0.365 ? mix(vec3(0.05, 0.06, 0.08), vec3(0.55, 0.75, 1.0) * (1.3 + 0.3 * step(0.5, fract(a.y * 30.0))), max(lit, 0.25)) : vec3(0.06);
+          if (abs(a.x - mx) < 0.008 && a.y > 0.235 && a.y < 0.25) c = vec3(0.15);
+        }
+      } else if (i == 3) {
+        // a partition between the desks
+        if (a.y < 0.36) c = mix(vec3(0.42, 0.46, 0.52), vec3(0.6, 0.6, 0.58), step(0.5, fract(rs * 2.9))) * (0.9 + 0.1 * kNoise(a * 40.0));
+        if (abs(a.y - 0.36) < 0.008) c = vec3(0.7);
+      }
+    } else if (home < 0.5) {
+      if (i == 1 && fract(rs * 4.1) > 0.35) {
+        // a coffee table
+        if (abs(a.x - 0.5) < 0.18 && a.y > 0.11 && a.y < 0.13) c = vec3(0.35, 0.24, 0.15);
+        if ((abs(a.x - 0.34) < 0.01 || abs(a.x - 0.66) < 0.01) && a.y < 0.11) c = vec3(0.3, 0.2, 0.12);
+        if (abs(a.x - 0.45) < 0.03 && a.y > 0.13 && a.y < 0.17) c = kHue(rs * 9.0, 0.5, 0.6);
+      } else if (i == 2) {
+        // the sofa: seat, back, arms, cushions
+        float x = a.x;
+        bool on = (x > 0.12 && x < 0.88 && a.y < 0.14) || (x > 0.14 && x < 0.86 && a.y < 0.27) || ((x < 0.18 && x > 0.12 || x > 0.82 && x < 0.88) && a.y < 0.19);
+        if (on) c = fabric * (0.75 + 0.25 * smoothstep(0.0, 0.14, a.y)) * (1.0 - 0.15 * step(abs(fract((x - 0.14) / 0.24) - 0.5), 0.02) * step(0.14, a.y));
+        if (abs(x - 0.3) < 0.05 && a.y > 0.13 && a.y < 0.21) c = kHue(rs * 2.1, 0.5, 0.75);
+      } else if (i == 3) {
+        // a floor lamp in the corner
+        if (abs(a.x - 0.9) < 0.006 && a.y < 0.52) c = vec3(0.2);
+        if (abs(a.x - 0.9) < 0.05 - (a.y - 0.52) * 0.2 && a.y > 0.52 && a.y < 0.62) c = mix(vec3(0.85, 0.8, 0.7), vec3(2.2, 1.7, 1.1), lit);
+      }
+    } else if (home < 1.5) {
+      if (i == 2) {
+        // the bed: frame, duvet, pillows at the head
+        if (a.x > 0.1 && a.x < 0.75 && a.y < 0.17) c = a.y < 0.06 ? vec3(0.3, 0.22, 0.15) : fabric * (0.85 + 0.15 * sin(a.x * 40.0));
+        if (a.y > 0.15 && a.y < 0.2 && (abs(a.x - 0.27) < 0.1 || abs(a.x - 0.58) < 0.1)) c = vec3(0.92, 0.91, 0.88);
+      } else if (i == 3) {
+        // a bedside table, its lamp
+        if (a.x > 0.8 && a.x < 0.93 && a.y < 0.17) c = vec3(0.4, 0.28, 0.18);
+        if (abs(a.x - 0.865) < 0.035 && a.y > 0.2 && a.y < 0.27) c = mix(vec3(0.9, 0.85, 0.75), vec3(2.4, 1.8, 1.0), lit);
+        if (abs(a.x - 0.865) < 0.005 && a.y > 0.17 && a.y < 0.2) c = vec3(0.3);
+      }
+    } else {
+      if (i == 1) {
+        // a kitchen island, two stools
+        if (a.x > 0.2 && a.x < 0.8 && a.y < 0.27) c = a.y > 0.255 ? vec3(0.85, 0.84, 0.82) : mix(vec3(0.25, 0.3, 0.36), vec3(0.85, 0.83, 0.78), step(0.5, fract(rs * 3.7)));
+        if ((abs(a.x - 0.3) < 0.04 || abs(a.x - 0.7) < 0.04) && a.y < 0.2 && a.y > 0.18) c = vec3(0.12);
+      } else if (i == 4) {
+        // pendant lamps on long cords
+        for (int k = 0; k < 2; k++) {
+          float lx = k == 0 ? 0.36 : 0.64;
+          if (abs(a.x - lx) < 0.004 && a.y > 0.68) c = vec3(0.1);
+          if (abs(a.x - lx) < 0.05 - (0.68 - a.y) * 0.4 && a.y > 0.6 && a.y < 0.68) c = mix(vec3(0.15, 0.15, 0.16), vec3(2.6, 2.0, 1.2), lit * step(a.y, 0.615));
+        }
+      }
+    }
+    // a plant at the glass, in some
+    if (i == 0 && !office && fract(rs * 11.3) > 0.55) {
+      float px = fract(rs * 17.0) > 0.5 ? 0.12 : 0.86;
+      if (abs(a.x - px) < 0.05 && a.y < 0.1) c = vec3(0.55, 0.3, 0.2);
+      float leaf = kNoise(a * 26.0 + rs * 9.0) + 0.6 - length(vec2((a.x - px) * 1.4, (a.y - 0.25) * 0.9)) * 6.0;
+      if (a.y > 0.08 && a.y < 0.45 && leaf > 0.45) c = vec3(0.16, 0.32, 0.14) * (0.7 + 0.5 * kNoise(a * 60.0));
+    }
+    // somebody about the room, at night, against the light
+    if (i == 4 && lit > 0.5 && fract(rs * 21.0) > 0.62) {
+      float x0 = 0.5 + 0.32 * sin(uTime * (0.1 + 0.12 * fract(rs * 5.0)) + rs * 40.0);
+      if (kPerson(a, x0, 0.53) > 0.5) c = vec3(0.07, 0.06, 0.06) + fabric * 0.08;
+    }
+    if (c.x >= 0.0) {
+      col = c * (0.7 + 0.3 * (1.0 - zc / depth));
+      t = tz;
+      break;
+    }
+  }
+  // curtains drawn back to the sides, or blinds part down
+  float drape = step(0.45, fract(rs * 7.3));
+  float fold = 0.75 + 0.25 * sin(f.x * 70.0 + rs * 9.0);
+  vec3 curtC = mix(vec3(0.86, 0.82, 0.74), fabric * 1.3, step(0.5, fract(rs * 3.1)));
+  if (!office && drape > 0.5 && (f.x < 0.11 || f.x > 0.89)) col = curtC * fold;
+  float blinds = step(0.78, fract(rs * 7.3)) + (office ? step(0.6, fract(rs * 4.4)) : 0.0);
   float slat = 0.85 + 0.15 * step(0.5, fract(f.y * 18.0));
-  float blindCover = blinds * step(1.0 - fract(rs * 5.7) * 0.8, f.y);
-  col = mix(col, blindC * slat, blindCover);
+  float blindCover = min(blinds, 1.0) * step(1.0 - fract(rs * 5.7) * 0.8, f.y);
+  col = mix(col, vec3(0.86, 0.84, 0.78) * slat, blindCover);
   float light = lit * (0.9 + 0.3 * fract(rs * 31.0));
-  vec3 lampC = mix(vec3(1.0, 0.78, 0.5), vec3(0.85, 0.9, 1.0), step(0.75, fract(rs * 17.0)));
-  return vec4(col * mix(vec3(1.0), lampC * 2.2, lit), light);
+  vec3 lampC = office ? vec3(0.92, 0.96, 1.0) : mix(vec3(1.0, 0.78, 0.5), vec3(0.95, 0.9, 0.82), step(0.75, fract(rs * 17.0)));
+  return vec4(col * mix(vec3(1.0), lampC * (office ? 1.25 : 2.0), lit), light);
 }`,
       )
       .replace(
