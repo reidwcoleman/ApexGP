@@ -1462,6 +1462,18 @@ passport (gold for 4,500+). Save: `localStorage` `farafield.v1`. `?spot=<id>` st
   is a crop of
   [Mapillary 1329008349193094](https://commons.wikimedia.org/wiki/File:Mapillary_(Hol_Ger)_2024-07-24_14H14M44S000_(1329008349193094_at_182goKXEmPe4JWMLrcIVQN)_taken_with_Arashi_Vision_insta360_x4.jpg) by Hol Ger, CC BY-SA 4.0.
 
+## Muddy Sunday
+
+An original pixel football game (`muddysunday.html`, `src/muddy`): twelve made-up small towns, a season for the Kettle,
+and a field that is churned to mud as you play on it. You throw, run, call and play the defense, kick, cover and return kicks.
+
+- `match.ts` is the football (rules, player AI, ball), with no DOM. `render.ts`, `field.ts` and `sprites.ts` draw everything in code.
+  `playbook.ts` has the plays and defensive calls, `season.ts` the league and the clubhouse, `main.ts` the screens and controls.
+- `node tools/muddy/sim.mjs [games]`: computer games, football statistics, anything stuck.
+- `node tools/muddy/feel.mjs [plays]`: how each difficulty treats the player, and each defensive call.
+- `node tools/muddy/play.mjs [--only offense,defense,kicks,house,phone,full]`: plays it in a real browser with keys, drags and taps.
+- `node tools/muddy/hero.mjs out.png`: the games-page picture.
+
 ## Deep Cut
 
 `deepcut.html`, `src/deepcut/`. An original rare-answer word game, played as a fishing trip: a prompt ("Name a
