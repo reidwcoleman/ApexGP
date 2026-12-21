@@ -166,8 +166,8 @@ export type Act =
   | { t: 'mats'; id: number; m: Mat; n: number };
 
 export interface Zone { x: number; z: number; r: number; nx: number; nz: number; nr: number; phase: number; t: number; closing: boolean }
-const PHASES: [number, number, number, number][] = [[75, 55, 250, 1], [50, 45, 142, 1], [40, 40, 74, 2], [32, 34, 34, 5], [25, 28, 12, 8], [18, 26, 0, 10]];
-export const START_R = 620;
+const PHASES: [number, number, number, number][] = [[80, 60, 310, 1], [52, 48, 176, 1], [40, 42, 90, 2], [32, 34, 38, 5], [25, 28, 12, 8], [18, 26, 0, 10]];
+export const START_R = 775;
 const NAMES = 'tidepool_tom,xJibLord,mossy,captain crunchy,notabarnacle,sprat,Wickett07,lil haddock,RUDDER,ottersocks,saltyknees,breadboat,Nell_B,gullible,fernweh,ahoykay,dockmouse,Anchovy Al,quietkeel,bigkelp,tarn3r,jellied,brinebrain,pip.squeak,Oarsome,zephyrus,kipperkid,moth,lowtide,buoy george,Pilchard,Saltbeard,Marrow,Tidewick,Bosun Bea,Squidge,Hollis,Rooke,Petra,Dunlin,Corky,Ferris,Maud,Jib,Keel Haul,Limpet,Osprey,Tamsin,Nettle,Barnaby,Wren,Cutter,Halyard,Sorrel,Ida Gale,Puffin,Moss,Larkin,Brindle,Scupper,Agnes,Tern,Flotsam,Jetsam,Dory,Haddock,Quill,Spindrift,Mercer,Bracken,Odd Job,Finch,Ballast,Gannetta,Thistle,Cobb'.split(',');
 
 export class Match {
@@ -207,7 +207,7 @@ export class Match {
   lead = true;
   over = false;
   /** the ferry's line across the sky */
-  ferry = { x0: 0, z0: 0, x1: 0, z1: 0, y: 190, t: 0, dur: 34 };
+  ferry = { x0: 0, z0: 0, x1: 0, z1: 0, y: 190, t: 0, dur: 42 };
   private next = 1;
   private spawned = new Set<number>();
   /** hears everything that happens, after it has */
@@ -234,14 +234,14 @@ export class Match {
       else if (p.t === 'bouncer') this.springs.push(p);
     }
     { const s = POIS.find((p) => p.kind === 'star'); if (s) this.star = { x: s.x, z: s.z, y: w.isl.heightAt(s.x, s.z) }; }
-    { const q = rng(seed ^ 0x51f1); for (let t = 0; t < 900 && this.shoals.length < 34; t++) { const a = q() * 6.28, d = 200 + q() * 290, x = Math.cos(a) * d, z = Math.sin(a) * d, h = w.isl.heightAt(x, z); if (h < -0.7 && h > -5 && this.shoals.every((s) => Math.hypot(s.x - x, s.z - z) > 34)) this.shoals.push({ x, z }); } for (const [x, z] of [[-52, 178], [-45, 190]]) this.shoals.push({ x, z }); }
+    { const q = rng(seed ^ 0x51f1); for (let t = 0; t < 900 && this.shoals.length < 50; t++) { const a = q() * 6.28, d = 250 + q() * 362, x = Math.cos(a) * d, z = Math.sin(a) * d, h = w.isl.heightAt(x, z); if (h < -0.7 && h > -5 && this.shoals.every((s) => Math.hypot(s.x - x, s.z - z) > 34)) this.shoals.push({ x, z }); } for (const [x, z] of [[-52, 178], [-45, 190]]) this.shoals.push({ x, z }); }
     w.isl.chests.forEach((c, i) => {
       // not every chest is there every time
       if (this.r() < 0.72) this.chests.push({ ...c, id: i + 1, open: false, big: false, fall: 0 });
     });
     w.isl.holds.forEach((h, i) => this.chests.push({ ...h.box, id: 5000 + i, open: false, big: false, fall: 0, lock: POIS[h.poi].id }));
     const a = this.r() * Math.PI * 2, o = (this.r() - 0.5) * 260, nx = Math.cos(a), nz = Math.sin(a);
-    Object.assign(this.ferry, { x0: -nx * 660 - nz * o, z0: -nz * 660 + nx * o, x1: nx * 660 - nz * o, z1: nz * 660 + nx * o });
+    Object.assign(this.ferry, { x0: -nx * 825 - nz * o, z0: -nz * 825 + nx * o, x1: nx * 825 - nz * o, z1: nz * 825 + nx * o });
     for (const p of w.isl.pieces)
       if (p.kind === 'wall' && (p.v === 'door' || p.v === 'arch' || p.v === 'shop')) {
         const x = p.i * G - HALF, z = p.k * G - HALF;
@@ -979,7 +979,7 @@ export class Match {
       b.vz *= f;
       if (!i.crouch || Math.hypot(b.vx, b.vz) < 3.2 || (i.jump && !a.jumpHeld)) a.slide = 0;
     } else {
-      const top = (a.down ? 1.5 : a.lift > 0 ? 0 : a.swim ? 3.4 : a.crouch ? 3.1 : a.aim ? 4.1 : busy ? 3.6 : sprint ? 8.3 : back ? 5.2 : 6.3) * m, k = b.ground || a.swim ? (m > 0.01 ? 13 : 15) : a.fling > 0 ? 0.7 : 3.2;
+      const top = (a.down ? 1.5 : a.lift > 0 ? 0 : a.swim ? 3.4 : a.crouch ? 3.1 : a.aim ? 4.1 : busy ? 3.6 : sprint ? 8.3 : back ? 5.2 : 6.3) * (b.ground && !b.on && S.isl.waterAt(b.x, b.z) > b.y + 0.2 ? 0.86 : 1) * m, k = b.ground || a.swim ? (m > 0.01 ? 13 : 15) : a.fling > 0 ? 0.7 : 3.2;
       b.vx = lerp(b.vx, nx * top, 1 - Math.exp(-k * dt));
       b.vz = lerp(b.vz, nz * top, 1 - Math.exp(-k * dt));
     }
@@ -1364,7 +1364,7 @@ export class Match {
     if (n >= PHASES.length) return;
     const nr = PHASES[n][2];
     for (let t = 0; t < 40; t++) {
-      const a = this.r() * 6.283, q = Math.sqrt(this.r()) * Math.max(0, Z.r > 500 ? 190 : Z.r - nr) * 0.92;
+      const a = this.r() * 6.283, q = Math.sqrt(this.r()) * Math.max(0, Z.r > 620 ? 240 : Z.r - nr) * 0.92;
       const x = Z.x + Math.cos(a) * q, z = Z.z + Math.sin(a) * q;
       if (t < 39 && this.w.isl.heightAt(x, z) < 3) continue;
       Object.assign(Z, { nx: x, nz: z, nr });

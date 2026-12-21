@@ -1,5 +1,5 @@
 /** Kitefall: numbers and small maths every part shares. */
-export const SIZE = 1024; // the map's side, metres
+export const SIZE = 1280; // the map's side, metres
 export const HALF = SIZE / 2;
 export const G = 4; // a build cell's side
 export const H = 3.2; // a storey

@@ -2,10 +2,16 @@
 // never through a wall, floor or roof; never a jump; the gun never reaches past what it's pressed against; long guns through the glass
 import { chromium } from 'playwright-core';
 const url = process.argv[2] ?? 'http://localhost:5291/kitefall.html', N = +(process.argv[3] ?? 40), out = process.env.SHOTS;
-const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }), p = await b.newPage({ viewport: { width: 1280, height: 720 } });
-const T0 = Date.now(); let bad = 0; const errs = [], ok = (n, v, x = '') => (v || bad++, console.log(v ? 'PASS' : 'FAIL', n, x)), ev = (f, x) => p.evaluate(f, x), w = (t) => p.waitForTimeout(t);
-p.on('pageerror', (e) => errs.push(e.message + ' ' + (e.stack ?? '').split('\n')[1]));
-await p.goto(url);
+const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-popup-blocking'] }); let P = await b.newPage({ viewport: { width: 1280, height: 720 } }), p = P;
+const T0 = Date.now(); let bad = 0; const errs = [], ok = (n, v, x = '') => (v || bad++, console.log(v ? 'PASS' : 'FAIL', n, x)), ev = (f, x) => p.evaluate(f, x), w = (t) => P.waitForTimeout(t);
+P.on('pageerror', (e) => errs.push(e.message + ' ' + (e.stack ?? '').split('\n')[1]));
+if (/^https/.test(url)) {
+  // (the live site only runs its games inside an about:blank tab)
+  await P.goto(new URL('/', url).href, { waitUntil: 'domcontentloaded' });
+  [P] = await Promise.all([P.context().waitForEvent('page'), P.evaluate((u) => { const w = window.open('about:blank'), i = w.document.createElement('iframe'); i.allow = 'fullscreen; pointer-lock; clipboard-write'; i.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0'; i.src = u; w.document.body.append(i); }, url)]);
+  await P.setViewportSize({ width: 1280, height: 720 });
+  for (let n = 0; n < 80 && !(p = P.frames().find((x) => x.url().includes('kitefall'))); n++) await P.waitForTimeout(250);
+} else await P.goto(url);
 await p.waitForFunction(() => window.kf?.menu && document.getElementById('loading').classList.contains('done'), null, { timeout: 120000 });
 await ev(() => {
   kf.hour = 0; kf.prog.s.games = 9; kf.solo(); kf.m.think = (a) => ({ mx: 0, mz: 0, yaw: a.yaw, pitch: 0 });
@@ -92,7 +98,7 @@ const sn = await ev(() => {
 });
 ok('scope comes up in a quarter second, magnified', sn.seen > 1 && sn.seen < 14 && Math.abs(sn.f.at(-1) - 66 / 4.2) < 0.4, `glass at frame ${sn.seen}, view ${sn.fov0.toFixed(0)}° to ${sn.f.at(-1)}°`);
 ok('the range finder reads true', Math.abs(parseInt(sn.read) - sn.d) < 4, `${sn.read}, really ${sn.d.toFixed(0)} m`);
-if (out) { await ev(() => { kf.noDraw = false; kf.frame(1 / 60); }); await w(300); await p.screenshot({ path: `${out}/scope.png` }); await ev(() => (kf.noDraw = true)); }
+if (out) { await ev(() => { kf.noDraw = false; kf.frame(1 / 60); }); await w(300); await P.screenshot({ path: `${out}/scope.png` }); await ev(() => (kf.noDraw = true)); }
 const sh = await ev(() => { const l = []; const on = kf.snd.play.bind(kf.snd); kf.snd.play = (k, ...r) => (l.push(k), on(k, ...r)); const pit = kf.pitch; kf.virtual.add('Fire'); kf.frame(1 / 60); kf.virtual.delete('Fire'); let top = 0, up = 0; const E = document.querySelector('.scope'); for (let n = 0; n < 70; n++) { kf.frame(1 / 60); top = Math.max(top, kf.punch); if (!E.hidden) up++; } const r = { l, top, left: kf.punch, hp: V.hp + V.sh, up }; return r; });
 ok('it is heard, it kicks, and it settles', sh.l.includes('longsight') && sh.top > 0.01 && Math.abs(sh.left) < 0.002, `kick ${(sh.top * 57.3).toFixed(1)}°, after ${(sh.left * 57.3).toFixed(2)}°`);
 ok('aimed for the drop at 130 m, it lands', sh.hp < 200, `target ${sh.hp} of 200`);
@@ -102,8 +108,8 @@ if (out) {
   await ev(() => { kf.noDraw = false; kf.virtual.clear(); give('kestrel'); kf.m.byId.get(100).b.y = -50; });
   // nose to a wall: the gun comes up, the camera stays this side
   await ev(() => { const HALF = kf.w.isl.h.length ** 0.5 >> 1, q = [...kf.w.built.byId.values()].filter((q) => q.static && q.kind === 'wall' && q.v === 'solid' && !q.rot && kf.w.solids.clear(q.i * 4 - HALF + 2, q.j * 3.2 + 0.1, q.k * 4 - HALF - 0.6, 0.36, 1.8) && Math.abs(kf.w.solids.floorAt(q.i * 4 - HALF + 2, q.k * 4 - HALF - 0.6, q.j * 3.2 + 1, 0.2).y - q.j * 3.2) < 0.3)[40]; stand(q.i * 4 - HALF + 2, q.j * 3.2 + 0.05, q.k * 4 - HALF - 0.55, 0, 0); for (let n = 0; n < 40; n++) kf.frame(1 / 60); });
-  await w(200); await p.screenshot({ path: `${out}/wall.png` });
+  await w(200); await P.screenshot({ path: `${out}/wall.png` });
   let k = 0;
-  for (const i of [3, 11, 19, 27]) { await ev((i) => { const I = kf.w.isl, HALF = I.h.length ** 0.5 >> 1, rm = I.rooms[(i * 7) % I.rooms.length], c = rm.cells.find((c) => !c.hole && !c.up) ?? rm.cells[0]; stand(c.a * 4 - HALF + 2, (rm.y ?? rm.j * 3.2) + 0.06, c.b * 4 - HALF + 2, i); for (let n = 0; n < 40; n++) kf.look(i + n * 0.02, -0.05), kf.frame(1 / 60); }, i); await w(200); await p.screenshot({ path: `${out}/room${k++}.png` }); }
+  for (const i of [3, 11, 19, 27]) { await ev((i) => { const I = kf.w.isl, HALF = I.h.length ** 0.5 >> 1, rm = I.rooms[(i * 7) % I.rooms.length], c = rm.cells.find((c) => !c.hole && !c.up) ?? rm.cells[0]; stand(c.a * 4 - HALF + 2, (rm.y ?? rm.j * 3.2) + 0.06, c.b * 4 - HALF + 2, i); for (let n = 0; n < 40; n++) kf.look(i + n * 0.02, -0.05), kf.frame(1 / 60); }, i); await w(200); await P.screenshot({ path: `${out}/room${k++}.png` }); }
 }
 await b.close(); process.exit(bad ? 1 : 0);

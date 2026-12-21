@@ -1,12 +1,18 @@
 // node tools/kitefall/edits.mjs [url]: every edit, made with the real keys and mouse buttons, and used: stairs climbed, doors opened, boards stepped on
 import { chromium } from 'playwright-core';
 const url = process.argv[2] ?? 'http://localhost:5291/kitefall.html', out = process.env.SHOTS;
-const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }), p = await b.newPage({ viewport: { width: 1100, height: 640 } });
+const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-popup-blocking'] }); let P = await b.newPage({ viewport: { width: 1100, height: 640 } }), p = P;
 let bad = 0; const errs = [], ok = (n, v, x = '') => (v || bad++, console.log(v ? 'PASS' : 'FAIL', n, x));
-p.on('pageerror', (e) => errs.push(e.message + ' ' + (e.stack ?? '').split('\n')[1]));
-await p.goto(url);
+P.on('pageerror', (e) => errs.push(e.message + ' ' + (e.stack ?? '').split('\n')[1]));
+if (/^https/.test(url)) {
+  // (the live site only runs its games inside an about:blank tab)
+  await P.goto(new URL('/', url).href, { waitUntil: 'domcontentloaded' });
+  [P] = await Promise.all([P.context().waitForEvent('page'), P.evaluate((u) => { const w = window.open('about:blank'), i = w.document.createElement('iframe'); i.allow = 'fullscreen; pointer-lock; clipboard-write'; i.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0'; i.src = u; w.document.body.append(i); }, url)]);
+  await P.setViewportSize({ width: 1280, height: 720 });
+  for (let n = 0; n < 80 && !(p = P.frames().find((x) => x.url().includes('kitefall'))); n++) await P.waitForTimeout(250);
+} else await P.goto(url);
 await p.waitForFunction(() => window.kf?.menu && document.getElementById('loading').classList.contains('done'), null, { timeout: 120000 });
-const ev = (f, x) => p.evaluate(f, x), w = (t) => p.waitForTimeout(t), shot = async (n) => out && p.screenshot({ path: `${out}/e-${n}.png` });
+const ev = (f, x) => p.evaluate(f, x), w = (t) => P.waitForTimeout(t), shot = async (n) => out && P.screenshot({ path: `${out}/e-${n}.png` });
 await ev(() => {
   kf.hour = 0; kf.prog.s.games = 9; kf.solo(); kf.m.think = (a) => ({ mx: 0, mz: 0, yaw: a.yaw, pitch: 0 });
   const a = kf.me, HALF = Math.sqrt(kf.w.solids.cells.length) * 2; a.mats = { wood: 999, stone: 999, metal: 999 };

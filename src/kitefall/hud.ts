@@ -194,6 +194,12 @@ export class Hud {
         d[i * 4 + 3] = 255;
       }
     g.putImageData(im, 0, 0);
+    // running water
+    g.lineCap = g.lineJoin = 'round';
+    for (const s of isl.streams) {
+      if (s.sea) continue;
+      for (const [c, k] of [['#3d8f98', 2.2], ['#7fd0cf', 1.2]] as const) { g.strokeStyle = c; g.lineWidth = Math.max(2, s.pts[s.pts.length >> 1].w * k); g.beginPath(); s.pts.forEach((p, n) => (n ? g.lineTo(p.x + HALF, p.z + HALF) : g.moveTo(p.x + HALF, p.z + HALF))); g.stroke(); }
+    }
     for (const p of isl.pieces) if (p.kind === 'ramp' || p.kind === 'cone' || (p.kind === 'floor' && p.j > 1)) {
       g.fillStyle = '#' + p.tint.toString(16).padStart(6, '0');
       g.globalAlpha = p.v === 'stair' ? 0 : 0.9;
@@ -317,7 +323,7 @@ export class Hud {
   }
   charts(m: Match, me: { x: number; z: number; yaw: number }, wide: boolean, big: boolean, friends: Actor[], ways?: Ways) {
     this.e.big.hidden = !big;
-    if (big) this.plot(this.big, 1400, 0, 0, 1010, m, me, true, friends, ways);
+    if (big) this.plot(this.big, 1400, 0, 0, 1262, m, me, true, friends, ways);
     else this.plot(this.chart, 310, me.x, me.z, wide ? 520 : 210, m, me, false, friends, ways);
     const g = this.comp, W = 680, deg = ((((Math.PI - me.yaw) * 180) / Math.PI) % 360 + 360) % 360;
     g.clearRect(0, 0, W, 52);

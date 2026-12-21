@@ -10,7 +10,7 @@ import { pieceGeo } from './piecekit.ts';
 import { PROPS, TREES } from './propkit.ts';
 import { SPIN } from './landmarks.ts';
 import { Ways } from './ways.ts';
-import { Grass, Sky, Terrain, leafGeo, leafMaterial, makeSea } from './nature.ts';
+import { Grass, Sky, Terrain, leafGeo, leafMaterial, makeSea, makeStreams } from './nature.ts';
 
 export interface Quality {
   lean: boolean;
@@ -113,6 +113,8 @@ export class World {
     this.scene.add(this.terrain.group);
     this.sea = makeSea(this.sky);
     this.scene.add(this.sea);
+    const brooks = makeStreams(this.isl, this.sky);
+    if (brooks) this.scene.add(brooks);
     if (this.q.grass > 0) {
       this.grass = new Grass(this.q.grass, this.q.grassR);
       for (const m of this.grass.meshes) this.scene.add(m);

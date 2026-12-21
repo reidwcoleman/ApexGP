@@ -951,7 +951,7 @@ export class Game {
     addEventListener('pointerdown', () => this.snd.start(), { once: true });
     this.hud.root.querySelector('.bigmap canvas')!.addEventListener('click', (e) => {
       const q = e as MouseEvent, b = (q.target as HTMLElement).getBoundingClientRect();
-      this.mark(((q.clientX - b.left) / b.width - 0.5) * 1010, ((q.clientY - b.top) / b.height - 0.5) * 1010);
+      this.mark(((q.clientX - b.left) / b.width - 0.5) * 1262, ((q.clientY - b.top) / b.height - 0.5) * 1262);
     });
   }
   pause(on: boolean) {
@@ -1706,6 +1706,8 @@ export class Game {
         const me = a === this.me;
         av.footfall = () => {
           if (a.crouch || a.swim) return;
+          // in a stream: a splash, and drops
+          if (!a.b.on && this.w.isl.waterAt(a.b.x, a.b.z) > a.b.y + 0.08) { this.snd.play('splash', me ? null : [a.b.x, a.b.y, a.b.z], me ? 0.6 : 1.2); const wy = this.w.isl.waterAt(a.b.x, a.b.z); this.fx.burst(5, () => ({ x: a.b.x + (Math.random() - 0.5) * 0.4, y: wy + 0.05, z: a.b.z + (Math.random() - 0.5) * 0.4, vx: (Math.random() - 0.5) * 2.4 + a.b.vx * 0.2, vy: 1.6 + Math.random() * 1.8, vz: (Math.random() - 0.5) * 2.4 + a.b.vz * 0.2, life: 0.45, s0: 0.07, s1: 0.03, r: 0.85, g: 0.95, b: 1, a: 0.8, grav: 9 })); return; }
           const on = a.b.on ? ((a.b.on.ref as Piece)?.mat === 'wood' ? 'stepw' : 'steps') : this.w.isl.splatAt(a.b.x, a.b.z, 3) > 0.5 ? 'steps' : 'step';
           this.snd.play(on, me ? null : [a.b.x, a.b.y, a.b.z], me ? 0.5 : 1.5);
           if (Math.hypot(a.b.vx, a.b.vz) > 7 && !a.b.on) this.fx.burst(2, () => ({ x: a.b.x, y: a.b.y + 0.06, z: a.b.z, vx: (Math.random() - 0.5) * 1.2, vy: 0.6, vz: (Math.random() - 0.5) * 1.2, life: 0.4, s0: 0.07, s1: 0.28, r: 0.72, g: 0.6, b: 0.42, a: 0.32 }));

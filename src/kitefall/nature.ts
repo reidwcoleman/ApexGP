@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SIZE, HALF, rng, type Rng } from './shared.ts';
+import type { Island } from './island.ts';
 import { N } from './island.ts';
 import { ATMOS, SUN, U, dress } from './look.ts';
 import { Geo } from './geo.ts';
@@ -282,6 +283,71 @@ export function makeSea(sky: Sky): THREE.Mesh {
         gl_FragColor = vec4( c, al );
       }`,
     transparent: true,
+  });
+  const o = new THREE.Mesh(g, m);
+  o.frustumCulled = false;
+  o.renderOrder = 4;
+  return o;
+}
+
+/** the island's brooks: a ribbon down each bed, its water running the way the ground falls */
+export function makeStreams(isl: Island, sky: Sky): THREE.Mesh | null {
+  const pos: number[] = [], uv: number[] = [], sl: number[] = [], idx: number[] = [];
+  for (const S of isl.streams) {
+    if (S.sea) continue;
+    const P = S.pts, base = pos.length / 3;
+    let run = 0;
+    for (let n = 0; n < P.length; n++) {
+      const a = P[Math.max(0, n - 1)], b = P[Math.min(P.length - 1, n + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = (b.z - a.z) / l, nz = -(b.x - a.x) / l, w = P[n].w + 0.38;
+      if (n) run += Math.hypot(P[n].x - P[n - 1].x, P[n].z - P[n - 1].z);
+      // (a hair under the level at the very ends, so it comes out of the ground and goes into the sea)
+      const y = P[n].y - (n === 0 ? 0.3 : 0), fall = Math.max(0, (a.y - b.y) / l);
+      pos.push(P[n].x - nx * w, y, P[n].z - nz * w, P[n].x + nx * w, y, P[n].z + nz * w);
+      uv.push(-1, run, 1, run);
+      sl.push(fall, fall);
+      if (n) { const q = base + n * 2; idx.push(q - 2, q, q - 1, q - 1, q, q + 1); }
+    }
+  }
+  if (!pos.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aU', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('aS', new THREE.Float32BufferAttribute(sl, 1));
+  g.setIndex(idx);
+  const m = new THREE.ShaderMaterial({
+    uniforms: { ...U, uCube: sky.cube },
+    vertexShader: `attribute vec2 aU; attribute float aS; varying vec3 vW; varying vec2 vU; varying float vS; void main(){ vec4 w = modelMatrix * vec4( position, 1.0 ); vW = w.xyz; vU = aU; vS = aS; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `precision highp sampler2DArray; varying vec3 vW; varying vec2 vU; varying float vS; uniform sampler2D uHeight; uniform samplerCube uCube; uniform sampler2DArray uTexC; uniform sampler2D uShade; uniform vec3 kS; ${ATMOS} ${SKY_GLSL}
+      float ht( vec2 p ) { vec2 u = clamp( p + ${HALF}.0, vec2( 0.0 ), vec2( ${SIZE - 1}.0 ) ); ivec2 i = ivec2( u ); vec2 f = fract( u );
+        return mix( mix( texelFetch( uHeight, i, 0 ).r, texelFetch( uHeight, i + ivec2( 1, 0 ), 0 ).r, f.x ), mix( texelFetch( uHeight, i + ivec2( 0, 1 ), 0 ).r, texelFetch( uHeight, i + ivec2( 1, 1 ), 0 ).r, f.x ), f.y ); }
+      float run( vec2 q ) { return vn( q ) + vn( q * 2.3 + 1.7 ) * 0.5; }
+      void main(){
+        float dep = max( 0.0, vW.y - ht( vW.xz ) );
+        if ( dep <= 0.0 ) discard;
+        float d = distance( cameraPosition, vW ), sp = 0.9 + vS * 6.0;
+        // the water's own grain slides down the bed, quicker where it's steep
+        vec2 q = vec2( vU.x * 1.6, vU.y * 0.5 - uTime * sp * 0.55 ); float w0 = run( q ), e = 0.2;
+        vec3 n = normalize( vec3( ( w0 - run( q + vec2( e, 0.0 ) ) ) / e * 0.22, 1.0, ( w0 - run( q + vec2( 0.0, e ) ) ) / e * 0.22 ) );
+        vec3 v = normalize( cameraPosition - vW );
+        vec3 c = mix( vec3( 0.34, 0.74, 0.68 ), vec3( 0.07, 0.38, 0.47 ), 1.0 - exp( - dep * 2.4 ) );
+        c *= ( 0.8 + 0.22 * w0 ) * mix( vec3( 1.0 ), clamp( ( kH + kM ) * 1.15, 0.0, 1.15 ), 0.8 );
+        float sun = smoothstep( -0.4, 0.9, 1.0 - ( texture2D( uShade, vW.xz / ${SIZE}.0 + 0.5 ).g - vW.y ) ); c *= mix( 0.55, 1.0, sun );
+        float fr = 0.02 + 0.98 * pow( 1.0 - max( dot( n, v ), 0.0 ), 5.0 );
+        vec3 r = reflect( - v, n ); r.y = abs( r.y ); r.x *= -1.0;
+        c = mix( c, textureLod( uCube, r, 2.0 ).rgb, fr * 0.7 );
+        vec3 h = normalize( v + uSun ); c += kS * pow( max( dot( n, h ), 0.0 ), 260.0 ) * 4.0 * sun;
+        // white where it falls, and a lace along the stones at the edge
+        float lace = vn( vec2( vU.x * 4.0, vU.y * 1.5 - uTime * sp * 1.5 ) ), lace2 = vn( vec2( vU.x * 9.0 + 3.0, vU.y * 4.0 - uTime * sp * 2.6 ) );
+        float fall = smoothstep( 0.1, 0.42, vS ) * ( 0.4 + 0.6 * smoothstep( 0.3, 0.75, lace ) );
+        float edge = smoothstep( 0.2, 0.03, dep ) * smoothstep( 0.35, 0.7, lace2 ) * 0.75 + smoothstep( 0.82, 1.0, abs( vU.x ) ) * smoothstep( 0.5, 0.8, lace ) * 0.3;
+        float foam = clamp( max( fall, edge ), 0.0, 1.0 ) * ( 1.0 - smoothstep( 90.0, 220.0, d ) * 0.6 );
+        c = mix( c, clamp( kL * 0.66, 0.1, 1.0 ) * mix( 0.7, 1.0, sun ), foam * 0.92 );
+        float al = clamp( max( 0.5 + dep * 0.7 + fr * 0.4, foam ), 0.0, 0.94 ) * smoothstep( 0.0, 0.05, dep );
+        c = kfAir( c, vW );
+        gl_FragColor = vec4( c, al );
+      }`,
+    transparent: true,
+    depthWrite: false,
   });
   const o = new THREE.Mesh(g, m);
   o.frustumCulled = false;
