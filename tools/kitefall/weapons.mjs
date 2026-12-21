@@ -12,7 +12,7 @@ if (/^https/.test(url)) {
 } else await P.goto(url);
 await p.waitForFunction(() => window.kf?.menu && document.getElementById('loading').classList.contains('done'), null, { timeout: 120000 });
 const R = await p.evaluate(async () => {
-  const { WEAPONS, TIERS, ITEMS, statsOf } = await import('/src/kitefall/arms.ts');
+  const { WEAPONS, TIERS, ITEMS, statsOf } = kf.arms;
   kf.hour = 0; kf.prog.s.games = 9; kf.solo(); kf.hold = kf.noDraw = true; kf.m.free = true; kf.m.think = (a) => ({ mx: 0, mz: 0, yaw: a.yaw, pitch: 0 });
   const m = kf.m, a = kf.me, I = kf.w.isl, v = m.byId.get(100); let c = null;
   // a long, level, empty lane

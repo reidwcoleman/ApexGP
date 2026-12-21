@@ -112,6 +112,8 @@ export class Game {
   private gone: { av: Avatar; t: number; c: [number, number] }[] = [];
   private falls: { o: THREE.Mesh | THREE.Group; t: number; ax: THREE.Vector3; v: number }[] = [];
   noDraw = false;
+  /** (for the tests) the weapon and item tables */
+  arms = { WEAPONS, TIERS, ITEMS, statsOf };
   /** (tests) frames only when asked for */
   hold = false;
   eye: [number, number, number] | null = null;
