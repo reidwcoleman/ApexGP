@@ -1,0 +1,84 @@
+import * as THREE from 'three';
+import { mat, url, texture, U } from './lit';
+import { decode, unzip, type Lump } from './carmesh';
+import type { World } from './world';
+import type { Route } from './path';
+
+/** the driver's seat (tools/passo/blender/cockpit.py): everything the driver touches, reads and looks through */
+const VS = /* glsl */ `
+in float aMat, aAO; in vec2 aOct, aUv; in vec4 aCol; out vec3 vP, vN, vL, vQ; out vec4 vC; out vec2 vUv; out float vA; flat out int vM; uniform mat4 uCar, uM;
+void main() { vec3 n = vec3(aOct, 1. - abs(aOct.x) - abs(aOct.y)); float t = max(-n.z, 0.); n.xy += mix(vec2(t), vec2(-t), step(0., n.xy)); n = normalize(n); vQ = position; vec4 l = uM * vec4(position, 1.); vL = l.xyz; vec4 w = uCar * l; vP = w.xyz; vN = mat3(uCar) * (mat3(uM) * n); vC = aCol * aCol; vUv = aUv; vA = aAO; vM = int(aMat + .5); gl_Position = projectionMatrix * viewMatrix * w; }`;
+const FS = /* glsl */ `
+in vec3 vP, vN, vL, vQ; in vec4 vC; in vec2 vUv; in float vA; flat in int vM; uniform sampler2D uLeather, uDials, uScreen, uMirror; uniform mat4 uCar; uniform vec4 uRoad; uniform float uCan, uGlow, uMirOn;
+vec3 lean(vec3 p, vec3 n, float k) { vec3 a = abs(n); vec2 uv = a.y > .6 ? p.xz : a.x > .6 ? p.zy : p.xy; vec3 t = texture(uLeather, uv * k).xyz; return vec3(t.xy * 2. - 1., t.z); }
+void main() {
+  vec3 N = normalize(vN), V = normalize(cameraPosition - vP); if (dot(N, V) < 0.) N = -N; int k = vM; float ao = vA; vec3 c = vC.rgb, em = vec3(0.); float rough = vC.a, met = 0., coat = 0., fuzz = 0.; mat3 R3 = mat3(uCar); vec3 Nl = transpose(R3) * N;
+  if (k == 25) { vec3 l = lean(vQ, Nl, 4.2), l2 = lean(vQ.yzx, Nl.yzx, 13.); vec3 tb = abs(Nl.y) > .6 ? vec3(l.x, 0., l.y) : abs(Nl.x) > .6 ? vec3(0., l.y, l.x) : vec3(l.xy, 0.); N = normalize(N + R3 * tb * .55); rough = .40 + .25 * l.z; c *= .85 + .3 * l2.z; }
+  else if (k == 26) { rough = .7; } else if (k == 27) { float f = vn(vQ.xz * 900. + vQ.y * 700.) * .5 + vn(vQ.yz * 260. + vQ.x * 200.) * .5; c *= .75 + .5 * f; rough = .95; fuzz = 1.; }
+  else if (k == 28) { c = vec3(.006); rough = .35; em = pow(texture(uDials, vUv).rgb, vec3(2.2)) * uGlow; } else if (k == 29) { c = vec3(.004); rough = .15; coat = .6; em = pow(texture(uScreen, vUv).rgb, vec3(2.2)) * uGlow * .85; }
+  else if (k == 30) { oC = vec4(safe(uMirOn > .5 ? texture(uMirror, vec2(1. - vUv.x, vUv.y)).rgb * .82 : fogged(envCol(reflect(-V, N), .06, uCan, normalize(vec3(uRoad.z, 0., uRoad.w)), uRoad.x, uRoad.y, uGnd * .3), vP)), 1.); return; }
+  else if (k == 31) { vec3 l = lean(vQ, Nl, 9.); vec3 tb = abs(Nl.x) > .6 ? vec3(0., l.y, l.x) : vec3(l.xy, 0.); N = normalize(N + R3 * tb * .6); c *= .8 + .5 * l.z; rough = .55; }
+  else if (k == 32) { float w = step(.5, fract(vQ.x * 420.)) * .3 + step(.5, fract((vQ.y + vQ.z) * 420.)) * .3; c *= .75 + w; rough = .95; fuzz = .6; }
+  else if (k == 1) { c = vec3(.007); rough = .16; coat = .9; } else if (k == 2) { c = vec3(.018); rough = .55; } else if (k == 5) { c = vec3(.012); rough = .8; } else if (k == 21) met = 1.; else if (k == 3) { c = vec3(.7); met = 1.; rough = .15; } else if (k == 4) { c = vec3(.05); met = .6; rough = .4; }
+  else if (k == 19) { vec2 q = (abs(Nl.y) > .6 ? vQ.xz : abs(Nl.x) > .6 ? vQ.zy : vQ.xy) * 260.; vec2 cl = floor(q); float tw = mod(cl.x + cl.y, 4.) < 2. ? 1. : 0.; vec2 f = fract(q) - .5; vec3 tb = tw > .5 ? vec3(f.x, 0., 0.) : vec3(0., f.y, 0.); N = normalize(N + R3 * tb * .22); c = vec3(.010 + .012 * tw); rough = .34; coat = 1.; }
+  // light comes in through glass: most from ahead and above the dash, some from the sides, almost none from the roof
+  float vis = skyVis(vP, 1.5) , z = vL.z; vec3 fwd = R3[2], up = R3[1], side = R3[0]; float w1 = sat(dot(N, normalize(fwd * .75 + up * .65)) * .5 + .5), w2 = abs(dot(N, side)) * .5 + .25, open = mix(.30, .95, smoothstep(-.6, .75, z)); vec3 sky = mix(uSkyH, uSkyZ, .5) * vis; vec3 L = (sky * (w1 * w1 * 1.75 * open + w2 * .55) + uGnd * .30) * (.25 + .75 * ao);
+  // the sun falls in where no roof is in the way, broken by the trees
+  if (uSunC.r > .3) { vec3 sl = transpose(R3) * uSunD; float t = (1.20 - vL.y) / max(sl.y, .05); vec2 q = vL.xz + sl.xz * t; float roof = smoothstep(.60, .54, abs(q.x)) * smoothstep(.20, .14, q.y) * smoothstep(-1.2, -1.1, q.y), t2 = (.93 - vL.y) / max(sl.y, .05), q2 = abs(vL.x + sl.x * max(t2, 0.)); float door = vL.y < .93 ? smoothstep(.72, .68, q2) : 1.; float ow = vL.y < .925 ? smoothstep(.86, .80, vL.z + sl.z * max(t2, 0.)) : 1.; float s = (1. - roof) * door * ow * dapple(vP, 1.5); L += uSunC * s * sat(dot(N, uSunD)) * smoothstep(.25, .7, ao); }
+  L += lamps(vP, N, .2) * .25 * ao; L += vec3(.55, .16, .04) * uNight * .05 * ao * sat(1. - length(vL - vec3(.0, .72, .35)) * 1.3) + vec3(.7, .8, 1.) * uNight * .035 * ao * sat(1. - length(vL - vec3(.365, .87, .30)) * 2.2);
+  vec3 Fm = mix(vec3(.04), c, met); float nv = sat(dot(N, V)), f5 = pow(1. - nv, 5.); vec3 R = reflect(-V, N), T = normalize(vec3(uRoad.z, 0., uRoad.w)); float seen = sat(dot(R, fwd) * .7 + dot(R, up) * .5 + .15) * open * ao; vec3 e = envCol(R, max(rough, .15), uCan, T, uRoad.x + z, uRoad.y - vL.x, uGnd * .15) * mix(.06, 1., seen);
+  vec3 o = c * (1. - met * .85) * L + e * (Fm + (1. - Fm) * f5 * (1. - rough)) * mix(1. - rough * .75, 1., met) + c * fuzz * pow(1. - nv, 3.) * sky * .6 * ao; if (coat > 0.) o = mix(o, e, (.045 + .6 * f5) * coat);
+  oC = vec4(safe(o + em), 1.);
+}`;
+interface Info { parts: Record<string, Lump>; wheel: [number, number, number]; eye: [number, number, number] }
+export interface Read { rpm: number; red: number; v: number; unit: string; gear: string; steer: number; x: number; z: number; yaw: number; dt: number; brk: number; metres: number; nrLim?: boolean }
+const W = 1024, Hh = 384, RX = 512, RY = 190;
+export class Cockpit {
+  group = new THREE.Group(); ready = false; eye = new THREE.Vector3(.365, 1.075, -.34); u: Record<string, THREE.IUniform>; mirror = new THREE.WebGLRenderTarget(560, 132, { type: THREE.HalfFloatType, generateMipmaps: false, depthBuffer: true }); mirCam = new THREE.PerspectiveCamera(12.5, 4.24, .3, 3000);
+  private info!: Info; private kit = new Map<string, THREE.BufferGeometry>(); private dials = document.createElement('canvas'); private face = document.createElement('canvas'); private scr = document.createElement('canvas'); private dt!: THREE.CanvasTexture; private st!: THREE.CanvasTexture; private m = new Map<string, { mesh: THREE.Mesh; m: THREE.Matrix4 }>(); private t = 0; private nr = 0; private ns = 0; private temp = 40; private ang = 0; private key = ''; private going: Promise<void> | null = null;
+  constructor(private w: World, car: Record<string, THREE.IUniform>) {
+    this.dials.width = this.face.width = W; this.dials.height = this.face.height = Hh; this.scr.width = RX; this.scr.height = RY; this.dt = new THREE.CanvasTexture(this.dials); this.st = new THREE.CanvasTexture(this.scr); for (const t of [this.dt, this.st]) { t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; }
+    this.u = { uCar: car.uCar, uRoad: car.uRoad, uCan: car.uCan, uLeather: { value: null }, uDials: { value: this.dt }, uScreen: { value: this.st }, uMirror: { value: this.mirror.texture }, uGlow: { value: 1 }, uMirOn: { value: 1 } }; this.group.visible = false;
+  }
+  /** the seat belongs to whichever car is being driven */
+  bind(car: Record<string, THREE.IUniform>) { for (const e of this.m.values()) { const u = (e.mesh.material as THREE.ShaderMaterial).uniforms; u.uCar = car.uCar; u.uRoad = car.uRoad; u.uCan = car.uCan; } this.u.uCar = car.uCar; this.u.uRoad = car.uRoad; this.u.uCan = car.uCan; }
+  load() { return this.going ??= (async () => {
+    const [info, bin, l] = await Promise.all([fetch(url('cars/cockpit.json')).then((r) => r.json()) as Promise<Info>, unzip('cars/cockpit.binz'), texture('cars/leather.webp', { wrap: true, aniso: 4 })]); l.wrapS = l.wrapT = THREE.MirroredRepeatWrapping; this.u.uLeather.value = l; this.info = info; this.eye.fromArray(info.eye); for (const k in info.parts) this.kit.set(k, decode(bin, info.parts[k]));
+    for (const [id, k] of [['fix', 'fix'], ['seats', 'seats'], ['wheel', 'wheel'], ['handL', 'hand'], ['handR', 'hand'], ['armL', 'arm'], ['armR', 'arm'], ['w0', 'wiper'], ['w1', 'wiper'], ['driver', 'driver']]) { const m = new THREE.Matrix4(), mesh = new THREE.Mesh(this.kit.get(k)!, mat({ name: 'cabin', vs: VS, fs: FS, u: { ...this.u, uM: { value: m } }, side: THREE.DoubleSide })); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; this.group.add(mesh); this.m.set(id, { mesh, m }); }
+    this.paintFace(9000); this.ready = true;
+  })(); }
+  /** 'in': the driver's own view; 'out': seen through the glass from outside, somebody at the wheel; 'off' */
+  show(how: 'in' | 'out' | 'off') { this.group.visible = this.ready && how !== 'off'; if (!this.ready) return; for (const [k, e] of this.m) e.mesh.visible = how === 'in' ? k !== 'driver' : !['fix', 'w0', 'w1', 'armL', 'armR'].includes(k); }
+
+  private dial(g: CanvasRenderingContext2D, x: number, y: number, r: number, n: number, sub: number, lab: (i: number) => string, a0: number, a1: number, red = 2, size = .22) {
+    for (let i = 0; i <= n * sub; i++) { const t = i / (n * sub), a = a0 + (a1 - a0) * t, big = i % sub === 0; g.strokeStyle = t >= red ? '#ff3a22' : '#f4f1e8'; g.lineWidth = big ? r * .035 : r * .014; g.beginPath(); g.moveTo(x + Math.cos(a) * r * .95, y + Math.sin(a) * r * .95); g.lineTo(x + Math.cos(a) * r * (big ? .82 : .88), y + Math.sin(a) * r * (big ? .82 : .88)); g.stroke(); if (big) { g.fillStyle = t >= red ? '#ff5a40' : '#f4f1e8'; g.font = `600 ${r * size}px "Barlow Condensed", "Arial Narrow", sans-serif`; g.fillText(lab(i / sub), x + Math.cos(a) * r * .66, y + Math.sin(a) * r * .66); } }
+  }
+  private A0 = Math.PI * .78; private A1 = Math.PI * 2.22; private C = { t: [512, 182, 139], v: [284, 196, 109], g: [740, 196, 109], o: [112, 220, 79], f: [912, 220, 79] } as Record<string, [number, number, number]>;
+  private paintFace(red: number) {
+    const g = this.face.getContext('2d')!; g.fillStyle = '#020303'; g.fillRect(0, 0, W, Hh); g.textAlign = 'center'; g.textBaseline = 'middle'; const { A0, A1, C } = this, top = Math.ceil(red / 1000) + 1; this.dial(g, ...C.t, top, 5, (i) => String(i), A0, A1, red / 1000 / top); g.fillStyle = '#9d998e'; g.font = '500 15px "Barlow Condensed", sans-serif'; g.fillText('1000 rpm', C.t[0], C.t[1] - 44);
+    this.dial(g, ...C.v, 7, 4, (i) => String(i * 50), A0, A1, 2, .2); this.dial(g, ...C.o, 4, 2, (i) => ['60', '', '100', '', '140'][i], Math.PI * .9, Math.PI * 2.1, .88, .24); this.dial(g, ...C.f, 4, 2, (i) => ['0', '', '1/2', '', '1'][i], Math.PI * .9, Math.PI * 2.1, 2, .26); g.fillStyle = '#9d998e'; g.font = '500 13px "Barlow Condensed", sans-serif'; g.fillText('oil', C.o[0], C.o[1] + 40); g.fillText('fuel', C.f[0], C.f[1] + 40);
+  }
+  private needle(g: CanvasRenderingContext2D, [x, y, r]: [number, number, number], t: number, a0 = this.A0, a1 = this.A1) { const a = a0 + (a1 - a0) * Math.max(0, Math.min(1.02, t)); g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = '#ff5a1f'; g.beginPath(); g.moveTo(-r * .16, -r * .032); g.lineTo(r * .86, -r * .010); g.lineTo(r * .86, r * .010); g.lineTo(-r * .16, r * .032); g.fill(); g.restore(); g.fillStyle = '#15171a'; g.beginPath(); g.arc(x, y, r * .15, 0, 7); g.fill(); }
+  private draw(o: Read, route: Route | null, extra: string[]) {
+    const g = this.dials.getContext('2d')!, C = this.C; if (this.key !== String(o.red)) { this.key = String(o.red); this.paintFace(o.red); } g.drawImage(this.face, 0, 0); g.textAlign = 'center'; g.textBaseline = 'middle'; const top = Math.ceil(o.red / 1000) + 1; g.fillStyle = '#f7f4ec'; g.font = '700 58px "Barlow Condensed", "Arial Narrow", sans-serif'; g.fillText(o.gear, C.t[0], C.t[1] + 78); this.needle(g, C.t, this.nr / 1000 / top);
+    g.font = '700 34px "Barlow Condensed", "Arial Narrow", sans-serif'; g.fillText(String(Math.round(this.ns)), C.v[0], C.v[1] + 56); g.fillStyle = '#9d998e'; g.font = '500 14px "Barlow Condensed", sans-serif'; g.fillText(o.unit, C.v[0], C.v[1] + 80); this.needle(g, C.v, this.ns / 350); this.needle(g, C.o, (this.temp - 60) / 80, Math.PI * .9, Math.PI * 2.1); this.needle(g, C.f, .82 - (o.metres % 400000) / 600000, Math.PI * .9, Math.PI * 2.1);
+    g.strokeStyle = '#2b2f33'; g.lineWidth = 2; g.beginPath(); g.arc(C.g[0], C.g[1], C.g[2] * .93, 0, 7); g.stroke(); extra.forEach((s, i) => { g.fillStyle = i ? '#b9b5a9' : '#ff8a3c'; g.font = `${i ? 500 : 700} ${i ? 26 : 44}px "Barlow Condensed", "Arial Narrow", sans-serif`; g.fillText(s, C.g[0], C.g[1] - 34 + i * 40); }); if (o.nrLim) { g.fillStyle = '#ff2a18'; g.beginPath(); g.arc(C.t[0], C.t[1] - 78, 9, 0, 7); g.fill(); } this.dt.needsUpdate = true;
+    // the map: the road ahead, heading up
+    const s = this.scr.getContext('2d')!; s.setTransform(1, 0, 0, 1, 0, 0); s.fillStyle = '#0c1613'; s.fillRect(0, 0, RX, RY); s.save(); s.translate(RX * .5, RY * .74); s.rotate(o.yaw + Math.PI); const k = .36; s.scale(k, k); s.translate(-o.x, -o.z); s.lineCap = s.lineJoin = 'round'; for (const [c, lw] of [['#31453d', 34], ['#dfe6df', 20]] as const) for (const r of this.w.roads) { s.strokeStyle = c; s.lineWidth = lw; s.beginPath(); let on = false; for (let i = 0; i <= r.n; i += 3) { const j = i % r.n; if (i >= r.n && !r.closed) break; if (Math.abs(r.x[j] - o.x) + Math.abs(r.z[j] - o.z) > 1250) { on = false; continue; } if (on) s.lineTo(r.x[j], r.z[j]); else s.moveTo(r.x[j], r.z[j]); on = true; } s.stroke(); }
+    if (route) { const p = route.path, f = p.find(o.x, o.z); s.strokeStyle = '#ff8a3c'; s.lineWidth = 22; s.beginPath(); for (let q = 0; q < 900; q += 12) { if (!p.closed && f.s + q > p.len) break; const a = p.at(f.s + q, 0); if (q) s.lineTo(a.x, a.z); else s.moveTo(a.x, a.z); } s.stroke(); } s.restore(); s.fillStyle = '#ff8a3c'; s.strokeStyle = '#fff'; s.lineWidth = 3; s.beginPath(); s.moveTo(RX * .5, RY * .74 - 17); s.lineTo(RX * .5 + 12, RY * .74 + 13); s.lineTo(RX * .5, RY * .74 + 6); s.lineTo(RX * .5 - 12, RY * .74 + 13); s.closePath(); s.stroke(); s.fill(); this.st.needsUpdate = true;
+  }
+  private A = new THREE.Matrix4(); private B = new THREE.Matrix4(); private v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  /** everything that moves: wheel, hands and sleeves, needles, wipers */
+  update(o: Read, route: Route | null, extra: string[], wipe: [number, number], inside: boolean) {
+    if (!this.ready || !this.group.visible) return; const { A, B, m } = this, q = 1 - Math.exp(-o.dt * 14); this.nr += (o.rpm - this.nr) * q; this.ns += (Math.abs(o.v) - this.ns) * q; this.temp += (92 + o.rpm / 900 - this.temp) * Math.min(1, o.dt * .02 + (this.temp < 80 ? o.dt * .3 : 0)); this.ang += (o.steer * 9.5 - this.ang) * (1 - Math.exp(-o.dt * 18)); const [wx, wy, wz] = this.info.wheel;
+    const col = A.makeTranslation(wx, wy, wz).multiply(B.makeRotationX(.3665)); m.get('wheel')!.m.copy(col).multiply(B.makeRotationZ(this.ang)); const ha = Math.max(-2, Math.min(2, this.ang)); const H = new THREE.Matrix4().copy(col).multiply(B.makeRotationZ(ha));
+    for (const [h, a, sg] of [['handL', 'armL', 1], ['handR', 'armR', -1]] as const) { const M = m.get(h)!.m.copy(H).multiply(B.makeScale(sg, 1, 1)).multiply(B.makeTranslation(.181, .02, 0)); if (!inside) continue; const [p, e, x, z] = this.v; p.set(.0535, -.060, -.079).applyMatrix4(M); e.set(wx + sg * .27, .60 + Math.max(0, p.y - .8) * .5, -.30).sub(p); const L = e.length(); e.normalize(); x.set(1, 0, 0).addScaledVector(e, -e.x).normalize(); z.crossVectors(x, e); m.get(a)!.m.makeBasis(x, e.multiplyScalar(L), z).setPosition(p); }
+    // blades lie on the glass: pivots at its foot, one plane
+    const n = new THREE.Vector3(0, .8968, .4425), s = new THREE.Vector3(0, .4425, -.8968), X = new THREE.Vector3(1, 0, 0); for (let i = 0; i < 2; i++) { const a = Math.PI - wipe[0], b = new THREE.Vector3().copy(X).multiplyScalar(Math.cos(a)).addScaledVector(s, Math.sin(a)), c = new THREE.Vector3().crossVectors(n, b); m.get('w' + i)!.m.makeBasis(c, n, b).setPosition(PIV[i] , .893, .815); } void wipe[1];
+    this.t += o.dt; if (inside && this.t > .033) { this.t = 0; this.draw(o, route, extra); }
+  }
+  /** what is behind, for the mirror */
+  back(r: THREE.WebGLRenderer, scenes: THREE.Scene[], car: THREE.Matrix4) { const c = this.mirCam; c.position.set(0, 1.12, -.6).applyMatrix4(car); const f = new THREE.Vector3(0, .02, -1).transformDirection(car), up = new THREE.Vector3(0, 1, 0).transformDirection(car); c.up.copy(up); c.lookAt(f.add(c.position)); c.updateMatrixWorld(); c.updateProjectionMatrix(); r.setRenderTarget(this.mirror); r.setClearColor(0, 1); r.clear(); for (const s of scenes) r.render(s, c); }
+}
+/** wiper pivots along the foot of the glass (car's own x, left +) */
+export const PIV = [.52, -.12];
