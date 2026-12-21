@@ -16,7 +16,7 @@ export class CarSim {
     const s = this.spec, sn = Math.sin(this.yaw), cs = Math.cos(this.yaw); let u = this.vx * sn + this.vz * cs, v = this.vx * -cs + this.vz * sn; const sp = Math.hypot(u, v); this.hit = this.w.near(this.x, this.z, 26);
     const d = this.hit ? Math.abs(this.hit.d) : 99, onRoad = d < ROAD_W + 0.25; this.off += ((onRoad ? 0 : d < ROAD_W + 1.6 ? 0.45 : 1) - this.off) * Math.min(1, dt * 14);
     // steering: the rack follows the hand; at speed the hand asks for as much lock as the tyres can use, and a little more
-    const aMax = s.grip * G * (this.wet ? 0.93 : 1.06), need = Math.atan((s.wb * aMax * 1.18) / Math.max(sp * sp, 1)) + 0.055, lock = Math.min(s.steer, need); let want = i.steer * lock; const beta = sp > 4 ? Math.atan2(v, Math.abs(u)) : 0; if (this.assist && u > 4) want += clamp(beta * 0.62 * this.assist, -0.42, 0.42); const rate = (i.steer === 0 ? 7 : 4.6) * dt * (0.35 + lock * 1.6); this.steer += clamp(want - this.steer, -rate, rate);
+    const aMax = s.grip * G * (this.wet ? 0.93 : 1.06), need = Math.atan((s.wb * aMax * 1.18) / Math.max(sp * sp, 1)) + 0.062 + 0.045 * clamp((50 - sp) / 22, 0, 1), lock = Math.min(s.steer, need); let want = i.steer * lock; const beta = sp > 4 ? Math.atan2(v, Math.abs(u)) : 0; if (this.assist && u > 4) want += clamp(beta * 0.62 * this.assist, -0.42, 0.42); const rate = (i.steer === 0 ? 7 : 4.6) * dt * (0.35 + lock * 1.6); this.steer += clamp(want - this.steer, -rate, rate);
     const a = s.wb * (1 - s.front), b = s.wb * s.front, Iz = s.mass * 1.62; const down = 0.5 * 1.2 * 0.9 * u * u * 0.55, W = this.air > 0.05 ? 0 : s.mass * G + down; const dW = s.mass * this.ax * s.h / s.wb; const Ff = Math.max(0, W * (1 - s.front) * 0 + W * s.front - dW), Fr = Math.max(0, W * (1 - s.front) + dW); const mu = s.grip * (1 - 0.42 * this.off) * (this.wet ? 0.93 : 1.06);
     // engine and gears
     const wr = 0.35, back = i.reverse === true && u < 2.5; const ratio = back ? 3.4 : s.gears[this.gear - 1]; const wh = Math.abs(u) / wr; let rpm = Math.max(950, wh * ratio * s.final * 9.549); if (this.gear === 1 && !back) rpm = Math.max(rpm, 950 + i.throttle * 3300 * Math.max(0, 1 - Math.abs(u) / 13)); this.shift = Math.max(0, this.shift - dt); this.rpm += (Math.min(rpm, s.redline * 1.01) - this.rpm) * Math.min(1, dt * 22);
@@ -48,6 +48,10 @@ export class CarSim {
   /** a shove from something solid: contact normal pointing away from it */
   hitBy(nx: number, nz: number, pen: number, vrel: number, px: number, pz: number, e = .3, share = 1) { this.x += nx * pen; this.z += nz * pen; if (vrel < 0) { const j = -(1 + e) * vrel * share; this.vx += nx * j; this.vz += nz * j; const rx = px - this.x, rz = pz - this.z; this.r += clamp((rz * nx - rx * nz) * j * .28, -1.4, 1.4); this.impact = Math.max(this.impact, Math.min(1, -vrel / 12)); } }
 }
+const G8 = [4.1, 2.62, 1.86, 1.42, 1.13, .92, .76, .62];
 export const SPECS: Record<string, Spec> = {
-  corvara: { mass: 1580, hp: 572, top: 92, grip: 1.22, front: .42, cda: .66, wb: 2.46, h: .44, redline: 7200, gears: [4.1, 2.62, 1.86, 1.42, 1.13, .92, .76, .62], final: 3.45, brake: 1.25, steer: .58 },
+  corvara: { mass: 1580, hp: 572, top: 90, grip: 1.22, front: .42, cda: .66, wb: 2.46, h: .44, redline: 7200, gears: G8, final: 3.45, brake: 1.25, steer: .58 },
+  kaido: { mass: 1490, hp: 430, top: 78, grip: 1.13, front: .54, cda: .70, wb: 2.61, h: .47, redline: 8000, gears: [3.8, 2.4, 1.72, 1.32, 1.06, .86], final: 4.0, brake: 1.12, steer: .60 },
+  brenner: { mass: 1890, hp: 625, top: 86, grip: 1.16, front: .53, cda: .72, wb: 2.84, h: .50, redline: 6900, gears: G8, final: 3.2, brake: 1.18, steer: .56 },
+  falco: { mass: 1420, hp: 640, top: 96, grip: 1.31, front: .41, cda: .70, wb: 2.63, h: .39, redline: 8600, gears: [3.9, 2.52, 1.84, 1.44, 1.17, .97, .79], final: 4.1, brake: 1.36, steer: .55 },
 };

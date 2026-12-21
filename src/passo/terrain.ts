@@ -12,7 +12,7 @@ void main() {
   layer(vP.xz, 0., .42, c, n); layer(vP.xz, 1., .5, c1, n1); float pat = vn(vP.xz * .31) * .6 + vn(vP.xz * 1.3) * .4;
   float moss = sat(smoothstep(.62, .30, wood) + smoothstep(12.5, 8.5, d) * .95 + smoothstep(.50, .78, pat) * .75); moss = smoothstep(.0, 1., moss + (n1.z - n.z) * .5); c = mix(c, c1, moss); n = mix(n, n1, moss);
   float steep = smoothstep(.80, .62, N.y + (pat - .5) * .16); if (steep > .01) { vec3 w = pow(abs(N), vec3(3.)); w /= w.x + w.z + .001; vec3 rc = tap(uGroundC, vP.zy * .2, 2.).rgb * w.x + tap(uGroundC, vP.xy * .2, 2.).rgb * w.z; c = mix(c, rc, steep); n = mix(n, tap(uGroundN, vP.zy * .2, 2.).xyz, steep * .6); }
-  float grav = smoothstep(8.1, 6.5, d + (pat - .5) * 2.6); if (grav > .01) { vec3 gc, gn; layer(vP.xz, 3., .62, gc, gn); grav = smoothstep(.2, .8, grav + (gn.z - n.z) * .6); c = mix(c, gc * .8, grav); n = mix(n, gn, grav); }
+  float grav = smoothstep(8.1, 6.5, d + (pat - .5) * 2.6); if (grav > .01) { vec3 gc, gn; layer(vP.xz, 3., 1.15, gc, gn); grav = smoothstep(.2, .8, grav + (gn.z - n.z) * .6); c = mix(c, gc * vec3(.62, .58, .52), grav); n = mix(n, gn, grav); }
   vec2 b = (n.xy * 2. - 1.) * mix(1.25, .3, far); N = normalize(N + vec3(b.x, 0., -b.y));
   // from afar the ground under the wood is its canopy
   float can = smoothstep(420., 640., dc) * wood; c = mix(c, vec3(.032, .058, .022) * (.55 + .9 * vn(vP.xz * .16)), can); float hi = smoothstep(330., 420., vP.y + 40. * vn(vP.xz * .02)); c = mix(c, vec3(.23, .215, .195) * (.7 + .6 * vn(vP.xz * .05 + vP.y * .06)), hi * far);

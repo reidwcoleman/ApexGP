@@ -24,7 +24,7 @@ float sunShadow(vec3 P, vec3 N) {
   if (uShOn < .5) return 1.;
   vec4 q = uShM * vec4(P + N * .06 + uSunD * .05, 1.); vec3 c = q.xyz; vec2 e = abs(c.xy - .5);
   if (max(e.x, e.y) > .496 || c.z > 1.) return .62;
-  float a = ign(gl_FragCoord.xy) * 6.2832, s = 0.; vec2 r = vec2(cos(a), sin(a)) * (1.7 / 2048.);
+  float a = ign(gl_FragCoord.xy) * 6.2832, s = 0.; vec2 r = vec2(cos(a), sin(a)) * (1.4 / 1536.);
   s += texture(uShadow, vec3(c.xy + r, c.z - .0006)); s += texture(uShadow, vec3(c.xy - r, c.z - .0006)); s += texture(uShadow, vec3(c.xy + vec2(-r.y, r.x) * 2., c.z - .0008)); s += texture(uShadow, vec3(c.xy - vec2(-r.y, r.x) * 2., c.z - .0008));
   return mix(.62, s * .25, 1. - smoothstep(.42, .496, max(e.x, e.y)));
 }
@@ -47,7 +47,7 @@ vec3 envCol(vec3 R, float rough, float can, vec3 T, float s, float lat, vec3 gnd
 }
 vec3 lamps(vec3 P, vec3 N, float wrap) {
   vec3 L = vec3(0.);
-  for (int i = 0; i < 10; i++) { if (i >= uLampN) break; vec3 d = uLampP[i].xyz - P; float r2 = dot(d, d), R = uLampP[i].w; if (r2 > R * R) continue; float r = sqrt(r2); d /= r; float c = dot(-d, uLampD[i].xyz); float spot = uLampD[i].w > 0. ? smoothstep(uLampD[i].w, mix(uLampD[i].w, 1., .55), c) : smoothstep(-.2, 1., c); float f = sat(1. - r2 / (R * R)); L += uLampC[i] * spot * sat((dot(N, d) + wrap) / (1. + wrap)) * f * f / (1. + r2 * .035); }
+  for (int i = 0; i < 10; i++) { if (i >= uLampN) break; vec3 d = uLampP[i].xyz - P; float r2 = dot(d, d), R = uLampP[i].w; if (r2 > R * R) continue; float r = sqrt(r2); d /= r; float c = dot(-d, uLampD[i].xyz); float spot = uLampD[i].w > 0. ? smoothstep(uLampD[i].w, mix(uLampD[i].w, 1., .75), c) * (uLampD[i].w > .5 ? 1. - .88 * smoothstep(.015, .13, -d.y) : 1.) : smoothstep(-.2, 1., c); float f = sat(1. - r2 / (R * R)); L += uLampC[i] * spot * sat((dot(N, d) + wrap) / (1. + wrap)) * f * f / (1. + r2 * .035); }
   return L;
 }
 vec3 fogged(vec3 c, vec3 P) {

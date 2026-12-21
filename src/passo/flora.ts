@@ -143,8 +143,8 @@ export class Flora {
     const key = i * 8192 + j; let l = this.lows.get(key); if (l) return l; l = []; this.lows.set(key, l); if (this.lows.size > 900) this.lows.delete(this.lows.keys().next().value!); const w = this.w, S = 16, x0 = i * S - HALF, z0 = j * S - HALF, m = 14;
     for (let a = 0; a < m; a++) for (let b = 0; b < m; b++) {
       const u = i * 100 + a, v = j * 100 + b, r1 = hash(u + 3, v), r2 = hash(u, v + 9), r3 = hash(u + 13, v - 7), x = x0 + (a + r1) * S / m, z = z0 + (b + r2) * S / m, d = w.dist(x, z); if (d < ROAD_W + 1.15 || w.nature(x, z) < LAKE.y + 0.3) continue; const f = w.wood(x, z), pat = vnoise(x / 7, z / 7);
-      let p = -1; if (d < 12) p = r3 < 0.62 ? (r3 < 0.32 ? 11 : 12) : r3 < 0.72 ? 13 : r3 < 0.79 ? 14 : r3 < 0.90 && d > 8.5 ? 10 : -1; else if (f > 0.35) p = pat + r3 * 0.9 > 0.62 ? (r3 < 0.6 ? 9 : 10) : r3 < 0.06 ? 13 : r3 < 0.12 && pat < 0 ? 11 : -1; else p = r3 < 0.55 ? 11 : r3 < 0.8 ? 12 : r3 < 0.9 ? 14 : 13; if (p < 0) continue;
-      l.push({ x, y: w.height(x, z) - 0.03, z, s: (0.65 + r1 * 0.7) * (d < 8 ? 0.62 : 1), r: r2 * 6.283, t: r3, p });
+      let p = -1; if (d < 12) p = r3 < 0.62 ? (r3 < 0.32 ? 11 : 12) : r3 < 0.72 ? 13 : r3 < 0.79 ? 14 : r3 < 0.90 && d > 8.5 ? 10 : -1; else if (f > 0.35) p = pat + r3 * 0.9 > 0.62 ? (r3 < 0.6 ? 9 : 10) : r3 < 0.06 ? 13 : r3 < 0.12 && pat < 0 ? 11 : -1; else p = r3 < 0.62 ? 11 : r3 < 0.88 ? 12 : r3 < 0.93 ? 14 : -1; if (p < 0) continue;
+      l.push({ x, y: w.height(x, z) - 0.03, z, s: (0.65 + r1 * 0.7) * (d < 8 ? 0.62 : f < 0.3 ? 0.72 : 1), r: r2 * 6.283, t: r3, p });
     }
     return l;
   }
@@ -160,10 +160,10 @@ export class Flora {
   private fr = new THREE.Frustum(); private pm = new THREE.Matrix4(); private sp = new THREE.Sphere(); private budget = 0;
   update(cam: THREE.PerspectiveCamera, shadow: boolean, prime = false) {
     if (!this.ready) return; const px = cam.position.x, pz = cam.position.z; this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const k = this.near, a = FADE.a * k, b = FADE.b * k, R = FADE.c + 7;
-    const c0 = Math.floor((px + HALF - R) / CH), c1 = Math.floor((px + HALF + R) / CH), d0 = Math.floor((pz + HALF - R) / CH), d1 = Math.floor((pz + HALF + R) / CH), sx = U.uSunD.value.x / Math.max(U.uSunD.value.y, 0.25) * 12, sz = U.uSunD.value.z / Math.max(U.uSunD.value.y, 0.25) * 12;
+    const cf = cam.matrixWorld.elements, cl = Math.hypot(cf[8], cf[10]) || 1, ax = px - cf[8] / cl * 40, az = pz - cf[10] / cl * 40; const c0 = Math.floor((px + HALF - R) / CH), c1 = Math.floor((px + HALF + R) / CH), d0 = Math.floor((pz + HALF - R) / CH), d1 = Math.floor((pz + HALF + R) / CH), sx = U.uSunD.value.x / Math.max(U.uSunD.value.y, 0.25) * 12, sz = U.uSunD.value.z / Math.max(U.uSunD.value.y, 0.25) * 12;
     for (let i = c0; i <= c1; i++) for (let j = d0; j <= d1; j++) for (const t of this.chunk(i, j)) {
       const dx = t.x - px, dz = t.z - pz, d2 = dx * dx + dz * dz; if (d2 > R * R) continue; const p = this.protos[t.p], d = Math.sqrt(d2), B = this.bat[t.p], tree = p.kind === 'tree';
-      if (shadow && p.kind !== 'low') { const ex = t.x - px - sx, ez = t.z - pz - sz; if (ex * ex + ez * ez < 78 * 78) this.cast[t.p].add(t, 0, 0); }
+      if (shadow && p.kind !== 'low') { const ex = t.x - ax - sx, ez = t.z - az - sz; if (ex * ex + ez * ez < 70 * 70) this.cast[t.p].add(t, 0, 0); }
       if (!tree && d > 95) continue; this.sp.center.set(t.x, t.y + p.h * t.s * .5, t.z); this.sp.radius = Math.max(p.h * .55, p.r) * t.s + 1; if (!this.fr.intersectsSphere(this.sp)) continue;
       if (tree || B.length > 2) { if (d < a + 3) B[0].add(t, 0, a); if (d > a - 3 && d < b + 3) B[1].add(t, a, b); if (d > b - 3) B[2].add(t, b, tree ? FADE.c : 90); } else { if (d < a + 3) B[0].add(t, 0, a); if (d > a - 3) B[1].add(t, a, 88); }
     }

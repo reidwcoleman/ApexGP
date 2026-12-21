@@ -148,13 +148,18 @@ class Body:
         """all the cuts in one boolean"""
         q = self.__dict__.pop('queue', [])
         if not q: return
-        V, F, mm = [], [], []
-        for c in q:
-            b = len(V); V += [tuple(v.co) for v in c.data.vertices]; F += [tuple(b + i for i in p.vertices) for p in c.data.polygons]; mm += [p.material_index for p in c.data.polygons]; bpy.data.objects.remove(c)
-        cutter = new_obj('cutters', V, F, mm)
-        md = self.ob.modifiers.new('b', 'BOOLEAN'); md.operation = 'DIFFERENCE'; md.object = cutter; md.solver = 'EXACT'; md.use_self = False
-        md.material_mode = 'INDEX'
-        baked(self.ob); bpy.data.objects.remove(cutter)
+        n0 = len(self.ob.data.polygons)
+        def go(cs):
+            V, F, mm = [], [], []
+            for c in cs: b = len(V); V += [tuple(v.co) for v in c.data.vertices]; F += [tuple(b + i for i in p.vertices) for p in c.data.polygons]; mm += [p.material_index for p in c.data.polygons]
+            cutter = new_obj('cutters', V, F, mm); bm = bmesh.new(); bm.from_mesh(cutter.data); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(cutter.data); bm.free(); old = self.ob.data.copy(); n = len(self.ob.data.polygons)
+            md = self.ob.modifiers.new('b', 'BOOLEAN'); md.operation = 'DIFFERENCE'; md.object = cutter; md.solver = 'EXACT'; md.use_self = False; md.material_mode = 'INDEX'; baked(self.ob); bpy.data.objects.remove(cutter); m = len(self.ob.data.polygons)
+            if m < n * 0.75: self.ob.data = old; return False
+            return True
+        # all the cuts in one boolean; when that goes wrong (it can, and leaves nothing), one at a time
+        if not go(q):
+            bad = [i for i, c in enumerate(q) if not go([c])]; print('cut one by one', len(q), 'failed', bad)
+        for c in q: bpy.data.objects.remove(c)
 
 
 # ------------------------------------------------------------------ parts

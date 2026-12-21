@@ -1633,3 +1633,18 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
 Players' ideas show on the games page (`#gh-ideas` in `play.html`), read from a gist. `tools/suggestions.mjs --board` (launchd
 `com.sportshub.ideas` on the Mac, every 10 minutes, from the copy in `~/.claude/hooks`) puts the clean ones there; swearing, links,
 contact details and people's names are held until `--show ID`, and `--hide ID` takes one off. `node tools/ideas-check.mjs` checks the page.
+
+## Passo Nero (`passo.html`, `src/passo`)
+
+A realistic wet-road driving game: five point-to-point races and a lap against seven rivals, or free roam over 16 km of mountain
+road with traffic, speed cameras and slides that pay. Everything seen is modelled, grown or baked in Blender
+(`tools/passo/blender`, headless `blender -b -P`): `cars.py` (four cars; `designs.py` holds their lines, `carlib.py` the workshop,
+`skin.py` the paint masks), `forest.py` (leaf atlas, ground and bark tiles) with `trees.py` (the trees), `props.py` (rails, signs,
+chalets), `extras.py` (plates, clouds). They write to `public/passo`.
+
+In the browser: `world.ts` is the map (roads, heights, woods, rails) and answers every "how high, which road" question; `pipeline.ts`
+draws a frame (solids, then the wet road reading them for its reflections, spray, TAA with per-car motion, shutter blur, bloom, film);
+`lit.ts` is the light every material shares; `sim.ts` the player's car, `rivals.ts` everyone else, `path.ts` the routes.
+
+Checks: `node tools/passo/look.mjs open "auto=1"` then `shot out.jpg` / `seq`, `node tools/passo/drive.mjs` (0-60, braking, grip, and
+all five races driven to the flag without a picture), `node tools/passo/perf.mjs`. URL: `?go=roam&s=1500`, `?go=salita`, `?look=notte`, `?q=low`, `?auto=1`.

@@ -32,7 +32,7 @@ float box(vec2 p, vec2 b) { vec2 q = abs(p) - b; return length(max(q, 0.)) + min
 void main() {
   float d = vR.x, s = vR.y; vec3 T = normalize(vec3(vR.z, 0., vR.w)), Rt = vec3(-T.z, 0., T.x), Ng = normalize(vG); float dc = distance(vP, cameraPosition), a = abs(d);
   vec2 p = vP.xz; float det = 1. - smoothstep(14., 70., dc); vec3 tx = texture(uGroundC, vec3(p * .667, 4.)).rgb, tn = texture(uGroundN, vec3(p * .667, 4.)).xyz; vec3 tx2 = texture(uGroundC, vec3(p.yx * .21, 4.)).rgb;
-  float m1 = vn(p * .11), m2 = vn(p * .7), m3 = vn(vec2(d * 1.6, s * .045)), m4 = vn(p * 2.9); vec3 c = mix(tx, tx2, .35) * (.82 + .42 * m1);
+  float m1 = vn(p * .11), m2 = vn(p * .7), m3 = vn(vec2(d * 1.6, s * .045)), m4 = vn(p * 2.9); vec3 c = mix(tx, tx2, .35) * (1.35 + .55 * m1);
   // two lanes of wheel tracks, polished and slightly sunk; tar-sealed cracks; an old repair here and there
   float lane = abs(a - 2.55), rut = exp(-pow((lane - .82) / .34, 2.)); c *= 1. + .16 * rut - .10 * smoothstep(.35, .0, abs(lane)) ; float jt = abs(d + .02 + .03 * m2) ; c *= 1. - .5 * smoothstep(.02, .006, jt);
   float patchy = step(.80, h21(vec2(floor(s / 23.), step(0., d) + 3.))) * smoothstep(.02, .0, box(vec2(mod(s, 23.) - 11., a - 2.6), vec2(4. + 5. * h21(vec2(floor(s / 23.), 9.)), 1.7))); c = mix(c, c * .62, patchy); float ck = abs(vn(vec2(s * .28, d * 1.1) + m4 * .16) - .5); c *= 1. - .55 * smoothstep(.012, .003, ck) * smoothstep(.55, .7, m1) * det;
@@ -48,7 +48,7 @@ void main() {
   if (uWet > .01) {
     vec3 Nr = normalize(N + noiseN(p, rough * .85)); vec3 R = reflect(-V, Nr); R.y = max(R.y, .012); R = normalize(R); float f = (.022 + .978 * pow(1. - nv, 5.)) ; f *= mix(.80, 1., pud) * film / (1. + rough * .9 * (1. - nv)); f = min(f, .88); vec3 env = envCol(R, rough, uCan * smoothstep(.15, .5, cover(p) + .1), T, s, d, uGnd * .4) * mix(1., occ, .7); vec4 h = trace(vP + Ng * .02, R, ign(gl_FragCoord.xy + 31.)); env = mix(env, h.rgb, h.a); o = mix(o, env, f);
     o += uSunC * sh * occ * ggx(N, normalize(V + uSunD), max(rough, .12)) * .05 * film;
-    vec3 Hl; for (int i = 0; i < 10; i++) { if (i >= uLampN) break; vec3 dl = uLampP[i].xyz - vP; float r2 = dot(dl, dl); if (r2 > uLampP[i].w * uLampP[i].w * 4.) continue; dl = normalize(dl); o += uLampC[i] * ggx(N, normalize(V + dl), max(rough, .16)) * .010 * film / (1. + r2 * .02) * (uLampD[i].w > 0. ? smoothstep(uLampD[i].w, 1., dot(-dl, uLampD[i].xyz)) : 1.); }
+    vec3 Hl; for (int i = 0; i < 10; i++) { if (i >= uLampN) break; vec3 dl = uLampP[i].xyz - vP; float r2 = dot(dl, dl); if (r2 > uLampP[i].w * uLampP[i].w * 4.) continue; dl = normalize(dl); o += uLampC[i] * ggx(N, normalize(V + dl), max(rough, .16)) * .010 * film / (1. + r2 * .02) * (uLampD[i].w > 0. ? smoothstep(uLampD[i].w, 1., dot(-dl, uLampD[i].xyz)) : 0.); }
   }
   oC = vec4(safe(fogged(o, vP)), 1.);
 }`;

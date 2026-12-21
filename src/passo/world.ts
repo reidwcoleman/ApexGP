@@ -47,7 +47,7 @@ function curve(ctrl: P3[], closed: boolean): { x: number[]; y: number[]; z: numb
   if (!closed) pts.push(ctrl[n - 1]);
   let x = pts.map((p) => p[0]), z = pts.map((p) => p[1]), y = pts.map((p) => p[2]);
   const relax = (a: number[], it: number, w: number) => { for (let k = 0; k < it; k++) { const b = a.slice(); const m = a.length; for (let i = closed ? 0 : 1; i < (closed ? m : m - 1); i++) b[i] = a[i] * (1 - w) + (a[(i + m - 1) % m] + a[(i + 1) % m]) * w * 0.5; a = b; } return a; };
-  x = relax(x, 14, 0.6); z = relax(z, 14, 0.6); y = relax(y, 260, 0.7);
+  x = relax(x, 14, 0.6); z = relax(z, 14, 0.6); y = relax(y, 900, 0.9);
   return { x, y, z };
 }
 

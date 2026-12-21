@@ -13,8 +13,8 @@ import { setShadowVP } from './carmesh';
 /** everything on screen but the cars and the words */
 export interface Quality { id: string; scale: number; steps: number; shadows: boolean; shadowEvery: number; far: number; low: number; near: number; taa: boolean; blur: boolean; bloom: boolean }
 export const QUALITY: Record<string, Quality> = {
-  high: { id: 'high', scale: 1, steps: 28, shadows: true, shadowEvery: 1, far: 640, low: 46, near: 1, taa: true, blur: true, bloom: true },
-  medium: { id: 'medium', scale: .85, steps: 20, shadows: true, shadowEvery: 2, far: 520, low: 34, near: .75, taa: true, blur: true, bloom: true },
+  high: { id: 'high', scale: 1, steps: 28, shadows: true, shadowEvery: 2, far: 640, low: 46, near: 1, taa: true, blur: true, bloom: true },
+  medium: { id: 'medium', scale: .85, steps: 20, shadows: true, shadowEvery: 3, far: 520, low: 34, near: .75, taa: true, blur: true, bloom: true },
   low: { id: 'low', scale: .62, steps: 12, shadows: false, shadowEvery: 4, far: 400, low: 22, near: .45, taa: true, blur: false, bloom: true },
 };
 export class Stage {
@@ -30,5 +30,5 @@ export class Stage {
   quality(q: Quality) { this.q = q; const p = this.pipe; p.scale = q.scale; p.steps = q.steps; p.shadowEvery = q.shadowEvery; p.taa = q.taa; p.blur = q.blur ? 1 : 0; p.bloomOn = q.bloom; if (this.flora?.impMat) { this.flora.far = q.far; this.flora.impMat.uniforms.uFar.value = q.far; this.flora.lowR = q.low; this.flora.near = q.near; } }
   resize() { const w = innerWidth, h = innerHeight, k = Math.min(devicePixelRatio || 1, 1.5); let W = w * k, H = h * k; const cap = 2.1e6; const s = Math.min(1, Math.sqrt(cap / (W * H))); W = Math.round(W * s); H = Math.round(H * s); this.r.setSize(W, H, false); this.cam.aspect = w / h; this.pipe.resize(W, H); }
   prime(x: number, z: number) { this.terrain.update(x, z, true); const c = this.cam; void c; }
-  frame(dt: number, vel: THREE.Vector3, prime = false) { const c = this.cam; c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert(); this.terrain.update(c.position.x, c.position.z, prime); this.props.cull(c.position.x, c.position.z); this.props.eye.value.copy(c.position); this.flora.update(c, U.uShOn.value > .5, prime); this.fx.update(dt, c.position, vel, this.w.height(c.position.x, c.position.z)); U.uFog.value.z = this.w.nature(c.position.x, c.position.z); this.pipe.render(c, dt); }
+  frame(dt: number, vel: THREE.Vector3, prime = false) { const c = this.cam; c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert(); this.terrain.update(c.position.x, c.position.z, prime); this.props.cull(c.position.x, c.position.z); this.props.eye.value.copy(c.position); this.flora.update(c, U.uShOn.value > .5 && this.pipe.shadowDue(1), prime); this.fx.update(dt, c.position, vel, this.w.height(c.position.x, c.position.z)); U.uFog.value.z = this.w.nature(c.position.x, c.position.z); this.pipe.render(c, dt); }
 }

@@ -16,7 +16,7 @@ FONT = '/System/Library/Fonts/Supplemental/'
 def uv_of(p, n, c):
     if n.y < -0.42 and c.y < -1.72: return ((2048 + (p.x + 1) * 1024) / 4096, (1434 - p.z * 1024) / 2048)
     if n.y > 0.42 and c.y > 1.45: return (((-p.x + 1) * 480) / 4096, (2016 - p.z * 480) / 2048)
-    if n.z > 0.72 or (abs(n.x) < 0.45 and n.z > 0): return ((p.y + 2.5) * 409.6 / 4096, (573 + (p.x + 1) * 409.5) / 2048)
+    if (n.z > 0.72 and not (abs(n.x) > 0.36 and c.z > 0.8 and abs(c.x) > 0.36 and abs(n.y) < 0.6)) or (abs(n.x) < 0.45 and n.z > 0): return ((p.y + 2.5) * 409.6 / 4096, (573 + (p.x + 1) * 409.5) / 2048)
     return ((p.y + 2.5) * 409.6 / 4096, (573 - p.z * 409.6) / 2048)
 
 def clear():
@@ -225,7 +225,7 @@ def kaido(s, q):
     if q:
         P.add(text(B, 'KAIDO', .052, 0, .795, lift=.004 - .028 + .034, spacing=1.35, font=FONT + 'Arial Bold Italic.ttf'), 30, 'letter'); plate(P, B, 0, .50, yT + .008)
         P.add(prism([(-.60, .165), (.60, .165), (.56, .27), (-.56, .27)], 'y', yT + .035, yT + .10, .006), 30, 'plastic')
-        exhaust(P, .50, .235, yT - .035, .062, .062, .2, 2.0, False); exhaust(P, .50, .235, yT - .03, .052, .052, .2, 2.0, False)
+        exhaust(P, .50, .262, yT + .01, .060, .060, .2, 2.0, False)
         for sg in (1, -1):
             c = Vector((sg * .62, yN - .135, .665))
             for dx in (-.078, .078): disc(P, c + Vector((dx, .012 - .04 * abs(dx + sg * .1), 0)), (sg * .1, 1, 0), .046, 'head', .01, 24)
@@ -278,7 +278,7 @@ def brenner(s, q):
     if q:
         B.cut(prism(rrect(0, .575, .62, .165, .03), 'y', yT - .4, yT + .045, .008, 2), 'paint'); B.cut(prism([(-.56, .10), (.56, .10), (.52, .36), (-.52, .36)], 'y', yT - .4, yT + .16, .01, 2), 'plastic')
         for sg in (1, -1):
-            B.cut(prism(rrect(sg * .17, .60, .27, .23, .07), 'y', yN - .14, yN + .4, .008, 2), 'gloss'); B.cut(prism([(sg * .40, .20), (sg * .74, .20), (sg * .76, .36), (sg * .48, .36)], 'y', yN - .22, yN + .4, .01, 2), 'plastic')
+            B.cut(prism(rrect(sg * .17, .60, .27, .23, .07), 'y', yN - .24, yN + .4, .008, 2), 'gloss'); B.cut(prism([(sg * .40, .20), (sg * .74, .20), (sg * .76, .36), (sg * .48, .36)], 'y', yN - .22, yN + .4, .01, 2), 'plastic')
         B.cut(prism(rrect(0, .27, .62, .15, .03), 'y', yN - .14, yN + .4, .01, 2), 'plastic'); lips(P, B, s, 40 if q > 1 else 20)
     B.commit()
     if q: band(P, B, -.86, .86, 0, .115, .002, 'gloss', 60, 4, zfn=lambda x: .825 + .02 * (abs(x) / .86) ** 2, hfn=lambda x: .035 + .08 * ss_(.30, .52, abs(x)))
@@ -288,10 +288,10 @@ def brenner(s, q):
     if q:
         plate(P, B, 0, .575, yT + .012); P.add(text(B, 'BRENNER', .034, 0, .826, lift=.005, spacing=1.8, font=FONT + 'Futura.ttc'), 30, 'letter')
         for sg in (1, -1):
-            for x in (.40, .53): exhaust(P, sg * x, .285, yT - .01, .056, .056, .2, 2.0, False)
+            for x in (.40, .53): exhaust(P, sg * x, .315, yT + .045, .050, .050, .2, 2.0, False)
         for x in (-.26, -.09, .09, .26): P.add(prism([(yT + .05, .17), (yT + .3, .14), (yT + .3, .30), (yT + .10, .32)], 'x', x - .005, x + .005), 30, 'plastic')
         for sg in (1, -1):
-            for k in range(6): x = sg * (.075 + .038 * k); P.add(prism([(yN - .12, .50), (yN - .015 - .02 * k * .3, .52), (yN - .03 - .02 * k * .3, .69), (yN - .12, .70)], 'x', x - .006, x + .006), 30, 'chrome')
+            for k in range(6): x = sg * (.075 + .038 * k); fy = lambda z: B.front(x, z)[0].y - .012; P.add(prism([(yN - .30, .50), (fy(.505), .505), (fy(.60), .60), (fy(.695), .695), (yN - .30, .70)], 'x', x - .006, x + .006), 30, 'chrome')
             for x in (.50, .66): disc(P, B.front(sg * x, .665)[0] + Vector((0, .006, 0)), B.front(sg * x, .665)[1], .042, 'head', .006, 22); 
             band(P, B, *sorted((sg * .40, sg * .77)), 0, .115, .002, 'glass', 12, 4, zfn=lambda x: .665, face='front'); slats(P, B, sg * .46, sg * .72, .22, .35, 3, .10)
         # a ducktail lip
