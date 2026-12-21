@@ -34,7 +34,7 @@ void main() {
   vec2 p = vP.xz; float det = 1. - smoothstep(14., 70., dc); vec3 tx = texture(uGroundC, vec3(p * .667, 4.)).rgb, tn = texture(uGroundN, vec3(p * .667, 4.)).xyz; vec3 tx2 = texture(uGroundC, vec3(p.yx * .21, 4.)).rgb;
   float m1 = vn(p * .11), m2 = vn(p * .7), m3 = vn(vec2(d * 1.6, s * .045)), m4 = vn(p * 2.9); vec3 c = mix(tx, tx2, .35) * (1.35 + .55 * m1);
   // two lanes of wheel tracks, polished and slightly sunk; tar-sealed cracks; an old repair here and there
-  float lane = abs(a - 2.55), rut = exp(-pow((lane - .82) / .34, 2.)); c *= 1. + .16 * rut - .10 * smoothstep(.35, .0, abs(lane)) ; float jt = abs(d + .02 + .03 * m2) ; c *= 1. - .5 * smoothstep(.02, .006, jt);
+  float lane = abs(a - 2.55), rq = (lane - .82) / .34, rut = exp(-rq * rq); c *= 1. + .16 * rut - .10 * smoothstep(.35, .0, abs(lane)) ; float jt = abs(d + .02 + .03 * m2) ; c *= 1. - .5 * smoothstep(.02, .006, jt);
   float patchy = step(.80, h21(vec2(floor(s / 23.), step(0., d) + 3.))) * smoothstep(.02, .0, box(vec2(mod(s, 23.) - 11., a - 2.6), vec2(4. + 5. * h21(vec2(floor(s / 23.), 9.)), 1.7))); c = mix(c, c * .62, patchy); float ck = abs(vn(vec2(s * .28, d * 1.1) + m4 * .16) - .5); c *= 1. - .55 * smoothstep(.012, .003, ck) * smoothstep(.55, .7, m1) * det;
   // paint
   float aa = max(fwidth(d), .004), edge = smoothstep(.075 + aa, .075, abs(a - 5.02)) * (1. - vK.z * step(0., d) ) * (1. - vK.w * step(d, 0.)); float ds = mod(s, 9.); float ph = max(fwidth(s), .01); float cen = smoothstep(.065 + aa, .065, a) * smoothstep(0., ph, ds) * smoothstep(4.2 + ph, 4.2, ds) * (1. - max(vK.z, vK.w)); float wear = smoothstep(.12, .55, m4 * .5 + m2 * .35 + tn.z * .35); float pnt = max(edge, cen) * vK.y * wear; c = mix(c, vec3(.60, .60, .57) * (.8 + .3 * m2), pnt);
