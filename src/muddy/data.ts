@@ -6,7 +6,9 @@ export interface Player {
   /** 0–99 each. `skl` is the position's craft: accuracy, hands, blocking, rushing, tackling, cover, kicking */
   spd: number; pow: number; skl: number;
   /** season totals */
-  yds?: number; tds?: number; tkl?: number; int?: number;
+  yds?: number; tds?: number; tkl?: number; int?: number; gp?: number;
+  /** the office: wage, years left, morale and legs (0–100), weeks hurt, how good they could be, trained this week, year signed */
+  pay?: number; yrs?: number; mood?: number; fit?: number; out?: number; pot?: number; drilled?: boolean; blur?: number; scouted?: boolean; rookie?: boolean;
 }
 export interface Kit { helm: string; stripe: string; jersey: string; trim: string; pants: string; sock: string }
 export interface Club {
@@ -61,16 +63,20 @@ export function ovr(p: Player) {
   const w = WEIGHT[p.pos], s = SHAPE[p.pos];
   return Math.round(clamp((p.spd - s[0]) * w[0] + (p.pow - s[1]) * w[1] + (p.skl - s[2]) * w[2], 20, 99));
 }
+/** no two people in a list share a surname */
+export function distinct(list: Player[], taken: Player[] = []) { const names = new Set(taken.map((p) => p.last)); for (const p of list) { let n = 0; while (names.has(p.last) && n++ < 40) p.last = pickOf(LAST); names.add(p.last); } return list; }
 export function makeSquad(level: number): Player[] {
-  const used = new Set<number>();
+  const used = new Set<number>(), names = new Set<string>();
   return SLOTS.map((pos) => {
     const p = makePlayer(pos, level + bell() * 7);
     while (used.has(p.num)) p.num = (p.num % 99) + 1;
     used.add(p.num);
+    while (names.has(p.last)) p.last = pickOf(LAST); names.add(p.last);
     return p;
   });
 }
 const avg = (a: number[]) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+export const avgOf = avg;
 export const offence = (s: Player[]) => Math.round(avg(s.slice(0, 11).map((p) => ovr(p) * (p.pos === 'QB' ? 2 : 1))) * (11 / 12));
 export const defence = (s: Player[]) => Math.round(avg(s.slice(11, 22).map(ovr)));
 export const rating = (s: Player[]) => Math.round((offence(s) + defence(s)) / 2);

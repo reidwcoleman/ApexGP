@@ -2,7 +2,7 @@
 //   node tools/muddy/sim.mjs [games=40] [quarter=120]
 // Split over worker threads, one part of the games each.
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
-import { availableParallelism } from 'node:os';
+import { availableParallelism, loadavg } from 'node:os';
 import { Match } from '../../src/muddy/match.ts';
 import { CLUBS, makeSquad } from '../../src/muddy/data.ts';
 const N = +(process.argv[2] ?? 40), Q = +(process.argv[3] ?? 120);
@@ -32,7 +32,7 @@ return { T, res, evs, stuck, hot, bigD, real, ko };
 }
 if (!isMainThread) parentPort.postMessage(part(...workerData));
 else {
-const n = Math.max(1, Math.min(N, Math.floor(availableParallelism() / 2))), T = {}, res = {}, evs = {}, S = { stuck: 0, hot: 0, bigD: 0, real: 0 }, ko = [];
+const n = Math.max(1, Math.min(N, loadavg()[0] > availableParallelism() * 2 ? 3 : Math.floor(availableParallelism() / 2))), T = {}, res = {}, evs = {}, S = { stuck: 0, hot: 0, bigD: 0, real: 0 }, ko = [];
 const parts = await Promise.all(Array.from({ length: n }, (_, k) => new Promise((ok, no) => { const w = new Worker(new URL(import.meta.url), { workerData: [Math.floor(k * N / n), Math.floor((k + 1) * N / n)], argv: process.argv.slice(2) }); w.on('message', ok); w.on('error', no); })));
 for (const p of parts) { add(T, p.T); add(res, p.res); add(evs, p.evs); for (const k in S) S[k] += p[k]; ko.push(...p.ko); }
 const { stuck, hot, bigD, real } = S;
