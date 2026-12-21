@@ -99,10 +99,23 @@ const sn = await ev(() => {
 ok('scope comes up in a quarter second, magnified', sn.seen > 1 && sn.seen < 14 && Math.abs(sn.f.at(-1) - 66 / 4.2) < 0.4, `glass at frame ${sn.seen}, view ${sn.fov0.toFixed(0)}° to ${sn.f.at(-1)}°`);
 ok('the range finder reads true', Math.abs(parseInt(sn.read) - sn.d) < 4, `${sn.read}, really ${sn.d.toFixed(0)} m`);
 if (out) { await ev(() => { kf.noDraw = false; kf.frame(1 / 60); }); await w(300); await P.screenshot({ path: `${out}/scope.png` }); await ev(() => (kf.noDraw = true)); }
+// moving about with the glass up: nothing of your own in front of it, and the grass at your feet laid flat
+const mv = await ev(async () => { const a = kf.me, av = () => kf.av.get(a.id), bad = []; let clear = 99;
+  for (const [name, keys, n] of [['still', [], 20], ['forward', ['KeyW'], 40], ['left', ['KeyA'], 30], ['right', ['KeyD'], 30], ['back', ['KeyS'], 30], ['running', ['KeyW', 'ShiftLeft'], 40], ['jumping', ['KeyW', 'Space'], 50], ['crouched', ['KeyW', 'ControlLeft'], 40]]) {
+    for (const k of keys) kf.virtual.add(k);
+    for (let t = 0; t < n; t++) { kf.frame(1 / 60); if (!a.aim || kf.scopeK < 1) { bad.push(name + ': glass dropped'); break; } if (av()?.root.visible) { bad.push(name + ': body showing'); break; } if (kf.cam.position.distanceTo(kf.pivot) > 0.3) { bad.push(name + ': eye off the glass'); break; } clear = Math.min(clear, kf.clearR); }
+    for (const k of keys) kf.virtual.delete(k);
+  }
+  return [bad, clear]; });
+ok('walking, running, jumping and crouching with the scope up: nothing of yours in front of it', !mv[0].length && mv[1] > 20, mv[0].join('; ') + ` grass laid flat for ${mv[1].toFixed(0)} m`);
+await ev(() => { for (let n = 0; n < 6; n++) (onto(1.2 + (5 * 130 * 130) / (2 * 260 * 260)), kf.frame(1 / 60)); });
 const sh = await ev(() => { const l = []; const on = kf.snd.play.bind(kf.snd); kf.snd.play = (k, ...r) => (l.push(k), on(k, ...r)); const pit = kf.pitch; kf.virtual.add('Fire'); kf.frame(1 / 60); kf.virtual.delete('Fire'); let top = 0, up = 0; const E = document.querySelector('.scope'); for (let n = 0; n < 70; n++) { kf.frame(1 / 60); top = Math.max(top, kf.punch); if (!E.hidden) up++; } const r = { l, top, left: kf.punch, hp: V.hp + V.sh, up }; return r; });
 ok('it is heard, it kicks, and it settles', sh.l.includes('longsight') && sh.top > 0.01 && Math.abs(sh.left) < 0.002, `kick ${(sh.top * 57.3).toFixed(1)}°, after ${(sh.left * 57.3).toFixed(2)}°`);
 ok('aimed for the drop at 130 m, it lands', sh.hp < 200, `target ${sh.hp} of 200`);
 ok('the glass stays up long enough to see it land', sh.up > 25 && sh.up < 60, `${sh.up} frames`);
+// and putting it down: the view steps straight back out behind you, not out through your own head
+const un = await ev(() => { const a = kf.me; give('longsight'); kf.virtual.add('Aim'); for (let n = 0; n < 40; n++) kf.frame(1 / 60); kf.virtual.delete('Aim'); const d = []; for (let n = 0; n < 30; n++) { kf.frame(1 / 60); if (kf.scopeK <= 0) d.push(+kf.cam.position.distanceTo(kf.pivot).toFixed(2)); } return d; });
+ok('lowering the scope never leaves the camera inside you', un.length > 5 && Math.min(...un) > 1.5, `nearest ${Math.min(...un)} m`);
 ok('no errors', !errs.length, errs.slice(0, 3).join(' | '));
 if (out) {
   await ev(() => { kf.noDraw = false; kf.virtual.clear(); give('kestrel'); kf.m.byId.get(100).b.y = -50; });

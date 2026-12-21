@@ -660,7 +660,7 @@ export class Game {
         fx.flash(x, y, z, 22);
         if (mine && this.scopeK > 0) {
           // through the glass there's only a lick of flame and smoke rolling off the end
-          fx.burst(7, () => ({ x: x + dx * 1.6, y: y + dy * 1.6 - 0.12, z: z + dz * 1.6, vx: dx * 3 + (Math.random() - 0.5), vy: 0.5 + Math.random() * 0.6, vz: dz * 3 + (Math.random() - 0.5), life: 0.5 + Math.random() * 0.35, s0: 0.05, s1: 0.24, r: 0.8, g: 0.8, b: 0.84, a: 0.22, drag: 3 }));
+          fx.burst(3, () => ({ x: x + dx * 2.6, y: y + dy * 2.6 - 0.34, z: z + dz * 2.6, vx: dx * 4 + (Math.random() - 0.5) * 0.6, vy: -0.1 + Math.random() * 0.3, vz: dz * 4 + (Math.random() - 0.5) * 0.6, life: 0.28 + Math.random() * 0.15, s0: 0.04, s1: 0.16, r: 0.8, g: 0.8, b: 0.84, a: 0.1, drag: 3 }));
           break;
         }
         fx.muzzle(x, y, z, 1.9);
@@ -1569,8 +1569,10 @@ export class Game {
     const glass = aim && long && me.alive && this.cz > 0.6 && !dead, was = this.scopeK > 0;
     this.scopeK = clamp(this.scopeK + dt * (glass ? 1 / 0.17 : -1 / 0.1), 0, 1);
     const scoped = this.scopeK > 0 && long;
+    // magnified, the grass at your feet would be all there was to see
+    U.uClear.value = this.clearR = scoped ? 4 + 24 * (1 - (1 - this.scopeK) ** 2) : 0;
     if (scoped) this.fov = lerp(88 / W.zoom, 66 / W.zoom, 1 - (1 - this.scopeK) ** 3);
-    else if (was) this.fov = 52;
+    else if (was) (this.fov = 52), (this.popOut = true);
     else this.fov = damp(this.fov, want, aim ? 18 : 7, dt);
     this.cam.fov = this.fov;
     const S = this.w.solids, low = boat ? 1.75 : who.down ? 0.8 : who.slide > 0 ? 0.85 : who.crouch ? 1.2 : 1.58;
@@ -1611,6 +1613,7 @@ export class Game {
         const now = sides.map((q) => far2(p.x, p.z, q)), then = sp > 1.5 ? sides.map((q) => far2(p.x + gx, p.z + gz, q)) : now, a0 = Math.max(...now) * 0.9 - 0.05, a1 = Math.max(...then) * 0.9 - 0.05, k = sides.findIndex((_, n) => now[n] >= a0 && then[n] >= a1);
         softS = sides[k < 0 ? now.indexOf(Math.max(...now)) : k];
       }
+      if (this.popOut) this.sideL = softS;
       this.sideL = Math.min(hardS, damp(this.sideL, softS, softS < this.sideL ? 22 : 5, dt));
       p.addScaledVector(r, this.sideL);
       p.addScaledVector(up, S.sweep(p.x, p.y, p.z, up.x, up.y, up.z, rise, R, slim));
@@ -1640,6 +1643,7 @@ export class Game {
       S.near(ex, ez, 0.2, (q) => { if (!q.soft && slim(q) && ex > q.x0 - 0.2 && ex < q.x1 + 0.2 && ez > q.z0 - 0.2 && ez < q.z1 + 0.2 && ey > q.y0 - 0.2 && ey < q.y1 + 0.2) inside = true; });
       if (inside) L = Math.min(L, S.sweep(p.x, p.y, p.z, -f.x, -f.y, -f.z, L + 0.3, R));
       // eased in no faster than a quick step back, unless something solid says otherwise
+      if (this.popOut) (this.boomL = L), (this.popOut = false);
       this.boomL = Math.min(hard, Math.max(damp(this.boomL, L, L < this.boomL ? 26 : 5, dt), this.boomL - 13 * dt));
       p.addScaledVector(f, -this.boomL);
     }
@@ -1701,6 +1705,9 @@ export class Game {
     this.hud.scope(me.alive && scoped ? this.scopeK : 0, scoped ? { id: W.id, zoom: W.zoom, speed: W.speed ?? 0, fov: 66 / W.zoom, far, foe, x: this.lagX, y: this.lagY + this.punch * 60 } : null);
   }
   private scopeK = 0;
+  private popOut = false;
+  /** (for the tests) how far the grass is laid flat */
+  clearR = 0;
   private turnV = 0;
   private tiltV = 0;
   private swungYaw = 0;
@@ -1861,7 +1868,7 @@ export class Game {
       const g = o ?? new THREE.Mesh((this.bushG ??= bushGeo()), this.w.paint), av = this.av.get(a.id);
       if (!o) (g.castShadow = true), this.w.scene.add(g), this.bushes.set(a.id, g);
       const sp = Math.hypot(a.b.vx, a.b.vz);
-      g.visible = near(a.b.x, a.b.z, 200);
+      g.visible = near(a.b.x, a.b.z, 200) && !(a === me && this.scopeK > 0);
       g.position.set(a.b.x, a.b.y - (a.crouch ? 0.35 : 0) + Math.abs(Math.sin(t * 9)) * Math.min(0.12, sp * 0.02), a.b.z);
       g.rotation.set(Math.sin(t * 9) * Math.min(0.08, sp * 0.015), a.yaw, 0);
       if (av) av.root.visible = false;
@@ -1983,7 +1990,8 @@ export class Game {
         const v = Math.hypot(s.vx, s.vy, s.vz), dx = s.vx / v, dy = s.vy / v, dz = s.vz / v, L = Math.min(s.kind === 'longsight' ? 11 : 4, s.t * v), go = Math.min(s.t * v, v * dt);
         fx.now({ x: s.x - dx * L * 0.5, y: s.y - dy * L * 0.5, z: s.z - dz * L * 0.5, lx: dx * L, ly: dy * L, lz: dz * L, s0: s.kind === 'longsight' ? 0.05 : 0.035, kind: 3, r: 5, g: 4, b: 2.4 });
         // a thread of vapour hangs where it went
-        if (s.kind === 'longsight' && go > 0.2) fx.add({ x: s.x - dx * go * 0.5, y: s.y - dy * go * 0.5, z: s.z - dz * go * 0.5, lx: dx * go * 1.15, ly: dy * go * 1.15, lz: dz * go * 1.15, vy: 0.12, life: 0.75, s0: 0.035, s1: 0.0, kind: 3, r: 0.55, g: 0.62, b: 0.7, a: 0.55 });
+        // (not the first of it from your own barrel: you'd be looking straight down it)
+        if (s.kind === 'longsight' && go > 0.2 && !(s.by === this.me!.id && s.t * v < 45)) fx.add({ x: s.x - dx * go * 0.5, y: s.y - dy * go * 0.5, z: s.z - dz * go * 0.5, lx: dx * go * 1.15, ly: dy * go * 1.15, lz: dz * go * 1.15, vy: 0.12, life: 0.75, s0: 0.035, s1: 0.0, kind: 3, r: 0.55, g: 0.62, b: 0.7, a: 0.55 });
         // and one that only just misses is heard
         const me = this.me!;
         if (s.by !== me.id && !this.whizzed.has(s)) { const px = me.b.x - s.x, py = me.eye - s.y, pz = me.b.z - s.z, al = px * dx + py * dy + pz * dz; if (al < 0 && al > -v * dt - 3 && Math.hypot(px - dx * al, py - dy * al, pz - dz * al) < 5) this.whizzed.add(s), this.snd.play('whiz'); }

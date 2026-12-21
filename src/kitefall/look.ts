@@ -46,6 +46,8 @@ export const U = {
   uTile: { value: TILE.map((t) => 1 / t) },
   /** who is pushing through the grass */
   uBody: { value: new THREE.Vector3(0, -99, 0) },
+  /** through a scope, the grass this near the eye lies down out of the way (metres; 0: none does) */
+  uClear: { value: 0 },
 };
 
 export const ATMOS = /* glsl */ `

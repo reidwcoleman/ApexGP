@@ -393,13 +393,14 @@ export class Grass {
       const m = dress(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), {
         ground: true, key: 'grass' + ri,
         uniforms: { uGC: this.cam, uGR: { value: new THREE.Vector2(R, from) } },
-        vertHead: `uniform sampler2D uHeight; uniform sampler2D uTone; uniform sampler2D uSplat; uniform vec2 uGC; uniform vec2 uGR; uniform vec3 uBody; attribute vec4 aO; attribute vec2 aB; varying vec3 vG; varying float vT;
+        vertHead: `uniform sampler2D uHeight; uniform sampler2D uTone; uniform sampler2D uSplat; uniform vec2 uGC; uniform vec2 uGR; uniform vec3 uBody; uniform float uClear; attribute vec4 aO; attribute vec2 aB; varying vec3 vG; varying float vT;
           float ht( vec2 p ) { vec2 u = clamp( p + ${HALF}.0, vec2( 0.0 ), vec2( ${SIZE - 1}.0 ) ); ivec2 i = ivec2( u ); vec2 f = fract( u ); float a = texelFetch( uHeight, i, 0 ).r, b = texelFetch( uHeight, i + ivec2( 1, 0 ), 0 ).r, c = texelFetch( uHeight, i + ivec2( 0, 1 ), 0 ).r, d = texelFetch( uHeight, i + ivec2( 1, 1 ), 0 ).r;
             return f.x + f.y < 1.0 ? a + ( b - a ) * f.x + ( c - a ) * f.y : d + ( c - d ) * ( 1.0 - f.x ) + ( b - d ) * ( 1.0 - f.y ); }`,
         vert: `
           float W = uGR.x * 2.0; vec2 lo = uGC - uGR.x; vec2 at = lo + mod( aO.xy - lo, vec2( W ) );
           vec2 uvg = at / ${SIZE}.0 + 0.5; vec4 tn = texture2D( uTone, uvg ); float dist = distance( at, uGC );
           float keep = step( aO.z, tn.a * 1.15 ) * step( 0.06, tn.a ) * smoothstep( uGR.x, uGR.x * 0.8, dist + aO.w * 3.0 ) * ( uGR.y > 0.0 ? smoothstep( uGR.y - 2.0, uGR.y + 2.0, dist ) : 1.0 );
+          if ( uClear > 0.0 ) keep *= smoothstep( uClear * 0.5, uClear, dist );
           float patchy = texture2D( uTone, uvg * 7.0 ).g;
           float hgt = ( 0.2 + aO.w * 0.2 + patchy * 0.28 ) * ( 0.55 + tn.a * 0.6 ) * keep;
           float ca = cos( aO.w * 6.283 ), sa = sin( aO.w * 6.283 );
