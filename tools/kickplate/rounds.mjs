@@ -1,16 +1,17 @@
 // Kickplate, bots only and no picture, as fast as it goes: who wins, how, how long it takes, what they do.
-//   node tools/kickplate/rounds.mjs [rounds] [skill] [seed]   (V=1: a line a round)
+//   node tools/kickplate/rounds.mjs [rounds] [skill] [seed] [lodge]   (V=1: a line a round)
 import { build } from '../../src/kickplate/building.ts';
 import { Space } from '../../src/kickplate/space.ts';
 import { Match } from '../../src/kickplate/match.ts';
 import { Nav } from '../../src/kickplate/nav.ts';
 
-const [rounds = 20, skill = 0.5, seed = 1] = process.argv.slice(2).map(Number);
+const plan = process.argv.includes('lodge') ? 'lodge' : 'tannery';
+const [rounds = 20, skill = 0.5, seed = 1] = process.argv.slice(2).filter((a) => a !== plan).map(Number);
 const why = {}, site = {};
 let atkWins = 0, secs = 0, ticks = 0, spent = 0, stalls = 0, n = 0;
 const c = { shot: 0, hurt: 0, die: 0, blow: 0, big: 0, boards: 0, thing: 0, lift: 0, wall: 0, sheet: 0, head: 0, reactN: 0 };
 for (let k = 0; n < rounds; k++) {
-  const s = new Space(build());
+  const s = new Space(build(plan));
   let end = null, live = 0;
   const line = { lift: 0, big: 0 };
   const m = new Match(s, (e) => {

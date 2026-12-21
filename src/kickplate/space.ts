@@ -30,15 +30,21 @@ export type Struck =
   | { t: number; what: 'ground'; n: V3 };
 
 export class Space {
-  readonly boards: Boards[];
+  boards: Boards[];
   /** steel gates and the like put up by the players: solid boxes that come and go */
   readonly extra: Box[] = [];
 
-  readonly b: Building;
+  b: Building;
 
   constructor(b: Building) {
     this.b = b;
     this.boards = b.openings.map((o) => ({ o, up: 0, hp: [] }));
+  }
+  /** another building in its place: whoever holds this goes on holding it */
+  use(b: Building) {
+    this.b = b;
+    this.boards = b.openings.map((o) => ({ o, up: 0, hp: [] }));
+    this.extra.length = 0;
   }
 
   // ------------------------------------------------------------------ bodies

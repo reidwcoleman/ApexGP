@@ -202,7 +202,13 @@ export class Mind {
     }
     // a case on the move: everyone after it
     const gone = m.cases.find((c) => c.by >= 0);
-    if (gone) return this.go(m.nav.nearest(gone, 2), true);
+    if (gone) {
+      const o = m.minds.get(gone.by)?.goal;
+      // half of them after it, half to the door it is making for
+      if (o && a.id % 2 && dist(o, a.b) > 1.5 && dist(o, a.b) < dist(o, gone) + 6) return this.go(o, true);
+      if (dist(gone, a.b) < 2) { this.face(gone); return [0, 0]; }
+      return this.go(m.nav.nearest(gone, 2), true);
+    }
     if (person(a.who).tool === 'patch' && m.toolUse(a) && !(this.known && m.time - this.known.t < 5)) { m.work(a, m.toolUse(a), dt); return [0, 0]; }
     // heard or been told of someone near: the bold go and see, the rest watch that way
     const k = this.known && m.time - this.known.t < 6 ? this.known : null;
@@ -279,21 +285,42 @@ export class Mind {
       const goal = this.goal && this.path.length && this.goal.x + this.goal.z ? this.goal : this.wayOut();
       return this.go(goal, true);
     }
-    const near = m.cases.find((c) => c.by < 0 && Math.hypot(c.x - a.b.x, c.z - a.b.z) < 1.1 && Math.abs(c.y - a.b.y) < 0.6);
-    if (near && !(this.known && m.time - this.known.t < 0.8 && dist(this.known.p, a.b) < 5)) {
+    const mates = m.actors.filter((q) => q !== a && q.team === a.team && q.alive), left = m.actors.filter((q) => q.team !== a.team && q.alive).length;
+    // which case: the one they settled on, but one of them (more, with the numbers) keeps the other rooms busy
+    const free = m.cases.filter((q) => q.by < 0 && !q.out), other = m.cases[1 - m.focus], main = m.cases[m.focus];
+    const c = !free.length ? main : a.id % 5 === 4 && free.includes(other) && mates.length > 1 ? other : free.includes(main) ? main : free[0];
+    const quiet = (secs: number, r: number) => !(this.known && m.time - this.known.t < secs && dist(this.known.p, a.b) < r);
+    const near = free.find((q) => Math.hypot(q.x - a.b.x, q.z - a.b.z) < 1.1 && Math.abs(q.y - a.b.y) < 0.6);
+    // hands on it whenever nobody is actually shooting at them; with a friend covering, even then
+    if (near && (quiet(0.6, 6) || (a.job && mates.some((q) => dist(q.b, a.b) < 5)))) {
       const j = m.uses(a);
       if (j?.what.startsWith('lift')) { if (m.work(a, j, dt)) this.goal = null; a.crouch = true; return [0, 0]; }
     }
     if ((this.waitT -= dt) > 0) { this.watch(dt); return [0, 0]; }
-    // someone else has it: go with them
-    const moving = m.cases.find((c) => c.by >= 0 && c.by !== a.id);
-    if (moving) { const o = m.actors[moving.by]; if (dist(o.b, a.b) > 3) return this.go(m.nav.nearest(o.b, 1), true); this.watch(dt); return [0, 0]; }
-    const k = this.known && m.time - this.known.t < 5 ? this.known : null;
-    if (k && dist(k.p, a.b) < 7 && this.nerve > 0.35) {
+    // someone else has it: one ahead of them on the way out, the rest about them
+    const moving = m.cases.find((q) => q.by >= 0 && q.by !== a.id);
+    if (moving) {
+      const o = m.actors[moving.by], out = m.minds.get(o.id)?.goal, first = mates.concat(a).filter((q) => q !== o).sort((p, q) => p.id - q.id)[0] === a;
+      if (first && out && dist(out, a.b) > 2) return this.go(out, true);
+      if (dist(o.b, a.b) > 3) return this.go(m.nav.nearest(o.b, 1), true);
+      this.watch(dt);
+      return [0, 0];
+    }
+    // a friend has their hands on a case: stand off a little and look the other way
+    const lifting = mates.find((q) => q.job?.what.startsWith('lift'));
+    if (lifting && dist(lifting.b, a.b) < 7) {
+      const k = this.known && m.time - this.known.t < 4 ? this.known : null;
+      if (k) this.face(k.p); else this.watch(dt);
+      a.crouch = this.nerve < 0.5;
+      return dist(lifting.b, a.b) > 4 ? this.go(m.nav.nearest(lifting.b, 1), false) : [0, 0];
+    }
+    const k = this.known && m.time - this.known.t < 4 ? this.known : null, close = dist(c, a.b) < 4;
+    // after somebody they have heard: only the bold, and not when the case is right there
+    if (k && !close && dist(k.p, a.b) < 6 && this.nerve > 0.55) {
       if (dist(k.p, a.b) > 2) return this.go(m.nav.nearest(k.p, 1.4), false);
       this.known = null;
     }
-    const inside = !!roomAt(m.s.b.rooms, a.b.x, a.b.y, a.b.z), c = m.cases.filter((q) => q.by < 0 && !q.out).sort((p, q) => dist(p, a.b) - dist(q, a.b))[a.id % 2] ?? m.cases[0];
+    const inside = !!roomAt(m.s.b.rooms, a.b.x, a.b.y, a.b.z);
     // a charge of theirs is about to go: back from it, then in through the smoke of it
     const lit = m.things.find((t) => t.what === 'charge' && dist(t.p, a.b) < 3.2);
     if (lit) {
@@ -314,10 +341,9 @@ export class Mind {
       }
     }
     // not in alone: at the edge of the rooms, wait a little for whoever is coming, or for the charge
-    const mates = m.actors.filter((q) => q !== a && q.team === a.team && q.alive);
-    if (inside && !m.inSite(a.b) && m.clock > 45 && dist(c, a.b) < 9 && this.nerve < 0.85) {
-      const close = mates.filter((q) => dist(q.b, a.b) < 6.5).length;
-      if (close < Math.min(2, mates.length) && (this.holdT += dt) < 16) { this.watch(dt); a.crouch = this.nerve < 0.4; return [0, 0]; }
+    if (inside && !m.inSite(a.b) && m.clock > 45 && left > 1 && dist(c, a.b) < 9 && this.nerve < 0.85) {
+      const by = mates.filter((q) => dist(q.b, a.b) < 6.5).length;
+      if (by < Math.min(2, mates.length) && (this.holdT += dt) < 12) { this.watch(dt); a.crouch = this.nerve < 0.4; return [0, 0]; }
     }
     // smoke over the last of the way
     if (person(a.who).tool === 'gas' && a.tool > 0 && inside && dist(c, a.b) < 7 && m.s.sees(m.eye(a), { x: c.x, y: c.y + 0.8, z: c.z }) && !m.things.some((t) => t.what === 'gas')) {
@@ -360,7 +386,7 @@ export class Mind {
     let best: Node | null = null, bc = 1e9;
     const from = m.nav.nearest(a.b);
     if (!from) return null;
-    for (const [x, z] of [[10.5, -2], [4, 17.5], [17.5, 17.5], [24, 13], [-2, 4.5], [15.5, -2]]) {
+    for (const [x, z] of m.s.b.outs) {
       const n = m.nav.nearest({ x, y: 0, z });
       if (!n) continue;
       const p = m.nav.path(from, n, (p, q) => this.toll(p, q));

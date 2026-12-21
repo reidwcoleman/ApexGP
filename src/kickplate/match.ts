@@ -15,7 +15,7 @@ import { CROUCH, plankAt, PLANKS, PLANKS_ALL, Space, STAND, type Body, type Boar
  */
 export type Phase = 'ready' | 'prep' | 'live' | 'after' | 'over';
 export const TIME = { ready: 4, prep: 30, live: 170, after: 6 };
-export const LIFT = 3, BOARD = 1.5, SHEET = 2.2, FUSE = 2.4, WIN = 4;
+export const LIFT = 2.8, BOARD = 1.5, SHEET = 2.2, FUSE = 2.4, WIN = 4;
 
 export interface Actor {
   id: number;
@@ -81,6 +81,8 @@ export class Match {
   atk: 0 | 1 = 0;
   site!: Site;
   cases: Case[] = [];
+  /** the case the bots breaking in have settled on */
+  focus = 0;
   things: Thing[] = [];
   /** how hurt a cell of a wall is before it goes */
   private wear = new Map<string, number>();
@@ -133,6 +135,7 @@ export class Match {
     this.atk = (this.round % 2 === 1 ? 0 : 1) as 0 | 1;
     this.site = this.s.b.sites[Math.floor(this.rnd() * this.s.b.sites.length)];
     this.cases = this.site.spots.map(([x, y, z]) => ({ x, y, z, by: -1, out: false }));
+    this.focus = this.rnd() < 0.5 ? 0 : 1;
     this.things = [];
     this.wear.clear();
     this.sheets = [];
@@ -357,7 +360,7 @@ export class Match {
         const a = this.actors[c.by];
         c.x = a.b.x; c.y = a.b.y; c.z = a.b.z;
         // out: past the walls and with feet on something that is not the stair up the back
-        if (!roomAt(this.s.b.rooms, c.x, c.y, c.z) && (c.x < -1.2 || c.x > 23.2 || c.z < -1.2 || c.z > 16.6)) {
+        if (!roomAt(this.s.b.rooms, c.x, c.y, c.z) && (c.x < -1.2 || c.x > this.s.b.W + 1.2 || c.z < -1.2 || c.z > this.s.b.D + 1.6)) {
           c.out = true;
           a.points += 200;
           this.emit({ t: 'case', n, by: -2, p: { x: c.x, y: c.y, z: c.z } });
@@ -703,7 +706,7 @@ export class Match {
   private stepT = new Map<number, number>();
   walk(a: Actor, wx: number, wz: number, dt: number) {
     const p = person(a.who), g = this.gun(a);
-    const top = (a.crouch ? 1.5 : a.aim ? 1.7 : a.run && a.has < 0 ? 4.9 : 2.9) * p.speed * g.speed * (a.stagger > 0 ? 0.5 : 1) * (a.has >= 0 ? 0.86 : 1);
+    const top = (a.crouch ? 1.5 : a.aim ? 1.7 : a.run && a.has < 0 ? 4.9 : 2.9) * p.speed * g.speed * (a.stagger > 0 ? 0.5 : 1) * (a.has >= 0 ? 0.8 : 1);
     const l = Math.hypot(wx, wz) || 1, k = 1 - Math.exp(-dt * (a.b.grounded ? 11 : 1.5));
     a.b.vx += ((wx / Math.max(1, l)) * top - a.b.vx) * k;
     a.b.vz += ((wz / Math.max(1, l)) * top - a.b.vz) * k;
@@ -711,6 +714,9 @@ export class Match {
     if (want < a.b.h) a.b.h = Math.max(want, a.b.h - dt * 3.4);
     else if (want > a.b.h && this.s.fits(a.b.x, a.b.y, a.b.z, Math.min(STAND, a.b.h + dt * 3))) a.b.h = Math.min(want, a.b.h + dt * 3);
     const land = this.s.move(a.b, dt);
+    // (the world goes this far and no further)
+    a.b.x = Math.max(-13, Math.min(this.s.b.W + 13, a.b.x));
+    a.b.z = Math.max(-16.5, Math.min(this.s.b.D + 13, a.b.z));
     if (land > 7.5) this.hurt(a, null, (land - 7.5) * 16, 'limb', { x: 0, y: -1, z: 0 }, 'fall');
     const v = Math.hypot(a.b.vx, a.b.vz);
     if (v > 0.8 && a.b.grounded) {
