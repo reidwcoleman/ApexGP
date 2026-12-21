@@ -36,6 +36,7 @@ for (let r = 0; r < +rounds; r++) {
         else if (e.t === 'wall') e.kind === 'hole' ? c.holes++ : c.sheets++;
         else if (e.t === 'trip') e.on ? c.wires++ : e.bang && c.bangs++;
         else if (e.t === 'spot') c.spots++;
+        else if (e.t === 'uplink') { c.upEv = (c.upEv ?? 0) + 1; if (e.planted) c.planted = 1; if (e.work) c.works = (c.works ?? 0) + 1; if (e.carrier >= 0) c.carried = (c.carried ?? 0) + 1; if (!e.planted && e.at) c.drops = (c.drops ?? 0) + 1; }
         on(e);
       };
     }
@@ -119,7 +120,7 @@ for (let r = 0; r < +rounds; r++) {
     return { ...st, ev, round: m.round, room: m.obj?.name, doors: m.obj?.doors.length, winner: e?.winner, atk: m.atk, why: e?.msg, a: alive(m.atk), d: alive(1 - m.atk), prog: +m.secureProg.toFixed(2), guard };
   });
   res.push(out);
-  console.log(`round ${String(out.round).padStart(2)} ${String(out.room).padEnd(10)} doors ${out.doors} boarded ${out.maxBars}${out.prepKick ? ' (own boards lost ' + out.prepKick + ')' : ''} | ${out.winner === out.atk ? 'ATTACK' : 'DEFEND'} wins: ${out.why} after ${out.live.toFixed(0)}s, left ${out.a} v ${out.d} | first blood ${out.firstContact.toFixed(0)}s charge ${out.breachAt.toFixed(0)}s in room ${out.enterAt.toFixed(0)}s | down ${out.ev.downs} up ${out.ev.ups} holes ${out.ev.holes} steel ${out.ev.sheets} wires ${out.ev.wires}/${out.ev.bangs} cams shot ${out.ev.cams}/${out.ev.camN ?? ''} spots ${out.ev.spots}${out.stalls.length ? ' | STALLED: ' + out.stalls.join('; ') : ''}`);
+  console.log(`round ${String(out.round).padStart(2)} ${String(out.room).padEnd(10)} doors ${out.doors} boarded ${out.maxBars}${out.prepKick ? ' (own boards lost ' + out.prepKick + ')' : ''} | ${out.winner === out.atk ? 'ATTACK' : 'DEFEND'} wins: ${out.why} after ${out.live.toFixed(0)}s, left ${out.a} v ${out.d} | first blood ${out.firstContact.toFixed(0)}s charge ${out.breachAt.toFixed(0)}s in room ${out.enterAt.toFixed(0)}s | down ${out.ev.downs} up ${out.ev.ups} holes ${out.ev.holes} steel ${out.ev.sheets} wires ${out.ev.wires}/${out.ev.bangs} cams shot ${out.ev.cams}/${out.ev.camN ?? ''} spots ${out.ev.spots} | uplink: picked ${out.ev.carried ?? 0} dropped ${out.ev.drops ?? 0} work ${out.ev.works ?? 0} planted ${out.ev.planted ?? 0}${out.stalls.length ? ' | STALLED: ' + out.stalls.join('; ') : ''}`);
 }
 const aw = res.filter((r) => r.winner === r.atk).length;
 const why = {};

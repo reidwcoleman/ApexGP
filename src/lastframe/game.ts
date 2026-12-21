@@ -6,7 +6,8 @@ import { PRE } from './post.ts';
 import type { PeopleKit } from '../people/Humans.ts';
 import { Planar, Post } from './post.ts';
 import { MAP_ID, loadVolume, loadWorld, type Door, type Loaded, type MapData } from './world.ts';
-import { slabGap } from './collide.ts';
+import { slabGap, move, type Mover } from './collide.ts';
+import { Rovers } from './rover.ts';
 import { Phys } from './physics.ts';
 import { LF, applyLF } from './lighting.ts';
 import { AIR, Fx } from './fx.ts';
@@ -18,7 +19,8 @@ import { Input, LocalPlayer, type PlayerCtx } from './player.ts';
 import { Soldier, angleDiff, loadArms, loadGear, loadGuns, preparePeople } from './soldier.ts';
 import { stepNade, type NadeSim } from './nade.ts';
 import { Rats } from './vermin.ts';
-import { F, MAX_PEOPLE, STRIDE, WEAPONS, WEAPON_LIST, W_BOOT, ZONE, ZONE_NAME, solo, type Ev, type MatchConfig, type NadeKind, type Phase, type PlayerInfo, type Req, type WeaponId, flaresAt, type FlareNow , BOARDS, SIEGE , STAGE_LEASH, oneLife , ATK_KITS, DEF_KITS, DEFAULT_KITS, KITS, kitCharges, kitSheets, type KitId } from './shared.ts';
+import { F, MAX_PEOPLE, STRIDE, WEAPONS, WEAPON_LIST, W_BOOT, ZONE, ZONE_NAME, solo, type Ev, type MatchConfig, type NadeKind, type Phase, type PlayerInfo, type Req, type WeaponId, flaresAt, type FlareNow , BOARDS, SIEGE , STAGE_LEASH, oneLife , ATK_KITS, DEF_KITS, DEFAULT_KITS, KITS, kitCharges, kitSheets, type KitId, UPLINK, SMOKE, ROVER } from './shared.ts';
+import { UplinkView } from './uplink.ts';
 import { Walls, chargeMesh, chargeModel, siteAt, siteMid, siteOf, siteArr, sitesTouch, type Site } from './walls.ts';
 import { Gear } from './gear.ts';
 import { EnvCube } from './envcube.ts';
@@ -195,7 +197,7 @@ export class Game {
   private drips: { x: number; y: number; z: number; vy: number; floor: number }[] = [];
   private dripAcc = 0;
   private breathT = 2;
-  private caBase = 0.0035;
+  private caBase = 0.0012;
   private whiteout = 0;
   private hurt = 0;
   private lensBlood = 0;
@@ -479,11 +481,11 @@ export class Game {
       // the dark is still dark, but the sensor is a better one: it opens further and brings far less noise up with it
       this.post.exposureMax = 7.5;
       // a small sensor's colour: most of it gone, the way this kind of footage always looks
-      this.post.mFinal.uniforms.satK.value = 0.7;
-      this.post.mFinal.uniforms.grainK.value = 0.45;
+      this.post.mFinal.uniforms.satK.value = 0.86;
+      this.post.mFinal.uniforms.grainK.value = 0.2;
     }
     if (sunInfo) {
-      this.post.mFinal.uniforms.caK.value = this.caBase = 0.005;
+      this.post.mFinal.uniforms.caK.value = this.caBase = 0.0015;
       this.post.mFinal.uniforms.satK.value = 0.97;
       this.sound.coast = true;
     }
@@ -978,6 +980,8 @@ export class Game {
     this.obj = null;
     this.secureProg = 0;
     this.secureN = [0, 0];
+    this.uplink = { carrier: -1, at: null, planted: false, work: null };
+    this.upView?.set(null, false);
     this.walls.reset();
     this.gear.reset();
     this.gear.setCams([], 0);
@@ -1283,6 +1287,13 @@ export class Game {
           this.nades.splice(i, 1);
         }
         const p = new THREE.Vector3(...e.p);
+        if (e.kind === 'smoke') {
+          // a pop and a long hiss, and the cloud
+          this.fx.smoke(p, SMOKE.life);
+          this.sound.tink(p);
+          this.sound.spray(p, 3.5);
+          break;
+        }
         const inside = this.zone(p.x, p.y, p.z) !== 'street';
         this.fx.burst(p, e.kind, inside);
         this.sound.boom(p, e.kind === 'flash');
@@ -1329,6 +1340,8 @@ export class Game {
         if ((e.phase === 'between' || e.phase === 'over') && e.last && oneLife(this.cfg?.mode) && /eliminated/i.test(e.msg ?? '')) this.slowT = SLOW_T;
         if (e.phase === 'warmup') {
           this.secureProg = 0;
+          this.roverGone.clear();
+          this.drive = -1;
           this.walls.reset();
           this.gear.reset();
           for (const c of this.wallCharges) this.scene.remove(c.mesh);
@@ -1490,6 +1503,18 @@ export class Game {
         }
         break;
       }
+      case 'rovers': {
+        this.rovers.set(e.list, this.driveId());
+        // the one I am driving is gone: back to my own eyes
+        if (this.drive >= 0 && this.rovers.list.get(this.driveId())?.dead) {
+          this.drive = -1;
+          this.rovers.hide(-1);
+          this.hud.toast('Rover lost');
+          this.sound.zap(this.cam.position);
+        }
+        for (const id of [0, 1].map((n) => this.mySlot * 2 + n)) if (this.rovers.list.get(id)?.dead) this.roverGone.add(id % 2);
+        break;
+      }
       case 'cams': {
         const went = this.gear.setCams(e.list, e.alive);
         for (const i of went) {
@@ -1522,6 +1547,19 @@ export class Game {
         this.secureProg = e.prog;
         this.secureN = [e.n[0], e.n[1]];
         break;
+      case 'uplink': {
+        const was = this.uplink;
+        this.uplink = { carrier: e.carrier, at: e.at, planted: e.planted, work: e.work };
+        (this.upView ??= new UplinkView(this.scene)).set(e.at, e.planted);
+        if (e.planted && !was.planted && e.at) {
+          const at = new THREE.Vector3(e.at[0], e.at[1] + 0.2, e.at[2]);
+          this.sound.pip(at, true);
+          window.setTimeout(() => this.sound.pip(at, true), 160);
+          this.hud.alert(this.attacking() ? 'UPLINK PLANTED. HOLD IT' : 'UPLINK PLANTED. CUT IT', 2.6);
+        } else if (e.carrier === this.mySlot && was.carrier !== this.mySlot && this.phase === 'live') this.hud.alert('YOU HAVE THE UPLINK. PLANT IT IN THE ROOM', 2.6);
+        else if (e.work && !was.work && e.work[0] !== this.mySlot && e.at && e.work[1] === 1 && this.attacking()) this.hud.alert('THEY ARE CUTTING THE UPLINK', 2);
+        break;
+      }
       case 'arm': {
         const a = this.actors.get(e.s);
         if (!a) break;
@@ -1933,13 +1971,16 @@ export class Game {
       wcharge: (site, side) => this.req({ t: 'wcharge', site, side }),
       reinf: (site, side) => this.req({ t: 'reinf', site, side }),
       revive: (to) => this.req({ t: 'revive', to }),
+      plant: () => this.req({ t: 'plant' }),
+      cut: () => this.req({ t: 'cut' }),
+      upwork: (on) => this.req({ t: 'upwork', on }),
       lift: (to, on) => this.req({ t: 'lift', to, on }),
       trip: (i) => this.req({ t: 'trip', i }),
     },
     forts: [],
     siege: () => {
       const on = this.cfg?.mode === 'siege', attacker = this.attacking();
-      return { on, attacker, act: this.phase === 'live' || (this.phase === 'prep' && !attacker), charges: this.myCharges, sheets: this.mySheets, trips: this.myTrips, kit: this.myKit(), tripAt: (i: number) => this.gear.trips.has(i) };
+      return { on, attacker, act: this.phase === 'live' || (this.phase === 'prep' && !attacker), charges: this.myCharges, sheets: this.mySheets, trips: this.myTrips, kit: this.myKit(), tripAt: (i: number) => this.gear.trips.has(i), up: this.upState() };
     },
     wallAt: (ex, ey, ez, dx, dy, dz, fy) => {
       const taken = this.walls.holes.map((h) => h.s);
@@ -1960,6 +2001,11 @@ export class Game {
       this.gear.shot(o, e, hit);
       for (const i of hit.cams) this.req({ t: 'camhit', i });
       for (const i of hit.trips) this.req({ t: 'triphit', i });
+      if (!this.attacking()) {
+        const rv: number[] = [];
+        this.rovers.shot(o, e, rv);
+        for (const id of rv) this.req({ t: 'roverhit', id });
+      }
     },
     muzzleLight: (p, dir) => this.muzzleLight(p, 3, dir),
     prompt: (s, k) => this.hud.prompt(s, k),
@@ -2013,7 +2059,10 @@ export class Game {
     else parts.push(`steel ${this.mySheets}`);
     if (k === 'trapper' && !atk) parts.push(`wires ${this.myTrips}`);
     if (k === 'scout' && atk) parts.push('scope X');
+    if (k === 'smoke' && atk) parts.push(`smoke ${this.me.nades.smoke} V`);
+    if (atk) parts.push(`rovers ${ROVER.n - this.roverGone.size} B`);
     if (!atk) parts.push('cameras B');
+    if (atk && this.uplink.carrier === this.mySlot) parts.push('UPLINK');
     return parts.join('   ');
   }
   /** teammates on the floor, where they are on the screen and how long they have */
@@ -2035,7 +2084,7 @@ export class Game {
     this.myCharges = kitCharges(kit);
     this.mySheets = kitSheets(kit);
     this.myTrips = kit === 'trapper' ? SIEGE.trips : 0;
-    this.me.nades = { frag: kit === 'point' ? 2 : 1, flash: kit === 'scout' ? 3 : 1 };
+    this.me.nades = { frag: kit === 'point' ? 2 : 1, flash: kit === 'scout' ? 3 : kit === 'smoke' ? 0 : 1, smoke: kit === 'smoke' && this.attacking() ? 3 : 0 };
   }
 
   /** before a round starts: another kit for the side I am on in it (the first, second or third of that side's three) */
@@ -2057,6 +2106,7 @@ export class Game {
   viewLabel(): string {
     if (this.camView >= 0) return `CAM ${this.camView + 1} / ${this.gear.cams.length}   click: next   B: back`;
     if (this.scopeView >= 0) return 'SCOPE   X: back';
+    if (this.drive >= 0) return `ROVER ${this.drive + 1}   WASD: drive   mouse: look   B: back`;
     return '';
   }
   /** a charge counting itself down: slow, then quick, then the long one */
@@ -2072,6 +2122,10 @@ export class Game {
   private endView() {
     this.camView = -1;
     this.scopeView = -1;
+    if (this.drive >= 0) {
+      this.drive = -1;
+      this.rovers.hide(-1);
+    }
   }
   /** B, X and the mouse while a lens is up; opening one */
   private lenses(me: LocalPlayer) {
@@ -2081,6 +2135,7 @@ export class Game {
       this.endView();
       return;
     }
+    if (this.drive >= 0) return this.roverDrive(this.frameDt);
     const viewing = this.camView >= 0 || this.scopeView >= 0;
     if (viewing) {
       this.viewYaw = THREE.MathUtils.clamp(this.viewYaw - i.dx * 0.0016, -1.15, 1.15);
@@ -2114,6 +2169,7 @@ export class Game {
       }
       return;
     }
+    if (this.attacking() && i.take('KeyB')) this.roverStart(me);
     if (i.take('KeyB') && !this.attacking()) {
       const k = this.gear.cams.findIndex((c) => !c.dead);
       if (k >= 0) {
@@ -2145,7 +2201,11 @@ export class Game {
   }
   /** the picture from the lens instead of from the vest */
   private lensCam() {
-    if (this.camView >= 0) {
+    if (this.drive >= 0) {
+      const m = this.driveM;
+      this.cam.position.set(m.x - Math.sin(this.driveYaw) * 0.12, m.y + 0.16, m.z - Math.cos(this.driveYaw) * 0.12);
+      this.cam.rotation.set(this.drivePitch, this.driveYaw, 0, 'YXZ');
+    } else if (this.camView >= 0) {
       const c = this.gear.cams[this.camView];
       this.cam.position.copy(c.pos);
       this.cam.rotation.set(c.pitch + this.viewPitch, c.yaw + this.viewYaw, 0, 'YXZ');
@@ -2165,6 +2225,107 @@ export class Game {
   objName = '';
   secureProg = 0;
   secureN: [number, number] = [0, 0];
+  /** the uplink, as the host last said: who carries it, where it is, planted, and who is working on it */
+  uplink: { carrier: number; at: [number, number, number] | null; planted: boolean; work: [number, number] | null } = { carrier: -1, at: null, planted: false, work: null };
+  private upView: UplinkView | null = null;
+  // ---- the rovers: everyone's, as the host says, and the one I am driving (which of my two; -1 none)
+  readonly rovers = new Rovers(this.scene);
+  drive = -1;
+  private driveM: Mover = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, grounded: true, height: 0.2, stepEase: 0 };
+  private driveYaw = 0;
+  private drivePitch = 0;
+  private driveSend = 0;
+  /** which of my two have been shot this round */
+  private roverGone = new Set<number>();
+  private frameDt = 1 / 60;
+  private driveId() {
+    return this.drive >= 0 ? this.mySlot * 2 + this.drive : -1;
+  }
+  /** B as an attacker: back into a rover of mine that is still going, or a new one put down at my feet */
+  private roverStart(me: LocalPlayer) {
+    for (let n = 0; n < ROVER.n; n++) {
+      const r = this.rovers.list.get(this.mySlot * 2 + n);
+      if (r && !r.dead) {
+        this.drive = n;
+        Object.assign(this.driveM, { x: r.x, y: r.y, z: r.z, vx: 0, vy: 0, vz: 0 });
+        this.driveYaw = r.yaw;
+        this.drivePitch = 0.05;
+        this.rovers.hide(this.driveId());
+        this.sound.beep(false);
+        return;
+      }
+    }
+    const n = [0, 1].find((k) => !this.roverGone.has(k) && !this.rovers.list.has(this.mySlot * 2 + k));
+    if (n === undefined) {
+      this.hud.toast('No rovers left this round');
+      return;
+    }
+    // put down a step in front, rolling the way I face
+    const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw);
+    const x = me.m.x + fx * 0.5, z = me.m.z + fz * 0.5;
+    const blocked = this.L.world.blocked(x, me.m.y + 0.05, z, 0.12, 0.15);
+    Object.assign(this.driveM, { x: blocked ? me.m.x : x, y: me.m.y, z: blocked ? me.m.z : z, vx: 0, vy: 0, vz: 0, grounded: false });
+    this.driveYaw = me.yaw;
+    this.drivePitch = 0.05;
+    this.drive = n;
+    this.driveSend = 0;
+    this.req({ t: 'rover', n, p: [this.driveM.x, this.driveM.y, this.driveM.z], yaw: this.driveYaw });
+    this.sound.cloth();
+    this.sound.beep(false);
+  }
+  /** driving: WASD rolls it (W the way the camera faces), the mouse looks, B or Esc gets out */
+  private roverDrive(dt: number) {
+    const i = this.input, m = this.driveM;
+    this.driveYaw -= i.dx * 0.0022;
+    this.drivePitch = THREE.MathUtils.clamp(this.drivePitch - i.dy * 0.0018, -0.5, 0.75);
+    i.dx = i.dy = 0;
+    if (i.take('KeyB') || i.take('Escape')) {
+      this.drive = -1;
+      this.rovers.hide(-1);
+      return;
+    }
+    const f = (i.keys.has('KeyW') ? 1 : 0) - (i.keys.has('KeyS') ? 1 : 0), s = (i.keys.has('KeyD') ? 1 : 0) - (i.keys.has('KeyA') ? 1 : 0);
+    const fx = -Math.sin(this.driveYaw), fz = -Math.cos(this.driveYaw);
+    const sp = ROVER.speed * (i.keys.has('ShiftLeft') ? 1.25 : 1);
+    const tx = (fx * f + -fz * s) * sp, tz = (fz * f + fx * s) * sp;
+    const k = Math.min(1, dt * 8);
+    m.vx += (tx - m.vx) * k;
+    m.vz += (tz - m.vz) * k;
+    move(this.L.world, m, dt);
+    this.driveSend -= dt;
+    if (this.driveSend <= 0 && (Math.hypot(m.vx, m.vz) > 0.05 || this.driveSend < -0.5)) {
+      this.driveSend = 0.1;
+      this.req({ t: 'rover', n: this.drive, p: [+m.x.toFixed(2), +m.y.toFixed(2), +m.z.toFixed(2)], yaw: +this.driveYaw.toFixed(2) });
+    }
+    // a faint whine while it moves
+    if (Math.hypot(m.vx, m.vz) > 0.4 && Math.random() < dt * 3) this.sound.squeak(this.cam.position);
+  }
+  /** do I carry it / am I standing where I could plant it / beside it planted, on the side that cuts it */
+  upState() {
+    const u = this.uplink, m = this.me.m;
+    const up = this.me.alive && !this.me.down && this.phase === 'live' && this.cfg?.mode === 'siege';
+    const o = this.obj;
+    const inObj = !!o && m.x > o[0] && m.x < o[3] && m.z > o[2] && m.z < o[5] && m.y > o[1] - 0.6 && m.y < o[1] + 2.4;
+    const mine = u.carrier === this.mySlot;
+    return {
+      mine,
+      plant: up && mine && !u.planted && inObj,
+      cut: up && u.planted && !!u.at && !this.attacking() && Math.hypot(m.x - u.at[0], m.z - u.at[2]) < UPLINK.reach && Math.abs(m.y - u.at[1]) < 1.2,
+    };
+  }
+  /** the uplink on the screen, when it is worth a mark: dropped (to the attackers), planted (to everyone) */
+  upMark(): { x: number; y: number; dist: number; label: string } | null {
+    const u = this.uplink;
+    if (!u.at || this.cfg?.mode !== 'siege' || this.phase !== 'live' || (!u.planted && !this.attacking())) return null;
+    const p = this.project(u.at[0], u.at[1] + 0.35, u.at[2]);
+    if (!p) return null;
+    const c = this.cam.position;
+    return { x: p.x, y: p.y, dist: Math.hypot(u.at[0] - c.x, u.at[2] - c.z), label: u.planted ? 'UPLINK' : 'UPLINK (DROPPED)' };
+  }
+  /** who has it, for the line under the clock */
+  upCarrier() {
+    return this.uplink.carrier >= 0 ? this.player(this.uplink.carrier)?.name ?? '' : '';
+  }
   private myCharges = SIEGE.charges;
   /** is this player on the attacking side this round? */
   attacking() {
@@ -2354,11 +2515,12 @@ export class Game {
         const freeze = this.phase === 'warmup' && oneLife(this.cfg?.mode) || this.phase === 'over';
         const staging = this.phase === 'prep' && this.cfg?.mode === 'siege' && this.attacking();
         // the briefing is where the kit for the round is chosen
-        if (this.phase === 'warmup') for (let k = 0; k < 3; k++) if (this.input.take(`Digit${k + 1}`) && this.pickKit(k)) this.hud.kitPicked();
+        if (this.phase === 'warmup') for (let k = 0; k < 4; k++) if (this.input.take(`Digit${k + 1}`) && this.pickKit(k)) this.hud.kitPicked();
         // damage sticks in the attack-and-defend game: nothing to bandage with
         if (this.cfg?.mode === 'siege' && this.myKit() !== 'medic') me.wraps = 0;
+        this.frameDt = dt;
         this.lenses(me);
-        const viewing = this.camView >= 0 || this.scopeView >= 0;
+        const viewing = this.camView >= 0 || this.scopeView >= 0 || this.drive >= 0;
         me.safe = staging;
         me.update(dt, this.input, this.ctx, this.cam, sol, freeze || viewing);
         if (staging) {
@@ -2467,7 +2629,7 @@ export class Game {
     }
     post.capN = cap;
     LF.capN.value = cap;
-    this.redact(dt);
+    // (nobody's face is blurred: this is not footage)
     this.phys.step(dt);
     this.lights(dt);
     this.fxNades(dt);
@@ -2491,7 +2653,8 @@ export class Game {
     const hp = mine?.info.hp ?? 100;
     u.whiteout.value = Math.min(1.4, this.whiteout);
     u.hurt.value = Math.min(1, this.hurt * 0.7 + (me.alive ? Math.max(0, (45 - hp) / 45) * 0.5 + me.supK * 0.3 : 0.12));
-    u.fish.value = THREE.MathUtils.lerp(0.85, 0.3, me.alive ? me.adsK : 0);
+    // (a clean eye, not a body camera's wide lens)
+    u.fish.value = 0;
     u.cover.value = me.alive ? me.fixK : 0;
     const outside = this.zone(this.cam.position.x, this.cam.position.y, this.cam.position.z) === 'street';
     this.wet += ((outside ? 1 : 0) - this.wet) * Math.min(1, dt * (outside ? 0.5 : 0.8));
@@ -2527,6 +2690,12 @@ export class Game {
       this.turnRate.x += (THREE.MathUtils.clamp(dy * k, -9, 9) - this.turnRate.x) * Math.min(1, dt * 20);
       this.turnRate.y += (THREE.MathUtils.clamp(dp * k, -9, 9) - this.turnRate.y) * Math.min(1, dt * 20);
       (u.shutter.value as THREE.Vector2).set(this.turnRate.x * 0.0042, -this.turnRate.y * 0.0042);
+    }
+    this.rovers.update(dt);
+    // the uplink's light, and its beep once it is in
+    if (this.upView?.update(dt, this.uplink.planted && this.phase === 'live' ? this.timer() : -1) && this.uplink.at) {
+      const at = this.uplink.at;
+      this.sound.pip(new THREE.Vector3(at[0], at[1] + 0.2, at[2]), this.timer() < 10);
     }
     this.hud.update(dt);
     if (this.camHold) {

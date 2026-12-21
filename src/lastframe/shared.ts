@@ -6,7 +6,9 @@ export const oneLife = (m?: Mode) => m === 'rounds' || m === 'siege';
 /** everyone for themselves */
 export const solo = (m?: Mode) => m === 'ffa' || m === 'gun';
 export type WeaponId = 'carbine' | 'shotgun' | 'rifle' | 'pistol';
-export type NadeKind = 'frag' | 'flash';
+export type NadeKind = 'frag' | 'flash' | 'smoke';
+/** a smoke grenade's cloud: seconds it lasts, its radius once it has spread, metres */
+export const SMOKE = { life: 15, r: 2.7 };
 
 export interface WeaponSpec {
   name: string;
@@ -103,7 +105,7 @@ export const PRIMARIES: WeaponId[] = ['carbine', 'shotgun', 'rifle'];
 /** Gun Game: the gun you hold by how many you've killed. One more kill with the last of them wins */
 export const GUN_LADDER: WeaponId[] = ['carbine', 'carbine', 'shotgun', 'shotgun', 'rifle', 'rifle', 'pistol', 'pistol'];
 
-export const TEAM_NAME = ['Unit', 'Crew'];
+export const TEAM_NAME = ['Alpha', 'Bravo'];
 
 /** actor flags in the state packet */
 export const F = { crouch: 1, ads: 2, sprint: 4, light: 8, reload: 16, alive: 32, moving: 64, cook: 128, down: 256 };
@@ -173,16 +175,24 @@ export const isUp = (p: { alive: boolean; down?: boolean }) => p.alive && !p.dow
  * What someone brings to the attack-and-defend game besides a gun: one thing for the rounds they attack, one for the
  * rounds they defend.
  */
-export type KitId = 'breacher' | 'scout' | 'point' | 'fortifier' | 'trapper' | 'medic';
-export const KITS: Record<KitId, { name: string; side: 0 | 1; note: string }> = {
-  breacher: { name: 'Breacher', side: 0, note: 'Four breaching charges, set in half the time.' },
-  scout: { name: 'Scout', side: 0, note: 'A scope to push through a barricade (X). What it sees, the whole side sees. Three flashes.' },
-  point: { name: 'Point', side: 0, note: 'One boot takes a whole barricade. An extra frag.' },
-  fortifier: { name: 'Fortifier', side: 1, note: 'Four steel sheets for the walls, and boards up in half the time.' },
-  trapper: { name: 'Trapper', side: 1, note: 'Three tripwires for doorways (X).' },
-  medic: { name: 'Medic', side: 1, note: 'Gets people up in half the time and in better shape. Two bandages.' },
+export type KitId = 'breacher' | 'scout' | 'point' | 'smoke' | 'fortifier' | 'trapper' | 'medic';
+/**
+ * The operators: who someone plays as on each side. Each has a role and a gadget (the kit), and armour: heavier armour
+ * takes less from every round and moves slower (1 light and quick, 3 heavy and slow).
+ */
+export const KITS: Record<KitId, { name: string; role: string; side: 0 | 1; armour: 1 | 2 | 3; note: string }> = {
+  breacher: { name: 'Anvil', role: 'Hard breacher', side: 0, armour: 2, note: 'Four breaching charges, set in half the time. Opens walls and doors.' },
+  scout: { name: 'Wren', role: 'Intel', side: 0, armour: 1, note: 'A scope to push through a barricade (X). What it sees, the whole side sees. Three flashes.' },
+  point: { name: 'Mule', role: 'Entry', side: 0, armour: 3, note: 'One boot takes a whole barricade. An extra frag.' },
+  smoke: { name: 'Haze', role: 'Support', side: 0, armour: 2, note: 'Three smoke grenades (V): cover a plant or a crossing. Nobody sees through them.' },
+  fortifier: { name: 'Rivet', role: 'Anchor', side: 1, armour: 3, note: 'Four steel sheets for the walls, and boards up in half the time.' },
+  trapper: { name: 'Snare', role: 'Trapper', side: 1, armour: 2, note: 'Three tripwires for doorways (X).' },
+  medic: { name: 'Mender', role: 'Medic', side: 1, armour: 1, note: 'Gets people up in half the time and in better shape. Two bandages.' },
 };
-export const ATK_KITS: KitId[] = ['breacher', 'scout', 'point'];
+/** what armour does: the share of a round's damage that gets through, and walking/running speed */
+export const ARMOUR = { 1: { dmg: 1, speed: 1.06 }, 2: { dmg: 0.9, speed: 1 }, 3: { dmg: 0.8, speed: 0.93 } } as const;
+export const armourOf = (k?: KitId) => ARMOUR[k ? KITS[k].armour : 2];
+export const ATK_KITS: KitId[] = ['breacher', 'scout', 'point', 'smoke'];
 export const DEF_KITS: KitId[] = ['fortifier', 'trapper', 'medic'];
 export const DEFAULT_KITS: [KitId, KitId] = ['breacher', 'fortifier'];
 
@@ -238,6 +248,11 @@ export type Ev =
   | { t: 'charge'; i: number; s: number; side: number; fuse: number }
   /** the objective: how far the attackers have got with it, who is in the room (attackers, defenders) */
   | { t: 'secure'; prog: number; n: [number, number] }
+  /** the attackers' rovers: id, owner, x, y, z, yaw, dead (1) for each, one after another */
+  | { t: 'rovers'; list: number[] }
+  /** the uplink the attackers carry: who has it (-1: nobody), where it lies or stands, planted (and how long it has run),
+   *  and who is working on it right now (slot, 0 planting / 1 cutting) */
+  | { t: 'uplink'; carrier: number; at: [number, number, number] | null; planted: boolean; work: [number, number] | null }
   | { t: 'hold'; zone: number; owner: number; prog: number; score: [number, number] }
   /** Gun Game: this one's next gun, and how far up the ladder that is */
   | { t: 'arm'; s: number; primary: WeaponId; step: number }
@@ -283,6 +298,14 @@ export type Req =
   | { t: 'triphit'; i: number }
   /** the other side, seen through the scope */
   | { t: 'spot'; slots: number[] }
+  /** my rover n (0 or 1) is here, facing yaw */
+  | { t: 'rover'; n: number; p: [number, number, number]; yaw: number }
+  /** a rover shot */
+  | { t: 'roverhit'; id: number }
+  /** the uplink planted here, or cut; and started (or stopped) working on it */
+  | { t: 'plant' }
+  | { t: 'cut' }
+  | { t: 'upwork'; on: boolean }
   /** which kit for each side of the round */
   | { t: 'kits'; kits: [KitId, KitId] }
   | { t: 'respawn' };
@@ -302,6 +325,11 @@ export const BOARDS_WAY = (1 << (BOARDS - 1)) - 1;
 export const BUILD_T = 1.6, CHARGE_T = 1.1, CHARGE_FUSE = 2.6;
 /** the attack-and-defend game: seconds of preparation, of action, to secure the room; charges a life */
 export const SIEGE = { prep: 28, live: 180, secure: 7, charges: 2, sheets: 2, trips: 3, cams: 4, bleedOut: 24, revive: 3, upHp: 35, downHp: 20 };
+/** the uplink: seconds to plant it, to cut it once planted, how long it runs before the upload is done, and how close
+ *  a body must be to it to work on it or pick it up, metres */
+export const UPLINK = { plant: 7, cut: 7, run: 45, reach: 1.5 };
+/** a rover: how many each attacker has a round, how fast it drives (m/s), how far it can see someone, metres */
+export const ROVER = { n: 2, speed: 2.7, see: 16 };
 /** seconds to sheet a wall, and to set a charge on one */
 export const REINF_T = 2.4, WALL_CHARGE_T = 1.6;
 /** what each kit changes */

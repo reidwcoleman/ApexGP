@@ -3,7 +3,7 @@ import type { Door, MapData, Pane } from './world.ts';
 import { Nav, type Node } from './nav.ts';
 import { Bot, botName } from './bots.ts';
 import { trace, type Tracer } from './ballistics.ts';
-import { BETWEEN, BOARDS, BOARDS_ALL, CHARGE_FUSE, F, GUN_LADDER, PRIMARIES, SIEGE, W_BOOT, WEAPONS, WEAPON_LIST, ZONE, hitDamage, oneLife, solo, type Ev, type MatchConfig, type NadeKind, type Phase, type PlayerInfo, type Req, type WeaponId, flaresAt, type FlareNow , ATK_KITS, DEF_KITS, isUp, kitCharges, kitSheets, type KitId } from './shared.ts';
+import { BETWEEN, BOARDS, BOARDS_ALL, CHARGE_FUSE, F, GUN_LADDER, PRIMARIES, SIEGE, W_BOOT, WEAPONS, WEAPON_LIST, ZONE, hitDamage, oneLife, solo, type Ev, type MatchConfig, type NadeKind, type Phase, type PlayerInfo, type Req, type WeaponId, flaresAt, type FlareNow , ATK_KITS, DEF_KITS, isUp, kitCharges, kitSheets, type KitId, UPLINK, SMOKE, armourOf, ROVER } from './shared.ts';
 import { siteArr, siteMid, siteOf, siteOut, siteValid, sitesTouch, type Site } from './walls.ts';
 import { barPassable, openingsOf, type Opening } from './fort.ts';
 import { Tactics } from './tactics.ts';
@@ -133,7 +133,7 @@ export class Match {
     const p = this.players.find((q) => q.slot === slot);
     if (!p) return 'breacher';
     // the computer's players each have their own, the same all match
-    p.kits ??= [ATK_KITS[(slot * 5 + 1) % 3], DEF_KITS[(slot * 7 + 2) % 3]];
+    p.kits ??= [ATK_KITS[(slot * 5 + 1) % ATK_KITS.length], DEF_KITS[(slot * 7 + 2) % DEF_KITS.length]];
     return p.kits[this.isDefender(slot) ? 1 : 0];
   }
 
@@ -375,6 +375,78 @@ export class Match {
     }
   }
   secureProg = 0;
+  /** the uplink: who carries it, where it lies (dropped) or stands (planted), and who is working on it */
+  readonly uplink: { carrier: number; at: [number, number, number] | null; planted: boolean; work: [number, number] | null } = { carrier: -1, at: null, planted: false, work: null };
+  private upEv(): Ev {
+    const u = this.uplink;
+    return { t: 'uplink', carrier: u.carrier, at: u.at, planted: u.planted, work: u.work };
+  }
+  /** one of the attackers is handed it as the round starts (whoever is standing; a person rather than a bot half the time) */
+  private giveUplink() {
+    const u = this.uplink;
+    u.carrier = -1;
+    u.at = null;
+    u.planted = false;
+    u.work = null;
+    const atk = this.players.filter((p) => p.team === this.atk && p.alive);
+    const people = atk.filter((p) => !p.bot);
+    const pool = people.length && Math.random() < 0.5 ? people : atk;
+    if (pool.length) u.carrier = pool[Math.floor(Math.random() * pool.length)].slot;
+    this.emit(this.upEv());
+  }
+  /** whoever had it has gone down or died: it drops where they fell */
+  private dropUplink(slot: number) {
+    const u = this.uplink;
+    if (u.carrier !== slot || u.planted) return;
+    const b = this.bodies[slot];
+    u.carrier = -1;
+    u.work = null;
+    u.at = [b.x, this.world.floorAt(b.x, b.y + 0.6, b.z, 0.2), b.z];
+    this.emit(this.upEv());
+    const w = this.witness(this.atk, b, slot);
+    if (w >= 0) this.say(w, pick(['Uplink is down, someone grab it!', 'We dropped the uplink!', 'Uplink on the floor, pick it up!']), 0.8);
+  }
+  /** started or stopped planting it (the carrier) or cutting it (a defender) */
+  upWork(slot: number, on: boolean) {
+    const u = this.uplink;
+    const kind = u.planted ? 1 : 0;
+    const now = u.work && u.work[0] === slot;
+    if (on && !now && isUp(this.players.find((p) => p.slot === slot) ?? { alive: false })) u.work = [slot, kind];
+    else if (!on && now) u.work = null;
+    else return;
+    this.emit(this.upEv());
+    if (on) this.noise({ x: this.bodies[slot].x, y: this.bodies[slot].y + 0.5, z: this.bodies[slot].z }, 16);
+  }
+  /** the carrier, standing in the room, has finished planting it */
+  plant(slot: number) {
+    const u = this.uplink, b = this.bodies[slot];
+    const p = this.players.find((q) => q.slot === slot);
+    if (this.phase !== 'live' || u.planted || u.carrier !== slot || !p || !isUp(p) || !this.inObj(b.x, b.y, b.z)) return false;
+    u.planted = true;
+    u.carrier = -1;
+    u.work = null;
+    u.at = [b.x, this.world.floorAt(b.x, b.y + 0.6, b.z, 0.2), b.z];
+    // the round's clock is the upload's now
+    this.clock = UPLINK.run;
+    this.emit(this.upEv());
+    this.emit({ t: 'clk', clock: this.clock, pings: this.players.filter((q) => !q.bot).map((q) => [q.slot, q.ping]) });
+    this.noise({ x: b.x, y: b.y + 0.5, z: b.z }, 60);
+    this.say(slot, pick(['Uplink planted! Hold the room!', 'Uplink is in. Cover it!', 'Planted. Watch the doors.']));
+    const d = this.players.find((q) => q.team !== this.atk && q.team < 2 && isUp(q));
+    if (d) this.say(d.slot, pick(["They've planted! Get to it!", 'Uplink is in, we have to cut it!', 'Planted in the room, go go go!']), 0.9);
+    return true;
+  }
+  /** a defender, beside it, has finished cutting it */
+  cut(slot: number) {
+    const u = this.uplink, b = this.bodies[slot];
+    const p = this.players.find((q) => q.slot === slot);
+    if (this.phase !== 'live' || !u.planted || !u.at || !p || !isUp(p) || p.team === this.atk) return false;
+    if (Math.hypot(b.x - u.at[0], b.z - u.at[2]) > UPLINK.reach + 0.4 || Math.abs(b.y - u.at[1]) > 1.2) return false;
+    u.work = null;
+    this.emit(this.upEv());
+    this.endRound(1 - this.atk, 'Uplink cut');
+    return true;
+  }
   /** who is in the room: attackers, defenders */
   secureN: [number, number] = [0, 0];
   private secureTick = 0;
@@ -560,18 +632,37 @@ export class Match {
       const b = this.bodies[p.slot];
       if (this.inObj(b.x, b.y, b.z)) n[p.team === this.atk ? 0 : 1]++;
     }
-    const before = this.secureProg;
-    if (n[0] > 0 && n[1] === 0) this.secureProg = Math.min(1, this.secureProg + dt / SIEGE.secure);
-    else if (n[0] === 0) this.secureProg = Math.max(0, this.secureProg - dt / (SIEGE.secure * 2));
     this.secureTick += dt;
-    if (this.secureTick >= 0.25 && (before !== this.secureProg || n[0] !== this.secureN[0] || n[1] !== this.secureN[1])) {
+    if (this.secureTick >= 0.25 && (n[0] !== this.secureN[0] || n[1] !== this.secureN[1])) {
       this.secureTick = 0;
       this.secureN = n;
-      this.emit({ t: 'secure', prog: this.secureProg, n });
+      this.emit({ t: 'secure', prog: 0, n });
     }
-    if (this.secureProg >= 1) return this.endRound(this.atk, `${Match.roomName(this.obj.name)} secured`);
-    // the clock ran out with them in the room and nobody to stop them: it runs on until they have it, or lose it
-    if (this.overtime && !(n[0] > 0 && n[1] === 0)) this.endRound(1 - this.atk, 'Time');
+    // a dropped uplink: the first attacker on their feet to walk over it has it
+    const u = this.uplink;
+    if (!u.planted && u.carrier < 0 && u.at) {
+      for (const p of this.players) {
+        if (p.team !== this.atk || !isUp(p)) continue;
+        const b = this.bodies[p.slot];
+        if (Math.hypot(b.x - u.at[0], b.z - u.at[2]) < 1.1 && Math.abs(b.y - u.at[1]) < 1.2) {
+          u.carrier = p.slot;
+          u.at = null;
+          this.emit(this.upEv());
+          this.say(p.slot, pick(['I have the uplink.', 'Got the uplink, moving.', 'Uplink is with me.']), 0.8);
+          break;
+        }
+      }
+    }
+    // working on it, and now not up, or walked away from it: stopped
+    if (u.work) {
+      const p = this.players.find((q) => q.slot === u.work![0]);
+      const b = this.bodies[u.work[0]];
+      const away = u.planted && u.at ? Math.hypot(b.x - u.at[0], b.z - u.at[2]) > UPLINK.reach + 0.6 : !this.inObj(b.x, b.y, b.z) || u.carrier !== u.work[0];
+      if (!p || !isUp(p) || away) {
+        u.work = null;
+        this.emit(this.upEv());
+      }
+    }
   }
 
   /** where the map's own lamps leave a pool someone can be seen in: x, y, z, reach */
@@ -701,6 +792,8 @@ export class Match {
     this.emit(this.camsEv());
     for (const [i, s2] of this.trips) this.emit({ t: 'trip', i, on: true, s: s2 });
     this.emit({ t: 'secure', prog: this.secureProg, n: this.secureN });
+    this.emit(this.upEv());
+    this.emitRovers();
   }
 
 
@@ -757,6 +850,9 @@ export class Match {
       this.downT.clear();
       this.wasDown.clear();
       this.holes = [];
+      this.smokes.length = 0;
+      this.rovers.clear();
+      this.emitRovers();
       this.sheets = [];
       this.wcharges = [];
       this.sheetsLeft.clear();
@@ -776,6 +872,7 @@ export class Match {
     this.pickAnchors();
     this.tactics.newRound();
     for (const p of this.players) this.spawn(p, rounds);
+    if (this.cfg.mode === 'siege') this.giveUplink();
   }
 
   private clockFor() {
@@ -861,12 +958,20 @@ export class Match {
     if (this.cfg.mode === 'siege') {
       this.siegeUpdate(dt);
       this.gearUpdate(dt);
+      if (this.phase === 'prep' || this.phase === 'live') this.roverUpdate(dt);
     }
     this.tactics.update(dt);
   }
 
   private blast(n: { id: number; s: number; kind: NadeKind; x: number; y: number; z: number }, k = 1) {
     this.emit({ t: 'boom', id: n.id, kind: n.kind, p: [n.x, n.y, n.z] });
+    if (n.kind === 'smoke') {
+      // no bang: a cloud that fills the space round it for a while
+      for (let i = this.smokes.length - 1; i >= 0; i--) if (this.elapsed - this.smokes[i].at > SMOKE.life) this.smokes.splice(i, 1);
+      this.smokes.push({ x: n.x, y: this.world.floorAt(n.x, n.y + 0.3, n.z, 0.2), z: n.z, at: this.elapsed });
+      this.noise({ x: n.x, y: n.y, z: n.z }, 14);
+      return;
+    }
     this.noise({ x: n.x, y: n.y, z: n.z }, 90);
     // the shock takes out nearby glass and throws doors open, flash or frag
     const reach = n.kind === 'frag' ? 7.5 : 3.5;
@@ -942,10 +1047,8 @@ export class Match {
 
   private timeUp() {
     if (this.cfg.mode === 'siege') {
-      if (this.secureN[0] > 0 && this.secureN[1] === 0 && this.secureProg > 0) {
-        this.overtime = true;
-        this.clock = 0;
-      } else this.endRound(1 - this.atk, 'Time');
+      if (this.uplink.planted) this.endRound(this.atk, 'Upload complete');
+      else this.endRound(1 - this.atk, 'Time');
     } else if (this.cfg.mode === 'rounds') {
       const a = this.players.filter((p) => p.team === 0 && p.alive).length, b = this.players.filter((p) => p.team === 1 && p.alive).length;
       this.endRound(a === b ? -1 : a > b ? 0 : 1, 'Time');
@@ -1302,6 +1405,21 @@ export class Match {
       case 'revive':
         this.revive(slot, r.to);
         break;
+      case 'plant':
+        this.plant(slot);
+        break;
+      case 'rover':
+        this.roverMove(slot, r.n, r.p, r.yaw);
+        break;
+      case 'roverhit':
+        if (me.alive) this.roverHit(r.id, slot);
+        break;
+      case 'cut':
+        this.cut(slot);
+        break;
+      case 'upwork':
+        this.upWork(slot, !!r.on);
+        break;
       case 'lift':
         this.lift(slot, r.to, !!r.on);
         break;
@@ -1383,11 +1501,127 @@ export class Match {
 
   /** something tossed round a door frame: from a point, at a speed, by someone standing beside it */
   toss(slot: number, kind: NadeKind, o: [number, number, number], v: [number, number, number]) {
-    const fuse = kind === 'frag' ? 2.4 : 1.7;
+    const fuse = kind === 'frag' ? 2.4 : kind === 'smoke' ? 1.4 : 1.7;
     const id = this.nadeId++;
     this.nades.push({ id, s: slot, kind, x: o[0], y: o[1], z: o[2], vx: v[0], vy: v[1], vz: v[2], fuse, rest: false });
     this.emit({ t: 'nade', s: slot, kind, o, v, fuse, id });
-    this.say(slot, kind === 'frag' ? pick(['Frag out!', 'Grenade!']) : pick(['Flash out!', 'Flashing!', 'Bang going in!']));
+    this.say(slot, kind === 'frag' ? pick(['Frag out!', 'Grenade!']) : kind === 'smoke' ? pick(['Smoke out!', 'Popping smoke.', 'Smoke going down.']) : pick(['Flash out!', 'Flashing!', 'Bang going in!']));
+  }
+
+  /** the attackers' rovers (id: owner slot * 2 + which of their two); a bot's drives itself along a path */
+  readonly rovers = new Map<number, { id: number; s: number; x: number; y: number; z: number; yaw: number; dead: boolean; path?: Node[]; pi?: number }>();
+  private roverT = 0;
+  private roverSeeT = 0;
+  private roverDirty = false;
+  private emitRovers() {
+    const list: number[] = [];
+    for (const r of this.rovers.values()) list.push(r.id, r.s, +r.x.toFixed(2), +r.y.toFixed(2), +r.z.toFixed(2), +r.yaw.toFixed(2), r.dead ? 1 : 0);
+    this.emit({ t: 'rovers', list });
+    this.roverDirty = false;
+  }
+  /** a person's rover has moved (or has just been put down) */
+  roverMove(slot: number, n: number, p: [number, number, number], yaw: number) {
+    if (this.cfg.mode !== 'siege' || this.isDefender(slot) || (this.phase !== 'prep' && this.phase !== 'live') || !(n >= 0 && n < ROVER.n)) return;
+    const pl = this.players.find((q) => q.slot === slot);
+    if (!pl || !isUp(pl) || !p.every(Number.isFinite)) return;
+    const id = slot * 2 + n;
+    const r = this.rovers.get(id);
+    if (r?.dead) return;
+    if (!r) {
+      this.rovers.set(id, { id, s: slot, x: p[0], y: p[1], z: p[2], yaw, dead: false });
+      this.noise({ x: p[0], y: p[1], z: p[2] }, 6);
+    } else Object.assign(r, { x: p[0], y: p[1], z: p[2], yaw });
+    this.roverDirty = true;
+  }
+  /** a rover shot (by the side it is spying on) */
+  roverHit(id: number, by: number) {
+    const r = this.rovers.get(id);
+    if (!r || r.dead || !this.isDefender(by)) return;
+    r.dead = true;
+    this.emitRovers();
+    const p = this.players.find((q) => q.slot === r.s);
+    if (p?.bot) this.say(r.s, pick(["Rover's gone.", 'Lost my rover.', 'They shot my rover.']), 0.7);
+  }
+  /** the rovers: the bots' drive into the building while the defenders get ready; any of them that sees a defender tells its side */
+  private roverUpdate(dt: number) {
+    if (this.phase === 'prep' && this.obj) {
+      for (const b of this.bots.values()) {
+        if (this.isDefender(b.slot) || this.rovers.has(b.slot * 2) || SIEGE.prep - this.clock < 1.5 + (b.slot % 4) * 1.3) continue;
+        const p = this.players.find((q) => q.slot === b.slot);
+        if (!p?.alive) continue;
+        const from = this.nav.nearest(b.m.x, b.m.y, b.m.z);
+        if (!from) continue;
+        // not all of them to the same place: the room, or a doorway of it, or the way to it
+        const goals = [this.obj.c, ...this.obj.doors.map((d) => { const o = this.openings[d]; return o ? this.nav.nearest(o.x, o.y, o.z) : null; }).filter((n): n is Node => !!n)];
+        const to = goals[b.slot % goals.length];
+        const path = this.nav.path(from, to, 0.4);
+        // (it stops a little short, where it can watch from under something)
+        if (path.length > 3) path.length = Math.max(2, path.length - 1 - (b.slot % 3));
+        this.rovers.set(b.slot * 2, { id: b.slot * 2, s: b.slot, x: from.x, y: from.y, z: from.z, yaw: b.yaw, dead: false, path, pi: 0 });
+        this.roverDirty = true;
+      }
+    }
+    for (const r of this.rovers.values()) {
+      if (r.dead || !r.path || r.pi === undefined || r.pi >= r.path.length) continue;
+      const n = r.path[r.pi];
+      const dx = n.x - r.x, dz = n.z - r.z, d = Math.hypot(dx, dz);
+      if (d < 0.15) {
+        r.pi++;
+        continue;
+      }
+      const step = Math.min(d, ROVER.speed * 0.8 * dt);
+      r.x += (dx / d) * step;
+      r.z += (dz / d) * step;
+      r.y += (n.y - r.y) * Math.min(1, dt * 6);
+      const want = Math.atan2(-dx, -dz);
+      r.yaw += Math.atan2(Math.sin(want - r.yaw), Math.cos(want - r.yaw)) * Math.min(1, dt * 6);
+      this.roverDirty = true;
+    }
+    // what each one sees, its side is told (a rover's eye is a hand's width off the floor)
+    this.roverSeeT -= dt;
+    if (this.roverSeeT <= 0) {
+      this.roverSeeT = 0.5;
+      for (const r of this.rovers.values()) {
+        if (r.dead) continue;
+        const eye = { x: r.x, y: r.y + 0.2, z: r.z };
+        const seen: number[] = [];
+        for (const p of this.players) {
+          if (!p.alive || !this.foes(r.s, p.slot)) continue;
+          const b = this.bodies[p.slot];
+          const dx = b.x - r.x, dz = b.z - r.z, d = Math.hypot(dx, dz);
+          if (d > ROVER.see) continue;
+          // roughly the way it faces
+          const off = Math.atan2(Math.sin(Math.atan2(-dx, -dz) - r.yaw), Math.cos(Math.atan2(-dx, -dz) - r.yaw));
+          if (Math.abs(off) > 1.1 && d > 2.5) continue;
+          const chest = { x: b.x, y: b.y + 1, z: b.z };
+          if (this.world.sees(eye, chest) && !(this.smokes.length && this.smoked(eye, chest))) seen.push(p.slot);
+        }
+        if (seen.length) this.spot(r.s, seen);
+      }
+    }
+    this.roverT -= dt;
+    if (this.roverT <= 0 && this.roverDirty) {
+      this.roverT = 0.1;
+      this.emitRovers();
+    }
+  }
+
+  /** the smoke clouds in the air now: where, and when each went off (match seconds) */
+  readonly smokes: { x: number; y: number; z: number; at: number }[] = [];
+  /** is the line from a to b through smoke? */
+  smoked(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) {
+    for (const s of this.smokes) {
+      const age = this.elapsed - s.at;
+      if (age > SMOKE.life - 1.5) continue;
+      const r = SMOKE.r * Math.min(1, 0.35 + age / 2.2);
+      // the nearest point of the segment to the cloud's middle (a little above the floor)
+      const cx = s.x, cy = s.y + 1.1, cz = s.z;
+      const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L = dx * dx + dy * dy + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((cx - a.x) * dx + (cy - a.y) * dy + (cz - a.z) * dz) / L));
+      const px = a.x + dx * t - cx, py = (a.y + dy * t - cy) * 1.4, pz = a.z + dz * t - cz;
+      if (px * px + py * py + pz * pz < r * r) return true;
+    }
+    return false;
   }
 
   /** a bot of this side near enough to have seen it */
@@ -1421,6 +1655,18 @@ export class Match {
     }
     out.panes.forEach((i, n) => this.emit({ t: 'pane', i, at: out.paneAt?.[n] }));
     if (out.bars?.length) this.barHit(out.bars, spec.wreck, b.slot);
+    // a rover on the line of any of those rounds
+    for (const r of this.rovers.values()) {
+      if (r.dead || !this.isDefender(b.slot)) continue;
+      for (let k = 0; k + 2 < out.e.length; k += 6) {
+        const dx = out.e[k] - ox, dy = out.e[k + 1] - oy, dz = out.e[k + 2] - oz;
+        const t = Math.min(1, Math.max(0, ((r.x - ox) * dx + (r.y + 0.08 - oy) * dy + (r.z - oz) * dz) / (dx * dx + dy * dy + dz * dz || 1)));
+        if (Math.hypot(ox + dx * t - r.x, oy + dy * t - r.y - 0.08, oz + dz * t - r.z) < 0.24) {
+          this.roverHit(r.id, b.slot);
+          break;
+        }
+      }
+    }
     // a camera on the line of any of those rounds
     if (this.cams.length) for (let i = 0; i < this.cams.length; i++) {
       const c = this.cams[i];
@@ -1474,6 +1720,8 @@ export class Match {
     if (this.phase !== 'live' && this.phase !== 'prep') return;
     const a = this.players.some((q) => q.team === 0 && isUp(q)), b = this.players.some((q) => q.team === 1 && isUp(q));
     if (a && b) return;
+    // planted: with the attackers all down it still runs; the defenders have to get to it and cut it
+    if (this.cfg.mode === 'siege' && this.uplink.planted && (this.atk === 0 ? b : a)) return;
     const win = a ? 0 : 1;
     this.endRound(win, this.cfg.mode === 'siege' ? (win === this.atk ? 'Defenders eliminated' : 'Attackers eliminated') : 'Eliminated');
   }
@@ -1483,6 +1731,8 @@ export class Match {
     if (!p?.alive || this.phase === 'over' || this.phase === 'between') return;
     // nobody is hurt by anybody else while the room is being got ready
     if (this.phase === 'prep' && by !== to) return;
+    // armour: heavier takes less from every round (a blast is a blast)
+    if (this.cfg.mode === 'siege' && zone !== ZONE.blast && by !== to) dmg = Math.max(1, Math.round(dmg * armourOf(this.kitOf(to)).dmg));
     if (by !== to && this.foes(by, to) && !p.down) this.rsAdd(by, 1, Math.min(dmg, p.hp));
     p.hp = Math.max(0, p.hp - dmg);
     if (p.hp > 0 && dmg >= 18 && zone !== ZONE.blast && this.cfg.mode !== 'siege') this.bleed.set(to, Math.min(3, (this.bleed.get(to) ?? 0) + 1));
@@ -1506,6 +1756,7 @@ export class Match {
       const kd = this.players.find((q) => q.slot === by);
       if (kd && kd !== p) kd.score += 50;
       this.emit({ t: 'down', s: to, by, zone, w, dir: d, secs: SIEGE.bleedOut });
+      this.dropUplink(to);
       this.rsAdd(by, 0, 1);
       this.lastOut = [by, to, w, zone, Math.round(dist)];
       this.aloneCheck();
@@ -1532,6 +1783,7 @@ export class Match {
       killer.score += zone === 0 ? 150 : 100;
     }
     this.emit({ t: 'die', s: to, by, zone, w, dir: d, dist });
+    if (this.cfg.mode === 'siege') this.dropUplink(to);
     if (killer && killer !== p && killer.team < 2 && p.team < 2) {
       // the radio after a kill: the one who did it, or someone who watched a person do it; and the side that lost one
       const kb = this.bodies[by];

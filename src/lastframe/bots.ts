@@ -1,5 +1,5 @@
 import type { Match } from './match.ts';
-import { BUILD_T, CHARGE_T, F, REINF_T, SIEGE, WALL_CHARGE_T, WEAPONS, WEAPON_LIST, type NadeKind, type WeaponId } from './shared.ts';
+import { BUILD_T, CHARGE_T, F, REINF_T, SIEGE, UPLINK, WALL_CHARGE_T, armourOf, WEAPONS, WEAPON_LIST, type NadeKind, type WeaponId } from './shared.ts';
 import { siteMid } from './walls.ts';
 import { move, type Mover } from './collide.ts';
 import type { Node } from './nav.ts';
@@ -90,7 +90,7 @@ export class Bot {
   private lampAt = 4 + Math.random() * 20;
   /** a flash went off in its face: until then it sees nothing */
   private blindT = 0;
-  private nades: Record<NadeKind, number> = { frag: 1, flash: 1 };
+  private nades: Record<NadeKind, number> = { frag: 1, flash: 1, smoke: 0 };
   private nadeAt = 6 + Math.random() * 10;
   /** who it stays with (-1: nobody) */
   private buddy = -1;
@@ -104,6 +104,9 @@ export class Bot {
   private lightAt = 0;
   /** at a doorway: nailing boards up, setting a charge, putting the boot in */
   private workT = 0;
+  /** seconds spent planting or cutting the uplink, and when last at it (a fight in between starts it over) */
+  private upT = 0;
+  private upLast = -9;
   private kickT = 0;
   /** walking backwards off something about to go off, until then */
   private backT = 0;
@@ -118,6 +121,7 @@ export class Bot {
   private called = false;
   /** the camera it has decided to shoot out (the lamp code does the shooting) */
   private lampCam = -1;
+  private roverAt = 0;
   private camAt = 3 + Math.random() * 5;
   /** when the one now in its sights was first seen (-1: already shot at) */
   private acqT = -1;
@@ -210,7 +214,7 @@ export class Bot {
     this.notice.clear();
     this.sprint = false;
     // the side breaking in carries more to throw through a doorway
-    this.nades = { frag: 1, flash: this.match.cfg.mode === 'siege' && !this.match.isDefender(this.slot) ? 2 : 1 };
+    this.nades = { frag: 1, flash: this.match.cfg.mode === 'siege' && !this.match.isDefender(this.slot) ? 2 : 1, smoke: this.match.cfg.mode === 'siege' && !this.match.isDefender(this.slot) && this.match.kitOf(this.slot) === 'smoke' ? 3 : 0 };
     this.hurry = false;
     this.buddy = this.match.buddyFor(this.slot);
   }
@@ -392,6 +396,8 @@ export class Bot {
           speed = engaged ? 2.4 : this.t < this.coverT || this.hurry ? 5 : this.careful ? 2.05 : safe ? 4.4 : n.indoors ? 2.5 + this.skill * 0.6 : 4.2;
           // someone it knows about is round the next corner: the last steps to it are taken slowly, sights first
           if (!engaged && !this.hurry && this.t >= this.coverT && this.threat && Math.hypot(this.threat.x - m.x, this.threat.z - m.z) < 5.5) speed = Math.min(speed, 1.9);
+          // heavy armour is slower, light quicker
+          if (M.cfg.mode === 'siege') speed *= armourOf(M.kitOf(this.slot)).speed;
           M.openDoorsNear(m.x, m.y, m.z, wx, wz);
           // boards across the way: stop at them and deal with them
           const prev = this.path[this.pi - 1];
@@ -515,6 +521,8 @@ export class Bot {
       const head = { x: b.x, y: b.y + (crouch ? 1.1 : 1.6), z: b.z };
       const chest = { x: b.x, y: b.y + (crouch ? 0.7 : 1.15), z: b.z };
       if (!M.world.sees(eye, head) && !M.world.sees(eye, chest)) continue;
+      // nobody is seen through smoke
+      if (M.smokes.length && M.smoked(eye, chest) && M.smoked(eye, head)) continue;
       // In front of the sights someone is seen at once. Out at the edge of what the eyes take in it takes a moment to
       // notice them, longer the further off they are and the stiller they stand; with the sights up on an angle the edge
       // is narrower still. The one it is already fighting it does not lose this way
@@ -706,6 +714,21 @@ export class Bot {
         break;
       }
     }
+    // a rover rolling about where it can see it: a defender puts a round through it
+    if (M.cfg.mode === 'siege' && (M.phase === 'live' || M.phase === 'prep') && M.isDefender(this.slot) && this.target < 0 && !this.lamp && this.t > this.roverAt && this.ammo > 6 && M.rovers.size) {
+      this.roverAt = this.t + 1 + Math.random() * 1.5;
+      const eye = { x: m.x, y: m.y + 1.5, z: m.z };
+      for (const r of M.rovers.values()) {
+        if (r.dead || Math.hypot(r.x - m.x, r.z - m.z) > 11 || Math.abs(r.y - m.y) > 1.5) continue;
+        const at = { x: r.x, y: r.y + 0.1, z: r.z };
+        if (!M.world.sees(eye, at) || Math.random() > 0.4 + this.skill * 0.5) continue;
+        this.lamp = at;
+        this.lampCam = 100 + r.id;
+        this.lampShots = 4;
+        if (M.phase === 'prep' || Math.random() < 0.5) M.say(this.slot, pick(['Rover!', 'Drone on the floor here.', 'Got a rover, killing it.']), 0.5);
+        break;
+      }
+    }
     if (!node) return;
     if (ord !== this.lastOrder) {
       // new orders: drop whatever it was doing
@@ -718,7 +741,14 @@ export class Bot {
     this.hurry = false;
     this.careful = ord?.kind === 'go' && !ord.fast && M.cfg.mode === 'siege';
     // ---- the fight comes first
-    if (this.fight(node, ord)) return;
+    if (this.fight(node, ord)) {
+      // (a fight stops whatever it was doing to the uplink)
+      if (this.upT > 0) {
+        this.upT = 0;
+        M.upWork(this.slot, false);
+      }
+      return;
+    }
     // ---- then what it has been told
     if (ord && ord.kind !== 'hunt') {
       this.follow(ord);
@@ -874,6 +904,37 @@ export class Bot {
         if (this.t > this.watchT && M.obj) {
           const d = M.openings[M.obj.doors[Math.floor(Math.random() * M.obj.doors.length)]];
           if (d) face(d.x, d.z, 1.4 + Math.random() * 1.6);
+        }
+        return;
+      }
+      case 'plant':
+      case 'cut': {
+        const u = M.uplink;
+        const plant = ord.kind === 'plant';
+        if (plant ? u.planted || u.carrier !== this.slot : !u.planted || !u.at) {
+          this.stand(0.3);
+          return;
+        }
+        if (this.t - this.upLast > 0.5) this.upT = 0;
+        const there = plant ? M.inObj(m.x, m.y, m.z) && at(ord.node, 1.2) : Math.hypot(u.at![0] - m.x, u.at![2] - m.z) < UPLINK.reach - 0.3 && Math.abs(u.at![1] - m.y) < 1;
+        if (!there) {
+          if (this.upT > 0) M.upWork(this.slot, false);
+          this.upT = 0;
+          this.hurry = true;
+          this.walkTo(plant ? ord.node : M.nav.nearest(u.at![0], u.at![1], u.at![2]) ?? ord.node, 0.3, 1.2);
+          return;
+        }
+        this.stand(0.2);
+        this.crouch = true;
+        if (!plant) face(u.at![0], u.at![2], 0.5);
+        if (this.upT <= 0) M.upWork(this.slot, true);
+        this.upLast = this.t;
+        this.upT += 0.1;
+        if (this.upT >= (plant ? UPLINK.plant : UPLINK.cut)) {
+          this.upT = 0;
+          this.crouch = false;
+          if (plant) M.plant(this.slot);
+          else M.cut(this.slot);
         }
         return;
       }
@@ -1372,7 +1433,7 @@ export class Bot {
       }
     } else this.leanTo = 0;
     this.lean += (leanTo - this.lean) * Math.min(1, dt * 7);
-    if (this.lamp && (this.target >= 0 || this.lampShots <= 0 || (this.lampCam >= 0 ? M.cams[this.lampCam]?.dead !== false : !M.pools.some((q) => Math.abs(q[0] - this.lamp!.x) < 0.01 && Math.abs(q[2] - this.lamp!.z) < 0.01)))) {
+    if (this.lamp && (this.target >= 0 || this.lampShots <= 0 || (this.lampCam >= 100 ? M.rovers.get(this.lampCam - 100)?.dead !== false : this.lampCam >= 0 ? M.cams[this.lampCam]?.dead !== false : !M.pools.some((q) => Math.abs(q[0] - this.lamp!.x) < 0.01 && Math.abs(q[2] - this.lamp!.z) < 0.01)))) {
       this.lamp = null;
       this.lampCam = -1;
     }

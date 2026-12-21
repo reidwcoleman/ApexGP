@@ -43,6 +43,11 @@ ok('same cameras on both', hs.cams === gs.cams && hs.cams > 0, String(hs.cams));
 ok('same steel sheets on both', hs.sheets === gs.sheets, String(hs.sheets));
 ok('same tripwires on both', hs.trips === gs.trips, String(hs.trips));
 ok("the guest's kits reached the host", JSON.stringify(hs.kits).includes('scout'), JSON.stringify(hs.kits));
+// the uplink and the rovers: what the host has, the guest has
+const hu = await A.evaluate(() => { const m = __lf.g.match; return { carrier: m.uplink.carrier, rovers: [...m.rovers.values()].filter((r) => !r.dead).map((r) => r.id).sort().join(',') }; });
+const gu = await B.evaluate(() => ({ carrier: __lf.g.uplink.carrier, rovers: [...__lf.g.rovers.list.values()].filter((r) => !r.dead).map((r) => r.id).sort().join(',') }));
+ok('same uplink carrier on both', hu.carrier === gu.carrier && hu.carrier >= 0, `host ${hu.carrier} guest ${gu.carrier}`);
+ok('the bots\' rovers reach the guest', hu.rovers === gu.rovers && hu.rovers.length > 0, `host [${hu.rovers}] guest [${gu.rovers}]`);
 // the round is on. The guest asks for a hole in a wall of the room (as an attacker would), standing at it
 await A.waitForFunction(() => __lf.g.match.phase === 'live', null, { timeout: 30000 });
 const site = await A.evaluate(() => { const m = __lf.g.match; m.tactics.sites = m.tactics.sites.length ? m.tactics.sites : []; const s = m.tactics.sites.find((q) => !m.sheeted(q)) ?? null; return s ? { arr: [s.ax, s.c, s.u0, s.u1, s.y0, s.y1, s.t], inw: m.tactics.siteIn(s) } : null; });
