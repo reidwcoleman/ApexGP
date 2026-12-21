@@ -5,7 +5,10 @@ import { build, F1, roomAt } from './building.ts';
 import { Body } from './folk.ts';
 import { Fx } from './fx.ts';
 import { Hands } from './hands.ts';
+import { Lobbies } from '../boost/lobbies.ts';
+import { inviteLink } from '../core/invite.ts';
 import { Hud, picks, saved, type Picks } from './hud.ts';
+import { GuestSide, HostSide, type Table } from './online.ts';
 import type { Blow } from './light.worker.ts';
 import { armMat, light, loadPack, type ArmPart } from './look.ts';
 import { dist, Match, type Actor, type Ev } from './match.ts';
@@ -48,6 +51,10 @@ export class Play {
   private paused = false;
   private last = performance.now();
   readonly view = { aim: 0, spread: 0 };
+  host: HostSide | null = null;
+  guest: GuestSide | null = null;
+  readonly lobbies = new Lobbies('kickplate');
+  private coming: GuestSide | null = null;
   sens = Number(saved.get('sens', '1'));
   /** tests drive the clock themselves */
   halt = false;
@@ -111,16 +118,17 @@ export class Play {
     this.end();
   }
 
-  home() {
+  home(note = '') {
     this.end();
     this.hud.hud.hidden = true;
-    this.hud.home((p) => this.start(p), {
+    this.hud.home((p) => this.start(p), (p) => this.open(p), (c) => this.join(c), this.lobbies, note, {
       tier: this.stage.tier, sens: this.sens, vol: this.sound.volume,
       set: (k, v) => { saved.set(k, String(v)); if (k === 'tier') { this.stage.tier = v; this.stage.quality(); } else if (k === 'sens') this.sens = v; else this.sound.setVolume(v); },
     });
   }
-  private end() {
+  private end(keep = false) {
     this.match = null;
+    if (!keep) { this.host?.close(); this.guest?.close(); const c = this.coming; this.coming = null; c?.close(); this.host = this.guest = null; this.list(); }
     this.hands.show(false);
     for (const b of this.bodies.values()) b.remove();
     this.bodies.clear();
@@ -134,27 +142,115 @@ export class Play {
     for (const s of this.steel.splice(0)) this.stage.scene.remove(s.m);
   }
 
-  start(p: Picks, seed = Math.floor(Math.random() * 1e9)) {
+  start(p: Picks, seed = Math.floor(Math.random() * 1e9), room = false) {
     this.sound.start();
-    this.begin(p, seed);
+    this.begin(p, seed, room);
     this.lock();
   }
-  private begin(p: Picks, seed: number) {
+  private begin(p: Picks, seed: number, room = false) {
     this.end();
     this.whole();
-    const m = (this.match = new Match(this.stage.space, (e) => this.on(e), { skill: p.skill, seed, nav: this.nav }));
+    const m = (this.match = new Match(this.stage.space, (e) => { this.host?.on(e); this.on(e); }, { skill: p.skill, seed, nav: this.nav }));
     this.me = m.add(p.name || 'You', 0);
     this.me.who = p.in;
     this.me.guns = [p.inGun, 'pistol'];
     m.fill(p.size);
-    for (const a of m.actors) if (a !== this.me) {
-      const k = `${a.id}:${a.team}`, old = this.spare.get(k), b = old ?? new Body(this.kit, a, this.arms, this.lite, this.armM, this.stage.space, this.stage.scene, a.team);
-      if (old) old.again(a, a.team); else this.spare.set(k, b);
-      this.bodies.set(a.id, b);
-    }
+    for (const a of m.actors) if (a !== this.me) this.body(a);
+    if (room) { this.host = new HostSide(this.table); this.steady(); }
     this.hud.hud.hidden = false;
     this.paused = false;
     m.start();
+  }
+
+  // ------------------------------------------------------------------ with friends
+  private readonly table: Table = (() => { const P = this; return { get match() { return P.match!; }, get me() { return P.me; }, own: (id: number) => P.own(id), say: (t: string) => P.hud.feed(`<span>${t.replace(/[&<>]/g, '')}</span>`) }; })();
+  get online() { return !!(this.host || this.guest); }
+
+  /** a match anyone with the code can walk into at any time */
+  open(p: Picks, seed = Math.floor(Math.random() * 1e9)) {
+    this.start(p, seed, true);
+    const h = this.host!;
+    h.net.onOpen = () => { this.list(); this.hud.call(`Room ${h.net.code}`, 'Friends can join with this code at any time. Esc for the link', 5); };
+    h.net.onError = (e) => { if (e === 'taken') { h.close(); this.open(p); } else this.table.say('Could not open the room to friends. Playing on with bots'); };
+    h.onPeople = () => this.list();
+  }
+  private list() {
+    const h = this.host, m = this.match;
+    this.hud.room(h ? h.net.code : this.guest ? this.guest.code : '');
+    this.lobbies.publish(h?.open && m ? { code: h.net.code, name: this.me.name, mode: `${m.actors.length / 2} a side`, map: 'Tannery Row', players: h.people(), max: m.actors.length, inMatch: true } : null);
+  }
+  /** in through a friend's code. Dropped lines are picked up again by themselves, in the same match */
+  join(code: string, tries = 0) {
+    code = code.toUpperCase();
+    if (!tries) { this.end(); this.sound.start(); this.hud.hud.hidden = true; }
+    this.hud.wait(tries ? 'Finding the match again' : `Joining ${code}`, () => this.home());
+    let key = saved.get('key', '');
+    if (!key) saved.set('key', (key = Math.random().toString(36).slice(2)));
+    const g = (this.coming = new GuestSide(this.table, code, picks().name || 'Guest', key));
+    g.net.onClose = (why) => {
+      if (this.coming !== g && this.guest !== g) return;
+      const was = this.guest === g;
+      this.coming = this.guest = null;
+      if ((was || tries) && tries < 5 && why !== 'The host closed the room.') { setTimeout(() => this.match && !this.guest ? this.join(code, tries + 1) : undefined, 900 * (tries + 1)); this.hud.wait('Finding the match again', () => this.home()); return; }
+      this.home(why || 'The match has ended.');
+    };
+    g.onEvent = (e) => { if (this.guest !== g || !this.match) return; if ((e.t === 'shot' || e.t === 'step') && e.id === this.me.id) return; this.match.apply(e); this.on(e); };
+    g.onWelcome = (w) => {
+      this.coming = null;
+      this.end(true);
+      this.whole();
+      this.guest = g;
+      const m = (this.match = new Match(this.stage.space, (e) => this.on(e), { nav: this.nav }));
+      m.ask = g.send;
+      for (const s of w.people) Object.assign(m.add(s.name, s.team, false), s, { b: { ...s.b } });
+      for (const a of m.actors) a.ammo = a.guns.map((q) => ({ mag: GUNS[q].mag + 1, spare: GUNS[q].spare }));
+      m.apply(w.phase);
+      m.clock = w.clock;
+      m.cases = w.cases;
+      this.me = m.actors[w.you];
+      for (const a of m.actors) if (a !== this.me) this.body(a);
+      const v = this.sound.volume;
+      this.sound.setVolume(0);
+      for (const e of w.past) { m.apply(e); if (e.t === 'blow') { this.blows.push(e.b); this.broken = true; } else this.on(e); }
+      this.fx.clear();
+      this.stage.shell.update(this.stage.space.boards);
+      this.sound.setVolume(v);
+      this.hud.menu.hidden = true;
+      this.hud.hud.hidden = false;
+      this.paused = false;
+      this.fresh();
+      this.list();
+      if (m.phase === 'ready') this.hud.card(m, this.me, (i, q) => this.pick(i, q));
+      this.hud.call('You are in', m.attacks(this.me) ? 'Breaking in' : 'Holding on', 2.4);
+      this.lock();
+      if (!this.halt && document.pointerLockElement === null) this.pause(true);
+    };
+  }
+  private body(a: Actor) {
+    const k = `${a.id}:${a.team}`, old = this.spare.get(k), b = old ?? new Body(this.kit, a, this.arms, this.lite, this.armM, this.stage.space, this.stage.scene, a.team);
+    if (old) old.again(a, a.team); else this.spare.set(k, b);
+    this.bodies.set(a.id, b);
+    if (!a.alive) b.p.root.visible = b.gun.visible = b.tag.visible = false;
+  }
+  /** the player is this one now */
+  own(id: number) {
+    const was = this.me;
+    this.me = this.match!.actors[id];
+    this.bodies.get(id)?.remove();
+    this.bodies.delete(id);
+    this.body(was);
+    this.fresh();
+    this.pause(false);
+    this.lock();
+    if (this.match!.phase === 'ready') this.hud.card(this.match!, this.me, (i, q) => this.pick(i, q));
+  }
+  private fresh() { this.dead = this.me.alive ? 0 : 3; this.watch = -1; this.crouch = false; this.climb = null; this.eyeY = 0; this.seen.clear(); this.keys.clear(); }
+  /** a page nobody is looking at is slowed to a crawl by the browser, but a host's friends are still playing: a worker keeps time */
+  private keep: Worker | null = null;
+  private behind = 0;
+  private steady() {
+    this.keep ??= new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 33)'], { type: 'text/javascript' })));
+    this.keep.onmessage = () => { if (!document.hidden || !this.host || !this.match) { this.behind = performance.now(); return; } const n = performance.now(); this.advance(Math.min(0.1, (n - this.behind) / 1000)); this.behind = this.last = n; };
   }
 
   /** every wall as it was built */
@@ -207,7 +303,11 @@ export class Play {
       this.pause(true);
     });
   }
-  private pause(on: boolean) { this.paused = on; this.hud.pause(on, () => { this.pause(false); this.lock(); }, () => this.home()); }
+  private pause(on: boolean) {
+    this.paused = on;
+    const h = this.host, code = h?.net.code ?? this.guest?.code;
+    this.hud.pause(on, () => { this.pause(false); this.lock(); }, () => this.home(), code ? { code, link: inviteLink({ join: code }), open: h ? h.open : null, set: (v) => { if (h) { h.open = v; this.list(); this.pause(true); } }, swap: () => { if (h) h.swap(); else this.guest?.send({ t: 'swap' }); } } : null);
+  }
   private take(k: string) { return this.down.delete(k); }
 
   private mine(dt: number) {
@@ -217,6 +317,7 @@ export class Play {
       list.forEach((p, i) => { if (this.take(`Digit${i + 1}`)) this.pick(p.id, p.guns[0]); });
     }
     if (!a.alive) return;
+    if (this.paused) { this.keys.clear(); this.fire = this.aim = false; }
     const free = m.active(a) || m.phase === 'after';
     let wx = 0, wz = 0;
     const f = (K.has('KeyW') ? 1 : 0) - (K.has('KeyS') ? 1 : 0), s = (K.has('KeyD') ? 1 : 0) - (K.has('KeyA') ? 1 : 0);
@@ -277,6 +378,8 @@ export class Play {
   }
   private pick(id: string, gun: GunId) {
     const m = this.match!, a = this.me, p = person(id), s = picks();
+    if (m.ask) m.ask({ t: 'pick', who: id, guns: [p.guns.includes(gun) ? gun : p.guns[0], 'pistol'] });
+    else if (this.host) m.pick(a, id, [gun, 'pistol']);
     a.who = id;
     a.guns = [p.guns.includes(gun) ? gun : p.guns[0], 'pistol'];
     a.tool = p.count;
@@ -292,6 +395,7 @@ export class Play {
     switch (e.t) {
       case 'phase': {
         if (e.phase === 'ready') {
+          if (this.hud.menu.classList.contains('over')) { this.hud.menu.hidden = true; if (this.guest) this.lock(); }
           this.whole();
           this.fx.clear();
           this.tidy();
@@ -304,9 +408,11 @@ export class Play {
         if (e.phase === 'prep') this.hud.call(m.attacks(me) ? 'They are getting ready' : 'Get ready', m.attacks(me) ? 'You go in when the clock runs out' : 'Hold F at a door for boards. Hold Q for your tool', 3.4);
         if (e.phase === 'live') { this.hud.call(m.attacks(me) ? 'Go' : 'Here they come', '', 1.6); S.got(); }
         if (e.phase === 'after') { this.hud.call(e.won === me.team ? 'Round won' : 'Round lost', e.why, 5); S.end(e.won === me.team); }
-        if (e.phase === 'over') { document.exitPointerLock?.(); S.end(e.won === me.team); setTimeout(() => { if (this.match === m) this.hud.over(m, me, e.won === me.team, e.why ?? '', () => this.start(picks()), () => this.home()); }, 2200); }
+        if (e.phase === 'over') { document.exitPointerLock?.(); S.end(e.won === me.team); setTimeout(() => { if (this.match === m) this.hud.over(m, this.me, e.won === this.me.team, e.why ?? '', this.guest ? null : () => { if (this.host) m.again(); else this.start(picks()); this.lock(); }, () => this.home()); }, 2200); }
         break;
       }
+      case 'who': { const b = this.bodies.get(e.id); b?.rename(A(e.id)); break; }
+      case 'glass': this.shatter(e.id); break;
       case 'spawn': {
         const a = A(e.id);
         this.bodies.get(e.id)?.stand();
@@ -396,7 +502,7 @@ export class Play {
     if (e.what === 'snag') { const q = e.q!, l = dist(e.p, q), w = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, l, 5).rotateX(Math.PI / 2).translate(0, 0, l / 2), M(0xb8b5a8, 0.4, 0.6)); g.add(w); for (let k = 1; k < 4; k++) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.06, 12), M(0x9a8f7a, 0.4, 0.6)); c.position.set(0, -0.045, (l * k) / 4); g.add(c); } S.click(e.p, 1800, 3); }
     g.position.set(e.p.x, e.p.y, e.p.z);
     if (e.what === 'snag') g.lookAt(e.q!.x, e.q!.y, e.q!.z);
-    else if (e.what === 'charge') { const t = this.match!.things.find((q) => q.n === e.n); if (t?.panel?.ax === 0) g.rotation.y = Math.PI / 2; else if (t?.panel?.ax === 1) g.rotation.x = Math.PI / 2; else if (!t?.panel) { const w = this.stage.space.boards.find((q) => Math.hypot((q.o.ax === 0 ? q.o.c : (q.o.u0 + q.o.u1) / 2) - e.p.x, (q.o.ax === 0 ? (q.o.u0 + q.o.u1) / 2 : q.o.c) - e.p.z) < 0.4); if (w?.o.ax === 0) g.rotation.y = Math.PI / 2; } }
+    else if (e.what === 'charge') { const t = { panel: e.panel === undefined ? undefined : this.stage.b.panels.all[e.panel] }; if (t?.panel?.ax === 0) g.rotation.y = Math.PI / 2; else if (t?.panel?.ax === 1) g.rotation.x = Math.PI / 2; else if (!t?.panel) { const w = this.stage.space.boards.find((q) => Math.hypot((q.o.ax === 0 ? q.o.c : (q.o.u0 + q.o.u1) / 2) - e.p.x, (q.o.ax === 0 ? (q.o.u0 + q.o.u1) / 2 : q.o.c) - e.p.z) < 0.4); if (w?.o.ax === 0) g.rotation.y = Math.PI / 2; } }
     g.traverse((o) => (o.castShadow = true));
     this.things.set(e.n, g);
     this.stage.scene.add(g);
@@ -410,7 +516,7 @@ export class Play {
     this.sound.glass(g.position);
     for (let k = 0; k < 34; k++) this.fx.glow.add({ x: g.position.x + (Math.random() - 0.5) * (g.rotation.y ? 0.1 : 1.3), y: g.position.y + (Math.random() - 0.5), z: g.position.z + (Math.random() - 0.5) * (g.rotation.y ? 1.3 : 0.1) }, { x: (Math.random() - 0.5) * 2, y: Math.random(), z: (Math.random() - 0.5) * 2 }, 0.018, 0, 0.5 + Math.random() * 0.3, [1.6, 1.9, 2], 0.8, 9, 0.3);
   }
-  private smash(p: V3) { for (const [id, g] of this.stage.panes) if (g.visible && Math.hypot(g.position.x - p.x, g.position.z - p.z) < 1.2 && Math.abs(g.position.y - p.y) < 2.2) this.shatter(id); }
+  private smash(p: V3) { for (const [id, g] of this.stage.panes) if (g.visible && Math.hypot(g.position.x - p.x, g.position.z - p.z) < 1.2 && Math.abs(g.position.y - p.y) < 2.2) { if (this.host) this.match!.emit({ t: 'glass', id }); else { this.guest?.send({ t: 'glass', id }); this.shatter(id); } } }
   /** a round through a window takes the glass out of it */
   private pane(a: V3, b: V3) {
     for (const o of this.stage.b.openings) {
@@ -442,6 +548,13 @@ export class Play {
     this.last = n;
     this.frame(dt);
   };
+  /** the match and everyone in it, on by a moment */
+  private advance(dt: number) {
+    const m = this.match!;
+    this.mine(dt);
+    if (this.guest) { m.mirror(dt, this.me); this.guest.tick(dt); }
+    else { m.update(dt); this.host?.tick(dt); }
+  }
   frame(dt: number) {
     const m = this.match, cam = this.stage.cam;
     if (!m) {
@@ -453,17 +566,17 @@ export class Play {
       this.stage.render();
       return;
     }
-    if (!this.paused) {
-      this.mine(dt);
-      m.update(dt);
+    if (!this.paused || this.online) this.advance(dt);
+    if (!this.match) return;
+    if (!this.paused || this.online) {
       if (this.blows.length) this.stage.broke(this.blows.splice(0));
       for (const t of m.things) if (t.what === 'gas') this.fx.gas(t.p, t.t, 14, dt);
       this.down.delete('KeyF');
     }
     this.eyes(dt);
-    if (!this.paused) for (const [id, b] of this.bodies) b.update(dt, m.actors[id], cam, m.actors[id].alive && m.actors[id].team === this.me.team && id !== this.watch);
+    if (!this.paused || this.online) for (const [id, b] of this.bodies) b.update(dt, m.actors[id], cam, m.actors[id].alive && m.actors[id].team === this.me.team && id !== this.watch);
     this.cases.forEach((g, n) => { const c = m.cases[n]; g.visible = !!c && !c.out && c.by !== this.me.id && this.watch !== c.by; if (!c) return; if (c.by >= 0) { const a = m.actors[c.by]; g.position.set(c.x + Math.cos(a.yaw) * 0.3, c.y + 0.42, c.z - Math.sin(a.yaw) * 0.3); g.rotation.y = a.yaw + Math.PI / 2; } else g.position.set(c.x, c.y, c.z); });
-    this.fx.update(this.paused ? 0 : dt, innerHeight / (2 * Math.tan((cam.fov * Math.PI) / 360)) * this.stage.r.getPixelRatio());
+    this.fx.update(this.paused && !this.online ? 0 : dt, innerHeight / (2 * Math.tan((cam.fov * Math.PI) / 360)) * this.stage.r.getPixelRatio());
     this.sound.listen(cam.position, this.yaw);
     const pins: Parameters<Hud['pins']>[0] = [], v = new THREE.Vector3(), pin = (x: number, y: number, z: number, text: string, cls: string) => { v.set(x, y, z).project(cam); if (v.z < 1 && Math.abs(v.x) < 0.98 && Math.abs(v.y) < 0.94) pins.push({ x: v.x / 2 + 0.5, y: 0.5 - v.y / 2, text, cls }); };
     m.cases.forEach((c) => { if (c.out || c.by === this.me.id || (c.by >= 0 && !m.attacks(this.me))) return; pin(c.x, c.y + 0.75 + (c.by >= 0 ? 1.4 : 0), c.z, `${Math.round(dist(c, cam.position))} m`, 'case'); });
@@ -498,7 +611,7 @@ export class Play {
       this.lens(FOV + (g.zoom - FOV) * this.view.aim + (a.run ? 3 : 0) * Math.min(1, v / 4.5));
       cam.updateMatrixWorld();
       this.hands.show(!(a.guns[a.held] === 'dmr' && this.view.aim > 0.82));
-      if (!this.paused) this.hands.update(dt, a, cam, this.view);
+      if (!this.paused || this.online) this.hands.update(dt, a, cam, this.view);
       this.yaw = a.yaw;
       return;
     }

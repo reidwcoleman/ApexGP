@@ -7,14 +7,14 @@ import type { Actor } from './match.ts';
  * What a player sees of themselves: two gloved hands and a gun, hung on springs. The gun lags a turn, dips with each
  * step, kicks back and up with each round and settles; the sights come up to the middle of the eye.
  */
-interface Hold { at: number[]; sight: number[]; left: number[]; leftRot: number; muzzle: number[] }
+interface Hold { /** how far under the eye the stock is held when aiming, the muzzle tipped up to the line of sight again: keeps a high comb out of the picture */ dip?: number; at: number[]; sight: number[]; left: number[]; leftRot: number; muzzle: number[] }
 /** the grip's place from the eye at the hip (right, down, forward); where the line of sight runs over the grip; the left hand's place on the gun */
 const HOLD: Record<GunId, Hold> = {
   carbine: { at: [0.125, -0.175, 0.27], sight: [0, 0.1315, 0.24], left: [0, 0.05, 0.29], leftRot: 0, muzzle: [0, 0.062, 0.56] },
   smg: { at: [0.12, -0.17, 0.29], sight: [0, 0.1265, 0.25], left: [0, 0.048, 0.25], leftRot: 0, muzzle: [0, 0.062, 0.35] },
-  shotgun: { at: [0.125, -0.165, 0.28], sight: [0, 0.1, 0.2], left: [0, 0.035, 0.32], leftRot: 0, muzzle: [0, 0.074, 0.63] },
+  shotgun: { at: [0.125, -0.165, 0.28], dip: 0.038, sight: [0, 0.0975, 0.2], left: [0, 0.035, 0.32], leftRot: 0, muzzle: [0, 0.074, 0.63] },
   dmr: { at: [0.13, -0.19, 0.29], sight: [0, 0.137, 0.24], left: [0, 0.035, 0.27], leftRot: 0, muzzle: [0, 0.072, 0.72] },
-  pistol: { at: [0.075, -0.135, 0.42], sight: [0, 0.0815, 0.36], left: [-0.006, -0.028, 0.012], leftRot: 1.15, muzzle: [0, 0.055, 0.16] },
+  pistol: { at: [0.075, -0.135, 0.42], sight: [0, 0.0815, 0.36], left: [0.004, -0.05, 0.016], leftRot: 0.42, muzzle: [0, 0.055, 0.16] },
 };
 class Spring {
   x = 0; v = 0;
@@ -108,11 +108,11 @@ export class Hands {
     this.root.position.copy(cam.position);
     this.root.quaternion.copy(cam.quaternion);
     const P = this.gun.position, lerp = THREE.MathUtils.lerp;
-    P.set(lerp(H.at[0], -H.sight[0], k), lerp(H.at[1], -H.sight[1], k), -lerp(H.at[2], H.sight[2], k));
+    P.set(lerp(H.at[0], -H.sight[0], k), lerp(H.at[1], -H.sight[1] - (H.dip ?? 0), k), -lerp(H.at[2], H.sight[2], k));
     P.x += (bx * 0.009 - sx * 0.032) * free - this.runK * 0.05 - over * 0.02;
     P.y += (-by * 0.012 + sy * 0.03 + dip * 0.03 + breath * 0.0016) * free - this.runK * 0.05 - this.drawT ** 2 * 0.3 - over * (shells ? 0.02 : 0.045) - busy * 0.16 - Math.abs(this.leanK) * 0.012;
     P.z += back * 0.05 * (1 - k * 0.45);
-    this.gun.rotation.set(-up * 0.035 * (1 - k * 0.6) + (sy * 0.12 - by * 0.014) * free + this.runK * 0.42 + this.drawT * 0.9 + over * (shells ? 0.12 : 0.2) + busy * 0.5, Math.PI + (sx * 0.16 + bx * 0.01) * free - this.runK * 0.5 - over * 0.2, (bx * 0.018 + sx * 0.12) * free - this.leanK * 0.09 + over * (shells ? 0.5 : 0.42) + this.runK * 0.12, 'YXZ');
+    this.gun.rotation.set(-up * 0.035 * (1 - k * 0.6) - ((H.dip ?? 0) / H.muzzle[2]) * k + (sy * 0.12 - by * 0.014) * free + this.runK * 0.42 + this.drawT * 0.9 + over * (shells ? 0.12 : 0.2) + busy * 0.5, Math.PI + (sx * 0.16 + bx * 0.01) * free - this.runK * 0.5 - over * 0.2, (bx * 0.018 + sx * 0.12) * free - this.leanK * 0.09 + over * (shells ? 0.5 : 0.42) + this.runK * 0.12, 'YXZ');
     // what moves on the gun
     this.boltT = Math.max(0, this.boltT - dt * (shells ? 1.7 : 16));
     const bolt = this.meshes.get(`${id}_bolt`), pump = this.meshes.get(`${id}_pump`), mag = this.meshes.get(`${id}_mag`), sweep = shells ? Math.sin(Math.min(1, this.boltT * 1.25) * Math.PI) : 0;

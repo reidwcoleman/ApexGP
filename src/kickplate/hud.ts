@@ -19,7 +19,7 @@ export class Hud {
   readonly root = document.getElementById('ui')!;
   readonly hud = $(`<div class="hud" hidden>
     <div class="top"><div class="team a"></div><div class="mid"><b class="clock"></b><span class="score"></span></div><div class="team b"></div></div>
-    <div class="task"></div><div class="feed"></div>
+    <div class="room"></div><div class="task"></div><div class="feed"></div>
     <div class="cross"><i></i><i></i><i></i><i></i><u></u></div><div class="dot"></div><div class="mark"></div><div class="dirs"></div>
     <div class="use" hidden><span></span><i><b></b></i></div>
     <div class="hp"><b></b><i><u></u></i><span class="who"></span></div>
@@ -89,18 +89,25 @@ export class Hud {
       <div class="people">${PEOPLE.filter((p) => p.side === side).map((p, i) => `<button data-p="${p.id}" class="${p.id === me.who ? 'on' : ''}"><kbd>${i + 1}</kbd><b>${p.name}</b><span>${p.role}</span></button>`).join('')}</div><p class="note">${esc(person(me.who).note)}</p>`;
     e.querySelectorAll<HTMLElement>('[data-p]').forEach((b) => b.addEventListener('click', () => { const p = person(b.dataset.p!); pick(p.id, p.guns[0]); }));
   }
+  room(code: string) { this.q('.room').textContent = code ? `Room ${code}` : ''; }
+  wait(text: string, back: () => void) {
+    this.menu.hidden = false;
+    this.menu.className = 'menu pause';
+    this.menu.innerHTML = `<div class="sheet small"><h2>${esc(text)}</h2><div class="acts"><button id="back">Cancel</button></div></div>`;
+    this.menu.querySelector('#back')!.addEventListener('click', back);
+  }
   uncard() { this.q('.card').hidden = true; }
 
-  over(m: Match, me: Actor, won: boolean, why: string, again: () => void, quit: () => void) {
+  over(m: Match, me: Actor, won: boolean, why: string, again: (() => void) | null, quit: () => void) {
     this.menu.hidden = false;
     this.menu.className = 'menu over';
     const row = (a: Actor) => `<tr class="${a.id === me.id ? 'me' : ''}"><td>${esc(a.name)}</td><td>${a.kills}</td><td>${a.deaths}</td><td>${a.points}</td></tr>`, list = (t: number) => m.actors.filter((a) => a.team === t).sort((p, q) => q.points - p.points).map(row).join('');
-    this.menu.innerHTML = `<div class="sheet"><small>${esc(why)}</small><h1>${won ? 'Won' : 'Lost'} ${m.score[me.team]} : ${m.score[1 - me.team]}</h1><div class="tables">${[me.team, 1 - me.team].map((t, i) => `<table><thead><tr><th>${i ? 'Them' : 'Us'}</th><th>Kills</th><th>Deaths</th><th>Points</th></tr></thead><tbody>${list(t)}</tbody></table>`).join('')}</div><div class="acts"><button class="go" id="again">Play again</button><button id="quit">Menu</button></div></div>`;
-    this.menu.querySelector('#again')!.addEventListener('click', again);
+    this.menu.innerHTML = `<div class="sheet"><small>${esc(why)}</small><h1>${won ? 'Won' : 'Lost'} ${m.score[me.team]} : ${m.score[1 - me.team]}</h1><div class="tables">${[me.team, 1 - me.team].map((t, i) => `<table><thead><tr><th>${i ? 'Them' : 'Us'}</th><th>Kills</th><th>Deaths</th><th>Points</th></tr></thead><tbody>${list(t)}</tbody></table>`).join('')}</div><div class="acts">${again ? '<button class="go" id="again">Play again</button>' : '<span class="hold">The host starts the next match</span>'}<button id="quit">Menu</button></div></div>`;
+    if (again) this.menu.querySelector('#again')!.addEventListener('click', again);
     this.menu.querySelector('#quit')!.addEventListener('click', quit);
   }
 
-  home(play: (p: Picks) => void, look: { tier: number; sens: number; vol: number; set: (k: 'tier' | 'sens' | 'vol', v: number) => void }) {
+  home(play: (p: Picks) => void, open: (p: Picks) => void, join: (code: string) => void, lob: { n: number; list: { code: string; name: string; mode: string; players: number; max: number }[]; onChange: () => void }, note: string, look: { tier: number; sens: number; vol: number; set: (k: 'tier' | 'sens' | 'vol', v: number) => void }) {
     const p = picks(), m = this.menu, keep = () => saved.set('picks', JSON.stringify(p));
     m.hidden = false;
     m.className = 'menu';
@@ -117,6 +124,8 @@ export class Hud {
         <footer><label>Name <input id="name" maxlength="12" placeholder="Player" value="${esc(p.name)}" autocomplete="off" spellcheck="false"></label>
           <label>Bots ${seg('skill', [['Easy', 0.2], ['Normal', 0.5], ['Hard', 0.85]], p.skill)}</label><label>Team ${seg('size', [['3', 3], ['4', 4], ['5', 5]], p.size)}</label>
           <button class="go" id="play">Play against bots</button></footer>
+        ${note ? `<p class="note" role="alert">${esc(note)}</p>` : ''}
+        <div class="friends"><button class="go plain" id="open">Play with friends</button><form id="join"><input id="code" maxlength="4" placeholder="Code" aria-label="Room code" autocomplete="off" spellcheck="false"><button>Join</button></form><div class="open"></div></div>
         <details><summary>Controls and settings</summary><div class="keys">${[['WASD', 'Move'], ['Shift', 'Run'], ['C', 'Crouch'], ['Z X', 'Lean'], ['Space', 'Climb over, through a window'], ['Mouse', 'Look, fire, aim'], ['R', 'Reload'], ['1 2', 'Guns'], ['F', 'Hold: take a case, boards'], ['Q', 'Hold: your tool'], ['G', 'Put the case down'], ['Tab', 'Who is up']].map(([k, t]) => `<span><kbd>${k}</kbd>${t}</span>`).join('')}</div>
           <div class="sets"><label>Picture ${seg('tier', [['Low', 0], ['Medium', 1], ['High', 2]], look.tier)}</label><label>Mouse <input type="range" id="sens" min="0.3" max="3" step="0.05" value="${look.sens}"></label><label>Sound <input type="range" id="vol" min="0" max="1" step="0.02" value="${look.vol}"></label></div></details></div>`;
       m.querySelectorAll<HTMLElement>('[data-who]').forEach((b) => b.addEventListener('click', () => { const q = person(b.dataset.who!); p[q.side] = q.id; keep(); draw(); }));
@@ -125,14 +134,29 @@ export class Hud {
       m.querySelector<HTMLInputElement>('#name')!.addEventListener('input', (e) => { p.name = (e.target as HTMLInputElement).value.trim(); keep(); });
       for (const k of ['sens', 'vol'] as const) m.querySelector<HTMLInputElement>('#' + k)!.addEventListener('input', (e) => { look[k] = Number((e.target as HTMLInputElement).value); look.set(k, look[k]); });
       m.querySelector('#play')!.addEventListener('click', () => { m.hidden = true; play(p); });
+      m.querySelector('#open')!.addEventListener('click', () => { m.hidden = true; open(p); });
+      m.querySelector('#join')!.addEventListener('submit', (e) => { e.preventDefault(); const c = m.querySelector<HTMLInputElement>('#code')!.value.trim(); if (c.length === 4) join(c); });
+      lob.onChange = () => {
+        const o = m.querySelector('.open');
+        if (!o) return;
+        o.innerHTML = lob.n < 0 ? '' : `<small>${lob.n} on now</small>${lob.list.slice(0, 4).map((l) => `<button data-join="${esc(String(l.code))}"><b>${esc(String(l.name))}</b> ${esc(String(l.mode))}, ${Number(l.players)} in</button>`).join('') || '<small>No open rooms. Host one and make it public from the pause menu.</small>'}`;
+        o.querySelectorAll<HTMLElement>('[data-join]').forEach((b) => b.addEventListener('click', () => join(b.dataset.join!)));
+      };
+      lob.onChange();
     };
     draw();
   }
-  pause(on: boolean, go: () => void, quit: () => void) {
+  pause(on: boolean, go: () => void, quit: () => void, room: { code: string; link: string; open: boolean | null; set: (v: boolean) => void; swap: () => void } | null = null) {
     this.menu.hidden = !on;
     if (!on) return;
     this.menu.className = 'menu pause';
-    this.menu.innerHTML = '<div class="sheet small"><h1>Paused</h1><div class="acts"><button class="go" id="go">Back to it</button><button id="quit">Leave the match</button></div></div>';
+    this.menu.innerHTML = `<div class="sheet small"><h1>${room ? `Room ${room.code}` : 'Paused'}</h1>${room ? `<p>${room.open === null ? 'The match goes on while this is open.' : 'Friends can join with the code or the link, at any time.'}</p><div class="acts rm"><button id="copy">Copy link</button><button id="swap">Switch side</button>${room.open === null ? '' : `<button id="pub" aria-pressed="${room.open}">${room.open ? 'Public' : 'Private'}</button>`}</div>` : ''}<div class="acts"><button class="go" id="go">Back to it</button><button id="quit">Leave the match</button></div></div>`;
+    if (room) {
+      const c = this.menu.querySelector<HTMLElement>('#copy')!;
+      c.addEventListener('click', () => { void navigator.clipboard?.writeText(room.link).then(() => (c.textContent = 'Copied'), () => prompt('Copy this link', room.link)); });
+      this.menu.querySelector('#swap')!.addEventListener('click', room.swap);
+      this.menu.querySelector('#pub')?.addEventListener('click', () => room.set(!room.open));
+    }
     this.menu.querySelector('#go')!.addEventListener('click', go);
     this.menu.querySelector('#quit')!.addEventListener('click', quit);
   }

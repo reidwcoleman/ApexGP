@@ -3,6 +3,7 @@ import { roomAt, type Site } from './building.ts';
 import type { Blow } from './light.worker.ts';
 import { Mind } from './mind.ts';
 import { Nav } from './nav.ts';
+import type { Req } from './net.ts';
 import { ALL, HIGH, LOW, STUDS, type Panel, type V3 } from './panels.ts';
 import { CROUCH, plankAt, PLANKS, PLANKS_ALL, Space, STAND, type Body, type Boards } from './space.ts';
 
@@ -47,14 +48,16 @@ export interface Actor {
 export interface Case { x: number; y: number; z: number; by: number; out: boolean }
 export type Ev =
   | { t: 'phase'; phase: Phase; secs: number; round: number; score: [number, number]; atk: 0 | 1; site: string; won?: 0 | 1; why?: string }
-  | { t: 'spawn'; id: number }
+  | { t: 'spawn'; id: number; x: number; y: number; z: number; yaw: number; who: string; guns: [GunId, GunId] }
+  | { t: 'who'; id: number; name: string; bot: boolean; who: string; guns: [GunId, GunId] }
+  | { t: 'glass'; id: number }
   | { t: 'blow'; b: Blow; big: boolean; at: V3 }
   | { t: 'shot'; id: number; gun: GunId; from: V3; ends: { p: V3; n: V3; surf: string }[]; holes: { p: V3; n: V3; surf: string }[] }
   | { t: 'hurt'; id: number; by: number; dmg: number; part: Part; from: V3; hp: number }
   | { t: 'die'; id: number; by: number; gun: GunId | 'blast' | 'fall'; part: Part; dir: V3; through: boolean }
   | { t: 'boards'; i: number; up: number; by: number }
   | { t: 'sheet'; panel: number; side: 1 | -1; u: number; v: number }
-  | { t: 'thing'; what: 'charge' | 'eye' | 'gas' | 'snag' | 'gone'; n: number; p: V3; q?: V3; id: number }
+  | { t: 'thing'; what: 'charge' | 'eye' | 'gas' | 'snag' | 'gone'; n: number; p: V3; q?: V3; id: number; panel?: number }
   | { t: 'case'; n: number; by: number; p: V3 }
   | { t: 'bang'; p: V3; r: number }
   | { t: 'seen'; team: 0 | 1; ids: number[] }
@@ -86,6 +89,13 @@ export class Match {
   readonly emit: (e: Ev) => void;
   readonly rnd: () => number;
   skill: number;
+
+  /** this is a guest's copy: it shows what the host says and asks for everything else (online.ts) */
+  ask: ((m: Req) => void) | null = null;
+  /** the host's time of what a guest is looking at now */
+  seenAt = 0;
+  /** where everybody was, for the last second: a guest's shot is judged by what they saw when they took it */
+  private was: { t: number; p: { x: number; y: number; z: number; h: number; lean: number; yaw: number }[] }[] = [];
 
   constructor(s: Space, emit: (e: Ev) => void, o: { skill?: number; seed?: number; nav?: Nav } = {}) {
     this.s = s;
@@ -161,7 +171,7 @@ export class Match {
     a.ammo = a.guns.map((g) => ({ mag: GUNS[g].mag + 1, spare: GUNS[g].spare }));
     Object.assign(a.b, { x, y, z, vx: 0, vy: 0, vz: 0, h: STAND, grounded: true });
     this.minds.get(a.id)?.reset();
-    this.emit({ t: 'spawn', id: a.id });
+    this.emit({ t: 'spawn', id: a.id, x, y, z, yaw: a.yaw, who: a.who, guns: [...a.guns] });
   }
 
   private to(phase: Phase, won?: 0 | 1, why?: string) {
@@ -179,7 +189,145 @@ export class Match {
   active(a: Actor) { return a.alive && (this.phase === 'live' || (this.phase === 'prep' && !this.attacks(a))); }
 
   // ------------------------------------------------------------------ the clock
+  /** a guest's own moment: the clock, their gun, and nothing that is the host's to say */
+  mirror(dt: number, me: Actor) {
+    this.clock = Math.max(0, this.clock - dt);
+    me.cool = Math.max(0, me.cool - dt);
+    me.stagger = Math.max(0, me.stagger - dt);
+    const settle = Math.exp(-dt * 7);
+    me.kick.up *= settle;
+    me.kick.side *= settle;
+    if (me.reload > 0 && (me.reload -= dt) <= 0) this.loaded(me);
+    if (me.job && !this.jobOk(me)) me.job = null;
+    for (const t of this.things) t.t += dt;
+    for (const c of this.cases) if (c.by >= 0) { const b = this.actors[c.by].b; c.x = b.x; c.y = b.y; c.z = b.z; }
+  }
+
+  /** the host has said something happened: make it so here */
+  apply(e: Ev) {
+    const A = this.actors;
+    switch (e.t) {
+      case 'phase':
+        Object.assign(this, { phase: e.phase, clock: e.secs, round: e.round, score: [...e.score], atk: e.atk });
+        this.site = this.s.b.sites.find((q) => q.name === e.site) ?? this.s.b.sites[0];
+        if (e.phase === 'ready') {
+          this.cases = this.site.spots.map(([x, y, z]) => ({ x, y, z, by: -1, out: false }));
+          this.things = []; this.sheets = []; this.s.extra.length = 0;
+          for (const w of this.s.boards) { w.up = 0; w.hp = []; }
+        }
+        break;
+      case 'spawn': {
+        const a = A[e.id], p = person(e.who);
+        Object.assign(a, { who: e.who, guns: e.guns, hp: 100, alive: true, yaw: e.yaw, pitch: 0, crouch: false, aim: false, run: false, lean: 0, cool: 0, reload: 0, tool: p.count, has: -1, job: null, stagger: 0, held: 0, kick: { up: 0, side: 0 } });
+        a.ammo = a.guns.map((g) => ({ mag: GUNS[g].mag + 1, spare: GUNS[g].spare }));
+        Object.assign(a.b, { x: e.x, y: e.y, z: e.z, vx: 0, vy: 0, vz: 0, h: STAND, grounded: true });
+        break;
+      }
+      case 'who': Object.assign(A[e.id], { name: e.name, bot: e.bot, who: e.who, guns: e.guns }); break;
+      case 'blow': this.s.b.panels.all[e.b.panel].blow(e.b.u, e.b.v, e.b.r, e.b.layers, e.b.seed); break;
+      case 'boards': { const w = this.s.boards[e.i]; w.up = e.up; w.hp = new Array(PLANKS).fill(1); break; }
+      case 'sheet': {
+        const k = this.sheets.findIndex((q) => q.panel === e.panel && Math.abs(q.u - e.u) < 0.7);
+        if (e.v < 0) { if (k >= 0) this.sheets.splice(k, 1); } else { this.s.b.panels.all[e.panel].steel = e.side; this.sheets.push({ panel: e.panel, u: e.u }); }
+        break;
+      }
+      case 'thing':
+        if (e.what === 'gone') this.things = this.things.filter((q) => q.n !== e.n);
+        else this.things.push({ n: e.n, what: e.what, id: e.id, team: A[e.id].team, p: e.p, q: e.q, t: 0, panel: e.panel === undefined ? undefined : this.s.b.panels.all[e.panel] });
+        break;
+      case 'case': {
+        const c = this.cases[e.n];
+        if (!c) break;
+        if (c.by >= 0) A[c.by].has = -1;
+        Object.assign(c, e.p, { by: Math.max(-1, e.by), out: e.by === -2 });
+        if (e.by >= 0) { A[e.by].has = e.n; A[e.by].held = 1; }
+        break;
+      }
+      case 'hurt': A[e.id].hp = e.hp; if (e.dmg > 0) A[e.id].stagger = Math.max(A[e.id].stagger, 0.12); break;
+      case 'die': { const f = A[e.id], by = A[e.by]; f.hp = 0; f.alive = false; f.has = -1; f.job = null; f.deaths++; if (by && by !== f) { by.kills++; by.points += 100; } break; }
+    }
+  }
+
+  // ------------------------------------------------------------------ the host's side of a guest
+  /** a person sits down where a bot was (or stood: whoever it is stays where they are) */
+  seat(name: string, team: 0 | 1 | -1 = -1): Actor | null {
+    const free = this.actors.filter((a) => a.bot && (team < 0 || a.team === team)).sort((p, q) => Number(q.alive) - Number(p.alive) || p.has - q.has);
+    const a = free[0];
+    if (!a) return null;
+    this.minds.delete(a.id);
+    a.bot = false;
+    a.job = null;
+    a.name = name;
+    this.emit({ t: 'who', id: a.id, name, bot: false, who: a.who, guns: [...a.guns] });
+    return a;
+  }
+  /** and a bot takes over from them when they go */
+  unseat(a: Actor) {
+    a.bot = true;
+    a.job = null;
+    a.name = NAMES[a.id % NAMES.length];
+    const m = new Mind(this, a);
+    m.reset();
+    this.minds.set(a.id, m);
+    this.emit({ t: 'who', id: a.id, name: a.name, bot: true, who: a.who, guns: [...a.guns] });
+  }
+  rename(a: Actor, name: string) { a.name = name; this.emit({ t: 'who', id: a.id, name, bot: a.bot, who: a.who, guns: [...a.guns] }); }
+  pick(a: Actor, who: string, guns: [GunId, GunId]) {
+    const p = person(who);
+    if (this.phase !== 'ready' || p.side !== (this.attacks(a) ? 'in' : 'hold')) return;
+    a.who = p.id;
+    a.guns = [p.guns.includes(guns[0]) ? guns[0] : p.guns[0], 'pistol'];
+    a.tool = p.count;
+    a.ammo = a.guns.map((g) => ({ mag: GUNS[g].mag + 1, spare: GUNS[g].spare }));
+    this.emit({ t: 'who', id: a.id, name: a.name, bot: a.bot, who: a.who, guns: [...a.guns] });
+  }
+  /** a guest has pulled the trigger, looking at the others as they were a moment ago */
+  fired(a: Actor, m: Extract<Req, { t: 'fire' }>) {
+    if (!this.active(a) || (this.phase !== 'live' && this.phase !== 'prep') || !Array.isArray(m.d) || dist(m.o, this.eye(a)) > 2.5) return;
+    a.held = m.g ? 1 : 0;
+    const g = this.gun(a), then = this.was.find((q) => q.t >= m.at - 0.001 && this.time - q.t < 0.9), keep = this.actors.map((f) => ({ b: { ...f.b }, lean: f.lean, yaw: f.yaw }));
+    if (then) this.actors.forEach((f, i) => { const p = then.p[i]; if (f !== a && f.alive && p) { Object.assign(f.b, { x: p.x, y: p.y, z: p.z, h: p.h }); f.lean = p.lean; f.yaw = p.yaw; } });
+    const ends: { p: V3; n: V3; surf: string }[] = [], holes: typeof ends = [], due: (() => void)[] = [];
+    // (everybody is put back before any of it is felt: whoever drops a case drops it where they are)
+    const real = this.hurt;
+    this.hurt = (...q) => void due.push(() => real.apply(this, q));
+    for (const d of m.d.slice(0, g.pellets)) this.trace(a, m.o, d, g, ends, holes);
+    this.hurt = real;
+    this.actors.forEach((f, i) => { Object.assign(f.b, keep[i].b); f.lean = keep[i].lean; f.yaw = keep[i].yaw; });
+    this.emit({ t: 'shot', id: a.id, gun: a.guns[a.held], from: m.o, ends, holes });
+    for (const f of due) f();
+    this.noise(m.o, g.loud, a.id);
+  }
+  /** a guest has finished something they were holding the key for */
+  did(a: Actor, m: Extract<Req, { t: 'do' }>) {
+    a.yaw = m.yaw;
+    a.pitch = m.pitch;
+    const j = m.what === 'tool' ? this.toolUse(a) : this.uses(a);
+    if (j?.what === m.what) j.go();
+  }
+  /** a guest says where they are */
+  moved(a: Actor, x: number, y: number, z: number, vx: number, vz: number) {
+    const d = Math.hypot(x - a.b.x, z - a.b.z), v = Math.hypot(vx, vz);
+    Object.assign(a.b, { x, y, z, vx, vz, vy: 0, grounded: true });
+    if (v < 0.8 || d > 2) return;
+    const t = (this.stepT.get(a.id) ?? 0) + d;
+    if (t <= (a.run ? 1.15 : 0.78)) return void this.stepT.set(a.id, t);
+    this.stepT.set(a.id, 0);
+    const loud = a.crouch ? 0.25 : a.run ? 1 : 0.55;
+    this.emit({ t: 'step', id: a.id, p: { x, y, z }, k: loud });
+    this.noise(a.b, loud * 13, a.id);
+  }
+  /** the same people, from nil-nil */
+  again() {
+    this.score = [0, 0];
+    this.round = 0;
+    for (const a of this.actors) a.kills = a.deaths = a.points = 0;
+    this.newRound();
+  }
+
   update(dt: number) {
+    this.was.push({ t: this.time, p: this.actors.map((a) => ({ x: a.b.x, y: a.b.y, z: a.b.z, h: a.b.h, lean: a.lean, yaw: a.yaw })) });
+    while (this.was.length > 90) this.was.shift();
     this.time += dt;
     this.clock -= dt;
     if (this.clock <= 0) {
@@ -198,7 +346,7 @@ export class Match {
       a.kick.up *= settle;
       a.kick.side *= settle;
       if (a.reload > 0 && (a.reload -= dt) <= 0) this.loaded(a);
-      if (a.bot && (this.phase === 'live' || this.phase === 'prep')) this.minds.get(a.id)!.update(dt);
+      if (a.bot && (this.phase === 'live' || this.phase === 'prep')) this.minds.get(a.id)?.update(dt);
       else if (a.bot) { a.b.vx = a.b.vz = 0; }
       if (a.job && !this.jobOk(a)) a.job = null;
     }
@@ -257,11 +405,13 @@ export class Match {
     const e = this.eye(a), base = aimAt ?? Match.dir(a.yaw + a.kick.side, a.pitch + a.kick.up);
     const move = Math.min(1, Math.hypot(a.b.vx, a.b.vz) / 4.6);
     const spread = (a.aim ? g.aim : g.hip * (a.crouch ? 0.8 : 1)) * (1 + move * (a.aim ? 4 : 0.8)) + (a.b.grounded ? 0 : 0.05);
-    const ends: { p: V3; n: V3; surf: string }[] = [], holes: typeof ends = [];
+    const ends: { p: V3; n: V3; surf: string }[] = [], holes: typeof ends = [], dirs: V3[] = [];
     for (let k = 0; k < g.pellets; k++) {
       const r = Math.sqrt(this.rnd()) * spread, q = this.rnd() * 6.283;
-      this.trace(a, e, turn(base, r * Math.cos(q), r * Math.sin(q)), g, ends, holes);
+      dirs.push(turn(base, r * Math.cos(q), r * Math.sin(q)));
+      this.trace(a, e, dirs[k], g, ends, holes);
     }
+    this.ask?.({ t: 'fire', g: a.held, o: e, d: dirs, at: this.seenAt });
     a.kick.up += g.up * (0.8 + this.rnd() * 0.4) * (a.crouch ? 0.8 : 1);
     a.kick.side += g.side * (this.rnd() * 2 - 1) * 1.4;
     this.emit({ t: 'shot', id: a.id, gun: a.guns[a.held], from: e, ends, holes });
@@ -349,6 +499,7 @@ export class Match {
   }
 
   hurt(f: Actor, by: Actor | null, dmg: number, part: Part, d: V3, gun: GunId | 'blast' | 'fall', through = false) {
+    if (this.ask) { if (gun === 'fall') this.ask({ t: 'fell', dmg }); return; }
     if (!f.alive || this.phase === 'after' || this.phase === 'over' || (this.phase === 'prep' && gun !== 'fall')) return;
     const n = Math.round(dmg * (part === 'head' ? 1 : person(f.who).soak));
     if (n <= 0) return;
@@ -395,6 +546,7 @@ export class Match {
   sheets: { panel: number; u: number }[] = [];
 
   private wearCell(w: Panel, u: number, v: number, layer: number, k: number) {
+    if (this.ask) return;
     const key = `${w.id},${layer},${Math.floor(u * 10)},${Math.floor(v * 10)}`, n = (this.wear.get(key) ?? 0) + k;
     if (n < 1) return void this.wear.set(key, n);
     this.wear.delete(key);
@@ -410,6 +562,7 @@ export class Match {
   }
 
   private chip(w: Boards, k: number, n: number, by: number) {
+    if (this.ask) return;
     w.hp[k] = (w.hp[k] ?? 1) - n;
     if (w.hp[k] > 0) return;
     w.up &= ~(1 << k);
@@ -483,14 +636,14 @@ export class Match {
     a.b.vx = a.b.vz = 0;
     if ((a.job!.t += dt) < j.secs) return false;
     a.job = null;
-    j.go();
+    if (this.ask) this.ask({ t: 'do', what: j.what, yaw: a.yaw, pitch: a.pitch }); else j.go();
     return true;
   }
 
   private put(what: Thing['what'], a: Actor, p: V3, more: Partial<Thing> = {}) {
     const t: Thing = { n: this.nextThing++, what, id: a.id, team: a.team, p, t: 0, ...more };
     this.things.push(t);
-    this.emit({ t: 'thing', what, n: t.n, p, q: t.q, id: a.id });
+    this.emit({ t: 'thing', what, n: t.n, p, q: t.q, id: a.id, panel: t.panel?.id });
   }
   private ram(a: Actor) {
     const h = this.s.ray(this.eye(a), Match.dir(a.yaw, a.pitch), 1.8);
@@ -538,6 +691,7 @@ export class Match {
   /** put down whatever case they have */
   drop(a: Actor) {
     if (a.has < 0) return;
+    if (this.ask) return this.ask({ t: 'drop' });
     const c = this.cases[a.has], n = a.has;
     a.has = -1;
     c.by = -1;

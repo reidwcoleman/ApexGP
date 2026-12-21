@@ -32,7 +32,7 @@ export class Body {
   private kick = 0;
   private readonly at = new THREE.Vector3();
   private fresh = true;
-  tag: THREE.Sprite;
+  readonly tag: THREE.Sprite;
 
   constructor(kit: PeopleKit, a: Actor, arms: Map<string, ArmPart>, lite: Map<string, ArmPart>, mat: THREE.Material, private readonly s: Space, private readonly scene: THREE.Object3D, side: 0 | 1) {
     const look = { female: false, tone: 0.4, hair: 'buzzed', hairColor: 0x222222, top: 'jacket', topColor: side ? 0x4d3f35 : 0x4a5648, top2: side ? 0x382d27 : 0x3a4439, accent: 0x222222, bottom: 'trousers', bottomColor: side ? 0x2c2a2a : 0x3b3f38, shoeColor: 0x1b1a19, gloves: 0x24231f, head: HEADS[a.id % HEADS.length] } as Look;
@@ -214,11 +214,16 @@ export class Body {
   }
   head(out: THREE.Vector3) { return this.p.bones.Head.getWorldPosition(out); }
   remove() { this.scene.remove(this.p.root, this.gun, this.tag); }
-  /** the same body for somebody in another match */
-  again(a: Actor, side: 0 | 1) {
+  /** somebody else is this one now */
+  rename(a: Actor) {
     this.tag.material.map?.dispose();
     this.tag.material.dispose();
-    this.tag = label(a.name, side ? '#e08a63' : '#7fb2dd');
+    this.tag.material = label(a.name, a.team ? '#e08a63' : '#7fb2dd').material;
+  }
+  /** the same body for somebody in another match */
+  again(a: Actor, side: 0 | 1) {
+    void side;
+    this.rename(a);
     this.held = null;
     this.low = 0;
     this.scene.add(this.p.root, this.gun, this.tag);
