@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { F1, roomAt, STAIR, type Building, type Opening, type Room } from './building.ts';
-import type { Key, Mats } from './look.ts';
+import { armMat, type ArmPart, type Key, type Mats } from './look.ts';
 import { CELL, GONE, hash, HIGH, LOW, SKIN, STUDS, STUD_W, WHOLE, type Panel, type V3 } from './panels.ts';
 import { plankAt, PLANKS, type Boards } from './space.ts';
 
@@ -73,12 +73,19 @@ export class Shell {
   private readonly b: Building;
   private readonly mats: Mats;
 
-  constructor(b: Building, mats: Mats) {
+  constructor(b: Building, mats: Mats, props: Map<string, ArmPart>) {
     this.b = b;
     this.mats = mats;
     const line = (f: (r: Room) => number[]) => [...new Set(b.rooms.flatMap(f))].sort((p, q) => p - q);
     this.cuts = [line((r) => [r.x0, r.x1]), [F1], line((r) => [r.z0, r.z1])];
     this.fixed();
+    const own = armMat(false), leaf = armMat(false);
+    leaf.side = THREE.DoubleSide;
+    for (const p of props.values()) {
+      const m = new THREE.Mesh(p.geo, p.keys.map((k) => (k === 'arm' ? own : k === 'leaf' || k === 'drape' ? leaf : mats[k as Key])));
+      m.castShadow = m.receiveShadow = true;
+      this.group.add(m);
+    }
     this.update([]);
   }
 
@@ -228,13 +235,11 @@ export class Shell {
     const s = new Soup();
     for (const o of this.b.openings) this.frame(o, s);
     const look: Record<string, [Key | 'plain', string]> = {
-      step: ['boards', '#7a5434'], rail: ['wood', '#5a3a24'], tread: ['metal', '#4c5650'], ironrail: ['metal', '#39413d'], rostrum: ['wood', '#4e2f1d'], table: ['wood', '#6a4327'], wardrobe: ['wood', '#573522'],
-      crate: ['wood', '#a67f4e'], counter: ['wood', '#8d9488'], fridge: ['plain', '#d5d6d2'], desk: ['wood', '#5b3a24'], bookcase: ['wood', '#6a4a30'], cabinet: ['metal', '#59655f'], safe: ['metal', '#2f3a35'],
-      rack: ['metal', '#6c7470'], plinth: ['plain', '#cfcabd'], boxes: ['cloth', '#a98a5f'], sofa: ['cloth', '#5d6b52'], bed: ['cloth', '#b9b2a4'], bath: ['plain', '#e3e3dd'], basin: ['plain', '#e3e3dd'],
-      van: ['plain', '#b8bcb9'], planter: ['conc', '#8f897c'], skip: ['metal', '#b08a2e'],
+      step: ['boards', '#7a5434'], rail: ['wood', '#5a3a24'], tread: ['metal', '#4c5650'], ironrail: ['metal', '#39413d'],
     };
     for (const b of this.b.boxes) {
-      const [key, c] = look[b.look] ?? ['plain', '#999999'];
+      if (!(b.look in look)) continue; // (made in Blender)
+      const [key, c] = look[b.look];
       const [x0, y0, z0] = b.min, [x1, y1, z1] = b.max, C = col(c);
       if (b.look === 'step') {
         s.box(key, [x0, y1 - 0.04, z0 - 0.02], [x1, y1, z0 + 0.34], C);
@@ -248,18 +253,6 @@ export class Shell {
           const f = k / n, x = alongX ? x0 + (x1 - x0) * f : (x0 + x1) / 2, z = alongX ? (z0 + z1) / 2 : z0 + (z1 - z0) * f;
           s.box(key, [x - 0.014, y0, z - 0.014], [x + 0.014, y1 - 0.05, z + 0.014], C);
         }
-      } else if (b.look === 'table' || b.look === 'desk') {
-        s.box(key, [x0, y1 - 0.05, z0], [x1, y1, z1], C);
-        for (const x of [x0 + 0.04, x1 - 0.1]) for (const z of [z0 + 0.04, z1 - 0.1]) s.box(key, [x, y0, z], [x + 0.06, y1 - 0.05, z + 0.06], C);
-        s.box(key, [x0 + 0.06, y1 - 0.2, z0 + 0.06], [x1 - 0.06, y1 - 0.05, z1 - 0.06], C);
-      } else if (b.look === 'rack' || b.look === 'bookcase') {
-        const n = 4, back = b.look === 'bookcase';
-        for (let k = 0; k <= n; k++) {
-          const y = y0 + 0.08 + ((y1 - y0 - 0.12) * k) / n;
-          s.box(key, [x0, y, z0], [x1, y + 0.03, z1], C);
-          if (k < n) this.stock(s, x0 + 0.04, y + 0.03, z0 + 0.04, x1 - 0.04, y + (y1 - y0) / n - 0.08, z1 - 0.04, k, back);
-        }
-        for (const x of [x0, x1 - 0.035]) for (const z of [z0, z1 - 0.035]) s.box(key, [x, y0, z], [x + 0.035, y1, z + 0.035], C);
       } else s.box(key, [x0, y0, z0], [x1, y1, z1], C);
     }
     // the stairwell's cut edge
@@ -279,7 +272,7 @@ export class Shell {
       s.box('conc', [-0.15 - d, y0, -0.15 - d], [22.15 + d, y1, -0.15], stone); s.box('conc', [-0.15 - d, y0, 15.15], [22.15 + d, y1, 15.15 + d], stone);
       s.box('conc', [-0.15 - d, y0, -0.15], [-0.15, y1, 15.15], stone); s.box('conc', [22.15, y0, -0.15], [22.15 + d, y1, 15.15], stone);
     }
-    for (const [x, z] of [[5, 4], [16.5, 11]]) { s.box('brick', [x, 6.2, z], [x + 1.5, 7.9, z + 0.7], BRICK); s.box('conc', [x - 0.06, 7.9, z - 0.06], [x + 1.56, 8.02, z + 0.76], stone); }
+    for (const [x, z] of [[5, 4], [16.5, 11]]) { s.box('brick', [x, 6.4, z], [x + 1.5, 7.9, z + 0.7], BRICK); s.box('conc', [x - 0.06, 7.9, z - 0.06], [x + 1.56, 8.02, z + 0.76], stone); }
     this.keep(s);
   }
 
@@ -310,19 +303,6 @@ export class Shell {
       }
       u += w;
       n++;
-    }
-  }
-
-  /** what is on a shelf: a run of upright things, no two alike */
-  private stock(s: Soup, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, seed: number, books: boolean) {
-    const alongX = x1 - x0 > z1 - z0, a = alongX ? x0 : z0, b = alongX ? x1 : z1;
-    const hues = books ? ['#5a2f28', '#2f4238', '#6b5a3a', '#37405a', '#7a6a55'] : ['#a98a5f', '#97794f', '#b59a70', '#8a8f8a'];
-    let at = a, k = 0;
-    while (at < b - 0.03 && k < 60) {
-      const w = books ? 0.025 + hash(k, seed, 4) * 0.035 : 0.22 + hash(k, seed, 4) * 0.2, e = Math.min(b, at + w), top = y0 + (y1 - y0) * (0.6 + 0.38 * hash(k, seed, 9));
-      if (hash(k, seed, 13) > (books ? 0.08 : 0.25)) s.box(books ? 'cloth' : 'plain', alongX ? [at, y0, z0] : [x0, y0, at], alongX ? [e - 0.004, top, z1] : [x1, top, e - 0.004], col(hues[Math.floor(hash(k, seed, 7) * hues.length)]));
-      at = e;
-      k++;
     }
   }
 

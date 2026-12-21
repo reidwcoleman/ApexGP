@@ -16,6 +16,8 @@ const LEFT: Record<GunId, [number, number]> = { carbine: [0.045, 0.3], smg: [0.0
 const J = ['Head', 'neck_01', 'pelvis', 'upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r', 'hand_l', 'hand_r', 'thigh_l', 'thigh_r', 'calf_l', 'calf_r', 'foot_l', 'foot_r'] as const;
 const TIES: [number, number, number?][] = [[0, 1], [1, 3], [1, 4], [3, 4], [1, 2], [3, 2], [4, 2], [3, 5], [5, 7], [4, 6], [6, 8], [2, 9], [2, 10], [9, 10], [9, 11], [11, 13], [10, 12], [12, 14], [3, 9], [4, 10], [3, 10], [4, 9], [0, 3, 0.8], [0, 4, 0.8]];
 
+const KIT: THREE.MeshStandardMaterial[] = [], BAND: THREE.MeshStandardMaterial[] = [];
+const F = new THREE.Frustum(), M4 = new THREE.Matrix4(), S1 = new THREE.Sphere(new THREE.Vector3(), 1.7);
 const v = new THREE.Vector3(), v2 = new THREE.Vector3(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), q3 = new THREE.Quaternion();
 
 export class Body {
@@ -32,25 +34,21 @@ export class Body {
   private fresh = true;
   readonly tag: THREE.Sprite;
 
-  constructor(kit: PeopleKit, a: Actor, arms: Map<string, ArmPart>, mat: THREE.Material, private readonly s: Space, private readonly scene: THREE.Object3D, side: 0 | 1) {
+  constructor(kit: PeopleKit, a: Actor, arms: Map<string, ArmPart>, lite: Map<string, ArmPart>, mat: THREE.Material, private readonly s: Space, private readonly scene: THREE.Object3D, side: 0 | 1) {
     const look = { female: false, tone: 0.4, hair: 'buzzed', hairColor: 0x222222, top: 'jacket', topColor: side ? 0x4d3f35 : 0x4a5648, top2: side ? 0x382d27 : 0x3a4439, accent: 0x222222, bottom: 'trousers', bottomColor: side ? 0x2c2a2a : 0x3b3f38, shoeColor: 0x1b1a19, gloves: 0x24231f, head: HEADS[a.id % HEADS.length] } as Look;
     this.p = new Person(kit, look);
     const lm = this.p.asset.lm, sk = lm.skull, R = lm.skullR;
-    const hard = light(new THREE.MeshStandardMaterial({ color: side ? 0x35302c : 0x474d3f, roughness: 0.75 })), soft = light(new THREE.MeshStandardMaterial({ color: side ? 0x2b2725 : 0x3d4237, roughness: 0.95 })), strap = light(new THREE.MeshStandardMaterial({ color: side ? 0xa14b2c : 0x3f6f9a, roughness: 0.9 }));
-    // a helmet, a plate carrier with pouches, and a band on the arm in the side's colour
-    const shell = new THREE.SphereGeometry(1, 28, 18, 0, 6.2832, 0, 1.75);
-    shell.scale(R.x * 1.3, R.y * 1.06, R.z * 1.2).translate(sk.x, sk.y + R.y * 0.2, sk.z - R.z * 0.04);
-    this.p.attachProp(shell, 'Head', hard);
-    this.p.attachProp(new THREE.TorusGeometry(1, 0.045, 8, 32).rotateX(Math.PI / 2).scale(R.x * 1.31, R.y, R.z * 1.21).translate(sk.x, sk.y + R.y * 0.2, sk.z - R.z * 0.04), 'Head', soft);
-    const c = lm.pos.spine_03 ?? lm.pos.spine_02, w = lm.shoulderX * 1.72, h = 0.36, y = lm.chestY - 0.03;
-    const plate = (z: number, d: number) => { const g = new THREE.BoxGeometry(w * 0.82, h, d, 6, 6, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i) / (w * 0.41); p.setZ(i, p.getZ(i) - Math.sign(z) * x * x * 0.045); p.setX(i, p.getX(i) * (p.getY(i) > h * 0.3 ? 0.74 : 1)); } g.computeVertexNormals(); return g.translate(0, y, c.z + z); };
-    this.p.attachProp(plate(0.135, 0.045), 'spine_03', soft);
-    this.p.attachProp(plate(-0.135, 0.05), 'spine_03', soft);
-    for (const x of [-0.095, 0, 0.095]) this.p.attachProp(new THREE.BoxGeometry(0.075, 0.13, 0.04).translate(x, y - 0.13, c.z + 0.165 - Math.abs(x) * 0.12), 'spine_02', hard);
-    for (const x of [-1, 1]) this.p.attachProp(new THREE.BoxGeometry(0.055, 0.035, 0.3).translate(x * w * 0.24, y + h * 0.5 + 0.005, c.z), 'spine_03', soft);
+    // a helmet over the skull, a vest with what it carries, a belt and a holster, dyed for the side; and a band on the arm
+    const dye = (KIT[side] ??= armMat(false)), strap = (BAND[side] ??= light(new THREE.MeshStandardMaterial({ color: side ? 0xa14b2c : 0x3f6f9a, roughness: 0.9 })));
+    dye.color.set(side ? 0x6b5a4b : 0x6d7a63);
+    const wear = (n: string, bone: string, f?: (g: THREE.BufferGeometry) => void) => { const g = arms.get(n)!.geo.clone(); f?.(g); this.p.attachProp(g, bone, dye); };
+    wear('helmet', 'Head', (g) => g.translate(0, -1.72, -0.028).scale(Math.max(0.97, R.x / 0.094), Math.max(0.98, R.y / 0.083), Math.max(0.97, R.z / 0.119)).translate(sk.x, sk.y, sk.z));
+    wear('vest', 'spine_03');
+    wear('belt', 'pelvis');
+    wear('holster', 'thigh_r');
     for (const [b, k] of [['upperarm_l', 1], ['upperarm_r', -1]] as const) { const e = lm.pos[b]; if (e) this.p.attachProp(new THREE.CylinderGeometry(0.066, 0.064, 0.05, 18, 1, true).rotateZ(Math.PI / 2).translate(e.x + k * Math.min(0.13, (lm.elbowX - lm.shoulderX) * 0.45), e.y, e.z), b, strap); }
-    this.p.root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; for (const x of Array.isArray(m.material) ? m.material : [m.material]) if (![hard, soft, strap].includes(x as never) && !(x as THREE.ShaderMaterial).isShaderMaterial) relight(x); });
-    for (const [k, g] of arms) if (!k.startsWith('hand')) { const m = new THREE.Mesh(g.geo, mat); m.castShadow = m.receiveShadow = true; this.guns.set(k, m); }
+    this.p.root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; for (const x of Array.isArray(m.material) ? m.material : [m.material]) if (x !== dye && x !== strap && !(x as THREE.ShaderMaterial).isShaderMaterial) relight(x); });
+    for (const [k, g] of lite) { const m = new THREE.Mesh(g.geo, mat); m.castShadow = m.receiveShadow = true; this.guns.set(k, m); }
     this.tag = label(a.name, side ? '#e08a63' : '#7fb2dd');
     scene.add(this.p.root, this.gun, this.tag);
   }
@@ -69,8 +67,16 @@ export class Body {
   stand() { this.limp = null; this.fresh = true; this.gun.visible = this.p.root.visible = true; }
   wake() { if (this.limp) this.limpT = Math.min(this.limpT, 2); }
 
+  /** out of sight altogether: not drawn, and only walked along */
+  private unseen(a: Actor, cam: THREE.Camera) {
+    F.setFromProjectionMatrix(M4.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    S1.center.set(a.b.x, a.b.y + 0.9, a.b.z);
+    return !F.intersectsSphere(S1);
+  }
+
   update(dt: number, a: Actor, cam: THREE.Camera, friend: boolean) {
-    if (this.limp) return this.flop(dt);
+    if (this.limp) { this.p.root.visible = this.gun.visible = this.limpT < 2 || !this.unseen(a, cam); return this.flop(dt); }
+    this.p.root.visible = this.gun.visible = !this.unseen(a, cam);
     const b = a.b, sp = Math.hypot(b.vx, b.vz);
     // (what comes over a line comes in steps: eased)
     if (this.fresh || this.at.distanceTo(v.set(b.x, b.y, b.z)) > 1.6) this.at.set(b.x, b.y, b.z);

@@ -7,7 +7,7 @@ import { Fx } from './fx.ts';
 import { Hands } from './hands.ts';
 import { Hud, picks, saved, type Picks } from './hud.ts';
 import type { Blow } from './light.worker.ts';
-import { armMat, light, loadArms, type ArmPart } from './look.ts';
+import { armMat, light, loadPack, type ArmPart } from './look.ts';
 import { dist, Match, type Actor, type Ev } from './match.ts';
 import { Nav } from './nav.ts';
 import type { V3 } from './panels.ts';
@@ -27,6 +27,7 @@ export class Play {
   me!: Actor;
   private kit!: PeopleKit;
   private arms!: Map<string, ArmPart>;
+  private lite!: Map<string, ArmPart>;
   private armM!: THREE.Material;
   private nav!: Nav;
   private readonly bodies = new Map<number, Body>();
@@ -55,7 +56,7 @@ export class Play {
     setPeopleCore(['Gardener_Male_01', 'Sports_Male_01', 'Sports_Male_02', 'Male_Adult_07', 'Male_Adult_10', 'Male_Adult_12', 'Pilot_Female_01', 'Pilot_Female_02']);
     setPeopleRest(false);
     this.stage.tier = Number(saved.get('tier', String((await import('../core/chromebook.ts')).chromebook() ? 0 : 2)));
-    [, this.arms, this.kit] = await Promise.all([this.stage.load((f) => step(f * 0.7)), loadArms(), loadPeople()]);
+    [, this.arms, this.lite, this.kit] = await Promise.all([this.stage.load((f) => step(f * 0.7)), loadPack('arms'), loadPack('arms_lite'), loadPeople()]);
     step(0.85);
     this.armM = armMat(false);
     this.fx = new Fx(this.stage.space);
@@ -144,7 +145,7 @@ export class Play {
     this.me.who = p.in;
     this.me.guns = [p.inGun, 'pistol'];
     m.fill(p.size);
-    for (const a of m.actors) if (a !== this.me) this.bodies.set(a.id, new Body(this.kit, a, this.arms, this.armM, this.stage.space, this.stage.scene, a.team));
+    for (const a of m.actors) if (a !== this.me) this.bodies.set(a.id, new Body(this.kit, a, this.arms, this.lite, this.armM, this.stage.space, this.stage.scene, a.team));
     this.hud.hud.hidden = false;
     this.paused = false;
     m.start();

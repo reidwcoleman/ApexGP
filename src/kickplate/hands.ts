@@ -10,11 +10,11 @@ import type { Actor } from './match.ts';
 interface Hold { at: number[]; sight: number[]; left: number[]; leftRot: number; muzzle: number[] }
 /** the grip's place from the eye at the hip (right, down, forward); where the line of sight runs over the grip; the left hand's place on the gun */
 const HOLD: Record<GunId, Hold> = {
-  carbine: { at: [0.125, -0.175, 0.27], sight: [0, 0.125, 0.25], left: [0, 0.05, 0.3], leftRot: 0, muzzle: [0, 0.062, 0.56] },
-  smg: { at: [0.12, -0.17, 0.29], sight: [0, 0.12, 0.25], left: [0, 0.045, 0.235], leftRot: 0, muzzle: [0, 0.062, 0.35] },
-  shotgun: { at: [0.125, -0.165, 0.28], sight: [0, 0.0945, 0.2], left: [0, 0.03, 0.32], leftRot: 0, muzzle: [0, 0.074, 0.63] },
-  dmr: { at: [0.13, -0.19, 0.29], sight: [0, 0.135, 0.22], left: [0, 0.035, 0.27], leftRot: 0, muzzle: [0, 0.072, 0.72] },
-  pistol: { at: [0.075, -0.135, 0.42], sight: [0, 0.0785, 0.36], left: [-0.006, -0.028, 0.012], leftRot: 1.15, muzzle: [0, 0.055, 0.16] },
+  carbine: { at: [0.125, -0.175, 0.27], sight: [0, 0.1315, 0.24], left: [0, 0.05, 0.29], leftRot: 0, muzzle: [0, 0.062, 0.56] },
+  smg: { at: [0.12, -0.17, 0.29], sight: [0, 0.1265, 0.25], left: [0, 0.048, 0.25], leftRot: 0, muzzle: [0, 0.062, 0.35] },
+  shotgun: { at: [0.125, -0.165, 0.28], sight: [0, 0.1, 0.2], left: [0, 0.035, 0.32], leftRot: 0, muzzle: [0, 0.074, 0.63] },
+  dmr: { at: [0.13, -0.19, 0.29], sight: [0, 0.137, 0.24], left: [0, 0.035, 0.27], leftRot: 0, muzzle: [0, 0.072, 0.72] },
+  pistol: { at: [0.075, -0.135, 0.42], sight: [0, 0.0815, 0.36], left: [-0.006, -0.028, 0.012], leftRot: 1.15, muzzle: [0, 0.055, 0.16] },
 };
 class Spring {
   x = 0; v = 0;

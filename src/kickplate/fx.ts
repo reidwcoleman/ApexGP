@@ -89,6 +89,7 @@ class Puffs {
     this.p.set([p.x, p.y, p.z], i * 3); this.c.set([...col, a], i * 4); this.z[i] = s;
     this.d[i] = { v: { ...v }, life, t: 0, s, grow, a, g, drag };
   }
+  clear() { this.d.length = 0; this.c.fill(0); this.p.fill(-99); this.update(0); }
   update(dt: number) {
     for (let i = 0; i < this.d.length; i++) {
       const d = this.d[i];
@@ -154,6 +155,9 @@ export class Fx {
     for (let i = 0; i < 500; i++) this.marks.setMatrixAt(i, this.m.makeScale(0, 0, 0));
     this.marks.instanceMatrix.needsUpdate = true;
     this.markN = 0;
+    this.bangT = this.bang.intensity = 0;
+    this.puff.clear();
+    this.glow.clear();
   }
 
   mark(p: V3, n: V3, size: number, blood = false) {

@@ -15,7 +15,7 @@ await p.waitForFunction(() => window.__kp, null, { timeout: 90000 });
 if (js) { await p.evaluate(`(() => { const S = __kp.stage; ${js} })()`); await p.waitForTimeout(Number(process.env.WAIT ?? 1500)); }
 for (const s of a) {
   const [name, v] = s.split(':'), [x, y, z, yaw, pitch = 0] = v.split(',').map(Number);
-  await p.evaluate(([x, y, z, yaw, pitch]) => { const c = __kp.stage.cam; c.position.set(x, y, z); c.rotation.set(pitch, yaw, 0, 'YXZ'); }, [x, y, z, yaw, pitch]);
+  await p.evaluate(([x, y, z, yaw, pitch]) => { const c = __kp.stage.cam; c.position.set(x, y, z); c.rotation.set(pitch, yaw, 0, 'YXZ'); if (__kp.play.halt) { c.fov = 76; c.updateProjectionMatrix(); const f = () => { __kp.stage.render(); requestAnimationFrame(f); }; if (!window.on) { window.on = 1; f(); } } }, [x, y, z, yaw, pitch]);
   await p.waitForTimeout(500);
   await p.screenshot({ path: `${out}/${name}.png` });
 }

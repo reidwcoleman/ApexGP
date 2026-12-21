@@ -67,7 +67,7 @@ export function light<T extends THREE.MeshStandardMaterial>(m: T, scan?: { c: TH
         diffuseColor.rgb *= kc / kM;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp( roughness * kpPk.b * 1.6, 0.05, 1.0 );')
       .replace('#include <normal_fragment_maps>', `
-        vec2 kxy = ( kpPk.rg * 2.0 - 1.0 ) * vec2( 1.0, 1.0 );
+        vec2 kxy = ( kpPk.rg * 2.0 - 1.0 ) * ( kpN.y < - 0.8 ? 0.22 : 1.0 ); // (a ceiling is trowelled flat)
         vec3 kwn = normalize( kpN );
         kwn = kan.y > kan.x && kan.y > kan.z ? vec3( kwn.x + kxy.x, kwn.y, kwn.z + kxy.y ) : kan.x > kan.z ? vec3( kwn.x, kwn.y + kxy.y, kwn.z + kxy.x ) : vec3( kwn.x + kxy.x, kwn.y + kxy.y, kwn.z );
         normal = normalize( ( viewMatrix * vec4( normalize( kwn ), 0.0 ) ).xyz );`);
@@ -124,10 +124,10 @@ export function relight<T extends THREE.Material>(m: T): T {
   return m;
 }
 
-export interface ArmPart { geo: THREE.BufferGeometry; lo: THREE.Vector3; hi: THREE.Vector3 }
-/** the guns and hands (tools/kickplate/packguns.mjs) */
-export async function loadArms(): Promise<Map<string, ArmPart>> {
-  const [info, bin] = await Promise.all([fetch(url('arms.json')).then((r) => r.json()), fetch(url('arms.bin')).then((r) => r.arrayBuffer())]) as [Record<string, { n: number; i: number; wide: boolean; lo: number[]; hi: number[]; p: number; nor: number; c: number; r: number; idx: number }>, ArrayBuffer];
+export interface ArmPart { geo: THREE.BufferGeometry; lo: THREE.Vector3; hi: THREE.Vector3; keys: string[] }
+/** what was modelled in Blender (tools/kickplate/blend): 'arms', the guns, hands and gear; 'props', what stands in the rooms, a mesh a room with a material group for each kind of stuff */
+export async function loadPack(name: 'arms' | 'arms_lite' | 'props'): Promise<Map<string, ArmPart>> {
+  const [info, bin] = await Promise.all([fetch(url(name + '.json')).then((r) => r.json()), fetch(url(name + '.binz')).then((r) => new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())]) as [Record<string, { g?: [string, number, number][]; n: number; i: number; wide: boolean; lo: number[]; hi: number[]; p: number; nor: number; c: number; r: number; idx: number }>, ArrayBuffer];
   const out = new Map<string, ArmPart>();
   for (const [k, q] of Object.entries(info)) {
     const p = new Uint16Array(bin, q.p, q.n * 4), pos = new Float32Array(q.n * 3), c = new Uint8Array(bin, q.c, q.n * 4), col = new Float32Array(q.n * 3);
@@ -138,7 +138,8 @@ export async function loadArms(): Promise<Map<string, ArmPart>> {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setAttribute('rm', new THREE.BufferAttribute(new Uint8Array(bin, q.r, q.n * 4), 4, true));
     g.setIndex(new THREE.BufferAttribute(q.wide ? new Uint32Array(bin, q.idx, q.i) : new Uint16Array(bin, q.idx, q.i), 1));
-    out.set(k, { geo: g, lo: new THREE.Vector3(...q.lo), hi: new THREE.Vector3(...q.hi) });
+    (q.g ?? []).forEach(([, at, n], i) => g.addGroup(at, n, i));
+    out.set(k, { keys: (q.g ?? []).map((e) => e[0]), geo: g, lo: new THREE.Vector3(...q.lo), hi: new THREE.Vector3(...q.hi) });
   }
   return out;
 }

@@ -59,7 +59,7 @@ export class Mind {
     this.clearT = 0;
     this.thinkT = this.lookT = this.restT = this.stuck = this.seenT = this.holdT = 0;
     this.look = { yaw: this.a.yaw, pitch: 0 };
-    this.waitT = this.m.rnd() * 5;
+    this.waitT = this.m.rnd() * 9;
   }
 
   told(p: V3) { if (!this.target) this.known = { p: { ...p }, t: this.m.time, id: -1 }; }
@@ -124,8 +124,8 @@ export class Mind {
         this.seenT += dt;
         if (this.seenT < (0.1 + bd * 0.007 + off * 0.16) * ready * (1.5 - m.skill)) return;
         this.target = best;
-        this.react = (0.2 + m.rnd() * 0.22) * (1.7 - m.skill) * ready;
-        const miss = 0.15 * (1.5 - m.skill);
+        this.react = (0.26 + m.rnd() * 0.3) * (1.7 - m.skill) * ready;
+        const miss = 0.24 * (1.5 - m.skill);
         this.off = { yaw: (m.rnd() - 0.5) * miss * 2, pitch: (m.rnd() - 0.5) * miss };
         for (const q of m.minds.values()) if (q !== this && q.a.team === a.team && q.a.alive && dist(q.a.b, a.b) < 16) q.told(best.b);
         if (m.rnd() < 0.3) m.emit({ t: 'say', id: a.id, text: contact(m, best.b) });
@@ -150,8 +150,8 @@ export class Mind {
     this.look.pitch = Math.atan2(p.y + h - e.y, Math.hypot(tx - e.x, tz - e.z)) + this.off.pitch - a.kick.up * 0.75;
     // the error it starts with is worked off, quicker the better it is; and a little drift never goes
     const k = Math.exp(-dt * (0.9 + m.skill * 1.8)), shake = (1.45 - m.skill) * (1 + Math.min(1.5, Math.hypot(a.b.vx, a.b.vz, f.b.vx, f.b.vz) * 0.35));
-    this.off.yaw = this.off.yaw * k + (m.rnd() - 0.5) * 0.017 * shake;
-    this.off.pitch = this.off.pitch * k + (m.rnd() - 0.5) * 0.012 * shake;
+    this.off.yaw = this.off.yaw * k + (m.rnd() - 0.5) * 0.03 * shake;
+    this.off.pitch = this.off.pitch * k + (m.rnd() - 0.5) * 0.02 * shake;
     a.aim = d > 4 && a.reload <= 0;
     const am = a.ammo[a.held];
     if (!am.mag) {
@@ -173,7 +173,8 @@ export class Mind {
     if ((this.strafeT -= dt) < 0) { this.strafe = m.rnd() < 0.5 ? -1 : 1; this.strafeT = 0.35 + m.rnd() * 0.8; if (m.rnd() < 0.3) this.strafe = 0; }
     const s = Math.sin(a.yaw), c = Math.cos(a.yaw), back = a.reload > 0 ? 1 : d > 12 ? -0.3 : 0;
     a.crouch = this.strafe === 0 && d > 6;
-    let wx = c * this.strafe + s * back, wz = -s * this.strafe + c * back;
+    const shy = a.hp < 45 && this.nerve < 0.7 ? 1 : back;
+    let wx = c * this.strafe + s * shy, wz = -s * this.strafe + c * shy;
     if (!m.s.fits(a.b.x + wx * 0.35, a.b.y, a.b.z + wz * 0.35, a.b.h)) { wx = -wx; wz = -wz; }
     return [wx * 0.8, wz * 0.8];
   }
@@ -279,7 +280,7 @@ export class Mind {
       return this.go(goal, true);
     }
     const near = m.cases.find((c) => c.by < 0 && Math.hypot(c.x - a.b.x, c.z - a.b.z) < 1.1 && Math.abs(c.y - a.b.y) < 0.6);
-    if (near && !(this.known && m.time - this.known.t < 1.2)) {
+    if (near && !(this.known && m.time - this.known.t < 0.8 && dist(this.known.p, a.b) < 5)) {
       const j = m.uses(a);
       if (j?.what.startsWith('lift')) { if (m.work(a, j, dt)) this.goal = null; a.crouch = true; return [0, 0]; }
     }
@@ -316,7 +317,7 @@ export class Mind {
     const mates = m.actors.filter((q) => q !== a && q.team === a.team && q.alive);
     if (inside && !m.inSite(a.b) && m.clock > 45 && dist(c, a.b) < 9 && this.nerve < 0.85) {
       const close = mates.filter((q) => dist(q.b, a.b) < 6.5).length;
-      if (close < Math.min(2, mates.length) && (this.holdT += dt) < 11) { this.watch(dt); a.crouch = this.nerve < 0.4; return [0, 0]; }
+      if (close < Math.min(2, mates.length) && (this.holdT += dt) < 16) { this.watch(dt); a.crouch = this.nerve < 0.4; return [0, 0]; }
     }
     // smoke over the last of the way
     if (person(a.who).tool === 'gas' && a.tool > 0 && inside && dist(c, a.b) < 7 && m.s.sees(m.eye(a), { x: c.x, y: c.y + 0.8, z: c.z }) && !m.things.some((t) => t.what === 'gas')) {

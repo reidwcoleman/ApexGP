@@ -4,7 +4,7 @@ import { N8AOPostPass } from 'n8ao';
 import { build, type Building } from './building.ts';
 import { SUN, SUN_C } from './light.ts';
 import type { Blow } from './light.worker.ts';
-import { light, loadMats, setLight, url, type Mats } from './look.ts';
+import { light, loadMats, loadPack, setLight, url, type Mats } from './look.ts';
 import { Shell } from './shell.ts';
 import { Space } from './space.ts';
 
@@ -25,19 +25,20 @@ export class Stage {
   tier = 2;
 
   constructor(canvas: HTMLCanvasElement) {
-    this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: false });
+    this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true });
     this.r.shadowMap.enabled = true;
     this.r.shadowMap.type = THREE.PCFShadowMap;
+    this.r.shadowMap.autoUpdate = false;
     this.r.toneMapping = THREE.NoToneMapping;
   }
 
   async load(step: (f: number) => void) {
     let n = 0;
     const tick = () => step(Math.min(0.9, ++n / 26));
-    const [mats, lit] = await Promise.all([loadMats(Math.min(8, this.r.capabilities.getMaxAnisotropy()), tick), fetch(url('light.bin')).then((q) => q.arrayBuffer())]);
+    const [mats, props, lit] = await Promise.all([loadMats(Math.min(8, this.r.capabilities.getMaxAnisotropy()), tick), loadPack('props'), fetch(url('light.bin')).then((q) => q.arrayBuffer())]);
     this.mats = mats;
     setLight(new Uint16Array(lit));
-    this.shell = new Shell(this.b, mats);
+    this.shell = new Shell(this.b, mats, props);
     this.scene.add(this.shell.group);
 
     const s = this.sun;
@@ -73,14 +74,16 @@ export class Stage {
 
   /** the picture setting has changed */
   quality() {
+    this.stale = true;
     this.ao.enabled = this.tier > 0;
+    this.ao.setQualityMode(this.tier > 1 ? 'Medium' : 'Performance');
     this.sun.shadow.mapSize.setScalar(this.tier > 0 ? 2048 : 1024);
     this.sun.shadow.map?.dispose();
     this.sun.shadow.map = null;
     this.resize();
   }
   resize() {
-    const k = [0.8, 1, 1.5][this.tier];
+    const k = [0.75, 1, 1.5][this.tier];
     this.r.setPixelRatio(Math.min(devicePixelRatio, k));
     this.r.setSize(innerWidth, innerHeight, false);
     this.composer?.setSize(innerWidth, innerHeight, false);
@@ -91,11 +94,20 @@ export class Stage {
   /** walls have been hit: draw them again, and have the light looked at again */
   broke(b: Blow[]) {
     this.shell.update(this.space.boards);
+    this.stale = true;
     this.worker?.postMessage(b);
   }
   relight() { this.worker?.postMessage('reset'); }
 
-  render() { this.composer.render(); }
+  private tick = 0;
+  render() {
+    // the sun's shadows are drawn again every few frames, on low only when a wall has changed; and low goes straight to the screen
+    const every = [0, 4, 2][this.tier];
+    if (this.stale || (every && this.tick++ % every === 0)) { this.r.shadowMap.needsUpdate = true; this.stale = false; }
+    if (this.tier > 0) this.composer.render();
+    else { this.r.toneMapping = THREE.ACESFilmicToneMapping; this.r.setRenderTarget(null); this.r.render(this.scene, this.cam); this.r.toneMapping = THREE.NoToneMapping; }
+  }
+  private stale = true;
 
   private sky() {
     const m = new THREE.ShaderMaterial({
