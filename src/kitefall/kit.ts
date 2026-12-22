@@ -3,15 +3,15 @@ import type { LayerName } from './shared.ts';
 
 /**
  * The building kit: window frames, shutters, porches, timbering, laid tiles, chimneys and the rest, modelled in Blender
- * (tools/kitefall/blender/kit.py) and packed in public/kitefall/kit2.bin. piecekit.ts puts them together; here they're only unpacked.
+ * (tools/kitefall/blender/kit.py) and packed in public/kitefall/kit3.bin. piecekit.ts puts them together; here they're only unpacked.
  */
 interface Slot { n: string; l: LayerName; c: number; t: number; metal: number; glow: number; sway: number }
-type Info = [off: number, verts: number, tris: number, scale: number] | null;
+type Info = [off: number, verts: number, tris: number, scale: number, uv?: number] | null;
 let slots: Slot[] = [], parts: Record<string, Info[]> = {}, buf: ArrayBuffer | null = null, base = 0;
 
 export async function loadKit(at: string) {
   // (packed small for the trip: the site sends it as it is)
-  const b = await fetch(at + 'kit2.bin').then((r) => { if (!r.ok || !r.body) throw new Error('kit2.bin ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }), n = new Uint32Array(b, 0, 1)[0], h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n)));
+  const b = await fetch(at + 'kit3.bin').then((r) => { if (!r.ok || !r.body) throw new Error('kit3.bin ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }), n = new Uint32Array(b, 0, 1)[0], h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n)));
   slots = h.slots;
   parts = h.parts;
   base = 4 + n;
@@ -25,10 +25,10 @@ export function kit(g: Geo, name: string, lod: number, pal?: Palette): Geo {
   if (!P) throw new Error(buf ? 'no kit part ' + name : 'the kit is not here yet: ' + name);
   const q = P[lod ? 1 : 0];
   if (!q || !buf) return g;
-  const [off, n, m, sc] = q, o = base + off, pos = new Int16Array(buf, o, n * 3).slice(), d = new DataView(buf);
+  const [off, n, m, sc, us = 1000] = q, o = base + off, pos = new Int16Array(buf, o, n * 3).slice(), d = new DataView(buf);
   let at = o + n * 6;
   const uv: number[] = [], idx: number[] = [], nor: number[] = [], ss: number[] = [];
-  for (let i = 0; i < n * 2; i++, at += 2) uv.push(d.getInt16(at, true) / 1000);
+  for (let i = 0; i < n * 2; i++, at += 2) uv.push(d.getInt16(at, true) / us);
   for (let i = 0; i < m * 3; i++, at += 2) idx.push(d.getUint16(at, true));
   for (let i = 0; i < n * 3; i++, at++) nor.push(d.getInt8(at) / 127);
   for (let i = 0; i < n * 2; i++, at++) ss.push(d.getUint8(at));

@@ -10,7 +10,7 @@ export interface Rope { ax: number; ay: number; az: number; bx: number; by: numb
 export interface Bell { x: number; y: number; z: number; name: string }
 export const ropeAt = (r: Rope, u: number): [number, number, number] => [lerp(r.ax, r.bx, u), lerp(r.ay, r.by, u) - r.sag * 4 * u * (1 - u), lerp(r.az, r.bz, u)];
 
-const LINES: [string, string][] = [['pine', 'copper'], ['priory', 'copper'], ['mill', 'heather'], ['kiln', 'gannet'], ['quay', 'tarn'], ['slip', 'kiln'], ['copper', 'quay'], ['priory', 'heather'], ['mill', 'tarn'], ['pine', 'kiln'], ['frost', 'pine'], ['frost', 'bright'], ['fair', 'kiln'], ['petal', 'heather'], ['saffron', 'tarn'], ['grey', 'priory'], ['star', 'copper'], ['moss', 'heather'], ['holt', 'copper'], ['ford', 'tarn'], ['reach', 'fair'], ['salt', 'quay'], ['cold', 'frost'], ['wester', 'petal']];
+const LINES: [string, string][] = [['copper', 'star'], ['copper', 'halcyon'], ['copper', 'fair'], ['copper', 'tarn'], ['halcyon', 'bright'], ['pine', 'grey'], ['pine', 'priory'], ['pine', 'frost'], ['frost', 'bright'], ['bright', 'gannet'], ['fair', 'quay'], ['fair', 'slip'], ['quay', 'topsy'], ['tarn', 'mill'], ['mill', 'petal'], ['mill', 'saffron'], ['saffron', 'topsy'], ['petal', 'prism'], ['prism', 'star'], ['prism', 'moss'], ['moss', 'priory'], ['priory', 'grey'], ['star', 'priory']];
 export class Ways {
   readonly ropes: Rope[] = [];
   readonly bells: Bell[] = [];

@@ -100,7 +100,7 @@ export const LANDMARKS: Record<string, PropDef> = {
   tonics: { make(g) { g.lathe([[0.36, 0], [0.4, 0.05], [0.4, 1.0], [0.36, 1.05]], 14, { l: 'plain', c: 0x35d0c3, glow: 0.75 }); for (const y of [0.02, 0.46, 0.96]) g.lathe([[0.4, y], [0.44, y], [0.44, y + 0.1], [0.4, y + 0.1]], 14, M(0xd99a4a)); g.lathe([[0.4, 1.06], [0, 1.08]], 14, M(0x59666c)); ring(4, (a) => g.box(Math.cos(a) * 0.41 - 0.03, 0.1, Math.sin(a) * 0.41 - 0.03, Math.cos(a) * 0.41 + 0.03, 1, Math.sin(a) * 0.41 + 0.03, M(0xd99a4a))); }, ...D([[3, 0, 0, 0, 0.42, 1.08]], { hp: 40, mat: 'metal', give: 6, far: 170, r: 0.9 }) },
 };
 /** what turns: hung on its prop, about an axis, so many radians a second */
-export const SPIN: Record<string, { make: (g: Geo) => void; y: number; z: number; axis: 'y' | 'z'; v: number }> = {
+export const SPIN: Record<string, { make: (g: Geo) => void; y: number; z: number; axis: 'x' | 'y' | 'z'; v: number }> = {
   ferris: {
     y: 11, z: 0, axis: 'z', v: 0.14, make(g) {
       for (const z of [-0.9, 0.9]) { for (const r of [9.4, 6]) { const p: number[][] = []; for (let n = 0; n <= 36; n++) { const a = (n / 36) * 6.2832; p.push([Math.cos(a) * r, Math.sin(a) * r, z, 0.11]); } g.tube(p, 6, P(CREAM)); } ring(12, (a) => g.tube([[0, 0, z, 0.09], [Math.cos(a) * 9.4, Math.sin(a) * 9.4, z, 0.07]], 5, P(SEA))); ring(36, (a) => g.ball(Math.cos(a) * 9.4, Math.sin(a) * 9.4, z * 1.16, 0.13, 0, P(0xffe08a, 2.2))); }
