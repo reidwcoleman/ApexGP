@@ -1486,6 +1486,10 @@ Red Bull Ring, Bahrain), the wet mountain of Passo Nero (five events and free ro
 Seven rivals drive real cars under the same physics. Six views (C). `tracks.mjs` turns surveyed centrelines into `src/passo/tracks.json`;
 Suzuka is left out because the land here cannot pass over itself.
 
+The driver's seat: `cockpit.ts` (cabin, dials, screen, windscreen display, night lights: `GLOWS`, L changes them) and `arms.ts` (two-bone arms, nineteen joints,
+hand-over-hand steering, a right hand that goes to the lever before each change). `blender/cockpit.py` builds the cabin, `icons.py` its symbols and the arms' pictures,
+`blender/arms.py` the arms and their holds: fingers are closed until the skin touches the rim or the knob, so rerun it if either changes size (source model: `arms` in
+`cars.sources.json`, saved as `assets-src/passo/hands/e3c42c05.glb`). `film.mjs out.jpg shift|turn|wake` shows any movement picture by picture.
 Each wheel has its own weight between the suspension and the give of its tyre, so rough road moves the wheel and not the grip; the hands (`Hands`, and
 the steering block in `CarSim.step`) only turn the wheel to the angle a bend settles at and wind it back when the tail comes round. `physics.mjs feel`
 measures what a driver notices by arrow keys (hunting, lift-off, power, flicks, mashed keys). The frame takes whole steps that end at the picture: never
