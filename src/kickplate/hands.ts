@@ -41,10 +41,17 @@ export class Hands {
   private flashT = 0;
   readonly muzzle = new THREE.Vector3();
 
+  /** the guns' own finish */
+  readonly paint = armMat(true);
+  private hitT = 0;
+  /** something held up in the other hand */
+  private held: THREE.Object3D | null = null;
+  private heldK = 0;
+
   constructor(arms: Map<string, ArmPart>, fpScene: THREE.Object3D) {
     const m = armMat(true);
     for (const [k, p] of arms) {
-      const q = new THREE.Mesh(p.geo, m);
+      const q = new THREE.Mesh(p.geo, k.startsWith('hand') ? m : this.paint);
       q.frustumCulled = false;
       q.receiveShadow = true;
       // (built muzzle along +z; a camera looks along -z)
@@ -77,6 +84,10 @@ export class Hands {
     this.flash.material.rotation = Math.random() * 6.28;
     this.flash.scale.setScalar(0.24 + Math.random() * 0.1 + (id === 'shotgun' ? 0.16 : 0));
   }
+  /** a swing with the butt of it */
+  hit() { this.hitT = 1; }
+  carry(o: THREE.Mesh) { o.material = this.paint; o.castShadow = false; o.frustumCulled = false; for (const c of o.children) { const g = (c as THREE.Mesh).material as THREE.MeshBasicMaterial; g.onBeforeCompile = (q) => { q.uniforms.kpProj = OWN.proj; q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 kpProj;').replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position = kpProj * mvPosition; gl_Position.z = mix( - gl_Position.w, gl_Position.z, 0.06 );'); }; }
+    this.held = o; o.visible = false; this.root.add(o); }
   land(v: number) { this.dip.v -= Math.min(2.4, v * 0.35); }
 
   update(dt: number, a: Actor, cam: THREE.PerspectiveCamera, view: { aim: number }) {
@@ -104,7 +115,7 @@ export class Hands {
     const breath = Math.sin(performance.now() / 1500);
     // a reload: down and over, the magazine out and another in; a job: the gun low and to the side
     const whole = a.ammo[a.held].mag ? g.reload : g.empty, r = a.reload > 0 ? 1 - a.reload / whole : -1, shells = id === 'shotgun';
-    const over = r >= 0 ? Math.sin(Math.min(1, r * 4, (1 - r) * 5) * (Math.PI / 2)) : 0, busy = a.job || a.has >= 0 ? 1 : 0;
+    const over = r >= 0 ? Math.sin(Math.min(1, r * 4, (1 - r) * 5) * (Math.PI / 2)) : 0, busy = a.job ? 1 : 0;
     this.root.position.copy(cam.position);
     this.root.quaternion.copy(cam.quaternion);
     const P = this.gun.position, lerp = THREE.MathUtils.lerp;
@@ -113,6 +124,16 @@ export class Hands {
     P.y += (-by * 0.012 + sy * 0.03 + dip * 0.03 + breath * 0.0016) * free - this.runK * 0.05 - this.drawT ** 2 * 0.3 - over * (shells ? 0.02 : 0.045) - busy * 0.16 - Math.abs(this.leanK) * 0.012;
     P.z += back * 0.05 * (1 - k * 0.45);
     this.gun.rotation.set(-up * 0.035 * (1 - k * 0.6) - ((H.dip ?? 0) / H.muzzle[2]) * k + (sy * 0.12 - by * 0.014) * free + this.runK * 0.42 + this.drawT * 0.9 + over * (shells ? 0.12 : 0.2) + busy * 0.5, Math.PI + (sx * 0.16 + bx * 0.01) * free - this.runK * 0.5 - over * 0.2, (bx * 0.018 + sx * 0.12) * free - this.leanK * 0.09 + over * (shells ? 0.5 : 0.42) + this.runK * 0.12, 'YXZ');
+    // a swing: back and across, and forward again
+    this.hitT = Math.max(0, this.hitT - dt * 2.7);
+    if (this.hitT > 0) { const h = Math.sin(Math.min(1, (1 - this.hitT) * 1.5) * Math.PI); P.z -= h * 0.2; P.x -= h * 0.1; P.y += h * 0.05; this.gun.rotation.y += h * 0.95; this.gun.rotation.z += h * 0.5; }
+    if (this.held) {
+      const up_ = !!a.job && a.job.what === 'tool' && a.who === 'juno';
+      this.heldK += ((up_ ? 1 : 0) - this.heldK) * (1 - Math.exp(-dt * 11));
+      this.held.visible = this.heldK > 0.03;
+      this.held.position.set(-0.05 + sx * 0.02, -0.42 + this.heldK * 0.29 + sy * 0.02 - by * 0.006, -0.36);
+      this.held.rotation.set(-0.25, 0.12 + Math.PI, 0.06);
+    }
     // what moves on the gun
     this.boltT = Math.max(0, this.boltT - dt * (shells ? 1.7 : 16));
     const bolt = this.meshes.get(`${id}_bolt`), pump = this.meshes.get(`${id}_pump`), mag = this.meshes.get(`${id}_mag`), sweep = shells ? Math.sin(Math.min(1, this.boltT * 1.25) * Math.PI) : 0;

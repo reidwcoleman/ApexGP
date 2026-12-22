@@ -1,155 +1,220 @@
-"""What Sunny Side Down's arenas are built of: the same few pieces (a cell is 2 by 2, a storey 3 high) in four materials.
+"""What Sunny Side Down's arenas are built of: the same few pieces (a cell is 2 by 2, a storey 3 high) in four materials, and what stands
+outside the walls. A wall is one side of a cell, facing -y; what is solid about it the game works out for itself (src/sunny/maps.ts).
 blender -b -P tools/sunny/blend/arena.py   then: node tools/sunny/nav.mjs"""
 import sys, os; sys.path.insert(0, os.path.dirname(__file__))
 from lib import *
-import lib
 clear(); random.seed(6)
-CREAM, RED, MUST, SAGE, BLUE, INK, WHITE, PINK, WOOD, DARK = '#fff1d6', '#d8432f', '#f2b134', '#7fa66a', '#3f78b5', '#2d2a32', '#fffaf0', '#f29cb0', '#d3a068', '#8a5a34'
-S = 3.
-P = {}
-def piece(theme, name):
-    def w(f): P[f'{theme}_{name}'] = f; return f
+CREAM, RED, MUST, SAGE, BLUE, INK, WHITE, WOOD, DARK, STEEL = '#fff1d6', '#e2412f', '#f7b52c', '#6fa35c', '#3a7fd0', '#2d2a32', '#fffaf0', '#d3a068', '#8a5a34', '#c3ccd4'
+S, P, FAR = 3., {}, set()
+def piece(theme, name, far=False):
+    def w(f):
+        P[f'{theme}_{name}'] = f
+        if far: FAR.add(f'{theme}_{name}')
+        return f
     return w
-def solid(): cbox(2, 2, S)
-def opening(post, base, cap, bev=.06, bz=.95, tz=2.15, pw=.36):
-    """a wall to shoot through: open to every side between two courses"""
-    base(0, bz); cap(tz, S - tz); [box(pw, pw, tz - bz, post, at=(a * (1 - pw / 2), b * (1 - pw / 2), bz), bev=bev * .5) for a in (-1, 1) for b in (-1, 1)]
-    cbox(2, 2, bz); cbox(2, 2, S - tz, (0, 0, tz)); [cbox(pw, pw, tz - bz, (a * (1 - pw / 2), b * (1 - pw / 2), bz)) for a in (-1, 1) for b in (-1, 1)]
-def rampcol(): chull([(-2, y, 0) for y in (-1, 1)] + [(2, y, S) for y in (-1, 1)] + [(2, y, 0) for y in (-1, 1)])
-def wedge(c, top, kind='matte', bev=.05):
-    slab([(-2, 0), (2, 0), (2, S), (1.9, S)], 2, c, kind, at=(0, 1, 0), rot=(90, 0, 0), bev=bev)
-    L = math.hypot(4, S); a = -math.degrees(math.atan2(S, 4)); return L, a
-def on_ramp(t, z=0): """a place t along the slope (0 to 1)"""; a = math.atan2(S, 4); return (-2 + 4 * t - math.sin(a) * z, 0, S * t + math.cos(a) * z)
-def treads(c, n=7, w=1.8, t=.07, kind='matte'):
-    a = -math.degrees(math.atan2(S, 4))
-    for i in range(n): x, _, z = on_ramp((i + .6) / n, -.03); box(.16, w, t + .03, c, kind, (x, 0, z), (0, a, 0), .025, 1)
-
-# ---- a fort of cardboard boxes -------------------------------------------------------------------------------------------------
-C1, C2, C3, TAPE = '#dcae76', '#cf9c62', '#b98550', '#f3e2b4'
-def carton(z, h, c=C1, tape=True):
-    box(2, 2, h, c, at=(0, 0, z), bev=.05); 
-    if tape: box(.34, 2.02, h + .02, TAPE, 'gloss', (0, 0, z - .01), bev=.05)
-@piece('card', 'block')
-def _():
-    carton(0, S)
-    for a in (0, 90, 180, 270):
-        m = M((0, 0, 0), (0, 0, a))
-        for x in (-.72, .72): p = m @ Vector((x, -1.02, 2.3)); slab([(-.16, 0), (.16, 0), (.16, .26), (.3, .26), (0, .56), (-.3, .26), (-.16, .26)], .02, C3, at=tuple(p), rot=(90, 0, a), bev=0)
-    solid()
-@piece('card', 'block2')
-def _():
-    box(2, 2, 1.48, '#5fa3a8', bev=.05); box(2, 2, 1.48, '#f1e6d0', at=(0, 0, 1.52), bev=.05); box(2.02, .3, 1.5, TAPE, 'gloss', (0, 0, -.01), bev=.05); box(.3, 2.02, 1.5, TAPE, 'gloss', (0, 0, 1.51), bev=.05)
-    [text('EGGS', .5, WHITE, (0, s * 1.03, .74), (90, 0, 0 if s < 0 else 180), deep=.015) for s in (-1, 1)]; solid()
-@piece('card', 'slab')
-def _(): box(2, 2, .12, C1, at=(0, 0, -.12), bev=.02); box(1.98, 1.98, .16, C3, at=(0, 0, -.28), bev=.01); box(2, 2, .12, C1, at=(0, 0, -.4), bev=.02); cbox(2, 2, .4, (0, 0, -.4))
-@piece('card', 'ramp')
-def _(): wedge('#e07a52', '#e07a52'); treads('#f3d9a8', 8, t=.05); rampcol()
-@piece('card', 'half')
-def _(): carton(0, 1.15, '#f1e6d0'); [box(1.9, .5, .05, '#fffaf0', at=(0, s * 1.18, .92), rot=(s * -48, 0, 0), bev=.015) for s in (-1, 1)]; cbox(2, 2, 1.2)
-@piece('card', 'window')
-def _(): opening(C3, lambda z, h: carton(z, h, C2), lambda z, h: carton(z, h, C1))
-@piece('card', 'pillar')
-def _(): cyl(.42, S, '#e9d3a4', bev=.03, n=18); [cyl(.44, .22, C3, at=(0, 0, z), bev=.02, n=18) for z in (.05, 1.4, S - .27)]; ccyl(.42, S, n=8)
-@piece('card', 'crate')
-def _(): box(1.5, 1.5, 1.2, '#7fb0a8', bev=.07); box(1.53, .2, 1.22, RED, 'gloss', bev=.05); box(.2, 1.53, 1.22, RED, 'gloss', bev=.05); [ball(.22, RED, 'gloss', (s * .22, 0, 1.32), rot=(0, s * 30, 0), sc=(1.3, .7, .6), n=10) for s in (-1, 1)]; cbox(1.5, 1.5, 1.2)
-@piece('card', 'barrel')
-def _(): cyl(.72, 1.5, '#e8e2d2', 'gloss', n=24); lathe([(.73, .25), (.75, .3), (.75, 1.2), (.73, 1.25)], BLUE); [text('PAINT', .34, WHITE, (math.sin(rad(a)) * .76, -math.cos(rad(a)) * .76, .75), (90, 0, a), wide=.9, deep=.02) for a in (0, 180)]; cyl(.6, .06, BLUE, 'gloss', (0, 0, 1.47)); ccyl(.74, 1.5, n=10)
-@piece('card', 'deco')
-def _(): cyl(.05, 2.6, DARK, n=8, bev=.01); slab([(0, 0), (1.3, .4), (0, .8)], .05, RED, at=(.04, .02, 1.7), rot=(90, 0, 0), bev=.01); cyl(.3, .25, C3, n=12)
-# ---- a gingerbread town -----------------------------------------------------------------------------------------------------------
-G1, G2, ICE = '#c9824a', '#b06a36', '#fff8ef'
-def ging(z, h, c=G1, ice=True):
-    box(2, 2, h, c, at=(0, 0, z), bev=.1, seg=3)
-    if ice: [tube([(a * .97, b * .97, z + .08), (a * .97, b * .97, z + h - .08)], .075, ICE, 'gloss', n=7) for a in (-1, 1) for b in (-1, 1)]; [tube([(-.95, s * .98, z + h - .07), (-.5, s * 1.01, z + h - .14), (0, s * .98, z + h - .06), (.5, s * 1.01, z + h - .14), (.95, s * .98, z + h - .07)], .085, ICE, 'gloss', n=7) for s in (-1, 1)]; [tube([(s * .98, -.95, z + h - .07), (s * 1.01, -.5, z + h - .14), (s * .98, 0, z + h - .06), (s * 1.01, .5, z + h - .14), (s * .98, .95, z + h - .07)], .085, ICE, 'gloss', n=7) for s in (-1, 1)]
-@piece('candy', 'block')
-def _(): ging(0, S); [ball(.17, c, 'gloss', p, n=10) for c, p in ((RED, (0, -1, 1.5)), (SAGE, (0, 1, 1.5)), (MUST, (1, 0, 1.5)), (PINK, (-1, 0, 1.5)))]; solid()
-@piece('candy', 'block2')
-def _():
-    ging(0, S, G2)
-    for a in (0, 90, 180, 270): m = M((0, 0, 0), (0, 0, a)); [tube([tuple(m @ Vector((x0, -1.0, z0))), tuple(m @ Vector((x1, -1.0, z1)))], .05, ICE, 'gloss', n=6) for x0, z0, x1, z1 in ((-.55, .7, .55, 2.0), (.55, .7, -.55, 2.0))]
-    solid()
-@piece('candy', 'slab')
-def _(): box(2, 2, .14, '#f1cf97', at=(0, 0, -.14), bev=.03); box(1.94, 1.94, .12, PINK, at=(0, 0, -.26), bev=.02); box(2, 2, .14, '#f1cf97', at=(0, 0, -.4), bev=.03); cbox(2, 2, .4, (0, 0, -.4))
-@piece('candy', 'ramp')
-def _(): wedge('#ef8fa6', '#ef8fa6', bev=.07); treads(ICE, 7, 1.7, .06, 'gloss'); rampcol()
-@piece('candy', 'half')
-def _(): box(2, 2, .5, '#6b3d24', 'gloss', bev=.06); [box(.88, .88, .7, '#7d4a2c', 'gloss', (a * .5, b * .5, .5), bev=.1, taper=.86) for a in (-1, 1) for b in (-1, 1)]; cbox(2, 2, 1.2)
-@piece('candy', 'window')
-def _(): opening(ICE, lambda z, h: ging(z, h), lambda z, h: ging(z, h))
-@piece('candy', 'pillar')
-def _(): cyl(.36, S, WHITE, 'gloss', n=18, bev=.05); [tube([(math.cos(t * .5 + k) * .345, math.sin(t * .5 + k) * .345, .05 + t * .145) for t in range(21)], .085, RED, 'gloss', n=6) for k in (0, 3.14)]; ccyl(.4, S, n=8)
-@piece('candy', 'crate')
-def _(): [(cyl(.75, .3, c, at=(0, 0, z), bev=.12, n=24), cyl(.7, .16, ICE, at=(0, 0, z + .27), bev=.05, n=24)) for z, c in ((0, PINK), (.42, '#a8d8c0'), (.84, '#f6d977'))]; ccyl(.75, 1.25, n=10)
-@piece('candy', 'barrel')
-def _(): lathe([(0, 0), (.5, 0), (.72, .8), (0, .8)], '#5b9bd0', n=20); lathe([(.78, .75), (.8, .95), (.62, 1.2), (.4, 1.3), (.3, 1.55), (0, 1.65)], '#f7b6c4', 'gloss', n=22); ball(.17, RED, 'gloss', (0, 0, 1.72), n=10); ccyl(.7, 1.5, n=10)
-@piece('candy', 'deco')
-def _(): cyl(.07, 1.9, WHITE, n=8, bev=.01); cyl(.75, .26, '#ee5f7a', 'gloss', (0, .13, 2.4), (90, 0, 0), n=26, bev=.1); [tube([(math.cos(t * .5) * t * .036, s * .15, 2.4 + math.sin(t * .5) * t * .036) for t in range(1, 19)], .05, WHITE, 'gloss', n=5) for s in (-1, 1)]; cyl(.35, .2, SAGE, n=14)
-@piece('candy', 'pad')
-def _(): lathe([(0, 0), (.95, 0), (.98, .1), (.82, .4), (.66, .52), (0, .55)], '#e0355a', 'gloss', n=24); lathe([(0, 0), (1, .0), (1, .06), (0, .07)], WHITE, 'gloss', n=24)
-# ---- a town of painted blocks ----------------------------------------------------------------------------------------------------------
-W1 = '#eccb98'
-def wood(z, h, c): box(2, 2, h, c, at=(0, 0, z), bev=.13, seg=3)
-def face(c, z, s=1.2, k=0):
-    for a in (0, 90, 180, 270):
-        m = M((0, 0, 0), (0, 0, a)); p = tuple(m @ Vector((0, -.985, z)))
-        if k == 0: slab([(-s / 2, -s / 2), (s / 2, -s / 2), (s / 2, s / 2), (-s / 2, s / 2)], .04, c, at=p, rot=(90, 0, a), bev=.015)
-        elif k == 1: slab([(math.cos(t * .3927) * s / 2, math.sin(t * .3927) * s / 2) for t in range(16)], .04, c, at=p, rot=(90, 0, a), bev=.015)
-        else: slab([(math.cos(rad(90 + t * 36)) * s * (.56 if t % 2 == 0 else .26), math.sin(rad(90 + t * 36)) * s * (.56 if t % 2 == 0 else .26)) for t in range(10)], .04, c, at=p, rot=(90, 0, a), bev=.012)
-@piece('toy', 'block')
-def _(): wood(0, 1.98, '#5b93cf'); wood(2, .98, W1); face(WHITE, 1, 1.1, 1); solid()
-@piece('toy', 'block2')
-def _(): wood(0, .98, W1); wood(1, 1.98, '#e8604c'); face(WHITE, 2, 1.2, 2); solid()
-@piece('toy', 'slab')
-def _(): box(2, 2, .4, '#f3c14e', at=(0, 0, -.4), bev=.07); cbox(2, 2, .4, (0, 0, -.4))
-@piece('toy', 'ramp')
-def _(): wedge('#6fb37c', '#6fb37c', bev=.1); treads('#5a9a67', 6, 1.6, .05); rampcol()
-@piece('toy', 'half')
-def _(): wood(0, 1.2, '#9b7fd0'); face(W1, .6, .7, 0); cbox(2, 2, 1.2)
-@piece('toy', 'window')
-def _(): opening('#e8604c', lambda z, h: wood(z, h, W1), lambda z, h: wood(z, h, '#5b93cf'))
-@piece('toy', 'pillar')
-def _(): cyl(.45, S, '#e8604c', bev=.08, n=20); [cyl(.5, .3, W1, at=(0, 0, z), bev=.06, n=20) for z in (0, S - .3)]; ccyl(.45, S, n=8)
-@piece('toy', 'crate')
-def _():
-    box(1.5, 1.5, 1.5, WHITE, 'gloss', bev=.22, seg=3); [ball(.15, INK, at=(x, y, 1.46), sc=.9, n=9) for x in (-.38, .38) for y in (-.38, .38)]; ball(.15, INK, at=(0, -.72, .75), n=9); [ball(.15, INK, at=(.72, a, .75 + a), n=9) for a in (-.35, 0, .35)]; [ball(.15, INK, at=(-.72, a, .75 + a), n=9) for a in (-.3, .3)]; cbox(1.5, 1.5, 1.45)
-@piece('toy', 'barrel')
-def _(): cyl(.8, 1.1, RED, bev=.03, n=24); [cyl(.85, .16, MUST, 'metal', (0, 0, z), n=24, bev=.03) for z in (0, .96)]; cyl(.78, .06, CREAM, at=(0, 0, 1.1), n=24, bev=.02); [tube([(.83 * math.cos(a), .83 * math.sin(a), .14), (.83 * math.cos(a + .39), .83 * math.sin(a + .39), 1), (.83 * math.cos(a + .785), .83 * math.sin(a + .785), .14)], .025, CREAM, n=4) for a in [i * .785 for i in range(8)]]; ccyl(.82, 1.15, n=10)
-@piece('toy', 'deco')
-def _(): cyl(.2, .7, DARK, n=10); [lathe([(0, 0), (r, 0), (r * .15, 1), (0, 1.02)], c, at=(0, 0, z), n=14) for r, z, c in ((.9, .5, '#3f8a56'), (.72, 1.15, '#55a069'), (.5, 1.8, '#74b97f'))]; ccyl(.35, 2.4, n=6)
-# ---- a yard behind a greenhouse -------------------------------------------------------------------------------------------------------------
-def course(z, n, c1='#c9684a', c2='#b5563c'):
-    box(1.94, 1.94, n * .5, '#dccdb6', at=(0, 0, z), bev=.02)
+def tile(x, z, w, h, c, d=.05, e=.035, y=-.98, kind='matte'):
+    """a raised stone on a wall: five faces, its edges cut back"""
+    bm = bmesh.new(); a, b = w / 2, h / 2
+    B = [bm.verts.new((x + s * a, y, z + b + t * b)) for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; F = [bm.verts.new((x + s * (a - e), y - d, z + b + t * (b - e))) for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    bm.faces.new(F); [bm.faces.new([B[i], B[(i + 1) % 4], F[(i + 1) % 4], F[i]]) for i in range(4)]
+    put(bm, c, kind, angle=10)
+def back(c, y=-.98):
+    bm = bmesh.new(); bm.faces.new([bm.verts.new(p) for p in ((-1, y, 0), (1, y, 0), (1, y, S), (-1, y, S))]); put(bm, c)
+def courses(rows, cs, g=.03, seed=0, off=.5):
+    """stones in rows; rows: how many to a row. Half a stone over in every other one"""
+    r = random.Random(seed); h = S / len(rows)
+    for i, n in enumerate(rows):
+        w = 2 / n; xs = [(-1 + w * (k + .5), w) for k in range(n)] if i % 2 == 0 else [(-1 + w * .25, w / 2)] + [(-1 + w * (k + 1), w) for k in range(n - 1)] + [(1 - w * .25, w / 2)]
+        for x, ww in xs: tile(x, i * h + g / 2, ww - g, h - g, r.choice(cs))
+def flat(c, cs, n=2, g=.03, up=.03, seed=0):
+    """what one walks on, on top of a wall: at 0, a hair proud of it"""
+    r = random.Random(seed); w = 2 / n
+    bm = bmesh.new(); bm.faces.new([bm.verts.new(p) for p in ((-1, -1, .002), (1, -1, .002), (1, 1, .002), (-1, 1, .002))]); put(bm, c)
     for i in range(n):
-        for s in (-1, 1):
-            for q in range(2): x = (-.5 + q) if i % 2 else None; L = [(-.51, .96), (.51, .96)] if i % 2 == 0 else [(-.76, .46), (0, .96), (.76, .46)]
-            for k, (x, w) in enumerate(L): box(w, .12, .42, [c1, c2, '#d67c5a'][(i * 2 + k + (s > 0)) % 3], at=(x, s * .95, z + i * .5 + .04), bev=.035, seg=1); box(.12, w, .42, [c2, c1, '#d67c5a'][(i + k * 2) % 3], at=(s * .95, x, z + i * .5 + .04), bev=.035, seg=1)
-def moss(z, seed): [ball(.3 + (i % 3) * .1, ['#8fc163', '#74a94f'][i % 2], at=(math.cos(i * 2.4 + seed) * .8, math.sin(i * 2.4 + seed) * .8, z), sc=(1, 1, .3), n=8) for i in range(5)]
-@piece('yard', 'block')
-def _(): course(0, 5); box(2, 2, .48, '#efe4cf', at=(0, 0, 2.52), bev=.06); solid()
-@piece('yard', 'block2')
-def _():
-    box(1.9, 1.9, S - .1, '#8f6238', at=(0, 0, .03), bev=.03)
-    for i in range(5): c = ['#8fb5a0', '#a3c4ae'][i % 2]; [box(2, .1, .5, c, at=(0, s * .95, .06 + i * .58), bev=.03, seg=1) for s in (-1, 1)]; [box(.1, 1.8, .5, c, at=(s * .95, 0, .06 + i * .58), bev=.03, seg=1) for s in (-1, 1)]
-    box(2, 2, .14, '#f2ead6', at=(0, 0, S - .14), bev=.04); solid()
-@piece('yard', 'slab')
-def _(): [box(2, .47, .16, ['#e0b47c', '#d4a468'][i % 2], at=(0, -.75 + i * .5, -.16), bev=.03, seg=1) for i in range(4)]; [box(.22, 2, .24, '#8f6238', at=(x, 0, -.4), bev=.03) for x in (-.7, .7)]; cbox(2, 2, .4, (0, 0, -.4))
-@piece('yard', 'ramp')
-def _(): wedge('#5b93b5', '#5b93b5', bev=.03); treads('#d8ecf2', 8, 1.7, .06); rampcol()
-@piece('yard', 'half')
-def _():
-    for z, off in ((0, 0), (.4, .5), (.8, 0)):
-        for i in (-1, 1): box(1.0, 1.96, .4, ['#d8cba6', '#c9ba90'][(z > .3) ^ (i > 0)], at=(i * .5, 0, z), bev=.16, seg=3)
-    cbox(2, 2, 1.2)
-@piece('yard', 'window')
-def _(): opening('#8f6238', lambda z, h: course(z, 2) or box(2, 2, .1, '#efe4cf', at=(0, 0, .86), bev=.03), lambda z, h: box(2, 2, h, '#efe4cf', at=(0, 0, z), bev=.07))
-@piece('yard', 'pillar')
-def _(): box(.6, .6, S, '#a8743f', bev=.06); tube([(math.cos(t * .7) * .4, math.sin(t * .7) * .4, .1 + t * .16) for t in range(18)], .05, '#5e8a49', n=5); [ball(.2, '#86b964', at=(math.cos(t * 1.4) * .5, math.sin(t * 1.4) * .5, .3 + t * .3), sc=(1, 1, .3), n=7) for t in range(9)]; cbox(.7, .7, S)
-@piece('yard', 'crate')
-def _(): box(1.36, 1.36, 1.2, '#8f6238', at=(0, 0, .03), bev=.03); [(box(1.5, .1, .34, '#dcaa6e', at=(0, s * .7, .08 + i * .42), bev=.03, seg=1), box(.1, 1.5, .34, '#cf9a5c', at=(s * .7, 0, .08 + i * .42), bev=.03, seg=1)) for s in (-1, 1) for i in range(3)]; [ball(.27, c, 'gloss', p, n=12) for c, p in ((RED, (-.35, .3, 1.27)), ('#e8743a', (.3, .32, 1.28)), (SAGE, (0, -.3, 1.27)), (RED, (.42, -.33, 1.25)), (MUST, (-.45, -.32, 1.25)))]; cbox(1.5, 1.5, 1.35)
-@piece('yard', 'barrel')
-def _(): lathe([(0, 0), (.55, 0), (.78, 1), (.88, 1), (.9, 1.35), (.76, 1.35), (.74, 1.15), (0, 1.15)], '#d5764c', n=22, top='#e59468'); [ball(.42, ['#6fa355', '#86b964'][i % 2], at=(math.cos(i * 1.6) * .35, math.sin(i * 1.6) * .35, 1.45), n=9) for i in range(4)]; ccyl(.85, 1.5, n=10)
-@piece('yard', 'deco')
-def _(): cyl(.35, .4, '#d5764c', r2=.45, n=14); cyl(.06, 2, '#5e8a49', at=(0, 0, .3), n=7, bev=0); [ball(.34, MUST, at=(math.cos(i * .5236) * .45, -.1, 2.4 + math.sin(i * .5236) * .45), sc=(1, .3, 1), n=7) for i in range(12)]; ball(.36, DARK, at=(0, -.14, 2.4), sc=(1, .4, 1), n=12); [ball(.4, '#74a94f', at=(s * .35, 0, 1 + (s > 0) * .4), rot=(0, s * -30, 0), sc=(1, .6, .15), n=8) for s in (-1, 1)]
+        for j in range(n):
+            x, y, a = -1 + w * (i + .5), -1 + w * (j + .5), w / 2 - g / 2; bm = bmesh.new(); f = bm.faces.new([bm.verts.new((x + s * a, y + t * a, up)) for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))]); put(bm, r.choice(cs))
+def slabbed(c, edge, cs, n=2, seed=0):
+    box(2, 2, .36, edge, at=(0, 0, -.38), bev=0); flat(c, cs, n, up=.02, seed=seed); cbox(2, 2, .4, (0, 0, -.4))
+def planks(cs, beam, n=4, r=.02):
+    w = 2 / n
+    for i in range(n): box(2, w - .025, .14, cs[i % len(cs)], at=(0, -1 + w * (i + .5), -.14), bev=r, seg=1)
+    [box(.2, 2, .24, beam, at=(x, 0, -.38), bev=0) for x in (-.7, .7)]; cbox(2, 2, .4, (0, 0, -.4))
+def opening(post, course, bz=.95, tz=2.2, pw=.4):
+    """a wall to shoot through: open to every side between two courses"""
+    course(0, bz); course(tz, S - tz); [box(pw, pw, tz - bz, post, at=(a * (1 - pw / 2), b * (1 - pw / 2), bz), bev=0) for a in (-1, 1) for b in (-1, 1)]
+    cbox(2, 2, bz); cbox(2, 2, S - tz, (0, 0, tz)); [cbox(pw, pw, tz - bz, (a * (1 - pw / 2), b * (1 - pw / 2), bz)) for a in (-1, 1) for b in (-1, 1)]
+def steps(side, tread, cs=None, n=8):
+    """stairs that go up towards +x; one bumps into a smooth slope"""
+    for i in range(n):
+        h = S * (i + 1) / n; x = -2 + 4 * (i + .5) / n; box(4 / n, 2, h - .06, side, at=(x, 0, 0), bev=0); box(4 / n + .06, 2.02, .09, (cs or [tread])[i % len(cs or [tread])], at=(x - .03, 0, h - .08), bev=.02, seg=1)
+    chull([(-2, y, 0) for y in (-1, 1)] + [(2, y, S) for y in (-1, 1)] + [(2, y, 0) for y in (-1, 1)])
+def rungs(rail, rung, r=.055, n=7, kind='matte', gap=.42):
+    """leans on -y; the board behind it is only there to bump into"""
+    [box(r * 2, r * 2, S + .02, rail, kind, (x, -.86, 0), bev=.015, seg=1) for x in (-gap, gap)]; [box(gap * 2, r * 1.5, r * 1.7, rung, kind, (0, -.86, (i + .5) * S / n), bev=.012, seg=1) for i in range(n)]
+    cbox(1.0, .06, S, (0, -.97, 0))
+def flag(c, z=.62, h=1.7):
+    """an egg on a banner"""
+    slab([(-.5, h), (.5, h), (.5, .28), (0, 0), (-.5, .28)], .03, c, at=(0, -1.045, z), rot=(90, 0, 0), bev=0); slab([(math.sin(a) * .27 * (1 - .13 * math.cos(a)), .98 + math.cos(a) * .36) for a in [i * .3927 for i in range(16)]][::-1], .02, WHITE, at=(0, -1.075, z), rot=(90, 0, 0), bev=0); cyl(.045, 1.24, DARK, at=(-.62, -1.07, z + h), rot=(0, 90, 0), n=7, bev=0)
+def flags(wall):
+    def a(): wall(); flag(RED)
+    def b(): wall(); flag(BLUE)
+    return a, b
 
-for n, f in P.items(): f(); done(n, ground=False, ao=.35, reach=.5)
+# ---- a castle on a beach ---------------------------------------------------------------------------------------------------------
+SA = ['#f2cf8c', '#eec47d', '#f6d798', '#e9bd74']
+def sandwall(seed=0): back('#c9964f'); courses([2, 2, 2, 2], SA, .05, seed)
+piece('sand', 'wall')(lambda: sandwall(1))
+@piece('sand', 'wall2')
+def _(): sandwall(5); [ball(.13, c, at=(x, -1.02, z), sc=(1, .5, 1), n=8) for x, z, c in ((-.5, 1.1, '#f59b8b'), (.45, 1.95, '#fff4e4'))]; lathe([(.0, 0), (.16, .02), (.02, .3)], '#7fc6c9', at=(.35, -1.0, .35), rot=(90, 0, 0), n=5)
+for n, f in zip(('flagA', 'flagB'), flags(lambda: sandwall(2))): piece('sand', n)(f)
+piece('sand', 'cap')(lambda: flat('#cf9e58', ['#f8dca2', '#f5d596', '#fae2ae'], 2, .05))
+piece('sand', 'slab')(lambda: planks(['#f6e3bd', '#efd6a8', '#fbecd0'], '#c8935a', 4))
+@piece('sand', 'ramp')
+def _(): steps('#e6b96f', '#f8dca2', n=8)
+@piece('sand', 'half')
+def _(): box(2, 2, 1.0, '#eec47d', bev=.05, seg=1); [box(.9, .9, .2, c, at=(a * .52, b * .52, 1.0), bev=.05, seg=1) for a, b, c in ((-1, -1, SA[0]), (1, -1, SA[2]), (1, 1, SA[0]), (-1, 1, SA[2]))]; cbox(2, 2, 1.2)
+piece('sand', 'window')(lambda: opening('#e2b063', lambda z, h: box(2, 2, h, SA[0] if z < 1 else SA[2], at=(0, 0, z), bev=.04, seg=1)))
+@piece('sand', 'pillar')
+def _(): box(1.0, 1.0, .35, SA[3], bev=.04, seg=1); cyl(.4, S - .7, SA[0], at=(0, 0, .35), r2=.36, n=12, bev=0); box(1.0, 1.0, .35, SA[2], at=(0, 0, S - .35), bev=.04, seg=1); ccyl(.42, S, n=8)
+@piece('sand', 'crate')
+def _(): box(1.7, 1.2, .95, '#2fa7b8', bev=.07); box(1.76, 1.26, .3, WHITE, at=(0, 0, .95), bev=.08); box(.5, .06, .14, MUST, at=(0, -.62, .82), bev=.02); cbox(1.7, 1.25, 1.25)
+@piece('sand', 'barrel')
+def _(): lathe([(0, 0), (.58, 0), (.8, 1.3), (.86, 1.3), (.86, 1.42), (.72, 1.42), (.7, 1.2), (0, 1.2)], RED, 'gloss', n=18); tube(arc((0, 0, 1.35), .84, 10, 170, 10), .035, WHITE, n=5); ball(.62, SA[1], at=(0, 0, 1.15), sc=(1, 1, .5), n=12); ccyl(.8, 1.45, n=10)
+@piece('sand', 'deco')
+def _(): cyl(.06, 2.9, WHITE, n=8, bev=0); [slab([(0, 0)] + [(math.cos(rad(a)) * 1.5, math.sin(rad(a)) * 1.5) for a in (i * 45, i * 45 + 22.5, i * 45 + 45)], .04, [RED, WHITE][i % 2], at=(0, 0, 2.5), bev=0) for i in range(8)]; lathe([(1.5, 2.5), (.8, 2.82), (0, 2.95)], WHITE, n=8); lathe([(.0, 0), (.5, 0), (.0, .3)], SA[1], n=10); ccyl(.12, 2.5, n=6)
+piece('sand', 'ladder')(lambda: rungs('#e9c48b', '#fbecd0', .06))
+@piece('sand', 'palm', True)
+def _(): palm()
+def palm():
+    pts = [(.0, 0, 0), (.12, 0, .8), (.34, 0, 1.6), (.7, 0, 2.4)]; tube(pts, [.17, .13, .11, .09], '#b98350', n=7)
+    for i in range(8): a = i * .785; c, s = math.cos(a), math.sin(a); bm = bmesh.new(); L = []
+    for i in range(8):
+        a = i * .785 + .2; c, s = math.cos(a), math.sin(a); bm = bmesh.new(); prev = None
+        for t, w, z in ((0, .06, 0), (.45, .2, .16), (.9, .17, .02), (1.3, .02, -.4)):
+            q = [bm.verts.new((.7 + c * t - s * w * k, s * t + c * w * k, 2.42 + z - abs(k) * .05)) for k in (-1, 0, 1)]
+            if prev: [bm.faces.new([prev[k], q[k], q[k + 1], prev[k + 1]]) for k in (0, 1)]; [bm.faces.new([prev[k + 1], q[k + 1], q[k], prev[k]]) for k in (0, 1)] if False else None
+            prev = q
+        g = bmesh.ops.duplicate(bm, geom=list(bm.faces)); bmesh.ops.reverse_faces(bm, faces=[f for f in g['geom'] if isinstance(f, bmesh.types.BMFace)]); put(bm, ['#4fa04c', '#63b558'][i % 2], angle=20)
+    [ball(.11, '#8a5a34', at=(.7 + math.cos(i * 2) * .14, math.sin(i * 2) * .14, 2.32), n=7) for i in range(3)]
+@piece('sand', 'shell', True)
+def _(): [ball(.5, ['#ffd9c9', '#f7a58f'][i % 2], at=(math.sin(rad(a)) * .42, 0, math.cos(rad(a)) * .42 + .1), rot=(0, a, 0), sc=(.3, .3, 1), n=8) for i, a in enumerate(range(-60, 61, 24))]
+@piece('sand', 'bucket', True)
+def _(): lathe([(0, 0), (.5, 0), (.72, 1.2), (.78, 1.2), (.78, 1.3), (.66, 1.3), (.64, 1.1), (0, 1.1)], BLUE, 'gloss', n=20); lathe([(.61, .55), (.64, .6), (.67, .75), (.66, .8)], MUST, n=20); tube(arc((0, 0, 1.25), .76, 15, 165, 12), .035, WHITE, n=5)
+@piece('sand', 'rock', True)
+def _(): ball(1, '#b9a58c', sc=(1.2, 1, .8), lump=.5, n=9)
+
+# ---- roofs at the end of the day ----------------------------------------------------------------------------------------------------
+BR = ['#c65f48', '#b8533f', '#d26d52', '#bd5a44']
+def brick(seed=0): back('#e6cdb4'); courses([2, 2, 2, 2, 2, 2], BR, .04, seed)
+piece('brick', 'wall')(lambda: brick(1))
+@piece('brick', 'wall2')
+def _(): brick(3); box(1.16, .14, 1.56, WHITE, at=(0, -1.0, .82), bev=0); box(.94, .06, 1.32, '#7fc3e6', 'gloss', (0, -1.07, .94), bev=0); box(.94, .05, .07, WHITE, at=(0, -1.1, 1.56), bev=0); box(.07, .05, 1.32, WHITE, at=(0, -1.1, .94), bev=0); box(1.36, .3, .12, '#f4e3cb', at=(0, -1.06, .72), bev=0)
+for n, f in zip(('flagA', 'flagB'), flags(lambda: brick(2))): piece('brick', n)(f)
+piece('brick', 'cap')(lambda: flat('#6d7484', ['#8d95a6', '#959dae', '#868e9f'], 1, .05))
+piece('brick', 'slab')(lambda: planks(['#dca96e', '#cf9a5e', '#e4b57c'], '#7a4d30', 4))
+@piece('brick', 'ramp')
+def _(): steps('#8f5a3a', '#e8bd86', n=9)
+@piece('brick', 'half')
+def _(): box(1.9, 1.9, 1.0, BR[1], bev=0); [box(1.94, 1.94, .04, '#e6cdb4', at=(0, 0, z), bev=0) for z in (.32, .66)]; box(2, 2, .2, '#f4e3cb', at=(0, 0, 1.0), bev=.03, seg=1); cbox(2, 2, 1.2)
+piece('brick', 'window')(lambda: opening('#f4e3cb', lambda z, h: (box(1.94, 1.94, h - .12, BR[0], at=(0, 0, z + (.12 if z > 1 else 0)), bev=0), box(2, 2, .14, '#f4e3cb', at=(0, 0, z + h - .14 if z < 1 else z), bev=.02, seg=1))))
+@piece('brick', 'pillar')
+def _(): box(.5, .5, S, '#4a5568', bev=.03, seg=1); [box(.72, .72, .14, '#5d6a80', at=(0, 0, z), bev=.02, seg=1) for z in (0, S - .14)]; cbox(.55, .55, S)
+@piece('brick', 'crate')
+def _(): box(1.6, 1.4, 1.2, '#dfe4ea', bev=.05, seg=1); cyl(.5, .05, '#5d6a80', at=(0, 0, 1.2), n=16, bev=0); [box(.84, .09, .03, '#dfe4ea', at=(0, 0, 1.25), rot=(0, 0, a), bev=0) for a in (0, 60, 120)]; [box(1.3, .03, .06, '#9aa5b4', at=(0, -.71, .2 + i * .16), bev=0) for i in range(6)]; cbox(1.6, 1.4, 1.25)
+@piece('brick', 'barrel')
+def _(): cyl(.62, 1.15, '#4f9d8c', r2=.7, n=16, bev=0); [lathe([(.66 + z * .06, z), (.72 + z * .06, z + .05), (.66 + z * .06, z + .1)], '#3f8576', n=16) for z in (.2, .7)]; lathe([(.76, 1.15), (.74, 1.25), (.3, 1.38), (0, 1.4)], '#3f8576', n=16); tube(arc((0, 0, 1.36), .14, 0, 180, 6), .03, INK, n=5); ccyl(.74, 1.4, n=10)
+@piece('brick', 'deco')
+def _(): box(1.1, 1.1, .7, '#a8683f', bev=.04, seg=1); [ball(r, c, at=(x, y, z), lump=.15, n=9) for r, c, x, y, z in ((.62, '#5f9d55', 0, 0, 1.25), (.45, '#74b465', .25, .1, 1.75), (.4, '#5f9d55', -.25, -.1, 1.65))]; cbox(1.1, 1.1, 1.9)
+piece('brick', 'ladder')(lambda: rungs('#39404f', '#4c5568', .04, 8))
+@piece('brick', 'house', True)
+def _():
+    c = random.choice(BR); box(3, 3, 4.6, BR[0], bev=0); slab([(-1.7, 0), (1.7, 0), (0, 1.5)], 3.3, '#5d6884', at=(0, 1.65, 4.6), rot=(90, 0, 0), bev=0); box(.5, .5, 1.6, BR[1], at=(.9, .6, 5), bev=0); box(.62, .62, .14, '#f4e3cb', at=(.9, .6, 6.6), bev=0)
+    for a in (0, 90, 180, 270):
+        m = M((0, 0, 0), (0, 0, a)); [box(.6, .05, .85, ['#ffdf8f', '#7f93b8'][(i + j + a // 90) % 2], 'glow' if (i + j + a // 90) % 2 == 0 else 'matte', tuple(m @ Vector((x, -1.51, z))), (0, 0, a), bev=0) for i, x in enumerate((-.8, .8)) for j, z in enumerate((1, 2.9))]
+@piece('brick', 'tower', True)
+def _(): box(2, 2, 7, '#8b86b4', bev=0); box(1.3, 1.3, 1.6, '#9a94c2', at=(0, 0, 7), bev=0); [box(.26, .02, .3, '#ffdf8f', 'glow', (-.6 + (i % 4) * .4, -1.01, .8 + (i // 4) * .75), bev=0) for i in range(32) if i * 7 % 5 != 1]; [box(.02, .26, .3, '#ffdf8f', 'glow', (1.01, -.6 + (i % 4) * .4, .8 + (i // 4) * .75), bev=0) for i in range(32) if i * 3 % 5 != 1]
+
+# ---- a temple the jungle has had for a while ------------------------------------------------------------------------------------------
+ST = ['#b9bda6', '#aab09a', '#c6c9b2', '#b1b69c']
+def stone(seed=0, m=True):
+    back('#6f7a62'); courses([1, 2, 1], ST, .06, seed)
+    if m: r = random.Random(seed); [ball(.24 + r.random() * .16, ['#7fb04e', '#6a9c44'][i % 2], at=(-.9 + r.random() * 1.8, -.98, 2.95 - (i % 3) * .1), sc=(1.3, .3, .55), n=7) for i in range(4)]
+piece('ruin', 'wall')(lambda: stone(1))
+@piece('ruin', 'wall2')
+def _():
+    stone(4, False); cyl(.62, .1, '#d2d5bf', at=(0, -.98, 1.5), rot=(90, 0, 0), n=16, bev=.02); slab([(math.sin(a) * .26 * (1 - .13 * math.cos(a)), math.cos(a) * .36) for a in [i * .3927 for i in range(16)]][::-1], .05, '#8f977e', at=(0, -1.075, 1.5), rot=(90, 0, 0), bev=0); [tube([(x, -1.05, 3), (x + .05, -1.08, 2.4 - i * .3), (x - .04, -1.06, 1.9 - i * .4)], .035, '#5f9440', n=5) for i, x in enumerate((-.8, .75))]
+for n, f in zip(('flagA', 'flagB'), flags(lambda: stone(2))): piece('ruin', n)(f)
+@piece('ruin', 'cap')
+def _(): flat('#7b8a60', ['#c9ccb6', '#bfc3aa', '#d2d5c0'], 2, .07); [ball(.2, '#7fb04e', at=p, sc=(1.3, 1, .16), n=7) for p in ((-.9, .7, .02), (.6, -.9, .02))]
+piece('ruin', 'slab')(lambda: slabbed('#7b8a60', '#a2a78f', ['#c9ccb6', '#bfc3aa'], 2))
+@piece('ruin', 'ramp')
+def _(): steps('#9ea48b', '#cdd0ba', n=7)
+@piece('ruin', 'half')
+def _(): box(1.96, 1.96, .62, ST[1], bev=.05, seg=1); box(1.7, 1.8, .56, ST[2], at=(.08, 0, .64), rot=(0, 0, 3), bev=.07, seg=1); ball(.42, '#7fb04e', at=(-.5, -.5, 1.18), sc=(1.3, 1, .2), n=8); cbox(2, 2, 1.2)
+piece('ruin', 'window')(lambda: opening(ST[3], lambda z, h: box(2, 2, h, ST[0] if z < 1 else ST[2], at=(0, 0, z), bev=.05, seg=1)))
+@piece('ruin', 'pillar')
+def _(): box(1.0, 1.0, .3, ST[1], bev=.04, seg=1); [cyl(.42, .78, ST[i % 3], at=(0, 0, .3 + i * .8), n=10, bev=.04) for i in range(3)]; box(1.0, 1.0, .3, ST[2], at=(0, 0, S - .3), bev=.04, seg=1); ccyl(.45, S, n=8)
+@piece('ruin', 'crate')
+def _(): box(1.5, 1.5, 1.3, '#a9743f', bev=.03, seg=1); [box(1.56, .2, .2, '#c98f55', at=(0, s * .68, z), bev=.02, seg=1) for s in (-1, 1) for z in (0, 1.1)]; [box(.2, 1.56, .2, '#c98f55', at=(s * .68, 0, z), bev=.02, seg=1) for s in (-1, 1) for z in (0, 1.1)]; cbox(1.5, 1.5, 1.3)
+@piece('ruin', 'barrel')
+def _(): lathe([(0, 0), (.42, 0), (.78, .6), (.7, 1.1), (.42, 1.3), (.5, 1.45), (.4, 1.45), (.36, 1.3), (0, 1.28)], '#d47c4e', n=16); lathe([(.79, .55), (.8, .6), (.79, .72)], WHITE, n=16); ccyl(.74, 1.42, n=10)
+@piece('ruin', 'deco')
+def _():
+    for i in range(9): a = i * .698; c, s = math.cos(a), math.sin(a); tube([(0, 0, .1), (c * .5, s * .5, 1.0 + (i % 2) * .3), (c * 1.05, s * 1.05, .75 + (i % 2) * .2)], [.05, .17, .02], ['#5fa347', '#78ba57'][i % 2], n=5, flat=.25)
+piece('ruin', 'ladder')(lambda: rungs('#8aa24c', '#c9a15f', .06))
+@piece('ruin', 'tree', True)
+def _(): tube([(0, 0, 0), (.1, 0, 1.4), (0, .1, 2.6)], [.34, .22, .16], '#8a6240', n=7); [ball(r, c, at=p, sc=(1, 1, .75), lump=.2, n=9) for r, c, p in ((1.3, '#4f9447', (0, 0, 3.1)), (.95, '#64ab52', (.8, .3, 3.6)), (.9, '#5aa04d', (-.75, -.3, 3.5)), (.8, '#7abd5f', (0, .1, 4.1)))]
+piece('ruin', 'palm', True)(lambda: palm())
+@piece('ruin', 'peak', True)
+def _(): lathe([(3, 0), (2.2, 1.4), (1.1, 3.2), (.35, 4.4), (0, 4.6)], '#6fa58a', n=9, top='#a9cdb8')
+
+# ---- a harbour ------------------------------------------------------------------------------------------------------------------------
+def concrete(seed=0): back('#8f99a3'); courses([1, 1], ['#c5ccd2', '#bcc4cb'], .05, seed); [tile(-.75 + i * .5, 2.72, .48, .24, [MUST, INK][i % 2], .07, .01) for i in range(4)]
+piece('dock', 'wall')(lambda: concrete(1))
+@piece('dock', 'wall2')
+def _(): concrete(2); cyl(.42, .2, INK, at=(0, -.98, 1.1), rot=(90, 0, 0), n=14, bev=.05); cyl(.2, .22, '#6a737d', at=(0, -.98, 1.1), rot=(90, 0, 0), n=12, bev=0)
+for n, f in zip(('flagA', 'flagB'), flags(lambda: concrete(3))): piece('dock', n)(f)
+def container(c, d, e):
+    def f(): back(d); [tile(-.89 + i * .2225, .16, .15, 2.68, c, .07, .03) for i in range(9)]; tile(0, 0, 2, .16, e, .09, .01); tile(0, 2.84, 2, .16, e, .09, .01)
+    return f
+for n, c in (('c1', ('#e4523c', '#a83324', '#c24130')), ('c2', ('#2f86d4', '#1f5f9c', '#2873b8')), ('c3', ('#f3b32e', '#bd8216', '#d89a20')), ('c4', ('#35a37a', '#22745a', '#2c8a68'))): piece('dock', n)(container(*c))
+piece('dock', 'cap')(lambda: flat('#7e8993', ['#aeb8c1', '#b8c1c9'], 2, .04))
+@piece('dock', 'slab')
+def _(): box(2, 2, .1, '#8b96a1', at=(0, 0, -.1), bev=0); [box(2, .12, .03, '#a7b2bc', at=(0, -.85 + i * .34, 0), bev=0) for i in range(6)]; [box(.16, 2, .28, MUST, at=(x, 0, -.38), bev=0) for x in (-.92, .92)]; cbox(2, 2, .4, (0, 0, -.4))
+@piece('dock', 'ramp')
+def _(): steps('#7e8993', '#c9d1d8', n=8); [box(4.9, .08, .16, MUST, at=(0, s * .98, 1.52), rot=(0, -36.87, 0), bev=0) for s in (-1, 1)]
+@piece('dock', 'half')
+def _(): [box(.98, .94, .4, ['#d8c79c', '#cbb98c'][(i + j + k) % 2], at=(-.5 + i, -.5 + j, k * .4), bev=.13, seg=2) for i in range(2) for j in range(2) for k in range(3)]; cbox(2, 2, 1.2)
+piece('dock', 'window')(lambda: opening(MUST, lambda z, h: box(2, 2, h, '#c5ccd2', at=(0, 0, z), bev=.03, seg=1)))
+@piece('dock', 'pillar')
+def _():
+    [box(.16, .16, S, '#f07a2b', at=(a * .36, b * .36, 0), bev=0) for a in (-1, 1) for b in (-1, 1)]; [box(.88, .1, .1, '#d8631c', at=(0, s * .36, z), bev=0) for s in (-1, 1) for z in (.02, 1.45, 2.88)]; [box(.1, .88, .1, '#d8631c', at=(s * .36, 0, z), bev=0) for s in (-1, 1) for z in (.02, 1.45, 2.88)]; [box(.07, .07, 1.62, '#d8631c', at=(-.36, s * .36, z), rot=(0, 27, 0), bev=0) for s in (-1, 1) for z in (.05, 1.48)]; cbox(.88, .88, S)
+@piece('dock', 'crate')
+def _(): [box(1.6, .26, .12, '#a9743f', at=(0, y, 0), bev=0) for y in (-.6, 0, .6)]; box(1.5, 1.5, 1.2, '#dcae70', at=(0, 0, .12), bev=.03, seg=1); [box(1.54, .18, 1.24, '#c08a4c', at=(0, y, .11), bev=0) for y in (-.62, .62)]; cbox(1.55, 1.55, 1.32)
+@piece('dock', 'barrel')
+def _(): cyl(.62, 1.4, '#2f86d4', 'gloss', n=16, bev=.03); [lathe([(.62, z), (.67, z + .04), (.62, z + .08)], '#1f5f9c', n=16) for z in (.42, .92)]; cyl(.09, .04, INK, at=(.3, 0, 1.4), n=8, bev=0); ccyl(.64, 1.4, n=10)
+@piece('dock', 'deco')
+def _(): cyl(.28, .3, INK, n=10, bev=.03); cyl(.08, 3.6, '#5d6a78', n=8, bev=0); tube([(0, 0, 3.55), (0, -.4, 3.75), (0, -.8, 3.7)], .06, '#5d6a78', n=6); box(.34, .6, .14, WHITE, at=(0, -.95, 3.56), bev=.03, seg=1); box(.24, .46, .04, '#fff0b8', 'glow', (0, -.95, 3.52), bev=0); ccyl(.2, 3.4, n=6)
+piece('dock', 'ladder')(lambda: rungs(MUST, '#d89a20', .045, 8))
+@piece('dock', 'ship', True)
+def _():
+    slab([(-5, -1.3), (4, -1.3), (6, 0), (4, 1.3), (-5, 1.3)], 1.5, '#c43b31', at=(0, 0, -.7), bev=0); slab([(-5.05, -1.35), (4, -1.35), (6.1, 0), (4, 1.35), (-5.05, 1.35)], .25, WHITE, at=(0, 0, .8), bev=0); box(1.4, 2, 1.8, WHITE, at=(-4, 0, 1), bev=0); box(1.5, 2.1, .35, '#3b4a5c', at=(-4, 0, 2), bev=0); cyl(.35, .9, MUST, at=(-4.2, 0, 2.8), n=10, bev=0)
+    [box(1.4, .75, .7, ['#e4523c', '#2f86d4', '#f3b32e', '#35a37a'][(i * 3 + j + k * 2) % 4], at=(-2.2 + i * 1.5, -.8 + j * .8, 1.05 + k * .72), bev=0) for i in range(4) for j in range(3) for k in range(2 if (i + j) % 3 else 3)]
+@piece('dock', 'buoy', True)
+def _(): lathe([(0, -.2), (.5, -.1), (.55, .2), (.2, .4), (.12, 1.2), (0, 1.2)], RED, 'gloss', n=10); ball(.14, '#fff0b8', 'glow', (0, 0, 1.3), n=8)
+@piece('dock', 'light', True)
+def _(): ball(2.2, '#a2a8a0', sc=(1.3, 1.2, .35), lump=.4, n=10); [cyl(.95 - i * .08, 1.2, [WHITE, RED][i % 2], at=(0, 0, .5 + i * 1.2), r2=.87 - i * .08, n=14, bev=0) for i in range(5)]; cyl(.85, .12, INK, at=(0, 0, 6.5), n=14, bev=0); cyl(.4, .7, '#fff0b8', 'glow', (0, 0, 6.6), n=10, bev=0); lathe([(.6, 7.3), (0, 7.9)], RED, n=12)
+
+# ---- thin walls along an edge, on the side that faces -y -------------------------------------------------------------------------------
+def railcol(h=1.05, t=.4): cbox(2, t, h, (0, -1 + t / 2, 0))
+@piece('sand', 'rail')
+def _(): box(2, .4, .62, SA[0], at=(0, -.8, 0), bev=.03, seg=1); [box(.62, .44, .42, c, at=(x, -.8, .62), bev=.04, seg=1) for x, c in ((-.67, SA[2]), (.33, SA[1]))]; railcol()
+@piece('brick', 'rail')
+def _(): box(1.98, .3, .92, BR[0], at=(0, -.8, 0), bev=0); [box(2, .32, .03, '#e6cdb4', at=(0, -.8, z), bev=0) for z in (.3, .6)]; box(2.02, .44, .14, '#f4e3cb', at=(0, -.8, .92), bev=.02, seg=1); railcol()
+@piece('ruin', 'rail')
+def _(): box(1.1, .4, .95, ST[0], at=(-.44, -.8, 0), bev=.06, seg=1); box(.86, .38, .7, ST[2], at=(.55, -.8, 0), rot=(0, 0, 2), bev=.06, seg=1); ball(.3, '#7fb04e', at=(.5, -.8, .7), sc=(1.4, .7, .25), n=7); railcol(.95)
+@piece('dock', 'rail')
+def _(): [box(.09, .09, 1.05, MUST, at=(x, -.9, 0), bev=0) for x in (-.95, 0, .95)]; [box(2, .07, .08, MUST, at=(0, -.9, z), bev=0) for z in (.5, .98)]; box(2, .05, .3, '#5d6a78', at=(0, -.9, .02), bev=0); railcol(1.05, .2)
+
+for n, f in P.items(): f(); done(n, ground=False, ao=.3, reach=.4)
 save('public/sunny/kit')

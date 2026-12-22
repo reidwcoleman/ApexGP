@@ -6,13 +6,16 @@ import type { Actor, Ev, Match } from './match.ts';
  * second late, and asks for the rest. Whoever comes in sits down where a bot was, in the middle of a round if need be,
  * and a bot gets up in their place when they go.
  */
-const RATE = 1 / 20, LATE = 0.1, W = 14;
-const F = { alive: 1, crouch: 2, aim: 4, run: 8, held: 16, reload: 32, job: 64 };
-const flags = (a: Actor) => (a.alive ? F.alive : 0) | (a.crouch ? F.crouch : 0) | (a.aim ? F.aim : 0) | (a.run ? F.run : 0) | (a.held ? F.held : 0) | (a.reload > 0 ? F.reload : 0) | (a.job ? F.job : 0);
+const RATE = 1 / 20, LATE = 0.1, W = 20;
+const F = { alive: 1, crouch: 2, aim: 4, run: 8, held: 16, reload: 32, job: 64, rope: 128, away: 256 };
+const HUNG = { ax: 0, c: 0, s: 1, u0: 0, u1: 0 } as const;
+const flags = (a: Actor) => (a.alive ? F.alive : 0) | (a.crouch ? F.crouch : 0) | (a.aim ? F.aim : 0) | (a.run ? F.run : 0) | (a.held ? F.held : 0) | (a.reload > 0 ? F.reload : 0) | (a.job ? F.job : 0) | (a.rope ? F.rope : 0) | (a.away ? F.away : 0);
 function pose(a: Actor, f: number) {
   a.crouch = !!(f & F.crouch); a.aim = !!(f & F.aim); a.run = !!(f & F.run); a.held = f & F.held ? 1 : 0;
   a.reload = f & F.reload ? 0.6 : 0;
   a.job = f & F.job ? { what: 'busy', t: 0 } : null;
+  a.rope = f & F.rope ? (a.rope ?? { ...HUNG }) : null;
+  a.away = !!(f & F.away);
 }
 /** three places after the point is a millimetre: enough, and half the size */
 const slim = <T>(v: T): T => JSON.parse(JSON.stringify(v, (_, x) => (typeof x === 'number' && !Number.isInteger(x) ? Math.round(x * 1000) / 1000 : x)));
@@ -74,8 +77,10 @@ export class HostSide {
     else if (m.t === 'do') M.did(a, m);
     // (they had to fetch the other building first: how things stand now)
     else if (m.t === 'again') this.welcome(from, a);
-    else if (m.t === 'drop') M.drop(a);
-    else if (m.t === 'pick') M.pick(a, m.who, m.guns);
+    else if (m.t === 'launch') M.launch(a);
+    else if (m.t === 'knife') { a.yaw = m.yaw; a.pitch = m.pitch; M.knife(a); }
+    else if (m.t === 'mark') M.mark(a, m.p, String(m.text).slice(0, 24));
+    else if (m.t === 'pick') M.pick(a, m.who, m.guns, m.gad);
     else if (m.t === 'fell') M.hurt(a, null, Math.min(200, Number(m.dmg) || 0), 'limb', { x: 0, y: -1, z: 0 }, 'fall');
     else if (m.t === 'glass') M.emit({ t: 'glass', id: m.id });
     else if (m.t === 'swap') { const w = this.at.get(from)!, to = M.seat(a.name, (1 - a.team) as 0 | 1); if (!to) return; M.unseat(a); w.a = to; this.net.send(from, { t: 'you', id: to.id }); }
@@ -84,9 +89,9 @@ export class HostSide {
   private welcome(from: string, a: Actor) {
     const M = this.g.match;
     this.net.send(from, slim({
-      t: 'welcome', plan: M.s.b.id, you: a.id, phase: this.phase, clock: M.clock, cases: M.cases, size: M.actors.length / 2,
-      past: [...this.past, ...M.things.map((t) => ({ t: 'thing', what: t.what, n: t.n, p: t.p, q: t.q, id: t.id, panel: t.panel?.id }) as Ev)],
-      people: M.actors.map((q): Sheet => ({ id: q.id, name: q.name, bot: q.bot, team: q.team, who: q.who, guns: q.guns, hp: q.hp, alive: q.alive, kills: q.kills, deaths: q.deaths, points: q.points, tool: q.tool, has: q.has, yaw: q.yaw, b: q.b })),
+      t: 'welcome', plan: M.s.b.id, you: a.id, phase: this.phase, clock: M.clock, drill: M.drill, found: M.found, size: M.actors.length / 2,
+      past: [...this.past, ...M.things.filter((t) => t.what !== 'cam').map((t) => ({ t: 'thing', what: t.what, n: t.n, p: t.p, q: t.q, v: t.v, u: t.u, id: t.id, panel: t.panel?.id }) as Ev)],
+      people: M.actors.map((q): Sheet => ({ id: q.id, name: q.name, bot: q.bot, team: q.team, who: q.who, guns: q.guns, hp: q.hp, alive: q.alive, kills: q.kills, deaths: q.deaths, points: q.points, tool: q.tool, yaw: q.yaw, gad: q.gad, gads: q.gads, steel: q.steel, down: q.down, downs: q.downs, downBy: q.downBy, rover: q.rover, b: q.b })),
     } satisfies Down));
   }
   /** the host changes sides */
@@ -106,6 +111,9 @@ export class HostSide {
     a.b.h = s[9];
     M.moved(a, s[2], s[3], s[4], a.b.vx, a.b.vz);
     a.b.vx = s[8] * Math.cos(s[11] ?? 0); a.b.vz = s[8] * Math.sin(s[11] ?? 0);
+    // (their rover is where they say it is, for as long as there is one)
+    const v = a.rover;
+    if (v?.on && s[12] > 0 && s.length >= 17) { const [x, y, z] = [s[13], s[14], s[15]]; v.b.vx = (x - v.b.x) * 13; v.b.vz = (z - v.b.z) * 13; Object.assign(v.b, { x, y, z }); v.yaw = s[16]; }
   }
 
   tick(dt: number) {
@@ -113,7 +121,7 @@ export class HostSide {
     this.t = Math.max(0, this.t + RATE);
     const M = this.g.match, b = new Float32Array(3 + M.actors.length * W);
     b[0] = M.time; b[1] = M.clock; b[2] = M.round;
-    M.actors.forEach((a, i) => b.set([flags(a), a.b.x, a.b.y, a.b.z, a.b.vx, a.b.vz, a.b.h, a.yaw, a.pitch, a.lean, a.hp, a.tool, a.has, a.b.grounded ? 1 : 0], 3 + i * W));
+    M.actors.forEach((a, i) => b.set([flags(a), a.b.x, a.b.y, a.b.z, a.b.vx, a.b.vz, a.b.h, a.yaw, a.pitch, a.lean, a.hp, a.tool, a.down, a.b.grounded ? 1 : 0, a.gads, a.steel, a.rover?.b.x ?? 0, a.rover?.b.y ?? 0, a.rover?.b.z ?? 0, a.rover?.yaw ?? 0], 3 + i * W));
     this.net.states(b);
   }
   close() { this.net.close(); }
@@ -159,7 +167,8 @@ export class GuestSide {
       if (Math.abs(M.clock - L[1]) > 0.4) M.clock = L[1];
       if (L[2] === M.round) for (const q of M.actors) {
         const i = 3 + q.id * W, mix = (n: number) => a[i + n] + (b[i + n] - a[i + n]) * f;
-        q.hp = L[i + 10]; q.tool = L[i + 11];
+        q.hp = L[i + 10]; q.tool = L[i + 11]; if (q.alive) q.down = L[i + 12]; q.gads = L[i + 14]; q.steel = L[i + 15];
+        if (q !== me && q.rover?.on && i + W <= a.length) { const v = q.rover, x = mix(16), z = mix(18); v.b.vx = (b[i + 16] - a[i + 16]) * 20; v.b.vz = (b[i + 18] - a[i + 18]) * 20; Object.assign(v.b, { x, y: mix(17), z }); v.yaw = b[i + 19]; }
         if (q === me || !q.alive || a[2] !== M.round || i + W > a.length) continue;
         const far = Math.hypot(b[i + 1] - a[i + 1], b[i + 3] - a[i + 3]) > 1.5, at = (n: number) => (far ? b[i + n] : mix(n));
         pose(q, b[i]);
@@ -171,7 +180,7 @@ export class GuestSide {
     if ((this.t -= dt) <= 0 && me.alive) {
       this.t = Math.max(0, this.t + RATE * 0.75);
       const b = me.b;
-      this.net.state(new Float32Array([M.round, flags(me), b.x, b.y, b.z, me.yaw, me.pitch, me.lean, Math.hypot(b.vx, b.vz), b.h, me.id, Math.atan2(b.vz, b.vx)]));
+      this.net.state(new Float32Array([M.round, flags(me), b.x, b.y, b.z, me.yaw, me.pitch, me.lean, Math.hypot(b.vx, b.vz), b.h, me.id, Math.atan2(b.vz, b.vx), me.rover?.on ? 1 : 0, me.rover?.b.x ?? 0, me.rover?.b.y ?? 0, me.rover?.b.z ?? 0, me.rover?.yaw ?? 0]));
     }
   }
   close() { this.net.onClose = () => {}; this.net.close(); }

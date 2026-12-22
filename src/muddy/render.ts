@@ -1,5 +1,6 @@
 // Muddy Sunday: draws a match on a low-resolution canvas that is scaled up in whole pixels.
 import { Match, W, MID, type Body, type Sky } from './match.ts';
+import { ovr } from './data.ts';
 import { Ground, XS, YS, OX, TOP, FIELD_H, WORLD_W, WORLD_H, wx, wy, letters, type Hour } from './field.ts';
 import { canvas, sprite, buildOf, mix, FOOT, MIDX, INK } from './sprites.ts';
 
@@ -44,14 +45,14 @@ export class View {
     // sky, town, stands, pitch
     if (cy < 124) { g.fillStyle = G.pal.near; g.fillRect(0, 0, this.w, 130); const sky = (q: { town: HTMLCanvasElement; clouds: HTMLCanvasElement }) => { for (let x = -((Math.round(cx * 0.3) % 900) + 900) % 900; x < this.w; x += 900) g.drawImage(q.town, x, -Math.round(cy * 0.92)); for (let x = -((Math.round(cx * 0.12 + this.time * (2 + m.wx.wind * 0.4)) % 900) + 900) % 900; x < this.w; x += 900) g.drawImage(q.clouds, x, -cy + 4); }; if (G.was) { sky(G.was); g.globalAlpha = G.fade; } sky(G); g.globalAlpha = 1; }
     const fr = this.roar > 0.15 ? (((this.time * 7) | 0) % 2) + 1 : ((this.time * 1.5) | 0) % 5 === 0 ? 1 : 0;
-    if (cy < TOP) { this.towers(cx, cy); g.drawImage(G.stands[fr], -cx, -cy); this.board(m, cx, cy); }
+    if (cy < TOP) { this.towers(cx, cy); g.drawImage(G.stands[fr], -cx, -cy); }
     g.fillStyle = G.pal.grass[1]; g.fillRect(0, Math.max(0, TOP - 20 - cy), this.w, this.h); g.drawImage(G.field, -cx, TOP - 20 - cy);
     // the last of the touchline people stand on the grass
     if (cy < TOP) g.drawImage(G.stands[fr], 0, TOP - 22, WORLD_W, 22, -cx, TOP - 22 - cy, WORLD_W, 22);
     g.save(); g.translate(-cx, -cy);
     const scr = m.unit === 'scrimmage' && m.phase !== 'half' && m.phase !== 'final', fd = Math.abs(m.first - (m.poss === 0 ? 110 : 10)) > 0.2; if (scr) { this.vline(m.los, '#3f9bff'); if (fd) this.vline(m.first, LAMP); this.chain(m.los, '#ff8a2a', false); if (fd) this.chain(m.first, '#ff8a2a', true); }
     if (scr && (m.phase === 'set' || m.phase === 'huddle') && m.userOff) this.routes(m);
-    const me = m.me, hands = me && (live || m.phase === 'set' || m.phase === 'huddle'); if (hands) this.ring(me.x, me.y, LAMP, 1.02 + Math.sin(this.time * 7) * 0.05, 2);
+    const me = m.me, hands = me && (live || m.phase === 'set' || m.phase === 'huddle'); if (hands) this.ring(me.x, me.y, '#ffffff', 1.05, 1);
     if (b.mode === 'air' && live && !(m.unit === 'fg' || m.unit === 'xp')) { const s = 1.9 - Math.min(1, b.u) * 1.1; this.ring(b.tx, b.ty, INK, s + 0.09, 1); this.ring(b.tx, b.ty, '#ffffff', s, 1); this.cross(b.tx, b.ty, '#ffffff'); }
     if (m.aiming && m.carrier) this.arc(m); if (m.phase === 'kick' && m.kick.by === m.o.user) this.kickArrow(m);
     this.post(0, true); this.post(120, true);
@@ -61,7 +62,7 @@ export class View {
     for (const p of list) { if (!done && b.y < p.y - 0.3) { this.ball(m); done = true; } this.person(m, p, list); } if (!done) this.ball(m);
     this.post(0, false); this.post(120, false);
     if ((m.phase === 'set' || m.phase === 'huddle' || live) && m.userOff && scr && !m.thrown && !m.isRun) this.tags(m);
-    if (hands) { const x = Math.round(wx(me.x)), y = Math.round(wy(me.y)) - 41 + Math.round(Math.sin(this.time * 7)); for (let i = 0; i < 5; i++) { g.fillStyle = INK; g.fillRect(x - 5 + i, y + i, 11 - i * 2, 2); } for (let i = 0; i < 4; i++) { g.fillStyle = i ? LAMP : '#ffe9a0'; g.fillRect(x - 4 + i, y + i, 9 - i * 2, 1); } }
+    void hands;
     this.fx(dt); g.drawImage(G.front, 0, TOP + FIELD_H + 20); g.restore();
     const under = WORLD_H - cy; if (under < this.h) { g.fillStyle = '#151027'; g.fillRect(0, under, this.w, this.h - under); }
     this.weather(m, dt, cx, cy);
@@ -94,14 +95,18 @@ export class View {
   private cross(x: number, y: number, col: string) { const g = this.g, X = Math.round(wx(x)), Y = Math.round(wy(y)); g.fillStyle = col; g.fillRect(X - 3, Y, 7, 1); g.fillRect(X, Y - 2, 1, 5); }
   private dots(x0: number, y0: number, x1: number, y1: number, col: string, off: number) { const g = this.g, d = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / (d || 1), uy = (y1 - y0) / (d || 1); for (const [c, o] of [[INK, 1], [col, 0]] as [string, number][]) { g.fillStyle = c; for (let i = off; i < d; i += 7) { const X = Math.round(x0 + ux * i), Y = Math.round(y0 + uy * i); g.fillRect(X - 1 + o, Y - 1 + o, 3, 2); } } }
   private head(x: number, y: number, dx: number, dy: number, col: string) { const g = this.g; for (const [c, o] of [[INK, 1], [col, 0]] as [string, number][]) { g.fillStyle = c; for (let i = 0; i < 6; i++) for (const s of [-1, 1]) g.fillRect(Math.round(x - dx * i - dy * i * s) + o, Math.round(y - dy * i + dx * i * s) + o, 2, 2); } }
+  /** a solid two-pixel route line with a dark edge */
+  private solid(x0: number, y0: number, x1: number, y1: number, col: string) { const g = this.g, d = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.ceil(d)); for (const [c, o] of [['rgba(10,20,10,.45)', 1], [col, 0]] as [string, number][]) { g.fillStyle = c; for (let i = 0; i <= n; i++) g.fillRect(Math.round(x0 + ((x1 - x0) * i) / n) - 1 + o, Math.round(y0 + ((y1 - y0) * i) / n) - 1 + o, 2, 2); } }
   private routes(m: Match) {
-    const off = (this.time * 16) % 7, d = m.dir(m.poss);
-    if (m.isRun) { const rb = m.bodies.find((b) => b.role === 'RB' && b.side === m.poss)!, hx = wx(m.los + d), hy = wy(Math.max(3, Math.min(W - 3, m.spotY + (m.play.gap ?? 0)))); this.dots(wx(rb.hx), wy(rb.hy), hx, hy, LAMP, off); this.dots(hx, hy, hx + d * 66, hy, LAMP, off); this.head(hx + d * 66, hy, d, 0, LAMP); return; }
-    for (const b of m.bodies) if (b.elig >= 0 && b.side === m.poss && b.route.length) { const c = RT[b.elig]; let x = wx(b.hx), y = wy(b.hy), lx = 1, ly = 0; for (const [rx, ry] of b.route) { const nx = wx(Math.max(1, Math.min(119, rx))), ny = wy(ry); this.dots(x, y, nx, ny, c, off); const l = Math.hypot(nx - x, ny - y) || 1; lx = (nx - x) / l; ly = (ny - y) / l; x = nx; y = ny; } if (b.stopRt) { this.g.fillStyle = INK; this.g.fillRect(x - 3, y - 3, 8, 8); this.g.fillStyle = c; this.g.fillRect(x - 3, y - 3, 7, 7); } else this.head(x, y, lx, ly, c); }
+    const d = m.dir(m.poss), G = '#5fdc5a', B = '#5aa8ff';
+    if (m.isRun) { const rb = m.bodies.find((b) => b.role === 'RB' && b.side === m.poss)!, hx = wx(m.los + d), hy = wy(Math.max(3, Math.min(W - 3, m.spotY + (m.play.gap ?? 0)))); this.solid(wx(rb.hx), wy(rb.hy), hx, hy, B); this.solid(hx, hy, hx + d * 66, hy, B); return; }
+    for (const b of m.bodies) if (b.elig >= 0 && b.side === m.poss && b.route.length) { const c = b.elig === 4 ? B : G; let x = wx(b.hx), y = wy(b.hy); for (const [rx, ry] of b.route) { const nx = wx(Math.max(1, Math.min(119, rx))), ny = wy(ry); this.solid(x, y, nx, ny, c); x = nx; y = ny; } this.g.fillStyle = c; this.g.fillRect(Math.round(x) - 2, Math.round(y) - 2, 5, 5); }
   }
+  /** who is going out for a pass: their initials, and a star over the one you are aiming at */
   private tags(m: Match) {
-    const g = this.g, N = ['010110010010111', '110001010100111', '110001010001110', '101101111001001', '111100110001110'], hot = m.aimHot;
-    for (const b of m.bodies) if (b.elig >= 0 && b.side === m.poss && b.route.length) { const x = Math.round(wx(b.x)) - 5, y = Math.round(wy(b.y)) - 45, on = hot === b.elig; g.fillStyle = on ? '#ffffff' : INK; g.fillRect(x - 1, y - 1, 13, 12); g.fillRect(x + 4, y + 11, 3, 2); g.fillStyle = RT[b.elig]; g.fillRect(x, y, 11, 10); g.fillStyle = mix(RT[b.elig], '#ffffff', 0.5); g.fillRect(x, y, 11, 1); g.fillStyle = INK; for (let k = 0; k < 15; k++) if (N[b.elig][k] === '1') g.fillRect(x + 4 + (k % 3), y + 3 + ((k / 3) | 0), 1, 1); if (on) this.ring(b.x, b.y, '#8dff7a', 1.15, 2); }
+    const g = this.g, hot = m.aimHot;
+    for (const b of m.bodies) if (b.elig >= 0 && b.side === m.poss && b.route.length) { const x = Math.round(wx(b.x)) + 7, y = Math.round(wy(b.y)) - 30, a = b.who.first[0].toUpperCase(), z = b.who.last[0].toUpperCase(); for (const [dx, dy, c] of [[1, 1, 'rgba(0,0,0,.7)'], [0, 0, hot === b.elig ? '#ffe24a' : '#ffffff']] as [number, number, string][]) { letters(g, a, x + dx, y + dy, 1, c); g.fillStyle = c; g.fillRect(x + 6 + dx, y + 6 + dy, 1, 1); letters(g, z, x + 8 + dx, y + dy, 1, c); }
+      if (hot === b.elig || ovr(b.who) >= 80) { const sx = Math.round(wx(b.x)), sy = Math.round(wy(b.y)) - 44; g.fillStyle = '#1a1a1a'; g.fillRect(sx - 3, sy - 1, 7, 6); g.fillStyle = '#ffe24a'; g.fillRect(sx, sy - 2, 1, 1); g.fillRect(sx - 1, sy - 1, 3, 1); g.fillRect(sx - 3, sy, 7, 1); g.fillRect(sx - 2, sy + 1, 5, 2); g.fillRect(sx - 2, sy + 3, 2, 1); g.fillRect(sx + 1, sy + 3, 2, 1); } }
   }
   private arc(m: Match) {
     const q = m.carrier!, a = m.aiming!, max = 34 + q.who.pow * 0.3; let dx = a.x - q.x, dy = a.y - q.y; const d0 = Math.hypot(dx, dy), d = Math.min(d0, max); if (d0 > 0) { dx *= d / d0; dy *= d / d0; }

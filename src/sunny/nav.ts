@@ -1,16 +1,16 @@
-import type { Pad } from './maps.ts';
+import type { Ladder } from './maps.ts';
 import type { Solid } from './solid.ts';
 import type { V3 } from './data.ts';
-/** Where a pair of boots can go: a grid of footholds a unit apart on every level, and the walks, hops, drops and bounces between them. */
+/** Where a pair of boots can go: a grid of footholds a unit apart on every level, and the walks, hops, drops and ladders between them. */
 export interface Spot { i: number; x: number; y: number; z: number; to: number[]; how: number[]; cost: number[]; edge: number; main: boolean }
-export const WALK = 0, HOP = 1, DROP = 2, PAD = 3;
+export const WALK = 0, HOP = 1, DROP = 2, CLIMB = 3;
 export type Packed = number[][];
 export class Nav {
   readonly spots: Spot[] = [];
   private readonly at = new Map<number, number[]>();
   private readonly s: Solid;
   constructor(s: Solid) { this.s = s; }
-  build(w: number, d: number, pads: Pad[], top = 40): this {
+  build(w: number, d: number, ladders: Ladder[], top = 40): this {
     const s = this.s;
     const W = Math.floor(w / 2), D = Math.floor(d / 2);
     for (let z = -D; z <= D; z++) for (let x = -W; x <= W; x++) {
@@ -55,9 +55,9 @@ export class Nav {
       }
       if (!any) a.edge += 0.5;
     }
-    for (const p of pads) {
-      const to = this.near(p.to);
-      if (to) for (const a of this.spots) if (Math.hypot(a.x - p.x, a.z - p.z) < p.r + 1.3 && Math.abs(a.y - p.y) < 2.7) { a.to.push(to.i); a.how.push(PAD); a.cost.push(4); }
+    for (const p of ladders) {
+      const a = this.near({ x: p.x, y: p.y0, z: p.z }), to = this.near({ x: p.x + p.dx * 1.6, y: p.y1, z: p.z + p.dz * 1.6 });
+      if (a && to && Math.abs(a.y - p.y0) < 0.3 && Math.abs(to.y - p.y1) < 0.3) { a.to.push(to.i); a.how.push(CLIMB); a.cost.push(1.5 + (p.y1 - p.y0) * 1.2); }
     }
     // the largest set of places that can all be reached from one another is where the game is played
     const back: number[][] = this.spots.map(() => []);

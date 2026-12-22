@@ -15,6 +15,8 @@ export interface Box {
   look: string;
   /** a round goes through it (thin or soft things) */
   thin?: boolean;
+  /** put there by somebody in the match: which thing it is */
+  n?: number;
 }
 /** what a surface is finished in: one of look.ts's scans and a colour */
 export type Skin = [string, string];
@@ -56,14 +58,14 @@ export interface Building {
   outside: Skin; plinth: Skin | null; roof: Skin; ground: Skin; trim: string;
   /** towards the sun (a unit) and what it gives; the sky overhead and at its edge, before the picture of it is there */
   sun: V3; sunC: [number, number, number]; skyUp: [number, number, number]; skyLow: [number, number, number];
-  /** places clear of the walls to make for with a case */
-  outs: [number, number][];
   panels: Panels;
   boxes: Box[];
   rooms: Room[];
   openings: Opening[];
   lamps: Lamp[];
   sites: Site[];
+  /** the building's own cameras: where, and which way they look */
+  eyes: { name: string; x: number; y: number; z: number; yaw: number }[];
   /** where the attackers come from, outside */
   spawns: { name: string; x: number; z: number; yaw: number }[];
 }
@@ -238,10 +240,12 @@ function tannery(): Building {
   ];
   return {
     id: 'tannery', name: 'Tannery Row', W, D, stair, panels, boxes, rooms: TANNERY, openings, lamps, sites, spawns,
+    eyes: [
+      { name: 'Street', x: 8.6, y: 3, z: -0.35, yaw: 0.35 }, { name: 'Hall', x: 8.25, y: 2.7, z: 14.6, yaw: -0.45 }, { name: 'Landing', x: 12.75, y: 5.8, z: 0.4, yaw: 2.7 }, { name: 'Yard', x: 13.4, y: 3, z: 15.4, yaw: 3.6 },
+    ],
     outside: ['brick', '#8e4c36'], plinth: null, roof: ['asphalt', '#54514c'], ground: ['asphalt', '#5d5a55'], trim: '#e6e2d6',
     // late in the afternoon, over the street and a little east
     sun: unit(0.52, 0.56, -0.78), sunC: [13, 10, 6.8], skyUp: [1.12, 1.24, 1.68], skyLow: [1, 1.13, 1.46],
-    outs: [[10.5, -2], [4, 17.5], [17.5, 17.5], [24, 13], [-2, 4.5], [15.5, -2]],
   };
 }
 
@@ -375,6 +379,9 @@ function lodge(): Building {
       { name: 'Main bedroom and snug', rooms: ['master', 'snug'], spots: [[6.4, F1, 2.6], [7.2, F1, 9]] },
       { name: 'Guest room and trophy room', rooms: ['guest', 'trophy'], spots: [[18.6, F1, 3], [15.4, F1, 12.4]] },
     ],
+    eyes: [
+      { name: 'Drive', x: 12, y: 2.9, z: -0.35, yaw: 0.2 }, { name: 'Hall', x: 9.25, y: 2.7, z: 9.7, yaw: -0.4 }, { name: 'Landing', x: 12.25, y: 5.8, z: 14.6, yaw: 0.35 }, { name: 'Lake side', x: 9, y: 3, z: 15.35, yaw: 3.5 },
+    ],
     spawns: [
       { name: 'The drive', x: 10.2, z: -12, yaw: Math.PI },
       { name: 'The jetty', x: 12.5, z: 24, yaw: 0 },
@@ -383,7 +390,6 @@ function lodge(): Building {
     outside: ['planks', '#6b4a2c'], plinth: ['stone', '#7f7a70'], roof: ['slate', '#4a4a4c'], ground: ['earth', '#5c5344'], trim: '#3d2a1b',
     // the last of the sun, low over the drive
     sun: unit(-0.62, 0.2, -0.76), sunC: [6.2, 3.1, 1.25], skyUp: [0.216, 0.241, 0.423], skyLow: [0.554, 0.354, 0.387],
-    outs: [[10.2, -2.6], [7.5, 17.6], [18, 17.6], [23, 12.4], [2.2, -2.6], [22.6, 3]],
   };
 }
 
