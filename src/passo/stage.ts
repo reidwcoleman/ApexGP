@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { World } from './world';
 import { survey, type Place } from './places';
-import { U, mat, textureArray, texture } from './lit';
+import { U, mat, textureArray, texture, get } from './lit';
+import { useBaked } from './hits';
 import { Terrain, verges } from './terrain';
 import { RoadMesh } from './road';
 import { Props } from './props';
@@ -25,8 +26,8 @@ export class Stage {
   /** build a place, taking the last one down first */
   async load(on: (k: number, s: string) => void, place: Place) {
     const rest = () => new Promise((r) => setTimeout(r, 12)); on(.04, 'Reading the map'); await rest(); const p = this.pipe; for (const f of this.gone.splice(0)) f(); const G = place.ground.map((n) => `forest/ground_${n}_`);
-    const tex0 = Promise.all([textureArray(G.map((g) => g + 'c.webp'), true), textureArray(G.map((g) => g + 'n.webp'), false), textureArray(['forest/bark_beech_c.webp', 'forest/bark_spruce_c.webp'], true, 4), textureArray(['forest/bark_beech_n.webp', 'forest/bark_spruce_n.webp'], false, 4)]); const track = place.track ? await survey(place.track) : undefined; const w = this.w = new World(place, track); on(.22, 'Laying the ground'); await rest();
-    const T4 = await tex0, [groundC, groundN, barkC, barkN] = T4, tex = { groundC, groundN, barkC, barkN }; const scene = new THREE.Group(), road = new THREE.Group(); scene.matrixAutoUpdate = road.matrixAutoUpdate = false;
+    const tex0 = Promise.all([textureArray(G.map((g) => g + 'c.webp'), true), textureArray(G.map((g) => g + 'n.webp'), false), textureArray(['forest/bark_beech_c.webp', 'forest/bark_spruce_c.webp'], true, 4), textureArray(['forest/bark_beech_n.webp', 'forest/bark_spruce_n.webp'], false, 4)]); const out0 = get('hits.json').then((r) => r.json()).then(useBaked).catch(() => { /* worked out on the spot then */ }); const track = place.track ? await survey(place.track) : undefined; const w = this.w = new World(place, track); on(.22, 'Laying the ground'); await rest();
+    await out0; const T4 = await tex0, [groundC, groundN, barkC, barkN] = T4, tex = { groundC, groundN, barkC, barkN }; const scene = new THREE.Group(), road = new THREE.Group(); scene.matrixAutoUpdate = road.matrixAutoUpdate = false;
     this.terrain = new Terrain(w, tex); on(.4, 'Rolling the asphalt'); await rest(); const vg = verges(w, this.terrain.mat); scene.add(this.terrain.group, vg); this.road = new RoadMesh(w, tex); road.add(this.road.group); p.roadU = this.road.u; on(.55, w.single ? 'Building the stands' : 'Putting up the rails'); await rest(); const props = this.props = new Props(w); await props.load(tex); scene.add(props.group); on(.68, w.place.green ? 'Planting' : 'Growing the wood'); await rest();
     const fl = this.flora = new Flora(w); await fl.load(tex); fl.keep = props.side?.keep ?? null; fl.uShVP = p.shVP; fl.shMat.uniforms.uShVP = p.shVP; setShadowVP(p.shVP); fl.bake(this.r); scene.add(fl.group); const cast = new THREE.Group(); cast.add(fl.casters, props.casters); U.uStrip.value = canopyStrip(this.r, fl); const strip = stripRT!; on(.86, 'Waiting for the light'); p.scene.add(scene); p.road.add(road); p.casters.add(cast);
     this.gone.push(() => { p.scene.remove(scene); p.road.remove(road); p.casters.remove(cast); for (const g of [scene, road]) g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); }); for (const t of T4) t.dispose(); strip.dispose(); U.uCover.value?.dispose(); fl.dispose(); props.dispose(); this.terrain.mat.dispose(); this.road.mat.dispose(); this.road.lake.dispose(); });
