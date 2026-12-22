@@ -64,7 +64,9 @@
 @keyframes kf-mark { 0% { opacity: 1; transform: scale(1.5); } 60% { opacity: 1; transform: scale(1); } 100% { opacity: 0; } }
 .nums span { position: absolute; left: 0; top: 0; font-size: 1.9em; font-weight: 700; font-style: italic; color: #fff; text-shadow: 0 0 .12em #0a1d26, 0 .06em .1em #0a1d26; will-change: transform; }
 .nums .s { color: #66f0e2; } .nums .h { color: #ffd23a; font-size: 2.3em; }
-.dirs { position: absolute; left: 50%; top: 50%; } .dirs i { position: absolute; width: 7em; height: 1.1em; margin: -13em 0 0 -3.5em; transform-origin: 50% 13em; background: radial-gradient(50% 100% at 50% 100%, rgba(255, 80, 50, .95), transparent); }
+.dirs { position: absolute; left: 50%; top: 50%; } .dirs i { position: absolute; width: 30em; height: 30em; margin: -15em; } .dirs svg { width: 100%; height: 100%; overflow: visible; display: block; }
+.dirs path { fill: #ff3a2e; stroke: rgba(40, 4, 2, .8); stroke-width: 3; stroke-linejoin: round; } .dirs .sh path { fill: #35b8ff; stroke: rgba(2, 22, 44, .8); }
+.dirs .near path { fill: rgba(255, 58, 46, .2); stroke: #ff5b4d; stroke-width: 2.4; }
 .hint { position: absolute; left: 50%; top: 72%; transform: translateX(-50%); display: flex; align-items: center; gap: .6em; background: rgba(10, 29, 38, .72); padding: .35em .9em .35em .45em; border-radius: .45em; font-size: 1.22em; white-space: nowrap; }
 .key { display: inline-grid; place-items: center; min-width: 1.55em; height: 1.55em; padding: 0 .35em; background: var(--sail); color: var(--ink); border-radius: .28em; font-weight: 700; font-size: .92em; box-shadow: 0 .14em 0 #bfae8a; }
 .prog { position: absolute; left: 50%; top: 58%; width: 15em; transform: translateX(-50%); text-align: center; }

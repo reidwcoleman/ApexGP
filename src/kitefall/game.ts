@@ -14,6 +14,7 @@ import { Bots } from './bots.ts';
 import { Fx } from './fx.ts';
 import { Sound } from './audio.ts';
 import ICONS from './icons.json';
+import { Crowd, type Stance } from './crowd.ts';
 import { hide, Hud, esc } from './hud.ts';
 import { pieceGeo } from './piecekit.ts';
 import { bushGeo, chestGeo, crateGeo, ferry, strongGeo, stuffGeo } from './lootkit.ts';
@@ -146,6 +147,7 @@ export class Game {
     const w = this.w, paint = w.paint;
     this.post = new Post(this.r, w.scene, this.cam, this.lean);
     this.fx = new Fx(w.scene);
+    if (w.swift) this.crowds = new Crowd(this.cast, w.swift, w.paint, w.plain);
     this.fx.scale = this.lean ? 0.5 : 1;
     this.deb = new Debris(w.scene, paint, w.solids, this.lean);
     // (the eight everybody has come first; the sixteen to win follow while the quay is up)
@@ -512,6 +514,7 @@ export class Game {
 
   // ------------------------------------------------------------------------------- a match
   private clearMatch() {
+    this.crowds?.begin();
     for (const o of this.bushes.values()) o.removeFromParent();
     for (const q of this.casts.values()) q.o.removeFromParent();
     for (const o of this.trapM.values()) o.removeFromParent();
@@ -589,6 +592,7 @@ export class Game {
     this.won = [];
     this.prog.onGain = (q) => { this.won.push(q); if (this.state === 'play') this.hud.prize(q.kind === 'skin' ? this.face(q.id) : '', q.tier ? `Pass tier ${q.tier}` : q.how ?? 'Found', this.nameOf(q)), this.snd.play('sweet'); };
     m.viewer = this.me;
+    this.crowds?.expect(m.actors.map((a) => a.skin));
     m.on = (a) => {
       this.net?.tell(a);
       this.heard(a);
@@ -709,6 +713,16 @@ export class Game {
     this.shake = Math.min(1, this.shake + k * (big ? 0.11 : 0.06));
   }
   // ------------------------------------------------------------------------------- what happened, seen and heard
+  /** somebody's shot went close by: the marker points to where it came from, before one that doesn't */
+  private missed(a: Extract<Act, { t: 'shot' }>) {
+    const m = this.m!, me = this.me!, by = m.byId.get(a.by);
+    if (!by || by === me || !me.alive || me.air || m.friends(by, me)) return;
+    const px = me.b.x - a.x, py = me.eye - 0.4 - a.y, pz = me.b.z - a.z;
+    for (let i = 0; i < a.e.length; i += 4) {
+      const dx = a.e[i] - a.x, dy = a.e[i + 1] - a.y, dz = a.e[i + 2] - a.z, l = dx * dx + dy * dy + dz * dz || 1, u = clamp((px * dx + py * dy + pz * dz) / l);
+      if ((px - dx * u) ** 2 + (py - dy * u) ** 2 + (pz - dz * u) ** 2 < 12) return this.hud.struck(by.id, a.x, a.z, 'near', 0);
+    }
+  }
   private heard(a: Act) {
     const m = this.m!, me = this.me!, fx = this.fx, S = this.snd;
     const near = (x: number, z: number, d: number) => (x - this.cam.position.x) ** 2 + (z - this.cam.position.z) ** 2 < d * d;
@@ -717,7 +731,8 @@ export class Game {
         const by = m.byId.get(a.by), W = WEAPONS[a.w], av = this.av.get(a.by);
         S.play(a.w, a.by === me.id ? null : [a.x, a.y, a.z]);
         av?.fire(W.kind === 'shotgun' || W.kind === 'sniper' ? 1.3 : 0.6);
-        if (!near(a.x, a.z, 240)) break;
+        this.missed(a);
+        if (!near(a.x, a.z, 460)) break;
         let x = a.x, y = a.y, z = a.z;
         if (av && av.gun.visible) (x = av.muzzle.x), (y = av.muzzle.y), (z = av.muzzle.z);
         fx.muzzle(x, y, z, W.kind === 'shotgun' || W.kind === 'sniper' ? 1.5 : W.kind === 'smg' ? 0.75 : 1);
@@ -746,7 +761,7 @@ export class Game {
         S.play(q.kind, mine ? null : [q.x, q.y, q.z]);
         av?.fire(W.kick > 2 ? 1.4 : 0.8);
         if (mine) this.jolt(W);
-        if (!near(q.x, q.z, 260) || W.quiet) break;
+        if (!near(q.x, q.z, 460) || W.quiet) break;
         const v = Math.hypot(q.vx, q.vy, q.vz) || 1, dx = q.vx / v, dy = q.vy / v, dz = q.vz / v;
         let x = q.x, y = q.y, z = q.z;
         if (av && av.gun.visible && !(mine && this.scopeK > 0)) (x = av.muzzle.x), (y = av.muzzle.y), (z = av.muzzle.z);
@@ -781,7 +796,7 @@ export class Game {
           if (a.broke) S.play('broke');
           this.shake = Math.min(1, this.shake + a.d / 120);
           const by = m.byId.get(a.by);
-          if (by && by !== me) this.hud.struck(Math.atan2(by.b.x - me.b.x, by.b.z - me.b.z));
+          if (by && by !== me) this.hud.struck(by.id, by.b.x, by.b.z, a.sh > 0 ? 'sh' : 'hp', a.d);
         }
         break;
       }
@@ -1851,6 +1866,15 @@ export class Game {
 
   // ------------------------------------------------------------------------------- everybody, drawn
   private beat = 0;
+  private crowds: Crowd | null = null;
+  /** somebody too far down the line for a body of their own */
+  private asCrowd(a: Actor) {
+    const C = this.crowds, m = this.m!, b = a.b;
+    if (!C) return;
+    const car = a.ride ? m.aboard(a) : null, ahead = car ? this.lead(car) : a.bot && a.mine ? Math.min(m.t - a.at, 0.2) : 0, go = car?.b ?? b, sp = Math.hypot(b.vx, b.vz), roof = !!car && !!carOf(car).roof && a.seat < 2;
+    const s: Stance = a.down ? 'down' : a.ride ? 'sit' : a.air === 1 ? 'dive' : a.air === 2 ? 'kite' : !b.ground && !a.swim && !a.rope && !a.rail ? 'jump' : a.crouch || a.slide > 0 ? 'crouch' : sp > 1.2 ? (('run' + (Math.floor(m.t * sp * 0.98 + a.id * 1.7) & 3)) as Stance) : a.aim ? 'aim' : 'stand';
+    C.draw(a.skin, s, b.x + go.vx * ahead, b.y + (b.ground || a.ride ? 0 : b.vy * ahead), b.z + go.vz * ahead, car ? car.yaw : sp > 4 && !a.aim && !a.air ? Math.atan2(b.vx, b.vz) : a.yaw, roof ? 0.8 : 1, a.build ? 'plan' : a.held, a.slot?.tier ?? 0, KITES[a.kite % KITES.length].c);
+  }
   /** somebody's body, made once and kept while they live */
   private body(a: Actor): Avatar {
     const av = new Avatar(this.cast, a.skin, this.w.paint, KITES[a.kite % KITES.length].c);
@@ -1870,15 +1894,17 @@ export class Game {
     return av;
   }
   private people(dt: number) {
-    const m = this.m!, c = this.cam.position, lim = (this.lean ? 9 : 22) - this.w.thrift * (this.lean ? 1 : 5), list: { a: Actor; d: number }[] = [];
+    const m = this.m!, c = this.cam.position, lim = this.lean ? 9 - this.w.thrift : 200, list: { a: Actor; d: number }[] = [];
     this.beat++;
     const ff = new V();
     this.cam.getWorldDirection(ff);
-    const zoom = 66 / this.fov;
+    // everybody in sight is drawn, however far, if they're near enough to shoot or be shot at: the nearest few with all their bones, and (in the lighter
+    // mode) the rest as crowd.ts has them. Anyone outside the picture takes up nobody's place
+    const zoom = 66 / this.fov, wide = Math.cos(Math.min(1.5, Math.atan(Math.tan((this.cam.fov * Math.PI) / 360) * Math.hypot(1, this.cam.aspect)) + 0.12));
     for (const a of m.actors) {
       if (!a.alive || a.air === 3) continue;
       const dx = a.b.x - c.x, dy = a.b.y - c.y, dz = a.b.z - c.z, d = Math.hypot(dx, dy, dz), ahead = dx * ff.x + dy * ff.y + dz * ff.z;
-      if (a !== this.me && (d > (a.air ? 420 : 210) * Math.max(1, zoom * 0.7) || (ahead < -3 && d > 9))) continue;
+      if (a !== this.me && (d > 440 * Math.max(1, zoom * 0.7) || (d > (this.lean ? 9 : 60) && ahead < d * wide - 2) || (ahead < -3 && d > 9))) continue;
       list.push({ a, d: a === this.me ? -1 : d / zoom });
     }
     list.sort((x, y) => x.d - y.d);
@@ -1895,6 +1921,8 @@ export class Game {
       this.av.delete(id);
     }
     let made = 0, posed = 0;
+    this.crowds?.begin();
+    if (this.crowds && (this.me?.air ? this.beat % 2 : this.beat % 12 === 0)) this.crowds.work();
     // on the ferry there's time to spare: everybody's is made then, one every few pictures, so none need be in the thick of it
     if (this.w.swift) this.w.swift.ahead = this.me?.air ? 4 : 1;
     if (this.me?.air && this.beat % 6 === 0) { const a = m.actors.find((q) => q.alive && !this.av.has(q.id)); if (a) made++, this.body(a); }
@@ -1902,7 +1930,7 @@ export class Game {
       let av = this.av.get(a.id);
       if (!av) {
         // (one new body in a picture, and then a breath: whoever's nearest first)
-        if (a !== this.me && (made || this.beat - this.madeAt < 3)) continue;
+        if (a !== this.me && (made || this.beat - this.madeAt < (this.lean ? 3 : 1))) { this.asCrowd(a); continue; }
         made++, (this.madeAt = this.beat);
         av = this.body(a);
       }
@@ -1945,6 +1973,7 @@ export class Game {
       const tr = a.air && a.air !== 3 ? TRAILS[this.trails.get(a.id) ?? (a.bot ? (a.id * 7) % 11 : 0)] : null;
       if (tr?.c.length && d < 160) for (const sd of [-0.5, 0.5]) { const c2 = tr.c[Math.floor(Math.random() * tr.c.length)]; this.fx.add({ x: b.x + Math.cos(a.yaw) * sd, y: b.y + 0.4, z: b.z - Math.sin(a.yaw) * sd, vx: (Math.random() - 0.5) * 0.6, vy: 0.4, vz: (Math.random() - 0.5) * 0.6, life: 0.9 + Math.random() * 0.5, s0: 0.14, s1: 0.02, kind: 1, r: c2[0], g: c2[1], b: c2[2], drag: 1 }); }
     }
+    if (this.crowds) for (let k = lim; k < list.length; k++) this.asCrowd(list[k].a);
     // those on their way home: hauled up by their kites
     for (const g of this.gone) {
       g.t += dt;
@@ -2163,7 +2192,7 @@ export class Game {
         if (s.kind === 'longsight' && go > 0.2 && !(s.by === this.me!.id && s.t * v < 45)) fx.add({ x: s.x - dx * go * 0.5, y: s.y - dy * go * 0.5, z: s.z - dz * go * 0.5, lx: dx * go * 1.15, ly: dy * go * 1.15, lz: dz * go * 1.15, vy: 0.12, life: 0.75, s0: 0.035, s1: 0.0, kind: 3, r: 0.55, g: 0.62, b: 0.7, a: 0.55 });
         // and one that only just misses is heard
         const me = this.me!;
-        if (s.by !== me.id && !this.whizzed.has(s)) { const px = me.b.x - s.x, py = me.eye - s.y, pz = me.b.z - s.z, al = px * dx + py * dy + pz * dz; if (al < 0 && al > -v * dt - 3 && Math.hypot(px - dx * al, py - dy * al, pz - dz * al) < 5) this.whizzed.add(s), this.snd.play('whiz'); }
+        if (s.by !== me.id && !this.whizzed.has(s)) { const px = me.b.x - s.x, py = me.eye - s.y, pz = me.b.z - s.z, al = px * dx + py * dy + pz * dz; if (al < 0 && al > -v * dt - 3 && Math.hypot(px - dx * al, py - dy * al, pz - dz * al) < 5) { this.whizzed.add(s), this.snd.play('whiz'); const q = m.byId.get(s.by); if (q && !m.friends(q, me)) this.hud.struck(q.id, q.b.x, q.b.z, 'near', 0); } }
       } else fx.now({ x: s.x, y: s.y, z: s.z, s0: 0.5, kind: 5, r: k === 'jar' ? 1.6 : 0.4, g: k === 'jar' ? 1 : 1.2, b: k === 'jar' ? 0.3 : 1.4 });
     });
     for (let n = m.shells.length; n < this.shellM.length; n++) this.shellM[n].visible = false;
@@ -2324,7 +2353,7 @@ export class Game {
     this.hud.frame(dt, (x, y, q) => {
       p.set(x, y, q).project(this.cam);
       return [(p.x * 0.5 + 0.5) * W, (-p.y * 0.5 + 0.5) * Hh, p.z];
-    }, this.yaw);
+    }, this.yaw, watched.b.x, watched.b.z);
     this.labels(m, me, watched);
     this.hud.vitals(watched, m);
     this.hud.pockets(watched, this.mat, m.bare);

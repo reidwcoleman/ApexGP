@@ -53,7 +53,7 @@ const M4 = new THREE.Matrix4(), ONE = new THREE.Vector3();
 export class Avatar {
   readonly root: THREE.Group;
   readonly b: Record<string, THREE.Bone>;
-  private meshes: THREE.SkinnedMesh[];
+  readonly meshes: THREE.SkinnedMesh[];
   private mixer: THREE.AnimationMixer;
   private skel: THREE.Skeleton;
   private act = new Map<string, THREE.AnimationAction>();

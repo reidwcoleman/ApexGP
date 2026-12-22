@@ -52,7 +52,7 @@ export class Hud {
   private big: CanvasRenderingContext2D;
   private comp: CanvasRenderingContext2D;
   private nums: { e: HTMLElement; x: number; y: number; z: number; t: number; id: number; v: number; dx: number }[] = [];
-  private dirs: { e: HTMLElement; t: number; a: number }[] = [];
+  private dirs: { e: HTMLElement; by: number; x: number; z: number; t: number; life: number; k: string }[] = [];
   icons = new Map<string, HTMLCanvasElement>();
   private last: Record<string, string> = {};
 
@@ -533,11 +533,23 @@ export class Hud {
     const e = el('span', head ? 'h' : shield ? 's' : '', String(v), this.e.nums);
     this.nums.push({ e, x, y, z, t: 0, id, v, dx: (Math.random() - 0.5) * 40 });
   }
-  struck(a: number) {
-    const e = el('i', '', '', this.e.dirs);
-    this.dirs.push({ e, t: 0, a });
+  /** shot at, from over there: an arc round the middle of the view with a point on it, red when it hurt, blue when the shield took it, only an outline when it missed.
+   *  It keeps to where the shot came from as you turn, and more from the same gun make it new again */
+  struck(by: number, x: number, z: number, k: 'hp' | 'sh' | 'near', d: number) {
+    let q = this.dirs.find((o) => o.by === by);
+    if (q && k === 'near' && q.k !== 'near' && q.t < 1) return void ((q.x = x), (q.z = z));
+    if (!q) {
+      if (this.dirs.length > 5) this.dirs.shift()!.e.remove();
+      this.dirs.push((q = { e: el('i', '', '<svg viewBox="-130 -130 260 260"><path d="M-54.7 -84.3 Q-53.0 -91.8 -46.0 -94.4 A105 105 0 0 1 46.0 -94.4 Q53.0 -91.8 54.7 -84.3 Q47.5 -82.3 42.1 -86.3 A96 96 0 0 0 -42.1 -86.3 Q-47.5 -82.3 -54.7 -84.3ZM-13 -110 L0 -130 L13 -110 Q0 -114 -13 -110Z"/></svg>', this.e.dirs), by, x, z, t: 0, life: 1, k: '' }));
+    }
+    Object.assign(q, { x, z, t: 0, life: k === 'near' ? 1.3 : 2.4 });
+    if (q.k !== k) q.e.className = q.k = k;
+    q.e.style.setProperty('--s', String(k === 'near' ? 0.92 : 1 + Math.min(0.25, d / 240)));
+    const p = q.e.firstElementChild as SVGElement;
+    p.getAnimations?.().forEach((o) => o.cancel());
+    if (k !== 'near') p.animate([{ transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 170, easing: 'ease-out' });
   }
-  frame(dt: number, project: (x: number, y: number, z: number) => [number, number, number], yaw: number) {
+  frame(dt: number, project: (x: number, y: number, z: number) => [number, number, number], yaw: number, mx = 0, mz = 0) {
     for (const n of this.nums) {
       n.t += dt;
       const p = project(n.x, n.y, n.z), u = n.t / 0.95;
@@ -548,11 +560,11 @@ export class Hud {
     this.nums = this.nums.filter((n) => n.t < 0.95);
     for (const d of this.dirs) {
       d.t += dt;
-      d.e.style.transform = `rotate(${yaw - d.a}rad)`;
-      d.e.style.opacity = String(clamp(1.6 - d.t * 1.6));
-      if (d.t > 1) d.e.remove();
+      d.e.style.transform = `rotate(${(yaw - Math.atan2(d.x - mx, d.z - mz)).toFixed(3)}rad) scale(var(--s))`;
+      d.e.style.opacity = clamp((d.life - d.t) * 2.5).toFixed(2);
+      if (d.t > d.life) d.e.remove();
     }
-    this.dirs = this.dirs.filter((d) => d.t < 1);
+    this.dirs = this.dirs.filter((d) => d.t <= d.life);
   }
   /** what's left of the built piece under the crosshair */
   left(p: { hp: number; max: number; mat: string } | null) {

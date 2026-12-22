@@ -1385,6 +1385,9 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
     making up its mind. Never write to the page each frame what it already says (`hide()` in `hud.ts`): it restyles everything.
   - `node tools/kitefall/slow.mjs [url] [times slower] [folder] [places]` plays in five places at 6x slower, and corrects for whatever else the
     computer is doing; `node tools/kitefall/cost.mjs 5292,5291` compares two dev servers in processor time.
+  - Everybody in sight is drawn, out to 440 m (further through a scope): the nearest few have bones, the rest are `crowd.ts`, each skin caught in a
+    dozen attitudes and drawn with the scenery. `node tools/kitefall/seen.mjs` stands people in the open and fails if one isn't drawn, and
+    checks the shot marker (`struck()` in `hud.ts`: red hurt, blue shield, outline a near miss) from every side.
   - Pictures of the weapons and supplies come packed (`icons.webp`, `icons_lean.webp`): run `node tools/kitefall/icons.mjs` after changing how any
     of them looks. What a match wants made (`listChores()`, everybody's bodies, shapes for the chip) is seen to on the quay and the ferry.
   - Shaders are readied for the buffer they're drawn into (`Post.ready()`): asked for without it, every one is made twice.
