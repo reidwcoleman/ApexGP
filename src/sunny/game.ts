@@ -151,7 +151,7 @@ export class Game {
     this.sound.start(); this.coming?.close(); this.quick = quick; this.ui.busy = true; this.ui.note = quick ? '' : `Looking for room ${code}`; this.ui.draw();
     const g = (this.coming = new GuestSide(this.table(), code, this.p.name || 'Guest', this.p.look, this.p.gun, this.p.skill));
     // (a match that cannot be reached, or whose host has left: on to the next one)
-    const lost = (why: string) => { g.net.onClose = () => {}; g.close(); if (this.coming === g) this.coming = null; else if (this.guest !== g) return; const was = this.guest === g; this.guest = null; if (!quick) return this.home(why || 'The room closed.'); if (was) this.ui.call('The host left', 'Finding you another match', 3); setTimeout(() => { if (!this.coming && !this.guest && !this.host) this.play(); }, was ? 300 + Math.random() * 1500 : 0); };
+    const lost = (why: string) => { g.net.onClose = () => {}; g.close(); if (this.coming === g) this.coming = null; else if (this.guest !== g) return; const was = this.guest === g; this.guest = null; if (!quick) return this.home(why || 'The room closed.'); if (was) this.ui.call('The host left', 'Finding you another match', 3); clearTimeout(this.later); this.later = window.setTimeout(() => { if (!this.coming && !this.guest && !this.host) this.play(); }, was ? 300 + Math.random() * 1500 : 0); };
     g.net.onClose = lost; if (quick) setTimeout(() => { if (this.coming === g) lost(''); }, 6000);
     // (what happens while the map is still being fetched is kept, and gone through afterwards)
     let ready = false; const late: Ev[] = [];
@@ -165,7 +165,10 @@ export class Game {
     g.onParty = (p) => { if (this.coming !== g && this.guest !== g) return; this.coming = null; this.guest = g; ready = false; late.length = 0; if (this.match) this.home('', true); if (p.pals.length > (this.pals?.pals.length ?? 99)) this.sound.home(); this.pals = p; this.ui.tab = 'home'; this.ui.busy = false; this.ui.note = ''; this.ui.draw(); };
     g.onEvent = (e) => { if (!ready) { late.push(e); return; } const m = this.match; if (!m || this.guest !== g) return; if (e.t === 'shot' && e.id === this.me.id) { this.landed(e); return; } if (e.t === 'bonk' && e.id === this.me.id) return; absorb(m, e, this.me); this.on(e); };
   }
+  /** the next match being looked for, after a host has left; not any more once one has gone home */
+  private later = 0;
   home(note = '', keep = false) {
+    clearTimeout(this.later);
     if (!keep) { this.host?.close(); this.host = null; this.coming?.close(); this.coming = null; const g = this.guest; this.guest = null; g?.close(); this.pals = null; } this.paused = false; this.match = null; this.list(); this.clear(); document.exitPointerLock?.(); this.ui.hud.hidden = true; this.ui.hide(); this.ui.$('say').hidden = true; this.ui.hud.removeAttribute('data-out'); this.ui.menu.hidden = false; this.ui.note = note; this.ui.busy = false; this.ui.draw(); this.menuEgg.g.visible = this.dish.visible = true; this.sound.tune(true); this.fire = this.aim = false; this.stage.studio(true); this.save();
     Object.assign(this.menuA, { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, state: 'egg', hp: 100, ground: true, safe: 0 });
   }
