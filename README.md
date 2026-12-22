@@ -1540,5 +1540,13 @@ The car (`sim.ts`) is one rigid body on four springs and dampers; each wheel spi
 Lean, dive, wheelspin, lock-up, slides, jumps and rolls come out of that: tune `SPECS`, not effects. The steering asks for tyre slip, not an angle, so
 full lock never just scrubs. `assist` is 1 (full), .5 (lets it slide) or 0. Run `physics.mjs` after any change to it or to the road's shape in `world.ts`.
 
+**Low is a way of drawing of its own** (`lean.ts`; Chromebooks, machines with four cores or fewer, and any that had to be let down to Low before). Everything is drawn once, straight
+onto the screen: no picture in high range, no history, bloom, shadow map or reflection pass. Each surface has a short shader (`leanfs.ts`, given to `mat()` as `lvs`/`lfs`; a surface without
+one uses its full shader with the lens put on the end), light and haze are worked out at the corners, noise comes from a 64-dot picture, cars stand on soft cards (`shade.ts`), far land is
+one coarse sheet, and small pictures come from `public/passo/lite` (**run `python3 tools/passo/lite.py` after changing a ground, bark, leaf, smoke or sky picture**). The choice is made as
+the page loads, so changing to or from Low in Settings loads it again. `ladder()` in main.ts looks at who is late: the graphics (fewer dots) or the processor (woods and trackside end sooner).
+`?lean=1`/`?lean=0` forces it, `?chromebook=1` plays as a Chromebook. `node tools/passo/cb.mjs gpu|cpu|load spa,passo` measures it, `slow.mjs passo 20` runs a race on a processor six times slower.
+A new surface needs a look on Low too. Aim: about 2 ms of graphics a frame on an M1.
+
 Checks: `node tools/passo/view.mjs "q=high&auto=1&view=1" out.jpg '[["js", ms]]'` (pictures), `node tools/passo/live.mjs` (the live site), `node tools/passo/physics.mjs [pad|road] [car]` (the car alone, in
 plain Node: 0-60, stopping, cornering, slides, jumps, then every route), `node tools/passo/drive.mjs race 0,1` (races in the real game, to the flag), `node tools/passo/perf.mjs`. URL: `?go=roam&s=1500`, `?go=salita`, `?look=notte`, `?q=low`, `?auto=1`.

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { U, ENV } from './lit';
+import { U, ENV, LENS } from './lit';
+import { LEAN } from './lean';
 
 /** one frame: solids, then the wet road reading them, then spray; history, shutter, bloom, film */
 const FSV = `in vec3 position; out vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }`;
@@ -60,6 +61,7 @@ export class Pipeline {
   private quad: THREE.Mesh; private cam = new THREE.Camera(); private qs = new THREE.Scene(); private mT; private mM; private mD; private mU; private mF; private pvp = new THREE.Matrix4(); private vp = new THREE.Matrix4(); private vpi = new THREE.Matrix4(); private n = 0; private first = true; mG: THREE.RawShaderMaterial; glass: { inv: THREE.Matrix4; wipe: [number, number, number]; amt: number; spd: number; piv: number[]; sweep: number } | null = null; roadU: Record<string, THREE.IUniform> | null = null; fxU: Record<string, THREE.IUniform> | null = null;
   constructor(public r: THREE.WebGLRenderer) {
     r.autoClear = false; r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace; r.info.autoReset = false; r.shadowMap.enabled = false;
+    if (LEAN) { this.taa = this.ao = this.mirror = this.rich = this.bloomOn = false; this.quad = new THREE.Mesh(); this.mA = this.mB = this.mV = this.mW = this.mT = this.mM = this.mD = this.mU = this.mF = this.mG = null as never; this.sh = this.sh2 = null as never; this.cube = null as never; return; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); this.quad = new THREE.Mesh(g); this.quad.frustumCulled = false; this.qs.add(this.quad);
     const v = () => ({ value: null as unknown }), obj = { uDepth: v(), uVPI: { value: new THREE.Matrix4() }, uPVP: { value: new THREE.Matrix4() }, uObjI: { value: Array.from({ length: 8 }, () => new THREE.Matrix4()) }, uObjP: { value: Array.from({ length: 8 }, () => new THREE.Matrix4()) }, uObjH: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uObjN: { value: 0 } } as Record<string, THREE.IUniform>;
     this.mT = q(OBJ + /* glsl */ `uniform sampler2D uCur, uHist; uniform vec2 uPx; uniform float uFirst, uShutter; layout(location = 0) out vec4 oC; layout(location = 1) out vec4 oV;
@@ -90,7 +92,7 @@ export class Pipeline {
     r.setRenderTarget(this.sh); r.setClearColor(0xffffff, 1); r.clear(); r.setRenderTarget(null);
   }
   resize(w: number, h: number) {
-    const W = Math.max(320, Math.round(w * this.scale)), H = Math.max(180, Math.round(h * this.scale)); if (W === this.W && H === this.Hh) return; this.W = W; this.Hh = H; for (const t of [this.A, this.Bt, this.M, this.Mg, this.Ao, this.Va, ...this.H, ...this.bl]) t?.dispose(); const o = { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false } as const;
+    const W = Math.max(320, Math.round(w * this.scale)), H = Math.max(180, Math.round(h * this.scale)); if (W === this.W && H === this.Hh) return; this.W = W; this.Hh = H; if (LEAN) { this.r.setSize(W, H, false); return; } for (const t of [this.A, this.Bt, this.M, this.Mg, this.Ao, this.Va, ...this.H, ...this.bl]) t?.dispose(); const o = { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false } as const;
     const dep = () => { const d = new THREE.DepthTexture(W, H, THREE.FloatType); d.minFilter = d.magFilter = THREE.NearestFilter; return d; }; this.A = new THREE.WebGLRenderTarget(W, H, { ...o, depthBuffer: true, depthTexture: dep() }); this.Bt = new THREE.WebGLRenderTarget(W, H, { ...o, depthBuffer: true, depthTexture: dep() }); this.H = [0, 1].map(() => { const t = new THREE.WebGLRenderTarget(W, H, { ...o, count: 2 }); return t; }); this.M = new THREE.WebGLRenderTarget(W, H, o); this.Mg = new THREE.WebGLRenderTarget(W, H, o); this.Ao = new THREE.WebGLRenderTarget(W >> 1, H >> 1, { ...o, type: THREE.UnsignedByteType, format: THREE.RGBAFormat }); this.Va = new THREE.WebGLRenderTarget(W >> 1, H >> 1, o);
     this.bl = []; let a = W, b = H; for (let i = 0; i < 6; i++) { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); this.bl.push(new THREE.WebGLRenderTarget(a, b, o), new THREE.WebGLRenderTarget(a, b, o)); } this.first = true; for (const t of [this.A, this.Bt, ...this.H]) this.r.initRenderTarget(t);
   }
@@ -114,6 +116,11 @@ export class Pipeline {
     U.uEnvOn.value = this.mirror ? 1 : 0; if (!this.mirror || (!this.first && this.n % this.mirrorEvery)) return; const r = this.r, was = hide.map((o) => o.visible), st = this.roadU?.uSteps, s0 = this.steps, sh = U.uShOn.value; for (const o of hide) o.visible = false; if (st) st.value = 0; U.uShOn.value = 0; U.uEnvOn.value = 0; ENV.value = null; const n = this.first ? 6 : 1; for (let k = 0; k < n; k++) { const f = this.cn++ % 6, c = this.cc[f]; c.position.copy(at); c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert(); r.setRenderTarget(this.cube, f); r.setClearColor(0, 1); r.clear(); const mip = this.cube.texture.generateMipmaps; this.cube.texture.generateMipmaps = false; r.render(this.scene, c); this.cube.texture.generateMipmaps = mip && k === n - 1; r.render(this.road, c); this.cube.texture.generateMipmaps = mip; } hide.forEach((o, i) => { o.visible = was[i]; }); if (st) st.value = s0; U.uShOn.value = sh; U.uEnvOn.value = 1; ENV.value = this.cube.texture;
   }
   render(cam: THREE.PerspectiveCamera, dt: number) {
+    if (LEAN) { // once, onto the screen
+      const r = this.r, g = this.grade; r.info.reset(); this.n++; LENS.uEx.value = this.exposure; LENS.uSat.value = g.sat; LENS.uLift.value.copy(g.lift); LENS.uGain.value.copy(g.gain); LENS.uFade.value = this.fade; { const s = U.uSkyH.value, f = U.uFogC.value; LENS.uHazeC.value.setRGB((f.r + s.r * .4) * .72, (f.g + s.g * .4) * .72, (f.b + s.b * .4) * .72); }
+      /* nearly everything is modelled where it stands: no matrix to work out for it every frame */ if (this.n % 45 === 1) for (const q of [this.scene, this.road, this.fx]) q.traverse((o) => { if (o.matrixAutoUpdate && !o.position.lengthSq() && o.quaternion.w === 1 && o.scale.x === 1) o.matrixAutoUpdate = false; });
+      cam.updateMatrixWorld(); cam.updateProjectionMatrix(); r.setRenderTarget(null); r.setClearColor(0, 1); r.clear(); r.render(this.scene, cam); r.render(this.road, cam); r.render(this.fx, cam); this.first = false; void dt; return;
+    }
     const r = this.r, W = this.W, H = this.Hh; r.info.reset(); this.n++; U.uFrame.value = this.taa ? this.n % 64 : 0; this.ownOn = this.own?.visible ?? true; if (U.uShOn.value > .5 && this.shadowDue()) this.shadows(cam); if (U.uShOn.value > .5) this.carShadow();
     cam.updateMatrixWorld(); cam.updateProjectionMatrix(); this.vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); this.vpi.copy(this.vp).invert(); if (this.first) this.pvp.copy(this.vp);
     const hal = (i: number, b: number) => { let f = 1, x = 0; while (i > 0) { f /= b; x += f * (i % b); i = Math.floor(i / b); } return x; }; if (this.taa) { const k = this.n % 16 + 1; cam.projectionMatrix.elements[8] += (hal(k, 2) - .5) * 2 / W; cam.projectionMatrix.elements[9] += (hal(k, 3) - .5) * 2 / H; } cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();

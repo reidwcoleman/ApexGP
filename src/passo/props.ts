@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { mat, shared, get } from './lit';
+import { mat, shared, get, unzip } from './lit';
 import { World, ROAD_W, VILLAGE, MEADOW, hash, STEP } from './world';
 import { Trackside } from './trackside';
 import { Solids } from './hits';
+import { PROPS_LFS, PROPS_LIGHT } from './leanfs';
 
 /** everything that stands beside the road, from tools/passo/blender/props.py; instanced in 256 m squares */
 const VS = /* glsl */ `in vec4 aNor, aCol; in vec2 aUv; in vec4 iA, iB; out vec3 vP, vN, vC; out vec2 vUv; out vec2 vK; void main() { float c = cos(iA.w), s = sin(iA.w); vec3 p = position; p.y += p.z * iB.x + p.x * iB.y; vec3 n = aNor.xyz; vP = vec3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c); vN = vec3(n.x * c + n.z * s, n.y, -n.x * s + n.z * c); if (iB.z > 0.) { vec3 k = vec3(cos(iB.w), 0., -sin(iB.w)); float a = cos(iB.z), b = sin(iB.z); vP = vP * a + cross(k, vP) * b + k * dot(k, vP) * (1. - a); vN = vN * a + cross(k, vN) * b + k * dot(k, vN) * (1. - a); vP.y += .06 * b; } vP += iA.xyz; vC = aCol.rgb; vUv = aUv; vK = vec2(aCol.a * 255., aNor.w); gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.); }`;
@@ -30,8 +31,8 @@ export class Props {
   group = new THREE.Group(); mat!: THREE.ShaderMaterial; geo: Record<string, THREE.BufferGeometry> = {}; private kit = new Set<string>(); private mat2: THREE.ShaderMaterial | null = null; side: Trackside | null = null; private twin = new Map<THREE.Mesh, THREE.Mesh>(); casters = new THREE.Group(); private shMat: THREE.ShaderMaterial | null = null; lampsAt: { x: number; y: number; z: number }[] = []; /** what a car runs into: each thing's own outline */ solids = new Solids(); eye = { value: new THREE.Vector3() }; /** the start lamps */ go = { value: 0 }; reach = 1; private rows: Record<string, Inst[]> = {};
   constructor(private w: World) {}
   async load(tex: { groundC: THREE.Texture; barkC: THREE.Texture }) {
-    const other = this.w.single; const [bin0, info0, signs, bin1, info1, boards, crowd] = await Promise.all([get('props.bin').then((r) => r.arrayBuffer()), get('props.json').then((r) => r.json()), shared('signs.webp', { srgb: true, aniso: 8 }), other ? get('kit.bin').then((r) => r.arrayBuffer()) : null, other ? get('kit.json').then((r) => r.json()) : {}, other ? shared('boards.webp', { srgb: true, aniso: 8 }) : null, other ? shared('crowd.webp', { srgb: true, aniso: 4 }) : null]);
-    const make = (t: THREE.Texture) => mat({ name: 'props', vs: VS, fs: FS, side: THREE.DoubleSide, u: { uSigns: { value: t }, uCrowd: { value: crowd }, uGroundC: { value: tex.groundC }, uBarkC: { value: tex.barkC }, uCan: { value: 1 }, uEye: this.eye, uGoL: this.go } }); this.mat = make(signs); if (boards) this.mat2 = make(boards); for (const k of Object.keys(info1 as object)) this.kit.add(k);
+    const other = this.w.single; const [bin0, info0, signs, bin1, info1, boards, crowd] = await Promise.all([unzip('props.binz'), get('props.json').then((r) => r.json()), shared('signs.webp', { srgb: true, aniso: 8 }), other ? unzip('kit.binz') : null, other ? get('kit.json').then((r) => r.json()) : {}, other ? shared('boards.webp', { srgb: true, aniso: 8 }) : null, other ? shared('crowd.webp', { srgb: true, aniso: 4 }) : null]);
+    const make = (t: THREE.Texture) => mat({ name: 'props', vs: VS, fs: FS, lvs: VS.replace('void main()', 'out vec3 vLit; out vec4 vEnv; out float vHz, vDc; void main()').replace('gl_Position =', PROPS_LIGHT), lfs: PROPS_LFS, side: THREE.DoubleSide, u: { uSigns: { value: t }, uCrowd: { value: crowd }, uGroundC: { value: tex.groundC }, uBarkC: { value: tex.barkC }, uCan: { value: 1 }, uEye: this.eye, uGoL: this.go } }); this.mat = make(signs); if (boards) this.mat2 = make(boards); for (const k of Object.keys(info1 as object)) this.kit.add(k);
     this.shMat = mat({ name: 'propShadow', vs: VS.replace('gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);', 'gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);'), fs: `in vec2 vK; void main() { if (vK.x > 9.5) discard; oC = vec4(1.); }`, side: THREE.DoubleSide });
     for (const [bin, info] of [[bin0, info0], [bin1, info1]] as [ArrayBuffer, object][])
     for (const [k, l] of Object.entries(info as Record<string, { off: number; v: number; i: number }>)) {

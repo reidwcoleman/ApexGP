@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { mat, texture, U, get } from './lit';
-import { decode, unzip, type Lump } from './carmesh';
+import { mat, texture, U, get, unzip } from './lit';
+import { decode, type Lump } from './carmesh';
 import type { World } from './world';
 import type { Route } from './path';
 import { Arms } from './arms';
+import { CABIN_FS } from './leanfs';
 
 /** the driver's seat (tools/passo/blender/cockpit.py): everything the driver touches, reads and looks through */
 const VS = /* glsl */ `
@@ -59,6 +60,8 @@ void main() {
   if (uIll > .01 && uMirOn > .5) o += roomLight(vL, transpose(R3) * R) * (.05 + .95 * f5) * (1. - rough) * (1. - rough) * (k == 40 ? 1.15 : k == 28 || k == 29 ? .12 : .8 + coat);
   oC = vec4(safe(o + em), 1.);
 }`;
+/** the lean way: the strips' light is worked out at the corners */
+const room = (vs: string) => 'uniform float uIll, uWake, uMirOn; uniform vec3 uAmbA, uAmbB; out vec3 vRoom;\n' + FS.slice(FS.indexOf('float wake(vec3 l)'), FS.indexOf('void main()')) + vs.replace(/}\s*$/, ' vRoom = roomLight(vL, mat3(uM) * n); }');
 interface Info { lever: [number, number, number, number]; parts: Record<string, Lump>; wheel: [number, number, number]; eye: [number, number, number] }
 export interface Read { ax: number; ay: number; jolt: number; thr: number; night: number; tyres: number[]; manual: boolean; top: number; rpm: number; red: number; v: number; unit: string; gear: string; steer: number; x: number; z: number; yaw: number; dt: number; brk: number; metres: number; nrLim?: boolean }
 /** the cabin's own light: what the strips are, what falls on the floor */
@@ -79,8 +82,8 @@ export class Cockpit {
   bind(car: Record<string, THREE.IUniform>) { if (this.glass) (this.glass.material as THREE.ShaderMaterial).uniforms.uCar = car.uCar; for (const e of this.m.values()) { const u = (e.mesh.material as THREE.ShaderMaterial).uniforms; u.uCar = car.uCar; u.uRoad = car.uRoad; u.uCan = car.uCan; } this.u.uCar = car.uCar; this.u.uRoad = car.uRoad; this.u.uCan = car.uCan; }
   load() { return this.going ??= (async () => {
     const [info, bin, l, ic] = await Promise.all([get('cars/cockpit.json').then((r) => r.json()) as Promise<Info>, unzip('cars/cockpit.binz'), texture('cars/leather.webp', { wrap: true, aniso: 4 }), texture('cars/icons.webp', { aniso: 8 }), this.arms.load()]); this.u.uIcons.value = ic; [this.u.uArmC.value, this.u.uArmN.value] = this.arms.tex; l.wrapS = l.wrapT = THREE.MirroredRepeatWrapping; this.u.uLeather.value = l; this.info = info; this.eye.fromArray(info.eye); for (const k in info.parts) this.kit.set(k, decode(bin, info.parts[k]));
-    for (const [id, k] of [['fix', 'fix'], ['seats', 'seats'], ['wheel', 'wheel'], ['lever', 'lever'], ['w0', 'wiper'], ['w1', 'wiper'], ['driver', 'driver']]) { const m = new THREE.Matrix4(), mesh = new THREE.Mesh(this.kit.get(k)!, mat({ name: 'cabin', vs: VS, fs: FS, u: { ...this.u, uM: { value: m } }, side: THREE.DoubleSide })); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; this.group.add(mesh); this.m.set(id, { mesh, m }); }
-    this.arms.hands.forEach((h, i) => { const m = new THREE.Matrix4().makeScale(h.sg, 1, 1), mesh = new THREE.Mesh(this.arms.geo, mat({ name: 'arm', vs: VA, fs: FS, u: { ...this.u, uM: { value: m }, uB: { value: h.bones } }, side: THREE.DoubleSide })); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; this.group.add(mesh); this.m.set('arm' + i, { mesh, m }); });
+    for (const [id, k] of [['fix', 'fix'], ['seats', 'seats'], ['wheel', 'wheel'], ['lever', 'lever'], ['w0', 'wiper'], ['w1', 'wiper'], ['driver', 'driver']]) { const m = new THREE.Matrix4(), mesh = new THREE.Mesh(this.kit.get(k)!, mat({ name: 'cabin', vs: VS, fs: FS, lvs: room(VS), lfs: CABIN_FS, u: { ...this.u, uM: { value: m } }, side: THREE.DoubleSide })); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; this.group.add(mesh); this.m.set(id, { mesh, m }); }
+    this.arms.hands.forEach((h, i) => { const m = new THREE.Matrix4().makeScale(h.sg, 1, 1), mesh = new THREE.Mesh(this.arms.geo, mat({ name: 'arm', vs: VA, fs: FS, lvs: room(VA), lfs: CABIN_FS, u: { ...this.u, uM: { value: m }, uB: { value: h.bones } }, side: THREE.DoubleSide })); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; this.group.add(mesh); this.m.set('arm' + i, { mesh, m }); });
     this.glass = new THREE.Mesh(new THREE.PlaneGeometry(.40, .16), mat({ name: 'hud', transparent: true, blending: THREE.AdditiveBlending, depthWrite: true, depthTest: true, u: { uCar: this.u.uCar, uT: { value: this.ht }, uK: this.hk }, side: THREE.DoubleSide, vs: 'uniform mat4 uCar; out vec2 q; void main() { q = uv; gl_Position = projectionMatrix * viewMatrix * uCar * vec4(vec3(-position.x, position.y, 0.) + vec3(.365, .972, .96), 1.); }', fs: 'in vec2 q; uniform sampler2D uT; uniform float uK; void main() { vec3 c = texture(uT, q).rgb; if (max(c.r, max(c.g, c.b)) < .10) discard; oC = vec4(c * c * uK, 1.); }' })); this.glass.frustumCulled = false; this.glass.renderOrder = 9; this.glass.visible = false;
     this.paintFace(9000); this.ready = true;
   })(); }

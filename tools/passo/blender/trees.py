@@ -159,4 +159,4 @@ def build(OUT):
     add('grass_a', 'low', 0.55, 0.4, [tuft(1, 0.58, 4, (12,)), tuft(1, 0.62, 2, (12,))]); add('grass_b', 'low', 0.7, 0.4, [tuft(2, 0.72, 4, (13, 12)), tuft(2, 0.75, 2, (13,))]); add('herb_a', 'low', 0.7, 0.4, [tuft(3, 0.75, 4, (14,), 0.2), tuft(3, 0.8, 2, (14,))]); add('herb_b', 'low', 0.8, 0.4, [tuft(4, 0.85, 4, (15, 14), 0.2), tuft(4, 0.9, 2, (15,))])
     for i, (s, f) in enumerate(((0.55, 0.7), (1.1, 0.6), (2.1, 0.75))): add(f'rock_{"abc"[i]}', 'rock', s * f, s, [rock(i + 1, s, 4 if i else 3, f), rock(i + 1, s, 2, f)])
     add('log', 'rock', 0.6, 2.4, [log(1, 4.6, 0.27, 12), log(1, 4.6, 0.27, 6)]); add('stump', 'rock', 0.6, 0.6, [stump(1, 0.33, 0.55), stump(1, 0.33, 0.55, 7)])
-    open(f'{OUT}/flora.bin', 'wb').write(blob); json.dump(P, open(f'{OUT}/flora.json', 'w'), separators=(',', ':')); print('flora', len(blob) // 1024, 'KB')
+    open(f'{OUT}/flora.binz', 'wb').write(__import__('gzip').compress(bytes(blob), 9, mtime=0)); json.dump(P, open(f'{OUT}/flora.json', 'w'), separators=(',', ':')); print('flora', len(blob) // 1024, 'KB')
