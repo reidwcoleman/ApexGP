@@ -190,8 +190,10 @@ export class Game {
     const box = heldGeo('axe');
     for (const m of [w.paint, w.plain, w.fresh, w.open]) one(tint(box), m), many(box, m);
     for (let k = 0; k < CARS.length; k++) g.add(new CarModel(k, w.paint, this.lean).root);
-    for (const id of this.cast.ready) { const a = new Avatar(this.cast, id, w.paint); a.root.position.set(0, -40, 0); g.add(a.root); this.warmed.push(a); }
+    for (const id of [...this.cast.ready, FIRST[0] + '~deep']) { const a = new Avatar(this.cast, id, w.paint); a.root.position.set(0, -40, 0); g.add(a.root); this.warmed.push(a); }
     this.ropeM && one((this.ropeG ??= new THREE.CylinderGeometry(0.018, 0.018, 1, 5).rotateX(Math.PI / 2).translate(0, 0, 0.5)), this.ropeM);
+    // (drawn whether or not they're in the picture, every level of them: what isn't drawn here isn't ready)
+    g.traverse((o) => { o.frustumCulled = false; if ((o as THREE.Mesh).isMesh) o.visible = true; });
     w.scene.add(g);
     cam.position.set(0, 60, 0);
     cam.lookAt(40, 20, 60);
