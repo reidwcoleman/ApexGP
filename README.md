@@ -1425,6 +1425,10 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   (`Pool.twin`), and the near shape throws the far one's shadow (`World.shaded`).
 - Surfaces are made in Blender too: `blender -b -P tools/kitefall/blender/textures.py -- <dir>` then `python3 tools/kitefall/paint_tex.py <dir>`
   packs them (`surf_c`/`surf_n`, 1024 a layer, and `_s` at 512 for lean mode). No scans.
+- Characters are painted: `cast.mjs` sculpts each, thins it to about 11,000 triangles, has Blender lay it flat (`blender/unwrap.py`) and works out every
+  dot of a 1024 px picture and its relief from the sculpt itself, so trims, seams and stitches stay crisp (`det` is a part's fine relief, `stitch`
+  sews its colour edges, `uv` paints it finer). `cast.ts` draws near bodies with those, recolours outfits in the shader, and draws far ones (34 m on)
+  with a colour at each point. `--draft` bakes at half size; all 24 take about 4 minutes, four at once. A part must fit inside the box it's given.
 - The cast: 24 sculpts, each its own character (`tools/kitefall/cast.json` says what each wears; `node tools/kitefall/cast.mjs [ids]`
   sculpts them in a few seconds each). New heads, hats, hair and accessories are a few lines of distance shapes in `cast.mjs` (`hats()`,
   `hair()`, the head branches in `sculpt()`). The first eight (`FIRST` in `cast.ts`) load before the quay shows and are everybody's; the
@@ -1458,7 +1462,7 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
 - Editing: G picks up your own wall or floor; tiles knocked out are bits in its variant (`m` + nine, `q` + four;
   `left()` in `structure.ts` turns them into colliders and `piecekit.ts` into planks). On a ramp, the same key turns it.
 - People: `tools/kitefall/cast.mjs` sculpts the cast in `tools/kitefall/cast.json` from distance fields round the Rocketbox
-  skeleton (MIT) into `public/kitefall/cast/` (~1 min for all eight; pass names for some). `avatar.ts` plays the mocap and
+  skeleton (MIT) into `public/kitefall/cast2/` (~1 min for all eight; pass names for some). `avatar.ts` plays the mocap and
   poses spine and arms over it. The mixer leaves unmoving bones unwritten, so last frame's posing is undone first.
 - Rules: `match.ts`. Every shared change is an `Act`: the host applies it and passes it on, a guest asks (`net.ts`). Each
   browser moves its own player (and the skiff they steer); the host runs the bots. One message holds 16 KB, so big lists go
