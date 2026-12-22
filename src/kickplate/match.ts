@@ -417,6 +417,7 @@ export class Match {
     while (this.was.length > 90) this.was.shift();
     this.time += dt;
     this.clock -= dt;
+    this.nav.work(5);
     if (this.clock <= 0) {
       if (this.phase === 'ready') this.to('prep');
       else if (this.phase === 'prep') this.to('live');
@@ -789,7 +790,7 @@ export class Match {
     if (!w.blow(u, v, r, layers, b.seed).length) return;
     const p = w.point(u, v);
     this.emit({ t: 'blow', b, big: r > 0.2, at: p });
-    if (r > 0.2) this.nav.mend(p, r);
+    if (r > 0.2) this.nav.mend(p, r, true);
   }
 
   chip(w: Boards, k: number, n: number, by: number) {
