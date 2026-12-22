@@ -1494,6 +1494,11 @@ Each wheel has its own weight between the suspension and the give of its tyre, s
 the steering block in `CarSim.step`) only turn the wheel to the angle a bend settles at and wind it back when the tail comes round. `physics.mjs feel`
 measures what a driver notices by arrow keys (hunting, lift-off, power, flicks, mashed keys). The frame takes whole steps that end at the picture: never
 go back to a fixed step with a leftover, it judders.
+Handling (Settings): **Drift**, the default (`drifter()` in `sim.ts`: grips until the handbrake, or wheel and foot held together, let it go, then holds its angle;
+`physics.mjs drift`), or **Real car**, below. Rivals always drive the real one. Hitboxes (`hits.ts`) are outlines cut from each model at the height of a car, worked out
+beforehand: after changing a model run `node tools/passo/hits.mjs bake`, then `hits.mjs` to compare them with the models. Damage (`damage.ts`) crushes the car's own mesh
+where it was hit, takes off bumpers and mirrors, cracks the windscreen; it is for the eye only and does not slow the car.
+
 The car (`sim.ts`) is tuned to published road tests, not to taste: `node tools/passo/physics.mjs real` compares 0-60, 0-100, stopping and
 skidpad with the 911 Turbo S and DB11; `pad` is the test pad, `road <car> <place|all>` drives laps, `grid.mjs <place|all>` runs whole races.
 Tyres heat up and go off, brakes fade, loaded tyres give less, rain takes about a fifth of the grip. The hands hold an angle of the wheel, not a
