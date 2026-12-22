@@ -13,7 +13,7 @@ export interface Save {
   v: 2; club: string; year: number; week: number; stage: Stage; squads: Record<string, Player[]>; table: Record<string, Row>; rounds: [string, string][][];
   money: number; fans: number; up: Record<UpId, number>; market: Player[]; letter: number | null; seen: number[]; semis: [string, string][]; final: [string, string] | null; champ: string | null; cups: number; log: string[]; boost: number;
   /** this year's draft: the class, the order, and where it has got to */
-  rookies: Player[]; picks: Pick[]; at: number; owned: string[][]; gone: string[]; /** this Sunday's three dares */ dares: number[]; past: { year: number; w: number; l: number; end: string }[];
+  rookies: Player[]; picks: Pick[]; at: number; owned: string[][]; gone: string[]; /** this Sunday's three dares */ dares: number[]; /** my score and theirs, week by week */ res?: [number, number][]; past: { year: number; w: number; l: number; end: string }[];
 }
 export const UPS: { id: UpId; name: string; what: string; now: (l: number) => string }[] = [
   { id: 'stand', name: 'Stadium', what: 'Room for more people, more gate money and a louder ground', now: (l) => `$${25 + l * 14} at the gate on a home Sunday` },
@@ -167,7 +167,7 @@ export function finishWeek(s: Save, mine: [number, number] | null, used?: Player
   }
   s.boost = 0; s.dares = three();
   if (s.stage === 'season') {
-    for (const f of s.rounds[s.week]) { const r = f === g && mine ? mine : paper(s, f); record(s, f, r); if (f !== g) note(s, f, r); } s.week++; if (s.week >= WEEKS) { const t = standings(s); s.stage = 'semi'; s.semis = [[t[0].c.id, t[3].c.id], [t[1].c.id, t[2].c.id]]; }
+    for (const f of s.rounds[s.week]) { const r = f === g && mine ? mine : paper(s, f); record(s, f, r); if (f !== g) note(s, f, r); else (s.res ??= [])[s.week] = f[0] === s.club ? [r[0], r[1]] : [r[1], r[0]]; } s.week++; if (s.week >= WEEKS) { const t = standings(s); s.stage = 'semi'; s.semis = [[t[0].c.id, t[3].c.id], [t[1].c.id, t[2].c.id]]; }
   } else if (s.stage === 'semi') { const w = s.semis.map((f) => { const r = f === g && mine ? mine : paper(s, f); if (f !== g) note(s, f, r); return r[0] > r[1] ? f[0] : f[1]; }); s.final = [w[0], w[1]]; s.stage = 'final'; } else if (s.stage === 'final') {
     const f = s.final!, r = f === g && mine ? mine : paper(s, f); if (f !== g) note(s, f, r); s.champ = r[0] > r[1] ? f[0] : f[1]; if (s.champ === s.club) { s.cups++; s.money += 120; res.pay += 120; s.fans = clamp(s.fans + 15, 5, 100); } const t = s.table[s.club]; s.past.unshift({ year: s.year, w: t.w, l: t.l, end: s.champ === s.club ? 'Won the Kettle' : f.includes(s.club) ? 'Lost the final' : s.semis.some((x) => x.includes(s.club)) ? 'Lost a semi-final' : 'Missed the playoffs' }); s.stage = 'over';
   }
@@ -203,5 +203,5 @@ export const expiring = (s: Save) => s.squads[s.club].filter((p) => (p.yrs ?? 1)
 /** the market takes anyone unsigned; then a new league year and draft day */
 export function toDraft(s: Save) {
   for (const p of expiring(s)) release(s, p); const t = standings(s).reverse().map((r) => r.c.id), semi = new Set(s.semis.flat()), ids = [...t.filter((x) => !semi.has(x)), ...t.filter((x) => semi.has(x) && x !== s.champ), ...(s.champ && semi.has(s.champ) ? [s.champ] : [])]; order(s, ids);
-  for (const p of s.squads[s.club]) p.yds = p.tds = p.tkl = p.int = p.gp = 0; Object.assign(s, { year: s.year + 1, week: 0, stage: 'draft', table: blank(), rounds: fixtures(), letter: null, seen: [], semis: [], final: null, champ: null, log: [] }); s.market = agents(s, rating(lineup(s))).concat(s.market).slice(0, 16); store(s);
+  for (const p of s.squads[s.club]) p.yds = p.tds = p.tkl = p.int = p.gp = 0; Object.assign(s, { year: s.year + 1, week: 0, res: [], stage: 'draft', table: blank(), rounds: fixtures(), letter: null, seen: [], semis: [], final: null, champ: null, log: [] }); s.market = agents(s, rating(lineup(s))).concat(s.market).slice(0, 16); store(s);
 }

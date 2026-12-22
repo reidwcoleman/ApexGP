@@ -43,7 +43,7 @@ const [spin, drop] = this.stand(w);
 
 /** a rival who really drives: the same car, tyres and road as the player's, with someone else's hands on the wheel */
 export class Racer extends Rival {
-  private acc = 0; private stuck = 0; private mood = 0; private mt = 0; inp: Input = { throttle: 0, brake: 0, steer: 0, hand: 0 }; lost = 0;
+  private stuck = 0; private mood = 0; private mt = 0; inp: Input = { throttle: 0, brake: 0, steer: 0, hand: 0 }; lost = 0;
   constructor(mesh: CarMesh, path: Path, name: string, skill: number, public sim: CarSim) { super(mesh, path, name, skill, 0); sim.assist = 1; }
   /** onto the road at s, d */
   set(s: number, d: number, v = 0) { const q = this.path.at(s, d); this.sim.place(q.x, q.z, Math.atan2(q.tx, q.tz), v); this.s = s; this.d = d; this.dv = 0; this.v = v; this.x = q.x; this.z = q.z; this.y = this.sim.y; this.yaw = this.sim.yaw; }
@@ -60,7 +60,7 @@ export class Racer extends Rival {
     /* running wide of the line on the outside of a bend: breathe off until the nose comes back */ { const kn = p.samp(p.k, this.s + 4 + v * .15), out = Math.abs(kn) > .0025 ? (this.d - p.samp(p.line, this.s) * .92 - this.pass) * -Math.sign(kn) : 0, edge = Math.abs(this.d) - (ROAD_W - .9), wide = Math.max(out - 1.1, edge > 0 && this.d * -Math.sign(kn) > 0 ? edge + .4 : 0); if (wide > 0 && v > 9) { I.throttle = Math.min(I.throttle, clamp(1 - wide * .75, .05, 1)); if (wide > 1.6 && I.brake < .2 && v > vt * .9) I.brake = .2; } }
     // off the road, or facing a wall: back out, or be put back
     this.stuck = go && c.speed < 2.2 ? this.stuck + dt : Math.max(0, this.stuck - dt * 2); if (this.stuck > 1.3 && this.stuck < 3) { I.throttle = 0; I.brake = 1; I.reverse = true; I.steer = -I.steer; } this.lost = go && (Math.abs(f.d) > ROAD_W + 14 || c.flipped > .8) ? this.lost + dt : 0; if (this.stuck > 5 || this.lost > 2.5) { this.set(this.s, clamp(this.d, -half, half), 12); this.stuck = this.lost = 0; }
-    this.acc += dt; const h = 1 / 120; while (this.acc > h) { c.step(h, I); this.acc -= h; }
+    { const n = Math.max(1, Math.round(dt * 120)), h = dt / n; for (let k = 0; k < n && dt > 0; k++) c.step(h, I); }
     this.x = c.x; this.y = c.y; this.z = c.z; this.vx = c.vx; this.vz = c.vz; this.yaw = c.yaw; this.steer = c.steer; this.brake = c.brk > .06; this.v = c.v;
   }
   override real = true;
