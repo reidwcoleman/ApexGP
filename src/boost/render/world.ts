@@ -66,6 +66,8 @@ export const WORLD_U = {
   /** four soft noises in one small tile, 32 cells across (what Chromebook mode reads in place of working
    * noise out from hashes: one look-up for some sixty instructions) */
   uNoise: { value: noiseTile() as THREE.Texture },
+  /** the grass: each blade's colour as a share of the turf's own, over 3.2 (80: the same) */
+  uTurf: { value: blankTex(80, 80, 80) as THREE.Texture },
 };
 
 function noiseTile(): THREE.DataTexture {
@@ -192,6 +194,13 @@ export async function loadWorlds(base: string): Promise<void> {
     t.anisotropy = lean ? 1 : 4;
     TEX[n] = t;
   };
+  // (the turf, seamless: see blender/boostturf.py)
+  const turf = async () => {
+    const t = await tl.loadAsync(`${base}turf.webp`);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = lean ? 1 : 8;
+    WORLD_U.uTurf.value = t;
+  };
   const map = async (m: MapId) => void FILES.set(m, await packed(`${base}${m}${lean ? '_low' : ''}.bin`));
   // (a world that won't load leaves its pitch under an empty sky rather than no game at all)
   const soft = (p: Promise<unknown>, what: string) => p.catch((e) => console.warn(`[boost] ${what} did not load`, e));
@@ -200,6 +209,7 @@ export async function loadWorlds(base: string): Promise<void> {
     soft(tex('leaves', true), 'leaves'),
     soft(tex('signs', true), 'signs'),
     soft(tex('road', false), 'road'),
+    soft(turf(), 'turf'),
     soft(new THREE.ImageLoader().loadAsync(`${base}facades${lean ? '_s' : ''}.webp`).then(facades), 'facades'),
   ]);
   if (TEX.road) WORLD_U.uRoad.value = TEX.road;

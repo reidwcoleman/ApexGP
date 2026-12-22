@@ -4,9 +4,10 @@ import { Controls, keyName } from './input.ts';
 import { chromebook } from '../core/chromebook';
 import { Lobbies } from './lobbies.ts';
 import { botPlan, Guest2, Host, teamLook, makeCode, okAlt, packInputs, quant, type CtlMsg, type LobbyPlayer, type LobbyState } from './net.ts';
-import { buildArena, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
+import { buildArena, leanLight, TRACK_U, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
 import { WORLD_U } from './render/world.ts';
 import { Wear } from './render/wear.ts';
+import { Tracks } from './render/tracks.ts';
 import { buildPodium, PODIUM_H } from './render/podium.ts';
 import { asMap, asPick, asTime, lightFor, mapFor, MAPS, raining, rollWeather, timeFor, TIMES, WEATHERS, type MapId, type TimeId, type WeatherId, type WeatherPick } from './render/looks.ts';
 import { Lightning } from './render/weather.ts';
@@ -128,6 +129,8 @@ export class Game {
   private prev: { p: V3; q: THREE.Quaternion }[] = [];
   /** the turf's memory of tyres and the ball (not in Chromebook mode) */
   private wear: Wear | null = null;
+  /** the tyres' marks on the pitch, in every mode */
+  private readonly tracks: Tracks;
   private wheelPrev: THREE.Vector3[][] = [];
   private ballPrev: THREE.Vector3 | null = null;
   /** snow on the pitch: the wheels throw it up */
@@ -227,7 +230,10 @@ export class Game {
       this.wear = new Wear(this.stage.quality);
       this.wear.clear(this.stage.renderer);
     }
+    this.tracks = new Tracks(this.stage.lean, TRACK_U, this.stage.lean ? { BB_GRADE: '' } : {});
+    if (!this.stage.lean) this.tracks.mesh.onBeforeRender = (_r, scene) => leanLight(scene as THREE.Scene);
     this.stage.scene.add(this.arena.root, this.field);
+    this.field.add(this.tracks.mesh);
     this.stage.scene.add(this.ballPin);
     this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.marker, this.fx.group, this.gfx.group, this.podium.group, this.ribbonBatch.mesh);
     if (this.stage.lean) this.field.add(carShadows(), carFlames());
@@ -332,6 +338,7 @@ export class Game {
     this.dayK = t.day;
     this.dropCol.setRGB(0.75, 0.8, 0.88).multiplyScalar((0.55 + 0.45 * Math.min(1, t.day * 1.5)) * 0.5);
     this.realTurf = m.theme.pattern < 3.5;
+    this.tracks.clear();
     if (this.wear) {
       this.wear.snow = this.snowy;
       this.wear.clear(this.stage.renderer);
@@ -558,7 +565,9 @@ export class Game {
    * ball rolling flattens a wider track, and the jets blow the grass back behind a boosting car */
   private scuff(dt: number): void {
     const w = this.world;
-    const wear = this.wear!;
+    const wear = this.wear;
+    const tk = this.tracks;
+    const now = this.time;
     const ok = !this.paused && w.phase !== 'replay' && !(this.inGarage);
     const p = new THREE.Vector3();
     for (let i = 0; i < w.cars.length; i++) {
@@ -567,6 +576,7 @@ export class Game {
       const prev = (this.wheelPrev[i] ??= []);
       if (!ok || !c.alive || !v || !v.group.visible) {
         prev.length = 0;
+        if (i < 8) for (let k = 0; k < 4; k++) tk.lift(i * 4 + k, now);
         continue;
       }
       const sp = c.vel.len();
@@ -584,9 +594,13 @@ export class Game {
         const down = c.wheelContact[k] && p.z < 30;
         if (down && last && last.distanceToSquared(p) < 400 * 400) {
           // (the back wheels bite harder in a slide)
-          // (a light track like the real game's, never dug down to the soil: SLIDE_MARK keeps the scuff in
-          // the pale, bruised range of the turf shader)
-          wear.add({ ax: last.x, ay: last.y, bx: p.x, by: p.y, hw: 10, skid: skid * SLIDE_MARK * (v.frontWheel(k) ? 0.6 : 1), flat });
+          // (the blades the wheel runs over: laid flat, torn short by a slide)
+          wear?.add({ ax: last.x, ay: last.y, bx: p.x, by: p.y, hw: 10, skid: skid * SLIDE_MARK * (v.frontWheel(k) ? 0.6 : 1), flat });
+        }
+        // (rolling straight the front wheels' tracks lie under the back ones')
+        if (i < 8) {
+          if (down && (skid > 0.05 || !v.frontWheel(k))) tk.lay(i * 4 + k, p.x, p.y, 7.5, sp > 60 ? skid * (v.frontWheel(k) ? 0.7 : 1) : 0, now);
+          else tk.lift(i * 4 + k, now);
         }
         if (down) (prev[k] ??= new THREE.Vector3()).copy(p);
         else prev[k] = undefined as unknown as THREE.Vector3;
@@ -648,7 +662,7 @@ export class Game {
         const q = v.group.quaternion;
         const a = new THREE.Vector3(-60, 0, 0).applyQuaternion(q).add(v.group.position);
         const b = new THREE.Vector3(-230, 0, 0).applyQuaternion(q).add(v.group.position);
-        wear.add({ ax: a.x, ay: a.y, bx: b.x, by: b.y, hw: 46, skid: 0, flat: 0.55 });
+        wear?.add({ ax: a.x, ay: a.y, bx: b.x, by: b.y, hw: 46, skid: 0, flat: 0.55 });
       }
     }
     const bp = this.ball.mesh.visible ? this.ball.mesh.position : null;
@@ -669,10 +683,11 @@ export class Game {
       this.ballVz = bv.z;
     }
     if (ok && bp && bp.z < 110) {
-      if (this.ballPrev && this.ballPrev.distanceToSquared(bp) < 600 * 600 && this.ballPrev.distanceToSquared(bp) > 1) wear.add({ ax: this.ballPrev.x, ay: this.ballPrev.y, bx: bp.x, by: bp.y, hw: 34, skid: 0, flat: 0.7 });
+      if (this.ballPrev && this.ballPrev.distanceToSquared(bp) < 600 * 600 && this.ballPrev.distanceToSquared(bp) > 1) wear?.add({ ax: this.ballPrev.x, ay: this.ballPrev.y, bx: bp.x, by: bp.y, hw: 34, skid: 0, flat: 0.7 });
       (this.ballPrev ??= new THREE.Vector3()).copy(bp);
     } else this.ballPrev = null;
-    wear.update(this.stage.renderer, dt);
+    wear?.update(this.stage.renderer, dt);
+    tk.update(now, { deck: this.realTurf ? 0 : 1, snow: this.snowy ? 1 : 0 });
   }
 
   private enterMatch(): void {
@@ -701,6 +716,7 @@ export class Game {
     this.ui.hideEnd();
     // (a fresh pitch for every match)
     this.wear?.clear(this.stage.renderer);
+    this.tracks.clear();
     this.wheelPrev = [];
     this.ballPrev = null;
     this.ui.pause(false);
@@ -2228,7 +2244,7 @@ export class Game {
     this.stage.flash.intensity = this.flashK * this.flashK * 6000;
     const nearGoal = THREE.MathUtils.smoothstep(Math.abs(w.ball.pos.y), 2500, 5000);
     this.excite = Math.max(this.excite - dt * 0.25, nearGoal * 0.5);
-    if (this.wear) this.scuff(dt);
+    this.scuff(dt);
     // Heatseeker: the hunted net pulses, the ball burns, the bar under the score follows it
     {
       const live = w.heatOn && w.phase === 'play' && this.mode !== 'attract';

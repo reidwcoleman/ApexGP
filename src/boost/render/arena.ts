@@ -52,6 +52,7 @@ const TH = {
   uCityOn: WORLD_U.uCityOn,
   uRoad: WORLD_U.uRoad,
   uNoise: WORLD_U.uNoise,
+  uTurf: WORLD_U.uTurf,
   /** rain: how soaked the pitch is (0 dry … 1 a storm's), and the clock its splashes run on */
   uWet: { value: 0 },
   /** what's driven over the turf (see wear.ts) */
@@ -66,6 +67,7 @@ ${chromebook() ? '#define BB_LEAN' : ''}
 uniform float uDay;
 uniform vec3 uPitchA, uPitchB, uLine, uWall, uGlass, uSeat, uTrim;
 uniform float uPattern, uLineGlow, uFrost, uClock, uCityK, uCityOn;
+uniform sampler2D uTurf;
 uniform sampler2D uShade, uRoad;
 uniform samplerCube uCity;
 uniform sampler2D uWear;
@@ -156,7 +158,7 @@ const turfToneGLSL = (nz: string) => /* glsl */ `{
     // (living grass: yellow-green, not the blue-green of paint; full mode a deeper, less neon green,
     // the way a real pitch looks on a broadcast)
     #ifdef BB_LEAN
-    col *= vec3(1.2, 0.97, 0.7);
+    col *= vec3(1.13, 0.9, 0.56);
     #else
     col *= vec3(1.1, 0.9, 0.45);
     #endif
@@ -172,7 +174,7 @@ const turfToneGLSL = (nz: string) => /* glsl */ `{
       tl = dot(col, vec3(0.2126, 0.7152, 0.0722));
     }
     #ifdef BB_LEAN
-    col = mix(vec3(tl), col, 0.86);
+    col = mix(vec3(tl), col, 0.81);
     #else
     col = mix(vec3(tl), col, 0.8);
     #endif
@@ -442,6 +444,7 @@ function pitch(): THREE.Mesh {
     float band;
     vec3 col;
     float bbH = 0.0;
+    vec3 bbTf = vec3(1.0);
     float stripeK = 1.0;
     {
       float pw = 18.0 + fw;
@@ -462,16 +465,11 @@ function pitch(): THREE.Mesh {
       col *= mix(0.84 + 0.32 * n, 0.94 + 0.12 * n, synth);
       if (synth < 0.5) ${turfToneGLSL('bbNoise')}
       #ifndef BB_LEAN
-      float o1 = (bbNoise(P * 0.21) - 0.5) * (1.0 - smoothstep(4.0, 10.0, fw));
-      float o2 = (bbNoise(P * vec2(0.9, 0.7) + 17.0) - 0.5) * (1.0 - smoothstep(1.2, 3.0, fw));
-      float o3 = (bbNoise(P * vec2(2.9, 2.2) + 41.0) - 0.5) * (1.0 - smoothstep(0.4, 1.0, fw));
-      float blades = (o1 * 0.5 + o2 * 0.8 + o3) * (1.0 - synth);
-      col *= 1.0 + blades * 0.28;
-      // sunlit tips here and there
-      float tip = smoothstep(0.8, 0.95, bbNoise(P * 1.7 + 5.0)) * (1.0 - smoothstep(1.0, 2.5, fw)) * (1.0 - synth);
-      col = mix(col, col * vec3(1.14, 1.16, 1.0), tip * 0.35);
+      // (the blades themselves, from a square of real modelled turf: blender/boostturf.py)
+      bbTf = texture2D(uTurf, P / 320.0, -0.5).rgb * 3.2;
+      col *= mix(bbTf, vec3(1.0), synth);
       // the blades' relief for the light (not on the goals' floors)
-      bbH = blades * 0.0035 * (1.0 - step(${ARENA.Y.toFixed(1)}, abs(P.y)) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)}));
+      bbH = (bbTf.g - 1.0) * 0.004 * (1.0 - synth) * (1.0 - smoothstep(0.8, 3.0, fw)) * (1.0 - step(${ARENA.Y.toFixed(1)}, abs(P.y)) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)}));
       #define BB_NRM
       #endif
       // (never cancelling the stripes out: they read from every end, just stronger along the cut)
@@ -601,7 +599,7 @@ function pitch(): THREE.Mesh {
     // (full mode: real line paint: a touch green from the blades it's sprayed on, the mown stripes
     // showing through it, the light stripe's sheen and the dark one's shade, and a bit of the grass
     // texture; never brighter than chalk)
-    vec3 paintC = lineC * wear * vec3(0.86, 0.9, 0.82) * mix(1.0, stripeK, 0.7);
+    vec3 paintC = lineC * wear * vec3(0.86, 0.9, 0.82) * mix(1.0, stripeK, 0.7) * mix(vec3(1.0), 0.6 + 0.4 * bbTf, 1.0 - synth);
     col = mix(col, paintC, L * mix(0.92, 0.6, uLineGlow) * paintK);
     #endif
     col = mix(col, team * 1.2, bnd);
@@ -613,8 +611,7 @@ function pitch(): THREE.Mesh {
     col *= 1.0 + (gustS * 0.075 + wave * gustS * 0.05) * (1.0 - synth) * smoothstep(-0.2, 0.6, dot(vd.xy, vec2(0.85, 0.5)) + 0.4);
     #endif
     // what's been driven over it: blades laid flat (a sheen looking along the way they lie, shade
-    // against it), and where a tyre slid, torn turf, darker and browner, soil in the worst of it
-    // (rubber on the synthetic turf)
+    // against it). The tyres' own marks are strips laid over this: see tracks.ts
     float wearSk = 0.0, wearFl = 0.0;
     if (uWearOn > 0.5) {
       vec4 wr = texture2D(uWear, P / vec2(${WEAR_SPAN[0].toFixed(1)}, ${WEAR_SPAN[1].toFixed(1)}) + 0.5);
@@ -629,27 +626,6 @@ function pitch(): THREE.Mesh {
       // against it, like the mower's stripes)
       col *= 1.0 + fl * (0.02 + 0.3 * al) * (1.0 - synth);
       col = mix(col, col * vec3(1.04, 1.03, 0.94), fl * max(al, 0.0) * 0.4 * (1.0 - synth));
-      // (the rest only where a tyre slid: most of the pitch skips it)
-      if (sk > 0.002) {
-      // (a scuff is lighter round its edge, where the blades are only bruised and lie over pale)
-      float bruise = smoothstep(0.02, 0.15, sk) * (1.0 - smoothstep(0.24, 0.5, sk));
-      col = mix(col, col * vec3(1.28, 1.2, 0.74), bruise * 0.6 * (1.0 - synth));
-      // torn: the blades shredded, yellowed and darker, the thatch showing
-      vec3 torn = mix(col * vec3(0.82, 0.64, 0.32), col * 0.45, synth);
-      col = mix(col, torn, smoothstep(0.2, 0.5, sk) * 0.9);
-      // soil: dug out where a tyre slid hardest, darker and wet at the heart of it, crumbs of it and
-      // bits of torn turf lying in it
-      float sn = bbNoise(P * 0.3);
-      float soilK = smoothstep(0.42, 0.85, sk);
-      vec3 soilC = vec3(0.2, 0.14, 0.08) * mix(0.55, 1.0, uDay) * (0.75 + 0.45 * sn);
-      soilC = mix(soilC, soilC * vec3(0.62, 0.6, 0.62), smoothstep(0.8, 1.0, sk));
-      float crumb = step(0.72, bbNoise(P * 0.9 + 11.0)) * (1.0 - smoothstep(1.0, 3.0, fw));
-      soilC = mix(soilC, col * vec3(0.8, 0.85, 0.5), crumb * 0.6);
-      vec3 soil = mix(soilC, vec3(0.018), synth);
-      col = mix(col, soil, soilK * 0.85 * (1.0 - L * 0.5));
-      // (the gouge sits below the turf, its crumbs rough)
-      bbH += ((sn - 0.5) * 0.006 - 0.006) * soilK + (bbNoise(P * 0.4) - 0.5) * 0.003 * smoothstep(0.2, 0.6, sk);
-      }
     }
     // the pitch under snow. Deeper toward the walls and in long drifts the wind has laid
     // across it, bluer in the hollows; the lines brushed clear for the game (the turf and the paint
@@ -743,7 +719,7 @@ function pitch(): THREE.Mesh {
       col = mix(col, bbGoalFloor(P, aa), gIn);
     }
     // under the blades (round the camera, where they grow): the darker thatch down among the roots
-    float thatch = (1.0 - smoothstep(825.0, 1500.0, distance(P, camSim.xy))) * (1.0 - synth) * smoothstep(20.0, 140.0, -(oct + ${R.toFixed(1)})) * step(abs(P.y), ${ARENA.Y.toFixed(1)});
+    float thatch = (1.0 - smoothstep(330.0, 600.0, distance(P, camSim.xy))) * (1.0 - synth) * smoothstep(20.0, 140.0, -(oct + ${R.toFixed(1)})) * step(abs(P.y), ${ARENA.Y.toFixed(1)});
     col = mix(col, col * vec3(0.62, 0.6, 0.48), thatch * 0.55 * (1.0 - snowK));
     // the trees' long shadows from a low sun: out of the direct light, lit by the blue of the sky
     col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vec3(P, 0.0)) * (1.0 - gIn));
@@ -930,12 +906,17 @@ const LP = {
   uKeyD: { value: new THREE.Vector3(0, 0, 1) },
   uGr: GRADE_U,
 };
+/** what the tyre tracks read (tracks.ts): the turf, the noise, the snow's layout, the light on flat ground */
+export const TRACK_U = { uTurf: TH.uTurf, uNoise: TH.uNoise, uSnowMap: { get value() { return uSnow.uSnowMap.value; } } as THREE.IUniform, uFlat: LP.uFlat, uDay, uGr: GRADE_U };
 const tmpC = new THREE.Color();
+const tmpD = new THREE.Vector3();
 /** the scene's lights boiled down for the plain shaders of Chromebook mode */
-function leanLight(scene: THREE.Scene): void {
+export function leanLight(scene: THREE.Scene): void {
   LP.uHemiS.value.setRGB(0, 0, 0);
   LP.uHemiG.value.setRGB(0, 0, 0);
   LP.uKeyC.value.setRGB(0, 0, 0);
+  LP.uFlat.value.setRGB(0, 0, 0);
+  let best = 0;
   for (const o of scene.children) {
     const l = o as THREE.Light;
     if (!l.isLight || !l.visible) continue;
@@ -945,12 +926,17 @@ function leanLight(scene: THREE.Scene): void {
       LP.uHemiG.value.add(tmpC.copy((l as THREE.HemisphereLight).groundColor).multiplyScalar(k));
     } else if ((l as THREE.DirectionalLight).isDirectionalLight && l.intensity > 0) {
       const d = l as THREE.DirectionalLight;
-      LP.uKeyD.value.set(d.position.x - d.target.position.x, -(d.position.z - d.target.position.z), d.position.y - d.target.position.y).normalize();
+      tmpD.set(d.position.x - d.target.position.x, -(d.position.z - d.target.position.z), d.position.y - d.target.position.y).normalize();
+      // (a low sun scrapes along the ground and leaves it near black: it's given a little more than it's due)
+      LP.uFlat.value.add(tmpC.copy(l.color).multiplyScalar(k * Math.max(0.42, tmpD.z)));
+      // (the ramps' key light: the strongest there is)
+      if (k <= best) continue;
+      best = k;
+      LP.uKeyD.value.copy(tmpD);
       LP.uKeyC.value.copy(l.color).multiplyScalar(k);
     }
   }
-  // (a low sun scrapes along the ground and leaves it near black: it's given a little more than it's due)
-  LP.uFlat.value.copy(LP.uKeyC.value).multiplyScalar(Math.max(0.42, LP.uKeyD.value.z)).add(LP.uHemiS.value);
+  LP.uFlat.value.add(LP.uHemiS.value);
 }
 
 const TEAMS = `vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}), vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)})`;
@@ -1007,9 +993,11 @@ function leanPitch(): THREE.Mesh {
       float al = uPattern < 1.5 ? vd.x * 0.6 + vd.y * 0.6 : vd.y;
       col *= 1.0 + (0.07 + 0.11 * abs(al)) * (A.a * 2.0 - 1.0) * turf;
       // the grain close in, finer than the bake
-      vec4 gr = texture2D(uNoise, P * 0.012);
+      // (grass: the blades themselves, one look-up, as sharp as the screen can show; the deck: its grit)
+      vec4 gr = turf > 0.5 ? texture2D(uTurf, P / 320.0, -1.0) : texture2D(uNoise, P * 0.012);
       float inG = step(${Y.toFixed(1)}, abs(P.y));
-      col *= 0.8 + 0.4 * mix(mix(gr.r, gr.g * gr.b * 2.0, 0.5), 0.5, inG);
+      vec3 tf = turf > 0.5 ? 0.12 + gr.rgb * 2.816 : vec3(0.8 + 0.4 * mix(gr.r, gr.g * gr.b * 2.0, 0.5));
+      col *= mix(tf, vec3(1.0), inG);
       // the lines, sharp from their distances
       float aa = min(fwidth(P.x) * 1.2 + 0.8, 58.0);
       float dl = (B.r - 0.5) * 128.0;
@@ -1019,28 +1007,19 @@ function leanPitch(): THREE.Mesh {
       float bnd = 1.0 - smoothstep(22.0 - aa, 22.0 + aa, B.b * 128.0);
       float gl = (1.0 - smoothstep(30.0 - aa, 30.0 + aa, abs(abs(P.y) - ${Y.toFixed(1)}))) * step(abs(P.x), ${G.toFixed(1)});
       vec3 lineC = mix(uLine, mix(uLine, team * vec3(1.15, 1.55, 1.15), smoothstep(0.0, 420.0, abs(P.y))), uCityK);
-      col = mix(col, lineC * vec3(0.93, 0.94, 0.91) * (0.86 + 0.18 * gr.g), L * mix(0.92, 0.6, uLineGlow));
+      col = mix(col, lineC * vec3(0.93, 0.94, 0.91) * (turf > 0.5 ? 0.62 + 0.36 * tf : vec3(0.95)), L * mix(0.92, 0.6, uLineGlow));
       col = mix(col, team * 1.2, bnd);
       float snowK = 0.0;
-      // what the match has done to it
-      vec4 wr = uWearOn > 0.5 ? texture2D(uWear, P / vec2(${WEAR_SPAN[0].toFixed(1)}, ${WEAR_SPAN[1].toFixed(1)}) + 0.5) * (1.0 - inG) : vec4(0.0);
-      float sk = clamp(wr.r, 0.0, 1.0), fl = clamp(wr.g, 0.0, 1.0);
-      float lay = dot(vd.xy, wr.ba) / max(wr.g, 1e-3);
-      col *= 1.0 + fl * (0.02 + 0.3 * lay) * turf;
-      col = mix(col, mix(col * vec3(0.82, 0.64, 0.32), col * 0.45, uCityK), smoothstep(0.2, 0.5, sk) * 0.9);
-      col = mix(col, mix(vec3(0.2, 0.14, 0.08) * mix(0.55, 1.0, uDay) * (0.75 + 0.45 * gr.b), vec3(0.018), uCityK), smoothstep(0.42, 0.85, sk) * 0.85 * (1.0 - L * 0.5));
       if (uFrost > 0.5) {
         // (the layout under snow is baked too: see pitch())
         vec4 sn = texture2D(uSnowMap, uv);
         col = mix(col, vec3(0.62, 0.68, 0.74) * mix(0.6, 1.0, uDay), sn.a * 0.6 * (1.0 - L));
-        float rut = smoothstep(0.04, 0.45, fl);
-        float cover = sn.r * (1.0 - smoothstep(0.35, 0.85, sk) * 0.9);
+        float cover = sn.r;
         snowK = smoothstep(0.12, 0.5, cover);
-        float frost = sn.b * (1.0 - smoothstep(0.05, 0.4, fl) * 0.85);
+        float frost = sn.b;
         col = mix(col, mix(col * 1.1, vec3(0.42, 0.5, 0.52) * mix(0.75, 1.0, uDay), 0.5), frost * 0.55 * (1.0 - snowK));
         vec3 snowC = vec3(0.6, 0.63, 0.68) * (0.78 + 0.34 * sn.g) * (0.94 + 0.12 * gr.r) * mix(0.8, 1.0, uDay);
         snowC = mix(snowC * vec3(0.7, 0.8, 1.0), snowC, smoothstep(0.2, 0.75, sn.g + 0.175));
-        snowC = mix(snowC, vec3(0.3, 0.34, 0.4) * mix(0.8, 1.0, uDay), rut * 0.75);
         col = mix(col, col * vec3(0.7, 0.78, 0.82) + vec3(0.03, 0.035, 0.04), smoothstep(0.0, 0.12, cover) * (1.0 - snowK) * (1.0 - L));
         col = mix(col, snowC, snowK);
       }
@@ -1072,9 +1051,10 @@ function leanPitch(): THREE.Mesh {
         em *= 1.0 - snowK;
       } else if (wk > 0.0) {
         // (on grass, the sky in the puddles)
-        float pud = smoothstep(0.62, 0.68, B.g) * wk * (1.0 - L);
+        // (the blades stand up through it)
+        float pud = smoothstep(0.6, 0.7, B.g) * wk * (1.0 - L) * (1.0 - 0.75 * smoothstep(0.7, 1.5, tf.g));
         float q = 1.0 + min(vd.z, 0.0);
-        em = fogColor * (0.06 + 0.7 * q * q * q) * (pud * 0.8 + 0.12 * wk);
+        em = fogColor * (0.05 + 0.5 * q * q * q) * (pud * 0.8 + 0.12 * wk);
         col *= 1.0 - 0.5 * pud;
       }
       float glowK = mix(1.0, 0.45, uDay);
@@ -1190,42 +1170,48 @@ function leanShell(uT: { value: number }): THREE.Group {
     -1,
   );
   const comb = { value: combTile() };
-  const glass = (ceil: boolean) => (cut: string) =>
+  // (the ceiling is in the same mesh: `up` says which)
+  const glass = (cut: string) =>
     leanMat(
-      'vL = mvPosition.xyz;' + (ceil ? 'vN = normalMatrix * vec3(0.0, 0.0, -1.0);' : 'vN = normalMatrix * normal;'),
-      /* glsl */ `uniform sampler2D uComb; uniform float uTime; uniform vec4 uNear[9];
+      // (its sheen toward grazing angles and its slow pulse, a corner at a time: it covers half the screen)
+      `float q = 1.0 - min(abs(dot(normalize(normalMatrix * normal), normalize(mvPosition.xyz))), 1.0);
+       float up = step(${(ARENA.Z + 0.25).toFixed(2)}, position.z);
+       vL = vec3(mix(q * q, 0.2, up), 0.5 + 0.5 * sin(uTime * 1.3 + uv.x * 0.002 - uv.y * 0.003), up);`,
+      /* glsl */ `uniform sampler2D uComb; uniform vec4 uNear[9];
         void main(){
           ${cut}
           vec3 team = mix(${TEAMS}, smoothstep(-3000.0, 3000.0, vSim.y));
-          vec2 W = ${ceil ? 'vSim.xy' : 'vec2(vBB.x, vSim.z)'};
+          vec2 W = vBB;
+          float up = vL.z;
           float comb = texture2D(uComb, W / vec2(${NET.toFixed(1)}, ${(NET * Math.sqrt(3)).toFixed(3)})).r;
-          float q = 1.0 - min(abs(dot(normalize(vN), normalize(vL))), 1.0);
-          float fres = q * q;
+          float fres = vL.x;
           // (round the ball: where it will meet the wall)
           float near = 1.0 - smoothstep(0.0, 620.0, distance(vSim, uNear[0].xyz));
           near *= near;
-          float pulse = 0.5 + 0.5 * sin(uTime * 1.3 + W.x * 0.002 - W.y * 0.003);
+          float pulse = vL.y;
           float night = mix(1.0, 0.45, uDay);
-          float lower = ${ceil ? '0.0' : '1.0 - smoothstep(900.0, 1100.0, W.y)'};
+          float lower = 1.0 - smoothstep(900.0, 1100.0, vSim.z);
           vec3 netC = mix(team, vec3(0.92, 0.95, 1.0), 0.45);
           vec3 col = mix(uGlass, team * 0.35 + 0.03, 0.25 + lower * 0.15) * mix(0.35, 1.0, uDay) + vec3(0.55, 0.62, 0.72) * fres * mix(0.25, 0.8, uDay) * mix(1.0, 0.55, uCityK);
           col = mix(col, netC * (0.75 + 0.35 * pulse * night), comb);
           col += mix(team, vec3(0.9, 0.95, 1.0), 0.2) * near * (0.25 + comb * 0.8);
-          float a = ${ceil ? '0.05' : '0.07 + lower * 0.05'} + fres * mix(0.5, 0.3, uCityK);
-          a = max(a * mix(0.35, 0.9, uCityK), comb * ${ceil ? '0.3' : '0.6'}) + near * (0.08 + comb * 0.2);
+          float a = 0.07 + lower * 0.05 - 0.02 * up + fres * mix(0.5, 0.3, uCityK);
+          a = max(a * mix(0.35, 0.9, uCityK), comb * (0.6 - 0.3 * up)) + near * (0.08 + comb * 0.2);
           gl_FragColor = vec4(col, min(a, 1.0));
           #include <fog_fragment>
         }`,
-      'varying vec3 vN;',
-      { transparent: true, depthWrite: false, side: ceil ? THREE.DoubleSide : THREE.BackSide },
+      'uniform float uTime;',
+      { transparent: true, depthWrite: false, side: THREE.BackSide },
       { uComb: comb, uTime: uT, uNear },
     );
-  both(shellGeometry(345, ARENA.Z + 1), glass(false), 5);
   const cg = new THREE.ShapeGeometry(new THREE.Shape(perimeter(0, 1e5).p.slice(0, -1).map(([x, y]) => new THREE.Vector2(x, y))));
   cg.translate(0, 0, ARENA.Z + 0.5);
-  const ceiling = new THREE.Mesh(cg, glass(true)(''));
-  ceiling.renderOrder = 5;
-  grp.add(ceiling);
+  const cp = cg.attributes.position;
+  for (let i = 0; i < cp.count; i++) {
+    cg.attributes.uv.setXY(i, cp.getX(i), cp.getY(i));
+    cg.attributes.normal.setXYZ(i, 0, 0, -1);
+  }
+  both(mergeGeometries([shellGeometry(345, ARENA.Z + 1), cg])!, glass, 5);
   grp.userData.uT = uT;
   return grp;
 }
@@ -1240,8 +1226,8 @@ const uSnow = {
 };
 
 /** real grass: blades of turf grown around the camera (instanced, placed by the shader from a grid
- * that follows the view, each blade fixed to its spot so nothing swims). Two layers: fine blades close
- * in, coarser ones further out, both fading into the mown surface beyond. Each blade is a curved strip
+ * that follows the view, each blade fixed to its spot so nothing swims), close in, fading into the
+ * mown surface beyond, whose picture is of the same blades. Each blade is a curved strip
  * folded along its midrib (so one half catches the sun and the other falls in shade), lets the sun
  * through when it's behind it, and takes the pitch's own colour (stripes, lines, team wash, frost)
  * with blade-to-blade variety and the odd dry tip. They lean with the mowing (each stripe the other
@@ -1352,18 +1338,6 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
   bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   bg.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0), 3));
   bg.setIndex(idx);
-  // the far layer's blades are a few pixels tall: a plain tapered strip (7 points, not 16) looks the
-  // same there and costs the vertex shader less than half
-  const far: number[] = [];
-  for (const t of [0, 0.45, 0.78]) {
-    const w = 0.5 * (1 - Math.pow(t, 1.6) * 0.82);
-    far.push(-w, 0, t, w, 0, t);
-  }
-  far.push(0, 0, 1);
-  const bgFar = new THREE.BufferGeometry();
-  bgFar.setAttribute('position', new THREE.Float32BufferAttribute(far, 3));
-  bgFar.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(far.length).fill(0), 3));
-  bgFar.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6]);
   const layers: { mesh: THREE.Mesh; uN: { value: number }; n: number[] }[] = [];
   const uOrigin = { value: new THREE.Vector2() };
   const uCam = { value: new THREE.Vector2() };
@@ -1587,8 +1561,8 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
     layers.push({ mesh: m, uN, n });
   };
   // (spacing cm, blade height, width, grid size at quality 0/1/2, fade-out radius)
-  make(4, 6.5, 1.5, [0, 160, 240], 600, bg);
-  make(10, 7.5, 2.4, [120, 190, 250], 1500, bgFar);
+  // (further off, the turf's own picture shows its blades: see uTurf)
+  make(4, 6.5, 1.5, [110, 160, 240], 600, bg);
   const setQuality = (q: number) => {
     for (const l of layers) {
       const n = l.n[Math.max(0, Math.min(2, q))];
@@ -1787,7 +1761,7 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
   const Y = ARENA.Y * sideSign;
   const lean = chromebook();
   const end = sideSign as 1 | -1;
-  const box = goalBox(end);
+  const box = goalBox(end, 8, !lean);
   // seen from outside (a camera riding the back wall beside or behind the goal), whatever stands between
   // it and the pitch goes, like the arena's walls
   const oneWay = /* glsl */ `{
@@ -1999,14 +1973,14 @@ function leanPads(): ReturnType<typeof pads> {
   const uPad = { value: new Float32Array(N) };
   const uT = { value: 0 };
   const HOT = `vec3(${PAD_HOT.r.toFixed(3)}, ${PAD_HOT.g.toFixed(3)}, ${PAD_HOT.b.toFixed(3)})`;
-  const lathe = (R: number, h: number, rr: number) => new THREE.LatheGeometry([[0.001, h - 3], [rr, h], [R - 4, h - 1], [R + 4, 0]].map(([x, y]) => new THREE.Vector2(x, y)), 12).rotateX(Math.PI / 2);
+  const lathe = (R: number, h: number, rr: number) => new THREE.LatheGeometry([[0.001, h - 3], [rr, h], [R - 4, h - 1], [R + 4, 0]].map(([x, y]) => new THREE.Vector2(x, y)), 16).rotateX(Math.PI / 2);
   const rim = (R: number, n: number, z: number) => mergeGeometries(Array.from({ length: n }, (_, k) => {
     const a = (k / n) * Math.PI * 2;
     return new THREE.PlaneGeometry(R * 0.32, 5).rotateZ(a + Math.PI / 2).translate(Math.cos(a) * R, Math.sin(a) * R, z + 1.5);
   }))!;
-  const big = [[lathe(176, 12, 118), 0], [rim(150, 8, 14), 1], [new THREE.IcosahedronGeometry(52, 1), 2]] as const;
-  const small = [[lathe(108, 7, 66), 0], [rim(90, 6, 8.8), 1], [new THREE.CylinderGeometry(30, 34, 9, 10).rotateX(Math.PI / 2), 3]] as const;
-  const disc = new THREE.CircleGeometry(1, 14);
+  const big = [[lathe(176, 12, 118), 0], [rim(150, 8, 14), 1], [new THREE.IcosahedronGeometry(52, 2), 2]] as const;
+  const small = [[lathe(108, 7, 66), 0], [rim(90, 6, 8.8), 1], [new THREE.CylinderGeometry(30, 34, 9, 12).rotateX(Math.PI / 2), 3]] as const;
+  const disc = new THREE.CircleGeometry(1, 18);
   const shellG = new THREE.IcosahedronGeometry(64, 1);
   const join = (of: (p: (typeof PADS)[number]) => (readonly [THREE.BufferGeometry, number])[]) =>
     mergeGeometries(PADS.flatMap((p, i) => of(p).map(([g, part]) => {
@@ -2021,7 +1995,7 @@ function leanPads(): ReturnType<typeof pads> {
   const turn = 'float an = uT * sp; mat2 rt = mat2(cos(an), sin(an), -sin(an), cos(an));';
   const solid = leanMat(
     `${live}
-     vec3 q = position, n = normal;
+     vec3 q = position, n = part < 0.5 ? -normal : normal;
      if (part > 1.5) {
        float sp = part < 2.5 ? 0.8 : 1.5; ${turn}
        q.xy = rt * q.xy; n.xy = rt * n.xy;
@@ -2029,16 +2003,19 @@ function leanPads(): ReturnType<typeof pads> {
      }
      mvPosition = modelViewMatrix * vec4(q + vec3(aPad.xy, 0.0), 1.0);
      vec3 li = mix(uHemiG, uHemiS, 0.5 + 0.5 * n.z) + uKeyC * max(dot(n, uKeyD), 0.0);
-     vL = part < 0.5 ? vec3(0.035, 0.041, 0.056) * li * 1.4
-       : part < 1.5 ? ${HOT} * (on > 0.5 ? 2.6 + 0.6 * sin(uT * 4.0 + aPad.z) : 0.35)
-       : part < 2.5 ? vec3(2.1, 0.9, 0.12) : vec3(1.0, 0.43, 0.05) * li + ${HOT} * 2.6;`,
+     vL = part < 0.5 ? vec3(0.075, 0.082, 0.1) * li
+       : part < 1.5 ? ${HOT} * vec3(1.0, 0.74, 0.5) * (on > 0.5 ? 1.7 + 0.3 * sin(uT * 4.0 + aPad.z) : 0.3)
+       : part < 2.5 ? vec3(1.35, 0.52, 0.04) * (0.8 + 0.4 * n.z) : (vec3(0.7, 0.3, 0.03) * li + ${HOT} * vec3(0.95, 0.72, 0.4)) * (0.75 + 0.35 * n.z);`,
     `void main(){ gl_FragColor = vec4(vL, 1.0); ${LEAN_TAIL} }`,
     '',
-    {},
+    // (the plates are turned on a lathe, inside out as three sees them)
+    { side: THREE.DoubleSide },
     { uPad, uT },
   );
   solid.vertexShader = solid.vertexShader.replace('void main(){', `${decl}\nvoid main(){`);
   const a = new THREE.Mesh(join((p) => (p.big ? [...big] : [...small])), solid);
+  // (before the pitch: the ground under the plates is never drawn)
+  a.renderOrder = -2.5;
   const add = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -2049,7 +2026,7 @@ function leanPads(): ReturnType<typeof pads> {
         vec3 q = position; vF = -1.0; vP = position; vU = position.xy;
         vS = vec3(on > 0.5 ? 1.0 : 1.0 - min(1.0, wait / (isBig ? 10.0 : 4.0)), on, aPad.z * 0.37);
         vec3 n = normal;
-        if (part < 4.5) { q.xy *= isBig ? 118.0 : 66.0; q.z = isBig ? 9.6 : 4.6; }
+        if (part < 4.5) { q.xy *= isBig ? 118.0 : 66.0; q.z = isBig ? 12.8 : 7.8; }
         else { float sp = 0.8; ${turn} q.xy = rt * q.xy; n.xy = rt * n.xy; q = q * on + vec3(0.0, 0.0, 120.0 + sin(uT * 2.2 + aPad.z) * 10.0); }
         vec4 mv = modelViewMatrix * vec4(q + vec3(aPad.xy, 0.0), 1.0);
         if (part > 4.5) vF = 1.0 - abs(dot(normalize(normalMatrix * n), normalize(mv.xyz)));

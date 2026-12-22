@@ -731,7 +731,8 @@ export class Stage {
       fog: false,
       uniforms: this.skyU,
       vertexShader: 'varying vec3 vP; void main(){ vP = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }',
-      fragmentShader: `${chromebook() ? '#define BB_LEAN' : ''}
+      // (Chromebook mode draws this into a cube once and keeps it, so it can afford all of it: see skyFaces)
+      fragmentShader: `
         uniform float uTime; uniform vec3 uSun; uniform vec3 uZen; uniform vec3 uHor; uniform vec3 uGlow; uniform vec3 uSunCol;
         uniform float uDisc; uniform float uCloud; uniform vec3 uCloudLit; uniform vec3 uCloudShade; uniform float uStars; uniform float uCity; uniform vec3 uMoon; uniform float uAurora; uniform float uRays;
         uniform float uDeck; uniform float uStorm; uniform float uMist; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
@@ -739,11 +740,12 @@ export class Stage {
         float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
         float n2(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
           return mix(mix(h21(i), h21(i+vec2(1,0)), u.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), u.x), u.y); }
-        #ifdef BB_LEAN
-        float fbm(vec2 p){ return n2(p) * 0.62 + n2(p * 2.03 + 7.1) * 0.38; }
-        #else
-        float fbm(vec2 p){ float a = 0.5, v = 0.0; for (int k = 0; k < 5; k++){ v += a*n2(p); p = p*2.03 + 7.1; a *= 0.5; } return v; }
-        #endif
+        float fbm(vec2 p){
+          #ifdef BB_CUBE
+          // (a sky that has to be redrawn as it rolls past: two octaves; one that's kept gets all of them)
+          if (uDeck >= 0.05) return n2(p) * 0.62 + n2(p * 2.03 + 7.1) * 0.38;
+          #endif
+          float a = 0.5, v = 0.0; for (int k = 0; k < 5; k++){ v += a*n2(p); p = p*2.03 + 7.1; a *= 0.5; } return v; }
         void main(){ vec3 d = normalize(vP); float h = d.y;
           float hp = max(h, 0.0);
           float sd = max(dot(d, uSun), 0.0);
@@ -795,7 +797,8 @@ export class Stage {
             float crat = fbm(mloc.xy * 900.0 + mloc.z * 300.0);
             c = mix(c, vec3(0.95, 0.94, 0.88) * (0.75 + 0.35 * crat) * 1.6, disc * uStars);
             c += vec3(0.5, 0.6, 0.85) * (pow(max(md, 0.0), 900.0) * 0.6 + pow(max(md, 0.0), 40.0) * 0.06) * uStars;
-            // a shooting star now and then
+            // a shooting star now and then (not in the kept sky)
+            #ifndef BB_CUBE
             float sid = floor(uTime / 7.0);
             float sk = fract(uTime / 7.0);
             vec3 s0 = normalize(vec3(h21(vec2(sid, 1.0)) - 0.5, 0.5 + 0.4 * h21(vec2(sid, 2.0)), h21(vec2(sid, 3.0)) - 0.5));
@@ -805,6 +808,7 @@ export class Stage {
             float along = clamp(dot(d - s0, seg) / dot(seg, seg), 0.0, sk * 3.0);
             float sdist = length(d - (s0 + seg * along));
             c += vec3(1.0) * (1.0 - smoothstep(0.0, 0.0025, sdist)) * smoothstep(sk * 3.0 - 0.5, sk * 3.0, along) * step(sk, 0.33) * uStars * 0.8;
+            #endif
           }
           // aurora: curtains of green and violet light rippling across the north of the sky
           #ifdef BB_LEAN
@@ -858,7 +862,7 @@ export class Stage {
           if (uDeck > 0.01) {
             vec2 dp = d.xz / max(h + 0.08, 0.04) * 0.85 + vec2(uTime * (0.012 + 0.05 * uStorm), uTime * 0.004);
             float dd = fbm(dp);
-            #ifdef BB_LEAN
+            #ifdef BB_CUBE
             float dd2 = dd;
             float scud = 0.0;
             #else
@@ -966,6 +970,8 @@ export class Stage {
       }
       sc.dirty = false;
     } else {
+      // (fair weather's clouds hang still: they'd take minutes to cross the sky, and not a pass is spent on them)
+      if (this.skyU.uDeck.value < 0.05 && this.skyU.uAurora.value < 0.01) return;
       // (not every frame: each strip is a pass of its own, which costs the browser more than the strip does)
       if (this.skyN++ % (this.skyU.uStorm.value > 0 ? 4 : 8)) return;
       rt.scissorTest = true;
@@ -984,8 +990,8 @@ const SCALE_KEY = 'boost.lean.scale';
 
 /** Chromebook mode's sky cube, texels a face (a face spans 90°: about a third of the screen's sharpness,
  * plenty for clouds, haze and a moon), and the strips each is redrawn in */
-const SKY_CUBE = 384;
-const SKY_STRIPS = 3;
+const SKY_CUBE = 448;
+const SKY_STRIPS = 4;
 
 /** lightning in the sky (needs d, h, az, cl: the cloud cover there, and the sky uniforms): the cloud lit from
  * inside, brightest round the strike, and the bolt itself, a forked line from the deck down behind the stands */

@@ -48,8 +48,9 @@ export interface GoalParts {
   glass: THREE.BufferGeometry;
 }
 
-/** the goal on end s (±1), in sim coordinates. n: steps of each curve (8 as the physics has them, 4 for Chromebooks) */
-export function goalBox(s: 1 | -1, n: 8 | 4 = 8): GoalParts {
+/** the goal on end s (±1), in sim coordinates. n: steps of each curve (8 as the physics has them); outer: with the faces only
+ * seen from outside the arena */
+export function goalBox(s: 1 | -1, n: 8 | 4 = 8, outer = true): GoalParts {
   const metal = triMesh(), frame = triMesh(), strip = triMesh(), lamp = triMesh(), glass = triMesh();
   type M = typeof metal;
   const vt = (m: M, p: V3) => m.vert(p[0], s * p[1], p[2]);
@@ -102,7 +103,7 @@ export function goalBox(s: 1 | -1, n: 8 | 4 = 8): GoalParts {
         continue;
       }
       quad(metal, at(i, a), at(i, b), at(i + 1, b), at(i + 1, a), f);
-      quad(metal, at(i, a, T), at(i, b, T), at(i + 1, b, T), at(i + 1, a, T), out);
+      if (outer) quad(metal, at(i, a, T), at(i, b, T), at(i + 1, b, T), at(i + 1, a, T), out);
       if (!solid(i, j - 1)) quad(metal, at(i, a), at(i, a, T), at(i + 1, a, T), at(i + 1, a), [-1, 0, 0]);
       if (!solid(i, j + 1)) quad(metal, at(i, b), at(i, b, T), at(i + 1, b, T), at(i + 1, b), [1, 0, 0]);
       const d: V3 = [0, prof[i + 1].y - prof[i].y, prof[i + 1].z - prof[i].z];
@@ -133,7 +134,7 @@ export function goalBox(s: 1 | -1, n: 8 | 4 = 8): GoalParts {
       for (let k = 0; k < n; k++) {
         const c = ring(i, k, 0);
         quad(metal, m(c), m(ring(i, k + 1, 0)), m(ring(i + 1, k + 1, 0)), m(ring(i + 1, k, 0)), m(away(c, 1)));
-        if (n === 8) quad(metal, m(ring(i, k, T)), m(ring(i, k + 1, T)), m(ring(i + 1, k + 1, T)), m(ring(i + 1, k, T)), m(away(c, -1)));
+        if (outer) quad(metal, m(ring(i, k, T)), m(ring(i, k + 1, T)), m(ring(i + 1, k + 1, T)), m(ring(i + 1, k, T)), m(away(c, -1)));
       }
     const slab = (p: V2[], walls = true) => {
       if (p.length < 3) return;
@@ -141,7 +142,7 @@ export function goalBox(s: 1 | -1, n: 8 | 4 = 8): GoalParts {
       const X = (v: V2, o: number) => metal.vert(sx * (S.GOAL_W + o), s * v[0], v[1]);
       for (let i = 1; i < p.length - 1; i++) {
         metal.tri(X(p[0], 0), X(p[i], 0), X(p[i + 1], 0), -sx, 0, 0);
-        metal.tri(X(p[0], T), X(p[i], T), X(p[i + 1], T), sx, 0, 0);
+        if (outer) metal.tri(X(p[0], T), X(p[i], T), X(p[i + 1], T), sx, 0, 0);
       }
       if (walls)
         p.forEach((a, i) => {
@@ -218,7 +219,7 @@ export function goalBox(s: 1 | -1, n: 8 | 4 = 8): GoalParts {
         const e0 = a.p(FRAME_W, 1.6), e1 = b.p(FRAME_W, 1.6), e2 = b.p(FRAME_W, -46), e3 = a.p(FRAME_W, -46);
         const c: V3 = [sx * 500, 5120, 300];
         quad(frame, e0, e1, e2, e3, [e0[0] - c[0], 0, e0[2] - c[2]]);
-        quad(frame, a.p(-6, -46), a.p(FRAME_W, -46), b.p(FRAME_W, -46), b.p(-6, -46), [0, 1, 0]);
+        if (outer) quad(frame, a.p(-6, -46), a.p(FRAME_W, -46), b.p(FRAME_W, -46), b.p(-6, -46), [0, 1, 0]);
       }
     }
     // the wing from its shoulder down to the boards: a beam, a line of light on it, mesh under it
