@@ -152,18 +152,29 @@ export class Shell {
     this.update(boards);
   }
 
-  /** build again whatever has changed */
-  update(boards: Boards[]) {
-    this.b.panels.all.forEach((p, k) => {
-      const was = this.parts[k];
-      if (was.rev === p.rev) return;
+  /** there are walls still to be built again */
+  behind = false;
+  private next = 0;
+  private readonly when: number[] = [];
+  /** build again whatever has changed, or the first few of them */
+  update(boards: Boards[], most = Infinity) {
+    const all = this.b.panels.all, now = performance.now();
+    let left = most;
+    this.behind = false;
+    // (a wall somebody is shooting up is built again a few times a second and not for every round, starting from where it left off)
+    for (let q = 0; q < all.length; q++) {
+      const k = (this.next + q) % all.length, p = all[k], was = this.parts[k];
+      if (was.rev === p.rev) continue;
+      if (left <= 0 || (most < Infinity && now - (this.when[k] ?? -1e9) < 140)) { this.behind = true; continue; }
+      if (--left <= 0) this.next = k + 1;
+      this.when[k] = now;
       this.drop(was.meshes);
       this.out(k, true);
       const s = new Soup();
       this.panel(p, s);
       was.rev = p.rev;
       was.meshes = this.keep(s);
-    });
+    }
     boards.forEach((w, k) => {
       const was = this.planks[k];
       if ((was?.up ?? 0) === w.up) return;

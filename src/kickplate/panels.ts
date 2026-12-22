@@ -118,14 +118,17 @@ export class Panel {
 
   /** the first thing of the panel a ray meets after t0, or null */
   ray(o: V3, d: V3, t0: number, t1: number): Hit | null {
-    const a = this.local(o);
-    const n = this.ax === 0 ? d.x : this.ax === 1 ? d.y : d.z;
-    if (Math.abs(n) < 1e-7) return null;
-    const du = this.ax === 0 ? d.z : d.x, dv = this.ax === 1 ? d.z : d.y;
-    const h = this.t / 2;
+    // (most rays go nowhere near most walls: found out before anything is made)
+    const ax = this.ax, n = ax === 0 ? d.x : ax === 1 ? d.y : d.z;
+    if (n < 1e-7 && n > -1e-7) return null;
+    const h = this.t / 2, w = (ax === 0 ? o.x : ax === 1 ? o.y : o.z) - this.c;
     const side = (n > 0 ? -1 : 1) as 1 | -1;
-    const near = (side * h - a.w) / n, far = (-side * h - a.w) / n;
+    const near = (side * h - w) / n, far = (-side * h - w) / n;
     if (far < t0 || near > t1) return null;
+    const du = ax === 0 ? d.z : d.x, dv = ax === 1 ? d.z : d.y, ou = ax === 0 ? o.z : o.x, ov = ax === 1 ? o.z : o.y;
+    const p0 = ou + du * near, p1 = ou + du * far, q0 = ov + dv * near, q1 = ov + dv * far, e = 0.12;
+    if ((p0 < this.u0 - e && p1 < this.u0 - e) || (p0 > this.u1 + e && p1 > this.u1 + e) || (q0 < this.v0 - e && q1 < this.v0 - e) || (q0 > this.v1 + e && q1 > this.v1 + e)) return null;
+    const a = { u: ou, v: ov, w };
     const first = side > 0 ? this.high : this.low, last = side > 0 ? this.low : this.high;
     if (near >= t0) {
       const u = a.u + du * near, v = a.v + dv * near;

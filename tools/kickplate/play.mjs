@@ -1,7 +1,7 @@
 // Plays Kickplate with the clock driven by hand, taking pictures on the way, and checks that what was done was done.
 //   node tools/kickplate/play.mjs OUT [part ...] [--map lodge] [--query '&chromebook=1'] [--size 1280x720]
 // parts, each in a browser of its own at the same time: attack (rover, rope, drill), hold (steel, wire, cameras), down
-// (the floor, and up again), walls (guns, a body, a wall blown in). All of them if none is named.
+// (the floor, and up again), walls (guns, a body, a wall blown in), scrap and waves (the other two games). All of them if none is named.
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import { CHROME, ANGLE } from '../chrome.mjs';
@@ -43,6 +43,55 @@ async function table(part, side, picks = {}) {
 }
 
 const PARTS = {
+  async scrap() {
+    const T = await table('scrap', 'in', { mode: 'scrap' });
+    await T.run(0.4); await T.shot('1card');
+    await T.js(() => __kp.play.match.skip()); await T.run(1);
+    T.ok(await T.js(() => __kp.play.match.phase === 'live' && !__kp.play.match.safes.length), 'straight into it, and no safes');
+    // a boot at a run, through a wall and whoever is behind it
+    await T.alone();
+    const made = await T.js(() => { const P = __kp.play, m = P.match; for (const w of m.s.b.panels.all) { if (w.kind !== 'soft' || w.ax === 1 || w.v0 > 0.1 || w.u1 - w.u0 < 3) continue; const u = (w.u0 + w.u1) / 2; for (const s of [-1, 1]) { const x = w.ax === 0 ? w.c + s * 2.6 : u, z = w.ax === 0 ? u : w.c + s * 2.6, d = { x: w.ax === 0 ? -s : 0, y: 0, z: w.ax === 0 ? 0 : -s }, h = m.s.ray({ x, y: 0.85, z }, d, 4), q = m.s.ray({ x, y: 1.6, z }, { x: -d.x, y: 0, z: -d.z }, 1); if (!m.s.fits(x, 0, z, 1.7) || h?.what !== 'panel' || h.hit.panel !== w || q) continue; const bx = w.ax === 0 ? w.c - s * 0.75 : u, bz = w.ax === 0 ? u : w.c - s * 0.75; if (!m.s.fits(bx, 0, bz, 1.7)) continue; at(x, 0, z, Math.atan2(-d.x, -d.z)); const f = m.actors.find((a) => a.team !== P.me.team); f.alive = true; f.hp = 100; Object.assign(f.b, { x: bx, y: 0, z: bz }); window.foe = f; window.rev = w.rev; window.wall = w; return true; } } return false; });
+    await T.js(() => { const C = __kp.play.ctl; C.force('KeyW', true); C.force('run', true); });
+    await T.run(2, '(P) => { const w = wall, d = Math.abs((w.ax === 0 ? P.me.b.x : P.me.b.z) - w.c); return d > 1.35; }');
+    await T.tap('knife'); await T.run(0.1); await T.shot('2boot'); await T.js(() => { const C = __kp.play.ctl; C.force('KeyW', false); C.force('run', false); }); await T.run(0.5); await T.shot('3through');
+    T.ok(made && await T.js(() => wall.rev > rev && foe.hp < 100), `a boot at a run goes through the wall and into whoever is behind it (${await T.js(() => Math.round(foe.hp))} left)`);
+    // a power-up
+    await T.js(() => { const P = __kp.play, m = P.match, b = { ...P.me.b }, d = { x: -Math.sin(P.me.yaw), z: -Math.cos(P.me.yaw) }; at(b.x - d.x * 1.6, 0, b.z - d.z * 1.6, P.me.yaw, -0.25); foe.b.x = -12; for (const [k, s] of [['rage', 0], ['plate', 0.7]]) { const q = { n: 900 + s * 10, kind: k, p: { x: b.x + d.x * 0.6 - d.z * s, y: 0, z: b.z + d.z * 0.6 + d.x * s } }; m.picks.push(q); m.emit({ t: 'boost', n: q.n, kind: k, p: q.p, id: -1 }); } });
+    await T.run(0.3); await T.shot('4case');
+    await T.js(() => { const P = __kp.play, q = P.match.picks.find((e) => e.kind === 'rage'); Object.assign(P.me.b, { x: q.p.x, z: q.p.z }); }); await T.run(0.2); await T.shot('5rage');
+    T.ok(await T.js(() => __kp.play.me.rage > 12), 'walking into a case gives what is in it');
+    // three in a row, and hit numbers
+    await T.js(() => { const P = __kp.play, m = P.match, foes = m.actors.filter((a) => a.team !== P.me.team), b = P.me.b, d = { x: -Math.sin(P.me.yaw), z: -Math.cos(P.me.yaw) }; foes.slice(0, 4).forEach((f, i) => { f.alive = true; f.hp = 100; Object.assign(f.b, { x: b.x - d.x * 2 + d.z * (i - 1.5) * 0.9, y: 0, z: b.z - d.z * 2 - d.x * (i - 1.5) * 0.9 }); }); P.me.yaw += Math.PI; P.me.pitch = 0; for (const f of foes.slice(0, 3)) m.hurt(f, P.me, 300, 'chest', d, 'carbine'); m.hurt(foes[3], P.me, 20, 'chest', d, 'carbine'); });
+    await T.run(0.25); await T.shot('6run');
+    T.ok(await T.js(() => __kp.play.me.streak === 3 && __kp.play.me.sight > 8 && /\d/.test(document.querySelector('.pins .num')?.textContent ?? '')), 'three in a row shows the others, and a hit shows what it took');
+    // and back in
+    await T.js(() => { const P = __kp.play; P.match.hurt(P.me, foe, 900, 'chest', { x: 1, y: 0, z: 0 }, 'carbine'); }); await T.run(1); await T.shot('7out');
+    T.ok(await T.js(() => !__kp.play.me.alive && /Back in/.test(document.querySelector('.task').textContent)), 'dead: told when they are back');
+    await T.run(2.6); await T.shot('8back');
+    T.ok(await T.js(() => __kp.play.me.alive && __kp.play.me.hp === 100 && __kp.play.hands.root.visible), 'and they are, whole, with a gun in their hands');
+    await T.js(() => { const m = __kp.play.match; for (const a of m.actors) if (a.team !== __kp.play.me.team) a.deaths = 30; m.hurt(foe, __kp.play.me, 900, 'chest', { x: 1, y: 0, z: 0 }, 'carbine'); foe.alive = true; m.hurt(foe, __kp.play.me, 900, 'chest', { x: 1, y: 0, z: 0 }, 'carbine'); });
+    await T.run(0.2); await T.p.waitForTimeout(2500); await T.shot('9over');
+    T.ok(await T.js(() => __kp.play.match.phase === 'over' && !document.querySelector('.menu').hidden), 'the side that gets there first has won');
+    await T.end();
+  },
+  async waves() {
+    const T = await table('waves', 'in', { mode: 'hold', size: 4 });
+    await T.run(0.4); await T.shot('1card');
+    T.ok(await T.js(() => { const m = __kp.play.match; return !m.attacks(__kp.play.me) && m.actors.filter((a) => a.team === 0).length === 4 && m.actors.every((a) => a.team === 0 || !a.alive); }), 'four of them inside, and nobody outside yet');
+    await T.js(() => __kp.play.match.skip()); await T.run(1); await T.shot('2ready');
+    await T.tap('go'); await T.run(5); await T.shot('3live');
+    T.ok(await T.js(() => __kp.play.match.phase === 'live' && __kp.play.match.actors.some((a) => a.team === 1 && a.alive)), 'Enter starts the wave, and they come');
+    await T.js(() => { const m = __kp.play.match; m.wave = 3; m.left = 1; m.minds.clear(); for (const a of m.actors) if (a.team === 1) { a.alive = false; } m.pickT = 0; });
+    await T.run(0.2);
+    T.ok(await T.js(() => { window.big = __kp.play.match.actors.find((a) => a.boss && a.alive); return !!big && big.hp > 400; }), 'the third wave ends with somebody very large');
+    await T.js(() => { const P = __kp.play, b = P.me.b, s = P.match.s; let best = 0, y = 0; for (let k = 0; k < 16; k++) { const w = k * Math.PI / 8, t = s.ray({ x: b.x, y: b.y + 1.4, z: b.z }, { x: -Math.sin(w), y: 0, z: -Math.cos(w) }, 9)?.t ?? 9; if (t > best) { best = t; y = w; } } P.me.yaw = y; P.me.pitch = 0; const d = Math.min(3.4, best - 0.6); Object.assign(big.b, { x: b.x - Math.sin(y) * d, y: b.y, z: b.z - Math.cos(y) * d }); big.yaw = y + Math.PI; const p = P.match.actors.find((a) => a.team === 0 && a !== P.me); Object.assign(p.b, { x: big.b.x + Math.cos(y) * 0.9, y: b.y, z: big.b.z - Math.sin(y) * 0.9 }); });
+    await T.run(0.4); await T.shot('4big');
+    await T.js(() => { const P = __kp.play; P.match.hurt(big, P.me, 9000, 'chest', { x: 1, y: 0, z: 0 }, 'carbine'); }); await T.run(0.5); await T.shot('5held');
+    T.ok(await T.js(() => __kp.play.match.phase === 'after' && __kp.play.match.picks.length > 0), 'stopped, the wave is over, and they dropped something');
+    await T.run(4.2); await T.shot('6next');
+    T.ok(await T.js(() => __kp.play.match.wave === 4 && __kp.play.match.phase === 'prep' && __kp.play.me.alive), 'and the next is on its way');
+    await T.end();
+  },
   async attack() {
     const T = await table('attack', 'in');
     await T.run(0.6); await T.shot('1card');
