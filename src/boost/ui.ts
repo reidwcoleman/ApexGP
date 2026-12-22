@@ -338,9 +338,9 @@ export class UI {
         <div><div class="mhead">Length</div><div class="seg" id="seg-min"><button data-v="3">3 min</button><button data-v="5" class="on">5 min</button><button data-v="10">10 min</button></div></div>
       </div>
       <div class="mhead">Time of day</div>
-      <div class="pills ${MAPS[asMap(p.map)].always ? 'set' : ''}" id="seg-time">${timePills(p.time)}</div>
+      <div class="pills ${MAPS[asMap(p.map)].hours ? 'set' : ''}" data-set="${MAPS[asMap(p.map)].hours ?? ''}" id="seg-time">${timePills(p.time)}</div>
       <div class="mhead">Weather</div>
-      <div class="pills" id="seg-weather">${weatherPills(p.weather)}</div>
+      <div class="pills ${MAPS[asMap(p.map)].still ? 'set' : ''}" data-set="${MAPS[asMap(p.map)].still ?? ''}" id="seg-weather">${weatherPills(p.weather)}</div>
       <button class="mbtn primary go" id="b-go"><i class="ic">${ICON.go}</i><span>Kick off<em>Into the arena</em></span></button>
       </div><div class="pcol">
       <div class="mhead">Arena</div>
@@ -568,7 +568,7 @@ export class UI {
     });
     seg('#seg-map', (v) => {
       this.profile.map = asMap(v);
-      this.$('#seg-time').classList.toggle('set', !!MAPS[this.profile.map].always);
+      this.fixed('#seg-time', '#seg-weather', this.profile.map);
       this.save();
     });
     // the mutators: one choice per row (the Play screen's are kept; the lobby's go to the host)
@@ -878,13 +878,22 @@ export class UI {
     this.$('#p-leave').addEventListener('click', () => this.onLeave());
   }
 
+  /** an arena with one time of day, or no weather: the pickers say so and can't be pressed */
+  private fixed(time: string, weather: string, map: MapId): void {
+    for (const [id, say] of [[time, MAPS[map].hours], [weather, MAPS[map].still]] as const) {
+      const el = this.$(id);
+      el.classList.toggle('set', !!say);
+      el.dataset.set = say ?? '';
+    }
+  }
+
   /** the menu's top bar: who you are and where the next match is */
   private topbar(): void {
     const p = this.profile;
     const m = MAPS[asMap(p.map)];
     const t = TIMES[asTime(p.time)];
     const wx = asPick(p.weather);
-    this.$('#tb-look').textContent = `${m.name}${m.always ? '' : ` · ${t.name}`}${wx === 'clear' ? '' : ' · ' + (wx === 'random' ? 'Random weather' : WEATHERS[wx].name)}`;
+    this.$('#tb-look').textContent = `${m.name}${m.always ? '' : ` · ${t.name}`}${wx === 'clear' || m.still ? '' : ' · ' + (wx === 'random' ? 'Random weather' : WEATHERS[wx].name)}`;
     (this.$('#tb-art') as HTMLElement).style.background = m.theme.css;
     this.$('#tb-name').textContent = p.name || 'Rookie';
     (this.$('#tb-av') as HTMLElement).textContent = (p.name || 'R').trim().charAt(0).toUpperCase();
@@ -1245,7 +1254,7 @@ export class UI {
     mark('#l-fill', l.bots ?? 'none');
     mark('#l-map', asMap(l.map));
     mark('#l-time', asTime(l.time));
-    this.$('#l-time').classList.toggle('set', !!MAPS[asMap(l.map)].always);
+    this.fixed('#l-time', '#l-weather', asMap(l.map));
     mark('#l-weather', asPick(l.weather));
     const lm = asMut(l.mut);
     this.$('#l-mut').querySelectorAll<HTMLElement>('[data-k]').forEach((r) => r.querySelectorAll<HTMLElement>('button').forEach((b) => b.classList.toggle('on', b.dataset.v === lm[r.dataset.k as keyof Mutators])));

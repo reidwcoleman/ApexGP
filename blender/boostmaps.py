@@ -2,7 +2,7 @@
 # (blue's goal at -y, orange's at +y; the walls at x = +-40.96, y = +-51.2, the goals back to 60).
 # Each thing is modelled once and set out as linked duplicates, so the file holds one mesh and many
 # places; the game draws every mesh instanced.
-#   blender -b --python blender/boostmaps.py -- park|tokyo [low]  ->  blender/out/<map>.glb, <map>_low.glb
+#   blender -b --python blender/boostmaps.py -- park|tokyo|orbit|reef [low]  ->  blender/out/<map>.glb, <map>_low.glb
 #   node tools/boost/pack.mjs park park_low tokyo tokyo_low        ->  public/boost/*.bin (what ships)
 # `low` is Chromebook mode's: the same place, fewer sides to round things, hair-thin things and d_* left out.
 # The material's NAME says how the game shades it (src/boost/render/world.ts):
@@ -14,7 +14,8 @@
 #   cloth  banners, waving, uv 0..1                         screen the live scoreboard
 #   video  the big city screens, uv 0..1                    people the crowd (alpha 1 = shirt)
 #   holo   holograms                                        hedge  clipped hedges
-# Objects named d_* are left out in Chromebook mode.
+#   weed   kelp, swaying (alpha = how far up it)
+# Objects named d_* are left out in Chromebook mode. Orbit and the reef are in boostfar.py.
 import bpy, sys, os, math, random
 from mathutils import Vector, Matrix
 
@@ -1425,7 +1426,8 @@ def dragon():
     put('dragon', 0, 0, -500)
 
 
-{'park': park, 'tokyo': tokyo}[WHICH]()
+exec(compile(open(os.path.join(ROOT, 'blender', 'boostfar.py')).read(), 'boostfar.py', 'exec'))
+{'park': park, 'tokyo': tokyo, 'orbit': orbit, 'reef': reef}[WHICH]()
 tris = {n: sum(len(p.vertices) - 2 for p in m.polygons) for n, m in MESH.items()}
 tot = 0
 for o in SC.objects:

@@ -14,15 +14,15 @@ await p.waitForFunction(() => window.__ready, null, { timeout: 60000 });
 const n = await p.evaluate(async () => {
   const g = window.__boost, raf = () => new Promise((q) => requestAnimationFrame(q));
   const seen = [];
-  for (const m of ['park', 'tokyo'])
-    for (const w of ['clear', 'cloudy', 'fog', 'rain', 'storm', 'snow', 'blizzard'])
+  for (const m of ['park', 'tokyo', 'orbit', 'reef'])
+    for (const w of m === 'orbit' || m === 'reef' ? ['clear'] : ['clear', 'cloudy', 'fog', 'rain', 'storm', 'snow', 'blizzard'])
       for (const t of m === 'park' && (w === 'clear' || w === 'rain') ? ['morning', 'day', 'sunset', 'night'] : ['day']) {
         g.setLook(m, t, w);
         for (let i = 0; i < 3; i++) await raf();
         seen.push(g.lookNames);
       }
   // (old saved picks land on the park; back and forth again now everything's built)
-  for (const m of ['harbor', 'tokyo', 'apex', 'tokyo']) { g.setLook(m, 'day', 'clear'); await raf(); await raf(); seen.push(m + ' -> ' + g.stage.map.name); }
+  for (const m of ['harbor', 'orbit', 'tokyo', 'reef', 'apex', 'orbit']) { g.setLook(m, 'day', 'clear'); await raf(); await raf(); seen.push(m + ' -> ' + g.stage.map.name); }
   return seen;
 });
 console.log(n.length, 'looks:', n.slice(-6).join(' | '));

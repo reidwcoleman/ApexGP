@@ -320,7 +320,8 @@ export class Game {
   setLook(map: MapId | string | undefined, time: TimeId | string | undefined, weather?: WeatherPick | string): void {
     const m0 = MAPS[asMap(map)];
     const pick = asPick(weather);
-    const wx = pick === 'random' ? this.rolled : pick;
+    // (out in space and under the sea there isn't any)
+    const wx = m0.still ? 'clear' : pick === 'random' ? this.rolled : pick;
     const m = mapFor(m0, wx);
     const t = lightFor(timeFor(m0, TIMES[asTime(time)]), m0, wx);
     if (this.lookKey === m.id + t.id + wx) return;
@@ -353,7 +354,7 @@ export class Game {
     if (this.showcase) hide.push(this.showcase.group);
     // (the city's wet deck mirrors the towers: captured first, so what the cars reflect has it too)
     WORLD_U.uCityOn.value = 0;
-    if (this.stage.map.id === 'tokyo') {
+    if (this.stage.map.mirror) {
       WORLD_U.uCity.value = this.stage.captureMirror([...hide, ...this.arena.mirrorHides]);
       WORLD_U.uCityOn.value = 1;
     }
@@ -687,7 +688,7 @@ export class Game {
       (this.ballPrev ??= new THREE.Vector3()).copy(bp);
     } else this.ballPrev = null;
     wear?.update(this.stage.renderer, dt);
-    tk.update(now, { deck: this.realTurf ? 0 : 1, snow: this.snowy ? 1 : 0 });
+    tk.update(now, { deck: this.realTurf ? 0 : this.stage.map.id === 'tokyo' ? 1 : 2, snow: this.snowy ? 1 : 0 });
   }
 
   private enterMatch(): void {
@@ -708,7 +709,7 @@ export class Game {
     if (this.world.heatOn) this.keeperUntil = this.time + 9;
     this.seenKeeper = -2;
     // (a random roll: say what came up)
-    const said = this.pickNow === 'random' ? `Weather: ${WEATHERS[this.weather].name}` : '';
+    const said = this.pickNow === 'random' && !this.stage.map.still ? `Weather: ${WEATHERS[this.weather].name}` : '';
     const mt = mutText(this.world.opts.mut);
     if (mt) this.ui.toast(`${said ? said + ' · ' : ''}${this.world.heatOn ? 'Heatseeker · ' : ''}${mt}`, 3600);
     else if (this.world.heatOn) this.ui.toast(`${said ? said + ' · ' : ''}Heatseeker · unlimited boost. Every touch sends the ball at the other goal, faster each time it turns round. Off the backboard, it comes back.`, 5200);

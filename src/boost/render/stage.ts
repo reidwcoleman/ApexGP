@@ -1,3 +1,4 @@
+import { PLACE_SKY } from './places.ts';
 import * as THREE from 'three';
 import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, FXAAEffect, RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
@@ -125,6 +126,8 @@ export class Stage {
     uCloudLit: { value: new THREE.Color() },
     uCloudShade: { value: new THREE.Color() },
     uStars: { value: 0 },
+    /** 1 out in space, 2 under the sea (see places.ts) */
+    uPlace: { value: 0 },
     /** a dome of light over a city (night) */
     uCity: { value: 0 },
     /** night: the moon, the band of the galaxy, curtains of aurora */
@@ -303,7 +306,7 @@ export class Stage {
       const k = Math.max(0, LEAN_GRADE_IDS.indexOf(t.id as (typeof LEAN_GRADE_IDS)[number]));
       this.renderer.toneMappingExposure = k + 1;
       // (the city a stop up: there's no bloom here to lift it)
-      setLeanGrade(LEAN_GRADE_IDS[k], map.id === 'tokyo' ? 1.75 : 1.05);
+      setLeanGrade(LEAN_GRADE_IDS[k], map.id === 'tokyo' ? 1.75 : map.place ? 1.15 : 1.05);
     }
     this.graded = true;
     this.map = map;
@@ -326,7 +329,13 @@ export class Stage {
     u.uDeck.value = t.wx === 'storm' || t.wx === 'blizzard' ? 1 : t.wx === 'rain' ? 0.85 : t.wx === 'cloudy' ? 0.92 : 0;
     u.uStorm.value = t.wx === 'storm' ? 1 : t.wx === 'blizzard' ? 0.7 : 0;
     u.uMist.value = t.wx === 'fog' ? 0.85 : t.wx === 'blizzard' ? 0.55 : 0;
-    if (this.skyCube) this.skyCube.dirty = true;
+    u.uPlace.value = map.place ?? 0;
+    if (this.skyCube) {
+      this.skyCube.dirty = true;
+      // (a sky with a planet in it, drawn once and kept: sharper)
+      const k = map.place === 1 ? 1024 : SKY_CUBE;
+      if (this.skyCube.rt.width !== k) this.skyCube.rt.setSize(k, k);
+    }
     const fog = sc.fog as THREE.FogExp2;
     fog.color.setRGB(...t.fog);
     fog.density = t.fogDensity;
@@ -668,7 +677,7 @@ export class Stage {
     const es = new THREE.Scene();
     es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), this.skyMat));
     const dk = t.day;
-    const city = map.id === 'tokyo';
+    const city = map.id === 'tokyo', place = map.place ?? 0;
     const wall = (y: number, h: number, r: number, c: THREE.Color, a0 = 0, a1 = Math.PI * 2) => {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 32, 1, true, a0, a1), new THREE.MeshBasicMaterial({ color: c, side: THREE.BackSide }));
       m.position.y = y;
@@ -683,6 +692,16 @@ export class Stage {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(1.4 + (i % 3), 5 + ((i * 5) % 7) * 1.6), new THREE.MeshBasicMaterial({ color: pal[i % 4], side: THREE.DoubleSide }));
         m.position.set(Math.cos(a) * 41, 5 + ((i * 7) % 5) * 3, Math.sin(a) * 41);
         m.lookAt(0, 2, 0);
+        es.add(m);
+      }
+    } else if (place) {
+      // the stands and the dome's ribs: a dark band, pale uprights standing in it
+      wall(2, 10, 44, place === 1 ? new THREE.Color(0.05, 0.06, 0.08) : new THREE.Color(0.02, 0.12, 0.14));
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 26), new THREE.MeshBasicMaterial({ color: place === 1 ? new THREE.Color(0.9, 0.94, 1.0) : new THREE.Color(0.2, 0.6, 0.55), side: THREE.DoubleSide }));
+        m.position.set(Math.cos(a) * 41, 10, Math.sin(a) * 41);
+        m.lookAt(0, 6, 0);
         es.add(m);
       }
     } else {
@@ -703,7 +722,7 @@ export class Stage {
       m.lookAt(0, 0, 0);
       es.add(m);
     }
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(48, 32), new THREE.MeshBasicMaterial({ color: city ? new THREE.Color(0.02, 0.02, 0.035) : new THREE.Color(0x0f2a12).lerp(new THREE.Color(0x2e5a1c), dk) }));
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(48, 32), new THREE.MeshBasicMaterial({ color: city ? new THREE.Color(0.02, 0.02, 0.035) : place ? (place === 1 ? new THREE.Color(0.16, 0.18, 0.2) : new THREE.Color(0.18, 0.2, 0.15)) : new THREE.Color(0x0f2a12).lerp(new THREE.Color(0x2e5a1c), dk) }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -4;
     es.add(floor);
@@ -735,7 +754,7 @@ export class Stage {
       fragmentShader: `
         uniform float uTime; uniform vec3 uSun; uniform vec3 uZen; uniform vec3 uHor; uniform vec3 uGlow; uniform vec3 uSunCol;
         uniform float uDisc; uniform float uCloud; uniform vec3 uCloudLit; uniform vec3 uCloudShade; uniform float uStars; uniform float uCity; uniform vec3 uMoon; uniform float uAurora; uniform float uRays;
-        uniform float uDeck; uniform float uStorm; uniform float uMist; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
+        uniform float uDeck; uniform float uStorm; uniform float uMist; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed; uniform float uPlace;
         varying vec3 vP;
         float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
         float n2(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
@@ -746,7 +765,20 @@ export class Stage {
           if (uDeck >= 0.05) return n2(p) * 0.62 + n2(p * 2.03 + 7.1) * 0.38;
           #endif
           float a = 0.5, v = 0.0; for (int k = 0; k < 5; k++){ v += a*n2(p); p = p*2.03 + 7.1; a *= 0.5; } return v; }
+        ${PLACE_SKY}
         void main(){ vec3 d = normalize(vP); float h = d.y;
+          if (uPlace > 0.5) {
+            vec3 c = uPlace < 1.5 ? orbitSky(d) : seaSky(d);
+            #ifdef BB_CUBE
+            // (kept as it will be shown: Chromebook mode's sky goes straight to the screen)
+            c = pow(1.0 - exp(-c * 1.5), vec3(0.4545));
+            // (blacks kept black: a square of itself mixed back in low down)
+            c *= mix(c, vec3(1.0), smoothstep(0.05, 0.6, max(c.r, max(c.g, c.b))) * (uPlace < 1.5 ? 0.92 : 0.8));
+            if (uPlace > 1.5) c = max(mix(vec3(dot(c, vec3(0.21, 0.72, 0.07))), c, 1.35), 0.0);
+            #endif
+            gl_FragColor = vec4(c, 0.0);
+            return;
+          }
           float hp = max(h, 0.0);
           float sd = max(dot(d, uSun), 0.0);
           // the dome: zenith to horizon, the glow lying on the horizon (strongest toward the sun)
@@ -961,7 +993,7 @@ export class Stage {
     const r = this.renderer;
     const prev = r.getRenderTarget();
     const rt = sc.rt;
-    const h = SKY_CUBE / SKY_STRIPS;
+    const h = rt.width / SKY_STRIPS;
     if (sc.dirty) {
       rt.scissorTest = false;
       for (let f = 0; f < 6; f++) {
@@ -975,7 +1007,7 @@ export class Stage {
       // (not every frame: each strip is a pass of its own, which costs the browser more than the strip does)
       if (this.skyN++ % (this.skyU.uStorm.value > 0 ? 4 : 8)) return;
       rt.scissorTest = true;
-      rt.scissor.set(0, (sc.face % SKY_STRIPS) * h, SKY_CUBE, h);
+      rt.scissor.set(0, (sc.face % SKY_STRIPS) * h, rt.width, h);
       const f = Math.floor(sc.face / SKY_STRIPS);
       r.setRenderTarget(rt, f);
       r.render(sc.scene, sc.cams[f]);
