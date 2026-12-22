@@ -1,0 +1,251 @@
+diff --git a/rocketsim/src/base.rs b/rocketsim/src/base.rs
+index 93d58ef..3109c70 100644
+--- a/rocketsim/src/base.rs
++++ b/rocketsim/src/base.rs
+@@ -3,7 +3,6 @@ use std::{
+     io::{Error as IoError, ErrorKind, Result as IoResult},
+     path::Path,
+     sync::{Arc, Mutex, OnceLock, RwLock},
+-    time::Instant,
+ };
+ 
+ use glam::Vec3A;
+@@ -407,7 +406,6 @@ where
+ 
+     info!("Initializing RocketSim, originally by ZealanL and ported to Rust by VirxEC...");
+ 
+-    let start_time = Instant::now();
+ 
+     // TODO: DropshotTiles::Init();
+ 
+@@ -428,10 +426,19 @@ where
+ 
+         let mut mesh_files = Vec::new();
+         let mut target_hashes = game_mode.get_hashes();
++        let mut custom = false;
+ 
+         for (i, entry) in byte_mesh_files.into_iter().enumerate() {
+             let mut mesh_file = CollisionMeshFile::read_from_bytes(entry.as_ref())?;
+             let hash = mesh_file.get_hash();
++            // (Boostball: a custom arena. Unknown components are kept, in the order given.)
++            if !target_hashes.contains_key(&hash) {
++                custom = true;
++            }
++            if custom {
++                mesh_files.push(mesh_file);
++                continue;
++            }
+             let Some(hash_count) = target_hashes.get_mut(&hash) else {
+                 warn!(
+                     "Collision mesh [{i}] does not match any known {} collision mesh ({hash:#x}), \
+@@ -464,7 +471,7 @@ where
+             .into_iter()
+             .filter_map(|(hash, count)| (count == 0).then_some(hash))
+             .collect();
+-        if !missing.is_empty() {
++        if !custom && !missing.is_empty() {
+             missing.sort_unstable();
+             let hashes = missing
+                 .iter()
+@@ -481,7 +488,7 @@ where
+             ));
+         }
+ 
+-        if game_mode == GameMode::Soccar {
++        if !custom && game_mode == GameMode::Soccar {
+             mesh_files.sort_by_key(|mesh| {
+                 GameMode::soccar_component_order(mesh.get_hash())
+                     .expect("validated Soccar mesh hash has a native order")
+@@ -551,11 +558,7 @@ where
+                 .map_or(0, Vec::len)
+         );
+ 
+-        let elapsed_time = Instant::now().duration_since(start_time);
+-        info!(
+-            "Finished initializing RocketSim in {:.3}s!",
+-            elapsed_time.as_secs_f32()
+-        );
++        info!("Finished initializing RocketSim!");
+     }
+ 
+     {
+diff --git a/rocketsim/src/bullet/collision/broadphase/axis_sweep.rs b/rocketsim/src/bullet/collision/broadphase/axis_sweep.rs
+index 9ed21b2..ab8ee29 100644
+--- a/rocketsim/src/bullet/collision/broadphase/axis_sweep.rs
++++ b/rocketsim/src/bullet/collision/broadphase/axis_sweep.rs
+@@ -520,9 +520,9 @@ impl AxisSweep3 {
+ 
+         let quantized = unsafe {
+             [
+-                clamped.x.to_int_unchecked::<i32>() as u16,
+-                clamped.y.to_int_unchecked::<i32>() as u16,
+-                clamped.z.to_int_unchecked::<i32>() as u16,
++                clamped.x as i32 as u16,
++                clamped.y as i32 as u16,
++                clamped.z as i32 as u16,
+             ]
+         };
+         quantized.map(|value| (value & AXIS_SWEEP_HANDLE_MASK) | is_max)
+diff --git a/rocketsim/src/bullet/collision/broadphase/grid_broadphase.rs b/rocketsim/src/bullet/collision/broadphase/grid_broadphase.rs
+index 0475275..52cc705 100644
+--- a/rocketsim/src/bullet/collision/broadphase/grid_broadphase.rs
++++ b/rocketsim/src/bullet/collision/broadphase/grid_broadphase.rs
+@@ -70,9 +70,9 @@ impl CellGrid {
+         let cell_idx_f = (pos - self.min_pos) / self.cell_size;
+         unsafe {
+             IVec3 {
+-                x: cell_idx_f.x.to_int_unchecked::<i32>(),
+-                y: cell_idx_f.y.to_int_unchecked::<i32>(),
+-                z: cell_idx_f.z.to_int_unchecked::<i32>(),
++                x: cell_idx_f.x as i32,
++                y: cell_idx_f.y as i32,
++                z: cell_idx_f.z as i32,
+             }
+         }
+         .max(IVec3::ZERO)
+diff --git a/rocketsim/src/sim/arena/exact.rs b/rocketsim/src/sim/arena/exact.rs
+new file mode 100644
+index 0000000..63f0e0d
+--- /dev/null
++++ b/rocketsim/src/sim/arena/exact.rs
+@@ -0,0 +1,109 @@
++//! (Boostball) A car's whole state out and back in, hidden timers and wheel contacts included, so a
++//! guest that restores the host's snapshot carries on exactly as the host does.
++
++use glam::Vec3A;
++
++use super::Arena;
++use crate::{CarState, RaycastHitInfo, UserInfoType, bullet::dynamics::rigid_body::ActivationState};
++
++/// What [`CarState`] keeps private or the car keeps beside it.
++#[derive(Clone, Copy, Debug, Default)]
++pub struct CarHidden {
++    pub jump_elapsed: f32,
++    pub jump_inactive: f32,
++    pub jump_blocked: bool,
++    pub jump_cached_ground: bool,
++    pub flip_clock_started: bool,
++    pub sticky_gate_prev: bool,
++    pub world_wheels_prev: u8,
++    pub boost_amount: f32,
++    /// Per wheel: 0 no contact, 1 the world, 2 a car, 3 the ball.
++    pub wheel_kind: [u8; 4],
++    pub wheel_normal: [Vec3A; 4],
++    pub world_normal_last: Option<Vec3A>,
++}
++
++impl Arena {
++    #[must_use]
++    pub fn car_hidden(&self, car_idx: usize) -> CarHidden {
++        let car = &self.cars[car_idx];
++        let c = &car.state.cache;
++        let mut h = CarHidden {
++            jump_elapsed: c.jump_elapsed,
++            jump_inactive: c.jump_inactive,
++            jump_blocked: c.jump_blocked,
++            jump_cached_ground: c.jump_cached_ground,
++            flip_clock_started: car.flip_clock_started,
++            sticky_gate_prev: car.sticky_gate_prev,
++            world_wheels_prev: c.world_wheels_prev,
++            boost_amount: c.boost_amount,
++            world_normal_last: c.world_contact_normal_last,
++            ..CarHidden::default()
++        };
++        for (i, hit) in c.wheels_with_contact.iter().enumerate() {
++            if let Some(hit) = hit {
++                h.wheel_normal[i] = hit.hit_normal;
++                h.wheel_kind[i] = match hit.user_info {
++                    UserInfoType::Car => 2,
++                    UserInfoType::Ball => 3,
++                    _ => 1,
++                };
++            }
++        }
++        h
++    }
++
++    /// Put a car back exactly as [`Arena::car_hidden`] and its state had it.
++    pub fn restore_car(&mut self, car_idx: usize, state: CarState, h: &CarHidden) {
++        self.seed_car_state(car_idx, state);
++        let car = &mut self.cars[car_idx];
++        let c = &mut car.state.cache;
++        c.jump_elapsed = h.jump_elapsed;
++        c.jump_inactive = h.jump_inactive;
++        c.jump_blocked = h.jump_blocked;
++        c.jump_cached_ground = h.jump_cached_ground;
++        c.world_wheels_prev = h.world_wheels_prev;
++        c.boost_amount = h.boost_amount;
++        c.world_contact_normal_last = h.world_normal_last;
++        c.previous_extra_hit = None;
++        for i in 0..4 {
++            c.wheels_with_contact[i] = (h.wheel_kind[i] != 0).then(|| RaycastHitInfo {
++                hit_point: Vec3A::ZERO,
++                hit_normal: h.wheel_normal[i],
++                hit_fraction: 0.0,
++                user_info: match h.wheel_kind[i] {
++                    2 => UserInfoType::Car,
++                    3 => UserInfoType::Ball,
++                    _ => UserInfoType::None,
++                },
++            });
++        }
++        car.flip_clock_started = h.flip_clock_started;
++        car.sticky_gate_prev = h.sticky_gate_prev;
++        // The sticky force and the auto-roll read last tick's wheel normals: give them back.
++        let mut world = [None; 4];
++        for i in 0..4 {
++            if h.wheel_kind[i] == 1 {
++                world[i] = Some(h.wheel_normal[i]);
++            }
++        }
++        car.seed_world_wheel_normals(world);
++        let demoed = car.state.is_demoed;
++        let rb = &mut self.bullet_world.bodies_mut()[car.rigid_body_idx];
++        if demoed {
++            rb.set_activation_state(ActivationState::DisableSimulation);
++        } else {
++            rb.force_activate();
++        }
++    }
++
++    /// Set the clock (a guest takes the host's).
++    pub const fn set_tick_count(&mut self, tick: u64) {
++        self.tick_count = tick;
++    }
++
++    /// The ball's bounce off the arena (the game's 0.6), for the bouncy-ball mutator.
++    pub fn set_ball_restitution(&mut self, restitution: f32) {
++        self.bullet_world.bodies_mut()[self.ball.rigid_body_idx].restitution = restitution;
++    }
++}
+diff --git a/rocketsim/src/sim/arena/mod.rs b/rocketsim/src/sim/arena/mod.rs
+index 4e13d2b..b94a078 100644
+--- a/rocketsim/src/sim/arena/mod.rs
++++ b/rocketsim/src/sim/arena/mod.rs
+@@ -8,6 +8,7 @@ mod base;
+ mod batch;
+ mod bump_demo;
+ mod contacts;
++mod exact;
+ mod planes;
+ mod user_raycast;
+ 
+@@ -17,4 +18,5 @@ pub(crate) use arena_contact_tracker::*;
+ pub use arena_events::*;
+ pub use arena_state::*;
+ pub use base::*;
++pub use exact::*;
+ pub use user_raycast::*;
+diff --git a/rocketsim/src/sim/car/base.rs b/rocketsim/src/sim/car/base.rs
+index e289998..b081c47 100644
+--- a/rocketsim/src/sim/car/base.rs
++++ b/rocketsim/src/sim/car/base.rs
+@@ -47,7 +47,7 @@ pub struct Car {
+     /// Sum and count of measured world wheel normals for the next step.
+     pub(super) seeded_world_wheels: Option<(Vec3A, u8)>,
+     /// A flip starts the clock. Landing can reset its time without stopping it.
+-    flip_clock_started: bool,
++    pub(crate) flip_clock_started: bool,
+     quantized_controls: QuantizedControls,
+ }
+ 
