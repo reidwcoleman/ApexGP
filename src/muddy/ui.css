@@ -164,3 +164,12 @@ button.pc:hover, .pc.on { border-color: var(--yellow); } .pc.sub { opacity: 0.7;
 @media (max-width: 760px) { .hubbtns .btn.sq { flex: 0 0 auto; } }
 
 #ui.ended .acts, #ui.ended .tip, #ui.ended .note, #ui.ended .pill.sim, #ui.ended .pads, #ui.ended .meter, #ui.ended .gas { display: none !important; }
+
+/* the weather in the corner of the strip */
+.hud .lft { display: flex; gap: 16px; align-items: center; min-width: 0; }
+.hud .wx { display: flex; align-items: center; gap: 5px; font-size: 10px; color: #cfd8e6; } .hud .wx img { width: 18px; height: 18px; } .hud .wx i { width: 0; height: 0; border-top: 4px solid transparent; border-bottom: 4px solid transparent; } .hud .wx i.r { border-left: 7px solid #cfd8e6; } .hud .wx i.l { border-right: 7px solid #cfd8e6; } .hud .wx b { color: var(--yellow); font-weight: 400; }
+@media (max-width: 760px) { .hud .wx img { width: 14px; height: 14px; } .hud .wx { font-size: 8px; gap: 3px; } }
+@media (max-width: 480px) { .hud .wx { display: none; } .hud { font-size: 8px !important; gap: 8px !important; padding: 0 8px !important; } .hud .sb { gap: 8px; } }
+
+/* the player's page: long names wrap clear of the close button, the mood face stays on its line */
+.sheet .ttl { padding: 0 48px; overflow-wrap: anywhere; line-height: 1.4; } .two .hero p img { display: inline-block !important; vertical-align: middle; margin-left: 4px; width: auto !important; height: auto !important; }

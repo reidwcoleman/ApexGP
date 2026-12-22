@@ -2,6 +2,7 @@
 // rooms off it: roster, front office (buildings, free agents, trades, the draft room) and standings. Players are cards.
 import { CLUBS, club, ovr, TRAITS, SKILL_NAME, POS_NAME, type Player, type Pos } from './data.ts';
 import * as S from './season.ts';
+import { stadiumOf } from './stadia.ts';
 import { $, esc, on, seg, segs, ord, face, hel, crest, bar, icon, skyIcon, stars, posTag, pcard, mood as moodIcon } from './kit.ts';
 import { DARES } from './dares.ts';
 import { NAMES } from './weather.ts';
@@ -68,7 +69,7 @@ const home: Page = (b, s, H, again) => {
 /** the two clubs, how they stack up, the weather and the dares; then play or simulate */
 const next: Page = (b, s, H, again) => {
   const g = S.fixture(s); if (!g) { tab = 'home'; again(false); return; } const t = S.standings(s), side = (id: string, home: boolean) => { const c = club(id), r = t.find((x) => x.c.id === id)!, [o, d] = S.sides(s, id); return `<div class="team">${hel(c, 7, !home)}<h2>${esc(c.town)}</h2><p>${c.name}</p><p class="dim">${r.w}-${r.l}${id === s.club ? ', you' : ''}</p><p>${stars(o)} Offense</p><p>${stars(d)} Defense</p></div>`; }, f = S.forecast(s);
-  b.innerHTML = `<div class="match"><div>${side(g[1], false)}</div><div class="vs"><b>at</b><div class="sec"><h3>Forecast</h3><div class="row" style="justify-content:center">${f.map((x, i) => `<span class="chip" title="Quarter ${i + 1}">${skyIcon(x.sky, x.night, 1)}Q${i + 1}</span>`).join('')}</div><small>${NAMES[f[0].sky]}${f.some((x) => x.sky !== f[0].sky) ? `, then ${NAMES[f.find((x) => x.sky !== f[0].sky)!.sky].toLowerCase()}` : ''}</small></div><div class="sec"><h3>Dares</h3>${dareList(s.dares)}</div></div><div>${side(g[0], true)}</div></div>
+  b.innerHTML = `<div class="match"><div>${side(g[1], false)}</div><div class="vs"><b>at ${stadiumOf(g[0]).name}</b><div class="sec"><h3>Forecast</h3><div class="row" style="justify-content:center">${f.map((x, i) => `<span class="chip" title="Quarter ${i + 1}">${skyIcon(x.sky, x.night, 1)}Q${i + 1}</span>`).join('')}</div><small>${NAMES[f[0].sky]}${f.some((x) => x.sky !== f[0].sky) ? `, then ${NAMES[f.find((x) => x.sky !== f[0].sky)!.sky].toLowerCase()}` : ''}</small></div><div class="sec"><h3>Dares</h3>${dareList(s.dares)}</div></div><div>${side(g[0], true)}</div></div>
   <div class="hubbtns"><button class="btn" data-sim>Sim game ►</button><button class="btn go huge" data-play>Play ►</button></div>`;
   on(b, '[data-play]', () => { if (squadOk(s, again)) H.play(); });
   on(b, '[data-sim]', () => { if (!squadOk(s, again)) return; const r = S.paper(s, g), a = S.finishWeek(s, r); after(s, g, r, a); tab = 'home'; again(false); });

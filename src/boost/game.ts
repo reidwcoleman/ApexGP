@@ -31,7 +31,6 @@ import { aerialAssist, devAim } from './sim/assist.ts';
 import { Bot } from './sim/bot.ts';
 import { noInput, type Input } from './sim/car.ts';
 import { V3 } from './sim/math.ts';
-import { primeRocketSim } from './sim/rocketsim.ts';
 import { REPLAY_T, TICK, World, type GameMode, type Player, type WEvent } from './sim/world.ts';
 import { UI, type Profile } from './ui.ts';
 
@@ -1569,8 +1568,8 @@ export class Game {
     // (a dev car aims itself: see devAim)
     if (this.world.devCars.has(this.me)) return devAim(this.world, this.me, this.controls.read());
     // (Heatseeker gives everyone a bit more: 0.2 with it off, 0.8 with it on)
-    const k = this.ui.profile.assist ?? 0.6;
-    return aerialAssist(this.world, this.me, this.controls.read(), this.world.heatOn ? Math.min(1, k + 0.2) : k);
+    const k = this.ui.profile.assist ?? 0;
+    return aerialAssist(this.world, this.me, this.controls.read(), this.world.heatOn && k > 0 ? Math.min(1, k + 0.2) : k);
   }
 
   private guestTick(): void {
@@ -2710,10 +2709,8 @@ export class Game {
   // ------------------------------------------------------------------ boot helpers
   /** compile every shader up front so the first boost / goal doesn't hitch */
   async warm(): Promise<void> {
-    // what the menu shows compiles on the GPU's own threads while the physics does its one-off setup
-    const compiled = this.stage.compile(this.stage.scene);
-    primeRocketSim();
-    await compiled;
+    // what the menu shows compiles on the GPU's own threads
+    await this.stage.compile(this.stage.scene);
     this.warmed = true;
     this.capture();
     this.stage.render(0.016);

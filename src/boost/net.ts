@@ -12,7 +12,8 @@ import type { GameMode, Stats, WEvent } from './sim/world.ts';
  * A room is a 4-letter code; the host's peer id is PREFIX + code.
  */
 
-const PREFIX = 'boostball-v1-';
+// (v2: RocketSim 0.4's state on the wire, 2026-12-22; a page from before can't join one from after)
+const PREFIX = 'boostball-v2-';
 /** ticks of snapshots allowed on the way to a guest through the room server (0.4 s) */
 const RELAY_INFLIGHT = 48;
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

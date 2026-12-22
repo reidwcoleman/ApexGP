@@ -26,7 +26,7 @@ export class Weather {
   /** `far` is how much of the game has gone. Says something when the weather turns */
   step(dt: number, far: number): string | null {
     let said: string | null = null; const n = this.list[this.i + 1];
-    if (n && far >= n.at) { const was = this.now; this.i++; if (n.to !== was) { const c = COMES[n.to]; said = c[(this.i + this.list.length) % c.length]; } else said = Math.abs(n.wind) > 7 ? 'The wind is getting up' : 'The wind has dropped'; }
+    if (n && far >= n.at) { const was = this.now; this.i++; if (n.to !== was) { const c = COMES[n.to]; said = n.to === 'rain' && Math.abs(n.wind) >= 8 ? 'A storm is rolling in' : c[(this.i + this.list.length) % c.length]; } else said = Math.abs(n.wind) > 7 ? 'The wind is getting up' : 'The wind has dropped'; }
     const f = this.list[this.i], go = (v: number, t: number, s: number) => (v < t ? Math.min(t, v + dt / s) : Math.max(t, v - dt / s));
     this.rain = go(this.rain, f.to === 'rain' ? 1 : 0, 16); this.snow = go(this.snow, f.to === 'snow' ? 1 : 0, 16); this.fog = go(this.fog, f.to === 'fog' ? 1 : 0, 18); this.wind += (f.wind - this.wind) * Math.min(1, dt / 9);
     this.cover = go(this.cover, this.snow > 0.3 ? 1 : 0, this.snow > 0.3 ? 38 : this.rain > 0.3 ? 34 : 110); this.damp = go(this.damp, this.rain > 0.25 ? 1 : 0, this.rain > 0.25 ? 20 : 80); return said;

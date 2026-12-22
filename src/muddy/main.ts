@@ -89,10 +89,10 @@ function begin(you: string, them: string, mine: Player[], theirs: Player[], day:
   const drain = day.home && save && save.club === you ? 1 - save.up.drain * 0.14 : 1;
   m = new Match({ club: club(you), squad: mine, kitAway: !day.home }, { club: club(them), squad: theirs, kitAway: day.home }, { quarter: cfg.quarter, sky: day.sky, fronts: cfg.sky ? day.fronts : undefined, user: 0, hard: 0.5, drain, mustWin: true }); ui.classList.remove('ended'); setHard(); tally = blank(); dares = day.dares ?? three(); done = new Set(); at0 = new Map([...mine, ...theirs].map((p) => [p.id, [p.yds ?? 0, p.tds ?? 0, p.tkl ?? 0, p.int ?? 0]]));
   view.load(m, day.sky, day.home ? 0 : 1, day.hour, day.level); playing = true; paused = false; onEnd = end; sfx.menu = false; ptr = null; slow = 1; panel = '';
-  ui.innerHTML = `<div class="hud"><div class="sb"></div><div class="mid"><span class="qt"></span><span class="clk"></span><button data-pause aria-label="Pause"><i></i><i></i></button></div><span class="dn"></span></div><div class="pills"></div><div class="note" aria-live="polite"></div><div class="call" aria-live="polite"></div><div class="low"></div><div class="who"></div><div class="gas" hidden>Legs<i><b></b></i></div>${touch ? '<div class="pads" hidden><button data-act>Tackle</button><button data-swap>Switch</button></div>' : ''}`;
+  ui.innerHTML = `<div class="hud"><div class="lft"><div class="sb"></div><span class="wx"></span></div><div class="mid"><span class="qt"></span><span class="clk"></span><button data-pause aria-label="Pause"><i></i><i></i></button></div><span class="dn"></span></div><div class="pills"></div><div class="note" aria-live="polite"></div><div class="call" aria-live="polite"></div><div class="low"></div><div class="who"></div><div class="gas" hidden>Legs<i><b></b></i></div>${touch ? '<div class="pads" hidden><button data-act>Tackle</button><button data-swap>Switch</button></div>' : ''}`;
   on(ui, '[data-pause]', pause); whoKey = '';
   const pa = ui.querySelector<HTMLElement>('[data-act]'), ps = ui.querySelector<HTMLElement>('[data-swap]'); pa?.addEventListener('pointerdown', (e) => { e.stopPropagation(); act = true; }); ps?.addEventListener('pointerdown', (e) => { e.stopPropagation(); swap = true; });
-  hudKey = ''; wxKey = ''; hud(); shot(); sfx.horn(); note(`${m.teams[m.kick.by].club.town} kicks off`); noteT = 3;
+  hudKey = ''; wxKey = ''; hud(); shot(); sfx.horn(); { const H = m.teams[day.home ? 0 : 1].club; say(`Welcome to ${view.ground.style.name}`, `Home of the ${H.town} ${H.name}`, false, 2.4); } { const keep = callT; callT = 0; note(`${m.teams[m.kick.by].club.town} kicks off`); noteT = 3.4; callT = keep; }
 }
 
 let whoKey = '';
@@ -120,7 +120,8 @@ function hud() {
 }
 let wxKey = '';
 function skyHud() {
-  const k = `${m.wx.look}|${m.fire}`; if (k === wxKey) return; wxKey = k;
+  const W = m.wx, wind = Math.round(W.wind), storm = W.rain > 0.55 && Math.abs(W.wind) >= 7, k = `${W.look}|${wind}|${storm}|${view.ground.lit > 1.4}`; sfx.bed(playing && !paused ? W.rain : 0, playing && !paused ? W.wind : 0, view.time); if (k === wxKey) return; wxKey = k;
+  const e = ui.querySelector<HTMLElement>('.hud .wx'); if (!e) return; e.innerHTML = `${skyIcon(W.look, view.ground.lit > 1.4, 2)}${Math.abs(wind) >= 1 ? `<i class="${wind < 0 ? 'l' : 'r'}"></i>${Math.abs(wind)}` : ''}${storm ? '<b>!</b>' : ''}`; e.title = `${storm ? 'Storm' : NAMES[W.look]}${Math.abs(wind) >= 1 ? `, wind ${Math.abs(wind)} mph` : ''}`;
 }
 /** who has the ball, or who you are, in the corner */
 /** a little face: how the player feels */
@@ -234,7 +235,7 @@ function heard(e: Ev) {
   count(e);
   switch (e.t) {
     case 'weather': if (e.text!.startsWith('The wind')) { callT = 0; note(e.text!); } else say(NAMES[m.wx.now], e.text!, false, 1.5); break; case 'arm': sfx.juke(); break; case 'fire': say('On fire!', 'Your team is quicker for five plays', true, 1.6); sfx.blaze(); sfx.cheer(1, 2.5); view.roar = 2.5; break;
-    case 'huddle': case 'kickready': { setHard(); if (e.t === 'huddle' && m.unit === 'scrimmage') setTimeout(() => { if (playing && m.phase === 'huddle') { noteT = 0; note(m.goingForTwo ? 'Two-point try' : m.downText()); } }, 380); const c = ui.querySelector('.call'); if (c && callT < 0.8) { c.innerHTML = ''; callT = 0; } ptr = null; shot(); break; }
+    case 'huddle': case 'kickready': { setHard(); if (e.t === 'huddle' && m.unit === 'scrimmage') setTimeout(() => { if (playing && m.phase === 'huddle') { noteT = 0; callT = Math.min(callT, 0.2); note(m.goingForTwo ? 'Two-point try' : m.downText()); } }, 380); const c = ui.querySelector('.call'); if (c && callT < 0.8) { c.innerHTML = ''; callT = 0; } ptr = null; shot(); break; }
     case 'snap': snapSide = m.poss; sfx.snap(); break; case 'handoff': sfx.card(); break; case 'throw': sfx.throw(); break; case 'dive': case 'spin': case 'jump': case 'juke': sfx.juke(); break;
     case 'nogas': note('Out of puff'); break; case 'slip': sfx.bad(); note('Slipped'); break; case 'swap': sfx.tick(); break; case 'tick': sfx.tick(); break; case 'boot': sfx.boot(); sfx.cheer(0.35); sh(2); break;
     case 'catch': if (e.x !== undefined) view.pop('Caught!', e.x, e.y!); sfx.catch(); sfx.cheer(mine ? 0.7 : 0.25); if (mine) { view.roar = 0.6; slowmo(0.35, 0.16); } break; case 'hit': sfx.hit(true); sh(6); slowmo(0.18, 0.08); break; case 'broke': sfx.hit(); sfx.cheer(mine ? 0.7 : 0.3, 0.6); slowmo(0.3, 0.07); break;

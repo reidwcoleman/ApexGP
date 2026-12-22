@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { chromebook } from '../../core/chromebook';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { ARENA, CORNER_R, GOAL_BACK_R, GOAL_EDGE_R, GOAL_POST_R, goalSurfaces, GOAL_TOP_R, octCore, PADS, rampR, taperXs, type TriMesh } from '../sim/arena.ts';
+import { ARENA, PADS } from '../sim/arena.ts';
+import { goalSurfaces, quarter, SHAPE, type Station, type TriMesh, wallLoop } from '../sim/shape.ts';
 import { MAPS, TIMES, type MapId, type MapLook, type TimeLook } from './looks.ts';
 import { buildSurround, type SurroundView } from './surround.ts';
 import { buildSpectacle, type Spectacle } from './spectacle.ts';
@@ -273,103 +274,50 @@ export interface ArenaView {
   mirrorHides: THREE.Object3D[];
 }
 
-/** the shrunk octagon as a loop of (x, y, nx, ny) samples with fanned corners; len = arc length at the wall */
-function perimeter(offset: number, step: number, fan = 4, taper = false): { p: number[][]; len: number[] } {
-  // the core octagon, its edges pushed out and its vertices fanned by CORNER_R − R
-  const V = octCore();
-  const rc = CORNER_R - R;
-  fan = Math.max(fan, 8);
-  const edgeN = (i: number) => {
-    const a = V[i];
-    const b = V[(i + 1) % V.length];
-    const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    return [(b[1] - a[1]) / L, -(b[0] - a[0]) / L, L];
-  };
-  const pts: number[][] = [];
-  for (let i = 0; i < V.length; i++) {
-    const a = V[i];
-    const b = V[(i + 1) % V.length];
-    const [nx, ny, L] = edgeN(i);
-    const [px, py] = edgeN((i + V.length - 1) % V.length);
-    const a0 = Math.atan2(py, px);
-    let d = Math.atan2(ny, nx) - a0;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
-    for (let k = 1; k < fan; k++) {
-      const c = Math.cos(a0 + (d * k) / fan);
-      const sn = Math.sin(a0 + (d * k) / fan);
-      pts.push([a[0] + c * rc, a[1] + sn * rc, c, sn]);
-    }
-    const n = Math.max(2, Math.ceil(L / step));
-    const ts = new Set<number>();
-    for (let k = 0; k < n; k++) ts.add(k / n);
-    // (the back walls also split through the ramp's taper into the posts: rampR)
-    if (taper && Math.abs(ny) > 0.999)
-      for (const ux of taperXs(chromebook() ? 5 : 10))
-        for (const gx of [-ux, ux]) {
-          const t = (gx - a[0]) / (b[0] - a[0]);
-          if (t > 0 && t < 1) ts.add(t);
-        }
-    for (const t of [...ts].sort((p, q) => p - q)) pts.push([a[0] + (b[0] - a[0]) * t + nx * rc, a[1] + (b[1] - a[1]) * t + ny * rc, nx, ny]);
-  }
-  pts.push(pts[0]);
+/** the wall's foot all the way round as (x, y, nx, ny) samples, R in from the wall (so x + nx·(R + o) stands
+ * o outside it); len = arc length at the wall */
+function perimeter(offset: number, step: number, joint: 8 | 4 = 8): { p: number[][]; len: number[]; at: Station[] } {
+  const at = wallLoop(step, joint);
+  at.push(at[0]);
+  const p = at.map((s) => [s.x - s.mx * R, s.y - s.my * R, s.mx, s.my]);
   const len = [0];
-  for (let i = 1; i < pts.length; i++) {
+  for (let i = 1; i < p.length; i++) {
     const o = R + offset;
-    len.push(len[i - 1] + Math.hypot(pts[i][0] + pts[i][2] * o - pts[i - 1][0] - pts[i - 1][2] * o, pts[i][1] + pts[i][3] * o - pts[i - 1][1] - pts[i - 1][3] * o));
+    len.push(len[i - 1] + Math.hypot(p[i][0] + p[i][2] * o - p[i - 1][0] - p[i - 1][2] * o, p[i][1] + p[i][3] * o - p[i - 1][1] - p[i - 1][3] * o));
   }
-  return { p: pts, len };
+  return { p, len, at };
 }
 
-/** the rounded shell between two heights, sampled along the profile */
+/** the walls between two heights, with the ramp up from the floor and the curve into the ceiling, as the
+ * physics has them (sim/shape.ts) */
 function shellGeometry(z0: number, z1: number): THREE.BufferGeometry {
-  // (Chromebook mode: half the columns round the walls, a third of the rows up them)
+  // (Chromebook mode: longer stretches of wall, every other step of the curves up them)
   const lean = chromebook();
-  const { p: per, len } = perimeter(0, lean ? 440 : 220, lean ? 6 : 4, true);
-  const prof: [number, number][] = []; // (theta, zc)
-  const Z = ARENA.Z;
-  const [nb, nw, nt] = lean ? [6, 2, 4] : [12, 10, 10];
-  // bottom arc
-  for (let k = 0; k <= nb; k++) prof.push([-Math.PI / 2 + (k / nb) * (Math.PI / 2), R]);
-  for (let k = 1; k <= nw; k++) prof.push([0, R + ((Z - 2 * R) * k) / nw]);
-  for (let k = 1; k <= nt; k++) prof.push([(k / nt) * (Math.PI / 2), Z - R]);
-  const zOf = ([th, zc]: [number, number]) => zc + R * Math.sin(th);
-  // clip the profile to [z0, z1] (insert the cut points)
-  const rows: [number, number][] = [];
-  for (let i = 0; i < prof.length; i++) {
-    const z = zOf(prof[i]);
-    if (z >= z0 - 1e-3 && z <= z1 + 1e-3) rows.push(prof[i]);
-    if (i + 1 < prof.length) {
-      const zn = zOf(prof[i + 1]);
-      for (const zc of [z0, z1]) {
-        if ((z < zc && zn > zc) || (z > zc && zn < zc)) {
-          const t = (zc - z) / (zn - z);
-          rows.push([prof[i][0] + (prof[i + 1][0] - prof[i][0]) * t, prof[i][1] + (prof[i + 1][1] - prof[i][1]) * t]);
-        }
-      }
-    }
-  }
+  const { at, len } = perimeter(0, lean ? 440 : 220, 8);
+  const n = lean ? 4 : 8;
+  const q = quarter(n);
+  const top = ARENA.Z - SHAPE.R_TOP;
+  // the rows up the wall: how far in from it, how high, and which way the surface leans (cos, sin)
+  type Row = (r: number) => [number, number, number, number];
+  const rows: Row[] = [];
+  if (z0 < R) for (let k = n; k >= 0; k--) rows.push((r) => [q[k][0] * r, q[k][1] * r, Math.cos(((k / n) * Math.PI) / 2), -Math.sin(((k / n) * Math.PI) / 2)]);
+  const lo = Math.max(z0, R);
+  const hi = Math.min(z1, top);
+  const m = Math.max(1, Math.round((hi - lo) / (lean ? 900 : 200)));
+  for (let k = z0 < R ? 1 : 0; k <= m; k++) rows.push(() => [0, lo + ((hi - lo) * k) / m, 1, 0]);
+  if (z1 > top) for (let k = 1; k <= n; k++) rows.push(() => [q[k][0] * SHAPE.R_TOP, ARENA.Z - q[k][1] * SHAPE.R_TOP, Math.cos(((k / n) * Math.PI) / 2), Math.sin(((k / n) * Math.PI) / 2)]);
   const pos: number[] = [];
   const nrm: number[] = [];
   const uv: number[] = [];
-  for (let j = 0; j < rows.length; j++) {
-    const [th, zc] = rows[j];
-    const c = Math.cos(th);
-    const s = Math.sin(th);
-    // (the floor ramp's rows: by the goals the ramp narrows into each post, rampR)
-    const ramp = th <= 0 && zc === R;
-    for (let i = 0; i < per.length; i++) {
-      const [x, y, nx, ny] = per[i];
-      const r = ramp && Math.abs(ny) > 0.999 && Math.abs(Math.abs(y) - (ARENA.Y - R)) < 1 ? rampR(Math.abs(x)) : R;
-      const o = R - r + r * c;
-      const z = r === R ? zc + R * s : r + r * s;
-      pos.push(x + o * nx, y + o * ny, z);
-      nrm.push(-c * nx, -c * ny, -s);
+  for (const row of rows)
+    at.forEach((s, i) => {
+      const [u, z, c, sn] = row(s.r);
+      pos.push(s.x - s.mx * u, s.y - s.my * u, z);
+      nrm.push(-c * s.mx, -c * s.my, -sn);
       uv.push(len[i], z);
-    }
-  }
+    });
   const idx: number[] = [];
-  const W = per.length;
+  const W = at.length;
   for (let j = 0; j < rows.length - 1; j++)
     for (let i = 0; i < W - 1; i++) {
       const a = j * W + i;
@@ -384,12 +332,12 @@ function shellGeometry(z0: number, z1: number): THREE.BufferGeometry {
 }
 
 // (the mouth in the back wall: as wide and tall as the goal plus its rounded posts and crossbar, its
-// top corners rounded; sim/arena.ts inMouth)
+// top corners rounded; sim/shape.ts inMouth)
 const GOAL_CUT = /* glsl */ `
   {
-    vec2 gq = vec2(abs(vSim.x) - ${(ARENA.GOAL_W - GOAL_EDGE_R).toFixed(1)}, vSim.z - ${(ARENA.GOAL_H - GOAL_EDGE_R).toFixed(1)});
-    if (abs(vSim.y) > ${(ARENA.Y - R - 25).toFixed(1)} && abs(vSim.x) < ${(ARENA.GOAL_W + GOAL_POST_R).toFixed(1)} && vSim.z < ${(ARENA.GOAL_H + GOAL_POST_R).toFixed(1)}
-      && (gq.x <= 0.0 || gq.y <= 0.0 || length(gq) < ${(GOAL_EDGE_R + GOAL_POST_R).toFixed(1)})) discard;
+    vec2 gq = vec2(abs(vSim.x) - ${(ARENA.GOAL_W - SHAPE.R_EDGE).toFixed(1)}, vSim.z - ${(ARENA.GOAL_H - SHAPE.R_EDGE).toFixed(1)});
+    if (abs(vSim.y) > ${(ARENA.Y - R - 25).toFixed(1)} && abs(vSim.x) < ${(ARENA.GOAL_W + SHAPE.BEVEL).toFixed(1)} && vSim.z < ${(ARENA.GOAL_H + SHAPE.BEVEL).toFixed(1)}
+      && (gq.x <= 0.0 || gq.y <= 0.0 || length(gq) < ${(SHAPE.R_EDGE + SHAPE.BEVEL).toFixed(1)})) discard;
   }
 `;
 
@@ -411,7 +359,7 @@ function pitch(): THREE.Mesh {
     vec2 P = vSim.xy;
     // outside the octagon and not in a goal: nothing (the ramps cover the edge)
     float oct = max(max(abs(P.x) - ${ARENA.X.toFixed(1)}, abs(P.y) - ${ARENA.Y.toFixed(1)}), (abs(P.x)+abs(P.y) - ${ARENA.CORNER.toFixed(1)})*0.7071);
-    bool inGoal = (abs(P.x) < ${ARENA.GOAL_W.toFixed(1)} && abs(P.y) < ${(ARENA.Y + ARENA.GOAL_D).toFixed(1)}) || (abs(P.x) < ${(ARENA.GOAL_W + GOAL_POST_R).toFixed(1)} && abs(P.y) < ${(ARENA.Y + GOAL_POST_R).toFixed(1)});
+    bool inGoal = (abs(P.x) < ${ARENA.GOAL_W.toFixed(1)} && abs(P.y) < ${(ARENA.Y + ARENA.GOAL_D).toFixed(1)}) || (abs(P.x) < ${(ARENA.GOAL_W + SHAPE.BEVEL).toFixed(1)} && abs(P.y) < ${(ARENA.Y + SHAPE.BEVEL).toFixed(1)});
     if (oct > 0.0 && !inGoal) discard;
     // the snowy pitch: where the snow lies is worked out once (see pitch(): the bake) and read back:
     // (r) cover, (g) depth shading, (b) frost on the grass, (a) frost round the edges; and in full
@@ -1102,7 +1050,7 @@ function splitMouth(g: THREE.BufferGeometry): [THREE.BufferGeometry, THREE.Buffe
       z = Math.min(z, P.getZ(v));
     }
     near = l > 0 ? l : r < 0 ? -r : 0;
-    lot[y < R + 25 && near < ARENA.GOAL_W + GOAL_POST_R && z < ARENA.GOAL_H + GOAL_POST_R ? 0 : 1].push(ix[i], ix[i + 1], ix[i + 2]);
+    lot[y < R + 25 && near < ARENA.GOAL_W + SHAPE.BEVEL && z < ARENA.GOAL_H + SHAPE.BEVEL ? 0 : 1].push(ix[i], ix[i + 1], ix[i + 2]);
   }
   return lot.map((l) => {
     const o = g.clone();
@@ -1227,7 +1175,7 @@ function leanShell(uT: { value: number }): THREE.Group {
       { uComb: comb, uTime: uT, uNear },
     );
   both(shellGeometry(345, ARENA.Z + 1), glass(false), 5);
-  const cg = new THREE.ShapeGeometry(new THREE.Shape(perimeter(0, 1e5, 10).p.slice(0, -1).map(([x, y]) => new THREE.Vector2(x, y))));
+  const cg = new THREE.ShapeGeometry(new THREE.Shape(perimeter(0, 1e5).p.slice(0, -1).map(([x, y]) => new THREE.Vector2(x, y))));
   cg.translate(0, 0, ARENA.Z + 0.5);
   const ceiling = new THREE.Mesh(cg, glass(true)(''));
   ceiling.renderOrder = 5;
@@ -1727,7 +1675,7 @@ function shell(): THREE.Group {
   // the ceiling: the octagon pulled in by the ramp radius, at the roof
   const ceilMat = glassMat.clone();
   simPatch(ceilMat, glassFrag(true), { uTime: uT, uNear }, 'uniform float uTime;\nuniform vec4 uNear[9];');
-  const oct = new THREE.Shape(perimeter(0, 1e5, 10).p.slice(0, -1).map(([x, y]) => new THREE.Vector2(x, y)));
+  const oct = new THREE.Shape(perimeter(0, 1e5).p.slice(0, -1).map(([x, y]) => new THREE.Vector2(x, y)));
   const cg = new THREE.ShapeGeometry(oct);
   cg.translate(0, 0, ARENA.Z + 0.5);
   const ceiling = new THREE.Mesh(cg, ceilMat);
@@ -1813,22 +1761,21 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
   const D = ARENA.GOAL_D;
   const Y = ARENA.Y * sideSign;
   const by = Y + sideSign * D;
-  const surf = goalSurfaces(sideSign as 1 | -1, 16, 8);
-  // the frame: the posts and crossbar rounded from the back wall into the goal, polished light
-  // grey, and the faces where the floor's ramp stops either side; a team light strip runs round the
-  // mouth where the frame meets the goal's walls
+  const surf = goalSurfaces(sideSign as 1 | -1, 8, false);
+  // the frame: the bevel round the mouth, polished light grey; a team light strip runs round it
+  // where it meets the goal's walls
   const frameM = new THREE.MeshPhysicalMaterial({ color: 0xf1f3f6, roughness: 0.38, metalness: 0.08, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 0.9 });
   const strip = new THREE.MeshBasicMaterial({ color: team.clone().multiplyScalar(3.4) });
-  for (const part of [surf.frame, surf.ramps]) {
+  for (const part of [surf.frame]) {
     const m = new THREE.Mesh(triGeo(part), frameM);
     m.castShadow = true;
     m.receiveShadow = true;
     g.add(m);
   }
   {
-    const RS = GOAL_EDGE_R;
+    const RS = SHAPE.R_EDGE;
     const pts: THREE.Vector3[] = [];
-    const yl = Y + sideSign * (GOAL_POST_R + 3);
+    const yl = Y + sideSign * (SHAPE.BEVEL + 3);
     for (let k = 0; k <= 4; k++) pts.push(new THREE.Vector3(-(W - 3), yl, 3 + ((H - RS - 3) * k) / 4));
     for (let k = 1; k < 12; k++) {
       const a = Math.PI - (k / 12) * (Math.PI / 2);
@@ -1886,18 +1833,27 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
     // team light: the wires glow with it, and it pools low in the net
     float low = 1.0 - smoothstep(0.0, 260.0, vSim.z);
     vec3 bbEmit = tc * (wire * (0.2 - depth * 0.09) + 0.02 + low * 0.06 * (1.0 - shade * 0.5));
+    // the floor rising to the back, and the ramps round the posts' feet: the goal's dark floor carried on
+    // (pitch()'s own: the same cells, the same light in the joints)
+    if ((vSim.z < ${(SHAPE.FLOOR_Z + 1).toFixed(1)} && abs(vSim.y) < ${SHAPE.FLOOR_Y1.toFixed(1)}) || (abs(vSim.y) < ${(ARENA.Y + SHAPE.BEVEL + 0.5).toFixed(1)} && vSim.z < ${(SHAPE.R_POST + 1).toFixed(1)})) {
+      float cell = bbHexEdge(vSim.xy / 140.0);
+      diffuseColor.rgb = vec3(0.03, 0.035, 0.05) + tc * 0.06 * (1.0 - smoothstep(0.0, 0.06, cell));
+      bbEmit = tc * (1.0 - smoothstep(0.0, 0.05, cell)) * 0.5;
+    }
     `,
   );
   // the box: the floor ramping up into the back wall, the curve over into the roof, the sides joined
   // to both by rounded edges
   {
-    const m = new THREE.Mesh(triGeo(surf.inner), netM);
-    m.receiveShadow = true;
-    g.add(m);
+    for (const part of [surf.inner, surf.ramps]) {
+      const m = new THREE.Mesh(triGeo(part), netM);
+      m.receiveShadow = true;
+      g.add(m);
+    }
   }
   // team light along the back where it bends
-  for (const z of [H - GOAL_TOP_R, GOAL_BACK_R]) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(2 * (W - GOAL_EDGE_R), 6, 6), strip);
+  for (const z of [SHAPE.TOP_Z - SHAPE.R_IN]) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(2 * (W - SHAPE.R_EDGE), 6, 6), strip);
     m.position.set(0, by - sideSign * 3, z);
     g.add(m);
   }
@@ -1917,7 +1873,7 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
     g.add(m);
   };
   const ym = Y + sideSign * (D / 2 + 20);
-  const P = GOAL_POST_R;
+  const P = SHAPE.BEVEL;
   // (each set 4 back from the panel it covers, so they never fight over the same depth; clear of the
   // rounded frame)
   slab(W * 2 + 2 * P + 128, 60, H + P + 64, 0, by + sideSign * 34, (H + P + 64) / 2 - 2);
@@ -2734,7 +2690,7 @@ function snowfall(uT: { value: number }, lean: boolean): THREE.Group {
 /** the LED ribbon round the foot of the glass, facing the pitch (none across the goals' mouths, nor
  * where the city's goal armour stands: past the stretch `clear` cm either side of each goal) */
 function ribbon(uT: { value: number }, uEx: { value: number }, z0: number, lh: number, clear: number): { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial } {
-  const { p: per, len } = perimeter(6, chromebook() ? 500 : 250, chromebook() ? 8 : 12);
+  const { p: per, len } = perimeter(6, chromebook() ? 500 : 250);
   const W = per.length;
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
   for (let j = 0; j <= 1; j++)
@@ -2762,7 +2718,7 @@ function ribbon(uT: { value: number }, uEx: { value: number }, z0: number, lh: n
  * top. One-way like the rest of the walls: from a camera out past it, it isn't there.
  */
 function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { value: number }): { mesh: THREE.Mesh; score: (n: number) => void } {
-  const { p: per, len } = perimeter(4, 160, 10);
+  const { p: per, len } = perimeter(4, 160);
   const n = per.length - 1;
   const total = len[n];
   const o = R + 4;
@@ -2856,7 +2812,7 @@ function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { v
         if (dot(vN, vV) < 0.0) discard;
         float a = abs(vB.x), z = vB.y;
         // (clear of the goal's frame)
-        if (a < ${(ARENA.GOAL_W + GOAL_POST_R + 26).toFixed(1)} && z < ${(ARENA.GOAL_H + GOAL_POST_R + 26).toFixed(1)}) discard;
+        if (a < ${(ARENA.GOAL_W + SHAPE.BEVEL + 26).toFixed(1)} && z < ${(ARENA.GOAL_H + SHAPE.BEVEL + 26).toFixed(1)}) discard;
         float fw = max(fwidth(vB.x), fwidth(z)) + 0.01;
         float up = vTop - z;
         // the panels: leaning joints every 5 m or so, dark metal between
@@ -2947,7 +2903,7 @@ export function buildArena(): ArenaView {
   const scr = screens();
   setScreenTexture(scr.tex);
   // the boards round the glass: all the way round in the park, up to the goal armour in the city
-  const mouth = ARENA.GOAL_W + GOAL_POST_R + 30;
+  const mouth = ARENA.GOAL_W + SHAPE.BEVEL + 30;
   const boards: Record<MapId, { group: THREE.Group; leds: THREE.Material[] }> = { park: { group: new THREE.Group(), leds: [] }, tokyo: { group: new THREE.Group(), leds: [] } };
   for (const [id, clear] of [['park', mouth], ['tokyo', 4400]] as [MapId, number][]) {
     const b = ribbon(uT, uEx, 345, 104, clear);

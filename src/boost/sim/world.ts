@@ -5,7 +5,7 @@ import { Car, noInput, type Input } from './car.ts';
 import { applyMut, asMut, MUT_BALL, MUT_GRAVITY, NO_MUT, PHYS, type Mutators } from './mutators.ts';
 import { freshHeat, HEAT, type Heat } from './heat.ts';
 import { rng, V3 } from './math.ts';
-import { BH, BS, CS, K, RSArena, spinIn, spinOut, vecIn, vecOut } from './rocketsim.ts';
+import { BA, BH, BS, CS, K, RSArena, spinIn, spinOut, vecIn, vecOut } from './rocketsim.ts';
 
 /**
  * One match: the cars, the ball, the 34 boost pads, the clock and the rules (kickoff countdown,
@@ -57,6 +57,8 @@ export interface Stats {
 export const PERFECT = { SIDE: 24, LOW: -10, HIGH: 95, CLOSING: 1500 };
 const tA = new V3();
 const tB = new V3();
+/** the ball's way ahead is noted every this many ticks (World.ahead) */
+export const AHEAD = 4;
 const tV = new V3();
 const tC = new V3();
 const tD = new V3();
@@ -216,11 +218,14 @@ export class World {
   }
 
   // ------------------------------------------------------------ RocketSim in and out
-  /** our car i (position, orientation, velocities, boost) into RocketSim, as a fresh start */
+  /** our car i into RocketSim: where it is, how it's moving and what it has used of its jump and flip, as our
+   * object says. What only RocketSim knows (its timers, the wheels' contacts) stays, unless the car was put
+   * somewhere else: then it starts afresh there. */
   pushCar(i: number): void {
     const c = this.cars[i];
     const st = this.st;
     this.rs.getCar(this.rsId[i], st);
+    const moved = Math.hypot(st[K.pos] + c.pos.x, st[K.pos + 1] - c.pos.y, st[K.pos + 2] - c.pos.z) > 40;
     vecOut(c.pos, st, K.pos);
     vecOut(c.vel, st, K.vel);
     spinOut(c.w, st, K.ang);
@@ -231,16 +236,29 @@ export class World {
     st[K.right + 2] = -c.rot.l.z;
     vecOut(c.rot.u, st, K.up);
     st[K.boost] = c.boost;
-    // (what the car has used of its jump and flip goes in as it stands; place() clears them)
-    st[K.onGround] = c.onGround ? 1 : 0;
-    st[K.hasJumped] = c.jumped ? 1 : 0;
-    st[K.hasDoubleJumped] = c.doubleJumped ? 1 : 0;
-    st[K.hasFlipped] = c.flipped ? 1 : 0;
+    const f = (v: boolean) => (v ? 1 : 0);
+    st[K.onGround] = f(c.onGround);
+    st[K.hasJumped] = f(c.jumped);
+    st[K.hasDoubleJumped] = f(c.doubleJumped);
+    st[K.hasFlipped] = f(c.flipped);
     st[K.airTimeSinceJump] = c.airTimeSinceJump;
-    for (const k of [K.isFlipping, K.isJumping, K.isAutoFlipping, K.isBoosting, K.isSupersonic]) st[k] = 0;
-    st[K.jumpTime] = st[K.flipTime] = st[K.airTime] = st[K.supersonicTime] = 0;
-    st[K.isDemoed] = c.demoTimer > 0 ? 1 : 0;
+    st[K.isFlipping] = f(c.flipping);
+    st[K.isJumping] = f(c.jumping);
+    st[K.isBoosting] = f(c.boosting);
+    st[K.isSupersonic] = f(c.supersonic);
+    if (!c.autoFlip) st[K.isAutoFlipping] = st[K.autoFlipTimer] = 0;
+    if (!c.supersonic) st[K.supersonicTime] = 0;
+    if (!c.jumped) st[K.jumpTime] = st[K.jumpElapsed] = st[K.jumpInactive] = st[K.jumpBlocked] = 0;
+    if (!c.flipped) st[K.flipTime] = st[K.flipClock] = 0;
+    st[K.isDemoed] = f(c.demoTimer > 0);
     st[K.demoTimer] = Math.max(0, c.demoTimer);
+    if (moved) {
+      for (let k = 0; k < 4; k++) st[K.wheels + k] = 0;
+      st[K.worldContact] = st[K.stickyPrev] = st[K.worldWheels] = st[K.hasLastNormal] = 0;
+      st[K.jumpCachedGround] = f(c.onGround);
+      st[K.bumpCooldown] = 0;
+      this.rs.freshContacts();
+    }
     this.rs.setCar(this.rsId[i], st);
     this.remember(i);
   }
@@ -341,14 +359,18 @@ export class World {
   }
 
   private pushBall(): void {
-    this.pgTick = -99;
+    this.way.count = 0;
     const b = this.ball;
     const st = this.st;
     this.rs.getBall(st);
     vecOut(b.pos, st, 0);
     vecOut(b.vel, st, 3);
     spinOut(b.w, st, 6);
+    // (a ball with no motion at all is asleep: held where it is until something touches it)
+    st[BA] = b.vel.len2() + b.w.len2() > 0 ? 0 : 1;
+    st[BA + 1] = 0;
     this.rs.setBall(st);
+    this.rs.freshContacts();
     this.rememberBall();
   }
 
@@ -468,6 +490,7 @@ export class World {
           const st = this.st;
           this.rs.getBall(st);
           vecOut(tC.set(HEAT.BALL_START_VEL.x, this.serve * Math.abs(HEAT.BALL_START_VEL.y), HEAT.BALL_START_VEL.z), st, 3);
+          st[BA] = 0;
           this.rs.setBall(st);
           this.pullBall();
         }
@@ -514,11 +537,7 @@ export class World {
       c.input = inp;
       c.lastJump = inp.jump;
       this.rs.controls(this.rsId[i], inp.throttle, inp.steer, inp.pitch, inp.yaw, inp.roll, inp.jump, inp.boost, inp.handbrake);
-      if (this.opts.unlimitedBoost && c.alive && c.boost < 100) {
-        this.rs.getCar(this.rsId[i], this.st);
-        this.st[K.boost] = 100;
-        this.rs.setCar(this.rsId[i], this.st);
-      }
+      if (this.opts.unlimitedBoost && c.alive && c.boost < 100) this.rs.setBoost(this.rsId[i], 100);
     }
     // (after a goal the ball is parked out of reach, held still, until the kickoff)
     const ballLive = this.phase === 'play' || this.phase === 'countdown';
@@ -837,6 +856,7 @@ export class World {
       }
       this.lastDevShot[shooter] = this.tick;
       vecOut(v, st, 3);
+      st[BA] = 0;
       this.rs.setBall(st);
       return;
     }
@@ -1030,6 +1050,7 @@ export class World {
   }
 
   private touch(i: number, power: number, before: Team | -1): void {
+    this.touchN++;
     const st = this.stats[i];
     if (!st) return;
     const prevOn = before;
@@ -1107,50 +1128,53 @@ export class World {
     };
   }
 
-  /** run a copy of the ball 4 s ahead: whose goal does it end up in? */
-  /** (every bot asks this each tick, and a touch asks again: the answer is kept for the ball's state,
-   * and for up to 4 ticks while nobody touches it (a ball in flight goes where it was going: working
-   * it out again every tick was more than all the bots' thinking put together)) */
-  private pgKey = [NaN, NaN, NaN, NaN, NaN, NaN];
-  private pgVal: Team | -1 = -1;
-  private pgTick = -99;
-  private pgTouch = -1;
-  predictGoal(): Team | -1 {
+  /** the ball's way from here if nobody touches it, by the physics itself: its place every AHEAD ticks from
+   * tick t0 on, and whose goal it ends up in. The physics repeats itself exactly, so one look holds until
+   * something touches the ball; then (or when it runs short) the next one who asks pays for a new one. */
+  private way = { at: new Float32Array(3 * 200), t0: -1, count: 0, goal: -1 as Team | -1, checked: -1, touch: 0 };
+  /** how many contacts there have been (each ends what was known about the ball's way) */
+  private touchN = 0;
+  private waySt = new Float64Array(BS);
+  /** the ball's way from now: point k is at (from + k) · 3 in at, (AHEAD · k − late) ticks from now */
+  ahead(): { at: Float32Array; from: number; count: number; late: number; goal: Team | -1 } {
+    const y = this.way;
     const p = this.ball.pos;
-    const v = this.ball.vel;
-    const k = this.pgKey;
-    if (k[0] === p.x && k[1] === p.y && k[2] === p.z && k[3] === v.x && k[4] === v.y && k[5] === v.z) return this.pgVal;
-    const touch = this.touches[0]?.[1] ?? -1;
-    if (this.tick >= this.pgTick && this.tick - this.pgTick < 4 && touch === this.pgTouch && this.phase === 'play') return this.pgVal;
-    this.pgTick = this.tick;
-    this.pgTouch = touch;
-    k[0] = p.x;
-    k[1] = p.y;
-    k[2] = p.z;
-    k[3] = v.x;
-    k[4] = v.y;
-    k[5] = v.z;
-    this.pgVal = this.predictGoalNow();
-    return this.pgVal;
-  }
-
-  private predictGoalNow(): Team | -1 {
-    const b = new Ball();
-    if (this.heatOn && this.heat.dir) b.heat = { ...this.heat };
-    b.pos.copy(this.ball.pos);
-    b.vel.copy(this.ball.vel);
-    b.w.copy(this.ball.w);
-    // (two ticks a step, as the bots' ball path: plenty for which net it ends up in)
-    for (let k = 0; k < 240; k++) {
-      b.step(TICK * 2);
-      const g = inGoal(b.pos, BALL.R);
-      if (g !== -1) return g;
-      if (b.vel.len2() < 100) break;
+    const gone = this.tick - y.t0;
+    const i = Math.floor(gone / AHEAD);
+    const late = gone - i * AHEAD;
+    let ok = y.touch === this.touchN && y.count > 0 && gone >= 0 && i < y.count && (y.goal !== -1 || (y.count - 1) * AHEAD - gone >= 480);
+    if (ok && this.tick !== y.checked) {
+      // still on it? (between two of its places: near the line from the one to the other)
+      const a = i * 3;
+      const b = Math.min(i + 1, y.count - 1) * 3;
+      const f = late / AHEAD;
+      const d = (k: number, v: number) => y.at[a + k] + (y.at[b + k] - y.at[a + k]) * f - v;
+      ok = Math.hypot(d(0, p.x), d(1, p.y), d(2, p.z)) < (late ? 12 : 0.5);
     }
-    return -1;
+    if (!ok) {
+      const st = this.waySt;
+      const b = this.ball;
+      this.rs.getBall(st);
+      vecOut(b.pos, st, 0);
+      vecOut(b.vel, st, 3);
+      spinOut(b.w, st, 6);
+      const r = this.rs.ahead(st, 720, AHEAD, y.at);
+      y.count = r.count;
+      y.t0 = this.tick;
+      y.touch = this.touchN;
+      y.goal = r.goal ? (y.at[(r.count - 1) * 3 + 1] > 0 ? 1 : 0) : -1;
+    }
+    y.checked = this.tick;
+    const from = Math.floor((this.tick - y.t0) / AHEAD);
+    return { at: y.at, from, count: y.count - from, late: this.tick - y.t0 - from * AHEAD, goal: y.goal };
   }
 
-  /** car vs car: capsules for contact, bumps and demolitions on top */
+  /** whose goal is the ball on its way into (within 4 s, if nobody touches it)? */
+  predictGoal(): Team | -1 {
+    const r = this.ahead();
+    return r.goal !== -1 && (r.count - 1) * AHEAD - r.late <= 480 ? r.goal : -1;
+  }
+
   // ------------------------------------------------------------ snapshots
   static readonly HEAD = 19;
   /** per car: RocketSim's state, the inputs, the ack */
@@ -1242,7 +1266,8 @@ export class World {
       o += CS;
       this.pullCar(i);
       this.prevHit[i] = this.st[K.hitTick];
-      const inp = c.input;
+      // (its own object: the last one stepped with is the caller's, a guest's record of its own buttons)
+      const inp = (c.input = noInput());
       inp.throttle = r();
       inp.steer = r();
       inp.pitch = r();
