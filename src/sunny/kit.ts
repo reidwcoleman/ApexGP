@@ -63,3 +63,9 @@ export function toy(lite: boolean, o: { color?: THREE.ColorRepresentation; map?:
   return m;
 }
 export const glassy = (lite: boolean) => lite ? new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.34, depthWrite: false }) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.06, transparent: true, opacity: 0.3, depthWrite: false });
+/** a painted picture; round: how sharp it stays when seen from the side */
+export async function picture(f: string, round: number): Promise<THREE.Texture> {
+  const b = await createImageBitmap(await (await get(f)).blob(), { imageOrientation: 'flipY' }), t = new THREE.Texture(b); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = round; t.needsUpdate = true; return t;
+}
+/** what the forts wear: a picture, and the light on every corner */
+export const painted = (lite: boolean, map: THREE.Texture, rough: number): Toy => lite ? new THREE.MeshLambertMaterial({ map, vertexColors: true }) : new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: rough });

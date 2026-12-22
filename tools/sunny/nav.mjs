@@ -3,11 +3,11 @@
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 import { ground } from '../../src/sunny/match.ts';
-import { MAP_IDS, triangles } from '../../src/sunny/maps.ts';
+import { MAP_IDS, WRONG, skin, triangles } from '../../src/sunny/maps.ts';
 import { Solid } from '../../src/sunny/solid.ts';
-const one = process.argv[2];
+const one = process.argv[2]; if (WRONG.length) { console.log(`these do not fit where they are:\n${WRONG.join('\n')}`); process.exit(1); }
 if (!one) {
-  const L = [...MAP_IDS], ok = []; await Promise.all(Array.from({ length: 6 }, async () => { for (let id; (id = L.shift()); ) ok.push(await new Promise((r) => spawn(process.execPath, [process.argv[1], id], { stdio: 'inherit' }).on('exit', (c) => r(c === 0)))); }));
+  const L = [...MAP_IDS], ok = []; await Promise.all(Array.from({ length: 4 }, async () => { for (let id; (id = L.shift()); ) ok.push(await new Promise((r) => spawn(process.execPath, [process.argv[1], id], { stdio: 'inherit' }).on('exit', (c) => r(c === 0)))); }));
   if (ok.includes(false)) process.exit(1);
 let kb = 0; for (const id of MAP_IDS) kb += fs.statSync(`public/sunny/nav_${id}.json`).size / 1024; console.log(Math.round(kb), 'KB of paths'); process.exit(0);
 }
@@ -18,8 +18,8 @@ const light = (s, x, y, z, a, b, c) => { const l = Math.hypot(a, b, c) || 1; a /
 for (const id of [one]) {
   const g = ground(id, kit), air = new Solid(triangles(g.map, kit, false)), t = performance.now(), out = []; o[id] = g.nav.pack();
   for (const q of g.map.puts) { const m = P[q.p], c = Math.cos(q.yaw), s = Math.sin(q.yaw), seen = new Map(); for (let i = 0; i < m.pos.length; i += 3) { const [x, y, z] = m.pos.slice(i, i + 3), [a, b, d] = m.nor.slice(i, i + 3), k = [x, y, z].map((v) => Math.round(v * 6)).join() + [a, b, d].map((v) => Math.round(v * 2)).join(); let v = seen.get(k); if (v === undefined) seen.set(k, (v = light(air, q.x + x * c + z * s, q.y + y, q.z - x * s + z * c, a * c + d * s, b, -a * s + d * c))); out.push(v); } }
-  // and the ground, a point every half unit
-  const W = Math.ceil(g.map.w + 4) * 2, H = Math.ceil(g.map.d + 4) * 2; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = (i + 0.5) / 2 - W / 4, z = (j + 0.5) / 2 - H / 4, inside = air.ray(x, 0.05, z, 0, 1, 0, 1); out.push(inside && inside.d < 0.05 ? 90 : light(air, x, 0, z, 0, 1, 0)); }
+  // and the walls and floors, corner by corner; two that meet in a place and face one way are worked out once (a little inside the face, so as not to look out from within its neighbour)
+  const mid = new Map(); for (const q of skin(g.map)) for (let i = 0; i < q.pos.length; i += 3) { const [x, y, z] = q.pos.subarray(i, i + 3), [a, b, c] = q.nor.subarray(i, i + 3), k = `${Math.round(x * 16)},${Math.round(y * 16)},${Math.round(z * 16)},${Math.round(a * 4)},${Math.round(b * 4)},${Math.round(c * 4)}`; let v = mid.get(k); if (v === undefined) mid.set(k, (v = light(air, x, y, z, a, b, c))); out.push(v); }
   fs.writeFileSync(`public/sunny/light_${id}.bin`, Uint8Array.from(out)); console.log(`${id}: ${g.map.puts.length} pieces, ${g.nav.spots.length} footholds, ${Math.round(out.length / 1024)} KB of light in ${Math.round(performance.now() - t)} ms`);
 }
 fs.writeFileSync(`public/sunny/nav_${one}.json`, JSON.stringify(o[one]));
