@@ -168,6 +168,13 @@ export class Post {
     this.r.setRenderTarget(to);
     this.r.render(this.ts, this.tc);
   }
+  /** ready every shader in the scene, all at once and without holding anything up. (Which buffer it's for is part of a shader: asked for the window's, they were all made a second time) */
+  async ready() {
+    this.r.setRenderTarget(this.rt);
+    const done = this.r.compileAsync(this.scene, this.cam);
+    this.r.setRenderTarget(null);
+    await done;
+  }
   render(dt: number) {
     const r = this.r, { m, rt } = this, s = this.scale, full = !this.lean, was = r.autoClear;
     const vw = Math.round(this.w * s), vh = Math.round(this.h * s);

@@ -28,11 +28,20 @@ export class Sound {
     let e = 1; const k = Math.exp(-6.5 / m), env = new Float32Array(m);
     for (let i = 0; i < m; i++, e *= k) env[i] = e;
     this.tail = [0, 1].map((c) => env.map((v, i) => v * this.hiss![(i * 7 + c * 31337) % n]));
+    try { this.build(); } catch { this.made = null; /* (no sound to be had yet: tried again at the click) */ }
   }
+  /** made with the rest, behind the loading screen, and silent till the first click: opening it then held the game up for a third of a second */
+  private made: AudioContext | null = null;
   start() {
     if (this.c) return void this.c.resume();
+    if (!this.made) this.build();
+    this.c = this.made;
+    void this.c!.resume();
+    this.levels();
+  }
+  private build() {
     if (!this.hiss) this.prime();
-    const c = (this.c = new AudioContext()), n = c.sampleRate * 2;
+    const c = (this.made = new AudioContext()), n = c.sampleRate * 2;
     this.white = c.createBuffer(1, n, c.sampleRate);
     const d = this.white.getChannelData(0);
     d.set(this.hiss!.subarray(0, Math.min(n, this.hiss!.length)));
@@ -95,7 +104,6 @@ export class Sound {
     m1.start();
     m2.start();
     this.motor = { o: m1, o2: m2, g: mg, f: mf, n: loop('bandpass', 1100, 0.7, this.sfx).g };
-    this.levels();
   }
   /** the nearest car's engine: how near (0..1), how fast, boosting. It climbs through its gears */
   engine(near: number, speed: number, boost: boolean) {

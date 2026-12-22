@@ -108,6 +108,8 @@ export class Pool {
   static slack = 0.09;
   /** how far off its last shape is still drawn */
   get reach() { return this.lods[this.lods.length - 1][0].far; }
+  /** the shadow map's patch of the world, as the sun sees it: two directions across the light, its middle along them, and half its width (with room to move before the next laying out) */
+  static patch = { x: new THREE.Vector3(), y: new THREE.Vector3(), a: 0, b: 0, half: 0 };
   /** (while something near is cut away: what's worn in place of what) */
   static wear = new Map<THREE.Material, THREE.Material>();
   dress() { if (Pool.swift) return; for (const L of [...this.meshes, ...this.odd]) if (L) for (const m of L) { const o = (m.userData.own ??= m.material) as THREE.Material; m.material = Pool.wear.get(o) ?? o; } }
@@ -155,9 +157,10 @@ export class Pool {
   /** a shape that carries a plainer one behind it (world.ts, shaded) is drawn as itself and throws the plain one's shadow */
   private static stand(m: THREE.InstancedMesh) {
     const s = m.geometry.userData.shadow as [number, number] | undefined, g = m.geometry;
-    if (!s) return;
-    m.onBeforeShadow = () => g.setDrawRange(s[0], s[1]);
-    m.onAfterShadow = () => g.setDrawRange(0, s[0]);
+    // (and of all that's laid out, nearest first, only as many as could reach the shadow map: it covers the ground round about, not the island)
+    let all = 0;
+    m.onBeforeShadow = () => { all = m.count; m.count = Math.min(all, (m.userData.casts as number | undefined) ?? all); if (s) g.setDrawRange(s[0], s[1]); };
+    m.onAfterShadow = () => { m.count = all; if (s) g.setDrawRange(0, s[0]); };
   }
   add(m: THREE.Matrix4, r: number, tint: [number, number, number, number] = [1, 1, 1, 1]): Inst {
     const e = m.elements, i: Inst = { x: e[12], y: e[13], z: e[14], r, m: new Float32Array(e), tint, on: true };
@@ -297,7 +300,7 @@ export class Pool {
     const L = this.lods, M = this.meshes, n = new Array(L.length).fill(0), o = new Array(L.length).fill(0), split = !!L[0][0].alt;
     const far = L.map((l) => (l[0].far * scale) ** 2), end = far[far.length - 1], start = this.from ? (this.from * scale - 0.5) ** 2 : -1;
     const reach = scale * L[L.length - 1][0].far, inner = this.from ? this.from * scale - 0.5 : 0;
-    const seen = Pool.seen;
+    const seen = Pool.seen, S = Pool.patch, X = S.x, Y = S.y, casts = new Array(L.length).fill(0);
     seen.length = 0;
     for (const l of this.lots.values()) {
      const c = l.cell, D = c.d;
@@ -324,6 +327,7 @@ export class Pool {
       let b = 0;
       while (d > far[b]) b++;
       const strange = split && it.tint[3] !== 1 && o[b] < this.oddCap, k = strange ? o[b]++ : n[b]++;
+      if (!strange && d < 90000 && Math.abs(it.x * X.x + it.y * X.y + it.z * X.z - S.a) < S.half + it.r && Math.abs(it.x * Y.x + it.y * Y.y + it.z * Y.z - S.b) < S.half + it.r) casts[b] = k + 1;
       for (const m of strange ? this.oddly(b) : M[b]) {
         (m.instanceMatrix.array as Float32Array).set(it.m, k * 16);
         (m.geometry.attributes.iTint.array as Float32Array).set(it.tint, k * 4);
@@ -343,7 +347,7 @@ export class Pool {
         m.instanceMatrix.needsUpdate = a.needsUpdate = true;
       }
     };
-    M.forEach((ms, b) => lay(ms, n[b]));
+    M.forEach((ms, b) => { lay(ms, n[b]); ms.forEach((m, i) => { m.userData.casts = casts[b]; m.castShadow = !!L[b][i].shadow && casts[b] > 0; }); });
     if (split) this.odd.forEach((ms, b) => ms && lay(ms, o[b]));
   }
 }

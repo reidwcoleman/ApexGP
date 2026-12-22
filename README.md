@@ -1385,6 +1385,9 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
     making up its mind. Never write to the page each frame what it already says (`hide()` in `hud.ts`): it restyles everything.
   - `node tools/kitefall/slow.mjs [url] [times slower] [folder] [places]` plays in five places at 6x slower, and corrects for whatever else the
     computer is doing; `node tools/kitefall/cost.mjs 5292,5291` compares two dev servers in processor time.
+  - Pictures of the weapons and supplies come packed (`icons.webp`, `icons_lean.webp`): run `node tools/kitefall/icons.mjs` after changing how any
+    of them looks. What a match wants made (`listChores()`, everybody's bodies, shapes for the chip) is seen to on the quay and the ferry.
+  - Shaders are readied for the buffer they're drawn into (`Post.ready()`): asked for without it, every one is made twice.
 - The island comes ready-made: the build runs `tools/kitefall/bake.mjs` (`isle.ts` packs it) and the game reads that file; without it (dev server,
   or the file failing) the game works the island out itself. Nothing to run by hand.
 - The fair's switchback can be ridden (`Ways.rail`, the same curve `realms.py` draws; `a.rail` in `match.ts`). The first visit to each realm pays.

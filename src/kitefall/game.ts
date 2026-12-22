@@ -13,6 +13,7 @@ import { Actor, Match, emptyInput, type Act, type Chest, type Drop, type Input }
 import { Bots } from './bots.ts';
 import { Fx } from './fx.ts';
 import { Sound } from './audio.ts';
+import ICONS from './icons.json';
 import { hide, Hud, esc } from './hud.ts';
 import { pieceGeo } from './piecekit.ts';
 import { bushGeo, chestGeo, crateGeo, ferry, strongGeo, stuffGeo } from './lootkit.ts';
@@ -138,7 +139,9 @@ export class Game {
   async load(base: string, step: (f: number, s: string) => void) {
     this.cast.lean = this.lean;
     this.cast.warm = (t) => this.r.initTexture(t);
-    await Promise.all([this.w.load(this.r, base, step), this.cast.index(base), loadClips()]);
+    const sheet = new Image();
+    sheet.src = `${base}icons${this.lean ? '_lean' : ''}.webp`;
+    await Promise.all([this.w.load(this.r, base, step), this.cast.index(base), loadClips(), sheet.decode().then(() => (this.packed = sheet), () => null)]);
     step(0.75, 'Mustering the crew');
     const w = this.w, paint = w.paint;
     this.post = new Post(this.r, w.scene, this.cam, this.lean);
@@ -191,6 +194,8 @@ export class Game {
   private async warm(step: (f: number, s: string) => void) {
     const { w, r, cam } = this, g = new THREE.Group(), tint = (o: THREE.BufferGeometry) => o;
     step(0.93, 'Trying the rigging');
+    w.readyPieces();
+    w.trying = true;
     const one = (geo: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; g.add(o); };
     const many = (geo: THREE.BufferGeometry, m: THREE.Material) => { const q = geo.clone(), n = geo.getAttribute('position').count; void n; q.setAttribute('iTint', new THREE.InstancedBufferAttribute(new Float32Array([1, 1, 1, 0.5]), 4)); const o = new THREE.InstancedMesh(q, m, 1); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; g.add(o); };
     const box = heldGeo('axe');
@@ -205,6 +210,7 @@ export class Game {
     cam.lookAt(40, 20, 60);
     cam.updateMatrixWorld();
     this.ghost.visible = this.boat.visible = true;
+    this.ghost.frustumCulled = false;
     this.fx.zone(0, 0, 300, true);
     this.fx.burst(8, (n) => ({ x: 4, y: 58, z: 6, kind: n, life: 1 }));
     this.deb.prime();
@@ -212,7 +218,7 @@ export class Game {
     w.update(0.016, 1, cam, new V());
     const every = () => { for (const o of [...w.effects.group.children, ...w.effects.more]) o.visible = true; };
     every();
-    try { await r.compileAsync(w.scene, cam); } catch { /* compiled as it's met, then */ }
+    try { await this.post.ready(); } catch { /* compiled as it's met, then */ }
     for (let n = 0; n < 3; n++) {
       w.force = true;
       w.update(0.016, 1 + n, cam, new V());
@@ -222,6 +228,7 @@ export class Game {
       await new Promise((q) => setTimeout(q, 0));
     }
     this.ghost.visible = this.boat.visible = false;
+    w.trying = false;
     this.deb.clear();
     for (const a of this.warmed) a.dispose();
     this.warmed = [];
@@ -322,6 +329,7 @@ export class Game {
     return b;
   }
   private toDraw = new Map<string, () => void>();
+  private packed: HTMLImageElement | null = null;
   private drawIcons() {
     const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 20);
     const one = (key: string, geo: THREE.BufferGeometry, ry: number, rz: number) => {
@@ -349,7 +357,17 @@ export class Game {
     };
     for (const w of Object.values(WEAPONS)) for (let t = w.tiers[0]; t <= w.tiers[1]; t++) this.toDraw.set(w.id + t, () => one(w.id + t, heldGeo(w.id, t), Math.PI / 2 - 0.25, 0.55));
     for (const i of Object.values(ITEMS)) this.toDraw.set(i.id + i.tier, () => one(i.id + i.tier, heldGeo(i.id, i.tier), 0.4, 0.14));
-    one('axe0', heldGeo('axe'), Math.PI / 2, 0.7);
+    this.toDraw.set('axe0', () => one('axe0', heldGeo('axe'), Math.PI / 2, 0.7));
+    // drawn beforehand, by this very code (tools/kitefall/icons.mjs), and only cut out here: any that's missing is still drawn
+    if (this.packed && !location.search.includes('drawicons')) ICONS.forEach((k, i) => {
+      if (!this.toDraw.delete(k)) return;
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      c.getContext('2d')!.drawImage(this.packed!, (i % 8) * 128, Math.floor(i / 8) * 128, 128, 128, 0, 0, 128, 128);
+      this.hud.icons.set(k, c);
+    });
+    this.packed = null;
+    this.listChores();
     // (a slower machine draws them one at a time while the quay is up)
     if (!this.lean) { for (const f of this.toDraw.values()) f(); this.toDraw.clear(); }
   }
@@ -1772,7 +1790,13 @@ export class Game {
           if (!c) break;
           const nx = Math.abs(c.nx), nz = Math.abs(c.nz);
           if (c.ny < -0.5 || (c.ny > 0.05 && c.ny < 0.98 && c.y > q.y)) (this.cutAt[1] = this.cutT[1] > now - 0.2 ? Math.min(this.cutAt[1], c.y - 0.1) : c.y - 0.1), (this.cutT[1] = now);
-          else if (c.ny < 0.5) {
+          else if (c.ny > 0.05 && c.ny < 0.98) {
+            // a flight of stairs behind them, looked up past: opened like a wall, square across the way to the eye
+            const i = Math.abs(dx) > Math.abs(dz) ? 0 : 2, sd = (i ? dz : dx) > 0 ? 1 : -1, was = this.cutT[i] > now - 0.2 && this.cutSide[i >> 1] === sd, v = (i ? c.z : c.x) - sd * 0.27;
+            this.cutAt[i] = was ? (sd > 0 ? Math.min(this.cutAt[i], v) : Math.max(this.cutAt[i], v)) : v;
+            this.cutSide[i >> 1] = sd;
+            this.cutT[i] = now;
+          } else if (c.ny < 0.5) {
             const i = nx > nz ? 0 : 2, at = i ? c.z : c.x, sd = (i ? c.nz : c.nx) > 0 ? -1 : 1, was = this.cutT[i] > now - 0.2 && this.cutSide[i >> 1] === sd, v = at - sd * 0.27;
             this.cutAt[i] = was ? (sd > 0 ? Math.min(this.cutAt[i], v) : Math.max(this.cutAt[i], v)) : v;
             this.cutSide[i >> 1] = sd;
@@ -1859,22 +1883,23 @@ export class Game {
     const show = new Set(list.slice(0, lim).map((l) => l.a.id));
     for (const [id, av] of this.av) if (!show.has(id)) {
       const a = m.byId.get(id);
-      if (a?.alive && (this.lean || (a.air !== 3 && list.length <= lim))) {
+      if (a?.alive) {
         // just out of view: keep the body for when they come back, unmoving (making one takes a slow machine most of a picture's time)
         av.root.visible = false;
-        if (this.lean || this.av.size < lim + 8) continue;
+        continue;
       }
       av.dispose();
       this.av.delete(id);
     }
     let made = 0, posed = 0;
     // on the ferry there's time to spare: everybody's is made then, one every few pictures, so none need be in the thick of it
-    if (this.lean && this.me?.air && this.beat % 6 === 0) { const a = m.actors.find((q) => q.alive && !this.av.has(q.id)); if (a) made++, (this.body(a).root.visible = false); }
+    if (this.w.swift) this.w.swift.ahead = this.me?.air ? 4 : 1;
+    if (this.me?.air && this.beat % 6 === 0) { const a = m.actors.find((q) => q.alive && !this.av.has(q.id)); if (a) made++, (this.body(a).root.visible = false); }
     for (const { a, d } of list.slice(0, lim)) {
       let av = this.av.get(a.id);
       if (!av) {
         // (one new body in a picture, and then a breath: whoever's nearest first)
-        if (this.lean && a !== this.me && (made || this.beat - this.madeAt < 3)) continue;
+        if (a !== this.me && (made || this.beat - this.madeAt < 3)) continue;
         made++, (this.madeAt = this.beat);
         av = this.body(a);
       }
@@ -1884,7 +1909,7 @@ export class Game {
       const every = a === this.me || d < (this.lean ? 13 : 30) ? (a !== this.me && this.w.thrift > 1 ? 2 : 1) : (d < 36 ? 2 : d < 80 ? 3 : 4) + (this.lean ? this.w.thrift : 0);
       av.owed += dt;
       // a bot moves when it thinks, which isn't every picture: in between it's drawn as far along as it will have got
-      const ahead = a.bot && a.mine && !a.ride ? Math.min(m.t - a.at, 0.2) : 0, gx = a.b.x + a.b.vx * ahead, gz = a.b.z + a.b.vz * ahead, gy = a.b.y + (a.b.ground ? 0 : a.b.vy * ahead);
+      const car = a.ride ? m.aboard(a) : null, ahead = car ? this.lead(car) : a.bot && a.mine ? Math.min(m.t - a.at, 0.2) : 0, go = car?.b ?? a.b, gx = a.b.x + go.vx * ahead, gz = a.b.z + go.vz * ahead, gy = a.b.y + (a.b.ground ? 0 : a.b.vy * ahead);
       // (nor do more than a couple change their pose in any one picture, on a slow machine: whoever's turn it was has the next)
       const turn = !((this.beat + a.id) % every) || av.owed > (every + 1) / 50;
       if (every > 1 && (!turn || (this.lean && posed > 1 && av.owed < 0.2)) && !this.hurts.has(a.id) && !a.ride) { av.idle = true; av.glide(gx, damp(av.root.position.y, gy, 18, dt), gz); continue; }
@@ -2175,6 +2200,10 @@ export class Game {
     // and the hill smokes
     for (const q of I.lava) if (Math.random() < dt * 9 && Math.hypot(q.x - c.x, q.z - c.z) < 700) this.fx.add({ x: q.x + R() * 26, y: q.y + 3, z: q.z + R() * 26, vx: 1.6, vy: 5 + Math.random() * 3, vz: 0.5, life: 9, s0: 5, s1: 22, r: 0.2, g: 0.17, b: 0.18, a: 0.42, drag: 0.15, vr: 0.3 });
   }
+  private lead(v: Skiff | null): number {
+    const d = v && v.seats[0] !== null ? this.m!.byId.get(v.seats[0]!) : null;
+    return d?.bot && d.mine ? clamp(this.m!.t - d.at, 0, 0.12) : 0;
+  }
   private carAt(v: Skiff, dt: number) {
     const c = this.cam.position, d = Math.hypot(v.b.x - c.x, v.b.z - c.z);
     let g = this.carM.get(v.id);
@@ -2182,7 +2211,9 @@ export class Game {
     if (!g) this.carM.set(v.id, (g = new CarModel(v.id, this.w.paint, this.lean))), this.w.scene.add(g.root);
     g.root.visible = true;
     const sn = Math.sin(v.yaw), cs = Math.cos(v.yaw), sp = Math.hypot(v.b.vx, v.b.vz);
-    g.root.position.set(v.b.x, v.b.y, v.b.z);
+    // (as far along as it will have got since its driver, if that's a bot, last thought)
+    const w = this.lead(v);
+    g.root.position.set(v.b.x + v.b.vx * w, v.b.y, v.b.z + v.b.vz * w);
     g.root.rotation.set(v.pitch, v.yaw, v.roll);
     g.update(d, (v.b.vx * sn + v.b.vz * cs) * dt, v.turn);
     if (d > 90) return;
@@ -2220,7 +2251,17 @@ export class Game {
     this.sums = lerp(this.sums, t - this.drew, 0.05);
     this.strain(t, dt);
   }
+  /** what a match will want that takes a moment to make: seen to one at a time on the quay and the ferry, where a moment can be spared */
+  private chores: (() => void)[] = [];
+  private listChores() {
+    for (const w of Object.values(WEAPONS)) for (let t = w.tiers[0]; t <= w.tiers[1]; t++) this.chores.push(() => heldGeo(w.id, t));
+    for (const i of Object.values(ITEMS)) this.chores.push(() => heldGeo(i.id, i.tier));
+    for (const k of ['light', 'shell', 'heavy', 'bolt', 'pot', 'wood', 'stone', 'metal', 'gold', 'key', 'pennant', ...Object.keys(FORAGE)]) this.chores.push(() => stuffGeo(k));
+    this.chores.push(() => (this.strong ??= strongGeo()), () => (this.crate ??= crateGeo()), () => (this.sup ??= kiteGeo(0xf2b63a, 0xf4ead2)), () => (this.bushG ??= bushGeo()));
+    this.chores.reverse();
+  }
   private turnOver(dt: number) {
+    if (this.chores.length && (this.state === 'menu' || this.me?.air) && ++this.wait % 5 === 0) this.chores.pop()!();
     if (this.toDraw.size) {
       // while the quay is up; after that, only what somebody has just picked up
       const k = this.state === 'menu' ? (++this.wait & 1 ? this.toDraw.keys().next().value : undefined) : [...this.hud.want].find((q) => this.toDraw.has(q));
