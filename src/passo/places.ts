@@ -56,7 +56,7 @@ let seaSide: [number, number, number] | null = null;
 function coast(w: World) { const r = w.roads[0], i = Math.round((r.start! + 150) / (r.len / r.n)) % r.n, nx = r.tz[i], nz = -r.tx[i], o = r.x[i] * nx + r.z[i] * nz + 36; seaSide = [nx, nz, o]; const px = r.x[i], pz = r.z[i]; return (x: number, z: number) => { const al = (x - px) * r.tx[i] + (z - pz) * r.tz[i], s = x * nx + z * nz - o; return s + 34 * Math.sin(al / 260) * smooth(250, 600, Math.abs(al)) - 30 * smooth(600, 1500, Math.abs(al)); }; }
 export const seaward = () => seaSide;
 /** how much more a place's road gives than plain tarmac: circuits are swept and rubbered in */
-export const tackOf = (p: Place) => p.kind === 'track' ? 1.15 : 1;
+export const tackOf = (p: Place) => p.kind === 'track' ? 1.08 : 1;
 export const placeOf = (id: string) => PLACES.find((p) => p.id === id) ?? PLACES[0];
 /** the surveys, fetched only when a circuit is first wanted */
 let surveys: Promise<Record<string, Track>> | null = null; export const survey = async (id: string) => (await (surveys ??= import('./tracks.json').then((m) => m.default as unknown as Record<string, Track>)))[id];

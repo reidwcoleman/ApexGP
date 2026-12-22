@@ -1468,8 +1468,15 @@ contact details and people's names are held until `--show ID`, and `--hide ID` t
 
 ## Passo Nero (`passo.html`, `src/passo`)
 
-A realistic wet-road driving game: five point-to-point races and a lap against seven rivals, or free roam over 16 km of mountain
-road with traffic, speed cameras and slides that pay. Four views (C): behind, driver's seat, bonnet, far behind.
+A realistic driving game in nine places (`places.ts`, the Places menu, `?at=<id>`): six real circuits (Spa, Monza, Zandvoort, Silverstone,
+Red Bull Ring, Bahrain), the wet mountain of Passo Nero (five events and free roam), Capo Serena on the coast and Red Mesa in the desert.
+Seven rivals drive real cars under the same physics. Six views (C). `tracks.mjs` turns surveyed centrelines into `src/passo/tracks.json`;
+Suzuka is left out because the land here cannot pass over itself.
+
+The car (`sim.ts`) is tuned to published road tests, not to taste: `node tools/passo/physics.mjs real` compares 0-60, 0-100, stopping and
+skidpad with the 911 Turbo S and DB11; `pad` is the test pad, `road <car> <place|all>` drives laps, `grid.mjs <place|all>` runs whole races.
+Tyres heat up and go off, brakes fade, loaded tyres give less, rain takes about a fifth of the grip. The hands hold an angle of the wheel, not a
+slip angle: holding the slip takes the steadiness out of the car and it swings.
 
 Art, all written to `public/passo`. Cars: openly licensed models (`tools/passo/cars.sources.json`, credited in
 `public/passo-credits.html`; keep both) through `blender/real.py -- corvara` (sorting, debadging, three levels, shade; `_hi.binz` is the
