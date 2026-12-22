@@ -1374,7 +1374,17 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   odd countries and streams. Streams: `brooks()` lays each out (always downhill), `carve()` cuts the beds and is run again after anything
   that levels ground, `wet`/`waterAt()` say where water runs, and `makeStreams()` in `nature.ts` draws them. A road crosses on its own
   embankment with a `culvert` prop each side. `doorsteps()` and the door pads in `applyPads()` keep every outside door clear and level.
-- Buggies are skiffs with `car: true` (`ways.ts`: `sail()`, `buggyGeo()`, `CAR_SEATS`); `node tools/kitefall/cars.mjs` drives one.
+- Cars: three supercars of our own (Squall, Ember, Meridian), modelled in `tools/kitefall/blender/cars.py` (sections lofted, arches and cockpit cut
+  out, lamps and seams laid on the skin by casting rays) and packed with the kit. `cars.ts` draws them and says where the wheels, seats and pipes
+  are; `sail()` in `ways.ts` drives them (the code still calls a car a `Skiff`: there were boats once). `node tools/kitefall/cars.mjs` drives one.
+- Indoors: `tools/kitefall/blender/home.py` makes the furniture, wall linings and floors (and writes `homekit.ts`, their sizes). `ROOMS` in `plans.ts`
+  says what each kind of room holds and how it's lined; `homes()` in `island.ts` puts it in, middle first, then along the walls, and takes things
+  out again until the whole floor can be walked (`passes()`). What's only looked at (linings, floors, curtains, pictures, lamps) is in `isl.trims`,
+  not `props`: no id, no collision, gone with the wall or floor it's on. Run `node tools/kitefall/houses.mjs` after touching any of it.
+- Chests: `spread()` thins heaps (no more than a handful within 26 m), gives nearly every house at least one, and fills open country so that no dry
+  land is much over 60 m from one.
+- `node tools/kitefall/net.mjs` waits longer with `SLOW=2`, for a busy machine. A public file whose layout changes gets a new name (players' caches):
+  the kit is `kit2.bin`, gzipped, unpacked in the browser.
 - Emotes: `emotes.ts` lists all sixteen (the list's order is what goes over the network) and holds the ten stepped-out dances as functions
   of time; `Avatar.jig()` performs them. The wheel is in `game.ts` (`strike`, `wheelV`) and `hud.emotes()`.
 - The storm: `PHASES` in `match.ts` is [wait, close, radius, damage a second] for each circle; it closes at a walk (about 2 m/s), and a
@@ -1387,7 +1397,7 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
 - A hundred go out on the ferry (`Game.crowd()`: `prefs.ferry`, else 100, or 60 in lean mode); bots are ids 100 up, `NAMES` in `match.ts`.
 - Places that lie close together share one name on the map: `AREAS` in `island.ts` groups `POIS` (nearest first, at most three, one
   town to a district); `areaAt()` names the district under the minimap.
-- Houses are dressed from a kit modelled in Blender: `blender -b -P tools/kitefall/blender/kit.py` writes `public/kitefall/kit.bin`
+- Houses are dressed from a kit modelled in Blender: `blender -b -P tools/kitefall/blender/kit.py` writes `public/kitefall/kit2.bin`
   (window frames, shutters, bays, balconies, porches, shopfronts, timbering, laid roofs, corners, dormers, chimneys, sea stacks; each part
   has a near and a far shape and its corner shade baked in). `kit.ts` unpacks it, `facade()` in `piecekit.ts` says which parts a wall
   wears, and `dressUp()` in `island.ts` gives each house its scheme (`PieceSpec.alt`) and hangs corners, drains, signs and dormers on it.
@@ -1459,14 +1469,23 @@ contact details and people's names are held until `--show ID`, and `--hide ID` t
 ## Passo Nero (`passo.html`, `src/passo`)
 
 A realistic wet-road driving game: five point-to-point races and a lap against seven rivals, or free roam over 16 km of mountain
-road with traffic, speed cameras and slides that pay. Everything seen is modelled, grown or baked in Blender
-(`tools/passo/blender`, headless `blender -b -P`): `cars.py` (four cars; `designs.py` holds their lines, `carlib.py` the workshop,
-`skin.py` the paint masks), `forest.py` (leaf atlas, ground and bark tiles) with `trees.py` (the trees), `props.py` (rails, signs,
-chalets), `extras.py` (plates, clouds). They write to `public/passo`.
+road with traffic, speed cameras and slides that pay. Four views (C): behind, driver's seat, bonnet, far behind.
+
+Art, all written to `public/passo`. Cars: openly licensed models (`tools/passo/cars.sources.json`, credited in
+`public/passo-credits.html`; keep both) through `blender/real.py -- corvara` (sorting, debadging, three levels, shade; `_hi.binz` is the
+finest and only loads for cars seen close). The cabin: `blender/cockpit.py`. Scans (Poly Haven, ambientCG, CC0) come down with
+`fetch.py` into `assets-src/passo` (not in git): `scans.py` makes the ground and bark, `leaves.py` the leaf atlas, `sky.py` the clouds.
+Built in Blender: `blender/forest.py trees` (the trees), `props.py` (rails, signs, chalets), `extras.py` (plates).
 
 In the browser: `world.ts` is the map (roads, heights, woods, rails) and answers every "how high, which road" question; `pipeline.ts`
 draws a frame (solids, then the wet road reading them for its reflections, spray, TAA with per-car motion, shutter blur, bloom, film);
 `lit.ts` is the light every material shares; `sim.ts` the player's car, `rivals.ts` everyone else, `path.ts` the routes.
 
-Checks: `node tools/passo/look.mjs open "auto=1"` then `shot out.jpg` / `seq`, `node tools/passo/drive.mjs` (0-60, braking, grip, and
-all five races driven to the flag without a picture), `node tools/passo/perf.mjs`. URL: `?go=roam&s=1500`, `?go=salita`, `?look=notte`, `?q=low`, `?auto=1`.
+`cockpit.ts` is the driver's seat (dials, map, hands, mirrors); the windscreen's rain and wipers are the GLASS pass in `pipeline.ts`.
+
+The car (`sim.ts`) is one rigid body on four springs and dampers; each wheel spins on its own and shares one grip budget between turning and pulling.
+Lean, dive, wheelspin, lock-up, slides, jumps and rolls come out of that: tune `SPECS`, not effects. The steering asks for tyre slip, not an angle, so
+full lock never just scrubs. `assist` is 1 (full), .5 (lets it slide) or 0. Run `physics.mjs` after any change to it or to the road's shape in `world.ts`.
+
+Checks: `node tools/passo/view.mjs "q=high&auto=1&view=1" out.jpg '[["js", ms]]'` (pictures), `node tools/passo/live.mjs` (the live site), `node tools/passo/physics.mjs [pad|road] [car]` (the car alone, in
+plain Node: 0-60, stopping, cornering, slides, jumps, then every route), `node tools/passo/drive.mjs race 0,1` (races in the real game, to the flag), `node tools/passo/perf.mjs`. URL: `?go=roam&s=1500`, `?go=salita`, `?look=notte`, `?q=low`, `?auto=1`.

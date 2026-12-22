@@ -86,11 +86,11 @@ export class Sound {
     this.motor = { o: m1, o2: m2, g: mg, f: mf, n: loop('bandpass', 1100, 0.7, this.sfx).g };
     this.levels();
   }
-  /** the nearest skiff's burner: how near (0..1), how fast, boosting */
+  /** the nearest car's engine: how near (0..1), how fast, boosting. It climbs through its gears */
   engine(near: number, speed: number, boost: boolean) {
     const m = this.motor;
     if (!m || !this.c) return;
-    const t = this.c.currentTime, f = 46 + speed * 3.4 + (boost ? 22 : 0);
+    const t = this.c.currentTime, GEARS = [0, 8, 15, 23, 32, 46], n = Math.max(1, (GEARS.findIndex((v) => v > speed) + GEARS.length + 1) % (GEARS.length + 1) - (speed >= 46 ? 1 : 0)), lo = GEARS[n - 1] * 0.72, rev = clamp((speed - lo) / ((GEARS[n] ?? 46) - lo)), f = 44 + (speed > 0.5 ? 38 + rev * 105 : 0) + (boost ? 16 : 0);
     m.o.frequency.setTargetAtTime(f, t, 0.09);
     m.o2.frequency.setTargetAtTime(f * 2.01, t, 0.09);
     m.f.frequency.setTargetAtTime(260 + speed * 34 + (boost ? 700 : 0), t, 0.1);

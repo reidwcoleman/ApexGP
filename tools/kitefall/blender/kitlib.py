@@ -169,5 +169,5 @@ def export(path):
     for q in PARTS.values(): assert len(q.M)==1,q.name
     j=json.dumps(head,separators=(',',':')).encode(); 
     while len(j)%4: j+=b' '
-    open(path,'wb').write(np.array([len(j)],'<u4').tobytes()+j+blob); print(len(PARTS),'parts',tot,'tris',os.path.getsize(path)//1024,'KB')
+    import gzip; open(path,'wb').write(gzip.compress(np.array([len(j)],'<u4').tobytes()+j+bytes(blob),9,mtime=0)); print(len(PARTS),'parts',tot,'tris',os.path.getsize(path)//1024,'KB')
 Part.ao=True

@@ -6,7 +6,8 @@ import type { Body, Hit } from './solids.ts';
 import { fits, leafOf, type Mat, type Piece } from './structure.ts';
 import { CAPTAINS, FORAGE, anvilCost, offerOf, type Offer } from './trade.ts';
 import { AMMO, ITEMS, WEAPONS, type AmmoT } from './arms.ts';
-import { SKIFF_HP, ropeAt, sail, seatAt, skiff, type Skiff } from './ways.ts';
+import { ropeAt, sail, seatAt, skiff, type Skiff } from './ways.ts';
+import { RIDE } from './cars.ts';
 
 /**
  * The rules. Everything anyone does that others must see goes through `act`, which the host (or a
@@ -239,7 +240,7 @@ export class Match {
     { const q = rng(seed ^ 0x51f1); for (let t = 0; t < 900 && this.shoals.length < 50; t++) { const a = q() * 6.28, d = 250 + q() * 362, x = Math.cos(a) * d, z = Math.sin(a) * d, h = w.isl.heightAt(x, z); if (h < -0.7 && h > -5 && this.shoals.every((s) => Math.hypot(s.x - x, s.z - z) > 34)) this.shoals.push({ x, z }); } for (const [x, z] of [[-52, 178], [-45, 190]]) this.shoals.push({ x, z }); }
     w.isl.chests.forEach((c, i) => {
       // not every chest is there every time
-      if (this.r() < 0.72) this.chests.push({ ...c, id: i + 1, open: false, big: false, fall: 0 });
+      if (this.r() < 0.78) this.chests.push({ ...c, id: i + 1, open: false, big: false, fall: 0 });
     });
     w.isl.holds.forEach((h, i) => this.chests.push({ ...h.box, id: 5000 + i, open: false, big: false, fall: 0, lock: POIS[h.poi].id }));
     const a = this.r() * Math.PI * 2, o = (this.r() - 0.5) * 260 * K, nx = Math.cos(a), nz = Math.sin(a);
@@ -255,14 +256,12 @@ export class Match {
         if (this.lead) this.on({ t: 'goneP', id: p.id, fell });
       }
     })(w.built.onGone);
-    // skiffs lie along the roads, not in the same places twice
+    // cars stand along the roads, not in the same places twice
     const at = [...w.ways.berths];
-    for (let n = 0; n < 30 && at.length; n++) {
-      const [q] = at.splice(Math.floor(this.r() * at.length), 1);
-      if (this.skiffs.some((s) => Math.hypot(s.b.x - q.x, s.b.z - q.z) < 45)) { n--; continue; }
-      // (every other one is a buggy, which stays by the road it was left on)
-      const car = n % 2 === 1 && w.isl.heightAt(q.x, q.z) > 1.5;
-      this.skiffs.push(skiff(n + 1, q.x, w.isl.heightAt(q.x, q.z) + (car ? 0.52 : 0.42), q.z, q.yaw, car));
+    for (let n = 0; n < 40 && at.length; n++) {
+      const [q] = at.splice(Math.floor(this.r() * at.length), 1), h = w.isl.heightAt(q.x, q.z);
+      if (h < 1.5 || this.skiffs.some((s) => Math.hypot(s.b.x - q.x, s.b.z - q.z) < 60)) { n--; continue; }
+      this.skiffs.push(skiff(n + 1, q.x, h + RIDE, q.z, q.yaw));
     }
     this.pickZone();
   }
@@ -650,9 +649,9 @@ export class Match {
       this.step?.(a, 'bump', clamp(hit / 20, 0.2, 1));
     }
     if (was > 8) for (const v of this.actors) {
-      if (!v.alive || v.ride || v.air || this.friends(a, v) || Math.hypot(v.b.x - b.x, v.b.z - b.z) > 1.7 || Math.abs(v.b.y - b.y) > 1.6 || this.t - (s.bump.get(v.id) ?? -9) < 1) continue;
+      if (!v.alive || v.ride || v.air || this.friends(a, v) || Math.min(Math.hypot(v.b.x - b.x, v.b.z - b.z), Math.hypot(v.b.x - b.x - Math.sin(s.yaw) * 1.4, v.b.z - b.z - Math.cos(s.yaw) * 1.4)) > 1.35 || Math.abs(v.b.y - b.y) > 1.6 || this.t - (s.bump.get(v.id) ?? -9) < 1) continue;
       s.bump.set(v.id, this.t);
-      this.act({ t: 'hurt', id: v.id, d: Math.round(was * 2), by: a.id, head: false, w: 'skiff' });
+      this.act({ t: 'hurt', id: v.id, d: Math.round(Math.min(was, 30) * 2), by: a.id, head: false, w: 'skiff' });
       if (v.mine) (v.b.vx = vx * 0.9), (v.b.vz = vz * 0.9), (v.b.vy = 6), (v.b.ground = false), (v.fling = 0.6);
     }
   }
@@ -661,7 +660,7 @@ export class Match {
     let best = max, who: Skiff | null = null;
     for (const s of this.skiffs) {
       if (s.id === not) continue;
-      const c = Math.cos(s.yaw), n = Math.sin(s.yaw), px = ox - s.b.x, pz = oz - s.b.z, o = [px * c - pz * n, oy - s.b.y, px * n + pz * c], d = [dx * c - dz * n, dy, dx * n + dz * c], lo = [-1, -0.3, -2.3], hi = [1, 0.5, 2.4];
+      const c = Math.cos(s.yaw), n = Math.sin(s.yaw), px = ox - s.b.x, pz = oz - s.b.z, o = [px * c - pz * n, oy - s.b.y, px * n + pz * c], d = [dx * c - dz * n, dy, dx * n + dz * c], lo = [-1, -0.4, -2.3], hi = [1, 0.66, 2.4];
       let a = 0, b = best;
       for (let k = 0; k < 3; k++) {
         const i = 1 / (d[k] || 1e-9), t0 = (lo[k] - o[k]) * i, t1 = (hi[k] - o[k]) * i;
@@ -1653,4 +1652,3 @@ export class Match {
 void angDiff;
 void POIS;
 
-void SKIFF_HP;
