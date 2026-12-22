@@ -3,10 +3,16 @@ import * as THREE from 'three';
 interface Head { lo: number[]; hi: number[]; nv: number; ni: number; big: boolean; groups: [string, number, number][]; at: number }
 export interface Model { pos: Float32Array; nor: Float32Array; col: Float32Array; rm: Float32Array; index: Uint32Array; glass: Uint32Array; lo: number[]; hi: number[] }
 export const url = (f: string) => `${import.meta.env.BASE_URL}sunny/${f}`;
+/** a file of the game's; one the server fumbles is asked for again */
+export async function get(f: string): Promise<Response> {
+  for (let n = 0; ; n++) {
+    try { const r = await fetch(url(f), n ? { cache: 'reload' } : undefined); if (r.ok) return r; throw new Error(`${f}: ${r.status}`); } catch (e) { if (n >= 4) throw e; await new Promise((k) => setTimeout(k, 300 * 2 ** n)); }
+  }
+}
 const RM: Record<string, [number, number, number]> = { matte: [0.78, 0, 0], gloss: [0.24, 0, 0], metal: [0.28, 1, 0], glow: [0.6, 0, 1], glass: [0.05, 0, 0] };
 const LIN = Float32Array.from({ length: 256 }, (_, i) => new THREE.Color().setRGB(i / 255, 0, 0, THREE.SRGBColorSpace).r);
 export async function loadPack(f: string): Promise<Map<string, Model>> {
-  const b = await (await fetch(url(f))).arrayBuffer(), n = new DataView(b).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))) as Record<string, Head>, out = new Map<string, Model>();
+  const b = await (await get(f)).arrayBuffer(), n = new DataView(b).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))) as Record<string, Head>, out = new Map<string, Model>();
   for (const [name, h] of Object.entries(head)) {
     let at = 4 + n + h.at;
     const q = new Uint16Array(b, at, h.nv * 3); at += h.nv * 6 + (h.nv % 2 ? 2 : 0);

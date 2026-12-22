@@ -5,7 +5,7 @@ import { Lobbies } from '../boost/lobbies.ts';
 import { BOOTS, COLORS, GUNS, HATS, MODES, PATTERNS, PRIMARIES, REWARD, TEAMS, cleanLook, goals, need, price, type Deed, type GunId, type Look, type V3 } from './data.ts';
 import { EggView, GooseView, part, tint } from './eggs.ts';
 import { Fx } from './fx.ts';
-import { url } from './kit.ts';
+import { get } from './kit.ts';
 import { MAPS, MAP_IDS, type MapId } from './maps.ts';
 import { Match, fly, ground, step, type Actor, type Ev, type Input } from './match.ts';
 import type { Packed } from './nav.ts';
@@ -44,7 +44,7 @@ export class Game {
   private buy(v: string): boolean { const q = [...HATS, ...COLORS, ...PATTERNS, ...BOOTS].find((k) => k[1] === v), c = q ? price(q[2]) : 0; if (!q || this.p.own.includes(v) || !c) return true; if (this.p.coins < c) { this.ui.note = `${q[0]} costs ${c} crumbs. You have ${this.p.coins}.`; return false; } this.p.coins -= c; this.p.own.push(v); this.ui.note = ''; this.sound.start(); this.sound.cracked(); this.save(); return true; }
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.p)); } catch { /* private window */ } }
   async load(on: (f: number) => void) {
-    const j = async <T>(f: string) => (await (await fetch(url(f))).json()) as T;
+    const j = async <T>(f: string) => (await (await get(f)).json()) as T;
     [this.kit, this.navs] = await Promise.all([j<Record<string, number[]>>('kit.json'), j<Partial<Record<MapId, Packed>>>('nav.json'), this.stage.load((f) => on(f * 0.7))]).then(([a, b]) => [a, b]);
     on(0.8); this.fx = new Fx(this.stage);
     for (const g of [...PRIMARIES, 'snapper' as GunId]) { const o = new THREE.Mesh(part(this.stage, g), this.stage.mat); o.rotation.y = -Math.PI / 2; const w = new THREE.Group(); w.add(o); this.ui.shots[g] = this.stage.shoot(w, 300, 150, new THREE.Vector3(-1.2, 1.1, 5), g === 'skewer' ? 1.25 : g === 'snapper' ? 0.6 : 0.98); }
