@@ -19,16 +19,22 @@ const soft = (x: number, y: number) => { const i = Math.floor(x), j = Math.floor
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
 const rgb = (c: string): [number, number, number] => { const n = parseInt(c.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
 
+/** serif yard figures, 7 by 12 */
+const FIG: Record<string, string> = { 0: '..###...##.##.##...####...####...####...####...####...####...##.##.##...###..', 1: '..##....###...####.....##.....##.....##.....##.....##.....##.....##.....##...######.', 2: '.####..##..##.##..##.....##....##....##....##.....##......##...#.##..##.######.', 3: '.####..##..##.....##.....##....##....###......##.....##.....##.##..##.##..##..####..', 4: '...##....###....###...#.##...#.##..#..##..#..##..#######...##.....##.....##....####.', 5: '######.##.....##.....##.....#####......##.....##.....##.....##.##..##.##..##..####..' };
+function figure(n: number, arrow: number, col: string) {
+  const t = String(n), [c, g] = canvas(t.length * 16 + 14, 26); g.fillStyle = col; [...t].forEach((d, i) => { const f = FIG[d]; for (let k = 0; k < 84; k++) if (f[k] === '#') g.fillRect(7 + i * 16 + (k % 7) * 2, 1 + ((k / 7) | 0) * 2, 2, 2); });
+  if (arrow) for (let i = 0; i < 4; i++) g.fillRect(arrow < 0 ? 1 + i : c.width - 2 - i, 12 - i, 1, i * 2 + 1); return c;
+}
 export type Hour = 'day' | 'dusk' | 'night';
 interface Pal { sky: string[]; far: string; mid: string; near: string; lit: number; grass: [string, string]; line: string; wear: string[]; dim: number }
-const WEAR = ['#7d8a3f', '#8a6a3c', '#6d4a2c', '#4f3421'];
+const WEAR = ['#55762c', '#6a6530', '#5d4a2a', '#47361f'];
 export const PAL = (sky: Sky, hour: Hour): Pal => {
   if (sky === 'snow') return { sky: ['#6f8fb8', '#93b0d0', '#b9cfe2', '#dfe9f0', '#f2f4f2'], far: '#a3b9cf', mid: '#7f97b3', near: '#5b7090', lit: 0.5, grass: ['#e4ecee', '#d6e1e6'], line: '#5a86b4', wear: ['#a9bfae', '#8d9a6c', '#7a5c40', '#5a402c'], dim: 0 };
-  if (sky === 'rain') return { sky: ['#26334d', '#34456a', '#4a5f82', '#667d98', '#8597a6'], far: '#4b5f7c', mid: '#34455f', near: '#222f47', lit: 0.75, grass: ['#3d8a55', '#347d4c'], line: '#dbe7e0', wear: ['#5f7a40', '#6b5332', '#553923', '#3c2819'], dim: 0.16 };
-  if (sky === 'fog') return { sky: ['#8c9a9c', '#a0adaa', '#b3bdb6', '#c5cbc0', '#d3d6ca'], far: '#aab4ae', mid: '#93a09b', near: '#74837f', lit: 0.6, grass: ['#619a5e', '#568e56'], line: '#eceee2', wear: WEAR, dim: 0.04 };
-  if (hour === 'day') return { sky: ['#3f8fd0', '#5fa8de', '#86c1e8', '#b2d9ef', '#dcebea'], far: '#8fb4c8', mid: '#5f8b8e', near: '#3f6a62', lit: 0.12, grass: ['#5cb04c', '#4fa244'], line: '#fbfaf0', wear: WEAR, dim: 0 };
-  if (hour === 'night') return { sky: ['#0d1230', '#141b42', '#1d2654', '#2a3566', '#3b4676'], far: '#27305a', mid: '#1b2246', near: '#111632', lit: 0.8, grass: ['#41955a', '#36874f'], line: '#f0f3ea', wear: WEAR, dim: 0.14 };
-  return { sky: ['#2b2459', '#5a2f6e', '#a4466f', '#e57a5b', '#f9b765'], far: '#8a4a72', mid: '#5c3565', near: '#38234c', lit: 0.65, grass: ['#54a24b', '#489443'], line: '#fbf5e2', wear: WEAR, dim: 0.05 };
+  if (sky === 'rain') return { sky: ['#26334d', '#34456a', '#4a5f82', '#667d98', '#8597a6'], far: '#4b5f7c', mid: '#34455f', near: '#222f47', lit: 0.75, grass: ['#36682c', '#3b7230'], line: '#d6e0cc', wear: ['#5f7a40', '#6b5332', '#553923', '#3c2819'], dim: 0.16 };
+  if (sky === 'fog') return { sky: ['#8c9a9c', '#a0adaa', '#b3bdb6', '#c5cbc0', '#d3d6ca'], far: '#aab4ae', mid: '#93a09b', near: '#74837f', lit: 0.6, grass: ['#4c7a3c', '#518141'], line: '#e2e8d6', wear: WEAR, dim: 0.04 };
+  if (hour === 'day') return { sky: ['#3f8fd0', '#5fa8de', '#86c1e8', '#b2d9ef', '#dcebea'], far: '#8fb4c8', mid: '#5f8b8e', near: '#3f6a62', lit: 0.12, grass: ['#3f741d', '#448421'], line: '#e2ead2', wear: WEAR, dim: 0 };
+  if (hour === 'night') return { sky: ['#0d1230', '#141b42', '#1d2654', '#2a3566', '#3b4676'], far: '#27305a', mid: '#1b2246', near: '#111632', lit: 0.8, grass: ['#356c2a', '#3a762e'], line: '#dfe7d6', wear: WEAR, dim: 0.14 };
+  return { sky: ['#2b2459', '#5a2f6e', '#a4466f', '#e57a5b', '#f9b765'], far: '#8a4a72', mid: '#5c3565', near: '#38234c', lit: 0.65, grass: ['#40701f', '#477d23'], line: '#e6e2cc', wear: WEAR, dim: 0.05 };
 };
 
 export class Ground {
@@ -44,9 +50,7 @@ export class Ground {
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) this.mask[y * w + x] = Math.max(2, Math.min(250, (soft(x / 13, y / 8) * 0.55 + BAYER[(y & 3) * 4 + (x & 3)] * 0.3 + hash(x, y) * 0.15) * 255));
     // the same field twice, green and under snow; which one shows is decided pixel by pixel as it falls and melts
     const paint = (k: Sky) => { this.sky = k; this.pal = PAL(k, 'day'); this.paintField(); return this.fg.getImageData(0, 0, w, h); }; this.pal = PAL(sky, hour); this.white = paint('snow'); this.clean = paint('clear'); this.pw = this.pal.wear.map(rgb); this.sky = sky; this.cov = sky === 'snow' ? 1 : 0; this.wet = sky === 'rain' ? 0.8 : 0; if (this.cov || this.wet) this.repaint(0, 0, w, h);
-    // other Sundays: the middle is always a little tired
-    for (let i = 0; i < 46; i++) this.churn(14 + hash(i, 9) * 92, 17 + hash(i, 8) * 19, 0.03 + hash(i, 7) * 0.05);
-    this.lit = light(hour, 0); this.scene(sky, hour); this.stands = [0, 1, 2].map((i) => this.paintStands(i)); this.front = this.paintFront(); this.shade = this.paintShade();
+        this.lit = light(hour, 0); this.scene(sky, hour); this.stands = [0, 1, 2].map((i) => this.paintStands(i)); this.front = this.paintFront(); this.shade = this.paintShade();
   }
   /** change what is above the stands: the old sky fades into the new one */
   private above(sky: Sky, hour: Hour) { let q = this.skies.get(sky + hour); if (!q) { const keep = [this.sky, this.hour, this.pal] as const; this.sky = sky; this.hour = hour; this.pal = PAL(sky, hour); q = { town: this.paintTown(), clouds: this.paintClouds(), pal: this.pal }; [this.sky, this.hour, this.pal] = keep; this.skies.set(sky + hour, q); } return q; }
@@ -71,7 +75,7 @@ export class Ground {
     const g = this.fg, P = this.pal, w = this.field.width, h = this.field.height, oy = 20, snow = this.sky === 'snow';
     const a = rgb(P.grass[0]), b = rgb(P.grass[1]), im = g.createImageData(w, h), D = im.data;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const band = Math.floor((x - OX) / (XS * 5)) & 1, c = band ? b : a, n = soft(x / 26, y / 15) - 0.5, r = hash(x, y), blade = hash(x, y >> 1) > 0.86 ? 7 : r < 0.1 ? -8 : 0, j = (y * w + x) * 4, k = (snow ? 7 : 15) * (n > 0.18 ? 1 : n < -0.2 ? -1 : 0) * (BAYER[(y & 3) * 4 + (x & 3)] > 0.5 ? 1 : 0.4);
+      const band = Math.floor((x - OX) / (XS * 5)) & 1, c = band ? b : a, r = hash(x, y), blade = r < 0.045 ? -9 : r > 0.985 ? 7 : 0, j = (y * w + x) * 4, k = snow ? (soft(x / 26, y / 15) - 0.5) * 8 : 0;
       D[j] = c[0] + k * 0.8 + blade; D[j + 1] = c[1] + k + blade; D[j + 2] = c[2] + k * 0.5 + blade * 0.5; D[j + 3] = 255;
     }
     g.putImageData(im, 0, 0);
@@ -79,9 +83,9 @@ export class Ground {
     g.fillStyle = 'rgba(16,20,40,.13)'; g.fillRect(0, 0, w, oy - 5); g.fillRect(0, oy + FIELD_H + 5, w, h);
     const ez = (x0: number, turn: boolean) => {
       const c = this.club, [z, q] = canvas(10 * XS, FIELD_H), base = mix(c.main, P.grass[0], snow ? 0.3 : 0.08), low = mix(c.main, INK, 0.18), light = (v: string) => { const [r, gg, bb] = rgb(v); return r * 0.3 + gg * 0.6 + bb * 0.1; }, ink = Math.abs(light(c.alt) - light(c.main)) > 60 ? c.alt : '#f7f0de';
-      q.fillStyle = base; q.fillRect(0, 0, z.width, z.height); for (let y = 0; y < z.height; y++) for (let x = 0; x < z.width; x++) { if ((x + y) % 24 < 11) { q.fillStyle = (x + y) % 24 === 0 || (x + y) % 24 === 10 ? mix(base, low, 0.5) : low; q.fillRect(x, y, 1, 1); } if (hash(x + x0, y) < 0.05) { q.fillStyle = 'rgba(255,255,255,.12)'; q.fillRect(x, y, 1, 1); } }
-      const t = c.name.toUpperCase(), s = Math.min(6, Math.floor((FIELD_H - 24) / (t.length * 6 - 1))), len = (t.length * 6 - 1) * s, [l, lg] = canvas(len + 6, 7 * 8 + 6);
-      for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [2, 2], [3, 3]]) letters(lg, t, 2 + dx, 2 + dy, s, mix(c.main, INK, 0.65), 8); letters(lg, t, 2, 2, s, ink, 8);
+      q.fillStyle = mix(low, INK, 0.15); q.fillRect(0, 0, z.width, z.height); for (let y = 0; y < z.height; y++) for (let x = 0; x < z.width; x++) if (hash(x + x0, y) < 0.04) { q.fillStyle = 'rgba(0,0,0,.12)'; q.fillRect(x, y, 1, 1); }
+      const t = c.name.toUpperCase(), s = Math.min(4, Math.floor((FIELD_H - 40) / (t.length * 6 - 1))), len = (t.length * 6 - 1) * s, [l, lg] = canvas(len + 6, 7 * 8 + 6);
+      for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [2, 2], [3, 3]]) letters(lg, t, 2 + dx, 2 + dy, s, mix(c.main, INK, 0.7), 6); letters(lg, t, 2, 2, s, mix(ink, low, 0.15), 6);
       q.save(); q.translate(z.width / 2, z.height / 2); q.rotate(turn ? Math.PI / 2 : -Math.PI / 2); q.drawImage(l, -Math.floor(l.width / 2), -Math.floor(l.height / 2)); q.restore(); g.drawImage(z, x0, oy);
     };
     ez(OX, false); ez(OX + 110 * XS, true);
@@ -89,13 +93,15 @@ export class Ground {
     box(OX - 5, oy - 5, 120 * XS + 10, 5); box(OX - 5, oy + FIELD_H, 120 * XS + 10, 5); box(OX - 5, oy, 5, FIELD_H); box(OX + 120 * XS, oy, 5, FIELD_H);
     for (let y = 10; y <= 110; y += 5) { g.globalAlpha = y % 10 ? 0.72 : 0.95; const goal = y === 10 || y === 110; box(OX + y * XS - (goal ? 2 : 1), oy, goal ? 4 : 2, FIELD_H); }
     g.globalAlpha = 0.8; for (let y = 11; y < 110; y++) if (y % 5) for (const k of [0.7, 20.6, 32, 52]) box(OX + y * XS, oy + Math.round(k * YS), 1, 5);
-    for (let y = 20; y <= 100; y += 10) { const n = String(y <= 60 ? y - 10 : 110 - y), px = OX + y * XS; for (const yy of [6.4, 41.6]) { for (const [dx, dy, c] of [[1, 1, 'rgba(18,24,40,.35)'], [0, 0, L]] as [number, number, string][]) { letters(g, n[0], px - 16 + dx, oy + yy * YS + dy, 2, c, 4); letters(g, n[1], px + 6 + dx, oy + yy * YS + dy, 2, c, 4); } if (y !== 60) { g.fillStyle = L; for (let i = 0; i < 4; i++) g.fillRect(y < 60 ? px - 21 - 3 + i : px + 20 + 3 - i, oy + yy * YS + 14 - i, 1, i * 2 + 1); } } }
+    for (let y = 20; y <= 100; y += 10) { const n = y <= 60 ? y - 10 : 110 - y, px = OX + y * XS, toL = y < 60 ? -1 : y > 60 ? 1 : 0; for (const far of [true, false]) { const t = figure(n, far ? -toL : toL, L), cy = oy + (far ? 11.5 : 53.3 - 11.5) * YS; if (far) { g.save(); g.translate(px, cy); g.rotate(Math.PI); g.drawImage(t, -t.width / 2, -t.height / 2); g.restore(); } else g.drawImage(t, Math.round(px - t.width / 2), Math.round(cy - t.height / 2)); } }
     g.globalAlpha = 1;
-    // the club's badge on halfway
-    const c = this.club, s = 5, cx = OX + 60 * XS, cy = oy + FIELD_H / 2, R = 44; for (let y = -R; y <= R; y++) for (let x = -R * 1.25; x <= R * 1.25; x++) { const d = Math.hypot(x / 1.25, y) / R; if (d > 1) continue; g.fillStyle = d > 0.93 ? L : d > 0.88 ? mix(c.main, INK, 0.4) : mix(P.grass[0], c.main, snow ? 0.5 : 0.62); if (d > 0.88 || BAYER[(y & 3) * 4 + (x & 3)] < 0.92) g.fillRect(Math.round(cx + x), Math.round(cy + y), 1, 1); }
-    const bx = cx - 6.5 * s, by = cy - 6.5 * s, rim = inks(c.main, c.alt)[0] === '#f7f0de' ? mix(c.main, INK, 0.7) : mix(c.main, '#ffffff', 0.55), dark = badge(c.id, rim, rim, s); for (const [dx, dy] of [[-2, 0], [2, 0], [0, 2], [0, -2], [3, 3]]) g.drawImage(dark, bx + dx, by + dy); g.drawImage(badge(c.id, ...inks(c.main, c.alt), s), bx, by);
+    // the league's mark, twice, the far one upside down
+    const mk = (() => { const [m, q] = canvas(40, 26); for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1], [2, 2]]) letters(q, 'MS', 4 + dx * 2, 3 + dy * 2, 3, '#2a4aa8', 3); letters(q, 'MS', 4, 3, 3, '#a9c6ff', 3); q.fillStyle = '#7a4a24'; q.fillRect(18, 9, 5, 4); q.fillStyle = '#ffffff'; q.fillRect(19, 11, 3, 1); return m; })();
+    g.globalAlpha = 0.92; g.save(); g.translate(OX + 35 * XS, oy + 6 * YS); g.rotate(Math.PI); g.drawImage(mk, -20, -13); g.restore(); g.drawImage(mk, OX + 85 * XS - 20, oy + (53.3 - 6) * YS - 13); g.globalAlpha = 1;
+    // the coaches' box: a white and a yellow dashed line on both touchlines
+    for (const [yy, col] of [[oy - 11, '#e6ecdf'], [oy - 15, '#e4c23a'], [oy + FIELD_H + 9, '#e6ecdf'], [oy + FIELD_H + 13, '#e4c23a']] as [number, string][]) { g.fillStyle = col; for (let x = OX + 10 * XS; x < OX + 110 * XS; x += 14) g.fillRect(x, yy, 8, 2); }
     // fade the paint into the turf
-    for (let i = 0; i < 26000; i++) { const x = (hash(i, 31) * w) | 0, y = (hash(i, 32) * h) | 0; g.fillStyle = `rgba(${snow ? '225,235,238' : '60,120,60'},.28)`; g.fillRect(x, y, 1, 1); }
+    for (let i = 0; i < 9000; i++) { const x = (hash(i, 31) * w) | 0, y = (hash(i, 32) * h) | 0; g.fillStyle = snow ? 'rgba(225,235,238,.28)' : 'rgba(40,80,30,.25)'; g.fillRect(x, y, 1, 1); }
   }
   /** boots and bodies wear the grass away: `a` is about 0.01 for a step and 0.16 for a pile-up */
   churn(x: number, y: number, a: number) {
@@ -175,11 +181,8 @@ export class Ground {
       }
       rows(x0, x1, yLow, deck, full, 900, L >= 2 ? 0.04 : 0.08); if (L === 1) { R(x0, yLow + 3, x1 - x0, 1, steelL); for (let x = x0; x < x1; x += 40) R(x, yLow - 3, 1, 10, steelL); for (let i = 0; i < 6; i++) flag(110 + i * 250, yLow - 14, A.main, i); }
     }
-    // the scoreboard: posts, a painted face, blank panels (render.ts writes the numbers)
-    const by = B.y; for (const x of [mid - 44, mid + 40]) { R(x, by + B.h, 4, wall - by - B.h, '#3c2b22'); R(x, by + B.h, 1, wall - by - B.h, '#6b4e3c'); } R(B.x - 4, by - 4, B.w + 8, B.h + 8, '#241a18'); R(B.x - 3, by - 3, B.w + 6, B.h + 6, '#7a573e'); R(B.x, by, B.w, B.h, '#17352f'); R(B.x, by, B.w, 1, '#2b5a4d'); if (L >= 2) { R(B.x - 4, by - 12, B.w + 8, 8, A.main); R(B.x - 4, by - 12, B.w + 8, 1, mix(A.main, '#ffffff', 0.4)); const t = A.town.toUpperCase().replace(/[^A-Z ]/g, ''); letters(g, t, mid - (t.length * 6 - 1) / 2, by - 11, 1, '#f7f0de'); }
-    // the wall: painted boards for town businesses
-    R(0, wall, w, 14, '#241d34'); R(0, wall, w, 1, '#5c5278'); const T = ['BAIT AND TACKLE', 'NANS PIES', 'HOLLIS LUMBER', 'EGGS 24 HRS', 'TRACTOR PARTS', 'THE ODEON', 'WELL WATER', 'GOOD BOOTS', 'CREEK RADIO'], C = [['#c8463c', '#fff0d8'], ['#2f6f8f', '#fff0d8'], ['#d79a2f', '#2a1d14'], ['#3f7f51', '#fff0d8'], ['#6b4a8c', '#ffe08a'], ['#e9dfc8', '#7a2430'], [A.main, '#f7f0de']];
-    for (let i = 0, x = 16; x < w - 90; i++) { const t = T[i % T.length], k = C[(i * 3) % C.length], bw = t.length * 6 + 12; R(x, wall + 2, bw, 11, k[0]); R(x, wall + 2, bw, 1, mix(k[0], '#ffffff', 0.35)); R(x, wall + 12, bw, 1, mix(k[0], INK, 0.4)); letters(g, t, x + 6, wall + 4, 1, k[1]); x += bw + 7; }
+    // the wall: grey concrete, a few small league boards
+    R(0, wall, w, 14, '#6f7282'); R(0, wall, w, 2, '#a9acb9'); R(0, wall + 12, w, 2, '#4a4c5a'); for (let x = 60; x < w - 60; x += 210) { R(x, wall + 3, 30, 9, '#2f5fd8'); R(x, wall + 3, 30, 1, '#7fa2ff'); letters(g, 'MSTV', x + 3, wall + 4, 1, '#ffffff', 1); R(x + 120, wall + 3, 20, 9, '#e8762c'); }
     R(0, wall + 14, w, 1, INK);
     // touchline: benches, kit, and everyone who is not playing
     const gy = TOP - 8, teams: [Club, 'home' | 'away', number][] = [[A, 'home', wx(34)], [this.away, 'away', wx(66)]];
@@ -188,9 +191,8 @@ export class Ground {
   }
   /** the near touchline: a rail and the backs of the front row */
   private paintFront() {
-    const h = 34, [c, g] = canvas(WORLD_W, h), A = this.club, R = (x: number, y: number, w: number, hh: number, col: string) => { g.fillStyle = col; g.fillRect(x, y, w, hh); }; R(0, 5, WORLD_W, 2, '#d8d2e2'); R(0, 7, WORLD_W, 1, '#3a3350'); for (let x = 10; x < WORLD_W; x += 34) R(x, 5, 2, 30, '#8d86a8');
-    R(0, 18, WORLD_W, 20, '#1b1630');
-    for (let x = 4; x < WORLD_W - 12; x += 13) { const k = hash(x, 91), y = 9 + ((hash(x, 92) * 5) | 0); if (k < 0.1) continue; const col = k < 0.45 ? A.main : k < 0.65 ? A.alt : ['#4a4468', '#6a3f38', '#33506a'][(hash(x, 93) * 3) | 0], hair = hash(x, 94) < 0.4 ? A.main : ['#2a1c18', '#5a3822', '#a8783f', '#1a1418'][(hash(x, 95) * 4) | 0]; R(x - 1, y - 1, 10, 9, INK); R(x, y, 8, 7, mix(hair, '#17122a', 0.2)); R(x, y, 8, 2, mix(hair, '#ffffff', 0.18)); R(x - 3, y + 7, 14, 1, INK); R(x - 3, y + 8, 14, 20, mix(col, '#17122a', 0.3)); R(x - 3, y + 8, 14, 1, mix(col, '#ffffff', 0.2)); }
+    const h = 40, [c, g] = canvas(WORLD_W, h), P = this.pal; g.fillStyle = P.grass[0]; g.fillRect(0, 0, WORLD_W, h); for (let i = 0; i < 3000; i++) { g.fillStyle = 'rgba(30,60,20,.25)'; g.fillRect((hash(i, 61) * WORLD_W) | 0, (hash(i, 62) * h) | 0, 1, 1); }
+    for (let x = OX + 10 * XS; x <= OX + 110 * XS; x += 10 * XS) { g.fillStyle = '#e8762c'; g.fillRect(x - 3, 12, 6, 5); g.fillStyle = '#7a3a12'; g.fillRect(x - 3, 16, 6, 1); }
     return c;
   }
   /** evening falls in at the edges of the picture; drawn over everything, screen-sized by the renderer */

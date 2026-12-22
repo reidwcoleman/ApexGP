@@ -17,6 +17,8 @@ export const face = (p: Player, kit: Kit, k = 1) => img(url(`f${p.id}|${p.tone}|
 export const hel = (c: Club, k = 2, flip = false) => img(url(`h${c.id}`, () => helmet(c.home, 1)), 28 * k, 24 * k, flip ? 'flip' : '');
 export const crest = (c: Club | string, k = 2) => { const q = typeof c === 'string' ? club(c) : c; return `<span class="crest" style="background:${q.main};padding:${k * 1.5}px">${img(url(`b${q.id}`, () => badge(q.id, ...inks(q.main, q.alt), 1)), 13 * k, 13 * k)}</span>`; };
 const ICON: Record<string, string> = {
+  smile: '..#####..|.#######.|##+###+##|#########|#########|#+#####+#|##+++++##|.#######.|..#####..', meh: '..#####..|.#######.|##+###+##|#########|#########|#########|##+++++##|.#######.|..#####..', sad: '..#####..|.#######.|##+###+##|#########|#########|###+++###|##+###+##|.#######.|..#####..',
+  thumb: '...##....|..###....|..##.....|#########|########.|#########|########.|#######..|.........',
   st: '...#...|..###..|#######|.#####.|..###..|.##.##.|.#...#.', gear: '...#.#...|.#######.|.##...##.|##.....##|.#.....#.|##.....##|.##...##.|.#######.|...#.#...',
   home: '.....#.....|....###....|...#####...|..#######..|.#########.|###########|.##.###.##.|.##.###.##.|.######.##.|.######.##.|...........', squad: '...#####...|..#######..|.###+++###.|.#########.|.#######...|.######.+++|.#####+..+.|..####++++.|..#####....|...........|...........', draft: '.....#.....|.....#.....|....###....|###########|.#########.|..#######..|...#####...|..#######..|..###.###..|.##.....##.|...........',
   agents: '...###.....|..#####....|..#####..+.|...###...+.|........+++|..#####..+.|.#######.+.|#########..|#########..|...........|...........', trades: '.......#...|.......##..|.#########.|.##########|.#########.|.......##..|...##..#...|..##.......|.#########.|##########.|..##.......', grounds: '.######....|########...|########.#.|.#####.###.|....++.##..|....++.....|....++.....|....++.....|....++.....|....++.....|...........', league: '.#########.|##.#####.##|#..#####..#|##.#####.##|.#########.|...#####...|....###....|.....#.....|....###....|..+++++++..|...........',
@@ -33,8 +35,10 @@ export const starN = (o: number) => Math.max(1, Math.min(5, Math.round((o - 45) 
 export const stars = (o: number, k = 2) => { const n = starN(o); return `<span class="stars" role="img" aria-label="${n} of 5 stars">${Array.from({ length: 5 }, (_, i) => icon('st', k, i < n ? '#f4de3c' : '#16246a')).join('')}</span>`; };
 const DEF = ['DL', 'LB', 'CB', 'S'];
 export const posTag = (pos: string) => `<b class="pos ${pos === 'K' ? 'k' : DEF.includes(pos) ? 'd' : ''}">${pos}</b>`;
-/** a player card: position, face, name, stars; `foot` goes underneath */
-export const pcard = (p: Player, kit: Kit, o: number, foot = '', attrs = '', cls = '', flag = '') => `<${attrs.includes('data-p') ? 'button' : 'div'} class="pc ${cls}" ${attrs}>${posTag(p.pos)}${flag}${face(p, kit)}<span class="nm">${esc(p.last)}</span>${stars(o)}${foot}</${attrs.includes('data-p') ? 'button' : 'div'}>`;
+/** how a player feels, as a little face */
+export const mood = (n = 65) => (n >= 62 ? icon('smile', 1, '#f4de3c', '#1a1a1a') : n >= 40 ? icon('meh', 1, '#f0a030', '#1a1a1a') : icon('sad', 1, '#e2473b', '#1a1a1a'));
+/** a player card: a coloured top with position, spirits and face, the name on a grey band, stars, condition; `foot` goes under */
+export const pcard = (p: Player, kit: Kit, o: number, foot = '', attrs = '', cls = '', flag = '') => { const tag = attrs.includes('data-p') ? 'button' : 'div', grp = p.pos === 'K' ? 'k' : DEF.includes(p.pos) ? 'd' : 'o'; return `<${tag} class="pc ${grp} ${cls}" ${attrs}><span class="top"><b class="pos">${p.pos}</b><span class="md">${mood(p.mood)}</span>${face(p, kit)}${flag}</span><span class="nm">${esc(p.last)}</span><span class="sr">${stars(o)}</span>${foot}<i class="cond"><b style="width:${p.fit ?? 100}%"></b></i></${tag}>`; };
 export const tier = (n: number) => (n >= 80 ? 'a' : n >= 70 ? 'b' : n >= 60 ? 'c' : 'd');
 export const ov = (n: number) => `<b class="ov ${tier(n)}">${n}</b>`;
 export const bar = (n: number, cls = '') => `<i class="meterbar ${cls}"><i style="width:${Math.max(3, Math.min(100, n))}%"></i></i>`;
