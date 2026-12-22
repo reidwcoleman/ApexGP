@@ -86,6 +86,8 @@ let shMatU: { value: THREE.Matrix4 } = { value: new THREE.Matrix4() };
 export const setShadowVP = (u: { value: THREE.Matrix4 }) => { shMatU = u; };
 
 export class CarMesh {
+  /** how near (m) the finest and the middle level are used */
+  static reach = [13, 38];
   group = new THREE.Group(); caster = new THREE.Group(); u: Record<string, THREE.IUniform>; private bodies: THREE.Mesh[] = []; private wh: { m: THREE.Mesh[]; s: THREE.InstancedBufferAttribute; t: THREE.InstancedBufferAttribute }[] = []; private shB!: THREE.Mesh; private shW: THREE.Mesh[] = []; matrix = new THREE.Matrix4(); spin = [0, 0]; lod = 0; info: CarInfo;
   private kit: CarKit; private mats!: THREE.Material[]; hasHi = false;
   constructor(kit: CarKit, plate: THREE.Texture, paint: string, plateNo = 0) {
@@ -103,7 +105,7 @@ export class CarMesh {
   private pick(l: number) { this.lod = l; const q = this.hasHi ? l : Math.max(1, l); this.bodies.forEach((b, i) => { if (b) b.visible = i === q; }); for (const w of this.wh) w.m.forEach((b, i) => { if (b) b.visible = i === q; }); }
   /** pose: matrix already set; wheels: steer, spin per axle, how far each wheel sits from its rest height */
   update(cam: THREE.Vector3, steer: number, roll: [number, number], drop: number[], max = 0) {
-    const e = this.matrix.elements, d = Math.hypot(e[12] - cam.x, e[13] - cam.y, e[14] - cam.z), l = Math.max(max, d < 13 ? 0 : d < 38 ? 1 : 2); if (l !== this.lod) this.pick(l); const f = this.info;
+    const e = this.matrix.elements, d = Math.hypot(e[12] - cam.x, e[13] - cam.y, e[14] - cam.z), l = Math.max(max, d < CarMesh.reach[0] ? 0 : d < CarMesh.reach[1] ? 1 : 2); if (l !== this.lod) this.pick(l); const f = this.info;
     for (let a = 0; a < 2; a++) { const S = this.wh[a].s.array as Float32Array, T = this.wh[a].t.array as Float32Array; for (let i = 0; i < 2; i++) { const sg = i ? 1 : -1; S.set([sg * f.track[a], f.rw[a] + f.lift + (drop[a * 2 + (i ? 0 : 1)] ?? 0), f.ax + (a ? -1 : 1) * f.wb / 2, roll[a]], i * 4); const st = a ? 0 : -steer; T.set([st + (sg > 0 ? Math.PI : 0), sg > 0 ? -1 : 1, .012, 0], i * 4); } this.wh[a].s.needsUpdate = this.wh[a].t.needsUpdate = true; }
     void U;
   }

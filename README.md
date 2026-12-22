@@ -1459,14 +1459,19 @@ contact details and people's names are held until `--show ID`, and `--hide ID` t
 ## Passo Nero (`passo.html`, `src/passo`)
 
 A realistic wet-road driving game: five point-to-point races and a lap against seven rivals, or free roam over 16 km of mountain
-road with traffic, speed cameras and slides that pay. Everything seen is modelled, grown or baked in Blender
-(`tools/passo/blender`, headless `blender -b -P`): `cars.py` (four cars; `designs.py` holds their lines, `carlib.py` the workshop,
-`skin.py` the paint masks), `forest.py` (leaf atlas, ground and bark tiles) with `trees.py` (the trees), `props.py` (rails, signs,
-chalets), `extras.py` (plates, clouds). They write to `public/passo`.
+road with traffic, speed cameras and slides that pay. Four views (C): behind, driver's seat, bonnet, far behind.
+
+Art, all written to `public/passo`. Cars: openly licensed models (`tools/passo/cars.sources.json`, credited in
+`public/passo-credits.html`; keep both) through `blender/real.py -- corvara` (sorting, debadging, three levels, shade; `_hi.binz` is the
+finest and only loads for cars seen close). The cabin: `blender/cockpit.py`. Scans (Poly Haven, ambientCG, CC0) come down with
+`fetch.py` into `assets-src/passo` (not in git): `scans.py` makes the ground and bark, `leaves.py` the leaf atlas, `sky.py` the clouds.
+Built in Blender: `blender/forest.py trees` (the trees), `props.py` (rails, signs, chalets), `extras.py` (plates).
 
 In the browser: `world.ts` is the map (roads, heights, woods, rails) and answers every "how high, which road" question; `pipeline.ts`
 draws a frame (solids, then the wet road reading them for its reflections, spray, TAA with per-car motion, shutter blur, bloom, film);
 `lit.ts` is the light every material shares; `sim.ts` the player's car, `rivals.ts` everyone else, `path.ts` the routes.
 
-Checks: `node tools/passo/look.mjs open "auto=1"` then `shot out.jpg` / `seq`, `node tools/passo/drive.mjs` (0-60, braking, grip, and
+`cockpit.ts` is the driver's seat (dials, map, hands, mirrors); the windscreen's rain and wipers are the GLASS pass in `pipeline.ts`.
+
+Checks: `node tools/passo/view.mjs "q=high&auto=1&view=1" out.jpg '[["js", ms]]'` (pictures), `node tools/passo/live.mjs` (the live site), `node tools/passo/drive.mjs` (0-60, braking, grip, and
 all five races driven to the flag without a picture), `node tools/passo/perf.mjs`. URL: `?go=roam&s=1500`, `?go=salita`, `?look=notte`, `?q=low`, `?auto=1`.
