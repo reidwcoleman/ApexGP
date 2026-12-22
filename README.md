@@ -1473,5 +1473,9 @@ draws a frame (solids, then the wet road reading them for its reflections, spray
 
 `cockpit.ts` is the driver's seat (dials, map, hands, mirrors); the windscreen's rain and wipers are the GLASS pass in `pipeline.ts`.
 
-Checks: `node tools/passo/view.mjs "q=high&auto=1&view=1" out.jpg '[["js", ms]]'` (pictures), `node tools/passo/live.mjs` (the live site), `node tools/passo/drive.mjs` (0-60, braking, grip, and
-all five races driven to the flag without a picture), `node tools/passo/perf.mjs`. URL: `?go=roam&s=1500`, `?go=salita`, `?look=notte`, `?q=low`, `?auto=1`.
+The car (`sim.ts`) is one rigid body on four springs and dampers; each wheel spins on its own and shares one grip budget between turning and pulling.
+Lean, dive, wheelspin, lock-up, slides, jumps and rolls come out of that: tune `SPECS`, not effects. The steering asks for tyre slip, not an angle, so
+full lock never just scrubs. `assist` is 1 (full), .5 (lets it slide) or 0. Run `physics.mjs` after any change to it or to the road's shape in `world.ts`.
+
+Checks: `node tools/passo/view.mjs "q=high&auto=1&view=1" out.jpg '[["js", ms]]'` (pictures), `node tools/passo/live.mjs` (the live site), `node tools/passo/physics.mjs [pad|road] [car]` (the car alone, in
+plain Node: 0-60, stopping, cornering, slides, jumps, then every route), `node tools/passo/drive.mjs race 0,1` (races in the real game, to the flag), `node tools/passo/perf.mjs`. URL: `?go=roam&s=1500`, `?go=salita`, `?look=notte`, `?q=low`, `?auto=1`.

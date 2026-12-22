@@ -104,9 +104,9 @@ export class CarMesh {
   paint(id: string) { const p = PAINTS.find((q) => q.id === id) ?? PAINTS[0]; (this.u.uPaint.value as THREE.Color).set(p.c); (this.u.uPaint2.value as THREE.Color).set(p.c2); (this.u.uFinish.value as THREE.Vector4).x = p.metal; }
   private pick(l: number) { this.lod = l; const q = this.hasHi ? l : Math.max(1, l); this.bodies.forEach((b, i) => { if (b) b.visible = i === q; }); for (const w of this.wh) w.m.forEach((b, i) => { if (b) b.visible = i === q; }); }
   /** pose: matrix already set; wheels: steer, spin per axle, how far each wheel sits from its rest height */
-  update(cam: THREE.Vector3, steer: number, roll: [number, number], drop: number[], max = 0) {
+  update(cam: THREE.Vector3, steer: number, roll: number[], drop: number[], max = 0) {
     const e = this.matrix.elements, d = Math.hypot(e[12] - cam.x, e[13] - cam.y, e[14] - cam.z), l = Math.max(max, d < CarMesh.reach[0] ? 0 : d < CarMesh.reach[1] ? 1 : 2); if (l !== this.lod) this.pick(l); const f = this.info;
-    for (let a = 0; a < 2; a++) { const S = this.wh[a].s.array as Float32Array, T = this.wh[a].t.array as Float32Array; for (let i = 0; i < 2; i++) { const sg = i ? 1 : -1; S.set([sg * f.track[a], f.rw[a] + f.lift + (drop[a * 2 + (i ? 0 : 1)] ?? 0), f.ax + (a ? -1 : 1) * f.wb / 2, roll[a]], i * 4); const st = a ? 0 : -steer; T.set([st + (sg > 0 ? Math.PI : 0), sg > 0 ? -1 : 1, .012, 0], i * 4); } this.wh[a].s.needsUpdate = this.wh[a].t.needsUpdate = true; }
+    for (let a = 0; a < 2; a++) { const S = this.wh[a].s.array as Float32Array, T = this.wh[a].t.array as Float32Array; for (let i = 0; i < 2; i++) { const sg = i ? 1 : -1; S.set([sg * f.track[a], f.rw[a] + f.lift + (drop[a * 2 + (i ? 0 : 1)] ?? 0), f.ax + (a ? -1 : 1) * f.wb / 2, roll.length > 2 ? roll[a * 2 + (i ? 0 : 1)] : roll[a]], i * 4); const st = a ? 0 : -steer; T.set([st + (sg > 0 ? Math.PI : 0), sg > 0 ? -1 : 1, .012, 0], i * 4); } this.wh[a].s.needsUpdate = this.wh[a].t.needsUpdate = true; }
     void U;
   }
 }
