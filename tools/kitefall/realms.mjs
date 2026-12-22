@@ -1,8 +1,13 @@
 // node tools/kitefall/realms.mjs [url] : is every realm sound? Every column of wind carries a body to its top, every chest stands on something and can be got at,
 // caps bounce, fire burns, things can be built in the air, and nothing big is walked through
 import { chromium } from 'playwright-core';
-const url = process.argv[2] ?? 'http://localhost:5291/kitefall.html', b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu'] }), p = await b.newPage(), errs = [];
-p.on('pageerror', (e) => errs.push(e.message)); await p.goto(url, { waitUntil: 'commit' });
+let p; const url = process.argv[2] ?? 'http://localhost:5291/kitefall.html', b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--disable-popup-blocking'] }), errs = []; let P = await b.newPage();
+if (/^https/.test(url)) { // (the live game only opens inside the site's own about:blank page)
+  await P.goto(new URL('/', url).href, { waitUntil: 'domcontentloaded' });
+  [P] = await Promise.all([P.context().waitForEvent('page'), P.evaluate((u) => { const w = window.open('about:blank'), i = w.document.createElement('iframe'); i.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0'; i.src = u; w.document.body.append(i); }, url)]);
+  for (let n = 0; n < 80 && !(p = P.frames().find((x) => x.url().includes('kitefall'))); n++) await P.waitForTimeout(250);
+} else await P.goto(url, { waitUntil: 'commit' }), (p = P);
+P.on('pageerror', (e) => errs.push(e.message));
 await p.waitForFunction(() => window.kf?.menu && document.getElementById('loading').classList.contains('done'), null, { timeout: 120000 });
 const R = await p.evaluate(async () => {
   const { POIS } = await import(new URL('/src/kitefall/island.ts', location.href).href).catch(() => ({ POIS: null })), near = (q) => { const P = kf.w.isl.pois ?? POIS; if (!P) return ''; let m = P[0]; for (const a of P) if (Math.hypot(a.x - q.x, a.z - q.z) < Math.hypot(m.x - q.x, m.z - q.z)) m = a; return m.name; };

@@ -782,7 +782,7 @@ export class Island {
     const r = rng(9241), near = (x: number, z: number, d: number) => { let n = 0; for (const c of this.chests) if ((c.x - x) ** 2 + (c.z - z) ** 2 < d * d) n++; return n; };
     // where they stand thickest, some become something lying on the floor instead
     const keep: Spot[] = [], all = this.chests.splice(0);
-    for (const c of all) { let n = 0, tight = false; for (const q of keep) { const d = Math.hypot(q.x - c.x, q.z - c.z); if (d < 26) n++; if (d < 7 && Math.abs(q.y - c.y) < 5) tight = true; } n >= 4 || tight ? this.loot.push({ ...c, yaw: 0 }) : keep.push(c); }
+    for (const c of all) { let n = 0, tight = false; for (const q of keep) { const d = Math.hypot(q.x - c.x, q.z - c.z); if (d < 26 && Math.abs(q.y - c.y) < 7) n++; if (d < 7 && Math.abs(q.y - c.y) < 5) tight = true; } n >= 4 || tight ? this.loot.push({ ...c, yaw: 0 }) : keep.push(c); }
     this.chests.push(...keep);
     // indoors
     const homes = new Map<string, Room[]>();
@@ -818,6 +818,17 @@ export class Island {
       const u = r() < 0.5 ? 1.5 : -1.5, px = x + c * u, pz = z - s * u;
       if (free(px, pz) && Math.abs(this.heightAt(px, pz) - h) < 0.35) this.prop(pick(r, ['crates', 'sacks', 'casks', 'trunk']), px, Math.min(h, this.heightAt(px, pz)) - 0.04, pz, yaw, 1, pick(r, [0xb98653, 0xa9744a, 0x8a5a3c]));
       if (r() < 0.6) { const a = r() * 6.28, lx = x + Math.cos(a) * 4, lz = z + Math.sin(a) * 4; if (this.cellFree(lx, lz, 0) && free(lx, lz)) this.spot(this.loot, lx, this.heightAt(lx, lz), lz, 0); }
+    }
+    // no realm goes short: whoever lands there should find enough to fight with
+    for (const p of POIS) {
+      const R = p.r * 1.05, want = Math.round(p.r * 0.34);
+      let has = 0; for (const c of this.chests) if (Math.hypot(c.x - p.x, c.z - p.z) < R) has++;
+      for (let t = 0; t < 500 && has < want; t++) {
+        const a = r() * 6.28, q = R * Math.sqrt(0.02 + 0.98 * r()), x = p.x + Math.cos(a) * q, z = p.z + Math.sin(a) * q, h = this.heightAt(x, z);
+        if (h < 1.2 || this.slopeAt(x, z) > 0.45 || !this.cellFree(x, z, 0) || near(x, z, t < 300 ? 15 : 10) || !free(x, z) || this.lifts.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + 1.5) || this.lava.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + 8) || this.flows.some((L) => L.some((e) => Math.hypot(e.x - x, e.z - z) < 4))) continue;
+        this.spot(this.chests, x, h, z, Math.floor(r() * 4) * (Math.PI / 2)); has++;
+        const lx = x + Math.cos(a) * 5, lz = z + Math.sin(a) * 5; if (this.cellFree(lx, lz, 0) && free(lx, lz)) this.spot(this.loot, lx, this.heightAt(lx, lz), lz, 0);
+      }
     }
   }
   spot(list: Spot[], x: number, y: number, z: number, yaw: number) {
