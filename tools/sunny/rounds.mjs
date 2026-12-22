@@ -9,8 +9,8 @@ for (const id of m === 'all' ? MAP_IDS : [m]) {
   const t0 = performance.now(), g = ground(id, kit), N = g.nav, main = N.spots.filter((s) => s.main).length, M = MAPS[id];
   console.log(`\n${id}: ${N.spots.length} footholds, ${main} all joined up (${Math.round((100 * main) / N.spots.length)}%), worked out in ${Math.round(performance.now() - t0)} ms`);
   const check = (what, p) => { const s = N.near(p, true), d = s ? Math.hypot(s.x - p.x, s.y - p.y, s.z - p.z) : 99; if (d > 1.7) { bad++; console.log(`  BAD ${what} at ${p.x}, ${p.y}, ${p.z}: nearest reachable foothold ${s ? `${s.x}, ${s.y.toFixed(2)}, ${s.z}` : 'none'}`); } };
-  M.nests.forEach((p, i) => check(`nest ${i}`, p)); M.tins.forEach((p, i) => check(`tin ${i}`, p)); M.plasters.forEach((p, i) => (id === 'brunch' && p.y > 4 ? 0 : check(`plaster ${i}`, p))); // (the ones on the toasters are a climb for people)
-   M.spawns.forEach((l, k) => l.forEach((p, i) => check(`spawn ${k}/${i}`, p))); M.pads.forEach((p, i) => check(`pad ${i} lands`, p.to));
+  M.nests.forEach((p, i) => check(`nest ${i}`, p)); M.tins.forEach((p, i) => check(`tin ${i}`, p)); M.plasters.forEach((p, i) => check(`plaster ${i}`, p)); // (every one)
+    M.spawns.forEach((l, k) => l.forEach((p, i) => check(`spawn ${k}/${i}`, p))); M.pads.forEach((p, i) => check(`pad ${i} lands`, p.to));
   for (const mode of o === 'all' ? Object.keys(MODES) : [o]) {
     let seed = 7; const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff);
     const q = new Match(g, mode, level, rnd), n = {}, how = {}; let nan = 0, still = 0, ticks = 0; q.fill(MODES[mode].size, () => cleanLook({}));

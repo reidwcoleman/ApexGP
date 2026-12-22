@@ -67,7 +67,7 @@ const tints = new Map<string, Toy>();
 export function tint(lite: boolean, c: string) { let m = tints.get(c); if (!m) { tints.set(c, (m = toy(lite))); m.color.set(c); } return m; }
 let BLOB: THREE.Material;
 export class EggView {
-  readonly g = new THREE.Group(); private readonly body = new THREE.Group(); private readonly chick = new THREE.Group(); private readonly hold = new THREE.Group(); private readonly boots: THREE.Mesh[]; private readonly hands: THREE.Mesh[]; private readonly wings: THREE.Mesh[] = []; private readonly feet: THREE.Mesh[] = []; private readonly brows: THREE.Mesh[]; private shell: ReturnType<typeof shellMat>; private readonly shellMesh: THREE.Mesh; private hat: THREE.Object3D | null = null; private prop: THREE.Object3D | null = null; private readonly band: THREE.Mesh; private gun: THREE.Mesh | null = null; private gunId = ''; private readonly blob: THREE.Mesh; private walk = 0; private squash = 0; private wasGround = true; private wasVy = 0; flash = 0; private spin = 0; private lookKey = ''; private kick = 0; private swing = 0; private readonly s: Stage;
+  readonly g = new THREE.Group(); private readonly body = new THREE.Group(); private readonly chick = new THREE.Group(); private readonly hold = new THREE.Group(); private readonly boots: THREE.Mesh[]; private readonly hands: THREE.Mesh[]; private readonly wings: THREE.Mesh[] = []; private readonly feet: THREE.Mesh[] = []; private readonly brows: THREE.Mesh[]; private shell: ReturnType<typeof shellMat>; private readonly shellMesh: THREE.Mesh; private hat: THREE.Object3D | null = null; private prop: THREE.Object3D | null = null; private readonly band: THREE.Mesh; private gun: THREE.Mesh | null = null; private gunId = ''; private readonly blob: THREE.Mesh; private walk = 0; private squash = 0; private wasGround = true; private wasVy = 0; flash = 0; private lookKey = ''; private kick = 0; private swing = 0; private readonly s: Stage;
   readonly muzzle = new THREE.Vector3();
   constructor(s: Stage, look: Look, team: number) {
     prepare(); this.s = s;
@@ -113,13 +113,12 @@ export class EggView {
     if (this.gunId !== gun) { this.gunId = gun; if (this.gun) this.hold.remove(this.gun); this.gun = new THREE.Mesh(part(this.s, gun), this.s.mat); this.gun.castShadow = true; this.hold.add(this.gun); }
     const s = Math.sin(a.yaw), c = Math.cos(a.yaw), fw = (-a.vx * s - a.vz * c) / 7, rt = (a.vx * c - a.vz * s) / 7, step = Math.min(1, v / 4), sw = Math.sin(this.walk);
     this.body.rotation.set(0, a.yaw, 0, 'YXZ'); this.body.position.y = Math.abs(sw) * 0.055 * step + 0.02;
-    if (a.roll > 0) { this.spin += dt * 13; const d = Math.atan2(-a.vx, -a.vz); this.body.rotation.set(0, d, 0, 'YXZ'); this.body.rotation.x = -this.spin; const y = 0.56; this.body.position.set(Math.sin(d) * -Math.sin(-this.spin) * y * -1, 0.44 - Math.cos(this.spin) * y, Math.cos(d) * -Math.sin(-this.spin) * y * -1); for (const b of this.boots) b.visible = false; this.hold.visible = false; }
-    else { this.spin = 0; this.body.position.x = this.body.position.z = 0; this.hold.visible = true; this.body.rotation.x = -fw * 0.13 + this.kick * 0.05; this.body.rotation.z = -rt * 0.13 + sw * 0.05 * step; }
+    this.body.position.x = this.body.position.z = 0; this.hold.visible = true; this.body.rotation.x = -fw * 0.13 + this.kick * 0.05; this.body.rotation.z = -rt * 0.13 + sw * 0.05 * step;
     this.body.scale.set(1 - this.squash * 0.5, 1 + this.squash, 1 - this.squash * 0.5);
     this.boots.forEach((b, i) => { const p = this.walk + i * Math.PI, side = i ? 1 : -1, z = Math.sin(p) * 0.2 * step, up = a.ground ? Math.max(0, Math.cos(p)) * 0.13 * step : 0.06 + i * 0.07, dx = rt * z, dz = -fw * z; b.position.set(side * 0.155 * c + dx * c + dz * s, up, -side * 0.155 * s - dx * s + dz * c); b.rotation.set(a.ground ? -Math.sin(p) * 0.35 * step : 0.4, a.yaw + Math.PI, 0, 'YXZ'); b.rotation.y = a.yaw + Math.PI; });
     this.hold.position.set(0.3, 0.5, -0.22); this.hold.rotation.set(a.pitch * 0.85 + this.kick * 0.16 + (a.reload > 0 ? -0.55 + Math.sin(t * 13) * 0.12 : 0), this.swing * 1.7, 0); this.hold.position.z += this.kick * 0.09;
     if (this.gun) { this.gun.position.set(0, 0, 0); this.gun.scale.setScalar(0.82); }
-    this.hands[0].position.set(0.02, -0.08, 0.02); this.hands[1].position.set(-0.09, 0.0, gun === 'snapper' ? -0.02 : -0.42); this.hands[1].scale.x = -1;
+    this.hands[0].position.set(0.02, -0.08, 0.02); this.hands[1].position.set(-0.09, 0.0, gun === 'snapper' ? -0.02 : -0.5); this.hands[1].scale.x = -1;
     const mad = a.aim || this.kick > 0.05 ? 1 : 0; this.brows.forEach((b, i) => { b.rotation.z = (i ? 1 : -1) * (mad ? 0.42 : -0.12); b.position.y = mad ? 0.86 : 0.89; });
     this.shell.u.uCrack.value = 1 - Math.min(100, a.hp) / 100; this.shell.u.uFlash.value = this.flash + (a.safe > 0 && a.state === 'egg' ? 0.12 + 0.1 * Math.sin(t * 14) : 0);
     if (this.prop) this.prop.rotation.y += dt * (4 + v * 5);

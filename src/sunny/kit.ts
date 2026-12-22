@@ -20,7 +20,7 @@ export async function loadPack(f: string): Promise<Map<string, Model>> {
   }
   return out;
 }
-export interface Placed { m: Model; mat: THREE.Matrix4 }
+export interface Placed { m: Model; mat: THREE.Matrix4; /** the light that reaches each corner, worked out beforehand */ lit?: Uint8Array }
 /** many models as one mesh */
 export function merge(list: Placed[], glass = false): THREE.BufferGeometry | null {
   let nv = 0, ni = 0;
@@ -28,12 +28,13 @@ export function merge(list: Placed[], glass = false): THREE.BufferGeometry | nul
   if (!ni) return null;
   const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), rm = new Float32Array(nv * 3), index = new Uint32Array(ni), v = new THREE.Vector3(), N3 = new THREE.Matrix3();
   let a = 0, b = 0;
-  for (const { m, mat } of list) {
+  for (const { m, mat, lit } of list) {
     const ix = glass ? m.glass : m.index;
     if (!ix.length) continue;
     N3.getNormalMatrix(mat);
     for (let i = 0; i < m.pos.length; i += 3) { v.set(m.pos[i], m.pos[i + 1], m.pos[i + 2]).applyMatrix4(mat).toArray(pos, a * 3 + i); v.set(m.nor[i], m.nor[i + 1], m.nor[i + 2]).applyMatrix3(N3).normalize().toArray(nor, a * 3 + i); }
     col.set(m.col, a * 3); rm.set(m.rm, a * 3);
+    if (lit) for (let i = 0; i < lit.length; i++) { const k = (lit[i] / 255) ** 1.15; col[(a + i) * 3] *= k; col[(a + i) * 3 + 1] *= k ** 1.12; col[(a + i) * 3 + 2] *= k ** 1.2; }
     for (let i = 0; i < ix.length; i++) index[b + i] = ix[i] + a;
     a += m.pos.length / 3; b += ix.length;
   }

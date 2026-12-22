@@ -1,25 +1,25 @@
-import { BOOTS, CHILLI, COLORS, GUNS, HATS, LEVELS, MODES, PATTERNS, PRIMARIES, TEAMS, need, type GunId, type Level, type Look, type ModeId } from './data.ts';
+import { BOOTS, CHILLI, COLORS, GUNS, HATS, LEVELS, MODES, PATTERNS, PRIMARIES, REWARD, TEAMS, goals, need, price, type GunId, type Level, type Look, type ModeId } from './data.ts';
 import { MAPS, MAP_IDS, type MapId } from './maps.ts';
 import type { Actor, Match } from './match.ts';
 import type { OpenLobby } from '../boost/lobbies.ts';
 import { url } from './kit.ts';
 /** The menus and what is written over the picture while playing. */
-export interface Prefs { name: string; look: Look; gun: GunId; map: MapId; mode: ModeId; level: Level; lv: number; xp: number; sens: number; fov: number; vol: number; music: number; tier: number; invert: boolean; hold: boolean; wins: number; cracked: number }
+export interface Prefs { name: string; look: Look; gun: GunId; map: MapId; mode: ModeId; level: Level; lv: number; xp: number; sens: number; fov: number; vol: number; music: number; tier: number; invert: boolean; hold: boolean; wins: number; cracked: number; coins: number; own: string[]; day: number; done: number[] }
 export type Tab = 'play' | 'guns' | 'closet' | 'friends';
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const LOGO = `<h1 class="logo" aria-label="Sunny Side Down"><span>Sunny</span><span>Side</span><span class="dn">D<i></i>wn</span></h1>`;
-const LOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V8a5 5 0 0 1 10 0v2h1a1 1 0 0 1 1 1v9H5v-9a1 1 0 0 1 1-1zm2 0h6V8a3 3 0 0 0-6 0z"/></svg>';
+const CRUMB = '<svg class="cr" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13c-1-5 4-9 9-9 4 0 8 3 7 8-.4 5-4 8-9 8-4 0-6.500-3-7-7z" fill="#e0a13c"/><circle cx="9" cy="11" r="1.700" fill="#a8661c"/><circle cx="14" cy="9" r="1.300" fill="#a8661c"/><circle cx="13.500" cy="15" r="1.600" fill="#a8661c"/></svg>';
 const EGG = 'M50 4C27 4 10 40 10 72c0 27 17 44 40 44s40-17 40-44C90 40 73 4 50 4z';
-export const HOW: Record<string, string> = { jam: 'Jam Session', chilli: 'Chilli', spoon: 'Wooden spoon', train: 'the train', fall: 'a long drop', time: 'the clock' };
+export const HOW: Record<string, string> = { jam: 'Jam Session', chilli: 'Chilli', spoon: 'Wooden spoon', fall: 'a long drop', time: 'the clock' };
 export const how = (h: string) => GUNS[h as GunId]?.name ?? HOW[h] ?? h;
-export interface Acts { play(): void; host(): void; join(c: string): void; set(p: Partial<Prefs>): void; click(): void; resume(): void; quit(): void; again(): void; open(v: boolean): void; full(): void }
+export interface Acts { /** true when it is theirs now */ buy(v: string): boolean; play(): void; host(): void; join(c: string): void; set(p: Partial<Prefs>): void; click(): void; resume(): void; quit(): void; again(): void; open(v: boolean): void; full(): void }
 export class Ui {
   readonly root = document.getElementById('ui')!; readonly menu: HTMLElement; readonly hud: HTMLElement; readonly pause: HTMLElement; readonly end: HTMLElement; readonly out: HTMLElement; tab: Tab = 'play'; shots: Partial<Record<GunId, string>> = {}; lobbies: OpenLobby[] = []; online = -1; note = ''; private readonly p: Prefs; private readonly a: Acts; private readonly q = new Map<string, HTMLElement>(); private last = new Map<string, string>();
   constructor(p: Prefs, a: Acts) {
     this.p = p; this.a = a;
     this.root.innerHTML = `<section id="menu" hidden></section><section id="hud" hidden>
       <div id="scope"><div class="lens"></div></div><div id="hurt"></div><div id="dirs"></div><div id="marks"></div>
-      <div id="cross"><i></i><i></i><i></i><i></i><b></b></div><div id="tick"><i></i><i></i><i></i><i></i></div>
+      <div id="cross"><i></i><i></i><i></i><i></i><b></b></div><div id="hold" hidden><i id="hb"></i></div><div id="tick"><i></i><i></i><i></i><i></i></div>
       <div id="top"><div class="team t0"><span id="s0">0</span></div><div class="mid"><strong id="clock">0:00</strong><small id="goal"></small></div><div class="team t1"><span id="s1">0</span></div></div>
       <ol id="feed"></ol><div id="call" role="status"></div><div id="pop"></div>
       <div id="life"><svg viewBox="0 0 100 120" aria-hidden="true"><defs><clipPath id="ec"><path d="${EGG}"/></clipPath></defs><path d="${EGG}" class="bg"/><g clip-path="url(#ec)"><rect id="hpf" x="0" y="0" width="100" height="120"/></g><path d="M22 50l12 9-7 12 14 8-5 13M78 36L64 47l8 11-14 7" class="ck" id="hck"/><path d="${EGG}" class="ln"/></svg><span id="hp">100</span></div>
@@ -39,7 +39,7 @@ export class Ui {
     this.a.click(); const [w, v = ''] = b.dataset.do!.split(':');
     if (w === 'tab') { this.tab = v as Tab; this.note = ''; this.draw(); this.a.set({}); }
     else if (w === 'mode') this.set({ mode: v as ModeId }); else if (w === 'map') this.set({ map: v as MapId }); else if (w === 'level') this.set({ level: v as Level }); else if (w === 'gun') this.set({ gun: v as GunId });
-    else if (w === 'look') { const [k, ...r] = v.split('='); this.set({ look: { ...this.p.look, [k]: r.join('=') } }); }
+    else if (w === 'look') { const [k, ...r] = v.split('='); if (!this.a.buy(r.join('='))) return this.draw(); this.set({ look: { ...this.p.look, [k]: r.join('=') } }); }
     else if (w === 'play') this.a.play(); else if (w === 'host') this.a.host(); else if (w === 'go') this.go(); else if (w === 'join') this.a.join(v); else if (w === 'resume') this.a.resume(); else if (w === 'quit') this.a.quit(); else if (w === 'again') this.a.again(); else if (w === 'full') this.a.full();
     else if (w === 'tier') { this.a.set({ tier: +v }); location.reload(); } else if (w === 'invert') { this.a.set({ invert: !this.p.invert }); b.setAttribute('aria-checked', String(this.p.invert)); }
     else if (w === 'public') { const on = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(on)); this.a.open(on); }
@@ -49,9 +49,9 @@ export class Ui {
   private set(o: Partial<Prefs>) { this.a.set(o); if (!this.menu.hidden) this.draw(); if (!this.out.hidden) this.picks(); }
   private guns(sel: GunId) { return PRIMARIES.map((g, i) => `<button class="gun" data-do="gun:${g}" aria-pressed="${sel === g}"><kbd>${i + 1}</kbd><img src="${this.shots[g] ?? ''}" alt=""><b>${GUNS[g].name}</b><small>${GUNS[g].kind}</small></button>`).join(''); }
   draw() {
-    const p = this.p, tabs: [Tab, string][] = [['play', 'Play'], ['guns', 'Guns'], ['closet', 'Dress up'], ['friends', 'Friends']], at = this.menu.querySelector('.panel')?.scrollTop ?? 0, same = this.menu.dataset.tab === this.tab;
+    const p = this.p, tabs: [Tab, string][] = [['play', 'Play'], ['guns', 'Guns'], ['closet', 'Shop'], ['friends', 'Friends']], at = this.menu.querySelector('.panel')?.scrollTop ?? 0, same = this.menu.dataset.tab === this.tab;
     const meter = (n: string, v: number) => `<div class="mt"><span>${n}</span><i><b style="width:${Math.round(Math.max(0.06, Math.min(1, v)) * 100)}%"></b></i></div>`, g = GUNS[p.gun];
-    const opts = (t: string, k: keyof Look, l: [string, string, number][], sw: (v: string) => string) => `<h3>${t}</h3><div class="opts ${k}">${l.map(([n, v, lv]) => { const no = lv > p.lv; return `<button data-do="look:${k}=${v}" aria-pressed="${p.look[k] === v}" ${no ? 'aria-disabled="true"' : ''} title="${n}${no ? `, level ${lv}` : ''}">${sw(v)}<span>${n}</span>${no ? `<em>${LOCK}Lv ${lv}</em>` : ''}</button>`; }).join('')}</div>`;
+    const opts = (t: string, k: keyof Look, l: [string, string, number][], sw: (v: string) => string) => `<h3>${t}</h3><div class="opts ${k}">${l.map(([n, v, lv]) => { const no = price(lv) > 0 && !p.own.includes(v); return `<button data-do="look:${k}=${v}" aria-pressed="${p.look[k] === v}" class="${no ? (price(lv) > p.coins ? 'dear' : 'sale') : ''}" title="${n}${no ? `, ${price(lv)} crumbs` : ''}">${sw(v)}<span>${n}</span>${no ? `<em>${CRUMB}${price(lv)}</em>` : ''}</button>`; }).join('')}</div>`;
     const body = this.tab === 'play'
       ? `<h3>Game</h3><div class="modes">${Object.values(MODES).map((m) => `<button data-do="mode:${m.id}" aria-pressed="${p.mode === m.id}"><b>${m.name}</b><small>${m.line}</small></button>`).join('')}</div><h3>Place</h3><div class="maps">${MAP_IDS.map((m) => `<button data-do="map:${m}" aria-pressed="${p.map === m}"><img src="${url(`map_${m}.webp`)}" alt=""><b>${MAPS[m].name}</b></button>`).join('')}</div><h3>Bots</h3><div class="seg">${(Object.keys(LEVELS) as Level[]).map((l) => `<button data-do="level:${l}" aria-pressed="${p.level === l}">${LEVELS[l].name}</button>`).join('')}</div>`
       : this.tab === 'guns' ? `<div class="guns">${this.guns(p.gun)}</div><div class="about"><p>${g.line}</p>${meter('Punch', (g.dmg * g.pellets) / 105)}${meter('Speed', g.rpm / 950)}${meter('Reach', g.lob ? 0.5 : g.fade / 80)}${meter('Rounds', g.mag / 42)}</div><p class="tip">You also carry a Snapper sidearm, ${CHILLI.carry} chillies to throw and a wooden spoon.</p>`
@@ -59,8 +59,8 @@ export class Ui {
       : `<h3>Play together</h3><p class="tip">Open a room and give your friends the code. Bots fill the empty places, and anyone can join halfway through.</p><button class="big alt" data-do="host">Open a room</button><h3>Join a room</h3><div class="row"><input id="code" maxlength="4" autocomplete="off" spellcheck="false" placeholder="Code" aria-label="Room code"><button class="big small" data-do="go">Join</button></div><h3>Public rooms</h3><div class="rooms">${this.lobbies.length ? this.lobbies.map((l) => `<button data-do="join:${esc(l.code)}"><b>${esc(l.name)}</b><small>${esc(l.mode)}, ${esc(l.map)}</small><span>${l.players} of ${l.max}</span></button>`).join('') : '<p class="tip">Nobody has a public room open right now.</p>'}</div>`;
     this.menu.dataset.tab = this.tab;
     this.menu.innerHTML = `<div class="left">${LOGO}<nav>${tabs.map(([t, n]) => `<button data-do="tab:${t}" aria-pressed="${this.tab === t}">${n}</button>`).join('')}</nav><div class="panel">${body}</div>${this.note ? `<p class="note" role="alert">${esc(this.note)}</p>` : ''}<button class="big play" data-do="play">Play</button></div>
-      <div class="who"><label><span>Your name</span><input id="name" maxlength="14" value="${esc(p.name)}" autocomplete="off" spellcheck="false"></label><div class="lv"><b>Level ${p.lv}</b><i><u style="width:${(100 * p.xp) / need(p.lv)}%"></u></i></div></div>
-      <a class="back" href="play.html?pick=1">All games</a><p class="keys"><kbd>WASD</kbd> move <kbd>Space</kbd> jump <kbd>Shift</kbd> roll <kbd>R</kbd> reload <kbd>G</kbd> chilli <kbd>F</kbd> spoon</p>`;
+      <div class="who"><label><span>Your name</span><input id="name" maxlength="14" value="${esc(p.name)}" autocomplete="off" spellcheck="false"></label><div class="lv"><b>Level ${p.lv}</b><i><u style="width:${(100 * p.xp) / need(p.lv)}%"></u></i></div><p class="purse">${CRUMB}<b>${p.coins}</b> crumbs</p><h3>Today</h3><ul class="goals">${goals(p.day).map((g, i) => `<li class="${p.done[i] >= g.n ? 'done' : ''}"><span>${g.text}</span><b>${p.done[i] >= g.n ? 'Done' : `${p.done[i]} of ${g.n}`}</b></li>`).join('')}</ul><p class="each">${REWARD} crumbs each</p></div>
+      <a class="back" href="play.html?pick=1">All games</a><p class="keys"><kbd>WASD</kbd> move <kbd>Space</kbd> jump <kbd>Shift</kbd> aim <kbd>R</kbd> reload <kbd>E</kbd> swap <kbd>Q</kbd> hold to throw <kbd>F</kbd> spoon</p>`;
     if (same) this.menu.querySelector('.panel')!.scrollTop = at;
   }
   /** what a player who is out picks from */
@@ -71,9 +71,9 @@ export class Ui {
   }
   private rows(m: Match, me: Actor) { const l = m.best(), row = (a: Actor) => `<tr class="${a === me ? 'me' : ''} ${m.teams ? `t${a.team}` : ''}"><td>${esc(a.name)}</td><td>${a.kills}</td><td>${a.deaths}</td><td>${a.score}</td></tr>`, head = (n: string) => `<tr><th>${n}</th><th>Cracked</th><th>Lost</th><th>Points</th></tr>`; return m.teams ? `<div class="two">${[0, 1].map((t) => `<table class="t${t}">${head(TEAMS[t].name)}${l.filter((a) => a.team === t).sort((a, b) => b.score - a.score).map(row).join('')}</table>`).join('')}</div>` : `<table>${head('Egg')}${l.map(row).join('')}</table>`; }
   board(m: Match | null, me: Actor | null) { const b = this.$('board'); if (!m || !me) { b.hidden = true; return; } b.hidden = false; b.innerHTML = `<div class="card">${this.rows(m, me)}</div>`; }
-  over(m: Match, me: Actor, gain: number, got: string[], guest: boolean) {
+  over(m: Match, me: Actor, gain: number, crumbs: number, guest: boolean) {
     const t = m.teams ? (m.won < 0 ? 'A draw' : m.won === me.team ? 'Your basket wins!' : `${TEAMS[m.won].name} wins`) : m.won === me.id ? 'Top egg!' : `${m.actors[m.won]?.name ?? 'Somebody'} is top egg`;
-    this.end.innerHTML = `<div class="card"><h2>${esc(t)}</h2>${m.teams ? `<p class="fin"><b class="t0">${Math.floor(m.team[0])}</b><b class="t1">${Math.floor(m.team[1])}</b></p>` : ''}${this.rows(m, me)}<div class="lv"><b>Level ${this.p.lv}</b><i><u style="width:${(100 * this.p.xp) / need(this.p.lv)}%"></u></i><span>+${gain} points</span></div>${got.length ? `<p class="got">Unlocked: ${got.map(esc).join(', ')}</p>` : ''}<div class="row">${guest ? '<p class="tip" id="nxt">The host is setting up the next match.</p>' : '<button class="big" data-do="again">Next match <span id="nxt"></span></button>'}<button class="big alt" data-do="quit">Menu</button></div></div>`;
+    this.end.innerHTML = `<div class="card"><h2>${esc(t)}</h2>${m.teams ? `<p class="fin"><b class="t0">${Math.floor(m.team[0])}</b><b class="t1">${Math.floor(m.team[1])}</b></p>` : ''}${this.rows(m, me)}<div class="lv"><b>Level ${this.p.lv}</b><i><u style="width:${(100 * this.p.xp) / need(this.p.lv)}%"></u></i><span>+${gain} points</span></div><p class="got">${CRUMB}You earned ${crumbs} crumbs</p><div class="row">${guest ? '<p class="tip" id="nxt">The host is setting up the next match.</p>' : '<button class="big" data-do="again">Next match <span id="nxt"></span></button>'}<button class="big alt" data-do="quit">Menu</button></div></div>`;
   }
   feed(a: string, w: string, b: string, ca: string, cb: string, mine: boolean) { const l = document.createElement('li'); if (mine) l.className = 'mine'; l.innerHTML = `${a ? `<b style="color:${ca}">${esc(a)}</b>` : ''}<span>${esc(w)}</span><b style="color:${cb}">${esc(b)}</b>`; const f = this.$('feed'); f.append(l); while (f.children.length > 5) f.firstChild!.remove(); setTimeout(() => l.remove(), 5500); }
   private callT = 0;
