@@ -9,6 +9,8 @@ export interface Inst {
   m: Float32Array;
   tint: [number, number, number, number];
   on: boolean;
+  /** the square it was filed under */
+  lot?: number;
 }
 export interface Lod {
   geo: THREE.BufferGeometry;
@@ -51,7 +53,7 @@ export class Pool {
   private lots = new Map<number, Lot>();
   private lotOf(i: Inst) { return Math.floor((i.x + 2048) / LOT) * 4096 + Math.floor((i.z + 2048) / LOT); }
   private enter(i: Inst) {
-    const k = this.lotOf(i);
+    const k = (i.lot = this.lotOf(i));
     let l = this.lots.get(k);
     if (!l) this.lots.set(k, (l = { d: 0, whole: false, x: (Math.floor((i.x + 2048) / LOT) + 0.5) * LOT - 2048, y: i.y, z: (Math.floor((i.z + 2048) / LOT) + 0.5) * LOT - 2048, r: 0, y0: i.y, y1: i.y, big: 0, items: [] }));
     l.items.push(i);
@@ -60,11 +62,18 @@ export class Pool {
     this.size++;
   }
   private leave(i: Inst) {
-    const l = this.lots.get(this.lotOf(i)), k = l ? l.items.indexOf(i) : -1;
+    const l = this.lots.get(i.lot!), k = l ? l.items.indexOf(i) : -1;
     if (k < 0) return;
     l!.items[k] = l!.items[l!.items.length - 1];
     l!.items.pop();
     this.size--;
+  }
+  /** it stands somewhere else now: say so, or it's looked for where it was */
+  move(i: Inst, x: number, y: number, z: number) {
+    if (i.on) this.leave(i), this.twin?.leave(i);
+    (i.x = x), (i.y = y), (i.z = z);
+    if (i.on) this.enter(i), this.twin?.enter(i);
+    this.dirty = true;
   }
   /** put back something taken away */
   back(i: Inst) { i.on = true; this.enter(i); this.twin?.enter(i); this.dirty = true; }

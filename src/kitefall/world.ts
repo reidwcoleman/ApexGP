@@ -270,14 +270,12 @@ export class World {
     const q = this.poolOf(p), t = lin(p.tint);
     const inst = q.add(World.pieceMatrix(p.kind, p.i, p.j, p.k, p.rot), 3.4, [t[0], t[1], t[2], p.up < 1 ? p.up : 1]);
     const c = G / 2;
-    inst.x = p.i * G - HALF + (p.kind === 'wall' && p.rot ? 0 : c);
-    inst.y += H / 2;
-    inst.z = p.k * G - HALF + (p.kind === 'wall' && !p.rot ? 0 : c);
+    q.move(inst, p.i * G - HALF + (p.kind === 'wall' && p.rot ? 0 : c), inst.y + H / 2, p.k * G - HALF + (p.kind === 'wall' && !p.rot ? 0 : c));
     const slot: { q: Pool; inst: Inst; q2?: Pool; foot?: Inst } = { q, inst };
     if (p.foot) {
       slot.q2 = this.poolOf({ ...p, v: 'solid', alt: undefined });
       slot.foot = slot.q2.add(World.pieceMatrix('wall', p.i, p.j - 1, p.k, p.rot), 3.4, inst.tint);
-      Object.assign(slot.foot, { x: inst.x, y: inst.y - H, z: inst.z });
+      slot.q2.move(slot.foot, inst.x, inst.y - H, inst.z);
     }
     p.slot = slot;
     this.stain(p);
@@ -319,8 +317,7 @@ export class World {
   private swung(p: Piece) {
     const d = this.doors.get(p)!, m = World.pieceMatrix('wall', p.i, p.j, p.k, p.rot).multiply(new THREE.Matrix4().makeTranslation(d.x, 0, 0)).multiply(new THREE.Matrix4().makeRotationY(d.a * 1.72));
     d.inst.m.set(m.elements);
-    Object.assign(d.inst, { x: m.elements[12], y: m.elements[13] + 1, z: m.elements[14] });
-    d.q.dirty = true;
+    d.q.move(d.inst, m.elements[12], m.elements[13] + 1, m.elements[14]);
   }
   private turnDoor(p: Piece) {
     if (this.doors.has(p)) this.moving.add(p);
