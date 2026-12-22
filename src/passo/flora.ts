@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U, mat, url, texture } from './lit';
+import { U, mat, texture, get } from './lit';
 import { World, hash, HALF, smooth, ROAD_W, vnoise, LAKE } from './world';
 
 /** the wood: every tree a Blender tree; three levels of detail, then cards photographed from the trees themselves at load */
@@ -95,7 +95,7 @@ export class Flora {
   constructor(private w: World) {}
 
   async load(tex: { groundC: THREE.Texture; barkC: THREE.Texture; barkN: THREE.Texture }) {
-    const [bin, info, leaf, leafN] = await Promise.all([fetch(url('forest/flora.bin')).then((r) => r.arrayBuffer()), fetch(url('forest/flora.json')).then((r) => r.json()), texture('forest/leaf_c.webp', { srgb: true, aniso: 4 }), texture('forest/leaf_n.webp', { aniso: 2 })]);
+    const [bin, info, leaf, leafN] = await Promise.all([get('forest/flora.bin').then((r) => r.arrayBuffer()), get('forest/flora.json').then((r) => r.json()), texture('forest/leaf_c.webp', { srgb: true, aniso: 4 }), texture('forest/leaf_n.webp', { aniso: 2 })]);
     const u = { uLeaf: { value: leaf }, uLeafN: { value: leafN }, uBarkC: { value: tex.barkC }, uBarkN: { value: tex.barkN }, uGroundC: { value: tex.groundC }, uWind: this.wind, uShVP: this.uShVP };
     this.mat = mat({ name: 'flora', vs: FLORA_VS, fs: FLORA_FS, u, side: THREE.DoubleSide });
     this.shMat = mat({ name: 'floraShadow', vs: FLORA_VS, fs: `in vec2 vUv; in vec4 vX; uniform sampler2D uLeaf; void main() { if (vX.x < .5 && textureLod(uLeaf, vUv, 1.5).a < .38) discard; oC = vec4(1.); }`, u, side: THREE.DoubleSide, defines: { SHADOW: 1 } });

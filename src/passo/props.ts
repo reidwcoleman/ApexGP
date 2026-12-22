@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mat, url, texture } from './lit';
+import { mat, texture, get } from './lit';
 import { World, ROAD_W, VILLAGE, MEADOW, hash, STEP } from './world';
 
 /** everything that stands beside the road, from tools/passo/blender/props.py; instanced in 256 m squares */
@@ -23,7 +23,7 @@ export class Props {
   group = new THREE.Group(); mat!: THREE.ShaderMaterial; geo: Record<string, THREE.BufferGeometry> = {}; lampsAt: { x: number; y: number; z: number }[] = []; boxes: { x: number; z: number; r: number; hx: number; hz: number }[] = []; eye = { value: new THREE.Vector3() }; private rows: Record<string, Inst[]> = {};
   constructor(private w: World) {}
   async load(tex: { groundC: THREE.Texture; barkC: THREE.Texture }) {
-    const [bin, info, signs] = await Promise.all([fetch(url('props.bin')).then((r) => r.arrayBuffer()), fetch(url('props.json')).then((r) => r.json()), texture('signs.webp', { srgb: true, aniso: 8 })]);
+    const [bin, info, signs] = await Promise.all([get('props.bin').then((r) => r.arrayBuffer()), get('props.json').then((r) => r.json()), texture('signs.webp', { srgb: true, aniso: 8 })]);
     this.mat = mat({ name: 'props', vs: VS, fs: FS, side: THREE.DoubleSide, u: { uSigns: { value: signs }, uGroundC: { value: tex.groundC }, uBarkC: { value: tex.barkC }, uCan: { value: 1 }, uEye: this.eye } });
     for (const [k, l] of Object.entries(info as Record<string, { off: number; v: number; i: number }>)) {
       const N = l.v, dv = new DataView(bin, l.off), P = new Float32Array(N * 3), n = new Int8Array(N * 4), c = new Uint8Array(N * 4), uv = new Uint16Array(N * 2); for (let i = 0; i < N; i++) { const o = i * 20; for (let q = 0; q < 3; q++) { P[i * 3 + q] = dv.getInt16(o + q * 2, true) / 1000; n[i * 4 + q] = dv.getInt8(o + 8 + q); c[i * 4 + q] = dv.getUint8(o + 12 + q); } n[i * 4 + 3] = dv.getUint8(o + 11) >> 1; c[i * 4 + 3] = dv.getUint8(o + 15); uv[i * 2] = dv.getUint16(o + 16, true); uv[i * 2 + 1] = dv.getUint16(o + 18, true); }
