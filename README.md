@@ -1374,7 +1374,17 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   odd countries and streams. Streams: `brooks()` lays each out (always downhill), `carve()` cuts the beds and is run again after anything
   that levels ground, `wet`/`waterAt()` say where water runs, and `makeStreams()` in `nature.ts` draws them. A road crosses on its own
   embankment with a `culvert` prop each side. `doorsteps()` and the door pads in `applyPads()` keep every outside door clear and level.
-- Buggies are skiffs with `car: true` (`ways.ts`: `sail()`, `buggyGeo()`, `CAR_SEATS`); `node tools/kitefall/cars.mjs` drives one.
+- Cars: three supercars of our own (Squall, Ember, Meridian), modelled in `tools/kitefall/blender/cars.py` (sections lofted, arches and cockpit cut
+  out, lamps and seams laid on the skin by casting rays) and packed with the kit. `cars.ts` draws them and says where the wheels, seats and pipes
+  are; `sail()` in `ways.ts` drives them (the code still calls a car a `Skiff`: there were boats once). `node tools/kitefall/cars.mjs` drives one.
+- Indoors: `tools/kitefall/blender/home.py` makes the furniture, wall linings and floors (and writes `homekit.ts`, their sizes). `ROOMS` in `plans.ts`
+  says what each kind of room holds and how it's lined; `homes()` in `island.ts` puts it in, middle first, then along the walls, and takes things
+  out again until the whole floor can be walked (`passes()`). What's only looked at (linings, floors, curtains, pictures, lamps) is in `isl.trims`,
+  not `props`: no id, no collision, gone with the wall or floor it's on. Run `node tools/kitefall/houses.mjs` after touching any of it.
+- Chests: `spread()` thins heaps (no more than a handful within 26 m), gives nearly every house at least one, and fills open country so that no dry
+  land is much over 60 m from one.
+- `node tools/kitefall/net.mjs` waits longer with `SLOW=2`, for a busy machine. A public file whose layout changes gets a new name (players' caches):
+  the kit is `kit2.bin`, gzipped, unpacked in the browser.
 - Emotes: `emotes.ts` lists all sixteen (the list's order is what goes over the network) and holds the ten stepped-out dances as functions
   of time; `Avatar.jig()` performs them. The wheel is in `game.ts` (`strike`, `wheelV`) and `hud.emotes()`.
 - The storm: `PHASES` in `match.ts` is [wait, close, radius, damage a second] for each circle; it closes at a walk (about 2 m/s), and a
@@ -1387,7 +1397,7 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
 - A hundred go out on the ferry (`Game.crowd()`: `prefs.ferry`, else 100, or 60 in lean mode); bots are ids 100 up, `NAMES` in `match.ts`.
 - Places that lie close together share one name on the map: `AREAS` in `island.ts` groups `POIS` (nearest first, at most three, one
   town to a district); `areaAt()` names the district under the minimap.
-- Houses are dressed from a kit modelled in Blender: `blender -b -P tools/kitefall/blender/kit.py` writes `public/kitefall/kit.bin`
+- Houses are dressed from a kit modelled in Blender: `blender -b -P tools/kitefall/blender/kit.py` writes `public/kitefall/kit2.bin`
   (window frames, shutters, bays, balconies, porches, shopfronts, timbering, laid roofs, corners, dormers, chimneys, sea stacks; each part
   has a near and a far shape and its corner shade baked in). `kit.ts` unpacks it, `facade()` in `piecekit.ts` says which parts a wall
   wears, and `dressUp()` in `island.ts` gives each house its scheme (`PieceSpec.alt`) and hangs corners, drains, signs and dormers on it.

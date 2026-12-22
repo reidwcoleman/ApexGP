@@ -3,8 +3,9 @@ import { G, HALF, angDiff, clamp, damp, lerp, rng } from './shared.ts';
 import { POIS, type Island } from './island.ts';
 import { CYL, type Body, type Solids } from './solids.ts';
 import { Geo, type Paint } from './geo.ts';
+import { CARS, RIDE, kindOf } from './cars.ts';
 
-/** Getting about: the ropeways strung between places, the bells that call a friend back, and the skiffs. */
+/** Getting about: the ropeways strung between places, the bells that call a friend back, and the cars. */
 export interface Rope { ax: number; ay: number; az: number; bx: number; by: number; bz: number; len: number; sag: number; gy: [number, number] }
 export interface Bell { x: number; y: number; z: number; name: string }
 export const ropeAt = (r: Rope, u: number): [number, number, number] => [lerp(r.ax, r.bx, u), lerp(r.ay, r.by, u) - r.sag * 4 * u * (1 - u), lerp(r.az, r.bz, u)];
@@ -58,11 +59,11 @@ export class Ways {
       S.add(CYL, x - 0.28, g - 1, z - 0.28, x + 0.28, g + (e ? r.by : r.ay) - g, z + 0.28, null);
     }
     for (const b of this.bells) for (const s of [-0.95, 0.95]) S.add(CYL, b.x + s - 0.13, b.y - 1, b.z - 0.13, b.x + s + 0.13, b.y + 2.9, b.z + 0.13, null);
-    // places by the road for a skiff to lie
+    // places by the road for a car to stand
     const r = rng(77);
     for (const road of isl.roads) for (let k = 14; k < road.length - 10; k += 22) {
-      const p = road[k], q = road[Math.min(road.length - 1, k + 2)], yaw = Math.atan2(q.x - p.x, q.z - p.z), s = r() < 0.5 ? 1 : -1, x = p.x + Math.cos(yaw) * 4 * s, z = p.z - Math.sin(yaw) * 4 * s;
-      if (open(x, z, 2)) this.berths.push({ x, z, yaw });
+      const p = road[k], q = road[Math.min(road.length - 1, k + 2)], yaw = Math.atan2(q.x - p.x, q.z - p.z), s = r() < 0.5 ? 1 : -1, x = p.x + Math.cos(yaw) * 2.6 * s, z = p.z - Math.sin(yaw) * 2.6 * s;
+      if ([-1.7, 0, 1.7].every((d) => open(x + Math.sin(yaw) * d, z + Math.cos(yaw) * d, 1.5))) this.berths.push({ x, z, yaw });
     }
   }
   /** the nearest place to catch a line: [rope, where along it] */
@@ -109,8 +110,8 @@ export class Ways {
   }
 }
 
-// ---------------------------------------------------------------------------------- skiffs
-/** A small boat that rides a hand's breadth over land and water alike. One steers; three can ride and shoot. */
+// ---------------------------------------------------------------------------------- cars
+/** A supercar (cars.ts): two in the cockpit, two up on the back who can shoot. Quick on a road, slow off it, no use in deep water. */
 export interface Skiff {
   id: number;
   b: Body;
@@ -120,40 +121,37 @@ export interface Skiff {
   seats: (number | null)[];
   fuel: number;
   boost: boolean;
-  hop: boolean;
   /** whoever it last ran into, and when */
   bump: Map<number, number>;
   net: { x: number; y: number; z: number; yaw: number } | null;
-  /** a buggy: wheels, so quick on a road, slow off it, and no use in deep water */
-  car: boolean;
 }
-export const SKIFF_HP = 700;
-export const SEATS: [number, number, number][] = [[0, 0.18, -0.55], [-0.5, 0.18, 0.5], [0.5, 0.18, 0.5], [0, 0.18, -1.5]];
-export const CAR_SEATS: [number, number, number][] = [[-0.42, 0.12, 0.05], [0.42, 0.12, 0.05], [-0.42, 0.22, -1.05], [0.42, 0.22, -1.05]];
-export const skiff = (id: number, x: number, y: number, z: number, yaw: number, car = false): Skiff => ({ car, id, b: { x, y, z, vx: 0, vy: 0, vz: 0, r: 1.15, h: 1.3, ground: true, on: null, wall: 0 }, yaw, pitch: 0, roll: 0, turn: 0, hp: SKIFF_HP, seats: [null, null, null, null], fuel: 1, boost: false, hop: false, bump: new Map(), net: null });
+export const CAR_HP = 800;
+export const skiff = (id: number, x: number, y: number, z: number, yaw: number): Skiff => ({ id, b: { x, y, z, vx: 0, vy: 0, vz: 0, r: 0.98, h: 0.8, ground: true, on: null, wall: 0 }, yaw, pitch: 0, roll: 0, turn: 0, hp: CAR_HP, seats: [null, null, null, null], fuel: 1, boost: false, bump: new Map(), net: null });
+export const carOf = (s: Skiff) => CARS[kindOf(s.id)];
 export function seatAt(s: Skiff, n: number): [number, number, number] {
-  const [x, y, z] = (s.car ? CAR_SEATS : SEATS)[n], c = Math.cos(s.yaw), q = Math.sin(s.yaw);
+  const [x, y, z] = carOf(s).seats[n], c = Math.cos(s.yaw), q = Math.sin(s.yaw);
   return [s.b.x + x * c + z * q, s.b.y + y + Math.sin(-s.pitch) * z * 0.9, s.b.z + z * c - x * q];
 }
-/** one step of steering (or of lying idle): returns how hard it hit something */
+/** one step of driving (or of standing idle): returns how hard it hit something */
 export function sail(s: Skiff, S: Solids, isl: Island, dt: number, i: { mx: number; mz: number; sprint: boolean; jump: boolean } | null): number {
   const b = s.b, sn = Math.sin(s.yaw), cs = Math.cos(s.yaw);
   let f = b.vx * sn + b.vz * cs, l = -b.vx * cs + b.vz * sn;
   const thr = i?.mz ?? 0, st = i?.mx ?? 0;
   s.boost = !!i?.sprint && s.fuel > 0.02 && thr > 0.2;
   s.fuel = clamp(s.fuel + (s.boost ? -dt / 3.2 : dt / 7));
-  // a buggy wants a road under it, and wants nothing to do with the sea
-  const car = s.car, road = car && (isl.splatAt(b.x, b.z, 0) > 0.3 || isl.splatAt(b.x, b.z, 3) > 0.35), deep = car && isl.heightAt(b.x, b.z) < -0.8 && b.y < 0.4;
-  const top = car ? (deep ? 2.5 : (road ? 26.5 : 17) * (s.boost ? 1.28 : 1)) : s.boost ? 28 : 18.5;
-  f += (thr > 0 ? (car ? (road ? 23 : 17) : 17) * (s.boost ? 1.7 : 1) : 15) * thr * dt * (f > top ? 0 : 1);
+  // it wants a road under it, and wants nothing to do with the sea
+  const road = isl.splatAt(b.x, b.z, 0) > 0.3 || isl.splatAt(b.x, b.z, 3) > 0.35, deep = isl.heightAt(b.x, b.z) < -0.8 && b.y < 0.4;
+  const top = deep ? 2.5 : (road ? 33 : 17.5) * (s.boost ? 1.28 : 1), pull = (road ? 25 : 17) * (1 - 0.45 * clamp(f / 33));
+  f += (thr > 0 ? pull * (s.boost ? 1.7 : 1) : f > 0.5 ? 27 : 12) * thr * dt * (f > top ? 0 : 1);
   if (deep) f *= Math.exp(-3 * dt);
-  f *= Math.exp(-(i ? (thr ? 0.12 : 0.55) : 1.6) * dt);
+  f *= Math.exp(-(i ? (thr ? 0.1 : 0.5) : 1.6) * dt);
   if (f > top) f = damp(f, top, 1.6, dt);
   f = Math.max(-8, f);
-  // (tyres hold the line; the brake lever lets the back step out)
-  l *= Math.exp(-(car ? (i?.jump ? 1.1 : 8) : Math.abs(st) > 0.1 && f > 9 ? 1.9 : 3.4) * dt);
-  if (car && i?.jump) f *= Math.exp(-1.4 * dt);
-  const want = -st * (car ? 2.25 : 1.95) * clamp(Math.abs(f) / 6, car ? 0 : 0.25, 1) * (f < -0.5 ? -1 : 1);
+  // (tyres hold the line; the handbrake lets the back step out)
+  l *= Math.exp(-(i?.jump ? 1.1 : 8.5) * dt);
+  if (i?.jump) f *= Math.exp(-1.4 * dt);
+  // the faster it goes the wider it turns
+  const want = -st * lerp(2.35, 1.45, clamp((Math.abs(f) - 8) / 26)) * (i?.jump ? 1.25 : 1) * clamp(Math.abs(f) / 6) * (f < -0.5 ? -1 : 1);
   s.turn = damp(s.turn, want, 6, dt);
   s.yaw += s.turn * dt;
   b.vx = sn * f - cs * l;
@@ -164,73 +162,21 @@ export function sail(s: Skiff, S: Solids, isl: Island, dt: number, i: { mx: numb
   for (let k = 0; k < n; k++) {
     b.x = clamp(b.x + (b.vx * dt) / n, -HALF + 8, HALF - 8);
     b.z = clamp(b.z + (b.vz * dt) / n, -HALF + 8, HALF - 8);
-    S.shove(b, 0.95);
+    // it's longer than it's wide: felt for at the nose, the middle and the tail
+    for (const o of [1.36, 0, -1.36]) {
+      const px = b.x + sn * o, pz = b.z + cs * o;
+      b.x = px; b.z = pz;
+      S.shove(b, 0.95);
+      b.x -= sn * o; b.z -= cs * o;
+    }
   }
-  const sea = car ? -1.5 : 0.05, at = (d: number) => Math.max(sea, S.floorAt(b.x + sn * d, b.z + cs * d, b.y + 1.3, 0.2).y), g0 = at(1.6), g1 = at(-1.6), side = (d: number) => Math.max(sea, isl.heightAt(b.x - cs * d, b.z + sn * d)), g = Math.max((g0 + g1) / 2, at(0)) + (car ? 0.52 : 0.42);
+  const sea = -1.5, at = (d: number) => Math.max(sea, S.floorAt(b.x + sn * d, b.z + cs * d, b.y + 1.3, 0.2).y), g0 = at(1.4), g1 = at(-1.4), side = (d: number) => Math.max(sea, isl.heightAt(b.x - cs * d, b.z + sn * d)), g = Math.max((g0 + g1) / 2, at(0)) + RIDE;
   const low = b.y < g + 0.5;
-  if (i?.jump && !s.hop && low && !car) b.vy = 8.5;
-  s.hop = !!i?.jump;
-  b.vy += (low && b.vy < 6 ? (g - b.y) * (car ? 150 : 95) - b.vy * (car ? 19 : 13) : -20) * dt;
+  b.vy += (low && b.vy < 6 ? (g - b.y) * 150 - b.vy * 19 : -20) * dt;
   b.y += b.vy * dt;
   if (b.y < g - 0.4) (b.y = g - 0.4), (b.vy = Math.max(0, b.vy));
-  s.pitch = damp(s.pitch, low ? -Math.atan2(g0 - g1, 3.2) - thr * 0.04 - (s.boost ? 0.07 : 0) : -clamp(b.vy * 0.03, -0.35, 0.35), 7, dt);
-  s.roll = damp(s.roll, clamp(s.turn * f * 0.018, -0.42, 0.42) + (low ? Math.atan2(side(1) - side(-1), 2) : 0), 6, dt);
+  s.pitch = damp(s.pitch, low ? -Math.atan2(g0 - g1, 2.8) - thr * 0.018 - (s.boost ? 0.02 : 0) : -clamp(b.vy * 0.03, -0.35, 0.35), 9, dt);
+  s.roll = damp(s.roll, clamp(-s.turn * f * 0.0022, -0.06, 0.06) + (low ? Math.atan2(side(1) - side(-1), 2) : 0), 8, dt);
   return b.wall;
-}
-/** an open buggy: tube frame, four fat tyres, two seats and a bench behind */
-export function buggyGeo(c: number): THREE.BufferGeometry {
-  const g = new Geo(), BODY: Paint = { l: 'plain', c, metal: 0.3, b: 0.03 }, DK: Paint = { l: 'plate', c: 0x2a3238, metal: 0.5, b: 0.012 }, TY: Paint = { l: 'plain', c: 0x1b1f22 }, HUB: Paint = { l: 'plain', c: 0xc9d0d3, metal: 0.8 }, SEAT: Paint = { l: 'cloth', c: 0x6b4a36, b: 0.04 }, CR: Paint = { l: 'plain', c: 0xf4ead2, b: 0.02 };
-  // (the ground is half a metre under the middle)
-  g.box(-0.78, -0.2, -1.75, 0.78, -0.06, 1.55, DK);
-  // the nose, its grille and lamps; the tub's sides; the tail with a spare on it
-  g.box(-0.72, -0.06, 0.75, 0.72, 0.34, 1.6, BODY).at(0, 0.34, 0.75, 0, -0.16).box(-0.7, -0.03, 0, 0.7, 0.03, 0.86, BODY).end().box(-0.5, 0, 1.6, 0.5, 0.26, 1.66, DK);
-  for (const x of [-0.56, 0.56]) g.at(x, 0.2, 1.62).ball(0, 0, 0, [0.12, 0.12, 0.07], 1, { l: 'plain', c: 0xfff0c8, glow: 2.6 }).end();
-  for (const s of [-1, 1]) g.box(s * 0.78 - 0.05, -0.06, -1.7, s * 0.78 + 0.05, 0.3, 0.75, BODY).box(s * 0.82 - 0.03, 0.02, -1.5, s * 0.82 + 0.03, 0.08, 0.6, CR);
-  g.box(-0.78, -0.06, -1.78, 0.78, 0.42, -1.66, BODY).at(0, 0.2, -1.86, Math.PI / 2, 0, Math.PI / 2).lathe([[0.16, -0.11], [0.36, -0.11], [0.36, 0.11], [0.16, 0.11]], 14, TY).end();
-  for (const x of [-0.6, 0.38]) g.box(x, 0.12, -1.8, x + 0.22, 0.24, -1.76, { l: 'plain', c: 0xff3a2a, glow: 1.4 });
-  // wheels out at the corners under arched guards
-  for (const x of [-0.98, 0.98]) for (const z of [-1.2, 1.05]) {
-    g.at(x, -0.1, z, 0, 0, Math.PI / 2).lathe([[0, -0.17], [0.3, -0.17], [0.4, -0.13], [0.4, 0.13], [0.3, 0.17], [0, 0.17]], 16, TY).lathe([[0.2, -0.18], [0.2, 0.18], [0, 0.19]], 10, HUB).end();
-    g.box(x - 0.2, 0.3, z - 0.44, x + 0.2, 0.36, z + 0.44, BODY).at(x, 0.33, z + 0.44, 0, 0.7).box(-0.2, -0.03, 0, 0.2, 0.03, 0.2, BODY).end().at(x, 0.33, z - 0.44, 0, Math.PI - 0.7).box(-0.2, -0.03, 0, 0.2, 0.03, 0.2, BODY).end();
-  }
-  // seats, the wheel on its column, a windscreen frame and the hoop over the back
-  for (const x of [-0.42, 0.42]) g.box(x - 0.27, -0.06, -0.22, x + 0.27, 0.1, 0.34, SEAT).at(x, 0.1, -0.22, 0, 0.14).box(-0.27, 0, -0.1, 0.27, 0.62, 0, SEAT).end();
-  g.box(-0.7, -0.06, -1.36, 0.7, 0.2, -0.78, SEAT).at(0, 0.2, -1.36, 0, 0.1).box(-0.7, 0, -0.1, 0.7, 0.5, 0, SEAT).end();
-  g.tube([[-0.42, 0.3, 0.78, 0.022], [-0.42, 0.5, 0.52, 0.022]], 6, DK).at(-0.42, 0.52, 0.5, 0, -0.9).lathe([[0.15, -0.02], [0.19, -0.02], [0.19, 0.02], [0.15, 0.02]], 14, DK).end();
-  const bar = (p: [number, number, number][]) => g.tube(p.map(([x, y, z]) => [x, y, z, 0.035] as [number, number, number, number]), 6, CR);
-  for (const s of [-1, 1]) bar([[s * 0.72, 0.3, 0.74], [s * 0.7, 0.98, 0.56]]), bar([[s * 0.76, 0.3, -0.5], [s * 0.72, 1.36, -0.6], [s * 0.7, 1.36, -1.3], [s * 0.76, 0.3, -1.62]]);
-  bar([[-0.7, 0.98, 0.56], [0.7, 0.98, 0.56]]); bar([[-0.72, 1.36, -0.6], [0.72, 1.36, -0.6]]); bar([[-0.7, 1.36, -1.3], [0.7, 1.36, -1.3]]);
-  const q = g.build();
-  q.setAttribute('iTint', new THREE.BufferAttribute(new Float32Array(q.getAttribute('position').count * 4).fill(1), 4));
-  return q;
-}
-export function skiffGeo(): THREE.BufferGeometry {
-  const g = new Geo(), HULL: Paint = { l: 'planks', c: 0x2f8f96, b: 0.02 }, TRIM: Paint = { l: 'wood', c: 0xf0a23a, b: 0.015, turn: true }, WD: Paint = { l: 'wood', c: 0x9c6238, b: 0.015, turn: true }, BR: Paint = { l: 'plain', c: 0xd99a4a, metal: 0.85, b: 0.008 };
-  // the hull in stations, stern to stem: half-width, keel, rail
-  const st: [number, number, number, number][] = [[-2.25, 0.82, -0.12, 0.52], [-1.4, 1.0, -0.28, 0.46], [-0.3, 1.06, -0.32, 0.44], [0.9, 0.94, -0.28, 0.5], [1.8, 0.58, -0.14, 0.66], [2.55, 0.06, 0.16, 0.92]];
-  const P = (q: [number, number, number, number], s: number, k: number): number[] => (k === 0 ? [0, q[2], q[0]] : k === 1 ? [s * q[1] * 0.74, q[2] + 0.08, q[0]] : [s * q[1], q[3], q[0]]);
-  for (let k = 0; k < st.length - 1; k++) for (const s of [-1, 1]) for (let e = 0; e < 2; e++) {
-    const a = P(st[k], s, e), b = P(st[k + 1], s, e), c = P(st[k + 1], s, e + 1), d = P(st[k], s, e + 1), hp = { ...HULL, c: e ? 0x2f8f96 : 0xf0e6d2 };
-    const inn = (q: number[]) => [q[0] - 0.07 * s, q[1], q[2]], wp = { ...WD, c: 0xb98a5c };
-    if (s > 0) g.quad(a, b, c, d, hp), g.quad(inn(d), inn(c), inn(b), inn(a), wp);
-    else g.quad(d, c, b, a, hp), g.quad(inn(a), inn(b), inn(c), inn(d), wp);
-  }
-  for (let k = 0; k < st.length - 1; k++) for (const s of [-1, 1]) {
-    const a = st[k], b = st[k + 1], dx = (b[1] - a[1]) * s, dy = b[3] - a[3], dz = b[0] - a[0], h = Math.hypot(dx, dz);
-    g.at(a[1] * s, a[3], a[0], Math.atan2(dx, dz)).at(0, 0, 0, 0, -Math.atan2(dy, h)).box(-0.07, -0.05, -0.02, 0.07, 0.06, Math.hypot(h, dy) + 0.02, TRIM).end().end();
-  }
-  g.box(-0.82, -0.12, -2.28, 0.82, 0.55, -2.18, HULL).box(-0.78, 0, -2.2, 0.78, 0.06, 1.7, { l: 'planks', c: 0xc49a6a });
-  for (const z of [-1.75, -0.8, 0.3]) g.box(-0.86, 0.14, z, 0.86, 0.22, z + 0.34, WD);
-  // the burner at the stern, its vents, and the lamp at the bow
-  g.box(-0.34, 0.5, -2.5, 0.34, 0.92, -1.96, BR);
-  for (const s of [-0.2, 0.2]) g.box(s - 0.12, 0.58, -2.62, s + 0.12, 0.84, -2.5, { l: 'plain', c: 0x58e0ff, glow: 3 });
-  for (const s of [-1, 1]) for (const z of [-1.3, 0.9]) g.box(s * 0.62 - 0.2, -0.3, z - 0.3, s * 0.62 + 0.2, -0.22, z + 0.3, { l: 'plain', c: 0x58e0ff, glow: 2.4 });
-  g.box(-0.035, 0.9, 2.28, 0.035, 1.3, 2.34, WD).box(-0.1, 1.02, 2.34, 0.1, 1.24, 2.52, { l: 'plain', c: 0xffc46a, glow: 3 });
-  // a stub of a mast with a furled sail, and the tiller
-  g.box(-0.05, 0.1, 0.98, 0.05, 1.9, 1.08, WD).box(-0.75, 1.62, 0.94, 0.75, 1.8, 1.12, { l: 'cloth', c: 0xf4ead2, b: 0.05 }).box(0.0, 1.84, 1.02, 0.5, 2.1, 1.04, { l: 'cloth', c: 0xff6b35 });
-  g.at(0, 0.62, -1.2, 0, 0.2).box(-0.03, 0, -0.75, 0.03, 0.06, 0.35, WD).end();
-  const q = g.build();
-  q.setAttribute('iTint', new THREE.BufferAttribute(new Float32Array(q.getAttribute('position').count * 4).fill(1), 4));
-  return q;
 }
 void angDiff; void G;

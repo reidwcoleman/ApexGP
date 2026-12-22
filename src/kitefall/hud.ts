@@ -253,7 +253,7 @@ export class Hud {
       g.strokeStyle = 'rgba(255,243,220,.5)';
       g.lineWidth = W / (names ? 420 : 170);
       for (const q of ways.ropes) g.beginPath(), g.moveTo(X(q.ax), Z(q.az)), g.lineTo(X(q.bx), Z(q.bz)), g.stroke();
-      for (const s of m.skiffs) (g.fillStyle = s.car ? '#ffb347' : '#58e0ff'), (g.strokeStyle = '#0f2a35'), (g.lineWidth = W / 300), g.save(), g.translate(X(s.b.x), Z(s.b.z)), g.rotate(Math.PI - s.yaw), g.beginPath(), g.ellipse(0, 0, W / (names ? 190 : 80), W / (names ? 95 : 40), 0, 0, 7), g.stroke(), g.fill(), g.restore();
+      for (const s of m.skiffs) (g.fillStyle = '#ffb347'), (g.strokeStyle = '#0f2a35'), (g.lineWidth = W / 300), g.save(), g.translate(X(s.b.x), Z(s.b.z)), g.rotate(Math.PI - s.yaw), g.beginPath(), g.ellipse(0, 0, W / (names ? 190 : 80), W / (names ? 95 : 40), 0, 0, 7), g.stroke(), g.fill(), g.restore();
     }
     const z = m.zone;
     if (z.phase >= 0) {
