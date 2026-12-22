@@ -1484,6 +1484,10 @@ Red Bull Ring, Bahrain), the wet mountain of Passo Nero (five events and free ro
 Seven rivals drive real cars under the same physics. Six views (C). `tracks.mjs` turns surveyed centrelines into `src/passo/tracks.json`;
 Suzuka is left out because the land here cannot pass over itself.
 
+Each wheel has its own weight between the suspension and the give of its tyre, so rough road moves the wheel and not the grip; the hands (`Hands`, and
+the steering block in `CarSim.step`) only turn the wheel to the angle a bend settles at and wind it back when the tail comes round. `physics.mjs feel`
+measures what a driver notices by arrow keys (hunting, lift-off, power, flicks, mashed keys). The frame takes whole steps that end at the picture: never
+go back to a fixed step with a leftover, it judders.
 The car (`sim.ts`) is tuned to published road tests, not to taste: `node tools/passo/physics.mjs real` compares 0-60, 0-100, stopping and
 skidpad with the 911 Turbo S and DB11; `pad` is the test pad, `road <car> <place|all>` drives laps, `grid.mjs <place|all>` runs whole races.
 Tyres heat up and go off, brakes fade, loaded tyres give less, rain takes about a fifth of the grip. The hands hold an angle of the wheel, not a
