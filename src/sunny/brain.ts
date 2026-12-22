@@ -3,7 +3,7 @@ import type { Actor, Input, Match } from './match.ts';
 import { DROP, HOP, PAD, type Spot } from './nav.ts';
 /** What a bot sees, wants and does. It has eyes (nothing through walls), nerves (it reacts late) and a hand that shakes. */
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-const LIKES: Record<string, number> = { spudder: 13, mill: 7, popper: 4.5, skewer: 24, corker: 17, jammer: 11, snapper: 9 };
+const LIKES: Record<string, number> = { spudder: 13, mill: 7, popper: 4.5, skewer: 22, corker: 16, triple: 14, jammer: 11, snapper: 9 };
 export class Brain {
   private path: { s: Spot; how: number }[] = []; private goal: V3 | null = null; private plan = 0; private foe: Actor | null = null; private saw = 0; private last: V3 | null = null; private look = 0; private strafe = 1; private flip = 0; private err = { x: 0, y: 0 }; private drift = 0; private stuck = 0; private was = { x: 0, z: 0 }; private rest = 0; private tossed = 5; private hop = 0; private wander = 0; private readonly m: Match; private readonly a: Actor;
   constructor(m: Match, a: Actor) { this.m = m; this.a = a; this.look = m.rnd() * 0.3; this.plan = m.rnd() * 0.6; }
@@ -15,7 +15,7 @@ export class Brain {
     return m.g.solid.sees(e, { x: q.x, y: q.y + (q.state === 'chick' ? 0.3 : 0.85), z: q.z }) || (q.state === 'egg' && m.g.solid.sees(e, { x: q.x, y: q.y + 0.4, z: q.z }));
   }
   think(dt: number): Input {
-    const { m, a } = this, L = LEVELS[m.level], i: Input = { mx: 0, mz: 0, jump: false, roll: false, aim: false };
+    const { m, a } = this, L = LEVELS[m.level], i: Input = { mx: 0, mz: 0, jump: false, aim: false };
     if ((this.look -= dt) <= 0) {
       this.look = 0.16 + m.rnd() * 0.1;
       let best: Actor | null = null, bs = 1e9;
@@ -43,14 +43,15 @@ export class Brain {
     if (f) {
       const lob = g.lob, lead = lob ? d / lob.v : 0, x = f.x + f.vx * lead - a.x, z = f.z + f.vz * lead - a.z, h = Math.hypot(x, z), y = f.y + (f.state === 'chick' ? 0.25 : lob ? 0.1 : 0.68) - m.eye(a).y;
       yaw = Math.atan2(-x, -z) + this.err.x; pitch = Math.atan2(y, h) + this.err.y;
-      if (lob) pitch += (6.5 * lead * lead - lob.up * lead) / Math.max(1, h);
+      if (lob) pitch += (4.5 * lead * lead - lob.up * lead) / Math.max(1, h);
     } else if (dir) { yaw = Math.atan2(-dir.x, -dir.z) + Math.sin(m.time * 0.9 + a.id) * 0.35; const n = this.path[Math.min(2, this.path.length - 1)]; pitch = n ? Math.max(-0.5, Math.min(0.5, (n.s.y - a.y) * 0.12)) : 0; }
     else if (this.last) yaw = Math.atan2(-(this.last.x - a.x), -(this.last.z - a.z));
     const T = L.turn * (f ? 1 : 0.7), k = 1 - Math.exp(-dt * T);
     a.yaw += wrap(yaw - a.yaw) * k; a.pitch += (pitch - a.pitch) * k;
     a.aim = i.aim = !!f && d > (g.id === 'skewer' ? 5 : 9) && g.id !== 'popper';
     // the trigger
-    if (f && this.saw > 0 && (this.rest -= dt) <= 0) {
+    if (a.queue > 0 && a.cool <= 0) { const s = m.pull(a); if (s) m.fired(a, s.o, s.d); }
+    if (f && this.saw > 0 && a.queue <= 0 && (this.rest -= dt) <= 0) {
       const off = Math.hypot(wrap(yaw - this.err.x - a.yaw), f ? pitch - this.err.y - a.pitch : 0), wide = Math.max(0.05, 0.62 / Math.max(1, d)) + L.err;
       if (off < wide && d < g.fade * 1.15 + (g.lob ? 24 : 0) && !(g.lob && d < 3.6)) {
         const s = m.pull(a);
@@ -59,11 +60,10 @@ export class Brain {
       if (d < 1.9 && m.rnd() < dt * 4) m.spoon(a);
       if (g.lob && d < 4 && a.slot === 0) m.swap(a, 1);
     }
-    if ((this.tossed -= dt) <= 0) { this.tossed = 1; if (a.chillies && this.last && m.rnd() < (f ? 0.12 : 0.3)) { const x = this.last.x - a.x, z = this.last.z - a.z, h = Math.hypot(x, z); if (h > 6 && h < 17 && Math.abs(this.last.y - a.y) < 3) { const l = 1 / h; m.chilli(a, { x: (x * l * h) / 17, y: 0.12 + h * 0.006, z: (z * l * h) / 17 }); this.tossed = 7; if (!f) this.last = null; } } }
+    if ((this.tossed -= dt) <= 0) { this.tossed = 1; if (a.chillies && this.last && m.rnd() < (f ? 0.12 : 0.3)) { const x = this.last.x - a.x, z = this.last.z - a.z, h = Math.hypot(x, z); if (h > 6 && h < 17 && Math.abs(this.last.y - a.y) < 3) { const l = 1 / h; m.chilli(a, { x: x * l, y: 0.16, z: z * l }, Math.min(1, h / 17)); this.tossed = 7; if (!f) this.last = null; } } }
     const am = a.ammo[a.slot];
     if (am[0] <= 0 || (!f && am[0] < g.mag * 0.6)) { if (!a.slot && am[0] <= 0 && (am[1] <= 0 || (f && d < 9 && a.ammo[1][0] > 0))) m.swap(a, 1); else m.load(a); }
     if (a.slot === 1 && !f && a.ammo[0][0] + a.ammo[0][1] > 0) m.swap(a, 0);
-    if (low && f && a.spin <= 0 && m.rnd() < dt * 0.9 && dir && this.safe(dir, 6)) i.roll = true;
     if ((this.hop -= dt) > 0) i.jump = true;
     return i;
   }

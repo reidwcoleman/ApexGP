@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, SMAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
-import { glassy, loadPack, merge, toy, url, type Model, type Placed, type Toy } from './kit.ts';
-import { TRAIN, outline, rail, type MapDef } from './maps.ts';
+import { get, glassy, loadPack, merge, toy, url, type Model, type Placed, type Toy } from './kit.ts';
+import { outline, type MapDef } from './maps.ts';
 
 const rnd = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 /** The picture: the room round the table, what stands on it, the light, and what is done to the frame at the end. */
 export class Stage {
   readonly scene = new THREE.Scene(); readonly cam = new THREE.PerspectiveCamera(78, 1, 0.03, 260); readonly r: THREE.WebGLRenderer; readonly sun = new THREE.DirectionalLight(0xffffff, 1); readonly fill = new THREE.HemisphereLight(0xffffff, 0x888888, 1);
-  kit = new Map<string, Model>(); gear = new Map<string, Model>(); mat!: Toy; private glass!: THREE.Material; private readonly world = new THREE.Group(); private composer: EffectComposer | null = null; private ao: N8AOPostPass | null = null; private cars: THREE.Object3D[] = []; private readonly rooms = new Map<string, THREE.Texture>(); private pm: THREE.PMREMGenerator; private envs = new Map<string, THREE.Texture>(); private n = 0; map: MapDef | null = null;
+  kit = new Map<string, Model>(); gear = new Map<string, Model>(); mat!: Toy; private glass!: THREE.Material; private readonly world = new THREE.Group(); private composer: EffectComposer | null = null; private ao: N8AOPostPass | null = null; private readonly rooms = new Map<string, THREE.Texture>(); private pm: THREE.PMREMGenerator; private envs = new Map<string, THREE.Texture>(); private n = 0; map: MapDef | null = null;
   /** 0 light, 1 good, 2 best */
   tier: number; readonly lite: boolean;
   constructor(readonly canvas: HTMLCanvasElement, tier: number) {
@@ -22,7 +22,7 @@ export class Stage {
       this.composer = new EffectComposer(this.r, { frameBufferType: THREE.HalfFloatType });
       this.composer.addPass(new RenderPass(this.scene, this.cam));
       this.ao = new N8AOPostPass(this.scene, this.cam, 1, 1);
-      Object.assign(this.ao.configuration, { aoRadius: 1.5, distanceFalloff: 0.7, intensity: 1.5, halfRes: true, gammaCorrection: false, color: new THREE.Color(0.12, 0.05, 0.03) });
+      Object.assign(this.ao.configuration, { aoRadius: 1.5, distanceFalloff: 0.7, intensity: 0.9, halfRes: true, gammaCorrection: false, color: new THREE.Color(0.12, 0.05, 0.03) });
       this.ao.setQualityMode(tier > 1 ? 'Medium' : 'Performance');
       this.composer.addPass(this.ao);
       this.composer.addPass(new EffectPass(this.cam, new BloomEffect({ intensity: 0.45, luminanceThreshold: 1.05, luminanceSmoothing: 0.4, mipmapBlur: true, radius: 0.65 }), new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL }), new VignetteEffect({ darkness: 0.3, offset: 0.32 })));
@@ -40,81 +40,82 @@ export class Stage {
   }
   private async room(id: string) {
     let t = this.rooms.get(id);
-    if (!t) { t = await new THREE.TextureLoader().loadAsync(url(`${id}.webp`)); t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping; this.rooms.set(id, t); }
+    if (!t) { const src = URL.createObjectURL(await (await get(`${id}.webp`)).blob()); t = await new THREE.TextureLoader().loadAsync(src); URL.revokeObjectURL(src); t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping; this.rooms.set(id, t); }
     return t;
   }
   async build(m: MapDef) {
     if (this.map === m) return;
     this.map = m;
     this.world.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); const q = o.material as THREE.MeshStandardMaterial; if (q !== this.mat && q !== this.glass) { q.map?.dispose(); q.dispose(); } } });
-    this.world.clear(); this.cars = [];
-    const put: Placed[] = m.puts.filter((p) => this.kit.has(p.p) && p.s > 0.01).map((p) => ({ m: this.kit.get(p.p)!, mat: new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw), new THREE.Vector3(p.s, p.s, p.s)) }));
-    const nest = this.gear.get('nest')!;
-    for (const n of m.nests) put.push({ m: nest, mat: new THREE.Matrix4().makeTranslation(n.x, n.y + 0.02, n.z) });
+    this.world.clear();
+    const put: Placed[] = m.puts.map((p) => ({ m: this.kit.get(p.p)!, mat: new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw), new THREE.Vector3(p.s, p.s, p.s)) }));
+    const lit = new Uint8Array(await (await get(`light_${m.id}.bin`)).arrayBuffer()); let at = 0;
+    if (this.map !== m) return;
+    for (const p of put) { const n = p.m.pos.length / 3; p.lit = lit.subarray(at, at + n); at += n; }
+    this.nests = new THREE.Group(); for (const n of m.nests) { const o = new THREE.Mesh(merge([{ m: this.gear.get('nest')!, mat: new THREE.Matrix4() }])!, this.mat); o.position.set(n.x, n.y + 0.02, n.z); o.castShadow = o.receiveShadow = true; this.nests.add(o); } this.nests.visible = this.withNests; this.world.add(this.nests);
     const all = new THREE.Mesh(merge(put)!, this.mat); all.castShadow = all.receiveShadow = true; this.world.add(all);
     const gl = merge(put, true);
     if (gl) { const g = new THREE.Mesh(gl, this.glass); g.receiveShadow = true; g.renderOrder = 2; this.world.add(g); }
-    if (m.id !== 'fridge') this.table(m);
-    if (m.train) for (const [k, p] of ['engine', 'wagon_logs', 'wagon_open'].entries()) { const o = new THREE.Mesh(merge([{ m: this.kit.get(p)!, mat: k ? new THREE.Matrix4() : new THREE.Matrix4().makeRotationY(Math.PI) }])!, this.mat); o.castShadow = o.receiveShadow = true; this.cars.push(o); this.world.add(o); }
+    this.table(m, lit.subarray(at));
     const tex = await this.room(m.room);
     this.scene.background = tex; this.scene.backgroundIntensity = m.room === 'night' ? 1.7 : 1.15; this.scene.backgroundRotation.y = m.turn;
     if (!this.lite) { let e = this.envs.get(m.room); if (!e) this.envs.set(m.room, (e = this.pm.fromEquirectangular(tex).texture)); this.scene.environment = e; this.scene.environmentIntensity = m.room === 'night' ? 4 : 1.15; this.scene.environmentRotation.y = m.turn; }
-    const s = m.sun, d = new THREE.Vector3(...s.dir).normalize(), cy = m.id === 'fridge' ? 13 : 2;
+    const s = m.sun, d = new THREE.Vector3(...s.dir).normalize(), cy = 2;
     this.sun.position.copy(d).multiplyScalar(70).add(new THREE.Vector3(0, cy, 0)); this.sun.target.position.set(0, cy, 0); this.sun.color.set(s.color); this.sun.intensity = s.power * (this.lite ? 0.95 : 1);
     const c = this.sun.shadow.camera, e = Math.hypot(m.w, m.d) / 2 + 2; Object.assign(c, { left: -e, right: e, top: e * 0.86, bottom: -e * 0.86, near: 5, far: 140 }); c.updateProjectionMatrix();
     this.fill.color.set(s.sky); this.fill.groundColor.set(s.ground); this.fill.intensity = s.fill * (this.lite ? 2.9 : 2.1);
-    this.scene.fog = m.id === 'fridge' ? null : new THREE.Fog(s && m.fog, 60, 210);
+    this.scene.fog = new THREE.Fog(m.fog, 60, 210);
     this.stale = 3;
   }
   /** the table top, its cloth or its boards, and what hangs over the side */
-  private table(m: MapDef) {
+  private withNests = false; private nests: THREE.Group | null = null;
+  /** the nests are only there when there are chicks to need them */
+  hatching(on: boolean) { this.withNests = on; if (this.nests) this.nests.visible = on; this.stale = 3; }
+  private table(m: MapDef, lit: Uint8Array) {
     const o = outline(m), shape = new THREE.Shape(o.map(([x, z]) => new THREE.Vector2(x, -z))), g = new THREE.ShapeGeometry(shape, 4).rotateX(-Math.PI / 2), uv = g.getAttribute('uv') as THREE.BufferAttribute, p = g.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / m.w + 0.5, 0.5 - p.getZ(i) / m.d);
-    const map = this.top(m), top = new THREE.Mesh(g, toy(this.lite, { map, vertex: false, rough: m.id === 'bench' ? 0.7 : 0.92 }));
+    for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / (m.w + 2.4) + 0.5, 0.5 - p.getZ(i) / (m.d + 2.4));
+    const map = this.top(m, lit), top = new THREE.Mesh(g, toy(this.lite, { map, vertex: false, rough: 0.9 }));
     top.receiveShadow = true; this.world.add(top);
-    const cloth = m.id === 'brunch', deep = cloth ? 7 : 1.6, pos: number[] = [], uvs: number[] = [], ix: number[] = [], pts: [number, number][] = [];
+    const cloth = m.id === 'lane', deep = cloth ? 7 : 1.6, pos: number[] = [], uvs: number[] = [], ix: number[] = [], pts: [number, number][] = [];
     for (let i = 0; i < o.length; i++) { const a = o[i], b = o[(i + 1) % o.length], n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.6)); for (let k = 0; k < n; k++) pts.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]); }
     const rows = cloth ? 6 : 1;
     pts.forEach(([x, z], i) => { const l = Math.hypot(x, z), f = i * 0.6; for (let r = 0; r <= rows; r++) { const t = r / rows, w = cloth ? 1 + (t * (0.55 + 0.5 * Math.sin(f * 0.8) + 0.25 * Math.sin(f * 1.9 + 1))) / l : 1; pos.push(x * w, -deep * t * (cloth ? 1 + 0.03 * Math.sin(f * 0.5) : 1), z * w); uvs.push(f / 4, t * (deep / 4)); } });
     for (let i = 0; i < pts.length; i++) for (let r = 0; r < rows; r++) { const a = i * (rows + 1) + r, b = ((i + 1) % pts.length) * (rows + 1) + r; ix.push(a, b, a + 1, b, b + 1, a + 1); }
     const s = new THREE.BufferGeometry(); s.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); s.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); s.setIndex(ix); s.computeVertexNormals();
-    const side = toy(this.lite, { vertex: false, color: cloth ? '#f3e2c6' : m.id === 'trains' ? '#7a4a2c' : '#9c6b3f', rough: 0.85 }); side.side = THREE.DoubleSide;
+    const side = toy(this.lite, { vertex: false, color: cloth ? '#f3e2c6' : m.id === 'blocks' ? '#6f8fb8' : '#9c6b3f', rough: 0.85 }); side.side = THREE.DoubleSide;
     const sk = new THREE.Mesh(s, side); sk.receiveShadow = true; this.world.add(sk);
   }
-  private top(m: MapDef) {
-    const W = this.lite ? 1536 : 3072, H = Math.round((W * m.d) / m.w), c = document.createElement('canvas'); c.width = W; c.height = H;
-    const g = c.getContext('2d')!, k = W / m.w, X = (x: number) => (x + m.w / 2) * k, Z = (z: number) => (z + m.d / 2) * k;
-    if (m.id === 'brunch') {
-      g.fillStyle = '#f8ecd8'; g.fillRect(0, 0, W, H);
-      const s = 1.55 * k; g.fillStyle = 'rgba(214,92,66,.30)';
-      for (let x = 0; x < W; x += s * 2) g.fillRect(x, 0, s, H);
-      for (let y = 0; y < H; y += s * 2) g.fillRect(0, y, W, s);
-      const mat = (x: number, z: number, w: number, d: number, col: string, a: number) => { g.save(); g.translate(X(x), Z(z)); g.rotate(a); g.fillStyle = 'rgba(80,40,20,.22)'; g.beginPath(); g.roundRect((-w / 2) * k + 4, (-d / 2) * k + 6, w * k, d * k, k * 0.6); g.fill(); g.fillStyle = col; g.beginPath(); g.roundRect((-w / 2) * k, (-d / 2) * k, w * k, d * k, k * 0.6); g.fill(); g.strokeStyle = 'rgba(255,246,226,.75)'; g.lineWidth = k * 0.12; g.setLineDash([k * 0.4, k * 0.3]); g.beginPath(); g.roundRect((-w / 2 + 0.5) * k, (-d / 2 + 0.5) * k, (w - 1) * k, (d - 1) * k, k * 0.4); g.stroke(); g.setLineDash([]); g.restore(); };
-      for (const q of [1, -1]) { mat(-24.5 * q, 0, 10, 13, q > 0 ? '#e08a4a' : '#5b86b8', 0); mat(-5 * q, 15.2 * q, 11, 8, '#7ea67e', 0.05); mat(-17.6 * q, -16 * q, 9.5, 8.4, '#e6b84f', -0.06); }
-      mat(0, 0, 13, 11, '#d9708a', 0);
-      g.strokeStyle = 'rgba(200,70,50,.75)'; g.lineWidth = k * 0.35; g.strokeRect(k * 1.2, k * 1.2, W - k * 2.4, H - k * 2.4);
-      for (let i = 0; i < 900; i++) { g.fillStyle = ['#b9803f', '#8d5727', '#d9a765'][i % 3]; const x = rnd(i) * W, y = rnd(i + 7000) * H, r = k * (0.03 + rnd(i + 99) * 0.07); g.beginPath(); g.ellipse(x, y, r, r * 0.7, i, 0, 7); g.fill(); }
-      const ring = (x: number, z: number, r: number) => { g.strokeStyle = 'rgba(120,70,30,.28)'; g.lineWidth = k * 0.16; g.beginPath(); g.arc(X(x), Z(z), r * k, 0.4, 6); g.stroke(); }; ring(-14, 8, 1.4); ring(9, 5.5, 1.4); ring(20, -12, 1.4);
-    } else if (m.id === 'trains') {
-      g.fillStyle = '#86a860'; g.fillRect(0, 0, W, H);
-      for (let i = 0; i < 260; i++) { const x = rnd(i) * W, y = rnd(i + 500) * H, r = k * (1.5 + rnd(i + 900) * 4), q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, i % 2 ? 'rgba(168,196,110,.34)' : 'rgba(88,130,70,.30)'); q.addColorStop(1, 'rgba(120,160,90,0)'); g.fillStyle = q; g.fillRect(x - r, y - r, r * 2, r * 2); }
-      const road = (w: number, col: string) => { g.strokeStyle = col; g.lineWidth = w * k; g.lineCap = g.lineJoin = 'round'; for (const q of [1, -1]) { g.beginPath(); g.moveTo(X(-28 * q), Z(0)); g.lineTo(X(-22 * q), Z(0)); g.quadraticCurveTo(X(-19.4 * q), Z(0), X(-19.6 * q), Z(5 * q)); g.quadraticCurveTo(X(-19 * q), Z(9 * q), X(-23 * q), Z(17 * q)); g.moveTo(X(-19.5 * q), Z(0)); g.lineTo(X(-9 * q), Z(0)); g.moveTo(X(-19.6 * q), Z(5 * q)); g.quadraticCurveTo(X(-17 * q), Z(14.6 * q), X(0), Z(14.4 * q)); g.stroke(); } };
-      road(3.4, '#c9b184'); road(3, '#dcc698'); g.setLineDash([k * 0.8, k * 0.8]); road(0.14, '#fff4d6'); g.setLineDash([]);
-      g.strokeStyle = '#a89c8a'; g.lineWidth = k * 3.1; g.beginPath(); g.roundRect(X(-17), Z(-11), 34 * k, 22 * k, 6 * k); g.stroke();
-      for (let i = 0; i < 9000; i++) { const s = rnd(i) * (2 * 56), x = s < 56 ? rnd(i + 3) * W : rnd(i + 3) * W, y = rnd(i + 5) * H; g.fillStyle = i % 2 ? 'rgba(60,90,45,.35)' : 'rgba(205,225,150,.35)'; g.fillRect(x, y, k * 0.06, k * 0.14); }
-      for (let i = 0; i < 240; i++) { g.fillStyle = ['#fff', '#ffd95e', '#f59ab0'][i % 3]; g.beginPath(); g.arc(rnd(i + 41) * W, rnd(i + 77) * H, k * 0.08, 0, 7); g.fill(); }
-    } else {
-      const n = 9, h = H / n;
+  private top(m: MapDef, lit: Uint8Array) {
+    const w = m.w + 2.4, d = m.d + 2.4, W = this.lite ? 1536 : 3072, H = Math.round((W * d) / w), c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d')!, k = W / w, blot = (x: number, y: number, r: number, a: string, b: string) => { const q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, a); q.addColorStop(1, b); g.fillStyle = q; g.fillRect(x - r, y - r, r * 2, r * 2); }, ox = 1.2 * k, cell = 2 * k;
+    if (m.id === 'keep') {
+      const n = Math.round(d / 2.1), h = H / n;
       for (let i = 0; i < n; i++) {
-        const l = 46 + rnd(i) * 9; g.fillStyle = `hsl(${27 + rnd(i + 3) * 5} 42% ${l}%)`; g.fillRect(0, i * h, W, h);
-        for (let j = 0; j < 70; j++) { const y = i * h + rnd(i * 91 + j) * h, a = rnd(i * 37 + j) * 0.18; g.strokeStyle = j % 3 ? `rgba(80,44,20,${a})` : `rgba(255,214,160,${a})`; g.lineWidth = 1 + rnd(j) * k * 0.06; g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= W; x += W / 14) g.lineTo(x, y + Math.sin(x * 0.004 + j + i * 5) * k * 0.14); g.stroke(); }
-        for (let j = 0; j < 2; j++) { const x = rnd(i * 7 + j) * W, y = (i + 0.3 + rnd(i + j * 3) * 0.4) * h; for (let r = 5; r > 0; r--) { g.strokeStyle = `rgba(70,36,16,${0.5 - r * 0.07})`; g.lineWidth = k * 0.06; g.beginPath(); g.ellipse(x, y, r * k * 0.16, r * k * 0.09, 0, 0, 7); g.stroke(); } }
-        g.fillStyle = 'rgba(45,22,10,.75)'; g.fillRect(0, i * h - k * 0.05, W, k * 0.1);
-        for (const x of [0.012, 0.5, 0.988]) for (const y of [0.25, 0.75]) { g.fillStyle = '#5a5550'; g.beginPath(); g.arc(x * W, (i + y) * h, k * 0.11, 0, 7); g.fill(); }
+        g.fillStyle = `hsl(${30 + rnd(i + 3) * 5} 38% ${66 + rnd(i) * 7}%)`; g.fillRect(0, i * h, W, h);
+        for (let j = 0; j < 46; j++) { const y = i * h + rnd(i * 91 + j) * h; g.strokeStyle = `rgba(110,66,34,${rnd(i * 37 + j) * 0.14})`; g.lineWidth = 1 + rnd(j) * k * 0.05; g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= W; x += W / 12) g.lineTo(x, y + Math.sin(x * 0.004 + j + i * 5) * k * 0.12); g.stroke(); }
+        g.fillStyle = 'rgba(80,44,22,.55)'; g.fillRect(0, i * h - k * 0.04, W, k * 0.08); for (let j = 0; j < 3; j++) g.fillRect(((j + rnd(i * 5)) / 3) * W, i * h, k * 0.07, h);
       }
-      for (let i = 0; i < 26; i++) { const x = rnd(i + 11) * W, y = rnd(i + 23) * H, r = k * (0.8 + rnd(i) * 2.2), q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, 'rgba(58,36,20,.42)'); q.addColorStop(1, 'rgba(58,36,20,0)'); g.fillStyle = q; g.fillRect(x - r, y - r, r * 2, r * 2); }
-      for (let i = 0; i < 1500; i++) { const c0 = Math.floor(rnd(i) * 26), a = rnd(i + 5) * 6.3, d = rnd(i + 9) * 2.4 * k; g.fillStyle = i % 4 ? '#3f2a1a' : '#6a4a2e'; g.beginPath(); g.arc(rnd(c0 + 11) * W + Math.cos(a) * d, rnd(c0 + 23) * H + Math.sin(a) * d, k * (0.03 + rnd(i + 2) * 0.07), 0, 7); g.fill(); }
+      for (const [r, col] of [[9.4, '#b5463a'], [8.7, '#f0dfbd'], [8.2, '#c9584a'], [5.4, '#f0dfbd'], [5, '#4f7f95']] as [number, string][]) { g.fillStyle = col; g.beginPath(); g.ellipse(W / 2, H / 2, r * k, r * k * 0.86, 0, 0, 7); g.fill(); }
+    } else if (m.id === 'lane') {
+      for (let y = 0; y * cell < H; y++) for (let x = 0; x * cell < W; x++) { g.fillStyle = (x + y) % 2 ? '#fbf1e2' : '#cfe8da'; g.fillRect(x * cell + ox - cell, y * cell + ox - cell, cell, cell); }
+      g.strokeStyle = 'rgba(190,150,120,.35)'; g.lineWidth = k * 0.05; for (let x = ox; x < W; x += cell) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); } for (let y = ox; y < H; y += cell) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
+      for (let i = 0; i < 900; i++) { g.save(); g.translate(rnd(i) * W, rnd(i + 7000) * H); g.rotate(i); g.fillStyle = ['#e8607a', '#f2b134', '#5b9bd0', '#7fa66a'][i % 4]; g.beginPath(); g.roundRect(-k * 0.12, -k * 0.035, k * 0.24, k * 0.07, k * 0.03); g.fill(); g.restore(); }
+    } else if (m.id === 'blocks') {
+      const s = cell * 2, col = ['#a9cdea', '#f4dfa0', '#b9dcb4', '#f0bdb2'], knob = (x: number, y: number, f: string) => { g.fillStyle = f; g.beginPath(); g.arc(x, y, k * 0.42, 0, 7); g.fill(); };
+      for (let y = -1; y * s < H; y++) for (let x = -1; x * s < W; x++) { g.fillStyle = col[(x + y * 2 + 8) % 4]; g.fillRect(x * s + ox, y * s + ox, s, s); }
+      for (let y = -1; y * s < H; y++) for (let x = -1; x * s < W; x++) { const f = col[(x + y * 2 + 8) % 4], X = x * s + ox, Y = y * s + ox; for (const q of [0.27, 0.73]) { knob(X + s + k * 0.22, Y + s * q, f); knob(X + s * q, Y + s + k * 0.22, f); } }
+      for (let i = 0; i < 5000; i++) { g.fillStyle = i % 2 ? 'rgba(255,255,255,.18)' : 'rgba(70,70,110,.08)'; g.fillRect(rnd(i) * W, rnd(i + 5) * H, k * 0.06, k * 0.06); }
+    } else {
+      g.fillStyle = '#a3c077'; g.fillRect(0, 0, W, H);
+      for (let i = 0; i < 160; i++) blot(rnd(i) * W, rnd(i + 500) * H, k * (1.5 + rnd(i + 900) * 3.5), i % 2 ? 'rgba(196,216,140,.4)' : 'rgba(110,150,84,.32)', 'rgba(150,180,110,0)');
+      for (let i = 0; i < 9000; i++) { g.fillStyle = i % 2 ? 'rgba(80,115,55,.3)' : 'rgba(220,236,165,.35)'; g.fillRect(rnd(i + 3) * W, rnd(i + 5) * H, k * 0.05, k * 0.15); }
+      for (let i = 0; i < 90; i++) { const q = i / 90, x = q * W + Math.sin(i * 3) * k * 0.4, y = (i % 3 === 0 ? 0.5 : i % 3 === 1 ? 0.24 : 0.76) * H + Math.sin(q * 9 + i) * k * 1.1; g.fillStyle = 'rgba(90,70,40,.25)'; g.beginPath(); g.ellipse(x + 4, y + 5, k * 0.72, k * 0.56, i, 0, 7); g.fill(); g.fillStyle = ['#d9cfb8', '#c9beA6', '#e3dac6'][i % 3]; g.beginPath(); g.ellipse(x, y, k * 0.72, k * 0.56, i, 0, 7); g.fill(); }
+      for (let i = 0; i < 160; i++) { g.fillStyle = ['#fff', '#ffd95e', '#f59ab0'][i % 3]; g.beginPath(); g.arc(rnd(i + 41) * W, rnd(i + 77) * H, k * 0.08, 0, 7); g.fill(); }
     }
+    // the shade under the walls and the floors above
+    const lw = Math.ceil(m.w + 4) * 2, lh = Math.ceil(m.d + 4) * 2, s = document.createElement('canvas'), sg = s.getContext('2d')!, im = sg.createImageData((s.width = lw), (s.height = lh));
+    for (let i = 0; i < lw * lh; i++) { const v = (lit[i] / 255) ** 0.8; im.data.set([255 * v, 250 * v ** 1.08, 246 * v ** 1.14, 255], i * 4); }
+    sg.putImageData(im, 0, 0); g.globalCompositeOperation = 'multiply'; g.imageSmoothingQuality = 'high'; g.drawImage(s, (w / 2 - lw / 4) * k, (d / 2 - lh / 4) * k, (lw / 2) * k, (lh / 2) * k);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = this.lite ? 2 : 8; return t;
   }
   private k = 1;
@@ -122,8 +123,6 @@ export class Stage {
   soften(k: number) { this.k = k; this.resize(); }
   resize() { this.r.setPixelRatio(Math.min(devicePixelRatio, [0.8, 1, 1.5][this.tier]) * this.k); this.r.setSize(innerWidth, innerHeight, false); this.composer?.setSize(innerWidth, innerHeight, false); this.cam.aspect = innerWidth / innerHeight; this.cam.updateProjectionMatrix(); }
   private stale = 3;
-  /** the train goes round by the match's clock */
-  train(t: number) { this.cars.forEach((c, i) => { const p = rail(t * TRAIN.v + TRAIN.cars[i]); c.position.set(p.x, 0.18, p.z); c.rotation.y = p.yaw; }); }
   render() {
     this.n++;
     if (this.stale > 0 || this.tier > 1 || (this.tier === 1 && this.n % 2 === 0)) { this.r.shadowMap.needsUpdate = true; this.stale--; }

@@ -5,8 +5,8 @@ import type { Actor, Ev, Match, State } from './match.ts';
 import { Guest_, Host, type Down, type Req } from './net.ts';
 /** A match with friends in it. The host's browser runs it; everyone else moves themselves, sees the others a tenth of a second late, and is told the rest. */
 const RATE = 1 / 20, LATE = 0.1, W = 13, HEAD = 9, STATES: State[] = ['egg', 'chick', 'out'];
-const F = { aim: 1, roll: 2, ground: 4, reload: 8, side: 16, stick: 32, safe: 64 };
-const flags = (a: Actor) => (a.aim ? F.aim : 0) | (a.roll > 0 ? F.roll : 0) | (a.ground ? F.ground : 0) | (a.reload > 0 ? F.reload : 0) | (a.slot ? F.side : 0) | (a.stick > 0 ? F.stick : 0) | (a.safe > 0 ? F.safe : 0);
+const F = { aim: 1, ground: 4, reload: 8, side: 16, stick: 32, safe: 64 };
+const flags = (a: Actor) => (a.aim ? F.aim : 0) | (a.ground ? F.ground : 0) | (a.reload > 0 ? F.reload : 0) | (a.slot ? F.side : 0) | (a.stick > 0 ? F.stick : 0) | (a.safe > 0 ? F.safe : 0);
 const slim = <T>(v: T): T => JSON.parse(JSON.stringify(v, (_, x) => (typeof x === 'number' && !Number.isInteger(x) ? Math.round(x * 1000) / 1000 : x)));
 export interface Table { match: Match; me: Actor; say(t: string): void }
 
@@ -38,16 +38,16 @@ export class HostSide {
     if (m.t === 'gun') { if (PRIMARIES.includes(m.gun)) w.gun = a.next = m.gun; }
     else if (m.t === 'fire') {
       const g = GUNS[m.g];
-      if (a.state !== 'egg' || M.phase !== 'live' || !g || (m.g !== a.gun && m.g !== 'snapper') || w.tokens < 1 || !Array.isArray(m.d) || m.d.length > g.pellets || Math.hypot(m.o.x - a.x, m.o.y - a.y - 0.86, m.o.z - a.z) > 3) return;
-      w.tokens -= Math.min(1, (60 / g.rpm) * 3); a.safe = 0; a.slot = m.g === 'snapper' ? 1 : 0;
+      if (a.state !== 'egg' || M.phase !== 'live' || !g || (m.g !== a.gun && m.g !== 'snapper') || w.tokens < 0.4 || !Array.isArray(m.d) || m.d.length > g.pellets || Math.hypot(m.o.x - a.x, m.o.y - a.y - 0.86, m.o.z - a.z) > 3) return;
+      w.tokens -= Math.min(1, (60 / g.rpm / (g.burst ?? 1)) * 3); a.safe = 0; a.slot = m.g === 'snapper' ? 1 : 0;
       M.fired(a, m.o, m.d.filter((d) => Math.abs(Math.hypot(d.x, d.y, d.z) - 1) < 0.02), Math.max(M.time - 0.55, Math.min(M.time, m.at)), m.g);
-    } else if (m.t === 'chilli') { a.yaw = m.yaw; a.pitch = m.pitch; M.chilli(a); } else if (m.t === 'spoon') { a.yaw = m.yaw; M.spoon(a); }
+    } else if (m.t === 'chilli') { a.yaw = m.yaw; a.pitch = m.pitch; M.chilli(a, undefined, Number(m.hard) || 0); } else if (m.t === 'spoon') { a.yaw = m.yaw; M.spoon(a); }
   }
   private state(from: string, s: Float32Array) {
     const a = this.at.get(from)?.a;
     // (from before they were cracked, or before they came back: old news)
     if (!a || a.state === 'out' || s.length < 11 || s[0] !== a.id || STATES[s[10]] !== a.state || !s.every(Number.isFinite)) return;
-    a.aim = !!(s[1] & F.aim); a.roll = s[1] & F.roll ? 0.2 : 0; a.ground = !!(s[1] & F.ground); a.reload = s[1] & F.reload ? 0.3 : 0; a.slot = s[1] & F.side ? 1 : 0;
+    a.aim = !!(s[1] & F.aim); a.ground = !!(s[1] & F.ground); a.reload = s[1] & F.reload ? 0.3 : 0; a.slot = s[1] & F.side ? 1 : 0;
     if (a.t > 6.7 && a.state === 'chick' && Math.hypot(s[2] - a.x, s[4] - a.z) > 6) return;
     a.x = s[2]; a.y = s[3]; a.z = s[4]; a.vx = s[5]; a.vy = s[6]; a.vz = s[7]; a.yaw = s[8]; a.pitch = s[9];
   }
@@ -67,7 +67,7 @@ export function absorb(m: Match, e: Ev, me: Actor | null) {
   const a = 'id' in e ? m.actors[e.id] : undefined;
   if (e.t === 'spawn' && a) { a.gun = e.gun; m.put(a, e.p, e.yaw); }
   else if (e.t === 'hurt' && a) { a.hp = e.hp; a.hurtAt = m.time; a.by = e.by; }
-  else if (e.t === 'crack' && a) { a.hp = 0; a.state = e.chick ? 'chick' : 'out'; a.t = e.chick ? 7 : 2.4; a.roll = a.reload = 0; a.aim = false; }
+  else if (e.t === 'crack' && a) { a.hp = 0; a.state = e.chick ? 'chick' : 'out'; a.t = e.chick ? 7 : 3; a.reload = a.queue = 0; a.aim = false; }
   else if (e.t === 'caught' && a) { a.state = 'out'; a.t = 2.2; }
   else if (e.t === 'home' && a) { a.state = 'egg'; a.hp = 100; a.safe = 1; m.nests[e.n] = 9; a.slot = 0; a.ammo[0][0] = GUNS[a.gun].mag; a.ammo[0][1] = Math.max(a.ammo[0][1], GUNS[a.gun].mag); }
   else if (e.t === 'pick' && a) { m.items[e.n].back = e.back; if (a === me) { if (m.items[e.n].what === 'tin') { const g = GUNS[a.gun]; a.ammo[0][1] = Math.min(g.spare, a.ammo[0][1] + g.mag * 2); } else a.hp = Math.min(100, a.hp + 50); } }
@@ -100,7 +100,7 @@ export class GuestSide {
         if (q === me) { if (L[i + 10] === STATES.indexOf(me.state)) { q.hp = L[i + 9]; q.t = L[i + 11]; q.chillies = L[i + 12]; } if (L[i] & F.stick) q.stick = Math.max(q.stick, 0.12); q.safe = L[i] & F.safe ? 0.2 : 0; continue; }
         if (q.state === 'out') continue;
         const far = Math.hypot(b[i + 1] - a[i + 1], b[i + 3] - a[i + 3]) > 2.5, at = (n: number) => (far ? b[i + n] : mix(n)), fl = b[i];
-        q.aim = !!(fl & F.aim); q.roll = fl & F.roll ? 0.2 : 0; q.ground = !!(fl & F.ground); q.reload = fl & F.reload ? 0.3 : 0; q.slot = fl & F.side ? 1 : 0; q.safe = fl & F.safe ? 0.2 : 0;
+        q.aim = !!(fl & F.aim); q.ground = !!(fl & F.ground); q.reload = fl & F.reload ? 0.3 : 0; q.slot = fl & F.side ? 1 : 0; q.safe = fl & F.safe ? 0.2 : 0;
         q.x = at(1); q.y = at(2); q.z = at(3); q.vx = b[i + 4]; q.vy = b[i + 5]; q.vz = b[i + 6]; q.yaw = turn(i + 7); q.pitch = mix(8); q.hp = L[i + 9];
       }
     }

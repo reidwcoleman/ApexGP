@@ -27,25 +27,25 @@ export class Sound {
     else if (g === 'popper') { for (let i = 0; i < 6; i++) { this.tone(o, 0.05, 0.5, 700 + Math.random() * 700, 200, 'sine', i * 0.014); } this.tone(o, 0.22, 1, 150, 42); this.hiss(o, 0.2, 0.7, 'lowpass', 3200, 500); }
     else if (g === 'skewer') { this.tone(o, 0.35, 0.6, 720 * v, 190, 'triangle'); this.tone(o, 0.5, 0.25, 1460 * v, 1380, 'sine'); this.hiss(o, 0.16, 0.8, 'highpass', 2200, 900); this.tone(o, 0.12, 0.8, 170, 55); }
     else if (g === 'corker') { this.tone(o, 0.09, 1, 420 * v, 1150 * v); this.tone(o, 0.12, 0.6, 190, 80, 'sine', 0.01); this.hiss(o, 0.22, 0.22, 'highpass', 4200, 6000, 0.7, 0.03); }
+    else if (g === 'triple') { this.tone(o, 0.06, 0.8, 380 * v, 130, 'square'); this.tone(o, 0.09, 0.7, 210, 80); this.hiss(o, 0.05, 0.6, 'bandpass', 2000 * v, 1200, 1.5); }
     else if (g === 'jammer') { this.tone(o, 0.26, 1, 210 * v, 58); this.tone(o, 0.1, 0.4, 520, 160, 'triangle'); this.hiss(o, 0.15, 0.4, 'lowpass', 1200, 300); }
     else { this.tone(o, 0.16, 0.55, 520 * v, 260, 'sawtooth'); this.hiss(o, 0.03, 0.5, 'highpass', 3000); }
   }
   boom(p: V3, jam: boolean) { const o = this.to(p, 1.5, 0.07); this.tone(o, 0.5, 1, 130, 30); this.hiss(o, 0.55, 0.9, 'lowpass', jam ? 1500 : 3800, 120); if (jam) { this.hiss(o, 0.3, 0.6, 'bandpass', 700, 260, 3, 0.05); for (let i = 0; i < 4; i++) this.tone(o, 0.07, 0.25, 300 + Math.random() * 300, 120, 'sine', 0.1 + i * 0.05); } }
   tick(p: V3 | null, crown = false) { const o = this.to(p, 0.55); this.tone(o, 0.05, 0.5, crown ? 1900 : 1250, crown ? 1500 : 900, 'triangle'); this.hiss(o, 0.03, 0.4, 'highpass', 3500); if (crown) this.tone(o, 0.18, 0.3, 2500, 2450, 'sine', 0.02); }
   ouch() { const o = this.to(null, 0.6); this.hiss(o, 0.09, 0.7, 'bandpass', 1500, 700, 1.4); this.tone(o, 0.1, 0.5, 300, 150, 'triangle'); }
-  crack(p: V3 | null) { const o = this.to(p, 1.2); for (let i = 0; i < 5; i++) this.hiss(o, 0.05, 0.9, 'bandpass', 1700 + Math.random() * 2400, 900, 2.5, i * 0.022); this.tone(o, 0.16, 0.6, 300, 90, 'triangle'); this.cheep(p, 0.16); }
+  crack(p: V3 | null, chick = false) { const o = this.to(p, 1.2); for (let i = 0; i < 5; i++) this.hiss(o, 0.05, 0.9, 'bandpass', 1700 + Math.random() * 2400, 900, 2.5, i * 0.022); this.tone(o, 0.16, 0.6, 300, 90, 'triangle'); if (chick) this.cheep(p, 0.16); else { this.hiss(o, 0.22, 0.6, 'lowpass', 900, 200, 2, 0.09); this.tone(o, 0.14, 0.5, 240, 95, 'sine', 0.1); } }
   cheep(p: V3 | null, t = 0) { const o = this.to(p, 0.5); for (let i = 0; i < 2; i++) this.tone(o, 0.09, 0.4, 2300, 3300, 'sine', t + i * 0.13); }
   cracked() { const o = this.to(null, 0.42); [784, 1047, 1319].forEach((f, i) => this.tone(o, 0.22, 0.5, f, f, 'triangle', i * 0.06)); }
   home() { const o = this.to(null, 0.5); [523, 659, 784, 1047].forEach((f, i) => this.tone(o, 0.25, 0.5, f, f, 'triangle', i * 0.07)); }
   pick(tin: boolean) { const o = this.to(null, 0.45); this.tone(o, 0.12, 0.5, tin ? 620 : 520, tin ? 930 : 790, 'triangle'); if (tin) this.hiss(o, 0.05, 0.4, 'highpass', 4000, 3000, 1, 0.05); }
   jump(p: V3 | null) { this.tone(this.to(p, 0.16), 0.11, 0.6, 260, 480); } land(p: V3 | null, v: number) { const o = this.to(p, Math.min(0.5, v * 0.03)); this.tone(o, 0.09, 0.8, 150, 70); this.hiss(o, 0.05, 0.3, 'lowpass', 900); }
   pad(p: V3 | null) { const o = this.to(p, 0.75); this.tone(o, 0.42, 0.8, 130, 640); this.tone(o, 0.3, 0.3, 260, 1200, 'triangle', 0.03); }
-  roll(p: V3 | null) { const o = this.to(p, 0.35); this.hiss(o, 0.4, 0.5, 'bandpass', 420, 800, 1.2); } step(p: V3 | null) { this.hiss(this.to(p, 0.13), 0.04, 0.8, 'lowpass', 700 + Math.random() * 300, 300); }
+  step(p: V3 | null) { this.hiss(this.to(p, 0.13), 0.04, 0.8, 'lowpass', 700 + Math.random() * 300, 300); }
   spoon(p: V3 | null, hit = false) { const o = this.to(p, 0.7); this.hiss(o, 0.12, 0.35, 'bandpass', 900, 2200, 1); if (hit) this.tone(o, 0.09, 1, 520, 380, 'triangle', 0.05); }
   reload(g: GunId) { const o = this.to(null, 0.35); this.hiss(o, 0.05, 0.6, 'bandpass', 1500, 900, 2); this.tone(o, 0.06, 0.4, 300, 220, 'triangle', 0.12); if (g === 'mill' || g === 'jammer') for (let i = 0; i < 6; i++) this.hiss(o, 0.03, 0.4, 'bandpass', 2400, 1800, 3, 0.25 + i * 0.09); }
   empty() { this.hiss(this.to(null, 0.4), 0.03, 0.7, 'highpass', 2600); } click() { this.tone(this.to(null, 0.25), 0.05, 0.6, 560, 760, 'triangle'); }
   honk(p: V3) { const o = this.to(p, 0.9, 0.05); for (const [t, l] of [[0, 0.22], [0.27, 0.3]]) { this.tone(o, l, 0.5, 330, 270, 'sawtooth', t); this.tone(o, l, 0.35, 495, 400, 'square', t); } }
-  toot(p: V3) { const o = this.to(p, 0.5, 0.05); for (const f of [587, 740, 880]) this.tone(o, 0.55, 0.22, f, f * 0.985, 'triangle'); }
   over(won: boolean) { const o = this.to(null, 0.5), n = won ? [523, 659, 784, 1047, 784, 1047] : [523, 494, 440, 392]; n.forEach((f, i) => this.tone(o, 0.35, 0.5, f, f, 'triangle', i * (won ? 0.12 : 0.2))); }
   /** the menu's tune: plucked, in eight bars, a little different each time round */
   tune(on: boolean) {

@@ -10,8 +10,7 @@ export class Nav {
   private readonly at = new Map<number, number[]>();
   private readonly s: Solid;
   constructor(s: Solid) { this.s = s; }
-  /** `bad`: places to keep off when there is another way (a railway) */
-  build(w: number, d: number, pads: Pad[], top = 40, bad?: (x: number, z: number) => boolean): this {
+  build(w: number, d: number, pads: Pad[], top = 40): this {
     const s = this.s;
     const W = Math.floor(w / 2), D = Math.floor(d / 2);
     for (let z = -D; z <= D; z++) for (let x = -W; x <= W; x++) {
@@ -52,7 +51,7 @@ export class Nav {
         if (!clear(k0) || !clear(0.95)) continue;
         if (Math.abs(h) < 0.6) any = true;
         if (Math.abs(mid) === Infinity) continue;
-        a.to.push(j); a.how.push(how); a.cost.push(run * (how === WALK ? 1 : how === HOP ? 1.7 : 1.3) + (how === DROP ? 0.3 : 0) + (bad?.(b.x, b.z) ? 5 : 0));
+        a.to.push(j); a.how.push(how); a.cost.push(run * (how === WALK ? 1 : how === HOP ? 1.7 : 1.3) + (how === DROP ? 0.3 : 0));
       }
       if (!any) a.edge += 0.5;
     }
@@ -102,7 +101,10 @@ export class Nav {
   private g!: Float32Array; private from!: Int32Array; private via!: Uint8Array; private seen!: Int32Array; private run = 0;
   /** the way there: the footholds to pass and how each is reached */
   path(a: V3, b: V3, wary = 1.2): { s: Spot; how: number }[] | null {
-    const S = this.near(a), E = this.near(b);
+    let S = this.near(a), E = this.near(b);
+    // (brushing a wall, or behind something: from the nearest place that leads anywhere)
+    if (S && !S.main) S = this.near(a, true) ?? S;
+    if (E && !E.main) E = this.near(b, true) ?? E;
     if (!S || !E) return null;
     const run = ++this.run, h = (s: Spot) => Math.hypot(s.x - E.x, s.z - E.z) + Math.abs(s.y - E.y) * 0.3, heap: [number, number][] = [];
     const up = (f: number, i: number) => { heap.push([f, i]); let k = heap.length - 1; while (k) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };

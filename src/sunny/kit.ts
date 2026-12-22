@@ -3,10 +3,16 @@ import * as THREE from 'three';
 interface Head { lo: number[]; hi: number[]; nv: number; ni: number; big: boolean; groups: [string, number, number][]; at: number }
 export interface Model { pos: Float32Array; nor: Float32Array; col: Float32Array; rm: Float32Array; index: Uint32Array; glass: Uint32Array; lo: number[]; hi: number[] }
 export const url = (f: string) => `${import.meta.env.BASE_URL}sunny/${f}`;
+/** a file of the game's; one the server fumbles is asked for again */
+export async function get(f: string): Promise<Response> {
+  for (let n = 0; ; n++) {
+    try { const r = await fetch(url(f), n ? { cache: 'reload' } : undefined); if (r.ok) return r; throw new Error(`${f}: ${r.status}`); } catch (e) { if (n >= 4) throw e; await new Promise((k) => setTimeout(k, 300 * 2 ** n)); }
+  }
+}
 const RM: Record<string, [number, number, number]> = { matte: [0.78, 0, 0], gloss: [0.24, 0, 0], metal: [0.28, 1, 0], glow: [0.6, 0, 1], glass: [0.05, 0, 0] };
 const LIN = Float32Array.from({ length: 256 }, (_, i) => new THREE.Color().setRGB(i / 255, 0, 0, THREE.SRGBColorSpace).r);
 export async function loadPack(f: string): Promise<Map<string, Model>> {
-  const b = await (await fetch(url(f))).arrayBuffer(), n = new DataView(b).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))) as Record<string, Head>, out = new Map<string, Model>();
+  const b = await (await get(f)).arrayBuffer(), n = new DataView(b).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))) as Record<string, Head>, out = new Map<string, Model>();
   for (const [name, h] of Object.entries(head)) {
     let at = 4 + n + h.at;
     const q = new Uint16Array(b, at, h.nv * 3); at += h.nv * 6 + (h.nv % 2 ? 2 : 0);
@@ -20,7 +26,7 @@ export async function loadPack(f: string): Promise<Map<string, Model>> {
   }
   return out;
 }
-export interface Placed { m: Model; mat: THREE.Matrix4 }
+export interface Placed { m: Model; mat: THREE.Matrix4; /** the light that reaches each corner, worked out beforehand */ lit?: Uint8Array }
 /** many models as one mesh */
 export function merge(list: Placed[], glass = false): THREE.BufferGeometry | null {
   let nv = 0, ni = 0;
@@ -28,12 +34,13 @@ export function merge(list: Placed[], glass = false): THREE.BufferGeometry | nul
   if (!ni) return null;
   const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3), rm = new Float32Array(nv * 3), index = new Uint32Array(ni), v = new THREE.Vector3(), N3 = new THREE.Matrix3();
   let a = 0, b = 0;
-  for (const { m, mat } of list) {
+  for (const { m, mat, lit } of list) {
     const ix = glass ? m.glass : m.index;
     if (!ix.length) continue;
     N3.getNormalMatrix(mat);
     for (let i = 0; i < m.pos.length; i += 3) { v.set(m.pos[i], m.pos[i + 1], m.pos[i + 2]).applyMatrix4(mat).toArray(pos, a * 3 + i); v.set(m.nor[i], m.nor[i + 1], m.nor[i + 2]).applyMatrix3(N3).normalize().toArray(nor, a * 3 + i); }
     col.set(m.col, a * 3); rm.set(m.rm, a * 3);
+    if (lit) for (let i = 0; i < lit.length; i++) { const k = (lit[i] / 255) ** 1.15; col[(a + i) * 3] *= k; col[(a + i) * 3 + 1] *= k ** 1.12; col[(a + i) * 3 + 2] *= k ** 1.2; }
     for (let i = 0; i < ix.length; i++) index[b + i] = ix[i] + a;
     a += m.pos.length / 3; b += ix.length;
   }

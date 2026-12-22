@@ -1,6 +1,7 @@
 import { COTTAGES, HOUSES, ROOMS, SHOPS, barn, type Floor, type Plan, type Up } from './plans.ts';
 import { HOME } from './homekit.ts';
 import { PROPS } from './propkit.ts';
+import { raise, type Fall, type Lift, type Pool } from './realms.ts';
 import { SIZE, HALF, G, H, CELLS, clamp, lerp, sstep, fbm, ridge, noise, rng, pick, type Rng, K } from './shared.ts';
 
 /**
@@ -57,56 +58,37 @@ export interface Poi {
 }
 
 export const POIS: Poi[] = [
-  { id: 'quay', name: 'Lantern Quay', x: 40, z: 458, r: 66, kind: 'harbour' },
-  { id: 'copper', name: 'Copperwick', x: 22, z: 10, r: 82, kind: 'town' },
-  { id: 'mill', name: 'Millbrow', x: -298, z: 116, r: 54, kind: 'farm' },
-  { id: 'gannet', name: 'Gannet Light', x: 518, z: 130, r: 40, kind: 'light' },
-  { id: 'tarn', name: 'Thornmere', x: -136, z: 268, r: 50, kind: 'village' },
-  { id: 'kiln', name: 'The Kiln Yard', x: 290, z: 38, r: 54, kind: 'works' },
-  { id: 'heather', name: 'Heatherfold', x: -328, z: -152, r: 54, kind: 'farm' },
-  { id: 'priory', name: 'Old Priory', x: -140, z: -296, r: 50, kind: 'ruin' },
-  { id: 'pine', name: 'Pinewatch', x: 136, z: -356, r: 50, kind: 'lodge' },
-  { id: 'slip', name: 'The Slipway', x: 328, z: 358, r: 50, kind: 'yard' },
-  { id: 'frost', name: 'Frostholm', x: 340, z: -316, r: 54, kind: 'frost' },
-  { id: 'saffron', name: 'Saffron Bazaar', x: -398, z: 316, r: 56, kind: 'souk' },
-  { id: 'bright', name: 'Brightwater', x: 480, z: -106, r: 62, kind: 'city' },
-  { id: 'fair', name: 'Whirligig Fair', x: 176, z: 222, r: 46, kind: 'fair' },
-  { id: 'petal', name: 'Petal Court', x: -498, z: -26, r: 46, kind: 'court' },
-  { id: 'moss', name: 'Mosswater', x: -348, z: -376, r: 52, kind: 'marsh' },
-  { id: 'grey', name: 'Greywatch Keep', x: -10, z: -498, r: 44, kind: 'keep' },
-  { id: 'star', name: 'Starfall', x: -150, z: -80, r: 44, kind: 'star' },
-  // the six that came with the wider island
-  { id: 'ford', name: 'Otterford', x: -150, z: 96, r: 46, kind: 'village' },
-  { id: 'holt', name: 'Hazel Holt', x: -16, z: -186, r: 44, kind: 'lodge' },
-  { id: 'reach', name: 'Anchor Reach', x: 410, z: 232, r: 48, kind: 'works' },
-  { id: 'wester', name: 'Westering', x: -446, z: 140, r: 48, kind: 'farm' },
-  { id: 'cold', name: 'Cold Harbour', x: 226, z: -436, r: 46, kind: 'village' },
-  { id: 'salt', name: 'Saltmarket', x: -204, z: 432, r: 58, kind: 'town' },
-].map((p) => ({ ...p, x: Math.round(p.x * K), z: Math.round(p.z * K) }));
-// the eleven that came when the island doubled: set down in the gaps the old places left
-POIS.push(
-  { id: 'fell', name: 'Fellgate', x: 215, z: -100, r: 46, kind: 'post' },
-  { id: 'marrow', name: 'Marrowfield', x: 130, z: 160, r: 54, kind: 'grange' },
-  { id: 'rope', name: 'Ropewalk', x: 70, z: 400, r: 50, kind: 'depot' },
-  { id: 'cinder', name: 'Cinder Cross', x: -380, z: -30, r: 52, kind: 'hamlet' },
-  { id: 'brack', name: 'Brackwater', x: -300, z: -590, r: 60, kind: 'town' },
-  { id: 'rook', name: 'Rookery Wood', x: -10, z: -470, r: 46, kind: 'lodge' },
-  { id: 'quarry', name: 'Quarry Hollow', x: 590, z: 40, r: 52, kind: 'pit' },
-  { id: 'dust', name: 'Dustwell', x: -410, z: 335, r: 46, kind: 'farm' },
-  { id: 'wreck', name: "Wrecker's Cove", x: -640, z: -250, r: 48, kind: 'cove' },
-  { id: 'gull', name: 'Gullsand', x: 200, z: 540, r: 46, kind: 'hamlet' },
-  { id: 'lark', name: 'Lark Meadow', x: -30, z: 250, r: 46, kind: 'village' },
-);
+  { id: 'quay', name: 'Lantern Quay', x: 60, z: 722, r: 74, kind: 'harbour' },
+  { id: 'copper', name: 'Cogspire', x: 30, z: 20, r: 92, kind: 'cog' },
+  { id: 'mill', name: 'Millbrow', x: -400, z: 170, r: 80, kind: 'farm' },
+  { id: 'gannet', name: 'Gannet Light', x: 725, z: 215, r: 44, kind: 'light' },
+  { id: 'tarn', name: 'Thornmere', x: -190, z: 350, r: 66, kind: 'suburb' },
+  { id: 'kiln', name: 'Emberforge', x: 450, z: 190, r: 112, kind: 'forge' },
+  { id: 'priory', name: 'Colossus Rest', x: -200, z: -420, r: 70, kind: 'colossus' },
+  { id: 'pine', name: 'Elderbough', x: 150, z: -500, r: 84, kind: 'tree' },
+  { id: 'slip', name: 'The Leviathan', x: 466, z: 574, r: 66, kind: 'levi' },
+  { id: 'frost', name: 'Frostholm', x: 480, z: -440, r: 88, kind: 'frost' },
+  { id: 'saffron', name: 'Saffron Sands', x: -540, z: 440, r: 100, kind: 'souk' },
+  { id: 'bright', name: 'Brightwater', x: 620, z: -120, r: 74, kind: 'city' },
+  { id: 'fair', name: 'Whirligig Fair', x: 240, z: 330, r: 78, kind: 'fair' },
+  { id: 'petal', name: 'Petal Court', x: -640, z: -30, r: 80, kind: 'court' },
+  { id: 'moss', name: 'Glowcap Hollow', x: -500, z: -520, r: 92, kind: 'marsh' },
+  { id: 'grey', name: 'Greywatch Keep', x: -40, z: -690, r: 60, kind: 'keep' },
+  { id: 'star', name: 'Starfall', x: -230, z: -120, r: 80, kind: 'star' },
+  { id: 'halcyon', name: 'Halcyon Works', x: 290, z: -130, r: 76, kind: 'reactor' },
+  { id: 'prism', name: 'Prism Hollow', x: -430, z: -260, r: 66, kind: 'prism' },
+  { id: 'topsy', name: 'Topsy Turvy', x: -230, z: 610, r: 66, kind: 'topsy' },
+];
 /** Places that lie close together go by one name, the best known of them: a town before anywhere, then somewhere with a look of its own. */
 export interface Area { name: string; x: number; z: number; big: boolean; of: Poi[] }
-const TOWNS = ['town', 'city', 'harbour'], KNOWN = ['fair', 'souk', 'frost', 'keep', 'star', 'court', 'marsh', 'ruin', 'light', 'cove'];
+const TOWNS = ['cog', 'city', 'star', 'forge', 'frost', 'souk', 'marsh', 'tree'], KNOWN = ['fair', 'souk', 'frost', 'keep', 'star', 'court', 'marsh', 'ruin', 'light', 'cove'];
 export const AREAS: Area[] = (() => {
   const rank = (p: Poi) => (TOWNS.includes(p.kind) ? 3 : KNOWN.includes(p.kind) ? 2 : 1), D = (a: Poi, b: Poi) => Math.hypot(a.x - b.x, a.z - b.z);
   const cl = POIS.map((p) => [p]), pairs: [number, Poi, Poi][] = [];
   POIS.forEach((a, i) => POIS.forEach((b, j) => j > i && pairs.push([D(a, b), a, b])));
   // nearest neighbours first; never two towns under one name, never more than three places, never a district too wide to call one place
   for (const [d, a, b] of pairs.sort((p, q) => p[0] - q[0])) {
-    if (d > 215) break;
+    if (d > 90) break;
     const A = cl.find((c) => c.includes(a))!, C = cl.find((c) => c.includes(b))!, U = [...A, ...C];
     if (A === C || U.length > 3 || U.filter((p) => rank(p) === 3).length > 1 || U.some((p) => U.some((q) => D(p, q) > 330))) continue;
     cl.splice(cl.indexOf(C), 1);
@@ -127,32 +109,26 @@ export function areaAt(x: number, z: number): Area | null {
   return null;
 }
 /** where the tarn lies: beside Thornmere, as it always has */
-const TARN = [Math.round(-136 * K) + 71, Math.round(268 * K) - 40];
+const TARN = [-102, 306];
 const ROADS: [string, string][] = [
-  ['quay', 'copper'], ['quay', 'tarn'], ['quay', 'slip'], ['copper', 'kiln'], ['copper', 'mill'], ['copper', 'priory'],
-  ['mill', 'heather'], ['mill', 'tarn'], ['heather', 'priory'], ['priory', 'pine'], ['kiln', 'gannet'], ['kiln', 'slip'], ['copper', 'pine'],
-  ['fair', 'copper'], ['fair', 'slip'], ['fair', 'kiln'], ['bright', 'kiln'], ['bright', 'gannet'], ['frost', 'pine'], ['frost', 'bright'], ['grey', 'pine'], ['grey', 'priory'],
-  ['moss', 'priory'], ['moss', 'heather'], ['petal', 'mill'], ['petal', 'heather'], ['saffron', 'mill'], ['saffron', 'tarn'],
-  ['ford', 'copper'], ['ford', 'mill'], ['ford', 'tarn'], ['holt', 'copper'], ['holt', 'priory'], ['holt', 'pine'], ['reach', 'gannet'], ['reach', 'slip'], ['reach', 'fair'],
-  ['fell', 'copper'], ['fell', 'kiln'], ['fell', 'holt'], ['marrow', 'copper'], ['marrow', 'fair'], ['marrow', 'lark'], ['rope', 'quay'], ['rope', 'fair'], ['rope', 'lark'], ['cinder', 'star'], ['cinder', 'mill'], ['cinder', 'heather'], ['cinder', 'petal'],
-  ['brack', 'moss'], ['brack', 'priory'], ['brack', 'grey'], ['rook', 'grey'], ['rook', 'priory'], ['rook', 'pine'], ['rook', 'holt'], ['quarry', 'kiln'], ['quarry', 'bright'], ['quarry', 'gannet'], ['dust', 'mill'], ['dust', 'saffron'], ['dust', 'tarn'],
-  ['wreck', 'heather'], ['wreck', 'petal'], ['wreck', 'moss'], ['gull', 'quay'], ['gull', 'slip'], ['gull', 'fair'], ['lark', 'ford'], ['lark', 'tarn'], ['lark', 'copper'],
-  ['wester', 'mill'], ['wester', 'petal'], ['wester', 'saffron'], ['cold', 'pine'], ['cold', 'frost'], ['cold', 'grey'], ['salt', 'tarn'], ['salt', 'quay'], ['salt', 'saffron'],
+  ['quay', 'fair'], ['quay', 'tarn'], ['quay', 'topsy'], ['quay', 'slip'], ['fair', 'copper'], ['fair', 'slip'], ['fair', 'kiln'], ['copper', 'tarn'], ['copper', 'mill'], ['copper', 'star'], ['copper', 'halcyon'], ['copper', 'pine'],
+  ['tarn', 'mill'], ['tarn', 'topsy'], ['topsy', 'saffron'], ['saffron', 'mill'], ['mill', 'petal'], ['mill', 'star'], ['petal', 'prism'], ['star', 'prism'], ['star', 'priory'], ['prism', 'moss'], ['prism', 'priory'], ['priory', 'moss'], ['priory', 'pine'], ['priory', 'grey'], ['grey', 'pine'],
+  ['pine', 'frost'], ['pine', 'halcyon'], ['halcyon', 'bright'], ['halcyon', 'kiln'], ['bright', 'frost'], ['bright', 'gannet'], ['gannet', 'kiln'], ['slip', 'kiln'], ['petal', 'saffron'],
 ];
 /** running water: where it rises, what it passes, and where it meets the sea (or the tarn, or the fen) */
 const BROOKS: { name: string; sea?: boolean; w: [number, number]; via: [number, number][] }[] = [
-  { name: 'Otter Beck', w: [1.7, 3.1], via: [[118, -186], [20, -120], [-84, -40], [-112, 108], [-80, 192]] },
+  { name: 'Otter Beck', w: [1.7, 3.1], via: [[96, -214], [84, -110], [-66, -72], [-92, 60], [-80, 192]] },
   { name: 'Tarn Water', sea: true, w: [4.4, 6.4], via: [[-62, 258], [-86, 340], [-66, 440], [-70, 610]] },
   { name: 'Frost Burn', w: [1.6, 2.8], via: [[262, -372], [270, -450], [240, -600]] },
   { name: 'Priory Brook', w: [1.5, 2.6], via: [[-196, -288], [-250, -330], [-304, -352]] },
-  { name: 'Wester Burn', w: [1.6, 3], via: [[-340, 16], [-420, 64], [-502, 92], [-620, 112]] },
-  { name: 'Kiln Stream', w: [1.7, 3.3], via: [[246, -156], [238, -40], [236, 64], [252, 170], [262, 300], [248, 420], [240, 610]] },
+  { name: 'Wester Burn', w: [1.6, 3], via: [[-352, 30], [-400, 72], [-502, 92], [-620, 112]] },
+  { name: 'Kiln Stream', w: [1.7, 3.3], via: [[290, -110], [292, -10], [222, 60], [226, 160], [246, 300], [240, 420], [232, 610]] },
 ];
 for (const b of BROOKS) b.via = b.via.map(([x, z]) => (Math.hypot(x + 65, z - 228) < 80 ? [x + 65 + TARN[0], z - 228 + TARN[1]] : [x * K, z * K]));
 export interface Stream { name: string; sea: boolean; /** every two metres: where, the water's level, and half its width */ pts: { x: number; z: number; y: number; w: number }[] }
 /** ground that isn't green: what it is, where, and how far out it starts to give way and is gone */
-export type Land = 'snow' | 'desert' | 'marsh' | 'petal' | 'ash';
-const LANDS: [Land, number, number, number, number][] = ([['snow', 298, -290, 110, 172], ['desert', -408, 322, 97, 159], ['marsh', -358, -385, 67, 120], ['petal', -502, -25, 64, 115], ['ash', -150, -80, 30, 58]] as [Land, number, number, number, number][]).map(([k, x, z, a, b]) => (k === 'ash' ? [k, Math.round(x * K), Math.round(z * K), a, b] : [k, x * K, z * K, a * K, b * K]));
+export type Land = 'snow' | 'desert' | 'marsh' | 'petal' | 'ash' | 'burn' | 'prism' | 'candy' | 'elder' | 'autumn';
+const LANDS: [Land, number, number, number, number][] = [['snow', 480, -430, 200, 275], ['desert', -550, 440, 170, 235], ['marsh', -500, -520, 112, 175], ['petal', -640, -30, 125, 195], ['ash', -230, -120, 58, 96], ['burn', 450, 190, 122, 172], ['prism', -430, -260, 66, 112], ['candy', 240, 330, 84, 122], ['elder', 150, -500, 110, 175], ['autumn', -90, -620, 130, 230]];
 
 export interface Style {
   walls: string[];
@@ -165,6 +141,7 @@ export interface Style {
   win?: number;
 }
 const PLASTER = [0xf3e2c4, 0xe9d3b0, 0xf6ece0, 0xd8e2dc, 0xf0c9a4, 0xe8b7a0];
+const ALIKE: Record<string, string> = { cog: 'town', star: 'hamlet', forge: 'works', colossus: 'ruin', tree: 'lodge', levi: 'yard', reactor: 'city', prism: 'star', topsy: 'hamlet', suburb: 'hamlet' };
 const STYLES: Record<string, Style> = {
   harbour: { walls: ['planks', 'plaster'], base: 'stone', roof: 'tiles', floor: 'planks', tints: [0x7fb7be, 0xf1e6d0, 0xe98a6d, 0xf0c765, 0xd9e6e4, 0x93b58a], roofTints: [0xb5573c, 0x8d4a3c, 0x55707c] },
   town: { walls: ['plaster', 'brick'], base: 'brick', roof: 'ribs', floor: 'planks', tints: PLASTER, roofTints: [0x5fae98, 0x4f9c8c, 0x78b9a0, 0xc07a4a] },
@@ -201,6 +178,15 @@ export class Island {
   readonly props: PropSpec[] = [];
   readonly chests: Spot[] = [];
   readonly loot: Spot[] = [];
+  /** columns of wind, water falling off the edge of things, fire lying in the open, where things weigh less, and what stops a body but isn't seen */
+  readonly lifts: Lift[] = [];
+  readonly falls: Fall[] = [];
+  readonly lava: Pool[] = [];
+  /** great lamps, sweeping round */
+  readonly beams: { x: number; y: number; z: number }[] = [];
+  readonly flows: { x: number; y: number; z: number }[][] = [];
+  readonly floaty: Pool[] = [];
+  readonly blocks: number[][] = [];
   readonly roads: { x: number; z: number }[][] = [];
   readonly streams: Stream[] = [];
   /** water above the sea: its level by the metre, fifty to the metre (-32768: dry) */
@@ -275,7 +261,14 @@ export class Island {
     // a second white top behind Frostholm; long dunes; the fen, all but level with the sea; the hole the star made
     if (L.snow) h += L.snow * Math.exp(-((X - 278) ** 2 + (Z + 398) ** 2) / (2 * 58 ** 2)) * 30;
     if (L.desert) h = lerp(h, 7 + (1 - Math.abs(Math.sin(x * 0.045 + z * 0.02 + fbm(x / 60, z / 60, 2, 71) * 5))) * 6 + fbm(x / 80, z / 80, 2, 72) * 5, L.desert);
-    if (L.ash) { const d = Math.hypot(x - LANDS[4][1], z - LANDS[4][2]) + (noise(x / 9, z / 9, 74) - 0.5) * 5; h += 5 * Math.exp(-((d - 36) ** 2) / 60) - 9 * (1 - sstep(8, 33, d)); }
+    if (L.ash) { const d = Math.hypot(x - -230, z - -120) + (noise(x / 9, z / 9, 74) - 0.5) * 5; h += 6 * Math.exp(-((d - 60) ** 2) / 130) - 15 * (1 - sstep(12, 56, d)); }
+    // the fire hill: a long slope, a rim, and a floor for the lava to lie on
+    if (L.burn) {
+      const d = Math.hypot(x - 450, z - 190) + (noise(x / 26, z / 26, 75) - 0.5) * 9 * sstep(20, 60, Math.hypot(x - 450, z - 190)), t = clamp((d - 31) / 118);
+      const cone = d < 31 ? lerp(56, 71, sstep(20, 31, d)) : 11 + 60 * (1 - t) ** 1.9 + (ridge(x / 34, z / 34, 3, 76) - 0.5) * 7 * Math.sin(t * Math.PI);
+      h = lerp(h, cone, L.burn);
+    }
+    if (L.candy) h = lerp(h, 9 + Math.sin(x * 0.05) * Math.cos(z * 0.05) * 1.6, L.candy * 0.8);
     // Thornmere's tarn, and the flats it drains across
     const tarn = Math.exp(-((x - TARN[0]) ** 2 * 0.8 + (z - TARN[1]) ** 2) / (2 * 31 ** 2));
     h = lerp(h, -4.5, sstep(0.18, 0.72, tarn + (noise(x / 16, z / 16, 31) - 0.5) * 0.12));
@@ -303,9 +296,9 @@ export class Island {
       }
     // the places stand on easier ground
     for (const p of POIS) {
-      if (p.kind === 'star') continue;
+      if (p.kind === 'star' || p.kind === 'forge') continue;
       const m = this.heightAt(p.x, p.z), R = p.r * 1.5;
-      const want = p.kind === 'marsh' ? 0.7 : p.kind === 'harbour' || p.kind === 'yard' ? Math.max(3.4, Math.min(m, 5)) : Math.max(4.2, m);
+      const want = p.kind === 'marsh' ? 0.7 : p.kind === 'harbour' || p.kind === 'levi' ? Math.max(3.4, Math.min(m, 5)) : Math.max(4.2, m);
       this.each(p.x - R, p.z - R, p.x + R, p.z + R, (x, z, i) => {
         const d = Math.hypot(x - p.x, z - p.z);
         const w = (1 - sstep(p.r * 0.72, R, d)) * (this.h[i] < -1 && p.kind !== 'light' ? 0 : 1);
@@ -330,7 +323,11 @@ export class Island {
         }
         pts.push({ x, z, y: Math.max(2.2, this.heightAt(x, z)) });
       }
-      for (let k = 0; k < 14; k++) for (let i = 1; i < n2; i++) pts[i].y = (pts[i - 1].y + pts[i].y * 2 + pts[i + 1].y) / 4;
+      for (let k = 0; k < 14; k++) for (let i = 1; i < pts.length - 1; i++) pts[i].y = (pts[i - 1].y + pts[i].y * 2 + pts[i + 1].y) / 4;
+      for (const [P, end] of [[A, 0], [B, 1]] as [Poi, number][]) {
+        const keep = P.kind === 'forge' ? 122 : P.kind === 'star' ? 74 : 0;
+        while (keep && pts.length > 12 && Math.hypot(pts[end ? pts.length - 1 : 0].x - P.x, pts[end ? pts.length - 1 : 0].z - P.z) < keep) end ? pts.pop() : pts.shift();
+      }
       this.roads.push(pts);
     }
     const acc = new Float32Array(N * N), wt = new Float32Array(N * N);
@@ -554,7 +551,7 @@ export class Island {
 
   // ------------------------------------------------------------------------------- buildings
   private bid = 0;
-  private put(kind: PieceKind, i: number, j: number, k: number, rot: number, skin: string, v: string, tint: number, side = 0) {
+  put(kind: PieceKind, i: number, j: number, k: number, rot: number, skin: string, v: string, tint: number, side = 0) {
     this.pieces.push({ kind, i, j, k, rot, skin, v, tint, side, b: this.bid });
   }
 
@@ -569,7 +566,7 @@ export class Island {
     }
     return null;
   }
-  private fits(i: number, k: number, w: number, d: number, gap: number): boolean {
+  fits(i: number, k: number, w: number, d: number, gap: number): boolean {
     let lo = 1e9, hi = -1e9;
     for (let b = k - gap; b < k + d + gap; b++)
       for (let a = i - gap; a < i + w + gap; a++) {
@@ -589,7 +586,7 @@ export class Island {
   }
 
   /** raise a building from a drawn plan (plans.ts), turned to face the street and sometimes mirrored */
-  private house(at: { i: number; k: number; j: number }, w: number, d: number, floors: number, st: Style, opt: { shop?: boolean; flat?: boolean; open?: boolean; face?: number; /** a flat top nobody goes up to */ lid?: boolean } = {}) {
+  house(at: { i: number; k: number; j: number }, w: number, d: number, floors: number, st: Style, opt: { shop?: boolean; flat?: boolean; open?: boolean; face?: number; /** a flat top nobody goes up to */ lid?: boolean } = {}) {
     const r = this.r, { i, k, j } = at, face = opt.face ?? Math.floor(r() * 4), turned = face > 1, pw = turned ? d : w, pd = turned ? w : d, size = `${pw}x${pd}`;
     const tall = floors > 1 || !!opt.flat;
     this.bid++;
@@ -785,7 +782,7 @@ export class Island {
     const r = rng(9241), near = (x: number, z: number, d: number) => { let n = 0; for (const c of this.chests) if ((c.x - x) ** 2 + (c.z - z) ** 2 < d * d) n++; return n; };
     // where they stand thickest, some become something lying on the floor instead
     const keep: Spot[] = [], all = this.chests.splice(0);
-    for (const c of all) { let n = 0, tight = false; for (const q of keep) { const d = Math.hypot(q.x - c.x, q.z - c.z); if (d < 26) n++; if (d < 7 && Math.abs(q.y - c.y) < 5) tight = true; } n >= 4 || tight ? this.loot.push({ ...c, yaw: 0 }) : keep.push(c); }
+    for (const c of all) { let n = 0, tight = false; for (const q of keep) { const d = Math.hypot(q.x - c.x, q.z - c.z); if (d < 26 && Math.abs(q.y - c.y) < 7) n++; if (d < 7 && Math.abs(q.y - c.y) < 5) tight = true; } n >= 4 || tight ? this.loot.push({ ...c, yaw: 0 }) : keep.push(c); }
     this.chests.push(...keep);
     // indoors
     const homes = new Map<string, Room[]>();
@@ -822,8 +819,19 @@ export class Island {
       if (free(px, pz) && Math.abs(this.heightAt(px, pz) - h) < 0.35) this.prop(pick(r, ['crates', 'sacks', 'casks', 'trunk']), px, Math.min(h, this.heightAt(px, pz)) - 0.04, pz, yaw, 1, pick(r, [0xb98653, 0xa9744a, 0x8a5a3c]));
       if (r() < 0.6) { const a = r() * 6.28, lx = x + Math.cos(a) * 4, lz = z + Math.sin(a) * 4; if (this.cellFree(lx, lz, 0) && free(lx, lz)) this.spot(this.loot, lx, this.heightAt(lx, lz), lz, 0); }
     }
+    // no realm goes short: whoever lands there should find enough to fight with
+    for (const p of POIS) {
+      const R = p.r * 1.05, want = Math.round(p.r * 0.34);
+      let has = 0; for (const c of this.chests) if (Math.hypot(c.x - p.x, c.z - p.z) < R) has++;
+      for (let t = 0; t < 500 && has < want; t++) {
+        const a = r() * 6.28, q = R * Math.sqrt(0.02 + 0.98 * r()), x = p.x + Math.cos(a) * q, z = p.z + Math.sin(a) * q, h = this.heightAt(x, z);
+        if (h < 1.2 || this.slopeAt(x, z) > 0.45 || !this.cellFree(x, z, 0) || near(x, z, t < 300 ? 15 : 10) || !free(x, z) || this.lifts.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + 1.5) || this.lava.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + 8) || this.flows.some((L) => L.some((e) => Math.hypot(e.x - x, e.z - z) < 4))) continue;
+        this.spot(this.chests, x, h, z, Math.floor(r() * 4) * (Math.PI / 2)); has++;
+        const lx = x + Math.cos(a) * 5, lz = z + Math.sin(a) * 5; if (this.cellFree(lx, lz, 0) && free(lx, lz)) this.spot(this.loot, lx, this.heightAt(lx, lz), lz, 0);
+      }
+    }
   }
-  private spot(list: Spot[], x: number, y: number, z: number, yaw: number) {
+  spot(list: Spot[], x: number, y: number, z: number, yaw: number) {
     list.push({ x, y, z, yaw });
   }
   private prop(t: string, x: number, y: number | null, z: number, yaw: number, s: number, tint = 0xffffff) {
@@ -838,7 +846,7 @@ export class Island {
   private places() {
     const r = this.r;
     for (const p of POIS) {
-      const st = STYLES[p.kind];
+      const st = STYLES[p.kind] ?? STYLES[ALIKE[p.kind]];
       this.now = p.kind;
       const build = (n: number, w: [number, number], d: [number, number], fl: [number, number], opt: Parameters<Island['house']>[5] & { gap?: number; rmin?: number } = {}) => {
         for (let q = 0; q < n; q++) {
@@ -868,19 +876,33 @@ export class Island {
         for (let q = 0; q < 12; q++) this.scatterProp(p, pick(r, ['crate', 'barrel', 'net', 'crate']), 8, 50, [0xb98653, 0xa9744a]);
       } else if (p.kind === 'farm') {
         const m = p.id === 'mill' ? 3 : 1;
-        for (let q = 0; q < m; q++) {
-          const at = this.room(p, 3, 3, 2, 8);
-          if (at) this.prop('mill', (at.i + 1.5) * G - HALF, at.j * H - 0.06, (at.k + 1.5) * G - HALF, r() * 6, 1, 0xf3ead8), this.spot(this.chests, (at.i + 1.5) * G - HALF + 4.4, at.j * H - 0.06, (at.k + 1.5) * G - HALF, 1.57);
+        for (const [x, z, s] of [[-34, -26, 1], [30, -34, 1.15], [2, 42, 0.95]]) {
+          const at = this.claimAt(p.x + x, p.z + z, 4, 4), y = at.j * H - 0.06;
+          this.prop('towermill', p.x + x, y, p.z + z, 0, s, 0xffffff); this.props.push({ t: 'millsail', x: p.x + x, y: y + 18 * s, z: p.z + z + 6.9 * s, yaw: 0, s, tint: 0xffffff });
+          this.lifts.push({ x: p.x + x, z: p.z + z, r: 1.6, y0: y, y1: y + 9.6 * s }); this.spot(this.chests, p.x + x + 5 * s, y + 7.4 * s + 0.02, p.z + z + 4 * s, 0); this.spot(this.loot, p.x + x, y + 0.12, p.z + z + 3, 0);
         }
-        build(2, [4, 4], [4, 6], [2, 2], { open: true, gap: 2 });
-        build(5, [2, 3], [2, 3], [1, 2]);
+        for (const [x, z] of [[-10, -12], [-2, -14], [-6, -5], [44, 6], [50, 12]]) { const at = this.claimAt(p.x + x, p.z + z, 2, 2); this.prop('silo', p.x + x, at.j * H - 0.06, p.z + z, 0, 1); }
+        build(3, [4, 4], [5, 6], [2, 2], { open: true, gap: 2 });
+        build(5, [3, 3], [2, 3], [1, 2]);
         for (let q = 0; q < 16; q++) this.scatterProp(p, pick(r, ['hay', 'hay', 'cart', 'crate', 'barrel']), 8, 62, [0xd9b45c]);
-      } else if (p.kind === 'light') {
-        const at = this.claimAt(p.x + 6, p.z - 4, 4, 4);
-        this.prop('lighthouse', p.x + 6, at.j * H - 0.06, p.z - 4, 0, 1);
-        this.spot(this.chests, p.x + 6, at.j * H - 0.06, p.z + 4.5, 0);
-        build(4, [2, 3], [2, 3], [1, 2]);
-        for (let q = 0; q < 5; q++) this.scatterProp(p, pick(r, ['crate', 'barrel', 'boat']), 10, 34, [0xb98653]);
+      } else if (p.kind === 'suburb') {
+        // a street with a bend in it, houses down both sides, lawns in front
+        for (const [row, z] of [[0, -30], [1, 0], [2, 32]]) for (let n = -3; n <= 3; n++) {
+          if (row === 1 && Math.abs(n) < 1) continue;
+          const w = n % 2 ? 3 : 4, i = Math.round((p.x + n * 17 + (row - 1) * 4 + HALF) / G - w / 2), k = Math.round((p.z + z + HALF) / G - 1.5);
+          if (!this.fits(i, k, w, 3, 0)) continue;
+          this.house(this.claim(i, k, w, 3), w, 3, (n + row) % 3 ? 2 : 1, { ...st, roof: 'tiles' }, { face: row === 2 ? 0 : 1 });
+        }
+        { const c = this.claimAt(p.x, p.z, 3, 3); this.prop('fountain', p.x, c.j * H - 0.06, p.z, 0, 0.8); }
+        this.jetty(TARN[0] - 19, TARN[1] - 28);
+      } else if (p.kind in REALMS) {
+        raise(this, p, st, r);
+        if (p.kind === 'light') build(3, [2, 3], [2, 3], [1, 2], { rmin: 18 });
+        if (p.kind === 'souk') build(5, [3, 4], [3, 4], [2, 3], { flat: true, shop: true, rmin: 52 });
+        if (p.kind === 'court') build(6, [3, 4], [3, 3], [1, 1], { rmin: 34 });
+        if (p.kind === 'levi') build(3, [3, 4], [4, 5], [1, 2], { open: true, rmin: 40 });
+        if (p.kind === 'colossus') build(3, [2, 3], [2, 3], [1, 1], { rmin: 48 });
+        if (p.kind === 'star') this.fallen = p;
       } else if (p.kind === 'works') {
         build(2, [4, 4], [6, 7], [2, 2], { open: true, flat: true });
         build(3, [3, 4], [3, 4], [1, 2], { flat: true });
@@ -962,7 +984,7 @@ export class Island {
     this.now = 'croft';
     // a few lone crofts and watchtowers out between the places
     let made = 0;
-    for (let t = 0; t < 1500 && made < 38; t++) {
+    for (let t = 0; t < 1500 && made < 18; t++) {
       const x = (r() - 0.5) * 1075, z = (r() - 0.5) * 1075;
       if (Object.values(this.lands(x, z)).some((v) => v > 0.3) || POIS.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 34) || this.heightAt(x, z) < 4) continue;
       const fake: Poi = { id: '', name: '', x, z, r: 4, kind: '' };
@@ -1003,9 +1025,15 @@ export class Island {
     this.town = [at.i, at.k];
     const road = (a: number) => a === 8 || a === 9 || a === 16 || a === 17;
     for (let b = 0; b < n; b += 2) for (let a = 0; a < n; a += 2) { const u = road(a), v = road(b); this.prop(u && v ? 'crossing' : u || v ? 'street' : 'paving', X(a + 1), y, Z(b + 1), v && !u ? Math.PI / 2 : 0, 1); }
-    this.prop('beam', X(13), y, Z(13), 0, 1);
-    for (const [a, b] of [[10.8, 10.8], [15.2, 15.2]]) this.spot(this.chests, X(a), y + 0.06, Z(b), a < 13 ? Math.PI * 0.25 : -Math.PI * 0.75);
-    const lots: [number, number, number, number, number][] = [[1, 1, 5, 5, 5], [1, 11, 5, 4, 4], [1, 19, 5, 5, 3], [11, 1, 4, 5, 3], [11, 19, 4, 5, 6], [19, 1, 5, 5, 4], [19, 11, 5, 4, 5], [19, 19, 5, 5, 3]];
+    // glass towers with terraces, and a lift of wind up the outside of each
+    const tower = (t: string, a: number, b: number, s: number, ups: [number, number, number, number][], tops: [number, number, number][]) => { this.prop(t, X(a), y + 0.06, Z(b), 0, s); for (const [x, z, y0, y1] of ups) this.lifts.push({ x: X(a) + x * s, z: Z(b) + z * s, r: 1.9, y0: y + y0 * s, y1: y + y1 * s }); for (const [x, z, h] of tops) this.spot(r() < 0.6 ? this.chests : this.loot, X(a) + x * s, y + 0.1 + h * s, Z(b) + z * s, 0); };
+    tower('sky1', 13, 13, 0.96, [[14.6, 0, 0, 50], [-10.6, 0, 46, 88], [7.7, 0, 84, 116]], [[10.5, 5, 46], [-10.5, -6, 46], [0, 10.6, 46], [7.6, 4, 84], [-7.6, -3, 84], [4, 4, 112], [5, 0, 0.2]]);
+    tower('sky2', 22, 22, 1, [[12.4, 0, 0, 43], [-9.4, 0, 40, 69]], [[0, 9.2, 40], [0, -7.6, 66], [4, 0, 78]]);
+    tower('sky3', 4, 22, 0.95, [[15.8, 0, 0, 21], [12.4, 0, 18, 35], [9.4, 0, 32, 49], [6.4, 0, 46, 61]], [[12.6, 6, 18], [-12.6, 0, 18], [9.6, 4, 32], [-6.6, 3, 46], [0, 0, 58]]);
+    tower('sky4', 4, 4, 0.9, [[0, 8.8, 0, 47], [18, 0, 0, 59], [-18, 0, 0, 71]], [[0, 0, 45], [11, 0, 56], [-11, 0, 68], [2, 0, 41]]);
+    tower('sky2', 22, 4, 0.72, [[12.6, 0, 0, 44]], [[0, 9.2, 40]]);
+    this.props.push({ t: 'holo', x: X(13), y: y + 34, z: Z(4), yaw: 0, s: 1.2, tint: 0xffffff }, { t: 'holo', x: X(4), y: y + 30, z: Z(13), yaw: 1, s: 0.9, tint: 0xffffff });
+    const lots: [number, number, number, number, number][] = [[1, 11, 5, 4, 4], [11, 1, 4, 5, 3], [11, 19, 4, 5, 6], [19, 11, 5, 4, 5]];
     const glow = [0xff4fa0, 0x35e0ff, 0xffd24a, 0x9a6aff, 0x5aff9a];
     for (const [a, b, w, d, f] of lots) {
       const face = a < 8 ? 3 : a > 16 ? 2 : b < 8 ? 1 : 0, o = { i: at.i + a, k: at.k + b, j: at.j };
@@ -1049,7 +1077,7 @@ export class Island {
     for (let q = 0; q < 14; q++) this.scatterProp(p, 'stonelamp', 8, 42, [0xffffff]);
     for (let q = 0; q < 20; q++) this.scatterProp(p, 'cherry', 12, 48, [0xf6a8c4, 0xf9c3d6, 0xf08fb2, 0xfde0ea]);
   }
-  /** Mosswater: huts on legs above the fen, with boards between them */
+  /** (the old fen village) huts on legs above the fen, with boards between them */
   private marsh(p: Poi, st: Style) {
     const r = this.r, use = (i: number, k: number) => (this.cellUse[k * CELLS + i] = 1), deck = new Set<string>(), huts: { i: number; k: number; w: number; d: number }[] = [], hut = new Set<string>();
     for (let t = 0; t < 400 && huts.length < 9; t++) {
@@ -1081,7 +1109,7 @@ export class Island {
   }
   /** Greywatch Keep: walls you can walk round, a tower at each corner, and the hall */
   private keep(p: Poi, st: Style) {
-    const n = 10, at = this.claimAt(p.x, p.z, n, n), { i, k, j } = at, t = st.tints[0], y = j * H - 0.06, mid = n >> 1;
+    const n = 18, at = this.claimAt(p.x, p.z, n, n), { i, k, j } = at, t = st.tints[0], y = j * H - 0.06, mid = n >> 1;
     const X = (a: number) => (i + a) * G - HALF, Z = (b: number) => (k + b) * G - HALF;
     for (let a = 0; a < n; a++) for (let f = 0; f < 3; f++) {
       const gate = f === 0 && (a === mid || a === mid - 1), v = f === 2 ? 'crenel' : gate ? 'arch' : f === 1 && a % 3 === 1 ? 'window' : 'solid';
@@ -1094,12 +1122,15 @@ export class Island {
     for (let a = 0; a < n; a++) for (const [x, z] of [[a, 0], [a, n - 1], [0, a], [n - 1, a]]) this.put('floor', i + x, j + 2, k + z, 0, 'stone', 'solid', 0xc9c3b2);
     for (const [x, s] of [[1, 1], [n - 2, 3]]) { const g = s === 1 ? 1 : -1; this.put('ramp', i + x, j, k + n - 2, s, 'stone', 'stair', 0xc9c3b2); this.put('ramp', i + x + g, j + 1, k + n - 2, s, 'stone', 'stair', 0xc9c3b2); this.put('floor', i + x + g * 2, j + 2, k + n - 2, 0, 'stone', 'solid', 0xc9c3b2); }
     for (const a of [0, n]) for (const b of [0, n]) this.prop('turret', X(a), y, Z(b), 0, 1, a === b ? 0x5a4a6a : 0x4d6474);
-    this.house({ i: i + 3, k: k + 2, j }, 4, 4, 3, st, { flat: true, face: 1 });
-    for (const [a, b, yaw, on] of [[3.5, 6.04, 0, `w0,${i + 3},${j + 1},${k + 6}`], [6.5, 6.04, 0, `w0,${i + 6},${j + 1},${k + 6}`], [mid - 1.5, n + 0.05, 0, `w0,${i + mid - 2},${j + 1},${k + n}`], [mid + 1.5, n + 0.05, 0, `w0,${i + mid + 1},${j + 1},${k + n}`]] as [number, number, number, string][]) this.props.push({ t: 'banner', x: X(a), y: (j + 1) * H - 0.1, z: Z(b), yaw, s: 1, tint: 0xa8322a, on });
-    for (const [a, b] of [[1.5, 3.5], [8.5, 3.5]]) this.spot(this.chests, X(a), j * H, Z(b), a < 5 ? Math.PI / 2 : -Math.PI / 2);
-    for (const [q, a, b] of [['cannon', 2, 0.6], ['cannon', 7.5, 0.6], ['cannon', 0.6, 5]] as [string, number, number][]) this.props.push({ t: q, x: X(a), y: (j + 2) * H, z: Z(b), yaw: a < 1 ? -Math.PI / 2 : Math.PI, s: 1, tint: 0xffffff, on: `f,${i + Math.floor(a)},${j + 2},${k + Math.floor(b)}` });
-    for (let q = 0; q < 4; q++) this.prop(['dummy', 'dummy', 'barrel', 'crate'][q], X(2.2 + q * 1.8), y + 0.05, Z(7.2), 0, 1, 0xb98653);
-    for (let q = 0; q < 5; q++) this.scatterProp(p, 'pavilion', 27, 42, [0xd9573f, 0x3f5f9c, 0xe6b23e]);
+    this.prop('donjon', X(9), y + 0.02, Z(8), 0, 1);
+    this.lifts.push({ x: X(9), z: Z(8), r: 1.9, y0: y, y1: y + 37 });
+    for (const [h, q] of [[0, 5.6], [8, 5.6], [16, 7.6], [25, 4], [34, 5.4]]) this.spot(this.chests, X(9) + q, y + h + 0.05, Z(8) - (h === 16 ? 3 : q), 0), this.spot(this.loot, X(9) - q, y + h + 0.05, Z(8) + (h === 16 ? 3 : q), 0);
+    // the bailey: a hall and a smithy against the walls, and somewhere to practise
+    this.house({ i: i + 2, k: k + 12, j }, 4, 3, 2, st, { face: 2 }); this.house({ i: i + 12, k: k + 12, j }, 4, 3, 2, st, { face: 3 });
+    for (const [a, yaw] of [[mid - 1.5, 0], [mid + 1.5, 0]]) this.props.push({ t: 'banner', x: X(a), y: (j + 1) * H, z: Z(n) + 0.2, yaw, s: 1, tint: pick(this.r, [0xd9573f, 0x3f5f9c]), on: `w0,${i + Math.floor(a)},${j + 1},${k + n}` });
+    for (const [q, a, b] of [['cannon', 3, 0.6], ['cannon', 9, 0.6], ['cannon', 15, 0.6], ['cannon', 0.6, 6]] as [string, number, number][]) this.props.push({ t: q, x: X(a), y: (j + 2) * H, z: Z(b), yaw: a < 1 ? -Math.PI / 2 : Math.PI, s: 1, tint: 0xffffff, on: `f,${i + Math.floor(a)},${j + 2},${k + Math.floor(b)}` });
+    for (let q = 0; q < 6; q++) this.prop(['dummy', 'dummy', 'barrel', 'crate', 'dummy', 'cart'][q], X(4 + q * 1.9), y + 0.05, Z(15.6 - (q % 2)), 0, 1, 0xb98653);
+    for (let q = 0; q < 5; q++) this.scatterProp(p, 'pavilion', 44, 58, [0xd9573f, 0x3f5f9c, 0xe6b23e]);
   }
   /** Starfall: the hole, what fell in it, rocks that won't come down, and somebody's telescope on the rim */
   private star(p: Poi, st: Style) {
@@ -1118,15 +1149,13 @@ export class Island {
     if (!p) return;
     const y = this.heightAt(p.x, p.z);
     this.put2('meteor', p.x, y, p.z, 0.4, 0xffffff);
-    for (const h of this.hover) this.props.push({ t: 'floatrock', x: h.x, y: y + h.y, z: h.z, yaw: h.x, s: h.s, tint: 0xffffff });
-    const top = this.hover[this.hover.length - 1];
-    this.spot(this.chests, top.x, y + top.y + 0.02, top.z, 0);
-    for (const c of this.chests) if (c.y === 0) c.y = this.heightAt(c.x, c.z);
+    for (const c of this.chests) if (Math.abs(c.y) < 0.05) c.y = this.heightAt(c.x, c.z);
+    for (const L of this.flows) for (const q of L) q.y = this.heightAt(q.x, q.z) + 0.22;
   }
-  private claimAt(x: number, z: number, w: number, d: number) {
+  claimAt(x: number, z: number, w: number, d: number) {
     return this.claim(Math.round((x + HALF) / G - w / 2), Math.round((z + HALF) / G - d / 2), w, d);
   }
-  private scatterProp(p: Poi, t: string, a: number, b: number, tints: number[]) {
+  scatterProp(p: Poi, t: string, a: number, b: number, tints: number[]) {
     this.late.push({ p, t, a, b, tints });
   }
   private pier(p: Poi) {
@@ -1212,18 +1241,24 @@ export class Island {
             }
         }
     const mix3 = (a: number[], b: number[], t: number) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
-    const lush = [104, 142, 52], gold = [164, 150, 74], deep = [66, 106, 56], purple = [142, 92, 130], teal = [82, 132, 78];
+    const lush = [112, 168, 54], gold = [150, 176, 66], deep = [70, 128, 56], purple = [142, 92, 130], teal = [86, 152, 74];
+    // what changes slowly is worked out every four metres and read off between
+    const C = 4, W = SIZE / C + 2, slow = (f: (x: number, z: number) => number) => { const g = new Float32Array(W * W); for (let b = 0; b < W; b++) for (let a = 0; a < W; a++) g[b * W + a] = f(a * C - HALF, b * C - HALF); return (x: number, z: number) => { const u = (x + HALF) / C, v = (z + HALF) / C, i = u | 0, k = v | 0, s = u - i, t = v - k, q = k * W + i; return (g[q] * (1 - s) + g[q + 1] * s) * (1 - t) + (g[q + W] * (1 - s) + g[q + W + 1] * s) * t; }; };
+    const N1 = slow((x, z) => fbm(x / 90, z / 90, 3, 50)), WOOD = slow((x, z) => this.woodland(x, z)), MOOR = slow((x, z) => fbm(x / 60, z / 60, 3, 52)), TEAL = slow((x, z) => fbm(x / 40, z / 40, 2, 53)), streets = POIS.filter((p) => p.kind === 'cog' || p.kind === 'harbour');
     for (let b = 0; b < SIZE; b++)
       for (let a = 0; a < SIZE; a++) {
-        const x = a - HALF + 0.5, z = b - HALF + 0.5, o = (b * SIZE + a) * 4, hh = this.heightAt(x, z), sl = this.slopeAt(x, z);
-        const n1 = fbm(x / 90, z / 90, 3, 50), n2 = fbm(x / 17, z / 17, 3, 51);
+        const x = a - HALF + 0.5, z = b - HALF + 0.5, o = (b * SIZE + a) * 4, hh = this.heightAt(x, z);
+        // (out under the sea there's only sand)
+        if (hh < -6) { this.splat[o + 1] = 255; this.tone[o] = 112; this.tone[o + 1] = 168; this.tone[o + 2] = 54; continue; }
+        const sl = this.slopeAt(x, z);
+        const n1 = N1(x, z), n2 = fbm(x / 17, z / 17, 3, 51);
         // forest floor in the woods, heather on the western moor and the shoulders of the Beacon
-        const wood = this.woodland(x, z);
-        const moor = sstep(0.5, 0.64, fbm(x / 60, z / 60, 3, 52) + 0.16 * sstep(-40, -260, x / K) + 0.14 * sstep(16, 34, hh) - 0.1);
+        const wood = WOOD(x, z);
+        const moor = sstep(0.5, 0.64, MOOR(x, z) + 0.16 * sstep(-40, -260, x / K) + 0.14 * sstep(16, 34, hh) - 0.1);
         let town = 0;
-        for (const p of POIS) {
+        for (const p of streets) {
           const d = Math.hypot(x - p.x, z - p.z) + (n2 - 0.5) * 26;
-          if (p.kind === 'town' || p.kind === 'hamlet') town = Math.max(town, (p.kind === 'town' ? 1 : 0.8) * (1 - sstep(p.r * 0.46, p.r * 0.7, d)));
+          if (p.kind === 'cog') town = Math.max(town, 1 * (1 - sstep(p.r * 0.46, p.r * 0.7, d)));
           else if (p.kind === 'harbour' || p.kind === 'works' || p.kind === 'depot' || p.kind === 'pit') town = Math.max(town, 0.9 * (1 - sstep(p.r * 0.36, p.r * 0.62, d)));
         }
         // (beaches are for the sea: up a river there's only a strip of it at the water's edge)
@@ -1235,9 +1270,9 @@ export class Island {
         this.splat[o + 2] = wood * 255 * (1 - sand) * (1 - brook);
         this.splat[o + 3] = town * (1 - sand) * 255;
         let c = mix3(lush, gold, sstep(0.46, 0.66, n1));
-        c = mix3(c, teal, sstep(0.55, 0.7, fbm(x / 40, z / 40, 2, 53)) * 0.5);
+        c = mix3(c, teal, sstep(0.55, 0.7, TEAL(x, z)) * 0.5);
         c = mix3(c, deep, wood * 0.8);
-        c = mix3(c, purple, moor * (1 - wood) * (0.35 + 0.65 * sstep(0.42, 0.6, n2)) * 0.95);
+        c = mix3(c, purple, moor * (1 - wood) * sstep(0.5, 0.62, n2) * 0.22);
         const v0 = 0.9 + n2 * 0.24, L = this.lands(x, z);
         let bare = 1;
         if (L.snow) (c = mix3(c, [238, 243, 250], sstep(0.35, 0.6, L.snow + (n2 - 0.5) * 0.3))), (bare *= 1 - sstep(0.25, 0.55, L.snow));
@@ -1245,6 +1280,11 @@ export class Island {
         if (L.marsh) (c = mix3(c, hh < 0.6 ? [58, 70, 44] : [86, 112, 58], L.marsh)), (this.splat[o + 1] *= 1 - L.marsh);
         if (L.petal) c = mix3(c, n2 > 0.58 ? [226, 158, 178] : [112, 158, 74], L.petal * 0.9);
         if (L.ash) (c = mix3(c, [74, 64, 88], L.ash)), (bare *= 1 - L.ash * 0.9), (this.splat[o + 2] *= 1 - L.ash);
+        if (L.burn) { const k = sstep(0.25, 0.6, L.burn + (n2 - 0.5) * 0.3), d = Math.hypot(x - 450, z - 190); (c = mix3(c, d < 34 ? [96, 40, 26] : n2 > 0.56 ? [92, 80, 84] : [62, 54, 60], k)), (bare *= 1 - k), (this.splat[o + 2] *= 1 - k); }
+        if (L.prism) (c = mix3(c, n2 > 0.55 ? [122, 108, 196] : [64, 150, 158], L.prism)), (bare *= 1 - L.prism * 0.6), (this.splat[o + 2] *= 1 - L.prism);
+        if (L.candy) (c = mix3(c, n2 > 0.56 ? [246, 168, 206] : n1 > 0.52 ? [168, 226, 168] : [140, 212, 150], L.candy * 0.92)), (this.splat[o + 2] *= 1 - L.candy);
+        if (L.elder) c = mix3(c, n2 > 0.55 ? [96, 164, 66] : [44, 118, 62], L.elder * 0.9);
+        if (L.autumn) c = mix3(c, n2 > 0.55 ? [206, 128, 48] : [176, 150, 62], L.autumn * 0.85);
         // the city's own streets, as they show on the map
         const ci = Math.floor((x + HALF) / G) - this.town[0], ck = Math.floor((z + HALF) / G) - this.town[1];
         if (ci >= 0 && ck >= 0 && ci < 26 && ck < 26) { const st = [8, 9, 16, 17].includes(ci) || [8, 9, 16, 17].includes(ck); (c = st ? [66, 73, 82] : [170, 177, 182]), (bare = 0), (this.splat[o] = this.splat[o + 2] = 0); }
@@ -1272,7 +1312,7 @@ export class Island {
   // ------------------------------------------------------------------------------- what grows
   private wild() {
     const r = this.r;
-    const ok = (x: number, z: number, pad = 1) => this.cellFree(x, z, pad) && this.splatAt(x, z, 0) < 0.42 && this.splatAt(x, z, 3) < 0.4;
+    const ok = (x: number, z: number, pad = 1) => this.cellFree(x, z, pad) && this.splatAt(x, z, 0) < 0.42 && this.splatAt(x, z, 3) < 0.4 && !this.lifts.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + 2.6);
     for (const l of this.late) {
       for (let t = 0; t < 30; t++) {
         const a = r() * 6.283, q = lerp(l.a, l.b, r()), x = l.p.x + Math.cos(a) * q, z = l.p.z + Math.sin(a) * q;
@@ -1283,7 +1323,7 @@ export class Island {
       }
     }
     // trees on a jittered grid: pines high and north, broadleaf inland, wind-bent birch on the moor
-    const leaf = [0x7fa03c, 0x95a83e, 0xc9a13a, 0xd98a34, 0x6f9a46, 0xb7b04a], pine = [0x3f7a5a, 0x4b8460, 0x36705c], birch = [0xe0b64a, 0xd9cf63, 0xe89a45];
+    const leaf = [0x6fb23e, 0x86c04a, 0x5fa03c, 0x9cc84a, 0x79b548], pine = [0x3f8a5a, 0x4b9460, 0x36805c], birch = [0xa9cf52, 0xc4d65a, 0x8fc04a], fall = [0xe08a2e, 0xd9602a, 0xe8b23e, 0xc9482e];
     for (let gz = -HALF + 24; gz < HALF - 24; gz += 7)
       for (let gx = -HALF + 24; gx < HALF - 24; gx += 7) {
         const x = gx + (r() - 0.5) * 6.2, z = gz + (r() - 0.5) * 6.2, h = this.heightAt(x, z);
@@ -1299,6 +1339,10 @@ export class Island {
         if ((L.snow ?? 0) > 0.4) { this.prop('pine', x, h - 0.15, z, r() * 6.28, 0.85 + size * 0.8, pick(r, [0xdbe8f0, 0xc3d8e2, 0x8fb5b0])); continue; }
         if ((L.petal ?? 0) > 0.3) { this.prop('cherry', x, h - 0.1, z, r() * 6.28, 0.9 + size * 0.5, pick(r, [0xf6a8c4, 0xf9c3d6, 0xf08fb2, 0xfde0ea])); continue; }
         if ((L.marsh ?? 0) > 0.3) { if (size > 0.5) this.prop('mangrove', x, h, z, r() * 6.28, 0.85 + size * 0.4, 0xffffff); continue; }
+        if ((L.burn ?? 0) > 0.2 || (L.prism ?? 0) > 0.45) continue;
+        if ((L.candy ?? 0) > 0.35) { if (size > 0.45) this.prop(kind < 0.5 ? 'cherry' : 'oak', x, h - 0.1, z, r() * 6.28, 0.8 + size * 0.4, pick(r, [0xffb0d4, 0x9fe6cf, 0xc9b0ff, 0xffe08a])); continue; }
+        if ((L.elder ?? 0) > 0.35) { this.prop(kind < 0.55 ? 'pine' : 'oak', x, h - 0.15, z, r() * 6.28, 1.15 + size * 0.95, pick(r, [0x2f8a4c, 0x3f9a55, 0x57ad4a])); continue; }
+        if ((L.autumn ?? 0) > 0.35) { this.prop(kind < 0.3 ? 'birch' : 'oak', x, h - 0.15, z, r() * 6.28, 0.8 + size * 0.7, pick(r, fall)); continue; }
         if (kind < north) this.prop('pine', x, h - 0.15, z, r() * 6.28, 0.8 + size * 0.75, pick(r, pine));
         else if (kind > 0.8) this.prop('birch', x, h - 0.1, z, r() * 6.28, 0.8 + size * 0.5, pick(r, birch));
         else this.prop('oak', x, h - 0.15, z, r() * 6.28, 0.75 + size * 0.65, pick(r, leaf));
@@ -1310,6 +1354,8 @@ export class Island {
       if ((L.desert ?? 0) > 0.4) { if (q < 0.22) this.prop('cactus', x, h - 0.1, z, r() * 6, 0.7 + r() * 0.7); else if (q < 0.4) this.prop('rock', x, h - 0.25, z, Math.floor(r() * 4) * 1.5708, 0.6 + r() * 1.8, pick(r, [0xe0b27c, 0xd99a72])); else if (q < 0.5) this.prop('palm', x, h - 0.15, z, r() * 6.28, 0.9 + r() * 0.4, 0x86a648); continue; }
       if ((L.snow ?? 0) > 0.45 && q < 0.5) { if (q < 0.14) this.prop('icicle', x, h, z, r() * 6, 0.7 + r() * 0.7); else if (q < 0.3) this.prop('bush', x, h - 0.1, z, r() * 6.28, 0.7 + r() * 0.6, 0xdfeaf2); continue; }
       if ((L.ash ?? 0) > 0.3) { if (q < 0.7) this.prop('shard', x, h, z, r() * 6, 0.5 + r() * 0.8, pick(r, [0xb48aff, 0x8a7aff, 0xe08aff])); continue; }
+      if ((L.burn ?? 0) > 0.35) { if (q < 0.3 && sl < 0.8) this.prop('rock', x, h - 0.3, z, Math.floor(r() * 4) * 1.5708, 0.7 + r() * 2.2, pick(r, [0x5a5058, 0x6a5e66, 0x4a4248])); continue; }
+      if ((L.prism ?? 0) > 0.35) { if (q < 0.4) this.prop('shard', x, h, z, r() * 6, 0.5 + r() * 1.1, pick(r, [0x46e0d2, 0xe46cf0, 0x6b8cff])); continue; }
       if ((L.marsh ?? 0) > 0.4 && q < 0.2) { this.prop('toadstool', x, h, z, r() * 6, 0.35 + r() * 0.9, pick(r, [0xd9573f, 0xe6893e, 0x9a5ab8])); continue; }
       if (q < 0.5) {
         if (h > 3 && sl < 0.6) this.prop('bush', x, h - 0.1, z, r() * 6.28, 0.7 + r() * 0.8, pick(r, [0x7c9a44, 0x8f9f48, 0xa45f93, 0x6f9350]));
@@ -1596,11 +1642,8 @@ export class Island {
     };
     const add = (t: string, x: number, z: number, yaw: number, tint = 0xffffff, R = 0.8, y?: number) => { const q = key(x, z); (taken.get(q) ?? taken.set(q, []).get(q)!).push([x, z, R]); this.put2(t, x, y ?? this.heightAt(x, z), z, yaw, tint); };
     const road = (x: number, z: number) => this.splatAt(x, z, 0) > 0.5;
-    // the square, dressed for a fair
-    const C = POIS[1];
-    for (const [x, z, a] of [[0, -6, 0], [0, 6, 0], [-6, 0, Math.PI / 2], [6, 0, Math.PI / 2]]) this.put2('bunting', C.x + x, this.heightAt(C.x + x, C.z + z), C.z + z, a, 0xffffff);
     for (const p of POIS) {
-      const town = p.kind === 'town' || p.kind === 'harbour' || p.kind === 'hamlet', grow = p.kind === 'farm' || p.kind === 'village' || p.kind === 'light' || p.kind === 'lodge' || p.kind === 'grange' || p.kind === 'post' || p.kind === 'cove';
+      const town = p.kind === 'cog' || p.kind === 'harbour' || p.kind === 'suburb', grow = p.kind === 'farm' || p.kind === 'suburb' || p.kind === 'light' || p.kind === 'lodge' || p.kind === 'grange' || p.kind === 'post' || p.kind === 'cove';
       // the vines, in rows across the slope on the sunny side
       if (p.kind === 'grange') for (let row = -7; row <= 7; row++) for (let n = 0; n < 26; n++) {
         const x = p.x + p.r * 0.55 + n * 2.1, z = p.z + row * 3.4 + (n % 2) * 0.15, h = this.heightAt(x, z);
@@ -1608,7 +1651,7 @@ export class Island {
         (taken.get(key(x, z)) ?? taken.set(key(x, z), []).get(key(x, z))!).push([x, z, 0.5]);
         this.prop('bush', x, h - 0.12, z, r() * 6.28, 0.62 + r() * 0.14, n % 7 === 3 ? 0x8a4f93 : pick(r, [0x6f9a46, 0x7fa03c, 0x5f8a4a]));
       }
-      const OWN: Record<string, string[]> = { frost: ['sled', 'snowman', 'skis', 'logs', 'icicle', 'barrel', 'crate'], souk: ['urns', 'carpets', 'shade', 'urns', 'sacks', 'stall', 'cart', 'cactus'], city: ['auto', 'hydrant', 'bench', 'tub'], fair: ['stall', 'balloons', 'bench', 'stall', 'tub', 'board', 'balloons'], court: ['stonelamp', 'stonelamp', 'bench', 'bloom', 'tub'], marsh: ['toadstool', 'boat', 'crate', 'barrel', 'net'], keep: ['cannon', 'pavilion', 'dummy', 'barrel', 'crate', 'sacks'], star: ['shard', 'shard', 'crate'] };
+      const OWN: Record<string, string[]> = { cog: ['barrel', 'crate', 'bench', 'casks', 'tub'], forge: ['barrow', 'crate', 'bricks'], reactor: ['crate', 'barrel', 'auto'], prism: ['shard'], colossus: ['rubble', 'grave', 'rubble'], tree: ['logs', 'casks', 'toadstool'], levi: ['net', 'crate', 'casks', 'boat', 'barrel'], topsy: ['tub', 'bench', 'crate'], frost: ['sled', 'snowman', 'skis', 'logs', 'icicle', 'barrel', 'crate'], souk: ['urns', 'carpets', 'shade', 'urns', 'sacks', 'stall', 'cart', 'cactus'], city: ['auto', 'hydrant', 'bench', 'tub'], fair: ['stall', 'balloons', 'bench', 'stall', 'tub', 'board', 'balloons'], court: ['stonelamp', 'stonelamp', 'bench', 'bloom', 'tub'], marsh: ['toadstool', 'boat', 'crate', 'barrel', 'net'], keep: ['cannon', 'pavilion', 'dummy', 'barrel', 'crate', 'sacks'], star: ['shard', 'shard', 'crate'] };
       const bits = OWN[p.kind] ? OWN[p.kind] : town ? ['bench', 'tub', 'tub', 'board', 'crate', 'barrel', 'bench', 'tub', 'casks'] : p.kind === 'works' || p.kind === 'yard' || p.kind === 'pit' || p.kind === 'depot' ? ['barrow', 'casks', 'crate', 'barrel', 'sacks'] : p.kind === 'ruin' ? ['bloom', 'bloom', 'dry'] : ['barrow', 'hive', 'churns', 'tub', 'bench', 'washing', 'scarecrow', 'sacks', 'hive'];
       for (let n = 0, t = 0; n < (town ? 46 : 26) && t < 900; t++) {
         const a = r() * 6.28, q = 8 + r() * p.r * 0.95, x = p.x + Math.cos(a) * q, z = p.z + Math.sin(a) * q, k = pick(r, bits), R = k === 'washing' || k === 'shade' || k === 'pavilion' ? 2.9 : k === 'auto' ? 2 : 1;
@@ -1706,4 +1749,5 @@ export interface Room {
 }
 type Build = (n: number, w: [number, number], d: [number, number], fl: [number, number], opt?: { shop?: boolean; flat?: boolean; open?: boolean; face?: number; gap?: number; rmin?: number }) => void;
 /** which places are laid out by a method of their own */
+const REALMS = { cog: 1, star: 1, frost: 1, tree: 1, marsh: 1, souk: 1, court: 1, forge: 1, levi: 1, fair: 1, light: 1, colossus: 1, reactor: 1, prism: 1, topsy: 1 };
 const NEW = { frost: 'frost', souk: 'souk', city: 'city', fair: 'fair', court: 'court', marsh: 'marsh', keep: 'keep', star: 'star' } as const;

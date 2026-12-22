@@ -7,7 +7,7 @@ import type { Ev, State } from './match.ts';
  * Rooms, browser to browser (src/core/link.ts, with the room server where a network will not allow that). The host's browser
  * runs the match. 'ctl' is reliable JSON (who is in, shots, hits), 'st' is unreliable binary (where everyone is).
  */
-const PREFIX = 'sunny-v1-';
+const PREFIX = 'sunny-v2-';
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 // (these find a browser's public address, enough for nearly every home router; the rest go through link.ts's room server)
 const ICE: RTCIceServer[] = [
@@ -20,7 +20,7 @@ export type Req =
   | { t: 'hello'; name: string; look: Look; gun: GunId }
   | { t: 'gun'; gun: GunId }
   | { t: 'fire'; g: GunId; o: V3; d: V3[]; at: number }
-  | { t: 'chilli'; yaw: number; pitch: number } | { t: 'spoon'; yaw: number };
+  | { t: 'chilli'; yaw: number; pitch: number; hard: number } | { t: 'spoon'; yaw: number };
 export interface Sheet { id: number; name: string; bot: boolean; team: number; look: Look; gun: GunId; state: State; hp: number; x: number; y: number; z: number; k: [number, number, number, number] }
 export type Down =
   | { t: 'welcome'; you: number; map: MapId; mode: ModeId; phase: Ev; people: Sheet[]; items: number[]; nests: number[]; team: [number, number] }

@@ -40,7 +40,7 @@ export const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(
 import { BEAT, EMOTES, EMOTE_IDS, VICTORY } from './emotes.ts';
 import { FIRST, skinOf } from './cast.ts';
 const EMOTE = EMOTE_IDS;
-const HOW: Record<string, string> = { skiff: 'ran down', fall: 'misjudged a drop', squall: 'was taken by the squall', blast: 'blew away', thorn: 'caught out', axe: 'chopped', '': 'sent home' };
+const HOW: Record<string, string> = { skiff: 'ran down', fall: 'misjudged a drop', fire: 'went into the fire', squall: 'was taken by the squall', blast: 'blew away', thorn: 'caught out', axe: 'chopped', '': 'sent home' };
 
 export class Game {
   r: THREE.WebGLRenderer;
@@ -2090,6 +2090,22 @@ export class Game {
     }
     return hum;
   }
+  private landK: Partial<Record<string, number>> = {};
+  private landT = 0;
+  /** what's in the air of each country: snow, embers, spores, petals, motes of light */
+  private airs(dt: number) {
+    const c = this.cam.position, I = this.w.isl;
+    if ((this.landT -= dt) < 0) (this.landT = 0.4), (this.landK = I.lands(c.x, c.z));
+    const L = this.landK, R = () => Math.random() - 0.5, some = (n: number, f: () => void) => { for (let k = n * dt * this.fx.scale; k > 0; k--) if (Math.random() < k) f(); }, at = (w: number, y: number) => ({ x: c.x + R() * w, y: c.y + y, z: c.z + R() * w });
+    if (L.snow) some(46 * L.snow, () => this.fx.add({ ...at(34, 5 + Math.random() * 6), vx: 0.8 + R(), vy: -1.7 - Math.random(), vz: R(), life: 5, s0: 0.045, s1: 0.045, kind: 1, r: 1.1, g: 1.15, b: 1.25, a: 0.85 }));
+    if (L.burn) some(34 * L.burn, () => this.fx.add({ ...at(36, -3 + Math.random() * 4), vx: R() * 1.4, vy: 1.1 + Math.random() * 1.6, vz: R() * 1.4, life: 3.4, s0: 0.05, s1: 0.01, kind: 1, r: 5, g: 1.5, b: 0.3, a: 1 }));
+    if (L.marsh) some(20 * L.marsh, () => this.fx.add({ ...at(32, -2 + Math.random() * 5), vx: R() * 0.5, vy: 0.25 + Math.random() * 0.4, vz: R() * 0.5, life: 5, s0: 0.05, s1: 0.09, kind: 1, r: 0.8, g: 2.4, b: 1.6, a: 0.8 }));
+    if (L.ash || L.prism) some(22 * Math.max(L.ash ?? 0, L.prism ?? 0), () => this.fx.add({ ...at(34, -2 + Math.random() * 6), vx: R() * 0.3, vy: 0.5 + Math.random() * 0.5, vz: R() * 0.3, life: 4, s0: 0.03, s1: 0.09, kind: 1, r: L.ash ? 1.8 : 0.7, g: 1.4, b: 2.8, a: 0.9 }));
+    if (L.petal || L.candy) some(14 * Math.max(L.petal ?? 0, L.candy ?? 0), () => this.fx.add({ ...at(34, 4 + Math.random() * 6), vx: 0.9 + R(), vy: -0.9 - Math.random() * 0.5, vz: R(), life: 6, s0: 0.09, s1: 0.09, kind: 7, r: 1, g: 0.62, b: 0.78, a: 0.95, vr: 2 }));
+    if (L.elder || L.autumn) some(8 * Math.max(L.elder ?? 0, L.autumn ?? 0), () => this.fx.add({ ...at(34, 4 + Math.random() * 6), vx: 0.7 + R(), vy: -1.1, vz: R(), life: 6, s0: 0.1, s1: 0.1, kind: 7, r: L.autumn ? 0.95 : 0.45, g: L.autumn ? 0.5 : 0.8, b: 0.2, a: 0.95, vr: 2 }));
+    // and the hill smokes
+    for (const q of I.lava) if (Math.random() < dt * 9 && Math.hypot(q.x - c.x, q.z - c.z) < 700) this.fx.add({ x: q.x + R() * 26, y: q.y + 3, z: q.z + R() * 26, vx: 1.6, vy: 5 + Math.random() * 3, vz: 0.5, life: 9, s0: 5, s1: 22, r: 0.2, g: 0.17, b: 0.18, a: 0.42, drag: 0.15, vr: 0.3 });
+  }
   private carAt(v: Skiff, dt: number) {
     const c = this.cam.position, d = Math.hypot(v.b.x - c.x, v.b.z - c.z);
     let g = this.carM.get(v.id);
@@ -2151,6 +2167,7 @@ export class Game {
       const c = this.cam.position;
       for (let q = 0; q < 2; q++) this.fx.add({ x: c.x + (Math.random() - 0.5) * 16, y: c.y + 6 + Math.random() * 3, z: c.z + (Math.random() - 0.5) * 16, vx: 5, vy: -26, vz: 3, lx: 0.12, ly: -0.65, lz: 0.08, life: 0.45, s0: 0.012, s1: 0.012, kind: 3, r: 0.8, g: 0.85, b: 1.2, a: 0.6, drag: 0 });
     }
+    this.airs(dt);
     this.hurtK = damp(this.hurtK, 0, 1.6, dt);
     if (this.gainT) this.gainT.t -= dt * 0.7;
     this.w.update(dt, this.t, this.cam, new V(watched.b.x, watched.b.y, watched.b.z));

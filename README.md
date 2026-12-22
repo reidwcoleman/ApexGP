@@ -1347,13 +1347,20 @@ to images) in the page; the Fish Book collects them. Angler levels: every metre 
 island, scavenge, harvest timber, chalk and copper, build on a 4 m grid, and outlast a closing squall. Its name, island,
 cast, weapons, art, sounds and music are its own. Solo against bots, or a crew of up to eight friends by code.
 
-- World: `island.ts` makes the whole island from a seed as data (land, eighteen places, roads, buildings as grid pieces, props,
+- World: `island.ts` makes the whole island from a seed as data (land, twenty realms, roads, buildings as grid pieces, props,
   loot); `world.ts` draws it, `solids.ts` collides and casts rays, `structure.ts` holds every piece up (what loses its
   support comes down). `piecekit.ts`, `propkit.ts`, `arms.ts`, `lootkit.ts` are the models, built in code with `geo.ts`.
 - Lands: `LANDS` in `island.ts` says where the snow, desert, marsh, orchard and crater are; `lands(x, z)` gives how much of each
   is anywhere, and the ground, paint, trees and scatter all ask it. Eight places have a method of their own (`NEW`: frost, souk,
   city, fair, court, marsh, keep, star). Their models are in `landmarks.ts` (`SPIN` = what turns), their walls in `farWall()` in
   `piecekit.ts`. A wall skin must not start with b (that means player-built). Snow is ground painted near white.
+- Realms: `realms.ts` lays out each great place (`raise()`, one `case` a kind). Its landmarks are modelled in `tools/kitefall/blender/realms.py`, which writes
+  what stops a body beside the model (`cb` box, `cc` drum, `cr` ramp) into `realmkit.ts`; they can't be broken, and pieces can be built on them. A part name must
+  not be one another prop has already. `isl.lifts` are columns of wind that carry a body up (bots ride them: `wind()` in `bots.ts`), `lava`/`flows` burn and throw,
+  `floaty` is where things weigh less, `falls` and `beams` are only looked at; `effects.ts` draws them all. Mushroom caps bounce unless you crouch.
+  `node tools/kitefall/realms.mjs` rides every lift, tries every chest, and checks caps, fire and building: run it after touching any of it.
+- Pace: `THIN` in `match.ts` is how much of the crowd should be left by the clock; `pace()` scales the damage bots do each other, and how keen they are to
+  fight, to keep near it. Bots land spread over the island, with 50 shield. `node tools/kitefall/pace.mjs` plays a match and prints how it thinned out.
 - Trade: `trade.ts` has what shops sell (from the seed, the shop and how often it has sold, so every browser agrees), workbench
   prices, what can be eaten and who the captains are. `services()` in `island.ts` stands shops, benches, fires, tonic casks and
   strongboxes about. Captains and guards are actors with `npc` set: they don't count in `left` or `teamsLeft`, and a captain
@@ -1370,7 +1377,7 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   building without jumping and fails if any floor, room or chest can't be reached: run it after touching plans, pieces or furniture.
 - The island is 1,792 m across (`SIZE` in `shared.ts`), twice the area it was drawn at: `K = SIZE / 1280` moves everything laid out on the
   old drawing outward, so new fixed positions are either multiplied by `K` or written in today's metres (as the eleven newest places are).
-  `POIS`, `ROADS`, `LANDS` and `BROOKS` in `island.ts` place its 35 places, roads,
+  `POIS`, `ROADS`, `LANDS` and `BROOKS` in `island.ts` place its twenty realms (in today's metres; the first is the harbour, where the lobby stands), roads,
   odd countries and streams. Streams: `brooks()` lays each out (always downhill), `carve()` cuts the beds and is run again after anything
   that levels ground, `wet`/`waterAt()` say where water runs, and `makeStreams()` in `nature.ts` draws them. A road crosses on its own
   embankment with a `culvert` prop each side. `doorsteps()` and the door pads in `applyPads()` keep every outside door clear and level.
@@ -1384,7 +1391,7 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
 - Chests: `spread()` thins heaps (no more than a handful within 26 m), gives nearly every house at least one, and fills open country so that no dry
   land is much over 60 m from one.
 - `node tools/kitefall/net.mjs` waits longer with `SLOW=2`, for a busy machine. A public file whose layout changes gets a new name (players' caches):
-  the kit is `kit2.bin`, gzipped, unpacked in the browser.
+  the kit is `kit3.bin`, gzipped, unpacked in the browser.
 - Emotes: `emotes.ts` lists all sixteen (the list's order is what goes over the network) and holds the ten stepped-out dances as functions
   of time; `Avatar.jig()` performs them. The wheel is in `game.ts` (`strike`, `wheelV`) and `hud.emotes()`.
 - The storm: `PHASES` in `match.ts` is [wait, close, radius, damage a second] for each circle; it closes at a walk (about 2 m/s), and a
@@ -1397,7 +1404,7 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
 - A hundred go out on the ferry (`Game.crowd()`: `prefs.ferry`, else 100, or 60 in lean mode); bots are ids 100 up, `NAMES` in `match.ts`.
 - Places that lie close together share one name on the map: `AREAS` in `island.ts` groups `POIS` (nearest first, at most three, one
   town to a district); `areaAt()` names the district under the minimap.
-- Houses are dressed from a kit modelled in Blender: `blender -b -P tools/kitefall/blender/kit.py` writes `public/kitefall/kit2.bin`
+- Houses are dressed from a kit modelled in Blender: `blender -b -P tools/kitefall/blender/kit.py` writes `public/kitefall/kit3.bin`
   (window frames, shutters, bays, balconies, porches, shopfronts, timbering, laid roofs, corners, dormers, chimneys, sea stacks; each part
   has a near and a far shape and its corner shade baked in). `kit.ts` unpacks it, `facade()` in `piecekit.ts` says which parts a wall
   wears, and `dressUp()` in `island.ts` gives each house its scheme (`PieceSpec.alt`) and hangs corners, drains, signs and dormers on it.
