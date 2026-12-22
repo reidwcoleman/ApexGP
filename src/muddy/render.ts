@@ -40,7 +40,7 @@ export class View {
   private clampCam() { const fl = this.floor / this.k, my = WORLD_H - this.h + fl; this.camX = WORLD_W < this.w ? (WORLD_W - this.w) / 2 : Math.max(0, Math.min(WORLD_W - this.w, this.camX)); this.camY = Math.max(0, Math.min(Math.max(0, my), this.camY)); }
   /** jump straight to the next picture, for the cut between plays */
   /** where the camera wants to be up and down: if the whole field fits, it stays framed with the grass strip below; otherwise it follows */
-  private wantY(m: Match, y: number, vh: number) { if (m.o.user === -1) return 0; const t = vh >= FIELD_H + 64 ? TOP + FIELD_H + 30 - vh : wy(y) - vh * (this.zoom > 1.05 ? 0.56 : 0.63); if (this.intro <= 0) return t; const u = Math.max(0, Math.min(1, 1 - (this.intro - 0.6) / 3)); return t * u * u * (3 - 2 * u); }
+  private wantY(m: Match, y: number, vh: number) { if (m.o.user === -1) return TOP + FIELD_H * 0.62 - vh * 0.5; const t = vh >= FIELD_H + 64 ? TOP + FIELD_H + 30 - vh : wy(y) - vh * (this.zoom > 1.05 ? 0.56 : 0.63); if (this.intro <= 0) return t; const u = Math.max(0, Math.min(1, 1 - (this.intro - 0.6) / 3)); return t * u * u * (3 - 2 * u); }
   /** seconds left of the look round the ground before kickoff */
   intro = 0;
   snapCam(m: Match) { this.zoom = this.zoomFor(m); this.zv = 0; this.vx = 0; this.vy = 0; this.w = this.W / this.zoom; this.h = this.H / this.zoom; const [x, y] = this.aimAt(m), vh = this.h - this.floor / this.k; this.camX = wx(x) - this.w / 2; this.camY = this.wantY(m, y, vh); this.clampCam(); this.w = this.W; this.h = this.H; }
@@ -68,7 +68,7 @@ export class View {
   private phaseDead(m: Match) { return m.phase === 'dead' ? this.deadT : 0; }
   private scene(m: Match, dt: number) {
     if (m.phase !== this.lastPhase) { this.lastPhase = m.phase; this.deadT = 0; } this.deadT += dt;
-    this.time += dt; this.roar = Math.max(0, this.roar - dt * 0.35); this.shake = Math.max(0, this.shake - dt * 14); this.cut = Math.max(0, this.cut - dt); this.flash = Math.max(0, this.flash - dt); this.intro = Math.max(0, this.intro - dt);
+    this.time += dt; this.roar = Math.max(0, this.roar - dt * 0.35); this.shake = Math.max(0, this.shake - dt * 14); this.cut = Math.max(0, this.cut - dt); this.flash = Math.max(0, this.flash - dt); this.intro = Math.max(0, this.intro - dt); if (m.phase === 'live' && this.intro > 0.6) this.intro = 0.6;
     this.ground.update(m, dt); const g = this.g, b = m.ball, G = this.ground, [fx, fy] = this.aimAt(m), vh = this.h - this.floor / this.k, live = m.phase === 'live', om = live ? 5.2 : 3.4, d = Math.min(dt, 0.05);
     this.vx += ((wx(fx) - this.w / 2 - this.camX) * om * om - 2 * om * this.vx) * d; this.vy += ((this.wantY(m, fy, vh) - this.camY) * om * om * 0.8 - 2 * om * this.vy) * d; this.camX += this.vx * dt; this.camY += this.vy * dt; if (!Number.isFinite(this.camX + this.camY)) { this.vx = this.vy = 0; this.camX = wx(fx) - this.w / 2; this.camY = this.wantY(m, fy, vh); } this.clampCam();
     const jig = () => (this.shake > 0.2 ? (Math.random() - 0.5) * this.shake : 0), cx = Math.round(this.camX + jig()), cy = Math.round(this.camY + jig());
@@ -214,6 +214,9 @@ export class View {
   private bolt = 0; private boltX = 0; private boltSeed = 0; private boom = 0; private fogTex: HTMLCanvasElement | null = null; private puffs: { x: number; y: number; a: number }[] = []; private puffT = 0;
   /** soft banks of fog, made once and slid across the picture */
   private fogBank() { if (this.fogTex) return this.fogTex; const [c, q] = canvas(512, 96); for (let i = 0; i < 160; i++) { const x = (i * 97.13) % 512, y = 20 + ((i * 53.7) % 60), r = 10 + ((i * 7) % 22); for (let k = 3; k >= 1; k--) { q.globalAlpha = 0.05; q.fillStyle = '#e8ece6'; q.beginPath(); q.ellipse(x, y, r * k * 0.9, r * k * 0.38, 0, 0, Math.PI * 2); q.fill(); q.beginPath(); q.ellipse(x - 512, y, r * k * 0.9, r * k * 0.38, 0, 0, Math.PI * 2); q.fill(); q.beginPath(); q.ellipse(x + 512, y, r * k * 0.9, r * k * 0.38, 0, 0, Math.PI * 2); q.fill(); } } q.globalAlpha = 1; return (this.fogTex = c); }
+  private streaks = new Map<string, HTMLCanvasElement>();
+  /** one rain streak, drawn once for each length and slant */
+  private streak(len: number, sl: number, wd: number, a: number) { const k = `${len}|${sl}|${wd}|${a}`; let c = this.streaks.get(k); if (!c) { const W = Math.ceil(Math.abs(len * sl)) + wd + 1, [cc, q] = canvas(W, len); q.fillStyle = `rgba(206,222,244,${a})`; for (let i = 0; i < len; i++) q.fillRect(Math.round((len - i) * sl - Math.min(0, len * sl)), i, wd, 1); c = cc; this.streaks.set(k, c); } return c; }
   private weather(m: Match, dt: number, cx: number, cy: number) {
     const g = this.g, X = m.wx, w = this.w, h = this.h, md = (a: number, b: number) => ((a % b) + b) % b, t = this.time, calm = this.calm;
     // gusts come and go on top of the wind
@@ -224,8 +227,8 @@ export class View {
     if (X.rain > 0.02) {
       // three depths of rain: fine and slow far off, long and quick close by
       for (const [n, len, sp, a, wd, dep] of [[170, 3, 300, 0.2, 1, 0.5], [120, 6, 470, 0.32, 1, 0.8], [48, 12, 720, 0.5, 2, 1.25]] as [number, number, number, number, number, number][]) {
-        const N = Math.round(pour * n), sl = (0.2 + wind * 0.04) * dep; g.fillStyle = `rgba(206,222,244,${a})`;
-        for (let i = 0; i < N; i++) { const s = sp + (i % 5) * 40, x = md(i * 97.3 + dep * 400 - t * (60 + wind * 12) * dep - cx * (0.6 + dep * 0.3), w + 40) - 20, y = md(i * 53.7 + dep * 91 + t * s - cy * dep, h + len * 2) - len; for (let k = 0; k < len; k++) g.fillRect(Math.round(x + (len - k) * sl), Math.round(y) + k, wd, 1); }
+        const N = Math.round(pour * n), sl = Math.round((0.2 + wind * 0.04) * dep * 20) / 20, img = this.streak(len, sl, wd, a);
+        for (let i = 0; i < N; i++) { const s = sp + (i % 5) * 40, x = md(i * 97.3 + dep * 400 - t * (60 + wind * 12) * dep - cx * (0.6 + dep * 0.3), w + 40) - 20, y = md(i * 53.7 + dep * 91 + t * s - cy * dep, h + len * 2) - len; g.drawImage(img, Math.round(x + Math.min(0, len * sl)), Math.round(y)); }
       }
       // splashes jump off the turf
       g.fillStyle = 'rgba(220,236,250,.6)'; for (let i = 0; i < pour * 46; i++) { const u = t * 2.6 + i * 0.37, f = u % 1, k = Math.floor(u), x = md(k * 71.7 + i * 131 - cx, w), y = field + md(k * 37.1 + i * 59, FIELD_H + 20), r = Math.round(f * 3.5), up = Math.round(Math.sin(f * Math.PI) * 3); if (y < 0 || y > h) continue; g.fillRect(Math.round(x - r), Math.round(y - up), 1, 1); g.fillRect(Math.round(x + r), Math.round(y - up), 1, 1); if (f < 0.3) g.fillRect(Math.round(x), Math.round(y - 2), 1, 2); }

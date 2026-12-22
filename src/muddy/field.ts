@@ -120,6 +120,7 @@ export class Ground {
   }
   /** boots and bodies wear the grass away: `a` is about 0.01 for a step and 0.16 for a pile-up */
   churn(x: number, y: number, a: number) {
+    a *= 0.3 + 0.7 * Math.max(this.wet, this.cov);
     const cx = wx(x) / 2, cy = (y * YS + 20) / 2, step = a < 0.04, R = step ? 1.9 : 3.5 + a * 34, amp = step ? a * 5 : 0.2 + a * 1.5, x0 = Math.max(0, Math.floor(cx - R * 1.5)), x1 = Math.min(this.ww - 1, Math.ceil(cx + R * 1.5)), y0 = Math.max(0, Math.floor(cy - R)), y1 = Math.min(this.wh - 1, Math.ceil(cy + R));
     for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) { const d = Math.hypot((i - cx) / 1.45, j - cy) / R; if (d < 1) { const k = j * this.ww + i; this.wear[k] = Math.min(1.25, this.wear[k] + amp * (1 - d * d) * (0.35 + soft(i / 2.6, j / 1.9) * 1.1)); } }
     this.repaint(x0 * 2, y0 * 2, (x1 - x0 + 1) * 2, (y1 - y0 + 1) * 2);
