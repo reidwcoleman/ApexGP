@@ -1,0 +1,10 @@
+/** One look at Passo Nero: a browser of its own, a page, a sheet of pictures, gone. Never waits longer than 75 s.
+ *  node tools/passo/view.mjs "q=high&auto=1" out.jpg '[["js to run", ms to wait], ...]'   (SIZE=1280x720 BASE=http://localhost:5377 COLS=2) */
+import { chromium } from 'playwright-core';
+import { execFileSync } from 'node:child_process';
+import { CHROME, ANGLE } from '../chrome.mjs';
+const [q, out, seq] = process.argv.slice(2), [width, height] = (process.env.SIZE ?? '1280x720').split('x').map(Number), BASE = process.env.BASE ?? 'http://localhost:5377'; setTimeout(() => { console.log('TOO SLOW: gave up'); process.exit(1); }, 75000);
+const b = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] }), p = await b.newPage({ viewport: { width, height } }), bad = new Set(); p.on('pageerror', (e) => bad.add('PAGE ' + e.message.slice(0, 500))); p.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !/403|GPU stall/.test(m.text())) bad.add(m.text().slice(0, 1500)); });
+const t = Date.now(); await p.goto(`${BASE}/passo.html?${q}`); await p.waitForSelector('body[data-ready]', { timeout: 45000 }).catch(() => bad.add('NOT READY')); console.log('ready', Date.now() - t, 'ms'); const L = JSON.parse(seq), fs = [];
+for (const [i, [js, ms]] of L.entries()) { const v = await p.evaluate(js); if (v !== undefined && v !== 1) console.log(JSON.stringify(v)); await p.waitForTimeout(ms); const f = `${out}.${i}.jpg`; await p.screenshot({ path: f, type: 'jpeg', quality: 90 }); fs.push(f); }
+await b.close(); execFileSync('python3', ['-c', `import sys\nfrom PIL import Image\nk=int(sys.argv[2]);m=[Image.open(f) for f in sys.argv[3:]]\nw,h=m[0].size;k=min(k,len(m));s=Image.new('RGB',(w*k,h*((len(m)+k-1)//k)))\nfor i,x in enumerate(m): s.paste(x,((i%k)*w,(i//k)*h))\ns.thumbnail((1800,2400));s.save(sys.argv[1],quality=88)`, out, process.env.COLS ?? '2', ...fs]); console.log(bad.size ? [...bad].join('\n') : 'no errors'); process.exit();
