@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mat, url, texture, U } from './lit';
+import { mat, texture, U, get } from './lit';
 import { decode, unzip, type Lump } from './carmesh';
 import type { World } from './world';
 import type { Route } from './path';
@@ -43,7 +43,7 @@ export class Cockpit {
   /** the seat belongs to whichever car is being driven */
   bind(car: Record<string, THREE.IUniform>) { for (const e of this.m.values()) { const u = (e.mesh.material as THREE.ShaderMaterial).uniforms; u.uCar = car.uCar; u.uRoad = car.uRoad; u.uCan = car.uCan; } this.u.uCar = car.uCar; this.u.uRoad = car.uRoad; this.u.uCan = car.uCan; }
   load() { return this.going ??= (async () => {
-    const [info, bin, l] = await Promise.all([fetch(url('cars/cockpit.json')).then((r) => r.json()) as Promise<Info>, unzip('cars/cockpit.binz'), texture('cars/leather.webp', { wrap: true, aniso: 4 })]); l.wrapS = l.wrapT = THREE.MirroredRepeatWrapping; this.u.uLeather.value = l; this.info = info; this.eye.fromArray(info.eye); for (const k in info.parts) this.kit.set(k, decode(bin, info.parts[k]));
+    const [info, bin, l] = await Promise.all([get('cars/cockpit.json').then((r) => r.json()) as Promise<Info>, unzip('cars/cockpit.binz'), texture('cars/leather.webp', { wrap: true, aniso: 4 })]); l.wrapS = l.wrapT = THREE.MirroredRepeatWrapping; this.u.uLeather.value = l; this.info = info; this.eye.fromArray(info.eye); for (const k in info.parts) this.kit.set(k, decode(bin, info.parts[k]));
     for (const [id, k] of [['fix', 'fix'], ['seats', 'seats'], ['wheel', 'wheel'], ['handL', 'hand'], ['handR', 'hand'], ['armL', 'arm'], ['armR', 'arm'], ['w0', 'wiper'], ['w1', 'wiper'], ['driver', 'driver']]) { const m = new THREE.Matrix4(), mesh = new THREE.Mesh(this.kit.get(k)!, mat({ name: 'cabin', vs: VS, fs: FS, u: { ...this.u, uM: { value: m } }, side: THREE.DoubleSide })); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; this.group.add(mesh); this.m.set(id, { mesh, m }); }
     this.paintFace(9000); this.ready = true;
   })(); }

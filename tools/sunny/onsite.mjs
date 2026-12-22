@@ -1,0 +1,13 @@
+// Sunny Side Down on the live site, inside the front page as visitors have it: one opens a room, another walks in. node tools/sunny/onsite.mjs OUT
+import { chromium } from 'playwright-core';
+import fs from 'node:fs';
+import { CHROME, ANGLE } from '../chrome.mjs';
+const out = process.argv[2]; fs.mkdirSync(out, { recursive: true });
+const S = 'https://eplnewshub.com/', b = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle'] });
+const open = async (page, n) => { const p = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage(); p.on('pageerror', (e) => console.log(n, 'pageerror', e.message.slice(0, 200))); p.on('response', (r) => r.status() >= 400 && r.url().includes('sunny') && console.log(n, r.status(), r.url())); await p.goto(S, { waitUntil: 'domcontentloaded' }); await p.evaluate((u) => { document.body.innerHTML = `<iframe id="hub-f" src="${u}" allow="fullscreen; clipboard-write" style="position:fixed;inset:0;width:100%;height:100%;border:0;z-index:9"></iframe>`; }, S + page); await p.waitForTimeout(600); p.f = p.frames().find((f) => f.url().includes(page.split('?')[0])); return p; };
+const t = Date.now(), [g, A, B] = await Promise.all([open('play.html?pick=1', 'games'), open('sunny.html?tier=0', 'host'), open('sunny.html?tier=0', 'guest')]), rdy = (p) => p.f.waitForFunction(() => window.__sun, null, { timeout: 90000 });
+await Promise.all([rdy(A), rdy(B)]); console.log(`loaded in ${((Date.now() - t) / 1000).toFixed(1)} s`); console.log('on the games page:', await g.f.evaluate(() => !!document.querySelector('.wm-sd')));
+await g.f.evaluate(() => { document.querySelector('#gh-new')?.close?.(); document.querySelector('.wm-sd')?.scrollIntoView({ block: 'center' }); }); await g.waitForTimeout(900); await g.screenshot({ path: `${out}/games.png` });
+await A.f.click('[data-do="tab:friends"]'); await A.f.click('[data-do="host"]'); await A.f.waitForFunction(() => __sun.host?.net.peer.open, null, { timeout: 30000 }); await A.waitForTimeout(3000); const code = await A.f.evaluate(() => __sun.host.net.code), t1 = Date.now();
+await B.f.click('[data-do="tab:friends"]'); await B.f.fill('#code', code); await B.f.press('#code', 'Enter'); await B.f.waitForFunction(() => !!__sun.guest && !!__sun.match, null, { timeout: 45000 }); console.log(`walked in after ${((Date.now() - t1) / 1000).toFixed(1)} s, ${await B.f.evaluate(() => __sun.guest.net.ctl.via)}; people in: ${await A.f.evaluate(() => __sun.host.people())}`);
+await A.waitForTimeout(5000); await B.screenshot({ path: `${out}/guest.png` }); await b.close();

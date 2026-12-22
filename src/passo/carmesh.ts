@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mat, url, texture, U } from './lit';
+import { mat, texture, U, get } from './lit';
 
 /** the cars as tools/passo/blender/real.py packs them: paint under lacquer with rain standing on it, glass you can see through, lamps, rubber */
 export interface CarInfo { L: number; wb: number; ax: number; rw: [number, number]; track: [number, number]; tw: [number, number]; lift: number; lods: Lump[]; wheels: Lump[][] }
@@ -69,15 +69,15 @@ void main() {
 
 export interface CarKit { info: CarInfo; body: (THREE.BufferGeometry | null)[]; wheels: (THREE.BufferGeometry[] | null)[]; skin: THREE.Texture | null; hi: () => Promise<void> }
 const kits = new Map<string, Promise<CarKit>>(); let plates: Promise<THREE.Texture> | null = null;
-export async function unzip(p: string) { const r = await fetch(url(p)); if (!r.ok) throw new Error(`${p}: ${r.status}`); const b = await r.arrayBuffer(), h = new Uint8Array(b, 0, 2); return h[0] === 0x1f && h[1] === 0x8b ? new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b; }
+export async function unzip(p: string) { const r = await get(p); if (!r.ok) throw new Error(`${p}: ${r.status}`); const b = await r.arrayBuffer(), h = new Uint8Array(b, 0, 2); return h[0] === 0x1f && h[1] === 0x8b ? new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b; }
 /** 20 bytes a vertex: position i16 x3 (1/8000 m), material, shade, normal (octahedral) i16 x2, uv u16 x2, colour and roughness u8 x4 (square-rooted) */
 export function decode(bin: ArrayBuffer, l: Lump) {
   const N = l.v, B = new THREE.InterleavedBuffer(new Int16Array(bin.slice(l.off, l.off + N * 20)), 10), raw = B.array.buffer as ArrayBuffer, U8 = new THREE.InterleavedBuffer(new Uint8Array(raw), 20), U16 = new THREE.InterleavedBuffer(new Uint16Array(raw), 10); const P = new Float32Array(N * 3), A = B.array; for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) P[i * 3 + k] = A[i * 10 + k] / 8000;
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('aMat', new THREE.InterleavedBufferAttribute(U8, 1, 6)); g.setAttribute('aAO', new THREE.InterleavedBufferAttribute(U8, 1, 7, true)); g.setAttribute('aOct', new THREE.InterleavedBufferAttribute(B, 2, 4, true)); g.setAttribute('aUv', new THREE.InterleavedBufferAttribute(U16, 2, 6, true)); g.setAttribute('aCol', new THREE.InterleavedBufferAttribute(U8, 4, 16, true)); const I = new Uint32Array(bin.slice(l.off + N * 20, l.off + N * 20 + l.i * 4)); g.setIndex(new THREE.BufferAttribute(N < 65536 ? new Uint16Array(I) : I, 1)); return g;
 }
 const SHEETS = new Set(['corvara', 'brenner']);
-export function carKit(id: string) { let k = kits.get(id); if (!k) kits.set(id, k = (async () => { const [info, bin, skin] = await Promise.all([fetch(url(`cars/${id}.json`)).then((r) => r.json()) as Promise<CarInfo>, unzip(`cars/${id}.binz`), SHEETS.has(id) ? texture(`cars/${id}.webp`, { aniso: 8 }) : null]); let going: Promise<void> | null = null;
-  const kit: CarKit = { info, skin, body: info.lods.map((l, i) => i ? decode(bin, l) : null), wheels: info.wheels.map((w, i) => i ? w.map((l) => decode(bin, l)) : null), hi: () => going ??= unzip(`cars/${id}_hi.binz`).then((b) => { kit.body[0] = decode(b, info.lods[0]); kit.wheels[0] = info.wheels[0].map((l) => decode(b, l)); }) }; return kit; })()); return k; }
+export function carKit(id: string) { let k = kits.get(id); if (!k) kits.set(id, k = (async () => { const [info, bin, skin] = await Promise.all([get(`cars/${id}.json`).then((r) => r.json()) as Promise<CarInfo>, unzip(`cars/${id}.binz`), SHEETS.has(id) ? texture(`cars/${id}.webp`, { aniso: 8 }) : null]); let going: Promise<void> | null = null;
+  const kit: CarKit = { info, skin, body: info.lods.map((l, i) => i ? decode(bin, l) : null), wheels: info.wheels.map((w, i) => i ? w.map((l) => decode(bin, l)) : null), hi: () => going ??= unzip(`cars/${id}_hi.binz`).then((b) => { kit.body[0] = decode(b, info.lods[0]); kit.wheels[0] = info.wheels[0].map((l) => decode(b, l)); }) }; return kit; })()); k.catch(() => kits.delete(id)); return k; }
 
 export const PAINTS: { id: string; name: string; c: string; c2: string; metal: number }[] = [
   { id: 'arancio', name: 'Arancio Alba', c: '#d2601a', c2: '#8f2f08', metal: .7 }, { id: 'blu', name: 'Blu Notte', c: '#16406f', c2: '#071a33', metal: .9 }, { id: 'verde', name: 'Verde Abete', c: '#11493a', c2: '#051c16', metal: .8 }, { id: 'giallo', name: 'Giallo Larice', c: '#d79208', c2: '#8a4a02', metal: .25 }, { id: 'rosso', name: 'Rosso Corsa', c: '#a3100c', c2: '#4a0303', metal: .3 }, { id: 'grigio', name: 'Grigio Dolomia', c: '#7d8288', c2: '#363a40', metal: .95 }, { id: 'bianco', name: 'Bianco Neve', c: '#c9c8c3', c2: '#8e8d89', metal: .2 }, { id: 'nero', name: 'Nero Passo', c: '#141518', c2: '#050506', metal: .8 }, { id: 'viola', name: 'Viola Genziana', c: '#43226e', c2: '#1a0a33', metal: .9 },
@@ -104,9 +104,9 @@ export class CarMesh {
   paint(id: string) { const p = PAINTS.find((q) => q.id === id) ?? PAINTS[0]; (this.u.uPaint.value as THREE.Color).set(p.c); (this.u.uPaint2.value as THREE.Color).set(p.c2); (this.u.uFinish.value as THREE.Vector4).x = p.metal; }
   private pick(l: number) { this.lod = l; const q = this.hasHi ? l : Math.max(1, l); this.bodies.forEach((b, i) => { if (b) b.visible = i === q; }); for (const w of this.wh) w.m.forEach((b, i) => { if (b) b.visible = i === q; }); }
   /** pose: matrix already set; wheels: steer, spin per axle, how far each wheel sits from its rest height */
-  update(cam: THREE.Vector3, steer: number, roll: [number, number], drop: number[], max = 0) {
+  update(cam: THREE.Vector3, steer: number, roll: number[], drop: number[], max = 0) {
     const e = this.matrix.elements, d = Math.hypot(e[12] - cam.x, e[13] - cam.y, e[14] - cam.z), l = Math.max(max, d < CarMesh.reach[0] ? 0 : d < CarMesh.reach[1] ? 1 : 2); if (l !== this.lod) this.pick(l); const f = this.info;
-    for (let a = 0; a < 2; a++) { const S = this.wh[a].s.array as Float32Array, T = this.wh[a].t.array as Float32Array; for (let i = 0; i < 2; i++) { const sg = i ? 1 : -1; S.set([sg * f.track[a], f.rw[a] + f.lift + (drop[a * 2 + (i ? 0 : 1)] ?? 0), f.ax + (a ? -1 : 1) * f.wb / 2, roll[a]], i * 4); const st = a ? 0 : -steer; T.set([st + (sg > 0 ? Math.PI : 0), sg > 0 ? -1 : 1, .012, 0], i * 4); } this.wh[a].s.needsUpdate = this.wh[a].t.needsUpdate = true; }
+    for (let a = 0; a < 2; a++) { const S = this.wh[a].s.array as Float32Array, T = this.wh[a].t.array as Float32Array; for (let i = 0; i < 2; i++) { const sg = i ? 1 : -1; S.set([sg * f.track[a], f.rw[a] + f.lift + (drop[a * 2 + (i ? 0 : 1)] ?? 0), f.ax + (a ? -1 : 1) * f.wb / 2, roll.length > 2 ? roll[a * 2 + (i ? 0 : 1)] : roll[a]], i * 4); const st = a ? 0 : -steer; T.set([st + (sg > 0 ? Math.PI : 0), sg > 0 ? -1 : 1, .012, 0], i * 4); } this.wh[a].s.needsUpdate = this.wh[a].t.needsUpdate = true; }
     void U;
   }
 }
