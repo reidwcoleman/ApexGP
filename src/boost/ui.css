@@ -476,10 +476,13 @@
 .item.on { box-shadow: inset 0 0 0 2px var(--volt), 0 10px 28px rgba(212, 255, 58, 0.14); }
 .item.on::after { content: "Equipped"; position: absolute; top: 7px; right: 7px; padding: 3px 9px; border-radius: 999px; background: var(--volt); color: var(--volt-ink); font: 800 9.5px var(--display); letter-spacing: 0.04em; text-transform: uppercase; box-shadow: 0 0 12px rgba(212, 255, 58, 0.5); }
 .item .sw.car { display: grid; place-items: center; height: 70px; color: var(--blue); background: radial-gradient(80% 90% at 50% 100%, rgba(59, 130, 255, 0.28), transparent 70%), linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent); }
-.item .sw.car svg { width: 88%; height: 88%; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.5)); }
+.item .sw.car { height: 84px; }
+.item .sw.car img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.5)); }
+.item .sw.car .t1, #s-garage.orange .item .sw.car .t0 { display: none; }
+#s-garage.orange .item .sw.car .t1 { display: block; }
 .item:hover .sw.car { transform: none; }
 #s-garage.orange .item .sw.car { color: #ff7a24; background: radial-gradient(80% 90% at 50% 100%, rgba(255, 122, 36, 0.28), transparent 70%), linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent); }
-.item:hover .sw.car svg { transform: translateX(4px); transition: transform 0.4s var(--ease); }
+.item:hover .sw.car img { transform: translateX(4px); transition: transform 0.4s var(--ease); }
 #b-boom { align-self: flex-start; width: auto; }
 .namecard { display: flex; flex-direction: column; gap: 8px; padding: 20px; border-radius: 20px; background: linear-gradient(160deg, rgba(212, 255, 58, 0.12), rgba(10, 13, 22, 0.8) 60%); box-shadow: inset 0 0 0 1px rgba(212, 255, 58, 0.28); }
 .namecard b { font-family: var(--display); font-size: 26px; font-weight: 800; text-transform: uppercase; line-height: 1.05; letter-spacing: -0.02em; }

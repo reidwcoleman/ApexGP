@@ -479,8 +479,15 @@ export class Stage {
     this.camera.updateProjectionMatrix();
   }
 
+  /** the scale has changed: the canvas takes its new size as the next frame begins (resizing wipes it,
+   * so doing it after a frame was drawn showed that frame black) */
+  private stale = false;
   render(dt: number): void {
     if (this.lost) return;
+    if (this.stale) {
+      this.stale = false;
+      this.resize();
+    }
     this.skyU.uTime.value += dt;
     (this.lens.uniforms.get('uSpeed') as THREE.Uniform).value = this.speed;
     (this.lens.uniforms.get('uTime') as THREE.Uniform).value = this.skyU.uTime.value;
@@ -519,11 +526,11 @@ export class Stage {
     if (this.slow > 1.5 && this.scale > floor) {
       this.scale = Math.max(floor, this.scale - 0.1);
       this.slow = 0;
-      this.resize();
+      this.stale = true;
     } else if (this.fast > 4 && this.scale < 1) {
       this.scale = Math.min(1, this.scale + 0.1);
       this.fast = 0;
-      this.resize();
+      this.stale = true;
     }
     if (this.lean && this.scale !== this.savedScale) {
       this.savedScale = this.scale;

@@ -93,7 +93,7 @@ function noiseTile(): THREE.DataTexture {
 }
 
 /** a packed map's bytes back into meshes and places (see tools/boost/pack.mjs) */
-function unpack(buf: ArrayBuffer): MapFile {
+export function unpack(buf: ArrayBuffer): MapFile {
   const n = new DataView(buf).getUint32(0, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))) as {
     meshes: { name: string; parts: { mat: string; v: number; i: number; at: number; p: number[][]; t?: number[][] }[] }[];
@@ -172,6 +172,13 @@ function facades(img: CanvasImageSource & { width: number; height: number }): vo
 }
 
 
+/** a packed file's bytes (tools/boost/pack.mjs), for unpack */
+export async function packed(url: string): Promise<ArrayBuffer> {
+  const r = await fetch(url);
+  if (!r.ok || !r.body) throw new Error(`${r.status}`);
+  return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+
 /** fetch the worlds and their textures (once, before the arena is built) */
 export async function loadWorlds(base: string): Promise<void> {
   const lean = chromebook();
@@ -182,11 +189,7 @@ export async function loadWorlds(base: string): Promise<void> {
     t.anisotropy = lean ? 1 : 4;
     TEX[n] = t;
   };
-  const map = async (m: MapId) => {
-    const r = await fetch(`${base}${m}${lean ? '_low' : ''}.bin`);
-    if (!r.ok || !r.body) throw new Error(`${r.status}`);
-    FILES.set(m, await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-  };
+  const map = async (m: MapId) => void FILES.set(m, await packed(`${base}${m}${lean ? '_low' : ''}.bin`));
   // (a world that won't load leaves its pitch under an empty sky rather than no game at all)
   const soft = (p: Promise<unknown>, what: string) => p.catch((e) => console.warn(`[boost] ${what} did not load`, e));
   await Promise.all([

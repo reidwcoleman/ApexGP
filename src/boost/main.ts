@@ -9,6 +9,7 @@ import { restoreSave } from './save.ts';
 import { chromebook, chromebookBadge } from '../core/chromebook';
 import { loadRocketSim } from './sim/rocketsim.ts';
 import { loadCarBodies } from './render/carmodel.ts';
+import { loadFx } from './render/particles.ts';
 import { loadWorlds } from './render/world.ts';
 
 /** Boostball's own page (boost.html): nothing of the racing game is loaded. */
@@ -44,7 +45,8 @@ try {
   set(0.1, 'Painting the lines');
   // (the physics downloads while the fonts do)
   const physics = loadRocketSim();
-  const bodies = loadCarBodies(`${import.meta.env.BASE_URL}boost/cars.glb`);
+  const bodies = loadCarBodies(`${import.meta.env.BASE_URL}boost/`);
+  const sheet = loadFx(`${import.meta.env.BASE_URL}boost/`);
   const worlds = loadWorlds(`${import.meta.env.BASE_URL}boost/`);
   // (the HUD's faces, so the first frame of the menu is already in them)
   await Promise.all([document.fonts.load('800 40px "Unbounded"'), document.fonts.load('700 16px "Barlow"'), document.fonts.load('500 16px "Barlow"')]).catch(() => undefined);
@@ -53,6 +55,7 @@ try {
   await physics;
   await bodies;
   await worlds;
+  await sheet;
   lap('physics');
   set(0.35, 'Building the stadium');
   // (your car and your career, put back from the mirror if the quick store lost them)

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WORLD_U } from './world.ts';
 
 /**
  * A boost trail as a ribbon of light: each nozzle lays down a point every frame while boosting, and
@@ -67,7 +68,7 @@ export class RibbonBatch {
   private side = new THREE.Vector3();
 
   /** rich: the full-detail look (normal mode); Chromebook mode draws the plain one */
-  constructor(rich = false) {
+  constructor() {
     const g = this.geo;
     const dyn = (a: Float32Array, n: number) => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('position', dyn(this.pos, 3));
@@ -83,176 +84,100 @@ export class RibbonBatch {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
-      uniforms: { uT: { value: 0 } },
+      uniforms: { uT: { value: 0 }, uNoise: WORLD_U.uNoise },
       vertexShader: `attribute vec3 aux; attribute vec3 head; attribute vec4 body; varying vec3 vA; varying vec3 vHead; varying vec3 vBody; varying float vKind;
         void main(){ vA = aux; vHead = head; vBody = body.rgb; vKind = body.w; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `${rich ? '#define RICH\n' : ''}uniform float uT; varying vec3 vA; varying vec3 vHead; varying vec3 vBody; varying float vKind;
+      // a: how old (0 at the bell, 1 gone), y: across (-1..1), s: when it was laid, so what is drawn in
+      // it stays put in the air. n: soft noise streaming back along it, read from one small tile
+      fragmentShader: `uniform float uT; uniform sampler2D uNoise; varying vec3 vA; varying vec3 vHead; varying vec3 vBody; varying float vKind;
         vec3 hue(float h){ return clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); }
+        float sq(float x){ return x * x; }
+        vec4 N(vec2 p){ return texture2D(uNoise, p / 32.0); }
         float h21(vec2 p){ p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
-        float vn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
-          return mix(mix(h21(i), h21(i + vec2(1, 0)), u.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), u.x), u.y); }
-        // (richer colour: more saturated, the brightest kept from blowing out to white)
-        vec3 bbRich(vec3 c){ float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = max(vec3(0.0), mix(vec3(l), c, 1.35)); float pk = max(c.r, max(c.g, c.b)); return pk > 1.8 ? c * (1.8 + (pk - 1.8) * 0.3) / pk : c; }
         void main(){
-          float a = vA.x;
-          float y = vA.y;
-          float s = vA.z;
-          float K = vKind;
-          float fade = pow(1.0 - a, 1.4) * smoothstep(0.0, 0.03, a + 0.01);
-          vec3 c;
+          float a = vA.x, y = vA.y, s = vA.z, ay = abs(y);
+          vec4 n = N(vec2(s * 22.0 + uT * 3.0, y * 2.2 + s * 3.0)), m = N(vec2(s * 61.0 + uT * 9.0, y * 5.0 + 11.0));
+          float fb = n.r * 0.65 + m.g * 0.35;
+          float fade = (1.0 - a) * (1.0 - a) * smoothstep(0.0, 0.03, a + 0.012);
+          float core = exp(-y * y * 46.0) * (1.0 - smoothstep(0.0, 0.55, a));
+          vec3 c = mix(vHead, vBody, smoothstep(0.0, 0.16, a));
           float k;
-          if (K < 0.5) {
-            // energy: a clean beam, like a pad's orb drawn out: a solid bright body with a hard-ish
-            // edge, a white-hot core, a soft halo
-            float body = 1.0 - smoothstep(0.26 + a * 0.18, 0.42 + a * 0.22, abs(y));
-            float core = exp(-y * y * 60.0) * (1.0 - smoothstep(0.0, 0.6, a));
-            float halo = exp(-y * y * 3.5) * 0.22;
-            c = mix(vHead, vBody, smoothstep(0.0, 0.12, a));
-            c = mix(c, vHead, core * 0.6);
-            k = body * 0.6 + core * 0.55 + halo;
-          } else if (K < 1.5) {
-            // lightning: a white bolt jumping about inside the trail, flickering, in a blue haze
-            float t = floor(uT * 24.0);
-            float y0 = (vn(vec2(s * 30.0 + a * 9.0, t * 1.7)) - 0.5) * 1.3;
-            float y1 = (vn(vec2(s * 47.0 - a * 13.0, t * 2.3 + 9.0)) - 0.5) * 1.5;
-            float bolt = exp(-pow((y - y0) * 9.0, 2.0)) + exp(-pow((y - y1) * 14.0, 2.0)) * 0.6 * step(0.4, h21(vec2(t, 3.0)));
-            float haze = exp(-y * y * 2.5) * 0.25;
-            float on = 0.35 + 0.65 * step(0.3, h21(vec2(t, floor(a * 6.0))));
-            c = mix(vHead, vBody, smoothstep(0.0, 0.5, a));
-            k = (bolt * 1.4 * on + haze) ;
-            c = mix(c, vec3(2.6, 2.8, 3.2), bolt * 0.6);
-          } else if (K < 2.5) {
-            // rainbow: crisp bands of every colour running down it
-            float body = 1.0 - smoothstep(0.38, 0.52, abs(y));
-            c = hue(a * 1.8 - uT * 0.7 + y * 0.08) * 2.4;
-            c = mix(c, vec3(2.4), exp(-y * y * 50.0) * (1.0 - a));
-            k = body * 0.9 + exp(-y * y * 3.0) * 0.25;
-          } else if (K < 3.5) {
-            // fire: tongues of flame, white-yellow at the nozzle through orange to deep red, licking
-            float n = vn(vec2(y * 3.0 + s * 3.0, a * 7.0 - uT * 5.0 + s * 11.0)) * 0.6 + vn(vec2(y * 7.0, a * 15.0 - uT * 9.0)) * 0.4;
-            float shape = smoothstep(0.0, 0.35, n + 0.6 - abs(y) * (0.9 + a * 0.9) - a * 0.35);
-            float heat = clamp(1.0 - a * 1.6 + n * 0.5 - abs(y) * 0.6, 0.0, 1.0);
-            c = mix(vec3(1.4, 0.18, 0.02), vec3(3.0, 1.1, 0.12), smoothstep(0.15, 0.55, heat));
-            c = mix(c, vec3(3.2, 1.9, 0.55), smoothstep(0.6, 0.95, heat));
-            k = shape * (0.6 + heat * 0.6);
-          } else if (K < 4.5) {
-            // neon: two clean tubes side by side, a scan of light racing down them
-            float l1 = exp(-pow((y - 0.42) * 11.0, 2.0));
-            float l2 = exp(-pow((y + 0.42) * 11.0, 2.0));
-            float scan = 0.7 + 0.6 * pow(0.5 + 0.5 * sin(a * 40.0 - uT * 30.0), 6.0);
-            c = (vHead * l1 + vBody * l2) * scan / max(0.001, l1 + l2) ;
-            k = (l1 + l2) * scan + exp(-y * y * 2.0) * 0.12;
-            c = mix(c, (vHead + vBody) * 0.5, exp(-y * y * 2.0) * 0.12 / max(0.01, k));
-          } else if (K < 5.5) {
-            // frost: a pale icy beam full of glinting facets
-            vec2 cell = floor(vec2(s * 40.0 + a * 10.0, y * 4.0));
-            float glint = step(0.86, h21(cell + floor(uT * 6.0)));
-            float body = 1.0 - smoothstep(0.3, 0.5, abs(y));
-            float facet = 0.75 + 0.25 * h21(cell);
-            c = mix(vHead, vBody, smoothstep(0.0, 0.3, a)) * facet;
-            c = mix(c, vec3(3.0), glint * 0.8);
-            k = body * (0.7 + glint * 0.8) + exp(-y * y * 3.0) * 0.25;
-          } else if (K < 6.5) {
-            // toxic ooze: a fat wobbling blob of a trail with a bright rim
-            float wob = 0.32 + 0.16 * vn(vec2(s * 25.0 + a * 4.0, uT * 2.0));
-            float r = abs(y) / (wob + a * 0.15);
-            float body = 1.0 - smoothstep(0.85, 1.0, r);
-            float rim = exp(-pow((r - 0.9) * 7.0, 2.0));
-            c = vBody * (0.6 + 0.4 * vn(vec2(s * 50.0, a * 12.0 - uT * 3.0))) + vHead * rim * 0.8;
-            k = body * 0.75 + rim * 0.8;
-          } else if (K < 7.5) {
-            // void: a hollow tube, dark inside, its walls bright violet, flecks of white falling in
-            float wall = exp(-pow((abs(y) - 0.55 - a * 0.1) * 7.0, 2.0));
-            float inner = exp(-y * y * 30.0) * 0.25 * (1.0 - a);
-            c = mix(vHead, vBody, smoothstep(0.0, 0.3, a)) * wall + vHead * inner;
-            k = wall * 1.1 + inner;
-          } else if (K < 8.5) {
-            // pixels: the trail broken into hard blocks, stepping down through the shades
-            float bx = floor(a * 22.0);
-            float by = floor((y + 1.0) * 2.5);
-            float h = h21(vec2(bx, by) + floor(s * 3.0));
-            float body = step(abs(y), 0.6 - step(0.6, a) * 0.2);
-            c = mix(vHead, vBody, step(0.5, h)) * (0.7 + 0.5 * h);
-            k = body * step(0.18, h) * step(a, 0.97);
-            fade = 1.0 - step(0.85, a + h * 0.1);
+          if (vKind < 0.5) {
+            // energy: a hard bright body, two strands of light winding down it, its edges torn to wisps
+            float ph = s * 46.0 - uT * 8.0, am = 0.14 + a * 0.3;
+            float s1 = exp(-sq((y - am * sin(ph)) * 13.0)), s2 = exp(-sq((y + am * sin(ph)) * 13.0)), f = 0.5 + 0.5 * cos(ph);
+            float body = 1.0 - smoothstep(0.2 + a * 0.2, 0.46 + a * 0.3, ay + (fb - 0.5) * (0.25 + a * 0.9));
+            k = body * (0.42 + 0.4 * fb) + (s1 * f + s2 * (1.0 - f)) * 0.55 * (1.0 - a) + smoothstep(0.5, 0.9, fb) * exp(-y * y * 1.8) * 0.5 + exp(-y * y * 3.2) * 0.14 + core * 0.8;
+          } else if (vKind < 1.5) {
+            // lightning: white threads jumping about in a blue haze
+            float t = floor(uT * 26.0);
+            float b1 = (N(vec2(s * 38.0, t * 5.3)).r - 0.5) * 2.3, b2 = (N(vec2(s * 57.0 + 9.0, t * 7.9)).g - 0.5) * 2.5;
+            float bolt = exp(-sq((y - b1) * 12.0)) + exp(-sq((y - b2) * 18.0)) * 0.7;
+            float on = step(0.22, h21(vec2(t, floor(s * 14.0))));
+            k = bolt * 1.5 * on + exp(-y * y * 2.4) * (0.16 + 0.3 * fb);
+            c = mix(vBody, vHead, min(1.0, bolt));
+          } else if (vKind < 2.5) {
+            // rainbow: every colour across it, flowing back in folds, a white seam down the middle
+            float f = y * 0.42 + (n.r - 0.5) * 0.34 + a * 0.5 - uT * 0.5;
+            c = hue(f) * 2.3;
+            c = mix(c, vHead, core * 0.4);
+            k = (1.0 - smoothstep(0.5, 0.74 + a * 0.1, ay + (n.g - 0.5) * 0.3)) * (0.5 + 0.35 * m.r) + exp(-y * y * 2.4) * 0.12;
+          } else if (vKind < 3.5) {
+            // fire: licks of it breaking off, white at the bell, down through orange to a dull red
+            float q = fb + 0.52 - ay * (0.75 + a * 0.9) - a * 0.55;
+            float heat = clamp(q * 1.5 - a * 0.7, 0.0, 1.0);
+            c = heat < 0.5 ? mix(vec3(0.9, 0.06, 0.01), vBody, heat * 2.0) : mix(vBody, vHead, heat * 2.0 - 1.0);
+            c = mix(c, vec3(0.8, 1.3, 3.0), exp(-y * y * 26.0) * (1.0 - smoothstep(0.0, 0.13, a)) * 0.75);
+            k = smoothstep(0.0, 0.32, q) * (0.55 + heat * 0.8);
+          } else if (vKind < 4.5) {
+            // neon: two glass tubes, light racing down them
+            float l1 = exp(-sq((y - 0.46) * 10.0)), l2 = exp(-sq((y + 0.46) * 10.0));
+            float w1 = exp(-sq((y - 0.46) * 26.0)), w2 = exp(-sq((y + 0.46) * 26.0));
+            float run = 0.65 + 0.9 * pow(0.5001 + 0.5 * sin(s * 60.0 + uT * 14.0), 8.0);
+            k = (l1 + l2) * run + exp(-y * y * 1.7) * 0.13;
+            c = (vHead * l1 + vBody * l2 + vec3(2.7) * (w1 + w2) * 0.55 + (vHead + vBody) * 0.03) / max(0.05, l1 + l2);
+            fade = (1.0 - a) * smoothstep(0.0, 0.03, a + 0.012);
+          } else if (vKind < 5.5) {
+            // frost: a cold beam cut in facets, frost creeping out from its edges
+            vec2 q = vec2(s * 46.0 + y * 1.5, y * 3.4 - s * 20.0);
+            float f = h21(floor(q)), gl = step(0.9, h21(floor(q) + floor(uT * 7.0)));
+            float crys = smoothstep(0.46, 0.6, m.b * 0.6 + n.r * 0.5) * exp(-y * y * 1.7);
+            k = (1.0 - smoothstep(0.24, 0.44, ay)) * (0.45 + 0.5 * f + gl) + crys * 0.55 * (1.0 - a) + core * 0.6;
+            c = mix(c, vec3(2.8, 3.0, 3.2), gl * 0.7 + crys * 0.25);
+          } else if (vKind < 6.5) {
+            // ooze: a fat wobbling rope with a wet rim, bubbles crawling in it
+            float r = ay / (0.34 + 0.4 * N(vec2(s * 17.0 + 3.0, uT * 1.5)).r + a * 0.12);
+            float rim = exp(-sq((r - 0.88) * 7.0));
+            float bub = smoothstep(0.7, 0.78, m.b) - smoothstep(0.78, 0.92, m.b) * 0.7;
+            k = (1.0 - smoothstep(0.86, 1.0, r)) * (0.42 + 0.35 * n.g + bub * 0.7) + rim * 0.9;
+            c = mix(vBody, vHead, clamp(rim * 0.8 + bub * 0.5, 0.0, 1.0));
+          } else if (vKind < 7.5) {
+            // void: nothing down the middle, its walls violet and torn, light spiralling in
+            float wall = exp(-sq((ay - 0.52 - a * 0.14 + (fb - 0.5) * 0.4) * 5.5));
+            float sp = pow(0.5001 + 0.5 * sin(y * 7.0 + s * 70.0 - uT * 11.0), 9.0) * exp(-y * y * 2.4);
+            k = wall * 1.15 + sp * 0.55 * (1.0 - a);
+            c = mix(vBody, vHead, sp * 0.7 + (1.0 - smoothstep(0.0, 0.2, a)) * 0.5);
+          } else if (vKind < 8.5) {
+            // pixels: hard blocks, dropping out one by one
+            vec2 g = vec2(floor(s * 90.0), floor((y + 1.0) * 3.0));
+            float h = h21(g);
+            k = step(ay, 0.7) * step(a * 1.25, 0.25 + h) * step(0.12, h) * (0.65 + 0.45 * h21(g + floor(uT * 8.0)));
+            c = mix(vHead, vBody, step(0.5, h));
+            fade = 1.0;
           } else {
-            // plasma: a tight beam with bright knots of charge streaming down it
-            float body = 1.0 - smoothstep(0.22, 0.4, abs(y));
-            float knot = pow(0.5 + 0.5 * sin(a * 34.0 - uT * 26.0), 10.0);
-            float core = exp(-y * y * 45.0);
-            c = mix(vHead, vBody, smoothstep(0.0, 0.25, a));
-            c = mix(c, vec3(max(vBody.r, max(vBody.g, vBody.b))), knot * 0.5);
-            k = body * (0.7 + knot * 1.2) + core * 0.6 + exp(-y * y * 3.5) * 0.25;
+            // plasma: a tight beam, knots of charge bursting down it, threads round it
+            float kn = pow(0.5001 + 0.5 * sin(s * 80.0 + uT * 17.0), 7.0);
+            float b1 = (N(vec2(s * 44.0 - uT * 5.0, 3.0)).b - 0.5) * 1.9;
+            float th = exp(-sq((y - b1) * 11.0)) * (1.0 - a);
+            k = (1.0 - smoothstep(0.16 + kn * 0.14, 0.36 + kn * 0.2, ay)) * (0.6 + kn) + th * 0.8 + exp(-y * y * 3.0) * (0.14 + 0.2 * fb) + core * 0.7;
+            c = mix(c, vHead, clamp(kn * 0.6 + th * 0.5, 0.0, 1.0));
           }
-          #ifdef RICH
-          {
-            // the detail a closer look finds in it (normal mode only):
-            // flow turbulence: three octaves of noise fixed to the air each piece was laid in,
-            // churning with time, eating the edges into wisps and filling the halo with filaments
-            vec2 fq = vec2(s * 26.0 + y * 1.3, y * 2.6 - a * 5.0 + uT * 1.7);
-            float fb = vn(fq) * 0.55 + vn(fq * 2.1 + 3.7) * 0.3 + vn(fq * 4.3 + 9.1) * 0.15;
-            float wisps = smoothstep(0.52, 0.86, fb) * exp(-y * y * 1.6) * (1.0 - a) * 0.45;
-            // two strands of light twisting round each other down the trail, tightening at the nozzle
-            float ph = s * 44.0 - uT * 7.0;
-            float amp = 0.16 + a * 0.3;
-            float st1 = exp(-pow((y - amp * sin(ph)) * 16.0, 2.0));
-            float st2 = exp(-pow((y + amp * sin(ph)) * 16.0, 2.0));
-            float front = 0.5 + 0.5 * cos(ph);
-            float strands = (st1 * front + st2 * (1.0 - front) * 0.7) * (1.0 - smoothstep(0.0, 0.75, a));
-            // a fine glitter of sparks caught in it
-            float gl = step(0.975, h21(floor(vec2(s * 240.0, y * 9.0)) + floor(uT * 18.0))) * exp(-y * y * 3.0) * (1.0 - a);
-            // a bright rim where its body meets the air (a hard light edge)
-            float rim = exp(-pow((abs(y) - (0.34 + a * 0.18)) * 12.0, 2.0)) * (1.0 - a) * 0.3;
-            float peak = max(c.r, max(c.g, c.b));
-            vec3 hotc = mix(c, vec3(peak), 0.55);
-            if (K > 2.5 && K < 3.5) {
-              // fire: a blue-white burner core at the nozzle, sparks of soot glowing orange, licks of
-              // flame breaking off its sides
-              float bc = exp(-y * y * 26.0) * (1.0 - smoothstep(0.0, 0.16, a));
-              c = mix(c, vec3(0.9, 1.4, 3.0), bc * 0.7);
-              k += bc * 0.8 + gl * 0.6;
-              k *= 0.85 + 0.35 * fb;
-            } else if (K > 0.5 && K < 1.5) {
-              // lightning: a third strand jumping about, and crackle round it
-              float tt = floor(uT * 30.0);
-              float y2 = (vn(vec2(s * 70.0, tt * 3.1)) - 0.5) * 1.6;
-              float arc = exp(-pow((y - y2) * 20.0, 2.0)) * step(0.45, h21(vec2(tt, floor(s * 30.0))));
-              c = mix(c, vec3(2.8, 3.0, 3.3), arc * 0.6);
-              k += arc * 0.9 + gl * 0.8;
-            } else if (K > 3.5 && K < 4.5) {
-              // neon: a faint outer glow tube and flicker
-              k += exp(-y * y * 1.2) * 0.12 * (0.85 + 0.15 * sin(uT * 60.0 + s * 9.0));
-            } else if (K > 6.5 && K < 7.5) {
-              // void: lines spiralling inward through the hollow
-              float sp = pow(0.5 + 0.5 * sin(y * 9.0 + s * 60.0 - uT * 9.0), 12.0) * exp(-y * y * 2.0) * (1.0 - a);
-              c = mix(c, vHead, sp * 0.5);
-              k += sp * 0.45 + wisps * 0.6;
-            } else if (K > 5.5 && K < 6.5) {
-              // ooze: bubbles rising through it
-              vec2 bq = vec2(s * 40.0, y * 3.0 + uT * 1.5);
-              vec2 bi = floor(bq);
-              vec2 bf = fract(bq) - 0.5;
-              float br = 0.18 + 0.15 * h21(bi);
-              float bub = exp(-pow((length(bf) - br) * 18.0, 2.0)) * step(0.55, h21(bi + 7.0)) * (1.0 - a);
-              k += bub * 0.7;
-            } else if (K > 7.5 && K < 8.5) {
-              // pixels: a scanline over the blocks
-              k *= 0.8 + 0.2 * step(0.5, fract(y * 6.0 + uT * 2.0));
-            } else {
-              // energy, rainbow, frost, plasma: the twisting strands, the wisps, the rim, the glitter.
-              // (white-hot only right at the nozzle: past it the trail's own colour carries it, so the
-              // detail reads instead of blooming out to white)
-              bool bands = K > 1.5 && K < 2.5;
-              vec3 sc = bands ? hotc : mix(vBody, vHead, 0.3) * 1.2;
-              if (!bands) c = mix(c, vBody, smoothstep(0.03, 0.2, a) * 0.6);
-              c = mix(c, sc, strands * 0.5);
-              k = k * 0.74 + strands * 0.45 + wisps * 0.85 + gl * 0.8 + rim;
-              k *= 0.86 + 0.28 * fb;
-            }
-          }
-          #endif
           k *= fade;
-          gl_FragColor = vec4(bbRich(c) * k, k);
+          if (k < 0.004) discard;
+          // (richer colour, the brightest kept from blowing out to white)
+          float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          c = max(vec3(0.0), mix(vec3(l), c, 1.3));
+          gl_FragColor = vec4(c * k, k);
         }`,
     });
     this.mesh = new THREE.Mesh(g, this.mat);

@@ -4,11 +4,12 @@
 import { SLOTS, type Club } from './data.ts';
 import type { Match, Sky } from './match.ts';
 import { light, type Clock } from './weather.ts';
+import { paintStadium, stadiumOf, type Stadium } from './stadia.ts';
 import { canvas, mix, badge, inks, sprite, ramp, INK, SKIN, FOOT, MIDX, buildOf } from './sprites.ts';
 void SLOTS;
 
 /** pixels per yard along and across, where the pitch starts in the world, and the size of the world */
-export const XS = 11, YS = 3.6, OX = 120, TOP = 136, FIELD_H = Math.round(53.3 * YS), WORLD_W = 120 * XS + OX * 2, WORLD_H = TOP + FIELD_H + 54;
+export const XS = 11, YS = 3.6, OX = 120, TOP = 272, FIELD_H = Math.round(53.3 * YS), WORLD_W = 120 * XS + OX * 2, WORLD_H = TOP + FIELD_H + 54;
 export const wx = (x: number) => OX + x * XS, wy = (y: number) => TOP + y * YS;
 
 const GLYPH: Record<string, string> = { '!': '00100001000010000100001000000000100', '.': '00000000000000000000000000000001100', A: '01110100011000111111100011000110001', B: '11110100011000111110100011000111110', C: '01111100001000010000100001000001111', D: '11110100011000110001100011000111110', E: '11111100001000011110100001000011111', F: '11111100001000011110100001000010000', G: '01111100001000010011100011000101111', H: '10001100011000111111100011000110001', I: '01110001000010000100001000010001110', J: '00111000100001000010000101001001100', K: '10001100101010011000101001001010001', L: '10000100001000010000100001000011111', M: '10001110111010110101100011000110001', N: '10001110011010110011100011000110001', O: '01110100011000110001100011000101110', P: '11110100011000111110100001000010000', Q: '01110100011000110001101011001001101', R: '11110100011000111110101001001010001', S: '01111100001000001110000010000111110', T: '11111001000010000100001000010000100', U: '10001100011000110001100011000101110', V: '10001100011000110001010100101000100', W: '10001100011000110101101011101110001', X: '10001010100010000100001000101010001', Y: '10001010100010000100001000010000100', Z: '11111000010001000100010001000011111', 0: '01110100011001110101110011000101110', 1: '00100011000010000100001000010001110', 2: '01110100010000100110010001000011111', 3: '11110000010000101110000010000111110', 4: '00010001100101010010111110001000010', 5: '11111100001111000001000011000101110', 6: '01110100001000011110100011000101110', 7: '11111000010001000100010000100001000', 8: '01110100011000101110100011000101110', 9: '01110100011000101111000010000101110' };
@@ -42,11 +43,16 @@ export class Ground {
   field: HTMLCanvasElement; front: HTMLCanvasElement; town!: HTMLCanvasElement; clouds!: HTMLCanvasElement; stands: HTMLCanvasElement[]; shade: HTMLCanvasElement; pal: Pal; host: 0 | 1 = 0;
   private fg: CanvasRenderingContext2D; private clean!: ImageData; private wear: Float32Array; private ww: number; private wh: number; private pw!: [number, number, number][];
   /** the painted scoreboard in the stands: where its panels are */
-  board = { x: OX + 60 * XS - 62, y: 34, w: 124, h: 40 };
+  board = { x: OX + 60 * XS - 74, y: 64, w: 148, h: 42 };
+  /** the top edge of the ground at each x, where snow settles */
+  roof = new Int16Array(0);
+  /** whose ground this is, and so how it looks */
+  style!: Stadium;
   /** the light (0 afternoon, 1 sunset, 2 night), and the picture of the sky before the one showing now */
   lit = 0; look = ''; was: { town: HTMLCanvasElement; clouds: HTMLCanvasElement } | null = null; fade = 1; start: Clock;
   private white!: ImageData; private mask: Uint8Array; private snowWear = PAL('snow', 'day').wear.map(rgb); private cov = 0; private wet = 0; private sweepX = -1; private skies = new Map<string, { town: HTMLCanvasElement; clouds: HTMLCanvasElement; pal: Pal }>();
-  constructor(public club: Club, public away: Club, public sky: Sky, public hour: Hour, public level: number) {
+  constructor(public club: Club, public away: Club, public sky: Sky, public hour: Hour, public level: number, host: 0 | 1 = 0) {
+    this.host = host; this.style = stadiumOf(club.id);
     this.start = hour; const w = WORLD_W, h = FIELD_H + 40; [this.field, this.fg] = canvas(w, h); this.ww = Math.ceil(w / 2); this.wh = Math.ceil(h / 2); this.wear = new Float32Array(this.ww * this.wh); this.mask = new Uint8Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) this.mask[y * w + x] = Math.max(2, Math.min(250, (soft(x / 13, y / 8) * 0.55 + BAYER[(y & 3) * 4 + (x & 3)] * 0.3 + hash(x, y) * 0.15) * 255));
     // the same field twice, green and under snow; which one shows is decided pixel by pixel as it falls and melts
@@ -82,12 +88,19 @@ export class Ground {
     g.putImageData(im, 0, 0);
     // the apron outside the chalk
     g.fillStyle = 'rgba(16,20,40,.13)'; g.fillRect(0, 0, w, oy - 5); g.fillRect(0, oy + FIELD_H + 5, w, h);
-    const ez = (x0: number, turn: boolean) => {
-      const c = this.club, [z, q] = canvas(10 * XS, FIELD_H), base = mix(c.main, P.grass[0], snow ? 0.3 : 0.08), low = mix(c.main, INK, 0.18), light = (v: string) => { const [r, gg, bb] = rgb(v); return r * 0.3 + gg * 0.6 + bb * 0.1; }, ink = Math.abs(light(c.alt) - light(c.main)) > 60 ? c.alt : '#f7f0de';
-      void base; void ink; void turn; q.fillStyle = snow ? mix(mix(low, '#2c2e34', 0.7), '#e4ecee', 0.25) : mix(low, '#2c2e34', 0.8); q.fillRect(0, 0, z.width, z.height); for (let y = 0; y < z.height; y++) for (let x = 0; x < z.width; x++) { const r = hash(x + x0, y); if (r < 0.05 || r > 0.985) { q.fillStyle = r < 0.05 ? 'rgba(0,0,0,.14)' : 'rgba(255,255,255,.05)'; q.fillRect(x, y, 1, 1); } }
+    const ez = (x0: number, c: Club, turn: boolean) => {
+      const [z, q] = canvas(10 * XS, FIELD_H), base = snow ? mix(c.main, '#e4ecee', 0.35) : mix(c.main, '#1c1a26', 0.22), [ink, ink2] = inks(c.main, c.alt);
+      q.fillStyle = base; q.fillRect(0, 0, z.width, z.height); for (let y = 0; y < z.height; y++) for (let x = 0; x < z.width; x++) { const r = hash(x + x0, y); if (r < 0.05 || r > 0.985) { q.fillStyle = r < 0.05 ? 'rgba(0,0,0,.12)' : 'rgba(255,255,255,.06)'; q.fillRect(x, y, 1, 1); } }
+      // the name runs the length of the end zone, outlined, facing the field
+      const t = c.name.toUpperCase(), s2 = Math.max(2, Math.min(4, Math.floor((FIELD_H - 24) / (t.length * 6 - 1)))), sy = 6, len = (t.length * 6 - 1) * s2, [l, lg] = canvas(len + 8, 7 * sy + 8);
+      for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [2, 2], [3, 3]]) letters(lg, t, 3 + dx, 3 + dy, s2, mix(c.main, INK, 0.7), sy); letters(lg, t, 3, 3, s2, ink, sy);
+      q.save(); q.translate(z.width / 2, z.height / 2); q.rotate(turn ? Math.PI / 2 : -Math.PI / 2); q.drawImage(l, -Math.floor(l.width / 2), -Math.floor(l.height / 2)); q.restore();
+      // the club's badge on both sides of the name
+      const b = badge(c.id, ink, ink2, 2), bx = [6, z.width - b.width - 6], by = Math.round(z.height / 2 - b.height / 2);
+      for (const x of bx) { q.fillStyle = mix(c.main, INK, 0.55); q.fillRect(x - 2, by - 2, b.width + 4, b.height + 4); q.fillStyle = c.main; q.fillRect(x - 1, by - 1, b.width + 2, b.height + 2); q.save(); q.translate(x + b.width / 2, by + b.height / 2); q.rotate(turn ? Math.PI / 2 : -Math.PI / 2); q.drawImage(b, -b.width / 2, -b.height / 2); q.restore(); }
       g.drawImage(z, x0, oy);
     };
-    ez(OX, false); ez(OX + 110 * XS, true);
+        ez(OX, this.host ? this.away : this.club, false); ez(OX + 110 * XS, this.host ? this.club : this.away, true);
     const L = P.line, box = (x: number, y: number, ww: number, hh: number) => { g.fillStyle = L; g.fillRect(x, y, ww, hh); };
     box(OX - 5, oy - 5, 120 * XS + 10, 5); box(OX - 5, oy + FIELD_H, 120 * XS + 10, 5); box(OX - 5, oy, 5, FIELD_H); box(OX + 120 * XS, oy, 5, FIELD_H);
     for (let y = 10; y <= 110; y += 5) { g.globalAlpha = y % 10 ? 0.72 : 0.95; const goal = y === 10 || y === 110; box(OX + y * XS - (goal ? 2 : 1), oy, goal ? 4 : 2, FIELD_H); }
@@ -107,6 +120,7 @@ export class Ground {
   }
   /** boots and bodies wear the grass away: `a` is about 0.01 for a step and 0.16 for a pile-up */
   churn(x: number, y: number, a: number) {
+    a *= 0.3 + 0.7 * Math.max(this.wet, this.cov);
     const cx = wx(x) / 2, cy = (y * YS + 20) / 2, step = a < 0.04, R = step ? 1.9 : 3.5 + a * 34, amp = step ? a * 5 : 0.2 + a * 1.5, x0 = Math.max(0, Math.floor(cx - R * 1.5)), x1 = Math.min(this.ww - 1, Math.ceil(cx + R * 1.5)), y0 = Math.max(0, Math.floor(cy - R)), y1 = Math.min(this.wh - 1, Math.ceil(cy + R));
     for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) { const d = Math.hypot((i - cx) / 1.45, j - cy) / R; if (d < 1) { const k = j * this.ww + i; this.wear[k] = Math.min(1.25, this.wear[k] + amp * (1 - d * d) * (0.35 + soft(i / 2.6, j / 1.9) * 1.1)); } }
     this.repaint(x0 * 2, y0 * 2, (x1 - x0 + 1) * 2, (y1 - y0 + 1) * 2);
@@ -162,33 +176,16 @@ export class Ground {
     if (up) { g.fillStyle = d(sk[0]); g.fillRect(x - 1, Y - 1, 1, 4); g.fillRect(x + 6, Y - 1, 1, 4); g.fillStyle = d(T[1]); g.fillRect(x - 1, Y + 3, 1, 3); g.fillRect(x + 6, Y + 3, 1, 3); if (h(11) < 0.14) { g.fillStyle = d(A.main); g.fillRect(x - 3, Y - 6, 13, 5); g.fillStyle = d(A.alt); g.fillRect(x - 3, Y - 4, 13, 1); } } else if (h(12) < 0.1) { g.fillStyle = d(A.alt); g.fillRect(x, Y + 5, 6, 2); }
   }
   private paintStands(frame: number) {
-    const [c, g] = canvas(WORLD_W, TOP), A = this.club, L = this.level, w = WORLD_W, wall = TOP - 28, steel = '#3a3550', steelL = '#5c5678', B = this.board, mid = B.x + B.w / 2, R = (x: number, y: number, ww: number, h: number, col: string) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), Math.round(ww), Math.round(h)); };
-    const rows = (x0: number, x1: number, y0: number, n: number, full: number, seed: number, dim: number) => {
-      for (let r = 0; r < n; r++) { const y = y0 + r * 9, dk = dim + (n - r) * 0.025; R(x0, y + 7, x1 - x0, 9, mix('#6b6484', '#17122a', dk)); R(x0, y + 7, x1 - x0, 1, mix('#9c95b4', '#17122a', dk)); for (let x = x0 + 3; x < x1 - 7; x += 8) { const a = ((x - x0) % 132) > 120; if (a) { R(x, y + 7, 8, 9, mix('#8b84a4', '#17122a', dk)); R(x, y + 11, 8, 1, mix('#4d4766', '#17122a', dk)); continue; } if (hash(x, seed + r) < full) this.fan(g, x + ((hash(x, seed + r + 50) * 2) | 0), y - 3, x * 7 + r * 131 + seed, frame, dk); } }
-    };
-    const flag = (x: number, y: number, col: string, k: number) => { R(x, y, 1, 16, '#cfc9dc'); const o = (frame + k) % 3; for (let i = 0; i < 11; i++) R(x + 1 + i, y + 1 + (((i + o * 2) >> 2) & 1), 1, 6, i < 3 ? A.alt : col); };
-    const x0 = 34, x1 = w - 34, full = 0.62 + L * 0.075;
-    if (L === 0) {
-      // a grass bank, a few planks, people on blankets
-      for (let x = 0; x < w; x++) { const y = wall - 26 - Math.sin(x / 70) * 5 - Math.sin(x / 23) * 1.5; R(x, y, 1, 80, this.pal.grass[1]); R(x, y, 1, 2, mix(this.pal.grass[0], '#ffffff', 0.12)); if (hash(x, 3) < 0.2) R(x, y + 5 + hash(x, 5) * 20, 1, 2, mix(this.pal.grass[1], INK, 0.2)); }
-      for (let i = 0; i < 90; i++) this.fan(g, 30 + ((hash(i, 71) * (w - 70)) | 0), wall - 22 + ((i * 14) / 90 | 0), i * 31, frame, 0);
-      for (const bx of [190, 420, 880, 1130]) { rows(bx, bx + 150, wall - 33, 3, 0.8, bx, 0.06); R(bx, wall - 26, 1, 27, steelL); R(bx + 149, wall - 26, 1, 27, steelL); }
-    } else {
-      const deck = L >= 2 ? 4 : 5, yLow = wall - deck * 9 - 6;
-      if (L >= 2) {
-        const n = L >= 3 ? 5 : 4, yUp = yLow - 14 - n * 9, a = L >= 4 ? x0 : 120, z = L >= 4 ? x1 : w - 120; R(a, yUp - 2, z - a, wall - yUp, mix(steel, INK, 0.25)); rows(a, z, yUp, n, full, 400, L >= 3 ? 0.3 : 0.12);
-        // the front of the upper deck: a painted band with bunting
-        const yb = yUp + n * 9 + 6; R(a, yb, z - a, 8, A.main); R(a, yb, z - a, 1, mix(A.main, '#ffffff', 0.35)); R(a, yb + 7, z - a, 2, mix(A.main, INK, 0.5)); for (let x = a + 4; x < z - 10; x += 14) for (let k = 0; k < 4; k++) R(x + k, yb + 2 + k, 8 - k * 2, 1, A.alt); for (let x = a; x < z; x += 66) R(x, yb + 9, 3, 40, steelL);
-        if (L >= 3) { for (let x = a + 10; x < z; x += 88) { R(x, yUp - 24, 2, 70, steelL); R(x + 2, yUp - 24, 1, 70, steel); } R(a - 8, yUp - 32, z - a + 16, 8, '#4a4466'); R(a - 8, yUp - 32, z - a + 16, 1, '#8d86a8'); R(a - 8, yUp - 24, z - a + 16, 2, '#241f38'); for (let x = a - 6; x < z + 6; x += 6) R(x, yUp - 31, 1, 7, '#3b3654'); for (let x = a + 30; x < z; x += 44) R(x, yUp - 23, 6, 2, '#fff3c4'); if (L >= 4) for (let i = 0, x = a + 20; x < z; x += 92, i++) flag(x, yUp - 48, i & 1 ? A.main : this.away.main === A.main ? A.alt : A.main, i); }
-      }
-      rows(x0, x1, yLow, deck, full, 900, L >= 2 ? 0.04 : 0.08); if (L === 1) { R(x0, yLow + 3, x1 - x0, 1, steelL); for (let x = x0; x < x1; x += 40) R(x, yLow - 3, 1, 10, steelL); for (let i = 0; i < 6; i++) flag(110 + i * 250, yLow - 14, A.main, i); }
-    }
+    const [c, g] = canvas(WORLD_W, TOP), A = this.club, w = WORLD_W, wall = TOP - 28, R = (x: number, y: number, ww: number, h: number, col: string) => { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), Math.round(ww), Math.round(h)); };
+    const out = paintStadium({ g, w, top: TOP, club: A, frame, night: Math.min(1, Math.max(0, this.lit - 0.6) / 1.2), snow: this.sky === 'snow', sky: this.pal.sky, fan: (x, y, sd, d) => this.fan(g, x, y, sd, frame, d), letters: (t, x, y, k, col) => letters(g, t, x, y, k, col) });
+    this.board = out.board;
     // the wall: grey concrete, a few small league boards
     R(0, wall, w, 14, '#6f7282'); R(0, wall, w, 2, '#a9acb9'); R(0, wall + 12, w, 2, '#4a4c5a'); for (let x = 60; x < w - 60; x += 210) { R(x, wall + 3, 30, 9, '#2f5fd8'); R(x, wall + 3, 30, 1, '#7fa2ff'); letters(g, 'MSTV', x + 3, wall + 4, 1, '#ffffff', 1); R(x + 120, wall + 3, 20, 9, '#e8762c'); }
     R(0, wall + 14, w, 1, INK);
     // touchline: benches, kit, and everyone who is not playing
     const gy = TOP - 8, teams: [Club, 'home' | 'away', number][] = [[A, 'home', wx(34)], [this.away, 'away', wx(66)]];
     for (const [cl, side, bx] of teams) { const kit = cl[side]; R(bx, gy - 9, 190, 3, '#a8763f'); R(bx, gy - 9, 190, 1, '#d6a566'); R(bx, gy - 6, 190, 1, '#5b3a20'); for (let x = bx + 6; x < bx + 190; x += 44) R(x, gy - 6, 3, 7, '#5b3a20'); for (let i = 0; i < 9; i++) { const s = sprite(kit, { tone: (i * 7 + (side === 'home' ? 1 : 3)) % 5, num: 10 + ((i * 17) % 80), build: buildOf(i % 3 ? 'WR' : 'OL') }, frame === 2 && i % 2 ? 'up0' : i % 4 === 0 ? 'hips' : (i + frame) % 3 ? 'stand0' : 'stand1', i % 5 === 3 ? -1 : 1, 0); g.drawImage(s, Math.round(bx + 6 + i * 21 - MIDX + hash(i, 5) * 6), gy - FOOT + 1); } g.drawImage(sprite(kit, { tone: side === 'home' ? 1 : 3, num: 1, build: 'mid', kind: 1 }, frame === 2 ? 'up1' : frame ? 'point' : 'hips', side === 'home' ? 1 : -1), Math.round(side === 'home' ? bx + 200 : bx - 34), gy - FOOT + 3); R(bx + 202, gy - 12, 12, 13, '#f08a2e'); R(bx + 202, gy - 12, 12, 2, '#ffffff'); R(bx + 206, gy - 3, 3, 2, '#7a3f12'); }
+    if (frame === 0) { const d = g.getImageData(0, 0, w, TOP).data; this.roof = new Int16Array(w); for (let x = 0; x < w; x++) { let y = 0; while (y < wall && d[(y * w + x) * 4 + 3] < 200) y++; this.roof[x] = y; } }
     return c;
   }
   /** the near touchline: a rail and the backs of the front row */

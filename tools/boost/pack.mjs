@@ -1,6 +1,6 @@
 // A Blender export made small for shipping: positions and texture coordinates to 16 bits over each mesh's
 // own box, normals and colours to 8, the lot gzipped. src/boost/render/world.ts (unpack) reads it.
-//   node tools/boost/pack.mjs park|tokyo     blender/out/<map>.glb -> public/boost/<map>.bin
+//   node tools/boost/pack.mjs park|tokyo|cars|cars_low     blender/out/<name>.glb -> public/boost/<name>.bin
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
@@ -55,7 +55,7 @@ for (const map of process.argv.slice(2)) {
       const I = read(p.indices);
       if (P.count > 65535) throw new Error(`${m.name}: too many vertices for 16-bit indices`);
       const q = ({ d, n }, [lo, ex]) => u16(Uint16Array.from(d, (v, i) => Math.round(((v - lo[i % n]) / ex[i % n]) * 65535)), n);
-      const e = { mat: j.materials[p.material].name.replace(/\.\d+$/, ''), v: P.count, i: I.count, at };
+      const e = { mat: (j.materials?.[p.material]?.name ?? '').replace(/\.\d+$/, ''), v: P.count, i: I.count, at };
       e.p = range(P);
       put(q(P, e.p));
       put(Int8Array.from(N.d, (v) => Math.round(v * 127)));

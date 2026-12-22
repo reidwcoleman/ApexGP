@@ -20,12 +20,12 @@ export interface Body {
 
 /** original cars, one on each of the genre's hitbox classes */
 export const BODIES: Body[] = [
-  { name: 'Striker', blurb: 'Tall, balanced all-rounder', preset: 0 },
-  { name: 'Mako', blurb: 'Long, low muscle coupe', preset: 1 },
-  { name: 'Stingray', blurb: 'Flat wedge, huge rear tyres', preset: 2 },
-  { name: 'Viper', blurb: 'Long pointed nose, narrow body', preset: 3 },
-  { name: 'Comet', blurb: 'Sleek fastback, finned tail', preset: 4 },
-  { name: 'Bulldog', blurb: 'Tall armoured truck', preset: 5 },
+  { name: 'Striker', blurb: 'Open-wheel battle buggy, V8 out back', preset: 0 },
+  { name: 'Mako', blurb: 'Muscle car with a blower through the bonnet', preset: 1 },
+  { name: 'Stingray', blurb: 'Flat hypercar with fins and a turbine', preset: 2 },
+  { name: 'Viper', blurb: 'Poster-car wedge with a big wing', preset: 3 },
+  { name: 'Comet', blurb: 'Rally hatch, wide arches, roof rack', preset: 4 },
+  { name: 'Bulldog', blurb: 'Armoured van with a bull bar', preset: 5 },
 ];
 export const DECALS = ['Twin stripes', 'Blade', 'Le Mans', 'Two-tone', 'Hex', 'Clean', 'Flames', 'Checker', 'Camo', 'Tiger'];
 export const FINISHES = ['Gloss', 'Matte', 'Metallic', 'Pearl', 'Satin', 'Chrome'];

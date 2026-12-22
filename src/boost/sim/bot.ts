@@ -3,7 +3,7 @@ import { ARENA, PADS } from './arena.ts';
 import { Ball, BALL } from './ball.ts';
 import { CAR, noInput, type Input } from './car.ts';
 import { clamp, V3 } from './math.ts';
-import { TICK, type World } from './world.ts';
+import { AHEAD, TICK, type World } from './world.ts';
 
 /**
  * Bots. Each team rotates like players do: a first man who keeps the ball until a teammate is
@@ -28,26 +28,27 @@ let pathTick = -1;
 let pathWorld: World | null = null;
 let path: BallPt[] = [];
 
-/** the ball's next 3 s (shared by every bot of a match, refreshed every few ticks) */
+/** the ball's next 3 s (shared by every bot of a match, refreshed every few ticks), by the physics itself */
 export function ballPath(w: World): BallPt[] {
   // (a new match is a new world whose clock starts again from zero)
   if (w === pathWorld && w.tick >= pathTick && w.tick - pathTick < 4 && path.length) return path;
   pathWorld = w;
   pathTick = w.tick;
-  const b = new Ball();
-  b.pos.copy(w.ball.pos);
-  b.vel.copy(w.ball.vel);
-  b.w.copy(w.ball.w);
-  // (Heatseeker: the ball homes on a goal, so the path bends the way it really will)
-  if (w.heatOn && w.heat.dir) b.heat = { ...w.heat };
   path = [];
-  const frozen = w.phase !== 'play';
-  for (let k = 0; k <= 180; k++) {
-    if (k % 2 === 0) path.push({ t: k * TICK * 2, x: b.pos.x, y: b.pos.y, z: b.pos.z });
-    if (!frozen) {
-      b.step(TICK * 2);
-    }
+  if (w.phase !== 'play') {
+    const p = w.ball.pos;
+    for (let k = 0; k <= 90; k++) path.push({ t: k * TICK * 4, x: p.x, y: p.y, z: p.z });
+    return path;
   }
+  const r = w.ahead();
+  const n = Math.min(r.count, 91);
+  for (let k = 0; k < n; k++) {
+    const i = (r.from + k) * 3;
+    path.push({ t: Math.max(0, k * AHEAD - r.late) * TICK, x: r.at[i], y: r.at[i + 1], z: r.at[i + 2] });
+  }
+  // (where it is now, exactly; and once it's in a goal it stays there)
+  Object.assign(path[0], { x: w.ball.pos.x, y: w.ball.pos.y, z: w.ball.pos.z });
+  for (let k = n; k <= 90; k++) path.push({ ...path[n - 1], t: (k * AHEAD - r.late) * TICK });
   return path;
 }
 
