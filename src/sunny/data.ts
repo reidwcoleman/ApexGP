@@ -53,7 +53,7 @@ export const SAYINGS = ['Good game!', 'Nice shot!', 'Hello!', 'Follow me', 'Help
 export const TEAMS = [{ name: 'Orange', color: '#f0862a' }, { name: 'Blue', color: '#4a7fe0' }];
 export type Level = 'auto' | 'soft' | 'medium' | 'hard';
 /** how good the bots are, 0 to 1; auto (-1): as good as whoever they are up against */
-export const LEVELS: Record<Level, { name: string; skill: number }> = { auto: { name: 'Like me', skill: -1 }, soft: { name: 'Easy', skill: 0.12 }, medium: { name: 'Medium', skill: 0.45 }, hard: { name: 'Hard', skill: 0.85 } };
+export const LEVELS: Record<Level, { name: string; skill: number }> = { auto: { name: 'My level', skill: -1 }, soft: { name: 'Easy', skill: 0.12 }, medium: { name: 'Medium', skill: 0.45 }, hard: { name: 'Hard', skill: 0.85 } };
 /** what a player's skill (0 to 1) becomes: up a little for each bot cracked, more on a streak; down for each time cracked by one, more when nothing has gone right for a while */
 export const SKILL = 0.24;
 export const better = (s: number, streak: number) => Math.min(0.96, s + 0.014 + Math.min(12, streak) * 0.0016);

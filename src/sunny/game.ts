@@ -33,7 +33,7 @@ export class Game {
     this.ui = new Ui(this.p, {
       play: () => this.play(), party: () => this.party(), regroup: () => this.regroup(), join: (c) => this.join(c), click: () => { this.sound.start(); this.sound.click(); }, buy: (v) => this.buy(v), quit: () => this.home(), open: (v) => { if (this.host) { this.host.open = v; this.list(); } }, full: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}),
       resume: () => { this.lock(); if (this.me.state === 'out') this.want = true; else this.pause(false); }, wear: (l) => this.menuEgg.dress(l ?? this.p.look, -1), paints: (g) => this.paints(g),
-      side: () => { if (!this.match && this.host) { this.mySide = 1 - this.mySide; this.host.tell(); this.ui.draw(); return; } if (this.guest) this.guest.send({ t: 'side' }); else if (this.match && !this.match.cross(this.me)) this.ui.call('That side is full', '', 1.6); if (this.me.state === 'egg' && this.paused) { this.lock(); this.pause(false); } },
+      side: () => { if (!this.match && this.host) { this.mySide = 1 - this.mySide; this.host.tell(); this.ui.draw(); return; } if (this.guest) this.guest.send({ t: 'side' }); else if (this.match && !this.match.cross(this.me)) this.ui.call('That side is full', '', 1.6); if (this.match && this.me.state === 'egg' && this.paused) { this.lock(); this.pause(false); } },
       watch: () => this.look(1), say: (n) => this.speak(n), rules: (r) => { if (this.match && !this.guest) this.match.rule(cleanRules(r)); },
       set: (o) => { const skins = this.p.look.skins; Object.assign(this.p, o); this.save(); this.sound.set(this.p.vol, this.p.music); if (o.look) { this.menuEgg.dress(this.p.look, -1); if (o.look.skins !== skins) this.icons(); } if (o.gun && this.match) { this.me.next = o.gun; this.guest?.send({ t: 'gun', gun: o.gun }); } if (this.host?.party && !this.match) this.host.tell(); if ((o.look || o.name !== undefined) && this.guest) this.guest.send({ t: 'wear', look: this.p.look, name: this.p.name }); if (o.map) { this.next = o.map === 'any' ? pick(MAP_IDS) : o.map; void this.need(this.next); } },
     });
@@ -191,7 +191,7 @@ export class Game {
       if (mine) { S.ouch(); this.shake = Math.min(1, this.shake + e.dmg / 90); const b = m.actors[e.by]; if (b) this.ui.dir(this.me.yaw - Math.atan2(-(b.x - a.x), -(b.z - a.z))); else this.ui.dir(0); }
     } else if (e.t === 'crack' && a) {
       this.fx.shatter(e.p, this.shellOf(a)); this.fx.splat(e.p, part(this.stage, 'yolk'), this.stage.mat); S.crack(mine ? null : e.p, false); const by = m.actors[e.by] ?? null;
-      this.ui.feed(by ? by.name : '', e.how, a.name, by ? this.colour(by) : '', this.colour(a), mine || by === this.me);
+      this.ui.feed(by ? by.name : '', e.how, a.name, by ? this.colour(by) : '', this.colour(a), mine || by === this.me, e.far);
       if (by === this.me && !mine) {
         S.cracked(); this.multi.n = this.t - this.multi.t < 4 ? this.multi.n + 1 : 1; this.multi.t = this.t; const head = this.crowned === a.id, c = (10 + (head ? 5 : 0)) * (this.me.twice ? 2 : 1); this.p.coins += c;
         this.ui.kill(a.name, `${head ? 'Right through the middle. ' : ''}+${c} crumbs`); this.deed('crack'); if (head) this.deed('middle'); this.count(e.how === 'jam' ? 'jammer' : e.how); this.deed((e.how === 'jam' ? 'jammer' : e.how) as Deed); if (this.multi.n > 1) this.ui.call(['', '', 'Double yolk!', 'Three-egg omelette!', 'Full breakfast!'][Math.min(4, this.multi.n)], '', 1.6); this.p.cracked++;
@@ -231,6 +231,8 @@ export class Game {
     addEventListener('mousemove', (e) => { if (document.pointerLockElement !== c || !this.match) return; this.turn(e.movementX * 0.0021, e.movementY * 0.0021); });
     addEventListener('wheel', () => { if (this.match && !this.paused && this.me.state === 'egg') this.down.add('KeyE'); }, { passive: true });
     document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement !== c && this.match && !this.paused && this.me.state === 'egg') this.pause(true); });
+    // (a browser will not give the mouse back within a second of Esc: asked once more a little later)
+    let again = 0; document.addEventListener('pointerlockerror', () => { if (again) return; again = window.setTimeout(() => { again = 0; if (this.match && !this.paused && this.me.state === 'egg' && document.pointerLockElement !== c) this.lock(); }, 1300); });
     addEventListener('pointerdown', () => this.sound.start(), { once: true });
   }
   private turn(x: number, y: number) { const k = this.p.sens / Math.max(1, this.zoom * 0.92); this.me.yaw -= x * k; this.me.pitch = Math.max(-1.45, Math.min(1.45, this.me.pitch - y * k * (this.p.invert ? -1 : 1))); this.sway.x = Math.max(-0.06, Math.min(0.06, this.sway.x + x * 0.05)); this.sway.y = Math.max(-0.06, Math.min(0.06, this.sway.y + y * 0.05)); }

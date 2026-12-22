@@ -58,7 +58,7 @@ function build(theme: string, p: Plan) {
       // along an edge: a thin wall on the side that drops away; anywhere else something to duck behind
       const drop = k ? [[0, 1, 0], [1, 0, Math.PI / 2], [0, -1, Math.PI], [-1, 0, -Math.PI / 2]].filter(([sx, sz]) => { const n = at(k, r + sz, i + sx); return n === undefined || (n === '.' && !p.up.some((u) => u.c === i + sx && u.r === r + sz && u.k < k && u.k + u.n >= k)); }) : [];
       if (drop.length) for (const [, , yaw] of drop) put('rail', yaw); else put('half', q);
-    } else if (c === 'n') put('window', q); else if (c === 'p') put('pillar', q);
+    } else if (c === 'n') put('window', q, 0, 0, -0.04); else if (c === 'p') put('pillar', q, 0, 0, -0.04); // (a hair lower, or their tops show through the floor above)
     else if (c === 'c') put('crate', q); else if (c === 'o') put('barrel', q); else if (c === 't') put('deco', q);
     if ((c === 't') && at(k + 1, r, i) !== '.' && at(k + 1, r, i) !== undefined) console.warn(`${theme}, storey ${k}, row ${r}, cell ${i}: something pretty has its head in a ceiling`);
     if (c === 'a') o.tins.push({ x, y, z }); else if (c === 'g') o.hots.push({ x, y, z }); else if (c === 'N') o.nests.push({ x, y, z }); else if (c === 'P') o.pan = { x, y, z };
@@ -101,7 +101,7 @@ const castle = () => {
   // the keep: a hall, a room above it with a balcony all round, battlements, and a turret on top of those
   p.ring(0, 8, 8, 13, 13, 'BnB').many(0, '.', [11, 8], [12, 8], [8, 10], [13, 10]).many(0, 'B', [8, 8], [13, 8]).ramp(0, 9, 9, '>');
   p.fill(1, 9, 10, 12, 10, '=').many(1, '=', [11, 9], [12, 9]).ring(1, 8, 8, 13, 13, 'BnB').many(1, '=', [10, 8], [11, 8], [8, 10], [13, 10]).fill(1, 10, 4, 11, 7, '=').fill(1, 4, 10, 7, 10, '=').fill(1, 14, 10, 17, 10, '=').many(1, 'h', [10, 5], [11, 6]).many(0, 'p', [10, 6], [5, 10], [16, 10]);
-  p.fill(2, 7, 7, 14, 10, '=').ring(2, 7, 7, 14, 14, 'h=h').ring(2, 8, 8, 13, 13, 'BnB').many(2, '=', [8, 9], [11, 8], [13, 9], [13, 7], [12, 7]).ladder(1, 12, 9, 'v').ladder(1, 9, 6, 'v').put(1, 9, 6, '=').put(2, 9, 6, '.').put(2, 9, 7, '=');
+  p.fill(2, 7, 7, 14, 10, '=').ring(2, 7, 7, 14, 14, 'h=h').ring(2, 8, 8, 13, 13, 'BnB').many(2, '=', [8, 9], [11, 8], [13, 9], [13, 7], [12, 7]).ladder(1, 9, 6, 'v').ramp(1, 12, 10, '<').put(2, 10, 10, '=').put(1, 9, 6, '=').put(2, 9, 6, '.').put(2, 9, 7, '=');
   p.fill(3, 8, 8, 13, 10, '=').ring(3, 8, 8, 13, 13, 'hhB').ladder(2, 9, 10, '^').fill(3, 10, 10, 11, 10, 'B').fill(4, 10, 10, 11, 10, '=').ladder(3, 10, 9, 'v').put(4, 10, 10, 'N').put(3, 12, 9, 'a').put(1, 10, 10, 'P');
   // the yard: stairs to the wall, and things to get behind
   p.ramp(0, 5, 6, '<').ramp(0, 15, 5, '^').put(1, 3, 6, '=').put(1, 15, 3, '=').put(0, 3, 6, 'B').put(0, 15, 3, 'B');
@@ -119,7 +119,7 @@ const cake = () => {
   p.ramp(0, 2, 6, '>').ramp(0, 13, 2, 'v').ramp(1, 11, 5, '>').put(2, 13, 5, '=').put(1, 13, 5, 'p').ramp(1, 5, 8, '^').put(2, 5, 6, '=').put(1, 5, 6, 'p').ramp(1, 7, 9, '^').put(2, 7, 7, '=').ladder(0, 9, 8, '^').put(1, 9, 7, '=').ladder(2, 9, 7, 'v').ladder(2, 7, 9, '>').ladder(3, 9, 8, 'v').ladder(0, 3, 9, '>').put(1, 4, 9, '=').many(1, '=', [13, 4], [4, 6]);
   // four little ones round it, on the plate
   for (const x of [1, 17]) { const L = x === 1; p.fill(0, x, 1, x + 1, 2, 'B').fill(1, x, 1, x + 1, 2, '=').put(1, L ? 1 : 18, 1, 'h').ladder(0, L ? 3 : 16, 1, L ? '<' : '>').fill(1, L ? 3 : 15, 2, L ? 4 : 16, 2, '=').put(1, L ? 4 : 15, 3, '='); }
-  p.many(0, 'c', [6, 2], [17, 5], [2, 4]).many(0, 'o', [11, 1], [1, 8], [18, 8]).many(0, 'h', [9, 2], [16, 7], [10, 3]).many(0, 't', [8, 1], [18, 3], [1, 4]).many(0, 'a', [6, 6], [13, 5]).many(0, 'g', [2, 8], [14, 6]).put(0, 9, 9, 'P').put(0, 16, 4, 'N').many(1, 'a', [12, 8]).many(1, 'c', [8, 5], [14, 8]).many(1, 'g', [1, 2]).many(2, 'a', [12, 7]).many(1, 'o', [15, 6]);
+  p.many(0, 'c', [6, 2], [17, 5]).many(0, 'o', [11, 1], [1, 8], [18, 8]).many(0, 'h', [9, 2], [16, 7], [10, 3]).many(0, 't', [8, 2], [2, 4]).many(0, 'a', [6, 6], [13, 5]).many(0, 'g', [2, 8], [14, 6]).put(0, 9, 9, 'P').put(0, 16, 4, 'N').many(1, 'a', [12, 8]).many(1, 'c', [8, 5], [14, 8]).many(1, 'g', [1, 2]).many(2, 'a', [12, 7]).many(1, 'o', [15, 6]);
   p.put(0, 15, 8, 'B');
   return p.twin();
 };
@@ -139,7 +139,7 @@ const farm = () => {
   // the water tower
   for (const k of [0, 1]) p.many(k, 'p', [10, 8], [15, 8]); p.fill(1, 11, 8, 14, 9, '=').put(1, 13, 7, '=').ramp(0, 13, 5, 'v').fill(2, 10, 7, 15, 9, '=').ring(2, 10, 7, 15, 12, 'h=h').fill(2, 12, 9, 13, 9, '2').fill(3, 12, 9, 13, 9, '=').ladder(1, 11, 9, '^').ladder(0, 12, 6, 'v', 2).put(2, 12, 7, '=').put(2, 13, 7, '=').ladder(2, 12, 8, 'v').put(3, 13, 9, 'N').put(1, 12, 9, 'P').fill(2, 11, 6, 11, 6, '=').put(1, 13, 5, '.').put(1, 13, 6, '.');
   p.put(2, 11, 6, '.');
-  p.many(0, 'c', [3, 3], [17, 2], [11, 2], [24, 7]).many(0, 'o', [9, 3], [18, 9], [1, 6]).many(0, 'h', [8, 6], [13, 2], [16, 9], [4, 9], [14, 1], [24, 4]).many(0, 't', [11, 1], [24, 1], [1, 1], [12, 3]).many(0, 'a', [5, 4], [19, 7], [15, 2]).many(0, 'g', [1, 8], [18, 4]).many(1, 'a', [3, 6]).many(1, 'c', [9, 7]).many(2, 'g', [9, 7], [22, 7]);
+  p.many(0, 'c', [3, 3], [17, 2], [11, 2], [24, 7]).many(0, 'o', [9, 3], [18, 9], [1, 6]).many(0, 'h', [8, 6], [13, 2], [16, 9], [4, 9], [14, 1], [24, 4]).many(0, 't', [12, 2], [17, 3], [13, 3]).many(0, 'a', [5, 4], [19, 7], [15, 2]).many(0, 'g', [1, 8], [18, 4]).many(1, 'a', [3, 6]).many(1, 'c', [9, 7]).many(2, 'g', [9, 7], [22, 7]);
   return p.twin();
 };
 /** six buildings round a square: two to go through, two to climb, and planks from roof to roof */
@@ -158,7 +158,7 @@ const roofs = () => {
   p.fill(2, 9, 4, 11, 4, '=').put(2, 11, 3, '.').fill(2, 17, 5, 20, 5, '=').put(1, 9, 5, '=').put(1, 9, 6, '=').fill(1, 9, 7, 9, 10, '=').fill(1, 17, 7, 18, 7, '=').fill(1, 17, 8, 17, 10, '=');
   // the square
   p.fill(0, 11, 9, 14, 10, 'B').fill(1, 11, 9, 14, 10, '=').many(1, 'h', [11, 9], [14, 9]).put(1, 12, 10, 'P').fill(1, 10, 10, 10, 10, '=').fill(1, 15, 10, 16, 10, '=').ladder(0, 13, 8, 'v').put(1, 13, 8, '.');
-  p.ramp(0, 6, 9, '>').put(1, 8, 9, '=').many(0, 'p', [9, 8], [17, 8], [9, 5]).many(0, 'c', [11, 7], [20, 9], [3, 9]).many(0, 'o', [16, 7], [23, 9], [1, 1]).many(0, 'h', [4, 10], [19, 10], [10, 1], [10, 2]).many(0, 't', [22, 1], [2, 9]).many(0, 'a', [1, 8], [18, 1]).put(0, 21, 10, 'N').put(0, 9, 2, 'g');
+  p.ramp(0, 6, 9, '>').put(1, 8, 9, '=').many(0, 'p', [9, 8], [17, 8], [9, 5]).many(0, 'c', [11, 7], [20, 9], [3, 9]).many(0, 'o', [16, 7], [23, 9], [1, 1]).many(0, 'h', [4, 10], [19, 10], [10, 1], [10, 2]).many(0, 't', [22, 2], [2, 9]).many(0, 'a', [1, 8], [18, 1]).put(0, 21, 10, 'N').put(0, 9, 2, 'g');
   return p.twin();
 };
 /** a stepped temple with a way through under it, and what is left of the walls round about */
@@ -201,7 +201,7 @@ const docks = () => {
   p.ladder(0, 8, 2, '>').ladder(1, 9, 3, '>').ladder(0, 8, 7, '>').ladder(0, 14, 2, '>').ladder(1, 16, 2, '>').ladder(0, 21, 6, '^').ladder(1, 21, 4, '^').ramp(0, 23, 8, '^').ramp(0, 18, 7, '>');
   p.ramp(0, 12, 6, '<').put(1, 10, 6, '=');
   p.put(1, 20, 7, '=').put(1, 23, 6, '=').fill(1, 7, 5, 8, 5, '=').put(1, 9, 5, '=').fill(1, 11, 7, 12, 7, '=').fill(1, 18, 8, 19, 8, '=').fill(2, 13, 2, 16, 2, '=').put(2, 7, 2, '=').fill(2, 8, 2, 9, 2, '=').fill(2, 19, 2, 20, 2, '=');
-  p.many(0, 'c', [11, 5], [19, 4], [7, 9], [24, 3]).many(0, 'o', [7, 1], [20, 1], [12, 9], [23, 2], [18, 5]).many(0, 'h', [16, 4], [17, 4], [11, 9], [25, 8]).many(0, 't', [25, 1], [19, 9]).many(0, 'a', [20, 6], [26, 3]).many(0, 'g', [8, 8], [13, 4]).put(1, 15, 8, 'P');
+  p.many(0, 'c', [11, 5], [19, 4], [7, 9], [24, 3]).many(0, 'o', [7, 1], [20, 1], [12, 9], [23, 2], [18, 5]).many(0, 'h', [16, 4], [17, 4], [11, 9], [25, 8]).many(0, 't', [24, 1], [19, 9]).many(0, 'a', [20, 6], [26, 3]).many(0, 'g', [8, 8], [13, 4]).put(1, 15, 8, 'P');
   return p.twin();
 };
 /** four small forts in a ring, joined by bridges, round a tower with a way up on every side */
@@ -217,7 +217,7 @@ const frost = () => {
   p.fill(0, 10, 10, 13, 11, 'B').fill(1, 10, 10, 13, 11, 'B').fill(1, 8, 8, 15, 9, '=').fill(1, 8, 10, 9, 11, '=').fill(1, 14, 10, 15, 11, '=').many(1, 'h', [8, 8], [15, 8]).many(0, 'p', [8, 8], [15, 8], [8, 11], [15, 11]);
   p.fill(2, 9, 9, 14, 11, '=').ring(2, 9, 9, 14, 14, 'h=h').fill(2, 11, 11, 12, 11, 'B').fill(3, 10, 10, 13, 11, '=').many(3, 'h', [10, 10], [13, 10]).put(3, 11, 11, 'N').many(2, '=', [11, 10], [10, 11]);
   p.ramp(0, 10, 6, 'v').ramp(0, 13, 6, 'v').ladder(1, 11, 9, 'v').ladder(1, 9, 11, '>').ladder(2, 10, 11, '>').put(1, 14, 9, 'g').put(0, 12, 9, 'P');
-  p.many(0, 'c', [9, 5], [16, 7], [6, 10], [21, 8]).many(0, 'o', [14, 5], [2, 8], [18, 10]).many(0, 'h', [8, 6], [7, 9], [16, 9], [21, 10]).many(0, 't', [9, 1], [14, 1], [1, 11], [22, 1]).many(0, 'a', [12, 2], [2, 10], [17, 8]).put(0, 6, 8, 'N');
+  p.many(0, 'c', [9, 5], [16, 7], [6, 10], [21, 8]).many(0, 'o', [14, 5], [2, 8], [18, 10]).many(0, 'h', [8, 6], [7, 9], [16, 9], [21, 10]).many(0, 't', [10, 1], [14, 1], [1, 11]).many(0, 'a', [12, 2], [2, 10], [17, 8]).put(0, 6, 8, 'N');
   return p.twin();
 };
 /** two mesas with tunnels, a round of catwalks high over the crater, and a station to hide in */
@@ -264,7 +264,7 @@ const bridge = () => {
   p.fill(0, 12, 1, 16, 3, 'B').fill(1, 12, 1, 16, 3, '=').many(1, 'h', [12, 3], [16, 1]).ramp(0, 10, 2, '>').ramp(1, 14, 4, 'v').put(2, 14, 6, '=').many(0, 'p', [14, 5]).put(0, 14, 2, '.').put(0, 14, 3, '.').put(0, 14, 1, 'a').put(1, 13, 1, 'a');
   p.fill(0, 20, 1, 22, 3, 'B').fill(1, 20, 1, 22, 3, '=').fill(1, 21, 1, 22, 2, 'B').fill(2, 21, 1, 22, 2, '=').put(2, 22, 1, 'g').many(1, 'h', [22, 3]).ladder(1, 20, 1, '>').fill(1, 17, 2, 19, 2, '=').ladder(0, 21, 4, '^').put(0, 18, 2, 'p');
   p.fill(1, 6, 3, 9, 3, '=').fill(1, 6, 4, 6, 4, '=').many(0, 'p', [8, 3]).fill(1, 9, 1, 9, 3, '=').fill(1, 10, 1, 11, 1, '=').many(1, 'h', [7, 3]);
-  p.many(0, 'c', [12, 5], [18, 5], [29, 2], [2, 2]).many(0, 'o', [7, 7], [24, 2], [17, 6]).many(0, 'h', [11, 5], [19, 5], [25, 2], [13, 6]).many(0, 't', [6, 1], [18, 1], [30, 1], [1, 6]).many(0, 'a', [8, 1], [24, 7], [13, 5]).many(0, 'g', [26, 1]).put(0, 18, 7, 'N');
+  p.many(0, 'c', [12, 5], [18, 5], [29, 2], [2, 2]).many(0, 'o', [7, 7], [24, 2], [17, 6]).many(0, 'h', [11, 5], [19, 5], [25, 2], [13, 6]).many(0, 't', [6, 1], [18, 1], [28, 2]).many(0, 'a', [8, 1], [24, 7], [13, 5]).many(0, 'g', [26, 1]).put(0, 18, 7, 'N');
   return p.twin();
 };
 export const MAPS: Record<MapId, MapDef> = {
@@ -282,7 +282,7 @@ export const MAPS: Record<MapId, MapDef> = {
 export const MAP_IDS = Object.keys(MAPS) as MapId[];
 
 /** the triangles of a whole place: what stands on it and the ground under it. kit: piece -> flat triangle corners */
-export function triangles(m: MapDef, kit: Record<string, number[]>): number[][] {
+export function triangles(m: MapDef, kit: Record<string, number[]>, fence = true): number[][] {
   const out: number[][] = [...m.solid];
   for (const q of m.puts) {
     const t = kit[q.p];
@@ -290,9 +290,9 @@ export function triangles(m: MapDef, kit: Record<string, number[]>): number[][] 
     const c = Math.cos(q.yaw) * q.s, s = Math.sin(q.yaw) * q.s;
     for (let i = 0; i < t.length; i += 9) { const o: number[] = []; for (let k = 0; k < 9; k += 3) o.push(q.x + t[i + k] * c + t[i + k + 2] * s, q.y + t[i + k + 1] * q.s, q.z - t[i + k] * s + t[i + k + 2] * c); out.push(o); }
   }
-  // nobody leaves over the top of the outer wall
+  // nobody leaves over the top of the outer wall (it faces inwards: what touches it is pushed back in)
   const X = m.w / 2 - 0.5, Z = m.d / 2 - 0.5, lo = STOREY - 0.05, hi = 26;
-  for (const [x0, z0, x1, z1] of [[-X, -Z, X, -Z], [X, -Z, X, Z], [X, Z, -X, Z], [-X, Z, -X, -Z]]) out.push([x0, lo, z0, x0, hi, z0, x1, hi, z1], [x0, lo, z0, x1, hi, z1, x1, lo, z1]);
+  for (const [x0, z0, x1, z1] of [[-X, -Z, X, -Z], [X, -Z, X, Z], [X, Z, -X, Z], [-X, Z, -X, -Z]]) if (fence) out.push([x0, lo, z0, x1, hi, z1, x0, hi, z0], [x0, lo, z0, x1, lo, z1, x1, hi, z1]);
   const a = m.w / 2, b = m.d / 2; out.push([-a, 0, b, a, 0, b, a, 0, -b], [-a, 0, b, a, 0, -b, -a, 0, -b]);
   return out;
 }

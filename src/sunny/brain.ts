@@ -50,7 +50,7 @@ export class Brain {
       if (!had) { if (turn > 1.02) continue; const miss = (turn > 0.6 ? 0.45 : 0) + (d > 24 ? 0.35 : 0) + (q.y - a.y > 3 ? 0.2 : 0) - s * 0.3; if (miss > 0 && m.rnd() < miss) continue; }
       if (!this.sees(q)) continue;
       // nobody is set upon by everybody at once; the newer the player the fewer
-      const crowd = q.bot || had ? 0 : Math.max(0, m.after(q) - (1 + Math.floor(q.skill * 3))) * 14;
+      const crowd = q.bot || had ? 0 : Math.max(0, m.after(q) - Math.floor(q.skill * 5)) * 15;
       const w = d + crowd - (m.pan.by === q.id ? 5 : 0) - (had ? 7 : 0) - (q.id === a.by && m.time - a.hurtAt < 2 ? 8 : 0); if (w < bs) { bs = w; best = q; }
     }
     if (best !== this.foe) {
@@ -62,7 +62,7 @@ export class Brain {
     // a shot from somewhere, or into oneself
     const by = m.actors[a.by]; if (by && by.state === 'egg' && m.time - a.hurtAt < 0.9 && m.time - a.hurtAt > able(s).react * 0.6) { this.last = { x: by.x + (m.rnd() - 0.5) * 3, y: by.y, z: by.z + (m.rnd() - 0.5) * 3 }; this.lastAt = m.time; this.turnTo(this.last, 0.9); return; }
     for (const n of m.noise) {
-      const q = m.actors[n.id]; if (!q || !m.foes(a, q) || m.time - n.t > 0.5 || m.time - this.lastAt < 1.2) continue;
+      const q = m.actors[n.id]; if (!q || !m.foes(a, q) || m.time - n.t > 0.5 || m.time - this.lastAt < 1.2 || m.time < this.deaf) continue;
       const d = Math.hypot(n.x - a.x, n.z - a.z) + Math.abs(n.y - a.y) * 2; if (d > 21 || m.rnd() > 0.5 - d * 0.018) continue;
       this.last = { x: n.x + (m.rnd() - 0.5) * d * 0.3, y: n.y, z: n.z + (m.rnd() - 0.5) * d * 0.3 }; this.lastAt = m.time; this.turnTo(this.last, 0.7 + m.rnd() * 0.6); if (m.rnd() < this.k.push * 0.7) this.plan = Math.min(this.plan, 0.25); break;
     }
@@ -76,7 +76,7 @@ export class Brain {
     if (a.deaths !== this.lives) { this.lives = a.deaths; this.foe = null; this.path = []; this.last = null; this.hide = this.hold = this.spray = 0; this.still = 0.1 + m.rnd() * 0.5; this.plan = 0; this.fill = 0; if (m.rnd() < 0.16) this.arm(); this.vy = this.vp = 0; }
     const s = this.skill(this.foe), T = able(s), g = m.gun(a);
     // (somebody who has only just started is missed a good deal, and given time to look round)
-    if (this.foe && !this.foe.bot && this.set < 0 && LEVELS[m.level].skill < 0) { const k = Math.max(0, 0.2 - this.foe.skill) * 5; T.err *= 1 + k * 0.9; T.react *= 1 + k * 0.7; }
+    if (this.foe && !this.foe.bot && this.set < 0 && LEVELS[m.level].skill < 0) { const k = Math.max(0, 0.2 - this.foe.skill) * 5; T.err *= 1 + k * 1.7; T.react *= 1 + k * 1.2; }
     if ((this.look -= dt) <= 0) { this.look = 0.11 + m.rnd() * 0.09; this.scan(s); }
     const f = this.foe && this.foe.state === 'egg' ? this.foe : null; if (!f) { this.foe = null; a.foe = -1; }
     if (f) this.on += dt;
@@ -101,6 +101,10 @@ export class Brain {
     }
     // (nowhere to go from here, on top of something perhaps: off it, any way there is)
     if (!dir && !f && this.still <= 0 && this.hold <= 0 && !this.path.length) { if ((this.lostFor += dt) > 0.25) { const t = Math.floor(m.time * 1.4 + a.id) * 2.4; dir = { x: Math.cos(t), z: Math.sin(t) }; keys = false; if (this.lostFor > 0.8) i.jump = true; } } else this.lostFor = 0;
+    // the same spot for too long, and not on purpose: shaken loose, and off somewhere else
+    if (Math.hypot(a.x - this.spot.x, a.z - this.spot.z) > 1.7 || Math.abs(a.y - this.spot.y) > 1.2 || this.still > 0 || this.hold > 0) this.spot = { x: a.x, y: a.y, z: a.z, t: m.time };
+    else if (m.time - this.spot.t > (f ? 5 : 2.6)) { this.spot.t = m.time; this.shake = 0.7; this.shakeTo = m.rnd() * 6.283; this.deaf = m.time + 5; this.last = null; this.path = []; this.wander = 0; this.away(); }
+    if ((this.shake -= dt) > 0) { dir = { x: Math.cos(this.shakeTo), z: Math.sin(this.shakeTo) }; keys = false; if (this.shake < 0.45 && this.shake > 0.3) i.jump = true; }
     // a chilli at one's feet is walked away from, by those who see it
     for (const q of m.flying) if (q.what === 'chilli' && q.t > T.react && (q.id === a.id || m.foes(m.actors[q.id], a))) { const x = a.x - q.x, z = a.z - q.z, l = Math.hypot(x, z); if (l < 4.6 && Math.abs(q.y - a.y) < 2) { const w = { x: x / (l || 1), z: z / (l || 1) }; if (this.safe(w)) { dir = w; keys = false; } } }
     if (dir) this.steer(i, dir, keys && !a.climb && (this.path[0]?.s.edge ?? 0) < 0.6 && this.path[0]?.how !== HOP);
@@ -195,19 +199,21 @@ export class Brain {
     if (m.mode === 'nest' && !(f && d < 8) && (k.calm < 0.8 || m.rnd() < 0.4)) { const p = m.g.map.nests[m.nest.n], t = m.rnd() * 6.283; return this.go({ x: p.x + Math.cos(t) * 1.3, y: p.y, z: p.z + Math.sin(t) * 1.3 }); }
     if (m.mode === 'pan' && !(f && d < 8) && m.pan.by !== a.id && (m.pan.by < 0 || m.actors[m.pan.by].team !== a.team || m.rnd() < 0.4)) return this.go(m.pan);
     if (f) return this.go(m.rnd() < k.push || d > 20 ? f : m.g.nav.random(m.rnd, f, 9));
-    if (this.last && m.time - this.lastAt < 6 && m.rnd() < k.push + 0.15) { const l = this.last; this.last = null; return this.go(l); }
+    if (this.last && m.time - this.lastAt < 6 && m.rnd() < k.push + 0.15) { const l = this.last; this.last = null; this.go(l); if (this.path.length > 3) return; }
     if (this.path.length > 3 && (this.wander -= this.plan) > 0) return;
     this.wander = 8;
     // (having come to a good place, some stay for a while)
     if (k.calm > 0.5 && a.y > 1.5 && this.hold <= 0 && m.rnd() < k.calm) { this.still = 1 + m.rnd() * 3.5 * k.calm; this.plan = this.still; if (m.rnd() < 0.5) return; }
     const r = m.rnd(); if (this.kind === 'camper' && r < 0.65) return this.go(this.perch());
     if (m.teams && r < 0.2) { const l = m.actors.filter((q) => q !== a && q.team === a.team && q.state === 'egg'); if (l.length) return this.go(m.g.nav.random(m.rnd, l[Math.floor(m.rnd() * l.length)], 5)); }
-    if (r < 0.55 && m.noise.length) { const n = m.noise[Math.floor(m.rnd() * m.noise.length)]; if (n.id !== a.id) return this.go(m.g.nav.random(m.rnd, n, 7)); }
-    // the middle is where people meet
-    this.go(m.g.nav.random(m.rnd, r > 0.78 ? { x: 0, y: 0, z: 0 } : undefined, 9));
+    if (r < 0.42 && m.noise.length) { const n = m.noise[Math.floor(m.rnd() * m.noise.length)]; if (n.id !== a.id) return this.go(m.g.nav.random(m.rnd, n, 7)); }
+    // the middle is where people meet; and up is better than down
+    if (r > 0.84) return this.go(m.g.nav.random(m.rnd, { x: 0, y: 0, z: 0 }, 9)); this.away();
   }
   private go(p: V3) { this.path = this.m.g.nav.path(this.a, p) ?? []; this.path.shift(); }
-  private cutAt = 0; private lostFor = 0;
+  /** a good way off, and rather up than down */
+  private away() { const { m, a } = this; let b: Spot | null = null, bs = -1e9; for (let k = 0; k < 5; k++) { const s = m.g.nav.random(m.rnd), v = Math.min(18, Math.hypot(s.x - a.x, s.z - a.z)) * 0.5 + Math.min(6, s.y) * 1.3 + m.rnd() * 9; if (v > bs) { bs = v; b = s; } } if (b) this.go(b); this.plan = 3; }
+  private cutAt = 0; private lostFor = 0; private spot = { x: 0, y: 0, z: 0, t: 0 }; private shake = 0; private shakeTo = 0; private deaf = 0;
   private follow(i: Input, dt: number): { x: number; z: number } | null {
     const a = this.a;
     if (!this.path.length) return null;

@@ -38,7 +38,7 @@ def slabbed(c, edge, cs, n=2, seed=0):
 def planks(cs, beam, n=4, r=.02):
     w = 2 / n
     for i in range(n): box(2, w - .025, .1, cs[i % len(cs)], at=(0, -1 + w * (i + .5), -.1), bev=r, seg=1)
-    [box(.2, 2, .16, beam, at=(x, 0, -.26), bev=0) for x in (-.7, .7)]; cbox(2, 2, .26, (0, 0, -.26))
+    box(2, 2, .02, cs[0], at=(0, 0, -.115), bev=0); [box(.2, 2, .16, beam, at=(x, 0, -.26), bev=0) for x in (-.7, .7)]; cbox(2, 2, .26, (0, 0, -.26))
 def opening(post, course, bz=.62, tz=1.62, pw=.4):
     """a wall to shoot through: open to every side between two courses"""
     course(0, bz); course(tz, S - tz); [box(pw, pw, tz - bz, post, at=(a * (1 - pw / 2), b * (1 - pw / 2), bz), bev=0) for a in (-1, 1) for b in (-1, 1)]
@@ -326,7 +326,7 @@ def _():
     cyl(.34, .14, CRM, n=14, bev=.05); cyl(.17, 2.1, '#fffaf0', 'gloss', n=12, bev=0); tube([(math.cos(t * .6) * .15, math.sin(t * .6) * .15, .2 + t * .08) for t in range(24)], .05, '#5bc8f2', n=6); cyl(.02, .16, INK, at=(0, 0, 2.1), n=5, bev=0); lathe([(0, 2.2), (.12, 2.34), (.09, 2.52), (0, 2.76)], '#ffc23a', 'glow', n=10); ccyl(.22, 2.2, n=6)
 piece('cake', 'ladder')(lambda: rungs('#ffffff', '#ff6f9f', .06, 6, 'gloss'))
 @piece('cake', 'rail')
-def _(): box(2, .4, .22, '#ff8db5', 'gloss', at=(0, -.8, 0), bev=.06, seg=2); [lathe([(0, 0), (.21, 0), (.23, .12), (.15, .26), (.05, .36), (0, .42)], CRM, at=(-.8 + i * .4, -.8, .2), n=12) for i in range(5)]; railcol()
+def _(): box(2, .4, .22, '#ff8db5', 'gloss', at=(0, -.8, 0), bev=.06, seg=2); [ball(r, '#ffffff', 'gloss', (-.8 + i * .4, -.8, z), sc=(1, 1, .8), n=9) for i in range(5) for r, z in ((.21, .28), (.14, .43), (.075, .54))]; railcol()
 @piece('cake', 'candle', True)
 def _(): cyl(.5, 6, '#fffaf0', 'gloss', n=16, bev=0); tube([(math.cos(t * .5) * .46, math.sin(t * .5) * .46, .1 + t * .16) for t in range(38)], .13, random.choice(['#ff6f9f', '#5bc8f2']), n=6); cyl(.05, .4, INK, at=(0, 0, 6), n=6, bev=0); lathe([(0, 6.3), (.34, 6.7), (.25, 7.2), (0, 7.9)], '#ffc23a', 'glow', n=12)
 @piece('cake', 'donut', True)

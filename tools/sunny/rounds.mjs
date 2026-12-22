@@ -15,11 +15,11 @@ for (const id of m === 'all' ? MAP_IDS : [m]) {
   { let up = 0, all = 0; for (const s of N.spots) if (s.main) { all++; if (s.y > 1.5) up++; } console.log(`  ${Math.round((100 * up) / all)}% of it is above the ground, the highest at ${Math.max(...N.spots.filter((s) => s.main).map((s) => s.y)).toFixed(1)}`); }
   for (const mode of o === 'all' ? Object.keys(MODES) : [o]) {
     let seed = 7; const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff);
-    const q = new Match(g, mode, level, rnd), n = {}, how = {}; let nan = 0, still = 0, ticks = 0; q.fill(MODES[mode].size, () => cleanLook({}));
+    const q = new Match(g, mode, level, rnd), n = {}, how = {}; let nan = 0, over = 0, still = 0, ticks = 0; q.fill(MODES[mode].size, () => cleanLook({}));
     let round = 0, climbs = 0; const was = new Map(); q.emit = (e) => { n[e.t] = (n[e.t] ?? 0) + 1; if (e.t === 'crack') how[e.how] = (how[e.how] ?? 0) + 1; if (e.t === 'round') round++; }; q.start();
     const seen = new Set(), t = performance.now(); let T = 0, worst = 0;
-    while (T < +secs) { const a = performance.now(); q.tick(1 / 60, null); worst = Math.max(worst, performance.now() - a); T += 1 / 60; ticks++; for (const a of q.actors) { if (!Number.isFinite(a.x + a.y + a.z + a.vx)) nan++; if (a.climb && !was.get(a)) climbs++; was.set(a, a.climb); if (a.state === 'egg') { seen.add(`${Math.round(a.x / 3)},${Math.round(a.y / 3)},${Math.round(a.z / 3)}`); if (!a.climb && Math.hypot(a.vx, a.vz) < 0.4) still++; } } }
-    if (nan) bad++;
+    while (T < +secs) { const a = performance.now(); q.tick(1 / 60, null); worst = Math.max(worst, performance.now() - a); T += 1 / 60; ticks++; for (const a of q.actors) { if (!Number.isFinite(a.x + a.y + a.z + a.vx)) nan++; if (a.climb && !was.get(a)) climbs++; was.set(a, a.climb); if (a.state === 'egg') { seen.add(`${Math.round(a.x / 3)},${Math.round(a.y / 3)},${Math.round(a.z / 3)}`); if (Math.abs(a.x) > M.w / 2 - 0.55 || Math.abs(a.z) > M.d / 2 - 0.55) over++; if (!a.climb && Math.hypot(a.vx, a.vz) < 0.4) still++; } } }
+    if (nan) bad++; if (over) { bad++; console.log(`  BAD somebody was past the edge of the map for ${over} ticks`); }
     console.log(`  ${mode.padEnd(6)} ${T.toFixed(0)} s: ${n.crack ?? 0} cracked (${Object.entries(how).map((h) => h.join(' ')).join(', ')}); ${climbs} climbs; ${n.perk ?? 0} streaks of five; ${n.nest ?? 0} nests, ${n.pan ?? 0} pan, ${round} rounds; score ${q.teams ? q.team.join('-') : [...q.actors].sort((a, b) => b.kills - a.kills).slice(0, 3).map((a) => a.kills).join('/')}; ${seen.size} parts used; still ${Math.round((100 * still) / (ticks * q.actors.length))}%; ${((performance.now() - t) / ticks).toFixed(2)} ms a tick, worst ${worst.toFixed(0)}${nan ? ' NaN!' : ''}`);
   }
 }
