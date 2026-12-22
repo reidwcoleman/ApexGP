@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { inviteLink } from '../core/invite.ts';
 import { deviceTier, setGpuName } from '../core/deviceTier.ts';
 import { Lobbies } from '../boost/lobbies.ts';
-import { BOOTS, CHILLI, COLORS, GUNS, HATS, MODES, PATTERNS, PRIMARIES, PLAIN, REWARD, SAYINGS, SKINNED, SKINS, TEAMS, cleanLook, cleanRules, goals, price, skinOf, type Deed, type GunId, type Look, type Rules, type V3 } from './data.ts';
+import { BOOTS, LEVELS, SKILL, better, worse, CHILLI, COLORS, GUNS, HATS, MODES, PATTERNS, PRIMARIES, PLAIN, REWARD, SAYINGS, SKINNED, SKINS, TEAMS, cleanLook, cleanRules, goals, price, skinOf, CREWS, type Deed, type GunId, type Look, type Rules, type V3 } from './data.ts';
 import { EggView, eggOf, gunPart, part, shellOf, tint } from './eggs.ts';
 import { Fx } from './fx.ts';
 import { get } from './kit.ts';
@@ -13,6 +13,7 @@ import { GuestSide, HostSide, absorb } from './online.ts';
 import { Sound } from './sound.ts';
 import { Stage } from './stage.ts';
 import { Ui, type Prefs } from './ui.ts';
+import { makeCode, type Party } from './net.ts';
 const ANY = MAP_IDS[Math.floor(Math.random() * MAP_IDS.length)], KEY = 'sunny.v1', NAMES = ['Yolko', 'Sunny', 'Shelldon', 'Eggy', 'Dottie', 'Scooter'];
 const V = (p: V3) => new THREE.Vector3(p.x, p.y, p.z), pick = <T>(l: T[]) => l[Math.floor(Math.random() * l.length)];
 function gpu() { try { const g = document.createElement('canvas').getContext('webgl')!, e = g.getExtension('WEBGL_debug_renderer_info'); setGpuName(String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER))); g.getExtension('WEBGL_lose_context')?.loseContext(); } catch { /* no name */ } }
@@ -25,18 +26,19 @@ export class Game {
     gpu();
     let s: Partial<Prefs> = {}; try { s = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>; } catch { /* a new player */ }
     const q = deviceTier().quality, d = q === 'low' ? 0 : q === 'medium' ? 1 : 2, num = (v: unknown, b: number, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : b), force = new URLSearchParams(location.search).get('tier');
-    this.p = { name: (typeof s.name === 'string' && s.name.slice(0, 14)) || pick(NAMES), look: cleanLook(s.look), gun: PRIMARIES.includes(s.gun!) ? s.gun! : 'spudder', map: MAP_IDS.includes(s.map as MapId) ? s.map! : 'any', mode: s.mode! in MODES ? s.mode! : 'ffa', level: (['soft', 'medium', 'hard'] as const).includes(s.level!) ? s.level! : 'soft', online: s.online !== false, best: num(s.best, 0, 0, 1e6), sens: num(s.sens, 1, 0.2, 3), fov: num(s.fov, 80, 65, 100), vol: num(s.vol, 0.8, 0, 1), music: num(s.music, 0.5, 0, 1), tier: num(s.tier, d, 0, 2), invert: !!s.invert, coins: num(s.coins, 0, 0, 1e9), own: Array.isArray(s.own) ? s.own.filter((q) => typeof q === 'string') : [], day: num(s.day, 0, 0, 1e9), done: Array.isArray(s.done) && s.done.length === 3 ? s.done.map((q) => num(q, 0, 0, 99)) : [0, 0, 0], cracked: num(s.cracked, 0, 0, 1e9), st: s.st && typeof s.st === 'object' ? Object.fromEntries(Object.entries(s.st).filter((q) => typeof q[1] === 'number' && Number.isFinite(q[1]))) : {} };
+    this.p = { name: (typeof s.name === 'string' && s.name.slice(0, 14)) || pick(NAMES), look: cleanLook(s.look), gun: PRIMARIES.includes(s.gun!) ? s.gun! : 'spudder', map: MAP_IDS.includes(s.map as MapId) ? s.map! : 'any', mode: s.mode! in MODES ? s.mode! : 'ffa', level: s.level! in LEVELS && typeof s.skill === 'number' ? s.level! : 'auto', skill: num(s.skill, SKILL, 0, 1), online: s.online !== false, crew: s.crew! in CREWS ? s.crew! : 'full', best: num(s.best, 0, 0, 1e6), sens: num(s.sens, 1, 0.2, 3), fov: num(s.fov, 80, 65, 100), vol: num(s.vol, 0.8, 0, 1), music: num(s.music, 0.5, 0, 1), tier: num(s.tier, d, 0, 2), invert: !!s.invert, coins: num(s.coins, 0, 0, 1e9), own: Array.isArray(s.own) ? s.own.filter((q) => typeof q === 'string') : [], day: num(s.day, 0, 0, 1e9), done: Array.isArray(s.done) && s.done.length === 3 ? s.done.map((q) => num(q, 0, 0, 99)) : [0, 0, 0], cracked: num(s.cracked, 0, 0, 1e9), st: s.st && typeof s.st === 'object' ? Object.fromEntries(Object.entries(s.st).filter((q) => typeof q[1] === 'number' && Number.isFinite(q[1]))) : {} };
     this.today();
     if (force) this.p.tier = num(+force, d, 0, 2);
     this.stage = new Stage(canvas, this.p.tier); this.sound.set(this.p.vol, this.p.music);
     this.ui = new Ui(this.p, {
-      play: () => this.play(), host: (r) => this.room(r), join: (c) => this.join(c), click: () => { this.sound.start(); this.sound.click(); }, buy: (v) => this.buy(v), quit: () => this.home(), open: (v) => { if (this.host) { this.host.open = v; this.list(); } }, full: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}),
+      play: () => this.play(), party: () => this.party(), regroup: () => this.regroup(), join: (c) => this.join(c), click: () => { this.sound.start(); this.sound.click(); }, buy: (v) => this.buy(v), quit: () => this.home(), open: (v) => { if (this.host) { this.host.open = v; this.list(); } }, full: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}),
       resume: () => { this.lock(); if (this.me.state === 'out') this.want = true; else this.pause(false); }, wear: (l) => this.menuEgg.dress(l ?? this.p.look, -1), paints: (g) => this.paints(g),
-      side: () => { if (this.guest) this.guest.send({ t: 'side' }); else if (this.match && !this.match.cross(this.me)) this.ui.call('That side is full', '', 1.6); if (this.me.state === 'egg' && this.paused) { this.lock(); this.pause(false); } },
+      side: () => { if (!this.match && this.host) { this.mySide = 1 - this.mySide; this.host.tell(); this.ui.draw(); return; } if (this.guest) this.guest.send({ t: 'side' }); else if (this.match && !this.match.cross(this.me)) this.ui.call('That side is full', '', 1.6); if (this.match && this.me.state === 'egg' && this.paused) { this.lock(); this.pause(false); } },
       watch: () => this.look(1), say: (n) => this.speak(n), rules: (r) => { if (this.match && !this.guest) this.match.rule(cleanRules(r)); },
-      set: (o) => { const skins = this.p.look.skins; Object.assign(this.p, o); this.save(); this.sound.set(this.p.vol, this.p.music); if (o.look) { this.menuEgg.dress(this.p.look, -1); if (o.look.skins !== skins) this.icons(); } if (o.gun && this.match) { this.me.next = o.gun; this.guest?.send({ t: 'gun', gun: o.gun }); } if (o.map) { this.next = o.map === 'any' ? pick(MAP_IDS) : o.map; void this.need(this.next); } },
+      set: (o) => { const skins = this.p.look.skins; Object.assign(this.p, o); this.save(); this.sound.set(this.p.vol, this.p.music); if (o.look) { this.menuEgg.dress(this.p.look, -1); if (o.look.skins !== skins) this.icons(); } if (o.gun && this.match) { this.me.next = o.gun; this.guest?.send({ t: 'gun', gun: o.gun }); } if (this.host?.party && !this.match) this.host.tell(); if ((o.look || o.name !== undefined) && this.guest) this.guest.send({ t: 'wear', look: this.p.look, name: this.p.name }); if (o.map) { this.next = o.map === 'any' ? pick(MAP_IDS) : o.map; void this.need(this.next); } },
     });
-    this.ui.state = () => { const m = this.match, c = this.host?.net.peer.open ? this.host.net.code : this.guest?.code; return { dead: this.me?.state === 'out', solo: !this.host && !this.guest, room: c ? { code: c, link: inviteLink({ join: c }), host: !!this.host, open: !!this.host?.open } : null, rules: m?.rules ?? PLAIN, mine: !this.guest && !this.quick, team: m?.teams ? this.me.team : -1, map: m ? m.g.map.name : '', mode: m ? MODES[m.mode].name : '' }; };
+    this.ui.state = () => { const m = this.match, c = this.host?.net.peer.open ? this.host.net.code : this.guest?.code; return { dead: this.me?.state === 'out', solo: !this.host && !this.guest, room: c ? { code: c, link: inviteLink({ join: c }), host: !!this.host, open: !!this.host?.open } : null, rules: m?.rules ?? PLAIN, mine: !this.guest && !this.quick, party: !!this.host?.party, team: m?.teams ? this.me.team : -1, map: m ? m.g.map.name : '', mode: m ? MODES[m.mode].name : '' }; };
+    this.ui.party = () => { const h = this.host, c = h?.party ? h.net.code : this.pals ? this.guest?.code : undefined; return c && !this.match ? { code: c, link: inviteLink({ join: c }), host: !!h, ready: !h || h.net.peer.open, p: h?.party ? h.party() : this.pals! } : null; };
     this.lobbies.onChange = () => { this.ui.lobbies = this.lobbies.list; if (!this.match && !['code', 'name'].includes(document.activeElement?.id ?? '') && this.ui.tab === 'home' && !(document.activeElement instanceof HTMLInputElement)) this.ui.draw(); };
   }
   /** a new day, new goals */
@@ -95,7 +97,7 @@ export class Game {
   // ---- matches ------------------------------------------------------------------------------------------------------------
   private clear() { for (const v of this.views) this.stage.scene.remove(v.g); this.views = []; this.prize.visible = this.ring.visible = false; for (const i of this.items) this.stage.scene.remove(i); this.items.length = 0; for (const f of this.air.values()) this.stage.scene.remove(f); this.air.clear(); this.fx.clear(); this.ui.unmark(); }
   private async set(m: Match, me: Actor) {
-    this.match = m; this.me = me; this.deadBy = -1; this.want = false; this.clear(); this.menuEgg.g.visible = this.dish.visible = false; this.ui.busy = false;
+    this.match = m; this.me = me; this.deadBy = -1; this.high = 0; for (const v of this.friends) v.g.visible = false; this.want = false; this.clear(); this.menuEgg.g.visible = this.dish.visible = false; this.ui.busy = false;
     m.emit = (e) => { this.on(e); this.host?.on(e); };
     this.views = m.actors.map((a) => { const v = new EggView(this.stage, a.look, m.teams ? a.team : -1); this.stage.scene.add(v.g); return v; });
     for (const i of m.items) { const o = new THREE.Mesh(part(this.stage, i.what === 'tin' ? 'eggbox' : 'chilli'), this.stage.mat); o.castShadow = true; o.scale.setScalar(i.what === 'tin' ? 1.15 : 1.7); o.position.set(i.p.x, i.p.y + 0.25, i.p.z); this.stage.scene.add(o); this.items.push(o); }
@@ -106,7 +108,7 @@ export class Game {
   private rand(): Look { const k = Object.keys(SKINS); return { skins: SKINNED.map(() => (Math.random() < 0.45 ? pick(k) : 'a')).join(''), hat: Math.random() < 0.8 ? pick(HATS)[1] : '', color: pick(COLORS)[1], pattern: pick(PATTERNS)[1], boots: pick(BOOTS)[1] }; }
   /** Play: into somebody's match if there is one, or into one's own that others can walk into */
   play() {
-    this.sound.start(); this.lock(); const p = this.p; if (this.coming) return;
+    this.sound.start(); const p = this.p; if (this.coming || (this.guest && !this.match)) return; if (this.host?.party && !this.match) return this.room(this.ui.rules); this.lock();
     if (p.online) {
       const l = this.lobbies.list.filter((q) => q.mode === p.mode && q.players < q.max && !this.tried.has(q.code) && (p.map === 'any' || q.map === p.map)).sort((a, b) => b.players - a.players)[0];
       if (l) { this.tried.add(l.code); this.join(l.code, true); return; }
@@ -118,7 +120,7 @@ export class Game {
   private async begin(rules?: Rules): Promise<boolean> {
     if (this.starting) return false; this.starting = true; this.quick = !rules && this.p.online;
     try { await this.need(this.next); } catch { this.starting = false; this.home('The map did not load. Try again.'); return false; } this.starting = false;
-    const p = this.p, m = new Match(ground(this.next, this.kit, this.navs), p.mode, p.level), me = m.add(p.name || 'Egg', false, 0, p.look, p.gun); m.n = (Math.random() * 1e6) | 0; if (rules) m.rules = cleanRules(rules); m.fill(MODES[p.mode].size, () => this.rand());
+    const p = this.p, m = new Match(ground(this.next, this.kit, this.navs), p.mode, p.level), me = m.add(p.name || 'Egg', false, this.host?.party && MODES[p.mode].teams ? this.mySide : 0, p.look, p.gun); me.skill = p.skill; m.n = (Math.random() * 1e6) | 0; if (rules) m.rules = cleanRules(rules); m.fill(MODES[p.mode].size, () => this.rand(), this.host?.party ? CREWS[p.crew].n : 99);
     void this.set(m, me); m.start(); if (p.map === 'any') { this.next = pick(MAP_IDS.filter((q) => q !== this.next)); void this.need(this.next).catch(() => {}); }
     return true;
   }
@@ -128,28 +130,46 @@ export class Game {
     h.net.onOpen = () => { if (!pub) this.ui.call(`Room ${h.net.code}`, 'Friends can join with this code at any time. Esc for the link', 6); this.list(); };
     h.net.onError = (e) => { if (!pub) this.ui.call('No room yet', e === 'taken' ? 'That code was taken. Try again.' : 'The room server cannot be reached right now.', 4); }; h.onPeople = () => this.list();
   }
-  private room(r: Rules) { this.sound.start(); this.lock(); this.host?.close(); this.host = null; void this.begin(r).then((ok) => { if (ok) this.open(false); }); }
-  private table() { const g = this; return { get match() { return g.match!; }, get me() { return g.me; }, say: (t: string) => g.ui.log('', t) }; }
-  private list() { const h = this.host, m = this.match; this.lobbies.publish(h?.open && m ? { code: h.net.code, name: this.p.name, mode: m.mode, map: m.g.map.id, players: h.people(), max: Math.min(8, m.actors.length), inMatch: true } : null); }
+  /** the party's next match: everyone who has come is dealt in, and whoever comes later walks in */
+  private room(r: Rules) { this.sound.start(); this.lock(); void this.begin(r).then((ok) => { if (!ok) return; if (this.host?.party) { this.host.deal(); this.list(); } else this.open(false); }); }
+  /** a place for friends to gather: there is a code for it straight away, and it lasts until it is left */
+  private mySide = 0; private pals: Party | null = null;
+  private party(again = 0) {
+    if (this.coming || this.guest || (this.host && !again)) return; this.host?.close(); const h = (this.host = new HostSide(this.table(), makeCode())), p = this.p; this.quick = false; this.mySide = 0;
+    h.party = () => ({ pals: [{ name: p.name || 'Egg', look: p.look, side: this.mySide, ping: 0 }, ...h.pals()], me: 0, map: p.map, mode: p.mode, crew: p.crew });
+    h.net.onOpen = () => { this.ui.note = ''; if (!this.match) this.ui.draw(); };
+    h.net.onError = (e) => { if (this.host !== h) return; if (e === 'taken' && again < 4) return this.party(again + 1); this.home('The room server cannot be reached right now. Try again in a moment.'); };
+    let n = 1; h.onPeople = () => { if (!this.match) { if (h.people() > n) this.sound.home(); this.ui.draw(); } n = h.people(); this.list(); }; this.ui.note = ''; this.ui.draw();
+  }
+  /** back to where the party gathers, all of them, to play something else */
+  private regroup() { const h = this.host; if (!h?.party || !this.match) return; this.home('', true); h.back(); this.list(); }
+  /** copies the way in, opening the match first if it was only for oneself */
+  private invite() { if (!this.host && !this.guest) this.open(false); const c = this.host?.net.code ?? this.guest?.code; if (!c) return; void navigator.clipboard?.writeText(inviteLink({ join: c })).then(() => this.ui.call('Link copied', `Send it to a friend. The code is ${c}`, 3), () => this.ui.call(`Code ${c}`, 'Friends can join with it', 4)); }
+  private table() { const g = this; return { get match() { return g.match; }, get me() { return g.me; }, say: (t: string) => g.ui.log('', t) }; }
+  private list() { const h = this.host, m = this.match; this.lobbies.publish(h?.open && m ? { code: h.net.code, name: this.p.name, mode: m.mode, map: m.g.map.id, players: h.people(), max: 8, inMatch: true } : null); }
   join(code: string, quick = false) {
     this.sound.start(); this.coming?.close(); this.quick = quick; this.ui.busy = true; this.ui.note = quick ? '' : `Looking for room ${code}`; this.ui.draw();
-    const g = (this.coming = new GuestSide(this.table(), code, this.p.name || 'Guest', this.p.look, this.p.gun));
+    const g = (this.coming = new GuestSide(this.table(), code, this.p.name || 'Guest', this.p.look, this.p.gun, this.p.skill));
     // (a match that cannot be reached, or whose host has left: on to the next one)
-    const lost = (why: string) => { g.net.onClose = () => {}; g.close(); if (this.coming === g) this.coming = null; else if (this.guest !== g) return; const was = this.guest === g; this.guest = null; if (!quick) return this.home(why || 'The room closed.'); if (was) this.ui.call('The host left', 'Finding you another match', 3); setTimeout(() => { if (!this.coming && !this.guest && !this.host) this.play(); }, was ? 300 + Math.random() * 1500 : 0); };
+    const lost = (why: string) => { g.net.onClose = () => {}; g.close(); if (this.coming === g) this.coming = null; else if (this.guest !== g) return; const was = this.guest === g; this.guest = null; if (!quick) return this.home(why || 'The room closed.'); if (was) this.ui.call('The host left', 'Finding you another match', 3); clearTimeout(this.later); this.later = window.setTimeout(() => { if (!this.coming && !this.guest && !this.host) this.play(); }, was ? 300 + Math.random() * 1500 : 0); };
     g.net.onClose = lost; if (quick) setTimeout(() => { if (this.coming === g) lost(''); }, 6000);
     // (what happens while the map is still being fetched is kept, and gone through afterwards)
     let ready = false; const late: Ev[] = [];
     g.onWelcome = async (w) => {
-      late.length = 0;       await this.need(w.map).catch(() => {}); if (this.coming !== g || !this.navs[w.map]) return;
-      this.coming = null; this.guest = g; const m = new Match(ground(w.map, this.kit, this.navs), w.mode, 'medium'); m.copy = true; m.n = w.n; m.rules = cleanRules(w.rules);
-      for (const s of w.people) { const a = m.add(s.name, false, s.team, s.look, s.gun); a.bot = s.bot; if (s.state !== 'out') m.put(a, s, 0); a.state = s.state; a.hp = s.hp; [a.kills, a.deaths, a.score, a.streak] = s.k; }
+      late.length = 0;       await this.need(w.map).catch(() => {}); if ((this.coming !== g && this.guest !== g) || !this.navs[w.map]) return;
+      this.coming = null; this.guest = g; this.pals = null; const m = new Match(ground(w.map, this.kit, this.navs), w.mode, 'medium'); m.copy = true; m.n = w.n; m.rules = cleanRules(w.rules);
+      for (const s of w.people) { const a = m.add(s.name, false, s.team, s.look, s.gun); a.bot = s.bot; a.empty = !!s.empty; if (s.state !== 'out') m.put(a, s, 0); a.state = s.state; a.hp = s.hp; [a.kills, a.deaths, a.score, a.streak] = s.k; }
       m.items.forEach((i, n) => (i.back = w.items[n])); m.team = w.team;
-      void this.set(m, m.actors[w.you]); this.me.next = this.p.gun; this.guest.send({ t: 'gun', gun: this.p.gun }); this.lock(); ready = true; for (const e of late) g.onEvent(e);
+      void this.set(m, m.actors[w.you]); this.me.skill = this.p.skill; this.me.next = this.p.gun; this.guest.send({ t: 'gun', gun: this.p.gun }); this.lock(); ready = true; for (const e of late) g.onEvent(e);
     };
+    g.onParty = (p) => { if (this.coming !== g && this.guest !== g) return; this.coming = null; this.guest = g; ready = false; late.length = 0; if (this.match) this.home('', true); if (p.pals.length > (this.pals?.pals.length ?? 99)) this.sound.home(); this.pals = p; this.ui.tab = 'home'; this.ui.busy = false; this.ui.note = ''; this.ui.draw(); };
     g.onEvent = (e) => { if (!ready) { late.push(e); return; } const m = this.match; if (!m || this.guest !== g) return; if (e.t === 'shot' && e.id === this.me.id) { this.landed(e); return; } if (e.t === 'bonk' && e.id === this.me.id) return; absorb(m, e, this.me); this.on(e); };
   }
-  home(note = '') {
-    this.host?.close(); this.host = null; this.coming?.close(); this.coming = null; const g = this.guest; this.guest = null; g?.close(); this.match = null; this.list(); this.clear(); document.exitPointerLock?.(); this.ui.hud.hidden = true; this.ui.hide(); this.ui.$('say').hidden = true; this.ui.hud.removeAttribute('data-out'); this.ui.menu.hidden = false; this.ui.note = note; this.ui.busy = false; this.ui.draw(); this.menuEgg.g.visible = this.dish.visible = true; this.sound.tune(true); this.fire = this.aim = false; this.stage.studio(true); this.save();
+  /** the next match being looked for, after a host has left; not any more once one has gone home */
+  private later = 0;
+  home(note = '', keep = false) {
+    clearTimeout(this.later);
+    if (!keep) { this.host?.close(); this.host = null; this.coming?.close(); this.coming = null; const g = this.guest; this.guest = null; g?.close(); this.pals = null; } this.paused = false; this.match = null; this.list(); this.clear(); document.exitPointerLock?.(); this.ui.hud.hidden = true; this.ui.hide(); this.ui.$('say').hidden = true; this.ui.hud.removeAttribute('data-out'); this.ui.menu.hidden = false; this.ui.note = note; this.ui.busy = false; this.ui.draw(); this.menuEgg.g.visible = this.dish.visible = true; this.sound.tune(true); this.fire = this.aim = false; this.stage.studio(true); this.save();
     Object.assign(this.menuA, { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, state: 'egg', hp: 100, ground: true, safe: 0 });
   }
 
@@ -174,13 +194,14 @@ export class Game {
       if (mine) { S.ouch(); this.shake = Math.min(1, this.shake + e.dmg / 90); const b = m.actors[e.by]; if (b) this.ui.dir(this.me.yaw - Math.atan2(-(b.x - a.x), -(b.z - a.z))); else this.ui.dir(0); }
     } else if (e.t === 'crack' && a) {
       this.fx.shatter(e.p, this.shellOf(a)); this.fx.splat(e.p, part(this.stage, 'yolk'), this.stage.mat); S.crack(mine ? null : e.p, false); const by = m.actors[e.by] ?? null;
-      this.ui.feed(by ? by.name : '', e.how, a.name, by ? this.colour(by) : '', this.colour(a), mine || by === this.me);
+      this.ui.feed(by ? by.name : '', e.how, a.name, by ? this.colour(by) : '', this.colour(a), mine || by === this.me, e.far);
       if (by === this.me && !mine) {
         S.cracked(); this.multi.n = this.t - this.multi.t < 4 ? this.multi.n + 1 : 1; this.multi.t = this.t; const head = this.crowned === a.id, c = (10 + (head ? 5 : 0)) * (this.me.twice ? 2 : 1); this.p.coins += c;
         this.ui.kill(a.name, `${head ? 'Right through the middle. ' : ''}+${c} crumbs`); this.deed('crack'); if (head) this.deed('middle'); this.count(e.how === 'jam' ? 'jammer' : e.how); this.deed((e.how === 'jam' ? 'jammer' : e.how) as Deed); if (this.multi.n > 1) this.ui.call(['', '', 'Double yolk!', 'Three-egg omelette!', 'Full breakfast!'][Math.min(4, this.multi.n)], '', 1.6); this.p.cracked++;
         // (this one is only added to the count a moment later)
         const n = this.me.streak + 1; this.p.best = Math.max(this.p.best, n); this.high = Math.max(this.high, n); this.save();
       }
+      if (this.guest) { const o = m.actors[e.by]; if (o && mine && o.bot) a.skill = worse(a.skill, a.streak); else if (by === this.me && a.bot) by.skill = better(by.skill, by.streak); } this.p.skill = this.me.skill;
       if (mine) { this.deadBy = e.by; this.aim = this.fire = false; this.want = false; this.shake = 1; this.ui.because(by && by !== a ? by.name : '', e.how, e.far); this.held = -1; this.downAt = this.t; this.count('out'); this.save(); }
     } else if (e.t === 'perk' && a) { this.fx.burst({ x: a.x, y: a.y + 0.7, z: a.z }, 22, ['#ffc21f', '#fffaf0', '#ff9d1e'], 3.4, 0.13, 0.9, { up: 4 }); if (mine) { S.home(); this.ui.perk(e.what, e.streak); this.deed('five'); } }
     else if (e.t === 'spawn' && mine) { this.deadBy = -1; this.kick = this.lift = 0; this.camY = this.me.y; this.fire = this.aim = false; this.want = false; this.watch = -1; this.ui.$('watching').hidden = true; this.ui.hud.removeAttribute('data-watch'); if (!this.paused) { this.ui.hide(); this.lock(); } }
@@ -199,20 +220,24 @@ export class Game {
   private high = 0; private downAt = 0;
 
   // ---- hands and keys --------------------------------------------------------------------------------------------------------
-  lock() { const c = this.stage.canvas; c.focus(); if (document.pointerLockElement === c) return; try { const r = c.requestPointerLock() as unknown as Promise<void> | undefined; r?.catch?.(() => {}); } catch { /* not allowed here */ } }
+  /** the mouse is asked for once: a second asking before the first is answered calls off both. `had`: it was held, so losing it means somebody pressed Esc */
+  private asked = -1e9; private had = false;
+  lock() { const c = this.stage.canvas; c.focus(); if (document.pointerLockElement === c || performance.now() - this.asked < 600) return; this.asked = performance.now(); try { const r = c.requestPointerLock() as unknown as Promise<void> | undefined; r?.catch?.(() => {}); } catch { /* not allowed here */ } }
   /** the card is up: the mouse is free, and nothing is being held */
-  private front() { this.fire = this.aim = false; this.keys.clear(); this.ui.$('say').hidden = true; document.exitPointerLock?.(); this.ui.show(); }
+  private front() { this.fire = this.aim = false; this.keys.clear(); this.ui.$('say').hidden = true; this.had = false; document.exitPointerLock?.(); this.ui.show(); }
   pause(on: boolean) { if (!this.match || (on && this.me.state === 'out')) return; this.paused = on; if (on) this.front(); else this.ui.hide(); }
   private input() {
     const c = this.stage.canvas;
     addEventListener('keydown', (e) => { if (!this.match) return; if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); if (e.repeat) return; this.keys.add(e.code); this.down.add(e.code); if (e.code === 'Escape' && document.pointerLockElement !== c) { if (this.watch >= 0) this.look(0); else if (this.paused) { this.pause(false); this.lock(); } else this.pause(true); }
-      const S = this.ui.$('say'), n = /^Digit([1-8])$/.exec(e.code); if (!S.hidden && n) { this.down.delete(e.code); this.speak(+n[1] - 1); } else if ((e.code === 'KeyT' || e.code === 'Enter') && this.ui.card.hidden && this.me.state === 'egg') { this.down.delete(e.code); S.hidden = !S.hidden; } });
+      const S = this.ui.$('say'), n = /^Digit([1-8])$/.exec(e.code); if (!S.hidden && n) { this.down.delete(e.code); this.speak(+n[1] - 1); } else if (e.code === 'KeyI' && this.me.state === 'egg') { this.down.delete(e.code); this.invite(); } else if ((e.code === 'KeyT' || e.code === 'Enter') && this.ui.card.hidden && this.me.state === 'egg') { this.down.delete(e.code); S.hidden = !S.hidden; } });
     addEventListener('keyup', (e) => this.keys.delete(e.code)); addEventListener('blur', () => { this.keys.clear(); this.fire = this.aim = false; });
     c.addEventListener('mousedown', (e) => { if (!this.match || this.paused) return; if (this.watch >= 0) { this.look(e.button === 2 ? -1 : 1); return; } if (document.pointerLockElement !== c && this.me.state === 'egg') { this.lock(); return; } if (e.button === 0) { if (this.me.state === 'out') this.want = true; else { this.fire = true; this.pulled = false; } } if (e.button === 2) this.aim = true; });
     addEventListener('mouseup', (e) => { if (e.button === 0) this.fire = false; if (e.button === 2) this.aim = false; }); addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('mousemove', (e) => { if (document.pointerLockElement !== c || !this.match) return; this.turn(e.movementX * 0.0021, e.movementY * 0.0021); });
     addEventListener('wheel', () => { if (this.match && !this.paused && this.me.state === 'egg') this.down.add('KeyE'); }, { passive: true });
-    document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement !== c && this.match && !this.paused && this.me.state === 'egg') this.pause(true); });
+    document.addEventListener('pointerlockchange', () => { this.asked = -1e9; if (document.pointerLockElement === c) { this.had = true; return; } const lost = this.had; this.had = false; if (lost && this.match && !this.paused && this.me.state === 'egg') this.pause(true); });
+    // (a browser will not give the mouse back within a second of Esc: asked once more a little later)
+    let again = 0; document.addEventListener('pointerlockerror', () => { this.asked = -1e9; if (again) return; again = window.setTimeout(() => { again = 0; if (this.match && !this.paused && this.me.state === 'egg' && document.pointerLockElement !== c) this.lock(); }, 1300); });
     addEventListener('pointerdown', () => this.sound.start(), { once: true });
   }
   private turn(x: number, y: number) { const k = this.p.sens / Math.max(1, this.zoom * 0.92); this.me.yaw -= x * k; this.me.pitch = Math.max(-1.45, Math.min(1.45, this.me.pitch - y * k * (this.p.invert ? -1 : 1))); this.sway.x = Math.max(-0.06, Math.min(0.06, this.sway.x + x * 0.05)); this.sway.y = Math.max(-0.06, Math.min(0.06, this.sway.y + y * 0.05)); }
@@ -274,7 +299,7 @@ export class Game {
     const m = this.match, cam = this.stage.cam;
     if (!m) {
       const a = this.menuA, side = this.ui.tab === 'home' ? 0 : 1, wide = innerWidth / innerHeight; a.yaw = Math.PI - 0.62 + Math.sin(this.t * 0.55) * 0.16; a.pitch = -0.12 + Math.sin(this.t * 0.8) * 0.04; this.slide += (side - this.slide) * (1 - Math.exp(-dt * 9));
-      this.menuEgg.update(a, this.ui.tab === 'shop' ? this.ui.bench : this.p.gun, dt, this.t); this.menuEgg.g.position.y = Math.abs(Math.sin(this.t * 1.6)) * 0.02; const x = this.slide * 0.26 * wide; cam.fov = 26; cam.position.set(x, 1.25, 6.1); cam.lookAt(x, 0.3, 0); cam.updateProjectionMatrix(); this.vm.visible = false; this.fx.update(dt); return;
+      this.menuEgg.update(a, this.ui.tab === 'shop' ? this.ui.bench : this.p.gun, dt, this.t); this.menuEgg.g.position.y = Math.abs(Math.sin(this.t * 1.6)) * 0.02; const x = this.slide * 0.26 * wide; cam.fov = 26; cam.position.set(x, 1.25, 6.1); cam.lookAt(x, 0.3, 0); cam.updateProjectionMatrix(); this.vm.visible = false; this.gather(dt, side); this.fx.update(dt); return;
     }
     const a = this.me, out = a.state === 'out';
     m.actors.forEach((q, i) => { const v = this.views[i]; v.update(q, q.slot ? 'snapper' : q.gun, dt, this.t, m.mode === 'pan' && m.pan.by === q.id); if (q === a) v.g.visible = false; });
@@ -302,6 +327,18 @@ export class Game {
     this.fx.update(dt); this.write(m, a, scope, v);
   }
   private slide = 0;
+  /** the party's eggs, standing about one's own */
+  private readonly friends: EggView[] = []; private readonly bodies: Actor[] = [];
+  private gather(dt: number, side: number) {
+    const q = this.ui.party(), l = q && !side ? q.p.pals.filter((_, i) => i !== q.p.me) : [], teams = !!q && MODES[q.p.mode].teams;
+    this.menuEgg.dress(this.ui.trial ?? this.p.look, teams && !side ? q!.p.pals[q!.p.me]?.side ?? -1 : -1);
+    l.forEach((f, i) => {
+      const s = teams ? f.side : -1; let v = this.friends[i], a = this.bodies[i];
+      if (!v) { v = this.friends[i] = new EggView(this.stage, f.look, s); this.stage.scene.add(v.g); a = this.bodies[i] = { ...this.menuA, id: 90 + i, yaw: 0 }; }
+      v.dress(cleanLook(f.look), s); const k = i >> 1, w = i % 2 ? 1 : -1; Object.assign(a, { x: w * (1.18 + k * 0.92) + 0.05, y: 0, z: -0.75 - k * 0.75, state: 'egg', hp: 100, ground: true, safe: 0, yaw: Math.PI + w * 0.35 + Math.sin(this.t * 0.7 + i) * 0.2, pitch: -0.1 }); v.update(a, PRIMARIES[(i * 3 + 1) % PRIMARIES.length], dt, this.t); v.g.position.y = Math.abs(Math.sin(this.t * 1.6 + i)) * 0.03;
+    });
+    for (let i = l.length; i < this.friends.length; i++) this.friends[i].g.visible = false;
+  }
   /** the pan where it lies, the nest and how far it is claimed */
   private stakes(m: Match) {
     const P = m.pan, N = m.nest, on = m.mode === 'nest'; this.prize.visible = m.mode === 'pan' && P.by < 0; if (this.prize.visible) { this.prize.position.set(P.x, P.y + 0.75 + Math.sin(this.t * 2) * 0.12, P.z); this.prize.rotation.set(0.5, this.t * 1.6, 0); }
@@ -335,7 +372,7 @@ export class Game {
     const pin = (id: string, p: V3, up: number, t: string, cls = '') => { const s = at(p, up); if (!s.ok) { let x = s.x - W / 2, y = s.y - H / 2; if (s.back) { x = -x; y = Math.abs(y); } const k = Math.min((W / 2 - 70) / Math.max(1, Math.abs(x)), (H / 2 - 150) / Math.max(1, Math.abs(y))); s.x = W / 2 + x * k; s.y = H / 2 + y * k; } U.mark(id, true, s.x, s.y, t, cls); };
     if (m.mode === 'pan') { if (m.pan.by === a.id) U.mark('pan', false); else pin('pan', m.pan, m.pan.by < 0 ? 1.9 : 2.3, 'Golden pan', m.pan.by >= 0 ? `h${m.actors[m.pan.by].team}` : ''); }
     if (m.mode === 'nest') { const p = m.g.map.nests[m.nest.n]; pin('nest', p, 2.6, m.nest.on === -2 ? 'Fought over' : m.nest.team >= 0 && m.nest.f > 0 ? `${TEAMS[m.nest.team].name} ${Math.round(m.nest.f * 100)}%` : 'Nest', m.nest.team >= 0 ? `h${m.nest.team}` : ''); }
-    let mark = false; m.actors.forEach((q, i) => { const id = `a${i}`; if (q === a || q.state === 'out') return U.mark(id, false); const s = at(q, q.look.hat ? 1.92 : 1.62), foe = m.foes(a, q), d = Math.hypot(q.x - a.x, q.z - a.z), see = this.sight(i, q, cam.position); if (foe && see && s.ok && Math.abs(s.x - W / 2) < 300 / Math.max(2, d) + 4) { const c = at(q, 0.65); if (Math.abs(c.y - H / 2) < 420 / Math.max(2, d) + 5) mark = true; } U.mark(id, s.ok && see && (foe ? d < 45 && Math.abs(s.x - W / 2) < W * 0.13 && Math.abs(s.y - H / 2) < H * 0.22 : d < 60), s.x, s.y, q.name, `name ${m.teams ? `n${q.team}` : 'nf'}`); }); X.className = `${mark ? 'foe' : ''} ${cone ? 'wide' : ''}`;
+    let mark = false; m.actors.forEach((q, i) => { const id = `a${i}`; if (q === a || q.state === 'out' || q.empty) return U.mark(id, false); const s = at(q, q.look.hat ? 1.92 : 1.62), foe = m.foes(a, q), d = Math.hypot(q.x - a.x, q.z - a.z), see = this.sight(i, q, cam.position); if (foe && see && s.ok && Math.abs(s.x - W / 2) < 300 / Math.max(2, d) + 4) { const c = at(q, 0.65); if (Math.abs(c.y - H / 2) < 420 / Math.max(2, d) + 5) mark = true; } U.mark(id, s.ok && see && (foe ? d < 45 && Math.abs(s.x - W / 2) < W * 0.13 && Math.abs(s.y - H / 2) < H * 0.22 : d < 60), s.x, s.y, q.name, `name ${m.teams ? `n${q.team}` : 'nf'}`); }); X.className = `${mark ? 'foe' : ''} ${cone ? 'wide' : ''}`;
   }
   private readonly seen: boolean[] = [];
   /** can the player see them? asked now and then, not every frame */

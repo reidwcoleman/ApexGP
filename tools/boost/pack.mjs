@@ -58,7 +58,11 @@ for (const map of process.argv.slice(2)) {
       const e = { mat: (j.materials?.[p.material]?.name ?? '').replace(/\.\d+$/, ''), v: P.count, i: I.count, at };
       e.p = range(P);
       put(q(P, e.p));
-      put(Int8Array.from(N.d, (v) => Math.round(v * 127)));
+      // (the cars': in 16 bits: their mirror finish drew every step of 8-bit ones as a contour line)
+      if (map.startsWith('cars')) {
+        e.n16 = 1;
+        put(u16(Uint16Array.from(N.d, (v) => Math.round((v + 1) * 32767)), 3));
+      } else put(Int8Array.from(N.d, (v) => Math.round(v * 127)));
       if (T) {
         e.t = range(T);
         put(q(T, e.t));

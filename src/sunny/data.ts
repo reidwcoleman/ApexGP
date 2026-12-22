@@ -45,15 +45,19 @@ export interface Rules { pull: number; dmg: number; heal: number; /** the guns t
 export const PLAIN: Rules = { pull: 1, dmg: 1, heal: 1, guns: 127 };
 const lim = (v: unknown, a: number, b: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : 1);
 export const cleanRules = (r: Partial<Rules> | undefined): Rules => ({ pull: lim(r?.pull, 0.25, 1.5), dmg: lim(r?.dmg, 0.25, 3), heal: lim(r?.heal, 0, 4), guns: Number(r?.guns) & 127 || 127 });
+/** who fills the places nobody has taken in a match among friends */
+export type Crew = 'none' | 'few' | 'full';
+export const CREWS: Record<Crew, { name: string; n: number }> = { none: { name: 'No bots', n: 0 }, few: { name: 'A few bots', n: 4 }, full: { name: 'Lots', n: 99 } };
 /** things to say without typing: strangers meet here, and many of them are children */
 export const SAYINGS = ['Good game!', 'Nice shot!', 'Hello!', 'Follow me', 'Help!', 'On my way', 'Oops, sorry', 'That was close'];
 export const TEAMS = [{ name: 'Orange', color: '#f0862a' }, { name: 'Blue', color: '#4a7fe0' }];
-export type Level = 'soft' | 'medium' | 'hard';
-export const LEVELS: Record<Level, { name: string; react: number; err: number; turn: number; burst: number }> = {
-  soft: { name: 'Soft-boiled', react: 0.75, err: 0.115, turn: 4.5, burst: 0.45 },
-  medium: { name: 'Medium', react: 0.45, err: 0.062, turn: 7, burst: 0.7 },
-  hard: { name: 'Hard-boiled', react: 0.24, err: 0.03, turn: 11, burst: 0.95 },
-};
+export type Level = 'auto' | 'soft' | 'medium' | 'hard';
+/** how good the bots are, 0 to 1; auto (-1): as good as whoever they are up against */
+export const LEVELS: Record<Level, { name: string; skill: number }> = { auto: { name: 'My level', skill: -1 }, soft: { name: 'Easy', skill: 0.12 }, medium: { name: 'Medium', skill: 0.45 }, hard: { name: 'Hard', skill: 0.85 } };
+/** what a player's skill (0 to 1) becomes: up a little for each bot cracked, more on a streak; down for each time cracked by one, more when nothing has gone right for a while */
+export const SKILL = 0.24;
+export const better = (s: number, streak: number) => Math.min(0.96, s + 0.014 + Math.min(12, streak) * 0.0016);
+export const worse = (s: number, streak: number) => Math.max(0.02, s - (streak ? 0.026 : 0.05));
 export const BOTS = ['Benedict', 'Florentine', 'Omelia', 'Huevo', 'Frittata', 'Meringue', 'Custard', 'Quichely', 'Nogbert', 'Souffle', 'Dippy', 'Soldier Sam', 'Speckles', 'Poachy', 'Albumen Al', 'Dozen Dan', 'Clutch', 'Tamago', 'Shakshuka', 'Bantam', 'Yolanda', 'Eggward', 'Shelly B', 'Ovidio'];
 
 export interface Look { hat: string; color: string; pattern: string; boots: string; /** what each gun is painted: a letter for every gun, in the order of SKINNED */ skins: string }

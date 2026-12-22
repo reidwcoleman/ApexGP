@@ -1,0 +1,19 @@
+// Where a map is played: bots walk it for a few minutes, and every storey is drawn with where they were (yellow to red) and where they were cracked (white dots).
+// node tools/sunny/heat.mjs OUT [map,map|all]    then OUT/heat_<map>.png
+import fs from 'node:fs';
+import zlib from 'node:zlib';
+import { spawn } from 'node:child_process';
+import { ground, Match } from '../../src/sunny/match.ts';
+import { CELL, MAP_IDS, STOREY } from '../../src/sunny/maps.ts';
+import { cleanLook } from '../../src/sunny/data.ts';
+const [out, maps = 'all', one] = process.argv.slice(2); fs.mkdirSync(out, { recursive: true });
+if (!one) { const L = maps === 'all' ? [...MAP_IDS] : maps.split(','); await Promise.all(Array.from({ length: 5 }, async () => { for (let id; (id = L.shift()); ) await new Promise((r) => spawn(process.execPath, [process.argv[1], out, id, '1'], { stdio: 'inherit' }).on('exit', r)); })); process.exit(0); }
+const g = ground(maps, JSON.parse(fs.readFileSync('public/sunny/kit.json'))), m = new Match(g, 'ffa', 'medium'), W = g.map.w, D = g.map.d, K = 5, S = Math.max(...g.nav.spots.filter((s) => s.main).map((s) => Math.floor((s.y + 0.3) / STOREY))) + 1, w = (W * K + 6) * S, h = D * K, px = Buffer.alloc(w * h * 3, 24), at = (k, x, z) => [k * (W * K + 6) + (x + W / 2) * K, (z + D / 2) * K], dot = (k, x, z, r, c) => { const [a, b] = at(k, x, z); for (let j = Math.round(b - r); j <= b + r; j++) for (let i = Math.round(a - r); i <= a + r; i++) if (i >= 0 && j >= 0 && i < w && j < h) for (let q = 0; q < 3; q++) px[(j * w + i) * 3 + q] = c[q]; };
+m.fill(12, () => cleanLook({})); const heat = new Map(), dead = []; let far = [], kills = 0; const key = (a) => { const s = g.nav.near(a); return s?.i; };
+m.emit = (e) => { if (e.t === 'crack') { dead.push(e.p); if (e.by >= 0) { kills++; far.push(e.far); } } }; m.start(); for (let T = 0, n = 0; T < 240; T += 1 / 60, n++) { m.tick(1 / 60, null); if (n % 10 === 0) for (const a of m.actors) if (a.state === 'egg') { const i = key(a); if (i !== undefined) heat.set(i, (heat.get(i) ?? 0) + 1); } }
+const top = [...heat.values()].sort((a, b) => b - a)[Math.floor(heat.size * 0.03)] ?? 1; let used = 0, all = 0; const by = Array(S).fill(0), spots = Array(S).fill(0); let sum = 0;
+for (const s of g.nav.spots) { const k = Math.floor((s.y + 0.3) / STOREY); if (k >= S) continue; const v = heat.get(s.i) ?? 0, f = Math.min(1, v / top) ** 0.5; if (s.main) { all++; spots[k]++; if (v) used++; by[k] += v; sum += v; } dot(k, s.x, s.z, 2, !s.main ? [40, 40, 60] : !v ? [70, 70, 110] : [90 + 165 * f, 200 * (1 - Math.abs(f - 0.45) * 1.3), 40]); }
+for (const p of dead) dot(Math.max(0, Math.min(S - 1, Math.floor((p.y + 0.3) / STOREY))), p.x, p.z, 1, [255, 255, 255]);
+const crc = (b) => { let c, n = ~0; for (const v of b) { c = (n ^ v) & 255; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; n = (n >>> 8) ^ c; } return ~n >>> 0; }, chunk = (t, d) => { const b = Buffer.concat([Buffer.from(t), d]), o = Buffer.alloc(b.length + 8); o.writeUInt32BE(d.length); b.copy(o, 4); o.writeUInt32BE(crc(b), b.length + 4); return o; }, H = Buffer.alloc(13); H.writeUInt32BE(w); H.writeUInt32BE(h, 4); H.set([8, 2, 0, 0, 0], 8);
+const raw = Buffer.alloc((w * 3 + 1) * h); for (let j = 0; j < h; j++) px.copy(raw, j * (w * 3 + 1) + 1, j * w * 3, (j + 1) * w * 3); fs.writeFileSync(`${out}/heat_${maps}.png`, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', H), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+far.sort((a, b) => a - b); console.log(`${maps}: ${(kills / 4).toFixed(0)} cracked a minute, from ${far[Math.floor(far.length / 2)]?.toFixed(0)} away (a tenth from over ${far[Math.floor(far.length * 0.9)]?.toFixed(0)}); ${Math.round((100 * used) / all)}% of it walked; time spent by storey ${by.map((v, i) => `${Math.round((100 * v) / sum)}%`).join(' ')} (room there ${spots.map((v) => `${Math.round((100 * v) / all)}%`).join(' ')})`);
