@@ -198,8 +198,9 @@ export class Match {
     const late = this.q >= 4 && this.score[this.poss] < this.score[this.other(this.poss)];
     this.aiSnap = (late || (this.q === 2 && this.clock < 30) ? 2.4 : 4) + rnd() * 1.6;
     this.fourth = 'go';
-    if (this.poss !== this.o.user) { this.aiOffence(); if (this.down === 4 && !this.twoPt) this.fourth = this.aiFourth(); }
-    if (this.other(this.poss) !== this.o.user) this.call = this.aiDefence();
+    // the coach upstairs calls every play, for both sides: the player runs it
+    this.aiOffence(); if (this.poss !== this.o.user && this.down === 4 && !this.twoPt) this.fourth = this.aiFourth();
+    this.call = this.aiDefence();
     this.setScrimmage();
     if (this.o.user < 0) this.ready = true;
     this.ev('huddle');

@@ -1287,8 +1287,10 @@ passport (gold for 4,500+). Save: `localStorage` `farafield.v1`. `?spot=<id>` st
 An original pixel football game (`muddysunday.html`, `src/muddy`): twelve made-up small towns, a season for the Kettle,
 and a field that is churned to mud as you play on it. You throw, run, call and play the defense, kick, cover and return
 kicks, and run the club between Sundays: squad, contracts and a wage budget, a three-round draft, scouting, free agents,
-trades, morale, injuries and six buildings. Pull back to throw (that also snaps it), tap the back to hand off, flick to
-cut, dive or stiff-arm. Opponents adapt to the player by default, and the weather and the light change during a game.
+trades, morale, injuries and six buildings. It plays and looks like the 8-bit football genre Reid asked for (Retro Bowl): the
+plays are called for you, the field is the whole screen under one black strip, and the club lives on bright blue
+screens of star-rated player cards (`office.ts`, `ui.css`, Press Start 2P), with its own names, teams and art. Pull back
+to throw (that also snaps it), tap the back to hand off, flick to cut, dive or stiff-arm. Opponents adapt to the player by default, and the weather and the light change during a game.
 
 - `match.ts` is the football (rules, player AI, ball), with no DOM. `playbook.ts` has the plays and defensive calls.
 - `sprites.ts` draws players from posed skeletons, faces, helmets and badges; `field.ts` the pitch, its wear, the stands
@@ -1484,6 +1486,10 @@ Red Bull Ring, Bahrain), the wet mountain of Passo Nero (five events and free ro
 Seven rivals drive real cars under the same physics. Six views (C). `tracks.mjs` turns surveyed centrelines into `src/passo/tracks.json`;
 Suzuka is left out because the land here cannot pass over itself.
 
+Each wheel has its own weight between the suspension and the give of its tyre, so rough road moves the wheel and not the grip; the hands (`Hands`, and
+the steering block in `CarSim.step`) only turn the wheel to the angle a bend settles at and wind it back when the tail comes round. `physics.mjs feel`
+measures what a driver notices by arrow keys (hunting, lift-off, power, flicks, mashed keys). The frame takes whole steps that end at the picture: never
+go back to a fixed step with a leftover, it judders.
 The car (`sim.ts`) is tuned to published road tests, not to taste: `node tools/passo/physics.mjs real` compares 0-60, 0-100, stopping and
 skidpad with the 911 Turbo S and DB11; `pad` is the test pad, `road <car> <place|all>` drives laps, `grid.mjs <place|all>` runs whole races.
 Tyres heat up and go off, brakes fade, loaded tyres give less, rain takes about a fifth of the grip. The hands hold an angle of the wheel, not a

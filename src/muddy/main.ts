@@ -1,17 +1,17 @@
 // Muddy Sunday: an original pixel football game. A small-town league, a pitch that turns to mud as you play on it,
 // and every side of the ball to play: throw, run, tackle, kick, and bring kicks back.
 // match.ts is the football, render.ts and field.ts draw it, season.ts is the year, this file is the screens and hands.
-import '@fontsource/jersey-10/latin-400.css';
+import '@fontsource/press-start-2p/latin-400.css';
 import './ui.css';
 import { CLUBS, club, makeSquad, type Player } from './data.ts';
-import { CALLS, FORMS, ROUTES, type Play, type Call } from './playbook.ts';
+import { CALLS } from './playbook.ts';
 import { Match, W, type Ctl, type Side, type Sky, type Ev } from './match.ts';
-import { View, RT } from './render.ts';
+import { View } from './render.ts';
 import { Sfx } from './sfx.ts';
 import * as S from './season.ts';
 import type { Hour } from './field.ts';
 import { office, setTab, after, dareList, type Hooks } from './office.ts';
-import { $, esc, on, seg, segs, face, hel, crest, icon, skyIcon } from './kit.ts';
+import { $, esc, on, seg, segs, ord, face, hel, crest, icon, skyIcon } from './kit.ts';
 import { fronts, NAMES, type Front } from './weather.ts';
 import { pace, learn, word, START } from './adapt.ts';
 import { blank, three, met, DARES } from './dares.ts';
@@ -35,42 +35,41 @@ function demo() { const a = (Math.random() * 12) | 0, b = (a + 1 + ((Math.random
 // ------------------------------------------------------------------ screens
 function title() {
   if (playing || !m) demo(); playing = false; paused = false; sfx.menu = true;
-  const el = screen(`<h1>Muddy<br>Sunday</h1><p>Twelve small towns, one battered trophy, and a field that gets worse all afternoon. Throw it, run it, tackle for it and bring the kicks back.</p>
-    <div class="row">${save ? `<button class="btn huge" data-a="go">${crest(club(save.club), 2)}<span>Continue<small>${club(save.club).name}, year ${save.year}</small></span></button><button class="btn alt" data-a="new">New season</button>` : '<button class="btn huge" data-a="new"><span>Start a season<small>Pick a town and draft your team</small></span></button>'}<button class="btn alt" data-a="quick">Quick game</button><button class="btn alt" data-a="how">How to play</button><button class="btn alt" data-a="set">Settings</button></div>`, 'title');
+  const el = screen(`<div><div class="logo"><h1>Muddy<br>Sunday</h1><p>Small-town football, played in the mud</p></div><div class="menu">${save ? `<button class="btn go" data-a="go">Continue<small>${club(save.club).name}, year ${save.year}</small></button><button class="btn" data-a="new">New season</button>` : '<button class="btn go" data-a="new">New season</button>'}<button class="btn" data-a="quick">Exhibition</button><button class="btn" data-a="how">How to play</button><button class="btn" data-a="set">Settings</button></div></div>`, 'title');
   const to: Record<string, () => void> = { go: house, new: pickClub, quick, how: () => how(title), set: () => settings(title) };
   on(el, '[data-a]', (b) => to[b.dataset.a!]?.());
 }
 const clubGrid = (sel: string) => `<div class="clubs">${CLUBS.map((c) => `<button data-c="${c.id}" class="${c.id === sel ? 'on' : ''}" aria-pressed="${c.id === sel}">${crest(c, 3)}<span><h3>${c.name}</h3><small>${c.town}</small></span></button>`).join('')}</div>`;
 function pickClub() {
-  let id = 'mil'; const el = screen(`<div class="board"><div class="top"><h1>Pick your town</h1><button class="btn alt sm" data-back>Back</button></div>${clubGrid(id)}<div class="row"><p class="say" style="flex:1;min-width:220px"></p><button class="btn" data-ok></button></div>${save ? '<p style="margin-top:12px;color:var(--dim)">This replaces your current season.</p>' : ''}</div>`);
+  let id = 'mil'; const el = screen(`<div class="board"><div class="top"><button class="btn sm" data-back>${icon('back', 1, '#f6f7ff')} Back</button><h1>Pick your team</h1><span></span></div>${clubGrid(id)}<div class="row"><p class="say" style="flex:1;min-width:220px"></p><button class="btn go" data-ok></button></div>${save ? '<p class="y" style="margin-top:12px">This replaces your current season.</p>' : ''}</div>`);
   const show = () => { const c = club(id); $('.say', el).textContent = `“${c.motto}.” ${c.base >= 72 ? 'A strong side already.' : c.base >= 66 ? 'A decent side.' : 'A long way to climb.'}`; $('[data-ok]', el).textContent = `Coach the ${c.name}`; el.querySelectorAll<HTMLElement>('[data-c]').forEach((b) => { b.classList.toggle('on', b.dataset.c === id); b.setAttribute('aria-pressed', String(b.dataset.c === id)); }); };
   show(); on(el, '[data-c]', (b) => { id = b.dataset.c!; show(); }); on(el, '[data-back]', title); on(el, '[data-ok]', () => { save = S.start(id); setTab('draft'); house(); });
 }
 const mixed = () => { const f = fronts(Math.random, Math.random() < 0.4 ? 0.8 : 0); return { sky: f[0].to, fronts: f }; };
 function quick() {
   let you = 'mil', them = 'nig', sky: Sky | 'mixed' = 'mixed', hour: Hour = 'day', side = 'you';
-  const el = screen(`<div class="board"><div class="top"><h1>Quick game</h1><button class="btn alt sm" data-back>Back</button></div><div class="opts"><div class="opt"><span>Choosing</span>${seg('side', side, [['you', 'Your team'], ['them', 'Opponent']])}</div></div>${clubGrid(you)}<div class="opts"><div class="opt"><span>Weather</span>${seg('sky', sky, [['mixed', 'Changes'], ['clear', 'Clear'], ['rain', 'Rain'], ['snow', 'Snow'], ['fog', 'Fog']])}</div><div class="opt"><span>Kickoff</span>${seg('hour', hour, [['day', 'Afternoon'], ['dusk', 'Evening'], ['night', 'Night']])}</div></div><button class="btn" data-ok></button></div>`);
+  const el = screen(`<div class="board"><div class="top"><button class="btn sm" data-back>${icon('back', 1, '#f6f7ff')} Back</button><h1>Exhibition</h1><span></span></div><div class="opts"><div class="opt"><span>Choosing</span>${seg('side', side, [['you', 'Your team'], ['them', 'Opponent']])}</div></div>${clubGrid(you)}<div class="opts"><div class="opt"><span>Weather</span>${seg('sky', sky, [['mixed', 'Changes'], ['clear', 'Clear'], ['rain', 'Rain'], ['snow', 'Snow'], ['fog', 'Fog']])}</div><div class="opt"><span>Kickoff</span>${seg('hour', hour, [['day', 'Afternoon'], ['dusk', 'Evening'], ['night', 'Night']])}</div></div><button class="btn" data-ok></button></div>`);
   const show = () => { const s = side === 'you' ? you : them; el.querySelectorAll<HTMLElement>('[data-c]').forEach((b) => { b.classList.toggle('on', b.dataset.c === s); b.setAttribute('aria-pressed', String(b.dataset.c === s)); }); $('[data-ok]', el).textContent = `${club(you).name} v ${club(them).name}`; };
   show(); on(el, '[data-c]', (b) => { const c = b.dataset.c!; if (side === 'you') { if (c === them) them = you; you = c; } else { if (c === you) you = them; them = c; } show(); });
   segs(el, (n, v) => { if (n === 'side') { side = v; show(); } else if (n === 'sky') sky = v as 'mixed'; else hour = v as Hour; }); on(el, '[data-back]', title);
   on(el, '[data-ok]', () => begin(you, them, makeSquad(club(you).base), makeSquad(club(them).base), { ...(sky === 'mixed' ? mixed() : { sky }), hour, level: 3, home: true }, () => title()));
 }
 function how(back: () => void) {
-  const k = (s: string) => `<kbd style="font:inherit;background:var(--paint);color:var(--ink);padding:0 7px">${s}</kbd>`;
-  const el = screen(`<div class="board"><div class="top"><h1>How to play</h1><button class="btn alt sm" data-back>Back</button></div><div class="keys">
-   <div><h3>With the ball</h3><ul><li><b>Snap and throw.</b> Pull back from anywhere on the field and let go. Pulling back before the snap snaps it too</li><li><b>Fire it.</b> Tap a receiver, or press ${k('1')}–${k('4')}, for a hard throw straight at them</li><li><b>Hand it off.</b> Tap your running back, or press ${k('5')}, while they are beside you</li><li><b>Run.</b> Your runner goes forward by themselves. Flick up or down to cut, forward to dive, back for a stiff arm, tap to spin. Hold and drag to steer</li><li>On keys: tap ${k('W')} or ${k('S')} to cut and hold them to steer, ${k('A')} stiff arm, ${k('E')} or ${k('D')} twice to dive, ${k('Space')} to spin</li></ul></div>
-   <div><h3>On defense</h3><ul><li>Pick a call with ${k('1')}–${k('6')} and walk your player into place</li><li>${k('W A S D')} to chase, ${k('Space')} to dive in for a tackle</li><li>${k('Space')} while a pass is in the air jumps for it</li><li>Being blocked? Tap ${k('Space')} fast to fight free</li><li>${k('Q')} switches to the next nearest player</li></ul></div>
-   <div><h3>Kicks</h3><ul><li>${k('Space')} sets the aim, again sets the power. Stop short of the red</li><li>Bringing one back: get under the ring, catch it and run</li><li>${k('Space')} takes a touchback in your end zone, or calls a fair catch on a punt</li><li>Mud slows everyone, rain makes the ball slippery and wind bends kicks. The weather can turn at any time</li><li>Good plays fill the crowd meter. Fill it and your team is quicker for five plays</li></ul></div></div><button class="btn" data-back>Got it</button></div>`);
+  const k = (s: string) => `<kbd>${s}</kbd>`;
+  const el = screen(`<div class="board"><div class="top"><button class="btn sm" data-back>${icon('back', 1, '#f6f7ff')} Back</button><h1>How to play</h1><span></span></div><div class="keys">
+   <div><h3>Offense</h3><ul><li>The play is called for you. The routes are drawn on the field</li><li><b>Pull back</b> anywhere and let go to throw. Pulling back before the snap snaps it too, or tap</li><li><b>Tap a receiver</b> (${k('1')}-${k('4')}) for a hard throw at them, <b>tap your back</b> (${k('5')}) to hand off</li><li><b>Running:</b> flick up or down to cut, forward to dive, back for a stiff arm, tap to spin. Hold and drag to steer</li><li>Keys: tap ${k('W')} ${k('S')} to cut, hold to steer, ${k('A')} stiff arm, ${k('E')} dive, ${k('Space')} spin</li></ul></div>
+   <div><h3>Defense</h3><ul><li>You play one defender. Walk into place, tap when ready</li><li>${k('W A S D')} or drag to chase, tap or ${k('Space')} to tackle</li><li>Tap while a pass is in the air to jump for it</li><li>Blocked? Tap fast to break free</li><li>${k('Q')} switches player. Sim the drive if you would rather not</li></ul></div>
+   <div><h3>Kicks</h3><ul><li>Tap to stop the swinging aim, then again for power. Stop before the red</li><li>Returning: get under it, catch it and run</li><li>Weather turns during a game: rain makes the ball slippery, wind bends kicks</li><li>Good plays get the crowd going. Get them loud enough and your team catches fire</li></ul></div></div><button class="btn go" data-back>Got it</button></div>`);
   on(el, '[data-back]', back);
 }
 function settings(back: () => void) {
-  const el = screen(`<div class="board" style="width:min(700px,100%)"><div class="top"><h1>Settings</h1></div><div class="opts">
+  const el = screen(`<div class="board" style="width:min(760px,100%)"><div class="top"><span></span><h1>Settings</h1><span></span></div><div class="opts">
    <div class="opt"><span>Opponents</span>${seg('hard', cfg.hard, [['auto', 'Adapt to me'], [0.1, 'Gentle'], [0.5, 'Fair'], [0.95, 'Mean']])}<small class="lv">${cfg.hard === 'auto' ? `Playing at ${word(cfg.level).toLowerCase()} right now` : ''}</small></div>
    <div class="opt"><span>Weather</span>${seg('sky', cfg.sky ? 1 : 0, [[1, 'Changes during a game'], [0, 'Stays the same']])}</div>
    <div class="opt"><span>Quarter length</span>${seg('quarter', cfg.quarter, [[60, '1 min'], [120, '2 min'], [180, '3 min']])}</div>
    <div class="opt"><span>Throwing</span>${seg('aim', cfg.aim, [['pull', 'Pull back'], ['point', 'Point at the spot']])}</div>
    <div class="opt"><span>Sound</span>${seg('snd', sfx.on ? 1 : 0, [[1, 'On'], [0, 'Off']])}</div>
-   <div class="opt"><span>Hints</span>${seg('tips', cfg.tips ? 1 : 0, [[1, 'On'], [0, 'Off']])}</div></div><button class="btn" data-back>Done</button></div>`);
+   <div class="opt"><span>Hints</span>${seg('tips', cfg.tips ? 1 : 0, [[1, 'On'], [0, 'Off']])}</div></div><button class="btn go" data-back>Done</button></div>`);
   segs(el, (n, v) => { if (n === 'hard') { cfg.hard = v === 'auto' ? 'auto' : +v; $('.lv', el).textContent = v === 'auto' ? `Playing at ${word(cfg.level).toLowerCase()} right now` : ''; } if (n === 'sky') cfg.sky = v === '1'; if (n === 'quarter') cfg.quarter = +v; if (n === 'aim') cfg.aim = v as 'pull'; if (n === 'tips') cfg.tips = v === '1'; if (n === 'snd') sfx.set(v === '1'); saveCfg(); if (playing) setHard(); }); on(el, '[data-back]', back);
 }
 
@@ -90,15 +89,13 @@ function begin(you: string, them: string, mine: Player[], theirs: Player[], day:
   const drain = day.home && save && save.club === you ? 1 - save.up.drain * 0.14 : 1;
   m = new Match({ club: club(you), squad: mine, kitAway: !day.home }, { club: club(them), squad: theirs, kitAway: day.home }, { quarter: cfg.quarter, sky: day.sky, fronts: cfg.sky ? day.fronts : undefined, user: 0, hard: 0.5, drain, mustWin: true }); setHard(); tally = blank(); dares = day.dares ?? three(); done = new Set();
   view.load(m, day.sky, day.home ? 0 : 1, day.hour, day.level); playing = true; paused = false; onEnd = end; sfx.menu = false; ptr = null; slow = 1; panel = '';
-  ui.innerHTML = `<div class="hud"><div class="sb"></div><div class="dn"></div><div class="note" aria-live="polite"></div></div><div class="sky"><div class="wx"></div><div class="crowd"><span>Crowd</span><i><b></b></i></div></div><div class="corner"><button data-to title="Timeout (T)">Timeout</button><button data-pause aria-label="Pause">II</button></div><div class="call" aria-live="polite"></div><div class="low"></div><div class="gas" hidden>Legs<i><b></b></i></div>${touch ? '<div class="pads" hidden><button data-act>Tackle</button><button data-swap>Switch</button></div>' : ''}`;
-  on(ui, '[data-pause]', pause); on(ui, '[data-to]', () => { if (m.timeout(0)) sfx.whistle(); });
+  ui.innerHTML = `<div class="hud"><div class="sb"></div><div class="mid"><span class="qt"></span><span class="clk"></span></div><span class="dn"></span><span class="wx"></span><button data-pause aria-label="Pause">II</button></div><div class="note" aria-live="polite"></div><div class="call" aria-live="polite"></div><div class="low"></div><div class="who"></div><div class="gas" hidden>Legs<i><b></b></i></div>${touch ? '<div class="pads" hidden><button data-act>Tackle</button><button data-swap>Switch</button></div>' : ''}`;
+  on(ui, '[data-pause]', pause); whoKey = '';
   const pa = ui.querySelector<HTMLElement>('[data-act]'), ps = ui.querySelector<HTMLElement>('[data-swap]'); pa?.addEventListener('pointerdown', (e) => { e.stopPropagation(); act = true; }); ps?.addEventListener('pointerdown', (e) => { e.stopPropagation(); swap = true; });
-  hudKey = ''; wxKey = ''; hud(); shot(); intro(club(you), club(them), day.home);
+  hudKey = ''; wxKey = ''; hud(); shot(); sfx.horn(); say(m.kick.by === 0 ? 'Kickoff' : 'You receive', day.home ? `${club(them).name} at ${club(you).name}` : `${club(you).name} at ${club(them).name}`, false, 2);
 }
-/** the two clubs come on from either side; any key or tap gets on with it */
-function intro(a: typeof CLUBS[0], b: typeof CLUBS[0], home: boolean) {
-  const [l, r] = home ? [b, a] : [a, b], f = m.wx.list, e = document.createElement('div'); introT = calm ? 1.4 : 2.3; e.className = 'intro'; e.innerHTML = `<div class="l" style="--c:${l.main}">${hel(l, 6)}<h2>${l.name}</h2></div><div class="r" style="--c:${r.main}">${hel(r, 6, true)}<h2>${r.name}</h2></div><p>${skyIcon(f[0].to, false, 2)} ${NAMES[f[0].to]}${f.length > 1 && f[1].to !== f[0].to ? `, ${NAMES[f[1].to].toLowerCase()} later` : ''}. ${m.kick.by === 0 ? 'You kick off' : 'You receive'}</p>`; ui.append(e); sfx.horn();
-}
+
+let whoKey = '';
 function introOff() { introT = 0; const e = ui.querySelector('.intro'); if (e) { e.classList.add('out'); setTimeout(() => e.remove(), 260); } }
 /** cut to the next picture */
 function shot() { low(); floorNow(); view.snapCam(m); if (!calm) view.cut = 0.3; }
@@ -107,7 +104,7 @@ let pauseBox: HTMLElement | null = null;
 function pause() {
   if (!playing || paused || m.phase === 'final') return; paused = true; sfx.hush(0.01);
   const d = (pauseBox = document.createElement('div')); d.className = 'shade'; ui.append(d);
-  const main = () => { d.innerHTML = `<div class="board" style="width:min(440px,100%)"><h1 style="font-size:66px">Paused</h1>${dareList(dares, (i) => [DARES[i].of(tally), done.has(i)])}<div class="opts"><button class="btn" data-r>Keep playing</button><button class="btn alt" data-h>How to play</button><button class="btn alt" data-s>Sound: ${sfx.on ? 'on' : 'off'}</button><button class="btn alt" data-q>Leave the game</button></div><p class="w"></p></div>`; on(d, '[data-r]', resume); on(d, '[data-s]', () => { sfx.set(!sfx.on); main(); }); on(d, '[data-h]', () => { const keep = [...ui.childNodes]; how(() => { ui.replaceChildren(...keep); panel = 'x'; low(); }); }); let sure = false; on(d, '[data-q]', (b) => { if (!sure) { sure = true; b.textContent = 'Leave and lose this game?'; return; } paused = false; playing = false; pauseBox = null; demo(); title(); }); };
+  const main = () => { d.innerHTML = `<div class="board" style="width:min(460px,100%);display:grid;gap:14px"><h1 style="text-align:center">Paused</h1>${dareList(dares, (i) => [DARES[i].of(tally), done.has(i)])}<div class="opts" style="margin:0"><button class="btn go" data-r>Resume</button><button class="btn" data-to ${m.running && m.timeouts[0] > 0 && (m.phase === 'huddle' || m.phase === 'set') ? '' : 'disabled'}>Timeout (${m.timeouts[0]} left)</button><button class="btn" data-h>How to play</button><button class="btn" data-s>Sound: ${sfx.on ? 'on' : 'off'}</button><button class="btn bad" data-q>Quit game</button></div></div>`; on(d, '[data-r]', resume); on(d, '[data-to]', () => { if (m.timeout(0)) { sfx.whistle(); resume(); } }); on(d, '[data-s]', () => { sfx.set(!sfx.on); main(); }); on(d, '[data-h]', () => { const keep = [...ui.childNodes]; how(() => { ui.replaceChildren(...keep); panel = 'x'; low(); }); }); let sure = false; on(d, '[data-q]', (b) => { if (!sure) { sure = true; b.textContent = 'Quit and lose?'; return; } paused = false; playing = false; pauseBox = null; demo(); title(); }); };
   main();
 }
 function resume() { paused = false; pauseBox?.remove(); pauseBox = null; sfx.hush(0.05); }
@@ -116,58 +113,39 @@ const clockText = (t: number) => { const s = Math.ceil(t); return `${(s / 60) | 
 let hudKey = '';
 function hud() {
   if (!playing) return; const sb = ui.querySelector('.sb'); if (!sb) return;
-  const down = m.unit === 'scrimmage' && ['huddle', 'set', 'live', 'dead'].includes(m.phase) ? (m.goingForTwo ? 'Two-point try' : `${m.downText()} at ${m.spotName()}`) : m.unit === 'kickoff' ? 'Kickoff' : m.unit === 'punt' ? 'Punt' : m.unit === 'fg' ? `Field goal, ${Math.round(m.kickYards())} yards` : m.unit === 'xp' ? 'Extra point' : '';
-  const key = `${m.score}|${clockText(m.clock)}|${m.q}|${m.poss}|${m.timeouts}|${down}|${m.running}`; if (key === hudKey) return; hudKey = key;
-  const T = (s: Side) => { const c = m.teams[s].club; return `<div class="${m.poss === s ? 'has' : ''}"><i style="background:${c.main}"></i>${c.abbr}<span class="to">${[0, 1, 2].map((i) => `<b class="${i < m.timeouts[s] ? '' : 'off'}"></b>`).join('')}</span></div>`; };
-  sb.innerHTML = `${T(0)}<div class="num">${m.score[0]}</div><div class="mid"><span>${m.q > 4 ? 'OT' : `Q${m.q}`}</span><span>${clockText(m.clock)}</span></div><div class="num">${m.score[1]}</div>${T(1)}`; $('.dn', ui).textContent = down;
-  const to = $<HTMLButtonElement>('[data-to]', ui); to.disabled = !(m.running && m.timeouts[0] > 0 && (m.phase === 'huddle' || m.phase === 'set'));
+  const down = m.unit === 'scrimmage' && ['huddle', 'set', 'live', 'dead'].includes(m.phase) ? (m.goingForTwo ? '2 pt try' : m.downText()) : m.unit === 'kickoff' ? 'Kickoff' : m.unit === 'punt' ? 'Punt' : m.unit === 'fg' ? `${Math.round(m.kickYards())} yds` : m.unit === 'xp' ? 'Extra pt' : '';
+  const key = `${m.score}|${clockText(m.clock)}|${m.q}|${m.poss}|${down}`; if (key === hudKey) return; hudKey = key;
+  const T = (s: Side) => { const c = m.teams[s].club; return `<span class="t ${m.poss === s ? 'has' : ''}"><i style="background:${c.main}"></i>${c.abbr} ${m.score[s]}</span>`; };
+  sb.innerHTML = `${T(0)}${T(1)}`; $('.qt', ui).textContent = m.q > 4 ? 'OT' : `${ord(m.q)} Qtr`; $('.clk', ui).textContent = clockText(m.clock); $('.dn', ui).textContent = down;
 }
 let wxKey = '';
 function skyHud() {
-  const X = m.wx, look = X.look, w = Math.round(X.wind), k = `${look}|${w}|${view.ground.lit > 1.5}|${Math.round(m.heat * 40)}|${m.fire}`; if (k === wxKey) return; wxKey = k; const e = ui.querySelector('.wx'), c = ui.querySelector<HTMLElement>('.crowd'); if (!e || !c) return;
-  e.innerHTML = `${skyIcon(look, view.ground.lit > 1.5, 2)}<span>${NAMES[look]}</span>${Math.abs(w) > 2 ? `<span class="wd">${icon('wind', 2, '#d5e6df')} ${Math.abs(w)} ${w < 0 ? 'up' : 'down'}</span>` : ''}`; c.classList.toggle('fire', m.fire > 0); $('span', c).innerHTML = m.fire > 0 ? `${icon('fire', 2, '#ff8a2a', '#fff0a8')}On fire` : 'Crowd'; $('b', c).style.width = `${m.fire > 0 ? (m.fire / 5) * 100 : m.heat * 100}%`;
+  const X = m.wx, look = X.look, night = view.ground.lit > 1.5, k = `${look}|${night}|${m.fire}`; if (k === wxKey) return; wxKey = k; const e = ui.querySelector('.wx'); if (!e) return;
+  e.innerHTML = `${m.fire > 0 ? `<span class="fire">${icon('fire', 1, '#ff8a2a', '#fff0a8')}</span>` : ''}${skyIcon(look, night, 1)}<span>${NAMES[look]}</span>`;
 }
-function say(t: string, sub = '', gold = false, hold = 1.5, who?: Player, side: Side = 0) { const e = ui.querySelector<HTMLElement>('.call'); if (!e) return; const T = m.teams[side]; e.innerHTML = `<div>${who ? face(who, T.kitAway ? T.club.away : T.club.home, 2) : ''}<span>${esc(t)}${sub ? `<small>${esc(sub)}</small>` : ''}</span></div>`; e.className = `call${gold ? ' gold' : ''}`; void e.offsetWidth; e.classList.add('in'); callT = hold; const n = ui.querySelector('.note'); if (n) n.innerHTML = ''; }
+/** who has the ball, or who you are, in the corner */
+function whoHud() {
+  const e = ui.querySelector<HTMLElement>('.who'); if (!e) return; const b = m.phase === 'live' || m.phase === 'dead' ? (m.carrier ?? m.me) : m.me, k = b ? `${b.who.id}${b.side}` : ''; if (k === whoKey) return; whoKey = k;
+  if (!b) { e.innerHTML = ''; return; } const T = m.teams[b.side]; e.innerHTML = `${face(b.who, T.kitAway ? T.club.away : T.club.home)}<span>${esc(b.who.first[0])}.${esc(b.who.last)} <small>[${b.who.pos}]</small></span>`;
+}
+function say(t: string, sub = '', gold = false, hold = 1.5, _who?: Player, _side: Side = 0) { const e = ui.querySelector<HTMLElement>('.call'); if (!e) return; const band = /^(Touchdown|Picked off|It's good|Two points|Safety|Sack|Stopped)/.test(t); e.innerHTML = `<div><span>${esc(band && t.startsWith('Touchdown') ? 'TOUCHDOWN!!!' : t)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</div>`; e.className = `call${gold ? ' gold' : ''}${band ? ' band' : ''}`; void e.offsetWidth; e.classList.add('in'); callT = hold; const n = ui.querySelector('.note'); if (n) n.innerHTML = ''; }
 /** ordinary news goes in small print under the scoreboard */
 function note(t: string, good = false) { const e = ui.querySelector<HTMLElement>('.note'); if (!e || callT > 0.2) return; e.innerHTML = `<span class="${good ? 'good' : ''}">${esc(t)}</span>`; noteT = 1.9; }
 let noteT = 0;
 
-// ---- cards: little pictures of the field
-const INK = '#14202b', turf = (los: number) => { let s = ''; for (let i = -10; i < 20; i++) s += `<path d="M${i * 14} -40h14v140h-14z" fill="${i & 1 ? '#3f8f46' : '#46994c'}"/>`; for (let i = -10; i < 20; i++) s += `<path d="M${i * 14} -40v140" stroke="#eaf3df" stroke-opacity=".35"/>`; return `${s}<path d="M${los} -40v140" stroke="#6cc0ff" stroke-width="1.6"/>`; }, man = (x: number, y: number, c: string) => `<path d="M${x - 2.6} ${y - 2.6}h5.2v5.2h-5.2z" fill="${INK}"/><path d="M${x - 1.7} ${y - 1.7}h3.4v3.4h-3.4z" fill="${c}"/>`, line = (d: string, c: string, w = 2) => `<path d="${d}" fill="none" stroke="${INK}" stroke-width="${w + 1.8}" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${c}" stroke-width="${w}"/>`;
-const tip = (x: number, y: number, dx: number, dy: number, c: string) => { const l = Math.hypot(dx, dy) || 1, u = dx / l, v = dy / l, p = (a: number, b: number) => `${(x + u * a - v * b).toFixed(1)} ${(y + v * a + u * b).toFixed(1)}`; return `<path d="M${p(3.4, 0)}L${p(-2.4, 3.6)}L${p(-2.4, -3.6)}z" fill="${c}" stroke="${INK}" stroke-width="1"/>`; };
-function playSvg(p: Play) {
-  const X = (y: number) => 34 + y * 3.4, Y = (y: number) => 30 + y * 1.18, F = FORMS[p.form], mc = m.teams[0].club.main === '#474b57' ? '#f07fa0' : '#ffffff'; let s = turf(X(0.4)), top = '';
-  const at = [...F.wide.map(([b, a]) => [-b, a]), [-F.back[0], F.back[1]]];
-  at.forEach(([x, y], i) => { const R = ROUTES[p.routes[i]], sd = i === 4 ? (Math.abs(y) < 1 ? 1 : y <= 0 ? -1 : 1) : y < 0 ? -1 : 1, q: [number, number][] = [[X(x), Y(y)], ...R.pts.map(([fx, oy]) => [X(Math.min(x + fx, 27)), Math.max(4, Math.min(56, Y(y + sd * oy)))] as [number, number])]; if (q.length > 1) { const [a, b] = q.slice(-2); s += line(`M${q.map((v) => v.join(' ')).join('L')}`, RT[i]); s += R.stop ? man(b[0], b[1], RT[i]) : tip(b[0], b[1], b[0] - a[0], b[1] - a[1], RT[i]); } top += man(X(x), Y(y), q.length > 1 ? RT[i] : mc); });
-  if (p.kind === 'run') { const g = Y(Math.max(-19, Math.min(19, p.gap!))), b0 = Y(F.back[1]); s += line(`M${X(-F.back[0])} ${b0}L${X(1)} ${g}H${X(22)}`, '#ffd23f', 3.4) + tip(X(23.5), g, 1, 0, '#ffd23f'); }
-  for (let i = -2; i <= 2; i++) top += man(X(-0.9), Y(i * 2.6), mc); return `<svg viewBox="0 0 136 60" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${s}${top}${man(X(-5), Y(0), mc)}</svg>`;
-}
-function callSvg(c: Call) {
-  // drawn as you will see it: the ball is on the right, coming left
-  const X = (d: number) => 108 - d * 4.2, Y = (y: number) => 3 + (y / 53.3) * 54; let s = turf(X(0)), top = ''; for (let i = -2; i <= 2; i++) top += man(X(-1.8), 30 + i * 4, '#9fb4a4');
-  c.jobs.forEach((j, i) => { let x = X(1.6), y = 30 + (i - 1.5) * 5; if (i > 3 && i < 7) { x = X(5); y = 30 + (i - 5) * 11; } if (i === 7 || i === 8) { x = X(c.press ? 3 : 6); y = i === 7 ? 8 : 52; } if (i > 8) { x = X(i === 9 ? 11 : 16); y = i === 9 ? 20 : 35; } const col = j.t === 'rush' ? '#ff6a4a' : j.t === 'man' ? '#ffe066' : j.t === 'spy' ? '#ffffff' : '#6cc0ff'; if (j.t === 'zone') { x = X(Math.min(j.dx, 21)); y = Y(j.y); s += `<ellipse cx="${x}" cy="${y}" rx="${j.dx > 13 ? 12 : 9}" ry="${j.dx > 13 ? 10 : 6.5}" fill="#6cc0ff" fill-opacity=".3" stroke="#bfe4ff" stroke-opacity=".7"/>`; } if (j.t === 'rush') s += line(`M${x} ${y}H${X(-4)}`, col, 1.6) + tip(X(-4.6), y, 1, 0, col); top += man(x, y, col); });
-  return `<svg viewBox="0 0 136 60" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${s}${top}</svg>`;
-}
 let panel = '';
-/** whatever belongs at the bottom of the screen right now */
+/** whatever sits over the field right now: 4th-down choices, the kick meter, the after-touchdown choice, halftime */
 function low() {
   const box = ui.querySelector<HTMLElement>('.low'); if (!box || !playing) return;
-  const off = m.userOff, pre = m.phase === 'huddle', kp = m.phase === 'kick' && m.kick.by === 0, want = pre ? `h${off}${m.down}${m.goingForTwo}${off ? m.offer.map((p) => p.id) : ''}` : kp ? 'kick' : m.phase === 'pat' && off ? 'pat' : m.phase === 'half' ? 'half' : `t${tipText()}`;
-  if (want === panel) { if (kp) meter(box); if (pre) { const id = off ? m.play.id : m.call.id; if (id !== picked) mark(box, id); } return; } panel = want; picked = '';
-  const tip = tipText(), T = tip && cfg.tips ? `<div class="tip">${tip}</div>` : '';
-  if (pre && off) {
-    const range = Math.round(m.kickYards()) <= Math.round(m.fgRange(0)) + 2;
-    box.innerHTML = `<div class="strip">${T}<div class="plays">${m.offer.map((p, i) => `<button class="card" data-id="${p.id}" data-p="${i}">${playSvg(p)}${touch ? '' : `<b>${i + 1}</b>`}<span><h3>${p.name}</h3><small>${p.kind === 'run' ? 'Run' : ['Short pass', 'Pass', 'Deep pass'][p.deep]}</small></span></button>`).join('')}</div><div class="side"><button class="btn" data-snap>Snap</button><div>${m.goingForTwo ? '' : `${m.down === 4 || range ? '' : ''}${range ? '<button class="btn alt sm" data-fg>Field goal</button>' : ''}${m.down === 4 || !range ? '<button class="btn alt sm" data-punt>Punt</button>' : ''}`}<button class="btn alt sm" data-mix>New plays</button></div></div></div>`;
-    on(box, '[data-p]', (b) => { const p = m.offer[+b.dataset.p!]; if (m.play === p) return; sfx.card(); m.choose(p); }); on(box, '[data-snap]', () => { act = true; }); on(box, '[data-mix]', () => { sfx.card(); m.makeOffer(); }); on(box, '[data-punt]', () => m.specials('punt')); on(box, '[data-fg]', () => m.specials('fg')); mark(box, m.play.id);
-  } else if (pre) {
-    box.innerHTML = `<div class="strip">${T}<div class="plays six">${CALLS.map((c, i) => `<button class="card" data-id="${c.id}" data-d="${i}">${callSvg(c)}${touch ? '' : `<b>${i + 1}</b>`}<span><h3>${c.name}</h3><small>${c.note}</small></span></button>`).join('')}</div><div class="side"><button class="btn" data-snap>Ready</button><div><button class="btn alt sm" data-skip>Skip this drive</button></div></div></div>`;
-    on(box, '[data-d]', (b) => { sfx.card(); m.chooseCall(CALLS[+b.dataset.d!]); }); on(box, '[data-snap]', () => { act = true; }); on(box, '[data-skip]', () => m.skipDrive()); mark(box, m.call.id);
-  } else if (want === 'kick') { const k = m.kick, n = { kickoff: 'Kickoff', punt: 'Punt', fg: `${Math.round(m.kickYards())} yards`, xp: 'Extra point', scrimmage: '' }[k.type]; box.innerHTML = `<div class="meter hit"><h2><span>${n}</span><span>${k.wind ? `Wind ${Math.abs(k.wind)} ${k.wind < 0 ? 'up' : 'down'}` : 'No wind'}</span></h2><div class="bar aim">${k.type === 'fg' || k.type === 'xp' ? '<b class="need"></b>' : ''}<b class="a"></b></div><div class="bar pow"><i></i>${k.type === 'fg' || k.type === 'xp' ? '<b class="need"></b>' : ''}</div><p>${touch ? 'Tap' : '<kbd>Space</kbd>'} for the aim, then the power</p></div>`; $('.meter', box).addEventListener('pointerdown', () => (act = true)); meter(box); } else if (want === 'pat') {
-    box.innerHTML = '<div class="strip ask"><h2>After the touchdown</h2><button class="btn" data-one>Kick for 1</button><button class="btn alt" data-two>Go for 2</button></div>'; on(box, '[data-one]', () => m.pat(false)); on(box, '[data-two]', () => m.pat(true));
-  } else if (want === 'half') { box.innerHTML = `<div class="strip ask"><h2>Halftime. ${m.score[0] > m.score[1] ? 'Keep them honest' : m.score[0] < m.score[1] ? 'Plenty of time left' : 'All square'}</h2><button class="btn" data-2>Second half</button></div>`; on(box, '[data-2]', () => { sfx.whistle(); m.second(); }); } else box.innerHTML = T;
+  const off = m.userOff, pre = m.phase === 'huddle', kp = m.phase === 'kick' && m.kick.by === 0, range = Math.round(m.kickYards()) <= Math.round(m.fgRange(0)) + 2, late = (m.q === 2 || m.q >= 4) && m.clock < 30, tip = tipText();
+  const want = pre ? `h${off}${m.down}${m.goingForTwo}${range}${late}${tip}` : kp ? 'kick' : m.phase === 'pat' && off ? 'pat' : m.phase === 'half' ? 'half' : `t${tip}`;
+  if (want === panel) { if (kp) meter(box); return; } panel = want; const T = tip && cfg.tips ? `<div class="tip">${tip}</div>` : '';
+  if (pre && off) { const kick = !m.goingForTwo && (m.down === 4 || (range && late)), fg = !m.goingForTwo && range && (m.down === 4 || late); box.innerHTML = `${T}${kick ? `<div class="acts">${m.down === 4 ? '<button class="btn" data-punt>Punt</button>' : ''}${fg ? '<button class="btn" data-fg>Field goal</button>' : ''}</div>` : ''}`; on(box, '[data-punt]', () => m.specials('punt')); on(box, '[data-fg]', () => m.specials('fg')); }
+  else if (pre) { box.innerHTML = `${T}<div class="acts"><button class="btn" data-skip>Sim drive</button></div>`; on(box, '[data-skip]', () => m.skipDrive()); }
+  else if (want === 'kick') { const k = m.kick, n = { kickoff: 'Kickoff', punt: 'Punt', fg: `Field goal ${Math.round(m.kickYards())} yds`, xp: 'Extra point', scrimmage: '' }[k.type]; box.innerHTML = `<div class="meter hit"><h2><span>${n}</span><span>${k.wind ? `Wind ${Math.abs(k.wind)} ${k.wind < 0 ? 'against' : 'behind'}` : 'No wind'}</span></h2><div class="bar aim">${k.type === 'fg' || k.type === 'xp' ? '<b class="need"></b>' : ''}<b class="a"></b></div><div class="bar pow"><i></i>${k.type === 'fg' || k.type === 'xp' ? '<b class="need"></b>' : ''}</div><p>${touch ? 'Tap' : '<kbd>Space</kbd>'} to aim, then for power</p></div>`; $('.meter', box).addEventListener('pointerdown', () => (act = true)); meter(box); }
+  else if (want === 'pat') { box.innerHTML = '<div class="panel"><h2>Touchdown!</h2><div class="row"><button class="btn go" data-one>Kick for 1</button><button class="btn" data-two>Go for 2</button></div></div>'; on(box, '[data-one]', () => m.pat(false)); on(box, '[data-two]', () => m.pat(true)); }
+  else if (want === 'half') { box.innerHTML = `<div class="panel"><h2>Half time</h2><p>${m.teams[0].club.abbr} ${m.score[0]} - ${m.score[1]} ${m.teams[1].club.abbr}</p><button class="btn go" data-2>Second half ►</button></div>`; on(box, '[data-2]', () => { sfx.whistle(); m.second(); }); } else box.innerHTML = T;
 }
-let picked = '';
-function mark(box: HTMLElement, id: string) { picked = id; box.querySelectorAll<HTMLElement>('.card').forEach((c) => { c.classList.toggle('on', c.dataset.id === id); c.setAttribute('aria-pressed', String(c.dataset.id === id)); }); }
 function meter(box: HTMLElement) {
   const k = m.kick, a = box.querySelector<HTMLElement>('.a'), p = box.querySelector<HTMLElement>('.pow i'), aim = box.querySelector<HTMLElement>('.aim'), pw = box.querySelector<HTMLElement>('.pow'); if (!a || !p || !aim || !pw) return;
   a.style.left = `${50 + (k.step ? k.aim : m.kickAim()) * 50}%`; p.style.width = `${(k.step === 1 ? m.kickPow() : k.step ? k.pow : 0) * 100}%`; aim.classList.toggle('off', k.step > 0); pw.classList.toggle('off', k.step === 0);
@@ -175,15 +153,15 @@ function meter(box: HTMLElement) {
 }
 function tipText(): string {
   const k = (s: string) => `<kbd>${s}</kbd>`, u = m.userOff, act1 = touch ? 'Tap' : k('Space');
-  if (m.phase === 'huddle' && u) return m.isRun ? (touch ? 'Tap the field to snap' : `${k('Space')} or a click to snap`) : cfg.aim === 'pull' ? 'Pull back on the field to snap and throw' : (touch ? 'Tap the field to snap' : `${k('Space')} or a click to snap`);
-  if (m.phase === 'huddle') return touch ? 'Pick a call. Drag to move your player' : `${k('1')}–${k('6')} to pick a call, ${k('W A S D')} to move your player, ${k('Space')} when ready`;
-  if (m.phase === 'kick') return m.kick.by === 0 ? '' : m.unit === 'kickoff' || m.unit === 'punt' ? 'You are bringing this one back' : 'They are lining up a kick';
+  if (m.phase === 'huddle' && u) return m.goingForTwo ? 'Two-point try. Tap to snap' : m.isRun ? `Run play. ${touch ? 'Tap' : k('Space')} to snap` : `Pull back to snap and throw, or ${touch ? 'tap' : k('Space')} to snap`;
+  if (m.phase === 'huddle') return touch ? 'Drag to move your player, tap when ready' : `${k('W A S D')} to move, ${k('Space')} when ready`;
+  if (m.phase === 'kick') return m.kick.by === 0 ? '' : m.unit === 'kickoff' || m.unit === 'punt' ? 'Get ready to return it' : '';
   if (m.phase !== 'live' || m.unit === 'fg' || m.unit === 'xp') return '';
-  if (m.carrier?.side === 0) { if (m.canThrow && !m.isRun) return m.aiming ? '' : cfg.aim === 'pull' ? `Pull back and let go to throw, or tap a receiver${touch ? '' : ` (${k('1')}–${k('4')})`}. Tap your back to hand off` : 'Hold on the spot and let go to throw'; if (m.canThrow) return ''; const ez = m.carrier.x < 10 && !m.scrimmage; return ez ? `${act1} to take the touchback, or run it out` : touch ? 'Flick up or down to cut, forward to dive, back for a stiff arm' : `Flick, or tap ${k('W')} ${k('S')} to cut, ${k('A')} stiff arm, ${k('E')} dive, ${k('Space')} spin`; }
-  if (m.ball.mode === 'loose') return 'Loose ball! Get on it';
-  if (m.ball.mode === 'air' && !m.ball.kick) return u ? `${act1} to dive for it` : `${act1} to jump for it`;
-  if (m.ball.kick && m.ball.mode === 'air' && m.kick.by === 1) return m.unit === 'punt' ? `Get under it. ${act1} for a fair catch` : 'Get under the ring';
-  if (!u) return m.me?.eng ? `Blocked! ${act1} fast to fight free` : `${act1} to tackle, ${touch ? 'Switch' : k('Q')} to change player`;
+  if (m.carrier?.side === 0) { if (m.canThrow && !m.isRun) return m.aiming ? '' : `Pull back to throw, tap a receiver${touch ? '' : ` (${k('1')}-${k('4')})`}, tap your back to hand off`; if (m.canThrow) return ''; const ez = m.carrier.x < 10 && !m.scrimmage; return ez ? `${act1} to take the touchback` : m.liveT < 3.5 ? (touch ? 'Flick to cut, dive or stiff arm. Tap to spin' : `Tap ${k('W')} ${k('S')} to cut, ${k('A')} arm, ${k('E')} dive`) : ''; }
+  if (m.ball.mode === 'loose') return 'Loose ball!';
+  if (m.ball.mode === 'air' && !m.ball.kick) return u ? '' : `${act1} to jump for it`;
+  if (m.ball.kick && m.ball.mode === 'air' && m.kick.by === 1) return m.unit === 'punt' ? `${act1} for a fair catch` : '';
+  if (!u) return m.me?.eng ? `Blocked! ${act1} fast` : m.liveT < 3 ? `${act1} to tackle${touch ? '' : `, ${k('Q')} to switch`}` : '';
   return '';
 }
 
@@ -269,12 +247,12 @@ function heard(e: Ev) {
   }
 }
 /** the best game anyone had */
-function star(s: Side) { const T = m.teams[s], v = (p: Player) => (p.tds ?? 0) * 40 + (p.yds ?? 0) * (p.pos === 'QB' ? 0.4 : 1) + (p.tkl ?? 0) * 9 + (p.int ?? 0) * 45, p = [...T.squad].sort((a, b) => v(b) - v(a))[0], d = [p.yds ? `${p.yds} yards` : '', p.tds ? `${p.tds} touchdown${p.tds > 1 ? 's' : ''}` : '', p.tkl ? `${p.tkl} tackles` : '', p.int ? `${p.int} interception${p.int > 1 ? 's' : ''}` : ''].filter(Boolean).join(', '); return `<div class="star">${face(p, T.club.home, 2)}<p>Player of the game<b>${esc(p.first)} ${esc(p.last)}</b>${d}</p></div>`; }
+function star(s: Side) { const T = m.teams[s], v = (p: Player) => (p.tds ?? 0) * 40 + (p.yds ?? 0) * (p.pos === 'QB' ? 0.4 : 1) + (p.tkl ?? 0) * 9 + (p.int ?? 0) * 45, p = [...T.squad].sort((a, b) => v(b) - v(a))[0], d = [p.yds ? `${p.yds} yards` : '', p.tds ? `${p.tds} touchdown${p.tds > 1 ? 's' : ''}` : '', p.tkl ? `${p.tkl} tackles` : '', p.int ? `${p.int} interception${p.int > 1 ? 's' : ''}` : ''].filter(Boolean).join(', '); return `<div class="star">${face(p, T.club.home, 2)}<p>Player of the game<b>${esc(p.first)} ${esc(p.last)}</b><small>${d}</small></p></div>`; }
 function fin() {
   Object.assign(tally, { over: true, lead: m.score[0] - m.score[1], allowed: m.score[1] }); dareCheck(); const lv = word(cfg.level); if (cfg.hard === 'auto') { cfg.level = learn(cfg.level, m.score[0] - m.score[1]); saveCfg(); } const lv2 = word(cfg.level);
   sfx.horn(); const [a, b] = m.score, won = a > b, end = onEnd, A = m.stats; if (won) { sfx.fanfare(); sfx.cheer(1, 4); view.roar = 4; }
   playing = false; const r = (n: string, x: number | string, y: number | string) => `<tr><td>${x}</td><td>${n}</td><td>${y}</td></tr>`;
-  setTimeout(() => { const el = screen(`<div class="board fin" style="width:min(760px,100%)"><h1>${won ? 'You won it' : a === b ? 'A draw' : 'Beaten today'}</h1><div class="sc"><div style="--c:${m.teams[0].club.main}">${hel(m.teams[0].club, 3)}<b>${a}</b></div><div style="--c:${m.teams[1].club.main}"><b>${b}</b>${hel(m.teams[1].club, 3, true)}</div></div><table>${r('Total yards', A[0].yds, A[1].yds)}${r('Passing', A[0].pass, A[1].pass)}${r('Running', A[0].rush, A[1].rush)}${r('First downs', A[0].first, A[1].first)}${r('Sacks', A[0].sacks, A[1].sacks)}${r('Turnovers', A[0].tos, A[1].tos)}</table>${star(a >= b ? 0 : 1)}${dareList(dares, (i) => [DARES[i].of(tally), done.has(i)])}${cfg.hard === 'auto' && lv !== lv2 ? `<p class="hint">Your opponents move ${won ? 'up' : 'down'} to ${lv2.toLowerCase()}.</p>` : ''}<div class="row"><button class="btn" data-ok>Back to the clubhouse</button></div></div>`); if (!save || end === null) $('[data-ok]', el).textContent = 'Done'; on(el, '[data-ok]', () => { playing = true; end?.(a, b); }); }, 700);
+  setTimeout(() => { const el = screen(`<div class="board fin" style="width:min(640px,100%)"><h1>${won ? 'Victory!' : a === b ? 'A draw' : 'Defeat'}</h1><div class="sc"><div>${hel(m.teams[0].club, 3)}<b style="font-weight:400" class="${won ? 'y' : ''}">${a}</b></div><span class="dash">-</span><div><b style="font-weight:400" class="${b > a ? 'y' : ''}">${b}</b>${hel(m.teams[1].club, 3, true)}</div></div><table>${r('Yards', A[0].yds, A[1].yds)}${r('Passing', A[0].pass, A[1].pass)}${r('Rushing', A[0].rush, A[1].rush)}${r('1st downs', A[0].first, A[1].first)}${r('Sacks', A[0].sacks, A[1].sacks)}${r('Turnovers', A[0].tos, A[1].tos)}</table>${star(a >= b ? 0 : 1)}${dareList(dares, (i) => [DARES[i].of(tally), done.has(i)])}${cfg.hard === 'auto' && lv !== lv2 ? `<p class="hint">Opponents move ${won ? 'up' : 'down'} to ${lv2.toLowerCase()}.</p>` : ''}<button class="btn go" data-ok>Continue ►</button></div>`); if (!save || end === null) $('[data-ok]', el).textContent = 'Done'; on(el, '[data-ok]', () => { playing = true; end?.(a, b); }); }, 700);
 }
 
 // ------------------------------------------------------------------ the loop
@@ -289,12 +267,12 @@ function tick(dt: number, draw = true) {
   if (n >= 8) acc = 0;
   if (!playing && m.phase === 'final' && ui.querySelector('.title, .shade, .office') && !ui.querySelector('.fin')) demo();
   if (callT > 0) { callT -= dt; if (callT <= 0) { const c = ui.querySelector('.call'); if (c) c.innerHTML = ''; } } if (noteT > 0) { noteT -= dt; if (noteT <= 0) { const c = ui.querySelector('.note'); if (c) c.innerHTML = ''; } }
-  if (playing) { low(); hud(); skyHud(); floorNow(); const gas = ui.querySelector<HTMLElement>('.gas'); if (gas) { const s = m.phase === 'live' && m.me === m.carrier && m.runner; gas.hidden = !s; if (s) $('b', gas).style.width = `${m.gas * 100}%`; } const pads = ui.querySelector<HTMLElement>('.pads'); if (pads) pads.hidden = !(m.phase === 'live' && !m.userOff); } else view.floor = 0;
+  if (playing) { low(); hud(); skyHud(); whoHud(); floorNow(); const gas = ui.querySelector<HTMLElement>('.gas'); if (gas) { const s = m.phase === 'live' && m.me === m.carrier && m.runner; gas.hidden = !s; if (s) $('b', gas).style.width = `${m.gas * 100}%`; } const pads = ui.querySelector<HTMLElement>('.pads'); if (pads) pads.hidden = !(m.phase === 'live' && !m.userOff); } else view.floor = 0;
   due += dt; if (draw) { view.frame(m, Math.min(0.2, due)); due = 0; } sfx.tickMusic(dt);
 }
 addEventListener('resize', () => view.resize());
 
 title();
 if (q0.get('quick')) { const [a, b] = q0.get('quick')!.split(','); begin(a, b, makeSquad(club(a).base), makeSquad(club(b).base), { sky: (q0.get('sky') as Sky) ?? 'clear', fronts: q0.get('mixed') ? fronts(Math.random, +q0.get('mixed')!, (q0.get('sky') as Sky) ?? 'clear') : undefined, hour: (q0.get('hour') as Hour) ?? 'day', level: +(q0.get('level') ?? 3), home: true }, () => title()); }
-void document.fonts.load('40px "Jersey 10"').finally(() => { $('#loading').className = 'done'; requestAnimationFrame((t) => { last = t; frame(t); }); });
+void document.fonts.load('16px "Press Start 2P"').finally(() => { $('#loading').className = 'done'; requestAnimationFrame((t) => { last = t; frame(t); }); });
 if (/^(localhost|127\.)/.test(location.hostname)) Object.assign(window, { __muddy: { get m() { return m; }, view, tick, begin, hold: (v: boolean) => { held = v; if (v) introOff(); }, get tally() { return tally; }, cfg, get paused() { return paused; }, get save() { return save; }, press: () => { act = true; } } });
