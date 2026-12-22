@@ -232,14 +232,14 @@ const VERT = /* glsl */ `
 attribute vec4 aCol;
 varying vec4 vCol; varying vec3 vN; varying vec3 vW; varying vec2 vUv2; varying float vId;
 uniform float uT; uniform float uEx;
-#ifndef USE_INSTANCING
+#if !defined(USE_INSTANCING) || defined(W_FLAT)
 attribute float aId;
 #endif
 #ifdef W_LEAN
 // (Chromebook mode: the light and the haze at the corners)
 uniform vec3 uSunDir, uSunCol, uSky, uGnd, uFogCol;
 uniform float uHaze, uNight, uFlood, uNeon, uSnow, uScorer;
-varying vec3 vL; varying vec4 vF;
+varying vec3 vL; varying vec4 vF; varying float vKind;
 const vec3 CYAN = vec3(0.08, 0.62, 1.0);
 const vec3 MAGE = vec3(1.0, 0.1, 0.52);
 float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
@@ -251,10 +251,10 @@ vec3 lightAt(vec3 w, vec3 n, float ao){
   vec3 ne = mix(CYAN, MAGE, smoothstep(-0.8, 0.8, sin(w.x * 0.03 + 1.0) * 0.6 + n.x * 0.7 + n.z * 0.4));
   return L + ne * uNeon * (0.22 + 0.62 * exp(-max(w.y, 0.0) / 26.0)) * ao;
 }
-vec4 hazeAt(vec3 w){
+vec4 hazeAt(vec3 w, float k){
   vec3 q = w - cameraPosition;
   float d = length(q);
-  float f = clamp(1.0 - exp(-d * uHaze * W_AIR), 0.0, 0.96);
+  float f = clamp(1.0 - exp(-d * uHaze * k), 0.0, 0.96);
   float s = max(dot(q / d, uSunDir), 0.0);
   vec3 fc = uFogCol + uSunCol * s * s * s * 0.12 + mix(MAGE, CYAN, 0.5 + 0.5 * sin(atan(q.z, q.x) * 2.0 + 0.6)) * uNeon * 0.17 * exp(-max(w.y, 0.0) / 75.0);
   return vec4(fc * f, 1.0 - f);
@@ -272,11 +272,24 @@ void main(){
   mat4 im = mat4(1.0);
   vId = aId;
   #endif
+  #ifdef W_FLAT
+  // (one mesh for nearly all of it: 0 solid, 1 a light, 2 a floodlight's lamp, 3 a facade, 4 a sign, 5 the
+  // scoreboard, 6 streams of traffic, 7 a hedge, 8 the park's glass towers)
+  float kind = floor(aId / 1024.0);
+  vKind = kind;
+  #ifndef USE_INSTANCING
+  vId = aId - kind * 1024.0;
+  #endif
+  #endif
   vec3 n = normal;
   #ifdef W_LEAF
   // a breeze: the crown leans together, each spray flutters on its own
   {
+    #ifdef USE_INSTANCING
     vec3 o = im[3].xyz;
+    #else
+    vec3 o = p;
+    #endif
     float g = sin(uT * 0.9 + o.x * 0.09 + o.y * 0.07) * 0.5 + 0.5;
     float h = max(p.z - 2.0, 0.0);
     p.x += (0.004 * h * h * 0.12 + 0.012 * h) * g;
@@ -287,7 +300,11 @@ void main(){
   {
     float k = vCol.a > 0.5 ? uv.x * 0.32 : uv.x * (1.0 - uv.x) * 0.55 + 0.03;
     float ph = uT * 3.1 + uv.x * 4.0 + uv.y * 3.0 + vId * 1.7;
+    #ifdef USE_INSTANCING
     p.y += sin(ph) * k;
+    #else
+    p += n * sin(ph) * k;
+    #endif
     n.x -= cos(ph) * k * 1.6;
   }
   #endif
@@ -303,24 +320,25 @@ void main(){
   vec4 w = modelMatrix * im * vec4(p, 1.0);
   vW = w.xyz;
   #ifdef W_LEAN
-  vF = hazeAt(vW);
-  #ifdef W_SOLID
+  vF = hazeAt(vW, W_AIR);
+  #ifdef W_FLAT
+  if (kind < 0.5)
   vL = mix(vCol.rgb, vec3(0.74, 0.78, 0.84), uSnow * smoothstep(0.35, 0.75, vN.y)) * lightAt(vW, vN, mix(0.7, 1.0, smoothstep(0.0, 1.6, vW.y + 0.35)));
-  #elif defined(W_GLOW)
-  {
+  else if (kind > 1.5) {
+    if (kind < 2.5) {
+      vL = mix(vec3(0.62, 0.66, 0.7), vec3(6.8, 6.8, 6.4), clamp(uFlood * 4.0, 0.0, 1.0));
+      vF = vec4(0.0, 0.0, 0.0, 1.0);
+    } else if (kind < 3.5) vL = mix(CYAN, MAGE, smoothstep(-0.8, 0.8, sin(vW.x * 0.03 + 1.0) * 0.6 + vN.x * 0.7 + vN.z * 0.4)) * 2.8;
+    else if (kind < 6.5) vF = kind > 4.5 && kind < 5.5 ? vec4(0.0, 0.0, 0.0, 1.0) : hazeAt(vW, 0.6);
+    else if (kind < 7.5) vL = vCol.rgb * lightAt(vW, vN, mix(0.45, 1.0, smoothstep(0.0, 1.0, vW.y)));
+    else vL = lightAt(vW, vN, 1.0);
+  } else {
+    vF = hazeAt(vW, 0.5);
     float k = 0.92 + 0.08 * sin(uT * 2.0 + vId * 2.1);
     vec3 sc = uScorer < 0.0 ? vec3(0.05, 0.35, 1.0) : vec3(1.0, 0.34, 0.04);
     // (no bloom here to carry the colour: kept under where a tube would bleach white)
     vL = vCol.rgb * mix(vec3(1.0), vCol.rgb, 0.6 * uNight) * (0.18 + vCol.a * mix(1.2, 2.1, uNight)) * k;
     vL = mix(vL, sc * (0.4 + 2.2 * step(0.5, fract(uT * 3.0 - length(vW.xz) * 0.02))) * (0.3 + vCol.a), abs(uScorer) * uNeon * 0.8);
-  }
-  #elif defined(W_PEOPLE)
-  {
-    float r = h1(vId * 1.7 + 2.0), r2 = h1(vId * 2.9 + 11.0);
-    vec3 team = mix(vec3(0.03, 0.16, 0.85), vec3(0.95, 0.24, 0.02), step(vW.z, 0.0));
-    vec3 sh = r < 0.52 ? team : r < 0.7 ? vec3(0.72, 0.73, 0.75) : r < 0.82 ? vec3(0.05, 0.055, 0.07) : vec3(h1(r2 * 7.0), h1(r2 * 13.0), h1(r2 * 23.0)) * 0.6;
-    vL = mix(vCol.rgb * mix(0.4, 1.15, r2), sh, step(0.5, vCol.a)) * lightAt(vW, vN, 0.9);
-    if (vCol.a > 0.2 && vCol.a < 0.4) vL = r2 > 0.55 ? vCol.rgb * 0.2 : team * (2.2 + 2.0 * uEx) + 0.25;
   }
   #elif defined(W_LEAF)
   {
@@ -339,8 +357,6 @@ void main(){
     vL *= vCol.rgb * 1.75 * mix(vec3(0.86, 0.95, 0.85), vec3(1.14, 1.04, 0.9), r);
     vCol = vec4(white, sn);
   }
-  #elif defined(W_HEDGE)
-  vL = vCol.rgb * lightAt(vW, vN, mix(0.45, 1.0, smoothstep(0.0, 1.0, vW.y)));
   #endif
   #endif
   gl_Position = projectionMatrix * viewMatrix * w;
@@ -384,7 +400,7 @@ vec3 lit(vec3 alb, vec3 n, float gloss, float ao){
   return L;
 }
 #ifdef W_LEAN
-varying vec3 vL; varying vec4 vF;
+varying vec3 vL; varying vec4 vF; varying float vKind;
 #define air(c, k) ((c) * vF.a + vF.rgb)
 #else
 vec3 air(vec3 c, float k){
@@ -662,9 +678,6 @@ const FRAG: Record<string, string> = {
 /** Chromebook mode's: a picture looked up and lit by what the corners worked out */
 const FLAT = 'gl_FragColor = vec4(vL * vF.a + vF.rgb, 1.0);';
 const FRAG_LEAN: Record<string, string> = {
-  solid: 'clearView(); ' + FLAT,
-  glow: 'clearView(); ' + FLAT,
-  people: FLAT,
   hedge: /* glsl */ `
     vec4 t = texture2D(uLeaves, vec2(0.52, 0.02) + 0.46 * abs(fract(vUv2 * 0.4) * 2.0 - 1.0));
     OUT(air(vL * mix(0.35, 1.75, t.a * dot(t.rgb, vec3(0.4, 0.5, 0.1))), 1.0))`,
@@ -701,6 +714,16 @@ const FRAG_LEAN: Record<string, string> = {
     c += mix(vec3(1.0, 0.68, 0.36), vec3(0.62, 0.82, 1.0), step(0.7, fract(h * 31.0))) * mix(step(0.68, h), 0.3, far) * win * uNight * 0.6;
     OUT(air(c, 1.0))`,
 };
+
+// (all of them in one, by what each triangle is, so a whole city is one thing to draw)
+FRAG_LEAN.flat = `clearView();
+  if (vKind < 2.5) { ${FLAT} }
+  else if (vKind < 3.5) { ${FRAG_LEAN.wall}; }
+  else if (vKind < 4.5) { ${FRAG.sign}; }
+  else if (vKind < 5.5) { ${FRAG.screen}; }
+  else if (vKind < 6.5) { ${FRAG.flow}; }
+  else if (vKind < 7.5) { ${FRAG_LEAN.hedge}; }
+  else { ${FRAG_LEAN.win}; }`;
 
 /** colour writes for the ground's shade map */
 const SHADE_VERT = /* glsl */ `
@@ -825,22 +848,20 @@ function shader(name: string, defs: Record<string, string> = {}, extra: THREE.Sh
   if (lean) defines.BB_LEAN = defines.BB_GRADE = '';
   if (lean && !ground) {
     defines.W_LEAN = '';
-    defines.W_AIR = name === 'glow' ? '0.5' : ['sign', 'flow', 'video'].includes(name) ? '0.6' : '1.0';
+    defines.W_AIR = ['sign', 'flow', 'video'].includes(name) ? '0.6' : '1.0';
   }
   const body = name === 'ground_park' ? (lean ? GROUND_PARK_LEAN : GROUND_PARK) : name === 'ground_tokyo' ? (lean ? GROUND_TOKYO_LEAN : GROUND_TOKYO) : ((lean && FRAG_LEAN[name]) || FRAG[name]);
-  // (Chromebook mode: what the corners light, for the surfaces that light per pixel elsewhere)
-  const vert = lean && (name === 'wall' || name === 'win') ? VERT.replace('#elif defined(W_HEDGE)', name === 'wall' ? '#elif 1\n  vL = mix(CYAN, MAGE, smoothstep(-0.8, 0.8, sin(vW.x * 0.03 + 1.0) * 0.6 + vN.x * 0.7 + vN.z * 0.4)) * 2.8;\n  #elif defined(W_HEDGE)' : '#elif 1\n  vL = lightAt(vW, vN, 1.0);\n  #elif defined(W_HEDGE)') : VERT;
-  return new THREE.ShaderMaterial({ name: 'world-' + name, uniforms: U, defines, vertexShader: vert, fragmentShader: `${COMMON}${ground ? GLSL_OCT : ''}\nvoid main(){ ${body} ${TAIL} }`, ...extra });
+  return new THREE.ShaderMaterial({ name: 'world-' + name, uniforms: U, defines, vertexShader: VERT, fragmentShader: `${COMMON}${ground ? GLSL_OCT : ''}\nvoid main(){ ${body} ${TAIL} }`, ...extra });
 }
 
 const MATS = new Map<string, THREE.ShaderMaterial>();
-const DEFS: Record<string, string> = { leaf: 'W_LEAF', cloth: 'W_CLOTH', people: 'W_PEOPLE', hedge: 'W_HEDGE', solid: 'W_SOLID', glow: 'W_GLOW' };
+const DEFS: Record<string, string> = { leaf: 'W_LEAF', cloth: 'W_CLOTH', people: 'W_PEOPLE', flat: 'W_FLAT' };
 /** what a surface is drawn with; `clear`: what stands between an outside camera and the pitch left out */
 function material(name: string, clear = false): THREE.ShaderMaterial {
   const key = name + (clear ? '|clear' : '');
   let m = MATS.get(key);
   if (!m) {
-    const nm = FRAG[name] ? name : 'solid';
+    const nm = FRAG[name] || FRAG_LEAN[name] ? name : 'solid';
     const defs: Record<string, string> = DEFS[nm] ? { [DEFS[nm]]: '' } : {};
     if (clear) defs.W_CLEAR = '';
     m = shader(nm, defs, nm === 'halo' ? { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending } : { side: nm === 'leaf' || nm === 'cloth' ? THREE.DoubleSide : THREE.FrontSide });
@@ -996,7 +1017,7 @@ function fans(group: THREE.Group, people: (Part[] | undefined)[], at: THREE.Matr
         vL = lightAt(w.xyz, normalize(to + vec3(0.0, 0.6, 0.0)), 0.95);
         vS = sh * vL;
         vL *= 0.7 + 0.5 * r2;
-        vF = hazeAt(w.xyz);
+        vF = hazeAt(w.xyz, 1.0);
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: /* glsl */ `
@@ -1067,6 +1088,12 @@ export function buildWorld(id: MapId): WorldView {
   const pools: THREE.Vector3[] = [];
   const rows: THREE.Matrix4[] = [];
   const rail: THREE.Vector3[] = [];
+  /** Chromebook mode: a mover's parts as one mesh (see W_FLAT) */
+  const one = (parts: Part[]): Part[] => {
+    if (!lean || parts.length < 2) return parts;
+    const I = new THREE.Matrix4();
+    return [{ mat: 'flat', geo: bakeAll(parts.map((q) => ({ geo: q.geo, at: I, id: q.mat === 'glow' ? 1024 : 0 }))) }];
+  };
   /** the pieces moved by hand: the train, the dragons, the flying cars */
   const kit = new Map<string, { geo: THREE.BufferGeometry; mat: string }[]>();
   const casters: THREE.Mesh[] = [];
@@ -1108,6 +1135,23 @@ export function buildWorld(id: MapId): WorldView {
       const { name, parts } = file.meshes[k];
       const far = /^(sky|far|lattice|keep)/.test(name);
       const ids = places.map(() => copy++);
+      // Chromebook mode: every surface of a kind one mesh, whatever it's part of: a small computer spends
+      // longer on being told to draw a thing than on drawing it. (Nearest the pitch first, so what's
+      // behind it is dropped by the depth test)
+      if (lean) {
+        for (const s of parts) {
+          const kind = ({ solid: 0, glow: 1, lamp: 2, wall: 3, sign: 4, screen: 5, flow: 6, hedge: 7, win: 8 } as Record<string, number>)[s.mat];
+          const key = kind === undefined ? s.mat : 'flat';
+          if (!still.has(key)) still.set(key, []);
+          places.forEach((at, i) => still.get(key)!.push({ geo: s.geo, at, id: ids[i] + (kind ?? 0) * 1024 }));
+          if (id === 'park' && !far && ['solid', 'hedge', 'screen', 'leaf'].includes(s.mat)) {
+            const im = new THREE.InstancedMesh(s.geo, material(s.mat === 'leaf' ? 'leaf' : 'flat'), places.length);
+            places.forEach((x, i) => im.setMatrixAt(i, x));
+            casters.push(im);
+          }
+        }
+        continue;
+      }
       for (const s of parts) {
         if (s.mat !== 'leaf' && s.mat !== 'cloth') {
           places.forEach((at, i) => {
@@ -1137,16 +1181,20 @@ export function buildWorld(id: MapId): WorldView {
       }
     }
     for (const [k, list] of still) {
-      const [mt, where] = k.split('|');
+      const [mt, where = 'near'] = k.split('|');
+      if (lean) {
+        const near = (m: THREE.Matrix4) => Math.max(Math.abs(m.elements[12]) - 41, Math.abs(m.elements[13]) - 51);
+        list.sort((a, b) => near(a.at) - near(b.at));
+      }
       const m = new THREE.Mesh(bakeAll(list), material(mt));
       m.name = k;
-      m.renderOrder = mt === 'halo' ? 1 : where === 'far' ? 5 : mt === 'wall' ? 2 : 1;
+      m.renderOrder = mt === 'leaf' ? 3 : mt === 'halo' ? 1 : where === 'far' ? 5 : mt === 'wall' ? 2 : 1;
       group.add(m);
-      if (where === 'near' && (mt === 'solid' || mt === 'glow')) veils.push({ m, near: m.material as THREE.Material, clear: material(mt, true) });
-      if (id === 'park' && where === 'near' && ['solid', 'hedge', 'screen'].includes(mt)) casters.push(m);
+      if (where === 'near' && (mt === 'solid' || mt === 'glow' || mt === 'flat')) veils.push({ m, near: m.material as THREE.Material, clear: material(mt, true) });
+      if (!lean && id === 'park' && where === 'near' && ['solid', 'hedge', 'screen'].includes(mt)) casters.push(m);
     }
     // (so the outside camera's versions are compiled with the rest, not the moment a replay cuts to one)
-    for (const mt of ['solid', 'glow']) {
+    for (const mt of lean ? ['flat'] : ['solid', 'glow']) {
       const m = new THREE.Mesh(new THREE.BufferGeometry(), material(mt, true));
       m.visible = false;
       group.add(m);
@@ -1203,9 +1251,9 @@ export function buildWorld(id: MapId): WorldView {
     const run = new THREE.Group();
     run.name = 'movers';
     group.add(run);
-    if (rail.length) movers.push(train(run, kit.get('train') ?? [], rail));
+    if (rail.length) movers.push(train(run, one(kit.get('train') ?? []), rail));
     if (kit.has('dragon')) movers.push(dragons(run, kit.get('dragon')![0].geo));
-    if (kit.has('flyer')) movers.push(traffic(run, kit.get('flyer')!, lean ? 40 : 120));
+    if (kit.has('flyer')) movers.push(traffic(run, one(kit.get('flyer')!), lean ? 40 : 120));
     movers.push(petals(run, lean ? 160 : 520, new THREE.Color(1.0, 0.55, 0.8)));
     for (const m of movers) m(0);
   }
@@ -1338,8 +1386,13 @@ function train(group: THREE.Group, parts: { geo: THREE.BufferGeometry; mat: stri
  * lies straight (x runs back from the neck as a share of its length, y and z are metres out from the
  * spine); here every corner is carried onto the path it flies, so the body pours along behind the head.
  */
-function dragons(group: THREE.Group, geo: THREE.BufferGeometry): (t: number) => void {
-  [[new THREE.Color(0.03, 0.36, 1.0), new THREE.Color(0.35, 0.95, 1.0)], [new THREE.Color(1.0, 0.2, 0.02), new THREE.Color(1.0, 0.72, 0.2)]].forEach(([c, hi], i) => {
+function dragons(group: THREE.Group, model: THREE.BufferGeometry): (t: number) => void {
+  {
+    const geo = new THREE.InstancedBufferGeometry();
+    for (const [k, a] of Object.entries(model.attributes)) geo.setAttribute(k, a);
+    geo.setIndex(model.index);
+    geo.setAttribute('iWho', new THREE.InstancedBufferAttribute(new Float32Array([0, 1]), 1));
+    geo.instanceCount = 2;
     const mat = new THREE.ShaderMaterial({
       name: 'world-dragon',
       transparent: true,
@@ -1348,15 +1401,18 @@ function dragons(group: THREE.Group, geo: THREE.BufferGeometry): (t: number) => 
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneMinusSrcAlphaFactor,
       defines: chromebook() ? { BB_GRADE: '', BB_LEAN: '' } : {},
-      uniforms: { uT: U.uT, uEx: U.uEx, uC: { value: c }, uHi: { value: hi }, uPh: { value: i * Math.PI }, uHaze: U.uHaze, uGr: U.uGr },
+      uniforms: { uT: U.uT, uEx: U.uEx, uHaze: U.uHaze, uGr: U.uGr },
       vertexShader: /* glsl */ `
-        attribute vec4 aCol; uniform float uT, uPh; varying vec3 vN; varying vec3 vW; varying vec2 vU; varying float vPart; varying float vS;
+        attribute vec4 aCol; attribute float iWho; uniform float uT; float uPh; varying vec3 uC, uHi; varying vec3 vN; varying vec3 vW; varying vec2 vU; varying float vPart; varying float vS;
         // where the path is at angle a, metres: once round the ground, rising and falling, weaving as it goes
         vec3 way(float a){
           float r = 1.0 + 0.055 * sin(a * 7.0 + uPh);
           return vec3(cos(a) * 36.0 * r, sin(a) * 47.0 * r, 38.0 + 6.0 * sin(a * 2.0 + uPh) + 2.6 * sin(a * 9.0 - uT * 0.9));
         }
         void main(){
+          uPh = iWho * 3.14159265;
+          uC = iWho < 0.5 ? vec3(0.03, 0.36, 1.0) : vec3(1.0, 0.2, 0.02);
+          uHi = iWho < 0.5 ? vec3(0.35, 0.95, 1.0) : vec3(1.0, 0.72, 0.2);
           float s = position.x;
           vPart = aCol.r * aCol.r; vS = s; vU = uv;
           float a = uT * 0.26 + uPh - s * 92.0 / 44.0;
@@ -1374,7 +1430,7 @@ function dragons(group: THREE.Group, geo: THREE.BufferGeometry): (t: number) => 
           gl_Position = projectionMatrix * viewMatrix * w;
         }`,
       fragmentShader: /* glsl */ `
-        uniform float uT, uEx, uHaze; uniform vec3 uC, uHi; varying vec3 vN; varying vec3 vW; varying vec2 vU; varying float vPart; varying float vS;
+        uniform float uT, uEx, uHaze; varying vec3 uC, uHi; varying vec3 vN; varying vec3 vW; varying vec2 vU; varying float vPart; varying float vS;
         void main(){
           vec3 v = cameraPosition - vW;
           float d = length(v);
@@ -1420,7 +1476,7 @@ function dragons(group: THREE.Group, geo: THREE.BufferGeometry): (t: number) => 
     m.frustumCulled = false;
     m.renderOrder = 4;
     group.add(m);
-  });
+  }
   return () => {};
 }
 

@@ -1970,8 +1970,44 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
     pl.intensity = 6 + 70 * k * fade;
   };
   // (Chromebook mode: the frame's pieces that share a material drawn as one: 15 draws a goal to ~7)
-  if (chromebook()) bakeSame(g);
+  if (chromebook()) {
+    bakeSame(g);
+    leanGoal(g, [frameM, slabM, strip, edgeM]);
+  }
   return g;
+}
+
+/** Chromebook mode: a goal's frame, housing and lights as one mesh (gPart: which) with its light at the corners */
+function leanGoal(g: THREE.Group, mats: THREE.Material[]): void {
+  const parts: THREE.BufferGeometry[] = [];
+  for (const o of [...g.children]) {
+    const m = o as THREE.Mesh;
+    const k = mats.indexOf(m.material as THREE.Material);
+    if (!m.isMesh || k < 0) continue;
+    m.updateMatrix();
+    const q = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    for (const a of Object.keys(q.attributes)) if (a !== 'position' && a !== 'normal') q.deleteAttribute(a);
+    q.applyMatrix4(m.matrix);
+    q.setAttribute('gPart', new THREE.BufferAttribute(new Float32Array(q.attributes.position.count).fill(k), 1));
+    parts.push(q);
+    m.removeFromParent();
+  }
+  const col = (k: number) => ({ value: (mats[k] as THREE.MeshBasicMaterial).color });
+  const mat = leanMat(
+    `vec3 cs = vec3(cameraPosition.x, -cameraPosition.z, cameraPosition.y) * 100.0;
+     vec3 li = mix(uHemiG, uHemiS, 0.5 + 0.5 * normal.z) + uKeyC * max(dot(normal, uKeyD), 0.0);
+     float f = 1.0 - abs(dot(normal, normalize(cs - position)));
+     vL = gPart < 0.5 ? vec3(0.8, 0.83, 0.88) * li + uHemiS * f * f * f * 0.6 : gPart < 1.5 ? uHouse * li : gPart < 2.5 ? uStrip : uEdge;`,
+    `void main(){ gl_FragColor = vec4(vL, 1.0); ${LEAN_TAIL} }`,
+    '',
+    {},
+    { uHouse: { value: houseM.color }, uStrip: col(2), uEdge: col(3) },
+  );
+  mat.vertexShader = mat.vertexShader
+    .replace('void main(){', 'attribute float gPart; uniform vec3 uHouse, uStrip, uEdge;\nvoid main(){')
+    // (the housing isn't there for a camera behind the goal, which looks through it at the pitch)
+    .replace('gl_Position = projectionMatrix * mvPosition;', `gl_Position = projectionMatrix * mvPosition; if (gPart > 0.5 && gPart < 1.5 && abs(cs.y) > ${(ARENA.Y + 5).toFixed(1)}) gl_Position = vec4(0.0, 0.0, -2.0, 1.0);`);
+  g.add(new THREE.Mesh(mergeGeometries(parts)!, mat));
 }
 
 /** merge the plain meshes under g that share a material (their transforms baked in, relative to g);
@@ -2045,7 +2081,129 @@ function padDiscMat(): THREE.ShaderMaterial {
  * there were ~4 meshes each. A pad's state (refill, live, brightness) is per instance; a taken orb or
  * puck is scaled to nothing. `update` runs every frame from the arena.
  */
-function pads(): { group: THREE.Group; sparks: THREE.Points; sparkLive: THREE.BufferAttribute; update: (t: number, padT: ArrayLike<number>) => void } {
+/**
+ * Chromebook mode's pads: all 34 of them in three draws and nothing sent but each one's countdown. The
+ * plinths, rim lights, orbs and pucks are one mesh (gPart: 0 plinth, 1 rim light, 2 orb, 3 puck), the discs
+ * and the orbs' shells another (4, 5), the sparks the third; the shaders do the bobbing, the turning and
+ * the going dark.
+ */
+function leanPads(): ReturnType<typeof pads> {
+  const group = new THREE.Group();
+  const N = PADS.length;
+  const uPad = { value: new Float32Array(N) };
+  const uT = { value: 0 };
+  const HOT = `vec3(${PAD_HOT.r.toFixed(3)}, ${PAD_HOT.g.toFixed(3)}, ${PAD_HOT.b.toFixed(3)})`;
+  const lathe = (R: number, h: number, rr: number) => new THREE.LatheGeometry([[0.001, h - 3], [rr, h], [R - 4, h - 1], [R + 4, 0]].map(([x, y]) => new THREE.Vector2(x, y)), 12).rotateX(Math.PI / 2);
+  const rim = (R: number, n: number, z: number) => mergeGeometries(Array.from({ length: n }, (_, k) => {
+    const a = (k / n) * Math.PI * 2;
+    return new THREE.PlaneGeometry(R * 0.32, 5).rotateZ(a + Math.PI / 2).translate(Math.cos(a) * R, Math.sin(a) * R, z + 1.5);
+  }))!;
+  const big = [[lathe(176, 12, 118), 0], [rim(150, 8, 14), 1], [new THREE.IcosahedronGeometry(52, 1), 2]] as const;
+  const small = [[lathe(108, 7, 66), 0], [rim(90, 6, 8.8), 1], [new THREE.CylinderGeometry(30, 34, 9, 10).rotateX(Math.PI / 2), 3]] as const;
+  const disc = new THREE.CircleGeometry(1, 14);
+  const shellG = new THREE.IcosahedronGeometry(64, 1);
+  const join = (of: (p: (typeof PADS)[number]) => (readonly [THREE.BufferGeometry, number])[]) =>
+    mergeGeometries(PADS.flatMap((p, i) => of(p).map(([g, part]) => {
+      const o = g.index ? g.toNonIndexed() : g.clone();
+      o.deleteAttribute('uv');
+      const n = o.attributes.position.count;
+      o.setAttribute('aPad', new THREE.BufferAttribute(new Float32Array(n * 4).map((_, k) => [p.x, p.y, i, part][k % 4]), 4));
+      return o;
+    })))!;
+  const decl = `attribute vec4 aPad; uniform float uPad[${N}]; uniform float uT;`;
+  const live = `int bbI = int(aPad.z + 0.5); float wait = uPad[bbI]; float on = wait <= 0.0 ? 1.0 : 0.0; float part = aPad.w; bool isBig = bbI < ${PADS.filter((p) => p.big).length};`;
+  const turn = 'float an = uT * sp; mat2 rt = mat2(cos(an), sin(an), -sin(an), cos(an));';
+  const solid = leanMat(
+    `${live}
+     vec3 q = position, n = normal;
+     if (part > 1.5) {
+       float sp = part < 2.5 ? 0.8 : 1.5; ${turn}
+       q.xy = rt * q.xy; n.xy = rt * n.xy;
+       q = q * on + vec3(0.0, 0.0, part < 2.5 ? 120.0 + sin(uT * 2.2 + aPad.z) * 10.0 : 24.0 + sin(uT * 3.0 + aPad.z) * 3.0);
+     }
+     mvPosition = modelViewMatrix * vec4(q + vec3(aPad.xy, 0.0), 1.0);
+     vec3 li = mix(uHemiG, uHemiS, 0.5 + 0.5 * n.z) + uKeyC * max(dot(n, uKeyD), 0.0);
+     vL = part < 0.5 ? vec3(0.035, 0.041, 0.056) * li * 1.4
+       : part < 1.5 ? ${HOT} * (on > 0.5 ? 2.6 + 0.6 * sin(uT * 4.0 + aPad.z) : 0.35)
+       : part < 2.5 ? vec3(2.1, 0.9, 0.12) : vec3(1.0, 0.43, 0.05) * li + ${HOT} * 2.6;`,
+    `void main(){ gl_FragColor = vec4(vL, 1.0); ${LEAN_TAIL} }`,
+    '',
+    {},
+    { uPad, uT },
+  );
+  solid.vertexShader = solid.vertexShader.replace('void main(){', `${decl}\nvoid main(){`);
+  const a = new THREE.Mesh(join((p) => (p.big ? [...big] : [...small])), solid);
+  const add = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uPad, uT },
+    vertexShader: `${decl} varying vec2 vU; varying vec3 vS; varying float vF; varying vec3 vP;
+      void main(){ ${live}
+        vec3 q = position; vF = -1.0; vP = position; vU = position.xy;
+        vS = vec3(on > 0.5 ? 1.0 : 1.0 - min(1.0, wait / (isBig ? 10.0 : 4.0)), on, aPad.z * 0.37);
+        vec3 n = normal;
+        if (part < 4.5) { q.xy *= isBig ? 118.0 : 66.0; q.z = isBig ? 9.6 : 4.6; }
+        else { float sp = 0.8; ${turn} q.xy = rt * q.xy; n.xy = rt * n.xy; q = q * on + vec3(0.0, 0.0, 120.0 + sin(uT * 2.2 + aPad.z) * 10.0); }
+        vec4 mv = modelViewMatrix * vec4(q + vec3(aPad.xy, 0.0), 1.0);
+        if (part > 4.5) vF = 1.0 - abs(dot(normalize(normalMatrix * n), normalize(mv.xyz)));
+        gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uT; varying vec2 vU; varying vec3 vS; varying float vF; varying vec3 vP;
+      void main(){
+        if (vF >= 0.0) {
+          vec3 q = normalize(vP) * 3.0;
+          float cr = 0.5 + 0.5 * sin(q.x * 3.1 + uT * 3.0) * sin(q.y * 2.7 - uT * 2.3) * sin(q.z * 3.3 + uT * 1.7);
+          gl_FragColor = vec4(${HOT} * (vF * vF * 1.8 + smoothstep(0.7, 1.0, cr) * 0.5) * 0.75, 1.0);
+          return;
+        }
+        float r = length(vU), a = atan(vU.y, vU.x) / 6.2831853 + 0.5;
+        float rings = 0.5 + 0.5 * sin(r * 18.0 - (uT + vS.z) * 7.0);
+        float grille = smoothstep(0.08, 0.0, abs(fract(a * 24.0) - 0.5) - 0.38);
+        float k = (0.35 + 0.65 * rings) * (1.0 - grille * 0.55) * smoothstep(1.0, 0.82, r) + exp(-r * r * 6.0) * 1.4 * vS.y + smoothstep(0.05, 0.0, abs(r - 0.93)) * 1.2;
+        gl_FragColor = vec4(${HOT} * k * mix(step(a, vS.x) * 0.28, 1.0, vS.y) * 0.9, 1.0);
+      }`,
+  });
+  const b = new THREE.Mesh(join((p) => (p.big ? [[disc, 4], [shellG, 5]] : [[disc, 4]])), add);
+  b.renderOrder = 3;
+  const pos: number[] = [], seed: number[] = [];
+  PADS.forEach((p, k) => {
+    for (let i = 0; i < (p.big ? 14 : 6); i++) {
+      const t = Math.random() * Math.PI * 2, r = (p.big ? 110 : 60) * Math.sqrt(Math.random());
+      pos.push(p.x + Math.cos(t) * r, p.y + Math.sin(t) * r, 0);
+      seed.push(Math.random(), p.big ? 1 : 0, k);
+    }
+  });
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  sg.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 3));
+  const sparks = new THREE.Points(sg, new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uT, uPad },
+    vertexShader: `attribute vec3 seed; uniform float uT; uniform float uPad[${N}]; varying float vA;
+      void main(){ float h = seed.y > 0.5 ? 320.0 : 110.0; float ph = fract(uT * (seed.y > 0.5 ? 0.45 : 0.7) + seed.x);
+        vec3 p = position; p.z = ph * h; p.xy += vec2(sin(uT * 2.0 + seed.x * 30.0), cos(uT * 1.7 + seed.x * 20.0)) * 6.0;
+        vA = (1.0 - ph) * smoothstep(0.0, 0.08, ph) * (uPad[int(seed.z + 0.5)] <= 0.0 ? 1.0 : 0.0);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp((seed.y > 0.5 ? 0.08 : 0.055) * 650.0 / max(0.5, -mv.z), 1.0, 24.0); }`,
+    fragmentShader: `varying float vA; void main(){ gl_FragColor = vec4(${HOT} * 1.4 * smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5)) * vA, 1.0); }`,
+  }));
+  sparks.renderOrder = 9;
+  for (const o of [a, b, sparks]) {
+    o.frustumCulled = false;
+    group.add(o);
+  }
+  return {
+    group,
+    update(t, padT) {
+      uT.value = t % 1000;
+      for (let i = 0; i < N; i++) uPad.value[i] = padT[i];
+    },
+  };
+}
+
+function pads(): { group: THREE.Group; update: (t: number, padT: ArrayLike<number>) => void } {
   const group = new THREE.Group();
   // the bases: a bevelled metal plinth with a recess for the energy disc
   const plinth = (R: number, h: number, rr: number) => {
@@ -2210,8 +2368,16 @@ function pads(): { group: THREE.Group; sparks: THREE.Points; sparkLive: THREE.Bu
   sparks.frustumCulled = false;
   sparks.renderOrder = 9;
   group.add(sparks);
-  group.userData.anim = [shellM, sm, discM];
-  return { group, sparks, sparkLive, update };
+  return {
+    group,
+    update(t, padT) {
+      for (const m of [shellM, sm, discM]) m.uniforms.uT.value = t;
+      update(t, padT);
+      const sl = sparkLive.array as Float32Array;
+      for (let i = 0; i < sl.length; i++) sl[i] = padT[seed[i * 3 + 2]] <= 0 ? 1 : 0;
+      sparkLive.needsUpdate = true;
+    },
+  };
 }
 
 export type BoardItem = [string, string][];
@@ -2776,7 +2942,7 @@ export function buildArena(): ArenaView {
   // Heatseeker: the net the ball is after, how hot, and each net's eased glow
   let heatDir = 0, heatHot = 0;
   const heatK: Record<number, number> = { [-1]: 0, [1]: 0 };
-  const pd = pads();
+  const pd = lean ? leanPads() : pads();
   root.add(pd.group);
   const scr = screens();
   setScreenTexture(scr.tex);
@@ -2926,12 +3092,7 @@ export function buildArena(): ArenaView {
         heatK[s] += ((s === heatDir ? heatHot : 0) - heatK[s]) * 0.12;
         goals[s].userData.flash(t - flashT, s === flashSide ? flashCol : null, heatK[s], s === 1 ? BLUE : ORANGE, t);
       }
-      for (const m of pd.group.userData.anim as THREE.ShaderMaterial[]) m.uniforms.uT.value = t;
-      const sl = pd.sparkLive.array as Float32Array;
-      const seeds = (pd.sparks.geometry.attributes.seed as THREE.BufferAttribute).array as Float32Array;
       pd.update(t, padT);
-      for (let i = 0; i < sl.length; i++) sl[i] = padT[seeds[i * 3 + 2]] <= 0 ? 1 : 0;
-      pd.sparkLive.needsUpdate = true;
     },
   };
   view.setLook(curTime, curMap);
