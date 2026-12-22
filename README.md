@@ -1506,10 +1506,16 @@ Each wheel has its own weight between the suspension and the give of its tyre, s
 the steering block in `CarSim.step`) only turn the wheel to the angle a bend settles at and wind it back when the tail comes round. `physics.mjs feel`
 measures what a driver notices by arrow keys (hunting, lift-off, power, flicks, mashed keys). The frame takes whole steps that end at the picture: never
 go back to a fixed step with a leftover, it judders.
-Handling (Settings): **Drift**, the default (`drifter()` in `sim.ts`: grips until the handbrake, or wheel and foot held together, let it go, then holds its angle;
-`physics.mjs drift`), or **Real car**, below. Rivals always drive the real one. Hitboxes (`hits.ts`) are outlines cut from each model at the height of a car, worked out
+Handling (Settings): **Drift**, the default (`drifter()` in `sim.ts`: grips until the handbrake, wheel and foot held together, a kick of the
+throttle or a flick from side to side lets it go, then holds its angle. Nothing but the tyres holds it: `CarSim.balance` turns the front wheels to the force that keeps the nose where it is
+wanted, the foot keeps the rear tyres spinning, and the engine has a real clutch that opens with the handbrake. Never add a turning force to the body; `physics.mjs drift`), or **Real car**, below. Rivals always drive the real one. Hitboxes (`hits.ts`) are outlines cut from each model at the height of a car, worked out
 beforehand: after changing a model run `node tools/passo/hits.mjs bake`, then `hits.mjs` to compare them with the models. Damage (`damage.ts`) crushes the car's own mesh
-where it was hit, takes off bumpers and mirrors, cracks the windscreen; it is for the eye only and does not slow the car.
+where it was hit, takes off bumpers and mirrors, cracks the windscreen. `hurt.ts` is what it does to the driving (bent wheels pull and
+grip less, a hard blow on a wheel lets the tyre down, a pushed-in nose loses water until the engine overheats, the engine's end costs power); `physics.mjs hurt` checks that it can always
+still be driven. Settings > Crash damage turns that part off; R mends everything.
+Light: tyre smoke, steam and dust are volumes worked out by `smoke.py` and lit in `fx.ts`; the crowd (`blender/crowd.py`, Microsoft Rocketbox, MIT) are cards the props shader moves (kind 12);
+`pipeline.ts` also draws a close shadow map for the cars alone, what the paint mirrors (`reflect`, a side a frame), and light in the air (AIR: sun shafts, headlamps in mist). Low leaves the last three out.
+Measure a whole frame (`__pn.film`), not `stage.frame`: the mirroring happens outside it.
 
 The car (`sim.ts`) is tuned to published road tests, not to taste: `node tools/passo/physics.mjs real` compares 0-60, 0-100, stopping and
 skidpad with the 911 Turbo S and DB11; `pad` is the test pad, `road <car> <place|all>` drives laps, `grid.mjs <place|all>` runs whole races.
