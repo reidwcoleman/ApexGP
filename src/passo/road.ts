@@ -29,6 +29,8 @@ const ROAD_FS = /* glsl */ `
 in vec3 vP, vG; in vec4 vR, vK; uniform sampler2DArray uGroundC, uGroundN; uniform float uCan, uTrk, uHalf, uStart, uLen, uFlood; uniform vec3 uKa, uKb, uDust; uniform vec4 uCarO[8]; uniform vec4 uCarA[8]; uniform int uCarN;
 ${SSR}
 float box(vec2 p, vec2 b) { vec2 q = abs(p) - b; return length(max(q, 0.)) + min(max(q.x, q.y), 0.); }
+// black lines left by others: pairs of them, laid down out of a slide or under brakes, each stretch of road its own
+float marks(float d, float s, float line, float amt) { float m = 0.; for (int k = 0; k < 2; k++) { float L = k == 0 ? 41. : 67., c = floor(s / L); for (int j = 0; j < 2; j++) { float id = c - float(j), h = h21(vec2(id, float(k) * 7. + 3.)); if (h > amt) continue; float h2 = h21(vec2(id + 9., 5.)), h3 = h21(vec2(id, 21.)), t = (s - id * L) / (L * (.55 + .9 * h2)); if (t < 0. || t > 1.) continue; float o = d - line - (h3 - .5) * 3.4 - (h2 - .5) * 5. * t * t, w = .10 + .05 * h3, gap = .77 + .06 * h2, e = abs(abs(o) - gap); m = max(m, smoothstep(w + .03, w - .02, e) * smoothstep(0., .12, t) * smoothstep(1., .55, t) * (.45 + .55 * h3) * (.75 + .25 * step(.0, sin(d * 90.)))); } } return m; }
 void main() {
   float d = vR.x, s = vR.y; vec3 T = normalize(vec3(vR.z, 0., vR.w)), Rt = vec3(-T.z, 0., T.x), Ng = normalize(vG); float dc = distance(vP, cameraPosition), a = abs(d);
   vec2 p = vP.xz; float det = 1. - smoothstep(14., 70., dc); vec3 tx = texture(uGroundC, vec3(p * .667, 4.)).rgb, tn = texture(uGroundN, vec3(p * .667, 4.)).xyz; vec3 tx2 = texture(uGroundC, vec3(p.yx * .21, 4.)).rgb;
@@ -37,6 +39,7 @@ void main() {
   if (uTrk > .5) {
     // a circuit: one even mat, laid in long lanes; rubber where the cars run, marbles beside it, dust at the edges
     c *= 1.05; float lj = abs(fract((d + uHalf) / 4.1) - .5) * 4.1; c *= 1. - .22 * smoothstep(.03, .008, abs(lj - 2.05)) * det; float o = d - vK.x, run = exp(-o * o / 3.6), tq = (abs(o) - .80) / .36, two = exp(-tq * tq); float br = .55 + .45 * m3; rut = run * .5; c *= 1. - run * (.20 + .16 * two) * br; c *= 1. + .10 * smoothstep(2.2, 3.6, abs(o)); float dust = smoothstep(uHalf - 2.4, uHalf, a) * (.35 + .65 * m1) * (1. - run); c = mix(c, uDust, dust * .30);
+    { float mk = marks(d, s, vK.x, .62) * step(a, uHalf + .1); c *= 1. - .62 * mk; /* the mat has been cut and laid again here and there; fine cracks sealed with tar */ float pc = step(.84, h21(vec2(floor(s / 31.), 4.))) * smoothstep(.03, .0, box(vec2(mod(s, 31.) - 15., d - (h21(vec2(floor(s / 31.), 6.)) - .5) * 6.), vec2(5. + 6. * h21(vec2(floor(s / 31.), 8.)), 1.9))); c *= 1. - .16 * pc; float ck = abs(vn(vec2(s * .21, d * .9) + m4 * .2) - .5); c *= 1. - .5 * smoothstep(.010, .003, ck) * smoothstep(.52, .68, m1) * det; c *= 1. + .30 * (h21(floor(p * 95.)) - .5) * (1. - smoothstep(4., 13., dc)); }
     float aa = max(fwidth(d), .004), ph = max(fwidth(s), .01); pnt = smoothstep(.09 + aa, .09, abs(a - uHalf + .16)); float q = s - uStart; q -= uLen * floor(q / uLen + .5);
     // the line, and boxes for the grid
     pnt = max(pnt, smoothstep(.28 + ph, .28, abs(q)) * step(a, uHalf - .3)); float gq = mod(-q, 16.), sd = d > 0. ? 1. : -1., gb = sd > 0. ? gq : mod(-q + 8., 16.); if (q < -1. && q > -110.) pnt = max(pnt, max(smoothstep(.07 + ph, .07, abs(gb - 8.)) * step(abs(a - 3.0), 1.35), smoothstep(.06 + aa, .06, abs(abs(a - 3.0) - 1.32)) * step(8., gb) * step(gb, 9.6)));
@@ -46,7 +49,7 @@ void main() {
   } else {
   // two lanes of wheel tracks, polished and slightly sunk; tar-sealed cracks; an old repair here and there
   float lane = abs(a - 2.55), rq = (lane - .82) / .34; rut = exp(-rq * rq); c *= 1. + .16 * rut - .10 * smoothstep(.35, .0, abs(lane)) ; float jt = abs(d + .02 + .03 * m2) ; c *= 1. - .5 * smoothstep(.02, .006, jt);
-  patchy = step(.80, h21(vec2(floor(s / 23.), step(0., d) + 3.))) * smoothstep(.02, .0, box(vec2(mod(s, 23.) - 11., a - 2.6), vec2(4. + 5. * h21(vec2(floor(s / 23.), 9.)), 1.7))); c = mix(c, c * .62, patchy); float ck = abs(vn(vec2(s * .28, d * 1.1) + m4 * .16) - .5); c *= 1. - .55 * smoothstep(.012, .003, ck) * smoothstep(.55, .7, m1) * det;
+  patchy = step(.80, h21(vec2(floor(s / 23.), step(0., d) + 3.))) * smoothstep(.02, .0, box(vec2(mod(s, 23.) - 11., a - 2.6), vec2(4. + 5. * h21(vec2(floor(s / 23.), 9.)), 1.7))); c = mix(c, c * .62, patchy); c *= 1. - .5 * marks(d, s, sign(d) * 2.3, .22); float ck = abs(vn(vec2(s * .28, d * 1.1) + m4 * .16) - .5); c *= 1. - .55 * smoothstep(.012, .003, ck) * smoothstep(.55, .7, m1) * det;
   // paint
   float aa = max(fwidth(d), .004), edge = smoothstep(.075 + aa, .075, abs(a - 5.02)) * (1. - vK.z * step(0., d) ) * (1. - vK.w * step(d, 0.)); float ds = mod(s, 9.); float ph = max(fwidth(s), .01); float cen = smoothstep(.065 + aa, .065, a) * smoothstep(0., ph, ds) * smoothstep(4.2 + ph, 4.2, ds) * (1. - max(vK.z, vK.w)); float wear = smoothstep(.12, .55, m4 * .5 + m2 * .35 + tn.z * .35); pnt = max(edge, cen) * vK.y * wear; c = mix(c, vec3(.60, .60, .57) * (.8 + .3 * m2), pnt); }
   // the film of water: the tracks and hollows hold it, the crown sheds it

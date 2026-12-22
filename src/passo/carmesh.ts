@@ -7,7 +7,7 @@ import { around } from './hits';
 export interface CarInfo { L: number; wb: number; ax: number; rw: [number, number]; track: [number, number]; tw: [number, number]; lift: number; lods: Lump[]; wheels: Lump[][] }
 export interface Lump { off: number; v: number; i: number }
 const VS = /* glsl */ `
-in float aMat, aAO; in vec2 aOct, aUv; in vec4 aCol; out vec3 vP, vN, vL, vW; out vec2 vUv; out vec4 vC; flat out int vM; out float vA; out float vD; uniform mat4 uCar;
+in float aMat, aAO; in vec2 aOct, aUv; in vec4 aCol; out vec3 vP, vN, vL, vW; out vec2 vUv; out vec4 vC; flat out int vM; out float vA; out float vD; out float vHot; uniform mat4 uCar;
 #ifndef WHEEL
 in float aDam;
 #endif
@@ -23,7 +23,10 @@ void main() {
   if (!st) { float a = iS.w * iT.y, c = cos(a), s = sin(a); p.yz = mat2(c, s, -s, c) * p.yz; n.yz = mat2(c, s, -s, c) * n.yz; } else if (iT.y < 0.) { p.z = -p.z; n.z = -n.z; }
   float ca = cos(iT.x), sa = sin(iT.x); float cb = cos(iT.z), sb = sin(iT.z); p.xy = mat2(cb, sb, -sb, cb) * p.xy; n.xy = mat2(cb, sb, -sb, cb) * n.xy; p = vec3(p.x * ca + p.z * sa, p.y, -p.x * sa + p.z * ca); n = vec3(n.x * ca + n.z * sa, n.y, -n.x * sa + n.z * ca); p += iS.xyz;
   #endif
-  vL = p; vec4 w = uCar * vec4(p, 1.); vP = w.xyz; vN = mat3(uCar) * n; vUv = aUv; vM = int(m + .5); vA = aAO; vD = 0.;
+  vL = p; vec4 w = uCar * vec4(p, 1.); vP = w.xyz; vN = mat3(uCar) * n; vUv = aUv; vM = int(m + .5); vA = aAO; vD = 0.; vHot = 0.;
+  #ifdef WHEEL
+  vHot = iT.w;
+  #endif
   #ifndef WHEEL
   vD = aDam;
   #endif
@@ -34,7 +37,7 @@ void main() {
   #endif
 }`;
 const FS = /* glsl */ `
-in vec3 vP, vN, vL, vW; in vec4 vC; in vec2 vUv; flat in int vM; in float vA, vD; uniform vec4 uLost, uDim; uniform int uPiece; uniform sampler2D uSkin, uPlates; uniform vec3 uPaint, uPaint2; uniform vec4 uRoad, uState, uFinish; uniform float uCan, uSee, uCut, uTR, uEnvOn; uniform samplerCube uEnv; uniform mat4 uCar;
+in vec3 vP, vN, vL, vW; in vec4 vC; in vec2 vUv; flat in int vM; in float vA, vD, vHot; uniform vec4 uLost, uDim; uniform int uPiece; uniform sampler2D uSkin, uPlates; uniform vec3 uPaint, uPaint2; uniform vec4 uRoad, uState, uFinish; uniform float uCan, uSee, uCut, uTR, uEnvOn; uniform samplerCube uEnv; uniform mat4 uCar;
 // what the paint mirrors: the real surroundings where they have been drawn, the leafy tunnel close overhead
 vec3 mirrorCol(vec3 R, float rough, float can, vec3 T, float s, float lat, vec3 gnd) { vec3 a = envCol(R, rough, can, T, s, lat, gnd); if (uEnvOn < .5) return a; vec3 b = textureLod(uEnv, vec3(-R.x, R.yz), rough * 6.).rgb + uSunC * .5 * pow(sat(dot(R, uSunD)), mix(700., 8., rough)) * step(rough, .5); return mix(b, a, can * smoothstep(.0, .35, R.y) * .85); }
 // what comes off: 0 front bumper, 1 rear bumper, 2 left mirror, 3 right mirror. The edge is torn, not cut
@@ -64,7 +67,7 @@ void main() {
   else if (k == 6) { em = vec3(1., .055, .022) * (3.4 + 5.5 * uState.x) * uState.y; c = vec3(.10, .004, .003); coat = 1.; } else if (k == 15) { em = vec3(1., .04, .015) * (.30 * uState.y + 9. * uState.x); c = vec3(.16, .006, .004); coat = 1.; }
   else if (k == 7) { float fac = .55 + .45 * step(.5, fract(vL.x * 90.)) * step(.5, fract(vL.y * 90.)); em = vec3(1., .97, .90) * (1.1 + 9. * uState.z) * fac; c = vec3(.5); met = .8; rough = .15; coat = 1.; } else if (k == 13) { em = vec3(1., .32, .02) * uState.w * 5.; c = vec3(.35, .10, .01); } else if (k == 14) { c = vec3(.45); coat = 1.; em = vec3(1., .95, .85) * .5 * uState.y; }
   else if (k == 8) glass = true; else if (k == 9) { c = texture(uPlates, (vec2(mod(uFinish.w, 2.), floor(uFinish.w / 2.)) + vec2(vUv.x, 1. - vUv.y)) / vec2(2., 4.)).rgb; rough = .35; coat = .4; em = c * .22 * uState.y; }
-  else if (k == 10) { c = vec3(.68, .67, .65); met = 1.; rough = .22; } else if (k == 11) { c = vec3(.42, .02, .012); rough = .35; coat = .7; } else if (k == 12) { c = vec3(.16, .16, .17); met = 1.; rough = .26; coat = .3; } else if (k == 16) { c = vec3(.006); rough = .9; } else if (k == 17) { c = vec3(.36, .35, .34); met = 1.; rough = .30; } else if (k == 19) { vec2 q = (abs(Ng.y) > .6 ? vL.xz : abs(Ng.x) > .6 ? vL.zy : vL.xy) * 220.; float w = step(.5, fract((floor(q.x) + floor(q.y)) * .25)); c = vec3(.010 + .014 * mix(.5, w, near)); rough = .3; coat = 1.; }
+  else if (k == 10) { c = vec3(.68, .67, .65); met = 1.; rough = .22; } else if (k == 11) { c = vec3(.42, .02, .012); rough = .35; coat = .7; } else if (k == 12) { c = vec3(.16, .16, .17); met = 1.; rough = .26; coat = .3; } else if (k == 16) { c = vec3(.006); rough = .9; } else if (k == 17) { c = vec3(.36, .35, .34); met = 1.; rough = .30; em = vec3(1., .17, .015) * vHot * vHot * 7.; } else if (k == 19) { vec2 q = (abs(Ng.y) > .6 ? vL.xz : abs(Ng.x) > .6 ? vL.zy : vL.xy) * 220.; float w = step(.5, fract((floor(q.x) + floor(q.y)) * .25)); c = vec3(.010 + .014 * mix(.5, w, near)); rough = .3; coat = 1.; }
   else if (k == 20 || k == 21) { c = vC.rgb; rough = vC.a; if (k == 21) met = 1.; else coat = smoothstep(.45, .2, rough) * .6; }
   else if (k == 22) { vec4 t = texture(uSkin, vUv); vec3 lt = pow(t.rgb, vec3(2.2)); c = lt * .7; coat = 1.; rough = .18; em = lt * (.35 + 2.2 * uState.x) * uState.y + vec3(1., .05, .02) * t.a * (2.6 + 7. * uState.x) * uState.y; }
   else if (k == 23) { c = pow(texture(uSkin, vUv).rgb, vec3(2.2)); rough = .45; met = .3; }
@@ -129,9 +132,9 @@ export class CarMesh {
   paint(id: string) { const p = PAINTS.find((q) => q.id === id) ?? PAINTS[0]; (this.u.uPaint.value as THREE.Color).set(p.c); (this.u.uPaint2.value as THREE.Color).set(p.c2); (this.u.uFinish.value as THREE.Vector4).x = p.metal; }
   private pick(l: number) { this.lod = l; const q = this.hasHi ? l : Math.max(1, l); this.bodies.forEach((b, i) => { if (b) b.visible = i === q; }); for (const w of this.wh) w.m.forEach((b, i) => { if (b) b.visible = i === q; }); }
   /** pose: matrix already set; wheels: steer, spin per axle, how far each wheel sits from its rest height */
-  update(cam: THREE.Vector3, steer: number, roll: number[], drop: number[], max = 0) {
+  update(cam: THREE.Vector3, steer: number, roll: number[], drop: number[], max = 0, /** how red the brakes glow, 0..1 each */ hot: number[] | null = null) {
     const e = this.matrix.elements, d = Math.hypot(e[12] - cam.x, e[13] - cam.y, e[14] - cam.z), l = Math.max(max, d < CarMesh.reach[0] ? 0 : d < CarMesh.reach[1] ? 1 : 2); if (l !== this.lod) this.pick(l); const f = this.info;
-    for (let a = 0; a < 2; a++) { const S = this.wh[a].s.array as Float32Array, T = this.wh[a].t.array as Float32Array; for (let i = 0; i < 2; i++) { const sg = i ? 1 : -1; S.set([sg * f.track[a], f.rw[a] + f.lift + (drop[a * 2 + (i ? 0 : 1)] ?? 0), f.ax + (a ? -1 : 1) * f.wb / 2, roll.length > 2 ? roll[a * 2 + (i ? 0 : 1)] : roll[a]], i * 4); const st = a ? 0 : -steer; const bt = this.wreck.bent[a * 2 + (i ? 0 : 1)]; T.set([st + (sg > 0 ? Math.PI : 0) + bt * .6, sg > 0 ? -1 : 1, .012 + bt, 0], i * 4); } this.wh[a].s.needsUpdate = this.wh[a].t.needsUpdate = true; }
+    for (let a = 0; a < 2; a++) { const S = this.wh[a].s.array as Float32Array, T = this.wh[a].t.array as Float32Array; for (let i = 0; i < 2; i++) { const sg = i ? 1 : -1; S.set([sg * f.track[a], f.rw[a] + f.lift + (drop[a * 2 + (i ? 0 : 1)] ?? 0), f.ax + (a ? -1 : 1) * f.wb / 2, roll.length > 2 ? roll[a * 2 + (i ? 0 : 1)] : roll[a]], i * 4); const st = a ? 0 : -steer; const bt = this.wreck.bent[a * 2 + (i ? 0 : 1)]; T.set([st + (sg > 0 ? Math.PI : 0) + bt * .6, sg > 0 ? -1 : 1, .012 + bt, hot ? hot[a * 2 + (i ? 0 : 1)] : 0], i * 4); } this.wh[a].s.needsUpdate = this.wh[a].t.needsUpdate = true; }
     if (this.warm > 0) this.warm--; /* the first frames draw what is behind the bumpers too (nobody can see it), so that nothing is compiled in the middle of a crash */ this.wreck.idle(); for (const q of [0, 1]) { const m = this.guts[q], on = (this.wreck.lost[q] > 0 || this.warm > 0) && d < 45; m.visible = on; if (on) (m.material as THREE.ShaderMaterial).uniforms.uIn.value = Math.max(0, this.wreck.worn[q] - .06); } void U;
   }
 }
