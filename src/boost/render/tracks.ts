@@ -123,7 +123,8 @@ export class Tracks {
             float ink = core * k * heal * mix(0.82 + 0.18 * sin(vS.x * 11.0), 1.0, smoothstep(0.5, 0.9, k)) * smoothstep(0.05, 0.45, n.g + k * 0.4);
             #ifdef BB_GRADE
             // (Chromebook mode's deck is nearer a mirror: a smear that breaks it up shows as dull grey, not black)
-            vec3 rub = vec3(0.062, 0.062, 0.08) * (0.55 + 0.85 * n.g);
+            // (on a pale floor, black)
+            vec3 rub = uDeck < 1.5 ? vec3(0.062, 0.062, 0.08) * (0.55 + 0.85 * n.g) : vec3(0.02, 0.02, 0.023) * (0.55 + 0.9 * n.g);
             #else
             vec3 rub = vec3(0.017, 0.017, 0.021) * (0.55 + 0.9 * n.g);
             #endif

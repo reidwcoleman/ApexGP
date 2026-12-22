@@ -10,6 +10,8 @@ import { RK, type RibbonStyle } from './trail.ts';
  * car came so a fast one leaves no gaps.
  */
 const RATE = chromebook() ? 0.7 : 1;
+/** how bright a lit billow of the standard boost is (normal mode's film curve takes some off) */
+const FULL = chromebook() ? 1.0 : 1.75;
 const C = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
 const HOT = C(2.8, 2.6, 2.3);
 const TEAM_LIGHT = [C(0.3, 0.9, 2.9), C(2.9, 0.85, 0.16)];
@@ -41,7 +43,8 @@ function ribbon(trail: number, team: number, accent: number): RibbonStyle {
     case 13: return R(RK.ENERGY, C(3.2, 2.7, 1.5), C(2.9, 1.75, 0.28), 0.45, 9, 22);
     case 14: return R(RK.PIXEL, C(0.4, 3, 1.2), C(0.25, 2.2, 2.6), 0.55, 13, 20);
     case 15: return R(RK.ENERGY, C(2.8, 3, 3.2), C(1.0, 1.4, 3.2), 0.8, 6, 12);
-    default: return R(RK.ENERGY, light(tl, 1, 0.5), tl, 0.4, 12, 30);
+    // (a hot heart to the flame at the bell; the flame itself is billows, see shed)
+    default: return R(RK.FIRE, C(3, 2.7, 1.5), C(2.9, 1.5, 0.16), 0.2, 13, 30);
   }
 }
 
@@ -185,10 +188,12 @@ export function shed(trail: number, j: Jet): void {
       hoop(6, SH.SHOCK, C(1.1, 1.6, 3.1), 60, 420, 0.5);
       break;
     default: {
-      // classic: a rocket's own fire in the team's colour, sparks flicked off it
-      const c = TEAM_LIGHT[j.team] ?? TEAM_LIGHT[0];
-      flame(24, c, 40, 130, 0.36, { a: 0.75 });
-      streaks(16, light(c, 1, 0.4), 800, 380, 0.3, 6);
+      // standard: thick yellow fire rolling out of the bells in billows, swelling as it's left behind,
+      // orange where it cools, sparks thrown off it
+      // (billows lit in yellow, so close they run together, over a white-hot heart at the bells)
+      each(34, (x, y, z) => { const w = Math.random(); fx.smoke({ ...off(x, y, z, 300, 60, 0.08), r: FULL, g: FULL * (0.6 + 0.16 * w), b: FULL * (0.035 + 0.05 * w), life: rnd(0.4, 0.56) * lk, size: rnd(44, 60), grow: rnd(190, 260), drag: 3.2, grav: -40, spin: rnd(-2, 2), sh: SH.SMOKE }, true); });
+      each(14, (x, y, z) => fx.smoke({ ...off(x, y, z, 300, 50, 0.3), r: 3, g: 2.0, b: 0.5, life: rnd(0.22, 0.32) * lk, size: rnd(36, 46), grow: rnd(140, 200), drag: 3.4, spin: rnd(-2.4, 2.4), dark: 0, sh: SH.FIRE }, true));
+      streaks(20, C(3, 2.0, 0.5), 620, 620, 0.45, 5, 260);
     }
   }
 }

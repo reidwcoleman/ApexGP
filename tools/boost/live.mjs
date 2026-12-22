@@ -4,7 +4,7 @@ import { chromium } from 'playwright-core';
 import { CHROME, ANGLE } from '../chrome.mjs';
 const [out = '.', base = 'https://eplnewshub.com', cb = '0'] = process.argv.slice(2);
 const b = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist'] });
-await Promise.all(['park', 'tokyo'].map(async (map) => {
+await Promise.all(['park', 'tokyo', 'orbit', 'reef'].map(async (map) => {
   const p = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));

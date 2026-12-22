@@ -39,7 +39,7 @@ export interface TrailDef {
 }
 const tile = (glow: string, bg = '#0d1018') => `radial-gradient(120% 70% at 0% 50%, ${glow}, transparent 70%), ${bg}`;
 export const TRAIL_DEFS: TrailDef[] = [
-  { name: 'Classic', blurb: 'Your team\'s energy and clean balls of light', art: 'linear-gradient(90deg,#fff 0 6%,#5aa8ff 14%,#2f6bff 55%,transparent 85%),#0d1018', jet: 'team' },
+  { name: 'Standard', blurb: 'Thick yellow fire, billowing out behind you', art: 'radial-gradient(40% 60% at 16% 50%,#fffbe0,#ffe24a 45%,transparent),radial-gradient(34% 62% at 40% 46%,#ffe86a,#ffb01e 60%,transparent),radial-gradient(34% 56% at 66% 54%,#ffc637,#f07a10 62%,transparent),#14100a', jet: 0xffc23a },
   { name: 'Plasma', blurb: 'Knots of charge in your accent paint', art: 'repeating-linear-gradient(90deg,#fff 0 3px,transparent 3px 14px),linear-gradient(90deg,#c8ffe0,#39e07a 60%,transparent),#0d1018', jet: 'accent' },
   { name: 'Rainbow', blurb: 'Every colour, in crisp bands', art: 'linear-gradient(90deg,#ff3b5c,#ffb53b,#f6ff3b,#3bff7a,#3bd5ff,#8a5bff,transparent),#0d1018', jet: 'rainbow' },
   { name: 'Lightning', blurb: 'Forked bolts that strike and flicker', art: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 40'%3E%3Cpath d='M0 20 L18 14 L30 24 L44 10 L58 26 L70 16 L84 22 L100 12' stroke='%23e8f6ff' stroke-width='2.5' fill='none'/%3E%3Cpath d='M44 10 L50 2 M58 26 L64 36' stroke='%2378c8ff' stroke-width='1.5' fill='none'/%3E%3C/svg%3E") center/100% 100% no-repeat,${tile('#2a6bff')}`, jet: 0x9fe6ff },

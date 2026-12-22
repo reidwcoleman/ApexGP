@@ -1,6 +1,6 @@
 /**
- * The standard arena's surface, in simulation cm: what the physics' collision meshes
- * (tools/boost_rsmesh.mjs) and the drawing (render/arena.ts) are both built from.
+ * The standard arena's surface, in simulation cm: what the drawing (render/arena.ts) is built from. The
+ * physics' own meshes are the same surfaces cut into the real arena's panels (tools/boost/arenamesh.py).
  *
  * The numbers were measured from recordings of the real game: each wheel's contact with the ground
  * gives a point of the surface and its slope to a few thousandths of a unit, and
