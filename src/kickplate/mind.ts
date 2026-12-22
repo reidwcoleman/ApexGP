@@ -328,7 +328,8 @@ export class Mind {
   private holdOn(dt: number): [number, number] {
     const { a, m } = this;
     if (m.phase === 'prep') {
-      if (!this.planned) this.share();
+      // (one after another, not all in the same moment)
+      if (!this.planned) { if (m.clock > TIME.prep - 0.12 * (1 + (a.id % 5))) return [0, 0]; this.share(); return [0, 0]; }
       const c = this.chores[0];
       if (c) {
         if (!this.near(c.at, 0.45)) return this.go(c.at, true);
@@ -540,10 +541,11 @@ export class Mind {
   private pickCut() {
     const { a, m } = this;
     let best: typeof this.cut = null, bs = 1e9;
-    for (const w of m.s.b.panels.all) {
+    const b = m.s.b, stands = m.nav.nodes.filter((n) => !n.low && n.x > 0 && n.x < b.W && n.z > 0 && n.z < b.D && !!roomAt(b.rooms, n.x, n.y, n.z) && !m.inSite(n));
+    for (const w of b.panels.all) {
       if (w.kind === 'hard') continue;
-      for (const n of m.nav.nodes) {
-        if (n.low || m.inSite(n) || !roomAt(m.s.b.rooms, n.x, n.y, n.z)) continue;
+      for (const n of stands) {
+        if (w.ax !== 1 && Math.abs((w.ax === 0 ? n.x : n.z) - w.c) > 1) continue;
         if (w.ax === 1) {
           if (Math.abs(w.c + w.t / 2 - n.y) > 0.1 || n.x < w.u0 || n.x > w.u1 || !m.inSite({ x: n.x, y: n.y - 3.2, z: n.z })) continue;
           const s = dist(n, a.b) + 5 + m.rnd() * 6;

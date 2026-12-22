@@ -103,12 +103,16 @@ export class Nav {
     }
   }
 
-  /** a wall has come down here: the squares round it are walked again */
-  mend(p: V3, r: number) {
-    const near = this.nodes.filter((n) => Math.hypot(n.x - p.x, n.z - p.z) < r + 1 && Math.abs(n.y - p.y) < 3.4);
-    const q: number[] = [];
-    for (const n of near) q.push(...this.link(n));
-    while (q.length) for (const k of this.link(this.nodes[q.pop()!])) q.push(k);
+  /** a wall has come down here: the squares round it are walked again. later: a few at a time, by `work` */
+  mend(p: V3, r: number, later = false) {
+    for (const n of this.nodes) if (Math.hypot(n.x - p.x, n.z - p.z) < r + 1 && Math.abs(n.y - p.y) < 3.4) this.due.add(n.i);
+    if (!later) this.work(1e9);
+  }
+  private readonly due = new Set<number>();
+  /** so many of the squares still to be walked again */
+  work(n: number) {
+    if (!this.due.size) return;
+    for (const i of this.due) { if (n-- <= 0) return; this.due.delete(i); for (const k of this.link(this.nodes[i])) this.due.add(k); }
     this.windows();
     this.ropes();
   }
@@ -122,9 +126,14 @@ export class Nav {
     return best;
   }
 
+  /** what the last search wrote down, square by square: used again and again, and marked with which search it belongs to */
+  private g = new Float64Array(0); private from = new Int32Array(0); private mark = new Uint32Array(0); private shut = new Uint32Array(0); private run = 0;
+
   /** the cheapest way (A*), or [] if there is none. extra: what a step costs besides its length */
   path(a: Node, b: Node, extra?: (from: Node, to: Node) => number): Node[] {
-    const g = new Map<number, number>([[a.i, 0]]), from = new Map<number, number>(), done = new Set<number>();
+    if (this.g.length < this.nodes.length) { const n = this.nodes.length + 512; this.g = new Float64Array(n); this.from = new Int32Array(n); this.mark = new Uint32Array(n); this.shut = new Uint32Array(n); this.run = 0; }
+    const { g, from, mark, shut } = this, run = ++this.run;
+    g[a.i] = 0; from[a.i] = -1; mark[a.i] = run;
     const heap: [number, number][] = [[0, a.i]];
     const h = (n: Node) => (Math.abs(n.x - b.x) + Math.abs(n.z - b.z)) * 0.95 + Math.abs(n.y - b.y);
     const push = (e: [number, number]) => {
@@ -152,15 +161,16 @@ export class Nav {
       const k = pop()[1];
       if (k === b.i) {
         const out = [b];
-        for (let c = k; from.has(c); ) { c = from.get(c)!; out.push(this.nodes[c]); }
+        for (let c = from[k]; c >= 0; c = from[c]) out.push(this.nodes[c]);
         return out.reverse();
       }
-      if (done.has(k)) continue;
-      done.add(k);
+      if (shut[k] === run) continue;
+      shut[k] = run;
       const n = this.nodes[k];
       for (const e of n.next) {
-        const to = this.nodes[e.to], c = g.get(k)! + e.cost + (extra?.(n, to) ?? 0);
-        if (c < (g.get(e.to) ?? 1e9)) { g.set(e.to, c); from.set(e.to, k); push([c + h(to), e.to]); }
+        if (shut[e.to] === run) continue;
+        const to = this.nodes[e.to], c = g[k] + e.cost + (extra?.(n, to) ?? 0);
+        if (mark[e.to] !== run || c < g[e.to]) { g[e.to] = c; from[e.to] = k; mark[e.to] = run; push([c + h(to), e.to]); }
       }
     }
     return [];

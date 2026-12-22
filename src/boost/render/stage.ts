@@ -127,8 +127,6 @@ export class Stage {
     uStars: { value: 0 },
     /** a dome of light over a city (night) */
     uCity: { value: 0 },
-    /** under the sea: the dome is the water, the surface overhead */
-    uOcean: { value: 0 },
     /** night: the moon, the band of the galaxy, curtains of aurora */
     uMoon: { value: new THREE.Vector3(-0.45, 0.55, -0.7).normalize() },
     uAurora: { value: 0 },
@@ -151,7 +149,7 @@ export class Stage {
   private envCache = new Map<string, THREE.Texture>();
   day = true;
   look: TimeLook = TIMES.day;
-  map: MapLook = MAPS.apex;
+  map: MapLook = MAPS.park;
   private checkT = 0;
   readonly flash: THREE.PointLight;
   quality: 0 | 1 | 2 = 2;
@@ -289,7 +287,7 @@ export class Stage {
     // the AA samples its input, so it leads the merged pass
     comp.addPass(new EffectPass(this.camera, aa, this.bloom, tone, grade, vig));
     comp.addPass(new EffectPass(this.camera, this.lens));
-    this.setLook(TIMES.day, MAPS.apex);
+    this.setLook(TIMES.day, MAPS.park);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -316,10 +314,9 @@ export class Stage {
     u.uCloud.value = t.cloud;
     u.uCloudLit.value.setRGB(...t.cloudLit);
     u.uCloudShade.value.setRGB(...t.cloudShade);
-    u.uStars.value = t.stars * (map.surround === 'city' ? 0.35 : 1);
-    u.uCity.value = map.surround === 'city' ? 1 - t.day : 0;
-    u.uOcean.value = map.surround === 'ocean' ? 1 : 0;
-    u.uAurora.value = t.id === 'night' ? (map.surround === 'city' ? 0.35 : 1) : 0;
+    u.uStars.value = t.stars * (map.id === 'tokyo' ? 0.35 : 1);
+    u.uCity.value = map.id === 'tokyo' ? 1 : 0;
+    u.uAurora.value = t.id === 'night' ? (map.id === 'tokyo' ? 0 : 0.6) : 0;
     u.uRays.value = t.disc <= 0 ? 0 : t.id === 'sunset' ? 1 : t.id === 'morning' ? 0.6 : 0;
     u.uDeck.value = t.wx === 'storm' || t.wx === 'blizzard' ? 1 : t.wx === 'rain' ? 0.85 : t.wx === 'cloudy' ? 0.92 : 0;
     u.uStorm.value = t.wx === 'storm' ? 1 : t.wx === 'blizzard' ? 0.7 : 0;
@@ -404,6 +401,24 @@ export class Stage {
     rt.dispose();
     this.capCache.set(k, env);
     return env;
+  }
+
+  /** the city seen from the middle of the pitch, in a cube with every mip: what the wet deck and the
+   * streets mirror (captured again whenever its light changes) */
+  private mirrorRT: THREE.WebGLCubeRenderTarget | null = null;
+  captureMirror(hide: THREE.Object3D[]): THREE.CubeTexture {
+    const rt = (this.mirrorRT ??= new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }));
+    const cam = new THREE.CubeCamera(0.5, 3000, rt);
+    cam.position.set(0, 2.5, 0);
+    const was = hide.map((o) => o.visible);
+    hide.forEach((o) => (o.visible = false));
+    const fog = this.scene.fog as THREE.FogExp2;
+    const dens = fog.density;
+    fog.density *= 0.5;
+    cam.update(this.renderer, this.scene);
+    fog.density = dens;
+    hide.forEach((o, i) => (o.visible = was[i]));
+    return rt.texture;
   }
 
   /** compile what `obj` needs (as if drawn in `into`) on the GPU's own threads. Everything is drawn
@@ -638,33 +653,33 @@ export class Stage {
     const es = new THREE.Scene();
     es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), this.skyMat));
     const dk = t.day;
-    const band = new THREE.Mesh(
-      new THREE.CylinderGeometry(44, 44, map.tiers === 2 ? 18 : 8, 32, 1, true),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(0.012, 0.014, 0.02).lerp(new THREE.Color(map.snow ? 0x8c9096 : 0x3c3a3e), dk), side: THREE.BackSide }),
-    );
-    band.position.y = map.tiers === 2 ? 6 : 1;
-    es.add(band);
-    // the stands' two halves in team colour, and the LED ribbons along the fascia and the roof edge:
-    // long bright lines that the clear coat catches as crisp highlight bands
-    for (const [col, a0] of [
-      [new THREE.Color(0.05, 0.12, 0.42), -Math.PI / 2],
-      [new THREE.Color(0.45, 0.16, 0.03), Math.PI / 2],
-    ] as [THREE.Color, number][]) {
-      const half = new THREE.Mesh(
-        new THREE.CylinderGeometry(43.5, 43.5, map.tiers === 2 ? 10 : 5, 24, 1, true, a0, Math.PI),
-        new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(0.35 + 0.65 * dk), side: THREE.BackSide }),
-      );
-      half.position.y = map.tiers === 2 ? 4 : 1;
-      es.add(half);
-    }
-    const led = (y: number, h: number, c: THREE.Color) => {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(42.5, 42.5, h, 48, 1, true), new THREE.MeshBasicMaterial({ color: c, side: THREE.BackSide }));
+    const city = map.id === 'tokyo';
+    const wall = (y: number, h: number, r: number, c: THREE.Color, a0 = 0, a1 = Math.PI * 2) => {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 32, 1, true, a0, a1), new THREE.MeshBasicMaterial({ color: c, side: THREE.BackSide }));
       m.position.y = y;
       es.add(m);
     };
-    led(-1.2, 0.5, new THREE.Color(2.2, 2.4, 3.0));
-    if (map.tiers === 2) led(map.roof ? 15.5 : 14, 0.7, new THREE.Color(3.2, 3.3, 3.6));
-    // big soft panels high up (the roof's underside lit, or the open sky's brightest part)
+    if (city) {
+      // the towers: dark, their windows and signs a broken wall of coloured light
+      wall(9, 30, 44, new THREE.Color(0.02, 0.018, 0.05));
+      const pal = [new THREE.Color(0.1, 1.6, 2.6), new THREE.Color(2.6, 0.3, 1.5), new THREE.Color(2.4, 1.3, 0.4), new THREE.Color(1.0, 0.5, 2.8)];
+      for (let i = 0; i < 26; i++) {
+        const a = (i / 26) * Math.PI * 2 + Math.sin(i * 7.3) * 0.1;
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(1.4 + (i % 3), 5 + ((i * 5) % 7) * 1.6), new THREE.MeshBasicMaterial({ color: pal[i % 4], side: THREE.DoubleSide }));
+        m.position.set(Math.cos(a) * 41, 5 + ((i * 7) % 5) * 3, Math.sin(a) * 41);
+        m.lookAt(0, 2, 0);
+        es.add(m);
+      }
+    } else {
+      // the trees: a dark green band round the horizon, the sky straight over them
+      wall(2, 10, 44, new THREE.Color(0.01, 0.016, 0.014).lerp(new THREE.Color(map.snow ? 0x8c9096 : 0x3d5426), dk));
+    }
+    // each end's team colour, and the lit boards round the foot of the glass: long bright lines the
+    // clear coat catches as crisp highlight bands
+    wall(-0.6, 2.4, 43, new THREE.Color(0.05, 0.12, 0.42).multiplyScalar(city ? 3 : 0.35 + 0.65 * dk), -Math.PI / 2, Math.PI);
+    wall(-0.6, 2.4, 43, new THREE.Color(0.45, 0.16, 0.03).multiplyScalar(city ? 3 : 0.35 + 0.65 * dk), Math.PI / 2, Math.PI);
+    wall(-1.2, 0.5, 42.5, new THREE.Color(2.2, 2.4, 3.0));
+    // big soft panels high up (the open sky's brightest part)
     const soft = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.65, 1.8).multiplyScalar(0.6 + 0.6 * dk), side: THREE.DoubleSide });
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2 + 0.3;
@@ -673,25 +688,18 @@ export class Stage {
       m.lookAt(0, 0, 0);
       es.add(m);
     }
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(48, 32), new THREE.MeshBasicMaterial({ color: new THREE.Color(0x0f2a12).lerp(new THREE.Color(0x2e5a1c), dk) }));
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(48, 32), new THREE.MeshBasicMaterial({ color: city ? new THREE.Color(0.02, 0.02, 0.035) : new THREE.Color(0x0f2a12).lerp(new THREE.Color(0x2e5a1c), dk) }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -4;
     es.add(floor);
     if (t.floods) {
       const lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 6, 6.4).multiplyScalar(1 - 0.6 * dk) });
-      const n = map.lights === 'masts' ? 4 : 12;
-      for (let i = 0; i < n; i++) {
-        const a = ((i + (n === 4 ? 0.5 : 0)) / n) * Math.PI * 2;
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(n === 4 ? 14 : 9, n === 4 ? 6 : 2.2), lamp);
-        m.position.set(Math.cos(a) * 40, n === 4 ? 30 : 22, Math.sin(a) * 40);
+      for (let i = 0; i < 4; i++) {
+        const a = ((i + 0.5) / 4) * Math.PI * 2;
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(14, 6), lamp);
+        m.position.set(Math.cos(a) * 40, 30, Math.sin(a) * 40);
         m.lookAt(0, 0, 0);
         es.add(m);
-      }
-      if (map.lights === 'ring') {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(42, 0.6, 6, 64), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 1.5, 1.8).multiplyScalar(1 - 0.6 * dk) }));
-        ring.rotation.x = Math.PI / 2;
-        ring.position.y = 30;
-        es.add(ring);
       }
     }
     const pm = new THREE.PMREMGenerator(this.renderer);
@@ -710,7 +718,7 @@ export class Stage {
       vertexShader: 'varying vec3 vP; void main(){ vP = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }',
       fragmentShader: `${chromebook() ? '#define BB_LEAN' : ''}
         uniform float uTime; uniform vec3 uSun; uniform vec3 uZen; uniform vec3 uHor; uniform vec3 uGlow; uniform vec3 uSunCol;
-        uniform float uDisc; uniform float uCloud; uniform vec3 uCloudLit; uniform vec3 uCloudShade; uniform float uStars; uniform float uCity; uniform float uOcean; uniform vec3 uMoon; uniform float uAurora; uniform float uRays;
+        uniform float uDisc; uniform float uCloud; uniform vec3 uCloudLit; uniform vec3 uCloudShade; uniform float uStars; uniform float uCity; uniform vec3 uMoon; uniform float uAurora; uniform float uRays;
         uniform float uDeck; uniform float uStorm; uniform float uMist; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
         varying vec3 vP;
         float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
@@ -724,29 +732,12 @@ export class Stage {
         void main(){ vec3 d = normalize(vP); float h = d.y;
           float hp = max(h, 0.0);
           float sd = max(dot(d, uSun), 0.0);
-          if (uOcean > 0.5) {
-            // looking up through the water: the surface's bright window overhead, rippling, the sun's
-            // glare in it, shafts fanning down; the blue all round, darker below
-            vec3 o = mix(uHor * 0.25, uHor, smoothstep(-0.7, 0.15, h));
-            o = mix(o, uHor * 1.35 + uZen * 0.08, smoothstep(0.1, 0.62, h));
-            vec2 sp = d.xz / max(h, 0.08) * 2.2;
-            float rip = n2(sp + vec2(uTime * 0.12, uTime * 0.05)) * 0.6 + n2(sp * 2.7 - vec2(uTime * 0.18, -uTime * 0.1)) * 0.4;
-            float web = pow(1.0 - abs(n2(sp * 1.6 + uTime * 0.2) * 2.0 - 1.0), 6.0);
-            float win = smoothstep(0.62, 0.8, h);
-            o = mix(o, uZen * (0.6 + 0.55 * rip + 0.5 * web), win);
-            o += uSunCol * (pow(sd, 18.0) * 1.2 + pow(sd, 200.0) * 4.0 * uDisc) * smoothstep(0.4, 0.8, h);
-            float ang = atan(d.z, d.x);
-            float rays = pow(n2(vec2(ang * 22.0, uTime * 0.25)), 4.0) * smoothstep(-0.1, 0.55, h) * (1.0 - win);
-            o += uZen * rays * 0.22;
-            gl_FragColor = vec4(o, 1.);
-            return;
-          }
           // the dome: zenith to horizon, the glow lying on the horizon (strongest toward the sun)
           vec3 c = mix(uHor, uZen, smoothstep(0.0, 0.6, pow(hp, 0.8)));
           float toward = pow(max(dot(normalize(vec3(d.x, 0.0, d.z) + 1e-4), normalize(vec3(uSun.x, 0.0, uSun.z) + 1e-4)), 0.0), 3.0);
           c += uGlow * exp(-hp * 7.0) * (0.25 + 0.75 * toward) * 0.55;
           // a city's light dome
-          c += vec3(0.32, 0.2, 0.3) * exp(-hp * 5.0) * uCity * 0.5;
+          c += mix(vec3(0.42, 0.08, 0.34), vec3(0.08, 0.2, 0.5), 0.5 + 0.5 * sin(atan(d.z, d.x) * 2.0 + 0.6)) * exp(-hp * 4.2) * uCity * 0.5;
           // the sun's halo and disc
           c += uSunCol * (pow(sd, 8.0) * 0.45 + pow(sd, 64.0) * 0.5);
           // stars

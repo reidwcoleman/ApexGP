@@ -1,6 +1,5 @@
 import { rainfall } from './weather.ts';
 import * as THREE from 'three';
-import { mergeStatic } from '../../core/mergeStatic';
 import { chromebook } from '../../core/chromebook';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -9,14 +8,15 @@ import { MAPS, TIMES, type MapId, type MapLook, type TimeLook } from './looks.ts
 import { buildSurround, type SurroundView } from './surround.ts';
 import { buildSpectacle, type Spectacle } from './spectacle.ts';
 import { uWear, uWearOn, WEAR_SPAN } from './wear.ts';
-import { ultras } from './ultras.ts';
+import { buildWorld, setScreenTexture, SHADE_SPAN, WORLD_U, type WorldView } from './world.ts';
 
 /**
  * The stadium, authored in the simulation's own frame (cm, z up) under one root group that turns it
  * into three's metres / y-up. The pitch (mown stripes, painted lines, team halves) and the shell (the
  * rounded ramps and the glass walls with their hex panels, cut away at the goal mouths) are built from
- * the same shape as the collision distance field. Then the goals and their nets, the boost pads, the
- * stands and the crowd, the light rings, the LED boards and the two screens.
+ * the same shape as the collision distance field: the real game's own measurements, the same in every
+ * arena. Then the goals and their nets, the boost pads, the LED boards and (in the city) the LED armour
+ * round each goal. Everything beyond the walls is its world (world.ts, surround.ts, spectacle.ts).
  */
 
 const R = ARENA.R;
@@ -37,15 +37,17 @@ const TH = {
   uSeat: { value: new THREE.Color() },
   uFrost: { value: 0 },
   uTrim: { value: new THREE.Color() },
-  /** caustics thrown over the pitch from the waves above (the sea floor arena), and their clock */
-  uCaus: { value: 0 },
+  /** the clock the wind, the rain and the lights run on */
   uClock: { value: 0 },
-  /** a low sun's shadow of the stands (and the roof) over the pitch: toward the sun (sim x, y), the
-   * tangent of its height, how dark; and the rim that casts it (offset out from the wall, its height) */
+  /** the sun, for the shadows the trees, the poles and the stands throw over the pitch (read from the
+   * world's shade map): toward it (sim x, y), the tangent of its height, how dark */
   uSunSh: { value: new THREE.Vector4(0, 1, 10, 0) },
-  uRim: { value: new THREE.Vector2(6600, 4300) },
-  /** the canopy over the upper tier is up (its shadow falls across the crowd) */
-  uRoofOn: { value: 0 },
+  /** the city's arena: the lit dome, the running lights, the deck that mirrors the towers */
+  uCityK: { value: 0 },
+  uShade: WORLD_U.uShade,
+  uCity: WORLD_U.uCity,
+  uCityOn: WORLD_U.uCityOn,
+  uRoad: WORLD_U.uRoad,
   /** rain: how soaked the pitch is (0 dry … 1 a storm's), and the clock its splashes run on */
   uWet: { value: 0 },
   /** what's driven over the turf (see wear.ts) */
@@ -61,13 +63,13 @@ const GLSL_COMMON = /* glsl */ `
 ${chromebook() ? '#define BB_LEAN' : ''}
 uniform float uDay;
 uniform vec3 uPitchA, uPitchB, uLine, uWall, uGlass, uSeat, uTrim;
-uniform float uPattern, uLineGlow, uFrost, uCaus, uClock;
+uniform float uPattern, uLineGlow, uFrost, uClock, uCityK, uCityOn;
+uniform sampler2D uShade, uRoad;
+uniform samplerCube uCity;
 uniform sampler2D uWear;
 uniform float uWearOn;
 uniform vec4 uSunSh;
-uniform float uRoofOn;
 uniform float uWet;
-uniform vec2 uRim;
 float bbHash(vec2 p){ p = fract(p*vec2(233.34,851.73)); p += dot(p, p+23.45); return fract(p.x*p.y); }
 float bbNoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
   return mix(mix(bbHash(i), bbHash(i+vec2(1,0)), u.x), mix(bbHash(i+vec2(0,1)), bbHash(i+vec2(1,1)), u.x), u.y); }
@@ -82,37 +84,13 @@ vec3 bbBump(vec3 sp, vec3 sn, vec2 dh, float fd){ vec3 sx = dFdx(sp), sy = dFdy(
   float det = dot(sx, r1) * fd; vec3 g = sign(det) * (dh.x * r1 + dh.y * r2); return normalize(abs(det) * sn - g); }
 float bbHexEdge(vec2 p){ vec2 s = vec2(1.0, 1.7320508); vec2 a = mod(p, s) - s*0.5; vec2 b = mod(p - s*0.5, s) - s*0.5;
   vec2 g = dot(a,a) < dot(b,b) ? a : b; g = abs(g); return 0.5 - max(dot(g, normalize(s)), g.x); }
-// in the stands' shadow? From p, toward the sun, how far to the rim of the bowl (the octagon pushed
-// out by the rim's offset); shaded if the rim stands higher than the sun's ray is by then (soft edge)
+// in the shade of a tree, a pole, a stand? Down the sun's ray from p to the ground, and what the
+// world's shade map has there
 float bbStandShade(vec3 p){
   if (uSunSh.w <= 0.0) return 0.0;
-  vec2 s = uSunSh.xy;
-  float Xb = ${ARENA.X.toFixed(1)} + uRim.x, Yb = ${ARENA.Y.toFixed(1)} + uRim.x;
-  float t = 1e6;
-  if (abs(s.x) > 1e-4) t = min(t, (sign(s.x) * Xb - p.x) / s.x);
-  if (abs(s.y) > 1e-4) t = min(t, (sign(s.y) * Yb - p.y) / s.y);
-  vec2 dn = vec2(sign(s.x), sign(s.y)) * 0.7071;
-  float den = dot(dn, s);
-  if (den > 1e-4) t = min(t, ((${ARENA.CORNER.toFixed(1)} + uRim.x * 1.4142) * 0.7071 - dot(dn, p.xy)) / den);
-  float over = (uRim.y - p.z) - max(t, 0.0) * uSunSh.z;
-  return smoothstep(-350.0, 350.0, over) * uSunSh.w;
+  vec2 g = (p.xy - uSunSh.xy * (p.z / uSunSh.z)) * 0.01;
+  return texture2D(uShade, g / ${(SHADE_SPAN * 2).toFixed(1)} + 0.5).r * uSunSh.w;
 }
-// in the roof's shadow? From p (in the stands), up toward the sun to the canopy's height: whether the
-// ray comes out under the canopy (between its inner edge and its back), soft at the edge
-float bbRoofShade(vec3 p){
-  if (uRoofOn < 0.5 || uSunSh.w <= 0.0 || p.z > 6600.0) return 0.0;
-  vec2 q = abs(p.xy + uSunSh.xy * (6650.0 - p.z) / uSunSh.z);
-  float off = max(max(q.x - ${ARENA.X.toFixed(1)}, q.y - ${ARENA.Y.toFixed(1)}), (q.x + q.y - ${ARENA.CORNER.toFixed(1)}) * 0.7071);
-  return smoothstep(5450.0, 5750.0, off) * (1.0 - smoothstep(9600.0, 9900.0, off));
-}
-// caustics: two drifting layers of a warped sine lattice, bright where the folds bunch up
-float bbCaus(vec2 p, float t){ float c = 0.0;
-  for (int k = 0; k < 2; k++){ float s = k == 0 ? 1.0 : -1.0;
-    vec2 q = p * (k == 0 ? 1.0 : 1.37) + vec2(t * 0.21, -t * 0.17) * s;
-    q += 0.6 * vec2(sin(q.y * 1.7 + t * 0.9), sin(q.x * 1.5 - t * 0.8));
-    q += 0.35 * vec2(sin(q.y * 3.1 - t * 1.3), sin(q.x * 2.9 + t * 1.1));
-    vec2 w = abs(sin(q * 1.9)); c += pow(1.0 - min(w.x, w.y), 7.0); }
-  return c * 0.6; }
 `;
 
 /**
@@ -149,7 +127,32 @@ const turfToneGLSL = (nz: string) => /* glsl */ `{
     #endif
   }`;
 
-/** Frostpeak's pitch: the snow swept off it into banks along the walls (wider here and there, piled
+/**
+ * The park's painted pitch: each goal area filled in its team's colour with darker bars across it, a
+ * broad ring round the centre half blue and half orange, and hash bars down the touchlines, all sprayed
+ * on grass that's scuffed through here and there. Edits `col` at `P`; `nz` the noise function, `aa` the
+ * softness of an edge (cm).
+ */
+const parkPaintGLSL = (nz: string) => /* glsl */ `if (uPattern > 0.5 && uPattern < 1.5) {
+    vec2 bq = vec2(abs(P.x), ${ARENA.Y.toFixed(1)} - abs(P.y));
+    float pr = length(P);
+    #define BB_E(d) (1.0 - smoothstep(-paa, paa, d))
+    float inBox = BB_E(max(bq.x - 1690.0, bq.y - 1040.0)) * step(0.0, bq.y);
+    float bars = smoothstep(-paa, paa, abs(fract((bq.x + bq.y) / 520.0) - 0.5) * 520.0 - 150.0);
+    float ringP = BB_E(abs(pr - 855.0) - 135.0) * smoothstep(60.0 - paa, 60.0 + paa, abs(P.y));
+    // (the hash bars: slanting, from the halfway line to level with each box)
+    float hx = abs(P.x) - 3250.0;
+    float hash = BB_E(abs(hx) - 300.0) * smoothstep(420.0 - paa, 420.0 + paa, abs(P.y)) * BB_E(abs(P.y) - 3300.0) * smoothstep(-paa, paa, abs(fract((abs(P.y) - hx * 0.9) / 640.0) - 0.5) * 640.0 - 190.0);
+    float pk = max(max(inBox * mix(1.0, 0.72, bars), ringP), hash);
+    float sc = ${nz}(P * 0.0021 + 3.0) * 0.5 + ${nz}(P * 0.009) * 0.32 + ${nz}(P * 0.05) * 0.18;
+    float worn = smoothstep(0.6, 0.72, sc + 0.1 * (1.0 - smoothstep(0.0, 900.0, bq.y)) * step(bq.x, 900.0));
+    vec3 pc = P.y < 0.0 ? vec3(0.018, 0.105, 0.52) : vec3(0.66, 0.17, 0.012);
+    pc *= mix(1.0, 0.62, bars * inBox);
+    float grain = 0.78 + 0.4 * ${nz}(P * 0.09);
+    col = mix(col, pc * grain, pk * (0.86 - 0.72 * worn));
+  }`;
+
+/** A pitch under snow: swept off it into banks along the walls (wider here and there, piled
  * in the corners), a few small patches left lying all over, and frost on the grass in drifts. The
  * mown surface and the blades work these out the same way (N: their noise function), from P and oct */
 const winterGLSL = (N: string) => /* glsl */ `
@@ -221,6 +224,8 @@ function simPatch(mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial, 
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += bbEmit;')
       // (a patch that defines BB_WET gives a roughness bbWetR the surface is at most: wet, it shines)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n#ifdef BB_WET\nroughnessFactor = min(roughnessFactor, bbWetR);\n#endif')
+      // (the city's deck mirrors the city itself, below: none of the soft image light's sheen on top)
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n#ifdef BB_WET\nreflectedLight.indirectSpecular *= 1.0 - 0.94 * uCityK;\nreflectedLight.directSpecular *= 1.0 - 0.6 * uCityK;\n#endif')
       // (and standing water shows the light it mirrors cool and grey, not the colours of what's in it)
       .replace('#include <opaque_fragment>', '#ifdef BB_WET\noutgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.9, 0.97, 1.08), bbWetGrey);\n#endif\n#include <opaque_fragment>')
       // (a patch that defines BB_NRM gives a height bbH, in metres, to relief the surface with)
@@ -246,11 +251,17 @@ export interface ArenaView {
   update(t: number, pads: Float32Array, excite: number, score: [number, number], clock: string): void;
   /** what the LED boards round the bowl say */
   banner(items: BoardItem[]): void;
-  /** the menus' showroom: only the grass and the scenery and sky past it (no bowl, goals, pads, lights) */
+  /** the menus' showroom: the pitch and the world round it (no walls, goals or pads) */
   showroom(on: boolean): void;
   /** Heatseeker: the goal the ball is hunting (+1 orange's, −1 blue's, 0 none) pulses in the sender's
    * colour, harder the hotter (k 0…1) */
   heatTarget(dir: number, k: number): void;
+  /** the world's shade map for the look that's on (call after setLook, before drawing) */
+  bake(r: THREE.WebGLRenderer): void;
+  /** what moves out in the world: kept out of every captured reflection */
+  movers: THREE.Object3D[];
+  /** the parts kept out of the deck's mirror: the deck itself, the glass, the weather */
+  mirrorHides: THREE.Object3D[];
 }
 
 /** the shrunk octagon as a loop of (x, y, nx, ny) samples with fanned corners; len = arc length at the wall */
@@ -417,7 +428,6 @@ function pitch(): THREE.Mesh {
     float lean = uPattern < 0.5 || uPattern > 2.5 ? vd.y : (uPattern < 1.5 ? vd.x * 0.6 + vd.y * 0.6 : (vd.x + vd.y) * 0.7071);
     float band;
     vec3 col;
-    float seamS = 0.0;
     float bbH = 0.0;
     float stripeK = 1.0;
     #ifdef BB_LEAN
@@ -429,10 +439,6 @@ function pitch(): THREE.Mesh {
       band = tb.a;
       col = tb.rgb * tb.rgb * mix(0.85, 1.0, uDay);
       col *= 1.0 + (0.07 + 0.11 * abs(lean)) * (band * 2.0 - 1.0) * (1.0 - synth);
-      if (synth > 0.5) {
-        float sHex = bbHexEdge(P / 300.0);
-        seamS = (1.0 - smoothstep(0.0, 0.025 + fw / 600.0, sHex)) * (1.0 - smoothstep(4.0, 14.0, fw));
-      }
     } else
     #endif
     {
@@ -487,12 +493,36 @@ function pitch(): THREE.Mesh {
       col = mix(col, col * vec3(0.92, 1.0, 1.08), (1.0 - band) * 0.5 * (1.0 - synth));
       // the turf darkens where it runs up under the walls
       col *= mix(0.8, 1.0, smoothstep(0.0, 700.0, -(oct + ${R.toFixed(1)})));
-      // synthetic turf: hex panels with lit seams
-      // (only on a synthetic pitch: every other arena skips the hex maths)
-      if (synth > 0.5) {
-        float sHex = bbHexEdge(P / 300.0);
-        seamS = (1.0 - smoothstep(0.0, 0.025 + fw / 600.0, sHex)) * (1.0 - smoothstep(4.0, 14.0, fw));
-        col *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.2, sHex));
+      {
+        float paa = fw * 0.7 + 1.5;
+        ${parkPaintGLSL('bbNoise')}
+      }
+      if (uPattern > 4.5) {
+        // the city's deck: worn black tarmac in great plates, a grit in it, tyre-dark down the middle
+        float gr = bbNoise(P * 0.35) * (1.0 - smoothstep(1.5, 6.0, fw)) + 0.5 * smoothstep(1.5, 6.0, fw);
+        col = mix(uPitchA, uPitchB, n) * (0.72 + 0.56 * gr);
+        vec2 pq = abs(fract(P / 1024.0 + 0.5) - 0.5) * 1024.0;
+        float jt = 1.0 - smoothstep(3.0, 5.0 + fw, min(pq.x, pq.y));
+        col *= 1.0 - 0.75 * jt;
+        // street paint, scuffed: hazard bars by each goal, chevrons down the wings, a block in the corners
+        float paa = fw * 0.7 + 1.5;
+        vec2 bq = vec2(abs(P.x), ${ARENA.Y.toFixed(1)} - abs(P.y));
+        vec3 tp = P.y < 0.0 ? vec3(0.03, 0.17, 0.7) : vec3(0.78, 0.2, 0.012);
+        float sc = bbNoise(P * 0.004 + 9.0) * 0.45 + bbNoise(P * 0.021) * 0.33 + bbNoise(P * 0.11) * 0.22;
+        float keep = 1.0 - smoothstep(0.52, 0.64, sc) * 0.88;
+        float hz = smoothstep(-paa, paa, abs(bq.x - 1440.0) * -1.0 + 300.0) * smoothstep(-paa, paa, 1090.0 - bq.y) * step(60.0, bq.y);
+        float hb = smoothstep(-paa, paa, abs(fract((bq.x + bq.y) / 260.0) - 0.5) * 260.0 - 65.0);
+        col = mix(col, tp * 0.85, hz * hb * keep);
+        float cr = smoothstep(-paa, paa, abs(P.x) + abs(P.y) - 6450.0) * smoothstep(-paa, paa, 7500.0 - abs(P.x) - abs(P.y));
+        float cb = smoothstep(-paa, paa, abs(fract((abs(P.x) - abs(P.y)) / 420.0) - 0.5) * 420.0 - 120.0);
+        col = mix(col, vec3(0.3, 0.31, 0.33), cr * cb * keep * 0.75);
+        // 加速, "accelerate", down the middle of each half, the right way up for whoever's attacking it
+        vec2 k = vec2(P.x * sign(P.y), abs(P.y) - 2620.0);
+        k = vec2(k.x / 1050.0 + 0.5, k.y / 2100.0 + 0.5);
+        if (k.x > 0.0 && k.x < 1.0 && k.y > 0.0 && k.y < 1.0) {
+          float sd = (texture2D(uRoad, k).r - 0.5) * 2.0 * 20.0 * 4.1;
+          col = mix(col, tp * 0.9, smoothstep(-paa, paa, sd) * keep);
+        }
       }
       #ifdef BB_LEAN
       // (the bake: the turf's colour without the light of day or the view's sheen, and the stripe)
@@ -541,7 +571,8 @@ function pitch(): THREE.Mesh {
     float bnd = 1.0 - smoothstep(lw - aa, lw + aa, edge);
     // the goal line
     float gl = (1.0 - smoothstep(30.0 - aa, 30.0 + aa, abs(abs(P.y) - ${ARENA.Y.toFixed(1)}))) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)});
-    vec3 lineC = uLine;
+    vec3 lineC = mix(uLine, mix(uLine, team * vec3(1.0, 1.35, 1.0) * 1.15, smoothstep(0.0, 420.0, abs(P.y))), uCityK);
+    vec3 cityEm = vec3(0.0);
     // (painted on: a touch of wear, the turf's shading still under it)
     float wear = 1.0, paintK = 1.0;
     if (L > 0.0) {
@@ -608,7 +639,7 @@ function pitch(): THREE.Mesh {
       bbH += ((sn - 0.5) * 0.006 - 0.006) * soilK + (bbNoise(P * 0.4) - 0.5) * 0.003 * smoothstep(0.2, 0.6, sk);
       }
     }
-    // Frostpeak: the pitch under snow. Deeper toward the walls and in long drifts the wind has laid
+    // the pitch under snow. Deeper toward the walls and in long drifts the wind has laid
     // across it, bluer in the hollows; the lines brushed clear for the game (the turf and the paint
     // showing, the snow banked along each lane); packed into grey ruts wherever a tyre or the ball has
     // run, pushed aside down to the turf by a slide; and close in, ice crystals glinting
@@ -700,15 +731,8 @@ function pitch(): THREE.Mesh {
     // under the blades (round the camera, where they grow): the darker thatch down among the roots
     float thatch = (1.0 - smoothstep(825.0, 1500.0, distance(P, camSim.xy))) * (1.0 - synth) * smoothstep(20.0, 140.0, -(oct + ${R.toFixed(1)})) * step(abs(P.y), ${ARENA.Y.toFixed(1)});
     col = mix(col, col * vec3(0.62, 0.6, 0.48), thatch * 0.55 * (1.0 - snowK));
-    // the sea floor arena: the waves' caustics dancing over the turf, a cooler cast
-    // (a uniform branch: every other arena skips the work, not just multiplies it by nothing)
-    float cz = uCaus > 0.0 ? bbCaus(P / 330.0, uClock) * uCaus * (1.0 - smoothstep(25.0, 90.0, fw)) * (1.0 - gIn) : 0.0;
-    col *= 1.0 + cz * 1.25;
-    col = mix(col, col * vec3(0.88, 1.04, 1.06), min(uCaus, 1.0) * 0.2);
-    // the stands' long shadow from a low sun: out of the direct light, lit by the blue of the sky
-    #ifndef BB_LEAN
+    // the trees' long shadows from a low sun: out of the direct light, lit by the blue of the sky
     col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vec3(P, 0.0)) * (1.0 - gIn));
-    #endif
     // rain: the turf soaked darker and shining, water lying in the low spots (mirror-smooth, the
     // floodlights in them), and close in, every drop landing: rings spreading in the puddles, a dimple
     // and a fleck of spray on the grass
@@ -742,6 +766,50 @@ function pitch(): THREE.Mesh {
       }
       #endif
     }
+    if (uCityK > 0.5 && gIn < 0.5) {
+      // arrows of light let into the deck down each wing, running at the goal they point to
+      float ax = abs(abs(P.x) - 3050.0);
+      float ay = abs(P.y) + ax * 0.75;
+      float inA = (1.0 - smoothstep(210.0 - fw, 210.0 + fw, ax)) * smoothstep(700.0, 720.0, abs(P.y)) * (1.0 - smoothstep(4080.0, 4100.0, abs(P.y)));
+      float cell = floor(ay / 480.0);
+      float arrow = inA * (1.0 - smoothstep(22.0 - fw, 22.0 + fw * 1.5, abs(fract(ay / 480.0) - 0.5) * 480.0));
+      float beat = pow(0.5 + 0.5 * cos((cell * 0.72 - uClock * 3.4)), 8.0);
+      cityEm += team * arrow * (0.12 + 2.3 * beat) * (1.0 - snowK);
+      // the wet: the towers and the lights upside down in it, sharp in the puddles, smeared on the grit
+      #ifdef BB_LEAN
+      float pn = bbNoise(P * 0.0017 + 4.0) * 0.68 + bbNoise(P * 0.009) * 0.32;
+      #else
+      float pn = bbNoise(P * 0.0017 + 4.0) * 0.6 + bbNoise(P * 0.008) * 0.28 + bbNoise(P * 0.04) * 0.12;
+      #endif
+      float pud = smoothstep(0.55 - uWet * 0.12, 0.66 - uWet * 0.12, pn) * (1.0 - L) * (1.0 - snowK);
+      vec3 w3 = vec3(P.x, 0.0, -P.y) * 0.01;
+      vec3 vw = vec3(vd.x, vd.z, -vd.y);
+      float rp = 0.012 + 0.03 * uWet;
+      vec3 nn = normalize(vec3((bbNoise(P * 0.03 + uClock * uWet) - 0.5) * rp, 1.0, (bbNoise(P * 0.03 + 7.0 - uClock * uWet) - 0.5) * rp));
+      vec3 rr = reflect(vw, nn);
+      float fr = 0.04 + 0.62 * pow(1.0 - clamp(-vw.y, 0.0, 1.0), 4.5);
+      float mk = fr * mix(0.2, 1.0, pud) * (1.0 - snowK * 0.92);
+      if (uCityOn > 0.5) {
+        vec3 bx = vec3(66.0, 80.0, 72.0);
+        vec3 mir = vec3(0.0);
+        // (three looks up the view, spread upright: grit draws every light out into a tall streak)
+        for (int k = 0; k < 3; k++) {
+          float fk = float(k) - 1.0;
+          vec3 rk = normalize(vec3(rr.x, max(rr.y * (1.0 + fk * mix(0.75, 0.06, pud)) + abs(fk) * 0.015 * (1.0 - pud), 0.004), rr.z));
+          vec3 tt = (bx * sign(rk) - w3) / (sign(rk) * max(abs(rk), 1e-3));
+          mir += textureLod(uCity, w3 + rk * min(tt.x, min(tt.y, tt.z)) - vec3(0.0, 2.5, 0.0), mix(1.8, 0.0, pud)).rgb;
+        }
+        // (dark things stay dark in it, lights stay lights)
+        mir /= 3.0;
+        cityEm += mir * mk * mix(0.35, 1.0, smoothstep(0.02, 0.35, max(mir.r, max(mir.g, mir.b))));
+      } else {
+        float an = atan(rr.z, rr.x);
+        // (streaks of light standing in the wet, thin and few, under where the signs are)
+        float sk = pow(bbNoise(vec2(an * 34.0, 3.0)), 5.0) + 0.5 * pow(bbNoise(vec2(an * 71.0, 9.0)), 6.0);
+        cityEm += (mix(vec3(1.0, 0.1, 0.52), vec3(0.08, 0.62, 1.0), step(0.5, bbNoise(vec2(an * 34.0, 20.0)))) * sk * 0.8 + vec3(0.03, 0.02, 0.07)) * mk;
+      }
+      col *= mix(1.0, 0.45, pud);
+    }
     diffuseColor.rgb *= col;
     float glowK = mix(1.0, 0.45, uDay);
     #ifdef BB_LEAN
@@ -751,7 +819,7 @@ function pitch(): THREE.Mesh {
     #define BB_LINE_EMIT 0.35
     #endif
     vec3 bbEmit = vec3(bbSpark) + lineC * L * (mix(0.09, 0.03, uDay) * BB_LINE_EMIT + uLineGlow * mix(1.6, 0.9, uDay)) + lineC * halo * (0.02 * BB_LINE_EMIT + uLineGlow * 0.3) * mix(1.0, 0.45, uDay) + team * glowK * (bnd * 1.6 + gl * 2.4 + gIn * (1.0 - smoothstep(0.0, 0.05, hex)) * 0.5)
-      + mix(lineC, team, 0.5 + 0.5 * sign(P.y) * smoothstep(0.0, 4000.0, abs(P.y))) * seamS * (0.25 + 0.35 * (1.0 - uDay)) * (1.0 - gIn);
+      + cityEm;
     `,
     uSnow,
     'uniform float uSnowOn;\nuniform float uSnowBake;\nuniform sampler2D uSnowMap;\nuniform sampler2D uSnowMap2;\nuniform float uTurfOn;\nuniform float uTurfBake;\nuniform sampler2D uTurfMap;\n',
@@ -902,6 +970,8 @@ function bladeBake(): { uBladeMap: { value: THREE.Texture | null }; bake: (r: TH
         float sid = floor(P.y / 512.0) + floor(P.x / 1024.0) * step(0.5, uPattern) * step(uPattern, 1.5);
         col *= 0.96 + 0.08 * gh(vec2(sid, 3.7));
         col = mix(col, col * vec3(0.92, 1.0, 1.08), (1.0 - band) * 0.5);
+        float paa = 5.0;
+        ${parkPaintGLSL('gn')}
         vec3 team = P.y < 0.0 ? vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}) : vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)});
         col = mix(col, col * (0.55 + team * 0.9), smoothstep(800.0, 5000.0, abs(P.y)) * 0.55);
         float L = 1.0 - smoothstep(-2.0, 2.0, bbLineD(P));
@@ -992,7 +1062,9 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           `#include <common>
           uniform float uDay;
           uniform vec3 uPitchA, uPitchB, uLine;
-          uniform float uPattern, uFrost, uCaus, uClock;
+          uniform float uPattern, uFrost, uClock;
+          uniform sampler2D uShade;
+          uniform vec4 uSunSh;
           uniform vec4 uNear[9];
           uniform sampler2D uWear;
           uniform float uWearOn;
@@ -1006,14 +1078,7 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           varying float vT;
           float gh(vec2 p){ p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
           float gn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
-            return mix(mix(gh(i), gh(i + vec2(1, 0)), u.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), u.x), u.y); }
-          float bbCausV(vec2 p, float t){ float c = 0.0;
-            for (int k = 0; k < 2; k++){ float s = k == 0 ? 1.0 : -1.0;
-              vec2 q = p * (k == 0 ? 1.0 : 1.37) + vec2(t * 0.21, -t * 0.17) * s;
-              q += 0.6 * vec2(sin(q.y * 1.7 + t * 0.9), sin(q.x * 1.5 - t * 0.8));
-              q += 0.35 * vec2(sin(q.y * 3.1 - t * 1.3), sin(q.x * 2.9 + t * 1.1));
-              vec2 w = abs(sin(q * 1.9)); c += pow(1.0 - min(w.x, w.y), 7.0); }
-            return c * 0.6; }`,
+            return mix(mix(gh(i), gh(i + vec2(1, 0)), u.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), u.x), u.y); }`,
         )
         .replace(
           '#include <beginnormal_vertex>',
@@ -1065,14 +1130,15 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           col = mix(col, col * vec3(0.94, 1.0, 0.9), max(-shB, 0.0) * 0.8);
           // every blade its own green: lighter or darker, yellower or bluer
           col *= (1.0 + (rnd - 0.5) * mix(0.16, 0.32, nearB)) * mix(vec3(1.06, 1.03, 0.88), vec3(0.88, 0.98, 1.06), gh(cell + 2.2)) * (1.0 - L) + L;
-          // Frostpeak: frost on the blades; none growing up through the banks and the patches of snow
+          // snow: frost on the blades; none growing up through the banks and the patches of snow
           float buried = 0.0;
           if (uFrost > 0.5) {
             ${winterGLSL('gn')}
             buried = max(wBank, wPatch) * smoothstep(38.0, 64.0, bbLineD(P) + 22.0);
             col = mix(col, mix(col * 1.1, vec3(0.5, 0.58, 0.6) * mix(0.75, 1.0, uDay), 0.5), wFrost * 0.6 * (1.0 - L));
           }
-          if (uCaus > 0.0) col *= 1.0 + bbCausV(P / 330.0, uClock) * uCaus * 1.25;
+          // the trees' shadows, as on the surface
+          if (uSunSh.w > 0.0) col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), textureLod(uShade, P * ${(0.01 / (SHADE_SPAN * 2)).toExponential(6)} + 0.5, 0.0).r * uSunSh.w);
           // the odd dead blade: straw from the tip down
           float dry = step(0.985, gh(cell + 11.1)) * (1.0 - L);
           // how tall: in clumps, shorter toward the fade (so the layer has no border) and on the lines
@@ -1226,7 +1292,7 @@ function shell(): THREE.Group {
     vec2 q = vec2(vBB.x, z) / 120.0;
     float hex = bbHexEdge(q);
     float n = bbNoise(vec2(vBB.x, z) * 0.02);
-    vec3 col = mix(uPitchA * 0.62, uWall, smoothstep(40.0, 260.0, z));
+    vec3 col = mix(uPitchA * 0.62, uWall, smoothstep(30.0, 120.0, z));
     col *= 0.85 + 0.3 * n;
     col *= 0.85 + 0.15 * smoothstep(0.0, 0.08, hex);
     col *= mix(1.0, mix(2.4, 1.15, smoothstep(0.15, 0.4, max(uWall.r, max(uWall.g, uWall.b)))), uDay);
@@ -1239,14 +1305,23 @@ function shell(): THREE.Group {
     #endif
     snowW = mix(snowW * vec3(0.78, 0.85, 1.0), snowW, smoothstep(0.2, 0.8, n));
     col = mix(col, snowW, smoothstep(0.0, 0.25, drift) * 0.97);
-    if (uCaus > 0.0) col *= 1.0 + bbCaus(vec2(vBB.x, z) / 330.0, uClock) * uCaus * 1.3 * (1.0 - smoothstep(25.0, 90.0, fwidth(vBB.x)));
-    #ifndef BB_LEAN
+    // panels a metre and a bit across above the turf, a joint between them
+    float fwx = fwidth(vBB.x);
+    float pj = abs(fract(vBB.x / 512.0) - 0.5) * 512.0;
+    col *= 1.0 - 0.5 * smoothstep(252.0 - fwx, 256.0, pj) * smoothstep(120.0, 200.0, z) * (1.0 - smoothstep(20.0, 60.0, fwx));
+    // a band in the team's colour along the top of the padding
+    col = mix(col, teamMix * vec3(0.55, 0.6, 0.6), smoothstep(205.0, 209.0, z) * (1.0 - smoothstep(262.0, 266.0, z)) * (1.0 - uCityK) * 0.92);
     col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vSim));
-    #endif
     diffuseColor.rgb *= col;
     float stripe = smoothstep(14.0, 0.0, abs(z - 330.0)) ;
     float seam = 1.0 - smoothstep(0.0, 0.05, hex);
     vec3 bbEmit = teamMix * (stripe * mix(2.2, 1.3, uDay) + seam * 0.08 * smoothstep(80.0, 300.0, z) * (1.0 - uDay));
+    // the city: two rows of light chips running round the foot of the glass, a pulse going round them
+    if (uCityK > 0.5) {
+      float chip = step(0.24, fract(vBB.x / 118.0)) * (smoothstep(236.0, 240.0, z) * (1.0 - smoothstep(262.0, 266.0, z)) + 0.6 * smoothstep(176.0, 179.0, z) * (1.0 - smoothstep(188.0, 191.0, z)));
+      chip = mix(chip, 0.6 * smoothstep(170.0, 240.0, z) * (1.0 - smoothstep(262.0, 300.0, z)), smoothstep(30.0, 90.0, fwx));
+      bbEmit += teamMix * chip * (0.9 + 2.6 * pow(0.5 + 0.5 * sin(vBB.x * 0.0022 - uClock * 2.4), 10.0));
+    }
     `,
   );
   const low = new THREE.Mesh(shellGeometry(0, 345), lowMat);
@@ -1295,6 +1370,8 @@ function shell(): THREE.Group {
     diffuseColor.rgb = col;
     float a = ${ceil ? '0.05' : '0.1 + lower * 0.12'} + fres * 0.6 + hexL * 0.1 + hexB * 0.03 + smudge * 0.04;
     a = mix(a, 0.85, frame);
+    // (open air in the park: hardly there but for a fine net; the city's dome is lit)
+    a *= mix(0.34 + frame * 0.2, 1.0, uCityK);
     a += near * near * (0.06 + hexL * 0.3);
     a = mix(a, a * 0.22, bbBack);
     diffuseColor.a = clamp(a, 0.0, 1.0);
@@ -1304,7 +1381,8 @@ function shell(): THREE.Group {
       + team * hexB * (0.08 + 0.06 * pulse) * ${ceil ? '0.3' : '(0.4 + lower * 0.6)'} * night
       + team * hexL * (0.025 + 0.02 * pulse) * night
       + mix(team, vec3(0.9, 0.95, 1.0), 0.2) * near * near * (hexL * 0.9 + 0.08);
-    bbEmit *= 1.0 - bbBack * 0.7;
+    bbEmit += mix(team, vec3(0.45, 0.35, 1.0), 0.35) * hexB * (0.1 + 0.32 * pow(pulse, 6.0)) * uCityK;
+    bbEmit *= mix(0.35, 1.0, uCityK) * (1.0 - bbBack * 0.7);
     `;
   if (chromebook()) {
     // Chromebook mode: the glass covers most of the screen, so it's drawn unlit: the tint, the frames,
@@ -1349,7 +1427,8 @@ function shell(): THREE.Group {
             vec3 col = mix(glassC, frameC, frame) * mix(0.35, 1.0, uDay) + vec3(0.55, 0.62, 0.72) * fres * mix(0.25, 0.8, uDay);
             col += team * hexB * (0.08 + 0.06 * pulse) * ${ceil ? '0.3' : '(0.4 + lower * 0.6)'} * night + mix(team, vec3(0.9, 0.95, 1.0), 0.2) * near * near * 0.25;
             float a = ${ceil ? '0.05' : '0.1 + lower * 0.12'} + fres * 0.6 + hexB * 0.03;
-            a = mix(a, 0.85, frame) + near * near * 0.08;
+            a = mix(a, 0.85, frame) * mix(0.4, 1.0, uCityK) + near * near * 0.08;
+            col += mix(team, vec3(0.45, 0.35, 1.0), 0.35) * hexB * 0.25 * uCityK;
             gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
             #include <fog_fragment>
           }`,
@@ -1861,376 +1940,12 @@ function pads(): { group: THREE.Group; sparks: THREE.Points; sparkLive: THREE.Bu
   return { group, sparks, sparkLive, update };
 }
 
-/** stands rising behind the glass: rows of fans drawn in a shader, with a bounce on goals */
-/** the stands' rows: how high each riser is, and how far each takes v (the shader's row height) */
-const ROW_RISE = 82;
-const ROW_H = 85;
-
-function stands(uT: { value: number }, uEx: { value: number }, count: 1 | 2): THREE.Group {
-  const grp = new THREE.Group();
-  // (Chromebook mode: half as many segments round the bowl)
-  const { p: per } = perimeter(0, chromebook() ? 600 : 300, chromebook() ? 8 : 12);
-  const tiers: [number, number, number, number][] = [
-    // (offset from the wall, z bottom, offset top, z top)
-    [700, 120, 3600, 2000],
-    [4100, 2600, 6600, 4300],
-  ].slice(0, count) as [number, number, number, number][];
-  // the back of the bowl: just behind and above the top row (the sky and what's beyond show over it)
-  const backO = count === 2 ? 7000 : 3800;
-  const backZ = count === 2 ? 4700 : 2200;
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
-  simPatch(
-    mat,
-    /* glsl */ `
-    // (the goals' housings take this space)
-    if (abs(vSim.x) < ${(ARENA.GOAL_W + 300).toFixed(1)} && abs(vSim.y) > ${ARENA.Y.toFixed(1)} && vSim.z < ${(ARENA.GOAL_H + 120).toFixed(1)}) discard;
-    // u along the bowl, v up the rows: each row a tread (to sit on) and a riser (facing the pitch,
-    // where the crowd is drawn: seat backs, bodies, heads)
-    float rowH = ${ROW_H.toFixed(1)};
-    #ifdef BB_LEAN
-    float tread = 0.0;
-    #else
-    vec3 sn = normalize(cross(dFdx(vSim), dFdy(vSim)));
-    float tread = step(0.7, abs(sn.z));
-    #endif
-    float row = floor(vBB.y / rowH + tread * 0.5);
-    float seatW = 62.0;
-    // alternate rows sit half a seat over
-    float sx = vBB.x / seatW + mod(row, 2.0) * 0.5;
-    float seat = floor(sx);
-    vec2 f = vec2(fract(sx), fract(vBB.y / rowH));
-    float h = bbHash(vec2(seat, row));
-    float h2 = bbHash(vec2(seat * 1.7 + 3.1, row * 0.9 + 7.0));
-    // sections: a block every 1500 along, split by a stair; a few rows of each tier left as a walkway,
-    // and tunnel mouths through it into the concourse
-    float block = floor(vBB.x / 1500.0);
-    float hb = bbHash(vec2(block, floor(row / 11.0) + 0.5));
-    float walk = step(mod(row, 11.0), 0.5) * step(1.0, row);
-    float tunnel = walk * step(abs(fract(vBB.x / 1500.0) - 0.5), 0.09) * step(0.35, hb);
-    float occupied = step(0.08 + 0.35 * step(hb, 0.12), h) * (1.0 - walk);
-    // a Mexican wave now and then: it runs round the bowl for twenty seconds in every forty-five,
-    // each section up on its feet (arms up) as it passes
-    #ifdef BB_LEAN
-    // (Chromebook mode: a still crowd: no wave, no bobbing, plain shapes)
-    float wave = 0.0;
-    float bob = 0.0;
-    float body = step(abs(f.x - 0.5), 0.3) * step(f.y, 0.5) * step(0.1, f.y);
-    float head = step(length((f - vec2(0.5, 0.68)) * vec2(1.0, 1.2)), 0.17);
-    float person = max(body, head) * occupied * (1.0 - tread);
-    #else
-    float wph = atan(vSim.y * 0.8, vSim.x);
-    float wd = mod(wph - uTime * 0.42 + 3.14159, 6.28318) - 3.14159;
-    float wcyc = mod(uTime, 45.0);
-    float wave = exp(-wd * wd / 0.05) * smoothstep(0.0, 2.0, wcyc) * (1.0 - smoothstep(18.0, 20.0, wcyc));
-    float bob = uExcite * max(0.0, sin(uTime * (7.0 + h2 * 5.0) + h * 30.0)) * 0.3 + 0.03 * sin(uTime * 2.0 + h * 40.0) + wave * (0.32 + 0.08 * h2);
-    float body = smoothstep(0.34, 0.26, abs(f.x - 0.5)) * step(f.y, 0.5 + bob) * step(0.1, f.y);
-    float head = smoothstep(0.2, 0.14, length((f - vec2(0.5, 0.68 + bob)) * vec2(1.0, 1.2)));
-    // (arms thrown up as the wave goes through)
-    float arms = wave * step(0.5, h2 + wave * 0.3) * smoothstep(0.1, 0.04, abs(abs(f.x - 0.5) - 0.24)) * step(0.62 + bob * 0.5, f.y) * step(f.y, 0.98);
-    float person = max(max(body, head), arms) * occupied * (1.0 - tread);
-    #endif
-    // each half of the bowl leans to its team's colours, split at halfway
-    float tw = smoothstep(-250.0, 250.0, vSim.y);
-    vec3 teamC = mix(vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}), vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)}), tw);
-    vec3 rnd = vec3(fract(h2 * 7.3), fract(h2 * 3.1), fract(h2 * 5.7));
-    vec3 shirt = h2 < 0.3 ? teamC * 0.7 : (h2 < 0.5 ? vec3(0.55, 0.56, 0.58) : (h2 < 0.72 ? vec3(0.045) : mix(vec3(0.25), rnd * 0.5, 0.6)));
-    #ifndef BB_LEAN
-    // (full mode: real clothes: mostly muted, denim and dark coats among the shirts, every person
-    // a little lighter or darker, the back of the row in the shade of the one in front)
-    shirt = mix(shirt, vec3(dot(shirt, vec3(0.3, 0.55, 0.15))), 0.3 * step(0.3, h2));
-    shirt = mix(shirt, vec3(0.09, 0.12, 0.2), step(0.86, fract(h * 23.0)) * 0.8);
-    shirt *= 0.82 + 0.3 * fract(h2 * 41.0);
-    #endif
-    vec3 skin = mix(vec3(0.85, 0.62, 0.48), vec3(0.3, 0.19, 0.13), fract(h * 13.0));
-    // the seats: the arena's colour, picked out in team colour block by block near each end
-    vec3 seatC = uSeat * mix(0.7, 1.0, uDay);
-    seatC = mix(seatC, teamC * 0.32, step(0.62, hb) * smoothstep(2500.0, 4500.0, abs(vSim.y)));
-    // the riser: the seat back, darker toward the tread it meets (the row's own shadow)
-    vec3 riser = seatC * (0.5 + 0.5 * smoothstep(0.0, 0.35, f.y));
-    vec3 floorC = mix(vec3(0.07, 0.072, 0.08), vec3(0.75, 0.8, 0.86), uFrost * 0.8) * mix(0.55, 1.0, uDay);
-    vec3 headC = skin;
-    #ifdef BB_LEAN
-    if (false) {
-    #else
-    if (uFrost > 0.5) {
-    #endif
-      // dressed for the cold: bobble hats (team colours, red, white, stripes), scarves, dark coats
-      float hy = f.y - (0.68 + bob);
-      float hatOn = step(0.22, fract(h2 * 31.0));
-      float hat = step(0.0, hy) * hatOn;
-      float pom = smoothstep(0.075, 0.05, length((f - vec2(0.5, 0.88 + bob)) * vec2(1.0, 1.2))) * hatOn;
-      float hk = fract(h * 47.0);
-      vec3 hatC = hk < 0.45 ? teamC * 0.8 : (hk < 0.65 ? vec3(0.7, 0.06, 0.06) : (hk < 0.82 ? vec3(0.75) : mix(teamC * 0.8, vec3(0.75), step(0.5, fract(f.y * 18.0)))));
-      headC = mix(skin, hatC, hat);
-      headC = mix(headC, vec3(0.85), pom);
-      head = max(head, pom);
-      person = max(person, pom * occupied * (1.0 - tread));
-      float scarf = step(0.4 + bob, f.y) * step(f.y, 0.5 + bob) * step(0.3, fract(h2 * 17.0));
-      shirt = mix(shirt * 0.55 + vec3(0.02, 0.025, 0.035), teamC * 0.75, scarf);
-    }
-    vec3 col = mix(mix(riser, head > body ? headC : shirt, person), floorC, tread);
-    col = mix(col, mix(vec3(0.11, 0.115, 0.13), floorC, uFrost) * mix(0.6, 1.0, uDay), walk * (1.0 - tread));
-    col = mix(col, vec3(0.006), tunnel * (1.0 - tread));
-    // far away the seats are under a pixel: blend to the average instead of shimmering
-    float px = max(fwidth(sx), fwidth(vBB.y / rowH));
-    #ifdef BB_LEAN
-    float dens = 0.75 + 0.5 * hb;
-    #else
-    float dens = 0.75 + 0.5 * bbNoise(vBB / vec2(420.0, 260.0)) + 0.2 * (bbNoise(vBB / vec2(90.0, 120.0)) - 0.5);
-    #endif
-    vec3 crowdAvg = mix(vec3(0.12, 0.12, 0.13), teamC * 0.55, 0.14 + 0.3 * wave) * dens * (1.0 - walk) * (1.0 + wave * 2.2) + vec3(0.1) * walk;
-    vec3 avg = mix(seatC, crowdAvg, 0.75 * (1.0 - step(hb, 0.12) * 0.5));
-    #ifdef BB_LEAN
-    col = mix(col, mix(avg, floorC, tread * 0.6), smoothstep(0.18, 0.55, px));
-    #else
-    // (full mode: into the average a little sooner, where a person is a few pixels and would only
-    // be noise; the rows' shading kept as soft bands)
-    col = mix(col, mix(avg, floorC, tread * 0.6) * (0.86 + 0.14 * smoothstep(0.0, 0.5, f.y)), smoothstep(0.12, 0.42, px));
-    #endif
-    // the roof shades the upper rows by day
-    // (kept a step under the pitch, which is where the light and the eye should be)
-    #ifdef BB_LEAN
-    col *= mix(1.0, 0.92, uDay) * (1.0 - uDay * 0.4 * smoothstep(1800.0, 4300.0, vSim.z));
-    #else
-    // (under a canopy: its shadow, a hard-ish line across the crowd where the sun gets in under it,
-    // the rows in the sun brighter, a soft darkening up into the back rows either way)
-    float rsh = bbRoofShade(vSim);
-    float rk = uRoofOn * min(1.0, uSunSh.w * 1.3);
-    col *= mix(1.0, 0.92, uDay) * (1.0 - uDay * mix(0.4, 0.22, rk) * smoothstep(1800.0, 4300.0, vSim.z));
-    col *= mix(1.0, mix(1.12, 0.55, rsh), rk * uDay);
-    #endif
-    float aisle = step(fract(vBB.x / 1500.0), 0.03);
-    col = mix(col, mix(vec3(0.05), uTrim * 0.3, 0.5) * mix(0.6, 1.0, uDay), aisle);
-    diffuseColor.rgb *= col;
-    // phone lights and camera flashes (more of them in a big moment)
-    #ifdef BB_LEAN
-    float flash = 0.0;
-    #else
-    float flash = step(0.9992 - uExcite * 0.003 - wave * 0.01, bbHash(vec2(seat, row) + floor(uTime * 5.0) * 0.37)) * occupied * (1.0 - tread) * (1.0 - smoothstep(0.5, 1.5, px)) * (1.0 - uDay * (1.0 - uExcite));
-    #endif
-    // a team-coloured light strip along the foot of each walkway, warm step lights up the aisles and
-    // the tunnel mouths lit from the concourse (all mostly for the night)
-    float night = 1.0 - uDay;
-    float wstrip = walk * (1.0 - tread) * smoothstep(0.16, 0.08, f.y) * (1.0 - tunnel);
-    float step_ = aisle * (1.0 - tread) * smoothstep(0.3, 0.15, abs(f.y - 0.25)) * smoothstep(0.8, 0.3, px);
-    vec3 bbEmit = vec3(1.0) * flash * mix(2.5, 1.2, uDay) + col * 0.1 * night
-      + teamC * wstrip * mix(0.5, 2.2, night) * (1.0 + uExcite * 1.5 * step(0.5, fract(uTime * 3.0 + vBB.x / 3000.0)))
-      + vec3(1.0, 0.72, 0.38) * step_ * 1.6 * night
-      + vec3(1.0, 0.82, 0.55) * tunnel * (1.0 - tread) * mix(0.08, 0.9, night);
-    `,
-    { uTime: uT, uExcite: uEx },
-    'uniform float uTime; uniform float uExcite;',
-  );
-  // an LED ribbon facing the pitch, offset o from the wall, its top at z0, lh tall: round the pitch at
-  // the bottom; up between the tiers (or along the crown of a single tier) a tall fascia
-  const leds: THREE.MeshBasicMaterial[] = [];
-  const ribbon = (o0: number, z0: number, lh: number) => {
-    const W = per.length;
-    const lp: number[] = [];
-    const luv: number[] = [];
-    const li: number[] = [];
-    // (u: the arc length along the ribbon itself, so the letters keep their shape round the corners)
-    const ul = [0];
-    for (let i = 1; i < W; i++) {
-      const [ax, ay, anx, any] = per[i - 1];
-      const [bx, by, bnx, bny] = per[i];
-      const ro = R + o0 - 10;
-      ul.push(ul[i - 1] + Math.hypot(bx + bnx * ro - ax - anx * ro, by + bny * ro - ay - any * ro));
-    }
-    for (let j = 0; j <= 1; j++)
-      for (let i = 0; i < W; i++) {
-        const [x, y, nx, ny] = per[i];
-        lp.push(x + nx * (R + o0 - 10), y + ny * (R + o0 - 10), z0 - lh + j * lh);
-        luv.push(ul[i], j);
-      }
-    // (none of it through the goals: the housings take that space)
-    const inGoal = (i: number) => Math.abs(lp[i * 3]) < ARENA.GOAL_W + 300 && Math.abs(lp[i * 3 + 1]) > ARENA.Y && z0 - lh < ARENA.GOAL_H + 120;
-    for (let i = 0; i < W - 1; i++) if (!inGoal(i) && !inGoal(i + 1)) li.push(i, i + 1, i + W, i + 1, i + W + 1, i + W);
-    const lg = new THREE.BufferGeometry();
-    lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
-    lg.setAttribute('uv', new THREE.Float32BufferAttribute(luv, 2));
-    lg.setIndex(li);
-    const lm = ledMaterial(uT, uEx, lh);
-    leds.push(lm);
-    grp.add(new THREE.Mesh(lg, lm));
-  };
-  const strings: [number, number][] = [];
-  for (const [o0, z0, o1, z1] of tiers) {
-    const pos: number[] = [];
-    const nrm: number[] = [];
-    const uv: number[] = [];
-    const idx: number[] = [];
-    const W = per.length;
-    // real rows: a tread to sit on, a riser up to the next (the crowd is drawn on the risers, which
-    // face the pitch); each riser one row high in v, so the shader's rows land on them
-    const rows = Math.max(4, Math.round((z1 - z0) / ROW_RISE));
-    const rise = (z1 - z0) / rows;
-    const run = (o1 - o0) / rows;
-    // u: arc length along the middle of the tier, so seats keep their size round the corners
-    const om = (o0 + o1) / 2;
-    const us = [0];
-    for (let i = 1; i < W; i++) {
-      const [ax, ay, anx, any] = per[i - 1];
-      const [bx, by, bnx, bny] = per[i];
-      us.push(us[i - 1] + Math.hypot(bx + bnx * (R + om) - ax - anx * (R + om), by + bny * (R + om) - ay - any * (R + om)));
-    }
-    // a strip round the bowl between two (offset, z) points, its v running v0 → v1
-    const strip = (oa: number, za: number, ob: number, zb: number, va: number, vb: number, riser: boolean, tilt?: [number, number]) => {
-      const base = pos.length / 3;
-      for (const [o, z, v] of [[oa, za, va], [ob, zb, vb]])
-        for (let i = 0; i < W; i++) {
-          const [x, y, nx, ny] = per[i];
-          pos.push(x + nx * (R + o), y + ny * (R + o), z);
-          if (tilt) nrm.push(-nx * tilt[0], -ny * tilt[0], tilt[1]);
-          else nrm.push(riser ? -nx : 0, riser ? -ny : 0, riser ? 0 : 1);
-          uv.push(us[i], v);
-        }
-      for (let i = 0; i < W - 1; i++) idx.push(base + i, base + i + W, base + i + 1, base + i + 1, base + i + W, base + i + W + 1);
-    };
-    if (chromebook()) {
-      // Chromebook mode: the tier one smooth slope (two triangles a segment, not four a row): the
-      // shader draws the rows of seats and people on it by v, all as risers
-      const L = Math.hypot(o1 - o0, z1 - z0);
-      strip(o0, z0, o1, z1, 0, rows * ROW_H, true, [(z1 - z0) / L, (o1 - o0) / L]);
-    } else
-      for (let k = 0; k < rows; k++) {
-        const o = o0 + k * run;
-        const z = z0 + k * rise;
-        // (a tread carries its row's v all across; the shader tells treads from risers by their normal)
-        strip(o, z, o + run, z, k * ROW_H, k * ROW_H, false);
-        strip(o + run, z, o + run, z + rise, k * ROW_H, (k + 1) * ROW_H, true);
-      }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setIndex(idx);
-    const m = new THREE.Mesh(g, mat);
-    grp.add(m);
-    ribbon(o0, z0, z0 > 600 ? 560 : 120);
-    // (draped across the front of the board along each tier's foot, and along the tier's top)
-    strings.push([o0 - 45, z0 - 15], [o1 - 20, z1 + 70]);
-  }
-  // fairy lights strung round the bowl (shown for the winter arena)
-  const fairy = fairyLights(per, strings, uT);
-  fairy.visible = false;
-  grp.add(fairy);
-  if (count === 1) ribbon(backO - 30, backZ + 380, 420);
-  // under the stands: a dark concourse wall so nothing shows through the gaps
-  const back: number[] = [];
-  const bi: number[] = [];
-  const W = per.length;
-  for (let j = 0; j <= 1; j++)
-    for (let i = 0; i < W; i++) {
-      const [x, y, nx, ny] = per[i];
-      back.push(x + nx * (R + backO), y + ny * (R + backO), j ? backZ : -200);
-    }
-  for (let i = 0; i < W - 1; i++) bi.push(i, i + 1, i + W, i + 1, i + W + 1, i + W);
-  const bg = new THREE.BufferGeometry();
-  bg.setAttribute('position', new THREE.Float32BufferAttribute(back, 3));
-  bg.setIndex(bi);
-  bg.computeVertexNormals();
-  const backM = new THREE.MeshStandardMaterial({ color: 0x0b0d14, roughness: 1, side: THREE.DoubleSide });
-  grp.add(new THREE.Mesh(bg, backM));
-  // the concourse floor between the glass and the first tier
-  const floorM = new THREE.MeshStandardMaterial({ color: 0x090b10, roughness: 0.95 });
-  const fl = new THREE.Mesh(new THREE.PlaneGeometry(26000, 30000), floorM);
-  fl.position.z = -6;
-  grp.add(fl);
-  grp.userData.theme = (day: number, concourse: number, winter = false) => {
-    for (const l of leds) l.userData.winter(winter);
-    grp.userData.leds = leds;
-    fairy.visible = winter;
-    backM.color.set(0x0b0d14).lerp(new THREE.Color(concourse), day);
-    floorM.color.set(0x090b10).lerp(new THREE.Color(concourse).multiplyScalar(1.1), day);
-  };
-  return grp;
-}
-
-/** strings of fairy lights round the bowl: bulbs every 55 cm, sagging between hangers every 9 m,
- * warm white with red, green, gold and blue among them, twinkling; bright at night, a soft glow by day */
-function fairyLights(per: number[][], strings: [number, number][], uT: { value: number }): THREE.Points {
-  const pos: number[] = [];
-  const col: number[] = [];
-  const seed: number[] = [];
-  const pal = [
-    [1.0, 0.78, 0.45],
-    [1.0, 0.78, 0.45],
-    [1.0, 0.2, 0.15],
-    [0.25, 1.0, 0.35],
-    [1.0, 0.7, 0.1],
-    [0.3, 0.55, 1.0],
-  ];
-  for (const [o, z] of strings) {
-    let along = 0;
-    let n = 0;
-    for (let i = 1; i < per.length; i++) {
-      const [ax, ay, anx, any] = per[i - 1];
-      const [bx, by, bnx, bny] = per[i];
-      const A = [ax + anx * (R + o), ay + any * (R + o)];
-      const B = [bx + bnx * (R + o), by + bny * (R + o)];
-      const L = Math.hypot(B[0] - A[0], B[1] - A[1]);
-      for (let d = (55 - (along % 55)) % 55; d < L; d += 55) {
-        const t = d / L;
-        const a = along + d;
-        // (the drape: down between the hangers)
-        const sag = Math.sin(((a % 900) / 900) * Math.PI) * 90;
-        // (none across the goal ends' lower tier, where the housings sit)
-        const x = A[0] + (B[0] - A[0]) * t;
-        const y = A[1] + (B[1] - A[1]) * t;
-        pos.push(x, y, z - sag);
-        const c = pal[n++ % pal.length];
-        col.push(c[0], c[1], c[2]);
-        seed.push(Math.random());
-      }
-      along += L;
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 1));
-  const uH = { value: 900 };
-  const m = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    vertexColors: true,
-    uniforms: { uT, uDay, uH },
-    vertexShader: `uniform float uT; uniform float uDay; uniform float uH; attribute float seed; varying vec3 vC; varying float vA;
-      void main(){
-        vC = color;
-        float tw = 0.65 + 0.35 * sin(uT * (1.5 + seed * 2.5) + seed * 40.0);
-        vA = tw * mix(3.2, 0.9, uDay);
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        gl_Position = projectionMatrix * mv;
-        gl_PointSize = clamp(0.32 * projectionMatrix[1][1] * uH / -mv.z, 2.0, 18.0);
-      }`,
-    fragmentShader: `varying vec3 vC; varying float vA;
-      void main(){ float r = length(gl_PointCoord - 0.5) * 2.0; if (r > 1.0) discard;
-        float g = exp(-r * r * 9.0) + exp(-r * r * 2.5) * 0.25;
-        gl_FragColor = vec4(mix(vC, vec3(1.0), exp(-r * r * 25.0) * 0.6) * g * vA, 1.0); }`,
-  });
-  const p = new THREE.Points(g, m);
-  p.frustumCulled = false;
-  p.renderOrder = 7;
-  const vs = new THREE.Vector2();
-  p.onBeforeRender = (rd) => {
-    uH.value = rd.getDrawingBufferSize(vs).y * 0.5;
-  };
-  return p;
-}
-
-/** a scrolling LED board: original sponsor-free slogans, taking turns with a light show (team
- * chevrons sweeping round from each end, a gold chase) and strobing in team colours in a big moment */
-/** a line on the LED boards: coloured runs of text set side by side */
 export type BoardItem = [string, string][];
 
 /** every LED board round the bowl shows the same thing: one canvas, uploaded once when it changes (each
  * board's texture is a clone sharing it, with its own repeat) */
 const boardTexs: THREE.Texture[] = [];
 let boardSay: (items: BoardItem[]) => void = () => {};
-let boardWinter: (w: boolean) => void = () => {};
 let boardSource: THREE.CanvasTexture | null = null;
 function ledBoard(): THREE.CanvasTexture {
   if (boardSource) return boardSource;
@@ -2244,28 +1959,7 @@ function ledBoard(): THREE.CanvasTexture {
   const CW = 4096;
   const x = c.getContext('2d')!;
   x.scale(BS, BS);
-  const flake = (cx: number) => {
-    x.save();
-    x.translate(cx, 32);
-    x.strokeStyle = '#bfe4ff';
-    x.lineWidth = 3;
-    x.lineCap = 'round';
-    for (let a = 0; a < 3; a++) {
-      x.rotate(Math.PI / 3);
-      x.beginPath();
-      x.moveTo(-16, 0);
-      x.lineTo(16, 0);
-      for (const e of [-1, 1]) {
-        x.moveTo(e * 10, 0);
-        x.lineTo(e * 15, -5);
-        x.moveTo(e * 10, 0);
-        x.lineTo(e * 15, 5);
-      }
-      x.stroke();
-    }
-    x.restore();
-  };
-  const board = (items: BoardItem[], flakes: boolean) => {
+  const board = (items: BoardItem[]) => {
     x.fillStyle = '#05060a';
     x.fillRect(0, 0, CW, 64);
     x.font = 'italic 900 40px "Titillium Web", Arial, sans-serif';
@@ -2283,35 +1977,29 @@ function ledBoard(): THREE.CanvasTexture {
         px += x.measureText(t).width;
       }
       px += 110;
-      // between items: a snowflake on the winter boards, a diamond otherwise
+      // between items: a diamond
       if (px - 55 < CW - 20) {
-        if (flakes) flake(px - 55);
-        else {
-          x.fillStyle = '#3a4258';
-          x.beginPath();
-          x.moveTo(px - 55, 22);
-          x.lineTo(px - 45, 32);
-          x.lineTo(px - 55, 42);
-          x.lineTo(px - 65, 32);
-          x.closePath();
-          x.fill();
-        }
+        x.fillStyle = '#3a4258';
+        x.beginPath();
+        x.moveTo(px - 55, 22);
+        x.lineTo(px - 45, 32);
+        x.lineTo(px - 55, 42);
+        x.lineTo(px - 65, 32);
+        x.closePath();
+        x.fill();
       }
       k++;
     }
   };
   const W = '#e8f0ff', B = '#3d8bff', O = '#ff8a2a';
   const standing: BoardItem[] = [[['BOOSTBALL', W]], [['ROCKET-POWERED CAR SOCCER', B]], [['BLUE', B], [' VS ', W], ['ORANGE', O]]];
-  // (Frostpeak's boards: the winter cup)
-  const standingWinter: BoardItem[] = [[['FROSTPEAK WINTER CUP', '#e8f4ff']], [['BOOSTBALL', '#7cc8ff']], [['BLUE', B], [' VS ', W], ['ORANGE', O]]];
   let live: BoardItem[] = [];
-  let isWinter = false;
   let key = '';
   const redraw = () => {
-    const k = JSON.stringify([live, isWinter]);
+    const k = JSON.stringify(live);
     if (k === key) return false;
     key = k;
-    board(live.length ? live : isWinter ? standingWinter : standing, isWinter);
+    board(live.length ? live : standing);
     return true;
   };
   redraw();
@@ -2321,10 +2009,6 @@ function ledBoard(): THREE.CanvasTexture {
   t.anisotropy = 8;
   const bump = () => {
     for (const x of boardTexs) x.needsUpdate = true;
-  };
-  boardWinter = (w) => {
-    isWinter = w;
-    if (redraw()) bump();
   };
   boardSay = (items) => {
     live = items;
@@ -2338,7 +2022,6 @@ function ledMaterial(uT: { value: number }, uEx: { value: number }, h: number): 
   const t = ledBoard().clone();
   boardTexs.push(t);
   const m = new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1.6, 1.6, 1.6), side: THREE.DoubleSide });
-  m.userData.winter = (w: boolean) => boardWinter(w);
   /** what the boards say (the game's news); empty: the standing words */
   m.userData.say = (items: BoardItem[]) => boardSay(items);
   m.onBeforeCompile = (sh) => {
@@ -2380,77 +2063,6 @@ function ledMaterial(uT: { value: number }, uEx: { value: number }, h: number): 
   return m;
 }
 
-/** light rings over the stands and the beams they throw */
-function lights(): THREE.Group {
-  const g = new THREE.Group();
-  const lampG = new THREE.BoxGeometry(260, 60, 120);
-  const lampM = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 9, 9.5) });
-  const housingM = new THREE.MeshStandardMaterial({ color: 0x1a1d24, roughness: 0.6, metalness: 0.7 });
-  const trussM = new THREE.MeshStandardMaterial({ color: 0x2a2f3a, roughness: 0.5, metalness: 0.8 });
-  const { p: per } = perimeter(0, 900);
-  const beamM = beamMaterial(0.035);
-  g.userData.beam = beamM;
-  const lamps = new THREE.InstancedMesh(lampG, lampM, per.length);
-  const housings = new THREE.InstancedMesh(new THREE.BoxGeometry(300, 90, 160), housingM, per.length);
-  const m4 = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const off = 6900;
-  const dummy = new THREE.Object3D();
-  const zL = 6400;
-  for (let i = 0; i < per.length; i++) {
-    const [x, y, nx, ny] = per[i];
-    const px = x + nx * off;
-    const py = y + ny * off;
-    const dir = new THREE.Vector3(-px, -py, -zL).normalize();
-    dummy.position.set(px, py, zL);
-    dummy.up.set(0, 0, 1);
-    dummy.lookAt(0, 0, 0);
-    q.copy(dummy.quaternion);
-    m4.compose(new THREE.Vector3(px, py, zL), q, new THREE.Vector3(1, 1, 1));
-    lamps.setMatrixAt(i, m4);
-    m4.compose(new THREE.Vector3(px + nx * 40, py + ny * 40, zL + 20), q, new THREE.Vector3(1, 1, 1));
-    housings.setMatrixAt(i, m4);
-    if (i % 2 === 0) {
-      // a beam cone toward the pitch
-      const L = Math.hypot(px, py, zL) * 0.75;
-      const cone = new THREE.ConeGeometry(800, L, 24, 1, true);
-      cone.translate(0, -L / 2, 0);
-      const beam = new THREE.Mesh(cone, beamM);
-      beam.position.set(px, py, zL);
-      beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
-      beam.renderOrder = 8;
-      g.add(beam);
-    }
-  }
-  g.add(lamps, housings);
-  g.userData.theme = (t: TimeLook) => {
-    lampM.color.setScalar(t.floods ? 9 - 5 * t.day : 1.6).b *= 1.05;
-    // (the beams are one merged mesh by now: mergeStatic below)
-    // (Chromebook mode: no shafts, a lot of see-through overdraw for an integrated GPU)
-    for (const b of g.children) if ((b as THREE.Mesh).material === beamM) b.visible = t.floods && !chromebook();
-    beamM.uniforms.uK.value = 0.08 + 0.62 * (1 - t.day);
-  };
-  // the roof ring and its trusses
-  const ringPts: number[] = [];
-  for (const [x, y, nx, ny] of perimeter(0, 600).p) ringPts.push(x + nx * (off + 200), y + ny * (off + 200));
-  for (let i = 0; i < ringPts.length / 2 - 1; i++) {
-    const ax = ringPts[i * 2];
-    const ay = ringPts[i * 2 + 1];
-    const bx = ringPts[i * 2 + 2];
-    const by = ringPts[i * 2 + 3];
-    const L = Math.hypot(bx - ax, by - ay);
-    for (const z of [zL + 160, zL + 520]) {
-      const t = new THREE.Mesh(new THREE.BoxGeometry(L + 30, 40, 40), trussM);
-      t.position.set((ax + bx) / 2, (ay + by) / 2, z);
-      t.rotation.z = Math.atan2(by - ay, bx - ax);
-      g.add(t);
-    }
-  }
-  // (every beam one draw, every truss bar one draw: ~70 draws -> 2)
-  mergeStatic(g);
-  return g;
-}
-
 /** a floodlight's shaft through the air: brightest at the lamp, soft at its edges (facing ratio),
  * gone before the pitch, with dust drifting through it. uK is how much shows (night most) */
 function beamMaterial(k: number): THREE.ShaderMaterial {
@@ -2480,118 +2092,8 @@ function beamMaterial(k: number): THREE.ShaderMaterial {
   });
 }
 
-/** open-air floodlights: four masts at the corners, each with a bank of lamps aimed at the centre spot */
-function masts(tall: number): THREE.Group {
-  const g = new THREE.Group();
-  const lampM = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 9, 9.5) });
-  const steelM = new THREE.MeshStandardMaterial({ color: 0x8a9099, roughness: 0.45, metalness: 0.8 });
-  const darkM = new THREE.MeshStandardMaterial({ color: 0x1a1d24, roughness: 0.6, metalness: 0.7 });
-  const beamM = beamMaterial(0.04);
-  g.userData.beam = beamM;
-  const beams: THREE.Mesh[] = [];
-  const cx = ARENA.X + (tall > 6000 ? 6200 : 3400);
-  const cy = ARENA.Y + (tall > 6000 ? 4200 : 2200);
-  for (const sx of [-1, 1])
-    for (const sy of [-1, 1]) {
-      const x = sx * cx;
-      const y = sy * cy;
-      // a tapering lattice column (as a slim box) on a footing
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(70, 150, tall, 6), steelM);
-      col.rotation.x = Math.PI / 2;
-      col.position.set(x, y, tall / 2);
-      g.add(col);
-      // the head: a grid of lamps in a frame, tilted down at the centre
-      const head = new THREE.Group();
-      head.position.set(x, y, tall + 300);
-      head.up.set(0, 0, 1);
-      head.lookAt(0, 0, -tall * 0.4);
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(1500, 700, 80), darkM);
-      frame.position.z = -50;
-      head.add(frame);
-      const lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(150, 110, 40), lampM, 32);
-      const m4 = new THREE.Matrix4();
-      let k = 0;
-      for (let r = 0; r < 4; r++) for (let c = 0; c < 8; c++) lamps.setMatrixAt(k++, m4.makeTranslation(-610 + c * 175, -240 + r * 160, 10));
-      head.add(lamps);
-      g.add(head);
-      const dir = new THREE.Vector3(-x, -y, -tall).normalize();
-      const L = Math.hypot(x, y, tall) * 0.8;
-      const cone = new THREE.ConeGeometry(1600, L, 24, 1, true);
-      cone.translate(0, -L / 2, 0);
-      const beam = new THREE.Mesh(cone, beamM);
-      beam.position.set(x, y, tall + 300);
-      beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
-      beam.renderOrder = 8;
-      beams.push(beam);
-      g.add(beam);
-    }
-  g.userData.theme = (t: TimeLook) => {
-    lampM.color.setScalar(t.floods ? 9 - 5 * t.day : 1.6).b *= 1.05;
-    for (const b of beams) b.visible = t.floods && !chromebook();
-    beamM.uniforms.uK.value = 0.1 + 0.6 * (1 - t.day);
-  };
-  return g;
-}
-
-/** the roof: a canopy ring over the upper tier, ribbed underneath, open over the pitch */
-function roof(): THREE.Mesh {
-  const { p: per } = perimeter(0, 400, 10);
-  const rings: [number, number][] = [
-    [5600, 6650],
-    [6400, 6900],
-    [8200, 7350],
-    [9800, 7500],
-  ];
-  const pos: number[] = [];
-  const uv: number[] = [];
-  const idx: number[] = [];
-  const W = per.length;
-  let u = 0;
-  const us = [0];
-  for (let i = 1; i < W; i++) {
-    u += Math.hypot(per[i][0] - per[i - 1][0], per[i][1] - per[i - 1][1]);
-    us.push(u);
-  }
-  rings.forEach(([o, z], j) => {
-    for (let i = 0; i < W; i++) {
-      const [x, y, nx, ny] = per[i];
-      pos.push(x + nx * (R + o), y + ny * (R + o), z);
-      uv.push(us[i], j);
-    }
-  });
-  for (let j = 0; j < rings.length - 1; j++)
-    for (let i = 0; i < W - 1; i++) {
-      const a = j * W + i;
-      idx.push(a, a + W, a + 1, a + 1, a + W, a + W + 1);
-    }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide });
-  simPatch(
-    mat,
-    /* glsl */ `
-    float rib = smoothstep(0.88, 0.95, abs(fract(vBB.x / 900.0) - 0.5) * 2.0);
-    float edge = 1.0 - smoothstep(0.0, 0.08, vBB.y);
-    vec3 col = mix(vec3(0.05, 0.055, 0.065), uTrim, uDay);
-    col *= 0.75 + 0.25 * rib;
-    diffuseColor.rgb *= col;
-    float tw = smoothstep(-3000.0, 3000.0, vSim.y);
-    vec3 teamC = mix(vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}), vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)}), tw);
-    // rows of downlights under the canopy, lit after dark
-    float lx = fract(vBB.x / 450.0) - 0.5;
-    float ly = fract(vBB.y * 2.0 + 0.25) - 0.5;
-    float lamp = smoothstep(0.14, 0.06, length(vec2(lx, ly * 0.5))) * step(0.12, vBB.y);
-    vec3 bbEmit = teamC * edge * mix(2.0, 0.8, uDay) + col * 0.12 * uDay + vec3(1.0, 0.93, 0.8) * lamp * (1.0 - uDay) * 2.4;
-    `,
-  );
-  return new THREE.Mesh(g, mat);
-}
-
-/** the screens at each end, drawn from a canvas */
-function screens(): { group: THREE.Group; draw: (s: [number, number], clock: string, t: number, excite: number) => void } {
+/** the scoreboards' picture (score, clock, GOAL!), drawn on a canvas; the worlds hang the boards */
+function screens(): { tex: THREE.Texture; draw: (s: [number, number], clock: string, t: number, excite: number) => void } {
   // (Chromebook mode: the canvas at half size and no mipmaps: the clock re-uploads it every second,
   // and a full-size upload was a visible hitch on a small GPU)
   const lean = chromebook();
@@ -2607,18 +2109,6 @@ function screens(): { group: THREE.Group; draw: (s: [number, number], clock: str
   if (lean) {
     tex.generateMipmaps = false;
     tex.minFilter = THREE.LinearFilter;
-  }
-  const g = new THREE.Group();
-  const scrM = new THREE.MeshBasicMaterial({ map: tex, color: new THREE.Color(1.5, 1.5, 1.5), fog: false });
-  const frameM = new THREE.MeshStandardMaterial({ color: 0x15171d, roughness: 0.5, metalness: 0.8 });
-  for (const s of [-1, 1]) {
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(4200, 1575), scrM);
-    scr.rotation.x = Math.PI / 2;
-    if (s < 0) scr.rotation.y = Math.PI;
-    scr.position.set(0, s * (ARENA.Y + 5600), 5000);
-    const fr = new THREE.Mesh(new THREE.BoxGeometry(4400, 120, 1775), frameM);
-    fr.position.set(0, s * (ARENA.Y + 5680), 5000);
-    g.add(scr, fr);
   }
   let last = '';
   let prevSc = '';
@@ -2670,7 +2160,7 @@ function screens(): { group: THREE.Group; draw: (s: [number, number], clock: str
     x.fillText('BOOSTBALL', 512, 70);
     tex.needsUpdate = true;
   };
-  return { group: g, draw };
+  return { tex, draw };
 }
 
 /** the centre logo on the pitch */
@@ -2702,165 +2192,10 @@ function centreLogo(): THREE.Mesh {
   return m;
 }
 
-/** flags on poles round the rim of the bowl, waving over the top row in the two teams' colours
- * (gold and white over halfway), seen against the sky from every seat */
-function flags(uT: { value: number }, count: 1 | 2): THREE.Group {
-  const grp = new THREE.Group();
-  const { p: per, len } = perimeter(0, 200, 12);
-  const backO = count === 2 ? 7000 : 3800;
-  const backZ = count === 2 ? 4700 : 2200;
-  const pos: number[] = [];
-  const col: number[] = [];
-  const nrm: number[] = [];
-  const fuv: number[] = [];
-  const idx: number[] = [];
-  const poles: THREE.BufferGeometry[] = [];
-  const total = len[len.length - 1];
-  const N = Math.round(total / (count === 2 ? 1500 : 1250));
-  const FW = 820;
-  const FH = 520;
-  const top = backZ + 1500;
-  let j = 0;
-  for (let f = 0; f < N; f++) {
-    const at = (f / N) * total;
-    while (j < len.length - 2 && len[j + 1] < at) j++;
-    const [x0, y0, nx, ny] = per[j];
-    const x = x0 + nx * (R + backO + 60);
-    const y = y0 + ny * (R + backO + 60);
-    // the flag streams along the bowl
-    const tx = -ny;
-    const ty = nx;
-    const c = Math.abs(y) < 1400 ? (f % 2 ? new THREE.Color(1.0, 0.78, 0.15) : new THREE.Color(0.95, 0.96, 1.0)) : y < 0 ? new THREE.Color(0.06, 0.32, 1.0) : new THREE.Color(1.0, 0.36, 0.04);
-    const base = pos.length / 3;
-    const SX = 10;
-    const SZ = 5;
-    for (let b = 0; b <= SZ; b++)
-      for (let a = 0; a <= SX; a++) {
-        const u = a / SX;
-        const v = b / SZ;
-        pos.push(x + tx * u * FW, y + ty * u * FW, top - FH + v * FH);
-        col.push(c.r, c.g, c.b);
-        nrm.push(nx, ny, 0);
-        fuv.push(u, v, f);
-      }
-    for (let b = 0; b < SZ; b++)
-      for (let a = 0; a < SX; a++) {
-        const i = base + b * (SX + 1) + a;
-        idx.push(i, i + 1, i + SX + 1, i + 1, i + SX + 2, i + SX + 1);
-      }
-    const pole = new THREE.CylinderGeometry(9, 14, top - backZ + 120, 6, 1).rotateX(Math.PI / 2).translate(x, y, (top + backZ) / 2 + 20);
-    poles.push(pole.deleteAttribute('uv'));
-    poles.push(new THREE.SphereGeometry(22, 8, 6).translate(x, y, top + 90).deleteAttribute('uv'));
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-  g.setAttribute('fuv', new THREE.Float32BufferAttribute(fuv, 3));
-  g.setIndex(idx);
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0, side: THREE.DoubleSide });
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uT = uT;
-    Object.assign(sh.uniforms, { uDay });
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uT;\nattribute vec3 fuv;\nvarying vec3 vF;')
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vF = fuv;
-        // a wave running out from the pole, growing toward the free end
-        float ph = fuv.z * 1.7;
-        float wv = sin(uT * 5.5 + ph - fuv.x * 7.0) * 0.7 + sin(uT * 8.3 + ph * 1.3 - fuv.x * 11.0 + fuv.y * 2.0) * 0.3;
-        transformed += normal * wv * fuv.x * 70.0;
-        transformed.z -= fuv.x * fuv.x * 60.0;`,
-      );
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uDay;\nvarying vec3 vF;')
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        // a white chevron and a hem along the edge
-        float chev = 1.0 - smoothstep(0.06, 0.09, abs(abs(vF.y - 0.5) * 1.1 - (vF.x - 0.35)));
-        float hem = step(vF.y, 0.07) + step(0.93, vF.y);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95), clamp(chev + hem, 0.0, 1.0) * 0.9);
-        // (lit from the stadium at night: never dark against the sky)
-        vec3 flagGlow = diffuseColor.rgb * mix(0.35, 0.08, uDay);`,
-      )
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += flagGlow;');
-  };
-  m.customProgramCacheKey = () => 'bbflags';
-  const fl = new THREE.Mesh(g, m);
-  fl.castShadow = false;
-  grp.add(fl);
-  const pm = new THREE.Mesh(mergeGeometries(poles), new THREE.MeshStandardMaterial({ color: 0xc8ccd4, roughness: 0.35, metalness: 0.85 }));
-  grp.add(pm);
-  return grp;
-}
-
-/** searchlights behind the stands sweeping the sky in the teams' colours and neon: they come up
- * with the evening and the excitement */
-function searchlights(count: 1 | 2): { group: THREE.Group; update: (t: number, day: number, ex: number) => void } {
-  const grp = new THREE.Group();
-  const backO = count === 2 ? 7400 : 4200;
-  const z = count === 2 ? 4900 : 2500;
-  const geo = new THREE.CylinderGeometry(1500, 60, 40000, 24, 1, true).translate(0, 20000, 0).rotateX(Math.PI / 2);
-  const cols = [new THREE.Color(0.2, 0.5, 1.6), new THREE.Color(1.6, 0.55, 0.12), new THREE.Color(1.3, 0.25, 1.2), new THREE.Color(0.25, 1.3, 1.4)];
-  const beams: { m: THREE.Mesh; mat: THREE.ShaderMaterial; ph: number; base: THREE.Vector2 }[] = [];
-  const pts: [number, number][] = [];
-  for (let k = 0; k < 10; k++) {
-    const a = (k / 10) * Math.PI * 2 + 0.31;
-    const ex = Math.cos(a) * (ARENA.X + R + backO);
-    const ey = Math.sin(a) * (ARENA.Y + R + backO);
-    pts.push([ex, ey]);
-  }
-  pts.forEach(([x, y], k) => {
-    const mat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      fog: false,
-      uniforms: { uC: { value: cols[(y < 0 ? 0 : 1) + (k % 3 === 2 ? 2 : 0)].clone() }, uK: { value: 0 } },
-      vertexShader: `varying float vL; varying vec3 vN; varying vec3 vV; void main(){ vL = position.z / 40000.0; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform vec3 uC; uniform float uK; varying float vL; varying vec3 vN; varying vec3 vV;
-        void main(){ float f = pow(abs(dot(normalize(vN), normalize(vV))), 2.0); float a = (0.25 + f) * pow(1.0 - clamp(vL, 0.0, 1.0), 2.0) * uK; gl_FragColor = vec4(uC * a, a); }`,
-    });
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    m.frustumCulled = false;
-    m.renderOrder = 4;
-    grp.add(m);
-    // a lamp head
-    const head = new THREE.Mesh(new THREE.CylinderGeometry(70, 90, 120, 12).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: (mat.uniforms.uC.value as THREE.Color).clone().multiplyScalar(2.5) }));
-    head.position.set(x, y, z);
-    grp.add(head);
-    beams.push({ m, mat, ph: k * 1.7, base: new THREE.Vector2(x, y).normalize() });
-  });
-  const q = new THREE.Quaternion();
-  const d = new THREE.Vector3();
-  const up = new THREE.Vector3(0, 0, 1);
-  return {
-    group: grp,
-    update(t, day, ex) {
-      const k = (1 - Math.min(1, day * 1.15)) * 0.22 + ex * 0.14 + 0.01;
-      for (const b of beams) {
-        // lean out over the stands and sweep side to side, crossing overhead now and then
-        const sw = Math.sin(t * 0.35 + b.ph) * 0.9;
-        const lean = 0.62 + 0.22 * Math.sin(t * 0.23 + b.ph * 1.3);
-        const ox = -(b.base.x * Math.cos(sw) - b.base.y * Math.sin(sw));
-        const oy = -(b.base.x * Math.sin(sw) + b.base.y * Math.cos(sw));
-        d.set(ox * Math.sin(lean), oy * Math.sin(lean), Math.cos(lean)).normalize();
-        b.m.quaternion.copy(q.setFromUnitVectors(up, d));
-        b.mat.uniforms.uK.value = k;
-      }
-    },
-  };
-}
-
-/** snow falling (Frostpeak): two layers of flakes. One rides with the camera, a box of air some 30 m
+/** snow falling: two layers of flakes. One rides with the camera, a box of air some 30 m
  * across wrapped round it (so it's always snowing right in front of the lens: big soft flakes close
  * in, drifting past, streaming by when the car's quick); the other fills the whole bowl, so the far
- * stands and the peaks are seen through it. Each flake falls, flutters, and is carried on the wind
+ * trees and the peaks are seen through it. Each flake falls, flutters, and is carried on the wind
  * and its gusts; all of it in the vertex shader. Lit as the sky lights them, by the floodlights at
  * night (they glitter in the beams). */
 function snowfall(uT: { value: number }, lean: boolean): THREE.Group {
@@ -2956,13 +2291,198 @@ function snowfall(uT: { value: number }, lean: boolean): THREE.Group {
   return grp;
 }
 
+/** the LED ribbon round the foot of the glass, facing the pitch (none across the goals' mouths, nor
+ * where the city's goal armour stands: past the stretch `clear` cm either side of each goal) */
+function ribbon(uT: { value: number }, uEx: { value: number }, z0: number, lh: number, clear: number): { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial } {
+  const { p: per, len } = perimeter(6, chromebook() ? 500 : 250, chromebook() ? 8 : 12);
+  const W = per.length;
+  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+  for (let j = 0; j <= 1; j++)
+    for (let i = 0; i < W; i++) {
+      const [x, y, nx, ny] = per[i];
+      pos.push(x + nx * (R + 6), y + ny * (R + 6), z0 + j * lh);
+      uv.push(len[i], j);
+    }
+  const out = (i: number) => Math.abs(pos[i * 3 + 1]) > ARENA.Y - 400 && Math.abs(pos[i * 3]) < clear;
+  for (let i = 0; i < W - 1; i++) if (!out(i) && !out(i + 1)) idx.push(i, i + 1, i + W, i + 1, i + W + 1, i + W);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  const mat = ledMaterial(uT, uEx, lh);
+  // (seen from the pitch only: from a camera out past the glass it isn't there, like the walls)
+  mat.side = THREE.BackSide;
+  return { mesh: new THREE.Mesh(g, mat), mat };
+}
+
+/**
+ * The city's goal armour: a curved wall of LED panels standing round each goal just outside the glass,
+ * highest over the crossbar and sweeping down round the corners to nothing along the sides. Chevrons
+ * run across it toward the goal, the team's score is up over the crossbar, a bright edge runs along its
+ * top. One-way like the rest of the walls: from a camera out past it, it isn't there.
+ */
+function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { value: number }): { mesh: THREE.Mesh; score: (n: number) => void } {
+  const { p: per, len } = perimeter(4, 160, 10);
+  const n = per.length - 1;
+  const total = len[n];
+  const o = R + 4;
+  // (the arc length where this goal's centre line crosses the wall)
+  let c0 = 0;
+  for (let i = 0; i < n; i++) {
+    const ya = per[i][1], xa = per[i][0] + per[i][2] * o, xb = per[i + 1][0] + per[i + 1][2] * o;
+    if (Math.sign(ya) === side && Math.abs(per[i][3]) > 0.99 && xa * xb <= 0 && xa !== xb) c0 = len[i] + ((len[i + 1] - len[i]) * xa) / (xa - xb);
+  }
+  const REACH = 6400;
+  const cols: { x: number; y: number; nx: number; ny: number; u: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    let u = len[i] - c0;
+    if (u > total / 2) u -= total;
+    if (u < -total / 2) u += total;
+    if (Math.abs(u) <= REACH) cols.push({ x: per[i][0] + per[i][2] * o, y: per[i][1] + per[i][3] * o, nx: per[i][2], ny: per[i][3], u });
+  }
+  cols.sort((a, b) => a.u - b.u);
+  // the outline of its top: a flat crown over the goal, a step down, a long sweep round the corner
+  const top = (u: number) => {
+    const a = Math.abs(u);
+    const ease = (x: number) => x * x * (3 - 2 * x);
+    if (a < 1500) return 1420;
+    if (a < 2100) return 1420 - 260 * ease((a - 1500) / 600);
+    if (a < 3900) return 1160 - 60 * ((a - 2100) / 1800);
+    return 1100 - 740 * ease(Math.min(1, (a - 3900) / 2450));
+  };
+  const pos: number[] = [], nrm: number[] = [], uv: number[] = [], tz: number[] = [], idx: number[] = [];
+  for (const c of cols)
+    for (const k of [0, 1]) {
+      const T = top(c.u);
+      pos.push(c.x, c.y, k ? T : 345);
+      nrm.push(-c.nx, -c.ny, 0);
+      uv.push(c.u, k ? T : 345);
+      tz.push(T);
+    }
+  for (let i = 0; i < cols.length - 1; i++) {
+    const a = i * 2;
+    idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('aTop', new THREE.Float32BufferAttribute(tz, 1));
+  g.setIndex(idx);
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 128;
+  const x = c.getContext('2d')!;
+  const tex = new THREE.CanvasTexture(c);
+  let shown = -1;
+  const score = (v: number) => {
+    if (v === shown) return;
+    shown = v;
+    x.fillStyle = '#000';
+    x.fillRect(0, 0, 512, 128);
+    x.fillStyle = '#fff';
+    x.font = '800 92px "Unbounded", "Titillium Web", Arial, sans-serif';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillText(String(v), 256, 68);
+    for (const s of [-1, 1])
+      for (let k = 0; k < 3; k++) {
+        const cx = 256 + s * (118 + k * 46);
+        x.beginPath();
+        x.moveTo(cx + s * 16, 30);
+        x.lineTo(cx - s * 12, 64);
+        x.lineTo(cx + s * 16, 98);
+        x.lineTo(cx + s * 32, 98);
+        x.lineTo(cx + s * 4, 64);
+        x.lineTo(cx + s * 32, 30);
+        x.fill();
+      }
+    tex.needsUpdate = true;
+  };
+  score(0);
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: { uTime: uT, uEx, uTeam: { value: team.clone() }, uScoreT: { value: tex } },
+    vertexShader: `attribute float aTop; varying vec2 vB; varying float vTop; varying vec3 vN; varying vec3 vV; varying vec3 vS;
+      void main(){ vB = uv; vTop = aTop; vS = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime, uEx; uniform vec3 uTeam; uniform sampler2D uScoreT;
+      varying vec2 vB; varying float vTop; varying vec3 vN; varying vec3 vV; varying vec3 vS;
+      void main(){
+        // (one-way: gone from behind)
+        if (dot(vN, vV) < 0.0) discard;
+        float a = abs(vB.x), z = vB.y;
+        // (clear of the goal's frame)
+        if (a < ${(ARENA.GOAL_W + GOAL_POST_R + 26).toFixed(1)} && z < ${(ARENA.GOAL_H + GOAL_POST_R + 26).toFixed(1)}) discard;
+        float fw = max(fwidth(vB.x), fwidth(z)) + 0.01;
+        float up = vTop - z;
+        // the panels: leaning joints every 5 m or so, dark metal between
+        float slant = a + (z - 345.0) * 0.45;
+        float pj = abs(fract(slant / 900.0) - 0.5) * 900.0;
+        float joint = smoothstep(438.0 - fw, 442.0, pj);
+        float rim = min(min(up, z - 345.0), 450.0 - pj);
+        float face = smoothstep(26.0, 26.0 + fw, rim);
+        // the lights: a grid of diodes, chevrons marching at the goal
+        vec2 d = vec2(vB.x, z) / 24.0;
+        float dot_ = mix(1.25 * smoothstep(0.5, 0.28, length(fract(d) - 0.5)), 0.6, smoothstep(0.25, 0.8, fw / 24.0));
+        float zq = (floor(d.y) + 0.5) * 24.0, aq = (floor(a / 24.0) + 0.5) * 24.0;
+        float ch = fract((aq - abs(zq - 760.0) * 0.9) / 620.0 + uTime * 0.55);
+        float chev = step(0.52, ch);
+        float sweep = 0.35 + 0.65 * smoothstep(0.52, 1.0, ch);
+        vec3 deep = uTeam * uTeam * 0.22 + uTeam * 0.05;
+        vec3 c = deep + uTeam * chev * sweep * (0.75 + 0.25 * sin(uTime * 2.0));
+        // the score over the crossbar
+        vec2 s = vec2((vB.x * ${(-side).toFixed(1)}) / 1900.0 + 0.5, (z - 800.0) / 475.0);
+        float board = step(0.0, s.x) * step(s.x, 1.0) * step(0.0, s.y) * step(s.y, 1.0);
+        float ink = texture2D(uScoreT, s).r * board;
+        c = mix(c, deep * 0.35, step(a, 1010.0) * step(770.0, z));
+        c = mix(c, mix(uTeam, vec3(1.0), 0.55) * 1.7, ink);
+        // a goal: the whole wall strobes
+        float st = step(0.5, fract(uTime * 5.0 - a / 2600.0));
+        c = mix(c, mix(uTeam, vec3(1.0), 0.1) * (0.2 + 0.95 * st), smoothstep(0.35, 0.7, uEx) * (1.0 - ink));
+        c *= dot_ * 1.7;
+        vec3 frame = vec3(0.022, 0.025, 0.035) * (1.0 + 1.6 * smoothstep(26.0, 0.0, rim));
+        c = mix(frame, c, face * (1.0 - joint));
+        // the bright edge along its top and foot
+        c += uTeam * 3.4 * (smoothstep(11.0 + fw, 11.0, abs(up - 11.0)) + 0.5 * smoothstep(5.0 + fw, 5.0, abs(z - 352.0)));
+        gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  return { mesh: new THREE.Mesh(g, mat), score };
+}
+
+/** the floodlights' shafts, from each mast's lamps toward the middle */
+function shafts(from: THREE.Vector3[]): { group: THREE.Group; mat: THREE.ShaderMaterial } {
+  const group = new THREE.Group();
+  const mat = beamMaterial(0.04);
+  const cones = from.map((p) => {
+    const q = p.clone().multiplyScalar(100);
+    const L = q.length() * 0.8;
+    const c = new THREE.ConeGeometry(1500, L, 24, 1, true);
+    c.translate(0, -L / 2, 0);
+    c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), q.clone().multiplyScalar(-1).normalize()));
+    return c.translate(q.x, q.y, q.z);
+  });
+  const g = cones.length ? mergeGeometries(cones) : null;
+  if (g) {
+    const m = new THREE.Mesh(g, mat);
+    m.renderOrder = 8;
+    group.add(m);
+  }
+  return { group, mat };
+}
+
 export function buildArena(): ArenaView {
   const root = new THREE.Group();
   root.rotation.x = -Math.PI / 2;
   root.scale.setScalar(0.01);
   const uT = { value: 0 };
   const uEx = { value: 0 };
-  root.add(pitch());
+  const lean = chromebook();
+  const field = pitch();
+  root.add(field);
   const turf = grass();
   root.add(turf.group);
   const logo = centreLogo();
@@ -2981,18 +2501,23 @@ export function buildArena(): ArenaView {
   const heatK: Record<number, number> = { [-1]: 0, [1]: 0 };
   const pd = pads();
   root.add(pd.group);
-  // the dressing that changes with the arena: built on first use, then only shown or hidden
-  const standsBy = new Map<number, THREE.Group>();
-  const lightsBy = new Map<string, THREE.Group>();
-  const surroundBy = new Map<MapId, SurroundView | null>();
-  const specBy = new Map<MapId, Spectacle | null>();
-  const rf = roof();
-  root.add(rf);
-  let hidden: [THREE.Object3D, boolean][] | null = null;
   const scr = screens();
-  root.add(scr.group);
+  setScreenTexture(scr.tex);
+  // the boards round the glass: all the way round in the park, up to the goal armour in the city
+  const mouth = ARENA.GOAL_W + GOAL_POST_R + 30;
+  const boards: Record<MapId, { group: THREE.Group; leds: THREE.Material[] }> = { park: { group: new THREE.Group(), leds: [] }, tokyo: { group: new THREE.Group(), leds: [] } };
+  for (const [id, clear] of [['park', mouth], ['tokyo', 4400]] as [MapId, number][]) {
+    const b = ribbon(uT, uEx, 345, 104, clear);
+    boards[id].group.add(b.mesh);
+    boards[id].leds.push(b.mat);
+    root.add(boards[id].group);
+  }
+  const guard = [armour(-1, BLUE, uT, uEx), armour(1, ORANGE, uT, uEx)];
+  for (const a of guard) boards.tokyo.group.add(a.mesh);
+  // the world beyond the walls: built on first use, then only shown or hidden
+  const worlds = new Map<MapId, { view: WorldView; far: SurroundView | null; show: Spectacle | null; beams: ReturnType<typeof shafts> }>();
+  let hidden: [THREE.Object3D, boolean][] | null = null;
   const shellT = sh.userData.uT as { value: number };
-  const lean = chromebook();
   const snow = snowfall(uT, lean);
   snow.visible = false;
   root.add(snow);
@@ -3000,11 +2525,13 @@ export function buildArena(): ArenaView {
   rain.group.visible = false;
   root.add(rain.group);
   leanLit(root);
-  let curMap: MapLook = MAPS.apex;
+  let curMap: MapLook = MAPS.park;
   let curTime: TimeLook = TIMES.day;
   let boardNow: BoardItem[] = [];
   const view: ArenaView = {
     root,
+    movers: [],
+    mirrorHides: [field, turf.group, logo, sh, snow, rain.group],
     setDay(day) {
       view.setLook(day ? TIMES.day : TIMES.night, curMap);
     },
@@ -3027,75 +2554,48 @@ export function buildArena(): ArenaView {
       TH.uSeat.value.setRGB(...th.seat);
       TH.uFrost.value = th.frost;
       TH.uTrim.value.setRGB(...th.trim);
-      TH.uCaus.value = map.surround === 'ocean' ? (t.day > 0.25 ? 0.5 + 0.5 * t.day : 0.12) : 0;
+      TH.uCityK.value = map.id === 'tokyo' ? 1 : 0;
       {
         // (the key light's direction in three's frame → the sim's: x, −z, y)
         const [kx, ky, kz] = t.keyDir;
         const h = Math.hypot(kx, kz) || 1;
         // (no sun's shadow under the grey of rain or a storm)
-        const k = map.surround === 'ocean' || lean || t.disc <= 0 ? 0 : t.id === 'morning' ? 0.9 : t.id === 'sunset' ? 0.55 : t.id === 'day' ? 0.85 : 0;
+        const k = map.id !== 'park' || t.disc <= 0 ? 0 : t.id === 'morning' ? 0.8 : t.id === 'sunset' ? 0.62 : t.id === 'day' ? 0.85 : 0;
         TH.uSunSh.value.set(kx / h, -kz / h, Math.max(0.01, ky) / h, k);
-        TH.uRim.value.set(...((map.tiers === 2 ? [6600, 4300] : [3600, 2000]) as [number, number]));
-        TH.uRoofOn.value = map.roof && map.tiers === 2 ? 1 : 0;
       }
       houseM.color.setRGB(...th.trim).multiplyScalar(0.05 + 0.07 * t.day);
-      for (const [n, g] of standsBy) g.visible = n === map.tiers;
-      let st = standsBy.get(map.tiers);
-      if (!st) {
-        st = stands(uT, uEx, map.tiers);
-        if (!lean) {
-          st.add(flags(uT, map.tiers));
-          const sl = searchlights(map.tiers);
-          st.add(sl.group);
-          st.userData.search = sl.update;
-          const ul = ultras();
-          st.add(ul.group);
-          st.userData.ultras = ul.update;
-        }
-        standsBy.set(map.tiers, st);
-        root.add(st);
-        leanLit(st);
+      for (const [id, b] of Object.entries(boards)) b.group.visible = id === map.id;
+      for (const l of boards[map.id].leds) l.userData.say(boardNow);
+      for (const [id, w] of worlds) for (const g of [w.view.group, w.far?.group, w.show?.group, w.beams.group]) if (g) g.visible = id === map.id;
+      let w = worlds.get(map.id);
+      if (!w) {
+        const v = buildWorld(map.id);
+        const gr = v.group.getObjectByName('ground');
+        if (gr) view.mirrorHides.push(gr);
+        const mv = v.group.getObjectByName('movers');
+        if (mv) view.movers.push(mv);
+        w = { view: v, far: buildSurround(map, lean), show: lean ? null : buildSpectacle(map), beams: shafts(v.beams) };
+        worlds.set(map.id, w);
+        for (const g of [v.group, w.far?.group, w.show?.group, w.beams.group]) if (g) root.add(g);
       }
-      st.userData.theme(t.day, map.concourse, map.theme.frost > 0.5);
-      for (const l of (st.userData.leds ?? []) as THREE.Material[]) l.userData.say(boardNow);
-      const lk = map.lights === 'ring' ? 'ring' : 'masts' + map.tiers;
-      for (const [k, g] of lightsBy) g.visible = k === lk;
-      let li = lightsBy.get(lk);
-      if (!li) {
-        li = map.lights === 'ring' ? lights() : masts(map.tiers === 2 ? 7600 : 4600);
-        lightsBy.set(lk, li);
-        root.add(li);
-        leanLit(li);
-      }
-      li.userData.theme(t);
-      // (the floodlights' beams stand out in thick air: solid shafts in fog, bright in the rain)
-      const bm = li.userData.beam as THREE.ShaderMaterial | undefined;
-      if (bm) bm.uniforms.uK.value *= ({ fog: 1.8, blizzard: 1.6, storm: 1.45, rain: 1.3, snow: 1.2, cloudy: 1.05 } as Record<string, number>)[t.wx ?? ''] ?? 1;
-      rf.visible = map.roof;
-      // the weather: snow (Frostpeak always; heavier in its rain, a blizzard in its storms), or rain
+      w.view.setLook(t, map);
+      w.far?.setLook(t, t.keyDir);
+      // (the floodlights' beams stand out in thick air: solid shafts in fog, bright in the rain;
+      // Chromebook mode: none, a lot of see-through overdraw for an integrated GPU)
+      w.beams.group.visible = t.floods && !lean;
+      w.beams.mat.uniforms.uK.value = (0.06 + 0.5 * (1 - t.day)) * (map.id === 'tokyo' ? 0.5 : 1) * (({ fog: 1.8, blizzard: 1.6, storm: 1.45, rain: 1.3, snow: 1.2, cloudy: 1.05 } as Record<string, number>)[t.wx ?? ''] ?? 1);
+      // the weather: snow (a blizzard's driven sideways on a gale), or rain
       const frosty = map.theme.frost > 0.5;
       snow.visible = frosty;
-      const gale = t.wx === 'blizzard' || (frosty && t.wx === 'storm');
-      // (a steady fall, a heavier one in Frostpeak's rain, a blizzard in a gale: none of them a white-out)
-      (snow.userData.set as (a: number, w: number) => void)(t.wx === 'fog' ? 0.35 : gale ? 1.5 : frosty && t.wx === 'rain' ? 1.15 : 0.8, gale ? 2.2 : frosty && t.wx === 'rain' ? 1.3 : 0.9);
+      const gale = t.wx === 'blizzard';
+      (snow.userData.set as (a: number, w: number) => void)(gale ? 1.5 : 0.8, gale ? 2.2 : 0.9);
       const wet = !frosty && (t.wx === 'rain' || t.wx === 'storm');
       rain.group.visible = wet;
       rain.set(t.wx === 'storm' ? 0.8 : 0.45, t.wx === 'storm' ? 1 : 0);
       TH.uWet.value = !wet ? 0 : t.wx === 'storm' ? 1 : 0.8;
-      for (const [id, sv] of surroundBy) if (sv) sv.group.visible = id === map.id;
-      if (!surroundBy.has(map.id)) {
-        // (Chromebook mode: the scenery round the stadium stays out; the sky and the haze are enough)
-        const sv = lean ? null : buildSurround(map);
-        surroundBy.set(map.id, sv);
-        if (sv) root.add(sv.group);
-      }
-      surroundBy.get(map.id)?.setLook(t, t.keyDir);
-      for (const [id, sp] of specBy) if (sp) sp.group.visible = id === map.id;
-      if (!specBy.has(map.id)) {
-        const sp = lean ? null : buildSpectacle(map);
-        specBy.set(map.id, sp);
-        if (sp) root.add(sp.group);
-      }
+    },
+    bake(r) {
+      worlds.get(curMap.id)?.view.bake(r);
     },
     flash(k) {
       rain.uFlash.value = k;
@@ -3105,8 +2605,8 @@ export function buildArena(): ArenaView {
       heatHot = dir ? 0.6 + 0.4 * k : 0;
     },
     showroom(on) {
-      // (everything but the pitch, its grass and the scenery: hidden, then put back as it was)
-      const bowl: THREE.Object3D[] = [sh, goals[-1], goals[1], pd.group, rf, scr.group, snow, rain.group, ...standsBy.values(), ...lightsBy.values(), ...[...specBy.values()].filter((x): x is Spectacle => !!x).map((x) => x.group)];
+      // (the pitch and the world round it stay; the walls, goals and pads go, then come back as they were)
+      const bowl: THREE.Object3D[] = [sh, goals[-1], goals[1], pd.group, snow, rain.group, ...Object.values(boards).map((b) => b.group), ...[...worlds.values()].map((w) => w.beams.group)];
       if (on) {
         if (!hidden) hidden = bowl.map((o) => [o, o.visible] as [THREE.Object3D, boolean]);
         for (const o of bowl) o.visible = false;
@@ -3120,20 +2620,21 @@ export function buildArena(): ArenaView {
     },
     banner(items) {
       boardNow = items;
-      for (const st of standsBy.values()) for (const l of (st.userData.leds ?? []) as THREE.Material[]) l.userData.say(items);
+      for (const b of Object.values(boards)) for (const l of b.leds) l.userData.say(items);
     },
     update(t, padT, excite, score, clock) {
       uT.value = t;
       TH.uClock.value = t;
-      surroundBy.get(curMap.id)?.update?.(t);
-      specBy.get(curMap.id)?.update(t, curTime.day);
-      standsBy.get(curMap.tiers)?.userData.search?.(t, curTime.day, excite);
-      standsBy.get(curMap.tiers)?.userData.ultras?.(t, curTime.day, excite);
-      const bm = lightsBy.get(curMap.lights === 'ring' ? 'ring' : 'masts' + curMap.tiers)?.userData.beam as THREE.ShaderMaterial | undefined;
-      if (bm) bm.uniforms.uT.value = t;
+      const w = worlds.get(curMap.id);
+      const fresh = t - flashT < 4.5 && flashSide ? -flashSide : 0;
+      w?.view.update(t, excite, fresh);
+      w?.show?.update(t, curTime.day);
+      if (w) w.beams.mat.uniforms.uT.value = t;
       shellT.value = t;
       uEx.value = excite;
       scr.draw(score, clock, t, excite);
+      guard[0].score(score[0]);
+      guard[1].score(score[1]);
       if (lastScore && (score[0] > lastScore[0] || score[1] > lastScore[1])) {
         // blue scores in the orange net (+y), orange in the blue one
         const blue = score[0] > lastScore[0];
