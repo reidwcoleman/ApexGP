@@ -53,7 +53,14 @@ export function crateGeo(): THREE.BufferGeometry {
   for (let s = 0; s < 4; s++) g.at(0, 0.65, 0, (s * Math.PI) / 2).at(0, 0, 0.76, 0, 0, Math.PI / 4).box(-0.26, -0.26, -0.02, 0.26, 0.26, 0.02, { l: 'plain', c: 0xffd27a, glow: 0.7 }).end().end();
   return ink(g);
 }
+const stuff = new Map<string, THREE.BufferGeometry>();
+/** (one of each: every log on the ground is the same log) */
 export function stuffGeo(kind: string): THREE.BufferGeometry {
+  let q = stuff.get(kind);
+  if (!q) stuff.set(kind, (q = makeStuff(kind)));
+  return q;
+}
+function makeStuff(kind: string): THREE.BufferGeometry {
   const g = new Geo();
   if (kind === 'pennant') g.box(-0.02, 0, -0.02, 0.02, 1.25, 0.02, BR).box(0.02, 0.75, -0.01, 0.66, 1.2, 0.01, { l: 'cloth', c: 0xff6b35, glow: 0.6, sway: 0.4 });
   else if (kind === 'wood') for (const [x, y] of [[-0.1, 0.07], [0.1, 0.07], [0, 0.2]]) g.at(x, y, -0.28, 0, Math.PI / 2).cyl(0, 0, 0, 0.085, 0.08, 0.56, 8, { l: 'bark', c: 0xa9744a }).end().at(x, y, 0.281, 0, Math.PI / 2).cyl(0, 0, 0, 0.07, 0.07, 0.005, 8, { l: 'wood', c: 0xe8c08a }).end();

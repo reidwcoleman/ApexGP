@@ -65,7 +65,7 @@ export class World {
   private propP = new Map<string, Pool>();
   private sails: THREE.Object3D[] = [];
   effects!: Effects;
-  private swift: Swift | null = null;
+  swift: Swift | null = null;
   private due: Pool[] = [];
   private reachN = -1;
   private reachM = 0;
@@ -503,6 +503,7 @@ export class World {
       c.y = Math.min(cam.position.y, focus.y + 6);
       const z = SUN, x = new THREE.Vector3(0, 1, 0).cross(z).normalize(), y = new THREE.Vector3().crossVectors(z, x);
       const a = Math.round(c.dot(x) / tex) * tex, b = Math.round(c.dot(y) / tex) * tex, e = c.dot(z);
+      Pool.patch.x.copy(x), Pool.patch.y.copy(y), (Pool.patch.a = a), (Pool.patch.b = b), (Pool.patch.half = 46 + 14);
       this.sun.target.position.set(0, 0, 0).addScaledVector(x, a).addScaledVector(y, b).addScaledVector(z, e);
       this.sun.position.copy(this.sun.target.position).addScaledVector(z, 130);
     } else this.sun.position.copy(SUN).multiplyScalar(100);
@@ -545,11 +546,17 @@ export class World {
       for (const p of due) p.update(cam.position, P, size(p), this.sun.castShadow ? 40 : 0);
     }
     this.still.sift();
-    if (this.swift) { if (n % 20 === 0) this.swift.sweep(this.scene); this.swift.ready(); }
+    if (this.swift) { if (n % 20 === 0 && !this.trying) this.swift.sweep(this.scene); this.swift.ready(); }
     this.force = false;
     void dt;
   }
   force = true;
+  /** (while the game tries everything on, behind the loading screen: each thing is drawn the ordinary way, or that way is met first in play) */
+  trying = false;
+  /** the shapes anyone may put up, ready before they're wanted */
+  readyPieces() {
+    for (const skin of ['bwood', 'bstone', 'bmetal']) for (const kind of ['wall', 'floor', 'ramp', 'cone'] as const) this.poolOf({ kind, skin, v: 'solid' } as Piece);
+  }
   /** (the lighter mode's rounds: what the last survey faced, whether another's wanted, how far round this one is) */
   private eyed = [0, 0, 1];
   private want = true;

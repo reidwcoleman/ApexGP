@@ -33,6 +33,8 @@ export class Ways {
     if (co) {
       this.mid = [co.x, co.z];
       for (let i = 0; i < 192; i++) { const a = (i / 192) * Math.PI * 2, r = 1 + 0.12 * Math.sin(a * 3); this.rail.push({ x: co.x + Math.cos(a) * 56 * r, y: co.y + 11.2 + 8 * Math.sin(a * 2 + 0.6) + 4 * Math.sin(a * 5), z: co.z + Math.sin(a) * 44 * r }); }
+      // (at its two lowest it goes a little into the rise of the ground: whoever's riding skims over the grass there, and isn't drawn through it)
+      for (const q of this.rail) q.y = Math.max(q.y, isl.heightAt(q.x, q.z) + 0.12);
     }
     for (const p of POIS) {
       // the bell stands in the open, as near the middle as there is room
@@ -190,7 +192,8 @@ export function sail(s: Skiff, S: Solids, isl: Island, dt: number, i: { mx: numb
   const low = b.y < g + 0.5;
   b.vy += (low && b.vy < 6 ? (g - b.y) * 150 - b.vy * 19 : -20) * dt;
   b.y += b.vy * dt;
-  if (b.y < g - 0.4) (b.y = g - 0.4), (b.vy = Math.max(0, b.vy));
+  // (the springs are slower than a steep hill: past this much the ground lifts it)
+  if (b.y < g - 0.12) (b.y = g - 0.12), (b.vy = Math.max(0, b.vy));
   s.pitch = damp(s.pitch, low ? -Math.atan2(g0 - g1, 2.8) - thr * 0.018 - (s.boost ? 0.02 : 0) : -clamp(b.vy * 0.03, -0.35, 0.35), 9, dt);
   s.roll = damp(s.roll, clamp(-s.turn * f * 0.0022, -0.06, 0.06) + (low ? Math.atan2(side(1) - side(-1), 2) : 0), 8, dt);
   return b.wall;

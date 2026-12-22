@@ -135,7 +135,23 @@ export class Swift {
       r.info.render.calls++;
       r.info.render.triangles += (n / 3) * s.count;
     }
+    if (this.hosts.size && h.mat === this.hosts.keys().next().value) this.stock(gl);
     gl.bindVertexArray(was);
+  }
+  /** how many shapes to hand the chip in each picture, ahead of their being wanted: a new place then has nothing to send but where things stand */
+  ahead = 1;
+  private stocked: { list: Slab[]; n: number }[] = [];
+  private stock(gl: WebGL2RenderingContext) {
+    if (this.stocked.length !== this.hosts.size) this.stocked = [...this.hosts.values()].map((h) => ({ list: h.list, n: 0 }));
+    let k = this.ahead;
+    for (const q of this.stocked) while (k > 0 && q.n < q.list.length) {
+      const g = q.list[q.n++].geo;
+      if (this.at.has(g.index as THREE.BufferAttribute)) continue;
+      gl.bindVertexArray(null);
+      for (const a of Object.values(g.attributes)) if (!(a as unknown as { isInstancedBufferAttribute?: boolean }).isInstancedBufferAttribute) this.buffer(gl, a as THREE.BufferAttribute, gl.ARRAY_BUFFER);
+      this.buffer(gl, g.index as THREE.BufferAttribute, gl.ELEMENT_ARRAY_BUFFER);
+      k--;
+    }
   }
   private fill(gl: WebGL2RenderingContext, s: Slab) {
     s.fresh = false;

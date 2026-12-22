@@ -1555,12 +1555,15 @@ export class Match {
       if (!a.alive || !a.bot || !a.mine || !this.think) continue;
       this.tend(a, dt);
       // those far from the player think and step less often, in longer strides
-      const far = v ? Math.hypot(a.b.x - v.b.x, a.b.z - v.b.z) : 0, slow = this.thrift, every = a.air ? 2 + slow * 2 : far > 260 ? 6 + slow * 3 : far > 130 ? 4 + slow * 2 : far > 70 ? 2 + slow * 2 : far > 35 ? 1 + slow : [1, 1, 2, 3][slow];
+      const far = v ? Math.hypot(a.b.x - v.b.x, a.b.z - v.b.z) : 0, slow = this.thrift;
+      let every = a.air ? 2 + slow * 2 : far > 260 ? 6 + slow * 3 : far > 130 ? 4 + slow * 2 : far > 70 ? 2 + slow * 2 : far > 35 ? 1 + slow : [1, 1, 2, 3][slow];
+      // (a car covers half a metre a picture: whoever's driving one near enough to be seen has to keep at it)
+      if (a.ride && a.seat === 0 && far < 150) every = far < 40 ? 1 : 2;
       a.owed += dt;
       if ((this.frame + a.id) % every) continue;
       const d = Math.min(a.owed, 0.25), i = this.think(a, d);
       a.owed = 0;
-      for (let q = 0, n = Math.ceil(d / (slow > 1 && far > 130 ? 0.1 : 0.05)); q < n; q++) this.move(a, i, d / n);
+      for (let q = 0, n = Math.ceil(d / (slow > 1 && far > 130 && !a.ride ? 0.1 : 0.05)); q < n; q++) this.move(a, i, d / n);
       this.hands(a, i, d);
       a.at = this.t;
     }
