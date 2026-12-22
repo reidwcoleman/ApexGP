@@ -23,7 +23,7 @@ def put(part, o, mat, col=(.5, .5, .5, .5), ang=38, sub=0, bev=0, uv=None, xf=No
     if uv: # (centre, across, up, width, height)
         ce, a, u, w, h = uv; Q = P - np.array(ce, np.float32); U[..., 0] = (Q @ np.array(a, np.float32)) / w + .5; U[..., 1] = (Q @ np.array(u, np.float32)) / h + .5
     PARTS.setdefault(part, []).append((P, N, np.full(n, M[mat], np.int32), c, U)); bpy.data.objects.remove(o)
-BLK, SOFT, GREY, ALU, RED = (.016, .016, .017, .5), (.022, .022, .023, .72), (.07, .07, .072, .45), (.55, .55, .54, .32), (.42, .03, .015, .5)
+BLK, SOFT, GREY, ALU, RED = (.016, .016, .017, .5), (.034, .032, .031, .72), (.07, .07, .072, .45), (.55, .55, .54, .32), (.42, .03, .015, .5)
 def grid(fn, us, vs, thick=0.): # a sheet of points fn(u, v)
     V, F = [], []; nv = len(vs)
     for u in us:
@@ -119,7 +119,7 @@ for sx in (-1, 1):
     pil = [V3((sx * .705, .74, .875)), V3((sx * .672, .60, .955)), V3((sx * .628, .42, 1.055)), V3((sx * .580, .25, 1.142)), V3((sx * .545, .10, 1.196)), V3((sx * .528, -.10, 1.226)), V3((sx * .522, -.40, 1.225)), V3((sx * .530, -.75, 1.175)), V3((sx * .565, -1.05, 1.04))]; fxs = [spline([(i, p[k]) for i, p in enumerate(pil)]) for k in range(3)]; path = [V3([q(t) for q in fxs]) for t in lin(0, 8, 60)]; put('fix', tube([(p, V3((-sx * .8, -.2, -.5))) for p in path], [(math.cos(a) * .030, math.sin(a) * .017) for a in lin(0, 2 * math.pi * 17 / 18, 18)]), 'suede', SOFT, 60)
     put('fix', tube([(p + V3((sx * .026, .006, .006)), V3((-sx, 0, -.3))) for p in path], [(-.012, -.004), (.012, -.004), (.012, .005), (-.012, .005)]), 'plastic')
     b = [V3((sx * .715, -.62, .93)), V3((sx * .640, -.64, 1.08)), V3((sx * .535, -.66, 1.20))]; put('fix', tube([(p, V3((-sx, .2, 0))) for p in b], [(math.cos(a) * .075, math.sin(a) * .018) for a in lin(0, 2 * math.pi * 15 / 16, 16)]), 'suede', SOFT, 60)
-    put('fix', prism(rrect(sx * .27, .085, .30, .115, .02), 'z', 0, .014, .005), 'suede', SOFT, xf=Matrix.Translation((0, .0, 1.196)) @ Matrix.Rotation(math.radians(-7), 4, 'X'))
+    put('fix', prism(rrect(sx * .27, .045, .30, .085, .02), 'z', .006, .018, .005), 'suede', SOFT, xf=Matrix.Translation((0, .0, 1.196)) @ Matrix.Rotation(math.radians(-7), 4, 'X'))
 def roof(x, t): y = .150 - 1.15 * t; e = x / .54; return (x, y - .03 * e * e * (1 - t), 1.219 + .034 * math.sin(math.pi * min(1, .12 + t * .95)) - .022 * e * e - .10 * max(0, t - .72))
 put('fix', grid(roof, lin(-.545, .545, 24), lin(0, 1, 24), .01), 'suede', SOFT, 60); put('fix', tube([V3((x, .158 - .03 * (x / .54) ** 2, 1.212 - .022 * (x / .54) ** 2)) for x in lin(-.55, .55, 30)], [(math.cos(a) * .020, math.sin(a) * .013) for a in lin(0, 2 * math.pi * 13 / 14, 14)]), 'suede', SOFT, 60)
 put('fix', prism(rrect(0, .02, .17, .13, .03), 'z', 1.202, 1.228, .006), 'gen', GREY)
@@ -131,6 +131,9 @@ for x, w in ((DX - .07, .045), (DX + .03, .06)): put('fix', prism(rrect(x, 0, w,
 put('fix', K.fuse([K.capsule((-.095, .205, 1.112), (.095, .205, 1.112), .034, .034)], .004, 6, .5, 1500), 'gloss', BLK, xf=Matrix.Translation((0, .222, 1.112)) @ Matrix.Rotation(math.radians(-13), 4, 'Z') @ Matrix.Diagonal((1.0, .55, .9, 1)) @ Matrix.Translation((0, -.205, -1.112)))
 MA = Matrix.Translation((0, .1835, 1.112)) @ Matrix.Rotation(math.radians(-13), 4, 'Z') @ Matrix.Rotation(math.radians(4), 4, 'X'); put('fix', prism(rrect(0, 0, .236, .055, .024, 8), 'y', -.0025, .004), 'mirror', uv=(tuple(MA @ V3((0, 0, 0))), tuple((MA.to_3x3() @ V3((1, 0, 0)))), tuple((MA.to_3x3() @ V3((0, 0, 1)))), .236, .055), xf=MA); put('fix', prism(rrect(0, 0, .244, .063, .027, 8), 'y', -.0015, .02, .003), 'gloss', BLK, xf=MA)
 put('fix', tube([V3((0, .215, 1.13)), V3((0, .215, 1.17)), V3((0, .19, 1.20))], [(math.cos(a) * .012, math.sin(a) * .010) for a in lin(0, 5.8, 14)]), 'plastic')
+for sx in (-1, 1): # door mirrors: a shell on a foot, the glass turned to the driver
+    MB = Matrix.Translation((sx * .905, .47, .945)) @ Matrix.Rotation(math.radians(16 if sx < 0 else 30), 4, 'Z') @ Matrix.Rotation(math.radians(2), 4, 'X'); put('fix', K.fuse([K.capsule((-.055, .035, 0), (.055, .035, 0), .056, .056), K.capsule((-.050, .060, 0), (.050, .060, 0), .040, .040)], .005, 7, .5, 2200), 'gloss', BLK, xf=MB); put('fix', prism(rrect(0, 0, .176, .108, .040, 8), 'y', -.026, .010, .003), 'gloss', BLK, xf=MB)
+    put('fix', prism(rrect(0, 0, .160, .092, .033, 8), 'y', -.0275, -.024), 'mirror', uv=(tuple(MB @ V3((sx * -.11, 0, 0))), tuple(MB.to_3x3() @ V3((1, 0, 0))), tuple(MB.to_3x3() @ V3((0, 0, 1))), .40, .125), xf=MB); put('fix', tube([V3((sx * .86, .52, .895)), V3((sx * .80, .56, .885)), V3((sx * .735, .60, .88))], [(math.cos(a) * .030, math.sin(a) * .014) for a in lin(0, 5.8, 14)]), 'gloss', BLK)
 # seats: hugging shells
 def seat(cx):
     c = K.capsule; L = []
@@ -192,7 +195,7 @@ put('driver', K.fuse(c, .010, 6, .5, 5000), 'cloth', (.035, .037, .042, .9), 180
 J = {'parts': {}}; buf = bytearray(); cab = np.concatenate([q[0] for k in ('fix', 'seats') for q in PARTS[k]]); T = tree_of(cab)
 for k, L in PARTS.items():
     A = [np.concatenate([q[i] for q in L]) for i in range(5)]; tr = T if k in ('fix', 'seats', 'driver') else tree_of(A[0]); v, ix, nv, ni = pack(A, tr, None, .30 if k in ('fix', 'seats', 'driver') else .06); J['parts'][k] = dict(off=len(buf), v=nv, i=ni); buf += v + ix; print('PART', k, nv, ni // 3)
-J['dials'] = dict(c=[-GC.x, GC.z, GC.y], w=.44, h=.165); J['wheel'] = [-DX, .795, .262]; J['eye'] = [-DX, 1.075, -.34]
+J['dials'] = dict(c=[-GC.x, GC.z, GC.y], w=.44, h=.165); J['wheel'] = [-DX, .795, .262]; J['eye'] = [-DX, 1.092, -.40]
 open(f'{OUT}/cockpit.binz', 'wb').write(gzip.compress(bytes(buf), 9)); json.dump(J, open(f'{OUT}/cockpit.json', 'w')); print('BYTES', len(buf), os.path.getsize(f'{OUT}/cockpit.binz'))
 if VIEW:
     sc = bpy.context.scene; cols = dict(leather=(.03, .03, .032), suede=(.045, .045, .048), stitch=(.5, .16, .04), carbon=(.03, .03, .035), gauge=(.7, .7, .7), screen=(.1, .3, .4), mirror=(.5, .7, .8), glove=(.05, .05, .055), cloth=(.06, .06, .07), chrome=(.8, .8, .8), genm=(.4, .4, .4), gloss=(.01, .01, .01))

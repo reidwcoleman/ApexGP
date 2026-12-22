@@ -30,8 +30,8 @@ in vec3 vP, vN, vL, vW; in vec4 vC; in vec2 vUv; flat in int vM; in float vA; un
 void main() {
   vec3 N = normalize(vN), V = normalize(cameraPosition - vP), Ng = N; if (!gl_FrontFacing) N = -N; vec3 T = normalize(vec3(uRoad.z, 0., uRoad.w)); float vis = skyVis(vP, vL.y + .4), ao = vA; int k = vM; float dc = distance(vP, cameraPosition), near = 1. - smoothstep(9., 26., dc);
   vec3 c = vec3(.02), em = vec3(0.), F0 = vec3(.04); float rough = .5, coat = 0., met = 0.; bool glass = false; float gap = 1.;
-  // from the driver's seat only the bonnet and the door mirrors are the outside car's business
-  if (uCut > .5 && !(vL.z > .86 || (abs(vL.x) > .80 && vL.y > .74 && vL.z > .30))) discard;
+  // from the driver's seat only the bonnet is the outside car's business
+  if (uCut > .5 && vL.z < .86) discard;
   if (k == 0) {
     vec3 pq = vL * 620.; float fl = h21(floor(pq.xy) + floor(pq.z) * 7.), face = pow(sat(dot(Ng, V)), 1.6); vec3 orange = vec3(vn(vL.zy * 95.) - .5, vn(vL.xz * 95. + 4.) - .5, vn(vL.xy * 95. + 9.) - .5) * near; N = normalize(N + mat3(uCar) * orange * .006);
     float sparkle = step(.93, fl) * near * pow(sat(dot(N, V)), 3.) * (1. - smoothstep(3., 8., dc)); c = mix(uPaint2, uPaint, face) * (1. + (fl - .5) * .22 * uFinish.x * near * (1. - smoothstep(4., 10., dc)) + sparkle * .5 * uFinish.x); met = uFinish.x * .55; rough = uFinish.y; coat = 1.;
