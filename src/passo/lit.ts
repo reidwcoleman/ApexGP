@@ -64,6 +64,9 @@ export const url = (p: string) => B + p;
 /** every file comes through here: a server that stumbles is asked again, four times over about 6 s */
 export async function get(p: string): Promise<Response> { for (let k = 0; ; k++) { let why = ''; try { const r = await fetch(url(p), k ? { cache: 'reload' } : undefined); if (r.ok) return r; why = String(r.status); } catch (e) { why = String(e); } if (k >= 4) throw new Error(`${p}: ${why}`); await new Promise((r) => setTimeout(r, 400 * 2 ** k * (.7 + Math.random() * .6))); } }
 export async function bitmap(p: string, flip = false) { const r = await get(p); if (!r.ok) throw new Error(`${p}: ${r.status}`); return createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none', imageOrientation: flip ? 'flipY' : 'none' }); }
+/** a picture every place uses, fetched once and kept */
+const kept = new Map<string, Promise<THREE.Texture>>();
+export function shared(p: string, o: { srgb?: boolean; wrap?: boolean; aniso?: number } = {}) { let t = kept.get(p); if (!t) { kept.set(p, t = texture(p, o)); t.catch(() => kept.delete(p)); } return t; }
 export async function texture(p: string, o: { srgb?: boolean; wrap?: boolean; aniso?: number } = {}) { const t = new THREE.Texture(await bitmap(p)); t.flipY = false; t.colorSpace = o.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.wrapS = t.wrapT = o.wrap ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = o.aniso ?? 4; t.premultiplyAlpha = false; t.needsUpdate = true; return t; }
 /** several tiles of one size as one array texture */
 export async function textureArray(ps: string[], srgb: boolean, aniso = 8, size = 1024) {

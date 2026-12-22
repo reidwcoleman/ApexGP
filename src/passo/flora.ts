@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U, mat, texture, get } from './lit';
+import { U, mat, shared, get } from './lit';
 import { World, hash, HALF, smooth, ROAD_W, VERGE, vnoise, LAKE } from './world';
 import type { Pick } from './places';
 
@@ -97,7 +97,7 @@ export class Flora {
   constructor(private w: World) {}
 
   async load(tex: { groundC: THREE.Texture; barkC: THREE.Texture; barkN: THREE.Texture }) {
-    const G = this.w.place.green, need = G ? [...new Set([...G.edge, ...G.wood, ...G.bush, ...G.low].map((q) => q[0]))].concat(G.rock ? ['rock_a', 'rock_b', 'rock_c'] : []) : null; const [bin0, info0, bin1, info1, leaf, leafN] = await Promise.all([get('forest/flora.bin').then((r) => r.arrayBuffer()), get('forest/flora.json').then((r) => r.json()), need ? get('forest/plants.bin').then((r) => r.arrayBuffer()) : null, need ? get('forest/plants.json').then((r) => r.json()) : [], texture('forest/leaf_c.webp', { srgb: true, aniso: 4 }), texture('forest/leaf_n.webp', { aniso: 2 })]);
+    const G = this.w.place.green, need = G ? [...new Set([...G.edge, ...G.wood, ...G.bush, ...G.low].map((q) => q[0]))].concat(G.rock ? ['rock_a', 'rock_b', 'rock_c'] : []) : null; const [bin0, info0, bin1, info1, leaf, leafN] = await Promise.all([get('forest/flora.bin').then((r) => r.arrayBuffer()), get('forest/flora.json').then((r) => r.json()), need ? get('forest/plants.bin').then((r) => r.arrayBuffer()) : null, need ? get('forest/plants.json').then((r) => r.json()) : [], shared('forest/leaf_c.webp', { srgb: true, aniso: 4 }), shared('forest/leaf_n.webp', { aniso: 2 })]);
     const u = { uLeaf: { value: leaf }, uLeafN: { value: leafN }, uBarkC: { value: tex.barkC }, uBarkN: { value: tex.barkN }, uGroundC: { value: tex.groundC }, uWind: this.wind, uShVP: this.uShVP, uTA: { value: new THREE.Vector3(1, 1, 1) }, uTB: { value: new THREE.Vector3(1, 1, 1) }, uMoss: { value: !G || this.w.place.id === 'spa' ? 1 : this.w.place.kind === 'road' ? 0 : .3 }, uCactus: { value: 0 } };
     const all: [Proto, ArrayBuffer][] = [...(info0 as Proto[]).map((p) => [p, bin0] as [Proto, ArrayBuffer]), ...(info1 as Proto[]).map((p) => [p, bin1!] as [Proto, ArrayBuffer])].filter(([p]) => !need || need.includes(p.id)).sort((a, b) => need ? (a[0].kind === 'tree' ? 0 : 1) - (b[0].kind === 'tree' ? 0 : 1) : 0);
     this.mat = mat({ name: 'flora', vs: FLORA_VS, fs: FLORA_FS, u, side: THREE.DoubleSide });
