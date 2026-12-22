@@ -1,32 +1,41 @@
 import * as THREE from 'three';
-import { F1, roomAt, STAIR, type Building, type Opening, type Room } from './building.ts';
-import { armMat, type ArmPart, type Key, type Mats } from './look.ts';
-import { CELL, GONE, hash, HIGH, LOW, SKIN, STUDS, STUD_W, WHOLE, type Panel, type V3 } from './panels.ts';
+import { atlas, PAD, TPM, type Atlas } from './atlas.ts';
+import { F1, roomAt, type Building, type Opening, type Room, type Skin } from './building.ts';
+import { armMat, LOW as PLAIN, mat, still, type ArmPart, type Mats } from './look.ts';
+import { CELL, GONE, hash, HIGH, LOW, SKIN, STUDS, WHOLE, type Panel, type V3 } from './panels.ts';
 import { plankAt, PLANKS, type Boards } from './space.ts';
 
 /**
  * The building as it is drawn, made from the same grids it is solid by. Each panel is its own few meshes, one a material,
  * built again when something is knocked out of it. A cell beside a hole gets a torn outline, and the cut shows the white
- * core of the board and the studs behind.
+ * core of the board and the studs behind. Skirtings, rails and cornices run only where there is still wall behind them.
  */
 
-const col = (h: string) => new THREE.Color(h);
-const WHITE = col('#e9e5da'), GYPSUM = col('#dcd8cd'), PINE = col('#c39a63'), TRIM = col('#d9d3c2'), DARKWOOD = col('#4a3020'), BRICK = col('#8e4c36');
+const COLS = new Map<string, THREE.Color>();
+const col = (h: string) => { let c = COLS.get(h); if (!c) COLS.set(h, (c = new THREE.Color(h))); return c; };
+const GYPSUM = col('#dcd8cd'), PINE = col('#c39a63');
+/** the under side of the upper floor, and of the roof */
+const CEIL = [F1 - 0.24, 6.2];
 
 /** loose triangles gathered by material, then made into meshes */
 export class Soup {
-  private readonly m = new Map<string, { p: number[]; n: number[]; c: number[]; i: number[] }>();
+  private readonly m = new Map<string, { p: number[]; n: number[]; c: number[]; l: number[]; i: number[] }>();
+  /** any of it has a place in the baked light */
+  private lm = false;
 
-  /** a flat polygon (corners in order) facing n */
-  poly(key: string, pts: V3[], n: V3, c: THREE.Color) {
+  /** a flat polygon (corners in order) facing n; lm: each corner's place in the baked light */
+  poly(key: string, pts: V3[], n: V3, c: THREE.Color, lm?: [number, number][]) {
     let b = this.m.get(key);
-    if (!b) this.m.set(key, (b = { p: [], n: [], c: [], i: [] }));
+    if (!b) this.m.set(key, (b = { p: [], n: [], c: [], l: [], i: [] }));
     const at = b.p.length / 3;
-    for (const p of pts) {
+    if (lm) this.lm = true;
+    pts.forEach((p, k) => {
       b.p.push(p.x, p.y, p.z);
       b.n.push(n.x, n.y, n.z);
       b.c.push(c.r, c.g, c.b);
-    }
+      // (two is added to a real place: a mesh with none at all reads as nought)
+      b.l.push(lm ? lm[k][0] + 2 : 0, lm ? lm[k][1] + 2 : 0);
+    });
     // wound so that its front is the way n points
     const [p, q, r] = pts;
     const cx = (q.y - p.y) * (r.z - p.z) - (q.z - p.z) * (r.y - p.y), cy = (q.z - p.z) * (r.x - p.x) - (q.x - p.x) * (r.z - p.z), cz = (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
@@ -45,59 +54,115 @@ export class Soup {
     this.poly(key, [v(x0, y0, z1), v(x1, y0, z1), v(x1, y1, z1), v(x0, y1, z1)], v(0, 0, 1), c);
   }
 
+  /** how far each material's list has got, to know afterwards which part of it was whose */
+  marks() { return new Map([...this.m].map(([k, b]) => [k, b.i.length])); }
+
   meshes(mats: Mats): THREE.Mesh[] {
     return [...this.m].map(([k, b]) => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
       g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
+      if (this.lm) g.setAttribute('lm', new THREE.Float32BufferAttribute(b.l, 2));
       g.setIndex(b.i);
-      const mesh = new THREE.Mesh(g, mats[k as Key]);
+      const mesh = new THREE.Mesh(g, mats[k] ?? mats.plain);
+      mesh.name = k;
       mesh.castShadow = mesh.receiveShadow = true;
       return mesh;
     });
   }
 }
 
-const FLOORS: Record<string, [Key, THREE.Color]> = {
-  saleroom: ['parquet', col('#8a5a34')], kitchen: ['slab', col('#8f8a7c')], hall: ['slab', col('#756c5e')], office: ['cloth', col('#4d5a5e')], strongroom: ['conc', col('#8b867c')], loading: ['conc', col('#7d786e')],
-  bathroom: ['slab', col('#a9b3b0')], archive: ['boards', col('#7c5a3a')], bedroom: ['cloth', col('#7d6f6a')],
-};
-const CORRIDOR: [Key, THREE.Color] = ['boards', col('#86603c')];
-
 export class Shell {
   readonly group = new THREE.Group();
-  private readonly parts: { rev: number; meshes: THREE.Mesh[] }[] = [];
+  private readonly parts: { rev: number; meshes: THREE.Mesh[]; out: boolean }[] = [];
   private readonly cuts: [number[], number[], number[]];
   private readonly planks: { up: number; meshes: THREE.Mesh[] }[] = [];
   private readonly b: Building;
   private readonly mats: Mats;
+  readonly at: Atlas;
 
   constructor(b: Building, mats: Mats, props: Map<string, ArmPart>) {
     this.b = b;
+    this.at = atlas(b);
     this.mats = mats;
     const line = (f: (r: Room) => number[]) => [...new Set(b.rooms.flatMap(f))].sort((p, q) => p - q);
     this.cuts = [line((r) => [r.x0, r.x1]), [F1], line((r) => [r.z0, r.z1])];
     this.fixed();
-    const own = armMat(false), leaf = armMat(false);
-    leaf.side = THREE.DoubleSide;
-    for (const p of props.values()) {
-      const m = new THREE.Mesh(p.geo, p.keys.map((k) => (k === 'arm' ? own : k === 'leaf' || k === 'drape' ? leaf : mats[k as Key])));
-      m.castShadow = m.receiveShadow = true;
+    const own = armMat(false), leaf = armMat(false, THREE.DoubleSide), far = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    const water = mat({ vertexColors: true, roughness: 0.08 }), mark = water.onBeforeCompile;
+    // (its alpha says: a mirror. air.ts)
+    if (!PLAIN.on) { water.onBeforeCompile = (q, r) => { mark.call(water, q, r); q.fragmentShader = q.fragmentShader.replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.a = 0.04;'); }; water.customProgramCacheKey = () => 'kp-water'; }
+    const by: Record<string, THREE.Material> = { arm: own, leaf, drape: leaf, far, water };
+    for (const [name, p] of props) {
+      if (name.startsWith('win')) continue; // (hung by the stage, each window its own)
+      let ms = p.keys.map((k) => by[k] ?? mats[k] ?? mats.plain);
+      if (PLAIN.on) ms = this.fewer(p, ms);
+      let m: THREE.Mesh;
+      if (p.at) {
+        // (materials of their own: one shared with what is drawn singly would change its program over and back every frame)
+        ms = ms.map((o) => { const c = o.clone(); c.onBeforeCompile = o.onBeforeCompile; c.customProgramCacheKey = o.customProgramCacheKey; return c; });
+        const q = (m = new THREE.InstancedMesh(p.geo, ms, p.at.length)) as THREE.InstancedMesh, M = new THREE.Matrix4();
+        p.at.forEach(([x, y, z, k, r], i) => q.setMatrixAt(i, M.makeRotationY(r).scale(new THREE.Vector3(k, k, k)).setPosition(x, y, z)));
+        m.frustumCulled = false;
+      } else m = new THREE.Mesh(p.geo, ms);
+      // (only what is near enough to the building for its shadow to fall on it)
+      m.castShadow = !['lake', 'hills', 'terrace'].includes(name);
+      m.receiveShadow = true;
       this.group.add(m);
     }
-    this.update([]);
+    this.all();
+    still(this.group); // (nothing in it ever moves)
+  }
+
+  /** on low, what has no grain worth seeing is all one material, and each material's triangles are put side by side: a draw apiece */
+  private fewer(p: ArmPart, ms: THREE.Material[]) {
+    const same = ms.map((m, k) => (['arm', 'metal', 'cloth', 'plain', 'conc', 'plaster', 'tile'].includes(p.keys[k]) ? this.mats.plain : m)), uniq = [...new Set(same)], ix = p.geo.index!, a = ix.array, out = new (a.constructor as Uint32ArrayConstructor)(a.length), was = p.geo.groups.slice();
+    p.geo.clearGroups();
+    let at = 0;
+    uniq.forEach((m, n) => { const from = at; was.forEach((g) => { if (same[g.materialIndex!] !== m) return; out.set(a.subarray(g.start, g.start + g.count) as Uint32Array, at); at += g.count; }); p.geo.addGroup(from, at - from, n); });
+    p.geo.setIndex(new THREE.BufferAttribute(out, 1));
+    return uniq;
+  }
+
+  /** every wall as it was built, drawn all together: a mesh for each material, and which stretch of it is whose */
+  private bulk: { g: THREE.BufferGeometry; full: ArrayLike<number> }[] = [];
+  private readonly mine: { n: number; at: number; count: number }[][] = [];
+  private all() {
+    const s = new Soup(), ends: Map<string, number>[] = [];
+    this.b.panels.all.forEach((p, k) => { this.panel(p, s); ends[k] = s.marks(); this.parts[k] = { rev: p.rev, meshes: [], out: false }; });
+    const ms = this.keep(s), n = new Map(ms.map((m, i) => [m.name, i]));
+    this.bulk = ms.map((m) => ({ g: m.geometry, full: (m.geometry.index!.array as Uint32Array).slice() }));
+    ends.forEach((e, k) => { this.mine[k] = [...e].map(([key, to]) => ({ n: n.get(key)!, at: (k ? ends[k - 1].get(key) : 0) ?? 0, count: to - ((k ? ends[k - 1].get(key) : 0) ?? 0) })).filter((r) => r.count); });
+  }
+  /** a wall comes out of the whole, or goes back into it */
+  private out(k: number, out: boolean) {
+    if (this.parts[k].out === out) return;
+    this.parts[k].out = out;
+    for (const { n, at, count } of this.mine[k]) {
+      const { g, full } = this.bulk[n], i = g.index!, a = i.array as Uint32Array;
+      for (let q = at; q < at + count; q++) a[q] = out ? 0 : full[q];
+      i.addUpdateRange(at, count);
+      i.needsUpdate = true;
+    }
+  }
+  /** all of it has been put back as it was built */
+  whole(boards: Boards[]) {
+    this.parts.forEach((q, k) => { this.drop(q.meshes); q.meshes = []; this.out(k, false); q.rev = this.b.panels.all[k].rev; });
+    this.update(boards);
   }
 
   /** build again whatever has changed */
   update(boards: Boards[]) {
     this.b.panels.all.forEach((p, k) => {
       const was = this.parts[k];
-      if (was && was.rev === p.rev) return;
-      this.drop(was?.meshes);
+      if (was.rev === p.rev) return;
+      this.drop(was.meshes);
+      this.out(k, true);
       const s = new Soup();
       this.panel(p, s);
-      this.parts[k] = { rev: p.rev, meshes: this.keep(s) };
+      was.rev = p.rev;
+      was.meshes = this.keep(s);
     });
     boards.forEach((w, k) => {
       const was = this.planks[k];
@@ -126,32 +191,42 @@ export class Shell {
     }
   }
 
+  /** the room one side of a panel looks into, at a spot */
+  private into(p: Panel, side: 1 | -1, u: number, v: number): Room | null {
+    const q = p.point(u, v, side * (p.t / 2 + 0.2)), y = p.ax === 1 ? p.c + side : q.y;
+    const r = roomAt(this.b.rooms, q.x, y, q.z);
+    return r && y > 0 && y < 6.2 ? r : null;
+  }
   /** what one side of a panel is finished in, at a spot */
-  private finish(p: Panel, side: 1 | -1, u: number, v: number): [Key, THREE.Color] {
-    const q = p.point(u, v, side * (p.t / 2 + 0.2));
-    const r = roomAt(this.b.rooms, q.x, p.ax === 1 ? p.c + side * 1 : q.y, q.z);
-    const inside = r && q.y > 0 && q.y < 6.2;
+  private finish(p: Panel, side: 1 | -1, u: number, v: number): Skin {
+    const r = this.into(p, side, u, v), b = this.b;
     if (p.ax === 1) {
-      if (side < 0) return ['ceil', WHITE];
-      if (p.c < 0) return inside ? (FLOORS[r!.name] ?? CORRIDOR) : ['asphalt', col('#5d5a55')];
-      return p.c > 6 ? ['asphalt', col('#54514c')] : (FLOORS[r?.name ?? ''] ?? CORRIDOR);
+      if (side < 0) return r?.over ?? ['ceil', '#e4dfd3'];
+      return p.c > 6 ? b.roof : r?.under ?? b.ground;
     }
-    if (!inside) return ['brick', BRICK];
-    if (r!.name === 'kitchen' || r!.name === 'bathroom') return ['tile', col(r!.tint)];
-    if (r!.name === 'loading') return ['brick', col('#a59d8d')];
-    return ['plaster', col(r!.tint)];
+    if (!r) return b.plinth && v < 0.9 ? b.plinth : b.outside;
+    return r.dado && v - r.floor * F1 < r.dado[0] ? r.dado[1] : r.wall;
+  }
+  /** the heights at which the finish of one side of a wall changes */
+  private levels(p: Panel, side: 1 | -1) {
+    if (p.ax === 1) return this.cuts[2];
+    const out = new Set<number>(this.b.plinth ? [0.9] : []);
+    for (let u = p.u0 + 0.25; u < p.u0 + p.nu * CELL; u += 0.5) { const r = this.into(p, side, u, p.v0 + 0.5); if (r?.dado) out.add(r.floor * F1 + r.dado[0]); }
+    return [...out].sort((a, c) => a - c);
   }
 
   private panel(p: Panel, s: Soup) {
+    for (const o of this.b.openings) if (o.ax === p.ax && Math.abs(o.c - p.c) < 0.01 && o.u0 >= p.u0 - 1e-6 && o.u1 <= p.u0 + p.nu * CELL + 1e-6 && o.v0 >= p.v0 - 1e-6 && o.v1 <= p.v0 + p.nv * CELL + 1e-6) this.frame(o, p, s);
     const h = p.t / 2;
     const N = (k: number): V3 => (p.ax === 0 ? { x: k, y: 0, z: 0 } : p.ax === 1 ? { x: 0, y: k, z: 0 } : { x: 0, y: 0, z: k });
     const Nu = (k: number): V3 => (p.ax === 0 ? { x: 0, y: 0, z: k } : { x: k, y: 0, z: 0 });
     const Nv = (k: number): V3 => (p.ax === 1 ? { x: 0, y: 0, z: k } : { x: 0, y: k, z: 0 });
-    const cu = p.ax === 0 ? this.cuts[2] : this.cuts[0], cv = p.ax === 1 ? this.cuts[2] : [];
+    const cu = p.ax === 0 ? this.cuts[2] : this.cuts[0];
     const split = (a: number, b: number, at: number[]) => [a, ...at.filter((c) => c > a + 1e-6 && c < b - 1e-6), b];
 
     for (const layer of p.kind === 'hard' ? [LOW, HIGH] : [LOW, HIGH]) {
-      const g = layer === LOW ? p.low : p.high, side = (layer === LOW ? -1 : 1) as 1 | -1;
+      const g = layer === LOW ? p.low : p.high, side = (layer === LOW ? -1 : 1) as 1 | -1, cv = this.levels(p, side);
+      const patch = this.at.at[p.id][layer === LOW ? 0 : 1], lm = (u: number, v: number): [number, number] => (!patch ? [-2, -2] : [(patch.x + PAD + (u - p.u0) * TPM) / this.at.w, (patch.y + PAD + (v - p.v0) * TPM) / this.at.h]);
       const face = side * h, back = p.kind === 'hard' ? 0 : side * (h - SKIN);
       const gone = (i: number, j: number) => i >= 0 && j >= 0 && i < p.nu && j < p.nv && g[j * p.nu + i] === GONE;
       const whole = (i: number, j: number) => i >= 0 && j >= 0 && i < p.nu && j < p.nv && g[j * p.nu + i] === WHOLE;
@@ -169,7 +244,7 @@ export class Shell {
         const us = split(u0, u1, cu), vs = split(v0, v1, cv);
         for (let a = 0; a + 1 < us.length; a++) for (let b = 0; b + 1 < vs.length; b++) {
           const [key, c] = this.finish(p, side, (us[a] + us[a + 1]) / 2, (vs[b] + vs[b + 1]) / 2);
-          s.poly(key, [p.point(us[a], vs[b], face), p.point(us[a + 1], vs[b], face), p.point(us[a + 1], vs[b + 1], face), p.point(us[a], vs[b + 1], face)], N(side), c);
+          s.poly(key, [p.point(us[a], vs[b], face), p.point(us[a + 1], vs[b], face), p.point(us[a + 1], vs[b + 1], face), p.point(us[a], vs[b + 1], face)], N(side), col(c), [lm(us[a], vs[b]), lm(us[a + 1], vs[b]), lm(us[a + 1], vs[b + 1]), lm(us[a], vs[b + 1])]);
         }
         if (p.kind !== 'hard') s.poly('plain', [p.point(u0, v0, back), p.point(u1, v0, back), p.point(u1, v1, back), p.point(u0, v1, back)], N(-side), GYPSUM);
       };
@@ -189,7 +264,7 @@ export class Shell {
         const [key, c] = this.finish(p, side, ...mid);
         for (let e = 0; e < 8; e++) {
           const q = ring[e], r = ring[(e + 1) % 8];
-          s.poly(key, [p.point(...mid, face), p.point(...q, face), p.point(...r, face)], N(side), c);
+          s.poly(key, [p.point(...mid, face), p.point(...q, face), p.point(...r, face)], N(side), col(c), [lm(...mid), lm(...q), lm(...r)]);
           s.poly('plain', [p.point(...mid, back), p.point(...q, back), p.point(...r, back)], N(-side), GYPSUM);
         }
         // the thickness of the board where it is broken
@@ -206,20 +281,55 @@ export class Shell {
           if (x < 0 || y < 0 || x >= p.nu || y >= p.nv || p.low[y * p.nu + x] !== 2) continue;
           const u = p.u0 + (Math.max(i, x) + (x === i ? -0 : 0)) * CELL, v = p.v0 + Math.max(j, y) * CELL;
           const a: [number, number] = x === i ? [p.u0 + i * CELL, v] : [u, p.v0 + j * CELL], b: [number, number] = x === i ? [p.u0 + (i + 1) * CELL, v] : [u, p.v0 + (j + 1) * CELL];
-          s.poly(p.kind === 'hard' ? 'plaster' : 'plain', [p.point(...a, -h), p.point(...b, -h), p.point(...b, h), p.point(...a, h)], n, TRIM);
+          s.poly(p.kind === 'hard' ? 'plaster' : 'plain', [p.point(...a, -h), p.point(...b, -h), p.point(...b, h), p.point(...a, h)], n, col(this.b.trim));
         }
       }
-      // the skirting, where there is still wall behind it
-      if (p.ax !== 1) for (let i = 0; i < p.nu; i++) {
-        if (!whole(i, 0)) continue;
-        let e = i;
-        while (e < p.nu && whole(e, 0) && !(e > i && cu.some((c) => Math.abs(p.u0 + e * CELL - c) < 1e-6))) e++;
-        const [key] = this.finish(p, side, p.u0 + ((i + e) / 2) * CELL, p.v0 + 0.05);
-        if (key === 'plaster') {
-          const a = p.point(p.u0 + i * CELL, p.v0, face), b = p.point(p.u0 + e * CELL, p.v0 + 0.14, face + side * 0.018);
-          s.box('plain', [Math.min(a.x, b.x), a.y, Math.min(a.z, b.z)], [Math.max(a.x, b.x), b.y, Math.max(a.z, b.z)], TRIM);
-        }
-        i = e - 1;
+      // skirting, rail and cornice, a run at a time where there is still wall behind them
+      if (p.ax !== 1) {
+        const runs = (v: number, f: (r: Room, u0: number, u1: number) => void) => {
+          const j = Math.min(p.nv - 1, Math.max(0, Math.floor((v - p.v0) / CELL + 1e-6)));
+          for (let i = 0; i < p.nu; i++) {
+            if (!whole(i, j)) continue;
+            const r = this.into(p, side, p.u0 + (i + 0.5) * CELL, v);
+            let e = i + 1;
+            while (e < p.nu && whole(e, j) && !cu.some((c) => Math.abs(p.u0 + e * CELL - c) < 1e-6)) e++;
+            if (r) f(r, p.u0 + i * CELL, p.u0 + e * CELL);
+            i = e - 1;
+          }
+        };
+        const mould = (u0: number, u1: number, y: number, prof: [number, number][], key: string, c: THREE.Color) => {
+          for (let k = 0; k + 1 < prof.length; k++) {
+            const [d0, h0] = prof[k], [d1, h1] = prof[k + 1], l = Math.hypot(d1 - d0, h1 - h0) || 1, out = (h1 - h0) / l, up = -(d1 - d0) / l, m = N(side);
+            s.poly(key, [p.point(u0, y + h0, face + side * d0), p.point(u1, y + h0, face + side * d0), p.point(u1, y + h1, face + side * d1), p.point(u0, y + h1, face + side * d1)], { x: m.x * out, y: up, z: m.z * out }, c);
+          }
+          for (const [u, k] of [[u0, -1], [u1, 1]]) s.poly(key, prof.map(([d, q]) => p.point(u, y + q, face + side * d)), Nu(k), c);
+        };
+        const f = p.v0 > 1 ? 1 : 0;
+        runs(p.v0 + 0.05, (r, u0, u1) => { if (r.skirt) mould(u0, u1, f * F1, [[0.022, 0], [0.022, 0.115], [0.016, 0.13], [0.016, 0.14], [0.006, 0.155], [0, 0.16]], r.dado?.[1][0] === 'wood' ? 'wood' : 'plain', col(r.skirt)); });
+        runs(CEIL[f] - 0.06, (r, u0, u1) => { if (r.crown) mould(u0, u1, CEIL[f], [[0, -0.15], [0.014, -0.146], [0.014, -0.125], [0.024, -0.115], [0.034, -0.08], [0.06, -0.045], [0.092, -0.03], [0.092, -0.018], [0.104, -0.012], [0.104, 0]], 'plain', col(r.crown)); });
+        for (const y of cv) runs(y - 0.02, (r, u0, u1) => { if (r.dado && Math.abs(r.floor * F1 + r.dado[0] - y) < 1e-6) mould(u0, u1, y, [[0, -0.035], [0.012, -0.03], [0.014, -0.012], [0.028, 0], [0.028, 0.012], [0.016, 0.022], [0, 0.026]], r.dado[1][0] === 'wood' ? 'wood' : 'plain', col(r.dado[2])); });
+        // panelling under the rail: a raised field in every bay
+        for (const y of cv) if (y - f * F1 < 1.3) runs(f * F1 + 0.5, (r, u0, u1) => {
+          if (!r.dado || !['wood', 'plain'].includes(r.dado[1][0]) || r.skirt === '' || Math.abs(r.floor * F1 + r.dado[0] - y) > 1e-6) return;
+          const lo = f * F1 + 0.24, hi = y - 0.1, n = Math.max(1, Math.round((u1 - u0) / 0.62)), w = (u1 - u0) / n, c = col(r.dado[1][1]);
+          if (u1 - u0 < 0.36) return;
+          for (let k = 0; k < n; k++) {
+            const a = u0 + k * w + 0.07, e = u0 + (k + 1) * w - 0.07, i0 = Math.floor((a - p.u0) / CELL), i1 = Math.floor((e - p.u0) / CELL);
+            let ok = true;
+            for (let i = i0; i <= i1 && ok; i++) for (const v of [lo, (lo + hi) / 2, hi]) ok &&= whole(i, Math.floor((v - p.v0) / CELL));
+            if (!ok) continue;
+            // a bead round it, sloping in to the flat
+            const o = 0.016, q = 0.02, P = (u: number, v: number, d: number) => p.point(u, v, face + side * d), key = r.dado[1][0];
+            for (const [A, B, C, D, m] of [
+              [P(a, lo, 0), P(e, lo, 0), P(e - q, lo + q, o), P(a + q, lo + q, o), Nv(-1)], [P(a, hi, 0), P(e, hi, 0), P(e - q, hi - q, o), P(a + q, hi - q, o), Nv(1)],
+              [P(a, lo, 0), P(a, hi, 0), P(a + q, hi - q, o), P(a + q, lo + q, o), Nu(-1)], [P(e, lo, 0), P(e, hi, 0), P(e - q, hi - q, o), P(e - q, lo + q, o), Nu(1)],
+            ] as [V3, V3, V3, V3, V3][]) { const z = N(side); s.poly(key, [A, B, C, D], { x: m.x * 0.7 + z.x * 0.7, y: m.y * 0.7, z: m.z * 0.7 + z.z * 0.7 }, c); }
+            for (const [A, B, C, D, m] of [
+              [P(a + q, lo + q, o), P(e - q, lo + q, o), P(e - q * 2, lo + q * 2, 0.003), P(a + q * 2, lo + q * 2, 0.003), Nv(1)], [P(a + q, hi - q, o), P(e - q, hi - q, o), P(e - q * 2, hi - q * 2, 0.003), P(a + q * 2, hi - q * 2, 0.003), Nv(-1)],
+              [P(a + q, lo + q, o), P(a + q, hi - q, o), P(a + q * 2, hi - q * 2, 0.003), P(a + q * 2, lo + q * 2, 0.003), Nu(1)], [P(e - q, lo + q, o), P(e - q, hi - q, o), P(e - q * 2, hi - q * 2, 0.003), P(e - q * 2, lo + q * 2, 0.003), Nu(-1)],
+            ] as [V3, V3, V3, V3, V3][]) { const z = N(side); s.poly(key, [A, B, C, D], { x: m.x * 0.7 + z.x * 0.7, y: m.y * 0.7, z: m.z * 0.7 + z.z * 0.7 }, c); }
+          }
+        });
       }
     }
     if (p.kind !== 'hard') for (const r of p.rects(STUDS)) {
@@ -227,96 +337,77 @@ export class Shell {
       const c = PINE.clone().multiplyScalar(0.8 + hash(Math.round(r.u0 * 10), p.id, 1) * 0.3);
       s.box('wood', [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.min(a.z, b.z)], [Math.max(a.x, b.x), Math.max(a.y, b.y), Math.max(a.z, b.z)], c);
     }
-    void STUD_W;
   }
 
   /** what never changes: frames, stairs, what stands in the rooms, the street */
   private fixed() {
     const s = new Soup();
-    for (const o of this.b.openings) this.frame(o, s);
-    const look: Record<string, [Key | 'plain', string]> = {
-      step: ['boards', '#7a5434'], rail: ['wood', '#5a3a24'], tread: ['metal', '#4c5650'], ironrail: ['metal', '#39413d'],
-    };
+    const T = col(this.b.trim), oak = this.b.id === 'lodge';
+    const look: Record<string, [string, string]> = { step: ['boards', oak ? '#6d4a2c' : '#7a5434'], rail: ['wood', oak ? '#4a2f1b' : '#5a3a24'], tread: ['metal', '#4c5650'], ironrail: ['metal', '#39413d'], deck: ['planks', '#7a6248'], deckrail: ['wood', '#5a4632'] };
     for (const b of this.b.boxes) {
       if (!(b.look in look)) continue; // (made in Blender)
       const [key, c] = look[b.look];
       const [x0, y0, z0] = b.min, [x1, y1, z1] = b.max, C = col(c);
       if (b.look === 'step') {
-        s.box(key, [x0, y1 - 0.04, z0 - 0.02], [x1, y1, z0 + 0.34], C);
-        s.box('plain', [x0, y1 - 0.2, z0], [x1, y1 - 0.04, z0 + 0.02], TRIM);
-      } else if (b.look === 'tread') {
-        s.box(key, [x0, y0, z0], [x1, y1, z1], C);
-      } else if (b.look === 'rail' || b.look === 'ironrail') {
-        const alongX = x1 - x0 > z1 - z0, n = Math.max(2, Math.round((alongX ? x1 - x0 : z1 - z0) / 0.12));
-        s.box(key, [x0, y1 - 0.06, z0], [x1, y1, z1], C);
+        s.box(key, [x0, y1 - 0.035, z0 - 0.025], [x1, y1, z0 + 0.34], C);
+        s.box('plain', [x0, y1 - 0.2, z0], [x1, y1 - 0.035, z0 + 0.02], oak ? col('#5c3c22') : T);
+        // the string up the open side
+        const st = this.b.stair, x = st.wall === 'lo' ? x1 : x0 - 0.03;
+        s.box('wood', [x, y1 - 0.3, z0 - 0.03], [x + 0.03, y1 + 0.03, z0 + 0.33], col(look.rail[1]));
+      } else if (b.look === 'rail' || b.look === 'ironrail' || b.look === 'deckrail') {
+        const alongX = x1 - x0 > z1 - z0, n = Math.max(2, Math.round((alongX ? x1 - x0 : z1 - z0) / 0.12)), r = b.look === 'ironrail' ? 0.009 : 0.016;
+        s.box(key, [x0 - 0.012, y1 - 0.055, z0 - 0.012], [x1 + 0.012, y1, z1 + 0.012], C);
+        s.box(key, [x0, y0 + 0.07, z0], [x1, y0 + 0.11, z1], C);
         for (let k = 0; k <= n; k++) {
-          const f = k / n, x = alongX ? x0 + (x1 - x0) * f : (x0 + x1) / 2, z = alongX ? (z0 + z1) / 2 : z0 + (z1 - z0) * f;
-          s.box(key, [x - 0.014, y0, z - 0.014], [x + 0.014, y1 - 0.05, z + 0.014], C);
+          const f = k / n, x = alongX ? x0 + (x1 - x0) * f : (x0 + x1) / 2, z = alongX ? (z0 + z1) / 2 : z0 + (z1 - z0) * f, e = k === 0 || k === n ? 0.036 : r;
+          s.box(key, [x - e, y0, z - e], [x + e, k === 0 || k === n ? y1 + 0.08 : y1 - 0.05, z + e], C);
         }
       } else s.box(key, [x0, y0, z0], [x1, y1, z1], C);
     }
     // the stairwell's cut edge
-    for (const [x0, z0, x1, z1] of [[STAIR.x0 - 0.02, STAIR.z0, STAIR.x0, STAIR.z1], [STAIR.x1, STAIR.z0, STAIR.x1 + 0.02, STAIR.z1], [STAIR.x0, STAIR.z0 - 0.02, STAIR.x1, STAIR.z0], [STAIR.x0, STAIR.z1, STAIR.x1, STAIR.z1 + 0.02]])
-      s.box('plain', [x0, F1 - 0.25, z0], [x1, F1 + 0.01, z1], TRIM);
-    // the street, its kerb, the yard's wall and the houses over the road
-    s.poly('asphalt', [{ x: -40, y: -0.01, z: -40 }, { x: 62, y: -0.01, z: -40 }, { x: 62, y: -0.01, z: 55 }, { x: -40, y: -0.01, z: 55 }], { x: 0, y: 1, z: 0 }, col('#5d5a55'));
-    s.box('conc', [-14, -0.01, -3], [40, 0.02, -0.15], col('#8f897c'));
-    s.box('brick', [-14, 0, 27], [40, 2.6, 27.3], BRICK);
-    this.terrace(s, 0, -19, -1, -37, 62, 1);
-    this.terrace(s, 0, 36, 1, -37, 62, 2);
-    this.terrace(s, 1, -21, -1, -19, 36, 3);
-    this.terrace(s, 1, 43, 1, -19, 36, 4);
-    // the auction house itself: a course of stone at the first floor, a cornice, and pots on the roof
-    const stone = col('#cbbfa6');
-    for (const [y0, y1, d] of [[3.02, 3.16, 0.05], [6.16, 6.34, 0.12], [6.34, 6.46, 0.22]]) {
-      s.box('conc', [-0.15 - d, y0, -0.15 - d], [22.15 + d, y1, -0.15], stone); s.box('conc', [-0.15 - d, y0, 15.15], [22.15 + d, y1, 15.15 + d], stone);
-      s.box('conc', [-0.15 - d, y0, -0.15], [-0.15, y1, 15.15], stone); s.box('conc', [22.15, y0, -0.15], [22.15 + d, y1, 15.15], stone);
-    }
-    for (const [x, z] of [[5, 4], [16.5, 11]]) { s.box('brick', [x, 6.4, z], [x + 1.5, 7.9, z + 0.7], BRICK); s.box('conc', [x - 0.06, 7.9, z - 0.06], [x + 1.56, 8.02, z + 0.76], stone); }
+    const S = this.b.stair;
+    for (const [x0, z0, x1, z1] of [[S.x0 - 0.02, S.z0, S.x0, S.z1], [S.x1, S.z0, S.x1 + 0.02, S.z1], [S.x0, S.z0 - 0.02, S.x1, S.z0], [S.x0, S.z1, S.x1, S.z1 + 0.02]])
+      s.box('plain', [x0, F1 - 0.25, z0], [x1, F1 + 0.01, z1], T);
     this.keep(s);
   }
 
-  /** a row of houses facing in: ax 0 along x with its front at z = c, 1 along z with its front at x = c; out: which way is behind it */
-  private terrace(s: Soup, ax: 0 | 1, c: number, out: 1 | -1, a: number, b: number, seed: number) {
-    const put = (key: string, u0: number, u1: number, y0: number, y1: number, d0: number, d1: number, k: THREE.Color) => {
-      const p = c + out * d0, q = c + out * d1, lo = Math.min(p, q), hi = Math.max(p, q);
-      s.box(key, ax === 0 ? [u0, y0, lo] : [lo, y0, u0], ax === 0 ? [u1, y1, hi] : [hi, y1, u1], k);
+  /** the woodwork round a way through: a lining, and an architrave stepped out from the wall on both sides. A length of it is
+   *  there only while the wall it is nailed to is */
+  private frame(o: Opening, p: Panel, s: Soup) {
+    const t = (o.outer ? 0.3 : 0.14) / 2, w = 0.085, c = col(this.b.trim), key = this.b.id === 'lodge' ? 'wood' : 'plain';
+    const put = (u0: number, u1: number, v0: number, v1: number, d0: number, d1: number) =>
+      s.box(key, o.ax === 0 ? [o.c + d0, v0, u0] : [u0, v0, o.c + d0], o.ax === 0 ? [o.c + d1, v1, u1] : [u1, v1, o.c + d1], c);
+    const there = (k: number, u: number, v: number) => { // is there wall at a spot, on one side (0: on either)
+      const i = Math.floor((u - p.u0) / CELL + 1e-6), j = Math.floor((v - p.v0) / CELL + 1e-6);
+      if (i < 0 || j < 0 || i >= p.nu || j >= p.nv) return true;
+      return (k <= 0 && p.low[j * p.nu + i] === WHOLE) || (k >= 0 && p.high[j * p.nu + i] === WHOLE);
     };
-    const trim = col('#cfc6b2'), glass = col('#1d2429'), doors = ['#2e4a3f', '#5b2a24', '#2b3a52', '#4b4438'];
-    let u = a, n = 0;
-    while (u < b - 4) {
-      const w = Math.min(b - u, 6.4 + Math.floor(hash(n, seed, 1) * 3) * 1.6), floors = 2 + (hash(n, seed, 2) > 0.45 ? 1 : 0), top = floors * 3.1 + 0.5, bays = Math.round(w / 2.1);
-      put('brick', u, u + w, 0, top, 0, 9, BRICK.clone().lerp(col(hash(n, seed, 3) > 0.5 ? '#b59a7c' : '#6d4538'), hash(n, seed, 4) * 0.8));
-      put('conc', u, u + w, top - 0.28, top, -0.18, 0.02, trim);
-      put('conc', u, u + w, 0, 0.45, -0.05, 0.02, col('#8f897c'));
-      put('brick', u + 0.5, u + 1.9, top, top + 1.3, 3, 3.8, BRICK);
-      put('metal', u + 0.08, u + 0.18, 0, top - 0.3, -0.12, -0.02, col('#26292b'));
-      const door = Math.floor(hash(n, seed, 5) * bays);
-      for (let f = 0; f < floors; f++) for (let k = 0; k < bays; k++) {
-        const m = u + ((k + 0.5) * w) / bays, y = f * 3.1 + 0.95;
-        if (!f && k === door) { put('conc', m - 0.62, m + 0.62, 0, 2.45, -0.04, 0.01, trim); put('plain', m - 0.48, m + 0.48, 0.12, 2.1, -0.06, 0.01, col(doors[Math.floor(hash(n, seed, 6) * 4)])); continue; }
-        put('conc', m - 0.62, m + 0.62, y - 0.12, y, -0.1, 0.01, trim);
-        put('conc', m - 0.6, m + 0.6, y + 1.55, y + 1.75, -0.04, 0.01, trim);
-        put('plain', m - 0.5, m + 0.5, y, y + 1.55, -0.012, 0.01, glass);
-        for (const [p, q, r, t] of [[m - 0.5, m - 0.44, y, y + 1.55], [m + 0.44, m + 0.5, y, y + 1.55], [m - 0.5, m + 0.5, y + 0.74, y + 0.8], [m - 0.02, m + 0.02, y, y + 1.55]]) put('plain', p, q, r, t, -0.035, 0, trim);
-        if (hash(n * 9 + k, f, seed) > 0.55) put('plain', m - 0.44, m + 0.44, y + 0.8 + hash(k, f, seed) * 0.4, y + 1.55, -0.02, 0, col('#8d8878'));
+    /** the lengths of a run from a to b that have wall by them */
+    const runs = (a: number, b: number, ok: (m: number) => boolean) => {
+      const out: [number, number][] = [];
+      for (let x = a; x < b - 1e-6; ) { const e = Math.min(b, x + CELL), l = out[out.length - 1]; if (ok((x + e) / 2)) { if (l && Math.abs(l[1] - x) < 1e-6) l[1] = e; else out.push([x, e]); } x = e; }
+      return out;
+    };
+    const L = (k: number) => (v: number) => there(k, o.u0 - 0.05, v), R = (k: number) => (v: number) => there(k, o.u1 + 0.05, v), T = (k: number) => (u: number) => there(k, u, o.v1 + 0.05), B = (k: number) => (u: number) => there(k, u, o.v0 - 0.05);
+    for (const [a, b] of runs(o.v0, o.v1, L(0))) put(o.u0, o.u0 + 0.02, a, b, -t, t);
+    for (const [a, b] of runs(o.v0, o.v1, R(0))) put(o.u1 - 0.02, o.u1, a, b, -t, t);
+    for (const [a, b] of runs(o.u0, o.u1, T(0))) put(a, b, o.v1 - 0.02, o.v1, -t, t);
+    for (const k of [-1, 1]) {
+      const at = (a: number, b: number): [number, number] => (k < 0 ? [-t - b, -t - a] : [t + a, t + b]);
+      const foot = o.window ? o.v0 : o.v0 + 0.17, l = runs(foot, o.v1 + w, L(k)), r = runs(foot, o.v1 + w, R(k)), h = runs(o.u0, o.u1, T(k));
+      // (mitred: each strip stops where the one across it does)
+      for (const [a, b, d] of [[0, w, 0.03], [0.0015, 0.018, 0.035], [w - 0.026, w + 0.0015, 0.041]]) {
+        const end = (q: number) => (q > o.v1 + w - 1e-6 ? o.v1 + b : q);
+        for (const [y0, y1] of l) if (y0 < o.v1 + b) put(o.u0 - b, o.u0 - a, y0, end(y1), ...at(0, d));
+        for (const [y0, y1] of r) if (y0 < o.v1 + b) put(o.u1 + a, o.u1 + b, y0, end(y1), ...at(0, d));
+        for (const [x0, x1] of h) put(x0 < o.u0 + 1e-6 ? x0 - a : x0, x1 > o.u1 - 1e-6 ? x1 + a : x1, o.v1 + a, o.v1 + b, ...at(0, d));
       }
-      u += w;
-      n++;
+      if (!o.window) { if (L(k)(o.v0 + 0.1)) put(o.u0 - w - 0.006, o.u0, o.v0, foot, ...at(0, 0.045)); if (R(k)(o.v0 + 0.1)) put(o.u1, o.u1 + w + 0.006, o.v0, foot, ...at(0, 0.045)); }
+      else for (const [x0, x1] of runs(o.u0 - w - 0.03, o.u1 + w + 0.03, B(k))) { put(x0, x1, o.v0 - 0.035, o.v0, ...at(0, 0.06)); put(Math.max(x0, o.u0 - w), Math.min(x1, o.u1 + w), o.v0 - 0.11, o.v0 - 0.035, ...at(0, 0.018)); }
     }
-  }
-
-  private frame(o: Opening, s: Soup) {
-    const t = (o.outer ? 0.3 : 0.14) / 2 + 0.02, w = 0.08, c = o.outer ? col('#e6e2d6') : TRIM;
-    const put = (u0: number, u1: number, v0: number, v1: number, d = t, m = 0) =>
-      s.box('plain', o.ax === 0 ? [o.c + m - d, v0, u0] : [u0, v0, o.c + m - d], o.ax === 0 ? [o.c + m + d, v1, u1] : [u1, v1, o.c + m + d], c);
-    put(o.u0 - w, o.u0 + 0.02, o.v0, o.v1 + w);
-    put(o.u1 - 0.02, o.u1 + w, o.v0, o.v1 + w);
-    put(o.u0, o.u1, o.v1 - 0.02, o.v1 + w);
-    if (o.window) put(o.u0 - w - 0.03, o.u1 + w + 0.03, o.v0 - 0.05, o.v0 + 0.01, t + 0.05);
+    if (o.window) for (const [x0, x1] of runs(o.u0, o.u1, B(0))) put(x0, x1, o.v0 - 0.035, o.v0, -t, t);
   }
 }
-void DARKWOOD;
 
 /** what is left of a grid as rectangles [i0, j0, i1, j1] in cells */
 function sweep(g: Uint8Array, nu: number, nv: number): [number, number, number, number][] {

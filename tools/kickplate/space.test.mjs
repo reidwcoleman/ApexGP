@@ -1,10 +1,11 @@
 // Kickplate's building, walked by a body with no picture: node tools/kickplate/space.test.mjs
 import assert from 'node:assert/strict';
-import { build, roomAt, F1, D } from '../../src/kickplate/building.ts';
+import { build, roomAt, F1, PLANS } from '../../src/kickplate/building.ts';
 import { Space, STAND, CROUCH, PLANKS_ALL } from '../../src/kickplate/space.ts';
+import { atlas } from '../../src/kickplate/atlas.ts';
 import { ALL } from '../../src/kickplate/panels.ts';
 
-const fresh = () => new Space(build());
+const fresh = (id) => new Space(build(id));
 const body = (x, y, z, h = STAND) => ({ x, y, z, vx: 0, vy: 0, vz: 0, h, grounded: true });
 const walk = (s, m, vx, vz, secs) => { for (let t = 0; t < secs; t += 1 / 60) { m.vx = vx; m.vz = vz; s.move(m, 1 / 60); } return m; };
 let n = 0;
@@ -29,7 +30,7 @@ test('up the hall stairs, and down', () => {
 });
 test('up the iron stair at the back and in by the upper door', () => {
   const s = fresh();
-  const m = walk(s, body(4.6, 0, D + 0.8), 2.4, 0, 2.6);
+  const m = walk(s, body(4.6, 0, s.b.D + 0.8), 2.4, 0, 2.6);
   assert.ok(Math.abs(m.y - F1) < 0.05, `platform at ${m.y.toFixed(2)}`);
   walk(s, m, m.x < 10.8 ? 1 : -1, 0, Math.abs(m.x - 10.8));
   walk(s, m, 0, -2.4, 1.2);
@@ -60,16 +61,24 @@ test('a hole blown in a floor drops whoever is on it into the room below', () =>
   assert.equal(m.y, 0);
   assert.equal(roomAt(s.b.rooms, m.x, m.y, m.z)?.name, 'office');
 });
+for (const { id } of PLANS) test(`${id}: the walls and the picture of their light agree: every side of every panel has a place, and none lie over another`, () => {
+  const b = build(id), a = atlas(b), used = new Uint8Array(a.w * a.h);
+  b.panels.all.forEach((p, k) => a.at[k].forEach((r, i) => {
+    if (p.ax === 1 && ((p.c < 0 && i === 0) || (p.c > 6 && i === 1))) return assert.equal(r, null);
+    assert.ok(r.x + r.w <= a.w && r.y + r.h <= a.h, 'off the picture');
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) assert.equal(used[y * a.w + x]++, 0);
+  }));
+});
 test('a window is climbed through', () => {
   const s = fresh();
   const v = s.vault(body(5.8, 0, -0.55), 0, 1);
   assert.ok(v && v.z > 0.3 && v.top > 0.8, JSON.stringify(v));
 });
-test('every room, both ends of every site and every way in can be walked to from the street', () => {
+for (const { id } of PLANS) test(`${id}: every room, both ends of every site and every way in can be walked to from outside`, () => {
   // a flood over half-metre squares with the same body the game uses
-  const s = fresh();
+  const s = fresh(id);
   const key = (x, y, z) => `${Math.round(x * 2)},${Math.round(y / 0.2)},${Math.round(z * 2)}`;
-  const seen = new Map(), q = [[10.5, 0, -11]];
+  const seen = new Map(), a0 = s.b.spawns[0], q = [[Math.round(a0.x * 2) / 2, 0, Math.round(a0.z * 2) / 2]];
   seen.set(key(...q[0]), q[0]);
   while (q.length) {
     const [x, y, z] = q.pop();

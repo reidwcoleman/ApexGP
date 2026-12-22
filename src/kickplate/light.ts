@@ -1,4 +1,4 @@
-import { F1, TOP, W, D, roomAt, type Building } from './building.ts';
+import { TOP, roomAt, type Building } from './building.ts';
 import type { Space } from './space.ts';
 import type { V3 } from './panels.ts';
 
@@ -17,10 +17,6 @@ export const G0 = { x: -1.75, y: 0.25, z: -1.75 };
 export const NX = 51, NY = 13, NZ = 37;
 export const COUNT = NX * NY * NZ;
 const RAYS = 56;
-/** towards the sun (a unit): late in the afternoon, over the street and a little east */
-export const SUN: V3 = (() => { const v = { x: 0.52, y: 0.56, z: -0.78 }, n = Math.hypot(v.x, v.y, v.z); return { x: v.x / n, y: v.y / n, z: v.z / n }; })();
-export const SUN_C: [number, number, number] = [13, 10, 6.8];
-const SKY_UP: [number, number, number] = [0.75, 1.1, 1.75], SKY_LOW: [number, number, number] = [1.5, 1.5, 1.5];
 
 const DIRS: V3[] = Array.from({ length: RAYS }, (_, i) => {
   const y = 1 - (2 * (i + 0.5)) / RAYS, r = Math.sqrt(1 - y * y), a = i * 2.399963;
@@ -43,14 +39,14 @@ export class Light {
   private readonly lamps = new Float32Array(COUNT * 12);
   /** a point shut inside a wall: it takes its light from a neighbour */
   private readonly shut = new Uint8Array(COUNT);
-  private readonly tint = new Map<string, [number, number, number]>();
+  private readonly skin = new Map<string, [number, number, number][]>();
   private readonly s: Space;
   private readonly b: Building;
 
   constructor(s: Space) {
     this.s = s;
     this.b = s.b;
-    for (const r of s.b.rooms) this.tint.set(r.name, lin(r.tint));
+    for (const r of s.b.rooms) this.skin.set(r.name, [lin(r.under[1]), lin(r.tint), lin(r.over[1])]);
   }
 
   static at(i: number, j: number, k: number): V3 { return { x: G0.x + i * GAP, y: G0.y + j * GAP, z: G0.z + k * GAP }; }
@@ -70,10 +66,11 @@ export class Light {
 
   private point(i: number, j: number, k: number) {
     const q = (k * NY + j) * NX + i, p = Light.at(i, j, k);
-    const inside = p.x > -0.15 && p.x < W + 0.15 && p.z > -0.15 && p.z < D + 0.15;
+    const inside = p.x > -0.15 && p.x < this.b.W + 0.15 && p.z > -0.15 && p.z < this.b.D + 0.15;
     this.shut[q] = (inside && p.y > TOP) || !this.s.fits(p.x, p.y - 0.06, p.z, 0.12, 0.05) ? 1 : 0;
     this.lamps.fill(0, q * 12, q * 12 + 12);
     if (this.shut[q]) return;
+    const { sun: SUN, sunC: SUN_C, skyUp: SKY_UP, skyLow: SKY_LOW } = this.b;
     for (let r = 0; r < RAYS; r++) {
       const d = DIRS[r], n = q * RAYS + r;
       const h = this.s.ray(p, d, 40);
@@ -116,9 +113,8 @@ export class Light {
     if (what === 'box' || what === 'plank') return [0.24, 0.17, 0.11];
     const r = roomAt(this.b.rooms, e.x, e.y, e.z);
     if (!r) return e.y < 0.5 ? [0.2, 0.19, 0.18] : [0.3, 0.17, 0.12];
-    if (n.y > 0.5) return r.floor === 1 ? [0.27, 0.17, 0.1] : [0.26, 0.23, 0.2];
-    if (n.y < -0.5) return [0.72, 0.7, 0.66];
-    return this.tint.get(r.name)!;
+    const [f, w, c] = this.skin.get(r.name)!;
+    return n.y > 0.5 ? f : n.y < -0.5 ? c : w;
   }
 
   /** hand the light round: each pass is one more bounce */
@@ -173,4 +169,3 @@ export class Light {
     return (this.sh[q] + this.sh[q + 4] + this.sh[q + 8]) / 3;
   }
 }
-void F1;

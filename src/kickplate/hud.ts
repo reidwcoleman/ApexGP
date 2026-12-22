@@ -1,6 +1,7 @@
 import './hud.css';
 import { GUNS, PEOPLE, person, type GunId } from './arms.ts';
-import { build } from './building.ts';
+import { PLANS, type PlanId } from './building.ts';
+import { HELP, type Kind } from './ctl.ts';
 import type { Actor, Match, Phase } from './match.ts';
 
 const $ = <T extends HTMLElement>(html: string) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild as T; };
@@ -14,6 +15,11 @@ export const picks = (): Picks => {
   try { Object.assign(p, JSON.parse(saved.get('picks', '{}'))); } catch { /* as they are */ }
   return p;
 };
+
+/** what the buttons are called on whatever they are playing with */
+const by = () => ({ mouse: { use: 'F', tool: 'Q' }, trackpad: { use: 'F', tool: 'Q' }, touch: { use: 'Hand', tool: 'Tool' }, pad: { use: 'X', tool: 'LB' } })[(document.getElementById('ui')!.dataset.by ?? 'mouse') as Kind];
+
+export interface Look { tier: number; sens: number; vol: number; kind: Kind; layout: 'mouse' | 'trackpad'; help: boolean; map: PlanId; set: (k: 'tier' | 'sens' | 'vol' | 'help', v: number) => void; setLayout: (l: 'mouse' | 'trackpad') => void; setMap: (id: PlanId) => Promise<void> }
 
 export class Hud {
   readonly root = document.getElementById('ui')!;
@@ -51,7 +57,7 @@ export class Hud {
     this.q('.who').textContent = watching ? `Watching ${watching}` : p.name;
     if (am) { this.q('.gun b').textContent = String(am.mag); this.q('.gun span').textContent = String(am.spare); this.q('.gun b').classList.toggle('low', am.mag <= g.mag * 0.25); }
     this.q('.gun em').textContent = me.reload > 0 ? 'Reloading' : g.name;
-    const kit = p.tool === 'listen' ? 'Stand still to hear them' : `<kbd>Q</kbd> ${{ ram: 'Ram', cutter: 'Charge', eye: 'Camera', gas: 'Smoke', sheet: 'Steel', snag: 'Wire', patch: 'Patch', listen: '' }[p.tool]}${p.count < 90 ? ` &times;${me.tool}` : ''}`;
+    const kit = p.tool === 'listen' ? 'Stand still to hear them' : `<kbd>${by().tool}</kbd> ${{ ram: 'Ram', cutter: 'Charge', eye: 'Camera', gas: 'Smoke', sheet: 'Steel', snag: 'Wire', patch: 'Patch', listen: '' }[p.tool]}${p.count < 90 ? ` &times;${me.tool}` : ''}`;
     if (this.q('.kit').innerHTML !== kit) this.q('.kit').innerHTML = kit;
     const u = this.q('.use');
     u.hidden = !use;
@@ -77,15 +83,23 @@ export class Hud {
   }
   /** a spot in the world to mark: x, y in 0..1, or behind */
   pins(list: { x: number; y: number; text: string; cls: string }[]) {
-    const h = list.map((p) => `<i class="${p.cls}" style="left:${(p.x * 100).toFixed(2)}%;top:${(p.y * 100).toFixed(2)}%"><u></u>${p.text}</i>`).join('');
-    this.q('.pins').innerHTML = h;
+    const e = this.q('.pins');
+    while (e.children.length < list.length) e.append($('<i><u></u><span></span></i>'));
+    [...e.children].forEach((c, k) => {
+      const i = c as HTMLElement, p = list[k];
+      if (i.hidden !== !p) i.hidden = !p;
+      if (!p) return;
+      i.style.transform = `translate(${(p.x * innerWidth).toFixed(1)}px, ${(p.y * innerHeight).toFixed(1)}px) translate(-50%, -100%)`;
+      if (i.className !== p.cls) i.className = p.cls;
+      if (i.lastChild!.textContent !== p.text) i.lastChild!.textContent = p.text;
+    });
   }
 
   /** before a round: which side, what the job is, and who to be */
   card(m: Match, me: Actor, pick: (id: string, gun: GunId) => void) {
     const e = this.q('.card'), atk = m.attacks(me), side = atk ? 'in' : 'hold';
     e.hidden = false;
-    e.innerHTML = `<small>Round ${m.round} &nbsp; ${m.score[me.team]} : ${m.score[1 - me.team]}</small><h2>${atk ? 'Break in' : 'Hold on'}</h2><p>${atk ? 'Find a case, hold <kbd>F</kbd> to take it, and get it out of the building. Any way out will do.' : 'Two cases. Keep both of them in the building until the clock runs out.'} <b>${esc(m.site.name)}</b></p>
+    e.innerHTML = `<small>Round ${m.round} &nbsp; ${m.score[me.team]} : ${m.score[1 - me.team]}</small><h2>${atk ? 'Break in' : 'Hold on'}</h2><p>${atk ? 'Find a case, hold <kbd>${by().use}</kbd> to take it, and get it out of the building. Any way out will do.' : 'Two cases. Keep both of them in the building until the clock runs out.'} <b>${esc(m.site.name)}</b></p>
       <div class="people">${PEOPLE.filter((p) => p.side === side).map((p, i) => `<button data-p="${p.id}" class="${p.id === me.who ? 'on' : ''}"><kbd>${i + 1}</kbd><b>${p.name}</b><span>${p.role}</span></button>`).join('')}</div><p class="note">${esc(person(me.who).note)}</p>`;
     e.querySelectorAll<HTMLElement>('[data-p]').forEach((b) => b.addEventListener('click', () => { const p = person(b.dataset.p!); pick(p.id, p.guns[0]); }));
   }
@@ -96,6 +110,8 @@ export class Hud {
     this.menu.innerHTML = `<div class="sheet small"><h2>${esc(text)}</h2><div class="acts"><button id="back">Cancel</button></div></div>`;
     this.menu.querySelector('#back')!.addEventListener('click', back);
   }
+  /** something is being fetched: say so, and nothing in the menu can be pressed until it is here */
+  busy(text: string) { let e = this.root.querySelector<HTMLElement>('.busy'); if (!e) this.root.append((e = $('<div class="busy" role="status"></div>'))); e.hidden = !text; e.textContent = text; this.menu.inert = !!text; }
   uncard() { this.q('.card').hidden = true; }
 
   over(m: Match, me: Actor, won: boolean, why: string, again: (() => void) | null, quit: () => void) {
@@ -107,7 +123,7 @@ export class Hud {
     this.menu.querySelector('#quit')!.addEventListener('click', quit);
   }
 
-  home(play: (p: Picks) => void, open: (p: Picks) => void, join: (code: string) => void, lob: { n: number; list: { code: string; name: string; mode: string; players: number; max: number }[]; onChange: () => void }, note: string, look: { tier: number; sens: number; vol: number; set: (k: 'tier' | 'sens' | 'vol', v: number) => void }) {
+  home(play: (p: Picks) => void, open: (p: Picks) => void, join: (code: string) => void, lob: { n: number; list: { code: string; name: string; mode: string; players: number; max: number }[]; onChange: () => void }, note: string, look: Look) {
     const p = picks(), m = this.menu, keep = () => saved.set('picks', JSON.stringify(p));
     m.hidden = false;
     m.className = 'menu';
@@ -119,18 +135,21 @@ export class Hud {
           <p>${esc(who.note)}</p><div class="guns">${who.guns.map((g) => `<button data-gun="${gk}:${g}" aria-pressed="${p[gk] === g}"><b>${GUNS[g].name}</b><span>${GUNS[g].note}</span></button>`).join('')}</div></section>`;
       };
       const seg = (id: string, list: [string, number][], v: number) => `<div class="seg" role="group">${list.map(([t, n]) => `<button data-set="${id}:${n}" aria-pressed="${Math.abs(n - v) < 0.01}">${t}</button>`).join('')}</div>`;
-      m.innerHTML = `<div class="sheet home"><header><h1>Kickplate</h1><p>Five a side, one life. Two cases, one auction house, and no wall you have to respect.</p></header>
+      m.innerHTML = `<div class="sheet home"><header><h1>Kickplate</h1><p>Five a side, one life. Two cases to carry out, and no wall you have to respect.</p></header>
         <div class="cols">${col('in')}${col('hold')}</div>
+        <div class="maps" role="group" aria-label="Building">${PLANS.map((q) => `<button data-map="${q.id}" aria-pressed="${q.id === look.map}"><img src="${import.meta.env.BASE_URL}kickplate/map_${q.id}.webp" alt="" width="396" height="198"><b>${q.name}</b><span>${q.id === 'lodge' ? 'Timber lodge by a lake, at dusk' : 'Auction house on a brick terrace'}</span></button>`).join('')}</div>
         <footer><label>Name <input id="name" maxlength="12" placeholder="Player" value="${esc(p.name)}" autocomplete="off" spellcheck="false"></label>
           <label>Bots ${seg('skill', [['Easy', 0.2], ['Normal', 0.5], ['Hard', 0.85]], p.skill)}</label><label>Team ${seg('size', [['3', 3], ['4', 4], ['5', 5]], p.size)}</label>
           <button class="go" id="play">Play against bots</button></footer>
         ${note ? `<p class="note" role="alert">${esc(note)}</p>` : ''}
         <div class="friends"><button class="go plain" id="open">Play with friends</button><form id="join"><input id="code" maxlength="4" placeholder="Code" aria-label="Room code" autocomplete="off" spellcheck="false"><button>Join</button></form><div class="open"></div></div>
-        <details><summary>Controls and settings</summary><div class="keys">${[['WASD', 'Move'], ['Shift', 'Run'], ['C', 'Crouch'], ['Z X', 'Lean'], ['Space', 'Climb over, through a window'], ['Mouse', 'Look, fire, aim'], ['R', 'Reload'], ['1 2', 'Guns'], ['F', 'Hold: take a case, boards'], ['Q', 'Hold: your tool'], ['G', 'Put the case down'], ['Tab', 'Who is up']].map(([k, t]) => `<span><kbd>${k}</kbd>${t}</span>`).join('')}</div>
-          <div class="sets"><label>Picture ${seg('tier', [['Low', 0], ['Medium', 1], ['High', 2]], look.tier)}</label><label>Mouse <input type="range" id="sens" min="0.3" max="3" step="0.05" value="${look.sens}"></label><label>Sound <input type="range" id="vol" min="0" max="1" step="0.02" value="${look.vol}"></label></div></details></div>`;
+        <details><summary>Controls and settings</summary>${look.kind === 'touch' || look.kind === 'pad' ? '' : `<div class="lay"><div class="seg" role="group" aria-label="Playing with">${([['Mouse', 'mouse'], ['Trackpad', 'trackpad']] as const).map(([t, k]) => `<button data-lay="${k}" aria-pressed="${look.layout === k}">${t}</button>`).join('')}</div><span>A gamepad or a touchscreen works too: just start using it.</span></div>`}<div class="keys">${HELP[look.kind].map(([k, t]) => `<span><kbd>${k}</kbd>${t}</span>`).join('')}</div>
+          <div class="sets"><label>Picture ${seg('tier', [['Low', 0], ['Medium', 1], ['High', 2]], look.tier)}</label><label>Look speed <input type="range" id="sens" min="0.3" max="3" step="0.05" value="${look.sens}"></label><label>Sound <input type="range" id="vol" min="0" max="1" step="0.02" value="${look.vol}"></label>${look.kind === 'mouse' ? '' : `<label>Aim help ${seg('help', [['On', 1], ['Off', 0]], look.help ? 1 : 0)}</label>`}</div></details></div>`;
       m.querySelectorAll<HTMLElement>('[data-who]').forEach((b) => b.addEventListener('click', () => { const q = person(b.dataset.who!); p[q.side] = q.id; keep(); draw(); }));
       m.querySelectorAll<HTMLElement>('[data-gun]').forEach((b) => b.addEventListener('click', () => { const [k, g] = b.dataset.gun!.split(':'); p[k as 'inGun'] = g as GunId; keep(); draw(); }));
-      m.querySelectorAll<HTMLElement>('[data-set]').forEach((b) => b.addEventListener('click', () => { const [k, v] = b.dataset.set!.split(':'), open = m.querySelector('details')!.open; if (k === 'tier') { look.set('tier', Number(v)); look.tier = Number(v); } else p[k as 'size'] = Number(v); keep(); draw(); m.querySelector('details')!.open = open; }));
+      m.querySelectorAll<HTMLElement>('[data-set]').forEach((b) => b.addEventListener('click', () => { const [k, v] = b.dataset.set!.split(':'), open = m.querySelector('details')!.open; if (k === 'tier') { look.set('tier', Number(v)); look.tier = Number(v); } else if (k === 'help') { look.help = v === '1'; look.set('help', Number(v)); } else p[k as 'size'] = Number(v); keep(); draw(); m.querySelector('details')!.open = open; }));
+      m.querySelectorAll<HTMLElement>('[data-lay]').forEach((b) => b.addEventListener('click', () => { look.layout = look.kind = b.dataset.lay as 'mouse'; look.setLayout(look.layout); draw(); m.querySelector('details')!.open = true; }));
+      m.querySelectorAll<HTMLElement>('[data-map]').forEach((b) => b.addEventListener('click', () => { const id = b.dataset.map as PlanId; if (id === look.map) return; look.map = id; draw(); void look.setMap(id); }));
       m.querySelector<HTMLInputElement>('#name')!.addEventListener('input', (e) => { p.name = (e.target as HTMLInputElement).value.trim(); keep(); });
       for (const k of ['sens', 'vol'] as const) m.querySelector<HTMLInputElement>('#' + k)!.addEventListener('input', (e) => { look[k] = Number((e.target as HTMLInputElement).value); look.set(k, look[k]); });
       m.querySelector('#play')!.addEventListener('click', () => { m.hidden = true; play(p); });
@@ -162,4 +181,4 @@ export class Hud {
   }
 }
 export type { Phase };
-void build;
+

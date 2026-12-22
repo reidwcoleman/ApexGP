@@ -1,5 +1,6 @@
 import Peer, { type DataConnection } from '../core/link.ts';
 import type { GunId } from './arms.ts';
+import type { PlanId } from './building.ts';
 import type { Actor, Case, Ev } from './match.ts';
 import type { V3 } from './panels.ts';
 
@@ -22,13 +23,13 @@ export type Req =
   | { t: 'pick'; who: string; guns: [GunId, GunId] }
   | { t: 'fire'; g: 0 | 1; o: V3; d: V3[]; at: number }
   | { t: 'do'; what: string; yaw: number; pitch: number }
-  | { t: 'drop' } | { t: 'swap' }
+  | { t: 'drop' } | { t: 'swap' } | { t: 'again' }
   | { t: 'fell'; dmg: number }
   | { t: 'glass'; id: number };
 /** everything about somebody, for a browser that has just come in */
 export type Sheet = Pick<Actor, 'id' | 'name' | 'bot' | 'team' | 'who' | 'guns' | 'hp' | 'alive' | 'kills' | 'deaths' | 'points' | 'tool' | 'has' | 'yaw'> & { b: Actor['b'] };
 export type Down =
-  | { t: 'welcome'; you: number; people: Sheet[]; past: Ev[]; phase: Ev; clock: number; cases: Case[]; size: number }
+  | { t: 'welcome'; plan: PlanId; you: number; people: Sheet[]; past: Ev[]; phase: Ev; clock: number; cases: Case[]; size: number }
   | { t: 'you'; id: number }
   | { t: 'ev'; e: Ev }
   | { t: 'ping'; ts: number; rt?: number }

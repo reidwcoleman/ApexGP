@@ -24,7 +24,8 @@ const page = async (name) => {
 const until = async (p, f, ms = 30000) => { try { await p.waitForFunction(f, null, { timeout: ms }); return true; } catch { return false; } };
 const go = async (p, u) => { await p.goto(u); await p.waitForFunction(() => window.__kp, null, { timeout: 120000 }); await p.waitForTimeout(700); };
 const A = await page('host'), B = await page('guest');
-await Promise.all([go(A, url), go(B, url)]);
+// the host is in the lodge, the friend's page has the auction house up: joining takes them there
+await Promise.all([go(A, url + '&map=lodge'), go(B, url + '&map=tannery')]);
 await A.click('#open');
 await until(A, () => __kp.play.host?.net.peer.open || document.querySelector('.room')?.textContent.startsWith('Room'));
 await A.waitForTimeout(2500);
@@ -39,21 +40,22 @@ const t = Date.now();
 await B.fill('#code', code); await B.press('#code', 'Enter');
 ok(await until(B, () => !!__kp.play.guest && !!__kp.play.match), `the friend is in, in the middle of a round (${((Date.now() - t) / 1000).toFixed(1)} s, ${await B.evaluate(() => __kp.play.guest?.net.ctl?.via)})`);
 const same = async () => { const f = () => __kp.play.match.s.b.panels.all.reduce((a, p) => { for (const g of [p.low, p.high, ...p.studs.map((s) => s.cells)]) for (let i = 0; i < g.length; i++) a = (Math.imul(a, 31) + g[i]) | 0; return a; }, 7) + ' ' + __kp.play.match.s.boards.map((w) => w.up).join(); return (await A.evaluate(f)) === (await B.evaluate(f)); };
+ok(await B.evaluate(() => __kp.stage.b.id === 'lodge'), 'and in the building the match is in, not the one they had up');
 ok(await same(), 'the hole and the boards from before they came are there, cell for cell');
 const id = await B.evaluate(() => __kp.play.me.id);
 ok(await A.evaluate((id) => !__kp.play.match.actors[id].bot && __kp.play.match.actors[id].team === __kp.play.me.team, id), 'they are on their friend\'s side, in a bot\'s place');
 await B.evaluate(() => { __kp.play.pause(false); });
 // walk
 const p0 = await A.evaluate((id) => ({ ...__kp.play.match.actors[id].b }), id);
-await B.evaluate(() => { const P = __kp.play; P.keys.add('KeyW'); }); await B.waitForTimeout(1500); await B.evaluate(() => __kp.play.keys.delete('KeyW')); await B.waitForTimeout(700);
+await B.evaluate(() => { const P = __kp.play; P.ctl.force('KeyW', true); }); await B.waitForTimeout(1500); await B.evaluate(() => __kp.play.ctl.force('KeyW', false)); await B.waitForTimeout(700);
 const [ha, gb] = [await A.evaluate((id) => ({ ...__kp.play.match.actors[id].b }), id), await B.evaluate(() => ({ ...__kp.play.me.b }))];
 ok(Math.hypot(ha.x - p0.x, ha.z - p0.z) > 1 && Math.hypot(ha.x - gb.x, ha.z - gb.z) < 0.15, `the host sees them walk (${Math.hypot(ha.x - p0.x, ha.z - p0.z).toFixed(1)} m, ${(100 * Math.hypot(ha.x - gb.x, ha.z - gb.z)).toFixed(0)} cm apart at rest)`);
 // shoot somebody walking across
 await A.evaluate((id) => { const m = __kp.play.match, me = m.actors[id], foe = (window.foe = m.actors.find((q) => q.team !== me.team)); window.hits = 0; me.guns[0] = 'carbine'; m.emit({ t: 'who', id, name: me.name, bot: false, who: me.who, guns: ['carbine', 'pistol'] }); const e = m.emit; m.emit = (q) => { if (q.t === 'hurt' && q.by === id) window.hits++; e(q); }; for (const q of m.actors) if (q !== foe && q !== me) Object.assign(q.b, { x: 30, z: 24 }); let k = 0; window.mv = setInterval(() => { k += 0.03; Object.assign(foe.b, { x: 10.5 + Math.sin(k) * 2.2, y: 0, z: -8, vx: Math.cos(k) * 2.2, vz: 0, h: 1.78 }); }, 30); return foe.id; }, id);
-await B.evaluate(() => { const P = __kp.play; Object.assign(P.me.b, { x: 10.5, y: 0, z: -15, vx: 0, vz: 0 }); P.aim = true; P.me.held = 0; P.me.ammo[0] = { mag: 31, spare: 90 }; window.aimer = setInterval(() => { const m = P.match, f = m.actors.find((q) => q.team !== P.me.team && Math.abs(q.b.z + 8) < 0.5); if (!f) return; const e = m.eye(P.me); P.me.yaw = Math.atan2(-(f.b.x - e.x), -(f.b.z - e.z)) - P.me.kick.side; P.me.pitch = Math.atan2(f.b.y + 1.25 - e.y, Math.hypot(f.b.x - e.x, f.b.z - e.z)) - P.me.kick.up; }, 8); });
+await B.evaluate(() => { const P = __kp.play; Object.assign(P.me.b, { x: 10.5, y: 0, z: -15, vx: 0, vz: 0 }); P.ctl.force('aim', true); P.me.held = 0; P.me.ammo[0] = { mag: 31, spare: 90 }; window.aimer = setInterval(() => { const m = P.match, f = m.actors.find((q) => q.team !== P.me.team && Math.abs(q.b.z + 8) < 0.5); if (!f) return; const e = m.eye(P.me); P.me.yaw = Math.atan2(-(f.b.x - e.x), -(f.b.z - e.z)) - P.me.kick.side; P.me.pitch = Math.atan2(f.b.y + 1.25 - e.y, Math.hypot(f.b.x - e.x, f.b.z - e.z)) - P.me.kick.up; }, 8); });
 await B.waitForTimeout(900);
 await B.screenshot({ path: `${out}/guest_aim.png` });
-const mag0 = await B.evaluate(() => { __kp.play.fire = true; return __kp.play.me.ammo[0].mag; }); await B.waitForTimeout(1600); await B.evaluate(() => { __kp.play.fire = __kp.play.aim = false; clearInterval(aimer); }); await B.waitForTimeout(600);
+const mag0 = await B.evaluate(() => { __kp.play.ctl.force('fire', true); return __kp.play.me.ammo[0].mag; }); await B.waitForTimeout(1600); await B.evaluate(() => { __kp.play.ctl.clear(); clearInterval(aimer); }); await B.waitForTimeout(600);
 const shots = mag0 - (await B.evaluate(() => __kp.play.me.ammo[0].mag)), hits = await A.evaluate(() => { clearInterval(mv); return hits; });
 ok(shots > 6 && hits >= shots * 0.55, `aiming at a walking man, what they see is what they hit: ${hits} of ${shots}`);
 // their tool: a charge on a wall, asked for and set by the host
