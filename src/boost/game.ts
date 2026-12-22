@@ -12,7 +12,7 @@ import { asMap, asPick, asTime, lightFor, mapFor, MAPS, raining, rollWeather, ti
 import { Lightning } from './render/weather.ts';
 import { BallView } from './render/ball.ts';
 import { CAM, ChaseCam, placeCam } from './render/camera.ts';
-import { CarView, carNight, carShadows, shadowsBegin, shadowsEnd, TEAM_COLORS } from './render/car.ts';
+import { CarView, carFlames, carNight, carShadows, shadowsBegin, shadowsEnd, TEAM_COLORS } from './render/car.ts';
 import { analyse, myRatings, record, setPadKind, Tracker, type MatchReport } from './career.ts';
 
 /** a player's ratings as sent over the wire: four sane numbers, or nothing */
@@ -229,7 +229,7 @@ export class Game {
     this.stage.scene.add(this.arena.root, this.field);
     this.stage.scene.add(this.ballPin);
     this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.marker, this.fx.group, this.gfx.group, this.podium.group, this.ribbonBatch.mesh);
-    if (this.stage.lean) this.field.add(carShadows());
+    if (this.stage.lean) this.field.add(carShadows(), carFlames());
     this.podium.group.visible = false;
     this.controls = new Controls(canvas);
     this.ui = new UI(uiRoot);
@@ -2305,7 +2305,7 @@ export class Game {
       // the music: full in the menus, pulled back under play
       this.audio.music?.setMood(this.mode === 'attract' ? 1 : this.paused ? 0.8 : 0.45);
     }
-    shadowsEnd();
+    shadowsEnd(this.time);
     this.arena.see(this.stage.camera.position);
     this.stage.render(dt);
     this.padsPrev.set(w.pads);

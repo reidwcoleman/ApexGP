@@ -30,11 +30,8 @@ interface Pool {
   /** a swirl: the centre it turns round (x, y), how fast (rad/s) and how fast it spirals out (cm/s) */
   orb: Float32Array;
   geo: THREE.BufferGeometry;
-  aPos: THREE.BufferAttribute;
-  aCol: THREE.BufferAttribute;
-  aSize: THREE.BufferAttribute;
-  aAlpha: THREE.BufferAttribute;
-  aShape: THREE.BufferAttribute;
+  /** nine numbers a particle: place, colour, size, alpha, shape */
+  buf: THREE.InterleavedBuffer;
   points: THREE.Points;
   uT: { value: number };
 }
@@ -129,6 +126,8 @@ function shapeFrag(additive: boolean): string {
  * tight: inside FX.update every sum made a throwaway number, a garbage collection a second) */
 function stepPool(p: Pool, dt: number, clock: number): void {
   p.uT.value = clock % 1000;
+  if (!p.n && !p.points.visible) return;
+  const B = p.buf.array as Float32Array;
   let j = 0;
   for (let i = 0; i < p.n; i++) {
     const age = p.age[i] + dt;
@@ -174,41 +173,36 @@ function stepPool(p: Pool, dt: number, clock: number): void {
     }
     p.size[j] += p.grow[j] * dt;
     const t = age / p.life[j];
-    const pa = p.aPos.array as Float32Array;
-    pa[j * 3] = p.pos[j * 3];
-    pa[j * 3 + 1] = p.pos[j * 3 + 1];
-    pa[j * 3 + 2] = p.pos[j * 3 + 2];
-    const ca = p.aCol.array as Float32Array;
-    ca[j * 3] = p.col[j * 3];
-    ca[j * 3 + 1] = p.col[j * 3 + 1];
-    ca[j * 3 + 2] = p.col[j * 3 + 2];
-    (p.aSize.array as Float32Array)[j] = p.size[j];
-    (p.aShape.array as Float32Array)[j] = p.shape[j];
-    (p.aAlpha.array as Float32Array)[j] = (1 - t) * Math.min(1, age * 20);
+    const o = j * 9;
+    B[o] = p.pos[j * 3];
+    B[o + 1] = p.pos[j * 3 + 1];
+    B[o + 2] = p.pos[j * 3 + 2];
+    B[o + 3] = p.col[j * 3];
+    B[o + 4] = p.col[j * 3 + 1];
+    B[o + 5] = p.col[j * 3 + 2];
+    B[o + 6] = p.size[j];
+    B[o + 7] = (1 - t) * Math.min(1, age * 20);
+    B[o + 8] = p.shape[j];
     j++;
   }
   p.n = j;
   p.geo.setDrawRange(0, j);
-  for (const a of [p.aPos, p.aCol, p.aSize, p.aAlpha, p.aShape]) {
-    a.clearUpdateRanges();
-    a.addUpdateRange(0, j * a.itemSize);
-    a.needsUpdate = true;
-  }
+  // (an empty pool isn't drawn, nor its buffer sent)
+  p.points.visible = j > 0;
+  if (!j) return;
+  p.buf.clearUpdateRanges();
+  p.buf.addUpdateRange(0, j * 9);
+  p.buf.needsUpdate = true;
 }
 
 function pool(max: number, additive: boolean): Pool {
   const geo = new THREE.BufferGeometry();
-  const aPos = new THREE.BufferAttribute(new Float32Array(max * 3), 3);
-  const aCol = new THREE.BufferAttribute(new Float32Array(max * 3), 3);
-  const aSize = new THREE.BufferAttribute(new Float32Array(max), 1);
-  const aAlpha = new THREE.BufferAttribute(new Float32Array(max), 1);
-  const aShape = new THREE.BufferAttribute(new Float32Array(max), 1);
-  for (const a of [aPos, aCol, aSize, aAlpha, aShape]) a.setUsage(THREE.DynamicDrawUsage);
-  geo.setAttribute('position', aPos);
-  geo.setAttribute('color', aCol);
-  geo.setAttribute('size', aSize);
-  geo.setAttribute('alpha', aAlpha);
-  geo.setAttribute('shape', aShape);
+  const buf = new THREE.InterleavedBuffer(new Float32Array(max * 9), 9).setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('position', new THREE.InterleavedBufferAttribute(buf, 3, 0));
+  geo.setAttribute('color', new THREE.InterleavedBufferAttribute(buf, 3, 3));
+  geo.setAttribute('size', new THREE.InterleavedBufferAttribute(buf, 1, 6));
+  geo.setAttribute('alpha', new THREE.InterleavedBufferAttribute(buf, 1, 7));
+  geo.setAttribute('shape', new THREE.InterleavedBufferAttribute(buf, 1, 8));
   geo.setDrawRange(0, 0);
   const uT = { value: 0 };
   const mat = new THREE.ShaderMaterial({
@@ -244,11 +238,7 @@ function pool(max: number, additive: boolean): Pool {
     shape: new Float32Array(max),
     orb: new Float32Array(max * 4),
     geo,
-    aPos,
-    aCol,
-    aSize,
-    aAlpha,
-    aShape,
+    buf,
     points,
     uT,
   };
@@ -401,6 +391,7 @@ class Beams {
     this.n = j;
     this.mesh.geometry.setDrawRange(0, j * 6);
     this.mesh.visible = j > 0;
+    if (!j) return;
     for (const [at, size] of [[this.aA, 3], [this.aB, 3], [this.aC, 3], [this.aW, 2]] as const) {
       at.clearUpdateRanges();
       at.addUpdateRange(0, j * 4 * size);
@@ -508,6 +499,7 @@ class Streaks {
     this.len[i] = len;
   }
   update(dt: number): void {
+    if (!this.n && !this.lines.visible) return;
     const P = this.aPos.array as Float32Array;
     const C = this.aCol.array as Float32Array;
     let j = 0;
@@ -543,8 +535,13 @@ class Streaks {
     }
     this.n = j;
     this.lines.geometry.setDrawRange(0, j * 2);
-    this.aPos.needsUpdate = true;
-    this.aCol.needsUpdate = true;
+    this.lines.visible = j > 0;
+    if (!j) return;
+    for (const a of [this.aPos, this.aCol]) {
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, j * 6);
+      a.needsUpdate = true;
+    }
   }
 }
 
