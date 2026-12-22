@@ -21,8 +21,8 @@ ax = un(elbow - wrist); along = (cover - wrist) @ ax; hw = W[:, [i for k, i in i
 N0 = normals(cover, faces); thick = np.where(along < .045, .0011, 0); cover = cover + N0 * thick[:, None]; pull = pull + normals(pull, faces) * thick[:, None]
 keep = np.array([(along[f] < .066).all() for f in faces]); GF = faces[keep]                              # the glove, and its cuff; the rest of the arm is sleeve
 # ---- parts of the bike
-PARTS = {k: dict(p=[], n=[], c=[], m=[], w=[], q=[], i=[], u=[], k=0) for k in ('bars', 'fork', 'lower', 'wheel', 'rear', 'frame', 'arm')}
-KIND = dict(paint=0, metal=1, rubber=2, tyre=3, glove=4, sleeve=5, plastic=6, carbon=7, cable=8, disc=9)
+PARTS = {k: dict(p=[], n=[], c=[], m=[], w=[], q=[], i=[], u=[], k=0) for k in ('bars', 'fork', 'lower', 'wheel', 'rear', 'frame', 'arm', 'leg', 'crank', 'pedal')}
+KIND = dict(paint=0, metal=1, rubber=2, tyre=3, glove=4, sleeve=5, plastic=6, carbon=7, cable=8, disc=9, trouser=10, shoe=11)
 lin = lambda h: tuple((lambda v: v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4)(int(h[i:i + 2], 16) / 255) for i in (1, 3, 5))
 def put(part, P, N, F, col, kind, w=None, q=None, uv=None):
     d = PARTS[part]; k = d['k']; P = np.asarray(P, float); n = len(P); c = np.broadcast_to(np.array(lin(col) if isinstance(col, str) else col), (n, 3)) if not isinstance(col, np.ndarray) or col.ndim == 1 else col; d['p'].append(P); d['n'].append(np.asarray(N, float)); d['c'].append(c); d['m'].append(np.full(n, KIND[kind]))
@@ -132,21 +132,74 @@ sweep('frame', [HT0 + Vector((0, .010, .01)), HT0 + Vector((0, -.055, .09)), BB 
 sweep('frame', [HT1 + Vector((0, -.0085, .012)), HT1 + Vector((0, -.0345, .10)), HT1 + Vector((0, -.1095, .27))], [.0125, .0125, .0095], RED, 'paint', 14, 8, .8); sweep('frame', [BB, ST + Vector((0, .02, .015))], .0185, BONE, 'paint', 20, 3); sweep('frame', [ST, ST + Vector((0, .115, .045))], .0155, '#0f1012', 'metal', 20, 3)
 sweep('frame', [ST + Vector((0, .135, -.09)), ST + Vector((0, .142, -.02)), ST + Vector((0, .145, .06)), ST + Vector((0, .160, .125))], [.019, .026, .052, .066], '#101112', 'plastic', 22, 7, .34)
 for x in (-.045, .045): sweep('frame', [BB + Vector((x * .5, .10, .03)), Vector((x, -.29, .40)), Vector((x * 1.35, -.34, .60))], [.017, .012, .011], BONE, 'paint', 14, 5); sweep('frame', [ST + Vector((x * .4, -.09, .0)), Vector((x, -.14, .40)), Vector((x * 1.35, -.33, .60))], [.012, .0105, .010], BONE, 'paint', 14, 5)
-# ---- glove and sleeve
-P = cover[:, :]; Fk, inv = np.unique(GF, return_inverse=True); GF2 = inv.reshape(-1, 4); gp, gq = cover[Fk], pull[Fk]; gn = normals(gp, GF2)
-back = gn @ np.array(R @ -n_); hx = (gp - wrist) @ (R @ G['f']); lat = (gp - wrist) @ (R @ G['a']); tip = np.zeros(len(gp)); col = np.tile(np.array(lin('#17191c')), (len(gp), 1)); red = np.array(lin(RED)); bone = np.array(lin('#c9c4b6')); wf = W[Fk]; fing = wf[:, [i for k, i in ix.items() if k[:-1] in ('thumb', 'point', 'middle', 'ring', 'pink')]].sum(1)
-pan = (back > .35) & (hx > .005) & (hx < .078); col[pan] = red * .9; kn = (back > .45) & (hx > .066) & (hx < .098); col[kn] = np.array(lin('#0a0b0c')); mid = (back > .4) & (fing > .5) & (hx >= .098); col[mid] = np.array(lin('#23262a')); cuff = (gp - wrist) @ ax > .012; col[cuff] = np.array(lin('#0c0d0e')); q = (np.abs(lat) < .010) & pan; col[q] = bone
-wt = np.c_[hw[Fk], fw[Fk], aw[Fk]]; wt[(gp - wrist) @ ax < .015] = (1, 0, 0); put('arm', gp, gn, GF2, col, 'glove', wt, gq, np.c_[lat * 20, hx * 20])
-# sleeve: a loose tube with folds, from over the cuff to the shoulder; it keeps to the bones
-rings, k = 46, 30; L1, L2 = np.linalg.norm(elbow - wrist), np.linalg.norm(shoulder - elbow); P, N, C, WW, U = [], [], [], [], []; side = un(np.cross(ax, np.array([0, 1., 0]))); ax2 = un(shoulder - elbow)
-for i in range(rings):
-    t = i / (rings - 1) * (L1 + L2 - .03) + .034; low = t < L1; c = wrist + ax * t if low else elbow + ax2 * (t - L1); bl = np.clip((t - L1) / .10 * .5 + .5, 0, 1); d = un(ax * (1 - bl) + ax2 * bl); s = un(side - d * (side @ d)); u2 = np.cross(d, s); base = np.interp(t, [.03, .06, .12, L1 - .04, L1, L1 + .1, L1 + L2], [.0395, .0415, .049, .056, .055, .061, .070]); 
-    for j in range(k + 1):
-        a = j / k * 2 * math.pi; o = s * math.cos(a) + u2 * math.sin(a); f = noise.noise(Vector((o[0] * 2.1, o[1] * 2.1 + t * 21, o[2] * 2.1))) * .0055 + noise.noise(Vector((o[0] * 4, t * 48, o[2] * 4))) * .0028; f *= np.interp(t, [.03, .05, .1], [.15, .5, 1]); el = 1 + .10 * math.cos(2 * a); rr = (base + f) * el; P.append(c + o * rr); N.append(o); U.append((j / k, t))
-        st = .055 < t < .075; C.append(red if (st or abs(math.sin(a)) < .33 and t > .10) else (np.array(lin('#0f1113')) if t < .055 else bone * .92)); WW.append((0, 1 - bl, bl))
-F = [(i * (k + 1) + j, i * (k + 1) + j + 1, (i + 1) * (k + 1) + j + 1, (i + 1) * (k + 1) + j) for i in range(rings - 1) for j in range(k)]; P = np.array(P); F = np.array(F); f0 = F[0]
-if np.cross(P[f0[1]] - P[f0[0]], P[f0[3]] - P[f0[0]]) @ N[f0[0]] < 0: F = F[:, ::-1]
-nn = normals(P, F); sq = np.arange(rings) * (k + 1); m2 = un((nn[sq] + nn[sq + k])[0]); nn[sq] = nn[sq + k] = (nn[sq] + nn[sq + k]) / np.maximum(np.linalg.norm(nn[sq] + nn[sq + k], axis=1, keepdims=True), 1e-9); put('arm', P, nn, F, np.array(C), 'sleeve', np.array(WW), None, U)
+# ---- the arm as it was made: gloves with their stitching, bare fingertips, a sleeve in folds; its own pictures go with it (rider_*.webp)
+me.calc_loop_triangles(); lt = np.array([q.loops[:] for q in me.loop_triangles if all(left[v] for v in q.vertices)]); lv = np.array([l.vertex_index for l in me.loops]); uvs = np.array([u.uv[:] for u in me.uv_layers[0].data])
+key = np.c_[lv, np.round(uvs * 8192)].astype(np.int64); _, fi, inv = np.unique(key[lt.ravel()], axis=0, return_index=True, return_inverse=True); lp = lt.ravel()[fi]; AF = inv.reshape(-1, 3); vi = lv[lp]
+def tnorm(P): N = np.zeros_like(P); T3 = lv[lt]; f = np.cross(P[T3[:, 1]] - P[T3[:, 0]], P[T3[:, 2]] - P[T3[:, 0]]); [np.add.at(N, T3[:, k], f) for k in range(3)]; return N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+# which piece of the picture each corner lies in: islands of the unwrapping, told apart by where on the arm they are
+par = np.arange(len(lp))
+def root(x):
+    while par[x] != x: par[x] = par[par[x]]; x = par[x]
+    return x
+for q in AF: r0 = root(q[0]); par[root(q[1])] = r0; par[root(q[2])] = r0
+isl = np.array([root(x) for x in range(len(lp))]); al = along[vi]; slv = np.zeros(len(lp), bool)
+for k in np.unique(isl):
+    q = isl == k; print('ISLAND', q.sum(), 'along', al[q].min().round(3), al[q].max().round(3), 'uv', uvs[lp][q].min(0).round(2), uvs[lp][q].max(0).round(2))
+    if al[q].max() > .12: slv[q] = True
+AN = tnorm(cover); wt = np.c_[hw, fw, aw][vi]; col = np.where(slv[:, None], np.array([[1., 1, 1]]), np.array([[.5, .5, .5]]))
+d = PARTS['arm']; put('arm', cover[vi], AN[vi], AF, col, 'glove', wt, pull[vi], np.c_[uvs[lp][:, 0], uvs[lp][:, 1]])
+# ---- legs: riding trousers hung on a bent leg and let fall by the cloth solver, a shoe under each; hip, knee and ankle are the joints
+HIP, KNEE, ANK = Vector((0, 0, 0)), Vector((0, .10, -.42)), Vector((0, -.285, -.255)); sc = bpy.context.scene
+def cap(pts, rad, k=28, m=10):
+    P = []; pts = [Vector(p) for p in pts]; F = []
+    seq = [(pts[i].lerp(pts[i + 1], s / m), rad[i] * (1 - s / m) + rad[i + 1] * (s / m)) for i in range(len(pts) - 1) for s in range(m)] + [(pts[-1], rad[-1])]
+    for _ in range(3): seq = [seq[0]] + [((seq[i - 1][0] + seq[i][0] * 2 + seq[i + 1][0]) / 4, seq[i][1]) for i in range(1, len(seq) - 1)] + [seq[-1]]
+    for i, (p, r) in enumerate(seq):
+        d = (seq[min(len(seq) - 1, i + 1)][0] - seq[max(0, i - 1)][0]).normalized(); x = Vector((1, 0, 0)); y = d.cross(x).normalized()
+        for j in range(k): a = j / k * 2 * math.pi; P.append(p + x * math.cos(a) * r + y * math.sin(a) * r)
+    for i in range(len(seq) - 1): F += [(i * k + j, i * k + (j + 1) % k, (i + 1) * k + (j + 1) % k, (i + 1) * k + j) for j in range(k)]
+    return P, F, seq
+def solid(name, P, F): me2 = bpy.data.meshes.new(name); me2.from_pydata([tuple(p) for p in P], [], F); me2.update(); o = bpy.data.objects.new(name, me2); sc.collection.objects.link(o); return o
+WAY = [HIP + Vector((0, 0, .02)), HIP.lerp(KNEE, .5) + Vector((0, .012, 0)), KNEE, KNEE.lerp(ANK, .4) + Vector((0, 0, .022)), ANK]
+P, F, _ = cap(WAY, [.085, .076, .060, .056, .040], 32, 10); body = solid('leg', P, F); body.modifiers.new('c', 'COLLISION'); body.collision.thickness_outer = .004; body.collision.cloth_friction = 12
+CACHE = ROOT + '/assets-src/venice/build/leg_cloth.npy'      # delete it to hang the cloth again
+KK = 64; P, F, seq = cap(WAY, [.104, .100, .084, .078, .050], KK, 30); cl = solid('trouser', P, F); nr = len(seq); vg = cl.vertex_groups.new(name='pin'); vg.add([j for i in (0, 1, nr - 2, nr - 1) for j in range(i * KK, i * KK + KK)], 1, 'ADD')
+cm = cl.modifiers.new('cl', 'CLOTH'); cs = cm.settings; cs.quality = 5; cs.mass = .22; cs.tension_stiffness = 22; cs.compression_stiffness = 14; cs.shear_stiffness = 6; cs.bending_stiffness = .35; cs.vertex_group_mass = 'pin'; cs.use_dynamic_mesh = False; cm.collision_settings.distance_min = .004; cm.collision_settings.use_self_collision = False; cm.collision_settings.self_distance_min = .003; cs.effector_weights.gravity = 1.; sc.gravity = (0, -9.81, 0)
+cs.shrink_min = -.07        # a size too long, so it has something to fold
+sc.frame_start = 1; sc.frame_end = 46; cm.point_cache.frame_end = 46
+if not os.path.exists(CACHE):
+    for f_ in range(1, 47): sc.frame_set(f_)
+    np.save(CACHE, np.array([v.co[:] for v in cl.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.vertices]))
+LP = np.load(CACHE); print('CLOTH moved', np.abs(LP - np.array([tuple(p) for p in P])).max().round(3))
+LF = np.array(F); LN = normals(LP, LF); fl_ = np.cross(LP[LF[0][1]] - LP[LF[0][0]], LP[LF[0][3]] - LP[LF[0][0]]) @ (LP[LF[0][0]] - np.array(seq[0][0])) < 0
+if fl_: LF = LF[:, ::-1]; LN = -LN
+arc = np.array([i // KK / (nr - 1) for i in range(len(LP))]); lw = np.clip((arc - .5) / .12 * .5 + .5, 0, 1); lw = lw * lw * (3 - 2 * lw); an = np.array([(i % KK) / KK for i in range(len(LP))])
+LC = np.tile(np.array(lin('#2b2f33')), (len(LP), 1)); LC[(arc > .43) & (arc < .60) & (np.abs(((an + .25) % 1) - .5) < .17)] = np.array(lin('#1c1f22')); put('leg', LP, LN, LF, LC, 'trouser', np.c_[1 - lw, lw, 0 * lw], None, np.c_[an * .55, arc * .85])
+def bulk(part, rows, col, kind, w):       # a shape through outlines: (z, half width, bottom, top) from heel to toe
+    k = 28; P = []; 
+    for z, hwid, y0, y1 in rows:
+        for j in range(k): a = j / k * 2 * math.pi; ca, sa = math.cos(a), math.sin(a); e = .62; P.append(ANK + Vector((hwid * abs(ca) ** e * (1 if ca > 0 else -1), (y0 + y1) / 2 + (y1 - y0) / 2 * abs(sa) ** e * (1 if sa > 0 else -1), z)))
+    n = len(rows); F = [(i * k + j, i * k + (j + 1) % k, (i + 1) * k + (j + 1) % k, (i + 1) * k + j) for i in range(n - 1) for j in range(k)]; P = np.array([tuple(p) for p in P]); F = np.array(F); N = normals(P, F); c = P.mean(0)
+    if ((P - c) * N).sum(1).mean() < 0: F = F[:, ::-1]; N = -N
+    put(part, P, N, F, col, kind, np.tile(np.array(w, float), (len(P), 1)), None, np.c_[P[:, 0] * 4, P[:, 2] * 4])
+UPPER = [(.075, .004, -.05, -.03), (.072, .026, -.07, .02), (.055, .036, -.078, .045), (.02, .040, -.080, .052), (-.02, .042, -.080, .045), (-.06, .045, -.080, .012), (-.10, .049, -.080, -.008), (-.14, .050, -.080, -.022), (-.175, .045, -.078, -.034), (-.198, .030, -.074, -.046), (-.206, .006, -.066, -.056)]
+bulk('leg', UPPER, '#1a1b1d', 'shoe', (0, 0, 1)); bulk('leg', [(z * 1.02, w * 1.07, -.094, -.076) for z, w, _, _ in UPPER], '#b8b2a4', 'rubber', (0, 0, 1))
+for i in range(6): z = -.045 - i * .016; y = .024 - i * .0095; sweep('leg', [ANK + Vector((-.026, y - .012, z)), ANK + Vector((-.012, y - .001, z - .004)), ANK + Vector((.012, y - .001, z - .004)), ANK + Vector((.026, y - .012, z))], .0024, '#d8d4c8', 'cable', 8, 3); PARTS['leg']['w'][-1][:] = (0, 0, 1); PARTS['leg']['w'][-2][:] = (0, 0, 1); PARTS['leg']['w'][-3][:] = (0, 0, 1)
+# ---- cranks and pedals (turning about the bottom bracket)
+X = Vector((1, 0, 0)); turn('crank', [(.012, -.075), (.0185, -.074), (.0185, -.050), (.012, -.049), (.012, .049), (.0185, .050), (.0185, .074), (.012, .075)], X, (0, 0, 0), '#121315', 'metal', 28)
+for s in (1, -1): sweep('crank', [Vector((s * .066, 0, 0)), Vector((s * .068, -s * .05, 0)), Vector((s * .072, -s * .12, 0)), Vector((s * .074, -s * .172, 0))], [.0175, .0135, .012, .0145], '#131416', 'metal', 18, 6, .62)
+ring = [(.030, .043), (.062, .0435), (.0625, .0465), (.030, .047)]; turn('crank', ring, X, (0, 0, 0), '#26282b', 'metal', 48)
+for i in range(32): a = i / 32 * 2 * math.pi; cube('crank', Vector((.045, math.cos(a) * .0645, math.sin(a) * .0645)), (.0032, .0062, .0062), '#2b2d30', 'metal', .0008, Matrix.Rotation(a, 3, 'X').inverted(), 1)
+cube('pedal', Vector((0, 0, 0)), (.100, .013, .022), '#15171a', 'metal', .004); [cube('pedal', Vector((0, 0, z)), (.104, .014, .012), RED, 'metal', .003) for z in (-.046, .046)]; [cube('pedal', Vector((x, 0, 0)), (.012, .014, .100), RED, 'metal', .003) for x in (-.048, .048)]
+for x in (-.046, .046):
+    for z in (-.044, -.015, .015, .044): turn('pedal', [(.0022, -.0125), (.0022, .0125)], Vector((0, 1, 0)), (x, 0, z), '#c4c8cc', 'metal', 6)
+# ---- the pictures for the arm: seams and wrinkles as they came, the sleeve dyed
+sys.path.insert(0, ROOT + '/assets-src/venice/blpy'); import cv2
+IM = {}
+for im in bpy.data.images:
+    if im.size[0] < 256: continue
+    a = np.array(im.pixels[:], np.float32).reshape(im.size[1], im.size[0], -1)[::-1, :, :3]; m_ = a.mean((0, 1)); k = 'n' if m_[2] > .85 and abs(m_[0] - .5) < .1 else 'r' if m_[0] > .85 else 'c'; IM[k] = a; print('IMAGE', im.name, im.size[:], im.colorspace_settings.name, m_.round(2), k)
+np.savez(ROOT + '/assets-src/venice/build/arm_tex.npz', slv_uv=uvs[lp][AF[slv[AF[:, 0]]]], **IM)
 # ---- corners' own shade, then out
 info, blob, at = {}, [], 0; every = []
 for name, d in PARTS.items():
@@ -159,5 +212,5 @@ for name, d in PARTS.items():
         ao[j] = 1 - hit / 20
     rec = np.zeros(len(P), dtype=[('p', '<f4', 3), ('n', 'i1', 4), ('c', 'u1', 4), ('q', '<f4', 3), ('w', 'u1', 4), ('u', '<f4', 2)]); rec['p'] = P; rec['n'][:, :3] = np.round(N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9) * 127); rec['n'][:, 3] = Mk; rec['c'] = np.c_[np.clip(C, 0, 1) ** (1 / 2.2) * 255, ao * 255].astype(np.uint8); rec['q'] = Q2; rec['w'][:, :3] = np.round(Wt / np.maximum(Wt.sum(1, keepdims=True), 1e-9) * 255); rec['u'] = U
     b = rec.tobytes() + I.astype('<u4').tobytes(); info[name] = dict(n=len(P), i=I.size, at=at); at += len(b); blob.append(b); print('PART', name, len(P), I.size // 3)
-v3 = lambda v: [round(float(x), 5) for x in v]; info['_'] = dict(axis=v3(AX), pivot=v3(on(.5)), hub=v3(FH), grip=v3(GC[-1]), gripd=v3(-GD[-1]), wrist=v3(wrist), elbow=v3(elbow), shoulder=v3(shoulder), stride=44)
+v3 = lambda v: [round(float(x), 5) for x in v]; info['_'] = dict(axis=v3(AX), pivot=v3(on(.5)), hub=v3(FH), grip=v3(GC[-1]), gripd=v3(-GD[-1]), wrist=v3(wrist), elbow=v3(elbow), shoulder=v3(shoulder), hip=v3(HIP), knee=v3(KNEE), ankle=v3(ANK), bb=v3(BB), stride=44)
 open(ROOT + '/public/venice/bike.binz', 'wb').write(gzip.compress(b''.join(blob), 9)); json.dump(info, open(ROOT + '/public/venice/bike.json', 'w')); print('BIKE', os.path.getsize(ROOT + '/public/venice/bike.binz') // 1024, 'KB', info['_'])
