@@ -22,3 +22,6 @@ public/saltwater/kits/cars_test.swk
 
 # Kitefall's island, worked out by the build (tools/kitefall/bake.mjs)
 public/kitefall/isle-*.bin
+
+# (Blender exports: tools/boost/pack.mjs makes what ships)
+blender/out/

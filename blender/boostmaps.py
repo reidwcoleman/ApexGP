@@ -2,10 +2,14 @@
 # (blue's goal at -y, orange's at +y; the walls at x = +-40.96, y = +-51.2, the goals back to 60).
 # Each thing is modelled once and set out as linked duplicates, so the file holds one mesh and many
 # places; the game draws every mesh instanced.
-#   blender -b --python blender/boostmaps.py -- park|tokyo   ->  public/boost/<map>.glb
+#   blender -b --python blender/boostmaps.py -- park|tokyo [low]  ->  blender/out/<map>.glb, <map>_low.glb
+#   node tools/boost/pack.mjs park park_low tokyo tokyo_low        ->  public/boost/*.bin (what ships)
+# `low` is Chromebook mode's: the same place, fewer sides to round things, hair-thin things and d_* left out.
 # The material's NAME says how the game shades it (src/boost/render/world.ts):
 #   solid  colour from the vertices, alpha = gloss          leaf   leaf cards (uv: leaves.webp)
-#   win    a facade, uv in metres, alpha = window style     glow   a light, alpha = strength
+#   win    a park tower's glass, uv in metres                glow   a light, alpha = strength
+#   wall   a city facade, uv in metres, alpha = its kind      halo   a sign's light on the wall behind it
+#   flow   traffic seen as a stream of lamps, uv.x in metres
 #   sign   uv into signs.webp                               lamp   floodlights (on after dark)
 #   cloth  banners, waving, uv 0..1                         screen the live scoreboard
 #   video  the big city screens, uv 0..1                    people the crowd (alpha 1 = shirt)
@@ -15,8 +19,9 @@ import bpy, sys, os, math, random
 from mathutils import Vector, Matrix
 
 WHICH = sys.argv[sys.argv.index('--') + 1]
+LOW = 'low' in sys.argv
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, 'public', 'boost', WHICH + '.glb')
+OUT = os.path.join(ROOT, 'blender', 'out', WHICH + ('_low' if LOW else '') + '.glb')
 bpy.ops.wm.read_factory_settings(use_empty=True)
 SC = bpy.context.scene
 TAU = math.pi * 2
@@ -39,6 +44,8 @@ def lin(h, a=0.3):
 
 class G:
     """a mesh being built: quads and polygons, each with its material, colour and uvs"""
+    whole = False  # (kept in full detail even in the low version)
+    cards = 0
 
     def __init__(s):
         s.v, s.f, s.m, s.c, s.uv, s.sm, s.n = [], [], [], [], [], [], []
@@ -67,6 +74,8 @@ class G:
             s.poly([P(-X, Y, 0), P(X, Y, 0), P(X, -Y, 0), P(-X, -Y, 0)], 'solid', col if m == 'solid' else lin(0x101218, 0.2))
 
     def cyl(s, x, y, z, r0, r1, h, n=12, m='solid', col=(0.5, 0.5, 0.5, 0.3), cap=True, capc=None, smooth=True):
+        if LOW:
+            n = max(4, round(n * (0.5 if max(r0, r1) < 1.2 else 0.7)))
         ring = lambda r, e: [(x + math.cos(k / n * TAU) * r, y + math.sin(k / n * TAU) * r, z + e) for k in range(n)]
         a, b = ring(r0, 0), ring(r1, h)
         nr = [Vector((math.cos(k / n * TAU), math.sin(k / n * TAU), (r0 - r1) / max(h, 1e-3))).normalized()[:] for k in range(n)]
@@ -79,6 +88,10 @@ class G:
 
     def tube(s, path, r, n=6, m='solid', col=(0.5, 0.5, 0.5, 0.3)):
         """a pipe along a list of points"""
+        if LOW and not s.whole:
+            if m == 'solid' and (max(r) if isinstance(r, (list, tuple)) else r) < 0.045:
+                return
+            n = 3 if n < 7 else 4
         P = [Vector(p) for p in path]
         rings = []
         up = Vector((0, 0, 1))
@@ -101,6 +114,8 @@ class G:
             L = l2
 
     def ball(s, x, y, z, r, seg=10, rings=6, m='solid', col=(0.5, 0.5, 0.5, 0.3), sz=1.0):
+        if LOW and not s.whole:
+            seg, rings = max(4, seg // 2), max(2, rings // 2)
         pt = lambda i, j: (math.sin(j / rings * math.pi) * math.cos(i / seg * TAU), math.sin(j / rings * math.pi) * math.sin(i / seg * TAU), math.cos(j / rings * math.pi))
         for j in range(rings):
             for i in range(seg):
@@ -145,6 +160,8 @@ N = 0
 def put(name, x=0, y=0, z=0, rot=0, s=1, prefix=''):
     global N
     N += 1
+    if LOW and prefix:
+        return
     o = bpy.data.objects.new(f'{prefix}{name}.{N}', MESH[name])
     o.location = (x, y, z)
     o.rotation_euler = (0, 0, rot)
@@ -194,6 +211,12 @@ CELL = {'broad': (0, 0), 'poplar': (1, 0), 'cherry': (0, 1)}
 
 def card(g, p, nrm, up, w, h, cell, col, cn, bend=0.0):
     """a leaf card centred on p, facing nrm; lit by the crown's own normal cn"""
+    if LOW:
+        # (every other card, each bigger to cover for the one that's gone)
+        g.cards += 1
+        if g.cards % 2:
+            return
+        w, h = w * 1.38, h * 1.38
     nrm = Vector(nrm).normalized()
     a = Vector(up).cross(nrm)
     if a.length < 1e-3:
@@ -278,6 +301,7 @@ BLUE, ORNG = lin(0x1d5cff, 0.35), lin(0xff6d10, 0.35)
 def people():
     for name, sit in (('person_a', True), ('person_b', False)):
         g = G()
+        g.whole = True
         sk, sh, tr, hr = lin(0xc89070, 0), lin(0xffffff, 1), lin(0x28303e, 0), lin(0x2c2019, 0)
         z = 0.42 if sit else 0.86
         if sit:
@@ -522,11 +546,18 @@ def park():
     g.cyl(0, 0, 0.7, 1.0, 0.86, 0.0, 14, col=lin(0xd8d3c6, 0.15), capc=lin(0x3d2c1c, 0.0))
     rr = random.Random(3)
     FL = [lin(0xff4f6d, 0), lin(0xffc22e, 0), lin(0xff8a2a, 0), lin(0xffffff, 0), lin(0xb765ff, 0)]
+    if LOW:
+        g.cyl(0, 0, 0.68, 0.95, 0.3, 0.36, 12, col=lin(0x3f7a2a, 0))
     for k in range(44):
         q, d = rr.random() * TAU, math.sqrt(rr.random()) * 0.85
         x, y, z = math.cos(q) * d, math.sin(q) * d, 0.72 + (1 - d) * 0.35 + rr.uniform(0, 0.12)
-        g.ball(x, y, z - 0.12, 0.2, 5, 3, col=lin(0x3f7a2a, 0))
-        g.ball(x, y, z + 0.04, rr.uniform(0.08, 0.13), 5, 3, col=FL[rr.randrange(5)])
+        fr = rr.uniform(0.08, 0.13)
+        if LOW and k % 3:
+            rr.randrange(5)
+            continue
+        if not LOW:
+            g.ball(x, y, z - 0.12, 0.2, 5, 3, col=lin(0x3f7a2a, 0))
+        g.ball(x, y, z + 0.04, fr * (1.4 if LOW else 1), 5, 3, col=FL[rr.randrange(5)])
     mesh('planter', g)
     for x, y, a in ring(9.6, 13.0):
         if abs(x) < 9 and abs(y) > 50:
@@ -709,329 +740,403 @@ def park():
 
 
 # ================================================================== Neo Tokyo
+# The walls are pictures: kinds of facade rendered with their rooms, balconies and pipes in Cycles
+# (blender/boostfacades.py), 12 m x 24 m tiles laid on in metres. `wall`: rgb = tint, alpha = kind / 8.
+KIND = {'flats': 0, 'office': 1, 'capsule': 2, 'works': 3, 'club': 4, 'block': 5, 'street': 6}
+FL, BAY = 24.0 / 7, 3.0
+
+
+def wall(g, x, y, z, w, d, floors, kind, tint=(1, 1, 1), row=0, roof=True):
+    """a block faced on all four sides: w and d whole bays (3 m), so many storeys; returns its top"""
+    h = floors * FL
+    X, Y = w / 2, d / 2
+    c = (tint[0], tint[1], tint[2], KIND[kind] / 8)
+    u = BAY * R.randrange(4)
+    for (ax, ay), (bx, by), L in (((-X, -Y), (X, -Y), w), ((X, -Y), (X, Y), d), ((X, Y), (-X, Y), w), ((-X, Y), (-X, -Y), d)):
+        g.poly([(x + ax, y + ay, z), (x + bx, y + by, z), (x + bx, y + by, z + h), (x + ax, y + ay, z + h)], 'wall', c, [(u, row * FL), (u + L, row * FL), (u + L, (row + floors) * FL), (u, (row + floors) * FL)])
+        u += L
+    if roof:
+        g.poly([(x - X, y - Y, z + h), (x + X, y - Y, z + h), (x + X, y + Y, z + h), (x - X, y + Y, z + h)], 'solid', lin(0x2a2838, 0.2))
+    return z + h
+
+
 def tokyo():
     people()
-    INK, STEELD, GUN = lin(0x12141c, 0.5), lin(0x2c313d, 0.55), lin(0x1b1e29, 0.5)
-    CY, MG, AM, VI, RD = (0.1, 0.85, 1.0), (1.0, 0.12, 0.55), (1.0, 0.55, 0.12), (0.5, 0.2, 1.0), (1.0, 0.1, 0.08)
+    INK, STEELD, GUN = lin(0x1c1c28, 0.5), lin(0x474b5e, 0.55), lin(0x2c2e40, 0.5)
+    CY, MG, AM, VI, RD, GR = (0.1, 0.85, 1.0), (1.0, 0.12, 0.55), (1.0, 0.55, 0.12), (0.5, 0.2, 1.0), (1.0, 0.1, 0.08), (0.3, 1.0, 0.35)
     lit = lambda c, a: (c[0], c[1], c[2], a)
+    # (each sign's own light, for the glow it throws on the wall behind it)
+    SC_ = [RD, MG, CY, AM, VI, GR, (0.2, 0.45, 1.0), AM, AM, RD, MG, CY, GR, AM, AM, (0.2, 0.45, 1.0), CY, (0.2, 0.45, 1.0), AM, MG, VI, RD, GR, RD]
 
     def signcell(k):
-        """(u0, v0, u1, v1) of a sign: 0-7 the upright ones, 8-23 the wide ones"""
         if k < 8:
             return (k / 8, 0.5, (k + 1) / 8, 1.0)
         k -= 8
         return ((k % 4) / 4, 0.5 - (k // 4 + 1) / 8, (k % 4 + 1) / 4, 0.5 - (k // 4) / 8)
 
-    def signs():
-        for k in range(24):
-            W, H = (2.6, 10.4) if k < 8 else (9.0, 4.5)
-            u0, v0, u1, v1 = signcell(k)
-            g = G()
-            D = 0.35
-            g.box(0, 0, -H / 2, W + 0.24, D * 2 - 0.04, H + 0.24, col=INK, bottom=True)
-            for s in (-1, 1):
-                y = s * (D + 0.02)
-                g.poly([(-W / 2 * -s, y, -H / 2 + 0.12), (W / 2 * -s, y, -H / 2 + 0.12), (W / 2 * -s, y, H / 2 + 0.12), (-W / 2 * -s, y, H / 2 + 0.12)], 'sign', (1, 1, 1, 1), [(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
-            mesh(f'sign{k}', g)
+    def sign(g, k, x, y, z, s=1.0, rot=0.0, both=True):
+        """sign k (0-7 upright 2.6 x 10.4, 8-23 wide 9 x 4.5), its middle at x, y, z, facing -y turned by rot"""
+        W, H = (2.6 * s, 10.4 * s) if k < 8 else (9.0 * s, 4.5 * s)
+        u0, v0, u1, v1 = signcell(k)
+        c, q = math.cos(rot), math.sin(rot)
+        D = 0.3
+        g.box(x, y, z - H / 2 - 0.12, W + 0.26, D * 2 - 0.04, H + 0.24, col=INK, bottom=True, rot=rot)
+        for f in ((-1, 1) if both else (-1,)):
+            yy = f * D
+            P = lambda a, e: (x + a * c - yy * q, y + a * q + yy * c, z + e)
+            g.poly([P(W / 2 * f, -H / 2), P(-W / 2 * f, -H / 2), P(-W / 2 * f, H / 2), P(W / 2 * f, H / 2)], 'sign', (1, 1, 1, 1), [(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
 
-    def roofkit(g, w, d, z, r):
-        """water tanks, plant, dishes and masts on a roof"""
+    HALO = []
+
+    def roofkit(g, x0, y0, w, d, z, r, mast=True):
+        """water tanks on legs, plant, ducts, dishes, a mast with its lamp, and a parapet"""
+        for X, Y, W, D in ((0, -d / 2 + 0.15, w, 0.3), (0, d / 2 - 0.15, w, 0.3), (-w / 2 + 0.15, 0, 0.3, d), (w / 2 - 0.15, 0, 0.3, d)):
+            g.box(x0 + X, y0 + Y, z, W, D, 0.9, col=STEELD)
         for _ in range(3):
-            x, y = r.uniform(-w * 0.32, w * 0.32), r.uniform(-d * 0.32, d * 0.32)
+            x, y = x0 + r.uniform(-w * 0.3, w * 0.3), y0 + r.uniform(-d * 0.3, d * 0.3)
             q = r.random()
             if q < 0.4:
-                g.cyl(x, y, z + 0.8, 1.3, 1.3, 2.4, 10, col=STEELD)
+                g.cyl(x, y, z + 1.0, 1.25, 1.25, 2.3, 10, col=STEELD)
+                g.cyl(x, y, z + 3.3, 1.35, 0.1, 0.6, 10, col=GUN)
                 for a in range(4):
-                    g.box(x + math.cos(a * 1.57) * 0.9, y + math.sin(a * 1.57) * 0.9, z, 0.15, 0.15, 0.8, col=INK)
-            elif q < 0.75:
-                g.box(x, y, z, r.uniform(2, 4), r.uniform(2, 3), r.uniform(1.4, 2.6), col=STEELD)
+                    g.box(x + math.cos(a * 1.57 + 0.78) * 0.9, y + math.sin(a * 1.57 + 0.78) * 0.9, z, 0.14, 0.14, 1.0, col=GUN)
+            elif q < 0.8:
+                g.box(x, y, z, r.uniform(2, 4), r.uniform(1.8, 3), r.uniform(1.3, 2.4), col=GUN)
             else:
                 g.cyl(x, y, z, 0.1, 0.1, 1.6, 5, col=STEELD)
-                g.cyl(x, y, z + 1.6, 0.15, 1.5, 0.7, 12, col=lin(0x8c93a5, 0.4))
-        x, y = r.uniform(-w * 0.3, w * 0.3), r.uniform(-d * 0.3, d * 0.3)
-        h = r.uniform(6, 13)
-        g.cyl(x, y, z, 0.16, 0.05, h, 5, col=STEELD)
-        g.ball(x, y, z + h, 0.3, 6, 4, 'glow', lit(RD, 0.9))
+                g.cyl(x, y, z + 1.6, 0.15, 1.4, 0.7, 10, col=lin(0x9a9fb5, 0.4))
+        if mast:
+            x, y, h = x0 + r.uniform(-w * 0.25, w * 0.25), y0 + r.uniform(-d * 0.25, d * 0.25), r.uniform(5, 11)
+            g.cyl(x, y, z, 0.14, 0.05, h, 4, col=STEELD, cap=False)
+            g.ball(x, y, z + h, 0.3, 5, 3, 'glow', lit(RD, 0.9))
 
-    def ledge(g, w, d, z, c, a=0.5, t=0.16):
-        """a slab edge with a tube of light round it"""
-        g.box(0, 0, z, w + 1.0, d + 1.0, 0.7, col=STEELD, bottom=True)
-        for x, y, W, D in ((0, -d / 2 - 0.52, w + 1.1, 0.08), (0, d / 2 + 0.52, w + 1.1, 0.08), (-w / 2 - 0.52, 0, 0.08, d + 1.1), (w / 2 + 0.52, 0, 0.08, d + 1.1)):
-            g.box(x, y, z + 0.28, W, D, t, 'glow', lit(c, a), top=('glow', lit(c, a)))
+    def edge(g, x, y, w, d, z, c, a=0.5, t=0.16):
+        """a line of light round a block at height z"""
+        for X, Y, W, D in ((0, -d / 2 - 0.08, w + 0.3, 0.1), (0, d / 2 + 0.08, w + 0.3, 0.1), (-w / 2 - 0.08, 0, 0.1, d + 0.3), (w / 2 + 0.08, 0, 0.1, d + 0.3)):
+            g.box(x + X, y + Y, z, W, D, t, 'glow', lit(c, a), top=('glow', lit(c, a)))
 
-    def shops(g, w, d, r, h=5.0):
-        """street level: shopfronts under awnings, lit from inside"""
-        g.box(0, 0, 0, w, d, h, col=GUN)
-        for q in range(4):
-            c, s = math.cos(q * math.pi / 2), math.sin(q * math.pi / 2)
-            W, D = (w, d) if q % 2 == 0 else (d, w)
-            n = max(2, int(W / 4.2))
-            for k in range(n):
-                x = -W / 2 + W * (k + 0.5) / n
-                P = lambda a, b, z: (a * c - b * s, a * s + b * c, z)
-                hue = r.choice(((1, 0.62, 0.28), (1, 0.75, 0.45), (0.35, 0.8, 1), (1, 0.3, 0.55), (0.6, 1, 0.75)))
-                y = -D / 2 - 0.03
-                x0, x1 = x - W / n * 0.42, x + W / n * 0.42
-                g.poly([P(x0, y, 0.3), P(x1, y, 0.3), P(x1, y, 3.0), P(x0, y, 3.0)], 'win', lit(hue, 0.95), [(0, 0), (x1 - x0, 0), (x1 - x0, 2.7), (0, 2.7)])
-                ac = lin(r.choice((0xc4283a, 0x1d3f8f, 0x222630, 0xd8d2c4, 0x7a1f6a)), 0.1)
-                g.poly([P(x0, y - 1.4, 3.0), P(x1, y - 1.4, 3.0), P(x1, y, 3.7), P(x0, y, 3.7)], 'solid', ac)
-                g.poly([P(x0, y, 3.65), P(x1, y, 3.65), P(x1, y - 1.4, 2.95), P(x0, y - 1.4, 2.95)], 'solid', ac)
+    def slab(g, x, y, w, d, z, t=0.6, o=0.8, col=None):
+        g.box(x, y, z, w + o * 2, d + o * 2, t, col=col or STEELD, bottom=True)
 
-    # ---- the towers
-    def t_stack(name, seed, w, d, h, c, style=0.1):
-        """boxes stacked with setbacks, lit ledges between, corner fins"""
+    TINT = [(1, 1, 1), (1.15, 0.9, 0.95), (0.85, 0.95, 1.2), (1.1, 1.05, 0.85), (0.95, 0.85, 1.15)]
+
+    # ---------------------------------------------------------------- the street's edge: shops with flats,
+    # clubs and workshops over them, three to nine storeys, signs on every corner, boards on the roofs
+    def mid(name, seed, w, d, floors, kind, neon, billboard=None, step=0):
         r = random.Random(seed)
         g = G()
-        shops(g, w, d, r)
-        z, n = 5.0, 4
-        ledge(g, w, d, z, c)
-        z += 0.7
-        for k in range(n):
-            s = 1 - k * 0.1
-            hh = (h - 5) * (0.34, 0.28, 0.22, 0.16)[k]
-            g.box(0, 0, z, w * s, d * s, hh, 'win', lin(r.choice((0x2a3246, 0x343043, 0x2c2f38)), style))
+        t = r.choice(TINT)
+        z = wall(g, 0, 0, 0, w, d, 2, 'street', (1, 1, 1), row=2 * r.randrange(3), roof=False)
+        slab(g, 0, 0, w, d, z - 0.25, 0.4, 0.9, GUN)
+        z = wall(g, 0, 0, z, w, d, floors, kind, t)
+        if step:
+            edge(g, 0, 0, w, d, z, neon, 0.4)
+            roofkit(g, w * 0.36, 0, w * 0.2, d * 0.8, z, r, False)
+            z = wall(g, -BAY, 0, z, w - 6, d - 3, step, kind, t)
+            roofkit(g, -BAY, 0, w - 6, d - 3, z, r)
+        else:
+            roofkit(g, 0, 0, w, d, z, r)
+        edge(g, -BAY if step else 0, 0, w - 6 if step else w, d - 3 if step else d, z + 0.9, neon, 0.55)
+        H = 2 * FL + floors * FL
+        # upright signs edge-on at the corners, a wide one flat on the front
+        for s in (-1, 1):
+            if r.random() < 0.85:
+                k = r.randrange(8)
+                sc = min(1.0, (H - 9) / 11)
+                if sc > 0.5:
+                    sign(g, k, s * (w / 2 - 1.0), -d / 2 - 1.75 * sc, 8.4 + 5.2 * sc, sc, math.pi / 2)
+                    HALO.append((name, s * (w / 2 - 1.0), -d / 2 - 0.05, 8.4 + 5.2 * sc, 5.5, 12 * sc, SC_[k]))
+        k = 8 + r.randrange(16)
+        sign(g, k, r.uniform(-1, 1) * w * 0.12, -d / 2 - 0.4, 2 * FL + 2.9, 0.85 if w > 14 else 0.7, 0, False)
+        HALO.append((name, 0, -d / 2 - 0.05, 2 * FL + 2.9, 13, 9, SC_[k]))
+        if billboard is not None:
+            # a big board on a frame of steel up on the roof
+            zz = z + 1.2
+            for X in (-3.6, 0, 3.6):
+                g.box(X, -d / 2 + 1.6, z, 0.25, 0.25, 2.2, col=STEELD)
+                g.tube([(X, -d / 2 + 1.7, z + 5.4), (X, -d / 2 + 4.4, z)], 0.1, 4, col=STEELD)
+            sign(g, billboard, 0, -d / 2 + 1.3, zz + 4.2, 1.35, 0, False)
+        # a stair zigzagging up the side
+        for f in range(floors):
+            a, b = 2 * FL + f * FL, 2 * FL + (f + 1) * FL
+            q = 1 if f % 2 else -1
+            g.poly([(w / 2 + 0.1, -q * 2.0, a), (w / 2 + 1.1, -q * 2.0, a), (w / 2 + 1.1, q * 2.0, b), (w / 2 + 0.1, q * 2.0, b)][::1], 'solid', STEELD)
+            g.box(w / 2 + 0.6, 0, b - 0.1, 1.2, 5.0, 0.1, col=GUN, bottom=True)
+        mesh(name, g)
+
+    mids = []
+    specs = [(12, 12, 4, 'flats', MG, 16, 0), (18, 12, 3, 'club', CY, None, 0), (12, 12, 6, 'block', AM, None, 0), (24, 12, 3, 'block', VI, 11, 2), (12, 12, 7, 'club', MG, None, 0), (18, 15, 5, 'flats', CY, None, 3),
+             (12, 12, 3, 'works', RD, 9, 0), (18, 12, 6, 'capsule', CY, None, 0), (24, 12, 4, 'flats', AM, 19, 0), (12, 15, 8, 'block', VI, None, 0), (18, 12, 4, 'works', AM, 20, 2), (12, 12, 5, 'capsule', MG, None, 0)]
+    for i, (w, d, f, k, c, bb, st) in enumerate(specs):
+        mid(f'm{i}', 100 + i, w, d, f, k, c, bb, st)
+        mids.append((f'm{i}', w, d))
+
+    # ---------------------------------------------------------------- the towers behind them
+    def tower(name, seed, w, d, tiers, c, c2, crown, big=None):
+        """tiers: (storeys, kind, how many bays narrower than the one below)"""
+        r = random.Random(seed)
+        g = G()
+        z = wall(g, 0, 0, 0, w + 6, d + 6, 2, 'street', row=2 * r.randrange(3))
+        edge(g, 0, 0, w + 6, d + 6, z, c, 0.5)
+        W, D = w, d
+        for i, (fl, kind, cut) in enumerate(tiers):
+            W, D = W - cut * BAY, D - cut * BAY
+            z0 = z
+            z = wall(g, 0, 0, z, W, D, fl, kind, r.choice(TINT))
+            # corner piers with a tube of light up them
             for sx in (-1, 1):
                 for sy in (-1, 1):
-                    g.box(sx * w * s / 2, sy * d * s / 2, z, 1.1, 1.1, hh + 0.8, col=GUN)
-            z += hh
-            ledge(g, w * s, d * s, z, c if k % 2 else (c[2], c[1], c[0]), 0.45)
-            z += 0.7
-        roofkit(g, w * 0.7, d * 0.7, z, r)
-        mesh(name, g)
-        return z
-
-    def t_round(name, seed, rad, h, c):
-        """a drum of a tower: banded floors, lit rings, a crown on brackets"""
-        r = random.Random(seed)
-        g = G()
-        g.cyl(0, 0, 0, rad * 1.12, rad * 1.12, 5, 24, 'win', lit((1, 0.6, 0.3), 0.95))
-        z = 5.0
-        g.cyl(0, 0, z, rad * 1.3, rad * 1.3, 0.8, 24, col=STEELD)
-        z += 0.8
-        n = max(3, int(h / 17))
-        for k in range(n):
-            hh = (h - 6) / n - 1.6
-            g.cyl(0, 0, z, rad, rad, hh, 24, 'win', lin(0x2b3448, 0.1), cap=False)
-            z += hh
-            g.cyl(0, 0, z, rad, rad * 1.14, 0.5, 24, col=STEELD, cap=False)
-            g.cyl(0, 0, z + 0.5, rad * 1.14, rad * 1.14, 0.5, 24, 'glow', lit(c, 0.45), cap=False)
-            g.cyl(0, 0, z + 1.0, rad * 1.14, rad, 0.6, 24, col=STEELD, cap=True)
-            z += 1.6
-        g.cyl(0, 0, z, rad * 0.55, rad * 0.55, 3.5, 16, 'win', lin(0x2b3448, 0.1))
-        g.cyl(0, 0, z + 3.5, rad * 1.25, rad * 1.35, 1.6, 24, col=GUN)
-        g.cyl(0, 0, z + 5.1, rad * 1.36, rad * 1.36, 0.35, 24, 'glow', lit(c, 0.7))
-        g.cyl(0, 0, z + 5.4, 0.3, 0.05, 16, 6, col=STEELD)
-        g.ball(0, 0, z + 21.4, 0.4, 6, 4, 'glow', lit(RD, 0.9))
-        mesh(name, g)
-
-    def t_flats(name, seed, w, d, h):
-        """a block of flats: a balcony to every floor, air conditioners, pipes, a fire stair"""
-        r = random.Random(seed)
-        g = G()
-        shops(g, w, d, r)
-        g.box(0, 0, 5, w, d, h - 5, 'win', lin(r.choice((0x3b3a42, 0x45393a, 0x33404a)), 0.36))
-        z = 5.2
-        while z < h - 2:
-            for s in (-1, 1):
-                g.box(0, s * (d / 2 + 0.55), z, w * 0.94, 1.1, 0.16, col=STEELD, bottom=True)
-                g.box(0, s * (d / 2 + 1.08), z + 0.16, w * 0.94, 0.05, 0.8, col=lin(0x39404e, 0.6), bottom=True)
-                for _ in range(2):
-                    x = r.uniform(-w * 0.42, w * 0.42)
-                    g.box(x, s * (d / 2 + 0.5), z + 0.16, 0.9, 0.5, 0.7, col=lin(0x8b909c, 0.2))
-            z += 3.4
-        for s in (-1, 1):
-            for x in (-0.3, 0.12, 0.3):
-                g.tube([(s * (w / 2 + 0.25), x * d, 0), (s * (w / 2 + 0.25), x * d, h - r.uniform(1, 8))], r.uniform(0.14, 0.28), 6, col=lin(0x4a5160, 0.5))
-        roofkit(g, w, d, h, r)
-        g.box(0, 0, h, w + 0.4, d + 0.4, 0.5, col=STEELD)
-        mesh(name, g)
-
-    def t_spine(name, seed, w, d, h, c):
-        """two slabs either side of a lit spine, bridged, one taller"""
-        r = random.Random(seed)
-        g = G()
-        shops(g, w, d, r)
-        for s, hh in ((-1, h), (1, h * 0.8)):
-            g.box(s * w * 0.29, 0, 5, w * 0.42, d, hh - 5, 'win', lin(0x232c40, 0.6))
-            g.box(s * w * 0.29, 0, hh, w * 0.46, d + 0.6, 1.2, col=STEELD)
-            roof = G()
-        g.box(0, 0, 5, w * 0.16, d * 0.7, h - 2, col=INK)
-        for s in (-1, 1):
-            g.box(0, s * d * 0.36, 7, 0.55, 0.12, h - 8, 'glow', lit(c, 0.8), top=('glow', lit(c, 0.8)))
-            for x in (-w * 0.055, w * 0.055):
-                g.box(x, s * d * 0.355, 7, 0.14, 0.1, h - 8, 'glow', lit((1, 1, 1), 0.3))
-        for z in (h * 0.35, h * 0.6):
-            g.box(0, 0, z, w * 0.3, d * 1.12, 3.2, 'win', lit((1, 0.7, 0.4), 0.95), bottom=True)
-        g.cyl(-w * 0.29, 0, h + 1.2, 0.3, 0.08, 18, 6, col=STEELD)
-        g.ball(-w * 0.29, 0, h + 19.2, 0.4, 6, 4, 'glow', lit(RD, 0.9))
-        mesh(name, g)
-
-    def pagoda(g, z, w, tiers, c, body=0x7a1a1c):
-        """tiers of upswept roofs with light along every eave"""
-        for k in range(tiers):
-            s = 1 - k * 0.15
-            W = w * s
-            hh = w * 0.3 * (1 - k * 0.08)
-            g.box(0, 0, z, W * 0.62, W * 0.62, hh, 'win', lit((1, 0.55, 0.25), 0.95))
+                    g.box(sx * W / 2, sy * D / 2, z0, 1.0, 1.0, z - z0 + 0.6, col=GUN)
+                    if (sx * sy > 0) == (i % 2 == 0):
+                        g.box(sx * (W / 2 + 0.52), sy * (D / 2 + 0.52), z0 + 1, 0.16, 0.16, z - z0 - 1.5, 'glow', lit(c if i % 2 == 0 else c2, 0.6))
+            slab(g, 0, 0, W, D, z, 0.6, 0.7)
+            edge(g, 0, 0, W + 1.4, D + 1.4, z + 0.2, c2 if i % 2 == 0 else c, 0.6, 0.22)
+            z += 0.6
+        if big is not None:
+            # a great upright sign down the front, and one round the side
+            for k, a in ((big, 0), ((big + 3) % 8, math.pi / 2)):
+                hh = 2.4
+                X, Y = (0, -(w / 2 + 0.9)) if a == 0 else (w / 2 + 0.9, 0)
+                sign(g, k, X, Y if a else -(d / 2 + 0.9), 2 * FL + 16 + r.uniform(0, 8), hh, a, False)
+        if crown == 'frame':
             for sx in (-1, 1):
-                for sy in (-1, 1):
-                    g.box(sx * W * 0.31, sy * W * 0.31, z, W * 0.05, W * 0.05, hh, col=lin(body, 0.4))
-            z += hh
-            n = 8
-            for q in range(4):
+                g.tube([(sx * W * 0.4, -D * 0.4, z), (sx * W * 0.32, 0, z + 9), (sx * W * 0.4, D * 0.4, z)], 0.3, 5, col=STEELD)
+            g.tube([(-W * 0.32, 0, z + 9), (W * 0.32, 0, z + 9)], 0.3, 5, 'glow', lit(c, 0.8))
+            roofkit(g, 0, 0, W * 0.7, D * 0.7, z, r)
+        elif crown == 'spire':
+            wall(g, 0, 0, z, max(6, W - 6), max(6, D - 6), 2, 'office')
+            zz = z + 2 * FL
+            g.cyl(0, 0, zz, 1.4, 0.15, 24, 6, col=STEELD)
+            for k in range(4):
+                g.cyl(0, 0, zz + 3 + k * 4.5, 1.7 - k * 0.3, 1.7 - k * 0.3, 0.35, 8, 'glow', lit(c, 0.8))
+            g.ball(0, 0, zz + 24, 0.5, 6, 4, 'glow', lit(RD, 1.0))
+        elif crown == 'ring':
+            g.cyl(0, 0, z, W * 0.3, W * 0.3, 4, 16, col=GUN)
+            g.cyl(0, 0, z + 4, W * 0.62, W * 0.7, 2.2, 24, col=STEELD)
+            g.cyl(0, 0, z + 6.2, W * 0.705, W * 0.705, 0.5, 24, 'glow', lit(c, 0.9))
+            g.cyl(0, 0, z + 3.7, W * 0.62, W * 0.62, 0.3, 24, 'glow', lit(c2, 0.7))
+            g.cyl(0, 0, z + 6.7, 0.3, 0.06, 13, 5, col=STEELD)
+        elif crown == 'pods':
+            # capsules bolted on, sticking out at all depths
+            for k in range(26):
+                q = r.randrange(4)
                 a = q * math.pi / 2
-                cc, ss = math.cos(a), math.sin(a)
-                T = lambda x, y, zz: (x * cc - y * ss, x * ss + y * cc, zz)
-                edge, inner = [], []
-                for j in range(n + 1):
-                    t = j / n * 2 - 1
-                    lift = abs(t) ** 3 * W * 0.1
-                    edge.append(T(t * W * 0.62, -W * 0.62, z - W * 0.02 + lift))
-                    inner.append(T(t * W * 0.26, -W * 0.26, z + W * 0.17))
-                for j in range(n):
-                    g.poly([edge[j], edge[j + 1], inner[j + 1], inner[j]], 'solid', lin(0x1b2a3a, 0.7))
-                    lo = lambda p: (p[0], p[1], p[2] - W * 0.03)
-                    g.poly([lo(edge[j + 1]), lo(edge[j]), T((j / n * 2 - 1) * W * 0.3, -W * 0.3, z - W * 0.03), T(((j + 1) / n * 2 - 1) * W * 0.3, -W * 0.3, z - W * 0.03)], 'solid', lin(body, 0.3))
-                g.tube([(p[0], p[1], p[2] - W * 0.012) for p in edge], W * 0.012, 5, 'glow', lit(c, 0.7))
-            z += W * 0.15
-        g.cyl(0, 0, z, w * 0.03, w * 0.008, w * 0.5, 6, col=lin(0xd9a441, 0.9))
-        for k in range(4):
-            g.cyl(0, 0, z + w * (0.08 + 0.08 * k), w * 0.055, w * 0.055, w * 0.02, 8, col=lin(0xd9a441, 0.9))
-        return z
+                u, zz = r.uniform(-W * 0.42, W * 0.42), 2 * FL + r.randrange(2, 16) * FL
+                e = (D if q % 2 == 0 else W) / 2 + 0.9
+                x, y = u * math.cos(a) + e * math.sin(a), u * math.sin(a) - e * math.cos(a)
+                g.box(x, y, zz + 0.2, 2.7, 2.2, FL - 0.4, col=lin(0x8d86a0, 0.4), bottom=True, rot=a)
+                g.cyl(x + math.sin(a) * 1.12, y - math.cos(a) * 1.12, zz + FL / 2 - 0.02, 0.01, 0.01, 0.04, 3, col=INK)
+                n = 12
+                cx, cy = x + math.sin(a) * 1.13, y - math.cos(a) * 1.13
+                pts = [(cx + math.cos(a) * math.cos(j / n * TAU) * 0.85, cy + math.sin(a) * math.cos(j / n * TAU) * 0.85, zz + FL / 2 + math.sin(j / n * TAU) * 0.85) for j in range(n)]
+                g.poly(pts, 'glow', lit(r.choice(((1, 0.72, 0.4), (0.55, 0.85, 1.0), (1, 0.5, 0.7), (0.2, 0.18, 0.3))), 0.12))
+            roofkit(g, 0, 0, W, D, z, r)
+        else:
+            roofkit(g, 0, 0, W, D, z, r)
+        mesh(name, g)
 
-    t_stack('t0', 1, 24, 22, 74, MG)
-    t_stack('t1', 2, 20, 26, 96, CY, 0.36)
-    t_round('t2', 3, 11, 82, CY)
-    t_round('t3', 4, 9, 62, AM)
-    t_flats('t4', 5, 22, 14, 48)
-    t_flats('t5', 6, 18, 16, 64)
-    t_spine('t6', 7, 26, 18, 104, MG)
-    t_spine('t7', 8, 24, 18, 88, CY)
-    # a skyscraper with a five-roofed pagoda standing on it
-    r = random.Random(9)
-    g = G()
-    shops(g, 28, 28, r)
-    ledge(g, 28, 28, 5, AM)
-    g.box(0, 0, 5.7, 26, 26, 52, 'win', lin(0x2c2838, 0.6))
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            g.box(sx * 13, sy * 13, 5.7, 1.6, 1.6, 53, col=lin(0x5c1618, 0.4))
-    ledge(g, 27, 27, 57.7, MG, 0.6)
-    pagoda(g, 58.4, 25, 5, AM)
-    mesh('t8', g)
-    # far blocks: plain masses the windows light up
-    for k, (w, d, h) in enumerate(((26, 26, 120), (34, 24, 90), (22, 22, 160), (30, 30, 70))):
+    tower('t0', 1, 24, 21, [(12, 'office', 0), (9, 'office', 1), (5, 'club', 1)], CY, MG, 'spire', 2)
+    tower('t1', 2, 21, 21, [(10, 'flats', 0), (10, 'flats', 0), (4, 'office', 1)], MG, VI, 'frame', 4)
+    tower('t2', 3, 18, 18, [(19, 'capsule', 0)], AM, CY, 'pods', None)
+    tower('t3', 4, 27, 18, [(8, 'club', 0), (12, 'office', 1), (6, 'office', 1)], VI, CY, 'ring', 1)
+    tower('t4', 5, 24, 18, [(16, 'works', 0), (6, 'office', 1)], AM, RD, 'frame', 5)
+    tower('t5', 6, 18, 18, [(9, 'club', 0), (9, 'club', 1), (9, 'office', 0)], MG, CY, 'spire', 6)
+    tower('t6', 7, 30, 15, [(14, 'block', 0), (5, 'flats', 1)], CY, AM, 'none', 0)
+
+    # far blocks: the same walls, nothing on them but a crown of light
+    for k, (w, d, tiers) in enumerate(((27, 27, ((26, 'office'), (9, 'office'))), (36, 24, ((20, 'flats'), (7, 'club'))), (24, 24, ((34, 'office'), (12, 'club'))), (30, 30, ((16, 'block'), (8, 'office'))), (21, 21, ((40, 'club'), (8, 'office'))))):
         g = G()
-        g.box(0, 0, 0, w, d, h * 0.72, 'win', lin(0x232a3c, (0.1, 0.36, 0.6, 0.1)[k]))
-        g.box(0, 0, h * 0.72, w * 0.72, d * 0.72, h * 0.28, 'win', lin(0x232a3c, (0.36, 0.1, 0.1, 0.6)[k]))
-        c = (CY, MG, VI, AM)[k]
-        for x, y, W, D in ((0, -d / 2 - 0.1, w, 0.2), (0, d / 2 + 0.1, w, 0.2), (-w / 2 - 0.1, 0, 0.2, d), (w / 2 + 0.1, 0, 0.2, d)):
-            g.box(x, y, h * 0.72 - 0.8, W, D, 0.8, 'glow', lit(c, 0.4))
-        g.cyl(0, 0, h, 0.4, 0.1, h * 0.12, 5, col=STEELD)
-        g.ball(0, 0, h * 1.12, 0.7, 6, 4, 'glow', lit(RD, 0.9))
+        z, W, D = 0, w, d
+        c = (CY, MG, VI, AM, MG)[k]
+        for fl, kind in tiers:
+            z = wall(g, 0, 0, z, W, D, fl, kind, TINT[(k + fl) % 5])
+            edge(g, 0, 0, W, D, z - 0.5, c, 0.5, 0.7)
+            W, D = W - 9, D - 9
+        g.cyl(0, 0, z, 0.5, 0.1, z * 0.14, 4, col=STEELD, cap=False)
+        g.ball(0, 0, z * 1.14, 0.8, 5, 3, 'glow', lit(RD, 0.9))
         mesh(f'far{k}', g)
-    signs()
 
-    # ---- the ring of the city round the ground: the near towers by hand, their signs hung off them
-    near = [  # x, y, mesh, turn, half width toward the pitch, height for signs
-        (76, 6, 't6', math.pi / 2, 9, 78), (78, 40, 't4', math.pi / 2, 7, 44), (78, -30, 't2', 0, 11, 70), (74, -62, 't5', math.pi / 2, 8, 58), (70, 74, 't1', 0.6, 13, 70),
-        (-76, -8, 't0', math.pi / 2, 11, 60), (-79, 28, 't3', 0, 9, 54), (-78, -42, 't4', -math.pi / 2, 7, 44), (-74, 62, 't7', -math.pi / 2, 9, 70), (-70, -76, 't2', 0, 11, 70),
-        (36, 98, 't7', 0, 9, 70), (-40, 100, 't0', 0, 11, 60), (-38, -98, 't5', 0, 8, 58), (40, -100, 't8', 0, 14, 50),
-    ]
-    for i, (x, y, nm, rot, hw, hs) in enumerate(near):
-        put(nm, x, y, 0, rot)
-        # (toward the pitch)
-        a = math.atan2(-y, -x)
-        q = round(a / (math.pi / 2)) * math.pi / 2
-        nx, ny = math.cos(q), math.sin(q)
-        tx, ty = -ny, nx
-        for s in (-1, 1):
-            # upright signs stand out from the corners, edge on to the wall, both faces lit
-            for lv in range(2):
-                k = R.randrange(8)
-                z = 14 + lv * 13 + R.uniform(-1.5, 2)
-                if z + 6 > hs:
-                    continue
-                put(f'sign{k}', x + nx * (hw + 2.0) + tx * s * (hw * 0.72), y + ny * (hw + 2.0) + ty * s * (hw * 0.72), z, q + (0.35 if s > 0 else -0.35))
-        for lv in range(2):
-            k = 8 + (i * 5 + lv * 7) % 16
-            z = 9.5 + lv * (hs * 0.42)
-            put(f'sign{k}', x + nx * (hw + 1.0) + tx * R.uniform(-2, 2), y + ny * (hw + 1.0) + ty * R.uniform(-2, 2), z, q + math.pi / 2, 1.0 if lv == 0 else 1.5)
-    # the second and third rings, thinning out into the haze
+    # ---------------------------------------------------------------- setting it out
+    FRONT = 66.0
+
+    def row(side, a0, a1, front, seq):
+        """buildings shoulder to shoulder along one side of the ground, their shopfronts facing the pitch"""
+        a = a0
+        for nm in seq:
+            _, w, d = next(m for m in mids if m[0] == nm)
+            if a + w > a1:
+                break
+            c = a + w / 2
+            back = front + d / 2 + R.uniform(0, 1.6)
+            x, y, rot = {'e': (back, c, -math.pi / 2), 'w': (-back, c, math.pi / 2), 'n': (c, back + 24, 0), 's': (c, -back - 24, math.pi)}[side]
+            put(nm, x, y, 0, rot)
+            for h in HALO:
+                if h[0] == nm:
+                    HL.append((x + h[1] * math.cos(rot) - (h[2] - 0.02) * math.sin(rot), y + h[1] * math.sin(rot) + (h[2] - 0.02) * math.cos(rot), h[3], rot, h[4], h[5], h[6]))
+            a += w + R.choice((0.4, 0.4, 3.0))
+    HL = []
+    row('e', -84, 86, FRONT, ('m4', 'm3', 'm0', 'm7', 'm2', 'm8', 'm1', 'm11', 'm5', 'm9'))
+    row('w', -84, 86, FRONT, ('m9', 'm1', 'm6', 'm8', 'm11', 'm5', 'm2', 'm10', 'm0', 'm4'))
+    row('n', 17, 62, FRONT, ('m5', 'm6', 'm1', 'm2'))
+    row('n', -62, -17, FRONT, ('m2', 'm10', 'm11', 'm0'))
+    row('s', 17, 62, FRONT, ('m7', 'm9', 'm0', 'm6'))
+    row('s', -62, -17, FRONT, ('m0', 'm8', 'm4', 'm2'))
+    near = [(98, 2, 't0', -1), (101, 42, 't2', -1), (97, -38, 't3', -1), (99, -78, 't5', -1), (92, 84, 't4', -1), (-99, -6, 't1', 1), (-101, 36, 't5', 1), (-98, -46, 't2', 1), (-95, 78, 't3', 1), (-94, -88, 't0', 1),
+            (42, 126, 't1', 0), (-44, 124, 't0', 0), (46, -124, 't6', 2), (-42, -126, 't4', 2)]
+    for x, y, nm, q in near:
+        put(nm, x, y, 0, {-1: -math.pi / 2, 1: math.pi / 2, 0: 0, 2: math.pi}[q])
     pl = [(x, y, 17) for x, y, *_ in near]
     tries = 0
-    while len(pl) < 14 + 62 and tries < 9000:
+    while len(pl) < 14 + 76 and tries < 12000:
         tries += 1
-        q, d = R.random() * TAU, 108 + 260 * R.random() ** 1.5
+        q, d = R.random() * TAU, 128 + 270 * R.random() ** 1.4
         x, y = math.cos(q) * d, math.sin(q) * d
-        if any(math.hypot(x - a, y - b) < 19 + e for a, b, e in pl) or abs(x) < 16 and abs(y) < 190:
+        # (the avenue out past each gate stays open: it leads the eye to the landmark at its end)
+        if abs(x) < 34 + max(0, abs(y) - 160) * 0.12 and abs(y) > 60 or any(math.hypot(x - a, y - b) < 20 + e for a, b, e in pl):
             continue
-        pl.append((x, y, 14))
-        s = R.uniform(0.8, 1.25)
-        if d < 150 and R.random() < 0.55:
-            put(R.choice(('t0', 't1', 't2', 't6', 't7')), x, y, 0, R.randrange(4) * math.pi / 2, (1, 1, R.uniform(1.1, 1.5)), 'd_')
-        else:
-            put(f'far{R.randrange(4)}', x, y, 0, R.randrange(8) * math.pi / 4, (s, s, R.uniform(0.75, 1.5)))
-        if d < 190 and R.random() < 0.6:
-            a = math.atan2(-y, -x)
-            put(f'sign{8 + R.randrange(16)}', x + math.cos(a) * 21, y + math.sin(a) * 21, R.uniform(38, 74), a + math.pi / 2, 2.2)
+        pl.append((x, y, 15))
+        s = R.uniform(0.85, 1.2)
+        put(f'far{R.randrange(5)}', x, y, 0, R.randrange(4) * math.pi / 2 + R.choice((0, 0, 0.4)), (s, s, R.uniform(0.62, 1.15)))
+    # the light each sign throws on its wall
+    for i, (x, y, z, rot, w, h, c) in enumerate(HL):
+        key = f'halo{SC_.index(c)}'
+        if key not in MESH:
+            g = G()
+            g.poly([(-0.5, 0, -0.5), (0.5, 0, -0.5), (0.5, 0, 0.5), (-0.5, 0, 0.5)], 'halo', lit(c, 1), [(0, 0), (1, 0), (1, 1), (0, 1)])
+            mesh(key, g)
+        put(key, x, y, z, rot, (w * 1.5, 1, h * 1.5), 'd_')
 
-    # a lattice tower, red and white with light, standing over the city past the orange end
+    # ---- the landmark past the orange end: a lattice tower, vermilion and white, lit from within
     g = G()
-    H = 200.0
-    prof = lambda t: 26 * (1 - t) ** 2.1 + 1.6
-    n = 18
+    H = 215.0
+    prof = lambda t: 25 * (1 - t) ** 2.0 + 1.7
+    n = 17
     for k in range(n):
         t0, t1 = k / n, (k + 1) / n
         w0, w1, z0, z1 = prof(t0), prof(t1), t0 * H, t1 * H
-        c = lin(0xe8431c, 0.4) if (k // 2) % 2 == 0 else lin(0xe9e5dd, 0.4)
-        e = lit((1, 0.32, 0.08), 0.5) if (k // 2) % 2 == 0 else lit((1, 0.75, 0.5), 0.35)
+        red = (k // 2) % 2 == 0
+        c = lit((1.0, 0.2, 0.04), 0.16) if red else lit((1.0, 0.72, 0.5), 0.14)
         for q in range(4):
             a = q * math.pi / 2 + math.pi / 4
             b = a + math.pi / 2
             P = lambda an, w, z: (math.cos(an) * w, math.sin(an) * w, z)
-            rr = 0.9 * (1 - t0) + 0.35
-            g.tube([P(a, w0, z0), P(a, w1, z1)], rr, 5, col=c)
-            g.tube([P(a, w0 * 1.02, z0), P(a, w1 * 1.02, z1)], rr * 0.4, 4, 'glow', e)
-            g.tube([P(a, w0, z0), P(b, w1, z1)], rr * 0.42, 4, col=c)
-            g.tube([P(b, w0, z0), P(a, w1, z1)], rr * 0.42, 4, col=c)
-            g.tube([P(a, w1, z1), P(b, w1, z1)], rr * 0.5, 4, 'glow' if k % 3 == 2 else 'solid', e if k % 3 == 2 else c)
-    g.box(0, 0, H * 0.42, 17, 17, 7, 'win', lit((1, 0.8, 0.55), 0.95), bottom=True)
-    g.box(0, 0, H * 0.72, 7, 7, 4, 'win', lit((1, 0.8, 0.55), 0.95), bottom=True)
-    g.cyl(0, 0, H, 1.2, 0.2, 38, 6, col=lin(0xe9e5dd, 0.4))
-    g.ball(0, 0, H + 38, 1.2, 8, 5, 'glow', lit(RD, 1.0))
+            rr = 1.0 * (1 - t0) + 0.4
+            g.tube([P(a, w0, z0), P(a, w1, z1)], rr, 4, 'glow', c)
+            g.tube([P(a, w0, z0), P(b, w1, z1)], rr * 0.42, 3, 'glow', c)
+            g.tube([P(b, w0, z0), P(a, w1, z1)], rr * 0.42, 3, 'glow', c)
+            g.tube([P(a, w1, z1), P(b, w1, z1)], rr * 0.5, 3, 'glow', lit((1.0, 0.45, 0.15), 0.6) if k % 3 == 2 else c)
+    for zz, w, hh in ((H * 0.4, 17.0, 6.5), (H * 0.7, 7.5, 4.0)):
+        g.box(0, 0, zz, w, w, hh, 'glow', lit((1.0, 0.7, 0.4), 0.22), bottom=True)
+        g.box(0, 0, zz + hh, w + 1.4, w + 1.4, 0.8, 'glow', lit((1.0, 0.3, 0.08), 0.7), bottom=True)
+    g.cyl(0, 0, H, 1.2, 0.2, 38, 5, 'glow', lit((1.0, 0.72, 0.5), 0.2))
+    g.ball(0, 0, H + 38, 1.6, 8, 5, 'glow', lit(RD, 1.0))
     mesh('lattice', g)
-    put('lattice', -58, 262, 0, 0.3)
-    put('lattice', 74, -300, 0, 0.9, 0.9)
+    put('lattice', 0, 262, 0, math.pi / 4)
 
-    # a great gate over each end, its edges in the team's light, the scoreboard hung in it
-    for nm, c, e in (('gate_b', 0x14295c, (0.12, 0.4, 1.0)), ('gate_o', 0x5c2208, (1.0, 0.4, 0.06))):
+    # ---- and past the blue end: a castle keep of seven upswept roofs on a tower block
+    g = G()
+    z = wall(g, 0, 0, 0, 48, 42, 2, 'street')
+    z = wall(g, 0, 0, z, 42, 36, 14, 'office', (0.8, 0.95, 1.25))
+    for sx in (-1, 1):
+        g.box(sx * 21, -18, 2 * FL, 1.6, 1.6, 14 * FL + 2, col=GUN)
+        g.box(sx * 21, -18.9, 2 * FL, 0.4, 0.2, 14 * FL, 'glow', lit(CY, 0.8))
+    slab(g, 0, 0, 42, 36, z, 1.4, 2.5)
+    edge(g, 0, 0, 47, 41, z + 0.4, CY, 0.9, 0.5)
+    z += 1.4
+    w0 = 36.0
+    for k in range(7):
+        s = 1 - k * 0.115
+        W = w0 * s
+        hh = 6.6 * (1 - k * 0.05)
+        g.box(0, 0, z, W * 0.62, W * 0.62, hh, 'glow', lit((0.95, 0.5, 0.2), 0.05))
+        for sx in range(-2, 3):
+            for sy in (-1, 1):
+                for a in (0, 1):
+                    X, Y = (sx * W * 0.155, sy * W * 0.315) if a == 0 else (sy * W * 0.315, sx * W * 0.155)
+                    g.box(X, Y, z, W * 0.03, W * 0.03, hh, col=lin(0x3b1520, 0.4))
+        z += hh
+        n = 8
+        for q in range(4):
+            a = q * math.pi / 2
+            cc, ss = math.cos(a), math.sin(a)
+            T = lambda x, y, zz: (x * cc - y * ss, x * ss + y * cc, zz)
+            E = [T((j / n * 2 - 1) * W * 0.62, -W * 0.62, z - W * 0.03 + abs(j / n * 2 - 1) ** 3 * W * 0.12) for j in range(n + 1)]
+            I = [T((j / n * 2 - 1) * W * 0.27, -W * 0.27, z + W * 0.13) for j in range(n + 1)]
+            for j in range(n):
+                g.poly([E[j], E[j + 1], I[j + 1], I[j]], 'solid', lin(0x26405e, 0.7))
+                g.poly([(E[j + 1][0], E[j + 1][1], E[j + 1][2] - 0.5), (E[j][0], E[j][1], E[j][2] - 0.5), T((j / n * 2 - 1) * W * 0.3, -W * 0.3, z - 0.6), T(((j + 1) / n * 2 - 1) * W * 0.3, -W * 0.3, z - 0.6)], 'solid', lin(0x5a2030, 0.3))
+            g.tube([(p[0], p[1], p[2] - 0.2) for p in E], 0.3, 4, 'glow', lit(CY if k % 2 == 0 else (0.25, 0.45, 1.0), 0.75))
+        z += W * 0.1
+    g.cyl(0, 0, z, 1.2, 0.3, 20, 6, 'glow', lit((1.0, 0.75, 0.3), 0.3))
+    for k in range(5):
+        g.cyl(0, 0, z + 3 + 3 * k, 2.0 - k * 0.2, 2.0 - k * 0.2, 0.6, 10, 'glow', lit(CY, 0.6))
+    mesh('keep', g)
+    put('keep', 0, -205, 0, math.pi)
+
+    # ---- the avenue between: traffic streaming along it, lamps, and a raised road crossing behind the shops
+    g = G()
+    for sy in (-1, 1):
+        for x, dr in ((-9.0, 1), (-5.4, 1), (5.4, -1), (9.0, -1)):
+            a, b = sy * 72, sy * 225
+            u = 0 if dr * sy > 0 else 1
+            q = [(x - 1.3, a, 0.12), (x + 1.3, a, 0.12), (x + 1.3, b, 0.12), (x - 1.3, b, 0.12)]
+            g.poly(q if sy > 0 else q[::-1], 'flow', (1, 1, 1, 0.25 if (dr * sy > 0) else 0.75), ([(0, 0), (0, 1), (153, 1), (153, 0)] if sy > 0 else [(153, 0), (153, 1), (0, 1), (0, 0)]))
+        for y in range(80, 220, 20):
+            for s in (-1, 1):
+                g.cyl(s * 13, sy * y, 0, 0.14, 0.1, 8, 4, col=STEELD, cap=False)
+                g.box(s * 12, sy * y, 7.9, 2.4, 0.3, 0.16, 'glow', lit((1.0, 0.75, 0.5), 0.6), bottom=True)
+    # the raised road: a ring behind the first row, its cars seen as a stream of light along the parapet
+    pts = []
+    V = octa(43.5)
+    for i in range(8):
+        a, b = Vector(V[i]), Vector(V[(i + 1) % 8])
+        for k in range(8):
+            pts.append(a + (b - a) * (k + 0.5) / 8)
+    for _ in range(12):
+        pts = [(pts[i - 1] + pts[i] * 2 + pts[(i + 1) % len(pts)]) / 4 for i in range(len(pts))]
+    Z, L = 24.0, 0.0
+    for i in range(len(pts)):
+        a, b = pts[i], pts[(i + 1) % len(pts)]
+        ta, tb = (pts[(i + 1) % len(pts)] - pts[i - 1]).normalized(), (pts[(i + 2) % len(pts)] - pts[i]).normalized()
+        na, nb = Vector((ta.y, -ta.x)), Vector((tb.y, -tb.x))
+        A = lambda p, nn, o, z: (p.x + nn.x * o, p.y + nn.y * o, Z + z)
+        l2 = L + (b - a).length
+        for (o0, z0), (o1, z1) in (((-4, 0), (4, 0)), ((-4, 1.6), (-4, 0)), ((4, 0), (4, 1.6))):
+            g.poly([A(b, nb, o0, z0), A(a, na, o0, z0), A(a, na, o1, z1), A(b, nb, o1, z1)], 'solid', STEELD)
+        g.poly([A(b, nb, -4.02, 1.7), A(b, nb, -4.02, 2.5), A(a, na, -4.02, 2.5), A(a, na, -4.02, 1.7)], 'flow', (1, 1, 1, 0.25), [(l2, 0), (l2, 1), (L, 1), (L, 0)])
+        g.poly([A(b, nb, -4.05, 0.1), A(b, nb, -4.05, 0.3), A(a, na, -4.05, 0.3), A(a, na, -4.05, 0.1)], 'glow', lit(VI, 0.6))
+        if i % 5 == 0:
+            g.cyl(a.x, a.y, 0, 1.3, 1.1, Z, 8, col=GUN, cap=False)
+        L = l2
+    mesh('roads', g)
+    put('roads')
+
+    # ---- a great gate over each end, its edges in the team's light, the scoreboard hung in it
+    for nm, c, e in (('gate_b', 0x274a9c, (0.12, 0.4, 1.0)), ('gate_o', 0x9c3a12, (1.0, 0.4, 0.06))):
         g = G()
         cc = lin(c, 0.6)
         for s in (-1, 1):
-            g.cyl(s * 13.5, 0, 0, 1.7, 1.35, 21, 16, col=cc)
-            g.cyl(s * 13.5, 0, 0, 2.3, 2.1, 1.6, 16, col=GUN)
+            g.cyl(s * 13.5, 0, 0, 1.7, 1.35, 21, 14, col=cc)
+            g.cyl(s * 13.5, 0, 0, 2.3, 2.1, 1.6, 14, col=GUN)
             for z in (3.0, 9.5, 16.0):
-                g.cyl(s * 13.5, 0, z, 1.72 - z * 0.012, 1.72 - z * 0.012, 0.35, 16, 'glow', lit(e, 0.75), cap=False)
-        # the lintel: a long upswept beam in two layers, a straight tie beam under it
-        n = 14
-        W = 21.5
-        for (z, h, d, col, m) in ((21.0, 1.5, 2.6, cc, 'solid'), (22.5, 1.0, 3.4, GUN, 'solid')):
+                g.cyl(s * 13.5, 0, z, 1.72 - z * 0.012, 1.72 - z * 0.012, 0.35, 14, 'glow', lit(e, 0.75), cap=False)
+        n, W = 14, 21.5
+        for (z, h, d, col) in ((21.0, 1.5, 2.6, cc), (22.5, 1.0, 3.4, GUN)):
             for j in range(n):
                 t0, t1 = j / n * 2 - 1, (j + 1) / n * 2 - 1
-                L = lambda t: abs(t) ** 2.6 * 2.4
+                Lf = lambda t: abs(t) ** 2.6 * 2.4
                 ww = W * (1 if z < 22 else 1.07)
-                a, b = (t0 * ww, z + L(t0)), (t1 * ww, z + L(t1))
-                g.poly([(a[0], -d / 2, a[1]), (b[0], -d / 2, b[1]), (b[0], -d / 2, b[1] + h), (a[0], -d / 2, a[1] + h)], m, col)
-                g.poly([(b[0], d / 2, b[1]), (a[0], d / 2, a[1]), (a[0], d / 2, a[1] + h), (b[0], d / 2, b[1] + h)], m, col)
-                g.poly([(a[0], -d / 2, a[1] + h), (b[0], -d / 2, b[1] + h), (b[0], d / 2, b[1] + h), (a[0], d / 2, a[1] + h)], m, col)
-                g.poly([(a[0], d / 2, a[1]), (b[0], d / 2, b[1]), (b[0], -d / 2, b[1]), (a[0], -d / 2, a[1])], m, col)
+                a, b = (t0 * ww, z + Lf(t0)), (t1 * ww, z + Lf(t1))
+                g.poly([(a[0], -d / 2, a[1]), (b[0], -d / 2, b[1]), (b[0], -d / 2, b[1] + h), (a[0], -d / 2, a[1] + h)], 'solid', col)
+                g.poly([(b[0], d / 2, b[1]), (a[0], d / 2, a[1]), (a[0], d / 2, a[1] + h), (b[0], d / 2, b[1] + h)], 'solid', col)
+                g.poly([(a[0], -d / 2, a[1] + h), (b[0], -d / 2, b[1] + h), (b[0], d / 2, b[1] + h), (a[0], d / 2, a[1] + h)], 'solid', col)
+                g.poly([(a[0], d / 2, a[1]), (b[0], d / 2, b[1]), (b[0], -d / 2, b[1]), (a[0], -d / 2, a[1])], 'solid', col)
             for t in (-1, 1):
                 x, zz = t * W * (1 if z < 22 else 1.07), z + 2.4
-                g.poly([(x, -d / 2 * -t, zz), (x, d / 2 * -t, zz), (x, d / 2 * -t, zz + h), (x, -d / 2 * -t, zz + h)][::-1], m, col)
+                g.poly([(x, -d / 2 * -t, zz), (x, d / 2 * -t, zz), (x, d / 2 * -t, zz + h), (x, -d / 2 * -t, zz + h)][::-1], 'solid', col)
         for y in (-1.76, 1.76):
-            g.tube([(t * W * 1.07, y, 23.45 + abs(t) ** 2.6 * 2.4) for t in [j / 10 - 1 for j in range(21)]], 0.16, 5, 'glow', lit(e, 0.95))
-            g.tube([(t * W, y * 0.77, 21.05 + abs(t) ** 2.6 * 2.4) for t in [j / 10 - 1 for j in range(21)]], 0.09, 5, 'glow', lit(e, 0.6))
+            g.tube([(t * W * 1.07, y, 23.45 + abs(t) ** 2.6 * 2.4) for t in [j / 8 - 1 for j in range(17)]], 0.18, 4, 'glow', lit(e, 0.95))
+            g.tube([(t * W, y * 0.77, 21.05 + abs(t) ** 2.6 * 2.4) for t in [j / 8 - 1 for j in range(17)]], 0.1, 4, 'glow', lit(e, 0.6))
         g.box(0, 0, 16.6, 33, 1.5, 1.7, col=cc, bottom=True)
         for y in (-0.8, 0.8):
             g.box(0, y, 17.35, 33, 0.08, 0.16, 'glow', lit(e, 0.9))
@@ -1040,15 +1145,12 @@ def tokyo():
         g.poly([(-8.5, -0.72, 7.9), (8.5, -0.72, 7.9), (8.5, -0.72, 15.2), (-8.5, -0.72, 15.2)], 'screen', (1, 1, 1, 1), [(0, 0), (1, 0), (1, 1), (0, 1)])
         for x in (-7, 7):
             g.box(x, -0.2, 15.4, 0.4, 0.4, 1.4, col=STEELD)
-        # paper lanterns strung under the beam
         for s in (-1, 1):
             for k in range(3):
-                x = s * (10.4 + k * 0.0)
-                z = 14.6 - k * 2.5
-                g.cyl(x, 0, z, 0.35, 0.75, 0.45, 10, 'glow', lit((1.0, 0.3, 0.12), 0.35), cap=False)
-                g.cyl(x, 0, z + 0.45, 0.75, 0.75, 0.9, 10, 'glow', lit((1.0, 0.42, 0.18), 0.42), cap=False)
-                g.cyl(x, 0, z + 1.35, 0.75, 0.35, 0.45, 10, 'glow', lit((1.0, 0.3, 0.12), 0.35), cap=False)
-                g.box(x, 0, z + 1.8, 0.05, 0.05, 0.7, col=INK)
+                x, z = s * 10.4, 14.6 - k * 2.5
+                g.cyl(x, 0, z, 0.35, 0.75, 0.45, 8, 'glow', lit((1.0, 0.3, 0.12), 0.35), cap=False)
+                g.cyl(x, 0, z + 0.45, 0.75, 0.75, 0.9, 8, 'glow', lit((1.0, 0.42, 0.18), 0.42), cap=False)
+                g.cyl(x, 0, z + 1.35, 0.75, 0.35, 0.45, 8, 'glow', lit((1.0, 0.3, 0.12), 0.35), cap=False)
         mesh(nm, g)
     put('gate_o', 0, 67, 0, 0)
     put('gate_b', 0, -67, 0, math.pi)
@@ -1070,21 +1172,19 @@ def tokyo():
         ta, tb = (pts[(i + 1) % M] - pts[i - 1]).normalized(), (pts[(i + 2) % M] - pts[i]).normalized()
         na, nb = Vector((ta.y, -ta.x)), Vector((tb.y, -tb.x))
         sec = [(-0.55, 0), (0.55, 0), (0.55, 1.5), (-0.55, 1.5)]
+        A = lambda p, nn, o, z: (p.x + nn.x * o, p.y + nn.y * o, Z + z)
         for (o0, z0), (o1, z1) in zip(sec, sec[1:] + sec[:1]):
-            A = lambda p, nn, o, z: (p.x + nn.x * o, p.y + nn.y * o, Z + z)
             g.poly([A(b, nb, o0, z0), A(a, na, o0, z0), A(a, na, o1, z1), A(b, nb, o1, z1)], 'solid', STEELD)
         for o in (-0.58, 0.58):
-            A = lambda p, nn, z: (p.x + nn.x * o, p.y + nn.y * o, Z + z)
-            q = [A(b, nb, 0.6), A(a, na, 0.6), A(a, na, 0.85), A(b, nb, 0.85)]
+            q = [A(b, nb, o, 0.6), A(a, na, o, 0.6), A(a, na, o, 0.85), A(b, nb, o, 0.85)]
             g.poly(q if o > 0 else q[::-1], 'glow', lit(CY if o < 0 else MG, 0.7), [(i, 0), (i + 1, 0), (i + 1, 1), (i, 1)])
         if i % 8 == 4 and abs(a.x) > 18:
-            g.cyl(a.x, a.y, 0, 0.9, 0.65, Z, 10, col=GUN)
+            g.cyl(a.x, a.y, 0, 0.9, 0.65, Z, 8, col=GUN, cap=False)
             g.box(a.x, a.y, Z - 0.7, 2.4, 2.4, 0.7, col=GUN)
     mesh('track', g)
     put('track')
     for i, p in enumerate(pts):
         empty('rail%03d' % i, p.x, p.y, Z + 1.5)
-    # one car of the train (they run nose to tail along the beam), forward = +y
     g = G()
     L, W, H = 9.4, 2.7, 2.9
     sec = [(-0.42, 0), (0.42, 0), (0.5, 0.25), (0.5, 0.72), (0.36, 1.0), (-0.36, 1.0), (-0.5, 0.72), (-0.5, 0.25)]
@@ -1098,7 +1198,7 @@ def tokyo():
             for j in range(6):
                 y0, y1 = -L / 2 + 0.7 + j * 1.38, -L / 2 + 1.8 + j * 1.38
                 q = [(x, y1, 0.9), (x, y0, 0.9), (x, y0, 1.95), (x, y1, 1.95)]
-                g.poly(q if s < 0 else q[::-1], 'glow', lit((1.0, 0.82, 0.55), 0.5))
+                g.poly(q if s < 0 else q[::-1], 'glow', lit((1.0, 0.82, 0.55), 0.4))
             q = [(x, L / 2, 0.42), (x, -L / 2, 0.42), (x, -L / 2, 0.58), (x, L / 2, 0.58)]
             g.poly(q if s < 0 else q[::-1], 'glow', lit(CY, 0.8))
     for y, s in ((L / 2, 1), (-L / 2, -1)):
@@ -1108,11 +1208,11 @@ def tokyo():
     put('train', 0, 0, -400)
 
     # ---- the deck round the ground: rails of light, stands, blossom, kiosks
-    bleacher('stand', 26.0, 8, frame=lin(0x3b4150, 0.6))
+    bleacher('stand', 26.0, 8, frame=lin(0x5a6178, 0.6))
     for sx in (-1, 1):
         for y in (-20, 20):
             stand('stand', sx * 45.6, y, -math.pi / 2 * sx, 26.0, 8)
-    bleacher('stand_s', 11.0, 5, frame=lin(0x3b4150, 0.6))
+    bleacher('stand_s', 11.0, 5, frame=lin(0x5a6178, 0.6))
     for sy in (-1, 1):
         for x in (-21, 21):
             stand('stand_s', x, sy * 55.6, 0 if sy > 0 else math.pi, 11.0, 5)
@@ -1122,7 +1222,7 @@ def tokyo():
         g.box(x, 0, 0, 0.12, 0.12, 1.15, col=STEELD)
     g.box(L / 2, 0, 1.12, L, 0.16, 0.1, col=STEELD)
     g.box(L / 2, -0.07, 1.05, L, 0.05, 0.06, 'glow', lit((1, 1, 1), 0.35), bottom=True)
-    g.box(L / 2, 0, 0.16, L, 0.03, 0.82, col=lin(0x2a3346, 0.9), bottom=True)
+    g.box(L / 2, 0, 0.16, L, 0.03, 0.82, col=lin(0x3a4560, 0.9), bottom=True)
     for nm, c in (('rail_b', (0.12, 0.45, 1.0)), ('rail_o', (1.0, 0.42, 0.06))):
         for k in range(len(g.m)):
             if g.m[k] == 'glow':
@@ -1153,7 +1253,7 @@ def tokyo():
         empty('pool', x, y, 0)
     g = G()
     g.box(0, 0, 0, 4.2, 2.6, 2.7, col=GUN)
-    g.box(0, -1.32, 1.05, 3.6, 0.05, 1.25, 'win', lit((1, 0.62, 0.28), 0.95))
+    g.box(0, -1.32, 1.05, 3.6, 0.05, 1.25, 'glow', lit((1, 0.62, 0.28), 0.14))
     g.box(0, -1.5, 0.95, 3.9, 0.5, 0.08, col=lin(0x8a5730, 0.3), bottom=True)
     g.box(0, -0.4, 2.7, 4.8, 3.9, 0.25, col=lin(0x7a1a1c, 0.4), bottom=True)
     for k in range(5):
@@ -1162,11 +1262,11 @@ def tokyo():
     for sx in (-1, 1):
         for y in (-2.6, 2.6):
             put('kiosk', sx * 50.5, y, 0, -math.pi / 2 * sx)
-    # masts with floodlights, slim, at the corners
+    # floodlight masts at the corners, and slim posts of light standing all round the walls
     g = G()
-    g.cyl(0, 0, 0, 0.55, 0.32, 27, 10, col=GUN)
+    g.cyl(0, 0, 0, 0.55, 0.32, 27, 8, col=GUN)
     for z in (6, 12, 18, 24):
-        g.cyl(0, 0, z, 0.56 - z * 0.008, 0.56 - z * 0.008, 0.25, 10, 'glow', lit(VI, 0.7), cap=False)
+        g.cyl(0, 0, z, 0.56 - z * 0.008, 0.56 - z * 0.008, 0.25, 8, 'glow', lit(VI, 0.7), cap=False)
     g.box(0, -0.3, 26.6, 7.2, 0.5, 3.4, col=INK, bottom=True)
     for r_ in range(3):
         for k in range(6):
@@ -1176,57 +1276,43 @@ def tokyo():
     for x, y in ((49, 41), (49, -41), (-49, 41), (-49, -41)):
         put('mast', x, y, 0, math.atan2(y * 0.5, x) - math.pi / 2)
         empty('beam', x, y, 28.0)
-    # the big screens on the towers either side
+    for nm, c in (('post_b', (0.12, 0.45, 1.0)), ('post_o', (1.0, 0.42, 0.06))):
+        g = G()
+        g.box(0, 0, 0, 0.5, 0.5, 1.4, col=GUN)
+        g.box(0, 0, 1.4, 0.09, 0.09, 21, 'glow', lit(c, 0.85))
+        g.box(0, 0, 9, 0.3, 0.3, 0.5, col=STEELD)
+        mesh(nm, g)
+    for x, y, a in ring(1.1, 17.0):
+        if abs(x) < 14 and abs(y) > 50:
+            continue
+        put('post_b' if y < 0 else 'post_o', x, y, 0, a)
+    # the big screens, on the first towers either side and over the corners
     g = G()
     g.box(0, 0.3, -0.5, 20.6, 0.6, 12.4, col=INK, bottom=True)
     g.poly([(-9.8, -0.02, 0), (9.8, -0.02, 0), (9.8, -0.02, 11.4), (-9.8, -0.02, 11.4)], 'video', (1, 1, 1, 1), [(0, 0), (1, 0), (1, 1), (0, 1)])
     mesh('video', g)
-    put('video', 66.3, 6, 27, -math.pi / 2)
-    put('video', -64.3, -8, 25, math.pi / 2)
-    put('video', 60.5, 64, 36, -math.pi / 4 - 0.2, 0.8)
-    put('video', -61, -66, 34, math.pi * 0.75 - 0.2, 0.8)
-    # cables slung between the near towers
+    put('video', 85.6, 2, 42, -math.pi / 2, 1.05)
+    put('video', -87.4, -6, 40, math.pi / 2, 1.0)
+    put('video', 36, 113, 40, 0, 0.9)
+    put('video', -38, -114, 40, math.pi, 0.9)
+    # strings of lanterns slung from building to building across the street
     g = G()
-    for (a, b, z) in ((0, 1, 34), (0, 2, 40), (1, 4, 38), (2, 3, 44), (5, 6, 42), (5, 7, 36), (6, 8, 46), (7, 9, 38)):
-        A, B = Vector(near[a][:2]) * 0.93, Vector(near[b][:2]) * 0.93
-        for o in (0, 1.1):
-            g.tube([(A.x + (B.x - A.x) * t, A.y + (B.y - A.y) * t, z + o - 16 * t * (1 - t)) for t in [k / 10 for k in range(11)]], 0.07, 3, col=INK)
-    mesh('cables', g)
-    put('cables', prefix='d_')
-
-    # ---- a koi, for the holograms: head at +x, 1 long; colour = (which part, how far back, rim)
-    g = G()
-    n, m = 22, 14
-    prof = lambda t: (0.5 * math.sin(math.pi * min(1, t * 1.02) ** 0.62)) ** 0.9 * (1 - 0.62 * t) * 0.36 + 0.012
-    for i in range(n):
-        for j in range(m):
-            q = []
-            nr = []
-            for a, b in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)):
-                t = a / n
-                an = b / m * TAU
-                rr = prof(t)
-                q.append((0.5 - t * 0.78, math.cos(an) * rr * 0.72, math.sin(an) * rr))
-                nr.append((0.0, math.cos(an), math.sin(an)))
-            g.poly(q, 'holo', (0.0, i / n, 0, 1), [(i / n, j / m), ((i + 1) / n, j / m), ((i + 1) / n, (j + 1) / m), (i / n, (j + 1) / m)], False, nr)
-
-    def fin(P, part):
-        """a fan of fin: root edge to trailing edge, both faces"""
-        for k in range(len(P) - 1):
-            (a, b), (c0, d) = P[k], P[k + 1]
-            g.poly([a, b, d, c0], 'holo', (part, 0.5, 0, 1), [(0, k / len(P)), (1, k / len(P)), (1, (k + 1) / len(P)), (0, (k + 1) / len(P))])
-    # tail: two long lobes
-    fin([((-0.26, 0, 0.0), (-0.52, 0, 0.0)), ((-0.265, 0, 0.012), (-0.66, 0, 0.09)), ((-0.265, 0, 0.018), (-0.74, 0, 0.18)), ((-0.255, 0, 0.022), (-0.68, 0, 0.23))], 1.0)
-    fin([((-0.255, 0, -0.022), (-0.64, 0, -0.2)), ((-0.265, 0, -0.018), (-0.7, 0, -0.15)), ((-0.265, 0, -0.012), (-0.62, 0, -0.07)), ((-0.26, 0, 0.0), (-0.52, 0, 0.0))], 1.0)
-    fin([((0.16, 0, 0.1), (0.1, 0, 0.21)), ((0.06, 0, 0.1), (-0.02, 0, 0.2)), ((-0.06, 0, 0.075), (-0.15, 0, 0.13))], 0.8)
-    for s in (-1, 1):
-        fin([((0.28, s * 0.07, -0.05), (0.2, s * 0.26, -0.13)), ((0.23, s * 0.075, -0.06), (0.1, s * 0.27, -0.16)), ((0.18, s * 0.075, -0.065), (0.04, s * 0.2, -0.15))], 0.8)
-        fin([((0.0, s * 0.05, -0.06), (-0.06, s * 0.14, -0.13)), ((-0.05, s * 0.045, -0.055), (-0.14, s * 0.13, -0.13))], 0.8)
-        g.tube([(0.47, s * 0.035, -0.02), (0.52, s * 0.06, -0.06), (0.53, s * 0.085, -0.1)], 0.004, 4, 'holo', (0.8, 0, 0, 1))
-        g.ball(0.41, s * 0.062, 0.03, 0.013, 6, 4, 'holo', (0.3, 0, 1, 1))
-    mesh('koi', g)
-    put('koi', 0, 0, -500)
-    # a flying car: a low wedge, its lights fore and aft (forward = +y)
+    for (ax, ay, bx, by, z) in ((64, 24, 50, 47, 17), (64, -30, 50, -50, 16), (-64, 20, -50, 46, 17), (-64, -26, -50, -48, 16), (24, 88, 50, 47, 18), (-24, 88, -50, 47, 18), (24, -88, 50, -47, 18), (-24, -88, -50, -47, 18)):
+        P = [(ax + (bx - ax) * t, ay + (by - ay) * t, z + 3 - 16 * t * (1 - t) * 0.55 + t * 5) for t in [k / 8 for k in range(9)]]
+        g.tube(P, 0.04, 3, col=INK)
+        for k in range(1, 16):
+            t = k / 16
+            x, y, zz = ax + (bx - ax) * t, ay + (by - ay) * t, z + 3 - 16 * t * (1 - t) * 0.55 + t * 5
+            c = lit((1.0, 0.36, 0.1), 0.42) if k % 2 else lit((1.0, 0.75, 0.4), 0.35)
+            if LOW:
+                g.cyl(x, y, zz - 0.9, 0.32, 0.32, 0.66, 6, 'glow', c, cap=False)
+                continue
+            g.cyl(x, y, zz - 0.95, 0.2, 0.36, 0.22, 6, 'glow', c, cap=False)
+            g.cyl(x, y, zz - 0.73, 0.36, 0.36, 0.36, 6, 'glow', c, cap=False)
+            g.cyl(x, y, zz - 0.37, 0.36, 0.2, 0.22, 6, 'glow', c, cap=False)
+    mesh('lanterns', g)
+    put('lanterns')
+    dragon()
     g = G()
     g.box(0, 0, 0, 2.0, 4.6, 0.7, col=lin(0x20242e, 0.9), bottom=True)
     g.box(0, -0.3, 0.7, 1.5, 2.2, 0.55, col=lin(0x0c1018, 1.0))
@@ -1235,6 +1321,105 @@ def tokyo():
     g.box(0, 0, -0.08, 1.5, 3.6, 0.06, 'glow', lit(CY, 0.8), bottom=False)
     mesh('flyer', g)
     put('flyer', 0, 0, -600)
+
+
+def dragon():
+    """a dragon of light, laid out straight: x runs back from the neck as a share of its length (the head
+    is at x < 0), y and z are metres out from its spine. The game bends it along the path it flies.
+    Colour: (part, share of the way back, spare): 0 back, 0.2 belly, 0.5 horn, claw and tooth, 0.7 fin and
+    mane, 0.9 whisker, 1 eye."""
+    L = 92.0
+    g = G()
+    S = lambda m: -m / L
+    prof = lambda s: (0.95 + 1.15 * min(1, s / 0.2)) if s < 0.2 else 2.1 * (1 - ((s - 0.2) / 0.8) ** 1.7) ** 0.9 + 0.1
+    n, m = (54, 8) if LOW else (84, 10)
+    for i in range(n):
+        for j in range(m):
+            q, nr = [], []
+            for a, b in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)):
+                s, an = a / n, b / m * TAU
+                r = prof(s)
+                q.append((s, math.cos(an) * r * 0.86, math.sin(an) * r))
+                nr.append((0.0, math.cos(an), math.sin(an)))
+            mid = (j + 0.5) / m
+            g.poly(q[::-1], 'holo', (0.2 if 0.58 < mid < 0.92 else 0.0, i / n, 0, 1), [(i / n * L, (j + 0) / m), ((i + 1) / n * L, j / m), ((i + 1) / n * L, (j + 1) / m), (i / n * L, (j + 1) / m)][::-1], False, nr[::-1])
+
+    def blade(root0, tip, root1, part=0.7):
+        g.poly([root0, tip, root1], 'holo', (part, max(0, root0[0]), 0, 1), [(0, 0), (1, 0.5), (0, 1)])
+    # the ridge down its back, the mane about its neck, the plume at its tail
+    for k in range(78):
+        s = 0.012 + k / 80
+        r = prof(s)
+        h = r * (1.0 + 0.5 * math.sin(k * 1.7)) * 0.9 + 0.2
+        blade((s, 0, r * 0.92), (s + S(-2.2 * 1) * 1.0, 0, r + h), (s + 0.0125, 0, prof(s + 0.0125) * 0.92))
+    rr = random.Random(4)
+    for k in range(26):
+        an = math.pi * 0.5 + rr.uniform(-1.9, 1.9)
+        s = S(rr.uniform(-1.6, 1.0))
+        ln = rr.uniform(2.2, 4.4)
+        c, q = math.cos(an), math.sin(an)
+        blade((s, c * 0.8 - q * 0.22, q * 0.9 + c * 0.22), (s - S(ln), c * (1.5 + ln * 0.34), q * (1.5 + ln * 0.34)), (s, c * 0.8 + q * 0.22, q * 0.9 - c * 0.22))
+    for k in range(9):
+        a = (k / 8 - 0.5) * 2.0
+        blade((0.965, 0, -0.1), (0.985 + 0.05 * (1 - abs(a) * 0.6), math.sin(a * 2) * 0.3, a * 3.6), (0.99, 0, 0.1))
+    # the skull: upper and lower jaw, open, as lofts (ahead of the neck, half width, bottom, top)
+    U = [(-0.4, 0.95, -0.9, 0.95), (0.9, 1.3, -0.75, 1.3), (2.0, 1.32, -0.4, 1.5), (2.9, 1.0, -0.28, 1.35), (3.7, 0.72, -0.25, 0.85), (5.0, 0.66, -0.25, 0.68), (5.9, 0.6, -0.2, 0.78), (6.4, 0.3, -0.05, 0.5)]
+    J = [(0.8, 0.95, -1.15, -0.72), (2.4, 0.7, -1.75, -1.2), (4.0, 0.5, -2.35, -1.95), (5.3, 0.34, -2.6, -2.3), (5.7, 0.12, -2.5, -2.35)]
+
+    def loft(sec, m=8):
+        R_ = [[(S(x), math.cos(k / m * TAU + 0.39) * w * 1.08, (b + t) / 2 + math.sin(k / m * TAU + 0.39) * (t - b) / 2 * 1.08) for k in range(m)] for x, w, b, t in sec]
+        for i in range(len(R_) - 1):
+            for k in range(m):
+                q = (k + 1) % m
+                nn = lambda kk: (0.15, math.cos(kk / m * TAU + 0.39), math.sin(kk / m * TAU + 0.39))
+                g.poly([R_[i][k], R_[i + 1][k], R_[i + 1][q], R_[i][q]], 'holo', (0.0, 0.0, 0, 1), [(sec[i][0] * -1, k / m), (sec[i + 1][0] * -1, k / m), (sec[i + 1][0] * -1, (k + 1) / m), (sec[i][0] * -1, (k + 1) / m)], False, [nn(k), nn(k), nn(k + 1), nn(k + 1)])
+        g.poly(R_[-1], 'holo', (0.0, 0, 0, 1))
+    loft(U)
+    loft(J)
+    tube = lambda P, r, part, k=5: g.tube([(S(x), y, z) for x, y, z in P], r, k, 'holo', (part, 0, 0, 1))
+
+    def horn(P, r0, part=0.5):
+        # (a tapering horn: rings by hand, since x is a share of the length and y, z are metres)
+        prev = None
+        for i, (x, y, z) in enumerate(P):
+            r = r0 * (1 - i / (len(P) - 1)) + 0.02
+            rg = [(S(x), y + math.cos(k / 5 * TAU) * r, z + math.sin(k / 5 * TAU) * r) for k in range(5)]
+            nn = [(0.0, math.cos(k / 5 * TAU), math.sin(k / 5 * TAU)) for k in range(5)]
+            if prev:
+                for k in range(5):
+                    q = (k + 1) % 5
+                    g.poly([prev[k], rg[k], rg[q], prev[q]], 'holo', (part, 0, 0, 1), [(0, 0)] * 4, False, [nn[k], nn[k], nn[q], nn[q]])
+            prev = rg
+    for s in (-1, 1):
+        horn([(1.5, s * 0.62, 1.35), (0.4, s * 1.0, 2.3), (-1.2, s * 1.25, 3.0), (-3.0, s * 1.2, 3.3), (-4.4, s * 1.5, 4.2)], 0.3)
+        horn([(-1.0, s * 1.22, 2.9), (-1.5, s * 1.75, 3.9), (-2.4, s * 1.95, 4.6)], 0.17)
+        horn([(-2.4, s * 1.22, 3.2), (-3.0, s * 1.8, 2.9), (-3.9, s * 2.2, 3.1)], 0.13)
+        # whiskers, sweeping out from the nose and streaming back
+        horn([(5.9, s * 0.55, 0.3), (6.3, s * 1.5, 0.7), (5.2, s * 2.6, 0.9), (2.8, s * 3.3, 0.3), (0.0, s * 3.6, -0.6), (-3.4, s * 3.3, -0.2), (-6.4, s * 3.8, 0.8)], 0.12, 0.9)
+        g_eye = (S(2.75), s * 0.93, 0.98)
+        for k in range(6):
+            q, q2 = k / 6 * TAU, (k + 1) / 6 * TAU
+            g.poly([g_eye[:1] + (g_eye[1] + s * 0.16, g_eye[2]), (S(2.75 + math.cos(q) * 0.36), g_eye[1], g_eye[2] + math.sin(q) * 0.2), (S(2.75 + math.cos(q2) * 0.36), g_eye[1], g_eye[2] + math.sin(q2) * 0.2)][::s], 'holo', (1.0, 0, 0, 1))
+        # teeth
+        for x, z, l in ((5.9, -0.25, 0.75), (5.2, -0.28, 0.4), (4.5, -0.28, 0.45), (3.8, -0.3, 0.35)):
+            g.poly([(S(x + 0.14), s * 0.5, z), (S(x), s * 0.52, z - l), (S(x - 0.14), s * 0.52, z)], 'holo', (0.5, 0, 0, 1))
+        for x, z, l in ((5.3, -2.3, 0.6), (4.5, -2.08, 0.4), (3.7, -1.85, 0.35)):
+            g.poly([(S(x + 0.12), s * 0.36, z), (S(x), s * 0.4, z + l), (S(x - 0.12), s * 0.4, z)], 'holo', (0.5, 0, 0, 1))
+        # beard, along the jaw
+        for k in range(5):
+            x = 4.6 - k * 0.8
+            blade((S(x), s * 0.35, -2.2 + k * 0.28), (S(x - 1.7), s * (0.7 + k * 0.12), -3.7 + k * 0.3), (S(x - 0.6), s * 0.42, -2.1 + k * 0.28))
+        # four legs, clawed, reaching
+        for at, fw in ((0.2, 1), (0.56, -1)):
+            M0 = -at * L
+            r = prof(at)
+            horn([(M0, s * r * 0.7, -r * 0.35), (M0 - 1.6 * fw, s * (r + 1.3), -r * 0.7 - 0.9), (M0 + 0.8 * fw, s * (r + 2.0), -r - 2.1), (M0 + 1.5, s * (r + 2.1), -r - 2.7)], 0.72, 0.0)
+            for c in (-0.55, -0.15, 0.25, 0.6):
+                horn([(M0 + 1.3, s * (r + 2.1), -r - 2.5), (M0 + 2.4, s * (r + 2.1) + c * 1.3, -r - 2.6), (M0 + 3.0, s * (r + 2.1) + c * 1.8, -r - 3.3)], 0.17)
+            for k in range(3):
+                blade((S(M0 - 0.4), s * (r + 1.2), -r * 0.7 - 0.6 + k * 0.2), (S(M0 - 3.6 + k * 0.5), s * (r + 1.7 + k * 0.5), -r * 0.4 + k * 0.7), (S(M0 - 0.9), s * (r + 1.3), -r * 0.7 - 0.9))
+    mesh('dragon', g)
+    put('dragon', 0, 0, -500)
 
 
 {'park': park, 'tokyo': tokyo}[WHICH]()

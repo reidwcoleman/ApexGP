@@ -1,15 +1,21 @@
 import * as THREE from 'three';
 import { chromebook } from '../../core/chromebook';
+import { GRADE_U } from './grade.ts';
 import type { MapId, MapLook, TimeLook } from './looks.ts';
 
 /**
- * The two worlds round the pitch, modelled in Blender (blender/boostmaps.py → public/boost/<map>.glb):
+ * The two worlds round the pitch, modelled in Blender (blender/boostmaps.py, packed to public/boost/<map>.bin):
  * the park and Neo Tokyo. Each thing in the file is one mesh with many places. What stands still is
  * baked into one mesh per kind of surface (a handful of draws for a whole city); the trees, the flags
  * and the crowd, which sway, are drawn instanced. The file's material names say how a surface is shaded (see blender/boostmaps.py),
  * all by one small family of shaders with their own light: the sun and sky of the time of day, the
  * pitch's floodlights spilling out after dark, and in the city the neon on everything. No lights, no
- * shadow maps and no physical materials out here, so Chromebooks draw the same world.
+ * shadow maps and no physical materials out here, so Chromebooks draw the same world: there (W_LEAN)
+ * the light and the haze are worked out at each corner and only the pictures are looked up per pixel.
+ *
+ * The city's walls are pictures: seven kinds of facade rendered with their rooms, balconies and pipes
+ * (blender/boostfacades.py), as an array of tiles. Each wall is one look-up for the wall and one for its
+ * rooms' lamps, and which rooms are lit is drawn by lot for every room of every tower.
  *
  * The ground's shade is drawn once per look: every tree, pole and stand flattened onto the ground along
  * the sun's direction into a map (red), with the pools of light under the lamps (green). The ground
@@ -23,13 +29,17 @@ export interface WorldView {
   bake(r: THREE.WebGLRenderer): void;
   /** t seconds, excite 0…1, who scored last (−1 blue, 1 orange, 0 nobody lately) */
   update(t: number, excite: number, scorer: number): void;
+  /** where the camera is (three's frame): out past the walls, what's between it and the pitch isn't drawn */
+  see(cam: THREE.Vector3): void;
   /** where the floodlights hang (metres, z up) */
   beams: THREE.Vector3[];
 }
 
-type Gltf = { scene: THREE.Object3D };
-const FILES = new Map<MapId, Gltf>();
-const TEX: { leaves?: THREE.Texture; signs?: THREE.Texture; road?: THREE.Texture } = {};
+/** a packed map (tools/boost/pack.mjs): its meshes by part, and where each copy of each stands */
+interface Part { mat: string; geo: THREE.BufferGeometry }
+interface MapFile { meshes: { name: string; parts: Part[] }[]; nodes: { name: string; mesh: number; at: THREE.Matrix4 }[] }
+const FILES = new Map<MapId, ArrayBuffer>();
+const TEX: { leaves?: THREE.Texture; signs?: THREE.Texture; road?: THREE.Texture; walls?: THREE.DataArrayTexture; rooms?: THREE.DataArrayTexture } = {};
 /** half the width of the ground's shade map, metres */
 export const SHADE_SPAN = 118;
 
@@ -53,26 +63,138 @@ export const WORLD_U = {
   uCityOn: { value: 0 },
   /** the lettering painted on the deck (distance fields) */
   uRoad: { value: blankTex(0, 0, 0) as THREE.Texture },
+  /** four soft noises in one small tile, 32 cells across (what Chromebook mode reads in place of working
+   * noise out from hashes: one look-up for some sixty instructions) */
+  uNoise: { value: noiseTile() as THREE.Texture },
 };
+
+function noiseTile(): THREE.DataTexture {
+  const N = 32, K = 8, S = N * K;
+  const r = rng(77);
+  const d = new Uint8Array(S * S * 4);
+  for (let c = 0; c < 4; c++) {
+    const g = Array.from({ length: N * N }, r);
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const X = x / K, Y = y / K, i = Math.floor(X), j = Math.floor(Y);
+        const s = (t: number) => t * t * (3 - 2 * t);
+        const u = s(X - i), v = s(Y - j), i1 = (i + 1) % N, j1 = (j + 1) % N;
+        const a = g[j * N + i] * (1 - u) + g[j * N + i1] * u, b = g[j1 * N + i] * (1 - u) + g[j1 * N + i1] * u;
+        d[(y * S + x) * 4 + c] = Math.round((a * (1 - v) + b * v) * 255);
+      }
+  }
+  const t = new THREE.DataTexture(d, S, S);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** a packed map's bytes back into meshes and places (see tools/boost/pack.mjs) */
+function unpack(buf: ArrayBuffer): MapFile {
+  const n = new DataView(buf).getUint32(0, true);
+  const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))) as {
+    meshes: { name: string; parts: { mat: string; v: number; i: number; at: number; p: number[][]; t?: number[][] }[] }[];
+    nodes: [string, number, number[], number[], number[]][];
+  };
+  const base = 4 + n;
+  const pad = (k: number) => k + ((4 - (k % 4)) % 4);
+  const meshes = head.meshes.map((m) => ({
+    name: m.name,
+    parts: m.parts.map((e) => {
+      let at = base + e.at;
+      // (each number is the step from the last, its low bytes together and then its high ones)
+      const u16 = (c: number, k: number) => {
+        const b = new Uint8Array(buf, at, c * k * 2), out = new Uint16Array(c * k);
+        for (let x = 0; x < k; x++) for (let i = 0, was = 0; i < c; i++) out[i * k + x] = was = (was + b[x * 2 * c + i] + (b[(x * 2 + 1) * c + i] << 8)) & 65535;
+        at += pad(c * k * 2);
+        return out;
+      };
+      const real = (k: number, [lo, ex]: number[][]) => Float32Array.from(u16(e.v, k), (v, i) => lo[i % k] + (v / 65535) * ex[i % k]);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(real(3, e.p), 3));
+      const nor = new Int8Array(e.v * 4), src = new Int8Array(buf, at, e.v * 3);
+      for (let i = 0; i < e.v; i++) nor.set([src[i * 3], src[i * 3 + 1], src[i * 3 + 2]], i * 4);
+      at += pad(e.v * 3);
+      g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
+      const uv = e.t ? real(2, e.t) : new Float32Array(e.v * 2);
+      // (glTF counts v down from the top; the textures and the facades' metres here count up)
+      for (let i = 1; i < uv.length; i += 2) uv[i] = 1 - uv[i];
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      g.setAttribute('aCol', new THREE.BufferAttribute(new Uint8Array(buf.slice(at, at + e.v * 4)), 4, true));
+      at += e.v * 4;
+      g.setIndex(new THREE.BufferAttribute(u16(e.i, 1), 1));
+      return { mat: e.mat, geo: g };
+    }),
+  }));
+  const nodes = head.nodes.map(([name, mesh, t, q, z]) => ({ name, mesh, at: new THREE.Matrix4().compose(new THREE.Vector3(...t), new THREE.Quaternion(...q), new THREE.Vector3(...z)) }));
+  return { meshes, nodes };
+}
+
+/** the facades' sheet (seven kinds across, the wall over its rooms' light) as arrays of tiles */
+function facades(img: CanvasImageSource & { width: number; height: number }): void {
+  const lean = chromebook();
+  const w = img.width / 7, h = img.height / 2;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const x = c.getContext('2d', { willReadFrequently: true })!;
+  const tile = (i: number, j: number) => {
+    x.setTransform(1, 0, 0, -1, 0, h);
+    x.drawImage(img, i * w, j * h, w, h, 0, 0, w, h);
+    return x.getImageData(0, 0, w, h).data;
+  };
+  const arr = (rows: number[]) => {
+    const d = new Uint8Array(w * h * 4 * 7);
+    for (let i = 0; i < 7; i++) {
+      const a = tile(i, rows[0]);
+      // (Chromebook mode: the rooms' light as one number beside the wall's colour, so a wall is one look-up)
+      if (rows.length > 1) {
+        const b = tile(i, rows[1]);
+        for (let k = 0; k < a.length; k += 4) a[k + 3] = Math.min(255, b[k] * 0.4 + b[k + 1] * 0.45 + b[k + 2] * 0.15);
+      }
+      d.set(a, i * w * h * 4);
+    }
+    const t = new THREE.DataArrayTexture(d, w, h, 7);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.generateMipmaps = true;
+    t.anisotropy = lean ? 2 : 8;
+    t.needsUpdate = true;
+    return t;
+  };
+  TEX.walls = arr(lean ? [0, 1] : [0]);
+  if (!lean) TEX.rooms = arr([1]);
+}
+
 
 /** fetch the worlds and their textures (once, before the arena is built) */
 export async function loadWorlds(base: string): Promise<void> {
-  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
-  const gl = new GLTFLoader();
+  const lean = chromebook();
   const tl = new THREE.TextureLoader();
   const tex = async (n: 'leaves' | 'signs' | 'road', srgb: boolean) => {
     const t = await tl.loadAsync(`${base}${n}.webp`);
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    t.anisotropy = chromebook() ? 1 : 4;
+    t.anisotropy = lean ? 1 : 4;
     TEX[n] = t;
+  };
+  const map = async (m: MapId) => {
+    const r = await fetch(`${base}${m}${lean ? '_low' : ''}.bin`);
+    if (!r.ok || !r.body) throw new Error(`${r.status}`);
+    FILES.set(m, await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   };
   // (a world that won't load leaves its pitch under an empty sky rather than no game at all)
   const soft = (p: Promise<unknown>, what: string) => p.catch((e) => console.warn(`[boost] ${what} did not load`, e));
   await Promise.all([
-    ...(['park', 'tokyo'] as MapId[]).map((m) => soft(gl.loadAsync(`${base}${m}.glb`).then((g) => FILES.set(m, g)), m)),
+    ...(['park', 'tokyo'] as MapId[]).map((m) => soft(map(m), m)),
     soft(tex('leaves', true), 'leaves'),
     soft(tex('signs', true), 'signs'),
     soft(tex('road', false), 'road'),
+    soft(new THREE.ImageLoader().loadAsync(`${base}facades${lean ? '_s' : ''}.webp`).then(facades), 'facades'),
   ]);
   if (TEX.road) WORLD_U.uRoad.value = TEX.road;
 }
@@ -99,6 +221,9 @@ const U = {
   uLeaves: { value: blankTex(120, 140, 90) as THREE.Texture },
   uSigns: { value: blankTex(0, 0, 0) as THREE.Texture },
   uScreen: { value: blankTex(0, 0, 0) as THREE.Texture },
+  uWalls: { value: null as THREE.DataArrayTexture | null },
+  uRooms: { value: null as THREE.DataArrayTexture | null },
+  uGr: GRADE_U,
   ...WORLD_U,
 };
 export const setScreenTexture = (t: THREE.Texture) => (U.uScreen.value = t);
@@ -110,9 +235,35 @@ uniform float uT; uniform float uEx;
 #ifndef USE_INSTANCING
 attribute float aId;
 #endif
+#ifdef W_LEAN
+// (Chromebook mode: the light and the haze at the corners)
+uniform vec3 uSunDir, uSunCol, uSky, uGnd, uFogCol;
+uniform float uHaze, uNight, uFlood, uNeon, uSnow, uScorer;
+varying vec3 vL; varying vec4 vF;
+const vec3 CYAN = vec3(0.08, 0.62, 1.0);
+const vec3 MAGE = vec3(1.0, 0.1, 0.52);
+float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
+vec3 lightAt(vec3 w, vec3 n, float ao){
+  vec3 L = uSunCol * max(dot(n, uSunDir), 0.0) * mix(0.55, 1.0, ao) + mix(uGnd, uSky, 0.5 + 0.5 * n.y) * ao;
+  vec3 tp = vec3(0.0, 13.0, 0.0) - w;
+  float d = length(tp), q = d / 58.0;
+  L += vec3(1.0, 0.97, 0.9) * uFlood * (0.3 + 0.7 * max(dot(n, tp / d), 0.0)) / (1.0 + q * q * q) * ao;
+  vec3 ne = mix(CYAN, MAGE, smoothstep(-0.8, 0.8, sin(w.x * 0.03 + 1.0) * 0.6 + n.x * 0.7 + n.z * 0.4));
+  return L + ne * uNeon * (0.22 + 0.62 * exp(-max(w.y, 0.0) / 26.0)) * ao;
+}
+vec4 hazeAt(vec3 w){
+  vec3 q = w - cameraPosition;
+  float d = length(q);
+  float f = clamp(1.0 - exp(-d * uHaze * W_AIR), 0.0, 0.96);
+  float s = max(dot(q / d, uSunDir), 0.0);
+  vec3 fc = uFogCol + uSunCol * s * s * s * 0.12 + mix(MAGE, CYAN, 0.5 + 0.5 * sin(atan(q.z, q.x) * 2.0 + 0.6)) * uNeon * 0.17 * exp(-max(w.y, 0.0) / 75.0);
+  return vec4(fc * f, 1.0 - f);
+}
+#endif
 float hv(float n){ return fract(sin(n * 91.345) * 47453.5453); }
 void main(){
-  vCol = aCol; vUv2 = uv;
+  // (colours come as square roots, to keep the dark ones apart in eight bits)
+  vCol = vec4(aCol.rgb * aCol.rgb, aCol.a); vUv2 = uv;
   vec3 p = position;
   #ifdef USE_INSTANCING
   mat4 im = instanceMatrix;
@@ -151,19 +302,65 @@ void main(){
   vN = normalize(mat3(modelMatrix) * mat3(im) * n);
   vec4 w = modelMatrix * im * vec4(p, 1.0);
   vW = w.xyz;
+  #ifdef W_LEAN
+  vF = hazeAt(vW);
+  #ifdef W_SOLID
+  vL = mix(vCol.rgb, vec3(0.74, 0.78, 0.84), uSnow * smoothstep(0.35, 0.75, vN.y)) * lightAt(vW, vN, mix(0.7, 1.0, smoothstep(0.0, 1.6, vW.y + 0.35)));
+  #elif defined(W_GLOW)
+  {
+    float k = 0.92 + 0.08 * sin(uT * 2.0 + vId * 2.1);
+    vec3 sc = uScorer < 0.0 ? vec3(0.05, 0.35, 1.0) : vec3(1.0, 0.34, 0.04);
+    // (no bloom here to carry the colour: kept under where a tube would bleach white)
+    vL = vCol.rgb * mix(vec3(1.0), vCol.rgb, 0.6 * uNight) * (0.18 + vCol.a * mix(1.2, 2.1, uNight)) * k;
+    vL = mix(vL, sc * (0.4 + 2.2 * step(0.5, fract(uT * 3.0 - length(vW.xz) * 0.02))) * (0.3 + vCol.a), abs(uScorer) * uNeon * 0.8);
+  }
+  #elif defined(W_PEOPLE)
+  {
+    float r = h1(vId * 1.7 + 2.0), r2 = h1(vId * 2.9 + 11.0);
+    vec3 team = mix(vec3(0.03, 0.16, 0.85), vec3(0.95, 0.24, 0.02), step(vW.z, 0.0));
+    vec3 sh = r < 0.52 ? team : r < 0.7 ? vec3(0.72, 0.73, 0.75) : r < 0.82 ? vec3(0.05, 0.055, 0.07) : vec3(h1(r2 * 7.0), h1(r2 * 13.0), h1(r2 * 23.0)) * 0.6;
+    vL = mix(vCol.rgb * mix(0.4, 1.15, r2), sh, step(0.5, vCol.a)) * lightAt(vW, vN, 0.9);
+    if (vCol.a > 0.2 && vCol.a < 0.4) vL = r2 > 0.55 ? vCol.rgb * 0.2 : team * (2.2 + 2.0 * uEx) + 0.25;
+  }
+  #elif defined(W_LEAF)
+  {
+    // (the crown's light: wrapped round it, the sun through the leaves from behind, the city's lamps below)
+    float r = h1(vId + 1.0), ao = vCol.a;
+    vec3 v = normalize(vW - cameraPosition);
+    float wrap = clamp(dot(vN, uSunDir) * 0.65 + 0.35, 0.0, 1.0);
+    float s = max(dot(v, uSunDir), 0.0);
+    vec3 tp = vec3(0.0, 13.0, 0.0) - vW;
+    float d = length(tp), q = d / 58.0;
+    vL = uSunCol * wrap * mix(0.35, 1.15, ao) + mix(uGnd, uSky, 0.55 + 0.45 * vN.y) * ao + vec3(1.15, 1.1, 0.5) * uSunCol * s * s * s * 0.8 * ao
+      + vec3(1.0, 0.96, 0.86) * uFlood * (0.3 + 0.7 * max(dot(vN, tp / d), 0.0)) / (1.0 + q * q * q) * ao
+      + uNeon * (vec3(1.0, 0.42, 0.72) * (1.5 - 0.5 * vN.y) * 0.75 + vec3(0.2, 0.16, 0.3)) * mix(0.45, 1.0, ao);
+    float sn = uSnow * smoothstep(0.1, 0.6, vN.y) * 0.85;
+    vec3 white = vec3(0.7, 0.74, 0.8) * vL;
+    vL *= vCol.rgb * 1.75 * mix(vec3(0.86, 0.95, 0.85), vec3(1.14, 1.04, 0.9), r);
+    vCol = vec4(white, sn);
+  }
+  #elif defined(W_HEDGE)
+  vL = vCol.rgb * lightAt(vW, vN, mix(0.45, 1.0, smoothstep(0.0, 1.0, vW.y)));
+  #endif
+  #endif
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 
 const COMMON = /* glsl */ `
 uniform vec3 uSunDir, uSunCol, uSky, uGnd, uFogCol, uZen;
 uniform float uHaze, uNight, uFlood, uNeon, uSnow, uWet, uT, uEx, uScorer, uCityOn;
-uniform sampler2D uLeaves, uSigns, uScreen, uShade, uRoad;
+uniform sampler2D uLeaves, uSigns, uScreen, uShade, uRoad, uNoise;
+uniform sampler2DArray uWalls, uRooms;
 uniform samplerCube uCity;
 varying vec4 vCol; varying vec3 vN; varying vec3 vW; varying vec2 vUv2; varying float vId;
 float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
 float h2(vec2 p){ p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
+#ifdef BB_LEAN
+float vn(vec2 p){ return texture2D(uNoise, p / 32.0).r; }
+#else
 float vn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
   return mix(mix(h2(i), h2(i+vec2(1,0)), u.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), u.x), u.y); }
+#endif
 const vec3 CYAN = vec3(0.08, 0.62, 1.0);
 const vec3 MAGE = vec3(1.0, 0.1, 0.52);
 const vec3 TBLUE = vec3(0.012, 0.15, 1.0);
@@ -186,22 +383,32 @@ vec3 lit(vec3 alb, vec3 n, float gloss, float ao){
   L += sky * f * gloss * 0.8 * ao + uSunCol * pow(max(dot(r, uSunDir), 0.0), 20.0 + 160.0 * gloss) * gloss * 1.2;
   return L;
 }
+#ifdef W_LEAN
+varying vec3 vL; varying vec4 vF;
+#define air(c, k) ((c) * vF.a + vF.rgb)
+#else
 vec3 air(vec3 c, float k){
   vec3 q = vW - cameraPosition;
   float d = length(q);
   float f = 1.0 - exp(-d * uHaze * k);
   vec3 fc = uFogCol + uSunCol * pow(max(dot(q / d, uSunDir), 0.0), 6.0) * 0.12;
   // (the city's haze glows from the streets up)
-  fc += mix(MAGE, CYAN, 0.5 + 0.5 * sin(atan(q.z, q.x) * 2.0 + 0.6)) * uNeon * 0.09 * exp(-max(vW.y, 0.0) / 60.0);
+  fc += mix(MAGE, CYAN, 0.5 + 0.5 * sin(atan(q.z, q.x) * 2.0 + 0.6)) * uNeon * 0.17 * exp(-max(vW.y, 0.0) / 75.0);
   return mix(c, fc, clamp(f, 0.0, 0.96));
 }
+#endif
 float octW(vec3 w){ vec2 p = abs(w.xz); return max(max(p.x - 40.96, p.y - 51.2), (p.x + p.y - 80.64) * 0.7071); }
-/** the camera rides out behind the walls and over the roof net: whatever stands between it and the pitch isn't drawn */
+/** the camera rides out behind the walls and over the roof net: whatever stands between it and the pitch isn't drawn
+ * (W_CLEAR: only put on while it's out there; a shader that can throw pixels away costs the GPU its early depth test) */
+#ifndef W_CLEAR
+#define clearView()
+#else
 void clearView(){
   float co = octW(cameraPosition);
   if (co > -0.6 && distance(cameraPosition, vW) < 16.0 && octW(vW) < co + 1.6) discard;
   if (cameraPosition.y > 20.2 && vW.y > 20.6 && distance(cameraPosition, vW) < 11.0) discard;
 }
+#endif
 vec3 snowOn(vec3 alb, vec3 n){ return mix(alb, vec3(0.74, 0.78, 0.84), uSnow * smoothstep(0.35, 0.75, n.y)); }
 #define OUT(c) gl_FragColor = vec4(c, 1.0); \n
 `;
@@ -298,6 +505,61 @@ const FRAG: Record<string, string> = {
       c += lamp * uNight * 0.95;
     }
     OUT(air(c, 1.0))`,
+  wall: /* glsl */ `
+    // a facade: storeys of 3.43 m, bays of 3 m, tiles of seven by four
+    vec3 n = normalize(vN);
+    float kind = floor(vCol.a * 8.0 + 0.5);
+    vec2 g = vUv2 / vec2(3.0, 3.4285714);
+    vec2 cell = floor(g);
+    vec3 at = vec3(vUv2 / vec2(12.0, 24.0), kind);
+    vec3 t = texture(uWalls, at).rgb;
+    vec3 rooms = texture(uRooms, at).rgb;
+    float h = h2(cell + vec2(vId * 0.173, vId * 0.391));
+    float h3 = h2(cell * 1.7 + vId * 0.231 + 4.0);
+    // (offices light by the run, clubs and shops are mostly open, flats one by one)
+    float runs = h2(vec2(floor(cell.x / 3.0), cell.y) + vId * 0.117);
+    float p = kind < 0.5 ? h : kind < 1.5 ? runs * 0.75 + h * 0.25 : kind > 3.5 && kind < 4.5 ? h * 0.75 : kind > 5.5 ? h * 0.45 : h;
+    float on = smoothstep(0.43, 0.41, p);
+    vec2 fw = fwidth(g);
+    on = mix(on, 0.4, smoothstep(0.5, 1.5, max(fw.x, fw.y)));
+    vec3 hue = mix(vec3(1.25, 0.86, 0.5), vec3(0.72, 0.98, 1.3), step(0.7, h3));
+    hue = mix(hue, mix(MAGE * 1.7, CYAN * 1.5, step(0.94, h3)), step(0.88, h3));
+    if (kind > 3.5) hue = vec3(1.15);
+    // (somebody's television)
+    float tv = step(0.965, h) + step(0.4, p) * step(p, 0.415);
+    float br = 0.55 + 1.5 * h3 * h3;
+    rooms *= rooms * 0.7 + 0.5;
+    float hy = max(vW.y, 0.0);
+    // the wall in the glow of the street, strongest low down, cyan on one side and magenta on the other
+    vec3 ne = mix(CYAN, MAGE, smoothstep(-0.8, 0.8, sin(vW.x * 0.03 + 1.0) * 0.6 + n.x * 0.7 + n.z * 0.4));
+    vec3 c = t * t * 1.4 + t * 0.35;
+    c *= vCol.rgb * (0.95 + ne * (0.6 + 3.2 * exp(-hy / 17.0)) + vec3(0.5, 0.42, 0.8) * exp(-hy / 90.0));
+    c += rooms * hue * on * br * 3.4;
+    c += rooms * vec3(0.35, 0.6, 1.4) * tv * (0.6 + 0.6 * vn(vec2(uT * 5.0, h * 90.0)));
+    // wet glass and steel catching the lights across the street
+    vec3 v = normalize(vW - cameraPosition);
+    float fr = pow(1.0 - min(abs(dot(v, n)), 1.0), 4.0);
+    c += (uFogCol * 1.5 + ne * 0.12) * fr * (0.4 + 0.6 * uWet);
+    vec3 sc = uScorer < 0.0 ? vec3(0.05, 0.35, 1.0) : vec3(1.0, 0.34, 0.04);
+    c += t * sc * abs(uScorer) * 2.2 * step(0.5, fract(uT * 3.0 - hy * 0.03));
+    OUT(air(c, 1.0))`,
+  halo: /* glsl */ `
+    // a sign's light on the wall behind it
+    float d = length(vUv2 - 0.5) * 2.0;
+    float k = max(0.0, 1.0 - d);
+    gl_FragColor = vec4(vCol.rgb * k * k * 0.42, 1.0);`,
+  flow: /* glsl */ `
+    // traffic too far off to be cars: lamps running along a line, white coming and red going
+    float dir = vCol.a < 0.5 ? 1.0 : -1.0;
+    float x = vUv2.x + uT * (dir > 0.0 ? 21.0 : -17.0);
+    float cell = floor(x / 7.0);
+    float f = fract(x / 7.0) - 0.5;
+    float has = step(0.38, h1(cell * 0.713 + dir));
+    float lod = smoothstep(1.0, 6.0, fwidth(vUv2.x));
+    float lamp = smoothstep(0.1, 0.02, abs(f)) * smoothstep(0.32, 0.12, abs(abs(vUv2.y - 0.5) - 0.28)) + 0.18 * smoothstep(0.5, 0.0, abs(f - 0.12 * dir));
+    lamp = mix(lamp * has, 0.13, lod);
+    vec3 c = (dir > 0.0 ? vec3(1.0, 0.9, 0.72) : vec3(1.0, 0.06, 0.03)) * lamp * 4.5 + vec3(0.012, 0.012, 0.02);
+    OUT(air(c, 0.6))`,
   glow: /* glsl */ `
     clearView();
     float a = vCol.a;
@@ -397,6 +659,49 @@ const FRAG: Record<string, string> = {
     OUT(air(c, 1.0))`,
 };
 
+/** Chromebook mode's: a picture looked up and lit by what the corners worked out */
+const FLAT = 'gl_FragColor = vec4(vL * vF.a + vF.rgb, 1.0);';
+const FRAG_LEAN: Record<string, string> = {
+  solid: 'clearView(); ' + FLAT,
+  glow: 'clearView(); ' + FLAT,
+  people: FLAT,
+  hedge: /* glsl */ `
+    vec4 t = texture2D(uLeaves, vec2(0.52, 0.02) + 0.46 * abs(fract(vUv2 * 0.4) * 2.0 - 1.0));
+    OUT(air(vL * mix(0.35, 1.75, t.a * dot(t.rgb, vec3(0.4, 0.5, 0.1))), 1.0))`,
+  leaf: /* glsl */ `
+    vec4 t = texture2D(uLeaves, vUv2, -0.7);
+    if (t.a < 0.36) discard;
+    OUT(air(mix(t.rgb * vL, vCol.rgb, vCol.a), 1.0))`,
+  wall: /* glsl */ `
+    float kind = floor(vCol.a * 8.0 + 0.5);
+    vec2 g = vUv2 / vec2(3.0, 3.4285714);
+    vec4 t = texture(uWalls, vec3(vUv2 / vec2(12.0, 24.0), kind));
+    float h = h2(floor(g) + vec2(vId * 0.173, vId * 0.391));
+    vec2 fw = fwidth(g);
+    float on = mix(step(h, kind > 5.5 ? 0.85 : kind > 3.5 ? 0.55 : 0.4), 0.42, smoothstep(0.5, 1.5, max(fw.x, fw.y)));
+    float hc = fract(h * 57.3);
+    vec3 hue = hc < 0.62 ? vec3(1.25, 0.66, 0.26) : hc < 0.86 ? vec3(0.5, 0.85, 1.3) : kind > 3.5 ? vec3(1.5, 0.3, 0.8) : vec3(1.2, 1.0, 0.8);
+    float hy = max(vW.y, 0.0);
+    vec3 c = (t.rgb * t.rgb * 1.4 + t.rgb * 0.35) * vCol.rgb * (vec3(1.25, 1.15, 1.5) + vL * 1.5 * exp(-hy / 17.0));
+    c += hue * (t.a * t.a * on * (0.6 + 1.2 * hc * hc) * 2.2);
+    OUT(air(c, 1.0))`,
+  win: /* glsl */ `
+    // (the park's far skyline: storeys of glass, the sky in it by day, rooms lit by night)
+    vec3 n = normalize(vN);
+    float style = vCol.a;
+    vec2 g = vUv2 / (style < 0.2 ? vec2(1.7, 3.4) : style < 0.45 ? vec2(2.4, 3.4) : vec2(1.1, 3.4));
+    vec2 f = abs(fract(g) - 0.5), fw = fwidth(g) + 1e-4;
+    float far = smoothstep(0.35, 1.1, max(fw.x, fw.y));
+    float win = mix(smoothstep(0.4, 0.36, f.x) * smoothstep(0.38, 0.34, f.y), 0.55, far);
+    float h = h2(floor(g) + vId * 3.7);
+    vec3 c = vCol.rgb * vL;
+    vec3 r = reflect(normalize(vW - cameraPosition), n);
+    vec3 glass = mix(uFogCol * 1.05, uZen, smoothstep(-0.05, 0.7, r.y)) * (0.75 + 0.25 * h);
+    c = mix(c, mix(vCol.rgb * 0.2, glass, 0.55), win * (1.0 - uNight * 0.75));
+    c += mix(vec3(1.0, 0.68, 0.36), vec3(0.62, 0.82, 1.0), step(0.7, fract(h * 31.0))) * mix(step(0.68, h), 0.3, far) * win * uNight * 0.6;
+    OUT(air(c, 1.0))`,
+};
+
 /** colour writes for the ground's shade map */
 const SHADE_VERT = /* glsl */ `
 uniform vec2 uLean; varying vec2 vUv2;
@@ -411,15 +716,18 @@ void main(){
   gl_Position = vec4(g / ${SHADE_SPAN.toFixed(1)}, 0.0, 1.0);
 }`;
 
-const GLSL_OCT = /* glsl */ `
-float octD(vec2 p){ p = abs(p); return max(max(p.x - 40.96, p.y - 51.2), (p.x + p.y - 80.64) * 0.7071); }
-vec3 cityAt(vec3 w, vec3 r, float lod){
-  // (the street's mirror: the view of the city from mid-pitch, corrected to walls 70 m off)
-  vec3 b = vec3(70.0, 90.0, 74.0);
+export const GLSL_CITY = /* glsl */ `
+// the city's mirror: the view of it from mid-pitch, corrected to walls a box b away (half sizes, m)
+vec3 cityIn(vec3 b, vec3 w, vec3 r, float lod){
   vec3 t = (b * sign(r) - w) / (sign(r) * max(abs(r), 1e-3));
   vec3 q = w + r * min(t.x, min(t.y, t.z)) - vec3(0.0, 2.5, 0.0);
   return textureLod(uCity, vec3(-q.x, q.y, q.z), lod).rgb;
-}`;
+}
+vec3 cityAt(vec3 w, vec3 r, float lod){ return cityIn(vec3(70.0, 74.0, 90.0), w, r, lod); }`;
+
+const GLSL_OCT = /* glsl */ `
+float octD(vec2 p){ p = abs(p); return max(max(p.x - 40.96, p.y - 51.2), (p.x + p.y - 80.64) * 0.7071); }
+${GLSL_CITY}`;
 
 /** the park's ground: stone paving round the walls, gravel paths, mown lawns running out to the meadow */
 const GROUND_PARK = /* glsl */ `
@@ -506,120 +814,237 @@ const GROUND_TOKYO = /* glsl */ `
   vec3 n = normalize(vec3((vn(P * 1.3 + uT * 0.4 * uWet) - 0.5) * 0.05, 1.0, (vn(P * 1.3 + 9.0) - 0.5) * 0.05));
   vec3 r = reflect(v, n);
   float fr = 0.04 + 0.55 * pow(1.0 - max(-v.y, 0.0), 4.5);
-  vec3 mir;
-  if (uCityOn > 0.5) mir = cityAt(vW, r, mix(2.6, 0.5, pud)) * 0.7;
-  else {
-    // (no mirror on a small GPU: soft streaks of neon standing in the wet instead)
-    float a = atan(r.z, r.x);
-    mir = mix(MAGE, CYAN, step(0.5, vn(vec2(a * 40.0, 20.0)))) * pow(vn(vec2(a * 40.0, 3.0)), 5.0) * 0.8 + uFogCol;
-  }
+  vec3 mir = uCityOn > 0.5 ? cityAt(vW, r, mix(2.6, 0.5, pud)) * 0.7 : uFogCol;
   c += mir * fr * mix(0.25, 1.0, pud) * (1.0 - uSnow * 0.85);
   OUT(air(c + em, 1.0))`;
 
 function shader(name: string, defs: Record<string, string> = {}, extra: THREE.ShaderMaterialParameters = {}): THREE.ShaderMaterial {
-  const m = new THREE.ShaderMaterial({
-    name: 'world-' + name,
-    uniforms: U,
-    defines: defs,
-    vertexShader: VERT,
-    fragmentShader: `${COMMON}${name.startsWith('ground') ? GLSL_OCT : ''}\nvoid main(){ ${name === 'ground_park' ? GROUND_PARK : name === 'ground_tokyo' ? GROUND_TOKYO : FRAG[name]} ${TAIL} }`,
-    ...extra,
-  });
-  return m;
+  const lean = chromebook();
+  const ground = name.startsWith('ground');
+  const defines: Record<string, string> = { ...defs };
+  if (lean) defines.BB_LEAN = defines.BB_GRADE = '';
+  if (lean && !ground) {
+    defines.W_LEAN = '';
+    defines.W_AIR = name === 'glow' ? '0.5' : ['sign', 'flow', 'video'].includes(name) ? '0.6' : '1.0';
+  }
+  const body = name === 'ground_park' ? (lean ? GROUND_PARK_LEAN : GROUND_PARK) : name === 'ground_tokyo' ? (lean ? GROUND_TOKYO_LEAN : GROUND_TOKYO) : ((lean && FRAG_LEAN[name]) || FRAG[name]);
+  // (Chromebook mode: what the corners light, for the surfaces that light per pixel elsewhere)
+  const vert = lean && (name === 'wall' || name === 'win') ? VERT.replace('#elif defined(W_HEDGE)', name === 'wall' ? '#elif 1\n  vL = mix(CYAN, MAGE, smoothstep(-0.8, 0.8, sin(vW.x * 0.03 + 1.0) * 0.6 + vN.x * 0.7 + vN.z * 0.4)) * 2.8;\n  #elif defined(W_HEDGE)' : '#elif 1\n  vL = lightAt(vW, vN, 1.0);\n  #elif defined(W_HEDGE)') : VERT;
+  return new THREE.ShaderMaterial({ name: 'world-' + name, uniforms: U, defines, vertexShader: vert, fragmentShader: `${COMMON}${ground ? GLSL_OCT : ''}\nvoid main(){ ${body} ${TAIL} }`, ...extra });
 }
 
 const MATS = new Map<string, THREE.ShaderMaterial>();
-function material(name: string): THREE.ShaderMaterial {
-  let m = MATS.get(name);
+const DEFS: Record<string, string> = { leaf: 'W_LEAF', cloth: 'W_CLOTH', people: 'W_PEOPLE', hedge: 'W_HEDGE', solid: 'W_SOLID', glow: 'W_GLOW' };
+/** what a surface is drawn with; `clear`: what stands between an outside camera and the pitch left out */
+function material(name: string, clear = false): THREE.ShaderMaterial {
+  const key = name + (clear ? '|clear' : '');
+  let m = MATS.get(key);
   if (!m) {
-    const defs: Record<string, string> = name === 'leaf' ? { W_LEAF: '' } : name === 'cloth' ? { W_CLOTH: '' } : name === 'people' ? { W_PEOPLE: '' } : {};
-    m = shader(FRAG[name] ? name : 'solid', defs, { side: name === 'leaf' || name === 'cloth' ? THREE.DoubleSide : THREE.FrontSide });
-    MATS.set(name, m);
+    const nm = FRAG[name] ? name : 'solid';
+    const defs: Record<string, string> = DEFS[nm] ? { [DEFS[nm]]: '' } : {};
+    if (clear) defs.W_CLEAR = '';
+    m = shader(nm, defs, nm === 'halo' ? { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending } : { side: nm === 'leaf' || nm === 'cloth' ? THREE.DoubleSide : THREE.FrontSide });
+    MATS.set(key, m);
   }
   return m;
 }
 
-/** a mesh's colours as four floats under our own name (three reads `color` its own way) */
-function prepare(g: THREE.BufferGeometry): THREE.BufferGeometry {
-  const c = g.attributes.color as THREE.BufferAttribute | undefined;
-  const n = g.attributes.position.count;
-  const a = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) {
-    a[i * 4] = c ? c.getX(i) : 0.5;
-    a[i * 4 + 1] = c ? c.getY(i) : 0.5;
-    a[i * 4 + 2] = c ? c.getZ(i) : 0.5;
-    a[i * 4 + 3] = c && c.itemSize > 3 ? c.getW(i) : 0.3;
+/** Chromebook mode's grounds: the same places from two looks at the noise tile, no working out of light on
+ * what is flat anyway */
+const GROUND_LEAN_AIR = /* glsl */ `
+  vec3 q_ = vW - cameraPosition;
+  float d_ = length(q_);
+  float f_ = min(1.0 - exp(-d_ * uHaze), 0.96);
+  vec3 out_ = mix(c, uFogCol + mix(MAGE, CYAN, 0.5 + 0.5 * sin(vW.x * 0.02)) * uNeon * 0.12, f_);
+  OUT(out_)`;
+const GROUND_TOKYO_LEAN = /* glsl */ `
+  vec2 P = vec2(vW.x, -vW.z);
+  float o = octD(P);
+  float fw = max(fwidth(P.x), fwidth(P.y));
+  vec4 nz = texture2D(uNoise, P / 106.0);
+  float nm = nz.r;
+  vec3 team = P.y < 0.0 ? vec3(0.04, 0.35, 1.0) : vec3(1.0, 0.32, 0.03);
+  float deck = step(o, 14.0);
+  vec2 f = abs(fract(P / 2.4) - 0.5);
+  float seam = smoothstep(0.485 - fw * 0.4, 0.5, max(f.x, f.y)) * (1.0 - smoothstep(0.4, 1.4, fw));
+  vec3 alb = mix(vec3(0.02, 0.022, 0.03), vec3(0.04, 0.045, 0.062) * (1.0 - 0.7 * seam), deck) * (0.7 + 0.6 * nm);
+  float aa = fw * 0.7;
+  float l1 = smoothstep(0.09 + aa, 0.09 - aa, abs(o - 13.7)), l2 = smoothstep(0.07 + aa, 0.07 - aa, abs(o - 4.2));
+  float run = 0.5 + 0.5 * sin((P.x + P.y) * 0.16 - uT * 2.6);
+  vec3 em = team * (l1 * 1.4 + l2 * (0.4 + 1.0 * run * run));
+  float cross_ = step(abs(P.x), 9.0) * step(16.0, o) * step(o, 20.0) * step(0.5, fract(P.x / 1.5));
+  alb = mix(alb, vec3(0.28, 0.29, 0.31), cross_ * 0.8);
+  alb = mix(alb, vec3(0.6, 0.62, 0.72), uSnow * 0.85);
+  float r2 = dot(P, P) / 3844.0;
+  vec3 c = alb * (uSky + vec3(0.75, 0.35, 0.95) * uNeon * 1.3 + uFlood * 0.55 / (1.0 + r2 * r2));
+  if (o < 50.0) c += alb * vec3(1.0, 0.45, 0.75) * texture2D(uShade, P / ${(SHADE_SPAN * 2).toFixed(1)} + 0.5).g * 5.0;
+  vec3 v = normalize(vW - cameraPosition);
+  float pud = smoothstep(0.5, 0.62, nz.g * 0.6 + nm * 0.4 + uWet * 0.12) * (1.0 - deck * 0.6);
+  float g_ = 1.0 + min(v.y, 0.0);
+  g_ *= g_;
+  c += cityAt(vW, reflect(v, vec3(0.0, 1.0, 0.0)), mix(2.6, 0.5, pud)) * uCityOn * (0.03 + 0.4 * g_ * g_) * mix(0.25, 1.0, pud) * (1.0 - uSnow * 0.85);
+  c += em;
+  ${GROUND_LEAN_AIR}`;
+const GROUND_PARK_LEAN = /* glsl */ `
+  vec2 P = vec2(vW.x, -vW.z);
+  float o = octD(P);
+  float fw = max(fwidth(P.x), fwidth(P.y));
+  float r = length(P);
+  vec4 nz = texture2D(uNoise, P / 200.0), ng = texture2D(uNoise, P / 13.0);
+  vec3 lawn = mix(vec3(0.052, 0.135, 0.018), vec3(0.1, 0.2, 0.03), nz.r * 0.65 + ng.r * 0.35);
+  lawn *= mix(0.86, 1.12, smoothstep(-0.06, 0.06, sin((P.x * 0.6 + P.y * 0.8) * 0.785))) * (0.88 + 0.24 * ng.g);
+  lawn = mix(lawn, vec3(0.07, 0.13, 0.03), smoothstep(150.0, 260.0, r));
+  float loop = abs(length(P * vec2(1.0, 0.94)) - 108.0) - 2.2;
+  float path = max(min(min(abs(P.y) - 3.0, abs(P.x) - 3.8), loop), r - 230.0);
+  vec2 ap = abs(P);
+  path = min(path, max(abs(ap.x - ap.y + 10.0) * 0.7071 - 1.8, 0.0 - o));
+  float pk = smoothstep(0.12, -0.12, path);
+  vec3 alb = mix(lawn, vec3(0.47, 0.4, 0.3) * (0.8 + 0.4 * ng.b) * mix(0.72, 1.0, smoothstep(0.0, -0.5, path)), pk);
+  float pave = smoothstep(11.3, 11.15, o);
+  vec2 g = P / 1.2;
+  g.x += 0.5 * mod(floor(g.y), 2.0);
+  vec2 f = abs(fract(g) - 0.5);
+  float jw = 0.012 + fw * 0.6;
+  float joint = smoothstep(0.5 - jw * 1.6, 0.5 - jw * 0.4, max(f.x, f.y)) * (1.0 - smoothstep(0.25, 0.9, fw));
+  vec3 stone = vec3(0.55, 0.52, 0.455) * (0.84 + 0.26 * ng.r) * (1.0 - 0.45 * joint);
+  stone = mix(stone, (P.y < 0.0 ? vec3(0.03, 0.16, 0.72) : vec3(0.86, 0.24, 0.02)) * (0.8 + 0.3 * ng.r), smoothstep(0.05, -0.05, abs(o - 1.5) - 0.45) * 0.85);
+  alb = mix(alb, stone, pave);
+  alb = mix(alb, vec3(0.72, 0.76, 0.82) * (0.88 + 0.16 * ng.r), uSnow * mix(0.94, 0.55, pave));
+  alb *= mix(1.0, 0.62, uWet * (1.0 - uSnow));
+  vec2 sh = max(ap.x, ap.y) < ${(SHADE_SPAN - 1).toFixed(1)} ? texture2D(uShade, P / ${(SHADE_SPAN * 2).toFixed(1)} + 0.5).rg : vec2(0.0);
+  float r2 = r * r / 3844.0;
+  vec3 c = alb * (uSunCol * max(uSunDir.y, 0.0) * (1.0 - sh.r * 0.88) + uSky * (1.0 - 0.3 * sh.r) + uFlood * vec3(0.6, 0.58, 0.54) / (1.0 + r2 * r2) + vec3(1.0, 0.66, 0.34) * sh.g * uNight * 1.5);
+  if (uWet > 0.0) {
+    float k = 1.0 + min(normalize(vW - cameraPosition).y, 0.0);
+    k *= k;
+    c += mix(uFogCol, uZen, 0.3) * k * k * uWet * (0.1 + 0.4 * max(pave, pk));
   }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', g.attributes.position);
-  out.setAttribute('normal', g.attributes.normal);
-  // (glTF counts v down from the top; the textures and the facades' metres here count up)
-  const uv = new Float32Array(n * 2);
-  const u = g.attributes.uv as THREE.BufferAttribute | undefined;
-  if (u) for (let i = 0; i < n; i++) uv.set([u.getX(i), 1 - u.getY(i)], i * 2);
-  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  out.setAttribute('aCol', new THREE.BufferAttribute(a, 4));
-  out.setIndex(g.index);
-  return out;
-}
+  ${GROUND_LEAN_AIR}`;
 
 /** many placed meshes as one: positions and normals in place, each copy numbered (aId) so its windows and
  * lights still go their own way */
-function bakeAll(list: { geo: THREE.BufferGeometry; at: THREE.Matrix4 }[]): THREE.BufferGeometry {
+function bakeAll(list: { geo: THREE.BufferGeometry; at: THREE.Matrix4; id: number }[]): THREE.BufferGeometry {
   let nv = 0, ni = 0;
   for (const { geo } of list) {
     nv += geo.attributes.position.count;
-    ni += geo.index ? geo.index.count : geo.attributes.position.count;
+    ni += geo.index!.count;
   }
-  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), col = new Float32Array(nv * 4), aid = new Float32Array(nv);
+  // (packed tight, 32 bytes a corner: a small GPU spends as long fetching them as working on them)
+  const pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 4), uv = new Float32Array(nv * 2), col = new Uint8Array(nv * 4), aid = new Float32Array(nv);
   const idx = new Uint32Array(ni);
   const p = new THREE.Vector3(), nm = new THREE.Matrix3();
   let v = 0, i = 0;
-  list.forEach(({ geo, at }, k) => {
+  for (const { geo, at, id } of list) {
     const P = geo.attributes.position, N = geo.attributes.normal, n = P.count;
     nm.getNormalMatrix(at);
     for (let j = 0; j < n; j++) {
       p.fromBufferAttribute(P, j).applyMatrix4(at).toArray(pos, (v + j) * 3);
-      p.fromBufferAttribute(N, j).applyMatrix3(nm).normalize().toArray(nor, (v + j) * 3);
-      aid[v + j] = k;
+      p.fromBufferAttribute(N, j).applyMatrix3(nm).normalize().multiplyScalar(127).toArray(nor, (v + j) * 4);
+      aid[v + j] = id;
     }
     uv.set(geo.attributes.uv.array as Float32Array, v * 2);
-    col.set(geo.attributes.aCol.array as Float32Array, v * 4);
-    if (geo.index) for (let j = 0; j < geo.index.count; j++) idx[i++] = geo.index.getX(j) + v;
-    else for (let j = 0; j < n; j++) idx[i++] = v + j;
+    col.set(geo.attributes.aCol.array as Uint8Array, v * 4);
+    const ix = geo.index!.array;
+    for (let j = 0; j < ix.length; j++) idx[i++] = ix[j] + v;
     v += n;
-  });
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  g.setAttribute('aCol', new THREE.BufferAttribute(col, 4));
+  g.setAttribute('aCol', new THREE.BufferAttribute(col, 4, true));
   g.setAttribute('aId', new THREE.BufferAttribute(aid, 1));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
 }
 
-/** Chromebook mode: a crown on half its leaf cards, each drawn bigger to cover for the one that's gone */
-function thin(g: THREE.BufferGeometry): THREE.BufferGeometry {
-  const ix = g.index;
-  if (!ix) return g;
-  const P = (g.attributes.position as THREE.BufferAttribute).clone();
-  const keep: number[] = [];
-  const c = new THREE.Vector3(), p = new THREE.Vector3();
-  for (let q = 0; q + 5 < ix.count; q += 12) {
-    const four = [...new Set([0, 1, 2, 3, 4, 5].map((k) => ix.getX(q + k)))];
-    c.set(0, 0, 0);
-    for (const k of four) c.add(p.fromBufferAttribute(P, k));
-    c.multiplyScalar(1 / four.length);
-    for (const k of four) {
-      p.fromBufferAttribute(P, k).sub(c).multiplyScalar(1.38).add(c);
-      P.setXYZ(k, p.x, p.y, p.z);
-    }
-    for (let k = 0; k < 6; k++) keep.push(ix.getX(q + k));
-  }
-  g.setAttribute('position', P);
-  g.setIndex(keep);
-  return g;
+/**
+ * Chromebook mode's crowd: each fan a picture on a card turned to the camera, two triangles where the
+ * model has a hundred and more, so the stands can be full. The two pictures (one sitting, one up) are taken
+ * of the real models the first time (see `take`): shirts are marked in the alpha, to be coloured by fan.
+ */
+function fans(group: THREE.Group, people: (Part[] | undefined)[], at: THREE.Matrix4[][]): (r: THREE.WebGLRenderer) => void {
+  const rt = new THREE.WebGLRenderTarget(256, 256, { stencilBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+  const n = at[0].length + at[1].length;
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], 3));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  const a = new Float32Array(n * 4);
+  let k = 0;
+  at.forEach((l, up) => l.forEach((m) => a.set([m.elements[12], m.elements[13], m.elements[14], up], k++ * 4)));
+  g.setAttribute('at', new THREE.InstancedBufferAttribute(a, 4));
+  g.instanceCount = n;
+  const mat = new THREE.ShaderMaterial({
+    name: 'world-fans',
+    side: THREE.DoubleSide,
+    defines: { W_LEAN: '', W_AIR: '1.0', BB_GRADE: '' },
+    uniforms: { ...U, uFans: { value: rt.texture } },
+    vertexShader: VERT.slice(VERT.indexOf('#ifdef W_LEAN'), VERT.indexOf('void main(){'))
+      .replace('#ifdef W_LEAN', 'attribute vec4 at; uniform float uT, uEx; varying vec2 vU; varying vec3 vS;\n#ifdef W_LEAN') + /* glsl */ `
+      void main(){
+        float id = float(gl_InstanceID);
+        float r = h1(id * 1.7 + 2.0), r2 = h1(id * 2.9 + 11.0);
+        vec3 p = at.xyz;
+        p.z += uEx * abs(sin(uT * (5.0 + r * 4.0) + r * 40.0)) * 0.34;
+        vec4 w = modelMatrix * vec4(p, 1.0);
+        vec3 to = normalize(vec3(cameraPosition.x - w.x, 0.0, cameraPosition.z - w.z));
+        float size = 0.94 + 0.14 * r2;
+        w.xyz += (vec3(to.z, 0.0, -to.x) * (position.x - 0.5) + vec3(0.0, 2.0 * position.y, 0.0)) * size;
+        vU = vec2(((r2 > 0.5 ? position.x : 1.0 - position.x) * 0.96 + 0.02 + 1.0 - at.w) * 0.5, position.y);
+        vec3 team = mix(vec3(0.03, 0.16, 0.85), vec3(0.95, 0.24, 0.02), step(w.z, 0.0));
+        vec3 sh = r < 0.52 ? team : r < 0.7 ? vec3(0.72, 0.73, 0.75) : r < 0.82 ? vec3(0.05, 0.055, 0.07) : vec3(h1(r2 * 7.0), h1(r2 * 13.0), h1(r2 * 23.0)) * 0.6;
+        vL = lightAt(w.xyz, normalize(to + vec3(0.0, 0.6, 0.0)), 0.95);
+        vS = sh * vL;
+        vL *= 0.7 + 0.5 * r2;
+        vF = hazeAt(w.xyz);
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uFans; varying vec2 vU; varying vec3 vL, vS; varying vec4 vF;
+      void main(){
+        vec4 t = texture2D(uFans, vU, -0.5);
+        if (t.a < 0.3) discard;
+        gl_FragColor = vec4(t.rgb * t.rgb * mix(vL, vS, smoothstep(0.66, 0.8, t.a)) * vF.a + vF.rgb, 1.0);
+        ${TAIL}
+      }`,
+  });
+  const m = new THREE.Mesh(g, mat);
+  m.frustumCulled = false;
+  m.renderOrder = 1;
+  m.name = 'fans';
+  if (n) group.add(m);
+  let took = false;
+  return (r) => {
+    if (took || !n) return;
+    took = true;
+    const sc = new THREE.Scene();
+    const pm = new THREE.ShaderMaterial({
+      vertexShader: 'attribute vec4 aCol; varying vec4 vC; varying vec3 vN; void main(){ vC = aCol; vN = mat3(modelMatrix) * normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      // (lit softly from above and one side; the shirt white, its share of the light all that's kept)
+      fragmentShader: 'varying vec4 vC; varying vec3 vN; void main(){ vec3 n = normalize(vN); float k = 0.62 + 0.3 * n.z + 0.16 * n.x + 0.1 * n.y; bool shirt = vC.a > 0.1; gl_FragColor = vec4((shirt ? vec3(1.0) : vC.rgb) * sqrt(clamp(k, 0.1, 1.0)), shirt ? 1.0 : 0.6); }',
+    });
+    people.forEach((parts, up) => {
+      for (const part of parts ?? []) {
+        const x = new THREE.Mesh(part.geo, pm);
+        x.position.x = up;
+        x.rotation.z = 0.22;
+        sc.add(x);
+      }
+    });
+    // (looking at their faces: along −y, z up; x runs the other way round from there, so the seated one is on the right)
+    const cam = new THREE.OrthographicCamera(-1.5, 0.5, 2, 0, 0.1, 10);
+    cam.up.set(0, 0, 1);
+    cam.position.set(0, 5, 0);
+    cam.lookAt(0, 0, 0);
+    const was = r.getRenderTarget(), cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
+    r.setClearColor(0x4a4a4a, 0);
+    r.setRenderTarget(rt);
+    r.clear();
+    r.render(sc, cam);
+    r.setRenderTarget(was);
+    r.setClearColor(cc, ca);
+    pm.dispose();
+  };
 }
 
 function rng(seed: number): () => number {
@@ -642,71 +1067,93 @@ export function buildWorld(id: MapId): WorldView {
   const pools: THREE.Vector3[] = [];
   const rows: THREE.Matrix4[] = [];
   const rail: THREE.Vector3[] = [];
-  /** the pieces moved by hand: the train, the koi, the flying cars */
+  /** the pieces moved by hand: the train, the dragons, the flying cars */
   const kit = new Map<string, { geo: THREE.BufferGeometry; mat: string }[]>();
   const casters: THREE.Mesh[] = [];
   if (TEX.leaves) U.uLeaves.value = TEX.leaves;
   if (TEX.signs) U.uSigns.value = TEX.signs;
 
-  const file = FILES.get(id);
-  if (file) {
-    file.scene.updateMatrixWorld(true);
-    const sets = new Map<string, { geo: THREE.BufferGeometry; mat: string; at: THREE.Matrix4[]; name: string }>();
-    file.scene.traverse((o) => {
-      const own = o.name.replace(/[._]?\d+$/, '');
-      if (!(o as THREE.Mesh).isMesh) {
-        const p = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
+  if (TEX.walls) U.uWalls.value = TEX.walls;
+  if (TEX.rooms) U.uRooms.value = TEX.rooms;
+  /** drawn one way with the camera inside the walls, another with it outside (see W_CLEAR) */
+  const veils: { m: THREE.Mesh; near: THREE.Material; clear: THREE.Material }[] = [];
+
+  const buf = FILES.get(id);
+  if (buf) {
+    const file = unpack(buf);
+    const sets = new Map<number, THREE.Matrix4[]>();
+    for (const o of file.nodes) {
+      if (o.mesh < 0) {
+        const p = new THREE.Vector3().setFromMatrixPosition(o.at);
         if (o.name.startsWith('beam')) beams.push(p);
         else if (o.name.startsWith('pool')) pools.push(p);
-        else if (o.name.startsWith('crowd')) rows.push(o.matrixWorld.clone());
-        else if (/^rail\d\d\d/.test(o.name) && !o.children.length) rail[Number(o.name.slice(4, 7))] = p;
-        return;
-      }
-      const m = o as THREE.Mesh;
-      // (a mesh with several materials comes in as a group of parts: the group has the thing's name)
-      const parent = m.parent && m.parent !== file.scene ? m.parent.name : o.name;
-      const nm = parent.startsWith('d_') || own.startsWith('d_') ? 'd_' : parent;
-      if (lean && nm === 'd_') return;
-      const mt = (m.material as THREE.Material).name.replace(/\.\d+$/, '');
-      const base = parent.replace(/^d_/, '');
-      for (const k of ['train', 'koi', 'flyer', 'person_a', 'person_b'])
-        if (base.startsWith(k)) {
-          if (!kit.has(k)) kit.set(k, []);
-          kit.get(k)!.push({ geo: prepare(m.geometry), mat: mt });
-          return;
-        }
-      const key = m.geometry.uuid;
-      let s = sets.get(key);
-      if (!s) sets.set(key, (s = { geo: m.geometry, mat: mt, at: [], name: base }));
-      s.at.push(m.matrixWorld.clone());
-    });
-    // what stands still: every copy of everything with the same surface, one mesh
-    const still = new Map<string, { geo: THREE.BufferGeometry; at: THREE.Matrix4 }[]>();
-    for (const s of sets.values()) {
-      if (s.mat !== 'leaf' && s.mat !== 'cloth') {
-        // (the skyline apart: it's too far off to throw a shade on the park)
-        const k = s.mat + (/^sky/.test(s.name) ? '|far' : '');
-        if (!still.has(k)) still.set(k, []);
-        const geo = prepare(s.geo);
-        for (const at of s.at) still.get(k)!.push({ geo, at });
+        else if (o.name.startsWith('crowd')) rows.push(o.at);
+        else if (/^rail\d\d\d/.test(o.name)) rail[Number(o.name.slice(4, 7))] = p;
         continue;
       }
-      const im = new THREE.InstancedMesh(lean && s.mat === 'leaf' ? thin(prepare(s.geo)) : prepare(s.geo), material(s.mat), s.at.length);
-      s.at.forEach((x, i) => im.setMatrixAt(i, x));
-      im.name = s.name;
-      im.computeBoundingSphere();
-      group.add(im);
-      // (what's near enough and solid enough to throw a shadow on the ground)
-      if (id === 'park') casters.push(im);
+      const nm = file.meshes[o.mesh].name.replace(/\.\d+$/, '');
+      if (['train', 'dragon', 'flyer', 'person_a', 'person_b'].includes(nm)) {
+        kit.set(nm, file.meshes[o.mesh].parts);
+        continue;
+      }
+      if (!sets.has(o.mesh)) sets.set(o.mesh, []);
+      sets.get(o.mesh)!.push(o.at);
+    }
+    // what stands still: every copy of everything with the same surface in the same quarter, one mesh
+    // (a quarter behind the camera isn't drawn at all), what's near drawn before what it hides
+    const still = new Map<string, Parameters<typeof bakeAll>[0]>();
+    const quarter = ({ elements: { 12: x, 13: y } }: THREE.Matrix4) => (Math.hypot(x, y) < 8 ? 'c' : Math.abs(x) * 1.15 > Math.abs(y) ? (x > 0 ? 'e' : 'w') : y > 0 ? 'n' : 's');
+    let copy = 0;
+    for (const [k, places] of sets) {
+      const { name, parts } = file.meshes[k];
+      const far = /^(sky|far|lattice|keep)/.test(name);
+      const ids = places.map(() => copy++);
+      for (const s of parts) {
+        if (s.mat !== 'leaf' && s.mat !== 'cloth') {
+          places.forEach((at, i) => {
+            // (the skyline apart: it's too far off to throw a shade on the park)
+            const key = `${s.mat}|${far ? 'far' : 'near'}|${quarter(at)}`;
+            if (!still.has(key)) still.set(key, []);
+            still.get(key)!.push({ geo: s.geo, at, id: ids[i] });
+          });
+          continue;
+        }
+        const by = new Map<string, THREE.Matrix4[]>();
+        for (const at of places) {
+          const q = quarter(at);
+          if (!by.has(q)) by.set(q, []);
+          by.get(q)!.push(at);
+        }
+        for (const list of by.values()) {
+          const im = new THREE.InstancedMesh(s.geo, material(s.mat), list.length);
+          list.forEach((x, i) => im.setMatrixAt(i, x));
+          im.name = name;
+          im.renderOrder = lean ? 3 : 0;
+          im.computeBoundingSphere();
+          group.add(im);
+          // (what's near enough and solid enough to throw a shadow on the ground)
+          if (id === 'park') casters.push(im);
+        }
+      }
     }
     for (const [k, list] of still) {
-      const m = new THREE.Mesh(bakeAll(list), material(k.split('|')[0]));
+      const [mt, where] = k.split('|');
+      const m = new THREE.Mesh(bakeAll(list), material(mt));
       m.name = k;
+      m.renderOrder = mt === 'halo' ? 1 : where === 'far' ? 5 : mt === 'wall' ? 2 : 1;
       group.add(m);
-      if (id === 'park' && ['solid', 'hedge', 'screen'].includes(k)) casters.push(m);
+      if (where === 'near' && (mt === 'solid' || mt === 'glow')) veils.push({ m, near: m.material as THREE.Material, clear: material(mt, true) });
+      if (id === 'park' && where === 'near' && ['solid', 'hedge', 'screen'].includes(mt)) casters.push(m);
+    }
+    // (so the outside camera's versions are compiled with the rest, not the moment a replay cuts to one)
+    for (const mt of ['solid', 'glow']) {
+      const m = new THREE.Mesh(new THREE.BufferGeometry(), material(mt, true));
+      m.visible = false;
+      group.add(m);
     }
   }
 
+  let takeFans: ((r: THREE.WebGLRenderer) => void) | null = null;
   // the crowds, a seat every 62 cm along each row
   const people = [kit.get('person_a'), kit.get('person_b')];
   if (people[0]?.length) {
@@ -717,14 +1164,15 @@ export function buildWorld(id: MapId): WorldView {
       m.decompose(v, q, s);
       const n = Math.floor(s.x / 0.62);
       for (let k = 0; k < n; k++) {
-        if (r() > (lean ? 0.2 : 0.84)) continue;
+        if (r() > 0.84) continue;
         const p = new THREE.Vector3((k + 0.5) * 0.62 - s.x / 2 + (r() - 0.5) * 0.1, 0, 0).applyQuaternion(q).add(v);
         const up = r() < 0.2 ? 1 : 0;
         const z = 0.92 + r() * 0.16;
         at[up].push(new THREE.Matrix4().compose(p, turn.setFromAxisAngle(new THREE.Vector3(0, 0, 1), (r() - 0.5) * 0.5).multiply(q), new THREE.Vector3(z, z, z)));
       }
     }
-    at.forEach((list, k) => {
+    if (lean) takeFans = fans(group, people, at);
+    else at.forEach((list, k) => {
       for (const part of people[k] ?? []) {
         if (!list.length) continue;
         const im = new THREE.InstancedMesh(part.geo, material('people'), list.length);
@@ -737,13 +1185,15 @@ export function buildWorld(id: MapId): WorldView {
 
   // the ground, out to where the hills (or the haze) take over
   {
-    const g = new THREE.CircleGeometry(id === 'park' ? 2600 : 620, 72);
+    // (none under the pitch, where it would only be drawn over)
+    const g = new THREE.RingGeometry(40, id === 'park' ? 2600 : 620, 72, 1);
     const n = g.attributes.position.count;
-    g.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(n * 4), 4));
+    g.setAttribute('aCol', new THREE.BufferAttribute(new Uint8Array(n * 4), 4, true));
     g.setAttribute('aId', new THREE.BufferAttribute(new Float32Array(n), 1));
     const m = new THREE.Mesh(g, shader(id === 'park' ? 'ground_park' : 'ground_tokyo'));
     m.position.z = -0.07;
     m.name = 'ground';
+    m.renderOrder = 8;
     group.add(m);
   }
 
@@ -754,7 +1204,7 @@ export function buildWorld(id: MapId): WorldView {
     run.name = 'movers';
     group.add(run);
     if (rail.length) movers.push(train(run, kit.get('train') ?? [], rail));
-    if (kit.has('koi')) movers.push(koi(run, kit.get('koi')![0].geo));
+    if (kit.has('dragon')) movers.push(dragons(run, kit.get('dragon')![0].geo));
     if (kit.has('flyer')) movers.push(traffic(run, kit.get('flyer')!, lean ? 40 : 120));
     movers.push(petals(run, lean ? 160 : 520, new THREE.Color(1.0, 0.55, 0.8)));
     for (const m of movers) m(0);
@@ -792,6 +1242,7 @@ export function buildWorld(id: MapId): WorldView {
     shadeScene.add(im);
   }
   let want = '', have = '';
+  let out = false;
 
   return {
     group,
@@ -824,6 +1275,7 @@ export function buildWorld(id: MapId): WorldView {
       WORLD_U.uShade.value = rt.texture;
     },
     bake(r) {
+      takeFans?.(r);
       if (have === want) return;
       have = want;
       const was = r.getRenderTarget();
@@ -838,6 +1290,13 @@ export function buildWorld(id: MapId): WorldView {
       r.autoClear = ac;
       r.setRenderTarget(was);
       r.setClearColor(cc, ca);
+    },
+    see(c) {
+      const x = Math.abs(c.x), y = Math.abs(c.z);
+      const o = Math.max(x - 40.96, y - 51.2, (x + y - 80.64) * 0.7071) > -0.6 || c.y > 20.2;
+      if (o === out) return;
+      out = o;
+      for (const v of veils) v.m.material = o ? v.clear : v.near;
     },
     update(t, excite, scorer) {
       U.uT.value = t;
@@ -874,104 +1333,109 @@ function train(group: THREE.Group, parts: { geo: THREE.BufferGeometry; mat: stri
   };
 }
 
-/** two great koi in light, one in each team's colour, circling each other over the ground */
-function koi(group: THREE.Group, geo: THREE.BufferGeometry): (t: number) => void {
-  const fish = [new THREE.Color(0.05, 0.42, 1.0), new THREE.Color(1.0, 0.33, 0.05)].map((c, i) => {
+/**
+ * Two dragons of light, one in each team's colour, chasing each other round over the ground. The model
+ * lies straight (x runs back from the neck as a share of its length, y and z are metres out from the
+ * spine); here every corner is carried onto the path it flies, so the body pours along behind the head.
+ */
+function dragons(group: THREE.Group, geo: THREE.BufferGeometry): (t: number) => void {
+  [[new THREE.Color(0.03, 0.36, 1.0), new THREE.Color(0.35, 0.95, 1.0)], [new THREE.Color(1.0, 0.2, 0.02), new THREE.Color(1.0, 0.72, 0.2)]].forEach(([c, hi], i) => {
     const mat = new THREE.ShaderMaterial({
+      name: 'world-dragon',
       transparent: true,
-      depthWrite: false,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      uniforms: { uT: U.uT, uEx: U.uEx, uC: { value: c }, uPh: { value: i * 2.4 }, uHaze: U.uHaze },
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      defines: chromebook() ? { BB_GRADE: '', BB_LEAN: '' } : {},
+      uniforms: { uT: U.uT, uEx: U.uEx, uC: { value: c }, uHi: { value: hi }, uPh: { value: i * Math.PI }, uHaze: U.uHaze, uGr: U.uGr },
       vertexShader: /* glsl */ `
-        attribute vec4 aCol; uniform float uT, uPh; varying vec3 vN; varying vec3 vW; varying vec2 vU; varying vec3 vC; varying vec3 vP;
+        attribute vec4 aCol; uniform float uT, uPh; varying vec3 vN; varying vec3 vW; varying vec2 vU; varying float vPart; varying float vS;
+        // where the path is at angle a, metres: once round the ground, rising and falling, weaving as it goes
+        vec3 way(float a){
+          float r = 1.0 + 0.055 * sin(a * 7.0 + uPh);
+          return vec3(cos(a) * 36.0 * r, sin(a) * 47.0 * r, 38.0 + 6.0 * sin(a * 2.0 + uPh) + 2.6 * sin(a * 9.0 - uT * 0.9));
+        }
         void main(){
-          vec3 p = position; vC = aCol.rgb; vU = uv; vP = p;
-          // a wave down the body, widest at the tail; the fins row
-          float s = 0.42 - p.x;
-          float ph = uT * 2.3 + uPh - s * 5.2;
-          float amp = 0.012 + 0.13 * s * s;
-          p.y += sin(ph) * amp;
-          if (vC.r > 0.7 && vC.r < 0.9) p.z += sin(uT * 1.9 + p.x * 8.0 + uPh) * abs(p.y) * 0.18;
-          vec3 n = normal; n.x += cos(ph) * amp * 5.2 * sign(n.y) * 0.6;
+          float s = position.x;
+          vPart = aCol.r * aCol.r; vS = s; vU = uv;
+          float a = uT * 0.26 + uPh - s * 92.0 / 44.0;
+          vec3 c = way(a), T = normalize(way(a + 0.012) - way(a - 0.012));
+          // (leaning into the turn)
+          vec3 side = normalize(cross(vec3(-cos(a) * 0.45, -sin(a) * 0.45, 1.0), T));
+          vec3 up = cross(T, side);
+          vec2 q = position.yz;
+          // the fins and the whiskers stream and ripple
+          if (vPart > 0.6 && vPart < 0.95) q += vec2(sin(uT * 5.0 + s * 90.0 + q.y), cos(uT * 4.0 + s * 70.0)) * 0.16 * length(q);
+          vec3 p = c + side * q.x + up * q.y;
+          vec3 n = side * normal.y + up * normal.z - T * normal.x;
           vN = normalize(mat3(modelMatrix) * n);
           vec4 w = modelMatrix * vec4(p, 1.0); vW = w.xyz;
           gl_Position = projectionMatrix * viewMatrix * w;
         }`,
       fragmentShader: /* glsl */ `
-        uniform float uT, uEx, uHaze; uniform vec3 uC; varying vec3 vN; varying vec3 vW; varying vec2 vU; varying vec3 vC; varying vec3 vP;
-        float h2(vec2 p){ p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
-        float vn(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
-          return mix(mix(h2(i), h2(i+vec2(1,0)), u.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), u.x), u.y); }
+        uniform float uT, uEx, uHaze; uniform vec3 uC, uHi; varying vec3 vN; varying vec3 vW; varying vec2 vU; varying float vPart; varying float vS;
         void main(){
-          vec3 v = normalize(cameraPosition - vW);
-          float rim = pow(1.0 - min(abs(dot(normalize(vN), v)), 1.0), 1.8);
+          vec3 v = cameraPosition - vW;
+          float d = length(v);
+          float rim = 1.0 - min(abs(dot(normalize(vN), v / d)), 1.0);
+          rim *= rim;
           vec3 c;
-          float a;
-          if (vC.r < 0.1) {
-            // the body: overlapping scales edged in light, white patches down the back
-            vec2 q = vec2(vU.x * 30.0, vU.y * 22.0);
+          float a = 0.82;
+          if (vPart < 0.1) {
+            // scales, each edged in light
+            vec2 q = vec2(vU.x * 1.5, vU.y * 14.0);
             q.x += 0.5 * mod(floor(q.y), 2.0);
-            vec2 f = fract(q) - vec2(0.1, 0.5);
-            float sc = smoothstep(0.5, 0.62, length(f * vec2(0.8, 1.0))) * step(0.16, vU.x);
-            float patch_ = smoothstep(0.5, 0.58, vn(vec2(vP.x * 7.0 + uC.r * 9.0, vP.y * 5.0 + 3.0))) * smoothstep(-0.02, 0.05, vP.z);
-            vec3 base = mix(uC, vec3(1.0, 0.93, 0.9), patch_ * 0.75);
-            c = base * (0.2 + sc * 0.55 + rim * 2.3 + patch_ * 0.35);
-          } else if (vC.r < 0.5) c = vec3(3.0);
-          else {
-            // fins and tail: rays running out, bright along the edge
-            float ray = 0.35 + 0.65 * pow(abs(sin(vU.y * 60.0)), 3.0);
-            c = uC * (0.25 + ray * 0.6 + smoothstep(0.75, 1.0, vU.x) * 1.8);
-          }
-          // drawn in light: scan lines climbing it, a flicker now and then
-          float line = 0.72 + 0.28 * sin(vW.y * 9.0 - uT * 7.0);
-          float fl = 0.93 + 0.07 * sin(uT * 23.0) - 0.35 * step(0.985, h2(vec2(floor(uT * 14.0), 1.0)));
-          float sweep = 1.0 + 1.3 * smoothstep(0.05, 0.0, abs(fract(vP.x * 0.8 + uT * 0.22) - 0.5));
-          float d = length(cameraPosition - vW);
-          gl_FragColor = vec4(c * line * fl * sweep * (0.8 + uEx * 0.9) * exp(-d * uHaze * 0.5), 1.0);
+            vec2 f = fract(q) - vec2(0.0, 0.5);
+            float r = length(f * vec2(0.9, 1.05));
+            float fade = clamp(1.4 - fwidth(q.x) * 2.0, 0.0, 1.0);
+            float sc = mix(0.35, smoothstep(0.55, 0.78, r) + 0.25 * r, fade);
+            c = uC * (0.16 + sc * 0.75) + uHi * (sc * sc * 0.35 + rim * 2.0);
+          } else if (vPart < 0.35) {
+            // the belly: broad bands, paler
+            float b = abs(fract(vU.x * 0.9) - 0.5);
+            c = mix(uC, uHi, 0.65) * (0.35 + 0.9 * smoothstep(0.34, 0.5, b) + rim * 1.2);
+          } else if (vPart < 0.6) c = uHi * (0.9 + rim) + 0.35;
+          else if (vPart < 0.8) {
+            // mane, ridge and tail: flames, brightest at the tips
+            c = mix(uC * 0.7, uHi * 2.6, vU.x * vU.x);
+            a = 0.6;
+          } else if (vPart < 0.95) c = uHi * 2.0;
+          else c = vec3(5.0, 4.6, 3.6);
+          // drawn in light: a pulse running back from the head, fine lines climbing it
+          c *= 1.0 + 1.6 * smoothstep(0.06, 0.0, abs(fract(vS * 1.0 - uT * 0.35) - 0.5));
+          #ifndef BB_LEAN
+          c *= 0.82 + 0.18 * sin(vW.y * 11.0 - uT * 7.0);
+          #endif
+          float k = exp(-d * uHaze * 0.6);
+          #ifdef BB_LEAN
+          c *= mix(vec3(1.0), uC, 0.35) * 0.62;
+          #endif
+          gl_FragColor = vec4(c * (0.95 + uEx * 0.8) * k, a * k);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
     });
     const m = new THREE.Mesh(geo, mat);
     m.frustumCulled = false;
-    m.renderOrder = 7;
-    m.scale.setScalar(38);
+    m.renderOrder = 4;
     group.add(m);
-    return m;
   });
-  const p = (t: number, i: number, o: THREE.Vector3) => {
-    const a = t * 0.16 + i * Math.PI;
-    return o.set(Math.cos(a) * 40, Math.sin(a) * 52, 40 + Math.sin(a * 2 + i) * 6);
-  };
-  const A = new THREE.Vector3(), B = new THREE.Vector3(), X = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), m4 = new THREE.Matrix4();
-  return (t) => {
-    fish.forEach((f, i) => {
-      p(t, i, A);
-      p(t + 0.4, i, B);
-      X.copy(B).sub(A).normalize();
-      // (leaning into the turn)
-      Z.set(-A.x * 0.006, -A.y * 0.006, 1).normalize();
-      Y.crossVectors(Z, X).normalize();
-      Z.crossVectors(X, Y);
-      f.position.copy(A);
-      f.quaternion.setFromRotationMatrix(m4.makeBasis(X, Y, Z));
-    });
-  };
+  return () => {};
 }
 
 /** lanes of flying cars between the towers, white coming, red going */
 function traffic(group: THREE.Group, parts: { geo: THREE.BufferGeometry; mat: string }[], n: number): (t: number) => void {
   // lanes: (offset, height, along x or y, direction, speed)
   const lanes: [number, number, 0 | 1, 1 | -1, number][] = [
-    [104, 34, 1, 1, 26],
-    [111, 37, 1, -1, 30],
-    [-104, 44, 1, -1, 28],
-    [-112, 47, 1, 1, 24],
-    [126, 52, 0, 1, 30],
-    [134, 55, 0, -1, 26],
-    [-128, 40, 0, -1, 28],
-    [-136, 62, 0, 1, 33],
+    [75, 58, 1, 1, 26],
+    [80, 63, 1, -1, 30],
+    [-75, 61, 1, -1, 28],
+    [-80, 56, 1, 1, 24],
+    [98, 60, 0, 1, 30],
+    [103, 66, 0, -1, 26],
+    [-98, 57, 0, -1, 28],
+    [-103, 64, 0, 1, 33],
   ];
   const r = rng(12);
   const cars = Array.from({ length: n }, (_, i) => ({ l: lanes[i % lanes.length], s: r() * 640, o: (r() - 0.5) * 2.4, z: (r() - 0.5) * 2.2, k: 0.92 + r() * 0.16 }));

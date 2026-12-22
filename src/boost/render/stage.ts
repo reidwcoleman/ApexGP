@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, FXAAEffect, RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { chromebook } from '../../core/chromebook';
-import { BoostGrade, LEAN_GRADE_IDS, leanToneMappingGLSL } from './grade.ts';
+import { BoostGrade, LEAN_GRADE_IDS, leanToneMappingGLSL, setLeanGrade } from './grade.ts';
 import { MAPS, TIMES, type MapLook, type TimeLook } from './looks.ts';
 
 /**
@@ -299,7 +299,12 @@ export class Stage {
     // (and overcast, fog and a blizzard theirs)
     const own = t.wx === 'rain' || t.wx === 'storm' || t.wx === 'cloudy' || t.wx === 'fog' || t.wx === 'blizzard';
     this.grade.setLook(own ? (t.day > 0.2 ? t.wx! : 'night') : t.id, !this.graded);
-    if (this.lean) this.renderer.toneMappingExposure = Math.max(0, LEAN_GRADE_IDS.indexOf(t.id as (typeof LEAN_GRADE_IDS)[number])) + 1;
+    if (this.lean) {
+      const k = Math.max(0, LEAN_GRADE_IDS.indexOf(t.id as (typeof LEAN_GRADE_IDS)[number]));
+      this.renderer.toneMappingExposure = k + 1;
+      // (the city a stop up: there's no bloom here to lift it)
+      setLeanGrade(LEAN_GRADE_IDS[k], map.id === 'tokyo' ? 1.75 : 1.05);
+    }
     this.graded = true;
     this.map = map;
     this.day = t.day > 0.5;
@@ -407,7 +412,7 @@ export class Stage {
    * streets mirror (captured again whenever its light changes) */
   private mirrorRT: THREE.WebGLCubeRenderTarget | null = null;
   captureMirror(hide: THREE.Object3D[]): THREE.CubeTexture {
-    const rt = (this.mirrorRT ??= new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }));
+    const rt = (this.mirrorRT ??= new THREE.WebGLCubeRenderTarget(this.lean ? 256 : 512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }));
     const cam = new THREE.CubeCamera(0.5, 3000, rt);
     cam.position.set(0, 2.5, 0);
     const was = hide.map((o) => o.visible);
@@ -737,7 +742,20 @@ export class Stage {
           float toward = pow(max(dot(normalize(vec3(d.x, 0.0, d.z) + 1e-4), normalize(vec3(uSun.x, 0.0, uSun.z) + 1e-4)), 0.0), 3.0);
           c += uGlow * exp(-hp * 7.0) * (0.25 + 0.75 * toward) * 0.55;
           // a city's light dome
-          c += mix(vec3(0.42, 0.08, 0.34), vec3(0.08, 0.2, 0.5), 0.5 + 0.5 * sin(atan(d.z, d.x) * 2.0 + 0.6)) * exp(-hp * 4.2) * uCity * 0.5;
+          c += mix(vec3(0.42, 0.08, 0.34), vec3(0.08, 0.2, 0.5), 0.5 + 0.5 * sin(atan(d.z, d.x) * 2.0 + 0.6)) * (exp(-hp * 4.2) * 0.62 + exp(-hp * 14.0) * 0.5) * uCity;
+          if (uCity > 0.5) {
+            // a great moon hung low beside the tower, rose at its foot, cloud drawn across it
+            vec3 mv = normalize(vec3(0.34, 0.4, -0.86));
+            float mk = dot(d, mv);
+            vec3 ml = d - mv * mk;
+            float md = length(ml);
+            float cr = n2(ml.xy * 26.0 + 5.0) * 0.6 + n2(ml.xy * 60.0) * 0.4;
+            float veil = smoothstep(0.35, 0.75, n2(vec2(d.x * 5.0 + uTime * 0.004, h * 26.0)) * 0.7 + n2(vec2(d.x * 13.0, h * 60.0)) * 0.3) * 0.75;
+            vec3 mc = mix(vec3(0.95, 0.42, 0.62), vec3(1.0, 0.9, 0.86), smoothstep(-0.11, 0.1, ml.y)) * (0.62 + 0.4 * cr);
+            float dk = 1.0 - uDeck;
+            c = mix(c, mc * 0.95, step(0.0, mk) * smoothstep(0.121, 0.118, md) * (1.0 - veil) * dk);
+            c += vec3(0.62, 0.22, 0.5) * step(0.0, mk) * exp(-max(md - 0.118, 0.0) * 9.0) * 0.16 * dk;
+          }
           // the sun's halo and disc
           c += uSunCol * (pow(sd, 8.0) * 0.45 + pow(sd, 64.0) * 0.5);
           // stars
@@ -877,7 +895,7 @@ export class Stage {
     let s = new THREE.Mesh(geo, m);
     if (this.lean) {
       // Chromebook mode: the sky (noise for the clouds, the deck, the stars, on every pixel of it) is
-      // drawn into a small cube, a face a frame, and the screen's sky is one look-up into that; the
+      // drawn into a small cube, a strip a frame, and the screen's sky is one look-up into that; the
       // lightning stays live on top (the cube's alpha is the cloud cover it lights)
       const rt = new THREE.WebGLCubeRenderTarget(SKY_CUBE, { generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
       const cm = m.clone();
@@ -900,12 +918,12 @@ export class Stage {
           fog: false,
           uniforms: { ...this.skyU, tSky: { value: rt.texture } },
           vertexShader: 'varying vec3 vP; void main(){ vP = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }',
-          fragmentShader: `uniform samplerCube tSky; uniform float uDeck; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
+          fragmentShader: `uniform samplerCube tSky; uniform float uCity; uniform float uDeck; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
             varying vec3 vP;
             float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
             float n2(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
               return mix(mix(h21(i), h21(i+vec2(1,0)), u.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), u.x), u.y); }
-            void main(){ vec3 d = normalize(vP); float h = d.y; vec4 sk = textureCube(tSky, d); vec3 c = sk.rgb; float cl = sk.a;
+            void main(){ vec3 d = normalize(vP); float h = d.y; vec4 sk = textureCube(tSky, d); vec3 c = sk.rgb * (1.0 + 1.1 * uCity); float cl = sk.a;
               float az = atan(d.z, d.x);
               ${SKY_BOLT}
               gl_FragColor = vec4(c, 1.); }`,
@@ -919,19 +937,31 @@ export class Stage {
     return s;
   }
 
-  /** Chromebook mode's sky cube: brought up to date a face a frame (all six when the look changes) */
+  /** Chromebook mode's sky cube: brought up to date a strip a frame, all of it in under a second (the
+   * whole cube at once when the look changes) */
   private skyCube: { rt: THREE.WebGLCubeRenderTarget; scene: THREE.Scene; cams: THREE.PerspectiveCamera[]; face: number; dirty: boolean } | null = null;
   private skyFaces(): void {
     const sc = this.skyCube;
     if (!sc) return;
     const r = this.renderer;
     const prev = r.getRenderTarget();
-    for (let k = sc.dirty ? 6 : 1; k > 0; k--) {
-      r.setRenderTarget(sc.rt, sc.face);
-      r.render(sc.scene, sc.cams[sc.face]);
-      sc.face = (sc.face + 1) % 6;
+    const rt = sc.rt;
+    const h = SKY_CUBE / SKY_STRIPS;
+    if (sc.dirty) {
+      rt.scissorTest = false;
+      for (let f = 0; f < 6; f++) {
+        r.setRenderTarget(rt, f);
+        r.render(sc.scene, sc.cams[f]);
+      }
+      sc.dirty = false;
+    } else {
+      rt.scissorTest = true;
+      rt.scissor.set(0, (sc.face % SKY_STRIPS) * h, SKY_CUBE, h);
+      const f = Math.floor(sc.face / SKY_STRIPS);
+      r.setRenderTarget(rt, f);
+      r.render(sc.scene, sc.cams[f]);
+      sc.face = (sc.face + 1) % (6 * SKY_STRIPS);
     }
-    sc.dirty = false;
     r.setRenderTarget(prev);
   }
 }
@@ -939,9 +969,10 @@ export class Stage {
 /** where Chromebook mode keeps the resolution scale it settled on */
 const SCALE_KEY = 'boost.lean.scale';
 
-/** Chromebook mode's sky cube, texels a face (a face spans 90°: about a sixth of the screen's sharpness,
- * plenty for clouds and haze) */
-const SKY_CUBE = 256;
+/** Chromebook mode's sky cube, texels a face (a face spans 90°: about a third of the screen's sharpness,
+ * plenty for clouds, haze and a moon), and the strips each is redrawn in */
+const SKY_CUBE = 384;
+const SKY_STRIPS = 8;
 
 /** lightning in the sky (needs d, h, az, cl: the cloud cover there, and the sky uniforms): the cloud lit from
  * inside, brightest round the strike, and the bolt itself, a forked line from the deck down behind the stands */

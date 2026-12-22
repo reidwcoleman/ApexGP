@@ -342,10 +342,9 @@ export class Game {
   private capture(): void {
     const hide: THREE.Object3D[] = [...this.views.map((v) => v.group), this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.marker, this.fx.group, this.gfx.group, this.ribbonBatch.mesh, ...this.arena.movers];
     if (this.showcase) hide.push(this.showcase.group);
-    // (the city's wet deck mirrors the towers: captured first, so what the cars reflect has it too.
-    // Chromebook mode: soft streaks of light instead)
+    // (the city's wet deck mirrors the towers: captured first, so what the cars reflect has it too)
     WORLD_U.uCityOn.value = 0;
-    if (this.stage.map.id === 'tokyo' && !this.stage.lean) {
+    if (this.stage.map.id === 'tokyo') {
       WORLD_U.uCity.value = this.stage.captureMirror([...hide, ...this.arena.mirrorHides]);
       WORLD_U.uCityOn.value = 1;
     }
@@ -2307,6 +2306,7 @@ export class Game {
       this.audio.music?.setMood(this.mode === 'attract' ? 1 : this.paused ? 0.8 : 0.45);
     }
     shadowsEnd();
+    this.arena.see(this.stage.camera.position);
     this.stage.render(dt);
     this.padsPrev.set(w.pads);
   }
