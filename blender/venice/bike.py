@@ -1,0 +1,163 @@
+"""The bike as its rider sees it, and the hands on it. Game axes: x right, y up, z back; origin between the wheels.
+Hands: bumstrum's 'First Person arms' (CC BY 4.0), gloved, every finger closed until it touches the grip.
+  blender -b -P blender/venice/bike.py -- [--view /abs/prefix]   -> public/venice/bike.binz, bike.json"""
+import bpy, bmesh, sys, os, math, json, gzip, re
+import numpy as np
+from mathutils import Vector, Matrix, noise
+from mathutils.bvhtree import BVHTree
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')); ARGS = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []; VIEW = ARGS[ARGS.index('--view') + 1] if '--view' in ARGS else None
+# ---- the arm, and its grip, by the solver that already closes a hand on a steering wheel (tools/passo/blender/arms.py)
+src = open(ROOT + '/tools/passo/blender/arms.py').read(); fr = next(l for l in src.split('\n') if l.startswith('def frame(')); src = (src[:src.index('# ---- the wheel\'s rim')] + fr + '\n').replace("f'{ROOT}/assets-src/passo/hands/e3c42c05.glb'", "f'{ROOT}/assets-src/venice/hands/e3c42c05.glb'").replace("os.path.abspath(__file__)", "os.path.abspath(ROOT_ + '/tools/passo/blender/x')")
+G = dict(__name__='arms', ROOT_=ROOT, __file__=__file__); exec(compile(src, 'arms', 'exec'), G); P0, W, HEAD, ix, n_, hold, frame, near, move, rot, FL, un = (G[k] for k in ('P0', 'W', 'HEAD', 'ix', 'n', 'hold', 'frame', 'near', 'move', 'rot', 'FL', 'un')); me = G['me']; left = G['left']
+GR = .0168
+def grip(p): return np.hypot(p[:, 1], p[:, 2]) - GR       # the grip runs along x, its middle at the origin; the left hand: thumb side towards +x (the stem)
+R = frame(np.array([.985, .05, .10]), np.array([.10, -.42, -.90])); nn = R @ n_; Q, Mg, Bg = hold(grip, R, -nn * .02, nn, -.12, (0, 0, 0, 0, 0))
+def one(a): q = dict(Q); [q.__setitem__(ix['point' + str(k + 1)], rot(FL['point'], v)) for k, v in enumerate(a)]; return Bg @ G['skin'](q)
+A0, A1 = np.arange(len(P0)), None; cover, pull = move(one((.34, .55, .30)), A0), move(one((.55, .98, .62)), A0); wrist, elbow, shoulder = (np.array((np.r_[HEAD[ix[k]], 1] @ Bg.T)[:3]) for k in ('wrist', 'elbow', 'arm'))
+faces = np.array([p.vertices[:] if len(p.vertices) == 4 else (*p.vertices, p.vertices[-1]) for p in me.polygons if all(left[v] for v in p.vertices)]); NOUT = []
+def normals(P, F):
+    N = np.zeros_like(P); f = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]); [np.add.at(N, F[:, k], f) for k in range(4)]; return N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+ax = un(elbow - wrist); along = (cover - wrist) @ ax; hw = W[:, [i for k, i in ix.items() if k not in ('arm', 'elbow')]].sum(1); fw = W[:, ix['elbow']]; aw = W[:, ix['arm']]
+N0 = normals(cover, faces); thick = np.where(along < .045, .0011, 0); cover = cover + N0 * thick[:, None]; pull = pull + normals(pull, faces) * thick[:, None]
+keep = np.array([(along[f] < .075).all() for f in faces]); GF = faces[keep]                              # the glove, and its cuff; the rest of the arm is sleeve
+# ---- parts of the bike
+PARTS = {k: dict(p=[], n=[], c=[], m=[], w=[], q=[], i=[], u=[], k=0) for k in ('bars', 'fork', 'lower', 'wheel', 'rear', 'frame', 'arm')}
+KIND = dict(paint=0, metal=1, rubber=2, tyre=3, glove=4, sleeve=5, plastic=6, carbon=7, cable=8, disc=9)
+lin = lambda h: tuple((lambda v: v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4)(int(h[i:i + 2], 16) / 255) for i in (1, 3, 5))
+def put(part, P, N, F, col, kind, w=None, q=None, uv=None):
+    d = PARTS[part]; k = d['k']; P = np.asarray(P, float); n = len(P); c = np.broadcast_to(np.array(lin(col) if isinstance(col, str) else col), (n, 3)) if not isinstance(col, np.ndarray) or col.ndim == 1 else col; d['p'].append(P); d['n'].append(np.asarray(N, float)); d['c'].append(c); d['m'].append(np.full(n, KIND[kind]))
+    d['w'].append(np.zeros((n, 3)) if w is None else w); d['q'].append(P if q is None else q); d['u'].append(np.zeros((n, 2)) if uv is None else np.asarray(uv, float)); F = np.asarray(F)
+    if F.shape[1] == 4: F = np.vstack([F[:, [0, 1, 2]], F[:, [0, 2, 3]]]); F = F[(F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2])]
+    d['i'].append(F + k); d['k'] += n
+def obj(part, bm, col, kind, bevel=0, seg=3, sub=0, M=None, flat=False):
+    me = bpy.data.meshes.new('t'); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new('t', me); bpy.context.scene.collection.objects.link(o)
+    if M is not None: me.transform(M)
+    if bevel: b = o.modifiers.new('b', 'BEVEL'); b.width = bevel; b.segments = seg; b.limit_method = 'ANGLE'; b.angle_limit = .6; b.harden_normals = not flat
+    if sub: s = o.modifiers.new('s', 'SUBSURF'); s.levels = sub
+    for p in me.polygons: p.use_smooth = not flat
+    if not flat: 
+        try: me.set_sharp_from_angle(angle=.7)
+        except Exception: pass
+    e = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); m = e.to_mesh(); m.calc_loop_triangles(); L = np.array([t.loops[:] for t in m.loop_triangles]).ravel(); V = np.array([v.co[:] for v in m.vertices]); lv = np.array([l.vertex_index for l in m.loops]); cn = np.array([c.vector[:] for c in m.corner_normals])
+    put(part, V[lv[L]], cn[L], np.arange(len(L)).reshape(-1, 3), col, kind); e.to_mesh_clear(); bpy.data.objects.remove(o)
+def cube(part, c, s, col, kind, bevel=.002, M=None, seg=3, taper=None):
+    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); 
+    for v in bm.verts: k = 1 if taper is None else (taper if v.co.y > 0 else 1); v.co = Vector((v.co.x * s[0] * k, v.co.y * s[1], v.co.z * s[2] * k))
+    T = Matrix.Translation(c) @ (M.to_4x4() if M else Matrix()); obj(part, bm, col, kind, bevel, seg, 0, T)
+def sweep(part, pts, r, col, kind, k=16, smooth=4, ell=1., caps=True):
+    """a tube through the points; r: radius, or one at each point"""
+    pts = [Vector(p) for p in pts]; r = list(r) if hasattr(r, '__len__') else [r] * len(pts); n = len(pts); Pq, Rq = [], []
+    for i in range(n - 1):
+        a, b, c, d = pts[max(0, i - 1)], pts[i], pts[i + 1], pts[min(n - 1, i + 2)]
+        for s in range(smooth): t = s / smooth; Pq.append(.5 * ((2 * b) + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3)); Rq.append(r[i] * (1 - t) + r[i + 1] * t)
+    Pq.append(pts[-1]); Rq.append(r[-1]); up = Vector((0, 1, 0)) if abs((pts[-1] - pts[0]).normalized().y) < .8 else Vector((0, 0, 1)); P, N, U, L = [], [], [], 0; x = None
+    for i, p in enumerate(Pq):
+        d = (Pq[min(len(Pq) - 1, i + 1)] - Pq[max(0, i - 1)]).normalized(); x = (d.cross(up) if x is None else x - d * x.dot(d)).normalized(); y = x.cross(d); L += (p - Pq[i - 1]).length if i else 0
+        for j in range(k + 1): t = j / k * 2 * math.pi; o = x * math.cos(t) + y * math.sin(t) * ell; P.append(p + o * Rq[i]); N.append(o.normalized()); U.append((j / k, L))
+    m = k + 1; F = [(i * m + j, i * m + j + 1, i * m + m + j + 1, i * m + m + j) for i in range(len(Pq) - 1) for j in range(k)]; a = np.array(P); f = F[0]; fl = np.cross(a[f[1]] - a[f[0]], a[f[3]] - a[f[0]]) @ np.array(N[f[0]]) < 0; F = [q[::-1] for q in F] if fl else F; put(part, P, N, F, col, kind, uv=U)
+    if caps:
+        for e, s in ((0, -1), (len(Pq) - 1, 1)): d = (Pq[min(len(Pq) - 1, e + 1)] - Pq[max(0, e - 1)]).normalized() * s; ring = [P[e * m + j] for j in range(k)]; q = [[0, j, j + 1] for j in range(1, k - 1)]; q = q if (Vector(ring[1]) - Vector(ring[0])).cross(Vector(ring[2]) - Vector(ring[0])).dot(d) > 0 else [b[::-1] for b in q]; put(part, ring, [d] * k, q, col, kind)
+def turn(part, prof, axis, at, col, kind, k=32):
+    """prof: (radius, along the axis)"""
+    ax = Vector(axis).normalized(); u = ax.orthogonal().normalized(); v = ax.cross(u); P, N = [], []; m = len(prof)
+    for i in range(k + 1):
+        t = i / k * 2 * math.pi; o = u * math.cos(t) + v * math.sin(t)
+        for j, (r, h) in enumerate(prof): a, b = prof[max(0, j - 1)], prof[min(m - 1, j + 1)]; P.append(Vector(at) + o * r + ax * h); nn = o * (b[1] - a[1]) - ax * (b[0] - a[0]); N.append(nn.normalized() if nn.length > 1e-9 else o)
+    put(part, P, N, [(i * m + j, i * m + m + j, i * m + m + j + 1, i * m + j + 1) for i in range(k) for j in range(m - 1)], col, kind)
+BLACK, GREY, RED, GOLD, BONE = '#0b0c0d', '#5d6166', '#c21a30', '#b98a3a', '#d9d4c6'
+# steering axis: through the crown, 64 degrees
+HA = math.radians(64); AX = Vector((0, math.sin(HA), math.cos(HA))); FH = Vector((0, -.34, -.64)); OFS = Vector((0, math.cos(HA), -math.sin(HA))) * -.046; on = lambda t, o=0.: FH + OFS + AX * t + Vector((0, math.cos(HA), -math.sin(HA))) * o
+TOPT = .70; CL = on(TOPT + .028, .046)        # where the stem holds the bar
+# bar: 780 wide, 25 up, 8 degrees back
+bar = [(-.39, .048, .062), (-.30, .040, .049), (-.20, .030, .034), (-.12, .012, .014), (-.055, 0, 0), (0, 0, 0), (.055, 0, 0), (.12, .012, .014), (.20, .030, .034), (.30, .040, .049), (.39, .048, .062)]; B = [CL + Vector(p) for p in bar]
+sweep('bars', B, [.0111, .0111, .0111, .014, .0175, .0175, .0175, .014, .0111, .0111, .0111], BLACK, 'carbon', 20, 6)
+GD = {s: (B[10 if s > 0 else 0] - B[9 if s > 0 else 1]).normalized() for s in (1, -1)}; GC = {s: B[10 if s > 0 else 0] - GD[s] * .068 for s in (1, -1)}
+for s in (1, -1):      # lock-on grips: a rib pattern, half waffle, alloy collars
+    d = GD[s]; a = GC[s] - d * .066; prof = []
+    for i in range(67): x = i * .002; rib = .0009 * (1 if (i % 4) < 2 else -1) if 6 < i < 60 else 0; prof.append((GR - .0006 + rib + (.0016 * math.exp(-((x - .132) / .008) ** 2)), x))
+    turn('bars', prof, d, a, '#141516', 'rubber', 28); turn('bars', [(.0112, -.012), (.0192, -.0115), (.0196, -.009), (.0196, -.002), (.0185, 0), (.0165, .0005)], d, a, RED, 'metal', 28); turn('bars', [(.0165, .134), (.0185, .1345), (.0185, .139), (.0165, .1415), (0, .1418)], d, a, BLACK, 'plastic', 28)
+    side = Vector((0, 1, 0)).cross(d).normalized() * (1 if s > 0 else 1); fwd = Vector((0, 0, -1)); fwd = (fwd - d * fwd.dot(d)).normalized(); dn = d.cross(fwd).normalized(); dn = dn if dn.y < 0 else -dn; inn = -d
+    c = a + inn * .032                                   # brake: clamp, body, reservoir, lever
+    turn('bars', [(.0112, -.007), (.0168, -.0068), (.0168, .0068), (.0112, .007)], d, c, BLACK, 'metal', 24); lv = (fwd * .82 + dn * .57).normalized(); q0 = c + lv * .022
+    sweep('bars', [q0 + inn * .020, q0 + inn * .004 + lv * .002, q0 - inn * .022 + lv * .004, q0 - inn * .034 + lv * .008], [.0085, .0118, .0112, .0095], '#17191b', 'metal', 16, 5); cube('bars', q0 - inn * .004 + lv * .001 + Vector((0, .0085, 0)), (.036, .010, .017), '#1d1f22', 'metal', .0035); cube('bars', q0 - inn * .004 + Vector((0, .0145, 0)), (.028, .002, .012), RED, 'metal', .0008)
+    lp = [q0 - inn * .030 + lv * .012, q0 - inn * .050 + lv * .026, q0 - inn * .078 + lv * .031, q0 - inn * .100 + lv * .027, q0 - inn * .116 + lv * .031]; sweep('bars', lp, [.0065, .0052, .0046, .0050, .0062], '#8c9196', 'metal', 14, 6, .62); turn('bars', [(0, -.011), (.0042, -.0105), (.0042, .0105), (0, .011)], Vector((0, 1, 0)), lp[0], '#9a9ea3', 'metal', 14)
+    hs = [q0 + inn * .024, q0 + inn * .060 + fwd * .012 + Vector((0, -.002, 0)), CL + Vector((s * .075, .012, -.066)), CL + Vector((s * .020, -.035, -.080)), on(TOPT - .13, .05) + Vector((-s * .022, 0, -.012)), on(TOPT - .28, .06) + Vector((-.05, 0, .01))]; sweep('bars', hs, .0026, '#0a0a0b', 'cable', 10, 8); turn('bars', [(.0045, 0), (.0045, .012), (.003, .014)], (hs[1] - hs[0]).normalized(), hs[0], '#8c9196', 'metal', 12)
+    if s > 0:            # shifter
+        e = c + inn * .030; turn('bars', [(.0112, -.004), (.0155, -.004), (.0155, .004), (.0112, .004)], d, e, BLACK, 'plastic', 20); cube('bars', e - Vector((0, .020, 0)) + fwd * .012, (.030, .020, .030), '#131416', 'plastic', .006); cube('bars', e - Vector((0, .028, -.014)) - inn * .012, (.024, .004, .016), '#2a2c2f', 'plastic', .0018, Matrix.Rotation(.3, 3, 'X')); cube('bars', e - Vector((0, .024, .016)) - inn * .006, (.012, .004, .014), '#2a2c2f', 'plastic', .0015)
+        sweep('bars', [e - Vector((0, .02, 0)) + fwd * .026, CL + Vector((.115, -.012, -.055)), CL + Vector((.035, -.055, -.062)), on(TOPT - .24, .03) + Vector((.03, 0, 0)), on(TOPT - .34, -.02) + Vector((.03, 0, .06))], .0023, '#0a0a0b', 'cable', 10, 8)
+    else:
+        e = c + inn * .028; turn('bars', [(.0112, -.004), (.0150, -.004), (.0150, .004), (.0112, .004)], d, e, BLACK, 'metal', 20); sweep('bars', [e - Vector((0, .014, 0)), e - Vector((0, .022, -.012)) - inn * .010, e - Vector((0, .024, -.022)) - inn * .020], [.0045, .004, .0055], '#1b1d20', 'metal', 12, 4, .6)
+        sweep('bars', [e - Vector((0, .012, 0)) + fwd * .008, CL + Vector((-.105, -.02, -.045)), CL + Vector((-.03, -.06, -.05)), on(TOPT - .25, .02) + Vector((-.028, 0, .01)), on(TOPT - .36, -.02) + Vector((-.028, 0, .07))], .0022, '#0a0a0b', 'cable', 10, 8)
+# stem, its face plate and bolts, top cap, spacers, headset
+RX = Matrix.Rotation(-(math.pi / 2 - HA), 3, 'X'); T = on(TOPT + .012); turn('fork', [(0, .046), (.0145, .0458), (.0178, .044), (.0182, .041)], AX, T, RED, 'metal', 32); turn('fork', [(0, .0475), (.0042, .0475), (.0042, .0455)], AX, T, '#202224', 'metal', 6); turn('fork', [(.0182, .040), (.0205, .038), (.0205, -.002), (.0182, -.004), (.0182, -.024), (.0225, -.026), (.025, -.034)], AX, T, '#101113', 'metal', 32)
+cube('fork', (T + CL) / 2 + AX * .010, (.034, .036, .052), '#121315', 'metal', .006, RX); cube('fork', CL + Vector((0, 0, .001)), (.050, .040, .034), '#141517', 'metal', .006, RX); cube('fork', CL + (Vector((0, math.cos(HA), -math.sin(HA)))) * .017, (.050, .044, .010), '#1c1e21', 'metal', .003, RX)
+for x in (-.019, .019):
+    for y in (-.0155, .0155): turn('fork', [(.0032, .006), (.0036, .009), (0, .0092)], CL * 0 + Vector((0, math.cos(HA), -math.sin(HA))), CL + (Vector((0, math.cos(HA), -math.sin(HA)))) * .017 + AX * y + Vector((x, 0, 0)), '#b8bcc0', 'metal', 6)
+    turn('fork', [(.0032, .012), (.0036, .0145), (0, .0147)], Vector((1, 0, 0)), T + AX * (.028 if x > 0 else .006) + Vector((.006, 0, .014)), '#b8bcc0', 'metal', 6)
+# crown and stanchions, then the lowers that slide on them
+CR = on(.475, 0); cube('fork', CR + AX * .012, (.158, .044, .050), '#0e0f11', 'metal', .014, RX); turn('fork', [(.026, .02), (.022, .06), (.0195, .10)], AX, CR, '#0e0f11', 'metal', 28)
+FO = Vector((0, math.cos(HA), -math.sin(HA))) * .0
+for x in (-.066, .066):
+    a = on(.215) + Vector((x, 0, 0)); sweep('fork', [a, on(.48) + Vector((x, 0, 0))], .0178, GOLD, 'metal', 28, 2); turn('fork', [(.0178, 0), (.0195, .001), (.0195, .010), (.012, .013), (0, .0135)], AX, on(.492) + Vector((x, 0, 0)), RED if x > 0 else '#20242a', 'metal', 24)
+    sweep('lower', [on(-.03, .0) + Vector((x, 0, 0)), on(.04) + Vector((x, 0, 0)), on(.26) + Vector((x, 0, 0)), on(.300) + Vector((x, 0, 0))], [.017, .0215, .0228, .0232], '#15171a', 'paint', 24, 5); turn('lower', [(.0232, 0), (.0238, .004), (.0205, .008), (.0180, .008)], AX, on(.300) + Vector((x, 0, 0)), '#050505', 'rubber', 24); cube('lower', FH + Vector((x * 1.02, 0, 0)), (.020, .036, .036), '#15171a', 'metal', .008)
+sweep('lower', [on(.285, .012) + Vector((-.066, 0, 0)), on(.335, .024) + Vector((-.045, 0, 0)), on(.352, .028), on(.335, .024) + Vector((.045, 0, 0)), on(.285, .012) + Vector((.066, 0, 0))], [.014, .0115, .0105, .0115, .014], '#15171a', 'paint', 16, 6, .8)
+cube('lower', FH + Vector((-.066, .055, .036)), (.022, .062, .032), RED, 'metal', .006); sweep('lower', [FH + Vector((-.07, .09, .04)), on(.18, -.03) + Vector((-.082, 0, 0)), on(.30, -.028) + Vector((-.075, 0, 0))], .0026, '#0a0a0b', 'cable', 8, 6)
+# wheels: tyre with real blocks, rim, spokes, hub, disc
+def wheel(part, front):
+    RT, r = .334, .031; k = 96; prof = [(RT - .020 + 0, -.022), (RT - .010, -.0285), (RT + .006, -.0305), (RT + .020, -.0255), (RT + .028, -.0145), (RT + .0305, 0), (RT + .028, .0145), (RT + .020, .0255), (RT + .006, .0305), (RT - .010, .0285), (RT - .020, .022)]; turn(part, prof, Vector((1, 0, 0)), (0, 0, 0), '#101112', 'tyre', k)
+    turn(part, [(RT - .0215, -.0165), (RT - .0165, -.0168), (RT - .0165, -.0185), (RT - .022, -.0185), (RT - .036, -.0125), (RT - .041, 0), (RT - .036, .0125), (RT - .022, .0185), (RT - .0165, .0185), (RT - .0165, .0168)], Vector((1, 0, 0)), (0, 0, 0), '#0d0e10', 'carbon', k)
+    P, N, F = [], [], []
+    def block(t, x, w, l, h, lean, base):
+        c, s = math.cos(t), math.sin(t); o = Vector((0, s, c)); f = Vector((0, c, -s)); X = Vector((1, 0, 0)); up = (o * math.cos(lean) + X * math.sin(lean)).normalized(); sx = (X * math.cos(lean) - o * math.sin(lean)); q = o * base + X * x; v = [q + sx * a * w * z + f * b * l * z + up * e for e, z in ((-.003, 1.12), (h, .92)) for a, b in ((-.5, -.5), (.5, -.5), (.5, .5), (-.5, .5))]
+        for a in ((4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
+            g = [v[i] for i in a]; nn = (g[1] - g[0]).cross(g[2] - g[0]).normalized(); g = g if nn.dot(sum(g, Vector()) / 4 - (q + up * h * .3)) > 0 else g[::-1]; nn = (g[1] - g[0]).cross(g[2] - g[0]).normalized(); i0 = len(P); P.extend(g); N.extend([nn] * 4); F.append((i0, i0 + 1, i0 + 2, i0 + 3))
+    n = 58
+    for i in range(n):
+        t = i / n * 2 * math.pi; 
+        if i % 2: [block(t, x, .0105, .016, .0042, 0, RT + .0297) for x in (-.0068, .0068)]
+        else: block(t, 0, .009, .019, .0044, 0, RT + .0302); [block(t, x, .008, .013, .0040, .55 * np.sign(x), RT + .0272) for x in (-.0152, .0152)]
+        for s in (-1, 1): block(t + (.027 if i % 2 else 0), s * .0268, .0115, .0185 if i % 2 else .014, .0055, 1.02 * s, RT + .0190)
+    put(part, P, N, F, '#1a1b1c', 'tyre')
+    for i in range(28):
+        t = i / 28 * 2 * math.pi; sd = 1 if i % 2 else -1; cr = .72 * (1 if (i // 2) % 2 else -1); a = Vector((sd * .030, math.cos(t + cr) * .029, math.sin(t + cr) * .029)); b = Vector((sd * .003, math.cos(t) * (RT - .037), math.sin(t) * (RT - .037))); sweep(part, [a, b], .00095, '#2b2d30', 'metal', 6, 1, 1, False); turn(part, [(.0022, 0), (.0020, .012)], (a - b).normalized(), b, RED, 'metal', 6)
+    turn(part, [(.010, -.046), (.017, -.045), (.030, -.034), (.030, -.031), (.016, -.024), (.015, 0), (.016, .024), (.030, .031), (.030, .034), (.017, .045), (.010, .046)], Vector((1, 0, 0)), (0, 0, 0), '#17181a', 'metal', 32)
+    bm = bmesh.new(); sx = -.040; o, i_ = [], []
+    for j in range(72): t = j / 72 * 2 * math.pi; w = .101 + .0022 * math.sin(t * 12); o.append((sx, math.cos(t) * w, math.sin(t) * w)); i_.append((sx, math.cos(t) * .080, math.sin(t) * .080))
+    put(part, o + i_, [(-1, 0, 0)] * 144, [(j, (j + 1) % 72, 72 + (j + 1) % 72, 72 + j) for j in range(72)], '#8f9498', 'disc'); put(part, [(x + .0018, y, z) for x, y, z in o + i_], [(1, 0, 0)] * 144, [(72 + j, 72 + (j + 1) % 72, (j + 1) % 72, j) for j in range(72)], '#8f9498', 'disc'); bm.free()
+    for j in range(6): t = j / 6 * 2 * math.pi; sweep(part, [(sx, math.cos(t) * .022, math.sin(t) * .022), (sx, math.cos(t + .28) * .052, math.sin(t + .28) * .052), (sx, math.cos(t + .42) * .083, math.sin(t + .42) * .083)], .0036, '#17181a', 'metal', 8, 3, .4, False)
+wheel('wheel', True)
+# frame: head tube, down tube, top tube with its flash of red, seat, back end
+HT0, HT1 = on(.535), on(TOPT - .02); turn('frame', [(.0295, 0), (.031, .006), (.027, .03), (.0255, .07), (.027, HT1.length * 0 + (HT1 - HT0).length - .02), (.0275, (HT1 - HT0).length)], AX, HT0, BONE, 'paint', 32); BB = Vector((0, -.365, .115)); ST = Vector((0, .02, .235))
+sweep('frame', [HT0 + Vector((0, .010, .01)), HT0 + Vector((0, -.055, .09)), BB + Vector((0, .20, -.12)), BB + Vector((0, .02, -.01))], [.027, .031, .032, .034], BONE, 'paint', 28, 8, 1.12); sweep('frame', [HT1 + Vector((0, -.028, .008)), HT1 + Vector((0, -.052, .10)), HT1 + Vector((0, -.125, .27)), ST + Vector((0, .0, -.02)), ST + Vector((0, -.02, .02))], [.0235, .0215, .019, .0185, .018], BONE, 'paint', 26, 8, .86)
+sweep('frame', [HT1 + Vector((0, -.0085, .012)), HT1 + Vector((0, -.0345, .10)), HT1 + Vector((0, -.1095, .27))], [.0125, .0125, .0095], RED, 'paint', 14, 8, .8); sweep('frame', [BB, ST + Vector((0, .02, .015))], .0185, BONE, 'paint', 20, 3); sweep('frame', [ST, ST + Vector((0, .115, .045))], .0155, '#0f1012', 'metal', 20, 3)
+sweep('frame', [ST + Vector((0, .135, -.09)), ST + Vector((0, .142, -.02)), ST + Vector((0, .145, .06)), ST + Vector((0, .160, .125))], [.019, .026, .052, .066], '#101112', 'plastic', 22, 7, .34)
+for x in (-.045, .045): sweep('frame', [BB + Vector((x * .5, .10, .03)), Vector((x, -.29, .40)), Vector((x * 1.35, -.34, .60))], [.017, .012, .011], BONE, 'paint', 14, 5); sweep('frame', [ST + Vector((x * .4, -.09, .0)), Vector((x, -.14, .40)), Vector((x * 1.35, -.33, .60))], [.012, .0105, .010], BONE, 'paint', 14, 5)
+# ---- glove and sleeve
+P = cover[:, :]; Fk, inv = np.unique(GF, return_inverse=True); GF2 = inv.reshape(-1, 4); gp, gq = cover[Fk], pull[Fk]; gn = normals(gp, GF2)
+back = gn @ np.array(R @ -n_); hx = (gp - wrist) @ (R @ G['f']); lat = (gp - wrist) @ (R @ G['a']); tip = np.zeros(len(gp)); col = np.tile(np.array(lin('#17191c')), (len(gp), 1)); red = np.array(lin(RED)); bone = np.array(lin('#c9c4b6')); wf = W[Fk]; fing = wf[:, [i for k, i in ix.items() if k[:-1] in ('thumb', 'point', 'middle', 'ring', 'pink')]].sum(1)
+pan = (back > .35) & (hx > .005) & (hx < .078); col[pan] = red * .9; kn = (back > .45) & (hx > .066) & (hx < .098); col[kn] = np.array(lin('#0a0b0c')); mid = (back > .4) & (fing > .5) & (hx >= .098); col[mid] = np.array(lin('#23262a')); cuff = (gp - wrist) @ ax > .012; col[cuff] = np.array(lin('#0c0d0e')); q = (np.abs(lat) < .010) & pan; col[q] = bone
+wt = np.c_[hw[Fk], fw[Fk], aw[Fk]]; wt[(gp - wrist) @ ax < .015] = (1, 0, 0); put('arm', gp, gn, GF2, col, 'glove', wt, gq, np.c_[lat * 20, hx * 20])
+# sleeve: a loose tube with folds, from over the cuff to the shoulder; it keeps to the bones
+rings, k = 46, 30; L1, L2 = np.linalg.norm(elbow - wrist), np.linalg.norm(shoulder - elbow); P, N, C, WW, U = [], [], [], [], []; side = un(np.cross(ax, np.array([0, 1., 0]))); ax2 = un(shoulder - elbow)
+for i in range(rings):
+    t = i / (rings - 1) * (L1 + L2 - .03) + .034; low = t < L1; c = wrist + ax * t if low else elbow + ax2 * (t - L1); bl = np.clip((t - L1) / .10 * .5 + .5, 0, 1); d = un(ax * (1 - bl) + ax2 * bl); s = un(side - d * (side @ d)); u2 = np.cross(d, s); base = np.interp(t, [.03, .06, .12, L1 - .04, L1, L1 + .1, L1 + L2], [.0335, .037, .047, .056, .055, .061, .070]); 
+    for j in range(k + 1):
+        a = j / k * 2 * math.pi; o = s * math.cos(a) + u2 * math.sin(a); f = noise.noise(Vector((o[0] * 2.1, o[1] * 2.1 + t * 21, o[2] * 2.1))) * .0055 + noise.noise(Vector((o[0] * 4, t * 48, o[2] * 4))) * .0028; f *= np.interp(t, [.03, .05, .1], [.15, .5, 1]); el = 1 + .10 * math.cos(2 * a); rr = (base + f) * el; P.append(c + o * rr); N.append(o); U.append((j / k, t))
+        st = .055 < t < .075; C.append(red if (st or abs(math.sin(a)) < .33 and t > .10) else (np.array(lin('#0f1113')) if t < .055 else bone * .92)); WW.append((0, 1 - bl, bl))
+F = [(i * (k + 1) + j, i * (k + 1) + j + 1, (i + 1) * (k + 1) + j + 1, (i + 1) * (k + 1) + j) for i in range(rings - 1) for j in range(k)]; P = np.array(P); F = np.array(F); f0 = F[0]
+if np.cross(P[f0[1]] - P[f0[0]], P[f0[3]] - P[f0[0]]) @ N[f0[0]] < 0: F = F[:, ::-1]
+nn = normals(P, F); sq = np.arange(rings) * (k + 1); m2 = un((nn[sq] + nn[sq + k])[0]); nn[sq] = nn[sq + k] = (nn[sq] + nn[sq + k]) / np.maximum(np.linalg.norm(nn[sq] + nn[sq + k], axis=1, keepdims=True), 1e-9); put('arm', P, nn, F, np.array(C), 'sleeve', np.array(WW), None, U)
+# ---- corners' own shade, then out
+info, blob, at = {}, [], 0; every = []
+for name, d in PARTS.items():
+    if not d['k']: continue
+    P, N, C, Mk, Wt, Q2, U, I = (np.concatenate(d[k]) for k in ('p', 'n', 'c', 'm', 'w', 'q', 'u', 'i')); key = np.round(np.c_[P * 1e5, N * 50, C * 200, Mk, U * 1e3]).astype(np.int64); _, fi, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); I = inv.ravel()[I]; P, N, C, Mk, Wt, Q2, U = (a[fi] for a in (P, N, C, Mk, Wt, Q2, U)); I = I[(I[:, 0] != I[:, 1]) & (I[:, 1] != I[:, 2]) & (I[:, 0] != I[:, 2])]; every.append((name, P, N, I))
+    T_ = BVHTree.FromPolygons([tuple(v) for v in P], [tuple(int(x) for x in f) for f in I]); rng = np.random.default_rng(1); dirs = rng.normal(size=(20, 3)); dirs /= np.linalg.norm(dirs, axis=1, keepdims=True); ao = np.ones(len(P))
+    for j, (p, n) in enumerate(zip(P, N)):
+        hit = 0; o = Vector(p) + Vector(n) * .0012
+        for dd in dirs: v = Vector(dd if dd @ n > 0 else -dd); hit += T_.ray_cast(o, v, .06)[0] is not None
+        ao[j] = 1 - hit / 20
+    rec = np.zeros(len(P), dtype=[('p', '<f4', 3), ('n', 'i1', 4), ('c', 'u1', 4), ('q', '<f4', 3), ('w', 'u1', 4), ('u', '<f4', 2)]); rec['p'] = P; rec['n'][:, :3] = np.round(N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9) * 127); rec['n'][:, 3] = Mk; rec['c'] = np.c_[np.clip(C, 0, 1) ** (1 / 2.2) * 255, ao * 255].astype(np.uint8); rec['q'] = Q2; rec['w'][:, :3] = np.round(Wt / np.maximum(Wt.sum(1, keepdims=True), 1e-9) * 255); rec['u'] = U
+    b = rec.tobytes() + I.astype('<u4').tobytes(); info[name] = dict(n=len(P), i=I.size, at=at); at += len(b); blob.append(b); print('PART', name, len(P), I.size // 3)
+v3 = lambda v: [round(float(x), 5) for x in v]; info['_'] = dict(axis=v3(AX), pivot=v3(on(.5)), hub=v3(FH), grip=v3(GC[-1]), gripd=v3(-GD[-1]), wrist=v3(wrist), elbow=v3(elbow), shoulder=v3(shoulder), stride=44)
+open(ROOT + '/public/venice/bike.binz', 'wb').write(gzip.compress(b''.join(blob), 9)); json.dump(info, open(ROOT + '/public/venice/bike.json', 'w')); print('BIKE', os.path.getsize(ROOT + '/public/venice/bike.binz') // 1024, 'KB', info['_'])
