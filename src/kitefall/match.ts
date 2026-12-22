@@ -1283,8 +1283,8 @@ export class Match {
       const px = a.b.x - ox, pz = a.b.z - oz, py = a.b.y + 0.9 - oy, t = px * dx + py * dy + pz * dz;
       if (t < -1 || t > best + 1.5 || px * px + py * py + pz * pz - t * t > 2.2) continue;
       const low = a.slide > 0 || a.down ? 0.55 : a.crouch || a.ride ? 0.8 : 1;
-      // head: a ball
-      const hy = a.b.y + 1.7 * low + (low < 1 ? 0.1 : 0), qx = ox - a.b.x - Math.sin(a.yaw) * 0.05, qy = oy - hy, qz = oz - a.b.z - Math.cos(a.yaw) * 0.05, B = qx * dx + qy * dy + qz * dz, D = B * B - (qx * qx + qy * qy + qz * qz - 0.2 * 0.2);
+      // head: a ball, from under the chin to the crown of the sculpts
+      const hy = a.b.y + 1.755 * low + (low < 1 ? 0.1 : 0), qx = ox - a.b.x - Math.sin(a.yaw) * 0.05, qy = oy - hy, qz = oz - a.b.z - Math.cos(a.yaw) * 0.05, B = qx * dx + qy * dy + qz * dz, D = B * B - (qx * qx + qy * qy + qz * qz - 0.212 * 0.212);
       if (D > 0) {
         const u = -B - Math.sqrt(D);
         if (u > 0 && u < best) (best = u), (who = a), (hd = true);
@@ -1293,7 +1293,7 @@ export class Match {
       const A2 = dx * dx + dz * dz, rx = ox - a.b.x, rz = oz - a.b.z, b2 = rx * dx + rz * dz, D2 = b2 * b2 - A2 * (rx * rx + rz * rz - 0.36 * 0.36);
       if (D2 > 0 && A2 > 1e-6) {
         const u = (-b2 - Math.sqrt(D2)) / A2, y = oy + dy * u - a.b.y;
-        if (u > 0 && u < best - (who === a ? 0.25 : 0) && y > 0 && y < 1.52 * low) (best = u), (who = a), (hd = false);
+        if (u > 0 && u < best - (who === a ? 0.25 : 0) && y > 0 && y < 1.55 * low) (best = u), (who = a), (hd = false);
       }
     }
     return who ? { t: best, a: who, head: hd } : null;

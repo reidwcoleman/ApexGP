@@ -5,7 +5,9 @@ import { dress, U } from './look.ts';
 export interface CastMeta {
   name: string;
   title: string;
+  /** points in the near body (drawn with its painted picture) and in the far one (a colour at each point) */
   n: number;
+  nf: number;
   lods: number[];
   bones: number[][];
   kite: [number, number];
@@ -66,14 +68,19 @@ function recut(c: Uint8Array, o: Outfit): Uint8Array {
 }
 /** the eight sailors everybody starts with; only these have outfits */
 export const FIRST = ['marlow', 'juno', 'brine', 'tansy', 'wick', 'gull', 'hush', 'reed'];
+interface Skin { near: THREE.BufferGeometry[]; far: THREE.BufferGeometry; map: THREE.Texture; bump: THREE.Texture | null }
 interface CastFile { names: string[]; parents: number[]; scale: number; cast: Record<string, CastMeta> }
 export class Cast {
   file!: CastFile;
-  private geo = new Map<string, THREE.BufferGeometry[]>();
+  private geo = new Map<string, Skin>();
+  /** a small machine: half-size pictures, and no fine relief */
+  lean = false;
+  /** hands a picture to the graphics chip now, rather than in the middle of a fight */
+  warm: (t: THREE.Texture) => void = () => {};
   private inv = new Map<string, THREE.Matrix4[]>();
   private base = '';
   async index(base: string) {
-    this.base = base + 'cast/';
+    this.base = base + 'cast2/';
     this.file = await fetch(this.base + 'cast.json').then((r) => r.json());
   }
   /** everybody: the eight who were always here, then the sixteen there are to win */
@@ -106,19 +113,28 @@ export class Cast {
   get skins() {
     return this.ids.flatMap((id) => (FIRST.includes(id) ? OUTFITS.map((o) => (o.id ? `${id}~${o.id}` : id)) : [id]));
   }
-  private cut = new Map<string, THREE.BufferGeometry[]>();
-  /** a sculpt's three levels of detail in an outfit's colours (the shape is shared, only the colours are new) */
-  private geoOf(skin: string): THREE.BufferGeometry[] {
-    const { outfit } = skinOf(skin), id = this.got(skin), base = this.geo.get(id)!;
+  private cut = new Map<string, THREE.BufferGeometry>();
+  /** the far body in an outfit's colours (near ones are recoloured as they're drawn) */
+  private farOf(skin: string): THREE.BufferGeometry {
+    const { outfit } = skinOf(skin), id = this.got(skin), base = this.geo.get(id)!.far;
     if (!outfit.id) return base;
     const key = id + '~' + outfit.id;
     let g = this.cut.get(key);
     if (!g) {
-      const col = new THREE.BufferAttribute(recut(base[0].getAttribute('aSkin').array as Uint8Array, outfit), 4, true);
-      g = base.map((b) => { const q = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(b.attributes)) q.setAttribute(k, k === 'aSkin' ? col : a); q.setIndex(b.index); q.boundingSphere = b.boundingSphere; return q; });
+      g = new THREE.BufferGeometry();
+      for (const [k, a] of Object.entries(base.attributes)) g.setAttribute(k, k === 'aSkin' ? new THREE.BufferAttribute(recut(a.array as Uint8Array, outfit), 4, true) : a);
+      g.setIndex(base.index);
+      g.boundingSphere = base.boundingSphere;
       this.cut.set(key, g);
     }
     return g;
+  }
+  private mats = new Map<string, THREE.MeshStandardMaterial>();
+  private matOf(skin: string): THREE.MeshStandardMaterial {
+    const { outfit } = skinOf(skin), id = this.got(skin), key = id + '~' + outfit.id, k = this.geo.get(id)!;
+    let m = this.mats.get(key);
+    if (!m) this.mats.set(key, (m = paintedMaterial(k.map, k.bump, outfit)));
+    return m;
   }
   private loading = new Map<string, Promise<void>>();
   load(id: string): Promise<void> {
@@ -128,25 +144,47 @@ export class Cast {
   }
   private async fetch(id: string) {
     if (this.geo.has(id)) return;
-    const m = this.file.cast[id], buf = await fetch(this.base + id + '.bin').then((r) => r.arrayBuffer()), n = m.n;
+    const m = this.file.cast[id], pic = (e: string) => fetch(this.base + id + e + '.webp').then((r) => { if (!r.ok) throw new Error(id + e + ' ' + r.status); return r.blob(); }).then((b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none', ...(this.lean ? { resizeWidth: 512, resizeHeight: 512, resizeQuality: 'high' as const } : {}) }));
+    const [buf, col, rel] = await Promise.all([fetch(this.base + id + '.bin').then((r) => r.arrayBuffer()), pic('_c'), this.lean ? null : pic('_n')]);
+    if (this.geo.has(id)) return;
     let o = 0;
-    const at = (bytes: number) => ((o += bytes), o - bytes);
-    const p16 = new Int16Array(buf, at(n * 6), n * 3), n8 = new Int8Array(buf, at(n * 4), n * 4), c8 = new Uint8Array(buf, at(n * 4), n * 4), si = new Uint8Array(buf, at(n * 4), n * 4), sw = new Uint8Array(buf, at(n * 4), n * 4);
-    o = Math.ceil(o / 4) * 4;
-    const pos = new Float32Array(n * 3), k = this.file.scale / 32767;
-    for (let i = 0; i < n * 3; i++) pos[i] = p16[i] * k;
-    const A = {
-      position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(n8, 4, true), aSkin: new THREE.BufferAttribute(c8, 4, true),
-      skinIndex: new THREE.BufferAttribute(si, 4), skinWeight: new THREE.BufferAttribute(sw, 4, true),
+    const at = (bytes: number) => ((o += bytes), o - bytes), k = this.file.scale / 32767, ball = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.5);
+    const body = (n: number, near: boolean) => {
+      const p16 = new Int16Array(buf, at(n * 6), n * 3), n8 = new Int8Array(buf, at(n * 4), n * 4), mid = at(n * 4), si = new Uint8Array(buf, at(n * 4), n * 4), sw = new Uint8Array(buf, at(n * 4), n * 4), pos = new Float32Array(n * 3);
+      for (let i = 0; i < n * 3; i++) pos[i] = p16[i] * k;
+      const A: Record<string, THREE.BufferAttribute> = { position: new THREE.BufferAttribute(pos, 3), normal: new THREE.BufferAttribute(n8, 4, true), skinIndex: new THREE.BufferAttribute(si, 4), skinWeight: new THREE.BufferAttribute(sw, 4, true) };
+      if (near) {
+        const mt = new Uint8Array(n);
+        for (let i = 0; i < n; i++) mt[i] = n8[i * 4 + 3];
+        A.aUv = new THREE.BufferAttribute(new Uint16Array(buf, mid, n * 2), 2, true);
+        A.aMt = new THREE.BufferAttribute(mt, 1);
+      } else A.aSkin = new THREE.BufferAttribute(new Uint8Array(buf, mid, n * 4), 4, true);
+      return A;
     };
-    const gs = m.lods.map((l) => {
+    // (each block is 22 bytes a point: an odd number of points leaves the next one's two-byte numbers where they may still be read)
+    const N = body(m.n, true), F = body(m.nf, false);
+    o = Math.ceil(o / 4) * 4;
+    const [g0, g1, far] = m.lods.map((l, i) => {
       const g = new THREE.BufferGeometry();
-      for (const [a, b] of Object.entries(A)) g.setAttribute(a, b);
+      for (const [a, b] of Object.entries(i < 2 ? N : F)) g.setAttribute(a, b);
       g.setIndex(new THREE.BufferAttribute(new Uint16Array(buf, at(l * 2), l), 1));
-      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.95, 0), 1.5);
+      g.boundingSphere = ball;
       return g;
     });
-    this.geo.set(id, gs);
+    const tex = (b: ImageBitmap) => {
+      const t = new THREE.Texture(b);
+      t.flipY = false;
+      t.colorSpace = THREE.NoColorSpace;
+      t.generateMipmaps = true;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      t.anisotropy = this.lean ? 2 : 4;
+      t.needsUpdate = true;
+      // (once the chip has it, the copy here can go)
+      t.onUpdate = () => { b.close(); t.onUpdate = null; };
+      this.warm(t);
+      return t;
+    };
+    this.geo.set(id, { near: [g0, g1], far, map: tex(col), bump: rel && tex(rel) });
     const W: THREE.Matrix4[] = [];
     m.bones.forEach((b, i) => {
       const l = new THREE.Matrix4().compose(new THREE.Vector3(b[0], b[1], b[2]), new THREE.Quaternion(b[3], b[4], b[5], b[6]), new THREE.Vector3(1, 1, 1));
@@ -164,9 +202,9 @@ export class Cast {
       return o;
     });
     list.forEach((b, i) => (this.file.parents[i] >= 0 ? list[this.file.parents[i]].add(b) : root.add(b)));
-    const sk = new THREE.Skeleton(list, this.inv.get(id)!), mat = castMaterial();
-    const meshes = this.geoOf(skin).map((g, i) => {
-      const o = new THREE.SkinnedMesh(g, mat);
+    const sk = new THREE.Skeleton(list, this.inv.get(id)!), near = this.matOf(skin), q = this.geo.get(id)!;
+    const meshes = [...q.near, this.farOf(skin)].map((g, i) => {
+      const o = new THREE.SkinnedMesh(g, i < 2 ? near : castMaterial());
       o.bind(sk, new THREE.Matrix4());
       o.frustumCulled = false;
       o.castShadow = i < 2;
@@ -182,33 +220,60 @@ export class Cast {
   }
 }
 let mat: THREE.MeshStandardMaterial | null = null;
-/** cloth 0, skin 1, leather 2, metal 3, glow 4, eyes 5 */
-export function castMaterial(): THREE.MeshStandardMaterial {
-  if (mat) return mat;
-  mat = dress(new THREE.MeshStandardMaterial({ roughness: 0.8 }), {
-    key: 'cast',
-    vertHead: 'attribute vec4 aSkin; varying vec4 vSk; varying vec3 vBp; varying vec3 vBn; uniform float uFlash;',
-    vert: 'vSk = aSkin; vBp = position; vBn = normal;',
-    fragHead: 'varying vec4 vSk; varying vec3 vBp; varying vec3 vBn; precision highp sampler2DArray; uniform sampler2DArray uTexC; uniform sampler2DArray uTexN;',
-    uniforms: {},
-    frag: `
+/** what each stuff does with the light: cloth 0, skin 1, leather 2, metal 3, glow 4, eyes 5 */
+const STUFF = `
       // somebody right up against the camera melts away, so they're never a wall of coat
       { float nd = distance( vW, cameraPosition ); if ( nd < 1.05 ) { float dz = fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ); if ( dz > smoothstep( 0.4, 1.05, nd ) ) discard; } }
-      float mt = floor( vSk.a * 255.0 + 0.5 ); vec3 bc = pow( vSk.rgb, vec3( 2.2 ) );
       vec3 an = abs( normalize( vBn ) ); vec2 cuv = an.z > an.x && an.z > an.y ? vBp.xy : an.x > an.y ? vBp.zy : vBp.xz;
-      float wv = texture( uTexC, vec3( cuv * 2.1, 16.0 ) ).g * 2.0; float fine = texture( uTexC, vec3( cuv * 9.0, mt == 2.0 ? 16.0 : 6.0 ) ).g * 2.0;
+      float fine = texture( uTexC, vec3( cuv * 9.0, mt == 2.0 ? 16.0 : 6.0 ) ).g * 2.0;
       vec3 vd = normalize( vViewPosition ); float fr = pow( 1.0 - max( dot( normal, vd ), 0.0 ), 3.0 );
       vec3 up = normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz );
       diffuseColor.rgb = bc;
-      if ( mt < 0.5 ) { diffuseColor.rgb *= mix( 1.0, wv, 0.3 ) * mix( 1.0, fine, 0.16 ); roughnessFactor = 0.92; }
-      else if ( mt < 1.5 ) { roughnessFactor = 0.52; totalEmissiveRadiance += bc * vec3( 0.5, 0.1, 0.05 ) * ( 0.12 + fr * 0.6 ); }
-      else if ( mt < 2.5 ) { diffuseColor.rgb *= mix( 1.0, wv, 0.5 ); roughnessFactor = 0.5; }
-      else if ( mt < 3.5 ) { diffuseColor.rgb *= mix( 1.0, wv, 0.5 ); roughnessFactor = 0.34; metalnessFactor = 0.75; }
+      if ( mt < 0.5 ) { diffuseColor.rgb *= mix( 1.0, fine, 0.2 ); roughnessFactor = 0.9; totalEmissiveRadiance += bc * ( 0.05 + fr * 0.1 ); }
+      else if ( mt < 1.5 ) { roughnessFactor = 0.48; totalEmissiveRadiance += bc * ( vec3( 0.16, 0.12, 0.11 ) + vec3( 0.55, 0.16, 0.1 ) * fr * 0.6 ); }
+      else if ( mt < 2.5 ) { diffuseColor.rgb *= mix( 1.0, fine, 0.22 ); roughnessFactor = 0.46; }
+      else if ( mt < 3.5 ) { diffuseColor.rgb *= mix( 1.0, fine, 0.3 ); roughnessFactor = 0.3; metalnessFactor = 0.62; totalEmissiveRadiance += bc * 0.1; }
       else if ( mt < 4.5 ) { totalEmissiveRadiance += bc * ( 3.2 + 0.7 * sin( uTime * 7.0 ) * sin( uTime * 3.1 ) ); }
-      else { roughnessFactor = 0.12; totalEmissiveRadiance += bc * 0.16; }
+      else { roughnessFactor = 0.1; totalEmissiveRadiance += bc * 0.2; }
       // a rim from the sky, so people read against the land
-      totalEmissiveRadiance += ( bc * 0.6 + 0.1 ) * fr * max( dot( normal, up ) * 0.5 + 0.5, 0.0 ) * vec3( 0.75, 0.9, 1.15 ) * 0.55 * ( mt < 3.5 ? 1.0 : 0.0 );`,
+      totalEmissiveRadiance += ( bc * 0.6 + 0.1 ) * fr * max( dot( normal, up ) * 0.5 + 0.5, 0.0 ) * vec3( 0.75, 0.9, 1.15 ) * 0.55 * ( mt < 3.5 ? 1.0 : 0.0 );`;
+const ARR = 'precision highp sampler2DArray; uniform sampler2DArray uTexC; uniform sampler2DArray uTexN;';
+/** for the far body: a colour at each point */
+export function castMaterial(): THREE.MeshStandardMaterial {
+  return (mat ??= dress(new THREE.MeshStandardMaterial({ roughness: 0.8 }), {
+    key: 'cast',
+    vertHead: 'attribute vec4 aSkin; varying vec4 vSk; varying vec3 vBp; varying vec3 vBn; uniform float uFlash;',
+    vert: 'vSk = aSkin; vBp = position; vBn = normal;',
+    fragHead: 'varying vec4 vSk; varying vec3 vBp; varying vec3 vBn; ' + ARR,
+    frag: 'float mt = floor( vSk.a * 255.0 + 0.5 ); vec3 bc = pow( vSk.rgb, vec3( 2.2 ) );' + STUFF,
+  }));
+}
+/** for the near one: its painted picture, the fine relief of the sculpt it was thinned from, and its colours cut again for an outfit (recut(), done by the chip) */
+function paintedMaterial(map: THREE.Texture, bump: THREE.Texture | null, o: Outfit): THREE.MeshStandardMaterial {
+  const chalk = o.id === 'chalk', cut = !!o.id;
+  return dress(new THREE.MeshStandardMaterial({ roughness: 0.8 }), {
+    key: 'body' + (bump ? 'n' : '') + (cut ? 'o' : ''),
+    uniforms: {
+      uSk: { value: map }, uSn: { value: bump }, uHue: { value: cut ? o.hues : [0, 0, 0, 0, 0, 0] },
+      uCut: { value: new THREE.Vector4(o.sat, o.lum[0], o.lum[1], o.glow ?? 0) }, uGrey: { value: new THREE.Vector4(o.grey?.[0] ?? o.hues[0] ?? 0, o.grey?.[1] ?? 0.1, o.metal ? 1 : 0, chalk ? 1 : 0) },
+    },
+    vertHead: 'attribute vec2 aUv; attribute float aMt; varying vec2 vUu; varying float vMt; varying vec3 vBp; varying vec3 vBn; varying mat3 vTurn;',
+    vert: 'vUu = aUv; vMt = aMt; vBp = position; vBn = normal; vTurn = normalMatrix * mat3( bindMatrixInverse * skinMatrix * bindMatrix );',
+    fragHead: `varying vec2 vUu; varying float vMt; varying vec3 vBp; varying vec3 vBn; varying mat3 vTurn; uniform sampler2D uSk; uniform sampler2D uSn; ${ARR}
+      ${cut ? `uniform float uHue[ 6 ]; uniform vec4 uCut; uniform vec4 uGrey;
+      vec3 hslOf( vec3 c ) { float mx = max( c.r, max( c.g, c.b ) ), mn = min( c.r, min( c.g, c.b ) ), l = ( mx + mn ) * 0.5, d = mx - mn; if ( d < 1e-4 ) return vec3( 0.0, 0.0, l );
+        float h = mx == c.r ? mod( ( c.g - c.b ) / d + 6.0, 6.0 ) : mx == c.g ? ( c.b - c.r ) / d + 2.0 : ( c.r - c.g ) / d + 4.0; return vec3( h / 6.0, min( 1.0, d / ( 1.0 - abs( 2.0 * l - 1.0 ) + 1e-5 ) ), l ); }
+      vec3 rgbOf( float h, float s, float l ) { vec3 k = mod( vec3( 0.0, 8.0, 4.0 ) + h * 12.0, 12.0 ); return l - s * min( l, 1.0 - l ) * max( vec3( -1.0 ), min( min( k - 3.0, 9.0 - k ), vec3( 1.0 ) ) ); }` : ''}`,
+    frag: `
+      float mt = floor( vMt + 0.5 ); vec3 sc = texture2D( uSk, vUu ).rgb;
+      ${bump ? 'normal = normalize( vTurn * ( texture2D( uSn, vUu ).xyz * 2.0 - 1.0 ) );' : ''}
+      ${cut ? `if ( mt != 1.0 && mt != 5.0 ) {
+        vec3 hs = hslOf( sc ); float hu = uHue[ int( mod( floor( hs.x * 6.0 ), 6.0 ) ) ]; bool plain = hs.y < 0.16; float l = uCut.y + hs.z * uCut.z; float bold = uGrey.w * smoothstep( 0.48, 0.64, hs.y );
+        if ( uGrey.z > 0.5 ) { sc = mt < 0.5 ? rgbOf( hu, plain ? 0.55 : uCut.x, 0.22 + hs.z * 0.5 ) : rgbOf( 0.07, 0.4, hs.z * 0.5 ); if ( mt < 0.5 ) mt = 3.0; }
+        else if ( plain ) sc = rgbOf( uGrey.x, uGrey.y, l );
+        else { sc = rgbOf( hu, min( 1.0, hs.y * uCut.x + bold * 0.6 ), mix( l, 0.46 * ( 0.4 + hs.z * 1.2 ), bold ) ); if ( uCut.w > 0.0 && mt < 0.5 ) { float g = smoothstep( 0.54, 0.68, hs.y ) * smoothstep( uCut.w - 0.05, uCut.w + 0.06, hs.z ); sc = mix( sc, rgbOf( 0.5, 0.9, 0.56 ), g ); if ( g > 0.6 ) mt = 4.0; } }
+      }` : ''}
+      vec3 bc = pow( sc, vec3( 2.2 ) );` + STUFF,
   });
-  return mat;
 }
 void U;
