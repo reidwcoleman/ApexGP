@@ -15,11 +15,15 @@ export class View {
   resize() {
     const dpr = Math.min(3, devicePixelRatio || 1), W0 = innerWidth * dpr, H0 = innerHeight * dpr;
     this.scale = Math.max(1, Math.round(W0 < H0 ? (H0 * 0.62) / (FIELD_H + 190) : Math.min(H0 / 358, W0 / 500)));
-    this.w = Math.ceil(W0 / this.scale); this.h = Math.ceil(H0 / this.scale); this.css = this.scale / dpr; this.el.width = this.w; this.el.height = this.h; this.el.style.width = `${this.w * this.css}px`; this.el.style.height = `${this.h * this.css}px`; this.g.imageSmoothingEnabled = false;
+    this.w = Math.ceil(W0 / this.scale); this.h = Math.ceil(H0 / this.scale); this.css = this.scale / dpr; this.el.width = this.w; this.el.height = this.h; this.el.style.width = `${this.w * this.css}px`; this.el.style.height = `${this.h * this.css}px`; this.g.imageSmoothingEnabled = false; this.W = this.w; this.H = this.h; this.main = this.g; [this.buf, this.bg] = canvas(this.w, this.h); this.bg.imageSmoothingEnabled = false;
   }
+  private W = 1; private H = 1; private main!: CanvasRenderingContext2D; private buf!: HTMLCanvasElement; private bg!: CanvasRenderingContext2D;
+  /** how far in the camera has come: 1 is the whole picture, more is closer */
+  zoom = 1; private zv = 0; private vx = 0; private vy = 0;
+  private get k() { return this.css * this.zoom; }
   load(m: Match, sky: Sky, host: 0 | 1 = 0, hour: Hour = 'dusk', level = 2) { this.ground = new Ground(m.teams[host].club, m.teams[1 - host].club, sky, hour, level, host); this.bits = []; this.intro = this.calm ? 0 : 3.6; this.snapCam(m); }
-  toWorld(cx: number, cy: number) { return { x: (cx / this.css + this.camX - OX) / XS, y: (cy / this.css + this.camY - TOP) / YS }; }
-  toScreen(x: number, y: number, z = 0) { return { x: (wx(x) - this.camX) * this.css, y: (wy(y) - z * Z - this.camY) * this.css }; }
+  toWorld(cx: number, cy: number) { return { x: (cx / this.k + this.camX - OX) / XS, y: (cy / this.k + this.camY - TOP) / YS }; }
+  toScreen(x: number, y: number, z = 0) { return { x: (wx(x) - this.camX) * this.k, y: (wy(y) - z * Z - this.camY) * this.k }; }
 
   splash(x: number, y: number, n: number, dx = 0) { const p = this.ground.pal, c = [p.wear[1], p.wear[2], p.wear[3], p.grass[1], mix(p.grass[0], '#ffffff', 0.2)]; for (let i = 0; i < n; i++) this.bits.push({ x, y, z: 0.2, vx: (Math.random() - 0.5) * 8 + dx * 3, vy: (Math.random() - 0.5) * 6, vz: 3 + Math.random() * 7, t: 0.45 + Math.random() * 0.4, col: c[(Math.random() * c.length) | 0], s: Math.random() < 0.45 ? 2 : 1 }); }
   puff(x: number, y: number, n = 5) { for (let i = 0; i < n; i++) this.bits.push({ x: x + (Math.random() - 0.5), y: y + (Math.random() - 0.5) * 0.8, z: 0.2, vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.5) * 2, vz: 1, t: 0.32 + Math.random() * 0.2, col: mix(this.ground.pal.wear[1], '#ffffff', 0.45), s: 4, puff: true }); }
@@ -33,18 +37,40 @@ export class View {
     if (m.phase === 'live' && m.aiming && m.carrier) { fx = m.carrier.x * 0.42 + m.aiming.x * 0.58; fy = m.carrier.y * 0.6 + m.aiming.y * 0.4; }
     return [fx, fy];
   }
-  private clampCam() { const fl = this.floor / this.css, my = WORLD_H - this.h + fl; this.camX = WORLD_W < this.w ? (WORLD_W - this.w) / 2 : Math.max(0, Math.min(WORLD_W - this.w, this.camX)); this.camY = Math.max(0, Math.min(Math.max(0, my), this.camY)); }
+  private clampCam() { const fl = this.floor / this.k, my = WORLD_H - this.h + fl; this.camX = WORLD_W < this.w ? (WORLD_W - this.w) / 2 : Math.max(0, Math.min(WORLD_W - this.w, this.camX)); this.camY = Math.max(0, Math.min(Math.max(0, my), this.camY)); }
   /** jump straight to the next picture, for the cut between plays */
   /** where the camera wants to be up and down: if the whole field fits, it stays framed with the grass strip below; otherwise it follows */
-  private wantY(m: Match, y: number, vh: number) { if (m.o.user === -1) return 0; const t = vh >= FIELD_H + 64 ? TOP + FIELD_H + 30 - vh : wy(y) - vh * 0.63; if (this.intro <= 0) return t; const u = Math.max(0, Math.min(1, 1 - (this.intro - 0.6) / 3)); return t * u * u * (3 - 2 * u); }
+  private wantY(m: Match, y: number, vh: number) { if (m.o.user === -1) return 0; const t = vh >= FIELD_H + 64 ? TOP + FIELD_H + 30 - vh : wy(y) - vh * (this.zoom > 1.05 ? 0.56 : 0.63); if (this.intro <= 0) return t; const u = Math.max(0, Math.min(1, 1 - (this.intro - 0.6) / 3)); return t * u * u * (3 - 2 * u); }
   /** seconds left of the look round the ground before kickoff */
   intro = 0;
-  snapCam(m: Match) { const [x, y] = this.aimAt(m), vh = this.h - this.floor / this.css; this.camX = wx(x) - this.w / 2; this.camY = this.wantY(m, y, vh); this.clampCam(); }
+  snapCam(m: Match) { this.zoom = this.zoomFor(m); this.zv = 0; this.vx = 0; this.vy = 0; this.w = this.W / this.zoom; this.h = this.H / this.zoom; const [x, y] = this.aimAt(m), vh = this.h - this.floor / this.k; this.camX = wx(x) - this.w / 2; this.camY = this.wantY(m, y, vh); this.clampCam(); this.w = this.W; this.h = this.H; }
 
+  /** how close the camera should be: wide before the snap and while a pass is in the air (wide enough for passer and target), in on whoever is running with the ball, closest of all on a score */
+  private zoomFor(m: Match) {
+    if (this.calm || this.intro > 0 || m.o.user === -1) return 1;
+    const b = m.ball, c = m.carrier, fit = (span: number) => (Number.isFinite(span) ? Math.max(1, Math.min(1.34, this.W / (span * XS + 150))) : 1);
+    if (m.phase === 'dead' && this.roar > 1.2) return 1.42;
+    if (m.unit === 'fg' || m.unit === 'xp' || m.phase === 'kick' || m.phase === 'huddle' || m.phase === 'set' || m.phase === 'pat' || m.phase === 'half' || m.phase === 'final') return 1;
+    if (m.phase === 'live' && b.mode === 'air') { const from = m.passer ?? c; return m.scrimmage && m.thrown && from ? fit(Math.abs(b.tx - from.x) + 6) : 1; }
+    if (m.phase === 'live' && c) { if (m.canThrow) return m.aiming ? fit(Math.abs(m.aiming.x - c.x) + 8) : 1.06; const mine = c.side === m.o.user; return mine ? 1.32 : 1.16; }
+    if (m.phase === 'dead') return Math.max(1, this.zoom - 0.0001);
+    return 1;
+  }
   frame(m: Match, dt: number) {
+    // the zoom moves on a spring so it never jerks; out faster than in, so a throw is never lost
+    const zt = this.zoomFor(m), zw = zt < this.zoom ? 5 : 2.6; this.zv += ((zt - this.zoom) * zw * zw - 2 * zw * this.zv) * Math.min(dt, 0.05); this.zoom = Math.max(1, Math.min(1.5, this.zoom + this.zv * dt)); if (!Number.isFinite(this.zoom)) { this.zoom = 1; this.zv = 0; } if (m.phase === 'dead' && this.roar <= 1.2 && this.phaseDead(m) > 0.7) { /* settle back out after the whistle */ const back = 1 - Math.exp(-dt * 2); this.zoom += (1 - this.zoom) * back; }
+    const z = this.zoom; if (z < 1.003) { this.zoom = 1; this.scene(m, dt); return; }
+    const vw = this.W / z, vh = this.H / z; this.g = this.bg; this.w = Math.ceil(vw); this.h = Math.ceil(vh);
+    this.scene(m, dt);
+    this.g = this.main; this.w = this.W; this.h = this.H; this.g.drawImage(this.buf, 0, 0, vw, vh, 0, 0, this.W, this.H);
+  }
+  private deadT = 0; private lastPhase = '';
+  private phaseDead(m: Match) { return m.phase === 'dead' ? this.deadT : 0; }
+  private scene(m: Match, dt: number) {
+    if (m.phase !== this.lastPhase) { this.lastPhase = m.phase; this.deadT = 0; } this.deadT += dt;
     this.time += dt; this.roar = Math.max(0, this.roar - dt * 0.35); this.shake = Math.max(0, this.shake - dt * 14); this.cut = Math.max(0, this.cut - dt); this.flash = Math.max(0, this.flash - dt); this.intro = Math.max(0, this.intro - dt);
-    this.ground.update(m, dt); const g = this.g, b = m.ball, G = this.ground, [fx, fy] = this.aimAt(m), vh = this.h - this.floor / this.css, live = m.phase === 'live', k = 1 - Math.exp(-dt * (live ? 5 : 3.6));
-    this.camX += (wx(fx) - this.w / 2 - this.camX) * k; this.camY += (this.wantY(m, fy, vh) - this.camY) * k * (live ? 0.8 : 1); this.clampCam();
+    this.ground.update(m, dt); const g = this.g, b = m.ball, G = this.ground, [fx, fy] = this.aimAt(m), vh = this.h - this.floor / this.k, live = m.phase === 'live', om = live ? 5.2 : 3.4, d = Math.min(dt, 0.05);
+    this.vx += ((wx(fx) - this.w / 2 - this.camX) * om * om - 2 * om * this.vx) * d; this.vy += ((this.wantY(m, fy, vh) - this.camY) * om * om * 0.8 - 2 * om * this.vy) * d; this.camX += this.vx * dt; this.camY += this.vy * dt; if (!Number.isFinite(this.camX + this.camY)) { this.vx = this.vy = 0; this.camX = wx(fx) - this.w / 2; this.camY = this.wantY(m, fy, vh); } this.clampCam();
     const jig = () => (this.shake > 0.2 ? (Math.random() - 0.5) * this.shake : 0), cx = Math.round(this.camX + jig()), cy = Math.round(this.camY + jig());
     // sky, town, stands, pitch
     if (cy < 124) { g.fillStyle = G.pal.near; g.fillRect(0, 0, this.w, 130); const sky = (q: { town: HTMLCanvasElement; clouds: HTMLCanvasElement }) => { for (let x = -((Math.round(cx * 0.3) % 900) + 900) % 900; x < this.w; x += 900) g.drawImage(q.town, x, -Math.round(cy * 0.92)); for (let x = -((Math.round(cx * 0.12 + this.time * (2 + m.wx.wind * 0.4)) % 900) + 900) % 900; x < this.w; x += 900) g.drawImage(q.clouds, x, -cy + 4); }; if (G.was) { sky(G.was); g.globalAlpha = G.fade; } sky(G); g.globalAlpha = 1; }
