@@ -1351,13 +1351,20 @@ to images) in the page; the Fish Book collects them. Angler levels: every metre 
 island, scavenge, harvest timber, chalk and copper, build on a 4 m grid, and outlast a closing squall. Its name, island,
 cast, weapons, art, sounds and music are its own. Solo against bots, or a crew of up to eight friends by code.
 
-- World: `island.ts` makes the whole island from a seed as data (land, eighteen places, roads, buildings as grid pieces, props,
+- World: `island.ts` makes the whole island from a seed as data (land, twenty realms, roads, buildings as grid pieces, props,
   loot); `world.ts` draws it, `solids.ts` collides and casts rays, `structure.ts` holds every piece up (what loses its
   support comes down). `piecekit.ts`, `propkit.ts`, `arms.ts`, `lootkit.ts` are the models, built in code with `geo.ts`.
 - Lands: `LANDS` in `island.ts` says where the snow, desert, marsh, orchard and crater are; `lands(x, z)` gives how much of each
   is anywhere, and the ground, paint, trees and scatter all ask it. Eight places have a method of their own (`NEW`: frost, souk,
   city, fair, court, marsh, keep, star). Their models are in `landmarks.ts` (`SPIN` = what turns), their walls in `farWall()` in
   `piecekit.ts`. A wall skin must not start with b (that means player-built). Snow is ground painted near white.
+- Realms: `realms.ts` lays out each great place (`raise()`, one `case` a kind). Its landmarks are modelled in `tools/kitefall/blender/realms.py`, which writes
+  what stops a body beside the model (`cb` box, `cc` drum, `cr` ramp) into `realmkit.ts`; they can't be broken, and pieces can be built on them. A part name must
+  not be one another prop has already. `isl.lifts` are columns of wind that carry a body up (bots ride them: `wind()` in `bots.ts`), `lava`/`flows` burn and throw,
+  `floaty` is where things weigh less, `falls` and `beams` are only looked at; `effects.ts` draws them all. Mushroom caps bounce unless you crouch.
+  `node tools/kitefall/realms.mjs` rides every lift, tries every chest, and checks caps, fire and building: run it after touching any of it.
+- Pace: `THIN` in `match.ts` is how much of the crowd should be left by the clock; `pace()` scales the damage bots do each other, and how keen they are to
+  fight, to keep near it. Bots land spread over the island, with 50 shield. `node tools/kitefall/pace.mjs` plays a match and prints how it thinned out.
 - Trade: `trade.ts` has what shops sell (from the seed, the shop and how often it has sold, so every browser agrees), workbench
   prices, what can be eaten and who the captains are. `services()` in `island.ts` stands shops, benches, fires, tonic casks and
   strongboxes about. Captains and guards are actors with `npc` set: they don't count in `left` or `teamsLeft`, and a captain
@@ -1374,11 +1381,21 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   building without jumping and fails if any floor, room or chest can't be reached: run it after touching plans, pieces or furniture.
 - The island is 1,792 m across (`SIZE` in `shared.ts`), twice the area it was drawn at: `K = SIZE / 1280` moves everything laid out on the
   old drawing outward, so new fixed positions are either multiplied by `K` or written in today's metres (as the eleven newest places are).
-  `POIS`, `ROADS`, `LANDS` and `BROOKS` in `island.ts` place its 35 places, roads,
+  `POIS`, `ROADS`, `LANDS` and `BROOKS` in `island.ts` place its twenty realms (in today's metres; the first is the harbour, where the lobby stands), roads,
   odd countries and streams. Streams: `brooks()` lays each out (always downhill), `carve()` cuts the beds and is run again after anything
   that levels ground, `wet`/`waterAt()` say where water runs, and `makeStreams()` in `nature.ts` draws them. A road crosses on its own
   embankment with a `culvert` prop each side. `doorsteps()` and the door pads in `applyPads()` keep every outside door clear and level.
-- Buggies are skiffs with `car: true` (`ways.ts`: `sail()`, `buggyGeo()`, `CAR_SEATS`); `node tools/kitefall/cars.mjs` drives one.
+- Cars: three supercars of our own (Squall, Ember, Meridian), modelled in `tools/kitefall/blender/cars.py` (sections lofted, arches and cockpit cut
+  out, lamps and seams laid on the skin by casting rays) and packed with the kit. `cars.ts` draws them and says where the wheels, seats and pipes
+  are; `sail()` in `ways.ts` drives them (the code still calls a car a `Skiff`: there were boats once). `node tools/kitefall/cars.mjs` drives one.
+- Indoors: `tools/kitefall/blender/home.py` makes the furniture, wall linings and floors (and writes `homekit.ts`, their sizes). `ROOMS` in `plans.ts`
+  says what each kind of room holds and how it's lined; `homes()` in `island.ts` puts it in, middle first, then along the walls, and takes things
+  out again until the whole floor can be walked (`passes()`). What's only looked at (linings, floors, curtains, pictures, lamps) is in `isl.trims`,
+  not `props`: no id, no collision, gone with the wall or floor it's on. Run `node tools/kitefall/houses.mjs` after touching any of it.
+- Chests: `spread()` thins heaps (no more than a handful within 26 m), gives nearly every house at least one, and fills open country so that no dry
+  land is much over 60 m from one.
+- `node tools/kitefall/net.mjs` waits longer with `SLOW=2`, for a busy machine. A public file whose layout changes gets a new name (players' caches):
+  the kit is `kit3.bin`, gzipped, unpacked in the browser.
 - Emotes: `emotes.ts` lists all sixteen (the list's order is what goes over the network) and holds the ten stepped-out dances as functions
   of time; `Avatar.jig()` performs them. The wheel is in `game.ts` (`strike`, `wheelV`) and `hud.emotes()`.
 - The storm: `PHASES` in `match.ts` is [wait, close, radius, damage a second] for each circle; it closes at a walk (about 2 m/s), and a
@@ -1391,7 +1408,7 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
 - A hundred go out on the ferry (`Game.crowd()`: `prefs.ferry`, else 100, or 60 in lean mode); bots are ids 100 up, `NAMES` in `match.ts`.
 - Places that lie close together share one name on the map: `AREAS` in `island.ts` groups `POIS` (nearest first, at most three, one
   town to a district); `areaAt()` names the district under the minimap.
-- Houses are dressed from a kit modelled in Blender: `blender -b -P tools/kitefall/blender/kit.py` writes `public/kitefall/kit.bin`
+- Houses are dressed from a kit modelled in Blender: `blender -b -P tools/kitefall/blender/kit.py` writes `public/kitefall/kit3.bin`
   (window frames, shutters, bays, balconies, porches, shopfronts, timbering, laid roofs, corners, dormers, chimneys, sea stacks; each part
   has a near and a far shape and its corner shade baked in). `kit.ts` unpacks it, `facade()` in `piecekit.ts` says which parts a wall
   wears, and `dressUp()` in `island.ts` gives each house its scheme (`PieceSpec.alt`) and hangs corners, drains, signs and dormers on it.
@@ -1463,14 +1480,23 @@ contact details and people's names are held until `--show ID`, and `--hide ID` t
 ## Passo Nero (`passo.html`, `src/passo`)
 
 A realistic wet-road driving game: five point-to-point races and a lap against seven rivals, or free roam over 16 km of mountain
-road with traffic, speed cameras and slides that pay. Everything seen is modelled, grown or baked in Blender
-(`tools/passo/blender`, headless `blender -b -P`): `cars.py` (four cars; `designs.py` holds their lines, `carlib.py` the workshop,
-`skin.py` the paint masks), `forest.py` (leaf atlas, ground and bark tiles) with `trees.py` (the trees), `props.py` (rails, signs,
-chalets), `extras.py` (plates, clouds). They write to `public/passo`.
+road with traffic, speed cameras and slides that pay. Four views (C): behind, driver's seat, bonnet, far behind.
+
+Art, all written to `public/passo`. Cars: openly licensed models (`tools/passo/cars.sources.json`, credited in
+`public/passo-credits.html`; keep both) through `blender/real.py -- corvara` (sorting, debadging, three levels, shade; `_hi.binz` is the
+finest and only loads for cars seen close). The cabin: `blender/cockpit.py`. Scans (Poly Haven, ambientCG, CC0) come down with
+`fetch.py` into `assets-src/passo` (not in git): `scans.py` makes the ground and bark, `leaves.py` the leaf atlas, `sky.py` the clouds.
+Built in Blender: `blender/forest.py trees` (the trees), `props.py` (rails, signs, chalets), `extras.py` (plates).
 
 In the browser: `world.ts` is the map (roads, heights, woods, rails) and answers every "how high, which road" question; `pipeline.ts`
 draws a frame (solids, then the wet road reading them for its reflections, spray, TAA with per-car motion, shutter blur, bloom, film);
 `lit.ts` is the light every material shares; `sim.ts` the player's car, `rivals.ts` everyone else, `path.ts` the routes.
 
-Checks: `node tools/passo/look.mjs open "auto=1"` then `shot out.jpg` / `seq`, `node tools/passo/drive.mjs` (0-60, braking, grip, and
-all five races driven to the flag without a picture), `node tools/passo/perf.mjs`. URL: `?go=roam&s=1500`, `?go=salita`, `?look=notte`, `?q=low`, `?auto=1`.
+`cockpit.ts` is the driver's seat (dials, map, hands, mirrors); the windscreen's rain and wipers are the GLASS pass in `pipeline.ts`.
+
+The car (`sim.ts`) is one rigid body on four springs and dampers; each wheel spins on its own and shares one grip budget between turning and pulling.
+Lean, dive, wheelspin, lock-up, slides, jumps and rolls come out of that: tune `SPECS`, not effects. The steering asks for tyre slip, not an angle, so
+full lock never just scrubs. `assist` is 1 (full), .5 (lets it slide) or 0. Run `physics.mjs` after any change to it or to the road's shape in `world.ts`.
+
+Checks: `node tools/passo/view.mjs "q=high&auto=1&view=1" out.jpg '[["js", ms]]'` (pictures), `node tools/passo/live.mjs` (the live site), `node tools/passo/physics.mjs [pad|road] [car]` (the car alone, in
+plain Node: 0-60, stopping, cornering, slides, jumps, then every route), `node tools/passo/drive.mjs race 0,1` (races in the real game, to the flag), `node tools/passo/perf.mjs`. URL: `?go=roam&s=1500`, `?go=salita`, `?look=notte`, `?q=low`, `?auto=1`.

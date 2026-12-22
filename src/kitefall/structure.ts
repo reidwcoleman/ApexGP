@@ -151,7 +151,9 @@ export class Structure {
   }
   private grounded(p: PieceSpec): boolean {
     const x = p.i * G - HALF, z = p.k * G - HALF, y = p.j * H, I = this.solids.isl;
-    const at = (a: number, b: number) => I.heightAt(x + a, z + b) > y - (p.kind === 'wall' ? 1.5 : 0.85);
+    // (the earth, or anything that's as good as earth: a landmark's own floors, the islands in the air)
+    const firm = (a: number, b: number) => { const f = this.solids.floorAt(x + a, z + b, y + 1.9, 0.05); return !!f.s && f.y > y - 1.5 && ((f.s.ref as { max?: number } | null)?.max ?? 1e9) > 1e6; };
+    const at = (a: number, b: number) => I.heightAt(x + a, z + b) > y - (p.kind === 'wall' ? 1.5 : 0.85) || firm(a, b);
     if (p.kind === 'wall') return p.rot === 0 ? at(0, 0) || at(G, 0) || at(G / 2, 0) : at(0, 0) || at(0, G) || at(0, G / 2);
     return at(0, 0) || at(G, 0) || at(0, G) || at(G, G) || at(G / 2, G / 2);
   }

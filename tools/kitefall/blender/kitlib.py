@@ -145,29 +145,37 @@ def export(path):
             pos=[];nor=[];uv=[];ix=[];ss=[]
             for P,Q,U,T,sl,sh in L:
                 b=len(ss)
-                for v,n,u in zip(P,Q,U):
+                mid={}
+                if lod==0 and p.ao and p.aod>=1:   # (on a big face, what counts is the light a little way in from its corner, not down in the join)
+                    for t in T:
+                        c=(P[t[0]]+P[t[1]]+P[t[2]])/3
+                        for i in t: mid.setdefault(i,[]).append(c)
+                for vi,(v,n,u) in enumerate(zip(P,Q,U)):
                     k=1 if lod==0 else .8 if name.startswith('rf_') else .92   # (what the corners' shade comes to on average, from far off)
                     if lod==0 and p.ao:
                         q=n.to_track_quat('Z','Y').to_matrix(); o=v+n*.006; hit=0
-                        for d in dirs:
-                            h=tree.ray_cast(o,q@d,.5)
-                            if h[0] is not None: hit+=(1-h[3]/.5)*(.4+.6*d.z)*1.9
-                        k=max(.42,1-.75*hit/len(dirs))
+                        far=p.aod; use=dirs if far<1 else dirs[::2]; o=v+n*(.006 if far<1 else .03)
+                        if vi in mid: c=sum(mid[vi],Vector())/len(mid[vi])-v; o+=c*min(.4,1.6/max(.01,c.length))
+                        for d in use:
+                            h=tree.ray_cast(o,q@d,far)
+                            if h[0] is not None: hit+=(1-h[3]/far)*(.4+.6*d.z)*1.9*len(dirs)/len(use)
+                        k=max(.42 if far<1 else .62,1-.75*hit/len(dirs))
                     pos.append(v[:]); nor.append((n.x*127,n.y*127,n.z*127)); uv.append(u); ss.append((sl,min(255,max(0,round(sh*k*200)))))
                 ix+=[(a+b,c+b,d+b) for a,c,d in T]
             n=len(ss); assert n<65536,(name,n)
             if not n: info.append(None); continue
             while len(blob)%4: blob.append(0)
-            off=len(blob); A=np.array(pos); sc=4000 if abs(A).max()<8.1 else 1800; assert abs(A).max()*sc<32767,(name,abs(A).max())
-            UV=np.array(uv); UV-=np.round(UV.mean(0)/21)*21
-            blob+=np.clip(np.round(A*sc),-32767,32767).astype('<i2').tobytes(); blob+=np.clip(np.round(UV*1000),-32767,32767).astype('<i2').tobytes()
+            off=len(blob); A=np.array(pos); sc=4000 if abs(A).max()<8.1 else 1800 if abs(A).max()<18 else int(32700/abs(A).max()); assert abs(A).max()*sc<32767,(name,abs(A).max())
+            UV=np.array(uv); UV-=np.round((UV.max(0)+UV.min(0))/2/21)*21; us=1000 if abs(UV).max()<32.7 else int(32700/abs(UV).max())
+            blob+=np.clip(np.round(A*sc),-32767,32767).astype('<i2').tobytes(); blob+=np.clip(np.round(UV*us),-32767,32767).astype('<i2').tobytes()
             blob+=np.array(ix).astype('<u2').tobytes(); blob+=np.round(np.array(nor)).astype('i1').tobytes(); blob+=np.array(ss).astype('u1').tobytes()
-            info.append([off,n,len(ix),sc]); 
+            info.append([off,n,len(ix),sc]+([us] if us!=1000 else [])); 
             if lod==0: tot+=len(ix)
         head['parts'][name]=info
         print(f"{name:14} near {info[0][2] if info[0] else 0:5} far {info[1][2] if info[1] else 0:4}")
     for q in PARTS.values(): assert len(q.M)==1,q.name
     j=json.dumps(head,separators=(',',':')).encode(); 
     while len(j)%4: j+=b' '
-    open(path,'wb').write(np.array([len(j)],'<u4').tobytes()+j+blob); print(len(PARTS),'parts',tot,'tris',os.path.getsize(path)//1024,'KB')
+    import gzip; open(path,'wb').write(gzip.compress(np.array([len(j)],'<u4').tobytes()+j+bytes(blob),9,mtime=0)); print(len(PARTS),'parts',tot,'tris',os.path.getsize(path)//1024,'KB')
 Part.ao=True
+Part.aod=.5   # how far off a thing still shades its neighbour

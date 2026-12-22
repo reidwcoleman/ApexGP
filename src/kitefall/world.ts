@@ -1,15 +1,18 @@
 import * as THREE from 'three';
 import { G, H, HALF, lerp } from './shared.ts';
 import { Island, type PropSpec } from './island.ts';
-import { Solids, BOX, CYL, type Solid } from './solids.ts';
+import { Solids, BOX, CYL, RAMP, type Solid } from './solids.ts';
 import { leafOf, MAT, Structure, type Piece, type Mat } from './structure.ts';
 import { DAYS, Shade, SUN, U, bakeMaps, dress, loadArrays, patchChunks } from './look.ts';
 import { Pool, type Inst } from './pool.ts';
 import { Geo } from './geo.ts';
 import { pieceGeo } from './piecekit.ts';
-import { loadKit } from './kit.ts';
+import { kit, loadKit } from './kit.ts';
 import { PROPS, TREES } from './propkit.ts';
 import { SPIN } from './landmarks.ts';
+import { HOME } from './homekit.ts';
+import { REALM_SPIN } from './realms.ts';
+import { Effects } from './effects.ts';
 import { Ways } from './ways.ts';
 import { Grass, Sky, Terrain, leafGeo, leafMaterial, makeSea, makeStreams } from './nature.ts';
 
@@ -58,6 +61,7 @@ export class World {
   private pieceP = new Map<string, Pool>();
   private propP = new Map<string, Pool>();
   private sails: THREE.Object3D[] = [];
+  effects!: Effects;
   private frustum = new THREE.Frustum();
   private tick = 0;
   q: Quality;
@@ -72,7 +76,7 @@ export class World {
 
   async load(r: THREE.WebGLRenderer, base: string, step: (f: number, s: string) => void) {
     step(0.1, 'Painting the island');
-    const kit = loadKit(base);
+    const parts = loadKit(base);
     await loadArrays(base, this.q.lean ? 2 : 4, this.q.lean);
     bakeMaps(this.isl);
     this.hour(0, true);
@@ -110,7 +114,7 @@ export class World {
           if ( vTint.a < 0.0 ) { float dm = - vTint.a; float cr = texture( uTexC, vec3( vUvm * 0.35, 1.0 ) ).g * 0.6 + texture( uTexC, vec3( vUvm * 1.3, 18.0 ) ).g * 0.4; float k = smoothstep( dm * 0.52 + 0.16, dm * 0.52 + 0.1, cr ); diffuseColor.rgb *= mix( 1.0, 0.22, k ); if ( k > 0.9 && dm > 0.62 && cr < dm * 0.5 - 0.06 ) discard; }
         }`,
     });
-    await kit;
+    await parts;
     step(0.25, 'Raising the land');
     this.terrain = new Terrain(this.isl.h, this.q.lean);
     this.scene.add(this.terrain.group);
@@ -126,6 +130,10 @@ export class World {
     step(0.4, 'Planting the woods');
     const shade = (this.shade = new Shade(this.isl));
     this.plant(shade);
+    this.dressRooms();
+    for (const [x, y, z, a, h, b] of this.isl.blocks) this.solids.add(BOX, x - a, y, z - b, x + a, y + h, z + b, null);
+    this.effects = new Effects(this.isl);
+    this.scene.add(this.effects.group);
     await frame();
     step(0.6, 'Building the towns');
     this.built.onAdd = (p) => this.showPiece(p);
@@ -133,7 +141,7 @@ export class World {
     this.built.onDoor = (p) => this.turnDoor(p);
     this.built.onGone = (p) => {
       this.hidePiece(p);
-      if (p.dead && p.static) for (const q of this.held.get(p.key) ?? []) this.fellProp(q);
+      if (p.dead && p.static) { for (const q of this.held.get(p.key) ?? []) this.fellProp(q); for (const q of this.trimOn.get(p.key) ?? []) if (q.inst.on) q.pool.remove(q.inst), this.bare.push(q); }
     };
     this.built.seed(this.isl.pieces);
     for (const p of this.isl.pieces) {
@@ -308,6 +316,27 @@ export class World {
     }
   }
 
+  // ------------------------------------------------------------------------------- linings, floors, curtains, what hangs
+  private trimOn = new Map<string, { inst: Inst; pool: Pool }[]>();
+  /** what has come down with its wall this match */
+  private bare: { inst: Inst; pool: Pool }[] = [];
+  private dressRooms() {
+    const pools = new Map<string, Pool>(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), k = this.q.lean ? 0.75 : 1;
+    for (const s of this.isl.trims) {
+      let q = pools.get(s.t);
+      if (!q) {
+        const def = PROPS[s.t], big = /^(lin|fl|curt)/.test(s.t), g = [0, 1].map((l) => { const e = new Geo(); if (def) def.make(e, l); else kit(e, s.t, l); return e.build(true); });
+        // (walls and floors are plain from across a street; small things simply aren't there)
+        q = new Pool(this.scene, big && g[1].index!.count ? [[{ geo: g[0], mat: this.paint, far: 10 * k }], [{ geo: g[1], mat: this.plain, far: 30 * k }]] : [[{ geo: g[0], mat: this.paint, far: 14 * k }]], 32);
+        pools.set(s.t, q);
+        this.pools.push(q);
+      }
+      Q.setFromAxisAngle(up, s.yaw);
+      const t = lin(s.tint), e = { inst: q.add(M.compose(new THREE.Vector3(s.x, s.y, s.z), Q, one), 3.4, [t[0], t[1], t[2], 1]), pool: q };
+      (this.trimOn.get(s.on!) ?? this.trimOn.set(s.on!, []).get(s.on!)!).push(e);
+    }
+  }
+
   // ------------------------------------------------------------------------------- props
   private plant(shade: Shade) {
     const trunkMat = this.paint, M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
@@ -326,8 +355,10 @@ export class World {
             : [[{ geo: tg[0], mat: trunkMat, far: 44, shadow: true }, { geo: lg[0], mat: lm, far: 44, shadow: true }], [{ geo: tg[1], mat: this.plain, far: 120 * far, shadow: true }, { geo: lg[1], mat: lm, far: 120 * far, shadow: true }], [{ geo: tg[1], mat: this.plain, far: 1100 }, { geo: lg[2], mat: lm, far: 1100 }]], 256);
         } else {
           const g = [0, 1].map((l) => { const k = new Geo(); def.make(k, l); return k.build(true); });
-          const near = def.r > 6 ? 130 : Math.min(40, def.far * 0.5);
-          q = new Pool(this.scene, [[{ geo: g[1].index!.count && g[1].index!.count < g[0].index!.count * 0.7 ? World.shaded(g[0], g[1]) : g[0], mat: this.paint, far: near, shadow: true }], [{ geo: g[1], mat: this.plain, far: def.far, shadow: def.far > 60 }]], 32);
+          const near = def.r > 6 ? (this.q.lean ? 90 : 150) : Math.min(40, def.far * 0.5);
+          // (what stands indoors is out of the sun, and out of sight from any way off)
+          if (HOME[kind]) q = new Pool(this.scene, g[1].index!.count ? [[{ geo: g[0], mat: this.paint, far: 12 }], [{ geo: g[1], mat: this.plain, far: def.far }]] : [[{ geo: g[0], mat: this.paint, far: 18 }]], 32);
+          else q = new Pool(this.scene, [[{ geo: g[1].index!.count && g[1].index!.count < g[0].index!.count * 0.7 ? World.shaded(g[0], g[1]) : g[0], mat: this.paint, far: near, shadow: true }], [{ geo: g[1], mat: this.plain, far: def.far, shadow: def.far > 60 }]], 32);
         }
         this.propP.set(kind, q);
         this.pools.push(q);
@@ -346,21 +377,21 @@ export class World {
         shade.disc(s.x + (c[0] * Math.cos(s.yaw) + c[2] * Math.sin(s.yaw)) * s.s, s.z + (c[2] * Math.cos(s.yaw) - c[0] * Math.sin(s.yaw)) * s.s, tree.shade[0] * s.s, s.y + tree.shade[1] * s.s, tree.shade[2]);
       } else {
         const c = Math.cos(s.yaw), n = Math.sin(s.yaw), sw = Math.abs(n) > 0.7;
-        for (const [k, x, y, z, rx, h, rz] of def.col) {
-          const wx = s.x + (x * c + z * n) * s.s, wz = s.z + (z * c - x * n) * s.s, a = (sw && k === 0 ? rz : rx) * s.s, b = (k === 0 ? (sw ? rx : rz) : rx) * s.s;
-          p.solids.push(this.solids.add(k === 0 ? BOX : CYL, wx - a, s.y + y * s.s, wz - b, wx + a, s.y + (y + h) * s.s, wz + b, p));
+        for (const [k, x, y, z, rx, h, rz, dir] of def.col) {
+          const wx = s.x + (x * c + z * n) * s.s, wz = s.z + (z * c - x * n) * s.s, a = (sw && k < 3 ? rz : rx) * s.s, b = (k < 3 ? (sw ? rx : rz) : rx) * s.s;
+          p.solids.push(this.solids.add(k === 0 ? BOX : k === 1 ? RAMP : CYL, wx - a, s.y + y * s.s, wz - b, wx + a, s.y + (y + h) * s.s, wz + b, p, k === 1 ? (dir + Math.round(s.yaw / (Math.PI / 2)) + 8) % 4 : 0));
         }
         if (def.shade) shade.disc(s.x, s.z, def.shade[0], s.y + def.shade[1], 0.3);
         else if (s.t === 'rock' && s.s > 1) shade.disc(s.x, s.z, s.s, s.y + s.s * 0.9, 0.3);
       }
       if (s.on) (this.held.get(s.on) ?? this.held.set(s.on, []).get(s.on)!).push(p);
       if (s.t === 'mill') this.sail(s);
-      if (SPIN[s.t]) this.spin(s);
+      if (SPIN[s.t] || REALM_SPIN[s.t]) this.spin(s);
       this.props.push(p);
     }
   }
   private spin(s: PropSpec) {
-    const S = SPIN[s.t], g = new Geo();
+    const S = SPIN[s.t] ?? REALM_SPIN[s.t], g = new Geo();
     S.make(g);
     const geo = g.build(), n = geo.getAttribute('position').count;
     geo.setAttribute('iTint', new THREE.BufferAttribute(new Float32Array(n * 4).fill(1), 4));
@@ -370,10 +401,11 @@ export class World {
     o.add(m);
     o.position.set(s.x, s.y, s.z);
     o.rotation.y = s.yaw;
+    o.scale.setScalar(s.s);
     this.spins.push({ m, axis: S.axis, v: S.v });
     this.scene.add(o);
   }
-  private spins: { m: THREE.Mesh; axis: 'y' | 'z'; v: number }[] = [];
+  private spins: { m: THREE.Mesh; axis: 'x' | 'y' | 'z'; v: number }[] = [];
   private sail(s: PropSpec) {
     const g = new Geo();
     for (let n = 0; n < 4; n++) {
@@ -413,6 +445,7 @@ export class World {
   /** stand everything back up for another match */
   reset() {
     this.built.reset();
+    for (const q of this.bare.splice(0)) (q.inst.on = true), q.pool.items.push(q.inst), (q.pool.dirty = true);
     for (const p of this.props) {
       p.hp = p.max;
       if (!p.dead) continue;
@@ -445,6 +478,7 @@ export class World {
       this.sun.target.position.set(0, 0, 0).addScaledVector(x, a).addScaledVector(y, b).addScaledVector(z, e);
       this.sun.position.copy(this.sun.target.position).addScaledVector(z, 130);
     } else this.sun.position.copy(SUN).multiplyScalar(100);
+    this.effects.update(t);
     this.terrain.update(cam.position, this.frustum.planes, this.q.dist);
     this.grass?.update(cam.position.x, cam.position.z);
     const n = this.tick++;

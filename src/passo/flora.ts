@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { U, mat, url, texture } from './lit';
+import { U, mat, texture, get } from './lit';
 import { World, hash, HALF, smooth, ROAD_W, vnoise, LAKE } from './world';
 
 /** the wood: every tree a Blender tree; three levels of detail, then cards photographed from the trees themselves at load */
@@ -95,7 +95,7 @@ export class Flora {
   constructor(private w: World) {}
 
   async load(tex: { groundC: THREE.Texture; barkC: THREE.Texture; barkN: THREE.Texture }) {
-    const [bin, info, leaf, leafN] = await Promise.all([fetch(url('forest/flora.bin')).then((r) => r.arrayBuffer()), fetch(url('forest/flora.json')).then((r) => r.json()), texture('forest/leaf_c.webp', { srgb: true, aniso: 4 }), texture('forest/leaf_n.webp', { aniso: 2 })]);
+    const [bin, info, leaf, leafN] = await Promise.all([get('forest/flora.bin').then((r) => r.arrayBuffer()), get('forest/flora.json').then((r) => r.json()), texture('forest/leaf_c.webp', { srgb: true, aniso: 4 }), texture('forest/leaf_n.webp', { aniso: 2 })]);
     const u = { uLeaf: { value: leaf }, uLeafN: { value: leafN }, uBarkC: { value: tex.barkC }, uBarkN: { value: tex.barkN }, uGroundC: { value: tex.groundC }, uWind: this.wind, uShVP: this.uShVP };
     this.mat = mat({ name: 'flora', vs: FLORA_VS, fs: FLORA_FS, u, side: THREE.DoubleSide });
     this.shMat = mat({ name: 'floraShadow', vs: FLORA_VS, fs: `in vec2 vUv; in vec4 vX; uniform sampler2D uLeaf; void main() { if (vX.x < .5 && textureLod(uLeaf, vUv, 1.5).a < .38) discard; oC = vec4(1.); }`, u, side: THREE.DoubleSide, defines: { SHADOW: 1 } });
@@ -158,13 +158,15 @@ export class Flora {
   hits(x: number, z: number, reach: number, fn: (t: Tree, rad: number) => void) { const a = Math.floor((x + HALF - reach) / CH), b = Math.floor((x + HALF + reach) / CH), c = Math.floor((z + HALF - reach) / CH), d = Math.floor((z + HALF + reach) / CH); for (let i = a; i <= b; i++) for (let j = c; j <= d; j++) for (const t of this.chunk(i, j)) { if (Math.abs(t.x - x) > reach || Math.abs(t.z - z) > reach) continue; const p = this.protos[t.p]; const rad = p.kind === 'tree' ? 0.36 * t.s : p.id === 'rock_c' ? 1.5 * t.s : p.id === 'rock_b' ? 0.75 * t.s : p.id === 'stump' ? 0.3 : 0; if (rad) fn(t, rad); } }
 
   private fr = new THREE.Frustum(); private pm = new THREE.Matrix4(); private sp = new THREE.Sphere(); private budget = 0;
+  /** a second, narrow view (the mirror's) whose trees are wanted too, at their plainest */
+  rear: THREE.PerspectiveCamera | null = null; private fr2 = new THREE.Frustum();
   update(cam: THREE.PerspectiveCamera, shadow: boolean, prime = false) {
-    if (!this.ready) return; const px = cam.position.x, pz = cam.position.z; this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const k = this.near, a = FADE.a * k, b = FADE.b * k, R = FADE.c + 7;
+    if (!this.ready) return; const px = cam.position.x, pz = cam.position.z; this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const rc = this.rear; if (rc) this.fr2.setFromProjectionMatrix(this.pm.multiplyMatrices(rc.projectionMatrix, rc.matrixWorldInverse)); const k = this.near, a = FADE.a * k, b = FADE.b * k, R = FADE.c + 7;
     const cf = cam.matrixWorld.elements, cl = Math.hypot(cf[8], cf[10]) || 1, ax = px - cf[8] / cl * 40, az = pz - cf[10] / cl * 40; const c0 = Math.floor((px + HALF - R) / CH), c1 = Math.floor((px + HALF + R) / CH), d0 = Math.floor((pz + HALF - R) / CH), d1 = Math.floor((pz + HALF + R) / CH), sx = U.uSunD.value.x / Math.max(U.uSunD.value.y, 0.25) * 12, sz = U.uSunD.value.z / Math.max(U.uSunD.value.y, 0.25) * 12;
     for (let i = c0; i <= c1; i++) for (let j = d0; j <= d1; j++) for (const t of this.chunk(i, j)) {
       const dx = t.x - px, dz = t.z - pz, d2 = dx * dx + dz * dz; if (d2 > R * R) continue; const p = this.protos[t.p], d = Math.sqrt(d2), B = this.bat[t.p], tree = p.kind === 'tree';
       if (shadow && p.kind !== 'low') { const ex = t.x - ax - sx, ez = t.z - az - sz; if (ex * ex + ez * ez < 70 * 70) this.cast[t.p].add(t, 0, 0); }
-      if (!tree && d > 95) continue; this.sp.center.set(t.x, t.y + p.h * t.s * .5, t.z); this.sp.radius = Math.max(p.h * .55, p.r) * t.s + 1; if (!this.fr.intersectsSphere(this.sp)) continue;
+      if (!tree && d > 95) continue; this.sp.center.set(t.x, t.y + p.h * t.s * .5, t.z); this.sp.radius = Math.max(p.h * .55, p.r) * t.s + 1; if (!this.fr.intersectsSphere(this.sp)) { if (rc && tree && this.fr2.intersectsSphere(this.sp)) B[2].add(t, 0, FADE.c); continue; }
       if (tree || B.length > 2) { if (d < a + 3) B[0].add(t, 0, a); if (d > a - 3 && d < b + 3) B[1].add(t, a, b); if (d > b - 3) B[2].add(t, b, tree ? FADE.c : 90); } else { if (d < a + 3) B[0].add(t, 0, a); if (d > a - 3) B[1].add(t, a, 88); }
     }
     const r = this.lowR, e0 = Math.floor((px + HALF - r) / 16), e1 = Math.floor((px + HALF + r) / 16), f0 = Math.floor((pz + HALF - r) / 16), f1 = Math.floor((pz + HALF + r) / 16);

@@ -1,5 +1,7 @@
 import { COTTAGES, HOUSES, ROOMS, SHOPS, barn, type Floor, type Plan, type Up } from './plans.ts';
+import { HOME } from './homekit.ts';
 import { PROPS } from './propkit.ts';
+import { raise, type Fall, type Lift, type Pool } from './realms.ts';
 import { SIZE, HALF, G, H, CELLS, clamp, lerp, sstep, fbm, ridge, noise, rng, pick, type Rng, K } from './shared.ts';
 
 /**
@@ -56,56 +58,37 @@ export interface Poi {
 }
 
 export const POIS: Poi[] = [
-  { id: 'quay', name: 'Lantern Quay', x: 40, z: 458, r: 66, kind: 'harbour' },
-  { id: 'copper', name: 'Copperwick', x: 22, z: 10, r: 82, kind: 'town' },
-  { id: 'mill', name: 'Millbrow', x: -298, z: 116, r: 54, kind: 'farm' },
-  { id: 'gannet', name: 'Gannet Light', x: 518, z: 130, r: 40, kind: 'light' },
-  { id: 'tarn', name: 'Thornmere', x: -136, z: 268, r: 50, kind: 'village' },
-  { id: 'kiln', name: 'The Kiln Yard', x: 290, z: 38, r: 54, kind: 'works' },
-  { id: 'heather', name: 'Heatherfold', x: -328, z: -152, r: 54, kind: 'farm' },
-  { id: 'priory', name: 'Old Priory', x: -140, z: -296, r: 50, kind: 'ruin' },
-  { id: 'pine', name: 'Pinewatch', x: 136, z: -356, r: 50, kind: 'lodge' },
-  { id: 'slip', name: 'The Slipway', x: 328, z: 358, r: 50, kind: 'yard' },
-  { id: 'frost', name: 'Frostholm', x: 340, z: -316, r: 54, kind: 'frost' },
-  { id: 'saffron', name: 'Saffron Bazaar', x: -398, z: 316, r: 56, kind: 'souk' },
-  { id: 'bright', name: 'Brightwater', x: 480, z: -106, r: 62, kind: 'city' },
-  { id: 'fair', name: 'Whirligig Fair', x: 176, z: 222, r: 46, kind: 'fair' },
-  { id: 'petal', name: 'Petal Court', x: -498, z: -26, r: 46, kind: 'court' },
-  { id: 'moss', name: 'Mosswater', x: -348, z: -376, r: 52, kind: 'marsh' },
-  { id: 'grey', name: 'Greywatch Keep', x: -10, z: -498, r: 44, kind: 'keep' },
-  { id: 'star', name: 'Starfall', x: -150, z: -80, r: 44, kind: 'star' },
-  // the six that came with the wider island
-  { id: 'ford', name: 'Otterford', x: -150, z: 96, r: 46, kind: 'village' },
-  { id: 'holt', name: 'Hazel Holt', x: -16, z: -186, r: 44, kind: 'lodge' },
-  { id: 'reach', name: 'Anchor Reach', x: 410, z: 232, r: 48, kind: 'works' },
-  { id: 'wester', name: 'Westering', x: -446, z: 140, r: 48, kind: 'farm' },
-  { id: 'cold', name: 'Cold Harbour', x: 226, z: -436, r: 46, kind: 'village' },
-  { id: 'salt', name: 'Saltmarket', x: -204, z: 432, r: 58, kind: 'town' },
-].map((p) => ({ ...p, x: Math.round(p.x * K), z: Math.round(p.z * K) }));
-// the eleven that came when the island doubled: set down in the gaps the old places left
-POIS.push(
-  { id: 'fell', name: 'Fellgate', x: 215, z: -100, r: 46, kind: 'post' },
-  { id: 'marrow', name: 'Marrowfield', x: 130, z: 160, r: 54, kind: 'grange' },
-  { id: 'rope', name: 'Ropewalk', x: 70, z: 400, r: 50, kind: 'depot' },
-  { id: 'cinder', name: 'Cinder Cross', x: -380, z: -30, r: 52, kind: 'hamlet' },
-  { id: 'brack', name: 'Brackwater', x: -300, z: -590, r: 60, kind: 'town' },
-  { id: 'rook', name: 'Rookery Wood', x: -10, z: -470, r: 46, kind: 'lodge' },
-  { id: 'quarry', name: 'Quarry Hollow', x: 590, z: 40, r: 52, kind: 'pit' },
-  { id: 'dust', name: 'Dustwell', x: -410, z: 335, r: 46, kind: 'farm' },
-  { id: 'wreck', name: "Wrecker's Cove", x: -640, z: -250, r: 48, kind: 'cove' },
-  { id: 'gull', name: 'Gullsand', x: 200, z: 540, r: 46, kind: 'hamlet' },
-  { id: 'lark', name: 'Lark Meadow', x: -30, z: 250, r: 46, kind: 'village' },
-);
+  { id: 'quay', name: 'Lantern Quay', x: 60, z: 722, r: 74, kind: 'harbour' },
+  { id: 'copper', name: 'Cogspire', x: 30, z: 20, r: 92, kind: 'cog' },
+  { id: 'mill', name: 'Millbrow', x: -400, z: 170, r: 80, kind: 'farm' },
+  { id: 'gannet', name: 'Gannet Light', x: 725, z: 215, r: 44, kind: 'light' },
+  { id: 'tarn', name: 'Thornmere', x: -190, z: 350, r: 66, kind: 'suburb' },
+  { id: 'kiln', name: 'Emberforge', x: 450, z: 190, r: 112, kind: 'forge' },
+  { id: 'priory', name: 'Colossus Rest', x: -200, z: -420, r: 70, kind: 'colossus' },
+  { id: 'pine', name: 'Elderbough', x: 150, z: -500, r: 84, kind: 'tree' },
+  { id: 'slip', name: 'The Leviathan', x: 466, z: 574, r: 66, kind: 'levi' },
+  { id: 'frost', name: 'Frostholm', x: 480, z: -440, r: 88, kind: 'frost' },
+  { id: 'saffron', name: 'Saffron Sands', x: -540, z: 440, r: 100, kind: 'souk' },
+  { id: 'bright', name: 'Brightwater', x: 620, z: -120, r: 74, kind: 'city' },
+  { id: 'fair', name: 'Whirligig Fair', x: 240, z: 330, r: 78, kind: 'fair' },
+  { id: 'petal', name: 'Petal Court', x: -640, z: -30, r: 80, kind: 'court' },
+  { id: 'moss', name: 'Glowcap Hollow', x: -500, z: -520, r: 92, kind: 'marsh' },
+  { id: 'grey', name: 'Greywatch Keep', x: -40, z: -690, r: 60, kind: 'keep' },
+  { id: 'star', name: 'Starfall', x: -230, z: -120, r: 80, kind: 'star' },
+  { id: 'halcyon', name: 'Halcyon Works', x: 290, z: -130, r: 76, kind: 'reactor' },
+  { id: 'prism', name: 'Prism Hollow', x: -430, z: -260, r: 66, kind: 'prism' },
+  { id: 'topsy', name: 'Topsy Turvy', x: -230, z: 610, r: 66, kind: 'topsy' },
+];
 /** Places that lie close together go by one name, the best known of them: a town before anywhere, then somewhere with a look of its own. */
 export interface Area { name: string; x: number; z: number; big: boolean; of: Poi[] }
-const TOWNS = ['town', 'city', 'harbour'], KNOWN = ['fair', 'souk', 'frost', 'keep', 'star', 'court', 'marsh', 'ruin', 'light', 'cove'];
+const TOWNS = ['cog', 'city', 'star', 'forge', 'frost', 'souk', 'marsh', 'tree'], KNOWN = ['fair', 'souk', 'frost', 'keep', 'star', 'court', 'marsh', 'ruin', 'light', 'cove'];
 export const AREAS: Area[] = (() => {
   const rank = (p: Poi) => (TOWNS.includes(p.kind) ? 3 : KNOWN.includes(p.kind) ? 2 : 1), D = (a: Poi, b: Poi) => Math.hypot(a.x - b.x, a.z - b.z);
   const cl = POIS.map((p) => [p]), pairs: [number, Poi, Poi][] = [];
   POIS.forEach((a, i) => POIS.forEach((b, j) => j > i && pairs.push([D(a, b), a, b])));
   // nearest neighbours first; never two towns under one name, never more than three places, never a district too wide to call one place
   for (const [d, a, b] of pairs.sort((p, q) => p[0] - q[0])) {
-    if (d > 215) break;
+    if (d > 90) break;
     const A = cl.find((c) => c.includes(a))!, C = cl.find((c) => c.includes(b))!, U = [...A, ...C];
     if (A === C || U.length > 3 || U.filter((p) => rank(p) === 3).length > 1 || U.some((p) => U.some((q) => D(p, q) > 330))) continue;
     cl.splice(cl.indexOf(C), 1);
@@ -126,32 +109,26 @@ export function areaAt(x: number, z: number): Area | null {
   return null;
 }
 /** where the tarn lies: beside Thornmere, as it always has */
-const TARN = [Math.round(-136 * K) + 71, Math.round(268 * K) - 40];
+const TARN = [-102, 306];
 const ROADS: [string, string][] = [
-  ['quay', 'copper'], ['quay', 'tarn'], ['quay', 'slip'], ['copper', 'kiln'], ['copper', 'mill'], ['copper', 'priory'],
-  ['mill', 'heather'], ['mill', 'tarn'], ['heather', 'priory'], ['priory', 'pine'], ['kiln', 'gannet'], ['kiln', 'slip'], ['copper', 'pine'],
-  ['fair', 'copper'], ['fair', 'slip'], ['fair', 'kiln'], ['bright', 'kiln'], ['bright', 'gannet'], ['frost', 'pine'], ['frost', 'bright'], ['grey', 'pine'], ['grey', 'priory'],
-  ['moss', 'priory'], ['moss', 'heather'], ['petal', 'mill'], ['petal', 'heather'], ['saffron', 'mill'], ['saffron', 'tarn'],
-  ['ford', 'copper'], ['ford', 'mill'], ['ford', 'tarn'], ['holt', 'copper'], ['holt', 'priory'], ['holt', 'pine'], ['reach', 'gannet'], ['reach', 'slip'], ['reach', 'fair'],
-  ['fell', 'copper'], ['fell', 'kiln'], ['fell', 'holt'], ['marrow', 'copper'], ['marrow', 'fair'], ['marrow', 'lark'], ['rope', 'quay'], ['rope', 'fair'], ['rope', 'lark'], ['cinder', 'star'], ['cinder', 'mill'], ['cinder', 'heather'], ['cinder', 'petal'],
-  ['brack', 'moss'], ['brack', 'priory'], ['brack', 'grey'], ['rook', 'grey'], ['rook', 'priory'], ['rook', 'pine'], ['rook', 'holt'], ['quarry', 'kiln'], ['quarry', 'bright'], ['quarry', 'gannet'], ['dust', 'mill'], ['dust', 'saffron'], ['dust', 'tarn'],
-  ['wreck', 'heather'], ['wreck', 'petal'], ['wreck', 'moss'], ['gull', 'quay'], ['gull', 'slip'], ['gull', 'fair'], ['lark', 'ford'], ['lark', 'tarn'], ['lark', 'copper'],
-  ['wester', 'mill'], ['wester', 'petal'], ['wester', 'saffron'], ['cold', 'pine'], ['cold', 'frost'], ['cold', 'grey'], ['salt', 'tarn'], ['salt', 'quay'], ['salt', 'saffron'],
+  ['quay', 'fair'], ['quay', 'tarn'], ['quay', 'topsy'], ['quay', 'slip'], ['fair', 'copper'], ['fair', 'slip'], ['fair', 'kiln'], ['copper', 'tarn'], ['copper', 'mill'], ['copper', 'star'], ['copper', 'halcyon'], ['copper', 'pine'],
+  ['tarn', 'mill'], ['tarn', 'topsy'], ['topsy', 'saffron'], ['saffron', 'mill'], ['mill', 'petal'], ['mill', 'star'], ['petal', 'prism'], ['star', 'prism'], ['star', 'priory'], ['prism', 'moss'], ['prism', 'priory'], ['priory', 'moss'], ['priory', 'pine'], ['priory', 'grey'], ['grey', 'pine'],
+  ['pine', 'frost'], ['pine', 'halcyon'], ['halcyon', 'bright'], ['halcyon', 'kiln'], ['bright', 'frost'], ['bright', 'gannet'], ['gannet', 'kiln'], ['slip', 'kiln'], ['petal', 'saffron'],
 ];
 /** running water: where it rises, what it passes, and where it meets the sea (or the tarn, or the fen) */
 const BROOKS: { name: string; sea?: boolean; w: [number, number]; via: [number, number][] }[] = [
-  { name: 'Otter Beck', w: [1.7, 3.1], via: [[118, -186], [20, -120], [-84, -40], [-112, 108], [-80, 192]] },
+  { name: 'Otter Beck', w: [1.7, 3.1], via: [[96, -214], [84, -110], [-66, -72], [-92, 60], [-80, 192]] },
   { name: 'Tarn Water', sea: true, w: [4.4, 6.4], via: [[-62, 258], [-86, 340], [-66, 440], [-70, 610]] },
   { name: 'Frost Burn', w: [1.6, 2.8], via: [[262, -372], [270, -450], [240, -600]] },
   { name: 'Priory Brook', w: [1.5, 2.6], via: [[-196, -288], [-250, -330], [-304, -352]] },
-  { name: 'Wester Burn', w: [1.6, 3], via: [[-340, 16], [-420, 64], [-502, 92], [-620, 112]] },
-  { name: 'Kiln Stream', w: [1.7, 3.3], via: [[246, -156], [238, -40], [236, 64], [252, 170], [262, 300], [248, 420], [240, 610]] },
+  { name: 'Wester Burn', w: [1.6, 3], via: [[-352, 30], [-400, 72], [-502, 92], [-620, 112]] },
+  { name: 'Kiln Stream', w: [1.7, 3.3], via: [[290, -110], [292, -10], [222, 60], [226, 160], [246, 300], [240, 420], [232, 610]] },
 ];
 for (const b of BROOKS) b.via = b.via.map(([x, z]) => (Math.hypot(x + 65, z - 228) < 80 ? [x + 65 + TARN[0], z - 228 + TARN[1]] : [x * K, z * K]));
 export interface Stream { name: string; sea: boolean; /** every two metres: where, the water's level, and half its width */ pts: { x: number; z: number; y: number; w: number }[] }
 /** ground that isn't green: what it is, where, and how far out it starts to give way and is gone */
-export type Land = 'snow' | 'desert' | 'marsh' | 'petal' | 'ash';
-const LANDS: [Land, number, number, number, number][] = ([['snow', 298, -290, 110, 172], ['desert', -408, 322, 97, 159], ['marsh', -358, -385, 67, 120], ['petal', -502, -25, 64, 115], ['ash', -150, -80, 30, 58]] as [Land, number, number, number, number][]).map(([k, x, z, a, b]) => (k === 'ash' ? [k, Math.round(x * K), Math.round(z * K), a, b] : [k, x * K, z * K, a * K, b * K]));
+export type Land = 'snow' | 'desert' | 'marsh' | 'petal' | 'ash' | 'burn' | 'prism' | 'candy' | 'elder' | 'autumn';
+const LANDS: [Land, number, number, number, number][] = [['snow', 480, -430, 200, 275], ['desert', -550, 440, 170, 235], ['marsh', -500, -520, 112, 175], ['petal', -640, -30, 125, 195], ['ash', -230, -120, 58, 96], ['burn', 450, 190, 122, 172], ['prism', -430, -260, 66, 112], ['candy', 240, 330, 84, 122], ['elder', 150, -500, 110, 175], ['autumn', -90, -620, 130, 230]];
 
 export interface Style {
   walls: string[];
@@ -164,6 +141,7 @@ export interface Style {
   win?: number;
 }
 const PLASTER = [0xf3e2c4, 0xe9d3b0, 0xf6ece0, 0xd8e2dc, 0xf0c9a4, 0xe8b7a0];
+const ALIKE: Record<string, string> = { cog: 'town', star: 'hamlet', forge: 'works', colossus: 'ruin', tree: 'lodge', levi: 'yard', reactor: 'city', prism: 'star', topsy: 'hamlet', suburb: 'hamlet' };
 const STYLES: Record<string, Style> = {
   harbour: { walls: ['planks', 'plaster'], base: 'stone', roof: 'tiles', floor: 'planks', tints: [0x7fb7be, 0xf1e6d0, 0xe98a6d, 0xf0c765, 0xd9e6e4, 0x93b58a], roofTints: [0xb5573c, 0x8d4a3c, 0x55707c] },
   town: { walls: ['plaster', 'brick'], base: 'brick', roof: 'ribs', floor: 'planks', tints: PLASTER, roofTints: [0x5fae98, 0x4f9c8c, 0x78b9a0, 0xc07a4a] },
@@ -200,6 +178,15 @@ export class Island {
   readonly props: PropSpec[] = [];
   readonly chests: Spot[] = [];
   readonly loot: Spot[] = [];
+  /** columns of wind, water falling off the edge of things, fire lying in the open, where things weigh less, and what stops a body but isn't seen */
+  readonly lifts: Lift[] = [];
+  readonly falls: Fall[] = [];
+  readonly lava: Pool[] = [];
+  /** great lamps, sweeping round */
+  readonly beams: { x: number; y: number; z: number }[] = [];
+  readonly flows: { x: number; y: number; z: number }[][] = [];
+  readonly floaty: Pool[] = [];
+  readonly blocks: number[][] = [];
   readonly roads: { x: number; z: number }[][] = [];
   readonly streams: Stream[] = [];
   /** water above the sea: its level by the metre, fifty to the metre (-32768: dry) */
@@ -236,6 +223,7 @@ export class Island {
     this.roadD = null;
     this.paint();
     this.wild();
+    this.spread();
     this.homes();
     this.lanes();
     this.services();
@@ -273,7 +261,14 @@ export class Island {
     // a second white top behind Frostholm; long dunes; the fen, all but level with the sea; the hole the star made
     if (L.snow) h += L.snow * Math.exp(-((X - 278) ** 2 + (Z + 398) ** 2) / (2 * 58 ** 2)) * 30;
     if (L.desert) h = lerp(h, 7 + (1 - Math.abs(Math.sin(x * 0.045 + z * 0.02 + fbm(x / 60, z / 60, 2, 71) * 5))) * 6 + fbm(x / 80, z / 80, 2, 72) * 5, L.desert);
-    if (L.ash) { const d = Math.hypot(x - LANDS[4][1], z - LANDS[4][2]) + (noise(x / 9, z / 9, 74) - 0.5) * 5; h += 5 * Math.exp(-((d - 36) ** 2) / 60) - 9 * (1 - sstep(8, 33, d)); }
+    if (L.ash) { const d = Math.hypot(x - -230, z - -120) + (noise(x / 9, z / 9, 74) - 0.5) * 5; h += 6 * Math.exp(-((d - 60) ** 2) / 130) - 15 * (1 - sstep(12, 56, d)); }
+    // the fire hill: a long slope, a rim, and a floor for the lava to lie on
+    if (L.burn) {
+      const d = Math.hypot(x - 450, z - 190) + (noise(x / 26, z / 26, 75) - 0.5) * 9 * sstep(20, 60, Math.hypot(x - 450, z - 190)), t = clamp((d - 31) / 118);
+      const cone = d < 31 ? lerp(56, 71, sstep(20, 31, d)) : 11 + 60 * (1 - t) ** 1.9 + (ridge(x / 34, z / 34, 3, 76) - 0.5) * 7 * Math.sin(t * Math.PI);
+      h = lerp(h, cone, L.burn);
+    }
+    if (L.candy) h = lerp(h, 9 + Math.sin(x * 0.05) * Math.cos(z * 0.05) * 1.6, L.candy * 0.8);
     // Thornmere's tarn, and the flats it drains across
     const tarn = Math.exp(-((x - TARN[0]) ** 2 * 0.8 + (z - TARN[1]) ** 2) / (2 * 31 ** 2));
     h = lerp(h, -4.5, sstep(0.18, 0.72, tarn + (noise(x / 16, z / 16, 31) - 0.5) * 0.12));
@@ -301,9 +296,9 @@ export class Island {
       }
     // the places stand on easier ground
     for (const p of POIS) {
-      if (p.kind === 'star') continue;
+      if (p.kind === 'star' || p.kind === 'forge') continue;
       const m = this.heightAt(p.x, p.z), R = p.r * 1.5;
-      const want = p.kind === 'marsh' ? 0.7 : p.kind === 'harbour' || p.kind === 'yard' ? Math.max(3.4, Math.min(m, 5)) : Math.max(4.2, m);
+      const want = p.kind === 'marsh' ? 0.7 : p.kind === 'harbour' || p.kind === 'levi' ? Math.max(3.4, Math.min(m, 5)) : Math.max(4.2, m);
       this.each(p.x - R, p.z - R, p.x + R, p.z + R, (x, z, i) => {
         const d = Math.hypot(x - p.x, z - p.z);
         const w = (1 - sstep(p.r * 0.72, R, d)) * (this.h[i] < -1 && p.kind !== 'light' ? 0 : 1);
@@ -328,7 +323,11 @@ export class Island {
         }
         pts.push({ x, z, y: Math.max(2.2, this.heightAt(x, z)) });
       }
-      for (let k = 0; k < 14; k++) for (let i = 1; i < n2; i++) pts[i].y = (pts[i - 1].y + pts[i].y * 2 + pts[i + 1].y) / 4;
+      for (let k = 0; k < 14; k++) for (let i = 1; i < pts.length - 1; i++) pts[i].y = (pts[i - 1].y + pts[i].y * 2 + pts[i + 1].y) / 4;
+      for (const [P, end] of [[A, 0], [B, 1]] as [Poi, number][]) {
+        const keep = P.kind === 'forge' ? 122 : P.kind === 'star' ? 74 : 0;
+        while (keep && pts.length > 12 && Math.hypot(pts[end ? pts.length - 1 : 0].x - P.x, pts[end ? pts.length - 1 : 0].z - P.z) < keep) end ? pts.pop() : pts.shift();
+      }
       this.roads.push(pts);
     }
     const acc = new Float32Array(N * N), wt = new Float32Array(N * N);
@@ -419,7 +418,8 @@ export class Island {
     const TREE = new Set(['oak', 'pine', 'birch', 'cherry', 'palm', 'mangrove']);
     for (let n = this.props.length - 1; n >= 0; n--) {
       const p = this.props[n], def = PROPS[p.t];
-      if (!TREE.has(p.t) && (!def || !def.col.length || def.r > 2.7 || def.hp > 1e6)) continue;
+      // (homes() has seen to what stands indoors: every door kept clear, and the whole floor walked)
+      if (p.on?.startsWith('f,') || (!TREE.has(p.t) && (!def || !def.col.length || def.r > 2.7 || def.hp > 1e6))) continue;
       const reach = TREE.has(p.t) ? 1.1 : 0.55 + Math.min(1.1, Math.max(...def.col.map((c) => Math.max(Math.abs(c[1]) + c[4], Math.abs(c[3]) + (c[6] ?? c[4])))) * p.s);
       let hit = false;
       for (let a = -4; a <= 4 && !hit; a += 4) for (let b = -4; b <= 4 && !hit; b += 4) for (const d of grid.get(key(p.x + a, p.z + b)) ?? []) if (Math.abs(d[1] - p.y) < 1.6 && Math.hypot(d[0] - p.x, d[2] - p.z) < reach) { hit = true; break; }
@@ -551,7 +551,7 @@ export class Island {
 
   // ------------------------------------------------------------------------------- buildings
   private bid = 0;
-  private put(kind: PieceKind, i: number, j: number, k: number, rot: number, skin: string, v: string, tint: number, side = 0) {
+  put(kind: PieceKind, i: number, j: number, k: number, rot: number, skin: string, v: string, tint: number, side = 0) {
     this.pieces.push({ kind, i, j, k, rot, skin, v, tint, side, b: this.bid });
   }
 
@@ -566,7 +566,7 @@ export class Island {
     }
     return null;
   }
-  private fits(i: number, k: number, w: number, d: number, gap: number): boolean {
+  fits(i: number, k: number, w: number, d: number, gap: number): boolean {
     let lo = 1e9, hi = -1e9;
     for (let b = k - gap; b < k + d + gap; b++)
       for (let a = i - gap; a < i + w + gap; a++) {
@@ -586,7 +586,7 @@ export class Island {
   }
 
   /** raise a building from a drawn plan (plans.ts), turned to face the street and sometimes mirrored */
-  private house(at: { i: number; k: number; j: number }, w: number, d: number, floors: number, st: Style, opt: { shop?: boolean; flat?: boolean; open?: boolean; face?: number; /** a flat top nobody goes up to */ lid?: boolean } = {}) {
+  house(at: { i: number; k: number; j: number }, w: number, d: number, floors: number, st: Style, opt: { shop?: boolean; flat?: boolean; open?: boolean; face?: number; /** a flat top nobody goes up to */ lid?: boolean } = {}) {
     const r = this.r, { i, k, j } = at, face = opt.face ?? Math.floor(r() * 4), turned = face > 1, pw = turned ? d : w, pd = turned ? w : d, size = `${pw}x${pd}`;
     const tall = floors > 1 || !!opt.flat;
     this.bid++;
@@ -626,7 +626,7 @@ export class Island {
       for (let q = 0; q < pd; q++) for (let c = 0; c < pw; c++) {
         const l = at2(f, c, q), hole = !!from && from[0] === c && from[1] === q, [a, b] = C(c, q);
         if (l === '.' || l === '*') continue;
-        const wet = l === 'K' || l === 'T' || l === 'V';
+        const wet = l === 'K' || l === 'T' || l === 'V' || l === 'U' || l === 'Y';
         if (!hole) this.put('floor', a, j + f, b, 0, f === 0 && st.floor !== 'planks' ? st.floor : l === 'G' || wet ? 'stone' : 'planks', 'solid', l === 'G' ? 0xcfc6b4 : wet ? 0xe9e2d2 : l === 'P' ? 0xb9a78a : 0xc79a66);
         cells.push({ a, b, l, hole, up: !!S && S[0] === c && S[1] === q });
       }
@@ -678,8 +678,8 @@ export class Island {
         const way = f === 0 ? plan.ways.find((e) => e[0] === c && e[1] === q && e[2] === name) : undefined, along = dx ? q : c, win = st.win ?? 0.62;
         let v = 'solid';
         if (way) (v = way[3] ?? 'door'), doors.add(`${c},${q}`);
-        else if (f === 0 && (l === 'W' || l === 'M') && name === 'N') v = 'shop';
-        else if (onStair(c, q) || l === 'T' || l === 'V') v = l === 'V' && win > 0.8 ? 'window' : 'solid';
+        else if (f === 0 && (l === 'W' || l === 'M' || l === 'I') && name === 'N') v = 'shop';
+        else if (onStair(c, q) || l === 'T' || l === 'V' || l === 'U') v = l === 'V' && win > 0.8 ? 'window' : 'solid';
         else if (name === 'N' ? win > 0.3 || along % 2 === odd : win > 0.8 || (along + (dx ? 1 : 0)) % 2 === odd) v = 'window';
         wall(f, c, q, dx, dz, skin, v, t, false);
       }
@@ -760,7 +760,7 @@ export class Island {
   }
   /** chests and loot: never in a doorway or at the foot of the stairs; the good things are upstairs and at the back */
   private stash(R: Room, high: boolean) {
-    const r = this.r, y = R.j * H, worth: Record<string, number> = { V: 0.5, A: 0.6, S: 0.34, B: 0.22, C: 0.22, E: 0.26, F: 0.22, P: 0.3, W: 0.2, M: 0.2, G: 0.14, K: 0.12, D: 0.16, L: 0.1, T: 0.1, H: 0 };
+    const r = this.r, y = R.j * H, worth: Record<string, number> = { V: 0.5, A: 0.6, S: 0.34, B: 0.22, C: 0.22, E: 0.26, F: 0.22, P: 0.3, W: 0.2, M: 0.2, G: 0.14, K: 0.12, D: 0.16, L: 0.1, T: 0.1, H: 0, N: 0.24, Q: 0.24, J: 0.3, O: 0.14, I: 0.16, U: 0.42, Y: 0.2 };
     const seen = new Set<string>();
     for (const c of R.cells) {
       if (c.hole || c.up || R.keep.has(`${c.a},${c.b}`)) continue;
@@ -774,7 +774,64 @@ export class Island {
       } else if (q < p + 0.34) this.spot(this.loot, X2(c.a) + 2, y, X2(c.b) + 2, 0);
     }
   }
-  private spot(list: Spot[], x: number, y: number, z: number, yaw: number) {
+  /**
+   * The chests evened out: no heap of them anywhere, one at least in every building that has a room for it, and out in the open
+   * wherever it would otherwise be a long walk to the next.
+   */
+  private spread() {
+    const r = rng(9241), near = (x: number, z: number, d: number) => { let n = 0; for (const c of this.chests) if ((c.x - x) ** 2 + (c.z - z) ** 2 < d * d) n++; return n; };
+    // where they stand thickest, some become something lying on the floor instead
+    const keep: Spot[] = [], all = this.chests.splice(0);
+    for (const c of all) { let n = 0, tight = false; for (const q of keep) { const d = Math.hypot(q.x - c.x, q.z - c.z); if (d < 26 && Math.abs(q.y - c.y) < 7) n++; if (d < 7 && Math.abs(q.y - c.y) < 5) tight = true; } n >= 4 || tight ? this.loot.push({ ...c, yaw: 0 }) : keep.push(c); }
+    this.chests.push(...keep);
+    // indoors
+    const homes = new Map<string, Room[]>();
+    for (const R of this.rooms) if (!R.roof) { const k = R.i + ',' + R.k; (homes.get(k) ?? homes.set(k, []).get(k)!).push(R); }
+    const like: Record<string, number> = { V: 3, U: 3, A: 3, J: 2.4, S: 2.4, Q: 2.2, N: 2, B: 2, C: 2, E: 2, F: 2, Y: 1.6, T: 0.6, H: 0.1 };
+    for (const L of homes.values()) {
+      const cells = L.reduce((n, R) => n + R.cells.length, 0), x0 = X2(L[0].i), z0 = X2(L[0].k), x1 = x0 + L[0].w * G, z1 = z0 + L[0].d * G, has = this.chests.filter((c) => c.x > x0 && c.x < x1 && c.z > z0 && c.z < z1);
+      const want = Math.min(4, 1 + Math.floor(cells / 24)), at: { R: Room; c: Room['cells'][0]; k: number }[] = [];
+      for (const R of L) for (const c of R.cells) if (!c.hole && !c.up && c.l !== 'P' && !R.keep.has(`${c.a},${c.b}`)) at.push({ R, c, k: (like[c.l] ?? 1) * (0.5 + r()) + R.f * 0.4 });
+      at.sort((a, b) => b.k - a.k);
+      for (const { R, c } of at) {
+        if (has.length >= want) break;
+        const y = R.j * H, x = X2(c.a) + 2, z = X2(c.b) + 2;
+        if (has.some((q) => Math.hypot(q.x - x, q.z - z) < (Math.abs(q.y - y) < 1 ? 9 : 5)) || near(x, z, 26) >= (has.length ? 5 : 8)) continue;
+        const e = [[0, -1, 0], [0, 1, Math.PI], [-1, 0, Math.PI / 2], [1, 0, -Math.PI / 2]].filter(([a, b]) => !R.cells.some((o) => o.a === c.a + a && o.b === c.b + b)), [a, b, yaw] = e.length ? pick(r, e) : [0, 0, 0], s = { x: x + a * 1.25, y, z: z + b * 1.25, yaw };
+        for (let n = this.loot.length; n--; ) { const q = this.loot[n]; if (Math.abs(q.y - y) < 1 && Math.abs(q.x - x) < 2 && Math.abs(q.z - z) < 2) this.loot.splice(n, 1); }
+        this.chests.push(s), has.push(s);
+      }
+    }
+    // and out of doors, on the driest, flattest spot about
+    const grid = new Map<number, PropSpec[]>(), key = (x: number, z: number) => Math.floor((x + HALF) / 8) * 1000 + Math.floor((z + HALF) / 8);
+    for (const p of this.props) { const k = key(p.x, p.z); (grid.get(k) ?? grid.set(k, []).get(k)!).push(p); }
+    const free = (x: number, z: number) => { for (let a = -8; a <= 8; a += 8) for (let b = -8; b <= 8; b += 8) for (const p of grid.get(key(x + a, z + b)) ?? []) if (Math.hypot(p.x - x, p.z - z) < (p.t === 'bloom' ? 0.8 : 2.6)) return false; return true; };
+    const at: [number, number][] = [];
+    for (let x = -HALF + 40; x < HALF - 40; x += 14) for (let z = -HALF + 40; z < HALF - 40; z += 14) at.push([x + (r() - 0.5) * 10, z + (r() - 0.5) * 10]);
+    for (let n = at.length; n-- > 1; ) { const k = Math.floor(r() * (n + 1)); [at[n], at[k]] = [at[k], at[n]]; }
+    for (const [x, z] of at) {
+      const h = this.heightAt(x, z);
+      if (h < 1.8 || this.slopeAt(x, z) > 0.42 || !this.cellFree(x, z, 1) || near(x, z, 58) || !free(x, z)) continue;
+      const yaw = Math.floor(r() * 4) * (Math.PI / 2), s = Math.sin(yaw), c = Math.cos(yaw);
+      this.spot(this.chests, x, h, z, yaw);
+      // somebody's things beside it, so it's a find and not a box in a field
+      const u = r() < 0.5 ? 1.5 : -1.5, px = x + c * u, pz = z - s * u;
+      if (free(px, pz) && Math.abs(this.heightAt(px, pz) - h) < 0.35) this.prop(pick(r, ['crates', 'sacks', 'casks', 'trunk']), px, Math.min(h, this.heightAt(px, pz)) - 0.04, pz, yaw, 1, pick(r, [0xb98653, 0xa9744a, 0x8a5a3c]));
+      if (r() < 0.6) { const a = r() * 6.28, lx = x + Math.cos(a) * 4, lz = z + Math.sin(a) * 4; if (this.cellFree(lx, lz, 0) && free(lx, lz)) this.spot(this.loot, lx, this.heightAt(lx, lz), lz, 0); }
+    }
+    // no realm goes short: whoever lands there should find enough to fight with
+    for (const p of POIS) {
+      const R = p.r * 1.05, want = Math.round(p.r * 0.34);
+      let has = 0; for (const c of this.chests) if (Math.hypot(c.x - p.x, c.z - p.z) < R) has++;
+      for (let t = 0; t < 500 && has < want; t++) {
+        const a = r() * 6.28, q = R * Math.sqrt(0.02 + 0.98 * r()), x = p.x + Math.cos(a) * q, z = p.z + Math.sin(a) * q, h = this.heightAt(x, z);
+        if (h < 1.2 || this.slopeAt(x, z) > 0.45 || !this.cellFree(x, z, 0) || near(x, z, t < 300 ? 15 : 10) || !free(x, z) || this.lifts.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + 1.5) || this.lava.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + 8) || this.flows.some((L) => L.some((e) => Math.hypot(e.x - x, e.z - z) < 4))) continue;
+        this.spot(this.chests, x, h, z, Math.floor(r() * 4) * (Math.PI / 2)); has++;
+        const lx = x + Math.cos(a) * 5, lz = z + Math.sin(a) * 5; if (this.cellFree(lx, lz, 0) && free(lx, lz)) this.spot(this.loot, lx, this.heightAt(lx, lz), lz, 0);
+      }
+    }
+  }
+  spot(list: Spot[], x: number, y: number, z: number, yaw: number) {
     list.push({ x, y, z, yaw });
   }
   private prop(t: string, x: number, y: number | null, z: number, yaw: number, s: number, tint = 0xffffff) {
@@ -789,7 +846,7 @@ export class Island {
   private places() {
     const r = this.r;
     for (const p of POIS) {
-      const st = STYLES[p.kind];
+      const st = STYLES[p.kind] ?? STYLES[ALIKE[p.kind]];
       this.now = p.kind;
       const build = (n: number, w: [number, number], d: [number, number], fl: [number, number], opt: Parameters<Island['house']>[5] & { gap?: number; rmin?: number } = {}) => {
         for (let q = 0; q < n; q++) {
@@ -819,19 +876,33 @@ export class Island {
         for (let q = 0; q < 12; q++) this.scatterProp(p, pick(r, ['crate', 'barrel', 'net', 'crate']), 8, 50, [0xb98653, 0xa9744a]);
       } else if (p.kind === 'farm') {
         const m = p.id === 'mill' ? 3 : 1;
-        for (let q = 0; q < m; q++) {
-          const at = this.room(p, 3, 3, 2, 8);
-          if (at) this.prop('mill', (at.i + 1.5) * G - HALF, at.j * H - 0.06, (at.k + 1.5) * G - HALF, r() * 6, 1, 0xf3ead8), this.spot(this.chests, (at.i + 1.5) * G - HALF + 4.4, at.j * H - 0.06, (at.k + 1.5) * G - HALF, 1.57);
+        for (const [x, z, s] of [[-34, -26, 1], [30, -34, 1.15], [2, 42, 0.95]]) {
+          const at = this.claimAt(p.x + x, p.z + z, 4, 4), y = at.j * H - 0.06;
+          this.prop('towermill', p.x + x, y, p.z + z, 0, s, 0xffffff); this.props.push({ t: 'millsail', x: p.x + x, y: y + 18 * s, z: p.z + z + 6.9 * s, yaw: 0, s, tint: 0xffffff });
+          this.lifts.push({ x: p.x + x, z: p.z + z, r: 1.6, y0: y, y1: y + 9.6 * s }); this.spot(this.chests, p.x + x + 5 * s, y + 7.4 * s + 0.02, p.z + z + 4 * s, 0); this.spot(this.loot, p.x + x, y + 0.12, p.z + z + 3, 0);
         }
-        build(2, [4, 4], [4, 6], [2, 2], { open: true, gap: 2 });
-        build(5, [2, 3], [2, 3], [1, 2]);
+        for (const [x, z] of [[-10, -12], [-2, -14], [-6, -5], [44, 6], [50, 12]]) { const at = this.claimAt(p.x + x, p.z + z, 2, 2); this.prop('silo', p.x + x, at.j * H - 0.06, p.z + z, 0, 1); }
+        build(3, [4, 4], [5, 6], [2, 2], { open: true, gap: 2 });
+        build(5, [3, 3], [2, 3], [1, 2]);
         for (let q = 0; q < 16; q++) this.scatterProp(p, pick(r, ['hay', 'hay', 'cart', 'crate', 'barrel']), 8, 62, [0xd9b45c]);
-      } else if (p.kind === 'light') {
-        const at = this.claimAt(p.x + 6, p.z - 4, 4, 4);
-        this.prop('lighthouse', p.x + 6, at.j * H - 0.06, p.z - 4, 0, 1);
-        this.spot(this.chests, p.x + 6, at.j * H - 0.06, p.z + 4.5, 0);
-        build(4, [2, 3], [2, 3], [1, 2]);
-        for (let q = 0; q < 5; q++) this.scatterProp(p, pick(r, ['crate', 'barrel', 'boat']), 10, 34, [0xb98653]);
+      } else if (p.kind === 'suburb') {
+        // a street with a bend in it, houses down both sides, lawns in front
+        for (const [row, z] of [[0, -30], [1, 0], [2, 32]]) for (let n = -3; n <= 3; n++) {
+          if (row === 1 && Math.abs(n) < 1) continue;
+          const w = n % 2 ? 3 : 4, i = Math.round((p.x + n * 17 + (row - 1) * 4 + HALF) / G - w / 2), k = Math.round((p.z + z + HALF) / G - 1.5);
+          if (!this.fits(i, k, w, 3, 0)) continue;
+          this.house(this.claim(i, k, w, 3), w, 3, (n + row) % 3 ? 2 : 1, { ...st, roof: 'tiles' }, { face: row === 2 ? 0 : 1 });
+        }
+        { const c = this.claimAt(p.x, p.z, 3, 3); this.prop('fountain', p.x, c.j * H - 0.06, p.z, 0, 0.8); }
+        this.jetty(TARN[0] - 19, TARN[1] - 28);
+      } else if (p.kind in REALMS) {
+        raise(this, p, st, r);
+        if (p.kind === 'light') build(3, [2, 3], [2, 3], [1, 2], { rmin: 18 });
+        if (p.kind === 'souk') build(5, [3, 4], [3, 4], [2, 3], { flat: true, shop: true, rmin: 52 });
+        if (p.kind === 'court') build(6, [3, 4], [3, 3], [1, 1], { rmin: 34 });
+        if (p.kind === 'levi') build(3, [3, 4], [4, 5], [1, 2], { open: true, rmin: 40 });
+        if (p.kind === 'colossus') build(3, [2, 3], [2, 3], [1, 1], { rmin: 48 });
+        if (p.kind === 'star') this.fallen = p;
       } else if (p.kind === 'works') {
         build(2, [4, 4], [6, 7], [2, 2], { open: true, flat: true });
         build(3, [3, 4], [3, 4], [1, 2], { flat: true });
@@ -913,7 +984,7 @@ export class Island {
     this.now = 'croft';
     // a few lone crofts and watchtowers out between the places
     let made = 0;
-    for (let t = 0; t < 1500 && made < 38; t++) {
+    for (let t = 0; t < 1500 && made < 18; t++) {
       const x = (r() - 0.5) * 1075, z = (r() - 0.5) * 1075;
       if (Object.values(this.lands(x, z)).some((v) => v > 0.3) || POIS.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + 34) || this.heightAt(x, z) < 4) continue;
       const fake: Poi = { id: '', name: '', x, z, r: 4, kind: '' };
@@ -954,9 +1025,15 @@ export class Island {
     this.town = [at.i, at.k];
     const road = (a: number) => a === 8 || a === 9 || a === 16 || a === 17;
     for (let b = 0; b < n; b += 2) for (let a = 0; a < n; a += 2) { const u = road(a), v = road(b); this.prop(u && v ? 'crossing' : u || v ? 'street' : 'paving', X(a + 1), y, Z(b + 1), v && !u ? Math.PI / 2 : 0, 1); }
-    this.prop('beam', X(13), y, Z(13), 0, 1);
-    for (const [a, b] of [[10.8, 10.8], [15.2, 15.2]]) this.spot(this.chests, X(a), y + 0.06, Z(b), a < 13 ? Math.PI * 0.25 : -Math.PI * 0.75);
-    const lots: [number, number, number, number, number][] = [[1, 1, 5, 5, 5], [1, 11, 5, 4, 4], [1, 19, 5, 5, 3], [11, 1, 4, 5, 3], [11, 19, 4, 5, 6], [19, 1, 5, 5, 4], [19, 11, 5, 4, 5], [19, 19, 5, 5, 3]];
+    // glass towers with terraces, and a lift of wind up the outside of each
+    const tower = (t: string, a: number, b: number, s: number, ups: [number, number, number, number][], tops: [number, number, number][]) => { this.prop(t, X(a), y + 0.06, Z(b), 0, s); for (const [x, z, y0, y1] of ups) this.lifts.push({ x: X(a) + x * s, z: Z(b) + z * s, r: 1.9, y0: y + y0 * s, y1: y + y1 * s }); for (const [x, z, h] of tops) this.spot(r() < 0.6 ? this.chests : this.loot, X(a) + x * s, y + 0.1 + h * s, Z(b) + z * s, 0); };
+    tower('sky1', 13, 13, 0.96, [[14.6, 0, 0, 50], [-10.6, 0, 46, 88], [7.7, 0, 84, 116]], [[10.5, 5, 46], [-10.5, -6, 46], [0, 10.6, 46], [7.6, 4, 84], [-7.6, -3, 84], [4, 4, 112], [5, 0, 0.2]]);
+    tower('sky2', 22, 22, 1, [[12.4, 0, 0, 43], [-9.4, 0, 40, 69]], [[0, 9.2, 40], [0, -7.6, 66], [4, 0, 78]]);
+    tower('sky3', 4, 22, 0.95, [[15.8, 0, 0, 21], [12.4, 0, 18, 35], [9.4, 0, 32, 49], [6.4, 0, 46, 61]], [[12.6, 6, 18], [-12.6, 0, 18], [9.6, 4, 32], [-6.6, 3, 46], [0, 0, 58]]);
+    tower('sky4', 4, 4, 0.9, [[0, 8.8, 0, 47], [18, 0, 0, 59], [-18, 0, 0, 71]], [[0, 0, 45], [11, 0, 56], [-11, 0, 68], [2, 0, 41]]);
+    tower('sky2', 22, 4, 0.72, [[12.6, 0, 0, 44]], [[0, 9.2, 40]]);
+    this.props.push({ t: 'holo', x: X(13), y: y + 34, z: Z(4), yaw: 0, s: 1.2, tint: 0xffffff }, { t: 'holo', x: X(4), y: y + 30, z: Z(13), yaw: 1, s: 0.9, tint: 0xffffff });
+    const lots: [number, number, number, number, number][] = [[1, 11, 5, 4, 4], [11, 1, 4, 5, 3], [11, 19, 4, 5, 6], [19, 11, 5, 4, 5]];
     const glow = [0xff4fa0, 0x35e0ff, 0xffd24a, 0x9a6aff, 0x5aff9a];
     for (const [a, b, w, d, f] of lots) {
       const face = a < 8 ? 3 : a > 16 ? 2 : b < 8 ? 1 : 0, o = { i: at.i + a, k: at.k + b, j: at.j };
@@ -1000,7 +1077,7 @@ export class Island {
     for (let q = 0; q < 14; q++) this.scatterProp(p, 'stonelamp', 8, 42, [0xffffff]);
     for (let q = 0; q < 20; q++) this.scatterProp(p, 'cherry', 12, 48, [0xf6a8c4, 0xf9c3d6, 0xf08fb2, 0xfde0ea]);
   }
-  /** Mosswater: huts on legs above the fen, with boards between them */
+  /** (the old fen village) huts on legs above the fen, with boards between them */
   private marsh(p: Poi, st: Style) {
     const r = this.r, use = (i: number, k: number) => (this.cellUse[k * CELLS + i] = 1), deck = new Set<string>(), huts: { i: number; k: number; w: number; d: number }[] = [], hut = new Set<string>();
     for (let t = 0; t < 400 && huts.length < 9; t++) {
@@ -1032,7 +1109,7 @@ export class Island {
   }
   /** Greywatch Keep: walls you can walk round, a tower at each corner, and the hall */
   private keep(p: Poi, st: Style) {
-    const n = 10, at = this.claimAt(p.x, p.z, n, n), { i, k, j } = at, t = st.tints[0], y = j * H - 0.06, mid = n >> 1;
+    const n = 18, at = this.claimAt(p.x, p.z, n, n), { i, k, j } = at, t = st.tints[0], y = j * H - 0.06, mid = n >> 1;
     const X = (a: number) => (i + a) * G - HALF, Z = (b: number) => (k + b) * G - HALF;
     for (let a = 0; a < n; a++) for (let f = 0; f < 3; f++) {
       const gate = f === 0 && (a === mid || a === mid - 1), v = f === 2 ? 'crenel' : gate ? 'arch' : f === 1 && a % 3 === 1 ? 'window' : 'solid';
@@ -1045,12 +1122,15 @@ export class Island {
     for (let a = 0; a < n; a++) for (const [x, z] of [[a, 0], [a, n - 1], [0, a], [n - 1, a]]) this.put('floor', i + x, j + 2, k + z, 0, 'stone', 'solid', 0xc9c3b2);
     for (const [x, s] of [[1, 1], [n - 2, 3]]) { const g = s === 1 ? 1 : -1; this.put('ramp', i + x, j, k + n - 2, s, 'stone', 'stair', 0xc9c3b2); this.put('ramp', i + x + g, j + 1, k + n - 2, s, 'stone', 'stair', 0xc9c3b2); this.put('floor', i + x + g * 2, j + 2, k + n - 2, 0, 'stone', 'solid', 0xc9c3b2); }
     for (const a of [0, n]) for (const b of [0, n]) this.prop('turret', X(a), y, Z(b), 0, 1, a === b ? 0x5a4a6a : 0x4d6474);
-    this.house({ i: i + 3, k: k + 2, j }, 4, 4, 3, st, { flat: true, face: 1 });
-    for (const [a, b, yaw, on] of [[3.5, 6.04, 0, `w0,${i + 3},${j + 1},${k + 6}`], [6.5, 6.04, 0, `w0,${i + 6},${j + 1},${k + 6}`], [mid - 1.5, n + 0.05, 0, `w0,${i + mid - 2},${j + 1},${k + n}`], [mid + 1.5, n + 0.05, 0, `w0,${i + mid + 1},${j + 1},${k + n}`]] as [number, number, number, string][]) this.props.push({ t: 'banner', x: X(a), y: (j + 1) * H - 0.1, z: Z(b), yaw, s: 1, tint: 0xa8322a, on });
-    for (const [a, b] of [[1.5, 3.5], [8.5, 3.5]]) this.spot(this.chests, X(a), j * H, Z(b), a < 5 ? Math.PI / 2 : -Math.PI / 2);
-    for (const [q, a, b] of [['cannon', 2, 0.6], ['cannon', 7.5, 0.6], ['cannon', 0.6, 5]] as [string, number, number][]) this.props.push({ t: q, x: X(a), y: (j + 2) * H, z: Z(b), yaw: a < 1 ? -Math.PI / 2 : Math.PI, s: 1, tint: 0xffffff, on: `f,${i + Math.floor(a)},${j + 2},${k + Math.floor(b)}` });
-    for (let q = 0; q < 4; q++) this.prop(['dummy', 'dummy', 'barrel', 'crate'][q], X(2.2 + q * 1.8), y + 0.05, Z(7.2), 0, 1, 0xb98653);
-    for (let q = 0; q < 5; q++) this.scatterProp(p, 'pavilion', 27, 42, [0xd9573f, 0x3f5f9c, 0xe6b23e]);
+    this.prop('donjon', X(9), y + 0.02, Z(8), 0, 1);
+    this.lifts.push({ x: X(9), z: Z(8), r: 1.9, y0: y, y1: y + 37 });
+    for (const [h, q] of [[0, 5.6], [8, 5.6], [16, 7.6], [25, 4], [34, 5.4]]) this.spot(this.chests, X(9) + q, y + h + 0.05, Z(8) - (h === 16 ? 3 : q), 0), this.spot(this.loot, X(9) - q, y + h + 0.05, Z(8) + (h === 16 ? 3 : q), 0);
+    // the bailey: a hall and a smithy against the walls, and somewhere to practise
+    this.house({ i: i + 2, k: k + 12, j }, 4, 3, 2, st, { face: 2 }); this.house({ i: i + 12, k: k + 12, j }, 4, 3, 2, st, { face: 3 });
+    for (const [a, yaw] of [[mid - 1.5, 0], [mid + 1.5, 0]]) this.props.push({ t: 'banner', x: X(a), y: (j + 1) * H, z: Z(n) + 0.2, yaw, s: 1, tint: pick(this.r, [0xd9573f, 0x3f5f9c]), on: `w0,${i + Math.floor(a)},${j + 1},${k + n}` });
+    for (const [q, a, b] of [['cannon', 3, 0.6], ['cannon', 9, 0.6], ['cannon', 15, 0.6], ['cannon', 0.6, 6]] as [string, number, number][]) this.props.push({ t: q, x: X(a), y: (j + 2) * H, z: Z(b), yaw: a < 1 ? -Math.PI / 2 : Math.PI, s: 1, tint: 0xffffff, on: `f,${i + Math.floor(a)},${j + 2},${k + Math.floor(b)}` });
+    for (let q = 0; q < 6; q++) this.prop(['dummy', 'dummy', 'barrel', 'crate', 'dummy', 'cart'][q], X(4 + q * 1.9), y + 0.05, Z(15.6 - (q % 2)), 0, 1, 0xb98653);
+    for (let q = 0; q < 5; q++) this.scatterProp(p, 'pavilion', 44, 58, [0xd9573f, 0x3f5f9c, 0xe6b23e]);
   }
   /** Starfall: the hole, what fell in it, rocks that won't come down, and somebody's telescope on the rim */
   private star(p: Poi, st: Style) {
@@ -1069,15 +1149,13 @@ export class Island {
     if (!p) return;
     const y = this.heightAt(p.x, p.z);
     this.put2('meteor', p.x, y, p.z, 0.4, 0xffffff);
-    for (const h of this.hover) this.props.push({ t: 'floatrock', x: h.x, y: y + h.y, z: h.z, yaw: h.x, s: h.s, tint: 0xffffff });
-    const top = this.hover[this.hover.length - 1];
-    this.spot(this.chests, top.x, y + top.y + 0.02, top.z, 0);
-    for (const c of this.chests) if (c.y === 0) c.y = this.heightAt(c.x, c.z);
+    for (const c of this.chests) if (Math.abs(c.y) < 0.05) c.y = this.heightAt(c.x, c.z);
+    for (const L of this.flows) for (const q of L) q.y = this.heightAt(q.x, q.z) + 0.22;
   }
-  private claimAt(x: number, z: number, w: number, d: number) {
+  claimAt(x: number, z: number, w: number, d: number) {
     return this.claim(Math.round((x + HALF) / G - w / 2), Math.round((z + HALF) / G - d / 2), w, d);
   }
-  private scatterProp(p: Poi, t: string, a: number, b: number, tints: number[]) {
+  scatterProp(p: Poi, t: string, a: number, b: number, tints: number[]) {
     this.late.push({ p, t, a, b, tints });
   }
   private pier(p: Poi) {
@@ -1163,18 +1241,24 @@ export class Island {
             }
         }
     const mix3 = (a: number[], b: number[], t: number) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
-    const lush = [104, 142, 52], gold = [164, 150, 74], deep = [66, 106, 56], purple = [142, 92, 130], teal = [82, 132, 78];
+    const lush = [112, 168, 54], gold = [150, 176, 66], deep = [70, 128, 56], purple = [142, 92, 130], teal = [86, 152, 74];
+    // what changes slowly is worked out every four metres and read off between
+    const C = 4, W = SIZE / C + 2, slow = (f: (x: number, z: number) => number) => { const g = new Float32Array(W * W); for (let b = 0; b < W; b++) for (let a = 0; a < W; a++) g[b * W + a] = f(a * C - HALF, b * C - HALF); return (x: number, z: number) => { const u = (x + HALF) / C, v = (z + HALF) / C, i = u | 0, k = v | 0, s = u - i, t = v - k, q = k * W + i; return (g[q] * (1 - s) + g[q + 1] * s) * (1 - t) + (g[q + W] * (1 - s) + g[q + W + 1] * s) * t; }; };
+    const N1 = slow((x, z) => fbm(x / 90, z / 90, 3, 50)), WOOD = slow((x, z) => this.woodland(x, z)), MOOR = slow((x, z) => fbm(x / 60, z / 60, 3, 52)), TEAL = slow((x, z) => fbm(x / 40, z / 40, 2, 53)), streets = POIS.filter((p) => p.kind === 'cog' || p.kind === 'harbour');
     for (let b = 0; b < SIZE; b++)
       for (let a = 0; a < SIZE; a++) {
-        const x = a - HALF + 0.5, z = b - HALF + 0.5, o = (b * SIZE + a) * 4, hh = this.heightAt(x, z), sl = this.slopeAt(x, z);
-        const n1 = fbm(x / 90, z / 90, 3, 50), n2 = fbm(x / 17, z / 17, 3, 51);
+        const x = a - HALF + 0.5, z = b - HALF + 0.5, o = (b * SIZE + a) * 4, hh = this.heightAt(x, z);
+        // (out under the sea there's only sand)
+        if (hh < -6) { this.splat[o + 1] = 255; this.tone[o] = 112; this.tone[o + 1] = 168; this.tone[o + 2] = 54; continue; }
+        const sl = this.slopeAt(x, z);
+        const n1 = N1(x, z), n2 = fbm(x / 17, z / 17, 3, 51);
         // forest floor in the woods, heather on the western moor and the shoulders of the Beacon
-        const wood = this.woodland(x, z);
-        const moor = sstep(0.5, 0.64, fbm(x / 60, z / 60, 3, 52) + 0.16 * sstep(-40, -260, x / K) + 0.14 * sstep(16, 34, hh) - 0.1);
+        const wood = WOOD(x, z);
+        const moor = sstep(0.5, 0.64, MOOR(x, z) + 0.16 * sstep(-40, -260, x / K) + 0.14 * sstep(16, 34, hh) - 0.1);
         let town = 0;
-        for (const p of POIS) {
+        for (const p of streets) {
           const d = Math.hypot(x - p.x, z - p.z) + (n2 - 0.5) * 26;
-          if (p.kind === 'town' || p.kind === 'hamlet') town = Math.max(town, (p.kind === 'town' ? 1 : 0.8) * (1 - sstep(p.r * 0.46, p.r * 0.7, d)));
+          if (p.kind === 'cog') town = Math.max(town, 1 * (1 - sstep(p.r * 0.46, p.r * 0.7, d)));
           else if (p.kind === 'harbour' || p.kind === 'works' || p.kind === 'depot' || p.kind === 'pit') town = Math.max(town, 0.9 * (1 - sstep(p.r * 0.36, p.r * 0.62, d)));
         }
         // (beaches are for the sea: up a river there's only a strip of it at the water's edge)
@@ -1186,9 +1270,9 @@ export class Island {
         this.splat[o + 2] = wood * 255 * (1 - sand) * (1 - brook);
         this.splat[o + 3] = town * (1 - sand) * 255;
         let c = mix3(lush, gold, sstep(0.46, 0.66, n1));
-        c = mix3(c, teal, sstep(0.55, 0.7, fbm(x / 40, z / 40, 2, 53)) * 0.5);
+        c = mix3(c, teal, sstep(0.55, 0.7, TEAL(x, z)) * 0.5);
         c = mix3(c, deep, wood * 0.8);
-        c = mix3(c, purple, moor * (1 - wood) * (0.35 + 0.65 * sstep(0.42, 0.6, n2)) * 0.95);
+        c = mix3(c, purple, moor * (1 - wood) * sstep(0.5, 0.62, n2) * 0.22);
         const v0 = 0.9 + n2 * 0.24, L = this.lands(x, z);
         let bare = 1;
         if (L.snow) (c = mix3(c, [238, 243, 250], sstep(0.35, 0.6, L.snow + (n2 - 0.5) * 0.3))), (bare *= 1 - sstep(0.25, 0.55, L.snow));
@@ -1196,6 +1280,11 @@ export class Island {
         if (L.marsh) (c = mix3(c, hh < 0.6 ? [58, 70, 44] : [86, 112, 58], L.marsh)), (this.splat[o + 1] *= 1 - L.marsh);
         if (L.petal) c = mix3(c, n2 > 0.58 ? [226, 158, 178] : [112, 158, 74], L.petal * 0.9);
         if (L.ash) (c = mix3(c, [74, 64, 88], L.ash)), (bare *= 1 - L.ash * 0.9), (this.splat[o + 2] *= 1 - L.ash);
+        if (L.burn) { const k = sstep(0.25, 0.6, L.burn + (n2 - 0.5) * 0.3), d = Math.hypot(x - 450, z - 190); (c = mix3(c, d < 34 ? [96, 40, 26] : n2 > 0.56 ? [92, 80, 84] : [62, 54, 60], k)), (bare *= 1 - k), (this.splat[o + 2] *= 1 - k); }
+        if (L.prism) (c = mix3(c, n2 > 0.55 ? [122, 108, 196] : [64, 150, 158], L.prism)), (bare *= 1 - L.prism * 0.6), (this.splat[o + 2] *= 1 - L.prism);
+        if (L.candy) (c = mix3(c, n2 > 0.56 ? [246, 168, 206] : n1 > 0.52 ? [168, 226, 168] : [140, 212, 150], L.candy * 0.92)), (this.splat[o + 2] *= 1 - L.candy);
+        if (L.elder) c = mix3(c, n2 > 0.55 ? [96, 164, 66] : [44, 118, 62], L.elder * 0.9);
+        if (L.autumn) c = mix3(c, n2 > 0.55 ? [206, 128, 48] : [176, 150, 62], L.autumn * 0.85);
         // the city's own streets, as they show on the map
         const ci = Math.floor((x + HALF) / G) - this.town[0], ck = Math.floor((z + HALF) / G) - this.town[1];
         if (ci >= 0 && ck >= 0 && ci < 26 && ck < 26) { const st = [8, 9, 16, 17].includes(ci) || [8, 9, 16, 17].includes(ck); (c = st ? [66, 73, 82] : [170, 177, 182]), (bare = 0), (this.splat[o] = this.splat[o + 2] = 0); }
@@ -1223,7 +1312,7 @@ export class Island {
   // ------------------------------------------------------------------------------- what grows
   private wild() {
     const r = this.r;
-    const ok = (x: number, z: number, pad = 1) => this.cellFree(x, z, pad) && this.splatAt(x, z, 0) < 0.42 && this.splatAt(x, z, 3) < 0.4;
+    const ok = (x: number, z: number, pad = 1) => this.cellFree(x, z, pad) && this.splatAt(x, z, 0) < 0.42 && this.splatAt(x, z, 3) < 0.4 && !this.lifts.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + 2.6);
     for (const l of this.late) {
       for (let t = 0; t < 30; t++) {
         const a = r() * 6.283, q = lerp(l.a, l.b, r()), x = l.p.x + Math.cos(a) * q, z = l.p.z + Math.sin(a) * q;
@@ -1234,7 +1323,7 @@ export class Island {
       }
     }
     // trees on a jittered grid: pines high and north, broadleaf inland, wind-bent birch on the moor
-    const leaf = [0x7fa03c, 0x95a83e, 0xc9a13a, 0xd98a34, 0x6f9a46, 0xb7b04a], pine = [0x3f7a5a, 0x4b8460, 0x36705c], birch = [0xe0b64a, 0xd9cf63, 0xe89a45];
+    const leaf = [0x6fb23e, 0x86c04a, 0x5fa03c, 0x9cc84a, 0x79b548], pine = [0x3f8a5a, 0x4b9460, 0x36805c], birch = [0xa9cf52, 0xc4d65a, 0x8fc04a], fall = [0xe08a2e, 0xd9602a, 0xe8b23e, 0xc9482e];
     for (let gz = -HALF + 24; gz < HALF - 24; gz += 7)
       for (let gx = -HALF + 24; gx < HALF - 24; gx += 7) {
         const x = gx + (r() - 0.5) * 6.2, z = gz + (r() - 0.5) * 6.2, h = this.heightAt(x, z);
@@ -1250,6 +1339,10 @@ export class Island {
         if ((L.snow ?? 0) > 0.4) { this.prop('pine', x, h - 0.15, z, r() * 6.28, 0.85 + size * 0.8, pick(r, [0xdbe8f0, 0xc3d8e2, 0x8fb5b0])); continue; }
         if ((L.petal ?? 0) > 0.3) { this.prop('cherry', x, h - 0.1, z, r() * 6.28, 0.9 + size * 0.5, pick(r, [0xf6a8c4, 0xf9c3d6, 0xf08fb2, 0xfde0ea])); continue; }
         if ((L.marsh ?? 0) > 0.3) { if (size > 0.5) this.prop('mangrove', x, h, z, r() * 6.28, 0.85 + size * 0.4, 0xffffff); continue; }
+        if ((L.burn ?? 0) > 0.2 || (L.prism ?? 0) > 0.45) continue;
+        if ((L.candy ?? 0) > 0.35) { if (size > 0.45) this.prop(kind < 0.5 ? 'cherry' : 'oak', x, h - 0.1, z, r() * 6.28, 0.8 + size * 0.4, pick(r, [0xffb0d4, 0x9fe6cf, 0xc9b0ff, 0xffe08a])); continue; }
+        if ((L.elder ?? 0) > 0.35) { this.prop(kind < 0.55 ? 'pine' : 'oak', x, h - 0.15, z, r() * 6.28, 1.15 + size * 0.95, pick(r, [0x2f8a4c, 0x3f9a55, 0x57ad4a])); continue; }
+        if ((L.autumn ?? 0) > 0.35) { this.prop(kind < 0.3 ? 'birch' : 'oak', x, h - 0.15, z, r() * 6.28, 0.8 + size * 0.7, pick(r, fall)); continue; }
         if (kind < north) this.prop('pine', x, h - 0.15, z, r() * 6.28, 0.8 + size * 0.75, pick(r, pine));
         else if (kind > 0.8) this.prop('birch', x, h - 0.1, z, r() * 6.28, 0.8 + size * 0.5, pick(r, birch));
         else this.prop('oak', x, h - 0.15, z, r() * 6.28, 0.75 + size * 0.65, pick(r, leaf));
@@ -1261,6 +1354,8 @@ export class Island {
       if ((L.desert ?? 0) > 0.4) { if (q < 0.22) this.prop('cactus', x, h - 0.1, z, r() * 6, 0.7 + r() * 0.7); else if (q < 0.4) this.prop('rock', x, h - 0.25, z, Math.floor(r() * 4) * 1.5708, 0.6 + r() * 1.8, pick(r, [0xe0b27c, 0xd99a72])); else if (q < 0.5) this.prop('palm', x, h - 0.15, z, r() * 6.28, 0.9 + r() * 0.4, 0x86a648); continue; }
       if ((L.snow ?? 0) > 0.45 && q < 0.5) { if (q < 0.14) this.prop('icicle', x, h, z, r() * 6, 0.7 + r() * 0.7); else if (q < 0.3) this.prop('bush', x, h - 0.1, z, r() * 6.28, 0.7 + r() * 0.6, 0xdfeaf2); continue; }
       if ((L.ash ?? 0) > 0.3) { if (q < 0.7) this.prop('shard', x, h, z, r() * 6, 0.5 + r() * 0.8, pick(r, [0xb48aff, 0x8a7aff, 0xe08aff])); continue; }
+      if ((L.burn ?? 0) > 0.35) { if (q < 0.3 && sl < 0.8) this.prop('rock', x, h - 0.3, z, Math.floor(r() * 4) * 1.5708, 0.7 + r() * 2.2, pick(r, [0x5a5058, 0x6a5e66, 0x4a4248])); continue; }
+      if ((L.prism ?? 0) > 0.35) { if (q < 0.4) this.prop('shard', x, h, z, r() * 6, 0.5 + r() * 1.1, pick(r, [0x46e0d2, 0xe46cf0, 0x6b8cff])); continue; }
       if ((L.marsh ?? 0) > 0.4 && q < 0.2) { this.prop('toadstool', x, h, z, r() * 6, 0.35 + r() * 0.9, pick(r, [0xd9573f, 0xe6893e, 0x9a5ab8])); continue; }
       if (q < 0.5) {
         if (h > 3 && sl < 0.6) this.prop('bush', x, h - 0.1, z, r() * 6.28, 0.7 + r() * 0.8, pick(r, [0x7c9a44, 0x8f9f48, 0xa45f93, 0x6f9350]));
@@ -1280,16 +1375,25 @@ export class Island {
 
   // ------------------------------------------------------------------------------- homes
   private readonly r2 = rng(4711);
+  /** linings, floors, curtains and what hangs: seen but not touched, and gone when the wall or floor they're on goes */
+  readonly trims: PropSpec[] = [];
   /** every floor of every house gets a purpose, and furniture against the walls it really has */
   private homes() {
     const r = this.r2, at = new Map<string, PieceSpec>();
     for (const p of this.pieces) { const q = (p.kind === 'wall' ? `w${p.rot & 1}` : p.kind === 'floor' ? 'f' : 'r') + `,${p.i},${p.j},${p.k}`; if (!at.has(q)) at.set(q, p); }
-    const wood = [0xb98653, 0xa9744a, 0xc99a66, 0x8a5a3c], cloth = [0xb8483a, 0x2f6f7c, 0xc98a2a, 0x4f6a8c, 0x7c4a6a, 0x5c7a4a];
-    const SIZES: Record<string, [number, number]> = { hearth: [1.9, 0.5], range: [1.28, 0.66], counter: [1.86, 0.64], dresser: [1.58, 0.48], wardrobe: [1.32, 0.6], desk: [1.4, 0.68], settle: [1.72, 0.62], workbench: [1.84, 0.7], clock: [0.56, 0.38], sacks: [1.2, 0.66], casks: [1.7, 0.78], shelf: [1.8, 0.46], bed: [1.3, 2.1], pot: [0.5, 0.5], bath: [1.75, 0.82], basin: [0.7, 0.5], pegs: [1.2, 0.2] };
-    const TALL = new Set(['hearth', 'dresser', 'wardrobe', 'clock', 'shelf', 'casks', 'pegs']), FAB = new Set(['settle', 'pot', 'bed']);
+    const wood = [0xb98653, 0xa9744a, 0xc99a66, 0x8a5a3c, 0x7a4a34], cloth = [0xb8483a, 0x2f6f7c, 0xc98a2a, 0x4f6a8c, 0x7c4a6a, 0x5c7a4a, 0xc9705a, 0x3f7d6a];
+    const paper = [0xc3dad0, 0xf0d9b8, 0xd6c2da, 0xb4cde0, 0xf2cfba, 0xd8dcaa, 0xe6ae96, 0x9cc2b8, 0xeacd86, 0xb9c4a0], joinery = [0x4f8a80, 0x3c5f86, 0xefe4cc, 0x7a9a62, 0xb8604e, 0xd9b35a, 0x8fb6c0];
+    const SIZES: Record<string, [number, number]> = { hearth: [1.9, 0.5], range: [1.28, 0.66], counter: [1.86, 0.64], dresser: [1.58, 0.48], wardrobe: [1.32, 0.6], desk: [1.4, 0.68], settle: [1.72, 0.62], workbench: [1.84, 0.7], clock: [0.56, 0.38], sacks: [1.2, 0.66], casks: [1.7, 0.78], shelf: [1.8, 0.46], bed: [1.3, 2.1], pot: [0.5, 0.5], bath: [1.75, 0.82], basin: [0.7, 0.5], pegs: [1.2, 0.2], ...Object.fromEntries(Object.entries(HOME).filter(([, q]) => q[0]).map(([n, q]) => [n, [q[0], q[1]]])) };
+    // (what would stand in front of a window)
+    const TALL = new Set(['hearth', 'dresser', 'wardrobe', 'clock', 'shelf', 'casks', ...Object.entries(HOME).filter(([n, q]) => q[2] > 1.06 && !['sinku', 'desk2', 'lampf', 'plantb', 'globe', 'scope', 'easel', 'mannq'].includes(n)).map(([n]) => n)]);
+    const FAB = new Set(['settle', 'pot', 'bed', 'sofa', 'armch', 'bench', 'stoolb', 'bed4', 'bunk', 'screenf', 'divan', 'mannq', 'rail', 'umbr', 'washt', 'toyb', 'loo', 'shower']), JOIN = new Set(['sinku', 'cupw', 'isle', 'larder', 'counter', 'fridge', 'fcab', 'arcad', 'dollh', 'dispc', 'till', 'barc', 'barb']);
+    // what belongs together: how near the second likes to be to the first
+    const PAIR: Record<string, [string[], number]> = { bedsd: [['bed', 'bed4'], 1.15], armch: [['sofa', 'hearth2', 'hearth', 'stoveb', 'telly'], 2.2], lampf: [['sofa', 'armch', 'desk2'], 1.4], mannq: [['sewin', 'rail', 'mannq'], 1.4], fcab: [['desk2', 'fcab'], 1.2], bookc: [['bookc'], 1.8], barb: [['barb'], 1.9], shelv2: [['shelv2'], 1.8], larder: [['larder'], 1.8], fridge: [['range', 'sinku', 'counter'], 1.4], wardrobe: [['bed', 'bed4'], 2.4], pile: [['bookc', 'desk', 'armch'], 1.2], umbr: [['bench'], 1], boots: [['bench', 'wardrobe'], 1] };
+    const LINED = new Set(['plaster', 'planks', 'brick', 'stone', 'ribs', 'panel']), HOLES = new Set(['solid', 'window', 'door', 'arch', 'shop']), house = new Map<string, { pub: string; paint: number; join: number; oak: number }>();
+    const trim = (t: string, x: number, y: number, z: number, yaw: number, tint: number, on: string) => void this.trims.push({ t, x, y, z, yaw, s: 1, tint, on });
     for (const R of this.rooms) {
       if (R.roof) continue;
-      const y = R.j * H, busy: number[][] = [], first = this.props.length, X = X2, fab = pick(r, cloth), oak = pick(r, wood);
+      const y = R.j * H, busy: number[][] = [], first = this.props.length, X = X2, fab = pick(r, cloth), hk = R.i + ',' + R.k, HS = house.get(hk) ?? house.set(hk, { pub: r() < 0.5 ? 'A' : 'B', paint: pick(r, paper), join: pick(r, joinery), oak: pick(r, wood) }).get(hk)!, oak = HS.oak;
       const open = (x: number, z: number, a: number, b: number) => !busy.some((q) => Math.abs(q[0] - x) < q[2] + a + 0.04 && Math.abs(q[1] - z) < q[3] + b + 0.04);
       // kept clear: the stair, the foot of it and its head, both sides of every doorway, chests and loot
       for (const u of [R.stair, R.well]) if (u) busy.push([X(u[0]) + 2, X(u[1]) + 2, 2, 2]);
@@ -1297,7 +1401,8 @@ export class Island {
       if (R.well) busy.push([X(R.well[0]) + 2 + R.well[2] * 2.9, X(R.well[1]) + 2 + R.well[3] * 2.9, R.well[2] ? 0.9 : 2, R.well[3] ? 0.9 : 2]);
       const inside = (q: Spot) => Math.abs(q.y - y) < 1 && q.x > X(R.i) && q.x < X(R.i + R.w) && q.z > X(R.k) && q.z < X(R.k + R.d);
       for (const q of this.chests) if (inside(q)) busy.push([q.x, q.z, 0.75, 0.75], [q.x + Math.sin(q.yaw) * 1.1, q.z + Math.cos(q.yaw) * 1.1, 0.6, 0.6]);
-      for (const q of this.loot) if (inside(q)) busy.push([q.x, q.z, 0.6, 0.6]);
+      const lying = this.loot.filter(inside).map((q) => ({ q, b: [q.x, q.z, 0.6, 0.6] }));
+      for (const e of lying) busy.push(e.b);
       const J = R.j, sides = (a: number, b: number) => [[0, 0, 0, 1, `w0,${a},${J},${b}`], [0, 1, 0, -1, `w0,${a},${J},${b + 1}`], [1, 0, 1, 0, `w1,${a},${J},${b}`], [1, 1, -1, 0, `w1,${a + 1},${J},${b}`]].map(([rot, far, nx, nz, on]) => ({ q: at.get(on as string), x: rot ? X(a + (far as number)) : X(a) + 2, z: rot ? X(b) + 2 : X(b + (far as number)), nx: nx as number, nz: nz as number, yaw: Math.atan2(nx as number, nz as number), on: on as string }));
       const ways: [number, number][] = [];
       for (const c of R.cells) for (const s of sides(c.a, c.b)) if (s.q && (s.q.v === 'door' || s.q.v === 'arch')) { const l = s.q.v === 'door' ? 0.95 : 1.6; busy.push([s.x + s.nx * 0.8, s.z + s.nz * 0.8, s.nx ? 0.8 : l, s.nx ? l : 0.8]); ways.push([s.x + s.nx * 0.9, s.z + s.nz * 0.9]); }
@@ -1305,13 +1410,29 @@ export class Island {
       if (R.well) ways.push([X(R.well[0]) + 2 + R.well[2] * 2.7, X(R.well[1]) + 2 + R.well[3] * 2.7]);
       const rooms = new Map<string, Room['cells']>();
       for (const c of R.cells) if (!c.hole && !c.up) (rooms.get(c.l) ?? rooms.set(c.l, []).get(c.l)!).push(c);
+      const suite = new Map<string, { kit: (typeof ROOMS)[string][number]; paint: number }>();
+      for (const l of new Set(R.cells.map((c) => c.l))) { const K = ROOMS[l]; if (!K) continue; const own = K.filter((q) => q.in?.includes(R.kind)), any = K.filter((q) => !q.in && !q.not?.includes(R.kind)), from = own.length && (r() < 0.7 || !any.length) ? own : any.length ? any : K; suite.set(l, { kit: pick(r, from), paint: 'LHD'.includes(l) ? HS.paint : pick(r, paper) }); }
+      // the walls lined and the floors laid, room by room
+      for (const c of R.cells) {
+        const q = suite.get(c.l);
+        if (!q) continue;
+        // (rooms that open into one another are papered alike)
+        const lin = q.kit.lin && ('LHD'.includes(c.l) ? HS.pub : q.kit.lin[(R.i * 3 + R.j + c.l.charCodeAt(0)) % q.kit.lin.length]);
+        for (const s of sides(c.a, c.b)) if (s.q && HOLES.has(s.q.v)) {
+          if (lin && LINED.has(s.q.skin)) trim(`lin${lin}_${s.q.v}`, s.x, y, s.z, s.yaw, q.paint, s.on);
+          if (s.q.v === 'window' && !c.hole && !c.up && 'LDBCEFNSQOJ'.includes(c.l)) trim('curt', s.x, y, s.z, s.yaw, fab, s.on);
+        }
+        if (q.kit.fl && !c.hole && (q.kit.fl !== 'flP' || HS.pub === 'A')) trim(q.kit.fl, X(c.a) + 2, y, X(c.b) + 2, ((c.a + c.b) & 1) * (q.kit.fl === 'flP' ? Math.PI / 2 : 0), q.kit.fl === 'flC' ? fab : q.kit.fl === 'flT' ? pick(r, [HS.join]) : 0xffffff, `f,${c.a},${J},${c.b}`);
+      }
+      const rugs: [number, number][] = [];
       for (const [l, cells] of rooms) {
-        const kit = ROOMS[l];
-        if (!kit) continue;
+        const su = suite.get(l);
+        if (!su) continue;
+        const kit = su.kit;
         const slots: { x: number; z: number; nx: number; nz: number; yaw: number; on: string; solid: boolean; fl: string; u: number }[] = [], done: { t: string; x: number; z: number }[] = [], mine = this.props.length, held = busy.length;
         for (const c of cells) for (const s of sides(c.a, c.b)) if (s.q && (s.q.v === 'solid' || s.q.v === 'window' || s.q.v === 'shop')) for (const u of [-1, 1]) slots.push({ x: s.x, z: s.z, nx: s.nx, nz: s.nz, yaw: s.yaw, on: s.on, solid: s.q.v === 'solid', fl: `f,${c.a},${J},${c.b}`, u });
         const place = (t: string): boolean => {
-          const [sw, sd] = SIZES[t], gap = t === 'bed' ? 0.12 : 0.2, v = gap + sd / 2;
+          const [sw, sd] = SIZES[t], gap = t === 'bed' || t === 'bed4' || t === 'bunk' ? 0.2 : 0.24, v = gap + sd / 2;
           let best: (typeof slots)[0] | null = null, bx = 0, bz = 0, bs = -1e9;
           for (const s of slots) {
             if (TALL.has(t) && !s.solid) continue;
@@ -1321,9 +1442,11 @@ export class Island {
             // what belongs together stands together: counters by the stove, seats where they face the fire
             let k = r() * 2;
             for (const q of done) {
-              const D = Math.hypot(q.x - x, q.z - z), kitchen = (w: string) => w === 'range' || w === 'counter';
+              const D = Math.hypot(q.x - x, q.z - z), kitchen = (w: string) => w === 'range' || w === 'counter' || w === 'sinku';
               if (kitchen(t) && kitchen(q.t)) k += D < 2.3 ? 4 : -D * 0.3;
-              if (t === 'settle' && q.t === 'hearth') { const f = (q.x - x) * s.nx + (q.z - z) * s.nz; k += f > 0.8 ? 4 - Math.abs(D - 3) : -2; }
+              const pr = PAIR[t];
+              if (pr?.[0].includes(q.t)) k += 4 - Math.abs(D - pr[1]) * 1.6;
+              if ((t === 'settle' || t === 'sofa' || t === 'divan') && (q.t === 'hearth' || q.t === 'hearth2' || q.t === 'telly' || q.t === 'stoveb')) { const f = (q.x - x) * s.nx + (q.z - z) * s.nz; k += f > 0.8 ? 4 - Math.abs(D - 3) : -2; }
               if (t === 'wardrobe' && q.t === 'bed') k += D < 3.2 ? 1.5 : 0;
               if (t === q.t && (t === 'bed' || t === 'shelf')) k += s.nx * 0 + (D < 3 ? 1.5 : 0);
             }
@@ -1332,31 +1455,70 @@ export class Island {
           if (!best) return false;
           busy.push([bx, bz, best.nx ? sd / 2 : sw / 2, best.nx ? sw / 2 : sd / 2]);
           done.push({ t, x: bx, z: bz });
-          this.put2(t, bx, y + (t === 'pegs' ? 0 : 0), bz, best.yaw, FAB.has(t) ? fab : t === 'hearth' ? 0xb9694f : t === 'bath' || t === 'basin' ? 0xf4f1ea : oak, best.fl);
-          if (best.solid && ['bed', 'settle', 'desk', 'counter', 'workbench', 'sacks'].includes(t) && r() < 0.75) {
-            const h = t === 'counter' || t === 'sacks' || t === 'workbench' ? 'ledge' : pick(r, ['picture', 'picture', 'helm']);
-            this.put2(h, best.nx ? best.x + best.nx * 0.15 : bx, y + (h === 'ledge' ? 0 : 0.18), best.nx ? bz : best.z + best.nz * 0.15, best.yaw, fab, best.on);
+          const tint = (w: string) => (w === 'hearth2' ? su.paint : FAB.has(w) ? fab : JOIN.has(w) ? HS.join : w === 'hearth' ? 0xb9694f : w === 'bath' || w === 'basin' ? 0xf4f1ea : oak);
+          this.put2(t, bx, y, bz, best.yaw, tint(t), best.fl);
+          // something to put a cup down on, in front of whoever sits there
+          if (t === 'sofa' || t === 'divan') {
+            const w = t === 'sofa' ? 'coffee' : 'lowt', [cw, cd] = SIZES[w], x = bx + best.nx * (sd / 2 + 0.42 + cd / 2), z = bz + best.nz * (sd / 2 + 0.42 + cd / 2), hx = best.nx ? cd / 2 : cw / 2, hz = best.nx ? cw / 2 : cd / 2;
+            if (open(x, z, hx, hz) && cells.some((c) => x - hx > X(c.a) + 0.3 && x + hx < X(c.a) + 3.7 && z - hz > X(c.b) + 0.3 && z + hz < X(c.b) + 3.7)) { busy.push([x, z, hx, hz]); done.push({ t: w, x, z }); this.put2(w, x, y, z, best.yaw, oak, `f,${Math.floor((x + HALF) / G)},${J},${Math.floor((z + HALF) / G)}`); rug(x, z, best.yaw, best.fl); }
           }
           return true;
         };
-        for (const t of kit.must) place(t);
-        for (let n = 0; n < Math.min(cells.length + 1, kit.may.length); n++) if (r() < 0.62) place(kit.may[n]);
-        // the middle: a table with seats where there's room to walk all the way round it, or a rug
-        for (const c of cells) {
-          const x = X(c.a) + 2, z = X(c.b) + 2, fl = `f,${c.a},${J},${c.b}`;
-          if ((kit.mid === 'round' || kit.mid === 'rug') && r() < 0.7) this.put2('rug', x, y, z, r() < 0.5 ? 0 : Math.PI / 2, fab, fl);
-          if (kit.mid === 'round' && done.filter((q) => q.t === 'round').length < Math.max(1, cells.length >> 2) && open(x, z, 1.42, 1.42)) {
-            busy.push([x, z, 1.1, 1.1]);
-            done.push({ t: 'round', x, z });
-            this.put2('round', x, y, z, r() * 6, oak, fl);
-            const q = r() * 6.28;
-            for (const e of [0, 2.1, 4.2]) this.put2(r() < 0.5 ? 'stool' : 'chair', x + Math.sin(q + e) * 0.86, y, z + Math.cos(q + e) * 0.86, q + e + Math.PI, oak, fl);
+        // the middle: a table laid for four, a counter, a billiard table, where there's room to walk all the way round; or a rug
+        const rug = (x: number, z: number, yaw: number, on: string) => { if (rugs.some((q) => Math.hypot(q[0] - x, q[1] - z) < 2.75)) return; rugs.push([x, z]); trim('rug', x, y + 0.016, z, yaw, pick(r, cloth), on); };
+        const want = [...(kit.mid ?? [])].filter((t) => t !== 'rug'), most = Math.max(1, Math.round(cells.length / ('WMIO'.includes(l) ? 1.7 : 3)));
+        let set = 0, slot = 0;
+        const middle = () => { for (const c of cells) {
+          const x = X(c.a) + 2, z = X(c.b) + 2, fl = `f,${c.a},${J},${c.b}`, over = `f,${c.a},${J + 1},${c.b}`;
+          let laid = '';
+          for (let k = 0; k < want.length && set < most && !laid; k++) {
+            const t = want[(slot + k) % want.length], [w, d] = t === 'round' ? [2.2, 2.2] : t === 'table6' ? [1.8, 1.9] : SIZES[t], q = r() < 0.5;
+            for (const side of [q, !q]) {
+              const hx = (side ? d : w) / 2, hz = (side ? w : d) / 2;
+              // (what's lying there is moved to the side of it)
+              const under = lying.filter((e) => Math.abs(e.b[0] - x) < hx + 0.9 && Math.abs(e.b[1] - z) < hz + 0.9), was = under.map((e) => [...e.b]);
+              for (const e of under) e.b[0] = 1e6;
+              if (laid || !open(x, z, hx + 0.3, hz + 0.3)) { under.forEach((e, n) => (e.b[0] = was[n][0])); continue; }
+              under.forEach((e, n) => { const [ox, oz] = hx < hz ? [n & 1 ? -hx - 0.45 : hx + 0.45, 0] : [0, n & 1 ? -hz - 0.45 : hz + 0.45]; e.q.x = e.b[0] = x + ox; e.q.z = e.b[1] = z + oz; e.b[2] = e.b[3] = 0.4; });
+              laid = t; set++; slot++;
+              busy.push([x, z, hx, hz]); done.push({ t, x, z });
+              this.put2(t, x, y, z, side ? Math.PI / 2 : 0, JOIN.has(t) ? HS.join : FAB.has(t) ? fab : oak, fl);
+              if (t === 'round') { const a = r() * 6.28; for (const e of [0, 2.1, 4.2]) this.put2(r() < 0.5 ? 'stool' : 'chair', x + Math.sin(a + e) * 0.86, y, z + Math.cos(a + e) * 0.86, a + e + Math.PI, oak, fl); }
+              if (t === 'barc' || t === 'isle') for (const e of [-0.55, 0.05, 0.6]) this.put2('stoolb', x + (side ? 0.68 : e), y, z + (side ? e : 0.68), 0, fab, fl);
+              if (t !== 'billi') rug(x, z, side ? Math.PI / 2 : 0, fl);
+            }
           }
-          const over = `f,${c.a},${J + 1},${c.b}`;
-          if (at.has(over) && r() < 0.5) this.put2('pendant', x, y, z, 0, 0xffffff, over);
-        }
+          if (!laid && kit.mid?.includes('rug') && r() < 0.8) rug(x, z, r() < 0.5 ? 0 : Math.PI / 2, fl);
+          if (at.has(over) && kit.ceil && (laid || cells.length < 3 || r() < 0.7)) { const t = laid === 'isle' && kit.ceil.includes('rackp') ? 'rackp' : pick(r, kit.ceil.filter((w) => w !== 'rackp')); if (t) trim(t, x, y, z, 0, 0xffffff, over); }
+        } };
+        // (it needs the room, so where there is a middle it goes in first)
+        const early = want.length > 0 && (cells.length > 1 || 'DIWMQ'.includes(l));
+        if (early) middle();
+        for (const t of kit.must) place(t);
+        for (let turn = 0; turn < (cells.length > 5 ? 2 : 1); turn++) for (let n = 0; n < Math.min(cells.length * 2 + 2, kit.may.length); n++) if (r() < 0.78) place(kit.may[n]);
+        if (!early) middle();
         // if it can't be walked through any more, out it goes again, the last thing in first
         while (this.props.length > mine && !this.passes(R, at, first, ways)) { this.props.pop(); if (busy.length > held) busy.length = Math.max(held, busy.length - 1); if (this.props.length === mine) busy.length = held; }
+        // on the walls between: nothing behind a wardrobe, cupboards over the worktops
+        const tall = this.props.slice(mine).filter((p) => TALL.has(p.t)), low = this.props.slice(mine).filter((p) => p.t === 'sinku' || p.t === 'counter' || p.t === 'range');
+        let hung = Math.floor(r() * 4);
+        if (kit.wall) for (const c of cells) for (const s of sides(c.a, c.b)) {
+          if (s.q?.v !== 'solid' || r() < 0.12) continue;
+          const by = (p: PropSpec) => Math.abs((p.x - s.x) * s.nx + (p.z - s.z) * s.nz) < 0.8, off = (p: PropSpec) => (s.nx ? p.z - s.z : p.x - s.x), T = tall.filter(by).map(off).filter((o) => Math.abs(o) < 2.4), work = low.find((p) => by(p) && Math.abs(off(p)) < 1.6 && p.t !== 'range');
+          let t = kit.wall[hung++ % kit.wall.length], o = 0;
+          if (t === 'cupw') { if (!work) t = kit.wall.find((w) => w !== 'cupw') ?? 'ledge'; else o = off(work); }
+          const half = t === 'garl' ? 1.7 : t === 'board' || t === 'cupw' || t === 'toolw' ? 0.95 : 0.72;
+          if (T.some((q) => Math.abs(q - o) < half + 0.75)) { const free = [-1.1, 1.1].find((q) => half < 0.8 && T.every((e) => Math.abs(e - q) > half + 0.8)); if (free === undefined) continue; o = free; }
+          trim(t, s.x + s.nx * 0.19 + (s.nx ? 0 : o), y + (t === 'picture' || t === 'helm' ? 0.12 : 0), s.z + s.nz * 0.19 + (s.nx ? o : 0), s.yaw, t === 'cupw' ? HS.join : t === 'shelfb' || t === 'ledge' ? oak : fab, s.on);
+        }
+      }
+      // whatever lies on the floor lies where somebody can get to it
+      this.passes(R, at, first, ways);
+      const ok = this.walks.get(R)!.last!, nx = R.w * 8, nz = R.d * 8;
+      for (const { q } of lying) {
+        let best = 1e9, bx = q.x, bz = q.z;
+        for (let b = 0; b < nz; b++) for (let a = 0; a < nx; a++) if (ok[b * nx + a] === 2 && +(ok[b * nx + a + 1] === 2) + +(ok[b * nx + a - 1] === 2) + +(ok[(b + 1) * nx + a] === 2) + +(ok[(b - 1) * nx + a] === 2) > 2) { const x = X(R.i) + (a + 0.5) * 0.5, z = X(R.k) + (b + 0.5) * 0.5, d = Math.hypot(x - q.x, z - q.z); if (d < best) (best = d), (bx = x), (bz = z); }
+        if (best > 0.4 && best < 1e9) (q.x = bx), (q.z = bz);
       }
     }
     // chimneys on the pitched roofs, near one end of the ridge
@@ -1370,31 +1532,62 @@ export class Island {
       if (r() < 0.7) this.smokes.push({ x, y: y + 2.5, z, yaw: 0 });
     }
   }
+  /** a storey as the walk test sees it, made once: which half metres are floor, and which steps from one to the next a wall stops (bit 1: +x, bit 2: +z) */
+  private walks = new WeakMap<Room, { floor: Uint8Array; stop: Uint8Array; boxes: Spot[]; /** (2: walked to, last time it was tried) */ last?: Uint8Array }>();
+  private walk(R: Room, at: Map<string, PieceSpec>) {
+    let W = this.walks.get(R);
+    if (W) return W;
+    const nx = R.w * 8, nz = R.d * 8, J = R.j, floor = new Uint8Array(nx * nz), stop = new Uint8Array(nx * nz);
+    for (const c of R.cells) if (!c.hole && !c.up) for (let b = 0; b < 8; b++) floor.fill(1, ((c.b - R.k) * 8 + b) * nx + (c.a - R.i) * 8, ((c.b - R.k) * 8 + b) * nx + (c.a - R.i) * 8 + 8);
+    // (a door is passed only in the middle, an arch nearly anywhere)
+    const shut = (q: PieceSpec | undefined, u: number) => !!q && (q.v === 'door' ? u < 3 || u > 4 : q.v === 'arch' ? u < 1 || u > 6 : true);
+    for (let c = 0; c < R.d; c++) for (let a = 0; a < R.w; a++) {
+      const e = a + 1 < R.w ? at.get(`w1,${R.i + a + 1},${J},${R.k + c}`) : undefined, s = c + 1 < R.d ? at.get(`w0,${R.i + a},${J},${R.k + c + 1}`) : undefined;
+      for (let u = 0; u < 8; u++) { if (shut(e, u)) stop[(c * 8 + u) * nx + a * 8 + 7] |= 1; if (shut(s, u)) stop[(c * 8 + 7) * nx + a * 8 + u] |= 2; }
+    }
+    // (nobody walks with a shoulder in the wall)
+    for (let b = 0; b < nz; b++) for (let a = 0; a < nx; a++) {
+      const q = b * nx + a;
+      if (!a || !b || a === nx - 1 || b === nz - 1) floor[q] = 0;
+      if (stop[q] & 1) floor[q] = floor[q + 1] = 0;
+      if (stop[q] & 2) floor[q] = floor[q + nx] = 0;
+    }
+    W = { floor, stop, boxes: this.chests.filter((p) => Math.abs(p.y - J * H) < 1 && p.x > X2(R.i) && p.x < X2(R.i + R.w) && p.z > X2(R.k) && p.z < X2(R.k + R.d)) };
+    this.walks.set(R, W);
+    return W;
+  }
   /** can somebody walk from every door, stair and bit of floor on this storey to every other */
   private passes(R: Room, at: Map<string, PieceSpec>, first: number, ways: [number, number][]): boolean {
-    const Q = 0.5, nx = R.w * 8, nz = R.d * 8, x0 = X2(R.i) + Q / 2, z0 = X2(R.k) + Q / 2, ok = new Uint8Array(nx * nz), J = R.j, by = new Map(R.cells.map((c) => [`${c.a},${c.b}`, c]));
-    const solid = this.props.slice(first).filter((p) => p.on?.startsWith('f,') && Math.abs(p.y - J * H) < 0.1 && p.x > X2(R.i) && p.x < X2(R.i + R.w) && p.z > X2(R.k) && p.z < X2(R.k + R.d) && PROPS[p.t].col.length);
-    let n = 0;
-    for (let b = 0; b < nz; b++) for (let a = 0; a < nx; a++) {
-      const c = by.get(`${R.i + (a >> 3)},${R.k + (b >> 3)}`), x = x0 + a * Q, z = z0 + b * Q;
-      if (!c || c.hole || c.up) continue;
-      if (solid.some((p) => { const s = Math.abs(Math.sin(p.yaw)) > 0.7, [k, cx, , cz, rx, , rz] = PROPS[p.t].col[0], hx = k === 3 ? rx : s ? rz ?? rx : rx, hz = k === 3 ? rx : s ? rx : rz ?? rx; return Math.abs(x - p.x - cx) < hx + 0.36 && Math.abs(z - p.z - cz) < hz + 0.36; })) continue;
-      (ok[b * nx + a] = 1), n++;
-    }
-    const wall = (a: number, b: number, dx: number, dz: number) => {
-      // crossing from one cell to the next, is there a wall, and is there a door in it here
-      const ca = R.i + (a >> 3), cb = R.k + (b >> 3), da = R.i + ((a + dx) >> 3), db = R.k + ((b + dz) >> 3);
-      if (ca === da && cb === db) return false;
-      const q = at.get(ca !== da ? `w1,${Math.max(ca, da)},${J},${cb}` : `w0,${ca},${J},${Math.max(cb, db)}`), u = ca !== da ? b & 7 : a & 7;
-      return !!q && (q.v === 'door' ? u < 3 || u > 4 : q.v === 'arch' ? u < 1 || u > 6 : true);
+    const Q = 0.5, nx = R.w * 8, nz = R.d * 8, X0 = X2(R.i), Z0 = X2(R.k), J = R.j, W = this.walk(R, at), { floor, stop, boxes } = W, ok = (W.last = floor.slice());
+    const block = (x: number, z: number, hx: number, hz: number) => {
+      const a0 = Math.max(0, Math.ceil((x - hx - X0) / Q - 0.5)), a1 = Math.min(nx - 1, Math.floor((x + hx - X0) / Q - 0.5)), b1 = Math.min(nz - 1, Math.floor((z + hz - Z0) / Q - 0.5));
+      if (a1 >= a0) for (let b = Math.max(0, Math.ceil((z - hz - Z0) / Q - 0.5)); b <= b1; b++) ok.fill(0, b * nx + a0, b * nx + a1 + 1);
     };
-    const go: number[] = [], near = (x: number, z: number) => { for (let d = 0; d < 3; d++) for (let b = -d; b <= d; b++) for (let a = -d; a <= d; a++) { const u = Math.floor((x - X2(R.i)) / Q) + a, v = Math.floor((z - X2(R.k)) / Q) + b; if (u >= 0 && v >= 0 && u < nx && v < nz && ok[v * nx + u]) return v * nx + u; } return -1; };
+    for (const p of boxes) block(p.x, p.z, 0.8, 0.8);
+    for (let n = first; n < this.props.length; n++) {
+      const p = this.props[n], col = PROPS[p.t].col[0];
+      if (!col || !p.on?.startsWith('f,') || Math.abs(p.y - J * H) > 0.1) continue;
+      const c = Math.cos(p.yaw), sn = Math.sin(p.yaw), [k, ox, , oz, rx, , rz] = col, turned = Math.abs(sn) > 0.7, hx = k === 3 ? rx : turned ? rz ?? rx : rx, hz = k === 3 ? rx : turned ? rx : rz ?? rx;
+      block(p.x + ox * c + oz * sn, p.z + oz * c - ox * sn, hx + 0.5, hz + 0.5);
+    }
+    let n = 0;
+    for (let q = 0; q < ok.length; q++) n += ok[q];
+    const near = (x: number, z: number) => { for (let d = 0; d < 3; d++) for (let b = -d; b <= d; b++) for (let a = -d; a <= d; a++) { const u = Math.floor((x - X0) / Q) + a, v = Math.floor((z - Z0) / Q) + b; if (u >= 0 && v >= 0 && u < nx && v < nz && ok[v * nx + u]) return v * nx + u; } return -1; };
     const s = ways.length ? near(ways[0][0], ways[0][1]) : ok.indexOf(1);
     if (s < 0) return false;
+    const go = [s];
     ok[s] = 2;
-    go.push(s);
     let got = 1;
-    while (go.length) { const q = go.pop()!, a = q % nx, b = (q / nx) | 0; for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const u = a + dx, v = b + dz; if (u < 0 || v < 0 || u >= nx || v >= nz || ok[v * nx + u] !== 1 || wall(a, b, dx, dz)) continue; (ok[v * nx + u] = 2), got++, go.push(v * nx + u); } }
+    const to = (q: number) => { if (ok[q] === 1) (ok[q] = 2), got++, go.push(q); };
+    while (go.length) {
+      const q = go.pop()!, a = q % nx, b = (q / nx) | 0;
+      if (a + 1 < nx && !(stop[q] & 1)) to(q + 1);
+      if (a > 0 && !(stop[q - 1] & 1)) to(q - 1);
+      if (b + 1 < nz && !(stop[q] & 2)) to(q + nx);
+      if (b > 0 && !(stop[q - nx] & 2)) to(q - nx);
+    }
+    // and somewhere to stand in the middle of each cell, not just a sliver by the wall
+    for (const c of R.cells) if (!c.hole && !c.up) { let some = 0; for (let b = 1; b < 7; b++) for (let a = 1; a < 7; a++) if (ok[((c.b - R.k) * 8 + b) * nx + (c.a - R.i) * 8 + a] === 2) some++; if (some < 2) return false; }
     // (both sides of a stairwell can belong to one storey and still meet only by way of another: those rooms are judged by their own doors)
     return got >= n * 0.93 && ways.every(([x, z]) => { const q = near(x, z); return q >= 0 && ok[q] === 2; });
   }
@@ -1449,11 +1642,8 @@ export class Island {
     };
     const add = (t: string, x: number, z: number, yaw: number, tint = 0xffffff, R = 0.8, y?: number) => { const q = key(x, z); (taken.get(q) ?? taken.set(q, []).get(q)!).push([x, z, R]); this.put2(t, x, y ?? this.heightAt(x, z), z, yaw, tint); };
     const road = (x: number, z: number) => this.splatAt(x, z, 0) > 0.5;
-    // the square, dressed for a fair
-    const C = POIS[1];
-    for (const [x, z, a] of [[0, -6, 0], [0, 6, 0], [-6, 0, Math.PI / 2], [6, 0, Math.PI / 2]]) this.put2('bunting', C.x + x, this.heightAt(C.x + x, C.z + z), C.z + z, a, 0xffffff);
     for (const p of POIS) {
-      const town = p.kind === 'town' || p.kind === 'harbour' || p.kind === 'hamlet', grow = p.kind === 'farm' || p.kind === 'village' || p.kind === 'light' || p.kind === 'lodge' || p.kind === 'grange' || p.kind === 'post' || p.kind === 'cove';
+      const town = p.kind === 'cog' || p.kind === 'harbour' || p.kind === 'suburb', grow = p.kind === 'farm' || p.kind === 'suburb' || p.kind === 'light' || p.kind === 'lodge' || p.kind === 'grange' || p.kind === 'post' || p.kind === 'cove';
       // the vines, in rows across the slope on the sunny side
       if (p.kind === 'grange') for (let row = -7; row <= 7; row++) for (let n = 0; n < 26; n++) {
         const x = p.x + p.r * 0.55 + n * 2.1, z = p.z + row * 3.4 + (n % 2) * 0.15, h = this.heightAt(x, z);
@@ -1461,7 +1651,7 @@ export class Island {
         (taken.get(key(x, z)) ?? taken.set(key(x, z), []).get(key(x, z))!).push([x, z, 0.5]);
         this.prop('bush', x, h - 0.12, z, r() * 6.28, 0.62 + r() * 0.14, n % 7 === 3 ? 0x8a4f93 : pick(r, [0x6f9a46, 0x7fa03c, 0x5f8a4a]));
       }
-      const OWN: Record<string, string[]> = { frost: ['sled', 'snowman', 'skis', 'logs', 'icicle', 'barrel', 'crate'], souk: ['urns', 'carpets', 'shade', 'urns', 'sacks', 'stall', 'cart', 'cactus'], city: ['auto', 'hydrant', 'bench', 'tub'], fair: ['stall', 'balloons', 'bench', 'stall', 'tub', 'board', 'balloons'], court: ['stonelamp', 'stonelamp', 'bench', 'bloom', 'tub'], marsh: ['toadstool', 'boat', 'crate', 'barrel', 'net'], keep: ['cannon', 'pavilion', 'dummy', 'barrel', 'crate', 'sacks'], star: ['shard', 'shard', 'crate'] };
+      const OWN: Record<string, string[]> = { cog: ['barrel', 'crate', 'bench', 'casks', 'tub'], forge: ['barrow', 'crate', 'bricks'], reactor: ['crate', 'barrel', 'auto'], prism: ['shard'], colossus: ['rubble', 'grave', 'rubble'], tree: ['logs', 'casks', 'toadstool'], levi: ['net', 'crate', 'casks', 'boat', 'barrel'], topsy: ['tub', 'bench', 'crate'], frost: ['sled', 'snowman', 'skis', 'logs', 'icicle', 'barrel', 'crate'], souk: ['urns', 'carpets', 'shade', 'urns', 'sacks', 'stall', 'cart', 'cactus'], city: ['auto', 'hydrant', 'bench', 'tub'], fair: ['stall', 'balloons', 'bench', 'stall', 'tub', 'board', 'balloons'], court: ['stonelamp', 'stonelamp', 'bench', 'bloom', 'tub'], marsh: ['toadstool', 'boat', 'crate', 'barrel', 'net'], keep: ['cannon', 'pavilion', 'dummy', 'barrel', 'crate', 'sacks'], star: ['shard', 'shard', 'crate'] };
       const bits = OWN[p.kind] ? OWN[p.kind] : town ? ['bench', 'tub', 'tub', 'board', 'crate', 'barrel', 'bench', 'tub', 'casks'] : p.kind === 'works' || p.kind === 'yard' || p.kind === 'pit' || p.kind === 'depot' ? ['barrow', 'casks', 'crate', 'barrel', 'sacks'] : p.kind === 'ruin' ? ['bloom', 'bloom', 'dry'] : ['barrow', 'hive', 'churns', 'tub', 'bench', 'washing', 'scarecrow', 'sacks', 'hive'];
       for (let n = 0, t = 0; n < (town ? 46 : 26) && t < 900; t++) {
         const a = r() * 6.28, q = 8 + r() * p.r * 0.95, x = p.x + Math.cos(a) * q, z = p.z + Math.sin(a) * q, k = pick(r, bits), R = k === 'washing' || k === 'shade' || k === 'pavilion' ? 2.9 : k === 'auto' ? 2 : 1;
@@ -1559,4 +1749,5 @@ export interface Room {
 }
 type Build = (n: number, w: [number, number], d: [number, number], fl: [number, number], opt?: { shop?: boolean; flat?: boolean; open?: boolean; face?: number; gap?: number; rmin?: number }) => void;
 /** which places are laid out by a method of their own */
+const REALMS = { cog: 1, star: 1, frost: 1, tree: 1, marsh: 1, souk: 1, court: 1, forge: 1, levi: 1, fair: 1, light: 1, colossus: 1, reactor: 1, prism: 1, topsy: 1 };
 const NEW = { frost: 'frost', souk: 'souk', city: 'city', fair: 'fair', court: 'court', marsh: 'marsh', keep: 'keep', star: 'star' } as const;

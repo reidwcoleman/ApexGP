@@ -88,6 +88,8 @@ export class World {
 
   private index(r: Road) { for (let i = 0; i < r.n; i++) { const c = Math.floor((r.x[i] + 4096) / 24) * 512 + Math.floor((r.z[i] + 4096) / 24); let l = this.hashG.get(c); if (!l) this.hashG.set(c, l = []); l.push(r.id * 65536 + i); } }
 
+  /** within 260 m of either end */
+  private joinReach(i: number, n: number) { return Math.min(i, n - 1 - i) * STEP < 260; }
   /** a road that leaves one road on a tangent and slides into another */
   private link(id: number, name: string, mid: P3[], a: Road, b: Road): Road {
     const near = (r: Road, x: number, z: number) => { let bi = 0, bd = 1e9; for (let i = 0; i < r.n; i++) { const d = (r.x[i] - x) ** 2 + (r.z[i] - z) ** 2; if (d < bd) { bd = d; bi = i; } } return bi; };
@@ -101,8 +103,10 @@ export class World {
     const c = curve([...A, ...mid, ...B], false);
     const r = build(id, name, c, false);
     // while it lies on the other road it is that road's height
-    for (const o of a === b ? [a] : [a, b]) for (let i = 0; i < r.n; i++) { const h = this.near(r.x[i], r.z[i], 40, o.id); if (!h) continue; const w = smooth(34, 9, Math.abs(h.d)); r.y[i] = lerp(r.y[i], h.y - h.d * h.bank, w); if (w > 0.6) r.bank[i] = h.bank * Math.sign(h.tx * r.tx[i] + h.tz * r.tz[i]); }
-    for (let k = 0; k < 30; k++) for (let i = 1; i < r.n - 1; i++) if (!this.near(r.x[i], r.z[i], 9, a.id) && !this.near(r.x[i], r.z[i], 9, b.id)) r.y[i] = (r.y[i - 1] + r.y[i] * 2 + r.y[i + 1]) / 4;
+    for (const o of a === b ? [a] : [a, b]) for (let i = 0; i < r.n; i++) { const h = this.near(r.x[i], r.z[i], 40, o.id); if (!h) continue; const w = smooth(34, 9, Math.abs(h.d)); r.y[i] = lerp(r.y[i], h.y - h.d * h.bank, w); r.bank[i] = lerp(r.bank[i], h.bank * Math.sign(h.tx * r.tx[i] + h.tz * r.tz[i]), smooth(26, 8, Math.abs(h.d))); }
+    // ease in and out of that, slope and banking both: no step or crest where the two part. The closer the other road, the less it may differ
+    const free = new Float32Array(r.n); for (let i = 0; i < r.n; i++) { let d = 99; for (const o of [a, b]) { const h = this.near(r.x[i], r.z[i], 20, o.id); if (h) d = Math.min(d, Math.abs(h.d)); } free[i] = smooth(3, 15, d); }
+    for (let k = 0; k < 140; k++) { let y = r.y[0], q = r.bank[0]; for (let i = 1; i < r.n - 1; i++) { const y1 = r.y[i], q1 = r.bank[i], near2 = this.joinReach(i, r.n); r.y[i] += ((y + r.y[i + 1]) / 2 - y1) * .5 * free[i]; if (near2) r.bank[i] += ((q + r.bank[i + 1]) / 2 - q1) * .5 * free[i]; y = y1; q = q1; } }
     this.joins.push({ road: id, s: 0, into: a.id, at: 0 }, { road: id, s: r.len, into: b.id, at: 0 });
     return r;
   }

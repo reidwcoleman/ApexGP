@@ -23,7 +23,8 @@ import { Debris } from './debris.ts';
 import { bind, cap, codes, key, type Do } from './keys.ts';
 import { DAYS } from './look.ts';
 import { Progress, KITES, TRAILS, type Reward } from './progress.ts';
-import { buggyGeo, skiffGeo, type Skiff } from './ways.ts';
+import { carOf, type Skiff } from './ways.ts';
+import { CARS, CarModel, RIDE } from './cars.ts';
 
 const V = THREE.Vector3;
 import type { Solid } from './solids.ts';
@@ -39,7 +40,7 @@ export const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(
 import { BEAT, EMOTES, EMOTE_IDS, VICTORY } from './emotes.ts';
 import { FIRST, skinOf } from './cast.ts';
 const EMOTE = EMOTE_IDS;
-const HOW: Record<string, string> = { skiff: 'ran down', fall: 'misjudged a drop', squall: 'was taken by the squall', blast: 'blew away', thorn: 'caught out', axe: 'chopped', '': 'sent home' };
+const HOW: Record<string, string> = { skiff: 'ran down', fall: 'misjudged a drop', fire: 'went into the fire', squall: 'was taken by the squall', blast: 'blew away', thorn: 'caught out', axe: 'chopped', '': 'sent home' };
 
 export class Game {
   r: THREE.WebGLRenderer;
@@ -58,8 +59,7 @@ export class Game {
   net: Net | null = null;
   bots: Bots | null = null;
   prog = new Progress();
-  private skiffM = new Map<number, THREE.Group>();
-  private skiffG: THREE.BufferGeometry | null = null;
+  private carM = new Map<number, CarModel>();
   private lines: { o: THREE.Mesh; a: Actor; x: number; y: number; z: number; t: number }[] = [];
   private hurts = new Map<number, { t: number; a: number }>();
   private stands = new Map<number, { av: Avatar; id: string; name: string; e: string; t: number }>();
@@ -188,8 +188,7 @@ export class Game {
     const many = (geo: THREE.BufferGeometry, m: THREE.Material) => { const q = geo.clone(), n = geo.getAttribute('position').count; void n; q.setAttribute('iTint', new THREE.InstancedBufferAttribute(new Float32Array([1, 1, 1, 0.5]), 4)); const o = new THREE.InstancedMesh(q, m, 1); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; g.add(o); };
     const box = heldGeo('axe');
     for (const m of [w.paint, w.plain, w.fresh]) one(tint(box), m), many(box, m);
-    g.add(new THREE.Mesh(skiffGeo(), w.paint));
-    this.skiffG = (g.children.at(-1) as THREE.Mesh).geometry;
+    for (let k = 0; k < CARS.length; k++) g.add(new CarModel(k, w.paint, this.lean).root);
     for (const id of this.cast.ready) { const a = new Avatar(this.cast, id, w.paint); a.root.position.set(0, -40, 0); g.add(a.root); this.warmed.push(a); }
     this.ropeM && one((this.ropeG ??= new THREE.CylinderGeometry(0.018, 0.018, 1, 5).rotateX(Math.PI / 2).translate(0, 0, 0.5)), this.ropeM);
     w.scene.add(g);
@@ -494,8 +493,8 @@ export class Game {
     this.boat.visible = false;
     this.ghost.visible = false;
     this.endEdit();
-    for (const g of this.skiffM.values()) g.removeFromParent();
-    this.skiffM.clear();
+    for (const g of this.carM.values()) g.root.removeFromParent();
+    this.carM.clear();
     for (const l of this.lines) l.o.removeFromParent();
     this.lines = [];
     this.hurts.clear();
@@ -787,8 +786,8 @@ export class Game {
         break;
       }
       case 'ride': { const v = m.byId.get(a.id); if (v) S.play('land', v === me ? null : [v.b.x, v.b.y, v.b.z], 0.5); if (v === me) this.odo = 0; break; }
-      case 'hitV': { const v = m.skiffs.find((q) => q.id === a.id); if (v) S.play('wood', [v.b.x, v.b.y, v.b.z], 0.8); if (v && a.by === me.id) this.hud.hit(false); break; }
-      case 'goneV': { const g = this.skiffM.get(a.id); if (g) g.removeFromParent(), this.skiffM.delete(a.id); break; }
+      case 'hitV': { const v = m.skiffs.find((q) => q.id === a.id); if (v) S.play('metal', [v.b.x, v.b.y, v.b.z], 0.8); if (v && a.by === me.id) this.hud.hit(false); break; }
+      case 'goneV': { const g = this.carM.get(a.id); if (g) g.root.removeFromParent(), this.carM.delete(a.id); break; }
       case 'elim': {
         const v = m.byId.get(a.id)!, by = m.byId.get(a.by), av = this.av.get(a.id);
         this.hud.feed(by && by !== v ? by.name : '', v.name, by && by !== v ? (WEAPONS[a.w] ? 'sent home' : HOW[a.w] ?? 'sent home') : HOW[a.w] ?? 'went home', by === me || v === me);
@@ -1481,8 +1480,8 @@ export class Game {
     if (a.ride) {
       if (go) m.act({ t: 'alight', id: a.id });
       const v = m.aboard(a);
-      say(key('use'), a.seat ? 'Jump off' : m.aboard(a)?.car ? 'Get out' : 'Leave the tiller');
-      return void this.hud.prog(a.seat === 0 && v && v.fuel < 0.98 ? 'Burner' : '', v?.fuel ?? 0);
+      say(key('use'), a.seat > 1 ? 'Jump off' : 'Get out');
+      return void this.hud.prog(a.seat === 0 && v && v.fuel < 0.98 ? 'Boost' : '', v?.fuel ?? 0);
     }
     if (a.rope) return void (say(key('jump'), 'Let go'), this.hud.prog('', 0));
     if (!a.air && !a.swim && m.size > 1) {
@@ -1527,7 +1526,7 @@ export class Game {
     }
     const sk = ch || dr || a.air || a.swim ? null : m.skiffs.find((q) => Math.hypot(q.b.x - b.x, q.b.z - b.z) < 3.1 && Math.abs(q.b.y - b.y) < 2.4 && q.seats.includes(null)) ?? null, rp = ch || dr || sk || a.air || a.swim ? null : ((q) => (q && q.u > 0.02 && q.u < 0.98 && [...m.shops.map((v) => v.p), ...m.anvils, ...m.fires.map((v) => v.p)].some((v) => Math.hypot(v.x - b.x, v.z - b.z) < 2.6 && Math.abs(v.y - b.y) < 2.2) ? null : q))(this.w.ways.grab(b.x, b.y, b.z)); // (a line passing overhead doesn't come between a sailor and a shop)
     if (sk) {
-      this.hud.hint(key('use'), sk.car ? (sk.seats[0] === null ? 'Drive the buggy' : 'Hop in') : sk.seats[0] === null ? 'Take the tiller' : 'Climb aboard');
+      this.hud.hint(key('use'), sk.seats[0] === null ? `Drive the ${carOf(sk).name}` : 'Hop in');
       if (go) m.act({ t: 'ride', id: a.id, s: sk.id, seat: sk.seats.indexOf(null) });
     } else if (rp) {
       this.hud.hint(key('use'), 'Catch the ropeway');
@@ -1837,10 +1836,10 @@ export class Game {
       }
       av.root.visible = a !== this.me || !this.hideMe;
       av.setLod(d < 11 ? 0 : d < 34 ? 1 : 2);
-      const b = a.b, held = a.held, pose: Pose = { x: b.x, y: b.y, z: b.z, vx: b.vx, vz: b.vz, vy: b.vy, yaw: a.yaw, pitch: a.pitch, ground: b.ground && !a.mantle, crouch: a.crouch, slide: a.slide > 0, air: a.air, aim: a.aim, held, tier: a.slot?.tier ?? 0, reload: a.reload > 0 ? 1 - a.reload : 0, swing: a.swing, use: a.use, build: a.build, swim: a.swim, emote: a.emote, down: a.down, ride: a.ride ? (a.seat === 0 ? (m.aboard(a)?.car ? 3 : 1) : 2) : 0, rope: !!a.rope || (!!a.net && a.roped), hurt: 0, hurtA: 0, kneel: a.lift > 0 || a.lifting !== 0 };
+      const b = a.b, held = a.held, pose: Pose = { x: b.x, y: b.y, z: b.z, vx: b.vx, vz: b.vz, vy: b.vy, yaw: a.yaw, pitch: a.pitch, ground: b.ground && !a.mantle, crouch: a.crouch, slide: a.slide > 0, air: a.air, aim: a.aim, held, tier: a.slot?.tier ?? 0, reload: a.reload > 0 ? 1 - a.reload : 0, swing: a.swing, use: a.use, build: a.build, swim: a.swim, emote: a.emote, down: a.down, ride: a.ride ? (a.seat === 0 ? 3 : 2) : 0, rope: !!a.rope || (!!a.net && a.roped), hurt: 0, hurtA: 0, kneel: a.lift > 0 || a.lifting !== 0 };
       const hq = this.hurts.get(a.id);
       if (hq) (pose.hurt = hq.t), (pose.hurtA = hq.a), this.hurts.delete(a.id);
-      if (a.ride) { const v = m.aboard(a); if (v) pose.y += 0.02; }
+      if (a.ride) { const v = m.aboard(a); if (v) { const K = carOf(v); pose.car = v.yaw; av.root.scale.setScalar(K.roof && a.seat < 2 ? 0.8 : 1); } } else if (av.root.scale.x !== 1) av.root.scale.setScalar(1);
       // a step's jolt is smoothed on the body, not on the collision
       av.root.userData.y = av.root.userData.y === undefined || Math.abs(av.root.userData.y - b.y) > 1.2 || !b.ground || a.ride ? b.y : damp(av.root.userData.y, b.y, 18, dt);
       pose.y = av.root.userData.y;
@@ -2035,7 +2034,7 @@ export class Game {
       }
     }
     this.sights(dt);
-    for (const v of m.skiffs) this.boatAt(v, dt);
+    for (const v of m.skiffs) this.carAt(v, dt);
     for (const l of this.lines) {
       l.t += dt;
       const av = this.av.get(l.a.id), hx = l.a.b.x - Math.cos(l.a.yaw) * 0.25, hy = l.a.b.y + 1.35, hz = l.a.b.z + Math.sin(l.a.yaw) * 0.25, out = Math.min(1, l.t / 0.12), tx = lerp(hx, l.x, out), ty = lerp(hy, l.y, out), tz = lerp(hz, l.z, out);
@@ -2091,30 +2090,41 @@ export class Game {
     }
     return hum;
   }
-  private boatAt(v: Skiff, dt: number) {
-    const c = this.cam.position, d = Math.hypot(v.b.x - c.x, v.b.z - c.z);
-    let g = this.skiffM.get(v.id);
-    if (d > (this.lean ? 170 : 340)) return void (g && (g.visible = false));
-    if (!g) {
-      g = new THREE.Group();
-      const o = new THREE.Mesh(v.car ? (this.buggyG[v.id % 4] ??= buggyGeo([0xd9573f, 0x2f8f8a, 0xe6b23e, 0x5f78c8][v.id % 4])) : (this.skiffG ??= skiffGeo()), this.w.paint);
-      o.castShadow = o.receiveShadow = true;
-      g.add(o);
-      g.rotation.order = 'YXZ';
-      this.w.scene.add(g);
-      this.skiffM.set(v.id, g);
-    }
-    g.visible = true;
-    const sp = Math.hypot(v.b.vx, v.b.vz), idle = v.car ? 0 : Math.sin(this.t * 1.7 + v.id) * 0.03;
-    g.position.set(v.b.x, v.b.y + idle, v.b.z);
-    g.rotation.set(v.pitch, v.yaw, v.car ? v.roll * 0.35 : v.roll + Math.sin(this.t * 1.3 + v.id) * 0.012);
-    if (d > 90) return;
-    const sn = Math.sin(v.yaw), cs = Math.cos(v.yaw), wet = this.w.isl.heightAt(v.b.x, v.b.z) < 0;
-    if (sp > 3 && Math.random() < dt * (16 + sp * 2.4)) this.fx.add({ x: v.b.x - sn * 1.8 + (Math.random() - 0.5) * 1.6, y: v.b.y - 0.3, z: v.b.z - cs * 1.8 + (Math.random() - 0.5) * 1.6, vx: -sn * 2 + (Math.random() - 0.5) * 2, vy: 0.8 + Math.random() * 1.4, vz: -cs * 2 + (Math.random() - 0.5) * 2, life: 0.8, s0: 0.2, s1: wet ? 0.8 : 1.1, r: wet ? 0.95 : 0.78, g: wet ? 1 : 0.68, b: wet ? 1 : 0.52, a: 0.4, drag: 2, vr: 1 });
-    if (v.seats[0] !== null && !v.car) for (const s of [-0.2, 0.2]) this.fx.now({ x: v.b.x - sn * 2.75 + cs * s, y: v.b.y + 0.72, z: v.b.z - cs * 2.75 - sn * s, lx: -sn * (v.boost ? 2.6 : 0.7), ly: 0, lz: -cs * (v.boost ? 2.6 : 0.7), s0: v.boost ? 0.2 : 0.12, kind: 3, r: v.boost ? 5 : 0.7, g: v.boost ? 2.4 : 1.6, b: v.boost ? 0.7 : 2.2, a: 0.9 });
-    if (v.hp < 260 && Math.random() < dt * 14) this.fx.add({ x: v.b.x - sn * 2, y: v.b.y + 0.9, z: v.b.z - cs * 2, vy: 2.2, vx: (Math.random() - 0.5), vz: (Math.random() - 0.5), life: 1.3, s0: 0.2, s1: 0.9, r: 0.16, g: 0.15, b: 0.16, a: 0.55, drag: 0.8, vr: 1 });
+  private landK: Partial<Record<string, number>> = {};
+  private landT = 0;
+  /** what's in the air of each country: snow, embers, spores, petals, motes of light */
+  private airs(dt: number) {
+    const c = this.cam.position, I = this.w.isl;
+    if ((this.landT -= dt) < 0) (this.landT = 0.4), (this.landK = I.lands(c.x, c.z));
+    const L = this.landK, R = () => Math.random() - 0.5, some = (n: number, f: () => void) => { for (let k = n * dt * this.fx.scale; k > 0; k--) if (Math.random() < k) f(); }, at = (w: number, y: number) => ({ x: c.x + R() * w, y: c.y + y, z: c.z + R() * w });
+    if (L.snow) some(46 * L.snow, () => this.fx.add({ ...at(34, 5 + Math.random() * 6), vx: 0.8 + R(), vy: -1.7 - Math.random(), vz: R(), life: 5, s0: 0.045, s1: 0.045, kind: 1, r: 1.1, g: 1.15, b: 1.25, a: 0.85 }));
+    if (L.burn) some(34 * L.burn, () => this.fx.add({ ...at(36, -3 + Math.random() * 4), vx: R() * 1.4, vy: 1.1 + Math.random() * 1.6, vz: R() * 1.4, life: 3.4, s0: 0.05, s1: 0.01, kind: 1, r: 5, g: 1.5, b: 0.3, a: 1 }));
+    if (L.marsh) some(20 * L.marsh, () => this.fx.add({ ...at(32, -2 + Math.random() * 5), vx: R() * 0.5, vy: 0.25 + Math.random() * 0.4, vz: R() * 0.5, life: 5, s0: 0.05, s1: 0.09, kind: 1, r: 0.8, g: 2.4, b: 1.6, a: 0.8 }));
+    if (L.ash || L.prism) some(22 * Math.max(L.ash ?? 0, L.prism ?? 0), () => this.fx.add({ ...at(34, -2 + Math.random() * 6), vx: R() * 0.3, vy: 0.5 + Math.random() * 0.5, vz: R() * 0.3, life: 4, s0: 0.03, s1: 0.09, kind: 1, r: L.ash ? 1.8 : 0.7, g: 1.4, b: 2.8, a: 0.9 }));
+    if (L.petal || L.candy) some(14 * Math.max(L.petal ?? 0, L.candy ?? 0), () => this.fx.add({ ...at(34, 4 + Math.random() * 6), vx: 0.9 + R(), vy: -0.9 - Math.random() * 0.5, vz: R(), life: 6, s0: 0.09, s1: 0.09, kind: 7, r: 1, g: 0.62, b: 0.78, a: 0.95, vr: 2 }));
+    if (L.elder || L.autumn) some(8 * Math.max(L.elder ?? 0, L.autumn ?? 0), () => this.fx.add({ ...at(34, 4 + Math.random() * 6), vx: 0.7 + R(), vy: -1.1, vz: R(), life: 6, s0: 0.1, s1: 0.1, kind: 7, r: L.autumn ? 0.95 : 0.45, g: L.autumn ? 0.5 : 0.8, b: 0.2, a: 0.95, vr: 2 }));
+    // and the hill smokes
+    for (const q of I.lava) if (Math.random() < dt * 9 && Math.hypot(q.x - c.x, q.z - c.z) < 700) this.fx.add({ x: q.x + R() * 26, y: q.y + 3, z: q.z + R() * 26, vx: 1.6, vy: 5 + Math.random() * 3, vz: 0.5, life: 9, s0: 5, s1: 22, r: 0.2, g: 0.17, b: 0.18, a: 0.42, drag: 0.15, vr: 0.3 });
   }
-  private buggyG: THREE.BufferGeometry[] = [];
+  private carAt(v: Skiff, dt: number) {
+    const c = this.cam.position, d = Math.hypot(v.b.x - c.x, v.b.z - c.z);
+    let g = this.carM.get(v.id);
+    if (d > (this.lean ? 190 : 380)) return void (g && (g.root.visible = false));
+    if (!g) this.carM.set(v.id, (g = new CarModel(v.id, this.w.paint, this.lean))), this.w.scene.add(g.root);
+    g.root.visible = true;
+    const sn = Math.sin(v.yaw), cs = Math.cos(v.yaw), sp = Math.hypot(v.b.vx, v.b.vz);
+    g.root.position.set(v.b.x, v.b.y, v.b.z);
+    g.root.rotation.set(v.pitch, v.yaw, v.roll);
+    g.update(d, (v.b.vx * sn + v.b.vz * cs) * dt, v.turn);
+    if (d > 90) return;
+    const I = this.w.isl, wet = I.heightAt(v.b.x, v.b.z) < 0, side = Math.abs(-v.b.vx * cs + v.b.vz * sn), K = carOf(v);
+    // dust from the back wheels, thick off the road and thin on it, smoke when they slide
+    const loose = I.splatAt(v.b.x, v.b.z, 0) < 0.3 && I.splatAt(v.b.x, v.b.z, 3) < 0.35;
+    if (sp > 3 && Math.random() < dt * (wet || loose ? 14 + sp * 2 : sp * 0.4 + Math.min(40, side * 9))) { const e = Math.random() < 0.5 ? 0.85 : -0.85, w = !loose && side > 1.5; this.fx.add({ x: v.b.x - sn * 1.5 + cs * e, y: v.b.y - 0.42, z: v.b.z - cs * 1.5 - sn * e, vx: -sn * 2 + (Math.random() - 0.5) * 2, vy: 0.7 + Math.random() * 1.2, vz: -cs * 2 + (Math.random() - 0.5) * 2, life: 0.8, s0: 0.2, s1: 1.1, r: wet || w ? 0.92 : 0.78, g: wet || w ? 0.94 : 0.68, b: wet || w ? 0.95 : 0.52, a: 0.4, drag: 2, vr: 1 }); }
+    // the boost comes out of the pipes
+    if (v.boost) for (const [x, y, z] of K.pipes) this.fx.now({ x: v.b.x + sn * z + cs * x, y: v.b.y + y, z: v.b.z + cs * z - sn * x, lx: -sn * 1.5, ly: 0, lz: -cs * 1.5, s0: 0.11, kind: 3, r: 1.2, g: 2.2, b: 5, a: 0.9 });
+    if (v.hp < 260 && Math.random() < dt * 14) this.fx.add({ x: v.b.x - sn * 1.6, y: v.b.y + 0.5, z: v.b.z - cs * 1.6, vy: 2.2, vx: (Math.random() - 0.5), vz: (Math.random() - 0.5), life: 1.3, s0: 0.2, s1: 0.9, r: 0.16, g: 0.15, b: 0.16, a: 0.55, drag: 0.8, vr: 1 });
+  }
   private crate: THREE.BufferGeometry | null = null;
   private sup: THREE.BufferGeometry | null = null;
 
@@ -2157,6 +2167,7 @@ export class Game {
       const c = this.cam.position;
       for (let q = 0; q < 2; q++) this.fx.add({ x: c.x + (Math.random() - 0.5) * 16, y: c.y + 6 + Math.random() * 3, z: c.z + (Math.random() - 0.5) * 16, vx: 5, vy: -26, vz: 3, lx: 0.12, ly: -0.65, lz: 0.08, life: 0.45, s0: 0.012, s1: 0.012, kind: 3, r: 0.8, g: 0.85, b: 1.2, a: 0.6, drag: 0 });
     }
+    this.airs(dt);
     this.hurtK = damp(this.hurtK, 0, 1.6, dt);
     if (this.gainT) this.gainT.t -= dt * 0.7;
     this.w.update(dt, this.t, this.cam, new V(watched.b.x, watched.b.y, watched.b.z));

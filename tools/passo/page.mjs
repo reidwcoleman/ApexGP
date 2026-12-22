@@ -1,0 +1,4 @@
+/** a browser of one's own on the game's page, closed by itself after 100 s whatever happens */
+import { chromium } from 'playwright-core';
+import { CHROME, ANGLE } from '../chrome.mjs';
+export async function page(q, size = [1280, 720]) { setTimeout(() => { console.log('TOO SLOW: gave up'); process.exit(1); }, 100000).unref(); const b = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] }), p = await b.newPage({ viewport: { width: size[0], height: size[1] } }); p.on('pageerror', (e) => console.log('PAGE', e.message)); await p.goto(`${process.env.BASE ?? 'http://localhost:5377'}/passo.html?${q}`); await p.waitForSelector('body[data-ready]', { timeout: 50000 }); return { js: (s) => p.evaluate(s), close: () => b.close() }; }
