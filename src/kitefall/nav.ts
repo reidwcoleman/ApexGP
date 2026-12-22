@@ -83,7 +83,7 @@ export class Search {
       for (const [dx, dz, l] of D) {
         const nx = x + dx, nz = z + dz;
         if (Math.abs(nx) > HALF - 6 || Math.abs(nz) > HALF - 6) continue;
-        let ny = S.floorAt(nx, nz, y + 0.95, 0.12).y, c = l;
+        let ny = S.levelAt(nx, nz, y + 0.95, 0.12), c = l;
         if (ny > y + 0.65) c += 0.3;
         if (S.clear(nx, ny, nz, 0.3, 1.6, true)) {
           const d = ny - y;
@@ -91,7 +91,7 @@ export class Search {
           if (d < -1) c += 0.5 - d * 0.25;
         } else {
           if (dx && dz) continue;
-          ny = S.floorAt(nx, nz, y + 2.25, 0.12).y;
+          ny = S.levelAt(nx, nz, y + 2.25, 0.12);
           if (ny < y + 0.6 || !S.clear(nx, ny, nz, 0.3, 1.6, true) || !S.clear(x, ny, z, 0.2, 1.1, true)) continue;
           c += 2.6;
         }

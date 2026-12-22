@@ -43,6 +43,9 @@ export class Actor {
   /** riding the fair's switchback: where along it, which way, how fast; and when they may step on again */
   rail: { u: number; d: number; v: number } | null = null;
   railT = -9;
+  /** a bot's own clock: time not yet lived through, and when it last moved */
+  owed = 0;
+  at = 0;
   /** when fire last got them */
   burnt?: number;
   /** aboard a skiff: its id, and the seat */
@@ -1552,11 +1555,14 @@ export class Match {
       if (!a.alive || !a.bot || !a.mine || !this.think) continue;
       this.tend(a, dt);
       // those far from the player think and step less often, in longer strides
-      const far = v ? Math.hypot(a.b.x - v.b.x, a.b.z - v.b.z) : 0, slow = this.thrift, every = a.air ? 2 + slow : far > 260 ? 6 + slow : far > 130 ? 4 + slow : far > 70 ? 2 + slow : far > 35 && slow ? 2 : 1;
+      const far = v ? Math.hypot(a.b.x - v.b.x, a.b.z - v.b.z) : 0, slow = this.thrift, every = a.air ? 2 + slow * 2 : far > 260 ? 6 + slow * 3 : far > 130 ? 4 + slow * 2 : far > 70 ? 2 + slow * 2 : far > 35 ? 1 + slow : [1, 1, 2, 3][slow];
+      a.owed += dt;
       if ((this.frame + a.id) % every) continue;
-      const d = dt * every, i = this.think(a, d);
-      for (let q = 0, n = Math.ceil(d / 0.05); q < n; q++) this.move(a, i, d / n);
+      const d = Math.min(a.owed, 0.25), i = this.think(a, d);
+      a.owed = 0;
+      for (let q = 0, n = Math.ceil(d / (slow > 1 && far > 130 ? 0.1 : 0.05)); q < n; q++) this.move(a, i, d / n);
       this.hands(a, i, d);
+      a.at = this.t;
     }
     if (this.lead && (this.frame & 15) === 0) this.tending();
     for (const s of this.skiffs) {
@@ -1570,15 +1576,17 @@ export class Match {
       if (s) { const p = seatAt(s, a.seat); (a.b.x = p[0]), (a.b.y = p[1]), (a.b.z = p[2]); }
     }
     if (this.pings.length) this.pings = this.pings.filter((p) => this.t - p.t < (p.k === 'foe' ? 9 : 45));
-    for (const c of this.chests) if (c.fall > 0) c.fall = Math.max(0, c.fall - dt * 4.5);
+    // (crates are the last to be added, and there are only ever a few)
+    for (let k = this.chests.length - 1; k >= 0 && this.chests[k].big; k--) { const c = this.chests[k]; if (c.fall > 0) c.fall = Math.max(0, c.fall - dt * 4.5); }
     this.w.built.update(dt);
     for (const u of this.vents) u.t -= dt;
     if (this.vents.length && this.vents[0].t <= 0) this.vents.shift();
     this.flights(dt);
-    for (const d of this.drops.values())
+    // (hundreds of them, lying about: a fourth of the times will do)
+    if ((this.frame & 3) === 0) for (const d of this.drops.values())
       if (!d.rest) {
         d.rest = this.t - d.born > 0.6;
-      } else if (d.y > 1 && (this.frame + d.id) % 40 === 0) {
+      } else if (d.y > 1 && ((this.frame >> 2) + d.id) % 10 === 0) {
         // the floor may have gone from under it
         const y = this.w.solids.floorAt(d.x, d.z, d.y + 0.3, 0.05).y;
         if (y < d.y - 0.05) d.y = Math.max(y, d.y - 2.2);

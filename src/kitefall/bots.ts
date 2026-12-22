@@ -71,7 +71,7 @@ export class Bots {
     this.level = level;
     this.nav = new Nav(m.w.solids);
     m.think = (a, dt) => {
-      if (this.frame !== m.t) (this.frame = m.t), this.nav.step(46 - m.thrift * 13);
+      if (this.frame !== m.t) (this.frame = m.t), (this.minds = 0), this.nav.step([46, 31, 16, 9][m.thrift]);
       return this.think(a, dt);
     };
     m.noise = (x, z, far, by, k) => this.hear(x, z, far, by, k);
@@ -761,6 +761,7 @@ export class Bots {
   private isBad = (s: Mind, k: string) => this.m.t - (s.bad.get(k) ?? -99) < 45;
 
   // ------------------------------------------------------------------------------- the rest of life
+  private minds = 0;
   private live(a: Actor, s: Mind, i: Input, dt: number, rush: boolean) {
     const M = this.m, b = a.b, W = WEAPONS[a.held], calm = M.t - a.lastHurt > 4, foe = s.foe && s.react > 0;
     if (a.lifting) {
@@ -800,7 +801,8 @@ export class Bots {
     }
     if (s.goal?.k !== 'chop' && a.cur === 0 && this.armed(a) && s.hack <= 0 && M.zone.phase >= 0) this.gun(a, s, 24);
     s.plan -= dt;
-    if (s.plan <= 0 || !s.goal) this.choose(a, s, rush);
+    // (making up a mind means looking all round: on a slow machine only one of them does so in any one picture, and the rest carry on)
+    if (!s.goal || (s.plan <= 0 && (!M.thrift || this.minds++ < 1))) this.choose(a, s, rush);
     const g = s.goal;
     if (!g) return;
     if (g.ref && (g.k === 'mate' || g.k === 'skiff')) { const q = (g.ref as Actor | Skiff).b; (g.x = q.x), (g.y = q.y), (g.z = q.z); }
@@ -977,7 +979,9 @@ export class Bots {
       if (v < best) (best = v), (item = d);
     }
     for (const c of M.chests) {
-      if (c.open || c.fall > 0 || (c.lock && !a.keys.includes(c.lock)) || !inZ(c.x, c.z) || this.isBad(s, 'chest' + c.id)) continue;
+      // (nothing further than this could come out under 62 below)
+      if (c.open || Math.abs(c.x - b.x) > 156 || Math.abs(c.z - b.z) > 156 || Math.hypot(c.x - b.x, c.z - b.z) * (c.big ? 0.4 : guns ? 0.75 : 0.5) >= Math.min(best, 62)) continue;
+      if (c.fall > 0 || (c.lock && !a.keys.includes(c.lock)) || !inZ(c.x, c.z) || this.isBad(s, 'chest' + c.id)) continue;
       const v = (Math.hypot(c.x - b.x, c.z - b.z) + (c.y > b.y + 5 && this.wind(b, c) ? 10 : Math.abs(c.y - b.y) * 4)) * (c.big ? 0.4 : guns ? 0.75 : 0.5);
       if (v < best && v < 62) (best = v), (chest = c), (item = null);
     }
@@ -985,9 +989,9 @@ export class Bots {
       let p: Prop | null = null, pd = 1e9;
       S.near(b.x, b.z, 19, (q) => {
         const r = q.ref as Prop | null;
-        if (!r || !('give' in r) || r.dead || r.mat !== 'wood' || r.t === 'bush' || this.isBad(s, 'chop' + r.id)) return;
+        if (!r || !('give' in r) || r.dead || r.mat !== 'wood' || r.t === 'bush') return;
         const d = Math.hypot(r.x - b.x, r.z - b.z) + Math.abs(r.y - b.y) * 3;
-        if (d < pd && inZ(r.x, r.z)) (pd = d), (p = r);
+        if (d < pd && inZ(r.x, r.z) && !this.isBad(s, 'chop' + r.id)) (pd = d), (p = r);
       });
       return p;
     };

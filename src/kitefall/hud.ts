@@ -20,6 +20,8 @@ const el = <T extends HTMLElement = HTMLDivElement>(tag: string, cls = '', html 
   to?.appendChild(e);
   return e;
 };
+/** (telling the page again what it already knows makes it work out its styles again: only ever say what's new) */
+export const hide = (e: HTMLElement, on: boolean) => { if (e.hidden !== on) e.hidden = on; };
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 export const ICON = {
   heart: '<svg class="ic" viewBox="0 0 24 24"><path fill="#8fce4a" d="M12 21C5 15.500 2.500 12 2.500 8.300 2.500 5.400 4.700 3.500 7.200 3.500c2 0 3.700 1.100 4.800 3 1.100-1.900 2.800-3 4.800-3 2.500 0 4.700 1.900 4.700 4.800 0 3.700-2.500 7.200-9.500 12.700z"/></svg>',
@@ -122,7 +124,7 @@ export class Hud {
   guide(k: '' | 'fight' | 'build' | 'edit' | 'air') {
     if (k === this.guideK) return;
     this.guideK = k;
-    this.e.guide.hidden = !k;
+    hide(this.e.guide, !k);
     const M = (s: string) => `<span class="key">${s}</span>`, move = `${cap('fore')}${cap('left')}${cap('back')}${cap('right')}`;
     const L: Record<string, [string, string][]> = {
       fight: [['Move', move], ['Jump', cap('jump')], ['Sprint', cap('sprint')], ['Crouch, slide', cap('crouch')], ['Use', cap('use')], ['Reload', cap('reload')], ['Axe', cap('axe')], ['Build', cap('build')], ['Inventory', cap('bag')], ['Map', cap('map')]],
@@ -138,7 +140,7 @@ export class Hud {
     this.inv = f;
     this.held = -1;
     this.last.inv = '';
-    this.e.inv.hidden = !f;
+    hide(this.e.inv, !f);
     if (f) this.bagDraw();
   }
   /** the five slots up close: press one then another to swap them, or drop it at your feet */
@@ -391,28 +393,34 @@ export class Hud {
     for (const a of friends) if (a.alive) arrow(a.b.x, a.b.z, a.yaw, a.down ? '#ff5a44' : '#35d0c3');
     arrow(me.x, me.z, me.yaw, '#fff');
   }
+  private dial: HTMLCanvasElement | null = null;
   charts(m: Match, me: { x: number; z: number; yaw: number }, wide: boolean, big: boolean, friends: Actor[], ways?: Ways) {
-    this.e.big.hidden = !big;
+    hide(this.e.big, !big);
     if (big) this.plot(this.big, 1400, 0, 0, HALF * 1.972, m, me, true, friends, ways);
     else this.plot(this.chart, 310, me.x, me.z, wide ? 520 : 210, m, me, false, friends, ways);
     const g = this.comp, W = 680, deg = ((((Math.PI - me.yaw) * 180) / Math.PI) % 360 + 360) % 360;
     g.clearRect(0, 0, W, 52);
-    g.textAlign = 'center';
-    for (let d = -60; d <= 60; d++) {
-      const a = Math.round(deg) + d, r = ((a % 360) + 360) % 360;
-      if (r % 15) continue;
-      const x = W / 2 + (a - deg) * 5.6, n = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' }[r];
-      g.font = n ? "700 30px 'Barlow Condensed'" : "600 19px 'Barlow Condensed'";
-      g.strokeStyle = 'rgba(10,29,38,.6)';
-      g.lineWidth = 5;
-      g.fillStyle = n ? '#fff3dc' : 'rgba(255,243,220,.8)';
-      g.strokeText(n ?? String(r), x, 32);
-      g.fillText(n ?? String(r), x, 32);
+    // (lettered once, all the way round and a bit over, then slid along)
+    if (!this.dial && document.fonts.check("700 30px 'Barlow Condensed'")) {
+      const c = (this.dial = document.createElement('canvas')), q = c.getContext('2d')!;
+      (c.width = Math.ceil(490 * 5.6)), (c.height = 52);
+      q.textAlign = 'center';
+      q.lineWidth = 5;
+      q.strokeStyle = 'rgba(10,29,38,.6)';
+      for (let a = -60; a <= 420; a += 15) {
+        const r = (a + 360) % 360, n = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' }[r];
+        q.font = n ? "700 30px 'Barlow Condensed'" : "600 19px 'Barlow Condensed'";
+        q.fillStyle = n ? '#fff3dc' : 'rgba(255,243,220,.8)';
+        q.strokeText(n ?? String(r), (a + 65) * 5.6, 32);
+        q.fillText(n ?? String(r), (a + 65) * 5.6, 32);
+      }
     }
+    if (this.dial) g.drawImage(this.dial, W / 2 - (deg + 65) * 5.6, 0);
     g.fillStyle = '#ff6b35';
     g.fillRect(W / 2 - 2, 40, 4, 12);
   }
 
+  private looks = 0;
   vitals(a: Actor, m: Match) {
     const e = this.e, hp = Math.ceil(a.hp), sh = Math.ceil(a.sh);
     if (hp !== this.h.hp) (this.h.hp = hp), (e.hpI.style.transform = e.hpU.style.transform = `scaleX(${hp / 100})`), (e.hpB.textContent = String(hp));
@@ -421,7 +429,7 @@ export class Hud {
     (e.stam.firstElementChild as HTMLElement).style.transform = `scaleX(${a.stamina})`;
     this.set('left', String(m.left));
     // the name of the district you're in, under the map
-    { const w = a.air ? '' : areaAt(a.b.x, a.b.z)?.name ?? ''; if (w !== this.h.where) (this.h.where = w), w && (e.where.textContent = w), e.where.classList.toggle('on', !!w); }
+    if (this.looks++ % 10 === 0) { const w = a.air ? '' : areaAt(a.b.x, a.b.z)?.name ?? ''; if (w !== this.h.where) (this.h.where = w), w && (e.where.textContent = w), e.where.classList.toggle('on', !!w); }
     this.set('kills', String(a.kills));
     const z = m.zone, t = Math.ceil(m.zoneLeft), out = m.outside(a.b.x, a.b.z) > 0 && z.phase >= 0;
     const zt = z.phase < 0 ? 'Fair' : `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
@@ -457,15 +465,18 @@ export class Hud {
     this.set('wname', a.build ? '' : W ? `<span style="color:${TIERS[s!.tier].css}">${TIERS[s!.tier].name}</span> ${W.name}` : s ? ITEMS[s.id].name : '');
   }
   buildBar(on: boolean, kind: string) {
-    this.e.bmode.hidden = !on;
+    hide(this.e.bmode, !on);
     if (on) for (const d of this.e.bmode.children as unknown as HTMLElement[]) d.classList.toggle('on', d.dataset.k === kind);
   }
+  private crossed = '';
   cross(spread: number, foe: boolean, show: boolean, dot: boolean) {
     const c = this.e.cross;
-    c.hidden = !show;
+    hide(c, !show);
     if (!show) return;
+    const k = c.children as unknown as HTMLElement[], s = Math.round(spread * 2) / 2, was = `${s}${dot}${foe}`;
+    if (was === this.crossed) return;
+    this.crossed = was;
     c.classList.toggle('foe', foe);
-    const k = c.children as unknown as HTMLElement[], s = spread;
     const v = dot ? 'none' : '';
     for (let i = 1; i < 5; i++) k[i].style.display = v;
     k[1].style.transform = `translateX(${-s - 6}px)`;
@@ -476,14 +487,14 @@ export class Hud {
   /** where a shot would stop short, when the barrel isn't clear */
   stop(p: { x: number; y: number } | null) {
     const e = this.e.stop;
-    e.hidden = !p;
+    hide(e, !p);
     if (p) e.style.transform = `translate(${(p.x * 0.5 + 0.5) * innerWidth}px, ${(0.5 - p.y * 0.5) * innerHeight}px)`;
   }
   private glass = '';
   /** the view down a scope, k of the way to the eye */
   scope(k: number, s: { id: string; zoom: number; speed: number; fov: number; far: number; foe: boolean; x: number; y: number } | null) {
     const e = this.e.scope;
-    e.hidden = k <= 0;
+    hide(e, k <= 0);
     if (k <= 0 || !s) return;
     const [dark, ring, svg, read] = e.children as unknown as [HTMLElement, HTMLElement, SVGElement, HTMLElement], q = 1 - (1 - k) ** 3;
     if (this.glass !== s.id) {
@@ -548,18 +559,18 @@ export class Hud {
     const e = this.e.php, k = p ? `${Math.ceil(p.hp)}|${p.max}|${p.mat}` : '';
     if (k === this.h.php) return;
     this.h.php = k;
-    e.hidden = !p;
+    hide(e, !p);
     if (!p) return;
     e.className = 'php sh ' + p.mat;
     (e.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.min(1, p.hp / p.max)})`;
     e.lastElementChild!.textContent = `${Math.ceil(p.hp)} / ${p.max}`;
   }
   hint(key: string, text: string) {
-    this.e.hint.hidden = !text;
+    hide(this.e.hint, !text);
     if (text) this.set('hint', (key ? `<span class="key">${key}</span>` : '') + text);
   }
   prog(text: string, u: number) {
-    this.e.prog.hidden = !text;
+    hide(this.e.prog, !text);
     if (!text) return;
     this.e.prog.querySelector('span')!.textContent = text;
     this.e.prog.querySelector('i')!.style.transform = `scaleX(${clamp(u)})`;
@@ -632,7 +643,7 @@ export class Hud {
   /** the wheel of waves and dances: eight at a time, one lit by where the mouse has been pushed */
   emotes(on: boolean, page = 0, sel = -1, v: number[] = [0, 0], names: string[] = []) {
     const e = this.e.emotes;
-    e.hidden = !on;
+    hide(e, !on);
     if (!on) return;
     const d = [...e.querySelectorAll('div')] as HTMLElement[];
     const pages = Math.ceil(names.length / 8), k = page + names.length * 10;
@@ -643,12 +654,12 @@ export class Hud {
   }
 
   spectating(name: string) {
-    this.e.spec.hidden = !name;
+    hide(this.e.spec, !name);
     if (name) this.set('spec', `Watching <b>${esc(name)}</b>`);
   }
   show(on: boolean) {
     this.play.classList.toggle('off', !on);
-    if (!on) (this.e.scope.hidden = true), (this.e.big.hidden = true);
+    if (!on) hide(this.e.scope, true), hide(this.e.big, true);
   }
   clear() {
     this.e.feed.innerHTML = '';

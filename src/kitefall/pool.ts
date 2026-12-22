@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Slab, Swift } from './swift.ts';
 
 /**
  * Instances sorted every few frames: near ones (any side, for their shadows) and those ahead go into
@@ -46,19 +47,43 @@ export class Still extends THREE.Group {
     for (const m of this.all) if (m.visible) this.children.push(m);
   }
 }
-/** what stands in one square of the island: gone past in a single step when it's behind you or too far */
-interface Lot { d: number; whole: boolean; x: number; y: number; z: number; r: number; y0: number; y1: number; big: number; items: Inst[] }
-const LOT = 96;
+/** one square of the island, looked at once a picture for everything that stands in it: how far off, and how far inside the edges of the view */
+interface Cell { x: number; y: number; z: number; d: number; least: number; slack: number; /** the widest of what's in it, whether it shows, and every pool's share of it */ r: number; on: boolean; /** (by the pools' turns) */ lots: Lot[][] }
+/** what one pool has in one square: gone past in a single step when it's behind you or too far */
+interface Lot { cell: Cell; pool: Pool; d: number; whole: boolean; r: number; dev: number; big: number; items: Inst[]; /** (the lighter mode) everything in it as the chip wants it, ready to be copied in one go; null when something changed */ block: Float32Array | null; odd: boolean }
+/** how wide the squares are (the lighter mode has smaller ones, and shows or hides them whole) */
+let LOT = 96;
+let made = 0;
 export class Pool {
+  /** (the lighter mode's own way of drawing: swift.ts) */
+  static swift: Swift | null = null;
+  static begin(s: Swift | null) { (Pool.swift = s), (LOT = s ? 48 : 96), Pool.cells.clear(); }
+  private static cells = new Map<number, Cell>();
+  /** look over the squares, before any pool is laid out */
+  static look(cam: THREE.Vector3, planes: THREE.Plane[]) {
+    for (const c of Pool.cells.values()) {
+      const D = (c.d = Math.hypot(c.x - cam.x, c.y - cam.y, c.z - cam.z));
+      let e = 1e9;
+      for (const p of planes) { const n = p.normal, q = n.x * c.x + n.y * c.y + n.z * c.z + p.constant; if (q < e) e = q; }
+      c.least = e;
+      c.slack = D * Pool.slack;
+    }
+  }
   private lots = new Map<number, Lot>();
   private lotOf(i: Inst) { return Math.floor((i.x + 2048) / LOT) * 4096 + Math.floor((i.z + 2048) / LOT); }
   private enter(i: Inst) {
     const k = (i.lot = this.lotOf(i));
     let l = this.lots.get(k);
-    if (!l) this.lots.set(k, (l = { d: 0, whole: false, x: (Math.floor((i.x + 2048) / LOT) + 0.5) * LOT - 2048, y: i.y, z: (Math.floor((i.z + 2048) / LOT) + 0.5) * LOT - 2048, r: 0, y0: i.y, y1: i.y, big: 0, items: [] }));
+    if (!l) {
+      let c = Pool.cells.get(k);
+      if (!c) Pool.cells.set(k, (c = { x: (Math.floor((i.x + 2048) / LOT) + 0.5) * LOT - 2048, y: i.y, z: (Math.floor((i.z + 2048) / LOT) + 0.5) * LOT - 2048, d: 0, least: 0, slack: 0, r: 0, on: false, lots: [[], [], []] })), (Pool.unseen = true);
+      this.lots.set(k, (l = { cell: c, pool: this, d: 0, whole: false, r: 0, dev: 0, big: 0, items: [], block: null, odd: false }));
+      c.lots[this.turn].push(l);
+    }
     l.items.push(i);
-    l.y0 = Math.min(l.y0, i.y); l.y1 = Math.max(l.y1, i.y); l.big = Math.max(l.big, i.r);
-    l.y = (l.y0 + l.y1) / 2; l.r = Math.hypot(LOT * 0.7072, (l.y1 - l.y0) / 2) + l.big;
+    l.dev = Math.max(l.dev, Math.abs(i.y - l.cell.y)); l.big = Math.max(l.big, i.r);
+    l.r = Math.hypot(LOT * 0.7072, l.dev) + l.big;
+    if (l.r > l.cell.r) (l.cell.r = l.r), (Pool.unseen = true);
     this.size++;
   }
   private leave(i: Inst) {
@@ -85,8 +110,13 @@ export class Pool {
   get reach() { return this.lods[this.lods.length - 1][0].far; }
   /** (while something near is cut away: what's worn in place of what) */
   static wear = new Map<THREE.Material, THREE.Material>();
-  dress() { for (const L of [...this.meshes, ...this.odd]) if (L) for (const m of L) { const o = (m.userData.own ??= m.material) as THREE.Material; m.material = Pool.wear.get(o) ?? o; } }
+  dress() { if (Pool.swift) return; for (const L of [...this.meshes, ...this.odd]) if (L) for (const m of L) { const o = (m.userData.own ??= m.material) as THREE.Material; m.material = Pool.wear.get(o) ?? o; } }
   readonly meshes: THREE.InstancedMesh[][] = [];
+  /** the same, in the lighter mode: for each distance band, then the ones going up or knocked about */
+  private slabs: Slab[][] = [];
+  private oddSlabs: (Slab[] | null)[] = [];
+  /** what it looks like at a distance band, for whoever wants one of their own */
+  shapes(b: number) { return this.lods[Math.min(b, this.lods.length - 1)].map((l) => ({ geometry: l.geo, material: l.mat })); }
   private cap = 0;
   private lods: Lod[][];
   private scene: THREE.Object3D;
@@ -94,7 +124,9 @@ export class Pool {
   constructor(scene: THREE.Object3D, lods: Lod[][], cap: number) {
     this.scene = scene;
     this.lods = lods;
-    this.grow(cap);
+    const S = Pool.swift;
+    if (S) (this.cap = 1e9), (this.slabs = lods.map((L) => L.map((l) => S.slab(l.geo, l.mat as THREE.Material, Math.min(cap, 16)))));
+    else this.grow(cap);
   }
   private grow(cap: number) {
     this.cap = cap;
@@ -163,6 +195,102 @@ export class Pool {
       return m;
     }));
   }
+  /** (the lighter mode) the squares that show, nearest first, as of the last survey, and where the eye was then */
+  private static order: Cell[] = [];
+  private static eye = new THREE.Vector3();
+  private static ahead = new THREE.Vector3();
+  private static cone = 0;
+  static unseen = true;
+  /** which squares are worth going through at all: asked once for every pool together */
+  static survey(cam: THREE.Vector3, planes: THREE.Plane[], far: number, view: THREE.PerspectiveCamera) {
+    // the round cone that holds the whole picture, corners and all, and a little over for how far it may turn before the next survey
+    const h = Math.tan((view.fov * Math.PI) / 360), e0 = view.matrixWorld.elements, l0 = Math.hypot(e0[8], e0[9], e0[10]);
+    Pool.cone = Math.cos(Math.min(1.5, Math.atan((h * Math.hypot(1, view.aspect)) / view.zoom) + Pool.slack));
+    Pool.ahead.set(-e0[8] / l0, -e0[9] / l0, -e0[10] / l0);
+    const O = Pool.order;
+    O.length = 0;
+    Pool.unseen = false;
+    Pool.eye.copy(cam);
+    for (const c of Pool.cells.values()) {
+      const dx = c.x - cam.x, dy = c.y - cam.y, dz = c.z - cam.z, D = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      c.on = false;
+      if (D - c.r > far) continue;
+      const slack = D * Pool.slack;
+      let e = 1e9;
+      for (const p of planes) { const n = p.normal, q = n.x * c.x + n.y * c.y + n.z * c.z + p.constant; if (q < e) { e = q; if (D > c.r && e < -c.r - slack) break; } }
+      if (D > c.r && e < -c.r - slack) continue;
+      (c.d = D), (c.least = e), (c.slack = slack), (c.on = true);
+      O.push(c);
+    }
+    O.sort((a, b) => a.d - b.d);
+  }
+  /** a third of the pools are laid out in each picture: which third this one is in */
+  readonly turn = made++ % 3;
+  private due = false;
+  /** lay these pools out again: whole squares at a time wherever one is all at the same distance band, one by one only where it isn't */
+  static relay(pools: Pool[], turn: number, scale: (p: Pool) => number) {
+    for (const p of pools) p.start(scale(p));
+    if (turn >= 0) { for (const c of Pool.order) for (const l of c.lots[turn]) if (l.pool.due) l.pool.take(l); }
+    else for (const p of pools) {
+      const seen = Pool.seen;
+      seen.length = 0;
+      for (const l of p.lots.values()) if (l.cell.on) seen.push(l);
+      if (seen.length > 1) seen.sort((a, b) => a.cell.d - b.cell.d);
+      for (const l of seen) p.take(l);
+    }
+    for (const p of pools) p.finish();
+  }
+  private start(scale: number) {
+    const L = this.lods, B = L.length;
+    if (this._dirty) for (const l of this.lots.values()) l.block = null;
+    this._dirty = false;
+    this.due = true;
+    for (let b = 0; b < B; b++) (this.nn[b] = this.oo[b] = 0), (this.ff[b] = L[b][0].far * scale);
+    this.inner = this.from ? this.from * scale - 0.5 : 0;
+  }
+  private take(l: Lot) {
+    const { items, cell: c } = l, far = this.ff, B = far.length, reach = far[B - 1], lo = Math.max(0, c.d - l.r), hi = c.d + l.r, inner = this.inner;
+    if (lo > reach || !items.length || hi < inner || (c.d > l.r && c.least < -l.r - c.slack)) return;
+    const n = this.nn, split = !!this.lods[0][0].alt;
+    if (!l.block) {
+      const e = (l.block = new Float32Array(items.length * 20));
+      l.odd = false;
+      for (let k = 0; k < items.length; k++) { const it = items[k]; e.set(it.m, k * 20); e.set(it.tint, k * 20 + 16); if (it.tint[3] !== 1) l.odd = true; }
+    }
+    let b = 0;
+    while (b < B - 1 && lo > far[b]) b++;
+    const near = lo < 60 && c.least < l.r;
+    if (!near && hi <= far[b] && lo >= inner && !(split && l.odd)) {
+      for (const m of this.slabs[b]) m.lay(n[b], l.block);
+      n[b] += items.length;
+      return;
+    }
+    const S = Pool.swift!, L = this.lods, o = this.oo, cam = Pool.eye, { x: fx, y: fy, z: fz } = Pool.ahead, cone = Pool.cone, end = reach * reach, start = this.from ? inner * inner : -1;
+    for (let k = 0; k < items.length; k++) {
+      const it = items[k], dx = it.x - cam.x, dy = it.y - cam.y, dz = it.z - cam.z, d = dx * dx + dy * dy + dz * dz;
+      if (d > end || d < start) continue;
+      if (near) {
+        // (one sum instead of five: is it within the cone, give or take its own size)
+        if (dx * fx + dy * fy + dz * fz < Math.sqrt(d) * cone - it.r * 1.5) continue;
+      }
+      let q = 0;
+      while (q < B - 1 && d > far[q] * far[q]) q++;
+      if (split && it.tint[3] !== 1) { for (const m of (this.oddSlabs[q] ??= L[q].map((v) => S.slab(v.geo, (v.alt ?? v.mat) as THREE.Material, 8)))) m.put(o[q], it.m, it.tint); o[q]++; }
+      else { for (const m of this.slabs[q]) m.put(n[q], it.m, it.tint); n[q]++; }
+    }
+  }
+  private finish() {
+    this.due = false;
+    for (let b = 0; b < this.lods.length; b++) {
+      for (const m of this.slabs[b]) (m.count = this.nn[b]), (m.fresh = true);
+      const O = this.oddSlabs[b];
+      if (O) for (const m of O) (m.count = this.oo[b]), (m.fresh = true);
+    }
+  }
+  private nn: number[] = [];
+  private oo: number[] = [];
+  private ff: number[] = [];
+  private inner = 0;
   update(cam: THREE.Vector3, planes: THREE.Plane[], scale: number, shadowR: number) {
     this._dirty = false;
     if (this.size > this.cap) this.grow(Math.ceil(this.size * 1.5));
@@ -172,15 +300,13 @@ export class Pool {
     const seen = Pool.seen;
     seen.length = 0;
     for (const l of this.lots.values()) {
-     if (!l.items.length) continue;
-     const D = Math.hypot(l.x - cam.x, l.y - cam.y, l.z - cam.z);
-     if (D - l.r > reach || D + l.r < inner) continue;
-     let whole = true;
+     const c = l.cell, D = c.d;
+     if (D - l.r > reach || !l.items.length || D + l.r < inner) continue;
+     let whole = false;
      if (D > shadowR + l.r) {
-       let out = false;
-       for (const p of planes) { const e = p.normal.x * l.x + p.normal.y * l.y + p.normal.z * l.z + p.constant; if (e < -l.r - D * Pool.slack) { out = true; break; } if (e < l.r) whole = false; }
-       if (out) continue;
-     } else whole = false;
+       if (c.least < -l.r - c.slack) continue;
+       whole = c.least >= l.r;
+     }
      (l.d = D - l.r), (l.whole = whole), seen.push(l);
     }
     // the nearest first: what they hide is then never painted

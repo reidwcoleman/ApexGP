@@ -5,6 +5,7 @@ import { Solids, BOX, CYL, RAMP, type Solid } from './solids.ts';
 import { leafOf, MAT, Structure, type Piece, type Mat } from './structure.ts';
 import { DAYS, Shade, SUN, U, bakeMaps, dress, loadArrays, patchChunks } from './look.ts';
 import { Pool, Still, type Inst } from './pool.ts';
+import { Swift } from './swift.ts';
 import { Geo } from './geo.ts';
 import { pieceGeo } from './piecekit.ts';
 import { kit, loadKit } from './kit.ts';
@@ -64,6 +65,11 @@ export class World {
   private propP = new Map<string, Pool>();
   private sails: THREE.Object3D[] = [];
   effects!: Effects;
+  private swift: Swift | null = null;
+  private due: Pool[] = [];
+  private reachN = -1;
+  private reachM = 0;
+  private farthest() { if (this.reachN !== this.pools.length) (this.reachN = this.pools.length), (this.reachM = this.pools.reduce((m, p) => Math.max(m, p.reach), 0)); return this.reachM; }
   private frustum = new THREE.Frustum();
   private tick = 0;
   q: Quality;
@@ -71,6 +77,11 @@ export class World {
   constructor(q: Quality, isl?: Island | null, seed = 7) {
     this.q = q;
     patchChunks();
+    if (q.lean) {
+      // what's hidden needn't be told where it is until it shows again
+      this.scene.updateMatrixWorld = () => { for (const c of this.scene.children) if (c.visible) c.updateMatrixWorld(); };
+    }
+    Pool.begin((this.swift = q.lean ? new Swift(this.scene) : null));
     this.isl = isl ?? new Island(seed);
     this.solids = new Solids(this.isl);
     this.built = new Structure(this.solids);
@@ -153,6 +164,7 @@ export class World {
     for (const [x, y, z, a, h, b] of this.isl.blocks) this.solids.add(BOX, x - a, y, z - b, x + a, y + h, z + b, null);
     this.effects = new Effects(this.isl);
     this.scene.add(this.effects.group);
+    if (brooks) this.effects.more.push(brooks);
     await frame();
     step(0.6, 'Building the towns');
     this.built.onAdd = (p) => this.showPiece(p);
@@ -495,25 +507,60 @@ export class World {
       this.sun.position.copy(this.sun.target.position).addScaledVector(z, 130);
     } else this.sun.position.copy(SUN).multiplyScalar(100);
     this.effects.update(t);
-    this.terrain.update(cam.position, this.frustum.planes, this.q.dist);
+    if (!this.swift) this.terrain.update(cam.position, this.frustum.planes, this.q.dist);
     this.grass?.update(cam.position.x, cam.position.z);
     const n = this.tick++;
     // a third of the pools each frame is plenty at these speeds, all of them when anything moved fast
     // laid out again only when the eye has moved enough to matter, or something in them changed
-    const phases = this.thrift ? 3 : 2;
-    Pool.slack = [0.09, 0.15, 0.22][this.thrift];
-    const f = cam.matrixWorld.elements, moved = (f[12] - this.seen[0]) ** 2 + (f[13] - this.seen[1]) ** 2 + (f[14] - this.seen[2]) ** 2 > [0.36, 0.8, 1.4][this.thrift] || f[8] * this.seen[3] + f[9] * this.seen[4] + f[10] * this.seen[5] < [0.9992, 0.9975, 0.995][this.thrift] || Math.abs(cam.fov - this.seen[6]) > 0.4;
+    const phases = this.thrift || this.swift ? 3 : 2;
+    Pool.slack = [0.09, 0.15, 0.22, 0.3][this.thrift];
+    const f = cam.matrixWorld.elements, moved = (f[12] - this.seen[0]) ** 2 + (f[13] - this.seen[1]) ** 2 + (f[14] - this.seen[2]) ** 2 > [0.36, 0.8, 1.4, 2][this.thrift] || f[8] * this.seen[3] + f[9] * this.seen[4] + f[10] * this.seen[5] < [0.9992, 0.9975, 0.995, 0.9925][this.thrift] || Math.abs(cam.fov - this.seen[6]) > 0.4;
     if (moved) (this.seen = [f[12], f[13], f[14], f[8], f[9], f[10], cam.fov]), (this.stale = phases);
     const go = this.stale > 0;
     if (go) this.stale--;
-    this.pools.forEach((p, i) => {
-      if (p.dirty || (go && (i + n) % phases === 0) || this.force) p.update(cam.position, this.frustum.planes, this.q.dist * (p.reach < 200 ? 1 - this.thrift * 0.16 : 1), this.sun.castShadow ? 40 : 0);
-    });
+    const P = this.frustum.planes, size = (p: Pool) => this.q.dist * (p.reach < 200 ? [1, 0.84, 0.68, 0.6][this.thrift] : 1), due = this.due;
+    due.length = 0;
+    if (this.swift) {
+      // four pictures to go round: a survey, then a third of the pools in each of the next three, so no one picture has it all to do.
+      // Turned right past what the survey allowed for (a flick of the wrist), it's all done at once
+      const turned = f[8] * this.eyed[0] + f[9] * this.eyed[1] + f[10] * this.eyed[2] < [0.996, 0.988, 0.976, 0.962][this.thrift] && n - this.rushed > 1, all = this.force || turned;
+      if (moved) this.want = true;
+      if (all || Pool.unseen || (this.want && this.lap > 2)) {
+        this.terrain.update(cam.position, P, this.q.dist, Pool.slack);
+        Pool.survey(cam.position, P, this.farthest() * this.q.dist, cam);
+        this.effects.sift(this.frustum, cam.position, Pool.slack);
+        (this.eyed[0] = f[8]), (this.eyed[1] = f[9]), (this.eyed[2] = f[10]);
+        (this.want = false), (this.lap = all ? 3 : -1);
+        if (all) this.rushed = n;
+      }
+      if (all) for (let k = 0; k < 3; k++) this.third(k, size);
+      else if (this.lap < 3 && ++this.lap > 0) this.third(this.lap - 1, size);
+      // and any that changed out of turn
+      due.length = 0;
+      for (const p of this.pools) if (p.dirty) due.push(p);
+      if (due.length) Pool.relay(due, -1, size);
+    } else {
+      this.pools.forEach((p, i) => { if (p.dirty || (go && (i + n) % phases === 0) || this.force) due.push(p); });
+      if (due.length) Pool.look(cam.position, P);
+      for (const p of due) p.update(cam.position, P, size(p), this.sun.castShadow ? 40 : 0);
+    }
     this.still.sift();
+    if (this.swift) { if (n % 20 === 0) this.swift.sweep(this.scene); this.swift.ready(); }
     this.force = false;
     void dt;
   }
   force = true;
+  /** (the lighter mode's rounds: what the last survey faced, whether another's wanted, how far round this one is) */
+  private eyed = [0, 0, 1];
+  private want = true;
+  private lap = 3;
+  private rushed = -9;
+  private third(k: number, size: (p: Pool) => number) {
+    const due = this.due;
+    due.length = 0;
+    for (const p of this.pools) if (p.turn === k) due.push(p);
+    Pool.relay(due, k, size);
+  }
   /** what near things wear while something is cut away between the eye and its owner: only then is anything drawn the dearer way */
   open!: THREE.Material;
   private wide = false;

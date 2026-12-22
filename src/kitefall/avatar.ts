@@ -49,6 +49,7 @@ export async function loadClips() {
 }
 const LOCO = ['idle_breathe', 'walk', 'jog', 'run', 'crouch'] as const;
 
+const M4 = new THREE.Matrix4(), ONE = new THREE.Vector3();
 export class Avatar {
   readonly root: THREE.Group;
   readonly b: Record<string, THREE.Bone>;
@@ -95,6 +96,8 @@ export class Avatar {
   /** nothing about them changes in this picture */
   idle = false;
   private posed = false;
+  private settled = false;
+  private size = 1;
   /** time owed */
   owed = 0;
   footfall: (() => void) | null = null;
@@ -114,13 +117,23 @@ export class Avatar {
     o.root.children.forEach((c) => (c as THREE.Bone).isBone && (c.visible = false));
     // (a body that isn't being moved this time keeps the pose it has: neither its bones nor their picture are worked out again)
     const up = this.root.updateMatrixWorld.bind(this.root), sk = o.skeleton, bones = sk.update.bind(sk);
-    this.root.updateMatrixWorld = (f?: boolean) => { if (!this.idle) up(f); };
+    this.root.updateMatrixWorld = (f?: boolean) => {
+      if (this.idle) return;
+      if (!this.settled || f || this.root.scale.x !== this.size) return void ((this.settled = false), up(f));
+      // (update() left every bone where it belongs: only what hangs from them, and the one body being drawn, have still to hear of it)
+      this.settled = false;
+      this.hand.updateMatrixWorld(true);
+      if (this.kite.visible) this.kite.updateMatrixWorld(true);
+      for (const m of this.meshes) if (m.visible) m.updateMatrixWorld(true);
+    };
     sk.update = () => { if (!this.idle || !this.posed) (this.posed = true), bones(); };
     this.bones = Object.values(this.b);
     this.clean = new Float32Array(this.bones.length * 4);
     this.bones.forEach((b, i) => b.quaternion.toArray(this.clean, i * 4));
     this.rest = this.b.Bip01.position.clone();
     this.b.Bip01.position.set(0, 0, 0);
+    // (bones aren't drawn: hidden, the renderer needn't walk all sixty of them for every body in every picture)
+    this.b.Bip01.visible = false;
     this.mixer = new THREE.AnimationMixer(o.root);
     for (const n of LOCO) {
       const a = this.mixer.clipAction(clips!.clips.get(n)!);
@@ -157,22 +170,44 @@ export class Avatar {
     this.kick = Math.min(1.5, this.kick + k);
   }
 
+  /** moved along as they are, in the frames between one working out of their limbs and the next */
+  glide(x: number, y: number, z: number) {
+    const p = this.root.position, dx = x - p.x, dy = y - p.y, dz = z - p.z;
+    if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 1e-4) return;
+    p.set(x, y, z);
+    this.headAt.x += dx; this.headAt.y += dy; this.headAt.z += dz;
+    this.muzzle.x += dx; this.muzzle.y += dy; this.muzzle.z += dz;
+    // (the bones keep the place they were posed in, and so does the way back from it: only the last step, out into the world, is moved)
+    for (const o of [...this.meshes, this.gun, this.kite]) { const e = o.matrixWorld.elements; e[12] += dx; e[13] += dy; e[14] += dz; }
+  }
   private wpos(n: string, out: THREE.Vector3) {
     return out.setFromMatrixPosition(this.b[n].matrixWorld);
   }
   private turn(n: string, axis: THREE.Vector3, ang: number) {
+    this.nudge(n, axis, ang);
+    this.b[n].updateMatrixWorld(true);
+  }
+  /** the same, leaving whatever hangs from it to be told later: for several in a row down one limb */
+  private nudge(n: string, axis: THREE.Vector3, ang: number) {
     const b = this.b[n];
-    b.parent!.getWorldQuaternion(q1);
+    this.facing(b.parent!, q1);
     q2.setFromAxisAngle(axis, ang);
     q3.copy(q1).invert().multiply(q2).multiply(q1);
     b.quaternion.premultiply(q3);
-    b.updateMatrixWorld(true);
+    b.updateMatrix();
+    b.matrixWorld.multiplyMatrices(b.parent!.matrixWorld, b.matrix);
+  }
+  /** which way a bone faces, from the place it's already known to be in */
+  private facing(o: THREE.Object3D, out: THREE.Quaternion) {
+    const s = this.root.scale.x;
+    if (s === 1) return out.setFromRotationMatrix(o.matrixWorld);
+    return out.setFromRotationMatrix(M4.copy(o.matrixWorld).scale(ONE.setScalar(1 / s)));
   }
   private point(n: string, child: string, dir: THREE.Vector3) {
     const b = this.b[n];
     this.wpos(child, D).sub(this.wpos(n, E)).normalize();
     q2.setFromUnitVectors(D, E.copy(dir).normalize());
-    b.parent!.getWorldQuaternion(q1);
+    this.facing(b.parent!, q1);
     q3.copy(q1).invert().multiply(q2).multiply(q1);
     b.quaternion.premultiply(q3);
     b.updateMatrixWorld(true);
@@ -245,7 +280,7 @@ export class Avatar {
     for (const n of LOCO) {
       const a = this.act.get(n)!;
       this.w[n] = damp(this.w[n], W[n], 12, dt);
-      a.setEffectiveWeight(Math.max(1e-4, this.w[n]));
+      a.setEffectiveWeight(this.w[n] < 0.002 ? 0 : this.w[n]);
       if (n === 'walk' || n === 'jog' || n === 'run') {
         a.timeScale = 0;
         a.time = this.phase * a.getClip().duration;
@@ -348,9 +383,10 @@ export class Avatar {
     // the spine turns the chest to the aim
     const tw = clamp(this.bodyYaw, -1.5, 1.5) * still * (1 - this.diveK), pt = clamp(p.pitch, -1.1, 1.1) * still * (1 - this.diveK) * (this.kiteK > 0.3 ? 0.2 : 1);
     for (const [n, k] of [['Spine', 0.3], ['Spine1', 0.35], ['Spine2', 0.35]] as const) {
-      this.turn(n, UP, tw * k);
-      this.turn(n, right, pt * k * 0.62 - (this.crouchK * 0.1 + this.slideK * -0.18 + runK * 0.05) * 0.6);
+      this.nudge(n, UP, tw * k);
+      this.nudge(n, right, pt * k * 0.62 - (this.crouchK * 0.1 + this.slideK * -0.18 + runK * 0.05) * 0.6);
     }
+    this.b.Spine.updateMatrixWorld(true);
     // knocked back by a blow, from wherever it came
     if (this.hurtK > 0.01) { const ha = p.hurtA ?? 0, ax = new THREE.Vector3(-Math.cos(ha), 0, Math.sin(ha)); this.turn('Spine1', ax, 0.3 * this.hurtK); this.turn('Head', ax, 0.22 * this.hurtK); }
     this.aimK = damp(this.aimK, p.aim ? 1 : 0, 14, dt);
@@ -472,11 +508,13 @@ export class Avatar {
     if (still > 0.5) {
       const hd = this.wpos('Head', A);
       void hd;
-      this.turn('Head', right, pt * 0.32 + (this.diveK > 0.3 ? 0.9 * this.diveK : 0));
+      this.nudge('Head', right, pt * 0.32 + (this.diveK > 0.3 ? 0.9 * this.diveK : 0));
       this.turn('Head', UP, tw * 0.02);
     }
     if (full) this.keepFeet(p);
     this.headAt.setFromMatrixPosition(this.b.Head.matrixWorld).addScaledVector(UP, 0.12);
+    this.settled = true;
+    this.size = R.scale.x;
   }
   /** one moment of a stepped-out dance, laid over whatever the body was doing */
   private jig(p: Pose, k: number) {

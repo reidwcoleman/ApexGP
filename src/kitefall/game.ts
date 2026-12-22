@@ -13,7 +13,7 @@ import { Actor, Match, emptyInput, type Act, type Chest, type Drop, type Input }
 import { Bots } from './bots.ts';
 import { Fx } from './fx.ts';
 import { Sound } from './audio.ts';
-import { Hud, esc } from './hud.ts';
+import { hide, Hud, esc } from './hud.ts';
 import { pieceGeo } from './piecekit.ts';
 import { bushGeo, chestGeo, crateGeo, ferry, strongGeo, stuffGeo } from './lootkit.ts';
 import { CAPTAINS, FORAGE, anvilCost } from './trade.ts';
@@ -95,7 +95,13 @@ export class Game {
   private endT = 0;
   paused = false;
   private lootM = new Map<string, THREE.Mesh[]>();
-  private chestM: { c: Chest; o: THREE.Group; lid: THREE.Object3D; t: number; kite?: THREE.Mesh }[] = [];
+  private chestM = new Map<Chest, { c: Chest; o: THREE.Group; lid: THREE.Object3D; t: number; kite?: THREE.Mesh }>();
+  private lootL: Drop[] = [];
+  private chestL: Chest[] = [];
+  private padOn = false;
+  private madeAt = -9;
+  private lootT = 0;
+  private lootN = -1;
   private cg!: [THREE.BufferGeometry, THREE.BufferGeometry];
   private boat!: THREE.Group;
   private spot: { ref: unknown; x: number; y: number; z: number; t: number; n: number } | null = null;
@@ -204,10 +210,13 @@ export class Game {
     this.deb.prime();
     w.force = true;
     w.update(0.016, 1, cam, new V());
+    const every = () => { for (const o of [...w.effects.group.children, ...w.effects.more]) o.visible = true; };
+    every();
     try { await r.compileAsync(w.scene, cam); } catch { /* compiled as it's met, then */ }
     for (let n = 0; n < 3; n++) {
       w.force = true;
       w.update(0.016, 1 + n, cam, new V());
+      every();
       this.fx.update(0.016);
       this.post.render(0.016);
       await new Promise((q) => setTimeout(q, 0));
@@ -495,8 +504,9 @@ export class Game {
     this.av.clear();
     for (const g of this.gone) g.av.dispose();
     this.gone = [];
-    for (const c of this.chestM) c.o.removeFromParent();
-    this.chestM = [];
+    for (const c of this.chestM.values()) c.o.removeFromParent();
+    this.chestM.clear();
+    this.lootT = 0;
     for (const l of this.lootM.values()) for (const m of l) m.visible = false;
     for (const s of this.shellM) s.visible = false;
     for (const f of this.falls) f.o.removeFromParent();
@@ -934,7 +944,7 @@ export class Game {
     if (!p.tree && d < 70) this.deb.shatter(p.x, p.y, p.z, p.mat ?? 'wood', false, Math.random() < 0.5, 0, 0, 0.5);
     if (!p.tree || p.t === 'bush') return this.fx.collapse(p.x, p.y, p.z, p.t === 'bush' ? 'wood' : p.mat ?? 'wood');
     const g = new THREE.Group();
-    for (const s of p.pool.meshes[Math.min(1, p.pool.meshes.length - 1)]) {
+    for (const s of p.pool.shapes(1)) {
       const gg = s.geometry.clone(), n = gg.getAttribute('position').count;
       gg.deleteAttribute('iTint');
       const o = new THREE.InstancedMesh(gg, s.material as THREE.Material, 1);
@@ -1092,7 +1102,8 @@ export class Game {
     i.aim = this.mouse.r || this.virtual.has('Aim');
     i.reload = this.did('reload');
     // a game pad, if there's one
-    const p = navigator.getGamepads?.()[0];
+    const p = this.padOn || this.beat % 30 === 0 ? navigator.getGamepads?.()[0] : null;
+    this.padOn = !!p;
     if (p) {
       const dz = (v: number) => (Math.abs(v) < 0.16 ? 0 : (v - Math.sign(v) * 0.16) / 0.84), b = (n: number) => !!p.buttons[n]?.pressed;
       const lx = dz(p.axes[0]), ly = dz(p.axes[1]), rx = dz(p.axes[2]), ry = dz(p.axes[3]);
@@ -1239,7 +1250,7 @@ export class Game {
     this.hud.guide(prefs.guide && a.alive && !m.over && !this.big && !this.bag ? (this.ed ? 'edit' : a.build ? 'build' : a.air ? 'air' : 'fight') : '');
     const loose = a.alive && !m.over && !this.paused && !this.free && !document.pointerLockElement && !navigator.webdriver;
     this.looseT = loose ? this.looseT + dt : 0;
-    this.hud.grab.hidden = this.looseT < 0.45;
+    hide(this.hud.grab, this.looseT < 0.45);
     if (this.bag) this.hud.bagDraw();
   }
   private placing(a: Actor, i: Input, dt: number) {
@@ -1512,7 +1523,8 @@ export class Game {
     }
     a.lifting = 0;
     if (!a.air) {
-      for (const q of m.drops.values()) {
+      for (const q of this.lootL) {
+        if (!m.drops.has(q.id)) continue;
         const x = q.x - b.x, z = q.z - b.z, l = Math.hypot(x, z);
         if (l > 2.4 || Math.abs(q.y - b.y) > 1.8) continue;
         // ammunition and timber jump into your pockets; the rest you choose
@@ -1529,7 +1541,7 @@ export class Game {
         const s = l - ((x * d.x + z * d.z) / (l || 1)) * 1.1;
         if (s < best) (best = s), (dr = q);
       }
-      for (const q of m.chests) {
+      for (const q of this.chestL) {
         if (q.open || q.fall > 0) continue;
         const x = q.x - b.x, z = q.z - b.z, l = Math.hypot(x, z);
         if (l > 2.5 || Math.abs(q.y - b.y) > 1.8) continue;
@@ -1815,6 +1827,22 @@ export class Game {
 
   // ------------------------------------------------------------------------------- everybody, drawn
   private beat = 0;
+  /** somebody's body, made once and kept while they live */
+  private body(a: Actor): Avatar {
+    const av = new Avatar(this.cast, a.skin, this.w.paint, KITES[a.kite % KITES.length].c);
+    const me = a === this.me;
+    av.footfall = () => {
+      if (a.crouch || a.swim) return;
+      // in a stream: a splash, and drops
+      if (!a.b.on && this.w.isl.waterAt(a.b.x, a.b.z) > a.b.y + 0.08) { this.snd.play('splash', me ? null : [a.b.x, a.b.y, a.b.z], me ? 0.6 : 1.2); const wy = this.w.isl.waterAt(a.b.x, a.b.z); this.fx.burst(5, () => ({ x: a.b.x + (Math.random() - 0.5) * 0.4, y: wy + 0.05, z: a.b.z + (Math.random() - 0.5) * 0.4, vx: (Math.random() - 0.5) * 2.4 + a.b.vx * 0.2, vy: 1.6 + Math.random() * 1.8, vz: (Math.random() - 0.5) * 2.4 + a.b.vz * 0.2, life: 0.45, s0: 0.07, s1: 0.03, r: 0.85, g: 0.95, b: 1, a: 0.8, grav: 9 })); return; }
+      const on = a.b.on ? ((a.b.on.ref as Piece)?.mat === 'wood' ? 'stepw' : 'steps') : this.w.isl.splatAt(a.b.x, a.b.z, 3) > 0.5 ? 'steps' : 'step';
+      this.snd.play(on, me ? null : [a.b.x, a.b.y, a.b.z], me ? 0.5 : 1.5);
+      if (Math.hypot(a.b.vx, a.b.vz) > 7 && !a.b.on) this.fx.burst(2, () => ({ x: a.b.x, y: a.b.y + 0.06, z: a.b.z, vx: (Math.random() - 0.5) * 1.2, vy: 0.6, vz: (Math.random() - 0.5) * 1.2, life: 0.4, s0: 0.07, s1: 0.28, r: 0.72, g: 0.6, b: 0.42, a: 0.32 }));
+    };
+    this.w.scene.add(av.root);
+    this.av.set(a.id, av);
+    return av;
+  }
   private people(dt: number) {
     const m = this.m!, c = this.cam.position, lim = (this.lean ? 9 : 22) - this.w.thrift * (this.lean ? 1 : 5), list: { a: Actor; d: number }[] = [];
     this.beat++;
@@ -1831,40 +1859,40 @@ export class Game {
     const show = new Set(list.slice(0, lim).map((l) => l.a.id));
     for (const [id, av] of this.av) if (!show.has(id)) {
       const a = m.byId.get(id);
-      if (a?.alive && a.air !== 3 && list.length <= lim) {
-        // just out of view: keep the body for when they come back, unmoving
+      if (a?.alive && (this.lean || (a.air !== 3 && list.length <= lim))) {
+        // just out of view: keep the body for when they come back, unmoving (making one takes a slow machine most of a picture's time)
         av.root.visible = false;
-        if (this.av.size < lim + 8) continue;
+        if (this.lean || this.av.size < lim + 8) continue;
       }
       av.dispose();
       this.av.delete(id);
     }
+    let made = 0, posed = 0;
+    // on the ferry there's time to spare: everybody's is made then, one every few pictures, so none need be in the thick of it
+    if (this.lean && this.me?.air && this.beat % 6 === 0) { const a = m.actors.find((q) => q.alive && !this.av.has(q.id)); if (a) made++, (this.body(a).root.visible = false); }
     for (const { a, d } of list.slice(0, lim)) {
       let av = this.av.get(a.id);
       if (!av) {
-        av = new Avatar(this.cast, a.skin, this.w.paint, KITES[a.kite % KITES.length].c);
-        const me = a === this.me;
-        av.footfall = () => {
-          if (a.crouch || a.swim) return;
-          // in a stream: a splash, and drops
-          if (!a.b.on && this.w.isl.waterAt(a.b.x, a.b.z) > a.b.y + 0.08) { this.snd.play('splash', me ? null : [a.b.x, a.b.y, a.b.z], me ? 0.6 : 1.2); const wy = this.w.isl.waterAt(a.b.x, a.b.z); this.fx.burst(5, () => ({ x: a.b.x + (Math.random() - 0.5) * 0.4, y: wy + 0.05, z: a.b.z + (Math.random() - 0.5) * 0.4, vx: (Math.random() - 0.5) * 2.4 + a.b.vx * 0.2, vy: 1.6 + Math.random() * 1.8, vz: (Math.random() - 0.5) * 2.4 + a.b.vz * 0.2, life: 0.45, s0: 0.07, s1: 0.03, r: 0.85, g: 0.95, b: 1, a: 0.8, grav: 9 })); return; }
-          const on = a.b.on ? ((a.b.on.ref as Piece)?.mat === 'wood' ? 'stepw' : 'steps') : this.w.isl.splatAt(a.b.x, a.b.z, 3) > 0.5 ? 'steps' : 'step';
-          this.snd.play(on, me ? null : [a.b.x, a.b.y, a.b.z], me ? 0.5 : 1.5);
-          if (Math.hypot(a.b.vx, a.b.vz) > 7 && !a.b.on) this.fx.burst(2, () => ({ x: a.b.x, y: a.b.y + 0.06, z: a.b.z, vx: (Math.random() - 0.5) * 1.2, vy: 0.6, vz: (Math.random() - 0.5) * 1.2, life: 0.4, s0: 0.07, s1: 0.28, r: 0.72, g: 0.6, b: 0.42, a: 0.32 }));
-        };
-        this.w.scene.add(av.root);
-        this.av.set(a.id, av);
+        // (one new body in a picture, and then a breath: whoever's nearest first)
+        if (this.lean && a !== this.me && (made || this.beat - this.madeAt < 3)) continue;
+        made++, (this.madeAt = this.beat);
+        av = this.body(a);
       }
       av.root.visible = a !== this.me || !this.hideMe;
       av.setLod(d < 11 ? 0 : d < 34 ? 1 : 2);
       // the further off, the fewer times a second their limbs are worked out
-      const every = a === this.me || d < (this.lean ? 13 : 30) ? 1 : (d < 36 ? 2 : d < 80 ? 3 : 4) + (this.lean ? this.w.thrift : 0);
+      const every = a === this.me || d < (this.lean ? 13 : 30) ? (a !== this.me && this.w.thrift > 1 ? 2 : 1) : (d < 36 ? 2 : d < 80 ? 3 : 4) + (this.lean ? this.w.thrift : 0);
       av.owed += dt;
-      if (every > 1 && (this.beat + a.id) % every && !this.hurts.has(a.id)) { av.idle = true; continue; }
+      // a bot moves when it thinks, which isn't every picture: in between it's drawn as far along as it will have got
+      const ahead = a.bot && a.mine && !a.ride ? Math.min(m.t - a.at, 0.2) : 0, gx = a.b.x + a.b.vx * ahead, gz = a.b.z + a.b.vz * ahead, gy = a.b.y + (a.b.ground ? 0 : a.b.vy * ahead);
+      // (nor do more than a couple change their pose in any one picture, on a slow machine: whoever's turn it was has the next)
+      const turn = !((this.beat + a.id) % every) || av.owed > (every + 1) / 50;
+      if (every > 1 && (!turn || (this.lean && posed > 1 && av.owed < 0.2)) && !this.hurts.has(a.id) && !a.ride) { av.idle = true; av.glide(gx, damp(av.root.position.y, gy, 18, dt), gz); continue; }
       av.idle = false;
+      if (a !== this.me) posed++;
       const step = av.owed;
       av.owed = 0;
-      const b = a.b, held = a.held, pose: Pose = { x: b.x, y: b.y, z: b.z, vx: b.vx, vz: b.vz, vy: b.vy, yaw: a.yaw, pitch: a.pitch, ground: b.ground && !a.mantle, crouch: a.crouch, slide: a.slide > 0, air: a.air, aim: a.aim, held, tier: a.slot?.tier ?? 0, reload: a.reload > 0 ? 1 - a.reload : 0, swing: a.swing, use: a.use, build: a.build, swim: a.swim, emote: a.emote, down: a.down, ride: a.ride ? (a.seat === 0 ? 3 : 2) : 0, rope: !!a.rope || (!!a.net && a.roped), hurt: 0, hurtA: 0, kneel: a.lift > 0 || a.lifting !== 0 };
+      const b = a.b, held = a.held, pose: Pose = { x: gx, y: b.y, z: gz, vx: b.vx, vz: b.vz, vy: b.vy, yaw: a.yaw, pitch: a.pitch, ground: b.ground && !a.mantle, crouch: a.crouch, slide: a.slide > 0, air: a.air, aim: a.aim, held, tier: a.slot?.tier ?? 0, reload: a.reload > 0 ? 1 - a.reload : 0, swing: a.swing, use: a.use, build: a.build, swim: a.swim, emote: a.emote, down: a.down, ride: a.ride ? (a.seat === 0 ? 3 : 2) : 0, rope: !!a.rope || (!!a.net && a.roped), hurt: 0, hurtA: 0, kneel: a.lift > 0 || a.lifting !== 0 };
       const hq = this.hurts.get(a.id);
       if (hq) (pose.hurt = hq.t), (pose.hurtA = hq.a), this.hurts.delete(a.id);
       if (a.ride) { const v = m.aboard(a); if (v) { const K = carOf(v); pose.car = v.yaw; av.root.scale.setScalar(K.roof && a.seat < 2 ? 0.8 : 1); } } else if (av.root.scale.x !== 1) av.root.scale.setScalar(1);
@@ -1983,7 +2011,14 @@ export class Game {
     // what each shop is selling turns above it
     const shelf: Drop[] = [];
     for (const s of m.shops) if ((s.p.x - c.x) ** 2 + (s.p.z - c.z) ** 2 < 1600) { const o = m.offer(s); shelf.push({ ...o, id: s.p.id, x: s.p.x, y: s.p.y + 2.75, z: s.p.z, vy: 0, rest: true, born: -9 } as Drop); }
-    for (const d of [...m.drops.values(), ...shelf]) {
+    if (this.lootT-- <= 0 || this.lootN !== m.drops.size) {
+      // (who is near enough to matter is asked four times a second, or when something's dropped or taken)
+      (this.lootT = 14), (this.lootN = m.drops.size), (this.lootL.length = 0), (this.chestL.length = 0);
+      const Q = (R + 8) ** 2, C = (R * 1.6 + 8) ** 2;
+      for (const d of m.drops.values()) if ((d.x - c.x) ** 2 + (d.z - c.z) ** 2 < Q) this.lootL.push(d);
+      for (const q of m.chests) if (q.big || this.chestM.has(q) || (q.x - c.x) ** 2 + (q.z - c.z) ** 2 < C) this.chestL.push(q);
+    }
+    for (const d of shelf.length ? [...this.lootL, ...shelf] : this.lootL) {
       const dx = d.x - c.x, dz = d.z - c.z, q = dx * dx + dz * dz;
       if (q > R * R) continue;
       const key = d.kind === 'w' ? d.item + d.tier : d.kind === 'i' ? d.item + ITEMS[d.item].tier : d.kind === 'p' ? 'pennant' : d.item, n = use.get(key) ?? 0;
@@ -2010,11 +2045,11 @@ export class Game {
     for (const [k, L] of this.lootM) for (let n = use.get(k) ?? 0; n < L.length; n++) L[n].visible = false;
     // chests: made when near, put away when far
     let hum: Chest | null = null, hd = 16;
-    for (const ch of m.chests) {
+    for (const ch of this.chestL) {
       const d = Math.hypot(ch.x - c.x, ch.z - c.z), far = ch.big ? 420 : R * 1.6;
-      let o = this.chestM.find((q) => q.c === ch);
+      let o = this.chestM.get(ch);
       if (d > far) {
-        if (o) o.o.removeFromParent(), this.chestM.splice(this.chestM.indexOf(o), 1);
+        if (o) o.o.removeFromParent(), this.chestM.delete(ch);
         continue;
       }
       if (!o) {
@@ -2040,15 +2075,21 @@ export class Game {
         g.rotation.y = ch.yaw;
         this.w.scene.add(g);
         o = { c: ch, o: g, lid, t: ch.open ? 1 : 0 };
+        // (a chest doesn't move: where it is is worked out the once)
+        if (!ch.big) { lid.rotation.x = -1.9 * o.t; g.traverse((q) => { q.updateMatrix(); q.matrixAutoUpdate = false; }); g.updateMatrixWorld(true); }
         if (ch.big) {
           o.kite = new THREE.Mesh((this.sup ??= kiteGeo(0xf2b63a, 0xf4ead2)), this.w.paint);
           o.kite.scale.setScalar(2);
           g.add(o.kite);
         }
-        this.chestM.push(o);
+        this.chestM.set(ch, o);
       }
-      if (ch.open) o.t = Math.min(1, o.t + dt * 3.2);
-      o.lid.rotation.x = -1.9 * sstep(0, 1, o.t);
+      if (ch.open && o.t < 1) {
+        o.t = Math.min(1, o.t + dt * 3.2);
+        o.lid.rotation.x = -1.9 * sstep(0, 1, o.t);
+        o.lid.updateMatrix();
+        o.lid.updateMatrixWorld(true);
+      }
       if (ch.big) {
         o.o.position.y = ch.y + ch.fall;
         o.kite!.visible = ch.fall > 0.1;
@@ -2166,7 +2207,8 @@ export class Game {
     this.work = lerp(this.work, Math.min(ms, 120), 0.05);
     if ((this.workT -= dt) > 0) return;
     this.workT = 1.2;
-    const w = this.w, up = [9, 17][w.thrift] ?? 1e9, dn = [0, 5.5, 11][w.thrift];
+    // (a picture has 16.7 ms for everything: the lighter mode starts saving well before that's gone, and has one step more to go)
+    const w = this.w, up = (this.lean ? [7, 9.5, 12.5] : [9, 17])[w.thrift] ?? 1e9, dn = (this.lean ? [0, 4.2, 6.2, 8.5] : [0, 5.5, 11])[w.thrift];
     if (this.work > up) w.thrift++, (this.workT = 2); else if (this.work < dn) w.thrift--, (this.workT = 6);
     this.m && (this.m.thrift = w.thrift);
   }
@@ -2242,7 +2284,7 @@ export class Game {
     this.hud.pockets(watched, this.mat, m.bare);
     this.hudT -= dt;
     if (this.hudT <= 0) {
-      this.hudT = (this.big ? 0.05 : 0.066) * [1, 1.8, 3][this.w.thrift];
+      this.hudT = (this.big ? 0.05 : 0.066) * [1, 1.8, 3, 4][this.w.thrift];
       this.hud.charts(m, { x: watched.b.x, z: watched.b.z, yaw: this.yaw }, !!watched.air, this.big, m.mates(me), this.w.ways);
       this.hud.crew(m.size > 1 || m.mates(me).length ? m.mates(me) : [], m);
     }
@@ -2301,7 +2343,7 @@ export class Game {
       if (q.k === 'go' && d > 18) this.fx.now({ x: q.x, y: q.y + 15, z: q.z, lx: 0, ly: -30, lz: 0, s0: 0.25 + d * 0.002, kind: 3, r: 0.25, g: 1.3, b: 1.2, a: 0.5 });
     }
     if (me.flags.length) for (const b of this.w.ways.bells) { const d = Math.hypot(b.x - me.b.x, b.z - me.b.z); if (d < 260) put('b' + b.name, b.x, b.y + 3.6, b.z, `<i></i>Bell<small>${Math.round(d)} m</small>`, 'ping loot', false); }
-    for (const d of m.drops.values()) if (d.kind === 'p' && m.friends(me, m.byId.get(+d.item) ?? me)) put('f' + d.id, d.x, d.y + 1, d.z, `<i></i>${esc(m.byId.get(+d.item)?.name ?? '')}'s pennant`, 'ping loot', true);
+    if (m.size > 1) for (const d of m.drops.values()) if (d.kind === 'p' && m.friends(me, m.byId.get(+d.item) ?? me)) put('f' + d.id, d.x, d.y + 1, d.z, `<i></i>${esc(m.byId.get(+d.item)?.name ?? '')}'s pennant`, 'ping loot', true);
     this.hud.tags(L);
     // the nearest burner
     let nd = 60, nv: Skiff | null = null;

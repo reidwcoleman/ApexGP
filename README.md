@@ -1373,10 +1373,16 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   drops the key to the strongbox at their `hold`. `Match.bare` is a match without building.
 - Look: `look.ts` (one painted material, the sun's shade baked over the island, the air), `nature.ts` (ground, sea, sky,
   grass, leaves), `post.ts`. A 2048 shadow map covers the near 45 m; beyond it the baked shade takes over.
-- Chromebooks: the lighter mode (`?lean`). `strain()` in `game.ts` watches how long a frame's sums take and sets `thrift` 0-2: far people move and
-  think less often, scenery is laid out less often, small far things go sooner. Scenery that never moves hangs on a `Still` (the renderer only
-  walks what's shown) in 96 m squares, nearest first. `node tools/kitefall/slow.mjs [url] [times slower] [folder]` times the loading and
-  plays in five places with the processor slowed 6x: compare two builds turn about, on a quiet machine.
+- Chromebooks: the lighter mode (`?lean`) is built to hold 60 fps with the processor slowed 6x. `strain()` in `game.ts` watches how long a
+  frame's sums take and sets `thrift` 0-3: far people move and think less often, small far things go sooner. What makes it quick:
+  - `swift.ts` draws all scenery (and any single mesh in `paint`: loot, chests, guns, cars) that shares a material in one run of raw WebGL, after
+    one invisible triangle has made three ready the material. So `Pool.meshes` is only used on other computers; use `pool.shapes(band)`.
+  - `Pool.survey()` looks at each 48 m square once for every pool together; `relay()` lays a third of the pools out in each of the next three
+    pictures. Something in a pool that moves must go through `pool.move()`, or it's looked for in the square it was filed under.
+  - No long frames: a couple of bodies posed a picture (`glide()` carries the rest along), everybody's body made on the ferry, one bot at a time
+    making up its mind. Never write to the page each frame what it already says (`hide()` in `hud.ts`): it restyles everything.
+  - `node tools/kitefall/slow.mjs [url] [times slower] [folder] [places]` plays in five places at 6x slower, and corrects for whatever else the
+    computer is doing; `node tools/kitefall/cost.mjs 5292,5291` compares two dev servers in processor time.
 - The island comes ready-made: the build runs `tools/kitefall/bake.mjs` (`isle.ts` packs it) and the game reads that file; without it (dev server,
   or the file failing) the game works the island out itself. Nothing to run by hand.
 - The fair's switchback can be ridden (`Ways.rail`, the same curve `realms.py` draws; `a.rail` in `match.ts`). The first visit to each realm pays.

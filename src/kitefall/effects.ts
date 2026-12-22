@@ -23,6 +23,33 @@ export class Effects {
   readonly group = new THREE.Group();
   private lamp?: { x: number; y: number; z: number };
   private turn?: THREE.Mesh;
+  /** others that come and go the same way */
+  more: THREE.Mesh[] = [];
+  private spots = new Map<THREE.Mesh, THREE.Sphere[]>();
+  /** (the lighter mode) one of a kind is one mesh, however many places it's in: drawn only when one of those places could be in the picture */
+  sift(f: THREE.Frustum, eye: THREE.Vector3, slack: number) {
+    for (const o of [...(this.group.children as THREE.Mesh[]), ...this.more]) {
+      let l = this.spots.get(o);
+      if (!l) {
+        this.spots.set(o, (l = []));
+        const p = o.geometry.getAttribute('position'), by = new Map<number, THREE.Box3>(), v = new THREE.Vector3();
+        if (o === this.turn) l.push(new THREE.Sphere(o.position.clone(), 200));
+        else for (let i = 0; i < p.count; i++) {
+          v.fromBufferAttribute(p, i);
+          const k = Math.floor(v.x / 64) * 4096 + Math.floor(v.z / 64);
+          let b = by.get(k);
+          if (!b) by.set(k, (b = new THREE.Box3()));
+          b.expandByPoint(v);
+        }
+        // (a triangle can reach across into the next square)
+        for (const b of by.values()) { const s = b.getBoundingSphere(new THREE.Sphere()); s.radius += 40; l.push(s); }
+      }
+      o.visible = l.some((s) => {
+        const give = -s.radius - eye.distanceTo(s.center) * slack;
+        return f.planes.every((q) => q.distanceToPoint(s.center) >= give);
+      });
+    }
+  }
   update(t: number) { if (this.turn) this.turn.rotation.y = t * 0.45; }
   constructor(I: Island) {
     if (I.lifts.length) {
