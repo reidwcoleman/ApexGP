@@ -10,7 +10,7 @@ export class Nav {
   private readonly at = new Map<number, number[]>();
   private readonly s: Solid;
   constructor(s: Solid) { this.s = s; }
-  build(w: number, d: number, ladders: Ladder[], top = 40): this {
+  build(w: number, d: number, ladders: Ladder[], top = 40, inside: (x: number, y: number, z: number) => boolean = () => false): this {
     const s = this.s;
     const W = Math.floor(w / 2), D = Math.floor(d / 2);
     for (let z = -D; z <= D; z++) for (let x = -W; x <= W; x++) {
@@ -21,7 +21,7 @@ export class Nav {
         if (!h) break;
         const f = y - h.d;
         y = f - 0.05;
-        if (h.ny < 0.66 || f < -0.2) continue;
+        if (h.ny < 0.66 || f < -0.2 || ([0.2, -0.2] as const).some((e) => inside(x + e, f, z + e) || inside(x + e, f, z - e))) continue;
         // room for an egg here?
         const up = s.ray(x, f + 0.05, z, 0, 1, 0, 1.25);
         if (up) continue;
@@ -41,10 +41,12 @@ export class Nav {
       let any = false;
       for (const j of l) {
         const b = this.spots[j], h = b.y - a.y;
-        if (h > 1.48 || h < -9.5) continue;
+        if (h > 1.36 || h < -9.5) continue;
         const hi = Math.max(a.y, b.y), mid = s.floor((a.x + b.x) / 2, hi, (a.z + b.z) / 2, 0.9, 12), slope = Math.abs(mid - (a.y + b.y) / 2) < 0.3 && Math.abs(h) < 1.15 * run;
         const how = slope || Math.abs(h) < 0.5 ? WALK : h > 0 ? HOP : DROP;
         if (how === DROP && h < -9.4) continue;
+        // (not through a floor or a ceiling: the lower of the two has the sky, or at least the higher one's air, above it)
+        const lo = h < 0 ? b : a; if (how !== WALK && Math.abs(s.floor(lo.x, hi, lo.z, 0.85, 14) - lo.y) > 0.3) continue;
         // clear at the knee and at the head, from the higher of the two
         const from = how === HOP ? b.y : a.y, k0 = how === WALK ? 0.55 : 0.4;
         const clear = (lift: number) => !s.ray(a.x, from + lift, a.z, dx / run, how === WALK ? h / run : 0, dz / run, run + 0.2);

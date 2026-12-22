@@ -26,12 +26,12 @@ export class Fx {
   chips(p: V3, col: string, n: number) { this.burst(p, n, [col, '#fffaf0', col], 3, 0.1, 0.7, { up: 2, flat: 0.25 }); }
   shatter(p: V3, col: string) { const q = { x: p.x, y: p.y + 0.6, z: p.z }; this.burst(q, 34, [col, '#fffaf0', col], 5.5, 0.24, 1.5, { up: 4, flat: 0.18, g: 17 }); this.burst(q, 16, ['#ffab1e', '#ffc94a', '#fffaf0'], 3.6, 0.15, 1.1, { up: 3.4 }); this.ball(q, 1.1, '#fff4d0', 0.22); }
   /** what an egg leaves on the floor */
-  splat(p: V3, g: THREE.BufferGeometry, mat: THREE.Material) { const f = this.floor({ ...p, y: p.y + 0.3 }); if (f < p.y - 3.5) return; const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.position.set(p.x, f + 0.01 + Math.random() * 0.01, p.z); m.rotation.y = Math.random() * 6; m.scale.setScalar(0.1); this.s.scene.add(m); this.pud.push({ m, t: 0, life: 14 }); if (this.pud.length > 18) this.pud[0].life = Math.min(this.pud[0].life, this.pud[0].t + 0.6); }
+  splat(p: V3, g: THREE.BufferGeometry, mat: THREE.Material) { const f = this.floor({ ...p, y: p.y + 0.3 }); if (f < p.y - 3.5) return; const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.position.set(p.x, f + 0.045 + Math.random() * 0.01, p.z); m.rotation.y = Math.random() * 6; m.scale.setScalar(0.1); this.s.scene.add(m); this.pud.push({ m, t: 0, life: 14 }); if (this.pud.length > 18) this.pud[0].life = Math.min(this.pud[0].life, this.pud[0].t + 0.6); }
   feathers(p: V3) { this.burst({ x: p.x, y: p.y + 0.4, z: p.z }, 20, ['#ffd84a', '#ffe88a', '#fff3b8'], 3.2, 0.17, 1.9, { up: 2.4, g: 2.6, drag: 2.6, flat: 0.16 }); }
   boom(p: V3, what: 'jam' | 'chilli') {
     const jam = what === 'jam', c = jam ? ['#a01832', '#d23b56', '#6e0f22'] : ['#ff7a1e', '#ffd24a', '#e0251c', '#5a3a30'];
     this.burst({ ...p, y: p.y + 0.2 }, 46, c, jam ? 6 : 8, jam ? 0.26 : 0.22, 0.95, { up: jam ? 4 : 3, g: jam ? 20 : 9, drag: jam ? 0.6 : 2 }); this.ball(p, jam ? 2.6 : 3.6, jam ? '#d23b56' : '#ffb03a', 0.28); this.light.position.set(p.x, p.y + 1, p.z); this.light.color.set(jam ? '#ff5a78' : '#ff9a3a'); this.light.intensity = 90;
-    if (jam) { const f = this.floor(p); if (f > p.y - 2) { const m = new THREE.Mesh(PUD, JAM); m.position.set(p.x, f + 0.035 + Math.random() * 0.012, p.z); m.rotation.y = Math.random() * 6; m.scale.setScalar(0.1); this.s.scene.add(m); this.pud.push({ m, t: 0, life: 6 }); } }
+    if (jam) { const f = this.floor(p); if (f > p.y - 2) { const m = new THREE.Mesh(PUD, JAM); m.position.set(p.x, f + 0.07 + Math.random() * 0.012, p.z); m.rotation.y = Math.random() * 6; m.scale.setScalar(0.1); this.s.scene.add(m); this.pud.push({ m, t: 0, life: 6 }); } }
   }
   floor: (p: V3) => number = () => -99;
   private ball(p: V3, r: number, col: string, life: number) { const m = new THREE.Mesh(BALL, new THREE.MeshBasicMaterial({ color: col, transparent: true, depthWrite: false })); m.position.set(p.x, p.y, p.z); this.s.scene.add(m); this.balls.push({ m, t: 0, r, life }); }

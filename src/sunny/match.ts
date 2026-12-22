@@ -1,4 +1,4 @@
-import { BOTS, CHILLI, EDGE, GUNS, MODES, PERKS, PLAIN, PRIMARIES, SPOON, cleanLook, type GunId, type Level, type Look, type ModeId, type Perk, type Rules, type V3 } from './data.ts';
+import { BOTS, SKILL, better, worse, CHILLI, EDGE, GUNS, MODES, PERKS, PLAIN, PRIMARIES, SPOON, cleanLook, type GunId, type Level, type Look, type ModeId, type Perk, type Rules, type V3 } from './data.ts';
 import { MAPS, triangles, type Ladder, type MapDef, type MapId } from './maps.ts';
 import { Nav, type Packed } from './nav.ts';
 import { Solid } from './solid.ts';
@@ -12,20 +12,20 @@ export interface Input { mx: number; mz: number; jump: boolean; aim: boolean }
 export interface Actor {
   id: number; name: string; bot: boolean; team: number; look: Look; x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; pitch: number;
   ground: boolean; hp: number; state: State; t: number; safe: number; gun: GunId; next: GunId; slot: 0 | 1; ammo: [number, number][]; reload: number; cool: number; bloom: number; chillies: number; bonk: number;
-  aim: boolean; queue: number; kills: number; deaths: number; score: number; streak: number; hurtAt: number; by: number; air: number; hopped: number; stick: number; ago: number;
+  /** a chair nobody sits on, not even a bot */ empty: boolean; aim: boolean; queue: number; kills: number; deaths: number; score: number; streak: number; hurtAt: number; by: number; air: number; hopped: number; stick: number; ago: number;
   /** on a ladder; asked to come back; hands: seconds of quick ones left; twice: crumbs count double; mash: its shots do */ climb: boolean; go: boolean; hands: number; twice: boolean; mash: boolean;
-  past: { t: number; x: number; y: number; z: number }[];
+  /** how good this player seems to be, 0 to 1, by how it has gone against the bots; and for a bot, whom it is after (-1: nobody) */ skill: number; foe: number; past: { t: number; x: number; y: number; z: number }[];
 }
 export type Ev =
   | { t: 'shot'; id: number; g: GunId; o: V3; ends: V3[]; on: number[] } | { t: 'throw'; id: number; n: number; what: 'jam' | 'chilli'; p: V3; v: V3 } | { t: 'boom'; n: number; what: 'jam' | 'chilli'; p: V3 }
   | { t: 'hurt'; id: number; by: number; dmg: number; mid: boolean; hp: number; p: V3 } | { t: 'crack'; id: number; by: number; how: string; p: V3; far: number } | { t: 'perk'; id: number; what: Perk; streak: number }
   | { t: 'spawn'; id: number; p: V3; yaw: number; gun: GunId } | { t: 'pick'; n: number; id: number; back: number } | { t: 'bonk'; id: number } | { t: 'shove'; id: number; v: V3 }
-  | { t: 'score'; team: [number, number]; who: [number, number, number, number][] } | { t: 'round'; won: number } | { t: 'who'; id: number; name: string; bot: boolean; team: number; look: Look }
+  | { t: 'score'; team: [number, number]; who: [number, number, number, number][] } | { t: 'round'; won: number } | { t: 'who'; id: number; name: string; bot: boolean; empty?: boolean; team: number; look: Look }
   | { t: 'pan'; id: number; got: boolean } | { t: 'nest'; n: number; team: number } | { t: 'rules'; r: Rules } | { t: 'say'; id: number; n: number };
 export interface Item { what: 'tin' | 'hot'; p: V3; back: number }
 export interface Flying { n: number; id: number; what: 'jam' | 'chilli'; x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number }
-export const R = 0.42, TALL = 1.3, EYE = 0.92;
-const RUN = 6.8, JUMP = 7.6, G = 16.5, CLIMB = 5.2;
+export const R = 0.44, TALL = 1.27, EYE = 0.95;
+const RUN = 6.8, JUMP = 6.95, G = 16.5, CLIMB = 4.6;
 /** seconds from cracked to being let back in */
 export const REST = 2.5;
 export interface Ground { map: MapDef; solid: Solid; nav: Nav }
@@ -33,7 +33,7 @@ const made = new Map<MapId, Ground>();
 /** a place, worked out once */
 export function ground(id: MapId, kit: Record<string, number[]>, navs?: Partial<Record<MapId, Packed>>): Ground {
   let g = made.get(id);
-  if (!g) { const map = MAPS[id], solid = new Solid(triangles(map, kit)); made.set(id, (g = { map, solid, nav: navs?.[id] ? Nav.from(solid, navs[id]!) : new Nav(solid).build(map.w, map.d, map.ladders, 20) })); }
+  if (!g) { const map = MAPS[id], solid = new Solid(triangles(map, kit)); made.set(id, (g = { map, solid, nav: navs?.[id] ? Nav.from(solid, navs[id]!) : new Nav(solid).build(map.w, map.d, map.ladders, 20, map.inside) })); }
   return g;
 }
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -86,8 +86,8 @@ export function step(g: Ground, a: Actor, i: Input, dt: number, on?: (what: 'jum
 function body(s: Solid, a: V3, on: (x: number, y: number, z: number) => void) {
   const p = { x: a.x, y: a.y + R, z: a.z };
   if (s.push(p, R, on)) { a.x = p.x; a.y = p.y - R; a.z = p.z; }
-  const q = { x: a.x, y: a.y + 0.82, z: a.z };
-  if (s.push(q, 0.33, on)) { a.x = q.x; a.y = q.y - 0.82; a.z = q.z; }
+  const q = { x: a.x, y: a.y + 0.84, z: a.z };
+  if (s.push(q, 0.36, on)) { a.x = q.x; a.y = q.y - 0.84; a.z = q.z; }
 }
 /** a jar or a chilli in the air; true when it has gone off */
 export function fly(s: Solid, f: Flying, dt: number): boolean {
@@ -115,7 +115,7 @@ export class Match {
   /** the nest to hold: which, how far it is claimed (0 to 1), by whom, and who is on it now (-2: both sides) */
   nest = { n: 0, f: 0, team: -1, on: -1 };
   /** a guest's copy: what happens is told to it, not decided here */
-  copy = false; rules: Rules = { ...PLAIN }; rnd: () => number; private readonly brains = new Map<number, Brain>(); private count = 0;
+  copy = false; /** shots and bangs of the last few seconds, for those who listen; and what was said last */ noise: { x: number; y: number; z: number; t: number; id: number }[] = []; heard: { id: number; n: number; t: number } | null = null; rules: Rules = { ...PLAIN }; rnd: () => number; private readonly brains = new Map<number, Brain>(); private count = 0;
   constructor(g: Ground, mode: ModeId, level: Level, rnd: () => number = Math.random) {
     this.g = g; this.mode = mode; this.level = level; this.rnd = rnd;
     this.items = [...g.map.tins.map((p) => ({ what: 'tin' as const, p, back: 0 })), ...g.map.hots.map((p) => ({ what: 'hot' as const, p, back: 0 }))];
@@ -124,30 +124,41 @@ export class Match {
   }
   get teams() { return MODES[this.mode].teams; }
   add(name: string, bot: boolean, team = 0, look?: Partial<Look>, gun: GunId = 'spudder'): Actor {
-    const a: Actor = { id: this.actors.length, name, bot, team, look: cleanLook(look), x: 0, y: -50, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, ground: false, hp: 100, state: 'out', t: 0, safe: 0, gun, next: gun, slot: 0, ammo: [[0, 0], [0, 0]], reload: 0, cool: 0, bloom: 0, chillies: CHILLI.carry, bonk: 0, aim: false, queue: 0, kills: 0, deaths: 0, score: 0, streak: 0, hurtAt: -99, by: -1, air: 0, hopped: 0, stick: 0, ago: 0, climb: false, go: false, hands: 0, twice: false, mash: false, past: [] };
+    const a: Actor = { id: this.actors.length, name, bot, team, look: cleanLook(look), x: 0, y: -50, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, ground: false, hp: 100, state: 'out', t: 0, safe: 0, gun, next: gun, slot: 0, ammo: [[0, 0], [0, 0]], reload: 0, cool: 0, bloom: 0, chillies: CHILLI.carry, bonk: 0, empty: false, aim: false, queue: 0, kills: 0, deaths: 0, score: 0, streak: 0, hurtAt: -99, by: -1, air: 0, hopped: 0, stick: 0, ago: 0, climb: false, go: false, hands: 0, twice: false, mash: false, skill: SKILL, foe: -1, past: [] };
     this.actors.push(a);
-    if (bot) this.brains.set(a.id, new Brain(this, a));
+    if (bot && !this.copy) this.brains.set(a.id, new Brain(this, a));
     return a;
   }
+  /** how many bots there may be at most; what is left over is empty chairs */
+  private crew = 99;
   /** fill up with bots */
-  fill(size: number, look: (n: number) => Look) {
+  fill(size: number, look: (n: number) => Look, crew = 99) {
+    this.crew = crew; let b = 0;
     const used = new Set(this.actors.map((a) => a.name)), names = BOTS.filter((n) => !used.has(n)).sort(() => this.rnd() - 0.5);
-    while (this.actors.length < size) { const n = this.actors.length, t = this.teams ? (this.actors.filter((a) => a.team === 0).length <= this.actors.filter((a) => a.team === 1).length ? 0 : 1) : n; this.add(names.pop() ?? `Egg ${n}`, true, t, look(n), PRIMARIES[Math.floor(this.rnd() * PRIMARIES.length)]); }
+    while (this.actors.length < size) { const n = this.actors.length, t = this.teams ? (this.actors.filter((a) => a.team === 0).length <= this.actors.filter((a) => a.team === 1).length ? 0 : 1) : n; const a = this.add(names.pop() ?? `Egg ${n}`, true, t, look(n), PRIMARIES[Math.floor(this.rnd() * PRIMARIES.length)]); if (++b > crew) this.vacate(a); }
   }
-  /** a person sits down where a bot was */
-  seat(name: string, look: Look, gun: GunId): Actor | null {
-    const n = (t: number) => this.actors.filter((a) => !a.bot && a.team === t).length, l = this.actors.filter((a) => a.bot), want = n(0) <= n(1) ? 0 : 1, a = (this.teams ? l.find((q) => q.team === want) : null) ?? l[0];
+  private vacate(a: Actor) { a.empty = true; a.state = 'out'; a.t = 0; this.brains.delete(a.id); }
+  /** a person sits down where a bot was, or nobody; side: where they would like to be */
+  seat(name: string, look: Look, gun: GunId, side = -1): Actor | null {
+    const n = (t: number) => this.actors.filter((a) => !a.bot && a.team === t).length, l = this.actors.filter((a) => a.bot).sort((a, b) => +b.empty - +a.empty), want = side >= 0 ? side : n(0) <= n(1) ? 0 : 1, a = (this.teams ? l.find((q) => q.team === want) : null) ?? l[0];
     if (!a) return null;
-    this.brains.delete(a.id); a.bot = false; a.name = name; a.look = cleanLook(look); a.gun = a.next = PRIMARIES.includes(gun) ? gun : 'spudder'; a.kills = a.deaths = a.score = a.streak = 0;
+    if (this.pan.by === a.id) this.drop(a, false);
+    this.brains.delete(a.id); a.bot = a.empty = false; a.skill = SKILL; a.foe = -1; a.name = name; a.look = cleanLook(look); a.gun = a.next = PRIMARIES.includes(gun) ? gun : 'spudder'; a.kills = a.deaths = a.score = a.streak = 0;
     this.who(a); this.spawn(a); this.tally();
     return a;
   }
-  unseat(a: Actor) { a.bot = true; a.name = BOTS.find((n) => !this.actors.some((q) => q.name === n)) ?? 'Leftover'; this.brains.set(a.id, new Brain(this, a)); this.who(a); this.tally(); }
-  who(a: Actor) { this.emit({ t: 'who', id: a.id, name: a.name, bot: a.bot, team: a.team, look: a.look }); }
-  start() { for (const a of this.actors) this.spawn(a); this.tally(); }
+  unseat(a: Actor) { a.bot = true; if (this.pan.by === a.id) this.drop(a, false); if (this.actors.filter((q) => q.bot && !q.empty).length > this.crew) { this.vacate(a); this.who(a); this.tally(); return; } a.name = BOTS.find((n) => !this.actors.some((q) => q.name === n)) ?? 'Leftover'; this.brains.set(a.id, new Brain(this, a)); this.who(a); this.tally(); }
+  /** how good the people here are, taken together */
+  people() { let s = 0, n = 0; for (const a of this.actors) if (!a.bot) { s += a.skill; n++; } return n ? s / n : 0.42; }
+  /** how many bots are after this one now */
+  after(q: Actor) { let n = 0; for (const a of this.actors) if (a.bot && a.foe === q.id && a.state === 'egg') n++; return n; }
+  private hear(id: number, p: V3) { this.noise.push({ x: p.x, y: p.y, z: p.z, t: this.time, id }); if (this.noise.length > 24) this.noise.shift(); }
+  who(a: Actor) { this.emit({ t: 'who', id: a.id, name: a.name, bot: a.bot, empty: a.empty, team: a.team, look: a.look }); }
+  start() { for (const a of this.actors) if (!a.empty) this.spawn(a); this.tally(); }
   foes(a: Actor, b: Actor) { return a !== b && (!this.teams || a.team !== b.team); }
 
   spawn(a: Actor) {
+    if (this.pan.by === a.id) this.drop(a, false);
     // anywhere at all, as long as nobody is about to shoot them there
     let n = this.g.nav.random(this.rnd), bs = -1e9;
     for (let k = 0; k < 16; k++) {
@@ -175,7 +186,7 @@ export class Match {
     for (const q of b ? [a, b] : [a]) { if (this.pan.by === q.id) this.drop(q, false); q.team = q === a ? to : 1 - to; q.streak = 0; this.who(q); if (q.state === 'egg') this.spawn(q); }
     this.tally(); return true;
   }
-  say(a: Actor, n: number) { this.emit({ t: 'say', id: a.id, n }); }
+  say(a: Actor, n: number) { if (!a.bot) this.heard = { id: a.id, n, t: this.time }; this.emit({ t: 'say', id: a.id, n }); }
   gun(a: Actor) { return GUNS[a.slot ? 'snapper' : a.gun]; }
   eye(a: Actor): V3 { return { x: a.x, y: a.y + EYE, z: a.z }; }
 
@@ -202,14 +213,14 @@ export class Match {
   }
   /** where a line first meets an egg, in units, and how far from its middle it goes through (0: right through, 1: only just) */
   private meets(q: Actor, o: V3, d: V3, at: V3) {
-    const r = 0.48, h = TALL / 2 + 0.03, x = (o.x - at.x) / r, y = (o.y - at.y - h) / h, z = (o.z - at.z) / r, X = d.x / r, Y = d.y / h, Z = d.z / r, a = X * X + Y * Y + Z * Z, b = x * X + y * Y + z * Z, l = x * x + y * y + z * z, D = b * b - a * (l - 1);
+    const r = 0.5, h = TALL / 2 + 0.03, x = (o.x - at.x) / r, y = (o.y - at.y - h) / h, z = (o.z - at.z) / r, X = d.x / r, Y = d.y / h, Z = d.z / r, a = X * X + Y * Y + Z * Z, b = x * X + y * Y + z * Z, l = x * x + y * y + z * z, D = b * b - a * (l - 1);
     if (D < 0) return null;
     const t = (-b - Math.sqrt(D)) / a;
     return t > 0 ? { t, off: Math.sqrt(Math.max(0, l - (b * b) / a)) } : null;
   }
   /** a shot that was fired is worked out; `seen`: the time the shooter was looking at */
   fired(a: Actor, o: V3, dirs: V3[], seen = this.time, id: GunId = a.slot ? 'snapper' : a.gun) {
-    const g = GUNS[id];
+    const g = GUNS[id]; this.hear(a.id, o);
     if (g.lob) { const d = dirs[0]; this.toss(a, 'jam', { x: o.x + d.x * 0.6, y: o.y - 0.12 + d.y * 0.6, z: o.z + d.z * 0.6 }, { x: d.x * g.lob.v, y: d.y * g.lob.v + g.lob.up, z: d.z * g.lob.v }); this.emit({ t: 'shot', id: a.id, g: id, o, ends: [], on: [] }); return; }
     const ends: V3[] = [], on: number[] = [], sum = new Map<Actor, { n: number; mid: boolean; p: V3 }>();
     for (const d of dirs) {
@@ -225,7 +236,7 @@ export class Match {
     this.emit({ t: 'shot', id: a.id, g: id, o, ends, on });
     for (const [q, s] of sum) this.hurt(q, a, s.n, s.mid && g.pellets === 1, id, s.p);
   }
-  private was(q: Actor, t: number): V3 {
+  was(q: Actor, t: number): V3 {
     if (t >= this.time - 0.02 || !q.past.length) return q;
     for (let i = q.past.length - 1; i > 0; i--) { const a = q.past[i - 1], b = q.past[i]; if (a.t <= t) { const f = clamp((t - a.t) / (b.t - a.t || 1), 0, 1); return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f }; } }
     return q.past[0];
@@ -240,7 +251,7 @@ export class Match {
   private toss(a: Actor, what: 'jam' | 'chilli', p: V3, v: V3) { const f: Flying = { n: ++this.count, id: a.id, what, ...p, vx: v.x, vy: v.y, vz: v.z, t: 0 }; this.flying.push(f); this.emit({ t: 'throw', id: a.id, n: f.n, what, p, v }); }
   private boom(f: Flying) {
     const p = { x: f.x, y: f.y, z: f.z }, jam = f.what === 'jam', r = jam ? GUNS.jammer.lob!.r : CHILLI.r, by = this.actors[f.id];
-    this.emit({ t: 'boom', n: f.n, what: f.what, p });
+    this.emit({ t: 'boom', n: f.n, what: f.what, p }); this.hear(f.id, p);
     if (jam) this.jam.push({ p, t: 6 });
     for (const q of this.actors) {
       if (q.state === 'out') continue;
@@ -271,7 +282,8 @@ export class Match {
   }
   private crack(q: Actor, by: Actor | null, how: string) {
     by ??= this.time - q.hurtAt < 5 && q.by >= 0 && q.by !== q.id ? this.actors[q.by] : null;
-    const had = this.pan.by === q.id; q.hp = 0; q.deaths++; q.reload = 0; q.queue = 0; q.aim = q.climb = q.go = false; q.hands = 0; q.mash = false; q.state = 'out'; q.t = REST;
+    const had = this.pan.by === q.id; q.hp = 0; q.deaths++; q.reload = 0; q.queue = 0; q.aim = q.climb = q.go = false; q.hands = 0; q.mash = false; q.state = 'out'; q.t = REST + (q.bot ? this.rnd() ** 2 * 2.5 : 0); q.foe = -1;
+    if (by && by !== q && by.bot !== q.bot) { if (q.bot) by.skill = better(by.skill, by.streak); else q.skill = worse(q.skill, q.streak); }
     this.emit({ t: 'crack', id: q.id, by: by?.id ?? -1, how, p: { x: q.x, y: q.y, z: q.z }, far: by ? Math.hypot(by.x - q.x, by.y - q.y, by.z - q.z) : 0 });
     if (by) {
       by.kills++; by.streak++; by.score += 100;
@@ -287,7 +299,7 @@ export class Match {
   /** a point; enough of them and the round is won, and the next begins at once */
   private point(t: number) { const goal = MODES[this.mode].goal; this.team[t]++; if (goal && this.team[t] >= goal) { this.emit({ t: 'round', won: t }); this.team = [0, 0]; if (this.mode === 'pan') { this.pan.by = -1; this.pan.t = 0; Object.assign(this.pan, this.g.map.pan); } } }
   /** those who are doing best now: eggs cracked since they last were themselves */
-  best() { return [...this.actors].sort((a, b) => b.streak - a.streak || b.kills - a.kills || a.id - b.id); }
+  best() { return this.actors.filter((a) => !a.empty).sort((a, b) => b.streak - a.streak || b.kills - a.kills || a.id - b.id); }
 
   move(a: Actor, i: Input, dt: number) {
     if (a.state === 'out') return;
@@ -295,7 +307,7 @@ export class Match {
   }
   /** everything but the player's own movement (`mine`), which the game has already done */
   tick(dt: number, mine: Actor | null) {
-    this.time += dt;
+    this.time += dt; while (this.noise.length && this.noise[0].t < this.time - 6) this.noise.shift();
     for (const j of this.jam) j.t -= dt; this.jam = this.jam.filter((j) => j.t > 0);
     for (const [id, b] of this.brains) { const a = this.actors[id]; if (a.state !== 'out') this.move(a, b.think(dt), dt); this.handle(a, dt); }
     for (const a of this.actors) {
@@ -309,7 +321,7 @@ export class Match {
   }
   private live(a: Actor, dt: number) {
     a.safe = Math.max(0, a.safe - dt);
-    if (a.state === 'out') { if ((a.t -= dt) <= 0 && (a.bot || a.go)) this.spawn(a); return; }
+    if (a.state === 'out') { if (a.empty) return; if ((a.t -= dt) <= 0 && (a.bot || a.go)) this.spawn(a); return; }
     if (a.y < -7) return this.crack(a, null, 'fall');
     if (a.ground) for (const j of this.jam) if (Math.hypot(a.x - j.p.x, a.z - j.p.z) < 1.5 && Math.abs(a.y - j.p.y) < 1) a.stick = 0.25;
     if (this.time - a.hurtAt > 4 && a.hp < 100) a.hp = Math.min(100, a.hp + dt * 12 * this.rules.heal);

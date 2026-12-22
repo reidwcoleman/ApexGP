@@ -11,7 +11,8 @@ for (const id of m === 'all' ? MAP_IDS : [m]) {
   const check = (what, p) => { const s = N.near(p, true), d = s ? Math.hypot(s.x - p.x, s.y - p.y, s.z - p.z) : 99; if (d > 1.7) { bad++; console.log(`  BAD ${what} at ${p.x}, ${p.y}, ${p.z}: nearest reachable foothold ${s ? `${s.x}, ${s.y.toFixed(2)}, ${s.z}` : 'none'}`); } };
   M.nests.forEach((p, i) => check(`nest ${i}`, p)); M.tins.forEach((p, i) => check(`tin ${i}`, p)); M.hots.forEach((p, i) => check(`chilli ${i}`, p)); check('pan', M.pan);
   M.ladders.forEach((l, i) => { check(`ladder ${i}, foot`, { x: l.x, y: l.y0, z: l.z }); check(`ladder ${i}, top`, { x: l.x + l.dx * 1.6, y: l.y1, z: l.z + l.dz * 1.6 }); });
-  { let up = 0, all = 0; for (const s of N.spots) if (s.main) { all++; if (s.y > 2.5) up++; } console.log(`  ${Math.round((100 * up) / all)}% of it is above the ground, the highest at ${Math.max(...N.spots.filter((s) => s.main).map((s) => s.y)).toFixed(1)}`); }
+  { const l = N.spots.filter((s) => s.main && M.inside(s.x + 0.2, s.y, s.z + 0.2) && M.inside(s.x - 0.2, s.y, s.z - 0.2)); if (l.length) { bad++; console.log(`  BAD ${l.length} footholds inside something solid, such as ${l[0].x}, ${l[0].y}, ${l[0].z}`); } }
+  { let up = 0, all = 0; for (const s of N.spots) if (s.main) { all++; if (s.y > 1.5) up++; } console.log(`  ${Math.round((100 * up) / all)}% of it is above the ground, the highest at ${Math.max(...N.spots.filter((s) => s.main).map((s) => s.y)).toFixed(1)}`); }
   for (const mode of o === 'all' ? Object.keys(MODES) : [o]) {
     let seed = 7; const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff);
     const q = new Match(g, mode, level, rnd), n = {}, how = {}; let nan = 0, still = 0, ticks = 0; q.fill(MODES[mode].size, () => cleanLook({}));

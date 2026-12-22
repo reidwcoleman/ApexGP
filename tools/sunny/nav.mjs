@@ -6,7 +6,7 @@ import { ground } from '../../src/sunny/match.ts';
 import { MAP_IDS } from '../../src/sunny/maps.ts';
 const one = process.argv[2];
 if (!one) {
-  const L = [...MAP_IDS], ok = []; await Promise.all(Array.from({ length: 4 }, async () => { for (let id; (id = L.shift()); ) ok.push(await new Promise((r) => spawn(process.execPath, [process.argv[1], id], { stdio: 'inherit' }).on('exit', (c) => r(c === 0)))); }));
+  const L = [...MAP_IDS], ok = []; await Promise.all(Array.from({ length: 6 }, async () => { for (let id; (id = L.shift()); ) ok.push(await new Promise((r) => spawn(process.execPath, [process.argv[1], id], { stdio: 'inherit' }).on('exit', (c) => r(c === 0)))); }));
   if (ok.includes(false)) process.exit(1);
 let kb = 0; for (const id of MAP_IDS) kb += fs.statSync(`public/sunny/nav_${id}.json`).size / 1024; console.log(Math.round(kb), 'KB of paths'); process.exit(0);
 }

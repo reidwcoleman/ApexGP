@@ -23,8 +23,8 @@ export function gunPart(s: Stage, id: GunId, skin: string): THREE.BufferGeometry
   for (let i = 0; i < n; i++) { if (of[i] < 0) continue; const r = Math.min(2, rank.indexOf(of[i])), e = L[of[i]], f = Math.max(C.getX(i), C.getY(i), C.getZ(i)) / e.top; C.setXYZ(i, col[r].r * f, col[r].g * f, col[r].b * f); if (k.kind === 'glow') { if (r) R.setXYZ(i, 0.5, 0, 0.55); else R.setXYZ(i, 0.4, 0, 0); } else if (rm && r < 2) R.setXYZ(i, rm[0], rm[1], rm[2]); else if (!rm) R.setXYZ(i, 0.45, 0, 0); }
   painted.set(key, g); return g;
 }
-export const SHELL_LOW = 0.02, SHELL_TALL = 1.3;
-function shell() { const p: THREE.Vector2[] = []; for (let i = 0; i <= 22; i++) { const a = (i / 22) * Math.PI; p.push(new THREE.Vector2(Math.max(1e-4, 0.465 * Math.sin(a) * (1 + 0.2 * Math.cos(a) - 0.03 * Math.cos(2 * a))), SHELL_LOW + (SHELL_TALL / 2) * (1 - Math.cos(a)))); } return new THREE.LatheGeometry(p, 40); }
+export const SHELL_LOW = 0.02, SHELL_TALL = 1.27;
+function shell() { const p: THREE.Vector2[] = []; for (let i = 0; i <= 22; i++) { const a = (i / 22) * Math.PI; p.push(new THREE.Vector2(Math.max(1e-4, 0.478 * Math.sin(a) * (1 + 0.2 * Math.cos(a) - 0.03 * Math.cos(2 * a))), SHELL_LOW + (SHELL_TALL / 2) * (1 - Math.cos(a)))); } return new THREE.LatheGeometry(p, 40); }
 let SHELL: THREE.BufferGeometry, CRACKS: THREE.Texture;
 function prepare() {
   if (SHELL) return;
