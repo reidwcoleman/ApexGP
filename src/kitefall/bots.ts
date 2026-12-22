@@ -99,10 +99,12 @@ export class Bots {
       const d = (mate.ai as Mind).drop;
       return { x: d.x + (r() - 0.5) * 26, z: d.z + (r() - 0.5) * 26 };
     }
-    if (r() < 0.2) return { x: (r() - 0.5) * 0.74 * SIZE, z: (r() - 0.5) * 0.74 * SIZE };
+    if (r() < 0.26) return { x: (r() - 0.5) * 0.74 * SIZE, z: (r() - 0.5) * 0.74 * SIZE };
     // near the ferry's line, mostly, and never off it by more than a kite can carry
     const dx = f.x1 - f.x0, dz = f.z1 - f.z0, L = Math.hypot(dx, dz), off = (p: { x: number; z: number }) => Math.abs((p.x - f.x0) * dz - (p.z - f.z0) * dx) / L;
-    const w = POIS.map((p) => ({ p, v: Math.exp(-off(p) / 150) * (0.4 + r()) * (p.r / 50) })).sort((p, q) => q.v - p.v), p = w[Math.floor(r() ** 1.5 * 6)].p;
+    // (and somewhere that isn't already spoken for: a crowd in one square is over in a minute)
+    const bound = (p: { x: number; z: number; r: number }) => { let n = 0; for (const q of M.actors) if (q !== a && q.ai && !q.npc && Math.hypot((q.ai as Mind).drop.x - p.x, (q.ai as Mind).drop.z - p.z) < p.r * 1.3) n++; return n; };
+    const w = POIS.map((p) => ({ p, v: (Math.exp(-off(p) / 280) * (0.4 + r()) * (p.r / 50)) / (1 + bound(p) * 0.45) })).sort((p, q) => q.v - p.v), p = w[Math.floor(r() ** 1.5 * 6)].p;
     const ch = M.chests.filter((c) => Math.hypot(c.x - p.x, c.z - p.z) < p.r * 1.2);
     if (ch.length && r() < 0.75) {
       const c = pick(r, ch);
@@ -310,8 +312,10 @@ export class Bots {
     // shot at from somewhere: they find out where
     if (M.t - a.lastHurt < 0.3 && a.lastBy >= 0) {
       const by = M.byId.get(a.lastBy);
-      if (by?.alive && by !== a && (!s.foe || (!s.vis && s.foe !== by))) this.notice(a, s, by, 1.25), (s.vis = this.canSee(a, by));
+      if (by?.alive && by !== a && (!s.foe || (!s.vis && s.foe !== by)) && !(by.bot && (s.leave.get(by.id) ?? 0) > M.t + 9)) this.notice(a, s, by, 1.25), (s.vis = this.canSee(a, by));
     }
+    // while there's plenty of match left, two bots who've traded a few shots and got nowhere think better of it
+    if (s.foe?.bot && !s.foe.npc && s.seen > 2.5 && M.pace() < 0.22 && this.gap(a, s.foe) > 5 && s.r() < dt * 0.5) return void (s.leave.set(s.foe.id, M.t + 14 + s.r() * 16), (s.foe = null), (s.vis = false), (s.box = null), (s.plan = 0));
     s.look -= dt;
     if (s.look > 0) return;
     s.look = 0.16 + s.r() * 0.22;
@@ -343,8 +347,8 @@ export class Bots {
       const d = this.gap(a, best), t = s.leave.get(best.id);
       if (t !== undefined && M.t < t && d > 18) return;
       const reach = Math.max(...a.slots.map((q) => ({ sniper: 170, ar: 72, launcher: 45, pistol: 34, smg: 34, shotgun: 20 })[WEAPONS[q?.id ?? '']?.kind ?? ''] ?? 8));
-      const keen = (0.25 + s.rush * 0.75) * (M.zone.phase >= 3 ? 1.5 : M.zone.phase <= 0 ? 0.7 : 1) * (best.down ? 0.6 : 1) * (a.hp + a.sh > 80 ? 1 : 0.55);
-      if (d > reach || (d > 20 && s.r() > keen)) return void s.leave.set(best.id, M.t + 4 + s.r() * 7);
+      const keen = (best.bot ? clamp(M.pace() * 2.6, 0.2, 1) : 1) * (0.25 + s.rush * 0.75) * (M.zone.phase >= 3 ? 1.5 : M.zone.phase <= 0 ? 0.7 : 1) * (best.down ? 0.6 : 1) * (a.hp + a.sh > 80 ? 1 : 0.55);
+      if (d > reach || (d > (best.bot && M.pace() < 0.25 ? 9 : 20) && s.r() > keen)) return void s.leave.set(best.id, M.t + 4 + s.r() * 7);
     }
     if (best && best !== s.foe && (!s.foe || !s.vis || bd < this.gap(a, s.foe) * 0.6)) this.notice(a, s, best);
   }
@@ -474,7 +478,7 @@ export class Bots {
       const ahead = (me - them) / 100, u = s.r(), far = d > 26;
       if (s.box && !s.q.length && this.inBox(a, s)) s.tactic = 'box';
       else if (me < 55 && s.builds > 0.3 && mats >= 40 && hurt < 2.5 && u < 0.35 + s.builds * 0.6) (s.tactic = 'box'), this.boxUp(a, s, to);
-      else if (me < 50 && ahead < -0.15 && u < 0.6 - s.rush * 0.35) s.tactic = 'flee';
+      else if (me < 60 && ahead < -0.1 && u < 0.75 - s.rush * 0.4) s.tactic = 'flee';
       else if (f.down && s.rush < 0.7) s.tactic = 'trade';
       else if (mats >= 50 && s.builds > 0.45 && (at.y > b.y + 2.4 || (d > 9 && d < 45 && u < s.builds * 0.55)) && s.vis) s.tactic = 'high';
       else if (ahead > 0.25 - s.rush * 0.6 && d < 60 && u < 0.35 + s.rush * 0.5) s.tactic = 'push';

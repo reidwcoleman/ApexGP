@@ -173,6 +173,8 @@ export interface Zone { x: number; z: number; r: number; nx: number; nz: number;
 /** the squall, a circle at a time: how long it waits, how long it takes to close, how small it gets (metres across the half), and what it costs a second to stand in. It comes on at a walk, never a run */
 const PHASES: [number, number, number, number][] = [[150, 150, 520, 1], [110, 110, 280, 1], [90, 90, 150, 2], [75, 70, 68, 5], [60, 55, 26, 8], [45, 45, 0, 10]];
 export const START_R = Math.round(775 * K);
+/** how much of the crowd should still be about, by the clock */
+const THIN: [number, number][] = [[0, 1], [90, 0.95], [180, 0.82], [300, 0.64], [420, 0.48], [540, 0.35], [660, 0.24], [780, 0.15], [900, 0.08], [1020, 0.03]];
 const NAMES = 'tidepool_tom,xJibLord,mossy,captain crunchy,notabarnacle,sprat,Wickett07,lil haddock,RUDDER,ottersocks,saltyknees,breadboat,Nell_B,gullible,fernweh,ahoykay,dockmouse,Anchovy Al,quietkeel,bigkelp,tarn3r,jellied,brinebrain,pip.squeak,Oarsome,zephyrus,kipperkid,moth,lowtide,buoy george,Pilchard,Saltbeard,Marrow,Tidewick,Bosun Bea,Squidge,Hollis,Rooke,Petra,Dunlin,Corky,Ferris,Maud,Jib,Keel Haul,Limpet,Osprey,Tamsin,Nettle,Barnaby,Wren,Cutter,Halyard,Sorrel,Ida Gale,Puffin,Moss,Larkin,Brindle,Scupper,Agnes,Tern,Flotsam,Jetsam,Dory,Haddock,Quill,Spindrift,Mercer,Bracken,Odd Job,Finch,Ballast,Gannetta,Thistle,Cobb,low tide larry,Marrow,seaglass_,BILGE,pondskater,Quillon,mr kelp,Dab Hand,saltlick,Petrel,the_real_mussel,Fathoms,Wobbegong,nine knots,Clove Hitch,jellyfishing,Tamsin,GULLIVERx,Skerry,old rope,Pilchard Pete,windsock,Limpet,Bosun Bob,foghornn,Samphire,eelgrass,Dory,catspaw,Maroon'.split(',');
 
 export class Match {
@@ -290,6 +292,8 @@ export class Match {
     for (let i = 0; i < n; i++) {
       const a = this.add(new Actor(100 + i, names[i % names.length], pick(this.r, skins)));
       a.bot = true;
+      // (they come down with a bottle already in them: it takes a proper fight to put one out)
+      a.sh = 50;
       a.mine = this.lead;
       a.kite = Math.floor(this.r() * 12);
       a.team = places[i] ?? (this.size > 1 ? 50 + Math.floor((i - places.length) / this.size) : 0);
@@ -313,6 +317,19 @@ export class Match {
   offer(s: { p: Prop; n: number }): Offer {
     return offerOf(this.seed, s.p.id, s.n);
   }
+  /** how hard bots are on each other: gently while the island has emptied faster than it should have, harder when it's too full */
+  pace(): number {
+    if (this.t < this.paceT && this.t > this.paceT - 0.6) return this.paceK;
+    this.paceT = this.t + 0.5;
+    let all = 0, up = 0;
+    for (const a of this.actors) if (!a.npc) all++, a.alive && up++;
+    let n = 1;
+    while (n < THIN.length - 1 && THIN[n][0] < this.t) n++;
+    const [t0, k0] = THIN[n - 1], [t1, k1] = THIN[n], want = lerp(k0, k1, clamp((this.t - t0) / (t1 - t0)));
+    return (this.paceK = up <= 4 ? 0.6 : clamp(0.3 + (up / Math.max(1, all) - want) * 3.4, 0.05, 0.8));
+  }
+  private paceT = -1;
+  private paceK = 0.3;
   get left() {
     return this.actors.reduce((n, a) => n + (a.alive && !a.npc ? 1 : 0), 0);
   }
@@ -389,7 +406,7 @@ export class Match {
         // a moment's grace on the way down, so one burst doesn't do both
         if (v.down && this.t - v.downT < 0.7) return;
         // bots go easier on each other, so the island isn't empty by the time you've found a rifle
-        let d = a.d * (by?.bot && by !== v ? (v.bot ? 0.5 : this.ease) : 1);
+        let d = a.d * (by?.bot && by !== v ? (v.bot ? this.pace() : this.ease) : 1);
         const had = v.sh;
         if (!a.true) {
           const s = Math.min(v.sh, d);
@@ -1053,7 +1070,7 @@ export class Match {
     if (a.mine !== false && b.y < 75) {
       let hot = S.isl.lava.some((q) => (b.x - q.x) ** 2 + (b.z - q.z) ** 2 < q.r * q.r && b.y < q.y + 0.4);
       if (!hot && b.ground) for (const L of S.isl.flows) if (Math.hypot(b.x - S.isl.lava[0].x, b.z - S.isl.lava[0].z) < 132) for (const q of L) if ((b.x - q.x) ** 2 + (b.z - q.z) ** 2 < 5.6 && Math.abs(b.y - q.y) < 1.2) { hot = true; break; }
-      if (hot) { b.vy = 11; b.ground = false; a.soft = true; a.fallTop = b.y; if (this.t - (a.burnt ?? -9) > 0.4) (a.burnt = this.t), this.act({ t: 'hurt', id: a.id, d: 8, by: -1, head: false, w: 'fire', true: true }); }
+      if (hot) { b.vy = 11; b.ground = false; a.soft = true; a.fallTop = b.y; if (this.t - (a.burnt ?? -9) > 0.4) (a.burnt = this.t), this.act({ t: 'hurt', id: a.id, d: a.bot ? 2 : 8, by: -1, head: false, w: 'fire', true: true }); }
     }
     if (a.swim) {
       b.vy = lerp(b.vy, (-1.15 - b.y) * 5, 1 - Math.exp(-8 * dt));
@@ -1073,7 +1090,7 @@ export class Match {
       const fell = a.fallTop - b.y;
       this.step?.(a, 'land', clamp(-vy / 16, 0.1, 1));
       if (a.soft) a.soft = false;
-      else if (fell > 10) this.act({ t: 'hurt', id: a.id, d: Math.round((fell - 10) * 7 + 10), by: -1, head: false, w: 'fall', true: true });
+      else if (fell > 10) this.act({ t: 'hurt', id: a.id, d: Math.round(((fell - 10) * 7 + 10) * (a.bot ? 0.45 : 1)), by: -1, head: false, w: 'fall', true: true });
       a.fallTop = b.y;
     } else if (wasG && !b.ground) a.fallTop = b.y;
     // long drops: the kite opens on its own

@@ -1359,6 +1359,8 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   not be one another prop has already. `isl.lifts` are columns of wind that carry a body up (bots ride them: `wind()` in `bots.ts`), `lava`/`flows` burn and throw,
   `floaty` is where things weigh less, `falls` and `beams` are only looked at; `effects.ts` draws them all. Mushroom caps bounce unless you crouch.
   `node tools/kitefall/realms.mjs` rides every lift, tries every chest, and checks caps, fire and building: run it after touching any of it.
+- Pace: `THIN` in `match.ts` is how much of the crowd should be left by the clock; `pace()` scales the damage bots do each other, and how keen they are to
+  fight, to keep near it. Bots land spread over the island, with 50 shield. `node tools/kitefall/pace.mjs` plays a match and prints how it thinned out.
 - Trade: `trade.ts` has what shops sell (from the seed, the shop and how often it has sold, so every browser agrees), workbench
   prices, what can be eaten and who the captains are. `services()` in `island.ts` stands shops, benches, fires, tonic casks and
   strongboxes about. Captains and guards are actors with `npc` set: they don't count in `left` or `teamsLeft`, and a captain
