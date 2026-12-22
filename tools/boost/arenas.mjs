@@ -8,7 +8,7 @@ const p = await b.newPage({ viewport: { width: 640, height: 360 } });
 await p.goto(`http://localhost:${port}/boost.html?free=1&settle=0&map=park&time=day&weather=clear&chromebook=${cb}&gfx=high`);
 await p.waitForFunction(() => window.__ready, null, { timeout: 90000 });
 const r = await p.evaluate(async (rounds) => {
-  const g = window.__boost, s = g.stage, R = s.renderer, gl = R.getContext(), px = new Uint8Array(4), ids = ['park', 'tokyo', 'orbit', 'reef'], out = {};
+  const g = window.__boost, s = g.stage, R = s.renderer, gl = R.getContext(), px = new Uint8Array(4), ids = ['park', 'tokyo', 'sakura', 'jungle', 'reef'], out = {};
   s.autoQuality = false;
   for (let i = 0; i < rounds + 1; i++) for (const m of ids) {
     s.lost = false;

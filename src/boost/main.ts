@@ -10,6 +10,7 @@ import { chromebook, chromebookBadge } from '../core/chromebook';
 import { loadRocketSim } from './sim/rocketsim.ts';
 import { loadCarBodies } from './render/carmodel.ts';
 import { loadFx } from './render/particles.ts';
+import { loadBall } from './render/ball.ts';
 import { loadWorlds } from './render/world.ts';
 
 /** Boostball's own page (boost.html): nothing of the racing game is loaded. */
@@ -47,7 +48,8 @@ try {
   const physics = loadRocketSim();
   const bodies = loadCarBodies(`${import.meta.env.BASE_URL}boost/`);
   const sheet = loadFx(`${import.meta.env.BASE_URL}boost/`);
-  const worlds = loadWorlds(`${import.meta.env.BASE_URL}boost/`);
+  // (a ball that won't load is a plain grey one)
+  const worlds = Promise.all([loadWorlds(`${import.meta.env.BASE_URL}boost/`), loadBall(`${import.meta.env.BASE_URL}boost/`).catch((e) => console.warn('[boost] the ball did not load', e))]);
   // (the HUD's faces, so the first frame of the menu is already in them)
   await Promise.all([document.fonts.load('800 40px "Unbounded"'), document.fonts.load('700 16px "Barlow"'), document.fonts.load('500 16px "Barlow"')]).catch(() => undefined);
   if (chromebook()) document.documentElement.classList.add('lean');

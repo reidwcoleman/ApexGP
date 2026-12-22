@@ -1,14 +1,14 @@
 /**
- * Arenas and times of day. Four arenas, the same pitch, walls and goals in all of them (the real game's
- * measurements, sim/arena.ts): the park and Neo Tokyo. The arena decides everything round the pitch and
+ * Arenas and times of day. Five arenas, the same pitch, walls and goals in all of them (the real game's
+ * measurements, sim/arena.ts): the park, Neo Tokyo, Jade Falls in the jungle, Hanami Castle in its blossom, Coral Deep under the sea. The arena decides everything round the pitch and
  * how the pitch is dressed; the time decides the light (sun or floodlights, sky, fog, the image light,
- * bloom). It's always night in Neo Tokyo; in orbit and under the sea there's one light and no weather.
+ * bloom). It's always night in Neo Tokyo; it never snows in the jungle; under the sea there's one light and no weather.
  *
  * Colours are linear. Directions are in three's frame (y up); the sim's +y end (orange) is three's −z.
  */
 
 export type TimeId = 'morning' | 'day' | 'sunset' | 'night';
-export type MapId = 'park' | 'tokyo' | 'orbit' | 'reef';
+export type MapId = 'park' | 'tokyo' | 'sakura' | 'jungle' | 'reef';
 export type WeatherId = 'clear' | 'cloudy' | 'fog' | 'rain' | 'storm' | 'snow' | 'blizzard';
 /** what a player picks: a weather, or a fresh roll of the dice every match */
 export type WeatherPick = WeatherId | 'random';
@@ -60,8 +60,10 @@ export interface MapLook {
   /** what the pickers say instead of the times of day, and of the weathers (where there's no weather at all) */
   hours?: string;
   still?: string;
-  /** 1 out in space, 2 under the sea: its own sky, ground and air (see places.ts) */
-  place?: 1 | 2;
+  /** too warm for snow: it falls as rain */
+  warm?: boolean;
+  /** 1 under the sea: its own sky, ground and air (see places.ts) */
+  place?: 1;
   /** the deck mirrors what stands round it */
   mirror?: boolean;
   /** how the arena itself is dressed: pitch, walls, glass, seats */
@@ -77,8 +79,8 @@ export interface ArenaTheme {
   /** the pitch's two mowing colours */
   pitchA: C3;
   pitchB: C3;
-  /** how it's mown: 0 bands, 1 checks (with the park's painted markings), 2 diamonds, 3 rings; 5: no
-   * grass at all, the city's tarmac deck; 6 the station's plating; 7 the drowned temple's tiles */
+  /** how it's mown: 0 bands, 1 checks (with the park's painted markings), 2 diamonds (with the jungle's), 3 rings (with the castle's); 5: no
+   * grass at all, the city's tarmac deck; 6 the drowned temple's tiles */
   pattern: number;
   /** the painted lines, and how much they glow (0 paint … 1 neon) */
   line: C3;
@@ -263,28 +265,43 @@ export const MAPS: Record<MapId, MapLook> = {
       css: '#2a0b4d url(./boost/map_tokyo.webp) center / cover',
     },
   },
-  orbit: {
-    id: 'orbit',
-    name: 'Starhaven',
-    blurb: 'A white station high over a ringed giant: jump gate, solar wings, open space',
-    always: 'day',
-    hours: 'High orbit, always lit',
-    still: 'No weather in space',
-    place: 1,
-    mirror: true,
+  sakura: {
+    id: 'sakura',
+    name: 'Hanami Castle',
+    blurb: 'Cherry trees in full blossom round a white castle, a red pagoda and a great snowy peak',
     snow: 0,
     theme: {
-      pitchA: [0.3, 0.325, 0.36],
-      pitchB: [0.235, 0.255, 0.29],
-      pattern: 6,
-      line: [0.92, 0.97, 1.0],
-      lineGlow: 0.55,
-      wall: [0.44, 0.46, 0.5],
-      glass: [0.03, 0.05, 0.1],
-      seat: [0.1, 0.13, 0.18],
+      pitchA: [0.092, 0.232, 0.052],
+      pitchB: [0.058, 0.162, 0.038],
+      pattern: 3,
+      line: [0.96, 0.95, 0.94],
+      lineGlow: 0,
+      wall: [0.5, 0.47, 0.45],
+      glass: [0.12, 0.09, 0.11],
+      seat: [0.2, 0.07, 0.08],
       frost: 0,
-      trim: [0.7, 0.74, 0.8],
-      css: '#0c1330 url(./boost/map_orbit.webp) center / cover',
+      trim: [0.62, 0.16, 0.09],
+      css: '#f2b6cb url(./boost/map_sakura.webp) center / cover',
+    },
+  },
+  jungle: {
+    id: 'jungle',
+    name: 'Jade Falls',
+    blurb: 'A lost temple city in the rainforest: three waterfalls, giant trees, macaws overhead',
+    warm: true,
+    snow: 0,
+    theme: {
+      pitchA: [0.062, 0.205, 0.036],
+      pitchB: [0.036, 0.132, 0.026],
+      pattern: 2,
+      line: [0.95, 0.95, 0.88],
+      lineGlow: 0,
+      wall: [0.34, 0.35, 0.28],
+      glass: [0.05, 0.1, 0.075],
+      seat: [0.13, 0.11, 0.06],
+      frost: 0,
+      trim: [0.5, 0.43, 0.28],
+      css: '#1f5a3a url(./boost/map_jungle.webp) center / cover',
     },
   },
   reef: {
@@ -294,12 +311,12 @@ export const MAPS: Record<MapId, MapLook> = {
     always: 'day',
     hours: 'One light, far above',
     still: 'No weather down here',
-    place: 2,
+    place: 1,
     snow: 0,
     theme: {
       pitchA: [0.215, 0.178, 0.125],
       pitchB: [0.15, 0.13, 0.1],
-      pattern: 7,
+      pattern: 6,
       line: [0.95, 0.97, 0.9],
       lineGlow: 0.3,
       wall: [0.33, 0.35, 0.34],
@@ -347,33 +364,30 @@ export function lookFor(t: TimeLook, map: MapLook): TimeLook {
     if (map.theme.frost <= 0.5) return c;
     return { ...c, hemiSky: [0.55, 0.55, 1.0], hemiI: 0.62, fog: [0.07, 0.06, 0.15], fogDensity: 0.0026, cloud: 0.7, stars: 0 };
   }
-  if (map.id === 'orbit') {
-    // hard white sun over one shoulder, the giant's own warm light from below, black between
+  if (map.id === 'jungle') {
+    // the same sky through warm wet air: mist in the distance, the light bounced up green off the leaves
+    const mist = mix3(t.fog, t.day > 0.7 ? [0.62, 0.74, 0.66] : t.day > 0.25 ? [0.74, 0.5, 0.36] : [0.035, 0.075, 0.085], 0.6);
     return {
       ...t,
-      name: 'High orbit',
-      day: 0.45,
-      floods: true,
-      keyDir: n3(-0.62, 0.62, 0.42),
-      keyCol: [1.0, 0.97, 0.92],
-      keyI: 2.7,
-      hemiSky: [0.42, 0.54, 0.86],
-      hemiGround: [0.42, 0.3, 0.26],
-      hemiI: 0.5,
-      fillCol: [1.0, 0.62, 0.46],
-      fillI: 0.55,
-      fog: [0.008, 0.012, 0.03],
-      fogDensity: 0.00004,
-      envI: 0.7,
-      bloom: 0.85,
-      bloomThreshold: 0.86,
-      zenith: [0.006, 0.01, 0.03],
-      horizon: [0.012, 0.018, 0.045],
-      glow: [0, 0, 0],
-      sunCol: [1.0, 0.95, 0.86],
-      disc: 60,
-      cloud: 0,
-      stars: 1,
+      keyDir: t.id === 'day' ? n3(-0.5, 0.86, 0.42) : t.id === 'morning' ? n3(-0.85, 0.42, 0.4) : t.keyDir,
+      keyI: t.keyI * 1.04,
+      hemiGround: mix3(t.hemiGround, t.day > 0.25 ? [0.2, 0.33, 0.1] : [0.06, 0.16, 0.08], 0.6),
+      fog: mist,
+      fogDensity: t.fogDensity * 1.6,
+      horizon: mix3(t.horizon, mist, 0.45),
+      cloud: Math.min(1, t.cloud * 1.08),
+    };
+  }
+  if (map.id === 'sakura') {
+    // spring air: a blush low in the sky and in the light thrown back up off the petals
+    const lit = t.day > 0.25;
+    return {
+      ...t,
+      keyDir: t.id === 'day' ? n3(0.62, 0.86, 0.16) : t.keyDir,
+      hemiGround: mix3(t.hemiGround, lit ? [0.46, 0.3, 0.32] : [0.2, 0.12, 0.17], 0.5),
+      horizon: mix3(t.horizon, lit ? [1.0, 0.82, 0.84] : [0.16, 0.09, 0.2], 0.4),
+      glow: mix3(t.glow, lit ? [1.0, 0.72, 0.74] : [0.4, 0.2, 0.36], 0.45),
+      fog: mix3(t.fog, lit ? [0.88, 0.76, 0.8] : [0.07, 0.05, 0.12], 0.35),
     };
   }
   if (map.id === 'reef') {
@@ -503,6 +517,8 @@ export const asPick = (v: unknown): WeatherPick => (v === 'random' ? 'random' : 
 const ODDS: Partial<Record<MapId, Record<WeatherId, number>>> = {
   park: { clear: 46, cloudy: 14, fog: 6, rain: 12, storm: 8, snow: 9, blizzard: 5 },
   tokyo: { clear: 42, cloudy: 6, fog: 7, rain: 26, storm: 9, snow: 8, blizzard: 2 },
+  sakura: { clear: 54, cloudy: 12, fog: 7, rain: 12, storm: 4, snow: 9, blizzard: 2 },
+  jungle: { clear: 46, cloudy: 8, fog: 12, rain: 22, storm: 12, snow: 0, blizzard: 0 },
 };
 export function rollWeather(map: MapId = 'park', rnd = Math.random): WeatherId {
   const odds = ODDS[map];
@@ -514,6 +530,9 @@ export function rollWeather(map: MapId = 'park', rnd = Math.random): WeatherId {
 
 export const snowing = (w: WeatherId | undefined) => w === 'snow' || w === 'blizzard';
 export const raining = (w: WeatherId | undefined) => w === 'rain' || w === 'storm';
+
+/** a weather as it falls on an arena (none under the sea; in the jungle's heat snow is rain) */
+export const weatherIn = (map: MapLook, w: WeatherId): WeatherId => (map.still ? 'clear' : map.warm && snowing(w) ? (w === 'snow' ? 'rain' : 'storm') : w);
 
 /** the arena dressed for the weather: under snow, the pitch and everything round it go white */
 export function mapFor(map: MapLook, w: WeatherId): MapLook {

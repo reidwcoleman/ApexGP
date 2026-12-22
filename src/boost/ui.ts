@@ -16,7 +16,7 @@ function setupCard(id: string, name: string, k: KeyBinds): string {
 }
 import { botPlan, teamLook, type BotMode, type LobbyState } from './net.ts';
 import type { OpenLobby } from './lobbies.ts';
-import { asMap, asPick, asTime, MAP_IDS, MAPS, PICK_IDS, TIME_IDS, TIMES, WEATHERS, type MapId, type TimeId, type WeatherPick } from './render/looks.ts';
+import { asMap, asPick, asTime, MAP_IDS, MAPS, PICK_IDS, TIME_IDS, TIMES, weatherIn, WEATHERS, type MapId, type TimeId, type WeatherPick } from './render/looks.ts';
 import { AREAS, headline, LISTS, loadCareer, PLACEMENTS, rank, type Career, type ListId, type MatchReport } from './career.ts';
 import { loadCode, mirror, saveCode } from './save.ts';
 import { BODIES, BOOM_DEFS, BOOMS, DECALS, FINISHES, GLOWS, packLoadout, packPaint, RIMS, TINTS, TOPPERS, TRAIL_DEFS, TRAILS } from './loadout.ts';
@@ -340,7 +340,7 @@ export class UI {
       <div class="mhead">Time of day</div>
       <div class="pills ${MAPS[asMap(p.map)].hours ? 'set' : ''}" data-set="${MAPS[asMap(p.map)].hours ?? ''}" id="seg-time">${timePills(p.time)}</div>
       <div class="mhead">Weather</div>
-      <div class="pills ${MAPS[asMap(p.map)].still ? 'set' : ''}" data-set="${MAPS[asMap(p.map)].still ?? ''}" id="seg-weather">${weatherPills(p.weather)}</div>
+      <div class="pills ${MAPS[asMap(p.map)].still ? 'set' : ''} ${MAPS[asMap(p.map)].warm ? 'warm' : ''}" data-set="${MAPS[asMap(p.map)].still ?? ''}" id="seg-weather">${weatherPills(p.weather)}</div>
       <button class="mbtn primary go" id="b-go"><i class="ic">${ICON.go}</i><span>Kick off<em>Into the arena</em></span></button>
       </div><div class="pcol">
       <div class="mhead">Arena</div>
@@ -885,6 +885,7 @@ export class UI {
       el.classList.toggle('set', !!say);
       el.dataset.set = say ?? '';
     }
+    this.$(weather).classList.toggle('warm', !!MAPS[map].warm);
   }
 
   /** the menu's top bar: who you are and where the next match is */
@@ -893,7 +894,7 @@ export class UI {
     const m = MAPS[asMap(p.map)];
     const t = TIMES[asTime(p.time)];
     const wx = asPick(p.weather);
-    this.$('#tb-look').textContent = `${m.name}${m.always ? '' : ` · ${t.name}`}${wx === 'clear' || m.still ? '' : ' · ' + (wx === 'random' ? 'Random weather' : WEATHERS[wx].name)}`;
+    this.$('#tb-look').textContent = `${m.name}${m.always ? '' : ` · ${t.name}`}${wx === 'clear' || m.still ? '' : ' · ' + (wx === 'random' ? 'Random weather' : WEATHERS[weatherIn(m, wx)].name)}`;
     (this.$('#tb-art') as HTMLElement).style.background = m.theme.css;
     this.$('#tb-name').textContent = p.name || 'Rookie';
     (this.$('#tb-av') as HTMLElement).textContent = (p.name || 'R').trim().charAt(0).toUpperCase();

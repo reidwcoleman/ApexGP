@@ -1,9 +1,9 @@
 # Boostball's two far-off worlds, run by boostmaps.py (which this shares everything with):
-#   orbit   Starhaven, a white station high over a ringed giant: a jump gate, a turning habitat, solar wings
+#   jungle  Jade Falls, a lost temple city in the rainforest: three waterfalls, a stepped pyramid, giant trees
 #   reef    Coral Deep, a drowned temple city on the sea floor, the arena dry under a ribbed dome
 # Both keep clear of the pitch's walls and of the ground behind the goals (|y| 51-60.5), like the others.
 # Two surfaces of their own: `weed` (sways; alpha = how far up it is, 0 root .. 1 tip) and `win` as before.
-# Pieces the game moves itself: whale, fish, jelly, ship, halo, jump (see src/boost/render/places.ts).
+# Pieces the game moves itself: whale, fish, jelly, macaw, flutter (see src/boost/render/places.ts).
 from mathutils import noise as NZ
 
 
@@ -187,233 +187,670 @@ def lamps(g, z, y=-0.4, n=6, rows=2, w=1.25):
             g.poly(q, 'lamp', (1, 1, 1, 1), [(0.5 + math.cos(j / 8 * TAU) * 0.5, 0.5 + math.sin(j / 8 * TAU) * 0.5) for j in range(8)])
 
 
-# ================================================================== Starhaven
-def orbit():
-    people()
-    W1, W2, GR, INK = lin(0xe8ecf1, 0.6), lin(0xaeb8c4, 0.5), lin(0x3a424d, 0.5), lin(0x12151b, 0.6)
-    CY, GOLD = (0.25, 0.8, 1.0), lin(0xc9973f, 0.8)
-    dome(W1, W2, CY)
-    terraces(lin(0xc3cad3, 0.6))
-    netpoles(W1, GR)
+# ================================================================== Jade Falls
+def wet(x, y, o=0.0):
+    """in the river (places.ts: riverD), or within o of it"""
+    r = abs(math.hypot(x, y * 0.9) - 100 - 3 * math.sin(x * 0.05) - 2.5 * math.sin(y * 0.07)) - 7.5
+    return min(r, (math.hypot(x / 70, (y - 138) / 26) - 1) * 26) < o
 
-    # the scoreboards: two white fins sweeping up from the deck, a halo of the team's light over them
+
+def blend(a, b, t):
+    t = min(1, max(0, t))
+    return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
+
+
+def both(g, q, cols, up):
+    """a leaf's face, seen from either side"""
+    g.poly([v[:] for v in q], 'weed', cols, None, False, [up] * len(q))
+    g.poly([v[:] for v in q[::-1]], 'weed', cols[::-1], None, False, [up] * len(q))
+
+
+def frond(g, base, a, L, lift, droop, w, n, lo, hi, s0=0.1, s1=0.25):
+    """a feathered leaf: a rib arching over, leaflets hanging off both sides of it"""
+    if LOW:
+        n = max(3, n // 2)
+    d, e = Vector((math.cos(a), math.sin(a), 0)), Vector((-math.sin(a), math.cos(a), 0))
+    pt = lambda t: Vector(base) + d * L * (t - 0.12 * t * t) + Vector((0, 0, L * (lift * t - droop * t * t)))
+    for k in range(n):
+        t0, t1 = 0.08 + 0.92 * k / n, 0.08 + 0.92 * (k + 1) / n
+        p, q = pt(t0), pt(t1)
+        m = t0 * 0.7 + 0.15
+        c0, c1 = blend(lo, hi, m * 0.6), blend(lo, hi, m + 0.25)
+        a0, a1 = s0 + (s1 - s0) * t0, s0 + (s1 - s0) * t1
+        ww = w * math.sin(math.pi * (0.16 + 0.8 * t0)) ** 0.7 * (1.25 if LOW else 1)
+        for s in (-1, 1):
+            tip = p + (q - p) * 1.5 + e * s * ww + Vector((0, 0, -ww * 0.34))
+            up = (Vector((0, 0, 1)) + d * 0.35 * t0 + e * s * 0.35).normalized()[:]
+            both(g, [p, p + (q - p) * (0.98 if LOW else 0.8), tip], [(*c0, a0), (*c0, a0), (*c1, a1)], up)
+
+
+def paddle(g, base, a, L, lift, droop, w, n, lo, hi, s1=0.25, split=False):
+    """a broad leaf (banana, elephant's ear): two halves folded along the rib"""
+    if LOW:
+        n = max(2, n // 2)
+    d, e = Vector((math.cos(a), math.sin(a), 0)), Vector((-math.sin(a), math.cos(a), 0))
+    pt = lambda t: Vector(base) + d * L * (t - 0.15 * t * t) + Vector((0, 0, L * (lift * t - droop * t * t)))
+    wd = lambda t: 0.0 if t >= 1 else w * math.sin(math.pi * min(1, 0.12 + t * 0.9)) ** 0.6
+    for k in range(n):
+        t0, t1 = 0.22 + 0.78 * k / n, 0.22 + 0.78 * (k + 1) / n
+        p, q = pt(t0), pt(t1)
+        for s in (-1, 1):
+            w0, w1 = wd(t0), wd(t1) * (0.72 if split and k < n - 1 else 1)
+            A, B = p + e * s * w0 + Vector((0, 0, w0 * 0.3)), q + e * s * w1 + Vector((0, 0, w1 * 0.3))
+            c = blend(lo, hi, 0.25 + 0.6 * t0 + (0.12 if s > 0 else 0))
+            r = blend(lo, hi, 0.75 + 0.3 * t0)
+            up = (Vector((0, 0, 1)) - e * s * 0.4 + d * 0.3 * t0).normalized()[:]
+            both(g, [p, q, B, A], [(*r, s1 * t0), (*r, s1 * t1), (*c, s1 * t1), (*c, s1 * t0)], up)
+    g.tube([base, pt(0.12)[:], pt(0.25)[:]], [0.05, 0.045, 0.03] if L > 2 else [0.03, 0.02, 0.02], 4, 'solid', (*blend(lo, hi, 0.5), 0.1))
+
+
+STONE, STONE2, MOSS = lin(0xa39c84, 0.08), lin(0x6e6a5a, 0.06), lin(0x4d6a24, 0.02)
+
+
+def mossy(g, A, B, C, D, nu, nv, seed, lo=STONE2, hi=STONE, moss=0.45):
+    """an old stone face (A B along its foot, D C along its top), blotched with moss and damp"""
+    if LOW:
+        nu, nv = max(1, nu // 2), max(1, (nv + 1) // 2)
+    A, B, C, D = map(Vector, (A, B, C, D))
+    P = lambda u, v: A.lerp(B, u).lerp(D.lerp(C, u), v)
+
+    def tone(p):
+        q = Vector((p.x * 0.16 + seed, p.y * 0.16, p.z * 0.2))
+        c = blend(lo, hi, 0.5 + 0.9 * NZ.noise(q * 2.3))
+        return (*blend(c, MOSS, (NZ.noise(q) + 0.5 * NZ.noise(q * 3.1) - 0.28 + moss) * 1.5), 0.06)
+    for i in range(nu):
+        for j in range(nv):
+            q = [P(i / nu, j / nv), P((i + 1) / nu, j / nv), P((i + 1) / nu, (j + 1) / nv), P(i / nu, (j + 1) / nv)]
+            g.poly([p[:] for p in q], 'solid', [tone(p) for p in q])
+
+
+def block(g, x, y, z, w, d, h, seed, nu=4, nv=2, batter=0.0, moss=0.45, cap=None):
+    """a mossy block standing on z, its sides leaning in by `batter`"""
+    X, Y, x1, y1 = w / 2, d / 2, w / 2 - batter, d / 2 - batter
+    F = [(-X, -Y), (X, -Y), (X, Y), (-X, Y)]
+    T = [(-x1, -y1), (x1, -y1), (x1, y1), (-x1, y1)]
+    for k in range(4):
+        q = (k + 1) % 4
+        n = max(1, round(nu * (w if k % 2 == 0 else d) / max(w, d)))
+        mossy(g, (x + F[k][0], y + F[k][1], z), (x + F[q][0], y + F[q][1], z), (x + T[q][0], y + T[q][1], z + h), (x + T[k][0], y + T[k][1], z + h), n, nv, seed + k * 3.7, moss=moss)
+    c = cap or (*blend(MOSS, STONE, 0.25), 0.03)
+    g.poly([(x + a, y + b, z + h) for a, b in T], 'solid', c)
+
+
+def drape(g, x, y, z, w, drop, r, along=(1, 0), out=(0, -1), k=None):
+    """creepers hanging off an edge: strips of leaves of all lengths"""
+    lo, hi = lin(0x1f4a18), lin(0x7da237)
+    n = k or max(2, round(w / (1.5 if LOW else 0.8)))
+    for i in range(n):
+        u = (i + r.random()) / n - 0.5
+        px, py = x + along[0] * u * w + out[0] * 0.12, y + along[1] * u * w + out[1] * 0.12
+        L, wd = drop * r.uniform(0.25, 1.0), r.uniform(0.35, 0.8) * (1.5 if LOW else 1)
+        m = 2 if LOW else 4
+        for j in range(m):
+            z0, z1 = z - L * j / m, z - L * (j + 1) / m
+            w0, w1 = wd * (1 - 0.75 * j / m), wd * (1 - 0.75 * (j + 1) / m)
+            c0, c1 = blend(lo, hi, 0.75 - 0.5 * j / m + r.uniform(-0.2, 0.2)), blend(lo, hi, 0.55 - 0.4 * j / m)
+            o0, o1 = 0.3 * math.sin(j * 1.3), 0.3 * math.sin((j + 1) * 1.3)
+            A = [Vector((px + along[0] * s * ww + out[0] * o, py + along[1] * s * ww + out[1] * o, zz)) for s, ww, zz, o in ((-0.5, w0, z0, o0), (-0.5, w1, z1, o1), (0.5, w1, z1, o1), (0.5, w0, z0, o0))]
+            both(g, A, [(*c0, 0.02 * j), (*c1, 0.02 * (j + 1)), (*c1, 0.02 * (j + 1)), (*c0, 0.02 * j)], (out[0] * 0.8, out[1] * 0.8, 0.6))
+
+
+def crown(g, C, per, size, lo, hi, z0, z1, W, r):
+    """leaf cards over the outsides of a tree's blobs (centre, radius, how flat)"""
+    a, b = lin(lo), lin(hi)
+    mid = Vector((0, 0, z0 + (z1 - z0) * 0.2))
+    for c, rr, fl in C:
+        for k in range(per):
+            z = 1 - 2 * (k + 0.5) / per
+            q = k * 2.39996 + r.random()
+            d = Vector((math.cos(q) * math.sqrt(1 - z * z), math.sin(q) * math.sqrt(1 - z * z), z))
+            if d.z < -0.5:
+                continue
+            p = c + Vector((d.x, d.y, d.z * fl)) * rr * r.uniform(0.75, 1.0)
+            o = p - mid
+            cn = (d * 0.75 + o.normalized() * 0.5 + Vector((0, 0, 0.35))).normalized()
+            h = min(1, max(0, (p.z - z0) / (z1 - z0)))
+            ao = min(1, 0.26 + 0.5 * h + 0.24 * max(0, d.z))
+            m = min(1, max(0, h * 0.6 + 0.35 * d.z + r.uniform(-0.18, 0.2)))
+            s = size * r.uniform(0.82, 1.18)
+            card(g, p, d + Vector((r.uniform(-0.5, 0.5), r.uniform(-0.5, 0.5), r.uniform(0, 0.6))), (r.uniform(-1, 1), r.uniform(-1, 1), 0.6), s, s, 'broad', shade([a[i] + (b[i] - a[i]) * m for i in range(3)], 1, ao), cn)
+
+
+def giant(name, seed, H, W, blobs, per, size, lo, hi):
+    """a rainforest giant: a pale trunk on buttress roots, a wide flat crown, lianas"""
+    r = random.Random(seed)
+    g = G()
+    bk, bk2 = lin(0x8d8168, 0.05), lin(0x4d4a33, 0.03)
+    n = 10 if LOW else 25
+    Z = [0, 1.2, 3.2, 6.5, 12, H * 0.42, H * 0.62] if not LOW else [0, 2.4, 7, H * 0.35, H * 0.62]
+    lean = (r.uniform(-1.4, 1.4), r.uniform(-1.4, 1.4))
+    ph = r.random() * TAU
+    secs = []
+    for z in Z:
+        t = z / (H * 0.62)
+        R0 = 1.5 - 0.65 * t
+        fin = 3.4 * math.exp(-z / 2.9)
+        secs.append([(lean[0] * t * t + math.cos(k / n * TAU) * (R0 + fin * max(0, math.cos((k / n * TAU + ph) * 5)) ** 3), lean[1] * t * t + math.sin(k / n * TAU) * (R0 + fin * max(0, math.cos((k / n * TAU + ph) * 5)) ** 3), z - 0.3) for k in range(n)])
+    loft(g, secs, 'solid', lambda i, k: (*blend(blend(bk2, MOSS, 0.5), bk, i / (len(secs) - 2) + 0.2 * math.sin(k * 2.1)), 0.04), cap=False)
+    top = Vector((lean[0], lean[1], H * 0.62 - 0.3))
+    C = [(Vector((lean[0], lean[1], H * 0.9)), W * 0.46, 0.5)]
+    for k in range(blobs):
+        q = k / blobs * TAU + r.uniform(-0.25, 0.25)
+        rad = W * r.uniform(0.5, 0.74)
+        C.append((Vector((lean[0] + math.cos(q) * rad, lean[1] + math.sin(q) * rad, H * r.uniform(0.76, 0.88))), W * r.uniform(0.3, 0.4), 0.5))
+    for c, rr, _ in C:
+        m = top.lerp(c, 0.55) + Vector((0, 0, -1.0))
+        g.tube([(top + Vector((0, 0, -1.5)))[:], m[:], (c - Vector((0, 0, rr * 0.2)))[:]], [0.75, 0.45, 0.2], 6, col=bk)
+        # (lianas, some of them all the way down)
+        for j in range(1 if LOW else 2):
+            a = r.random() * TAU
+            x, y = c.x + math.cos(a) * rr * 0.6, c.y + math.sin(a) * rr * 0.6
+            e = r.choice([0.5, 3, 9, 15])
+            if c.z - e > 6:
+                g.tube([(x, y, c.z - 0.5), (x + 0.3, y + 0.2, (c.z + e) / 2), (x, y, e)], 0.07, 3, col=lin(0x4c5a2a, 0.0))
+    crown(g, C, per, size, lo, hi, H * 0.68, H, W, r)
+    mesh(name, g)
+
+
+def jungle():
+    people()
+    r = random.Random(5)
+    WOOD, WOOD2, ROPE = lin(0x8a6236, 0.12), lin(0x543a20, 0.08), lin(0xb79a63, 0.02)
+    JADE, GOLD, FIRE = lin(0x2f9c78, 0.7), lin(0xd39a35, 0.8), (1.0, 0.5, 0.12)
+    G0, G1 = lin(0x1d5420), lin(0x9cc03c)
+    terraces(lin(0x9a7446, 0.12))
+    netpoles(lin(0x6b4c2a, 0.12), STONE2)
+
+    # ---- plants
+    def palm(name, seed, H, n, L):
+        q = random.Random(seed)
+        g = G()
+        bx, by = q.uniform(-1.8, 1.8), q.uniform(-1.8, 1.8)
+        P = [(bx * t * t, by * t * t, H * t - 0.2) for t in (0, 0.25, 0.5, 0.75, 1)]
+        g.tube(P, [0.34, 0.24, 0.21, 0.19, 0.2], 8, col=lin(0x8b7a5a, 0.05))
+        for k in range(n):
+            a = k * 2.39996
+            f = k / n
+            frond(g, P[-1], a, L * q.uniform(0.85, 1.1), 0.95 - 1.0 * f, 0.95 - 0.1 * f, L * 0.3, 11, lin(0x23601f), lin(0xa9c94a), 0.16, 0.27)
+        for k in range(5):
+            g.ball(bx + math.cos(k * 1.26) * 0.3, by + math.sin(k * 1.26) * 0.3, H - 0.55, 0.17, 6, 4, col=lin(0xb5742a, 0.2))
+        mesh(name, g)
+    palm('palm0', 1, 10.5, 14, 4.6)
+    palm('palm1', 2, 13.5, 15, 5.0)
+    palm('palm2', 3, 7.5, 13, 4.4)
+
+    g = G()  # a tree fern
+    g.cyl(0, 0, -0.2, 0.28, 0.2, 4.4, 8, col=lin(0x3b2c1c, 0.0))
+    for k in range(13):
+        frond(g, (0, 0, 4.1), k * 2.39996, 3.3 + 0.3 * math.sin(k * 3), 0.62 - 0.03 * k, 0.72, 0.85, 10, G0, lin(0xa4d150), 0.08, 0.24)
+    mesh('tfern', g)
+    g = G()  # ferns on the ground
+    for k in range(11):
+        frond(g, (0, 0, 0), k * 2.39996, 1.7 + 0.3 * math.sin(k * 5), 0.95 - 0.04 * k, 0.8, 0.42, 7, G0, lin(0x8fc63e), 0.0, 0.16)
+    mesh('fern', g)
+    g = G()  # bananas
+    for s, (x, y, h) in enumerate(((0, 0, 3.4), (0.9, 0.5, 2.5), (-0.6, 0.8, 2.0))):
+        g.tube([(x, y, -0.2), (x * 1.1, y * 1.1, h)], [0.2, 0.12], 7, col=lin(0x7f9a45, 0.1))
+        for k in range(7):
+            paddle(g, (x * 1.1, y * 1.1, h - 0.15), k * 2.39996 + s, 3.0 - s * 0.35, 1.05 - 0.09 * k, 0.82, 0.46, 6, lin(0x2d7a22), lin(0xb4dc4e), 0.24, True)
+    mesh('banana', g)
+    g = G()  # elephant's ears
+    for k in range(10):
+        a = k * 2.39996
+        paddle(g, (math.cos(a) * 0.15, math.sin(a) * 0.15, 0), a, 1.7 + 0.45 * math.sin(k * 7), 1.35 - 0.07 * k, 0.85, 0.6, 4, lin(0x1c6a34), lin(0x86c545), 0.16)
+    mesh('ears', g)
+    for nm, c0, c1 in (('flower0', 0xd4203a, 0xff7a4a), ('flower1', 0xf0a020, 0xffe070)):  # heliconias, bromeliads
+        g = G()
+        for k in range(8):
+            a = k * 2.39996
+            paddle(g, (0, 0, 0), a, 1.35, 1.3 - 0.06 * k, 0.75, 0.24, 4, G0, lin(0x7fbf3a), 0.12)
+        for k in range(5):
+            a = k * 1.2566 + 0.4
+            x, y, h = math.cos(a) * 0.3, math.sin(a) * 0.3, 1.25 + 0.22 * math.sin(k * 3)
+            for j in range(3 if LOW else 4):
+                s = -1 if j % 2 else 1
+                z = h - 0.05 + j * 0.13
+                both(g, [Vector((x, y, z - 0.09)), Vector((x + math.cos(a + 1.57) * s * 0.34, y + math.sin(a + 1.57) * s * 0.34, z + 0.16)), Vector((x, y, z + 0.1))], [(*lin(c0)[:3], 0.12), (*lin(c1)[:3], 0.14), (*lin(c0)[:3], 0.12)], (math.cos(a) * 0.5, math.sin(a) * 0.5, 0.7))
+            g.tube([(x * 0.4, y * 0.4, 0), (x, y, h)], 0.03, 4, col=lin(0x4c8a2c))
+        mesh(nm, g)
+
+    giant('giant0', 11, 44, 17, 7, 26, 6.4, 0x1c4a1a, 0x8fb23c)
+    giant('giant1', 12, 38, 15, 6, 26, 6.0, 0x20521c, 0xa6bb44)
+    broad('mid0', 41, 15, 6.6, 8, 20, 4.3, 'broad', 0x1f551d, 0x94bd3e, 0x6b5c44, 0.4)
+    broad('mid1', 42, 12, 6.0, 7, 20, 4.0, 'broad', 0x245f24, 0xb0c948, 0x6b5c44, 0.36)
+    broad('mid2', 43, 18, 6.4, 9, 20, 4.4, 'broad', 0x17482a, 0x6fae4a, 0x5b5040, 0.44)
+    broad('bloom', 44, 13, 5.6, 7, 20, 3.8, 'broad', 0xa03a10, 0xffa62e, 0x6b5c44, 0.36)
+
+    # ---- the scoreboards: a carved gateway at each end, a face on either pylon with the team's light in its eyes
     for nm, tc in (('gate_b', TB), ('gate_o', TO)):
         g = G()
+        q = random.Random(9)
         for s in (-1, 1):
-            S = [(17.5, 0.0, 2.6, 3.0), (15.2, 6.0, 1.9, 2.4), (12.4, 12.0, 1.5, 2.0), (10.9, 17.5, 1.2, 1.7), (11.4, 22.5, 0.7, 1.2), (13.4, 27.0, 0.16, 0.5)]
-            loft(g, [[(s * x - w / 2, -d / 2, z), (s * x + w / 2, -d / 2, z), (s * x + w / 2, d / 2, z), (s * x - w / 2, d / 2, z)] for x, z, w, d in S], 'solid', W1, smooth=False)
-            g.tube([(s * (x - w / 2 - 0.05), -d / 2 - 0.05, z) for x, z, w, d in S], 0.13, 4, 'glow', L_(tc, 0.9))
-        g.box(0, 0.2, 6.9, 22, 1.2, 0.8, col=W2, bottom=True)
-        g.box(0, 0.2, 15.6, 22, 1.2, 0.9, col=W2, bottom=True)
-        g.box(0, -0.42, 15.95, 21, 0.06, 0.2, 'glow', L_(tc, 0.8))
-        g.box(0, 0.25, 7.6, 17.8, 0.6, 8.0, col=INK, bottom=True)
-        g.poly([(-8.5, -0.08, 7.95), (8.5, -0.08, 7.95), (8.5, -0.08, 15.25), (-8.5, -0.08, 15.25)], 'screen', (1, 1, 1, 1), [(0, 0), (1, 0), (1, 1), (0, 1)])
-        n = 20 if LOW else 36
-        g.tube([(math.cos(k / n * TAU) * 5.2, 0, 22.6 + math.sin(k / n * TAU) * 5.2) for k in range(n + 1)], 0.42, 6, col=W1)
-        g.tube([(math.cos(k / n * TAU) * 4.7, -0.1, 22.6 + math.sin(k / n * TAU) * 4.7) for k in range(n + 1)], 0.16, 4, 'glow', L_(tc, 0.95))
-        g.tube([(-5.2, 0, 22.6), (-11.3, 0, 22.0)], 0.2, 5, col=W2)
-        g.tube([(5.2, 0, 22.6), (11.3, 0, 22.0)], 0.2, 5, col=W2)
+            z = 0
+            for k, (w, h) in enumerate(((9.0, 3.0), (7.8, 9.5), (6.8, 5.0), (7.6, 1.6))):
+                block(g, s * 13.6, 0.6, z, w, w * 0.72, h, 3 + k + s, 5, 4 if h > 4 else 1, 0.35 if h > 4 else 0, 0.3)
+                if k == 1:
+                    y = 0.6 - w * 0.36
+                    X = lambda u: s * 13.6 + u
+                    g.box(X(0), y, z + 6.6, 6.2, 0.9, 0.9, col=STONE, bottom=True)        # brow
+                    for e in (-1, 1):
+                        g.box(X(e * 1.55), y, z + 5.0, 1.7, 0.7, 1.3, col=STONE2, bottom=True)
+                        g.box(X(e * 1.55), y - 0.2, z + 5.3, 0.95, 0.5, 0.62, 'glow', L_(tc, 0.95), bottom=True)
+                        g.box(X(e * 3.2), y + 0.2, z + 2.0, 0.9, 0.9, 3.2, col=JADE, bottom=True)  # ear flares
+                        g.box(X(e * 0.95), y - 0.1, z + 0.7, 0.6, 0.6, 1.1, col=lin(0xe6ddc4, 0.2), bottom=True)  # fangs
+                    g.box(X(0), y - 0.35, z + 3.3, 1.2, 1.1, 2.2, col=STONE, bottom=True)  # nose
+                    g.box(X(0), y - 0.05, z + 1.7, 4.0, 0.8, 0.9, col=STONE2, bottom=True)  # lip
+                z += h
+            # a brazier on each
+            g.cyl(s * 13.6, 0.6, z, 1.1, 1.9, 1.0, 10, col=STONE2, capc=lin(0x2a1a10, 0))
+            for a, hh, ww in ((0, 2.7, 1.0), (1.05, 2.0, 0.9), (2.1, 2.2, 0.95)):
+                c, d = math.cos(a) * ww, math.sin(a) * ww
+                for sg in (1, -1):
+                    g.poly([(s * 13.6 - c * sg, 0.6 - d * sg, z + 0.7), (s * 13.6 + c * sg, 0.6 + d * sg, z + 0.7), (s * 13.6 + c * 0.45 * sg, 0.6 + d * 0.45 * sg, z + 1.6), (s * 13.6, 0.6, z + 0.9 + hh)], 'glow', [(*FIRE, 0.95), (*FIRE, 0.95), (1.0, 0.62, 0.16, 0.9), (1.0, 0.28, 0.04, 0.5)])
+        # the lintels, the crest over them
+        block(g, 0, 0.8, 16.0, 21.5, 3.4, 1.7, 21, 8, 1, 0, 0.35)
+        g.poly([(-10.75, 2.5, 16.0), (10.75, 2.5, 16.0), (10.75, -0.9, 16.0), (-10.75, -0.9, 16.0)], 'solid', STONE2)
+        for k, w in enumerate((15.0, 11.0, 7.0)):
+            block(g, 0, 0.8, 17.7 + k * 1.7, w, 2.8, 1.7, 31 + k, 5, 1, 0, 0.35)
+        n = 14 if LOW else 28
+        for rr, y, c, m in ((3.1, -0.75, GOLD, 'solid'), (2.45, -0.8, JADE, 'solid'), (1.25, -0.85, L_(tc, 0.95), 'glow')):
+            g.poly([(math.cos(k / n * TAU) * rr, y, 20.3 + math.sin(k / n * TAU) * rr) for k in range(n)], m, c)
+        for k in range(12):
+            a = k / 12 * TAU
+            c, s_ = math.cos(a), math.sin(a)
+            g.poly([(c * 3.0 + s_ * 0.5, -0.7, 20.3 + s_ * 3.0 - c * 0.5), (c * 4.2, -0.7, 20.3 + s_ * 4.2), (c * 3.0 - s_ * 0.5, -0.7, 20.3 + s_ * 3.0 + c * 0.5)], 'solid', GOLD)
+        g.box(0, 0.6, 7.2, 18.0, 0.9, 8.8, col=WOOD2, bottom=True)
+        g.poly([(-8.5, 0.12, 7.95), (8.5, 0.12, 7.95), (8.5, 0.12, 15.25), (-8.5, 0.12, 15.25)], 'screen', (1, 1, 1, 1), [(0, 0), (1, 0), (1, 1), (0, 1)])
+        drape(g, 0, -0.95, 17.6, 7.0, 2.2, q)
+        for s in (-1, 1):
+            drape(g, s * 7.8, -0.95, 17.6, 4.5, 4.5, q)
+            drape(g, s * 13.6, 0.6 - 2.75, 19.0, 6.4, 5.5, q)
         mesh(nm, g)
     put('gate_o', 0, 68, 0, 0)
     put('gate_b', 0, -68, 0, math.pi)
 
-    # light masts at the corners
+    # light towers: four leaning trunks lashed together, a rack of lamps under a thatched roof
     g = G()
-    S = [(0, 0, 0.9), (0.0, 12, 0.6), (-0.6, 22, 0.42), (-1.6, 27.4, 0.34)]
-    loft(g, [oval((0, y, z), r * 0.6, r, (1, 0, 0), (0, 1, 0), 8) for y, z, r in S], 'solid', W1)
-    g.box(0, -1.6, 26.6, 8.0, 0.5, 3.0, col=GR, bottom=True)
-    lamps(g, 27.5, -1.88)
-    g.box(0, 0, 0, 2.4, 2.4, 0.8, col=GR)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            g.tube([(sx * 2.0, sy * 2.0, 0), (sx * 1.0, sy * 1.0, 24.6)], [0.26, 0.17], 7, col=WOOD)
+    for k in range(5):
+        z0, z1 = 1 + k * 4.7, 1 + (k + 1) * 4.7
+        w0, w1 = 2.0 - z0 / 24.6, 2.0 - z1 / 24.6
+        for q in range(4):
+            c, d = math.cos(q * math.pi / 2), math.sin(q * math.pi / 2)
+            R_ = lambda x, y, z: (x * c - y * d, x * d + y * c, z)
+            s = 1 if k % 2 else -1
+            g.tube([R_(-w0 * s, -w0, z0), R_(w1 * s, -w1, z1)], 0.09, 5, col=WOOD2)
+            g.tube([R_(-w1, -w1, z1), R_(w1, -w1, z1)], 0.1, 5, col=WOOD2)
+    g.box(0, 0, 24.4, 8.6, 3.4, 0.3, col=WOOD, bottom=True)
+    lamps(g, 25.6, -1.75)
+    g.box(0, -1.4, 24.7, 8.0, 0.3, 3.0, col=WOOD2, bottom=True)
+    for (x0, y0, z0), (x1, y1, z1) in (((5.4, 2.9, 28.0), (2.6, 0.2, 31.4)),):
+        T = lambda x, y, z: (x, y, z)
+        E, F_ = [(-x0, -y0, z0), (x0, -y0, z0), (x0, y0, z0), (-x0, y0, z0)], [(-x1, -y1, z1), (x1, -y1, z1), (x1, y1, z1), (-x1, y1, z1)]
+        for k in range(4):
+            j = (k + 1) % 4
+            g.poly([E[k], E[j], F_[j], F_[k]], 'solid', [(*lin(0x8a6a34)[:3], 0.0)] * 2 + [(*lin(0xc9a65a)[:3], 0.0)] * 2)
+        g.poly(E[::-1], 'solid', WOOD2)
+    for sx in (-1, 1):
+        g.tube([(sx * 3.9, 1.2, 24.6), (sx * 4.4, 1.8, 28.3)], 0.1, 5, col=WOOD)
     mesh('mast', g)
     for x, y in ((58, 46), (58, -46), (-58, 46), (-58, -46)):
         put('mast', x, y, 0, math.atan2(y, x) - math.pi / 2)
-        empty('beam', x * 0.97, y * 0.97, 28.0)
+        empty('beam', x * 0.98, y * 0.98, 26.5)
 
-    # gardens in white tubs: the only green for a very long way
-    broad('tree0', 31, 6.4, 3.2, 7, 22, 2.1, 'broad', 0x2f6b2a, 0x8fc04a, 0x6a5a48, 0.2)
-    broad('tree1', 32, 5.4, 2.9, 6, 22, 1.9, 'broad', 0x35702c, 0xa6cc58, 0x6a5a48, 0.18)
+    # round the deck: carved bowls full of leaves and flowers, a fire bowl on a post between them
     g = G()
-    g.cyl(0, 0, 0, 1.5, 2.0, 0.8, 14, col=W1, capc=lin(0x241a12, 0))
-    g.cyl(0, 0, 0.12, 1.63, 1.7, 0.1, 14, 'glow', L_(CY, 0.55), cap=False)
-    mesh('tub', g)
-    for k, (x, y, a) in enumerate(ring(17.5, 12.5, 0.5)):
-        if (abs(x) < 24 and abs(y) > 50) or min(math.hypot(abs(x) - 58, abs(y) - 46), 99) < 6:
+    g.cyl(0, 0, 0, 1.1, 1.3, 0.35, 10, col=STONE2)
+    g.cyl(0, 0, 0.35, 1.25, 2.0, 0.75, 10, col=STONE, capc=lin(0x2a1d12, 0))
+    g.cyl(0, 0, 0.92, 2.04, 2.04, 0.2, 10, col=(*blend(STONE, MOSS, 0.5), 0.05), cap=False)
+    mesh('bowl', g)
+    g = G()
+    for a in range(3):
+        g.tube([(math.cos(a * 2.094) * 0.7, math.sin(a * 2.094) * 0.7, 0), (math.cos(a * 2.094) * -0.2, math.sin(a * 2.094) * -0.2, 2.6)], 0.07, 5, col=WOOD2)
+    g.cyl(0, 0, 2.3, 0.3, 0.68, 0.45, 9, col=lin(0x3a3f3a, 0.3), capc=lin(0x2a1a10, 0))
+    for a in (0, 1.57):
+        c, d = math.cos(a) * 0.42, math.sin(a) * 0.42
+        for sg in (1, -1):
+            g.poly([(-c * sg, -d * sg, 2.7), (c * sg, d * sg, 2.7), (c * 0.5 * sg, d * 0.5 * sg, 3.2), (0, 0, 3.95)], 'glow', [(*FIRE, 0.95), (*FIRE, 0.95), (1.0, 0.62, 0.16, 0.9), (1.0, 0.28, 0.04, 0.5)])
+    mesh('fire', g)
+    for k, (x, y, a) in enumerate(ring(16.8, 7.6, 0.5)):
+        if (abs(x) < 24 and abs(y) > 50) or math.hypot(abs(x) - 58, abs(y) - 46) < 5.5:
             continue
-        put('tub', x, y, 0)
-        put(f'tree{k % 2}', x, y, 0.6, R.random() * TAU, R.uniform(0.9, 1.15))
-        empty('pool', x, y, 0)
+        if k % 2:
+            put('fire', x, y, 0, a)
+            empty('pool', x, y, 0)
+        else:
+            put('bowl', x, y, 0)
+            put(('ears', 'flower0', 'fern', 'flower1')[k // 2 % 4], x, y, 1.0, r.random() * TAU, (1.05, 1.35, 1.15, 1.35)[k // 2 % 4])
 
-    # the platform's flanks and belly
+    # ---- the pyramid, behind the blue end
     g = G()
-    for (o0, z0), (o1, z1), m, c in (((24.0, -0.06), (24.6, -1.6), 'solid', W1), ((24.6, -1.6), (24.6, -2.3), 'glow', L_(CY, 0.5)), ((24.6, -2.3), (22.0, -7.0), 'solid', W2), ((22.0, -7.0), (4.0, -13.0), 'solid', GR), ((4.0, -13.0), (-22.0, -17.0), 'solid', INK)):
-        A, B = octa(o0), octa(o1)
-        for i in range(8):
-            j = (i + 1) % 8
-            g.poly([(*A[i], z0), (*B[i], z1), (*B[j], z1), (*A[j], z0)], m, c)
-    mesh('hull', g)
-    put('hull')
-
-    # ---- out in the dark. Behind the blue end: the station's towers
-    g = G()
-    n = 12 if LOW else 22
-
-    def tower(x, y, z0, h, r, seed):
-        c = lin([0xdfe5ec, 0xc9d3de, 0xe9e2d6][seed % 3], 0.3)
-        z = z0
-        for k, (f, rr) in enumerate(((0.30, 1.0), (0.05, 0.8), (0.34, 1.0), (0.05, 0.74), (0.26, 0.86))):
-            hh = h * f
-            win = f > 0.1
-            g.cyl(x, y, z, r * rr, r * rr, hh, n, 'win' if win else 'solid', (c[0], c[1], c[2], 0.3) if win else GR, capc=W2)
-            if win:
-                for e in (0.0, hh - 1.2):
-                    g.cyl(x, y, z + e, r * rr + 0.5, r * rr + 0.5, 1.2, n, col=W1, capc=W1)
-                g.cyl(x, y, z + hh * 0.5, r * rr + 0.25, r * rr + 0.25, 0.8, n, 'glow', L_(CY if seed % 2 else (1.0, 0.7, 0.35), 0.5), cap=False)
-            z += hh
-        g.ball(x, y, z, r * 0.84, n, 8, col=W1, sz=0.6)
-        g.cyl(x, y, z + r * 0.45, 0.6, 0.12, h * 0.22, 6, col=W2)
-        g.cyl(x, y, z + r * 0.45 + h * 0.22, 0.5, 0.5, 1.0, 6, 'glow', L_((1, 0.15, 0.1), 1.0))
-    tower(0, -215, -40, 150, 17, 0)
-    tower(-46, -196, -45, 112, 12, 1)
-    tower(44, -200, -45, 124, 12, 2)
-    tower(-86, -178, -40, 84, 9, 1)
-    tower(84, -182, -42, 92, 9.5, 0)
-    for (ax, ay, az, bx, by, bz) in ((0, -215, 40, -46, -196, 34), (0, -215, 58, 44, -200, 52), (-46, -196, 14, -86, -178, 12), (44, -200, 20, 84, -182, 16)):
-        g.tube([(ax, ay, az), (bx, by, bz)], 2.3, 8, col=W2)
-        g.tube([(ax, ay + 2.2, az + 0.4), (bx, by + 2.2, bz + 0.4)], 0.35, 3, 'glow', L_((1.0, 0.8, 0.5), 0.5))
-    mesh('far_towers', g)
-    put('far_towers')
-
-    # either side: solar wings on their trusses
-    g = G()
-    WW, HH = 15.0, 58.0
+    PZ, z, T = [], -0.5, 6.4
+    q = random.Random(2)
+    for k in range(7):
+        w = 98 - k * 11.4
+        d = w * 0.82
+        block(g, 0, 0, z, w, d, T - 1.1, 40 + k * 5, 12, 3, 1.1, 0.34)
+        block(g, 0, 0, z + T - 1.1, w - 1.0, d - 1.0, 1.1, 41 + k * 5, 8, 1, 0, 0.55)
+        if k < 6:
+            for s in (-1, 1):
+                drape(g, s * (w * 0.29), d / 2 - 0.4, z + T, w * 0.3, 4.6, q, (1, 0), (0, 1), 9 if LOW else 16)
+        PZ.append((z, w, d))
+        z += T
+    H = z
+    # its stair, a flight up the front between two walls, fire at every second landing
+    yb, yt, ns = 98 * 0.41 + 5.5, PZ[6][2] / 2 - 0.4, 22 if LOW else 44
+    for k in range(ns):
+        y0, y1 = yb + (yt - yb) * k / ns, yb + (yt - yb) * (k + 1) / ns
+        z0, z1 = H * k / ns, H * (k + 1) / ns
+        c = (*blend(STONE, MOSS, 0.25 + 0.35 * NZ.noise(Vector((k * 0.4, 0, 0)))), 0.05)
+        g.poly([(6.5, y0, z0), (-6.5, y0, z0), (-6.5, y0, z1), (6.5, y0, z1)], 'solid', (*blend(c, STONE2, 0.7), 0.05))
+        g.poly([(6.5, y0, z1), (-6.5, y0, z1), (-6.5, y1, z1), (6.5, y1, z1)], 'solid', c)
     for s in (-1, 1):
-        for k in range(8):
-            z = 4 + k * (HH - 4) / 8
-            for j in range(2):
-                x = s * (2.2 + j * WW / 2)
-                a, b = x, x + s * (WW / 2 - 0.35)
-                q = [(a, 0, z), (b, 0, z), (b, 0, z + (HH - 4) / 8 - 0.4), (a, 0, z + (HH - 4) / 8 - 0.4)]
-                c = lin([0x3c62e0, 0x2c4cc0][(k + j) % 2], 1.0)
-                g.poly(q if s > 0 else q[::-1], 'solid', c)
-                g.poly(q[::-1] if s > 0 else q, 'solid', lin(0x8b7a4a, 0.4))
-        g.box(s * (2.2 + WW / 2), 0, 3.2, WW + 0.8, 0.5, 0.5, col=GOLD, bottom=True)
-        g.box(s * (2.2 + WW / 2), 0, HH - 0.1, WW + 0.8, 0.5, 0.5, col=GOLD, bottom=True)
-        g.box(s * (2.4 + WW), 0, 3.4, 0.35, 0.5, HH - 3.2, col=GOLD)
-    g.box(0, 0, -30, 1.7, 1.7, HH + 34, col=W1)
-    g.ball(0, 0, -30, 4.4, 12, 8, col=W2)
-    g.cyl(0, 0, HH + 4, 0.5, 0.5, 1.0, 6, 'glow', L_((1, 0.15, 0.1), 1.0))
-    mesh('far_wing', g)
-    for s in (-1, 1):
-        for y, r, z in ((-92, 0.5, 2), (-44, 0.25, 8), (44, -0.25, 8), (92, -0.5, 2)):
-            put('far_wing', s * (150 - abs(y) * 0.12), y, z, -s * math.pi / 2 + r * s, 1.0)
-    g = G()
-    for s in (-1, 1):
-        g.tube([(s * 150, -100, -27), (s * 154, 0, -27), (s * 150, 100, -27)], 1.8, 6, col=W2)
-        g.tube([(s * 60, 0, -9), (s * 110, 0, -20), (s * 153, 0, -27)], 3.0, 8, col=W1)
-        # a dish, turned to home
-        c = Vector((s * 128, s * 6, 30))
-        g.tube([(s * 128, s * 6, -24), c[:]], 1.0, 6, col=W2)
-        ax = Vector((-s * 0.55, 0.35, 0.75)).normalized()
-        u = ax.cross(Vector((0, 0, 1))).normalized()
-        v = ax.cross(u)
-        rr = [oval(c + ax * (d * d * 0.055), d, d, u, v, 10 if LOW else 18) for d in (0.6, 4.5, 8.5, 12.0)]
-        for i in range(3):
-            for k in range(len(rr[0])):
-                q = (k + 1) % len(rr[0])
-                P = [rr[i][k], rr[i][q], rr[i + 1][q], rr[i + 1][k]]
-                g.poly(P, 'solid', W1)
-                g.poly(P[::-1], 'solid', W2)
-        g.tube([c[:], (c + ax * 9)[:]], 0.3, 5, col=GR)
-        g.ball(*(c + ax * 9), 0.8, 6, 4, 'glow', L_(CY, 1.0))
-    mesh('far_arms', g)
-    put('far_arms')
+        x0, x1 = s * 6.5, s * 8.9
+        A, B = [(x0, yb + 1.2, 0), (x0, yb + 1.2, 1.6), (x0, yt, H + 1.6), (x0, yt, H - 6)], [(x1, yb + 1.2, 0), (x1, yb + 1.2, 1.6), (x1, yt, H + 1.6), (x1, yt, H - 6)]
+        for P_, o in ((A, -s), (B, s)):
+            nn = (Vector(P_[1]) - Vector(P_[0])).cross(Vector(P_[2]) - Vector(P_[1]))
+            g.poly(P_ if nn.x * o > 0 else P_[::-1], 'solid', STONE2)
+        t = [A[1], B[1], B[2], A[2]]
+        nn = (Vector(t[1]) - Vector(t[0])).cross(Vector(t[2]) - Vector(t[1]))
+        g.poly(t if nn.z > 0 else t[::-1], 'solid', (*blend(STONE, MOSS, 0.3), 0.05))
+        f = [A[0], B[0], B[1], A[1]]
+        nn = (Vector(f[1]) - Vector(f[0])).cross(Vector(f[2]) - Vector(f[1]))
+        g.poly(f if nn.y > 0 else f[::-1], 'solid', STONE)
+        for k in (0, 0.33, 0.66, 1.0):
+            x, y, zz = s * 7.7, yb + 0.4 + (yt - yb) * k, 1.6 + H * k
+            g.box(x, y, zz - 0.8, 2.9, 2.4, 1.8, col=STONE2)
+            g.ball(x, y, zz + 1.8, 0.95, 8, 6, 'glow', L_(FIRE, 0.95), sz=1.35)
+    # the temple on top: three doors with the light on inside, a comb of stone over it
+    block(g, 0, -1.0, H, 25, 17, 9.5, 90, 6, 3, 0.4, 0.28)
+    for x, w in ((0, 4.4), (-7.6, 3.0), (7.6, 3.0)):
+        g.box(x, 7.45, H, w, 0.35, 6.4, 'glow', L_((1.0, 0.6, 0.2), 0.5))
+        g.box(x, 7.55, H + 6.4, w + 1.4, 0.7, 0.9, col=STONE, bottom=True)
+    block(g, 0, -1.0, H + 9.5, 27, 19, 1.6, 95, 6, 1, 0, 0.5)
+    block(g, 0, -1.0, H + 11.1, 22, 14, 4.0, 97, 6, 2, 2.2, 0.4)
+    for k in range(5):
+        w = 15 - abs(k) * 1.9
+        for x in ([-w / 2 + 1.1, 0, w / 2 - 1.1] if k < 4 else [0]):
+            g.box(x, -1.0, H + 15.1 + k * 2.5, 1.9 if x else 2.6, 2.0, 1.9, col=STONE if k % 2 else STONE2)
+        g.box(0, -1.0, H + 17.0 + k * 2.5, w, 2.3, 0.6, col=(*blend(STONE, MOSS, 0.35), 0.05), bottom=True)
+    g.cyl(0, 0.4, H + 20.2, 1.7, 1.7, 0.01, 4, col=JADE)
+    drape(g, 0, 8.6, H + 11.1, 24, 3.6, q, (1, 0), (0, 1))
+    mesh('pyramid', g)
+    put('pyramid', 0, -188, 0, 0)
 
-    # rocks drifting by, crystal in some of them
-    lo, hi = lin(0x6d625f, 0.15), lin(0xd8c6b8, 0.15)
+    # a stone bridge over the river at each end, carved stones along the causeway, fallen heads in the leaves
+    g = G()
+    n = 8 if LOW else 14
+    for k in range(n):
+        t0, t1 = k / n, (k + 1) / n
+        y0, y1 = -15 + 30 * t0, -15 + 30 * t1
+        z0, z1 = 0.1 + 2.4 * math.sin(math.pi * t0), 0.1 + 2.4 * math.sin(math.pi * t1)
+        c = (*blend(STONE, MOSS, 0.2 + 0.3 * (k % 3)), 0.05)
+        g.poly([(-5, y0, z0), (5, y0, z0), (5, y1, z1), (-5, y1, z1)], 'solid', c)
+        for s in (-1, 1):
+            u = [(s * 5, y0, max(-1, z0 - 2.4)), (s * 5, y1, max(-1, z1 - 2.4)), (s * 5, y1, z1 + 0.9), (s * 5, y0, z0 + 0.9)]
+            g.poly(u if s > 0 else u[::-1], 'solid', STONE2)
+            i = [(s * 4.4, y0, z0), (s * 4.4, y1, z1), (s * 4.4, y1, z1 + 0.9), (s * 4.4, y0, z0 + 0.9)]
+            g.poly(i[::-1] if s > 0 else i, 'solid', STONE2)
+            t = [(s * 4.4, y0, z0 + 0.9), (s * 5, y0, z0 + 0.9), (s * 5, y1, z1 + 0.9), (s * 4.4, y1, z1 + 0.9)]
+            g.poly(t if s > 0 else t[::-1], 'solid', c)
+    mesh('bridge', g)
+    put('bridge', 0, -111, 0)
+    g = G()
+    block(g, 0, 0, -0.3, 2.6, 1.3, 5.2, 7, 2, 4, 0.12, 0.35)
+    g.box(0, -0.02, 4.9, 3.0, 1.6, 0.6, col=STONE, bottom=True)
+    for k in range(3):
+        g.box(0, -0.68, 1.0 + k * 1.25, 1.5, 0.1, 0.85, col=STONE2, bottom=True)
+        g.box(0, -0.72, 1.25 + k * 1.25, 0.8, 0.1, 0.35, 'glow', L_((0.15, 1.0, 0.65), 0.55), bottom=True)
+    mesh('stela', g)
+    for y in (-78, -88, -130, -140):
+        for s in (-1, 1):
+            put('stela', s * 7.6, y, 0, s * math.pi / 2)
+    g = G()
+    rock(g, (0, 0, 2.0), (2.6, 2.4, 3.1), 4, 3, STONE2, STONE, 0.14, flat=-2.3, top=MOSS, soft=0.75)
+    g.box(0, -2.2, 2.9, 3.6, 0.9, 0.6, col=STONE, bottom=True)
+    g.box(0, -2.6, 1.7, 0.9, 0.9, 1.4, col=STONE, bottom=True)
+    g.box(0, -2.35, 0.75, 1.9, 0.6, 0.55, col=STONE2, bottom=True)
+    for s in (-1, 1):
+        g.box(s * 1.0, -2.3, 2.3, 0.8, 0.5, 0.45, col=lin(0x2b2a22, 0), bottom=True)
+        g.box(s * 2.5, -0.4, 1.2, 0.6, 1.2, 2.0, col=STONE2, bottom=True)
+    g.cyl(0, 0, 4.3, 2.5, 2.1, 1.0, 10, col=STONE2, capc=MOSS)
+    mesh('head', g)
+    for x, y, a, s in ((62, 20, -1.2, 1.5), (-63, -21, 1.7, 1.6), (34, 70, -0.5, 1.3), (-33, -71, 2.6, 1.4), (70, -62, -2.2, 1.7)):
+        put('head', x, y, -0.4, a, s)
+
+    # ---- the cliffs round the orange end, three rivers coming off them
+    FALL = ((90, 9.0, 0.0), (65, 5.0, 5.0), (116, 5.5, 3.0))  # (angle, half its width in metres, how much lower)
+    CH = [0, 0.09, 0.2, 0.25, 0.4, 0.45, 0.62, 0.67, 0.84, 1.0]
+    CO = [0, 1.2, 2.6, 6.0, 7.2, 10.5, 12.0, 15.5, 17.0, 19.0]
+    LEDGE = (2, 4, 6)
+
+    def cliff(a, j, pull=0.0):
+        """a point on the cliff face: a the angle round the ground (degrees), j the course of rock"""
+        t = math.radians(a)
+        e = min(1, max(0, (a - 27) / 16)) * min(1, max(0, (153 - a) / 16))
+        e = e * e * (3 - 2 * e)
+        top = (66 + 9 * NZ.noise(Vector((a * 0.06, 2.0, 0)))) * e
+        gully = 0
+        for f, w, low in FALL:
+            k = max(0, 1 - abs(a - f) / (math.degrees(w / 165) * 1.7))
+            k = min(1, k * 1.8)
+            top -= low * k * (1 - 0) + 3.5 * k
+            gully = max(gully, k)
+        z = top * CH[j] - (1.5 if j == 0 else 0)
+        N_ = NZ.noise(Vector((a * 0.24, z * 0.05, 5.0))) * 4.6 + NZ.noise(Vector((a * 0.8, z * 0.13, 9.0))) * 2.0
+        R1 = 161 - 7 * math.cos(math.radians((a - 90) * 1.7)) + CO[j] * (0.55 + 0.45 * e) + N_ * (1 - 0.8 * gully) + 3.0 * gully - pull
+        return Vector((math.cos(t) * R1, math.sin(t) * R1, z))
+    g = G()
+    n = 64 if LOW else 128
+    RK, RK2, WETR = lin(0x7d7763, 0.05), lin(0x4a4a3e, 0.05), lin(0x24332c, 0.35)
+    A_ = [27 + 126 * k / n for k in range(n + 1)]
+    rowsj = [0, 2, 3, 4, 5, 6, 7, 9] if LOW else list(range(10))
+    for k in range(n):
+        a0, a1 = A_[k], A_[k + 1]
+        am = (a0 + a1) / 2
+        near = min(abs(am - f) / math.degrees(w / 165) for f, w, _ in FALL)
+        for j, j2 in zip(rowsj, rowsj[1:]):
+            P = [cliff(a1, j), cliff(a0, j), cliff(a0, j2), cliff(a1, j2)]
+            if P[2].z - P[1].z < 0.02 and j:
+                continue
+            def tone(p):
+                if j in LEDGE and near > 1.5:
+                    return (*blend(MOSS, lin(0x6f9a30), 0.4 + NZ.noise(p * 0.12)), 0.02)
+                c = blend(RK2, RK, 0.5 + 1.1 * NZ.noise(Vector((p.x * 0.05, p.y * 0.05, p.z * 0.3))))
+                c = blend(c, MOSS, 0.15 + 1.2 * NZ.noise(Vector((p.x * 0.07, p.y * 0.07, p.z * 0.05 + 3))))
+                return (*blend(WETR, c, (near - 0.9) * 1.3), 0.05)
+            g.poly([p[:] for p in P], 'solid', [tone(p) for p in P])
+            if j in LEDGE and near > 1.6 and k % (3 if LOW else 2) == 0:
+                p = P[2].lerp(P[3], 0.5)
+                t = Vector((-p.y, p.x, 0)).normalized()
+                drape(g, p.x, p.y, p.z + 0.5, 4.5, r.uniform(4, 10), r, (t.x, t.y), (-p.x / p.length, -p.y / p.length), 3 if LOW else 5)
+        # (the forest floor on top)
+        P = [cliff(a1, 9), cliff(a0, 9)]
+        back = [Vector((p.x * 1.55, p.y * 1.55, p.z + 5 * min(1, p.z / 20))) for p in P]
+        g.poly([P[0][:], P[1][:], back[1][:], back[0][:]], 'solid', (*blend(MOSS, lin(0x2f5a1c), 0.6), 0.0))
+    mesh('cliffs', g)
+    put('cliffs')
+    g = G()
+    for f, w, _ in FALL:
+        nu = 2 if LOW else 5
+        path = [cliff(f, j, 1.6) for j in range(9, -1, -1)]
+        lip = path[0] + Vector((path[0].x, path[0].y, 0)).normalized() * 9 + Vector((0, 0, 0.4))
+        # (falling clear of the ledges, not down each of them)
+        pts = [lip, path[0]]
+        top, foot = path[0], path[-1]
+        for t in ((0.12, 0.3, 0.55, 0.8, 1.0) if not LOW else (0.15, 0.5, 1.0)):
+            q_ = top.lerp(foot, t)
+            e = Vector((-top.x, -top.y, 0)).normalized()
+            q_ = Vector((top.x, top.y, 0)) + e * (Vector((top.x - foot.x, top.y - foot.y, 0)).length * min(1, t ** 0.5 * 1.06) + 1.2) + Vector((0, 0, q_.z))
+            pts.append(q_)
+        side = Vector((-top.y, top.x, 0)).normalized()
+        L = 0
+        for i in range(len(pts) - 1):
+            l2 = L + (pts[i + 1] - pts[i]).length
+            w0, w1 = w * (1 + 0.35 * i / len(pts)), w * (1 + 0.35 * (i + 1) / len(pts))
+            for k in range(nu):
+                u0, u1 = k / nu, (k + 1) / nu
+                P = lambda p, u, ww: p + side * (1 - 2 * u) * ww
+                b = lambda u: -1.5 * math.cos((u - 0.5) * math.pi) * (0 if i < 1 else 1)
+                o = Vector((-top.x, -top.y, 0)).normalized()
+                Q_ = [P(pts[i], u0, w0), P(pts[i], u1, w0), P(pts[i + 1], u1, w1), P(pts[i + 1], u0, w1)]
+                uv = [(u0 * w * 2, L), (u1 * w * 2, L), (u1 * w * 2, l2), (u0 * w * 2, l2)]
+                cc = [(u0, 0, 0, 1), (u1, 0, 0, 1), (u1, 0, 0, 1), (u0, 0, 0, 1)]
+                nn = (Q_[1] - Q_[0]).cross(Q_[3] - Q_[0])
+                if nn.dot(o + Vector((0, 0, 0.5))) < 0:
+                    Q_, uv, cc = Q_[::-1], uv[::-1], cc[::-1]
+                g.poly([v[:] for v in Q_], 'fall', cc, uv, False, [(o + Vector((0, 0, 0.4))).normalized()[:]] * 4)
+            L = l2
+    mesh('falls', g)
+    put('falls')
+    # rocks in the pool under them
+    g = G()
+    rock(g, (0, 0, 0), (3.2, 2.6, 2.2), 14, 2, RK2, RK, 0.6, flat=-0.6, top=MOSS, soft=0.4)
+    mesh('rock', g)
+    for x, y, s in ((-13, 149, 1.6), (14, 150, 1.4), (-22, 143, 1.0), (24, 141, 1.1), (54, 137, 1.3), (-55, 135, 1.4), (76, 128, 1.2), (-79, 126, 1.0), (5, 131, 0.7), (-38, 124, 0.9), (38, 121, 0.8), (96, 24, 1.0), (-98, -18, 1.2), (71, -76, 1.1), (-73, 71, 1.0)):
+        put('rock', x, y, 0, r.random() * TAU, s)
+
+    # ---- the forest. The giants first, a rope bridge from tree to tree down each side with a hut in the middle one
+    GI = []
+    for s in (-1, 1):
+        for y, x, k in ((-34, 71, 0), (0, 77, 1), (35, 72, 0)):
+            put(f'giant{k}', s * x, y, 0, r.random() * TAU, 1.0)
+            GI.append((s * x, y))
+    for x, y, k, s in ((52, 74, 1, 1.0), (-54, 73, 0, 0.95), (50, -78, 0, 1.0), (-52, -77, 1, 1.05), (118, 40, 0, 1.1), (-120, 44, 1, 1.15), (122, -30, 1, 1.2), (-118, -42, 0, 1.1), (90, -92, 1, 1.1), (-92, -90, 0, 1.05), (30, -128, 1, 1.05), (-32, -127, 0, 1.0)):
+        put(f'giant{k}', x, y, 0, r.random() * TAU, s)
+        GI.append((x, y))
+    g = G()
+    n = 8 if LOW else 20
+
+    def span(a, b, sag):
+        a, b = Vector(a), Vector(b)
+        e = (b - a).cross(Vector((0, 0, 1))).normalized() * 0.75
+        P = [a.lerp(b, k / n) - Vector((0, 0, sag * 4 * (k / n) * (1 - k / n))) for k in range(n + 1)]
+        for s in (-1, 1):
+            g.tube([(p + e * s + Vector((0, 0, 1.15)))[:] for p in P], 0.07, 4, col=ROPE)
+            for p in P[1:-1:2]:
+                g.tube([(p + e * s)[:], (p + e * s + Vector((0, 0, 1.15)))[:]], 0.045, 3, col=ROPE)
+        for k in range(n):
+            p, q = P[k], P[k + 1]
+            d = (q - p) * (0.0 if LOW else 0.08)
+            u = [p - e + d, p + e + d, q + e - d, q - e - d]
+            nn = (u[1] - u[0]).cross(u[2] - u[1])
+            u = u if nn.z > 0 else u[::-1]
+            g.poly([v[:] for v in u], 'solid', WOOD if k % 2 else WOOD2)
+            g.poly([(v - Vector((0, 0, 0.08)))[:] for v in u[::-1]], 'solid', WOOD2)
+            if k % 4 == 2 or LOW and k % 3 == 1:
+                g.ball(p.x, p.y, p.z - 0.45, 0.32, 6, 4, 'glow', L_((1.0, 0.68, 0.28), 0.85), sz=1.3)
+    m = 8
+    for x, y, z, big in ((71, -34, 13.0, 0), (77, 0, 15.0, 1), (72, 35, 13.0, 0)):
+        R0 = 4.6 if big else 3.6
+        g.cyl(x, y, z - 0.35, R0 * 0.6, R0, 0.35, 10, col=WOOD2, capc=WOOD)
+        for k in range(m):
+            a = k / m * TAU
+            g.tube([(x + math.cos(a) * 1.2, y + math.sin(a) * 1.2, z - 3.2), (x + math.cos(a) * R0 * 0.9, y + math.sin(a) * R0 * 0.9, z - 0.3)], 0.12, 5, col=WOOD2)
+            if big:
+                g.tube([(x + math.cos(a) * 3.4, y + math.sin(a) * 3.4, z), (x + math.cos(a) * 3.4, y + math.sin(a) * 3.4, z + 2.7)], 0.1, 5, col=WOOD)
+        if big:
+            g.cyl(x, y, z, 2.7, 2.7, 2.6, 10, col=lin(0x9b7440, 0.05), cap=False)
+            for k in range(5):
+                a = k / 5 * TAU + 0.3
+                g.box(x + math.cos(a) * 2.72, y + math.sin(a) * 2.72, z + 0.8, 0.12, 1.0, 1.1, 'glow', L_((1.0, 0.66, 0.28), 0.7), rot=a)
+            g.cyl(x, y, z + 2.4, 5.2, 1.3, 2.7, 12, col=lin(0xb08c48, 0.0), cap=False)
+            g.cyl(x, y, z + 2.38, 5.2, 5.2, 0.02, 12, col=WOOD2, cap=False)
+    span((71, -30.6, 13.0), (76.4, -4.4, 15.0), 2.2)
+    span((76.4, 4.4, 15.0), (72, 31.5, 13.0), 2.2)
+    mesh('treetop', g)
+    put('treetop')
+    put('treetop', 0, 0, 0, math.pi)
+
+    placed = list(GI)
+
+    def free(x, y, gap, o0):
+        o = max(abs(x) - HX, abs(y) - HY, (abs(x) + abs(y) - HC) * 0.7071)
+        return o > o0 and not wet(x, y, 1.0) and not (abs(x) < 11 and abs(y) < 160) and not (abs(x) < 17 and abs(y) < 80) and min(math.hypot(abs(x) - 58, abs(y) - 46), 99) > 6 \
+            and not (abs(x) < 56 and y < -140) and not (y > 0 and math.hypot(x, y) > 146 and 24 < math.degrees(math.atan2(y, x)) < 156) and all(math.hypot(x - a, y - b) > gap for a, b in placed)
+
+    def scatter(names, count, d0, d1, gap, o0, s0, s1, pre=''):
+        got = tries = 0
+        while got < count and tries < 9000:
+            tries += 1
+            a, d = r.random() * TAU, math.sqrt(r.uniform(d0 * d0, d1 * d1))
+            x, y = math.cos(a) * d, math.sin(a) * (d + 8)
+            if free(x, y, gap, o0):
+                placed.append((x, y))
+                got += 1
+                put(names[r.randrange(len(names))], x, y, 0, r.random() * TAU, r.uniform(s0, s1), pre)
+    scatter(['mid0', 'mid1', 'mid2', 'mid0', 'mid2', 'bloom'], 46, 62, 150, 7.5, 21, 0.9, 1.35)
+    scatter(['palm0', 'palm1', 'palm2'], 44, 56, 118, 4.2, 17.5, 0.85, 1.2)
+    scatter(['tfern', 'banana', 'tfern'], 38, 55, 98, 3.0, 17.5, 0.9, 1.35)
+    scatter(['ears', 'fern', 'ears', 'flower0', 'flower1'], 60 if LOW else 110, 54, 92, 1.7, 17.0, 1.1, 1.9)
+
+    # and out to where it's only a roof of leaves: hills of crowns, then limestone towers standing out of the mist
     for k in range(4):
         g = G()
-        pts = rock(g, (0, 0, 0), (9, 7, 6), k + 3, 3 if k < 2 else 2, lo, hi, 0.75, soft=0.35)
-        rr = random.Random(k)
-        for p, nn in rr.sample(pts, 5 if k % 2 else 9):
-            if nn.z < -0.2:
-                continue
-            u = nn.cross(Vector((0.3, 1, 0.2))).normalized()
-            v = nn.cross(u)
-            h, w = rr.uniform(2.2, 5.2), rr.uniform(0.4, 0.8)
-            c = L_((0.55, 0.2, 1.0) if k % 2 else (0.1, 0.85, 1.0), 0.34)
-            b = oval(p - nn * 0.6, w, w, u, v, 5)
-            m = oval(p + nn * h * 0.7, w * 0.8, w * 0.8, u, v, 5)
-            loft(g, [b, m, [(p + nn * h)[:]] * 5], 'glow', c, smooth=False, cap=False)
-        mesh(f'far_rock{k}', g)
-    rr = random.Random(12)
-    for k in range(26):
-        a = k / 26 * TAU + rr.uniform(-0.1, 0.1)
-        if abs(math.sin(a)) > 0.93:
+        q = random.Random(70 + k)
+        for j in range(5):
+            a, d = j * 2.4, 6.0 * math.sqrt(j)
+            c = lin([0x2c5f1f, 0x3f7a26, 0x24522a, 0x56852c][(j + k) % 4], 0.0)
+            hi = blend(c, lin(0xa8c24a), 0.55)
+            rock(g, (math.cos(a) * d, math.sin(a) * d, 13 + q.uniform(-2, 3)), (7.5, 7.5, 6.0), 100 + k * 7 + j, 2, (*blend(c, (0, 0, 0), 0.45), 0.0), (*hi, 0.0), 0.55, flat=-6.0, soft=0.55)
+        mesh(f'far_roof{k}', g)
+    for k in range(92 if not LOW else 70):
+        a = k * 2.39996
+        d = 150 + 150 * math.sqrt((k + 0.5) / 92)
+        x, y = math.cos(a) * d, math.sin(a) * d
+        deg = math.degrees(math.atan2(y, x))
+        z = -3.0
+        if y < 0 and abs(x) < 62 and y > -250:
             continue
-        d = rr.uniform(190, 420)
-        o = put(f'far_rock{k % 4}', math.cos(a) * d, math.sin(a) * d, d * math.tan(math.radians(rr.uniform(-8, 34))), 0, rr.uniform(0.35, 1.0) * d / 240)
-        o.rotation_euler = (rr.uniform(0, 6), rr.uniform(0, 6), rr.uniform(0, 6))
+        if 27 < deg < 153:
+            if d < 186:
+                continue
+            z = max(0, cliff(deg, 9).z - 2)
+        put(f'far_roof{k % 4}', x, y, z, r.random() * TAU, r.uniform(1.0, 1.7))
+    for k in range(3):
+        g = G()
+        q = random.Random(80 + k)
+        n, zs = 9 if LOW else 16, [0, 0.2, 0.42, 0.62, 0.8, 0.93, 1.0]
+        W0 = [1.0, 0.86, 0.9, 0.78, 0.74, 0.5, 0.12]
+        H_ = [120, 95, 150][k]
+        secs = [[(math.cos(i / n * TAU) * W * (24 + 9 * NZ.noise(Vector((math.cos(i / n * TAU) * 1.4 + k * 5, math.sin(i / n * TAU) * 1.4, t * 3)))), math.sin(i / n * TAU) * W * (24 + 9 * NZ.noise(Vector((math.cos(i / n * TAU) * 1.4 + k * 5, math.sin(i / n * TAU) * 1.4, t * 3 + 4)))), H_ * t) for i in range(n)] for t, W in zip(zs, W0)]
+        gr, rk = lin(0x3c6b2a, 0), lin(0x9a9a86, 0)
+        loft(g, secs, 'solid', lambda i, j: (*blend(rk, gr, (0.95 if i in (0, 4, 5) else 0.25) + 0.7 * NZ.noise(Vector((i * 1.7, j * 0.8, k)))), 0), smooth=False)
+        mesh(f'far_karst{k}', g)
+    for k, (a, d, s) in enumerate(((8, 330, 0.9), (22, 400, 1.3), (-14, 380, 1.1), (-34, 330, 0.8), (-52, 420, 1.35), (172, 340, 1.0), (186, 410, 1.25), (158, 420, 1.2), (207, 350, 0.9), (226, 400, 1.2), (246, 380, 0.85), (-68, 370, 0.9), (52, 420, 1.35), (78, 460, 1.5), (104, 430, 1.4), (128, 440, 1.45), (275, 430, 1.2))):
+        t = math.radians(a)
+        put(f'far_karst{k % 3}', math.cos(t) * d, math.sin(t) * d, -4, k * 1.3, s)
 
-    # ---- what the game turns and flies itself
-    # the habitat: a great wheel right round the station (lies flat here, its axis z; radius 1 = 1 m)
+    # ---- what the game flies itself (nose along +y)
+    for nm, body, wing, tip, tail in (('macaw', 0xe0201a, 0xf2b81c, 0x1c62d8, 0xd01a22), ('macaw2', 0xf5b014, 0x1f7fe0, 0x1550b8, 0x1a66cc)):
+        g = G()
+        g.whole = True
+        B, Wg, Tp, Tl = lin(body, 0.1), lin(wing, 0.1), lin(tip, 0.1), lin(tail, 0.1)
+        loft(g, [oval((0, y, z), a, b, (1, 0, 0), (0, 0, 1), 6) for y, a, b, z in ((0.5, 0.02, 0.03, 0.03), (0.4, 0.075, 0.085, 0.05), (0.2, 0.1, 0.11, 0.02), (-0.1, 0.1, 0.1, 0.0), (-0.36, 0.045, 0.045, 0.0))], 'solid', B)
+        for s in (-1, 1):
+            for q_, c in (([(s * 0.06, 0.24, 0.04), (s * 0.42, 0.3, 0.06), (s * 0.42, -0.12, 0.05), (s * 0.06, -0.14, 0.03)], [B, B, Wg, Wg]), ([(s * 0.42, 0.3, 0.06), (s * 0.95, 0.02, 0.05), (s * 0.78, -0.16, 0.05), (s * 0.42, -0.12, 0.05)], [B, Tp, Tp, Wg])):
+                k = 1 if s < 0 else -1
+                g.poly(q_[::k], 'solid', c[::k], None, False, [(0, 0, 1)] * 4)
+                g.poly(q_[::-k], 'solid', c[::-k], None, False, [(0, 0, -1)] * 4)
+        q_ = [(-0.05, -0.3, 0.01), (0.05, -0.3, 0.01), (0.03, -1.05, 0.0), (-0.03, -1.05, 0.0)]
+        g.poly(q_[::-1], 'solid', [Tp, Tp, Tl, Tl], None, False, [(0, 0, 1)] * 4)
+        g.poly(q_, 'solid', [Tl, Tl, Tp, Tp], None, False, [(0, 0, -1)] * 4)
+        mesh(nm, g)
+        put(nm, 0, 0, -600)
     g = G()
-    RR, seg = 262.0, 64 if LOW else 120
-    sec = [(-7, -5), (7, -5), (9.5, 0), (7, 5), (-7, 5), (-9.5, 0)]
-    for k in range(seg):
-        a0, a1 = k / seg * TAU, (k + 1) / seg * TAU
-        P = lambda a, q: ((RR + q[1]) * math.cos(a), (RR + q[1]) * math.sin(a), q[0])
-        for i in range(6):
-            q, q2 = sec[i], sec[(i + 1) % 6]
-            c, m = W1, 'solid'
-            uv = None
-            if i == 0:  # (the inside, looking back at us: glass)
-                m, c = 'win', (0.62, 0.68, 0.76, 0.3)
-                l0, l1 = a0 * RR, a1 * RR
-                uv = [(l0, 0), (l0, 14), (l1, 14), (l1, 0)]
-            elif k % 8 == 0:
-                c = GR
-            pts = [P(a0, q), P(a0, q2), P(a1, q2), P(a1, q)]
-            nn = (Vector(pts[1]) - Vector(pts[0])).cross(Vector(pts[3]) - Vector(pts[0]))
-            mid = sum((Vector(p) for p in pts), Vector()) / 4
-            am = (a0 + a1) / 2
-            if nn.dot(mid - Vector((RR * math.cos(am), RR * math.sin(am), 0))) < 0:
-                pts, uv = pts[::-1], uv[::-1] if uv else None
-            g.poly(pts, m, c, uv)
-        for z in (-6.2, 6.2):
-            r = RR - 5.25
-            pts = [(r * math.cos(a0), r * math.sin(a0), z - 0.4), (r * math.cos(a0), r * math.sin(a0), z + 0.4), (r * math.cos(a1), r * math.sin(a1), z + 0.4), (r * math.cos(a1), r * math.sin(a1), z - 0.4)]
-            g.poly(pts, 'glow', L_(CY if z < 0 else (1.0, 0.62, 0.25), 0.7))
-    mesh('halo', g)
-    put('halo', 0, 0, -900)
-
-    # the jump gate behind the orange end: a ring of twelve great claws (stands in the x-z plane)
-    g = G()
-    for k in range(12):
-        a = k / 12 * TAU
-        c, s = math.cos(a), math.sin(a)
-        T = lambda r, w, y: (c * r - s * w, y, s * r + c * w)
-        for (r0, w0, d0), (r1, w1, d1), col in (((56, 11.5, 4.0), (63, 13.4, 5.0), W1), ((63, 13.4, 5.0), (69, 9.5, 3.2), W2)):
-            loft(g, [[T(r0, -w0, -d0), T(r0, w0, -d0), T(r0, w0, d0), T(r0, -w0, d0)], [T(r1, -w1, -d1), T(r1, w1, -d1), T(r1, w1, d1), T(r1, -w1, d1)]], 'solid', col, smooth=False)
-        loft(g, [[T(54.6, -10.5, -1.4), T(54.6, 10.5, -1.4), T(54.6, 10.5, 1.4), T(54.6, -10.5, 1.4)], [T(56, -11, -2), T(56, 11, -2), T(56, 11, 2), T(56, -11, 2)]], 'glow', L_((0.35, 0.85, 1.0), 1.0), smooth=False)
-        loft(g, [[T(66, -2, -6.4), T(66, 2, -6.4), T(66, 2, 6.4), T(66, -2, 6.4)], [T(82, -0.3, -0.6), T(82, 0.3, -0.6), T(82, 0.3, 0.6), T(82, -0.3, 0.6)]], 'solid', GR, smooth=False)
-        q = [T(60, -5, -5.1), T(60, 5, -5.1), T(61.4, 5, -5.2), T(61.4, -5, -5.2)]
-        g.poly(q, 'glow', L_(TO, 0.9))
-    mesh('jump', g)
-    put('jump', 0, 0, -1200)
-
-    # a shuttle, nose along +y
-    g = G()
-    S = [(-5.0, 1.5, 0.9, 0.0), (-3.6, 1.9, 1.1, 0.0), (0.5, 1.7, 1.05, 0.0), (3.6, 1.05, 0.75, -0.1), (5.6, 0.35, 0.3, -0.25)]
-    loft(g, [oval((0, y, z), a, b, (1, 0, 0), (0, 0, 1), 8, 0.39) for y, a, b, z in S], 'solid', lambda i, k: GR if i == 2 and k in (1, 2) else W1)
+    g.whole = True
+    BL, BK = lin(0x2a8cff, 0.1), lin(0x10131c, 0.1)
     for s in (-1, 1):
-        g.poly([(s * 1.4, -4.2, 0), (s * 5.4, -4.9, -0.5), (s * 5.2, -3.4, -0.5), (s * 1.6, 1.0, 0)][::s], 'solid', W2)
-        g.poly([(s * 1.4, -4.2, -0.1), (s * 5.4, -4.9, -0.6), (s * 5.2, -3.4, -0.6), (s * 1.6, 1.0, -0.1)][::-s], 'solid', W2)
-        g.cyl(s * 1.0, -5.1, -0.1, 0.62, 0.62, 0.1, 6, 'glow', L_(CY, 1.0))
-        g.poly([(s * 0.95 + 0.6, -5.3, -0.6), (s * 0.95 - 0.6, -5.3, -0.6), (s * 0.95 - 0.6, -5.3, 0.6), (s * 0.95 + 0.6, -5.3, 0.6)], 'glow', L_((0.4, 0.8, 1.0), 1.0))
-        g.poly([(s * 0.95 + 0.42, -5.3, 0), (s * 0.95 - 0.42, -5.3, 0), (s * 0.95, -13.0, 0)], 'glow', L_((0.2, 0.55, 1.0), 0.7))
-        g.poly([(s * 0.95 - 0.42, -5.3, 0), (s * 0.95 + 0.42, -5.3, 0), (s * 0.95, -13.0, 0)], 'glow', L_((0.2, 0.55, 1.0), 0.7))
-    mesh('ship', g)
-    put('ship', 0, 0, -600)
+        for q_, c in (([(0, 0.05, 0), (s * 0.3, 0.26, 0), (s * 0.34, 0.02, 0), (0, -0.04, 0)], [BL, BK, BK, BL]), ([(0, -0.02, 0), (s * 0.3, 0.0, 0), (s * 0.2, -0.24, 0), (0, -0.1, 0)], [BL, BL, BK, BL])):
+            k = 1 if s < 0 else -1
+            g.poly(q_[::k], 'solid', c[::k], None, False, [(0, 0, 1)] * 4)
+            g.poly(q_[::-k], 'solid', c[::-k], None, False, [(0, 0, -1)] * 4)
+    mesh('flutter', g)
+    put('flutter', 0, 0, -700)
 
 
 # ================================================================== Coral Deep

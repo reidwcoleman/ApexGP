@@ -9,7 +9,7 @@ import { WORLD_U } from './render/world.ts';
 import { Wear } from './render/wear.ts';
 import { Tracks } from './render/tracks.ts';
 import { buildPodium, PODIUM_H } from './render/podium.ts';
-import { asMap, asPick, asTime, lightFor, mapFor, MAPS, raining, rollWeather, timeFor, TIMES, WEATHERS, type MapId, type TimeId, type WeatherId, type WeatherPick } from './render/looks.ts';
+import { asMap, asPick, asTime, lightFor, mapFor, MAPS, raining, rollWeather, timeFor, TIMES, weatherIn, WEATHERS, type MapId, type TimeId, type WeatherId, type WeatherPick } from './render/looks.ts';
 import { Lightning } from './render/weather.ts';
 import { BallView } from './render/ball.ts';
 import { CAM, ChaseCam, placeCam } from './render/camera.ts';
@@ -320,8 +320,7 @@ export class Game {
   setLook(map: MapId | string | undefined, time: TimeId | string | undefined, weather?: WeatherPick | string): void {
     const m0 = MAPS[asMap(map)];
     const pick = asPick(weather);
-    // (out in space and under the sea there isn't any)
-    const wx = m0.still ? 'clear' : pick === 'random' ? this.rolled : pick;
+    const wx = weatherIn(m0, pick === 'random' ? this.rolled : pick);
     const m = mapFor(m0, wx);
     const t = lightFor(timeFor(m0, TIMES[asTime(time)]), m0, wx);
     if (this.lookKey === m.id + t.id + wx) return;
@@ -1705,7 +1704,6 @@ export class Game {
         const c = w.cars[e.car];
         const b = w.ball.pos;
         if (!c) break;
-        this.ball.hit(e.power, w.players[e.car].team);
         const mid = new V3().copy(b).add(c.pos).scale(0.5);
         if (e.power > 600) this.fx.burst(mid.x, mid.y, mid.z, Math.min(60, 8 + e.power / 50), 900 + e.power * 0.3, new THREE.Color(2.2, 2.2, 2.4), 22, 0.35, 300);
         // (at the ball's surface, on the hitter's side)
@@ -1731,7 +1729,6 @@ export class Game {
         const dz = c.pos.z - b.z;
         const dl = Math.hypot(dx, dy, dz) || 1;
         this.fx.perfect(b.x + (dx / dl) * BALL.R, b.y + (dy / dl) * BALL.R, b.z + (dz / dl) * BALL.R, b.x, b.y, b.z, new THREE.Color(w.players[e.car].team === 0 ? 0x2f7bff : 0xff6a10));
-        this.ball.hit(4000, w.players[e.car].team);
         if (playing) this.audio.perfect(att(b.x, b.y, b.z), pan(b.x, b.y));
         if (e.car === this.me && this.ui.profile.shake) this.cam.shake(22, 0.25);
         if (e.car === this.me && playing) this.controls.rumble(1, 1, 220);
@@ -1753,7 +1750,6 @@ export class Game {
         const L = Math.hypot(dx, dy, dz) || 1;
         const len = Math.min(L * 0.9, big ? 2600 : 1700);
         this.fx.beam(b.x, b.y, b.z, b.x + (dx / L) * len, b.y + (dy / L) * len, b.z + (dz / L) * len, sender.clone().multiplyScalar(2.4), big ? 40 : 26, big ? 0.6 : 0.4);
-        this.ball.hit(big ? 3200 : 1500, e.dir > 0 ? 0 : 1);
         if (playing) {
           this.audio.heatLock(lv, att(b.x, b.y, b.z), pan(b.x, b.y), big);
           this.ui.heatPulse(big);
@@ -2065,7 +2061,7 @@ export class Game {
       const live = f.live;
       bp.set(f.ball[0] + (g.ball[0] - f.ball[0]) * fk, f.ball[1] + (g.ball[1] - f.ball[1]) * fk, f.ball[2] + (g.ball[2] - f.ball[2]) * fk);
       tq.set(f.ball[3], f.ball[4], f.ball[5], f.ball[6]).slerp(rq.set(g.ball[3], g.ball[4], g.ball[5], g.ball[6]), fk);
-      this.ball.update(tv3.set(bp.x, bp.y, bp.z), tq, 0, dt);
+      this.ball.update(tv3.set(bp.x, bp.y, bp.z), tq, dt);
       this.ball.mesh.visible = live;
       this.ball.glow.visible = live;
       this.ball.shadow.visible = live;
@@ -2099,7 +2095,7 @@ export class Game {
       this.clipT = 0;
       this.ballOff.scale(decay);
       bp.set(this.prevBall.x + (w.ball.pos.x - this.prevBall.x) * alpha, this.prevBall.y + (w.ball.pos.y - this.prevBall.y) * alpha, this.prevBall.z + (w.ball.pos.z - this.prevBall.z) * alpha).add(this.ballOff);
-      this.ball.update(tv3.set(bp.x, bp.y, bp.z), this.ballQ, w.ball.vel.len(), dt);
+      this.ball.update(tv3.set(bp.x, bp.y, bp.z), this.ballQ, dt);
       this.ball.mesh.visible = w.phase !== 'goal' && w.phase !== 'replay';
       this.ball.glow.visible = this.ball.mesh.visible;
       this.ball.shadow.visible = this.ball.mesh.visible;
