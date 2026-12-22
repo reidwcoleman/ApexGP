@@ -172,6 +172,10 @@ export class Hud {
     d.onclick = () => f.done();
     if (at) (b.querySelector(`[data-f="${at}"]`) as HTMLElement | null)?.focus();
   }
+  /** pictures asked for that aren't drawn yet */
+  readonly want = new Set<string>();
+  /** a picture that was still being drawn has come: whatever slot was waiting for it asks again */
+  fresh() { for (const k in this.last) if (/^s\d/.test(k)) delete this.last[k]; }
   private set(k: string, v: string) {
     if (this.last[k] === v) return;
     this.last[k] = v;
@@ -179,14 +183,15 @@ export class Hud {
   }
 
   /** the island drawn as a chart, once */
-  drawMap(isl: Island) {
-    const c = (this.map = document.createElement('canvas')), S = SIZE;
-    c.width = c.height = S;
-    const g = c.getContext('2d')!, im = g.createImageData(S, S), d = im.data, Hh = isl.h, T = isl.tone, P = isl.splat;
+  drawMap(isl: Island, lean = false) {
+    // (a slower machine draws it at half the fineness: a quarter of the work, and it's shown smaller than that anyway)
+    const c = (this.map = document.createElement('canvas')), S = SIZE, by = lean ? 2 : 1, W = S / by;
+    c.width = c.height = W;
+    const g = c.getContext('2d')!, im = g.createImageData(W, W), d = im.data, Hh = isl.h, T = isl.tone, P = isl.splat;
     const hash = (x: number, z: number) => { let h = Math.imul(x, 374761393) ^ Math.imul(z, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
     const q = [0, 0, 0], to = (r: number, gr: number, b: number, t: number) => { q[0] += (r - q[0]) * t; q[1] += (gr - q[1]) * t; q[2] += (b - q[2]) * t; };
-    for (let z = 0; z < S; z++)
-      for (let x = 0; x < S; x++) {
+    for (let z = 0; z < S; z += by)
+      for (let x = 0; x < S; x += by) {
         const i = z * S + x, n = z * N + x, h = Hh[n], x0 = Math.max(x - 2, 0), x1 = Math.min(x + 2, S), z0 = Math.max(z - 2, 0), z1 = Math.min(z + 2, S);
         const gx = (Hh[z * N + x1] - Hh[z * N + x0]) / (x1 - x0), gz = (Hh[z1 * N + x] - Hh[z0 * N + x]) / (z1 - z0);
         let s = 1;
@@ -224,10 +229,12 @@ export class Hud {
           // and the shore inked in
           if (h < 1.2 && (Hh[z * N + x1] < 0 || Hh[z * N + x0] < 0 || Hh[z1 * N + x] < 0 || Hh[z0 * N + x] < 0)) (q[0] = 52), (q[1] = 70), (q[2] = 72), (s = 1);
         }
-        for (let k = 0; k < 3; k++) d[i * 4 + k] = q[k] * s;
-        d[i * 4 + 3] = 255;
+        const o = ((z / by) * W + x / by) * 4;
+        for (let k = 0; k < 3; k++) d[o + k] = q[k] * s;
+        d[o + 3] = 255;
       }
     g.putImageData(im, 0, 0);
+    g.scale(1 / by, 1 / by);
     // running water
     g.lineCap = g.lineJoin = 'round';
     for (const s of isl.streams) {
@@ -440,7 +447,7 @@ export class Hud {
       this.last['s' + i] = key;
       const c = e.querySelector('canvas')!.getContext('2d')!, im = this.icons.get(id);
       c.clearRect(0, 0, 128, 128);
-      if (im) c.drawImage(im, 0, 0, 128, 128);
+      if (im) c.drawImage(im, 0, 0, 128, 128); else if (id) this.want.add(id);
       e.style.background = s ? `linear-gradient(0deg, ${TIERS[s.tier].css}aa, rgba(10,29,38,.45) 78%)` : '';
       e.style.borderBottomColor = s ? TIERS[s.tier].css : '';
       (e.querySelector('.n') as HTMLElement).textContent = i ? n : '';

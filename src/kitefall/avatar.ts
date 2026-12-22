@@ -92,6 +92,11 @@ export class Avatar {
   lod = 0;
   readonly muzzle = new THREE.Vector3();
   readonly headAt = new THREE.Vector3();
+  /** nothing about them changes in this picture */
+  idle = false;
+  private posed = false;
+  /** time owed */
+  owed = 0;
   footfall: (() => void) | null = null;
   private foot = 0;
   private bones: THREE.Bone[];
@@ -105,6 +110,12 @@ export class Avatar {
     this.b = o.bones;
     this.meshes = o.meshes;
     this.skel = o.skeleton;
+    // (bones are for posing, not for drawing: the renderer needn't go looking through them)
+    o.root.children.forEach((c) => (c as THREE.Bone).isBone && (c.visible = false));
+    // (a body that isn't being moved this time keeps the pose it has: neither its bones nor their picture are worked out again)
+    const up = this.root.updateMatrixWorld.bind(this.root), sk = o.skeleton, bones = sk.update.bind(sk);
+    this.root.updateMatrixWorld = (f?: boolean) => { if (!this.idle) up(f); };
+    sk.update = () => { if (!this.idle || !this.posed) (this.posed = true), bones(); };
     this.bones = Object.values(this.b);
     this.clean = new Float32Array(this.bones.length * 4);
     this.bones.forEach((b, i) => b.quaternion.toArray(this.clean, i * 4));

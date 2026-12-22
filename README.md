@@ -1371,6 +1371,13 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   drops the key to the strongbox at their `hold`. `Match.bare` is a match without building.
 - Look: `look.ts` (one painted material, the sun's shade baked over the island, the air), `nature.ts` (ground, sea, sky,
   grass, leaves), `post.ts`. A 2048 shadow map covers the near 45 m; beyond it the baked shade takes over.
+- Chromebooks: the lighter mode (`?lean`). `strain()` in `game.ts` watches how long a frame's sums take and sets `thrift` 0-2: far people move and
+  think less often, scenery is laid out less often, small far things go sooner. Scenery that never moves hangs on a `Still` (the renderer only
+  walks what's shown) in 96 m squares, nearest first. `node tools/kitefall/slow.mjs [url] [times slower] [folder]` times the loading and
+  plays in five places with the processor slowed 6x: compare two builds turn about, on a quiet machine.
+- The island comes ready-made: the build runs `tools/kitefall/bake.mjs` (`isle.ts` packs it) and the game reads that file; without it (dev server,
+  or the file failing) the game works the island out itself. Nothing to run by hand.
+- The fair's switchback can be ridden (`Ways.rail`, the same curve `realms.py` draws; `a.rail` in `match.ts`). The first visit to each realm pays.
 - Finishing: `post.ts` is our own chain in five small passes (contact shade, glow, sun shafts, grade, edges + sharpen), no
   library. Its buffer is allocated once; `scale` is how much of it is drawn, and `govern()` in `game.ts` moves that in small
   steps from the GPU's own timer. Only surfaces within 44 m are shiny (`paint`); far ones are matte (`plain`), and only
@@ -1431,9 +1438,10 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   `statsOf()` gives the figures the pickup prompt and inventory show. `steady` weapons (shotguns) throw a fixed pattern that ignores
   movement; `first` weapons put a standing first shot dead on. `node tools/kitefall/weapons.mjs [url] [--table]` fires each one at set
   distances and fails if a rarity isn't better, or the shotgun, rifles or long gun stop doing their jobs. Run it after any balance change.
-- Camera: `camera()` in `game.ts` sweeps a ball (`Solids.sweep`) out over the shoulder and back, with feelers that see a turn or a
-  doorway coming. `node tools/kitefall/camera.mjs [url] [rooms]` spins and runs through rooms and doors and fails if the camera goes
-  through anything, the near edge slices anything, or the barrel passes a wall (`Match.muzzleOf`); it also checks the scope, the
+- Camera: always the same distance back (3.2 m, 1.9 aiming), indoors and out: houses don't move it. `open()` in `game.ts` finds what stands
+  between it and the player and has that not drawn (planes in `U.uCut*`, a material `open` worn only meanwhile; the storey above keeps its
+  walls). `node tools/kitefall/camera.mjs [url] [rooms]` spins and runs through rooms and doors and fails if the distance changes, anything
+  is drawn in between, the view jumps or the barrel passes a wall (`Match.muzzleOf`); it also checks the scope, the
   range finder and a 130 m shot. Run it after touching the camera, solids, plans or weapons.
 - Edits: `node tools/kitefall/edits.mjs` makes and uses every edit. Stairs `p` + quarters in climbing order, roofs `c` + corner bits,
   slanted walls in `SLANT`, door leaves in `leafOf()` (`structure.ts`); `pre` in `game.ts` holds shapes chosen before building.

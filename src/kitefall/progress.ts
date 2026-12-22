@@ -54,7 +54,9 @@ export const RARE = ['lure', 'bones', 'flurry'];
 export const FINDS: string[] = SCULPTS.flatMap((c) => OUTFIT_IDS.map((o) => `${c}~${o}`)).filter((q) => !Object.values(SKIN_AT).includes(q) && !FEATS.some((f) => f.skin === q));
 /** how likely each thing is to have a skin in it */
 const LUCK = { chest: 0.03, crate: 0.14, captain: 0.3, top10: 0.2, win: 1 };
-interface Save { xp: number; wins: number; homes: number; games: number; day: string; did: Record<string, number>; paid: string[]; kite: number; trail: number; /** every deed, ever */ life: Record<string, number>; /** all that's been won: 'skin:juno~night' */ have: string[]; /** won, and not yet looked at */ fresh: string[] }
+/** for a realm never visited before */
+export const DISCOVER = 150;
+interface Save { /** realms they've been to */ realms?: string[]; xp: number; wins: number; homes: number; games: number; day: string; did: Record<string, number>; paid: string[]; kite: number; trail: number; /** every deed, ever */ life: Record<string, number>; /** all that's been won: 'skin:juno~night' */ have: string[]; /** won, and not yet looked at */ fresh: string[] }
 const KEY = 'kitefall.log.v1', today = () => new Date().toLocaleDateString('en-CA');
 /** each level asks a little more than the last */
 export const levelOf = (xp: number) => { let l = 1, need = 400; while (xp >= need) (xp -= need), l++, (need = 400 + l * 90); return { level: l, into: xp, need }; };
@@ -111,6 +113,15 @@ export class Progress {
     if (kind === 'emote') return !NEW_EMOTES.includes(id) || this.s.have.includes('emote:' + id);
     const l = kind === 'kite' ? KITES : TRAILS, q = l[+id];
     return !!q && (q.pass ? this.s.have.includes(kind + ':' + id) : this.level.level >= q.at);
+  }
+  /** the first time they set foot in a realm: how many that makes, or nothing if they've been */
+  reach(id: string): number {
+    const l = (this.s.realms ??= []);
+    if (l.includes(id)) return 0;
+    l.push(id);
+    this.earn(DISCOVER);
+    this.save();
+    return l.length;
   }
   private gain(r: Reward, quiet = false) {
     const key = r.kind + ':' + r.id;

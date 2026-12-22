@@ -71,7 +71,7 @@ export class Bots {
     this.level = level;
     this.nav = new Nav(m.w.solids);
     m.think = (a, dt) => {
-      if (this.frame !== m.t) (this.frame = m.t), this.nav.step(46);
+      if (this.frame !== m.t) (this.frame = m.t), this.nav.step(46 - m.thrift * 13);
       return this.think(a, dt);
     };
     m.noise = (x, z, far, by, k) => this.hear(x, z, far, by, k);
@@ -680,7 +680,7 @@ export class Bots {
   /** a column of wind near enough that comes out at about this height */
   private wind(b: { x: number; y: number; z: number }, to: Pt) {
     let best = 48, v = null;
-    for (const q of this.m.w.isl.lifts) { const off = Math.hypot(q.x - to.x, q.z - to.z), d = Math.hypot(q.x - b.x, q.z - b.z) + off; if (off < 24 && d < best && q.y1 > to.y && q.y1 - to.y < 26 && b.y > q.y0 - 3 && b.y < q.y1 - 1 && b.y < q.y0 + 4 + (Math.hypot(q.x - b.x, q.z - b.z) < q.r ? 99 : 0)) (best = d), (v = q); }
+    for (const q of this.m.w.isl.lifts) { const ox = q.x - to.x, oz = q.z - to.z; if (ox > 24 || ox < -24 || oz > 24 || oz < -24 || q.y1 <= to.y) continue; const off = Math.hypot(q.x - to.x, q.z - to.z), d = Math.hypot(q.x - b.x, q.z - b.z) + off; if (off < 24 && d < best && q.y1 > to.y && q.y1 - to.y < 26 && b.y > q.y0 - 3 && b.y < q.y1 - 1 && b.y < q.y0 + 4 + (Math.hypot(q.x - b.x, q.z - b.z) < q.r ? 99 : 0)) (best = d), (v = q); }
     return v;
   }
   // ------------------------------------------------------------------------------- getting there

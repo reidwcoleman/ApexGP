@@ -9,7 +9,10 @@ interface Slot { n: string; l: LayerName; c: number; t: number; metal: number; g
 type Info = [off: number, verts: number, tris: number, scale: number, uv?: number] | null;
 let slots: Slot[] = [], parts: Record<string, Info[]> = {}, buf: ArrayBuffer | null = null, base = 0;
 
-export async function loadKit(at: string) {
+let coming: Promise<void> | null = null;
+/** once, however many ask; again if it failed */
+export const loadKit = (at: string) => (coming ??= bring(at).catch((e) => { coming = null; throw e; }));
+async function bring(at: string) {
   // (packed small for the trip: the site sends it as it is)
   const b = await fetch(at + 'kit3.bin').then((r) => { if (!r.ok || !r.body) throw new Error('kit3.bin ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }), n = new Uint32Array(b, 0, 1)[0], h = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n)));
   slots = h.slots;
@@ -25,13 +28,14 @@ export function kit(g: Geo, name: string, lod: number, pal?: Palette): Geo {
   if (!P) throw new Error(buf ? 'no kit part ' + name : 'the kit is not here yet: ' + name);
   const q = P[lod ? 1 : 0];
   if (!q || !buf) return g;
-  const [off, n, m, sc, us = 1000] = q, o = base + off, pos = new Int16Array(buf, o, n * 3).slice(), d = new DataView(buf);
+  const [off, n, m, sc, us = 1000] = q, o = base + off, pos = new Int16Array(buf, o, n * 3).slice();
   let at = o + n * 6;
   const uv: number[] = [], idx: number[] = [], nor: number[] = [], ss: number[] = [];
-  for (let i = 0; i < n * 2; i++, at += 2) uv.push(d.getInt16(at, true) / us);
-  for (let i = 0; i < m * 3; i++, at += 2) idx.push(d.getUint16(at, true));
-  for (let i = 0; i < n * 3; i++, at++) nor.push(d.getInt8(at) / 127);
-  for (let i = 0; i < n * 2; i++, at++) ss.push(d.getUint8(at));
+  const U16 = new Int16Array(buf, at, n * 2), I16 = new Uint16Array(buf, (at += n * 4), m * 3), N8 = new Int8Array(buf, (at += m * 6), n * 3), S8 = new Uint8Array(buf, at + n * 3, n * 2);
+  for (let i = 0; i < U16.length; i++) uv.push(U16[i] / us);
+  for (let i = 0; i < I16.length; i++) idx.push(I16[i]);
+  for (let i = 0; i < N8.length; i++) nor.push(N8[i] / 127);
+  for (let i = 0; i < S8.length; i++) ss.push(S8[i]);
   const paint: Paint[] = slots.map((s) => ({ l: s.l, c: s.c, t: s.t, metal: s.metal, glow: s.glow, sway: s.sway, ...(pal?.[s.n] ?? {}) }));
   const v0 = g.pos.length / 3;
   for (let i = 0; i < n; i++) g.vert([pos[i * 3] / sc, pos[i * 3 + 1] / sc, pos[i * 3 + 2] / sc], [nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]], uv[i * 2], uv[i * 2 + 1], paint[ss[i * 2]], ss[i * 2 + 1] / 200);

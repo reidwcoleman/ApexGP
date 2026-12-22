@@ -1,5 +1,5 @@
 // node tools/kitefall/camera.mjs [url] [rooms]: stands in rooms all over the island, spins, aims, walks into walls, and measures the camera:
-// never through a wall, floor or roof; never a jump; the gun never reaches past what it's pressed against; long guns through the glass
+// the same distance back everywhere, with whatever comes between cut away; never a jump; the gun never reaches past what it's pressed against; long guns through the glass
 import { chromium } from 'playwright-core';
 const url = process.argv[2] ?? 'http://localhost:5291/kitefall.html', N = +(process.argv[3] ?? 40), out = process.env.SHOTS;
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-popup-blocking'] }); let P = await b.newPage({ viewport: { width: 1280, height: 720 } }), p = P;
@@ -24,12 +24,19 @@ await ev(() => {
   window.give = (id) => { a.slots[0] = { id, tier: 2, mag: 1, n: 1 }; a.cur = 1; a.ammo = { light: 99, heavy: 99, shell: 99, bolt: 99, pot: 9 }; a.reload = a.cool = a.draw = 0; };
   const slim = (s) => { const q = s.ref; return !!q && (s.door ? q.open : !('key' in q) && (Math.max(s.x1 - s.x0, s.z1 - s.z0) < 1.15 || s.y1 - s.y0 < 0.6)); };
   window.check = (rep, where) => {
-    const c = kf.cam.position, q = kf.pivot, d = [c.x - q.x, c.y - q.y, c.z - q.z], l = Math.hypot(...d);
-    if (l > 0.01) { const h = S.ray(q.x, q.y, q.z, d[0] / l, d[1] / l, d[2] / l, l, slim); // (a wall or a thing between the eye and its owner is never right; the lip of a bank they've just dropped off is, for a moment)
-      if (h) (h.s ? rep.through : (rep.lip ??= [])).push([where, +h.t.toFixed(2), +l.toFixed(2)]); }
-    // the four corners of the near edge mustn't be behind a surface either
-    const t = Math.tan((kf.cam.fov * Math.PI) / 360) * kf.cam.near, e = kf.cam.matrixWorld.elements;
-    for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const x = u * t * kf.cam.aspect, y = v * t, z = -kf.cam.near, k = [e[0] * x + e[4] * y + e[8] * z, e[1] * x + e[5] * y + e[9] * z, e[2] * x + e[6] * y + e[10] * z], m = Math.hypot(...k), h = S.ray(c.x, c.y, c.z, k[0] / m, k[1] / m, k[2] / m, m, slim); if (h) rep.sliced.push([where, +h.t.toFixed(2)]); }
+    const c = kf.cam.position, q = kf.pivot, d = [c.x - q.x, c.y - q.y, c.z - q.z], l = Math.hypot(...d), C = kf.cuts;
+    // whatever stands between the head and the eye must not be drawn: cut away, within an eighth of a second
+    let x = q.x, y = q.y, z = q.z, seen = null;
+    for (let n = 0; n < 6 && !seen; n++) {
+      const e = [c.x - x, c.y - y, c.z - z], m = Math.hypot(...e); if (m < 0.06) break;
+      const h = S.ray(x, y, z, e[0] / m, e[1] / m, e[2] / m, m, slim, false); if (!h) break;
+      x = h.x + (e[0] / m) * 0.05; y = h.y + (e[1] / m) * 0.05; z = h.z + (e[2] / m) * 0.05;
+      const gone = (C.k.x > 0.95 && (x < C.x.x || x > C.x.y)) || (C.k.z > 0.95 && (z < C.z.x || z > C.z.y)) || (C.k.y > 0.95 && y > C.y.y) || Math.hypot(...e) < 0.12;
+      if (!gone) seen = [where, +h.t.toFixed(2), h.ny.toFixed(1)];
+    }
+    rep.block = seen ? (rep.block ?? 0) + 1 : 0; if (rep.block > 8) rep.through.push(seen);
+    if (S.isl.heightAt(c.x, c.z) > c.y + 0.02) (rep.under ??= []).push(where);
+    if (rep.want && Math.abs(kf.boomL - rep.want) > 0.05) rep.sliced.push([where, +kf.boomL.toFixed(2), rep.want]);
     // how far the camera sits from the head: a sudden change in that is a lurch
     if (rep.last !== null) { const j = Math.abs(l - rep.last); rep.n++; if (j > rep.worst) (rep.worst = j), (rep.at = where); if (j > 0.3) rep.jumps++, rep.list.push(where + ' ' + rep.last.toFixed(2) + '>' + l.toFixed(2)); }
     rep.last = l;
@@ -45,7 +52,7 @@ const r = await ev((N) => {
     if (!kf.w.solids.clear(X, y + 0.1, Z, 0.36, 1.8)) { let f = false; for (let t = 0; t < 12 && !f; t++) { X = x + Math.cos(t) * 1.2; Z = z + Math.sin(t * 1.7) * 1.2; f = kf.w.solids.clear(X, y + 0.1, Z, 0.36, 1.8); } if (!f) continue; }
     rep.rooms++;
     for (const [pitch, aim] of [[0, 0], [-0.5, 0], [0.45, 0], [0, 1]]) {
-      stand(X, y, Z, 0, pitch); aim ? kf.virtual.add('Aim') : kf.virtual.delete('Aim'); rep.last = null; for (let q = 0; q < 30; q++) kf.frame(1 / 60);
+      stand(X, y, Z, 0, pitch); aim ? kf.virtual.add('Aim') : kf.virtual.delete('Aim'); rep.last = null; rep.want = pitch > 0 ? 0 : aim ? 1.9 : 3.2; rep.block = 0; for (let q = 0; q < 30; q++) kf.frame(1 / 60);
       // a brisk look round: all the way in two seconds
       for (let q = 0; q < 120; q++) { kf.look((q / 120) * 6.283, pitch); kf.frame(1 / 60); check(rep, `${l}${n} ${X.toFixed(0)},${y.toFixed(1)},${Z.toFixed(0)} yaw ${((q / 120) * 360) | 0} tilt ${pitch}${aim ? ' aimed' : ''}`); }
     }
@@ -54,8 +61,8 @@ const r = await ev((N) => {
   return { ...rep, last: 0, through: [rep.through.length, rep.through.slice(0, 5)], sliced: [rep.sliced.length, rep.sliced.slice(0, 5)], total: all.length };
 }, N);
 console.log(`${r.rooms} rooms of ${r.total}, ${r.n} frames, ${((Date.now() - T0) / 1000).toFixed(0)} s`);
-ok('the camera never goes through anything', !r.through[0], JSON.stringify(r.through));
-ok('nothing is sliced open by the near edge', !r.sliced[0], JSON.stringify(r.sliced));
+ok('nothing is ever drawn between the camera and you', !r.through[0], JSON.stringify(r.through));
+ok('the camera stays exactly as far back in every room as in the open (3.2 m, 1.9 aiming)', !r.sliced[0], JSON.stringify(r.sliced));
 if (process.env.LIST) console.log(r.list.join('\n'));
 ok('turning never throws it', r.jumps < r.n * 0.0015, `${r.jumps} jumps over 0.3 m in ${r.n}; worst ${r.worst.toFixed(2)} at ${r.at}`);
 // in and out of doors, through houses, at a run
@@ -65,7 +72,7 @@ const g = await ev(() => {
   for (let n = 0; n < D.length; n += Math.ceil(D.length / 40)) for (const sd of [-1, 1]) {
     const q = D[n], u = 2, x = q.i * 4 - HALF + (q.rot ? 0 : u), z = q.k * 4 - HALF + (q.rot ? u : 0), nx = q.rot ? sd : 0, nz = q.rot ? 0 : sd, y = kf.w.solids.floorAt(x - nx * 2.4, z - nz * 2.4, q.j * 3.2 + 1.2, 0.2).y;
     if (Math.abs(y - q.j * 3.2) > 0.9 || !kf.w.solids.clear(x - nx * 2.4, y + 0.1, z - nz * 2.4, 0.36, 1.8)) continue;
-    doors++; stand(x - nx * 2.4, y + 0.03, z - nz * 2.4, Math.atan2(nx, nz)); rep.last = null; for (let t = 0; t < 12; t++) kf.frame(1 / 60);
+    doors++; stand(x - nx * 2.4, y + 0.03, z - nz * 2.4, Math.atan2(nx, nz)); rep.last = null; rep.want = 3.2; rep.block = 0; for (let t = 0; t < 30; t++) kf.frame(1 / 60);
     kf.virtual.add('KeyW'); kf.virtual.add('ShiftLeft');
     for (let t = 0; t < 75; t++) { kf.frame(1 / 60); check(rep, `door ${n} side ${sd} step ${t}`); }
     kf.virtual.clear();
@@ -73,7 +80,7 @@ const g = await ev(() => {
   return { ...rep, last: 0, doors, through: [rep.through.length, rep.through.slice(0, 5)], sliced: [rep.sliced.length, rep.sliced.slice(0, 5)] };
 });
 { const by = {}; for (const q of g.lip ?? []) { const k = q[0].replace(/ step.*/, ''); by[k] = (by[k] ?? 0) + 1; } g.lipWorst = Math.max(0, ...Object.values(by)); }
-ok('running through doors: camera clean', !g.through[0] && !g.sliced[0] && g.lipWorst <= 6, JSON.stringify([g.doors, g.through, g.sliced, `ground in the way for at most ${g.lipWorst} frames`]));
+ok('running through doors: camera clean, and no closer', !g.through[0] && !g.sliced[0] && g.lipWorst <= 6, JSON.stringify([g.doors, g.through, g.sliced, `ground in the way for at most ${g.lipWorst} frames`]));
 ok('running through doors: no lurch', g.jumps < g.n * 0.004, `${g.doors} doorways, ${g.jumps} jumps in ${g.n}; worst ${g.worst.toFixed(2)} at ${g.at}`);
 // pressed to a wall, the shot stays on this side
 const s = await ev(() => {
@@ -113,7 +120,8 @@ const mv = await ev(async () => { const a = kf.me, av = () => kf.av.get(a.id), b
   }
   return [bad, clear]; });
 ok('walking, running, jumping and crouching with the scope up: nothing of yours in front of it', !mv[0].length && mv[1] > 20, mv[0].join('; ') + ` grass laid flat for ${mv[1].toFixed(0)} m`);
-await ev(() => { for (let n = 0; n < 6; n++) (onto(1.2 + (5 * 130 * 130) / (2 * 260 * 260)), kf.frame(1 / 60)); });
+// (back to where the way to the target was seen to be clear, and stood still)
+await ev(() => { stand(SPOT[0], SPOT[1], SPOT[2], kf.yaw, 0); for (let n = 0; n < 30; n++) (onto(1.2 + (5 * 130 * 130) / (2 * 260 * 260)), kf.frame(1 / 60)); });
 const sh = await ev(() => { const l = []; const on = kf.snd.play.bind(kf.snd); kf.snd.play = (k, ...r) => (l.push(k), on(k, ...r)); const pit = kf.pitch; kf.virtual.add('Fire'); kf.frame(1 / 60); kf.virtual.delete('Fire'); let top = 0, up = 0; const E = document.querySelector('.scope'); for (let n = 0; n < 70; n++) { kf.frame(1 / 60); top = Math.max(top, kf.punch); if (!E.hidden) up++; } const r = { l, top, left: kf.punch, hp: V.hp + V.sh, up }; return r; });
 ok('it is heard, it kicks, and it settles', sh.l.includes('longsight') && sh.top > 0.01 && Math.abs(sh.left) < 0.002, `kick ${(sh.top * 57.3).toFixed(1)}°, after ${(sh.left * 57.3).toFixed(2)}°`);
 ok('aimed for the drop at 130 m, it lands', sh.hp < 200, `target ${sh.hp} of 200` + (sh.hp < 200 ? '' : ' ' + await ev(() => { const I = kf.w.isl, [x, y, z, X, Y, Z] = SPOT; let low = 99, at = 0; for (let u = 0.02; u < 1; u += 0.02) { const h = y + 1.6 + (Y + 1.2 - y - 1.6) * u + 1.25 * 4 * u * (1 - u) * 0.5 - I.heightAt(x + (X - x) * u, z + (Z - z) * u); if (h < low) (low = h), (at = u); } return JSON.stringify({ spot: SPOT.map((v) => Math.round(v)), target: [V.b.x, V.b.y, V.b.z].map((v) => Math.round(v)), alive: V.alive, lowestOverGround: +low.toFixed(2), atShare: at }); })));

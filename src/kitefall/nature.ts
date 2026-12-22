@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Still } from './pool.ts';
 import { SIZE, HALF, rng, type Rng } from './shared.ts';
 import type { Island } from './island.ts';
 import { N } from './island.ts';
@@ -13,7 +14,8 @@ uniform sampler2D uSplat; uniform sampler2D uTone; uniform sampler2D uNormal; un
 `;
 
 export class Terrain {
-  readonly group = new THREE.Group();
+  readonly group = new Still();
+  private half = 40;
   private chunks: { x: number; z: number; lod: number; m: THREE.Mesh[] ; r: number; y: number }[] = [];
   constructor(h: Float32Array, lean: boolean) {
     const mat = dress(new THREE.MeshLambertMaterial(), {
@@ -87,7 +89,8 @@ export class Terrain {
           { vec3 hv = normalize( normalize( cameraPosition - vW ) + uSun ); float s1 = pow( max( dot( wn2, hv ), 0.0 ), 34.0 ); gSpec = s1 * ( wet * 0.55 + cob * 0.1 ); }
         }`,
     });
-    const C = 64, geos = (lean ? [32, 16, 8] : [64, 32, 16, 8]).map((s) => grid(C, s));
+    this.half = lean ? 76 : 40;
+    const C = lean ? 128 : 64, geos = (lean ? [64, 32, 16] : [64, 32, 16, 8]).map((s) => grid(C, s));
     for (let z = 0; z < SIZE; z += C)
       for (let x = 0; x < SIZE; x += C) {
         let lo = 1e9, hi = -1e9;
@@ -103,6 +106,7 @@ export class Terrain {
           o.visible = false;
           o.matrixAutoUpdate = false;
           o.updateMatrix();
+          o.matrixWorld.copy(o.matrix);
           this.group.add(o);
           return o;
         });
@@ -111,7 +115,7 @@ export class Terrain {
   }
   update(cam: THREE.Vector3, planes: THREE.Plane[], scale: number) {
     for (const c of this.chunks) {
-      const d = Math.hypot(c.x - cam.x, c.z - cam.z, Math.max(0, cam.y - c.y) * 0.7) - 40;
+      const d = Math.hypot(c.x - cam.x, c.z - cam.z, Math.max(0, cam.y - c.y) * 0.7) - this.half;
       let out = false;
       for (const p of planes) if (p.normal.x * c.x + p.normal.y * c.y + p.normal.z * c.z + p.constant < -c.r) { out = true; break; }
       const n = c.m.length, want = out ? -1 : Math.min(n - 1, d < 50 * scale ? 0 : d < 130 * scale ? 1 : d < 300 * scale ? 2 : 3);
@@ -119,7 +123,9 @@ export class Terrain {
       if (c.lod >= 0) c.m[c.lod].visible = false;
       if (want >= 0) c.m[want].visible = true;
       c.lod = want;
+      this.group.stale = true;
     }
+    this.group.sift();
   }
 }
 function grid(C: number, s: number): THREE.BufferGeometry {

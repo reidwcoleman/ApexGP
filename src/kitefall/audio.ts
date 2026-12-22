@@ -19,12 +19,23 @@ export class Sound {
   private bar = 0;
   private mode: 'menu' | 'play' | 'late' | 'off' = 'off';
 
+  private hiss: Float32Array | null = null;
+  private tail: Float32Array[] = [];
+  /** the noise and the echo everything's made from, worked out behind the loading screen: at the first click they'd stop the game dead */
+  prime() {
+    const n = 96000, m = 76800;
+    this.hiss = new Float32Array(n).map(() => Math.random() * 2 - 1);
+    let e = 1; const k = Math.exp(-6.5 / m), env = new Float32Array(m);
+    for (let i = 0; i < m; i++, e *= k) env[i] = e;
+    this.tail = [0, 1].map((c) => env.map((v, i) => v * this.hiss![(i * 7 + c * 31337) % n]));
+  }
   start() {
     if (this.c) return void this.c.resume();
+    if (!this.hiss) this.prime();
     const c = (this.c = new AudioContext()), n = c.sampleRate * 2;
     this.white = c.createBuffer(1, n, c.sampleRate);
     const d = this.white.getChannelData(0);
-    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    d.set(this.hiss!.subarray(0, Math.min(n, this.hiss!.length)));
     const comp = c.createDynamicsCompressor();
     comp.threshold.value = -14;
     comp.ratio.value = 5;
@@ -37,7 +48,7 @@ export class Sound {
     const ir = c.createBuffer(2, c.sampleRate * 1.6, c.sampleRate);
     for (let k = 0; k < 2; k++) {
       const q = ir.getChannelData(k);
-      for (let i = 0; i < q.length; i++) q[i] = (Math.random() * 2 - 1) * Math.exp((-i / q.length) * 6.5);
+      q.set(this.tail[k].subarray(0, Math.min(q.length, this.tail[k].length)));
     }
     this.verb = c.createConvolver();
     this.verb.buffer = ir;

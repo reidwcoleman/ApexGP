@@ -37,11 +37,14 @@ export function raise(I: Island, p: Poi, st: Style, r: Rng) {
   const fit = (t: string, a: number, d: number, s = 1, tint = 0xffffff, turn?: number, reach = REALM[t].r[0]): P3 | null => {
     for (let k = 0; k < 14; k++) {
       const an = a + (k ? (r() - 0.5) * 0.9 : 0), q = d * (k ? 0.85 + r() * 0.4 : 1), x = Math.cos(an) * q, z = Math.sin(an) * q, n = Math.max(1, Math.ceil((reach * s * 2) / G));
+      if (track.some(([a, b]) => Math.hypot(a - x, b - z) < REALM[t].r[0] * s + 2.2)) continue;
       if (I.lifts.some((l) => Math.hypot(l.x - p.x - x, l.z - p.z - z) < Math.max(reach * 1.2, REALM[t].r[0]) * s + l.r + 0.6)) continue;
       if (I.fits(Math.round((p.x + x + HALF) / G - n / 2), Math.round((p.z + z + HALF) / G - n / 2), n, n, 0)) return put(t, x, z, turn ?? (Math.round(-an / Q) + 2) % 4, s, tint, reach);
     }
     return null;
   };
+  /** the switchback's own ground: nothing is stood under its track (the curve in ways.ts) */
+  const track = p.kind === 'fair' ? Array.from({ length: 96 }, (_, i) => { const a = (i / 96) * Math.PI * 2, q = 1 + 0.12 * Math.sin(a * 3); return [Math.cos(a) * 56 * q, Math.sin(a) * 44 * q]; }) : [];
   const on = (t: string, x: number, y: number, z: number, yaw = 0, s = 1, tint = 0xffffff) => void I.props.push({ t, x, y, z, yaw, s, tint } as PropSpec);
   const lift = (x: number, z: number, y0: number, y1: number, rr = 1.9) => void I.lifts.push({ x, z, r: rr, y0, y1 });
   const chest = (x: number, y: number, z: number, yaw = 0) => I.spot(I.chests, x, y + 0.02, z, yaw), loot = (x: number, y: number, z: number) => I.spot(I.loot, x, y + 0.02, z, 0);

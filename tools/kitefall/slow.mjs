@@ -1,0 +1,17 @@
+// Kitefall as a cheap Chromebook has it: the lighter mode, the processor slowed 6x. Times the loading, then plays in five places, running and turning.
+// node tools/kitefall/slow.mjs [url] [times slower] [folder for pictures]
+import { chromium } from 'playwright-core';
+const url=process.argv[2]??'http://localhost:5291/kitefall.html?lean',rate=+(process.argv[3]??6),out=process.argv[4];
+const b=await chromium.launch({channel:'chrome',headless:true,args:['--use-angle=metal','--enable-gpu','--ignore-gpu-blocklist']}),c=await b.newContext({viewport:{width:1366,height:768}}),p=await c.newPage(),cdp=await c.newCDPSession(p);
+p.on('pageerror',e=>console.log('ERR',e.message));
+await p.goto(url,{waitUntil:'commit'});await cdp.send('Emulation.setCPUThrottlingRate',{rate});const t0=Date.now();
+await p.waitForFunction(()=>window.kf?.menu&&document.getElementById('loading').classList.contains('done'),null,{timeout:240000,polling:500});console.log('loaded in',((Date.now()-t0)/1000).toFixed(1),'s at',rate+'x slower');
+await p.evaluate(()=>{kf.hour=0;kf.prog.s.games=9;kf.solo()});
+const meas=async(name,ms)=>{const r=await p.evaluate(async ms=>{const o=[],w=[];const T={};const wr=(o,k,t)=>{if(!o[k])return()=>{};const f=o[k];o[k]=function(...q){const s=performance.now(),r=f.apply(this,q);T[t]=(T[t]??0)+performance.now()-s;return r};return()=>{o[k]=f}};const un=[wr(kf.m,'update','match'),wr(kf,'people','people'),wr(kf.w,'update','world'),wr(kf.post,'render','draw'),wr(kf,'shoot','shoot'),wr(kf,'camera','cam'),wr(kf,'things','things'),wr(kf,'playFrame','play'),wr(kf.hud,'charts','charts')];const fr=kf.frame.bind(kf);kf.frame=d=>{const q=performance.now();fr(d);w.push(performance.now()-q)};let l=performance.now();const e=l+ms;await new Promise(r=>{const f=()=>{const n=performance.now();o.push(n-l);l=n;n<e?requestAnimationFrame(f):r()};requestAnimationFrame(f)});kf.frame=fr;un.forEach(f=>f());o.shift();const s=[...o].sort((a,b)=>a-b),W=[...w].sort((a,b)=>a-b);return{fps:(1000*o.length/o.reduce((a,b)=>a+b,0)).toFixed(1),p95:s[s.length*.95|0]?.toFixed(0),max:s.at(-1)?.toFixed(0),work:W[W.length>>1]?.toFixed(1),work95:W[W.length*.95|0]?.toFixed(1),p10:W[W.length*.1|0]?.toFixed(1),thrift:kf.w.thrift,icons:kf.toDraw?.length,parts:Object.entries(T).map(([k,v])=>k+' '+(v/w.length).toFixed(1)).join(' ')}},ms);console.log(name.padEnd(12),JSON.stringify(r))};
+const land=(x,z)=>p.evaluate(([x,z])=>{const a=kf.me;a.air=0;a.b.x=x;a.b.z=z;a.b.y=kf.w.solids.floorAt(x,z,300).y;a.b.vx=a.b.vy=a.b.vz=0;a.soft=true;a.hp=100;kf.w.force=true},[x,z]);
+await p.waitForTimeout(2500);await meas('ferry',5000);
+await p.evaluate(()=>{const m=kf.m;window.go=setInterval(()=>{kf.me.hp=100;kf.me.sh=100},100)});
+await cdp.send('Emulation.setCPUThrottlingRate',{rate:1});await p.evaluate(()=>{for(let i=0;i<60*45;i++){kf.m.update(1/60)}kf.me.air=0});await cdp.send('Emulation.setCPUThrottlingRate',{rate});
+
+for(const [n,x,z] of [['cogspire',40,60],['village',-190,372],['city',600,-90],['forest',120,-440]]){await land(x,z);await p.keyboard.down('KeyW');await p.keyboard.down('ShiftLeft');await p.waitForTimeout(1500);const spin=setInterval(()=>p.evaluate(()=>{kf.yaw+=.12}).catch(()=>{}),60);await meas(n,6000);clearInterval(spin);if(out)await p.screenshot({path:`${out}/slow-${n}.png`});await p.keyboard.up('KeyW');await p.keyboard.up('ShiftLeft')}
+await b.close();

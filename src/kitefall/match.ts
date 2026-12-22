@@ -40,6 +40,9 @@ export class Actor {
   flags: number[] = [];
   /** (the host) what a guest says they are carrying */
   bag: { slots: (Slot | null)[]; ammo: Record<AmmoT, number>; mats: Record<Mat, number>; gold: number } | null = null;
+  /** riding the fair's switchback: where along it, which way, how fast; and when they may step on again */
+  rail: { u: number; d: number; v: number } | null = null;
+  railT = -9;
   /** when fire last got them */
   burnt?: number;
   /** aboard a skiff: its id, and the seat */
@@ -328,6 +331,8 @@ export class Match {
     const [t0, k0] = THIN[n - 1], [t1, k1] = THIN[n], want = lerp(k0, k1, clamp((this.t - t0) / (t1 - t0)));
     return (this.paceK = up <= 4 ? 0.6 : clamp(0.3 + (up / Math.max(1, all) - want) * 3.4, 0.05, 0.8));
   }
+  /** how hard the processor is pressed: those out of sight think less often */
+  thrift = 0;
   private paceT = -1;
   private paceK = 0.3;
   get left() {
@@ -926,6 +931,32 @@ export class Match {
       a.aim = i.aim && !!G2 && a.reload <= 0;
       return;
     }
+    if (a.rail) {
+      // on the switchback: it carries them round, faster downhill; jump to leave it, at whatever speed they'd got to
+      const q = a.rail, l = this.w.ways.rail, n = l.length, at = (u: number) => { const k = Math.floor(u), f = u - k, p = l[((k % n) + n) % n], r = l[(((k + 1) % n) + n) % n]; return [lerp(p.x, r.x, f), lerp(p.y, r.y, f), lerp(p.z, r.z, f)]; };
+      const p0 = at(q.u), ah = at(q.u + q.d * 0.5), len = Math.hypot(ah[0] - p0[0], ah[1] - p0[1], ah[2] - p0[2]) || 0.1, slope = (ah[1] - p0[1]) / len;
+      q.v = clamp(q.v + (-slope * 17 + (16 - q.v) * 0.45) * dt, 9, 30);
+      q.u += (q.d * 0.5 * q.v * dt) / len;
+      const p = at(q.u), h = Math.hypot(ah[0] - p0[0], ah[2] - p0[2]) || 1;
+      Object.assign(b, { x: p[0], y: p[1], z: p[2], vx: ((ah[0] - p0[0]) / h) * q.v, vz: ((ah[2] - p0[2]) / h) * q.v, vy: 0, ground: true, on: null });
+      a.crouch = true;
+      a.fallTop = b.y;
+      if ((i.jump && !a.jumpHeld) || a.down) (a.rail = null), (a.railT = this.t + 0.7), (b.vy = 8.5), (b.ground = false), (a.soft = true), (a.fling = 1.2), this.step?.(a, 'jump', 1);
+      a.jumpHeld = i.jump;
+      const G3 = WEAPONS[a.held];
+      a.aim = i.aim && !!G3 && a.reload <= 0;
+      return;
+    }
+    if (!a.bot && !a.down && !i.crouch && !a.build && b.vy < 1 && this.t > a.railT) {
+      const k = this.w.ways.onRail(b.x, b.y, b.z);
+      if (k >= 0) {
+        const l = this.w.ways.rail, r = l[(k + 1) % l.length], along = (r.x - l[k].x) * (Math.hypot(b.vx, b.vz) > 1 ? b.vx : Math.sin(a.yaw)) + (r.z - l[k].z) * (Math.hypot(b.vx, b.vz) > 1 ? b.vz : Math.cos(a.yaw));
+        a.rail = { u: k, d: along < 0 ? -1 : 1, v: Math.max(9, Math.hypot(b.vx, b.vz)) };
+        a.slide = 0;
+        this.step?.(a, 'rail', 1);
+        return;
+      }
+    }
     a.fling = Math.max(0, a.fling - dt);
     if (a.down) i = { ...i, sprint: false, crouch: false, jump: false, aim: false, fire: false };
     if (a.hook) {
@@ -1521,7 +1552,7 @@ export class Match {
       if (!a.alive || !a.bot || !a.mine || !this.think) continue;
       this.tend(a, dt);
       // those far from the player think and step less often, in longer strides
-      const far = v ? Math.hypot(a.b.x - v.b.x, a.b.z - v.b.z) : 0, every = a.air ? 2 : far > 260 ? 6 : far > 130 ? 4 : far > 70 ? 2 : 1;
+      const far = v ? Math.hypot(a.b.x - v.b.x, a.b.z - v.b.z) : 0, slow = this.thrift, every = a.air ? 2 + slow : far > 260 ? 6 + slow : far > 130 ? 4 + slow : far > 70 ? 2 + slow : far > 35 && slow ? 2 : 1;
       if ((this.frame + a.id) % every) continue;
       const d = dt * every, i = this.think(a, d);
       for (let q = 0, n = Math.ceil(d / 0.05); q < n; q++) this.move(a, i, d / n);

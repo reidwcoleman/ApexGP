@@ -2,11 +2,15 @@ import '../core/perf';
 import * as THREE from 'three';
 import { chromebook, chromebookBadge } from '../core/chromebook';
 import { Game, prefs } from './game.ts';
+import { fetchIsle } from './isle.ts';
+import { loadKit } from './kit.ts';
 
 const BASE = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/') + 'kitefall/';
 async function boot() {
   const q = new URLSearchParams(location.search), $ = (i: string) => document.getElementById(i)!;
-  const g = new Game($('gl') as HTMLCanvasElement, chromebook() || q.has('lean'));
+  // (the models set off at the same time as the island, not after it)
+  void loadKit(BASE).catch(() => {});
+  const g = new Game($('gl') as HTMLCanvasElement, chromebook() || q.has('lean'), await fetchIsle(BASE));
   Object.assign(window, { kf: g, THREE });
   (g as unknown as { test: unknown }).test = { prefs };
   g.snd.vol.sfx = prefs.sfx;

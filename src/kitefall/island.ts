@@ -129,6 +129,9 @@ export interface Stream { name: string; sea: boolean; /** every two metres: wher
 /** ground that isn't green: what it is, where, and how far out it starts to give way and is gone */
 export type Land = 'snow' | 'desert' | 'marsh' | 'petal' | 'ash' | 'burn' | 'prism' | 'candy' | 'elder' | 'autumn';
 const LANDS: [Land, number, number, number, number][] = [['snow', 480, -430, 200, 275], ['desert', -550, 440, 170, 235], ['marsh', -500, -520, 112, 175], ['petal', -640, -30, 125, 195], ['ash', -230, -120, 58, 96], ['burn', 450, 190, 122, 172], ['prism', -430, -260, 66, 112], ['candy', 240, 330, 84, 122], ['elder', 150, -500, 110, 175], ['autumn', -90, -620, 130, 230]];
+const NOLAND: Partial<Record<Land, number>> = Object.freeze({});
+const LW = (SIZE >> 4) + 3, LOTS: ((typeof LANDS)[0][] | undefined)[] = [];
+for (let b = -1; b < LW - 1; b++) for (let a = -1; a < LW - 1; a++) { const l = LANDS.filter(([, x, z, , r]) => Math.hypot(a * 16 + 8 - HALF - x, b * 16 + 8 - HALF - z) < r + 16 + 12); LOTS.push(l.length ? l : undefined); }
 
 export interface Style {
   walls: string[];
@@ -234,8 +237,11 @@ export class Island {
   // ------------------------------------------------------------------------------- the land
   /** how much of each strange country is here, 0..1 */
   lands(x: number, z: number): Partial<Record<Land, number>> {
+    // (most of the island is nobody's country: which could be about is known for each sixteen metres)
+    const near = LOTS[(((z + HALF) >> 4) + 1) * LW + ((x + HALF) >> 4) + 1];
+    if (!near) return NOLAND;
     const o: Partial<Record<Land, number>> = {};
-    for (const [k, lx, lz, a, b] of LANDS) {
+    for (const [k, lx, lz, a, b] of near) {
       const d = Math.hypot(x - lx, z - lz);
       if (d < b + 16) { const w = 1 - sstep(a, b, d + (noise(x / 21, z / 21, 80) - 0.5) * 30); if (w > 0) o[k] = w; }
     }
@@ -247,6 +253,7 @@ export class Island {
     // (a longer shore has room for more bays and heads than the old one had)
     const coast = Math.min(609 * K, K * (579 + (noise(c * 1.6 + 5, s * 1.6 + 5, 3) - 0.5) * 52 + (noise(c * 5 + 9, s * 5 + 9, 4) - 0.5) * 34 + (noise(c * 9 + 3, s * 9 + 3, 6) - 0.5) * 16) + (fbm(x / 34, z / 34, 3, 5) - 0.5) * 18);
     const e = coast - rr; // metres inland
+    if (e < -34) return lerp(-10.2, -9, sstep(0.42, 0.6, noise(c * 1.9 + 20, s * 1.9 + 20, 8) * 0.55 + (0.5 + 0.5 * (c * 0.55 - s * 0.85)) * 0.55)); // out at sea
     // the weather side (north and east) is cliff; the south and the west are beaches
     const cliff = sstep(0.42, 0.6, noise(c * 1.9 + 20, s * 1.9 + 20, 8) * 0.55 + (0.5 + 0.5 * (c * 0.55 - s * 0.85)) * 0.55);
     const roll = 5 + fbm(x / 170, z / 170, 4, 1) * 18 + (fbm(x / 46, z / 46, 3, 2) - 0.5) * 5;

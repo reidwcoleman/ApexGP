@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { Geo } from './geo.ts';
 import { kitBy } from './kit.ts';
 
@@ -43,6 +44,15 @@ function parts(name: string, lod: number) {
   return out;
 }
 /** a car to look at: its body near and far, and four wheels that turn */
+const still4: THREE.BufferGeometry[] = [];
+function rolling(k: number): THREE.BufferGeometry {
+  if (still4[k]) return still4[k];
+  const K = CARS[k], w = parts('cw' + (k + 1), 1).rest!, M = new THREE.Matrix4(), four = [[0, 1], [0, -1], [1, 1], [1, -1]].map(([e, s]) => {
+    const q = K.rad[e] / 0.36;
+    return w.clone().applyMatrix4(M.compose(new THREE.Vector3(s * K.out[e], K.rad[e], K.ax[e]), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), s > 0 ? 0 : Math.PI), new THREE.Vector3(q, q, q)));
+  });
+  return (still4[k] = mergeGeometries(four)!);
+}
 export class CarModel {
   readonly root = new THREE.Group();
   private near = new THREE.Group();
@@ -59,6 +69,8 @@ export class CarModel {
       add(p.paint, paint, true);
       add(p.rest, trim, true);
       add(p.glass, glass, false);
+      // (from across a field the wheels are part of the body: one thing to draw instead of five)
+      if (lod) { add(rolling(k), trim, false); g.position.y = -RIDE; this.root.add(g); continue; }
       for (const [e, s] of [[0, 1], [0, -1], [1, 1], [1, -1]]) {
         // (the hub turns to steer, the wheel in it to roll)
         const hub = new THREE.Group(), w = new THREE.Mesh(parts('cw' + (k + 1), lod).rest, trim);

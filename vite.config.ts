@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { resolve, dirname, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 /**
  * The generated-image cache's key (src/core/pixelCache.ts): a hash of what makes those images — the
@@ -29,11 +30,17 @@ function pixelBuild(): string {
 /** Sports Hub's own stories: every page in stories/ */
 const ownStories = Object.fromEntries((fs.existsSync('stories') ? fs.readdirSync('stories') : []).filter((f) => f.endsWith('.html')).map((f) => [`story-${f.slice(0, -5)}`, `stories/${f}`]));
 
+/** Kitefall's island, worked out here once instead of in every player's browser (src/kitefall/isle.ts): the file's name, or nothing if it can't be, and then the game does it itself */
+function isle(): string {
+  try { return execFileSync(process.execPath, [resolve(__dirname, 'tools/kitefall/bake.mjs')], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim(); }
+  catch (e) { console.warn('Kitefall: no ready-made island, ' + (e as Error).message); return ''; }
+}
+
 export default defineConfig(({ command }) => ({
   // relative asset URLs in the build so it works from any sub-path (GitHub Pages serves it at /ApexGP/)
   base: command === 'build' ? './' : '/',
   // keys the generated-image cache (src/core/pixelCache.ts): repainted once when what paints it changes
-  define: { __BUILD__: JSON.stringify(command === 'build' ? pixelBuild() : 'dev') },
+  define: { __BUILD__: JSON.stringify(command === 'build' ? pixelBuild() : 'dev'), __ISLE__: JSON.stringify(command === 'build' ? isle() : '') },
   server: { port: 5190, open: false },
   build: {
     target: 'es2022',

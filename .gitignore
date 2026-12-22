@@ -19,3 +19,6 @@ blender/oceandrive/assets/
 blender/oceandrive/work/
 public/news/
 public/saltwater/kits/cars_test.swk
+
+# Kitefall's island, worked out by the build (tools/kitefall/bake.mjs)
+public/kitefall/isle-*.bin

@@ -15,9 +15,25 @@ export class Ways {
   readonly ropes: Rope[] = [];
   readonly bells: Bell[] = [];
   readonly berths: { x: number; z: number; yaw: number }[] = [];
+  /** the fair's switchback: points round a closed track, a couple of metres apart (the same curve tools/kitefall/blender/realms.py draws it along) */
+  readonly rail: { x: number; y: number; z: number }[] = [];
+  /** the nearest point of the track to somebody's feet, if they're on it */
+  onRail(x: number, y: number, z: number, r = 1.15): number {
+    let best = -1, bd = r * r;
+    const l = this.rail;
+    if (!l.length || Math.abs(x - this.mid[0]) > 80 || Math.abs(z - this.mid[1]) > 70) return -1;
+    for (let i = 0; i < l.length; i++) { const d = (l[i].x - x) ** 2 + (l[i].z - z) ** 2; if (d < bd && Math.abs(l[i].y - y) < 0.7) (bd = d), (best = i); }
+    return best;
+  }
+  private mid = [0, 0];
   constructor(isl: Island, S: Solids) {
     const open = (x: number, z: number, r: number) => isl.heightAt(x, z) > 1.2 && isl.slopeAt(x, z) < 0.45 && S.clear(x, isl.heightAt(x, z) + 0.15, z, r, 3);
     const by = new Map(POIS.map((p) => [p.id, p]));
+    const co = isl.props.find((p) => p.t === 'coaster');
+    if (co) {
+      this.mid = [co.x, co.z];
+      for (let i = 0; i < 192; i++) { const a = (i / 192) * Math.PI * 2, r = 1 + 0.12 * Math.sin(a * 3); this.rail.push({ x: co.x + Math.cos(a) * 56 * r, y: co.y + 11.2 + 8 * Math.sin(a * 2 + 0.6) + 4 * Math.sin(a * 5), z: co.z + Math.sin(a) * 44 * r }); }
+    }
     for (const p of POIS) {
       // the bell stands in the open, as near the middle as there is room
       let best: [number, number] | null = null, bd = 1e9;

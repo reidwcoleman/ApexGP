@@ -4,7 +4,7 @@ import { Island, type PropSpec } from './island.ts';
 import { Solids, BOX, CYL, RAMP, type Solid } from './solids.ts';
 import { leafOf, MAT, Structure, type Piece, type Mat } from './structure.ts';
 import { DAYS, Shade, SUN, U, bakeMaps, dress, loadArrays, patchChunks } from './look.ts';
-import { Pool, type Inst } from './pool.ts';
+import { Pool, Still, type Inst } from './pool.ts';
 import { Geo } from './geo.ts';
 import { pieceGeo } from './piecekit.ts';
 import { kit, loadKit } from './kit.ts';
@@ -50,6 +50,8 @@ export class World {
   ways!: Ways;
   sea!: THREE.Mesh;
   terrain!: Terrain;
+  /** everything that stands where it was put */
+  readonly still = new Still();
   grass: Grass | null = null;
   readonly sun = new THREE.DirectionalLight(new THREE.Color(1, 0.86, 0.66), 4.1);
   readonly hemi = new THREE.HemisphereLight(new THREE.Color(0.6, 0.76, 1), new THREE.Color(0.62, 0.5, 0.36), 1.35);
@@ -66,10 +68,10 @@ export class World {
   private tick = 0;
   q: Quality;
 
-  constructor(q: Quality, seed = 7) {
+  constructor(q: Quality, isl?: Island | null, seed = 7) {
     this.q = q;
     patchChunks();
-    this.isl = new Island(seed);
+    this.isl = isl ?? new Island(seed);
     this.solids = new Solids(this.isl);
     this.built = new Structure(this.solids);
   }
@@ -101,10 +103,23 @@ export class World {
     this.paint = dress(new THREE.MeshStandardMaterial({ roughness: 0.9 }), { paint: true, state: true, key: 'paint', vert: sway });
     // from a way off nothing painted has any shine to speak of
     this.plain = dress(new THREE.MeshLambertMaterial(), { paint: true, state: true, key: 'plain', vert: sway });
+    const CUT = `
+        if ( uCutK.x + uCutK.y + uCutK.z + uCutNear > 0.001 ) {
+          // whatever has come between the eye and its owner isn't drawn: the room is seen as if that wall weren't there
+          float cd = distance( vW, cameraPosition ), cn = fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) );
+          float ck = 0.0;
+          if ( vW.y > uCutY.x && vW.y < uCutY.w ) { if ( vW.x < uCutX.x || vW.x > uCutX.y ) ck = uCutK.x; if ( vW.z < uCutZ.x || vW.z > uCutZ.y ) ck = max( ck, uCutK.z ); }
+          if ( vW.y > uCutY.y ) ck = max( ck, uCutK.y );
+          ck *= 1.0 - smoothstep( uCutY.z - 0.5, uCutY.z, cd );
+          if ( vW.y > uCutY.x ) ck = max( ck, 1.0 - smoothstep( uCutNear - 0.25, uCutNear, cd ) * step( 0.01, uCutNear ) - step( uCutNear, 0.01 ) );
+          if ( ck > cn ) discard;
+        }`, cutHead = 'uniform vec2 uCutX; uniform vec2 uCutZ; uniform vec4 uCutY; uniform vec3 uCutK; uniform float uCutNear;';
+    this.open = dress(new THREE.MeshStandardMaterial({ roughness: 0.9 }), { paint: true, state: true, key: 'open', vert: sway, fragHead: cutHead, frag: CUT });
     this.fresh = dress(new THREE.MeshStandardMaterial({ roughness: 0.9 }), {
       paint: true, state: true, key: 'fresh',
       vert: sway,
-      frag: `
+      fragHead: cutHead,
+      frag: CUT + `
         if ( vTint.a < 0.999 ) {
           // going up: it fills in from the bottom, its edge still glowing
           float f = texture( uTexC, vec3( vUvm * 0.9, 3.0 ) ).g; float e = vTint.a * 1.5 - f;
@@ -117,6 +132,10 @@ export class World {
     await parts;
     step(0.25, 'Raising the land');
     this.terrain = new Terrain(this.isl.h, this.q.lean);
+    this.scene.add(this.still);
+    // (what isn't shown needn't know where it is)
+    const all = this.scene;
+    all.updateMatrixWorld = (f?: boolean) => { for (const c of all.children) if (c.visible) c.updateMatrixWorld(f); };
     this.scene.add(this.terrain.group);
     this.sea = makeSea(this.sky);
     this.scene.add(this.sea);
@@ -202,14 +221,14 @@ export class World {
     let q = this.pieceP.get(k);
     if (!q) {
       const far = this.q.lean ? (p.kind === 'ramp' ? 50 : 32) : 36, a = pieceGeo(p.kind, p.skin, p.v, 0, side, alt).build(true), b = pieceGeo(p.kind, p.skin, p.v, 1, side, alt).build(true), inside = p.v === 'stair';
-      if (alt < 0) q = new Pool(this.scene, [[{ geo: a, mat: this.paint, alt: this.fresh, far: inside ? 26 : 44, shadow: true }], [{ geo: b, mat: this.plain, alt: this.fresh, far: inside ? 70 : 900, shadow: true }]], 64);
+      if (alt < 0) q = new Pool(this.still, [[{ geo: a, mat: this.paint, alt: this.fresh, far: inside ? 26 : 44, shadow: true }], [{ geo: b, mat: this.plain, alt: this.fresh, far: inside ? 70 : 900, shadow: true }]], 64);
       else {
         // a house's wall: its own dress close to, and one shape for all of its sort from further off
-        q = new Pool(this.scene, [[{ geo: World.shaded(a, b), mat: this.paint, alt: this.fresh, far, shadow: true }]], 16);
+        q = new Pool(this.still, [[{ geo: World.shaded(a, b), mat: this.paint, alt: this.fresh, far, shadow: true }]], 16);
         const plain = p.kind === 'wall' ? (p.v === 'window' ? (alt & 7) === 3 ? alt & 63 : alt & 56 : p.v === 'shop' ? alt & 24 : alt & 32) : alt, fk = `far|${p.kind}|${p.skin}|${p.v}|${side}|${plain}`;
         let t = this.pieceP.get(fk);
         if (!t) {
-          t = new Pool(this.scene, [[{ geo: pieceGeo(p.kind, p.skin, p.v, 1, side, plain).build(true), mat: this.plain, alt: this.fresh, far: 900, shadow: true }]], 64);
+          t = new Pool(this.still, [[{ geo: pieceGeo(p.kind, p.skin, p.v, 1, side, plain).build(true), mat: this.plain, alt: this.fresh, far: 900, shadow: true }]], 64);
           t.from = far;
           this.pieceP.set(fk, t);
           this.pools.push(t);
@@ -289,7 +308,7 @@ export class World {
     const w = l[2] - l[0], skin = p.skin[0] === 'b' && p.skin !== 'brick' ? p.skin : 'house', k = `leaf|${skin}|${w.toFixed(3)}`;
     let q = this.pieceP.get(k);
     if (!q) {
-      q = new Pool(this.scene, [[{ geo: pieceGeo('leaf', skin, w.toFixed(3), 0).build(), mat: this.paint, alt: this.fresh, far: 34, shadow: true }], [{ geo: pieceGeo('leaf', skin, w.toFixed(3), 1).build(), mat: this.plain, alt: this.fresh, far: 260, shadow: true }]], 64);
+      q = new Pool(this.still, [[{ geo: pieceGeo('leaf', skin, w.toFixed(3), 0).build(), mat: this.paint, alt: this.fresh, far: 34, shadow: true }], [{ geo: pieceGeo('leaf', skin, w.toFixed(3), 1).build(), mat: this.plain, alt: this.fresh, far: 260, shadow: true }]], 64);
       this.pieceP.set(k, q);
       this.pools.push(q);
     }
@@ -327,7 +346,7 @@ export class World {
       if (!q) {
         const def = PROPS[s.t], big = /^(lin|fl|curt)/.test(s.t), g = [0, 1].map((l) => { const e = new Geo(); if (def) def.make(e, l); else kit(e, s.t, l); return e.build(true); });
         // (walls and floors are plain from across a street; small things simply aren't there)
-        q = new Pool(this.scene, big && g[1].index!.count ? [[{ geo: g[0], mat: this.paint, far: 10 * k }], [{ geo: g[1], mat: this.plain, far: 30 * k }]] : [[{ geo: g[0], mat: this.paint, far: 14 * k }]], 32);
+        q = new Pool(this.still, big && g[1].index!.count ? [[{ geo: g[0], mat: this.paint, far: 10 * k }], [{ geo: g[1], mat: this.plain, far: 30 * k }]] : [[{ geo: g[0], mat: this.paint, far: 14 * k }]], 32);
         pools.set(s.t, q);
         this.pools.push(q);
       }
@@ -350,15 +369,15 @@ export class World {
         if (tree) {
           const tg = [0, 1].map((l) => { const g = new Geo(); tree.trunk(g, l); return g.build(); });
           const lg = [0, 1, 2].map((l) => leafGeo(tree, l)), lm = leafMaterial(), b = s.t === 'bush';
-          q = new Pool(this.scene, b
+          q = new Pool(this.still, b
             ? [[{ geo: lg[0], mat: lm, far: 34, shadow: true }], [{ geo: lg[2], mat: lm, far: 130 * far }]]
             : [[{ geo: tg[0], mat: trunkMat, far: 44, shadow: true }, { geo: lg[0], mat: lm, far: 44, shadow: true }], [{ geo: tg[1], mat: this.plain, far: 120 * far, shadow: true }, { geo: lg[1], mat: lm, far: 120 * far, shadow: true }], [{ geo: tg[1], mat: this.plain, far: 1100 }, { geo: lg[2], mat: lm, far: 1100 }]], 256);
         } else {
           const g = [0, 1].map((l) => { const k = new Geo(); def.make(k, l); return k.build(true); });
           const near = def.r > 6 ? (this.q.lean ? 90 : 150) : Math.min(40, def.far * 0.5);
           // (what stands indoors is out of the sun, and out of sight from any way off)
-          if (HOME[kind]) q = new Pool(this.scene, g[1].index!.count ? [[{ geo: g[0], mat: this.paint, far: 12 }], [{ geo: g[1], mat: this.plain, far: def.far }]] : [[{ geo: g[0], mat: this.paint, far: 18 }]], 32);
-          else q = new Pool(this.scene, [[{ geo: g[1].index!.count && g[1].index!.count < g[0].index!.count * 0.7 ? World.shaded(g[0], g[1]) : g[0], mat: this.paint, far: near, shadow: true }], [{ geo: g[1], mat: this.plain, far: def.far, shadow: def.far > 60 }]], 32);
+          if (HOME[kind]) q = new Pool(this.still, g[1].index!.count ? [[{ geo: g[0], mat: this.paint, far: 12 }], [{ geo: g[1], mat: this.plain, far: def.far }]] : [[{ geo: g[0], mat: this.paint, far: 18 }]], 32);
+          else q = new Pool(this.still, [[{ geo: g[1].index!.count && g[1].index!.count < g[0].index!.count * 0.7 ? World.shaded(g[0], g[1]) : g[0], mat: this.paint, far: near, shadow: true }], [{ geo: g[1], mat: this.plain, far: def.far, shadow: def.far > 60 }]], 32);
         }
         this.propP.set(kind, q);
         this.pools.push(q);
@@ -445,12 +464,12 @@ export class World {
   /** stand everything back up for another match */
   reset() {
     this.built.reset();
-    for (const q of this.bare.splice(0)) (q.inst.on = true), q.pool.items.push(q.inst), (q.pool.dirty = true);
+    for (const q of this.bare.splice(0)) q.pool.back(q.inst);
     for (const p of this.props) {
       p.hp = p.max;
       if (!p.dead) continue;
       p.dead = false;
-      p.pool.items.push(p.inst);
+      p.pool.back(p.inst);
       p.pool.dirty = true;
       p.inst.on = true;
       for (const s of p.solids) this.solids.put(s);
@@ -484,17 +503,31 @@ export class World {
     const n = this.tick++;
     // a third of the pools each frame is plenty at these speeds, all of them when anything moved fast
     // laid out again only when the eye has moved enough to matter, or something in them changed
-    const f = cam.matrixWorld.elements, moved = (f[12] - this.seen[0]) ** 2 + (f[13] - this.seen[1]) ** 2 + (f[14] - this.seen[2]) ** 2 > 0.16 || f[8] * this.seen[3] + f[9] * this.seen[4] + f[10] * this.seen[5] < 0.99985 || Math.abs(cam.fov - this.seen[6]) > 0.4;
-    if (moved) (this.seen = [f[12], f[13], f[14], f[8], f[9], f[10], cam.fov]), (this.stale = 2);
+    const phases = this.thrift ? 3 : 2;
+    Pool.slack = [0.09, 0.15, 0.22][this.thrift];
+    const f = cam.matrixWorld.elements, moved = (f[12] - this.seen[0]) ** 2 + (f[13] - this.seen[1]) ** 2 + (f[14] - this.seen[2]) ** 2 > [0.36, 0.8, 1.4][this.thrift] || f[8] * this.seen[3] + f[9] * this.seen[4] + f[10] * this.seen[5] < [0.9992, 0.9975, 0.995][this.thrift] || Math.abs(cam.fov - this.seen[6]) > 0.4;
+    if (moved) (this.seen = [f[12], f[13], f[14], f[8], f[9], f[10], cam.fov]), (this.stale = phases);
     const go = this.stale > 0;
     if (go) this.stale--;
     this.pools.forEach((p, i) => {
-      if (p.dirty || (go && (i + n) % 2 === 0) || this.force) p.update(cam.position, this.frustum.planes, this.q.dist, this.sun.castShadow ? 40 : 0);
+      if (p.dirty || (go && (i + n) % phases === 0) || this.force) p.update(cam.position, this.frustum.planes, this.q.dist * (p.reach < 200 ? 1 - this.thrift * 0.16 : 1), this.sun.castShadow ? 40 : 0);
     });
+    this.still.sift();
     this.force = false;
     void dt;
   }
   force = true;
+  /** what near things wear while something is cut away between the eye and its owner: only then is anything drawn the dearer way */
+  open!: THREE.Material;
+  private wide = false;
+  part(on: boolean) {
+    if (on === this.wide) return;
+    this.wide = on;
+    if (on) Pool.wear.set(this.paint, this.open); else Pool.wear.clear();
+    for (const p of this.pools) p.dress();
+  }
+  /** how hard the processor is pressed (game.ts): 0 not at all, 1 and 2 more and more */
+  thrift = 0;
   /** what stands on or hangs from each of the villages' own pieces */
   private held = new Map<string, Prop[]>();
   private seen = [0, 0, 0, 0, 0, 0, 0];
