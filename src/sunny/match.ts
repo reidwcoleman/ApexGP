@@ -1,4 +1,4 @@
-import { BOTS, CHILLI, GUNS, MODES, PERKS, PRIMARIES, SPOON, cleanLook, type GunId, type Level, type Look, type ModeId, type Perk, type V3 } from './data.ts';
+import { BOTS, CHILLI, EDGE, GUNS, MODES, PERKS, PLAIN, PRIMARIES, SPOON, cleanLook, type GunId, type Level, type Look, type ModeId, type Perk, type Rules, type V3 } from './data.ts';
 import { MAPS, triangles, type Ladder, type MapDef, type MapId } from './maps.ts';
 import { Nav, type Packed } from './nav.ts';
 import { Solid } from './solid.ts';
@@ -13,18 +13,18 @@ export interface Actor {
   id: number; name: string; bot: boolean; team: number; look: Look; x: number; y: number; z: number; vx: number; vy: number; vz: number; yaw: number; pitch: number;
   ground: boolean; hp: number; state: State; t: number; safe: number; gun: GunId; next: GunId; slot: 0 | 1; ammo: [number, number][]; reload: number; cool: number; bloom: number; chillies: number; bonk: number;
   aim: boolean; queue: number; kills: number; deaths: number; score: number; streak: number; hurtAt: number; by: number; air: number; hopped: number; stick: number; ago: number;
-  /** on a ladder; asked to come back; hands: seconds of quick ones left; twice: crumbs count double */ climb: boolean; go: boolean; hands: number; twice: boolean;
+  /** on a ladder; asked to come back; hands: seconds of quick ones left; twice: crumbs count double; mash: its shots do */ climb: boolean; go: boolean; hands: number; twice: boolean; mash: boolean;
   past: { t: number; x: number; y: number; z: number }[];
 }
 export type Ev =
   | { t: 'shot'; id: number; g: GunId; o: V3; ends: V3[]; on: number[] } | { t: 'throw'; id: number; n: number; what: 'jam' | 'chilli'; p: V3; v: V3 } | { t: 'boom'; n: number; what: 'jam' | 'chilli'; p: V3 }
-  | { t: 'hurt'; id: number; by: number; dmg: number; crown: boolean; hp: number; p: V3 } | { t: 'crack'; id: number; by: number; how: string; p: V3; far: number } | { t: 'perk'; id: number; what: Perk; streak: number }
+  | { t: 'hurt'; id: number; by: number; dmg: number; mid: boolean; hp: number; p: V3 } | { t: 'crack'; id: number; by: number; how: string; p: V3; far: number } | { t: 'perk'; id: number; what: Perk; streak: number }
   | { t: 'spawn'; id: number; p: V3; yaw: number; gun: GunId } | { t: 'pick'; n: number; id: number; back: number } | { t: 'bonk'; id: number } | { t: 'shove'; id: number; v: V3 }
   | { t: 'score'; team: [number, number]; who: [number, number, number, number][] } | { t: 'round'; won: number } | { t: 'who'; id: number; name: string; bot: boolean; team: number; look: Look }
-  | { t: 'pan'; id: number; got: boolean } | { t: 'nest'; n: number; team: number };
+  | { t: 'pan'; id: number; got: boolean } | { t: 'nest'; n: number; team: number } | { t: 'rules'; r: Rules } | { t: 'say'; id: number; n: number };
 export interface Item { what: 'tin' | 'hot'; p: V3; back: number }
 export interface Flying { n: number; id: number; what: 'jam' | 'chilli'; x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number }
-export const R = 0.42, TALL = 1.16, EYE = 0.86;
+export const R = 0.42, TALL = 1.3, EYE = 0.92;
 const RUN = 6.8, JUMP = 7.6, G = 16.5, CLIMB = 5.2;
 /** seconds from cracked to being let back in */
 export const REST = 2.5;
@@ -39,7 +39,7 @@ export function ground(id: MapId, kit: Record<string, number[]>, navs?: Partial<
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /** one egg's movement for a moment. The same for the player, the bots and a friend's own browser */
-export function step(g: Ground, a: Actor, i: Input, dt: number, on?: (what: 'jump' | 'land', n: number) => void) {
+export function step(g: Ground, a: Actor, i: Input, dt: number, on?: (what: 'jump' | 'land', n: number) => void, pull = 1) {
   const gun = GUNS[a.slot ? 'snapper' : a.gun], v = RUN * gun.walk * (i.aim ? 0.62 : 1) * (a.stick > 0 ? 0.5 : 1);
   a.stick = Math.max(0, a.stick - dt);
   let l = Math.hypot(i.mx, i.mz);
@@ -57,7 +57,7 @@ export function step(g: Ground, a: Actor, i: Input, dt: number, on?: (what: 'jum
     if (i.jump && a.climb && a.y > L.y0 + 0.5 && p < 0.5) { a.vx = -L.dx * 5; a.vz = -L.dz * 5; a.vy = JUMP * 0.7; a.hopped = 0.35; a.climb = false; on?.('jump', 0); }
     else { a.climb = true; a.ground = false; a.vy = Math.abs(p) > 0.2 ? CLIMB * p * (a.y > L.y1 - 0.15 ? 0.7 : 1) : 0; if (p < 0.2) { const d = a.vx * L.dx + a.vz * L.dz; a.vx -= d * L.dx; a.vz -= d * L.dz; } }
   } else a.climb = false;
-  if (!a.climb) a.vy = Math.max(-34, a.vy - G * dt);
+  if (!a.climb) a.vy = Math.max(-34, a.vy - G * pull * dt);
   const n = Math.max(1, Math.ceil((Math.hypot(a.vx, a.vy, a.vz) * dt) / 0.2)), h = dt / n, was = a.ground, fell = a.vy;
   let ground = false;
   for (let q = 0; q < n; q++) {
@@ -115,7 +115,7 @@ export class Match {
   /** the nest to hold: which, how far it is claimed (0 to 1), by whom, and who is on it now (-2: both sides) */
   nest = { n: 0, f: 0, team: -1, on: -1 };
   /** a guest's copy: what happens is told to it, not decided here */
-  copy = false; rnd: () => number; private readonly brains = new Map<number, Brain>(); private count = 0;
+  copy = false; rules: Rules = { ...PLAIN }; rnd: () => number; private readonly brains = new Map<number, Brain>(); private count = 0;
   constructor(g: Ground, mode: ModeId, level: Level, rnd: () => number = Math.random) {
     this.g = g; this.mode = mode; this.level = level; this.rnd = rnd;
     this.items = [...g.map.tins.map((p) => ({ what: 'tin' as const, p, back: 0 })), ...g.map.hots.map((p) => ({ what: 'hot' as const, p, back: 0 }))];
@@ -124,7 +124,7 @@ export class Match {
   }
   get teams() { return MODES[this.mode].teams; }
   add(name: string, bot: boolean, team = 0, look?: Partial<Look>, gun: GunId = 'spudder'): Actor {
-    const a: Actor = { id: this.actors.length, name, bot, team, look: cleanLook(look), x: 0, y: -50, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, ground: false, hp: 100, state: 'out', t: 0, safe: 0, gun, next: gun, slot: 0, ammo: [[0, 0], [0, 0]], reload: 0, cool: 0, bloom: 0, chillies: CHILLI.carry, bonk: 0, aim: false, queue: 0, kills: 0, deaths: 0, score: 0, streak: 0, hurtAt: -99, by: -1, air: 0, hopped: 0, stick: 0, ago: 0, climb: false, go: false, hands: 0, twice: false, past: [] };
+    const a: Actor = { id: this.actors.length, name, bot, team, look: cleanLook(look), x: 0, y: -50, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, pitch: 0, ground: false, hp: 100, state: 'out', t: 0, safe: 0, gun, next: gun, slot: 0, ammo: [[0, 0], [0, 0]], reload: 0, cool: 0, bloom: 0, chillies: CHILLI.carry, bonk: 0, aim: false, queue: 0, kills: 0, deaths: 0, score: 0, streak: 0, hurtAt: -99, by: -1, air: 0, hopped: 0, stick: 0, ago: 0, climb: false, go: false, hands: 0, twice: false, mash: false, past: [] };
     this.actors.push(a);
     if (bot) this.brains.set(a.id, new Brain(this, a));
     return a;
@@ -155,14 +155,27 @@ export class Match {
       for (const q of this.actors) { if (q === a || q.state === 'out') continue; const d = Math.hypot(q.x - c.x, (q.y - c.y) * 1.5, q.z - c.z); if (this.foes(a, q)) { s -= Math.max(0, 16 - d) * 2; if (d < 34 && this.g.solid.sees({ x: c.x, y: c.y + EYE, z: c.z }, this.eye(q))) s -= 9; } else if (d < 2) s -= 30; else if (d < 14) s += 2; }
       if (s > bs) { bs = s; n = c; }
     }
-    a.gun = a.next;
+    a.gun = a.next = this.allowed(a.next);
     this.put(a, { x: n.x, y: n.y + 0.05, z: n.z }, Math.atan2(n.x, n.z));
     this.emit({ t: 'spawn', id: a.id, p: { x: a.x, y: a.y, z: a.z }, yaw: a.yaw, gun: a.gun });
   }
   put(a: Actor, p: V3, yaw: number) {
     const g = GUNS[a.gun], s = GUNS.snapper;
-    Object.assign(a, { x: p.x, y: p.y, z: p.z, vx: 0, vy: 0, vz: 0, yaw, pitch: 0, hp: 100, state: 'egg', t: 0, safe: 2, slot: 0, ammo: [[g.mag, g.spare], [s.mag, s.spare]], reload: 0, cool: 0.2, bloom: 0, chillies: CHILLI.carry, queue: 0, streak: 0, stick: 0, climb: false, go: false, hands: 0, twice: false, past: [], hurtAt: -99, ground: false });
+    Object.assign(a, { x: p.x, y: p.y, z: p.z, vx: 0, vy: 0, vz: 0, yaw, pitch: 0, hp: 100, state: 'egg', t: 0, safe: 2, slot: 0, ammo: [[g.mag, g.spare], [s.mag, s.spare]], reload: 0, cool: 0.2, bloom: 0, chillies: CHILLI.carry, queue: 0, streak: 0, stick: 0, climb: false, go: false, hands: 0, twice: false, mash: false, past: [], hurtAt: -99, ground: false });
   }
+  /** this gun, or the first that the rules let through */
+  allowed(g: GunId): GunId { const ok = (q: GunId) => !!(this.rules.guns & (1 << PRIMARIES.indexOf(q))); return ok(g) ? g : (this.brains.size && PRIMARIES.filter(ok)[Math.floor(this.rnd() * PRIMARIES.filter(ok).length)]) || PRIMARIES.find(ok)!; }
+  /** other rules from now on; whoever holds a gun that is not allowed any more gets another */
+  rule(r: Rules) { this.rules = r; this.emit({ t: 'rules', r }); for (const a of this.actors) if (a.state === 'egg' && this.allowed(a.gun) !== a.gun) this.spawn(a); }
+  /** over to the other side: a bot there takes one's place. False when there is no room */
+  cross(a: Actor): boolean {
+    if (!this.teams) return false;
+    const to = 1 - a.team, b = this.actors.find((q) => q.bot && q.team === to), n = (t: number) => this.actors.filter((q) => q.team === t).length;
+    if (!b && n(to) >= n(a.team)) return false;
+    for (const q of b ? [a, b] : [a]) { if (this.pan.by === q.id) this.drop(q, false); q.team = q === a ? to : 1 - to; q.streak = 0; this.who(q); if (q.state === 'egg') this.spawn(q); }
+    this.tally(); return true;
+  }
+  say(a: Actor, n: number) { this.emit({ t: 'say', id: a.id, n }); }
   gun(a: Actor) { return GUNS[a.slot ? 'snapper' : a.gun]; }
   eye(a: Actor): V3 { return { x: a.x, y: a.y + EYE, z: a.z }; }
 
@@ -187,30 +200,30 @@ export class Match {
     a.bloom = Math.min(0.09, a.bloom + g.bloom);
     return { o: this.eye(a), d };
   }
-  /** where a line first meets an egg, in units, and how high up it */
+  /** where a line first meets an egg, in units, and how far from its middle it goes through (0: right through, 1: only just) */
   private meets(q: Actor, o: V3, d: V3, at: V3) {
-    const r = 0.48, h = TALL / 2 + 0.03, x = (o.x - at.x) / r, y = (o.y - at.y - h) / h, z = (o.z - at.z) / r, X = d.x / r, Y = d.y / h, Z = d.z / r, a = X * X + Y * Y + Z * Z, b = x * X + y * Y + z * Z, c = x * x + y * y + z * z - 1, D = b * b - a * c;
+    const r = 0.48, h = TALL / 2 + 0.03, x = (o.x - at.x) / r, y = (o.y - at.y - h) / h, z = (o.z - at.z) / r, X = d.x / r, Y = d.y / h, Z = d.z / r, a = X * X + Y * Y + Z * Z, b = x * X + y * Y + z * Z, l = x * x + y * y + z * z, D = b * b - a * (l - 1);
     if (D < 0) return null;
     const t = (-b - Math.sqrt(D)) / a;
-    return t > 0 ? { t, high: (o.y + d.y * t - at.y) / (h * 2) } : null;
+    return t > 0 ? { t, off: Math.sqrt(Math.max(0, l - (b * b) / a)) } : null;
   }
   /** a shot that was fired is worked out; `seen`: the time the shooter was looking at */
   fired(a: Actor, o: V3, dirs: V3[], seen = this.time, id: GunId = a.slot ? 'snapper' : a.gun) {
     const g = GUNS[id];
     if (g.lob) { const d = dirs[0]; this.toss(a, 'jam', { x: o.x + d.x * 0.6, y: o.y - 0.12 + d.y * 0.6, z: o.z + d.z * 0.6 }, { x: d.x * g.lob.v, y: d.y * g.lob.v + g.lob.up, z: d.z * g.lob.v }); this.emit({ t: 'shot', id: a.id, g: id, o, ends: [], on: [] }); return; }
-    const ends: V3[] = [], on: number[] = [], sum = new Map<Actor, { n: number; crown: boolean; p: V3 }>();
+    const ends: V3[] = [], on: number[] = [], sum = new Map<Actor, { n: number; mid: boolean; p: V3 }>();
     for (const d of dirs) {
       const w = this.g.solid.ray(o.x, o.y, o.z, d.x, d.y, d.z, 160);
-      let t = w ? w.d : 160, who: Actor | null = null, high = 0;
-      for (const q of this.actors) { if (q === a || q.state === 'out') continue; const h = this.meets(q, o, d, this.was(q, seen)); if (h && h.t < t) { t = h.t; who = q; high = h.high; } }
+      let t = w ? w.d : 160, who: Actor | null = null, off = 0;
+      for (const q of this.actors) { if (q === a || q.state === 'out') continue; const h = this.meets(q, o, d, this.was(q, seen)); if (h && h.t < t) { t = h.t; who = q; off = h.off; } }
       const p = { x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t };
       ends.push(p); on.push(who ? who.id : w && Math.abs(p.x) < this.g.map.w / 2 - 0.35 && Math.abs(p.z) < this.g.map.d / 2 - 0.35 ? -1 : -2);
       if (!who || !this.foes(a, who)) continue;
-      const crown = high > 0.72, k = t <= g.near ? 1 : t >= g.fade ? g.far : 1 - ((t - g.near) / (g.fade - g.near)) * (1 - g.far), s = sum.get(who) ?? { n: 0, crown: false, p };
-      s.n += g.dmg * k * (crown ? g.crown : 1); s.crown ||= crown; sum.set(who, s);
+      const mid = off < 0.36, k = t <= g.near ? 1 : t >= g.fade ? g.far : 1 - ((t - g.near) / (g.fade - g.near)) * (1 - g.far), s = sum.get(who) ?? { n: 0, mid: false, p };
+      s.n += g.dmg * k * (mid || g.pellets > 1 ? 1 : 1 - ((off - 0.36) / 0.64) * (1 - EDGE)); s.mid ||= mid; sum.set(who, s);
     }
     this.emit({ t: 'shot', id: a.id, g: id, o, ends, on });
-    for (const [q, s] of sum) this.hurt(q, a, s.n, s.crown, id, s.p);
+    for (const [q, s] of sum) this.hurt(q, a, s.n, s.mid && g.pellets === 1, id, s.p);
   }
   private was(q: Actor, t: number): V3 {
     if (t >= this.time - 0.02 || !q.past.length) return q;
@@ -249,26 +262,26 @@ export class Match {
     if (best) { this.shove(best, { x: -Math.sin(a.yaw) * 6, y: 3.5, z: -Math.cos(a.yaw) * 6 }); this.hurt(best, a, SPOON.dmg, false, 'spoon', { x: best.x, y: best.y + 0.7, z: best.z }); }
     return true;
   }
-  hurt(q: Actor, by: Actor | null, dmg: number, crown: boolean, how: string, p: V3) {
+  hurt(q: Actor, by: Actor | null, dmg: number, mid: boolean, how: string, p: V3) {
     if (q.state === 'out' || q.safe > 0) return;
-    dmg = Math.round(dmg);
+    dmg = Math.round(dmg * this.rules.dmg * (by?.mash ? 2 : 1));
     q.hp -= dmg; q.hurtAt = this.time; if (by) q.by = by.id;
-    this.emit({ t: 'hurt', id: q.id, by: by?.id ?? -1, dmg, crown, hp: Math.max(0, q.hp), p });
+    this.emit({ t: 'hurt', id: q.id, by: by?.id ?? -1, dmg, mid, hp: Math.max(0, q.hp), p });
     if (q.hp <= 0) this.crack(q, by, how);
   }
   private crack(q: Actor, by: Actor | null, how: string) {
     by ??= this.time - q.hurtAt < 5 && q.by >= 0 && q.by !== q.id ? this.actors[q.by] : null;
-    const had = this.pan.by === q.id; q.hp = 0; q.deaths++; q.reload = 0; q.queue = 0; q.aim = q.climb = q.go = false; q.hands = 0; q.state = 'out'; q.t = REST;
+    const had = this.pan.by === q.id; q.hp = 0; q.deaths++; q.reload = 0; q.queue = 0; q.aim = q.climb = q.go = false; q.hands = 0; q.mash = false; q.state = 'out'; q.t = REST;
     this.emit({ t: 'crack', id: q.id, by: by?.id ?? -1, how, p: { x: q.x, y: q.y, z: q.z }, far: by ? Math.hypot(by.x - q.x, by.y - q.y, by.z - q.z) : 0 });
     if (by) {
       by.kills++; by.streak++; by.score += 100;
-      if (by.streak % 5 === 0) { const w = PERKS[(by.streak / 5 - 1) % PERKS.length].id; this.perk(by, w); this.emit({ t: 'perk', id: by.id, what: w, streak: by.streak }); }
+      if (by.streak % 5 === 0 && by.state === 'egg') { const w = PERKS[(by.streak / 5 - 1) % PERKS.length].id; this.perk(by, w); this.emit({ t: 'perk', id: by.id, what: w, streak: by.streak }); }
       if (this.mode === 'teams' || (this.mode === 'pan' && this.pan.by >= 0 && !had && this.actors[this.pan.by].team === by.team)) this.point(by.team);
     }
     if (had) this.drop(q, how === 'fall');
     this.tally();
   }
-  perk(a: Actor, w: Perk) { if (w === 'shell') a.hp = Math.min(200, a.hp + 100); else if (w === 'hands') a.hands = 20; else a.twice = true; }
+  perk(a: Actor, w: Perk) { if (w === 'shell') a.hp = Math.min(200, a.hp + 100); else if (w === 'mash') a.mash = true; else if (w === 'full') { const g = GUNS[a.gun], s = GUNS.snapper; a.ammo = [[g.mag, g.spare], [s.mag, s.spare]]; a.reload = 0; a.chillies = CHILLI.most; } else if (w === 'hands') a.hands = 20; else a.twice = true; }
   private drop(q: Actor, home: boolean) { const P = this.pan, M = this.g.map.pan; P.by = -1; P.t = home ? 0 : 15; const f = this.g.solid.floor(q.x, q.y, q.z, 0.5, 20); if (home || f < -1) Object.assign(P, M); else Object.assign(P, { x: q.x, y: f, z: q.z }); this.emit({ t: 'pan', id: q.id, got: false }); }
   tally() { this.emit({ t: 'score', team: [...this.team], who: this.actors.map((a) => [a.kills, a.deaths, a.score, a.streak]) }); }
   /** a point; enough of them and the round is won, and the next begins at once */
@@ -278,7 +291,7 @@ export class Match {
 
   move(a: Actor, i: Input, dt: number) {
     if (a.state === 'out') return;
-    step(this.g, a, i, dt);
+    step(this.g, a, i, dt, undefined, this.rules.pull);
   }
   /** everything but the player's own movement (`mine`), which the game has already done */
   tick(dt: number, mine: Actor | null) {
@@ -299,7 +312,7 @@ export class Match {
     if (a.state === 'out') { if ((a.t -= dt) <= 0 && (a.bot || a.go)) this.spawn(a); return; }
     if (a.y < -7) return this.crack(a, null, 'fall');
     if (a.ground) for (const j of this.jam) if (Math.hypot(a.x - j.p.x, a.z - j.p.z) < 1.5 && Math.abs(a.y - j.p.y) < 1) a.stick = 0.25;
-    if (this.time - a.hurtAt > 4 && a.hp < 100) a.hp = Math.min(100, a.hp + dt * 12);
+    if (this.time - a.hurtAt > 4 && a.hp < 100) a.hp = Math.min(100, a.hp + dt * 12 * this.rules.heal);
     this.items.forEach((i, n) => {
       if (i.back > 0 || Math.hypot(a.x - i.p.x, a.z - i.p.z) > 1 || Math.abs(a.y - i.p.y) > 1.2) return;
       const m = a.ammo[0], g = GUNS[a.gun];

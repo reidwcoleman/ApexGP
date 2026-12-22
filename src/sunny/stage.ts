@@ -5,11 +5,12 @@ import { get, glassy, loadPack, merge, toy, type Model, type Placed, type Toy } 
 import type { MapDef, Put } from './maps.ts';
 
 const rnd = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
-/** rays of yellow, for behind the menu's egg */
+/** a morning sky with the sun coming up behind it, for behind the menu's egg */
 function sunny() {
-  const c = document.createElement('canvas'); c.width = 1600; c.height = 900; const g = c.getContext('2d')!; g.fillStyle = '#ffc21f'; g.fillRect(0, 0, 1600, 900); g.fillStyle = '#ffcd45';
-  for (let i = 0; i < 18; i++) { const a = (i / 18) * Math.PI * 2 + 0.1; g.beginPath(); g.moveTo(800, 410); g.arc(800, 410, 1400, a, a + Math.PI / 18); g.fill(); }
-  const q = g.createRadialGradient(800, 410, 60, 800, 410, 620); q.addColorStop(0, 'rgba(255,250,224,.95)'); q.addColorStop(0.45, 'rgba(255,238,170,.55)'); q.addColorStop(1, 'rgba(255,214,90,0)'); g.fillStyle = q; g.fillRect(0, 0, 1600, 900);
+  const c = document.createElement('canvas'); c.width = 1600; c.height = 900; const g = c.getContext('2d')!, q = g.createLinearGradient(0, 0, 0, 900); q.addColorStop(0, '#2487d8'); q.addColorStop(0.55, '#74c3f3'); q.addColorStop(1, '#d6f1ff'); g.fillStyle = q; g.fillRect(0, 0, 1600, 900);
+  g.fillStyle = 'rgba(255,255,255,.1)'; for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2 + 0.1; g.beginPath(); g.moveTo(800, 400); g.arc(800, 400, 1400, a, a + Math.PI / 16); g.fill(); }
+  const s = g.createRadialGradient(800, 400, 40, 800, 400, 560); s.addColorStop(0, 'rgba(255,252,220,.95)'); s.addColorStop(0.42, 'rgba(255,240,180,.5)'); s.addColorStop(1, 'rgba(255,240,180,0)'); g.fillStyle = s; g.fillRect(0, 0, 1600, 900);
+  for (const [x, y, k] of [[130, 610, 1.5], [420, 700, 1.1], [1190, 690, 1.2], [1490, 590, 1.6], [330, 170, 0.6], [1130, 130, 0.7], [800, 800, 1.7]]) for (const [col, up] of [['#b9e0f8', 10], ['#ffffff', 0]] as [string, number][]) { g.fillStyle = col; g.beginPath(); for (let j = 0; j < 7; j++) { const X = x + (j / 6 - 0.5) * 230 * k, R = (62 * (1 - Math.abs(j / 6 - 0.45)) + rnd(j + x) * 16) * k; g.moveTo(X + R, y + up); g.ellipse(X, y + up - R * 0.3, R, R * 0.74, 0, 0, 7); } g.fill(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 /** The picture: the sky, the place and what lies outside its walls, the light, and what is done to the frame at the end. */
@@ -29,7 +30,7 @@ export class Stage {
       this.composer = new EffectComposer(this.r, { frameBufferType: THREE.HalfFloatType });
       this.composer.addPass(new RenderPass(this.scene, this.cam));
       this.ao = new N8AOPostPass(this.scene, this.cam, 1, 1);
-      Object.assign(this.ao.configuration, { aoRadius: 1.5, distanceFalloff: 0.7, intensity: 0.9, halfRes: true, gammaCorrection: false, color: new THREE.Color(0.12, 0.05, 0.03) });
+      Object.assign(this.ao.configuration, { aoRadius: 1.5, distanceFalloff: 0.7, intensity: 1.15, halfRes: true, gammaCorrection: false, color: new THREE.Color(0.12, 0.05, 0.03) });
       this.ao.setQualityMode(tier > 1 ? 'Medium' : 'Performance');
       this.composer.addPass(this.ao);
       this.composer.addPass(new EffectPass(this.cam, new BloomEffect({ intensity: 0.45, luminanceThreshold: 1.05, luminanceSmoothing: 0.4, mipmapBlur: true, radius: 0.65 }), new ToneMappingEffect({ mode: ToneMappingMode.NEUTRAL }), new VignetteEffect({ darkness: 0.3, offset: 0.32 })));
@@ -50,30 +51,42 @@ export class Stage {
     let t = this.skies.get(m.id); if (t) return t;
     const W = 2048, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d')!, q = g.createLinearGradient(0, 0, 0, H), S = m.sky;
     q.addColorStop(0, S.top); q.addColorStop(0.36, S.mid); q.addColorStop(0.5, S.low); q.addColorStop(0.53, m.fog); q.addColorStop(1, m.fog); g.fillStyle = q; g.fillRect(0, 0, W, H);
+    if (S.stars) this.moons(g, m, W, H);
+    if (S.stars) { for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(255,255,${220 + Math.floor(rnd(i) * 35)},${0.35 + rnd(i + 7) * 0.65})`; const y = rnd(i + 40) * H * 0.5, z = 0.7 + rnd(i + 90) ** 5 * 2.6; g.beginPath(); g.ellipse(rnd(i + 3) * W, y, z / Math.max(0.3, Math.sin((y / H) * Math.PI)), z, 0, 0, 7); g.fill(); } }
     const d = m.sun.dir, l = Math.hypot(...d), sx = (Math.atan2(d[2], d[0]) / (Math.PI * 2) + 0.5) * W, sy = (0.5 - Math.asin(d[1] / l) / Math.PI) * H;
-    for (const o of [-W, 0, W]) { const r = g.createRadialGradient(sx + o, sy, 0, sx + o, sy, 260); r.addColorStop(0, 'rgba(255,255,240,1)'); r.addColorStop(0.09, 'rgba(255,252,225,.95)'); r.addColorStop(0.13, 'rgba(255,240,200,.35)'); r.addColorStop(1, 'rgba(255,240,200,0)'); g.fillStyle = r; g.fillRect(sx + o - 260, sy - 260, 520, 520); }
-    for (let i = 0; i < 26; i++) {
+    if (!S.stars) for (const o of [-W, 0, W]) { const r = g.createRadialGradient(sx + o, sy, 0, sx + o, sy, 260); r.addColorStop(0, 'rgba(255,255,240,1)'); r.addColorStop(0.09, 'rgba(255,252,225,.95)'); r.addColorStop(0.13, 'rgba(255,240,200,.35)'); r.addColorStop(1, 'rgba(255,240,200,0)'); g.fillStyle = r; g.fillRect(sx + o - 260, sy - 260, 520, 520); }
+    for (let i = 0; i < (S.stars ? 0 : 19); i++) {
       const x = ((i * 0.618) % 1) * W, y = H * (0.3 + rnd(i + 4) * 0.17), w = 45 + rnd(i) * 95, far = (y / H - 0.3) / 0.17, k = 1 - far * 0.45;
       for (const o of [-W, 0, W]) for (const [col, up] of [[m.fog, 9], [S.cloud, 0]] as [string, number][]) { g.fillStyle = col; g.globalAlpha = up ? 0.75 : 0.95; g.beginPath(); for (let j = 0; j < 7; j++) { const X = x + o + (j / 6 - 0.5) * w * 1.7 * k, R = (w * 0.3 * (1 - Math.abs(j / 6 - 0.45)) + rnd(i * 9 + j) * w * 0.12) * k; g.moveTo(X + R, y + up); g.ellipse(X, y + up - R * 0.3, R, R * 0.72, 0, 0, 7); } g.fill(); }
       g.globalAlpha = 1;
     }
     t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping; this.skies.set(m.id, t); return t;
   }
+  /** what hangs in the sky at night: over the cheese the earth, over the roofs a big moon */
+  private moons(g: CanvasRenderingContext2D, m: MapDef, W: number, H: number) {
+    const x = W * 0.3, y = H * 0.31, R = 74, earth = m.theme === 'moon'; g.save(); const h = g.createRadialGradient(x, y, R, x, y, R * 2.4); h.addColorStop(0, earth ? 'rgba(130,190,255,.45)' : 'rgba(255,244,200,.45)'); h.addColorStop(1, 'rgba(130,190,255,0)'); g.fillStyle = h; g.fillRect(x - R * 3, y - R * 3, R * 6, R * 6);
+    g.beginPath(); g.arc(x, y, R, 0, 7); g.clip(); g.fillStyle = earth ? '#3b8fe6' : '#fff3c8'; g.fillRect(x - R, y - R, R * 2, R * 2); g.fillStyle = earth ? '#58b868' : '#ecd99c'; for (let i = 0; i < 9; i++) { g.beginPath(); g.ellipse(x + (rnd(i) - 0.5) * R * 1.8, y + (rnd(i + 9) - 0.5) * R * 1.8, R * (0.1 + rnd(i + 5) * 0.28), R * (0.08 + rnd(i + 2) * 0.2), i, 0, 7); g.fill(); }
+    if (earth) { g.fillStyle = 'rgba(255,255,255,.85)'; for (let i = 0; i < 7; i++) { g.beginPath(); g.ellipse(x + (rnd(i + 30) - 0.5) * R * 1.7, y + (rnd(i + 60) - 0.5) * R * 1.8, R * 0.34, R * 0.06, 0.2, 0, 7); g.fill(); } }
+    g.fillStyle = 'rgba(10,14,50,.35)'; g.beginPath(); g.rect(x - R, y - R, R * 2, R * 2); g.arc(x - R * 0.35, y - R * 0.25, R * 1.12, 0, 7, true); g.fill(); g.restore();
+  }
   private warm: THREE.Texture | null = null;
-  /** nothing but an egg and a warm yellow behind it: the menu */
+  private dawn: THREE.Texture | null = null;
+  /** what shiny things reflect in the menu and its little pictures */
+  private glow() { if (this.lite) return null; return (this.dawn ??= (() => { const s = new THREE.Scene(), b = (c: string, k: number, x: number, y: number, z: number, w: number) => { const o = new THREE.Mesh(new THREE.SphereGeometry(w, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide })); o.position.set(x, y, z); s.add(o); }; b('#cfe6f7', 1, 0, 0, 0, 40); b('#fff4d8', 5, 9, 14, 12, 6); b('#ffffff', 3, -14, 6, 10, 5); b('#5f8fb8', 1, 0, -30, 0, 22); return this.pm.fromScene(s, 0.03).texture; })()); }
+  /** nothing but an egg and the morning behind it: the menu */
   studio(on: boolean) {
     this.world.visible = !on; this.stale = 3; const m = this.map;
-    if (on) { this.scene.background = (this.warm ??= sunny()); this.scene.backgroundIntensity = 1; this.scene.fog = null; this.scene.environmentIntensity = 0.9; this.sun.position.set(3, 6.5, 6); this.sun.target.position.set(0, 0.5, 0); this.sun.color.set('#fff3dc'); this.sun.intensity = 2.7; this.fill.color.set('#fff6e0'); this.fill.groundColor.set('#ffb52e'); this.fill.intensity = this.lite ? 2.6 : 1.7; Object.assign(this.sun.shadow.camera, { left: -2.5, right: 2.5, top: 2.5, bottom: -2.5, near: 1, far: 20 }); this.sun.shadow.camera.updateProjectionMatrix(); }
+    if (on) { this.scene.background = (this.warm ??= sunny()); this.scene.backgroundIntensity = 1; this.scene.fog = null; this.scene.environment = this.glow(); this.scene.environmentIntensity = 0.8; this.sun.position.set(3, 6.5, 6); this.sun.target.position.set(0, 0.5, 0); this.sun.color.set('#fff3dc'); this.sun.intensity = 2.7; this.fill.color.set('#eef8ff'); this.fill.groundColor.set('#8fc4e8'); this.fill.intensity = this.lite ? 2.6 : 1.7; Object.assign(this.sun.shadow.camera, { left: -2.5, right: 2.5, top: 2.5, bottom: -2.5, near: 1, far: 20 }); this.sun.shadow.camera.updateProjectionMatrix(); }
     else if (m) this.light(m);
   }
   private light(m: MapDef) {
     const tex = this.heaven(m), s = m.sun, d = new THREE.Vector3(...s.dir).normalize();
     this.scene.background = tex; this.scene.backgroundIntensity = 1;
-    if (!this.lite) { let e = this.envs.get(m.id); if (!e) this.envs.set(m.id, (e = this.pm.fromEquirectangular(tex).texture)); this.scene.environment = e; this.scene.environmentIntensity = 0.62; }
-    this.sun.position.copy(d).multiplyScalar(90).add(new THREE.Vector3(0, 4, 0)); this.sun.target.position.set(0, 4, 0); this.sun.color.set(s.color); this.sun.intensity = s.power * (this.lite ? 0.95 : 1);
+    if (!this.lite) { let e = this.envs.get(m.id); if (!e) this.envs.set(m.id, (e = this.pm.fromEquirectangular(tex).texture)); this.scene.environment = e; this.scene.environmentIntensity = 0.5; }
+    this.sun.position.copy(d).multiplyScalar(90).add(new THREE.Vector3(0, 4, 0)); this.sun.target.position.set(0, 4, 0); this.sun.color.set(s.color); this.sun.intensity = s.power * (this.lite ? 1.02 : 1.12);
     const c = this.sun.shadow.camera, e = Math.hypot(m.w, m.d) / 2 + 2; Object.assign(c, { left: -e, right: e, top: e * 0.86, bottom: -e * 0.86, near: 5, far: 180 }); c.updateProjectionMatrix();
-    this.fill.color.set(s.sky); this.fill.groundColor.set(s.ground); this.fill.intensity = s.fill * (this.lite ? 2.7 : 1.75);
-    this.scene.fog = new THREE.Fog(m.fog, 55, 330); this.stale = 3;
+    this.fill.color.set(s.sky); this.fill.groundColor.set(s.ground); this.fill.intensity = s.fill * (this.lite ? 2.3 : 1.36);
+    this.scene.fog = new THREE.Fog(m.fog, 90, 420); this.stale = 3;
   }
   async build(m: MapDef) {
     if (this.map === m) return;
@@ -95,9 +108,9 @@ export class Stage {
     const g = new THREE.PlaneGeometry(m.w, m.d).rotateX(-Math.PI / 2), top = new THREE.Mesh(g, toy(this.lite, { map: this.top(m, lit), vertex: false, rough: 0.95 })); top.receiveShadow = true; this.world.add(top);
     const disc = (r: number, y: number, col: string, rough = 0.95) => { const o = new THREE.Mesh(new THREE.CircleGeometry(r, 48).rotateX(-Math.PI / 2), toy(this.lite, { vertex: false, color: col, rough })); o.position.y = y; this.world.add(o); };
     const e = Math.hypot(m.w, m.d) / 2;
-    if (m.id === 'castle') { disc(e + 16, -0.05, '#f3d79c'); disc(e + 19, -0.12, '#dff3f0'); disc(400, -0.2, '#3fb4cf', 0.25); }
-    else if (m.id === 'docks') disc(400, -0.6, '#3c8fc0', 0.22);
-    else disc(400, -0.05, m.id === 'roofs' ? '#a08a94' : '#7fb35c');
+    if (m.theme === 'sand') { disc(e + 16, -0.05, '#f3d79c'); disc(e + 19, -0.12, '#dff3f0'); disc(400, -0.2, '#3fb4cf', 0.25); }
+    else if (m.theme === 'dock') disc(400, -0.6, '#3c8fc0', 0.22);
+    else disc(400, -0.05, { brick: '#a08a94', ruin: '#7fb35c', ice: '#eaf5fc', moon: '#eab23c' }[m.theme] ?? '#7fb35c');
   }
   private top(m: MapDef, lit: Uint8Array) {
     const w = m.w, d = m.d, W = this.lite ? 1536 : 3072, H = Math.round((W * d) / w), c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -105,9 +118,11 @@ export class Stage {
     const speck = (n: number, a: string, b: string, z = 0.06) => { for (let i = 0; i < n; i++) { g.fillStyle = i % 2 ? a : b; g.fillRect(rnd(i) * W, rnd(i + 5000) * H, k * z, k * z); } };
     const patches = (n: number, a: string, r = 3) => { const clear = a.replace(/[\d.]+\)$/, '0)'); for (let i = 0; i < n; i++) blot(rnd(i + n) * W, rnd(i + 500 + n) * H, k * (1 + rnd(i + 900) * r), a, clear); };
     const flags = (n: number, cs: string[], gap: string, off = false) => { g.fillStyle = gap; g.fillRect(0, 0, W, H); const s = cell * n, q = k * 0.045; for (let y = 0; y * s < H; y++) for (let x = -1; x * s < W; x++) { g.fillStyle = cs[Math.floor(rnd(x * 7 + y * 131) * cs.length)]; g.beginPath(); g.roundRect(x * s + (off && y % 2 ? s / 2 : 0) + q, y * s + q, s - q * 2, s - q * 2, k * 0.08); g.fill(); } };
-    if (m.id === 'castle') { g.fillStyle = '#f2d69b'; g.fillRect(0, 0, W, H); patches(90, 'rgba(222,178,104,.4)'); patches(60, 'rgba(255,240,200,.5)'); g.lineWidth = k * 0.07; for (let i = 0; i < 60; i++) { g.strokeStyle = 'rgba(206,158,86,.3)'; g.beginPath(); const y = rnd(i) * H, x = rnd(i + 80) * W; for (let j = 0; j < 14; j++) g.lineTo(x + j * k * 0.35, y + Math.sin(j * 0.9 + i) * k * 0.1); g.stroke(); } speck(5000, 'rgba(190,140,70,.35)', 'rgba(255,248,220,.55)'); }
-    else if (m.id === 'roofs') { flags(0.5, ['#b9a7a3', '#c4b2ad', '#ae9c9a', '#bfada6'], '#8a7a7e', true); patches(50, 'rgba(110,80,100,.16)'); }
-    else if (m.id === 'ruins') { g.fillStyle = '#8cbd5f'; g.fillRect(0, 0, W, H); patches(90, 'rgba(180,212,110,.45)'); patches(60, 'rgba(96,146,74,.4)'); patches(26, 'rgba(196,164,110,.6)', 2.6); for (let i = 0; i < 9000; i++) { g.fillStyle = i % 2 ? 'rgba(74,116,48,.32)' : 'rgba(214,236,150,.4)'; g.fillRect(rnd(i + 3) * W, rnd(i + 6000) * H, k * 0.05, k * 0.16); } for (let i = 0; i < 120; i++) { g.fillStyle = ['#c9ccb6', '#b7bba2', '#d8dac6'][i % 3]; g.beginPath(); g.ellipse(rnd(i + 41) * W, rnd(i + 77) * H, k * (0.25 + rnd(i) * 0.5), k * (0.2 + rnd(i + 3) * 0.35), i, 0, 7); g.fill(); } }
+    if (m.theme === 'sand') { g.fillStyle = '#f2d69b'; g.fillRect(0, 0, W, H); patches(90, 'rgba(222,178,104,.4)'); patches(60, 'rgba(255,240,200,.5)'); g.lineWidth = k * 0.07; for (let i = 0; i < 60; i++) { g.strokeStyle = 'rgba(206,158,86,.3)'; g.beginPath(); const y = rnd(i) * H, x = rnd(i + 80) * W; for (let j = 0; j < 14; j++) g.lineTo(x + j * k * 0.35, y + Math.sin(j * 0.9 + i) * k * 0.1); g.stroke(); } speck(5000, 'rgba(190,140,70,.35)', 'rgba(255,248,220,.55)'); }
+    else if (m.theme === 'ice') { g.fillStyle = '#eef7fd'; g.fillRect(0, 0, W, H); patches(80, 'rgba(190,220,240,.45)'); patches(50, 'rgba(255,255,255,.8)'); for (let i = 0; i < 7; i++) { const x = rnd(i + 11) * W, y = rnd(i + 31) * H, R = k * (2 + rnd(i) * 1.6); for (const [q, c] of [[1.08, '#ffffff'], [1, '#a9dcf5'], [0.8, '#bfe7fa']] as [number, string][]) { g.fillStyle = c; g.beginPath(); for (let j = 0; j <= 24; j++) { const t = (j / 24) * Math.PI * 2, r = R * q * (1 + Math.sin(t * 3 + i) * 0.12); g.lineTo(x + Math.cos(t) * r, y + Math.sin(t) * r * 0.8); } g.fill(); } } speck(5000, 'rgba(160,200,228,.4)', 'rgba(255,255,255,.9)'); }
+    else if (m.theme === 'moon') { g.fillStyle = '#ffcf52'; g.fillRect(0, 0, W, H); patches(70, 'rgba(240,176,48,.45)'); patches(50, 'rgba(255,228,140,.5)'); for (let i = 0; i < 70; i++) { const x = rnd(i + 11) * W, y = rnd(i + 311) * H, R = k * (0.3 + rnd(i) ** 2 * 1.5); for (const [q, c, o] of [[1.16, 'rgba(255,234,160,.9)', -0.05], [1, '#e8a92e', 0], [0.82, '#f2b83c', 0.09]] as [number, string, number][]) { g.fillStyle = c; g.beginPath(); g.arc(x + R * o, y + R * o, R * q, 0, 7); g.fill(); } } }
+    else if (m.theme === 'brick') { flags(0.5, ['#b9a7a3', '#c4b2ad', '#ae9c9a', '#bfada6'], '#8a7a7e', true); patches(50, 'rgba(110,80,100,.16)'); }
+    else if (m.theme === 'ruin') { g.fillStyle = '#8cbd5f'; g.fillRect(0, 0, W, H); patches(90, 'rgba(180,212,110,.45)'); patches(60, 'rgba(96,146,74,.4)'); patches(26, 'rgba(196,164,110,.6)', 2.6); for (let i = 0; i < 9000; i++) { g.fillStyle = i % 2 ? 'rgba(74,116,48,.32)' : 'rgba(214,236,150,.4)'; g.fillRect(rnd(i + 3) * W, rnd(i + 6000) * H, k * 0.05, k * 0.16); } for (let i = 0; i < 120; i++) { g.fillStyle = ['#c9ccb6', '#b7bba2', '#d8dac6'][i % 3]; g.beginPath(); g.ellipse(rnd(i + 41) * W, rnd(i + 77) * H, k * (0.25 + rnd(i) * 0.5), k * (0.2 + rnd(i + 3) * 0.35), i, 0, 7); g.fill(); } }
     else { flags(2, ['#a9b2ba', '#b3bcc3', '#a3adb6'], '#838d97'); patches(40, 'rgba(70,84,100,.14)'); g.fillStyle = '#f2b52f'; for (const y of [0.33, 0.67]) for (let x = 0; x < W; x += k * 2.4) g.fillRect(x, H * y, k * 1.4, k * 0.16); }
     // the shade under the walls and the floors above
     const lw = Math.ceil(m.w + 4) * 2, lh = Math.ceil(m.d + 4) * 2, s = document.createElement('canvas'), sg = s.getContext('2d')!, im = sg.createImageData((s.width = lw), (s.height = lh));
@@ -128,7 +143,7 @@ export class Stage {
   /** a small picture of something, for the menus */
   shoot(o: THREE.Object3D, w: number, h: number, from: THREE.Vector3, size: number): string {
     const s = new THREE.Scene(), box = new THREE.Box3().setFromObject(o), c = box.getCenter(new THREE.Vector3()), a = w / h, cam = new THREE.OrthographicCamera((-size * a) / 2, (size * a) / 2, size / 2, -size / 2, 0.01, 30), l = new THREE.DirectionalLight(0xfff1dc, 3), tm = this.r.toneMapping;
-    cam.position.copy(c).add(from); cam.lookAt(c); l.position.set(2, 4, 3); s.add(o, l, new THREE.HemisphereLight(0xffffff, 0xd9b48c, 2)); s.environment = this.scene.environment;
+    cam.position.copy(c).add(from); cam.lookAt(c); l.position.set(2, 4, 3); s.add(o, l, new THREE.HemisphereLight(0xffffff, 0xd9b48c, 2)); s.environment = this.glow(); s.environmentIntensity = 0.8;
     this.r.toneMapping = THREE.NeutralToneMapping; this.r.setPixelRatio(1); this.r.setSize(w, h, false); this.r.setRenderTarget(null); this.r.setClearColor(0, 0); this.r.clear(); this.r.render(s, cam);
     const u = this.canvas.toDataURL('image/webp', 0.9); this.r.toneMapping = tm; return u;
   }
