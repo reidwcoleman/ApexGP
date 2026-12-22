@@ -2,7 +2,7 @@
 import { chromium } from 'playwright-core';
 const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu'] }), p = await b.newPage();
 p.on('pageerror', (e) => console.log('ERR', e.message));
-await p.goto('http://localhost:5291/kitefall.html');
+await p.goto("http://localhost:5291/kitefall.html", { waitUntil: "commit" });
 await p.waitForFunction(() => window.kf?.menu && document.getElementById('loading').classList.contains('done'), null, { timeout: 120000 });
 const R = await p.evaluate(() => {
   const S = kf.w.solids, I = kf.w.isl, HALF = S.half ?? (Math.sqrt(S.cells.length) * 4) / 2, Q = 0.4, houses = new Map(), out = [];
@@ -30,7 +30,7 @@ const R = await p.evaluate(() => {
       for (const c of f.cells) { if (c.hole || c.up || I.props.some((q) => q.t === 'dome' && q.on === `f,${c.a},${f.j},${c.b}`)) continue; cells++; if (at(c.a * 4 - HALF + 2, c.b * 4 - HALF + 2, y, 1.7)) ok++; else miss.push(c.l + (f.roof ? 'roof' : f.f)); }
       if (ok < cells) bad.push(ok ? `floor ${f.f}: ${ok}/${cells} cells` : `floor ${f.f}: no way up`);
     }
-    for (const [n, L] of [['chest', I.chests], ['loot', I.loot]]) for (const s of L) if (s.x > x0 && s.x < x1 && s.z > z0 && s.z < z1 && s.y > h.j * 3.2 - 1 && s.y < (h.j + 9) * 3.2 && !at(s.x, s.z, s.y, 1.5)) bad.push(`${n} out of reach at +${(s.y - h.j * 3.2).toFixed(1)}`);
+    for (const [n, L] of [['chest', I.chests], ['loot', I.loot]]) for (const s of L) if (s.x > x0 && s.x < x1 && s.z > z0 && s.z < z1 && s.y > h.j * 3.2 - 1 && s.y < (h.j + 9) * 3.2 && !at(s.x, s.z, s.y, 1.5)) bad.push(`${n} out of reach at +${(s.y - h.j * 3.2).toFixed(1)} (${(s.x - x0).toFixed(1)},${(s.z - z0).toFixed(1)})`);
     // how many ways in: doorways whose both sides were walked
     let ways = 0; for (const s of I.pieces) if (s.kind === 'wall' && s.j === h.j && (s.v === 'door' || s.v === 'arch') && s.i >= h.i && s.i <= h.i + h.w && s.k >= h.k && s.k <= h.k + h.d) { const r = s.rot & 1, edge = r ? s.i === h.i || s.i === h.i + h.w : s.k === h.k || s.k === h.k + h.d; if (!edge) continue; const dx = s.i * 4 - HALF + (r ? 0 : 2), dz = s.k * 4 - HALF + (r ? 2 : 0); if (at(dx + (r ? 0.9 : 0), dz + (r ? 0 : 0.9), h.j * 3.2, 0.5) && at(dx - (r ? 0.9 : 0), dz - (r ? 0 : 0.9), h.j * 3.2, 0.5)) ways++; }
     if (!ways) bad.push('no way in');
@@ -41,7 +41,7 @@ const R = await p.evaluate(() => {
 });
 const bad = R.filter((r) => r.bad.length), one = R.filter((r) => r.ways === 1);
 const why = {};
-for (const r of bad) for (const x of r.bad) { const k = x.replace(/\d+\/\d+ cells/, 'some of it').replace(/\+[\d.]+/, '').replace(/floor [1-9]/, 'upstairs').replace('floor 0', 'downstairs'); why[k] = (why[k] ?? 0) + 1; }
+for (const r of bad) for (const x of r.bad) { const k = x.replace(/\d+\/\d+ cells/, 'some of it').replace(/\+.*/, '').replace(/floor [1-9]/, 'upstairs').replace('floor 0', 'downstairs'); why[k] = (why[k] ?? 0) + 1; }
 console.log(`${R.length} buildings, ${bad.length} with something wrong, ${one.length} with only one way in`);
 console.log(JSON.stringify(why, null, 1));
 if (process.argv.includes('--list')) for (const r of bad) console.log(r.kind, r.size, r.at.join(','), '|', r.bad.join('; '));

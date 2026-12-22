@@ -25,7 +25,7 @@ export const GROUPS: [string, (Do | [string, string])[]][] = [
   ['Combat and more', [['Fire', 'Left click'], ['Aim', 'Right click'], 'reload', 'use', 'axe', ['Next, last slot', 'Wheel'], 'bag', 'map', 'emote', ['Place marker', 'Middle click'], ['Pause', 'Esc']]],
   ['Building', ['build', 'wall', 'floor', 'ramp', 'cone', 'trap', ['Place', 'Left click'], ['Change material', 'Right click'], 'turn', 'edit', ['Pick edit tiles', 'Left click'], ['Reset edit', 'Right click'], 'mend']],
   ['Slots', ['s1', 's2', 's3', 's4', 's5']],
-  ['Buggies and skiffs', [['Get in, get out', 'E'], ['Drive, steer', 'W A S D'], ['Boost', 'Shift'], ['Change seat', 'Ctrl'], ['Shoot from a seat', 'Left click']]],
+  ['Cars', [['Get in, get out', 'E'], ['Drive, steer', 'W A S D'], ['Boost', 'Shift'], ['Handbrake', 'Space'], ['Change seat', 'Ctrl'], ['Shoot from a seat', 'Left click']]],
 ];
 export const title = (d: Do) => A[d][0];
 const main = (d: Do) => prefs.keys?.[d] ?? A[d][1];

@@ -7,9 +7,10 @@ import { DAYS, Shade, SUN, U, bakeMaps, dress, loadArrays, patchChunks } from '.
 import { Pool, type Inst } from './pool.ts';
 import { Geo } from './geo.ts';
 import { pieceGeo } from './piecekit.ts';
-import { loadKit } from './kit.ts';
+import { kit, loadKit } from './kit.ts';
 import { PROPS, TREES } from './propkit.ts';
 import { SPIN } from './landmarks.ts';
+import { HOME } from './homekit.ts';
 import { Ways } from './ways.ts';
 import { Grass, Sky, Terrain, leafGeo, leafMaterial, makeSea, makeStreams } from './nature.ts';
 
@@ -72,7 +73,7 @@ export class World {
 
   async load(r: THREE.WebGLRenderer, base: string, step: (f: number, s: string) => void) {
     step(0.1, 'Painting the island');
-    const kit = loadKit(base);
+    const parts = loadKit(base);
     await loadArrays(base, this.q.lean ? 2 : 4, this.q.lean);
     bakeMaps(this.isl);
     this.hour(0, true);
@@ -110,7 +111,7 @@ export class World {
           if ( vTint.a < 0.0 ) { float dm = - vTint.a; float cr = texture( uTexC, vec3( vUvm * 0.35, 1.0 ) ).g * 0.6 + texture( uTexC, vec3( vUvm * 1.3, 18.0 ) ).g * 0.4; float k = smoothstep( dm * 0.52 + 0.16, dm * 0.52 + 0.1, cr ); diffuseColor.rgb *= mix( 1.0, 0.22, k ); if ( k > 0.9 && dm > 0.62 && cr < dm * 0.5 - 0.06 ) discard; }
         }`,
     });
-    await kit;
+    await parts;
     step(0.25, 'Raising the land');
     this.terrain = new Terrain(this.isl.h, this.q.lean);
     this.scene.add(this.terrain.group);
@@ -126,6 +127,7 @@ export class World {
     step(0.4, 'Planting the woods');
     const shade = (this.shade = new Shade(this.isl));
     this.plant(shade);
+    this.dressRooms();
     await frame();
     step(0.6, 'Building the towns');
     this.built.onAdd = (p) => this.showPiece(p);
@@ -133,7 +135,7 @@ export class World {
     this.built.onDoor = (p) => this.turnDoor(p);
     this.built.onGone = (p) => {
       this.hidePiece(p);
-      if (p.dead && p.static) for (const q of this.held.get(p.key) ?? []) this.fellProp(q);
+      if (p.dead && p.static) { for (const q of this.held.get(p.key) ?? []) this.fellProp(q); for (const q of this.trimOn.get(p.key) ?? []) if (q.inst.on) q.pool.remove(q.inst), this.bare.push(q); }
     };
     this.built.seed(this.isl.pieces);
     for (const p of this.isl.pieces) {
@@ -308,6 +310,27 @@ export class World {
     }
   }
 
+  // ------------------------------------------------------------------------------- linings, floors, curtains, what hangs
+  private trimOn = new Map<string, { inst: Inst; pool: Pool }[]>();
+  /** what has come down with its wall this match */
+  private bare: { inst: Inst; pool: Pool }[] = [];
+  private dressRooms() {
+    const pools = new Map<string, Pool>(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), k = this.q.lean ? 0.75 : 1;
+    for (const s of this.isl.trims) {
+      let q = pools.get(s.t);
+      if (!q) {
+        const def = PROPS[s.t], big = /^(lin|fl|curt)/.test(s.t), g = [0, 1].map((l) => { const e = new Geo(); if (def) def.make(e, l); else kit(e, s.t, l); return e.build(true); });
+        // (walls and floors are plain from across a street; small things simply aren't there)
+        q = new Pool(this.scene, big && g[1].index!.count ? [[{ geo: g[0], mat: this.paint, far: 10 * k }], [{ geo: g[1], mat: this.plain, far: 30 * k }]] : [[{ geo: g[0], mat: this.paint, far: 14 * k }]], 32);
+        pools.set(s.t, q);
+        this.pools.push(q);
+      }
+      Q.setFromAxisAngle(up, s.yaw);
+      const t = lin(s.tint), e = { inst: q.add(M.compose(new THREE.Vector3(s.x, s.y, s.z), Q, one), 3.4, [t[0], t[1], t[2], 1]), pool: q };
+      (this.trimOn.get(s.on!) ?? this.trimOn.set(s.on!, []).get(s.on!)!).push(e);
+    }
+  }
+
   // ------------------------------------------------------------------------------- props
   private plant(shade: Shade) {
     const trunkMat = this.paint, M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
@@ -327,7 +350,9 @@ export class World {
         } else {
           const g = [0, 1].map((l) => { const k = new Geo(); def.make(k, l); return k.build(true); });
           const near = def.r > 6 ? 130 : Math.min(40, def.far * 0.5);
-          q = new Pool(this.scene, [[{ geo: g[1].index!.count && g[1].index!.count < g[0].index!.count * 0.7 ? World.shaded(g[0], g[1]) : g[0], mat: this.paint, far: near, shadow: true }], [{ geo: g[1], mat: this.plain, far: def.far, shadow: def.far > 60 }]], 32);
+          // (what stands indoors is out of the sun, and out of sight from any way off)
+          if (HOME[kind]) q = new Pool(this.scene, g[1].index!.count ? [[{ geo: g[0], mat: this.paint, far: 12 }], [{ geo: g[1], mat: this.plain, far: def.far }]] : [[{ geo: g[0], mat: this.paint, far: 18 }]], 32);
+          else q = new Pool(this.scene, [[{ geo: g[1].index!.count && g[1].index!.count < g[0].index!.count * 0.7 ? World.shaded(g[0], g[1]) : g[0], mat: this.paint, far: near, shadow: true }], [{ geo: g[1], mat: this.plain, far: def.far, shadow: def.far > 60 }]], 32);
         }
         this.propP.set(kind, q);
         this.pools.push(q);
@@ -413,6 +438,7 @@ export class World {
   /** stand everything back up for another match */
   reset() {
     this.built.reset();
+    for (const q of this.bare.splice(0)) (q.inst.on = true), q.pool.items.push(q.inst), (q.pool.dirty = true);
     for (const p of this.props) {
       p.hp = p.max;
       if (!p.dead) continue;

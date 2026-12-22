@@ -2,6 +2,7 @@ import { G, H, rng } from './shared.ts';
 import type { Geo, Paint } from './geo.ts';
 import type { PropDef } from './propkit.ts';
 import { kit } from './kit.ts';
+import { HOME } from './homekit.ts';
 
 /**
  * What people live among: furniture that stands with its back to a wall (back at -z, facing +z), things hung on walls
@@ -172,6 +173,15 @@ export const FURNITURE: Record<string, PropDef> = {
   helm: { make(g) { g.at(0, 1.65, 0.07, 0, Math.PI / 2).lathe([[0.36, -0.03], [0.43, -0.03], [0.43, 0.03], [0.36, 0.03], [0.36, -0.03]], 24, W(MID)).lathe([[0, -0.05], [0.09, -0.05], [0.09, 0.05], [0, 0.06]], 12, BR); for (let n = 0; n < 8; n++) { const a = (n * Math.PI) / 4; g.tube([[Math.cos(a) * 0.08, 0, Math.sin(a) * 0.08, 0.018], [Math.cos(a) * 0.46, 0, Math.sin(a) * 0.46, 0.02], [Math.cos(a) * 0.58, 0, Math.sin(a) * 0.58, 0.014]], 6, W(DK)); } g.end(); }, ...SOFT(2) },
   pot: { make(g) { g.lathe([[0, 0], [0.15, 0], [0.2, 0.28], [0.22, 0.3], [0.2, 0.34], [0.17, 0.3], [0, 0.28]], 12, { l: 'plain', c: 0xffffff, t: 1 }); for (let n = 0; n < 11; n++) { const a = n * 2.4, l = 0.22 + (n % 4) * 0.06, h = 0.55 + (n % 5) * 0.14; g.tube([[0, 0.28, 0, 0.012], [Math.cos(a) * l * 0.5, h * 0.8, Math.sin(a) * l * 0.5, 0.034], [Math.cos(a) * l, h, Math.sin(a) * l, 0.004]], 4, { l: 'plain', c: n % 3 ? 0x5d9550 : 0x83b45e, sway: 0.25 }); } }, ...SOFT(0.9) },
   books: { make(g) { const r = rng(3); let y = 0; for (let n = 0; n < 6; n++) { const h = 0.04 + r() * 0.03; g.at(r() * 0.04, y, r() * 0.04, r() * 0.7).box(-0.15, 0, -0.11, 0.15, h, 0.11, C([RUST, SEA, GOLD, NAVY, CREAM, 0x8c4a5f][n], 0.008)).end(); y += h; } }, ...SOFT(0.4, 24) },
+
+  // ------------------------------------------------------------------------------- the furniture modelled in Blender (tools/kitefall/blender/home.py)
+  ...Object.fromEntries(Object.entries(HOME).filter(([, [w]]) => w > 0).map(([n, [w, d, h]]): [string, PropDef] => {
+    const make = (g: Geo, lod: number) => void kit(g, n, lod), soft = ['catb', 'pile', 'boots', 'umbr'].includes(n), metal = ['armour', 'motor', 'fridge', 'fcab', 'stoveb', 'arcad'].includes(n), stone = ['hearth2', 'loo', 'shower'].includes(n);
+    if (soft) return [n, { make, ...SOFT(0.6, 20) }];
+    // (a table's chairs are walked through, as a stool is; so is a stool set at a desk)
+    const [cw, cd, cz] = n === 'table6' ? [1.74, 0.86, 0] : n === 'desk2' ? [1.6, 0.76, -0.2] : n === 'vanity' || n === 'sewin' ? [w, 0.5, -0.24] : n === 'piano' ? [1.5, 0.64, -0.2] : [w * 0.96, d * 0.92, 0];
+    return [n, { make, col: [[0, 0, 0, cz, cw / 2, n === 'shower' ? 0.1 : n === 'stoveb' ? 1.1 : h, cd / 2]], hp: metal || stone ? 150 : 40 + Math.round(w * d * h * 45), mat: metal ? 'metal' : stone ? 'stone' : 'wood', give: Math.round(8 + w * 9), far: w * h > 1.2 ? 30 : 20, r: Math.max(w, d, h) * 0.75 }];
+  })),
 
   // ------------------------------------------------------------------------------- out of doors
   ...Object.fromEntries(['chimney', 'chimney1', 'chimney2'].map((n, i) => [n, { make: (g: Geo, lod: number) => void kit(g, 'chim' + i, lod), col: [[0, 0, -1, 0, 0.44, 2.6, 0.38]], hp: 160, mat: 'stone', give: 24, far: 420, r: 2.2 } as PropDef])),

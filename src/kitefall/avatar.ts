@@ -30,6 +30,8 @@ export interface Pose {
   down?: boolean;
   /** aboard: 1 at the tiller, 2 on a bench */
   ride?: number;
+  /** which way the car they're in points: their knees go that way whatever they look at */
+  car?: number;
   rope?: boolean;
   /** 0..1 a blow just landed, and from which way */
   hurt?: number;
@@ -210,7 +212,7 @@ export class Avatar {
         back = -1;
       } else want = p.yaw + d;
     } else if (!fight || Math.abs(angDiff(this.legYaw, p.yaw)) < 0.7) want = p.air ? p.yaw : Math.abs(angDiff(this.legYaw, p.yaw)) > 0.5 || !p.ground ? p.yaw : this.legYaw;
-    if (p.ride || p.rope || p.down) want = p.down || p.ride === 2 ? p.yaw : p.ride ? p.yaw : Math.atan2(p.vx, p.vz);
+    if (p.ride || p.rope || p.down) want = p.down ? p.yaw : p.ride ? p.car ?? p.yaw : Math.atan2(p.vx, p.vz);
     const dy = angDiff(want, this.legYaw);
     this.legYaw += dy * (1 - Math.exp(-(mv ? 13 : 9) * dt));
     this.lean = damp(this.lean, clamp(dy * 0.5, -0.4, 0.4) * Math.min(1, sp / 6), 8, dt);
@@ -315,7 +317,7 @@ export class Avatar {
           this.reach(`${s}_Thigh`, `${s}_Calf`, `${s}_Foot`, foot, UP.clone().multiplyScalar(-1).addScaledVector(lf, 0.5));
           continue;
         }
-        if (this.sitK > 0.3) foot.copy(R.position).addScaledVector(lf, s === 'L' ? 0.52 : 0.42).addScaledVector(lr, sg * 0.15).addScaledVector(UP, 0.04);
+        if (this.sitK > 0.3) foot.copy(R.position).addScaledVector(lf, s === 'L' ? 0.68 : 0.6).addScaledVector(lr, sg * 0.13).addScaledVector(UP, 0.72);   // (legs out in front, not through the floor)
         else if (this.slideK > 0.3) foot.copy(R.position).addScaledVector(lf, s === 'L' ? 0.82 : 0.5).addScaledVector(lr, sg * 0.14).addScaledVector(UP, s === 'L' ? 0.12 : 0.1);
         else if (this.diveK < 0.3 && this.kiteK < 0.3 && this.ropeK < 0.3) {
           foot.y += drop * (1 - this.airK);
