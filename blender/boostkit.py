@@ -353,6 +353,56 @@ def flare(name, wx, wz, R, yin, yout, s=1, a0=-8, a1=188, rise=7.0, mat='paint',
     return skin(name, rings, mat, (), 5.0, 0.55, 26, s)
 
 
+def lip(o, wx, wz, R, s=1, a0=-20, a1=200, mat='accent', square=0.0, w=1.5, h=0.55, n=None):
+    """a slim rolled lip round a wheel's opening, lying on the body's own skin: it hides the cut's edge and
+    draws the arch in one clean line"""
+    n = n or (18 if LOW else 40)
+    ys, rows = [], []
+    for i in range(n + 1):
+        a = math.radians(a0 + (a1 - a0) * i / n)
+        q = 1 + square * abs(math.sin(2 * a)) ** 2
+        c, sn = math.cos(a), math.sin(a)
+        got = []
+        for r in (R * q + 0.35, R * q + w):
+            ok, hit, _, _ = o.ray_cast(Vector((wx + c * r, s * 120, wz + sn * r)), Vector((0, -s, 0)))
+            got.append(abs(hit.y) if ok and hit.y * s > 26 else None)
+        rows.append((c, sn, q, got))
+    good = [i for i, r in enumerate(rows) if None not in r[3]]
+    rows = rows[good[0]:good[-1] + 1]
+    last = rows[0][3]
+    # (the skin under it steps from panel to panel: the lip runs over the steps in one easy line)
+    for r in range(len(rows)):
+        if None in rows[r][3]:
+            rows[r] = (*rows[r][:3], last)
+        last = rows[r][3]
+    base = [r[3] for r in rows]
+    ys = base
+    for _ in range(12 if LOW else 40):
+        ys = [[max(base[i][k], (ys[max(i - 1, 0)][k] + ys[min(i + 1, len(ys) - 1)][k]) / 2) for k in (0, 1)] for i in range(len(ys))]
+    # (its outer edge never under the inner's skin, nor far off it)
+    rows = [(*r[:3], [max(y[0], y[1] - 1.2), max(y[1], y[0] - 1.2)]) for r, y in zip(rows, ys)]
+    rings = []
+    for (c, sn, q, got) in rows:
+        got = got if None not in got else last
+        last = got
+        y0, y1 = got
+        r0, r1 = R * q - 0.3, R * q + w
+
+        def P(r, y):
+            return (wx + c * r, y, wz + sn * r)
+        rings.append([P(r1, y1 - 0.5), P(r1 - 0.25, y1 + h * 0.8), P(r0 + 0.5, y0 + h), P(r0, y0 + h * 0.4), P(r0, y0 - 5), P(r1, y1 - 5)])
+    return skin('lip', rings, mat, (), 999, 0.12, 40, s, 1)
+
+
+def diffuser(x0, x1, w, z0, z1, n=5, t=0.9):
+    """under the tail: a tray sweeping up to the back, straight fins under it, a flat blade closing them off"""
+    solid('difft', [(x1, w, z0), (x1, -w, z0), (x0, w, z1), (x0, -w, z1), (x1, w, z0 + 1.2), (x1, -w, z0 + 1.2), (x0, w, z1 + 1.4), (x0, -w, z1 + 1.4)], 'carbon', 0.3)
+    for i in range(n):
+        y = -w + 1 + (2 * w - 2) * i / (n - 1)
+        plate('difff', [(x1, z0 - 0.2), (x0 + 1.0, z0 - 0.2), (x0, z1 + 0.6), (x1, z0 + 0.8)], 'y', y - t / 2, t, 'carbon', 0.15)
+    solid('diffb', [(x0 + 5, w, z0 - 0.6), (x0 + 5, -w, z0 - 0.6), (x0 + 0.4, w, z0 - 0.6), (x0 + 0.4, -w, z0 - 0.6), (x0 + 5, w, z0 + 0.3), (x0 + 5, -w, z0 + 0.3), (x0 + 0.8, w, z0 + 0.5), (x0 + 0.8, -w, z0 + 0.5)], 'carbon', 0.2)
+
+
 def cut_arch(o, wx, wz, R, y0, square=0.0):
     """cuts the wheel's round hole out of a body, both sides"""
     for s in (1, -1):
@@ -396,13 +446,13 @@ def onto(o, pts, d, lift=0.12):
     return out
 
 
-def seam(o, a, b, d, w=0.32, mat='carbon', both=True, lift=0.05, step=2.2, via=()):
+def seam(o, a, b, d, w=0.32, mat='carbon', both=True, lift=0.14, step=1.3, via=()):
     """a panel line: a thin dark strip lying on the surface from a to b (through via), seen along d"""
     for s in ((1, -1) if both else (1,)):
         P = [Vector((p[0], p[1] * s, p[2])) for p in (a, *via, b)]
         pts = []
         for p, q in zip(P, P[1:]):
-            n = max(2, int((q - p).length / (step * (2 if LOW else 1))))
+            n = max(2, int((q - p).length / step))
             pts += [p.lerp(q, i / n) for i in range(n)]
         pts.append(P[-1])
         h = onto(o, pts, (d[0], d[1] * s, d[2]), lift)
@@ -415,7 +465,7 @@ def seam(o, a, b, d, w=0.32, mat='carbon', both=True, lift=0.05, step=2.2, via=(
             v = n.cross(t).normalized() * w / 2
             rows.append((bm.verts.new(p + v), bm.verts.new(p - v), n))
         for r0, r1 in zip(rows, rows[1:]):
-            if (r0[0].co - r1[0].co).length > step * 5:
+            if (r0[0].co - r1[0].co).length > 11:
                 continue
             f = bm.faces.new((r0[0], r1[0], r1[1], r0[1]))
             f.normal_update()
@@ -564,7 +614,7 @@ def tyre(name):
     if LOW:
         pr = [(0.64, -0.4), (0.72, -0.5), (0.88, -0.51), (0.985, -0.34), (1.0, 0), (0.985, 0.34), (0.88, 0.51), (0.72, 0.5), (0.64, 0.4)]
         bl = None
-    return lathe_y(name, pr, 'carbon', 24 if LOW else 80, bl)
+    return lathe_y(name, pr, 'carbon', 36 if LOW else 96, bl)
 
 
 def spoke(name, pts, mat, a, bev=0.012):
@@ -581,10 +631,10 @@ def spoke(name, pts, mat, a, bev=0.012):
 
 
 def rim(name, kind):
-    seg = 20 if LOW else 40
+    seg = 30 if LOW else 56
     lathe_y(name + '_barrel', [(0.66, 0.46), (0.665, 0.5), (0.63, 0.51), (0.6, 0.44), (0.57, 0.3), (0.55, 0.0), (0.55, -0.36), (0.6, -0.42)], 'metal', seg)
     lathe_y(name + '_back', [(0.55, 0.02), (0.2, 0.05), (0.001, 0.05)], 'carbon', seg)
-    lathe_y(name + '_hub', [(0.16, 0.12), (0.15, 0.36), (0.11, 0.41), (0.001, 0.42)], 'metal', 12 if LOW else 20)
+    lathe_y(name + '_hub', [(0.16, 0.12), (0.15, 0.36), (0.11, 0.41), (0.001, 0.42)], 'metal', 16 if LOW else 24)
     if kind == 0:
         # five split spokes, chiselled down the middle
         for k in range(5):
@@ -762,6 +812,18 @@ def studio(objs, out, views, team=(0.012, 0.09, 0.85), size=(1000, 560), samples
     co = bpy.data.objects.new('c', cam)
     SC.collection.objects.link(co)
     SC.camera = co
+    if os.environ.get('BB_QUICK'):
+        SC.render.engine = 'BLENDER_WORKBENCH'
+        SC.view_settings.view_transform = 'Standard'
+        SC.view_settings.look = 'None'
+        d = SC.display.shading
+        d.light, d.color_type = 'STUDIO', 'MATERIAL'
+        d.show_cavity, d.show_specular_highlight = True, True
+        SC.display.render_aa = '8'
+        for n, c in dict(paint=(0.05, 0.2, 0.9), glass=(0.02, 0.03, 0.05), carbon=(0.05, 0.05, 0.06), accent=(0.85, 0.85, 0.85), metal=(0.4, 0.42, 0.46), grille=(0.01, 0.01, 0.01), head=(1, 1, 0.8), tail=(1, 0.05, 0.02), fl=(0.2, 0.21, 0.23)).items():
+            m = bpy.data.materials.get(n)
+            if m:
+                m.diffuse_color, m.roughness, m.metallic = (*c, 1), 0.3, 0
     for name, p in views.items():
         co.location = p
         co.rotation_euler = (Vector((8, 0, 8)) - Vector(p)).to_track_quat('-Z', 'Y').to_euler()
