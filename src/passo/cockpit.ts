@@ -36,7 +36,7 @@ const W = 1024, Hh = 384, RX = 512, RY = 190;
 export class Cockpit {
   group = new THREE.Group(); ready = false; eye = new THREE.Vector3(.365, 1.075, -.34); u: Record<string, THREE.IUniform>; mirror = new THREE.WebGLRenderTarget(560, 132, { type: THREE.HalfFloatType, generateMipmaps: false, depthBuffer: true }); mirCam = new THREE.PerspectiveCamera(12.5, 4.24, .3, 3000);
   private info!: Info; private kit = new Map<string, THREE.BufferGeometry>(); private dials = document.createElement('canvas'); private face = document.createElement('canvas'); private scr = document.createElement('canvas'); private dt!: THREE.CanvasTexture; private st!: THREE.CanvasTexture; private m = new Map<string, { mesh: THREE.Mesh; m: THREE.Matrix4 }>(); private t = 0; private nr = 0; private ns = 0; private temp = 40; private ang = 0; private key = ''; private going: Promise<void> | null = null;
-  constructor(private w: World, car: Record<string, THREE.IUniform>) {
+  constructor(public w: World, car: Record<string, THREE.IUniform>) {
     this.dials.width = this.face.width = W; this.dials.height = this.face.height = Hh; this.scr.width = RX; this.scr.height = RY; this.dt = new THREE.CanvasTexture(this.dials); this.st = new THREE.CanvasTexture(this.scr); for (const t of [this.dt, this.st]) { t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; }
     this.u = { uCar: car.uCar, uRoad: car.uRoad, uCan: car.uCan, uLeather: { value: null }, uDials: { value: this.dt }, uScreen: { value: this.st }, uMirror: { value: this.mirror.texture }, uGlow: { value: 1 }, uMirOn: { value: 1 } }; this.group.visible = false;
   }

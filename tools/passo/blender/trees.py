@@ -45,7 +45,7 @@ def bez(a, b, c, n): return [a * (1 - t) ** 2 + b * 2 * t * (1 - t) + c * t * t 
 
 def broadleaf(seed, H, bole, R, lod, lean=0.0, cells=(0, 1, 2, 3), limbs=17, low=0.0):
     """a forest beech: a clean grey bole, then a crown that is all reaching limbs"""
-    r = random.Random(seed); g = G(); dens = (1.75, 0.80, 0.26)[lod]; big = (0.92, 1.28, 2.0)[lod]; seg = (10, 7, 5)[lod]
+    r = random.Random(seed); g = G(); dens = (4.1, 1.35, 0.32)[lod]; big = (0.60, 0.98, 1.8)[lod]; seg = (10, 7, 5)[lod]
     ax, ay = r.uniform(0, 6.3), r.uniform(0, 6.3); trunk = []; N = 12 if lod == 0 else 7
     for i in range(N + 1):
         t = i / N; trunk.append(Vector((math.sin(t * 3 + ax) * 0.25 * t * H / 12 + lean * t * t * 3, math.sin(t * 2.6 + ay) * 0.25 * t * H / 12, H * 0.94 * t)))
@@ -63,8 +63,8 @@ def broadleaf(seed, H, bole, R, lod, lean=0.0, cells=(0, 1, 2, 3), limbs=17, low
         # sprays at the outer part of a limb, alternate sides, and one at the end
         n = max(1, round((3 + 2 * dep) * dens * r.uniform(0.8, 1.2)))
         for k in range(n):
-            t = 1 - 0.62 * (k / max(1, n - 1)) if n > 1 else 0.85; i = min(len(path) - 2, int(t * (len(path) - 1))); p = path[i].lerp(path[i + 1], t * (len(path) - 1) - i); d = (path[i + 1] - path[i]).normalized()
-            a = (0 if k == 0 else (1 if k % 2 else -1) * r.uniform(0.5, 1.2)); d = Quaternion(UP, a) @ d; d.z = d.z * 0.5 + r.uniform(-0.12, 0.22)
+            t = 1 - 0.70 * (k / max(1, n - 1)) if n > 1 else 0.85; i = min(len(path) - 2, int(t * (len(path) - 1))); p = path[i].lerp(path[i + 1], t * (len(path) - 1) - i); d = (path[i + 1] - path[i]).normalized()
+            a = (0 if k == 0 else (1 if k % 2 else -1) * r.uniform(0.5, 1.2)); d = Quaternion(UP, a) @ d; d.z = d.z * 0.5 + r.uniform(-0.22, 0.34); p = p + Vector((r.uniform(-1, 1), r.uniform(-1, 1), r.uniform(-.6, .8))) * (0.42 if lod < 2 else 0)
             g.spray(p, d, sz * r.uniform(0.82, 1.2) * big, r.choice(cells), r.uniform(-0.9, 0.9), r, crown, 0.35 + 0.45 * dep, phase, 1.0, r.uniform(0.08, 0.26), 1.0)
     for k in range(limbs):
         t = (k + 0.5) / limbs; z = H * (bole + (0.93 - bole) * t ** 0.9) if k >= low else H * bole * r.uniform(0.55, 0.95); a = GA * k + r.uniform(-.35, .35); prof = math.sin(math.pi * min(0.97, 0.16 + 0.80 * t)) ** 0.75; Lh = R * prof * r.uniform(0.82, 1.12); rise = Lh * (0.35 + 0.85 * t) * r.uniform(0.8, 1.2)
@@ -77,7 +77,7 @@ def broadleaf(seed, H, bole, R, lod, lean=0.0, cells=(0, 1, 2, 3), limbs=17, low
             if lod == 0: g.limb(sp, [w * 0.42 * (1 - 0.75 * i / 3) for i in range(4)], 1, 3, lambda p: 0.35, ph1 + j, lambda p: 0.5)
             tips(sp, w, ph1 + j, 0.6, 1.55)
         tips(path, w, ph1, 0.9, 1.7)
-    for k in range(max(1, round(9 * dens))): a = GA * k; g.spray(trunk[-1] - UP * r.uniform(0, H * 0.08), Vector((math.cos(a), math.sin(a), r.uniform(0.4, 1.4))), 1.8 * big, r.choice(cells), r.uniform(-.8, .8), r, crown, 0.7, k, 1.0, 0.1)
+    for k in range(max(1, round(7 * dens))): a = GA * k; g.spray(trunk[-1] - UP * r.uniform(0, H * 0.08), Vector((math.cos(a), math.sin(a), r.uniform(0.4, 1.4))), 1.8 * big, r.choice(cells), r.uniform(-.8, .8), r, crown, 0.7, k, 1.0, 0.1)
     return g
 
 def conifer(seed, H, bare, R, lod, cells=(4, 5, 6, 7)):
