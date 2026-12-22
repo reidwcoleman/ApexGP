@@ -20,8 +20,10 @@ for s0, s1, l, r, k, pts in course.D:
         q = max(2, int((s1 - s0) / .5)); ss = np.linspace(s0, s1, q + 1)
         for a, b in zip(ss, ss[1:]):
             za, zc, ga, gb = z(a), z(b), gz(a, e), gz(b, e)
-            if za - ga > 2.6 or zc - gb > 2.6 or s0 < 48: continue
+            if za - ga > 3.1 or zc - gb > 3.1 or s0 < 48: continue
             p0, p1 = (at(a, e * .99), at(b, e * .99)) if side < 0 else (at(b, e * .99), at(a, e * .99)); (z0, g0), (z1, g1) = ((za, ga), (zc, gb)) if side < 0 else ((zc, gb), (za, ga)); m.quad((*p0, g0), (*p1, g1), (*p1, z1 - .05), (*p0, z0 - .05), 'ply', (225, 215, 205, 0))
+    if s0 > 48 and pts[0][1] > .5 and z(s0) - gz(s0) < 3.1:      # the blunt end of a landing: ply, with a stripe to aim over
+        p0, p1 = at(s0, l), at(s0, -r); g0 = gz(s0); m.quad((*p0, g0), (*p1, g0), (*p1, z(s0)), (*p0, z(s0)), 'ply', (225, 215, 205, 0)); m.quad((*at(s0 - .01, l), z(s0) - .22), (*at(s0 - .01, -r), z(s0) - .22), (*at(s0 - .01, -r), z(s0)), (*at(s0 - .01, l), z(s0)), 'cloth', (220, 30, 44, 0))
     if tall or s0 < 48 or hi > 6:
         for i in range(n + 1):
             s = s0 + (s1 - s0) * i / n; zz = z(s) - .07; P2 = [(*at(s, l - .06),), (*at(s, -r + .06),)]; gg = [gz(s, l), gz(s, -r)]
@@ -62,13 +64,14 @@ from shapely.ops import linemerge
 runs = linemerge([LineString([(round(q[0], 2), round(q[1], 2)), (round(q[2], 2), round(q[3], 2))]) for q in W if q[5] == 1 and math.dist(q[:2], q[2:4]) > .02]); blocked = unary_union([built, water])
 for run in getattr(runs, 'geoms', [runs]):
     if run.length < .3: continue
-    n = max(1, round(run.length / 2.2)); pts = [run.interpolate(i / n, normalized=True).coords[0] for i in range(n + 1)]
+    n = max(1, round(run.length / 3.3)); pts = [run.interpolate(i / n, normalized=True).coords[0] for i in range(n + 1)]
     for u, v in zip(pts, pts[1:]):
         L = math.dist(u, v); s = LINE.project(Point((u[0] + v[0]) / 2, (u[1] + v[1]) / 2)); i = int(s * 2); f = Frame(u, v)
         if L < .2: continue
         if np.dot(f.n, P[i] - np.array(u)) < 0: u, v = v, u; f = Frame(u, v)
-        row = (0, 0, 1, 2, 3)[bi % 5]; half = (bi // 5) % 2; bi += 1; w = min(1, L / 4.4) if row == 0 else min(.5, L / 4.6); o = .5 * half if row else 0; r0 = RACE(row, o, min(1, o + w)); q0, q1 = 0, L
-        fquad(m, f, q0 + .02, q1 - .02, .14, 1.02, 0, 'sign', (255, 255, 255, 3 / 255), [(r0[0], r0[1]), (r0[2], r0[1]), (r0[2], r0[3]), (r0[0], r0[3])]); m.quad(f.P(q1 - .02, .14, -.01), f.P(q0 + .02, .14, -.01), f.P(q0 + .02, 1.02, -.01), f.P(q1 - .02, 1.02, -.01), 'cloth', (190, 30, 44, 0))
+        row, half = ((0, 0), (0, 1), (1, 0), (2, 0), (3, 0), (0, 0), (0, 1), (1, 1), (2, 1), (3, 1))[bi % 10]; bi += 1; w = .5; o = .5 * half + max(0, (.5 - L / 5.2) / 2); r0 = RACE(row, o, .5 * half + .5 - max(0, (.5 - L / 5.2) / 2)); q0, q1 = 0, L
+        if L < 2.3: fquad(m, f, q0 + .02, q1 - .02, .14, 1.02, 0, 'cloth', (190, 30, 44, 0))
+        else: fquad(m, f, q0 + .02, q1 - .02, .14, 1.02, 0, 'sign', (255, 255, 255, 3 / 255), [(r0[0], r0[1]), (r0[2], r0[1]), (r0[2], r0[3]), (r0[0], r0[3])]); m.quad(f.P(q1 - .02, .14, -.01), f.P(q0 + .02, .14, -.01), f.P(q0 + .02, 1.02, -.01), f.P(q1 - .02, 1.02, -.01), 'cloth', (190, 30, 44, 0))
         tube(m, f.P(q0, 1.06), f.P(q1, 1.06), .021, 'iron', steel, 6); tube(m, f.P(q0 + .01, .0), f.P(q0 + .01, 1.06), .021, 'iron', steel, 6); tube(m, f.P(q0 + .2, .02, -.3), f.P(q0 + .2, .02, .3), .016, 'iron', steel, 5)
         for rowk, (off, pr) in enumerate(((-.5, .85), (-1.15, .45), (-1.8, .2))):
             for k in range(max(1, int(L / .62))):

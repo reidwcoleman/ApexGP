@@ -22,6 +22,8 @@ for k in range(PG):
     for q, f, sz in ((88, '', 2048), (80, '_low', 1024)):
         r = im if sz == 2048 else cv2.resize(im, (sz, sz), interpolation=cv2.INTER_AREA); sm = np.clip(s * 255 + .5, 0, 255).astype(np.uint8); sm = sm if sz == 2048 else cv2.resize(sm, (sz, sz), interpolation=cv2.INTER_AREA)
         cv2.imwrite(f'{OUT}lm{k}{f}.webp', r, [cv2.IMWRITE_WEBP_QUALITY, q]); cv2.imwrite(f'{OUT}sun{k}{f}.webp', sm, [cv2.IMWRITE_WEBP_QUALITY, q])
+# what a lean machine can do without: thin bars, tubes, leaves, small mouldings, not windows or doors
+F3 = p[i]; ar = np.linalg.norm(np.cross(F3[:, 1] - F3[:, 0], F3[:, 2] - F3[:, 0]), axis=1) / 2; big = np.isin(m[i[:, 0]], [MATS.index(k) for k in ('glass', 'shop', 'gate', 'sign', 'plaster', 'brick', 'lampglass')]); hi = ((hi == 1) & ~big & (ar < .055)).astype(np.uint8); print('small faces', int(hi.sum()), 'of', len(hi))
 # axes: x east, y up, z south; pieces of 24 m
 P = np.c_[p[:, 0], p[:, 2], -p[:, 1]]; N = np.c_[n[:, 0], n[:, 2], -n[:, 1]]; c = P[i].mean(1); key = np.floor(c[:, 0] / CELL).astype(int) * 4096 + np.floor(c[:, 2] / CELL).astype(int); o = np.lexsort((hi, key)); i, hi, key = i[o], hi[o], key[o]
 keep = None

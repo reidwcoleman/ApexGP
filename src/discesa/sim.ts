@@ -16,7 +16,7 @@ export class Bike {
   ry = 0; rv = 0;                      // the rider's weight: height and speed
   s = 0; d = 0; far = 0; v = 0; slip = 0; skid = 0; air = 0; airTop = 0; crank = 0; energy = 1; load = 1; g = 1; leg = 0;
   f: Wheel = { c: 0, cv: 0, n: 0, on: false, k: 0, hub: 0, spin: 0, nf: 0 }; r: Wheel = { c: 0, cv: 0, n: 0, on: false, k: 0, hub: 0, spin: 0, nf: 0 };
-  down = false; dead = 0; ev: Ev[] = []; private spot: Spot = { s: 0, d: 0, i: 0 }; private gr: Ground = { h: 0, k: 0, deck: false }; private pop = 0; private hopWas = false; private hs = new Float32Array(M_OFF); private scr = 0;
+  down = false; dead = 0; ev: Ev[] = []; private spot: Spot = { s: 0, d: 0, i: 0 }; private gr: Ground = { h: 0, k: 0, deck: false }; private pop = 0; private pow = 1; assist = 1; private hopWas = false; private hs = new Float32Array(M_OFF); private scr = 0;
   t: Track; constructor(t: Track) { this.t = t; }
   place(s: number, v = 0, d = 0) {
     const a = this.t.at(s, d); this.x = a.x; this.z = a.z; this.yaw = a.yaw; this.s = s; this.d = d; this.t.locate(a.x, a.z, s, this.spot);
@@ -34,9 +34,9 @@ export class Bike {
     }
     let o = OFF[bi]; if (bi > 0 && bi < M_OFF - 1) { const a = hs[bi - 1], b = hs[bi + 1], q = a - 2 * best + b; if (q < -1e-6) o += (OFF[1] - OFF[0]) * clamp((a - b) / (2 * q), -.5, .5) * 1; }
     const c = best - hy; w.k = bk;
-    if (c > .5 && best - RISE[bi] > hy - .06) { w.on = true; return { hit: true, nx: -1, ny: 0, h: best } }
+    if (c > .42 && best - RISE[bi] > hy - .12) { w.on = true; return { hit: true, nx: -1, ny: 0, h: best, by: best - hy }; }
     const was = w.c; w.c = clamp(c, 0, TRAVEL + .12); w.cv = w.on || c > 0 ? clamp((w.c - was) / dt, -6, 9) : 0; w.on = c > 0; w.hub = Math.min(w.c, TRAVEL);
-    const nx = -o / R; return { hit: false, nx, ny: Math.sqrt(Math.max(.05, 1 - nx * nx)), h: best };
+    const nx = -o / R; return { hit: false, by: 0, nx, ny: Math.sqrt(Math.max(.05, 1 - nx * nx)), h: best };
   }
   step(dt: number, inp: Input) {
     if (this.down) { this.dead += dt; return; }
@@ -45,7 +45,10 @@ export class Bike {
     // the hands: keys wind the bars on over a moment, and let go faster
     const want = clamp(inp.steer, -1, 1), rate = Math.abs(want) < Math.abs(this.steer) || want * this.steer < 0 ? 9 : 5.2; this.steer += clamp(want - this.steer, -rate * dt, rate * dt);
     const F = this.wheel(this.f, FRONT, fx, fz, dt), B = this.wheel(this.r, -REAR, fx, fz, dt);
-    if (F.hit || B.hit) { if (speed > 4.2) return this.crash('case', speed); this.x -= fx * .06; this.z -= fz * .06; this.vx *= .2; this.vz *= .2; this.y += .02; }
+    if ((F.hit || B.hit) && Math.max(F.by, B.by) < .98 && speed > 1.5) {       // came up a little short: the wheel is dragged up over the edge, and most of the speed goes
+      const by = Math.max(F.by, B.by); this.y += by - .1; this.ry += by * .6; const k = 1 - by * .62; this.vx *= k; this.vz *= k; this.vy = Math.max(this.vy, .4); this.pr *= .3; this.f.c = this.r.c = .1; this.say({ t: 'bottom', v: 5 }, .1); this.say({ t: 'land', v: 5 }, .1); F.hit = B.hit = false; return;
+    }
+    if (F.hit || B.hit) { if (speed > 3) return this.crash('case', speed); this.x -= fx * .06; this.z -= fz * .06; this.vx *= .2; this.vz *= .2; this.y += .02; }
     let ax = 0, ay = -G, az = 0, tq = 0; const ground = this.f.on || this.r.on;
     // which way the ground leans across the bike
     let cross = 0;
@@ -64,11 +67,11 @@ export class Bike {
     mu = nTot > 1 ? mu / nTot : 0; this.load += (nTot / (M * G) - this.load) * Math.min(1, dt * 12);
     // legs and arms: press down to load the bike, spring up to leave the ground
     if (inp.hop && ground) this.leg += (-.24 - this.leg) * Math.min(1, dt * 11);
-    if (this.hopWas && !inp.hop && this.leg < -.06) { this.pop = .17; this.say({ t: 'hop' }, .1); }
-    this.hopWas = inp.hop; const popping = this.pop > 0;
-    if (popping) { this.pop -= dt; this.leg += (.2 - this.leg) * Math.min(1, dt * 16); } else if (!inp.hop || !ground) this.leg += ((ground ? 0 : .02) - this.leg) * Math.min(1, dt * 5);
-    const len = this.ry - this.y, rel = this.rv - this.vy; let fl = (popping ? 9000 : 5200) * (LEG + this.leg - len) + MR * G * (popping ? 1.1 : 1) - 640 * rel;
-    fl = clamp(fl, ground && !popping ? -160 : -1150, 4200); if (len < .22) fl += (0.22 - len) * 26000;
+    if (this.hopWas && !inp.hop && this.leg < -.06) { this.pop = .46; this.pow = Math.min(1, -this.leg / .23); this.say({ t: 'hop' }, .1); }
+    this.hopWas = inp.hop; const popping = this.pop > .29, tuck = !popping && this.pop > 0;       // first the legs drive up, then the bike is drawn up after them
+    if (popping) { this.pop -= dt; this.leg += (.24 * this.pow - this.leg) * Math.min(1, dt * 30); } else if (tuck) { this.pop -= dt; if (ground && this.pop < .2) this.pop = 0; this.leg += (-.13 * this.pow - this.leg) * Math.min(1, dt * 22); } else if (!inp.hop || !ground) this.leg += ((ground ? 0 : .02) - this.leg) * Math.min(1, dt * 5);
+    const len = this.ry - this.y, rel = this.rv - this.vy; let fl = (popping ? 9500 : tuck ? 8000 : 5200) * (LEG + this.leg - len) + MR * G * (popping ? 1.1 : 1) - 640 * rel;
+    fl = clamp(fl, ground && !popping && !tuck ? -160 : -1900, 4200); if (len < .22) fl += (0.22 - len) * 26000;
     ay -= fl / MB; const ar = fl / MR - G;
     // tyres: what is left of the grip after climbing, braking and driving goes into the turn
     const cap = mu * nTot; let along = 0; const sprint = inp.sprint && this.energy > .02 && inp.pedal > 0;
@@ -79,8 +82,14 @@ export class Bike {
     ax -= .0034 * speed * this.vx; az -= .0034 * speed * this.vz;
     const left = Math.sqrt(Math.max(0, cap * cap - along * along)), slide = inp.brake > .5 && Math.abs(this.steer) > .5 && speed > 4;
     if (ground) {
-      const av = Math.max(Math.abs(vf), .6), gripA = left / M + Math.abs(cross) * G * .9 * (cross * this.steer < 0 ? 1 : 0), ask = this.steer * Math.min(gripA * (slide ? 1.55 : 1.02), 15), cur = clamp(ask / av, -av / 1.75, av / 1.75);
-      this.yr += (cur - this.yr) * Math.min(1, dt * (slide ? 9 : 11)); const hold = clamp(-vl / dt * .22, -left / M * (slide ? .72 : 1), left / M * (slide ? .72 : 1)); ax += lx * hold; az += lz * hold;
+      const av = Math.max(Math.abs(vf), .6), gripA = left / M + Math.abs(cross) * G * .9 * (cross * this.steer < 0 ? 1 : 0), full = Math.min(gripA * (slide ? 1.55 : 1.02), 15); let ask = this.steer * full;
+      // (with help on, a key held right down asks for what the street ahead needs and a bit over, not for everything there is)
+      if (this.assist && !slide && Math.abs(this.steer) > .3) { const p = T.at(this.s + 1.6 + speed * .34), px = p.x - this.x, pz = p.z - this.z, e = Math.atan2(-px, -pz) - this.yaw, need = 2 * Math.sin(e) / Math.max(1, Math.hypot(px, pz)) * speed * speed, lim = 4.7 + Math.max(0, need * Math.sign(this.steer)) * 1.15; ask = clamp(ask, -lim, lim); }
+      const cur = clamp(ask / av, -av / 1.75, av / 1.75);
+      this.yr += (cur - this.yr) * Math.min(1, dt * (slide ? 9 : 11));
+      // eyes follow the street, and the bike follows the eyes
+      if (this.assist && speed > 2) { const a = T.at(this.s + 1 + speed * .12), e = Math.atan2(Math.sin(a.yaw - this.yaw), Math.cos(a.yaw - this.yaw)), k = Math.max(0, 1 - Math.abs(this.steer) * 1.6); if (Math.abs(e) < .6) this.yr += e * 2.9 * k * this.assist * Math.min(1, dt * 11); }
+      const hold = clamp(-vl / dt * .22, -left / M * (slide ? .72 : 1), left / M * (slide ? .72 : 1)); ax += lx * hold; az += lz * hold;
       this.skid += ((Math.abs(vl) > .9 ? Math.min(1, Math.abs(vl) / 3) : 0) - this.skid) * Math.min(1, dt * 14);
     } else { this.yr += (this.steer * .85 - this.yr) * Math.min(1, dt * 3); this.skid *= 1 - Math.min(1, dt * 14); }
     this.slip = vl; this.yaw += this.yr * dt;
@@ -121,8 +130,8 @@ export class Bike {
           const k = i * 2 + (o > 0 ? 0 : 1); if (seen.has(k)) continue; seen.add(k); const w = W[i]; if (this.y - R - HUB > w[4] + (w[5] === 2 ? T.ground(this.s, 0, this.gr).h : 0)) continue; if (this.s < 57) continue;
           const dx = w[2] - w[0], dz = w[3] - w[1], t = clamp(((this.x + fx * o - w[0]) * dx + (this.z + fz * o - w[1]) * dz) / (dx * dx + dz * dz), 0, 1); let ex = this.x + fx * o - w[0] - dx * t, ez = this.z + fz * o - w[1] - dz * t; const e = Math.hypot(ex, ez); if (e > r || e < 1e-5) continue;
           ex /= e; ez /= e; const into = -(this.vx * ex + this.vz * ez); this.x += ex * (r - e); this.z += ez * (r - e); if (into <= 0) continue;
-          const sp = Math.hypot(this.vx, this.vz); if (o > 0 && into > 5.6 && into > sp * .55) return this.crash('wall', sp);
-          const bounce = 1.12, drag = Math.min(.32, .025 + into * .035); this.vx += ex * into * bounce; this.vz += ez * into * bounce; const tx = -ez, tz = ex, vt = this.vx * tx + this.vz * tz; this.vx -= tx * vt * drag; this.vz -= tz * vt * drag;
+          const sp = Math.hypot(this.vx, this.vz); if (o > 0 && into > 6.2 && into > sp * .62) return this.crash('wall', sp);
+          const bounce = 1.12, drag = Math.min(.3, .3 * into / Math.max(1, sp)); this.vx += ex * into * bounce; this.vz += ez * into * bounce; const tx = -ez, tz = ex, vt = this.vx * tx + this.vz * tz; this.vx -= tx * vt * drag; this.vz -= tz * vt * drag;
           const turn = (fx * ez - fz * ex); if (o > 0) { this.yaw -= clamp(turn, -1, 1) * Math.min(.09, .012 + into * .014); this.yr *= .5; } if (into > .5) this.say({ t: 'hit', v: into, side: Math.sign(turn) }, .12);
         }
       }

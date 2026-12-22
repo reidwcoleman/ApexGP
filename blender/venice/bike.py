@@ -19,7 +19,7 @@ def normals(P, F):
     N = np.zeros_like(P); f = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]); [np.add.at(N, F[:, k], f) for k in range(4)]; return N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
 ax = un(elbow - wrist); along = (cover - wrist) @ ax; hw = W[:, [i for k, i in ix.items() if k not in ('arm', 'elbow')]].sum(1); fw = W[:, ix['elbow']]; aw = W[:, ix['arm']]
 N0 = normals(cover, faces); thick = np.where(along < .045, .0011, 0); cover = cover + N0 * thick[:, None]; pull = pull + normals(pull, faces) * thick[:, None]
-keep = np.array([(along[f] < .075).all() for f in faces]); GF = faces[keep]                              # the glove, and its cuff; the rest of the arm is sleeve
+keep = np.array([(along[f] < .066).all() for f in faces]); GF = faces[keep]                              # the glove, and its cuff; the rest of the arm is sleeve
 # ---- parts of the bike
 PARTS = {k: dict(p=[], n=[], c=[], m=[], w=[], q=[], i=[], u=[], k=0) for k in ('bars', 'fork', 'lower', 'wheel', 'rear', 'frame', 'arm')}
 KIND = dict(paint=0, metal=1, rubber=2, tyre=3, glove=4, sleeve=5, plastic=6, carbon=7, cable=8, disc=9)
@@ -140,7 +140,7 @@ wt = np.c_[hw[Fk], fw[Fk], aw[Fk]]; wt[(gp - wrist) @ ax < .015] = (1, 0, 0); pu
 # sleeve: a loose tube with folds, from over the cuff to the shoulder; it keeps to the bones
 rings, k = 46, 30; L1, L2 = np.linalg.norm(elbow - wrist), np.linalg.norm(shoulder - elbow); P, N, C, WW, U = [], [], [], [], []; side = un(np.cross(ax, np.array([0, 1., 0]))); ax2 = un(shoulder - elbow)
 for i in range(rings):
-    t = i / (rings - 1) * (L1 + L2 - .03) + .034; low = t < L1; c = wrist + ax * t if low else elbow + ax2 * (t - L1); bl = np.clip((t - L1) / .10 * .5 + .5, 0, 1); d = un(ax * (1 - bl) + ax2 * bl); s = un(side - d * (side @ d)); u2 = np.cross(d, s); base = np.interp(t, [.03, .06, .12, L1 - .04, L1, L1 + .1, L1 + L2], [.0335, .037, .047, .056, .055, .061, .070]); 
+    t = i / (rings - 1) * (L1 + L2 - .03) + .034; low = t < L1; c = wrist + ax * t if low else elbow + ax2 * (t - L1); bl = np.clip((t - L1) / .10 * .5 + .5, 0, 1); d = un(ax * (1 - bl) + ax2 * bl); s = un(side - d * (side @ d)); u2 = np.cross(d, s); base = np.interp(t, [.03, .06, .12, L1 - .04, L1, L1 + .1, L1 + L2], [.0395, .0415, .049, .056, .055, .061, .070]); 
     for j in range(k + 1):
         a = j / k * 2 * math.pi; o = s * math.cos(a) + u2 * math.sin(a); f = noise.noise(Vector((o[0] * 2.1, o[1] * 2.1 + t * 21, o[2] * 2.1))) * .0055 + noise.noise(Vector((o[0] * 4, t * 48, o[2] * 4))) * .0028; f *= np.interp(t, [.03, .05, .1], [.15, .5, 1]); el = 1 + .10 * math.cos(2 * a); rr = (base + f) * el; P.append(c + o * rr); N.append(o); U.append((j / k, t))
         st = .055 < t < .075; C.append(red if (st or abs(math.sin(a)) < .33 and t > .10) else (np.array(lin('#0f1113')) if t < .055 else bone * .92)); WW.append((0, 1 - bl, bl))

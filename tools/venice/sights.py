@@ -58,7 +58,7 @@ for u, v in zip(a, a[1:]):
     box(m, f, 0, f.L, 5.6, 6.1, 0, .5, 'istrian', ST); box(m, f, 0, f.L, 8.4, 8.9, 0, .4, 'istrian', ST); box(m, f, 0, f.L, 0, .8, 0, .35, 'istrian', ST, 'FT')
 m.quad(*[(x, y, 8.8) for x, y in a[:4]], 'istrian', LEAD)
 # ---- the clock tower: the arch the race goes through
-tw = next(h for h in houses if h['id'] == 410344943); mid = [at(966.4), at(980.3)]
+tw = next(h for h in houses if h['id'] == 410344943)
 def tower(p, out, H=23.5):
     d = np.array(at(p + 1)) - np.array(at(p - 1)); d = d / np.linalg.norm(d) * out; t = np.array([-d[1], d[0]]); c = np.array(at(p)); W2 = 4.6; f = Frame(tuple(c - t * W2), tuple(c + t * W2)); f = f if np.dot(f.n, d) > 0 else Frame(tuple(c + t * W2), tuple(c - t * W2)); L = f.L; c = L / 2; blue = (46, 74, 140)
     ar = (c - 1.62, c + 1.62, 0, 5.3); fa.panel(m, f, 0, L, 0, H, [ar], 'istrian', ST, .07); fa.arch(m, f, ar[0], ar[1], 5.3 - 1.62, 5.3, 0, 'istrian', ST, .5, 9, 0, (.3, .14, ST)); lathe(m, f.P(c, 5.5, .1), [(0, -.3), (.22, 0), (0, .35)], 'istrian', ST, 8)
@@ -68,15 +68,15 @@ def tower(p, out, H=23.5):
     fquad(m, f, 1.1, L - 1.1, 16.3, 21.0, .04, 'paint', (*blue, 0)); [lathe(m, f.P(rr.uniform(1.4, L - 1.4), rr.uniform(16.6, 20.8), .05), [(.0, -.06), (.07, 0), (0, .06)], 'gold', GOLDT, 5) for _ in range(46)]
     box(m, f, c - 2.0, c + 1.3, 17.3, 18.9, .05, .55, 'istrian', (236, 214, 160, 0)); lathe(m, f.P(c + 1.5, 18.9, .4), [(0, -.7), (.62, -.3), (.7, .1), (.45, .6), (0, .75)], 'istrian', (236, 214, 160, 0), 9); m.quad(f.P(c - 1.9, 18.8, .3), f.P(c + .6, 18.8, .3), f.P(c - .4, 20.7, .3), f.P(c - 1.7, 20.4, .3), 'istrian', (236, 214, 160, 0)); [box(m, f, c + x, c + x + .32, 16.6, 17.4, .1, .45, 'istrian', (236, 214, 160, 0)) for x in (-1.8, -.9, .3, .95)]
     return f, L, c, H
-F1, F2 = tower(966.4, -1), tower(980.3, 1); f, L, c, H = F2; b0, b1 = F1[0], F2[0]
+F1, F2 = tower(967.0, -1), tower(976.6, 1); f, L, c, H = F2; b0, b1 = F1[0], F2[0]
 A1, B1, A2, B2 = b0.P(0, 0), b0.P(L, 0), b1.P(0, 0), b1.P(L, 0)
 for a, b in ((B1, A2), (B2, A1)): fa.panel(m, Frame(a[:2], b[:2]), 0, math.dist(a[:2], b[:2]), 0, H, [], 'plaster', (214, 180, 140, .4), .2)
 m.quad(*[(p[0], p[1], H) for p in (A1, B1, A2, B2)], 'istrian', ST); bell = ((A1[0] + A2[0]) / 2, (A1[1] + A2[1]) / 2, H); bell = tuple(np.mean([A1, B1, A2, B2], 0)[:2]) + (H,); lathe(m, bell, [(1.3, 0), (1.2, .4), (.5, .7), (.4, 1.4)], 'istrian', ST, 10); lathe(m, (bell[0], bell[1], H + 1.5), [(1.15, 0), (1.0, .3), (.8, 1.1), (.6, 1.6), (0, 1.85)], 'copper', (100, 110, 84), 14)
 for s in (-1, 1):       # the two Moors who strike the hours
     p = f.P(c + s * 1.9, 0, -5.2); p = (p[0], p[1], H); lathe(m, p, [(.3, 0), (.22, .9), (.36, 1.4), (.42, 1.9), (.16, 2.2), (.2, 2.45), (0, 2.7)], 'copper', (62, 70, 58), 8); tube(m, (p[0], p[1], H + 1.9), f.P(c + s * .9, H + 2.6, -5.2), .1, 'copper', (62, 70, 58), 6); lathe(m, f.P(c + s * .85, H + 2.5, -5.2), [(0, 0), (.2, .05), (.2, .4), (0, .45)], 'copper', (62, 70, 58), 7)
-for k in range(1934, 1961): m.quad((*at(k / 2, 1.55), 5.35), (*at(k / 2 + .5, 1.55), 5.35), (*at(k / 2 + .5, -1.55), 5.35), (*at(k / 2, -1.55), 5.35), 'istrian', ST)
+for k in range(1934, 1953): m.quad((*at(k / 2, 1.55), 5.35), (*at(k / 2 + .5, 1.55), 5.35), (*at(k / 2 + .5, -1.55), 5.35), (*at(k / 2, -1.55), 5.35), 'istrian', ST)
 for s in (1, -1):
-    for k in range(1934, 1961): a, b = (at(k / 2, 1.5 * s), at(k / 2 + .5, 1.5 * s)); a, b = (b, a) if s > 0 else (a, b); fa.panel(m, Frame(b, a), 0, math.dist(a, b), 0, 5.4, [], 'istrian', ST, .1)
+    for k in range(1934, 1953): a, b = (at(k / 2, 1.5 * s), at(k / 2 + .5, 1.5 * s)); a, b = (b, a) if s > 0 else (a, b); fa.panel(m, Frame(b, a), 0, math.dist(a, b), 0, 5.4, [], 'istrian', ST, .1)
 # ---- the Basilica
 fb = Frame((262.4, -368.5), (276.6, -413.4)); L = fb.L; mar = [(206, 196, 184, 0), (188, 160, 146, 0), (170, 176, 170, 0), (222, 214, 200, 0), (196, 150, 136, 0), (150, 158, 160, 0)]; ce = [L * .1, L * .29, L * .5, L * .71, L * .9]; ww = [3.3, 3.3, 4.6, 3.3, 3.3]; hh = [7.6, 7.8, 9.9, 7.8, 7.6]
 hl = [(c - w, c + w, 0, h) for c, w, h in zip(ce, ww, hh)]; fa.panel(m, fb, 0, L, 0, 11, hl, 'istrian', (206, 196, 184, 0), .1); up = [(c - w * .86, c + w * .86, 12, 16.2 + (1.4 if i == 2 else 0)) for i, (c, w) in enumerate(zip(ce, ww))]; fa.panel(m, fb, 0, L, 11, 19.6, up, 'istrian', (214, 208, 196, 0), .14)
@@ -84,8 +84,8 @@ for i, (c, w, h) in enumerate(zip(ce, ww, hh)):
     fa.arch(m, fb, c - w, c + w, h - w, h, 0, 'istrian', ST, .5, 9, 0, (.55, .22, ST)); d = 3.2; k = 10       # a deep half-dome of gold over the door
     for a in range(k):
         t0, t1 = math.pi * a / k, math.pi * (a + 1) / k
-        for e in range(5): p0, p1 = e / 5 * math.pi / 2, (e + 1) / 5 * math.pi / 2; q = lambda t, p: fb.P(c - math.cos(t) * w * math.cos(p), h - w + math.sin(t) * w * math.cos(p), -math.sin(p) * d); g = [q(t0, p0), q(t0, p1), q(t1, p1), q(t1, p0)]; tt = GOLDT if (a * 3 + e * 5) % 7 else (90, 110, 170); m.quad(*g[::-1], 'gold' if (a * 3 + e * 5) % 7 else 'paint', tt)
-        x0, x1 = -math.cos(t0) * w, -math.cos(t1) * w; z0, z1 = -math.sin(t0) * d, -math.sin(t1) * d; m.quad(fb.P(c + x0, 0, z0), fb.P(c + x1, 0, z1), fb.P(c + x1, h - w, z1), fb.P(c + x0, h - w, z0), 'istrian', mar[a % 6]); column(fb.P(c + x0 * .93, .3, z0 * .93), .15, (h - w) * .48, mar[(a * 2 + i) % 6], 7); column(fb.P(c + x0 * .93, .3 + (h - w) * .5, z0 * .93), .14, (h - w) * .47, mar[(a + 3) % 6], 7)
+        for e in range(5): p0, p1 = e / 5 * math.pi / 2, (e + 1) / 5 * math.pi / 2; q = lambda t, p: fb.P(c - math.cos(t) * w * math.cos(p), h - w + math.sin(t) * w * math.cos(p), -math.sin(p) * d); g = [q(t0, p0), q(t0, p1), q(t1, p1), q(t1, p0)]; tt = GOLDT if (a * 3 + e * 5) % 7 else (90, 110, 170); m.quad(*g, 'gold' if (a * 3 + e * 5) % 7 else 'paint', tt)
+        x0, x1 = -math.cos(t0) * w, -math.cos(t1) * w; z0, z1 = -math.sin(t0) * d, -math.sin(t1) * d; m.quad(fb.P(c + x0, 0, z0), fb.P(c + x1, 0, z1), fb.P(c + x1, h - w, z1), fb.P(c + x0, h - w, z0), 'istrian', mar[a % 6]) if 1 else 0; column(fb.P(c + x0 * .93, .3, z0 * .93), .15, (h - w) * .48, mar[(a * 2 + i) % 6], 7); column(fb.P(c + x0 * .93, .3 + (h - w) * .5, z0 * .93), .14, (h - w) * .47, mar[(a + 3) % 6], 7)
     f2 = Frame(fb.P(c - 1.1, 0, -d + .35)[:2], fb.P(c + 1.1, 0, -d + .35)[:2]); fquad(m, f2, 0, 2.2, 0, min(h - w - .3, 4.2), .02, 'gate', (150, 120, 90, 0))
     u0, u1, v0, v1 = up[i]; fa.arch(m, fb, u0, u1, v1 - (u1 - u0) / 2, v1, 0, 'istrian', ST, .4, 8, 0, (.4, .2, ST)); fquad(m, fb, u0, u1, v0, v1, -.4, 'gold' if i != 2 else 'glass', GOLDT if i != 2 else (120, 120, 120, .1)); pk = 20.4 + (2.6 if i == 2 else 0)
     n = 12; og = [(c + s * w * 1.08 * (1 - t) ** .62, 16.4 + (pk - 16.4) * (t ** 1.4 * .6 + t * .4)) for s in (-1,) for t in np.linspace(0, 1, n)]
@@ -99,7 +99,9 @@ for x in (-1.5, -.6, .6, 1.5): p = fb.P(L / 2 + x, 11.9, .6); f2 = Frame(p[:2], 
 bas = next(h for h in houses if h['id'] == 138800932)
 for g in bas['cut']:
     a = list(g.simplify(.6).exterior.coords)
-    for u, v in zip(a, a[1:]): f = Frame(u, v); mm = Point(f.P(f.L / 2, 0)[:2]); fa.panel(m, f, 0, f.L, 0, 13 if mm.distance(LineString([fb.a, fb.P(L, 0)[:2]])) > 6 else 10.9, [], 'istrian', mar[int(u[0]) % 4], .4)
+    for u, v in zip(a, a[1:]):
+        f = Frame(u, v); mm = Point(f.P(f.L / 2, 0)[:2])
+        if mm.distance(LineString([fb.a, fb.P(L, 0)[:2]])) > 5.5: fa.panel(m, f, 0, f.L, 0, 13, [], 'istrian', mar[int(u[0]) % 4], .4)
     v, t = tri2(g); m.add([(x, y, 13.) for x, y in v], (0, 0, 1.), [(x, y) for x, y in v], 'istrian', LEAD, [tuple(k) for k in t])
 for x, y, R in ((287, -389, 6.6), (307.5, -381.5, 7.4), (302, -364, 6.2), (313, -399, 6.2), (328, -374, 6.2)): lathe(m, (x, y, 13), [(R + .6, 0), (R + .6, 5.5), (R + .2, 6), (R, 6.2), (R, 9.2), (R * 1.09, 9.6), (R * 1.13, 13), (R * .98, 17), (R * .66, 20.4), (R * .3, 22.4), (1.3, 23), (1.2, 25), (1.7, 25.4), (1.5, 27), (.4, 28.6), (.12, 29), (.1, 31.6), (0, 31.7)], 'istrian', LEAD, 20); [box(m, Frame((x - 1.1, y), (x + 1.1, y), 43.4), 1.0, 1.2, 0, 2.2, -.08, .08, 'gold', GOLDT, 'FKLRT')]
 # ---- the two columns at the water, the island across it
@@ -122,7 +124,10 @@ for sgn in (1, -1):
             a, b = ua + (ub - ua) * i / nb, ua + (ub - ua) * (i + 1) / nb; z = min(ztop(a), ztop(b)); zt_ = max(ztop(a), ztop(b)) + 3.75; p, q = (fr.P(a, 0, w0)[:2], fr.P(b, 0, w0)[:2]); fs = Frame(q, p, z) if sgn > 0 else Frame(p, q, z); lw = fs.L; hz = zt_ - z; o = (lw / 2 - 1.3, lw / 2 + 1.3, hz - 3.6, hz - .75); s3 = dict(stone=(222, 216, 204), kind='istrian')
             fa.panel(m, fs, 0, lw, 0, hz, [o], 'istrian', ST, .07); fa.arch(m, fs, o[0], o[1], o[3] - .9, o[3], 0, 'istrian', ST, .3, 7, 0, (.2, .07, ST)); fa.reveal(m, fs, *o, .3, 'istrian', ST); lay, uv = rr.choice(A['shops']); fquad(m, fs, *o, -.3, 'shop', (255, 255, 255, lay / 255), [(uv[0], uv[1]), (uv[2], uv[1]), (uv[2], uv[3]), (uv[0], uv[3])]); box(m, fs, o[0], o[1], o[2], o[2] + .5, -.3, -.2, 'gate', (120, 84, 60, 0), 'FT'); box(m, fs, -.05, lw + .05, hz - .25, hz, 0, .35, 'istrian', ST); [box(m, fs, x - .2, x + .2, 0, hz - .3, 0, .12, 'istrian', ST, 'FLR') for x in (.2, lw - .2)]
             if rr.random() < .6: ct = rr.choice([(140, 30, 34), (30, 70, 56), (226, 216, 194), (44, 60, 100)]); g = [fs.P(o[0] - .2, o[3] - .35, .95), fs.P(o[1] + .2, o[3] - .35, .95), fs.P(o[1] + .2, o[3] + .15, .05), fs.P(o[0] - .2, o[3] + .15, .05)]; m.quad(*g, 'cloth', (*ct, 0)); m.quad(g[1], g[0], g[3], g[2], 'cloth', (*ct, 0))
-            m.quad(*[fr.P(x, zt_ + (0 if abs(y) < 4 else -.3), y) for x, y in ((a, w0 - .3 * sgn), (b, w0 - .3 * sgn), (b, w1), (a, w1))][::1 if sgn < 0 else -1], 'roof', (225, 215, 205, 0)); g = [fr.P(a, z, w1), fr.P(b, z, w1), fr.P(b, zt_ - .3, w1), fr.P(a, zt_ - .3, w1)]; m.quad(*(g if sgn > 0 else g[::-1]), 'istrian', ST)
+            m.quad(*[fr.P(x, zt_ + (0 if abs(y) < 4 else -.3), y) for x, y in ((a, w0 - .3 * sgn), (b, w0 - .3 * sgn), (b, w1), (a, w1))][::1 if sgn < 0 else -1], 'roof', (225, 215, 205, 0)); g = [fr.P(a, z, w1), fr.P(b, z, w1), fr.P(b, zt_ - .3, w1), fr.P(a, zt_ - .3, w1)]; m.quad(*(g if sgn > 0 else g[::-1]), 'istrian', ST) if 0 else None
+            p2, q2 = fr.P(a, 0, w1)[:2], fr.P(b, 0, w1)[:2]; fs = Frame(p2, q2, z) if sgn > 0 else Frame(q2, p2, z); o = (lw / 2 - 1.3, lw / 2 + 1.3, max(.3, hz - 3.6), hz - 1.1); fa.panel(m, fs, 0, lw, 0, hz - .3, [o], 'istrian', ST, .12); fa.arch(m, fs, o[0], o[1], o[3] - .9, o[3], 0, 'istrian', ST, .3, 6, 0, (.2, .07, ST)); fa.reveal(m, fs, *o, .3, 'istrian', ST); fquad(m, fs, *o, -.3, 'gate', (150, 120, 96, 0)); box(m, fs, -.05, lw + .05, hz - .5, hz - .3, 0, .3, 'istrian', ST); [box(m, fs, x - .2, x + .2, 0, hz - .5, 0, .12, 'istrian', ST, 'FLR') for x in (.2, lw - .2)]
+            if (half, i) in ((0, 0), (1, nb - 1)):      # the blind ends of the two rows, hung with the race's colours
+                x = a if half == 0 else b; p3, q3 = fr.P(x, 0, w0)[:2], fr.P(x, 0, w1)[:2]; fe = Frame(p3, q3, z); fe = fe if np.dot(fe.n, fr.t) * (-1 if half == 0 else 1) > 0 else Frame(q3, p3, z); [box(m, fe, y - .22, y + .22, 0, hz - .3, 0, .14, 'istrian', ST, 'FLR') for y in (.25, fe.L - .25)]; box(m, fe, -.1, fe.L + .1, hz - .55, hz - .3, 0, .3, 'istrian', ST); r0 = RACE(0, 0 if sgn > 0 else .5, .5 if sgn > 0 else 1); fquad(m, fe, .6, fe.L - .6, 1.5, 2.4, .05, 'sign', (255, 255, 255, 3 / 255), [(r0[0], r0[1]), (r0[2], r0[1]), (r0[2], r0[3]), (r0[0], r0[3])])
             for x, sd in ((a, -1), (b, 1)): g = [fr.P(x, z, w0), fr.P(x, z, w1), fr.P(x, zt_ - .3, w1), fr.P(x, zt_, w0)]; m.quad(*g, 'istrian', ST); m.quad(*g[::-1], 'istrian', ST)
     pw = 3.1                                             # the open arch in the middle
     for x in (31.4 * sc_, 41.6 * sc_):

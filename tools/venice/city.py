@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import course, route, facade as fa, atlas as atl
 from mesh import Mesh, Frame, fquad, box, tube, lathe, M
 BUILD = os.path.join(route.osm.HERE, '../../assets-src/venice/build'); os.makedirs(BUILD, exist_ok=True)
-TUN = [(714.5, 732.5, 2.95), (966., 980.5, 5.3)]; A = atl.meta(); m = Mesh(); T0 = time.time()
+TUN = [(714.5, 732.5, 2.95), (967.3, 976.3, 5.3)]; A = atl.meta(); m = Mesh(); T0 = time.time()
 C, W, KEEP, GEO, SIDE = course.write(); P, NR, HD, S = C['p'], C['nrm'], C['h'], C['S']; LINE = LineString(P); LOW = LineString(P[112:])
 def log(*a): print(f'{time.time() - T0:5.1f}s', *a, flush=True)
 def at(s, d=0): i = min(len(P) - 2, max(0, int(s * 2))); t = s * 2 - i; q = P[i] * (1 - t) + P[i + 1] * t; n = NR[i] * (1 - t) + NR[i + 1] * t; return (q[0] + n[0] * d, q[1] + n[1] * d)
@@ -20,7 +20,7 @@ polys = lambda g: [q for q in getattr(g, 'geoms', [g]) if q.geom_type == 'Polygo
 def ccw(q): return shapely.geometry.polygon.orient(q, 1.)
 # ---------------------------------------------------------------- the houses
 corr = {i: LineString(P[int(a * 2):int(b * 2) + 1]).buffer(course.HALF + .06, cap_style=2) for i, (a, b, _) in enumerate(TUN)}
-SPECIAL = {138800932, 410344923, 138803888, 206333242, 138803915, 410344943}      # built by hand (sights.py)
+SPECIAL = {138800932, 410344923, 138803888, 206333242, 138803915}      # built by hand (sights.py)
 houses = []
 for b in C['d']['buildings']:
     q = b['poly']; dl = q.distance(LINE)
@@ -29,6 +29,8 @@ for b in C['d']['buildings']:
     if 250 < c.x < 266 and -442 < c.y < -425 or 236 < c.x < 252 and -445 < c.y < -428: continue            # the bell tower and its loggia
     if t.get('height') == '0.2': continue
     houses.append(dict(poly=q, t=t, d=dl, id=b['id'], name=name))
+for h in houses:
+    if h['id'] == 410344943: q = LINE.intersection(h['poly']); log('clock tower from', [round(LINE.project(Point(c)), 1) for c in (q.coords if q.geom_type == 'LineString' else [])][::max(1, len(q.coords) - 1)])
 log('houses', len(houses), 'near', sum(h['d'] < 30 for h in houses))
 HT = {}
 for h in houses:
@@ -41,6 +43,7 @@ for h in houses:
     c = h['poly'].centroid; H = H if H and H > 3 else r.gauss(12.6, 1.7); H = min(max(H, 6.5), 30 if h['name'] else 17.5)
     if h['poly'].distance(LineString(P[:112])) < 1.7: H = 11.0 if h['poly'].distance(LineString(P[86:112])) > 1.7 else 10.95
     elif h['poly'].distance(LineString(P[:100])) < 14: H = min(H, r.uniform(9.5, 12.5))
+    if h['id'] == 410344943: H = 17.5
     h['H'] = H
 # what can be seen from the bike
 R = route.R; mask = np.zeros((route.H, route.W), np.uint8); route.raster([h['poly'] for h in houses], mask, 1); route.raster([LineString(P[112:]).buffer(1.35)], mask, 0)
@@ -108,8 +111,8 @@ for i, h in enumerate(houses):
             for q in h['tun']:
                 if corr[q].buffer(.25).contains(Point(mid)): fa.front(m, u, v, TUN[q][2], dict(st, peel=.7), r, 0, .07, A, blind=True); break
             continue
-        if seen[k] < 1e8 or dstart < 22:
-            dn = near[k]; det = 2 if dn < 7 and seen[k] < 45 else 1; cell = .075 if dn < 5 else .14 if dn < 16 else .3; cm = is_comm(mid) and dn < 6; s2 = dict(st, comm=cm); s2['floors'] = fa.style(random.Random(h['id']), H, cm, grand)['floors']; wet = C['d'] and False
+        if seen[k] < 1e8 or dstart < 22 or near[k] < 3.4:
+            dn = near[k]; det = 2 if dn < 7 and seen[k] < 45 else 1; cell = .08 if dn < 5 else .15 if dn < 16 else .34; cm = is_comm(mid) and dn < 6; s2 = dict(st, comm=cm); s2['floors'] = fa.style(random.Random(h['id']), H, cm, grand)['floors']; wet = C['d'] and False
             FR.append((fa.front(m, u, v, H, s2, r, det, cell, A), det, H, dn)); nf[det] += 1
         elif seen[k] >= 1e8 and (dstart < 90 or min((seen[q] for q in ids), default=1e9) < 1e8): m.quad((*u, 0), (*v, 0), (*v, H), (*u, H), st['kind'], (*st['tint'], .5)); nf[0] += 1
     if vis or dstart < 230 or h['d'] < 40:
@@ -149,7 +152,7 @@ for p, ang, piazza in pieces:
             for gy in np.arange(math.floor(y0 / cs) * cs, y1, cs):
                 for q in polys(g.intersection(sbox(gx, gy, gx + cs, gy + cs))):
                     if q.area < .01: continue
-                    dn = q.distance(LOW); cell = .065 if dn < 3 else .14 if dn < 12 else .4; a0, b0, a1, b1 = q.bounds; ch, sx, sy = m.chart(a1 - a0, b1 - b0, cell); v, t = tri2(q)
+                    dn = q.distance(LOW); cell = .068 if dn < 3 else .15 if dn < 12 else .5; a0, b0, a1, b1 = q.bounds; ch, sx, sy = m.chart(a1 - a0, b1 - b0, cell); v, t = tri2(q)
                     m.add([(x, y, 0.) for x, y in v], (0, 0, 1.), [(x * ca + y * sa, -x * sa + y * ca) for x, y in v], 'masegni', (255, 255, 255, 1. if piazza else 0.), [tuple(k) for k in t], [(ch, (x - a0) * sx, (y - b0) * sy) for x, y in v])
 # bands of white stone where one street gives way to the next, and down the Piazza
 for a, b in legs[1:-1]:

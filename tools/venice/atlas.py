@@ -23,7 +23,7 @@ def race():
     def text(x, y, s, f, c, anchor='mm', sp=0): d.text((x, y), s, font=f, fill=c, anchor=anchor)
     bold = 'Arial Narrow Bold Italic.ttf'; blk = 'Arial Black.ttf'; dd = 'Didot.ttc'
     # 0: the long banner on the barriers (128 high)
-    strip(0, 128, red, lambda y, h: (text(300, y + 66, 'DISCESA VENEZIA', font(bold, 84), white), text(790, y + 66, 'DISCESA', font(bold, 84), gold), d.polygon([(560, y), (600, y), (560, y + 128), (520, y + 128)], fill=white), d.polygon([(1000, y), (1024, y), (1000, y + 128), (960, y + 128)], fill=white)))
+    strip(0, 128, red, lambda y, h: (text(256, y + 66, 'DISCESA', font(bold, 104), white), text(768, y + 66, 'VENEZIA', font(bold, 104), gold)))
     strip(128, 128, ink, lambda y, h: (text(256, y + 66, 'ACQUALTA', font(blk, 74), '#5fd0d8'), text(768, y + 66, 'TORRE CICLI', font(bold, 86), white), d.rectangle((508, y, 516, y + 128), fill='#333')))
     strip(256, 128, white, lambda y, h: (text(256, y + 66, 'Bruma', font(dd, 104), ink), text(768, y + 66, 'GONDOLIN', font(blk, 72), red), d.rectangle((508, y, 516, y + 128), fill='#ccc')))
     strip(384, 128, teal, lambda y, h: (text(256, y + 66, 'LAGUNA SPORT', font(bold, 76), white), text(768, y + 66, 'Caffè Moro', font(dd, 84), gold)))

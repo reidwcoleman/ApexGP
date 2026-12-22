@@ -40,22 +40,23 @@ export const U: Record<string, THREE.IUniform> = {
 export const SKYFN = /* glsl */`
 uniform sampler2D tSky; uniform float uSkyR, uSkyS, uCover; uniform vec3 uSun, uSunE;
 vec3 skyAt(vec3 d, float lod) { float e = asin(clamp(d.y, -1., 1.)) / 3.14159265; float a = atan(-d.z, d.x) + uSkyR; vec2 uv = vec2(.5 - a / 6.2831853, 1. - min((.5 - e) / uCover, .985)); vec3 c = textureLod(tSky, uv, lod).rgb; return c * c * uSkyS; }
+vec3 lift(vec3 a) { a = max(a, vec3(0.)); float l = dot(a, vec3(.3, .55, .15)); a = mix(vec3(l) * vec3(1.03, 1., .95), a, .72); return (a + vec3(.0065, .006, .0055)) * pow((l + .02) / .42, -.27); }
 vec3 fogged(vec3 c, vec3 p, vec3 eye) { float d = distance(p, eye); return mix(c, vec3(.62, .74, .9) * .95, 1. - exp(-d * .00075)); }`;
 const VS = /* glsl */`
 in vec4 aP; in vec4 aN; in vec2 aUv; in vec2 aLm; in vec4 aL; in vec4 aT;
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform vec2 uDec;
-out vec3 vP, vN; out vec2 vUv; out vec3 vLm; out vec4 vT, vC; flat out int vM;
+centroid out vec3 vP, vN; centroid out vec2 vUv; centroid out vec3 vLm; centroid out vec4 vT, vC; flat out int vM;
 void main() { vec4 w = modelMatrix * vec4(aP.xyz, 1.); vP = w.xyz; vN = aN.xyz; vUv = aUv / 256.; vLm = vec3(aLm, aN.w * 127.); vC = vec4(pow(aL.rgb, vec3(uDec.y)) * uDec.x, aL.a); vT = vec4(pow(aT.rgb, vec3(2.2)), aT.a); vM = int(aP.w + .5); gl_Position = projectionMatrix * viewMatrix * w; }`;
 const FS = (hi: boolean) => /* glsl */`
 precision highp float; precision highp sampler2DArray; precision highp int;
 uniform sampler2DArray tA, tN, tL, tS; uniform sampler2D tNoise, tSh; uniform vec2 uDec; uniform vec3 cameraPosition; uniform float uTime, uShOn; uniform mat4 uShM; uniform vec4 uFoot;
 ${SKYFN}
-in vec3 vP, vN; in vec2 vUv; in vec3 vLm; in vec4 vT, vC; flat in int vM; out vec4 oC;
+centroid in vec3 vP, vN; centroid in vec2 vUv; centroid in vec3 vLm; centroid in vec4 vT, vC; flat in int vM; out vec4 oC;
 vec3 nor(vec4 q) { vec2 n = q.xy * 2. - 1.; return vec3(n, sqrt(max(.04, 1. - dot(n, n)))); }
 void main() {
   vec3 N = normalize(vN), V = cameraPosition - vP; float dist = length(V); V /= dist; if (dot(N, V) < 0. && (vM == ${17} || vM == ${18})) N = -N;
   vec3 amb; float sun; if (vLm.z > -.5) { amb = pow(texture(tL, vLm).rgb, vec3(uDec.y)) * uDec.x; sun = texture(tS, vLm).r; } else { amb = vC.rgb; sun = vC.a; }
-  vec2 q = abs(N.y) > .6 ? vP.xz : vec2(vP.x * -N.z + vP.z * N.x, vP.y); vec3 alb = vec3(.5), tn = vec3(0., 0., 1.), glow = vec3(0.); float ro = .8, mirror = 0., metal = 0., lift = 0.; int m = vM; vec2 uv = vUv; vec4 nz = texture(tNoise, q * .037);
+  amb = lift(amb); vec2 q = abs(N.y) > .6 ? vP.xz : vec2(vP.x * -N.z + vP.z * N.x, vP.y); vec3 alb = vec3(.5), tn = vec3(0., 0., 1.), glow = vec3(0.); float ro = .8, mirror = 0., metal = 0., lift = 0.; int m = vM; vec2 uv = vUv; vec4 nz = texture(tNoise, q * .037);
   if (m <= 1 || m == 19) {            // rendered walls, worn back to the brick
     float f = .5 * texture(tNoise, q * .021).r + .3 * texture(tNoise, q * .063 + .3).g + .2 * texture(tNoise, q * .19).b, damp = smoothstep(3.1, .1, q.y + nz.r * 1.4), thr = (m == 1 ? .62 : .2) + vT.a * .2 + damp * .2;
     float w = fwidth(f) + .006, on = smoothstep(thr - w, thr + w, f); vec4 bn = texture(tN, vec3(uv / 1.6, 2.)), pn = texture(tN, vec3(uv / 2., 0.)); vec3 br = texture(tA, vec3(uv / 1.6, 2.)).rgb * mix(vec3(1.), vT.rgb, m == 1 ? 1. : 0.), pl = texture(tA, vec3(uv / 2., 0.)).rgb;
@@ -63,7 +64,7 @@ void main() {
     vec3 col = vT.rgb; if (m == 1) col = vec3(.62, .5, .38); pl *= col * 1.5; pl = mix(pl, vec3(dot(pl, vec3(.33))) * vec3(1.05, 1., .92), .35 * smoothstep(.45, .8, patchy)); pl *= .62 + .75 * wear; pl *= mix(.6, 1.06, smoothstep(.12, .62, run));
     vec3 under = texture(tA, vec3(uv / 2., 1.)).rgb * vec3(.62, .57, .5); float th = thr + .035 + .02 * nz.g; pl = mix(under, pl, smoothstep(th - w, th + w, f)); br *= mix(1., .45, smoothstep(thr - .05, thr - .004, f)); br = mix(br, vec3(.6, .57, .52), .55 * smoothstep(.55, .8, nz.b) * damp);
     alb = mix(br, pl, on); tn = mix(nor(bn), nor(pn), on); tn.xy *= 1.1; ro = mix(.92, .86, on); alb *= mix(1., .5, damp * smoothstep(.9, .0, q.y + nz.g * .5)); if (q.y < 1.1) alb = mix(alb, alb * vec3(.68, .78, .55), smoothstep(.9, .0, q.y) * smoothstep(.45, .7, nz.a));
-  } else if (m == 2) { vec3 c = texture(tA, vec3(uv / 1.6 + nz.rg * .1, 3.)).rgb; alb = c * vT.rgb * 1.32; alb *= mix(.55, 1.05, smoothstep(.1, .55, texture(tNoise, vec2(q.x * .5, q.y * .06)).b)); tn = nor(texture(tN, vec3(uv / 1.6, 3.))); tn.xy *= .7; ro = .62; }
+  } else if (m == 2) { vec3 c = texture(tA, vec3(uv / 1.6 + nz.rg * .1, 3.)).rgb; alb = c * vT.rgb * 1.32; alb *= mix(.74, 1.06, smoothstep(.1, .6, .6 * texture(tNoise, vec2(q.x * .21, q.y * .05)).b + .4 * nz.g)); tn = nor(texture(tN, vec3(uv / 1.6, 3.))); tn.xy *= .7; ro = .62; }
   else if (m == 3) {                  // the paving, polished by feet and never quite dry
     vec4 nr = texture(tN, vec3(uv / 3.2, 4.)); vec3 c = texture(tA, vec3(uv / 3.2, 4.)).rgb; float big = texture(tNoise, vP.xz * .013).r, wet = smoothstep(.58, .74, .6 * texture(tNoise, vP.xz * .031).g + .4 * big + (.5 - nr.b) * .12);
     alb = c * mix(1.3, 1.95, vT.a) * (.8 + .45 * texture(tNoise, vP.xz * .07).r); tn = nor(nr); ro = nr.b * .95 + .06; alb *= mix(1., .5, wet); ro = mix(ro, .1, wet); tn = normalize(mix(tn, vec3(0., 0., 1.), wet * .75)); mirror = wet;
@@ -76,9 +77,9 @@ void main() {
   else if (m == 10) { float s = vT.a; vec2 g = uv; vec3 dk = vec3(.018, .019, .021) * (1. + 2. * fract(s * 7.)); float cur = step(.45, s); float fold = .7 + .3 * sin(g.x * 60. + 4. * sin(g.x * 9.)); float open = .16 + .3 * fract(s * 13.); vec3 lace = vec3(.42, .4, .36) * fold; alb = mix(dk, lace, cur * smoothstep(open, open + .02, abs(fract(g.x / 1.02) - .5) * 1.0)); ro = .06; mirror = 1.; tn = normalize(vec3((nz.rg - .5) * .03, 1.)); amb *= .8; }
   else if (m == 11) { alb = vT.rgb; if (vT.a > .4) alb = mix(alb, vec3(.8, .77, .7), step(.5, fract(uv.x * 3.4))); alb *= .82 + .3 * nz.g; ro = .95; lift = .35; }
   else if (m == 12) { alb = texture(tA, vec3(uv / 1.5, 11.)).rgb * vT.rgb * 1.3; tn = nor(texture(tN, vec3(uv / 1.5, 11.))); ro = .5; }
-  else if (m == 13) { vec3 T = normalize(vec3(-N.z, 0., N.x)); vec2 o = vec2(dot(V, T), V.y) / max(.35, dot(V, N)) * -.055; vec3 c = texture(tA, vec3(uv + o, 13. + floor(vT.a * 255. + .5))).rgb; alb = vec3(.01); glow = c * c * .9 + c * .22; mirror = 1.; ro = .04; }
+  else if (m == 13) { vec3 T = normalize(vec3(-N.z, 0., N.x)); vec2 o = vec2(dot(V, T), V.y) / max(.35, dot(V, N)) * -.055; vec3 c = texture(tA, vec3(uv + o, 13. + floor(vT.a * 255. + .5))).rgb; alb = vec3(.01); float g = dot(c, vec3(.33)); c = mix(vec3(g), c, .8); glow = c * c * .5 + c * .14; mirror = 1.; ro = .04; }
   else if (m == 14) { alb = texture(tA, vec3(uv, 13. + floor(vT.a * 255. + .5))).rgb * vT.rgb * (.86 + .2 * nz.g); ro = .6; }
-  else if (m == 15) { alb = vT.rgb; metal = 1.; ro = .28; } else if (m == 16) { alb = vT.rgb * (.7 + .6 * nz.g); ro = .6; }
+  else if (m == 15) { vec2 c = floor(uv * 9.); alb = vT.rgb * (.5 + .75 * fract(sin(dot(c, vec2(12.99, 78.23))) * 43758.5)); metal = 1.; ro = .28; } else if (m == 16) { alb = vT.rgb * (.7 + .6 * nz.g); ro = .6; }
   else if (m == 17) { alb = vT.rgb; } else if (m == 18) { vec2 e = uv * 2. - 1.; if (dot(e, e) + .35 * sin(atan(e.y, e.x) * 5.) > .82) discard; alb = vT.rgb * (.65 + .6 * uv.y); ro = .7; lift = .5; }
   else if (m == 20) { alb = vT.rgb; ro = .15; glow = vT.rgb * .25; mirror = .6; }
   // the slope of the surface under the light
@@ -89,9 +90,9 @@ void main() {
   float ng = max(dot(N, uSun), .0), nl = max(dot(n, uSun), 0.), sv = ng > .02 ? min(sun / max(ng, .06), 1.2) : 0.; vec3 sl = uSunE * sv * nl;
   float bend = 1. + .55 * dot(n - N, normalize(vec3(uSun.x, 1.6, uSun.z))); vec3 dif = amb * max(bend, .2) + sl + uSunE * sun * lift * .25; if (lift > 0.) dif += amb * lift * .3;
   // what it mirrors: the strip of sky overhead, and the walls below it
-  vec3 R = reflect(-V, n); float nv = max(dot(n, V), 1e-3), la = dot(amb, vec3(.3, .55, .15)), open = smoothstep(.03, .5, la); vec3 F0 = mix(vec3(.04), alb, metal), F = F0 + (max(vec3(1. - ro), F0) - F0) * pow(1. - nv, 5.); vec3 sk = skyAt(vec3(R.x, max(R.y, .02), R.z), 1. + ro * 6.5), wl = amb * vec3(.62, .5, .4) * .8;
+  vec3 R = reflect(-V, n); float nv = max(dot(n, V), 1e-3), la = dot(amb, vec3(.3, .55, .15)), open = smoothstep(.14, .6, la); vec3 F0 = mix(vec3(.04), alb, metal), F = F0 + (max(vec3(1. - ro), F0) - F0) * pow(1. - nv, 5.); vec3 sk = skyAt(vec3(R.x, max(R.y, .02), R.z), 1. + ro * 6.5), wl = amb * vec3(.62, .5, .4) * .8;
   float up = smoothstep(mix(.42, -.02, open), mix(.85, .2, open), R.y); vec3 rf = mix(wl, sk * mix(.35, 1., open), up); float gl = (1. - ro * ro * .92); vec3 spec = rf * F * gl * mix(1., 1.5, mirror); vec3 H = normalize(uSun + V); float a = max(ro * ro, .004), nh = max(dot(n, H), 0.), dn = nh * nh * (a * a - 1.) + 1., D = min(a * a / (3.14159 * dn * dn), 60.); spec += uSunE * 3.14159 * sv * nl * D * F * .25 / max(nl + nv - nl * nv, .1);
-  vec3 c = alb * (1. - metal * .8) * dif + spec + glow; oC = vec4(fogged(c, vP, cameraPosition), 1.);
+  vec3 c = alb * (1. - metal * .8) * dif + spec + glow; c = min(c, vec3(7.)); oC = vec4(fogged(c, vP, cameraPosition), 1.);
 }`;
 export class City {
   meta!: CityMeta; group = new THREE.Group(); mat!: THREE.RawShaderMaterial; parts: THREE.Mesh[] = []; pvs: number[][] | null = null; private shown = -1;

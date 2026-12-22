@@ -1505,6 +1505,17 @@ Players' ideas show on the games page (`#gh-ideas` in `play.html`), read from a 
 `com.sportshub.ideas` on the Mac, every 10 minutes, from the copy in `~/.claude/hooks`) puts the clean ones there; swearing, links,
 contact details and people's names are held until `--show ID`, and `--hide ID` takes one off. `node tools/ideas-check.mjs` checks the page.
 
+## Discesa (`discesa.html`, `src/discesa`)
+
+A first-person downhill mountain bike race through the real streets of Venice, about 1 km, against the clock. The page can only be opened from the games page, like the others.
+
+- **The map is real.** `tools/venice/osm.py` reads an OpenStreetMap extract (`assets-src/venice/osm/venice.json`, not in git; the Overpass query is the bounding box 45.4320,12.3255,45.4400,12.3420). `route.py` finds the riding line through the alleys, `course.py` lays the decks, gaps, steps, berms and fences on it and writes `public/venice/course.json`. The physics and the Blender build both read that file, so what you see is what you ride. Credit for OpenStreetMap must stay (`public/discesa-credits.html`).
+- **Everything is built in Blender.** `tools/venice/all.sh 64` runs `blender/venice/build.py` (the city: `city.py`, `facade.py`, `dress.py` for the race and the washing, `sights.py` for the Rialto, San Marco and the boats; then Cycles bakes the light) and packs it (`pack.py`, `pack.mjs`). Add `--tex` after changing surfaces. About 8 minutes at 64 samples, 2 at 16. Then run `node tools/venice/see.mjs` (needs the dev server on 5231): it works out which pieces can be seen from where, and **must be rerun after every city build**.
+- `blender/venice/bike.py` = bike and gloved hands, `people.py` = the crowd, `shops.py` = the shop windows (then `atlas.py`), `tex.py` and `sky.py` = surfaces and sky. Libraries for Blender's Python go in `assets-src/venice/blpy`.
+- **Riding** (`sim.ts`, `track.ts`): 240 steps a second, runs in plain Node. After changing the bike or the course run `ride.mjs 1` (must be clean at .7, 1 and 1.3), `ride.mjs .75 --keys` (a person on a keyboard, late and all-or-nothing) and `feel.mjs` (hop height, taps, walls). Medal times are in `main.ts`; the tuned rider does about 1:49.
+- **Looks** (`city.ts` is one shader for the whole city, `ride.ts` the bike, `post.ts` the camera). Low is chosen when the page loads (`?q=low|high`, Chromebooks get Low): half-size pictures, no small details, no blur, shadows or water mirror.
+- `play.mjs keys|run|pace` plays it in a real browser; `shot.mjs out.jpg "q=high" '["D.at(100,9)"]'` takes pictures.
+
 ## Passo Nero (`passo.html`, `src/passo`)
 
 A realistic driving game in nine places (`places.ts`, the Places menu, `?at=<id>`): six real circuits (Spa, Monza, Zandvoort, Silverstone,

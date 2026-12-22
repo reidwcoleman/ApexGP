@@ -23,16 +23,15 @@
     <style>
       html, body { margin: 0; height: 100%; background: #0b0c0d; overflow: hidden; touch-action: none; }
       #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-      #loading { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; color: #e9ecee; font-family: "Barlow Condensed", "Barlow", system-ui, sans-serif; transition: opacity 0.8s ease;
-        background: radial-gradient(80% 60% at 50% 45%, #2a2d30, #0b0c0d); }
+      #loading { position: fixed; inset: 0; z-index: 50; display: grid; place-items: end start; color: #f3eee2; font-family: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif; transition: opacity 0.8s ease; background: #101214 url(/loading/discesa_hero.webp) 50% 55% / cover; }
+      #loading::before { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(12, 13, 15, 0.85), rgba(12, 13, 15, 0.1) 60%); }
       #loading.done { opacity: 0; pointer-events: none; }
-      #loading .lwrap { text-align: center; width: min(520px, 86vw); }
-      #loading .logo { font: 800 clamp(56px, 10vw, 104px) / 0.9 "Barlow Condensed", "Barlow", sans-serif; letter-spacing: 0.04em; font-style: italic; }
-      #loading .logo b { color: #e0263c; font-weight: 800; }
-      #loading .lbar { margin: 28px auto 0; width: 60%; height: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+      #loading .lwrap { position: relative; padding: 0 0 clamp(28px, 7vh, 72px) clamp(24px, 6vw, 96px); width: min(460px, 80vw); }
+      #loading .logo { font: 800 italic clamp(72px, 10vw, 124px) / 0.85 "Barlow Condensed", "Arial Narrow", sans-serif; letter-spacing: -0.01em; }
+      #loading .lbar { margin-top: 24px; height: 4px; background: rgba(255, 255, 255, 0.22); border-radius: 2px; overflow: hidden; }
       #loading .lbar b { display: block; height: 100%; width: 0; background: #e0263c; transition: width 0.3s ease; }
-      #loading .lstep { margin-top: 12px; font: 600 14px "Barlow", sans-serif; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(255, 255, 255, 0.55); }
-      #loading .lerr { margin-top: 12px; color: #ffb3a3; font: 12px/1.4 monospace; white-space: pre-wrap; max-height: 40vh; overflow: auto; text-align: left; }
+      #loading .lstep { margin-top: 12px; font-size: 19px; font-weight: 500; }
+      #loading .lerr { margin-top: 10px; color: #ffb3bb; font-size: 17px; white-space: pre-wrap; }
     </style>
   </head>
   <body>
@@ -40,9 +39,9 @@
     <div id="ui"></div>
     <div id="loading">
       <div class="lwrap">
-        <div class="logo">DISCE<b>SA</b></div>
+        <div class="logo">Discesa</div>
         <div class="lbar"><b></b></div>
-        <div class="lstep">Loading</div>
+        <div class="lstep">Opening the shutters</div>
         <div class="lerr"></div>
       </div>
     </div>
