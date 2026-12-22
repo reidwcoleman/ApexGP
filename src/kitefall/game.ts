@@ -469,7 +469,7 @@ export class Game {
     this.cam.fov = 40;
     this.shiftNow = damp(this.shiftNow, this.menuShift, 7, dt);
     if (Math.abs(this.shiftNow) > 0.001) this.cam.setViewOffset(innerWidth, innerHeight, -this.shiftNow * innerWidth, 0, innerWidth, innerHeight);
-    else if (this.cam.view) this.cam.clearViewOffset();
+    else if (this.cam.view?.enabled) this.cam.clearViewOffset();
     this.cam.updateProjectionMatrix();
     this.cam.updateMatrixWorld();
     this.hud.tags(tags.map((q) => { const p = new V(q.x, q.y, q.z).project(this.cam); return { id: q.name + q.x, html: esc(q.name), x: (p.x * 0.5 + 0.5) * innerWidth, y: (-p.y * 0.5 + 0.5) * innerHeight, cls: 'mate', o: 1 }; }));
@@ -2183,8 +2183,11 @@ export class Game {
     this.t += dt;
     this.clock += dt;
     if (this.state === 'menu') this.menuFrame(dt);
-    else if (this.cam.view) this.cam.clearViewOffset(), (this.shiftNow = 0);
-    else this.matchFrame(dt);
+    else {
+      // (three keeps the lobby's shifted view about after it's switched off: ask whether it's on, not whether it's there)
+      if (this.cam.view?.enabled) this.cam.clearViewOffset(), (this.shiftNow = 0);
+      this.matchFrame(dt);
+    }
     this.fx.update(dt);
     this.deb.update(dt);
     this.snd.tick();
