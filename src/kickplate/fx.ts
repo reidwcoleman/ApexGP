@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { hash, type V3 } from './panels.ts';
-import { mat } from './look.ts';
+import { LOW, mat } from './look.ts';
 import type { Space } from './space.ts';
 
 /**
@@ -8,9 +8,12 @@ import type { Space } from './space.ts';
  * rounds hit, dust, sparks and smoke. Chunks are stopped by the same walls and floors as everybody else, and fall
  * through the same holes.
  */
-interface Chunk { x: number; y: number; z: number; vx: number; vy: number; vz: number; q: THREE.Quaternion; w: THREE.Vector3; s: THREE.Vector3; rest: boolean; still: number }
+interface Chunk { x: number; y: number; z: number; vx: number; vy: number; vz: number; q: THREE.Quaternion; w: THREE.Vector3; s: THREE.Vector3; rest: boolean; still: number; free: boolean }
 class Chunks {
   readonly mesh: THREE.InstancedMesh;
+  private readonly max: number;
+  /** some of them are still moving */
+  private busy = false;
   private readonly c: (Chunk | null)[] = [];
   private at = 0;
   private readonly m = new THREE.Matrix4();
@@ -21,27 +24,39 @@ class Chunks {
     this.mesh = new THREE.InstancedMesh(geo, mat, n);
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3);
     this.mesh.frustumCulled = false;
-    this.mesh.castShadow = this.mesh.receiveShadow = true;
+    this.mesh.castShadow = this.mesh.receiveShadow = !LOW.on;
+    this.max = n;
     this.clear();
   }
-  clear() { for (let i = 0; i < this.mesh.count; i++) { this.c[i] = null; this.mesh.setMatrixAt(i, this.m.makeScale(0, 0, 0)); } this.mesh.instanceMatrix.needsUpdate = true; }
+  // (only as many are drawn as have been thrown about so far)
+  clear() { this.c.length = 0; this.at = 0; this.mesh.count = 0; this.mesh.visible = this.busy = false; }
   /** something came away under them: whatever lay there falls again */
-  wake(p: V3, r: number) { for (const c of this.c) if (c?.rest && Math.hypot(c.x - p.x, c.z - p.z) < r) { c.rest = false; c.still = 0; } }
+  wake(p: V3, r: number) { for (const c of this.c) if (c?.rest && Math.hypot(c.x - p.x, c.z - p.z) < r) { c.rest = false; c.still = 0; this.busy = true; } }
   add(p: V3, v: V3, s: [number, number, number], col: THREE.Color, spin = 14) {
-    const i = this.at++ % this.mesh.count, r = () => Math.random() - 0.5;
-    this.c[i] = { x: p.x, y: p.y, z: p.z, vx: v.x, vy: v.y, vz: v.z, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(r() * 6, r() * 6, r() * 6)), w: new THREE.Vector3(r(), r(), r()).multiplyScalar(spin), s: new THREE.Vector3(...s), rest: false, still: 0 };
+    const i = this.at++ % this.max, r = () => Math.random() - 0.5;
+    this.c[i] = { x: p.x, y: p.y, z: p.z, vx: v.x, vy: v.y, vz: v.z, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(r() * 6, r() * 6, r() * 6)), w: new THREE.Vector3(r(), r(), r()).multiplyScalar(spin), s: new THREE.Vector3(...s), rest: false, still: 0, free: true };
+    this.busy = this.mesh.visible = true;
+    this.mesh.count = Math.max(this.mesh.count, i + 1);
+    this.mesh.setMatrixAt(i, this.m.makeTranslation(p.x, p.y, p.z).scale(new THREE.Vector3(...s)));
     this.mesh.setColorAt(i, col);
     this.mesh.instanceColor!.needsUpdate = true;
   }
+  private turn = 0;
   update(dt: number) {
+    if (!this.busy) return;
     let any = false;
+    const every = LOW.on ? 3 : 1;
+    this.turn++;
     this.c.forEach((c, i) => {
       if (!c || c.rest) return;
       any = true;
       c.vy -= 9.8 * dt;
-      const v = Math.hypot(c.vx, c.vy, c.vz), d = v * dt;
-      if (d > 1e-5) {
-        const h = this.s.ray(c, { x: c.vx / v, y: c.vy / v, z: c.vz / v }, d + 0.015);
+      const v = Math.hypot(c.vx, c.vy, c.vz), d = v * dt * every;
+      // (on low each of them looks where it is going one frame in three, as far on as the next three take it)
+      if (every > 1 && (this.turn + i) % every) { if (c.free) { c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt; } }
+      else if (d > 1e-5) {
+        const h = this.s.ray(c, { x: c.vx / v, y: c.vy / v, z: c.vz / v }, d + 0.015 * every);
+        c.free = !h;
         if (h) {
           const n = h.n, k = c.vx * n.x + c.vy * n.y + c.vz * n.z, b = 1.28;
           c.vx = (c.vx - n.x * k * b) * 0.62; c.vy = (c.vy - n.y * k * b) * 0.62; c.vz = (c.vz - n.z * k * b) * 0.62;
@@ -59,7 +74,8 @@ class Chunks {
       if (c.y < -4) { this.c[i] = null; this.mesh.setMatrixAt(i, this.m.makeScale(0, 0, 0)); return; }
       this.mesh.setMatrixAt(i, this.m.compose(new THREE.Vector3(c.x, c.y, c.z), c.q, c.s));
     });
-    if (any) this.mesh.instanceMatrix.needsUpdate = true;
+    this.busy = any;
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
 }
 
@@ -90,10 +106,14 @@ class Puffs {
     this.d[i] = { v: { ...v }, life, t: 0, s, grow, a, g, drag };
   }
   clear() { this.d.length = 0; this.c.fill(0); this.p.fill(-99); this.update(0); }
+  private live = false;
   update(dt: number) {
+    let any = false, top = 0;
     for (let i = 0; i < this.d.length; i++) {
       const d = this.d[i];
       if (!d || d.t >= d.life) continue;
+      any = true;
+      top = i + 1;
       d.t += dt;
       if (d.t >= d.life) { this.c[i * 4 + 3] = 0; this.p[i * 3 + 1] = -99; continue; }
       const k = Math.exp(-d.drag * dt);
@@ -103,7 +123,11 @@ class Puffs {
       this.z[i] = d.s + d.grow * Math.sqrt(f);
       this.c[i * 4 + 3] = d.a * (f < 0.08 ? f / 0.08 : 1 - f) ;
     }
-    for (const a of Object.values(this.pts.geometry.attributes)) (a as THREE.BufferAttribute).needsUpdate = true;
+    this.pts.visible = any;
+    this.pts.geometry.setDrawRange(0, top);
+    // (nothing in the air: nothing to send)
+    if (any || this.live) for (const a of Object.values(this.pts.geometry.attributes)) (a as THREE.BufferAttribute).needsUpdate = true;
+    this.live = any;
   }
 }
 
@@ -113,7 +137,7 @@ const PLASTER = new THREE.Color('#d9d4c8'), PINE = new THREE.Color('#b98f58'), B
 export class Fx {
   readonly group = new THREE.Group();
   private readonly bits: Chunks; private readonly sticks: Chunks; private readonly brass: Chunks;
-  readonly puff = new Puffs(900, false); readonly glow = new Puffs(420, true);
+  readonly puff = new Puffs(LOW.on ? 260 : 900, false); readonly glow = new Puffs(LOW.on ? 160 : 420, true);
   private readonly marks: THREE.InstancedMesh; private markN = 0;
   private readonly m = new THREE.Matrix4();
   private readonly bang = new THREE.PointLight(0xffc27a, 0, 13, 2);
@@ -127,9 +151,9 @@ export class Fx {
     const ring = [0.62, 0.3, 0.55, 0.42, 0.68, 0.34, 0.5].map((d, k) => new THREE.Vector2(Math.cos(k * 0.898) * d, Math.sin(k * 0.898) * d));
     const slab = new THREE.ExtrudeGeometry(new THREE.Shape(ring), { depth: 1, bevelEnabled: false }).translate(0, 0, -0.5).rotateX(Math.PI / 2);
     slab.computeVertexNormals();
-    this.bits = new Chunks(s, 700, slab, lit());
-    this.sticks = new Chunks(s, 160, new THREE.BoxGeometry(1, 1, 1), lit());
-    this.brass = new Chunks(s, 160, new THREE.CylinderGeometry(0.5, 0.5, 1, 8), mat({ roughness: 0.35, metalness: 0.9 }));
+    this.bits = new Chunks(s, LOW.on ? 150 : 700, LOW.on ? new THREE.BoxGeometry(1, 1, 1) : slab, lit());
+    this.sticks = new Chunks(s, LOW.on ? 50 : 160, new THREE.BoxGeometry(1, 1, 1), lit());
+    this.brass = new Chunks(s, LOW.on ? 40 : 160, new THREE.CylinderGeometry(0.5, 0.5, 1, LOW.on ? 5 : 8), mat({ roughness: 0.35, metalness: 0.9 }));
     const c = document.createElement('canvas');
     c.width = 256; c.height = 128;
     const x = c.getContext('2d')!;
@@ -154,8 +178,7 @@ export class Fx {
 
   clear() {
     for (const c of [this.bits, this.sticks, this.brass]) c.clear();
-    for (let i = 0; i < 500; i++) this.marks.setMatrixAt(i, this.m.makeScale(0, 0, 0));
-    this.marks.instanceMatrix.needsUpdate = true;
+    this.marks.count = 0;
     this.markN = 0;
     this.bangT = this.bang.intensity = 0;
     this.puff.clear();
@@ -166,6 +189,7 @@ export class Fx {
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(n.x, n.y, n.z)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.random() * 6.28));
     this.m.compose(new THREE.Vector3(p.x + n.x * 0.004, p.y + n.y * 0.004, p.z + n.z * 0.004), q, new THREE.Vector3(size, size, blood ? 2 : 1));
     this.marks.setMatrixAt(this.markN++ % 500, this.m);
+    this.marks.count = Math.min(500, this.markN);
     this.marks.instanceMatrix.needsUpdate = true;
   }
 
@@ -189,7 +213,7 @@ export class Fx {
 
   /** a piece has come out of a wall or a floor: what it was made of falls out of the hole */
   broke(p: V3, ax: number, rad: number, push: number) {
-    const big = rad > 0.2, n = big ? Math.round(60 + rad * 90) : 4;
+    const big = rad > 0.2, n = big ? Math.round((60 + rad * 90) * (LOW.on ? 0.3 : 1)) : LOW.on ? 1 : 4;
     this.bits.wake(p, rad + 1); this.sticks.wake(p, rad + 1); this.brass.wake(p, rad + 1);
     for (let k = 0; k < n; k++) {
       const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * rad, u = Math.cos(a) * d, v = Math.sin(a) * d, s = Math.random() < 0.5 ? 1 : -1, z = big ? 0.025 + Math.random() ** 2.4 * 0.12 : 0.02 + Math.random() * 0.04, f = push * (0.3 + Math.random());
@@ -198,7 +222,7 @@ export class Fx {
       if (big && k % 7 === 0) this.sticks.add(at, vel, [0.045 * Math.random() + 0.012, 0.03, 0.1 + Math.random() * 0.3], PINE, 9);
       else this.bits.add(at, vel, [z * (0.6 + Math.random() * 0.8), 0.013, z * (0.5 + Math.random() * 0.9)], PLASTER.clone().multiplyScalar(0.8 + Math.random() * 0.25), 12);
     }
-    for (let k = 0; k < (big ? 34 : 2); k++) this.puff.add({ x: p.x + r(rad * 0.7), y: p.y + r(rad * 0.7), z: p.z + r(rad * 0.7) }, { x: r(push * 0.7) + (ax === 0 ? r(push) : 0), y: r(0.7), z: r(push * 0.7) + (ax === 2 ? r(push) : 0) }, big ? 0.35 : 0.08, big ? 1.5 : 0.4, big ? 2.4 + Math.random() * 3.4 : 0.9, [0.6, 0.58, 0.53], big ? 0.34 : 0.25, 0.03, 2.2);
+    for (let k = 0; k < (big ? (LOW.on ? 9 : 34) : LOW.on ? 1 : 2); k++) this.puff.add({ x: p.x + r(rad * 0.7), y: p.y + r(rad * 0.7), z: p.z + r(rad * 0.7) }, { x: r(push * 0.7) + (ax === 0 ? r(push) : 0), y: r(0.7), z: r(push * 0.7) + (ax === 2 ? r(push) : 0) }, big ? 0.35 : 0.08, big ? 1.5 : 0.4, big ? 2.4 + Math.random() * 3.4 : 0.9, [0.6, 0.58, 0.53], big ? 0.34 : 0.25, 0.03, 2.2);
   }
   planks(p: V3, ax: number, w: number, n: number, push: number) {
     for (let k = 0; k < n; k++) for (let i = 0; i < 2; i++) { const s = Math.random() < 0.5 ? 1 : -1, l = w * (0.3 + Math.random() * 0.35), y = p.y - 0.9 + (k / Math.max(1, n)) * 1.9; this.sticks.add({ x: p.x + (ax === 0 ? s * 0.1 : r(w * 0.3)), y, z: p.z + (ax === 0 ? r(w * 0.3) : s * 0.1) }, { x: (ax === 0 ? s * push : r(0.8)) , y: Math.random() * 1.5, z: ax === 0 ? r(0.8) : s * push }, ax === 0 ? [0.035, 0.2, l] : [l, 0.2, 0.035], PINE, 5); }
@@ -207,14 +231,14 @@ export class Fx {
     this.bangT = 0.16;
     this.bang.position.set(p.x, p.y + 0.3, p.z);
     for (let k = 0; k < 16; k++) this.glow.add(p, { x: r(5), y: r(4), z: r(5) }, 0.3, 0.9 * rad, 0.1 + Math.random() * 0.08, [14, 7, 2.4], 0.9, 0, 6);
-    for (let k = 0; k < 40; k++) this.glow.add(p, { x: r(11), y: r(8) + 2, z: r(11) }, 0.016, 0, 0.2 + Math.random() * 0.5, [10, 5, 1.6], 1, 9, 1);
-    for (let k = 0; k < 26; k++) this.puff.add(p, { x: r(3.4), y: Math.random() * 1.6, z: r(3.4) }, 0.4, 1.8, 2.5 + Math.random() * 3, [0.3, 0.29, 0.27], 0.4, -0.05, 2.4);
+    for (let k = 0; k < (LOW.on ? 14 : 40); k++) this.glow.add(p, { x: r(11), y: r(8) + 2, z: r(11) }, 0.016, 0, 0.2 + Math.random() * 0.5, [10, 5, 1.6], 1, 9, 1);
+    for (let k = 0; k < (LOW.on ? 9 : 26); k++) this.puff.add(p, { x: r(3.4), y: Math.random() * 1.6, z: r(3.4) }, 0.4, 1.8, 2.5 + Math.random() * 3, [0.3, 0.29, 0.27], 0.4, -0.05, 2.4);
   }
   /** a stun grenade: all light */
   burst(p: V3) { this.bangT = 0.16; this.bang.position.set(p.x, p.y + 0.3, p.z); for (let k = 0; k < 6; k++) this.glow.add(p, { x: r(1), y: r(1), z: r(1) }, 0.9, 2.4, 0.09, [20, 21, 24], 1, 0, 4); for (let k = 0; k < 26; k++) this.glow.add(p, { x: r(12), y: r(9) + 2, z: r(12) }, 0.014, 0, 0.15 + Math.random() * 0.3, [11, 11, 12], 1, 9, 1); for (let k = 0; k < 10; k++) this.puff.add(p, { x: r(1.6), y: Math.random(), z: r(1.6) }, 0.3, 1.1, 1.4 + Math.random(), [0.7, 0.7, 0.7], 0.3, -0.05, 2.4); }
   /** a smoke canister, each frame it is going: how long it has been, how long it goes */
   gas(p: V3, t: number, life: number, dt: number) {
-    const n = t < 1.6 ? 90 : t < life - 3.5 ? 26 : 0;
+    const n = (t < 1.6 ? 90 : t < life - 3.5 ? 26 : 0) * (LOW.on ? 0.4 : 1);
     for (let k = Math.random(); k < n * dt; k++) { const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * Math.min(1.7, 0.4 + t * 1.4), g = 0.62 + Math.random() * 0.08; this.puff.add({ x: p.x + Math.cos(a) * d, y: p.y + 0.2 + Math.random() * 1.7 * Math.min(1, 0.3 + t), z: p.z + Math.sin(a) * d }, { x: Math.cos(a) * 0.5, y: 0.12, z: Math.sin(a) * 0.5 }, 0.9, 0.9, 3.4 + Math.random() * 1.4, [g, g, g * 1.01], 0.85, 0, 1.5); }
   }
   flash(p: V3) { this.bangT = Math.max(this.bangT, 0.03); this.bang.position.set(p.x, p.y, p.z); }

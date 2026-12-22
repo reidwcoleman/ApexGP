@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { armMat, mat, type ArmPart } from './look.ts';
-import type { Ev, Match, What } from './match.ts';
+import type { Boost, Ev, Match, What } from './match.ts';
 import type { Panel, V3 } from './panels.ts';
 import type { Space } from './space.ts';
 
@@ -9,6 +9,9 @@ import type { Space } from './space.ts';
  * whatever has been thrown, stuck to a wall or stood on the floor. All of it was modelled in Blender (blend/gear.py).
  */
 const MODEL: Partial<Record<What, string>> = { charge: 'charge', pop: 'pop', lance: 'lance', eye: 'eye', gas: 'can', frag: 'frag', stun: 'stun', puck: 'puck', barb: 'barb', jam: 'jam', trap: 'trap', cover: 'cover', cam: 'cam' };
+
+/** the colour of what is in a power-up's case */
+export const GLOW: Record<Boost, [number, number, number]> = { rage: [1, 0.16, 0.08], fleet: [0.16, 0.75, 1], plate: [0.3, 1, 0.35], blast: [1, 0.55, 0.08], sight: [0.75, 0.35, 1] };
 
 export class Gear {
   private readonly parts: Map<string, ArmPart>;
@@ -24,6 +27,7 @@ export class Gear {
   private readonly lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 1.2, 0.5) });
   private readonly team = [new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 1.7, 4.2) }), new THREE.MeshBasicMaterial({ color: new THREE.Color(4.6, 1.1, 0.4) })];
   readonly reader: THREE.Mesh;
+  private readonly tins = new Map<number, THREE.Group>();
   readonly glass: THREE.Mesh;
   private readonly pen: CanvasRenderingContext2D;
   private readonly shown: THREE.CanvasTexture;
@@ -63,10 +67,33 @@ export class Gear {
   /** a round begins: the safes where they stand, the building's cameras up, nothing else */
   lay(m: Match) {
     this.clear();
+    for (const q of m.picks) this.tin(q.n, q.kind, q.p);
     m.safes.forEach((c, i) => { const o = this.safes[i]; o.position.set(c.x, c.y, c.z); o.rotation.y = this.facing(c); o.visible = true; });
     for (const t of m.things) if (t.what === 'cam') { const g = this.mesh('cam'); g.position.set(t.p.x - Math.sin(t.u!) * -0.12, t.p.y + 0.04, t.p.z - Math.cos(t.u!) * -0.12); g.rotation.y = t.u! + Math.PI; this.put(t.n, g); }
   }
+  /** a power-up, standing where it can be walked into: its case, a band and a pool of light in its colour */
+  tin(n: number, kind: Boost, p: V3) {
+    const g = new THREE.Group(), c = new THREE.Color(...GLOW[kind]), b = new THREE.Mesh(new THREE.BoxGeometry(0.432, 0.024, 0.272).translate(0, 0.166, 0), new THREE.MeshBasicMaterial({ color: c.clone().multiplyScalar(2.6) }));
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(0.62, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: c, map: this.soft(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const q = new THREE.Group(); q.name = 'case'; q.add(this.mesh('tin'), b);
+    pool.position.y = 0.025;
+    g.add(q, pool);
+    g.position.set(p.x, p.y, p.z);
+    this.tins.set(n, g);
+    this.scene.add(g);
+  }
+  untin(n: number) { const g = this.tins.get(n); if (!g) return; this.scene.remove(g); this.tins.delete(n); g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.material !== this.m) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }); }
+  private softT: THREE.Texture | null = null;
+  private soft() {
+    if (this.softT) return this.softT;
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d')!, g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, '#fff'); g.addColorStop(0.4, '#777'); g.addColorStop(1, '#000');
+    x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+    return (this.softT = new THREE.CanvasTexture(c));
+  }
   clear() {
+    for (const n of [...this.tins.keys()]) this.untin(n);
     for (const n of [...this.things.keys()]) this.gone(n);
     for (const o of [...this.safes, this.drill, ...this.rovers.values()]) o.visible = false;
   }
@@ -152,6 +179,7 @@ export class Gear {
       const run = Math.hypot(v.b.vx, v.b.vz) * dt * 22;
       for (const w of g.children) if (w.name === 'wheel') w.rotation.x += run;
     }
+    for (const g of this.tins.values()) { const q = g.children[0]; q.rotation.y = t * 1.4; q.position.y = 0.16 + Math.sin(t * 2.4 + g.position.x) * 0.05; }
     const on = m.drill.on;
     this.drill.visible = on >= 0;
     if (on >= 0) {

@@ -62,7 +62,7 @@ export class HostSide {
     if (m.t === 'hello') {
       if (this.at.has(from)) return;
       const name = String(m.name || 'Guest').slice(0, 12), key = String(m.key ?? '');
-      const n = (t: 0 | 1) => M.actors.filter((a) => !a.bot && a.team === t).length, mine = this.g.me.team, want = this.open ? (n(0) <= n(1) ? 0 : 1) : mine;
+      const n = (t: 0 | 1) => M.actors.filter((a) => !a.bot && a.team === t).length, mine = this.g.me.team, want = M.mode === 'hold' ? 0 : this.open ? (n(0) <= n(1) ? 0 : 1) : mine;
       const a = M.seat(name, want) ?? M.seat(name);
       if (!a) return this.net.kick(from, 'That match is full.');
       this.at.set(from, { a, key });
@@ -83,20 +83,22 @@ export class HostSide {
     else if (m.t === 'pick') M.pick(a, m.who, m.guns, m.gad);
     else if (m.t === 'fell') M.hurt(a, null, Math.min(200, Number(m.dmg) || 0), 'limb', { x: 0, y: -1, z: 0 }, 'fall');
     else if (m.t === 'glass') M.emit({ t: 'glass', id: m.id });
-    else if (m.t === 'swap') { const w = this.at.get(from)!, to = M.seat(a.name, (1 - a.team) as 0 | 1); if (!to) return; M.unseat(a); w.a = to; this.net.send(from, { t: 'you', id: to.id }); }
+    else if (m.t === 'swap') { if (M.mode === 'hold') return; const w = this.at.get(from)!, to = M.seat(a.name, (1 - a.team) as 0 | 1); if (!to) return; M.unseat(a); w.a = to; this.net.send(from, { t: 'you', id: to.id }); }
   }
   /** all a newcomer needs to be in it: who is who, and everything that has happened to the building */
   private welcome(from: string, a: Actor) {
     const M = this.g.match;
     this.net.send(from, slim({
-      t: 'welcome', plan: M.s.b.id, you: a.id, phase: this.phase, clock: M.clock, drill: M.drill, found: M.found, size: M.actors.length / 2,
+      t: 'welcome', plan: M.s.b.id, you: a.id, phase: this.phase, clock: M.clock, drill: M.drill, found: M.found, size: M.actors.length / 2, mode: M.mode, wave: M.wave, left: M.left, goal: M.goal, picks: M.picks,
       past: [...this.past, ...M.things.filter((t) => t.what !== 'cam').map((t) => ({ t: 'thing', what: t.what, n: t.n, p: t.p, q: t.q, v: t.v, u: t.u, id: t.id, panel: t.panel?.id }) as Ev)],
-      people: M.actors.map((q): Sheet => ({ id: q.id, name: q.name, bot: q.bot, team: q.team, who: q.who, guns: q.guns, hp: q.hp, alive: q.alive, kills: q.kills, deaths: q.deaths, points: q.points, tool: q.tool, yaw: q.yaw, gad: q.gad, gads: q.gads, steel: q.steel, down: q.down, downs: q.downs, downBy: q.downBy, rover: q.rover, b: q.b })),
+      people: M.actors.map((q): Sheet => ({ id: q.id, name: q.name, bot: q.bot, team: q.team, who: q.who, guns: q.guns, hp: q.hp, alive: q.alive, kills: q.kills, deaths: q.deaths, points: q.points, tool: q.tool, yaw: q.yaw, gad: q.gad, gads: q.gads, steel: q.steel, down: q.down, downs: q.downs, downBy: q.downBy, rover: q.rover, boss: q.boss, streak: q.streak, rage: q.rage, fleet: q.fleet, sight: q.sight, b: q.b })),
     } satisfies Down));
   }
   /** the host changes sides */
   swap() {
-    const M = this.g.match, me = this.g.me, to = M.seat(me.name, (1 - me.team) as 0 | 1);
+    const M = this.g.match, me = this.g.me;
+    if (M.mode === 'hold') return;
+    const to = M.seat(me.name, (1 - me.team) as 0 | 1);
     if (!to) return;
     M.unseat(me);
     this.g.own(to.id);

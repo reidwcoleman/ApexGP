@@ -170,8 +170,8 @@ export class Space {
 
   // ------------------------------------------------------------------ rounds and looks
 
-  /** the first thing met from o along d (a unit), after t0 */
-  ray(o: V3, d: V3, max: number, t0 = 0): Struck | null {
+  /** the first thing met from o along d (a unit), after t0. any: whatever is met will do, not the nearest */
+  ray(o: V3, d: V3, max: number, t0 = 0, any = false): Struck | null {
     let best: Struck | null = null;
     let far = max;
     if (d.y < -1e-6) {
@@ -187,13 +187,17 @@ export class Space {
       const s = h.side;
       best = { t: h.t, what: 'panel', hit: h, n: h.panel.ax === 0 ? { x: s, y: 0, z: 0 } : h.panel.ax === 1 ? { x: 0, y: s, z: 0 } : { x: 0, y: 0, z: s } };
     }
-    for (const list of [this.b.boxes, this.extra]) for (const b of list) {
-      const e = enter(o, d, b.min, b.max);
-      if (e && e.t >= t0 && e.t < far) {
-        far = e.t;
-        best = { t: e.t, what: 'box', box: b, n: e.n };
+    if (any && best) return best;
+    let box: Box | null = null, ax = 0;
+    for (let q = 0; q < 2; q++) {
+      const list = q ? this.extra : this.b.boxes;
+      for (let i = 0; i < list.length; i++) {
+        const t = enter(o, d, list[i].min, list[i].max, far);
+        if (t >= t0 && t < far) { far = t; box = list[i]; ax = into; if (any) break; }
       }
     }
+    if (box) best = { t: far, what: 'box', box, n: { x: ax === 0 ? -Math.sign(d.x) : 0, y: ax === 1 ? -Math.sign(d.y) : 0, z: ax === 2 ? -Math.sign(d.z) : 0 } };
+    if (any && best) return best;
     for (const w of this.boards) {
       if (!w.up) continue;
       const n = w.o.ax === 0 ? d.x : d.z;
@@ -218,7 +222,7 @@ export class Space {
   /** is there nothing at all between two points? */
   sees(a: V3, b: V3) {
     const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, n = Math.hypot(dx, dy, dz);
-    return n < 1e-6 || !this.ray(a, { x: dx / n, y: dy / n, z: dz / n }, n - 1e-3);
+    return n < 1e-6 || !this.ray(a, { x: dx / n, y: dy / n, z: dz / n }, n - 1e-3, 0, true);
   }
 }
 
@@ -250,24 +254,18 @@ function panelIn(p: Panel, x0: number, y0: number, z0: number, x1: number, y1: n
 }
 void STUDS;
 
-function enter(o: V3, d: V3, min: number[], max: number[]): { t: number; n: V3 } | null {
-  let t0 = -Infinity, t1 = Infinity, ax = 0;
-  const O = [o.x, o.y, o.z], V = [d.x, d.y, d.z];
-  for (let k = 0; k < 3; k++) {
-    if (Math.abs(V[k]) < 1e-9) {
-      if (O[k] < min[k] || O[k] > max[k]) return null;
-      continue;
-    }
-    let a = (min[k] - O[k]) / V[k], b = (max[k] - O[k]) / V[k];
-    if (a > b) [a, b] = [b, a];
-    if (a > t0) {
-      t0 = a;
-      ax = k;
-    }
-    t1 = Math.min(t1, b);
-    if (t0 > t1) return null;
-  }
-  if (t0 < 0) return null;
-  const s = -Math.sign(V[ax]);
-  return { t: t0, n: { x: ax === 0 ? s : 0, y: ax === 1 ? s : 0, z: ax === 2 ? s : 0 } };
+/** how far along a ray it goes into a box, or -1; and which way that side faces. (asked tens of thousands of times a second: it makes nothing) */
+let into = 0;
+function enter(o: V3, d: V3, min: number[], max: number[], far: number): number {
+  let t0 = -Infinity, t1 = Infinity, ax = 0, a: number, b: number, v = d.x;
+  if (v < 1e-9 && v > -1e-9) { if (o.x < min[0] || o.x > max[0]) return -1; }
+  else { a = (min[0] - o.x) / v; b = (max[0] - o.x) / v; if (a > b) { t0 = b; t1 = a; } else { t0 = a; t1 = b; } if (t1 < 0 || t0 >= far) return -1; }
+  v = d.z;
+  if (v < 1e-9 && v > -1e-9) { if (o.z < min[2] || o.z > max[2]) return -1; }
+  else { a = (min[2] - o.z) / v; b = (max[2] - o.z) / v; if (a > b) { const c = a; a = b; b = c; } if (a > t0) { t0 = a; ax = 2; } if (b < t1) t1 = b; if (t0 > t1) return -1; }
+  v = d.y;
+  if (v < 1e-9 && v > -1e-9) { if (o.y < min[1] || o.y > max[1]) return -1; }
+  else { a = (min[1] - o.y) / v; b = (max[1] - o.y) / v; if (a > b) { const c = a; a = b; b = c; } if (a > t0) { t0 = a; ax = 1; } if (b < t1) t1 = b; if (t0 > t1) return -1; }
+  into = ax;
+  return t0 < 0 ? -1 : t0;
 }

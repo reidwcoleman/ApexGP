@@ -4,10 +4,13 @@ import { N8AOPostPass } from 'n8ao';
 import { Air, Film } from './air.ts';
 import { build, type Building, type PlanId } from './building.ts';
 import type { Blow, Told } from './light.worker.ts';
-import { armMat, level, light, LIT, loadMats, loadPack, LOW, mat, restore, setLight, still, url, type ArmPart, type Mats } from './look.ts';
+import { armMat, level, light, lightWork, LIT, loadMats, loadPack, LOW, mat, restore, setLight, still, url, type ArmPart, type Mats } from './look.ts';
 import { Shell } from './shell.ts';
 import { Space } from './space.ts';
 
+/** a machine that could not keep up even with the smallest picture last time: no smoothing of edges (which can only be chosen
+ *  as the page loads), and it starts small */
+const WEAK = { on: (() => { try { return localStorage.getItem('kickplate.weak') === '1'; } catch { return false; } })() };
 /** what the bake says about itself: what its pictures' whites stand for, and where each room's corners start in the list */
 interface Baked { light: number; glow: number; at: Record<string, [number, number]> }
 
@@ -33,10 +36,10 @@ export class Stage {
   private readonly skyM: THREE.ShaderMaterial;
   private fires: THREE.ShaderMaterial[] = [];
   /** the picture is drawn this many times smaller than it might be, to keep up (low only) */
-  private ease = 1;
+  private ease = WEAK.on ? 0.8 : 1;
 
   constructor(canvas: HTMLCanvasElement) {
-    this.r = new THREE.WebGLRenderer({ canvas, antialias: LOW.on, powerPreference: 'high-performance', stencil: false, depth: true });
+    this.r = new THREE.WebGLRenderer({ canvas, antialias: LOW.on && !WEAK.on, powerPreference: 'high-performance', stencil: false, depth: true });
     this.r.shadowMap.enabled = true;
     this.r.shadowMap.type = THREE.PCFShadowMap;
     this.r.shadowMap.autoUpdate = false;
@@ -69,7 +72,7 @@ export class Stage {
     s.shadow.normalBias = 0.035;
     s.shadow.radius = 0.7;
     this.worker = new Worker(new URL('./light.worker.ts', import.meta.url), { type: 'module' });
-    this.worker.onmessage = (e: MessageEvent<{ plan: PlanId; h: Uint16Array }>) => { if (e.data.plan === this.b.id && this.broken) setLight(e.data.h); };
+    this.worker.onmessage = (e: MessageEvent<{ plan: PlanId; h: Uint16Array }>) => { if (e.data.plan === this.b.id && this.broken) setLight(e.data.h, false, LOW.on); };
     await this.use(plan, step);
 
     this.composer = new EffectComposer(this.r, { frameBufferType: THREE.HalfFloatType });
@@ -101,7 +104,7 @@ export class Stage {
     const L = new THREE.TextureLoader();
     const [, props, lit, info, picture, glow, skyT, skies] = await Promise.all([
       loadMats(keys, this.mats, low ? 2 : Math.min(8, this.r.capabilities.getMaxAnisotropy()), tick),
-      got(loadPack(`props_${plan}${low ? '_lite' : ''}`)),
+      got(loadPack(`props_${plan}${low ? '_low' : ''}`)),
       got(fetch(url(`light_${plan}.bin`)).then((q) => q.arrayBuffer())),
       fetch(url(`bake_${plan}.json`)).then((q) => q.json() as Promise<Baked>),
       got(L.loadAsync(url(`light_${plan}.webp`))),
@@ -122,7 +125,7 @@ export class Stage {
     LIT.kpMap.value = picture;
     LIT.kpMapK.value = info.light;
     LIT.kpGlowK.value = info.glow;
-    this.worker?.postMessage({ plan } satisfies Told);
+    this.worker?.postMessage({ plan, low: LOW.on } satisfies Told);
     // ---- the sun and the sky
     const s = this.sun, u = b.sun, cx = b.W / 2, cz = b.D / 2;
     s.color.setRGB(...b.sunC);
@@ -181,7 +184,7 @@ export class Stage {
   /** walls have been hit: draw them again, and have the light looked at again */
   broke(b: Blow[]) {
     this.broken = true;
-    this.shell.update(this.space.boards);
+    this.shell.update(this.space.boards, LOW.on ? 1 : Infinity);
     this.stale = true;
     this.worker?.postMessage(b satisfies Told);
   }
@@ -193,11 +196,15 @@ export class Stage {
   }
 
   private tick = 0;
+  /** when the sun's shadows were last drawn: on low, not again for a while however many walls come down */
+  private shadeAt = -1e9;
   private stale = true;
   private eyes = 1;
   private slow = 0; private seen = 0; private last = 0;
   render() {
     const now = performance.now(), dt = Math.min(0.1, (now - this.last) / 1000);
+    if (LOW.on) lightWork();
+    if (this.shell.behind) { this.shell.update(this.space.boards, 1); this.stale = true; }
     // the eye gets used to the light it stands in, a second or so behind
     const p = this.cam.position, e = level(p.x, p.y, p.z) * 0.6 + level(p.x - this.cam.matrixWorld.elements[8] * 2.5, p.y, p.z - this.cam.matrixWorld.elements[10] * 2.5) * 0.4;
     const want = Math.min(1.9, Math.max(0.72, (0.62 / (e + 0.08)) ** 0.42));
@@ -206,24 +213,24 @@ export class Stage {
     for (const f of this.fires) f.uniforms.t.value = now / 1000;
     // the sun's shadows are drawn again every few frames, on low only when a wall has changed; and low goes straight to the screen
     const every = [0, 4, 2][this.tier];
-    if (this.stale || (every && this.tick++ % every === 0)) { this.r.shadowMap.needsUpdate = true; this.stale = false; }
+    if ((this.stale && (!LOW.on || now - this.shadeAt > 700)) || (every && this.tick++ % every === 0)) { this.shadeAt = now; this.r.shadowMap.needsUpdate = true; this.stale = false; }
     if (!LOW.on) { this.air.look(this.cam, this.sun); this.composer.render(); }
     else { this.r.toneMapping = THREE.AgXToneMapping; this.r.setRenderTarget(null); this.r.render(this.scene, this.cam); this.r.toneMapping = THREE.NoToneMapping; this.pace(now); }
     this.last = now;
   }
   /** on low: a machine that cannot keep up gets a smaller picture, a step at a time, and a bigger one again if it can. If a
    *  smaller one is no quicker then it is not the picture that is slow, and it goes back to being sharp */
-  private before = 0; private rest = 0;
+  private before = 0; private rest = 0; private poor = 0;
   private pace(now: number) {
     const ms = now - this.last;
-    if (ms > 250) return;
+    if (ms > 250 || document.hidden) return;
     this.slow += ms;
     if (++this.seen < 45) return;
     const mean = this.slow / this.seen, was = this.ease;
     this.slow = this.seen = 0;
     if (this.rest-- > 0) return;
     if (this.before && mean > this.before * 0.93) { this.ease = Math.min(1.1, this.ease / 0.86); this.rest = 30; this.before = 0; }
-    else if (mean > 23) { this.before = mean; this.ease = Math.max(0.62, this.ease * 0.86); if (this.ease === was) this.before = 0; }
+    else if (mean > 21) { this.before = mean; this.ease = Math.max(0.55, this.ease * 0.86); if (this.ease === was) { this.before = 0; if (LOW.on && !WEAK.on && ++this.poor > 2) { WEAK.on = true; try { localStorage.setItem('kickplate.weak', '1'); } catch { /* no matter */ } } } }
     else { this.before = 0; if (mean < 17.4) this.ease = Math.min(1.1, this.ease * 1.05); }
     if (Math.abs(this.ease - was) > 0.02) this.resize();
   }

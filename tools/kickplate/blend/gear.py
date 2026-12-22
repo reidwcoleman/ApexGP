@@ -188,7 +188,31 @@ def reader():
     p.put(lathe([(.03, .013), (.034, .02), (.03, .028), (.012, .024)], 'z', (0, .078, 0), 30), dark, .001, 1)
     return p
 
-todo = dict(safe=safe, drill=drill, rover=rover, frag=frag, stun=stun, can=can, puck=puck, eye=eye, cam=cam, jam=jam, trap=trap, lance=lance, charge=charge, pop=lambda: charge('pop', .26, .34), barb=barb, cover=cover, reader=reader)
+def tin():
+    """a power-up: a hard case with corner guards, a carrying handle and two latches. Its band is white: the game lights it in the colour of what is inside"""
+    p = Part('tin'); shell = Mat('#2b2f31', .55, 0, wear=.5, grime=.4, bare='#7c8184'); band = Mat('#e8e6df', .5, 0, grime=.2)
+    p.put(box((.42, .15, .26), (0, .085, 0)), shell, .018, 3); p.put(box((.42, .09, .26), (0, .215, 0)), shell, .018, 3)
+    p.put(box((.428, .022, .268), (0, .166, 0)), band, .003, 1)
+    for x in (-.198, .198):
+        for z in (-.118, .118): p.put(box((.05, .25, .05), (x, .135, z)), dark, .01, 2)
+    for x in (-.11, .11): p.put(box((.05, .075, .014), (x, .165, .134)), bright, .003, 2); p.put(box((.034, .02, .012), (x, .14, .143)), steel, .002, 1)
+    p.put(tube([(-.075, .258, 0), (-.066, .3, 0), (.066, .3, 0), (.075, .258, 0)], .011, 10), rubber, soft=True)
+    for x in (-.075, .075): p.put(box((.03, .012, .04), (x, .262, 0)), steel, .002, 1)
+    return p
+def leg():
+    """the boot that goes through a wall, seen by whoever's it is: the sole at the origin looking along -z, the shin going back along +z"""
+    p = Part('leg'); cloth = Mat('#3a4038', .95, 0, grime=.5); hide = Mat('#2a241f', .6, 0, wear=.5, grime=.6, bare='#5d5147')
+    p.put(prism([(-.052, 0), (-.05, .1), (-.036, .2), (.0, .245), (.036, .2), (.044, .1), (.042, 0), (.0, -.03)], .026, 'z', .012), rubber, .005, 2)
+    for k in range(7): p.put(box((.08, .012, .012), (-.004, -.005 + k * .034, -.004)), rubber, .002, 1)
+    p.put(lathe([(.044, .02), (.05, .05), (.047, .1), (.02, .125)], 'z', (-.002, .165, 0), 24), hide, .003, 2)
+    p.put(capsule((0, .13, .07), (0, .03, .085), .045, .05), hide, soft=True); p.put(capsule((0, .025, .06), (0, .04, .22), .05, .052), hide, soft=True)
+    p.put(lathe([(.057, .2), (.06, .215), (.06, .25), (.056, .26)], 'z', (0, .04, 0), 26), hide, .002, 1)
+    for k in range(5): p.put(tube([(-.028, .1 - k * .004, .045 + k * .034), (0, .118 - k * .009, .05 + k * .034), (.028, .1 - k * .004, .045 + k * .034)], .0032, 6), tape, soft=True)
+    p.put(lathe([(.062, .25), (.072, .27), (.078, .36), (.086, .5), (.098, .72)], 'z', (0, .042, 0), 26), cloth, .002, 1)
+    for z in (.275, .3, .33): p.put(torus((0, .042, z), .071 + (z - .275) * .1, .0055, 'z', 26, 8), cloth, soft=True)
+    return p
+
+todo = dict(safe=safe, drill=drill, rover=rover, frag=frag, stun=stun, can=can, puck=puck, eye=eye, cam=cam, jam=jam, trap=trap, lance=lance, charge=charge, pop=lambda: charge('pop', .26, .34), barb=barb, cover=cover, reader=reader, tin=tin, leg=leg)
 parts = []
 for k, f in todo.items():
     if only and k not in only: continue

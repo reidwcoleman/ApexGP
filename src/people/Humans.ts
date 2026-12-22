@@ -275,7 +275,7 @@ export function loadPeople(): Promise<PeopleKit> {
 
 async function load(): Promise<PeopleKit> {
   await rbIndex();
-  const [avs, m, f] = await Promise.all([Promise.all(CORE.map((n) => loadAvatar(n))), loadAnims('m'), loadAnims('f')]);
+  const [avs, m, f] = await Promise.all([Promise.all(CORE.map((n) => loadAvatar(n))), loadAnims('m'), loadAnims(LOAD_REST || CORE.some((n) => n.includes('Female')) ? 'f' : 'm')]); // (no women in it: their clips stay where they are)
   const avatars = new Map(avs.map((a) => [a.meta.name, a]));
   const cache = new Map<string, BodyAsset>();
   const withAliases = (c: RbClips) => {
