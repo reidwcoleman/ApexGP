@@ -1,11 +1,16 @@
 import * as THREE from 'three';
 import { mat, texture, U, get } from './lit';
+import { Wreck } from './damage';
+import { around } from './hits';
 
 /** the cars as tools/passo/blender/real.py packs them: paint under lacquer with rain standing on it, glass you can see through, lamps, rubber */
 export interface CarInfo { L: number; wb: number; ax: number; rw: [number, number]; track: [number, number]; tw: [number, number]; lift: number; lods: Lump[]; wheels: Lump[][] }
 export interface Lump { off: number; v: number; i: number }
 const VS = /* glsl */ `
-in float aMat, aAO; in vec2 aOct, aUv; in vec4 aCol; out vec3 vP, vN, vL, vW; out vec2 vUv; out vec4 vC; flat out int vM; out float vA; uniform mat4 uCar;
+in float aMat, aAO; in vec2 aOct, aUv; in vec4 aCol; out vec3 vP, vN, vL, vW; out vec2 vUv; out vec4 vC; flat out int vM; out float vA; out float vD; uniform mat4 uCar;
+#ifndef WHEEL
+in float aDam;
+#endif
 #ifdef WHEEL
 in vec4 iS, iT;
 #endif
@@ -18,7 +23,10 @@ void main() {
   if (!st) { float a = iS.w * iT.y, c = cos(a), s = sin(a); p.yz = mat2(c, s, -s, c) * p.yz; n.yz = mat2(c, s, -s, c) * n.yz; } else if (iT.y < 0.) { p.z = -p.z; n.z = -n.z; }
   float ca = cos(iT.x), sa = sin(iT.x); float cb = cos(iT.z), sb = sin(iT.z); p.xy = mat2(cb, sb, -sb, cb) * p.xy; n.xy = mat2(cb, sb, -sb, cb) * n.xy; p = vec3(p.x * ca + p.z * sa, p.y, -p.x * sa + p.z * ca); n = vec3(n.x * ca + n.z * sa, n.y, -n.x * sa + n.z * ca); p += iS.xyz;
   #endif
-  vL = p; vec4 w = uCar * vec4(p, 1.); vP = w.xyz; vN = mat3(uCar) * n; vUv = aUv; vM = int(m + .5); vA = aAO;
+  vL = p; vec4 w = uCar * vec4(p, 1.); vP = w.xyz; vN = mat3(uCar) * n; vUv = aUv; vM = int(m + .5); vA = aAO; vD = 0.;
+  #ifndef WHEEL
+  vD = aDam;
+  #endif
   #ifdef SHADOW
   gl_Position = uShVP * w;
   #else
@@ -26,8 +34,13 @@ void main() {
   #endif
 }`;
 const FS = /* glsl */ `
-in vec3 vP, vN, vL, vW; in vec4 vC; in vec2 vUv; flat in int vM; in float vA; uniform sampler2D uSkin, uPlates; uniform vec3 uPaint, uPaint2; uniform vec4 uRoad, uState, uFinish; uniform float uCan, uSee, uCut, uTR; uniform mat4 uCar;
+in vec3 vP, vN, vL, vW; in vec4 vC; in vec2 vUv; flat in int vM; in float vA, vD; uniform vec4 uLost, uDim; uniform int uPiece; uniform sampler2D uSkin, uPlates; uniform vec3 uPaint, uPaint2; uniform vec4 uRoad, uState, uFinish; uniform float uCan, uSee, uCut, uTR; uniform mat4 uCar;
+// what comes off: 0 front bumper, 1 rear bumper, 2 left mirror, 3 right mirror. The edge is torn, not cut
+int partOf(vec3 p) { float r = (vn(p.xy * 9. + p.z * 5.) - .5) * .07; if (p.z > uDim.x - .40 + r && p.y < .575 + r) return 0; if (p.z < uDim.y + .36 + r && p.y < .60 + r) return 1; if (abs(p.x) > uDim.z - .045 && p.y > .80 && p.y < 1.16 && p.z > .12 && p.z < 1.05) return p.x > 0. ? 2 : 3; return -1; }
 void main() {
+  #ifndef WHEEL
+  if (uPiece >= 0) { if (partOf(vL) != uPiece) discard; } else if (uLost.x + uLost.y + uLost.z + uLost.w > .5) { int q = partOf(vL); if (q >= 0 && uLost[q] > .5) discard; }
+  #endif
   vec3 N = normalize(vN), V = normalize(cameraPosition - vP), Ng = N; if (!gl_FrontFacing) N = -N; vec3 T = normalize(vec3(uRoad.z, 0., uRoad.w)); float vis = skyVis(vP, vL.y + .4), ao = vA; int k = vM; float dc = distance(vP, cameraPosition), near = 1. - smoothstep(9., 26., dc);
   vec3 c = vec3(.02), em = vec3(0.), F0 = vec3(.04); float rough = .5, coat = 0., met = 0.; bool glass = false; float gap = 1.;
   // from the driver's seat only the bonnet is the outside car's business
@@ -53,6 +66,13 @@ void main() {
   else if (k == 20 || k == 21) { c = vC.rgb; rough = vC.a; if (k == 21) met = 1.; else coat = smoothstep(.45, .2, rough) * .6; }
   else if (k == 22) { vec4 t = texture(uSkin, vUv); vec3 lt = pow(t.rgb, vec3(2.2)); c = lt * .7; coat = 1.; rough = .18; em = lt * (.35 + 2.2 * uState.x) * uState.y + vec3(1., .05, .02) * t.a * (2.6 + 7. * uState.x) * uState.y; }
   else if (k == 23) { c = pow(texture(uSkin, vUv).rgb, vec3(2.2)); rough = .45; met = .3; }
+  // hurt: scraped to primer and steel along the way it slid, filled with dirt; lamps out; glass crazed or gone
+  if (vD > .012) {
+    float a = vn(vL.zy * vec2(3.1, 21.) + vL.x * 6.), b = vn(vL.zy * vec2(9., 140.) + vL.x * 31.), g = vn(vL.xz * 26. + vL.y * 19.), d = sat(vD * 1.15);
+    if (glass) { vec2 q = (abs(Ng.x) > .6 ? vL.zy : vL.xy) * 15., id = floor(q), f = fract(q); float m1 = 9., m2 = 9.; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 o = vec2(x, y), c1 = o + vec2(h21(id + o), h21(id + o + 17.)) - f; float l = dot(c1, c1); if (l < m1) { m2 = m1; m1 = l; } else m2 = min(m2, l); } float cr = smoothstep(.09, .0, sqrt(m2) - sqrt(m1)); if (d > .62 + .3 * g) discard; if (cr * smoothstep(.05, .3, d) > .35) { vec3 lt = ambient(N, vis) * .9 + uSunC * .10 + lamps(vP, N, .4); oC = vec4(safe(fogged(lt * .75, vP)), 1.); return; } N = normalize(N + mat3(uCar) * (vec3(h21(id), h21(id + 3.), h21(id + 9.)) - .5) * .25 * d); }
+    else if (k == 6 || k == 7 || k == 13 || k == 14 || k == 15 || k == 22) { float dead = smoothstep(.22, .42, d); em *= 1. - dead; c = mix(c, vec3(.05) * (.4 + g), dead * .7); coat *= 1. - .7 * dead; rough = mix(rough, .5, dead); N = normalize(N + mat3(uCar) * (vec3(h21(floor(vL.xy * 60.)), h21(floor(vL.xy * 60.) + 7.), .5) - .5) * dead * .8); }
+    else if (k == 0 || k == 1 || k == 10 || k == 12 || k == 19 || k == 20 || k == 21 || k == 23) { float s1 = smoothstep(1.06 - d * .62, 1.14 - d * .52, a * .62 + b * .5), s2 = smoothstep(1.16 - d * .42, 1.24 - d * .36, a * .5 + g * .35 + b * .32); vec3 prim = k == 0 ? vec3(.30, .295, .28) : vec3(.05), steel = vec3(.27, .265, .26); c = mix(c, prim * (.6 + .5 * b), s1 * .92); c = mix(c, steel * (.55 + .6 * b), s2 * (k == 0 ? 1. : .3)); met = mix(met, .45, s2 * (k == 0 ? 1. : 0.)); coat *= 1. - .92 * max(s1, s2); rough = mix(rough, mix(.68, .52, s2), max(s1, s2)); rough = mix(rough, max(rough, .42), d * .7); float dirt = smoothstep(.35, .95, d) * g; c = mix(c, vec3(.035, .030, .026), dirt * .55); coat *= (1. - dirt * .5) * (1. - .45 * d); N = normalize(N + mat3(uCar) * vec3(0., (b - .5) * .10, (g - .5) * .14) * max(s1, d * .4)); ao *= 1. - .30 * d * (1. - g); }
+  }
   // rain standing on the paint and glass: beads that catch the light, streaks drawn back along the sides
   if ((coat > .3 || glass) && uWet > .3 && near > .02) { vec3 q = vL * 62.; vec2 u = abs(Ng.y) > .5 ? q.xz : abs(Ng.x) > .6 ? q.zy : q.xy; vec2 cl = floor(u), f = fract(u) - .5; float h = h21(cl); vec2 o = f - (vec2(h, h21(cl + 5.)) - .5) * .5; float r = length(o * (1. + .4 * h)) / (.10 + .28 * h * h); float bead = smoothstep(1., .75, r) * step(.42, h) * near * uWet * (1. - smoothstep(.0, 1., fwidth(u.x) * .8)); vec3 tb = normalize(abs(Ng.y) > .5 ? vec3(o.x, 0., o.y) + 1e-4 : abs(Ng.x) > .6 ? vec3(0., o.y, o.x) + 1e-4 : vec3(o.x, o.y, 0.) + 1e-4); N = normalize(N + mat3(uCar) * tb * bead * r * .62); }
   bool lens = k == 24;
@@ -88,14 +108,17 @@ export const setShadowVP = (u: { value: THREE.Matrix4 }) => { shMatU = u; };
 export class CarMesh {
   /** how near (m) the finest and the middle level are used */
   static reach = [13, 38];
-  group = new THREE.Group(); caster = new THREE.Group(); u: Record<string, THREE.IUniform>; private bodies: THREE.Mesh[] = []; private wh: { m: THREE.Mesh[]; s: THREE.InstancedBufferAttribute; t: THREE.InstancedBufferAttribute }[] = []; private shB!: THREE.Mesh; private shW: THREE.Mesh[] = []; matrix = new THREE.Matrix4(); spin = [0, 0]; lod = 0; info: CarInfo;
+  group = new THREE.Group(); caster = new THREE.Group(); u: Record<string, THREE.IUniform>; private bodies: THREE.Mesh[] = []; private wh: { m: THREE.Mesh[]; s: THREE.InstancedBufferAttribute; t: THREE.InstancedBufferAttribute }[] = []; private shB!: THREE.Mesh; private shW: THREE.Mesh[] = []; matrix = new THREE.Matrix4(); spin = [0, 0]; lod = 0; info: CarInfo; /** what a missing bumper leaves bare, front and rear */ guts!: THREE.Mesh[]; wreck!: Wreck; private warm = 5; /** seen from above, at bumper height: x left, z forward, anticlockwise */ outline: [number, number][]; get levels() { return this.bodies; } get material() { return this.mats[0] as THREE.ShaderMaterial; } get showing() { return this.hasHi ? this.lod : Math.max(1, this.lod); }
+  /** put another shape on a level (the hurt one, or the old one back) */
+  dress(l: number, g: THREE.BufferGeometry) { if (this.bodies[l]) this.bodies[l].geometry = g; if (l === 2) this.shB.geometry = g; }
   private kit: CarKit; private mats!: THREE.Material[]; hasHi = false;
   constructor(kit: CarKit, plate: THREE.Texture, paint: string, plateNo = 0) {
-    this.kit = kit; this.info = kit.info; this.u = { uSee: { value: 0 }, uCut: { value: 0 }, uTR: { value: kit.info.rw[1] }, uCar: { value: this.matrix }, uSkin: { value: kit.skin }, uPlates: { value: plate }, uPaint: { value: new THREE.Color() }, uPaint2: { value: new THREE.Color() }, uRoad: { value: new THREE.Vector4(0, 0, 0, 1) }, uState: { value: new THREE.Vector4(0, 1, 0, 0) }, uFinish: { value: new THREE.Vector4(.6, .3, .8, plateNo) }, uCan: { value: 1 }, uShVP: shMatU }; this.paint(paint);
+    this.kit = kit; this.info = kit.info; const ol = shapeOf(kit); this.outline = ol.o; this.u = { uLost: { value: new THREE.Vector4() }, uDim: { value: new THREE.Vector4(ol.z1, ol.z0, ol.x, 0) }, uPiece: { value: -1 }, uSee: { value: 0 }, uCut: { value: 0 }, uTR: { value: kit.info.rw[1] }, uCar: { value: this.matrix }, uSkin: { value: kit.skin }, uPlates: { value: plate }, uPaint: { value: new THREE.Color() }, uPaint2: { value: new THREE.Color() }, uRoad: { value: new THREE.Vector4(0, 0, 0, 1) }, uState: { value: new THREE.Vector4(0, 1, 0, 0) }, uFinish: { value: new THREE.Vector4(.6, .3, .8, plateNo) }, uCan: { value: 1 }, uShVP: shMatU }; this.paint(paint);
     const mb = mat({ name: 'car', vs: VS, fs: FS, u: this.u, side: THREE.DoubleSide }), mw = mat({ name: 'wheel', vs: VS, fs: FS, u: this.u, side: THREE.DoubleSide, defines: { WHEEL: 1 } }), sf = 'void main() { oC = vec4(1.); }', sb = mat({ name: 'carSh', vs: VS, fs: sf, u: this.u, side: THREE.DoubleSide, defines: { SHADOW: 1 } }), sw = mat({ name: 'wheelSh', vs: VS, fs: sf, u: this.u, side: THREE.DoubleSide, defines: { SHADOW: 1, WHEEL: 1 } });
     this.mats = [mb, mw]; this.bodies = kit.body.map((g) => g ? this.add(g, mb, this.group) : null as unknown as THREE.Mesh); this.shB = this.add(kit.body[2]!, sb, this.caster);
     for (let a = 0; a < 2; a++) { const s = new THREE.InstancedBufferAttribute(new Float32Array(8), 4), t = new THREE.InstancedBufferAttribute(new Float32Array(8), 4); s.setUsage(THREE.DynamicDrawUsage); t.setUsage(THREE.DynamicDrawUsage); this.wh.push({ m: kit.wheels.map((w) => w ? this.add(this.inst(w[a], s, t), mw, this.group) : null as unknown as THREE.Mesh), s, t }); this.shW.push(this.add(this.wh[a].m[2].geometry, sw, this.caster)); }
-    this.pick(1); if (kit.body[0]) this.finest();
+    this.guts = [0, 1].map((e) => { const s = e ? -1 : 1, z = e ? ol.z0 : ol.z1, w = ol.x, P: number[] = [], C: number[] = [], I: number[] = []; const box = (x0: number, x1: number, y0: number, y1: number, d0: number, d1: number, c: number[], bow = 0) => { const n = 8; for (let i = 0; i < n; i++) { const a = x0 + (x1 - x0) * i / n, b = x0 + (x1 - x0) * (i + 1) / n, f = (x: number) => bow * x * x, k = P.length / 3; for (const [x, q] of [[a, f(a)], [b, f(b)]]) for (const [y, d] of [[y0, d0], [y1, d0], [y1, d1], [y0, d1]]) { P.push(x, y, z - s * (d + q)); C.push(...c); } for (let j = 0; j < 4; j++) { const m = (j + 1) % 4; I.push(k + j, k + m, k + 4 + j, k + m, k + 4 + m, k + 4 + j); } } }; box(-w * .72, w * .72, .40, .50, .20, .25, [.20, .20, .205, 1], .16); for (const g of [-1, 1]) box(g * w * .5 - .035, g * w * .5 + .035, .41, .49, .25, .55, [.14, .14, .145, 1]); box(-w * .55, w * .55, .20, .56, .42, .47, [.035, .035, .038, .3]); box(-w * .85, w * .85, .14, .18, .22, .7, [.02, .02, .02, 0]); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aC', new THREE.Float32BufferAttribute(C, 4)); g.setIndex(I); const m = this.add(g, mat({ name: 'guts', u: { uCar: this.u.uCar, uIn: { value: 0 } }, side: THREE.DoubleSide, vs: 'in vec4 aC; uniform mat4 uCar; uniform float uIn; out vec3 vP, vL; out vec4 vC; void main() { vL = position; vec3 p = position; p.z -= sign(p.z) * uIn * (.6 + .4 * sin(p.x * 5.)); p.y += uIn * .12 * sin(p.x * 7. + 1.); vP = (uCar * vec4(p, 1.)).xyz; vC = aC; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.); }', fs: 'in vec3 vP, vL; in vec4 vC; void main() { vec3 N = normalize(cross(dFdx(vP), dFdy(vP))), V = normalize(cameraPosition - vP); if (dot(N, V) < 0.) N = -N; float vis = skyVis(vP, .5); vec3 c = vC.rgb * (.55 + .6 * vn(vL.xy * vec2(9., 60.))); if (vC.a > .1 && vC.a < .5) c *= .4 + .9 * step(.5, fract(vL.x * 90.)); vec3 L = ambient(N, vis) * .55 + uSunC * sunShadow(vP, N) * sat(dot(N, uSunD)) + lamps(vP, N, .2); vec3 R = reflect(-V, N); vec3 o = c * L * (1. - .6 * vC.a) + skyAt(vec3(R.x, abs(R.y), R.z), 4.) * vis * c * vC.a * 1.2; oC = vec4(safe(fogged(o, vP)), 1.); }' }), this.group); m.visible = false; return m; });
+    this.wreck = new Wreck(this); this.pick(1); if (kit.body[0]) this.finest();
   }
   private add(g: THREE.BufferGeometry, m: THREE.Material, p: THREE.Group) { const e = new THREE.Mesh(g, m); e.frustumCulled = false; e.matrixAutoUpdate = false; p.add(e); return e; }
   private inst(w: THREE.BufferGeometry, s: THREE.InstancedBufferAttribute, t: THREE.InstancedBufferAttribute) { const g = new THREE.InstancedBufferGeometry(); g.index = w.index; for (const k in w.attributes) g.setAttribute(k, w.attributes[k]); g.setAttribute('iS', s); g.setAttribute('iT', t); g.instanceCount = 2; return g; }
@@ -106,8 +129,10 @@ export class CarMesh {
   /** pose: matrix already set; wheels: steer, spin per axle, how far each wheel sits from its rest height */
   update(cam: THREE.Vector3, steer: number, roll: number[], drop: number[], max = 0) {
     const e = this.matrix.elements, d = Math.hypot(e[12] - cam.x, e[13] - cam.y, e[14] - cam.z), l = Math.max(max, d < CarMesh.reach[0] ? 0 : d < CarMesh.reach[1] ? 1 : 2); if (l !== this.lod) this.pick(l); const f = this.info;
-    for (let a = 0; a < 2; a++) { const S = this.wh[a].s.array as Float32Array, T = this.wh[a].t.array as Float32Array; for (let i = 0; i < 2; i++) { const sg = i ? 1 : -1; S.set([sg * f.track[a], f.rw[a] + f.lift + (drop[a * 2 + (i ? 0 : 1)] ?? 0), f.ax + (a ? -1 : 1) * f.wb / 2, roll.length > 2 ? roll[a * 2 + (i ? 0 : 1)] : roll[a]], i * 4); const st = a ? 0 : -steer; T.set([st + (sg > 0 ? Math.PI : 0), sg > 0 ? -1 : 1, .012, 0], i * 4); } this.wh[a].s.needsUpdate = this.wh[a].t.needsUpdate = true; }
-    void U;
+    for (let a = 0; a < 2; a++) { const S = this.wh[a].s.array as Float32Array, T = this.wh[a].t.array as Float32Array; for (let i = 0; i < 2; i++) { const sg = i ? 1 : -1; S.set([sg * f.track[a], f.rw[a] + f.lift + (drop[a * 2 + (i ? 0 : 1)] ?? 0), f.ax + (a ? -1 : 1) * f.wb / 2, roll.length > 2 ? roll[a * 2 + (i ? 0 : 1)] : roll[a]], i * 4); const st = a ? 0 : -steer; const bt = this.wreck.bent[a * 2 + (i ? 0 : 1)]; T.set([st + (sg > 0 ? Math.PI : 0) + bt * .6, sg > 0 ? -1 : 1, .012 + bt, 0], i * 4); } this.wh[a].s.needsUpdate = this.wh[a].t.needsUpdate = true; }
+    if (this.warm > 0) this.warm--; /* the first frames draw what is behind the bumpers too (nobody can see it), so that nothing is compiled in the middle of a crash */ this.wreck.idle(); for (const q of [0, 1]) { const m = this.guts[q], on = (this.wreck.lost[q] > 0 || this.warm > 0) && d < 45; m.visible = on; if (on) (m.material as THREE.ShaderMaterial).uniforms.uIn.value = Math.max(0, this.wreck.worn[q] - .06); } void U;
   }
 }
+const shapes = new WeakMap<CarKit, { o: [number, number][]; z0: number; z1: number; x: number }>();
+function shapeOf(k: CarKit) { let s = shapes.get(k); if (!s) { const o = around(k.body[2]!.attributes.position.array, k.body[2]!.index!.array); s = { o, z0: Math.min(...o.map((v) => v[1])), z1: Math.max(...o.map((v) => v[1])), x: Math.max(...o.map((v) => Math.abs(v[0]))) }; shapes.set(k, s); } return s; }
 export async function plateSheet() { return plates ??= texture('cars/plates.webp', { srgb: true, aniso: 8 }); }

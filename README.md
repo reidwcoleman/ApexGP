@@ -1157,19 +1157,19 @@ meshoptimizer + one oriented leaf card per k-means cell of its leaves, with shar
 
 ## Kickplate
 
-`kickplate.html`, code in `src/kickplate/`. A close-quarters siege shooter, five a side, one life a round: one side holds two cases somewhere in the building, the other breaks in and has to get either one out of the building, by a door or by a hole they make.
+`kickplate.html`, code in `src/kickplate/`. A close-quarters siege shooter, five a side. One side holds two safes somewhere in the building and has 35 seconds to board, bolt steel up and lay wire. The other drives small rovers in to find out where, then breaks in by the doors, up a rope to a window or through a wall, sets its one drill on either safe and keeps it running for 40 seconds. Somebody shot goes down first and can be got up again by a friend.
 
 - **The walls are data** (`panels.ts`): each is a grid of 10 cm cells, two sheets of board with studs between. A hole is cut from its place, size and a seed, so the same blow leaves the same hole on every machine. `building.ts` is the plan, `space.ts` what a body or a round meets, `nav.ts` where bots can walk (made by walking a body about, mended round every new hole).
 - **The light follows the holes** (`light.ts`): a half-metre grid of probes, traced ahead of time into `light_<id>.bin` and traced again in a worker (`light.worker.ts`) round whatever has been opened.
-- **The match** (`match.ts`, `mind.ts`, `arms.ts`) runs with no picture. `tools/kickplate/rounds.mjs 40 0.5` plays 40 bot rounds and prints who won, how and who got stuck.
-- **The picture** (`stage.ts`, `shell.ts`, `look.ts`, `folk.ts`, `hands.ts`, `fx.ts`) and the player (`play.ts`, `hud.ts`, `sound.ts`: every sound is made in code).
+- **The match** (`match.ts`, `mind.ts`, `arms.ts`) runs with no picture: the safes, the drill, rovers, ropes, going down and being got up, and everything thrown or stuck up. `tools/kickplate/rounds.mjs 36 0.5` plays 36 bot rounds in each building, shared out between processes, and prints who won, how, how long it took and who got stuck. Bots do about half a person's damage to each other, which is what makes a round last (`hurt`). `ropes.test.mjs` sends a bot up every rope.
+- **The picture** (`stage.ts`, `shell.ts`, `look.ts`, `folk.ts`, `hands.ts`, `gear.ts` for safes, rovers and gadgets, `fx.ts`) and the player (`play.ts`, `hud.ts`, `sound.ts`: every sound is made in code; `progress.ts`: level, gun finishes and three small jobs a day, kept on the machine).
 - **With friends** (`online.ts`, `net.ts`, over `src/core/link.ts`): the host's browser runs the match. Guests move themselves and see the others 0.1 s late; their shots are judged against where everybody was at the moment they were looking at (`Match.fired`). Walls are sent as blows, not cells. Whoever joins, at any time, takes over a bot, and a bot takes over from whoever leaves. `tools/kickplate/online.mjs OUT [relay]` plays all of it in two browsers.
 - **Two buildings** (`building.ts`): Tannery Row, an auction house on a brick terrace, and Pinewater Lodge, by a lake at dusk. A building is data (rooms and their finishes, walls, stairs, furniture boxes, windows, lamps, sun and sky), so everything else works in either. Pick one in the menu, or `?map=lodge`; joining a friend takes you to the one they are in. `node tools/kickplate/rounds.mjs 40 0.5 1 lodge` for bot rounds there.
 - **Light** comes in two parts. What the building looks like whole is traced in Blender's Cycles and stored: a picture for the walls, floors and ceilings (`light_<id>.webp`, laid out by `atlas.ts`) and a colour for each corner of the furniture (`glow_<id>.binz`). What a hole changes is worked out as you play, by a grid of light probes in a worker, and added on.
-- **Models are made in Blender**: `tools/kickplate/blend/build.sh arms|lite`, and `build.sh all tannery|lodge` for a building's furniture, surroundings and light (`props.py`, `town.py`, `bake.py`; about ten minutes each). `cut` and `bevel` in `lib.py` check their own work, and the packer prints `HOLE` or `LOST` for a mesh that is not whole. After moving a box or a wall run it again, and `pack.mjs` for the probes' first light. The glow file goes with the model file it was baked for: never rebuild one without the other. Surfaces and skies: `scans.py`.
+- **Models are made in Blender**: `tools/kickplate/blend/build.sh arms|lite|gear`, and `build.sh all tannery|lodge` for a building's furniture, surroundings and light (`props.py`, `town.py`, `bake.py`; about ten minutes each). `cut` and `bevel` in `lib.py` check their own work, and the packer prints `HOLE` or `LOST` for a mesh that is not whole. After moving a box or a wall run it again, and `pack.mjs` for the probes' first light. The glow file goes with the model file it was baked for: never rebuild one without the other. Surfaces and skies: `scans.py`.
 - **Controls** (`ctl.ts`): mouse and keys, a trackpad (a Chromebook's own way: Space fires, E holds the sights up, arrows look too), a touchscreen, a gamepad. All come out as the same named acts, and the prompts follow whichever was used last. Nothing is on Ctrl: Ctrl+W shuts the tab.
 - **Low picture** (the default on a Chromebook) is another way of drawing, settled as the page loads (`LOW` in `look.ts`): plain matt materials with the same baked light, lighter models, no effects, and a picture that shrinks a step at a time if that helps the machine keep up. `node tools/cbprof.mjs kickplate --port 5194` measures it.
-- **Tools**: `*.test.mjs` for the walls, bodies, light and paths; `play.mjs OUT` a round with pictures, `live.mjs OUT 70` real clicks and keys with frame times, `cost.mjs` what each setting costs, `look.mjs` pictures from chosen spots, `hero.mjs` the card, `pack.mjs` after changing a building.
+- **Tools**: `*.test.mjs` for the walls, bodies, light and paths; `play.mjs OUT [attack hold down walls]` every mechanic checked and photographed, `live.mjs OUT 70` real clicks and keys with frame times, `cost.mjs` what each setting costs, `look.mjs` pictures from chosen spots, `hero.mjs` the card, `pack.mjs` after changing a building.
 
 ## Tracksmith
 
@@ -1287,8 +1287,10 @@ passport (gold for 4,500+). Save: `localStorage` `farafield.v1`. `?spot=<id>` st
 An original pixel football game (`muddysunday.html`, `src/muddy`): twelve made-up small towns, a season for the Kettle,
 and a field that is churned to mud as you play on it. You throw, run, call and play the defense, kick, cover and return
 kicks, and run the club between Sundays: squad, contracts and a wage budget, a three-round draft, scouting, free agents,
-trades, morale, injuries and six buildings. Pull back to throw (that also snaps it), tap the back to hand off, flick to
-cut, dive or stiff-arm. Opponents adapt to the player by default, and the weather and the light change during a game.
+trades, morale, injuries and six buildings. It plays and looks like the 8-bit football genre Reid asked for (Retro Bowl): the
+plays are called for you, the field is the whole screen under one black strip, and the club lives on bright blue
+screens of star-rated player cards (`office.ts`, `ui.css`, Press Start 2P), with its own names, teams and art. Pull back
+to throw (that also snaps it), tap the back to hand off, flick to cut, dive or stiff-arm. Opponents adapt to the player by default, and the weather and the light change during a game.
 
 - `match.ts` is the football (rules, player AI, ball), with no DOM. `playbook.ts` has the plays and defensive calls.
 - `sprites.ts` draws players from posed skeletons, faces, helmets and badges; `field.ts` the pitch, its wear, the stands
@@ -1491,6 +1493,19 @@ A realistic driving game in nine places (`places.ts`, the Places menu, `?at=<id>
 Red Bull Ring, Bahrain), the wet mountain of Passo Nero (five events and free roam), Capo Serena on the coast and Red Mesa in the desert.
 Seven rivals drive real cars under the same physics. Six views (C). `tracks.mjs` turns surveyed centrelines into `src/passo/tracks.json`;
 Suzuka is left out because the land here cannot pass over itself.
+
+The driver's seat: `cockpit.ts` (cabin, dials, screen, windscreen display, night lights: `GLOWS`, L changes them) and `arms.ts` (two-bone arms, nineteen joints,
+hand-over-hand steering, a right hand that goes to the lever before each change). `blender/cockpit.py` builds the cabin, `icons.py` its symbols and the arms' pictures,
+`blender/arms.py` the arms and their holds: fingers are closed until the skin touches the rim or the knob, so rerun it if either changes size (source model: `arms` in
+`cars.sources.json`, saved as `assets-src/passo/hands/e3c42c05.glb`). `film.mjs out.jpg shift|turn|wake` shows any movement picture by picture.
+Each wheel has its own weight between the suspension and the give of its tyre, so rough road moves the wheel and not the grip; the hands (`Hands`, and
+the steering block in `CarSim.step`) only turn the wheel to the angle a bend settles at and wind it back when the tail comes round. `physics.mjs feel`
+measures what a driver notices by arrow keys (hunting, lift-off, power, flicks, mashed keys). The frame takes whole steps that end at the picture: never
+go back to a fixed step with a leftover, it judders.
+Handling (Settings): **Drift**, the default (`drifter()` in `sim.ts`: grips until the handbrake, or wheel and foot held together, let it go, then holds its angle;
+`physics.mjs drift`), or **Real car**, below. Rivals always drive the real one. Hitboxes (`hits.ts`) are outlines cut from each model at the height of a car, worked out
+beforehand: after changing a model run `node tools/passo/hits.mjs bake`, then `hits.mjs` to compare them with the models. Damage (`damage.ts`) crushes the car's own mesh
+where it was hit, takes off bumpers and mirrors, cracks the windscreen; it is for the eye only and does not slow the car.
 
 The car (`sim.ts`) is tuned to published road tests, not to taste: `node tools/passo/physics.mjs real` compares 0-60, 0-100, stopping and
 skidpad with the 911 Turbo S and DB11; `pad` is the test pad, `road <car> <place|all>` drives laps, `grid.mjs <place|all>` runs whole races.

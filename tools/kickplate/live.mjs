@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { CHROME, ANGLE } from '../chrome.mjs';
 const [out, secs = '70', query = ''] = process.argv.slice(2);
 fs.mkdirSync(out, { recursive: true });
-const b = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle'] });
+const b = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle', '--mute-audio'] });
 const p = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
 let bad = 0;
 p.on('pageerror', (e) => { bad++; console.log('pageerror', (e.stack ?? e.message).slice(0, 500)); });
@@ -21,13 +21,13 @@ await p.evaluate(() => { const P = __kp.play; window.log = []; const w = (o, k, 
 await p.click('#play');
 await p.waitForTimeout(600);
 console.log('mouse taken:', await p.evaluate(() => document.pointerLockElement?.id));
-await p.keyboard.press('Digit1');
+await p.keyboard.press('Digit1'); await p.waitForTimeout(400); await p.keyboard.press('Enter');
 const until = Date.now() + Number(secs) * 1000;
 let n = 0;
 const cdp = await p.context().newCDPSession(p); await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await cdp.send('Profiler.start');
 while (Date.now() < until) {
   const st = await p.evaluate(() => ({ phase: __kp.play.match?.phase, alive: __kp.play.me.alive, x: __kp.play.me.b.x, z: __kp.play.me.b.z }));
-  if (st.phase === 'live' && st.alive) {
+  if (st.phase === 'live' && st.alive && !(await p.evaluate(() => __kp.play.me.down > 0))) {
     // no aimbot: walks to a door, looks about, shoots a bit
     await p.keyboard.down('KeyW'); await p.mouse.move(640 + Math.sin(n) * 60, 360); await p.waitForTimeout(700); await p.keyboard.up('KeyW');
     await p.mouse.down({ button: 'right' }); await p.waitForTimeout(250); await p.mouse.down(); await p.waitForTimeout(300); await p.mouse.up(); await p.mouse.up({ button: 'right' });

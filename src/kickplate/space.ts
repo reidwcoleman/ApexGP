@@ -17,6 +17,8 @@ export interface Body {
   /** how tall it is now */
   h: number;
   grounded: boolean;
+  /** half its width, if it is not a person's; and so low that it goes under the bottom board */
+  r?: number; tiny?: boolean;
 }
 
 /** boards nailed over an opening: which of them are up, a bit each from the bottom */
@@ -50,7 +52,7 @@ export class Space {
   // ------------------------------------------------------------------ bodies
 
   /** does anything solid stand in this upright box? */
-  private solid(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean {
+  private solid(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, tiny = false): boolean {
     for (const p of this.b.panels.all) if (panelIn(p, x0, y0, z0, x1, y1, z1)) return true;
     for (const list of [this.b.boxes, this.extra]) for (const b of list)
       if (x1 > b.min[0] && x0 < b.max[0] && y1 > b.min[1] && y0 < b.max[1] && z1 > b.min[2] && z0 < b.max[2]) return true;
@@ -58,7 +60,7 @@ export class Space {
       if (!w.up) continue;
       const o = w.o, a0 = o.ax === 0 ? x0 : z0, a1 = o.ax === 0 ? x1 : z1, u0 = o.ax === 0 ? z0 : x0, u1 = o.ax === 0 ? z1 : x1;
       if (a1 < o.c - 0.04 || a0 > o.c + 0.04 || u1 < o.u0 || u0 > o.u1) continue;
-      for (let k = 0; k < PLANKS; k++) if (w.up >> k & 1) {
+      for (let k = tiny && !o.window ? 1 : 0; k < PLANKS; k++) if (w.up >> k & 1) {
         const [v0, v1] = plankAt(o, k);
         if (y1 > v0 && y0 < v1) return true;
       }
@@ -67,8 +69,8 @@ export class Space {
   }
 
   /** could a body of this height be at this spot? */
-  fits(x: number, y: number, z: number, h: number, r = R) {
-    return y >= -0.02 && !this.solid(x - r, y + 0.02, z - r, x + r, y + h, z + r);
+  fits(x: number, y: number, z: number, h: number, r = R, tiny = false) {
+    return y >= -0.02 && !this.solid(x - r, y + 0.02, z - r, x + r, y + h, z + r, tiny);
   }
 
   /** the top of whatever is under a spot, looking down from y */
@@ -98,18 +100,18 @@ export class Space {
       m.vy -= 14 * s;
       const want = m.y + m.vy * s;
       if (m.vy > 0) {
-        if (this.fits(m.x, want, m.z, m.h)) m.y = want;
+        if (this.fits(m.x, want, m.z, m.h, m.r, m.tiny)) m.y = want;
         else m.vy = 0;
         m.grounded = false;
         continue;
       }
-      const f = this.floorUnder(m.x, m.y + 0.05, m.z);
-      if (want <= f || (m.grounded && m.y - f < STEP && m.vy > -3)) {
+      const f = this.floorUnder(m.x, m.y + 0.05, m.z, m.r);
+      if (want <= f || (m.grounded && m.y - f < (m.tiny ? 0.1 : STEP) && m.vy > -3)) {
         if (!m.grounded) landed = Math.max(landed, -m.vy);
         m.y = f;
         m.vy = 0;
         m.grounded = true;
-      } else if (this.fits(m.x, want, m.z, m.h)) {
+      } else if (this.fits(m.x, want, m.z, m.h, m.r, m.tiny)) {
         m.y = want;
         m.grounded = false;
       } else {
@@ -125,19 +127,19 @@ export class Space {
   private slide(m: Body, a: 'x' | 'z', d: number) {
     if (!d) return;
     const x = a === 'x' ? m.x + d : m.x, z = a === 'z' ? m.z + d : m.z;
-    if (this.fits(x, m.y, z, m.h)) {
+    if (this.fits(x, m.y, z, m.h, m.r, m.tiny)) {
       m.x = x;
       m.z = z;
       return;
     }
     // a step: the lowest lift that clears it
-    if (m.grounded) for (let up = 0.06; up <= STEP; up += 0.06) {
-      if (!this.fits(m.x, m.y + up, m.z, m.h)) break;
-      if (this.fits(x, m.y + up, z, m.h)) {
+    if (m.grounded) for (let up = 0.06; up <= (m.tiny ? 0.22 : STEP); up += 0.06) {
+      if (!this.fits(m.x, m.y + up, m.z, m.h, m.r, m.tiny)) break;
+      if (this.fits(x, m.y + up, z, m.h, m.r, m.tiny)) {
         m.x = x;
         m.z = z;
-        m.y = Math.max(m.y, Math.min(m.y + up, this.floorUnder(x, m.y + up, z)));
-        if (!this.fits(m.x, m.y, m.z, m.h)) m.y += up;
+        m.y = Math.max(m.y, Math.min(m.y + up, this.floorUnder(x, m.y + up, z, m.r)));
+        if (!this.fits(m.x, m.y, m.z, m.h, m.r, m.tiny)) m.y += up;
         return;
       }
     }

@@ -9,24 +9,27 @@ import { saved } from './hud.ts';
  * fires, E brings the sights up and leaves them there, and the arrows look round too. Nothing is on Ctrl in any of them:
  * Ctrl and W together shut the tab.
  */
-export type Act = 'fire' | 'aim' | 'use' | 'tool' | 'reload' | 'swap' | 'gun1' | 'gun2' | 'drop' | 'crouch' | 'climb' | 'run' | 'leanL' | 'leanR' | 'next' | 'pick1' | 'pick2' | 'pick3' | 'pick4';
+export type Act = 'fire' | 'aim' | 'use' | 'tool' | 'reload' | 'swap' | 'gun1' | 'gun2' | 'gad' | 'feed' | 'mark' | 'knife' | 'board' | 'crouch' | 'climb' | 'run' | 'leanL' | 'leanR' | 'next' | 'pick1' | 'pick2' | 'pick3' | 'pick4' | 'pick5' | 'pick6' | 'go';
 export type Kind = 'mouse' | 'trackpad' | 'touch' | 'pad';
 type Src = 'key' | 'touch' | 'pad';
 
-const COMMON: Record<string, Act> = { ShiftLeft: 'run', ShiftRight: 'run', KeyC: 'crouch', KeyZ: 'leanL', KeyX: 'leanR', KeyF: 'use', KeyQ: 'tool', KeyR: 'reload', KeyG: 'drop', Digit1: 'gun1', Digit2: 'gun2' };
-const KEYS: Record<'mouse' | 'trackpad', Record<string, Act>> = { mouse: { ...COMMON, Space: 'climb' }, trackpad: { ...COMMON, Space: 'fire', KeyE: 'aim', KeyV: 'climb' } };
+const COMMON: Record<string, Act> = { ShiftLeft: 'run', ShiftRight: 'run', KeyC: 'crouch', KeyF: 'use', KeyR: 'reload', KeyG: 'gad', KeyB: 'feed', Digit5: 'feed', Tab: 'board', Digit1: 'gun1', Digit2: 'gun2' };
+const KEYS: Record<'mouse' | 'trackpad', Record<string, Act>> = {
+  mouse: { ...COMMON, Space: 'climb', KeyQ: 'leanL', KeyE: 'leanR', KeyT: 'tool', KeyV: 'knife', KeyZ: 'mark' },
+  trackpad: { ...COMMON, Space: 'fire', KeyE: 'aim', KeyV: 'climb', KeyZ: 'leanL', KeyX: 'leanR', KeyQ: 'tool', KeyH: 'knife', KeyT: 'mark' },
+};
 /** a gamepad's buttons, by the standard numbering. (X is by itself: a tap reloads, holding it takes hold of things) */
-const PAD: Record<number, Act> = { 0: 'climb', 1: 'crouch', 3: 'swap', 4: 'tool', 5: 'swap', 6: 'aim', 7: 'fire', 13: 'drop', 14: 'leanL', 15: 'leanR' };
+const PAD: Record<number, Act> = { 0: 'climb', 1: 'crouch', 3: 'swap', 4: 'tool', 5: 'gad', 6: 'aim', 7: 'fire', 8: 'board', 11: 'knife', 12: 'feed', 13: 'mark', 14: 'leanL', 15: 'leanR' };
 const LABEL: Record<Kind, Partial<Record<Act, string>>> = {
-  mouse: { use: 'F', tool: 'Q', reload: 'R', drop: 'G', climb: 'Space' }, trackpad: { use: 'F', tool: 'Q', reload: 'R', drop: 'G', climb: 'V' },
-  touch: { use: 'Hand', tool: 'Tool' }, pad: { use: 'X', tool: 'LB', reload: 'X', drop: 'Down', climb: 'A' },
+  mouse: { use: 'F', tool: 'T', gad: 'G', feed: 'B', climb: 'Space', crouch: 'C', knife: 'V', next: 'Click', mark: 'Z' }, trackpad: { use: 'F', tool: 'Q', gad: 'G', feed: 'B', climb: 'V', crouch: 'C', knife: 'H', next: 'Space', mark: 'T' },
+  touch: { use: 'Hand', tool: 'Tool', gad: 'Throw', feed: 'Screen', climb: 'Climb', crouch: 'Crouch', knife: 'Fist', next: 'Fire', mark: 'Pin' }, pad: { use: 'X', tool: 'LB', gad: 'RB', feed: 'Up', climb: 'A', crouch: 'B', knife: 'R3', next: 'RT', mark: 'Down' },
 };
 /** what each way of playing is told in the menu */
 export const HELP: Record<Kind, [string, string][]> = {
-  mouse: [['WASD', 'Move'], ['Shift', 'Run'], ['Mouse', 'Look, fire, aim'], ['C', 'Crouch'], ['Z X', 'Lean'], ['Space', 'Climb over, through a window'], ['R', 'Reload'], ['1 2', 'Guns, or the wheel'], ['F', 'Hold: take a case, boards'], ['Q', 'Hold: your tool'], ['G', 'Put the case down']],
-  trackpad: [['WASD', 'Move'], ['Shift', 'Run, or tap W twice'], ['Trackpad', 'Look. The arrow keys do too'], ['Space', 'Fire, or click'], ['E', 'Sights up and down, or a two-finger tap'], ['V', 'Climb over, through a window'], ['C', 'Crouch'], ['Z X', 'Lean'], ['R', 'Reload'], ['1 2', 'Guns, or two fingers up or down'], ['F', 'Hold: take a case, boards'], ['Q', 'Hold: your tool'], ['G', 'Put the case down']],
-  touch: [['Left thumb', 'Move. Push right out to run'], ['Right thumb', 'Look'], ['Fire', 'Slide on it to follow them'], ['Hand', 'Hold: take a case, boards'], ['Tool', 'Hold: your tool']],
-  pad: [['Left stick', 'Move. Press it to run'], ['Right stick', 'Look'], ['RT LT', 'Fire, aim'], ['A', 'Climb over, through a window'], ['B', 'Crouch'], ['X', 'Tap: reload. Hold: take a case, boards'], ['Y', 'Other gun'], ['LB', 'Hold: your tool'], ['Left Right', 'Lean'], ['Down', 'Put the case down'], ['Start', 'Pause']],
+  mouse: [['WASD', 'Move'], ['Shift', 'Run'], ['C', 'Crouch'], ['Q E', 'Lean'], ['Mouse', 'Fire, aim'], ['R', 'Reload'], ['1 2', 'Guns'], ['V', 'Hit with the gun'], ['Space', 'Climb, or in off a rope'], ['F', 'Hold: boards, steel, rope, drill, get a friend up'], ['T', 'Hold: your tool'], ['G', 'Throw or place'], ['B', 'Rover and cameras'], ['Z', 'Mark a spot'], ['Tab', 'Scores'], ['Esc', 'Pause']],
+  trackpad: [['WASD', 'Move. W twice to run'], ['One finger, or arrows', 'Look'], ['Space', 'Fire'], ['E', 'Sights up, and down again'], ['R', 'Reload'], ['C', 'Crouch'], ['V', 'Climb, or in off a rope'], ['H', 'Hit with the gun'], ['F', 'Hold: boards, steel, rope, drill, get a friend up'], ['Q', 'Hold: your tool'], ['G', 'Throw or place'], ['B', 'Rover and cameras'], ['T', 'Mark a spot'], ['Z X', 'Lean'], ['Two fingers', 'Swipe for the other gun'], ['Tab', 'Scores']],
+  touch: [['Left thumb', 'Move. Push right out to run'], ['Right thumb', 'Look'], ['Fire', 'Slide on it to follow them'], ['Hand', 'Hold: boards, steel, rope, drill, friends'], ['Tool', 'Hold: your tool'], ['Throw', 'Your grenades, wire or charges'], ['Screen', 'Rover and cameras']],
+  pad: [['Left stick', 'Move. Press it to run'], ['Right stick', 'Look. Press it to hit'], ['RT LT', 'Fire, aim'], ['A', 'Climb, or in off a rope'], ['B', 'Crouch'], ['X', 'Tap: reload. Hold: boards, steel, rope, drill'], ['Y', 'Other gun'], ['LB', 'Hold: your tool'], ['RB', 'Throw or place'], ['Up', 'Rover and cameras'], ['Down', 'Mark a spot'], ['Left Right', 'Lean'], ['Start', 'Pause']],
 };
 /** what it needs to know of the game */
 export interface Host { playing(): boolean; menu(): boolean; pause(): void; resume(): void; look(dx: number, dy: number): void; /** how far in the sights are, as a share of the full view */ zoom(): number }
@@ -34,7 +37,7 @@ export interface Host { playing(): boolean; menu(): boolean; pause(): void; resu
 const ICON: Record<string, string> = {
   fire: '<circle cx="12" cy="12" r="7"/><path d="M12 1v7M12 16v7M1 12h7M16 12h7"/>', aim: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.5"/>', reload: '<path d="M19 8a8 8 0 1 0 1 6M20 3v6h-6"/>', crouch: '<path d="M4 9l8 7 8-7"/>',
   climb: '<path d="M4 15l8-7 8 7"/>', swap: '<path d="M4 8h15l-4-4M20 16H5l4 4"/>', use: '<path d="M7 12V6a1.5 1.5 0 0 1 3 0v5V4a1.5 1.5 0 0 1 3 0v7V6a1.5 1.5 0 0 1 3 0v8c0 4-2 7-6 7-3 0-4-2-6-6-1-2 1-3 2-1z"/>', tool: '<path d="M14 6a4 4 0 0 0-5 5l-6 6 3 3 6-6a4 4 0 0 0 5-5l-3 3-3-3z"/>',
-  leanL: '<path d="M14 5l-7 7 7 7"/>', leanR: '<path d="M10 5l7 7-7 7"/>', pause: '<path d="M8 5v14M16 5v14"/>', drop: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
+  leanL: '<path d="M14 5l-7 7 7 7"/>', leanR: '<path d="M10 5l7 7-7 7"/>', pause: '<path d="M8 5v14M16 5v14"/>', gad: '<circle cx="11" cy="14" r="6"/><path d="M11 8V4h4l3 4"/>', feed: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 21h6"/>', mark: '<path d="M12 21s6-6 6-11a6 6 0 0 0-12 0c0 5 6 11 6 11z"/>', knife: '<path d="M6 11h9a3 3 0 0 1 0 7H9a4 4 0 0 1-4-4v-3a2 2 0 0 1 4 0"/>',
 };
 
 export class Ctl {
@@ -61,6 +64,7 @@ export class Ctl {
     this.h = h;
     this.layout = saved.get('layout', chromebook() ? 'trackpad' : 'mouse') as 'mouse' | 'trackpad';
     this.kind = this.layout;
+    document.getElementById('ui')!.dataset.by = this.kind;
     this.listen();
   }
   setLayout(l: 'mouse' | 'trackpad') { this.layout = l; saved.set('layout', l); this.use(l); this.clear(); }
@@ -89,7 +93,7 @@ export class Ctl {
   private use(k: Kind) {
     if (this.kind === k) return;
     this.kind = k;
-    this.ui?.classList.toggle('on', k === 'touch' && this.h.playing());
+    this.show();
     document.getElementById('ui')!.dataset.by = k;
   }
   private press(s: Src, a: Act) {
@@ -112,7 +116,9 @@ export class Ctl {
       if (e.repeat) return;
       this.codes.add(e.code);
       if (e.code === 'KeyW') { const n = performance.now(); if (this.layout === 'trackpad' && n - this.wT < 280) this.runT = true; this.wT = n; }
-      if (/^Digit[1-4]$/.test(e.code)) this.down.add(`pick${e.code[5]}` as Act);
+      if (e.code === 'Enter') this.down.add('go');
+      if (e.code === 'Enter' || (e.code === 'Space' && this.layout === 'trackpad')) this.down.add('next');
+      if (/^Digit[1-6]$/.test(e.code)) this.down.add(`pick${e.code[5]}` as Act);
       if (a) this.press('key', a);
     });
     addEventListener('keyup', (e) => { this.codes.delete(e.code); if (e.code === 'KeyW') this.runT = false; const a = KEYS[this.layout][e.code]; if (a) this.held.key.delete(a); });
@@ -122,9 +128,10 @@ export class Ctl {
       this.use(this.layout);
       if (this.needs && document.pointerLockElement !== gl) return this.lock();
       if (e.button === 0) { this.press('key', 'fire'); this.down.add('next'); }
+      if (e.button === 1) { e.preventDefault(); this.press('key', 'tool'); }
       if (e.button === 2) this.press('key', 'aim');
     });
-    addEventListener('mouseup', (e) => { if (e.button === 0) this.held.key.delete('fire'); if (e.button === 2) this.held.key.delete('aim'); });
+    addEventListener('mouseup', (e) => { if (e.button === 0) this.held.key.delete('fire'); if (e.button === 1) this.held.key.delete('tool'); if (e.button === 2) this.held.key.delete('aim'); });
     addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('mousemove', (e) => {
       this.at = { x: e.clientX / innerWidth, y: e.clientY / innerHeight };
@@ -164,7 +171,7 @@ export class Ctl {
     if (this.ui) return;
     const ui = (this.ui = document.createElement('div')), svg = (k: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
     ui.className = 'touch';
-    ui.innerHTML = `<div class="zl"><u><b></b></u></div><div class="zr"></div>${(['fire', 'aim', 'reload', 'crouch', 'climb', 'swap', 'use', 'tool', 'leanL', 'leanR', 'drop'] as const).map((k) => `<button class="t-${k}" data-a="${k}" aria-label="${{ fire: 'Fire', aim: 'Sights', reload: 'Reload', crouch: 'Crouch', climb: 'Climb', swap: 'Other gun', use: 'Take hold', tool: 'Your tool', leanL: 'Lean left', leanR: 'Lean right', drop: 'Put the case down' }[k]}">${svg(k)}</button>`).join('')}<button class="t-pause" aria-label="Pause">${svg('pause')}</button>`;
+    ui.innerHTML = `<div class="zl"><u><b></b></u></div><div class="zr"></div>${(['fire', 'aim', 'reload', 'crouch', 'climb', 'swap', 'use', 'tool', 'leanL', 'leanR', 'gad', 'feed', 'mark', 'knife'] as const).map((k) => `<button class="t-${k}" data-a="${k}" aria-label="${{ fire: 'Fire', aim: 'Sights', reload: 'Reload', crouch: 'Crouch', climb: 'Climb', swap: 'Other gun', use: 'Take hold', tool: 'Your tool', leanL: 'Lean left', leanR: 'Lean right', gad: 'Throw or place', feed: 'Rover and cameras', mark: 'Mark a spot', knife: 'Hit with the gun' }[k]}">${svg(k)}</button>`).join('')}<button class="t-pause" aria-label="Pause">${svg('pause')}</button>`;
     document.getElementById('ui')!.append(ui);
     const zl = ui.querySelector<HTMLElement>('.zl')!, base = zl.querySelector('u')!, knob = zl.querySelector('b')!, R = 54;
     const hold = (e: PointerEvent) => { e.preventDefault(); try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* gone already */ } };
@@ -195,12 +202,13 @@ export class Ctl {
     ui.addEventListener('contextmenu', (e) => e.preventDefault());
   }
   /** the thumbs' buttons are there only while there is something to do with them. what: the ones of use just now */
-  show(what?: { use: boolean; tool: boolean; drop: boolean; crouch: boolean }) {
+  show(what?: { use: boolean; tool: boolean; gad: boolean; feed: boolean; crouch: boolean }) {
     const u = this.ui;
     if (!u) return;
-    u.classList.toggle('on', this.kind === 'touch' && this.h.playing() && !this.h.menu());
+    // (not over the card before a round: that has buttons of its own)
+    u.classList.toggle('on', this.kind === 'touch' && this.h.playing() && !this.h.menu() && !document.querySelector('#ui .card:not([hidden])'));
     if (!what) return;
-    for (const k of ['use', 'tool', 'drop'] as const) u.querySelector('.t-' + k)!.classList.toggle('no', !what[k]);
+    for (const k of ['use', 'tool', 'gad', 'feed'] as const) u.querySelector('.t-' + k)!.classList.toggle('no', !what[k]);
     u.querySelector('.t-crouch')!.classList.toggle('held', what.crouch);
     u.querySelector('.t-aim')!.classList.toggle('held', this.aimT);
   }

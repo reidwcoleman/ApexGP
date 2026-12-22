@@ -1,185 +1,182 @@
 import type { V3 } from './data.ts';
 /**
- * The arenas. Each is drawn here, storey by storey, in cells of 2 by 2 (a storey is 3 high), top half only: the bottom half is the
+ * The arenas, built in code from cells of 2 by 2, storey by storey (a storey is 3 high). One half is laid out; the other is the
  * same turned right round, so neither side has the better of it. The pieces come from Blender (tools/sunny/blend/arena.py).
  *
- *   .  nothing (on the ground: ground)     =  a floor             B  a wall      h  a low wall     n  a wall to shoot through
- *   p  a post    c  a crate    o  a barrel    t  something pretty   >> << ^ v  a ramp, two cells long, going up that way
- *   1  where a side comes in (its twin is the other side's)   a  ammo   +  a plaster   N  a nest (for the chicks' game)   J  a jelly
- * Above the ground everything but . stands on a floor of its own, unless there is a wall under it.
+ *   .  nothing (on the ground: ground)     =  a floor             B  solid, 1 to 4: solid in a colour of its own
+ *   h  a low wall (thin, along an edge)     n  a wall to shoot through    p  a post     c  a crate    o  a barrel    t  something pretty
+ *   > < ^ v  a ramp, two cells long, going up that way             a  ammo   g  a chilli   N  a nest to hold   P  where the pan is
+ * Above the ground everything but . stands on a floor of its own, unless there is something solid under it.
  */
 export interface Put { p: string; x: number; z: number; y: number; yaw: number; s: number }
-export type MapId = 'keep' | 'lane' | 'blocks' | 'yard';
-export interface Pad { x: number; y: number; z: number; r: number; to: V3; top: number }
+export type MapId = 'castle' | 'roofs' | 'ruins' | 'docks';
+/** x and z: the middle of the cell it stands in; dx and dz: towards what it leans on */
+export interface Ladder { x: number; z: number; dx: number; dz: number; y0: number; y1: number }
+export interface Sky { top: string; mid: string; low: string; cloud: string }
 export interface MapDef {
-  id: MapId; name: string; line: string; room: string; theme: string; w: number; d: number; round: number;
-  puts: Put[]; nests: V3[]; tins: V3[]; plasters: V3[]; pads: Pad[]; spawns: [V3[], V3[]];
-  sun: { dir: [number, number, number]; color: string; power: number; sky: string; ground: string; fill: number }; fog: string; turn: number;
+  id: MapId; name: string; line: string; theme: string; w: number; d: number; sky: Sky;
+  puts: Put[]; /** only to look at, outside the walls */ far: Put[]; solid: number[][]; ladders: Ladder[]; nests: V3[]; tins: V3[]; hots: V3[]; pan: V3;
+  sun: { dir: [number, number, number]; color: string; power: number; sky: string; ground: string; fill: number }; fog: string;
 }
 export const CELL = 2, STOREY = 3;
-const TURN: Record<string, string> = { '>': '<', '<': '>', '^': 'v', v: '^', 1: '2' };
+const TURN: Record<string, string> = { '>': '<', '<': '>', '^': 'v', v: '^' }, WAY: Record<string, [number, number]> = { '>': [1, 0], '<': [-1, 0], '^': [0, -1], v: [0, 1] };
 const hash = (x: number, y: number, z: number) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
-/** the drawing made into things that stand about */
-function arena(theme: string, floors: string[][], often = 0.3, jelly?: V3) {
-  const W = floors[0][0].length, H = floors[0].length * 2, G = floors.map((f, k) => {
-    f.forEach((r, i) => { if (r.length !== W || f.length * 2 !== H) throw new Error(`${theme}, storey ${k}, row ${i}: ${r.length} cells, not ${W}`); });
-    return [...f, ...[...f].reverse().map((r) => [...r].reverse().map((c) => TURN[c] ?? c).join(''))].map((r) => [...r]);
-  });
-  const puts: Put[] = [], out = { puts, nests: [] as V3[], tins: [] as V3[], plasters: [] as V3[], pads: [] as Pad[], spawns: [[], []] as [V3[], V3[]], w: W * CELL + 0.6, d: H * CELL + 0.6 };
-  const X = (c: number) => (c - W / 2 + 0.5) * CELL, Z = (r: number) => (r - H / 2 + 0.5) * CELL, used = new Set<string>();
-  G.forEach((g, k) => g.forEach((row, r) => row.forEach((c, i) => {
-    const y = k * STOREY, x = X(i), z = Z(r), put = (p: string, yaw = 0, dx = 0, dz = 0) => puts.push({ p: `${theme}_${p}`, x: x + dx, y, z: z + dz, yaw, s: 1 }), q = (Math.floor(hash(i, k, r) * 4) * Math.PI) / 2;
-    if (c === '.' ) return;
-    if (k && c !== '.' && G[k - 1][r][i] !== 'B') put('slab', ((i + r) % 2) * Math.PI / 2);
-    if (c === 'B') put(hash(r, i, k + 3) < often ? 'block2' : 'block', q);
-    else if (c === 'h') put('half', q); else if (c === 'n') put('window', q); else if (c === 'p') put('pillar', q);
-    else if (c === 'c') put('crate', hash(i, r, 5) * 0.5 - 0.25 + q); else if (c === 'o') put('barrel', q); else if (c === 't') put('deco', q);
-    else if (c === 'a') out.tins.push({ x, y, z }); else if (c === '+') out.plasters.push({ x, y, z }); else if (c === 'N') out.nests.push({ x, y, z }); else if (c === '1' || c === '2') out.spawns[+c - 1].push({ x, y, z });
-    else if (c === 'J' && jelly) { const s = r < H / 2 ? 1 : -1, to = { x: x + jelly.x * s, y: jelly.y, z: z + jelly.z * s }; put('pad'); out.pads.push({ x, y: y + 0.5, z, r: 0.75, to, top: jelly.y + 2.2 }); }
-    else if ('><^v'.includes(c) && !used.has(`${k},${r},${i}`)) {
-      const across = c === '>' || c === '<', [r2, i2] = across ? [r, i + 1] : [r + 1, i];
-      if (G[k][r2]?.[i2] !== c) throw new Error(`${theme}, storey ${k}, row ${r}, cell ${i}: half a ramp`);
-      used.add(`${k},${r2},${i2}`); put('ramp', { '>': 0, '^': Math.PI / 2, '<': Math.PI, v: -Math.PI / 2 }[c]!, across ? 1 : 0, across ? 0 : 1);
+const HARD = 'B1234', hard = (c: string | undefined) => !!c && HARD.includes(c);
+class Plan {
+  readonly g: string[][][]; readonly up: { k: number; c: number; r: number; way: string; n: number }[] = []; readonly W: number; readonly D: number;
+  constructor(W: number, D: number, K: number) { this.W = W; this.D = D; this.g = Array.from({ length: K }, () => Array.from({ length: D }, () => Array<string>(W).fill('.'))); }
+  put(k: number, c: number, r: number, ch: string) { this.g[k][r][c] = ch; return this; }
+  fill(k: number, c0: number, r0: number, c1: number, r1: number, ch: string) { for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) this.g[k][r][c] = ch; return this; }
+  /** the edge of a rectangle; more than one letter: taken in turn */
+  ring(k: number, c0: number, r0: number, c1: number, r1: number, ch: string) { for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (r === r0 || r === r1 || c === c0 || c === c1) this.g[k][r][c] = ch[(r + c) % ch.length]; return this; }
+  many(k: number, ch: string, ...l: [number, number][]) { for (const [c, r] of l) this.g[k][r][c] = ch; return this; }
+  /** up from storey k; c and r: its foot. The way over it is left open */
+  ramp(k: number, c: number, r: number, way: string) { const [x, z] = WAY[way]; for (const n of [0, 1]) { this.g[k][r + z * n][c + x * n] = way; if (this.g[k + 1]) this.g[k + 1][r + z * n][c + x * n] = '.'; } return this; }
+  /** leans the way it is given, n storeys tall */
+  ladder(k: number, c: number, r: number, way: string, n = 1) { this.up.push({ k, c, r, way, n }); for (let i = 1; i <= n; i++) if (this.g[k + i]) this.g[k + i][r][c] = '.'; return this; }
+  /** the lower half: the upper one turned round */
+  twin() { const { W, D } = this; for (const f of this.g) for (let r = D / 2; r < D; r++) for (let c = 0; c < W; c++) { const q = f[D - 1 - r][W - 1 - c]; f[r][c] = TURN[q] ?? q; } for (const u of [...this.up]) this.up.push({ ...u, c: W - 1 - u.c, r: D - 1 - u.r, way: TURN[u.way] }); return this; }
+}
+function build(theme: string, p: Plan) {
+  const { W, D, g: G } = p, puts: Put[] = [], solid: number[][] = [], o = { puts, solid, ladders: [] as Ladder[], nests: [] as V3[], tins: [] as V3[], hots: [] as V3[], pan: { x: 0, y: 0, z: 0 }, w: W * CELL, d: D * CELL };
+  const X = (c: number) => (c - W / 2 + 0.5) * CELL, Z = (r: number) => (r - D / 2 + 0.5) * CELL, used = new Set<string>(), at = (k: number, r: number, c: number) => G[k]?.[r]?.[c];
+  const quad = (a: number[], b: number[], c: number[], d: number[]) => { solid.push([...a, ...b, ...c], [...a, ...c, ...d]); };
+  G.forEach((f, k) => f.forEach((row, r) => row.forEach((c, i) => {
+    if (c === '.') return;
+    const y = k * STOREY, x = X(i), z = Z(r), put = (n: string, yaw = 0, dx = 0, dz = 0, dy = 0) => puts.push({ p: `${theme}_${n}`, x: x + dx, y: y + dy, z: z + dz, yaw, s: 1 }), q = (Math.floor(hash(i, k, r) * 4) * Math.PI) / 2;
+    if (k && !hard(at(k - 1, r, i))) put('slab', ((i + r) % 2) * (Math.PI / 2));
+    if (hard(c)) {
+      const h = STOREY, side = [[0, 1, 0], [1, 0, Math.PI / 2], [0, -1, Math.PI], [-1, 0, -Math.PI / 2]];
+      for (const [sx, sz, yaw] of side) {
+        const n = at(k, r + sz, i + sx); if (n === undefined || hard(n)) continue;
+        const t = hash(i * 3 + sx, k * 5 + 1, r * 3 + sz); put(c !== 'B' ? `c${c}` : t < 0.05 ? (r < D / 2 ? 'flagA' : 'flagB') : t < 0.36 ? 'wall2' : 'wall', yaw);
+        // (from the foot, left to right as one looks at it)
+        const ax = x + sx - sz, az = z + sz + sx, bx = x + sx + sz, bz = z + sz - sx; quad([ax, y, az], [bx, y, bz], [bx, y + h, bz], [ax, y + h, az]);
+      }
+      if (!hard(at(k + 1, r, i))) { put('cap', ((i + r) % 2) * (Math.PI / 2), 0, 0, h); quad([x - 1, y + h, z + 1], [x + 1, y + h, z + 1], [x + 1, y + h, z - 1], [x - 1, y + h, z - 1]); }
+    } else if (c === 'h') {
+      // along an edge: a thin wall on the side that drops away; anywhere else something to duck behind
+      const drop = k ? [[0, 1, 0], [1, 0, Math.PI / 2], [0, -1, Math.PI], [-1, 0, -Math.PI / 2]].filter(([sx, sz]) => { const n = at(k, r + sz, i + sx); return n === undefined || (n === '.' && !p.up.some((u) => u.c === i + sx && u.r === r + sz && u.k < k && u.k + u.n >= k)); }) : [];
+      if (drop.length) for (const [, , yaw] of drop) put('rail', yaw); else put('half', q);
+    } else if (c === 'n') put('window', q); else if (c === 'p') put('pillar', q);
+    else if (c === 'c') put('crate', q); else if (c === 'o') put('barrel', q); else if (c === 't') put('deco', q);
+    else if (c === 'a') o.tins.push({ x, y, z }); else if (c === 'g') o.hots.push({ x, y, z }); else if (c === 'N') o.nests.push({ x, y, z }); else if (c === 'P') o.pan = { x, y, z };
+    else if (WAY[c] && !used.has(`${k},${r},${i}`)) {
+      const flat = c === '>' || c === '<', [r2, i2] = flat ? [r, i + 1] : [r + 1, i];
+      if (at(k, r2, i2) !== c) throw new Error(`${theme}, storey ${k}, row ${r}, cell ${i}: half a ramp`);
+      used.add(`${k},${r2},${i2}`); put('ramp', { '>': 0, '^': Math.PI / 2, '<': Math.PI, v: -Math.PI / 2 }[c]!, flat ? 1 : 0, flat ? 0 : 1);
     }
   })));
+  for (const u of p.up) {
+    const [dx, dz] = WAY[u.way], x = X(u.c), z = Z(u.r), y0 = u.k * STOREY; o.ladders.push({ x, z, dx, dz, y0, y1: y0 + u.n * STOREY });
+    for (let i = 0; i < u.n; i++) puts.push({ p: `${theme}_ladder`, x, y: y0 + i * STOREY, z, yaw: Math.atan2(dx, dz), s: 1 });
+  }
+  return o;
+}
+/** things outside the walls: n of them round about, between two distances */
+function about(theme: string, w: number, d: number, l: [string, number, number, number, number, number][]): Put[] {
+  const out: Put[] = [];
+  l.forEach(([p, n, near, far, s0, s1], j) => { for (let i = 0; i < n; i++) { const a = ((i + hash(i, j, 3) * 0.7) / n) * Math.PI * 2, k = near + hash(i, j, 9) * (far - near), e = Math.min((w / 2) / Math.max(0.01, Math.abs(Math.cos(a))), (d / 2) / Math.max(0.01, Math.abs(Math.sin(a)))); out.push({ p: `${theme}_${p}`, x: Math.cos(a) * (e + k), z: Math.sin(a) * (e + k), y: 0, yaw: hash(i, j, 5) * 6.28, s: s0 + hash(i, j, 7) * (s1 - s0) }); } });
   return out;
 }
-const map = (o: Omit<MapDef, 'puts' | 'nests' | 'tins' | 'plasters' | 'pads' | 'spawns' | 'w' | 'd' | 'turn'>, a: ReturnType<typeof arena>): MapDef => ({ ...o, turn: 0, ...a });
+type Rest = Omit<MapDef, 'puts' | 'solid' | 'ladders' | 'nests' | 'tins' | 'hots' | 'pan' | 'w' | 'd' | 'far'>;
+const map = (o: Rest, p: Plan, far: [string, number, number, number, number, number][]): MapDef => { const a = build(o.theme, p); return { ...o, ...a, far: about(o.theme, a.w, a.d, far) }; };
 
-/** a keep of three storeys in the middle, balconies along two walls, a bridge from each */
-const keep = map({
-  id: 'keep', name: 'Cardboard Keep', line: 'Three storeys of boxes. Hold the top, or come up from under it.', room: 'attic', theme: 'card', round: 0.4,
-  sun: { dir: [0.45, 0.82, 0.4], color: '#ffedd6', power: 2.9, sky: '#eaf1fb', ground: '#c9a98c', fill: 1 }, fog: '#c7a48a',
-}, arena('card', [[
-  'BBBBBBBBBBBBBBBBBBBBBB',
-  'B...>>p..+.....p...a.B',
-  'B1....c.p.....p..o..tB',
-  'B.1.h.......h.....BB.B',
-  'B......o........h..B.B',
-  'BBnB..h...........BnBB',
-  'B..B..B.Bn..nB.h..B..B',
-  'B+...^..n....n.....1.B',
-  'B1.h.^....<<..B..c.1.B',
-], [
-  '......................',
-  '......=a===h=====.....',
-  '......h==h===h==h.....',
-  '..........==..........',
-  '..........==..........',
-  '.====.....==..........',
-  '.h===...h=..=h....===.',
-  '.===....h>>==h....===.',
-  '.==h....==..==....h=N.',
-], [
-  '......................',
-  '......................',
-  '......................',
-  '......................',
-  '......................',
-  '......................',
-  '...........==h........',
-  '...........=+=........',
-  '......................',
-]], 0.22));
-
-/** two houses a side with a street between, a cake to climb in the middle, wafers from roof to roof */
-const lane = map({
-  id: 'lane', name: 'Gingerbread Lane', line: 'Houses to clear, roofs to cross, jelly to bounce on.', room: 'kitchen', theme: 'candy', round: 2.4,
-  sun: { dir: [-0.5, 0.78, 0.42], color: '#fff2dc', power: 2.8, sky: '#fff4f0', ground: '#e0bfae', fill: 1 }, fog: '#f2dcc6',
-}, arena('candy', [[
-  'BBBBBBBBBBBBBBBBBBBBBBBB',
-  'B1..t......a.......t..1B',
-  'B1.BnB.nB....+.BnBBnB..B',
-  'B.1B....B..cc..n....B..B',
-  'B..n.>>........B.<<.n.JB',
-  'B..B..B.B..h...B.B..B..B',
-  'B.o......h....o.....c..B',
-  'B..h.J..>>BBBB....h..1.B',
-], [
-  '........................',
-  '........................',
-  '...hhnhhh......hhnhhh...',
-  '...n===============an...',
-  '...h=..==......==..=h...',
-  '...hh=hhh......hhh=hh...',
-  '........................',
-  '..........=hN=..........',
-]], 0.4, { x: 0, y: 3, z: -4 }));
-
-/** a square walk one storey up round a sunken court, with a tower in the middle and one at each of two corners */
-const blocks = map({
-  id: 'blocks', name: 'Blockhouse', line: 'A walk all the way round, a court below, a tower in the middle.', room: 'attic', theme: 'toy', round: 1.2,
-  sun: { dir: [-0.4, 0.84, 0.38], color: '#fff3e2', power: 2.8, sky: '#edf3ff', ground: '#c7b3a4', fill: 1.05 }, fog: '#cdb09c',
-}, arena('toy', [[
-  'BBBBBBBBBBBBBBBBBBBB',
-  'B1.1...h....o...+..B',
-  'B.1.......c......t.B',
-  'B1....h.......h....B',
-  'B.>>B..nB..Bn..B...B',
-  'B...n..........n.o.B',
-  'B.h.B..h....^..B...B',
-  'B...n.......^..n..hB',
-  'B.o......o......h..B',
-  'B+....a..BB........B',
-], [
-  '....................',
-  '....................',
-  '....................',
-  '....................',
-  '....==h=>>==h==h....',
-  '....============....',
-  '....=h........==....',
-  '....h=........==....',
-  '....=a........=h....',
-  '....=====N....==....',
-], [
-  '....................',
-  '....................',
-  '....................',
-  '..........h==h......',
-  '..........==+h......',
-  '....................',
-  '....................',
-  '....................',
-  '....................',
-  '....................',
-]], 0.45));
-
-/** long and narrow: a catwalk down each side, a deck in the middle, and a high perch over it all */
-const yard = map({
-  id: 'yard', name: 'Potting Yard', line: 'Long lanes for a steady hand, a catwalk for a quick one.', room: 'shed', theme: 'yard', round: 0.4,
-  sun: { dir: [0.62, 0.6, 0.45], color: '#ffe0b4', power: 3.1, sky: '#fff3e0', ground: '#b7b48e', fill: 1 }, fog: '#e9c896',
-}, arena('yard', [[
-  'BBBBBBBBBBBBBBBBBBBBBBBB',
-  'B...BB..o......>>BBB..1B',
-  'B.1.BB.....h.....BBB.1.B',
-  'B..1.p...p...p.+..n...1B',
-  'BB^..nBBn....B......o.BB',
-  'B.^..B......tB..h.B...aB',
-  'B+......>>BBBB.........B',
-], [
-  '........................',
-  '....=h...........=a=....',
-  '....=N...........===....',
-  '.h======>>h===========..',
-  '............=...........',
-  '............=...........',
-  '..........h==h..........',
-], [
-  '........................',
-  '........................',
-  '........................',
-  '..........==h...........',
-  '..........==............',
-  '..........==............',
-  '..........h+hh..........',
-]], 0.72));
-export const MAPS: Record<MapId, MapDef> = { keep, lane, blocks, yard };
+/** a wall one can walk along, a tower at each corner, a keep in the middle with a bridge to it from every side */
+const castle = () => {
+  const p = new Plan(24, 24, 5);
+  p.ring(0, 0, 0, 23, 23, 'B').fill(1, 0, 0, 23, 2, '=').fill(1, 0, 0, 2, 11, '=').fill(1, 21, 0, 23, 11, '=');
+  p.ring(1, 0, 0, 23, 23, 'hhB');
+  for (const c of [6, 9, 14, 17]) p.put(0, c, 2, 'p'); for (const r of [6, 9]) { p.put(0, 2, r, 'p'); p.put(0, 21, r, 'p'); }
+  // corner towers
+  for (const x of [0, 19]) {
+    const I = x ? 1 : 0, at = (c: number) => (I ? 23 - c : c), box = (k: number, ch: string) => p.ring(k, x, 0, x + 4, 4, ch);
+    box(0, 'B'); box(1, 'BnB'); p.fill(1, x + 1, 1, x + 3, 3, '='); p.many(0, '.', [at(4), 2], [at(2), 4]); p.many(1, '=', [at(4), 2], [at(4), 1], [at(2), 4], [at(1), 4]);
+    p.fill(2, x, 0, x + 4, 4, '='); box(2, 'hhB'); p.put(2, at(2), 1, 'a'); p.put(0, at(1), 1, 'g');
+    p.ladder(0, at(1), 2, I ? '<' : '>').ladder(1, at(3), 3, '^');
+  }
+  // the keep
+  p.ring(0, 8, 8, 15, 15, 'B').many(0, '.', [11, 8], [12, 8], [8, 11], [15, 11]).fill(1, 7, 7, 16, 11, '=').ring(1, 8, 8, 15, 15, 'BnB').many(1, '=', [11, 8], [12, 8], [8, 11], [15, 11]);
+  p.fill(2, 8, 8, 15, 11, '=').ring(2, 8, 8, 15, 15, 'hhB').fill(2, 11, 11, 12, 11, 'B').fill(3, 10, 10, 13, 11, '=').ring(3, 10, 10, 13, 13, 'h=');
+  p.many(1, 'h', [7, 7], [16, 7]).ramp(0, 9, 9, '>').ladder(1, 14, 9, 'v').ladder(2, 10, 11, '>').put(3, 11, 11, 'N').put(1, 11, 11, 'P');
+  // bridges, and stairs up to the wall
+  p.fill(1, 11, 3, 12, 6, '=').fill(1, 3, 11, 6, 11, '=').fill(1, 17, 11, 20, 11, '=').many(0, 'p', [11, 5], [5, 11], [18, 11]);
+  p.ramp(0, 7, 4, '^').ramp(0, 4, 8, '<').ramp(0, 16, 4, '^');
+  p.many(0, 'c', [5, 5], [14, 6], [18, 7], [10, 5]).many(0, 'o', [9, 6], [6, 9], [19, 5]).many(0, 'h', [13, 4], [6, 7], [17, 9], [18, 9]).many(0, 't', [8, 6], [16, 6]).many(0, 'a', [11, 10], [5, 7], [17, 4]).many(1, 'g', [16, 9]).many(1, 'a', [10, 1], [1, 9]).many(1, 'c', [15, 2], [22, 7]).put(0, 6, 6, 'N');
+  return p.twin();
+};
+/** six buildings round a square: two to go through, two to climb, and planks from roof to roof */
+const roofs = () => {
+  const p = new Plan(26, 22, 6);
+  p.ring(0, 0, 0, 25, 21, 'B').ring(1, 0, 0, 25, 21, 'B').ring(2, 0, 0, 25, 21, 'h');
+  // the flats: two floors to clear, stairs inside, a garden on the roof
+  p.ring(0, 2, 2, 8, 7, 'BBn').many(0, '.', [5, 7], [8, 4], [2, 5]).ring(1, 2, 2, 8, 7, 'BnB').fill(1, 3, 3, 7, 6, '=').put(1, 8, 5, '=').put(1, 4, 7, '=').fill(2, 2, 2, 8, 7, '=').ring(2, 2, 2, 8, 7, 'h=h=');
+  p.ramp(0, 3, 3, '>').ramp(1, 7, 6, '<').many(2, '=', [8, 5], [4, 6], [4, 7], [8, 4]).many(0, 'c', [7, 6]).many(1, 'a', [3, 5]).put(2, 6, 3, 't').put(2, 3, 3, 'g').put(1, 6, 4, 'N').many(1, 'c', [7, 3]);
+  // the tall one, up a ladder on either side
+  p.fill(0, 12, 1, 16, 5, 'B').fill(1, 12, 1, 16, 5, 'B').fill(2, 13, 2, 15, 4, 'B').fill(2, 12, 1, 16, 1, '=').fill(2, 12, 5, 16, 5, '=').fill(2, 12, 1, 12, 5, '=').fill(2, 16, 1, 16, 5, '=').fill(3, 13, 2, 15, 4, '=').many(3, 'h', [13, 2], [15, 4]).put(3, 14, 3, 'a');
+  p.ladder(0, 11, 3, '>', 2).ladder(0, 14, 6, '^', 2).ladder(2, 12, 3, '>').many(2, 'h', [12, 1], [16, 5], [14, 1]);
+  // the shop with a terrace
+  p.fill(0, 19, 3, 23, 7, 'B').fill(1, 19, 3, 23, 7, '=').ring(1, 19, 3, 23, 7, 'h==').fill(0, 20, 4, 22, 6, '.').many(0, '.', [19, 5], [21, 7]).put(0, 21, 4, 'a').put(1, 21, 4, 'o').fill(1, 21, 5, 22, 6, 'n').fill(2, 21, 5, 22, 6, '=').ladder(1, 20, 6, '>').ladder(0, 18, 4, '>').put(2, 22, 5, 'g');
+  // planks
+  p.fill(2, 9, 4, 11, 4, '=').put(2, 11, 3, '.').fill(2, 17, 5, 20, 5, '=').put(1, 9, 5, '=').put(1, 9, 6, '=').fill(1, 9, 7, 9, 10, '=').fill(1, 17, 7, 18, 7, '=').fill(1, 17, 8, 17, 10, '=');
+  // the square
+  p.fill(0, 11, 9, 14, 10, 'B').fill(1, 11, 9, 14, 10, '=').many(1, 'h', [11, 9], [14, 9]).put(1, 12, 10, 'P').fill(1, 10, 10, 10, 10, '=').fill(1, 15, 10, 16, 10, '=').ladder(0, 13, 8, 'v').put(1, 13, 8, '.');
+  p.ramp(0, 6, 9, '>').put(1, 8, 9, '=').many(0, 'p', [9, 8], [17, 8], [9, 5]).many(0, 'c', [11, 7], [20, 9], [3, 9]).many(0, 'o', [16, 7], [23, 9], [1, 1]).many(0, 'h', [4, 10], [19, 10], [10, 1], [10, 2]).many(0, 't', [22, 1], [2, 9]).many(0, 'a', [1, 8], [18, 1]).put(0, 21, 10, 'N').put(0, 9, 2, 'g');
+  return p.twin();
+};
+/** a stepped temple with a way through under it, and what is left of the walls round about */
+const ruins = () => {
+  const p = new Plan(24, 24, 5);
+  p.ring(0, 0, 0, 23, 23, 'B').ring(1, 0, 0, 23, 23, 'hB=h');
+  // the temple
+  p.fill(0, 6, 6, 17, 11, 'B').fill(1, 6, 6, 17, 11, '=').fill(1, 8, 8, 15, 11, 'B').fill(2, 8, 8, 15, 11, '=').fill(2, 10, 10, 13, 11, 'n').fill(2, 11, 11, 12, 11, '=').many(2, '=', [11, 10]).fill(3, 9, 9, 14, 11, '=').ring(3, 9, 9, 14, 14, '=h=').fill(3, 9, 9, 9, 9, 'h');
+  p.fill(0, 11, 6, 12, 11, '.').fill(0, 6, 11, 17, 11, '.').fill(0, 9, 9, 10, 11, '.').put(0, 9, 9, 'a').put(0, 14, 10, '.').put(0, 11, 11, 'P');
+  p.ramp(0, 8, 4, 'v').ramp(0, 15, 4, 'v').ramp(1, 11, 6, 'v').fill(1, 12, 6, 12, 7, '=').ramp(0, 4, 9, '>').ramp(0, 19, 8, '<').ladder(2, 9, 10, '>').ladder(2, 14, 11, '<').ladder(0, 13, 5, 'v').put(1, 13, 5, '.').ladder(0, 9, 10, '^').put(1, 9, 10, 'B');
+  p.up.pop();
+  p.put(3, 11, 10, 'N').many(2, 'a', [15, 8]).many(1, 'c', [6, 6], [17, 9]).many(1, 'h', [10, 6], [14, 6], [6, 9], [7, 11]).many(1, 'g', [16, 7]);
+  // walls and watch posts
+  p.fill(0, 2, 2, 4, 4, 'B').fill(1, 2, 2, 4, 4, '=').many(1, 'h', [2, 2], [4, 4]).ladder(0, 5, 3, '<').put(1, 3, 3, 'g').fill(1, 1, 3, 1, 3, '=');
+  p.fill(0, 19, 2, 21, 4, 'n').put(0, 20, 3, 'p').many(0, '.', [19, 3], [20, 4]).fill(1, 19, 2, 21, 4, '=').many(1, 'h', [21, 2], [19, 4]).fill(2, 20, 2, 21, 3, '.').put(1, 20, 3, 'a').ladder(0, 18, 2, '>').fill(1, 22, 2, 22, 2, '=');
+  p.fill(1, 5, 2, 9, 2, '=').many(0, 'p', [7, 2], [10, 2], [16, 2]).fill(1, 10, 2, 17, 2, '=').many(1, 'h', [10, 2], [14, 2]).put(1, 18, 2, '.').fill(1, 11, 3, 11, 5, '=').put(0, 11, 4, 'p').fill(1, 16, 1, 18, 1, '=').put(1, 19, 1, '=');
+  p.many(0, 'n', [2, 7], [2, 8], [21, 7], [21, 8]).many(0, 'B', [2, 9], [21, 6]).many(0, 'h', [6, 4], [17, 5], [3, 10], [20, 10]).many(0, 'c', [13, 3], [4, 6], [22, 10]).many(0, 'o', [5, 5], [19, 6]).many(0, 't', [1, 6], [13, 1], [22, 5], [9, 3]).many(0, 'a', [1, 10], [15, 2], [21, 9]).put(0, 3, 6, 'N');
+  return p.twin();
+};
+/** stacks of containers, a shed at each end and a crane over all of it */
+const docks = () => {
+  const p = new Plan(28, 20, 6);
+  p.ring(0, 0, 0, 27, 19, 'B').ring(1, 0, 0, 27, 19, 'hh=');
+  // the shed: down and up, open on the water side
+  p.ring(0, 1, 1, 6, 8, 'B').fill(0, 1, 1, 6, 1, 'B').many(0, '.', [6, 3], [6, 6], [3, 8], [4, 8]).fill(1, 1, 1, 6, 8, '=').ring(1, 1, 1, 6, 8, 'BnB').many(1, '=', [6, 5], [6, 4], [3, 8]).fill(2, 1, 1, 6, 8, '=').many(2, 'h', [6, 1], [6, 8], [1, 8], [3, 1]);
+  p.ramp(0, 2, 6, '^').ladder(1, 4, 3, '^').many(0, 'c', [5, 2]).many(0, 'a', [2, 2]).many(1, 'a', [3, 6]).put(0, 4, 4, 'N').many(1, 'c', [2, 3]).put(2, 3, 5, 'g').many(0, 'p', [4, 6]);
+  // containers
+  p.fill(0, 9, 2, 12, 3, '1').fill(1, 10, 2, 12, 3, '3').fill(2, 10, 2, 12, 3, '=').put(1, 9, 2, '=').put(1, 9, 3, '=');
+  p.fill(0, 9, 6, 10, 9, '2').fill(1, 9, 6, 10, 9, '=').many(1, 'h', [9, 9], [10, 6]);
+  p.fill(0, 15, 1, 18, 2, '4').fill(1, 15, 1, 18, 2, '=').fill(1, 17, 1, 18, 2, '2').fill(2, 17, 1, 18, 2, '=').put(1, 15, 1, 'h');
+  // (one to run through)
+  p.fill(0, 13, 6, 17, 6, '3').fill(0, 13, 8, 17, 8, '3').fill(1, 13, 6, 17, 8, '=').many(1, 'h', [15, 6], [17, 8]).put(0, 15, 7, 'a');
+  p.fill(0, 21, 2, 22, 5, '1').fill(1, 21, 2, 22, 5, '=').fill(1, 21, 2, 22, 3, '4').fill(2, 21, 2, 22, 3, '=').fill(0, 24, 5, 26, 6, '2').fill(1, 24, 5, 26, 6, '=').put(1, 25, 5, 'c').fill(0, 20, 8, 21, 9, '4').fill(1, 20, 8, 21, 9, '=').fill(1, 22, 9, 25, 9, '=');
+  // the crane: four legs and a long beam
+  for (const k of [0, 1, 2]) p.many(k, 'p', [12, 5], [15, 5]); p.many(3, '=', [12, 5], [15, 5]);
+  p.fill(3, 13, 1, 14, 9, '=').fill(3, 12, 4, 15, 5, '=').many(3, 'h', [13, 1], [14, 6]).put(3, 13, 9, 'N').ladder(2, 12, 4, 'v').put(2, 12, 4, '.').put(3, 12, 4, '.').put(3, 12, 5, '=').put(3, 14, 3, 'a');
+  p.many(1, 'p', [12, 5], [15, 5]).many(2, 'p', [12, 5], [15, 5]).fill(2, 12, 4, 12, 4, '=');
+  p.put(3, 12, 4, '.');
+  // ways up, and planks across
+  p.ladder(0, 8, 2, '>').ladder(1, 9, 3, '>').ladder(0, 8, 7, '>').ladder(0, 14, 2, '>').ladder(1, 16, 2, '>').ladder(0, 21, 6, '^').ladder(1, 21, 4, '^').ramp(0, 23, 8, '^').ramp(0, 18, 7, '>');
+  p.put(1, 20, 7, '=').put(1, 23, 6, '=').fill(1, 7, 5, 8, 5, '=').put(1, 9, 5, '=').fill(1, 11, 7, 12, 7, '=').fill(1, 18, 8, 19, 8, '=').fill(2, 13, 2, 16, 2, '=').put(2, 7, 2, '=').fill(2, 8, 2, 9, 2, '=').fill(2, 19, 2, 20, 2, '=');
+  p.many(0, 'c', [11, 5], [19, 4], [7, 9], [24, 3]).many(0, 'o', [7, 1], [20, 1], [12, 9], [23, 2], [18, 5]).many(0, 'h', [16, 4], [17, 4], [11, 9], [25, 8]).many(0, 't', [25, 1], [19, 9]).many(0, 'a', [20, 6], [26, 3]).many(0, 'g', [8, 8], [13, 4]).put(1, 15, 8, 'P');
+  return p.twin();
+};
+export const MAPS: Record<MapId, MapDef> = {
+  castle: map({ id: 'castle', name: 'Sandcastle', line: 'Walls to walk, towers to climb, and everybody wants the keep.', theme: 'sand', sky: { top: '#2f8fe8', mid: '#7cc4f7', low: '#e9f6ff', cloud: '#ffffff' }, sun: { dir: [0.5, 0.78, 0.38], color: '#fff1d2', power: 3.1, sky: '#fff3dc', ground: '#f0cf96', fill: 1.35 }, fog: '#d9effd' }, castle(), [['palm', 16, 5, 26, 1.6, 2.6], ['shell', 9, 4, 14, 1.4, 3], ['bucket', 3, 8, 14, 5, 7], ['rock', 9, 18, 40, 2, 5]]),
+  roofs: map({ id: 'roofs', name: 'Chimney Row', line: 'Up the ladders, over the planks, down through the skylight.', theme: 'brick', sky: { top: '#5a6fd6', mid: '#f3a6a0', low: '#ffe3b0', cloud: '#fff0dc' }, sun: { dir: [-0.62, 0.55, 0.4], color: '#ffd9a0', power: 3.2, sky: '#ece4ff', ground: '#d9ab96', fill: 1.3 }, fog: '#fbd2b4' }, roofs(), [['house', 26, 4, 10, 1.8, 2.6], ['tower', 18, 26, 60, 2.6, 5]]),
+  ruins: map({ id: 'ruins', name: 'Lost Temple', line: 'Three ways up the steps and one straight through underneath.', theme: 'ruin', sky: { top: '#2aa3c4', mid: '#8fdcd8', low: '#eafbe6', cloud: '#ffffff' }, sun: { dir: [0.4, 0.8, -0.45], color: '#fff4cf', power: 3.1, sky: '#f0fbec', ground: '#b4cc8c', fill: 1.3 }, fog: '#cdeee0' }, ruins(), [['tree', 44, 3, 18, 1.5, 2.8], ['palm', 16, 4, 12, 1.6, 2.4], ['peak', 11, 46, 80, 4, 8]]),
+  docks: map({ id: 'docks', name: 'Crate Harbour', line: 'Containers to hide behind and a crane to rule them from.', theme: 'dock', sky: { top: '#3a86d8', mid: '#9fd0f2', low: '#f4fbff', cloud: '#ffffff' }, sun: { dir: [-0.45, 0.8, -0.38], color: '#fff6e2', power: 3.1, sky: '#eef5ff', ground: '#bcc6ce', fill: 1.3 }, fog: '#d6eaf6' }, docks(), [['ship', 4, 16, 34, 2.4, 3.6], ['buoy', 14, 5, 30, 1.2, 1.8], ['light', 1, 24, 26, 3, 3]]),
+};
 export const MAP_IDS = Object.keys(MAPS) as MapId[];
 
 /** the triangles of a whole place: what stands on it and the ground under it. kit: piece -> flat triangle corners */
 export function triangles(m: MapDef, kit: Record<string, number[]>): number[][] {
-  const out: number[][] = [];
+  const out: number[][] = [...m.solid];
   for (const q of m.puts) {
     const t = kit[q.p];
     if (!t) continue;
@@ -187,15 +184,8 @@ export function triangles(m: MapDef, kit: Record<string, number[]>): number[][] 
     for (let i = 0; i < t.length; i += 9) { const o: number[] = []; for (let k = 0; k < 9; k += 3) o.push(q.x + t[i + k] * c + t[i + k + 2] * s, q.y + t[i + k + 1] * q.s, q.z - t[i + k] * s + t[i + k + 2] * c); out.push(o); }
   }
   // nobody leaves over the top of the outer wall
-  const X = m.w / 2 - 0.3, Z = m.d / 2 - 0.3, lo = STOREY - 0.05, hi = 16;
+  const X = m.w / 2 - 0.5, Z = m.d / 2 - 0.5, lo = STOREY - 0.05, hi = 26;
   for (const [x0, z0, x1, z1] of [[-X, -Z, X, -Z], [X, -Z, X, Z], [X, Z, -X, Z], [-X, Z, -X, -Z]]) out.push([x0, lo, z0, x0, hi, z0, x1, hi, z1], [x0, lo, z0, x1, hi, z1, x1, lo, z1]);
-  const o = outline(m), n = o.length;
-  for (let i = 0; i < n; i++) { const a = o[i], b = o[(i + 1) % n]; out.push([0, 0, 0, b[0], 0, b[1], a[0], 0, a[1]]); }
+  const a = m.w / 2, b = m.d / 2; out.push([-a, 0, b, a, 0, b, a, 0, -b], [-a, 0, b, a, 0, -b, -a, 0, -b]);
   return out;
-}
-/** the edge of the table, going round so that it faces up */
-export function outline(m: MapDef): [number, number][] {
-  const w = m.w / 2 + 1.2, d = m.d / 2 + 1.2, r = Math.max(m.round, 0.01), o: [number, number][] = [], n = 6;
-  for (const [cx, cz, a0] of [[w - r, d - r, 0], [-w + r, d - r, 1], [-w + r, -d + r, 2], [w - r, -d + r, 3]]) for (let i = 0; i <= n; i++) { const a = ((a0 + i / n) * Math.PI) / 2; o.push([cx + Math.cos(a) * r, cz + Math.sin(a) * r]); }
-  return o;
 }

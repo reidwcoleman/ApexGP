@@ -26,7 +26,9 @@
 @media (max-width: 640px) { .menu { background: rgba(8, 13, 13, .72); } .gaps { font-size: 13px; } .keys { font-size: 13px; } } @media (prefers-reduced-motion: reduce) { .menu nav button { transition: none; } }
 
 /* in the driver's seat the car's own dials and screen say most of it */
-.hud.cab .map, .hud.cab .rev { display: none; } .hud.cab .spd { transform: scale(.72); transform-origin: 100% 100%; } .hud.cab .prompt { top: 16%; bottom: auto; }
+.hud.cab .map, .hud.cab .rev { display: none; } .hud.cab .spd { transform: scale(.72); transform-origin: 100% 100%; }
+/* the windscreen and the dials already say it, and the gear lever is down there */
+@media (min-aspect-ratio: 5/4) { .hud.cab .spd { display: none; } } .hud.cab .prompt { top: 16%; bottom: auto; }
 .touch .c { right: 76px; top: 14px; width: 48px; height: 48px; font-size: 12px; }
 
 .menu.wide { max-width: min(880px, 94vw); }

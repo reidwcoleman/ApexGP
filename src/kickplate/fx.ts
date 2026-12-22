@@ -210,6 +210,8 @@ export class Fx {
     for (let k = 0; k < 40; k++) this.glow.add(p, { x: r(11), y: r(8) + 2, z: r(11) }, 0.016, 0, 0.2 + Math.random() * 0.5, [10, 5, 1.6], 1, 9, 1);
     for (let k = 0; k < 26; k++) this.puff.add(p, { x: r(3.4), y: Math.random() * 1.6, z: r(3.4) }, 0.4, 1.8, 2.5 + Math.random() * 3, [0.3, 0.29, 0.27], 0.4, -0.05, 2.4);
   }
+  /** a stun grenade: all light */
+  burst(p: V3) { this.bangT = 0.16; this.bang.position.set(p.x, p.y + 0.3, p.z); for (let k = 0; k < 6; k++) this.glow.add(p, { x: r(1), y: r(1), z: r(1) }, 0.9, 2.4, 0.09, [20, 21, 24], 1, 0, 4); for (let k = 0; k < 26; k++) this.glow.add(p, { x: r(12), y: r(9) + 2, z: r(12) }, 0.014, 0, 0.15 + Math.random() * 0.3, [11, 11, 12], 1, 9, 1); for (let k = 0; k < 10; k++) this.puff.add(p, { x: r(1.6), y: Math.random(), z: r(1.6) }, 0.3, 1.1, 1.4 + Math.random(), [0.7, 0.7, 0.7], 0.3, -0.05, 2.4); }
   /** a smoke canister, each frame it is going: how long it has been, how long it goes */
   gas(p: V3, t: number, life: number, dt: number) {
     const n = t < 1.6 ? 90 : t < life - 3.5 ? 26 : 0;

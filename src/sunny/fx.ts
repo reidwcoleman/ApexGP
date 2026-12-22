@@ -54,4 +54,4 @@ export class Fx {
   }
 }
 const BALL = new THREE.SphereGeometry(1, 20, 14), JAM = new THREE.MeshLambertMaterial({ color: '#b01c3a', emissive: '#3a0610' });
-const PUD = (() => { const s = new THREE.Shape(); for (let i = 0; i <= 40; i++) { const a = (i / 40) * Math.PI * 2, r = 2.15 + Math.sin(a * 5) * 0.28 + Math.sin(a * 9 + 1) * 0.18; if (i) s.lineTo(Math.cos(a) * r, Math.sin(a) * r); else s.moveTo(Math.cos(a) * r, Math.sin(a) * r); } return new THREE.ExtrudeGeometry(s, { depth: 0.03, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.03, bevelSegments: 2 }).rotateX(-Math.PI / 2); })();
+const PUD = (() => { const s = new THREE.Shape(); for (let i = 0; i <= 40; i++) { const a = (i / 40) * Math.PI * 2, r = 1.05 + Math.sin(a * 5) * 0.16 + Math.sin(a * 9 + 1) * 0.1; if (i) s.lineTo(Math.cos(a) * r, Math.sin(a) * r); else s.moveTo(Math.cos(a) * r, Math.sin(a) * r); } return new THREE.ExtrudeGeometry(s, { depth: 0.03, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.03, bevelSegments: 2 }).rotateX(-Math.PI / 2); })();

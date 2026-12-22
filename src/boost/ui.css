@@ -123,13 +123,17 @@
 .acard:hover .art { transform: scale(1.06); }
 .acard.on { box-shadow: inset 0 0 0 2px var(--volt), 0 10px 30px rgba(212, 255, 58, 0.16); }
 .acard.on::after { content: ""; position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border-radius: 50%; background: var(--volt) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230d1200' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / 13px no-repeat; box-shadow: 0 0 14px rgba(212, 255, 58, 0.6); }
-.arenas.small { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
-.arenas.small .art { height: 44px; }
+.arenas.small { grid-template-columns: repeat(2, 1fr); }
+.arenas.small .art { height: 78px; }
 .arenas.small small { display: none; }
 
 /* time of day */
 .pills { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .pills button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px 10px; border: 0; border-radius: 13px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); color: var(--dim); font: 700 12px var(--text); letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer; transition: color 0.18s, box-shadow 0.18s, background 0.18s, transform 0.2s var(--ease); }
+/* (an arena with one time of day of its own: the row steps back and says so) */
+.pills.set { position: relative; }
+.pills.set button { opacity: 0.22; pointer-events: none; }
+.pills.set::after { content: "Always night here"; position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink); font: 700 13px var(--text); letter-spacing: 0.08em; text-transform: uppercase; }
 .pills button svg { width: 24px; height: 24px; transition: transform 0.3s var(--spring); }
 .pills button:hover { color: #fff; transform: translateY(-2px); }
 .pills button:hover svg { transform: scale(1.15) rotate(-6deg); }
@@ -435,7 +439,7 @@
 .row3 { display: grid; grid-template-columns: 1fr; gap: 10px; }
 .row3 .mhead { margin-bottom: 6px; }
 #s-play .arenas { grid-template-columns: repeat(2, 1fr); gap: 12px; }
-#s-play .acard .art { height: 92px; }
+#s-play .acard .art { height: 148px; }
 #s-play .acard b { font-size: 14px; }
 #s-play #b-go { margin-top: 12px; }
 @media (max-width: 900px) { .playgrid { grid-template-columns: 1fr; } #s-play .arenas { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } #s-play .acard .art { height: 66px; } }

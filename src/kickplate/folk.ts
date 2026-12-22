@@ -68,6 +68,8 @@ export class Body {
     this.rest = TIES.map(([i, k]) => dist(this.limp![i].a, this.limp![k].a));
     this.limp.forEach((j, i) => { const f = (i < 5 ? 1 : 0.35) * hard * (0.7 + Math.random() * 0.6); j.b.x -= dir.x * f / 60; j.b.y -= (dir.y * f + 0.4) / 60; j.b.z -= dir.z * f / 60; });
     this.limpT = 0;
+    this.laid = 0;
+    if (this.cord) this.cord.visible = false;
     this.tag.visible = false;
   }
   stand() { this.limp = null; this.fresh = true; this.gun.visible = this.p.root.visible = true; }
@@ -108,17 +110,20 @@ export class Body {
     root.position.copy(this.at);
     // sideways and back: the hips turn towards the way they go, no further than a person's do
     const side = b.vx * Math.cos(a.yaw) - b.vz * Math.sin(a.yaw), turn = sp > 0.4 ? THREE.MathUtils.clamp(Math.atan2(side, Math.max(0.6, Math.abs(fwd))), -0.8, 0.8) * (fwd < -0.3 ? -1 : 1) : 0;
-    root.rotation.y = a.yaw + Math.PI - turn * 0.75;
+    // (somebody just got up from the floor is brought upright again)
+    this.laid = a.down > 0 ? this.laid : Math.max(0, this.laid - dt * 2.4);
+    root.rotation.set(this.laid * this.laid * 1.2, a.yaw + Math.PI - turn * 0.75, 0, 'YXZ');
+    if (a.down > 0) return this.lie(dt, a, sp, friend, cam);
     this.p.update(dt * (clip === 'walk' ? Math.max(0.6, sp / 1.45) * (fwd < -0.3 ? -1 : 1) : clip === 'run' ? sp / 4.2 : 1));
     const B = this.p.bones, sin = Math.sin(a.yaw), cos = Math.cos(a.yaw);
-    this.low += ((a.crouch ? 0.46 : 0) - this.low) * (1 - Math.exp(-dt * 10));
+    this.low += ((a.crouch ? 0.46 : a.rope ? 0.3 : 0) - this.low) * (1 - Math.exp(-dt * 10));
     if (this.low > 0.01) this.squat(this.low, a.yaw - turn * 0.75);
     // the back: turned to face the way they look, bent with it, tipped by a lean
     for (const [n, k] of [['spine_01', 0.25], ['spine_02', 0.35], ['spine_03', 0.4]] as const) this.twist(n, turn * 0.75 * k, -a.pitch * k * 0.6 + (sp > 3.3 ? 0.06 : 0.04), -a.lean * 0.42 * k, a.yaw);
     B.Head && this.twist('Head', 0, -a.pitch * 0.3, a.lean * 0.12, a.yaw);
     root.updateMatrixWorld(true);
     // the gun, from the right shoulder along the way they look
-    const id = a.guns[a.held], low = (a.run && sp > 3.3) || a.job || a.has >= 0 ? 1 : 0;
+    const id = a.guns[a.held], low = (a.run && sp > 3.3) || a.job || a.away ? 1 : 0;
     if (id !== this.held) { this.gun.clear(); for (const [k, m] of this.guns) if (k.split('_')[0] === id) this.gun.add(m); this.held = id; }
     this.kick = Math.max(0, this.kick - dt * 12);
     B.upperarm_r.getWorldPosition(v);
@@ -130,12 +135,51 @@ export class Body {
     const L = LEFT[id], down = a.reload > 0 ? Math.sin(Math.min(1, a.reload) * Math.PI) * 0.16 : 0;
     this.reach('r', v.set(0, -0.035, -0.075).applyMatrix4(this.gun.matrixWorld), { x: cos * 0.6 + sin * 0.2, y: -1, z: -sin * 0.6 + cos * 0.2 });
     this.reach('l', v.set(0.02, L[0] - 0.03 - down, L[1] - 0.05 - down).applyMatrix4(this.gun.matrixWorld), { x: -cos * 0.5, y: -1, z: sin * 0.5 });
+    this.hang(a);
     // whose it is: over a friend's head
     this.tag.visible = friend;
     this.tag.position.set(this.at.x, this.at.y + b.h + 0.34, this.at.z);
     const d = this.tag.position.distanceTo(cam.position);
     this.tag.scale.set(0.055 * d, 0.0138 * d, 1).multiplyScalar(2.5);
   }
+
+  /** the rope they are on, from the belt up over the edge of the roof */
+  private cord: THREE.Mesh | null = null;
+  private hang(a: Actor) {
+    if (!a.rope) { if (this.cord) this.cord.visible = false; return; }
+    if (!this.cord) { this.cord = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 1, 7).translate(0, 0.5, 0), lit({ color: 0x3a3f36, roughness: 0.95 })); this.cord.castShadow = true; this.scene.add(this.cord); }
+    this.cord.visible = this.p.root.visible;
+    this.cord.position.set(this.at.x - Math.sin(a.yaw) * 0.16, this.at.y + 1, this.at.z - Math.cos(a.yaw) * 0.16);
+    this.cord.scale.set(1, Math.max(0.1, 6.5 - this.cord.position.y), 1);
+  }
+  private laid = 0;
+  /** shot down but not dead: on their front, dragging themselves along by one arm */
+  private lie(dt: number, a: Actor, sp: number, friend: boolean, cam: THREE.Camera) {
+    this.laid = Math.min(1, this.laid + dt * 2.6);
+    const k = this.laid * this.laid * (3 - 2 * this.laid), root = this.p.root, fx = -Math.sin(a.yaw), fz = -Math.cos(a.yaw), B = this.p.bones, t = performance.now() / 1000 + a.id;
+    this.p.update(dt * 0.35);
+    this.low = 0;
+    if (this.cord) this.cord.visible = false;
+    root.rotation.set(k * 1.52, a.yaw + Math.PI, 0, 'YXZ');
+    root.position.set(this.at.x - fx * 1.42 * k, this.at.y + 0.13 * k, this.at.z - fz * 1.42 * k);
+    root.updateMatrixWorld(true);
+    this.twist('spine_02', 0, -0.22 * k, 0, a.yaw);
+    this.twist('neck_01', 0, -0.4 * k, Math.sin(t * 0.8) * 0.12, a.yaw);
+    const pull = sp > 0.15 ? Math.sin(t * 4.4) : 0;
+    if (k > 0.6) {
+      this.reach('r', v.set(this.at.x + fx * (0.32 + pull * 0.16) - fz * -0.2, this.at.y + 0.08, this.at.z + fz * (0.32 + pull * 0.16) + fx * -0.2), { x: -fz, y: 0.3, z: fx });
+      this.reach('l', v.set(this.at.x - fx * 0.42 - fz * 0.02, this.at.y + 0.1, this.at.z - fz * 0.42 + fx * 0.02), { x: fz, y: 0.4, z: -fx });
+      if (sp > 0.15) { this.twist('thigh_l', 0, pull * 0.35, 0, a.yaw); this.twist('thigh_r', 0, -pull * 0.35, 0, a.yaw); }
+    }
+    root.updateMatrixWorld(true);
+    this.gun.visible = false;
+    this.tag.visible = friend;
+    this.tag.position.set(this.at.x, this.at.y + 0.75, this.at.z);
+    const d = this.tag.position.distanceTo(cam.position);
+    this.tag.scale.set(0.055 * d, 0.0138 * d, 1).multiplyScalar(2.5);
+  }
+  /** not drawn at all: the player's own, while they are looking out of it */
+  hide() { this.p.root.visible = this.gun.visible = this.tag.visible = false; if (this.blob) this.blob.visible = false; if (this.cord) this.cord.visible = false; this.fresh = true; }
 
   /** turn a bone about the way the person faces: round (yaw), forward (pitch) and to the side (roll) */
   private twist(n: string, y: number, x: number, z: number, yaw: number) {
@@ -237,7 +281,7 @@ export class Body {
     j.a.x += x; j.a.y += y; j.a.z += z;
   }
   head(out: THREE.Vector3) { return this.p.bones.Head.getWorldPosition(out); }
-  remove() { this.scene.remove(this.p.root, this.gun, this.tag); if (this.blob) this.scene.remove(this.blob); }
+  remove() { this.scene.remove(this.p.root, this.gun, this.tag); if (this.blob) this.scene.remove(this.blob); if (this.cord) { this.scene.remove(this.cord); this.cord = null; } }
   /** somebody else is this one now */
   rename(a: Actor) {
     this.tag.material.map?.dispose();

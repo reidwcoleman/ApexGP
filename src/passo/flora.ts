@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { outlines, known, placed, type Shape } from './hits';
 import { U, mat, shared, get } from './lit';
 import { World, hash, HALF, smooth, ROAD_W, VERGE, vnoise, LAKE } from './world';
 import type { Pick } from './places';
 
 /** the wood: every tree a Blender tree; three levels of detail, then cards photographed from the trees themselves at load */
 interface Lod { off: number; v: number; i: number }
-export interface Proto { id: string; kind: 'tree' | 'bush' | 'low' | 'rock'; h: number; r: number; lods: Lod[]; geo: THREE.BufferGeometry[] }
+export interface Proto { hit?: Shape[]; id: string; kind: 'tree' | 'bush' | 'low' | 'rock'; h: number; r: number; lods: Lod[]; geo: THREE.BufferGeometry[] }
 export const FADE = { a: 26, b: 62, c: 118 };
 const CH = 64, IMP = 128;
 
@@ -109,6 +110,7 @@ export class Flora {
         for (let i = 0; i < N; i++) { const o = i * 20; for (let k = 0; k < 3; k++) { P[i * 3 + k] = dv.getInt16(o + k * 2, true) / 1000; n[i * 4 + k] = dv.getInt8(o + 8 + k); } nu[i * 4 + 3] = dv.getUint8(o + 11) >> 1; uv[i * 2] = dv.getUint16(o + 12, true); uv[i * 2 + 1] = dv.getUint16(o + 14, true); for (let k = 0; k < 4; k++) x[i * 4 + k] = dv.getUint8(o + 16 + k); }
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('aNor', new THREE.BufferAttribute(n, 4, true)); g.setAttribute('aUv', new THREE.BufferAttribute(uv, 2, true)); g.setAttribute('aX', new THREE.BufferAttribute(x, 4, true)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(bin, l.off + N * 20, l.i), 1)); return g;
       });
+      if (p.kind === 'tree' || p.kind === 'rock') { const g = p.geo[Math.min(1, p.geo.length - 1)], X = g.attributes.aX.array, tree = p.kind === 'tree', all2 = known(p.id, () => outlines(g.attributes.position.array, g.index!.array, tree ? .30 : .16, 1.1, tree ? (v) => X[v * 4] >= 1 : undefined)); /* low twigs are no trunk */ p.hit = tree ? all2.filter((q) => Math.hypot(q.cx, q.cz) < .9 && q.r < 1.3).sort((a, b) => Math.hypot(a.cx, a.cz) - Math.hypot(b.cx, b.cz)).slice(0, 4) : all2; }
       const i = this.protos.push(p) - 1; this.by.set(p.id, i); if (p.kind === 'tree') this.trees.push(i); const cap = p.kind === 'low' ? 2600 : p.kind === 'tree' ? 420 : 320;
       const bs = p.geo.map((g) => { const b = new Batch(g, mat0, cap); this.group.add(b.mesh); return b; }); this.bat.push(bs); const c = new Batch(p.geo[p.geo.length - 1], this.shMat, 420); this.cast.push(c); if (p.kind !== 'low') this.casters.add(c.mesh);
     }
@@ -175,7 +177,8 @@ export class Flora {
     const cx = (i + .5) * IMP - HALF, cz = (j + .5) * IMP - HALF; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, (y0 + y1) / 2 + 12, cz), Math.hypot(IMP * .72, (y1 - y0) / 2 + 20)); const m = new THREE.Mesh(g, this.impMat); m.matrixAutoUpdate = false; m.userData.imp = 1; this.group.add(m); return m;
   }
   /** trees within reach of a point: what a car can hit */
-  hits(x: number, z: number, reach: number, fn: (t: Tree, rad: number) => void) { const a = Math.floor((x + HALF - reach) / CH), b = Math.floor((x + HALF + reach) / CH), c = Math.floor((z + HALF - reach) / CH), d = Math.floor((z + HALF + reach) / CH); for (let i = a; i <= b; i++) for (let j = c; j <= d; j++) for (const t of this.chunk(i, j)) { if (Math.abs(t.x - x) > reach || Math.abs(t.z - z) > reach) continue; const p = this.protos[t.p]; const rad = p.kind === 'tree' ? (p.r < 2 ? .28 : 0.36) * t.s : p.id === 'rock_c' ? 1.5 * t.s : p.id === 'rock_b' ? 0.75 * t.s : p.id === 'stump' ? 0.3 : 0; if (rad) fn(t, rad); } }
+  /** the trunks and stones within reach, each as the outline it has where it stands */
+  hits(x: number, z: number, reach: number, fn: (q: number[], t: Tree) => void) { const R = reach + 1.6, a = Math.floor((x + HALF - R) / CH), b = Math.floor((x + HALF + R) / CH), c = Math.floor((z + HALF - R) / CH), d = Math.floor((z + HALF + R) / CH); for (let i = a; i <= b; i++) for (let j = c; j <= d; j++) for (const t of this.chunk(i, j)) { const p = this.protos[t.p]; if (!p.hit || (p.kind === 'rock' && p.h * t.s < .34)) continue; if (Math.abs(t.x - x) > R || Math.abs(t.z - z) > R) continue; for (const h of p.hit) fn(placed(h.p, t.x, t.z, t.r, t.s), t); } }
 
   dispose() { for (const m of this.imps.values()) m?.geometry.dispose(); for (const l of this.bat) for (const b of l) b.g.dispose(); for (const b of this.cast) b.g.dispose(); this.imprt?.dispose(); for (const m of [...this.mats, this.mat, this.shMat, this.impMat]) m.dispose(); }
   private fr = new THREE.Frustum(); private pm = new THREE.Matrix4(); private sp = new THREE.Sphere(); private budget = 0;
