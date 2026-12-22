@@ -38,3 +38,5 @@
 .place-card svg { position: absolute; right: 8px; top: 8px; width: 58px; height: 58px; } .place-card path { fill: none; stroke: #f3f1ea; stroke-width: 3.4; stroke-linejoin: round; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .7)); }
 .place-card:hover, .place-card:focus-visible { border-color: #ff8a3c; outline: none; } .place-card.on { border-color: #ff8a3c; } .place-card.on path { stroke: #ff8a3c; }
 #loading[hidden] { display: none; }
+
+.harm { position: absolute; left: calc(clamp(14px, 2.6vw, 36px) + clamp(120px, 14vw, 190px) + 18px); bottom: clamp(14px, 2.6vw, 34px); width: 46px; } .harm svg { display: block; width: 46px; overflow: visible; filter: drop-shadow(0 1px 5px rgba(0, 0, 0, .55)); } .harm [data-w] { transform-box: fill-box; transform-origin: 50% 50%; } .harm span { position: absolute; left: 58px; bottom: 4px; font-weight: 600; white-space: nowrap; } .istouch .harm { left: auto; right: 24px; bottom: 210px; } .istouch .harm span { left: auto; right: 58px; } .hud.cab .harm { left: clamp(14px, 2.6vw, 36px); }

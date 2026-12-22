@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { World, ROAD_W, VERGE, HALF, hash, fbm, smooth, type Road } from './world';
 import { seaward } from './places';
+import { LEAN } from './lean';
 
 /** what stands round a circuit, and the buildings of each place: barriers grown along the road, everything else set down from the kit */
 export type Put = (k: string, x: number, y: number, z: number, r: number, g?: number, b?: number) => void;
@@ -22,11 +23,11 @@ export class Trackside {
   /** barriers, posts, fences */
   walls() {
     const w = this.w, kind = w.place.barrier; for (const r of w.roads) for (const q of [0, 1] as const) { const sg = q ? 1 : -1, W = r.wall![q], n = r.n, h = r.len / n; const pits = (i: number) => { const t = r.track!, K = r.len / t.len, s = i * h; return (t.pitSide > 0 ? 1 : 0) === q && s > t.pit[0] * K && s < t.pit[1] * K; };
-      for (let a = 0; a < n; a += 48) {
-        const S = Trackside.new(), F = Trackside.new(), m = Math.min(48, n - a);
+      const C = LEAN ? 144 : 48; for (let a = 0; a < n; a += C) {
+        const S = Trackside.new(), F = Trackside.new(), m = Math.min(C, n - a);
         for (let k = 0; k < m; k++) {
           const i = a + k, j = (i + 1) % n; const at = (i2: number, o: number) => { const d = (W[i2] + o) * sg; return [r.x[i2] - r.tz[i2] * d, r.z[i2] + r.tx[i2] * d]; }; const base = (i2: number) => { const [x, z] = at(i2, .2); return w.height(x, z); }; const ya = base(i), yb = base(j); const nx = r.tz[i] * sg, nz = -r.tx[i] * sg;
-          const strip = (prof: [number, number][], col: number[], kd: number, uv?: (v: number, e: number) => number[]) => { for (let p = 0; p < prof.length - 1; p++) { const [o0, h0] = prof[p], [o1, h1] = prof[p + 1], A = at(i, o0), B = at(j, o0), C = at(j, o1), D = at(i, o1), l = Math.hypot(o1 - o0, h1 - h0) || 1, up = (o1 - o0) / l, out = (h1 - h0) / l; const N = [nx * out, up * 1, nz * out]; const s0 = i * h, s1 = s0 + h, U = uv ?? ((v: number, e: number) => [((e ? s1 : s0) / 4 % 14 + 16) / 32, (v / 4 + 16) / 32]); this.quad(S, [A[0], ya + h0, A[1]], [B[0], yb + h0, B[1]], [C[0], yb + h1, C[1]], [D[0], ya + h1, D[1]], N, col, kd, [U(h0, 0), U(h0, 1), U(h1, 1), U(h1, 0)]); } };
+          const strip = (prof: [number, number][], col: number[], kd: number, uv?: (v: number, e: number) => number[]) => { for (let p = 0; p < prof.length - 1; p++) { const [o0, h0] = prof[p], [o1, h1] = prof[p + 1], A = at(i, o0), B = at(j, o0), C = at(j, o1), D = at(i, o1), l = Math.hypot(o1 - o0, h1 - h0) || 1, up = (o1 - o0) / l, out = (h1 - h0) / l; const N = [nx * out, up * 1, nz * out]; const flat = Math.abs(h1 - h0) < .3 && Math.abs(o1 - o0) > .3, s0 = i * h, s1 = s0 + h, U = flat ? ((v: number, e: number) => [((e ? s1 : s0) / 4 % 14 + 16) / 32, (v / 4 + 16) / 32]) : uv ?? ((v: number, e: number) => [((e ? s1 : s0) / 4 % 14 + 16) / 32, (v / 4 + 16) / 32]); this.quad(S, [A[0], ya + h0, A[1]], [B[0], yb + h0, B[1]], [C[0], yb + h1, C[1]], [D[0], ya + h1, D[1]], N, col, kd, flat ? [U(o0, 0), U(o0, 1), U(o1, 1), U(o1, 0)] : [U(h0, 0), U(h0, 1), U(h1, 1), U(h1, 0)]); } };
           const post = (o: number, y0: number, y1: number, t: number, col: number[], kd: number) => { const [x, z] = at(i, o), T = [r.tx[i] * t, r.tz[i] * t], M = [nx * t, nz * t]; for (const [e, f, N] of [[T, M, [nx, 0, nz]], [M, [-T[0], -T[1]], [-r.tx[i], 0, -r.tz[i]]], [[-M[0], -M[1]], T, [r.tx[i], 0, r.tz[i]]]] as number[][][]) this.quad(S, [x - e[0] + f[0], ya + y0, z - e[1] + f[1]], [x + e[0] + f[0], ya + y0, z + e[1] + f[1]], [x + e[0] + f[0], ya + y1, z + e[1] + f[1]], [x - e[0] + f[0], ya + y1, z - e[1] + f[1]], N, col, kd, [[.5, .5], [.5, .5], [.5, .5], [.5, .5]]); };
           if (kind === 'stone') { strip([[0, -.5], [0, .62], [-.05, .64], [-.05, .74], [.50, .74], [.50, .64], [.45, .62], [.45, -.9]], STON, 6); continue; }
           if (kind === 'wall' || pits(i)) { const ad = Math.floor(i / 4), on = hash(ad, q + 3) < .72, id = Math.floor(hash(ad, q + 9) * 15.99), u0 = (i % 4) / 4, cu = id % 4 / 4 + .002, cv = Math.floor(id / 4) / 8 + .004; strip([[0, -.4], [0, .16]], CONC, 0); if (on) strip([[0, .16], [0, .98]], [1, 1, 1], 3, (v, e) => [cu + ((sg < 0 ? u0 + e / 4 : 1 - u0 - e / 4)) * .246, cv + (1 - (v - .16) / .82) * .117]); else strip([[0, .16], [0, .98]], CONC, 0); strip([[0, .98], [.04, 1.04], [.30, 1.04], [.34, .98], [.34, -.4]], CONC, 0); }

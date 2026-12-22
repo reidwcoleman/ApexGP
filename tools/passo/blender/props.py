@@ -1,6 +1,6 @@
 """What stands beside Passo Nero's roads, modelled in Blender: guardrail, signs (their faces drawn here too), chalets, chapel,
 lamps, parapet, fence, start gantry.   blender -b -P tools/passo/blender/props.py
-Writes public/passo/props.bin / props.json and signs.webp.
+Writes public/passo/props.binz / props.json and signs.webp.
 Vertex, 20 bytes: position i16 x3 (mm) + pad, normal i8 x3 + AO, colour u8 x3 (sRGB) + kind, uv u16 x2.
 kind: 0 matte, 1 galvanised, 2 reflector, 3 sign face, 4 window, 5 lamp, 6 stone, 7 timber, 8 roof slates."""
 import sys, os, math, random, struct, json
@@ -195,7 +195,7 @@ def pack(p):
             if uv: u = uv[i]
             else: a = max(range(3), key=lambda k: abs(n[k])); u = ((q.y, q.z) if a == 0 else (q.x, q.z) if a == 1 else (q.x, q.y)); u = (u[0] / 4 % 64 if kind in (6, 7, 8) else 0, u[1] / 4 % 64 if kind in (6, 7, 8) else 0)
             c = lambda v: max(0, min(255, round(float(srgb(np.float32(v))) * 255))); key = (tuple(round(x * 1000) for x in q), tuple(round(x * 60) for x in m), col, kind, tuple(round(x * 2000) for x in u))
-            if key not in index: index[key] = len(V); V.append(struct.pack('<hhhhbbbBBBBBHH', *(max(-32767, min(32767, round(x * 1000))) for x in (q.x, q.z, -q.y)), 0, *(max(-127, min(127, round(x * 127))) for x in (m.x, m.z, -m.y)), round(ao(q, m) * 255), c(col[0]), c(col[1]), c(col[2]), kind, *(int(round((x if kind == 3 else (x + 16) / 32) * 65535)) & 65535 for x in u)))
+            if key not in index: index[key] = len(V); V.append(struct.pack('<hhhhbbbBBBBBHH', *(max(-32767, min(32767, round(x * 1000))) for x in (q.x, q.z, -q.y)), 0, *(max(-127, min(127, round(x * 127))) for x in (m.x, m.z, -m.y)), round(ao(q, m) * 255), c(col[0]), c(col[1]), c(col[2]), kind, *(int(round((x if kind in (3, 12) else (x + 16) / 32) * 65535)) & 65535 for x in u)))
             ids.append(index[key])
         T += [(ids[0], ids[i], ids[i + 1]) for i in range(1, len(ids) - 1)]
     ix = struct.pack(f'<{len(T) * 3}H', *[i for t in T for i in t]); return b''.join(V), ix + b'\0' * (-len(ix) % 4), len(V), len(T) * 3
@@ -206,4 +206,4 @@ ALL = dict(rail=rail(), chevR=chevron('chevR'), chevL=chevron('chevL'), warnCurv
 blob = bytearray(); info = {}
 for k, p in ALL.items():
     v, i, nv, ni = pack(p); assert nv < 65536, k; info[k] = dict(off=len(blob), v=nv, i=ni); blob += v + i; print(k, nv, ni // 3)
-open(f'{OUT}/props.bin', 'wb').write(blob); json.dump(info, open(f'{OUT}/props.json', 'w'), separators=(',', ':')); print('props', len(blob) // 1024, 'KB')
+open(f'{OUT}/props.binz', 'wb').write(__import__('gzip').compress(bytes(blob), 9, mtime=0)); json.dump(info, open(f'{OUT}/props.json', 'w'), separators=(',', ':')); print('props', len(blob) // 1024, 'KB')

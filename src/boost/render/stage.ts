@@ -542,7 +542,10 @@ export class Stage {
   private gpuExt: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null | undefined;
   private gpuQ: WebGLQuery[] = [];
   private gpuCur: WebGLQuery | null = null;
+  private gpuN = 0;
   private gpuBegin(): void {
+    // (one frame in twelve: the timing itself costs the browser's drawing process a pass of its own)
+    if (this.gpuN++ % 12) return;
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     if (this.gpuExt === undefined) this.gpuExt = gl.getExtension('EXT_disjoint_timer_query_webgl2');
     if (!this.gpuExt || this.gpuQ.length > 4) return;
@@ -565,7 +568,7 @@ export class Stage {
       gl.deleteQuery(q);
       if (gl.getParameter(ext.GPU_DISJOINT_EXT) || !(ms > 0)) continue;
       this.gpuLast = ms;
-      this.gpuMs = this.gpuMs ? this.gpuMs + (ms - this.gpuMs) * 0.08 : ms;
+      this.gpuMs = this.gpuMs ? this.gpuMs + (ms - this.gpuMs) * 0.35 : ms;
     }
   }
 
@@ -937,9 +940,10 @@ export class Stage {
     return s;
   }
 
-  /** Chromebook mode's sky cube: brought up to date a strip a frame, all of it in under a second (the
+  /** Chromebook mode's sky cube: brought up to date a strip every few frames, all of it in two seconds (the
    * whole cube at once when the look changes) */
   private skyCube: { rt: THREE.WebGLCubeRenderTarget; scene: THREE.Scene; cams: THREE.PerspectiveCamera[]; face: number; dirty: boolean } | null = null;
+  private skyN = 0;
   private skyFaces(): void {
     const sc = this.skyCube;
     if (!sc) return;
@@ -955,6 +959,8 @@ export class Stage {
       }
       sc.dirty = false;
     } else {
+      // (not every frame: each strip is a pass of its own, which costs the browser more than the strip does)
+      if (this.skyN++ % (this.skyU.uStorm.value > 0 ? 4 : 8)) return;
       rt.scissorTest = true;
       rt.scissor.set(0, (sc.face % SKY_STRIPS) * h, SKY_CUBE, h);
       const f = Math.floor(sc.face / SKY_STRIPS);
@@ -972,7 +978,7 @@ const SCALE_KEY = 'boost.lean.scale';
 /** Chromebook mode's sky cube, texels a face (a face spans 90°: about a third of the screen's sharpness,
  * plenty for clouds, haze and a moon), and the strips each is redrawn in */
 const SKY_CUBE = 384;
-const SKY_STRIPS = 8;
+const SKY_STRIPS = 3;
 
 /** lightning in the sky (needs d, h, az, cl: the cloud cover there, and the sky uniforms): the cloud lit from
  * inside, brightest round the strike, and the bolt itself, a forked line from the deck down behind the stands */

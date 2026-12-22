@@ -1,3 +1,4 @@
+import { WORLD_U } from './world.ts';
 import * as THREE from 'three';
 import { chromebook } from '../../core/chromebook';
 import type { Car } from '../sim/car.ts';
@@ -413,7 +414,8 @@ export class CarView {
       this.group.add(mesh);
       return mesh;
     };
-    add(g.paint, this.paint);
+    // (Chromebook mode: all the cars' paint, then all the rest of them: the same shader drawn in a run)
+    add(g.paint, this.paint).renderOrder = LEAN_CAR ? -4 : 0;
     const glassMesh = add(g.glass, glass);
     const carbonMesh = add(g.carbon, carbon);
     add(g.accent, accentM);
@@ -474,7 +476,8 @@ export class CarView {
       fl.scale.set(60, 5.4, 5.4);
       fl.renderOrder = 9;
       fl.frustumCulled = false;
-      this.group.add(fl);
+      // (Chromebook mode: every car's jets in one: see carFlames)
+      if (!LEAN_CAR) this.group.add(fl);
       this.flames.push(fl);
       // (Chromebook mode: no soft halo round the jet: two draws a car while boosting)
       if (!chromebook()) {
@@ -528,7 +531,9 @@ export class CarView {
       this.under.scale.set(260, 190, 1);
       this.under.position.set(4, 0, R.ground + 0.9);
       this.under.renderOrder = 3;
-      this.group.add(this.under);
+      // (Chromebook mode: with the shadows, every car's in one: see carShadows)
+      if (LEAN_CAR) this.under.updateMatrix();
+      else this.group.add(this.under);
     }
     {
       const m = (this.under.material as THREE.ShaderMaterial).clone();
@@ -620,22 +625,16 @@ export class CarView {
       // takes the boost's light, so they still burn when boosting)
       const glows = of(this.nozzleGlow);
       const lampM = new THREE.MeshBasicMaterial({ vertexColors: true });
-      const uGlow = { value: this.nozzleGlow.color };
-      lampM.onBeforeCompile = (sh) => {
-        sh.uniforms.uGlow = uGlow;
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float glw;\nvarying float vGlw;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlw = glw;');
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uGlow;\nvarying float vGlw;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uGlow, vGlw);');
-      };
-      lampM.customProgramCacheKey = () => 'bblamps';
       const glowSet = new Set(glows);
-      bake(this.group, [headM, tailM, ...glows], lampM, true, new Map(glows.map((g) => [g, new THREE.Color(0, 0, 0)])), glowSet);
+      const lamps = bake(this.group, [headM, tailM, ...glows], lampM, true, new Map(glows.map((g) => [g, new THREE.Color(0, 0, 0)])), glowSet);
       // (the glass, the carbon trim and the grille join them, in flat colours: 3 draws fewer)
       const flat = new Map<THREE.Mesh, THREE.Color>([
         [glassMesh, new THREE.Color(0x0b0e16)],
         [carbonMesh, new THREE.Color(0x1a1c22)],
         [grilleMesh, new THREE.Color(0x202228)],
       ]);
-      bake(this.group, [glassMesh, carbonMesh, grilleMesh, ...of(accentM), ...of(nozzleM)], new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.6, side: THREE.DoubleSide }), true, flat);
+      const trim = bake(this.group, [glassMesh, carbonMesh, grilleMesh, ...of(accentM), ...of(nozzleM)], new THREE.MeshBasicMaterial(), true, flat);
+      this.leanParts = [trim, lamps].filter((m): m is THREE.Mesh => !!m);
     }
     if (!lean) {
       const d = new THREE.Vector3(-Math.sin(0.3), 0, Math.cos(0.3));
@@ -703,8 +702,25 @@ export class CarView {
     }
     if (leanWheelGeos.length) {
       // (welded, then cut to half its triangles: four detailed rims are most of a car's vertices)
-      const m = new THREE.Mesh(simplified(weld(mergeGeometries(leanWheelGeos)!), 0.4, 0.03), leanWheelsM(this.wheelMats));
-      m.frustumCulled = false;
+      const wheels = simplified(weld(mergeGeometries(leanWheelGeos)!), 0.4, 0.03);
+      // and the trim and the lamps with them: a car is its paint and this
+      const fill = (g: THREE.BufferGeometry, k: string, v: number) => g.attributes[k] ?? g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(v), 1));
+      const parts = [wheels, ...this.leanParts.map((q) => weld(q.geometry))].map((q, i) => {
+        const o = q.clone();
+        if (i) fill(o, 'wIdx', 4);
+        // (0 lit, 1 its own light, 2 a nozzle, lit by the boost)
+        const glw = o.attributes.glw as THREE.BufferAttribute | undefined;
+        if (glw) for (let k = 0; k < glw.count; k++) glw.setX(k, glw.getX(k) + 1);
+        fill(o, 'glw', 0);
+        for (const k of Object.keys(o.attributes)) if (!['position', 'normal', 'color', 'wIdx', 'glw'].includes(k)) o.deleteAttribute(k);
+        return o;
+      });
+      for (const q of this.leanParts) q.removeFromParent();
+      const all = mergeGeometries(parts)!;
+      const m = new THREE.Mesh(all, leanWheelsM(this.wheelMats, { value: this.nozzleGlow.color }));
+      // (its corners are placed by the wheels' matrices: a sphere round the whole car to be culled by)
+      m.renderOrder = -3;
+      all.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 130);
       this.group.add(m);
       this.syncWheels();
     }
@@ -720,12 +736,16 @@ export class CarView {
       this.group.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh || !m.geometry.index || m.geometry.index.count < 1800 || (m.material as THREE.ShaderMaterial).isShaderMaterial) return;
-        this.lods.push({ mesh: m, hi: m.geometry, lo: farOf(m.geometry) });
+        const lo = farOf(m.geometry);
+        if (m.geometry.boundingSphere) lo.boundingSphere = m.geometry.boundingSphere.clone();
+        this.lods.push({ mesh: m, hi: m.geometry, lo });
       });
     }
     if (name) this.setName(name);
   }
 
+  /** Chromebook mode: the small parts on their way into one mesh */
+  private leanParts: THREE.Mesh[] = [];
   /** Chromebook mode: the big meshes' near and far geometry, and which is on */
   private lods: { mesh: THREE.Mesh; hi: THREE.BufferGeometry; lo: THREE.BufferGeometry }[] = [];
   private far = false;
@@ -740,7 +760,7 @@ export class CarView {
   }
 
   /** Chromebook mode: each wheel's pose (in the car) for the one-mesh wheels' shader */
-  private readonly wheelMats = Array.from({ length: 4 }, () => new THREE.Matrix4());
+  private readonly wheelMats = Array.from({ length: 5 }, () => new THREE.Matrix4());
   private syncWheels(): void {
     if (!this.wheelMats.length || !chromebook()) return;
     for (let i = 0; i < this.wheels.length && i < 4; i++) {
@@ -829,10 +849,8 @@ export class CarView {
     // (gone at once when the wheels lift, or it rides up with the car as a grey smear)
     sm.uniforms.uA.value += ((down >= 2 ? 0.72 : 0) - sm.uniforms.uA.value) * Math.min(1, dt * (down >= 2 ? 14 : 60));
     this.contact.visible = sm.uniforms.uA.value > 0.01;
-    if (LEAN_CAR && this.contact.visible) {
-      this.group.updateMatrix();
-      shadowPush(tmpM.multiplyMatrices(this.group.matrix, this.contact.matrix), sm.uniforms.uA.value);
-    }
+    if (LEAN_CAR) this.group.updateMatrix();
+    if (LEAN_CAR && this.contact.visible) shadowPush(tmpM.multiplyMatrices(this.group.matrix, this.contact.matrix), sm.uniforms.uA.value);
     const um = this.under.material as THREE.ShaderMaterial;
     // (at night always; by day too when an underglow is picked, or the body wears a paint of its own:
     // then the team's light under it says whose car it is)
@@ -840,6 +858,7 @@ export class CarView {
     um.uniforms.uA.value += ((down >= 2 ? 0.85 * Math.max(carNight.value, glowOn ? 0.55 : 0) : 0) - um.uniforms.uA.value) * Math.min(1, dt * (down >= 2 ? 8 : 40));
     um.uniforms.uT.value = t;
     this.under.visible = um.uniforms.uA.value > 0.01;
+    if (LEAN_CAR && this.under.visible) shadowPush(tmpM.multiplyMatrices(this.group.matrix, this.under.matrix), um.uniforms.uA.value * (0.85 + 0.15 * Math.sin(t * 3)), um.uniforms.uC.value);
     // the jets light up the ground behind the car while it's down on it
     const pm = this.boostPool.material as THREE.ShaderMaterial;
     pm.uniforms.uA.value = this.boostVis * (down >= 2 ? 1 : 0) * (0.5 + 0.6 * carNight.value);
@@ -863,11 +882,12 @@ export class CarView {
     um.uniforms.uA.value = 0.85 * carNight.value;
     um.uniforms.uT.value = t;
     this.lamps();
-    this.jet(boost, t, dt);
     if (LEAN_CAR) {
       this.group.updateMatrix();
       shadowPush(tmpM.multiplyMatrices(this.group.matrix, this.contact.matrix), 0.72);
+      if (um.uniforms.uA.value > 0.01) shadowPush(tmpM.multiplyMatrices(this.group.matrix, this.under.matrix), um.uniforms.uA.value, um.uniforms.uC.value);
     }
+    this.jet(boost, t, dt);
   }
 
   /** headlight beams and glare: faint by day, bright at night */
@@ -900,6 +920,10 @@ export class CarView {
       // (a ragged flicker: two beats over each other)
       const L = 70 + 105 * this.boostVis + Math.sin(t * 70 + f.position.y) * 10 + Math.sin(t * 43 + f.position.y * 3) * 7;
       f.scale.set(L, 6 + 2.4 * this.boostVis, 6 + 2.4 * this.boostVis);
+      if (LEAN_CAR && f.visible) {
+        f.updateMatrix();
+        flamePush(tmpM.multiplyMatrices(this.group.matrix, f.matrix), this.flameMat.uniforms.uC.value as THREE.Color, this.boostVis);
+      }
     }
     this.nozzleGlow.color.setRGB(0.035 + this.boostVis * 6, 0.02 + this.boostVis * 2.9, 0.015 + this.boostVis * 1.3);
   }
@@ -920,25 +944,30 @@ function leanWheel(tyre: THREE.BufferGeometry, rim: THREE.BufferGeometry, wr: nu
   };
   return mergeGeometries([part(tyre, w, new THREE.Color(0x1c1c1f)), part(rim, w * side, rimC)])!;
 }
-/** the four wheels' material: each vertex placed by its wheel's matrix (uW[wIdx]) */
-function leanWheelsM(mats: THREE.Matrix4[]): THREE.MeshStandardMaterial {
+/** the four wheels, the trim and the lamps: each vertex placed by its wheel's matrix (uW[wIdx], the last one
+ * for what doesn't turn); lamps (glw 1) shine their own colour, the nozzles (2) the boost's */
+function leanWheelsM(mats: THREE.Matrix4[], uGlow: { value: THREE.Color }): THREE.MeshStandardMaterial {
   // (double-sided: the mirrored rims' faces are wound the other way once baked)
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.55, side: THREE.DoubleSide });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.57, side: THREE.DoubleSide });
   const uW = { value: mats };
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uW = uW;
+    sh.uniforms.uGlow = uGlow;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform mat4 uW[4];\nattribute float wIdx;')
+      .replace('#include <common>', '#include <common>\nuniform mat4 uW[5];\nattribute float wIdx;\nattribute float glw;\nvarying float vGlw;')
       .replace('#include <beginnormal_vertex>', 'mat4 bbW = uW[int(wIdx + 0.5)];\nvec3 objectNormal = mat3(bbW) * normal;')
-      .replace('#include <begin_vertex>', 'vec3 transformed = (bbW * vec4(position, 1.0)).xyz;');
+      .replace('#include <begin_vertex>', 'vGlw = glw;\nvec3 transformed = (bbW * vec4(position, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uGlow;\nvarying float vGlw;')
+      .replace('#include <opaque_fragment>', 'if (vGlw > 0.5) outgoingLight = vGlw > 1.5 ? uGlow : vColor.rgb;\n#include <opaque_fragment>');
   };
-  m.customProgramCacheKey = () => 'bbwheels4';
+  m.customProgramCacheKey = () => 'bbwheels5';
   return m;
 }
 
 /** bake meshes (their transforms, and their materials' colours per vertex if asked) into one */
-function bake(group: THREE.Group, meshes: THREE.Mesh[], mat: THREE.Material, colours: boolean, flat?: Map<THREE.Mesh, THREE.Color>, glow?: Set<THREE.Mesh>): void {
-  if (meshes.length < 2) return;
+function bake(group: THREE.Group, meshes: THREE.Mesh[], mat: THREE.Material, colours: boolean, flat?: Map<THREE.Mesh, THREE.Color>, glow?: Set<THREE.Mesh>): THREE.Mesh | null {
+  if (meshes.length < 2) return null;
   const geos = meshes.map((m) => {
     m.updateMatrix();
     const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
@@ -955,11 +984,12 @@ function bake(group: THREE.Group, meshes: THREE.Mesh[], mat: THREE.Material, col
     return g;
   });
   const merged = mergeGeometries(geos);
-  if (!merged) return;
+  if (!merged) return null;
   for (const m of meshes) m.removeFromParent();
   const mesh = new THREE.Mesh(merged, mat);
   mesh.receiveShadow = true;
   group.add(mesh);
+  return mesh;
 }
 
 /** a triangle soup with its matching corners merged (cached per geometry: the bodies share theirs) */
@@ -974,22 +1004,31 @@ function weld(g: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 // ------------------------------------------------------------------ Chromebook mode's car shadows
-const SH_N = 16;
+const SH_N = 32;
 const tmpM = new THREE.Matrix4();
 let shBatch: THREE.InstancedMesh | null = null;
 let shAlpha: THREE.InstancedBufferAttribute | null = null;
+let flBatch: THREE.InstancedMesh | null = null;
+let flCol: THREE.InstancedBufferAttribute | null = null;
+let flCount = 0;
 let shCount = 0;
 /** every car's soft contact shadow as one instanced draw (Chromebook mode); add it to the cars' parent */
 export function carShadows(): THREE.InstancedMesh {
   if (shBatch) return shBatch;
   const g = new THREE.PlaneGeometry(1, 1);
-  shAlpha = new THREE.InstancedBufferAttribute(new Float32Array(SH_N), 1).setUsage(THREE.DynamicDrawUsage);
+  shAlpha = new THREE.InstancedBufferAttribute(new Float32Array(SH_N * 4), 4).setUsage(THREE.DynamicDrawUsage);
   g.setAttribute('ia', shAlpha);
   const m = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    vertexShader: `attribute float ia; varying vec2 vU; varying float vA; void main(){ vU = uv * 2.0 - 1.0; vA = ia; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `varying vec2 vU; varying float vA; void main(){ float d = length(vU); float k = pow(1.0 - smoothstep(0.25, 1.0, d), 1.6); gl_FragColor = vec4(0.0, 0.0, 0.0, k * vA); }`,
+    // (shadows darken, the glows under the cars add their light: both at once, premultiplied)
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    vertexShader: `attribute vec4 ia; varying vec2 vU; varying vec4 vA; void main(){ vU = uv * 2.0 - 1.0; vA = ia; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `varying vec2 vU; varying vec4 vA; void main(){
+      if (vA.r + vA.g + vA.b > 0.0) { float k = max(1.0 - length(vU * vec2(1.0, 1.25)), 0.0); k *= k * vA.a; gl_FragColor = vec4(vA.rgb * k * k * 2.2, 0.0); }
+      else gl_FragColor = vec4(0.0, 0.0, 0.0, pow(1.0 - smoothstep(0.25, 1.0, length(vU)), 1.6) * vA.a); }`,
   });
   m.polygonOffset = true;
   m.polygonOffsetFactor = -3;
@@ -1000,21 +1039,72 @@ export function carShadows(): THREE.InstancedMesh {
   shBatch.count = 0;
   return shBatch;
 }
-function shadowPush(m: THREE.Matrix4, a: number): void {
+function shadowPush(m: THREE.Matrix4, a: number, c?: THREE.Color): void {
   if (!shBatch || !shAlpha || shCount >= SH_N) return;
   shBatch.setMatrixAt(shCount, m);
-  shAlpha.setX(shCount, a);
+  shAlpha.setXYZW(shCount, c?.r ?? 0, c?.g ?? 0, c?.b ?? 0, a);
   shCount++;
+}
+/** Chromebook mode's jets: every car's flames in one instanced draw */
+export function carFlames(): THREE.InstancedMesh {
+  if (flBatch) return flBatch;
+  const g = new THREE.ConeGeometry(1, 1, 12, 4, true).rotateZ(Math.PI / 2).translate(-0.5, 0, 0);
+  flCol = new THREE.InstancedBufferAttribute(new Float32Array(SH_N * 4), 4).setUsage(THREE.DynamicDrawUsage);
+  g.setAttribute('ic', flCol);
+  const m = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: { uT: { value: 0 }, uNoise: WORLD_U.uNoise },
+    vertexShader: `attribute vec4 ic; varying vec3 vP; varying vec2 vU; varying float vF; varying vec4 vC;
+      void main(){ vP = position; vU = uv; vC = ic; mat3 q = mat3(instanceMatrix);
+        vec3 n = normalize(normalMatrix * (q * (normal / vec3(dot(q[0], q[0]), dot(q[1], q[1]), dot(q[2], q[2])))));
+        vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0); vF = abs(dot(n, normalize(mv.xyz))); gl_Position = projectionMatrix * mv; }`,
+    // (the full jet's: white-hot at the nozzle, shock diamonds, a ragged tail, its flicker read from the noise tile)
+    fragmentShader: `uniform float uT; uniform sampler2D uNoise; varying vec3 vP; varying vec2 vU; varying float vF; varying vec4 vC;
+      void main(){ float t = clamp(-vP.x, 0.0, 1.0);
+        float n = texture2D(uNoise, vec2(vU.x * 9.0, t * 7.0 - uT * 24.0) / 32.0).r * 0.6 + texture2D(uNoise, vec2(vU.x * 19.0, t * 15.0 - uT * 43.0) / 32.0).g * 0.4;
+        float d = 0.5 + 0.5 * cos(t * 31.0); d *= d;
+        float a = vF * (1.0 + 0.7 * d * d * (1.0 - t)) * pow(1.0 - t, 1.25) * smoothstep(0.0, 0.3, (1.0 - t) - n * 0.35) * (0.55 + 0.7 * n) * vC.a;
+        vec3 c = mix(vec3(2.1, 1.95, 1.7), vC.rgb * 1.9, smoothstep(0.0, 0.42, t + (1.0 - vF) * 0.35));
+        c = mix(c, vC.rgb * 0.85, smoothstep(0.55, 1.0, t));
+        gl_FragColor = vec4(c * a * 2.4, a); }`,
+  });
+  flBatch = new THREE.InstancedMesh(g, m, SH_N);
+  flBatch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  flBatch.frustumCulled = false;
+  flBatch.renderOrder = 9;
+  flBatch.count = 0;
+  return flBatch;
+}
+function flamePush(m: THREE.Matrix4, c: THREE.Color, k: number): void {
+  if (!flBatch || !flCol || flCount >= SH_N) return;
+  flBatch.setMatrixAt(flCount, m);
+  flCol.setXYZW(flCount++, c.r, c.g, c.b, k);
 }
 /** call once a frame before the cars update, and once after */
 export function shadowsBegin(): void {
-  shCount = 0;
+  shCount = flCount = 0;
 }
-export function shadowsEnd(): void {
+export function shadowsEnd(time = 0): void {
   if (!shBatch || !shAlpha) return;
-  shBatch.count = shCount;
-  shBatch.instanceMatrix.needsUpdate = true;
-  shAlpha.needsUpdate = true;
+  // (only what's in use is sent, and nothing drawn when there's nothing)
+  const send = (b: THREE.InstancedMesh, a: THREE.InstancedBufferAttribute, n: number) => {
+    b.count = n;
+    b.visible = n > 0;
+    if (!n) return;
+    for (const [at, k] of [[b.instanceMatrix, 16], [a, 4]] as const) {
+      at.clearUpdateRanges();
+      at.addUpdateRange(0, n * k);
+      at.needsUpdate = true;
+    }
+  };
+  send(shBatch, shAlpha, shCount);
+  if (flBatch && flCol) {
+    (flBatch.material as THREE.ShaderMaterial).uniforms.uT.value = time % 100;
+    send(flBatch, flCol, flCount);
+  }
 }
 
 /** a mesh's far version: about a sixth of its triangles (cached per geometry) */

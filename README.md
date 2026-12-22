@@ -1169,6 +1169,8 @@ meshoptimizer + one oriented leaf card per k-means cell of its leaves, with shar
 - **Models are made in Blender**: `tools/kickplate/blend/build.sh arms|lite|gear`, and `build.sh all tannery|lodge` for a building's furniture, surroundings and light (`props.py`, `town.py`, `bake.py`; about ten minutes each). `cut` and `bevel` in `lib.py` check their own work, and the packer prints `HOLE` or `LOST` for a mesh that is not whole. After moving a box or a wall run it again, and `pack.mjs` for the probes' first light. The glow file goes with the model file it was baked for: never rebuild one without the other. Surfaces and skies: `scans.py`.
 - **Controls** (`ctl.ts`): mouse and keys, a trackpad (a Chromebook's own way: Space fires, E holds the sights up, arrows look too), a touchscreen, a gamepad. All come out as the same named acts, and the prompts follow whichever was used last. Nothing is on Ctrl: Ctrl+W shuts the tab.
 - **Low picture** (the default on a Chromebook) is another way of drawing, settled as the page loads (`LOW` in `look.ts`): plain matt materials with the same baked light, lighter models, no effects, and a picture that shrinks a step at a time if that helps the machine keep up. `node tools/cbprof.mjs kickplate --port 5194` measures it.
+- **Three games in it** (`MODES` in `match.ts`): *Siege* (rounds, safes, the drill), *Scrap* (straight back in when you die, first side to six kills a head, power-ups in glowing cases, rewards for 3, 5, 8 and 12 in a row) and *Hold out* (everybody on one side against ten waves; kit and friends come back between them, the walls do not, and every third wave ends with a giant). In the last two, health comes back after five seconds. The gun butt at a run is a boot: through boards, a soft wall and whoever is behind it. `tools/kickplate/modes.test.mjs` plays them with bots only, `play.mjs OUT scrap waves` with a player, `online2.mjs OUT` with a friend.
+- **Models for the low picture** are the same ones again in a fifth to a tenth of the triangles: `node tools/kickplate/lite.mjs` after any Blender build (`arms_low`, `gear_low`, `props_<id>_low`, `folk_low`, and the surfaces at half size in `low/`). Soldiers are drawn in two pieces instead of nine (`folk.low.ts`), common sounds are drawn once and played back, a shot-up wall is built again a few times a second, and new light is worked in over several frames. `tools/kickplate/book.mjs [load|fight|gpu] [--mode scrap] [--profile]` measures it with the processor slowed six times: a siege firefight went from 23 to 59 frames a second on 2026-12-22, and what is fetched from 12.2 MB to 5.8.
 - **Tools**: `*.test.mjs` for the walls, bodies, light and paths; `play.mjs OUT [attack hold down walls]` every mechanic checked and photographed, `live.mjs OUT 70` real clicks and keys with frame times, `cost.mjs` what each setting costs, `look.mjs` pictures from chosen spots, `hero.mjs` the card, `pack.mjs` after changing a building.
 
 ## Tracksmith
@@ -1512,10 +1514,16 @@ Each wheel has its own weight between the suspension and the give of its tyre, s
 the steering block in `CarSim.step`) only turn the wheel to the angle a bend settles at and wind it back when the tail comes round. `physics.mjs feel`
 measures what a driver notices by arrow keys (hunting, lift-off, power, flicks, mashed keys). The frame takes whole steps that end at the picture: never
 go back to a fixed step with a leftover, it judders.
-Handling (Settings): **Drift**, the default (`drifter()` in `sim.ts`: grips until the handbrake, or wheel and foot held together, let it go, then holds its angle;
-`physics.mjs drift`), or **Real car**, below. Rivals always drive the real one. Hitboxes (`hits.ts`) are outlines cut from each model at the height of a car, worked out
+Handling (Settings): **Drift**, the default (`drifter()` in `sim.ts`: grips until the handbrake, wheel and foot held together, a kick of the
+throttle or a flick from side to side lets it go, then holds its angle. Nothing but the tyres holds it: `CarSim.balance` turns the front wheels to the force that keeps the nose where it is
+wanted, the foot keeps the rear tyres spinning, and the engine has a real clutch that opens with the handbrake. Never add a turning force to the body; `physics.mjs drift`), or **Real car**, below. Rivals always drive the real one. Hitboxes (`hits.ts`) are outlines cut from each model at the height of a car, worked out
 beforehand: after changing a model run `node tools/passo/hits.mjs bake`, then `hits.mjs` to compare them with the models. Damage (`damage.ts`) crushes the car's own mesh
-where it was hit, takes off bumpers and mirrors, cracks the windscreen; it is for the eye only and does not slow the car.
+where it was hit, takes off bumpers and mirrors, cracks the windscreen. `hurt.ts` is what it does to the driving (bent wheels pull and
+grip less, a hard blow on a wheel lets the tyre down, a pushed-in nose loses water until the engine overheats, the engine's end costs power); `physics.mjs hurt` checks that it can always
+still be driven. Settings > Crash damage turns that part off; R mends everything.
+Light: tyre smoke, steam and dust are volumes worked out by `smoke.py` and lit in `fx.ts`; the crowd (`blender/crowd.py`, Microsoft Rocketbox, MIT) are cards the props shader moves (kind 12);
+`pipeline.ts` also draws a close shadow map for the cars alone, what the paint mirrors (`reflect`, a side a frame), and light in the air (AIR: sun shafts, headlamps in mist). Low leaves the last three out.
+Measure a whole frame (`__pn.film`), not `stage.frame`: the mirroring happens outside it.
 
 The car (`sim.ts`) is tuned to published road tests, not to taste: `node tools/passo/physics.mjs real` compares 0-60, 0-100, stopping and
 skidpad with the 911 Turbo S and DB11; `pad` is the test pad, `road <car> <place|all>` drives laps, `grid.mjs <place|all>` runs whole races.
@@ -1539,6 +1547,14 @@ draws a frame (solids, then the wet road reading them for its reflections, spray
 The car (`sim.ts`) is one rigid body on four springs and dampers; each wheel spins on its own and shares one grip budget between turning and pulling.
 Lean, dive, wheelspin, lock-up, slides, jumps and rolls come out of that: tune `SPECS`, not effects. The steering asks for tyre slip, not an angle, so
 full lock never just scrubs. `assist` is 1 (full), .5 (lets it slide) or 0. Run `physics.mjs` after any change to it or to the road's shape in `world.ts`.
+
+**Low is a way of drawing of its own** (`lean.ts`; Chromebooks, machines with four cores or fewer, and any that had to be let down to Low before). Everything is drawn once, straight
+onto the screen: no picture in high range, no history, bloom, shadow map or reflection pass. Each surface has a short shader (`leanfs.ts`, given to `mat()` as `lvs`/`lfs`; a surface without
+one uses its full shader with the lens put on the end), light and haze are worked out at the corners, noise comes from a 64-dot picture, cars stand on soft cards (`shade.ts`), far land is
+one coarse sheet, and small pictures come from `public/passo/lite` (**run `python3 tools/passo/lite.py` after changing a ground, bark, leaf, smoke or sky picture**). The choice is made as
+the page loads, so changing to or from Low in Settings loads it again. `ladder()` in main.ts looks at who is late: the graphics (fewer dots) or the processor (woods and trackside end sooner).
+`?lean=1`/`?lean=0` forces it, `?chromebook=1` plays as a Chromebook. `node tools/passo/cb.mjs gpu|cpu|load spa,passo` measures it, `slow.mjs passo 20` runs a race on a processor six times slower.
+A new surface needs a look on Low too. Aim: about 2 ms of graphics a frame on an M1.
 
 Checks: `node tools/passo/view.mjs "q=high&auto=1&view=1" out.jpg '[["js", ms]]'` (pictures), `node tools/passo/live.mjs` (the live site), `node tools/passo/physics.mjs [pad|road] [car]` (the car alone, in
 plain Node: 0-60, stopping, cornering, slides, jumps, then every route), `node tools/passo/drive.mjs race 0,1` (races in the real game, to the flag), `node tools/passo/perf.mjs`. URL: `?go=roam&s=1500`, `?go=salita`, `?look=notte`, `?q=low`, `?auto=1`.

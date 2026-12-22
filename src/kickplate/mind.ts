@@ -66,7 +66,7 @@ export class Mind {
   }
 
   reset() {
-    this.known = this.target = this.goal = this.post = null;
+    this.known = this.target = this.goal = this.post = this.climb = this.hunt = null;
     this.path = [];
     this.pi = 0;
     this.chores = [];
@@ -79,7 +79,7 @@ export class Mind {
     this.tossT = 4 + this.m.rnd() * 14;
     this.thinkT = this.lookT = this.restT = this.stuck = this.seenT = this.holdT = 0;
     this.look = { yaw: this.a.yaw, pitch: 0 };
-    this.waitT = this.m.rnd() * 10;
+    this.waitT = this.m.mode === 'siege' ? this.m.rnd() * 10 : 0;
   }
   get busy() { return !!this.target || this.path.length > 1; }
 
@@ -123,9 +123,9 @@ export class Mind {
     if (a.rope) { this.stuck = 0; if (this.target) { m.swing(a, 0, 0, dt); if ((this.ropeT += dt) > 15) { m.letGo(a); this.ropeT = 0; this.path = []; } } return; }
     m.walk(a, wx, wz, dt);
     // about the same spot for a good while with things to do: whatever it was waiting for is not coming
-    if (m.phase === 'live' && m.attacks(a) && m.drill.on < 0 && !a.job && !this.target) {
+    if (m.phase === 'live' && (m.attacks(a) || m.mode === 'scrap') && m.drill.on < 0 && !a.job && !this.target) {
       if (dist(this.spot, a.b) > 1.5) { this.spot = { x: a.b.x, y: a.b.y, z: a.b.z }; this.spotT = 0; }
-      else if ((this.spotT += dt) > (spent0(m) < 60 ? 22 : 13)) { this.spotT = 0; this.cut = null; this.cutTried = true; this.sweep = []; this.holdT = 99; this.path = []; this.goal = null; this.hide = null; this.nudge = m.time + 1; }
+      else if ((this.spotT += dt) > (spent0(m) < 60 ? 22 : 13)) { this.spotT = 0; this.cut = null; this.cutTried = true; this.sweep = []; this.holdT = 99; this.path = []; this.goal = null; this.hide = this.post = null; this.nudge = m.time + 1; }
       if (m.time < this.nudge) { wx = Math.sin(a.id + m.time); wz = Math.cos(a.id * 2 + m.time); m.walk(a, wx, wz, dt); return; }
     }
     // meant to move and has not: go another way
@@ -322,7 +322,29 @@ export class Mind {
     const puck = a.gad === 'puck' && m.things.find((t) => t.what === 'puck' && t.id === a.id && !t.v);
     if (puck && m.actors.some((f) => f.team !== a.team && m.up(f) && dist(f.b, puck.p) < 2.2)) m.gadUse(a)?.go();
     if (m.time > this.tossT && this.known && m.time - this.known.t < 3 && a.gads > 0 && ['frag', 'frag2', 'puck'].includes(a.gad) && !(puck) && this.toss(dt, this.known.p, 'gad')) return [0, 0];
+    // (in a wave most of them come for whoever is inside; once it has gone on a while, all of them do)
+    if (m.mode === 'scrap' || (m.mode === 'hold' && m.drill.on < 0 && !/^(set|raise)/.test(a.job?.what ?? '') && (m.attacks(a) ? a.id % 3 > 0 || m.waveT > 55 || m.left < 4 : m.phase === 'live' && m.waveT > 40 && m.left < 4 && (a.id % 2 > 0 || m.waveT > 75)))) return this.brawl(dt);
     return m.attacks(a) ? this.breakIn(dt) : this.holdOn(dt);
+  }
+
+  private hunt: { n: Node; t: number } | null = null;
+  /** no plan at all: after whoever was last seen or heard, or a power-up, or somewhere else */
+  private brawl(dt: number): [number, number] {
+    const { a, m } = this, k = this.known && m.time - this.known.t < 7 ? this.known : null;
+    if (k && dist(k.p, a.b) > 2.2) {
+      // (whoever it is moves about: go where they were for a moment before thinking again, or two of them only ever dither)
+      if (!this.hunt || m.time > this.hunt.t || this.near(this.hunt.n, 0.7)) { const n = m.nav.nearest(k.p, 1.6); this.hunt = n && { n, t: m.time + 2.6 }; }
+      if (this.hunt) return this.go(this.hunt.n, dist(k.p, a.b) > 9);
+    }
+    if (k) this.known = null;
+    if (!this.post || this.near(this.post, 0.7) || (this.sweptT += dt) > 14) {
+      this.sweptT = 0;
+      const q = m.picks.filter((e) => dist(e.p, a.b) < 14).sort((p, e) => dist(p.p, a.b) - dist(e.p, a.b))[0], foes = m.actors.filter((f) => f.team !== a.team && f.alive), f = foes[Math.floor(m.rnd() * foes.length)];
+      // (drawn towards where the others are, not told where)
+      this.post = q && m.rnd() < 0.6 ? m.nav.nearest(q.p, 1) : f && m.rnd() < 0.65 ? m.nav.nearest({ x: f.b.x + (m.rnd() - 0.5) * 8, y: f.b.y, z: f.b.z + (m.rnd() - 0.5) * 8 }, 1.6) : m.nav.nodes[Math.floor(m.rnd() * m.nav.nodes.length)];
+      if (this.post?.low || (this.post && m.blocked(this.post))) this.post = null;
+    }
+    return this.post ? this.go(this.post, true) : [0, 0];
   }
 
   private holdOn(dt: number): [number, number] {
@@ -355,7 +377,7 @@ export class Mind {
     if (person(a.who).tool === 'patch' && m.toolUse(a) && !(this.known && m.time - this.known.t < 5)) { m.work(a, m.toolUse(a), dt); return [0, 0]; }
     // heard or been told of someone near: the bold go and see, the rest watch that way
     const k = this.known && m.time - this.known.t < 6 ? this.known : null;
-    if (k && this.nerve > 0.72 && dist(k.p, a.b) < 11 && m.phase === 'live' && m.clock < TIME.live - 20) return this.go(m.nav.nearest(k.p, 1.2), false);
+    if (k && this.nerve > 0.72 && dist(k.p, a.b) < 11 && m.phase === 'live' && m.spent() > 20) return this.go(m.nav.nearest(k.p, 1.2), false);
     this.post ??= this.pickPost();
     if (this.post && !this.near(this.post, 0.4)) return this.go(this.post, m.phase === 'prep');
     a.crouch = this.nerve < 0.55;
@@ -434,7 +456,7 @@ export class Mind {
 
   private breakIn(dt: number): [number, number] {
     const { a, m } = this;
-    const mates = m.actors.filter((q) => q !== a && q.team === a.team && m.up(q)), left = m.actors.filter((q) => q.team !== a.team && m.up(q)).length, spent = TIME.live - m.clock;
+    const mates = m.actors.filter((q) => q !== a && q.team === a.team && m.up(q)), left = m.actors.filter((q) => q.team !== a.team && m.up(q)).length, spent = m.spent();
     const quiet = (secs: number, r: number) => !(this.known && m.time - this.known.t < secs && dist(this.known.p, a.b) < r);
     if ((this.waitT -= dt) > 0) { this.watch(dt); return [0, 0]; }
     // it is running: in the rooms round it, looking at the ways in
@@ -634,7 +656,7 @@ export class Mind {
       if (Math.abs(wrap(this.look.yaw - a.yaw)) > 0.2) return [0, 0];
       const j = m.uses(a);
       if (j?.what === 'rope') m.work(a, j, dt); else if (j) { m.hook(a); }
-      if (!a.rope && (this.ropeT += dt) > 3) { this.ropeT = 0; this.path = []; this.goal = null; }
+      if (!a.rope && (this.ropeT += dt) > 3) { this.ropeT = 0; this.path = []; this.goal = this.climb = a.job = null; }
       return [0, 0];
     }
     this.ropeT += dt;
@@ -726,4 +748,4 @@ function contact(m: Match, p: V3) {
   const r = roomAt(m.s.b.rooms, p.x, p.y, p.z);
   return r ? `${r.label}, one!` : 'Outside, one!';
 }
-const spent0 = (m: Match) => TIME.live - m.clock;
+const spent0 = (m: Match) => m.spent();

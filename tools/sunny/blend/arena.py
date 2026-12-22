@@ -1,4 +1,4 @@
-"""What Sunny Side Down's arenas are built of: the same few pieces (a cell is 2 by 2, a storey 3 high) in four materials, and what stands
+"""What Sunny Side Down's arenas are built of: the same few pieces (a cell is 2 by 2, a storey 3 high) in six materials, and what stands
 outside the walls. A wall is one side of a cell, facing -y; what is solid about it the game works out for itself (src/sunny/maps.ts).
 blender -b -P tools/sunny/blend/arena.py   then: node tools/sunny/nav.mjs"""
 import sys, os; sys.path.insert(0, os.path.dirname(__file__))
@@ -205,8 +205,82 @@ def _(): lathe([(0, -.2), (.5, -.1), (.55, .2), (.2, .4), (.12, 1.2), (0, 1.2)],
 @piece('dock', 'light', True)
 def _(): ball(2.2, '#a2a8a0', sc=(1.3, 1.2, .35), lump=.4, n=10); [cyl(.95 - i * .08, 1.2, [WHITE, RED][i % 2], at=(0, 0, .5 + i * 1.2), r2=.87 - i * .08, n=14, bev=0) for i in range(5)]; cyl(.85, .12, INK, at=(0, 0, 6.5), n=14, bev=0); cyl(.4, .7, '#fff0b8', 'glow', (0, 0, 6.6), n=10, bev=0); lathe([(.6, 7.3), (0, 7.9)], RED, n=12)
 
-# ---- thin walls along an edge, on the side that faces -y -------------------------------------------------------------------------------
 def railcol(h=1.05, t=.4): cbox(2, t, h, (0, -1 + t / 2, 0))
+
+# ---- a fort built after a week of snow -----------------------------------------------------------------------------------------------
+IC, SN = ['#8fcbee', '#a3d7f4', '#7fbfe6', '#b4e1f8'], '#f8fcff'
+def snowy(z=2.9, n=5, seed=0): r = random.Random(seed); [ball(.2 + r.random() * .1, SN, at=(-.86 + i * .43, -.99, z), sc=(1.4, .4, .6), n=8) for i in range(n)]
+def ice(seed=0, top=True): back('#5a9fd0'); courses([2, 2, 2], IC, .05, seed); (snowy(seed=seed) if top else None)
+piece('ice', 'wall')(lambda: ice(1))
+@piece('ice', 'wall2')
+def _(): ice(4); [lathe([(.09 - (i % 3) * .015, 0), (0, -.5 - (i * 7 % 4) * .14)], '#d9f3ff', 'gloss', (-.75 + i * .3, -1.03, 2.86), n=6) for i in range(6)]
+for n, f in zip(('flagA', 'flagB'), flags(lambda: ice(2, False))): piece('ice', n)(f)
+piece('ice', 'cap')(lambda: flat('#d3eaf8', [SN, '#eef8ff', '#f4fbff'], 2, .02))
+piece('ice', 'slab')(lambda: planks(['#c98f5e', '#bd8353', '#d49b69'], '#7a4a2c', 4))
+@piece('ice', 'ramp')
+def _(): steps('#6fb2dd', SN, n=8)
+@piece('ice', 'half')
+def _(): [box(.96, .96, .56, IC[(i + j + k) % 4], at=(-.5 + i, -.5 + j, k * .58), bev=.05, seg=1) for i in range(2) for j in range(2) for k in range(2)]; box(1.96, 1.96, .12, SN, at=(0, 0, 1.12), bev=.05, seg=2); cbox(2, 2, 1.2)
+piece('ice', 'window')(lambda: opening(IC[3], lambda z, h: (box(2, 2, h - .1, IC[0] if z < 1 else IC[1], at=(0, 0, z), bev=.04, seg=1), box(2.02, 2.02, .12, SN, at=(0, 0, z + h - .12), bev=.04, seg=1))))
+@piece('ice', 'pillar')
+def _():
+    cyl(.34, S, '#ffffff', 'gloss', n=16, bev=0)
+    for q in range(2): tube([(math.cos(t * .5 + q * math.pi) * .3, math.sin(t * .5 + q * math.pi) * .3, .15 + t * .115) for t in range(25)], .1, RED, 'gloss', n=6)
+    [cyl(.5, .16, SN, at=(0, 0, z), n=16, bev=.05) for z in (0, S - .16)]; ccyl(.42, S, n=8)
+def gift(c, r):
+    def f(): box(1.5, 1.5, 1.12, c, bev=.04, seg=1); box(1.6, 1.6, .24, c, at=(0, 0, 1.06), bev=.04, seg=1); [box(*q, 1.33, r, bev=.01, seg=1) for q in ((.3, 1.63), (1.63, .3))]; [ball(.24, r, at=(x, 0, 1.44), sc=(1.1, .55, .75), n=10) for x in (-.22, .22)]; cbox(1.55, 1.55, 1.3)
+    return f
+piece('ice', 'crate')(gift('#e2412f', '#ffd23c')); 
+@piece('ice', 'barrel')
+def _(): ball(.72, SN, at=(0, 0, .55), n=16); ball(.5, SN, at=(0, 0, 1.38), n=14); ball(.34, SN, at=(0, 0, 1.98), n=14); [ball(.045, INK, at=(x, -.31, 2.08), n=6) for x in (-.12, .12)]; lathe([(.07, 0), (0, .38)], '#ff8a1c', at=(0, -.3, 1.98), rot=(90, 0, 0), n=7); [ball(.05, INK, at=(0, -.48, z), n=6) for z in (1.3, 1.5)]; tube([(math.cos(i * .6) * .36, math.sin(i * .6) * .36, 1.74) for i in range(11)], .08, RED, n=6); ccyl(.66, 2.0, n=10)
+def fir(h=1., lights=True):
+    cyl(.16, .7, '#7a4a2c', n=7, bev=0)
+    for i, (r, z, u) in enumerate(((1.0, .5, 1.25), (.8, 1.2, 1.1), (.56, 1.85, 1.0))): lathe([(0, z + .1), (r, z), (r * .5, z + u * .52), (0, z + u)], ['#2f8a5a', '#379a66', '#2f8a5a'][i], n=9); lathe([(r * .47, z + u * .56), (r * .3, z + u * .75), (0, z + u + .03)], SN, n=9)
+    if lights: [ball(.075, [RED, MUST, BLUE][i % 3], 'glow', (math.cos(i * 2.1) * r, math.sin(i * 2.1) * r, z), n=6) for i, (r, z) in enumerate([(.93, .62), (.86, .72), (.9, .66), (.74, 1.3), (.7, 1.38), (.72, 1.34), (.5, 1.96), (.46, 2.04)])]; ball(.14, MUST, 'glow', (0, 0, 2.95), n=6)
+@piece('ice', 'deco')
+def _(): fir(); ccyl(.55, 2.2, n=8)
+piece('ice', 'ladder')(lambda: rungs('#ffffff', RED, .06, 8, 'gloss'))
+@piece('ice', 'rail')
+def _(): [box(.94, .4, .82, IC[i], at=(-.5 + i, -.8, 0), bev=.05, seg=1) for i in (0, 1)]; box(2, .46, .2, SN, at=(0, -.8, .82), bev=.07, seg=2); railcol(1.02)
+piece('ice', 'fir', True)(lambda: fir(lights=False))
+@piece('ice', 'hill', True)
+def _(): lathe([(3, 0), (2.3, 1.0), (1.3, 2.5), (.5, 3.7), (0, 4.0)], '#c2dcee', n=9, top=SN)
+@piece('ice', 'cabin', True)
+def _(): box(3, 2.4, 1.7, '#8d5636', bev=0); slab([(-1.8, 0), (1.8, 0), (0, 1.4)], 2.9, SN, at=(0, 1.45, 1.7), rot=(90, 0, 0), bev=.05); box(.5, .5, 1.3, '#a45a4a', at=(.8, .3, 2.1), bev=0); [box(.55, .05, .6, '#ffdf8f', 'glow', (x, -1.21, .7), bev=0) for x in (-.85, .85)]; [box(.05, .55, .6, '#ffdf8f', 'glow', (x, 0, .7), bev=0) for x in (-1.51, 1.51)]; box(.6, .06, 1.1, '#c98f55', at=(0, -1.21, 0), bev=0)
+
+# ---- the moon, which is cheese after all ----------------------------------------------------------------------------------------------
+CH = ['#ffcf4a', '#ffc736', '#ffd65e']
+def hole(x, z, r): cyl(r, .03, '#e09a1c', at=(x, -.985, z), rot=(90, 0, 0), n=14, bev=0); cyl(r * .8, .04, '#b8730f', at=(x + r * .08, -.985, z + r * .08), rot=(90, 0, 0), n=14, bev=0)
+def cheese(h=()): back('#e0a024'); tile(0, .01, 1.99, 2.62, CH[0], .02, .03); tile(0, 2.66, 1.99, .33, '#e2412f', .1, .03, kind='gloss'); [hole(*q) for q in h]
+piece('moon', 'wall')(lambda: cheese(((-.5, 1.9, .3), (.45, 1.1, .4), (-.45, .6, .18))))
+piece('moon', 'wall2')(lambda: cheese(((.5, 2.0, .26), (-.4, 1.35, .46), (.55, .7, .2), (-.1, .4, .13))))
+for n, f in zip(('flagA', 'flagB'), flags(lambda: cheese(((.8, .5, .14),)))): piece('moon', n)(f)
+@piece('moon', 'cap')
+def _(): flat('#eab53a', ['#ffe08a', '#ffdc7c'], 1, .02); [lathe([(r * 1.25, .02), (r, .055), (r * .8, .03), (0, .025)], '#f0bf4c', at=(x, y, 0), n=12) for x, y, r in ((-.4, .35, .34), (.5, -.5, .22))]
+@piece('moon', 'slab')
+def _(): box(2, 2, .12, '#dfe6ee', at=(0, 0, -.12), bev=0); [box(.9, .9, .025, '#f2f6fa', at=(x, y, 0), bev=0) for x in (-.48, .48) for y in (-.48, .48)]; [box(2, .14, .26, '#6b7c94', at=(0, y, -.38), bev=0) for y in (-.8, .8)]; cbox(2, 2, .4, (0, 0, -.4))
+@piece('moon', 'ramp')
+def _(): steps('#8a99ae', '#eef3f8', n=8); [box(4.9, .08, .14, '#ff8a1c', at=(0, s * .98, 1.52), rot=(0, -36.87, 0), bev=0) for s in (-1, 1)]
+@piece('moon', 'half')
+def _(): slab([(-.98, 0), (.98, 0), (.98, 1.2), (-.98, 1.0)], 1.9, CH[2], at=(0, .95, 0), rot=(90, 0, 0), bev=.06); [cyl(r, .03, '#c5851a', at=(x, y, z), rot=(90, 0, 0), n=12, bev=0) for x, y, z, r in ((-.4, -.955, .5, .24), (.45, -.955, .75, .16), (.3, .965, .45, .26), (-.5, .965, .7, .14))]; cbox(2, 2, 1.15)
+piece('moon', 'window')(lambda: opening('#8a99ae', lambda z, h: box(2, 2, h, '#eef3f8' if z < 1 else '#dfe6ee', at=(0, 0, z), bev=.05, seg=1)))
+@piece('moon', 'pillar')
+def _(): cyl(.22, S, '#eef3f8', n=12, bev=0); [cyl(.27, .2, '#ff8a1c', at=(0, 0, z), n=12, bev=0) for z in (.8, 2.0)]; [cyl(.48, .16, '#8a99ae', at=(0, 0, z), n=12, bev=.03) for z in (0, S - .16)]; ccyl(.32, S, n=8)
+@piece('moon', 'crate')
+def _(): box(1.5, 1.5, 1.3, '#eef3f8', bev=.1, seg=2); [box(1.54, .24, 1.0, '#2f86d4', at=(0, 0, .15), bev=.03, seg=1), box(.24, 1.54, 1.0, '#2f86d4', at=(0, 0, .15), bev=.03, seg=1)]; cbox(1.5, 1.5, 1.3)
+@piece('moon', 'barrel')
+def _(): cyl(.6, 1.5, '#ff8a1c', 'gloss', n=16, bev=.12); [cyl(.62, .1, '#eef3f8', at=(0, 0, z), n=16, bev=0) for z in (.35, 1.0)]; cyl(.14, .16, '#6b7c94', at=(0, 0, 1.5), n=8, bev=0); ccyl(.62, 1.6, n=10)
+@piece('moon', 'deco')
+def _(): cyl(.5, .2, '#6b7c94', n=10, bev=.04); cyl(.08, 2.2, '#dfe6ee', n=8, bev=0); lathe([(0, 0), (.6, .16), (.95, .5), (.9, .52), (.55, .22), (0, .08)], '#eef3f8', at=(0, 0, 2.15), rot=(38, 0, 25), n=16); ball(.09, RED, 'glow', (.18, -.38, 2.68), n=7); ccyl(.3, 2.2, n=6)
+piece('moon', 'ladder')(lambda: rungs('#dfe6ee', '#ff8a1c', .045, 8))
+@piece('moon', 'rail')
+def _(): [box(.09, .09, 1.0, '#dfe6ee', at=(x, -.9, 0), bev=0) for x in (-.95, 0, .95)]; box(2, .08, .62, '#eef3f8', at=(0, -.9, .2), bev=0); box(2, .13, .12, '#ff8a1c', at=(0, -.9, .92), bev=0); railcol(1.04, .2)
+@piece('moon', 'lump', True)
+def _(): ball(1, '#f3bd3c', sc=(1.3, 1, .7), lump=.35, n=9)
+@piece('moon', 'rocket', True)
+def _(): lathe([(.0, .5), (.55, .5), (.8, 1.6), (.72, 3.0), (.35, 4.0), (0, 4.4)], '#f7f9fb', 'gloss', n=16); lathe([(.57, 3.35), (.35, 4.0), (0, 4.42)], RED, 'gloss', n=16); cyl(.27, .1, '#2f86d4', 'gloss', (0, -.78, 2.4), (90, 0, 0), n=14); [slab([(.5, 1.7), (1.35, .6), (1.35, 0), (.5, .75)], .1, RED, at=(math.sin(rad(a)) * .05, -math.cos(rad(a)) * .05, 0), rot=(90, 0, a), bev=.01) for a in (0, 120, 240)]
+
+# ---- thin walls along an edge, on the side that faces -y -------------------------------------------------------------------------------
 @piece('sand', 'rail')
 def _(): box(2, .4, .62, SA[0], at=(0, -.8, 0), bev=.03, seg=1); [box(.62, .44, .42, c, at=(x, -.8, .62), bev=.04, seg=1) for x, c in ((-.67, SA[2]), (.33, SA[1]))]; railcol()
 @piece('brick', 'rail')

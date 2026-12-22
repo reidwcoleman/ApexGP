@@ -6,7 +6,7 @@ import { Space } from './space.ts';
 /** The light, worked out off to one side. It keeps its own copy of the building and is told of every blow to it. */
 export type Blow = { panel: number; u: number; v: number; r: number; layers: number; seed: number };
 /** a building to work on ({ plan }), blows to it, or 'reset': whole again. What comes back is marked with the building it is for */
-export type Told = Blow[] | 'reset' | { plan: PlanId };
+export type Told = Blow[] | 'reset' | { plan: PlanId; low?: boolean };
 
 let id: PlanId = 'tannery', s!: Space, l: Light | null = null, dirty = false;
 const queue: Blow[] = [];
@@ -17,7 +17,10 @@ const send = () => {
   for (let i = 0; i < h.length; i++) h[i] = THREE.DataUtils.toHalfFloat(Math.min(60000, l!.sh[i]));
   (postMessage as (m: unknown, t: Transferable[]) => void)({ plan: id, h }, [h.buffer]);
 };
+/** a machine with two slow cores needs the other one for the game: it is told of new light twice a second at most */
+let rest = 60, set = false;
 const work = () => {
+  set = false;
   if (!queue.length) return;
   // (nothing is looked at until something has been broken: the light of the whole building ships with the game)
   if (!l) { l = new Light(s); l.trace(); }
@@ -33,6 +36,7 @@ const work = () => {
 onmessage = (e: MessageEvent<Told>) => {
   if (e.data !== 'reset' && !Array.isArray(e.data)) {
     id = e.data.plan;
+    if (e.data.low) rest = 480;
     s = new Space(build(id));
     l = null;
     dirty = false;
@@ -58,5 +62,5 @@ onmessage = (e: MessageEvent<Told>) => {
   }
   queue.push(...e.data);
   // (blows that come together are worked out together)
-  setTimeout(work, 60);
+  if (!set) { set = true; setTimeout(work, rest); }
 };

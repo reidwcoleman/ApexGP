@@ -1,6 +1,6 @@
 """What grows in Passo Nero's other places, with the same tools and leaf atlas as its own wood (trees.py):
 umbrella pine, cypress, olive, date palm, field oak, poplar, scrub, saguaro, agave, marram.
-blender -b -P tools/passo/blender/plants.py  ->  public/passo/forest/plants.bin / plants.json"""
+blender -b -P tools/passo/blender/plants.py  ->  public/passo/forest/plants.binz / plants.json"""
 import sys, os, math, random, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import trees as T
@@ -69,4 +69,4 @@ add('palm_a', 'tree', 13, 4.2, [palm(4, 9.5, 3.9, l) for l in R3]); add('palm_b'
 add('oak', 'tree', 16, 8.0, [broadleaf(11, 16, .17, 7.6, l, limbs=22, low=5) for l in R3]); add('poplar', 'tree', 24, 2.8, [broadleaf(12, 24, .10, 2.7, l, limbs=26) for l in R3]); add('birch', 'tree', 17, 3.6, [broadleaf(13, 17, .22, 3.4, l, limbs=18) for l in R3])
 add('scrub_a', 'bush', 1.7, 1.6, [bush(21, 1.7, 1.5, l) for l in R3]); add('scrub_b', 'bush', 1.1, 1.3, [bush(22, 1.1, 1.2, l) for l in R3]); add('saguaro_a', 'tree', 6.4, 1.3, [saguaro(1, 6.2, l) for l in R3]); add('saguaro_b', 'tree', 4.8, 1.1, [saguaro(4, 4.6, l) for l in R3])
 add('agave', 'low', .9, .9, [agave(1, .85, 13), agave(1, .9, 7)]); add('marram_a', 'low', .9, .6, [tuft(31, .95, 5, (12, 13), .22), tuft(31, 1.0, 2, (13,), .2)]); add('marram_b', 'low', .6, .5, [tuft(32, .62, 4, (13, 12), .25), tuft(32, .66, 2, (12,), .2)])
-open(f'{OUT}/plants.bin', 'wb').write(blob); json.dump(P, open(f'{OUT}/plants.json', 'w'), separators=(',', ':')); print('plants', len(blob) // 1024, 'KB')
+open(f'{OUT}/plants.binz', 'wb').write(__import__('gzip').compress(bytes(blob), 9, mtime=0)); json.dump(P, open(f'{OUT}/plants.json', 'w'), separators=(',', ':')); print('plants', len(blob) // 1024, 'KB')

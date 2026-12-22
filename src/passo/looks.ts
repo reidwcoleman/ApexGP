@@ -3,6 +3,7 @@ import SKIES from './skies.json';
 import { U } from './lit';
 import type { Pipeline } from './pipeline';
 import type { Fx } from './fx';
+import { LEAN } from './lean';
 /** weather and hour, as light: numbers a photographer would argue about */
 type C = [string | number[], number];
 export interface Look { id: string; name: string; sub: string; /** the photographed sky and how bright it is */ sky: string; sk: number; flood?: number; el: number; az: number; sun: C; zen: C; hor: C; gnd: C; fog: C; fd: number; cloud: number; wet: number; rain: number; night: number; ex: number; sat: number; lift: [number, number, number]; gain: [number, number, number]; mist: number; vig: number }
@@ -26,5 +27,5 @@ export const LOOKS: Look[] = [
 ];
 const set = (u: { value: THREE.Color }, [c, k]: C) => (typeof c === 'string' ? u.value.set(c) : u.value.setRGB(c[0], c[1], c[2])).multiplyScalar(k);
 export function applyLook(l: Look, p: Pipeline, fx: Fx, shadows: boolean) {
-  const e = l.el * Math.PI / 180, a = l.az * Math.PI / 180; U.uSunD.value.set(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)).normalize(); set(U.uSunC, l.sun); set(U.uSkyZ, l.zen); set(U.uSkyH, l.hor); set(U.uGnd, l.gnd); set(U.uFogC, l.fog); U.uFog.value.set(l.fd, .010, 0, 0); { const q = S[l.sky]; U.uCloudK.value.set(l.cloud, l.sk, q.u - ((Math.PI / 2 - a) / (2 * Math.PI) + .5), ['clear', 'desert', 'cumulus'].includes(l.sky) && !l.flood ? 1 : 0); } U.uFlood.value = l.flood ?? 0; U.uWet.value = l.wet; U.uRain.value = l.rain; U.uNight.value = l.night; U.uShOn.value = shadows && l.sun[1] > .6 ? 1 : 0; p.exposure = l.ex; p.grade.sat = l.sat; p.grade.lift.set(...l.lift); p.grade.gain.set(...l.gain); p.grade.vig = l.vig; fx.u.uMist.value = l.mist; fx.mist.visible = l.mist > .02;
+  const e = l.el * Math.PI / 180, a = l.az * Math.PI / 180; U.uSunD.value.set(Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)).normalize(); set(U.uSunC, l.sun); set(U.uSkyZ, l.zen); set(U.uSkyH, l.hor); set(U.uGnd, l.gnd); set(U.uFogC, l.fog); U.uFog.value.set(l.fd, .010, 0, 0); { const q = S[l.sky]; U.uCloudK.value.set(l.cloud, l.sk, q.u - ((Math.PI / 2 - a) / (2 * Math.PI) + .5), ['clear', 'desert', 'cumulus'].includes(l.sky) && !l.flood ? 1 : 0); } U.uFlood.value = l.flood ?? 0; U.uWet.value = l.wet; U.uRain.value = l.rain; U.uNight.value = l.night; U.uShOn.value = shadows && l.sun[1] > .6 ? 1 : 0; p.exposure = l.ex; p.grade.sat = l.sat; p.grade.lift.set(...l.lift); p.grade.gain.set(...l.gain); p.grade.vig = l.vig; p.air = [l.sun[1] > .6 ? Math.min(.012, l.fd * 1.1 + .0006 + l.mist * .0022) : 0, l.night > .3 && !l.flood ? .0010 + .0016 * l.mist + .0010 * l.rain : 0, 85]; fx.u.uMist.value = l.mist; fx.mist.visible = !LEAN && l.mist > .02;
 }

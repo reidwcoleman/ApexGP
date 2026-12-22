@@ -69,6 +69,8 @@ const POSE: Record<string, Pose> = {
 for (let i = 0; i < 8; i++) { POSE[`run${i}`] = run(i); POSE[`carry${i}`] = run(i, true); POSE[`stiff${i}`] = run(i, true, true); }
 
 export const SW = 44, SH = 40, FOOT = 34, MIDX = 21;
+/** how big the people are drawn: small, as in the game this follows */
+export const SK = 0.74;
 /** pixels as colours, plus which part painted them, so parts can be edged against each other */
 class Pix {
   c: (string | null)[] = new Array(SW * SH).fill(null); part = new Int8Array(SW * SH); n = 0;
@@ -97,43 +99,43 @@ const hash = (x: number, y: number) => { let n = (x * 374761393 + y * 668265263)
 
 export interface Look { tone: number; num: number; build: Build; /** 0 player; 1 coach in a cap; 2 official in stripes */ kind?: 0 | 1 | 2 }
 function figure(kit: Kit, k: Look, pose: Pose, mud: number): HTMLCanvasElement {
-  const P = new Pix(), b = B[k.build], rot = pose.rot ?? 0, hip: V = [MIDX - Math.sin(rot) * 1, FOOT - pose.hip], tl = pose.lean + rot, kind = k.kind ?? 0;
+  const P = new Pix(), tx = (q: V): V => [MIDX + (q[0] - MIDX) * SK, FOOT + (q[1] - FOOT) * SK], L = (a: V, c: V, r0: number, r1: number, t: Ramp, e = true): void => P.limb(tx(a), tx(c), Math.max(0.6, r0 * SK), Math.max(0.55, r1 * SK), t, e), b = B[k.build], rot = pose.rot ?? 0, hip: V = [MIDX - Math.sin(rot) * 1, FOOT - pose.hip], tl = pose.lean + rot, kind = k.kind ?? 0;
   const up = (d: number, side = 0): V => [hip[0] + Math.sin(tl) * d + Math.cos(tl) * side, hip[1] - Math.cos(tl) * d + Math.sin(tl) * side];
   const skin = SKIN[k.tone] as unknown as Ramp, jer = kind === 1 ? ramp(kit.helm) : kind === 2 ? ramp('#f2f0ea') : ramp(kit.jersey), pant = kind ? ramp(kind === 2 ? '#efece2' : '#4a4038') : ramp(kit.pants), sock = kind ? pant : ramp(kit.sock), shoe: Ramp = ['#5b5368', '#322b3c', '#1d1726'], glove = kind ? skin : ramp(mix(kit.stripe, '#ffffff', 0.25));
   const far = (r: Ramp): Ramp => [r[1], mix(r[1], r[2], 0.6), mix(r[2], INK, 0.25)];
   const T = 4.9, S = 4.7, leg = (i: 0 | 1, sh: (r: Ramp) => Ramp) => {
     const root: V = [hip[0] + (i ? -0.9 : 0.9) * Math.cos(tl), hip[1] + 0.4], kn = step(root, pose.legs[i][0], T, rot), ft = step(kn, pose.legs[i][1], S, rot);
-    P.limb(root, kn, b.leg + 0.55, b.leg + 0.1, sh(pant)); P.limb(kn, ft, b.leg - 0.05, b.leg - 0.45, sh(sock), false);
-    const fa = pose.legs[i][1] - rot, toe: V = [ft[0] + Math.cos(fa) * 2.1, ft[1] - Math.sin(fa) * 2.1 + 0.2]; P.limb([ft[0], ft[1] + 0.3], toe, 1.15, 0.9, sh(shoe), false);
+    L(root, kn, b.leg + 0.55, b.leg + 0.1, sh(pant)); L(kn, ft, b.leg - 0.05, b.leg - 0.45, sh(sock), false);
+    const fa = pose.legs[i][1] - rot, toe: V = [ft[0] + Math.cos(fa) * 2.1, ft[1] - Math.sin(fa) * 2.1 + 0.2]; L([ft[0], ft[1] + 0.3], toe, 1.15, 0.9, sh(shoe), false);
   };
   const sh0 = up(b.tor - 1.2), U = 4.3, A = 4.2;
   const arm = (i: 0 | 1, sh: (r: Ramp) => Ramp) => {
     const root: V = [sh0[0] + (i ? 1.5 : -1.6) * Math.cos(tl), sh0[1] + (i ? 1.5 : -1.6) * Math.sin(tl) + 0.4], el = step(root, pose.arms[i][0], U, rot), hd = step(el, pose.arms[i][1], A, rot);
-    P.limb(el, hd, b.arm, b.arm - 0.25, sh(skin)); P.limb(root, [root[0] + (el[0] - root[0]) * 0.8, root[1] + (el[1] - root[1]) * 0.8], b.arm + 0.75, b.arm + 0.35, sh(jer)); P.limb(hd, [hd[0] + 0.01, hd[1]], b.arm + 0.05, b.arm, sh(glove), false); return hd;
+    L(el, hd, b.arm, b.arm - 0.25, sh(skin)); L(root, [root[0] + (el[0] - root[0]) * 0.8, root[1] + (el[1] - root[1]) * 0.8], b.arm + 0.75, b.arm + 0.35, sh(jer)); L(hd, [hd[0] + 0.01, hd[1]], b.arm + 0.05, b.arm, sh(glove), false); return hd;
   };
-  const ball = (at: V, ang = 0) => { P.n++; for (let y = -3; y <= 3; y++) for (let x = -4; x <= 4; x++) { const u = x * Math.cos(ang) + y * Math.sin(ang), v = -x * Math.sin(ang) + y * Math.cos(ang), d = (u * u) / 12.5 + (v * v) / 4.4; const X = Math.round(at[0] - 0.5) + x, Y = Math.round(at[1] - 0.5) + y; if (d <= 1) P.put(X, Y, Math.abs(v) < 0.6 && Math.abs(u) < 1.6 ? '#f7ecd8' : v < -0.4 ? '#c87a42' : '#8f4a22'); else if (d <= 1.75 && P.has(X, Y)) P.put(X, Y, '#3a1c12'); } };
+  const ball = (at0: V, ang = 0) => { P.n++; const at = tx(at0), bs = 0.82; for (let y = -3; y <= 3; y++) for (let x = -4; x <= 4; x++) { const u = (x * Math.cos(ang) + y * Math.sin(ang)) / bs, v = (-x * Math.sin(ang) + y * Math.cos(ang)) / bs, d = (u * u) / 12.5 + (v * v) / 4.4; const X = Math.round(at[0] - 0.5) + x, Y = Math.round(at[1] - 0.5) + y; if (d <= 1) P.put(X, Y, Math.abs(v) < 0.6 && Math.abs(u) < 1.6 ? '#f7ecd8' : v < -0.4 ? '#c87a42' : '#8f4a22'); else if (d <= 1.75 && P.has(X, Y)) P.put(X, Y, '#3a1c12'); } };
   const lo = (i: 0 | 1) => { const el = step([sh0[0] + (i ? 1.5 : -1.6), sh0[1]], pose.arms[i][0], U, rot); return step(el, pose.arms[i][1], A + 1.6, rot); };
 
   arm(1, far); leg(1, far);
   // the trunk: trousers, belt, jersey, then pads over the shoulders
-  P.limb(up(-0.2), up(1.2), b.waist * 0.82, b.waist * 0.8, pant, false);
+  L(up(-0.2), up(1.2), b.waist * 0.82, b.waist * 0.8, pant, false);
   leg(0, (r) => r);
   const n: V = [Math.cos(tl) * 0.75, -0.75];
-  P.quad([up(0.9, -b.waist), up(b.tor, -b.sh + 0.7), up(b.tor, b.sh - 0.7), up(0.9, b.waist + b.belly)], jer, n[0], n[1]);
-  if (!kind) for (let s = -b.waist + 0.5; s <= b.waist + b.belly - 0.5; s += 0.7) { const q = up(0.9, s); P.put(Math.floor(q[0]), Math.floor(q[1]), mix(kit.stripe, INK, 0.25)); }
-  P.limb(up(b.tor - 0.9, -b.sh + 1.9), up(b.tor - 0.9, b.sh - 1.9), 2.15, 2.15, jer, false);
-  if (kind === 2) for (let s = -5; s <= 5; s += 2) for (let d = 1.4; d < b.tor + 1; d += 0.5) { const q = up(d, s); if (P.has(Math.floor(q[0]), Math.floor(q[1]))) P.put(Math.floor(q[0]), Math.floor(q[1]), '#26202f'); }
+  P.quad([up(0.9, -b.waist), up(b.tor, -b.sh + 0.7), up(b.tor, b.sh - 0.7), up(0.9, b.waist + b.belly)].map(tx), jer, n[0], n[1]);
+  if (!kind) for (let s = -b.waist + 0.5; s <= b.waist + b.belly - 0.5; s += 0.7) { const q = tx(up(0.9, s)); P.put(Math.floor(q[0]), Math.floor(q[1]), mix(kit.stripe, INK, 0.25)); }
+  L(up(b.tor - 0.9, -b.sh + 1.9), up(b.tor - 0.9, b.sh - 1.9), 2.15, 2.15, jer, false);
+  if (kind === 2) for (let s = -5; s <= 5; s += 2) for (let d = 1.4; d < b.tor + 1; d += 0.5) { const q = tx(up(d, s)); if (P.has(Math.floor(q[0]), Math.floor(q[1]))) P.put(Math.floor(q[0]), Math.floor(q[1]), '#26202f'); }
   if (!kind) {
     // sleeve bar and number
     const tr = ramp(kit.trim);
-    if (Math.abs(rot) < 0.4 && tl < 0.75) { const t = String(k.num), o = up(b.tor * 0.52, t.length > 1 ? -0.6 : 0.4), x0 = Math.round(o[0] - (t.length > 1 ? 3.5 : 1.5)), y0 = Math.round(o[1] - 2.2); [...t].forEach((ch, i) => { for (let q = 0; q < 15; q++) if (NUM[ch][q] === '1') { const x = x0 + i * 4 + (q % 3), y = y0 + ((q / 3) | 0); if (P.has(x, y)) P.put(x, y, tr[1]); } }); }
+    if (SK > 0.9 && Math.abs(rot) < 0.4 && tl < 0.75) { const t = String(k.num), o = up(b.tor * 0.52, t.length > 1 ? -0.6 : 0.4), x0 = Math.round(o[0] - (t.length > 1 ? 3.5 : 1.5)), y0 = Math.round(o[1] - 2.2); [...t].forEach((ch, i) => { for (let q = 0; q < 15; q++) if (NUM[ch][q] === '1') { const x = x0 + i * 4 + (q % 3), y = y0 + ((q / 3) | 0); if (P.has(x, y)) P.put(x, y, tr[1]); } }); }
   }
   if (pose.ball === 'far') ball(lo(1));
   // the head: a helmet with a shell, a stripe, a face and a cage; or a cap and hair
   const ht = tl * 0.55 - (pose.head ?? 0) * 0.5 + rot * 0.35, neck = up(b.tor + 0.6, 0.5), hc: V = [neck[0] + Math.sin(tl) * 3.4 + 0.5, neck[1] - Math.cos(tl) * 3.4]; P.n++;
-  const hel = ramp(kit.helm), str = ramp(kit.stripe), cage = mix(kit.stripe, '#e9e6f0', 0.7), cs = Math.cos(ht), sn = Math.sin(ht);
+  const hp = tx(hc), hel = ramp(kit.helm), str = ramp(kit.stripe), cage = mix(kit.stripe, '#e9e6f0', 0.7), cs = Math.cos(ht), sn = Math.sin(ht);
   for (let y = -8; y <= 8; y++) for (let x = -8; x <= 9; x++) {
-    const X = Math.floor(hc[0]) + x, Y = Math.floor(hc[1]) + y, rx = X + 0.5 - hc[0], ry = Y + 0.5 - hc[1], u = rx * cs + ry * sn, v = -rx * sn + ry * cs, d = (u * u) / 29 + (v * v) / 25;
+    const X = Math.floor(hp[0]) + x, Y = Math.floor(hp[1]) + y, rx = (X + 0.5 - hp[0]) / SK, ry = (Y + 0.5 - hp[1]) / SK, u = rx * cs + ry * sn, v = -rx * sn + ry * cs, d = (u * u) / 29 + (v * v) / 25;
     if (kind) { const dd = (u * u) / 15 + (v * v) / 17; if (dd <= 1) P.put(X, Y, v < -1.2 ? (kind === 2 ? '#2b2433' : hel[v < -2.8 ? 0 : 1]) : u > 0.6 ? skin[v > 2 ? 1 : 0] : u > -2 ? skin[1] : '#3a2a22'); else if (v > -1.8 && v < -0.6 && u > 0 && u < 6) P.put(X, Y, kind === 2 ? '#17111f' : hel[2]); else if (dd < 1.5 && P.has(X, Y)) P.put(X, Y, INK); if (Math.abs(u - 2.4) < 0.5 && Math.abs(v - 0.3) < 0.5) P.put(X, Y, INK); continue; }
     if (d <= 1) {
       const open = u > 1.5 && v > -1.1 && v < 4.2, s = (u * 0.5 - v * 0.9) / 5;
@@ -145,7 +147,7 @@ function figure(kit: Kit, k: Look, pose: Pose, mud: number): HTMLCanvasElement {
     } else if (d <= 1.42 && P.has(X, Y)) P.put(X, Y, INK);
   }
   if (!kind) {
-    const at = (u: number, v: number, c: string) => P.put(Math.floor(hc[0] + u * cs - v * sn), Math.floor(hc[1] + u * sn + v * cs), c);
+    const at = (u: number, v: number, c: string) => P.put(Math.floor(hp[0] + (u * cs - v * sn) * SK), Math.floor(hp[1] + (u * sn + v * cs) * SK), c);
     at(3.6, 0.2, INK); at(3.6, -0.5, INK); at(-1.8, -3.6, '#ffffff'); at(-2.6, -3.1, hel[0]); at(-0.8, -3.9, hel[0]);
     for (let u = 1.8; u <= 6; u += 0.5) { at(u, 2.1, cage); at(u - 0.2, 4.1, cage); } for (let v = 1.4; v <= 4.2; v += 0.5) at(6, v, cage); at(4, 3.1, cage); at(6, 5, mix(cage, INK, 0.4));
   }

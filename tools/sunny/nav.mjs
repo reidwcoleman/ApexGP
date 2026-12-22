@@ -6,10 +6,9 @@ import { ground } from '../../src/sunny/match.ts';
 import { MAP_IDS } from '../../src/sunny/maps.ts';
 const one = process.argv[2];
 if (!one) {
-  const ok = await Promise.all(MAP_IDS.map((id) => new Promise((r) => spawn(process.execPath, [process.argv[1], id], { stdio: 'inherit' }).on('exit', (c) => r(c === 0)))));
+  const L = [...MAP_IDS], ok = []; await Promise.all(Array.from({ length: 4 }, async () => { for (let id; (id = L.shift()); ) ok.push(await new Promise((r) => spawn(process.execPath, [process.argv[1], id], { stdio: 'inherit' }).on('exit', (c) => r(c === 0)))); }));
   if (ok.includes(false)) process.exit(1);
-  const all = {}; for (const id of MAP_IDS) { const f = `public/sunny/nav_${id}.tmp`; all[id] = JSON.parse(fs.readFileSync(f)); fs.rmSync(f); }
-  fs.writeFileSync('public/sunny/nav.json', JSON.stringify(all)); console.log(Math.round(fs.statSync('public/sunny/nav.json').size / 1024), 'KB of paths'); process.exit(0);
+let kb = 0; for (const id of MAP_IDS) kb += fs.statSync(`public/sunny/nav_${id}.json`).size / 1024; console.log(Math.round(kb), 'KB of paths'); process.exit(0);
 }
 const kit = JSON.parse(fs.readFileSync('public/sunny/kit.json')), o = {}, B = fs.readFileSync('public/sunny/kit.bin'), hl = B.readUInt32LE(0), head = JSON.parse(B.subarray(4, 4 + hl)), P = {};
 for (const [k, h] of Object.entries(head)) { let at = 4 + hl + h.at; const pos = [], nor = []; for (let i = 0; i < h.nv * 3; i++) pos.push(h.lo[i % 3] + (B.readUInt16LE(at + i * 2) / 65535) * (h.hi[i % 3] - h.lo[i % 3])); at += h.nv * 6 + (h.nv % 2 ? 2 : 0) + h.ni * (h.big ? 4 : 2); for (let i = 0; i < h.nv * 3; i++) nor.push((B[at + i] - 128) / 127); P[k] = { pos, nor }; }
@@ -22,4 +21,4 @@ for (const id of [one]) {
   const W = Math.ceil(g.map.w + 4) * 2, H = Math.ceil(g.map.d + 4) * 2; for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = (i + 0.5) / 2 - W / 4, z = (j + 0.5) / 2 - H / 4, inside = g.solid.ray(x, 0.05, z, 0, 1, 0, 1); out.push(inside && inside.d < 0.05 ? 90 : light(g.solid, x, 0, z, 0, 1, 0)); }
   fs.writeFileSync(`public/sunny/light_${id}.bin`, Uint8Array.from(out)); console.log(`${id}: ${g.map.puts.length} pieces, ${g.nav.spots.length} footholds, ${Math.round(out.length / 1024)} KB of light in ${Math.round(performance.now() - t)} ms`);
 }
-fs.writeFileSync(`public/sunny/nav_${one}.tmp`, JSON.stringify(o[one]));
+fs.writeFileSync(`public/sunny/nav_${one}.json`, JSON.stringify(o[one]));

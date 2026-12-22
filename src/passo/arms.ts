@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { get, texture } from './lit';
-import { unzip } from './carmesh';
+import { unzip } from './lit';
+import { LEAN } from './lean';
 
 /**
  * The driver's arms. One modelled arm (tools/passo/blender/arms.py), its mirror for the other side, nineteen joints each. Both are worked out in
@@ -18,7 +19,7 @@ export class Arms {
   /** where the lever is: sideways -1..1 across the gate, fore and aft -1..1; and the way it still has to go */
   lever = { x: -1, y: 0, gear: 0, path: [] as [number, number][] }; private since = 9; /** how long the right hand has been back on the wheel */ private home = 9; private wait = 0; private last = 0; private angV = 0; private was = 0; /** set for one frame when the lever drops into a gear */ clunk = 0; knuckles = [new THREE.Vector3(), new THREE.Vector3()];
   async load() {
-    const [d, bin, c, n] = await Promise.all([get('cars/arms.json').then((r) => r.json()) as Promise<Data>, unzip('cars/arms.binz'), texture('cars/arms_c.webp', { aniso: 8 }), texture('cars/arms_n.webp', { aniso: 8 })]); this.D = d; this.tex = [c, n]; const N = d.v, S = 24, raw = bin.slice(0, N * S), I16 = new Int16Array(raw), P = new Float32Array(N * 3); for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) P[i * 3 + k] = I16[i * 12 + k] / d.s + d.c[k];
+    const [d, bin, c, n] = await Promise.all([get('cars/arms.json').then((r) => r.json()) as Promise<Data>, unzip('cars/arms.binz'), texture('cars/arms_c.webp', { aniso: 8 }), LEAN ? null : texture('cars/arms_n.webp', { aniso: 8 })]); this.D = d; this.tex = n ? [c, n] : [c, c]; const N = d.v, S = 24, raw = bin.slice(0, N * S), I16 = new Int16Array(raw), P = new Float32Array(N * 3); for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) P[i * 3 + k] = I16[i * 12 + k] / d.s + d.c[k];
     const g = this.geo = new THREE.BufferGeometry(), A = new THREE.InterleavedBuffer(I16, 12), B = new THREE.InterleavedBuffer(new Uint16Array(raw), 12), U = new THREE.InterleavedBuffer(new Uint8Array(raw), 24); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('aOct', new THREE.InterleavedBufferAttribute(A, 2, 4, true)); g.setAttribute('aUv', new THREE.InterleavedBufferAttribute(B, 2, 6, true)); g.setAttribute('aJ', new THREE.InterleavedBufferAttribute(U, 4, 16)); g.setAttribute('aW', new THREE.InterleavedBufferAttribute(U, 4, 20, true)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(bin.slice(N * S, N * S + d.i * 2)), 1));
     this.head = d.joints.map((q) => new THREE.Vector3().fromArray(q)); for (const k in d.poses) this.pose[k] = d.poses[k as 'grip'].map((q) => new THREE.Quaternion().fromArray(q)); this.rim.fromArray(d.rim); this.knobM.fromArray(d.knob); const h = this.head; this.handA.copy(h[6]).sub(h[16]).normalize();
     for (const sg of [1, -1]) this.hands.push({ sg, from: new THREE.Matrix4(), at: { on: 'rim', phi: HOME }, to: null, t: 0, T: 1, open: 0, bones: Array.from({ length: J }, () => new THREE.Matrix4()), W: new THREE.Matrix4(), q: Array.from({ length: J }, () => new THREE.Quaternion()), tap: 3 + sg, still: 0, tense: 0 }); this.ready = true;

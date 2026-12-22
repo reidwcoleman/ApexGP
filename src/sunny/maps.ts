@@ -9,10 +9,10 @@ import type { V3 } from './data.ts';
  * Above the ground everything but . stands on a floor of its own, unless there is something solid under it.
  */
 export interface Put { p: string; x: number; z: number; y: number; yaw: number; s: number }
-export type MapId = 'castle' | 'roofs' | 'ruins' | 'docks';
+export type MapId = 'castle' | 'roofs' | 'ruins' | 'docks' | 'frost' | 'moon' | 'alley' | 'bridge';
 /** x and z: the middle of the cell it stands in; dx and dz: towards what it leans on */
 export interface Ladder { x: number; z: number; dx: number; dz: number; y0: number; y1: number }
-export interface Sky { top: string; mid: string; low: string; cloud: string }
+export interface Sky { top: string; mid: string; low: string; cloud: string; /** night: stars instead of a sun */ stars?: boolean }
 export interface MapDef {
   id: MapId; name: string; line: string; theme: string; w: number; d: number; sky: Sky;
   puts: Put[]; /** only to look at, outside the walls */ far: Put[]; solid: number[][]; ladders: Ladder[]; nests: V3[]; tins: V3[]; hots: V3[]; pan: V3;
@@ -166,11 +166,77 @@ const docks = () => {
   p.many(0, 'c', [11, 5], [19, 4], [7, 9], [24, 3]).many(0, 'o', [7, 1], [20, 1], [12, 9], [23, 2], [18, 5]).many(0, 'h', [16, 4], [17, 4], [11, 9], [25, 8]).many(0, 't', [25, 1], [19, 9]).many(0, 'a', [20, 6], [26, 3]).many(0, 'g', [8, 8], [13, 4]).put(1, 15, 8, 'P');
   return p.twin();
 };
+/** four small forts in a ring, joined by bridges, round a tower with a way up on every side */
+const frost = () => {
+  const p = new Plan(24, 24, 5);
+  p.ring(0, 0, 0, 23, 23, 'B').ring(1, 0, 0, 23, 23, 'h');
+  for (const x of [2, 17]) { const L = x === 2; p.ring(0, x, 2, x + 4, 6, 'BnB').many(0, 'B', [L ? 6 : 17, 4]).many(0, '.', [x + 2, 6], [L ? 2 : 21, 4]).fill(1, x, 2, x + 4, 6, '=').ring(1, x, 2, x + 4, 6, 'h=').many(1, '=', [L ? 6 : 17, 4], [L ? 6 : 17, 3], [x + 2, 6]).ladder(0, L ? 7 : 16, 4, L ? '<' : '>').put(0, x + 2, 4, L ? 'a' : 'g'); }
+  p.fill(1, 3, 3, 5, 5, 'B').fill(2, 3, 3, 5, 5, '=').many(2, 'h', [3, 3], [5, 5], [3, 5]).ladder(1, 6, 4, '<').put(2, 4, 4, 'a').put(1, 19, 4, 'c');
+  // the bridges
+  p.fill(1, 7, 3, 16, 3, '=').many(1, 'h', [9, 3], [14, 3]).fill(1, 11, 4, 12, 7, '=').fill(1, 4, 7, 4, 11, '=').fill(1, 19, 7, 19, 11, '=').many(0, 'p', [9, 3], [14, 3], [11, 5], [12, 5], [4, 9], [19, 9]);
+  // the tower
+  p.fill(0, 10, 10, 13, 11, 'B').fill(1, 10, 10, 13, 11, 'B').fill(1, 8, 8, 15, 9, '=').fill(1, 8, 10, 9, 11, '=').fill(1, 14, 10, 15, 11, '=').many(1, 'h', [8, 8], [15, 8]).many(0, 'p', [8, 8], [15, 8], [8, 11], [15, 11]);
+  p.fill(2, 9, 9, 14, 11, '=').ring(2, 9, 9, 14, 14, 'h=h').fill(2, 11, 11, 12, 11, 'B').fill(3, 10, 10, 13, 11, '=').many(3, 'h', [10, 10], [13, 10]).put(3, 11, 11, 'N').many(2, '=', [11, 10], [10, 11]);
+  p.ramp(0, 10, 6, 'v').ramp(0, 13, 6, 'v').ladder(1, 11, 9, 'v').ladder(1, 9, 11, '>').ladder(2, 10, 11, '>').put(1, 14, 9, 'g').put(0, 12, 9, 'P');
+  p.many(0, 'c', [9, 5], [16, 7], [6, 10], [21, 8]).many(0, 'o', [14, 5], [2, 8], [18, 10]).many(0, 'h', [8, 6], [7, 9], [16, 9], [21, 10]).many(0, 't', [9, 1], [14, 1], [1, 11], [22, 1]).many(0, 'a', [12, 2], [2, 10], [17, 8]).put(0, 6, 8, 'N');
+  return p.twin();
+};
+/** two mesas with tunnels, a round of catwalks high over the crater, and a station to hide in */
+const moon = () => {
+  const p = new Plan(26, 22, 5);
+  p.ring(0, 0, 0, 25, 21, 'B').ring(1, 0, 0, 25, 21, 'h');
+  p.fill(0, 3, 3, 8, 7, 'B').fill(0, 3, 5, 8, 5, '.').fill(1, 3, 3, 8, 7, '=').many(1, 'h', [3, 7], [6, 7], [3, 3], [8, 3]).fill(1, 4, 3, 6, 4, 'B').fill(2, 4, 3, 6, 4, '=').many(2, 'h', [4, 3], [4, 4]).ladder(1, 7, 4, '<').ramp(0, 10, 4, '<').ladder(0, 5, 8, '^').put(0, 5, 5, 'a').put(1, 8, 6, '=').put(1, 4, 6, 'c').put(2, 5, 3, 'g');
+  p.fill(0, 17, 2, 22, 4, 'B').fill(1, 17, 2, 22, 4, '=').many(1, 'h', [22, 4], [18, 4]).fill(1, 20, 2, 22, 3, 'B').fill(2, 20, 2, 22, 3, '=').many(2, 'h', [22, 2], [22, 3]).ladder(1, 19, 3, '>').ramp(0, 15, 3, '>').ladder(0, 20, 5, '^').put(2, 21, 2, 'a').put(1, 20, 4, '=');
+  // the station
+  p.ring(0, 18, 7, 23, 10, 'BBn').many(0, '.', [20, 7], [18, 9], [22, 10]).put(0, 18, 8, 'B').fill(1, 18, 7, 23, 10, '=').ring(1, 18, 7, 23, 10, 'h=h').many(1, '=', [18, 8], [18, 9]).ladder(0, 17, 8, '>').put(0, 21, 8, 'N').put(0, 19, 9, 'a').put(1, 21, 9, 'g');
+  // the tower in the middle, and what leads to it up there
+  p.fill(0, 11, 9, 14, 10, 'B').fill(1, 11, 9, 14, 10, 'B').fill(2, 10, 8, 15, 10, '=').ring(2, 10, 8, 15, 13, 'h=h').many(2, '=', [11, 8], [13, 8], [12, 9]).fill(2, 12, 10, 13, 10, 'B').fill(3, 11, 9, 14, 10, '=').many(3, 'h', [11, 9], [14, 9]).put(3, 12, 10, 'N').ladder(0, 12, 8, 'v', 2).ladder(2, 11, 10, '>').put(2, 14, 9, 'a');
+  p.fill(2, 7, 3, 18, 3, '=').fill(2, 18, 2, 19, 2, '=').put(2, 19, 3, '.').fill(2, 11, 4, 11, 7, '=').many(2, 'h', [9, 3], [14, 3]).put(2, 11, 8, '=');
+  for (const k of [0, 1]) p.many(k, 'p', [11, 6], [13, 3], [15, 2].slice(0, 2) as [number, number]);
+  p.many(1, '.', [15, 2]).put(0, 15, 2, '.').many(2, '=', [15, 3]);
+  // lower down, right round
+  p.fill(1, 9, 6, 9, 10, '=').fill(1, 16, 4, 16, 10, '=').many(0, 'p', [9, 9], [16, 7]).many(1, 'h', [9, 8], [16, 6]);
+  p.many(0, 'c', [12, 5], [2, 9], [23, 6]).many(0, 'o', [14, 6], [1, 2], [7, 9]).many(0, 'h', [11, 3], [13, 7], [3, 10], [16, 9]).many(0, 't', [13, 1], [24, 1], [1, 7]).many(0, 'a', [9, 1], [24, 5], [4, 9]).put(0, 14, 8, 'g').put(0, 10, 7, 'P');
+  return p.twin();
+};
+/** small and quick: a roof, a house, and hardly any room between them */
+const alley = () => {
+  const p = new Plan(18, 18, 5);
+  p.ring(0, 0, 0, 17, 17, 'B').ring(1, 0, 0, 17, 17, 'B').ring(2, 0, 0, 17, 17, 'h');
+  p.fill(0, 1, 1, 5, 4, 'B').fill(1, 1, 1, 5, 4, '=').put(1, 5, 1, 'h').fill(1, 1, 1, 3, 3, 'B').fill(2, 1, 1, 3, 3, '=').put(2, 3, 3, 'h').ladder(1, 4, 2, '<').ramp(0, 7, 3, '<').put(2, 2, 2, 'a').put(1, 2, 4, 'g');
+  p.ring(0, 11, 1, 16, 5, 'BBn').many(0, '.', [13, 5], [11, 3]).fill(1, 11, 1, 16, 5, '=').ring(1, 11, 1, 16, 5, 'BnB').many(1, '=', [11, 2], [14, 5]).fill(2, 11, 1, 16, 5, '=').ring(2, 11, 1, 16, 5, 'h=h').many(2, '=', [11, 1], [12, 1]).ramp(0, 15, 4, '^').put(1, 12, 1, 'B').ladder(1, 12, 2, '^').put(0, 12, 4, 'a').put(1, 13, 3, 'N').put(2, 14, 3, 't').put(2, 15, 2, 'g');
+  p.fill(2, 4, 1, 10, 1, '=').fill(1, 6, 2, 10, 2, '=').many(1, 'h', [8, 2]).many(0, 'p', [9, 2]);
+  p.fill(0, 7, 7, 10, 8, 'B').fill(1, 7, 7, 10, 8, '=').many(1, 'h', [10, 7]).fill(1, 8, 8, 9, 8, 'B').fill(2, 8, 8, 9, 8, '=').put(2, 8, 8, 'N').ladder(1, 7, 8, '>').ramp(0, 8, 5, 'v').ladder(0, 6, 8, '>').put(1, 9, 7, 'P');
+  p.fill(1, 3, 5, 3, 8, '=').fill(1, 14, 6, 14, 8, '=').fill(1, 4, 7, 6, 7, '=').fill(1, 11, 7, 13, 7, '=').many(1, 'h', [5, 7], [12, 7]).many(0, 'p', [3, 7], [14, 7]);
+  p.many(0, 'c', [5, 6], [12, 7]).many(0, 'o', [1, 6], [16, 7]).many(0, 'h', [9, 4], [2, 8]).many(0, 't', [9, 1]).many(0, 'a', [16, 8], [6, 1]).put(0, 10, 6, 'g');
+  return p.twin();
+};
+/** a long bridge with two holes in it, a fort at either end, and a valley to cross if one would rather not */
+const bridge = () => {
+  const p = new Plan(32, 16, 5);
+  p.ring(0, 0, 0, 31, 15, 'B').ring(1, 0, 0, 31, 15, 'hB=h');
+  for (const [a, b, c, d] of [[2, 6, 2, 4], [25, 29, 27, 29]]) p.fill(0, a, 4, b, 7, 'B').fill(1, a, 4, b, 7, '=').fill(1, c, 5, d, 7, 'B').fill(2, c, 5, d, 7, '=');
+  p.many(1, 'h', [2, 4], [6, 6], [29, 4], [25, 6]).many(2, 'h', [2, 5], [29, 5], [4, 5], [27, 5]).ladder(1, 5, 6, '<').ladder(1, 26, 6, '>').ramp(0, 8, 5, '<').ramp(0, 23, 5, '>').ladder(0, 4, 3, 'v').ladder(0, 27, 3, 'v').many(2, '=', [4, 6], [27, 6]).put(2, 3, 6, 'a').put(2, 28, 7, 'N');
+  // the bridge
+  p.fill(2, 5, 7, 26, 7, '=').fill(2, 18, 7, 19, 7, '.').many(2, 'h', [7, 7], [13, 7], [24, 7], [16, 7]);
+  for (const c of [9, 15, 21]) p.fill(0, c, 7, c + 1, 7, 'B').fill(1, c, 7, c + 1, 7, 'B');
+  p.ladder(0, 10, 6, 'v', 2).ladder(0, 22, 6, 'v', 2).put(2, 15, 7, 'P').put(2, 12, 7, 'g');
+  // what stands along the north side
+  p.fill(0, 12, 1, 16, 3, 'B').fill(1, 12, 1, 16, 3, '=').many(1, 'h', [12, 3], [16, 1]).ramp(0, 10, 2, '>').ramp(1, 14, 4, 'v').put(2, 14, 6, '=').many(0, 'p', [14, 5]).put(0, 14, 2, '.').put(0, 14, 3, '.').put(0, 14, 1, 'a').put(1, 13, 1, 'a');
+  p.fill(0, 20, 1, 22, 3, 'B').fill(1, 20, 1, 22, 3, '=').fill(1, 21, 1, 22, 2, 'B').fill(2, 21, 1, 22, 2, '=').put(2, 22, 1, 'g').many(1, 'h', [22, 3]).ladder(1, 20, 1, '>').fill(1, 17, 2, 19, 2, '=').ladder(0, 21, 4, '^').put(0, 18, 2, 'p');
+  p.fill(1, 6, 3, 9, 3, '=').fill(1, 6, 4, 6, 4, '=').many(0, 'p', [8, 3]).fill(1, 9, 1, 9, 3, '=').fill(1, 10, 1, 11, 1, '=').many(1, 'h', [7, 3]);
+  p.many(0, 'c', [12, 5], [18, 5], [29, 2], [2, 2]).many(0, 'o', [7, 7], [24, 2], [17, 6]).many(0, 'h', [11, 5], [19, 5], [25, 2], [13, 6]).many(0, 't', [6, 1], [18, 1], [30, 1], [1, 6]).many(0, 'a', [8, 1], [24, 7], [13, 5]).many(0, 'g', [26, 1]).put(0, 18, 7, 'N');
+  return p.twin();
+};
 export const MAPS: Record<MapId, MapDef> = {
   castle: map({ id: 'castle', name: 'Sandcastle', line: 'Walls to walk, towers to climb, and everybody wants the keep.', theme: 'sand', sky: { top: '#2f8fe8', mid: '#7cc4f7', low: '#e9f6ff', cloud: '#ffffff' }, sun: { dir: [0.5, 0.78, 0.38], color: '#fff1d2', power: 3.1, sky: '#fff3dc', ground: '#f0cf96', fill: 1.35 }, fog: '#d9effd' }, castle(), [['palm', 16, 5, 26, 1.6, 2.6], ['shell', 9, 4, 14, 1.4, 3], ['bucket', 3, 8, 14, 5, 7], ['rock', 9, 18, 40, 2, 5]]),
   roofs: map({ id: 'roofs', name: 'Chimney Row', line: 'Up the ladders, over the planks, down through the skylight.', theme: 'brick', sky: { top: '#5a6fd6', mid: '#f3a6a0', low: '#ffe3b0', cloud: '#fff0dc' }, sun: { dir: [-0.62, 0.55, 0.4], color: '#ffd9a0', power: 3.2, sky: '#ece4ff', ground: '#d9ab96', fill: 1.3 }, fog: '#fbd2b4' }, roofs(), [['house', 26, 4, 10, 1.8, 2.6], ['tower', 18, 26, 60, 2.6, 5]]),
   ruins: map({ id: 'ruins', name: 'Lost Temple', line: 'Three ways up the steps and one straight through underneath.', theme: 'ruin', sky: { top: '#2aa3c4', mid: '#8fdcd8', low: '#eafbe6', cloud: '#ffffff' }, sun: { dir: [0.4, 0.8, -0.45], color: '#fff4cf', power: 3.1, sky: '#f0fbec', ground: '#b4cc8c', fill: 1.3 }, fog: '#cdeee0' }, ruins(), [['tree', 44, 3, 18, 1.5, 2.8], ['palm', 16, 4, 12, 1.6, 2.4], ['peak', 11, 46, 80, 4, 8]]),
   docks: map({ id: 'docks', name: 'Crate Harbour', line: 'Containers to hide behind and a crane to rule them from.', theme: 'dock', sky: { top: '#3a86d8', mid: '#9fd0f2', low: '#f4fbff', cloud: '#ffffff' }, sun: { dir: [-0.45, 0.8, -0.38], color: '#fff6e2', power: 3.1, sky: '#eef5ff', ground: '#bcc6ce', fill: 1.3 }, fog: '#d6eaf6' }, docks(), [['ship', 4, 16, 34, 2.4, 3.6], ['buoy', 14, 5, 30, 1.2, 1.8], ['light', 1, 24, 26, 3, 3]]),
+  frost: map({ id: 'frost', name: 'Snowed In', line: 'Four little forts, one tall tower and snowmen in the way.', theme: 'ice', sky: { top: '#3f8fdc', mid: '#a5d8f7', low: '#f3fbff', cloud: '#ffffff' }, sun: { dir: [0.5, 0.62, -0.5], color: '#fff3df', power: 3, sky: '#f1f8ff', ground: '#cfe2f2', fill: 1.3 }, fog: '#e6f4fc' }, frost(), [['fir', 50, 3, 22, 1.5, 3], ['cabin', 5, 9, 15, 1.7, 2.2], ['hill', 13, 40, 74, 5, 10]]),
+  moon: map({ id: 'moon', name: 'Big Cheese', line: 'Catwalks over a crater. It really is made of it.', theme: 'moon', sky: { top: '#0d1236', mid: '#232a68', low: '#4a4f9c', cloud: '#ffffff', stars: true }, sun: { dir: [-0.5, 0.75, 0.42], color: '#fffaf0', power: 3.2, sky: '#dfe4ff', ground: '#e3b04c', fill: 1.45 }, fog: '#3a4088' }, moon(), [['lump', 34, 4, 40, 0.8, 4], ['rocket', 3, 10, 20, 2.4, 3.2]]),
+  alley: map({ id: 'alley', name: 'Back Alley', line: 'Small, quick and hardly any room to miss.', theme: 'brick', sky: { top: '#141b46', mid: '#3a3f86', low: '#a06a9c', cloud: '#ffffff', stars: true }, sun: { dir: [0.45, 0.8, 0.4], color: '#dfe8ff', power: 2.7, sky: '#cdd6ff', ground: '#c59a94', fill: 1.55 }, fog: '#6e5a94' }, alley(), [['house', 20, 3, 8, 1.9, 2.8], ['tower', 18, 22, 56, 2.6, 5]]),
+  bridge: map({ id: 'bridge', name: 'Broken Bridge', line: 'The short way has two holes in it.', theme: 'ruin', sky: { top: '#4a74d8', mid: '#ffc48a', low: '#fff0c4', cloud: '#fff4e2' }, sun: { dir: [-0.7, 0.55, 0.32], color: '#ffe0ac', power: 3.3, sky: '#fff0dc', ground: '#b9b67c', fill: 1.25 }, fog: '#ffe2b4' }, bridge(), [['tree', 50, 3, 20, 1.5, 2.9], ['palm', 12, 4, 12, 1.6, 2.4], ['peak', 12, 44, 80, 4, 9]]),
 };
 export const MAP_IDS = Object.keys(MAPS) as MapId[];
 

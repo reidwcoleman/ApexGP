@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mat, U } from './lit';
+import { LEAN } from './lean';
 import { World, ROAD_W, KERB, LAKE, HALF } from './world';
+import { ROAD_LVS, ROAD_LFS, LAKE_LFS } from './leanfs';
 
 /**
  * Wet asphalt and still water. Drawn after everything solid, reading the frame so far: each pixel sends a ray off the
@@ -29,6 +31,8 @@ const ROAD_FS = /* glsl */ `
 in vec3 vP, vG; in vec4 vR, vK; uniform sampler2DArray uGroundC, uGroundN; uniform float uCan, uTrk, uHalf, uStart, uLen, uFlood; uniform vec3 uKa, uKb, uDust; uniform vec4 uCarO[8]; uniform vec4 uCarA[8]; uniform int uCarN;
 ${SSR}
 float box(vec2 p, vec2 b) { vec2 q = abs(p) - b; return length(max(q, 0.)) + min(max(q.x, q.y), 0.); }
+// black lines left by others: pairs of them, laid down out of a slide or under brakes, each stretch of road its own
+float marks(float d, float s, float line, float amt) { float m = 0.; for (int k = 0; k < 2; k++) { float L = k == 0 ? 41. : 67., c = floor(s / L); for (int j = 0; j < 2; j++) { float id = c - float(j), h = h21(vec2(id, float(k) * 7. + 3.)); if (h > amt) continue; float h2 = h21(vec2(id + 9., 5.)), h3 = h21(vec2(id, 21.)), t = (s - id * L) / (L * (.55 + .9 * h2)); if (t < 0. || t > 1.) continue; float o = d - line - (h3 - .5) * 3.4 - (h2 - .5) * 5. * t * t, w = .10 + .05 * h3, gap = .77 + .06 * h2, e = abs(abs(o) - gap); m = max(m, smoothstep(w + .03, w - .02, e) * smoothstep(0., .12, t) * smoothstep(1., .55, t) * (.45 + .55 * h3) * (.75 + .25 * step(.0, sin(d * 90.)))); } } return m; }
 void main() {
   float d = vR.x, s = vR.y; vec3 T = normalize(vec3(vR.z, 0., vR.w)), Rt = vec3(-T.z, 0., T.x), Ng = normalize(vG); float dc = distance(vP, cameraPosition), a = abs(d);
   vec2 p = vP.xz; float det = 1. - smoothstep(14., 70., dc); vec3 tx = texture(uGroundC, vec3(p * .667, 4.)).rgb, tn = texture(uGroundN, vec3(p * .667, 4.)).xyz; vec3 tx2 = texture(uGroundC, vec3(p.yx * .21, 4.)).rgb;
@@ -37,6 +41,7 @@ void main() {
   if (uTrk > .5) {
     // a circuit: one even mat, laid in long lanes; rubber where the cars run, marbles beside it, dust at the edges
     c *= 1.05; float lj = abs(fract((d + uHalf) / 4.1) - .5) * 4.1; c *= 1. - .22 * smoothstep(.03, .008, abs(lj - 2.05)) * det; float o = d - vK.x, run = exp(-o * o / 3.6), tq = (abs(o) - .80) / .36, two = exp(-tq * tq); float br = .55 + .45 * m3; rut = run * .5; c *= 1. - run * (.20 + .16 * two) * br; c *= 1. + .10 * smoothstep(2.2, 3.6, abs(o)); float dust = smoothstep(uHalf - 2.4, uHalf, a) * (.35 + .65 * m1) * (1. - run); c = mix(c, uDust, dust * .30);
+    if (dc < 130.) { float mk = marks(d, s, vK.x, .62) * step(a, uHalf + .1) * (1. - smoothstep(90., 130., dc)); c *= 1. - .62 * mk; /* the mat has been cut and laid again here and there; fine cracks sealed with tar */ float pc = step(.84, h21(vec2(floor(s / 31.), 4.))) * smoothstep(.03, .0, box(vec2(mod(s, 31.) - 15., d - (h21(vec2(floor(s / 31.), 6.)) - .5) * 6.), vec2(5. + 6. * h21(vec2(floor(s / 31.), 8.)), 1.9))); c *= 1. - .16 * pc; float ck = abs(vn(vec2(s * .21, d * .9) + m4 * .2) - .5); c *= 1. - .5 * smoothstep(.010, .003, ck) * smoothstep(.52, .68, m1) * det; c *= 1. + .30 * (h21(floor(p * 95.)) - .5) * (1. - smoothstep(4., 13., dc)); }
     float aa = max(fwidth(d), .004), ph = max(fwidth(s), .01); pnt = smoothstep(.09 + aa, .09, abs(a - uHalf + .16)); float q = s - uStart; q -= uLen * floor(q / uLen + .5);
     // the line, and boxes for the grid
     pnt = max(pnt, smoothstep(.28 + ph, .28, abs(q)) * step(a, uHalf - .3)); float gq = mod(-q, 16.), sd = d > 0. ? 1. : -1., gb = sd > 0. ? gq : mod(-q + 8., 16.); if (q < -1. && q > -110.) pnt = max(pnt, max(smoothstep(.07 + ph, .07, abs(gb - 8.)) * step(abs(a - 3.0), 1.35), smoothstep(.06 + aa, .06, abs(abs(a - 3.0) - 1.32)) * step(8., gb) * step(gb, 9.6)));
@@ -46,7 +51,7 @@ void main() {
   } else {
   // two lanes of wheel tracks, polished and slightly sunk; tar-sealed cracks; an old repair here and there
   float lane = abs(a - 2.55), rq = (lane - .82) / .34; rut = exp(-rq * rq); c *= 1. + .16 * rut - .10 * smoothstep(.35, .0, abs(lane)) ; float jt = abs(d + .02 + .03 * m2) ; c *= 1. - .5 * smoothstep(.02, .006, jt);
-  patchy = step(.80, h21(vec2(floor(s / 23.), step(0., d) + 3.))) * smoothstep(.02, .0, box(vec2(mod(s, 23.) - 11., a - 2.6), vec2(4. + 5. * h21(vec2(floor(s / 23.), 9.)), 1.7))); c = mix(c, c * .62, patchy); float ck = abs(vn(vec2(s * .28, d * 1.1) + m4 * .16) - .5); c *= 1. - .55 * smoothstep(.012, .003, ck) * smoothstep(.55, .7, m1) * det;
+  patchy = step(.80, h21(vec2(floor(s / 23.), step(0., d) + 3.))) * smoothstep(.02, .0, box(vec2(mod(s, 23.) - 11., a - 2.6), vec2(4. + 5. * h21(vec2(floor(s / 23.), 9.)), 1.7))); c = mix(c, c * .62, patchy); if (dc < 70.) c *= 1. - .5 * marks(d, s, sign(d) * 2.3, .22) * (1. - smoothstep(45., 70., dc)); float ck = abs(vn(vec2(s * .28, d * 1.1) + m4 * .16) - .5); c *= 1. - .55 * smoothstep(.012, .003, ck) * smoothstep(.55, .7, m1) * det;
   // paint
   float aa = max(fwidth(d), .004), edge = smoothstep(.075 + aa, .075, abs(a - 5.02)) * (1. - vK.z * step(0., d) ) * (1. - vK.w * step(d, 0.)); float ds = mod(s, 9.); float ph = max(fwidth(s), .01); float cen = smoothstep(.065 + aa, .065, a) * smoothstep(0., ph, ds) * smoothstep(4.2 + ph, 4.2, ds) * (1. - max(vK.z, vK.w)); float wear = smoothstep(.12, .55, m4 * .5 + m2 * .35 + tn.z * .35); pnt = max(edge, cen) * vK.y * wear; c = mix(c, vec3(.60, .60, .57) * (.8 + .3 * m2), pnt); }
   // the film of water: the tracks and hollows hold it, the crown sheds it
@@ -84,15 +89,15 @@ export class RoadMesh {
   group = new THREE.Group(); mat: THREE.ShaderMaterial; lake: THREE.ShaderMaterial; u: Record<string, THREE.IUniform>;
   constructor(w: World, tex: { groundC: THREE.Texture; groundN: THREE.Texture }) {
     const u = this.u = { uColor: { value: null }, uDepth: { value: null }, uProj: { value: new THREE.Matrix4() }, uProjI: { value: new THREE.Matrix4() }, uRes: { value: new THREE.Vector2() }, uCamF: { value: new THREE.Vector2(.3, 6000) }, uSteps: { value: 26 }, uCan: { value: 1 }, uGroundC: { value: tex.groundC }, uGroundN: { value: tex.groundN }, uCarO: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uCarA: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uCarN: { value: 0 }, uTrk: { value: w.single ? 1 : 0 }, uHalf: { value: ROAD_W }, uStart: { value: w.roads[0].start ?? 0 }, uLen: { value: w.roads[0].len }, uSea: { value: w.single ? 1 : 0 }, uFlood: U.uFlood, uKa: { value: new THREE.Color(w.roads[0].track?.kerb[0] ?? '#c8261e') }, uKb: { value: new THREE.Color(w.roads[0].track?.kerb[1] ?? '#ecece8') }, uDust: { value: new THREE.Vector3(...({ desert: [.30, .22, .14], sand: [.30, .23, .15], red: [.30, .115, .06] } as Record<string, number[]>)[w.place.ground[3]] ?? [.12, .11, .09]) } };
-    this.mat = mat({ name: 'road', u, vs: `in vec4 aR, aK; in vec3 aG; out vec3 vP, vG; out vec4 vR, vK; void main() { vP = position; vG = aG; vR = aR; vK = aK; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`, fs: ROAD_FS });
-    this.lake = mat({ name: 'lake', u, vs: `out vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`, fs: LAKE_FS });
+    this.mat = mat({ name: 'road', u, vs: `in vec4 aR, aK; in vec3 aG; out vec3 vP, vG; out vec4 vR, vK; void main() { vP = position; vG = aG; vR = aR; vK = aK; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`, fs: ROAD_FS, lvs: ROAD_LVS, lfs: ROAD_LFS });
+    this.lake = mat({ name: 'lake', u, vs: `out vec3 vP; void main() { vP = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`, fs: LAKE_FS, lfs: LAKE_LFS });
     const KD = w.single ? [.06, .45, KERB] : [], DS = [...KD.map((k) => -ROAD_W - k).reverse(), -ROAD_W, -3.4, 0, 3.4, ROAD_W, ...KD.map((k) => ROAD_W + k)], nd = DS.length;
     for (const r of w.roads) {
       // where another road is joining: its edge line stops, and the lower-numbered road's asphalt lies on top
       const jl = new Float32Array(r.n), jr = new Float32Array(r.n), sink = new Float32Array(r.n), line = new Float32Array(r.n).fill(1);
       for (let i = 0; i < r.n; i++) { const h = w.near(r.x[i], r.z[i], 14, -1, r.id); if (!h) continue; const a = Math.abs(h.d); if (r.id > h.road.id) { sink[i] = a < 12 ? .022 : 0; line[i] = a > 10.8 ? 1 : 0; } else if (a < 12.4 && a > .5) { const px = -h.tz * -h.d, pz = h.tx * -h.d; const side = px * -r.tz[i] + pz * r.tx[i]; side > 0 ? jr[i] = 1 : jl[i] = 1; } }
-      for (let a = 0; a < r.n - (r.closed ? 0 : 1); a += 60) {
-        const m0 = Math.min(60, (r.closed ? r.n : r.n - 1) - a) + 1, P: number[] = [], R: number[] = [], K: number[] = [], G: number[] = [], I: number[] = [];
+      const C = LEAN ? 180 : 60; for (let a = 0; a < r.n - (r.closed ? 0 : 1); a += C) {
+        const m0 = Math.min(C, (r.closed ? r.n : r.n - 1) - a) + 1, P: number[] = [], R: number[] = [], K: number[] = [], G: number[] = [], I: number[] = [];
         for (let k = 0; k < m0; k++) { const i = (a + k) % r.n, gi = r.closed ? (i + 2) % r.n : Math.min(r.n - 1, i + 2), gj = r.closed ? (i + r.n - 2) % r.n : Math.max(0, i - 2), gr = (r.y[gi] - r.y[gj]) / 8, s = (a + k) * (r.closed ? r.len / r.n : r.len / (r.n - 1)); for (let q = 0; q < nd; q++) { const d = DS[q]; const over = Math.abs(d) - ROAD_W, kf = over > .01 ? r.kerb![d > 0 ? 1 : 0][i] : 0; P.push(r.x[i] - r.tz[i] * d, r.y[i] + w.section(d, r.bank[i]) - sink[i] + (over > .01 ? (kf > .02 ? kf * (over < .1 ? .008 : over < .6 ? .05 : .055) : -.12) : 0), r.z[i] + r.tx[i] * d); R.push(d, s, r.tx[i], r.tz[i]); K.push(r.line ? r.line[i] : r.bank[i], line[i], jr[i], jl[i]); G.push(-r.tx[i] * gr + r.tz[i] * r.bank[i], 1, -r.tz[i] * gr - r.tx[i] * r.bank[i]); if (k < m0 - 1 && q < nd - 1) { const v = k * nd + q; I.push(v, v + 1, v + nd, v + 1, v + nd + 1, v + nd); } } }
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(R, 4)); g.setAttribute('aK', new THREE.Float32BufferAttribute(K, 4)); g.setAttribute('aG', new THREE.Float32BufferAttribute(G, 3)); g.setIndex(I); g.computeBoundingSphere(); const m = new THREE.Mesh(g, this.mat); m.matrixAutoUpdate = false; m.renderOrder = r.id; this.group.add(m);
       }
