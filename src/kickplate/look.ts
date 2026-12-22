@@ -193,6 +193,7 @@ export async function loadMats(keys: Iterable<string>, had: Mats, aniso: number,
 
 /** give a material made elsewhere (the people's) the building's light on top of what it does already */
 export function relight<T extends THREE.Material>(m: T): T {
+  if (m.transparent) m.forceSinglePass = true; // (else three sets it up twice for every draw, back and front)
   const was = m.onBeforeCompile, key = m.customProgramCacheKey;
   m.onBeforeCompile = (s, r) => {
     was.call(m, s, r);

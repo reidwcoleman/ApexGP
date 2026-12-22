@@ -269,6 +269,7 @@ export class Stage {
   readonly panes = new Map<number, Pane>();
   private glass(props: Map<string, ArmPart>) {
     const m = LOW.on ? mat({ color: 0x9fb0ac, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide }) : light(new THREE.MeshStandardMaterial({ color: 0x9fb0ac, roughness: 0.05, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide })), wood = armMat(false);
+    m.forceSinglePass = true;
     const size = new Map<string, Building['openings']>();
     for (const o of this.b.openings) if (o.window) { const w = Math.round((o.u1 - o.u0) * 100) / 100, k = `${Number.isInteger(w) ? w.toFixed(1) : w}`; size.set(k, [...(size.get(k) ?? []), o]); }
     for (const [k, list] of size) {

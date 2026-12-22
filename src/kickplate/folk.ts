@@ -92,6 +92,11 @@ export class Body {
       this.gun.updateMatrixWorld(true);
       return;
     }
+    // on low, somebody well off is moved every other frame
+    this.owed += dt;
+    if (LOW.on && !this.fresh && this.skip++ % 2 && (b.x - cam.position.x) ** 2 + (b.z - cam.position.z) ** 2 > 64) return;
+    dt = this.owed;
+    this.owed = 0;
     const sp = Math.hypot(b.vx, b.vz);
     // (what comes over a line comes in steps: eased)
     if (this.fresh || this.at.distanceTo(v.set(b.x, b.y, b.z)) > 1.6) this.at.set(b.x, b.y, b.z);
@@ -145,6 +150,7 @@ export class Body {
   }
   private low = 0;
   private skip = 0;
+  private owed = 0;
   /** down on bent knees: the hips come down, the feet stay where they were, one a step ahead of the other */
   private squat(d: number, yaw: number) {
     const B = this.p.bones, root = this.p.root, k = d / 0.46, fx = -Math.sin(yaw), fz = -Math.cos(yaw);

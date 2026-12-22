@@ -5,7 +5,7 @@
 #ui { --ink: #f1ede3; --dim: rgba(241, 237, 227, .66); --us: #8fbfe6; --them: #ec9468; --hot: #ffb43a; --bg: #14130f; position: fixed; inset: 0; color: var(--ink); font: 400 15px/1.45 Barlow, system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
 #ui [hidden] { display: none !important; }
 #ui b, #ui h1, #ui h2, #ui h3 { font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif; font-weight: 700; }
-#ui kbd { display: inline-block; min-width: 20px; padding: 0 5px; border-radius: 4px; background: var(--ink); color: var(--bg); font: 700 13px/20px 'Barlow Condensed', sans-serif; text-align: center; }
+#ui kbd { display: inline-block; min-width: 20px; padding: 0 5px; border-radius: 4px; background: var(--ink); color: var(--bg); font: 600 12px/20px Barlow, sans-serif; text-align: center; }
 .hud { position: absolute; inset: 0; pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, .75); }
 .top { position: absolute; top: 14px; left: 0; right: 0; display: flex; justify-content: center; align-items: flex-start; gap: 18px; }
 .top .mid { width: 84px; text-align: center; } .clock { display: block; font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; } .clock.hot { color: var(--hot); } .score { color: var(--dim); font-variant-numeric: tabular-nums; }
