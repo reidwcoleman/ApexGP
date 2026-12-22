@@ -1484,6 +1484,8 @@ The car (`sim.ts`) is tuned to published road tests, not to taste: `node tools/p
 skidpad with the 911 Turbo S and DB11; `pad` is the test pad, `road <car> <place|all>` drives laps, `grid.mjs <place|all>` runs whole races.
 Tyres heat up and go off, brakes fade, loaded tyres give less, rain takes about a fifth of the grip. The hands hold an angle of the wheel, not a
 slip angle: holding the slip takes the steadiness out of the car and it swings.
+Keys go through `Hands` (`sim.ts`): arms and feet take time, so a tap is a nudge and full cornering builds over half a second. `keys <car>
+<place|all>` measures that and sends someone with on/off keys and late eyes round each place; run it after any change to the steering.
 
 Art, all written to `public/passo`. Cars: openly licensed models (`tools/passo/cars.sources.json`, credited in
 `public/passo-credits.html`; keep both) through `blender/real.py -- corvara` (sorting, debadging, three levels, shade; `_hi.binz` is the
