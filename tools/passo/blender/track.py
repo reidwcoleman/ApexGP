@@ -11,20 +11,16 @@ def board(p, c, w, h, cell, n=(0, -1, 0)):
     x, y, z = c; nx, ny, _ = n; ax = Vector((-ny, nx, 0)); o = Vector((nx, ny, 0)) * .004; P4 = [Vector((x, y, z)) + o + ax * u * w + UPV * v * h for u, v in ((-.5, -.5), (.5, -.5), (.5, .5), (-.5, .5))]; u0, v0, uw, vh = cell; p.face(P4, (1, 1, 1), 3, [(u0, v0 + vh), (u0 + uw, v0 + vh), (u0 + uw, v0), (u0, v0)])
 UPV = Vector((0, 0, 1))
 def person(p, x, y, z, sit=True):
-    c = q0.choice(CLO); s = q0.choice(SKN); w = q0.uniform(.36, .44); h = .62 if sit else .95; b = q0.uniform(-.05, .05); z += 0 if sit else .45
-    A = [(x - w / 2, y - .12), (x + w / 2, y - .12), (x + w * .42, y + .12), (x - w * .42, y + .12)]; T4 = [Vector((a * .9 + x * .1 + b, c2, z + h)) for a, c2 in A]; B4 = [Vector((a, c2, z)) for a, c2 in A]
-    for i in range(4): j = (i + 1) % 4; p.face([B4[i], B4[j], T4[j], T4[i]], c, 0)
-    p.face(T4, c, 0); hx = x + b; hr = .105
-    H4 = [Vector((hx + dx * hr, y - .02 + dy * hr, z + h)) for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; U4 = [v + UPV * .25 for v in H4]; hat = q0.choice((s, s, (.07, .045, .03), (.62, .6, .55), (.62, .05, .04)))
-    for i in range(4): j = (i + 1) % 4; p.face([H4[i], H4[j], U4[j], U4[i]], s if i == 0 else hat, 0)
-    p.face(U4, hat, 0)
+    """one of the sixteen people photographed by crowd.py, on a card 1.32 x 2.2 m with its feet on the floor; the shader has them move"""
+    n = q0.randrange(16); u = (n + .02) / 16; r = 0 if sit else 2; w = 1.32 * q0.uniform(.94, 1.05) / 2; h = w / 1.32 * 4.4; f = q0.random() < .5; u0, u1 = (u, u + .96 / 16) if f else (u + .96 / 16, u); v0, v1 = r / 4 + .004, r / 4 + .246; c = (q0.uniform(.05, 1), q0.uniform(.05, 1), q0.uniform(.05, 1)); z -= .04
+    p.face([Vector((x - w, y, z)), Vector((x + w, y, z)), Vector((x + w, y, z + h)), Vector((x - w, y, z + h))], c, 12, [(u0, v1), (u1, v1), (u1, v0), (u0, v0)], [Vector((0, -1, 0))] * 4)
 def stand(rows=14, W=10., roof=True, full=.86):
     p = P(); rd, rh = .82, .44; y0 = 0; base = 1.7; p.box((0, y0 + .1, base / 2 - .3), (W, .2, base + .6), CON, 0); board(p, (0, y0, base * .5), W - .1, .95, bcell(q0.randrange(16)))
     for i in range(rows):
         y, z = y0 + .2 + i * rd, base + i * rh; p.face([(-W / 2, y, z), (W / 2, y, z), (W / 2, y + rd, z), (-W / 2, y + rd, z)], CON, 0); p.face([(-W / 2, y + rd, z), (W / 2, y + rd, z), (W / 2, y + rd, z + rh), (-W / 2, y + rd, z + rh)], tuple(c * .8 for c in CON), 0)
-        p.box((0, y + .52, z + .22), (W - 1.3, .34, .05), (.10, .16, .30) if (i // 5) % 2 == 0 else (.42, .42, .42)); n = int((W - 1.3) / .52)
+        p.box((0, y + .52, z + .41), (W - 1.3, .34, .05), (.10, .16, .30) if (i // 5) % 2 == 0 else (.42, .42, .42)); n = int((W - 1.3) / .52)
         for k in range(n):
-            if q0.random() < full: person(p, -W / 2 + .9 + k * .52 + q0.uniform(-.05, .05), y + .50, z + .24, q0.random() < .85)
+            if q0.random() < full: person(p, -W / 2 + .9 + k * .52 + q0.uniform(-.05, .05), y + (.30 if (sit := q0.random() < .74) else .24) + q0.uniform(-.03, .03), z, sit)
     ye, ze = y0 + .2 + rows * rd, base + rows * rh; p.box((0, ye + .1, ze / 2), (W, .18, ze + 1.6), tuple(c * .9 for c in CON), 0); p.tube((-W / 2, y0 + .12, base + .95), (W / 2, y0 + .12, base + .95), .03, .03, STL, 1, 6)
     for x in (-W / 2, 0, W / 2): p.tube((x, y0 + .12, base), (x, y0 + .12, base + .95), .025, .025, STL, 1, 5)
     if roof:

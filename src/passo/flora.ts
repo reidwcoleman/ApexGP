@@ -182,6 +182,7 @@ export class Flora {
 
   dispose() { for (const m of this.imps.values()) m?.geometry.dispose(); for (const l of this.bat) for (const b of l) b.g.dispose(); for (const b of this.cast) b.g.dispose(); this.imprt?.dispose(); for (const m of [...this.mats, this.mat, this.shMat, this.impMat]) m.dispose(); }
   private fr = new THREE.Frustum(); private pm = new THREE.Matrix4(); private sp = new THREE.Sphere(); private budget = 0;
+  /** the trees drawn whole, near the eye (the far ones are cards) */ get nearby() { return this.bat.flat().map((b) => b.mesh); }
   /** a second, narrow view (the mirror's) whose trees are wanted too, at their plainest */
   rear: THREE.PerspectiveCamera | null = null; private fr2 = new THREE.Frustum();
   update(cam: THREE.PerspectiveCamera, shadow: boolean, prime = false) {

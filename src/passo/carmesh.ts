@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mat, texture, U, get } from './lit';
+import { mat, texture, U, ENV, get } from './lit';
 import { Wreck } from './damage';
 import { around } from './hits';
 
@@ -34,7 +34,9 @@ void main() {
   #endif
 }`;
 const FS = /* glsl */ `
-in vec3 vP, vN, vL, vW; in vec4 vC; in vec2 vUv; flat in int vM; in float vA, vD; uniform vec4 uLost, uDim; uniform int uPiece; uniform sampler2D uSkin, uPlates; uniform vec3 uPaint, uPaint2; uniform vec4 uRoad, uState, uFinish; uniform float uCan, uSee, uCut, uTR; uniform mat4 uCar;
+in vec3 vP, vN, vL, vW; in vec4 vC; in vec2 vUv; flat in int vM; in float vA, vD; uniform vec4 uLost, uDim; uniform int uPiece; uniform sampler2D uSkin, uPlates; uniform vec3 uPaint, uPaint2; uniform vec4 uRoad, uState, uFinish; uniform float uCan, uSee, uCut, uTR, uEnvOn; uniform samplerCube uEnv; uniform mat4 uCar;
+// what the paint mirrors: the real surroundings where they have been drawn, the leafy tunnel close overhead
+vec3 mirrorCol(vec3 R, float rough, float can, vec3 T, float s, float lat, vec3 gnd) { vec3 a = envCol(R, rough, can, T, s, lat, gnd); if (uEnvOn < .5) return a; vec3 b = textureLod(uEnv, vec3(-R.x, R.yz), rough * 6.).rgb + uSunC * .5 * pow(sat(dot(R, uSunD)), mix(700., 8., rough)) * step(rough, .5); return mix(b, a, can * smoothstep(.0, .35, R.y) * .85); }
 // what comes off: 0 front bumper, 1 rear bumper, 2 left mirror, 3 right mirror. The edge is torn, not cut
 int partOf(vec3 p) { float r = (vn(p.xy * 9. + p.z * 5.) - .5) * .07; if (p.z > uDim.x - .40 + r && p.y < .575 + r) return 0; if (p.z < uDim.y + .36 + r && p.y < .60 + r) return 1; if (abs(p.x) > uDim.z - .045 && p.y > .80 && p.y < 1.16 && p.z > .12 && p.z < 1.05) return p.x > 0. ? 2 : 3; return -1; }
 void main() {
@@ -46,10 +48,10 @@ void main() {
   // from the driver's seat only the bonnet is the outside car's business
   if (uCut > .5 && vL.z < .86) discard;
   if (k == 0) {
-    vec3 pq = vL * 620.; float fl = h21(floor(pq.xy) + floor(pq.z) * 7.), face = pow(sat(dot(Ng, V)), 1.6); vec3 orange = vec3(vn(vL.zy * 95.) - .5, vn(vL.xz * 95. + 4.) - .5, vn(vL.xy * 95. + 9.) - .5) * near; N = normalize(N + mat3(uCar) * orange * .006);
-    float sparkle = step(.93, fl) * near * pow(sat(dot(N, V)), 3.) * (1. - smoothstep(3., 8., dc)); c = mix(uPaint2, uPaint, face) * (1. + (fl - .5) * .22 * uFinish.x * near * (1. - smoothstep(4., 10., dc)) + sparkle * .5 * uFinish.x); met = uFinish.x * .55; rough = uFinish.y; coat = 1.;
+    vec3 pq = vL * 620.; float fl = h21(floor(pq.xy) + floor(pq.z) * 7.), face = pow(sat(dot(Ng, V)), 1.6); vec3 orange = vec3(vn(vL.zy * 95.) - .5, vn(vL.xz * 95. + 4.) - .5, vn(vL.xy * 95. + 9.) - .5) * near; N = normalize(N + mat3(uCar) * orange * .0018);
+    float sparkle = step(.93, fl) * near * pow(sat(dot(N, V)), 3.) * (1. - smoothstep(3., 8., dc)); c = mix(uPaint2, uPaint, face) * (1. + (fl - .5) * .10 * uFinish.x * near * (1. - smoothstep(4., 10., dc)) + sparkle * .5 * uFinish.x); met = uFinish.x * .55; rough = uFinish.y; coat = 1.;
     // what the road throws up: a film of grime low down and on the tail
-    float gr = smoothstep(.55, .14, vL.y + .12 * vn(vL.zy * 7.)) * .55 + smoothstep(-1.95, -2.3, vL.z) * .12; gr *= .35 + .65 * vn(vL.zy * vec2(9., 14.) + vL.x * 4.); c = mix(c, vec3(.075, .066, .055), gr * uFinish.z); coat *= 1. - gr * uFinish.z * .7; rough = mix(rough, .6, gr * uFinish.z);
+    float gr = smoothstep(.55, .14, vL.y + .12 * vn(vL.zy * 7.)) * .55 + smoothstep(-1.95, -2.3, vL.z) * .12; float dty = .18 + .55 * uWet; gr *= .35 + .65 * vn(vL.zy * vec2(9., 14.) + vL.x * 4.); c = mix(c, vec3(.075, .066, .055), gr * uFinish.z * dty); coat *= 1. - gr * uFinish.z * .7 * dty; rough = mix(rough, .6, gr * uFinish.z * dty);
   }
   else if (k == 1) { c = vec3(.008); rough = .2; coat = .9; } else if (k == 2) { c = vec3(.017); rough = .62; } else if (k == 3) { c = vec3(.72, .71, .70); met = 1.; rough = .14; } else if (k == 4) { c = vec3(.055); met = .6; rough = .45; }
   else if (k == 5 || k == 18) {
@@ -80,14 +82,14 @@ void main() {
   float nv = sat(dot(N, V)); vec3 R = reflect(-V, N); float f5 = pow(1. - nv, 5.); float can = uCan; vec3 gnd = (uGnd * .5 + uSkyH * .10) * (.4 + .6 * vis); float sh = uSunC.r > .001 ? sunShadow(vP, Ng) * (uShOn > .5 ? 1. : dapple(vP, vL.y)) : 0.; float under = smoothstep(.0, .5, ao);
   if (glass) {
     // dark cabin behind; headrests and the far light just readable
-    vec3 in1 = vec3(.006, .007, .008) * (uSkyZ.g + .2) + uSkyH * .022 * smoothstep(.92, 1.1, vL.y) * (.6 + .4 * vn(vL.xz * 5.)); vec3 e = envCol(R, .03, can, T, uRoad.x + vL.z, uRoad.y - vL.x, gnd); float f = .045 + .955 * f5; oC = vec4(safe(fogged(in1 + e * f * 1.55 * gap + uSunC * sh * ggx(N, normalize(V + uSunD), .07) * .06 * f + lamps(vP, N, 0.) * .01, vP)), 1.); return;
+    vec3 in1 = vec3(.006, .007, .008) * (uSkyZ.g + .2) + uSkyH * .022 * smoothstep(.92, 1.1, vL.y) * (.6 + .4 * vn(vL.xz * 5.)); vec3 e = mirrorCol(R, .03, can, T, uRoad.x + vL.z, uRoad.y - vL.x, gnd); float f = .045 + .955 * f5; oC = vec4(safe(fogged(in1 + e * f * 1.55 * gap + uSunC * sh * ggx(N, normalize(V + uSunD), .07) * .06 * f + lamps(vP, N, 0.) * .01, vP)), 1.); return;
   }
-  vec3 L = ambient(N, vis) * ao + uSunC * sh * sat(dot(N, uSunD)) + lamps(vP, N, .1); vec3 Fm = mix(F0, c, met); vec3 o = c * (1. - met * .8) * L * gap; vec3 e1 = envCol(R, max(rough, .12), can, T, uRoad.x + vL.z, uRoad.y - vL.x, gnd); o += e1 * (Fm + (1. - Fm) * f5 * (1. - rough)) * mix(under, 1., .2) * (met > .5 ? 1. : .55) * gap; o += uSunC * sh * ggx(N, normalize(V + uSunD), max(rough, .15)) * Fm * .25;
-  if (coat > 0.) { vec3 e2 = envCol(R, .02, can, T, uRoad.x + vL.z, uRoad.y - vL.x, gnd); float f = (.045 + .70 * f5) * coat; o = o * (1. - f) + e2 * f * mix(under, 1., .25) * mix(gap, 1., .3) + uSunC * sh * ggx(N, normalize(V + uSunD), .09) * .07 * coat; }
+  vec3 L = ambient(N, vis) * ao + uSunC * sh * sat(dot(N, uSunD)) + lamps(vP, N, .1); vec3 Fm = mix(F0, c, met); vec3 o = c * (1. - met * .8) * L * gap; vec3 e1 = mirrorCol(R, max(rough, .12), can, T, uRoad.x + vL.z, uRoad.y - vL.x, gnd); o += e1 * (Fm + (1. - Fm) * f5 * (1. - rough)) * mix(under, 1., .2) * (met > .5 ? 1. : .55) * gap; o += uSunC * sh * ggx(N, normalize(V + uSunD), max(rough, .15)) * Fm * .25;
+  if (coat > 0.) { vec3 e2 = mirrorCol(R, .02, can, T, uRoad.x + vL.z, uRoad.y - vL.x, gnd); float f = (.055 + .82 * f5) * coat; o = o * (1. - f) + e2 * f * 1.12 * mix(under, 1., .25) * mix(gap, 1., .3) + uSunC * sh * ggx(N, normalize(V + uSunD), .09) * .07 * coat; }
   oC = vec4(safe(fogged(o + em, vP)), 1.);
 }`;
 
-export interface CarKit { info: CarInfo; body: (THREE.BufferGeometry | null)[]; wheels: (THREE.BufferGeometry[] | null)[]; skin: THREE.Texture | null; hi: () => Promise<void> }
+export interface CarKit { id: string; info: CarInfo; body: (THREE.BufferGeometry | null)[]; wheels: (THREE.BufferGeometry[] | null)[]; skin: THREE.Texture | null; hi: () => Promise<void> }
 const kits = new Map<string, Promise<CarKit>>(); let plates: Promise<THREE.Texture> | null = null;
 export async function unzip(p: string) { const r = await get(p); if (!r.ok) throw new Error(`${p}: ${r.status}`); const b = await r.arrayBuffer(), h = new Uint8Array(b, 0, 2); return h[0] === 0x1f && h[1] === 0x8b ? new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b; }
 /** 20 bytes a vertex: position i16 x3 (1/8000 m), material, shade, normal (octahedral) i16 x2, uv u16 x2, colour and roughness u8 x4 (square-rooted) */
@@ -97,7 +99,7 @@ export function decode(bin: ArrayBuffer, l: Lump) {
 }
 const SHEETS = new Set(['corvara', 'brenner']);
 export function carKit(id: string) { let k = kits.get(id); if (!k) kits.set(id, k = (async () => { const [info, bin, skin] = await Promise.all([get(`cars/${id}.json`).then((r) => r.json()) as Promise<CarInfo>, unzip(`cars/${id}.binz`), SHEETS.has(id) ? texture(`cars/${id}.webp`, { aniso: 8 }) : null]); let going: Promise<void> | null = null;
-  const kit: CarKit = { info, skin, body: info.lods.map((l, i) => i ? decode(bin, l) : null), wheels: info.wheels.map((w, i) => i ? w.map((l) => decode(bin, l)) : null), hi: () => going ??= unzip(`cars/${id}_hi.binz`).then((b) => { kit.body[0] = decode(b, info.lods[0]); kit.wheels[0] = info.wheels[0].map((l) => decode(b, l)); }) }; return kit; })()); k.catch(() => kits.delete(id)); return k; }
+  const kit: CarKit = { id, info, skin, body: info.lods.map((l, i) => i ? decode(bin, l) : null), wheels: info.wheels.map((w, i) => i ? w.map((l) => decode(bin, l)) : null), hi: () => going ??= unzip(`cars/${id}_hi.binz`).then((b) => { kit.body[0] = decode(b, info.lods[0]); kit.wheels[0] = info.wheels[0].map((l) => decode(b, l)); }) }; return kit; })()); k.catch(() => kits.delete(id)); return k; }
 
 export const PAINTS: { id: string; name: string; c: string; c2: string; metal: number }[] = [
   { id: 'arancio', name: 'Arancio Alba', c: '#d2601a', c2: '#8f2f08', metal: .7 }, { id: 'blu', name: 'Blu Notte', c: '#16406f', c2: '#071a33', metal: .9 }, { id: 'verde', name: 'Verde Abete', c: '#11493a', c2: '#051c16', metal: .8 }, { id: 'giallo', name: 'Giallo Larice', c: '#d79208', c2: '#8a4a02', metal: .25 }, { id: 'rosso', name: 'Rosso Corsa', c: '#a3100c', c2: '#4a0303', metal: .3 }, { id: 'grigio', name: 'Grigio Dolomia', c: '#7d8288', c2: '#363a40', metal: .95 }, { id: 'bianco', name: 'Bianco Neve', c: '#c9c8c3', c2: '#8e8d89', metal: .2 }, { id: 'nero', name: 'Nero Passo', c: '#141518', c2: '#050506', metal: .8 }, { id: 'viola', name: 'Viola Genziana', c: '#43226e', c2: '#1a0a33', metal: .9 },
@@ -108,12 +110,12 @@ export const setShadowVP = (u: { value: THREE.Matrix4 }) => { shMatU = u; };
 export class CarMesh {
   /** how near (m) the finest and the middle level are used */
   static reach = [13, 38];
-  group = new THREE.Group(); caster = new THREE.Group(); u: Record<string, THREE.IUniform>; private bodies: THREE.Mesh[] = []; private wh: { m: THREE.Mesh[]; s: THREE.InstancedBufferAttribute; t: THREE.InstancedBufferAttribute }[] = []; private shB!: THREE.Mesh; private shW: THREE.Mesh[] = []; matrix = new THREE.Matrix4(); spin = [0, 0]; lod = 0; info: CarInfo; /** what a missing bumper leaves bare, front and rear */ guts!: THREE.Mesh[]; wreck!: Wreck; private warm = 5; /** seen from above, at bumper height: x left, z forward, anticlockwise */ outline: [number, number][]; get levels() { return this.bodies; } get material() { return this.mats[0] as THREE.ShaderMaterial; } get showing() { return this.hasHi ? this.lod : Math.max(1, this.lod); }
+  group = new THREE.Group(); caster = new THREE.Group(); u: Record<string, THREE.IUniform>; private bodies: THREE.Mesh[] = []; private wh: { m: THREE.Mesh[]; s: THREE.InstancedBufferAttribute; t: THREE.InstancedBufferAttribute }[] = []; private shB!: THREE.Mesh; private shW: THREE.Mesh[] = []; matrix = new THREE.Matrix4(); spin = [0, 0]; lod = 0; info: CarInfo; get id() { return this.kit.id; } /** what a missing bumper leaves bare, front and rear */ guts!: THREE.Mesh[]; wreck!: Wreck; private warm = 5; /** seen from above, at bumper height: x left, z forward, anticlockwise */ outline: [number, number][]; get levels() { return this.bodies; } get material() { return this.mats[0] as THREE.ShaderMaterial; } get showing() { return this.hasHi ? this.lod : Math.max(1, this.lod); }
   /** put another shape on a level (the hurt one, or the old one back) */
   dress(l: number, g: THREE.BufferGeometry) { if (this.bodies[l]) this.bodies[l].geometry = g; if (l === 2) this.shB.geometry = g; }
   private kit: CarKit; private mats!: THREE.Material[]; hasHi = false;
   constructor(kit: CarKit, plate: THREE.Texture, paint: string, plateNo = 0) {
-    this.kit = kit; this.info = kit.info; const ol = shapeOf(kit); this.outline = ol.o; this.u = { uLost: { value: new THREE.Vector4() }, uDim: { value: new THREE.Vector4(ol.z1, ol.z0, ol.x, 0) }, uPiece: { value: -1 }, uSee: { value: 0 }, uCut: { value: 0 }, uTR: { value: kit.info.rw[1] }, uCar: { value: this.matrix }, uSkin: { value: kit.skin }, uPlates: { value: plate }, uPaint: { value: new THREE.Color() }, uPaint2: { value: new THREE.Color() }, uRoad: { value: new THREE.Vector4(0, 0, 0, 1) }, uState: { value: new THREE.Vector4(0, 1, 0, 0) }, uFinish: { value: new THREE.Vector4(.6, .3, .8, plateNo) }, uCan: { value: 1 }, uShVP: shMatU }; this.paint(paint);
+    this.kit = kit; this.info = kit.info; const ol = shapeOf(kit); this.outline = ol.o; this.u = { uEnv: ENV, uLost: { value: new THREE.Vector4() }, uDim: { value: new THREE.Vector4(ol.z1, ol.z0, ol.x, 0) }, uPiece: { value: -1 }, uSee: { value: 0 }, uCut: { value: 0 }, uTR: { value: kit.info.rw[1] }, uCar: { value: this.matrix }, uSkin: { value: kit.skin }, uPlates: { value: plate }, uPaint: { value: new THREE.Color() }, uPaint2: { value: new THREE.Color() }, uRoad: { value: new THREE.Vector4(0, 0, 0, 1) }, uState: { value: new THREE.Vector4(0, 1, 0, 0) }, uFinish: { value: new THREE.Vector4(.6, .3, .8, plateNo) }, uCan: { value: 1 }, uShVP: shMatU }; this.paint(paint);
     const mb = mat({ name: 'car', vs: VS, fs: FS, u: this.u, side: THREE.DoubleSide }), mw = mat({ name: 'wheel', vs: VS, fs: FS, u: this.u, side: THREE.DoubleSide, defines: { WHEEL: 1 } }), sf = 'void main() { oC = vec4(1.); }', sb = mat({ name: 'carSh', vs: VS, fs: sf, u: this.u, side: THREE.DoubleSide, defines: { SHADOW: 1 } }), sw = mat({ name: 'wheelSh', vs: VS, fs: sf, u: this.u, side: THREE.DoubleSide, defines: { SHADOW: 1, WHEEL: 1 } });
     this.mats = [mb, mw]; this.bodies = kit.body.map((g) => g ? this.add(g, mb, this.group) : null as unknown as THREE.Mesh); this.shB = this.add(kit.body[2]!, sb, this.caster);
     for (let a = 0; a < 2; a++) { const s = new THREE.InstancedBufferAttribute(new Float32Array(8), 4), t = new THREE.InstancedBufferAttribute(new Float32Array(8), 4); s.setUsage(THREE.DynamicDrawUsage); t.setUsage(THREE.DynamicDrawUsage); this.wh.push({ m: kit.wheels.map((w) => w ? this.add(this.inst(w[a], s, t), mw, this.group) : null as unknown as THREE.Mesh), s, t }); this.shW.push(this.add(this.wh[a].m[2].geometry, sw, this.caster)); }

@@ -43,14 +43,14 @@ const [spin, drop] = this.stand(w);
 /** a rival who really drives: the same car, tyres and road as the player's, with someone else's hands on the wheel */
 export class Racer extends Rival {
   private stuck = 0; private mood = 0; private mt = 0; inp: Input = { throttle: 0, brake: 0, steer: 0, hand: 0 }; lost = 0;
-  constructor(mesh: CarMesh, path: Path, name: string, skill: number, public sim: CarSim) { super(mesh, path, name, skill, 0); sim.assist = 1; sim.outline = mesh.outline; }
+  constructor(mesh: CarMesh, path: Path, name: string, skill: number, public sim: CarSim) { super(mesh, path, name, skill, 0); sim.assist = 1; sim.hurt.share = .6; sim.hurt.pull = .3; sim.outline = mesh.outline; }
   /** onto the road at s, d */
   set(s: number, d: number, v = 0) { const q = this.path.at(s, d); this.sim.place(q.x, q.z, Math.atan2(q.tx, q.tz), v); this.s = s; this.d = d; this.dv = 0; this.v = v; this.x = q.x; this.z = q.z; this.y = this.sim.y; this.yaw = this.sim.yaw; }
   override step(dt: number, w: World, all: Rival[], pl: { s: number; d: number; v: number } | null, go: boolean, boost: number) {
     const p = this.path, c = this.sim, half = ROAD_W - 1.15; const f = p.find(c.x, c.z, this.s); let ds = f.s - this.s; if (p.closed) ds = ((ds % p.len) + p.len * 1.5) % p.len - p.len / 2; if (Math.abs(ds) < 60) { this.prog += ds; if (p.closed && f.s < this.s - p.len / 2) this.lap++; else if (p.closed && f.s > this.s + p.len / 2) this.lap--; } this.s = f.s; this.d = f.d; this.v = c.v;
     // nobody drives quite the same twice
     this.mt -= dt; if (this.mt < 0) { this.mt = 2 + Math.random() * 4; this.mood = (Math.random() - .5) * .05 * (1.3 - this.skill); }
-    const v = Math.max(0, c.speed), la = 7 + v * .62, ln = p.samp(p.line, this.s + la); let want = ln * .92 + this.pass; const pace = Math.sqrt(this.skill) * boost * (1 + this.mood) * (c.spec.grip / 1.2) ** .32 * (1 - .12 * c.wet); let vt = p.samp(p.vmax, this.s + v * .34) * pace;
+    const v = Math.max(0, c.speed), la = 7 + v * .62, ln = p.samp(p.line, this.s + la); let want = ln * .92 + this.pass; const pace = Math.sqrt(this.skill) * boost * (1 + this.mood) * (c.spec.grip / 1.2) ** .32 * (1 - .12 * c.wet) * c.hurt.pace; let vt = p.samp(p.vmax, this.s + v * .34) * pace;
     // who is ahead, and is there a way past
     this.passT -= dt; let gap = 1e9, gv = 0, gd = 0, left = false, right = false; const look = (s: number, d: number, sp: number) => { let g = s - this.s; if (p.closed) g = ((g % p.len) + p.len * 1.5) % p.len - p.len / 2; if (Math.abs(g) < 6.5 && Math.abs(d - this.d) < 4) { if (d < this.d) left = true; else right = true; } if (g > 0 && g < 10 + v * .8 && Math.abs(d - this.d) < 2.3 && g < gap) { gap = g; gv = sp; gd = d; } }; for (const o of all) if ((o as Rival) !== this && o.alive && o.path === p) look(o.s, o.d, o.v); if (pl) look(pl.s, pl.d, pl.v);
     if (gap < 1e8) { const free = gap - 5.6; if (gv < vt - .4 && this.passT <= 0) { const bend = p.samp(p.k, this.s + 40 + v), sd = gd > half - 2.6 ? -1 : gd < -half + 2.6 ? 1 : Math.abs(bend) > .002 ? Math.sign(bend) : gd > this.d ? -1 : 1; this.pass = clamp(gd + sd * 2.75, -half, half) - ln * .92; this.passT = 2.2; } if (Math.abs(gd - this.d) < 1.95) vt = Math.min(vt, Math.max(0, gv + Math.max(-4, free) * .8)); } else if (this.passT <= 0) this.pass *= Math.exp(-dt * .9);

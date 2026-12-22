@@ -4,14 +4,16 @@ import { HALF } from './world';
 export const U = {
   uTime: { value: 0 }, uSunD: { value: new THREE.Vector3(0.4, 0.75, 0.3).normalize() }, uSunC: { value: new THREE.Color() }, uSkyZ: { value: new THREE.Color() }, uSkyH: { value: new THREE.Color() }, uGnd: { value: new THREE.Color() },
   uFogC: { value: new THREE.Color() }, uFog: { value: new THREE.Vector4(0.003, 0.02, 0, 0) }, uCover: { value: null as THREE.Texture | null }, uStrip: { value: null as THREE.Texture | null }, uCloud: { value: null as THREE.Texture | null }, uCloudK: { value: new THREE.Vector4(0.8, 1, 0, 0) },
-  uWet: { value: 1 }, uRain: { value: 0 }, uNight: { value: 0 }, uFrame: { value: 0 }, uShadow: { value: null as THREE.Texture | null }, uShM: { value: new THREE.Matrix4() }, uShOn: { value: 0 },
+  uWet: { value: 1 }, uRain: { value: 0 }, uNight: { value: 0 }, uFrame: { value: 0 }, uShadow: { value: null as THREE.Texture | null }, uShM: { value: new THREE.Matrix4() }, uShOn: { value: 0 }, /** the cars' own shadow map, fine and close */ uShadow2: { value: null as THREE.Texture | null }, uShM2: { value: new THREE.Matrix4() }, /** what stands round the car, seen from it */ uEnvOn: { value: 0 },
   uLampP: { value: Array.from({ length: 10 }, () => new THREE.Vector4()) }, uLampD: { value: Array.from({ length: 10 }, () => new THREE.Vector4()) }, uLampC: { value: Array.from({ length: 10 }, () => new THREE.Vector3()) }, uLampN: { value: 0 },
   uCamF: { value: new THREE.Vector2(0.3, 6000) }, uFlood: { value: 0 },
 };
+/** the little room of mirrors round the car (kept out of U: materials get cloned, a render target cannot be) */
+export const ENV = { value: null as THREE.CubeTexture | null };
 export const LIT = /* glsl */ `
 #define PI 3.14159265
 uniform float uTime, uWet, uRain, uNight, uFrame, uShOn; uniform vec3 uSunD, uSunC, uSkyZ, uSkyH, uGnd, uFogC; uniform vec4 uFog, uCloudK;
-uniform sampler2D uCover, uStrip, uCloud; uniform highp sampler2DShadow uShadow; uniform mat4 uShM;
+uniform sampler2D uCover, uStrip, uCloud; uniform highp sampler2DShadow uShadow, uShadow2; uniform mat4 uShM, uShM2;
 uniform vec4 uLampP[10], uLampD[10]; uniform vec3 uLampC[10]; uniform int uLampN;
 float sat(float x) { return clamp(x, 0., 1.); }
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p + 5.588238 * uFrame, vec2(.06711056, .00583715)))); }
@@ -22,11 +24,13 @@ float cover(vec2 xz) { return texture(uCover, xz * ${(1 / (HALF * 2)).toFixed(9)
 float skyVis(vec3 P, float up) { float c = cover(P.xz); return 1. - .80 * c * (1. - smoothstep(4., 25., up)); }
 float sunShadow(vec3 P, vec3 N) {
   if (uShOn < .5) return 1.;
+  // the cars throw a shadow of their own: sharp where they touch the ground, softer the further it falls
+  float car = 1.; { vec3 k = (uShM2 * vec4(P + N * .035 + uSunD * .03, 1.)).xyz; vec2 b = abs(k.xy - .5); if (max(b.x, b.y) < .49 && k.z < 1.) { float t = ign(gl_FragCoord.xy + 11.) * 6.2832, v = 0.; mat2 m = mat2(cos(t), sin(t), -sin(t), cos(t)); for (int i = 0; i < 6; i++) { float q = sqrt((float(i) + .5) / 6.), w = float(i) * 2.4; v += texture(uShadow2, vec3(k.xy + m * vec2(cos(w), sin(w)) * q * .0032, k.z - .0012)); } car = v / 6.; } }
   vec4 q = uShM * vec4(P + N * .06 + uSunD * .05, 1.); vec3 c = q.xyz; vec2 e = abs(c.xy - .5);
-  if (max(e.x, e.y) > .496 || c.z > 1.) return .62;
+  if (max(e.x, e.y) > .496 || c.z > 1.) return .62 * car;
   float a = ign(gl_FragCoord.xy) * 6.2832, s = 0.; vec2 r = vec2(cos(a), sin(a)) * (1.4 / 2048.);
   s += texture(uShadow, vec3(c.xy + r, c.z - .0006)); s += texture(uShadow, vec3(c.xy - r, c.z - .0006)); s += texture(uShadow, vec3(c.xy + vec2(-r.y, r.x) * 2., c.z - .0008)); s += texture(uShadow, vec3(c.xy - vec2(-r.y, r.x) * 2., c.z - .0008));
-  return mix(.62, s * .25, 1. - smoothstep(.42, .496, max(e.x, e.y)));
+  return min(car, mix(.62, s * .25, 1. - smoothstep(.42, .496, max(e.x, e.y))));
 }
 // beyond the shadow map: the crowns' shade as broken patches of light
 float dapple(vec3 P, float up) { float c = cover(P.xz) * (1. - smoothstep(6., 24., up)); vec2 q = P.xz - uSunD.xz / max(uSunD.y, .2) * P.y; return mix(1., smoothstep(.52, .74, vn(q * .21) * .6 + vn(q * .7) * .4), sat(c * 1.35)); }
