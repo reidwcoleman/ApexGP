@@ -40,6 +40,8 @@ export class Actor {
   flags: number[] = [];
   /** (the host) what a guest says they are carrying */
   bag: { slots: (Slot | null)[]; ammo: Record<AmmoT, number>; mats: Record<Mat, number>; gold: number } | null = null;
+  /** when fire last got them */
+  burnt?: number;
   /** aboard a skiff: its id, and the seat */
   ride = 0;
   seat = 0;
@@ -1035,13 +1037,31 @@ export class Match {
         if (b.y > v.y + 12) (a.air = 2), (b.vy = 8), this.step?.(a, 'kite', 1);
         return void S.move(b, dt);
       }
+    // a cap throws you off it (crouch, and it lets you be)
+    if (b.ground && !i.crouch && !a.ride && b.vy < 1) { const q = b.on?.ref as Prop | null; if (q && typeof q === 'object' && 't' in q && typeof q.t === 'string' && /^shroom[ABC]$/.test(q.t)) (b.vy = 12.5), (b.ground = false), (a.soft = true), (a.fallTop = b.y), this.step?.(a, 'boing', 1); }
+    for (const v of S.isl.lifts)
+      if ((b.x - v.x) ** 2 + (b.z - v.z) ** 2 < v.r * v.r && b.y < v.y1 && b.y > v.y0 - 1.5 && !i.crouch) {
+        // up you go, faster the longer it is, and out over the top with a little to spare
+        if (b.ground) this.step?.(a, 'kite', 1);
+        b.vy = lerp(b.vy, b.y > v.y1 - 2.5 ? 7 : clamp((v.y1 - v.y0) * 0.55, 11, 24), 1 - Math.exp(-7 * dt));
+        b.vx *= Math.exp(-1.2 * dt); b.vz *= Math.exp(-1.2 * dt);
+        b.ground = false; b.y += 0.02;
+        a.soft = true; a.slide = 0; a.fallTop = b.y;
+        return void S.move(b, dt);
+      }
+    // fire underfoot: it burns, and nobody stands in it for long
+    if (a.mine !== false && b.y < 75) {
+      let hot = S.isl.lava.some((q) => (b.x - q.x) ** 2 + (b.z - q.z) ** 2 < q.r * q.r && b.y < q.y + 0.4);
+      if (!hot && b.ground) for (const L of S.isl.flows) if (Math.hypot(b.x - S.isl.lava[0].x, b.z - S.isl.lava[0].z) < 132) for (const q of L) if ((b.x - q.x) ** 2 + (b.z - q.z) ** 2 < 5.6 && Math.abs(b.y - q.y) < 1.2) { hot = true; break; }
+      if (hot) { b.vy = 11; b.ground = false; a.soft = true; a.fallTop = b.y; if (this.t - (a.burnt ?? -9) > 0.4) (a.burnt = this.t), this.act({ t: 'hurt', id: a.id, d: 8, by: -1, head: false, w: 'fire', true: true }); }
+    }
     if (a.swim) {
       b.vy = lerp(b.vy, (-1.15 - b.y) * 5, 1 - Math.exp(-8 * dt));
       if (i.jump) b.vy = Math.max(b.vy, 2);
       a.fallTop = b.y;
     } else if (!b.ground) {
       // over the crater things fall as if they'd half forgotten how
-      const S0 = this.star, light = S0 && (b.x - S0.x) ** 2 + (b.z - S0.z) ** 2 < 1900 && b.y < S0.y + 60;
+      const light = S.isl.floaty.some((q) => (b.x - q.x) ** 2 + (b.z - q.z) ** 2 < q.r * q.r && b.y < q.y);
       b.vy = Math.max(light ? -12 : -46, b.vy - (light ? 7 : 21.5) * dt);
       if (light) a.soft = true;
     }

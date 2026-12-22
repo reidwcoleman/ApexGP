@@ -673,9 +673,18 @@ export class Bots {
     }
   }
 
+  /** a column of wind near enough that comes out at about this height */
+  private wind(b: { x: number; y: number; z: number }, to: Pt) {
+    let best = 48, v = null;
+    for (const q of this.m.w.isl.lifts) { const off = Math.hypot(q.x - to.x, q.z - to.z), d = Math.hypot(q.x - b.x, q.z - b.z) + off; if (off < 24 && d < best && q.y1 > to.y && q.y1 - to.y < 26 && b.y > q.y0 - 3 && b.y < q.y1 - 1 && b.y < q.y0 + 4 + (Math.hypot(q.x - b.x, q.z - b.z) < q.r ? 99 : 0)) (best = d), (v = q); }
+    return v;
+  }
   // ------------------------------------------------------------------------------- getting there
   private route(a: Actor, s: Mind, dt: number, to: Pt): Pt {
-    const b = a.b, d = Math.hypot(to.x - b.x, to.z - b.z);
+    const b = a.b;
+    // well above: go up on the wind, if there is one, and off it once there's floor to come down on
+    if (to.y > b.y + 4 || !b.ground) { const v = this.wind(b, to); if (v) { if (Math.hypot(v.x - b.x, v.z - b.z) < v.r) { s.at = this.m.t; s.path = []; s.pathT = 0; return b.y > to.y + 1.2 ? to : { x: v.x, y: b.y, z: v.z }; } to = { x: v.x, y: v.y0, z: v.z }; } }
+    const d = Math.hypot(to.x - b.x, to.z - b.z);
     // nowhere in four seconds, with nothing else going on: whatever it is, it can't be got to from here
     if (Math.hypot(b.x - s.ax, b.z - s.az) > 1.5 || a.use > 0 || s.pause > 0 || s.foe || a.ride || a.rope) (s.ax = b.x), (s.az = b.z), (s.at = this.m.t);
     else if (s.goal && this.m.t - s.at > 4 && (s.goal.k === 'take' || s.goal.k === 'chest' || s.goal.k === 'go')) {
@@ -965,7 +974,7 @@ export class Bots {
     }
     for (const c of M.chests) {
       if (c.open || c.fall > 0 || (c.lock && !a.keys.includes(c.lock)) || !inZ(c.x, c.z) || this.isBad(s, 'chest' + c.id)) continue;
-      const v = (Math.hypot(c.x - b.x, c.z - b.z) + Math.abs(c.y - b.y) * 4) * (c.big ? 0.4 : guns ? 0.75 : 0.5);
+      const v = (Math.hypot(c.x - b.x, c.z - b.z) + (c.y > b.y + 5 && this.wind(b, c) ? 10 : Math.abs(c.y - b.y) * 4)) * (c.big ? 0.4 : guns ? 0.75 : 0.5);
       if (v < best && v < 62) (best = v), (chest = c), (item = null);
     }
     const wood = (): Prop | null => {

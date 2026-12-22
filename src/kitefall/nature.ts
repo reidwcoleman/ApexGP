@@ -70,6 +70,8 @@ export class Terrain {
               float crack = smoothstep( 0.42, 0.5, abs( fract( ( vW.x + vW.z ) * 0.19 + fine * 0.35 + floor( vW.y * 0.62 + nz * 1.6 ) * 0.37 ) - 0.5 ) * 2.0 * 0.52 + 0.26 );
               chalk *= mix( 1.0, ( 0.62 + 0.76 * fine * 0.5 ) * mix( 1.0, mix( 0.6, 1.0, seam ) * mix( 0.72, 1.0, crack ), side ), close );
             }
+            // (under burnt ground the rock is black)
+            chalk *= mix( vec3( 0.13, 0.11, 0.13 ), vec3( 1.0 ), smoothstep( 0.115, 0.17, max( tone.r, max( tone.g, tone.b ) ) ) );
             chalk = mix( chalk, chalk * vec3( 0.5, 0.56, 0.42 ), smoothstep( 2.6, 0.2, vW.y ) );
             col = mix( col, chalk, rk ); b = mix( b, rb * 1.4, rk );
           }

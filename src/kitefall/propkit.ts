@@ -2,6 +2,7 @@ import { noise, rng } from './shared.ts';
 import { Geo, type Paint } from './geo.ts';
 import { lantern } from './piecekit.ts';
 import { FURNITURE } from './furniture.ts';
+import { REALM_PROPS } from './realms.ts';
 import { LANDMARKS } from './landmarks.ts';
 
 /** Everything that stands on the island that isn't a build piece: what it looks like, what stops you, what it yields. */
@@ -33,6 +34,9 @@ function rock(g: Geo, seed: number, lod: number) {
 
 export const PROPS: Record<string, PropDef> = {
   ...FURNITURE,
+  ...REALM_PROPS,
+  // a board of a hanging bridge, and its ropes
+  plankb: { make(g, lod) { g.box(-1.2, -0.12, -0.34, 1.2, 0, 0.34, { l: 'planks', c: 0x9b6a42, b: lod ? 0 : 0.02 }); if (!lod) for (const x of [-1.15, 1.15]) g.box(x - 0.03, 0.9, -0.42, x + 0.03, 0.98, 0.42, { l: 'cloth', c: 0xc9a46a }).box(x - 0.025, 0, -0.03, x + 0.025, 0.94, 0.03, { l: 'cloth', c: 0xc9a46a }); }, col: [], hp: 1e9, mat: null, give: 0, far: 420, r: 1.6 },
   ...LANDMARKS,
   crate: {
     make(g, lod) {

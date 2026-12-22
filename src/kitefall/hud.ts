@@ -10,6 +10,7 @@ import type { Actor, Match } from './match.ts';
 import { AMMO, ITEMS, TIERS, WEAPONS, statsOf } from './arms.ts';
 import type { Mat } from './structure.ts';
 import type { Ways } from './ways.ts';
+import { REALM } from './realmkit.ts';
 import { cap, key, type Do } from './keys.ts';
 
 const el = <T extends HTMLElement = HTMLDivElement>(tag: string, cls = '', html = '', to?: HTMLElement): T => {
@@ -211,7 +212,7 @@ export class Hud {
           }
           to(240, 222, 172, sand);
           to(202, 192, 176, town);
-          if (Math.hypot(gx, gz) > 0.7) to(238, 231, 212, 0.9);
+          if (Math.hypot(gx, gz) > 0.7) av < 95 ? to(44, 36, 42, 0.8) : to(238, 231, 212, 0.9);
           // higher ground is paler, as it is on any chart
           to(246, 240, 224, clamp((h - 20) / 70) * 0.38);
           s = clamp(1 - (gx * 0.8 + gz * 0.6) * 1.05, 0.58, 1.32);
@@ -232,6 +233,19 @@ export class Hud {
     for (const s of isl.streams) {
       if (s.sea) continue;
       for (const [c, k] of [['#3d8f98', 2.2], ['#7fd0cf', 1.2]] as const) { g.strokeStyle = c; g.lineWidth = Math.max(2, s.pts[s.pts.length >> 1].w * k); g.beginPath(); s.pts.forEach((p, n) => (n ? g.lineTo(p.x + HALF, p.z + HALF) : g.moveTo(p.x + HALF, p.z + HALF))); g.stroke(); }
+    }
+    // fire, and where it runs
+    g.strokeStyle = '#ff8a2a';
+    g.lineWidth = 5;
+    for (const L of isl.flows) { g.beginPath(); L.forEach((p, n) => (n ? g.lineTo(p.x + HALF, p.z + HALF) : g.moveTo(p.x + HALF, p.z + HALF))); g.stroke(); }
+    for (const q of isl.lava) { const c = g.createRadialGradient(q.x + HALF, q.z + HALF, 4, q.x + HALF, q.z + HALF, q.r + 2); c.addColorStop(0, '#ffe08a'); c.addColorStop(0.55, '#ff8a2a'); c.addColorStop(1, '#c23a1c'); g.fillStyle = c; g.beginPath(); g.arc(q.x + HALF, q.z + HALF, q.r + 2, 0, 7); g.fill(); }
+    // the great things, each with a shadow as long as it is tall
+    const big = isl.props.filter((p) => REALM[p.t] && REALM[p.t].r[0] > 3 && !/coaster|spin|arch/.test(p.t)).map((p) => ({ p, R: Math.min(REALM[p.t].r[0], p.t === 'elder' ? 26 : p.t === 'levi' ? 11 : 40) * p.s, h: REALM[p.t].r[2] * p.s })).sort((a, b) => a.p.y + a.h - b.p.y - b.h);
+    const HUE: Record<string, string> = { clocktw: '#3fae98', drum: '#c98a3a', gear: '#d9a23a', sky: '#6fb6e6', isle: '#7ed25a', icepal: '#8fd0f6', igloo: '#ffffff', icearch: '#8fd0f6', donjon: '#3f74dc', elder: '#2f9a4c', pod: '#d9683a', pyra: '#e3b45a', ahut: '#f2dcae', obelisk: '#ffcf4a', pagoda: '#2f8f80', blossom: '#ff9fcb', basalt: '#3a343e', forge: '#ff7a2a', levi: '#9b5a36', crane: '#ff8a2b', bigwheel: '#ff8fc0', sundae: '#ffd0e4', lolly: '#ff6aa8', cupcake: '#ffa8cf', pharos: '#d8432f', colossus: '#c9c2b2', bighand: '#c9c2b2', reactor: '#5fe8ff', cooltower: '#d8574a', hexlab: '#e8eef2', prism: '#c65ae6', geode: '#a99a86', flip: '#e59ab0', tilt: '#e8c46a', silo: '#d8574a', towermill: '#f4efe4' };
+    for (const pass of [0, 1]) for (const { p, R, h } of big) {
+      const x = p.x + HALF, z = p.z + HALF, hue = /^shroom/.test(p.t) ? '#' + p.tint.toString(16).padStart(6, '0') : HUE[Object.keys(HUE).find((k) => p.t.startsWith(k)) ?? ''] ?? '#d8cfbd', sq = /^(sky[134]|pyra|pagoda|donjon|flip|tilt|crane)/.test(p.t), shape = (r: number, dx: number, dz: number) => { g.beginPath(); p.t === 'levi' ? g.ellipse(x + dx, z + dz, r, 46, 0, 0, 7) : sq ? g.rect(x + dx - r * 0.72, z + dz - r * 0.72, r * 1.44, r * 1.44) : g.arc(x + dx, z + dz, r, 0, 7); g.fill(); };
+      if (!pass) { g.fillStyle = 'rgba(18,34,40,.16)'; for (let n = 1; n <= 3; n++) shape(R, Math.min(26, h * 0.3) * (n / 3), Math.min(20, h * 0.22) * (n / 3)); continue; }
+      g.fillStyle = 'rgba(18,34,40,.75)'; shape(R + 1.4, 0, 0); g.fillStyle = hue; shape(R, 0, 0); g.fillStyle = 'rgba(255,255,255,.3)'; if (R > 4) shape(R * 0.55, -R * 0.12, -R * 0.14);
     }
     // every roof, with the shadow it throws
     g.fillStyle = 'rgba(18, 34, 40, .38)';
