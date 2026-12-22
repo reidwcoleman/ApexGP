@@ -12,6 +12,8 @@ for (const id of m === 'all' ? MAP_IDS : [m]) {
   M.nests.forEach((p, i) => check(`nest ${i}`, p)); M.tins.forEach((p, i) => check(`tin ${i}`, p)); M.hots.forEach((p, i) => check(`chilli ${i}`, p)); check('pan', M.pan);
   M.ladders.forEach((l, i) => { check(`ladder ${i}, foot`, { x: l.x, y: l.y0, z: l.z }); check(`ladder ${i}, top`, { x: l.x + l.dx * 1.6, y: l.y1, z: l.z + l.dz * 1.6 }); });
   { const l = N.spots.filter((s) => s.main && M.inside(s.x + 0.2, s.y, s.z + 0.2) && M.inside(s.x - 0.2, s.y, s.z - 0.2)); if (l.length) { bad++; console.log(`  BAD ${l.length} footholds inside something solid, such as ${l[0].x}, ${l[0].y}, ${l[0].z}`); } }
+  // up every ladder by walking at it: at the pace of a climb, not in a jump
+  { const q = new Match(g, 'ffa', 'soft'), a = q.add('climber', false); M.ladders.forEach((l, i) => { q.put(a, { x: l.x, y: l.y0 + 0.05, z: l.z }, Math.atan2(-l.dx, -l.dz)); let t = 0, leap = 0; while (!(a.ground && a.y > l.y1 - 0.1) && t < 5) { const y = a.y; q.move(a, { mx: 0, mz: -1, jump: false, aim: false }, 1 / 60); leap = Math.max(leap, a.y - y); t += 1 / 60; } if (t >= 5 || leap > 0.3) { bad++; console.log(`  BAD ladder ${i} at ${l.x}, ${l.z}: ${t >= 5 ? 'one does not get up it' : `thrown up ${leap.toFixed(2)} at once`}`); } }); }
   { let up = 0, all = 0; for (const s of N.spots) if (s.main) { all++; if (s.y > 1.5) up++; } console.log(`  ${Math.round((100 * up) / all)}% of it is above the ground, the highest at ${Math.max(...N.spots.filter((s) => s.main).map((s) => s.y)).toFixed(1)}`); }
   for (const mode of o === 'all' ? Object.keys(MODES) : [o]) {
     let seed = 7; const rnd = () => ((seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff);

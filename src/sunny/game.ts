@@ -217,9 +217,11 @@ export class Game {
   private high = 0; private downAt = 0;
 
   // ---- hands and keys --------------------------------------------------------------------------------------------------------
-  lock() { const c = this.stage.canvas; c.focus(); if (document.pointerLockElement === c) return; try { const r = c.requestPointerLock() as unknown as Promise<void> | undefined; r?.catch?.(() => {}); } catch { /* not allowed here */ } }
+  /** the mouse is asked for once: a second asking before the first is answered calls off both. `had`: it was held, so losing it means somebody pressed Esc */
+  private asked = -1e9; private had = false;
+  lock() { const c = this.stage.canvas; c.focus(); if (document.pointerLockElement === c || performance.now() - this.asked < 600) return; this.asked = performance.now(); try { const r = c.requestPointerLock() as unknown as Promise<void> | undefined; r?.catch?.(() => {}); } catch { /* not allowed here */ } }
   /** the card is up: the mouse is free, and nothing is being held */
-  private front() { this.fire = this.aim = false; this.keys.clear(); this.ui.$('say').hidden = true; document.exitPointerLock?.(); this.ui.show(); }
+  private front() { this.fire = this.aim = false; this.keys.clear(); this.ui.$('say').hidden = true; this.had = false; document.exitPointerLock?.(); this.ui.show(); }
   pause(on: boolean) { if (!this.match || (on && this.me.state === 'out')) return; this.paused = on; if (on) this.front(); else this.ui.hide(); }
   private input() {
     const c = this.stage.canvas;
@@ -230,9 +232,9 @@ export class Game {
     addEventListener('mouseup', (e) => { if (e.button === 0) this.fire = false; if (e.button === 2) this.aim = false; }); addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('mousemove', (e) => { if (document.pointerLockElement !== c || !this.match) return; this.turn(e.movementX * 0.0021, e.movementY * 0.0021); });
     addEventListener('wheel', () => { if (this.match && !this.paused && this.me.state === 'egg') this.down.add('KeyE'); }, { passive: true });
-    document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement !== c && this.match && !this.paused && this.me.state === 'egg') this.pause(true); });
+    document.addEventListener('pointerlockchange', () => { this.asked = -1e9; if (document.pointerLockElement === c) { this.had = true; return; } const lost = this.had; this.had = false; if (lost && this.match && !this.paused && this.me.state === 'egg') this.pause(true); });
     // (a browser will not give the mouse back within a second of Esc: asked once more a little later)
-    let again = 0; document.addEventListener('pointerlockerror', () => { if (again) return; again = window.setTimeout(() => { again = 0; if (this.match && !this.paused && this.me.state === 'egg' && document.pointerLockElement !== c) this.lock(); }, 1300); });
+    let again = 0; document.addEventListener('pointerlockerror', () => { this.asked = -1e9; if (again) return; again = window.setTimeout(() => { again = 0; if (this.match && !this.paused && this.me.state === 'egg' && document.pointerLockElement !== c) this.lock(); }, 1300); });
     addEventListener('pointerdown', () => this.sound.start(), { once: true });
   }
   private turn(x: number, y: number) { const k = this.p.sens / Math.max(1, this.zoom * 0.92); this.me.yaw -= x * k; this.me.pitch = Math.max(-1.45, Math.min(1.45, this.me.pitch - y * k * (this.p.invert ? -1 : 1))); this.sway.x = Math.max(-0.06, Math.min(0.06, this.sway.x + x * 0.05)); this.sway.y = Math.max(-0.06, Math.min(0.06, this.sway.y + y * 0.05)); }

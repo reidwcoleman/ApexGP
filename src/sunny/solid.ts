@@ -76,7 +76,8 @@ export class Solid {
         if (this.mark[i] === s) continue;
         this.mark[i] = s;
         const j = i * 3, k = i * 9, pl = (p.x - this.v[k]) * this.n[j] + (p.y - this.v[k + 1]) * this.n[j + 1] + (p.z - this.v[k + 2]) * this.n[j + 2];
-        if (pl > r || pl < -r * 1.2) continue;
+        // (a step is never longer than 0.2: farther behind a face than that, and one is on the other side of something thin, such as a ladder's board)
+        if (pl > r || pl < -0.24) continue;
         this.near(i, p.x, p.y, p.z);
         const x = p.x - cl[0], y = p.y - cl[1], z = p.z - cl[2], l = Math.hypot(x, y, z);
         // (behind its face: out the way the face looks)
