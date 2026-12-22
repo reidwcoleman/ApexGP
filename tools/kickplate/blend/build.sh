@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Kickplate's models and light, made again in Blender. From the repo's root:
-#   tools/kickplate/blend/build.sh arms|lite                       the guns, hands and gear
+#   tools/kickplate/blend/build.sh arms|lite|gear                     the guns, hands and gear
 #   tools/kickplate/blend/build.sh props|bake|all tannery|lodge    what stands in and round a building; its light; both
 set -e
 T=${TMPDIR:-/tmp}/kp_$2; H=tools/kickplate/blend
@@ -8,6 +8,7 @@ bl() { local f=$1; shift; blender -b --python-exit-code 3 -P $H/$f -- "$@" 2>&1 
 case $1 in
   arms) bl arms.py ;;
   lite) bl arms.py --lite ;;
+  gear) bl gear.py ;;
   props|bake|all)
     node $H/plan.mjs $2 $T
     [[ $1 != bake ]] && { bl props.py $T/plan.json; bl props.py $T/plan.json --lite; }

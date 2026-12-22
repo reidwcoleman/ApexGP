@@ -1,11 +1,12 @@
 import type { V3 } from './panels.ts';
+import { F1 } from './building.ts';
 import { CROUCH, Space, STAND, STEP, type Body } from './space.ts';
 
 /**
  * Where a computer player can walk: half-metre squares on every floor, joined where a body gets from one to the next. It
  * is made by walking a body about, so it is right by construction, and mended round a hole when a wall comes down.
  */
-export interface Node { i: number; x: number; y: number; z: number; low: boolean; next: { to: number; cost: number; how: 'walk' | 'drop' | 'climb' }[]; by: number[] }
+export interface Node { i: number; x: number; y: number; z: number; low: boolean; next: { to: number; cost: number; how: 'walk' | 'drop' | 'climb' | 'rope' }[]; by: number[] }
 const G = 0.5;
 
 export class Nav {
@@ -19,6 +20,7 @@ export class Nav {
     for (const p of from) q.push(this.node(Math.round(p.x / G) * G, p.y, Math.round(p.z / G) * G)!.i);
     while (q.length) for (const n of this.link(this.nodes[q.pop()!])) q.push(n);
     this.windows();
+    this.ropes();
     for (let k = 0; k < this.nodes.length; k++) if (!this.nodes[k].next.length) this.link(this.nodes[k]);
   }
 
@@ -81,8 +83,23 @@ export class Nav {
       const side = (k: number) => (o.ax === 0 ? this.find(Math.round(o.c / G) * G + k, 0, u, 0.4) : this.find(u, 0, Math.round(o.c / G) * G + k, 0.4));
       const a = side(-0.5), b = side(0.5);
       if (!a || !b) continue;
-      a.next.push({ to: b.i, cost: 3, how: 'climb' });
-      b.next.push({ to: a.i, cost: 3, how: 'climb' });
+      this.join(a, b, 3, 'climb');
+      this.join(b, a, 3, 'climb');
+    }
+  }
+  private join(a: Node, b: Node, cost: number, how: 'climb' | 'rope') { if (!a.next.some((e) => e.to === b.i && e.how === how)) a.next.push({ to: b.i, cost, how }); }
+  /** and the windows above are come at on a rope, from the ground under them */
+  private ropes() {
+    const s = this.s, { W, D } = s.b;
+    for (const o of s.b.openings) {
+      if (!o.window || !o.outer || o.v0 < 2) continue;
+      const u = Math.round((o.u0 + o.u1) / 2 / G) * G, out = o.c < 1 ? -1 : 1, base = o.ax === 0 ? (out < 0 ? 0 : W) : out < 0 ? 0 : D;
+      const at = (w: number, y: number, dy: number) => (o.ax === 0 ? this.find(base + w * out, y, u, dy) : this.find(u, y, base + w * out, dy));
+      const a = at(1, 0, 0.3) ?? at(0.5, 0, 0.3), b = at(-1, F1, 0.4) ?? at(-0.5, F1, 0.4);
+      if (!a || !b) continue;
+      const w = base + out * 0.52;
+      if ([0.35, 1.4, 2.4, F1].some((y) => !s.fits(o.ax === 0 ? w : u, y, o.ax === 0 ? u : w, 1.4))) continue;
+      this.join(a, b, 9, 'rope');
     }
   }
 
@@ -93,6 +110,7 @@ export class Nav {
     for (const n of near) q.push(...this.link(n));
     while (q.length) for (const k of this.link(this.nodes[q.pop()!])) q.push(k);
     this.windows();
+    this.ropes();
   }
 
   nearest(p: V3, dy = 0.8): Node | null {
