@@ -4,13 +4,13 @@ export interface Leg { road: number; from: number; to: number; dir: 1 | -1 }
 export interface Pt { x: number; y: number; z: number; tx: number; tz: number; k: number; bank: number }
 export class Path {
   n = 0; len = 0; road!: Int16Array; rs!: Float32Array; rd!: Int8Array; k!: Float32Array; line!: Float32Array; vmax!: Float32Array; closed: boolean;
-  constructor(public w: World, public legs: Leg[], closed: boolean, public grip = 9.3) {
+  constructor(public w: World, public legs: Leg[], closed: boolean, public grip = 9.3, cap = 74) {
     this.closed = closed; const R: number[] = [], S: number[] = [], D: number[] = []; for (const l of legs) { const r = w.roads[l.road]; let L = (l.to - l.from) * l.dir; if (L <= 0 && r.closed) L += r.len; for (let q = 0; q < L; q += STEP) { R.push(l.road); S.push(l.from + q * l.dir); D.push(l.dir); } }
     const n = this.n = R.length; this.len = n * STEP; this.road = Int16Array.from(R); this.rs = Float32Array.from(S); this.rd = Int8Array.from(D); const f = () => new Float32Array(n); this.k = f(); this.line = f(); this.vmax = f(); for (let i = 0; i < n; i++) this.k[i] = w.at(w.roads[R[i]], S[i], 0).k * D[i];
     const ix = (i: number) => closed ? (i + n) % n : Math.max(0, Math.min(n - 1, i)); const box = (a: Float32Array, h: number) => { const o = f(); for (let i = 0; i < n; i++) { let s = 0; for (let q = -h; q <= h; q++) s += a[ix(i + q)]; o[i] = s / (2 * h + 1); } return o; };
     // clip the inside at the apex, wide before and after
-    const near = box(this.k, 6), wide = box(this.k, 34); for (let i = 0; i < n; i++) this.line[i] = Math.max(-3.5, Math.min(3.5, near[i] * 300 - wide[i] * 130)); this.line = box(box(this.line, 9), 9);
-    for (let i = 0; i < n; i++) { const c = Math.max(1e-4, Math.abs(near[i]) * .88); this.vmax[i] = Math.min(74, Math.sqrt(grip / c)); } for (let p = 0; p < 2; p++) for (let i = n - 1; i >= 0; i--) { if (!closed && i === n - 1) continue; const v = this.vmax[ix(i + 1)]; this.vmax[i] = Math.min(this.vmax[i], Math.sqrt(v * v + 2 * 8.2 * STEP)); }
+    const near = box(this.k, 6), wide = box(this.k, 34); const own = w.single && legs[0].dir > 0 ? w.roads[legs[0].road].line : null; for (let i = 0; i < n; i++) this.line[i] = own ? own[Math.min(own.length - 1, Math.round(S[i] / STEP))] : Math.max(-3.5, Math.min(3.5, near[i] * 300 - wide[i] * 130)); this.line = box(box(this.line, 9), 9);
+    for (let i = 0; i < n; i++) { const c = Math.max(1e-4, Math.abs(near[i]) * .88); this.vmax[i] = Math.min(cap, Math.sqrt(grip / c)); } for (let p = 0; p < 2; p++) for (let i = n - 1; i >= 0; i--) { if (!closed && i === n - 1) continue; const v = this.vmax[ix(i + 1)]; this.vmax[i] = Math.min(this.vmax[i], Math.sqrt(v * v + 2 * grip * .88 * STEP)); }
   }
   ix(s: number) { const i = Math.floor(s / STEP); return this.closed ? ((i % this.n) + this.n) % this.n : Math.max(0, Math.min(this.n - 1, i)); }
   samp(a: Float32Array, s: number) { const i = this.ix(s), j = this.ix(s + STEP), t = s / STEP - Math.floor(s / STEP); return a[i] + (a[j] - a[i]) * t; }
@@ -22,6 +22,7 @@ export class Path {
 export interface Route { id: string; name: string; sub: string; laps: number; path: Path; km: number; startAt: number; prize: number }
 /** the events. Direction at each junction follows the way the link road leaves the main one, so no route asks for a hairpin at a fork */
 export function routes(w: World): Route[] {
+  if (w.single) { const P = w.place, r = w.roads[0]; const lap = new Path(w, [{ road: 0, from: 0, to: r.len - .01, dir: 1 }], true, P.grip, 92); return [{ id: P.id, name: P.name, sub: P.line, laps: P.laps, path: lap, km: r.len * P.laps / 1000, startAt: r.start!, prize: P.prize }]; }
   const g = w.roads[0], bo = w.roads[1], la = w.roads[2]; const on = (r: Road, x: number, z: number) => w.near(x, z, 200, r.id)!; const vil = on(g, -1290, 1130).s, pass = on(g, 130, -1290).s, lake = on(g, 1430, 640).s;
   const join = (r: Road, end: 0 | 1, o: Road) => { const i = end ? r.n - 1 : 0, h = on(o, r.x[i], r.z[i]), dir = (Math.sign(h.tx * r.tx[i] + h.tz * r.tz[i]) || 1) as 1 | -1; return { s: h.s, dir }; }; const A = join(bo, 0, g), B = join(bo, 1, g), C = join(la, 0, g), D = join(la, 1, bo);
   const list: Route[] = []; const add = (id: string, name: string, sub: string, legs: Leg[], closed: boolean, laps: number, prize: number) => { const p = new Path(w, legs, closed); list.push({ id, name, sub, laps, path: p, km: p.len * laps / 1000, startAt: 90, prize }); }; const off = (s: number, d: number) => ((s + d) % g.len + g.len) % g.len;

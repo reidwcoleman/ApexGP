@@ -6,7 +6,7 @@ export const U = {
   uFogC: { value: new THREE.Color() }, uFog: { value: new THREE.Vector4(0.003, 0.02, 0, 0) }, uCover: { value: null as THREE.Texture | null }, uStrip: { value: null as THREE.Texture | null }, uCloud: { value: null as THREE.Texture | null }, uCloudK: { value: new THREE.Vector4(0.8, 1, 0, 0) },
   uWet: { value: 1 }, uRain: { value: 0 }, uNight: { value: 0 }, uFrame: { value: 0 }, uShadow: { value: null as THREE.Texture | null }, uShM: { value: new THREE.Matrix4() }, uShOn: { value: 0 },
   uLampP: { value: Array.from({ length: 10 }, () => new THREE.Vector4()) }, uLampD: { value: Array.from({ length: 10 }, () => new THREE.Vector4()) }, uLampC: { value: Array.from({ length: 10 }, () => new THREE.Vector3()) }, uLampN: { value: 0 },
-  uCamF: { value: new THREE.Vector2(0.3, 6000) },
+  uCamF: { value: new THREE.Vector2(0.3, 6000) }, uFlood: { value: 0 },
 };
 export const LIT = /* glsl */ `
 #define PI 3.14159265
@@ -24,25 +24,22 @@ float sunShadow(vec3 P, vec3 N) {
   if (uShOn < .5) return 1.;
   vec4 q = uShM * vec4(P + N * .06 + uSunD * .05, 1.); vec3 c = q.xyz; vec2 e = abs(c.xy - .5);
   if (max(e.x, e.y) > .496 || c.z > 1.) return .62;
-  float a = ign(gl_FragCoord.xy) * 6.2832, s = 0.; vec2 r = vec2(cos(a), sin(a)) * (1.4 / 1536.);
+  float a = ign(gl_FragCoord.xy) * 6.2832, s = 0.; vec2 r = vec2(cos(a), sin(a)) * (1.4 / 2048.);
   s += texture(uShadow, vec3(c.xy + r, c.z - .0006)); s += texture(uShadow, vec3(c.xy - r, c.z - .0006)); s += texture(uShadow, vec3(c.xy + vec2(-r.y, r.x) * 2., c.z - .0008)); s += texture(uShadow, vec3(c.xy - vec2(-r.y, r.x) * 2., c.z - .0008));
   return mix(.62, s * .25, 1. - smoothstep(.42, .496, max(e.x, e.y)));
 }
 // beyond the shadow map: the crowns' shade as broken patches of light
 float dapple(vec3 P, float up) { float c = cover(P.xz) * (1. - smoothstep(6., 24., up)); vec2 q = P.xz - uSunD.xz / max(uSunD.y, .2) * P.y; return mix(1., smoothstep(.52, .74, vn(q * .21) * .6 + vn(q * .7) * .4), sat(c * 1.35)); }
 vec3 ambient(vec3 N, float vis) { vec3 up = mix(uSkyH, uSkyZ, sat(N.y * .8 + .3)); return mix(uGnd * (.35 + .65 * vis), up * vis, N.y * .5 + .5); }
-vec3 skyCol(vec3 d) {
-  vec3 c = mix(uSkyH, uSkyZ, pow(sat(d.y), .55)); vec2 uv = vec2(atan(d.z, d.x) / (2. * PI) + .5 + uTime * .00025, sat(asin(clamp(d.y, -1., 1.)) / (.5 * PI)));
-  vec2 q = textureLod(uCloud, uv, 0.).rg; float k = smoothstep(1. - uCloudK.x, 1. - uCloudK.x + .35, q.r) * smoothstep(-.02, .10, d.y); float sd = sat(dot(d, uSunD));
-  c = mix(c, (mix(uSkyH, uSkyZ, .5) * (.55 + .8 * q.g) + uSunC * (.03 + .10 * pow(sd, 6.)) * q.g) * uCloudK.y, k * .92);
-  return c + uSunC * (.10 * pow(sd, 24.) + 1.5 * pow(sd, 900.) * (1. - k)) * step(0., d.y + .02);
-}
+// the photographed sky, turned so that its sun stands where the light comes from
+vec3 skyAt(vec3 d, float lod) { vec2 uv = vec2(atan(d.z, d.x) / (2. * PI) + .5 + uCloudK.z, clamp(asin(clamp(d.y, -1., 1.)) / (.5 * PI), .004, .996)); vec3 q = textureLod(uCloud, uv, lod).rgb; return q * q * 6. * uCloudK.y; }
+vec3 skyCol(vec3 d) { float sd = sat(dot(d, uSunD)); vec3 c = skyAt(d, 0.); return c + uSunC * (.05 * pow(sd, 40.) + 2.2 * smoothstep(.99985, .99996, sd) * uCloudK.w) * step(0., d.y + .02); }
 // the road's tunnel of leaves, as a thing that shines sees it: s runs with the road, so reflections stream over the paint
 vec3 envCol(vec3 R, float rough, float can, vec3 T, float s, float lat, vec3 gnd) {
   vec3 Rt = cross(T, vec3(0., 1., 0.)); float al = dot(R, T), x = dot(R, Rt), y = R.y, m = max(length(vec2(x, y)), 1e-3); vec2 o = vec2(lat, .8), d = vec2(x, y) / m; float b = dot(o, d), t = -b + sqrt(max(b * b - dot(o, o) + 120., 0.)); vec2 h = o + d * t;
   float ang = atan(h.y, h.x) / PI, ss = (s + al / m * t) / 96.; float lod = rough * 7.; float deep = sat(abs(al / m) * t / 170.);
   vec3 st = textureLod(uStrip, vec2(ss, clamp(ang, .004, .996)), lod).rgb * (uSkyZ + uSkyH) * .62; float open = smoothstep(.0, .5, .5 - abs(ang - .5)) ; st = mix(st, uFogC * 1.15, deep * .85);
-  vec3 sk = mix(uSkyH, uSkyZ, sat(y)) * 1.0 + uSunC * .5 * pow(sat(dot(R, uSunD)), mix(260., 8., rough)) ; vec3 up = mix(sk, st, can * smoothstep(-.02, .06, h.y));
+  vec3 sk = skyAt(vec3(R.x, max(R.y, .01), R.z), 1. + rough * 7.) + uSunC * .5 * pow(sat(dot(R, uSunD)), mix(260., 8., rough)) ; vec3 up = mix(sk, st, can * smoothstep(-.02, .06, h.y));
   return mix(gnd, up, smoothstep(-.10 - rough * .5, .06 + rough * .5, y));
 }
 vec3 lamps(vec3 P, vec3 N, float wrap) {
@@ -52,7 +49,7 @@ vec3 lamps(vec3 P, vec3 N, float wrap) {
 }
 vec3 fogged(vec3 c, vec3 P) {
   vec3 v = P - cameraPosition; float d = length(v); float dy = v.y * uFog.y; float hf = exp(-max(cameraPosition.y - uFog.z, 0.) * uFog.y) * (abs(dy) > 1e-3 ? (1. - exp(-dy)) / dy : 1.);
-  float od = uFog.x * d * mix(.55, hf, .6); float f = 1. - exp(-od - pow(uFog.x * d * .35, 3.)); float sd = sat(dot(v / max(d, 1e-3), uSunD)); vec3 fc = uFogC + uSunC * .045 * pow(sd, 5.);
+  float od = uFog.x * d * mix(.55, hf, .6); float f = 1. - exp(-od - pow(uFog.x * d * .35, 3.)); vec3 vd = v / max(d, 1e-3); float sd = sat(dot(vd, uSunD)); vec3 fc = mix(uFogC, skyAt(vec3(vd.x, .035, vd.z), 5.), smoothstep(200., 1600., d) * .8) + uSunC * .045 * pow(sd, 5.);
   return mix(c, fc, f);
 }
 float ggx(vec3 N, vec3 H, float r) { float a = r * r, a2 = a * a, n = sat(dot(N, H)), d = n * n * (a2 - 1.) + 1.; return a2 / (PI * d * d + 1e-5); }
