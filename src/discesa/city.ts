@@ -40,7 +40,7 @@ export const U: Record<string, THREE.IUniform> = {
 export const SKYFN = /* glsl */`
 uniform sampler2D tSky; uniform float uSkyR, uSkyS, uCover; uniform vec3 uSun, uSunE;
 vec3 skyAt(vec3 d, float lod) { float e = asin(clamp(d.y, -1., 1.)) / 3.14159265; float a = atan(-d.z, d.x) + uSkyR; vec2 uv = vec2(.5 - a / 6.2831853, 1. - min((.5 - e) / uCover, .985)); vec3 c = textureLod(tSky, uv, lod).rgb; return c * c * uSkyS; }
-vec3 lift(vec3 a) { a = max(a, vec3(0.)); float l = dot(a, vec3(.3, .55, .15)); a = mix(vec3(l) * vec3(1.03, 1., .95), a, .72); return (a + vec3(.0065, .006, .0055)) * pow((l + .02) / .42, -.27); }
+vec3 lift(vec3 a) { a = max(a, vec3(0.)); float l = dot(a, vec3(.3, .55, .15)); a = mix(vec3(l) * vec3(1.03, 1., .95), a, .72); return (a + vec3(.0065, .006, .0055)) * pow((l + .02) / .42, -.31); }
 vec3 fogged(vec3 c, vec3 p, vec3 eye) { float d = distance(p, eye); return mix(c, vec3(.62, .74, .9) * .95, 1. - exp(-d * .00075)); }`;
 const VS = /* glsl */`
 in vec4 aP; in vec4 aN; in vec2 aUv; in vec2 aLm; in vec4 aL; in vec4 aT;
@@ -61,7 +61,7 @@ void main() {
     float f = .5 * texture(tNoise, q * .021).r + .3 * texture(tNoise, q * .063 + .3).g + .2 * texture(tNoise, q * .19).b, damp = smoothstep(3.1, .1, q.y + nz.r * 1.4), thr = (m == 1 ? .62 : .2) + vT.a * .2 + damp * .2;
     float w = fwidth(f) + .006, on = smoothstep(thr - w, thr + w, f); vec4 bn = texture(tN, vec3(uv / 1.6, 2.)), pn = texture(tN, vec3(uv / 2., 0.)); vec3 br = texture(tA, vec3(uv / 1.6, 2.)).rgb * mix(vec3(1.), vT.rgb, m == 1 ? 1. : 0.), pl = texture(tA, vec3(uv / 2., 0.)).rgb;
     float wear = texture(tA, vec3(uv / 5.3 + .2, 1.)).g, run = texture(tNoise, vec2(q.x * .33, q.y * .017)).g, patchy = texture(tNoise, q * .011 + .6).r;
-    vec3 col = vT.rgb; if (m == 1) col = vec3(.62, .5, .38); pl *= col * 1.5; pl = mix(pl, vec3(dot(pl, vec3(.33))) * vec3(1.05, 1., .92), .35 * smoothstep(.45, .8, patchy)); pl *= .62 + .75 * wear; pl *= mix(.6, 1.06, smoothstep(.12, .62, run));
+    vec3 col = vT.rgb; if (m == 1) col = vec3(.62, .5, .38); pl *= col * 1.5; pl = mix(pl, vec3(dot(pl, vec3(.33))) * vec3(1.05, 1., .92), .35 * smoothstep(.45, .8, patchy)); pl *= .62 + .75 * wear; pl *= mix(.76, 1.05, smoothstep(.12, .62, run));
     vec3 under = texture(tA, vec3(uv / 2., 1.)).rgb * vec3(.62, .57, .5); float th = thr + .035 + .02 * nz.g; pl = mix(under, pl, smoothstep(th - w, th + w, f)); br *= mix(1., .45, smoothstep(thr - .05, thr - .004, f)); br = mix(br, vec3(.6, .57, .52), .55 * smoothstep(.55, .8, nz.b) * damp);
     alb = mix(br, pl, on); tn = mix(nor(bn), nor(pn), on); tn.xy *= 1.1; ro = mix(.92, .86, on); alb *= mix(1., .5, damp * smoothstep(.9, .0, q.y + nz.g * .5)); if (q.y < 1.1) alb = mix(alb, alb * vec3(.68, .78, .55), smoothstep(.9, .0, q.y) * smoothstep(.45, .7, nz.a));
   } else if (m == 2) { vec3 c = texture(tA, vec3(uv / 1.6 + nz.rg * .1, 3.)).rgb; alb = c * vT.rgb * 1.32; alb *= mix(.74, 1.06, smoothstep(.1, .6, .6 * texture(tNoise, vec2(q.x * .21, q.y * .05)).b + .4 * nz.g)); tn = nor(texture(tN, vec3(uv / 1.6, 3.))); tn.xy *= .7; ro = .62; }

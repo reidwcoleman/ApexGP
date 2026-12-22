@@ -10,7 +10,7 @@ export class Water {
       fragmentShader: `precision highp float; ${SKYFN} uniform sampler2D tNoise, tR; uniform mat4 uRM; uniform float uTime, uRef; uniform vec3 cameraPosition; in vec3 vP; out vec4 oC;
 vec2 sl(vec2 p, float s, vec2 v) { vec2 e = vec2(.004, 0.); p = p * s + v * uTime; float a = texture(tNoise, p).g; return vec2(texture(tNoise, p + e).g - a, texture(tNoise, p + e.yx).g - a) / .004; }
 void main() { vec3 V = cameraPosition - vP; float d = length(V); V /= d; vec2 g = sl(vP.xz, .045, vec2(.006, .004)) * .02 + sl(vP.xz, .13, vec2(-.011, .009)) * .022 + sl(vP.xz, .41, vec2(.02, -.026)) * .012; g *= 1. / (1. + d * .012); vec3 n = normalize(vec3(-g.x, 1., -g.y)); float nv = max(dot(n, V), .02), F = .04 + .96 * pow(1. - nv, 3.6);
-  vec3 R = reflect(-V, n); R.y = abs(R.y); vec3 sk = skyAt(R, 1.5); vec3 rf = sk; if (uRef > .5) { vec4 q = uRM * vec4(vP, 1.); vec2 uv = q.xy / q.w * .5 + .5; rf = texture(tR, clamp(uv + n.xz * .075, .003, .997)).rgb; } else rf = mix(vec3(.2, .15, .1), sk, smoothstep(.1, .5, R.y));
+  vec3 R = reflect(-V, n); R.y = abs(R.y); vec3 sk = skyAt(R, 1.5); vec3 rf = sk; if (uRef > .5) { vec4 q = uRM * vec4(vP, 1.); vec2 uv = q.xy / q.w * .5 + .5; rf = texture(tR, clamp(uv + n.xz * .075, .003, .997)).rgb; } else rf = mix(vec3(.2, .15, .1), sk * .55, smoothstep(.1, .5, R.y));
   vec3 body = vec3(.030, .058, .047) * (.6 + .6 * max(uSun.y, 0.)); vec3 H = normalize(uSun + V); float s = pow(max(dot(n, H), 0.), 420.) * 26.; oC = vec4(fogged(mix(body, rf, F) + uSunE * s * F * 2., vP, cameraPosition), 1.); }` });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 5;
   }
