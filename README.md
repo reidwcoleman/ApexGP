@@ -1287,8 +1287,10 @@ passport (gold for 4,500+). Save: `localStorage` `farafield.v1`. `?spot=<id>` st
 An original pixel football game (`muddysunday.html`, `src/muddy`): twelve made-up small towns, a season for the Kettle,
 and a field that is churned to mud as you play on it. You throw, run, call and play the defense, kick, cover and return
 kicks, and run the club between Sundays: squad, contracts and a wage budget, a three-round draft, scouting, free agents,
-trades, morale, injuries and six buildings. Pull back to throw (that also snaps it), tap the back to hand off, flick to
-cut, dive or stiff-arm. Opponents adapt to the player by default, and the weather and the light change during a game.
+trades, morale, injuries and six buildings. It plays and looks like the 8-bit football genre Reid asked for (Retro Bowl): the
+plays are called for you, the field is the whole screen under one black strip, and the club lives on bright blue
+screens of star-rated player cards (`office.ts`, `ui.css`, Press Start 2P), with its own names, teams and art. Pull back
+to throw (that also snaps it), tap the back to hand off, flick to cut, dive or stiff-arm. Opponents adapt to the player by default, and the weather and the light change during a game.
 
 - `match.ts` is the football (rules, player AI, ball), with no DOM. `playbook.ts` has the plays and defensive calls.
 - `sprites.ts` draws players from posed skeletons, faces, helmets and badges; `field.ts` the pitch, its wear, the stands
