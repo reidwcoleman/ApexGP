@@ -96,7 +96,7 @@ function noiseTile(): THREE.DataTexture {
 export function unpack(buf: ArrayBuffer): MapFile {
   const n = new DataView(buf).getUint32(0, true);
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))) as {
-    meshes: { name: string; parts: { mat: string; v: number; i: number; at: number; p: number[][]; t?: number[][] }[] }[];
+    meshes: { name: string; parts: { mat: string; v: number; i: number; at: number; p: number[][]; t?: number[][]; n16?: number }[] }[];
     nodes: [string, number, number[], number[], number[]][];
   };
   const base = 4 + n;
@@ -115,10 +115,13 @@ export function unpack(buf: ArrayBuffer): MapFile {
       const real = (k: number, [lo, ex]: number[][]) => Float32Array.from(u16(e.v, k), (v, i) => lo[i % k] + (v / 65535) * ex[i % k]);
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(real(3, e.p), 3));
-      const nor = new Int8Array(e.v * 4), src = new Int8Array(buf, at, e.v * 3);
-      for (let i = 0; i < e.v; i++) nor.set([src[i * 3], src[i * 3 + 1], src[i * 3 + 2]], i * 4);
-      at += pad(e.v * 3);
-      g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
+      if (e.n16) g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(u16(e.v, 3), (v) => v / 32767 - 1), 3));
+      else {
+        const nor = new Int8Array(e.v * 4), src = new Int8Array(buf, at, e.v * 3);
+        for (let i = 0; i < e.v; i++) nor.set([src[i * 3], src[i * 3 + 1], src[i * 3 + 2]], i * 4);
+        at += pad(e.v * 3);
+        g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
+      }
       const uv = e.t ? real(2, e.t) : new Float32Array(e.v * 2);
       // (glTF counts v down from the top; the textures and the facades' metres here count up)
       for (let i = 1; i < uv.length; i += 2) uv[i] = 1 - uv[i];

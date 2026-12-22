@@ -567,6 +567,9 @@ def park():
     for x, y, a in ring(10.6, 13.0, 0.95):
         put('bench', x, y, 0, a - math.pi / 2, 1, 'd_')
     for x, y, a in ring(8.4, 26.0, 0.5):
+        # (not where the goals stand)
+        if abs(x) < 9 and abs(y) > 50:
+            continue
         put('planter', x, y, 0, a, 1)
 
     # a bandstand on the west lawn, food trucks and picnic tables on the east, a fountain at each end
