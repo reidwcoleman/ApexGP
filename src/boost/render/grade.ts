@@ -156,6 +156,20 @@ vec3 bbGradeFast(vec3 c, float black, float contrast, float pivot, float sat, fl
  * output (no extra full-screen pass). There's no uniform to spare there, so the renderer's exposure
  * carries which time of day's look to use: 1 morning, 2 day, 3 sunset, 4 night (see LEAN_GRADE_IDS) */
 export const LEAN_GRADE_IDS = ['morning', 'day', 'sunset', 'night'] as const;
+/** the same look as numbers, for the shaders that can carry a uniform of their own (BB_GRADE: the walls, the
+ * pitch, the whole world outside): the rest choose between the looks again on every pixel */
+export const GRADE_U = { value: Array.from({ length: 6 }, () => new THREE.Vector4()) };
+export function setLeanGrade(id: (typeof LEAN_GRADE_IDS)[number], exposure: number): void {
+  const g = GRADES[id];
+  const [a, b, c, d, e, f] = GRADE_U.value;
+  a.set((Math.pow(2, g.exposure) * exposure * (g === GRADES.night ? 0.8 : 1)) / 0.6, g.black, g.contrast, g.pivot);
+  b.set(1 + (g.sat - 1) * 0.6, g.vib * 0.45, g.green * 0.5, g.blue);
+  c.set(...g.shadow, g.warm);
+  d.set(...g.mid, 0);
+  e.set(...g.high, 0);
+  f.set(0, 0, 0, 0);
+}
+
 export function leanToneMappingGLSL(exposure: number): string {
   // (gentler on colour than the post grade: Chromebook mode's flat lighting is already bright and
   // saturated, the turf would go neon; the night a touch darker for the same reason)
@@ -165,11 +179,18 @@ export function leanToneMappingGLSL(exposure: number): string {
     LEAN_GRADE_IDS.map((id, i) => `${i === LEAN_GRADE_IDS.length - 1 ? '' : `k < ${i + 1.5} ? `}${get(GRADES[id])}`).join(' : ');
   return /* glsl */ `
 ${GRADE_FAST}
+const mat3 ACESIn = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+const mat3 ACESOut = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+#ifdef BB_GRADE
+uniform vec4 uGr[6];
+vec3 CustomToneMapping( vec3 color ) {
+  color = clamp(ACESOut * RRTAndODTFit(ACESIn * (color * uGr[0].x)), 0.0, 1.0);
+  return bbGradeFast(color, uGr[0].y, uGr[0].z, uGr[0].w, uGr[1].x, uGr[1].y, uGr[1].z, uGr[1].w, uGr[2].w, uGr[2].rgb, uGr[3].rgb, uGr[4].rgb);
+}
+#else
 vec3 CustomToneMapping( vec3 color ) {
   float k = toneMappingExposure;
   float ex = ${pick((g) => f(Math.pow(2, g.exposure) * exposure * (g === GRADES.night ? 0.8 : 1)))};
-  const mat3 ACESIn = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
-  const mat3 ACESOut = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
   color *= ex / 0.6;
   color = ACESOut * RRTAndODTFit(ACESIn * color);
   color = clamp(color, 0.0, 1.0);
@@ -179,6 +200,7 @@ vec3 CustomToneMapping( vec3 color ) {
     ${pick((g) => f(g.green * 0.5))}, ${pick((g) => f(g.blue))}, ${pick((g) => f(g.warm))},
     ${pick((g) => v(g.shadow))}, ${pick((g) => v(g.mid))}, ${pick((g) => v(g.high))});
 }
+#endif
 `;
 }
 
