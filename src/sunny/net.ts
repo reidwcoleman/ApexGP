@@ -1,5 +1,5 @@
 import Peer, { type DataConnection } from '../core/link.ts';
-import type { GunId, Look, ModeId, V3 } from './data.ts';
+import type { GunId, Look, ModeId, V3, Rules } from './data.ts';
 import type { MapId } from './maps.ts';
 import type { Ev, State } from './match.ts';
 
@@ -7,7 +7,7 @@ import type { Ev, State } from './match.ts';
  * Rooms, browser to browser (src/core/link.ts, with the room server where a network will not allow that). The host's browser
  * runs the match. 'ctl' is reliable JSON (who is in, shots, hits), 'st' is unreliable binary (where everyone is).
  */
-const PREFIX = 'sunny-v3-';
+const PREFIX = 'sunny-v4-';
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 // (these find a browser's public address, enough for nearly every home router; the rest go through link.ts's room server)
 const ICE: RTCIceServer[] = [
@@ -18,12 +18,12 @@ export const makeCode = () => Array.from({ length: 4 }, () => ALPHA[Math.floor(M
 /** what a guest asks the host for */
 export type Req =
   | { t: 'hello'; name: string; look: Look; gun: GunId }
-  | { t: 'gun'; gun: GunId } | { t: 'up' }
+  | { t: 'gun'; gun: GunId } | { t: 'up' } | { t: 'side' } | { t: 'say'; n: number }
   | { t: 'fire'; g: GunId; o: V3; d: V3[]; at: number }
   | { t: 'chilli'; yaw: number; pitch: number; hard: number } | { t: 'spoon'; yaw: number };
 export interface Sheet { id: number; name: string; bot: boolean; team: number; look: Look; gun: GunId; state: State; hp: number; x: number; y: number; z: number; k: [number, number, number, number] }
 export type Down =
-  | { t: 'welcome'; you: number; map: MapId; mode: ModeId; n: number; people: Sheet[]; items: number[]; team: [number, number] }
+  | { t: 'welcome'; you: number; map: MapId; mode: ModeId; n: number; people: Sheet[]; items: number[]; team: [number, number]; rules: Rules }
   | { t: 'ev'; e: Ev }
   | { t: 'ping'; ts: number; rt?: number }
   | { t: 'kick'; why: string };

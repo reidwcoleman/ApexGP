@@ -1,7 +1,7 @@
-import { GUNS, PRIMARIES, type GunId, type Look } from './data.ts';
+import { GUNS, PRIMARIES, SAYINGS, cleanRules, type GunId, type Look } from './data.ts';
 import type { MapId } from './maps.ts';
 import type { ModeId } from './data.ts';
-import { REST, type Actor, type Ev, type Match, type State } from './match.ts';
+import { EYE, REST, type Actor, type Ev, type Match, type State } from './match.ts';
 import { Guest_, Host, type Down, type Req } from './net.ts';
 /** A match with friends in it. The host's browser runs it; everyone else moves themselves, sees the others a tenth of a second late, and is told the rest. */
 const RATE = 1 / 20, LATE = 0.1, W = 13, HEAD = 10, STATES: State[] = ['egg', 'out'];
@@ -11,7 +11,7 @@ const slim = <T>(v: T): T => JSON.parse(JSON.stringify(v, (_, x) => (typeof x ==
 export interface Table { match: Match; me: Actor; say(t: string): void }
 
 export class HostSide {
-  readonly net: Host; private readonly at = new Map<string, { a: Actor; look: Look; name: string; gun: GunId; tokens: number }>(); private t = 0; open = false; onPeople: () => void = () => {}; private readonly g: Table;
+  readonly net: Host; private readonly at = new Map<string, { a: Actor; look: Look; name: string; gun: GunId; tokens: number; said: number }>(); private t = 0; open = false; onPeople: () => void = () => {}; private readonly g: Table;
   constructor(g: Table, code?: string) {
     this.g = g; this.net = new Host(code);
     this.net.onReq = (f, m) => this.req(f, m); this.net.onState = (f, s) => this.state(f, s);
@@ -21,7 +21,7 @@ export class HostSide {
   on(e: Ev) { this.net.all({ t: 'ev', e: slim(e) }); }
   private welcome(id: string) {
     const M = this.g.match, w = this.at.get(id)!;
-    this.net.send(id, slim({ t: 'welcome', you: w.a.id, map: M.g.map.id, mode: M.mode, n: M.n, people: M.actors.map((a) => ({ id: a.id, name: a.name, bot: a.bot, team: a.team, look: a.look, gun: a.gun, state: a.state, hp: a.hp, x: a.x, y: a.y, z: a.z, k: [a.kills, a.deaths, a.score, a.streak] as [number, number, number, number] })), items: M.items.map((i) => i.back), team: M.team } satisfies Down));
+    this.net.send(id, slim({ t: 'welcome', you: w.a.id, map: M.g.map.id, mode: M.mode, n: M.n, people: M.actors.map((a) => ({ id: a.id, name: a.name, bot: a.bot, team: a.team, look: a.look, gun: a.gun, state: a.state, hp: a.hp, x: a.x, y: a.y, z: a.z, k: [a.kills, a.deaths, a.score, a.streak] as [number, number, number, number] })), items: M.items.map((i) => i.back), team: M.team, rules: M.rules } satisfies Down));
   }
   private req(from: string, m: Req) {
     const M = this.g.match;
@@ -29,15 +29,16 @@ export class HostSide {
       if (this.at.has(from)) return;
       const name = String(m.name || 'Guest').slice(0, 14), gun: GunId = PRIMARIES.includes(m.gun) ? m.gun : 'spudder', a = M.seat(name, m.look, gun);
       if (!a) return this.net.kick(from, 'That match is full.');
-      this.at.set(from, { a, look: a.look, name, gun, tokens: 6 }); this.welcome(from); this.g.say(`${name} is in`); this.onPeople(); return;
+      this.at.set(from, { a, look: a.look, name, gun, tokens: 6, said: 0 }); this.welcome(from); this.g.say(`${name} is in`); this.onPeople(); return;
     }
     const w = this.at.get(from), a = w?.a;
     if (!w || !a) return;
     if (m.t === 'gun') { if (PRIMARIES.includes(m.gun)) w.gun = a.next = m.gun; }
     else if (m.t === 'up') a.go = true;
+    else if (m.t === 'side') { M.cross(a); } else if (m.t === 'say') { const n = Math.floor(Number(m.n)); if (n >= 0 && n < SAYINGS.length && M.time - w.said > 1.2) { w.said = M.time; M.say(a, n); } }
     else if (m.t === 'fire') {
       const g = GUNS[m.g];
-      if (a.state !== 'egg' || !g || (m.g !== a.gun && m.g !== 'snapper') || w.tokens < 0.4 || !Array.isArray(m.d) || m.d.length > g.pellets || Math.hypot(m.o.x - a.x, m.o.y - a.y - 0.86, m.o.z - a.z) > 3) return;
+      if (a.state !== 'egg' || !g || (m.g !== a.gun && m.g !== 'snapper') || w.tokens < 0.4 || !Array.isArray(m.d) || m.d.length > g.pellets || Math.hypot(m.o.x - a.x, m.o.y - a.y - EYE, m.o.z - a.z) > 3) return;
       w.tokens -= Math.min(1, (60 / g.rpm / (g.burst ?? 1)) * (a.hands > 0 ? 2.1 : 3)); a.safe = 0; a.slot = m.g === 'snapper' ? 1 : 0;
       M.fired(a, m.o, m.d.filter((d) => Math.abs(Math.hypot(d.x, d.y, d.z) - 1) < 0.02), Math.max(M.time - 0.55, Math.min(M.time, m.at)), m.g);
     } else if (m.t === 'chilli') { a.yaw = m.yaw; a.pitch = m.pitch; M.chilli(a, undefined, Number(m.hard) || 0); } else if (m.t === 'spoon') { a.yaw = m.yaw; M.spoon(a); }
@@ -65,8 +66,9 @@ export function absorb(m: Match, e: Ev, me: Actor | null) {
   const a = 'id' in e ? m.actors[e.id] : undefined;
   if (e.t === 'spawn' && a) { a.gun = e.gun; m.put(a, e.p, e.yaw); }
   else if (e.t === 'hurt' && a) { a.hp = e.hp; a.hurtAt = m.time; a.by = e.by; }
-  else if (e.t === 'crack' && a) { a.hp = 0; a.state = 'out'; a.t = REST; a.reload = a.queue = 0; a.aim = a.climb = a.go = false; a.hands = 0; }
+  else if (e.t === 'crack' && a) { a.hp = 0; a.state = 'out'; a.t = REST; a.reload = a.queue = 0; a.aim = a.climb = a.go = false; a.hands = 0; a.mash = false; }
   else if (e.t === 'perk' && a) m.perk(a, e.what);
+  else if (e.t === 'rules') m.rules = cleanRules(e.r);
   else if (e.t === 'pan') m.pan.by = e.got ? e.id : -1;
   else if (e.t === 'pick' && a) { m.items[e.n].back = e.back; if (a === me) { if (m.items[e.n].what === 'tin') { const g = GUNS[a.gun]; a.ammo[0][1] = Math.min(g.spare, a.ammo[0][1] + g.mag * 2); } else a.chillies++; } }
   else if (e.t === 'throw') m.flying.push({ n: e.n, id: e.id, what: e.what, ...e.p, vx: e.v.x, vy: e.v.y, vz: e.v.z, t: 0 });

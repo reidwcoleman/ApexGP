@@ -40,7 +40,7 @@ export class Brain {
     if ((this.drift -= dt) <= 0) { this.drift = 0.18 + m.rnd() * 0.22; const e = L.err * (f ? Math.max(0.55, 1.5 - Math.max(0, this.saw) * 0.5) * (1 + Math.hypot(f.vx, f.vz) * 0.05) : 1); this.err = { x: (m.rnd() + m.rnd() - 1) * e * 1.5, y: (m.rnd() + m.rnd() - 1) * e }; }
     let yaw = a.yaw, pitch = 0;
     if (f) {
-      const lob = g.lob, lead = lob ? d / lob.v : 0, x = f.x + f.vx * lead - a.x, z = f.z + f.vz * lead - a.z, h = Math.hypot(x, z), y = f.y + (lob ? 0.1 : 0.68) - m.eye(a).y;
+      const lob = g.lob, lead = lob ? d / lob.v : 0, x = f.x + f.vx * lead - a.x, z = f.z + f.vz * lead - a.z, h = Math.hypot(x, z), y = f.y + (lob ? 0.1 : 0.65) - m.eye(a).y;
       yaw = Math.atan2(-x, -z) + this.err.x; pitch = Math.atan2(y, h) + this.err.y;
       if (lob) pitch += (4.5 * lead * lead - lob.up * lead) / Math.max(1, h);
     } else if (dir) { yaw = Math.atan2(-dir.x, -dir.z) + Math.sin(m.time * 0.9 + a.id) * 0.35; const n = this.path[Math.min(2, this.path.length - 1)]; pitch = n ? Math.max(-0.5, Math.min(0.5, (n.s.y - a.y) * 0.12)) : 0; }
