@@ -29,6 +29,8 @@ export class Ui {
     const $ = (i: string) => this.root.querySelector<HTMLElement>(`#${i}`)!;
     this.menu = $('menu'); this.hud = $('hud'); this.pause = $('pause'); this.end = $('end'); this.out = $('out');
     for (const e of this.root.querySelectorAll<HTMLElement>('[id]')) this.q.set(e.id, e);
+    // (a picture the server fumbled is asked for again; 'error' does not bubble, so it is caught on the way down)
+    this.root.addEventListener('error', (e) => { const i = e.target as HTMLImageElement, n = +(i.dataset?.again ?? 0); if (i.tagName !== 'IMG' || !i.getAttribute('src') || n >= 3) return; i.dataset.again = String(n + 1); setTimeout(() => (i.src = `${i.src.split('?')[0]}?again=${n + 1}`), 400 * (n + 1)); }, true);
     this.root.addEventListener('click', (e) => this.press(e)); this.root.addEventListener('input', (e) => this.typed(e)); this.root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.target as HTMLElement).id === 'code') this.go(); e.stopPropagation(); });
   }
   $(i: string) { return this.q.get(i)!; }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, SMAAEffect, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
-import { glassy, loadPack, merge, toy, url, type Model, type Placed, type Toy } from './kit.ts';
+import { get, glassy, loadPack, merge, toy, url, type Model, type Placed, type Toy } from './kit.ts';
 import { outline, type MapDef } from './maps.ts';
 
 const rnd = (n: number) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -40,7 +40,7 @@ export class Stage {
   }
   private async room(id: string) {
     let t = this.rooms.get(id);
-    if (!t) { t = await new THREE.TextureLoader().loadAsync(url(`${id}.webp`)); t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping; this.rooms.set(id, t); }
+    if (!t) { const src = URL.createObjectURL(await (await get(`${id}.webp`)).blob()); t = await new THREE.TextureLoader().loadAsync(src); URL.revokeObjectURL(src); t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping; this.rooms.set(id, t); }
     return t;
   }
   async build(m: MapDef) {
@@ -49,7 +49,7 @@ export class Stage {
     this.world.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); const q = o.material as THREE.MeshStandardMaterial; if (q !== this.mat && q !== this.glass) { q.map?.dispose(); q.dispose(); } } });
     this.world.clear();
     const put: Placed[] = m.puts.map((p) => ({ m: this.kit.get(p.p)!, mat: new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw), new THREE.Vector3(p.s, p.s, p.s)) }));
-    const lit = new Uint8Array(await (await fetch(url(`light_${m.id}.bin`))).arrayBuffer()); let at = 0;
+    const lit = new Uint8Array(await (await get(`light_${m.id}.bin`)).arrayBuffer()); let at = 0;
     if (this.map !== m) return;
     for (const p of put) { const n = p.m.pos.length / 3; p.lit = lit.subarray(at, at + n); at += n; }
     this.nests = new THREE.Group(); for (const n of m.nests) { const o = new THREE.Mesh(merge([{ m: this.gear.get('nest')!, mat: new THREE.Matrix4() }])!, this.mat); o.position.set(n.x, n.y + 0.02, n.z); o.castShadow = o.receiveShadow = true; this.nests.add(o); } this.nests.visible = this.withNests; this.world.add(this.nests);
