@@ -89,10 +89,10 @@ function begin(you: string, them: string, mine: Player[], theirs: Player[], day:
   const drain = day.home && save && save.club === you ? 1 - save.up.drain * 0.14 : 1;
   m = new Match({ club: club(you), squad: mine, kitAway: !day.home }, { club: club(them), squad: theirs, kitAway: day.home }, { quarter: cfg.quarter, sky: day.sky, fronts: cfg.sky ? day.fronts : undefined, user: 0, hard: 0.5, drain, mustWin: true }); ui.classList.remove('ended'); setHard(); tally = blank(); dares = day.dares ?? three(); done = new Set(); at0 = new Map([...mine, ...theirs].map((p) => [p.id, [p.yds ?? 0, p.tds ?? 0, p.tkl ?? 0, p.int ?? 0]]));
   view.load(m, day.sky, day.home ? 0 : 1, day.hour, day.level); playing = true; paused = false; onEnd = end; sfx.menu = false; ptr = null; slow = 1; panel = '';
-  ui.innerHTML = `<div class="hud"><div class="sb"></div><div class="mid"><span class="qt"></span><span class="clk"></span><button data-pause aria-label="Pause"><i></i><i></i></button></div><span class="dn"></span></div><div class="pills"></div><div class="note" aria-live="polite"></div><div class="call" aria-live="polite"></div><div class="low"></div><div class="who"></div><div class="gas" hidden>Legs<i><b></b></i></div>${touch ? '<div class="pads" hidden><button data-act>Tackle</button><button data-swap>Switch</button></div>' : ''}`;
+  ui.innerHTML = `<div class="hud"><div class="lft"><div class="sb"></div><span class="wx"></span></div><div class="mid"><span class="qt"></span><span class="clk"></span><button data-pause aria-label="Pause"><i></i><i></i></button></div><span class="dn"></span></div><div class="pills"></div><div class="note" aria-live="polite"></div><div class="call" aria-live="polite"></div><div class="low"></div><div class="who"></div><div class="gas" hidden>Legs<i><b></b></i></div>${touch ? '<div class="pads" hidden><button data-act>Tackle</button><button data-swap>Switch</button></div>' : ''}`;
   on(ui, '[data-pause]', pause); whoKey = '';
   const pa = ui.querySelector<HTMLElement>('[data-act]'), ps = ui.querySelector<HTMLElement>('[data-swap]'); pa?.addEventListener('pointerdown', (e) => { e.stopPropagation(); act = true; }); ps?.addEventListener('pointerdown', (e) => { e.stopPropagation(); swap = true; });
-  hudKey = ''; wxKey = ''; hud(); shot(); sfx.horn(); note(`${m.teams[m.kick.by].club.town} kicks off`); noteT = 3;
+  hudKey = ''; wxKey = ''; hud(); shot(); sfx.horn(); { const H = m.teams[day.home ? 0 : 1].club; say(`Welcome to ${view.ground.style.name}`, `Home of the ${H.town} ${H.name}`, false, 3); } { const keep = callT; callT = 0; note(`${m.teams[m.kick.by].club.town} kicks off`); noteT = 3.4; callT = keep; }
 }
 
 let whoKey = '';
@@ -120,7 +120,8 @@ function hud() {
 }
 let wxKey = '';
 function skyHud() {
-  const k = `${m.wx.look}|${m.fire}`; if (k === wxKey) return; wxKey = k;
+  const W = m.wx, wind = Math.round(W.wind), storm = W.rain > 0.55 && Math.abs(W.wind) >= 7, k = `${W.look}|${wind}|${storm}|${view.ground.lit > 1.4}`; sfx.bed(playing && !paused ? W.rain : 0, playing && !paused ? W.wind : 0, view.time); if (k === wxKey) return; wxKey = k;
+  const e = ui.querySelector<HTMLElement>('.hud .wx'); if (!e) return; e.innerHTML = `${skyIcon(W.look, view.ground.lit > 1.4, 2)}${Math.abs(wind) >= 1 ? `<i class="${wind < 0 ? 'l' : 'r'}"></i>${Math.abs(wind)}` : ''}${storm ? '<b>!</b>' : ''}`; e.title = `${storm ? 'Storm' : NAMES[W.look]}${Math.abs(wind) >= 1 ? `, wind ${Math.abs(wind)} mph` : ''}`;
 }
 /** who has the ball, or who you are, in the corner */
 /** a little face: how the player feels */

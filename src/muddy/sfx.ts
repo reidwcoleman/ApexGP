@@ -10,6 +10,13 @@ export class Sfx {
       const src = c.createBufferSource(); src.buffer = b; src.loop = true; const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 620; f.Q.value = 0.55; this.crowd = c.createGain(); this.crowd.gain.value = 0.05; src.connect(f).connect(this.crowd).connect(this.out); src.start();
     } catch { /* no audio here */ }
   }
+  private beds?: { rain: GainNode; wind: GainNode; wf: BiquadFilterNode };
+  /** the weather, all the time: rain hissing on the roofs, wind rising and falling */
+  bed(rain: number, wind: number, t: number) {
+    if (!this.ctx || !this.out || !this.buf) return; const c = this.ctx;
+    if (!this.beds) { const mk = (type: BiquadFilterType, f: number, q: number) => { const s = c.createBufferSource(); s.buffer = this.buf!; s.loop = true; s.loopStart = Math.random(); const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(b).connect(g).connect(this.out!); s.start(0, Math.random() * 2); return { g, b }; }; const r = mk('highpass', 2400, 0.4), w = mk('bandpass', 260, 1.4); this.beds = { rain: r.g, wind: w.g, wf: w.b }; }
+    const now = c.currentTime, gust = Math.max(0, Math.sin(t * 0.9) * Math.sin(t * 0.31 + 1.3)); this.beds.rain.gain.setTargetAtTime(rain * 0.16, now, 0.4); this.beds.wind.gain.setTargetAtTime(Math.min(0.22, Math.abs(wind) * 0.012 * (0.5 + gust)), now, 0.3); this.beds.wf.frequency.setTargetAtTime(220 + gust * 260 + Math.abs(wind) * 6, now, 0.3);
+  }
   set(v: boolean) { this.on = v; try { localStorage.setItem('muddysunday.sound', v ? '1' : '0'); } catch { /* */ } if (this.out && this.ctx) this.out.gain.setTargetAtTime(v ? 0.4 : 0, this.ctx.currentTime, 0.03); }
   tone(a: number, b: number, dur: number, type: OscillatorType, vol: number, delay = 0) { if (!this.ctx || !this.out || !this.on) return; const t = this.ctx.currentTime + delay, o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.type = type; o.frequency.setValueAtTime(a, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, b), t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur); o.connect(g).connect(this.out); o.start(t); o.stop(t + dur + 0.02); }
   noise(dur: number, f0: number, f1: number, vol: number, delay = 0, q = 0.9) { if (!this.ctx || !this.out || !this.buf || !this.on) return; const t = this.ctx.currentTime + delay, s = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain(); s.buffer = this.buf; f.type = 'bandpass'; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur); s.connect(f).connect(g).connect(this.out); s.start(t, Math.random() * 2, dur + 0.05); }
@@ -24,7 +31,7 @@ export class Sfx {
   throw() { this.noise(0.24, 700, 2300, 0.28, 0, 2); }
   catch() { this.noise(0.05, 1900, 1100, 0.7); this.tone(420, 640, 0.09, 'square', 0.1); }
   juke() { this.noise(0.16, 500, 1700, 0.35, 0, 2); }
-  thunder() { this.noise(1.6, 130, 45, 0.9, 0.35, 0.6); this.noise(0.5, 420, 90, 0.5, 0.3, 0.7); }
+  thunder() { this.noise(0.18, 1800, 600, 0.6, 0, 0.8); this.noise(2.4, 140, 38, 1, 0.08, 0.6); this.noise(1.2, 90, 40, 0.8, 0.6, 0.5); this.noise(0.6, 420, 90, 0.5, 0.25, 0.7); }
   blaze() { this.noise(0.7, 400, 2600, 0.45, 0, 0.8); [[523, 0], [659, 0.08], [784, 0.16], [1046, 0.24]].forEach(([f, d]) => this.tone(f, f, 0.16, 'square', 0.1, d)); }
   whistle() { for (const [d, l] of [[0, 0.1], [0.13, 0.3]]) { this.tone(2350, 2300, l, 'square', 0.07, d); this.tone(2410, 2470, l, 'square', 0.06, d); } }
   tick() { this.tone(900, 860, 0.05, 'square', 0.12); }

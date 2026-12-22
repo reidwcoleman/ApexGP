@@ -14,12 +14,16 @@ export class View {
   constructor(public el: HTMLCanvasElement) { this.g = el.getContext('2d', { alpha: false })!; this.resize(); }
   resize() {
     const dpr = Math.min(3, devicePixelRatio || 1), W0 = innerWidth * dpr, H0 = innerHeight * dpr;
-    this.scale = Math.max(1, Math.round(W0 < H0 ? (H0 * 0.62) / WORLD_H : Math.min(H0 / 358, W0 / 500)));
-    this.w = Math.ceil(W0 / this.scale); this.h = Math.ceil(H0 / this.scale); this.css = this.scale / dpr; this.el.width = this.w; this.el.height = this.h; this.el.style.width = `${this.w * this.css}px`; this.el.style.height = `${this.h * this.css}px`; this.g.imageSmoothingEnabled = false;
+    this.scale = Math.max(1, Math.round(W0 < H0 ? (H0 * 0.62) / (FIELD_H + 190) : Math.min(H0 / 358, W0 / 500)));
+    this.w = Math.ceil(W0 / this.scale); this.h = Math.ceil(H0 / this.scale); this.css = this.scale / dpr; this.el.width = this.w; this.el.height = this.h; this.el.style.width = `${this.w * this.css}px`; this.el.style.height = `${this.h * this.css}px`; this.g.imageSmoothingEnabled = false; this.W = this.w; this.H = this.h; this.main = this.g; [this.buf, this.bg] = canvas(this.w, this.h); this.bg.imageSmoothingEnabled = false;
   }
-  load(m: Match, sky: Sky, host: 0 | 1 = 0, hour: Hour = 'dusk', level = 2) { this.ground = new Ground(m.teams[host].club, m.teams[1 - host].club, sky, hour, level); this.ground.host = host; this.bits = []; this.snapCam(m); }
-  toWorld(cx: number, cy: number) { return { x: (cx / this.css + this.camX - OX) / XS, y: (cy / this.css + this.camY - TOP) / YS }; }
-  toScreen(x: number, y: number, z = 0) { return { x: (wx(x) - this.camX) * this.css, y: (wy(y) - z * Z - this.camY) * this.css }; }
+  private W = 1; private H = 1; private main!: CanvasRenderingContext2D; private buf!: HTMLCanvasElement; private bg!: CanvasRenderingContext2D;
+  /** how far in the camera has come: 1 is the whole picture, more is closer */
+  zoom = 1; private zv = 0; private vx = 0; private vy = 0;
+  private get k() { return this.css * this.zoom; }
+  load(m: Match, sky: Sky, host: 0 | 1 = 0, hour: Hour = 'dusk', level = 2) { this.ground = new Ground(m.teams[host].club, m.teams[1 - host].club, sky, hour, level, host); this.bits = []; this.intro = this.calm ? 0 : 3.6; this.snapCam(m); }
+  toWorld(cx: number, cy: number) { return { x: (cx / this.k + this.camX - OX) / XS, y: (cy / this.k + this.camY - TOP) / YS }; }
+  toScreen(x: number, y: number, z = 0) { return { x: (wx(x) - this.camX) * this.k, y: (wy(y) - z * Z - this.camY) * this.k }; }
 
   splash(x: number, y: number, n: number, dx = 0) { const p = this.ground.pal, c = [p.wear[1], p.wear[2], p.wear[3], p.grass[1], mix(p.grass[0], '#ffffff', 0.2)]; for (let i = 0; i < n; i++) this.bits.push({ x, y, z: 0.2, vx: (Math.random() - 0.5) * 8 + dx * 3, vy: (Math.random() - 0.5) * 6, vz: 3 + Math.random() * 7, t: 0.45 + Math.random() * 0.4, col: c[(Math.random() * c.length) | 0], s: Math.random() < 0.45 ? 2 : 1 }); }
   puff(x: number, y: number, n = 5) { for (let i = 0; i < n; i++) this.bits.push({ x: x + (Math.random() - 0.5), y: y + (Math.random() - 0.5) * 0.8, z: 0.2, vx: (Math.random() - 0.5) * 3, vy: (Math.random() - 0.5) * 2, vz: 1, t: 0.32 + Math.random() * 0.2, col: mix(this.ground.pal.wear[1], '#ffffff', 0.45), s: 4, puff: true }); }
@@ -33,21 +37,47 @@ export class View {
     if (m.phase === 'live' && m.aiming && m.carrier) { fx = m.carrier.x * 0.42 + m.aiming.x * 0.58; fy = m.carrier.y * 0.6 + m.aiming.y * 0.4; }
     return [fx, fy];
   }
-  private clampCam() { const fl = this.floor / this.css, my = WORLD_H - this.h + fl; this.camX = WORLD_W < this.w ? (WORLD_W - this.w) / 2 : Math.max(0, Math.min(WORLD_W - this.w, this.camX)); this.camY = Math.max(0, Math.min(Math.max(0, my), this.camY)); }
+  private clampCam() { const fl = this.floor / this.k, my = WORLD_H - this.h + fl; this.camX = WORLD_W < this.w ? (WORLD_W - this.w) / 2 : Math.max(0, Math.min(WORLD_W - this.w, this.camX)); this.camY = Math.max(0, Math.min(Math.max(0, my), this.camY)); }
   /** jump straight to the next picture, for the cut between plays */
   /** where the camera wants to be up and down: if the whole field fits, it stays framed with the grass strip below; otherwise it follows */
-  private wantY(m: Match, y: number, vh: number) { if (m.o.user === -1) return 0; return vh >= FIELD_H + 64 ? TOP + FIELD_H + 30 - vh : wy(y) - vh * 0.63; }
-  snapCam(m: Match) { const [x, y] = this.aimAt(m), vh = this.h - this.floor / this.css; this.camX = wx(x) - this.w / 2; this.camY = this.wantY(m, y, vh); this.clampCam(); }
+  private wantY(m: Match, y: number, vh: number) { if (m.o.user === -1) return 0; const t = vh >= FIELD_H + 64 ? TOP + FIELD_H + 30 - vh : wy(y) - vh * (this.zoom > 1.05 ? 0.56 : 0.63); if (this.intro <= 0) return t; const u = Math.max(0, Math.min(1, 1 - (this.intro - 0.6) / 3)); return t * u * u * (3 - 2 * u); }
+  /** seconds left of the look round the ground before kickoff */
+  intro = 0;
+  snapCam(m: Match) { this.zoom = this.zoomFor(m); this.zv = 0; this.vx = 0; this.vy = 0; this.w = this.W / this.zoom; this.h = this.H / this.zoom; const [x, y] = this.aimAt(m), vh = this.h - this.floor / this.k; this.camX = wx(x) - this.w / 2; this.camY = this.wantY(m, y, vh); this.clampCam(); this.w = this.W; this.h = this.H; }
 
+  /** how close the camera should be: wide before the snap and while a pass is in the air (wide enough for passer and target), in on whoever is running with the ball, closest of all on a score */
+  private zoomFor(m: Match) {
+    if (this.calm || this.intro > 0 || m.o.user === -1) return 1;
+    const b = m.ball, c = m.carrier, fit = (span: number) => (Number.isFinite(span) ? Math.max(1, Math.min(1.34, this.W / (span * XS + 150))) : 1);
+    if (m.phase === 'dead' && this.roar > 1.2) return 1.42;
+    if (m.unit === 'fg' || m.unit === 'xp' || m.phase === 'kick' || m.phase === 'huddle' || m.phase === 'set' || m.phase === 'pat' || m.phase === 'half' || m.phase === 'final') return 1;
+    if (m.phase === 'live' && b.mode === 'air') { const from = m.passer ?? c; return m.scrimmage && m.thrown && from ? fit(Math.abs(b.tx - from.x) + 6) : 1; }
+    if (m.phase === 'live' && c) { if (m.canThrow) return m.aiming ? fit(Math.abs(m.aiming.x - c.x) + 8) : 1.06; const mine = c.side === m.o.user; return mine ? 1.32 : 1.16; }
+    if (m.phase === 'dead') return Math.max(1, this.zoom - 0.0001);
+    return 1;
+  }
   frame(m: Match, dt: number) {
-    this.time += dt; this.roar = Math.max(0, this.roar - dt * 0.35); this.shake = Math.max(0, this.shake - dt * 14); this.cut = Math.max(0, this.cut - dt); this.flash = Math.max(0, this.flash - dt);
-    this.ground.update(m, dt); const g = this.g, b = m.ball, G = this.ground, [fx, fy] = this.aimAt(m), vh = this.h - this.floor / this.css, live = m.phase === 'live', k = 1 - Math.exp(-dt * (live ? 5 : 3.6));
-    this.camX += (wx(fx) - this.w / 2 - this.camX) * k; this.camY += (this.wantY(m, fy, vh) - this.camY) * k * (live ? 0.8 : 1); this.clampCam();
+    // the zoom moves on a spring so it never jerks; out faster than in, so a throw is never lost
+    const zt = this.zoomFor(m), zw = zt < this.zoom ? 5 : 2.6; this.zv += ((zt - this.zoom) * zw * zw - 2 * zw * this.zv) * Math.min(dt, 0.05); this.zoom = Math.max(1, Math.min(1.5, this.zoom + this.zv * dt)); if (!Number.isFinite(this.zoom)) { this.zoom = 1; this.zv = 0; } if (m.phase === 'dead' && this.roar <= 1.2 && this.phaseDead(m) > 0.7) { /* settle back out after the whistle */ const back = 1 - Math.exp(-dt * 2); this.zoom += (1 - this.zoom) * back; }
+    const z = this.zoom; if (z < 1.003) { this.zoom = 1; this.scene(m, dt); return; }
+    const vw = this.W / z, vh = this.H / z; this.g = this.bg; this.w = Math.ceil(vw); this.h = Math.ceil(vh);
+    this.scene(m, dt);
+    this.g = this.main; this.w = this.W; this.h = this.H; this.g.drawImage(this.buf, 0, 0, vw, vh, 0, 0, this.W, this.H);
+  }
+  private deadT = 0; private lastPhase = '';
+  private phaseDead(m: Match) { return m.phase === 'dead' ? this.deadT : 0; }
+  private scene(m: Match, dt: number) {
+    if (m.phase !== this.lastPhase) { this.lastPhase = m.phase; this.deadT = 0; } this.deadT += dt;
+    this.time += dt; this.roar = Math.max(0, this.roar - dt * 0.35); this.shake = Math.max(0, this.shake - dt * 14); this.cut = Math.max(0, this.cut - dt); this.flash = Math.max(0, this.flash - dt); this.intro = Math.max(0, this.intro - dt);
+    this.ground.update(m, dt); const g = this.g, b = m.ball, G = this.ground, [fx, fy] = this.aimAt(m), vh = this.h - this.floor / this.k, live = m.phase === 'live', om = live ? 5.2 : 3.4, d = Math.min(dt, 0.05);
+    this.vx += ((wx(fx) - this.w / 2 - this.camX) * om * om - 2 * om * this.vx) * d; this.vy += ((this.wantY(m, fy, vh) - this.camY) * om * om * 0.8 - 2 * om * this.vy) * d; this.camX += this.vx * dt; this.camY += this.vy * dt; if (!Number.isFinite(this.camX + this.camY)) { this.vx = this.vy = 0; this.camX = wx(fx) - this.w / 2; this.camY = this.wantY(m, fy, vh); } this.clampCam();
     const jig = () => (this.shake > 0.2 ? (Math.random() - 0.5) * this.shake : 0), cx = Math.round(this.camX + jig()), cy = Math.round(this.camY + jig());
     // sky, town, stands, pitch
     if (cy < 124) { g.fillStyle = G.pal.near; g.fillRect(0, 0, this.w, 130); const sky = (q: { town: HTMLCanvasElement; clouds: HTMLCanvasElement }) => { for (let x = -((Math.round(cx * 0.3) % 900) + 900) % 900; x < this.w; x += 900) g.drawImage(q.town, x, -Math.round(cy * 0.92)); for (let x = -((Math.round(cx * 0.12 + this.time * (2 + m.wx.wind * 0.4)) % 900) + 900) % 900; x < this.w; x += 900) g.drawImage(q.clouds, x, -cy + 4); }; if (G.was) { sky(G.was); g.globalAlpha = G.fade; } sky(G); g.globalAlpha = 1; }
     const fr = this.roar > 0.15 ? (((this.time * 7) | 0) % 2) + 1 : ((this.time * 1.5) | 0) % 5 === 0 ? 1 : 0;
-    if (cy < TOP) { this.towers(cx, cy); g.drawImage(G.stands[fr], -cx, -cy); }
+    if (cy < TOP) { if (G.style.towers) this.towers(cx, cy); g.drawImage(G.stands[fr], -cx, -cy); this.board(m, cx, cy);
+      // snow settles along the tops of the roofs and stands
+      if (m.wx.cover > 0.04 && G.roof.length) { g.globalAlpha = Math.min(1, m.wx.cover * 1.2); g.fillStyle = '#f2f6fa'; for (let x = 0; x < this.w; x++) { const X = x + cx; if (X < 0 || X >= G.roof.length) continue; const y = G.roof[X]; if (y < TOP - 40) g.fillRect(x, y - cy - 1, 1, 2 + (((X * 7) % 5) === 0 ? 1 : 0)); } g.globalAlpha = 1; } }
     g.fillStyle = G.pal.grass[1]; g.fillRect(0, Math.max(0, TOP - 20 - cy), this.w, this.h); g.drawImage(G.field, -cx, TOP - 20 - cy);
     // the last of the touchline people stand on the grass
     if (cy < TOP) g.drawImage(G.stands[fr], 0, TOP - 22, WORLD_W, 22, -cx, TOP - 22 - cy, WORLD_W, 22);
@@ -77,11 +107,16 @@ export class View {
   private towers(cx: number, cy: number) {
     const g = this.g, on = this.ground.lit > 0.55 || this.ground.sky !== 'clear'; for (let i = 0; i < 5; i++) { const x = Math.round(70 + i * 330 - cx * 0.94), y = -cy + 2; if (x < -60 || x > this.w + 60) continue; g.fillStyle = '#2c2742'; g.fillRect(x + 13, y + 16, 5, 110); g.fillStyle = '#4b4568'; g.fillRect(x + 13, y + 16, 1, 110); for (let k = 0; k < 9; k++) { g.fillStyle = '#4b4568'; g.fillRect(x + 13 + (k & 1 ? 3 : 0), y + 20 + k * 8, 2, 1); } if (on) { g.fillStyle = 'rgba(255,238,180,.07)'; g.fillRect(x - 18, y - 12, 67, 42); g.fillRect(x - 11, y - 8, 53, 34); g.fillRect(x - 5, y - 4, 41, 26); } g.fillStyle = INK; g.fillRect(x - 1, y - 1, 33, 18); g.fillStyle = '#4a4466'; g.fillRect(x, y, 31, 16); for (let a = 0; a < 5; a++) for (let b = 0; b < 2; b++) { g.fillStyle = on ? '#fff0b0' : '#c9d2dc'; g.fillRect(x + 2 + a * 6, y + 2 + b * 7, 4, 5); g.fillStyle = '#ffffff'; g.fillRect(x + 2 + a * 6, y + 2 + b * 7, 2, 2); } }
   }
+  /** the big screen in the stands: both scores, the clock, and the word when someone scores */
   private board(m: Match, cx: number, cy: number) {
-    const g = this.g, B = this.ground.board, x = B.x - cx, y = B.y - cy; if (x > this.w || x + B.w < 0 || y + B.h < 0) return; const h = this.ground.host, t = (s: 0 | 1) => m.teams[s], a = t(h), b = t((1 - h) as 0 | 1);
-    const num = (v: number, px: number) => { g.fillStyle = '#0b1b18'; g.fillRect(px, y + 17, 30, 19); const s = String(v); letters(g, s, px + 15 - (s.length * 6 - 1), y + 20, 2, '#ffe9a0'); };
-    letters(g, a.club.abbr, x + 11, y + 6, 1, '#f4f1e4'); letters(g, b.club.abbr, x + B.w - 28, y + 6, 1, '#f4f1e4'); num(m.score[h], x + 6); num(m.score[1 - h], x + B.w - 36); g.fillStyle = a.club.main; g.fillRect(x + 5, y + 6, 3, 7); g.fillStyle = b.club.main; g.fillRect(x + B.w - 8, y + 6, 3, 7);
-    const s = Math.ceil(m.clock), c1 = String((s / 60) | 0), c2 = String(s % 60).padStart(2, '0'); letters(g, c1, x + 45, y + 8, 1, LAMP, 2); g.fillStyle = LAMP; g.fillRect(x + 53, y + 12, 2, 2); g.fillRect(x + 53, y + 17, 2, 2); letters(g, c2, x + 58, y + 8, 1, LAMP, 2); g.fillRect(x + 73, y + 14, 1, 1); for (let i = 0; i < 4; i++) { g.fillStyle = i < m.q ? LAMP : '#2b5a4d'; g.fillRect(x + 45 + i * 9, y + 28, 6, 4); }
+    const g = this.g, B = this.ground.board, x = B.x - cx, y = B.y - cy; if (x > this.w || x + B.w < 0 || y > this.h || y + B.h < 0) return;
+    const h = this.ground.host, t = (s: 0 | 1) => m.teams[s], a = t(h), b = t((1 - h) as 0 | 1), R = (px: number, py: number, w: number, hh: number, c: string) => { g.fillStyle = c; g.fillRect(px, py, w, hh); };
+    R(x, y, B.w, B.h, '#06070b'); g.globalAlpha = 0.08; for (let yy = 0; yy < B.h; yy += 2) R(x, y + yy, B.w, 1, '#8aa0ff'); g.globalAlpha = 1;
+    if (this.roar > 1.4 && ((this.time * 5) | 0) % 2) { const word = 'TOUCHDOWN'; letters(g, word, x + Math.round(B.w / 2 - (word.length * 12 - 2) / 2), y + 14, 2, '#ffe24a'); return; }
+    const side = (c: typeof a, v: number, px: number) => { R(px, y + 3, 44, 9, c.club.main); letters(g, c.club.abbr, px + 4, y + 4, 1, '#ffffff'); const s = String(v); letters(g, s, px + 22 - Math.round((s.length * 18 - 3) / 2), y + 16, 3, '#ffe9a0'); };
+    side(a, m.score[h], x + 4); side(b, m.score[1 - h], x + B.w - 48);
+    const sec = Math.ceil(m.clock), c1 = String((sec / 60) | 0), c2 = String(sec % 60).padStart(2, '0'), mx = x + B.w / 2; letters(g, c1, mx - 16, y + 8, 2, '#ff9a3a'); R(mx - 3, y + 11, 2, 2, '#ff9a3a'); R(mx - 3, y + 17, 2, 2, '#ff9a3a'); letters(g, c2, mx + 1, y + 8, 2, '#ff9a3a');
+    for (let i = 0; i < 4; i++) R(mx - 15 + i * 8, y + 30, 6, 3, i < m.q ? '#ffe24a' : '#2a3040');
   }
   private vline(x: number, col: string) { const g = this.g, X = Math.round(wx(x)); g.globalAlpha = 0.3; g.fillStyle = col; g.fillRect(X - 2, TOP, 5, FIELD_H); g.globalAlpha = 0.9; g.fillRect(X - 1, TOP, 2, FIELD_H); g.globalAlpha = 1; }
   private chain(x: number, col: string, dot: boolean) { const g = this.g, X = Math.round(wx(x)), y = TOP - 8; g.fillStyle = INK; g.fillRect(X - 1, y - 26, 4, 28); g.fillStyle = col; g.fillRect(X, y - 25, 2, 26); g.fillStyle = INK; g.fillRect(X - 5, y - 36, 12, 12); g.fillStyle = col; g.fillRect(X - 4, y - 35, 10, 10); g.fillStyle = INK; if (dot) g.fillRect(X - 1, y - 32, 4, 4); else { g.fillRect(X, y - 33, 2, 6); } }
@@ -176,16 +211,58 @@ export class View {
     for (let i = 2; i < n; i++) { const X = Math.round(x0 + ux * i * 9), Y = Math.round(y0 + uy * i * 9 * (YS / XS) * 2.1), on = k.step ? i / n <= p : true, s = i === n - 1 ? 0 : 4; g.fillStyle = INK; g.fillRect(X - 3, Y - 3, s + 2, s + 2); g.fillStyle = !k.step ? '#ffffff' : on ? (p > 0.94 ? '#ff6a4a' : LAMP) : '#3b5f55'; g.fillRect(X - 2, Y - 2, s, s); }
     const hx = x0 + ux * n * 9, hy = y0 + uy * n * 9 * (YS / XS) * 2.1; this.head(hx, hy, ux, uy * 0.9, p > 0.94 ? '#ff6a4a' : LAMP); this.head(hx - ux * 4, hy, ux, uy * 0.9, p > 0.94 ? '#ff6a4a' : LAMP);
   }
-  private bolt = 0;
+  private bolt = 0; private boltX = 0; private boltSeed = 0; private boom = 0; private fogTex: HTMLCanvasElement | null = null; private puffs: { x: number; y: number; a: number }[] = []; private puffT = 0;
+  /** soft banks of fog, made once and slid across the picture */
+  private fogBank() { if (this.fogTex) return this.fogTex; const [c, q] = canvas(512, 96); for (let i = 0; i < 160; i++) { const x = (i * 97.13) % 512, y = 20 + ((i * 53.7) % 60), r = 10 + ((i * 7) % 22); for (let k = 3; k >= 1; k--) { q.globalAlpha = 0.05; q.fillStyle = '#e8ece6'; q.beginPath(); q.ellipse(x, y, r * k * 0.9, r * k * 0.38, 0, 0, Math.PI * 2); q.fill(); q.beginPath(); q.ellipse(x - 512, y, r * k * 0.9, r * k * 0.38, 0, 0, Math.PI * 2); q.fill(); q.beginPath(); q.ellipse(x + 512, y, r * k * 0.9, r * k * 0.38, 0, 0, Math.PI * 2); q.fill(); } } q.globalAlpha = 1; return (this.fogTex = c); }
   private weather(m: Match, dt: number, cx: number, cy: number) {
-    const g = this.g, X = m.wx, w = this.w, h = this.h, md = (a: number, b: number) => ((a % b) + b) % b, wind = X.wind;
-    if (X.rain > 0.02) { const n = Math.round(X.rain * 190), sl = 0.28 + wind * 0.03; for (let i = 0; i < n; i++) { const sp = 420 + (i % 5) * 60, x = md(i * 97.3 - this.time * (120 + wind * 9) - cx * 0.95, w + 20), y = md(i * 53.7 + this.time * sp - cy, h + 14), len = 5 + (i % 3) * 2; g.fillStyle = i % 3 ? 'rgba(190,214,240,.34)' : 'rgba(225,238,250,.5)'; for (let k = 0; k < len; k++) g.fillRect(Math.round(x + (len - k) * sl), Math.round(y) - len + k, 1, 1); } g.fillStyle = 'rgba(214,232,246,.5)'; for (let i = 0; i < X.rain * 28; i++) { const u = this.time * 3 + i * 0.37, t = u % 1, k = Math.floor(u), x = md(k * 71.7 + i * 131 - cx, w), y = TOP + md(k * 37.1 + i * 59, FIELD_H) - cy, r = Math.round(t * 4); g.fillRect(Math.round(x - r), Math.round(y), 1, 1); g.fillRect(Math.round(x + r), Math.round(y), 1, 1); }
-      // a storm at its height
-      if (X.rain > 0.85 && dt > 0 && Math.random() < dt / 13) { this.bolt = 0.34; this.thunder?.(); } if (this.bolt > 0) { this.bolt -= dt; if (!this.calm && (this.bolt > 0.24 || (this.bolt > 0.08 && this.bolt < 0.15))) { g.globalAlpha = 0.22; g.fillStyle = '#e6ecff'; g.fillRect(0, 0, w, h); g.globalAlpha = 1; } } }
-    if (X.snow > 0.02) for (let i = 0; i < X.snow * 170; i++) { const sp = 22 + (i % 7) * 8, x = md(i * 71.1 + Math.sin(this.time * 0.8 + i) * 16 + this.time * wind * 3 - cx * 0.95, w), y = md(i * 37.9 + this.time * sp - cy, h), z = i % 4 ? 1 : 2; g.fillStyle = i % 4 ? '#f4f8fb' : '#ffffff'; g.fillRect(Math.round(x), Math.round(y), z, z); }
-    if (X.fog > 0.02) for (let i = 0; i < 5; i++) { const y = i * 74 + Math.sin(this.time * 0.25 + i) * 12 - md(cy * 0.6, 74); for (let r = 0; r < 3; r++) { g.fillStyle = `rgba(222,228,220,${((0.085 + (i & 1) * 0.03) * X.fog).toFixed(3)})`; g.fillRect(0, Math.round(y + r * 7), w, 46 - r * 14); } }
-    // leaves on a windy, dry day
-    if (Math.abs(wind) > 5 && X.rain < 0.3 && X.snow < 0.3) for (let i = 0; i < 9; i++) { const x = md(i * 173 + this.time * wind * (7 + (i % 3) * 2) - cx * 0.95, w + 20) - 10, y = md(i * 61 + Math.sin(this.time * 2 + i * 2) * 12 + this.time * 14 - cy * 0.9, h), f = ((this.time * 8 + i) | 0) & 1; g.fillStyle = ['#d98a2b', '#c4502c', '#e0b23c'][i % 3]; g.fillRect(Math.round(x), Math.round(y), f ? 3 : 2, f ? 1 : 2); }
+    const g = this.g, X = m.wx, w = this.w, h = this.h, md = (a: number, b: number) => ((a % b) + b) % b, t = this.time, calm = this.calm;
+    // gusts come and go on top of the wind
+    const gust = Math.max(0, Math.sin(t * 0.9) * Math.sin(t * 0.31 + 1.3)), wind = X.wind * (1 + gust * 0.8), storm = X.rain > 0.55 && Math.abs(X.wind) >= 7;
+    const pour = X.rain * (0.72 + 0.28 * Math.sin(t * 0.37) + (storm ? 0.35 * gust : 0)), field = TOP - cy;
+    // the sky closes in over the ground
+    if (X.rain + X.snow > 0.05) { const a = X.rain * 0.42 + X.snow * 0.18, bot = Math.max(0, Math.min(h, field - 60)); for (let y = 0; y < bot; y += 4) { g.globalAlpha = a * (1 - y / Math.max(1, bot)) * 0.5; g.fillStyle = '#1c2236'; g.fillRect(0, y, w, 4); } g.globalAlpha = 1; }
+    if (X.rain > 0.02) {
+      // three depths of rain: fine and slow far off, long and quick close by
+      for (const [n, len, sp, a, wd, dep] of [[170, 3, 300, 0.2, 1, 0.5], [120, 6, 470, 0.32, 1, 0.8], [48, 12, 720, 0.5, 2, 1.25]] as [number, number, number, number, number, number][]) {
+        const N = Math.round(pour * n), sl = (0.2 + wind * 0.04) * dep; g.fillStyle = `rgba(206,222,244,${a})`;
+        for (let i = 0; i < N; i++) { const s = sp + (i % 5) * 40, x = md(i * 97.3 + dep * 400 - t * (60 + wind * 12) * dep - cx * (0.6 + dep * 0.3), w + 40) - 20, y = md(i * 53.7 + dep * 91 + t * s - cy * dep, h + len * 2) - len; for (let k = 0; k < len; k++) g.fillRect(Math.round(x + (len - k) * sl), Math.round(y) + k, wd, 1); }
+      }
+      // splashes jump off the turf
+      g.fillStyle = 'rgba(220,236,250,.6)'; for (let i = 0; i < pour * 46; i++) { const u = t * 2.6 + i * 0.37, f = u % 1, k = Math.floor(u), x = md(k * 71.7 + i * 131 - cx, w), y = field + md(k * 37.1 + i * 59, FIELD_H + 20), r = Math.round(f * 3.5), up = Math.round(Math.sin(f * Math.PI) * 3); if (y < 0 || y > h) continue; g.fillRect(Math.round(x - r), Math.round(y - up), 1, 1); g.fillRect(Math.round(x + r), Math.round(y - up), 1, 1); if (f < 0.3) g.fillRect(Math.round(x), Math.round(y - 2), 1, 2); }
+      // sheets of rain blow across in the squalls
+      if (pour > 0.6) for (let i = 0; i < 4; i++) { const x = md(i * 330 - t * wind * 14 - cx * 0.8, w + 260) - 130; g.globalAlpha = (pour - 0.6) * 0.16 * (0.6 + 0.4 * Math.sin(t * 0.8 + i)); g.fillStyle = '#c8d4e2'; for (let k = 0; k < 6; k++) g.fillRect(Math.round(x + k * 14 + Math.sin(t + k) * 4), 0, 10, h); } g.globalAlpha = 1;
+      // a storm: a fork of lightning behind the stands, the ground lit white, thunder after
+      if (storm && dt > 0 && this.bolt <= 0 && Math.random() < dt / 7) { this.bolt = 0.5; this.boltX = Math.random() * w; this.boltSeed = (Math.random() * 1e6) | 0; this.boom = 0.4 + Math.random() * 1.2; }
+      if (this.boom > 0) { this.boom -= dt; if (this.boom <= 0) this.thunder?.(); }
+      if (this.bolt > 0) {
+        this.bolt -= dt; const on = this.bolt > 0.38 || (this.bolt > 0.16 && this.bolt < 0.26);
+        if (on && !calm) {
+          g.globalAlpha = 0.26; g.fillStyle = '#e6ecff'; g.fillRect(0, 0, w, h); g.globalAlpha = 1;
+          const G = this.ground, stop = (x: number) => { const X2 = Math.round(x + cx); return G.roof.length && X2 >= 0 && X2 < G.roof.length ? G.roof[X2] - cy : field - 80; };
+          let x = this.boltX, y = Math.max(0, -cy), r = this.boltSeed; const rnd = () => ((r = (Math.imul(r, 1103515245) + 12345) >>> 0) / 4294967296);
+          while (y < stop(x) && y < h) { const ny = y + 4 + rnd() * 6, nx = x + (rnd() - 0.5) * 10; for (let k = 0; k <= 6; k++) { const px = Math.round(x + (nx - x) * k / 6), py = Math.round(y + (ny - y) * k / 6); g.fillStyle = 'rgba(150,170,255,.35)'; g.fillRect(px - 3, py, 8, 1); g.fillStyle = 'rgba(200,215,255,.8)'; g.fillRect(px - 1, py, 4, 1); g.fillStyle = '#ffffff'; g.fillRect(px, py, 2, 1); } if (rnd() < 0.15) { let bx = nx, by = ny; for (let q = 0; q < 5; q++) { const qx = bx + (rnd() - 0.3) * 8, qy = by + 4; g.fillStyle = 'rgba(220,230,255,.7)'; g.fillRect(Math.round(qx), Math.round(qy), 1, 3); bx = qx; by = qy; } } x = nx; y = ny; }
+        }
+      }
+    }
+    if (X.snow > 0.02) {
+      // three depths of snow, swirled about by the gusts
+      for (const [n, sz, sp, dep] of [[150, 1, 16, 0.5], [90, 1, 28, 0.85], [34, 2, 44, 1.3]] as [number, number, number, number][]) {
+        const N = Math.round(X.snow * n * (0.8 + gust * 0.4)); g.fillStyle = dep > 1 ? '#ffffff' : dep > 0.7 ? '#f2f6fa' : 'rgba(236,242,248,.75)';
+        for (let i = 0; i < N; i++) { const s = sp + (i % 7) * 6, sw = Math.sin(t * (0.6 + (i % 5) * 0.15) + i) * (10 + gust * 18), x = md(i * 71.1 + dep * 300 + sw + t * wind * 3.5 * dep - cx * (0.6 + dep * 0.3), w + 10) - 5, y = md(i * 37.9 + dep * 70 + t * s - cy * dep, h + 6) - 3, z = sz + (dep > 1 && i % 3 === 0 ? 1 : 0); g.fillRect(Math.round(x), Math.round(y), z, z); }
+      }
+    }
+    // breath in the cold: little puffs off the players
+    const cold = X.snow > 0.3 || (this.ground.lit > 1.5 && (X.rain > 0.3 || X.fog > 0.3));
+    if (cold && dt > 0 && !calm) { this.puffT -= dt; if (this.puffT <= 0) { this.puffT = 0.12; const p = m.bodies[(Math.random() * m.bodies.length) | 0]; if (p && p.st !== 'down') this.puffs.push({ x: wx(p.x) + (p.face ?? 1) * 4 - cx, y: wy(p.y) - 19 - cy, a: 0 }); } }
+    this.puffs = this.puffs.filter((p) => (p.a += dt) < 1); for (const p of this.puffs) { const r = 1 + p.a * 3; g.globalAlpha = (1 - p.a) * 0.45; g.fillStyle = '#f2f6fa'; g.fillRect(Math.round(p.x + p.a * wind * 0.6 - r), Math.round(p.y - p.a * 5 - r * 0.6), Math.round(r * 2), Math.round(r * 1.2)); } g.globalAlpha = 1;
+    if (X.fog > 0.02) {
+      // banks of fog rolling with the wind, thickest over the far side
+      const F = this.fogBank(), sp = 6 + Math.abs(wind) * 2; for (let i = 0; i < 4; i++) { const y = Math.round(i * (h / 3.2) - 40 + Math.sin(t * 0.2 + i) * 10), x0 = -md(t * sp * (0.6 + i * 0.25) * Math.sign(wind || 1) + cx * (0.4 + i * 0.15) + i * 170, 512); g.globalAlpha = X.fog * (0.9 - i * 0.15); for (let x = x0; x < w; x += 512) g.drawImage(F, Math.round(x), y, 512, 96 + i * 20); }
+      g.globalAlpha = X.fog * 0.16; g.fillStyle = '#dfe4dc'; g.fillRect(0, 0, w, h); g.globalAlpha = 1;
+    }
+    // a windy day: streaks of wind, and leaves and litter blown across
+    if (Math.abs(wind) > 7 && X.snow < 0.3) { g.fillStyle = 'rgba(255,255,255,.1)'; for (let i = 0; i < 7; i++) { const x = md(i * 211 + t * wind * 30 - cx, w + 120) - 60, y = md(i * 83 + Math.sin(t + i) * 8 - cy * 0.5, h), L = 30 + (i % 3) * 14; g.fillRect(Math.round(x), Math.round(y), L, 1); } }
+    if (Math.abs(wind) > 4 && X.rain < 0.3 && X.snow < 0.3) for (let i = 0; i < 6 + Math.abs(wind); i++) { const x = md(i * 173 + t * wind * (7 + (i % 3) * 2) * (1 + gust) - cx * 0.95, w + 20) - 10, y = md(i * 61 + Math.sin(t * 2 + i * 2) * 12 + t * 14 - cy * 0.9, h), f = ((t * 8 + i) | 0) & 1; g.fillStyle = i % 4 === 3 ? '#efe9dc' : ['#d98a2b', '#c4502c', '#e0b23c'][i % 3]; g.fillRect(Math.round(x), Math.round(y), f ? 3 : 2, f ? 1 : 2); }
   }
 }
 export { canvas };
