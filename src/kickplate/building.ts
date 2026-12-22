@@ -126,15 +126,15 @@ const PARQUET: Skin = ['parquet', '#8a5a34'], BOARDS: Skin = ['boards', '#86603c
 const TANNERY: Room[] = [
   room('saleroom', 'Saleroom', 0, [0, 0, 8, 9], '#5f7566', PARQUET, { dado: [0.95, ['plain', '#3c4a40'], '#46564a'] }),
   room('kitchen', 'Kitchen', 0, [0, 9, 8, 15], '#c9c2ab', ['lino', '#8d8a7c'], { wall: ['plaster', '#d5cdb4'], dado: [1.45, ['tile', '#d9d6ca'], '#4a6a66'], crown: '' }),
-  room('hall', 'Hall', 0, [8, 0, 13, 15], '#b9ad95', ['slab', '#8a7f6d'], { dado: [1.05, ['wood', '#4e2f1c'], '#4a2c1a'] }),
+  room('hall', 'Hall', 0, [8, 0, 13, 15], '#b9ad95', ['check', '#a79f8f'], { dado: [1.05, ['wood', '#4e2f1c'], '#4a2c1a'] }),
   room('office', 'Office', 0, [13, 0, 22, 6], '#8c9aa3', ['carpet', '#46545a']),
   room('strongroom', 'Strongroom', 0, [13, 6, 22, 11], '#a8a396', ['conc', '#8b867c'], { dado: [1.2, ['plain', '#6b736c'], '#59615b'], crown: '', skirt: '' }),
   room('loading', 'Loading bay', 0, [13, 11, 22, 15], '#97917f', ['conc', '#7d786e'], { wall: ['brick', '#a59d8d'], crown: '', skirt: '' }),
   room('gallery', 'Gallery', 1, [0, 0, 8, 7], '#7c3a32', PARQUET, { wall: ['paper', '#7c3a32'], dado: [0.9, ['plain', '#d2c8b2'], '#ded6c4'] }),
   room('archive', 'Archive', 1, [0, 7, 8, 15], '#b3a98f', BOARDS, { crown: '' }),
   room('landing', 'Landing', 1, [8, 0, 13, 15], '#b9ad95', BOARDS, { dado: [1.05, ['wood', '#4e2f1c'], '#4a2c1a'] }),
-  room('lounge', 'Lounge', 1, [13, 0, 22, 7], '#66795f', ['carpet', '#6d5a44'], { wall: ['paper', '#66795f'] }),
-  room('bedroom', 'Bedroom', 1, [13, 7, 18, 15], '#93859a', ['carpet', '#7d6f6a'], { wall: ['paper', '#93859a'] }),
+  room('lounge', 'Lounge', 1, [13, 0, 22, 7], '#66795f', ['carpet', '#8a7458'], { wall: ['paper', '#66795f'] }),
+  room('bedroom', 'Bedroom', 1, [13, 7, 18, 15], '#93859a', ['carpet', '#8d8078'], { wall: ['paper', '#93859a'] }),
   room('bathroom', 'Bathroom', 1, [18, 7, 22, 15], '#b8c4c2', ['mosaic', '#a9b3b0'], { wall: ['plaster', '#c6d0cd'], dado: [1.6, ['tile', '#dfe4e0'], '#2f4f55'], crown: '' }),
 ];
 
@@ -240,7 +240,7 @@ function tannery(): Building {
     id: 'tannery', name: 'Tannery Row', W, D, stair, panels, boxes, rooms: TANNERY, openings, lamps, sites, spawns,
     outside: ['brick', '#8e4c36'], plinth: null, roof: ['asphalt', '#54514c'], ground: ['asphalt', '#5d5a55'], trim: '#e6e2d6',
     // late in the afternoon, over the street and a little east
-    sun: unit(0.52, 0.56, -0.78), sunC: [13, 10, 6.8], skyUp: [0.75, 1.1, 1.75], skyLow: [1.5, 1.5, 1.5],
+    sun: unit(0.52, 0.56, -0.78), sunC: [13, 10, 6.8], skyUp: [1.12, 1.24, 1.68], skyLow: [1, 1.13, 1.46],
     outs: [[10.5, -2], [4, 17.5], [17.5, 17.5], [24, 13], [-2, 4.5], [15.5, -2]],
   };
 }
@@ -252,13 +252,13 @@ const LODGE: Room[] = [
   room('kitchen', 'Kitchen', 0, [0, 9, 6, 15], '#c4b797', ['slab', '#8d8573'], inside(['plaster', '#cdbf9c'], { dado: [1.4, ['tile', '#c8ccbf'], '#5f7466'] })),
   room('boot', 'Boot room', 0, [6, 9, 9, 15], '#6f8378', ['flags', '#7f7a70'], inside(['planks', '#6f8378'], { skirt: '#4b5a52' })),
   room('hall', 'Hall', 0, [9, 0, 12.5, 10], '#8f6b42', ['flags', '#8a8272'], inside(LOG)),
-  room('billiard', 'Billiard room', 0, [12.5, 0, 21, 6], '#2f5347', ['carpet', '#4f2b26'], inside(['paper', '#2f5347'], { dado: [1.05, ['wood', OILED], SEAL], crown: OILED })),
+  room('billiard', 'Billiard room', 0, [12.5, 0, 21, 6], '#2f5347', ['boards', '#6d4a2c'], inside(['paper', '#2f5347'], { dado: [1.05, ['wood', OILED], SEAL], crown: OILED })),
   room('study', 'Study', 0, [12.5, 6, 21, 10], '#7a3f34', ['boards', '#6d4a2c'], inside(['plaster', '#7a3f34'], { dado: [1.05, ['wood', OILED], SEAL], crown: OILED })),
   room('boat', 'Boat store', 0, [9, 10, 21, 15], '#8d867a', ['conc', '#807a6f'], inside(['stone', '#8d867a'], { skirt: '' })),
   room('master', 'Main bedroom', 1, [0, 0, 9, 6], '#a3835a', ['boards', '#7a5230'], inside(LOG)),
   room('bath', 'Bathroom', 1, [0, 6, 4, 10], '#a9b7ae', ['mosaic', '#9aa8a0'], inside(['plaster', '#b9c4ba'], { dado: [1.6, ['tile', '#dbe0d8'], '#3f5f55'] })),
   room('bunk', 'Bunk room', 1, [0, 10, 4, 15], '#7b8f9a', ['boards', '#86603c'], inside(['planks', '#7b8f9a'], { skirt: '#5a6b74' })),
-  room('snug', 'Snug', 1, [4, 6, 9, 15], '#7d4634', ['carpet', '#5b5347'], inside(['plaster', '#7d4634'], { dado: [0.95, ['wood', OILED], SEAL] })),
+  room('snug', 'Snug', 1, [4, 6, 9, 15], '#7d4634', ['carpet', '#7d6f5c'], inside(['plaster', '#7d4634'], { dado: [0.95, ['wood', OILED], SEAL] })),
   room('landing', 'Landing', 1, [9, 0, 12.5, 15], '#8f6b42', ['boards', '#7a5230'], inside(LOG)),
   room('guest', 'Guest room', 1, [12.5, 0, 21, 7], '#5e7568', ['carpet', '#7a6f58'], inside(['paper', '#5e7568'], { dado: [0.95, ['planks', '#c9c0a6'], '#d6cdb4'] })),
   room('trophy', 'Trophy room', 1, [12.5, 7, 21, 15], '#8a6238', ['boards', '#6d4a2c'], inside(LOG)),
@@ -382,7 +382,7 @@ function lodge(): Building {
     ],
     outside: ['planks', '#6b4a2c'], plinth: ['stone', '#7f7a70'], roof: ['slate', '#4a4a4c'], ground: ['earth', '#5c5344'], trim: '#3d2a1b',
     // the last of the sun, low over the drive
-    sun: unit(-0.62, 0.2, -0.76), sunC: [6.2, 3.1, 1.25], skyUp: [0.2, 0.3, 0.52], skyLow: [0.62, 0.5, 0.46],
+    sun: unit(-0.62, 0.2, -0.76), sunC: [6.2, 3.1, 1.25], skyUp: [0.216, 0.241, 0.423], skyLow: [0.554, 0.354, 0.387],
     outs: [[10.2, -2.6], [7.5, 17.6], [18, 17.6], [23, 12.4], [2.2, -2.6], [22.6, 3]],
   };
 }

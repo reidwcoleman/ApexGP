@@ -7,6 +7,8 @@ from mathutils import Vector, Matrix, noise
 from mathutils.bvhtree import BVHTree
 from mathutils.geometry import tessellate_polygon
 
+LITE = '--lite' in sys.argv   # for machines like Chromebooks: the same things in fewer pieces
+
 def lin(h):
     h = h.lstrip('#')
     return tuple((lambda v: v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4)(int(h[i:i + 2], 16) / 255) for i in (0, 2, 4))
@@ -91,9 +93,10 @@ def copy(o):
     bpy.context.scene.collection.objects.link(c)
     return c
 
-def lathe(prof, axis='z', at=(0, 0, 0), seg=28):
-    """a profile of (radius, along) turned about an axis"""
+def lathe(prof, axis='z', at=(0, 0, 0), seg=28, ring=False):
+    """a profile of (radius, along) turned about an axis. ring: it comes back to where it began (a shade, open at both ends)"""
     put = {'z': lambda x, y, l: (x, y, l), 'y': lambda x, y, l: (x, l, y), 'x': lambda x, y, l: (l, x, y)}[axis]
+    if LITE and PLAIN: seg = max(6, seg * 2 // 5)
     v, f = [], []
     n = len(prof)
     for r, l in prof:
@@ -104,7 +107,7 @@ def lathe(prof, axis='z', at=(0, 0, 0), seg=28):
         for s in range(seg):
             t = (s + 1) % seg
             f.append((i * seg + s, i * seg + t, (i + 1) * seg + t, (i + 1) * seg + s))
-    f += [list(range(seg)), list(range((n - 1) * seg, n * seg))]
+    f += [((n - 1) * seg + s, (n - 1) * seg + (s + 1) % seg, (s + 1) % seg, s) for s in range(seg)] if ring else [list(range(seg)), list(range((n - 1) * seg, n * seg))]
     return move(raw(v, f), at)
 
 def cyl(r, l, axis='z', at=(0, 0, 0), seg=24, r2=None):
@@ -157,10 +160,22 @@ def join(*os):
 
 def bake(o):
     """the modifiers made real"""
+    if not o.users_collection: bpy.context.scene.collection.objects.link(o)
     d = bpy.context.evaluated_depsgraph_get()
     me = bpy.data.meshes.new_from_object(o.evaluated_get(d))
     o.modifiers.clear()
     o.data = me
+    return o
+
+PLAIN = False   # (props.py turns this on for a light build; the guns keep their roundness)
+def thin(o, over=160, k=.35):
+    """fewer triangles in anything that has many"""
+    if LITE and PLAIN and len(o.data.vertices) > over: m = o.modifiers.new('d', 'DECIMATE'); m.ratio = max(k, over / len(o.data.vertices)); bake(o)
+    return o
+
+def aside(o):
+    """a finished piece leaves the scene: every bevel sets the whole scene up again, so a full one takes for ever"""
+    for c in list(o.users_collection): c.objects.unlink(o)
     return o
 
 def sound(me):
@@ -192,7 +207,6 @@ def add(o, *cs):
     for c in cs: bpy.data.objects.remove(c)
     return o
 
-LITE = '--lite' in sys.argv
 def bevel(o, w, seg=2, ang=32):
     if LITE: return o   # (guns in other people's hands: the same shapes with plain edges)
     was, ok = o.data.copy(), sound(o.data)
@@ -252,12 +266,14 @@ def pack(parts, path, ao_reach=.05, rays=40, keys=False, split=40):
         for o, m, tint, soft in part.items:
             me = o.data
             bm = bmesh.new(); bm.from_mesh(me)
+            if LITE and part.name == 'terrace': bm.normal_update(); bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.y < -.5 or f.normal.dot(Vector((f.calc_center_median().x - 11, 0, f.calc_center_median().z - 7.5)).normalized()) > .75], context='FACES')   # (their backs: nobody goes round there)
+            if not bm.faces: bm.free(); continue
             if not soft: bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-6); bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
             whole = sum(f.calc_area() for f in bm.faces)
             bmesh.ops.triangulate(bm, faces=bm.faces, quad_method='BEAUTY', ngon_method='EAR_CLIP')
             # a shape that is not shut, or that lost some of itself on the way, shows as a hole in the game
             torn = sum(1 for e in bm.edges if len(e.link_faces) != 2)
-            if not soft and torn and m.key != 'leaf': print(f'HOLE {part.name}: {torn} open edges round {[round(v, 3) for v in bm.verts[0].co] if hasattr(bm.verts, "ensure_lookup_table") and not bm.verts.ensure_lookup_table() else ""}')
+            if not soft and torn and m.key != 'leaf' and part.name != 'terrace': print(f'HOLE {part.name}: {torn} open edges round {[round(v, 3) for v in bm.verts[0].co] if hasattr(bm.verts, "ensure_lookup_table") and not bm.verts.ensure_lookup_table() else ""}')
             if abs(sum(f.calc_area() for f in bm.faces) - whole) > whole * .004 + 1e-7: print(f'LOST {part.name}: {whole:.6f} became {sum(f.calc_area() for f in bm.faces):.6f}')
             if not soft: bmesh.ops.split_edges(bm, edges=[e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(split)])
             bm.normal_update()
@@ -281,7 +297,7 @@ def pack(parts, path, ao_reach=.05, rays=40, keys=False, split=40):
                 g = 1 - (1 - ao) * m.grime
                 v_ = 1 + big * .1
                 P.append(tuple(p)); N.append(tuple(n)); C.append([min(1, max(0, (c[k] * (1 - wear) + m.bare[k] * wear) * g * v_)) for k in range(3)])
-                R.append((min(1, m.rough + (1 - ao) * .2 - wear * .1), m.metal))
+                R.append(m.mix(p) if hasattr(m, 'mix') else (min(1, m.rough + (1 - ao) * .2 - wear * .1), m.metal))
             groups.setdefault(m.key, []).extend(base + l.vert.index for f in bm.faces for l in f.loops)
             bm.free()
         P, N, C, R = (np.array(a, float) for a in (P, N, C, R))
@@ -293,7 +309,7 @@ def pack(parts, path, ao_reach=.05, rays=40, keys=False, split=40):
         idx, gs = [], []
         for k, i in groups.items(): gs.append([k, len(idx), len(i)]); idx += i
         ix = np.array(idx, np.uint32 if n > 65535 else np.uint16)
-        info[part.name] = dict(n=n, i=len(idx), wide=n > 65535, lo=lo.round(5).tolist(), hi=hi.round(5).tolist(), p=put(p16), nor=put(n8), c=put(c8), r=put(r8), idx=put(ix), **({'g': gs} if keys else {}))
+        info[part.name] = dict(n=n, i=len(idx), wide=n > 65535, lo=lo.round(5).tolist(), hi=hi.round(5).tolist(), p=put(p16), nor=put(n8), c=put(c8), r=put(r8), idx=put(ix), **({'g': gs} if keys else {}), **({'at': part.at} if getattr(part, 'at', None) else {}))
         total += len(idx) // 3
         print(f'PART {part.name:16} {len(idx) // 3:6} triangles  {lo.round(3).tolist()} to {hi.round(3).tolist()}')
     import gzip
@@ -315,6 +331,7 @@ def sheet(parts, path, view=(-1, .45, .7), cols=3, cell=(640, 400), away=None):
     ms = {}
     for part in parts:
         for o, m, tint, soft in part.items:
+            if not o.users_collection: sc.collection.objects.link(o)
             if id(m) not in ms:
                 q = bpy.data.materials.new('m'); q.use_nodes = True; b = q.node_tree.nodes['Principled BSDF']
                 b.inputs['Base Color'].default_value = (*m.color, 1); b.inputs['Roughness'].default_value = m.rough; b.inputs['Metallic'].default_value = m.metal; ms[id(m)] = q

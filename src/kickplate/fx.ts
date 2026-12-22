@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { hash, type V3 } from './panels.ts';
-import { light } from './look.ts';
+import { mat } from './look.ts';
 import type { Space } from './space.ts';
 
 /**
@@ -122,14 +122,14 @@ export class Fx {
 
   constructor(s: Space) {
     this.s = s;
-    const lit = () => light(new THREE.MeshStandardMaterial({ roughness: 0.95 }));
+    const lit = () => mat({ roughness: 0.95 });
     // a snapped-off bit of board: seven corners, no two sides alike
     const ring = [0.62, 0.3, 0.55, 0.42, 0.68, 0.34, 0.5].map((d, k) => new THREE.Vector2(Math.cos(k * 0.898) * d, Math.sin(k * 0.898) * d));
     const slab = new THREE.ExtrudeGeometry(new THREE.Shape(ring), { depth: 1, bevelEnabled: false }).translate(0, 0, -0.5).rotateX(Math.PI / 2);
     slab.computeVertexNormals();
     this.bits = new Chunks(s, 700, slab, lit());
     this.sticks = new Chunks(s, 160, new THREE.BoxGeometry(1, 1, 1), lit());
-    this.brass = new Chunks(s, 160, new THREE.CylinderGeometry(0.5, 0.5, 1, 8), light(new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.9 })));
+    this.brass = new Chunks(s, 160, new THREE.CylinderGeometry(0.5, 0.5, 1, 8), mat({ roughness: 0.35, metalness: 0.9 }));
     const c = document.createElement('canvas');
     c.width = 256; c.height = 128;
     const x = c.getContext('2d')!;
@@ -141,7 +141,7 @@ export class Fx {
     for (let k = 0; k < 90; k++) { const a = hash(k, 5, 1) * 6.283, d = hash(k, 6, 1) ** 1.7 * 58, z = 1 + (1 - d / 60) * 9 * hash(k, 7, 1); x.fillStyle = `rgba(${70 + hash(k, 8, 1) * 30},6,5,.9)`; x.beginPath(); x.ellipse(192 + Math.cos(a) * d, 64 + Math.sin(a) * d, z, z * 0.8, a, 0, 6.283); x.fill(); }
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
-    const mm = light(new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: 0.8 }));
+    const mm = mat({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, roughness: 0.8 });
     const was = mm.onBeforeCompile;
     mm.onBeforeCompile = (q, w) => { was.call(mm, q, w); q.vertexShader = q.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv.x = vMapUv.x * 0.5 + ( length( instanceMatrix[2].xyz ) > 1.5 ? 0.5 : 0.0 );'); };
     mm.customProgramCacheKey = () => 'kp-mark';

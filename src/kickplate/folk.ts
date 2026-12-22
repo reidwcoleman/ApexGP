@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Person, type Look, type PeopleKit } from '../people/Humans.ts';
 import type { GunId } from './arms.ts';
-import { armMat, light, relight, type ArmPart } from './look.ts';
+import { armMat, LOW, mat as lit, relight, still, type ArmPart } from './look.ts';
 import type { Actor } from './match.ts';
 import type { V3 } from './panels.ts';
 import type { Space } from './space.ts';
@@ -39,7 +39,7 @@ export class Body {
     this.p = new Person(kit, look);
     const lm = this.p.asset.lm, sk = lm.skull, R = lm.skullR;
     // a helmet over the skull, a vest with what it carries, a belt and a holster, dyed for the side; and a band on the arm
-    const dye = (KIT[side] ??= armMat(false)), strap = (BAND[side] ??= light(new THREE.MeshStandardMaterial({ color: side ? 0xa14b2c : 0x3f6f9a, roughness: 0.9 })));
+    const dye = (KIT[side] ??= armMat(false)), strap = (BAND[side] ??= lit({ color: side ? 0xa14b2c : 0x3f6f9a, roughness: 0.9 }));
     dye.color.set(side ? 0x6b5a4b : 0x6d7a63);
     const wear = (n: string, bone: string, f?: (g: THREE.BufferGeometry) => void) => { const g = arms.get(n)!.geo.clone(); f?.(g); this.p.attachProp(g, bone, dye); };
     wear('helmet', 'Head', (g) => g.translate(0, -1.72, -0.028).scale(Math.max(0.97, R.x / 0.094), Math.max(0.98, R.y / 0.083), Math.max(0.97, R.z / 0.119)).translate(sk.x, sk.y, sk.z));
@@ -50,8 +50,14 @@ export class Body {
     this.p.root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; for (const x of Array.isArray(m.material) ? m.material : [m.material]) if (x !== dye && x !== strap && !(x as THREE.ShaderMaterial).isShaderMaterial) relight(x); });
     for (const [k, g] of lite) { const m = new THREE.Mesh(g.geo, mat); m.castShadow = m.receiveShadow = true; this.guns.set(k, m); }
     this.tag = label(a.name, side ? '#e08a63' : '#7fb2dd');
-    scene.add(this.p.root, this.gun, this.tag);
+    // (worked out by hand where they change: thirty joints a head, once a frame and not twice)
+    still(this.p.root); still(this.gun);
+    if (LOW.on) { this.blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), blob()); this.blob.renderOrder = 1; }
+    this.show();
   }
+  /** where shadows are not cast (low), a soft dark patch on the floor keeps their feet on it */
+  private blob: THREE.Mesh | null = null;
+  private show() { this.scene.add(this.p.root, this.gun, this.tag); if (this.blob) this.scene.add(this.blob); }
 
   shot() { this.kick = 1; }
 
@@ -75,9 +81,18 @@ export class Body {
   }
 
   update(dt: number, a: Actor, cam: THREE.Camera, friend: boolean) {
-    if (this.limp) { this.p.root.visible = this.gun.visible = this.limpT < 2 || !this.unseen(a, cam); return this.flop(dt); }
-    this.p.root.visible = this.gun.visible = !this.unseen(a, cam);
-    const b = a.b, sp = Math.hypot(b.vx, b.vz);
+    if (this.limp) { if (this.blob) this.blob.visible = false; this.p.root.visible = this.gun.visible = this.limpT < 2 || !this.unseen(a, cam); return this.flop(dt); }
+    const b = a.b, seen = !this.unseen(a, cam);
+    this.p.root.visible = this.gun.visible = seen;
+    if (this.blob) { this.blob.visible = seen; if (seen) { this.blob.position.set(b.x, this.s.floorUnder(b.x, b.y + 0.3, b.z, 0.1) + 0.03, b.z); const k = a.crouch ? 1.25 : 1; this.blob.scale.set(k, 1, k); } }
+    if (!seen && !this.fresh && this.skip++ % 8) { // nobody can see how they stand: only where they are
+      this.at.set(b.x, b.y, b.z);
+      this.tag.visible = false;
+      this.gun.position.set(b.x - Math.sin(a.yaw) * 0.4, b.y + b.h * 0.8, b.z - Math.cos(a.yaw) * 0.4);
+      this.gun.updateMatrixWorld(true);
+      return;
+    }
+    const sp = Math.hypot(b.vx, b.vz);
     // (what comes over a line comes in steps: eased)
     if (this.fresh || this.at.distanceTo(v.set(b.x, b.y, b.z)) > 1.6) this.at.set(b.x, b.y, b.z);
     this.fresh = false;
@@ -114,7 +129,7 @@ export class Body {
     this.tag.visible = friend;
     this.tag.position.set(this.at.x, this.at.y + b.h + 0.34, this.at.z);
     const d = this.tag.position.distanceTo(cam.position);
-    this.tag.scale.set(0.055 * d, 0.0138 * d, 1).multiplyScalar(1.6);
+    this.tag.scale.set(0.055 * d, 0.0138 * d, 1).multiplyScalar(2.5);
   }
 
   /** turn a bone about the way the person faces: round (yaw), forward (pitch) and to the side (roll) */
@@ -129,6 +144,7 @@ export class Body {
     b.updateMatrixWorld(true);
   }
   private low = 0;
+  private skip = 0;
   /** down on bent knees: the hips come down, the feet stay where they were, one a step ahead of the other */
   private squat(d: number, yaw: number) {
     const B = this.p.bones, root = this.p.root, k = d / 0.46, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
@@ -203,6 +219,8 @@ export class Body {
     for (const [a, c, i, k] of [['thigh_l', 'calf_l', 9, 11], ['calf_l', 'foot_l', 11, 13], ['thigh_r', 'calf_r', 10, 12], ['calf_r', 'foot_r', 12, 14], ['upperarm_l', 'lowerarm_l', 3, 5], ['lowerarm_l', 'hand_l', 5, 7], ['upperarm_r', 'lowerarm_r', 4, 6], ['lowerarm_r', 'hand_r', 6, 8], ['neck_01', 'Head', 1, 0]] as const) this.point(a, c, at(k).sub(at(i)).normalize());
     // the gun has been let go of
     if (this.limpT < 1.5) { const y = this.s.floorUnder(this.gun.position.x, this.gun.position.y, this.gun.position.z, 0.05) + 0.03; this.gun.position.y = Math.max(y, this.gun.position.y - this.limpT * 9.8 * dt); this.gun.rotation.z += (Math.PI / 2 - this.gun.rotation.z) * Math.min(1, dt * 6); this.gun.rotation.x *= Math.exp(-dt * 6); }
+    root.updateMatrixWorld(true);
+    this.gun.updateMatrixWorld(true);
   }
   /** a joint moved, stopped by what is in the way */
   private shift(j: { a: V3; b: V3 }, x: number, y: number, z: number) {
@@ -213,7 +231,7 @@ export class Body {
     j.a.x += x; j.a.y += y; j.a.z += z;
   }
   head(out: THREE.Vector3) { return this.p.bones.Head.getWorldPosition(out); }
-  remove() { this.scene.remove(this.p.root, this.gun, this.tag); }
+  remove() { this.scene.remove(this.p.root, this.gun, this.tag); if (this.blob) this.scene.remove(this.blob); }
   /** somebody else is this one now */
   rename(a: Actor) {
     this.tag.material.map?.dispose();
@@ -226,10 +244,22 @@ export class Body {
     this.rename(a);
     this.held = null;
     this.low = 0;
-    this.scene.add(this.p.root, this.gun, this.tag);
+    this.show();
     this.stand();
   }
 }
+let BLOB: THREE.Material | null = null;
+function blob() {
+  if (BLOB) return BLOB;
+  const c = document.createElement('canvas'), x = c.getContext('2d')!;
+  c.width = c.height = 64;
+  const g = x.createRadialGradient(32, 32, 4, 32, 32, 32);
+  g.addColorStop(0, 'rgba(0,0,0,.62)'); g.addColorStop(0.45, 'rgba(0,0,0,.34)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 64);
+  return (BLOB = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+}
+
 const dist = (a: V3, b: V3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 function label(text: string, color: string) {

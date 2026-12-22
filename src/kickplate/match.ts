@@ -716,7 +716,7 @@ export class Match {
     const land = this.s.move(a.b, dt);
     // (the world goes this far and no further)
     a.b.x = Math.max(-13, Math.min(this.s.b.W + 13, a.b.x));
-    a.b.z = Math.max(-16.5, Math.min(this.s.b.D + 13, a.b.z));
+    a.b.z = Math.max(-16.5, Math.min(this.s.b.D + 11.4, a.b.z));
     if (land > 7.5) this.hurt(a, null, (land - 7.5) * 16, 'limb', { x: 0, y: -1, z: 0 }, 'fall');
     const v = Math.hypot(a.b.vx, a.b.vz);
     if (v > 0.8 && a.b.grounded) {

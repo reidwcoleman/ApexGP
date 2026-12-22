@@ -63,11 +63,7 @@ export class HostSide {
       const a = M.seat(name, want) ?? M.seat(name);
       if (!a) return this.net.kick(from, 'That match is full.');
       this.at.set(from, { a, key });
-      this.net.send(from, slim({
-        t: 'welcome', you: a.id, phase: this.phase, clock: M.clock, cases: M.cases, size: M.actors.length / 2,
-        past: [...this.past, ...M.things.map((t) => ({ t: 'thing', what: t.what, n: t.n, p: t.p, q: t.q, id: t.id, panel: t.panel?.id }) as Ev)],
-        people: M.actors.map((q): Sheet => ({ id: q.id, name: q.name, bot: q.bot, team: q.team, who: q.who, guns: q.guns, hp: q.hp, alive: q.alive, kills: q.kills, deaths: q.deaths, points: q.points, tool: q.tool, has: q.has, yaw: q.yaw, b: q.b })),
-      } satisfies Down));
+      this.welcome(from, a);
       this.g.say(`${name} is in`);
       this.onPeople();
       return;
@@ -76,11 +72,22 @@ export class HostSide {
     if (!a) return;
     if (m.t === 'fire') M.fired(a, m);
     else if (m.t === 'do') M.did(a, m);
+    // (they had to fetch the other building first: how things stand now)
+    else if (m.t === 'again') this.welcome(from, a);
     else if (m.t === 'drop') M.drop(a);
     else if (m.t === 'pick') M.pick(a, m.who, m.guns);
     else if (m.t === 'fell') M.hurt(a, null, Math.min(200, Number(m.dmg) || 0), 'limb', { x: 0, y: -1, z: 0 }, 'fall');
     else if (m.t === 'glass') M.emit({ t: 'glass', id: m.id });
     else if (m.t === 'swap') { const w = this.at.get(from)!, to = M.seat(a.name, (1 - a.team) as 0 | 1); if (!to) return; M.unseat(a); w.a = to; this.net.send(from, { t: 'you', id: to.id }); }
+  }
+  /** all a newcomer needs to be in it: who is who, and everything that has happened to the building */
+  private welcome(from: string, a: Actor) {
+    const M = this.g.match;
+    this.net.send(from, slim({
+      t: 'welcome', plan: M.s.b.id, you: a.id, phase: this.phase, clock: M.clock, cases: M.cases, size: M.actors.length / 2,
+      past: [...this.past, ...M.things.map((t) => ({ t: 'thing', what: t.what, n: t.n, p: t.p, q: t.q, id: t.id, panel: t.panel?.id }) as Ev)],
+      people: M.actors.map((q): Sheet => ({ id: q.id, name: q.name, bot: q.bot, team: q.team, who: q.who, guns: q.guns, hp: q.hp, alive: q.alive, kills: q.kills, deaths: q.deaths, points: q.points, tool: q.tool, has: q.has, yaw: q.yaw, b: q.b })),
+    } satisfies Down));
   }
   /** the host changes sides */
   swap() {
@@ -114,6 +121,8 @@ export class HostSide {
 
 export class GuestSide {
   readonly net: Guest_;
+  /** the building is here now: ask again how things stand in it */
+  again() { this.net.send({ t: 'again' }); }
   private readonly g: Table;
   private snaps: Float32Array[] = [];
   private off = -1e9;

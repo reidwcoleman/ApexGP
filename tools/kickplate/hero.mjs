@@ -1,7 +1,7 @@
 // Kickplate's card picture, taken in the game: node tools/kickplate/hero.mjs OUT.png [seed]
 import { chromium } from 'playwright-core';
 import { CHROME, ANGLE } from '../chrome.mjs';
-const [out] = process.argv.slice(2);
+const [out, map = 'tannery'] = process.argv.slice(2);
 const b = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--use-gl=angle'] });
 const p = await (await b.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5 })).newPage();
 p.on('pageerror', (e) => console.log('pageerror', e.message));
