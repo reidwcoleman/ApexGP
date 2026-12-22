@@ -1,7 +1,7 @@
 import Peer, { type DataConnection } from '../core/link.ts';
-import type { GunId } from './arms.ts';
+import type { Gad, GunId } from './arms.ts';
 import type { PlanId } from './building.ts';
-import type { Actor, Case, Ev } from './match.ts';
+import type { Actor, Drill, Ev } from './match.ts';
 import type { V3 } from './panels.ts';
 
 /**
@@ -9,7 +9,7 @@ import type { V3 } from './panels.ts';
  * runs the match. 'ctl' is reliable JSON (the lobby, shots, hits, doors), 'st' is unreliable binary
  * (where everyone is, 30 a second each way). A room is a 4-letter code.
  */
-const PREFIX = 'kickplate-v1-';
+const PREFIX = 'kickplate-v2-';
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 // (these find a browser's public address, enough for nearly every home router; the rest go through link.ts's room server)
 const ICE: RTCIceServer[] = [
@@ -20,16 +20,18 @@ export const makeCode = () => Array.from({ length: 4 }, () => ALPHA[Math.floor(M
 /** what a guest asks the host for */
 export type Req =
   | { t: 'hello'; name: string; key: string }
-  | { t: 'pick'; who: string; guns: [GunId, GunId] }
+  | { t: 'pick'; who: string; guns: [GunId, GunId]; gad?: Gad }
   | { t: 'fire'; g: 0 | 1; o: V3; d: V3[]; at: number }
   | { t: 'do'; what: string; yaw: number; pitch: number }
-  | { t: 'drop' } | { t: 'swap' } | { t: 'again' }
+  | { t: 'launch' } | { t: 'swap' } | { t: 'again' }
+  | { t: 'knife'; yaw: number; pitch: number }
+  | { t: 'mark'; p: V3; text: string }
   | { t: 'fell'; dmg: number }
   | { t: 'glass'; id: number };
 /** everything about somebody, for a browser that has just come in */
-export type Sheet = Pick<Actor, 'id' | 'name' | 'bot' | 'team' | 'who' | 'guns' | 'hp' | 'alive' | 'kills' | 'deaths' | 'points' | 'tool' | 'has' | 'yaw'> & { b: Actor['b'] };
+export type Sheet = Pick<Actor, 'id' | 'name' | 'bot' | 'team' | 'who' | 'guns' | 'hp' | 'alive' | 'kills' | 'deaths' | 'points' | 'tool' | 'yaw' | 'gad' | 'gads' | 'steel' | 'down' | 'downs' | 'downBy' | 'rover'> & { b: Actor['b'] };
 export type Down =
-  | { t: 'welcome'; plan: PlanId; you: number; people: Sheet[]; past: Ev[]; phase: Ev; clock: number; cases: Case[]; size: number }
+  | { t: 'welcome'; plan: PlanId; you: number; people: Sheet[]; past: Ev[]; phase: Ev; clock: number; drill: Drill; found: boolean; size: number }
   | { t: 'you'; id: number }
   | { t: 'ev'; e: Ev }
   | { t: 'ping'; ts: number; rt?: number }

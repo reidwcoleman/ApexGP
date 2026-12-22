@@ -3,7 +3,7 @@ import numpy as np, math
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 import carlib as C
-MATS = C.MATS + ['gen', 'genm', 'texl', 'tex', 'clear', 'leather', 'stitch', 'suede', 'gauge', 'screen', 'mirror', 'glove', 'cloth', 'knit']; M = {k: i for i, k in enumerate(MATS)}
+MATS = C.MATS + ['gen', 'genm', 'texl', 'tex', 'clear', 'leather', 'stitch', 'suede', 'gauge', 'screen', 'mirror', 'glove', 'cloth', 'knit', 'led', 'icon', 'rev']; M = {k: i for i, k in enumerate(MATS)}
 
 # ------------------------------------------------------------------ the shade things throw on each other, then bytes
 def pack(L, tree, stat=None, reach=.5):

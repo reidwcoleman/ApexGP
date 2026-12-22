@@ -60,9 +60,13 @@ def jampot(): cyl(.16, .3, '#a01832', 'gloss', (0, 0, -.18), bev=.04, n=16); cyl
 def cork(): lathe([(0, 0), (.04, 0), (.04, .07), (.07, .09), (.06, .16), (0, .17)], '#d9ad78', at=(0, -.08, 0), rot=Y, n=10)
 # ---- the eggs --------------------------------------------------------------------------------------------------------------
 @gear
-def boot(): lathe([(.1, .06), (.115, .08), (.12, .2), (.13, .21), (.13, .24), (.1, .24)], WHITE, 'gloss', n=14); ball(.13, WHITE, 'gloss', (0, -.06, .085), sc=(.92, 1.35, .72), n=14); box(.23, .36, .045, '#8a8a90', at=(0, -.05, 0), bev=.02)
+def hand():
+    """a mitten round a handle"""
+    ball(.125, WHITE, sc=(.92, 1.12, .95), n=14); [tube([(-.09, .02 + i * .02, .06 - i * .055), (-.02, .125, .05 - i * .055), (.07, .1, .045 - i * .055)], [.036, .042, .034], WHITE, n=7) for i in range(3)]; tube([(.07, -.05, .06), (.12, .02, .1), (.1, .09, .1)], [.045, .042, .034], WHITE, n=7)
 @gear
-def hand(): ball(.105, WHITE, sc=(1, 1.05, .9), n=12); [ball(.05, WHITE, at=(x, .07, -.03), sc=(.9, 1.3, 1), n=8) for x in (-.06, 0, .06)]; ball(.045, WHITE, at=(.09, -.01, .03), sc=(1, 1.4, 1), n=8); tube([(math.cos(a) * .085, -.085, math.sin(a) * .08) for a in [i * .6283 for i in range(10)]], .03, '#c9c9d0', n=6, closed=True); ball(.088, '#d9d9de', at=(0, -.075, 0), sc=(1, .55, .95), n=10)
+def pan():
+    """what the fuss is about"""
+    lathe([(0, 0), (.36, 0), (.44, .12), (.47, .12), (.39, -.04), (0, -.04)][::-1], '#ffc21f', 'gloss', n=26); tube([(0, -.42, .08), (0, -.7, .14), (0, -1.0, .16)], [.035, .045, .05], '#ffc21f', 'gloss', n=8); slab([(math.cos(rad(a)) * (.25 + .035 * math.sin(rad(a * 3))), math.sin(rad(a)) * (.25 + .03 * math.cos(rad(a * 2)))) for a in range(0, 360, 20)], .03, WHITE, 'gloss', at=(0, 0, .005), bev=.01); ball(.1, '#ff9d1e', 'gloss', (.02, .02, .04), sc=(1, 1, .6), n=12)
 def rim(r, z, t, c, kind='matte'): tube([(math.cos(a) * r, math.sin(a) * r, z) for a in [i * .3142 for i in range(20)]], t, c, kind, n=7, closed=True)
 @gear
 def hat_bobble():
@@ -95,29 +99,6 @@ def hat_top(): lathe([(.5, -.02), (.51, 0), (.5, .02), (.3, .03), (.28, .3), (.3
 def hat_leaf(): tube([(0, 0, 0), (0, 0, .2)], .025, '#5e8a49', n=6); [ball(.2, '#86b964', at=(s * .19, 0, .26), rot=(0, s * -28, 0), sc=(1, .6, .14), n=10) for s in (-1, 1)]
 @gear
 def hat_ducky(): ball(.27, '#ffd23c', 'gloss', (0, .05, .18), sc=(1, 1.2, .8), n=16); ball(.18, '#ffd23c', 'gloss', (0, -.16, .45), n=14); ball(.08, '#ef7a22', 'gloss', (0, -.34, .43), sc=(1.1, 1, .5), n=9); [ball(.03, INK, 'gloss', (s * .09, -.3, .52), n=7) for s in (-1, 1)]; ball(.1, '#ffd23c', 'gloss', (0, .36, .3), sc=(1, 1, .8), n=9)
-@gear
-def chick(): ball(.23, '#ffd84a', at=(0, 0, .3), sc=(1, 1.05, 1), lump=.05, f=3, n=18, top='#ffe88a'); lathe([(.075, 0), (0, .13)], '#ef7a22', at=(0, -.2, .33), rot=(90, 0, 0), sc=(1, .7, 1), n=8); [ball(.045, INK, 'gloss', (s * .1, -.19, .39), n=9) for s in (-1, 1)]; [ball(.014, WHITE, 'glow', (s * .1 - .012, -.232, .408), n=6) for s in (-1, 1)]; [tube([(x, .02, .5), (x * 2.2, .05, .62)], [.022, .008], '#ffd84a', n=5) for x in (-.03, .015, .05)]
-@gear
-def chick_wing(): ball(.13, '#f7c12f', at=(0, 0, -.07), sc=(.3, .75, 1), n=10)
-@gear
-def chick_foot(): tube([(0, 0, .12), (0, 0, 0)], .018, '#ef7a22', n=5); [tube([(0, 0, .01), (x, -.09, .01)], .015, '#ef7a22', n=5) for x in (-.05, 0, .05)]
-@gear
-def shellcap():
-    n = 20; bm = bmesh.new(); rings = []
-    for k in range(5):
-        t = k / 4 * 1.25; rings.append([bm.verts.new((math.cos(i * 2 * math.pi / n) * .24 * math.sin(t), math.sin(i * 2 * math.pi / n) * .24 * math.sin(t), .24 * math.cos(t) - (.05 if k == 4 and i % 2 else 0))) for i in range(n)] if k else [bm.verts.new((0, 0, .24))])
-    for a, b in zip(rings, rings[1:]):
-        for i in range(n): j = (i + 1) % n; bm.faces.new([a[0], b[i], b[j]] if len(a) == 1 else [a[i], b[i], b[j], a[j]])
-    put(bm, WHITE, angle=60)
-# ---- the goose, taller than any egg -------------------------------------------------------------------------------------------
-@gear
-def goose(): ball(1, WHITE, at=(0, .1, 1.35), sc=(.82, 1.25, .8), n=26); lathe([(.4, 0), (0, .8)], WHITE, at=(0, 1.1, 1.5), rot=(-65, 0, 0), n=14)
-@gear
-def goose_neck(): tube([(0, 0, -.2), (0, -.12, .35), (0, -.08, .9), (0, -.12, 1.3)], [.42, .26, .2, .24], WHITE, n=16); ball(.3, WHITE, at=(0, -.16, 1.45), sc=(.9, 1.1, .95), n=16); ball(.2, '#ef7a22', 'gloss', (0, -.5, 1.4), sc=(.75, 1.3, .5), n=12); [ball(.055, INK, 'gloss', (s * .2, -.32, 1.55), n=9) for s in (-1, 1)]; [tube([(s * .15, -.42, 1.7), (s * .27, -.27, 1.63)], .03, '#9aa0a8', n=5) for s in (-1, 1)]; rim(.27, .32, .1, RED); tube([(.1, -.3, .3), (.2, -.42, -.05), (.16, -.42, -.3)], [.09, .1, .09], RED, n=8, flat=.5); ball(.12, MUST, 'metal', (-.06, -.42, .2), n=12)
-@gear
-def goose_wing(): ball(.8, '#e9edf0', at=(0, .1, -.1), sc=(.16, 1.2, .62), n=16); ball(.5, '#cfd6db', at=(0, .75, -.05), sc=(.15, 1.1, .4), n=10)
-@gear
-def goose_foot(): tube([(0, 0, .75), (0, 0, .04)], .07, '#ef7a22', n=7); slab([(0, .1), (.3, -.45), (0, -.36), (-.3, -.45)], .07, '#ef7a22', bev=.02)
 # ---- picked up ----------------------------------------------------------------------------------------------------------------------
 @gear
 def nest():
@@ -126,12 +107,11 @@ def nest():
 @gear
 def yolk():
     """what is left on the floor"""
-    slab([(math.cos(rad(a)) * (.62 + .1 * math.sin(rad(a * 3)) + .07 * math.sin(rad(a * 5 + 40))), math.sin(rad(a)) * (.6 + .1 * math.cos(rad(a * 2)) + .06 * math.sin(rad(a * 7)))) for a in range(0, 360, 10)], .045, WHITE, 'gloss', bev=.02); ball(.24, '#ffab1e', 'gloss', (.05, .03, .05), sc=(1, 1, .5), n=18)
+    slab([(math.cos(rad(a)) * (.62 + .1 * math.sin(rad(a * 3)) + .07 * math.sin(rad(a * 5 + 40))), math.sin(rad(a)) * (.6 + .1 * math.cos(rad(a * 2)) + .06 * math.sin(rad(a * 7)))) for a in range(0, 360, 6)], .045, WHITE, bev=.018); ball(.24, '#ffab1e', 'gloss', (.05, .03, .05), sc=(1, 1, .5), n=18)
 @gear
-def lunchtin(): box(.72, .44, .46, BLUE, 'gloss', bev=.09, seg=3); box(.74, .46, .06, STEEL, 'metal', (0, 0, .27), bev=.02); tube([(-.18, 0, .45), (-.16, 0, .58), (.16, 0, .58), (.18, 0, .45)], .03, STEEL, 'metal', n=6); [box(.09, .03, .12, BRASS, 'metal', (x, -.23, .24), bev=.01) for x in (-.2, .2)]; text('AMMO', .19, CREAM, (0, -.23, .13), deep=.012)
-@gear
-def plaster(): slab([(math.cos(rad(a)) * .16 + (.34 if -90 < a < 90 else -.34), math.sin(rad(a)) * .16) for a in range(-80, 280, 20)], .07, '#e9a97f', at=(0, 0, .3), rot=(90, 0, 35), bev=.025); box(.3, .02, .26, '#f7d9bf', at=(0, -.085, .17), rot=(0, 0, 0), bev=.008) if False else None; box(.26, .11, .26, '#fbeadb', at=(.02, -.035, .17), rot=(0, 0, 35), bev=.02)
-
+def eggbox():
+    """ammo: half a dozen in a box"""
+    box(.84, .58, .2, '#8fa6b8', bev=.05); [lathe([(.1, .0), (.15, .12), (.14, .14)], '#a9bdcc', at=(x, y, .14), n=10) for x in (-.27, 0, .27) for y in (-.14, .14)]; [ball(.125, c, 'gloss', (x, y, .3), sc=(1, 1, 1.28), n=12) for (x, y), c in zip([(x, y) for x in (-.27, 0, .27) for y in (-.14, .14)], (MUST, CREAM, CREAM, MUST, MUST, CREAM))]
 if __name__ == '__main__':
     for n, f in G.items(): f(); done(n, ground=False, ao=.6, reach=.7)
     save('public/sunny/gear')

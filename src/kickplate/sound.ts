@@ -99,6 +99,18 @@ export class Sound {
   glass(p: V3) { const o = this.at(p, 1); if (!o) return; for (let i = 0; i < 16; i++) this.tone(o, Math.random() ** 2 * 0.5, 0.09 + Math.random() * 0.16, 0.16, 2600 + Math.random() * 5200, 2300, 'triangle'); this.hiss(o, 0, 0.12, 0.9, 'highpass', 4200); }
   gas(p: V3) { const o = this.at(p, 0.5); if (o) { this.hiss(o, 0, 0.05, 1.2, 'bandpass', 1300, 2); this.hiss(o, 0.05, 3.2, 0.4, 'bandpass', 3600, 0.7, 2300); } }
   rattle(p: V3) { const o = this.at(p, 1.2); if (o) for (let i = 0; i < 12; i++) this.tone(o, i * 0.055 + Math.random() * 0.03, 0.1, 0.3, 1500 + Math.random() * 1500, 1200, 'triangle'); }
+  /** the drill at its work: a moment of it, asked for again and again */
+  grind(p: V3) { const o = this.at(p, 0.9, 0.5); if (!o) return; const f = 172 + Math.random() * 9; this.tone(o, 0, 0.2, 0.5, f, f * 1.02, 'sawtooth'); this.tone(o, 0, 0.2, 0.22, f * 3.02, f * 3.1, 'square'); this.hiss(o, 0, 0.2, 0.7, 'bandpass', 2900 + Math.random() * 900, 3); }
+  beep(p: V3 | null, f = 1250) { const o = this.at(p, p ? 0.8 : 0.2, 0.2); if (o) this.tone(o, 0, 0.07, 0.7, f, f, 'square'); }
+  pin(p: V3 | null) { const o = this.at(p, p ? 0.7 : 0.3, 0.15); if (o) { this.tone(o, 0, 0.09, 0.4, 3600, 3300, 'triangle'); this.hiss(o, 0.05, 0.16, 0.5, 'bandpass', 900, 0.8, 1800); } }
+  /** a stun grenade: a crack, and for whoever was looking, a long whistle with the world a long way off */
+  crack(p: V3) { const o = this.at(p, 3.4, 0.8); if (o) { this.hiss(o, 0, 0.05, 2.4, 'highpass', 2400); this.tone(o, 0, 0.18, 1.6, 420, 60); this.hiss(o, 0.02, 0.6, 0.6, 'lowpass', 2600, 0.6, 200); } }
+  ring(secs: number) { const o = this.at(null, 0.13, 0); if (!o) return; this.tone(o, 0, secs, 0.9, 5200, 5120); this.tone(o, 0, secs * 0.8, 0.5, 3180, 3150); if (this.c) { const w = this.c.currentTime; this.out.gain.setValueAtTime(this.volume * 0.35, w); this.out.gain.linearRampToValueAtTime(this.volume, w + secs); } }
+  swish() { const o = this.at(null, 0.4, 0.05); if (o) this.hiss(o, 0, 0.16, 0.9, 'bandpass', 700, 0.9, 1900); }
+  thump(p: V3 | null) { const o = this.at(p, 1); if (o) { this.tone(o, 0, 0.12, 1.2, 160, 55); this.hiss(o, 0, 0.07, 0.8, 'lowpass', 1400, 0.8, 300); } }
+  /** a rover's little motors */
+  whirr(p: V3 | null, k: number) { const o = this.at(p, p ? 0.32 : 0.05, 0.1); if (o) { this.tone(o, 0, 0.12, 0.6 * k, 310 + k * 260, 320 + k * 270, 'sawtooth'); this.tone(o, 0, 0.12, 0.3 * k, 930 + k * 500, 940 + k * 510, 'triangle'); } }
+  alarm() { const o = this.at(null, 0.16, 0.4); if (o) for (let i = 0; i < 3; i++) { this.tone(o, i * 0.22, 0.1, 0.8, 660, 660, 'square'); this.tone(o, i * 0.22 + 0.1, 0.1, 0.8, 495, 495, 'square'); } }
   hurt() { const o = this.at(null, 0.5); if (o) { this.tone(o, 0, 0.16, 0.9, 130, 60); this.hiss(o, 0, 0.09, 0.5, 'lowpass', 700); } }
   tick(good = true) { const o = this.at(null, 0.17, 0); if (o) this.tone(o, 0, 0.05, 1, good ? 1500 : 760, good ? 1300 : 600, 'triangle'); }
   got() { const o = this.at(null, 0.2, 0.05); if (o) { this.tone(o, 0, 0.08, 1, 880, 860, 'triangle'); this.tone(o, 0.07, 0.16, 0.9, 1320, 1290, 'triangle'); } }

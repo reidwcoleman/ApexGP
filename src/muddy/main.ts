@@ -89,10 +89,10 @@ function begin(you: string, them: string, mine: Player[], theirs: Player[], day:
   const drain = day.home && save && save.club === you ? 1 - save.up.drain * 0.14 : 1;
   m = new Match({ club: club(you), squad: mine, kitAway: !day.home }, { club: club(them), squad: theirs, kitAway: day.home }, { quarter: cfg.quarter, sky: day.sky, fronts: cfg.sky ? day.fronts : undefined, user: 0, hard: 0.5, drain, mustWin: true }); setHard(); tally = blank(); dares = day.dares ?? three(); done = new Set();
   view.load(m, day.sky, day.home ? 0 : 1, day.hour, day.level); playing = true; paused = false; onEnd = end; sfx.menu = false; ptr = null; slow = 1; panel = '';
-  ui.innerHTML = `<div class="hud"><div class="sb"></div><div class="mid"><span class="qt"></span><span class="clk"></span></div><span class="dn"></span><span class="wx"></span><button data-pause aria-label="Pause">II</button></div><div class="note" aria-live="polite"></div><div class="call" aria-live="polite"></div><div class="low"></div><div class="who"></div><div class="gas" hidden>Legs<i><b></b></i></div>${touch ? '<div class="pads" hidden><button data-act>Tackle</button><button data-swap>Switch</button></div>' : ''}`;
+  ui.innerHTML = `<div class="hud"><div class="sb"></div><div class="mid"><span class="qt"></span><span class="clk"></span><button data-pause aria-label="Pause"><i></i><i></i></button></div><span class="dn"></span></div><div class="pills"></div><div class="note" aria-live="polite"></div><div class="call" aria-live="polite"></div><div class="low"></div><div class="who"></div><div class="gas" hidden>Legs<i><b></b></i></div>${touch ? '<div class="pads" hidden><button data-act>Tackle</button><button data-swap>Switch</button></div>' : ''}`;
   on(ui, '[data-pause]', pause); whoKey = '';
   const pa = ui.querySelector<HTMLElement>('[data-act]'), ps = ui.querySelector<HTMLElement>('[data-swap]'); pa?.addEventListener('pointerdown', (e) => { e.stopPropagation(); act = true; }); ps?.addEventListener('pointerdown', (e) => { e.stopPropagation(); swap = true; });
-  hudKey = ''; wxKey = ''; hud(); shot(); sfx.horn(); say(m.kick.by === 0 ? 'Kickoff' : 'You receive', day.home ? `${club(them).name} at ${club(you).name}` : `${club(you).name} at ${club(them).name}`, false, 2);
+  hudKey = ''; wxKey = ''; hud(); shot(); sfx.horn(); note(`${m.teams[m.kick.by].club.town} kicks off`); noteT = 3;
 }
 
 let whoKey = '';
@@ -115,18 +115,19 @@ function hud() {
   if (!playing) return; const sb = ui.querySelector('.sb'); if (!sb) return;
   const down = m.unit === 'scrimmage' && ['huddle', 'set', 'live', 'dead'].includes(m.phase) ? (m.goingForTwo ? '2 pt try' : m.downText()) : m.unit === 'kickoff' ? 'Kickoff' : m.unit === 'punt' ? 'Punt' : m.unit === 'fg' ? `${Math.round(m.kickYards())} yds` : m.unit === 'xp' ? 'Extra pt' : '';
   const key = `${m.score}|${clockText(m.clock)}|${m.q}|${m.poss}|${down}`; if (key === hudKey) return; hudKey = key;
-  const T = (s: Side) => { const c = m.teams[s].club; return `<span class="t ${m.poss === s ? 'has' : ''}"><i style="background:${c.main}"></i>${c.abbr} ${m.score[s]}</span>`; };
+  const T = (s: Side) => { const c = m.teams[s].club; return `<span class="t ${m.poss === s ? 'has' : ''}">${c.abbr} ${m.score[s]}</span>`; };
   sb.innerHTML = `${T(0)}${T(1)}`; $('.qt', ui).textContent = m.q > 4 ? 'OT' : `${ord(m.q)} Qtr`; $('.clk', ui).textContent = clockText(m.clock); $('.dn', ui).textContent = down;
 }
 let wxKey = '';
 function skyHud() {
-  const X = m.wx, look = X.look, night = view.ground.lit > 1.5, k = `${look}|${night}|${m.fire}`; if (k === wxKey) return; wxKey = k; const e = ui.querySelector('.wx'); if (!e) return;
-  e.innerHTML = `${m.fire > 0 ? `<span class="fire">${icon('fire', 1, '#ff8a2a', '#fff0a8')}</span>` : ''}${skyIcon(look, night, 1)}<span>${NAMES[look]}</span>`;
+  const k = `${m.wx.look}|${m.fire}`; if (k === wxKey) return; wxKey = k;
 }
 /** who has the ball, or who you are, in the corner */
+/** a little face: how the player feels */
+const smile = (mood: number) => (mood >= 62 ? icon('smile', 2, '#f4de3c', '#1a1a1a') : mood >= 40 ? icon('meh', 2, '#f0a030', '#1a1a1a') : icon('sad', 2, '#e2473b', '#1a1a1a'));
 function whoHud() {
   const e = ui.querySelector<HTMLElement>('.who'); if (!e) return; const b = m.phase === 'live' || m.phase === 'dead' ? (m.carrier ?? m.me) : m.me, k = b ? `${b.who.id}${b.side}` : ''; if (k === whoKey) return; whoKey = k;
-  if (!b) { e.innerHTML = ''; return; } const T = m.teams[b.side]; e.innerHTML = `${face(b.who, T.kitAway ? T.club.away : T.club.home)}<span>${esc(b.who.first[0])}.${esc(b.who.last)} <small>[${b.who.pos}]</small></span>`;
+  if (!b) { e.innerHTML = ''; return; } const mood = b.side === 0 ? (save?.squads[save.club]?.find((q) => q.id === b.who.id)?.mood ?? 65) : 65; e.innerHTML = `${smile(mood)}<span>${esc(b.who.first[0])}.${esc(b.who.last)} [${b.who.pos}]</span>`;
 }
 function say(t: string, sub = '', gold = false, hold = 1.5, _who?: Player, _side: Side = 0) { const e = ui.querySelector<HTMLElement>('.call'); if (!e) return; const band = /^(Touchdown|Picked off|It's good|Two points|Safety|Sack|Stopped)/.test(t); e.innerHTML = `<div><span>${esc(band && t.startsWith('Touchdown') ? 'TOUCHDOWN!!!' : t)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}</div>`; e.className = `call${gold ? ' gold' : ''}${band ? ' band' : ''}`; void e.offsetWidth; e.classList.add('in'); callT = hold; const n = ui.querySelector('.note'); if (n) n.innerHTML = ''; }
 /** ordinary news goes in small print under the scoreboard */
@@ -138,17 +139,19 @@ let panel = '';
 function low() {
   const box = ui.querySelector<HTMLElement>('.low'); if (!box || !playing) return;
   const off = m.userOff, pre = m.phase === 'huddle', kp = m.phase === 'kick' && m.kick.by === 0, range = Math.round(m.kickYards()) <= Math.round(m.fgRange(0)) + 2, late = (m.q === 2 || m.q >= 4) && m.clock < 30, tip = tipText();
-  const want = pre ? `h${off}${m.down}${m.goingForTwo}${range}${late}${tip}` : kp ? 'kick' : m.phase === 'pat' && off ? 'pat' : m.phase === 'half' ? 'half' : `t${tip}`;
+  const want = pre ? `h${off}${m.down}${m.goingForTwo}${range}${late}${tip}${m.timeouts[0]}${m.running}` : kp ? 'kick' : m.phase === 'pat' && off ? 'pat' : m.phase === 'half' ? 'half' : `t${tip}`;
   if (want === panel) { if (kp) meter(box); return; } panel = want; const T = tip && cfg.tips ? `<div class="tip">${tip}</div>` : '';
-  if (pre && off) { const kick = !m.goingForTwo && (m.down === 4 || (range && late)), fg = !m.goingForTwo && range && (m.down === 4 || late); box.innerHTML = `${T}${kick ? `<div class="acts">${m.down === 4 ? '<button class="btn" data-punt>Punt</button>' : ''}${fg ? '<button class="btn" data-fg>Field goal</button>' : ''}</div>` : ''}`; on(box, '[data-punt]', () => m.specials('punt')); on(box, '[data-fg]', () => m.specials('fg')); }
-  else if (pre) { box.innerHTML = `${T}<div class="acts"><button class="btn" data-skip>Sim drive</button></div>`; on(box, '[data-skip]', () => m.skipDrive()); }
-  else if (want === 'kick') { const k = m.kick, n = { kickoff: 'Kickoff', punt: 'Punt', fg: `Field goal ${Math.round(m.kickYards())} yds`, xp: 'Extra point', scrimmage: '' }[k.type]; box.innerHTML = `<div class="meter hit"><h2><span>${n}</span><span>${k.wind ? `Wind ${Math.abs(k.wind)} ${k.wind < 0 ? 'against' : 'behind'}` : 'No wind'}</span></h2><div class="bar aim">${k.type === 'fg' || k.type === 'xp' ? '<b class="need"></b>' : ''}<b class="a"></b></div><div class="bar pow"><i></i>${k.type === 'fg' || k.type === 'xp' ? '<b class="need"></b>' : ''}</div><p>${touch ? 'Tap' : '<kbd>Space</kbd>'} to aim, then for power</p></div>`; $('.meter', box).addEventListener('pointerdown', () => (act = true)); meter(box); }
-  else if (want === 'pat') { box.innerHTML = '<div class="panel"><h2>Touchdown!</h2><div class="row"><button class="btn go" data-one>Kick for 1</button><button class="btn" data-two>Go for 2</button></div></div>'; on(box, '[data-one]', () => m.pat(false)); on(box, '[data-two]', () => m.pat(true)); }
+  const stop = m.running && m.timeouts[0] > 0 && pre ? `<button class="pill" data-to>Stop clock<span class="clocks">${'<i></i>'.repeat(m.timeouts[0])}</span></button>` : '';
+  if (pre && off) { const kick = !m.goingForTwo && (m.down === 4 || (range && late)), fg = !m.goingForTwo && range && (m.down === 4 || late); box.innerHTML = `${T}<div class="acts">${m.goingForTwo ? '' : '<button class="pill" data-mix>Change play</button>'}${kick && m.down === 4 ? '<button class="pill" data-punt>Punt</button>' : ''}${fg ? '<button class="pill" data-fg>Field goal</button>' : ''}${stop}</div>`; on(box, '[data-punt]', () => m.specials('punt')); on(box, '[data-fg]', () => m.specials('fg')); on(box, '[data-mix]', () => { sfx.card(); const i = (m.offer.indexOf(m.play) + 1) % m.offer.length; m.choose(m.offer[i] === m.play ? m.offer[(i + 1) % m.offer.length] : m.offer[i]); }); on(box, '[data-to]', () => { if (m.timeout(0)) sfx.whistle(); }); }
+  else if (pre) { box.innerHTML = `${T}<div class="acts">${stop}</div><button class="pill sim" data-skip>Activate SIM</button>`; on(box, '[data-skip]', () => m.skipDrive()); on(box, '[data-to]', () => { if (m.timeout(0)) sfx.whistle(); }); }
+  else if (want === 'kick') { const k = m.kick, n = { kickoff: 'Kickoff', punt: 'Punt', fg: `Field goal ${Math.round(m.kickYards())} yds`, xp: 'Extra point', scrimmage: '' }[k.type]; box.innerHTML = `<div class="meter hit"><div class="bar aim">${k.type === 'fg' || k.type === 'xp' ? '<b class="need"></b>' : ''}<b class="a"></b></div><div class="bar pow"><i></i>${k.type === 'fg' || k.type === 'xp' ? '<b class="need"></b>' : ''}</div><p class="pill">${n}${k.wind ? `, wind ${Math.abs(k.wind)} ${k.wind < 0 ? 'against' : 'behind'}` : ''}</p></div><p class="tip kt">Tap to set direction</p>`; $('.meter', box).addEventListener('pointerdown', () => (act = true)); meter(box); }
+  else if (want === 'pat') { box.innerHTML = '<div class="acts"><button class="pill" data-one>Kick extra point</button><button class="pill" data-two>Go for 2pts</button></div>'; on(box, '[data-one]', () => m.pat(false)); on(box, '[data-two]', () => m.pat(true)); }
   else if (want === 'half') { box.innerHTML = `<div class="panel"><h2>Half time</h2><p>${m.teams[0].club.abbr} ${m.score[0]} - ${m.score[1]} ${m.teams[1].club.abbr}</p><button class="btn go" data-2>Second half ►</button></div>`; on(box, '[data-2]', () => { sfx.whistle(); m.second(); }); } else box.innerHTML = T;
 }
 function meter(box: HTMLElement) {
   const k = m.kick, a = box.querySelector<HTMLElement>('.a'), p = box.querySelector<HTMLElement>('.pow i'), aim = box.querySelector<HTMLElement>('.aim'), pw = box.querySelector<HTMLElement>('.pow'); if (!a || !p || !aim || !pw) return;
-  a.style.left = `${50 + (k.step ? k.aim : m.kickAim()) * 50}%`; p.style.width = `${(k.step === 1 ? m.kickPow() : k.step ? k.pow : 0) * 100}%`; aim.classList.toggle('off', k.step > 0); pw.classList.toggle('off', k.step === 0);
+  const kt = box.querySelector<HTMLElement>('.kt'); if (kt) kt.textContent = k.step ? 'Tap to set power' : 'Tap to set direction';
+  a.style.left = `${50 + (k.step ? k.aim : m.kickAim()) * 50}%`; p.style.width = `${(1 - (k.step === 1 ? m.kickPow() : k.step ? k.pow : 0)) * 100}%`; aim.classList.toggle('off', k.step > 0); pw.classList.toggle('off', k.step === 0);
   const [n1, n2] = box.querySelectorAll<HTMLElement>('.need'); if (n1 && n2) { const need = Math.min(0.93, (m.kickYards() - 6) / (m.fgRange(0) - 4)), dist = 120 - m.ball.x, T = 0.55 + (12 + need * (m.fgRange(0) - 4)) / 30, ang = Math.atan2(W / 2 - m.ball.y - k.wind * T * 0.12, dist) / 0.21; n1.style.left = `${50 + Math.max(-1, Math.min(1, ang)) * 50}%`; n2.style.left = `${Math.max(4, need * 100)}%`; }
 }
 function tipText(): string {
@@ -231,7 +234,7 @@ function heard(e: Ev) {
   count(e);
   switch (e.t) {
     case 'weather': if (e.text!.startsWith('The wind')) { callT = 0; note(e.text!); } else say(NAMES[m.wx.now], e.text!, false, 1.5); break; case 'arm': sfx.juke(); break; case 'fire': say('On fire!', 'Your team is quicker for five plays', true, 1.6); sfx.blaze(); sfx.cheer(1, 2.5); view.roar = 2.5; break;
-    case 'huddle': case 'kickready': { setHard(); const c = ui.querySelector('.call'); if (c && callT < 0.8) { c.innerHTML = ''; callT = 0; } ptr = null; shot(); break; }
+    case 'huddle': case 'kickready': { setHard(); if (e.t === 'huddle' && m.unit === 'scrimmage') setTimeout(() => { if (playing && m.phase === 'huddle') { noteT = 0; note(m.goingForTwo ? 'Two-point try' : m.downText()); } }, 380); const c = ui.querySelector('.call'); if (c && callT < 0.8) { c.innerHTML = ''; callT = 0; } ptr = null; shot(); break; }
     case 'snap': sfx.snap(); break; case 'handoff': sfx.card(); break; case 'throw': sfx.throw(); break; case 'dive': case 'spin': case 'jump': case 'juke': sfx.juke(); break;
     case 'nogas': note('Out of puff'); break; case 'slip': sfx.bad(); note('Slipped'); break; case 'swap': sfx.tick(); break; case 'tick': sfx.tick(); break; case 'boot': sfx.boot(); sfx.cheer(0.35); sh(2); break;
     case 'catch': sfx.catch(); sfx.cheer(mine ? 0.7 : 0.25); if (mine) { view.roar = 0.6; slowmo(0.35, 0.16); } break; case 'hit': sfx.hit(true); sh(6); slowmo(0.18, 0.08); break; case 'broke': sfx.hit(); sfx.cheer(mine ? 0.7 : 0.3, 0.6); slowmo(0.3, 0.07); break;
@@ -270,7 +273,8 @@ function tick(dt: number, draw = true) {
   if (playing) { low(); hud(); skyHud(); whoHud(); floorNow(); const gas = ui.querySelector<HTMLElement>('.gas'); if (gas) { const s = m.phase === 'live' && m.me === m.carrier && m.runner; gas.hidden = !s; if (s) $('b', gas).style.width = `${m.gas * 100}%`; } const pads = ui.querySelector<HTMLElement>('.pads'); if (pads) pads.hidden = !(m.phase === 'live' && !m.userOff); } else view.floor = 0;
   due += dt; if (draw) { view.frame(m, Math.min(0.2, due)); due = 0; } sfx.tickMusic(dt);
 }
-addEventListener('resize', () => view.resize());
+const fit = () => document.documentElement.style.setProperty('--z', String(Math.max(1, Math.min(1.8, Math.min(innerWidth / 1000, innerHeight / 600))).toFixed(3)));
+fit(); addEventListener('resize', () => { view.resize(); fit(); });
 
 title();
 if (q0.get('quick')) { const [a, b] = q0.get('quick')!.split(','); begin(a, b, makeSquad(club(a).base), makeSquad(club(b).base), { sky: (q0.get('sky') as Sky) ?? 'clear', fronts: q0.get('mixed') ? fronts(Math.random, +q0.get('mixed')!, (q0.get('sky') as Sky) ?? 'clear') : undefined, hour: (q0.get('hour') as Hour) ?? 'day', level: +(q0.get('level') ?? 3), home: true }, () => title()); }

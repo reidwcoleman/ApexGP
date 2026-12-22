@@ -1,4 +1,4 @@
-// Sunny Side Down on the live site, inside the front page as visitors have it: one opens a room, another walks in. node tools/sunny/onsite.mjs OUT
+// Sunny Side Down on the live site, inside the front page as visitors have it: one presses Play, another presses Play and is in the same match. node tools/sunny/onsite.mjs OUT
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import { CHROME, ANGLE } from '../chrome.mjs';
@@ -8,6 +8,8 @@ const open = async (page, n) => { const p = await (await b.newContext({ viewport
 const t = Date.now(), [g, A, B] = await Promise.all([open('play.html?pick=1', 'games'), open('sunny.html?tier=0', 'host'), open('sunny.html?tier=0', 'guest')]), rdy = (p) => p.f.waitForFunction(() => window.__sun, null, { timeout: 90000 });
 await Promise.all([rdy(A), rdy(B)]); console.log(`loaded in ${((Date.now() - t) / 1000).toFixed(1)} s`); console.log('on the games page:', await g.f.evaluate(() => !!document.querySelector('.wm-sd')));
 await g.f.evaluate(() => { document.querySelector('#gh-new')?.close?.(); document.querySelector('.wm-sd')?.scrollIntoView({ block: 'center' }); }); await g.waitForTimeout(900); await g.screenshot({ path: `${out}/games.png` });
-await A.f.click('[data-do="tab:friends"]'); await A.f.click('[data-do="host"]'); await A.f.waitForFunction(() => __sun.host?.net.peer.open, null, { timeout: 30000 }); await A.waitForTimeout(3000); const code = await A.f.evaluate(() => __sun.host.net.code), t1 = Date.now();
-await B.f.click('[data-do="tab:friends"]'); await B.f.fill('#code', code); await B.f.press('#code', 'Enter'); await B.f.waitForFunction(() => !!__sun.guest && !!__sun.match, null, { timeout: 45000 }); console.log(`walked in after ${((Date.now() - t1) / 1000).toFixed(1)} s, ${await B.f.evaluate(() => __sun.guest.net.ctl.via)}; people in: ${await A.f.evaluate(() => __sun.host.people())}`);
-await A.waitForTimeout(5000); await B.screenshot({ path: `${out}/guest.png` }); await b.close();
+// (the least played mode and one map, so as not to land on somebody who is really playing)
+const set = (p, n) => p.f.evaluate((n) => { Object.assign(__sun.p, { mode: 'nest', map: 'docks', online: true, name: n }); __sun.next = 'docks'; __sun.ui.draw(); }, n); await set(A, 'Test A'); await set(B, 'Test B'); await B.screenshot({ path: `${out}/menu.png` });
+await A.f.click('[data-do="play"]'); await A.f.waitForFunction(() => __sun.match, null, { timeout: 20000 }); console.log('Play: in a match,', await A.f.evaluate(() => (__sun.guest ? 'somebody else is hosting' : 'hosting'))); const seen = await B.f.waitForFunction(() => __sun.lobbies.list.some((l) => l.mode === 'nest' && l.map === 'docks'), null, { timeout: 30000 }).then(() => true, () => false); console.log('the other can see it:', seen);
+const t1 = Date.now(); await B.f.click('[data-do="play"]'); await B.f.waitForFunction(() => !!__sun.match, null, { timeout: 45000 }); console.log(`the other is in after ${((Date.now() - t1) / 1000).toFixed(1)} s, ${await B.f.evaluate(() => (__sun.guest ? `as a guest, ${__sun.guest.net.ctl.via}` : 'in a match of its own'))}; people in: ${await A.f.evaluate(() => __sun.host?.people() ?? 'n/a')}`);
+await A.waitForTimeout(5000); await B.screenshot({ path: `${out}/guest.png` }); await A.f.evaluate(() => __sun.home()); await b.close();
