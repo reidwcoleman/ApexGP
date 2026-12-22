@@ -146,6 +146,10 @@ isl = np.array([root(x) for x in range(len(lp))]); al = along[vi]; slv = np.zero
 for k in np.unique(isl):
     q = isl == k; print('ISLAND', q.sum(), 'along', al[q].min().round(3), al[q].max().round(3), 'uv', uvs[lp][q].min(0).round(2), uvs[lp][q].max(0).round(2))
     if al[q].max() > .12: slv[q] = True
+# (the sleeve was cut for a bigger man: take it in, round the bones)
+sv = np.zeros(len(cover), bool); sv[vi[slv]] = True; ax3 = un(shoulder - elbow); L_1 = np.linalg.norm(elbow - wrist)
+for A_ in (cover, pull):
+    q = A_[sv]; t1 = np.clip((q - wrist) @ ax, 0, L_1); t2 = np.maximum((q - elbow) @ ax3, 0); c1 = wrist + ax * t1[:, None]; c2 = elbow + ax3 * t2[:, None]; d1, d2 = np.linalg.norm(q - c1, axis=1), np.linalg.norm(q - c2, axis=1); bl = 1 / (1 + np.exp(np.clip((d2 - d1) / .012, -30, 30))); c0 = c1 * (1 - bl[:, None]) + c2 * bl[:, None]; k = 1 - .20 * np.clip((along[sv] - .035) / .07, 0, 1); A_[sv] = c0 + (q - c0) * k[:, None]
 AN = tnorm(cover); wt = np.c_[hw, fw, aw][vi]; col = np.where(slv[:, None], np.array([[1., 1, 1]]), np.array([[.5, .5, .5]]))
 d = PARTS['arm']; put('arm', cover[vi], AN[vi], AF, col, 'glove', wt, pull[vi], np.c_[uvs[lp][:, 0], uvs[lp][:, 1]])
 # ---- legs: riding trousers hung on a bent leg and let fall by the cloth solver, a shoe under each; hip, knee and ankle are the joints

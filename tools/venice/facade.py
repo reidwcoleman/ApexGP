@@ -7,7 +7,7 @@ STONE = (222, 217, 204); IRON = (30, 31, 32)
 def style(r, H, comm=False, grand=False):
     s = dict(tint=r.choice(PAL), kind='brick' if r.random() < .16 else 'plaster', peel=min(1, max(0, r.gauss(.42, .2))), shut=r.choice(SHUT), shutters=r.random() < .82, stone=tuple(int(c * r.uniform(.84, 1.02)) for c in STONE),
              bay=r.uniform(2.15, 3.0), ww=r.uniform(.84, 1.05), wh=r.uniform(1.35, 1.7), arch=r.random() < .14, gothic=grand and r.random() < .6, comm=comm, grand=grand, box=r.random() < .3, plinth=r.uniform(.5, 1.0), sash=r.choice([(228, 224, 214), (70, 48, 34), (200, 196, 186), (40, 56, 46)]))
-    s['tint'] = tuple(min(255, max(0, int(c * r.uniform(.93, 1.05)))) for c in s['tint']); g = r.uniform(3.35, 3.9) if comm else r.uniform(2.9, 3.6); fl = [g]; left = H - g
+    gy = sum(s['tint']) / 3; s['tint'] = tuple(min(255, max(0, int((gy + (c - gy) * .82) * r.uniform(.93, 1.05)))) for c in s['tint']); g = r.uniform(3.35, 3.9) if comm else r.uniform(2.9, 3.6); fl = [g]; left = H - g
     n = max(1, round(left / r.uniform(2.9, 3.3))); fl += [left / n] * n; s['floors'] = fl
     return s
 def panel(m, f, u0, u1, v0, v1, holes, mat, tint, cell, w=0.):
@@ -148,12 +148,55 @@ def cornice(m, f, H, s, r, det):
     P, k = f.P, 3       # gutter
     for i in range(k):
         a, b = math.pi * (1 + i / k), math.pi * (1 + (i + 1) / k); q = lambda t: (.4 + math.cos(t) * .075, H + .08 + math.sin(t) * .075); (w0, v0), (w1, v1) = q(a), q(b); m.quad(P(0, v0, w0), P(0, v1, w1), P(L, v1, w1), P(L, v0, w0), 'iron', (96, 70, 56)); m.quad(P(L, v0, w0), P(L, v1, w1), P(0, v1, w1), P(0, v0, w0), 'iron', (60, 46, 40))
+def ivy(m, f, u, v, w, h, r):
+    """a creeper hanging down a wall: thick at the top, a few strands lower"""
+    for i in range(int(w * h * 62)):
+        k = r.random() ** 1.6; du = r.gauss(0, .5) * w * .5 * (1 - k * .55) + math.sin(k * 5 + u) * .12; y = v - k * h; s = r.uniform(.045, .095); a = r.uniform(-1, 1); q = r.uniform(-.5, .9); g = r.uniform(.5, 1.15); t = tuple(int(x * g) for x in r.choice([(62, 92, 40), (50, 80, 38), (84, 104, 48), (96, 92, 44)])); p = f.P(u + du, y, r.uniform(.02, .13))
+        dx, dy = f.t[0] * math.cos(a) + f.n[0] * math.sin(a) * .5, f.t[1] * math.cos(a) + f.n[1] * math.sin(a) * .5
+        m.quad((p[0] - dx * s, p[1] - dy * s, p[2] - s), (p[0] + dx * s, p[1] + dy * s, p[2] - s), (p[0] + dx * s + f.n[0] * s * q, p[1] + dy * s + f.n[1] * s * q, p[2] + s), (p[0] - dx * s + f.n[0] * s * q, p[1] - dy * s + f.n[1] * s * q, p[2] + s), 'leaf', (*t, 0), [(0, 0), (1, 0), (1, 1), (0, 1)])
+def clutter(m, f, H, g, holes, s, r, bare=False):
+    """what gathers on a wall in four hundred years: pipes, cables, meter boxes, vents, a window somebody bricked up"""
+    L = f.L; P = f.P; st = (*s['stone'], 0); m.detail = 1
+    free = lambda a, b, c, d: a > .1 and b < L - .1 and not any(a < h[1] + .22 and b > h[0] - .22 and c < h[3] + .22 and d > h[2] - .15 for h in holes)
+    if bare and L > 2:        # blind walls still had windows once
+        n = max(1, int(L / 3.1))
+        for i in range(n):
+            for y in (1.5, g + .9, g + 4.):
+                if r.random() < .55 or y + 1.5 > H: continue
+                c = (i + .5) * L / n + r.uniform(-.3, .3); w, h = r.uniform(.7, 1.), r.uniform(.9, 1.45)
+                if not free(c - w / 2, c + w / 2, y, y + h): continue
+                fquad(m, f, c - w / 2, c + w / 2, y, y + h, .006, 'brick' if r.random() < .6 else 'worn', (222, 206, 190, 0)); [box(m, f, a, b, y - .1, y + h + .12, 0, .05, 'istrian', st, 'FLR') for a, b in ((c - w / 2 - .12, c - w / 2), (c + w / 2, c + w / 2 + .12))]; box(m, f, c - w / 2 - .12, c + w / 2 + .12, y + h, y + h + .12, 0, .055, 'istrian', st); box(m, f, c - w / 2 - .16, c + w / 2 + .16, y - .12, y, 0, .11, 'istrian', st); holes.append((c - w / 2, c + w / 2, y, y + h))
+    if L > 1.4 and r.random() < .62:      # the gas: along at arm's reach overhead, down where a kitchen wanted it
+        y = min(g - .22, 3.) + r.uniform(-.1, .1); c = r.choice([(196, 170, 74), (150, 146, 138), (118, 112, 104), (176, 120, 92)]); w = .06; tube(m, P(0, y, w), P(L, y, w), .017, 'iron', c, 6)
+        for i in range(int(L / 1.3) + 1): u = min(L - .03, .1 + i * 1.3); box(m, f, u - .015, u + .015, y - .03, y + .03, 0, .08, 'iron', IRON, 'FLRTB')
+        u = r.uniform(.2, max(.25, L - .2))
+        if free(max(.11, u - .05), min(L - .11, u + .05), .5, y): tube(m, P(u, .75, w), P(u, y, w), .014, 'iron', c, 6); box(m, f, u - .05, u + .05, .72, .86, .02, .10, 'iron', c, 'FLRTB')
+    if L > 1.2:               # cables: a bundle that sags between its clips, a box where they meet
+        y = g + r.uniform(.05, .5); k = max(2, int(L / .9)); col = r.choice([(24, 24, 24), (60, 58, 54), (188, 184, 172)])
+        for q in range(r.choice([1, 2, 3])):
+            o = q * .028 + r.uniform(0, .01); pts = [P(L * i / (k * 2), y + o - (.035 * r.uniform(.4, 1.5) if i % 2 else 0), .035) for i in range(k * 2 + 1)]; [tube(m, a, b, .0075, 'iron', col, 4) for a, b in zip(pts, pts[1:])]
+        if r.random() < .6: u = r.uniform(.2, L - .2); box(m, f, u - .09, u + .09, y - .10, y + .10, 0, .075, 'paint', (188, 186, 176, 0)); tube(m, P(u, y - .10, .03), P(u + r.uniform(-.1, .1), max(1., y - r.uniform(.6, 2.2)), .03), .008, 'iron', col, 4)
+    for _ in range(int(L / 2.2) + 1):
+        q = r.random(); u = r.uniform(.25, max(.3, L - .25))
+        if q < .22 and free(u - .24, u + .24, .7, 1.35): box(m, f, u - .21, u + .21, .78, 1.32, 0, .05, 'paint', (*r.choice([(176, 172, 160), (120, 128, 120), (150, 118, 90)]), 0)); box(m, f, u + .13, u + .16, 1.02, 1.08, .05, .065, 'iron', IRON); box(m, f, u - .24, u + .24, 1.32, 1.35, 0, .06, 'istrian', st)
+        elif q < .5:
+            y = r.uniform(.45, 3.2); w = r.uniform(.07, .12)
+            if free(u - w, u + w, y - w, y + w): box(m, f, u - w, u + w, y - w, y + w, 0, .014, 'iron', r.choice([(200, 196, 186), (120, 96, 70)]), 'FLRTB'); [box(m, f, u - w * .8, u + w * .8, y - w * .7 + i * w * .35, y - w * .58 + i * w * .35, .014, .019, 'dark', (14, 13, 12), 'F') for i in range(5)]
+        elif q < .60 and H > g + 2.6:
+            y = g + r.uniform(1.0, 1.7)
+            if free(u - .45, u + .45, y, y + .6): box(m, f, u - .40, u + .40, y, y + .55, .10, .38, 'paint', (206, 204, 196, 0)); fquad(m, f, u - .34, u + .10, y + .06, y + .49, .383, 'dark', (26, 27, 28)); [box(m, f, u - .34, u + .10, y + .08 + i * .055, y + .092 + i * .055, .383, .39, 'iron', (190, 188, 180), 'FTB') for i in range(8)]; [box(m, f, u + a - .02, u + a + .02, y - .05, y, 0, .38, 'iron', IRON) for a in (-.3, .3)]; tube(m, P(u + .3, y, .12), P(u + .34, max(.4, y - 2.2), .03), .013, 'iron', (200, 198, 190), 5)
+        elif q < .72:
+            y = r.uniform(1.6, 2.6); 
+            if free(u - .02, u + .02, y, y + .1): tube(m, P(u, y, 0), P(u, y + .02, .10), .009, 'iron', IRON, 5); tube(m, P(u, y + .02, .10), P(u, y + .08, .11), .009, 'iron', IRON, 5)
+    if r.random() < (.22 if bare else .10) and L > 2.4 and H > 5: ivy(m, f, r.uniform(.8, L - .8), min(H - .4, g + r.uniform(1.5, 4)), r.uniform(1.0, 2.2), r.uniform(1.6, 3.2), r)
+    m.detail = 0
 def front(m, a, b, H, s, r, det, cell, atlas, z0=0., clear=(), canal=False, blind=False):
     """one wall of one house. clear: stretches of u (from, to) kept free of anything that sticks out at the bottom"""
     f = Frame(a, b, z0); L = f.L; mat = s['kind']; tint = (*s['tint'], s['peel']) if mat == 'plaster' else (255, 246, 238, s['peel'])
     if L < .35 or blind:
         panel(m, f, 0, L, 0, H, [], mat, tint, cell)
         if L > .35 and det: cornice(m, f, H, s, r, 1)
+        if L > 1.2 and det > 1 and not canal: clutter(m, f, H, s['floors'][0], [], s, r, True)
         return f
     m.detail = 0; holes, todo = [], []; floors = s['floors']; g = floors[0]; n = max(1, int(L / s['bay'])); step = L / n; tight = L < 1.6; low = det > 1 and not canal
     # ground floor
@@ -184,6 +227,7 @@ def front(m, a, b, H, s, r, det, cell, atlas, z0=0., clear=(), canal=False, blin
     m.detail = 1
     for fn, args in todo: fn(m, f, *args)
     m.detail = 0; cornice(m, f, H, s, r, det)
+    if det > 1 and not canal and L > 1.2: clutter(m, f, H, g, list(holes), s, r, len(holes) < 2)
     if det > 1:
         st = (*s['stone'], 0); free = [(0, L)]
         for h in sorted(x for x in holes if x[2] == 0): free = [q for a, b in free for q in ((a, min(b, h[0] - .17)), (max(a, h[1] + .17), b)) if q[1] - q[0] > .1]

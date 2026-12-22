@@ -114,6 +114,8 @@ export class Bike {
       const pull = atyre + bank; this.lr += ((G * Math.sin(this.lean) - pull * Math.cos(this.lean)) / TALL * kv + hip * kv + (1 - kv) * ((ask * .02 - this.lean) * 60 - this.lr * 14)) * dt; this.lr *= 1 - dt * 1.2;
       const k = Math.max(Math.abs(this.r.sy) - .13, Math.abs(this.f.sy) - .13, Math.abs(this.r.sx) - .35, 0); this.skid += (Math.min(1, k * 3.5) * Math.min(1, speed / 3) - this.skid) * Math.min(1, dt * 14);
     } else { this.yr += (this.steer * .85 - this.yr) * Math.min(1, dt * 2.6); this.lr += ((this.steer * .10 - this.lean) * 9 - this.lr * 4.5) * dt; this.delta += (this.steer * .12 - this.delta) * Math.min(1, dt * 8); this.skid *= 1 - Math.min(1, dt * 14); for (const w of [this.f, this.r]) if (inp.brake > .1) w.w *= 1 - Math.min(1, dt * 12); }
+    // nearly stopped: a foot goes down and the bike is swung round to face the way out
+    if (ground && speed < 2.2) { const a = T.at(this.s + 2), e = Math.atan2(Math.sin(a.yaw - this.yaw), Math.cos(a.yaw - this.yaw)), k = 1 - speed / 2.2; if (inp.pedal > 0 || this.steer) this.yr += (this.steer * 1.6 + clamp(e * 2.6, -2.4, 2.4) * this.assist - this.yr) * k * Math.min(1, dt * 9); if (inp.pedal > 0) { ax += fx * 2.2 * k; az += fz * 2.2 * k; } }
     this.lean = clamp(this.lean + this.lr * dt, -1.02, 1.02); if (Math.abs(this.lean) >= 1.02) this.lr = 0;
     ax -= .0034 * speed * this.vx; az -= .0034 * speed * this.vz;
     this.slip = vl; this.yaw += this.yr * dt;
