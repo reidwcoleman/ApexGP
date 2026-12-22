@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { outlines, known, placed, type Shape } from './hits';
-import { U, mat, shared, get } from './lit';
+import { U, mat, shared, get, unzip } from './lit';
 import { World, hash, HALF, smooth, ROAD_W, VERGE, vnoise, LAKE } from './world';
 import type { Pick } from './places';
+import { LEAN } from './lean';
+import { FLORA_LVS, FLORA_LFS, IMP_LVS, IMP_LFS } from './leanfs';
 
 /** the wood: every tree a Blender tree; three levels of detail, then cards photographed from the trees themselves at load */
 interface Lod { off: number; v: number; i: number }
 export interface Proto { hit?: Shape[]; id: string; kind: 'tree' | 'bush' | 'low' | 'rock'; h: number; r: number; lods: Lod[]; geo: THREE.BufferGeometry[] }
-export const FADE = { a: 26, b: 62, c: 118 };
+export const FADE = LEAN ? { a: 0, b: 21, c: 58 } : { a: 26, b: 62, c: 118 };
 const CH = 64, IMP = 128;
 
 export const FLORA_VS = /* glsl */ `
@@ -98,36 +100,36 @@ export class Flora {
   constructor(private w: World) {}
 
   async load(tex: { groundC: THREE.Texture; barkC: THREE.Texture; barkN: THREE.Texture }) {
-    const G = this.w.place.green, need = G ? [...new Set([...G.edge, ...G.wood, ...G.bush, ...G.low].map((q) => q[0]))].concat(G.rock ? ['rock_a', 'rock_b', 'rock_c'] : []) : null; const [bin0, info0, bin1, info1, leaf, leafN] = await Promise.all([get('forest/flora.bin').then((r) => r.arrayBuffer()), get('forest/flora.json').then((r) => r.json()), need ? get('forest/plants.bin').then((r) => r.arrayBuffer()) : null, need ? get('forest/plants.json').then((r) => r.json()) : [], shared('forest/leaf_c.webp', { srgb: true, aniso: 4 }), shared('forest/leaf_n.webp', { aniso: 2 })]);
+    const G = this.w.place.green, need = G ? [...new Set([...G.edge, ...G.wood, ...G.bush, ...G.low].map((q) => q[0]))].concat(G.rock ? ['rock_a', 'rock_b', 'rock_c'] : []) : null; const [bin0, info0, bin1, info1, leaf, leafN] = await Promise.all([unzip('forest/flora.binz'), get('forest/flora.json').then((r) => r.json()), need ? unzip('forest/plants.binz') : null, need ? get('forest/plants.json').then((r) => r.json()) : [], shared('forest/leaf_c.webp', LEAN ? { srgb: true, aniso: 1, width: 1024 } : { srgb: true, aniso: 4 }), LEAN ? null : shared('forest/leaf_n.webp', { aniso: 2 })]);
     const u = { uLeaf: { value: leaf }, uLeafN: { value: leafN }, uBarkC: { value: tex.barkC }, uBarkN: { value: tex.barkN }, uGroundC: { value: tex.groundC }, uWind: this.wind, uShVP: this.uShVP, uTA: { value: new THREE.Vector3(1, 1, 1) }, uTB: { value: new THREE.Vector3(1, 1, 1) }, uMoss: { value: !G || this.w.place.id === 'spa' ? 1 : this.w.place.kind === 'road' ? 0 : .3 }, uCactus: { value: 0 } };
     const all: [Proto, ArrayBuffer][] = [...(info0 as Proto[]).map((p) => [p, bin0] as [Proto, ArrayBuffer]), ...(info1 as Proto[]).map((p) => [p, bin1!] as [Proto, ArrayBuffer])].filter(([p]) => !need || need.includes(p.id)).sort((a, b) => need ? (a[0].kind === 'tree' ? 0 : 1) - (b[0].kind === 'tree' ? 0 : 1) : 0);
-    this.mat = mat({ name: 'flora', vs: FLORA_VS, fs: FLORA_FS, u, side: THREE.DoubleSide });
+    this.mat = mat({ name: 'flora', vs: FLORA_VS, fs: FLORA_FS, lvs: FLORA_LVS, lfs: FLORA_LFS, u, side: THREE.DoubleSide });
     this.shMat = mat({ name: 'floraShadow', vs: FLORA_VS, fs: `in vec2 vUv; in vec4 vX; uniform sampler2D uLeaf; void main() { if (vX.x < .5 && textureLod(uLeaf, vUv, 1.5).a < .38) discard; oC = vec4(1.); }`, u, side: THREE.DoubleSide, defines: { SHADOW: 1 } });
     for (const [p, bin] of all) {
       const tn = G?.tint?.[p.id], cact = p.id.startsWith('saguaro'); let mat0 = this.mat; if (tn || cact) { mat0 = this.mat.clone(); mat0.uniforms = { ...this.mat.uniforms, uTA: { value: new THREE.Vector3(...(tn?.[0] ?? [1, 1, 1])) }, uTB: { value: new THREE.Vector3(...(tn?.[1] ?? [1, 1, 1])) }, uCactus: { value: cact ? 1 : 0 } }; } this.mats.push(mat0);
-      p.geo = p.lods.map((l) => {
+      p.geo = p.lods.map((l, li) => { if (LEAN && !li && p.lods.length > 2) return null as unknown as THREE.BufferGeometry; /* never shown there */
         const N = l.v, dv = new DataView(bin, l.off); const P = new Float32Array(N * 3), n = new Int8Array(N * 4), uv = new Uint16Array(N * 2), x = new Uint8Array(N * 4); const nu = new Uint8Array(n.buffer);
         for (let i = 0; i < N; i++) { const o = i * 20; for (let k = 0; k < 3; k++) { P[i * 3 + k] = dv.getInt16(o + k * 2, true) / 1000; n[i * 4 + k] = dv.getInt8(o + 8 + k); } nu[i * 4 + 3] = dv.getUint8(o + 11) >> 1; uv[i * 2] = dv.getUint16(o + 12, true); uv[i * 2 + 1] = dv.getUint16(o + 14, true); for (let k = 0; k < 4; k++) x[i * 4 + k] = dv.getUint8(o + 16 + k); }
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('aNor', new THREE.BufferAttribute(n, 4, true)); g.setAttribute('aUv', new THREE.BufferAttribute(uv, 2, true)); g.setAttribute('aX', new THREE.BufferAttribute(x, 4, true)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(bin, l.off + N * 20, l.i), 1)); return g;
       });
       if (p.kind === 'tree' || p.kind === 'rock') { const g = p.geo[Math.min(1, p.geo.length - 1)], X = g.attributes.aX.array, tree = p.kind === 'tree', all2 = known(p.id, () => outlines(g.attributes.position.array, g.index!.array, tree ? .30 : .16, 1.1, tree ? (v) => X[v * 4] >= 1 : undefined)); /* low twigs are no trunk */ p.hit = tree ? all2.filter((q) => Math.hypot(q.cx, q.cz) < .9 && q.r < 1.3).sort((a, b) => Math.hypot(a.cx, a.cz) - Math.hypot(b.cx, b.cz)).slice(0, 4) : all2; }
-      const i = this.protos.push(p) - 1; this.by.set(p.id, i); if (p.kind === 'tree') this.trees.push(i); const cap = p.kind === 'low' ? 2600 : p.kind === 'tree' ? 420 : 320;
+      if (!p.geo[0]) p.geo[0] = p.geo[1]; const i = this.protos.push(p) - 1; this.by.set(p.id, i); if (p.kind === 'tree') this.trees.push(i); const cap = p.kind === 'low' ? 2600 : p.kind === 'tree' ? 420 : 320;
       const bs = p.geo.map((g) => { const b = new Batch(g, mat0, cap); this.group.add(b.mesh); return b; }); this.bat.push(bs); const c = new Batch(p.geo[p.geo.length - 1], this.shMat, 420); this.cast.push(c); if (p.kind !== 'low') this.casters.add(c.mesh);
     }
   }
 
   /** photograph each tree from eight sides: the cards that stand in for it far off */
   bake(r: THREE.WebGLRenderer) {
-    const n = this.trees.length, W = 256, H = 384; const rt = new THREE.WebGLRenderTarget(W * 8, H * n, { count: 2, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, samples: 0 });
+    const n = this.trees.length, W = LEAN ? 128 : 256, H = LEAN ? 192 : 384; const rt = new THREE.WebGLRenderTarget(W * 8, H * n, { count: LEAN ? 1 : 2, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, samples: 0 });
      const s = new THREE.Scene(), cam = new THREE.OrthographicCamera(); const box: THREE.Vector4[] = [];
     r.setRenderTarget(rt); r.setClearColor(0, 0); r.clear(); const w0 = this.wind.value; this.wind.value = 0; const auto = r.autoClear; r.autoClear = false;
     this.trees.forEach((ti, row) => {
-      const p = this.protos[ti]; const m = this.mat.clone(); m.uniforms = { ...this.mats[ti].uniforms, uTA: { value: new THREE.Vector3(1, 1, 1) }, uTB: { value: new THREE.Vector3(1, 1, 1) } }; m.defines = { BAKE: 1 }; const b = new Batch(p.geo[0], m, 1); b.add({ x: 0, y: 0, z: 0, s: 1, r: 0, t: 0.5, p: 0 }, 0, 0); b.done(); s.add(b.mesh); const hw = p.r * 1.32, hh = p.h * 1.04 + 0.6; box.push(new THREE.Vector4(hw * 2, hh, 0.6, 0));
+      const p = this.protos[ti]; const m = LEAN ? mat({ name: 'bake', vs: '', fs: '', lvs: FLORA_LVS, lfs: FLORA_LFS, side: THREE.DoubleSide, defines: { BAKE: 1 } }) : this.mat.clone(); m.uniforms = { ...this.mats[ti].uniforms, uTA: { value: new THREE.Vector3(1, 1, 1) }, uTB: { value: new THREE.Vector3(1, 1, 1) } }; m.defines = { BAKE: 1 }; const b = new Batch(p.geo[LEAN ? 1 : 0], m, 1); b.add({ x: 0, y: 0, z: 0, s: 1, r: 0, t: 0.5, p: 0 }, 0, 0); b.done(); s.add(b.mesh); const hw = p.r * 1.32, hh = p.h * 1.04 + 0.6; box.push(new THREE.Vector4(hw * 2, hh, 0.6, 0));
       for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; cam.left = -hw; cam.right = hw; cam.bottom = -0.6; cam.top = hh - 0.6; cam.near = 0; cam.far = 80; cam.position.set(Math.sin(a) * 40, 0, Math.cos(a) * 40); cam.lookAt(0, 0, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); rt.viewport.set(k * W, row * H, W, H); r.setRenderTarget(rt); r.render(s, cam); }
       s.remove(b.mesh); m.dispose();
     });
-    r.setRenderTarget(null); r.autoClear = auto; this.wind.value = w0; while (box.length < 7) box.push(box[0]); this.imprt = rt; this.impC = rt.textures[0]; this.impN = rt.textures[1];
-    this.impMat = mat({ name: 'impostor', vs: IMP_VS, fs: IMP_FS, side: THREE.DoubleSide, u: { uImpC: { value: this.impC }, uImpN: { value: this.impN }, uBox: { value: box }, uRows: { value: n }, uIA: { value: Array.from({ length: 7 }, (_, i) => new THREE.Vector3().copy(this.mats[this.trees[i] ?? this.trees[0]].uniforms.uTA.value)) }, uIB: { value: Array.from({ length: 7 }, (_, i) => new THREE.Vector3().copy(this.mats[this.trees[i] ?? this.trees[0]].uniforms.uTB.value)) }, uFar: { value: this.far } } }); this.ready = true;
+    r.setRenderTarget(null); r.autoClear = auto; this.wind.value = w0; while (box.length < 7) box.push(box[0]); this.imprt = rt; this.impC = rt.textures[0]; this.impN = rt.textures[LEAN ? 0 : 1];
+    this.impMat = mat({ name: 'impostor', vs: IMP_VS, fs: IMP_FS, lvs: IMP_LVS, lfs: IMP_LFS, side: THREE.DoubleSide, u: { uImpC: { value: this.impC }, uImpN: { value: this.impN }, uBox: { value: box }, uRows: { value: n }, uIA: { value: Array.from({ length: 7 }, (_, i) => new THREE.Vector3().copy(this.mats[this.trees[i] ?? this.trees[0]].uniforms.uTA.value)) }, uIB: { value: Array.from({ length: 7 }, (_, i) => new THREE.Vector3().copy(this.mats[this.trees[i] ?? this.trees[0]].uniforms.uTB.value)) }, uFar: { value: this.far } } }); this.ready = true;
   }
 
   private pick(x: number, z: number, h: number, d: number, r: number) { const con = smooth(-0.25, 0.4, vnoise(x / 140 + 9, z / 140) + (h - 190) / 190) * 0.8 + 0.12; if (r < con * (d < 17 ? 0.75 : 1)) return r * 7 % 1 < 0.45 ? 4 : r * 7 % 1 < 0.85 ? 5 : 6; const q = r * 13 % 1; return d < 18 ? (q < 0.42 ? 2 : q < 0.75 ? 3 : 0) : (q < 0.4 ? 0 : q < 0.8 ? 1 : 3); }

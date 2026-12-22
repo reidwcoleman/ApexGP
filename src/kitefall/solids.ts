@@ -90,21 +90,35 @@ export class Solids {
           }
   }
 
-  /** the highest thing to stand on at (x, z) that isn't above `top` */
-  floorAt(x: number, z: number, top: number, r = 0.25): { y: number; s: Solid | null } {
+  /** what levelAt() last found itself standing on (null: the earth) */
+  under: Solid | null = null;
+  /** the height of the highest thing to stand on at (x, z) that isn't above `top` (asked thousands of times a second: a thing in two cells is simply looked at twice) */
+  levelAt(x: number, z: number, top: number, r = 0.25): number {
     let y = this.isl.heightAt(x, z), who: Solid | null = null;
-    this.near(x, z, r, (s) => {
-      if (s.soft) return;
-      let q = -1e9;
-      if (s.t === BOX) {
-        if (x > s.x0 - r && x < s.x1 + r && z > s.z0 - r && z < s.z1 + r) q = s.y1;
-      } else if (s.t === CYL) {
-        const cx = (s.x0 + s.x1) / 2, cz = (s.z0 + s.z1) / 2, R = (s.x1 - s.x0) / 2;
-        if ((x - cx) ** 2 + (z - cz) ** 2 < (R + r * 0.5) ** 2) q = s.y1;
-      } else if (x > s.x0 - 0.05 && x < s.x1 + 0.05 && z > s.z0 - 0.05 && z < s.z1 + 0.05) q = surf(s, x, z);
-      if (q > y && q <= top) (y = q), (who = s);
-    });
-    return { y, s: who };
+    const a0 = clamp(Math.floor((x - r + HALF) / G), 0, CELLS - 1), a1 = clamp(Math.floor((x + r + HALF) / G), 0, CELLS - 1);
+    const b0 = clamp(Math.floor((z - r + HALF) / G), 0, CELLS - 1), b1 = clamp(Math.floor((z + r + HALF) / G), 0, CELLS - 1);
+    for (let b = b0; b <= b1; b++)
+      for (let a = a0; a <= a1; a++) {
+        const c = this.cells[b * CELLS + a];
+        for (let i = 0; i < c.length; i++) {
+          const s = c[i];
+          if (s.soft || s.y1 <= y) continue;
+          let q = -1e9;
+          if (s.t === BOX) {
+            if (x > s.x0 - r && x < s.x1 + r && z > s.z0 - r && z < s.z1 + r) q = s.y1;
+          } else if (s.t === CYL) {
+            const cx = (s.x0 + s.x1) / 2, cz = (s.z0 + s.z1) / 2, R = (s.x1 - s.x0) / 2 + r * 0.5;
+            if ((x - cx) * (x - cx) + (z - cz) * (z - cz) < R * R) q = s.y1;
+          } else if (x > s.x0 - 0.05 && x < s.x1 + 0.05 && z > s.z0 - 0.05 && z < s.z1 + 0.05) q = surf(s, x, z);
+          if (q > y && q <= top) (y = q), (who = s);
+        }
+      }
+    this.under = who;
+    return y;
+  }
+  floorAt(x: number, z: number, top: number, r = 0.25): { y: number; s: Solid | null } {
+    const y = this.levelAt(x, z, top, r);
+    return { y, s: this.under };
   }
 
   /** move a body by its velocity: slide along walls, climb steps, land, bump heads */
@@ -219,17 +233,24 @@ export class Solids {
 
   /** is there room for a body here */
   clear(x: number, y: number, z: number, r: number, h: number, doors = false): boolean {
-    let ok = this.isl.heightAt(x, z) < y + 0.3;
-    this.near(x, z, r, (s) => {
-      if (!ok || s.soft || (doors && s.door)) return;
-      if (s.t === RAMP || s.t === CONE) {
-        if (x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) {
-          const q = surf(s, x, z);
-          if (q > y + 0.1 && q - 0.2 < y + h) ok = false;
+    if (this.isl.heightAt(x, z) >= y + 0.3) return false;
+    const a0 = clamp(Math.floor((x - r + HALF) / G), 0, CELLS - 1), a1 = clamp(Math.floor((x + r + HALF) / G), 0, CELLS - 1);
+    const b0 = clamp(Math.floor((z - r + HALF) / G), 0, CELLS - 1), b1 = clamp(Math.floor((z + r + HALF) / G), 0, CELLS - 1);
+    for (let b = b0; b <= b1; b++)
+      for (let a = a0; a <= a1; a++) {
+        const c = this.cells[b * CELLS + a];
+        for (let i = 0; i < c.length; i++) {
+          const s = c[i];
+          if (s.soft || (doors && s.door)) continue;
+          if (s.t === RAMP || s.t === CONE) {
+            if (x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) {
+              const q = surf(s, x, z);
+              if (q > y + 0.1 && q - 0.2 < y + h) return false;
+            }
+          } else if (x > s.x0 - r && x < s.x1 + r && z > s.z0 - r && z < s.z1 + r && y + 0.34 < s.y1 && y + h > s.y0) return false;
         }
-      } else if (x > s.x0 - r && x < s.x1 + r && z > s.z0 - r && z < s.z1 + r && y + 0.34 < s.y1 && y + h > s.y0) ok = false;
-    });
-    return ok;
+      }
+    return true;
   }
 
   /** the first thing a ray meets (d is a unit vector) */

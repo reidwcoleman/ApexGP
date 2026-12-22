@@ -190,8 +190,8 @@ export class World {
     const cub = (x: number, z: number) => { const u = Math.min(M - 1.001, Math.max(0, x)), v = Math.min(M - 1.001, Math.max(0, z)), i = u | 0, j = v | 0; let a = u - i, b = v - j; a = a * a * (3 - 2 * a); b = b * b * (3 - 2 * b); const k = j * M + i; return (c[k] * (1 - a) + c[k + 1] * a) * (1 - b) + (c[k + M] * (1 - a) + c[k + M + 1] * a) * b; };
     // distance to, and height of, the nearest road
     const Y = new Float32Array(N * N);
-    for (const r of this.roads) for (let i = 0; i < r.n; i += this.single ? 3 : 2) {
-      const R = 27, rx = r.x[i] + HALF, rz = r.z[i] + HALF, tx = r.tx[i], tz = r.tz[i], ry = r.y[i], rb = r.bank[i], al2 = this.single ? 12 : 16, u0 = Math.round((r.x[i] + HALF) / CELL), v0 = Math.round((r.z[i] + HALF) / CELL);
+    for (const r of this.roads) for (let i = 0; i < r.n; i += 3) {
+      const R = 27, rx = r.x[i] + HALF, rz = r.z[i] + HALF, tx = r.tx[i], tz = r.tz[i], ry = r.y[i], rb = r.bank[i], al2 = 12, u0 = Math.round((r.x[i] + HALF) / CELL), v0 = Math.round((r.z[i] + HALF) / CELL);
       for (let v = Math.max(0, v0 - R), v9 = Math.min(N - 1, v0 + R); v <= v9; v++) for (let u = Math.max(0, u0 - R), u9 = Math.min(N - 1, u0 + R), dz = v * CELL - rz; u <= u9; u++) { const dx = u * CELL - rx, q2 = dx * dx + dz * dz; if (q2 > 11600) continue; const k = v * N + u, al = dx * tx + dz * tz, a2 = al * al, d2 = q2 - (a2 < al2 ? a2 : al2), D0 = D[k]; if (d2 < D0 * D0) { D[k] = d2 > 0 ? Math.sqrt(d2) : 0; const w = dz * tx - dx * tz; Y[k] = ry + (w > 7 ? 7 : w < -7 ? -7 : w) * rb; } }
     }
     // carry the distance on past the stamped strip (two chamfer sweeps)
@@ -205,8 +205,8 @@ export class World {
     // the slow, wide noises on a 16 m lattice
     const L = 258, coarse = (f: (x: number, z: number) => number) => { const a = new Float32Array(L * L); for (let v = 0; v < L; v++) for (let u = 0; u < L; u++) a[v * L + u] = f(u * 16 - HALF, v * 16 - HALF); return (u: number, v: number) => { const i = u >> 2, j = v >> 2, p = (u & 3) / 4, q = (v & 3) / 4, k = j * L + i; return (a[k] * (1 - p) + a[k + 1] * p) * (1 - q) + (a[k + L] * (1 - p) + a[k + L + 1] * p) * q; }; };
     const bigN = coarse((x, z) => fbm(x / 420 + 3, z / 420, 4)), leanN = coarse((x, z) => fbm(x / 260 + 40, z / 260 + 11, 2));
-    for (let v = 0; v < N; v++) for (let u = 0; u < N; u++) {
-      const k = v * N + u, x = u * CELL - HALF, z = v * CELL - HALF, d = D[k]; let base = cub((x + HALF) / 32, (z + HALF) / 32);
+    this.sparse((u, v) => {
+      const k = v * N + u, x = u * CELL - HALF, z = v * CELL - HALF, d = D[k]; const base = cub((x + HALF) / 32, (z + HALF) / 32);
       // relief: big shoulders of hill, then hummocks; it grows away from the road, so the road sits in cuttings and on ledges
       const big = bigN(u, v), mid = fbm(x / 95, z / 95 + 9, 3), low = fbm(x / 26, z / 26, 2); const edge = Math.pow((x / 1000) ** 8 + (z / 1000) ** 8, 0.125) * 1000;
       let rel = big * 105 * smooth(20, 300, d) + mid * (5 + 22 * smooth(10, 90, d)) * smooth(9, 46, d) + low * 1.5 * smooth(8, 22, d) + 62 * smooth(70, 420, d) + 240 * smooth(1500, 2048, edge) * smooth(60, 400, d);
@@ -216,7 +216,7 @@ export class World {
       let h = base + rel; if (d < 60) h = lerp(h, Y[k] - 0.25 + rel, smooth(60, 12, d));
       const lq = Math.hypot(x - LAKE.x, (z - LAKE.z) * 0.72) + 26 * vnoise(x / 70, z / 70); const inl = smooth(LAKE.r * 1.22, LAKE.r * 0.93, lq) * smooth(11, 30, d); h = lerp(h, LAKE.y - 9 * smooth(LAKE.r * 1.02, LAKE.r * 0.7, lq) + 1.2, inl);
       H[k] = h;
-    }
+    }, H);
   }
 
   /** the land of the other places: level by the road, then whatever the place says */
@@ -233,11 +233,11 @@ export class World {
   private woods2() { const N = GRID, f = this.place.wood(this); this.sparse((u, v) => { const k = v * N + u; this.F[k] = this.H[k] < this.water + .8 ? 0 : Math.max(0, Math.min(1, f(u * CELL - HALF, v * CELL - HALF, this.D[k], this.H[k]))); }, this.F); }
   private woods() {
     const N = GRID, L = 258, a = new Float32Array(L * L); for (let v = 0; v < L; v++) for (let u = 0; u < L; u++) a[v * L + u] = smooth(-0.62, -0.22, fbm((u * 16 - HALF) / 170 + 70, (v * 16 - HALF) / 170, 3));
-    for (let v = 0; v < N; v++) for (let u = 0; u < N; u++) {
+    this.sparse((u, v) => {
       const k = v * N + u, x = u * CELL - HALF, z = v * CELL - HALF; const p = (u & 3) / 4, q = (v & 3) / 4, c = (v >> 2) * L + (u >> 2); let f = (a[c] * (1 - p) + a[c + 1] * p) * (1 - q) + (a[c + L] * (1 - p) + a[c + L + 1] * p) * q;
       f *= smooth(MEADOW.r * 0.75, MEADOW.r * 1.15, Math.hypot(x - MEADOW.x, (z - MEADOW.z) * 1.2) + 40 * vnoise(x / 60, z / 60)); f *= smooth(VILLAGE.r * 0.85, VILLAGE.r * 1.25, Math.hypot(x - VILLAGE.x, z - VILLAGE.z) + 30 * vnoise(x / 50, z / 50));
       f *= smooth(LAKE.y + 0.8, LAKE.y + 2.5, this.H[k]) ; const h = this.H[k]; f *= 1 - smooth(330, 400, h + 25 * vnoise(x / 80, z / 80)); f = Math.max(f, smooth(70, 30, this.D[k]) * smooth(9, 12, this.D[k]) * 0.92 * smooth(MEADOW.r * 0.8, MEADOW.r * 1.3, Math.hypot(x - MEADOW.x, z - MEADOW.z)) * smooth(VILLAGE.r, VILLAGE.r * 1.3, Math.hypot(x - VILLAGE.x, z - VILLAGE.z)) * smooth(LAKE.y + 0.8, LAKE.y + 2.5, h)); this.F[k] = f;
-    }
+    }, this.F);
   }
 
   private rails() {

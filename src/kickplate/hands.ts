@@ -85,7 +85,23 @@ export class Hands {
     this.flash.scale.setScalar(0.24 + Math.random() * 0.1 + (id === 'shotgun' ? 0.16 : 0));
   }
   /** a swing with the butt of it */
-  hit() { this.hitT = 1; }
+  hit() { if (this.kickT < 0.95) this.hitT = 1; }
+  /** the boot, up and through */
+  private leg: THREE.Mesh | null = null;
+  boot(p: ArmPart) { this.leg = new THREE.Mesh(p.geo, armMat(true)); this.leg.frustumCulled = false; this.leg.visible = false; this.root.add(this.leg); }
+  private kickT = 0;
+  kick() { this.kickT = 1; this.hitT = 0; }
+  private stamp(dt: number) {
+    const l = this.leg;
+    if (!l) return;
+    this.kickT = Math.max(0, this.kickT - dt * 2.4);
+    l.visible = this.kickT > 0;
+    if (!l.visible) return;
+    const t = 1 - this.kickT, k = t < 0.3 ? 1 - (1 - t / 0.3) ** 3 : Math.max(0, 1 - ((t - 0.3) / 0.7) ** 2);
+    l.position.set(0.1 - 0.14 * k, -0.9 + 0.62 * k, -0.2 - 0.62 * k);
+    l.rotation.set(-1.1 + 1.02 * k, 0.12, 0.1);
+    this.dip.v -= dt * 9 * this.kickT; // (the gun goes down out of its way)
+  }
   carry(o: THREE.Mesh) { o.material = this.paint; o.castShadow = false; o.frustumCulled = false; for (const c of o.children) { const g = (c as THREE.Mesh).material as THREE.MeshBasicMaterial; g.onBeforeCompile = (q) => { q.uniforms.kpProj = OWN.proj; q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 kpProj;').replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position = kpProj * mvPosition; gl_Position.z = mix( - gl_Position.w, gl_Position.z, 0.06 );'); }; }
     this.held = o; o.visible = false; this.root.add(o); }
   land(v: number) { this.dip.v -= Math.min(2.4, v * 0.35); }
@@ -116,6 +132,7 @@ export class Hands {
     // a reload: down and over, the magazine out and another in; a job: the gun low and to the side
     const whole = a.ammo[a.held].mag ? g.reload : g.empty, r = a.reload > 0 ? 1 - a.reload / whole : -1, shells = id === 'shotgun';
     const over = r >= 0 ? Math.sin(Math.min(1, r * 4, (1 - r) * 5) * (Math.PI / 2)) : 0, busy = a.job ? 1 : 0;
+    this.stamp(dt);
     this.root.position.copy(cam.position);
     this.root.quaternion.copy(cam.quaternion);
     const P = this.gun.position, lerp = THREE.MathUtils.lerp;

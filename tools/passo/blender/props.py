@@ -1,6 +1,6 @@
 """What stands beside Passo Nero's roads, modelled in Blender: guardrail, signs (their faces drawn here too), chalets, chapel,
 lamps, parapet, fence, start gantry.   blender -b -P tools/passo/blender/props.py
-Writes public/passo/props.bin / props.json and signs.webp.
+Writes public/passo/props.binz / props.json and signs.webp.
 Vertex, 20 bytes: position i16 x3 (mm) + pad, normal i8 x3 + AO, colour u8 x3 (sRGB) + kind, uv u16 x2.
 kind: 0 matte, 1 galvanised, 2 reflector, 3 sign face, 4 window, 5 lamp, 6 stone, 7 timber, 8 roof slates."""
 import sys, os, math, random, struct, json
@@ -206,4 +206,4 @@ ALL = dict(rail=rail(), chevR=chevron('chevR'), chevL=chevron('chevL'), warnCurv
 blob = bytearray(); info = {}
 for k, p in ALL.items():
     v, i, nv, ni = pack(p); assert nv < 65536, k; info[k] = dict(off=len(blob), v=nv, i=ni); blob += v + i; print(k, nv, ni // 3)
-open(f'{OUT}/props.bin', 'wb').write(blob); json.dump(info, open(f'{OUT}/props.json', 'w'), separators=(',', ':')); print('props', len(blob) // 1024, 'KB')
+open(f'{OUT}/props.binz', 'wb').write(__import__('gzip').compress(bytes(blob), 9, mtime=0)); json.dump(info, open(f'{OUT}/props.json', 'w'), separators=(',', ':')); print('props', len(blob) // 1024, 'KB')

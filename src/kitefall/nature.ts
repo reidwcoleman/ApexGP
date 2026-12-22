@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { Still } from './pool.ts';
 import { SIZE, HALF, rng, type Rng } from './shared.ts';
 import type { Island } from './island.ts';
 import { N } from './island.ts';
@@ -13,17 +12,21 @@ const GROUND_GLSL = /* glsl */ `
 uniform sampler2D uSplat; uniform sampler2D uTone; uniform sampler2D uNormal; uniform sampler2DArray uTexC; uniform sampler2DArray uTexN; uniform float uTile[20];
 `;
 
+const I = new THREE.Matrix4();
 export class Terrain {
-  readonly group = new Still();
+  readonly group = new THREE.Group();
+  /** every chunk drawn at one fineness, together */
+  private at: THREE.InstancedMesh[] = [];
+  private n = [0, 0, 0, 0];
   private half = 40;
-  private chunks: { x: number; z: number; lod: number; m: THREE.Mesh[] ; r: number; y: number }[] = [];
+  private chunks: { x: number; z: number; ox: number; oz: number; lod: number; d: number; r: number; y: number }[] = [];
   constructor(h: Float32Array, lean: boolean) {
     const mat = dress(new THREE.MeshLambertMaterial(), {
       ground: true,
       key: 'terrain' + lean,
       vertHead: 'uniform sampler2D uHeight; uniform sampler2D uNormal; attribute float skirt;',
       vert: `
-        vec2 cell = ( modelMatrix * vec4( position, 1.0 ) ).xz + ${HALF}.0;
+        vec2 cell = ( instanceMatrix * vec4( position, 1.0 ) ).xz + ${HALF}.0;
         transformed.y = texelFetch( uHeight, ivec2( clamp( cell + 0.01, vec2( 0.0 ), vec2( ${SIZE}.0 ) ) ), 0 ).r - skirt * 6.0;`,
       fragHead: GROUND_GLSL + ` float gSpec = 0.0;
         // (gradients taken once, outside the branches: each pixel only looks up what is really there)
@@ -97,35 +100,47 @@ export class Terrain {
         for (let b = 0; b <= C; b += 4) for (let a = 0; a <= C; a += 4) { const v = h[(z + b) * N + x + a]; lo = Math.min(lo, v); hi = Math.max(hi, v); }
         if (hi < -8.4) continue;
         const r = Math.hypot(C * 0.71, (hi - lo) / 2 + 3);
-        const m = geos.map((g) => {
-          const o = new THREE.Mesh(g, mat);
-          o.position.set(x - HALF, 0, z - HALF);
-          o.receiveShadow = true;
-          o.frustumCulled = false;
-          o.renderOrder = 2; // after what stands on it
-          o.visible = false;
-          o.matrixAutoUpdate = false;
-          o.updateMatrix();
-          o.matrixWorld.copy(o.matrix);
-          this.group.add(o);
-          return o;
-        });
-        this.chunks.push({ x: x + C / 2 - HALF, z: z + C / 2 - HALF, lod: -1, m, r, y: (lo + hi) / 2 });
+        this.chunks.push({ x: x + C / 2 - HALF, z: z + C / 2 - HALF, ox: x - HALF, oz: z - HALF, lod: -1, d: 0, r, y: (lo + hi) / 2 });
       }
+    this.at = geos.map((g) => {
+      const o = new THREE.InstancedMesh(g, mat, this.chunks.length);
+      o.receiveShadow = true;
+      o.frustumCulled = false;
+      o.renderOrder = 2; // after what stands on it
+      for (let i = 0; i < this.chunks.length; i++) o.setMatrixAt(i, I);
+      o.count = 0;
+      o.matrixAutoUpdate = false;
+      this.group.add(o);
+      return o;
+    });
   }
-  update(cam: THREE.Vector3, planes: THREE.Plane[], scale: number) {
+  /** `slack`: how far past the edges of the view to keep drawing, for each metre off, when it isn't asked again every picture */
+  update(cam: THREE.Vector3, planes: THREE.Plane[], scale: number, slack = 0) {
+    let changed = false;
     for (const c of this.chunks) {
-      const d = Math.hypot(c.x - cam.x, c.z - cam.z, Math.max(0, cam.y - c.y) * 0.7) - this.half;
+      const d = (c.d = Math.hypot(c.x - cam.x, c.z - cam.z, Math.max(0, cam.y - c.y) * 0.7) - this.half);
       let out = false;
-      for (const p of planes) if (p.normal.x * c.x + p.normal.y * c.y + p.normal.z * c.z + p.constant < -c.r) { out = true; break; }
-      const n = c.m.length, want = out ? -1 : Math.min(n - 1, d < 50 * scale ? 0 : d < 130 * scale ? 1 : d < 300 * scale ? 2 : 3);
-      if (want === c.lod) continue;
-      if (c.lod >= 0) c.m[c.lod].visible = false;
-      if (want >= 0) c.m[want].visible = true;
-      c.lod = want;
-      this.group.stale = true;
+      const edge = -c.r - Math.max(0, d + this.half) * slack;
+      for (const p of planes) if (p.normal.x * c.x + p.normal.y * c.y + p.normal.z * c.z + p.constant < edge) { out = true; break; }
+      const n = this.at.length, want = out ? -1 : Math.min(n - 1, d < 50 * scale ? 0 : d < 130 * scale ? 1 : d < 300 * scale ? 2 : 3);
+      if (want !== c.lod) (c.lod = want), (changed = true);
     }
-    this.group.sift();
+    if (!changed) return;
+    // (the nearest first, so what a hill hides isn't painted)
+    this.chunks.sort((a, b) => a.d - b.d);
+    const n = this.n.fill(0);
+    for (const c of this.chunks) {
+      if (c.lod < 0) continue;
+      const e = this.at[c.lod].instanceMatrix.array as Float32Array, k = n[c.lod]++ * 16;
+      (e[k + 12] = c.ox), (e[k + 14] = c.oz);
+    }
+    this.at.forEach((o, l) => {
+      o.count = n[l];
+      o.visible = n[l] > 0;
+      o.instanceMatrix.clearUpdateRanges();
+      o.instanceMatrix.addUpdateRange(0, n[l] * 16);
+      o.instanceMatrix.needsUpdate = true;
+    });
   }
 }
 function grid(C: number, s: number): THREE.BufferGeometry {

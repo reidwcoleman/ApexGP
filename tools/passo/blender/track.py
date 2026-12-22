@@ -1,5 +1,5 @@
 """What stands beside Passo Nero's circuits and in its other places: stands with people in them, pits, tower, lights, tyre walls,
-houses, a lighthouse, a big wheel.   blender -b -P tools/passo/blender/track.py -> public/passo/kit.bin / kit.json  (vertex as in props.py)
+houses, a lighthouse, a big wheel.   blender -b -P tools/passo/blender/track.py -> public/passo/kit.binz / kit.json  (vertex as in props.py)
 Everything is modelled with its face toward -Y (the game turns that toward the road), length along X. Faces of kind 3 take boards.webp."""
 import os, sys
 D0 = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, D0); exec(open(os.path.join(D0, 'props.py')).read().split('bpy.ops.wm.read_factory_settings')[0].replace('__file__', repr(os.path.join(D0, 'props.py'))))
@@ -151,4 +151,4 @@ ALL = dict(standA=stand(14), standB=stand(8, 10., False), pit=pit(), tower=tower
 blob = bytearray(); info = {}
 for k, p in ALL.items():
     v, i, nv, ni = pack(p); assert nv < 65536, k; info[k] = dict(off=len(blob), v=nv, i=ni); blob += v + i; print(k, nv, ni // 3, end=' | ')
-open(f'{OUT}/kit.bin', 'wb').write(blob); json.dump(info, open(f'{OUT}/kit.json', 'w'), separators=(',', ':')); print('\nkit', len(blob) // 1024, 'KB')
+open(f'{OUT}/kit.binz', 'wb').write(__import__('gzip').compress(bytes(blob), 9, mtime=0)); json.dump(info, open(f'{OUT}/kit.json', 'w'), separators=(',', ':')); print('\nkit', len(blob) // 1024, 'KB')

@@ -13,11 +13,24 @@ import { CROUCH, plankAt, PLANKS, PLANKS_ALL, Space, STAND, type Body, type Boar
  * out which rooms, then breaks in, sets its one drill on either safe and keeps it running until it is through. Somebody
  * hit hard enough goes down, and can be got up again by a friend before they bleed out. Sides change every round.
  */
+export type Mode = 'siege' | 'scrap' | 'hold';
+/** siege: rounds, sides, the drill. scrap: everybody comes straight back, first side to a number of kills, and power-ups
+ *  lying about. hold: people against wave after wave of bots, with the walls as the last wave left them */
+export const MODES: { id: Mode; name: string; note: string }[] = [
+  { id: 'siege', name: 'Siege', note: 'Scout, break in, set the drill. Or stop them.' },
+  { id: 'scrap', name: 'Scrap', note: 'Straight back in when you die. Power-ups.' },
+  { id: 'hold', name: 'Hold out', note: 'You and your friends against ten waves.' },
+];
+export const WAVES = 10, BACK = 2.6;
+/** a power-up: what it is called, and how long it lasts (0: at once) */
+export const BOOSTS = { rage: { name: 'Double damage', secs: 14 }, fleet: { name: 'Quick feet', secs: 16 }, plate: { name: 'Armour', secs: 0 }, blast: { name: 'Four frags', secs: 0 }, sight: { name: 'See through walls', secs: 10 } } as const;
+export type Boost = keyof typeof BOOSTS;
+export interface Pick { n: number; kind: Boost; p: V3 }
 export type Phase = 'ready' | 'prep' | 'live' | 'after' | 'over';
 export const TIME = { ready: 12, prep: 35, live: 180, after: 7 };
 export const SET = 4.5, DRILL = 40, SMASH = 4.5, BOARD = 1.2, SHEET = 2.6, FUSE = 2.4, BURN = 3.4, WIN = 4, BLEED = 32, RAISE = 3.2;
 /** what is done for the side, and what it is worth */
-export const WORTH = { kill: 100, down: 60, head: 25, assist: 40, raise: 75, set: 150, smash: 200, steel: 10, board: 5, spot: 15, found: 50, gadget: 20, wall: 20 } as const;
+export const WORTH = { kill: 100, down: 60, head: 25, assist: 40, raise: 75, set: 150, smash: 200, steel: 10, board: 5, spot: 15, found: 50, gadget: 20, wall: 20, kick: 30, streak: 50, wave: 100, boost: 5 } as const;
 
 /** hanging on the outside of a wall: which way the wall runs, where it is, and which side of it they are */
 export interface Rope { ax: 0 | 2; c: number; s: 1 | -1; u0: number; u1: number }
@@ -63,12 +76,18 @@ export interface Actor {
   stagger: number;
   blind: number;
   kills: number; deaths: number; points: number;
+  /** kills since they last went down; seconds until they are back; what is left of the power-ups they have */
+  streak: number; back: number; rage: number; fleet: number; sight: number;
+  /** twice the size of anybody else, near enough, and a lot harder to stop */
+  boss: boolean;
+  /** seconds since anybody last hurt them */
+  calm: number;
 }
 /** the drill of the side breaking in: which safe it is on (-1: not set yet) */
 export interface Drill { on: number; by: number; /** which side of the safe it is clamped to, in quarter turns */ side: number }
 export type Ev =
-  | { t: 'phase'; phase: Phase; secs: number; round: number; score: [number, number]; atk: 0 | 1; site: string; won?: 0 | 1; why?: string }
-  | { t: 'spawn'; id: number; x: number; y: number; z: number; yaw: number; who: string; guns: [GunId, GunId] }
+  | { t: 'phase'; phase: Phase; secs: number; round: number; score: [number, number]; atk: 0 | 1; site: string; won?: 0 | 1; why?: string; wave?: number }
+  | { t: 'spawn'; id: number; x: number; y: number; z: number; yaw: number; who: string; guns: [GunId, GunId]; boss?: boolean; hp?: number }
   | { t: 'who'; id: number; name: string; bot: boolean; who: string; guns: [GunId, GunId] }
   | { t: 'glass'; id: number }
   | { t: 'blow'; b: Blow; big: boolean; at: V3 }
@@ -83,6 +102,11 @@ export type Ev =
   | { t: 'drill'; on: number; by: number; side: number }
   | { t: 'found'; by: number }
   | { t: 'rover'; id: number; on: boolean; left: number; p: V3; yaw: number; broke?: boolean }
+  | { t: 'boost'; n: number; kind: Boost; p: V3; id: number }
+  | { t: 'tally'; score: [number, number]; left: number }
+  | { t: 'streak'; id: number; n: number }
+  | { t: 'kick'; id: number; p: V3 }
+  | { t: 'off'; id: number }
   | { t: 'flash'; p: V3 }
   | { t: 'blind'; id: number; secs: number }
   | { t: 'rattle'; p: V3 }
@@ -94,7 +118,7 @@ export type Ev =
   | { t: 'step'; id: number; p: V3; k: number }
   | { t: 'say'; id: number; text: string };
 
-export type How = GunId | 'blast' | 'fall' | 'knife' | 'bled';
+export type How = GunId | 'blast' | 'fall' | 'knife' | 'boot' | 'bled';
 export type What = 'charge' | 'lance' | 'pop' | 'eye' | 'gas' | 'snag' | 'trap' | 'jam' | 'cover' | 'frag' | 'stun' | 'puck' | 'barb' | 'cam';
 /** v: still flying, this fast */
 export interface Thing { n: number; what: What; id: number; team: 0 | 1; p: V3; t: number; panel?: Panel; u?: number; vv?: number; q?: V3; v?: V3; beat?: number }
@@ -129,6 +153,13 @@ export class Match {
   readonly emit: (e: Ev) => void;
   readonly rnd: () => number;
   skill: number;
+  readonly mode: Mode;
+  /** hold: which wave it is, and how many of them are still to come or still up. scrap: kills to win */
+  wave = 0; left = 0; goal = 30;
+  /** how long this wave has been coming */
+  waveT = 0;
+  picks: Pick[] = [];
+  private pickT = 6;
 
   /** this is a guest's copy: it shows what the host says and asks for everything else (online.ts) */
   ask: ((m: Req) => void) | null = null;
@@ -137,10 +168,11 @@ export class Match {
   /** where everybody was, for the last second: a guest's shot is judged by what they saw when they took it */
   private was: { t: number; p: { x: number; y: number; z: number; h: number; lean: number; yaw: number }[] }[] = [];
 
-  constructor(s: Space, emit: (e: Ev) => void, o: { skill?: number; seed?: number; nav?: Nav } = {}) {
+  constructor(s: Space, emit: (e: Ev) => void, o: { skill?: number; seed?: number; nav?: Nav; mode?: Mode } = {}) {
     this.s = s;
     this.emit = emit;
     this.skill = o.skill ?? 0.5;
+    this.mode = o.mode ?? 'siege';
     let a = (o.seed ?? 1) >>> 0;
     this.rnd = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
     this.nav = o.nav ?? new Nav(s, s.b.spawns.map((p) => ({ x: p.x, y: 0, z: p.z })));
@@ -150,13 +182,13 @@ export class Match {
   add(name: string, team: 0 | 1, bot = false): Actor {
     const a: Actor = {
       id: this.actors.length, name: name || NAMES[this.actors.length % NAMES.length], bot, team, who: 'dace', guns: ['carbine', 'pistol'], held: 0, ammo: [], hp: 0, alive: false,
-      b: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, h: STAND, grounded: true }, yaw: 0, pitch: 0, crouch: false, aim: false, run: false, lean: 0, cool: 0, reload: 0, kick: { up: 0, side: 0 }, tool: 0, gad: 'stun', gads: 0, steel: 0, down: 0, downBy: -1, downs: 0, rope: null, rover: null, away: false, hurtBy: [], job: null, stagger: 0, blind: 0, kills: 0, deaths: 0, points: 0,
+      b: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, h: STAND, grounded: true }, yaw: 0, pitch: 0, crouch: false, aim: false, run: false, lean: 0, cool: 0, reload: 0, kick: { up: 0, side: 0 }, tool: 0, gad: 'stun', gads: 0, steel: 0, down: 0, downBy: -1, downs: 0, rope: null, rover: null, away: false, hurtBy: [], job: null, stagger: 0, blind: 0, kills: 0, deaths: 0, points: 0, streak: 0, back: 0, rage: 0, fleet: 0, sight: 0, boss: false, calm: 9,
     };
     this.actors.push(a);
     if (bot) this.minds.set(a.id, new Mind(this, a));
     return a;
   }
-  fill(size: number) { for (const t of [0, 1] as const) while (this.actors.filter((a) => a.team === t).length < size) this.add('', t, true); }
+  fill(size: number) { this.goal = size * 6; for (const t of [0, 1] as const) while (this.actors.filter((a) => a.team === t).length < (this.mode === 'hold' && t ? 7 : size)) this.add('', t, true); }
   attacks(a: Actor) { return a.team === this.atk; }
   /** on their feet */
   up(a: Actor) { return a.alive && a.down <= 0; }
@@ -171,8 +203,9 @@ export class Match {
   start() { this.newRound(); }
 
   private newRound() {
+    if (this.mode === 'hold' && this.wave > 0) return this.newWave();
     this.round++;
-    this.atk = (this.round % 2 === 1 ? 0 : 1) as 0 | 1;
+    this.atk = (this.mode === 'hold' ? 1 : this.mode === 'scrap' ? 0 : this.round % 2 === 1 ? 0 : 1) as 0 | 1;
     this.site = this.s.b.sites[Math.floor(this.rnd() * this.s.b.sites.length)];
     this.lay();
     this.focus = this.rnd() < 0.5 ? 0 : 1;
@@ -187,12 +220,94 @@ export class Match {
         this.spawn(a);
       }
     }
+    if (this.mode === 'hold') { this.wave = 1; this.muster(); }
     this.to('ready');
+  }
+
+  // ------------------------------------------------------------------ wave after wave
+  /** the next of them: whoever fell is back, everybody is patched up and has their kit again, and the walls are as they are */
+  private newWave() {
+    this.wave++;
+    this.things = this.things.filter((t) => { if (t.team !== this.atk) return true; this.emit({ t: 'thing', what: 'gone', n: t.n, p: t.p, id: t.id }); return false; });
+    if (this.drill.on >= 0) { this.drill = { on: -1, by: -1, side: 0 }; this.emit({ t: 'drill', on: -1, by: -1, side: 0 }); }
+    for (const a of this.actors) if (a.team !== this.atk) {
+      this.score_(a.id, 'wave');
+      if (!a.alive || a.down > 0) this.spawn(a);
+      else { a.hp = 100; this.kit(a); this.emit({ t: 'who', id: a.id, name: a.name, bot: a.bot, who: a.who, guns: [...a.guns] }); this.emit({ t: 'hurt', id: a.id, by: a.id, dmg: 0, part: 'chest', from: { x: a.b.x, y: a.b.y, z: a.b.z }, hp: 100 }); if (a.bot) this.minds.get(a.id)?.reset(); }
+    }
+    this.muster();
+    this.to('prep');
+  }
+  /** how many are coming, and all of them off the field until they do */
+  private muster() {
+    this.waveT = 0;
+    this.left = 4 + Math.round(this.wave * 1.6) + Math.round(this.actors.filter((a) => a.team !== this.atk && !a.bot).length * (1 + this.wave * 0.4));
+    for (const a of this.actors) if (a.team === this.atk) { this.off(a); this.emit({ t: 'off', id: a.id }); }
+  }
+  private readonly lost = new Map<number, { p: V3; t: number }>();
+  /** not in it just now, and nowhere to be seen */
+  private off(a: Actor) { Object.assign(a, { alive: false, down: 0, rope: null, back: 0, boss: false, job: null }); Object.assign(a.b, { x: -12, y: 0, z: -16, vx: 0, vy: 0, vz: 0 }); }
+  /** those of the wave still to come, let in one after another; every third wave ends with somebody very large */
+  private reinforce(dt: number) {
+    this.waveT += dt;
+    // (one who has got themselves lost comes in again somewhere else)
+    if (this.waveT > 40) for (const a of this.actors) if (a.team === this.atk && a.alive && a.bot) { const at = this.lost.get(a.id); if (!at || dist(at.p, a.b) > 2.5 || a.calm < 1) this.lost.set(a.id, { p: { x: a.b.x, y: a.b.y, z: a.b.z }, t: this.time }); else if (this.time - at.t > 16) { this.lost.delete(a.id); const h = this.haven(a); a.rope = null; Object.assign(a.b, h, { vx: 0, vy: 0, vz: 0, grounded: true }); this.minds.get(a.id)?.reset(); } }
+    if ((this.pickT -= dt) > 0) return;
+    this.pickT = Math.max(0.7, 2.4 - this.wave * 0.16);
+    const up = this.actors.filter((a) => a.team === this.atk && a.alive).length, a = this.actors.find((q) => q.team === this.atk && !q.alive);
+    if (!a || up >= Math.min(7, 2 + this.wave) || this.left <= up) return;
+    const pool = PEOPLE.filter((p) => p.side === 'in');
+    a.boss = this.wave % 3 === 0 && this.left === up + 1 && !this.actors.some((q) => q.boss && q.alive);
+    a.who = a.boss ? 'holt' : pool[Math.floor(this.rnd() * pool.length)].id;
+    this.spawn(a);
+  }
+
+  // ------------------------------------------------------------------ straight back in
+  /** somewhere to come back to: indoors or out, and not where anybody on the other side can see */
+  private haven(a: Actor): V3 {
+    let best: V3 = { x: a.b.x, y: 0, z: a.b.z }, bs = -1e9;
+    const foes = this.actors.filter((q) => q.team !== a.team && q.alive), pals = this.actors.filter((q) => q !== a && q.team === a.team && q.alive), N = this.nav.nodes;
+    for (let k = 0; k < 26; k++) {
+      const n = N[Math.floor(this.rnd() * N.length)];
+      if (n.low || this.blocked(n) || !n.next.length) continue;
+      const e = { x: n.x, y: n.y + 1.5, z: n.z }, near = Math.min(20, ...foes.map((q) => dist(q.b, n))), seen = foes.some((q) => dist(q.b, n) < 22 && this.s.sees(this.eye(q), e));
+      const s = Math.min(near, 9) - (seen ? 14 : 0) + (roomAt(this.s.b.rooms, n.x, n.y, n.z) ? 5 : 0) - Math.min(12, ...pals.map((q) => dist(q.b, n))) * 0.25 + this.rnd() * 2;
+      if (s > bs) { bs = s; best = { x: n.x, y: n.y, z: n.z }; }
+    }
+    return best;
+  }
+  /** power-ups turn up about the place, and whoever walks into one has it */
+  private treats(dt: number) {
+    if ((this.pickT -= dt) <= 0) {
+      this.pickT = 7;
+      if (this.picks.length < 5) {
+        const rooms = this.nav.nodes.filter((n) => !n.low && roomAt(this.s.b.rooms, n.x, n.y, n.z) && !this.blocked(n) && !this.picks.some((q) => dist(q.p, n) < 6)), n = rooms[Math.floor(this.rnd() * rooms.length)], kinds = (Object.keys(BOOSTS) as Boost[]).filter((k) => !this.picks.some((q) => q.kind === k));
+        if (n) { const q = { n: this.nextThing++, kind: kinds[Math.floor(this.rnd() * kinds.length)], p: { x: n.x, y: n.y, z: n.z } }; this.picks.push(q); this.emit({ t: 'boost', n: q.n, kind: q.kind, p: q.p, id: -1 }); }
+      }
+    }
+    this.grab();
+  }
+  private grab() {
+    for (const q of [...this.picks]) for (const a of this.actors) {
+      if (!a.alive || a.down > 0 || (this.mode === 'hold' && a.team === this.atk) || Math.abs(a.b.y - q.p.y) > 1 || Math.hypot(a.b.x - q.p.x, a.b.z - q.p.z) > 0.85) continue;
+      this.picks.splice(this.picks.indexOf(q), 1);
+      this.give(a, q.kind);
+      this.emit({ t: 'boost', n: q.n, kind: q.kind, p: q.p, id: a.id });
+      this.score_(a.id, 'boost');
+      break;
+    }
+  }
+  private give(a: Actor, k: Boost) {
+    if (k === 'rage' || k === 'fleet' || k === 'sight') a[k] = BOOSTS[k].secs;
+    else if (k === 'plate') a.hp = Math.min(200, a.hp + 100);
+    else { a.gad = person(a.who).side === 'in' ? 'frag' : 'frag2'; a.gads = 4; }
   }
 
   /** the building as a round finds it: the safes where they stand, its own cameras up, and nothing of anybody's in it */
   private lay() {
-    this.safes = this.site.spots.map(([x, y, z]) => ({ x, y, z }));
+    this.safes = this.mode === 'scrap' ? [] : this.site.spots.map(([x, y, z]) => ({ x, y, z }));
+    this.picks = [];
+    this.pickT = this.mode === 'scrap' ? 3 : 0;
     this.drill = { on: -1, by: -1, side: 0 };
     this.found = false;
     this.things = [];
@@ -210,11 +325,13 @@ export class Match {
     a.tool = p.count;
     a.gads = GADS[a.gad].count;
     a.steel = side === 'hold' ? (p.id === 'mott' ? 5 : 2) : 0;
-    a.rover = side === 'in' ? { b: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, h: 0.17, grounded: true, r: 0.13, tiny: true }, yaw: 0, pitch: 0, on: false, left: 2 } : null;
+    a.rover = side === 'in' && this.mode === 'siege' ? { b: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, h: 0.17, grounded: true, r: 0.13, tiny: true }, yaw: 0, pitch: 0, on: false, left: 2 } : null;
     a.ammo = a.guns.map((g) => ({ mag: GUNS[g].mag + 1, spare: GUNS[g].spare }));
   }
   private fresh(a: Actor) {
-    Object.assign(a, { hp: 100, alive: true, pitch: 0, crouch: false, aim: false, run: false, lean: 0, cool: 0, reload: 0, down: 0, downBy: -1, downs: 0, rope: null, away: false, hurtBy: [], job: null, stagger: 0, blind: 0, held: 0, kick: { up: 0, side: 0 } });
+    Object.assign(a, { hp: 100, alive: true, pitch: 0, crouch: false, aim: false, run: false, lean: 0, cool: 0, reload: 0, down: 0, downBy: -1, downs: 0, rope: null, away: false, hurtBy: [], job: null, stagger: 0, blind: 0, held: 0, streak: 0, back: 0, rage: 0, fleet: 0, sight: 0, kick: { up: 0, side: 0 } });
+    if (a.boss) a.hp = 300 + this.wave * 45;
+    else if (this.mode === 'hold' && a.team === this.atk) a.hp = Math.min(110, 58 + this.wave * 7);
     this.kit(a);
   }
 
@@ -222,10 +339,11 @@ export class Match {
     const p = person(a.who), mates = this.actors.filter((q) => q.team === a.team), k = mates.indexOf(a);
     if (a.bot || !p.guns.includes(a.guns[0])) a.guns = [p.guns[a.bot ? Math.floor(this.rnd() * p.guns.length) : 0], 'pistol'];
     let x: number, y = 0, z: number;
-    if (this.attacks(a)) {
-      const w = this.s.b.spawns[(this.round + (k > 2 ? 1 : 0)) % this.s.b.spawns.length];
-      x = w.x + Math.cos(w.yaw) * (k - 2) * 1.1;
-      z = w.z + Math.sin(w.yaw) * (k - 2) * 1.1;
+    if (this.mode === 'scrap') { const h = this.haven(a); x = h.x; y = h.y; z = h.z; a.yaw = this.rnd() * 6.28; }
+    else if (this.attacks(a)) {
+      const w = this.s.b.spawns[(this.mode === 'hold' ? Math.floor(this.rnd() * 3) : this.round + (k > 2 ? 1 : 0)) % this.s.b.spawns.length];
+      x = w.x + Math.cos(w.yaw) * ((k % 5) - 2) * 1.1;
+      z = w.z + Math.sin(w.yaw) * ((k % 5) - 2) * 1.1;
       a.yaw = w.yaw;
     } else {
       const c = this.safes[k % 2], n = this.nav.nodes.filter((q) => !q.low && Math.abs(q.y - c.y) < 0.3 && Math.hypot(q.x - c.x, q.z - c.z) < 3.4 && Math.hypot(q.x - c.x, q.z - c.z) > 0.8 && this.inSite(q)), s = n[Math.floor(this.rnd() * n.length)] ?? this.nav.nearest(c)!;
@@ -238,16 +356,18 @@ export class Match {
     this.fresh(a);
     Object.assign(a.b, { x, y, z, vx: 0, vy: 0, vz: 0, h: STAND, grounded: true });
     this.minds.get(a.id)?.reset();
-    this.emit({ t: 'spawn', id: a.id, x, y, z, yaw: a.yaw, who: a.who, guns: [...a.guns] });
+    this.emit({ t: 'spawn', id: a.id, x, y, z, yaw: a.yaw, who: a.who, guns: [...a.guns], boss: a.boss, hp: a.hp });
   }
 
   private to(phase: Phase, won?: 0 | 1, why?: string) {
     this.phase = phase;
-    this.clock = phase === 'over' ? 0 : TIME[phase as keyof typeof TIME];
-    this.emit({ t: 'phase', phase, secs: this.clock, round: this.round, score: [...this.score], atk: this.atk, site: this.site.name, won, why });
+    this.clock = phase === 'over' ? 0 : this.mode === 'scrap' && phase === 'live' ? 300 : this.mode === 'hold' && phase === 'prep' ? (this.wave > 1 ? 20 : 30) : this.mode === 'hold' && phase === 'after' ? 4 : TIME[phase as keyof typeof TIME];
+    this.emit({ t: 'phase', phase, secs: this.clock, round: this.round, score: [...this.score], atk: this.atk, site: this.site.name, won, why, wave: this.wave });
   }
   /** go on now: nobody is waiting for anything */
-  skip() { if (this.phase === 'ready' && this.clock > 0.6) this.clock = 0.6; }
+  skip() { if ((this.phase === 'ready' || (this.phase === 'prep' && this.mode === 'hold')) && this.clock > 0.6) this.clock = 0.6; }
+  /** the most people who can be in it: in a hold they are all on the one side */
+  get room() { return this.mode === 'hold' ? this.actors.filter((a) => a.team === 0).length : this.actors.length; }
   score_(id: number, what: keyof typeof WORTH, of?: string) {
     const a = this.actors[id];
     if (!a || this.ask) return;
@@ -256,11 +376,15 @@ export class Match {
   }
   private win(team: 0 | 1, why: string) {
     if (this.phase !== 'live' && this.phase !== 'prep') return;
+    if (this.mode === 'scrap') return this.to('over', team, why);
+    if (this.mode === 'hold') return team === this.atk || this.wave >= WAVES ? this.to('over', team, team === this.atk ? why : 'All ten waves held') : this.to('after', team, `Wave ${this.wave} held`);
     this.score[team]++;
     this.to(this.score[team] >= WIN ? 'over' : 'after', team, why);
   }
 
   inSite(p: V3) { const r = roomAt(this.s.b.rooms, p.x, p.y, p.z); return !!r && this.site.rooms.includes(r.name); }
+  /** how long the going in has been on. (a wave does not stand about) */
+  spent() { return TIME.live - this.clock + (this.mode === 'hold' ? 70 : 0); }
   active(a: Actor) { return this.up(a) && (this.phase === 'live' || (this.phase === 'prep' && !this.attacks(a))); }
 
   // ------------------------------------------------------------------ the clock
@@ -275,6 +399,7 @@ export class Match {
     if (me.reload > 0 && (me.reload -= dt) <= 0) this.loaded(me);
     if (me.job && !this.jobOk(me)) me.job = null;
     me.blind = Math.max(0, me.blind - dt);
+    for (const a of this.actors) { if (!a.alive) a.back -= dt; for (const k of ['rage', 'fleet', 'sight'] as const) if (a[k] > 0) a[k] = Math.max(0, a[k] - dt); }
     for (const a of this.actors) if (a.down > 0) a.down = Math.max(0.01, a.down - dt);
     for (const t of this.things) { t.t += dt; if (t.v) this.fly(t, dt); }
     if (me.rover?.on) this.roll(me, 0, 0, dt);
@@ -285,16 +410,17 @@ export class Match {
     const A = this.actors;
     switch (e.t) {
       case 'phase':
-        Object.assign(this, { phase: e.phase, clock: e.secs, round: e.round, score: [...e.score], atk: e.atk });
+        Object.assign(this, { phase: e.phase, clock: e.secs, round: e.round, score: [...e.score], atk: e.atk, wave: e.wave ?? 0 });
         this.site = this.s.b.sites.find((q) => q.name === e.site) ?? this.s.b.sites[0];
         // (or they have come in half way through: the safes stand where they stand)
-        if (e.phase === 'ready' || !this.safes.length) this.lay();
+        if (e.phase === 'ready' || !this.things.length) this.lay();
         if (e.phase === 'live') this.found = true;
         break;
       case 'spawn': {
         const a = A[e.id];
-        Object.assign(a, { who: e.who, guns: e.guns, yaw: e.yaw });
+        Object.assign(a, { who: e.who, guns: e.guns, yaw: e.yaw, boss: !!e.boss });
         this.fresh(a);
+        a.hp = e.hp ?? 100;
         Object.assign(a.b, { x: e.x, y: e.y, z: e.z, vx: 0, vy: 0, vz: 0, h: STAND, grounded: true });
         break;
       }
@@ -312,19 +438,23 @@ export class Match {
         break;
       case 'drill': this.drill = { on: e.on, by: e.by, side: e.side }; if (e.on >= 0) { this.clock = DRILL; this.found = true; } break;
       case 'found': this.found = true; break;
+      case 'boost': if (e.id < 0) this.picks.push({ n: e.n, kind: e.kind, p: e.p }); else { this.picks = this.picks.filter((q) => q.n !== e.n); this.give(A[e.id], e.kind); } break;
+      case 'off': this.off(A[e.id]); break;
+      case 'tally': this.score = [...e.score]; this.left = e.left; break;
       case 'rover': { const v = A[e.id].rover; if (!v) break; v.on = e.on; v.left = e.left; if (e.on) { Object.assign(v.b, e.p, { vx: 0, vy: 0, vz: 0 }); v.yaw = e.yaw; } break; }
       case 'blind': A[e.id].blind = Math.max(A[e.id].blind, e.secs); break;
       case 'score': A[e.id].points += WORTH[e.what]; break;
       case 'down': { const f = A[e.id]; Object.assign(f, { hp: 0, down: BLEED, downBy: e.by, job: null, rope: null, aim: false, reload: 0 }); f.downs++; break; }
       case 'up': { const f = A[e.id]; f.down = 0; f.hp = e.hp; break; }
       case 'hurt': A[e.id].hp = e.hp; if (e.dmg > 0) A[e.id].stagger = Math.max(A[e.id].stagger, 0.12); break;
-      case 'die': { const f = A[e.id], by = A[e.by]; f.hp = 0; f.alive = false; f.down = 0; f.rope = null; f.job = null; f.deaths++; if (by && by !== f) by.kills++; break; }
+      case 'die': { const f = A[e.id], by = A[e.by]; f.hp = 0; f.alive = false; f.down = 0; f.rope = null; f.job = null; f.deaths++; f.streak = 0; f.back = BACK; if (by && by !== f) { by.kills++; by.streak++; this.scavenge(by); } break; }
     }
   }
 
   // ------------------------------------------------------------------ the host's side of a guest
   /** a person sits down where a bot was (or stood: whoever it is stays where they are) */
   seat(name: string, team: 0 | 1 | -1 = -1): Actor | null {
+    if (this.mode === 'hold') team = 0;
     const free = this.actors.filter((a) => a.bot && (team < 0 || a.team === team)).sort((p, q) => Number(q.alive) - Number(p.alive) || p.down - q.down);
     const a = free[0];
     if (!a) return null;
@@ -352,7 +482,7 @@ export class Match {
   rename(a: Actor, name: string) { a.name = name; this.emit({ t: 'who', id: a.id, name, bot: a.bot, who: a.who, guns: [...a.guns] }); }
   pick(a: Actor, who: string, guns: [GunId, GunId], gad?: Gad) {
     const p = person(who);
-    if (this.phase !== 'ready' || p.side !== (this.attacks(a) ? 'in' : 'hold')) return;
+    if ((this.phase !== 'ready' && !(this.mode === 'scrap' && !a.alive)) || p.side !== (this.attacks(a) ? 'in' : 'hold')) return;
     a.who = p.id;
     a.guns = [p.guns.includes(guns[0]) ? guns[0] : p.guns[0], 'pistol'];
     if (gad && GADS[gad]?.side === p.side) a.gad = gad;
@@ -407,7 +537,7 @@ export class Match {
   /** the same people, from nil-nil */
   again() {
     this.score = [0, 0];
-    this.round = 0;
+    this.round = this.wave = 0;
     for (const a of this.actors) a.kills = a.deaths = a.points = 0;
     this.newRound();
   }
@@ -419,15 +549,22 @@ export class Match {
     this.clock -= dt;
     this.nav.work(5);
     if (this.clock <= 0) {
-      if (this.phase === 'ready') this.to('prep');
+      if (this.phase === 'ready') this.to(this.mode === 'scrap' ? 'live' : 'prep');
       else if (this.phase === 'prep') this.to('live');
+      else if (this.phase === 'live' && this.mode === 'scrap') this.win(this.score[0] >= this.score[1] ? 0 : 1, this.score[0] === this.score[1] ? 'All square, and you had the last word' : 'Time');
       else if (this.phase === 'live' && this.drill.on >= 0) this.win(this.atk, 'The drill is through');
       // (hands on a safe as the clock runs out: it waits for them)
+      else if (this.phase === 'live' && this.mode === 'hold') this.clock = 60; // (a wave is over when there is nobody left in it)
       else if (this.phase === 'live' && !this.actors.some((a) => a.job?.what.startsWith('set'))) this.win((1 - this.atk) as 0 | 1, 'Out of time');
       else if (this.phase === 'after') this.newRound();
     }
+    if (this.phase === 'live') { if (this.mode === 'scrap') this.treats(dt); else if (this.mode === 'hold') { this.reinforce(dt); this.grab(); } }
     for (const a of this.actors) {
-      if (!a.alive) continue;
+      if (!a.alive) { if (this.mode === 'scrap' && this.phase === 'live' && (a.back -= dt) <= 0) this.spawn(a); continue; }
+      for (const k of ['rage', 'fleet', 'sight'] as const) if (a[k] > 0) a[k] = Math.max(0, a[k] - dt);
+      // (straight back in, or wave after wave: five seconds out of it and they start to mend)
+      a.calm += dt;
+      if (this.mode !== 'siege' && a.calm > 5 && a.down <= 0 && a.hp < 100 && !(this.mode === 'hold' && a.team === this.atk)) a.hp = Math.min(100, a.hp + dt * 24);
       a.cool = Math.max(0, a.cool - dt);
       a.stagger = Math.max(0, a.stagger - dt);
       a.blind = Math.max(0, a.blind - dt);
@@ -470,13 +607,16 @@ export class Match {
         if (!this.found && this.safes.some((c) => { const x = c.x - o.x, y = c.y + 0.5 - o.y, z = c.z - o.z, l = Math.hypot(x, y, z); if (l > 9 || (x * d.x + z * d.z) / l < 0.6) return false; const h = this.s.ray(o, { x: x / l, y: y / l, z: z / l }, l); return !h || (h.what === 'box' && h.box.n === 0); })) this.find(a);
       }
       if (prep || !this.up(a)) continue;
+      // (the last few of a wave have nowhere left to hide)
+      if (this.mode === 'hold' && a.team !== this.atk && this.left <= 3) for (const f of this.actors) if (f.team === this.atk && this.up(f)) seen[a.team].add(f.id);
+      if (a.sight > 0) for (const f of this.actors) if (this.up(f) && f.team !== a.team && dist(f.b, a.b) < 30) seen[a.team].add(f.id);
       const k = person(a.who).tool;
       if (k === 'listen' && Math.hypot(a.b.vx, a.b.vz) < 0.5) for (const f of this.actors) if (this.up(f) && f.team !== a.team && dist(f.b, a.b) < 9 && Math.hypot(f.b.vx, f.b.vz) > (f.crouch ? 9 : 1.6)) seen[a.team].add(f.id);
       if (k === 'pulse' && (a.bot ? !this.minds.get(a.id)?.busy && Math.hypot(a.b.vx, a.b.vz) < 0.3 : a.job && ['tool', 'busy'].includes(a.job.what))) {
         const d = Match.dir(a.yaw, 0);
         for (const f of this.actors) if (f.alive && f.team !== a.team) { const x = f.b.x - a.b.x, z = f.b.z - a.b.z, l = Math.hypot(x, z); if (l < 12 && Math.abs(f.b.y - a.b.y) < 5 && (x * d.x + z * d.z) / (l || 1) > 0.5) seen[a.team].add(f.id); }
       }
-      if (!this.found && this.attacks(a) && this.inSite(a.b)) this.find(a);
+      if (!this.found && this.mode === 'siege' && this.attacks(a) && this.inSite(a.b)) this.find(a);
     }
     for (const t of [0, 1] as const) if (seen[t].size) {
       this.emit({ t: 'seen', team: t, ids: [...seen[t]] });
@@ -633,8 +773,10 @@ export class Match {
 
   /** where a ray meets a body, if it does */
   private body(f: Actor, o: V3, d: V3, t0: number, t1: number): { t: number; part: Part } | null {
-    const e = this.eye(f), k = f.b.h / STAND;
+    const G = f.boss ? 1.35 : 1, e = this.eye(f), k = (f.b.h / STAND) * G;
+    if (f.boss) e.y = f.b.y + (e.y - f.b.y) * G;
     const ball = (c: V3, r: number) => {
+      r *= G;
       const x = o.x - c.x, y = o.y - c.y, z = o.z - c.z, b = x * d.x + y * d.y + z * d.z, q = b * b - (x * x + y * y + z * z - r * r);
       if (q < 0) return null;
       const t = -b - Math.sqrt(q);
@@ -666,7 +808,7 @@ export class Match {
     if (!f.alive || this.phase === 'after' || this.phase === 'over' || (this.phase !== 'live' && gun !== 'fall') || this.phase === 'ready') return;
     // (a bot does less than a person would: a fight among them lasts, and whoever is playing turns it)
     const kind = !by?.bot ? 1 : f.bot ? 0.46 : 0.5 + 0.4 * this.skill;
-    const n = Math.round(dmg * kind * (part === 'head' ? 1 : person(f.who).soak));
+    const n = Math.round(dmg * kind * (by && by.rage > 0 ? 2 : 1) * (this.mode === 'scrap' && by?.bot ? 1.25 : 1) * (this.mode === 'hold' && by?.team === this.atk ? 0.32 + this.wave * 0.05 : 1) * (part === 'head' ? 1 : person(f.who).soak));
     if (n <= 0) return;
     if (by && by !== f && !f.hurtBy.includes(by.id)) f.hurtBy.push(by.id);
     if (f.down > 0) {
@@ -676,6 +818,7 @@ export class Match {
       return;
     }
     f.hp -= n;
+    f.calm = 0;
     if (f.hp > 0) {
       f.stagger = Math.max(f.stagger, 0.12);
       this.emit({ t: 'hurt', id: f.id, by: by?.id ?? -1, dmg: n, part, from: by ? this.eye(by) : { x: f.b.x - d.x, y: f.b.y, z: f.b.z - d.z }, hp: f.hp });
@@ -683,7 +826,7 @@ export class Match {
       return;
     }
     // a round to the head that finishes it finishes it, and so does going down for the third time. Anything else puts them on the floor
-    if ((part === 'head' && by) || f.downs >= 2 || (gun === 'blast' && f.hp < -60)) return this.die(f, by, gun, part, d, through);
+    if ((part === 'head' && by) || this.mode === 'scrap' || (this.mode === 'hold' && f.team === this.atk) || f.downs >= 2 || (gun === 'blast' && f.hp < -60)) return this.die(f, by, gun, part, d, through);
     Object.assign(f, { hp: 0, down: BLEED, downBy: by?.id ?? -1, job: null, rope: null, aim: false, reload: 0, away: false });
     f.downs++;
     this.emit({ t: 'down', id: f.id, by: by?.id ?? -1, gun, part });
@@ -695,21 +838,40 @@ export class Match {
     const was = f.down !== 0 || gun === 'bled', first = this.actors[f.downBy];
     Object.assign(f, { hp: 0, alive: false, down: 0, job: null, rope: null, away: false });
     f.deaths++;
+    if (this.mode === 'hold' && f.team === this.atk) {
+      this.left--;
+      if ((f.boss || this.rnd() < 0.17) && this.picks.length < 6 && f.b.y > -5) { const K = Object.keys(BOOSTS) as Boost[], q = { n: this.nextThing++, kind: K[Math.floor(this.rnd() * K.length)], p: { x: f.b.x, y: f.b.y, z: f.b.z } }; this.picks.push(q); this.emit({ t: 'boost', n: q.n, kind: q.kind, p: q.p, id: -1 }); }
+    }
     if (by && by !== f) {
       by.kills++;
+      by.streak++;
+      this.scavenge(by);
       this.score_(by.id, 'kill', f.name);
+      if (this.mode !== 'siege' && [3, 5, 8, 12].includes(by.streak)) this.reward(by);
       if (part === 'head' && !was) this.score_(by.id, 'head');
       if (through) this.score_(by.id, 'wall');
     }
     for (const i of f.hurtBy) if (i !== by?.id && this.actors[i].team !== f.team) this.score_(i, 'assist', f.name);
     void first;
+    f.back = BACK + (f.bot ? this.rnd() * 1.5 : 0);
     this.emit({ t: 'die', id: f.id, by: by?.id ?? -1, gun, part, dir: d, through });
     this.count();
+  }
+  /** half a magazine off whoever they stopped */
+  private scavenge(a: Actor) { const g = a.ammo[0], q = GUNS[a.guns[0]]; if (this.mode !== 'siege' && g) g.spare = Math.min(q.spare, g.spare + Math.ceil(q.mag / 2)); }
+  /** on a run: three without going down shows the others, five hits twice as hard, eight does both and mends them */
+  private reward(a: Actor) {
+    const n = a.streak;
+    this.emit({ t: 'streak', id: a.id, n });
+    this.score_(a.id, 'streak');
+    for (const k of n === 3 ? (['sight'] as const) : n === 5 ? (['rage'] as const) : (['sight', 'rage', 'fleet', 'plate'] as const)) { this.give(a, k); this.emit({ t: 'boost', n: -1, kind: k, p: { x: a.b.x, y: a.b.y, z: a.b.z }, id: a.id }); }
   }
   /** back on their feet */
   raise(f: Actor, by: Actor) {
     f.down = 0;
     f.hp = 45;
+    f.job = null; // (their hand comes off the wound: left there, a bot stood holding it for the rest of the round)
+    f.calm = 0;
     f.hurtBy = [];
     this.emit({ t: 'up', id: f.id, by: by.id, hp: f.hp });
     this.score_(by.id, 'raise', f.name);
@@ -718,6 +880,19 @@ export class Match {
   /** a side with nobody left standing has lost, but a drill that is running still has to be stopped */
   private count() {
     if (this.phase !== 'live') return;
+    if (this.mode === 'scrap') {
+      this.score = [0, 1].map((t) => this.actors.filter((a) => a.team !== t).reduce((n, a) => n + a.deaths, 0)) as [number, number];
+      this.emit({ t: 'tally', score: [...this.score], left: 0 });
+      const w = this.score.findIndex((n) => n >= this.goal);
+      if (w >= 0) this.win(w as 0 | 1, `First to ${this.goal}`);
+      return;
+    }
+    if (this.mode === 'hold') {
+      this.emit({ t: 'tally', score: [...this.score], left: this.left });
+      if (this.left <= 0) return this.win((1 - this.atk) as 0 | 1, '');
+      if (!this.actors.some((a) => a.team !== this.atk && this.up(a))) this.win(this.atk, `You held out until wave ${this.wave}`);
+      return;
+    }
     const left = (t: 0 | 1) => this.actors.some((a) => a.team === t && this.up(a)), hold = (1 - this.atk) as 0 | 1;
     if (!left(hold)) this.win(this.atk, 'Nobody left inside');
     else if (!left(this.atk) && this.drill.on < 0) this.win(hold, 'Nobody left to break in');
@@ -740,6 +915,7 @@ export class Match {
     a.cool = 0.75;
     a.reload = 0;
     if (this.ask) { this.ask({ t: 'knife', yaw: a.yaw, pitch: a.pitch }); return true; }
+    if (this.boot(a)) return true;
     const e = this.eye(a), d = Match.dir(a.yaw, a.pitch), h = this.s.ray(e, d, 1.45), far = h?.t ?? 1.45;
     const p = { x: e.x + d.x * far, y: e.y + d.y * far, z: e.z + d.z * far };
     this.emit({ t: 'knife', id: a.id, p });
@@ -757,6 +933,30 @@ export class Match {
     return true;
   }
 
+  /** the same at a run is a boot: through boards, through a wall, and into whoever is on the other side */
+  private boot(a: Actor): boolean {
+    if (!a.b.grounded || a.crouch || Math.hypot(a.b.vx, a.b.vz) < 3.4) return false;
+    const d = Match.dir(a.yaw, 0), o = { x: a.b.x, y: a.b.y + 0.85, z: a.b.z }, h = this.s.ray(o, d, 1.9);
+    a.cool = 0.95;
+    const p = { x: o.x + d.x * (h?.t ?? 1.6), y: o.y, z: o.z + d.z * (h?.t ?? 1.6) };
+    this.emit({ t: 'kick', id: a.id, p });
+    this.noise(a.b, 26, a.id);
+    let hit = false;
+    if (h?.what === 'plank') { h.boards.up = 0; this.emit({ t: 'boards', i: h.boards.o.id, up: 0, by: a.id }); hit = true; }
+    else if (h?.what === 'panel' && h.hit.panel.kind === 'soft' && !(h.hit.panel.steel && this.sheeted(h.hit.panel, h.hit.u))) { const w = h.hit.panel; this.blow(w, h.hit.u, w.v0 + 0.95, 0.72, ALL); hit = true; }
+    for (const f of this.actors) {
+      if (!f.alive || f.team === a.team) continue;
+      const x = f.b.x - a.b.x, z = f.b.z - a.b.z, l = Math.hypot(x, z);
+      if (l > 2.3 || Math.abs(f.b.y - a.b.y) > 1 || (x * d.x + z * d.z) / (l || 1) < 0.55) continue;
+      if (!hit && !this.s.sees(o, { x: f.b.x, y: f.b.y + 0.9, z: f.b.z })) continue;
+      this.hurt(f, a, 95, 'chest', { x: d.x, y: 0.35, z: d.z }, 'boot', hit);
+      f.stagger = Math.max(f.stagger, 1.1);
+      if (!f.boss) { f.b.vx = d.x * 5; f.b.vz = d.z * 5; }
+    }
+    if (hit) this.score_(a.id, 'kick');
+    return true;
+  }
+
   reload(a: Actor) {
     const g = this.gun(a), m = a.ammo[a.held];
     if (a.reload > 0 || a.away || !m.spare || m.mag > g.mag || (a.guns[a.held] === 'shotgun' && m.mag >= g.mag)) return;
@@ -767,7 +967,8 @@ export class Match {
     const g = this.gun(a), m = a.ammo[a.held], shells = a.guns[a.held] === 'shotgun';
     const n = Math.min(m.spare, shells ? 1 : g.mag + (m.mag ? 1 : 0) - m.mag);
     m.mag += n;
-    m.spare -= n;
+    // (a siege is over before a bot runs dry; a wave or a scrap is not)
+    if (!a.bot || this.mode === 'siege') m.spare -= n;
     a.reload = 0;
     if (shells && m.mag < g.mag && m.spare) a.reload = g.reload;
   }
@@ -1063,7 +1264,7 @@ export class Match {
   private stepT = new Map<number, number>();
   walk(a: Actor, wx: number, wz: number, dt: number) {
     const p = person(a.who), g = this.gun(a);
-    const top = (a.down > 0 ? 0.62 : a.crouch ? 1.5 : a.aim ? 1.8 : a.run ? 4.8 : 2.9) * p.speed * g.speed * (a.stagger > 0 ? 0.5 : 1) * (this.things.some((t) => t.what === 'barb' && t.team !== a.team && this.wired(a, t)) ? 0.33 : 1);
+    const top = (a.down > 0 ? 0.62 : a.crouch ? 1.5 : a.aim ? 1.8 : a.run ? 4.8 : 2.9) * p.speed * g.speed * (a.stagger > 0 ? 0.5 : 1) * (a.fleet > 0 ? 1.4 : 1) * (a.boss ? 0.62 : 1) * (this.things.some((t) => t.what === 'barb' && t.team !== a.team && this.wired(a, t)) ? 0.33 : 1);
     const l = Math.hypot(wx, wz) || 1, k = 1 - Math.exp(-dt * (a.b.grounded ? 11 : 1.5));
     a.b.vx += ((wx / Math.max(1, l)) * top - a.b.vx) * k;
     a.b.vz += ((wz / Math.max(1, l)) * top - a.b.vz) * k;

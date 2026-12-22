@@ -20,26 +20,40 @@ const volume = () => {
   t.unpackAlignment = 1;
   return t;
 };
-export const LIT = { shR: { value: volume() }, shG: { value: volume() }, shB: { value: volume() }, kpD: { value: volume() }, kpMap: { value: null as THREE.Texture | null }, kpMapK: { value: 1 }, kpGlowK: { value: 1 } };
+export const LIT = { shR: { value: volume() }, shG: { value: volume() }, shB: { value: volume() }, kpD: { value: volume() }, kpMap: { value: null as THREE.Texture | null }, kpMapK: { value: 1 }, kpGlowK: { value: 1 }, /** has the light changed at all since the building was whole? */ kpNew: { value: 0 } };
 /** the light as the building was first lit, to tell what has changed since */
 let first: Uint16Array | null = null;
 /** the light at the start of a round, still to hand when the walls go back up */
 export const restore = () => { if (first) setLight(first); };
 
-/** new light: twelve half floats a point, a colour's four together. begin: this is the building whole */
-export function setLight(h: Uint16Array, begin = false) {
+/** new light on its way in, and how much of it is worked out */
+let coming: { h: Uint16Array; q: number } | null = null;
+/** new light: twelve half floats a point, a colour's four together. begin: this is the building whole. slowly: a part of it
+ *  each time `lightWork` is called, and seen when all of it is there */
+export function setLight(h: Uint16Array, begin = false, slowly = false) {
   if (begin) first = h;
-  const d = LIT.kpD.value.image.data as unknown as Uint16Array, from = THREE.DataUtils.fromHalfFloat, to = THREE.DataUtils.toHalfFloat;
-  [LIT.shR, LIT.shG, LIT.shB].forEach((u, c) => {
-    const a = u.value.image.data as unknown as Uint16Array;
-    for (let q = 0; q < COUNT; q++) {
-      for (let k = 0; k < 4; k++) a[q * 4 + k] = h[q * 12 + c * 4 + k];
-      const v = h[q * 12 + c * 4], w = first ? first[q * 12 + c * 4] : v;
-      d[q * 4 + c] = v === w ? 0 : to(from(v) - from(w));
+  coming = { h, q: 0 };
+  if (!slowly) lightWork(COUNT);
+}
+export function lightWork(n = 3600) {
+  if (!coming) return;
+  const { h, q: from0 } = coming, to0 = Math.min(COUNT, from0 + n), from = THREE.DataUtils.fromHalfFloat, to = THREE.DataUtils.toHalfFloat, L = [LIT.shR, LIT.shG, LIT.shB];
+  const d = LIT.kpD.value.image.data as unknown as Uint16Array;
+  for (let c = 0; c < 3; c++) {
+    const a = L[c].value.image.data as unknown as Uint16Array;
+    for (let q = from0; q < to0; q++) {
+      const i = q * 12 + c * 4, o = q * 4;
+      a[o] = h[i]; a[o + 1] = h[i + 1]; a[o + 2] = h[i + 2]; a[o + 3] = h[i + 3];
+      const v = h[i], w = first ? first[i] : v;
+      d[o + c] = v === w ? 0 : to(from(v) - from(w));
     }
-    u.value.needsUpdate = true;
-  });
+  }
+  coming.q = to0;
+  if (to0 < COUNT) return;
+  LIT.kpNew.value = h === first ? 0 : 1;
+  for (const u of L) u.value.needsUpdate = true;
   LIT.kpD.value.needsUpdate = true;
+  coming = null;
 }
 /** how bright it is about a spot (for the eye to get used to) */
 export function level(x: number, y: number, z: number) {
@@ -50,7 +64,7 @@ export function level(x: number, y: number, z: number) {
 
 const VOL = /* glsl */ `
 uniform highp sampler3D shR, shG, shB, kpD;
-uniform sampler2D kpMap; uniform float kpMapK, kpGlowK;
+uniform sampler2D kpMap; uniform float kpMapK, kpGlowK, kpNew;
 vec3 kpAt( vec3 p ) { return ( ( p - vec3( ${G0.x}, ${G0.y}, ${G0.z} ) ) / ${GAP.toFixed(2)} + 0.5 ) / vec3( ${NX}.0, ${NY}.0, ${NZ}.0 ); }
 vec3 kpLight( vec3 p, vec3 n ) {
   vec3 q = kpAt( p + n * 0.2 );
@@ -112,7 +126,7 @@ export function light<T extends THREE.MeshStandardMaterial>(m: T, scan?: Scan): 
         kc = kc * kc * ( kc * 0.305306011 + 0.682171111 ) + kc * 0.012522878;
         diffuseColor.rgb *= kc / kM;
         // the same scan, far larger and turned: no two stretches of a wall are quite the same colour
-        float kvr = texture2D( kC, kuv.yx * 0.117 + 0.31 ).g * 0.6 + texture2D( kC, kuv * 0.043 + 0.77 ).g * 0.4;
+        float kvr = ${low ? 'texture2D( kC, kuv.yx * 0.083 + 0.31 ).g' : 'texture2D( kC, kuv.yx * 0.117 + 0.31 ).g * 0.6 + texture2D( kC, kuv * 0.043 + 0.77 ).g * 0.4'};
         diffuseColor.rgb *= 1.0 + kV.y * ( kvr * kvr / kM.g - 1.0 );
         // scuffs and dust gather low on a wall
         if ( kan.y < 0.5 ) { float kh = mod( kpP.y + 0.02, 3.2 ); diffuseColor.rgb *= 1.0 - 0.22 * smoothstep( 0.55, 0.0, kh ) * smoothstep( 0.1, 0.5, kvr ); }`)
@@ -129,7 +143,7 @@ export function light<T extends THREE.MeshStandardMaterial>(m: T, scan?: Scan): 
             // the baked light (out of its picture for a wall, from the corners for a thing), and whatever has changed since
             vec3 kb = kGl;
             if ( kLm.x > 1.5 ) { kb = texture2D( kpMap, kLm - 2.0 ).rgb; kb = kb * kb * kpMapK; }
-            kb = max( kb + texture( kpD, kpAt( kpP + kg * 0.2 ) ).rgb, kb * 0.1 );
+            if ( kpNew > 0.5 ) kb = max( kb + texture( kpD, kpAt( kpP + kg * 0.2 ) ).rgb, kb * 0.1 );
             ${bump ? 'kb *= clamp( dot( kpLight( kpP + ( kg - kwN ) * 0.2, kwN ), vec3( 0.34 ) ) / max( 0.001, dot( kpLight( kpP, kg ), vec3( 0.34 ) ) ), 0.45, 1.7 );' : ''}
             irradiance += PI * kb;
           } else irradiance += PI * kpLight( kpP + ( kg - kwN ) * 0.2, kwN );
@@ -182,7 +196,7 @@ export async function loadMats(keys: Iterable<string>, had: Mats, aniso: number,
   };
   const maps: Record<string, Scan> = {};
   await Promise.all([...new Set(keys)].filter((k) => k in info && !had[k]).map(async (k) => {
-    const [c, n] = await Promise.all([tex(`${k}_c.webp`), LOW.on ? null : tex(`${k}_n.webp`)]), i = info[k];
+    const [c, n] = await Promise.all([tex(LOW.on ? `low/${k}.webp` : `${k}_c.webp`), LOW.on ? null : tex(`${k}_n.webp`)]), i = info[k];
     had[k] = mat({ vertexColors: true, roughness: i.rough ?? 1, metalness: i.metal ?? 0 }, { c, n, ...i });
     maps[k] = { c, n, ...i };
   }));
@@ -193,6 +207,8 @@ export async function loadMats(keys: Iterable<string>, had: Mats, aniso: number,
 
 /** give a material made elsewhere (the people's) the building's light on top of what it does already */
 export function relight<T extends THREE.Material>(m: T): T {
+  if (m.userData.kpLit) return m; // (it has it)
+  m.userData.kpLit = true;
   if (m.transparent) m.forceSinglePass = true; // (else three sets it up twice for every draw, back and front)
   const was = m.onBeforeCompile, key = m.customProgramCacheKey;
   m.onBeforeCompile = (s, r) => {
