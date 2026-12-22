@@ -45,7 +45,7 @@ export class Wear {
   private segB = Array.from({ length: N }, () => new THREE.Vector4());
   private n = 0;
   private quiet = 0;
-  /** the pitch is under snow (Frostpeak) */
+  /** the pitch is under snow */
   snow = false;
   /** the union of this frame's strokes (sim cm): pixels outside it only fade */
   private box = new THREE.Vector4();

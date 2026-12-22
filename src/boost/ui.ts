@@ -16,7 +16,7 @@ function setupCard(id: string, name: string, k: KeyBinds): string {
 }
 import { botPlan, teamLook, type BotMode, type LobbyState } from './net.ts';
 import type { OpenLobby } from './lobbies.ts';
-import { asMap, asPick, asTime, MAP_IDS, MAPS, PICK_IDS, TIME_IDS, TIMES, WEATHERS, type MapId, type MapLook, type TimeId, type WeatherPick } from './render/looks.ts';
+import { asMap, asPick, asTime, MAP_IDS, MAPS, PICK_IDS, TIME_IDS, TIMES, WEATHERS, type MapId, type TimeId, type WeatherPick } from './render/looks.ts';
 import { AREAS, headline, LISTS, loadCareer, PLACEMENTS, rank, type Career, type ListId, type MatchReport } from './career.ts';
 import { loadCode, mirror, saveCode } from './save.ts';
 import { BODIES, BOOM_DEFS, BOOMS, DECALS, FINISHES, GLOWS, packLoadout, packPaint, RIMS, TINTS, TOPPERS, TRAIL_DEFS, TRAILS } from './loadout.ts';
@@ -54,21 +54,6 @@ const TIME_ICON: Record<TimeId, string> = {
   sunset: svg('<path d="M3 17h18M7 17a5 5 0 0 1 10 0"/><path d="M12 9V4M9.5 6.5L12 4l2.5 2.5"/><path d="M5 21h14"/>'),
   night: svg('<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>'),
 };
-/** the skyline drawn over an arena card's colour (what stands beyond its bowl) */
-function arenaArt(id: MapId): string {
-  const m = MAPS[id];
-  const fill = 'rgba(4,8,18,0.55)';
-  const bowl = `<path d="M0 74 Q50 54 100 74 L100 100 L0 100Z" fill="rgba(4,8,18,0.7)"/><path d="M8 80 Q50 64 92 80" stroke="rgba(255,255,255,0.45)" stroke-width="1.2" fill="none"/>`;
-  const far: Record<MapLook['surround'], string> = {
-    none: `<path d="M0 60 Q50 30 100 60 L100 70 Q50 44 0 70Z" fill="${fill}"/><g fill="rgba(255,255,255,0.75)">${[14, 30, 50, 70, 86].map((x) => `<rect x="${x - 2}" y="${48 - Math.sin((x / 100) * Math.PI) * 12}" width="4" height="2" rx="1"/>`).join('')}</g>`,
-    mountains: `<path d="M0 66 L14 40 L22 50 L36 22 L48 44 L58 32 L72 52 L84 30 L100 56 L100 74 L0 74Z" fill="${fill}"/><path d="M33 27 L36 22 L40 29 L37 28Z M81 35 L84 30 L88 37 L85 36Z" fill="rgba(255,255,255,0.85)"/>`,
-    city: `<g fill="${fill}">${[[4, 36], [12, 24], [20, 44], [28, 14], [36, 32], [46, 20], [56, 40], [64, 10], [74, 30], [84, 22], [92, 40]].map(([x, y]) => `<rect x="${x}" y="${y}" width="7" height="${74 - y}"/>`).join('')}</g><g fill="rgba(120,240,255,0.8)">${[[30, 20], [66, 16], [48, 26], [86, 28]].map(([x, y]) => `<rect x="${x}" y="${y}" width="2" height="2"/>`).join('')}</g>`,
-    hills: `<path d="M0 60 Q20 40 40 56 T80 50 T100 54 L100 74 L0 74Z" fill="${fill}"/><g fill="rgba(4,30,10,0.6)">${[10, 18, 62, 70, 78, 90].map((x, k) => `<circle cx="${x}" cy="${52 - (k % 2) * 3}" r="4"/>`).join('')}</g>`,
-    ocean: `<path d="M0 22 Q12 18 25 22 T50 22 T75 22 T100 22 L100 0 L0 0Z" fill="rgba(220,255,255,0.35)"/><g fill="rgba(255,255,255,0.7)">${[[18, 46, 1.6], [22, 38, 1.1], [80, 50, 1.4], [83, 41, 1], [85, 33, 0.8]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')}</g><g fill="rgba(255,210,80,0.85)">${[[40, 40], [48, 36], [56, 42], [62, 37]].map(([x, y]) => `<path d="M${x} ${y} l5 -2 l0 4z M${x + 5} ${y} l2 -1.5 l0 3z"/>`).join('')}</g><path d="M0 74 L6 56 L10 66 L14 50 L18 64 L24 58 L28 74Z M72 74 L76 60 L80 68 L86 52 L90 66 L96 58 L100 74Z" fill="rgba(255,90,140,0.75)"/>`,
-    canyon: `<path d="M0 60 L8 60 L8 40 L26 40 L26 52 L44 52 L44 30 L60 30 L60 48 L74 48 L74 36 L92 36 L92 56 L100 56 L100 74 L0 74Z" fill="${fill}"/>`,
-  };
-  return `<svg viewBox="0 0 100 100" preserveAspectRatio="none">${far[m.surround]}${bowl}</svg>`;
-}
 // garage swatches: a sketch of each car's stance, each trail's colours, each explosion's look
 // garage tiles: each car side-on, its silhouette traced from the same sections its body is lofted
 // through (blender/boostcars.py), glass dark, wheels in silver
@@ -87,7 +72,7 @@ const BOOM_ART = BOOM_DEFS.map((b) => b.art);
 const BOOM_BLURB = BOOM_DEFS.map((b) => b.blurb);
 
 const arenaCards = (sel?: MapId) =>
-  MAP_IDS.map((id) => `<button data-v="${id}" class="acard ${sel === id ? 'on' : ''}" title="${MAPS[id].blurb}"><span class="art" style="background:${MAPS[id].theme.css}">${arenaArt(id)}</span><b>${MAPS[id].name}</b><small>${MAPS[id].blurb}</small></button>`).join('');
+  MAP_IDS.map((id) => `<button data-v="${id}" class="acard ${sel === id ? 'on' : ''}" title="${MAPS[id].blurb}"><span class="art" style="background:${MAPS[id].theme.css}"></span><b>${MAPS[id].name}</b><small>${MAPS[id].blurb}</small></button>`).join('');
 const WEATHER_ICON: Record<WeatherPick, string> = {
   random: svg('<rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="8.5" cy="8.5" r="1.2"/><circle cx="15.5" cy="15.5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="15.5" cy="8.5" r="1.2"/><circle cx="8.5" cy="15.5" r="1.2"/>'),
   cloudy: svg('<path d="M6.5 18a4.5 4.5 0 1 1 1-8.9A6 6 0 0 1 18.6 11 3.5 3.5 0 0 1 18 18H6.5z"/>'),
@@ -202,7 +187,7 @@ function asBuilds(p: Profile, raw: { builds?: unknown }): Build[] {
 const KB_LABEL = chromebook() ? 'Chromebook keyboard · controller' : 'Keyboard & mouse · controller';
 
 export function loadProfile(): Profile {
-  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, main: -1, rim: 0, tint: 0, glow: 0, topper: 0, fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.45, trans: 1.2, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0.6, map: 'apex', time: 'day', weather: 'random', wxV: 2, binds: defaultKeys(), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
+  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, main: -1, rim: 0, tint: 0, glow: 0, topper: 0, fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.45, trans: 1.2, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0.6, map: 'park', time: 'day', weather: 'random', wxV: 2, binds: defaultKeys(), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
   try {
     const raw = JSON.parse(localStorage.getItem('boostball.profile') ?? '{}');
     // (profiles from before arenas and times: the old Day / Night switch)
@@ -363,7 +348,7 @@ export class UI {
         <div><div class="mhead">Length</div><div class="seg" id="seg-min"><button data-v="3">3 min</button><button data-v="5" class="on">5 min</button><button data-v="10">10 min</button></div></div>
       </div>
       <div class="mhead">Time of day</div>
-      <div class="pills" id="seg-time">${timePills(p.time)}</div>
+      <div class="pills ${MAPS[asMap(p.map)].always ? 'set' : ''}" id="seg-time">${timePills(p.time)}</div>
       <div class="mhead">Weather</div>
       <div class="pills" id="seg-weather">${weatherPills(p.weather)}</div>
       <button class="mbtn primary go" id="b-go"><i class="ic">${ICON.go}</i><span>Kick off<em>Into the arena</em></span></button>
@@ -593,6 +578,7 @@ export class UI {
     });
     seg('#seg-map', (v) => {
       this.profile.map = asMap(v);
+      this.$('#seg-time').classList.toggle('set', !!MAPS[this.profile.map].always);
       this.save();
     });
     // the mutators: one choice per row (the Play screen's are kept; the lobby's go to the host)
@@ -908,7 +894,7 @@ export class UI {
     const m = MAPS[asMap(p.map)];
     const t = TIMES[asTime(p.time)];
     const wx = asPick(p.weather);
-    this.$('#tb-look').textContent = `${m.name} · ${t.name}${wx === 'clear' ? '' : ' · ' + (wx === 'random' ? 'Random weather' : WEATHERS[wx].name)}`;
+    this.$('#tb-look').textContent = `${m.name}${m.always ? '' : ` · ${t.name}`}${wx === 'clear' ? '' : ' · ' + (wx === 'random' ? 'Random weather' : WEATHERS[wx].name)}`;
     (this.$('#tb-art') as HTMLElement).style.background = m.theme.css;
     this.$('#tb-name').textContent = p.name || 'Rookie';
     (this.$('#tb-av') as HTMLElement).textContent = (p.name || 'R').trim().charAt(0).toUpperCase();
@@ -1269,6 +1255,7 @@ export class UI {
     mark('#l-fill', l.bots ?? 'none');
     mark('#l-map', asMap(l.map));
     mark('#l-time', asTime(l.time));
+    this.$('#l-time').classList.toggle('set', !!MAPS[asMap(l.map)].always);
     mark('#l-weather', asPick(l.weather));
     const lm = asMut(l.mut);
     this.$('#l-mut').querySelectorAll<HTMLElement>('[data-k]').forEach((r) => r.querySelectorAll<HTMLElement>('button').forEach((b) => b.classList.toggle('on', b.dataset.v === lm[r.dataset.k as keyof Mutators])));

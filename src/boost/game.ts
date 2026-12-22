@@ -5,9 +5,10 @@ import { chromebook } from '../core/chromebook';
 import { Lobbies } from './lobbies.ts';
 import { botPlan, Guest2, Host, teamLook, makeCode, okAlt, packInputs, quant, type CtlMsg, type LobbyPlayer, type LobbyState } from './net.ts';
 import { buildArena, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
+import { WORLD_U } from './render/world.ts';
 import { Wear } from './render/wear.ts';
 import { buildPodium, PODIUM_H } from './render/podium.ts';
-import { asMap, asPick, asTime, lightFor, mapFor, MAPS, raining, rollWeather, TIMES, weatherFor, WEATHERS, type MapId, type TimeId, type WeatherId, type WeatherPick } from './render/looks.ts';
+import { asMap, asPick, asTime, lightFor, mapFor, MAPS, raining, rollWeather, timeFor, TIMES, WEATHERS, type MapId, type TimeId, type WeatherId, type WeatherPick } from './render/looks.ts';
 import { Lightning } from './render/weather.ts';
 import { BallView } from './render/ball.ts';
 import { CAM, ChaseCam, placeCam } from './render/camera.ts';
@@ -128,7 +129,7 @@ export class Game {
   private wear: Wear | null = null;
   private wheelPrev: THREE.Vector3[][] = [];
   private ballPrev: THREE.Vector3 | null = null;
-  /** Frostpeak: the wheels throw up snow */
+  /** snow on the pitch: the wheels throw it up */
   private snowy = false;
   /** the pitch is grass (not the synthetic hex turf): a slide throws it up */
   private realTurf = true;
@@ -313,9 +314,9 @@ export class Game {
   setLook(map: MapId | string | undefined, time: TimeId | string | undefined, weather?: WeatherPick | string): void {
     const m0 = MAPS[asMap(map)];
     const pick = asPick(weather);
-    const wx = weatherFor(m0, pick === 'random' ? this.rolled : pick);
+    const wx = pick === 'random' ? this.rolled : pick;
     const m = mapFor(m0, wx);
-    const t = lightFor(TIMES[asTime(time)], m0, wx);
+    const t = lightFor(timeFor(m0, TIMES[asTime(time)]), m0, wx);
     if (this.lookKey === m.id + t.id + wx) return;
     this.lookKey = m.id + t.id + wx;
     this.weather = wx;
@@ -323,11 +324,12 @@ export class Game {
     carNight.value = 1 - Math.min(1, t.day * 1.4);
     this.stage.setLook(t, m);
     this.arena.setLook(t, m);
+    this.arena.bake(this.stage.renderer);
     this.snowy = m.theme.frost > 0.5;
     this.wetK = !this.snowy && raining(wx) ? (wx === 'storm' ? 1 : 0.8) : 0;
     this.dayK = t.day;
     this.dropCol.setRGB(0.75, 0.8, 0.88).multiplyScalar((0.55 + 0.45 * Math.min(1, t.day * 1.5)) * 0.5);
-    this.realTurf = m.theme.pattern !== 4;
+    this.realTurf = m.theme.pattern < 3.5;
     if (this.wear) {
       this.wear.snow = this.snowy;
       this.wear.clear(this.stage.renderer);
@@ -338,8 +340,15 @@ export class Game {
   }
   /** the stadium captured into the reflections of the cars and the ball */
   private capture(): void {
-    const hide: THREE.Object3D[] = [...this.views.map((v) => v.group), this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.marker, this.fx.group, this.gfx.group, this.ribbonBatch.mesh];
+    const hide: THREE.Object3D[] = [...this.views.map((v) => v.group), this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.marker, this.fx.group, this.gfx.group, this.ribbonBatch.mesh, ...this.arena.movers];
     if (this.showcase) hide.push(this.showcase.group);
+    // (the city's wet deck mirrors the towers: captured first, so what the cars reflect has it too.
+    // Chromebook mode: soft streaks of light instead)
+    WORLD_U.uCityOn.value = 0;
+    if (this.stage.map.id === 'tokyo' && !this.stage.lean) {
+      WORLD_U.uCity.value = this.stage.captureMirror([...hide, ...this.arena.mirrorHides]);
+      WORLD_U.uCityOn.value = 1;
+    }
     this.reflect = this.stage.captureEnv(hide);
     for (const v of this.views) v.setEnv(this.reflect);
     this.showcase?.setEnv(this.reflect);
@@ -2673,7 +2682,7 @@ export class Game {
     return !!this.showcase && (this.mode === 'attract' || this.lobbyGarage);
   }
   /** the arena and time of day, for the boards */
-  private lookNames = 'Apex Stadium · Afternoon';
+  private lookNames = 'Poplar Park · Afternoon';
   /** how wet the pitch is (0 dry, 0.8 rain, 1 a storm), how lit the day is, and the spray's drops */
   private wetK = 0;
   private dayK = 1;
@@ -2695,7 +2704,7 @@ export class Game {
     v.setEnv(this.reflect);
     this.field.add(v.group);
   }
-  /** the showroom (normal mode's menus and garage): the car on its turntable out on Frostpeak's
+  /** the showroom (normal mode's menus and garage): the car on its turntable out on the park's
    * grass at sunset, the snow peaks and the sky behind it, whatever arena the next match is in */
   private inStudio = false;
   private setStudio(on: boolean): void {
@@ -2703,7 +2712,7 @@ export class Game {
     // (out of the showroom: the bowl back before the arena's own look goes on)
     if (!on) this.arena.showroom(false);
     if (on) {
-      this.setLook('alpine', 'sunset');
+      this.setLook('park', 'sunset');
       this.arena.showroom(true);
     }
     // (back to the next match's arena: the lobby's, or your own pick)

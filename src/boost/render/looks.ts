@@ -1,13 +1,14 @@
 /**
- * Arenas and times of day. A match picks one of each; every combination works. The arena decides the
- * dressing around the same pitch (stands, roof, floodlights, what stands beyond the bowl, the grass);
- * the time decides the light (sun or floodlights, sky, fog, the image light, bloom).
+ * Arenas and times of day. Two arenas, the same pitch, walls and goals in both (the real game's
+ * measurements, sim/arena.ts): the park and Neo Tokyo. The arena decides everything round the pitch and
+ * how the pitch is dressed; the time decides the light (sun or floodlights, sky, fog, the image light,
+ * bloom). It's always night in Neo Tokyo.
  *
  * Colours are linear. Directions are in three's frame (y up); the sim's +y end (orange) is three's −z.
  */
 
 export type TimeId = 'morning' | 'day' | 'sunset' | 'night';
-export type MapId = 'apex' | 'alpine' | 'harbor' | 'meadow' | 'canyon' | 'reef';
+export type MapId = 'park' | 'tokyo';
 export type WeatherId = 'clear' | 'cloudy' | 'fog' | 'rain' | 'storm' | 'snow' | 'blizzard';
 /** what a player picks: a weather, or a fresh roll of the dice every match */
 export type WeatherPick = WeatherId | 'random';
@@ -54,19 +55,12 @@ export interface MapLook {
   id: MapId;
   name: string;
   blurb: string;
-  /** the canopy over the upper tier */
-  roof: boolean;
-  /** the stands: two tiers, or one low bank (the hills show over it) */
-  tiers: 1 | 2;
-  /** floodlights on the roof ring, or four masts at the corners */
-  lights: 'ring' | 'masts';
-  surround: 'none' | 'mountains' | 'city' | 'hills' | 'canyon' | 'ocean';
+  /** the one time of day it's ever (unset: whichever is picked) */
+  always?: TimeId;
   /** how the arena itself is dressed: pitch, walls, glass, seats */
   theme: ArenaTheme;
-  /** snow on the roof, the concourse and the tops of things */
+  /** snow lying on everything (0…1: the weather's) */
   snow: number;
-  /** the concourse and the backs of the stands (day colour) */
-  concourse: number;
 }
 
 type C3 = [number, number, number];
@@ -76,7 +70,8 @@ export interface ArenaTheme {
   /** the pitch's two mowing colours */
   pitchA: C3;
   pitchB: C3;
-  /** how it's mown: 0 bands, 1 checks, 2 diamonds, 3 rings, 4 synthetic hex turf */
+  /** how it's mown: 0 bands, 1 checks (with the park's painted markings), 2 diamonds, 3 rings; 5: no
+   * grass at all, the city's tarmac deck */
   pattern: number;
   /** the painted lines, and how much they glow (0 paint … 1 neon) */
   line: C3;
@@ -220,148 +215,43 @@ export const TIMES: Record<TimeId, TimeLook> = {
 };
 
 export const MAPS: Record<MapId, MapLook> = {
-  apex: {
-    id: 'apex',
-    name: 'Apex Stadium',
-    blurb: 'The home bowl: two tiers under a canopy',
-    roof: true,
-    tiers: 2,
-    lights: 'ring',
-    surround: 'none',
+  park: {
+    id: 'park',
+    name: 'Poplar Park',
+    blurb: 'Painted turf in the open air, tall poplars, the city and the mountains beyond',
     snow: 0,
-    concourse: 0x2a2e36,
     theme: {
-      pitchA: [0.07, 0.25, 0.05],
-      pitchB: [0.04, 0.15, 0.03],
-      pattern: 0,
-      line: [0.92, 0.95, 1.0],
-      lineGlow: 0.05,
-      wall: [0.06, 0.065, 0.08],
-      glass: [0.06, 0.075, 0.1],
-      seat: [0.07, 0.075, 0.09],
+      pitchA: [0.082, 0.235, 0.05],
+      pitchB: [0.05, 0.155, 0.034],
+      pattern: 1,
+      line: [0.95, 0.96, 0.93],
+      lineGlow: 0,
+      wall: [0.4, 0.46, 0.48],
+      glass: [0.08, 0.1, 0.12],
+      seat: [0.1, 0.13, 0.16],
       frost: 0,
-      trim: [0.75, 0.77, 0.8],
-      css: 'linear-gradient(160deg,#16306b 0%,#1d5a2a 55%,#0f2e14 100%)',
+      trim: [0.72, 0.76, 0.76],
+      css: '#6fb2d8 url(./boost/map_park.webp) center / cover',
     },
   },
-  alpine: {
-    id: 'alpine',
-    name: 'Frostpeak',
-    blurb: 'Open to the sky, snow peaks all round',
-    roof: false,
-    tiers: 2,
-    lights: 'masts',
-    surround: 'mountains',
-    snow: 1,
-    concourse: 0x8a9098,
-    theme: {
-      pitchA: [0.085, 0.255, 0.07],
-      pitchB: [0.055, 0.18, 0.052],
-      pattern: 2,
-      line: [0.85, 0.95, 1.1],
-      lineGlow: 0.25,
-      wall: [0.42, 0.47, 0.54],
-      glass: [0.07, 0.1, 0.14],
-      seat: [0.3, 0.36, 0.45],
-      frost: 1,
-      trim: [0.9, 0.92, 0.95],
-      css: 'linear-gradient(160deg,#cfe3f5 0%,#7fa4c4 40%,#1d4d3c 100%)',
-    },
-  },
-  harbor: {
-    id: 'harbor',
-    name: 'Neon Harbor',
-    blurb: 'Neon turf on the waterfront, downtown over the roof',
-    roof: true,
-    tiers: 2,
-    lights: 'ring',
-    surround: 'city',
+  tokyo: {
+    id: 'tokyo',
+    name: 'Neo Tokyo',
+    blurb: 'A wet black deck under the towers: neon, holograms, always night',
+    always: 'night',
     snow: 0,
-    concourse: 0x24262c,
     theme: {
-      pitchA: [0.022, 0.045, 0.085],
-      pitchB: [0.016, 0.032, 0.065],
-      pattern: 4,
-      line: [0.25, 0.95, 1.25],
-      lineGlow: 1,
-      wall: [0.035, 0.025, 0.07],
-      glass: [0.07, 0.035, 0.12],
+      pitchA: [0.036, 0.039, 0.052],
+      pitchB: [0.055, 0.058, 0.078],
+      pattern: 5,
+      line: [0.75, 0.9, 1.15],
+      lineGlow: 0.85,
+      wall: [0.03, 0.032, 0.045],
+      glass: [0.04, 0.035, 0.09],
       seat: [0.05, 0.03, 0.09],
       frost: 0,
-      trim: [0.18, 0.18, 0.24],
-      css: 'linear-gradient(160deg,#2a0b4d 0%,#0b2a5c 50%,#06c2d9 100%)',
-    },
-  },
-  meadow: {
-    id: 'meadow',
-    name: 'Greenvale Park',
-    blurb: 'One low bank of seats, hills and woods beyond',
-    roof: false,
-    tiers: 1,
-    lights: 'masts',
-    surround: 'hills',
-    snow: 0,
-    concourse: 0x3a3d33,
-    theme: {
-      pitchA: [0.15, 0.34, 0.045],
-      pitchB: [0.1, 0.26, 0.035],
-      pattern: 1,
-      line: [1.0, 0.97, 0.88],
-      lineGlow: 0,
-      wall: [0.14, 0.1, 0.065],
-      glass: [0.06, 0.085, 0.07],
-      seat: [0.05, 0.13, 0.06],
-      frost: 0,
-      trim: [0.62, 0.55, 0.44],
-      css: 'linear-gradient(160deg,#8cc8f0 0%,#5f9a3a 50%,#2f5a1c 100%)',
-    },
-  },
-  canyon: {
-    id: 'canyon',
-    name: 'Sunspire Canyon',
-    blurb: 'A sandstone bowl among the red mesas',
-    roof: false,
-    tiers: 1,
-    lights: 'masts',
-    surround: 'canyon',
-    snow: 0,
-    concourse: 0x6b4a33,
-    theme: {
-      pitchA: [0.18, 0.26, 0.05],
-      pitchB: [0.115, 0.165, 0.032],
-      pattern: 3,
-      line: [1.0, 0.93, 0.8],
-      lineGlow: 0,
-      wall: [0.32, 0.14, 0.07],
-      glass: [0.1, 0.07, 0.05],
-      seat: [0.3, 0.12, 0.05],
-      frost: 0,
-      trim: [0.72, 0.55, 0.38],
-      css: 'linear-gradient(160deg,#f2b267 0%,#c2582a 45%,#5a2412 100%)',
-    },
-  },
-  reef: {
-    id: 'reef',
-    name: 'Coral Deep',
-    blurb: 'A glass bowl on the sea floor, reefs and fish all round',
-    roof: false,
-    tiers: 1,
-    lights: 'masts',
-    surround: 'ocean',
-    snow: 0,
-    concourse: 0x1c4450,
-    theme: {
-      pitchA: [0.075, 0.27, 0.1],
-      pitchB: [0.045, 0.175, 0.075],
-      pattern: 3,
-      line: [0.45, 1.05, 1.15],
-      lineGlow: 0.65,
-      wall: [0.03, 0.13, 0.17],
-      glass: [0.03, 0.12, 0.15],
-      seat: [0.02, 0.2, 0.24],
-      frost: 0,
-      trim: [0.55, 0.8, 0.85],
-      css: 'linear-gradient(180deg,#7ff0ff 0%,#0f86a8 38%,#04304a 100%)',
+      trim: [0.16, 0.17, 0.24],
+      css: '#2a0b4d url(./boost/map_tokyo.webp) center / cover',
     },
   },
 };
@@ -369,45 +259,44 @@ export const MAPS: Record<MapId, MapLook> = {
 type C3m = [number, number, number];
 const mix3 = (a: C3m, b: C3m, k: number): C3m => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 
-/** the light an arena actually gets at a time: on the sea floor the sun comes down steep through the
- * waves, the red is gone, and everything fades into deep blue-green water; elsewhere the time as is */
+/** the time of day an arena is really played at (Neo Tokyo: night, whatever's picked) */
+export const timeFor = (map: MapLook, t: TimeLook): TimeLook => (map.always ? TIMES[map.always] : t);
+
+/** the light an arena actually gets at a time: over the city the night sky is violet with its glow,
+ * low cloud lit from underneath, the air thick with it */
 export function lookFor(t: TimeLook, map: MapLook): TimeLook {
+  if (map.id === 'tokyo') {
+    const c: TimeLook = {
+      ...t,
+      keyCol: [0.84, 0.88, 1.0],
+      keyI: 2.3,
+      hemiSky: [0.5, 0.45, 1.0],
+      hemiGround: [0.32, 0.12, 0.3],
+      hemiI: 0.7,
+      fillCol: [1.0, 0.5, 0.85],
+      fillI: 0.7,
+      fog: [0.034, 0.024, 0.085],
+      fogDensity: 0.0012,
+      envI: 0.85,
+      bloom: 0.95,
+      bloomThreshold: 0.82,
+      zenith: [0.006, 0.008, 0.036],
+      horizon: [0.1, 0.042, 0.19],
+      glow: [0.42, 0.12, 0.42],
+      cloud: 0.55,
+      cloudLit: [0.17, 0.07, 0.22],
+      cloudShade: [0.018, 0.014, 0.046],
+      stars: 0.22,
+    };
+    if (map.theme.frost <= 0.5) return c;
+    return { ...c, hemiSky: [0.55, 0.55, 1.0], hemiI: 0.62, fog: [0.07, 0.06, 0.15], fogDensity: 0.0026, cloud: 0.7, stars: 0 };
+  }
   if (map.theme.frost > 0.5) return snowy(t);
-  if (map.surround !== 'ocean') return t;
-  const d = t.day;
-  const warm = t.id === 'sunset' ? 0.35 : t.id === 'morning' ? 0.12 : 0;
-  const fog = mix3(mix3([0.004, 0.025, 0.05], [0.03, 0.27, 0.36], d), [0.25, 0.2, 0.2], warm * 0.3);
-  // (refracted at the surface: the light comes down steeper than the sun stands)
-  const kd = n3(t.keyDir[0] * 0.35, Math.max(0.6, t.keyDir[1]) + 0.6, t.keyDir[2] * 0.35);
-  const lit = d > 0.25;
-  return {
-    ...t,
-    keyDir: t.floods && !lit ? t.keyDir : kd,
-    keyCol: lit ? mix3([0.72, 0.97, 1.0], [1.0, 0.8, 0.6], warm) : mix3(t.keyCol, [0.75, 0.95, 1.0], 0.4),
-    keyI: lit ? t.keyI * 1.0 : t.keyI,
-    hemiSky: mix3([0.08, 0.3, 0.42], [0.3, 0.78, 0.92], d),
-    hemiGround: [0.04, 0.16, 0.14],
-    hemiI: t.hemiI * 1.15,
-    fillCol: [0.35, 0.85, 0.95],
-    fillI: t.fillI * 0.9,
-    fog,
-    fogDensity: lit ? 0.003 : 0.0042,
-    envI: t.envI * 1.05,
-    bloom: t.bloom + 0.25,
-    bloomThreshold: t.bloomThreshold - 0.06,
-    // the sky dome becomes the water: the surface's bright window overhead, the blue all round
-    zenith: mix3(mix3([0.03, 0.1, 0.18], [0.75, 1.25, 1.3], d), [1.2, 0.85, 0.6], warm),
-    horizon: fog,
-    glow: [0, 0, 0],
-    sunCol: mix3(lit ? [0.9, 1.0, 0.95] : [0.25, 0.35, 0.5], t.sunCol, warm),
-    disc: lit ? 1 : 0.2,
-    cloud: 0,
-    stars: 0,
-  };
+  return t;
 }
 
-/** Frostpeak: every time of day with snow coming down. Thicker cloud with the sun breaking through it,
- * the air full of snow (the peaks fade into it), the light softer and bounced up off the white ground,
+/** every time of day with snow coming down. Thicker cloud with the sun breaking through it,
+ * the air full of snow (the mountains fade into it), the light softer and bounced up off the white ground,
  * and each time its own colour on the snow: pink-gold at dawn, bright silver by day, rose and amber at
  * dusk, deep blue under the floodlights at night */
 function snowy(t: TimeLook): TimeLook {
@@ -479,8 +368,7 @@ function snowy(t: TimeLook): TimeLook {
  * - A thunderstorm: all that heavier, near dark, wind-driven, with lightning.
  * - Snow: the arena under snow (the pitch, the aisles, the roof) with it coming down.
  * - A blizzard: snow driven sideways on a gale, a white-out over the far end.
- * Frostpeak always snows: rain there is heavy snow, a thunderstorm a blizzard with thunder. Under the
- * sea there's no weather.
+ * In Neo Tokyo the rain is the city's own: every light in it twice, once in the wet.
  */
 export const WEATHERS: Record<WeatherId, { id: WeatherId; name: string; blurb: string }> = {
   clear: { id: 'clear', name: 'Clear', blurb: 'The arena as it is' },
@@ -496,41 +384,36 @@ export const PICK_IDS: WeatherPick[] = ['random', ...WEATHER_IDS];
 export const asWeather = (v: unknown): WeatherId => (WEATHER_IDS.includes(v as WeatherId) ? (v as WeatherId) : 'clear');
 export const asPick = (v: unknown): WeatherPick => (v === 'random' ? 'random' : asWeather(v));
 
-/** how often each weather comes up on a random roll (fair weather most, the wild ones now and then),
- * per arena: the canyon's desert hardly ever sees snow */
-const ODDS: Record<WeatherId, number> = { clear: 30, cloudy: 18, fog: 9, rain: 16, storm: 10, snow: 10, blizzard: 7 };
-export function rollWeather(map?: MapId, rnd = Math.random): WeatherId {
-  const w = WEATHER_IDS.map((id) => ODDS[id] * (map === 'canyon' && (id === 'snow' || id === 'blizzard' || id === 'fog') ? 0.25 : 1) * (map === 'alpine' && (id === 'snow' || id === 'blizzard') ? 2 : 1));
-  let r = rnd() * w.reduce((a, b) => a + b, 0);
-  for (let i = 0; i < w.length; i++) if ((r -= w[i]) < 0) return WEATHER_IDS[i];
+/** how often each weather comes up on a random roll: fair weather most, the wild ones now and then;
+ * the park sees more sun, the city more rain */
+const ODDS: Record<MapId, Record<WeatherId, number>> = {
+  park: { clear: 46, cloudy: 14, fog: 6, rain: 12, storm: 8, snow: 9, blizzard: 5 },
+  tokyo: { clear: 42, cloudy: 6, fog: 7, rain: 26, storm: 9, snow: 8, blizzard: 2 },
+};
+export function rollWeather(map: MapId = 'park', rnd = Math.random): WeatherId {
+  const odds = ODDS[map];
+  let r = rnd() * WEATHER_IDS.reduce((a, id) => a + odds[id], 0);
+  for (const id of WEATHER_IDS) if ((r -= odds[id]) < 0) return id;
   return 'clear';
 }
 
-/** the weather an arena actually gets (none under the sea) */
-export function weatherFor(map: MapLook, w: WeatherId): WeatherId {
-  return map.surround === 'ocean' ? 'clear' : w;
-}
 export const snowing = (w: WeatherId | undefined) => w === 'snow' || w === 'blizzard';
 export const raining = (w: WeatherId | undefined) => w === 'rain' || w === 'storm';
 
-/** the arena dressed for the weather: under snow, the pitch, the aisles and the roof go white */
+/** the arena dressed for the weather: under snow, the pitch and everything round it go white */
 export function mapFor(map: MapLook, w: WeatherId): MapLook {
-  if (!snowing(weatherFor(map, w)) || map.theme.frost > 0.5) return map;
-  return { ...map, snow: 1, theme: { ...map.theme, frost: 1 } };
+  return snowing(w) ? { ...map, snow: 1, theme: { ...map.theme, frost: 1 } } : map;
 }
 
 /** the light for a time, an arena and the weather */
 export function lightFor(t: TimeLook, map: MapLook, w: WeatherId): TimeLook {
-  const wx = weatherFor(map, w);
-  const base = lookFor(t, mapFor(map, wx));
-  const frosty = map.theme.frost > 0.5;
-  if (wx === 'clear' || wx === 'snow') return { ...base, wx };
-  if (wx === 'cloudy') return overcast(base, 0);
-  if (wx === 'fog') return foggy(base, false);
-  if (wx === 'blizzard') return foggy(overcast(base, 0.6), true);
-  // (Frostpeak: its rain is heavy snow under a grey sky, its storm a blizzard with thunder)
-  if (frosty) return wx === 'storm' ? { ...foggy(overcast(base, 0.7), true), wx } : { ...overcast(base, 0.4), wx };
-  return rainy(base, wx === 'storm');
+  const base = lookFor(timeFor(map, t), mapFor(map, w));
+  if (w === 'clear' || w === 'snow') return { ...base, wx: w };
+  const l = w === 'cloudy' ? overcast(base, 0) : w === 'fog' ? foggy(base, false) : w === 'blizzard' ? foggy(overcast(base, 0.6), true) : rainy(base, w === 'storm');
+  if (map.id !== 'tokyo') return l;
+  // (the city lights its own weather: the cloud, the fog and the rain all glow violet over it)
+  const thick = w === 'fog' ? 0.0075 : w === 'blizzard' ? 0.007 : w === 'storm' ? 0.0036 : w === 'rain' ? 0.0024 : 0.0016;
+  return { ...l, fog: mix3(base.fog, [0.09, 0.075, 0.17], w === 'fog' || w === 'blizzard' ? 0.8 : 0.25), fogDensity: thick, zenith: mix3(l.zenith, [0.03, 0.018, 0.07], 0.7), horizon: mix3(l.horizon, base.horizon, 0.7), cloudLit: [0.15, 0.075, 0.2], cloudShade: [0.025, 0.018, 0.055], glow: base.glow };
 }
 
 /** an overcast sky (g: how heavy, 0 a high white deck … 1 low and grey): the sun gone, the light soft
@@ -641,5 +524,5 @@ function rainy(t: TimeLook, storm: boolean): TimeLook {
 
 export const MAP_IDS = Object.keys(MAPS) as MapId[];
 export const TIME_IDS = Object.keys(TIMES) as TimeId[];
-export const asMap = (v: unknown): MapId => (MAP_IDS.includes(v as MapId) ? (v as MapId) : 'apex');
+export const asMap = (v: unknown): MapId => (MAP_IDS.includes(v as MapId) ? (v as MapId) : 'park');
 export const asTime = (v: unknown): TimeId => (TIME_IDS.includes(v as TimeId) ? (v as TimeId) : 'day');
