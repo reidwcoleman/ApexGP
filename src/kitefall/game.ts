@@ -1865,6 +1865,8 @@ export class Game {
     };
     this.w.scene.add(av.root);
     this.av.set(a.id, av);
+    // (not seen yet: so it's posed in the very picture it first shows in)
+    if (a !== this.me) (av.root.visible = false), (av.idle = true);
     return av;
   }
   private people(dt: number) {
@@ -1886,6 +1888,7 @@ export class Game {
       if (a?.alive) {
         // just out of view: keep the body for when they come back, unmoving (making one takes a slow machine most of a picture's time)
         av.root.visible = false;
+        av.idle = true;
         continue;
       }
       av.dispose();
@@ -1894,7 +1897,7 @@ export class Game {
     let made = 0, posed = 0;
     // on the ferry there's time to spare: everybody's is made then, one every few pictures, so none need be in the thick of it
     if (this.w.swift) this.w.swift.ahead = this.me?.air ? 4 : 1;
-    if (this.me?.air && this.beat % 6 === 0) { const a = m.actors.find((q) => q.alive && !this.av.has(q.id)); if (a) made++, (this.body(a).root.visible = false); }
+    if (this.me?.air && this.beat % 6 === 0) { const a = m.actors.find((q) => q.alive && !this.av.has(q.id)); if (a) made++, this.body(a); }
     for (const { a, d } of list.slice(0, lim)) {
       let av = this.av.get(a.id);
       if (!av) {
@@ -1903,6 +1906,8 @@ export class Game {
         made++, (this.madeAt = this.beat);
         av = this.body(a);
       }
+      // (somebody who's just come into view is posed there and then: how they stood when last seen won't do)
+      const back = av.idle && !av.root.visible && a !== this.me;
       av.root.visible = a !== this.me || !this.hideMe;
       av.setLod(d < 11 ? 0 : d < 34 ? 1 : 2);
       // the further off, the fewer times a second their limbs are worked out
@@ -1912,7 +1917,7 @@ export class Game {
       const car = a.ride ? m.aboard(a) : null, ahead = car ? this.lead(car) : a.bot && a.mine ? Math.min(m.t - a.at, 0.2) : 0, go = car?.b ?? a.b, gx = a.b.x + go.vx * ahead, gz = a.b.z + go.vz * ahead, gy = a.b.y + (a.b.ground ? 0 : a.b.vy * ahead);
       // (nor do more than a couple change their pose in any one picture, on a slow machine: whoever's turn it was has the next)
       const turn = !((this.beat + a.id) % every) || av.owed > (every + 1) / 50;
-      if (every > 1 && (!turn || (this.lean && posed > 1 && av.owed < 0.2)) && !this.hurts.has(a.id) && !a.ride) { av.idle = true; av.glide(gx, damp(av.root.position.y, gy, 18, dt), gz); continue; }
+      if (every > 1 && !back && (!turn || (this.lean && posed > 1 && av.owed < 0.2)) && !this.hurts.has(a.id) && !a.ride) { av.idle = true; av.glide(gx, damp(av.root.position.y, gy, 18, dt), gz); continue; }
       av.idle = false;
       if (a !== this.me) posed++;
       const step = av.owed;
