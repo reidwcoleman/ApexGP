@@ -1550,8 +1550,10 @@ A first-person downhill mountain bike race through the real streets of Venice, a
 
 ## Trailbrake (`trailbrake.html`)
 
-A page, not a browser game: Trailbrake is a Mac app (its own private repo). The button downloads `Trailbrake-mac.zip` from this repo's release
-`trailbrake-1.1`. For a new version, make a new release and change the link and the size on the page. The car credits on the page must stay.
+Built in its own private repo (Godot + a C++ simulator compiled to WebAssembly), not here. `tools/web.py` there writes the page and everything in
+`public/trailbrake/` (the engine, the physics and the game's data, squeezed into `.gz` pieces that the page unpacks while they stream in); don't edit
+those by hand. `trailbrake.html?tier=0` starts on the Chromebook settings, `?prof=1` prints what each frame costs. The credits in
+`public/trailbrake-credits.html` must stay.
 
 ## Passo Nero (`passo.html`, `src/passo`)
 

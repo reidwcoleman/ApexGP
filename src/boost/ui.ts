@@ -113,6 +113,10 @@ export interface Profile {
   angle: number;
   stiff: number;
   trans: number;
+  /** how fast the right stick swings the view, 1..10 */
+  swivel: number;
+  /** the camera defaults this profile has met */
+  camV?: number;
   ballCam: boolean;
   volume: number;
   shake: boolean;
@@ -176,10 +180,26 @@ function asBuilds(p: Profile, raw: { builds?: unknown }): Build[] {
 /** the menu's note on how you play when no controller is in */
 const KB_LABEL = chromebook() ? 'Chromebook keyboard · controller' : 'Keyboard & mouse · controller';
 
+/** the camera set-ups: the real game's own default, and the wide one most of its best players use */
+const CAM_PRESETS = {
+  default: { fov: 90, dist: 260, height: 100, angle: -3, stiff: 0.3, swivel: 2.5, trans: 1 },
+  wide: { fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.4, swivel: 5, trans: 1.3 },
+};
+type CamKey = keyof (typeof CAM_PRESETS)['default'];
+const CAM_KEYS = Object.keys(CAM_PRESETS.default) as CamKey[];
+const camPreset = (p: Profile): 'default' | 'wide' | 'custom' =>
+  (['default', 'wide'] as const).find((n) => CAM_KEYS.every((k) => Math.abs(p[k] - CAM_PRESETS[n][k]) < 1e-6)) ?? 'custom';
+
 export function loadProfile(): Profile {
-  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, main: -1, rim: 0, tint: 0, glow: 0, topper: 0, fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.45, trans: 1.2, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0, map: 'park', time: 'day', weather: 'random', wxV: 2, binds: defaultKeys(), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
+  const def: Profile = { name: 'Player', accent: 0xffffff, decal: 0, finish: 0, body: 0, trail: 0, boom: 0, main: -1, rim: 0, tint: 0, glow: 0, topper: 0, ...CAM_PRESETS.default, camV: 1, ballCam: true, volume: 0.8, music: 0.5, shake: true, assist: 0, map: 'park', time: 'day', weather: 'random', wxV: 2, binds: defaultKeys(), padBinds: { ...DEFAULT_PAD }, deadzone: 0.1, steerSens: 1, airSens: 1, rumble: true };
   try {
     const raw = JSON.parse(localStorage.getItem('boostball.profile') ?? '{}');
+    // (the camera's old out-of-the-box settings give way to the real game's; ones a player set stay)
+    if (!raw.camV) {
+      const was: Record<string, number> = { fov: 110, dist: 270, height: 100, angle: -4, stiff: 0.45, trans: 1.2 };
+      if (Object.keys(was).every((k) => raw[k] === undefined || raw[k] === was[k])) for (const k of CAM_KEYS) delete raw[k];
+      raw.camV = 1;
+    }
     // (profiles from before arenas and times: the old Day / Night switch)
     if (raw.arena && !raw.time) raw.time = raw.arena === 'night' ? 'night' : 'day';
     delete raw.arena;
@@ -489,11 +509,13 @@ export class UI {
     </div>
     <div class="p-sets">
       <div class="p-sec"><div class="mhead">Camera</div>
-        <div class="slider"><span>Field of view</span><input type="range" id="p-fov" min="70" max="120" step="1" value="${p.fov}" /><b id="p-fov-v">${p.fov}</b></div>
-        <div class="slider"><span>Distance</span><input type="range" id="p-dist" min="180" max="400" step="10" value="${p.dist}" /><b id="p-dist-v">${p.dist}</b></div>
-        <div class="slider"><span>Height</span><input type="range" id="p-height" min="50" max="200" step="5" value="${p.height}" /><b id="p-height-v">${p.height}</b></div>
+        <div class="p-row"><span>Preset</span><div class="seg small" id="p-cam">${([['default', 'Default'], ['wide', 'Wide'], ['custom', 'Custom']] as const).map(([v, n]) => `<button data-v="${v}" class="${camPreset(p) === v ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+        <div class="slider"><span>Field of view</span><input type="range" id="p-fov" min="60" max="110" step="1" value="${p.fov}" /><b id="p-fov-v">${p.fov}</b></div>
+        <div class="slider"><span>Distance</span><input type="range" id="p-dist" min="100" max="400" step="10" value="${p.dist}" /><b id="p-dist-v">${p.dist}</b></div>
+        <div class="slider"><span>Height</span><input type="range" id="p-height" min="40" max="200" step="10" value="${p.height}" /><b id="p-height-v">${p.height}</b></div>
         <div class="slider"><span>Angle</span><input type="range" id="p-angle" min="-15" max="0" step="1" value="${p.angle}" /><b id="p-angle-v">${p.angle}</b></div>
         <div class="slider"><span>Stiffness</span><input type="range" id="p-stiff" min="0" max="1" step="0.05" value="${p.stiff}" /><b id="p-stiff-v">${p.stiff.toFixed(2)}</b></div>
+        <div class="slider"><span>Swivel speed</span><input type="range" id="p-swivel" min="1" max="10" step="0.1" value="${p.swivel}" /><b id="p-swivel-v">${p.swivel.toFixed(1)}</b></div>
         <div class="slider"><span>Transition speed</span><input type="range" id="p-trans" min="1" max="2" step="0.1" value="${p.trans}" /><b id="p-trans-v">${p.trans.toFixed(1)}</b></div>
       </div>
       <div class="p-sec" id="p-keeper-sec" style="display:none"><div class="mhead">Keeper</div><div class="seg" id="p-keeper"></div><div class="p-note" id="p-keeper-note"></div></div>
@@ -835,11 +857,13 @@ export class UI {
       if (k) this.onLobbyKick(k.getAttribute('data-kick')!);
     });
     // pause
-    const slider = (id: string, key: 'fov' | 'dist' | 'height' | 'angle' | 'stiff' | 'trans' | 'volume' | 'music', fmt = (v: number) => String(v)) => {
+    const showCam = () => this.$('#p-cam').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.getAttribute('data-v') === camPreset(this.profile)));
+    const slider = (id: string, key: 'fov' | 'dist' | 'height' | 'angle' | 'stiff' | 'swivel' | 'trans' | 'volume' | 'music', fmt = (v: number) => String(v)) => {
       const el = this.$<HTMLInputElement>(id);
       el.addEventListener('input', () => {
         this.profile[key] = Number(el.value);
         this.$(id + '-v').textContent = fmt(Number(el.value));
+        showCam();
         this.save();
       });
     };
@@ -849,6 +873,19 @@ export class UI {
     slider('#p-angle', 'angle');
     slider('#p-stiff', 'stiff', (v) => v.toFixed(2));
     slider('#p-trans', 'trans', (v) => v.toFixed(1));
+    slider('#p-swivel', 'swivel', (v) => v.toFixed(1));
+    // a camera preset sets every slider at once
+    this.$('#p-cam').addEventListener('click', (e) => {
+      const v = (e.target as HTMLElement).closest('button')?.getAttribute('data-v');
+      if (v !== 'default' && v !== 'wide') return;
+      Object.assign(this.profile, CAM_PRESETS[v]);
+      for (const k of CAM_KEYS) {
+        this.$<HTMLInputElement>('#p-' + k).value = String(this.profile[k]);
+        this.$('#p-' + k + '-v').textContent = k === 'stiff' ? this.profile[k].toFixed(2) : k === 'swivel' || k === 'trans' ? this.profile[k].toFixed(1) : String(this.profile[k]);
+      }
+      showCam();
+      this.save();
+    });
     slider('#p-vol', 'volume', (v) => String(Math.round(v * 100)));
     slider('#p-music', 'music', (v) => String(Math.round(v * 100)));
     seg('#p-assist', (v) => {

@@ -14,9 +14,21 @@ import { S } from './stage.ts';
  * horizon stays level, the car climbs up the screen), and the view stays level (a ball on the roof, or a fair way up, needs
  * no tilt at all); a ball climbing out of the top of the frame tilts the view up just enough to keep
  * it in, and only once the car would drop out of the bottom does the rig swing down under the ball.
- * Stiffness lets the camera fall back a little
- * at speed, transition speed sets how fast the two cams blend. Kept inside the arena; shakes on
- * goals and demolitions. Positions are in the simulation frame (cm, z up).
+ * Kept inside the arena; shakes on goals and demolitions. Positions are in the simulation frame
+ * (cm, z up).
+ *
+ * How the settings act was measured from recordings of the real game with the settings on screen
+ * (the boost pads and the ball, whose places and size are known, give the lens and the camera's
+ * spot in each frame):
+ * - the camera sits HEIGHT above the car, then DIST straight back along the line of sight (so ANGLE
+ *   lifts it a touch as well as tipping it);
+ * - the lens widens with speed, 5 degrees by top speed, and 5 more while supersonic (in over 0.12 s,
+ *   out over 0.3): FOV 110 shows 120 at full speed;
+ * - stiffness: at 0 the camera drops back 0.046 s of travel (105 at top speed), about 0.27 s behind
+ *   the car's changes of speed, and trails its turns; at 1 it does neither;
+ * - ball cam swings at 7.5 a second; the switch between the cams takes about 0.45 s at transition
+ *   speed 1 and is a straight cut at 2; the stick swings the view at 2.6 a second at swivel speed 1,
+ *   14 at 10.
  */
 
 /** the car's half height from behind, wheels and all, for keeping it in frame */
@@ -34,7 +46,18 @@ function camOk(x: number, y: number, z: number): boolean {
   return (z >= 45 && z <= ARENA.Z + 320) || sdf(x, y, z) >= 45;
 }
 
-export const CAM = { FOV: 110, DIST: 270, HEIGHT: 100, ANGLE: -4, STIFF: 0.45, TRANS: 1.2 };
+export const CAM = { FOV: 90, DIST: 260, HEIGHT: 100, ANGLE: -3, STIFF: 0.3, SWIVEL: 2.5, TRANS: 1 };
+
+/** the camera's place from the car with the settings alone: back along the ground, and up */
+const camBack = () => CAM.DIST * Math.cos((CAM.ANGLE * Math.PI) / 180);
+const camRise = () => CAM.HEIGHT - CAM.DIST * Math.sin((CAM.ANGLE * Math.PI) / 180);
+
+/** the car's top speed, and what the lens gains by it and by going supersonic (degrees) */
+const TOP = 2300;
+const FOV_SPEED = 5;
+const FOV_SONIC = 5;
+/** seconds of travel the camera drops back at stiffness 0 */
+const LAG = 0.0459;
 
 export interface CamTarget {
   pos: V3; // car origin (smoothed)
@@ -42,6 +65,8 @@ export interface CamTarget {
   u: V3;
   vel: V3;
   onGround: boolean;
+  /** the car is supersonic (it widens the view) */
+  sonic: boolean;
   ball: V3;
 }
 
@@ -112,15 +137,29 @@ export class ChaseCam {
   private ballK = 1;
   private shakeT = 0;
   private shakeA = 0;
-  /** smoothed extra distance from stiffness */
+  /** smoothed extra distance from stiffness, and the slip to the side as the car turns away from it */
   private lag = 0;
+  private slip = 0;
+  /** the camera's spot from its pivot, eased (the pivot itself is never late) */
+  private off = new V3();
+  /** the lens's gains: with speed, and while supersonic (0…1) */
+  private fovV = 0;
+  private fovS = 0;
   private airT = 0;
   /** how far the camera's pivot trails the car along the rig's up (a jump lifts the car in the
    * frame before the camera follows), and where the car was last frame */
   private lagUp = 0;
   private prevPos = new V3();
   private havePrev = false;
+  /** the horizontal field of view this frame, degrees */
   fov = CAM.FOV;
+
+  private lens(t: CamTarget, dt: number): void {
+    const v = Math.min(1, t.vel.len() / TOP);
+    this.fovV += (v - this.fovV) * (1 - Math.exp(-dt * 8));
+    this.fovS = Math.max(0, Math.min(1, this.fovS + (t.sonic ? dt / 0.12 : -dt / 0.3)));
+    this.fov = CAM.FOV + FOV_SPEED * this.fovV + FOV_SONIC * this.fovS;
+  }
 
   shake(a: number, t = 0.5): void {
     this.shakeA = Math.max(this.shakeA, a);
@@ -136,6 +175,10 @@ export class ChaseCam {
     this.pitch = p;
     this.view = v;
     this.lag = 0;
+    this.slip = 0;
+    this.fovV = Math.min(1, t.vel.len() / TOP);
+    this.fovS = t.sonic ? 1 : 0;
+    this.lens(t, 0);
     this.lagUp = 0;
     this.headW = this.rollW = 0;
     this.prevPos.copy(t.pos);
@@ -177,9 +220,11 @@ export class ChaseCam {
     hb.scale(sure).addScaled(hc, 1 - sure).norm();
     // the tilt is worked out from where the camera sits (back and up from the car), not from the car:
     // the view the ball wants so its top (or bottom) just fits inside the frame...
-    const vHalf = Math.atan(Math.tan((CAM.FOV * Math.PI) / 360) / (16 / 9));
-    const bx = horiz + CAM.DIST;
-    const by = along - CAM.HEIGHT;
+    const vHalf = Math.atan(Math.tan((this.fov * Math.PI) / 360) / (16 / 9));
+    const back = camBack();
+    const rise = camRise();
+    const bx = horiz + back;
+    const by = along - rise;
     const br = Math.atan2(92, Math.hypot(bx, by));
     const elev = Math.atan2(by, bx);
     const a0 = (CAM.ANGLE * Math.PI) / 180;
@@ -190,7 +235,7 @@ export class ChaseCam {
     v = Math.min(v, elev - br + vHalf - 0.05);
     // ...and how far the view can go before the car falls out of the bottom (or the top): past
     // that the rig swings round the car instead
-    const vMax = Math.max(a0, vHalf - Math.atan2(CAM.HEIGHT, CAM.DIST) - Math.atan2(CAR_H, Math.hypot(CAM.HEIGHT, CAM.DIST)) - 0.04);
+    const vMax = Math.max(a0, vHalf - Math.atan2(rise, back) - Math.atan2(CAR_H, Math.hypot(rise, back)) - 0.04);
     // (a ball below: the rig swings up over the car to look down at it, the car keeping its spot on
     // screen, rather than the view tipping down and the car sliding off the top)
     const vMin = a0 - 0.05;
@@ -217,8 +262,13 @@ export class ChaseCam {
   }
 
   update(t: CamTarget, dt: number): void {
-    // transition speed 1..2: about a third of a second at 1.2
-    this.ballK += ((this.ballCam ? 1 : 0) - this.ballK) * Math.min(1, dt * 4.5 * CAM.TRANS);
+    this.lens(t, dt);
+    // the switch between the cams: eased at transition speed 1, quicker toward 2, a cut at 2 (the rig
+    // keeps right up with the blend meanwhile, so it isn't eased twice)
+    const wantK = this.ballCam ? 1 : 0;
+    const swap = Math.abs(wantK - this.ballK) > 0.02;
+    const cut = swap && CAM.TRANS > 1.98;
+    this.ballK = cut ? wantK : this.ballK + (wantK - this.ballK) * (1 - Math.exp((-dt * 8.3) / Math.max(0.02, 2 - CAM.TRANS)));
     // the rig's up follows the surface quickly on the way onto a wall, rights itself more slowly in the air
     this.airT = t.onGround ? 0 : this.airT + dt;
     const wantUp = this.surfaceUp(t, tD);
@@ -240,27 +290,34 @@ export class ChaseCam {
     this.heading.norm();
     // turn toward the wanted heading (swivel): quicker in ball cam, like the real thing
     const [h, p, v] = this.aim(t);
-    if (this.behind !== this.wasBehind) {
+    if (this.behind !== this.wasBehind || cut) {
       // the rear view cuts straight round (and back), as the real one does
       this.wasBehind = this.behind;
       this.heading.copy(h);
       this.pitch = p;
       this.view = v;
-      this.lag = 0;
+      this.lag = this.slip = 0;
+      this.headW = 0;
     }
     const da = angleAbout(this.heading, h, this.up);
     const free = Math.abs(this.orbit.x) > 0.02 || Math.abs(this.orbit.y) > 0.02;
     if (this.behind || free) {
       // (the stick swings it directly)
-      rotate(this.heading, this.up, da * (1 - Math.exp(-dt * (this.behind ? 30 : 16)))).norm();
+      rotate(this.heading, this.up, da * (1 - Math.exp(-dt * (this.behind ? 30 : 1.4 + 1.25 * CAM.SWIVEL)))).norm();
       this.headW = 0;
     } else {
-      // quicker in ball cam, like the real thing
-      this.headW = ease(this.headW, da * (10 + 2 * this.ballK), 8, 55, dt);
+      // car cam trails the car's turns by up to 0.2 s, less the stiffer it is; ball cam always swings at
+      // the same rate. (never so fast that it couldn't stop in time)
+      const soft = 1 - CAM.STIFF;
+      const rate = swap ? 30 : (1 - this.ballK) / (0.2 * soft * soft + 0.02) + this.ballK * 7.5;
+      const acc = 60 + (swap ? 60 : 90 * CAM.STIFF * (1 - this.ballK));
+      const most = Math.sqrt(1.6 * acc * Math.abs(da));
+      this.headW = ease(this.headW, Math.max(-most, Math.min(most, da * rate)), 9, acc, dt);
       rotate(this.heading, this.up, Math.abs(this.headW * dt) > Math.abs(da) ? da : this.headW * dt).norm();
     }
-    this.pitch += (p - this.pitch) * (1 - Math.exp(-dt * 7));
-    this.view += (v - this.view) * (1 - Math.exp(-dt * 7));
+    const pk = 1 - Math.exp(-dt * (swap ? 20 : 7.5));
+    this.pitch += (p - this.pitch) * pk;
+    this.view += (v - this.view) * pk;
     // the pivot trails the car's moves along up (jumps, landings, climbs), catching up in ~0.15 s;
     // a teleport (kickoff, respawn) resets it
     if (this.havePrev && this.prevPos.dist(t.pos) < 400) {
@@ -289,15 +346,26 @@ export class ChaseCam {
       fw.copy(h).scale(Math.cos(p)).addScaled(up, Math.sin(p));
       rup.copy(up).scale(Math.cos(p)).addScaled(h, -Math.sin(p));
     };
-    // stiffness: the camera drops back a little as the car pulls away from it
+    // stiffness: the camera drops back as the car pulls away from it, and in car cam the car slides
+    // off to the side it turns to
     const away = Math.max(0, t.vel.dot(h));
-    const wantLag = (1 - CAM.STIFF) * away * 0.075;
-    this.lag = snap ? wantLag : this.lag + (wantLag - this.lag) * (1 - Math.exp(-dt * 3));
-    const dist = CAM.DIST + this.lag;
+    const rx = h.y * up.z - h.z * up.y;
+    const ry = h.z * up.x - h.x * up.z;
+    const rz = h.x * up.y - h.y * up.x;
+    const over = t.vel.x * rx + t.vel.y * ry + t.vel.z * rz;
+    const lk = snap ? 1 : 1 - Math.exp(-dt / 0.27);
+    this.lag += ((1 - CAM.STIFF) * away * LAG - this.lag) * lk;
+    this.slip += ((1 - CAM.STIFF) * (1 - this.ballK) * Math.max(-1400, Math.min(1400, over)) * LAG * 2 - this.slip) * lk;
+    const side = this.behind ? 0 : this.slip;
+    const back = camBack() + this.lag;
+    const rise = camRise();
     const want = new V3();
     const place = (p: number) => {
       tilt(p);
-      want.copy(pivot).addScaled(fw, -dist).addScaled(rup, CAM.HEIGHT);
+      want.copy(pivot).addScaled(fw, -back).addScaled(rup, rise);
+      want.x -= rx * side;
+      want.y -= ry * side;
+      want.z -= rz * side;
       return camOk(want.x, want.y, want.z);
     };
     // a high ball dips the rig under it until the floor (or the wall behind) stops it; the view
@@ -357,22 +425,21 @@ export class ChaseCam {
       const n = normalAt(want.x, want.y, want.z, tB);
       want.addScaled(n, 45 - d);
     }
-    if (snap) this.pos.copy(want);
-    else {
-      // tight on the rig: the lag lives in the swivel and the stiffness
-      const k = 1 - Math.exp(-dt * 30);
-      this.pos.x += (want.x - this.pos.x) * k;
-      this.pos.y += (want.y - this.pos.y) * k;
-      this.pos.z += (want.z - this.pos.z) * k;
-    }
+    // tight on the car: the lag lives in the swivel and the stiffness. Only the spot round the car is
+    // eased (a wall shortening the boom), never the car's own travel, which at speed would leave the
+    // camera well short of it whatever the settings say
+    want.addScaled(pivot, -1);
+    if (snap) this.off.copy(want);
+    else this.off.addScaled(tA.copy(want).addScaled(this.off, -1), 1 - Math.exp(-dt * 30));
+    this.pos.copy(pivot).addScaled(this.off, 1);
     // look along the full pitch, angled down a few degrees (and tilted on toward a high ball)
     tilt(this.pitch);
     const a = (CAM.ANGLE * Math.PI) / 180 + this.view;
     const dir = new V3().copy(fw).scale(Math.cos(a)).addScaled(rup, Math.sin(a));
     rup.copy(rup).scale(Math.cos(a)).addScaled(fw, -Math.sin(a));
     const right = tA.set(dir.y * rup.z - dir.z * rup.y, dir.z * rup.x - dir.x * rup.z, dir.x * rup.y - dir.y * rup.x).norm();
-    const vHalf = Math.atan(Math.tan((CAM.FOV * Math.PI) / 360) / (16 / 9));
-    const hHalf = (CAM.FOV * Math.PI) / 360;
+    const vHalf = Math.atan(Math.tan((this.fov * Math.PI) / 360) / (16 / 9));
+    const hHalf = (this.fov * Math.PI) / 360;
     // what still falls outside the frame, from where the camera really ended up: a ball over the
     // top (clear of the scoreboard) or under the bottom in ball cam, and any of the car, wherever it
     // is; the view turns by just the excess (the car winning), eased so it swings rather than jolts
