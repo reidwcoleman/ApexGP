@@ -1,4 +1,4 @@
-# Neo Tokyo's walls: seven kinds of facade, modelled in full (rooms behind the glass, balconies, pipes,
+# Neo Tokyo's walls (and Neon Miami's, boostmiamifacades.py): seven kinds of facade each, modelled in full (rooms behind the glass, balconies, pipes,
 # air conditioners, capsules) and rendered in Cycles as tiles 12 m wide and 24 m high, seven storeys of
 # four bays, seamless both ways. Two pictures of each: `a`, the wall in the city's light with every room
 # dark; `b`, only what the rooms' own lamps light. The game adds them, room by room, so no two towers
@@ -12,7 +12,7 @@ SAMPLES = int((sys.argv[sys.argv.index('--') + 3:] or ['48'])[0])
 bpy.ops.wm.read_factory_settings(use_empty=True)
 SC = bpy.context.scene
 W, H, BAY, FL = 12.0, 24.0, 3.0, 24.0 / 7
-R = random.Random({'flats': 1, 'office': 2, 'capsule': 3, 'works': 4, 'club': 5, 'block': 6, 'street': 7}[KIND])
+R = random.Random({'flats': 1, 'office': 2, 'capsule': 3, 'works': 4, 'club': 5, 'block': 6, 'street': 7, 'condo': 8, 'glass': 9, 'deco': 10, 'stucco': 11, 'lounge': 12, 'ribbon': 13, 'strip': 14}[KIND])
 MATS = {}
 
 
@@ -461,7 +461,12 @@ def street():
         box(0, W, -0.45, 0, z + FL * 2 - 0.2, z + FL * 2, DARK)
 
 
-{'flats': flats, 'office': office, 'capsule': capsule, 'works': works, 'club': club, 'block': block, 'street': street}[KIND]()
+# (Neon Miami's: condo, glass, deco, stucco, lounge, ribbon, strip)
+MIAMI = KIND in ('condo', 'glass', 'deco', 'stucco', 'lounge', 'ribbon', 'strip')
+if MIAMI:
+    f_ = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'boostmiamifacades.py')
+    exec(compile(open(f_).read(), f_, 'exec'))
+globals()[KIND]()
 
 me = bpy.data.meshes.new('tile')
 me.from_pydata(V, [], F)
@@ -478,7 +483,9 @@ for i in (-1, 0, 1):
 
 # the city's light on the wall: magenta one side, cyan the other, the street's glow from underneath
 suns = []
-for d, c, p, soft in (((1.0, 0.75, -0.12), 0xff4fae, 0.75, 50), ((-1.0, 0.8, 0.1), 0x3fb4ff, 0.75, 50), ((0.1, 0.55, 1.0), 0xff9a5a, 0.42, 60), ((0.15, 1.0, -0.8), 0x8f8cff, 0.32, 70)):
+# (over Miami the sun's just down: warm from one side, the sea's blue-green from the other)
+RIG = (((1.0, 0.75, 0.05), 0xff7a5a, 0.95, 50), ((-1.0, 0.8, 0.1), 0x35c8e8, 0.75, 50), ((0.1, 0.55, 1.0), 0xff6fb0, 0.45, 60), ((0.15, 1.0, -0.8), 0xa07cff, 0.35, 70)) if MIAMI else (((1.0, 0.75, -0.12), 0xff4fae, 0.75, 50), ((-1.0, 0.8, 0.1), 0x3fb4ff, 0.75, 50), ((0.1, 0.55, 1.0), 0xff9a5a, 0.42, 60), ((0.15, 1.0, -0.8), 0x8f8cff, 0.32, 70))
+for d, c, p, soft in RIG:
     from mathutils import Vector
     L = bpy.data.lights.new('sun', 'SUN')
     L.color = hexc(c)[:3]
@@ -492,7 +499,7 @@ wd = bpy.data.worlds.new('w')
 SC.world = wd
 wd.use_nodes = True
 bg = wd.node_tree.nodes['Background']
-bg.inputs[0].default_value = hexc(0x3a2f66)
+bg.inputs[0].default_value = hexc(0x5a3a72 if MIAMI else 0x3a2f66)
 
 cd = bpy.data.cameras.new('c')
 cd.type = 'ORTHO'

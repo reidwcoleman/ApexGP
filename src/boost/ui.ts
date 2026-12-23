@@ -1514,8 +1514,10 @@ export class UI {
     nextFrame(() => el.classList.add('pop'));
   }
 
-  banner(big: string, sub: string, team: number, ms = 2600): void {
+  banner(big: string, sub: string, team: number, ms = 2600, goal = false): void {
     const b = this.$('#h-banner');
+    // (a goal's is a slim plate under the score, clear of the explosion)
+    b.classList.toggle('goal', goal);
     const bb = this.$('#h-bbig');
     bb.textContent = big;
     bb.className = 'big ' + (team === 0 ? 'b' : team === 1 ? 'o' : '');

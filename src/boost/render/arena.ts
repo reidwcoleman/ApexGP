@@ -8,6 +8,7 @@ import { goalSurfaces, quarter, SHAPE, type Station, type TriMesh, wallLoop } fr
 import { FRAME_W, goalBox } from './goalbox.ts';
 import { goalWalls } from './goalwalls.ts';
 import { CAUSTIC_GLSL, junglePaintGLSL, placePaintGLSL, sakuraPaintGLSL } from './places.ts';
+import { DECK_MIAMI, GRID_GLSL, GRID_MIAMI, WALL_MIAMI } from './miami.ts';
 import { MAPS, TIMES, type MapId, type MapLook, type TimeLook } from './looks.ts';
 import { buildSurround, type SurroundView } from './surround.ts';
 import { buildSpectacle, type Spectacle } from './spectacle.ts';
@@ -79,6 +80,7 @@ uniform float uWet;
 float bbHash(vec2 p){ p = fract(p*vec2(233.34,851.73)); p += dot(p, p+23.45); return fract(p.x*p.y); }
 uniform sampler2D uNoise;
 ${CAUSTIC_GLSL}
+${GRID_GLSL}
 #ifdef BB_LEAN
 float bbNoise(vec2 p){ return texture2D(uNoise, p / 32.0).r; }
 #else
@@ -554,6 +556,9 @@ function pitch(): THREE.Mesh {
         vec2 pq = abs(fract(P / 1024.0 + 0.5) - 0.5) * 1024.0;
         float jt = 1.0 - smoothstep(3.0, 5.0 + fw, min(pq.x, pq.y));
         col *= 1.0 - 0.75 * jt;
+        if (uPattern > 5.1) {
+          ${DECK_MIAMI(ARENA.Y)}
+        } else {
         // street paint, scuffed: hazard bars by each goal, chevrons down the wings, a block in the corners
         float paa = fw * 0.7 + 1.5;
         vec2 bq = vec2(abs(P.x), ${ARENA.Y.toFixed(1)} - abs(P.y));
@@ -572,6 +577,7 @@ function pitch(): THREE.Mesh {
         if (k.x > 0.0 && k.x < 1.0 && k.y > 0.0 && k.y < 1.0) {
           float sd = (texture2D(uRoad, k).r - 0.5) * 2.0 * 20.0 * 4.1;
           col = mix(col, tp * 0.9, smoothstep(-paa, paa, sd) * keep);
+        }
         }
       }
       #ifdef BB_LEAN
@@ -818,7 +824,8 @@ function pitch(): THREE.Mesh {
       float cell = floor(ay / 480.0);
       float arrow = inA * (1.0 - smoothstep(22.0 - fw, 22.0 + fw * 1.5, abs(fract(ay / 480.0) - 0.5) * 480.0));
       float beat = pow(0.5 + 0.5 * cos((cell * 0.72 - uClock * 3.4)), 8.0);
-      cityEm += team * arrow * (0.12 + 2.3 * beat) * (1.0 - snowK);
+      if (uPattern > 5.1) cityEm += ${GRID_MIAMI('fw')} * (1.0 - snowK) * (1.0 - L);
+      else cityEm += team * arrow * (0.12 + 2.3 * beat) * (1.0 - snowK);
       // the wet: the towers and the lights upside down in it, sharp in the puddles, smeared on the grit
       #ifdef BB_LEAN
       float pn = bbNoise(P * 0.0017 + 4.0) * 0.68 + bbNoise(P * 0.009) * 0.32;
@@ -1094,6 +1101,7 @@ function leanPitch(): THREE.Mesh {
         beat *= beat;
         beat *= beat;
         em = team * inA * (1.0 - smoothstep(22.0 - aa, 22.0 + aa, abs(fract(ay) - 0.5) * 480.0)) * (0.12 + 2.3 * beat * beat);
+        if (uPattern > 5.1) em = ${GRID_MIAMI('fwidth(P.x) + fwidth(P.y)')} * (1.0 - L) * (1.0 - inG);
         // and the city upside down in it: sharp in the puddles, smeared over the grit
         float pud = smoothstep(0.55 - uWet * 0.12, 0.66 - uWet * 0.12, B.g) * (1.0 - L) * (1.0 - inG);
         vec2 rip = (uWet > 0.0 ? texture2D(uNoise, P * 0.0011 + uClock * 0.02).gb - 0.5 : gr.gb - 0.5) * (0.014 + 0.05 * uWet);
@@ -2717,7 +2725,7 @@ function ribbon(uT: { value: number }, uEx: { value: number }, z0: number, lh: n
  * run across it toward the goal, the team's score is up over the crossbar, a bright edge runs along its
  * top. One-way like the rest of the walls: from a camera out past it, it isn't there.
  */
-function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { value: number }): { mesh: THREE.Mesh; score: (n: number) => void } {
+function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { value: number }, miami = false): { mesh: THREE.Mesh; score: (n: number) => void } {
   const { p: per, len } = perimeter(4, 160);
   const n = per.length - 1;
   const total = len[n];
@@ -2799,13 +2807,13 @@ function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { v
   const lean = chromebook();
   const mat = new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    defines: lean ? { BB_GRADE: '' } : {},
+    defines: { ...(lean ? { BB_GRADE: '' } : {}), ...(miami ? { MIAMI: '' } : {}) },
     // (Chromebook mode: a deeper colour, or without the bloom the orange comes out yellow)
-    uniforms: { uTime: uT, uEx, uTeam: { value: lean ? team.clone().multiply(new THREE.Color(0.8, 0.42, 0.8)) : team.clone() }, uScoreT: { value: tex }, uGr: GRADE_U },
+    uniforms: { uTime: uT, uEx, uTeam: { value: lean ? team.clone().multiply(new THREE.Color(0.8, 0.42, 0.8)) : team.clone() }, uScoreT: { value: tex }, uRoad: TH.uRoad, uGr: GRADE_U },
     vertexShader: `attribute float aTop; varying vec2 vB; varying float vTop; varying vec3 vN; varying vec3 vV; varying vec3 vS;
       void main(){ vB = uv; vTop = aTop; vS = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime, uEx; uniform vec3 uTeam; uniform sampler2D uScoreT;
+      uniform float uTime, uEx; uniform vec3 uTeam; uniform sampler2D uScoreT, uRoad;
       varying vec2 vB; varying float vTop; varying vec3 vN; varying vec3 vV; varying vec3 vS;
       void main(){
         // (one-way: gone from behind)
@@ -2830,6 +2838,9 @@ function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { v
         float sweep = 0.35 + 0.65 * smoothstep(0.52, 1.0, ch);
         vec3 deep = uTeam * uTeam * 0.22 + uTeam * 0.05;
         vec3 c = deep + uTeam * chev * sweep * (0.75 + 0.25 * sin(uTime * 2.0));
+        #ifdef MIAMI
+        ${WALL_MIAMI}
+        #endif
         // the score over the crossbar
         vec2 s = vec2((vB.x * ${(-side).toFixed(1)}) / 1900.0 + 0.5, (z - 800.0) / 475.0);
         float board = step(0.0, s.x) * step(s.x, 1.0) * step(0.0, s.y) * step(s.y, 1.0);
@@ -2905,15 +2916,15 @@ export function buildArena(): ArenaView {
   setScreenTexture(scr.tex);
   // the boards round the glass: all the way round in the park, up to the goal armour in the city
   const mouth = ARENA.GOAL_W + SHAPE.BEVEL + FRAME_W - 4;
-  const boards: Record<MapId, { group: THREE.Group; leds: THREE.Material[] }> = { park: { group: new THREE.Group(), leds: [] }, tokyo: { group: new THREE.Group(), leds: [] }, sakura: { group: new THREE.Group(), leds: [] }, jungle: { group: new THREE.Group(), leds: [] }, reef: { group: new THREE.Group(), leds: [] } };
-  for (const [id, clear] of [['park', mouth], ['tokyo', 4400], ['sakura', 4400], ['jungle', 4400], ['reef', mouth]] as [MapId, number][]) {
+  const boards: Record<MapId, { group: THREE.Group; leds: THREE.Material[] }> = { park: { group: new THREE.Group(), leds: [] }, tokyo: { group: new THREE.Group(), leds: [] }, miami: { group: new THREE.Group(), leds: [] }, sakura: { group: new THREE.Group(), leds: [] }, jungle: { group: new THREE.Group(), leds: [] }, reef: { group: new THREE.Group(), leds: [] } };
+  for (const [id, clear] of [['park', mouth], ['tokyo', 4400], ['miami', 4400], ['sakura', 4400], ['jungle', 4400], ['reef', mouth]] as [MapId, number][]) {
     const b = ribbon(uT, uEx, 345, 104, clear);
     boards[id].group.add(b.mesh);
     boards[id].leds.push(b.mat);
     root.add(boards[id].group);
   }
-  const guard = [armour(-1, BLUE, uT, uEx), armour(1, ORANGE, uT, uEx)];
-  for (const a of guard) boards.tokyo.group.add(a.mesh);
+  const guard = [armour(-1, BLUE, uT, uEx), armour(1, ORANGE, uT, uEx), armour(-1, BLUE, uT, uEx, true), armour(1, ORANGE, uT, uEx, true)];
+  guard.forEach((a, i) => boards[i < 2 ? 'tokyo' : 'miami'].group.add(a.mesh));
   // the castle's screens and the temple's walls, either side of the goals
   {
     const { p, len } = perimeter(4, 160), u = { uTime: uT, uEx, uDay, uFrost: TH.uFrost, uNoise: TH.uNoise, uGr: GRADE_U };
@@ -2970,7 +2981,7 @@ export function buildArena(): ArenaView {
       TH.uSeat.value.setRGB(...th.seat);
       TH.uFrost.value = th.frost;
       TH.uTrim.value.setRGB(...th.trim);
-      TH.uCityK.value = map.id === 'tokyo' ? 1 : 0;
+      TH.uCityK.value = map.city ? 1 : 0;
       useFloor(map.id);
       {
         // (the key light's direction in three's frame → the sim's: x, −z, y)
@@ -2978,7 +2989,7 @@ export function buildArena(): ArenaView {
         const h = Math.hypot(kx, kz) || 1;
           // (no sun's shadow under the grey of rain or a storm; a castle or a cliff in front of a low sun would
         // put the whole pitch in the dark, so theirs is light)
-        const k = (map.id === 'tokyo' || map.id === 'reef') || t.disc <= 0 ? 0 : t.id === 'morning' ? 0.8 : t.id === 'sunset' ? (map.id === 'park' ? 0.62 : 0.24) : t.id === 'day' ? 0.85 : 0;
+        const k = (map.city || map.id === 'reef') || t.disc <= 0 ? 0 : t.id === 'morning' ? 0.8 : t.id === 'sunset' ? (map.id === 'park' ? 0.62 : 0.24) : t.id === 'day' ? 0.85 : 0;
         TH.uSunSh.value.set(kx / h, -kz / h, Math.max(0.01, ky) / h, k);
       }
       for (const [id, b] of Object.entries(boards)) b.group.visible = id === map.id;
@@ -3002,7 +3013,7 @@ export function buildArena(): ArenaView {
       // (the floodlights' beams stand out in thick air: solid shafts in fog, bright in the rain;
       // Chromebook mode: none, a lot of see-through overdraw for an integrated GPU)
       w.beams.group.visible = t.floods && !lean;
-      w.beams.mat.uniforms.uK.value = (0.06 + 0.5 * (1 - t.day)) * (map.id === 'tokyo' ? 0.5 : 1) * (({ fog: 1.8, blizzard: 1.6, storm: 1.45, rain: 1.3, snow: 1.2, cloudy: 1.05 } as Record<string, number>)[t.wx ?? ''] ?? 1);
+      w.beams.mat.uniforms.uK.value = (0.06 + 0.5 * (1 - t.day)) * (map.city ? 0.5 : 1) * (({ fog: 1.8, blizzard: 1.6, storm: 1.45, rain: 1.3, snow: 1.2, cloudy: 1.05 } as Record<string, number>)[t.wx ?? ''] ?? 1);
       // the weather: snow (a blizzard's driven sideways on a gale), or rain
       const frosty = map.theme.frost > 0.5;
       snow.visible = frosty;

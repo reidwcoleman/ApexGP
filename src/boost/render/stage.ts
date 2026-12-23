@@ -4,6 +4,7 @@ import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, FXAAE
 import { N8AOPostPass } from 'n8ao';
 import { chromebook } from '../../core/chromebook';
 import { BoostGrade, LEAN_GRADE_IDS, leanToneMappingGLSL, setLeanGrade } from './grade.ts';
+import { sunsetGLSL } from './miami.ts';
 import { MAPS, TIMES, type MapLook, type TimeLook } from './looks.ts';
 
 /**
@@ -312,7 +313,7 @@ export class Stage {
       const k = Math.max(0, LEAN_GRADE_IDS.indexOf(t.id as (typeof LEAN_GRADE_IDS)[number]));
       this.renderer.toneMappingExposure = k + 1;
       // (the city a stop up: there's no bloom here to lift it)
-      setLeanGrade(LEAN_GRADE_IDS[k], map.id === 'tokyo' ? 1.75 : map.place ? 1.15 : 1.05);
+      setLeanGrade(LEAN_GRADE_IDS[k], map.city ? 1.75 : map.place ? 1.15 : 1.05);
     }
     this.graded = true;
     this.map = map;
@@ -328,10 +329,10 @@ export class Stage {
     u.uCloud.value = t.cloud;
     u.uCloudLit.value.setRGB(...t.cloudLit);
     u.uCloudShade.value.setRGB(...t.cloudShade);
-    u.uStars.value = t.stars * (map.id === 'tokyo' ? 0.35 : 1);
-    u.uLift.value = map.id === 'tokyo' || map.id === 'reef' ? 0 : 1 - Math.min(1, t.stars);
-    u.uCity.value = map.id === 'tokyo' ? 1 : 0;
-    u.uAurora.value = t.id === 'night' ? (map.id === 'tokyo' ? 0 : 0.6) : 0;
+    u.uStars.value = t.stars * (map.city ? 0.35 : 1);
+    u.uLift.value = map.city || map.id === 'reef' ? 0 : 1 - Math.min(1, t.stars);
+    u.uCity.value = map.city ?? 0;
+    u.uAurora.value = t.id === 'night' ? (map.city ? 0 : 0.6) : 0;
     u.uRays.value = t.disc <= 0 ? 0 : t.id === 'sunset' ? 1 : t.id === 'morning' ? 0.6 : 0;
     u.uDeck.value = t.wx === 'storm' || t.wx === 'blizzard' ? 1 : t.wx === 'rain' ? 0.85 : t.wx === 'cloudy' ? 0.92 : 0;
     u.uStorm.value = t.wx === 'storm' ? 1 : t.wx === 'blizzard' ? 0.7 : 0;
@@ -425,6 +426,9 @@ export class Stage {
    * streets mirror (captured again whenever its light changes) */
   private mirrorRT: THREE.WebGLCubeRenderTarget | null = null;
   captureMirror(hide: THREE.Object3D[]): THREE.CubeTexture {
+    // (Chromebook mode keeps its sky as a picture, redrawn as a frame begins: brought up to date first, or the wet
+    // deck mirrored the arena before this one's, a noon sky in a city at night)
+    this.skyFaces();
     const rt = (this.mirrorRT ??= new THREE.WebGLCubeRenderTarget(this.lean ? 256 : 512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }));
     const cam = new THREE.CubeCamera(0.5, 3000, rt);
     cam.position.set(0, 2.5, 0);
@@ -739,7 +743,7 @@ export class Stage {
     const es = new THREE.Scene();
     es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), this.skyMat));
     const dk = t.day;
-    const city = map.id === 'tokyo', place = map.place ?? 0;
+    const city = !!map.city, place = map.place ?? 0;
     const wall = (y: number, h: number, r: number, c: THREE.Color, a0 = 0, a1 = Math.PI * 2) => {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 32, 1, true, a0, a1), new THREE.MeshBasicMaterial({ color: c, side: THREE.BackSide }));
       m.position.y = y;
@@ -747,8 +751,8 @@ export class Stage {
     };
     if (city) {
       // the towers: dark, their windows and signs a broken wall of coloured light
-      wall(9, 30, 44, new THREE.Color(0.02, 0.018, 0.05));
-      const pal = [new THREE.Color(0.1, 1.6, 2.6), new THREE.Color(2.6, 0.3, 1.5), new THREE.Color(2.4, 1.3, 0.4), new THREE.Color(1.0, 0.5, 2.8)];
+      wall(9, 30, 44, map.city === 2 ? new THREE.Color(0.06, 0.02, 0.05) : new THREE.Color(0.02, 0.018, 0.05));
+      const pal = map.city === 2 ? [new THREE.Color(0.1, 2.2, 2.0), new THREE.Color(2.8, 0.3, 1.2), new THREE.Color(2.8, 1.0, 0.25), new THREE.Color(2.6, 0.5, 1.5)] : [new THREE.Color(0.1, 1.6, 2.6), new THREE.Color(2.6, 0.3, 1.5), new THREE.Color(2.4, 1.3, 0.4), new THREE.Color(1.0, 0.5, 2.8)];
       for (let i = 0; i < 26; i++) {
         const a = (i / 26) * Math.PI * 2 + Math.sin(i * 7.3) * 0.1;
         const m = new THREE.Mesh(new THREE.PlaneGeometry(1.4 + (i % 3), 5 + ((i * 5) % 7) * 1.6), new THREE.MeshBasicMaterial({ color: pal[i % 4], side: THREE.DoubleSide }));
@@ -828,6 +832,7 @@ export class Stage {
           #endif
           float a = 0.5, v = 0.0; for (int k = 0; k < 5; k++){ v += a*n2(p); p = p*2.03 + 7.1; a *= 0.5; } return v; }
         ${PLACE_SKY}
+        ${sunsetGLSL(false)}
         void main(){ vec3 d = normalize(vP); float h = d.y;
           if (uPlace > 0.5) {
             vec3 c = seaSky(d);
@@ -848,8 +853,9 @@ export class Stage {
           float toward = pow(max(dot(normalize(vec3(d.x, 0.0, d.z) + 1e-4), normalize(vec3(uSun.x, 0.0, uSun.z) + 1e-4)), 0.0), 3.0);
           c += uGlow * exp(-hp * 7.0) * (0.25 + 0.75 * toward) * 0.55;
           // a city's light dome
-          c += mix(vec3(0.42, 0.08, 0.34), vec3(0.08, 0.2, 0.5), 0.5 + 0.5 * sin(atan(d.z, d.x) * 2.0 + 0.6)) * (exp(-hp * 4.2) * 0.62 + exp(-hp * 14.0) * 0.5) * uCity;
-          if (uCity > 0.5) {
+          c += mix(vec3(0.42, 0.08, 0.34), vec3(0.08, 0.2, 0.5), 0.5 + 0.5 * sin(atan(d.z, d.x) * 2.0 + 0.6)) * (exp(-hp * 4.2) * 0.62 + exp(-hp * 14.0) * 0.5) * step(0.5, uCity) * step(uCity, 1.5);
+          if (uCity > 1.5) c = duskSky(d, c);
+          else if (uCity > 0.5) {
             // a great moon hung low beside the tower, rose at its foot, cloud drawn across it
             vec3 mv = normalize(vec3(0.34, 0.4, -0.86));
             float mk = dot(d, mv);
@@ -889,8 +895,8 @@ export class Stage {
             float disc = smoothstep(0.99955, 0.99968, md);
             vec3 mloc = d - uMoon * md;
             float crat = fbm(mloc.xy * 900.0 + mloc.z * 300.0);
-            c = mix(c, vec3(0.95, 0.94, 0.88) * (0.75 + 0.35 * crat) * 1.6, disc * uStars);
-            c += vec3(0.5, 0.6, 0.85) * (pow(max(md, 0.0), 900.0) * 0.6 + pow(max(md, 0.0), 40.0) * 0.06) * uStars;
+            c = mix(c, vec3(0.95, 0.94, 0.88) * (0.75 + 0.35 * crat) * 1.6, disc * uStars * step(uCity, 0.5));
+            c += vec3(0.5, 0.6, 0.85) * (pow(max(md, 0.0), 900.0) * 0.6 + pow(max(md, 0.0), 40.0) * 0.06) * uStars * step(uCity, 0.5);
             // a shooting star now and then (not in the kept sky)
             #ifndef BB_CUBE
             float sid = floor(uTime / 7.0);
@@ -950,6 +956,9 @@ export class Stage {
           cloudC += uSunCol * (pow(sd, 14.0) * (1.0 - cl) * 1.5 + pow(sd, 5.0) * cl * (1.0 - cl) * 2.2);
           c = mix(c, cloudC, cl * 0.94);
           c += uSunCol * pow(sd, 1600.0) * uDisc * (1.0 - cl * 0.85);
+          #ifndef BB_CUBE
+          if (uCity > 1.5) c = duskSun(d, c, 1.0 - 0.5 * cl);
+          #endif
           // rain, a storm: a low grey deck over all of it, rolling past (fast and ragged in a storm),
           // darker scud under it, the far sky lost in the rain
           float az = atan(d.z, d.x);
@@ -1031,7 +1040,9 @@ export class Stage {
             float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
             float n2(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
               return mix(mix(h21(i), h21(i+vec2(1,0)), u.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), u.x), u.y); }
-            void main(){ vec3 d = normalize(vP); float h = d.y; vec4 sk = textureCube(tSky, d); vec3 c = sk.rgb * (1.0 + 1.1 * uCity); float cl = sk.a;
+            ${sunsetGLSL(true)}
+            void main(){ vec3 d = normalize(vP); float h = d.y; vec4 sk = textureCube(tSky, d); vec3 c = sk.rgb * (1.0 + 1.1 * min(uCity, 1.0)); float cl = sk.a;
+              if (uCity > 1.5) c = duskSun(d, c, (1.0 - 0.5 * cl) * (1.0 - uDeck));
               // (Chromebook mode's grade has no haze or bloom over it: by day the blue came out hard and dark)
               c = mix(c, mix(c, vec3(dot(c, vec3(0.3, 0.45, 0.25))), 0.1) * vec3(1.25, 1.75, 1.2), uLift);
               float az = atan(d.z, d.x);

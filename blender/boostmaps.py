@@ -2,7 +2,7 @@
 # (blue's goal at -y, orange's at +y; the walls at x = +-40.96, y = +-51.2, the goals back to 60).
 # Each thing is modelled once and set out as linked duplicates, so the file holds one mesh and many
 # places; the game draws every mesh instanced.
-#   blender -b --python blender/boostmaps.py -- park|tokyo|sakura|jungle|reef [low]  ->  blender/out/<map>.glb, <map>_low.glb
+#   blender -b --python blender/boostmaps.py -- park|tokyo|miami|sakura|jungle|reef [low]  ->  blender/out/<map>.glb, <map>_low.glb
 #   node tools/boost/pack.mjs park park_low tokyo tokyo_low        ->  public/boost/*.bin (what ships)
 # `low` is Chromebook mode's: the same place, fewer sides to round things, hair-thin things and d_* left out.
 # The material's NAME says how the game shades it (src/boost/render/world.ts):
@@ -15,7 +15,7 @@
 #   video  the big city screens, uv 0..1                    people the crowd (alpha 1 = shirt)
 #   holo   holograms                                        hedge  clipped hedges
 #   weed   kelp, fronds: swaying (alpha = how far up it)    fall   falling water, uv in metres, red = across it
-# Objects named d_* are left out in Chromebook mode. The jungle and the reef are in boostfar.py, the castle in boostsakura.py.
+# Objects named d_* are left out in Chromebook mode. The jungle and the reef are in boostfar.py, the castle in boostsakura.py, Neon Miami in boostmiami.py.
 import bpy, sys, os, math, random
 from mathutils import Vector, Matrix
 
@@ -318,7 +318,7 @@ def people():
             g.tube([(x * 0.23, 0, z + 0.46), (x * 0.3, 0.06, z + 0.22), (x * 0.2, 0.26, z + 0.12)], 0.05, 4, col=sh)
         g.ball(0, 0.01, z + 0.7, 0.125, 7, 5, col=sk, sz=1.15)
         g.ball(0, -0.02, z + 0.74, 0.135, 7, 4, col=hr, sz=0.95)
-        if WHICH == 'tokyo':
+        if WHICH in ('tokyo', 'miami'):
             # (a light stick held up: alpha 0.3 tells the game)
             g.tube([(0.2, 0.26, z + 0.14), (0.27, 0.36, z + 0.86)], 0.024, 4, col=(1, 1, 1, 0.3))
         for f in range(len(g.m)):
@@ -1471,9 +1471,9 @@ def dragon(plumed=False):
     put(nm, 0, 0, -500)
 
 
-for f in ('boostfar.py', 'boostsakura.py'):
+for f in ('boostfar.py', 'boostsakura.py', 'boostmiami.py'):
     exec(compile(open(os.path.join(ROOT, 'blender', f)).read(), f, 'exec'))
-{'park': park, 'tokyo': tokyo, 'sakura': sakura, 'jungle': jungle, 'reef': reef}[WHICH]()
+{'park': park, 'tokyo': tokyo, 'miami': miami, 'sakura': sakura, 'jungle': jungle, 'reef': reef}[WHICH]()
 tris = {n: sum(len(p.vertices) - 2 for p in m.polygons) for n, m in MESH.items()}
 tot = 0
 for o in SC.objects:

@@ -328,8 +328,8 @@ export class Game {
     const m = mapFor(m0, wx);
     const t = lightFor(timeFor(m0, TIMES[asTime(time)]), m0, wx);
     if (this.lookKey === m.id + t.id + wx) return;
-    // (Neo Tokyo's floor is hard: a hit sends no ripple through it)
-    this.fx.grass = m0.id !== 'tokyo';
+    // (the cities' floor is hard: a hit sends no ripple through it)
+    this.fx.grass = !m0.city;
     this.lookKey = m.id + t.id + wx;
     this.weather = wx;
     this.lookNames = `${m.name} · ${t.name}${wx === 'clear' ? '' : ' · ' + WEATHERS[wx].name}`;
@@ -696,7 +696,7 @@ export class Game {
       (this.ballPrev ??= new THREE.Vector3()).copy(bp);
     } else this.ballPrev = null;
     wear?.update(this.stage.renderer, dt);
-    tk.update(now, { deck: this.realTurf ? 0 : this.stage.map.id === 'tokyo' ? 1 : 2, snow: this.snowy ? 1 : 0 });
+    tk.update(now, { deck: this.realTurf ? 0 : this.stage.map.city ? 1 : 2, snow: this.snowy ? 1 : 0 });
   }
 
   private enterMatch(): void {
@@ -1839,7 +1839,7 @@ export class Game {
           const who = e.scorer >= 0 ? name(e.scorer) : e.team === 0 ? 'Blue' : 'Orange';
           const lt = w.touches[0]?.[0];
           const own = e.scorer < 0 && lt !== undefined && w.players[lt]?.team !== e.team ? ' (own goal)' : '';
-          this.ui.banner(e.team === 0 ? 'Blue scores!' : 'Orange scores!', `${who}${own} · ${kph} km/h${e.assist >= 0 ? ` · assist ${name(e.assist)}` : ''}`, e.team, 2800);
+          this.ui.banner(e.team === 0 ? 'Blue scores!' : 'Orange scores!', `${who}${own} · ${kph} km/h${e.assist >= 0 ? ` · assist ${name(e.assist)}` : ''}`, e.team, 2800, true);
           this.ui.feed(`${who} scored${e.assist >= 0 ? ` (assist ${name(e.assist)})` : ''}`, e.team);
           this.boardNews([['GOAL! ', BOARD.gold], [who.toUpperCase() + own.toUpperCase(), teamHex(e.team)], [` · ${kph} KM/H`, BOARD.white], ...(e.assist >= 0 ? ([[` · ASSIST ${name(e.assist).toUpperCase()}`, BOARD.white]] as [string, string][]) : [])]);
           if (this.mode === 'guest') w.phase = 'goal';

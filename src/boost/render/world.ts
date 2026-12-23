@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { chromebook } from '../../core/chromebook';
 import { GRADE_U } from './grade.ts';
 import type { MapId, MapLook, TimeLook } from './looks.ts';
+import { blimp, dolphins, GROUND_MIAMI, GROUND_MIAMI_LEAN, wheel } from './miami.ts';
 import { bubbles, CAUSTIC_GLSL, GROUND_JUNGLE, GROUND_REEF, GROUND_SAKURA, jellies, motes, RIVER_GLSL, spray, swimmers } from './places.ts';
 import { spirits, type Spirit } from './spirits.ts';
 
 /**
  * The worlds round the pitch, modelled in Blender (blender/boostmaps.py, packed to public/boost/<map>.bin):
- * the park, Neo Tokyo, and further out (see places.ts) Jade Falls, Hanami Castle and Coral Deep. Each thing in the file is one mesh with many places. What stands still is
+ * the park, Neo Tokyo, Neon Miami (see miami.ts), and further out (see places.ts) Jade Falls, Hanami Castle and Coral Deep. Each thing in the file is one mesh with many places. What stands still is
  * baked into one mesh per kind of surface (a handful of draws for a whole city); the trees, the flags
  * and the crowd, which sway, are drawn instanced. The file's material names say how a surface is shaded (see blender/boostmaps.py),
  * all by one small family of shaders with their own light: the sun and sky of the time of day, the
@@ -41,7 +42,12 @@ export interface WorldView {
 interface Part { mat: string; geo: THREE.BufferGeometry }
 interface MapFile { meshes: { name: string; parts: Part[] }[]; nodes: { name: string; mesh: number; at: THREE.Matrix4 }[] }
 const FILES = new Map<MapId, ArrayBuffer>();
-const TEX: { leaves?: THREE.Texture; signs?: THREE.Texture; road?: THREE.Texture; walls?: THREE.DataArrayTexture; rooms?: THREE.DataArrayTexture } = {};
+interface Pics { leaves?: THREE.Texture; signs?: THREE.Texture; road?: THREE.Texture; walls?: THREE.DataArrayTexture; rooms?: THREE.DataArrayTexture }
+const TEX: Pics = {};
+/** Neon Miami's own, in the same places on their sheets as Neo Tokyo's */
+const TEX_MIAMI: Pics = {};
+/** what each kind of surface is numbered in Chromebook mode's one mesh (see W_FLAT) */
+const LOT: Record<string, number> = { solid: 0, glow: 1, lamp: 2, wall: 3, sign: 4, screen: 5, flow: 6, hedge: 7, win: 8, weed: 9, fall: 10 };
 /** half the width of the ground's shade map, metres */
 export const SHADE_SPAN = 118;
 
@@ -141,7 +147,7 @@ export function unpack(buf: ArrayBuffer): MapFile {
 }
 
 /** the facades' sheet (seven kinds across, the wall over its rooms' light) as arrays of tiles */
-function facades(img: CanvasImageSource & { width: number; height: number }): void {
+function facades(img: CanvasImageSource & { width: number; height: number }, into: Pics): void {
   const lean = chromebook();
   const w = img.width / 7, h = img.height / 2;
   const c = document.createElement('canvas');
@@ -174,8 +180,8 @@ function facades(img: CanvasImageSource & { width: number; height: number }): vo
     t.needsUpdate = true;
     return t;
   };
-  TEX.walls = arr(lean ? [0, 1] : [0]);
-  if (!lean) TEX.rooms = arr([1]);
+  into.walls = arr(lean ? [0, 1] : [0]);
+  if (!lean) into.rooms = arr([1]);
 }
 
 
@@ -209,11 +215,11 @@ export function useFloor(id: MapId): void {
 export async function loadWorlds(base: string): Promise<void> {
   const lean = chromebook();
   const tl = new THREE.TextureLoader();
-  const tex = async (n: 'leaves' | 'signs' | 'road', srgb: boolean) => {
-    const t = await tl.loadAsync(`${base}${n}.webp`);
+  const tex = async (n: 'leaves' | 'signs' | 'road', srgb: boolean, city = '') => {
+    const t = await tl.loadAsync(`${base}${n}${city}.webp`);
     t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.anisotropy = lean ? 1 : 4;
-    TEX[n] = t;
+    (city ? TEX_MIAMI : TEX)[n] = t;
   };
   // (the turf, seamless: see blender/boostturf.py)
   const turf = async () => {
@@ -228,12 +234,14 @@ export async function loadWorlds(base: string): Promise<void> {
   // (a world that won't load leaves its pitch under an empty sky rather than no game at all)
   const soft = (p: Promise<unknown>, what: string) => p.catch((e) => console.warn(`[boost] ${what} did not load`, e));
   await Promise.all([
-    ...(['park', 'tokyo', 'sakura', 'jungle', 'reef'] as MapId[]).map((m) => soft(map(m), m)),
+    ...(['park', 'tokyo', 'miami', 'sakura', 'jungle', 'reef'] as MapId[]).map((m) => soft(map(m), m)),
     soft(tex('leaves', true), 'leaves'),
     soft(tex('signs', true), 'signs'),
     soft(tex('road', false), 'road'),
     soft(turf(), 'turf'),
-    soft(new THREE.ImageLoader().loadAsync(`${base}facades${lean ? '_s' : ''}.webp`).then(facades), 'facades'),
+    soft(new THREE.ImageLoader().loadAsync(`${base}facades${lean ? '_s' : ''}.webp`).then((i) => facades(i, TEX)), 'facades'),
+    ...(['leaves', 'signs', 'road'] as const).map((n) => soft(tex(n, n !== 'road', '_miami'), n + '_miami')),
+    soft(new THREE.ImageLoader().loadAsync(`${base}facades_miami${lean ? '_s' : ''}.webp`).then((i) => facades(i, TEX_MIAMI)), 'facades_miami'),
   ]);
   if (TEX.road) WORLD_U.uRoad.value = TEX.road;
 }
@@ -267,6 +275,15 @@ const U = {
   uGr: GRADE_U,
   ...WORLD_U,
 };
+/** the pictures the city that's on is made of (both are kept: only which one the shaders read changes) */
+function usePics(id: MapId): void {
+  const p = id === 'miami' ? TEX_MIAMI : TEX;
+  if (p.leaves) U.uLeaves.value = p.leaves;
+  if (p.signs) U.uSigns.value = p.signs;
+  if (p.walls) U.uWalls.value = p.walls;
+  if (p.rooms) U.uRooms.value = p.rooms;
+  if (p.road) WORLD_U.uRoad.value = p.road;
+}
 export const setScreenTexture = (t: THREE.Texture) => (U.uScreen.value = t);
 
 const VERT = /* glsl */ `
@@ -932,7 +949,7 @@ function shader(name: string, defs: Record<string, string> = {}, extra: THREE.Sh
     defines.W_LEAN = '';
     defines.W_AIR = ['sign', 'flow', 'video'].includes(name) ? '0.6' : '1.0';
   }
-  const body = name === 'ground_jungle' || name === 'ground_sakura' ? (name === 'ground_sakura' ? GROUND_SAKURA : GROUND_JUNGLE).replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)).replace(/SPAN1/g, (SHADE_SPAN - 1).toFixed(1)) : name === 'ground_reef' ? GROUND_REEF.replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)) : name === 'ground_park' ? (lean ? GROUND_PARK_LEAN : GROUND_PARK) : name === 'ground_tokyo' ? (lean ? GROUND_TOKYO_LEAN : GROUND_TOKYO) : ((lean && FRAG_LEAN[name]) || FRAG[name]);
+  const body = name === 'ground_miami' ? (lean ? GROUND_MIAMI_LEAN + GROUND_LEAN_AIR : GROUND_MIAMI).replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)).replace(/SPAN1/g, (SHADE_SPAN - 1).toFixed(1)) : name === 'ground_jungle' || name === 'ground_sakura' ? (name === 'ground_sakura' ? GROUND_SAKURA : GROUND_JUNGLE).replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)).replace(/SPAN1/g, (SHADE_SPAN - 1).toFixed(1)) : name === 'ground_reef' ? GROUND_REEF.replace(/SPAN2/g, (SHADE_SPAN * 2).toFixed(1)) : name === 'ground_park' ? (lean ? GROUND_PARK_LEAN : GROUND_PARK) : name === 'ground_tokyo' ? (lean ? GROUND_TOKYO_LEAN : GROUND_TOKYO) : ((lean && FRAG_LEAN[name]) || FRAG[name]);
   return new THREE.ShaderMaterial({ name: 'world-' + name, uniforms: U, defines, vertexShader: VERT, fragmentShader: `${COMMON}${ground ? GLSL_OCT : ''}${name === 'ground_jungle' ? RIVER_GLSL : ''}\nvoid main(){ ${body} ${TAIL} }`, ...extra });
 }
 
@@ -1172,20 +1189,18 @@ export function buildWorld(id: MapId): WorldView {
   const pools: THREE.Vector3[] = [];
   const rows: THREE.Matrix4[] = [];
   const rail: THREE.Vector3[] = [];
+  /** the big wheel's axle */
+  let hub: THREE.Vector3 | null = null;
   /** Chromebook mode: a mover's parts as one mesh (see W_FLAT) */
   const one = (parts: Part[]): Part[] => {
     if (!lean || parts.length < 2) return parts;
     const I = new THREE.Matrix4();
-    return [{ mat: 'flat', geo: bakeAll(parts.map((q) => ({ geo: q.geo, at: I, id: q.mat === 'glow' ? 1024 : 0 }))) }];
+    return [{ mat: 'flat', geo: bakeAll(parts.map((q) => ({ geo: q.geo, at: I, id: (LOT[q.mat] ?? 0) * 1024 }))) }];
   };
   /** the pieces moved by hand: the train, the dragons, the flying cars */
   const kit = new Map<string, { geo: THREE.BufferGeometry; mat: string }[]>();
   const casters: THREE.Mesh[] = [];
-  if (TEX.leaves) U.uLeaves.value = TEX.leaves;
-  if (TEX.signs) U.uSigns.value = TEX.signs;
-
-  if (TEX.walls) U.uWalls.value = TEX.walls;
-  if (TEX.rooms) U.uRooms.value = TEX.rooms;
+  usePics(id);
   /** drawn one way with the camera inside the walls, another with it outside (see W_CLEAR) */
   const veils: { m: THREE.Mesh; near: THREE.Material; clear: THREE.Material }[] = [];
 
@@ -1199,11 +1214,12 @@ export function buildWorld(id: MapId): WorldView {
         if (o.name.startsWith('beam')) beams.push(p);
         else if (o.name.startsWith('pool')) pools.push(p);
         else if (o.name.startsWith('crowd')) rows.push(o.at);
+        else if (o.name.startsWith('hub')) hub = p;
         else if (/^rail\d\d\d/.test(o.name)) rail[Number(o.name.slice(4, 7))] = p;
         continue;
       }
       const nm = file.meshes[o.mesh].name.replace(/\.\d+$/, '');
-      if (['train', 'dragon', 'flyer', 'person_a', 'person_b', 'whale', 'fish', 'jelly', 'macaw', 'macaw2', 'flutter', 'crane', 'koi', 'serpent'].includes(nm)) {
+      if (['train', 'dragon', 'flyer', 'person_a', 'person_b', 'whale', 'fish', 'jelly', 'macaw', 'macaw2', 'flutter', 'crane', 'koi', 'serpent', 'dolphin', 'wheel', 'blimp'].includes(nm)) {
         kit.set(nm, file.meshes[o.mesh].parts);
         continue;
       }
@@ -1224,7 +1240,7 @@ export function buildWorld(id: MapId): WorldView {
       // behind it is dropped by the depth test)
       if (lean) {
         for (const s of parts) {
-          const kind = ({ solid: 0, glow: 1, lamp: 2, wall: 3, sign: 4, screen: 5, flow: 6, hedge: 7, win: 8, weed: 9, fall: 10 } as Record<string, number>)[s.mat];
+          const kind = LOT[s.mat] as number | undefined;
           const key = kind === undefined ? s.mat : 'flat';
           if (!still.has(key)) still.set(key, []);
           places.forEach((at, i) => still.get(key)!.push({ geo: s.geo, at, id: (ids[i] % 1024) + (kind ?? 0) * 1024 }));
@@ -1342,6 +1358,25 @@ export function buildWorld(id: MapId): WorldView {
     for (const m of movers) m(0);
   }
 
+  if (id === 'miami') {
+    const run = new THREE.Group();
+    run.name = 'movers';
+    group.add(run);
+    const put = (n: string, count: number) => one(kit.get(n) ?? []).map((p) => {
+      const im = new THREE.InstancedMesh(p.geo, material(p.mat), count);
+      im.frustumCulled = false;
+      run.add(im);
+      return im;
+    });
+    if (rail.length) movers.push(train(run, one(kit.get('train') ?? []), rail));
+    if (kit.has('dolphin')) dolphins(run, kit.get('dolphin')![0].geo, U, lean);
+    if (kit.has('flyer')) movers.push(traffic(run, one(kit.get('flyer')!), lean ? 24 : 56));
+    if (hub) movers.push(wheel(put('wheel', 1), hub));
+    movers.push(blimp(put('blimp', 1)));
+    movers.push(petals(run, lean ? 110 : 360, new THREE.Color(1.0, 0.3, 0.5)));
+    for (const m of movers) m(0);
+  }
+
   if (id === 'jungle' || id === 'reef' || id === 'sakura') {
     const run = new THREE.Group();
     run.name = 'movers';
@@ -1452,6 +1487,7 @@ export function buildWorld(id: MapId): WorldView {
     group,
     beams,
     setLook(t, map) {
+      usePics(id);
       const lit = t.day > 0.25;
       U.uSunDir.value.set(...t.keyDir).normalize();
       const PI = Math.PI;
@@ -1464,13 +1500,13 @@ export function buildWorld(id: MapId): WorldView {
       U.uFogCol.value.setRGB(...t.fog);
       U.uZen.value.setRGB(...t.zenith);
       const thick = ({ fog: 22, blizzard: 20, storm: 8, rain: 5, snow: 3, cloudy: 1.6 } as Record<string, number>)[t.wx ?? ''] ?? 1;
-      U.uHaze.value = id === 'reef' ? 0.0046 : id === 'jungle' ? (lit ? 0.0011 : 0.0014) * (1 + (thick - 1) * 0.4) : (id === 'tokyo' ? 0.0021 : lit ? 0.00022 + (1 - t.day) * 0.0003 : 0.0005) * (id === 'tokyo' ? Math.min(thick, 6) * 0.5 + 0.5 : thick);
+      U.uHaze.value = id === 'reef' ? 0.0046 : id === 'jungle' ? (lit ? 0.0011 : 0.0014) * (1 + (thick - 1) * 0.4) : (map.city ? 0.0021 : lit ? 0.00022 + (1 - t.day) * 0.0003 : 0.0005) * (map.city ? Math.min(thick, 6) * 0.5 + 0.5 : thick);
       U.uNight.value = 1 - Math.min(1, Math.max(0, t.day * 1.5 - 0.25));
-      U.uFlood.value = t.floods ? (id === 'tokyo' ? 0.34 : open ? (id === 'sakura' || id === 'jungle' ? 1.0 : 0.62) * (1 - t.day * 0.85) : 0.3) : 0;
-      U.uNeon.value = id === 'tokyo' ? 0.55 : 0;
+      U.uFlood.value = t.floods ? (map.city ? 0.34 : open ? (id === 'sakura' || id === 'jungle' ? 1.0 : 0.62) * (1 - t.day * 0.85) : 0.3) : 0;
+      U.uNeon.value = map.city ? 0.55 : 0;
       U.uSea.value = id === 'reef' ? 1 : 0;
       U.uSnow.value = map.snow;
-      U.uWet.value = t.wx === 'rain' || t.wx === 'storm' ? 1 : id === 'tokyo' ? 0.45 : 0;
+      U.uWet.value = t.wx === 'rain' || t.wx === 'storm' ? 1 : map.city ? 0.45 : 0;
       const [kx, ky, kz] = t.keyDir;
       // (three's frame to the ground's: x, −z; per metre of height)
       lean2.value.set(kx / Math.max(ky, 0.08), -kz / Math.max(ky, 0.08));

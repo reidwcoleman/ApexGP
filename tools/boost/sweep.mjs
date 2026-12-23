@@ -14,7 +14,7 @@ await p.waitForFunction(() => window.__ready, null, { timeout: 60000 });
 const n = await p.evaluate(async () => {
   const g = window.__boost, raf = () => new Promise((q) => requestAnimationFrame(q));
   const seen = [];
-  for (const m of ['park', 'tokyo', 'sakura', 'jungle', 'reef'])
+  for (const m of ['park', 'tokyo', 'miami', 'sakura', 'jungle', 'reef'])
     for (const w of m === 'reef' ? ['clear'] : m === 'jungle' ? ['clear', 'cloudy', 'fog', 'rain', 'storm'] : ['clear', 'cloudy', 'fog', 'rain', 'storm', 'snow', 'blizzard'])
       for (const t of m === 'park' && (w === 'clear' || w === 'rain') ? ['morning', 'day', 'sunset', 'night'] : ['day']) {
         g.setLook(m, t, w);
