@@ -126,6 +126,8 @@ export class Stage {
     uCloudLit: { value: new THREE.Color() },
     uCloudShade: { value: new THREE.Color() },
     uStars: { value: 0 },
+    /** Chromebook mode: how much of the lift by day the sky takes (none at night, none under the sea) */
+    uLift: { value: 0 },
     /** 1 under the sea (see places.ts) */
     uPlace: { value: 0 },
     /** a dome of light over a city (night) */
@@ -327,6 +329,7 @@ export class Stage {
     u.uCloudLit.value.setRGB(...t.cloudLit);
     u.uCloudShade.value.setRGB(...t.cloudShade);
     u.uStars.value = t.stars * (map.id === 'tokyo' ? 0.35 : 1);
+    u.uLift.value = map.id === 'tokyo' || map.id === 'reef' ? 0 : 1 - Math.min(1, t.stars);
     u.uCity.value = map.id === 'tokyo' ? 1 : 0;
     u.uAurora.value = t.id === 'night' ? (map.id === 'tokyo' ? 0 : 0.6) : 0;
     u.uRays.value = t.disc <= 0 ? 0 : t.id === 'sunset' ? 1 : t.id === 'morning' ? 0.6 : 0;
@@ -1023,12 +1026,14 @@ export class Stage {
           fog: false,
           uniforms: { ...this.skyU, tSky: { value: rt.texture } },
           vertexShader: 'varying vec3 vP; void main(){ vP = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }',
-          fragmentShader: `uniform samplerCube tSky; uniform float uCity; uniform float uDeck; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
+          fragmentShader: `uniform samplerCube tSky; uniform float uCity; uniform float uLift; uniform float uDeck; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
             varying vec3 vP;
             float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
             float n2(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
               return mix(mix(h21(i), h21(i+vec2(1,0)), u.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), u.x), u.y); }
             void main(){ vec3 d = normalize(vP); float h = d.y; vec4 sk = textureCube(tSky, d); vec3 c = sk.rgb * (1.0 + 1.1 * uCity); float cl = sk.a;
+              // (Chromebook mode's grade has no haze or bloom over it: by day the blue came out hard and dark)
+              c = mix(c, mix(c, vec3(dot(c, vec3(0.3, 0.45, 0.25))), 0.1) * vec3(1.25, 1.75, 1.2), uLift);
               float az = atan(d.z, d.x);
               ${SKY_BOLT}
               gl_FragColor = vec4(c, 1.); }`,

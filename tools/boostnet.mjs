@@ -1,20 +1,48 @@
 // Two headless browsers: one hosts a Boostball lobby, the other joins with the code; start a
 // match, drive the guest, check snapshots flow and the guest's car moves on both screens.
-//   node tools/boostnet.mjs [port=5241]
+//   node tools/boostnet.mjs [port=5241 | https://eplnewshub.com] [cloud]     cloud: the guest has no WebRTC, and only the room server on
+//                                                Cloudflare is there (this Mac asleep, the backup capped)
 import { chromium } from 'playwright-core';
 import { CHROME, ANGLE } from './chrome.mjs';
 const port = process.argv[2] ?? '5241';
-const base = `http://localhost:${port}/boost.html`;
+const base = `${port.startsWith("http") ? port : "http://localhost:" + port}/boost.html`;
 const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: [ANGLE, '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 const ctxA = await browser.newContext({ viewport: { width: 1280, height: 720 } });
 const ctxB = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-const A = await ctxA.newPage();
-const B = await ctxB.newPage();
+let A = await ctxA.newPage();
+let B = await ctxB.newPage();
+/** the game opened in a page: straight on this Mac; on the live site in the front page's frame, as a player has it */
+async function open(p, url) {
+  if (url.startsWith('http://localhost')) return await p.goto(url), p;
+  await p.route(/googlesyndication|doubleclick|adtrafficquality|googleadservices/, (rt) => rt.abort());
+  await p.goto(new URL('/', url).href);
+  await p.evaluate((u) => {
+    const f = document.createElement('iframe');
+    f.id = 'hub-f';
+    f.src = u;
+    f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:99999';
+    document.body.append(f);
+  }, url);
+  const f = await (await p.waitForSelector('#hub-f')).contentFrame();
+  f.keyboard = p.keyboard;
+  return f;
+}
+if (process.argv[3] === 'cloud') {
+  const only = (rtc) => {
+    if (!rtc) { delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection; }
+    const gone = /gist\.githubusercontent|trycloudflare\.com|\.lhr\.life|\.run\.app/, f = window.fetch, W = window.WebSocket;
+    window.fetch = (u, o) => (gone.test(String(u)) ? Promise.reject(new TypeError('gone')) : f(u, o));
+    window.WebSocket = class extends W { constructor(u, p) { if (gone.test(String(u))) throw new Error('gone'); super(u, p); } };
+  };
+  await A.addInitScript(only, true);
+  await B.addInitScript(only, false);
+}
 for (const [n, p] of [['host', A], ['guest', B]]) {
+  p.on('console', (m) => /^\[link\].*open/.test(m.text()) && console.log(`[${n}] ${m.text()}`));
   p.on('console', (m) => (m.type() === 'error' || m.text().includes('PeerJS')) && console.log(`[${n}] ${m.type()} ${m.text().slice(0, 200)}`));
   p.on('pageerror', (e) => console.log(`[${n}] pageerror ${e.message}`));
 }
-await A.goto(base);
+A = await open(A, base);
 await A.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
 await A.click('text=Play with friends');
 // (online play asks for a car name first)
@@ -24,7 +52,7 @@ await A.click('#b-host');
 await A.waitForFunction(() => window.__boost?.lobby?.code, null, { timeout: 30000 });
 const code = await A.evaluate(() => window.__boost.lobby.code);
 console.log('lobby code', code);
-await B.goto(`${base}?join=${code}`);
+B = await open(B, `${base}?join=${code}`);
 await B.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
 await B.fill('#i-name2', 'Guesty');
 await B.click('#b-name-ok');
@@ -61,6 +89,6 @@ await A.waitForSelector('#e-again', { timeout: 8000 });
 await A.click('#e-again');
 await A.waitForTimeout(800);
 await round(2);
-await A.screenshot({ path: 'shots/boost/net_host.png' });
-await B.screenshot({ path: 'shots/boost/net_guest.png' });
+await (A.page?.() ?? A).screenshot({ path: 'shots/boost/net_host.png' });
+await (B.page?.() ?? B).screenshot({ path: 'shots/boost/net_guest.png' });
 await browser.close();

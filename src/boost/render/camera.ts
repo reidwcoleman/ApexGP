@@ -122,6 +122,8 @@ export class ChaseCam {
   /** the view's own tilt on top of the angle setting, radians */
   view = 0;
   ballCam = true;
+  /** a goal has just gone in: the camera turns to the blast, whichever cam you're on (t.ball is the blast) */
+  watch = false;
   /** look behind (held): the rig turns to face back past the car's tail, no ball tracking */
   behind = false;
   /** the right stick swinging the camera round the car (−1…1 each way): a full push looks back */
@@ -265,10 +267,10 @@ export class ChaseCam {
     this.lens(t, dt);
     // the switch between the cams: eased at transition speed 1, quicker toward 2, a cut at 2 (the rig
     // keeps right up with the blend meanwhile, so it isn't eased twice)
-    const wantK = this.ballCam ? 1 : 0;
+    const wantK = this.ballCam || this.watch ? 1 : 0;
     const swap = Math.abs(wantK - this.ballK) > 0.02;
     const cut = swap && CAM.TRANS > 1.98;
-    this.ballK = cut ? wantK : this.ballK + (wantK - this.ballK) * (1 - Math.exp((-dt * 8.3) / Math.max(0.02, 2 - CAM.TRANS)));
+    this.ballK = cut ? wantK : this.ballK + (wantK - this.ballK) * (1 - Math.exp((-dt * (this.watch ? 14 : 8.3)) / Math.max(0.02, 2 - CAM.TRANS)));
     // the rig's up follows the surface quickly on the way onto a wall, rights itself more slowly in the air
     this.airT = t.onGround ? 0 : this.airT + dt;
     const wantUp = this.surfaceUp(t, tD);

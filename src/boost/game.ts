@@ -74,6 +74,8 @@ const QUICK_CHAT = [
 ];
 /** the ribbon key for the ball's speed streak */
 const BALL_RIBBON = 100;
+/** frames kept after the ball goes in, for the replay's last shot */
+const TAIL = 112;
 
 /** a bot's car: a spread of bodies, paints, trails and explosions so a lobby looks lived in */
 const botLoadout = (n: number, k: number) =>
@@ -1941,9 +1943,9 @@ export class Game {
   // ------------------------------------------------------------------ replays
   private recordFrame(): void {
     const w = this.world;
-    // play at 60 Hz, then the second after the ball goes in (the cars thrown by the blast)
+    // play at 60 Hz, then the two seconds after the ball goes in (the blast, and the cars it throws)
     if (w.phase === 'play') this.tailN = 0;
-    else if (w.phase !== 'goal' || this.tailN >= 60 || !this.frames.length) return;
+    else if (w.phase !== 'goal' || this.tailN >= TAIL || !this.frames.length) return;
     const goalTick = w.phase === 'goal' && this.tailN === 0;
     if (w.tick % 2 && !goalTick) return;
     const b = w.ball;
@@ -1978,7 +1980,7 @@ export class Game {
     this.clipReady = true;
     const fr = this.frames;
     this.frames = [];
-    this.tailN = 60;
+    this.tailN = TAIL;
     let gi = -1;
     for (let k = fr.length - 1; k >= 0 && gi < 0; k--) if (fr[k].live) gi = k;
     this.clip = gi >= 10 ? fr : [];
@@ -2000,7 +2002,7 @@ export class Game {
       { shot: 'chase', a: c0, b: c1, speed: 1 },
       { shot: 'follow', a: c1, b: g0, speed: 1 },
       { shot: 'goal', a: g0, b: gi + 1, speed: 0.32 },
-      { shot: 'react', a: gi + 1, b: end, speed: 0.75 },
+      { shot: 'react', a: gi + 1, b: end, speed: 0.72 },
     ];
     // a short chase of the ball isn't worth its own cut
     if (g0 - c1 < 30) {
@@ -2015,6 +2017,18 @@ export class Game {
     let rest = 0;
     for (let k = c0; k < end; k++) rest += 1 / (60 * this.speedAt(k));
     if (rest > budget) this.clipSlow = rest / budget;
+    // (a goal straight from the kickoff: with little to show before it, the blast plays slower instead of
+    // the picture standing still after it)
+    const spare = budget - rest - c0 / 60;
+    if (this.clipSlow === 1 && spare > 0.1) {
+      const r = this.cuts.find((c) => c.shot === 'react');
+      if (r) {
+        const t = (r.b - r.a) / (60 * r.speed);
+        r.speed = Math.max(0.4, (r.speed * t) / (t + spare));
+        rest = 0;
+        for (let k = c0; k < end; k++) rest += 1 / (60 * this.speedAt(k));
+      }
+    }
     const wideT = Math.max(0, budget - rest / this.clipSlow);
     this.clipPos = Math.max(0, c0 - wideT * 60);
     this.clipCut = -1;
@@ -2201,10 +2215,20 @@ export class Game {
           const t = this.camTarget();
           t.pos.set(this.views[this.me].group.position.x, this.views[this.me].group.position.y, this.views[this.me].group.position.z);
           t.ball.copy(bp);
+          // a goal: the ball itself is gone (the rules put it back on the spot), the camera stays on
+          // the goal so you see it blow up, thrown about by it or not
+          const gl = w.phase === 'goal' ? this.clipGoal : null;
+          this.cam.watch = !!gl;
+          if (gl) {
+            t.ball.set(gl.x * 0.6, gl.y, 380);
+            this.cam.behind = false;
+            this.cam.orbit.x = this.cam.orbit.y = 0;
+          }
           this.cam.update(t, dt);
           this.stage.setHFov(this.cam.fov);
         } else {
-          // demolished: hold the camera, watch the ball
+          // demolished: hold the camera, watch the ball (or the goal going up)
+          if (w.phase === 'goal' && this.clipGoal) bp.set(this.clipGoal.x * 0.6, this.clipGoal.y, 380);
           this.cam.look.x += (bp.x - this.cam.look.x) * Math.min(1, dt * 3);
           this.cam.look.y += (bp.y - this.cam.look.y) * Math.min(1, dt * 3);
           this.cam.look.z += (bp.z - this.cam.look.z) * Math.min(1, dt * 3);
@@ -2230,7 +2254,8 @@ export class Game {
     }
 
     // effects
-    this.fx.update(dt);
+    // (the replay's last shot is in slow motion: the blast in it too)
+    this.fx.update(replaying && this.clipBoom ? dt * Math.min(0.62, this.speedAt(this.clipGi + 2)) : dt);
     this.gfx.update(dt);
     this.updateRibbons();
     this.flashK = Math.max(0, this.flashK - dt * 1.4);
@@ -2698,11 +2723,12 @@ export class Game {
         break;
       }
       case 'react': {
-        // up the field: the blast and the cars it throws, pushing in slowly
+        // out in front of the goal, low: the blast filling the picture and the cars it throws coming
+        // over your head, drawing back slowly as it grows
         const t = Math.min(1, (i0 - cut.a) / Math.max(1, cut.b - cut.a));
-        want.set(sx * (2700 - t * 500), gy * (ARENA.Y - 2900 + t * 500), 1050 - t * 150);
-        look.set(gb[0] * 0.5, goalY, 330);
-        fov = 64;
+        want.set(sx * (900 + t * 350), gy * (ARENA.Y - 2350 - t * 650), 330 + t * 170);
+        look.set(gb[0] * 0.35, goalY, 520);
+        fov = 72;
         kp = 4;
         kl = 4;
         break;

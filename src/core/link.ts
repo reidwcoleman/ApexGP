@@ -73,6 +73,8 @@ export interface DataConnection {
 // ------------------------------------------------------------------ where the room server is
 
 const LIST = 'https://gist.githubusercontent.com/reidwcoleman/de99510cf8503c12d8bbb44466f3d2ee/raw/feeds.json';
+/** the room server on Cloudflare (feeds/cloud): always up, so asked first. The home ones stand behind it. */
+const CLOUD = 'wss://sports-hub-rooms.reidwcoleman.workers.dev/room/';
 const BACKUP = 'wss://sports-hub-feeds-376931210745.us-central1.run.app/room/';
 const q = new URLSearchParams(location.search);
 const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
@@ -85,6 +87,17 @@ const answers = async (room: string) => {
   const r = await timed(fetch(room.replace(/^ws/, 'http').replace(/room\/$/, ''), { cache: 'no-store' }), 5000);
   return r.ok && (await r.json()).ok === true;
 };
+/**
+ * a line kept from going quiet: Cloudflare, and some schools' filters, drop one with nothing on it for a
+ * minute or two. (Frames starting "\0" are never a game's: the server on Cloudflare answers this one
+ * itself, an older one passes it on and the other end lets it go.)
+ */
+export function keepUp(ws: WebSocket): void {
+  const t = setInterval(() => {
+    if (ws.readyState === WebSocket.OPEN) ws.send('\0ping');
+    else if (ws.readyState !== WebSocket.CONNECTING) clearInterval(t);
+  }, 25e3);
+}
 interface Relays {
   /** the home addresses that answer now */
   home: string[];
@@ -129,6 +142,8 @@ export function relays(): Promise<Relays> {
       /* the list can't be read from here */
     }
     for (const u of remembered()) if (!list.includes(u)) list.push(u);
+    // (first for everyone, so that the public lobbies' list is one list)
+    list = [CLOUD, ...list.filter((u) => u !== CLOUD)];
     // (all asked at once; once one answers, the rest get a moment more, not the full five seconds a dead
     // address takes to give up on)
     const ok: boolean[] = list.map(() => false);
@@ -147,7 +162,8 @@ export function relays(): Promise<Relays> {
       );
     });
     const home = list.filter((_, i) => ok[i]);
-    if (home.length) remember(home);
+    const kept = home.filter((u) => u !== CLOUD);
+    if (kept.length) remember(kept);
     const backup = (await back) ? BACKUP : null;
     return { home, backup };
   })();
@@ -208,6 +224,7 @@ class Link extends Emitter implements DataConnection {
     this.ws = ws;
     this.via = 'relay';
     ws.binaryType = 'arraybuffer';
+    keepUp(ws);
     const up = () => {
       if (this.open || this.retired || this.done) return;
       this.open = true;
@@ -447,6 +464,7 @@ export default class Peer extends Emitter {
     const ws = new WebSocket(`${base}?host=${encodeURIComponent(this.id)}`);
     let ready = false;
     this.lines.push(ws);
+    keepUp(ws);
     ws.addEventListener('message', (e) => {
       if (typeof e.data !== 'string' || e.data.charCodeAt(0) !== 0) return;
       const [op, cid, from, label, ser] = e.data.slice(1).split(' ');

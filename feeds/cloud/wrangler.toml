@@ -1,0 +1,14 @@
+# The games' room server on Cloudflare (free plan). Deploy: cd feeds/cloud && npx wrangler deploy
+name = "sports-hub-rooms"
+main = "rooms.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+preview_urls = false
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Rooms"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Rooms"]
