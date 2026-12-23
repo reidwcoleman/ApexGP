@@ -56,7 +56,7 @@ const r = await ev((N) => {
   return { ...rep, last: 0, through: [rep.through.length, rep.through.slice(0, 5)], mean: rep.sum / rep.all, total: all.length };
 }, N);
 console.log(`${r.rooms} rooms of ${r.total}, ${r.n} frames, ${((Date.now() - T0) / 1000).toFixed(0)} s`);
-ok('the camera is always in the room with you', !r.through.length && !r.into && !r.under, JSON.stringify([r.through.length, r.through.slice(0, 4), r.into ?? 0, r.intoAt ?? '', r.under ?? 0]));
+ok('the camera is always in the room with you', !r.through[0] && !r.into && !r.under, JSON.stringify([r.through, r.into ?? 0, r.intoAt ?? '', r.under ?? 0]));
 ok('and at a good distance: 1.7 m or more on the whole, seldom right up against you', r.sum / r.all > 1.7 && r.tight < r.all * 0.15, `${(r.sum / r.all).toFixed(2)} m, nearer than 1.05 m for ${((r.tight / r.all) * 100).toFixed(1)}%`);
 if (process.env.LIST) console.log(r.list.join('\n'));
 ok('turning never throws it', r.jumps < r.n * 0.0015, `${r.jumps} jumps over 0.3 m in ${r.n}; worst ${r.worst.toFixed(2)} at ${r.at}`);
