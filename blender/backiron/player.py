@@ -42,6 +42,28 @@ def trim(o,keep,relax=14):
             if len(n)==2: q[v]=v.co*.4+(n[0]+n[1])*.3
         for v,c in q.items(): v.co=c
     bm.to_mesh(o.data); bm.free()
+BV=np.array([v.co for v in body.data.vertices])
+def outline(z,leg):
+    q=BV[(abs(BV[:,2]-z)<.016)&((BV[:,0]*leg>0) if leg else (abs(BV[:,0])<.19))][:,:2]; h=[q[i] for i in convex_hull_2d([tuple(p) for p in q])]; c=np.mean(h,0); a=np.array([math.atan2(p[1]-c[1],p[0]-c[0]) for p in h]); return c,np.array(h),a
+def reach(H,a):
+    c,h,_=H; d=np.array([math.cos(a),math.sin(a)]); best=0
+    for i in range(len(h)):
+        p,q=h[i]-c,h[(i+1)%len(h)]-c; e=q-p; den=d[0]*e[1]-d[1]*e[0]
+        if abs(den)<1e-9: continue
+        t=(p[0]*e[1]-p[1]*e[0])/den; u=(p[0]*d[1]-p[1]*d[0])/den
+        if t>best and -1e-6<=u<=1+1e-6: best=t
+    return best
+def bridge(o,amount,split):
+    '''cloth spans the hollows of a body instead of following them: each slice goes out to the line drawn tight round it'''
+    memo={}
+    for v in o.data.vertices:
+        k=amount(v.co)
+        if k<=0: continue
+        leg=0 if v.co.z>split else (1 if v.co.x>0 else -1); key=(round(v.co.z,2),leg)
+        if key not in memo: memo[key]=outline(*key)
+        c=memo[key][0]; x,y=v.co.x-c[0],v.co.y-c[1]; r=math.hypot(x,y) or 1e-6; R=reach(memo[key],math.atan2(y,x))
+        if R>r: g=1+(R/r-1)*k; v.co.x=c[0]+x*g; v.co.y=c[1]+y*g
+    mod(o,'SMOOTH',factor=.5,iterations=5)
 def hang(o,times,gap):
     '''lose the muscles, then push anything that sank back outside the skin'''
     mod(o,'SMOOTH',factor=.5,iterations=times)
@@ -54,7 +76,7 @@ def vest(c):
     ax=abs(c.x)
     if c.z>1.30 and ax>.158+.030*S_(1.46,1.36,c.z): return False
     n=Vector((c.x/.092,(c.y-.02)/.105)).length; return not(c.z>1.455-.055*S_(.0,-.1,c.y) and n<1.02)
-jer=slab('jersey',[up(1.56),dn(.885)],lambda c:.010+.016*S_(1.3,1.0,c.z),keep=lambda c:abs(c.x)<.27); mod(jer,'SUBSURF',levels=2,render_levels=2); trim(jer,vest); hang(jer,26,lambda c:.007+.012*S_(1.32,1.05,c.z))
+jer=slab('jersey',[up(1.56),dn(.885)],lambda c:.010+.016*S_(1.3,1.0,c.z),keep=lambda c:abs(c.x)<.27); mod(jer,'SUBSURF',levels=2,render_levels=2); trim(jer,vest); bridge(jer,lambda c:.92*S_(1.36,1.22,c.z),0); hang(jer,26,lambda c:.007+.012*S_(1.32,1.05,c.z))
 def fj(c,n):
     low=S_(1.40,1.05,c.z); side=S_(.05,.15,abs(c.x)); pull=math.sin((c.z*1.0+abs(c.x)*1.15)*78+n(6,6,6)*3)   # drawn from the armpit across to the waist
     return low*(.004+.0085*n(21,21,5.5)+.004*n(40,40,11))+.0028*pull*side*S_(1.02,1.12,c.z)*S_(1.36,1.24,c.z)+.007*math.exp(-((c.z-.955)/.035)**2)*(1+.8*n(17,17,14))
@@ -64,7 +86,7 @@ def wide(c): return .012+.042*S_(.98,.56,c.z)
 sho=slab('shorts',[up(1.005),dn(.545)],wide,keep=lambda c:abs(c.x)<.32)
 for v in sho.data.vertices:
     if v.co.z<.80 and abs(v.co.x)<.012: v.co.x=math.copysign(.012,v.co.x or 1)
-mod(sho,'SUBSURF',levels=2,render_levels=2); hang(sho,12,lambda c:.010+.030*S_(.98,.60,c.z)); trim(sho,None,6)
+mod(sho,'SUBSURF',levels=2,render_levels=2); bridge(sho,lambda c:1,.80); hang(sho,12,lambda c:.010+.030*S_(.98,.60,c.z)); trim(sho,None,6)
 def fs(c,n):
     k=S_(.95,.60,c.z); cx=math.copysign(.114,c.x); th=math.atan2(c.y+.036,c.x-cx); return k*(.011*math.sin(th*7+n(5,5,3)*4)+.010*n(16,16,4)+.004*n(34,34,9))+.004*math.sin(c.z*150)*S_(.965,.985,c.z)
 folds(sho,fs)

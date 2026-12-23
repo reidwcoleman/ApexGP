@@ -36,7 +36,7 @@ export class Ball {
     v[0] += (-d * v[0] + LIFT * (w[1] * v[2] - w[2] * v[1])) * h; v[1] += (-G - d * v[1] + LIFT * (w[2] * v[0] - w[0] * v[2])) * h; v[2] += (-d * v[2] + LIFT * (w[0] * v[1] - w[1] * v[0])) * h; const sp = Math.exp(-0.06 * h); w[0] *= sp; w[1] *= sp; w[2] *= sp;
     p[0] += v[0] * h; p[1] += v[1] * h; p[2] += v[2] * h; this.spin(h);
     if (p[1] < BALL_R) { this.bump(0, 1, 0, BALL_R - p[1], 0.87, 0.55, 'floor'); if (Math.abs(v[1]) < 0.12 && p[1] < BALL_R + 0.004) { v[1] = 0; const f = Math.exp(-0.35 * h); v[0] *= f; v[2] *= f; this.rest += h; } }
-    if (p[1] > 2.6 && s < 0.25) { this.perch += h; if (this.perch > 0.5) { v[0] -= Math.sign(p[0]) * 0.9; v[2] += p[2] >= 0 ? 0.7 : -0.7; v[1] += 0.9; this.perch = 0; } } else this.perch = 0;
+    if (p[1] > 2.6 && s < 0.9) { this.perch += h; if (this.perch > 0.6) { v[0] -= Math.sign(p[0]) * 0.9; v[2] += p[2] >= 0 ? 0.7 : -0.7; v[1] += 0.9; this.perch = 0; } } else this.perch = 0;
     if (Math.abs(p[0]) > RIM_X - 1.2 && p[1] > 2.3 && p[1] < 4.3 && Math.abs(p[2]) < 1.3) this.hoop(p[0] > 0 ? 1 : 0, oy, h); else this.inNet = -1;
   }
   private hoop(k: number, oy: number, h: number) {

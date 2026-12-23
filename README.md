@@ -1296,6 +1296,16 @@ Realistic American football (`hardcount.html`, `src/hardcount`): eleven a side, 
 - **Checks** (dev server on 5252): `play.mjs outdir` plays it with real keys, `shot.mjs outdir script.json` takes pictures at chosen moments, `perf.mjs low 6` measures frames at a sixth of the speed, `lab.html` is the tackle bench.
 - **Sources**: movement from the CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu, created with funding from NSF EIA-0196217); body from Quaternius (CC0); crowd from Microsoft Rocketbox (MIT); skies from Poly Haven and grass and concrete from ambientCG (CC0).
 
+## Back Iron
+
+Realistic five-on-five basketball (`backiron.html`, `src/backiron`): an original game with its own eight-club Meridian League, made-up players, hall and look. Offline, against the computer; keys, touch and gamepad.
+
+- **The ball** (`ball.ts`) decides everything: drag, lift from spin, and contact with friction against the floor, ring, glass and net, at 480 steps a second. No shot is rolled for. Skill, timing, a hand in the face and tiredness only change how fast and how straight it leaves the hand. `tools/backiron/ball.mjs` checks the bounce and shots, `shots.mjs` how often each kind of shot drops.
+- **Players** (`man.ts`) move with Hard Count's engine (`src/hardcount/motion.ts`, `body.ts`) over captured basketball (`tools/backiron/motion.py`). A dribble is real: pushed, bounced, met by the hand again, and loose in between, so it can be stolen. `handle.mjs` checks the hand stays on it. Captured jumps have their height taken out; the match gives them their own.
+- **The match** (`match.ts`) runs with no picture: spacing, screens, drives, help, box-outs, fouls, free throws, the clocks. `games.mjs 60 0.6 1` plays the computer against itself, `human.mjs` plays your side. Both stop themselves (`CAP=30` seconds).
+- **The picture** (`view.ts`, `hall.ts`, `crew.ts`): players and hall built in Blender (`blender/backiron/player.py`, `bake.py`, `tex.py`, `arena.py`), the floor painted for the home club and mirrored, the net bent round the ball. Light (the default on a Chromebook), Good and Best. The clothes are shaped, not simulated: Blender's cloth took far too long here.
+- **Sources**: movement from the CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu, created with funding from NSF EIA-0196217); body and hair from Quaternius (CC0); crowd from Microsoft Rocketbox (MIT); floor from ambientCG (CC0).
+
 ## Muddy Sunday
 
 An original pixel football game (`muddysunday.html`, `src/muddy`): twelve made-up small towns, a season for the Kettle,

@@ -16,7 +16,8 @@ for o in hi:
 bpy.ops.object.select_all(action='DESELECT'); [l.select_set(True) for l in low]; C.view_layer.objects.active=low[0]; bpy.ops.object.join(); L=C.object; L.name='low'
 while L.data.uv_layers: L.data.uv_layers.remove(L.data.uv_layers[0])
 L.data.uv_layers.new(name='uv'); act(L); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=1.15,island_margin=.003,area_weight=.4); bpy.ops.uv.average_islands_scale(); bpy.ops.uv.pack_islands(margin=.003); bpy.ops.object.mode_set(mode='OBJECT')
-# bakes
+# bakes: everything fine joined into one, so each picture is a single pass
+bpy.ops.object.select_all(action='DESELECT'); [o.select_set(True) for o in hi]; C.view_layer.objects.active=hi[0]; bpy.ops.object.join(); hi=[C.object]
 S.render.engine='CYCLES'
 try:
     p=C.preferences.addons['cycles'].preferences; p.compute_device_type='METAL'; p.get_devices(); [setattr(d,'use',True) for d in p.devices]; S.cycles.device='GPU'

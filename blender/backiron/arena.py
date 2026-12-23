@@ -54,7 +54,7 @@ for z in(-10.5,-5.2,5.2,10.5):
     for i in range(35): bar('steel',(-17+i,yl,z-.25 if i&1 else z+.25),(-16.5+i,yl+.5,z),.035)
     for i in range(-5,6): x=i*3.1; bar('steel',(x,yl+.5,z),(x,yl+6,z),.025) if i%2==0 else 0; box('steel',x-.42,x+.42,yl-.42,yl-.08,z-.24,z+.24); quad('lamp',(x-.36,yl-.43,z-.19),(x+.36,yl-.43,z-.19),(x+.36,yl-.43,z+.19),(x-.36,yl-.43,z+.19))
 # ---- the scoreboard: four leaning screens, a ring below
-yc=yt+1.2; a,b,h=3.6,2.5,2.5
+yc=yt+1.2; a,b,h=3.6,2.5,2.5; BOARD=[a,b,h,yc]
 for sx,sz in((0,1),(0,-1),(1,0),(-1,0)):
     if sz: q=[(-a*sz,yc,b*sz*.9),(a*sz,yc,b*sz*.9),(a*sz,yc+h,b*sz*1.12),(-a*sz,yc+h,b*sz*1.12)]; quad('screen' if sz>0 else 'screenb',*q)
     else: q=[(a*sx*.93+sx*.12,yc,b*sx*.86),(a*sx*.93+sx*.12,yc,-b*sx*.86),(a*sx*1.03+sx*.12,yc+h,-b*sx),(a*sx*1.03+sx*.12,yc+h,b*sx)]; quad('screenc' if sx>0 else 'screend',*q)
@@ -79,18 +79,23 @@ RX=14.325-1.6; R=.2286+.009; tube('ring',[(RX+R*math.cos(t),3.048,R*math.sin(t))
 for s in(-1,1): tube('ring',[(RX+R*.86,3.036,s*R*.5),(X0-.01,2.96,s*.07)],.007,6)
 o=[]
 for m,bm in MESH.items(): me=bpy.data.meshes.new(m); bm.to_mesh(me); bm.free(); x=bpy.data.objects.new(m,me); col.objects.link(x); o.append(x)
-S.render.engine='CYCLES'; S.cycles.samples=24; w=bpy.data.worlds.new('w'); S.world=w; w.light_settings.distance=7
+S.render.engine='CYCLES'; S.cycles.samples=16; w=bpy.data.worlds.new('w'); S.world=w; w.light_settings.distance=7
 try: p=C.preferences.addons['cycles'].preferences; p.compute_device_type='METAL'; p.get_devices(); [setattr(d,'use',True) for d in p.devices]; S.cycles.device='GPU'
 except Exception as e: print(e)
 S.render.bake.target='VERTEX_COLORS'
 for x in o: x.data.color_attributes.new('ao','FLOAT_COLOR','CORNER'); m=bpy.data.materials.new(x.name); m.use_nodes=True; x.data.materials.append(m)
-bpy.ops.object.select_all(action='DESELECT'); [x.select_set(True) for x in o]; C.view_layer.objects.active=o[0]; bpy.ops.object.bake(type='AO'); print('shaded'); buf=b'';H={}
-for x in o:
-    me=x.data; me.calc_loop_triangles(); co=np.array([v.co for v in me.vertices]); a=np.array([c.color[0] for c in me.color_attributes['ao'].data]); lp=np.array([l.vertex_index for l in me.loops]); nl=np.zeros((len(lp),3))
-    for f in me.polygons:
-        for l in f.loop_indices: nl[l]=f.normal
-    sc=1000 if x.name[0]=='h' or x.name=='ring' else 500; q=co[lp]; P=np.round(np.stack([q[:,0],q[:,2],-q[:,1]],1)*sc).astype('<i2') if sc==500 else np.round(np.stack([q[:,0],q[:,2],-q[:,1]],1)*sc).astype('<i2'); n=np.round(np.stack([nl[:,0],nl[:,2],-nl[:,1]],1)*127).astype('i1'); K=np.concatenate([n,(np.clip(a,0,1)*127).astype('i1')[:,None]],1); uq,iv=np.unique(np.concatenate([P,K],1),axis=0,return_inverse=True); ix=iv.ravel()[np.array([t.loops[:] for t in me.loop_triangles])].ravel().astype('<u4'); h={'s':sc}
-    assert abs(q).max()*sc<32767,(x.name,abs(q).max())
-    for k,arr in(('p',uq[:,:3].astype('<i2')),('n',uq[:,3:].astype('i1')),('i',ix)): buf+=b'\0'*(-len(buf)%4); h[k]=[len(buf),int(arr.size)]; buf+=arr.tobytes()
-    H[x.name]=h
-info=dict(HX=HX,HZ=HZ,RC=RC,n=N,lower=[1.0,D,1.0,Y,R1],upper=[U0+1.0,D,yu+.12,Y2,R2],lampY=yl,board=[a,b,h,yc],parts=H); j=json.dumps(info).encode(); j+=b' '*(-len(j)%4); d=gzip.compress(struct.pack('<I',len(j))+j+buf,9); open(OUT+'arena.binz','wb').write(d); print(len(d)//1024,'KB',sum(h['i'][1] for h in H.values())//3,'triangles, top',round(yt,1),'roof',round(top+rise,1),'half width',round(W,1),round(L,1)); print('FINISHED')
+# one object, one pass: a face's material says which part it came from
+bpy.ops.object.select_all(action='DESELECT'); [x.select_set(True) for x in o]; C.view_layer.objects.active=o[0]; names=[x.name for x in o]; bpy.ops.object.join(); J=C.object; bpy.ops.object.bake(type='AO'); print('shaded'); buf=b'';H={}
+me=J.data; me.calc_loop_triangles(); co=np.array([v.co for v in me.vertices]); ao=np.array([c.color[0] for c in me.color_attributes['ao'].data]); lp=np.array([l.vertex_index for l in me.loops]); nl=np.zeros((len(lp),3))
+for f in me.polygons:
+    for l in f.loop_indices: nl[l]=f.normal
+tri=np.array([t.loops[:] for t in me.loop_triangles]); tm=np.array([t.material_index for t in me.loop_triangles])
+for mi,mt in enumerate(me.materials):
+    nm=mt.name; T_=tri[tm==mi]
+    if not len(T_): continue
+    use,inv=np.unique(T_.ravel(),return_inverse=True); sc=1000 if nm[0]=='h' or nm=='ring' else 500; q=co[lp[use]]; assert abs(q).max()*sc<32767,(nm,abs(q).max())
+    P=np.round(np.stack([q[:,0],q[:,2],-q[:,1]],1)*sc).astype('<i2'); q=nl[use]; K=np.concatenate([np.round(np.stack([q[:,0],q[:,2],-q[:,1]],1)*127),np.round(np.clip(ao[use],0,1)*127)[:,None]],1).astype('<i2'); uq,iv=np.unique(np.concatenate([P,K],1),axis=0,return_inverse=True); ix=iv.ravel()[inv.ravel()].astype('<u4'); h={'s':sc}
+    for key,arr in(('p',uq[:,:3].astype('<i2')),('n',uq[:,3:].astype('i1')),('i',ix)): buf+=b'\0'*(-len(buf)%4); h[key]=[len(buf),int(arr.size)]; buf+=arr.tobytes()
+    H[nm]=h
+print(sorted(H)); assert set(H)==set(names),set(names)-set(H)
+info=dict(HX=HX,HZ=HZ,RC=RC,n=N,lower=[1.0,D,1.0,Y,R1],upper=[U0+1.0,D,yu+.12,Y2,R2],lampY=yl,board=BOARD,parts=H); j=json.dumps(info).encode(); j+=b' '*(-len(j)%4); d=gzip.compress(struct.pack('<I',len(j))+j+buf,9); open(OUT+'arena.binz','wb').write(d); print(len(d)//1024,'KB',sum(h['i'][1] for h in H.values())//3,'triangles, top',round(yt,1),'roof',round(top+rise,1),'half width',round(W,1),round(L,1)); print('FINISHED')
