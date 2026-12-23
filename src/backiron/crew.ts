@@ -27,17 +27,18 @@ vec3 rp = gone > .5 ? vec3(0., 1.6, 0.) : aP.xyz;
 const FRAG = /* glsl */ `
 uniform sampler2D uDig, uNames, uWord, uN, uC; uniform vec3 uJ[2], uNum[2], uTrim[2];
 varying vec3 vR; varying vec3 vRN; varying float vPart; varying vec4 vA; varying vec4 vB; varying vec2 vUv2;
-vec2 digit(float n, vec2 q) { if (q.x < 0. || q.x > 1. || q.y < 0. || q.y > 1.) return vec2(0.); return texture2D(uDig, vec2((n + .06 + q.x * .88) / 10., q.y)).rg; }
+float gLod;
+vec2 digit(float n, vec2 q) { if (q.x < 0. || q.x > 1. || q.y < 0. || q.y > 1.) return vec2(0.); return textureLod(uDig, vec2((n + .06 + q.x * .88) / 10., q.y), gLod).rg; }
 vec2 number(float n, vec2 q) { if (n < 9.5) return digit(n, vec2((q.x - .25) * 2., q.y)); return q.x < .5 ? digit(floor(n / 10.), vec2(q.x * 2., q.y)) : digit(mod(n, 10.), vec2(q.x * 2. - 1., q.y)); }
 float band(float a, float b, float x) { float w = fwidth(x) + 1e-4; return smoothstep(a - w, a + w, x) * (1. - smoothstep(b - w, b + w, x)); }
 float hs(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float ns(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(mix(mix(hs(i), hs(i + vec3(1,0,0)), f.x), mix(hs(i + vec3(0,1,0)), hs(i + vec3(1,1,0)), f.x), f.y), mix(mix(hs(i + vec3(0,0,1)), hs(i + vec3(1,0,1)), f.x), mix(hs(i + vec3(0,1,1)), hs(i + vec3(1,1,1)), f.x), f.y), f.z); }
 `;
 const PAINT = /* glsl */ `
-int T = int(vB.z + .5), P = int(vPart + .5); vec3 nt = texture2D(uN, vUv2).xyz; float shade = nt.z, ro = .8, ax = abs(vR.x), sweat = vB.w, sheen = 0.; vec3 col = uJ[T];
+int T = int(vB.z + .5), P = int(vPart + .5); gLod = clamp(log2(max(length(dFdx(vR)), length(dFdy(vR))) * 1000. + 1e-4), 0., 6.); /* (picked by hand: at the edge of a number the automatic choice is wrong) */ vec3 nt = texture2D(uN, vUv2).xyz; float shade = nt.z, ro = .8, ax = abs(vR.x), sweat = vB.w, sheen = 0.; vec3 col = uJ[T];
 if (P == 0) { float f = vRN.z; vec2 d = vec2(0.); float side = band(-.034, .034, vR.z + .012 + .10 * (vR.y - 1.1)) * step(.09, ax) * step(vR.y, 1.3);
-  if (f > .12) { d = number(vA.y, vec2((vR.x + .085) / .17, (vR.y - 1.115) / .165)); if (vR.y > 1.292 && vR.y < 1.342 && ax < .125) { float w = texture2D(uWord, vec2((float(T) + (vR.x + .125) / .25) * .5, (vR.y - 1.292) / .05)).r; col = mix(col, uNum[T], smoothstep(.3, .6, w)); } }
-  else if (f < -.12) { d = number(vA.y, vec2((.12 - vR.x) / .24, (vR.y - 1.075) / .23)); if (vR.y > 1.335 && vR.y < 1.382 && ax < .15) { float r = floor(vA.z / 4.), c = mod(vA.z, 4.); float t = texture2D(uNames, vec2((c + (.15 - vR.x) / .3) / 4., 1. - (r + 1. - (vR.y - 1.335) / .047) / 8.)).r; col = mix(col, uNum[T], smoothstep(.3, .6, t)); } }
+  if (f > .12) { d = number(vA.y, vec2((vR.x + .085) / .17, (vR.y - 1.115) / .165)); if (vR.y > 1.292 && vR.y < 1.342 && ax < .125) { float w = textureLod(uWord, vec2((float(T) + (vR.x + .125) / .25) * .5, (vR.y - 1.292) / .05), gLod + 1.).r; col = mix(col, uNum[T], smoothstep(.3, .6, w)); } }
+  else if (f < -.12) { d = number(vA.y, vec2((.12 - vR.x) / .24, (vR.y - 1.075) / .23)); if (vR.y > 1.335 && vR.y < 1.382 && ax < .15) { float r = floor(vA.z / 4.), c = mod(vA.z, 4.); float t = textureLod(uNames, vec2((c + (.15 - vR.x) / .3) / 4., 1. - (r + 1. - (vR.y - 1.335) / .047) / 8.), gLod).r; col = mix(col, uNum[T], smoothstep(.3, .6, t)); } }
   col = mix(col, uTrim[T], side * .92); col = mix(col, uTrim[T], smoothstep(.35, .65, d.y)); col = mix(col, uNum[T], smoothstep(.35, .65, d.x)); vec2 m = fract(vec2(vR.x + vR.z, vR.y) * 210.) - .5; float far = clamp(fwidth(vR.y) * 210., 0., 1.); shade *= 1. - .18 * smoothstep(.17, .07, dot(m, m)) * (1. - far); float wet = sweat * smoothstep(.45, .75, ns(vR * 14.) * .5 + .35 * smoothstep(1.05, 1.35, vR.y) + .25 * smoothstep(.1, .0, ax)); col *= 1. - .3 * wet; ro = .82 - .2 * wet; }
 else if (P == 1) { float th = atan(vR.z + .036, ax - .10), s = band(-.30, .30, th) * step(.10, ax); col = mix(col, uTrim[T], s); col = mix(col, uTrim[T], band(.955, .985, vR.y)); ro = .7; sheen = .15; }
 else if (P == 2) { col = mix(vec3(.86), uTrim[T], band(.235, .25, vR.y)); float rib = .5 + .5 * sin(atan(vR.z + .05, ax - .114) * 46.); shade *= .9 + .1 * rib; ro = .95; }

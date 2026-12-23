@@ -17,7 +17,9 @@ bpy.ops.object.select_all(action='DESELECT'); [l.select_set(True) for l in low];
 while L.data.uv_layers: L.data.uv_layers.remove(L.data.uv_layers[0])
 L.data.uv_layers.new(name='uv'); act(L); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=1.15,island_margin=.003,area_weight=.4); bpy.ops.uv.average_islands_scale(); bpy.ops.uv.pack_islands(margin=.003); bpy.ops.object.mode_set(mode='OBJECT')
 # bakes: everything fine joined into one, so each picture is a single pass
-bpy.ops.object.select_all(action='DESELECT'); [o.select_set(True) for o in hi]; C.view_layer.objects.active=hi[0]; bpy.ops.object.join(); hi=[C.object]
+bpy.ops.object.select_all(action='DESELECT'); worn=('hairA','hairB','beard','brows','sleeve','band'); acc=[o for o in hi if o.name.split('.')[0] in worn]; hi=[o for o in hi if o not in acc]   # (what only some wear mustn't leave its colour or shade on the skin beneath)
+for o in acc: o.hide_render=True
+[o.select_set(True) for o in hi]; C.view_layer.objects.active=hi[0]; bpy.ops.object.join(); hi=[C.object]
 S.render.engine='CYCLES'
 try:
     p=C.preferences.addons['cycles'].preferences; p.compute_device_type='METAL'; p.get_devices(); [setattr(d,'use',True) for d in p.devices]; S.cycles.device='GPU'

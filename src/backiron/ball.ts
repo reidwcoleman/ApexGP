@@ -44,7 +44,7 @@ export class Ball {
     // the ring: nearest point of the wire
     if (l > 1e-4) { const ux = dx / l, uz = dz / l, ex = dx - ux * RIM_R, ey = p[1] - RIM_Y, ez = dz - uz * RIM_R, d = Math.hypot(ex, ey, ez); if (d < BALL_R + WIRE && d > 1e-5) this.bump(ex / d, ey / d, ez / d, BALL_R + WIRE - d, 0.52, 0.5, 'rim', k); }
     // the plate that holds the ring to the board
-    this.block(sd * (BOARD_X + RIM_X + sd * 0 + sd * RIM_R) / 2, RIM_Y - 0.03, 0, Math.max(0.01, (BOARD_X - RIM_X - RIM_R) / 2), 0.03, 0.07, 0.5, 0.5, 'rim', k);
+    this.block((sd * (BOARD_X + RIM_X + RIM_R)) / 2, RIM_Y - 0.03, 0, Math.max(0.01, (BOARD_X - RIM_X - RIM_R) / 2), 0.03, 0.07, 0.5, 0.5, 'rim', k);
     // the glass, and the arm behind it
     this.block(sd * (BOARD_X + 0.02), (BOARD_LO + BOARD_HI) / 2, 0, 0.02, (BOARD_HI - BOARD_LO) / 2, BOARD_W, 0.72, 0.42, 'glass', k); this.block(sd * (BOARD_X + 0.7), 3.25, 0, 0.62, 0.12, 0.1, 0.5, 0.5, 'arm', k);
     // through the ring, from above
