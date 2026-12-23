@@ -289,7 +289,7 @@ export class Stage {
     this.bloom = new BloomEffect({ intensity: 1.15, luminanceThreshold: 0.78, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.72, levels: this.quality === 2 ? 8 : 5 });
     const tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
     const grade = this.grade;
-    const vig = new VignetteEffect({ offset: 0.3, darkness: 0.55 });
+    const vig = new VignetteEffect({ offset: 0.3, darkness: 0.2 });
     // SMAA (three passes) on real GPUs, FXAA (one) on integrated ones
     const aa = this.quality === 2 ? new SMAAEffect({ preset: SMAAPreset.HIGH }) : new FXAAEffect();
     comp.addPass(new EffectPass(this.camera, new SanitizeEffect()));
@@ -312,7 +312,7 @@ export class Stage {
       const k = Math.max(0, LEAN_GRADE_IDS.indexOf(t.id as (typeof LEAN_GRADE_IDS)[number]));
       this.renderer.toneMappingExposure = k + 1;
       // (the city a stop up: there's no bloom here to lift it)
-      setLeanGrade(LEAN_GRADE_IDS[k], map.city ? 1.75 : map.place ? 1.15 : 1.05);
+      setLeanGrade(LEAN_GRADE_IDS[k], map.city ? 1.75 : map.place ? 1.15 : t.id === 'sunset' ? 1.32 : 1.05);
     }
     this.graded = true;
     this.map = map;
@@ -453,7 +453,9 @@ export class Stage {
     r.setRenderTarget(this.lean ? null : this.composer.inputBuffer);
     const p = r.compileAsync(obj, this.camera, into);
     r.setRenderTarget(was);
-    return p;
+    // (three asks after a program for as long as it isn't ready: one thrown away meanwhile, by an arena changed
+    // twice in a moment, would never be. Nobody waits longer than this)
+    return Promise.race([p, new Promise((ok) => setTimeout(ok, 20000))]);
   }
 
   /** the old two-way switch */

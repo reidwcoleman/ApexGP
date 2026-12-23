@@ -176,7 +176,7 @@ export const TIMES: Record<TimeId, TimeLook> = {
     keyI: 2.6,
     hemiSky: [0.55, 0.48, 0.68],
     hemiGround: [0.22, 0.18, 0.14],
-    hemiI: 0.6,
+    hemiI: 0.88,
     fillCol: [0.55, 0.62, 1.0],
     fillI: 0.6,
     fog: [0.62, 0.45, 0.42],

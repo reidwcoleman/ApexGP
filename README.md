@@ -1592,6 +1592,9 @@ which share one picture taken backwards from the car. Dials, screens, mirrors an
 The tyres have three heat strips and a pressure, the discs heat and fade (`PAD` in `car.ts`), dirt and flat spots stay on the tyre, downforce follows the ride height.
 `blender/cabin.py` is the cabins' trim (seams, vents, knobs, door cards, wheels), laid on the dash and doors by throwing rays at them; `pack.py` bakes soft contact shadows into the points.
 Steering help (`HELP` in `input.ts`, on for keys and touch, off in Settings) only turns the wheel. `keys.mjs` measures it (`HELP=0` without), `pad.mjs` checks the gamepad and its rumble with a pretend one.
+From the driver's seat: `head.ts` is the head on its neck (`head.mjs` keeps it from making anyone ill), `Gfx.cabin` a second, fine sun shadow for your own car's inside, `CarView.shield` the glass
+with its reflection of the dash and its dust. The picture also has contact shadows (`mAO`) and an eye that gets used to the light (`mEye`). Shaders that ask for `cab: true` need that shadow to exist from the start.
+`feel.mjs` measures lean, dive, ride and turn-in against typical real figures: check it after changing springs. `cost.mjs` compares what a frame costs in two builds, turn about (this Mac is often busy, so fps alone misleads).
 Credits in `public/trailbrake-credits.html` must stay.
 
 ## Passo Nero (`passo.html`, `src/passo`)

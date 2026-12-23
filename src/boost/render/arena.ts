@@ -123,7 +123,7 @@ void bbRamp(vec2 w, float n, out vec3 rc, out float re){
   float du = (0.5 - abs(fract(pu + lean) - 0.5)) * 512.0;
   float half2 = abs(fract(pu * 2.0) - 0.5) * 256.0;
   float shade = bbHash(vec2(id, 3.0));
-  rc = uWall * (0.9 + 0.13 * shade) * (0.93 + 0.14 * n);
+  rc = uWall * (1.0 + 0.07 * shade) * (0.985 + 0.03 * n);
   // the lower slab a touch darker than the upper, a step between them
   float up = smoothstep(118.0 - fz, 118.0 + fz, w.y);
   rc *= mix(0.86, 1.0, up);
@@ -139,7 +139,7 @@ void bbRamp(vec2 w, float n, out vec3 rc, out float re){
   float side = step(0.5, fract(pu)) * 2.0 - 1.0;
   rc *= 1.0 - 0.17 * side * exp(-max(du - 2.6, 0.0) / 6.0) * far;
   rc *= 1.0 + 0.2 * smoothstep(118.0, 121.0, w.y) * (1.0 - smoothstep(121.0, 129.0, w.y)) - 0.16 * smoothstep(100.0, 117.0, w.y) * (1.0 - up);
-  rc *= mix(0.6, 1.0, smoothstep(0.0, 105.0, w.y)) * (0.95 + 0.12 * smoothstep(125.0, 245.0, w.y));
+  rc *= mix(0.8, 1.0, smoothstep(0.0, 105.0, w.y)) * (0.95 + 0.12 * smoothstep(125.0, 245.0, w.y));
   float near = 1.0 - smoothstep(1.2, 4.0, fx);
   if (near > 0.0) {
     float bolt = length(vec2(du - 17.0, min(abs(w.y - 134.0), abs(w.y - 235.0))));
@@ -167,7 +167,7 @@ void bbRamp(vec2 w, float n, out vec3 rc, out float re){
     float fr_ = step(floor(t3 * 5.0) / 5.0, fy) * step(0.0, fy) * step(fy, 1.0) * far;
     rc *= 1.0 - 0.4 * fr_;
     float ms = smoothstep(0.55, 0.85, n * 0.7 + 0.6 * (1.0 - smoothstep(0.0, 210.0, w.y)));
-    rc = mix(rc, vec3(0.055, 0.13, 0.022) * (0.7 + 0.7 * n), ms * 0.85);
+    rc = mix(rc, vec3(0.055, 0.13, 0.022) * (0.7 + 0.7 * n), ms * 0.4);
   }
   // the kerb at its foot
   rc = mix(rc * 0.42, rc, smoothstep(5.0 - fz, 5.0 + fz, w.y));
@@ -202,21 +202,21 @@ const turfToneGLSL = (nz: string) => /* glsl */ `{
     #else
     col *= vec3(1.1, 0.9, 0.45);
     #endif
-    col *= mix(vec3(1.08, 1.0, 0.8), vec3(0.93, 1.0, 1.06), hz);
+    col *= mix(vec3(1.04, 1.0, 0.9), vec3(0.96, 1.0, 1.02), hz);
     float gy = ${ARENA.Y.toFixed(1)} - abs(P.y);
     float wz = max(1.0 - smoothstep(0.5, 1.15, length(vec2(P.x / 1500.0, (gy - 520.0) / 720.0))), (1.0 - smoothstep(200.0, 950.0, length(P))) * 0.75);
     float tl = dot(col, vec3(0.2126, 0.7152, 0.0722));
     // (the wear's patchiness: the turf's own grain, n, already worked out)
     if (wz > 0.23 && gy > 0.0) {
       float worn = clamp((wz * 1.3 - 0.3) * (0.3 + n * 1.1), 0.0, 1.0);
-      col = mix(col, col * vec3(1.2, 1.06, 0.62) + tl * vec3(0.06, 0.04, 0.0), smoothstep(0.12, 0.55, worn) * 0.8);
-      col = mix(col, tl * vec3(1.05, 0.76, 0.45), smoothstep(0.62, 1.0, worn) * 0.65);
+      col = mix(col, col * vec3(1.2, 1.06, 0.62) + tl * vec3(0.06, 0.04, 0.0), smoothstep(0.12, 0.55, worn) * 0.3);
+      col = mix(col, tl * vec3(1.05, 0.76, 0.45), smoothstep(0.62, 1.0, worn) * 0.12);
       tl = dot(col, vec3(0.2126, 0.7152, 0.0722));
     }
     #ifdef BB_LEAN
     col = mix(vec3(tl), col, 0.81);
     #else
-    col = mix(vec3(tl), col, 0.8);
+    col = mix(vec3(tl), col, 0.93);
     #endif
   }`;
 
@@ -241,8 +241,8 @@ const parkPaintGLSL = (nz: string) => /* glsl */ `if (uPattern > 0.5 && uPattern
     float worn = smoothstep(0.6, 0.72, sc + 0.1 * (1.0 - smoothstep(0.0, 900.0, bq.y)) * step(bq.x, 900.0));
     vec3 pc = P.y < 0.0 ? vec3(0.018, 0.105, 0.52) : vec3(0.66, 0.17, 0.012);
     pc *= mix(1.0, 0.62, bars * inBox);
-    float grain = 0.78 + 0.4 * ${nz}(P * 0.09);
-    col = mix(col, pc * grain, pk * (0.86 - 0.72 * worn));
+    float grain = 0.94 + 0.1 * ${nz}(P * 0.09);
+    col = mix(col, pc * grain, pk * (0.95 - 0.1 * worn));
   }`;
 
 /** A pitch under snow: swept off it into banks along the walls (wider here and there, piled
@@ -505,7 +505,7 @@ function pitch(): THREE.Mesh {
       // the turf at every scale: broad patches, clumps, tufts and blades, each octave fading out
       // before it gets smaller than a pixel (so there's grain at every distance and no shimmer)
       float n = bbNoise(P * 0.0035) * 0.4 + bbNoise(P * 0.012) * 0.35 + bbNoise(P * 0.045) * 0.25;
-      col *= mix(0.84 + 0.32 * n, 0.94 + 0.12 * n, synth);
+      col *= 0.92 + 0.16 * n;
       if (synth < 0.5) ${turfToneGLSL('bbNoise')}
       #ifndef BB_LEAN
       // (the blades themselves, from a square of real modelled turf: blender/boostturf.py)
@@ -528,7 +528,7 @@ function pitch(): THREE.Mesh {
         stripeK = 1.0 + sh;
         col *= stripeK;
         float sl = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        col = mix(col, vec3(sl) * vec3(0.96, 1.04, 0.92), max(sh, 0.0) * 0.6);
+        col = mix(col, vec3(sl) * vec3(0.96, 1.04, 0.92), max(sh, 0.0) * 0.28);
         col = mix(col, col * vec3(0.94, 1.0, 0.9), max(-sh, 0.0) * 0.8);
         #endif
       }
@@ -547,7 +547,7 @@ function pitch(): THREE.Mesh {
       }
       ${placePaintGLSL('bbNoise', ARENA.Y)}
       #ifndef BB_LEAN
-      if (uPattern > 5.5) col *= bbTf;
+      if (uPattern > 5.5) col *= mix(vec3(1.0), bbTf, 0.62);
       #endif
       if (uPattern > 4.5 && uPattern < 5.5) {
         // the city's deck: worn black tarmac in great plates, a grit in it, tyre-dark down the middle
@@ -561,7 +561,7 @@ function pitch(): THREE.Mesh {
         vec2 bq = vec2(abs(P.x), ${ARENA.Y.toFixed(1)} - abs(P.y));
         vec3 tp = P.y < 0.0 ? vec3(0.03, 0.17, 0.7) : vec3(0.78, 0.2, 0.012);
         float sc = bbNoise(P * 0.004 + 9.0) * 0.45 + bbNoise(P * 0.021) * 0.33 + bbNoise(P * 0.11) * 0.22;
-        float keep = 1.0 - smoothstep(0.52, 0.64, sc) * 0.88;
+        float keep = 1.0 - smoothstep(0.52, 0.64, sc) * 0.16;
         float hz = smoothstep(-paa, paa, abs(bq.x - 1440.0) * -1.0 + 300.0) * smoothstep(-paa, paa, 1090.0 - bq.y) * step(60.0, bq.y);
         float hb = smoothstep(-paa, paa, abs(fract((bq.x + bq.y) / 260.0) - 0.5) * 260.0 - 65.0);
         col = mix(col, tp * 0.85, hz * hb * keep);
@@ -633,7 +633,7 @@ function pitch(): THREE.Mesh {
     #endif
     // the goal line
     float gl = (1.0 - smoothstep(30.0 - aa, 30.0 + aa, abs(abs(P.y) - ${ARENA.Y.toFixed(1)}))) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)});
-    vec3 lineC = mix(uLine, mix(uLine, team * vec3(1.0, 1.35, 1.0) * 1.15, smoothstep(0.0, 420.0, abs(P.y))), max(uCityK, step(5.5, uPattern)));
+    vec3 lineC = mix(uLine, mix(uLine, team * vec3(1.0, 1.35, 1.0) * 1.15, smoothstep(0.0, 420.0, abs(P.y))), uCityK);
     vec3 cityEm = vec3(0.0);
     // (painted on: a touch of wear, the turf's shading still under it)
     float wear = 1.0, paintK = 1.0;
@@ -810,7 +810,7 @@ function pitch(): THREE.Mesh {
     }
     if (uPattern > 5.5) {
       // light from the surface, wandering over the floor
-      col *= 0.86 + 0.62 * bbCaustic(P * 0.01, uClock);
+      col *= 0.94 + 0.34 * bbCaustic(P * 0.01, uClock);
     }
     if (uCityK > 0.5 && gIn < 0.5) {
       // arrows of light let into the deck down each wing, running at the goal they point to
@@ -825,12 +825,13 @@ function pitch(): THREE.Mesh {
       #ifdef BB_LEAN
       float pn = bbNoise(P * 0.0017 + 4.0) * 0.68 + bbNoise(P * 0.009) * 0.32;
       #else
-      float pn = bbNoise(P * 0.0017 + 4.0) * 0.6 + bbNoise(P * 0.008) * 0.28 + bbNoise(P * 0.04) * 0.12;
+      float pn = bbNoise(P * 0.0017 + 4.0) * 0.72 + bbNoise(P * 0.007) * 0.28;
       #endif
       float pud = smoothstep(0.55 - uWet * 0.12, 0.66 - uWet * 0.12, pn) * (1.0 - L) * (1.0 - snowK);
       vec3 w3 = vec3(P.x, 0.0, -P.y) * 0.01;
       vec3 vw = vec3(vd.x, vd.z, -vd.y);
-      float rp = 0.012 + 0.03 * uWet;
+      // (nearly flat when it's only damp, or thin lights came back as scribbles)
+      float rp = 0.004 + 0.034 * uWet;
       vec3 nn = normalize(vec3((bbNoise(P * 0.03 + uClock * uWet) - 0.5) * rp, 1.0, (bbNoise(P * 0.03 + 7.0 - uClock * uWet) - 0.5) * rp));
       vec3 rr = reflect(vw, nn);
       float fr = 0.04 + 0.62 * pow(1.0 - clamp(-vw.y, 0.0, 1.0), 4.5);
@@ -1052,7 +1053,7 @@ function leanPitch(): THREE.Mesh {
       // (grass: the blades themselves, one look-up, as sharp as the screen can show; the deck: its grit)
       vec4 gr = turf + far > 0.5 ? texture2D(uTurf, P / (turf > 0.5 ? 320.0 : 512.0), -1.0) : texture2D(uNoise, P * 0.012);
       float inG = step(${Y.toFixed(1)}, abs(P.y));
-      vec3 tf = turf + far > 0.5 ? 0.12 + gr.rgb * 2.816 : vec3(0.8 + 0.4 * mix(gr.r, gr.g * gr.b * 2.0, 0.5));
+      vec3 tf = far > 0.5 ? 0.45 + gr.rgb * 1.76 : turf > 0.5 ? 0.12 + gr.rgb * 2.816 : vec3(0.8 + 0.4 * mix(gr.r, gr.g * gr.b * 2.0, 0.5));
       col *= mix(tf, vec3(1.0), inG);
       // the lines, sharp from their distances
       float aa = min(fwidth(P.x) * 1.2 + 0.8, 58.0);
@@ -1062,7 +1063,7 @@ function leanPitch(): THREE.Mesh {
       halo *= halo * (1.0 - L);
       float bnd = 1.0 - smoothstep(22.0 - aa, 22.0 + aa, B.b * 128.0);
       float gl = (1.0 - smoothstep(30.0 - aa, 30.0 + aa, abs(abs(P.y) - ${Y.toFixed(1)}))) * step(abs(P.x), ${G.toFixed(1)});
-      vec3 lineC = mix(uLine, mix(uLine, team * vec3(1.15, 1.55, 1.15), smoothstep(0.0, 420.0, abs(P.y))), max(uCityK, far));
+      vec3 lineC = mix(uLine, mix(uLine, team * vec3(1.15, 1.55, 1.15), smoothstep(0.0, 420.0, abs(P.y))), uCityK);
       col = mix(col, lineC * vec3(0.93, 0.94, 0.91) * (turf + far > 0.5 ? 0.62 + 0.36 * tf : vec3(0.95)), L * mix(0.92, 0.6, uLineGlow));
       col = mix(col, team * 1.2, bnd);
       float snowK = 0.0;
@@ -1086,7 +1087,7 @@ function leanPitch(): THREE.Mesh {
       vec3 em = vec3(0.0);
       if (uPattern > 5.5) {
         // light from the surface, wandering over the floor
-        col *= 0.86 + 0.62 * bbCaustic(P * 0.01, uClock);
+        col *= 0.94 + 0.34 * bbCaustic(P * 0.01, uClock);
       } else if (uCityK > 0.5) {
         // arrows of light let into the deck down each wing, running at the goal they point to
         float ax = abs(abs(P.x) - 3050.0);
@@ -1243,6 +1244,9 @@ function leanShell(uT: { value: number }): THREE.Group {
           vec2 W = vBB;
           float up = vL.z;
           float comb = texture2D(uComb, W / vec2(${NET.toFixed(1)}, ${(NET * Math.sqrt(3)).toFixed(3)})).r;
+          // (as in full mode: gone by where the walls meet the roof, and the roof's own begins as softly)
+          vec2 rf = abs(vSim.xy);
+          if (comb > 0.004) comb *= up > 0.5 ? clamp(max(max(rf.x - ${(ARENA.X - R).toFixed(1)}, rf.y - ${(ARENA.Y - R).toFixed(1)}), (rf.x + rf.y - ${ARENA.CORNER.toFixed(1)}) * 0.7071 + ${R.toFixed(1)}) / -900.0, 0.0, 1.0) : 1.0 - smoothstep(${(ARENA.Z - 900).toFixed(1)}, ${(ARENA.Z - R).toFixed(1)}, vSim.z);
           float fres = vL.x;
           // (round the ball: where it will meet the wall)
           float near = 1.0 - smoothstep(0.0, 620.0, distance(vSim, uNear[0].xyz));
@@ -1490,7 +1494,7 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           float shB = (0.23 + 0.2 * abs(leanV)) * (band * 2.0 - 1.0) * (1.0 - 0.7 * nearB);
           col *= 1.0 + shB;
           float slB = dot(col, vec3(0.2126, 0.7152, 0.0722));
-          col = mix(col, vec3(slB) * vec3(0.96, 1.04, 0.92), max(shB, 0.0) * 0.6);
+          col = mix(col, vec3(slB) * vec3(0.96, 1.04, 0.92), max(shB, 0.0) * 0.28);
           col = mix(col, col * vec3(0.94, 1.0, 0.9), max(-shB, 0.0) * 0.8);
           // every blade its own green: lighter or darker, yellower or bluer
           col *= (1.0 + (rnd - 0.5) * mix(0.16, 0.32, nearB)) * mix(vec3(1.06, 1.03, 0.88), vec3(0.88, 0.98, 1.06), gh(cell + 2.2)) * (1.0 - L) + L;
@@ -1565,7 +1569,9 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           vec3 tipC = col * vec3(1.08, 1.14, 1.02) + vec3(0.008, 0.014, 0.004);
           // (down in the sward it's shaded by the blades round it: the AO pass doesn't see them, so
           // they darken their own roots, more where they grow thick)
-          vec3 g = mix(col * mix(0.9, 0.3 + 0.12 * clump, nearB * nearB), mix(col * 1.04, tipC, nearB), smoothstep(0.0, 1.0, t));
+          // (paint soaks right down them: no dark roots showing between, which came out as specks)
+          float pale = max(L, smoothstep(0.1, 0.3, max(slB, 0.55 * max(col.r, col.b))));
+          vec3 g = mix(col * mix(0.9, 0.3 + 0.12 * clump, nearB * nearB * (1.0 - 0.92 * pale)), mix(col * 1.04, tipC, nearB), smoothstep(0.0, 1.0, t));
           g = mix(g, vec3(0.3, 0.28, 0.16) * (0.6 + 0.4 * uDay), dry * smoothstep(0.3, 0.95, t) * 0.8);
           g *= 1.0 + (gust * 0.1 + wave * gust * 0.06) * t;
           // (trampled grass is darker: crushed, and showing its shaded side)
@@ -1696,6 +1702,8 @@ function shell(): THREE.Group {
     // a finer honeycomb only shows round the ball and the cars
     float nfw = fw / NET_CELL;
     float net = (1.0 - smoothstep(0.0055, 0.0055 + nfw * 1.3, bbHexEdge(W / NET_CELL))) * (1.0 - smoothstep(0.02, 0.07, nfw) * 0.75);
+    // (gone by where the walls meet the roof, whose own begins as softly: they don't line up)
+    net *= ${ceil ? `smoothstep(0.0, 900.0, -max(max(abs(vSim.x) - ${(ARENA.X - R).toFixed(1)}, abs(vSim.y) - ${(ARENA.Y - R).toFixed(1)}), (abs(vSim.x) + abs(vSim.y) - ${ARENA.CORNER.toFixed(1)}) * 0.7071 + ${R.toFixed(1)}))` : `1.0 - smoothstep(${(ARENA.Z - 900).toFixed(1)}, ${(ARENA.Z - R).toFixed(1)}, z)`};
     float hs = 95.0;
     float hex = bbHexEdge(W / hs);
     float hfw = fw / hs;
@@ -2982,7 +2990,8 @@ export function buildArena(): ArenaView {
           // (no sun's shadow under the grey of rain or a storm; a castle or a cliff in front of a low sun would
         // put the whole pitch in the dark, so theirs is light)
         const k = (map.city || map.id === 'reef') || t.disc <= 0 ? 0 : t.id === 'morning' ? 0.8 : t.id === 'sunset' ? (map.id === 'park' ? 0.62 : 0.24) : t.id === 'day' ? 0.85 : 0;
-        TH.uSunSh.value.set(kx / h, -kz / h, Math.max(0.01, ky) / h, k);
+        // (fog: hardly a shadow gets through it)
+        TH.uSunSh.value.set(kx / h, -kz / h, Math.max(0.01, ky) / h, t.wx === 'fog' ? k * 0.2 : k);
       }
       for (const [id, b] of Object.entries(boards)) b.group.visible = id === map.id;
       for (const l of boards[map.id].leds) l.userData.say(boardNow);

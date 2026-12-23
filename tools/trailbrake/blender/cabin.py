@@ -133,3 +133,6 @@ def pedals(x,z,y=.27,m='sheet',n=3,back='black',arm=.24):
 def hose(P2,r=.030,m='black',n=70):
     """a ribbed air hose"""
     Q=K.cspline(W(P2,float),n); P.tube(P2,[r*(1+.07*(i%2)) for i in range(n*2)],m,n=n*2,seg=16)
+def bulkhead(z,w,y0=.16,y1=.78,m='liner'):
+    """closes the footwells: the wall in front, and a kick panel at each side"""
+    P.box((w,y1-y0,.02),m,at=(0,(y0+y1)/2,z),bevel=.004); P.box((.02,y1-y0,.62),m,at=(w/2,(y0+y1)/2,z+.30),bevel=.004,mir=True)

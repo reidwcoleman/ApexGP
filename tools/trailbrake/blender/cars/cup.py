@@ -42,6 +42,7 @@ def cabin(C,P):
     P.box((.20,.26,.05),'carbon',at=(-.02,.68,-.40),rot=(-10,0,0),bevel=.01)
     for i in range(12): P.lathe([(0,.012),(.006,.012),(.008,.002)],('calR','calY','satin')[i%3],at=(-.09+.045*(i%4),.76-.055*(i//4),-.372+.010*(i//4)),rot=(0,-90,0),seg=14)
     P.wheel((-.36,.695,-.20),.160,'alcan',22,sp=2,mark='calY',spoke='carbon',flat=.35,thick=.017); P.HAND[0]='sw'; P.box((.12,.09,.025),'carbon',at=(-.36,.695,-.205),rot=(-22,0,0),bevel=.01); [P.lathe([(0,.012),(.007,.012),(.008,0)],c,at=(-.36+dx,.695+dy,-.196+dy*-.4),rot=(0,-90,0),seg=12) for dx,dy,c in((-.045,.025,'calR'),(.045,.025,'calY'),(-.045,-.025,'satin'),(.045,-.025,'bulb'))]; P.HAND[0]='body'
+    C_.bulkhead(-.74,1.44)
     F=C_.Face(D); L=C_.Face(T.LIN[0]); on=lambda x,y:C_.frame(F.on(x,y)); c=(-.36,.695,-.20); C_.grip(c,22,.160,.017,'threadR',flat=.35); C_.paddles(c,22,.092); C_.pedals(-.36,-.66,.30,n=2); C_.seam([F.top(x,-.47) for x in np.linspace(-.64,.64,90)],'threadR')
     p=C_.frame((np.array([-.02,.68,-.3745]),np.array([0,.174,.985])))
     for i,t in enumerate(('PIT','RAIN','RADIO','FLASH','WIPER','LIGHT','FAN','PUMP','DRINK','ABS','TC','MAP')): C_.tag(t,.0056,p,(-.0675+.045*(i%4),.094-.0555*(i//4)-.0165,.0004))

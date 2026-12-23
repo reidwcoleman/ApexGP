@@ -124,18 +124,20 @@ function terrainMaterial(kind: 'peaks' | 'hills' | 'mesa'): THREE.ShaderMaterial
             ? `// crags: the surface's own roughness, finer than the mesh, tilting the light
         float az = atan(vW.z, vW.x);
         vec2 q = vec2(az * 1900.0, vW.y);
-        float g1 = tn(q * 0.0065), g2 = tn(q * 0.021 + 7.0), g3 = tn(q * 0.06 + 3.0);
-        vec2 e = vec2(9.0, 0.0);
-        float hx = tn((q + e) * 0.0065) * 0.6 + tn((q + e) * 0.021 + 7.0) * 0.3 - g1 * 0.6 - g2 * 0.3;
-        float hy = tn((q + e.yx) * 0.0065) * 0.6 + tn((q + e.yx) * 0.021 + 7.0) * 0.3 - g1 * 0.6 - g2 * 0.3;
+        // (ridges and gullies running down the faces, sharp along their crests)
+        #define RG(p) (1.0 - abs(2.0 * tn(p) - 1.0))
+        vec2 q1 = q * vec2(0.011, 0.0038), q2 = q * vec2(0.034, 0.013) + 7.0;
+        float g1 = RG(q1), g2 = RG(q2), g3 = tn(q * 0.075 + 3.0);
+        float hx = RG(q1 + vec2(0.07, 0.0)) * 0.55 + RG(q2 + vec2(0.21, 0.0)) * 0.3 - g1 * 0.55 - g2 * 0.3;
+        float hy = RG(q2 + vec2(0.0, 0.12)) * 0.4 - g2 * 0.4;
         vec3 across = normalize(vec3(-vW.z, 0.0, vW.x));
-        n = normalize(n - across * hx * 4.2 - vec3(0.0, 1.0, 0.0) * hy * 3.0);
+        n = normalize(n - across * hx * 2.6 - vec3(0.0, 1.0, 0.0) * hy * 1.6);
         float rough_ = g1 * 0.5 + g2 * 0.3 + g3 * 0.2;
-        vec3 rk = mix(vec3(0.03, 0.04, 0.062), vec3(0.12, 0.12, 0.135), rough_);
-        col = mix(vec3(0.02, 0.045, 0.035), rk, smoothstep(0.1, 0.24, rel + (rough_ - 0.5) * 0.12));
+        vec3 rk = mix(vec3(0.045, 0.06, 0.095), vec3(0.15, 0.16, 0.19), rough_);
+        col = mix(vec3(0.022, 0.07, 0.045) * (0.8 + 0.5 * g3), rk, smoothstep(0.15, 0.19, rel + (rough_ - 0.5) * 0.12));
         // snow above the line, thick on the ledges, thin on the faces, running down the gullies
         float hold = smoothstep(0.92, 0.45, 1.0 - n.y);
-        float snow = smoothstep(uSnowLine - 0.02, uSnowLine + 0.03, rel + (rough_ - 0.5) * 0.34 + (hold - 0.5) * 0.3);
+        float snow = smoothstep(uSnowLine - 0.008, uSnowLine + 0.012, rel - (rough_ - 0.5) * 0.3 + (hold - 0.5) * 0.12);
         col = mix(col, vec3(0.95, 0.96, 1.0), snow);`
             : kind === 'mesa'
               ? `// sandstone in strata: red and cream bands on the cliffs, scrub and sand on the flat tops
