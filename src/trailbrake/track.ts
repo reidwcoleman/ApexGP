@@ -42,7 +42,7 @@ export class Track {
     return end * .032 * u * Math.min(1, (q.w - o) / .08)
   }
   /** the small bumps a laser scan from a plane can't see: a few millimetres, the same every lap */
-  bump(x: number, z: number): number { return .0014 * Math.sin(x * 1.31 + z * .77) * Math.sin(z * 1.73 - x * .41) + .0021 * Math.sin(x * .37 - z * .29 + 1.3) * Math.sin(x * .19 + z * .43) + .0007 * Math.sin(x * 4.1 + z * 2.3) * Math.sin(z * 5.2 - x * 1.7) }
+  bump(x: number, z: number): number { return 1.25 * (.0014 * Math.sin(x * 1.31 + z * .77) * Math.sin(z * 1.73 - x * .41) + .0021 * Math.sin(x * .37 - z * .29 + 1.3) * Math.sin(x * .19 + z * .43) + .0007 * Math.sin(x * 4.1 + z * 2.3) * Math.sin(z * 5.2 - x * 1.7) + .0005 * Math.sin(x * 9.7 - z * 3.9) * Math.sin(z * 11.3 + x * 5.1)) }
   pave(x: number, z: number): boolean { if (!this.paved) return false; const N = this.pn, i = ((x + this.ph) / (2 * this.ph) * N) | 0, j = ((z + this.ph) / (2 * this.ph) * N) | 0; return i >= 0 && j >= 0 && i < N && j < N && this.paved[j * N + i] > 128 }
   height(x: number, z: number, h: Hit): number {
     const i = (h.i = this.locate(x, z, h.i)), dx = x - this.x[i], dz = z - this.z[i], a = dx * this.tx[i] + dz * this.tz[i], t = -dx * this.tz[i] + dz * this.tx[i], s = i + Math.max(-.99, Math.min(.99, a)); h.s = (s + this.n) % this.n; h.t = t

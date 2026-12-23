@@ -16,7 +16,7 @@ const bite = (k: keyof typeof PAD, T: number) => { const p = PAD[k]; return T < 
 export class Car {
   s: Spec; tr: Track; p = [0, 0, 0]; q = [0, 0, 0, 1]; v = [0, 0, 0]; o = [0, 0, 0]; m = new Float64Array(9)
   w: Wheel[] = []; m0: number; I: [number, number, number]; fuel = 25
-  thr = 0; brk = 0; steer = 0; hand = 0; clutch = 1; gear = 1; want = 1; shiftT = 0; auto = true; rpmW: number; drs = false; tcOn = true; absOn = true; tcCut = 0; absT = 0; escT = 0; boost = 0; cut = 0; limiter = 0
+  thr = 0; brk = 0; steer = 0; hand = 0; clutch = 1; gear = 1; want = 1; shiftT = 0; auto = true; rpmW: number; drs = false; tcOn = true; absOn = true; tcCut = 0; absT = 0; absP = 0; escT = 0; boost = 0; cut = 0; limiter = 0
   s0 = 0; t0 = 0; idx = -1; lap = 0; time = 0; best = 0; last = 0; prog = 0; valid = true; off = 0; wake = 1; ax = 0; ay = 0; bump = 0; hitV = 0; hitAt = [0, 0, 0]; scrape = 0; blip = 0; revT = 0; started = false; upT = 0; wrong = 0; bodyH = hit(); aero = 0; whine = 0; speed = 0; lc = 1; bt0 = 1000; rh = [0, 0]; mz = 0; buzz = 0; hh = hit(); col: number[][]; tmax: number
   constructor(s: Spec, tr: Track) {
     this.s = s; this.tr = tr; this.m0 = s.mass; this.tmax = Math.max(...s.torque.map((t) => t[1])); this.I = s.inertia; this.rpmW = (s.idle * Math.PI) / 30
@@ -102,7 +102,7 @@ export class Car {
       const tl0 = Math.sqrt(2 * w.R * Math.min(.03, N / ty.kz)) * .40 * (rho < 1 ? (1 - rho) ** 1.4 : -.06 * Math.min(1, rho - 1)); w.trail += (tl0 - w.trail) * Math.min(1, dt * 90); at(w.x - lx * w.trail, cy + (w.R - re), w.z + cs * w.trail, gx, gy, gz); if (f) this.mz -= Fs * (w.trail + .016)
       // the ground's push goes through the wheel to the springs; the links carry part of the roll and dive
       const tk = (f ? s.tf : s.tr) / 2, rc = f ? s.rcf : s.rcr, jack = (-Fs * rc * Math.sign(w.x)) / tk + (f ? 1 : 1) * Fl * s.anti * .25 * (f ? -1 : 1) * (Fl < 0 ? 1 : f ? 0 : 1)
-      const o2 = W[i ^ 1], K = ks[i], rate = w.vy, c = f ? s.cf : s.cr; let Fsus = K * (w.free + w.y) + (rate > 0 ? c[0] : c[1]) * clamp(rate, -.25, .25) + (rate > .25 ? c[0] * .5 * (rate - .25) : rate < -.25 ? c[1] * .5 * (rate + .25) : 0) + (f ? s.arbf : s.arbr) * (w.y - o2.y)
+      const o2 = W[i ^ 1], K = ks[i], rate = w.vy, c = f ? s.cf : s.cr; let Fsus = K * (w.free + w.y) + (rate > 0 ? c[0] : c[1]) * (Math.abs(rate) < .07 ? rate * 1.12 : Math.sign(rate) * (.0784 + (Math.abs(rate) - .07) * .52)) + (f ? s.arbf : s.arbr) * (w.y - o2.y)
       const mx = s.travel; if (w.y > mx * .6) Fsus += (w.y - mx * .6) ** 2 * K * 45; if (Fsus < 0 && w.y < -w.free) Fsus = Math.max(Fsus, -1500); w.comp = Fsus
       const Nl = N * (h.nx * m[1] + h.ny * m[4] + h.nz * m[7]), acc = (Nl - Fsus - jack - w.m * G * m[4]) / w.m; w.vy += acc * dt; w.y += w.vy * dt; if (w.y > mx) { w.y = mx; if (w.vy > 0) w.vy = 0 } if (w.y < -mx) { w.y = -mx; if (w.vy < 0) w.vy = 0 }
       const up = w.y >= mx ? Math.max(Fsus + jack, Nl) : Fsus + jack; loc(w.x, 0, w.z, 0, up + w.m * G * m[4], 0)   // (the hub's weight is already in the car's)
@@ -116,8 +116,8 @@ export class Car {
     }
     // brakes
     // stability control: a slide past the rear tyres' peak is met with the brake of the outer front wheel, and the rears are let go a little
-    let es = 0, eo = -1; if (s.esc && this.absOn && sp > 7 && lvz < 0) { const r = (W[2].sa + W[3].sa) / 2, x = Math.abs(r) - (s.tyre.peak * Math.PI) / 180 * s.esc; if (x > 0) { es = Math.min(1, x * 11); eo = r < 0 ? 0 : 1; this.escT = 1 } }
-    const bt = [0, 0, 0, 0]; for (let i = 0; i < 4; i++) { const f = i < 2; let b = (this.brk * s.brake * (f ? s.bias : 1 - s.bias)) / 2 * 1.0; if (es) { if (i === eo) b += es * s.brake * s.bias * .45; else b *= 1 - es * (f ? .5 : .8) } const w = W[i]; if (s.abs && this.absOn && sp > 3 && b > 0) { const lim = s.abs * (f ? 1 : .62) * (1 - (f ? .4 : .6) * Math.min(1, Math.abs(w.sa) / .13)); if (w.sr < -lim) { b *= clamp(1 - (-w.sr - lim) * 14, .05, 1); this.absT = 1 } } b *= bite(s.pad ?? 'street', w.disc); if (!f) b += this.hand * s.brake * .42; bt[i] = b
+    this.absP = (this.absP + dt * 72) % 6.2832; let es = 0, eo = -1; if (s.esc && this.absOn && sp > 7 && lvz < 0) { const r = (W[2].sa + W[3].sa) / 2, x = Math.abs(r) - (s.tyre.peak * Math.PI) / 180 * s.esc; if (x > 0) { es = Math.min(1, x * 11); eo = r < 0 ? 0 : 1; this.escT = 1 } }
+    const bt = [0, 0, 0, 0]; for (let i = 0; i < 4; i++) { const f = i < 2; let b = (this.brk * s.brake * (f ? s.bias : 1 - s.bias)) / 2 * 1.0; if (es) { if (i === eo) b += es * s.brake * s.bias * .45; else b *= 1 - es * (f ? .5 : .8) } const w = W[i]; if (s.abs && this.absOn && sp > 3 && b > 0) { const lim = s.abs * (1 + .22 * Math.sin(this.absP + i * 1.7)) * (f ? 1 : .62) * (1 - (f ? .4 : .6) * Math.min(1, Math.abs(w.sa) / .13)); if (w.sr < -lim) { b *= clamp(1 - (-w.sr - lim) * 14, .05, 1); this.absT = 1 } } b *= bite(s.pad ?? 'street', w.disc); if (!f) b += this.hand * s.brake * .42; bt[i] = b
       const P = PAD[s.pad ?? 'street'], C = P.C * (f ? 1 : .72) * Math.min(1.2, s.brake / 6900 * .35 + .65), K4 = ((w.disc + 273) / 1000) ** 4; w.disc += (dt * (b * Math.abs(w.w) * .92 - (w.disc - 25) * (6 + 1.15 * sp) - 14500 * K4)) / C }
     // driveline: engine | clutch | gearbox | differential(s) | wheels
     const r = this.shiftT > 0 ? 0 : this.ratio(), dr = [0, 0, 0, 0], sh = s.drive === 'A' ? [s.split! / 2, s.split! / 2, (1 - s.split!) / 2, (1 - s.split!) / 2] : [0, 0, .5, .5]; let Tc = 0

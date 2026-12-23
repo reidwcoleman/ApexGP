@@ -81,6 +81,7 @@ def cabin(C,P):
     for i,x in enumerate((-.535,-.225,-.185)): P.gauge((x,.862,-.474),.026,14,role=('boost','temp','press')[i],top=4,nums=False)
     P.box((.25,.17,.034),'plastic',at=(.02,.725,-.500),bevel=.008)
     T.cabmirror((-.09,1.215,-.36)); P.LEVER.append([0,.61,-.20]); P.wheel((-.36,.800,-.300),.185,'alcan',24,sp=3,mark=None,spoke='black',thick=.0165); P.tube([(0,.40,-.18),(0,.58,-.20)],.008,'black'); P.lathe([(0,.026),(.020,.018),(.026,0),(.018,-.018),(0,-.022)],'leather',at=(0,.60,-.20),seg=24)
+    C_.bulkhead(-.80,1.42,.22,.78)
     F=C_.Face(D); L=C_.Face(T.LIN[0]); on=lambda x,y:C_.frame(F.on(x,y)); c=(-.36,.800,-.300); C_.grip(c,24,.185,.0165,'threadR'); C_.horn(c,24,.056,.046,'leather','calY'); C_.stalks(c,24,.115); C_.pedals(-.36,-.84,.36)
     m=C_.frame((np.array([.02,.725,-.4828]),np.array([0,0,1.]))); C_.switches(m@C_.Matrix.Translation((0,.062,0)),6,.030,.020,lit=(2,)); C_.block((.178,.050,.006),'gloss',m,(0,.012,.002),.003); C_.block((.080,.016,.002),'screen',m,(.004,.020,.0058),.0008); C_.tag('RDS  FM1  101.4',.0070,m,(.004,.020,.0072),'hint'); C_.block((.070,.0035,.003),'hole',m,(.004,.004,.0055),0); [C_.knob(m@C_.Matrix.Translation((x,.012,.005)),.011,.013,cap='satin') for x in(-.073,.073)]; [C_.knob(m@C_.Matrix.Translation((x,-.050,0)),.017,.016,cap='satin') for x in(-.078,0,.078)]
     [C_.vent(on(x,.842),.105,.050,n=5) for x in(-.630,.200,.630)]; C_.vent(on(.075,.842),.105,.050,n=5)

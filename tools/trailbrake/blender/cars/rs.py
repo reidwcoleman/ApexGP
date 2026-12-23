@@ -180,6 +180,7 @@ def cabin(K,P,s):
     D=T.fine(S,'leather'); F=C.Face(D); L=C.Face(T.LIN[0]); on=lambda x,y:C.frame(F.on(x,y))
     for i,(x,r) in enumerate(((-.36,.056),(-.466,.043),(-.254,.043),(-.553,.036),(-.167,.036))): P.gauge((x,.832,-.362),r,18,**(dict(role='tach',top=10,unit='x1000'),dict(role='temp',top=4,nums=False),dict(role='speed',top=350,step=50,unit='km/h'),dict(role='fuel',top=4,nums=False),dict(role='press',top=4,nums=False))[i])
     P.box((.24,.115,.012),'screen',at=(0,.765,-.352),rot=(-14,0,0),bevel=.004); P.display((0,.765,-.3455),.222,.100,14,'info'); T.cabmirror((0,1.150,-.36),.225,.06,.06); P.box((.27,.145,.02),'gloss',at=(0,.765,-.360),rot=(-14,0,0),bevel=.008)
+    C.bulkhead(-.74,1.44)
     for x in(-.60,.60): C.vent(on(x,.800),.105,.050)
     for x in(-.095,.095): C.vent(C.frame(F.on(x,.852)),.150,.034,n=3)
     C.seam([F.top(x,-.470) for x in np.linspace(-.66,.66,90)]); C.seam([F.on(x,.688) for x in np.linspace(.17,.66,40)])
