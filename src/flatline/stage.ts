@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BlendFunction, BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass, SMAAEffect, ToneMappingEffect, ToneMappingMode } from 'postprocessing';
 import { HEATERS, LIFTS, PAD, PANES, POOL, SIGN } from './level.ts';
 import { city } from './city.ts';
-import { level, loadArena, loadMaps, LOW, setProbes, SKYF, stuff, SUN, SUNC, U, url, type Part } from './look.ts';
+import { level, loadArena, loadMaps, LOW, makeProbes, SKYF, stuff, SUN, SUNC, U, url, useProbes, type Part, type Probes } from './look.ts';
 import type { Sim } from './sim.ts';
 
 /** what is done to the finished picture: the state of the heart is in here */
@@ -39,7 +39,9 @@ export class Stage {
   readonly r: THREE.WebGLRenderer;
   readonly sun = new THREE.DirectionalLight(SUNC, 11);
   readonly film = new Film();
-  parts!: Map<string, Part>;
+  parts!: Map<string, Part>; extra!: Map<string, Part>;
+  /** the light of each half of the evening */ private readonly hours: { sky: THREE.Texture; k: number; map: THREE.Texture; probes: Probes }[] = [];
+  night = false; private rain!: THREE.LineSegments; private bolt = 0; private nextBolt = 6; private again = 0; /** lightning: how far off */ onThunder: (k: number) => void = () => {};
   /** 0 low, 1 medium, 2 high */
   tier = 2;
   private composer!: EffectComposer;
@@ -69,12 +71,14 @@ export class Stage {
 
   async load(tick: () => void) {
     const L = new THREE.TextureLoader(), pic = async (f: string) => { const t = await L.loadAsync(url(f)); t.colorSpace = THREE.NoColorSpace; tick(); return t; };
-    const [parts, sky, info, lm, probes] = await Promise.all([loadArena().then((p) => { tick(); return p; }), pic('sky.webp'), fetch(url('sky.json')).then((r) => r.json()), pic(LOW.on ? 'light_low.webp' : 'light.webp'), fetch(url('probes.bin')).then((r) => r.arrayBuffer()), loadMaps(LOW.on ? 2 : Math.min(8, this.r.capabilities.getMaxAnisotropy()), tick)]);
-    this.parts = parts;
+    const [parts, extra, sky, info, lm, probes] = await Promise.all([loadArena().then((p) => { tick(); return p; }), loadArena('extra').then((p) => { tick(); return p; }), pic('sky.webp'), fetch(url('sky.json')).then((r) => r.json()), pic(LOW.on ? 'light_low.webp' : 'light.webp'), fetch(url('probes.bin')).then((r) => r.arrayBuffer()), loadMaps(LOW.on ? 2 : Math.min(8, this.r.capabilities.getMaxAnisotropy()), tick)]);
+    this.parts = parts; this.extra = extra;
     sky.wrapS = THREE.RepeatWrapping; sky.minFilter = THREE.LinearMipmapLinearFilter; sky.generateMipmaps = true;
-    U.sky.value = sky; U.skyK.value = info.k;
-    lm.minFilter = THREE.LinearFilter; lm.generateMipmaps = false; U.lmap.value = lm;
-    setProbes(probes);
+    lm.minFilter = THREE.LinearFilter; lm.generateMipmaps = false;
+    this.hours.push({ sky, k: info.k, map: lm, probes: makeProbes(probes) });
+    this.dusk(false);
+    // (the night is fetched behind the game: it is five waves off)
+    void Promise.all([pic('sky_night.webp'), pic(LOW.on ? 'light_low_night.webp' : 'light_night.webp'), fetch(url('probes_night.bin')).then((r) => r.arrayBuffer())]).then(([k, m, p]) => { k.wrapS = THREE.RepeatWrapping; k.minFilter = THREE.LinearMipmapLinearFilter; m.minFilter = THREE.LinearFilter; m.generateMipmaps = false; for (const t of [k, m]) this.r.initTexture(t); this.hours[1] = { sky: k, k: 1, map: m, probes: makeProbes(p) }; if (this.night) this.dusk(true); }).catch((e: Error) => console.warn('the night did not come:', e.message));
     this.scene.add(city(LOW.on));
     // ---- the place
     for (const [k, p] of parts) {
@@ -91,6 +95,7 @@ export class Stage {
     this.swim();
     this.things();
     this.halo();
+    this.pour();
     // ---- the sun
     const s = this.sun;
     if (!LOW.on) {
@@ -109,17 +114,36 @@ export class Stage {
     addEventListener('resize', () => this.resize());
   }
 
+  /** sunset, or night */
+  dusk(night: boolean) {
+    this.night = night; const h = this.hours[night ? 1 : 0]; if (!h) return;
+    U.sky.value = h.sky; U.skyK.value = h.k; U.lmap.value = h.map; useProbes(h.probes); U.night.value = night ? 1 : 0;
+    U.under.value.set(...(night ? [0.03, 0.02, 0.04] : [0.11, 0.035, 0.02]) as [number, number, number]);
+    U.sunC.value.set(...(night ? [0.05, 0.07, 0.13] : [1, 0.47, 0.2]) as [number, number, number]);
+    this.sun.color.copy(night ? new THREE.Color(0.5, 0.65, 1) : SUNC); this.sun.intensity = night ? (LOW.on ? 0.5 : 1.1) : LOW.on ? 5.5 : 11;
+    if (this.rain) this.rain.visible = night;
+    if (this.haze) this.haze.opacity = night ? 0.3 : 1;
+  }
+  private pour() {
+    const n = LOW.on ? 500 : 1700, a = new Float32Array(n * 6), g = new THREE.BufferGeometry(); for (let i = 0; i < n; i++) { const x = Math.random(), y = Math.random(), z = Math.random(); a.set([x, y, z, x, y, z], i * 6); }
+    const e = new Float32Array(n * 2).map((_, i) => i % 2); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); g.setAttribute('e', new THREE.BufferAttribute(e, 1));
+    this.rain = new THREE.LineSegments(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { time: U.time, bolt: U.bolt },
+      vertexShader: 'attribute float e; uniform float time, bolt; varying float k; void main() { vec3 b = vec3( 26.0, 15.0, 26.0 ), v = vec3( -2.2, -21.0, 1.4 ) * ( 0.9 + 0.2 * fract( position.x * 91.0 ) ), p = position * b + v * time; p = mod( p - cameraPosition + b * 0.5, b ) - b * 0.5 + cameraPosition; float roof = step( abs( p.x ), 13.6 ) * step( abs( p.z ), 9.6 ) * step( p.y, 4.8 ); p -= v * 0.028 * e; k = ( 1.0 - roof ) * ( 1.0 - e * 0.8 ) * ( 0.16 + bolt * 0.8 ); gl_Position = projectionMatrix * viewMatrix * vec4( p, 1.0 ); }',
+      fragmentShader: 'varying float k; void main() { if ( k < 0.004 ) discard; gl_FragColor = vec4( vec3( 0.55, 0.62, 0.8 ) * k, 1.0 ); }' }));
+    this.rain.frustumCulled = false; this.rain.visible = false; this.rain.renderOrder = 5; this.unseen.push(this.rain); this.scene.add(this.rain);
+  }
+
   private panes() {
     const mat = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, uniforms: { sky: U.sky, skyK: U.skyK, sunD: { value: SUN } },
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, uniforms: { sky: U.sky, skyK: U.skyK, bolt: U.bolt, under: U.under, sunC: U.sunC, night: U.night, sunD: { value: SUN } },
       vertexShader: 'varying vec3 p, n, q, s; void main() { mat4 m = instanceMatrix; s = vec3( length( m[0].xyz ), length( m[1].xyz ), length( m[2].xyz ) ); q = position; vec4 w = m * vec4( position, 1.0 ); p = w.xyz; n = normal; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: /* glsl */ `varying vec3 p, n, q, s; uniform vec3 sunD; ${SKYF}
+      fragmentShader: /* glsl */ `varying vec3 p, n, q, s; uniform vec3 sunD, sunC; uniform float night; ${SKYF}
         void main() { vec3 v = normalize( p - cameraPosition ), m = n * sign( - dot( v, n ) + 1e-5 ); float f = 0.045 + 0.95 * pow( 1.0 - abs( dot( v, m ) ), 5.0 );
-          vec3 r = reflect( v, m ), c = min( skyAt( r, 1.5 ), vec3( ${LOW.on ? "2.4, 1.3, 0.9" : "9.0, 6.0, 5.0"} ) ) * f; c += vec3( 1.0, 0.5, 0.2 ) * pow( max( dot( r, sunD ), 0.0 ), 700.0 ) * 14.0;
+          vec3 r = reflect( v, m ), c = min( skyAt( r, 1.5 ), vec3( ${LOW.on ? "2.4, 1.3, 0.9" : "9.0, 6.0, 5.0"} ) ) * f; c += sunC * pow( max( dot( r, sunD ), 0.0 ), 700.0 + night * 9000.0 ) * 14.0;
           // light caught in the edges, and a smear of dust with the sun behind it
           vec3 e = ( 0.5 - abs( q ) ) * s; float a = min( e.x + step( s.x, 0.1 ) * 9.0, min( e.y + step( s.y, 0.1 ) * 9.0, e.z + step( s.z, 0.1 ) * 9.0 ) );
           float edge = smoothstep( 0.02, 0.004, a ); c += edge * vec3( 0.3, 0.5, 0.46 ) * 0.4;
-          c += vec3( 1.0, 0.5, 0.25 ) * pow( max( dot( v, sunD ), 0.0 ), 10.0 ) * 0.05;
+          c += sunC * pow( max( dot( v, sunD ), 0.0 ), 10.0 ) * 0.05;
           gl_FragColor = vec4( c, clamp( 0.05 + f * 0.6 + edge * 0.4, 0.0, 0.9 ) );
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -176,20 +200,25 @@ export class Stage {
     this.heli.visible = false;
     this.scene.add(this.heli);
   }
+  private haze: THREE.MeshBasicMaterial | null = null;
   /** the red air round the sign */
   private halo() {
     const c = document.createElement('canvas'), x = c.getContext('2d')!; c.width = 512; c.height = 128;
     x.filter = 'blur(22px)'; x.fillStyle = '#fff'; x.fillRect(60, 44, 392, 40);
     const m = new THREE.Mesh(new THREE.PlaneGeometry(21, 6.6), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: new THREE.Color(1.5, 0.02, 0.06), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    m.position.set(0, SIGN.y + 1.15, SIGN.z + 0.3); m.renderOrder = 4; this.scene.add(m);
+    m.position.set(0, SIGN.y + 1.15, SIGN.z + 0.3); m.renderOrder = 4; this.haze = m.material as THREE.MeshBasicMaterial; this.scene.add(m);
   }
   readonly heliAt = new THREE.Vector3();
   /** what moves by itself */
   update(dt: number, sim: Sim) {
     this.doors.forEach((d, i) => { const to = sim.s.lifts[i].on ? 0 : 1; this.open[i] += Math.sign(to - this.open[i]) * Math.min(Math.abs(to - this.open[i]), dt * 2.4); const k = this.open[i] * this.open[i] * (3 - 2 * this.open[i]), mid = (LIFTS[i].x0 + LIFTS[i].x1) / 2; d[0].position.x = mid - 0.55 - k * 1.06; d[1].position.x = mid + 0.55 + k * 1.06; });
-    const t = sim.heliT, h = this.heli;
-    h.visible = t >= 0;
-    if (t >= 0) {
+    // ---- lightning, after dark
+    if (this.night && dt) { if ((this.nextBolt -= dt) <= 0) { this.nextBolt = 5 + Math.random() * 13; this.bolt = 0.5 + Math.random() * 0.5; this.again = Math.random() < 0.6 ? 0.13 : 0; this.onThunder(this.bolt); } if (this.again > 0 && (this.again -= dt) <= 0) this.bolt = Math.max(this.bolt, 0.6); }
+    this.bolt = Math.max(0, this.bolt - dt * (this.bolt > 0.3 ? 5 : 1.3)); U.bolt.value = this.night ? this.bolt : 0;
+    const t = sim.heliT, h = this.heli, S = sim.ship;
+    h.visible = t >= 0 || !!S;
+    if (S) { h.position.set(S.x, S.y, S.z); h.rotation.set(S.dead < 0 && S.mode !== 'come' ? 0.12 : S.dead > 0 ? S.dead * 0.12 : 0.2, S.yaw, S.roll, 'YXZ'); this.rotor.rotation.y += dt * (S.dead >= 0 ? Math.max(6, 38 - S.dead * 9) : 38); for (const r of this.ropes) r.visible = false; this.heliAt.copy(h.position); }
+    else if (t >= 0) {
       const s = (a: number, b: number) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); }, come = 1 - s(0, 5), go = s(12.5, 17), bob = Math.sin(t * 1.3) * 0.12;
       h.position.set(PAD.x - come * 150 - go * 120, PAD.y + 7.4 + come * 26 + go * 40 + bob, PAD.z - come * 120 + go * 170);
       h.rotation.set(come * 0.18 - go * 0.3 + Math.sin(t * 0.9) * 0.015, 0.9 * come + go * -0.7, Math.sin(t * 1.1) * 0.03 + come * 0.2, 'YXZ');

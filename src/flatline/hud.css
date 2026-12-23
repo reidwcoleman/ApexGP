@@ -53,6 +53,11 @@
 @keyframes tell { 0% { opacity: 0; transform: translateY(8px); } 9%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 #ui .tip { position: absolute; left: 50%; bottom: 148px; transform: translateX(-50%); font: 500 24px/1.3 var(--cond); text-align: center; background: rgba(18, 11, 12, .62); padding: 8px 20px; border-radius: 6px; transition: opacity .3s; }
 #ui kbd { font: 800 16px/1 var(--cond); color: var(--ground); background: var(--ink); border-radius: 4px; padding: 3px 8px; margin: 0 2px; text-shadow: none; vertical-align: 2px; }
+#ui .grab { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; opacity: 0; transition: opacity .1s; } #ui .grab.g1 { opacity: .45; } #ui .grab.g2 { opacity: 1; }
+#ui .grab i { position: absolute; top: 0; width: 9px; height: 44px; border: 2px solid var(--ink); } #ui .grab i:first-child { left: 0; border-right: 0; } #ui .grab i:last-child { right: 0; border-left: 0; } #ui .grab.g2 i { border-color: var(--red); }
+#ui .fin { position: absolute; left: 0; top: 0; } #ui .fin kbd { font-size: 24px; padding: 6px 14px; background: #7fe4ff; }
+#ui .ups { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; gap: 24px; font: 800 24px/1 var(--cond); } #ui .ups > div { width: 168px; } #ui .ups .bar i { transition: none; }
+#ui .toast { position: absolute; right: 32px; top: 88px; text-align: right; opacity: 0; } #ui .toast b { display: block; font: 800 32px/1 var(--cond); } #ui .toast span { font: 500 16px/1.4 var(--cond); } #ui .toast.in { animation: tell 5s forwards; }
 /* the heart has stopped */
 #ui .stop { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 28vh; }
 #ui .stop b { font: 800 96px/1 var(--cond); } #ui .stop span { font: 500 24px/1.4 var(--cond); }
@@ -85,3 +90,7 @@
 @media (max-height: 760px) { #ui .menu h1 { font-size: 80px; } #ui .menu > div { padding-top: 24px; padding-bottom: 20px; } #ui .menu .lead { margin-bottom: 16px; } #ui .stack { margin-top: 12px; } #ui .set, #ui .keys { margin-top: 12px; gap: 6px 16px; } }
 @media (max-width: 900px) { #ui .cards button { width: 28vw; padding: 16px; } #ui .heart, #ui .heart canvas { width: 240px; } }
 @media (prefers-reduced-motion: reduce) { #ui .said div, #ui .tell.in { animation-timing-function: steps(1); } #ui .cards button, #ui .go { transition: none; } }
+#ui .menu h3 { font: 500 16px/1 var(--cond); color: var(--dim); margin: 20px 0 8px; }
+#ui .picks { display: flex; flex-wrap: wrap; gap: 8px; } #ui .picks button { all: unset; cursor: pointer; font: 500 18px/1 var(--cond); padding: 10px 14px; border-radius: 6px; background: rgba(243, 235, 228, .1); color: var(--dim); } #ui .picks button.on { background: var(--ink); color: var(--ground); } #ui .picks button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+#ui .jobs { margin-top: 20px; display: grid; gap: 12px; } #ui .jobs div { display: grid; grid-template-columns: 1fr auto; column-gap: 16px; color: var(--dim); } #ui .jobs b { font: 800 20px/1.1 var(--cond); } #ui .jobs span, #ui .jobs em { font: 500 16px/1.3 var(--cond); } #ui .jobs span { grid-column: 1; } #ui .jobs em { grid-column: 2; grid-row: 1 / 3; align-self: center; text-align: right; max-width: 150px; } #ui .jobs .now { color: var(--ink); } #ui .jobs .done { opacity: .72; } #ui .jobs .done em { color: var(--red); }
+#ui .near { display: grid; gap: 12px; margin: -8px 0 28px; } #ui .near div:not(.bar) { display: grid; grid-template-columns: 1fr auto; font: 500 16px/1.2 var(--cond); } #ui .near em { font-style: normal; color: var(--dim); } #ui .near .bar { grid-column: 1 / 3; margin-top: 4px; }

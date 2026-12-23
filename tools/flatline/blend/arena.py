@@ -7,6 +7,7 @@ import numpy as np
 from mathutils import Vector, Matrix
 A = sys.argv[sys.argv.index('--') + 1:]; L = json.load(open(A[0])); W = A[1]
 def opt(k, d): return int(A[A.index('--' + k) + 1]) if '--' + k in A else d
+NIGHT = '--night' in A   # the same place after dark: only its light is made (over the model that is there already)
 PX, SPP, OUT = opt('px', 4096), opt('spp', 256), 'public/flatline'
 random.seed(7)
 bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene
@@ -355,9 +356,22 @@ for m, o in OBJ.items(): g = grab(o, m not in FREE); tris += len(g[3]) // 3; pac
 for name, k in PARTS.items():
     for m, b in k.bm.items(): o = finish(m, b); g = grab(o, False); pack(f'{name}/{m}', *g); bpy.data.objects.remove(o)
 os.makedirs(OUT, exist_ok=True)
-with gzip.GzipFile(f'{OUT}/arena.binz', 'wb', 9, mtime=0) as f: f.write(BIN)
+if NIGHT:   # (the unwrapping comes out a little different each time: the model as it was saved is the one its light is for)
+    for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+    for m in list(bpy.data.materials): bpy.data.materials.remove(m)
+    with bpy.data.libraries.load(f'{W}/arena.blend') as (src, dst): dst.objects = [o for o in src.objects]
+    OBJ = {}
+    for o in dst.objects:
+        if o and o.type == 'MESH' and o.name in COL | GLOW: sc.collection.objects.link(o); OBJ[o.name] = o
+    lit = [o for m, o in OBJ.items() if m not in FREE]; ship = gzip.open(f'{OUT}/arena.binz').read(); info = json.load(open(f'{OUT}/arena.json'))['parts']
+    for m, o in OBJ.items():
+        BIN.clear(); pack(m, *grab(o, m not in FREE)); e = info[m]
+        if bytes(BIN) != ship[e['at']:e['at'] + len(BIN)]: print('PACKED', m, 'is not the one shipped'); sys.exit(4)
+    print('PACKED the model shipped, all', len(OBJ), 'parts of it')
+else:
+    with gzip.GzipFile(f'{OUT}/arena.binz', 'wb', 9, mtime=0) as f: f.write(BIN)
 print('PACKED arena', tris, 'tris', os.path.getsize(f'{OUT}/arena.binz') // 1024, 'KB')
-bpy.ops.wm.save_as_mainfile(filepath=f'{W}/arena.blend')
+if not NIGHT: bpy.ops.wm.save_as_mainfile(filepath=f'{W}/arena.blend')
 
 # ---------------------------------------------------------------- the light
 def save_meta(): json.dump(META, open(f'{OUT}/arena.json', 'w'), separators=(',', ':'))
@@ -368,12 +382,12 @@ if '--no-bake' in A:
 sc.render.engine = 'CYCLES'; cy = sc.cycles; pr = bpy.context.preferences.addons['cycles'].preferences; pr.compute_device_type = 'METAL'; pr.get_devices()
 for d in pr.devices: d.use = True
 cy.device = 'GPU'; cy.max_bounces = 7; cy.diffuse_bounces = 6; cy.use_adaptive_sampling = False; cy.sample_clamp_indirect = 8; cy.sample_clamp_direct = 0; cy.use_denoising = False
-up = np.load(f'{W}/sky_up.npy'); H, Wd = up.shape[:2]; im = bpy.data.images.new('env', Wd, H * 2, float_buffer=True); full = np.ones((H * 2, Wd, 4), np.float32); full[H:, :, :3] = up[::-1]
-g = np.linspace(1, 0, H)[::-1, None, None]; full[:H, :, :3] = np.array([.16, .06, .035]) * (.35 + .65 * g ** 3); im.pixels.foreach_set(full.ravel()); im.update()
+up = np.load(f'{W}/{"sky_night" if NIGHT else "sky_up"}.npy'); H, Wd = up.shape[:2]; im = bpy.data.images.new('env', Wd, H * 2, float_buffer=True); full = np.ones((H * 2, Wd, 4), np.float32); full[H:, :, :3] = up[::-1]
+g = np.linspace(1, 0, H)[::-1, None, None]; full[:H, :, :3] = np.array([.05, .035, .06] if NIGHT else [.16, .06, .035]) * (.35 + .65 * g ** 3); im.pixels.foreach_set(full.ravel()); im.update()
 w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; t = w.node_tree; t.nodes.clear(); c0 = t.nodes.new('ShaderNodeTexCoord'); se = t.nodes.new('ShaderNodeSeparateXYZ'); ng = t.nodes.new('ShaderNodeMath'); ng.operation = 'MULTIPLY'; ng.inputs[1].default_value = -1; co = t.nodes.new('ShaderNodeCombineXYZ'); en = t.nodes.new('ShaderNodeTexEnvironment'); en.image = im; bg = t.nodes.new('ShaderNodeBackground'); wo = t.nodes.new('ShaderNodeOutputWorld')
 for a, b in ((c0.outputs['Generated'], se.inputs[0]), (se.outputs[0], co.inputs[0]), (se.outputs[2], ng.inputs[0]), (ng.outputs[0], co.inputs[1]), (se.outputs[1], co.inputs[2]), (co.outputs[0], en.inputs[0]), (en.outputs[0], bg.inputs[0]), (bg.outputs[0], wo.inputs[0])): t.links.new(a, b)
-SUN = Vector((.35, .21, .9)).normalized(); sd = bpy.data.lights.new('sun', 'SUN'); sd.energy = 11; sd.color = (1, .47, .2); sd.angle = .012; so = bpy.data.objects.new('sun', sd); so.rotation_mode = 'QUATERNION'; so.rotation_quaternion = SUN.to_track_quat('Z', 'Y'); sc.collection.objects.link(so)
-for p, c, e, r in LAMPS: d = bpy.data.lights.new('l', 'POINT'); d.color = c; d.energy = e; d.shadow_soft_size = r; o = bpy.data.objects.new('l', d); o.location = p; sc.collection.objects.link(o)
+SUN = Vector((.35, .21, .9)).normalized(); sd = bpy.data.lights.new('sun', 'SUN'); sd.energy = 0 if NIGHT else 11; sd.color = (1, .47, .2); sd.angle = .012; so = bpy.data.objects.new('sun', sd); so.rotation_mode = 'QUATERNION'; so.rotation_quaternion = SUN.to_track_quat('Z', 'Y'); sc.collection.objects.link(so)
+for p, c, e, r in LAMPS: d = bpy.data.lights.new('l', 'POINT'); d.color = c; d.energy = e * (1.7 if NIGHT and c in (RED, AQUA) else 1.15 if NIGHT else 1); d.shadow_soft_size = r; o = bpy.data.objects.new('l', d); o.location = p; sc.collection.objects.link(o)
 def bake(objs, img, spp, passes):
     cy.samples = spp
     for o in objs:
@@ -395,14 +409,15 @@ def grid(passes, spp): a = bake([po], pi, spp, passes); return a[1::3, 1::3].res
 ALL = {'DIRECT', 'INDIRECT'}
 pf = grid(ALL, max(64, SPP // 2)); lights = [o for o in bpy.data.objects if o.type == 'LIGHT']
 L0 = bake(lit, bpy.data.images.new('light', PX, PX, float_buffer=True), SPP, ALL)
+if NIGHT: ps = pf * 0; np.save(f'{W}/N0.npy', L0.astype(np.float16))
 # the sun by itself, to be taken away again
-for o in lights: o.hide_render = o is not so
+for o in lights: o.hide_render = o is not so and not NIGHT
 bg.inputs[1].default_value = 0
 for m in GLOW:
     q = bpy.data.materials.get(m)
     if q: next(n for n in q.node_tree.nodes if n.type == 'EMISSION').inputs[1].default_value = 0
-ps = grid({'DIRECT'}, 16); L1 = bake(lit, bpy.data.images.new('sun', PX, PX, float_buffer=True), 24, {'DIRECT'})
-np.save(f'{W}/L0.npy', L0.astype(np.float16)); np.save(f'{W}/L1.npy', L1.astype(np.float16))
+if not NIGHT: ps = grid({'DIRECT'}, 16); L1 = bake(lit, bpy.data.images.new('sun', PX, PX, float_buffer=True), 24, {'DIRECT'})
+if not NIGHT: np.save(f'{W}/L0.npy', L0.astype(np.float16)); np.save(f'{W}/L1.npy', L1.astype(np.float16))
 META['light'] = 6.   # (light.py makes the pictures)
 # each point: how much light there is, and which way it comes from (points buried in something take their neighbours')
 p = np.maximum(0, pf - ps); dead = p.sum((1, 2)) < 2e-3; Q = p.reshape(G['nz'], G['ny'], G['nx'], 6, 3); Dd = dead.reshape(G['nz'], G['ny'], G['nx']).copy()
@@ -414,4 +429,5 @@ for _ in range(4):
     hit = Dd & (n > 0); Q[hit] = ac[hit] / n[hit][:, None, None]; Dd &= ~hit
 p = Q.reshape(ct, 6, 3); sh = np.zeros((ct, 3, 4), np.float32); sh[..., 0] = p.mean(1)
 for k in range(3): sh[..., 1 + k] = (p[:, k * 2] - p[:, k * 2 + 1]) * .5
-open(f'{OUT}/probes.bin', 'wb').write(sh.astype(np.float16).tobytes()); print('PACKED probes', dead.sum(), 'buried of', ct, 'mean', sh[..., 0].mean(0).round(3)); save_meta()
+open(f'{OUT}/probes{"_night" if NIGHT else ""}.bin', 'wb').write(sh.astype(np.float16).tobytes()); print('PACKED probes', dead.sum(), 'buried of', ct, 'mean', sh[..., 0].mean(0).round(3))
+if not NIGHT: save_meta()

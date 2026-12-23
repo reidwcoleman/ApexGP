@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SKYF, SUN, SUNC, U } from './look.ts';
+import { SKYF, SUN, U } from './look.ts';
 
 /** What is round the roof: the sky, and the city a long way down. Three draws. */
 const STREET = -215, BLOCK = 62;
@@ -28,9 +28,9 @@ export function city(low: boolean): THREE.Group {
   // the one underneath
   list.push({ x: 0, z: 0, w: 60.4, d: 46.4, h: -STREET - 1.52 });
   const box = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), m = new THREE.InstancedMesh(box, new THREE.ShaderMaterial({
-    uniforms: { sky: U.sky, skyK: U.skyK, time: U.time, sun: { value: SUN }, sunC: { value: SUNC } },
+    uniforms: { sky: U.sky, skyK: U.skyK, bolt: U.bolt, under: U.under, night: U.night, time: U.time, sun: { value: SUN }, sunC: U.sunC },
     vertexShader: /* glsl */ `varying vec3 p, n; varying float id; void main() { vec4 w = instanceMatrix * vec4( position, 1.0 ); p = w.xyz; n = normal; id = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.71; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: /* glsl */ `varying vec3 p, n; varying float id; uniform vec3 sun, sunC; uniform float time; ${SKYF} ${HAZE}
+    fragmentShader: /* glsl */ `varying vec3 p, n; varying float id; uniform vec3 sun, sunC; uniform float time, night; ${SKYF} ${HAZE}
       float h1( vec3 q ) { return fract( sin( dot( q, vec3( 12.98, 78.23, 37.7 ) ) ) * 43758.55 ); }
       void main() {
         vec3 c; vec3 v = normalize( p - cameraPosition ); float f0 = h1( vec3( floor( id * 3.0 ) ) );
@@ -40,7 +40,7 @@ export function city(low: boolean): THREE.Group {
           vec2 u = vec2( abs( n.x ) > 0.5 ? p.z : p.x, p.y ) / vec2( 1.7 + f0 * 1.1, 3.2 ), i = floor( u ), f = fract( u ), w = fwidth( u );
           float far = clamp( max( w.x, w.y ) * 1.6 - 0.4, 0.0, 1.0 ), pane = smoothstep( 0.1, 0.1 + w.x, f.x ) * smoothstep( 0.9, 0.9 - w.x, f.x ) * smoothstep( 0.18, 0.18 + w.y, f.y ) * smoothstep( 0.86, 0.86 - w.y, f.y );
           pane = mix( pane, 0.55, far );
-          float on = step( 0.74 + 0.2 * h1( vec3( i.y, id, 2.0 ) ), h1( vec3( i, id ) ) ); on = mix( on, 0.17, far );
+          float on = step( 0.74 - night * 0.16 + 0.2 * h1( vec3( i.y, id, 2.0 ) ), h1( vec3( i, id ) ) ); on = mix( on, 0.17 + night * 0.12, far );
           vec3 warm = mix( vec3( 1.0, 0.5, 0.2 ), vec3( 0.75, 0.8, 1.0 ), step( 0.82, h1( vec3( i.yx, id + 3.0 ) ) ) );
           vec3 wall = mix( vec3( 0.05, 0.045, 0.05 ), vec3( 0.11, 0.085, 0.07 ), f0 ) * ( 0.35 + lit * 5.0 * sunC );
           vec3 r = reflect( v, n ); float fr = 0.12 + 0.88 * pow( 1.0 - max( dot( - v, n ), 0.0 ), 4.0 );
@@ -57,7 +57,7 @@ export function city(low: boolean): THREE.Group {
   g.add(m);
   // the streets, and what is moving in them
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(4200, 4200).rotateX(-Math.PI / 2).translate(0, STREET, 0), new THREE.ShaderMaterial({
-    uniforms: { sky: U.sky, skyK: U.skyK, time: U.time },
+    uniforms: { sky: U.sky, skyK: U.skyK, bolt: U.bolt, under: U.under, night: U.night, time: U.time },
     vertexShader: 'varying vec3 p; void main() { p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
     fragmentShader: /* glsl */ `varying vec3 p; uniform float time; ${SKYF} ${HAZE}
       float h( float x ) { return fract( sin( x * 91.7 ) * 4375.5 ); }
@@ -76,11 +76,13 @@ export function city(low: boolean): THREE.Group {
   const pts = new THREE.Points(pg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { time: U.time }, vertexShader: 'uniform float time; varying float k; void main() { k = pow( 0.5 + 0.5 * sin( time * 2.4 + position.x ), 6.0 ); vec4 v = modelViewMatrix * vec4( position, 1.0 ); gl_Position = projectionMatrix * v; gl_PointSize = clamp( 2600.0 / - v.z, 2.0, 16.0 ); }', fragmentShader: 'varying float k; void main() { float r = length( gl_PointCoord - 0.5 ) * 2.0; gl_FragColor = vec4( vec3( 4.0, 0.25, 0.15 ) * k, 1.0 ) * smoothstep( 1.0, 0.0, r ); }' }));
   pts.frustumCulled = false; g.add(pts);
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, depthTest: true, uniforms: { sky: U.sky, skyK: U.skyK, sun: { value: SUN } },
+    side: THREE.BackSide, depthWrite: false, depthTest: true, uniforms: { sky: U.sky, skyK: U.skyK, bolt: U.bolt, under: U.under, night: U.night, sun: { value: SUN } },
     vertexShader: 'varying vec3 d; void main() { d = position; vec4 p = projectionMatrix * mat4( mat3( viewMatrix ) ) * vec4( position, 1.0 ); gl_Position = p.xyww; }',
-    fragmentShader: /* glsl */ `varying vec3 d; uniform vec3 sun; ${SKYF}
+    fragmentShader: /* glsl */ `varying vec3 d; uniform vec3 sun; uniform float night; ${SKYF}
       void main() { vec3 v = normalize( d ), c = skyAt( vec3( v.x, max( v.y, 0.0 ), v.z ), 0.0 ); c = mix( c, min( c, vec3( 2.6, 1.5, 1.2 ) ) * 0.5, smoothstep( 0.02, -0.06, v.y ) ); float s = max( dot( v, sun ), 0.0 );
-        c += vec3( 1.0, 0.5, 0.2 ) * ( smoothstep( 0.99935, 0.9996, s ) * 60.0 + pow( s, 900.0 ) * 5.0 + pow( s, 60.0 ) * 0.55 + pow( s, 9.0 ) * 0.1 );
+        // by night a moon, small, behind thin cloud
+        if ( night > 0.5 ) c += vec3( 0.75, 0.85, 1.0 ) * ( smoothstep( 0.99965, 0.9998, s ) * 2.2 + pow( s, 500.0 ) * 0.35 + pow( s, 40.0 ) * 0.05 );
+        else c += vec3( 1.0, 0.5, 0.2 ) * ( smoothstep( 0.99935, 0.9996, s ) * 60.0 + pow( s, 900.0 ) * 5.0 + pow( s, 60.0 ) * 0.55 + pow( s, 9.0 ) * 0.1 );
         gl_FragColor = vec4( c, 1.0 );
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

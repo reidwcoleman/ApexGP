@@ -1,7 +1,7 @@
 # the speckle taken out of the baked light with Blender's own denoiser: blender -b -P denoise.py -- WORK   (L0.npy, L1.npy in and out)
 import bpy, sys, os, numpy as np
 W = sys.argv[sys.argv.index('--') + 1]; sc = bpy.context.scene
-for n in ('L0', 'L1'):
+for n in [k for k in ('L0', 'L1', 'N0') if os.path.exists(f'{W}/{k}.npy') and (k == 'N0') == ('--night' in sys.argv)]:
     a = np.load(f'{W}/{n}.npy').astype(np.float32); H, Wd = a.shape[:2]
     im = bpy.data.images.new(n, Wd, H, float_buffer=True); im.pixels.foreach_set(np.concatenate([a, np.ones((H, Wd, 1), np.float32)], -1).ravel()); im.update()
     g = bpy.data.node_groups.new('c' + n, 'CompositorNodeTree'); g.interface.new_socket('Image', in_out='OUTPUT', socket_type='NodeSocketColor'); sc.compositing_node_group = g

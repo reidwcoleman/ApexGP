@@ -14,6 +14,8 @@ const HOLD: Record<GunId, Hold> = {
   smg: { at: [0.12, -0.17, 0.29], sight: [0, 0.1265, 0.25], left: [0, 0.048, 0.25], leftRot: 0, muzzle: [0, 0.062, 0.35] },
   shotgun: { at: [0.125, -0.165, 0.28], dip: 0.038, sight: [0, 0.0975, 0.2], left: [0, 0.035, 0.32], leftRot: 0, muzzle: [0, 0.074, 0.63] },
   dmr: { at: [0.13, -0.19, 0.29], sight: [0, 0.137, 0.24], left: [0, 0.035, 0.27], leftRot: 0, muzzle: [0, 0.072, 0.72] },
+  rocket: { at: [0.2, -0.265, 0.34], sight: [0, 0.168, 0.2], left: [0, 0.012, 0.225], leftRot: 0, muzzle: [0, 0.07, 0.54] },
+  katana: { at: [0.23, -0.275, 0.46], sight: [-0.23, 0.275, 0.46], left: [0.004, -0.1, 0.012], leftRot: 0.42, muzzle: [0, 0.6, 0.1] },
   pistol: { at: [0.075, -0.135, 0.42], sight: [0, 0.0815, 0.36], left: [0.004, -0.05, 0.016], leftRot: 0.42, muzzle: [0, 0.055, 0.16] },
 };
 class Spring {
@@ -43,7 +45,10 @@ export class Hands {
   readonly muzzle = new THREE.Vector3();
 
   /** the guns' own finish */
-  readonly paint = armMat(true);
+  readonly paint = armMat(true); private readonly glowing = armMat(true, true);
+  /** the blade's way across, 1 to 0, and which side it comes from; the other pistol */
+  private cut = 0; private side = 1; twin = false; private readonly second = new THREE.Group(); private odd = false;
+  swing() { this.cut = 1; this.side *= -1; }
   /** a dash, a slide and a wall leaned from, eased */
   private slideK = 0; private rushK = 0; private spin = 0;
   private hitT = 0;
@@ -51,7 +56,7 @@ export class Hands {
   constructor(arms: Map<string, ArmPart>, fpScene: THREE.Object3D) {
     const m = armMat(true);
     for (const [k, p] of arms) {
-      const q = new THREE.Mesh(p.geo, k.startsWith('hand') ? m : this.paint);
+      const q = new THREE.Mesh(p.geo, k.startsWith('hand') ? m : k === 'katana' || k === 'rocket' ? this.glowing : this.paint);
       q.frustumCulled = false;
       q.receiveShadow = !LOW.on;
       // (built muzzle along +z; a camera looks along -z)
@@ -61,7 +66,10 @@ export class Hands {
     this.left = this.meshes.get('hand_l')!;
     this.gun.rotation.y = Math.PI;
     this.gun.add(this.right, this.left);
-    this.root.add(this.gun);
+    this.root.add(this.gun, this.second);
+    for (const k of ['pistol', 'pistol_bolt', 'pistol_mag', 'hand_r']) { const p = arms.get(k); if (p) { const q = new THREE.Mesh(p.geo, k === 'hand_r' ? m : this.paint); q.frustumCulled = false; if (k === 'hand_r') q.scale.x = -1; this.second.add(q); } }
+    this.second.visible = false;
+    m.side = THREE.DoubleSide;
     const c = document.createElement('canvas');
     c.width = c.height = 128;
     const x = c.getContext('2d')!, g = x.createRadialGradient(64, 64, 2, 64, 64, 60);
@@ -77,12 +85,13 @@ export class Hands {
 
   shot(id: GunId) {
     const g = GUNS[id];
+    this.odd = !this.odd;
     this.back.v += 0.9 + g.up * 45;
     this.up.v += 0.9 + g.up * 60;
     this.boltT = 1;
     this.flashT = 0.035;
     this.flash.material.rotation = Math.random() * 6.28;
-    this.flash.scale.setScalar(0.24 + Math.random() * 0.1 + (id === 'shotgun' ? 0.16 : 0));
+    this.flash.scale.setScalar(0.24 + Math.random() * 0.1 + (id === 'shotgun' ? 0.16 : id === 'rocket' ? 0.3 : 0));
   }
   /** a swing with the butt of it */
   hit() { if (this.kickT < 0.95) this.hitT = 1; }
@@ -145,6 +154,16 @@ l.position.set(0.02 - 0.1 * k, -0.95 + 0.76 * k, -0.25 - 0.55 * k);
     // a swing: back and across, and forward again
     this.hitT = Math.max(0, this.hitT - dt * 2.7);
     if (this.hitT > 0) { const h = Math.sin(Math.min(1, (1 - this.hitT) * 1.5) * Math.PI); P.z -= h * 0.2; P.x -= h * 0.1; P.y += h * 0.05; this.gun.rotation.y += h * 0.95; this.gun.rotation.z += h * 0.5; }
+    // the blade: held up and across, then through, one side and the other by turns
+    this.cut = Math.max(0, this.cut - dt * 4.4);
+    if (id === 'katana') {
+      const t = this.cut > 0 ? 1 - this.cut : 1, q = t < 0.55 ? 1 - (1 - t / 0.55) ** 3 : 1, away = t < 0.55 ? 0 : (t - 0.55) / 0.45, s = this.side, on = 1 - away * away * (3 - 2 * away);
+      P.x += on * s * (0.2 - 0.46 * q); P.y += on * (0.12 - 0.12 * q); P.z -= on * 0.16;
+      this.gun.rotation.x += 0.32 * (1 - on) + on * (0.2 + 1.05 * Math.sin(q * Math.PI * 0.62)); this.gun.rotation.z += 0.42 * (1 - on) + on * s * (-1.15 + 2.5 * q); this.gun.rotation.y += (1 - on) * -0.25;
+    }
+    // a second one in the other hand, the first's mirror image
+    this.second.visible = this.twin && id === 'pistol' && r < 0;
+    if (this.second.visible) { this.second.position.set(-Math.max(0.075, P.x + 0.05), P.y - (this.odd ? 0 : 0.004), P.z); P.x = Math.max(P.x + 0.05, 0.075); this.second.rotation.set(this.gun.rotation.x * (this.odd ? 1.15 : 0.5), 2 * Math.PI - this.gun.rotation.y + Math.PI * 2, -this.gun.rotation.z, 'YXZ'); }
     // what moves on the gun
     this.boltT = Math.max(0, this.boltT - dt * (shells ? 1.7 : 16));
     const bolt = this.meshes.get(`${id}_bolt`), pump = this.meshes.get(`${id}_pump`), mag = this.meshes.get(`${id}_mag`), sweep = shells ? Math.sin(Math.min(1, this.boltT * 1.25) * Math.PI) : 0;
@@ -158,7 +177,7 @@ l.position.set(0.02 - 0.1 * k, -0.95 + 0.76 * k, -0.25 - 0.55 * k);
       mag.rotation.x = out * 0.5;
       if (out > 0) { this.left.position.set(0.01, H.muzzle[1] - 0.1 - out * 0.26, (id === 'pistol' ? -0.02 : 0.1) - out * 0.05); this.left.rotation.z = 0.5; }
     } else if (shells && r >= 0) { const q = Math.sin(r * Math.PI); this.left.position.set(0.02, -0.06 + q * 0.05, 0.1); this.left.rotation.z = 0.3; }
-    if (this.runK > 0.4 && id === 'pistol') this.left.position.y -= 0.3;
+    this.left.visible = !this.second.visible;
     this.root.updateMatrixWorld(true);
     this.muzzle.set(H.muzzle[0], H.muzzle[1], H.muzzle[2]).applyMatrix4(this.gun.matrixWorld);
     this.flashT -= dt;

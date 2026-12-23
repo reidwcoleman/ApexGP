@@ -202,13 +202,13 @@ export class Ways {
   }
   /** the next point on somebody's way to the player: they keep to it till they are there, as the ways were walked from point
    *  to point. w.node is theirs to carry (-1 to begin with). null: there is no way, or they are there */
-  step(w: { node: number }, p: V3): V3 | null {
+  step(w: { node: number }, p: V3, away = false): V3 | null {
     let a = this.at[w.node];
     if (!a || Math.hypot(a.x - p.x, a.z - p.z) > 1.75 || Math.abs(a.y - p.y) > 1.6 && p.y < a.y) { w.node = this.nearest(p); a = this.at[w.node]; if (!a) return null; }
     if (this.far[w.node] > 1e8) return null;
     if (Math.hypot(a.x - p.x, a.z - p.z) < 0.22) {
       let c = -1, f = this.far[w.node];
-      for (const q of a.next) if (this.far[q.to] < f) { f = this.far[q.to]; c = q.to; }
+      for (const q of a.next) if (this.far[q.to] < 1e8 && (away ? this.far[q.to] > f && Math.abs(this.at[q.to].y - a.y) < 1 : this.far[q.to] < f)) { f = this.far[q.to]; c = q.to; }
       if (c < 0) return null;
       w.node = c; a = this.at[c];
     }

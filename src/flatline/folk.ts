@@ -10,13 +10,13 @@ import type { Space, V3 } from './space.ts';
  * back and head bend to where they look, and both arms reach for the gun. (The limbs and the way a body falls are
  * Kickplate's.) Bodies are made before they are needed and used again.
  */
-const LEFT: Record<GunId, [number, number]> = { carbine: [0.045, 0.3], smg: [0.04, 0.235], shotgun: [0.03, 0.32], dmr: [0.03, 0.27], pistol: [-0.03, 0.02] };
+const LEFT: Record<GunId, [number, number]> = { carbine: [0.045, 0.3], smg: [0.04, 0.235], shotgun: [0.03, 0.32], dmr: [0.03, 0.27], pistol: [-0.03, 0.02], rocket: [0.02, 0.24], katana: [0, 0] };
 const J = ['Head', 'neck_01', 'pelvis', 'upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r', 'hand_l', 'hand_r', 'thigh_l', 'thigh_r', 'calf_l', 'calf_r', 'foot_l', 'foot_r'] as const;
 const TIES: [number, number, number?][] = [[0, 1], [1, 3], [1, 4], [3, 4], [1, 2], [3, 2], [4, 2], [3, 5], [5, 7], [4, 6], [6, 8], [2, 9], [2, 10], [9, 10], [9, 11], [11, 13], [10, 12], [12, 14], [3, 9], [4, 10], [3, 10], [4, 9], [0, 3, 0.8], [0, 4, 0.8]];
 /** what each kind wears. The Broker is the one in white */
 const WEAR: Record<FoeId, { bodies: string[]; vest?: number; helmet?: boolean; build?: number; /** somebody else's face; a colour for the clothes */ head?: string; dye?: number }> = {
   suit: { bodies: ['Business_Male_02', 'Business_Male_05'] }, gunner: { bodies: ['Business_Male_06'], vest: 0x2a2624 }, blade: { bodies: ['Male_Adult_10'] }, breacher: { bodies: ['Security_Male_01'], vest: 0x4a3a30, helmet: true },
-  sniper: { bodies: ['Male_Adult_03'] }, bruiser: { bodies: ['Business_Male_05'], vest: 0x5a1512, helmet: true, build: 1.16 }, broker: { bodies: ['Business_Male_02'], head: 'Business_Male_07', dye: 0xe9dfcc },
+  sniper: { bodies: ['Male_Adult_03'] }, bruiser: { bodies: ['Business_Male_05'], vest: 0x5a1512, helmet: true, build: 1.16 }, shield: { bodies: ['Security_Male_01'] }, barman: { bodies: ['Pilot_Male_03'] }, broker: { bodies: ['Business_Male_02'], head: 'Business_Male_07', dye: 0xe9dfcc },
 };
 export const CAST = [...new Set(Object.values(WEAR).flatMap((w) => [...w.bodies, ...(w.head ? [w.head] : [])]))];
 const F = new THREE.Frustum(), M4 = new THREE.Matrix4(), S1 = new THREE.Sphere(new THREE.Vector3(), 1.7);
@@ -45,8 +45,10 @@ export class Body {
   private low = 0; private thrown = 0; private swing = 0; private owed = 0; private skip = 0;
   private blob: THREE.Mesh | null = null;
   private readonly size: number;
+  /** what a bouncer holds up, and the clothes (which light up when somebody is ready to be finished) */
+  private plate: THREE.Group | null = null; private plateV = new THREE.Vector3(); private plateT = 0; private readonly skin: THREE.MeshStandardMaterial;
 
-  constructor(kit: PeopleKit, kind: FoeId, size: number, private readonly guns: Map<string, THREE.BufferGeometry>, private readonly mat: THREE.Material, private readonly knife: [THREE.BufferGeometry, THREE.Material][], arms: Map<string, Part>, private readonly s: Space, private readonly scene: THREE.Object3D, wearMat: (c: number) => THREE.Material) {
+  constructor(kit: PeopleKit, kind: FoeId, size: number, private readonly guns: Map<string, THREE.BufferGeometry>, private readonly mat: THREE.Material, private readonly knife: [THREE.BufferGeometry, THREE.Material][], plate: [THREE.BufferGeometry, THREE.Material][] | null, arms: Map<string, Part>, private readonly s: Space, private readonly scene: THREE.Object3D, wearMat: (c: number) => THREE.Material) {
     this.kind = kind; this.size = size;
     const w = WEAR[kind], n = made++, body = w.bodies[n % w.bodies.length];
     this.p = new Person(kit, { female: false, tone: 0.4, hair: 'none', hairColor: 0x1a1512, top: 'none', topColor: w.dye ?? 0x222222, bottom: 'none', bottomColor: w.dye ?? 0x222222, tint: w.dye ? 1 : 0, body, head: w.head ?? body, build: w.build ?? 1 } as Look, true);
@@ -55,13 +57,18 @@ export class Body {
     if (w.vest !== undefined) { const m = dyes.get(w.vest) ?? wearMat(w.vest); dyes.set(w.vest, m); const on = (k: string, bone: string, f?: (g: THREE.BufferGeometry) => void) => { const g = arms.get(k)!.geo.clone(); f?.(g); this.p.attachProp(g, bone, m); }; on('vest', 'spine_03'); if (w.helmet) on('helmet', 'Head', (g) => g.translate(0, -1.72, -0.028).scale(Math.max(1.02, R.x / 0.092), Math.max(1.02, R.y / 0.081), Math.max(1.02, R.z / 0.116)).translate(sk.x, sk.y, sk.z)); }
     this.p.root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; for (const x of Array.isArray(m.material) ? m.material : [m.material]) if (!(x as THREE.ShaderMaterial).isShaderMaterial) relight(x, 0.5); });
     if (LOW.on) { this.blob = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1).rotateX(-Math.PI / 2), blob()); this.blob.renderOrder = 1; scene.add(this.blob); }
+    if (plate) { this.plate = new THREE.Group(); for (const [g, m] of plate) { const o = new THREE.Mesh(g, m); o.castShadow = !LOW.on; this.plate.add(o); } scene.add(this.plate); }
+    this.skin = this.p.body.material as THREE.MeshStandardMaterial;
     scene.add(this.p.root, this.gun);
     this.hide();
   }
   get free() { return !this.id; }
-  take(f: Foe) { this.id = f.id; this.limp = null; this.fresh = true; this.low = this.thrown = this.kick = this.hitK = 0; this.gun.visible = this.p.root.visible = true; this.clip = ''; }
-  hide() { this.id = 0; this.limp = null; this.p.root.visible = this.gun.visible = false; if (this.blob) this.blob.visible = false; }
+  take(f: Foe) { this.id = f.id; this.limp = null; this.fresh = true; this.low = this.thrown = this.kick = this.hitK = 0; this.gun.visible = this.p.root.visible = true; this.clip = ''; this.skin.color.setRGB(...(f.gold ? [3.2, 2.0, 0.45] : [1, 1, 1]) as [number, number, number]); this.skin.emissive.setRGB(f.gold ? 0.32 : 0, f.gold ? 0.18 : 0, 0); this.plateT = 0; if (this.plate) this.plate.visible = f.shield > 0; }
+  hide() { this.id = 0; this.limp = null; this.p.root.visible = this.gun.visible = false; if (this.plate) this.plate.visible = false; if (this.blob) this.blob.visible = false; }
   shot() { this.kick = 1; }
+  /** the shield goes flying */
+  disarm(d: V3) { if (this.plate?.visible && !this.plateT) { this.plateT = 1.6; this.plateV.set(d.x * 5 + (Math.random() - 0.5) * 3, 5, d.z * 5 + (Math.random() - 0.5) * 3); } }
+  private loose(dt: number) { if (!this.plate || !this.plateT) return; this.plateT -= dt; if (this.plateT <= 0) { this.plate.visible = false; this.plateT = 0; return; } this.plateV.y -= 15 * dt; this.plate.position.addScaledVector(this.plateV, dt); this.plate.rotation.x += dt * 7; this.plate.rotation.z += dt * 4; const f = this.s.floorUnder(this.plate.position.x, this.plate.position.y + 0.5, this.plate.position.z) + 0.1; if (this.plate.position.y < f) { this.plate.position.y = f; this.plateV.multiplyScalar(0.4); this.plateV.y *= -0.8; } }
   hit(d: V3, k: number) { this.hitK = Math.min(1, this.hitK + k); this.hitD.set(d.x, d.y, d.z); }
   slash() { this.swing = 1; }
 
@@ -71,7 +78,7 @@ export class Body {
     this.limp = J.map((n) => { this.p.bones[n].getWorldPosition(v); return { a: { x: v.x, y: v.y, z: v.z }, b: { x: v.x - vel.x / RATE, y: v.y - vel.y / RATE, z: v.z - vel.z / RATE } }; });
     this.rest = TIES.map(([i, k]) => dist(this.limp![i].a, this.limp![k].a));
     this.limp.forEach((j, i) => { const f = (head ? (i < 2 ? 2 : 0.25) : i < 5 ? 1 : 0.35) * hard * (0.7 + Math.random() * 0.6); j.b.x -= (dir.x * f) / RATE; j.b.y -= (dir.y * f + 0.6) / RATE; j.b.z -= (dir.z * f) / RATE; });
-    this.limpT = this.acc = 0;
+    this.limpT = this.acc = 0; this.skin.emissive.setRGB(0, 0, 0); this.disarm(dir);
   }
   private acc = 0;
   private unseen(x: number, y: number, z: number, cam: THREE.Camera) {
@@ -82,6 +89,7 @@ export class Body {
   /** the lying: how long, and gone when it is time */
   lie(dt: number) {
     if (this.blob) this.blob.visible = false;
+    this.loose(dt);
     this.flop(dt);
     if (this.limp && (this.limp[2].a.y < -90 || this.limpT > 9)) this.hide();
   }
@@ -89,6 +97,9 @@ export class Body {
   update(dt: number, a: Foe, cam: THREE.Camera, now: number) {
     const seen = !this.unseen(a.x, a.y + 0.9, a.z, cam), k = this.size;
     this.p.root.visible = this.gun.visible = true;
+    this.loose(dt);
+    // ready to be finished: lit up blue, as quick as a heart
+    if (a.dazed > 0) { const q = 0.55 + 0.45 * Math.sin(now * 13); this.skin.emissive.setRGB(0.05 * q, 0.75 * q, 1.15 * q); } else if (this.skin.emissive.b > 0) this.skin.emissive.setRGB(a.gold ? 0.32 : 0, a.gold ? 0.18 : 0, 0);
     if (this.blob) { this.blob.visible = seen && a.grounded; this.blob.position.set(a.x, a.y + 0.02, a.z); }
     this.owed += dt;
     // (behind your back, or far off on a slow machine: not every frame. The wet floor and the sun still show them)
@@ -107,16 +118,19 @@ export class Body {
     if (this.thrown > 0.02) root.position.y += this.thrown * 0.35;
     this.p.update(dt * (clip === 'walk' ? Math.max(0.6, sp / 1.45) * (fwd < -0.3 ? -1 : 1) : clip === 'run' ? (sp / 4.2) * (fwd < -0.6 ? -1 : 1) : 1));
     const B = this.p.bones, sin = Math.sin(a.yaw), cos = Math.cos(a.yaw), aim = a.wind > 0 || a.left > 0;
-    this.low += ((aim && sp < 1.5 && a.kind !== 'bruiser' && a.kind !== 'broker' && a.id % 3 === 0 && !rope ? 0.36 : 0) - this.low) * (1 - Math.exp(-dt * 9));
+    this.low += ((a.dazed > 0 ? 0.5 : aim && sp < 1.5 && a.kind !== 'bruiser' && a.kind !== 'broker' && a.id % 3 === 0 && !rope && !a.shield ? 0.36 : 0) - this.low) * (1 - Math.exp(-dt * 9));
     if (this.low > 0.01) this.squat(this.low, a.yaw - turn * 0.75);
     // a round taken shows: the back gives the way it was going
     this.hitK = Math.max(0, this.hitK - dt * 4.5);
-    const give = this.hitK * this.hitK, hf = -(this.hitD.x * sin + this.hitD.z * cos) * give, hs = (this.hitD.x * cos - this.hitD.z * sin) * give, stag = a.stag > 0 ? 0.3 : 0;
+    const give = this.hitK * this.hitK, hf = -(this.hitD.x * sin + this.hitD.z * cos) * give, hs = (this.hitD.x * cos - this.hitD.z * sin) * give, stag = a.dazed > 0 ? 0.75 : a.stag > 0 ? 0.3 : 0;
     for (const [n, w] of [['spine_01', 0.25], ['spine_02', 0.35], ['spine_03', 0.4]] as const) this.twist(n, turn * 0.75 * w + hs * 0.8 * w, -a.pitch * w * 0.6 + (sp > 3 ? 0.1 : 0.04) + hf * 1.1 * w + stag * w * (hf < 0 ? -1 : 1), -hs * 0.5 * w, a.yaw);
     this.twist('Head', 0, -a.pitch * 0.3 + hf * 0.7, 0, a.yaw);
     root.updateMatrixWorld(true);
     if (rope) { this.gun.visible = false; this.reach('r', v.set(this.at.x, this.at.y + 2.05, this.at.z), { x: cos, y: -0.4, z: -sin }); this.reach('l', v.set(this.at.x, this.at.y + 1.85, this.at.z), { x: -cos, y: -0.4, z: sin }); root.updateMatrixWorld(true); return; }
     this.arm(a.gun);
+    if (this.plate && a.shield > 0 && !this.plateT) { const w = a.wind > 0 || a.left > 0 ? 0.16 : 0; this.plate.visible = true; this.plate.scale.setScalar(k); this.plate.position.set(this.at.x - sin * 0.56 * k - cos * (0.06 + w), this.at.y + (1.0 - (a.stag > 0 ? 0.3 : 0)) * k, this.at.z - cos * 0.56 * k + sin * (0.06 + w)); this.plate.rotation.set(a.stag > 0 ? 0.5 : 0, a.yaw + Math.PI, 0, 'YXZ'); }
+    if (a.dazed > 0) { // the gun hangs, the hands with it
+      this.gun.visible = true; this.p.bones.hand_r.getWorldPosition(this.gun.position); this.gun.rotation.set(0.9, a.yaw + Math.PI, 0.3, 'YXZ'); this.gun.updateMatrixWorld(true); return; }
     B.upperarm_r.getWorldPosition(v);
     if (!a.gun) return this.blade(dt, a, now, sin, cos);
     this.kick = Math.max(0, this.kick - dt * 12);
@@ -128,7 +142,7 @@ export class Body {
     if (this.thrown > 0.4) return; // (arms go where they like)
     const L = LEFT[id];
     this.reach('r', v.set(0, -0.035, -0.075).applyMatrix4(this.gun.matrixWorld), { x: cos * 0.6 + sin * 0.2, y: -1, z: -sin * 0.6 + cos * 0.2 });
-    this.reach('l', v.set(0.02, L[0] - 0.03, L[1] - 0.05).applyMatrix4(this.gun.matrixWorld), { x: -cos * 0.5, y: -1, z: sin * 0.5 });
+    this.reach('l', a.shield > 0 && this.plate ? v.set(0, 0.04, -0.12).applyMatrix4(this.plate.matrixWorld) : v.set(0.02, L[0] - 0.03, L[1] - 0.05).applyMatrix4(this.gun.matrixWorld), { x: -cos * 0.5, y: -1, z: sin * 0.5 });
     root.updateMatrixWorld(true);
   }
   private arm(g: GunId | null) {
@@ -136,7 +150,7 @@ export class Body {
     if (key === this.held) return;
     this.held = key; this.gun.clear();
     const add = (geo: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.Mesh(geo, m); o.castShadow = !LOW.on; this.gun.add(o); };
-    if (g) { for (const [k, geo] of this.guns) if (k.split('_')[0] === g) add(geo, this.mat); } else { for (const [geo, m] of this.knife) add(geo, m); this.gun.scale.set(1.1, 1.75, 1.3); }
+    if (g) { for (const [k, geo] of this.guns) if (k.split('_')[0] === g) add(geo, this.mat); } else { for (const [geo, m] of this.knife) add(geo, m); }
   }
   /** a knife held low and back; up and over when they wind up; across when they come */
   private blade(dt: number, a: Foe, now: number, sin: number, cos: number) {
@@ -148,7 +162,7 @@ export class Body {
     this.p.root.updateMatrixWorld(true);
     this.p.bones.hand_r.getWorldPosition(this.gun.position);
     this.gun.position.x += -sin * 0.07; this.gun.position.z += -cos * 0.07;
-    this.gun.rotation.set(up * -0.7 + cut * 1.5 + 0.5, a.yaw + Math.PI, 0, 'YXZ');
+    this.gun.rotation.set(this.kind === 'barman' ? 0.2 - up * 0.8 : up * -0.7 + cut * 1.5 + 0.5, a.yaw + Math.PI, 0, 'YXZ');
     this.gun.updateMatrixWorld(true);
   }
 

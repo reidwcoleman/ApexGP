@@ -27,3 +27,9 @@ m = 14.; Image.fromarray((np.sqrt(np.clip(o / m, 0, 1)) * 255 + .5).astype(np.ui
 lo = o[-14:].mean((0, 1)); print('horizon', lo.round(3), 'mean', o.mean((0, 1)).round(3), 'KB', os.path.getsize('public/flatline/sky.webp') // 1024)
 json.dump({'k': m, 'low': lo.tolist()}, open('public/flatline/sky.json', 'w'))
 Image.fromarray((np.clip(o / (1 + o * .25), 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)).save(f'{W}/sky_up.jpg')
+
+# the same clouds at night: the fire gone out of them, lit from under by the city
+l = (o * [.3, .55, .15]).sum(-1, keepdims=True); n = (l / (l + .55)) ** 1.15; up = (el / 90)[:, None, None]
+n = n * np.array([.2, .2, .42]) * (.55 + .45 * up) + np.exp(-up * 9) * np.array([.26, .1, .17]) * (.4 + n) + np.array([.006, .007, .016])
+np.save(f'{W}/sky_night.npy', n.astype(np.float32)); Image.fromarray((np.sqrt(np.clip(n / 1., 0, 1)) * 255 + .5).astype(np.uint8)).save('public/flatline/sky_night.webp', quality=99, method=6)
+print('night mean', n.mean((0, 1)).round(3), 'max', n.max().round(2), os.path.getsize('public/flatline/sky_night.webp') // 1024, 'KB')
