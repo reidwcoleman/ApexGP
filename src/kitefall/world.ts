@@ -545,7 +545,7 @@ export class World {
       if (due.length) Pool.look(cam.position, P);
       for (const p of due) p.update(cam.position, P, size(p), this.sun.castShadow ? 40 : 0);
     }
-    this.still.sift();
+    if (!this.swift) this.still.sift();
     if (this.swift) { if (n % 20 === 0 && !this.trying) this.swift.sweep(this.scene); this.swift.ready(); }
     this.force = false;
     void dt;
@@ -553,6 +553,11 @@ export class World {
   force = true;
   /** (while the game tries everything on, behind the loading screen: each thing is drawn the ordinary way, or that way is met first in play) */
   trying = false;
+  private primed = 0;
+  /** a few more of the scenery's shapes handed to the chip ahead of time (the lighter mode has its own way: swift.ts) */
+  prime() {
+    for (let k = 3; k > 0 && this.primed < this.pools.length;) if (this.pools[this.primed].prime()) k--; else this.primed++;
+  }
   /** the shapes anyone may put up, ready before they're wanted */
   readyPieces() {
     for (const skin of ['bwood', 'bstone', 'bmetal']) for (const kind of ['wall', 'floor', 'ramp', 'cone'] as const) this.poolOf({ kind, skin, v: 'solid' } as Piece);

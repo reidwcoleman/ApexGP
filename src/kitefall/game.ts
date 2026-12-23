@@ -15,6 +15,7 @@ import { Fx } from './fx.ts';
 import { Sound } from './audio.ts';
 import ICONS from './icons.json';
 import { Crowd, type Stance } from './crowd.ts';
+import { Pool } from './pool.ts';
 import { hide, Hud, esc } from './hud.ts';
 import { pieceGeo } from './piecekit.ts';
 import { bushGeo, chestGeo, crateGeo, ferry, strongGeo, stuffGeo } from './lootkit.ts';
@@ -201,7 +202,10 @@ export class Game {
     const one = (geo: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; g.add(o); };
     const many = (geo: THREE.BufferGeometry, m: THREE.Material) => { const q = geo.clone(), n = geo.getAttribute('position').count; void n; q.setAttribute('iTint', new THREE.InstancedBufferAttribute(new Float32Array([1, 1, 1, 0.5]), 4)); const o = new THREE.InstancedMesh(q, m, 1); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; g.add(o); };
     const box = heldGeo('axe');
-    for (const m of [w.paint, w.plain, w.fresh, w.open]) one(tint(box), m), many(box, m);
+    // (each way a shape's numbers are packed is another thing for the chip to make ready: the scenery's, and what's in people's hands)
+    const packed = pieceGeo('wall', 'bwood', 'solid', 1).build(true);
+    for (const m of [w.paint, w.plain, w.fresh, w.open]) one(tint(box), m), many(box, m), many(packed, m);
+    w.swift?.rehearse(true, [w.paint, w.plain, w.fresh, w.open]);
     for (let k = 0; k < CARS.length; k++) g.add(new CarModel(k, w.paint, this.lean).root);
     for (const id of [...this.cast.ready, FIRST[0] + '~deep']) { const a = new Avatar(this.cast, id, w.paint); a.root.position.set(0, -40, 0); g.add(a.root); this.warmed.push(a); }
     this.ropeM && one((this.ropeG ??= new THREE.CylinderGeometry(0.018, 0.018, 1, 5).rotateX(Math.PI / 2).translate(0, 0, 0.5)), this.ropeM);
@@ -220,6 +224,7 @@ export class Game {
     w.update(0.016, 1, cam, new V());
     const every = () => { for (const o of [...w.effects.group.children, ...w.effects.more]) o.visible = true; };
     every();
+    const parts = Hud.rehearse();
     try { await this.post.ready(); } catch { /* compiled as it's met, then */ }
     for (let n = 0; n < 3; n++) {
       w.force = true;
@@ -229,7 +234,9 @@ export class Game {
       this.post.render(0.016);
       await new Promise((q) => setTimeout(q, 0));
     }
+    await parts;
     this.ghost.visible = this.boat.visible = false;
+    w.swift?.rehearse(false);
     w.trying = false;
     this.deb.clear();
     for (const a of this.warmed) a.dispose();
@@ -1922,10 +1929,7 @@ export class Game {
     }
     let made = 0, posed = 0;
     this.crowds?.begin();
-    if (this.crowds && (this.me?.air ? this.beat % 2 : this.beat % 12 === 0)) this.crowds.work();
     // on the ferry there's time to spare: everybody's is made then, one every few pictures, so none need be in the thick of it
-    if (this.w.swift) this.w.swift.ahead = this.me?.air ? 4 : 1;
-    if (this.me?.air && this.beat % 6 === 0) { const a = m.actors.find((q) => q.alive && !this.av.has(q.id)); if (a) made++, this.body(a); }
     for (const { a, d } of list.slice(0, lim)) {
       let av = this.av.get(a.id);
       if (!av) {
@@ -2294,8 +2298,27 @@ export class Game {
     this.chores.push(() => (this.strong ??= strongGeo()), () => (this.crate ??= crateGeo()), () => (this.sup ??= kiteGeo(0xf2b63a, 0xf4ead2)), () => (this.bushG ??= bushGeo()));
     this.chores.reverse();
   }
+  private rest = 0;
+  private spareAt = 0;
+  /**
+   * One queue for everything that's better made before it's wanted, and one thing from it in a picture, never two: on the quay and on the way down
+   * there's time to spare, on the ground it only finishes what was left. The nearer a picture is to full, the longer between one and the next
+   */
+  private spare() {
+    if (!this.crowds) Pool.hush();
+    const quay = this.state === 'menu', up = quay || !!this.me?.air, busy = this.work > (this.lean ? 9 : 11);
+    if (this.w.swift) this.w.swift.ahead = up ? 3 : 1;
+    if (++this.rest < (up ? (busy ? 4 : quay ? 3 : 1) : 12)) return;
+    this.rest = 0;
+    const m = this.m;
+    // (bodies first: they're wanted soonest)
+    if (!quay && m && up) { const a = m.actors.find((q) => q.alive && !this.av.has(q.id)); if (a) return void this.body(a); }
+    if (up && this.chores.length) return this.chores.pop()!();
+    if (this.crowds) { if (quay && this.spareAt !== this.cast.ready.length) (this.spareAt = this.cast.ready.length), this.crowds.expect(this.cast.ready); this.crowds.work(); return; }
+    this.w.prime();
+  }
   private turnOver(dt: number) {
-    if (this.chores.length && (this.state === 'menu' || this.me?.air) && ++this.wait % 5 === 0) this.chores.pop()!();
+    this.spare();
     if (this.toDraw.size) {
       // while the quay is up; after that, only what somebody has just picked up
       const k = this.state === 'menu' ? (++this.wait & 1 ? this.toDraw.keys().next().value : undefined) : [...this.hud.want].find((q) => this.toDraw.has(q));

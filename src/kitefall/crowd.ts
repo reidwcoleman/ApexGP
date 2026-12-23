@@ -69,9 +69,9 @@ export class Crowd {
     }
     let same = this.shared.get(id);
     if (!same) {
-      const c = g.getAttribute('aSkin'), col = new Uint8Array(N * 4), mat = new Float32Array(N * 4);
-      for (let i = 0; i < N; i++) { for (let q = 0; q < 3; q++) col[i * 4 + q] = Math.round(c.getComponent(i, q) * 255); mat[i * 4] = LAYER.plain; mat[i * 4 + 2] = 0.06; }
-      this.shared.set(id, (same = { uv: new THREE.BufferAttribute(new Float32Array(N * 2), 2), aCol: new THREE.BufferAttribute(col, 4, true), aMat: new THREE.BufferAttribute(mat, 4) }));
+      const c = g.getAttribute('aSkin'), col = new Uint8Array(N * 4), mat = new Uint16Array(N * 4), H = THREE.DataUtils.toHalfFloat;
+      for (let i = 0; i < N; i++) { for (let q = 0; q < 3; q++) col[i * 4 + q] = Math.round(c.getComponent(i, q) * 255); mat[i * 4] = H(LAYER.plain); mat[i * 4 + 2] = H(0.06); }
+      this.shared.set(id, (same = { uv: new THREE.BufferAttribute(new Float32Array(N * 2), 2), aCol: new THREE.BufferAttribute(col, 4, true), aMat: new THREE.Float16BufferAttribute(mat, 4) }));
     }
     const o = new THREE.BufferGeometry();
     o.setAttribute('position', new THREE.BufferAttribute(pos, 3));

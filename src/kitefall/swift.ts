@@ -72,6 +72,18 @@ export class Swift {
     this.scene.add(mesh);
     return h;
   }
+  private played: [Host, Slab][] = [];
+  /** behind the loading screen: every way a shape is packed drawn once in everything that's worn, as a thing of no size */
+  rehearse(on = true, mats: THREE.Material[] = []) {
+    if (!on) { for (const [h, s] of this.played) h.list.splice(h.list.indexOf(s), 1); this.played = []; return; }
+    for (const m of mats) this.host(m);
+    const kinds = new Map<string, THREE.BufferGeometry>(), all = [...this.hosts.values()];
+    for (const h of all) for (const s of h.list) {
+      const k = Object.entries(s.geo.attributes).map(([n, a]) => n + (a as THREE.BufferAttribute).array.constructor.name + (a as THREE.BufferAttribute).itemSize).sort().join();
+      if (!kinds.has(k)) kinds.set(k, s.geo);
+    }
+    for (const h of all) for (const g of kinds.values()) { const s = new Slab(g, 1); (s.count = 1), (s.fresh = true); h.list.push(s); this.played.push([h, s]); }
+  }
   /** before each picture: who has anything to show, and what they're wearing */
   ready() {
     for (const h of this.hosts.values()) {

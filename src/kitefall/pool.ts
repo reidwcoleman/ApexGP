@@ -130,6 +130,22 @@ export class Pool {
     if (S) (this.cap = 1e9), (this.slabs = lods.map((L) => L.map((l) => S.slab(l.geo, l.mat as THREE.Material, Math.min(cap, 16)))));
     else this.grow(cap);
   }
+  /** have the chip take in a shape it hasn't been shown yet: drawn for one picture as a single thing of no size at all. True if there was one */
+  prime(): boolean {
+    for (const L of this.meshes) for (const m of L) {
+      if (m.count || m.userData.up) continue;
+      (m.userData.up = true), (m.count = 1), (m.visible = true), ((m.parent as Still).stale = true);
+      Pool.shown.push(m);
+      return true;
+    }
+    return false;
+  }
+  private static shown: THREE.InstancedMesh[] = [];
+  static hush() {
+    // (unless it's been laid out for good since)
+    for (const m of Pool.shown) if (m.count === 1 && m.instanceMatrix.array[15] === 0) (m.count = 0), (m.visible = false), ((m.parent as Still).stale = true);
+    Pool.shown.length = 0;
+  }
   private grow(cap: number) {
     this.cap = cap;
     for (const L of this.meshes) for (const m of L) m.removeFromParent(), m.dispose();

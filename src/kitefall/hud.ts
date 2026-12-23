@@ -42,7 +42,9 @@ const SHAPE = {
 };
 
 export class Hud {
-  root = document.getElementById('ui')!;
+  /** (where the copy that rehearses is put, instead of the real one's place) */
+  private static stage: HTMLElement | null = null;
+  root = Hud.stage ?? document.getElementById('ui')!;
   play = el('div', 'kf-hud off', '', this.root);
   private h = { hp: -1, sh: -1, where: '', php: '' };
   private e: Record<string, HTMLElement> = {};
@@ -110,6 +112,44 @@ export class Hud {
     e.inv = el('div', 'panel inv', '', this.root);
     for (const k of ['hint', 'prog', 'bmode', 'emotes', 'spec', 'scope', 'stop', 'big', 'guide', 'inv']) e[k].hidden = true;
     this.grab.hidden = true;
+  }
+  /**
+   * Everything the match can put on the screen, painted once behind the loading screen by a copy that's then thrown away. The first time the browser
+   * meets a kind of shadow, glow or glass it stops to work out how it's drawn: half a second, if that's the moment your feet touch the ground
+   */
+  static async rehearse() {
+    const stage = document.createElement('div');
+    stage.id = 'ui'; // (dressed by the same rules; it comes after the real one, which is still the one that's found)
+    document.body.appendChild(stage);
+    Hud.stage = stage;
+    const h = new Hud(), s = stage.style, e = h.e, wait = (n: number) => new Promise<void>((r) => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); setTimeout(r, 1500); });
+    Hud.stage = null;
+    try {
+      Object.assign(s, { opacity: '0.02', zIndex: '60', pointerEvents: 'none' });
+      h.show(true);
+      const p = (): [number, number, number] => [200, 200, 0.5];
+      h.guide('fight');
+      h.say('Whirligig Fair', 'New place');
+      h.hint('E', 'Open');
+      h.prog('Opening', 0.5);
+      h.buildBar(true, 'wall');
+      h.cross(20, true, true, false);
+      h.left({ hp: 50, max: 100, mat: 'wood' });
+      h.hit(true);
+      h.number(1, 0, 0, 0, 30, true, false), h.number(2, 0, 0, 0, 30, false, true);
+      h.struck(1, 5, 5, 'hp', 30), h.struck(2, -5, 5, 'sh', 30), h.struck(3, 5, -5, 'near', 0);
+      h.feed('a', 'b', 'sent home', true);
+      h.took('a', 1), h.tip('a'), h.errand('a', 1), h.spectating('a');
+      h.tags([{ id: 'm1', html: 'a<small>9 m</small>', x: 300, y: 300, cls: 'mate', o: 1 }, { id: 'p1', html: '<i></i>a', x: 400, y: 300, cls: 'ping go', o: 1 }]);
+      for (const k of ['stop', 'grab'] as const) (k === 'grab' ? h.grab : e[k]).hidden = false;
+      h.frame(0.016, p, 0);
+      await wait(14);
+      // and over the glass, the map, the wheel and the bag, which cover the rest
+      h.scope(1, { id: 'longsight', zoom: 4, speed: 300, fov: 16, far: 100, foe: false, x: 0, y: 0 });
+      e.emotes.hidden = e.big.hidden = e.inv.hidden = false;
+      await wait(14);
+    } catch (x) { console.warn('rehearsal', x); }
+    stage.remove();
   }
   /** what to click when the browser has let the mouse go */
   grab!: HTMLElement;

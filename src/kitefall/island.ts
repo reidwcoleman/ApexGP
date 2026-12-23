@@ -1219,12 +1219,15 @@ export class Island {
       if (this.waterAt(px, pz) < -90) this.pads.push({ x0: px - 1.7, z0: pz - 1.7, x1: px + 1.7, z1: pz + 1.7, y: y - 0.04 });
     }
     const acc = new Float32Array(N * N), wt = new Float32Array(N * N), mx = new Float32Array(N * N);
+    const own = new Set(floors);
     for (const p of this.pads)
       this.each(p.x0 - 11, p.z0 - 11, p.x1 + 11, p.z1 + 11, (x, z, i) => {
         const dx = Math.max(p.x0 - x, 0, x - p.x1), dz = Math.max(p.z0 - z, 0, z - p.z1), d = Math.hypot(dx, dz);
         const w = 1 - sstep(2, 11, d);
         if (w <= 0) return;
-        const q = w >= 1 ? 1e4 : w * w;
+        // (under a house its own floor has the say: with a neighbour close by on another level, the ground used to come up through the kitchen;
+        // and before a door the doorstep has it, whoever lives next door)
+        const q = d < 0.75 ? (own.has(p) ? 1e8 : 1e6) : w >= 1 ? 1e4 : w * w;
         acc[i] += p.y * q;
         wt[i] += q;
         mx[i] = Math.max(mx[i], w);
