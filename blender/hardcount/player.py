@@ -49,7 +49,7 @@ for v in bm.verts: v.co+=v.normal*.009*S_(.985,1.035,v.co.z)
 def keepj(c):
     n=Vector((c.x/.088,(c.y-.032)/.098)); return not(n.length<1 and c.z>1.47)
 bmesh.ops.delete(bm,geom=[f for f in bm.faces if not keepj(f.calc_center_median())],context='FACES'); lp=max((c for c in [bm]),key=lambda b:1)
-[bmesh.ops.bisect_plane(bm,geom=bm.verts[:]+bm.edges[:]+bm.faces[:],plane_co=p_,plane_no=n_,clear_outer=True) for p_,n_ in((( 0,0,.978),(0,0,-1)),((.374,0,0),(1,0,.12)),((-.374,0,0),(-1,0,.12)))]
+[bmesh.ops.bisect_plane(bm,geom=bm.verts[:]+bm.edges[:]+bm.faces[:],plane_co=p_,plane_no=n_,clear_outer=True) for p_,n_ in((( 0,0,.978),(0,0,-1)),((.374,0,1.46),(1,0,.12)),((-.374,0,1.46),(-1,0,.12)))]
 bm.to_mesh(jer.data); bm.free(); act(jer); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.delete_loose(); bpy.ops.object.mode_set(mode='OBJECT')
 mod(jer,'REMESH',mode='VOXEL',voxel_size=.011) if False else None
 # cloth: a little too big at the waist and arms, held at the collar, so it folds where shirts fold
@@ -58,7 +58,7 @@ for v in jer.data.vertices:
     n=Vector((v.co.x/.088,(v.co.y-.032)/.098)).length; w=max(S_(1.45,1.05,n) if v.co.z>1.46 else 0,S_(1.012,.992,v.co.z),S_(.352,.372,abs(v.co.x))*.75); vg.add([v.index],w,'REPLACE')
 mod(jer,'SUBSURF',levels=1,render_levels=1)
 pc=pad.modifiers.new('c','COLLISION'); pad.collision.thickness_outer=.004; pad.collision.cloth_friction=12
-cl=jer.modifiers.new('cloth','CLOTH'); s=cl.settings; s.quality=7; s.mass=.22; s.tension_stiffness=18; s.compression_stiffness=9; s.shear_stiffness=6; s.bending_stiffness=.035; s.vertex_group_mass='pin'; s.pin_stiffness=1; s.use_pressure=False; s.shrink_min=-.095; cl.collision_settings.distance_min=.004; cl.collision_settings.use_self_collision=False
+cl=jer.modifiers.new('cloth','CLOTH'); s=cl.settings; s.quality=7; s.mass=.22; s.tension_stiffness=18; s.compression_stiffness=9; s.shear_stiffness=6; s.bending_stiffness=.035; s.vertex_group_mass='pin'; s.pin_stiffness=1; s.use_pressure=False; s.shrink_min=-.07; cl.collision_settings.distance_min=.004; cl.collision_settings.use_self_collision=False
 S.frame_start=1;S.frame_end=60; cl.point_cache.frame_start=1; cl.point_cache.frame_end=60
 for f in range(1,61): S.frame_set(f)
 act(jer); bpy.ops.object.modifier_apply(modifier='cloth'); mod(jer,'SMOOTH',factor=.3,iterations=1)
@@ -138,7 +138,7 @@ bm=bmesh.new(); N=16; r=[[bm.verts.new((x:=(-1+2*i/N)*.108,hy-.137+(x/.118)**2*.
 for j in range(4):
     for i in range(N): bm.faces.new((r[j][i],r[j+1][i],r[j+1][i+1],r[j][i+1]))
 me=bpy.data.meshes.new('visor'); bm.normal_update(); bm.to_mesh(me); bm.free(); vis=bpy.data.objects.new('visor',me); col.objects.link(vis)
-belt=slab('belt',[up(1.0),dn(.962)],.0165,keep=lambda c:abs(c.x)<.3); mod(belt,'SMOOTH',factor=.5,iterations=4); mod(belt,'SOLIDIFY',thickness=.006,offset=0)
+belt=slab('belt',[up(1.004),dn(.958)],.0225,keep=lambda c:abs(c.x)<.3); mod(belt,'SMOOTH',factor=.5,iterations=4); mod(belt,'SOLIDIFY',thickness=.006,offset=0)
 # ---- an official's head: hair at the back, a white cap
 skull=cut('sk',lambda c:c.z>1.595 and (c.z>1.77 or c.y>-.004 or abs(c.x)>.07)); 
 bm=bmesh.new(); NU=36; g=[]
