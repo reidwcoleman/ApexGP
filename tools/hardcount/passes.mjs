@@ -1,0 +1,12 @@
+// Where passes go: node tools/hardcount/passes.mjs [plays]
+import fs from 'node:fs'; import zlib from 'node:zlib'; import { createRequire } from 'node:module';
+const D = new URL('../../', import.meta.url).pathname, R = createRequire(D + 'package.json')('@dimforge/rapier3d-compat'); await R.init();
+const { Motion } = await import(D + 'src/hardcount/motion.ts'), { Sim } = await import(D + 'src/hardcount/sim.ts'), { Match } = await import(D + 'src/hardcount/match.ts'), { CLUBS } = await import(D + 'src/hardcount/teams.ts'), { PLAYS, CALLS } = await import(D + 'src/hardcount/plays.ts');
+const b = zlib.gunzipSync(fs.readFileSync(D + 'public/hardcount/motion.binz')), mo = new Motion(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), true), N = +(process.argv[2] ?? 60), only = process.argv[3];
+const m = new Match(new Sim(R, mo), [CLUBS[0], CLUBS[1]], { user: -1, qlen: 9999, skill: 0.6, seed: 5 }), P = PLAYS.filter((p) => p.kind === 'pass' && (!only || p.id === only)); const out = {}; let c = 0, tot = 0;
+for (let i = 0; i < N; i++) {
+  m.kind = 'scrimmage'; m.poss = 0; m.los = -20 * 0.9144; m.bx = 0; m.down = 1; m.line = m.los + 9.144; m.phase = 'huddle'; m.ready(P[i % P.length], CALLS[(i * 5) % CALLS.length], 1); let ps = null, min = 9, at = '', hits = 0, sep = 0;
+  while (m.phase !== 'dead' && m.lt < 14) { m.step(1 / 60); if (m.pass && !ps) { ps = { ...m.pass }; sep = m.open(m.pass.to ?? m.off.X); } if (ps && m.pass && ps.to) { const a = ps.to, q = m.sim.ball.p, d = Math.hypot(q[0] - a.x, q[1] - 1.4, q[2] - a.z); if (d < min) { min = d; at = `ball(${(q[0] - a.x).toFixed(1)},${q[1].toFixed(1)},${(q[2] - a.z).toFixed(1)}) miss-spot(${(q[0] - ps.x).toFixed(1)},${(q[1] - ps.y).toFixed(1)},${(q[2] - ps.z).toFixed(1)}) man-spot(${(a.x - ps.x).toFixed(1)},${(a.z - ps.z).toFixed(1)}) dt${(m.lt - ps.at).toFixed(2)} ${a.mode}`; } } for (const e of m.ev) if (e.k === 'drop' || e.k === 'tip') hits++; }
+  const k = m.result.kind; out[k] = (out[k] ?? 0) + 1; if (ps) { tot++; if (k !== 'inc' && k !== 'sack') c++; } if (i < 26) console.log(P[i % P.length].id.padEnd(7), k.padEnd(5), String(m.result.yd).padStart(3), ps ? `thrown ${ps.t0.toFixed(1)}s to ${ps.to ? m.P(ps.to).pos : 'away'} fly ${(ps.at - ps.t0).toFixed(2)} room ${sep.toFixed(1)} near ${min.toFixed(2)} ${at} touched ${hits}` : 'no throw');
+}
+console.log(out, `caught ${(100 * c / tot).toFixed(0)}%`); process.exit(0);

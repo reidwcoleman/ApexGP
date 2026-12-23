@@ -1,0 +1,5 @@
+// Look at the bodies: node tools/hardcount/lab.mjs out.png scene from to [shots] ['{"seed":3,"az":1}'] (needs the dev server on 5252)
+import { chromium } from 'playwright-core'; import { CHROME, ANGLE } from '../chrome.mjs';
+const jobs = process.argv.slice(2).join(' ').split(' -- ').map((j) => j.split(' ')); const b = await chromium.launch({ executablePath: CHROME, args: [ANGLE] });
+await Promise.all(jobs.map(async ([out, name, from, to, n, opt]) => { const p = await b.newPage({ viewport: { width: 1600, height: 1000 } }); p.on('pageerror', (e) => console.log('ERR', e.message)); p.on('console', (m) => m.type() === 'error' && console.log('LOG', m.text())); await p.goto('http://localhost:5252/hardcount.html?lab'); await p.waitForFunction(() => window.lab, null, { timeout: 30000 }); console.log(out, name + '\n' + await p.evaluate(([a, f, t, k, o]) => window.lab(a, +f, +t, +k || 8, o ? JSON.parse(o) : {}), [name, from, to, n, opt])); await p.screenshot({ path: out }); }));
+await b.close();
