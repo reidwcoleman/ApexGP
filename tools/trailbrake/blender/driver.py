@@ -4,9 +4,9 @@ thigh, shin: along +x from the joint. The left side is the right one mirrored.""
 import sys,os,math; H=os.path.dirname(os.path.abspath(__file__)); sys.path[:0]=[H,H+'/cars']
 import bpy,bmesh,numpy as np,carkit as K,parts as P
 UA,FA,TH,SH=.285,.262,.43,.42
-P.MATS.update({'suit':('suit',(.10,.12,.20),.82,0),'suit2':('suit2',(.8,.8,.8),.8,0),'glove':('solid',(.19,.19,.20),.78,0),'grip':('solid',(.62,.10,.08),.92,0),'helm':('helm',(.9,.9,.9),.16,0),'visor':('glassd',(.02,.02,.022),.04,0),'pad':('solid',(.07,.07,.075),.95,0),'boot':('solid',(.10,.10,.105),.7,0)})
-P.start(); W=np.array
-def blob(parts,m,g,voxel=.0025,smooth=5,faces=6000,wr=None):
+P.MATS.update({'suit':('suit',(.10,.12,.20),.82,0),'suit2':('suit2',(.8,.8,.8),.8,0),'glove':('solid',(.17,.17,.178),.62,0),'grip':('solid',(.62,.10,.08),.92,0),'helm':('helm',(.9,.9,.9),.16,0),'visor':('glassd',(.02,.02,.022),.04,0),'pad':('solid',(.10,.10,.105),.95,0),'seam':('solid',(.42,.42,.43),.80,0),'boot':('solid',(.10,.10,.105),.7,0)})
+P.start(); W=np.array; ONLY=os.environ.get('SIM')
+def blob(parts,m,g,voxel=.0025,smooth=5,faces=6000,wr=None,push=None):
     """balls and sausages melted together into one skin: parts are (points, radii)"""
     bm=bmesh.new()
     for pts,rad in parts:
@@ -16,6 +16,7 @@ def blob(parts,m,g,voxel=.0025,smooth=5,faces=6000,wr=None):
         for q,r in zip(Q,Rr): bmesh.ops.create_icosphere(bm,subdivisions=2,radius=float(r),matrix=P.Matrix.Translation(P.Vec(q)))
     me=bpy.data.meshes.new('b'); bm.to_mesh(me); bm.free(); o=bpy.data.objects.new('b',me); bpy.context.scene.collection.objects.link(o)
     a=o.modifiers.new('r','REMESH'); a.mode='VOXEL'; a.voxel_size=voxel; b=o.modifiers.new('s','SMOOTH'); b.iterations=smooth; b.factor=.6; d=o.modifiers.new('d','DECIMATE'); dg=bpy.context.evaluated_depsgraph_get(); n=len(o.evaluated_get(dg).to_mesh().polygons)*2; d.ratio=min(1,faces/max(n,1)); dg=bpy.context.evaluated_depsgraph_get(); q=bpy.data.meshes.new_from_object(o.evaluated_get(dg)); bpy.data.objects.remove(o); V=W([v.co for v in q.vertices]); F=[tuple(p.vertices) for p in q.polygons]
+    if push is not None: V=V+W([v.normal for v in q.vertices])*push(V)[:,None]
     if wr is not None: V=wr(V)
     return P.obj(V,F,m,g,ang=180,clean=False)
 def sleeve(prof,m,g,seed,amp=.0032,n=70,k=44,flat=1.,bend=None):
@@ -26,23 +27,51 @@ def sleeve(prof,m,g,seed,amp=.0032,n=70,k=44,flat=1.,bend=None):
         d=(x[:,None]-c-tw*np.cos(a-ph)[None]*1.6)/w; fo+=s*np.exp(-d*d)*(.35+.65*np.clip(np.cos(a-ph),0,1))[None]
     if bend is not None: fo*=np.array([bend(q) for q in x])[:,None]
     R=r[:,None]+fo*amp-amp*.6; S=[np.c_[np.full(k,x[i]),R[i]*np.sin(a)*flat,R[i]*np.cos(a)] for i in range(n)]; return P.loft(S,m,g,caps=True,ang=180)
+def cloth(prof,m,g,seed,slack=.16,n=96,k=72,loose=.006,frames=40,bunch=0.):
+    """a real sleeve: a tube of cloth cut too long for the arm in it, pushed together until it folds by itself. prof (x, radius) is the arm; bunch>0 gathers the slack at the far end, <0 at the near one"""
+    import hashlib; key=hashlib.md5(repr((prof,seed,slack,n,k,loose,frames,3)).encode()).hexdigest()[:10]; fn=os.path.join(H,'../../../assets-src/trailbrake/build/cloth_%s_%s.npz'%(g,key))   # simulated once, then kept
+    if ONLY and ONLY!=g: return
+    if os.path.exists(fn): q=np.load(fn); return P.obj(q['V'],[tuple(f) for f in q['F'].tolist()],m,g,ang=180,clean=False)
+    rng=np.random.default_rng(seed); x0,x1=prof[0][0],prof[-1][0]; L=x1-x0; xs=W([p[0] for p in prof]); rs=W([p[1] for p in prof]); a=np.linspace(0,2*np.pi,k,endpoint=False); Lc=L*(1+slack); u=np.linspace(0,1,n); mid=(x0+x1)/2; f=lambda x:np.interp(x,xs,rs)
+    X=mid+(u-.5)*Lc; rr=f(x0+u*L)+loose*np.clip(np.minimum(u,1-u)*9,0,1); ns=sum(rng.uniform(.3,1)*np.sin(np.outer(u*rng.uniform(4,11)*6.28,np.ones(k))+rng.integers(1,4)*a[None]+rng.uniform(0,6.28)) for _ in range(9))*.00045; R=rr[:,None]+ns
+    V=np.stack([np.repeat(X[:,None],k,1),R*np.sin(a),R*np.cos(a)],-1).reshape(-1,3); Fq=[(i*k+j,i*k+(j+1)%k,(i+1)*k+(j+1)%k,(i+1)*k+j) for i in range(n-1) for j in range(k)]
+    me=bpy.data.meshes.new('c'); me.from_pydata(V.tolist(),[],Fq); o=bpy.data.objects.new('c',me); sc=bpy.context.scene; sc.collection.objects.link(o); v=o.vertex_groups.new(name='pin'); v.add(list(range(2*k))+list(range((n-2)*k,n*k)),1.,'REPLACE')
+    o.shape_key_add(name='b'); q=o.shape_key_add(name='in'); T=V.copy(); T[:,0]=mid+(np.repeat(u,k)-.5)*L; 
+    for i,c in enumerate(T): q.data[i].co=c
+    sc.frame_start=1; sc.frame_end=frames; q.value=0; q.keyframe_insert('value',frame=1); q.value=1; q.keyframe_insert('value',frame=int(frames*.7))
+    A=np.linspace(x0-.03,x1+.03,40); arm=[np.c_[np.full(28,x),(f(x)-.0035)*np.sin(np.linspace(0,6.2832,28,endpoint=False)),(f(x)-.0035)*np.cos(np.linspace(0,6.2832,28,endpoint=False))] for x in A]; am=bpy.data.meshes.new('a'); am.from_pydata(np.concatenate(arm).tolist(),[],[(i*28+(j+1)%28,i*28+j,(i+1)*28+j,(i+1)*28+(j+1)%28) for i in range(39) for j in range(28)]); ao=bpy.data.objects.new('a',am); sc.collection.objects.link(ao); am.update(); am.flip_normals() if am.polygons[0].normal.dot(am.polygons[0].center-P.Vec((am.polygons[0].center.x,0,0)))<0 else None; ao.modifiers.new('k','COLLISION'); ao.collision.thickness_outer=.002; ao.collision.cloth_friction=9
+    d=o.modifiers.new('cl','CLOTH'); t=d.settings; t.quality=5; t.mass=.22; t.tension_stiffness=t.compression_stiffness=26; t.shear_stiffness=7; t.bending_stiffness=.10; t.tension_damping=t.compression_damping=8; t.bending_damping=.6; t.vertex_group_mass='pin'; t.pin_stiffness=1; t.effector_weights.gravity=.12; d.collision_settings.distance_min=.0016; d.collision_settings.use_self_collision=True; d.collision_settings.self_distance_min=.0018; d.collision_settings.collision_quality=2; d.point_cache.frame_start=1; d.point_cache.frame_end=frames
+    for fr in range(1,frames+1): sc.frame_set(fr)
+    sb=o.modifiers.new('s','SUBSURF'); sb.levels=1; q=o.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh(); V=W([v.co for v in q.vertices]); F2=[tuple(p.vertices) for p in q.polygons]; bpy.data.objects.remove(o); bpy.data.objects.remove(ao); r0=np.hypot(V[:,1],V[:,2]); print('  cloth',g,len(V),'radius %.4f..%.4f'%(r0.min(),r0.max()),'folds %.1f mm'%(1000*(r0-np.interp(V[:,0],xs,rs)).std()))
+    assert r0.max()<rs.max()+.035 and np.isfinite(V).all(); np.savez(fn,V=V.astype('f4'),F=W(F2)); return P.obj(V,F2,m,g,ang=180,clean=False)
+# sleeves
+near=lambda c,w:(lambda x:.35+1.0*math.exp(-((x-c)/w)**2))
+cloth([(-.014,.047),(.02,.0495),(.07,.0480),(.14,.0430),(.21,.0375),(.255,.0350),(.268,.0345)],'suit','fa',3,.17)
+cloth([(-.02,.060),(.03,.063),(.09,.0595),(.17,.054),(.25,.050),(.299,.0475)],'suit','ua',5,.15); P.plate([K.rounded([(.060,-.026),(.060,.026),(.120,.026),(.120,-.026)],.005)],.002,'suit2','ua',at=(0,0,.0645),plane='front')
+cloth([(-.03,.089),(.05,.091),(.18,.081),(.32,.069),(.44,.061)],'suit','thigh',7,.12,loose=.009); cloth([(-.02,.061),(.08,.059),(.20,.052),(.33,.041),(.40,.037)],'suit','shin',9,.15)
+blob([([(.40,0,0),(.435,.010,0)],[.040,.042]),([(.440,.0,-.01),(.445,.06,-.012),(.448,.125,-.014)],[.043,.041,.034])],'boot','shin',.004,5,1500)
+if ONLY: sys.exit()
 # hand: a glove closed round a 33 mm rim
 rk=.0165; f=[]
 for i,(y,s) in enumerate(((.034,1.0),(.0125,1.06),(-.009,1.0),(-.029,.86))):
     q=[(58,.040),(28,.0365),(-10,.0335),(-55,.0315),(-100,.0300),(-145,.0290),(-185,.0285)]; q=q[:len(q)-(i==3)]; f.append(([(r*math.cos(math.radians(a)),y+.004*math.sin(math.radians(a)),r*math.sin(math.radians(a))) for a,r in q],[.0118*s,.0116*s,.0108*s,.0103*s,.0098*s,.0094*s,.0086*s][:len(q)]))
 wrist=W([.046,-.046,.098]); palm=[([(.040*math.cos(1.0),y,.040*math.sin(1.0)+.001),(.040,y*.55-.018,.060),wrist+[0,y*.30,0]],[.0135,.0165,.020]) for y in(.034,.0125,-.009,-.029)]
 thumb=[([wrist+[-.010,.014,-.016],(.026,.012,.054),(.006,.034,.040),(-.008,.054,.031)],[.0165,.0165,.0128,.0098])]
-blob(f+palm+thumb,'glove','hand',.0021,4,7000)
-blob([([(.040*math.cos(1.0)+.004,y,.040*math.sin(1.0)+.007),(.045,y*.7-.010,.056)],[.0112,.0095]) for y in(.034,.0125,-.009,-.029)],'grip','hand',.0022,5,1600)   # padded backs of the knuckles
+def creases(V):
+    """leather creased where the fingers bend, and soft rumples across the back of the hand"""
+    a=np.degrees(np.arctan2(V[:,2],V[:,0])); rad=np.hypot(V[:,0],V[:,2]); out=np.clip((rad-.030)/.008,0,1); d=np.zeros(len(V))
+    for j,(c,w) in enumerate(((44,3.0),(36,2.4),(-22,2.6),(-30,2.2),(-15,2.0),(-92,3.),(-101,2.6))): d-=.00105*np.exp(-((a-c-6*np.sin(V[:,1]*170+j))/w)**2)*out
+    b=np.clip((V[:,2]-.045)/.02,0,1); q=V@W([[60,210,30],[-90,120,150],[180,40,-120]]).T; d+=b*(.0007*np.sin(q[:,0]*1.6+2*np.sin(q[:,1]*.7))+.0005*np.sin(q[:,1]*2.1+q[:,2]))
+    return d
+blob(f+palm+thumb,'glove','hand',.00125,5,15000,push=creases)
+# the seams of a racing glove run along the outside of the fingers, over the knuckles and down the back
+for i,(y,s) in enumerate(((.034,1.0),(.0125,1.06),(-.009,1.0),(-.029,.86))):
+    for sg in(-1,1):
+        Q=[(58,.040,.0118),(28,.0365,.0116),(-10,.0335,.0108),(-55,.0315,.0103),(-100,.0300,.0098),(-140,.0290,.0094)]; pt=[(( r+rr*s*.70)*math.cos(math.radians(a)),y+sg*rr*s*.60,(r+rr*s*.70)*math.sin(math.radians(a))) for a,r,rr in Q]; P.tube(pt,.00075,'seam','hand',seg=5,n=60)
+blob([([(.040*math.cos(1.0)+.004,y,.040*math.sin(1.0)+.007),(.045,y*.7-.010,.056)],[.0106,.0092]) for y in(.034,.0125,-.009,-.029)],'pad','hand',.0018,5,2200)   # padded backs of the knuckles
 P.lathe([(.0,-.004),(.031,-.004),(.0350,.002),(.0362,.010),(.0360,.022),(.034,.026),(.028,.027)],'glove','hand',seg=40).matrix_local=P.Matrix.Translation(P.Vec(wrist))@P.Vec((1,0,0)).rotation_difference(P.Vec((.36,-.44,.82))).to_matrix().to_4x4()
 P.lathe([(.0355,.006),(.0378,.008),(.0378,.018),(.0355,.020)],'suit2','hand',seg=40).matrix_local=P.Matrix.Translation(P.Vec(wrist))@P.Vec((1,0,0)).rotation_difference(P.Vec((.36,-.44,.82))).to_matrix().to_4x4()
 blob([(wrist+[.004,-.005,.010],.0365)],'suit','hand',.004,2,700)   # closes the glove whichever way the wrist bends
-# sleeves
-near=lambda c,w:(lambda x:.35+1.0*math.exp(-((x-c)/w)**2))
-sleeve([(-.012,.050),(.02,.0535),(.07,.0525),(.14,.047),(.21,.0405),(.255,.0375),(.268,.036)],'suit','fa',3,.0042,bend=near(.02,.08));
-sleeve([(-.02,.062),(.03,.066),(.09,.0625),(.17,.057),(.25,.053),(.297,.050)],'suit','ua',5,.0045,bend=near(.26,.09)); P.plate([K.rounded([(.060,-.026),(.060,.026),(.120,.026),(.120,-.026)],.005)],.002,'suit2','ua',at=(0,0,.0645),plane='front')
-sleeve([(-.03,.092),(.05,.094),(.18,.084),(.32,.072),(.44,.064)],'suit','thigh',7,.006,bend=near(.38,.1)); sleeve([(-.02,.064),(.08,.062),(.20,.055),(.33,.044),(.40,.040)],'suit','shin',9,.005,bend=near(.02,.08))
-blob([([(.40,0,0),(.435,.010,0)],[.040,.042]),([(.440,.0,-.01),(.445,.06,-.012),(.448,.125,-.014)],[.043,.041,.034])],'boot','shin',.004,5,1500)
 # torso: chest, shoulders, collar, belts
 S=[]
 for y,w,d,z in((-.52,.155,.110,.02),(-.44,.160,.118,.018),(-.34,.165,.122,.012),(-.24,.182,.128,.006),(-.14,.200,.130,.004),(-.06,.198,.118,.008),(-.01,.165,.098,.014),(.030,.110,.080,.018),(.060,.074,.068,.014),(.085,.066,.063,.010)):

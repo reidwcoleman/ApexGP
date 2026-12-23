@@ -52,9 +52,9 @@ def pack_driver():
         for g,K in G.items():
             L[g]=[]
             for kind,Q in K.items():
-                V=np.concatenate([q[1] for q in Q]); N=np.concatenate([q[2] for q in Q]); m=np.concatenate([np.full(len(q[1]),i) for i,q in enumerate(Q)]); C=np.array([q[3] for q in Q]); i,F=weld(V,N,m); V,N,m=V[i],N[i],m[i]; F=simp(V,N,F,e,w,li>0)
+                V=np.concatenate([q[1] for q in Q]); N=np.concatenate([q[2] for q in Q]); m=np.concatenate([np.full(len(q[1]),i) for i,q in enumerate(Q)]); C=np.array([q[3] for q in Q]); i,F=weld(V,N,m); V,N,m=V[i],N[i],m[i]; A=soft(V[F].reshape(-1,3,3),V,N,.05) if g in('hand','ua','fa','thigh','shin') and li==0 else np.ones(len(V),'f4'); F=simp(V,N,F,e,w,li>0,ao=A if li==0 else None)
                 if len(F)<2: continue
-                u,inv=np.unique(F,return_inverse=True); F=mo_cache(inv.reshape(-1,3),len(u)); V,N,m=V[u],N[u],m[u]; tot+=len(F); L[g].append(dict(k=kind,p=put(np.round(V*8000).clip(-32767,32767).astype('<i2')),n=put(np.round(N*127).clip(-127,127).astype('i1')),c=put((C[m]*255).round().clip(0,255).astype('u1')),f=put(F.astype('<u4' if len(V)>65535 else '<u2')),v=len(V)))
+                u,inv=np.unique(F,return_inverse=True); F=mo_cache(inv.reshape(-1,3),len(u)); V,N,m,A=V[u],N[u],m[u],A[u]; tot+=len(F); L[g].append(dict(k=kind,p=put(np.round(V*8000).clip(-32767,32767).astype('<i2')),n=put(np.round(N*127).clip(-127,127).astype('i1')),c=put((np.c_[C[m],A]*255).round().clip(0,255).astype('u1')),f=put(F.astype('<u4' if len(V)>65535 else '<u2')),v=len(V)))
         out.append(L); print('  driver lod',li,tot)
     h=json.dumps(dict(lods=out,info=info),separators=(',',':')).encode(); h+=b' '*(-len(h)%4); open(OUT+'driver.car.gz','wb').write(gzip.compress(struct.pack('<I',len(h))+h+bytes(blob),9)); print('  driver',os.path.getsize(OUT+'driver.car.gz')//1024,'KB')
 if __name__=='__main__':

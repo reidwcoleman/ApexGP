@@ -76,16 +76,10 @@ def person(m,x,y,rz,sit,c,leg,skin,hat=None,hh=1.):
         q=random.random(); e=P(s*.27,.10,z+.18) if q<.7 else P(s*.20,.24,z+.40); h=P(s*.20,.25,z+.10) if q<.5 else P(s*.09,.27,z+.58) if q<.8 else P(s*.24,.05,z+.86); m.cyl(P(s*.19,0,z+.47),e,.055,c,.045,n=5); m.cyl(e,h,.04,skin,.032,n=5)
     m.cyl(P(0,0,z+.52),P(0,.01,z+.64),.05,skin,n=6); m.ball(P(0,.015,z+.74),.105,skin,(.88,1,1.15),n=9); m.ball(P(0,-.018,z+.775),.112,hat or hair,(.94,1.02,.95),n=9); (hat and m.box(P(0,.13,z+.79),(.16,.13,.015),hat,rz=rz))
 CL=[(.55,.55,.53),(.42,.03,.03),(.03,.07,.22),(.05,.05,.055),(.10,.24,.12),(.55,.38,.06),(.16,.28,.42),(.30,.30,.30),(.38,.16,.05),(.30,.10,.24)]; LG=[(.03,.045,.09),(.02,.02,.022),(.25,.20,.13),(.10,.10,.10)]; SK=[(.52,.32,.22),(.42,.24,.15),(.20,.11,.065),(.58,.38,.28)]
-for g in range(6):
-    m=M(); A['folk%d'%g]=m
-    for i in range(6 if g<4 else 5): person(m,(i-2.5)*.78+random.uniform(-.2,.2),random.uniform(-.5,.5),random.uniform(-.5,.5),g in(1,3) and random.random()<.8,random.choice(CL),random.choice(LG),random.choice(SK),random.choice(CL) if random.random()<.4 else None,random.uniform(.93,1.06))
-    if g in(1,3): m.box((1.9,.3,.18),(.55,.36,.36),(.05,.14,.38),r=.4); m.box((1.9,.3,.38),(.57,.38,.05),W)
+# (the people themselves are made by folk.py)
 @prop
 def marshal(m): # a flag post: white hut on legs with two marshals
     m.box((0,0,.45),(2.2,2.,.14),WOOD); [m.box((x,y,.2),(.12,.12,.6),WOOD) for x in(-1,1) for y in(-.9,.9)]; m.box((0,-.92,1.1),(2.2,.06,1.1),W); [m.box((x*1.05,0,1.0),(.06,1.9,.95),W) for x in(-1,1)]; [m.box((x,y,1.6),(.08,.08,2.3),W) for x in(-1.05,1.05) for y in(-.95,.95)]; m.box((0,0,2.8),(2.6,2.5,.08),GRN,rx=.08); m.box((0,1.0,.95),(2.2,.05,.75),(.70,.30,.03))
-    q=M(); 
-    for v in((-.5,.3),(.45,.2)):
-        k=len(m.b.verts); person(m,v[0],v[1],0,False,(.75,.75,.72),(.75,.75,.72),SK[0],(.75,.22,.03)); m.b.verts.ensure_lookup_table(); [setattr(w,'co',w.co+Vector((0,0,.52))) for w in m.b.verts[k:]]
 @prop
 def flagpole(m): m.cyl((0,0,0),(0,0,9),.06,W,.03,r=.4); m.ball((0,0,9.05),.09,(.7,.5,.12),r=.3); P=[(x*.18,.10*math.sin(x*.9)*x/9,z) for z in(7.2,8.8) for x in range(15)]; [m.poly([P[i],P[i+1],P[i+16],P[i+15]],((.45,.02,.03) if (j:=1) and i%1==0 else W),two=True) for i in range(14)]
 @prop
