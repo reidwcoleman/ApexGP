@@ -4,11 +4,12 @@ import { Controls, keyName } from './input.ts';
 import { chromebook } from '../core/chromebook';
 import { Lobbies } from './lobbies.ts';
 import { botPlan, Guest2, Host, teamLook, makeCode, okAlt, packInputs, quant, type CtlMsg, type LobbyPlayer, type LobbyState } from './net.ts';
-import { buildArena, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
+import { buildArena, leanLight, TRACK_U, uNear, type ArenaView, type BoardItem } from './render/arena.ts';
 import { WORLD_U } from './render/world.ts';
 import { Wear } from './render/wear.ts';
+import { Tracks } from './render/tracks.ts';
 import { buildPodium, PODIUM_H } from './render/podium.ts';
-import { asMap, asPick, asTime, lightFor, mapFor, MAPS, raining, rollWeather, timeFor, TIMES, WEATHERS, type MapId, type TimeId, type WeatherId, type WeatherPick } from './render/looks.ts';
+import { asMap, asPick, asTime, lightFor, mapFor, MAPS, raining, rollWeather, timeFor, TIMES, weatherIn, WEATHERS, type MapId, type TimeId, type WeatherId, type WeatherPick } from './render/looks.ts';
 import { Lightning } from './render/weather.ts';
 import { BallView } from './render/ball.ts';
 import { CAM, ChaseCam, placeCam } from './render/camera.ts';
@@ -128,6 +129,8 @@ export class Game {
   private prev: { p: V3; q: THREE.Quaternion }[] = [];
   /** the turf's memory of tyres and the ball (not in Chromebook mode) */
   private wear: Wear | null = null;
+  /** the tyres' marks on the pitch, in every mode */
+  private readonly tracks: Tracks;
   private wheelPrev: THREE.Vector3[][] = [];
   private ballPrev: THREE.Vector3 | null = null;
   /** snow on the pitch: the wheels throw it up */
@@ -149,6 +152,7 @@ export class Game {
   private boardOpen = false;
   // replays
   private frames: Frame[] = [];
+  private workNow = 0;
   private clip: Frame[] = [];
   private clipT = 0;
   /** frames recorded after the ball went in (the blast) */
@@ -227,7 +231,10 @@ export class Game {
       this.wear = new Wear(this.stage.quality);
       this.wear.clear(this.stage.renderer);
     }
+    this.tracks = new Tracks(this.stage.lean, TRACK_U, this.stage.lean ? { BB_GRADE: '' } : {});
+    if (!this.stage.lean) this.tracks.mesh.onBeforeRender = (_r, scene) => leanLight(scene as THREE.Scene);
     this.stage.scene.add(this.arena.root, this.field);
+    this.field.add(this.tracks.mesh);
     this.stage.scene.add(this.ballPin);
     this.field.add(this.ball.mesh, this.ball.glow, this.ball.shadow, this.ball.marker, this.fx.group, this.gfx.group, this.podium.group, this.ribbonBatch.mesh);
     if (this.stage.lean) this.field.add(carShadows(), carFlames());
@@ -314,7 +321,7 @@ export class Game {
   setLook(map: MapId | string | undefined, time: TimeId | string | undefined, weather?: WeatherPick | string): void {
     const m0 = MAPS[asMap(map)];
     const pick = asPick(weather);
-    const wx = pick === 'random' ? this.rolled : pick;
+    const wx = weatherIn(m0, pick === 'random' ? this.rolled : pick);
     const m = mapFor(m0, wx);
     const t = lightFor(timeFor(m0, TIMES[asTime(time)]), m0, wx);
     if (this.lookKey === m.id + t.id + wx) return;
@@ -332,6 +339,7 @@ export class Game {
     this.dayK = t.day;
     this.dropCol.setRGB(0.75, 0.8, 0.88).multiplyScalar((0.55 + 0.45 * Math.min(1, t.day * 1.5)) * 0.5);
     this.realTurf = m.theme.pattern < 3.5;
+    this.tracks.clear();
     if (this.wear) {
       this.wear.snow = this.snowy;
       this.wear.clear(this.stage.renderer);
@@ -346,7 +354,7 @@ export class Game {
     if (this.showcase) hide.push(this.showcase.group);
     // (the city's wet deck mirrors the towers: captured first, so what the cars reflect has it too)
     WORLD_U.uCityOn.value = 0;
-    if (this.stage.map.id === 'tokyo') {
+    if (this.stage.map.mirror) {
       WORLD_U.uCity.value = this.stage.captureMirror([...hide, ...this.arena.mirrorHides]);
       WORLD_U.uCityOn.value = 1;
     }
@@ -418,8 +426,11 @@ export class Game {
     fx.demo(0, 0, 100);
     for (let k = 0; k < 3; k++) fx.update(0.016);
     try {
+      this.stage.leanNow();
       await this.stage.compile(g, this.stage.scene);
       await this.stage.compile(this.field, this.stage.scene);
+      // (and drawn once each, so nothing's first time comes in the middle of play)
+      if (this.stage.lean) this.stage.drawOnce(this.field, g);
     } catch (e) {
       console.warn('[boost] match compile', e);
     }
@@ -558,7 +569,9 @@ export class Game {
    * ball rolling flattens a wider track, and the jets blow the grass back behind a boosting car */
   private scuff(dt: number): void {
     const w = this.world;
-    const wear = this.wear!;
+    const wear = this.wear;
+    const tk = this.tracks;
+    const now = this.time;
     const ok = !this.paused && w.phase !== 'replay' && !(this.inGarage);
     const p = new THREE.Vector3();
     for (let i = 0; i < w.cars.length; i++) {
@@ -567,6 +580,7 @@ export class Game {
       const prev = (this.wheelPrev[i] ??= []);
       if (!ok || !c.alive || !v || !v.group.visible) {
         prev.length = 0;
+        if (i < 8) for (let k = 0; k < 4; k++) tk.lift(i * 4 + k, now);
         continue;
       }
       const sp = c.vel.len();
@@ -584,9 +598,13 @@ export class Game {
         const down = c.wheelContact[k] && p.z < 30;
         if (down && last && last.distanceToSquared(p) < 400 * 400) {
           // (the back wheels bite harder in a slide)
-          // (a light track like the real game's, never dug down to the soil: SLIDE_MARK keeps the scuff in
-          // the pale, bruised range of the turf shader)
-          wear.add({ ax: last.x, ay: last.y, bx: p.x, by: p.y, hw: 10, skid: skid * SLIDE_MARK * (v.frontWheel(k) ? 0.6 : 1), flat });
+          // (the blades the wheel runs over: laid flat, torn short by a slide)
+          wear?.add({ ax: last.x, ay: last.y, bx: p.x, by: p.y, hw: 10, skid: skid * SLIDE_MARK * (v.frontWheel(k) ? 0.6 : 1), flat });
+        }
+        // (rolling straight the front wheels' tracks lie under the back ones')
+        if (i < 8) {
+          if (down && (skid > 0.05 || !v.frontWheel(k))) tk.lay(i * 4 + k, p.x, p.y, 7.5, sp > 60 ? skid * (v.frontWheel(k) ? 0.7 : 1) : 0, now);
+          else tk.lift(i * 4 + k, now);
         }
         if (down) (prev[k] ??= new THREE.Vector3()).copy(p);
         else prev[k] = undefined as unknown as THREE.Vector3;
@@ -648,7 +666,7 @@ export class Game {
         const q = v.group.quaternion;
         const a = new THREE.Vector3(-60, 0, 0).applyQuaternion(q).add(v.group.position);
         const b = new THREE.Vector3(-230, 0, 0).applyQuaternion(q).add(v.group.position);
-        wear.add({ ax: a.x, ay: a.y, bx: b.x, by: b.y, hw: 46, skid: 0, flat: 0.55 });
+        wear?.add({ ax: a.x, ay: a.y, bx: b.x, by: b.y, hw: 46, skid: 0, flat: 0.55 });
       }
     }
     const bp = this.ball.mesh.visible ? this.ball.mesh.position : null;
@@ -669,10 +687,11 @@ export class Game {
       this.ballVz = bv.z;
     }
     if (ok && bp && bp.z < 110) {
-      if (this.ballPrev && this.ballPrev.distanceToSquared(bp) < 600 * 600 && this.ballPrev.distanceToSquared(bp) > 1) wear.add({ ax: this.ballPrev.x, ay: this.ballPrev.y, bx: bp.x, by: bp.y, hw: 34, skid: 0, flat: 0.7 });
+      if (this.ballPrev && this.ballPrev.distanceToSquared(bp) < 600 * 600 && this.ballPrev.distanceToSquared(bp) > 1) wear?.add({ ax: this.ballPrev.x, ay: this.ballPrev.y, bx: bp.x, by: bp.y, hw: 34, skid: 0, flat: 0.7 });
       (this.ballPrev ??= new THREE.Vector3()).copy(bp);
     } else this.ballPrev = null;
-    wear.update(this.stage.renderer, dt);
+    wear?.update(this.stage.renderer, dt);
+    tk.update(now, { deck: this.realTurf ? 0 : this.stage.map.id === 'tokyo' ? 1 : 2, snow: this.snowy ? 1 : 0 });
   }
 
   private enterMatch(): void {
@@ -693,7 +712,7 @@ export class Game {
     if (this.world.heatOn) this.keeperUntil = this.time + 9;
     this.seenKeeper = -2;
     // (a random roll: say what came up)
-    const said = this.pickNow === 'random' ? `Weather: ${WEATHERS[this.weather].name}` : '';
+    const said = this.pickNow === 'random' && !this.stage.map.still ? `Weather: ${WEATHERS[this.weather].name}` : '';
     const mt = mutText(this.world.opts.mut);
     if (mt) this.ui.toast(`${said ? said + ' · ' : ''}${this.world.heatOn ? 'Heatseeker · ' : ''}${mt}`, 3600);
     else if (this.world.heatOn) this.ui.toast(`${said ? said + ' · ' : ''}Heatseeker · unlimited boost. Every touch sends the ball at the other goal, faster each time it turns round. Off the backboard, it comes back.`, 5200);
@@ -701,6 +720,7 @@ export class Game {
     this.ui.hideEnd();
     // (a fresh pitch for every match)
     this.wear?.clear(this.stage.renderer);
+    this.tracks.clear();
     this.wheelPrev = [];
     this.ballPrev = null;
     this.ui.pause(false);
@@ -1688,7 +1708,6 @@ export class Game {
         const c = w.cars[e.car];
         const b = w.ball.pos;
         if (!c) break;
-        this.ball.hit(e.power, w.players[e.car].team);
         const mid = new V3().copy(b).add(c.pos).scale(0.5);
         if (e.power > 600) this.fx.burst(mid.x, mid.y, mid.z, Math.min(60, 8 + e.power / 50), 900 + e.power * 0.3, new THREE.Color(2.2, 2.2, 2.4), 22, 0.35, 300);
         // (at the ball's surface, on the hitter's side)
@@ -1714,7 +1733,6 @@ export class Game {
         const dz = c.pos.z - b.z;
         const dl = Math.hypot(dx, dy, dz) || 1;
         this.fx.perfect(b.x + (dx / dl) * BALL.R, b.y + (dy / dl) * BALL.R, b.z + (dz / dl) * BALL.R, b.x, b.y, b.z, new THREE.Color(w.players[e.car].team === 0 ? 0x2f7bff : 0xff6a10));
-        this.ball.hit(4000, w.players[e.car].team);
         if (playing) this.audio.perfect(att(b.x, b.y, b.z), pan(b.x, b.y));
         if (e.car === this.me && this.ui.profile.shake) this.cam.shake(22, 0.25);
         if (e.car === this.me && playing) this.controls.rumble(1, 1, 220);
@@ -1736,7 +1754,6 @@ export class Game {
         const L = Math.hypot(dx, dy, dz) || 1;
         const len = Math.min(L * 0.9, big ? 2600 : 1700);
         this.fx.beam(b.x, b.y, b.z, b.x + (dx / L) * len, b.y + (dy / L) * len, b.z + (dz / L) * len, sender.clone().multiplyScalar(2.4), big ? 40 : 26, big ? 0.6 : 0.4);
-        this.ball.hit(big ? 3200 : 1500, e.dir > 0 ? 0 : 1);
         if (playing) {
           this.audio.heatLock(lv, att(b.x, b.y, b.z), pan(b.x, b.y), big);
           this.ui.heatPulse(big);
@@ -2048,9 +2065,9 @@ export class Game {
       const live = f.live;
       bp.set(f.ball[0] + (g.ball[0] - f.ball[0]) * fk, f.ball[1] + (g.ball[1] - f.ball[1]) * fk, f.ball[2] + (g.ball[2] - f.ball[2]) * fk);
       tq.set(f.ball[3], f.ball[4], f.ball[5], f.ball[6]).slerp(rq.set(g.ball[3], g.ball[4], g.ball[5], g.ball[6]), fk);
-      this.ball.update(tv3.set(bp.x, bp.y, bp.z), tq, 0, dt);
+      this.ball.update(tv3.set(bp.x, bp.y, bp.z), tq, dt);
       this.ball.mesh.visible = live;
-      this.ball.glow.visible = live;
+      this.ball.glow.visible = live && this.ball.lit;
       this.ball.shadow.visible = live;
       this.ball.mark(false, dt);
       this.ballPin.visible = false;
@@ -2082,9 +2099,9 @@ export class Game {
       this.clipT = 0;
       this.ballOff.scale(decay);
       bp.set(this.prevBall.x + (w.ball.pos.x - this.prevBall.x) * alpha, this.prevBall.y + (w.ball.pos.y - this.prevBall.y) * alpha, this.prevBall.z + (w.ball.pos.z - this.prevBall.z) * alpha).add(this.ballOff);
-      this.ball.update(tv3.set(bp.x, bp.y, bp.z), this.ballQ, w.ball.vel.len(), dt);
+      this.ball.update(tv3.set(bp.x, bp.y, bp.z), this.ballQ, dt);
       this.ball.mesh.visible = w.phase !== 'goal' && w.phase !== 'replay';
-      this.ball.glow.visible = this.ball.mesh.visible;
+      this.ball.glow.visible = this.ball.mesh.visible && this.ball.lit;
       this.ball.shadow.visible = this.ball.mesh.visible;
       this.landMarker(dt);
       // (no pin over the ball: the ring under it is the only marker)
@@ -2228,7 +2245,7 @@ export class Game {
     this.stage.flash.intensity = this.flashK * this.flashK * 6000;
     const nearGoal = THREE.MathUtils.smoothstep(Math.abs(w.ball.pos.y), 2500, 5000);
     this.excite = Math.max(this.excite - dt * 0.25, nearGoal * 0.5);
-    if (this.wear) this.scuff(dt);
+    this.scuff(dt);
     // Heatseeker: the hunted net pulses, the ball burns, the bar under the score follows it
     {
       const live = w.heatOn && w.phase === 'play' && this.mode !== 'attract';
@@ -2241,6 +2258,7 @@ export class Game {
       const att = Math.min(1, 2500 / Math.max(800, Math.hypot(bp.x - cp.x, bp.y - cp.y, bp.z - cp.z)));
       this.audio.heatBurn(live && w.heat.dir ? 0.25 + 0.75 * lv : 0, att, 0);
     }
+    if (this.stage.work !== this.workNow) this.arena.setWork((this.workNow = this.stage.work));
     this.arena.update(this.time, w.pads, this.excite, w.score, this.ui.clockText(w.clock, w.overtime));
     // the weather: lightning (the sky, the arena and the rain lit, thunder after), the rain's hiss
     {

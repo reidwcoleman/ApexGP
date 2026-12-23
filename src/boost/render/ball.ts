@@ -4,33 +4,47 @@ import { sdf } from '../sim/arena.ts';
 import { BALL } from '../sim/ball.ts';
 
 /**
- * The ball: a truncated-icosahedron panel layout found per pixel (the nearest of the 12 icosahedron
- * vertices and 20 face centres gives the pentagons and hexagons), brushed silver panels with a dark
- * inset hex, glowing seams that flare on every hit and take the colour of the last team to touch it.
+ * The ball, as the real game's looks: three stitched panels round its middle, dark mesh bands between them with a
+ * light in a four-winged bracket on each, a three-armed bracket round a light at either pole. Its surface
+ * (which way it faces, how pale, how deep in shade, how far it stands out) is one small picture of a twelfth of it,
+ * worked out by tools/boost/ballmap.py; the shader folds every direction into that twelfth, so the ball costs two
+ * look-ups. The raised parts are really raised (the sphere's corners are moved out), and the lights are drawn from
+ * their own circles, sharp at any size.
  */
-
-function panelCentres(): THREE.Vector3[] {
-  const ico = new THREE.IcosahedronGeometry(1, 0);
-  const p = ico.attributes.position as THREE.BufferAttribute;
-  const verts: THREE.Vector3[] = [];
-  const key = (v: THREE.Vector3) => `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)}`;
-  const seen = new Set<string>();
-  const faces: THREE.Vector3[] = [];
-  for (let i = 0; i < p.count; i += 3) {
-    const a = new THREE.Vector3().fromBufferAttribute(p, i);
-    const b = new THREE.Vector3().fromBufferAttribute(p, i + 1);
-    const c = new THREE.Vector3().fromBufferAttribute(p, i + 2);
-    faces.push(a.clone().add(b).add(c).normalize());
-    for (const v of [a, b, c]) {
-      const k = key(v);
-      if (!seen.has(k)) {
-        seen.add(k);
-        verts.push(v.clone().normalize());
-      }
-    }
-  }
-  return [...verts, ...faces];
+const blank = (r: number, g: number, b: number) => {
+  const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1);
+  t.needsUpdate = true;
+  return t;
+};
+const MAPS = { uBallN: { value: blank(200, 170, 200) as THREE.Texture }, uBallC: { value: blank(150, 255, 128) as THREE.Texture } };
+/** fetch the ball's pictures (once, before the first match) */
+export async function loadBall(base: string): Promise<void> {
+  const small = chromebook() ? '_s' : '';
+  await Promise.all((['n', 'c'] as const).map(async (k) => {
+    const t = await new THREE.TextureLoader().loadAsync(`${base}ball_${k}${small}.webp`);
+    t.flipY = false;
+    t.anisotropy = chromebook() ? 2 : 8;
+    MAPS[k === 'n' ? 'uBallN' : 'uBallC'].value = t;
+  }));
 }
+
+/** a direction folded into the twelfth of the ball that's drawn (x the middle of a panel, z the pole); bbUn turns
+ * a direction from there back again */
+const FOLD_GLSL = /* glsl */ `
+vec3 bbS; float bbR;
+const vec2 BB_L = vec2(0.8660254, -0.5);
+vec3 bbFold(vec3 d){
+  bbS = vec3(1.0, d.y < 0.0 ? -1.0 : 1.0, d.z < 0.0 ? -1.0 : 1.0);
+  vec3 q = d * bbS;
+  float k = dot(q.xy, BB_L);
+  bbR = k < 0.0 ? 1.0 : 0.0;
+  q.xy -= 2.0 * k * bbR * BB_L;
+  bbS.x = q.y < 0.0 ? -1.0 : 1.0;
+  q.y *= bbS.x;
+  return q;
+}
+vec3 bbUn(vec3 n){ n.y *= bbS.x; n.xy -= 2.0 * dot(n.xy, BB_L) * bbR * BB_L; n.yz *= bbS.yz; return n; }
+vec2 bbUv(vec3 q){ float b = q.y / 0.8660254, a = q.x - 0.5 * b; return vec2(a, q.z) / (a + b + q.z); }`;
 
 export class BallView {
   readonly mesh: THREE.Mesh;
@@ -41,134 +55,74 @@ export class BallView {
    * the ball's footprint, a soft shadow inside it, and a fainter ring that spreads with the height */
   readonly marker: THREE.Mesh;
   private markA = 0;
-  private uHit = { value: 0 };
-  private uCol = { value: new THREE.Color(1, 1, 1) };
   private uT = { value: 0 };
-  /** 0…1 how fast it's going (the seams and the rim burn brighter) */
-  private uSpd = { value: 0 };
   /** Heatseeker: 0…1 how hot (eased), and whether it's locked on at all (eased 0…1) */
   private uHeat = { value: 0 };
   private uHeatOn = { value: 0 };
   private heatWant = 0;
   private heatOnWant = 0;
-  /** the halo's own colour (the toucher's, or embers when it's hot) */
+  /** the halo round it when it's hot */
   private uHalo = { value: new THREE.Color(1, 1, 1) };
 
   constructor() {
-    const pts = panelCentres();
-    // (a moulded composite shell with gunmetal plates: per-pixel colour, metalness and roughness below)
-    const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.2, roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.25, envMapIntensity: 1.0 });
-    mat.userData.keepCoat = true;
-    const uPts = { value: pts };
+    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0, roughness: 0.6, envMapIntensity: 1.0 });
     mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uPts = uPts;
-      sh.uniforms.uHit = this.uHit;
-      sh.uniforms.uCol = this.uCol;
-      sh.uniforms.uT = this.uT;
-      sh.uniforms.uSpd = this.uSpd;
-      sh.uniforms.uHeat = this.uHeat;
-      sh.uniforms.uHeatOn = this.uHeatOn;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDir;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDir = normalize(position);');
+      Object.assign(sh.uniforms, MAPS, { uT: this.uT, uHeat: this.uHeat, uHeatOn: this.uHeatOn });
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vDir; uniform sampler2D uBallC;\n${FOLD_GLSL}`)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDir = normalize(position);\ntransformed *= 0.95 + 0.1 * textureLod(uBallC, bbUv(bbFold(vDir)), BB_LOD).b;');
+      // (the corners follow the shape, the pictures its detail)
+      sh.vertexShader = `#define BB_LOD ${chromebook() ? '2.5' : '3.0'}\n${sh.vertexShader}`;
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vDir;\nuniform vec3 uPts[32];\nuniform float uHit;\nuniform vec3 uCol;\nuniform float uT;\nuniform float uSpd;\nuniform float uHeat;\nuniform float uHeatOn;\nfloat bbH;\nfloat bbAO;\nfloat bbPlate;\nfloat bbWear;')
+        .replace('#include <common>', `#include <common>
+          varying vec3 vDir; uniform sampler2D uBallN, uBallC; uniform mat3 normalMatrix; uniform float uT, uHeat, uHeatOn;
+          float bbA, bbAO, bbLamp;
+          ${FOLD_GLSL}`)
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
-          vec3 d = normalize(vDir);
-          float b1 = -2.0, b2 = -2.0; int bi = 0;
-          for (int i = 0; i < 32; i++) { float k = dot(d, uPts[i]); if (k > b1) { b2 = b1; b1 = k; bi = i; } else if (k > b2) { b2 = k; } }
-          float seam = 1.0 - smoothstep(0.004, 0.02, b1 - b2);
-          float inset = smoothstep(0.004, 0.02, b1 - b2) * (1.0 - smoothstep(0.035, 0.05, b1 - b2));
-          float pent = bi < 12 ? 1.0 : 0.0;
-          // a fine honeycomb pressed into every panel, laid out in the panel's own plane
-          vec3 pc = uPts[0];
-          for (int i = 0; i < 32; i++) if (i == bi) pc = uPts[i];
-          vec3 ax = normalize(cross(pc, abs(pc.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-          vec3 ay = cross(pc, ax);
-          vec2 hp = vec2(dot(d, ax), dot(d, ay)) * 26.0;
-          vec2 hs = vec2(1.0, 1.7320508);
-          vec2 ha = mod(hp, hs) - hs * 0.5;
-          vec2 hb = mod(hp - hs * 0.5, hs) - hs * 0.5;
-          vec2 hg = dot(ha, ha) < dot(hb, hb) ? ha : hb;
-          hg = abs(hg);
-          float hexE = 0.5 - max(dot(hg, normalize(hs)), hg.x);
-          float comb = (1.0 - smoothstep(0.03, 0.09, hexE)) * (1.0 - smoothstep(0.6, 1.4, length(fwidth(hp))));
-          // the panel: an off-white moulded shell, and on it a raised gunmetal plate the panel's own
-          // shape (an iso-line of the distance to the seam), its edge chamfered so it catches the light
-          float e = b1 - b2;
-          float fe = fwidth(e);
-          float relief = 1.0 - smoothstep(0.003, 0.012, fe);
-          float pw = 0.052;
-          bbPlate = smoothstep(pw - 0.002 - fe, pw + 0.002 + fe, e);
-          float chamfer = smoothstep(pw - 0.006, pw, e) * (1.0 - smoothstep(pw, pw + 0.008, e));
-          // the relief (metres, for the bump): the shell domes gently to the seam's groove, the plate
-          // stands proud of it with a bevel, the honeycomb pressed faintly into the plate
-          float cen = clamp((b1 - 0.925) / 0.075, 0.0, 1.0);
-          float dome = 1.0 - (1.0 - cen) * (1.0 - cen);
-          bbH = (0.006 * dome - 0.014 * (1.0 - smoothstep(0.0, 0.016, e)) + 0.006 * smoothstep(pw - 0.008, pw + 0.004, e) - 0.0005 * comb * bbPlate) * relief;
-          // dirt settled in the grooves and round the foot of each plate
-          bbAO = mix(0.42, 1.0, smoothstep(0.004, 0.04, e)) * (1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.012, abs(e - pw + 0.008))) * (1.0 - bbPlate));
-          // wear: a broad scuffed patchiness, finer scratches on the plates (world-fixed on the ball)
-          float w1 = fract(sin(dot(floor(d * 18.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-          float w2 = fract(sin(dot(floor(d * 140.0), vec3(39.346, 11.135, 83.155))) * 24634.6345);
-          float near = 1.0 - smoothstep(0.25, 1.0, length(fwidth(hp)));
-          bbWear = (w1 * 0.6 + w2 * 0.4 * near);
-          float alt = fract(float(bi) * 0.618034);
-          vec3 shell = vec3(0.86, 0.87, 0.9) * (0.97 + 0.04 * alt) * (1.0 - 0.05 * bbWear);
-          vec3 plateC = mix(vec3(0.3, 0.31, 0.34), vec3(0.16, 0.165, 0.18), pent) * (1.0 + 0.1 * w2 * near) * (1.0 - 0.06 * comb);
-          vec3 base = mix(shell, plateC, bbPlate);
-          base = mix(base, vec3(0.92, 0.93, 0.95), chamfer * 0.55 * (1.0 - bbPlate * 0.5));
-          base *= bbAO;
-          diffuseColor.rgb = mix(base, vec3(0.03, 0.032, 0.038), seam);
+          vec3 bq = bbFold(normalize(vDir));
+          vec2 buv = bbUv(bq);
+          vec3 bc = texture2D(uBallC, buv).rgb;
+          bbA = bc.r * bc.r;
+          bbAO = bc.g;
+          // the lights: a big one in each bracket, small ones in its housing, and what they throw round them
+          float bx = dot(bq.xy, -BB_L), by = dot(bq.xy, vec2(0.5, 0.8660254));
+          float dl = min(length(bq.xy) - 0.103, by > 0.5 ? length(vec2(bx, bq.z)) - 0.086 : 9.0);
+          float ds = min(length(bq.xy - vec2(0.2, 0.0)), by > 0.5 ? length(vec2(bx, bq.z - 0.176)) : 9.0) - 0.0155;
+          float bw = fwidth(dl) + 0.002;
+          bbLamp = max(1.0 - smoothstep(-bw, bw, dl), 0.8 * (1.0 - smoothstep(-bw, bw, ds)));
+          float spill = exp(-max(dl, 0.0) * 26.0) * 0.55 + exp(-max(ds, 0.0) * 60.0) * 0.12;
+          diffuseColor.rgb = bbA * mix(vec3(1.0), vec3(1.0, 0.985, 0.915), smoothstep(0.13, 0.28, bbA)) * bbAO;
           // Heatseeker: the shell scorches toward charcoal as it heats
-          diffuseColor.rgb *= 1.0 - uHeatOn * (0.25 + 0.45 * uHeat);
-          `,
+          diffuseColor.rgb *= 1.0 - uHeatOn * (0.25 + 0.45 * uHeat);`,
         )
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-          // energy running along the seams: pulses racing round the ball after a hit, a steady
-          // shimmer at speed
-          float flow = pow(0.5 + 0.5 * sin(dot(d, vec3(0.6, 0.5, 0.62)) * 22.0 - uT * 9.0), 6.0);
-          float seamE = seam * (0.3 + 3.2 * uHit + uSpd * 1.4 + flow * (1.6 * uHit + 0.9 * uSpd));
-          totalEmissiveRadiance += uCol * (seamE * 0.8 + inset * (0.6 * uHit + 0.25 * uSpd) + pent * 0.1 * uSpd);
-          // a rim of the last toucher's light round the silhouette
-          float rimV = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
-          totalEmissiveRadiance += uCol * rimV * (0.3 * uSpd + 0.6 * uHit);
-          // Heatseeker: molten seams and cracks through the plates, ember orange going white-hot, a
-          // slow boil crawling over it, the rim burning
+          vec3 lampC = vec3(0.8, 0.95, 1.0);
+          totalEmissiveRadiance += lampC * (bbLamp * (2.6 + 1.6 * smoothstep(0.0, -0.09, dl)) + spill * (1.0 - bbLamp) * (0.05 + bbA));
+          // Heatseeker: the lights and every hollow molten, ember orange going white-hot, a slow boil crawling
+          // over it, the rim burning
           if (uHeatOn > 0.001) {
             float hk = uHeat;
             vec3 lava = mix(vec3(1.0, 0.22, 0.02), vec3(1.0, 0.62, 0.18), smoothstep(0.0, 0.6, hk));
             lava = mix(lava, vec3(1.0, 0.92, 0.75), smoothstep(0.65, 1.0, hk));
+            vec3 d = normalize(vDir);
             float boil = 0.55 + 0.45 * sin(dot(d, vec3(4.1, 3.3, 5.2)) * 3.0 + uT * (3.0 + 5.0 * hk)) * sin(dot(d, vec3(-2.7, 5.1, 1.9)) * 4.0 - uT * 2.3);
-            float cracks = comb * bbPlate * (0.4 + 1.6 * hk) * boil;
-            float molten = seam * (1.4 + 5.0 * hk) * (0.75 + 0.25 * flow) + inset * (0.5 + 2.0 * hk) + cracks + (1.0 - bbPlate) * hk * 0.5 * boil;
-            totalEmissiveRadiance += lava * molten * uHeatOn;
-            totalEmissiveRadiance += lava * rimV * (0.6 + 1.8 * hk) * uHeatOn;
+            float rimV = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
+            float deep = smoothstep(0.92, 0.45, bbAO);
+            totalEmissiveRadiance = mix(totalEmissiveRadiance, lava * bbLamp * 4.0, uHeatOn);
+            totalEmissiveRadiance += lava * (deep * (0.9 + 4.0 * hk) * (0.6 + 0.6 * boil) + (1.0 - smoothstep(0.1, 0.24, bbA)) * hk * 0.5 * boil + rimV * (0.6 + 1.8 * hk)) * uHeatOn;
           }`,
         )
-        // the shell satin, the plates polished metal (scuffed), the seams matte
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(0.46 + 0.12 * bbWear, 0.42 + 0.14 * bbWear, bbPlate);\nroughnessFactor = mix(roughnessFactor, 0.8, seam);')
-        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(0.05, 0.5, bbPlate) * (1.0 - seam);')
-        // the relief as a bump: screen-space slopes of bbH (three's bump mapping, inlined)
-        .replace(
-          '#include <normal_fragment_maps>',
-          `#include <normal_fragment_maps>
-          {
-            vec3 sp = -vViewPosition;
-            vec3 sx = dFdx(sp), sy = dFdy(sp);
-            vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
-            float det = dot(sx, r1) * faceDirection;
-            vec3 gr = sign(det) * (dFdx(bbH) * r1 + dFdy(bbH) * r2);
-            normal = normalize(abs(det) * normal - gr);
-          }`,
-        )
-        .replace('#include <clearcoat_normal_fragment_maps>', '#include <clearcoat_normal_fragment_maps>\n#ifdef USE_CLEARCOAT\nclearcoatNormal = normal;\n#endif')
-        .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= bbAO;\nreflectedLight.indirectSpecular *= mix(1.0, bbAO, 0.7);');
+        // (the pale panels matt, the brackets satin, the housings glossy)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = bbA < 0.05 ? 0.34 : mix(0.5, 0.66, smoothstep(0.12, 0.28, bbA));')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normalMatrix * bbUn(texture2D(uBallN, buv).xyz * 2.0 - 1.0));')
+        .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= bbAO;\nreflectedLight.indirectSpecular *= bbAO;\nreflectedLight.directSpecular *= bbAO;');
     };
-    // (Chromebook mode: a coarser sphere, still round at any size it's seen; the panels are per pixel)
-    this.mesh = new THREE.Mesh(chromebook() ? new THREE.SphereGeometry(BALL.R, 48, 32) : new THREE.SphereGeometry(BALL.R, 96, 64), mat);
+    // (Chromebook mode: a coarser sphere, still round at any size it's seen)
+    this.mesh = new THREE.Mesh(chromebook() ? new THREE.SphereGeometry(BALL.R, 60, 40) : new THREE.SphereGeometry(BALL.R, 168, 112), mat);
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = false;
     const sm = new THREE.ShaderMaterial({
@@ -224,7 +178,7 @@ export class BallView {
     // (the quad's r0 = 0.5 is the footprint: a little wider than the ball, so it reads from the car)
     this.marker.scale.setScalar((BALL.R * 1.2) / 0.5);
     this.marker.visible = false;
-    // a soft fresnel halo that shows when it's moving fast
+    // Heatseeker's halo
     const halo = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -236,6 +190,10 @@ export class BallView {
     this.glow = new THREE.Mesh(new THREE.SphereGeometry(BALL.R * 1.07, chromebook() ? 20 : 32, chromebook() ? 14 : 24), halo);
     this.glow.renderOrder = 7;
   }
+
+  private drawn = 0;
+  /** the halo has something to show */
+  lit = true;
 
   /** the ring under the ball: call after update() each frame; show false fades it out */
   mark(show: boolean, dt: number): void {
@@ -259,12 +217,7 @@ export class BallView {
     this.heatWant = level;
   }
 
-  hit(power: number, team: number): void {
-    this.uHit.value = Math.min(1, 0.3 + power / 3000);
-    this.uCol.value.set(team === 0 ? 0x4aa0ff : team === 1 ? 0xff8a30 : 0xffffff);
-  }
-
-  update(pos: THREE.Vector3, quat: THREE.Quaternion, speed: number, dt: number): void {
+  update(pos: THREE.Vector3, quat: THREE.Quaternion, dt: number): void {
     this.mesh.position.copy(pos);
     this.mesh.quaternion.copy(quat);
     this.glow.position.copy(pos);
@@ -275,19 +228,17 @@ export class BallView {
     // (on the flat floor only: it fades out where the floor curves up into the walls)
     const edge = floorEdge(pos.x, pos.y);
     (this.shadow.material as THREE.ShaderMaterial).uniforms.uA.value = (0.45 - Math.min(0.25, h / 4000)) * edge;
-    this.uHit.value = Math.max(0, this.uHit.value - dt * 1.6);
     this.uT.value += dt;
-    this.uSpd.value += (THREE.MathUtils.smoothstep(speed, 1800, 4500) - this.uSpd.value) * Math.min(1, dt * 6);
     this.uHeatOn.value += (this.heatOnWant - this.uHeatOn.value) * Math.min(1, dt * 3);
     this.uHeat.value += (this.heatWant - this.uHeat.value) * Math.min(1, dt * 2.5);
     const hk = this.uHeatOn.value;
-    // the halo: the toucher's colour, turning to embers as it heats
-    this.uHalo.value.copy(this.uCol.value).lerp(tHalo.setRGB(1.0, 0.36 + 0.4 * this.uHeat.value, 0.08 + 0.3 * this.uHeat.value * this.uHeat.value), hk);
-    (this.glow.material as THREE.ShaderMaterial).uniforms.uK.value = Math.max(THREE.MathUtils.smoothstep(speed, 2500, 5000) * 0.9 + this.uHit.value * 0.4, hk * (0.35 + 0.65 * this.uHeat.value));
+    this.uHalo.value.setRGB(1.0, 0.36 + 0.4 * this.uHeat.value, 0.08 + 0.3 * this.uHeat.value * this.uHeat.value);
+    (this.glow.material as THREE.ShaderMaterial).uniforms.uK.value = hk * (0.35 + 0.65 * this.uHeat.value);
+    // (out, it isn't drawn at all; the first frames keep it, so its shader is ready when it's wanted)
+    if (this.drawn < 40) this.drawn++;
+    this.lit = hk > 0.004 || this.drawn < 40;
   }
 }
-
-const tHalo = new THREE.Color();
 
 /** 1 over the flat floor, fading to 0 where it curves up into a wall (the distance to the walls, read
  * halfway up, where they stand upright and the floor and the ceiling are both well away) */

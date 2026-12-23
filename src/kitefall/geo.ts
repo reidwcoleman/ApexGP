@@ -221,6 +221,20 @@ export class Geo {
     return this;
   }
   /** `small`: normals, colours and the rest in as few bytes as will do (for what there are hundreds of kinds of) */
+  /**
+   * Marks what may fade when it's right in front of the eye (a quarter on top of the layer's number; `open` in world.ts reads it): with a depth, whatever
+   * sticks out from a wall further than that; without, the whole thing, if it's thin enough for the camera to go past it
+   */
+  juts(from = 0): this {
+    const P = this.pos, n = P.length / 3;
+    if (!from) {
+      const lo = [9e9, 9e9, 9e9], hi = [-9e9, -9e9, -9e9];
+      for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) (lo[k] = Math.min(lo[k], P[i * 3 + k])), (hi[k] = Math.max(hi[k], P[i * 3 + k]));
+      if (Math.max(hi[0] - lo[0], hi[2] - lo[2]) >= 1.15 && hi[1] - lo[1] >= 0.6) return this;
+    }
+    for (let i = 0; i < n; i++) if (!from || Math.abs(P[i * 3 + 2]) > from) this.mat[i * 4] += 0.25;
+    return this;
+  }
   build(small = false): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     if (small) {

@@ -14,6 +14,8 @@ import { Bots } from './bots.ts';
 import { Fx } from './fx.ts';
 import { Sound } from './audio.ts';
 import ICONS from './icons.json';
+import { Crowd, type Stance } from './crowd.ts';
+import { Pool } from './pool.ts';
 import { hide, Hud, esc } from './hud.ts';
 import { pieceGeo } from './piecekit.ts';
 import { bushGeo, chestGeo, crateGeo, ferry, strongGeo, stuffGeo } from './lootkit.ts';
@@ -82,6 +84,8 @@ export class Game {
   private pivot = new V();
   private shake = 0;
   private hurtK = 0;
+  /** (the shield took it: the edges of the picture flash blue, not red) */
+  private hurtBlue = false;
   private stormK = 0;
   private kind: PieceKind = 'wall';
   private mat: Mat = 'wood';
@@ -146,6 +150,7 @@ export class Game {
     const w = this.w, paint = w.paint;
     this.post = new Post(this.r, w.scene, this.cam, this.lean);
     this.fx = new Fx(w.scene);
+    if (w.swift) this.crowds = new Crowd(this.cast, w.swift, w.paint, w.plain);
     this.fx.scale = this.lean ? 0.5 : 1;
     this.deb = new Debris(w.scene, paint, w.solids, this.lean);
     // (the eight everybody has come first; the sixteen to win follow while the quay is up)
@@ -199,7 +204,10 @@ export class Game {
     const one = (geo: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.Mesh(geo, m); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; g.add(o); };
     const many = (geo: THREE.BufferGeometry, m: THREE.Material) => { const q = geo.clone(), n = geo.getAttribute('position').count; void n; q.setAttribute('iTint', new THREE.InstancedBufferAttribute(new Float32Array([1, 1, 1, 0.5]), 4)); const o = new THREE.InstancedMesh(q, m, 1); o.castShadow = o.receiveShadow = true; o.frustumCulled = false; g.add(o); };
     const box = heldGeo('axe');
-    for (const m of [w.paint, w.plain, w.fresh, w.open]) one(tint(box), m), many(box, m);
+    // (each way a shape's numbers are packed is another thing for the chip to make ready: the scenery's, and what's in people's hands)
+    const packed = pieceGeo('wall', 'bwood', 'solid', 1).build(true);
+    for (const m of [w.paint, w.plain, w.fresh, w.open]) one(tint(box), m), many(box, m), many(packed, m);
+    w.swift?.rehearse(true, [w.paint, w.plain, w.fresh, w.open]);
     for (let k = 0; k < CARS.length; k++) g.add(new CarModel(k, w.paint, this.lean).root);
     for (const id of [...this.cast.ready, FIRST[0] + '~deep']) { const a = new Avatar(this.cast, id, w.paint); a.root.position.set(0, -40, 0); g.add(a.root); this.warmed.push(a); }
     this.ropeM && one((this.ropeG ??= new THREE.CylinderGeometry(0.018, 0.018, 1, 5).rotateX(Math.PI / 2).translate(0, 0, 0.5)), this.ropeM);
@@ -218,6 +226,7 @@ export class Game {
     w.update(0.016, 1, cam, new V());
     const every = () => { for (const o of [...w.effects.group.children, ...w.effects.more]) o.visible = true; };
     every();
+    const parts = Hud.rehearse();
     try { await this.post.ready(); } catch { /* compiled as it's met, then */ }
     for (let n = 0; n < 3; n++) {
       w.force = true;
@@ -227,7 +236,9 @@ export class Game {
       this.post.render(0.016);
       await new Promise((q) => setTimeout(q, 0));
     }
+    await parts;
     this.ghost.visible = this.boat.visible = false;
+    w.swift?.rehearse(false);
     w.trying = false;
     this.deb.clear();
     for (const a of this.warmed) a.dispose();
@@ -512,6 +523,7 @@ export class Game {
 
   // ------------------------------------------------------------------------------- a match
   private clearMatch() {
+    this.crowds?.begin();
     for (const o of this.bushes.values()) o.removeFromParent();
     for (const q of this.casts.values()) q.o.removeFromParent();
     for (const o of this.trapM.values()) o.removeFromParent();
@@ -587,8 +599,9 @@ export class Game {
     this.prog.add('match');
     this.prog.onDone = (t, xp) => (this.hud.errand(t, xp), this.snd.play('sweet'));
     this.won = [];
-    this.prog.onGain = (q) => { this.won.push(q); if (this.state === 'play') this.hud.prize(q.kind === 'skin' ? this.face(q.id) : '', q.tier ? `Pass tier ${q.tier}` : q.how ?? 'Found', this.nameOf(q)), this.snd.play('sweet'); };
+    this.prog.onGain = (q) => { this.won.push(q); if (this.state === 'play') this.hud.prize(q.kind === 'skin' ? this.face(q.id) : this.menu?.art(q) ?? '', q.tier ? `Pass tier ${q.tier}` : q.how ?? 'Found', this.nameOf(q)), this.snd.play('sweet'); };
     m.viewer = this.me;
+    this.crowds?.expect(m.actors.map((a) => a.skin));
     m.on = (a) => {
       this.net?.tell(a);
       this.heard(a);
@@ -630,7 +643,7 @@ export class Game {
     this.menu.show(false);
     this.hud.clear();
     this.hud.show(true);
-    this.hud.say('Choose your landing', 'Press Space to leap from the ferry');
+    this.hud.say('Choose your landing', 'Press Space to leap from the ferry', true);
     this.snd.music('play');
     this.snd.play('horn');
     this.camP.set(f.x0, f.y, f.z0);
@@ -709,15 +722,27 @@ export class Game {
     this.shake = Math.min(1, this.shake + k * (big ? 0.11 : 0.06));
   }
   // ------------------------------------------------------------------------------- what happened, seen and heard
+  /** somebody's shot went close by: the marker points to where it came from, before one that doesn't */
+  private missed(a: Extract<Act, { t: 'shot' }>) {
+    const m = this.m!, me = this.me!, by = m.byId.get(a.by);
+    if (!by || by === me || !me.alive || me.air || m.friends(by, me)) return;
+    const px = me.b.x - a.x, py = me.eye - 0.4 - a.y, pz = me.b.z - a.z;
+    for (let i = 0; i < a.e.length; i += 4) {
+      const dx = a.e[i] - a.x, dy = a.e[i + 1] - a.y, dz = a.e[i + 2] - a.z, l = dx * dx + dy * dy + dz * dz || 1, u = clamp((px * dx + py * dy + pz * dz) / l);
+      if ((px - dx * u) ** 2 + (py - dy * u) ** 2 + (pz - dz * u) ** 2 < 12) return this.hud.struck(by.id, a.x, a.z, 'near', 0);
+    }
+  }
   private heard(a: Act) {
     const m = this.m!, me = this.me!, fx = this.fx, S = this.snd;
     const near = (x: number, z: number, d: number) => (x - this.cam.position.x) ** 2 + (z - this.cam.position.z) ** 2 < d * d;
     switch (a.t) {
       case 'shot': {
         const by = m.byId.get(a.by), W = WEAPONS[a.w], av = this.av.get(a.by);
+        if (by === me) this.hud.calm();
         S.play(a.w, a.by === me.id ? null : [a.x, a.y, a.z]);
         av?.fire(W.kind === 'shotgun' || W.kind === 'sniper' ? 1.3 : 0.6);
-        if (!near(a.x, a.z, 240)) break;
+        this.missed(a);
+        if (!near(a.x, a.z, 460)) break;
         let x = a.x, y = a.y, z = a.z;
         if (av && av.gun.visible) (x = av.muzzle.x), (y = av.muzzle.y), (z = av.muzzle.z);
         fx.muzzle(x, y, z, W.kind === 'shotgun' || W.kind === 'sniper' ? 1.5 : W.kind === 'smg' ? 0.75 : 1);
@@ -746,7 +771,7 @@ export class Game {
         S.play(q.kind, mine ? null : [q.x, q.y, q.z]);
         av?.fire(W.kick > 2 ? 1.4 : 0.8);
         if (mine) this.jolt(W);
-        if (!near(q.x, q.z, 260) || W.quiet) break;
+        if (!near(q.x, q.z, 460) || W.quiet) break;
         const v = Math.hypot(q.vx, q.vy, q.vz) || 1, dx = q.vx / v, dy = q.vy / v, dz = q.vz / v;
         let x = q.x, y = q.y, z = q.z;
         if (av && av.gun.visible && !(mine && this.scopeK > 0)) (x = av.muzzle.x), (y = av.muzzle.y), (z = av.muzzle.z);
@@ -777,11 +802,13 @@ export class Game {
         this.hurts.set(v.id, { t: Math.min(1, 0.35 + a.d / 60), a: from ? Math.atan2(from.b.x - v.b.x, from.b.z - v.b.z) : 0 });
         if (v === me) {
           this.hurtK = Math.min(1, this.hurtK + a.d / 45);
+          this.hurtBlue = a.sh > 0;
           S.play('hurt');
           if (a.broke) S.play('broke');
           this.shake = Math.min(1, this.shake + a.d / 120);
           const by = m.byId.get(a.by);
-          if (by && by !== me) this.hud.struck(Math.atan2(by.b.x - me.b.x, by.b.z - me.b.z));
+          this.hud.calm();
+          if (by && by !== me) this.hud.struck(by.id, by.b.x, by.b.z, a.sh > 0 ? 'sh' : 'hp', a.d);
         }
         break;
       }
@@ -981,6 +1008,7 @@ export class Game {
     this.fx.burst(12, () => ({ x: p.x + (Math.random() - 0.5) * 3, y: p.y + 3 + Math.random() * 3, z: p.z + (Math.random() - 0.5) * 3, vx: (Math.random() - 0.5) * 2, vy: Math.random(), vz: (Math.random() - 0.5) * 2, life: 1.6, s0: 0.09, s1: 0.06, kind: 7, r: 0.5, g: 0.5, b: 0.12, grav: 2.4, drag: 1.6, vr: 5 }));
   }
   private stepped(a: Actor, k: string, v: number) {
+    if (k === 'leap' && a === this.me) this.hud.calm();
     if (k === 'slide' && a === this.me) this.prog.add('slide');
     if (k === 'rail') { this.snd.play('metal', a === this.me ? null : [a.b.x, a.b.y, a.b.z]); this.prog.add('rope'); return; }
     if (k === 'boing') {
@@ -1665,7 +1693,7 @@ export class Game {
     if (!p || this.been.has(p.id)) return;
     this.been.add(p.id);
     const n = this.prog.reach(p.id);
-    this.hud.say(p.name, n ? `New place: ${n} of ${POIS.length} found, +${DISCOVER}` : '');
+    this.hud.say(p.name, n ? `New place: ${n} of ${POIS.length} found, +${DISCOVER}` : '', true);
     if (n) this.snd.play('sweet');
   }
 
@@ -1687,6 +1715,7 @@ export class Game {
     rc[1] *= 1 - k;
     const W = WEAPONS[who.held], aim = who.aim && !!W && who === me && !who.build, long = W?.kind === 'sniper';
     this.cz = damp(this.cz, aim ? 1 : 0, 15, dt);
+    if (aim) this.hud.calm();
     const air = who.air, want = 66 / (aim ? (long ? 1.45 : W.zoom) : 1) + (air === 1 ? 12 : 0) + (boat ? Math.min(13, sp * 0.5) : sp > 7.4 && !air ? 5 : 0);
     // a long gun: up to the cheek, then the eye goes to the glass, and the dark of the tube hides the jump
     const glass = aim && long && me.alive && this.cz > 0.6 && !dead, was = this.scopeK > 0;
@@ -1717,22 +1746,10 @@ export class Game {
       p.addScaledVector(r, side).addScaledVector(up, rise).addScaledVector(f, -back);
       this.boomL = back;
     } else {
-      // indoors or out, standing, running or turning, the camera keeps the same place behind the shoulder. What comes between is cut away (below)
-      const wall = S.sweep(p.x, p.y, p.z, r.x, r.y, r.z, side, 0.1, slim);
-      // only with the shoulder itself against a wall for a while does it slip in behind the head, or the sights would be buried in it
-      this.leanT = wall < side - 0.02 ? this.leanT + dt : 0;
-      this.sideL = this.popOut ? side : damp(this.sideL, this.leanT > (aim ? 0.05 : 0.3) ? Math.max(0.12, wall - 0.05) : side, aim ? 12 : 5, dt);
-      p.addScaledVector(r, this.sideL).addScaledVector(up, rise);
-      // (looking up, it comes no lower than the ground they stand on, and never under a hillside)
-      let L = back;
-      const foot = this.pivot.y - low + 0.24;
-      if (f.y > 0.01 && !air && p.y - f.y * L < foot) L = Math.max(0.6, (p.y - foot) / f.y);
-      for (let n = 0; n < 14 && L > 0.6 && S.isl.heightAt(p.x - f.x * L, p.z - f.z * L) + 0.24 > p.y - f.y * L; n++) L -= 0.2;
-      this.boomL = this.popOut || Math.abs(L - this.boomL) < 0.01 ? L : damp(this.boomL, L, L < this.boomL ? 30 : 9, dt);
-      this.popOut = false;
-      p.addScaledVector(f, -this.boomL);
+      (this.ahead.x = b.vx), (this.ahead.z = b.vz);
+      this.boom(p, f, r, back, side, rise, low, air > 0, aim, dt);
     }
-    this.open(p, f, r, up, scoped || air === 3, dt);
+    this.slips(p, scoped || air > 0, dt);
     this.cam.near = scoped ? 0.07 : 0.1;
     this.camP.copy(p);
     this.shake = damp(this.shake, 0, 7, dt);
@@ -1749,7 +1766,7 @@ export class Game {
     }
     this.cam.updateProjectionMatrix();
     this.cam.updateMatrixWorld();
-    this.hideMe = scoped || (!air && p.distanceTo(this.pivot) < 0.5);
+    this.hideMe = scoped || (!air && p.distanceTo(this.pivot) < 0.72);
     this.nearMe = p.distanceTo(this.pivot);
     // the crosshair opens with the spread, and reddens on somebody
     const spr = m.spreadOf(me), pxr = ((spr * Math.PI) / 180 / ((this.fov * Math.PI) / 360)) * innerHeight * 0.5;
@@ -1773,73 +1790,99 @@ export class Game {
     this.lagY = damp(this.lagY, clamp(vp * 3.2, -3, 3), 12, dt);
     this.hud.scope(me.alive && scoped ? this.scopeK : 0, scoped ? { id: W.id, zoom: W.zoom, speed: W.speed ?? 0, fov: 66 / W.zoom, far, foe, x: this.lagX, y: this.lagY + this.punch * 60 } : null);
   }
-  /** (for the tests) what is cut away just now */
-  get cuts() { return { x: U.uCutX.value, z: U.uCutZ.value, y: U.uCutY.value, k: U.uCutK.value, near: U.uCutNear.value }; }
-  /** find what has come between the eye and its owner, and have it not drawn: each wall by the side of it they're on, a ceiling from its underside up */
-  private open(p: THREE.Vector3, f: THREE.Vector3, r: THREE.Vector3, up: THREE.Vector3, never: boolean, dt: number) {
-    const S = this.w.solids, q = this.pivot, K = U.uCutK.value, X = U.uCutX.value, Z = U.uCutZ.value, Y = U.uCutY.value, now = this.t, L = this.boomL;
-    if (!never) {
-      // from the head, the hip, either arm and the line of the sights, back to the eye
-      for (const [a, h, o] of [[0, 0, 0], [0, -0.85, 0], [-0.42, -0.4, 0], [0.42, -0.4, 0], [this.sideL, 0, 1], [this.sideL * 0.5, 0.25, 0]]) {
-        let x = q.x + r.x * a, y = q.y + h, z = q.z + r.z * a;
-        const ex = o ? p.x + f.x * 0.1 : p.x, ey = o ? p.y + f.y * 0.1 : p.y, ez = o ? p.z + f.z * 0.1 : p.z;
-        for (let n = 0; n < 4; n++) {
-          const dx = ex - x, dy = ey - y, dz = ez - z, l = Math.hypot(dx, dy, dz);
-          if (l < 0.05) break;
-          const c = S.ray(x, y, z, dx / l, dy / l, dz / l, l, slim, false);
-          if (!c) break;
-          const nx = Math.abs(c.nx), nz = Math.abs(c.nz);
-          if (c.ny < -0.5 || (c.ny > 0.05 && c.ny < 0.98 && c.y > q.y)) (this.cutAt[1] = this.cutT[1] > now - 0.2 ? Math.min(this.cutAt[1], c.y - 0.1) : c.y - 0.1), (this.cutT[1] = now);
-          else if (c.ny > 0.05 && c.ny < 0.98) {
-            // a flight of stairs behind them, looked up past: opened like a wall, square across the way to the eye
-            const i = Math.abs(dx) > Math.abs(dz) ? 0 : 2, sd = (i ? dz : dx) > 0 ? 1 : -1, was = this.cutT[i] > now - 0.2 && this.cutSide[i >> 1] === sd, v = (i ? c.z : c.x) - sd * 0.27;
-            this.cutAt[i] = was ? (sd > 0 ? Math.min(this.cutAt[i], v) : Math.max(this.cutAt[i], v)) : v;
-            this.cutSide[i >> 1] = sd;
-            this.cutT[i] = now;
-          } else if (c.ny < 0.5) {
-            const i = nx > nz ? 0 : 2, at = i ? c.z : c.x, sd = (i ? c.nz : c.nx) > 0 ? -1 : 1, was = this.cutT[i] > now - 0.2 && this.cutSide[i >> 1] === sd, v = at - sd * 0.27;
-            this.cutAt[i] = was ? (sd > 0 ? Math.min(this.cutAt[i], v) : Math.max(this.cutAt[i], v)) : v;
-            this.cutSide[i >> 1] = sd;
-            this.cutT[i] = now;
-          }
-          (x = c.x + (dx / l) * 0.03), (y = c.y + (dy / l) * 0.03), (z = c.z + (dz / l) * 0.03);
-        }
+  /**
+   * Where the eye stands: behind the shoulder, and always in the same room as its owner. A building is never opened up to make space; the eye comes
+   * nearer instead, and does it so that it's hardly noticed. It feels to either side for walls it's about to be turned into, and starts early; before
+   * a doorway or in a corridor it slips in behind the head, where there's most room; and it comes in quickly, but goes out again slowly.
+   */
+  private boom(p: THREE.Vector3, f: THREE.Vector3, r: THREE.Vector3, back: number, side: number, rise: number, low: number, air: boolean, aim: boolean, dt: number) {
+    const S = this.w.solids, q = this.pivot, R = 0.2, now = this.popOut;
+    const lid = S.ray(q.x, q.y, q.z, 0, 1, 0, rise + R, slim, false), hi = lid ? Math.max(0, lid.t - R) : rise;
+    this.riseL = now ? hi : Math.min(hi, damp(this.riseL, hi, 8, dt));
+    const y = q.y + this.riseL, wall = S.sweep(q.x, y, q.z, r.x, r.y, r.z, side + 0.12, R, slim) - 0.12;
+    // how fast they're turning and going: the eye is moved for the walls that will be there, not only for those that are
+    const w = clamp(angDiff(this.yaw, this.seenYaw) / Math.max(dt, 0.004), -9, 9), b = this.ahead;
+    this.seenYaw = this.yaw;
+    this.spin = now ? 0 : damp(this.spin, w, 24, dt);
+    // the room there is behind a place so far out from the head, some way on from here, looking so far round
+    const room = (o: number, a: number, mx = 0, mz = 0, my = 0) => {
+      const c = Math.cos(a), n = Math.sin(a), sx = r.x * c + r.z * n, sz = r.z * c - r.x * n;
+      let l = back;
+      // (it has a width: either side of it has to pass; and going downstairs, so does the top)
+      for (const e of my < -0.08 ? [-0.17, 0.17, 0] : [-0.17, 0.17]) { const h = S.ray(q.x + mx + sx * (o + e), y + my + (e ? 0 : 0.17), q.z + mz + sz * (o + e), -(f.x * c + f.z * n), -f.y, -(f.z * c - f.x * n), l + R, slim); if (h) l = Math.max(0, Math.min(l, h.t - R)); }
+      return l;
+    };
+    // the next third of a second: which way they'll be facing, where they'll be, and how far out from the head there's room to the side
+    const T: [number, number, number, number, number, number][] = [[0, 0, 0, 0, Math.min(side, wall), 0]], feet = q.y - low;
+    let cap = T[0][4];
+    if (!air) for (const t of [0.025, 0.07, 0.14, 0.24, 0.36]) {
+      const a = this.spin * t, c = Math.cos(a), n = Math.sin(a), mx = b.x * t, mz = b.z * t, ml = Math.hypot(mx, mz);
+      // (they won't be going through walls)
+      if (ml > 0.05 && S.ray(q.x, y, q.z, mx / ml, 0, mz / ml, ml + 0.3, slim, false)) break;
+      const fl = ml > 0.05 ? S.floorAt(q.x + mx, q.z + mz, feet + 0.7).y - feet : 0, my = fl > -2 ? fl : 0;
+      const h = S.ray(q.x + mx, y + my, q.z + mz, r.x * c + r.z * n, 0, r.z * c - r.x * n, side + 0.32, slim), o = Math.max(0, Math.min(side, h ? h.t - 0.32 : side));
+      cap = Math.min(cap, o + t * 2.6);
+      T.push([t, a, mx, mz, o, my]);
+    }
+    // how far back it could be now, and still be in time for all of that, standing so far out by then
+    const worth = (at: (t: number) => number) => { let l = back; for (const [t, a, mx, mz, o, my] of T) { if (l <= t * 5) break; l = Math.min(l, room(Math.min(o, at(t)), a, mx, mz, my) + t * 5); } return l; };
+    let pick = cap, best = worth(() => pick);
+    if (best < back - 0.05) {
+      let top = best - (side - pick) * 0.8 + (this.pickL === 1 ? 0.2 : 0), was = 1;
+      for (const k of [0.66, 0.33, 0, -0.35]) {
+        const o = Math.min(side * k, cap), l = worth(() => o), v = l - (side - o) * 0.8 + (this.pickL === k ? 0.2 : 0);
+        if (v > top) (top = v), (pick = o), (was = k);
       }
-    }
-    // a trunk or a post in the way: whatever's that near the eye goes, and no more
-    let close = 0;
-    if (!never) for (const [h, o] of [[0, 0], [-0.7, 0], [0, 1]]) {
-      const x = q.x + (o ? r.x * this.sideL : 0), y = q.y + h, z = q.z + (o ? r.z * this.sideL : 0), dx = p.x - x, dy = p.y - y, dz = p.z - z, l = Math.hypot(dx, dy, dz);
-      if (l < 0.3) continue;
-      const c = S.ray(x, y, z, dx / l, dy / l, dz / l, l + 0.35, (s) => !slim(s) || !!s.door, false);
-      if (c) close = Math.max(close, Math.min(l - 0.55, l - c.t + 0.45));
-    }
-    U.uCutNear.value = close > U.uCutNear.value ? Math.min(close, U.uCutNear.value + dt * 26) : Math.max(close, U.uCutNear.value - dt * 14);
-    // (the eye went out through a wall and stands higher than the ceiling: then that's in the way too, whether or not a line to it is)
-    const lid = !never && !this.me!.air && (K.x + K.z > 0 || now - Math.max(this.cutT[0], this.cutT[2]) < 0.16) ? S.ray(q.x, q.y, q.z, 0, 1, 0, 3.6, slim, false) : null;
-    if (lid && p.y > lid.y - 0.1) (this.cutAt[1] = lid.y - 0.1), (this.cutT[1] = now);
-    const e = [K.x, K.y, K.z].map((k, i) => clamp(k + dt * (!never && now - this.cutT[i] < 0.16 ? 1 / 0.09 : -1 / 0.16), 0, 1));
-    K.set(e[0], e[1], e[2]);
-    // (never so far that it takes the wall from behind them: they always stand inside what's kept)
-    const m = 0.2;
-    X.set(this.cutSide[0] < 0 ? Math.min(this.cutAt[0], q.x - m) : -1e6, this.cutSide[0] > 0 ? Math.max(this.cutAt[0], q.x + m) : 1e6);
-    Z.set(this.cutSide[1] < 0 ? Math.min(this.cutAt[2], q.z - m) : -1e6, this.cutSide[1] > 0 ? Math.max(this.cutAt[2], q.z + m) : 1e6);
-    // (the storey above keeps its own walls: only the one they're on is opened)
-    Y.set(q.y - 1.45, Math.max(this.cutAt[1], q.y + 0.25), L + 4.2, e[1] > 0 || !lid ? 1e6 : lid.y + 0.12);
-    this.w.part(e[0] + e[1] + e[2] > 0.001 || U.uCutNear.value > 0.01);
-    void up;
+      this.pickL = was;
+      const from = this.sideL, to = pick;
+      best = worth((t) => to + (from - to) * Math.exp(-14 * t));
+    } else this.pickL = 1;
+    const soon = best;
+    this.sideL = now ? pick : Math.min(Math.max(wall, 0), damp(this.sideL, pick, aim || pick < this.sideL ? 14 : 5, dt));
+    p.set(q.x + r.x * this.sideL, y, q.z + r.z * this.sideL);
+    // no further than there's room for; no lower than the ground they stand on
+    let hard = S.sweep(p.x, p.y, p.z, -f.x, -f.y, -f.z, back, 0.14, slim);
+    const foot = q.y - low + 0.24;
+    if (f.y > 0.01 && !air && p.y - f.y * hard < foot) hard = Math.min(hard, Math.max(0.6, (p.y - foot) / f.y));
+    const L = Math.min(hard, soon);
+    if (L < this.boomL - 0.02) this.easeT = 0.16; else this.easeT -= dt;
+    if (now) this.boomL = L;
+    else if (L < this.boomL) this.boomL = damp(this.boomL, L, 26, dt);
+    else if (this.easeT <= 0) this.boomL = damp(this.boomL, L, aim ? 8 : 3.6, dt);
+    this.boomL = Math.max(0.2, Math.min(this.boomL, hard));
+    this.popOut = false;
+    p.addScaledVector(f, -this.boomL);
   }
+  private riseL = 0.3;
   private scopeK = 0;
+  private pickL = 1;
+  private spin = 0;
+  private seenYaw = 0;
+  /** the way they're going, for the camera */
+  private ahead = { x: 0, z: 0 };
+  private easeT = 0;
+  /** a post, a lamp or a sapling isn't worth coming nearer for: whatever's as thin as that and right in the way fades instead */
+  private slips(p: THREE.Vector3, never: boolean, dt: number) {
+    const S = this.w.solids, q = this.pivot, dx = p.x - q.x, dy = p.y - q.y, dz = p.z - q.z, l = Math.hypot(dx, dy, dz);
+    let close = 0;
+    if (!never && l > 0.5) {
+      const c = S.ray(q.x, q.y, q.z, dx / l, dy / l, dz / l, l + 0.3, (s) => !slim(s) || !!s.door, false);
+      if (c) close = Math.min(l - 0.5, l - c.t + 0.45);
+    }
+    const N = U.uCutNear;
+    N.value = close > N.value ? Math.min(close, N.value + dt * 26) : Math.max(close, N.value - dt * 14);
+    U.uCutDir.value.set(q.x - p.x, q.y - p.y, q.z - p.z).normalize();
+    // (only with something that near is anything drawn the dearer way)
+    let by = N.value > 0.01;
+    if (!never && !by) S.near(p.x, p.z, 1.3, (s) => { if (s.ref && p.x > s.x0 - 1.3 && p.x < s.x1 + 1.3 && p.z > s.z0 - 1.3 && p.z < s.z1 + 1.3 && p.y > s.y0 - 1 && p.y < s.y1 + 1) by = true; });
+    this.w.part(by);
+  }
   private popOut = false;
   /** (for the tests) how far the grass is laid flat */
   clearR = 0;
   private boomL = 3.2;
   private sideL = 0.9;
-  private leanT = 0;
   /** what's cut away: a wall to one side in x, one in z, a ceiling; how far gone, and since when it's been in the way */
-  private cutAt = [0, 0, 0];
-  private cutSide = [0, 0];
-  private cutT = [-9, -9, -9];
   private punch = 0;
   private punchV = 0;
   private lagX = 0;
@@ -1851,6 +1894,15 @@ export class Game {
 
   // ------------------------------------------------------------------------------- everybody, drawn
   private beat = 0;
+  private crowds: Crowd | null = null;
+  /** somebody too far down the line for a body of their own */
+  private asCrowd(a: Actor) {
+    const C = this.crowds, m = this.m!, b = a.b;
+    if (!C) return;
+    const car = a.ride ? m.aboard(a) : null, ahead = car ? this.lead(car) : a.bot && a.mine ? Math.min(m.t - a.at, 0.2) : 0, go = car?.b ?? b, sp = Math.hypot(b.vx, b.vz), roof = !!car && !!carOf(car).roof && a.seat < 2;
+    const s: Stance = a.down ? 'down' : a.ride ? 'sit' : a.air === 1 ? 'dive' : a.air === 2 ? 'kite' : !b.ground && !a.swim && !a.rope && !a.rail ? 'jump' : a.crouch || a.slide > 0 ? 'crouch' : sp > 1.2 ? (('run' + (Math.floor(m.t * sp * 0.98 + a.id * 1.7) & 3)) as Stance) : a.aim ? 'aim' : 'stand';
+    C.draw(a.skin, s, b.x + go.vx * ahead, b.y + (b.ground || a.ride ? 0 : b.vy * ahead), b.z + go.vz * ahead, car ? car.yaw : sp > 4 && !a.aim && !a.air ? Math.atan2(b.vx, b.vz) : a.yaw, roof ? 0.8 : 1, a.build ? 'plan' : a.held, a.slot?.tier ?? 0, KITES[a.kite % KITES.length].c);
+  }
   /** somebody's body, made once and kept while they live */
   private body(a: Actor): Avatar {
     const av = new Avatar(this.cast, a.skin, this.w.paint, KITES[a.kite % KITES.length].c);
@@ -1865,18 +1917,22 @@ export class Game {
     };
     this.w.scene.add(av.root);
     this.av.set(a.id, av);
+    // (not seen yet: so it's posed in the very picture it first shows in)
+    if (a !== this.me) (av.root.visible = false), (av.idle = true);
     return av;
   }
   private people(dt: number) {
-    const m = this.m!, c = this.cam.position, lim = (this.lean ? 9 : 22) - this.w.thrift * (this.lean ? 1 : 5), list: { a: Actor; d: number }[] = [];
+    const m = this.m!, c = this.cam.position, lim = this.lean ? 9 - this.w.thrift : 200, list: { a: Actor; d: number }[] = [];
     this.beat++;
     const ff = new V();
     this.cam.getWorldDirection(ff);
-    const zoom = 66 / this.fov;
+    // everybody in sight is drawn, however far, if they're near enough to shoot or be shot at: the nearest few with all their bones, and (in the lighter
+    // mode) the rest as crowd.ts has them. Anyone outside the picture takes up nobody's place
+    const zoom = 66 / this.fov, wide = Math.cos(Math.min(1.5, Math.atan(Math.tan((this.cam.fov * Math.PI) / 360) * Math.hypot(1, this.cam.aspect)) + 0.12));
     for (const a of m.actors) {
       if (!a.alive || a.air === 3) continue;
       const dx = a.b.x - c.x, dy = a.b.y - c.y, dz = a.b.z - c.z, d = Math.hypot(dx, dy, dz), ahead = dx * ff.x + dy * ff.y + dz * ff.z;
-      if (a !== this.me && (d > (a.air ? 420 : 210) * Math.max(1, zoom * 0.7) || (ahead < -3 && d > 9))) continue;
+      if (a !== this.me && (d > 440 * Math.max(1, zoom * 0.7) || (d > (this.lean ? 9 : 60) && ahead < d * wide - 2) || (ahead < -3 && d > 9))) continue;
       list.push({ a, d: a === this.me ? -1 : d / zoom });
     }
     list.sort((x, y) => x.d - y.d);
@@ -1886,23 +1942,25 @@ export class Game {
       if (a?.alive) {
         // just out of view: keep the body for when they come back, unmoving (making one takes a slow machine most of a picture's time)
         av.root.visible = false;
+        av.idle = true;
         continue;
       }
       av.dispose();
       this.av.delete(id);
     }
     let made = 0, posed = 0;
+    this.crowds?.begin();
     // on the ferry there's time to spare: everybody's is made then, one every few pictures, so none need be in the thick of it
-    if (this.w.swift) this.w.swift.ahead = this.me?.air ? 4 : 1;
-    if (this.me?.air && this.beat % 6 === 0) { const a = m.actors.find((q) => q.alive && !this.av.has(q.id)); if (a) made++, (this.body(a).root.visible = false); }
     for (const { a, d } of list.slice(0, lim)) {
       let av = this.av.get(a.id);
       if (!av) {
         // (one new body in a picture, and then a breath: whoever's nearest first)
-        if (a !== this.me && (made || this.beat - this.madeAt < 3)) continue;
+        if (a !== this.me && (made || this.beat - this.madeAt < (this.lean ? 3 : 1))) { this.asCrowd(a); continue; }
         made++, (this.madeAt = this.beat);
         av = this.body(a);
       }
+      // (somebody who's just come into view is posed there and then: how they stood when last seen won't do)
+      const back = av.idle && !av.root.visible && a !== this.me;
       av.root.visible = a !== this.me || !this.hideMe;
       av.setLod(d < 11 ? 0 : d < 34 ? 1 : 2);
       // the further off, the fewer times a second their limbs are worked out
@@ -1912,7 +1970,7 @@ export class Game {
       const car = a.ride ? m.aboard(a) : null, ahead = car ? this.lead(car) : a.bot && a.mine ? Math.min(m.t - a.at, 0.2) : 0, go = car?.b ?? a.b, gx = a.b.x + go.vx * ahead, gz = a.b.z + go.vz * ahead, gy = a.b.y + (a.b.ground ? 0 : a.b.vy * ahead);
       // (nor do more than a couple change their pose in any one picture, on a slow machine: whoever's turn it was has the next)
       const turn = !((this.beat + a.id) % every) || av.owed > (every + 1) / 50;
-      if (every > 1 && (!turn || (this.lean && posed > 1 && av.owed < 0.2)) && !this.hurts.has(a.id) && !a.ride) { av.idle = true; av.glide(gx, damp(av.root.position.y, gy, 18, dt), gz); continue; }
+      if (every > 1 && !back && (!turn || (this.lean && posed > 1 && av.owed < 0.2)) && !this.hurts.has(a.id) && !a.ride) { av.idle = true; av.glide(gx, damp(av.root.position.y, gy, 18, dt), gz); continue; }
       av.idle = false;
       if (a !== this.me) posed++;
       const step = av.owed;
@@ -1940,6 +1998,7 @@ export class Game {
       const tr = a.air && a.air !== 3 ? TRAILS[this.trails.get(a.id) ?? (a.bot ? (a.id * 7) % 11 : 0)] : null;
       if (tr?.c.length && d < 160) for (const sd of [-0.5, 0.5]) { const c2 = tr.c[Math.floor(Math.random() * tr.c.length)]; this.fx.add({ x: b.x + Math.cos(a.yaw) * sd, y: b.y + 0.4, z: b.z - Math.sin(a.yaw) * sd, vx: (Math.random() - 0.5) * 0.6, vy: 0.4, vz: (Math.random() - 0.5) * 0.6, life: 0.9 + Math.random() * 0.5, s0: 0.14, s1: 0.02, kind: 1, r: c2[0], g: c2[1], b: c2[2], drag: 1 }); }
     }
+    if (this.crowds) for (let k = lim; k < list.length; k++) this.asCrowd(list[k].a);
     // those on their way home: hauled up by their kites
     for (const g of this.gone) {
       g.t += dt;
@@ -2158,7 +2217,7 @@ export class Game {
         if (s.kind === 'longsight' && go > 0.2 && !(s.by === this.me!.id && s.t * v < 45)) fx.add({ x: s.x - dx * go * 0.5, y: s.y - dy * go * 0.5, z: s.z - dz * go * 0.5, lx: dx * go * 1.15, ly: dy * go * 1.15, lz: dz * go * 1.15, vy: 0.12, life: 0.75, s0: 0.035, s1: 0.0, kind: 3, r: 0.55, g: 0.62, b: 0.7, a: 0.55 });
         // and one that only just misses is heard
         const me = this.me!;
-        if (s.by !== me.id && !this.whizzed.has(s)) { const px = me.b.x - s.x, py = me.eye - s.y, pz = me.b.z - s.z, al = px * dx + py * dy + pz * dz; if (al < 0 && al > -v * dt - 3 && Math.hypot(px - dx * al, py - dy * al, pz - dz * al) < 5) this.whizzed.add(s), this.snd.play('whiz'); }
+        if (s.by !== me.id && !this.whizzed.has(s)) { const px = me.b.x - s.x, py = me.eye - s.y, pz = me.b.z - s.z, al = px * dx + py * dy + pz * dz; if (al < 0 && al > -v * dt - 3 && Math.hypot(px - dx * al, py - dy * al, pz - dz * al) < 5) { this.whizzed.add(s), this.snd.play('whiz'); const q = m.byId.get(s.by); if (q && !m.friends(q, me)) this.hud.struck(q.id, q.b.x, q.b.z, 'near', 0); } }
       } else fx.now({ x: s.x, y: s.y, z: s.z, s0: 0.5, kind: 5, r: k === 'jar' ? 1.6 : 0.4, g: k === 'jar' ? 1 : 1.2, b: k === 'jar' ? 0.3 : 1.4 });
     });
     for (let n = m.shells.length; n < this.shellM.length; n++) this.shellM[n].visible = false;
@@ -2260,8 +2319,27 @@ export class Game {
     this.chores.push(() => (this.strong ??= strongGeo()), () => (this.crate ??= crateGeo()), () => (this.sup ??= kiteGeo(0xf2b63a, 0xf4ead2)), () => (this.bushG ??= bushGeo()));
     this.chores.reverse();
   }
+  private rest = 0;
+  private spareAt = 0;
+  /**
+   * One queue for everything that's better made before it's wanted, and one thing from it in a picture, never two: on the quay and on the way down
+   * there's time to spare, on the ground it only finishes what was left. The nearer a picture is to full, the longer between one and the next
+   */
+  private spare() {
+    if (!this.crowds) Pool.hush();
+    const quay = this.state === 'menu', up = quay || !!this.me?.air, busy = this.work > (this.lean ? 9 : 11);
+    if (this.w.swift) this.w.swift.ahead = up ? 3 : 1;
+    if (++this.rest < (up ? (busy ? 4 : quay ? 3 : 1) : 12)) return;
+    this.rest = 0;
+    const m = this.m;
+    // (bodies first: they're wanted soonest)
+    if (!quay && m && up) { const a = m.actors.find((q) => q.alive && !this.av.has(q.id)); if (a) return void this.body(a); }
+    if (up && this.chores.length) return this.chores.pop()!();
+    if (this.crowds) { if (quay && this.spareAt !== this.cast.ready.length) (this.spareAt = this.cast.ready.length), this.crowds.expect(this.cast.ready); this.crowds.work(); return; }
+    this.w.prime();
+  }
   private turnOver(dt: number) {
-    if (this.chores.length && (this.state === 'menu' || this.me?.air) && ++this.wait % 5 === 0) this.chores.pop()!();
+    this.spare();
     if (this.toDraw.size) {
       // while the quay is up; after that, only what somebody has just picked up
       const k = this.state === 'menu' ? (++this.wait & 1 ? this.toDraw.keys().next().value : undefined) : [...this.hud.want].find((q) => this.toDraw.has(q));
@@ -2281,7 +2359,7 @@ export class Game {
     this.hits.clear();
     if (!this.noDraw) {
       this.r.info.reset();
-      this.post.set(this.hurtK, this.stormK, this.me && this.state !== 'menu' ? (this.me.alive ? clamp(1 - this.me.hp / 30) * 0.5 : 0) : 0);
+      this.post.set(this.hurtBlue ? -this.hurtK * 0.8 : this.hurtK, this.stormK, this.me && this.state !== 'menu' ? (this.me.alive ? clamp(1 - this.me.hp / 30) * 0.5 : 0) : 0);
       const t1 = performance.now();
       this.timing(() => this.post.render(dt));
       this.drew = performance.now() - t1;
@@ -2319,7 +2397,7 @@ export class Game {
     this.hud.frame(dt, (x, y, q) => {
       p.set(x, y, q).project(this.cam);
       return [(p.x * 0.5 + 0.5) * W, (-p.y * 0.5 + 0.5) * Hh, p.z];
-    }, this.yaw);
+    }, this.yaw, watched.b.x, watched.b.z);
     this.labels(m, me, watched);
     this.hud.vitals(watched, m);
     this.hud.pockets(watched, this.mat, m.bare);

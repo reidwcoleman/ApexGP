@@ -4,7 +4,7 @@ import { V3 } from './math.ts';
  * RocketSim (github.com/ZealanL/RocketSim, MIT; the Rust 0.4 line), compiled to WebAssembly: the real
  * game's car, ball and arena physics, checked bit for bit against recordings of the real game.
  * src/boost/sim/rs holds the build (rs.wasm, from tools/rocketsim/rsjs via tools/rocketsim/build.sh) and
- * arena.bin, the arena's collision meshes from tools/boost_rsmesh.mjs. tools/boost/rlcheck.mjs replays
+ * arena.bin, the arena's collision meshes from tools/boost/arenamesh.py. tools/boost/rlcheck.mjs replays
  * recorded matches through it.
  *
  * RocketSim's world is the mirror image of ours (its y is the car's right, ours its left), so

@@ -1385,6 +1385,17 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
     making up its mind. Never write to the page each frame what it already says (`hide()` in `hud.ts`): it restyles everything.
   - `node tools/kitefall/slow.mjs [url] [times slower] [folder] [places]` plays in five places at 6x slower, and corrects for whatever else the
     computer is doing; `node tools/kitefall/cost.mjs 5292,5291` compares two dev servers in processor time.
+  - Everybody in sight is drawn, out to 440 m (further through a scope): the nearest few have bones, the rest are `crowd.ts`, each skin caught in a
+    dozen attitudes and drawn with the scenery. `node tools/kitefall/seen.mjs` stands people in the open and fails if one isn't drawn, and
+    checks the shot marker (`struck()` in `hud.ts`: red hurt, blue shield, outline a near miss) from every side.
+  - Whatever the browser or the chip has to make ready the first time it's drawn is drawn once behind the loading screen: `Hud.rehearse()` (a copy of
+    the whole HUD at 2% opacity, thrown away) and `Swift.rehearse()`. A new HUD part or a new way of packing a shape belongs in there, or it stalls
+    the first match. Everything else that can be made early goes through one queue, `spare()` in `game.ts`, one thing in a picture.
+  - The camera (`boom()` in `game.ts`) is always in the same room as its owner, and nothing solid is ever cut away or hidden for it (an earlier version
+    kept its distance and opened the walls: porches hung in the sky). It plans a third of a second ahead from how fast you turn and run, slips in
+    behind the head at doorways, comes in quickly and goes out slowly. What sticks out from a wall or is thin (`Geo.juts()`) fades right in front of
+    the eye; walls never do. `tools/kitefall/camera.mjs` checks it in every kind of room, but look at pictures too: numbers passed the version that looked broken.
+  - Under a house its own floor decides the ground (`applyPads()` in `island.ts`), then its doorstep, then the neighbours.
   - Pictures of the weapons and supplies come packed (`icons.webp`, `icons_lean.webp`): run `node tools/kitefall/icons.mjs` after changing how any
     of them looks. What a match wants made (`listChores()`, everybody's bodies, shapes for the chip) is seen to on the quay and the ferry.
   - Shaders are readied for the buffer they're drawn into (`Post.ready()`): asked for without it, every one is made twice.
@@ -1501,6 +1512,24 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
 Players' ideas show on the games page (`#gh-ideas` in `play.html`), read from a gist. `tools/suggestions.mjs --board` (launchd
 `com.sportshub.ideas` on the Mac, every 10 minutes, from the copy in `~/.claude/hooks`) puts the clean ones there; swearing, links,
 contact details and people's names are held until `--show ID`, and `--hide ID` takes one off. `node tools/ideas-check.mjs` checks the page.
+
+## Discesa (`discesa.html`, `src/discesa`)
+
+A first-person downhill mountain bike race through the real streets of Venice, about 1 km, against the clock. The page can only be opened from the games page, like the others.
+
+- **The map is real.** `tools/venice/osm.py` reads an OpenStreetMap extract (`assets-src/venice/osm/venice.json`, not in git; the Overpass query is the bounding box 45.4320,12.3255,45.4400,12.3420). `route.py` finds the riding line through the alleys, `course.py` lays the decks, gaps, steps, berms and fences on it and writes `public/venice/course.json`. The physics and the Blender build both read that file, so what you see is what you ride. Credit for OpenStreetMap must stay (`public/discesa-credits.html`).
+- **Everything is built in Blender.** `tools/venice/all.sh 64` runs `blender/venice/build.py` (the city: `city.py`, `facade.py`, `dress.py` for the race and the washing, `sights.py` for the Rialto, San Marco and the boats; then Cycles bakes the light) and packs it (`pack.py`, `pack.mjs`). Add `--tex` after changing surfaces. About 8 minutes at 64 samples, 2 at 16. Then run `node tools/venice/see.mjs` (needs the dev server on 5231): it works out which pieces can be seen from where, and **must be rerun after every city build**.
+- `blender/venice/bike.py` = bike and gloved hands, `people.py` = the crowd, `shops.py` = the shop windows (then `atlas.py`), `tex.py` and `sky.py` = surfaces and sky. Libraries for Blender's Python go in `assets-src/venice/blpy`.
+- **Greenery**: `blender/venice/plants.py` models eight sprays leaf by leaf (ivy, hanging strands, bush, Virginia creeper, wisteria, geranium, bougainvillea, weeds) and photographs them with their cut-out into `surf/plantsA|B`; `tools/venice/green.py` (last step of `city.py`) plants them: creepers round the windows, canopies over the alleys, pots, trees, roof terraces, and the far towers and domes. They sway in the vertex shader and let half the light through in the bake. After new sprays bake with `--tex`. A bake under 48 samples leaves speckled shade under leaves.
+- **Riding** (`sim.ts`, `track.ts`): 240 steps a second, runs in plain Node. Two sprung wheels, each with its own spin, slip angle and one shared budget of grip (locking the back brake steps the tail out, asking too much of the front washes it); the bike is an upside-down pendulum that the rider steers under themselves, so a turn starts with a flick the other way; the rider is a second weight on sprung legs who shifts back under braking. "Steering help" (settings) only bends what the rider asks for. After changing the bike or the course run `ride.mjs .7` and `ride.mjs 1` (must be clean), `ride.mjs .8 --keys late=.17` (a person on a keyboard, late and all-or-nothing: one crash at most) and `feel.mjs` (hop height, taps, walls). Medal times are in `main.ts`; the tuned rider does about 1:53.
+- **The rider's view** (`camera()` in `main.ts`, `ride.ts`, `rider.py`): eyes look at the street ahead, the neck keeps the horizon nearly level, and shake comes from what the suspension does (`sway.mjs` prints how much). Arms are bumstrum's with their own textures; trousers were hung by Blender's cloth solver (cached in `build/leg_cloth.npy`). The jersey sleeve is hung the same way (`sleeve_cloth.npy`; delete either file to hang it again) and printed by `rider.py`, which also makes the full-finger gloves out of the arm model's own stitching and draws the lettering on the bike. Always run `rider.py` after `bike.py`. On High the paint and metal mirror the street through a small live cube (`Ride.mirror`, one side a frame), and the computer on the bars shows real speed and time (`Ride.screen`).
+- **Looks** (`city.ts` is one shader for the whole city, `ride.ts` the bike, `post.ts` the camera). Low is chosen when the page loads (`?q=low|high`, Chromebooks get Low): half-size pictures, no small details, no blur, shadows or water mirror); blur follows the light like a real camera's shutter, short in the sun and long in the alleys.
+- `gpu.mjs` measures what a frame costs without the screen's 60 a second hiding it. `play.mjs keys|run|pace` plays it in a real browser; `shot.mjs out.jpg "q=high" '["D.at(100,9)"]'` takes pictures.
+
+## Trailbrake (`trailbrake.html`)
+
+A page, not a browser game: Trailbrake is a Mac app (its own private repo). The button downloads `Trailbrake-mac.zip` from this repo's release
+`trailbrake-1.1`. For a new version, make a new release and change the link and the size on the page. The car credits on the page must stay.
 
 ## Passo Nero (`passo.html`, `src/passo`)
 

@@ -6,12 +6,14 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { ARENA, PADS } from '../sim/arena.ts';
 import { goalSurfaces, quarter, SHAPE, type Station, type TriMesh, wallLoop } from '../sim/shape.ts';
 import { FRAME_W, goalBox } from './goalbox.ts';
+import { goalWalls } from './goalwalls.ts';
+import { CAUSTIC_GLSL, junglePaintGLSL, placePaintGLSL, sakuraPaintGLSL } from './places.ts';
 import { MAPS, TIMES, type MapId, type MapLook, type TimeLook } from './looks.ts';
 import { buildSurround, type SurroundView } from './surround.ts';
 import { buildSpectacle, type Spectacle } from './spectacle.ts';
 import { uWear, uWearOn, WEAR_SPAN } from './wear.ts';
 import { GRADE_U } from './grade.ts';
-import { buildWorld, GLSL_CITY, setScreenTexture, SHADE_SPAN, WORLD_U, type WorldView } from './world.ts';
+import { buildWorld, GLSL_CITY, setScreenTexture, SHADE_SPAN, WORLD_U, type WorldView, useFloor } from './world.ts';
 
 /**
  * The stadium, authored in the simulation's own frame (cm, z up) under one root group that turns it
@@ -52,6 +54,7 @@ const TH = {
   uCityOn: WORLD_U.uCityOn,
   uRoad: WORLD_U.uRoad,
   uNoise: WORLD_U.uNoise,
+  uTurf: WORLD_U.uTurf,
   /** rain: how soaked the pitch is (0 dry … 1 a storm's), and the clock its splashes run on */
   uWet: { value: 0 },
   /** what's driven over the turf (see wear.ts) */
@@ -66,6 +69,7 @@ ${chromebook() ? '#define BB_LEAN' : ''}
 uniform float uDay;
 uniform vec3 uPitchA, uPitchB, uLine, uWall, uGlass, uSeat, uTrim;
 uniform float uPattern, uLineGlow, uFrost, uClock, uCityK, uCityOn;
+uniform sampler2D uTurf;
 uniform sampler2D uShade, uRoad;
 uniform samplerCube uCity;
 uniform sampler2D uWear;
@@ -73,8 +77,9 @@ uniform float uWearOn;
 uniform vec4 uSunSh;
 uniform float uWet;
 float bbHash(vec2 p){ p = fract(p*vec2(233.34,851.73)); p += dot(p, p+23.45); return fract(p.x*p.y); }
-#ifdef BB_LEAN
 uniform sampler2D uNoise;
+${CAUSTIC_GLSL}
+#ifdef BB_LEAN
 float bbNoise(vec2 p){ return texture2D(uNoise, p / 32.0).r; }
 #else
 float bbNoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
@@ -127,6 +132,21 @@ void bbRamp(vec2 w, float n, out vec3 rc, out float re){
   float notch = step(0.5, fract(id * 0.5 + 0.25)) * (1.0 - smoothstep(74.0, 74.0 + fx, nx + max(0.0, nz - 8.0))) * (1.0 - smoothstep(15.0, 15.0 + fz, nz));
   rc *= 1.0 - 0.42 * notch * far;
   rc *= 1.0 - 0.72 * seam;
+  if (uPattern > 2.5 && uPattern < 3.5) {
+    // (the castle's: a blossom let into every slab in gold, a gold thread over them)
+    vec2 q = vec2((fract(pu) - 0.5) * 512.0, w.y - 184.0);
+    float pr = length(q) - 40.0 * (0.5 + 0.5 * sqrt(abs(cos(atan(q.x, q.y) * 2.5))));
+    float g_ = max(1.0 - smoothstep(-fx, fx, pr), 1.0 - smoothstep(2.5, 2.5 + fz, abs(w.y - 238.0)));
+    rc = mix(rc, vec3(0.75, 0.46, 0.12), g_ * mix(1.0, 0.4, smoothstep(8.0, 40.0, fx)));
+    rc = mix(rc, vec3(0.3, 0.035, 0.02), smoothstep(118.0 + fz, 118.0 - fz, w.y) * 0.75);
+  } else if (uPattern > 1.5 && uPattern < 2.5) {
+    // (the temple's: a stepped fret cut round the upper slabs, moss creeping up from the grass)
+    float t3 = abs(fract(w.x / 128.0) - 0.5) * 2.0, fy = (w.y - 134.0) / 96.0;
+    float fr_ = step(floor(t3 * 5.0) / 5.0, fy) * step(0.0, fy) * step(fy, 1.0) * far;
+    rc *= 1.0 - 0.4 * fr_;
+    float ms = smoothstep(0.55, 0.85, n * 0.7 + 0.6 * (1.0 - smoothstep(0.0, 210.0, w.y)));
+    rc = mix(rc, vec3(0.055, 0.13, 0.022) * (0.7 + 0.7 * n), ms * 0.85);
+  }
   // the kerb at its foot
   rc = mix(rc * 0.42, rc, smoothstep(5.0 - fz, 5.0 + fz, w.y));
   // the rail along the top
@@ -156,7 +176,7 @@ const turfToneGLSL = (nz: string) => /* glsl */ `{
     // (living grass: yellow-green, not the blue-green of paint; full mode a deeper, less neon green,
     // the way a real pitch looks on a broadcast)
     #ifdef BB_LEAN
-    col *= vec3(1.2, 0.97, 0.7);
+    col *= vec3(1.13, 0.9, 0.56);
     #else
     col *= vec3(1.1, 0.9, 0.45);
     #endif
@@ -172,7 +192,7 @@ const turfToneGLSL = (nz: string) => /* glsl */ `{
       tl = dot(col, vec3(0.2126, 0.7152, 0.0722));
     }
     #ifdef BB_LEAN
-    col = mix(vec3(tl), col, 0.86);
+    col = mix(vec3(tl), col, 0.81);
     #else
     col = mix(vec3(tl), col, 0.8);
     #endif
@@ -292,6 +312,9 @@ function hashStr(s: string): string {
 }
 
 export interface ArenaView {
+  /** Chromebook mode: how much of what only decorates is left out, for a processor that can't keep up (0 nothing,
+   * 1 the birds, the petals and the like, 2 the great creatures over the pitch too) */
+  setWork: (k: number) => void;
   root: THREE.Group;
   setDay(day: boolean): void;
   setLook(t: TimeLook, map: MapLook): void;
@@ -442,6 +465,7 @@ function pitch(): THREE.Mesh {
     float band;
     vec3 col;
     float bbH = 0.0;
+    vec3 bbTf = vec3(1.0);
     float stripeK = 1.0;
     {
       float pw = 18.0 + fw;
@@ -462,16 +486,13 @@ function pitch(): THREE.Mesh {
       col *= mix(0.84 + 0.32 * n, 0.94 + 0.12 * n, synth);
       if (synth < 0.5) ${turfToneGLSL('bbNoise')}
       #ifndef BB_LEAN
-      float o1 = (bbNoise(P * 0.21) - 0.5) * (1.0 - smoothstep(4.0, 10.0, fw));
-      float o2 = (bbNoise(P * vec2(0.9, 0.7) + 17.0) - 0.5) * (1.0 - smoothstep(1.2, 3.0, fw));
-      float o3 = (bbNoise(P * vec2(2.9, 2.2) + 41.0) - 0.5) * (1.0 - smoothstep(0.4, 1.0, fw));
-      float blades = (o1 * 0.5 + o2 * 0.8 + o3) * (1.0 - synth);
-      col *= 1.0 + blades * 0.28;
-      // sunlit tips here and there
-      float tip = smoothstep(0.8, 0.95, bbNoise(P * 1.7 + 5.0)) * (1.0 - smoothstep(1.0, 2.5, fw)) * (1.0 - synth);
-      col = mix(col, col * vec3(1.14, 1.16, 1.0), tip * 0.35);
+      // (the blades themselves, from a square of real modelled turf: blender/boostturf.py)
+      // (or of whatever the deck's made of: blender/boostdeck.py)
+      float tiled = max(1.0 - synth, step(5.5, uPattern));
+      bbTf = texture2D(uTurf, P / (synth < 0.5 ? 320.0 : 512.0), -0.5).rgb * 3.2;
+      if (synth < 0.5) col *= bbTf;
       // the blades' relief for the light (not on the goals' floors)
-      bbH = blades * 0.0035 * (1.0 - step(${ARENA.Y.toFixed(1)}, abs(P.y)) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)}));
+      bbH = (bbTf.g - 1.0) * (synth > 0.5 ? 0.0022 : 0.004) * tiled * (1.0 - smoothstep(0.8, 3.0, fw)) * (1.0 - step(${ARENA.Y.toFixed(1)}, abs(P.y)) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)}));
       #define BB_NRM
       #endif
       // (never cancelling the stripes out: they read from every end, just stronger along the cut)
@@ -498,8 +519,14 @@ function pitch(): THREE.Mesh {
       {
         float paa = fw * 0.7 + 1.5;
         ${parkPaintGLSL('bbNoise')}
+        ${junglePaintGLSL('bbNoise', ARENA.Y)}
+        ${sakuraPaintGLSL('bbNoise', ARENA.Y)}
       }
-      if (uPattern > 4.5) {
+      ${placePaintGLSL('bbNoise', ARENA.Y)}
+      #ifndef BB_LEAN
+      if (uPattern > 5.5) col *= bbTf;
+      #endif
+      if (uPattern > 4.5 && uPattern < 5.5) {
         // the city's deck: worn black tarmac in great plates, a grit in it, tyre-dark down the middle
         float gr = bbNoise(P * 0.35) * (1.0 - smoothstep(1.5, 6.0, fw)) + 0.5 * smoothstep(1.5, 6.0, fw);
         col = mix(uPitchA, uPitchB, n) * (0.72 + 0.56 * gr);
@@ -583,7 +610,7 @@ function pitch(): THREE.Mesh {
     #endif
     // the goal line
     float gl = (1.0 - smoothstep(30.0 - aa, 30.0 + aa, abs(abs(P.y) - ${ARENA.Y.toFixed(1)}))) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)});
-    vec3 lineC = mix(uLine, mix(uLine, team * vec3(1.0, 1.35, 1.0) * 1.15, smoothstep(0.0, 420.0, abs(P.y))), uCityK);
+    vec3 lineC = mix(uLine, mix(uLine, team * vec3(1.0, 1.35, 1.0) * 1.15, smoothstep(0.0, 420.0, abs(P.y))), max(uCityK, step(5.5, uPattern)));
     vec3 cityEm = vec3(0.0);
     // (painted on: a touch of wear, the turf's shading still under it)
     float wear = 1.0, paintK = 1.0;
@@ -601,7 +628,7 @@ function pitch(): THREE.Mesh {
     // (full mode: real line paint: a touch green from the blades it's sprayed on, the mown stripes
     // showing through it, the light stripe's sheen and the dark one's shade, and a bit of the grass
     // texture; never brighter than chalk)
-    vec3 paintC = lineC * wear * vec3(0.86, 0.9, 0.82) * mix(1.0, stripeK, 0.7);
+    vec3 paintC = lineC * wear * vec3(0.86, 0.9, 0.82) * mix(1.0, stripeK, 0.7) * mix(vec3(1.0), 0.6 + 0.4 * bbTf, 1.0 - synth);
     col = mix(col, paintC, L * mix(0.92, 0.6, uLineGlow) * paintK);
     #endif
     col = mix(col, team * 1.2, bnd);
@@ -613,8 +640,7 @@ function pitch(): THREE.Mesh {
     col *= 1.0 + (gustS * 0.075 + wave * gustS * 0.05) * (1.0 - synth) * smoothstep(-0.2, 0.6, dot(vd.xy, vec2(0.85, 0.5)) + 0.4);
     #endif
     // what's been driven over it: blades laid flat (a sheen looking along the way they lie, shade
-    // against it), and where a tyre slid, torn turf, darker and browner, soil in the worst of it
-    // (rubber on the synthetic turf)
+    // against it). The tyres' own marks are strips laid over this: see tracks.ts
     float wearSk = 0.0, wearFl = 0.0;
     if (uWearOn > 0.5) {
       vec4 wr = texture2D(uWear, P / vec2(${WEAR_SPAN[0].toFixed(1)}, ${WEAR_SPAN[1].toFixed(1)}) + 0.5);
@@ -629,27 +655,6 @@ function pitch(): THREE.Mesh {
       // against it, like the mower's stripes)
       col *= 1.0 + fl * (0.02 + 0.3 * al) * (1.0 - synth);
       col = mix(col, col * vec3(1.04, 1.03, 0.94), fl * max(al, 0.0) * 0.4 * (1.0 - synth));
-      // (the rest only where a tyre slid: most of the pitch skips it)
-      if (sk > 0.002) {
-      // (a scuff is lighter round its edge, where the blades are only bruised and lie over pale)
-      float bruise = smoothstep(0.02, 0.15, sk) * (1.0 - smoothstep(0.24, 0.5, sk));
-      col = mix(col, col * vec3(1.28, 1.2, 0.74), bruise * 0.6 * (1.0 - synth));
-      // torn: the blades shredded, yellowed and darker, the thatch showing
-      vec3 torn = mix(col * vec3(0.82, 0.64, 0.32), col * 0.45, synth);
-      col = mix(col, torn, smoothstep(0.2, 0.5, sk) * 0.9);
-      // soil: dug out where a tyre slid hardest, darker and wet at the heart of it, crumbs of it and
-      // bits of torn turf lying in it
-      float sn = bbNoise(P * 0.3);
-      float soilK = smoothstep(0.42, 0.85, sk);
-      vec3 soilC = vec3(0.2, 0.14, 0.08) * mix(0.55, 1.0, uDay) * (0.75 + 0.45 * sn);
-      soilC = mix(soilC, soilC * vec3(0.62, 0.6, 0.62), smoothstep(0.8, 1.0, sk));
-      float crumb = step(0.72, bbNoise(P * 0.9 + 11.0)) * (1.0 - smoothstep(1.0, 3.0, fw));
-      soilC = mix(soilC, col * vec3(0.8, 0.85, 0.5), crumb * 0.6);
-      vec3 soil = mix(soilC, vec3(0.018), synth);
-      col = mix(col, soil, soilK * 0.85 * (1.0 - L * 0.5));
-      // (the gouge sits below the turf, its crumbs rough)
-      bbH += ((sn - 0.5) * 0.006 - 0.006) * soilK + (bbNoise(P * 0.4) - 0.5) * 0.003 * smoothstep(0.2, 0.6, sk);
-      }
     }
     // the pitch under snow. Deeper toward the walls and in long drifts the wind has laid
     // across it, bluer in the hollows; the lines brushed clear for the game (the turf and the paint
@@ -743,7 +748,7 @@ function pitch(): THREE.Mesh {
       col = mix(col, bbGoalFloor(P, aa), gIn);
     }
     // under the blades (round the camera, where they grow): the darker thatch down among the roots
-    float thatch = (1.0 - smoothstep(825.0, 1500.0, distance(P, camSim.xy))) * (1.0 - synth) * smoothstep(20.0, 140.0, -(oct + ${R.toFixed(1)})) * step(abs(P.y), ${ARENA.Y.toFixed(1)});
+    float thatch = (1.0 - smoothstep(330.0, 600.0, distance(P, camSim.xy))) * (1.0 - synth) * smoothstep(20.0, 140.0, -(oct + ${R.toFixed(1)})) * step(abs(P.y), ${ARENA.Y.toFixed(1)});
     col = mix(col, col * vec3(0.62, 0.6, 0.48), thatch * 0.55 * (1.0 - snowK));
     // the trees' long shadows from a low sun: out of the direct light, lit by the blue of the sky
     col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vec3(P, 0.0)) * (1.0 - gIn));
@@ -779,6 +784,10 @@ function pitch(): THREE.Mesh {
         col *= 1.0 + ring * near * 0.25 * (1.0 - pud) * uWet;
       }
       #endif
+    }
+    if (uPattern > 5.5) {
+      // light from the surface, wandering over the floor
+      col *= 0.86 + 0.62 * bbCaustic(P * 0.01, uClock);
     }
     if (uCityK > 0.5 && gIn < 0.5) {
       // arrows of light let into the deck down each wing, running at the goal they point to
@@ -930,12 +939,17 @@ const LP = {
   uKeyD: { value: new THREE.Vector3(0, 0, 1) },
   uGr: GRADE_U,
 };
+/** what the tyre tracks read (tracks.ts): the turf, the noise, the snow's layout, the light on flat ground */
+export const TRACK_U = { uTurf: TH.uTurf, uNoise: TH.uNoise, uSnowMap: { get value() { return uSnow.uSnowMap.value; } } as THREE.IUniform, uFlat: LP.uFlat, uDay, uGr: GRADE_U };
 const tmpC = new THREE.Color();
+const tmpD = new THREE.Vector3();
 /** the scene's lights boiled down for the plain shaders of Chromebook mode */
-function leanLight(scene: THREE.Scene): void {
+export function leanLight(scene: THREE.Scene): void {
   LP.uHemiS.value.setRGB(0, 0, 0);
   LP.uHemiG.value.setRGB(0, 0, 0);
   LP.uKeyC.value.setRGB(0, 0, 0);
+  LP.uFlat.value.setRGB(0, 0, 0);
+  let best = 0;
   for (const o of scene.children) {
     const l = o as THREE.Light;
     if (!l.isLight || !l.visible) continue;
@@ -945,12 +959,17 @@ function leanLight(scene: THREE.Scene): void {
       LP.uHemiG.value.add(tmpC.copy((l as THREE.HemisphereLight).groundColor).multiplyScalar(k));
     } else if ((l as THREE.DirectionalLight).isDirectionalLight && l.intensity > 0) {
       const d = l as THREE.DirectionalLight;
-      LP.uKeyD.value.set(d.position.x - d.target.position.x, -(d.position.z - d.target.position.z), d.position.y - d.target.position.y).normalize();
+      tmpD.set(d.position.x - d.target.position.x, -(d.position.z - d.target.position.z), d.position.y - d.target.position.y).normalize();
+      // (a low sun scrapes along the ground and leaves it near black: it's given a little more than it's due)
+      LP.uFlat.value.add(tmpC.copy(l.color).multiplyScalar(k * Math.max(0.42, tmpD.z)));
+      // (the ramps' key light: the strongest there is)
+      if (k <= best) continue;
+      best = k;
+      LP.uKeyD.value.copy(tmpD);
       LP.uKeyC.value.copy(l.color).multiplyScalar(k);
     }
   }
-  // (a low sun scrapes along the ground and leaves it near black: it's given a little more than it's due)
-  LP.uFlat.value.copy(LP.uKeyC.value).multiplyScalar(Math.max(0.42, LP.uKeyD.value.z)).add(LP.uHemiS.value);
+  LP.uFlat.value.add(LP.uHemiS.value);
 }
 
 const TEAMS = `vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}), vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)})`;
@@ -1002,14 +1021,16 @@ function leanPitch(): THREE.Mesh {
       vec3 vd = normalize(vSim - camSim);
       vec3 team = P.y < 0.0 ? ${TEAMS.replace('), vec3', ') : vec3')};
       vec3 col = A.rgb * A.rgb * mix(0.85, 1.0, uDay);
-      float turf = 1.0 - uCityK;
+      float turf = step(uPattern, 3.5), far = step(5.5, uPattern);
       // the mower's stripes turn with the way you look along them
       float al = uPattern < 1.5 ? vd.x * 0.6 + vd.y * 0.6 : vd.y;
       col *= 1.0 + (0.07 + 0.11 * abs(al)) * (A.a * 2.0 - 1.0) * turf;
       // the grain close in, finer than the bake
-      vec4 gr = texture2D(uNoise, P * 0.012);
+      // (grass: the blades themselves, one look-up, as sharp as the screen can show; the deck: its grit)
+      vec4 gr = turf + far > 0.5 ? texture2D(uTurf, P / (turf > 0.5 ? 320.0 : 512.0), -1.0) : texture2D(uNoise, P * 0.012);
       float inG = step(${Y.toFixed(1)}, abs(P.y));
-      col *= 0.8 + 0.4 * mix(mix(gr.r, gr.g * gr.b * 2.0, 0.5), 0.5, inG);
+      vec3 tf = turf + far > 0.5 ? 0.12 + gr.rgb * 2.816 : vec3(0.8 + 0.4 * mix(gr.r, gr.g * gr.b * 2.0, 0.5));
+      col *= mix(tf, vec3(1.0), inG);
       // the lines, sharp from their distances
       float aa = min(fwidth(P.x) * 1.2 + 0.8, 58.0);
       float dl = (B.r - 0.5) * 128.0;
@@ -1018,29 +1039,20 @@ function leanPitch(): THREE.Mesh {
       halo *= halo * (1.0 - L);
       float bnd = 1.0 - smoothstep(22.0 - aa, 22.0 + aa, B.b * 128.0);
       float gl = (1.0 - smoothstep(30.0 - aa, 30.0 + aa, abs(abs(P.y) - ${Y.toFixed(1)}))) * step(abs(P.x), ${G.toFixed(1)});
-      vec3 lineC = mix(uLine, mix(uLine, team * vec3(1.15, 1.55, 1.15), smoothstep(0.0, 420.0, abs(P.y))), uCityK);
-      col = mix(col, lineC * vec3(0.93, 0.94, 0.91) * (0.86 + 0.18 * gr.g), L * mix(0.92, 0.6, uLineGlow));
+      vec3 lineC = mix(uLine, mix(uLine, team * vec3(1.15, 1.55, 1.15), smoothstep(0.0, 420.0, abs(P.y))), max(uCityK, far));
+      col = mix(col, lineC * vec3(0.93, 0.94, 0.91) * (turf + far > 0.5 ? 0.62 + 0.36 * tf : vec3(0.95)), L * mix(0.92, 0.6, uLineGlow));
       col = mix(col, team * 1.2, bnd);
       float snowK = 0.0;
-      // what the match has done to it
-      vec4 wr = uWearOn > 0.5 ? texture2D(uWear, P / vec2(${WEAR_SPAN[0].toFixed(1)}, ${WEAR_SPAN[1].toFixed(1)}) + 0.5) * (1.0 - inG) : vec4(0.0);
-      float sk = clamp(wr.r, 0.0, 1.0), fl = clamp(wr.g, 0.0, 1.0);
-      float lay = dot(vd.xy, wr.ba) / max(wr.g, 1e-3);
-      col *= 1.0 + fl * (0.02 + 0.3 * lay) * turf;
-      col = mix(col, mix(col * vec3(0.82, 0.64, 0.32), col * 0.45, uCityK), smoothstep(0.2, 0.5, sk) * 0.9);
-      col = mix(col, mix(vec3(0.2, 0.14, 0.08) * mix(0.55, 1.0, uDay) * (0.75 + 0.45 * gr.b), vec3(0.018), uCityK), smoothstep(0.42, 0.85, sk) * 0.85 * (1.0 - L * 0.5));
       if (uFrost > 0.5) {
         // (the layout under snow is baked too: see pitch())
         vec4 sn = texture2D(uSnowMap, uv);
         col = mix(col, vec3(0.62, 0.68, 0.74) * mix(0.6, 1.0, uDay), sn.a * 0.6 * (1.0 - L));
-        float rut = smoothstep(0.04, 0.45, fl);
-        float cover = sn.r * (1.0 - smoothstep(0.35, 0.85, sk) * 0.9);
+        float cover = sn.r;
         snowK = smoothstep(0.12, 0.5, cover);
-        float frost = sn.b * (1.0 - smoothstep(0.05, 0.4, fl) * 0.85);
+        float frost = sn.b;
         col = mix(col, mix(col * 1.1, vec3(0.42, 0.5, 0.52) * mix(0.75, 1.0, uDay), 0.5), frost * 0.55 * (1.0 - snowK));
         vec3 snowC = vec3(0.6, 0.63, 0.68) * (0.78 + 0.34 * sn.g) * (0.94 + 0.12 * gr.r) * mix(0.8, 1.0, uDay);
         snowC = mix(snowC * vec3(0.7, 0.8, 1.0), snowC, smoothstep(0.2, 0.75, sn.g + 0.175));
-        snowC = mix(snowC, vec3(0.3, 0.34, 0.4) * mix(0.8, 1.0, uDay), rut * 0.75);
         col = mix(col, col * vec3(0.7, 0.78, 0.82) + vec3(0.03, 0.035, 0.04), smoothstep(0.0, 0.12, cover) * (1.0 - snowK) * (1.0 - L));
         col = mix(col, snowC, snowK);
       }
@@ -1049,7 +1061,10 @@ function leanPitch(): THREE.Mesh {
       float wk = uWet * (1.0 - snowK) * (1.0 - L * 0.4) * (1.0 - inG);
       col *= mix(1.0, 0.68, wk * turf);
       vec3 em = vec3(0.0);
-      if (uCityK > 0.5) {
+      if (uPattern > 5.5) {
+        // light from the surface, wandering over the floor
+        col *= 0.86 + 0.62 * bbCaustic(P * 0.01, uClock);
+      } else if (uCityK > 0.5) {
         // arrows of light let into the deck down each wing, running at the goal they point to
         float ax = abs(abs(P.x) - 3050.0);
         float ay = (abs(P.y) + ax * 0.75) / 480.0;
@@ -1072,9 +1087,10 @@ function leanPitch(): THREE.Mesh {
         em *= 1.0 - snowK;
       } else if (wk > 0.0) {
         // (on grass, the sky in the puddles)
-        float pud = smoothstep(0.62, 0.68, B.g) * wk * (1.0 - L);
+        // (the blades stand up through it)
+        float pud = smoothstep(0.6, 0.7, B.g) * wk * (1.0 - L) * (1.0 - 0.75 * smoothstep(0.7, 1.5, tf.g));
         float q = 1.0 + min(vd.z, 0.0);
-        em = fogColor * (0.06 + 0.7 * q * q * q) * (pud * 0.8 + 0.12 * wk);
+        em = fogColor * (0.05 + 0.5 * q * q * q) * (pud * 0.8 + 0.12 * wk);
         col *= 1.0 - 0.5 * pud;
       }
       float glowK = mix(1.0, 0.45, uDay);
@@ -1174,8 +1190,8 @@ function leanShell(uT: { value: number }): THREE.Group {
           col = mix(col, mix(snowW * vec3(0.78, 0.85, 1.0), snowW, smoothstep(0.2, 0.8, n)), smoothstep(0.0, 0.25, drift) * 0.97);
           if (uSunSh.w > 0.0) col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vSim));
           vec3 em = team * vec3(1.0, 0.72, 1.0) * (smoothstep(14.0, 0.0, abs(z - 330.0)) * 0.9 + dashK * 1.4);
-          if (uCityK > 0.5) {
-            // (the city: a pulse going round the lights)
+          if (uCityK > 0.5 || (uPattern > 1.5 && uPattern < 3.5)) {
+            // (the city, the castle, the temple: a pulse going round the lights)
             float b = 0.5 + 0.5 * sin(vBB.x * 0.0022 - uClock * 2.4);
             b *= b;
             b *= b;
@@ -1190,42 +1206,48 @@ function leanShell(uT: { value: number }): THREE.Group {
     -1,
   );
   const comb = { value: combTile() };
-  const glass = (ceil: boolean) => (cut: string) =>
+  // (the ceiling is in the same mesh: `up` says which)
+  const glass = (cut: string) =>
     leanMat(
-      'vL = mvPosition.xyz;' + (ceil ? 'vN = normalMatrix * vec3(0.0, 0.0, -1.0);' : 'vN = normalMatrix * normal;'),
-      /* glsl */ `uniform sampler2D uComb; uniform float uTime; uniform vec4 uNear[9];
+      // (its sheen toward grazing angles and its slow pulse, a corner at a time: it covers half the screen)
+      `float q = 1.0 - min(abs(dot(normalize(normalMatrix * normal), normalize(mvPosition.xyz))), 1.0);
+       float up = step(${(ARENA.Z + 0.25).toFixed(2)}, position.z);
+       vL = vec3(mix(q * q, 0.2, up), 0.5 + 0.5 * sin(uTime * 1.3 + uv.x * 0.002 - uv.y * 0.003), up);`,
+      /* glsl */ `uniform sampler2D uComb; uniform vec4 uNear[9];
         void main(){
           ${cut}
           vec3 team = mix(${TEAMS}, smoothstep(-3000.0, 3000.0, vSim.y));
-          vec2 W = ${ceil ? 'vSim.xy' : 'vec2(vBB.x, vSim.z)'};
+          vec2 W = vBB;
+          float up = vL.z;
           float comb = texture2D(uComb, W / vec2(${NET.toFixed(1)}, ${(NET * Math.sqrt(3)).toFixed(3)})).r;
-          float q = 1.0 - min(abs(dot(normalize(vN), normalize(vL))), 1.0);
-          float fres = q * q;
+          float fres = vL.x;
           // (round the ball: where it will meet the wall)
           float near = 1.0 - smoothstep(0.0, 620.0, distance(vSim, uNear[0].xyz));
           near *= near;
-          float pulse = 0.5 + 0.5 * sin(uTime * 1.3 + W.x * 0.002 - W.y * 0.003);
+          float pulse = vL.y;
           float night = mix(1.0, 0.45, uDay);
-          float lower = ${ceil ? '0.0' : '1.0 - smoothstep(900.0, 1100.0, W.y)'};
+          float lower = 1.0 - smoothstep(900.0, 1100.0, vSim.z);
           vec3 netC = mix(team, vec3(0.92, 0.95, 1.0), 0.45);
           vec3 col = mix(uGlass, team * 0.35 + 0.03, 0.25 + lower * 0.15) * mix(0.35, 1.0, uDay) + vec3(0.55, 0.62, 0.72) * fres * mix(0.25, 0.8, uDay) * mix(1.0, 0.55, uCityK);
           col = mix(col, netC * (0.75 + 0.35 * pulse * night), comb);
           col += mix(team, vec3(0.9, 0.95, 1.0), 0.2) * near * (0.25 + comb * 0.8);
-          float a = ${ceil ? '0.05' : '0.07 + lower * 0.05'} + fres * mix(0.5, 0.3, uCityK);
-          a = max(a * mix(0.35, 0.9, uCityK), comb * ${ceil ? '0.3' : '0.6'}) + near * (0.08 + comb * 0.2);
+          float a = 0.07 + lower * 0.05 - 0.02 * up + fres * mix(0.5, 0.3, uCityK);
+          a = max(a * mix(0.35, 0.9, uCityK), comb * (0.6 - 0.3 * up)) + near * (0.08 + comb * 0.2);
           gl_FragColor = vec4(col, min(a, 1.0));
           #include <fog_fragment>
         }`,
-      'varying vec3 vN;',
-      { transparent: true, depthWrite: false, side: ceil ? THREE.DoubleSide : THREE.BackSide },
+      'uniform float uTime;',
+      { transparent: true, depthWrite: false, side: THREE.BackSide },
       { uComb: comb, uTime: uT, uNear },
     );
-  both(shellGeometry(345, ARENA.Z + 1), glass(false), 5);
   const cg = new THREE.ShapeGeometry(new THREE.Shape(perimeter(0, 1e5).p.slice(0, -1).map(([x, y]) => new THREE.Vector2(x, y))));
   cg.translate(0, 0, ARENA.Z + 0.5);
-  const ceiling = new THREE.Mesh(cg, glass(true)(''));
-  ceiling.renderOrder = 5;
-  grp.add(ceiling);
+  const cp = cg.attributes.position;
+  for (let i = 0; i < cp.count; i++) {
+    cg.attributes.uv.setXY(i, cp.getX(i), cp.getY(i));
+    cg.attributes.normal.setXYZ(i, 0, 0, -1);
+  }
+  both(mergeGeometries([shellGeometry(345, ARENA.Z + 1), cg])!, glass, 5);
   grp.userData.uT = uT;
   return grp;
 }
@@ -1240,8 +1262,8 @@ const uSnow = {
 };
 
 /** real grass: blades of turf grown around the camera (instanced, placed by the shader from a grid
- * that follows the view, each blade fixed to its spot so nothing swims). Two layers: fine blades close
- * in, coarser ones further out, both fading into the mown surface beyond. Each blade is a curved strip
+ * that follows the view, each blade fixed to its spot so nothing swims), close in, fading into the
+ * mown surface beyond, whose picture is of the same blades. Each blade is a curved strip
  * folded along its midrib (so one half catches the sun and the other falls in shade), lets the sun
  * through when it's behind it, and takes the pitch's own colour (stripes, lines, team wash, frost)
  * with blade-to-blade variety and the odd dry tip. They lean with the mowing (each stripe the other
@@ -1300,6 +1322,8 @@ function bladeBake(): { uBladeMap: { value: THREE.Texture | null }; bake: (r: TH
         col = mix(col, col * vec3(0.92, 1.0, 1.08), (1.0 - band) * 0.5);
         float paa = 5.0;
         ${parkPaintGLSL('gn')}
+        ${junglePaintGLSL('gn', ARENA.Y)}
+        ${sakuraPaintGLSL('gn', ARENA.Y)}
         vec3 team = P.y < 0.0 ? vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}) : vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)});
         col = mix(col, col * (0.55 + team * 0.9), smoothstep(800.0, 5000.0, abs(P.y)) * 0.55);
         float L = 1.0 - smoothstep(-2.0, 2.0, bbLineD(P));
@@ -1352,18 +1376,6 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
   bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   bg.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(pos.length).fill(0), 3));
   bg.setIndex(idx);
-  // the far layer's blades are a few pixels tall: a plain tapered strip (7 points, not 16) looks the
-  // same there and costs the vertex shader less than half
-  const far: number[] = [];
-  for (const t of [0, 0.45, 0.78]) {
-    const w = 0.5 * (1 - Math.pow(t, 1.6) * 0.82);
-    far.push(-w, 0, t, w, 0, t);
-  }
-  far.push(0, 0, 1);
-  const bgFar = new THREE.BufferGeometry();
-  bgFar.setAttribute('position', new THREE.Float32BufferAttribute(far, 3));
-  bgFar.setAttribute('normal', new THREE.Float32BufferAttribute(new Array(far.length).fill(0), 3));
-  bgFar.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6]);
   const layers: { mesh: THREE.Mesh; uN: { value: number }; n: number[] }[] = [];
   const uOrigin = { value: new THREE.Vector2() };
   const uCam = { value: new THREE.Vector2() };
@@ -1587,8 +1599,8 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
     layers.push({ mesh: m, uN, n });
   };
   // (spacing cm, blade height, width, grid size at quality 0/1/2, fade-out radius)
-  make(4, 6.5, 1.5, [0, 160, 240], 600, bg);
-  make(10, 7.5, 2.4, [120, 190, 250], 1500, bgFar);
+  // (further off, the turf's own picture shows its blades: see uTurf)
+  make(4, 6.5, 1.5, [110, 160, 240], 600, bg);
   const setQuality = (q: number) => {
     for (const l of layers) {
       const n = l.n[Math.max(0, Math.min(2, q))];
@@ -1635,7 +1647,7 @@ function shell(): THREE.Group {
     col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vSim));
     diffuseColor.rgb *= col;
     float stripe = smoothstep(14.0, 0.0, abs(z - 330.0)) ;
-    vec3 bbEmit = teamMix * (stripe * mix(1.6, 0.9, uDay) + dashK * mix(3.2, 2.4, uDay) * (1.0 + uCityK * 1.4 * pow(0.5 + 0.5 * sin(vBB.x * 0.0022 - uClock * 2.4), 10.0)));
+    vec3 bbEmit = teamMix * (stripe * mix(1.6, 0.9, uDay) + dashK * mix(3.2, 2.4, uDay) * (1.0 + max(uCityK, step(1.5, uPattern) * step(uPattern, 3.5)) * 1.4 * pow(0.5 + 0.5 * sin(vBB.x * 0.0022 - uClock * 2.4), 10.0)));
     `,
     {},
     RAMP_GLSL,
@@ -1776,6 +1788,13 @@ function goalPlane(sideSign: number, team: THREE.Color): THREE.Group {
     uTime.value = performance.now() / 1000;
   };
   grp.add(sheet);
+  // (the sheet covers the whole mouth to throw nearly all of itself away: only drawn while the ball is in it;
+  // the first frames keep it, so its shader is ready)
+  let seen = 0;
+  grp.userData.watch = () => {
+    if (seen < 40) seen++;
+    sheet.visible = seen < 40 || Math.abs(uNear.value[0].y - sideSign * GOAL_PLANE_Y) < 95;
+  };
   return grp;
 }
 
@@ -1787,7 +1806,7 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
   const Y = ARENA.Y * sideSign;
   const lean = chromebook();
   const end = sideSign as 1 | -1;
-  const box = goalBox(end);
+  const box = goalBox(end, 8, !lean);
   // seen from outside (a camera riding the back wall beside or behind the goal), whatever stands between
   // it and the pitch goes, like the arena's walls
   const oneWay = /* glsl */ `{
@@ -1799,12 +1818,12 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
         if (outside) discard;
       }
     }`;
-  const tc = `vec3(${team.r.toFixed(3)}, ${team.g.toFixed(3)}, ${team.b.toFixed(3)})`;
+  // (whose goal, by which end it's at: so both can be one draw in Chromebook mode)
+  const v3 = (c: THREE.Color) => `vec3(${c.r.toFixed(3)}, ${c.g.toFixed(3)}, ${c.b.toFixed(3)})`;
+  const tc = `(vSim.y < 0.0 ? ${v3(BLUE)} : ${v3(ORANGE)})`;
   // the ribs, the rails and the panels: pale painted metal, a seam every so often
   const metalM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.46, metalness: 0.15, side: THREE.DoubleSide });
-  simPatch(
-    metalM,
-    /* glsl */ `
+  const metalF = /* glsl */ `
     ${oneWay}
     bool sideWall = abs(vSim.x) > ${(W - SHAPE.R_EDGE * 0.4).toFixed(1)};
     vec2 pq = sideWall ? vec2(abs(vSim.y) - ${ARENA.Y.toFixed(1)}, vSim.z) : vec2(vSim.x + 149.3, abs(vSim.y) - ${ARENA.Y.toFixed(1)});
@@ -1815,8 +1834,8 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
     // the team's light in it: pooled round the rails and low down
     float gl = 1.0 - smoothstep(0.0, 210.0, abs(vSim.z - 290.0));
     vec3 bbEmit = ${tc} * (0.012 + 0.05 * gl * gl) * mix(1.5, 0.7, uDay);
-    `,
-  );
+    `;
+  simPatch(metalM, metalF);
   // (Chromebook mode has no bloom: as bright as that the orange came out yellow)
   const glow = (k: number) => (lean ? team.clone().multiply(new THREE.Color(1.35, 1, 1.35)) : team.clone().multiplyScalar(k));
   const frameM = new THREE.MeshStandardMaterial({ color: 0x14161b, roughness: 0.42, metalness: 0.55, side: THREE.DoubleSide });
@@ -1844,7 +1863,7 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
         vec2 g = abs(dot(a, a) < dot(b, b) ? a : b); return 0.5 - max(dot(g, normalize(s)), g.x); }
       void main(){
         ${oneWay}
-        vec2 q = abs(vSim.x) > ${(W - 2).toFixed(1)} || vSim.y * ${sideSign.toFixed(1)} < ${(ARENA.Y + 60).toFixed(1)} ? vec2(abs(vSim.y) + vSim.x * step(abs(vSim.y), ${(ARENA.Y + 60).toFixed(1)}), vSim.z) : vec2(vSim.x, vSim.z + abs(vSim.y));
+        vec2 q = abs(vSim.x) > ${(W - 2).toFixed(1)} || abs(vSim.y) < ${(ARENA.Y + 60).toFixed(1)} ? vec2(abs(vSim.y) + vSim.x * step(abs(vSim.y), ${(ARENA.Y + 60).toFixed(1)}), vSim.z) : vec2(vSim.x, vSim.z + abs(vSim.y));
         q /= 26.0;
         float fw = length(fwidth(q));
         float w = 1.0 - smoothstep(0.045, 0.045 + fw, hexE(q));
@@ -1882,7 +1901,9 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
   // a goal in this net: every light on the goal strobes in the scorer's colour, then settles back
   const base = { strip: strip.color.clone(), edge: edgeM.color.clone() };
   const tmpC = new THREE.Color();
-  g.add(goalPlane(sideSign, team));
+  const lens = goalPlane(sideSign, team);
+  g.add(lens);
+  g.userData.watch = lens.userData.watch;
   g.userData.flash = (age: number, scorer: THREE.Color | null, lock = 0, lockCol: THREE.Color | null = null, t = 0) => {
     if (!scorer || age > 3.2) {
       strip.color.copy(base.strip);
@@ -1913,18 +1934,26 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
   };
   // (Chromebook mode: the frame's pieces that share a material drawn as one: 15 draws a goal to ~7)
   if (chromebook()) {
-    leanGoal(g, [frameM, strip, edgeM], GONE);
+    leanGoal(g, [frameM, strip, edgeM, metalM], glassM);
+    g.userData.metalF = metalF;
+    g.userData.gone = GONE;
   }
   return g;
 }
 
 /** Chromebook mode: a goal's frame and lights as one mesh (gPart: which) with its light at the corners */
-function leanGoal(g: THREE.Group, mats: THREE.Material[], gone: string): void {
+function leanGoal(g: THREE.Group, mats: THREE.Material[], glass: THREE.Material): void {
   const parts: THREE.BufferGeometry[] = [];
   for (const o of [...g.children]) {
     const m = o as THREE.Mesh;
+    if (!m.isMesh) continue;
+    if (m.material === glass) {
+      g.userData.glass = m;
+      m.removeFromParent();
+      continue;
+    }
     const k = mats.indexOf(m.material as THREE.Material);
-    if (!m.isMesh || k < 0) continue;
+    if (k < 0) continue;
     m.updateMatrix();
     const q = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
     for (const a of Object.keys(q.attributes)) if (a !== 'position' && a !== 'normal') q.deleteAttribute(a);
@@ -1933,148 +1962,322 @@ function leanGoal(g: THREE.Group, mats: THREE.Material[], gone: string): void {
     parts.push(q);
     m.removeFromParent();
   }
-  const col = (k: number) => ({ value: (mats[k] as THREE.MeshBasicMaterial).color });
+  g.userData.solid = mergeGeometries(parts)!;
+  g.userData.lights = [mats[1], mats[2]].map((m) => ({ value: (m as THREE.MeshBasicMaterial).color }));
+}
+/** Chromebook mode: both goals as two draws, what's solid and the windows (they were six, two of them in a
+ * shader as dear as a car's). gPart: 0 the frame, 1 and 2 the blue goal's strip and lamps, 3 the panels, 4 and 5
+ * the orange one's lights */
+function leanGoals(a: THREE.Group, b: THREE.Group): void {
+  const part = (b.userData.solid as THREE.BufferGeometry).attributes.gPart as THREE.BufferAttribute;
+  for (let i = 0; i < part.count; i++) {
+    const k = part.getX(i);
+    if (k === 1 || k === 2) part.setX(i, k + 3);
+  }
+  const [la, lb] = [a, b].map((g) => g.userData.lights as { value: THREE.Color }[]);
   const mat = leanMat(
     `vec3 cs = vec3(cameraPosition.x, -cameraPosition.z, cameraPosition.y) * 100.0;
-     vec3 li = mix(uHemiG, uHemiS, 0.5 + 0.5 * normal.z) + uKeyC * max(dot(normal, uKeyD), 0.0);
-     float f = 1.0 - abs(dot(normal, normalize(cs - position)));
-     vL = gPart < 0.5 ? vec3(0.03, 0.033, 0.04) * li + uHemiS * f * f * f * 0.12 : gPart < 1.5 ? uStrip : uEdge;`,
-    `void main(){ gl_FragColor = vec4(vL, 1.0); ${LEAN_TAIL} }`,
+     vec3 to = normalize(cs - position), nn = dot(normal, to) < 0.0 ? -normal : normal;
+     vec3 li = mix(uHemiG, uHemiS, 0.5 + 0.5 * nn.z) + uKeyC * max(dot(nn, uKeyD), 0.0);
+     float f = 1.0 - abs(dot(normal, to));
+     f *= f * f;
+     vPart = gPart;
+     vL = gPart < 0.5 ? vec3(0.03, 0.033, 0.04) * li + uHemiS * f * 0.12 : gPart < 1.5 ? uLa : gPart < 2.5 ? uLb : gPart < 3.5 ? li + uHemiS * (0.12 + f * 0.5) : gPart < 4.5 ? uLc : uLd;`,
+    `varying float vPart;
+     void main(){
+       if (vPart > 2.5 && vPart < 3.5) {
+         vec4 diffuseColor = vec4(1.0);
+         ${a.userData.metalF}
+         gl_FragColor = vec4(diffuseColor.rgb * vL + bbEmit, 1.0);
+       } else gl_FragColor = vec4(vL, 1.0);
+       ${LEAN_TAIL}
+     }`,
     '',
-    {},
-    { uStrip: col(1), uEdge: col(2) },
+    { side: THREE.DoubleSide },
+    { uLa: la[0], uLb: la[1], uLc: lb[0], uLd: lb[1] },
   );
-  mat.vertexShader = mat.vertexShader.replace('void main(){', 'attribute float gPart; uniform vec3 uStrip, uEdge;\nvoid main(){').replace('gl_Position = projectionMatrix * mvPosition;', `gl_Position = projectionMatrix * mvPosition; ${gone}`);
-  g.add(new THREE.Mesh(mergeGeometries(parts)!, mat));
+  mat.vertexShader = mat.vertexShader
+    .replace('void main(){', 'attribute float gPart; varying float vPart; uniform vec3 uLa, uLb, uLc, uLd;\nvoid main(){')
+    .replace('gl_Position = projectionMatrix * mvPosition;', `gl_Position = projectionMatrix * mvPosition;\nif (gPart < 2.5 || gPart > 3.5) { ${a.userData.gone} }`);
+  a.add(new THREE.Mesh(mergeGeometries([a.userData.solid, b.userData.solid])!, mat));
+  const ga = a.userData.glass as THREE.Mesh, gb = b.userData.glass as THREE.Mesh;
+  const glass = new THREE.Mesh(mergeGeometries([ga.geometry, gb.geometry])!, ga.material);
+  glass.renderOrder = 4;
+  a.add(glass);
 }
 
-const PAD_HOT = new THREE.Color(1.0, 0.6, 0.14);
-
-/** the energy in a pad's recess: rings running outward over a radial grille, filling back up
- * round the dial while the pad recharges (uK 0…1), bright when live */
-/** every pad's energy disc in one instanced draw: its refill dial (k), whether it's live (l) and its own phase (p) per instance */
-function padDiscMat(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    uniforms: { uT: { value: 0 }, uC: { value: PAD_HOT } },
-    vertexShader: `attribute vec3 iState; varying vec2 vU; varying vec3 vS;
-      void main(){ vU = position.xy; vS = iState; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `uniform float uT; uniform vec3 uC; varying vec2 vU; varying vec3 vS;
-      void main(){
-        float uK = vS.x, uLive = vS.y, t = uT + vS.z;
-        float r = length(vU);
-        float a = atan(vU.y, vU.x) / 6.2831853 + 0.5;
-        // rings running outward, a radial grille, a hot core
-        float rings = 0.5 + 0.5 * sin(r * 18.0 - t * 7.0);
-        float grille = smoothstep(0.08, 0.0, abs(fract(a * 24.0) - 0.5) - 0.38);
-        float core = exp(-r * r * 6.0);
-        // recharging: the dial fills clockwise, dim
-        float fill = step(a, uK);
-        float on = mix(fill * 0.28, 1.0, uLive);
-        float k = (0.35 + 0.65 * rings) * (1.0 - grille * 0.55) * smoothstep(1.0, 0.82, r) + core * 1.4 * uLive;
-        // a thin bright edge
-        k += smoothstep(0.05, 0.0, abs(r - 0.93)) * 1.2;
-        gl_FragColor = vec4(uC * k * on * 0.9, 1.0);
-      }`,
-  });
-}
+const PAD_HOT = new THREE.Color(1.0, 0.48, 0.05);
 
 /**
- * The boost pads, every part instanced (2026-12-02, perf): the bases (big, small), the energy discs, the
- * rim lights (big, small), the orbs' cores and shells and the pucks, eight draws for all 34 pads where
- * there were ~4 meshes each. A pad's state (refill, live, brightness) is per instance; a taken orb or
- * puck is scaled to nothing. `update` runs every frame from the arena.
+ * The boost pads, dressed the way the real game's are. Small: a three-cornered plate, its sides drawn in, white
+ * and grey, a dark drum in the middle with an amber heart, a tray of light at each corner, and thin flame
+ * standing off all four. Big: the same on a heavier scale, its corners raised into claws, a lit column in the
+ * middle and a ball of amber glass riding on the light over it. Taken, everything on it goes dark until it's back.
+ *
+ * All 34 are three draws in either mode and nothing is sent but each one's countdown: what's solid
+ * (part: 0 painted or metal, its colour on the corners; 1 a drum's top; 2 a tray of light; 3 the ball; 4 the
+ * column's light), what's flame (5 a curtain, 6 the beam), and the sparks.
  */
-/**
- * Chromebook mode's pads: all 34 of them in three draws and nothing sent but each one's countdown. The
- * plinths, rim lights, orbs and pucks are one mesh (gPart: 0 plinth, 1 rim light, 2 orb, 3 puck), the discs
- * and the orbs' shells another (4, 5), the sparks the third; the shaders do the bobbing, the turning and
- * the going dark.
- */
-function leanPads(): ReturnType<typeof pads> {
+function boostPads(): { group: THREE.Group; update: (t: number, padT: ArrayLike<number>) => void } {
+  const lean = chromebook();
   const group = new THREE.Group();
   const N = PADS.length;
   const uPad = { value: new Float32Array(N) };
   const uT = { value: 0 };
+  type C3 = [number, number, number];
+  const WHITE: C3 = [0.62, 0.65, 0.74], GREY: C3 = [0.2, 0.215, 0.27], MID: C3 = [0.36, 0.38, 0.45], DARK: C3 = [0.012, 0.013, 0.017], NONE: C3 = [1, 1, 1];
+  interface Lot { pos: number[]; nor: number[]; col: number[]; uv: number[]; part: number[] }
+  const lot = (): Lot => ({ pos: [], nor: [], col: [], uv: [], part: [] });
+  type P3 = [number, number, number];
+  /** a flat piece (three or four corners, anticlockwise from outside), or a curved one given its normals */
+  const face = (l: Lot, p: P3[], c: C3 | C3[], part = 0, uv?: [number, number][], n?: P3[]) => {
+    const a = new THREE.Vector3(...p[0]), b = new THREE.Vector3(...p[1]), d = new THREE.Vector3(...p[2]);
+    const fn = b.sub(a).cross(d.sub(a)).normalize().toArray() as P3;
+    for (const k of p.length > 3 ? [0, 1, 2, 0, 2, 3] : [0, 1, 2]) {
+      l.pos.push(...p[k]);
+      l.nor.push(...(n ? n[k] : fn));
+      l.col.push(...((Array.isArray(c[0]) ? c[k] : c) as C3));
+      l.uv.push(...(uv ? uv[k] : ([0, 0] as [number, number])));
+      l.part.push(part);
+    }
+  };
+  const TAU = Math.PI * 2;
+  /** the plate's outline: three blunt corners, the sides between them drawn in */
+  const SIDE = lean ? 4 : 9;
+  const outline = (tip: number, waist: number, blunt: number): { a: number; r: number; corner: boolean }[] => {
+    const o: { a: number; r: number; corner: boolean }[] = [];
+    for (let k = 0; k < 3; k++) {
+      const c = Math.PI / 2 + (k * TAU) / 3;
+      const from = c + blunt, to = c + TAU / 3 - blunt;
+      o.push({ a: c - blunt, r: tip, corner: true });
+      for (let i = 0; i < SIDE; i++) {
+        const u = (i / SIDE) * 2 - 1;
+        o.push({ a: from + ((to - from) * (u + 1)) / 2, r: waist + (tip - waist) * Math.pow(Math.abs(u), 2.3), corner: false });
+      }
+    }
+    return o;
+  };
+  const at = (a: number, r: number, z: number): P3 => [Math.cos(a) * r, Math.sin(a) * r, z];
+  const drum = (l: Lot, r0: number, z0: number, r1: number, z1: number, c: C3, part = 0, n = lean ? 14 : 36) => {
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * TAU, b = ((k + 1) / n) * TAU, s = (r0 - r1) / Math.max(1, z1 - z0);
+      const na = new THREE.Vector3(Math.cos(a), Math.sin(a), s).normalize().toArray() as P3, nb = new THREE.Vector3(Math.cos(b), Math.sin(b), s).normalize().toArray() as P3;
+      face(l, [at(a, r0, z0), at(b, r0, z0), at(b, r1, z1), at(a, r1, z1)], c, part, [[k / n, 0], [(k + 1) / n, 0], [(k + 1) / n, 1], [k / n, 1]], [na, nb, nb, na]);
+    }
+  };
+  const top = (l: Lot, r: number, z: number, part: number, n = lean ? 14 : 36) => {
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * TAU, b = ((k + 1) / n) * TAU;
+      face(l, [[0, 0, z], at(a, r, z), at(b, r, z)], NONE, part, [[0, 0], [Math.cos(a), Math.sin(a)], [Math.cos(b), Math.sin(b)]]);
+    }
+  };
+  const make = (big: boolean): { solid: Lot; flame: Lot } => {
+    const l = lot(), f = lot();
+    const S = big ? 1.62 : 1, H = big ? 13 : 7.5, RIM = big ? 8 : 5;
+    const tip = 106 * S, waist = 63 * S, blunt = 0.25;
+    const O = outline(tip, waist, blunt), M = O.length;
+    const core = 41 * S, ring0 = 49 * S, ring1 = 56 * S;
+    // (how high the plate is at a radius: domed a little toward the middle)
+    const zAt = (r: number) => H - (H - RIM) * Math.min(1, Math.max(0, (r - ring1) / (tip - ring1)));
+    for (let k = 0; k < M; k++) {
+      const p = O[k], q = O[(k + 1) % M];
+      const strip = (r0: number, r1: number, s0: number, s1: number, c: C3) => face(l, [at(p.a, r0, zAt(r0)), at(p.a, s0, zAt(s0)), at(q.a, s1, zAt(s1)), at(q.a, r1, zAt(r1))], c);
+      // the dark well round the drum, a white ring, then grey between white arms, a white edge
+      strip(core * 0.96, core * 0.96, ring0, ring0, MID);
+      strip(ring0, ring0, ring1, ring1, WHITE);
+      const e = 0.86;
+      const arm = !p.corner && (k % (SIDE + 1) <= 1 || k % (SIDE + 1) >= SIDE);
+      strip(ring1, ring1, ring1 + (p.r - ring1) * e, ring1 + (q.r - ring1) * e, arm ? WHITE : p.corner ? GREY : MID);
+      strip(ring1 + (p.r - ring1) * e, ring1 + (q.r - ring1) * e, p.r, q.r, WHITE);
+      // its black underside, standing out a little all round
+      const o = big ? 9 : 6;
+      face(l, [at(p.a, p.r, RIM), at(p.a, p.r + o, RIM - 2.5), at(q.a, q.r + o, RIM - 2.5), at(q.a, q.r, RIM)], DARK);
+      face(l, [at(p.a, p.r + o, RIM - 2.5), at(p.a, p.r + o + 2, -1), at(q.a, q.r + o + 2, -1), at(q.a, q.r + o, RIM - 2.5)], DARK);
+    }
+    // a tray of light at each corner in a dark cradle; on a big one a white claw curling up behind it
+    for (let k = 0; k < 3; k++) {
+      const c = Math.PI / 2 + (k * TAU) / 3, u: P3 = [Math.cos(c), Math.sin(c), 0], v: P3 = [-Math.sin(c), Math.cos(c), 0];
+      const T = (r: number, w: number, z: number): P3 => [u[0] * r + v[0] * w, u[1] * r + v[1] * w, z];
+      const r0 = 74 * S, r1 = 104 * S, w0 = 15 * S, w1 = 24 * S, z0 = H - 1, zi = H + 2.5 * S, zo = H + (big ? 26 : 9);
+      face(l, [T(r0, w0, z0), T(r0, -w0, z0), T(r0, -w0, zi), T(r0, w0, zi)], DARK);
+      face(l, [T(r1 + 4, -w1, 0), T(r1 + 4, w1, 0), T(r1 + 4, w1, zo), T(r1 + 4, -w1, zo)], DARK);
+      for (const s of [-1, 1]) {
+        const q: P3[] = [T(r0, s * w0, 0), T(r1 + 4, s * w1, 0), T(r1 + 4, s * w1, zo), T(r0, s * w0, zi)];
+        face(l, s < 0 ? q : q.reverse(), DARK);
+      }
+      const rim = 3 * S;
+      face(l, [T(r0, -w0, zi), T(r1 + 4, -w1, zo), T(r1 + 4, w1, zo), T(r0, w0, zi)], DARK);
+      face(l, [T(r0 + rim, -w0 + rim, zi + 1), T(r1, -w1 + rim, zo + 0.6), T(r1, w1 - rim, zo + 0.6), T(r0 + rim, w0 - rim, zi + 1)], NONE, 2, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+      const fh = big ? 95 : 46;
+      face(f, [T(r1, -w1 + rim, zo), T(r1, w1 - rim, zo), T(r1 + fh * 0.22, w1 + 3, zo + fh), T(r1 + fh * 0.22, -w1 - 3, zo + fh)], NONE, 5, [[0, 0], [0.4, 0], [0.4, 1], [0, 1]]);
+      if (big) {
+        const P: [number, number, number][] = [[r1 + 4, w1 + 5, 0], [r1 + 17, w1 + 3, 22], [r1 + 21, w1 - 6, 46], [r1 + 12, w1 - 20, 70]];
+        for (let i = 0; i < 3; i++) {
+          const [ra, wa, za] = P[i], [rb, wb, zb] = P[i + 1], d = 9;
+          face(l, [T(ra + d, -wa, za), T(ra + d, wa, za), T(rb + d * 0.6, wb, zb), T(rb + d * 0.6, -wb, zb)], i === 1 ? MID : WHITE);
+          face(l, [T(ra, wa, za), T(ra, -wa, za), T(rb, -wb, zb), T(rb, wb, zb)], WHITE);
+          for (const s of [-1, 1]) {
+            const q: P3[] = [T(ra, s * wa, za), T(ra + d, s * wa, za), T(rb + d * 0.6, s * wb, zb), T(rb, s * wb, zb)];
+            face(l, s < 0 ? q : q.reverse(), MID);
+          }
+        }
+      }
+    }
+    // the drum
+    if (big) {
+      drum(l, core, H - 1, core * 0.94, H + 7, DARK);
+      drum(l, core * 0.84, H + 7, core * 0.8, H + 24, NONE, 4);
+      drum(l, core * 0.98, H + 24, core * 0.92, H + 32, WHITE);
+      drum(l, core * 0.92, H + 32, core * 0.8, H + 34, DARK);
+      drum(l, core * 0.94, H + 6.9, core * 0.84, H + 7, DARK);
+      top(l, core * 0.8, H + 34, 1);
+    } else {
+      drum(l, core, H - 1.5, core * 0.985, H + 4, DARK);
+      drum(l, core * 0.985, H + 4, core * 0.92, H + 6, GREY);
+      top(l, core * 0.92, H + 6, 1);
+    }
+    // flame standing off its rim
+    const n = lean ? 10 : 24, R = (big ? 0.8 : 0.9) * core, z = H + (big ? 34 : 6), h = big ? 120 : 78;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * TAU, b = ((k + 1) / n) * TAU;
+      face(f, [at(a, R, z), at(b, R, z), at(b, R * 1.1, z + h), at(a, R * 1.1, z + h)], NONE, 5, [[(k / n) * 2, 0], [((k + 1) / n) * 2, 0], [((k + 1) / n) * 2, 1], [(k / n) * 2, 1]]);
+    }
+    if (big) {
+      // the ball, and the light it rides on
+      const g = new THREE.IcosahedronGeometry(47, lean ? 2 : 5), G = g.attributes.position;
+      for (let i = 0; i < G.count; i++) {
+        const p = new THREE.Vector3().fromBufferAttribute(G, i);
+        l.pos.push(...p.toArray());
+        l.nor.push(...p.normalize().toArray());
+        l.col.push(1, 1, 1);
+        l.uv.push(0, 0);
+        l.part.push(3);
+      }
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * TAU, b = ((k + 1) / 8) * TAU;
+        face(f, [at(a, 22, z), at(b, 22, z), at(b, 7, z + 96), at(a, 7, z + 96)], NONE, 6, [[0, 0], [1, 0], [1, 1], [0, 1]], [at(a, 1, 0), at(b, 1, 0), at(b, 1, 0), at(a, 1, 0)]);
+      }
+    }
+    return { solid: l, flame: f };
+  };
+  const kinds = [make(false), make(true)];
+  const join = (which: 'solid' | 'flame'): THREE.BufferGeometry => {
+    const pos: number[] = [], nor: number[] = [], col: number[] = [], uv: number[] = [], pad: number[] = [];
+    PADS.forEach((p, i) => {
+      const l = kinds[p.big ? 1 : 0][which];
+      // (a corner of each toward the nearer end)
+      const s = p.y < 0 ? -1 : 1;
+      for (let k = 0; k < l.part.length; k++) {
+        pos.push(l.pos[k * 3] * s, l.pos[k * 3 + 1] * s, l.pos[k * 3 + 2]);
+        nor.push(l.nor[k * 3] * s, l.nor[k * 3 + 1] * s, l.nor[k * 3 + 2]);
+        pad.push(p.x, p.y, i, l.part[k]);
+      }
+      for (const v of l.col) col.push(v);
+      for (const v of l.uv) uv.push(v);
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(Int8Array.from(nor, (v) => v * 127), 3, true));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    if (which === 'solid') g.setAttribute('aCol', new THREE.BufferAttribute(Uint8Array.from(col, (v) => Math.sqrt(Math.min(1, v)) * 255), 3, true));
+    g.setAttribute('aPad', new THREE.Float32BufferAttribute(pad, 4));
+    return g;
+  };
   const HOT = `vec3(${PAD_HOT.r.toFixed(3)}, ${PAD_HOT.g.toFixed(3)}, ${PAD_HOT.b.toFixed(3)})`;
-  const lathe = (R: number, h: number, rr: number) => new THREE.LatheGeometry([[0.001, h - 3], [rr, h], [R - 4, h - 1], [R + 4, 0]].map(([x, y]) => new THREE.Vector2(x, y)), 12).rotateX(Math.PI / 2);
-  const rim = (R: number, n: number, z: number) => mergeGeometries(Array.from({ length: n }, (_, k) => {
-    const a = (k / n) * Math.PI * 2;
-    return new THREE.PlaneGeometry(R * 0.32, 5).rotateZ(a + Math.PI / 2).translate(Math.cos(a) * R, Math.sin(a) * R, z + 1.5);
-  }))!;
-  const big = [[lathe(176, 12, 118), 0], [rim(150, 8, 14), 1], [new THREE.IcosahedronGeometry(52, 1), 2]] as const;
-  const small = [[lathe(108, 7, 66), 0], [rim(90, 6, 8.8), 1], [new THREE.CylinderGeometry(30, 34, 9, 10).rotateX(Math.PI / 2), 3]] as const;
-  const disc = new THREE.CircleGeometry(1, 14);
-  const shellG = new THREE.IcosahedronGeometry(64, 1);
-  const join = (of: (p: (typeof PADS)[number]) => (readonly [THREE.BufferGeometry, number])[]) =>
-    mergeGeometries(PADS.flatMap((p, i) => of(p).map(([g, part]) => {
-      const o = g.index ? g.toNonIndexed() : g.clone();
-      o.deleteAttribute('uv');
-      const n = o.attributes.position.count;
-      o.setAttribute('aPad', new THREE.BufferAttribute(new Float32Array(n * 4).map((_, k) => [p.x, p.y, i, part][k % 4]), 4));
-      return o;
-    })))!;
   const decl = `attribute vec4 aPad; uniform float uPad[${N}]; uniform float uT;`;
-  const live = `int bbI = int(aPad.z + 0.5); float wait = uPad[bbI]; float on = wait <= 0.0 ? 1.0 : 0.0; float part = aPad.w; bool isBig = bbI < ${PADS.filter((p) => p.big).length};`;
-  const turn = 'float an = uT * sp; mat2 rt = mat2(cos(an), sin(an), -sin(an), cos(an));';
+  const live = `float wait = uPad[int(aPad.z + 0.5)]; float on = wait <= 0.0 ? 1.0 : 0.0; float part = aPad.w;`;
+  // (without the bloom of normal mode the light is drawn a little fuller, and kept from going yellow)
   const solid = leanMat(
     `${live}
      vec3 q = position, n = normal;
-     if (part > 1.5) {
-       float sp = part < 2.5 ? 0.8 : 1.5; ${turn}
-       q.xy = rt * q.xy; n.xy = rt * n.xy;
-       q = q * on + vec3(0.0, 0.0, part < 2.5 ? 120.0 + sin(uT * 2.2 + aPad.z) * 10.0 : 24.0 + sin(uT * 3.0 + aPad.z) * 3.0);
-     }
+     if (part > 2.5 && part < 3.5) q = q * on + vec3(0.0, 0.0, 168.0 + sin(uT * 2.2 + aPad.z) * 6.0);
      mvPosition = modelViewMatrix * vec4(q + vec3(aPad.xy, 0.0), 1.0);
      vec3 li = mix(uHemiG, uHemiS, 0.5 + 0.5 * n.z) + uKeyC * max(dot(n, uKeyD), 0.0);
-     vL = part < 0.5 ? vec3(0.035, 0.041, 0.056) * li * 1.4
-       : part < 1.5 ? ${HOT} * (on > 0.5 ? 2.6 + 0.6 * sin(uT * 4.0 + aPad.z) : 0.35)
-       : part < 2.5 ? vec3(2.1, 0.9, 0.12) : vec3(1.0, 0.43, 0.05) * li + ${HOT} * 2.6;`,
-    `void main(){ gl_FragColor = vec4(vL, 1.0); ${LEAN_TAIL} }`,
+     vL = part < 0.5 ? aCol * aCol * li : li;
+     vP = part > 2.5 && part < 3.5 ? n : vec3(uv, 0.0);
+     vV = vec3(cameraPosition.x, -cameraPosition.z, cameraPosition.y) * 100.0 - (q + vec3(aPad.xy, 0.0));
+     vQ = vec3(part, on, aPad.z * 1.7);`,
+    /* glsl */ `uniform float uT; varying vec3 vP, vV, vQ;
+     void main(){
+       vec3 c = vL;
+       if (vQ.x > 0.5) {
+         float on = vQ.y, t = uT + vQ.z;
+         if (vQ.x < 1.5) {
+           // the drum's top: dark steel, a ring of light, a heart that breathes
+           float r = length(vP.xy);
+           float glow = exp(-r * r * 5.0), ring = smoothstep(0.05, 0.015, abs(r - 0.47));
+           float w = bbNoise(vP.xy * 3.0 + vec2(t * 0.7, -t * 0.5));
+           c = vec3(0.035, 0.033, 0.036) * vL + on * (${HOT} * vec3(1.0, 0.82, 0.6) * (glow * (0.72 + 0.2 * sin(t * 3.0)) + ring * 1.25 + smoothstep(1.0, 0.3, r) * 0.12 * (0.5 + w)) + vec3(0.9, 0.55, 0.12) * exp(-r * r * 30.0) * 0.7);
+         } else if (vQ.x < 2.5) {
+           // a tray: hot along its lip, the light rolling in it
+           float w = bbNoise(vec2(vP.x * 2.4 - t * 0.9, vP.y * 3.0 + vQ.z));
+           float e = max(abs(vP.y - 0.5) * 2.0, vP.x);
+           c = vec3(0.03) * vL + on * mix(vec3(0.62, 0.13, 0.006), vec3(1.4, 0.68, 0.1), clamp(e * e * e * 0.8 + (w - 0.5) * 1.1, 0.0, 1.0));
+         } else if (vQ.x < 3.5) {
+           // the ball: amber glass, light turning in it, bright round its rim, a window's glint on top
+           vec3 n = normalize(vP), v = normalize(vV);
+           float f = 1.0 - max(dot(n, v), 0.0);
+           float w = bbNoise(vec2(atan(n.y, n.x) * 2.5 + t * 0.8 + n.z * 2.4, n.z * 3.4 - t * 0.5));
+           float deep = smoothstep(-0.9, 0.8, n.z + (w - 0.5) * 1.3);
+           c = mix(vec3(0.3, 0.055, 0.002), vec3(1.05, 0.44, 0.03), deep) + ${HOT} * f * f * 1.5;
+           vec3 h = normalize(v + vec3(0.2, 0.1, 0.9));
+           float s = max(dot(n, h), 0.0);
+           s *= s; s *= s; s *= s; s *= s; s *= s;
+           c += vec3(1.0, 0.9, 0.7) * s * 0.9;
+         } else {
+           // the column's lit band
+           float bar = step(0.18, abs(fract(vP.x * 6.0) - 0.5));
+           c = vec3(0.03) * vL + on * mix(vec3(0.8, 0.2, 0.01), vec3(1.35, 0.68, 0.1), 1.0 - abs(vP.y - 0.5) * 2.0) * (0.25 + 0.95 * bar);
+         }
+         #ifndef BB_LEAN
+         c *= 1.0 + 0.45 * on;
+         #endif
+       }
+       gl_FragColor = vec4(c, 1.0);
+       ${LEAN_TAIL}
+     }`,
     '',
-    {},
+    { side: THREE.DoubleSide, defines: lean ? { BB_GRADE: '' } : {} },
     { uPad, uT },
   );
-  solid.vertexShader = solid.vertexShader.replace('void main(){', `${decl}\nvoid main(){`);
-  const a = new THREE.Mesh(join((p) => (p.big ? [...big] : [...small])), solid);
-  const add = new THREE.ShaderMaterial({
+  solid.vertexShader = solid.vertexShader.replace('void main(){', `${decl} attribute vec3 aCol; varying vec3 vP, vV, vQ;\nvoid main(){`);
+  const a = new THREE.Mesh(join('solid'), solid);
+  // (before the pitch: the ground under the plates is never drawn)
+  a.renderOrder = lean ? -2.5 : 0;
+  if (!lean) a.onBeforeRender = (_r, scene) => leanLight(scene as THREE.Scene);
+  const flame = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
-    uniforms: { uPad, uT },
-    vertexShader: `${decl} varying vec2 vU; varying vec3 vS; varying float vF; varying vec3 vP;
+    uniforms: { uPad, uT, uNoise: WORLD_U.uNoise },
+    vertexShader: `${decl} varying vec4 vU;
       void main(){ ${live}
-        vec3 q = position; vF = -1.0; vP = position; vU = position.xy;
-        vS = vec3(on > 0.5 ? 1.0 : 1.0 - min(1.0, wait / (isBig ? 10.0 : 4.0)), on, aPad.z * 0.37);
-        vec3 n = normal;
-        if (part < 4.5) { q.xy *= isBig ? 118.0 : 66.0; q.z = isBig ? 9.6 : 4.6; }
-        else { float sp = 0.8; ${turn} q.xy = rt * q.xy; n.xy = rt * n.xy; q = q * on + vec3(0.0, 0.0, 120.0 + sin(uT * 2.2 + aPad.z) * 10.0); }
-        vec4 mv = modelViewMatrix * vec4(q + vec3(aPad.xy, 0.0), 1.0);
-        if (part > 4.5) vF = 1.0 - abs(dot(normalize(normalMatrix * n), normalize(mv.xyz)));
+        vec4 mv = modelViewMatrix * vec4(position * (0.02 + 0.98 * on) + vec3(aPad.xy, 0.0), 1.0);
+        float k = abs(dot(normalize(normalMatrix * normal), normalize(mv.xyz)));
+        vU = vec4(uv, part > 5.5 ? 2.0 + k : 0.0, on * (aPad.z + 1.0));
         gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform float uT; varying vec2 vU; varying vec3 vS; varying float vF; varying vec3 vP;
+    fragmentShader: /* glsl */ `uniform float uT; uniform sampler2D uNoise; varying vec4 vU;
       void main(){
-        if (vF >= 0.0) {
-          vec3 q = normalize(vP) * 3.0;
-          float cr = 0.5 + 0.5 * sin(q.x * 3.1 + uT * 3.0) * sin(q.y * 2.7 - uT * 2.3) * sin(q.z * 3.3 + uT * 1.7);
-          gl_FragColor = vec4(${HOT} * (vF * vF * 1.8 + smoothstep(0.7, 1.0, cr) * 0.5) * 0.75, 1.0);
-          return;
+        float h = vU.y, k;
+        if (vU.w < 0.5) discard;
+        if (vU.z > 1.5) k = (vU.z - 2.0) * (vU.z - 2.0) * (0.75 - 0.3 * h);
+        else {
+          // thin flame: licks climbing, torn off toward the top
+          vec3 n = texture2D(uNoise, vec2(vU.x * 0.16 + vU.w * 0.13, h * 0.05 - uT * 0.05)).rgb;
+          float lick = smoothstep(h * 0.75, h * 0.75 + 0.42, n.r * 0.65 + n.g * 0.5);
+          k = (1.0 - h) * (1.0 - h) * (0.2 + 0.85 * lick) + 0.05 * (1.0 - h);
         }
-        float r = length(vU), a = atan(vU.y, vU.x) / 6.2831853 + 0.5;
-        float rings = 0.5 + 0.5 * sin(r * 18.0 - (uT + vS.z) * 7.0);
-        float grille = smoothstep(0.08, 0.0, abs(fract(a * 24.0) - 0.5) - 0.38);
-        float k = (0.35 + 0.65 * rings) * (1.0 - grille * 0.55) * smoothstep(1.0, 0.82, r) + exp(-r * r * 6.0) * 1.4 * vS.y + smoothstep(0.05, 0.0, abs(r - 0.93)) * 1.2;
-        gl_FragColor = vec4(${HOT} * k * mix(step(a, vS.x) * 0.28, 1.0, vS.y) * 0.9, 1.0);
+        gl_FragColor = vec4(mix(vec3(1.0, 0.27, 0.01), vec3(1.0, 0.55, 0.08), k) * k * ${lean ? '0.8' : '1.0'}, 1.0);
       }`,
   });
-  const b = new THREE.Mesh(join((p) => (p.big ? [[disc, 4], [shellG, 5]] : [[disc, 4]])), add);
-  b.renderOrder = 3;
+  const b = new THREE.Mesh(join('flame'), flame);
+  b.renderOrder = 8;
+  // a few sparks climbing off each
   const pos: number[] = [], seed: number[] = [];
   PADS.forEach((p, k) => {
-    for (let i = 0; i < (p.big ? 14 : 6); i++) {
-      const t = Math.random() * Math.PI * 2, r = (p.big ? 110 : 60) * Math.sqrt(Math.random());
+    for (let i = 0; i < (p.big ? 14 : 5) * (lean ? 1 : 1.6); i++) {
+      const t = Math.random() * TAU, r = (p.big ? 90 : 48) * Math.sqrt(Math.random());
       pos.push(p.x + Math.cos(t) * r, p.y + Math.sin(t) * r, 0);
       seed.push(Math.random(), p.big ? 1 : 0, k);
     }
@@ -2088,11 +2291,11 @@ function leanPads(): ReturnType<typeof pads> {
     blending: THREE.AdditiveBlending,
     uniforms: { uT, uPad },
     vertexShader: `attribute vec3 seed; uniform float uT; uniform float uPad[${N}]; varying float vA;
-      void main(){ float h = seed.y > 0.5 ? 320.0 : 110.0; float ph = fract(uT * (seed.y > 0.5 ? 0.45 : 0.7) + seed.x);
-        vec3 p = position; p.z = ph * h; p.xy += vec2(sin(uT * 2.0 + seed.x * 30.0), cos(uT * 1.7 + seed.x * 20.0)) * 6.0;
+      void main(){ float h = seed.y > 0.5 ? 300.0 : 120.0; float ph = fract(uT * (seed.y > 0.5 ? 0.45 : 0.7) + seed.x);
+        vec3 p = position; p.z = 8.0 + ph * h; p.xy += vec2(sin(uT * 2.0 + seed.x * 30.0), cos(uT * 1.7 + seed.x * 20.0)) * 6.0;
         vA = (1.0 - ph) * smoothstep(0.0, 0.08, ph) * (uPad[int(seed.z + 0.5)] <= 0.0 ? 1.0 : 0.0);
         vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
-        gl_PointSize = clamp((seed.y > 0.5 ? 0.08 : 0.055) * 650.0 / max(0.5, -mv.z), 1.0, 24.0); }`,
+        gl_PointSize = clamp((seed.y > 0.5 ? 0.07 : 0.045) * 650.0 / max(0.5, -mv.z), 1.0, 22.0); }`,
     fragmentShader: `varying float vA; void main(){ gl_FragColor = vec4(${HOT} * 1.4 * smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5)) * vA, 1.0); }`,
   }));
   sparks.renderOrder = 9;
@@ -2105,183 +2308,6 @@ function leanPads(): ReturnType<typeof pads> {
     update(t, padT) {
       uT.value = t % 1000;
       for (let i = 0; i < N; i++) uPad.value[i] = padT[i];
-    },
-  };
-}
-
-function pads(): { group: THREE.Group; update: (t: number, padT: ArrayLike<number>) => void } {
-  const group = new THREE.Group();
-  // the bases: a bevelled metal plinth with a recess for the energy disc
-  const plinth = (R: number, h: number, rr: number) => {
-    const pts = [
-      [0.001, h - 3],
-      [rr - 2, h - 3],
-      [rr, h],
-      [rr + 6, h + 1.5],
-      [R - 10, h + 1.5],
-      [R - 4, h - 1],
-      [R, 2],
-      [R + 4, 0],
-    ].map(([x, y]) => new THREE.Vector2(x, y));
-    // (Chromebook mode: a plain three-step profile at a dozen sides)
-    const g = chromebook() ? new THREE.LatheGeometry([pts[0], pts[2], pts[5], pts[pts.length - 1]], 12) : new THREE.LatheGeometry(pts, 48);
-    g.rotateX(Math.PI / 2);
-    return g;
-  };
-  const baseBig = plinth(176, 12, 118);
-  const baseSmall = plinth(108, 7, 66);
-  const baseM = new THREE.MeshStandardMaterial({ color: 0x2a2e37, roughness: 0.28, metalness: 0.85 });
-  const discG = new THREE.CircleGeometry(1, chromebook() ? 14 : 56);
-  // rim lights: a ring of short lit segments round the plinth's shoulder
-  const rimSeg = (R: number, n: number, z: number) => {
-    const parts: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < n; k++) {
-      const a = (k / n) * Math.PI * 2;
-      const seg = new THREE.BoxGeometry(R * 0.32, 4, 2.4);
-      seg.rotateZ(a + Math.PI / 2);
-      seg.translate(Math.cos(a) * R, Math.sin(a) * R, z);
-      parts.push(seg);
-    }
-    return mergeGeometries(parts);
-  };
-  const rimBig = rimSeg(150, chromebook() ? 8 : 12, 14);
-  const rimSmall = rimSeg(90, chromebook() ? 6 : 8, 8.8);
-  // the big orb: a white-hot core in a glowing fresnel shell with a crackle of energy
-  const coreM = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 0.9, 0.12) });
-  const shellM = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    uniforms: { uT: { value: 0 }, uC: { value: PAD_HOT } },
-    vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP;
-      void main(){ vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform float uT; uniform vec3 uC; varying vec3 vN; varying vec3 vV; varying vec3 vP;
-      void main(){ float f = 1.0 - abs(dot(vN, vV));
-        vec3 q = normalize(vP) * 3.0;
-        float crackle = 0.5 + 0.5 * sin(q.x * 3.1 + uT * 3.0) * sin(q.y * 2.7 - uT * 2.3) * sin(q.z * 3.3 + uT * 1.7);
-        float k = pow(f, 2.0) * 1.8 + smoothstep(0.7, 1.0, crackle) * 0.5;
-        gl_FragColor = vec4(uC * k * 0.75, 1.0); }`,
-  });
-  // (Chromebook mode: the big pads' orbs and pucks at lower detail)
-  const coreG = new THREE.IcosahedronGeometry(52, chromebook() ? 1 : 4);
-  const shellG = new THREE.IcosahedronGeometry(64, chromebook() ? 1 : 4);
-  // the small pads' puck: a short glowing cylinder hovering over the disc
-  const puckG = new THREE.CylinderGeometry(30, 34, 9, chromebook() ? 10 : 32).rotateX(Math.PI / 2);
-  const puckM = new THREE.MeshStandardMaterial({ color: 0xffb040, emissive: PAD_HOT, emissiveIntensity: 2.6, roughness: 0.25, metalness: 0.2 });
-  const bigs = PADS.filter((p) => p.big), smalls = PADS.filter((p) => !p.big);
-  const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3();
-  const Z = new THREE.Vector3(0, 0, 1);
-  const place = (im: THREE.InstancedMesh, i: number, x: number, y: number, z: number, scale = 1, rz = 0) =>
-    im.setMatrixAt(i, m4.compose(v3.set(x, y, z), q4.setFromAxisAngle(Z, rz), s3.setScalar(scale)));
-  const inst = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => {
-    const im = new THREE.InstancedMesh(g, m, n);
-    group.add(im);
-    return im;
-  };
-  // the bases
-  const baseB = inst(baseBig, baseM, bigs.length), baseS = inst(baseSmall, baseM, smalls.length);
-  baseB.receiveShadow = baseS.receiveShadow = true;
-  bigs.forEach((p, i) => place(baseB, i, p.x, p.y, 0));
-  smalls.forEach((p, i) => place(baseS, i, p.x, p.y, 0));
-  // the discs, all in one
-  const dg = discG.clone();
-  const state = new THREE.InstancedBufferAttribute(new Float32Array(PADS.length * 3), 3);
-  state.setUsage(THREE.DynamicDrawUsage);
-  dg.setAttribute('iState', state);
-  const discM = padDiscMat();
-  const discs = inst(dg, discM, PADS.length);
-  discs.renderOrder = 3;
-  PADS.forEach((p, k) => place(discs, k, p.x, p.y, p.big ? 9.6 : 4.6, p.big ? 118 : 66));
-  // the rim lights: a colour per instance carries each pad's brightness
-  const rimM = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const rimB = inst(rimBig, rimM, bigs.length), rimS = inst(rimSmall, rimM, smalls.length);
-  bigs.forEach((p, i) => place(rimB, i, p.x, p.y, 0));
-  smalls.forEach((p, i) => place(rimS, i, p.x, p.y, 0));
-  // the orbs (big pads) and the pucks (small)
-  const shellI = shellM.clone();
-  shellI.vertexShader = shellM.vertexShader.replace('vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal);', 'vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * mat3(instanceMatrix) * normal);');
-  shellI.uniforms = shellM.uniforms;
-  const cores = inst(coreG, coreM, bigs.length), shells = inst(shellG, shellI, bigs.length);
-  shells.renderOrder = 8;
-  const pucks = inst(puckG, puckM, smalls.length);
-  pucks.castShadow = false;
-  for (const im of [discs, cores, shells, pucks]) {
-    im.frustumCulled = false;
-    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  }
-  const col = new THREE.Color();
-  const update = (t: number, padT: ArrayLike<number>) => {
-    let bi = 0, si = 0;
-    for (let k = 0; k < PADS.length; k++) {
-      const p = PADS[k];
-      const live = padT[k] <= 0;
-      // (a big pad takes 10 s to come back, a small one 4)
-      const k01 = live ? 1 : 1 - Math.min(1, padT[k] / (p.big ? 10 : 4));
-      state.setXYZ(k, k01, live ? 1 : 0, k * 0.37);
-      col.copy(PAD_HOT).multiplyScalar(live ? 2.6 + 0.6 * Math.sin(t * 4 + k) : 0.35);
-      if (p.big) {
-        rimB.setColorAt(bi, col);
-        const z = 120 + Math.sin(t * 2.2 + k) * 10;
-        place(cores, bi, p.x, p.y, z, live ? 1 : 0, t * 0.8);
-        place(shells, bi, p.x, p.y, z, live ? 1 : 0, t * 0.8);
-        bi++;
-      } else {
-        rimS.setColorAt(si, col);
-        place(pucks, si, p.x, p.y, 24 + Math.sin(t * 3 + k) * 3, live ? 1 : 0, t * 1.5);
-        si++;
-      }
-    }
-    state.needsUpdate = true;
-    for (const im of [rimB, rimS]) if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    for (const im of [cores, shells, pucks]) im.instanceMatrix.needsUpdate = true;
-  };
-  update(0, new Array(PADS.length).fill(0));
-  // sparks rising off every live pad (one draw: each spark knows its pad and phase)
-  const N = 22;
-  const pos: number[] = [];
-  const seed: number[] = [];
-  const live: number[] = [];
-  PADS.forEach((p, k) => {
-    const n = p.big ? N : 8;
-    for (let i = 0; i < n; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const r = (p.big ? 110 : 60) * Math.sqrt(Math.random());
-      pos.push(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, 0);
-      seed.push(Math.random(), p.big ? 1 : 0, k);
-      live.push(1);
-    }
-  });
-  const sg = new THREE.BufferGeometry();
-  sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  sg.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 3));
-  const sparkLive = new THREE.Float32BufferAttribute(live, 1);
-  sg.setAttribute('live', sparkLive);
-  const sm = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    uniforms: { uT: { value: 0 }, uC: { value: PAD_HOT }, uPx: { value: 1 } },
-    vertexShader: `attribute vec3 seed; attribute float live; uniform float uT; uniform float uPx; varying float vA;
-      void main(){ float h = seed.y > 0.5 ? 320.0 : 110.0; float ph = fract(uT * (seed.y > 0.5 ? 0.45 : 0.7) + seed.x);
-        vec3 p = position; p.z = ph * h; p.xy += vec2(sin(uT * 2.0 + seed.x * 30.0), cos(uT * 1.7 + seed.x * 20.0)) * 6.0;
-        vA = (1.0 - ph) * smoothstep(0.0, 0.08, ph) * live;
-        vec4 mv = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv;
-        gl_PointSize = clamp((seed.y > 0.5 ? 0.08 : 0.055) * 650.0 * uPx / max(0.5, -mv.z), 1.0, 24.0); }`,
-    fragmentShader: `uniform vec3 uC; varying float vA; void main(){ float d = length(gl_PointCoord - 0.5); float k = smoothstep(0.5, 0.0, d);
-      gl_FragColor = vec4(uC * 1.4 * k * vA, 1.0); }`,
-  });
-  const sparks = new THREE.Points(sg, sm);
-  sparks.frustumCulled = false;
-  sparks.renderOrder = 9;
-  group.add(sparks);
-  return {
-    group,
-    update(t, padT) {
-      for (const m of [shellM, sm, discM]) m.uniforms.uT.value = t;
-      update(t, padT);
-      const sl = sparkLive.array as Float32Array;
-      for (let i = 0; i < sl.length; i++) sl[i] = padT[seed[i * 3 + 2]] <= 0 ? 1 : 0;
-      sparkLive.needsUpdate = true;
     },
   };
 }
@@ -2303,7 +2329,7 @@ function ledBoard(): THREE.CanvasTexture {
   c.width = 4096 * BS;
   c.height = 64 * BS;
   const CW = 4096;
-  const x = c.getContext('2d')!;
+  const x = c.getContext('2d', { willReadFrequently: true })!;
   x.scale(BS, BS);
   const board = (items: BoardItem[]) => {
     x.fillStyle = '#05060a';
@@ -2447,7 +2473,7 @@ function screens(): { tex: THREE.Texture; draw: (s: [number, number], clock: str
   const c = document.createElement('canvas');
   c.width = 1024 * SS;
   c.height = 384 * SS;
-  const x = c.getContext('2d')!;
+  const x = c.getContext('2d', { willReadFrequently: true })!;
   x.scale(SS, SS);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -2532,6 +2558,8 @@ function centreLogo(): THREE.Mesh {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1150, 1150), new THREE.MeshStandardMaterial({ map: t, transparent: true, opacity: 0.55, depthWrite: false, roughness: 0.8, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.06 }));
+  // (Chromebook mode: paint lit as the flat ground is, not the full shader for two triangles)
+  if (chromebook()) m.material = leanMat('', `uniform sampler2D uLogo; void main(){ vec4 t = texture2D(uLogo, vBB); gl_FragColor = vec4(t.rgb * (uFlat * 0.95 + 0.06), t.a * 0.55); ${LEAN_TAIL} }`, '', { transparent: true, depthWrite: false }, { uLogo: { value: t } }) as unknown as THREE.MeshStandardMaterial;
   m.position.z = 1.5;
   m.rotation.z = -Math.PI / 2;
   m.receiveShadow = true;
@@ -2718,7 +2746,7 @@ function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { v
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 128;
-  const x = c.getContext('2d')!;
+  const x = c.getContext('2d', { willReadFrequently: true })!;
   const tex = new THREE.CanvasTexture(c);
   let shown = -1;
   const score = (v: number) => {
@@ -2841,6 +2869,7 @@ export function buildArena(): ArenaView {
   const sh = shell();
   root.add(sh);
   const goals = { [-1]: goal(-1, BLUE), [1]: goal(1, ORANGE) } as Record<number, THREE.Group>;
+  if (lean) leanGoals(goals[-1], goals[1]);
   root.add(goals[-1], goals[1]);
   // which net last took a goal, and when
   let lastScore: [number, number] | null = null;
@@ -2848,14 +2877,14 @@ export function buildArena(): ArenaView {
   // Heatseeker: the net the ball is after, how hot, and each net's eased glow
   let heatDir = 0, heatHot = 0;
   const heatK: Record<number, number> = { [-1]: 0, [1]: 0 };
-  const pd = lean ? leanPads() : pads();
+  const pd = boostPads();
   root.add(pd.group);
   const scr = screens();
   setScreenTexture(scr.tex);
   // the boards round the glass: all the way round in the park, up to the goal armour in the city
   const mouth = ARENA.GOAL_W + SHAPE.BEVEL + FRAME_W - 4;
-  const boards: Record<MapId, { group: THREE.Group; leds: THREE.Material[] }> = { park: { group: new THREE.Group(), leds: [] }, tokyo: { group: new THREE.Group(), leds: [] } };
-  for (const [id, clear] of [['park', mouth], ['tokyo', 4400]] as [MapId, number][]) {
+  const boards: Record<MapId, { group: THREE.Group; leds: THREE.Material[] }> = { park: { group: new THREE.Group(), leds: [] }, tokyo: { group: new THREE.Group(), leds: [] }, sakura: { group: new THREE.Group(), leds: [] }, jungle: { group: new THREE.Group(), leds: [] }, reef: { group: new THREE.Group(), leds: [] } };
+  for (const [id, clear] of [['park', mouth], ['tokyo', 4400], ['sakura', 4400], ['jungle', 4400], ['reef', mouth]] as [MapId, number][]) {
     const b = ribbon(uT, uEx, 345, 104, clear);
     boards[id].group.add(b.mesh);
     boards[id].leds.push(b.mat);
@@ -2863,6 +2892,12 @@ export function buildArena(): ArenaView {
   }
   const guard = [armour(-1, BLUE, uT, uEx), armour(1, ORANGE, uT, uEx)];
   for (const a of guard) boards.tokyo.group.add(a.mesh);
+  // the castle's screens and the temple's walls, either side of the goals
+  {
+    const { p, len } = perimeter(4, 160), u = { uTime: uT, uEx, uDay, uFrost: TH.uFrost, uNoise: TH.uNoise, uGr: GRADE_U };
+    for (const id of ['sakura', 'jungle'] as const)
+      boards[id].group.add(goalWalls(id, BLUE, ORANGE, p, len, R + 4, mouth, u, lean));
+  }
   // the world beyond the walls: built on first use, then only shown or hidden
   const worlds = new Map<MapId, { view: WorldView; far: SurroundView | null; show: Spectacle | null; beams: ReturnType<typeof shafts> }>();
   let hidden: [THREE.Object3D, boolean][] | null = null;
@@ -2877,8 +2912,17 @@ export function buildArena(): ArenaView {
   let curMap: MapLook = MAPS.park;
   let curTime: TimeLook = TIMES.day;
   let boardNow: BoardItem[] = [];
+  let settled = false, work = 0;
+  const ease = () => {
+    const mv = lean ? worlds.get(curMap.id)?.view.group.getObjectByName('movers') : null;
+    if (mv) for (const o of mv.children) o.visible = work < (o.userData.grand ? 2 : 1);
+  };
   const view: ArenaView = {
     root,
+    setWork(k) {
+      work = k;
+      ease();
+    },
     see: (c) => worlds.get(curMap.id)?.view.see(c),
     movers: [],
     mirrorHides: [field, turf.group, logo, sh, snow, rain.group],
@@ -2905,12 +2949,14 @@ export function buildArena(): ArenaView {
       TH.uFrost.value = th.frost;
       TH.uTrim.value.setRGB(...th.trim);
       TH.uCityK.value = map.id === 'tokyo' ? 1 : 0;
+      useFloor(map.id);
       {
         // (the key light's direction in three's frame → the sim's: x, −z, y)
         const [kx, ky, kz] = t.keyDir;
         const h = Math.hypot(kx, kz) || 1;
-        // (no sun's shadow under the grey of rain or a storm)
-        const k = map.id !== 'park' || t.disc <= 0 ? 0 : t.id === 'morning' ? 0.8 : t.id === 'sunset' ? 0.62 : t.id === 'day' ? 0.85 : 0;
+          // (no sun's shadow under the grey of rain or a storm; a castle or a cliff in front of a low sun would
+        // put the whole pitch in the dark, so theirs is light)
+        const k = (map.id === 'tokyo' || map.id === 'reef') || t.disc <= 0 ? 0 : t.id === 'morning' ? 0.8 : t.id === 'sunset' ? (map.id === 'park' ? 0.62 : 0.24) : t.id === 'day' ? 0.85 : 0;
         TH.uSunSh.value.set(kx / h, -kz / h, Math.max(0.01, ky) / h, k);
       }
       for (const [id, b] of Object.entries(boards)) b.group.visible = id === map.id;
@@ -2927,6 +2973,8 @@ export function buildArena(): ArenaView {
         worlds.set(map.id, w);
         for (const g of [v.group, w.far?.group, w.show?.group, w.beams.group]) if (g) root.add(g);
       }
+      settled = false;
+      ease();
       w.view.setLook(t, map);
       w.far?.setLook(t, t.keyDir);
       // (the floodlights' beams stand out in thick air: solid shafts in fog, bright in the rain;
@@ -2954,6 +3002,7 @@ export function buildArena(): ArenaView {
       heatHot = dir ? 0.6 + 0.4 * k : 0;
     },
     showroom(on) {
+      settled = false;
       // (the pitch and the world round it stay; the walls, goals and pads go, then come back as they were)
       const bowl: THREE.Object3D[] = [sh, goals[-1], goals[1], pd.group, snow, rain.group, ...Object.values(boards).map((b) => b.group), ...[...worlds.values()].map((w) => w.beams.group)];
       if (on) {
@@ -2993,6 +3042,7 @@ export function buildArena(): ArenaView {
       }
       lastScore = [score[0], score[1]];
       for (const s of [-1, 1]) {
+        goals[s].userData.watch();
         // (the lock eases in and out, so a turn-round fades one net and lights the other)
         heatK[s] += ((s === heatDir ? heatHot : 0) - heatK[s]) * 0.12;
         goals[s].userData.flash(t - flashT, s === flashSide ? flashCol : null, heatK[s], s === 1 ? BLUE : ORANGE, t);
@@ -3001,5 +3051,15 @@ export function buildArena(): ArenaView {
     },
   };
   view.setLook(curTime, curMap);
+  // Chromebook mode: nothing in here ever moves (what flies, falls or sways is moved by its own shader), so
+  // where everything is gets worked out when something is added, not a hundred times a frame
+  if (lean) {
+    const all = root.updateMatrixWorld.bind(root);
+    root.updateMatrixWorld = (force) => {
+      if (settled && !force) return;
+      settled = true;
+      all(force);
+    };
+  }
   return view;
 }

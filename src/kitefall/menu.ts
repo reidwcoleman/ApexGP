@@ -113,7 +113,7 @@ export class Menu {
     return w;
   }
   /** what a prize looks like on a card */
-  private art(r: Reward): string {
+  art(r: Reward): string {
     if (r.kind === 'skin') return `<img src="${this.g.face(r.id)}" alt="">`;
     if (r.kind === 'kite') { const k = KITES[+r.id], own = this.g.cast.meta(prefs.skin).kite, c = k.c[0] ? k.c : own; return KITE(hex(c[0]), hex(c[1])); }
     if (r.kind === 'trail') { const c = TRAILS[+r.id].c, css = (q: number[]) => `rgb(${q.map((v) => Math.round(255 * Math.min(1, v / Math.max(...q)) ** 0.6)).join(' ')})`; return `<span class="trail" style="background:${c.length ? `linear-gradient(90deg, ${c.map(css).join(', ')}${c.length < 2 ? ', #fff3dc' : ''})` : 'rgba(255,243,220,.16)'}"></span>`; }

@@ -7,9 +7,9 @@ SP=sys.argv[1].rstrip('/')+'/'
 fr=(51.25,25.9,20.755,12.5); bk=(-33.75,29.5,20.755,15.0)
 out=[]
 for f in ['nexto_1v1_300s','partycannon_3v3_300s','ripple_3v3_600s_rl278','wisp_3v3_300s']:
-    nc=2 if f[0]=='n' else 6; W=4+25+nc*65; M=np.fromfile(SP+f+'.f32',np.float32).reshape(-1,W)
+    nc=2 if f[0]=='n' else 6; W=4+25+nc*85; M=np.fromfile(SP+f+'.f32',np.float32).reshape(-1,W)
     for c in range(nc):
-        q=M[:,29+c*65:29+(c+1)*65]; ok=q[:,25]>0; ph=q
+        q=M[:,29+c*85:29+(c+1)*85]; ok=q[:,25]>0; ph=q
         # wheel contact is from the ray cast at the start of the tick: pose = previous row
         pr=np.roll(q,1,0)
         pos=pr[:,0:3]; R=pr[:,3:12].reshape(-1,3,3)

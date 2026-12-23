@@ -223,7 +223,7 @@ let mat: THREE.MeshStandardMaterial | null = null;
 /** what each stuff does with the light: cloth 0, skin 1, leather 2, metal 3, glow 4, eyes 5 */
 const STUFF = `
       // somebody right up against the camera melts away, so they're never a wall of coat
-      { float nd = distance( vW, cameraPosition ); if ( nd < 1.05 ) { float dz = fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ); if ( dz > smoothstep( 0.4, 1.05, nd ) ) discard; } }
+      { float nd = distance( vW, cameraPosition ); if ( nd < 0.8 ) { float dz = fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ); if ( dz > smoothstep( 0.5, 0.8, nd ) ) discard; } }
       vec3 an = abs( normalize( vBn ) ); vec2 cuv = an.z > an.x && an.z > an.y ? vBp.xy : an.x > an.y ? vBp.zy : vBp.xz;
       float fine = texture( uTexC, vec3( cuv * 9.0, mt == 2.0 ? 16.0 : 6.0 ) ).g * 2.0;
       vec3 vd = normalize( vViewPosition ); float fr = pow( 1.0 - max( dot( normal, vd ), 0.0 ), 3.0 );

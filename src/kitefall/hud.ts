@@ -42,7 +42,9 @@ const SHAPE = {
 };
 
 export class Hud {
-  root = document.getElementById('ui')!;
+  /** (where the copy that rehearses is put, instead of the real one's place) */
+  private static stage: HTMLElement | null = null;
+  root = Hud.stage ?? document.getElementById('ui')!;
   play = el('div', 'kf-hud off', '', this.root);
   private h = { hp: -1, sh: -1, where: '', php: '' };
   private e: Record<string, HTMLElement> = {};
@@ -52,7 +54,7 @@ export class Hud {
   private big: CanvasRenderingContext2D;
   private comp: CanvasRenderingContext2D;
   private nums: { e: HTMLElement; x: number; y: number; z: number; t: number; id: number; v: number; dx: number }[] = [];
-  private dirs: { e: HTMLElement; t: number; a: number }[] = [];
+  private dirs: { e: HTMLElement; by: number; x: number; z: number; t: number; life: number; k: string }[] = [];
   icons = new Map<string, HTMLCanvasElement>();
   private last: Record<string, string> = {};
 
@@ -110,6 +112,44 @@ export class Hud {
     e.inv = el('div', 'panel inv', '', this.root);
     for (const k of ['hint', 'prog', 'bmode', 'emotes', 'spec', 'scope', 'stop', 'big', 'guide', 'inv']) e[k].hidden = true;
     this.grab.hidden = true;
+  }
+  /**
+   * Everything the match can put on the screen, painted once behind the loading screen by a copy that's then thrown away. The first time the browser
+   * meets a kind of shadow, glow or glass it stops to work out how it's drawn: half a second, if that's the moment your feet touch the ground
+   */
+  static async rehearse() {
+    const stage = document.createElement('div');
+    stage.id = 'ui'; // (dressed by the same rules; it comes after the real one, which is still the one that's found)
+    document.body.appendChild(stage);
+    Hud.stage = stage;
+    const h = new Hud(), s = stage.style, e = h.e, wait = (n: number) => new Promise<void>((r) => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); setTimeout(r, 1500); });
+    Hud.stage = null;
+    try {
+      Object.assign(s, { opacity: '0.02', zIndex: '60', pointerEvents: 'none' });
+      h.show(true);
+      const p = (): [number, number, number] => [200, 200, 0.5];
+      h.guide('fight');
+      h.say('Whirligig Fair', 'New place');
+      h.hint('E', 'Open');
+      h.prog('Opening', 0.5);
+      h.buildBar(true, 'wall');
+      h.cross(20, true, true, false);
+      h.left({ hp: 50, max: 100, mat: 'wood' });
+      h.hit(true);
+      h.number(1, 0, 0, 0, 30, true, false), h.number(2, 0, 0, 0, 30, false, true);
+      h.struck(1, 5, 5, 'hp', 30), h.struck(2, -5, 5, 'sh', 30), h.struck(3, 5, -5, 'near', 0);
+      h.feed('a', 'b', 'sent home', true);
+      h.took('a', 1), h.tip('a'), h.errand('a', 1), h.spectating('a');
+      h.tags([{ id: 'm1', html: 'a<small>9 m</small>', x: 300, y: 300, cls: 'mate', o: 1 }, { id: 'p1', html: '<i></i>a', x: 400, y: 300, cls: 'ping go', o: 1 }]);
+      for (const k of ['stop', 'grab'] as const) (k === 'grab' ? h.grab : e[k]).hidden = false;
+      h.frame(0.016, p, 0);
+      await wait(14);
+      // and over the glass, the map, the wheel and the bag, which cover the rest
+      h.scope(1, { id: 'longsight', zoom: 4, speed: 300, fov: 16, far: 100, foe: false, x: 0, y: 0 });
+      e.emotes.hidden = e.big.hidden = e.inv.hidden = false;
+      await wait(14);
+    } catch (x) { console.warn('rehearsal', x); }
+    stage.remove();
   }
   /** what to click when the browser has let the mouse go */
   grab!: HTMLElement;
@@ -462,7 +502,7 @@ export class Hud {
     });
     const s = a.slot, W = s && WEAPONS[s.id];
     this.set('ammo', a.build ? '' : W ? `${s!.mag}<small>${a.ammo[W.ammo]}</small>` : s ? `${s.n}` : '');
-    this.set('wname', a.build ? '' : W ? `<span style="color:${TIERS[s!.tier].css}">${TIERS[s!.tier].name}</span> ${W.name}` : s ? ITEMS[s.id].name : '');
+    this.set('wname', a.build ? '' : W ? `<span style="background:${TIERS[s!.tier].css}">${TIERS[s!.tier].name}</span>${W.name}` : s ? ITEMS[s.id].name : '');
   }
   buildBar(on: boolean, kind: string) {
     hide(this.e.bmode, !on);
@@ -533,11 +573,23 @@ export class Hud {
     const e = el('span', head ? 'h' : shield ? 's' : '', String(v), this.e.nums);
     this.nums.push({ e, x, y, z, t: 0, id, v, dx: (Math.random() - 0.5) * 40 });
   }
-  struck(a: number) {
-    const e = el('i', '', '', this.e.dirs);
-    this.dirs.push({ e, t: 0, a });
+  /** shot at, from over there: an arc round the middle of the view with a point on it, red when it hurt, blue when the shield took it, only an outline when it missed.
+   *  It keeps to where the shot came from as you turn, and more from the same gun make it new again */
+  struck(by: number, x: number, z: number, k: 'hp' | 'sh' | 'near', d: number) {
+    let q = this.dirs.find((o) => o.by === by);
+    if (q && k === 'near' && q.k !== 'near' && q.t < 1) return void ((q.x = x), (q.z = z));
+    if (!q) {
+      if (this.dirs.length > 5) this.dirs.shift()!.e.remove();
+      this.dirs.push((q = { e: el('i', '', '<svg viewBox="-130 -130 260 260"><path d="M-54.7 -84.3 Q-53.0 -91.8 -46.0 -94.4 A105 105 0 0 1 46.0 -94.4 Q53.0 -91.8 54.7 -84.3 Q47.5 -82.3 42.1 -86.3 A96 96 0 0 0 -42.1 -86.3 Q-47.5 -82.3 -54.7 -84.3ZM-13 -110 L0 -130 L13 -110 Q0 -114 -13 -110Z"/></svg>', this.e.dirs), by, x, z, t: 0, life: 1, k: '' }));
+    }
+    Object.assign(q, { x, z, t: 0, life: k === 'near' ? 1.3 : 2.4 });
+    if (q.k !== k) q.e.className = q.k = k;
+    q.e.style.setProperty('--s', String(k === 'near' ? 0.92 : 1 + Math.min(0.25, d / 240)));
+    const p = q.e.firstElementChild as SVGElement;
+    p.getAnimations?.().forEach((o) => o.cancel());
+    if (k !== 'near') p.animate([{ transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 170, easing: 'ease-out' });
   }
-  frame(dt: number, project: (x: number, y: number, z: number) => [number, number, number], yaw: number) {
+  frame(dt: number, project: (x: number, y: number, z: number) => [number, number, number], yaw: number, mx = 0, mz = 0) {
     for (const n of this.nums) {
       n.t += dt;
       const p = project(n.x, n.y, n.z), u = n.t / 0.95;
@@ -548,11 +600,11 @@ export class Hud {
     this.nums = this.nums.filter((n) => n.t < 0.95);
     for (const d of this.dirs) {
       d.t += dt;
-      d.e.style.transform = `rotate(${yaw - d.a}rad)`;
-      d.e.style.opacity = String(clamp(1.6 - d.t * 1.6));
-      if (d.t > 1) d.e.remove();
+      d.e.style.transform = `rotate(${(yaw - Math.atan2(d.x - mx, d.z - mz)).toFixed(3)}rad) scale(var(--s))`;
+      d.e.style.opacity = clamp((d.life - d.t) * 2.5).toFixed(2);
+      if (d.t > d.life) d.e.remove();
     }
-    this.dirs = this.dirs.filter((d) => d.t < 1);
+    this.dirs = this.dirs.filter((d) => d.t <= d.life);
   }
   /** what's left of the built piece under the crosshair */
   left(p: { hp: number; max: number; mat: string } | null) {
@@ -575,7 +627,15 @@ export class Hud {
     this.e.prog.querySelector('span')!.textContent = text;
     this.e.prog.querySelector('i')!.style.transform = `scaleX(${clamp(u)})`;
   }
-  say(a: string, b = '') {
+  /** there's something more pressing than a headline: it goes, if it isn't about you or the squall */
+  calm(all = false) {
+    if (!this.soft && !all) return;
+    this.soft = false;
+    for (const o of this.e.say.getAnimations()) if (+(o.currentTime ?? 0) < 3000) o.currentTime = 3000;
+  }
+  private soft = false;
+  say(a: string, b = '', soft = false) {
+    this.soft = soft;
     const e = this.e.say;
     this.saidAt = performance.now();
     e.querySelector('.a')!.textContent = a;
@@ -634,7 +694,7 @@ export class Hud {
   /** something won: a skin, a dance, a kite */
   prize(img: string, how: string, name: string) {
     const e = this.e.prize;
-    e.innerHTML = `${img ? `<img src="${img}" alt="">` : '<i></i>'}<div><span>${esc(how)}</span><b>${esc(name)}</b></div>`;
+    e.innerHTML = `${img.startsWith('<') ? `<i>${img}</i>` : img ? `<img src="${img}" alt="">` : '<i></i>'}<div><span>${esc(how)}</span><b>${esc(name)}</b></div>`;
     e.classList.remove('go');
     void e.offsetWidth;
     e.classList.add('go');

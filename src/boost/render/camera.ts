@@ -30,9 +30,8 @@ const CAR_H = 45;
  * under the floor or too far over the roof.
  */
 function camOk(x: number, y: number, z: number): boolean {
-  if (sdf(x, y, z) >= 45) return true;
-  if (z < 45 || z > ARENA.Z + 320) return false;
-  return true;
+  // (the height alone settles nearly every one; the walls' own shape is dear to work out)
+  return (z >= 45 && z <= ARENA.Z + 320) || sdf(x, y, z) >= 45;
 }
 
 export const CAM = { FOV: 110, DIST: 270, HEIGHT: 100, ANGLE: -4, STIFF: 0.45, TRANS: 1.2 };

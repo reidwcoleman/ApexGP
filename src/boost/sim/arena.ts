@@ -54,7 +54,7 @@ function rampFree(ax: number, ay: number): number {
 
 /** inside a concave edge between two faces (free distances a, b) rounded on radius r */
 function roundIn(a: number, b: number, r: number): number {
-  return a < r && b < r ? r - Math.hypot(r - a, r - b) : Math.min(a, b);
+  return a < r && b < r ? r - Math.sqrt((r - a) * (r - a) + (r - b) * (r - b)) : Math.min(a, b);
 }
 
 const GW = SHAPE.GOAL_W;

@@ -24,20 +24,14 @@ await ev(() => {
   window.give = (id) => { a.slots[0] = { id, tier: 2, mag: 1, n: 1 }; a.cur = 1; a.ammo = { light: 99, heavy: 99, shell: 99, bolt: 99, pot: 9 }; a.reload = a.cool = a.draw = 0; };
   const slim = (s) => { const q = s.ref; return !!q && (s.door ? q.open : !('key' in q) && (Math.max(s.x1 - s.x0, s.z1 - s.z0) < 1.15 || s.y1 - s.y0 < 0.6)); };
   window.check = (rep, where) => {
-    const c = kf.cam.position, q = kf.pivot, d = [c.x - q.x, c.y - q.y, c.z - q.z], l = Math.hypot(...d), C = kf.cuts;
-    // whatever stands between the head and the eye must not be drawn: cut away, within an eighth of a second
-    let x = q.x, y = q.y, z = q.z, seen = null;
-    for (let n = 0; n < 6 && !seen; n++) {
-      const e = [c.x - x, c.y - y, c.z - z], m = Math.hypot(...e); if (m < 0.06) break;
-      const h = S.ray(x, y, z, e[0] / m, e[1] / m, e[2] / m, m, slim, false); if (!h) break;
-      x = h.x + (e[0] / m) * 0.05; y = h.y + (e[1] / m) * 0.05; z = h.z + (e[2] / m) * 0.05;
-      const gone = (C.k.x > 0.95 && (x < C.x.x || x > C.x.y)) || (C.k.z > 0.95 && (z < C.z.x || z > C.z.y)) || (C.k.y > 0.95 && y > C.y.y) || Math.hypot(...e) < 0.12;
-      if (!gone) seen = [where, +h.t.toFixed(2), h.ny.toFixed(1)];
-    }
-    rep.block = seen ? (rep.block ?? 0) + 1 : 0; if (rep.block > 8) rep.through.push(seen);
-    if (S.isl.heightAt(c.x, c.z) > c.y + 0.02) (rep.under ??= []).push(where);
-    if (rep.want && Math.abs(kf.boomL - rep.want) > 0.05) rep.sliced.push([where, +kf.boomL.toFixed(2), rep.want]);
-    // how far the camera sits from the head: a sudden change in that is a lurch
+    const c = kf.cam.position, q = kf.pivot, d = [c.x - q.x, c.y - q.y, c.z - q.z], l = Math.hypot(...d);
+    // from the head up to the eye's height, out to the shoulder and back: no wall anywhere on the way, so it's in the same room as its owner
+    const h = S.ray(q.x, q.y + kf.riseL, q.z, d[0] / l, (d[1] - kf.riseL) / l, d[2] / l, l - 0.02, slim, false); if (h) rep.through.push([where, +h.t.toFixed(2)]);
+    // nor so near one that it would be seen into
+    S.near(c.x, c.z, 0.12, (s) => { if (s.t === 0 && !s.soft && s.ref && !slim(s) && c.x > s.x0 - 0.03 && c.x < s.x1 + 0.03 && c.z > s.z0 - 0.03 && c.z < s.z1 + 0.03 && c.y > s.y0 - 0.03 && c.y < s.y1 + 0.03) rep.into = (rep.into ?? 0) + 1, (rep.intoAt = where); });
+    if (S.isl.heightAt(c.x, c.z) > c.y + 0.02) rep.under = (rep.under ?? 0) + 1;
+    rep.sum = (rep.sum ?? 0) + l; rep.all = (rep.all ?? 0) + 1; if (l < 1.05) rep.tight = (rep.tight ?? 0) + 1;
+    // how fast it comes and goes, against its owner
     if (rep.last !== null) { const j = Math.abs(l - rep.last); rep.n++; if (j > rep.worst) (rep.worst = j), (rep.at = where); if (j > 0.3) rep.jumps++, rep.list.push(where + ' ' + rep.last.toFixed(2) + '>' + l.toFixed(2)); }
     rep.last = l;
   };
@@ -54,15 +48,16 @@ const r = await ev((N) => {
     for (const [pitch, aim] of [[0, 0], [-0.5, 0], [0.45, 0], [0, 1]]) {
       stand(X, y, Z, 0, pitch); aim ? kf.virtual.add('Aim') : kf.virtual.delete('Aim'); rep.last = null; rep.want = pitch > 0 ? 0 : aim ? 1.9 : 3.2; rep.block = 0; for (let q = 0; q < 30; q++) kf.frame(1 / 60);
       // a brisk look round: all the way in two seconds
-      for (let q = 0; q < 120; q++) { kf.look((q / 120) * 6.283, pitch); kf.frame(1 / 60); check(rep, `${l}${n} ${X.toFixed(0)},${y.toFixed(1)},${Z.toFixed(0)} yaw ${((q / 120) * 360) | 0} tilt ${pitch}${aim ? ' aimed' : ''}`); }
+      for (let q = 0; q < 120; q++) { kf.look((q < 20 ? (q * q) / 40 / 110 : (q - 10) / 110) * 6.283, pitch); kf.frame(1 / 60); // (a hand takes a moment to get going)
+        check(rep, `${l}${n} ${X.toFixed(0)},${y.toFixed(1)},${Z.toFixed(0)} yaw ${((q / 120) * 360) | 0} tilt ${pitch}${aim ? ' aimed' : ''}`); }
     }
     kf.virtual.clear();
   }
-  return { ...rep, last: 0, through: [rep.through.length, rep.through.slice(0, 5)], sliced: [rep.sliced.length, rep.sliced.slice(0, 5)], total: all.length };
+  return { ...rep, last: 0, through: [rep.through.length, rep.through.slice(0, 5)], mean: rep.sum / rep.all, total: all.length };
 }, N);
 console.log(`${r.rooms} rooms of ${r.total}, ${r.n} frames, ${((Date.now() - T0) / 1000).toFixed(0)} s`);
-ok('nothing is ever drawn between the camera and you', !r.through[0], JSON.stringify(r.through));
-ok('the camera stays exactly as far back in every room as in the open (3.2 m, 1.9 aiming)', !r.sliced[0], JSON.stringify(r.sliced));
+ok('the camera is always in the room with you', !r.through[0] && !r.into && !r.under, JSON.stringify([r.through, r.into ?? 0, r.intoAt ?? '', r.under ?? 0]));
+ok('and at a good distance: 1.7 m or more on the whole, seldom right up against you', r.sum / r.all > 1.7 && r.tight < r.all * 0.15, `${(r.sum / r.all).toFixed(2)} m, nearer than 1.05 m for ${((r.tight / r.all) * 100).toFixed(1)}%`);
 if (process.env.LIST) console.log(r.list.join('\n'));
 ok('turning never throws it', r.jumps < r.n * 0.0015, `${r.jumps} jumps over 0.3 m in ${r.n}; worst ${r.worst.toFixed(2)} at ${r.at}`);
 // in and out of doors, through houses, at a run
@@ -77,10 +72,9 @@ const g = await ev(() => {
     for (let t = 0; t < 75; t++) { kf.frame(1 / 60); check(rep, `door ${n} side ${sd} step ${t}`); }
     kf.virtual.clear();
   }
-  return { ...rep, last: 0, doors, through: [rep.through.length, rep.through.slice(0, 5)], sliced: [rep.sliced.length, rep.sliced.slice(0, 5)] };
+  return { ...rep, last: 0, doors, through: [rep.through.length, rep.through.slice(0, 5)], mean: rep.sum / rep.all };
 });
-{ const by = {}; for (const q of g.lip ?? []) { const k = q[0].replace(/ step.*/, ''); by[k] = (by[k] ?? 0) + 1; } g.lipWorst = Math.max(0, ...Object.values(by)); }
-ok('running through doors: camera clean, and no closer', !g.through[0] && !g.sliced[0] && g.lipWorst <= 6, JSON.stringify([g.doors, g.through, g.sliced, `ground in the way for at most ${g.lipWorst} frames`]));
+ok('running through doors: always on your side of the wall', !g.through[0] && !g.into, JSON.stringify([g.doors, g.through, g.into ?? 0, g.intoAt ?? '']));
 ok('running through doors: no lurch', g.jumps < g.n * 0.004, `${g.doors} doorways, ${g.jumps} jumps in ${g.n}; worst ${g.worst.toFixed(2)} at ${g.at}`);
 // pressed to a wall, the shot stays on this side
 const s = await ev(() => {

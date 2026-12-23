@@ -1,3 +1,4 @@
+import { PLACE_SKY } from './places.ts';
 import * as THREE from 'three';
 import { BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, FXAAEffect, RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode, VignetteEffect } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
@@ -125,6 +126,8 @@ export class Stage {
     uCloudLit: { value: new THREE.Color() },
     uCloudShade: { value: new THREE.Color() },
     uStars: { value: 0 },
+    /** 1 under the sea (see places.ts) */
+    uPlace: { value: 0 },
     /** a dome of light over a city (night) */
     uCity: { value: 0 },
     /** night: the moon, the band of the galaxy, curtains of aurora */
@@ -166,6 +169,10 @@ export class Stage {
   private slow = 0;
   private fast = 0;
   private frameAvg = 16;
+  /** Chromebook mode, when it's the processor that can't keep up and not the GPU (fewer pixels would change
+   * nothing): how much decoration to leave out, 0–2 (see ArenaView.setWork). It only goes up, until the next arena */
+  work = 0;
+  private busy = 0;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     // (Chromebook mode draws straight to the screen, so the screen's own multisampling smooths its
@@ -303,7 +310,7 @@ export class Stage {
       const k = Math.max(0, LEAN_GRADE_IDS.indexOf(t.id as (typeof LEAN_GRADE_IDS)[number]));
       this.renderer.toneMappingExposure = k + 1;
       // (the city a stop up: there's no bloom here to lift it)
-      setLeanGrade(LEAN_GRADE_IDS[k], map.id === 'tokyo' ? 1.75 : 1.05);
+      setLeanGrade(LEAN_GRADE_IDS[k], map.id === 'tokyo' ? 1.75 : map.place ? 1.15 : 1.05);
     }
     this.graded = true;
     this.map = map;
@@ -326,7 +333,10 @@ export class Stage {
     u.uDeck.value = t.wx === 'storm' || t.wx === 'blizzard' ? 1 : t.wx === 'rain' ? 0.85 : t.wx === 'cloudy' ? 0.92 : 0;
     u.uStorm.value = t.wx === 'storm' ? 1 : t.wx === 'blizzard' ? 0.7 : 0;
     u.uMist.value = t.wx === 'fog' ? 0.85 : t.wx === 'blizzard' ? 0.55 : 0;
-    if (this.skyCube) this.skyCube.dirty = true;
+    u.uPlace.value = map.place ?? 0;
+    if (this.skyCube) {
+      this.skyCube.dirty = true;
+    }
     const fog = sc.fog as THREE.FogExp2;
     fog.color.setRGB(...t.fog);
     fog.density = t.fogDensity;
@@ -522,6 +532,15 @@ export class Stage {
       this.fast += dt;
       this.slow = 0;
     }
+    // (four seconds of it, one after another: a hitch isn't a slow machine)
+    if (gpu && this.work < 2) {
+      if (this.frameAvg > 19.5 && !slowNow) this.busy += dt;
+      else this.busy = Math.max(0, this.busy - dt * 2);
+      if (this.busy > 4) {
+        this.busy = 0;
+        this.work++;
+      }
+    }
     const floor = chromebook() ? (gpu || this.weakGpu ? 0.6 : 0.75) : 0.55;
     if (this.slow > 1.5 && this.scale > floor) {
       this.scale = Math.max(floor, this.scale - 0.1);
@@ -579,6 +598,53 @@ export class Stage {
     }
   }
 
+  /**
+   * Everything drawn once, small and out of sight, before it's wanted: `field` and `extra` with every hidden,
+   * empty or out-of-view piece of them. Compiling the programs isn't the end of it: a driver finishes each one,
+   * and sends its shape and pictures over, at its first draw, and those firsts came in the middle of play (half a
+   * second in all at 6x slower). The next frame is drawn over it before anything is shown.
+   */
+  drawOnce(field: THREE.Object3D, extra: THREE.Object3D): void {
+    if (this.lost) return;
+    const r = this.renderer, undo: (() => void)[] = [];
+    const show = (o: THREE.Object3D) => {
+      const m = o as THREE.InstancedMesh, was = [o.visible, o.frustumCulled] as const;
+      o.visible = true;
+      o.frustumCulled = false;
+      undo.push(() => ([o.visible, o.frustumCulled] = was));
+      if (m.isInstancedMesh && m.count === 0) {
+        m.count = 1;
+        undo.push(() => (m.count = 0));
+      }
+      const g = m.geometry as unknown as THREE.InstancedBufferGeometry | undefined;
+      if (g?.isInstancedBufferGeometry && g.instanceCount === 0) {
+        g.instanceCount = 1;
+        undo.push(() => (g.instanceCount = 0));
+      }
+    };
+    const size = r.getSize(new THREE.Vector2()), home = extra.parent;
+    this.scene.add(extra);
+    field.traverse(show);
+    extra.traverse(show);
+    try {
+      r.setViewport(0, 0, 8, 8);
+      r.render(this.scene, this.camera);
+    } finally {
+      r.setViewport(0, 0, size.x, size.y);
+      for (const f of undo.reverse()) f();
+      this.scene.remove(extra);
+      home?.add(extra);
+    }
+  }
+
+  /** the new cars' materials made ready for Chromebook mode now, not at the next look round (which would have
+   * compiled them a second time, in play) */
+  leanNow(): void {
+    if (!this.lean) return;
+    this.leanT = 0;
+    this.leanMaterials(0);
+  }
+
   /** Chromebook mode: every clearcoated material in the scene loses the second specular layer (cars
    * and goal frames are added as matches start, so this looks again every couple of seconds) */
   private leanMaterials(dt: number): void {
@@ -609,6 +675,8 @@ export class Stage {
    * the checks stop (any readback, even fenced, stalls Chrome's pipeline: a hitch each time) */
   private litSeen = 0;
   private watch(dt: number): void {
+    // (Chromebook mode has no post chain to go wrong, and each look at the picture stops it for up to a quarter second)
+    if (this.lean) return;
     this.checkT += dt;
     if (this.safe || this.checkT < 1 || this.litSeen >= 4) return;
     this.checkT = 0;
@@ -668,7 +736,7 @@ export class Stage {
     const es = new THREE.Scene();
     es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), this.skyMat));
     const dk = t.day;
-    const city = map.id === 'tokyo';
+    const city = map.id === 'tokyo', place = map.place ?? 0;
     const wall = (y: number, h: number, r: number, c: THREE.Color, a0 = 0, a1 = Math.PI * 2) => {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 32, 1, true, a0, a1), new THREE.MeshBasicMaterial({ color: c, side: THREE.BackSide }));
       m.position.y = y;
@@ -683,6 +751,16 @@ export class Stage {
         const m = new THREE.Mesh(new THREE.PlaneGeometry(1.4 + (i % 3), 5 + ((i * 5) % 7) * 1.6), new THREE.MeshBasicMaterial({ color: pal[i % 4], side: THREE.DoubleSide }));
         m.position.set(Math.cos(a) * 41, 5 + ((i * 7) % 5) * 3, Math.sin(a) * 41);
         m.lookAt(0, 2, 0);
+        es.add(m);
+      }
+    } else if (place) {
+      // the stands and the dome's ribs: a dark band, pale uprights standing in it
+      wall(2, 10, 44, new THREE.Color(0.02, 0.12, 0.14));
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 26), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.6, 0.55), side: THREE.DoubleSide }));
+        m.position.set(Math.cos(a) * 41, 10, Math.sin(a) * 41);
+        m.lookAt(0, 6, 0);
         es.add(m);
       }
     } else {
@@ -703,7 +781,7 @@ export class Stage {
       m.lookAt(0, 0, 0);
       es.add(m);
     }
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(48, 32), new THREE.MeshBasicMaterial({ color: city ? new THREE.Color(0.02, 0.02, 0.035) : new THREE.Color(0x0f2a12).lerp(new THREE.Color(0x2e5a1c), dk) }));
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(48, 32), new THREE.MeshBasicMaterial({ color: city ? new THREE.Color(0.02, 0.02, 0.035) : place ? new THREE.Color(0.18, 0.2, 0.15) : new THREE.Color(0x0f2a12).lerp(new THREE.Color(0x2e5a1c), dk) }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -4;
     es.add(floor);
@@ -731,20 +809,35 @@ export class Stage {
       fog: false,
       uniforms: this.skyU,
       vertexShader: 'varying vec3 vP; void main(){ vP = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.); gl_Position = p.xyww; }',
-      fragmentShader: `${chromebook() ? '#define BB_LEAN' : ''}
+      // (Chromebook mode draws this into a cube once and keeps it, so it can afford all of it: see skyFaces)
+      fragmentShader: `
         uniform float uTime; uniform vec3 uSun; uniform vec3 uZen; uniform vec3 uHor; uniform vec3 uGlow; uniform vec3 uSunCol;
         uniform float uDisc; uniform float uCloud; uniform vec3 uCloudLit; uniform vec3 uCloudShade; uniform float uStars; uniform float uCity; uniform vec3 uMoon; uniform float uAurora; uniform float uRays;
-        uniform float uDeck; uniform float uStorm; uniform float uMist; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed;
+        uniform float uDeck; uniform float uStorm; uniform float uMist; uniform float uFlash; uniform float uBoltK; uniform float uBoltAz; uniform float uBoltSeed; uniform float uPlace;
         varying vec3 vP;
         float h21(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
         float n2(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.-2.*f);
           return mix(mix(h21(i), h21(i+vec2(1,0)), u.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), u.x), u.y); }
-        #ifdef BB_LEAN
-        float fbm(vec2 p){ return n2(p) * 0.62 + n2(p * 2.03 + 7.1) * 0.38; }
-        #else
-        float fbm(vec2 p){ float a = 0.5, v = 0.0; for (int k = 0; k < 5; k++){ v += a*n2(p); p = p*2.03 + 7.1; a *= 0.5; } return v; }
-        #endif
+        float fbm(vec2 p){
+          #ifdef BB_CUBE
+          // (a sky that has to be redrawn as it rolls past: two octaves; one that's kept gets all of them)
+          if (uDeck >= 0.05) return n2(p) * 0.62 + n2(p * 2.03 + 7.1) * 0.38;
+          #endif
+          float a = 0.5, v = 0.0; for (int k = 0; k < 5; k++){ v += a*n2(p); p = p*2.03 + 7.1; a *= 0.5; } return v; }
+        ${PLACE_SKY}
         void main(){ vec3 d = normalize(vP); float h = d.y;
+          if (uPlace > 0.5) {
+            vec3 c = seaSky(d);
+            #ifdef BB_CUBE
+            // (kept as it will be shown: Chromebook mode's sky goes straight to the screen)
+            c = pow(1.0 - exp(-c * 1.5), vec3(0.4545));
+            // (blacks kept black: a square of itself mixed back in low down)
+            c *= mix(c, vec3(1.0), smoothstep(0.05, 0.6, max(c.r, max(c.g, c.b))) * 0.8);
+            c = max(mix(vec3(dot(c, vec3(0.21, 0.72, 0.07))), c, 1.35), 0.0);
+            #endif
+            gl_FragColor = vec4(c, 0.0);
+            return;
+          }
           float hp = max(h, 0.0);
           float sd = max(dot(d, uSun), 0.0);
           // the dome: zenith to horizon, the glow lying on the horizon (strongest toward the sun)
@@ -795,7 +888,8 @@ export class Stage {
             float crat = fbm(mloc.xy * 900.0 + mloc.z * 300.0);
             c = mix(c, vec3(0.95, 0.94, 0.88) * (0.75 + 0.35 * crat) * 1.6, disc * uStars);
             c += vec3(0.5, 0.6, 0.85) * (pow(max(md, 0.0), 900.0) * 0.6 + pow(max(md, 0.0), 40.0) * 0.06) * uStars;
-            // a shooting star now and then
+            // a shooting star now and then (not in the kept sky)
+            #ifndef BB_CUBE
             float sid = floor(uTime / 7.0);
             float sk = fract(uTime / 7.0);
             vec3 s0 = normalize(vec3(h21(vec2(sid, 1.0)) - 0.5, 0.5 + 0.4 * h21(vec2(sid, 2.0)), h21(vec2(sid, 3.0)) - 0.5));
@@ -805,6 +899,7 @@ export class Stage {
             float along = clamp(dot(d - s0, seg) / dot(seg, seg), 0.0, sk * 3.0);
             float sdist = length(d - (s0 + seg * along));
             c += vec3(1.0) * (1.0 - smoothstep(0.0, 0.0025, sdist)) * smoothstep(sk * 3.0 - 0.5, sk * 3.0, along) * step(sk, 0.33) * uStars * 0.8;
+            #endif
           }
           // aurora: curtains of green and violet light rippling across the north of the sky
           #ifdef BB_LEAN
@@ -858,7 +953,7 @@ export class Stage {
           if (uDeck > 0.01) {
             vec2 dp = d.xz / max(h + 0.08, 0.04) * 0.85 + vec2(uTime * (0.012 + 0.05 * uStorm), uTime * 0.004);
             float dd = fbm(dp);
-            #ifdef BB_LEAN
+            #ifdef BB_CUBE
             float dd2 = dd;
             float scud = 0.0;
             #else
@@ -957,7 +1052,7 @@ export class Stage {
     const r = this.renderer;
     const prev = r.getRenderTarget();
     const rt = sc.rt;
-    const h = SKY_CUBE / SKY_STRIPS;
+    const h = rt.width / SKY_STRIPS;
     if (sc.dirty) {
       rt.scissorTest = false;
       for (let f = 0; f < 6; f++) {
@@ -966,10 +1061,12 @@ export class Stage {
       }
       sc.dirty = false;
     } else {
+      // (fair weather's clouds hang still: they'd take minutes to cross the sky, and not a pass is spent on them)
+      if (this.skyU.uDeck.value < 0.05 && this.skyU.uAurora.value < 0.01) return;
       // (not every frame: each strip is a pass of its own, which costs the browser more than the strip does)
       if (this.skyN++ % (this.skyU.uStorm.value > 0 ? 4 : 8)) return;
       rt.scissorTest = true;
-      rt.scissor.set(0, (sc.face % SKY_STRIPS) * h, SKY_CUBE, h);
+      rt.scissor.set(0, (sc.face % SKY_STRIPS) * h, rt.width, h);
       const f = Math.floor(sc.face / SKY_STRIPS);
       r.setRenderTarget(rt, f);
       r.render(sc.scene, sc.cams[f]);
@@ -984,8 +1081,8 @@ const SCALE_KEY = 'boost.lean.scale';
 
 /** Chromebook mode's sky cube, texels a face (a face spans 90°: about a third of the screen's sharpness,
  * plenty for clouds, haze and a moon), and the strips each is redrawn in */
-const SKY_CUBE = 384;
-const SKY_STRIPS = 3;
+const SKY_CUBE = 448;
+const SKY_STRIPS = 4;
 
 /** lightning in the sky (needs d, h, az, cl: the cloud cover there, and the sky uniforms): the cloud lit from
  * inside, brightest round the strike, and the bolt itself, a forked line from the deck down behind the stands */
