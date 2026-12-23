@@ -12,7 +12,7 @@ const tq = new Float32Array(NB * 4), th3 = new Float32Array(3); const an_root = 
 /** where a captured action goes: the root's path from its start, and where the right foot is at the moment that matters */
 export function clipWay(mo: Motion, name: string, sc: number) { const c = mo.act[name], q = new Float32Array(NB * 4), h = new Float32Array(3), P = new Float32Array(NB * 3), G = new Float32Array(NB * 4); let x = 0, z = 0, y = 0; for (let f = c.a; f < c.a + (c.go ?? c.l - 1); f++) { y += mo.vel[f * 3 + 2] / 30; const a = mo.vel[f * 3] * sc / 30, b = mo.vel[f * 3 + 1] * sc / 30; x += a * Math.cos(y) + b * Math.sin(y); z += -a * Math.sin(y) + b * Math.cos(y); } mo.sample(c.a + (c.go ?? 0), 0, q, h); fk(mo.off, q, x, z, y, h, sc, P, G); return { x, z, yaw: y, fx: P[B.toeR * 3], fz: P[B.toeR * 3 + 2], t: (c.go ?? 0) / 30 }; }
 const I4 = [0, 0, 0, 1], t = new Float64Array(8), u = new Float64Array(3), qA = new Float64Array(4), qB_ = new Float64Array(4), qC = new Float64Array(4);
-function basis(o: A, i: number, xx: number, xy: number, xz: number, yx: number, yy: number, yz: number) {
+export function basis(o: A, i: number, xx: number, xy: number, xz: number, yx: number, yy: number, yz: number) {
   // columns x, y, z = x cross y
   const zx = xy * yz - xz * yy, zy = xz * yx - xx * yz, zz = xx * yy - xy * yx, tr = xx + yy + zz; let x, y, z, w;
   if (tr > 0) { const s = Math.sqrt(tr + 1) * 2; w = s / 4; x = (yz - zy) / s; y = (zx - xz) / s; z = (xy - yx) / s; } else if (xx > yy && xx > zz) { const s = Math.sqrt(1 + xx - yy - zz) * 2; w = (yz - zy) / s; x = s / 4; y = (yx + xy) / s; z = (zx + xz) / s; } else if (yy > zz) { const s = Math.sqrt(1 + yy - xx - zz) * 2; w = (zx - xz) / s; x = (yx + xy) / s; y = s / 4; z = (zy + yz) / s; } else { const s = Math.sqrt(1 + zz - xx - yy) * 2; w = (xy - yx) / s; x = (zx + xz) / s; y = (zy + yz) / s; z = s / 4; }
@@ -63,7 +63,7 @@ export class Body {
   /** locked up with somebody: the feet keep working though he's hardly moving */
   churn = 0;
   /** a captured action for the upper body only (a throw on the move), and its own turning */
-  over: { a: number; f: number; end: number; rate: number; w: number; go: number; done: boolean; yaw: number } | null = null; spin = 0; spinD = 1; root = false;
+  over: { a: number; f: number; end: number; rate: number; w: number; go: number; done: boolean; yaw: number; /** he may face where he likes meanwhile */ free?: boolean; mir?: number } | null = null; spin = 0; spinD = 1; root = false;
   /** knocked: the trunk rocks and comes back like something with weight on a spring */
   jx = 0; jz = 0; jvx = 0; jvz = 0; jolt(x: number, z: number) { this.jvx = clamp(this.jvx + x, -3.2, 3.2); this.jvz = clamp(this.jvz + z, -3.2, 3.2); }
   private pa = { x: [0, 0, 0], z: [0, 0, 0], a: [0, 0, 0], vx: 0, vz: 0 };
@@ -86,7 +86,7 @@ export class Body {
   /** throw something: the upper body does the captured throw while the legs do as they like; `yaw` is where it goes */
   toss(yaw: number, rate = 1.5, from = 10) { const c = this.mo.act.throw; this.over = { a: c.a, f: c.a + from, end: c.a + c.l - 6, rate, w: 0, go: c.a + c.go!, done: false, yaw }; }
   animate(dt: number, rx = this.x, rz = this.z, vx = this.vx, vz = this.vz) {
-    const ov = this.over; let turn = 0; if (ov) { ov.f += dt * 30 * ov.rate; ov.w = Math.min(1, ov.w + dt * 9); if (ov.f >= ov.end) this.over = null; else { const vel = this.mo.vel; for (let f = Math.floor(ov.f); f < ov.go; f++) turn -= vel[f * 3 + 2] / 30; this.face = ov.yaw + turn * 0.8; } }
+    const ov = this.over; let turn = 0; if (ov) { ov.f += dt * 30 * ov.rate; ov.w = Math.min(1, ov.w + dt * 9); if (ov.f >= ov.end) this.over = null; else { const vel = this.mo.vel; for (let f = Math.floor(ov.f); f < ov.go; f++) turn -= vel[f * 3 + 2] / 30; if (!ov.free) this.face = ov.yaw + turn * 0.8; } }
     if (this.spin > 0) { this.spin -= dt; this.face = null; }
     const tgt = this.heading(vx, vz), d = wrap(tgt - this.yaw), k = this.mode === 'hit' ? 5 : ov ? 16 : 11; this.yawV = clamp(d * k, -9, 9) * 0.5 + this.yawV * 0.5; const dy = Math.abs(this.yawV * dt) > Math.abs(d) ? d : this.yawV * dt; this.yaw = wrap(this.yaw + dy); if (this.spin > 0) this.yaw = wrap(this.yaw + this.spinD * dt * 13.5 * smooth(0, 0.12, this.spin)); if (an_root(this)) { const f = Math.floor(this.an.f) * 3, v = this.mo.vel, sg = this.an.mir ? -1 : 1, r = this.an.clipRate; this.yaw = wrap(this.yaw + v[f + 2] * sg * r * dt); const cs = Math.cos(this.yaw), sn = Math.sin(this.yaw), a = v[f] * sg * r * this.sc, b = v[f + 1] * r * this.sc; this.x += (a * cs + b * sn) * dt; this.z += (-a * sn + b * cs) * dt; }
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), an = this.an, p = this.pa, sc = this.sc; let path = null;
@@ -95,7 +95,7 @@ export class Body {
       const v = [vx, vz]; let x = 0, z = 0, at = 0, y = this.yaw; const H = [0.2, 0.4, 0.667]; for (let i = 0; i < 3; i++) { while (at < H[i] - 1e-3) { const h = 0.0667; Body.push(this.b, v, this.wx, this.wz, this.effort, this.grip, this.tired, h); x += v[0] * h; z += v[1] * h; at += h; const hd = this.heading(v[0], v[1]); y += clamp(wrap(hd - y), -9 * h, 9 * h) * 0.75; } p.x[i] = (x * c - z * s) / sc; p.z[i] = (x * s + z * c) / sc; p.a[i] = wrap(y - this.yaw); }
       p.vx = (vx * c - vz * s) / sc; p.vz = (vx * s + vz * c) / sc; if (this.churn > 0.01) { const w = Math.hypot(this.wx, this.wz) || 1, k = this.churn * Math.min(1, w) * 1.5 / w, ux = ((this.wx * c - this.wz * s) * k) / sc, uz = ((this.wx * s + this.wz * c) * k) / sc; for (let i = 0; i < 3; i++) { p.x[i] = ux * H[i]; p.z[i] = uz * H[i]; p.a[i] = 0; } p.vx = ux; p.vz = uz; } path = p; an.hipY = this.crouch; an.hipW = this.crouchW;
     }
-    an.step(dt, path); this.lq.set(an.q); const lq = this.lq; if (this.over) { const o = this.over, w = o.w * clamp((o.end - o.f) / 6, 0, 1); this.mo.sample(o.f, 0, tq, th3); for (let b = 1; b < 16; b++) qmix(lq, b * 4, lq, b * 4, tq, b * 4, w); } this.pP.set(this.P); this.pG.set(this.G);
+    an.step(dt, path); this.lq.set(an.q); const lq = this.lq; if (this.over) { const o = this.over, w = o.w * clamp((o.end - o.f) / 6, 0, 1); this.mo.sample(o.f, o.mir ?? 0, tq, th3); for (let b = 1; b < 16; b++) qmix(lq, b * 4, lq, b * 4, tq, b * 4, w); } this.pP.set(this.P); this.pG.set(this.G);
     this.spineW += (this.spine - this.spineW) * Math.min(1, dt * 9); this.sideW += (this.side - this.sideW) * Math.min(1, dt * 9);
     if (Math.abs(this.spineW) > 0.01 || Math.abs(this.sideW) > 0.01) for (const b of [B.spine1, B.spine2, B.chest]) { qexp(t, 0, this.spineW / 3, 0, this.sideW / 3); qmul(t, 4, t, 0, lq, b * 4); for (let i = 0; i < 4; i++) lq[b * 4 + i] = t[4 + i]; }
     if (Math.abs(this.spineW) > 0.05) { qexp(t, 0, -this.spineW * 0.7, 0, 0); qmul(t, 4, t, 0, lq, B.neck * 4); for (let i = 0; i < 4; i++) lq[B.neck * 4 + i] = t[4 + i]; }
@@ -107,8 +107,10 @@ export class Body {
     if (this.look || Math.abs(this.lookY) + Math.abs(this.lookP) > 0.02) this.headTo();
     // lean into the push
     const lx = clamp(this.ax * 0.045, -0.36, 0.36), lz = clamp(this.az * 0.045, -0.36, 0.36), free = !an.clip && !an.stance && this.mode === 'up' ? 1 : 0; this.leanX += (lx * free - this.leanX) * Math.min(1, dt * 7); this.leanZ += (lz * free - this.leanZ) * Math.min(1, dt * 7); if (Math.abs(this.leanX) + Math.abs(this.leanZ) > 0.01) this.tip(rx, rz);
-    if (this.hop > 0) for (let i = 0; i < NB; i++) this.P[i * 3 + 1] += this.hop; if (this.mode === 'up') this.plant(dt, rx, rz); this.hands(dt); an.mark(this.P, rx, rz, this.yaw, sc, dt);
+    if (this.hop > 0) for (let i = 0; i < NB; i++) this.P[i * 3 + 1] += this.hop; if (this.mode === 'up') { this.plant(dt, rx, rz); this.settle(dt); } this.hands(dt); an.mark(this.P, rx, rz, this.yaw, sc, dt);
   }
+  /** a last word on how he holds himself, before the hands go where they're wanted */
+  protected settle(dt: number) { void dt; }
   private headTo() { // most of it from the skull, some from the neck, laid on in the world so the eyes stay level
     for (const [b, w] of [[B.neck, 0.4], [B.head, 0.6]]) { qexp(t, 0, 0, this.lookY * w, 0); const cy = Math.cos(this.yaw + this.lookY), sy = Math.sin(this.yaw + this.lookY); qexp(t, 4, cy * this.lookP * w, 0, -sy * this.lookP * w); qmul(qA, 0, t, 4, t, 0); if (b === B.head) { qmul(qB_, 0, this.G, B.neck * 4, this.lq, B.head * 4); qmul(this.G, B.head * 4, qA, 0, qB_, 0); } else { qmul(qB_, 0, qA, 0, this.G, b * 4); for (let i = 0; i < 4; i++) this.G[b * 4 + i] = qB_[i]; } if (b === B.neck) { qrot(u, 0, this.G, B.neck * 4, this.mo.off[15] * this.sc, this.mo.off[16] * this.sc, this.mo.off[17] * this.sc); for (let i = 0; i < 3; i++) this.P[15 + i] = this.P[12 + i] + u[i]; } }
   }

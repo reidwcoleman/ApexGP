@@ -10,7 +10,7 @@ export const MIR = [0, 1, 2, 3, 4, 5, 11, 12, 13, 14, 15, 6, 7, 8, 9, 10, 20, 21
 export const PAR = [-1, 0, 1, 2, 3, 4, 3, 6, 7, 8, 9, 3, 11, 12, 13, 14, 0, 16, 17, 18, 0, 20, 21, 22];
 /** file column of each bone (fingers aren't in the captures) */
 const COL = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1, 10, 11, 12, 13, -1, 14, 15, 16, 17, 18, 19, 20, 21];
-export interface Clip { n: string; t: string; a: number; l: number; go?: number }
+export interface Clip { n: string; t: string; a: number; l: number; go?: number; /** made here, not captured: leaves the floor, meets it again, feet that hold where they land */ off?: number; land?: number; lock?: boolean }
 const NF = 27, T3 = [6, 12, 20];
 /** how much each number counts: path, facing, feet, feet's speed, own speed, hip height */
 const WT = [1.1, 1.1, 1.2, 1.2, 1.0, 1.0, .9, .9, .9, .9, .7, .7, .75, .45, .75, .75, .45, .75, .42, .3, .42, .42, .3, .42, 1.2, 1.2, 1.0];
@@ -102,7 +102,7 @@ export class Anim {
   query(p: Path) { for (let k = 0; k < 3; k++) { Q0[k * 2] = p.x[k]; Q0[k * 2 + 1] = p.z[k]; Q0[6 + k * 2] = Math.sin(p.a[k]); Q0[7 + k * 2] = Math.cos(p.a[k]); } for (let k = 0; k < 12; k++) Q0[12 + k] = this.toes[k]; Q0[24] = p.vx; Q0[25] = p.vz; Q0[26] = this.hipY; }
   step(dt: number, p: Path | null) {
     const mo = this.mo;
-    if (this.clip) { this.f += dt * 30 * this.clipRate; if (this.f >= this.clip.a + this.clip.l - 1.01) { this.f = this.clip.a + this.clip.l - 1.02; this.clipEnd = 1; } else this.clipEnd = 0; mo.sample(this.f, this.mir, tp, th); this.feet = 0; }
+    if (this.clip) { this.f += dt * 30 * this.clipRate; if (this.f >= this.clip.a + this.clip.l - 1.01) { this.f = this.clip.a + this.clip.l - 1.02; this.clipEnd = 1; } else this.clipEnd = 0; mo.sample(this.f, this.mir, tp, th); { const ft = this.clip.lock ? mo.feet[Math.floor(this.f)] : 0; this.feet = this.mir ? ((ft & 1) << 1) | (ft >> 1) : ft; } }
     else if (this.stance) { tp.set(this.stance.q); th.set(this.stance.hip); this.feet = 3; }
     else {
       this.f += dt * 30 * this.rate; const end = mo.endOf[Math.floor(Math.min(this.f, mo.frames - 1))]; this.until -= dt;

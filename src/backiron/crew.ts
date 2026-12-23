@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { NB } from '../hardcount/motion.ts';
-import { F_SKIN, Locks, People, V_BODY, V_HEAD, faceMaps, scatter, type Persona } from '../people/people.ts';
+import { F_SKIN, Locks, People, V_BODY, V_HEAD, faceMaps, own, scatter, type Persona } from '../people/people.ts';
 import type { Club, Player } from './teams.ts';
 /**
  * Draws everybody on the floor in a few calls: three levels of one sculpted human, each player with his own face and build (people.ts), bent by
  * the bones in a texture and dressed in the shader: vest, number, name, trim, shoes, and the sweat that builds up as he tires.
  */
-export interface Look { row: number; num: number; name: number; skin: number; who: Persona; band: boolean; sleeve: boolean; shoe: number; team: number; sweat: number }
+export interface Look { row: number; num: number; name: number; skin: number; who: Persona; /** eight numbers from mood.ts */ face: Float32Array; band: boolean; sleeve: boolean; shoe: number; team: number; sweat: number }
 export const MAXC = 32;
 const mk = (w: number, h: number) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 const FONT = '"Barlow Condensed", "Arial Narrow", sans-serif';
@@ -48,7 +48,7 @@ else if (P == 2) { col = mix(vec3(.86), uTrim[T], band(.235, .25, vR.y)); float 
 else if (P == 3) { float a = vB.y; vec3 b = a < .34 ? vec3(.88) : a < .62 ? vec3(.035) : uJ[T] * .9; vec3 c = a < .34 ? uJ[T] : uTrim[T]; float y = vR.y, z = vR.z; col = b; col = mix(col, c, smoothstep(.0, .01, z * .55 - y + .035) * step(.02, ax - .114) * .0 + band(.018, .05, y - z * .32 - .02) * step(z, .06)); col = mix(col, b * .55 + .05, band(.018, .034, abs(fract(z * 34.) - .5) * .06) * step(ax, .137) * step(.093, ax) * step(.045, y) * step(-.0, z) * .8); ro = .42; }
 else if (P == 5) { col = mix(vec3(.85), uTrim[T], step(.7, fract(vB.y * 7.3)) * .9); if (vRN.y < -.6) col = vec3(.35, .24, .14); ro = .5; }
 else if (P == 4) { col = skinAt(vec4(vC.x, vC.y, vA.w, vB.x), vD.rgb, sweat, ro); shade = .69; }
-else if (P == 9) { col = eyeAt(vE.rgb, vB.x); ro = .08; shade = .69; }
+else if (P == 9) { col = eyeAt(vE.rgb, vB.x, vA.w, ro); shade = .69; }
 else if (P == 11) { col = mix(vec3(.03), vec3(.85), step(.5, float(T))); ro = .6; }
 else { col = mix(vec3(.88), uTrim[T], step(.5, fract(vB.y * 3.1))); ro = .95; }
 shade = clamp(shade * 1.45, 0., 1.); diffuseColor.rgb = col * mix(.5, 1., shade);
@@ -59,13 +59,13 @@ export class Crew {
     this.rest = rest; this.low = low; this.bones = new THREE.DataTexture(this.data, NB * 3, MAXC, THREE.RGBAFormat, THREE.FloatType); const two = () => ({ value: [new THREE.Color(), new THREE.Color()] }); this.u = { uBones: { value: this.bones }, uDig: { value: digits() }, uNames: { value: null }, uWord: { value: null }, uN: { value: tex.n }, ...face, uJ: two(), uNum: two(), uTrim: two() };
     this.people = new People(buf, MAXC); this.locks = new Locks(caps, this.bones, this.people.chin, MAXC, low); this.group.add(this.locks.group);
     for (const l of this.people.levels) {
-      const g = l.geo, own = { uShape: { value: l.tex }, uVary: { value: l.vary }, uRows: { value: l.rows } }, mat = low ? new THREE.MeshLambertMaterial() : new THREE.MeshStandardMaterial({ envMapIntensity: 1 }), dep = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); this.dress(mat, low, false, own); this.dress(dep, true, true, own);
-      const a = ['iA', 'iB', 'iC', 'iD', 'iE'].map((k) => { const b = new THREE.InstancedBufferAttribute(new Float32Array(MAXC * 4), 4); b.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, b); return b; }); const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.customDepthMaterial = dep; this.group.add(m); this.lods.push({ g, a, m });
+      const g = l.geo, mine = own(l), mat = low ? new THREE.MeshLambertMaterial() : new THREE.MeshStandardMaterial({ envMapIntensity: 1 }), dep = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); this.dress(mat, low, false, mine); this.dress(dep, true, true, mine);
+      const a = ['iA', 'iB', 'iC', 'iD', 'iE', 'iF', 'iG'].map((k) => { const b = new THREE.InstancedBufferAttribute(new Float32Array(MAXC * 4), 4); b.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, b); return b; }); const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; m.customDepthMaterial = dep; this.group.add(m); this.lods.push({ g, a, m });
     }
   }
-  private dress(m: THREE.Material, plain: boolean, depth: boolean, own: Record<string, THREE.IUniform>) {
+  private dress(m: THREE.Material, plain: boolean, depth: boolean, mine: Record<string, THREE.IUniform>) {
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, this.u, own); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT); if (depth) { s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', SKIN + 'vec3 transformed = (sk * vec4(rp, 1.)).xyz;'); return; }
+      Object.assign(s.uniforms, this.u, mine); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT); if (depth) { s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', SKIN + 'vec3 transformed = (sk * vec4(rp, 1.)).xyz;'); return; }
       s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', SKIN + 'vec3 objectNormal = normalize(mat3(sk) * bn);').replace('#include <begin_vertex>', 'vec3 transformed = (sk * vec4(rp, 1.)).xyz;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG).replace('#include <map_fragment>', PAINT); if (plain) return;
       s.fragmentShader = s.fragmentShader.replace('#include <roughnessmap_fragment>', 'float roughnessFactor = ro;').replace('#include <normal_fragment_maps>', `if (P == 4) normal = relief(-vViewPosition, normal, faceDirection); else if (P != 9) { vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vUv2), s1 = dFdy(vUv2); vec3 N = normal, a = cross(q1, N), b = cross(N, q0), tt = a * s0.x + b * s1.x, bb = a * s0.y + b * s1.y; float mx = max(dot(tt, tt), dot(bb, bb)), k = mx > 0. ? inversesqrt(mx) : 0.; vec2 e = nt.xy * 2. - 1.; normal = normalize(tt * k * e.x + bb * k * e.y + N * sqrt(max(.05, 1. - dot(e, e)))); }`)
         // light goes a little way into skin and comes out red
@@ -79,6 +79,6 @@ export class Crew {
   }
   draw(list: { l: Look; x: number; z: number }[], cam: THREE.PerspectiveCamera, high = 900) {
     this.locks.begin(cam, high);
-    const n = [0, 0, 0], zoom = Math.tan((cam.fov * Math.PI) / 360) * 2.2; for (const { l, x, z } of list) { const d = Math.hypot(x - cam.position.x, cam.position.y - 1, z - cam.position.z) * zoom; let k = d < 11 ? 0 : d < 26 ? 1 : 2; if (this.low) k = d < 4 ? 0 : d < 17 ? 1 : 2; const L = this.lods[k], i = n[k]++; (L.a[0] as THREE.InstancedBufferAttribute).setXYZW(i, l.row, l.num, l.name, l.skin); const w = l.who, c = w.hairCol, e = w.iris; L.a[1].setXYZW(i, w.seed, l.shoe, l.team, l.sweat); L.a[2].setXYZW(i, w.hair ? 0.9 : 0.1, w.beard, l.band ? 1 : 0, l.sleeve ? 1 : 0); L.a[3].setXYZW(i, c.r, c.g, c.b, w.grey); L.a[4].setXYZW(i, e.r, e.g, e.b, 0); this.locks.add(l.row, w, k, true, l.band); } this.locks.end(); this.lods.forEach((L, k) => { L.g.instanceCount = n[k]; L.m.visible = n[k] > 0; for (const a of L.a) a.needsUpdate = true; }); this.bones.needsUpdate = true;
+    const n = [0, 0, 0], zoom = Math.tan((cam.fov * Math.PI) / 360) * 2.2; for (const { l, x, z } of list) { const d = Math.hypot(x - cam.position.x, cam.position.y - 1, z - cam.position.z) * zoom; let k = d < 11 ? 0 : d < 26 ? 1 : 2; if (this.low) k = d < 4 ? 0 : d < 17 ? 1 : 2; const L = this.lods[k], i = n[k]++; (L.a[0] as THREE.InstancedBufferAttribute).setXYZW(i, l.row, l.num, l.name, l.skin); const w = l.who, c = w.hairCol, e = w.iris; L.a[1].setXYZW(i, w.seed, l.shoe, l.team, l.sweat); L.a[2].setXYZW(i, w.hair ? 0.9 : 0.1, w.beard, l.band ? 1 : 0, l.sleeve ? 1 : 0); L.a[3].setXYZW(i, c.r, c.g, c.b, w.grey); L.a[4].setXYZW(i, e.r, e.g, e.b, 0); const F = l.face; L.a[5].setXYZW(i, F[0], F[1], F[2], F[3]); L.a[6].setXYZW(i, F[4], F[5], F[6], F[7]); this.locks.add(l.row, w, k, true, l.band, F[1]); } this.locks.end(); this.lods.forEach((L, k) => { L.g.instanceCount = n[k]; L.m.visible = n[k] > 0; for (const a of L.a) a.needsUpdate = true; }); this.bones.needsUpdate = true;
   }
 }
