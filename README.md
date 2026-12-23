@@ -1617,7 +1617,7 @@ with its reflection of the dash and its dust. The picture also has contact shado
 Cabin materials: `cloths.py` packs scanned leather, suede, cloth, carpet and plastic into `tex/cloth.webp`; `Gfx.fabric` lays them on, chosen by each point's roughness (see `MATS`). `Gfx.cabLight` lights closed cabins through their windows (`uPort`).
 Sleeves in `driver.py` are simulated cloth, kept in `assets-src/trailbrake/build/cloth_*.npz`; run the limbs side by side with `SIM=fa|ua|thigh|shin`. Parked cars, transporters, trailers and canopies: `vehicles.py` (build each name side by side, `-- sedan`), then `vehicles_pack.py`; magenta and cyan in the file are swapped for each one's own colours in `props.ts`. Each road car is built twice, detailed and plain, because shut lines stop the simplifier.
 Spectators carry a second pose and a head weight; `props.ts` moves them and turns their heads after the nearest car (`watch`). Spectators are `folk.py`, made from `~/Humans/out/human.glb`, near and far versions swapped in `props.ts`.
-`feel.mjs` measures lean, dive, ride and turn-in against typical real figures: check it after changing springs. `cost.mjs` compares what a frame costs in two builds, turn about (this Mac is often busy, so fps alone misleads).
+`feel.mjs` measures lean, dive, ride and turn-in against typical real figures: check it after changing springs. `hitch.mjs` finds real stutters even when the Mac is busy (best of several runs, frame by frame). `cost.mjs` compares what a frame costs in two builds, turn about (this Mac is often busy, so fps alone misleads).
 Credits in `public/trailbrake-credits.html` must stay.
 
 ## Passo Nero (`passo.html`, `src/passo`)
