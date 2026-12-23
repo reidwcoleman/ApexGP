@@ -41,6 +41,7 @@ vPart = aN.w; vR = aP.xyz; vRN = aN.xyz / 127.; vA = iA; vB = iB; vUv2 = uv;
 mat4 sk = boneAt(aB.x, iA.x) * aW.x + boneAt(aB.y, iA.x) * aW.y + boneAt(aB.z, iA.x) * aW.z + boneAt(aB.w, iA.x) * aW.w;
 float bulk = iB.x; vec3 fat = vec3(0.); { float soft = vPart < 1.5 || vPart == 12. ? 1. : vPart < 2.5 ? .7 : vPart == 4. && vR.y < 1.6 ? .6 : 0.; float mid = smoothstep(.93, 1.1, vR.y) * smoothstep(1.42, 1.2, vR.y); fat = vRN * soft * bulk * (.011 + .058 * mid * smoothstep(-.3, .6, vRN.z + .4 * (1. - abs(vRN.z))) + .012 * smoothstep(.55, .9, vR.y) * smoothstep(1.25, 1., vR.y)); }
 bool ref = iB.z > 1.5; if (ref && vPart == 0.) { float up = smoothstep(1.28, 1.44, vR.y); fat = -vRN * (.012 + .022 * up) - vec3(0., .02 * smoothstep(.12, .3, abs(vR.x)), 0.); }
+if (vPart == 12.) { sk = boneAt(0., iA.x); fat = vRN * (bulk * .016 - .0085); }
 if (ref ? (vPart > 5.5 && vPart < 9.5) : (vPart == 13. || vPart == 14.)) fat = -aP.xyz + vec3(0., 1.6, 0.);
 if (vPart == 9. && iB.y < .5) fat = -aP.xyz + vec3(0., 1.7, 0.);
 `;

@@ -67,7 +67,7 @@ function overlay() {
 }
 /** cleats and bodies leave their marks: a step presses, a hard cut or a fall tears */
 function scuff() { const P = view.place, soft = 1 + m.rain * 1.4; for (const a of m.sim.ath) { if (P.cond.snow || P.cond.rain || S.sky === 'night') { const cold = P.cond.snow ? 1 : S.sky === 'night' ? 0.4 : 0.25, beat = Math.round(78 - 34 * Math.min(1, a.tired * 1.5 + a.speed * 0.05)); if ((steps + a.id * 17) % beat < 3) { const h = a.P, hx = h[15] + Math.sin(a.yaw + a.lookY) * 0.2, hz = h[17] + Math.cos(a.yaw + a.lookY) * 0.2; P.puff(hx, h[16] - 0.02, hz, a.vx * 0.55 + Math.sin(a.yaw) * 0.9, 0.1, a.vz * 0.55 + Math.cos(a.yaw) * 0.9, 0.9, 0.06, 0.34, 0.2 * cold, -0.25); } } if ((steps + a.id) % 6) continue; const G = a.P; if (a.mode === 'hit' && a.rag.ground < 0.06) { P.tread(a.rag.pos[0], a.rag.pos[2], 0.34, 0.035 * soft * Math.min(2, a.speed), 0.1); continue; } for (const f of [19, 23]) if (G[f * 3 + 1] < 0.05) { const cut = Math.max(0, Math.hypot(a.ax, a.az) - 5.5); if ((P.cond.snow || P.cond.rain) && a.speed > 3.5) P.kickUp(G[f * 3], G[f * 3 + 2], a.vx * 0.5, a.vz * 0.5, cut > 1 ? 3 : 0, cut > 1 ? 1.5 : 0.8); P.tread(G[f * 3], G[f * 3 + 2], 0.12, (0.012 + 0.035 * cut) * soft * (a.speed > 1.5 || cut > 0 ? 1 : 0), a.speed > 0.7 ? 0.1 : 0.02); } } }
-let ema = 0.0167, tuned = 0; function frame(now: number) {
+let ema = 0.0167, tuned = 0, raised = -99, patience = 6; function frame(now: number) {
   requestAnimationFrame(frame); let dt = Math.min(0.1, (now - last) / 1000); last = now; if (hold) return; tick(dt); }
 function tick(dt: number) {
   if (busy) return; const run = (state === 'game' && !view.rp) || state === 'title' || state === 'final'; if (state === 'game') { const carrying = !!m.me && m.me === m.by && (m.handed || m.past); if (m.phase === 'dead' || view.rp) { dead(); inp.act.length = 0; ctl.acts.length = 0; } else ctl.read(view.yaw, inp, m.user === m.poss, carrying); m.inp.mx = inp.mx; m.inp.mz = inp.mz; m.inp.burst = inp.burst; for (const a of inp.act) m.inp.act.push(a); inp.act.length = 0; } else { ctl.acts.length = 0; if (m.phase === 'dead') dead(); }
@@ -75,7 +75,10 @@ function tick(dt: number) {
   const third = m.phase !== 'dead' && m.down >= 3 && m.kind === 'scrimmage'; const base_ = (third ? 0.42 : 0.16) + (m.by && m.phase === 'live' && nice(m.by.team) ? clamp((m.by.speed - 6) * 0.12, 0, 0.4) : 0); joy += (base_ - joy) * Math.min(1, dt * (m.phase === 'dead' ? 0.22 : 0.7)); snd.crowd(state === 'title' ? 0.1 : clamp(joy, 0, 1)); view.place.flash = m.phase === 'live' && m.play?.kind === 'kickoff' ? 1 : 0.15; if (boardT > 0 && (boardT -= dt) <= 0) board();
   view.frame(m, state === 'paused' ? 0 : dt, joy); if (state === 'game') overlay();
   // hold the frame rate: fewer pixels first
-  if (dt < 0.09) ema += (dt - ema) * 0.02; if (view.t - tuned > 2.2 && ema > 0.0186 && view.ratio > 0.5) { view.ratio = Math.max(0.5, view.ratio * (ema > 0.024 ? 0.82 : 0.91)); view.size(); tuned = view.t; ema = 0.0172; }
+  if (dt < 0.09) ema += (dt - ema) * 0.02; const floor = grade === 'low' ? 0.5 : 0.66;
+  if (view.t - tuned > 2.2 && ema > 0.0186 && view.ratio > floor) { if (view.t - raised < 9) patience = Math.min(120, patience * 2); view.ratio = Math.max(floor, view.ratio * (ema > 0.024 ? 0.82 : 0.91)); view.size(); tuned = view.t; ema = 0.0172; }
+  // and sharper again once the machine has caught its breath; if that turns out too much, wait longer before the next try
+  else if (view.t - tuned > patience && ema < 0.0176 && view.ratio < 1) { view.ratio = Math.min(1, view.ratio * 1.1); view.size(); tuned = raised = view.t; ema = 0.0167; }
 }
 let hold = false; addEventListener('resize', () => view.size()); document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); last = performance.now(); });
 await begin(-1); await title(); document.getElementById('loading')!.classList.add('done'); lb.style.transform = 'scaleX(1)'; requestAnimationFrame((t) => { last = t; frame(t); });
