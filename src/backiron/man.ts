@@ -8,15 +8,17 @@ import type { Player } from './teams.ts';
  * Somebody on the floor. The legs and trunk come from captured basketball (the shared Body: grip, push, motion matching); this adds the
  * hands and the ball. A dribble is real: the hand pushes the ball, the floor sends it back, and between the two nobody has hold of it.
  */
-export type Act = 'none' | 'shot' | 'finish' | 'dunk' | 'fake' | 'contest' | 'pass' | 'catch' | 'down' | 'free' | 'rest';
-export type Move = 'cross' | 'legs' | 'behind' | 'spin' | 'hesi';
+export type Act = 'none' | 'shot' | 'finish' | 'dunk' | 'fake' | 'contest' | 'pass' | 'catch' | 'down' | 'free' | 'rest' | 'oop';
+export type Move = 'cross' | 'legs' | 'behind' | 'spin' | 'hesi' | 'back';
+/** moves that keep the ball in the same hand */
+const same = (m: Move | null) => m === 'hesi' || m === 'back';
 const o3 = [0, 0, 0], tv = new Float64Array(12), KEEP = new Float32Array(8);
 export class Man extends Body {
   team = 0; p: Player; act: Act = 'none'; actT = 0; actV = 0;
   /** the hand on the ball, 1 left or -1 right (as the bones have it), and which half of a dribble this is */
   hand = -1; phase: 'ride' | 'push' | 'fly' = 'ride'; phT = 0; flyT = 0.5; live = false; picked = false; rideY = 0.9; mv: Move | null = null; mvN = 0; mvCd = 0; from: V3 = [0, 0, 0];
   /** off balance: seconds left of not being able to push properly */
-  off = 0; /** how he feels about it: -1 to 1, and whether he's yelling */ joy = 0; shout = 0; stealT = 0; stealCd = 0; screen = false; box: Man | null = null; reach: V3 | null = null; reachW = 0; guard = 0; up = 0; landT = 0;
+  off = 0; /** how he feels about it: -1 to 1, and whether he's yelling */ joy = 0; shout = 0; stealT = 0; stealCd = 0; screen = false; /** where and when he meets a lob at the ring */ oop: { x: number; z: number; t: number; p: V3; up: boolean } | null = null; cut = 0; box: Man | null = null; reach: V3 | null = null; reachW = 0; guard = 0; up = 0; landT = 0;
   constructor(id: number, p: Player, team: number, mo: Motion) { super(id, p.b, mo); this.sc = p.b.h / 1.885; this.p = p; this.team = team; this.elbow = 0.1; }
   /** where a hand is now: the palm, not the wrist */
   palm(h: number, o: number[] = [0, 0, 0]) { return this.at(o, h > 0 ? B.handL : B.handR, h * 0.085, -0.03, 0.01); }
@@ -27,7 +29,7 @@ export class Man extends Body {
   /** how high his fingers go standing still */
   get stand() { return this.b.h * 1.31; }
   // how he holds himself: hips no higher than, feet no closer than, back bent, weight over one side; asked for afresh every step
-  hipTo = 0; /** how far the back tips forward, radians; below zero: whatever suits his speed */ leanTo = -1; wide = 0; sway = 0; private wf = [0, 0]; /** the ball of each foot, and the way it points, where the shoe took hold */ private grip_ = [[0, 0, 0, 0], [0, 0, 0, 0]]; private hs = [[0, 0, 0], [0, 0, 0]]; private hOn = [false, false]; /** how fast each hand may follow what it's told: quick on the ball */ hq = [12, 12]; private sinkV = 0; private bendV = 0; private swayV = 0;
+  hipTo = 0; /** how far the back tips forward, radians; below zero: whatever suits his speed */ leanTo = -1; wide = 0; sway = 0; private wf = [0, 0]; /** the ball of each foot, and the way it points, where the shoe took hold */ private grip_ = [[0, 0, 0, 0], [0, 0, 0, 0]]; private hs = [[0, 0, 0], [0, 0, 0]]; private hOn = [false, false]; /** how fast each hand may follow what it's told: quick on the ball */ hq = [12, 12]; private sinkV = 0; private bendV = 0; private tiltV = 0; private swayV = 0;
   /** which way each palm faces and its fingers point (0 left, 1 right), and how surely */
   pn = [[0, 0, 0], [0, 0, 0]]; pf = [[0, 0, 0], [0, 0, 0]]; pT = [0, 0]; private pW = [0, 0]; curl = [0.3, 0.3];
   /** the hand that finishes, and the pace of the move he's in */
@@ -56,16 +58,16 @@ export class Man extends Body {
    * is doing, as an offset that changes slowly, so the life in the captured movement stays. Hips never rise past what the planted legs can reach.
    */
   protected override settle(dt: number) {
-    const { P, G, sc } = this, off = this.mo.off, free = this.an.clip || this.an.stance || this.hop > 0 || this.spin > 0 ? 0 : 1, c = Math.cos(this.yaw), s = Math.sin(this.yaw), e = Math.min(1, dt * 5), v = this.speed, aL = B.footL * 3, aR = B.footR * 3, side = (P[aL] - P[aR]) * c - (P[aL + 2] - P[aR + 2]) * s;
-    const F = [P[aL], P[aL + 1], P[aL + 2], P[aR], P[aR + 1], P[aR + 2]], push = clamp((this.ax * s + this.az * c) * 0.022, -0.10, 0.16), want = this.leanTo >= 0 ? this.leanTo : 0.13 + 0.024 * v + push, dx = P[9] - P[0], dz = P[11] - P[2], up = Math.max(0.1, P[10] - P[1]), now = Math.atan2(dx * s + dz * c, up);
-    this.bendV += (free * clamp(want - now, -0.62, 0.45) - this.bendV) * e; this.swayV += (free * this.sway - this.swayV) * Math.min(1, dt * 9); const q = this.swayV, b = this.bendV, hip = this.hipTo || 0.985 - 0.006 * v;
+    const { P, G, sc } = this, off = this.mo.off, free = this.an.clip || this.an.stance || this.hop > 0 || this.spin > 0 ? 0 : 1, c = Math.cos(this.yaw), s = Math.sin(this.yaw), e = Math.min(1, dt * 7), v = this.speed, aL = B.footL * 3, aR = B.footR * 3, side = (P[aL] - P[aR]) * c - (P[aL + 2] - P[aR + 2]) * s;
+    const F = [P[aL], P[aL + 1], P[aL + 2], P[aR], P[aR + 1], P[aR + 2]], push = clamp((this.ax * s + this.az * c) * 0.022, -0.10, 0.16), want = this.leanTo >= 0 ? this.leanTo : 0.13 + 0.024 * v + push, dx = P[9] - P[0], dz = P[11] - P[2], up = Math.max(0.1, P[10] - P[1]), now = Math.atan2(dx * s + dz * c, up), lat = Math.atan2(dx * c - dz * s, up), al = this.ax * c - this.az * s, wl = clamp(al * 0.026, -0.2, 0.2), room = 0.07;
+    this.bendV += (free * clamp(want - now, -0.62, 0.45) - this.bendV) * e; /* sideways he leans into a cut and no further: the captures lean for turns he isn't making */ this.tiltV += (free * clamp(lat > wl + room ? wl + room - lat : lat < wl - room ? wl - room - lat : 0, -0.6, 0.6) - this.tiltV) * Math.min(1, dt * 9); this.swayV += (free * this.sway - this.swayV) * Math.min(1, dt * 9); const q = this.swayV, b = this.bendV, l = this.tiltV, hip = this.hipTo || 0.985 - 0.006 * v;
     // the shoe takes hold at the ball of the foot: the heel can lift and the leg can turn over it, but it doesn't slide
     for (let i = 0; i < 2; i++) { const foot = i ? B.footR : B.footL, t = (foot + 1) * 3, g = this.grip_[i], down = ((this.an.feet >> i) & 1) && this.hop <= 0 && P[t + 1] < 0.09 * sc; if (!down) { g[3] *= Math.exp(-dt * 13); if (g[3] < 0.02) { g[3] = 0; continue; } } else if (g[3] < 0.02 || Math.hypot(g[0] - P[t], g[1] - P[t + 2]) > 0.30 * sc) { g[0] = P[t]; g[1] = P[t + 2]; qrot(tv, 0, G, foot * 4, 0, 0, 1); g[2] = Math.atan2(tv[0], tv[2]); g[3] = 1; } else g[3] = 1;
       const w = g[3]; qrot(tv, 0, G, foot * 4, 0, 0, 1); const a = clamp(wrap(g[2] - Math.atan2(tv[0], tv[2])), -0.7, 0.7) * w; qexp(tv, 0, 0, a, 0); qmul(tv, 8, tv, 0, G, foot * 4); for (let m = 0; m < 4; m++) G[foot * 4 + m] = tv[8 + m]; const k = (foot + 1) * 3; qrot(tv, 4, G, foot * 4, off[k] * sc, off[k + 1] * sc, off[k + 2] * sc); const ox = F[i * 3], oz = F[i * 3 + 2], tx = lerp(ox + tv[4], g[0], w), tz = lerp(oz + tv[6], g[1], w); F[i * 3] = tx - tv[4]; F[i * 3 + 2] = tz - tv[6]; }
     let need = clamp(P[1] - hip * sc, -0.13, 0.22) * free; for (let i = 0; i < 2; i++) { const down = (this.an.feet >> i) & 1; if (need < 0 && down) { const t = (i ? B.thighR : B.thighL) * 3, o = i * 3, L = (Math.abs(off[(i ? B.shinR : B.shinL) * 3 + 1]) + Math.abs(off[(i ? B.footR : B.footL) * 3 + 1])) * sc * 0.992, h2 = (P[t] + c * q - F[o]) ** 2 + (P[t + 2] - s * q - F[o + 2]) ** 2; need = Math.max(need, Math.min(0, P[t + 1] - F[o + 1] - Math.sqrt(Math.max(0.05, L * L - h2)))); } }
-    this.sinkV += (need - this.sinkV) * Math.min(1, dt * (need > this.sinkV ? 14 : 6)); const d = this.sinkV; for (let i = 0; i < 2; i++) { const down = ((this.an.feet >> i) & 1) && this.lk[i] > 0.3; if (!down) this.wf[i] += (free * clamp((this.wide * sc - side) / 2, 0, 0.17) - this.wf[i]) * Math.min(1, dt * 9); } if (Math.abs(d) + this.wf[0] + this.wf[1] + Math.abs(b) + Math.abs(q) + this.grip_[0][3] + this.grip_[1][3] < 0.006) return;
+    this.sinkV += (need - this.sinkV) * Math.min(1, dt * (need > this.sinkV ? 14 : 6)); const d = this.sinkV; for (let i = 0; i < 2; i++) { const down = ((this.an.feet >> i) & 1) && this.lk[i] > 0.3; if (!down) this.wf[i] += (free * clamp((this.wide * sc - side) / 2, 0, 0.17) - this.wf[i]) * Math.min(1, dt * 9); } if (Math.abs(d) + this.wf[0] + this.wf[1] + Math.abs(b) + Math.abs(l) + Math.abs(q) + this.grip_[0][3] + this.grip_[1][3] < 0.006) return;
     KEEP.set(G.subarray(B.footL * 4, B.footL * 4 + 4), 0); KEEP.set(G.subarray(B.footR * 4, B.footR * 4 + 4), 4); for (let i = 0; i < NB; i++) { P[i * 3] += c * q; P[i * 3 + 1] -= d; P[i * 3 + 2] -= s * q; }
-    if (Math.abs(b) > 0.008) { const turn = (a: number, w: number) => { qexp(tv, 0, c * w, 0, -s * w); qmul(tv, 8, tv, 0, G, a * 4); for (let m = 0; m < 4; m++) G[a * 4 + m] = tv[8 + m]; }; qexp(tv, 0, c * b, 0, -s * b); for (let i = 1; i < 16; i++) { const j = i * 3; qrot(tv, 4, tv, 0, P[j] - P[0], P[j + 1] - P[1], P[j + 2] - P[2]); for (let m = 0; m < 3; m++) P[j + m] = P[m] + tv[4 + m]; qmul(tv, 8, tv, 0, G, i * 4); for (let m = 0; m < 4; m++) G[i * 4 + m] = tv[8 + m]; } turn(0, b * 0.45); for (const t of [B.thighL, B.thighR]) { qrot(tv, 4, G, 0, off[t * 3] * sc, off[t * 3 + 1] * sc, off[t * 3 + 2] * sc); for (let m = 0; m < 3; m++) P[t * 3 + m] = P[m] + tv[4 + m]; } turn(B.neck, -b * 0.35); turn(B.head, -b * 0.8); }
+    if (Math.abs(b) + Math.abs(l) > 0.008) { const A = c * b - s * l, C = -s * b - c * l; const turn = (a: number, w: number) => { qexp(tv, 0, A * w, 0, C * w); qmul(tv, 8, tv, 0, G, a * 4); for (let m = 0; m < 4; m++) G[a * 4 + m] = tv[8 + m]; }; qexp(tv, 0, A, 0, C); for (let i = 1; i < 16; i++) { const j = i * 3; qrot(tv, 4, tv, 0, P[j] - P[0], P[j + 1] - P[1], P[j + 2] - P[2]); for (let m = 0; m < 3; m++) P[j + m] = P[m] + tv[4 + m]; qmul(tv, 8, tv, 0, G, i * 4); for (let m = 0; m < 4; m++) G[i * 4 + m] = tv[8 + m]; } turn(0, 0.45); for (const t of [B.thighL, B.thighR]) { qrot(tv, 4, G, 0, off[t * 3] * sc, off[t * 3 + 1] * sc, off[t * 3 + 2] * sc); for (let m = 0; m < 3; m++) P[t * 3 + m] = P[m] + tv[4 + m]; } turn(B.neck, -0.35); turn(B.head, -0.8); }
     for (const [t, o, sd] of [[B.thighL, 0, 1], [B.thighR, 3, -1]]) { const w = this.wf[o ? 1 : 0] * (1 - this.grip_[o ? 1 : 0][3]); G.set(KEEP.subarray(o ? 4 : 0, o ? 8 : 4), (t + 2) * 4); limb(off, this.lq, P, G, sc, t, 0, F[o] + c * w * sd, F[o + 1], F[o + 2] - s * w * sd, s + c * sd * (0.14 + w * 3), 0.05, c - s * sd * (0.14 + w * 3), 1); }
   }
   begin(a: Act) { this.act = a; this.actT = 0; }
@@ -76,7 +78,7 @@ export class Man extends Body {
   take(b: Ball) { this.live = true; this.picked = false; this.phase = 'ride'; this.phT = 0; this.from = [...b.p]; }
   /** one step of a live dribble. Returns false if the ball got away from the hand */
   dribble(b: Ball, dt: number): boolean {
-    this.phT += dt; const low = this.crouch < 0.8 || (!!this.mv && this.mv !== 'hesi'), want = clamp((this.mv && this.mv !== 'hesi' && this.mv !== 'spin' ? 0.68 : low ? 0.80 : 0.91 + 0.012 * this.speed) * this.sc, 0.58, 1.14); this.rideY += (want - this.rideY) * Math.min(1, dt * 7);
+    this.phT += dt; const low = this.crouch < 0.8 || (!!this.mv && !same(this.mv)), want = clamp((this.mv && !same(this.mv) && this.mv !== 'spin' ? 0.68 : low ? 0.80 : 0.91 + 0.012 * this.speed) * this.sc, 0.58, 1.14); this.rideY += (want - this.rideY) * Math.min(1, dt * 7);
     if (this.phase === 'fly') { // nobody has it: down, off the floor, and back up to the hand
       const near = this.phT / this.flyT, s = this.spot(this.hand, 0, [0, 0, 0]), down = this.rideY - 0.16 * Math.exp(-((near - 0.12) ** 2) / 0.02); if (near > 0.35) { const k = smooth(0.5, 0.9, near); this.onTop(this.hand, lerp(s[0], b.p[0], k), lerp(down, Math.max(b.p[1], this.rideY - 0.10), k), lerp(s[2], b.p[2], k)); } else this.onTop(this.hand, s[0], down, s[2]);
       // on the way up the fingers are already round it: they can draw it in, within reason, when he has turned or stopped since the push
@@ -93,7 +95,7 @@ export class Man extends Body {
   }
   /** push it at the floor so that it comes back up under a hand (this one, or the other) */
   push(b: Ball) {
-    const m = this.mv, to = m && m !== 'hesi' ? -this.hand : this.hand, y0 = b.p[1] - BALL_R, up = this.rideY - BALL_R, e = 0.80, vb = Math.sqrt(2 * G * (up + 0.03)) / e, vd = -Math.sqrt(Math.max(0.6, vb * vb - 2 * G * y0)), t1 = (vb + vd) / G, t2 = (vb * e - Math.sqrt(Math.max(0, (vb * e) ** 2 - 2 * G * up))) / G; this.flyT = t1 + t2;
+    const m = this.mv, to = m && !same(m) ? -this.hand : this.hand, y0 = b.p[1] - BALL_R, up = this.rideY - BALL_R, e = 0.80, vb = Math.sqrt(2 * G * (up + 0.03)) / e, vd = -Math.sqrt(Math.max(0.6, vb * vb - 2 * G * y0)), t1 = (vb + vd) / G, t2 = (vb * e - Math.sqrt(Math.max(0, (vb * e) ** 2 - 2 * G * up))) / G; this.flyT = t1 + t2;
     const s = this.spot(to, this.flyT, [0, 0, 0]), vx = (s[0] - b.p[0]) / this.flyT, vz = (s[2] - b.p[2]) / this.flyT; // rolling spin, so the floor takes nothing off its way along
     b.v = [vx, vd, vz]; b.w = [vz / BALL_R, 0, -vx / BALL_R]; this.hand = to; this.phase = 'fly'; this.phT = 0; if (m) { this.mvN -= 1; if (this.mvN <= 0) this.mv = null; }
   }

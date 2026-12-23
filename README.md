@@ -1311,6 +1311,13 @@ Every player in Back Iron and Hard Count is the same sculpted human, made from n
 
 ## Back Iron
 
+**Plays and stoppages, third pass, 2026-12-23.**
+- **New for the player**: step back (B, right stick down), a lob to a team-mate near the ring for an alley-oop (R, or Y on a pad), and a floater, which a drive turns into by itself when somebody waits at the ring.
+- **Lobs** (`toRing`, `meet`): thrown to a place and a time; the receiver runs, jumps to be there, and has to catch it. **Passes** are gathered from the dribble before they are thrown (`toss`); the ball used to jump up to 1.8 m to the chest.
+- **Off the ball** (`offBall`): places are shared out by who is nearest when the ball changes hands, pairs trade places behind a screen every few seconds, passers cut.
+- **Stoppages**: the nearest man fetches the ball, bends for it and carries it out (`pickUp`, `carry`); team-mates slap hands (`slaps`).
+- **Checks**: `tools/backiron/plays.mjs` counts all of this and every time the ball jumps; `moment.mjs` finds a real one in a match and films it (`node tools/backiron/moment.mjs out oop,steal,block`).
+
 **Players, movement and hall, second pass, 2026-12-23.** Laid beside television and slow-motion film again. `tools/backiron/gait.mjs` puts movement in numbers (lean, hip height, sliding feet, joints that snap); run it after any change to `man.ts`, `match.ts` or the shared engine.
 - **Uniform**: vest and shorts are cut to our own body and dropped on it in Blender's cloth simulation (`games/kit_make.py`, `kit_sim.py`, `cloth_attr.py` in the `humans` repo), with baked fold shade and the distance to the nearest hem, which draws the piping. They swing late behind the hips (`Crew.bone`). Tights, sleeves, tape, tattoos, trousers and tracksuits are paint on the skin, packed in one number (`wear` in `crew.ts`).
 - **Build**: longer arms and legs, smaller heads (`build.ts`), in the skeleton as well as the drawing.
