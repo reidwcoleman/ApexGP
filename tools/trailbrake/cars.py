@@ -32,8 +32,8 @@ K=dict; BLK=(.012,.012,.013)
 CARS=dict(
  rs=K(peel='^material$',tyre=(.262,.30),bn=125000,l1=24000,l2=3200,wn=11000,f='dbc39a3eb0',nose=1,len=4.557,skip=r'^$',rules=[(r'^auto_15$','paint',None,0,0),(r'auto_(21|23|14)$','glass',None,0,0),(r'auto_22|auto_7$','lampr',None,0,0),(r'^auto(_(6|8|9|10|11|13))?$','solid',(.02,.02,.021),.5,0),(r'Translucent_Glass','solid',(.016,.016,.017),.5,0),(r'material_30','rubber',(.018,.018,.019),.82,0),(r'Color_M07','solid',(.035,.035,.038),.35,.6),(r'Color_003','solid',(.16,.72,.02),.35,0),(r'Brake_Disc','solid',(.20,.20,.205),.38,.9),(r'Calipers','solid',(.75,.50,.02),.35,0),(r'^auto_2$','solid',(.030,.030,.032),.32,.1),(r'^material$','solid',(.02,.02,.021),.6,0),(r'edge_color(142|170|171|102|404|636|222|151|231|000)|material_8','solid',(.022,.022,.023),.5,0),(r'auto_(1|3|12|17)$|black','solid',(.022,.022,.024),.62,0)]),
  **{'930':K(f='8568d9d14a',nose=1,len=4.291,skip=r'coat|material_0|wunderbaum|stickers',rules=[('^paint','paint',None,0,0),('glass','glass',None,0,0),('lights_refr','lens',None,0,0),('lights','lampt',None,.15,0),('rim','tex',None,.3,.7),('tire','solid',(.018,.018,.018),.8,0),('chrome','solid',(.42,.42,.43),.22,.95),('plastics','texd',None,.6,0),('black','solid',BLK,.5,0),('plate','tex',None,.4,0)])},
- elise=K(f='75e9045ac1',nose=-1,len=3.785,skip=r'^material$|SHADE|NANA',rules=[('carros','paint',None,0,0),('verre','glass',None,0,0),('feu$|arr-bas|arr-rouge','lampr',None,0,0),('orange|feu-2','solid',(.5,.16,.01),.2,0),('avant','lens',None,0,0),('chrome','solid',(.46,.46,.47),.22,.95),('mirroir','solid',(.6,.6,.62),.05,1),('logo|ecusson|plaque','tex',None,.4,.2),('gris','solid',(.10,.10,.105),.5,.3),('black','solid',(.02,.02,.021),.6,0)]),
- delta=K(f='85614131e0',nose=1,len=3.9,skip=r'Logo|Number|Shield|Red_Suns|Legend|Legion|Alpha|Cube',rules=[('Paint','paint',None,0,0),('glass','glass',None,0,0),('Light_Rear|bump_rear','lampr',None,0,0),('Light','lens',None,0,0),('Chrome','solid',(.40,.40,.41),.25,.9),('rim_2','solid',(.55,.55,.56),.3,.8),('^material$','tex',None,.35,.6),('Tire','solid',(.018,.018,.018),.8,0),('detail','tex',None,.6,0),('Black','solid',BLK,.55,0)]),
+ elise=K(tyre=(.236,.30),toff=-.018,R=.329,rz=(-1.149,1.183),wn=11500,bn=80000,f='75e9045ac1',nose=-1,len=3.785,skip=r'^material$|SHADE|NANA',rules=[('carros','paint',None,0,0),('verre','glass',None,0,0),('feu$|arr-bas|arr-rouge','lampr',None,0,0),('orange|feu-2','solid',(.5,.16,.01),.2,0),('avant','lens',None,0,0),('chrome','solid',(.40,.40,.41),.34,.85),('mirroir','solid',(.6,.6,.62),.05,1),('logo|ecusson|plaque','tex',None,.4,.2),('gris','solid',(.10,.10,.105),.5,.3),('black','rubber',(.02,.02,.021),.6,0)]),
+ delta=K(inset=('rim_2',.085),f='85614131e0',nose=1,len=3.9,skip=r'Logo|Number|Shield|Red_Suns|Legend|Legion|Alpha|Cube',rules=[('Paint','paint',None,0,0),('glass','glass',None,0,0),('Light_Rear|bump_rear','lampr',None,0,0),('Light','lens',None,0,0),('Chrome','solid',(.40,.40,.41),.25,.9),('rim_2','solid',(.55,.55,.56),.3,.8),('^material$','tex',None,.35,.6),('Tire','solid',(.018,.018,.018),.8,0),('detail','tex',None,.6,0),('Black','solid',BLK,.55,0)]),
  t7=K(f='400bc48206',nose=1,len=3.99,skip=r'^$',rules=[(r'Material\.(003|006)$','paint',None,0,0),(r'Material\.009','glass',None,0,0),(r'Material\.013','solid',(.018,.018,.018),.78,0),(r'Material\.(012)','solid',(.25,.25,.26),.5,.5),(r'Material\.(022|008)','lampr',None,.2,0),(r'Material\.024','solid',(.32,.27,.19),.25,.95)]),
  goblin=K(f='goblin',nose=-1,len=4.75,skip='shadow',rules=[('clearcoat','paint',None,0,0),('glass','glass',None,0,0),('tire','solid',(.018,.018,.018),.8,0),('car_body','tex',None,.42,.15)]),
  f1=K(f='64cbc6226e',nose=-1,len=5.45,skip=r'^$',rules=[('.','skin',None,0,0)]))
@@ -60,10 +60,10 @@ def build(id,want=(95000,9000,1100)):
         for p in P:
             if re.search(c['peel'],p['mat'].get('name','')): fc=p['V'][p['F']]; d=np.maximum.reduce([tr.query(fc[:,q])[0] for q in range(3)]+[tr.query(fc.mean(1))[0]])*s; k=d<.007; print('  doubled skin',k.sum(),'of',len(k)); p['F']=p['F'][~k]
         P=[p for p in P if len(p['F'])]
-    sp0=SP[id]; RY,RZ=.341,(-1.218,1.237)
+    sp0=SP[id]; RY,RZ=.341,c.get('rz',(-1.218,1.237))
     H=dict(paint=0,solid=1,glass=2,lens=3,lampr=4,skin=5); T={}; tex=None
     for p in P:
-        V=(p['V']-[cen[0],lo[1],cen[2]])@M.T; N=p['N']@np.linalg.inv(M) if p['N'] is not None else np.zeros_like(V); N=N/np.maximum(np.linalg.norm(N,axis=1),1e-9)[:,None]; m=p['mat']; nm=m.get('name',''); q=m.get('pbrMetallicRoughness',{}); q=q if 'baseColorTexture' in q else (dict(q,baseColorTexture=e_['diffuseTexture']) if 'diffuseTexture' in (e_:=m.get('extensions',{}).get('KHR_materials_pbrSpecularGlossiness',{})) else q); r=next((r for r in c['rules'] if re.search(r[0],nm)),None); base=np.array(q.get('baseColorFactor',[1,1,1,1])[:3])
+        V=(p['V']-[cen[0],lo[1],cen[2]])@M.T; V[:,0]-=np.sign(V[:,0])*(c.get('inset',(None,0))[1] if c.get('inset') and re.search(c['inset'][0],p['mat'].get('name','')) else 0); N=p['N']@np.linalg.inv(M) if p['N'] is not None else np.zeros_like(V); N=N/np.maximum(np.linalg.norm(N,axis=1),1e-9)[:,None]; m=p['mat']; nm=m.get('name',''); q=m.get('pbrMetallicRoughness',{}); q=q if 'baseColorTexture' in q else (dict(q,baseColorTexture=e_['diffuseTexture']) if 'diffuseTexture' in (e_:=m.get('extensions',{}).get('KHR_materials_pbrSpecularGlossiness',{})) else q); r=next((r for r in c['rules'] if re.search(r[0],nm)),None); base=np.array(q.get('baseColorFactor',[1,1,1,1])[:3])
         kind,col,ro,me=(r[1:] if r else ('solid',None,q.get('roughnessFactor',.6),0)); cc=np.ones((len(V),3))*(col if col is not None else base)
         if col is None and p['C'] is not None and kind!='paint': cc=cc*p['C']
         if kind in('tex','texd','lampt') and 'baseColorTexture' in q:
@@ -95,7 +95,9 @@ def build(id,want=(95000,9000,1100)):
     X=np.array([q[0] for q in cand]); D=np.array([q[1] for q in cand]); cs=[]
     for i,(sx,f) in enumerate([(-1,1),(1,1),(-1,0),(1,0)]): 
         m=(np.sign(X[:,0])==sx)&((X[:,2]<0)==bool(f)); big=D[m][:,1].max(); sel=m&(D[:,1]>big*.97); cs.append(np.r_[np.median(X[sel],0),big/2])
-    cs=np.array(cs); print('  wheels',cs.round(3).tolist()); wb=cs[2:,2].mean()-cs[:2,2].mean(); k_=sp['wb']/wb; print('  wheelbase %.3f want %.3f -> x%.3f'%(wb,sp['wb'],k_)); mz=cs[:,2].mean()
+    cs=np.array(cs)
+    if c.get('R'): cs[:,3]=c['R']
+    print('  wheels',cs.round(3).tolist()); wb=cs[2:,2].mean()-cs[:2,2].mean(); k_=sp['wb']/wb; print('  wheelbase %.3f want %.3f -> x%.3f'%(wb,sp['wb'],k_)); mz=cs[:,2].mean()
     fit=k_ if abs(k_-1)<.16 else 1; gy=(cs[:,1]-cs[:,3]).mean()
     res=dict(lods=[],wheel=[],tex=bool(tex)); blob=bytearray()
     def put(a): blob.extend(b'\0'*(-len(blob)%4)); o=len(blob); blob.extend(np.ascontiguousarray(a).tobytes()); return [o,int(a.size)]
@@ -140,7 +142,7 @@ def build(id,want=(95000,9000,1100)):
             if c.get('tyre'):
                 rim=c['tyre'][0]*(1 if i<2 else 1.0); R0=float(w[3]*fit)*1.0; W2=(sp['wf'] if i<2 else sp['wr'])/2*.90; sd=-1 if i%2==0 else 1; pf=[(-W2*.80,rim-.012),(-W2*.93,rim+.006),(-W2*1.0,rim+(R0-rim)*.45),(-W2*.985,rim+(R0-rim)*.75),(-W2*.90,R0-.008),(-W2*.74,R0-.0005)]; gv=[-.52,-.18,.18,.52]
                 for q in gv: pf+=[(W2*(q-.045),R0),(W2*(q-.035),R0-.006),(W2*(q+.035),R0-.006),(W2*(q+.045),R0)] if li==0 else []
-                pf+=[(-a,b) for a,b in pf[:6][::-1]]; m=[72,28,14][li]; pf=np.array(pf); a=np.arange(m)*2*np.pi/m; V=np.stack([np.repeat(pf[:,0][:,None]-sd*.022,m,1),pf[:,1][:,None]*np.cos(a),pf[:,1][:,None]*np.sin(a)],-1).reshape(-1,3); K_=len(pf); d=np.gradient(pf,axis=0); nr=np.c_[-d[:,1],d[:,0]]; nr/=np.maximum(np.linalg.norm(nr,axis=1),1e-9)[:,None]; N=np.stack([np.repeat(nr[:,0][:,None],m,1),nr[:,1][:,None]*np.cos(a),nr[:,1][:,None]*np.sin(a)],-1).reshape(-1,3); F=[]
+                pf+=[(-a,b) for a,b in pf[:6][::-1]]; m=[72,28,14][li]; pf=np.array(pf); a=np.arange(m)*2*np.pi/m; V=np.stack([np.repeat(pf[:,0][:,None]-sd*c.get('toff',.022),m,1),pf[:,1][:,None]*np.cos(a),pf[:,1][:,None]*np.sin(a)],-1).reshape(-1,3); K_=len(pf); d=np.gradient(pf,axis=0); nr=np.c_[-d[:,1],d[:,0]]; nr/=np.maximum(np.linalg.norm(nr,axis=1),1e-9)[:,None]; N=np.stack([np.repeat(nr[:,0][:,None],m,1),nr[:,1][:,None]*np.cos(a),nr[:,1][:,None]*np.sin(a)],-1).reshape(-1,3); F=[]
                 for q in range(K_-1): j=np.arange(m); n_=(j+1)%m; F+=[np.c_[q*m+j,q*m+n_,(q+1)*m+j],np.c_[(q+1)*m+j,q*m+n_,(q+1)*m+n_]]
                 F=np.concatenate(F); fn=np.cross(V[F[:,1]]-V[F[:,0]],V[F[:,2]]-V[F[:,0]]); 
                 if (fn*N[F[:,0]]).sum()<0: F=F[:,::-1]
