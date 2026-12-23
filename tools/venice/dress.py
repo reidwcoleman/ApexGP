@@ -41,18 +41,18 @@ for s0, s1, l, r, k, pts in course.D:
 for s0, s1, h, side in course.BERMS:
     n = int((s1 - s0) / .4); G = []; nk = 9
     for i in range(n + 1):
-        s = s0 + (s1 - s0) * i / n; j = int(s * 2); w = min(4.5, SIDE[j][0] if side > 0 else SIDE[j][1]); b = abs(C['bank'][min(len(S) - 1, int(s / course.DS))]); row = []
+        s = s0 + (s1 - s0) * i / n; j = int(s * 2); wall = min(6., SIDE[j][0] if side > 0 else SIDE[j][1]); w = float(np.interp(s * 2, np.arange(len(C['bw'])), C['bw'])); b = abs(C['bank'][min(len(S) - 1, int(s / course.DS))]); row = []
         for q in range(nk + 1):
             d = .15 + (max(.6, w - .3)) * 1.05 * q / nk; u = max(0, (d - .15) / max(.6, w - .3)); row.append((*at(s, side * min(d, w - .02)), b * u ** 1.8 + (.012 if b > .02 else -.03)))
-        G.append(row)
+        row.append((*at(s, side * max(d, min(wall - .02, d + 1.6))), row[-1][2])); G.append(row)      # (and a flat shelf from its top to the wall)
     ch, sx, sy = m.chart(s1 - s0, 4, .08)
     for i in range(n):
-        for q in range(nk):
-            a, b, c, d = G[i][q], G[i + 1][q], G[i + 1][q + 1], G[i][q + 1]; g = [a, b, c, d]; uv = [(i * .4, q * .3), (i * .4 + .4, q * .3), (i * .4 + .4, q * .3 + .3), (i * .4, q * .3 + .3)]; lm = [(ch, x * sx, y / nk * 4 * sy) for x, y in ((i * .4, q), (i * .4 + .4, q), (i * .4 + .4, q + 1), (i * .4, q + 1))]
+        for q in range(nk + 1):
+            a, b, c, d = G[i][q], G[i + 1][q], G[i + 1][q + 1], G[i][q + 1]; g = [a, b, c, d]; uv = [(i * .4, q * .3), (i * .4 + .4, q * .3), (i * .4 + .4, q * .3 + .3), (i * .4, q * .3 + .3)]; lm = [(ch, x * sx, y / (nk + 1) * 4 * sy) for x, y in ((i * .4, q), (i * .4 + .4, q), (i * .4 + .4, q + 1), (i * .4, q + 1))]
             if side < 0: g, uv, lm = g[::-1], uv[::-1], lm[::-1]
             m.quad(*g, 'ply', plyt, uv, lm)
     for i in range(0, n - 3, 4):      # arrows on the wall round the outside of the bend
-        a, b = G[i][-1], G[i + 4][-1]; L = math.dist(a[:2], b[:2])
+        a, b = G[i][nk], G[i + 4][nk]; L = math.dist(a[:2], b[:2])
         if L < .3 or min(a[2], b[2]) < .25: continue
         t = 1.25; g = [(a[0], a[1], a[2] - .1), (b[0], b[1], b[2] - .1), (b[0], b[1], b[2] + .62), (a[0], a[1], a[2] + .62)]; uvb = (.02, .004, .24, .121) if side < 0 else (.24, .004, .02, .121); q = [(uvb[0] + .5, uvb[1]), (uvb[2] + .5, uvb[1]), (uvb[2] + .5, uvb[3]), (uvb[0] + .5, uvb[3])]
         c = at(s0 + (i + 2) * (s1 - s0) / n, 0); k = .1; g = [(x + (c[0] - x) * k * .5, y + (c[1] - y) * k * .5, zz) for x, y, zz in g]

@@ -1,6 +1,6 @@
 /** The course as the wheels meet it: height, surface and walls anywhere near the line. No picture in here. x east, y up, z south. */
 export interface CourseData {
-  step: number; ds: number; line: number[][]; left: number[]; right: number[]; base: number[]; top: (number | null)[]; dl: number[]; dr: number[]; surf: number[]; bank: number[]; wet: number[]; walls: number[][]; check: number[]; finish: number;
+  step: number; ds: number; line: number[][]; left: number[]; right: number[]; base: number[]; top: (number | null)[]; dl: number[]; dr: number[]; surf: number[]; bank: number[]; bw?: number[]; wet: number[]; walls: number[][]; check: number[]; finish: number;
   roof?: number; help?: number; edge?: number; kw?: number[]; strip?: { w: number; dd: number; nd: number }; names?: string[]; jumps?: { name: string; s: number; end: number; gap: number; at: number; air: number }[]; pace?: number[];      // (Venice starts on a roof: no walls before here) how strongly the bike keeps to the trail by itself; how far from the line is lost
 }
 export const PAVE = 0, WOOD = 1, STEP = 2, PLY = 3, ROOF = 4, WATER = 5, DIRT = 6, SAND = 7, ROCK = 8;
@@ -57,7 +57,7 @@ export class Track {
     out.deck = false; out.h = c.base[i]; out.k = a === null ? c.surf[i] : out.h > .02 ? (s < 60 ? ROOF : STEP) : PAVE;
     if (c.wet[j] && out.h < .01) { out.h = -1.3; out.k = WATER; return out; }
     const bk = c.bank[i];
-    if (bk && bk * d > 0) { const w = Math.min(4.5, bk > 0 ? c.left[j] : c.right[j]), u = Math.max(0, Math.min(1.05, (Math.abs(d) - .15) / Math.max(.6, w - .3))); if (u > .02) { out.h += Math.abs(bk) * Math.pow(u, 1.8); out.k = WOOD; } }
+    if (bk && bk * d > 0) { const q = Math.min(this.n - 1.001, Math.max(0, s / c.step)), q0 = q | 0, w = c.bw ? c.bw[q0] + (c.bw[q0 + 1] - c.bw[q0]) * (q - q0) : Math.min(4.5, bk > 0 ? c.left[j] : c.right[j]), u = Math.max(0, Math.min(1.05, (Math.abs(d) - .15) / Math.max(.6, w - .3))); if (u > .02) { out.h += Math.abs(bk) * Math.pow(u, 1.8); out.k = WOOD; } }
     return out;
   }
 }

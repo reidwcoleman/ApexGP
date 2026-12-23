@@ -14,7 +14,7 @@ D = []        # decks: (s0, s1, left, right, surface, [(s, z)...])
 def deck(l, r, k, *pts): D.append((pts[0][0], pts[-1][0], l, r, k, pts))
 # --- the roofs, and the way down from them
 deck(1.5, 1.5, 1, (0, 17.4), (6, 17.4), (9, 16.7), (13, 15.35), (16, 15.1), (18.5, 15.55), (19.6, 15.95))
-deck(1.5, 1.5, 1, (24.4, 14.9), (27, 13.9), (30, 13.25), (33, 13.2), (35.5, 13.75), (38, 13.2), (41, 12.9), (43, 13.0), (44.5, 13.25))
+deck(1.5, 1.5, 1, (24.4, 14.9), (27, 13.9), (30, 13.25), (33, 13.1), (35.5, 13.35), (38, 13.1), (41, 12.9), (43, 13.0), (44.5, 13.25))
 deck(1.7, 1.7, 1, (47.6, 12.85), (51, 12.4), (54, 11.5), (58, 9.5), (64, 5.75), (70, 2.35), (74, .8), (78, .1), (80, 0))
 # --- Ruga: first kicker over the crossing, rollers, a table, a drop
 deck(1.05, 1.05, 3, (117.5, 0), (119, .14), (120.6, .5), (121.8, .86))
@@ -120,10 +120,16 @@ def write(c=None):
             ray = LineString([q, q + nn * s * 9]); hit = [q0.distance(Point(q)) for q0 in (segs[i].intersection(ray) for i in tree.query(ray)) if not q0.is_empty]; row.append(min(hit) if hit else 9)
         side.append(row)
     side = np.array(side); side[:96] = 1.5
+    # how wide each berm is: never wider than the street, and never changing suddenly, or its face has a step in it that throws the bike
+    bw = np.full(len(side), 2.)
+    for a, b, z, sd in BERMS:
+        i0, i1 = int(a * 2), int(b * 2) + 1; w0 = np.pad(np.minimum(4.5, side[i0:i1 + 1, 0 if sd > 0 else 1]), 8, mode='edge')
+        lo = np.array([w0[max(0, i - 4):i + 5].min() for i in range(len(w0))]); bw[i0:i1 + 1] = np.convolve(lo, np.ones(9) / 9, 'same')[8:-8]
     for k, (a, b, l, r, m_, pts) in enumerate(D):       # ramps in the street go from wall to wall, or near enough
         if a > 100 and not 397 < a < 460 and not 735 < a < 755:
             i0, i1 = int(a * 2), int(b * 2) + 2; l, r = (float(max(w, min(2.3, side[i0:i1, q].min() - .12))) for q, w in ((0, l), (1, r))); D[k] = (a, b, l, r, m_, pts); i = (S >= a - 1e-6) & (S <= b + 1e-6); c['L'][i], c['R'][i] = l, r
+    c['bw'] = bw
     out = dict(step=.5, ds=DS, line=[r2((x, -y), 3) for x, y in p], left=r2(side[:, 0]), right=r2(side[:, 1]), base=s2(c['base']), top=s2(c['top']), dl=r2(c['L']), dr=r2(c['R']), surf=[int(v) for v in np.where(np.isnan(c['top']), c['surf'], c['ds'])],
-               bank=r2(c['bank'], 3), wet=[int(v) for v in wet], walls=[[*r2((a, -b, e, -f), 3), t, k] for a, b, e, f, t, k in w], check=CHECK, finish=FINISH)
+               bank=r2(c['bank'], 3), bw=r2(bw, 3), wet=[int(v) for v in wet], walls=[[*r2((a, -b, e, -f), 3), t, k] for a, b, e, f, t, k in w], check=CHECK, finish=FINISH)
     os.makedirs(os.path.dirname(OUT), exist_ok=True); json.dump(out, open(OUT, 'w'), separators=(',', ':')); print('walls', len(w), 'wet at', [i / 2 for i in np.flatnonzero(np.diff(wet.astype(int)))], os.path.getsize(OUT) // 1024, 'KB'); return c, w, keep, geo, side
 if __name__ == '__main__': write()
