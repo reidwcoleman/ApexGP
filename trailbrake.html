@@ -24,81 +24,71 @@
       @font-face { font-family: "PK UI"; font-weight: 300 800; font-display: swap; src: url(fonts/pk-ui.woff2) format("woff2"); }
       @font-face { font-family: "Barlow Condensed"; font-weight: 800; font-style: italic; font-display: swap; src: url(fonts/barlowc-800i.woff2) format("woff2"); }
       * { box-sizing: border-box; }
-      html { background: #0c1012; color: #f2f4f3; font: 400 17px/1.55 "PK UI", system-ui, sans-serif; }
-      body { margin: 0; }
-      a { color: inherit; }
-      :focus-visible { outline: 3px solid #37d6be; outline-offset: 3px; border-radius: 6px; }
-      .top { position: relative; min-height: min(94vh, 860px); display: flex; flex-direction: column; justify-content: space-between; padding: 24px max(24px, 5vw) 48px; background: #0c1012 url(loading/trailbrake_hero.webp) 50% 60% / cover; }
-      .top::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8, 11, 13, .86), rgba(8, 11, 13, .45) 48%, rgba(8, 11, 13, 0) 78%), linear-gradient(0deg, #0c1012, rgba(12, 16, 18, 0) 34%); }
-      .top > * { position: relative; }
-      .back { align-self: flex-start; padding: 11px 18px; border-radius: 999px; background: rgba(8, 11, 13, .62); font-weight: 600; text-decoration: none; }
-      .back:hover { background: rgba(8, 11, 13, .85); }
-      h1 { margin: 0; font: 800 italic clamp(64px, 11vw, 148px)/.86 "Barlow Condensed", "Arial Narrow", Impact, sans-serif; letter-spacing: -.015em; }
-      .lead { max-width: 34ch; margin: 20px 0 28px; font-size: clamp(19px, 2vw, 23px); line-height: 1.4; }
-      .get { display: inline-flex; align-items: center; min-height: 56px; padding: 0 28px; border-radius: 14px; background: #37d6be; color: #06231f; font-size: 19px; font-weight: 700; text-decoration: none; transition: transform .12s; }
-      .get:hover { background: #55e3ce; } .get:active { transform: scale(.98); }
-      .fine { max-width: 40ch; margin: 14px 0 0; color: #c6cdca; font-size: 16px; }
-      .other { display: none; max-width: 46ch; padding: 18px 20px; border-radius: 14px; background: rgba(8, 11, 13, .78); }
-      .other p { margin: 0 0 12px; } .other a { font-weight: 700; color: #37d6be; }
-      .elsewhere .other { display: block; margin-bottom: 18px; }
-      .elsewhere .get { background: rgba(8, 11, 13, .62); color: #f2f4f3; }
-      main { padding: 40px max(24px, 5vw) 96px; }
-      h2 { margin: 72px 0 16px; font-size: 28px; line-height: 1.2; font-weight: 700; }
-      .pics { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .pics img { display: block; width: 100%; height: auto; border-radius: 14px; }
-      .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 56px; }
-      p, li { max-width: 62ch; color: #c6cdca; } b { color: #f2f4f3; }
-      ol { margin: 0; padding-left: 22px; } li { padding: 5px 0; }
-      table { width: 100%; border-collapse: collapse; } td { padding: 9px 0; border-bottom: 1px solid #232b2e; color: #c6cdca; } td:first-child { color: #f2f4f3; font-weight: 600; width: 42%; }
-      .small { font-size: 15px; } .small a { color: #c6cdca; }
-      @media (max-width: 760px) { .pics, .two { grid-template-columns: 1fr; } .top::before { background: linear-gradient(0deg, #0c1012 12%, rgba(8, 11, 13, .55)); } }
-      @media (prefers-reduced-motion: reduce) { .get { transition: none; } }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0c1012; color: #f2f4f3; font: 400 17px/1.5 "PK UI", system-ui, sans-serif; }
+      canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+      #load { position: fixed; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 24px max(24px, 5vw) 48px; background: #0c1012 url(loading/trailbrake_hero.webp) 50% 60% / cover; transition: opacity .5s; }
+      #load::before { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(8, 11, 13, .94), rgba(8, 11, 13, .3) 55%, rgba(8, 11, 13, .1)); }
+      #load > * { position: relative; }
+      #load.gone { opacity: 0; pointer-events: none; }
+      h1 { margin: 0 0 18px; font: 800 italic clamp(56px, 9vw, 120px)/.86 "Barlow Condensed", "Arial Narrow", Impact, sans-serif; letter-spacing: -.015em; }
+      h1 u { text-decoration: none; color: #37d6be; }
+      .bar { width: min(560px, 100%); height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .18); overflow: hidden; }
+      .bar i { display: block; width: 0; height: 100%; border-radius: 3px; background: #37d6be; transition: width .25s; }
+      #say { margin: 12px 0 0; min-height: 26px; color: #dfe4e2; max-width: 60ch; }
+      .keys { margin: 22px 0 0; color: #b9c1be; font-size: 15px; } .keys b { color: #f2f4f3; font-weight: 600; }
+      .back { position: absolute !important; top: 24px; left: max(24px, 5vw); padding: 11px 18px; border-radius: 999px; background: rgba(8, 11, 13, .62); color: #f2f4f3; font-weight: 600; text-decoration: none; }
+      .back:hover { background: rgba(8, 11, 13, .85); } .back:focus-visible { outline: 3px solid #37d6be; outline-offset: 3px; }
+      .foot { position: absolute !important; right: 24px; top: 34px; font-size: 14px; color: #c6cdca; }
+      @media (prefers-reduced-motion: reduce) { #load, .bar i { transition: none; } }
     </style>
   </head>
   <body>
-    <header class="top">
+    <canvas id="canvas" tabindex="0">This game needs a browser that can draw in 3D.</canvas>
+    <div id="load">
       <a class="back" href="play.html">All games</a>
-      <div>
-        <h1>Trailbrake</h1>
-        <p class="lead">A driving simulator at Laguna Seca. Eight cars, from an F1 car to a 930 Turbo, and seven rivals to race.</p>
-        <div class="other"><p>Trailbrake is a Mac app, so it won&rsquo;t run on this computer.</p><a href="passo.html">Play Passo Nero in the browser instead</a></div>
-        <a class="get" target="_blank" rel="noopener" href="https://github.com/reidwcoleman/ApexGP/releases/download/trailbrake-1.1/Trailbrake-mac.zip">Download for Mac</a>
-        <p class="fine">Free, 290 MB. For Macs with an Apple chip (M1 or newer) and macOS 13 or later.</p>
-      </div>
-    </header>
-    <main>
-      <div class="pics"><img src="trailbrake/grid.webp" width="1600" height="900" alt="An F1 car and two 911s on the start straight in evening light" /><img src="trailbrake/rainey.webp" width="1600" height="900" loading="lazy" alt="An F1 car heading for the bridge between grassy hills at midday" /></div>
-      <div class="two">
-        <section>
-          <h2>Opening it the first time</h2>
-          <ol>
-            <li>Open the zip, then drag Trailbrake into Applications.</li>
-            <li>Open it once. Your Mac will say it can&rsquo;t check the app, because it isn&rsquo;t registered with Apple. Close that message.</li>
-            <li>Go to System Settings, Privacy &amp; Security, scroll down and press <b>Open Anyway</b>.</li>
-            <li>The first start can take a few minutes while your Mac prepares the graphics. After that it takes seconds.</li>
-          </ol>
-        </section>
-        <section>
-          <h2>Driving</h2>
-          <table>
-            <tr><td>Steer, gas, brake</td><td>Arrow keys or WASD</td></tr>
-            <tr><td>Handbrake</td><td>Space</td></tr>
-            <tr><td>Change view, look back</td><td>C, hold B</td></tr>
-            <tr><td>Shift up, shift down</td><td>E, Q</td></tr>
-            <tr><td>Automatic or manual gears</td><td>M</td></tr>
-            <tr><td>Driving line</td><td>L</td></tr>
-            <tr><td>Back onto the road</td><td>R</td></tr>
-            <tr><td>mph or km/h</td><td>Tab</td></tr>
-            <tr><td>Pause</td><td>Esc</td></tr>
-          </table>
-        </section>
-      </div>
-      <h2>Credits</h2>
-      <p class="small">The cars began as models shared on Sketchfab under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> and were changed for the game: F1 by Ria_Xana, 911 GT3 RS and Cup by 890244234, 930 Turbo by karolmiklas, Elise by sa3d, Delta Integrale by begemot.988888, Toyota 7 by andrew1234645, V12 Goblin by ollitei.</p>
-      <p class="small">Circuit from US Geological Survey heights and USDA photographs, with roads and buildings &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Skies, plants and surfaces from Poly Haven and ambientCG. Made with the Godot engine.</p>
-      <p class="small">Fan-made. Car, maker and circuit names belong to their owners, who have nothing to do with this game.</p>
-    </main>
+      <a class="foot" href="trailbrake-credits.html">Credits</a>
+      <h1>Trail<u>brake</u></h1>
+      <div class="bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><i id="fill"></i></div>
+      <p id="say" role="status">Getting the cars out</p>
+      <p class="keys"><b>Arrows or WASD</b> drive &nbsp; <b>Space</b> handbrake &nbsp; <b>C</b> view &nbsp; <b>L</b> driving line &nbsp; <b>R</b> back on the road &nbsp; <b>Esc</b> pause</p>
+    </div>
     <script>
-      if (!/Macintosh/.test(navigator.userAgent) || navigator.maxTouchPoints > 1) document.documentElement.classList.add('elsewhere');
+      (function () {
+        // everything heavy is stored squeezed (.gz, in pieces if big) and unpacked here while it streams in
+        var DIR = 'trailbrake/', V = '12230008', PARTS = {"game.pck": 4, "game.side.wasm": 1, "game.wasm": 1, "libsim.wasm": 1}, TOTAL = 88264688, got = 0, real = window.fetch.bind(window);
+        var $ = function (id) { return document.getElementById(id); }, fill = $('fill'), say = $('say'), bar = fill.parentNode, failed = false;
+        var show = function (p, t) { fill.style.width = p + '%'; bar.setAttribute('aria-valuenow', Math.round(p)); if (t && !failed) say.textContent = t; };
+        var fail = function (t) { if (failed) return; failed = true; say.textContent = t; };
+        window.fetch = function (u, o) {
+          var name = String(u && u.url || u).split('?')[0].split('/').pop(), n = PARTS[name];
+          if (!n) return real(u, o);
+          var i = 0, rd = null;
+          var next = function () { return real(DIR + name + '.' + i + '.gz?v=' + V).then(function (r) { if (!r.ok) throw new Error(name + ' ' + r.status); i++; rd = r.body.getReader(); }); };
+          var body = new ReadableStream({ pull: function (c) {
+            var step = function () {
+              if (!rd) { if (i >= n) { c.close(); return; } return next().then(step); }
+              return rd.read().then(function (x) { if (x.done) { rd = null; return step(); } got += x.value.length; show(Math.min(88, got / TOTAL * 88), Math.round(got / 1e6) + ' of ' + Math.round(TOTAL / 1e6) + ' MB'); c.enqueue(x.value); });
+            };
+            return step();
+          } });
+          return Promise.resolve(new Response(body.pipeThrough(new DecompressionStream('gzip')), { status: 200, headers: { 'Content-Type': /wasm$/.test(name) ? 'application/wasm' : 'application/octet-stream' } }));
+        };
+        var gl = null; try { gl = document.createElement('canvas').getContext('webgl2'); } catch (e) {}
+        if (!gl) return fail('This browser can\u2019t draw the game: it needs WebGL 2. Try an up-to-date Chrome, Edge, Firefox or Safari.');
+        if (!window.DecompressionStream) return fail('This browser is too old for the game. Update it and try again.');
+        var small = (navigator.deviceMemory && navigator.deviceMemory <= 4) || /CrOS/.test(navigator.userAgent) || (navigator.hardwareConcurrency || 8) <= 4;
+        var q = new URLSearchParams(location.search), args = ['--']; q.forEach(function (v, k) { args.push(k + '=' + v); }); if (small && !q.has('tier')) args.push('tier=0');
+        window.tbReady = function () { show(100, 'Ready'); setTimeout(function () { $('load').classList.add('gone'); $('canvas').focus(); setTimeout(function () { $('load').remove(); }, 700); }, 60); };
+        window.tbSay = function (p, t) { show(90 + p * 10, t); };
+        window.tbHome = function () { location.href = 'play.html'; };
+        var s = document.createElement('script'); s.src = DIR + 'game.js?v=' + V;
+        s.onerror = function () { fail('The game didn\u2019t load. Check your connection and reload the page.'); };
+        s.onload = function () {
+          var e = new Engine({"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": true, "executable": "trailbrake/game", "experimentalVK": false, "fileSizes": {"game.pck": 106185592, "game.wasm": 1508095}, "focusCanvas": true, "gdextensionLibs": ["libsim.wasm"], "godotPoolSize": 4, "mainPack": "trailbrake/game.pck"});
+          e.startGame({ onProgress: function () {}, args: args }).then(function () { show(90, 'Laying out the circuit'); }, function (x) { console.error(x); fail('The game didn\u2019t start. Reload the page to try again.'); });
+        };
+        document.body.appendChild(s);
+      })();
     </script>
   </body>
 </html>
