@@ -20,7 +20,7 @@ export class Motion {
   off = new Float32Array(NB * 3);
   hip!: Float32Array; q!: Float32Array; vel!: Float32Array; feet!: Uint8Array;
   // the search table
-  n = 0; feat!: Float32Array; eFrame!: Int32Array; eMir!: Uint8Array; eRate!: Float32Array; eStep!: Float32Array; mean = new Float32Array(NF); sd = new Float32Array(NF); endOf!: Int32Array;
+  n = 0; feat!: Float32Array; eFrame!: Int32Array; eMir!: Uint8Array; eRate!: Float32Array; eStep!: Float32Array; mean = new Float32Array(NF); sd = new Float32Array(NF); endOf!: Int32Array; /** which row of the table a frame is (at its own pace), plain then mirrored */ rowOf!: Int32Array;
   constructor(buf: ArrayBuffer, lite = false, more?: (mo: Motion) => void) {
     const jl = new DataView(buf).getUint32(0, true), J = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, jl))), D = new Int16Array(buf.slice(4 + jl)), W = J.w;
     this.frames = J.frames; this.clips = J.clips; for (const c of this.clips) if (c.t === 'act') this.act[c.n] = c;
@@ -48,6 +48,7 @@ export class Motion {
     const rates = [[1, 1], [1.2, 1.06]], ent: number[] = [];
     this.clips.forEach((c) => { if (c.t !== 'loco') return; for (let f = c.a; f < c.a + c.l - 5; f += step) { const v = Math.hypot(this.vel[f * 3], this.vel[f * 3 + 1]); for (let r = 0; r < 2; r++) { if (r && v < 2.6) continue; if (this.own && !c.n.startsWith('sprint') && v * (r ? 1.2 : 1) > this.own && Math.abs(this.vel[f * 3 + 2]) < 1.2) continue; ent.push(f, 0, r, f, 1, r); } } });
     const n = (this.n = ent.length / 3), X = (this.feat = new Float32Array(n * NF)); this.eFrame = new Int32Array(n); this.eMir = new Uint8Array(n); this.eRate = new Float32Array(n); this.eStep = new Float32Array(n);
+    this.rowOf = new Int32Array(F * 2).fill(-1); for (let e = 0; e < n; e++) if (!ent[e * 3 + 2]) this.rowOf[ent[e * 3] * 2 + ent[e * 3 + 1]] = e;
     for (let e = 0; e < n; e++) {
       const f = ent[e * 3], m = ent[e * 3 + 1], [rate, st] = rates[ent[e * 3 + 2]], o = e * NF; this.eFrame[e] = f; this.eMir[e] = m; this.eRate[e] = rate; this.eStep[e] = st;
       // walk the root forward (past the end of a clip it carries on as it was going)
@@ -91,7 +92,7 @@ export class Anim {
   static every = 0.11;
   mo: Motion; f = 0; mir = 0; rate = 1; clip: Clip | null = null; clipRate = 1; clipEnd = 0; until = 0; hipW = 0.25; hipY = 0.9; stance: { q: Float32Array; hip: Float32Array } | null = null;
   /** local turns and hip place now, before anything is laid over */
-  q = new Float32Array(NB * 4); hip = new Float32Array(3); private oq = new Float32Array(NB * 3); private ov = new Float32Array(NB * 3); private oh = new Float32Array(3); private pq = new Float32Array(NB * 4); private ph = new Float32Array(3); toes = new Float32Array(12); feet = 0; half = 0.09;
+  q = new Float32Array(NB * 4); hip = new Float32Array(3); private oq = new Float32Array(NB * 3); private ov = new Float32Array(NB * 3); private oh = new Float32Array(3); private pq = new Float32Array(NB * 4); private ph = new Float32Array(3); toes = new Float32Array(12); feet = 0; half = 0.09; /** the same for the back and arms, when they should come across more gently than the legs */ halfUp = 0; /** 0 to 1: how much better another moment has to be before he leaves the one he's in */ stick = 0;
   constructor(mo: Motion) { this.mo = mo; this.f = mo.act.idle.a; mo.sample(this.f, 0, this.q, this.hip); this.pq.set(this.q); this.ph.set(this.hip); for (let i = 0; i < NB; i++) this.q[i * 4 + 3] ||= 1; }
   /** jump somewhere else in the captures and let the difference die away */
   private jump(f: number, mir: number) { this.f = f; this.mir = mir; this.mo.sample(f, mir, tp, th); this.rebase(); }
@@ -107,19 +108,20 @@ export class Anim {
     if (this.clip) { this.f += dt * 30 * this.clipRate; if (this.f >= this.clip.a + this.clip.l - 1.01) { this.f = this.clip.a + this.clip.l - 1.02; this.clipEnd = 1; } else this.clipEnd = 0; mo.sample(this.f, this.mir, tp, th); { const ft = this.clip.lock ? mo.feet[Math.floor(this.f)] : 0; this.feet = this.mir ? ((ft & 1) << 1) | (ft >> 1) : ft; } }
     else if (this.stance) { tp.set(this.stance.q); th.set(this.stance.hip); this.feet = 3; }
     else {
-      this.f += dt * 30 * this.rate; const end = mo.endOf[Math.floor(Math.min(this.f, mo.frames - 1))]; this.until -= dt;
+      this.f += dt * 30 * this.rate; let end = mo.endOf[Math.floor(Math.min(this.f, mo.frames - 1))]; this.until -= dt;
       if (p && (this.until <= 0 || this.f >= end - 1)) {
         this.query(p); const r = mo.find(Q0, this.hipW), f = mo.eFrame[r.e]; this.until = Anim.every;
         // staying where it is wins unless the new place is clearly elsewhere
-        if (!(Math.abs(f - this.f) < 5 && mo.eMir[r.e] === this.mir) || this.f >= end - 1) { this.jump(f, mo.eMir[r.e]); }
-        this.rate = mo.eRate[r.e];
+        let stay = false; if (this.stick > 0 && this.f < end - 4) { for (let k = 0; k < 3 && !stay; k++) { const e = mo.rowOf[(Math.floor(this.f) + k) * 2 + this.mir]; if (e >= 0) { stay = r.cost > (1 - this.stick) * mo.cost(Q0, e, this.hipW) - 0.02; break; } } }
+        if (stay) { /* carry on */ } else if (!(Math.abs(f - this.f) < 5 && mo.eMir[r.e] === this.mir) || this.f >= end - 1) { this.jump(f, mo.eMir[r.e]); end = mo.endOf[f]; /* the new clip's end: held to the old one, he'd flash a wrong pose for a frame */ }
+        if (!stay) this.rate = mo.eRate[r.e];
       }
       mo.sample(Math.min(this.f, end - 0.01), this.mir, tp, th); const ft = mo.feet[Math.floor(this.f)]; this.feet = this.mir ? ((ft & 1) << 1) | (ft >> 1) : ft;
     }
     // offsets die away on a critically damped spring
-    const y = 2.77 / this.half, e = Math.exp(-y * dt); this.pq.set(this.q); this.ph.set(this.hip);
-    for (let i = 0; i < NB; i++) { const o = i * 3; for (let k = 0; k < 3; k++) { const x = this.oq[o + k], v = this.ov[o + k], j = v + x * y; this.oq[o + k] = e * (x + j * dt); this.ov[o + k] = e * (v - j * y * dt); } qexp(qa, 0, this.oq[o], this.oq[o + 1], this.oq[o + 2]); qmul(this.q, i * 4, qa, 0, tp, i * 4); qnorm(this.q, i * 4); }
-    for (let k = 0; k < 3; k++) { this.oh[k] *= e; this.hip[k] = th[k] + this.oh[k]; }
+    const y = 2.77 / this.half, e0 = Math.exp(-y * dt), yu = this.halfUp ? 2.77 / this.halfUp : y, eu = Math.exp(-yu * dt); this.pq.set(this.q); this.ph.set(this.hip);
+    for (let i = 0; i < NB; i++) { const o = i * 3, u = i > 0 && i < 16, Y = u ? yu : y, e = u ? eu : e0; for (let k = 0; k < 3; k++) { const x = this.oq[o + k], v = this.ov[o + k], j = v + x * Y; this.oq[o + k] = e * (x + j * dt); this.ov[o + k] = e * (v - j * Y * dt); } qexp(qa, 0, this.oq[o], this.oq[o + 1], this.oq[o + 2]); qmul(this.q, i * 4, qa, 0, tp, i * 4); qnorm(this.q, i * 4); }
+    for (let k = 0; k < 3; k++) { this.oh[k] *= e0; this.hip[k] = th[k] + this.oh[k]; }
   }
   /** where the feet are and how they move, in the root's frame (for the next search) */
   mark(P: Float32Array, x: number, z: number, yaw: number, sc: number, dt: number) {

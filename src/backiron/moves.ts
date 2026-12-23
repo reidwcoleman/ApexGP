@@ -1,5 +1,6 @@
 import { B, NB, fk, kid, type Clip, type Motion } from '../hardcount/motion.ts';
 import { basis, limb, unfk } from '../hardcount/body.ts';
+import { LONG } from './build.ts';
 import { clamp, qaxis, qexp, qmix, qmul } from '../hardcount/m.ts';
 /**
  * The set moves, posed key by key from slow-motion film of the real thing (see README, Back Iron): the ball rises while the legs straighten, the wrist
@@ -23,7 +24,7 @@ export function add(mo: Motion, name: string, keys: Key[], o: Partial<Clip> & { 
   const n = o.len, F0 = mo.frames, F = F0 + n, grow = (a: Float32Array, k: number) => { const b = new Float32Array(F * k); b.set(a); return b; }; mo.q = grow(mo.q, NB * 4); mo.hip = grow(mo.hip, 3); mo.vel = grow(mo.vel, 3); { const b = new Uint8Array(F); b.set(mo.feet); mo.feet = b; const e = new Int32Array(F); e.set(mo.endOf); mo.endOf = e; } mo.frames = F;
   const tr = CH.map(([k, m, d]) => { const ks = keys.filter((q) => q[k] !== undefined); return Array.from({ length: m }, (_, i) => (ks.length ? { t: ks.map((q) => q.f), v: ks.map((q) => (q[k] as number[])[i] ?? d[i]) } : { t: [0], v: [d[i]] })); }), at = (c: number, f: number) => tr[c].map((x) => curve(x.t, x.v, f)), off = mo.off, P = new Float32Array(NB * 3), G = new Float32Array(NB * 4), lq = new Float32Array(NB * 4);
   for (let f = 0; f < n; f++) {
-    const [hip, pel, sp, hd, L, R, l, r, lp, lf, rp, rf, le, re, sh, cu] = CH.map((_, i) => at(i, f)); lq.fill(0); for (let i = 0; i < NB; i++) lq[i * 4 + 3] = 1; const eul = (i: number, x: number, y: number, z: number) => { qaxis(t8, 0, 0, 1, 0, y); qaxis(t8, 4, 1, 0, 0, x); qmul(q4, 0, t8, 0, t8, 4); qaxis(t8, 8, 0, 0, 1, z); qmul(lq, i * 4, q4, 0, t8, 8); };
+    const [hip0, pel, sp, hd, L, R, l, r, lp, lf, rp, rf, le, re, sh, cu] = CH.map((_, i) => at(i, f)), hip = [hip0[0] * TALL, hip0[1], hip0[2]]; l[1] += hip[0] - hip0[0]; r[1] += hip[0] - hip0[0]; lq.fill(0); for (let i = 0; i < NB; i++) lq[i * 4 + 3] = 1; const eul = (i: number, x: number, y: number, z: number) => { qaxis(t8, 0, 0, 1, 0, y); qaxis(t8, 4, 1, 0, 0, x); qmul(q4, 0, t8, 0, t8, 4); qaxis(t8, 8, 0, 0, 1, z); qmul(lq, i * 4, q4, 0, t8, 8); };
     eul(0, pel[0], pel[1], pel[2]); for (const b of [B.spine1, B.spine2, B.chest]) eul(b, sp[0] / 3, sp[1] / 3, sp[2] / 3); for (const b of [B.neck, B.head]) eul(b, (hd[0] - (pel[0] + sp[0]) * 0.8) / 2, (hd[1] - (pel[1] + sp[1]) * 0.9) / 2, 0); qaxis(lq, B.clavL * 4, 0, 0, 1, sh[0]); qaxis(lq, B.clavR * 4, 0, 0, 1, -sh[1]);
     const h = new Float32Array([hip[2], hip[0], hip[1]]); fk(off, lq, 0, 0, 0, h, 1, P, G);
     for (const [b, e, s] of [[B.thighL, L, 1], [B.thighR, R, -1]] as [number, number[], number][]) { const p = e[3], c = Math.cos(p), sn = Math.sin(p); qaxis(t8, 0, 0, 1, 0, s * 0.16); qaxis(t8, 4, 1, 0, 0, p); qmul(G, (b + 2) * 4, t8, 0, t8, 4); qaxis(lq, (b + 3) * 4, 1, 0, 0, -clamp(p, 0, 0.9) * clamp(1 - e[2] / 0.05, 0, 1)); limb(off, lq, P, G, 1, b, 0, e[0], 0.012 + e[2] + ANK * c + TOE * sn, e[1] + TOE + ANK * sn - TOE * c, s * 0.16, 0.05, 1, 1); }
@@ -62,8 +63,10 @@ function shot(mo: Motion, name: string, dip: number, wide: number, kick: number,
     ...LAND(36).map((k, i) => (i === 0 ? { ...k, pel: [0.06 - back * 0.4, 0, 0] as N3, L: [wide + 0.01, kick * 0.6, 0, 0.5], R: [-wide - 0.01, 0.05 + kick * 0.5, 0, 0.5] } : i === 1 ? { ...k, hip: [0.82, -0.07, 0] as N3, pel: [0.2, 0, 0] as N3 } : k)),
     { f: 36, r: [x - 0.03, 2.06, 0.31], ...flop, l: [x + 0.25, 1.72, 0.22], lp: [-1, 0, 0.1], lf: [0, 1, 0.2], sh: [0.05, 0.38] }, { f: 43, r: [x - 0.03, 1.9, 0.36], ...flop, l: [0.12, 1.45, 0.28], lp: [-0.9, -0.2, 0.1], lf: [0, 0.8, 0.6] }, { f: 52, r: [x - 0.04, 1.86, 0.38], ...flop, re: [-0.3, -0.5, 0.7], l: [0.2, 1.22, 0.27], lp: [-0.8, -0.5, 0.1], lf: [0, 0.2, 1], sh: [0, 0.25] }, arms(61, 1.1, 0.3)], { len: 64, go: 24, off: 15, land: 36, on: [[1, 0, 13], [-1, 0, 13], [1, 37, 63], [-1, 37, 63]] });
 }
+/** a player's build against the man who was captured: how much higher his hips ride */
+const TALL = 1 + (LONG.leg - 1) * 0.91;
 export function learn(mo: Motion) {
-  if (mo.act.dunk1) return; for (let f = 0; f < mo.frames; f++) { const o = f * NB * 4; qexp(mo.q, o + B.fingL * 4, 0, 0, -0.5); qexp(mo.q, o + B.fingR * 4, 0, 0, 0.5); } // (captures have no fingers: let them hang half closed)
+  if (mo.act.dunk1) return; { const o = mo.off; for (const b of [B.farmL, B.handL, B.farmR, B.handR]) o[b * 3] *= LONG.arm; for (const b of [B.shinL, B.footL, B.shinR, B.footR]) { o[b * 3 + 1] *= LONG.leg; o[b * 3 + 2] *= LONG.leg; } for (let f = 0; f < mo.frames; f++) mo.hip[f * 3 + 1] *= TALL; } for (let f = 0; f < mo.frames; f++) { const o = f * NB * 4; qexp(mo.q, o + B.fingL * 4, 0, 0, -0.5); qexp(mo.q, o + B.fingR * 4, 0, 0, 0.5); } // (captures have no fingers: let them hang half closed)
   shot(mo, 'shot', 0, 0.13, 0.03, 0.02, 0, -0.14); shot(mo, 'shot2', 0.03, 0.165, 0.09, 0.05, 0, -0.12); shot(mo, 'fade', 0.02, 0.13, 0.16, 0.24, 0.3, -0.15);
   const drive: Key = { f: 29, hip: [0.985, 0, 0.02], pel: [0.0, -0.1, 0], sp: [-0.04, 0.1, 0], L: [0.06, -0.22, 0, 1.05], R: [-0.1, 0.26, 0.46, 0.35] };
   add(mo, 'finish', [...STEPS, { ...drive, ...grip(-0.18, 1.78, 0.27, 0.3) },
@@ -95,4 +98,8 @@ export function learn(mo: Motion) {
   add(mo, 'ohno', [{ ...arms(0), ...B0 }, { f: 13, sp: [0.02, 0, 0], l: [0.13, 1.8, 0.02], r: [-0.13, 1.8, 0.02], lp: [-0.5, -0.8, 0], rp: [0.5, -0.8, 0], lf: [-0.8, 0.4, -0.2], rf: [0.8, 0.4, -0.2], le: [1, 0.1, 0.4], re: [-1, 0.1, 0.4], cu: [0.35, 0.35], sh: [0.15, 0.15], hd: [-0.15, 0] }, { f: 40, sp: [0.12, 0, 0], l: [0.13, 1.78, 0.04], r: [-0.13, 1.78, 0.04], hd: [0.2, 0] }, { ...arms(60, 1.0, 0.3, 0.1), hd: [0.15, 0] }], { len: 62, go: 13 });
   // bent over at a whistle, hands on his knees, getting his breath
   add(mo, 'knees', [{ ...arms(0), hip: [0.93, 0, 0] }, ...[22, 48, 74, 100, 126].map((f, i): Key => ({ f, hip: [0.83, -0.16, 0], pel: [0.8 + (i & 1) * 0.03, 0, 0], sp: [0.42 - (i & 1) * 0.08, 0, 0], hd: [-0.05 + (i & 1) * 0.12, 0], L: [0.2, 0.03, 0, 0], R: [-0.2, -0.02, 0, 0], l: [0.23, 0.62, 0.2], r: [-0.23, 0.62, 0.17], lp: [0, -0.6, -0.8], rp: [0, -0.6, -0.8], lf: [-0.25, -0.8, 0.5], rf: [0.25, -0.8, 0.5], le: [0.8, 0.1, -0.5], re: [-0.8, 0.1, -0.5], cu: [0.5, 0.5] })), { ...arms(148), hip: [0.93, 0, 0], pel: [0.05, 0, 0], sp: [0.04, 0, 0] }], { len: 150, go: 22, on: [[1, 0, 149], [-1, 0, 149]] });
+  // on the bench
+  const S0: Key = { f: 0, hip: [0.5, 0, 0], L: [0.17, 0.36, 0, 0], R: [-0.17, 0.4, 0, 0] };
+  add(mo, 'sit', [{ ...S0, pel: [-0.05, 0, 0], sp: [0.2, 0, 0], l: [0.17, 0.66, 0.3], r: [-0.17, 0.66, 0.3], lp: [0, -1, 0], rp: [0, -1, 0], lf: [-0.15, -0.1, 1], rf: [0.15, -0.1, 1], le: [0.8, 0, -0.5], re: [-0.8, 0, -0.5] }, { f: 40, sp: [0.24, 0.12, 0], hd: [0, 0.1] }, { f: 90, sp: [0.18, -0.08, 0.03], hd: [0.05, -0.15] }, { f: 149, sp: [0.2, 0, 0], hd: [0, 0] }], { len: 150, go: 1 });
+  add(mo, 'sit2', [{ ...S0, pel: [0.42, 0, 0], sp: [0.5, 0, 0], L: [0.24, 0.34, 0, 0], R: [-0.24, 0.36, 0, 0], l: [0.05, 0.62, 0.52], r: [-0.05, 0.62, 0.52], lp: [-1, 0, 0], rp: [1, 0, 0], lf: [-0.2, -0.3, 0.9], rf: [0.2, -0.3, 0.9], le: [0.8, -0.2, 0], re: [-0.8, -0.2, 0], cu: [0.7, 0.7] }, { f: 60, sp: [0.45, 0.1, 0], hd: [-0.1, 0.1] }, { f: 110, sp: [0.54, -0.06, 0], hd: [0.02, -0.1] }, { f: 149, sp: [0.5, 0, 0], hd: [0, 0] }], { len: 150, go: 1 });
 }

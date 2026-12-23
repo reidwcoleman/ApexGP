@@ -124,7 +124,7 @@ export class Body {
     for (let k = 0; k < 2; k++) {
       const th = k ? B.thighR : B.thighL, f = th + 2, o = f * 3, L = k * 3, on = (this.an.feet >> k) & 1 && this.hop <= 0; const t0 = this.mo.own ? o + 3 : o; /* runners turn over the ball of the foot */ if (on && !this.lk[k]) { this.lock[L] = this.P[t0]; this.lock[L + 1] = this.P[t0 + 1]; this.lock[L + 2] = this.P[t0 + 2]; }
       const dx = this.lock[L] - this.P[t0], dz = this.lock[L + 2] - this.P[t0 + 2], far = Math.hypot(dx, dz); const w = on && far < 0.34 * this.sc ? 1 : 0; this.lk[k] = w ? Math.min(1, (this.lk[k] || 0.001) + dt * 14) : this.lk[k] > 0.02 ? this.lk[k] * Math.exp(-dt * 16) : 0; const g = this.lk[k];
-      if (g > 0.02 && far < 0.7) { const m = 0.93 * g; let y = this.P[o + 1]; const ty = this.P[o + 4]; if (ty < 0.012) y += 0.012 - ty; limb(this.mo.off, this.lq, this.P, this.G, this.sc, th, 0, this.P[o] + dx * m, y, this.P[o + 2] + dz * m, s + (k ? -c : c) * 0.12, 0.05, c + (k ? s : -s) * 0.12, 1); }
+      if (g > 0.02 && far < 0.7) { const m = g > 0.96 ? 1 : 0.93 * g; let y = this.P[o + 1]; const ty = this.P[o + 4]; if (ty < 0.012) y += 0.012 - ty; limb(this.mo.off, this.lq, this.P, this.G, this.sc, th, 0, this.P[o] + dx * m, y, this.P[o + 2] + dz * m, s + (k ? -c : c) * 0.12, 0.05, c + (k ? s : -s) * 0.12, 1); }
     }
   }
   /** hands to where they're wanted; the ball arm tucks it against the ribs */
