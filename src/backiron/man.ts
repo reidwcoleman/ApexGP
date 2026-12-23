@@ -42,7 +42,10 @@ export class Man extends Body {
       if (this.phT > this.flyT + 0.5) { if (Math.hypot(b.p[0] - this.x, b.p[2] - this.z) > 1.7) return false; this.take(b); } return true;
     }
     // on the hand: it gives with the ball, then pushes it down again
-    const T = this.mv ? 0.07 : 0.13, u = clamp(this.phT / T, 0, 1), s = this.spot(this.hand, 0, [0, 0, 0]), k = smooth(0, 1, u), px = lerp(this.from[0] + this.vx * this.phT, s[0], k), pz = lerp(this.from[2] + this.vz * this.phT, s[2], k), py = lerp(this.from[1], this.rideY, k) + 0.045 * Math.sin(u * Math.PI); b.v = [this.vx, 0, this.vz]; b.p = [px, py, pz]; this.onTop(this.hand, px, py, pz);
+    const T = this.mv ? 0.07 : 0.13, u = clamp(this.phT / T, 0, 1), s = this.spot(this.hand, 0, [0, 0, 0]), k = smooth(0, 1, u), px = lerp(this.from[0] + this.vx * this.phT, s[0], k), pz = lerp(this.from[2] + this.vz * this.phT, s[2], k), py = lerp(this.from[1], this.rideY, k) + 0.045 * Math.sin(u * Math.PI); b.v = [this.vx, 0, this.vz]; b.p = [px, py, pz];
+    // never farther from the shoulder than his arm is long: a ball out there is drawn in
+    { const j = (this.hand > 0 ? B.uarmL : B.uarmR) * 3, sx = this.P[j] + this.vx * dt, sy = this.P[j + 1], sz = this.P[j + 2] + this.vz * dt, d = Math.hypot(px - sx, py - sy, pz - sz), r = 0.56 * this.sc; if (d > r) { const w = (r / d) * k + 1 - k; b.p = [sx + (px - sx) * w, Math.max(0.35, sy + (py - sy) * w), sz + (pz - sz) * w]; } }
+    this.onTop(this.hand, b.p[0], b.p[1], b.p[2]);
     if (u >= 1) this.push(b); return true;
   }
   /** push it at the floor so that it comes back up under a hand (this one, or the other) */
