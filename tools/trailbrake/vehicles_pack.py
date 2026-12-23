@@ -13,7 +13,7 @@ for n in ONLY or('sedan','hatch','suv','pickup','van','truck','trailer','canopy'
         elif kind in('mesh','carbon'): c,r,me=(.05,.05,.052),.6,0
         Q.append((m,z[f'v{i}']-(np.array([0,0,1.6],'f4') if n=='truck' else np.zeros(3,'f4')),z[f'n{i}'],np.array([*c,r,me],float)))
     Q0=Q
-    for sf,err,w,skip in(('',.0016 if car else .003,.30 if car else .05,()),('f',.03 if car else .045,.01 if car else .02,('alum','cool','tool','orangel','floorg','trim') if not car else ())):
+    for sf,err,w,skip in(('',.0016 if car else .003,.30 if car else .05,()),('f',.03 if car else .09,.01 if car else .006,('alum','cool','tool','orangel','floorg','trim') if not car else ())):
         if car: Q=[q for q,p_ in zip(Q0,J['parts']) if p_[0]==n+sf]
         L=[q for q in Q if q[0] not in skip or (n in('canopy','marquee') and sf and q[0]=='alum' and 0)]; V=np.concatenate([q[1] for q in L]); N=np.concatenate([q[2] for q in L]); m=np.concatenate([np.full(len(q[1]),i) for i,q in enumerate(L)]); C=np.array([q[3] for q in L]); i,F=weld(V,N,m); V,N,m=V[i],N[i],m[i]
         F=simp(V,N,F,err,w,True); u,inv=np.unique(F,return_inverse=True); F=mo_cache(inv.reshape(-1,3),len(u)); V,N,m=V[u],N[u],m[u]; A=np.nan_to_num(soft(V[F],V,N,.7,40),nan=1.) if not sf else np.clip(.45+V[:,1]*.7,0,1); assert len(V)<65535,(n,len(V))
