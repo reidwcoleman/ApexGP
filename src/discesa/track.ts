@@ -1,8 +1,9 @@
 /** The course as the wheels meet it: height, surface and walls anywhere near the line. No picture in here. x east, y up, z south. */
 export interface CourseData {
   step: number; ds: number; line: number[][]; left: number[]; right: number[]; base: number[]; top: (number | null)[]; dl: number[]; dr: number[]; surf: number[]; bank: number[]; wet: number[]; walls: number[][]; check: number[]; finish: number;
+  roof?: number; help?: number; edge?: number;      // (Venice starts on a roof: no walls before here) how strongly the bike keeps to the trail by itself; how far from the line is lost
 }
-export const PAVE = 0, WOOD = 1, STEP = 2, PLY = 3, ROOF = 4, WATER = 5;
+export const PAVE = 0, WOOD = 1, STEP = 2, PLY = 3, ROOF = 4, WATER = 5, DIRT = 6, SAND = 7, ROCK = 8;
 export interface Spot { s: number; d: number; i: number }
 export interface Ground { h: number; k: number; deck: boolean }
 const CELL = 4;
