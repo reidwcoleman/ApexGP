@@ -47,7 +47,7 @@ export class Rag {
   /** the most speed his own legs can give him */
   top = 9;
   /** heights of knees, elbows, hips, chest and head off the grass, least of them */
-  ground = 9; part = -1; caps: { p: number; c: Cap }[] = []; pos = new Float64Array(NP * 3); rot = new Float64Array(NP * 4); lin = new Float64Array(NP * 3); ang = new Float64Array(NP * 3);
+  ground = 9; part = -1; caps: { p: number; c: Cap }[] = []; pos = new Float64Array(NP * 3); rot = new Float64Array(NP * 4); lin = new Float64Array(NP * 3); ang = new Float64Array(NP * 3); /** speeds before this step's contacts */ was = new Float64Array(NP * 3);
   constructor(id: number, mass: number, sc: number, str: number) { this.id = id; this.mass = mass; this.sc = sc; this.str = str; CAPS.forEach((cs, p) => cs.forEach((c) => this.caps.push({ p, c: c.map((v) => v * sc) as Cap }))); }
 }
 /** how hard one arm can pull somebody in, N */
@@ -113,7 +113,7 @@ export class Bodies {
     for (let s = 0; s < n; s++) {
       // the ones on their feet cover the same ground in every small step, so they hit at the speed they're running
       const f = 1 / (n - s); for (const r of this.rags) if (r.mode === 1 && r.go) { for (let p = 0; p < NP; p++) { const b = r.b[p], k = PB[p], t = b.translation(), q = b.rotation(); b.setNextKinematicTranslation({ x: t.x + (r.tP[k * 3] - t.x) * f, y: t.y + (r.tP[k * 3 + 1] - t.y) * f, z: t.z + (r.tP[k * 3 + 2] - t.z) * f }); q1[0] = q.x; q1[1] = q.y; q1[2] = q.z; q1[3] = q.w; qmix(q1, 0, q1, 0, r.tG, k * 4, f); b.setNextKinematicRotation({ x: q1[0], y: q1[1], z: q1[2], w: q1[3] }); } if (s === n - 1) r.go = false; }
-      for (const r of dyn) this.muscles(r, h); this.hold(h); this.w.step(this.ev);
+      for (const r of dyn) { r.was.set(r.lin); this.muscles(r, h); } this.hold(h); this.w.step(this.ev);
       this.ev.drainContactForceEvents((e) => {
         const a = this.by.get(e.collider1()), b = this.by.get(e.collider2()); const A_ = a ?? b; if (!A_) return; const O = a ? b : undefined; if (a && b && a[0] === b[0]) return; const F = e.maxForceMagnitude(), ma = A_[0].mass; const v = (F * h) / (ma * 0.35); if (v < 0.5) return; const o = A_[1] * 3; this.hits.push({ a: A_[0], b: O ? O[0] : null, pa: A_[1], pb: O ? O[1] : -1, v, x: A_[0].pos[o], y: A_[0].pos[o + 1], z: A_[0].pos[o + 2] });
       });
