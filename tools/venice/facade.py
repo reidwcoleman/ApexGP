@@ -6,7 +6,7 @@ SHUT = [(34, 62, 44), (30, 52, 40), (44, 70, 52), (74, 50, 34), (92, 62, 40), (5
 STONE = (222, 217, 204); IRON = (30, 31, 32)
 def style(r, H, comm=False, grand=False):
     s = dict(tint=r.choice(PAL), kind='brick' if r.random() < .16 else 'plaster', peel=min(1, max(0, r.gauss(.42, .2))), shut=r.choice(SHUT), shutters=r.random() < .82, stone=(lambda k: tuple(int(c * k * r.uniform(.985, 1.01)) for c in STONE))(r.uniform(.84, 1.02)),
-             bay=r.uniform(2.15, 3.0), ww=r.uniform(.84, 1.05), wh=r.uniform(1.35, 1.7), arch=r.random() < .14, gothic=grand and r.random() < .6, comm=comm, grand=grand, box=r.random() < .3, plinth=r.uniform(.5, 1.0), sash=r.choice([(228, 224, 214), (70, 48, 34), (200, 196, 186), (40, 56, 46)]))
+             bay=r.uniform(2.15, 3.0), ww=r.uniform(.84, 1.05), wh=r.uniform(1.35, 1.7), arch=r.random() < .14, gothic=grand and r.random() < .6, comm=comm, grand=grand, box=r.random() < .62, plinth=r.uniform(.5, 1.0), sash=r.choice([(228, 224, 214), (70, 48, 34), (200, 196, 186), (40, 56, 46)]))
     gy = sum(s['tint']) / 3; s['tint'] = tuple(min(255, max(0, int((gy + (c - gy) * .82) * r.uniform(.93, 1.05)))) for c in s['tint']); g = r.uniform(3.35, 3.9) if comm else r.uniform(2.9, 3.6); fl = [g]; left = H - g
     n = max(1, round(left / r.uniform(2.9, 3.3))); fl += [left / n] * n; s['floors'] = fl
     return s
@@ -52,9 +52,22 @@ def glass(m, f, u0, u1, v0, v1, w, sash, seed, det, bars=2):
         for a, b in ((u0, u0 + .055), (u1 - .055, u1)): fquad(m, f, a, b, v0, v1, w + .025, 'paint', (*sash, 0))
         for a, b in ((v0, v0 + .06), (v1 - .055, v1)): fquad(m, f, u0, u1, a, b, w + .025, 'paint', (*sash, 0))
         for i in range(1, bars + 1): v = v0 + (v1 - v0) * i / (bars + 1); fquad(m, f, u0, u1, v - .014, v + .014, w + .02, 'paint', (*sash, 0))
+CELL = dict(ivy=(5, 0), strand=(5, 1), bush=(5, 2), creeper=(5, 3), wisteria=(6, 0), geranium=(6, 1), bougain=(6, 2), weeds=(6, 3))      # which picture, which quarter of it (blender/venice/plants.py)
+def cuv(kind): lay, k = CELL[kind]; x, y = (k % 2) * .5, 1 - (k // 2) * .5; return lay / 255, [(x, y - .5), (x + .5, y - .5), (x + .5, y), (x, y)]
+def card(m, f, u, v, w, size, kind, tint, spin=0., turn=0., tip=0.):
+    """one spray against a wall: spin in its own plane, turn left or right, tip its head out"""
+    lay, uv = cuv(kind); h = size / 2; c, s = math.cos(spin), math.sin(spin); P = []
+    for a, b in ((-h, -h), (h, -h), (h, h), (-h, h)): x, y = a * c - b * s, a * s + b * c; P.append(f.P(u + x * math.cos(turn), v + y * math.cos(tip), max(.012, w + x * math.sin(turn) + (y + h) * math.sin(tip) * .6)))
+    m.quad(*P, 'plant', (*tint, lay), uv, None, (f.n[0] * .92, f.n[1] * .92, .39))
+def stand(m, p, ang, size, kind, tint, n=None, lean=0.):
+    """one spray standing free, to be seen from both sides"""
+    lay, uv = cuv(kind); h = size / 2; t = (math.cos(ang), math.sin(ang)); o = (-t[1], t[0]); P = [(p[0] + t[0] * a - o[0] * b * math.sin(lean), p[1] + t[1] * a - o[1] * b * math.sin(lean), p[2] + b * math.cos(lean)) for a, b in ((-h, -h), (h, -h), (h, h), (-h, h))]
+    n1 = n or (-o[0] * .8, -o[1] * .8, .6); n2 = n or (o[0] * .8, o[1] * .8, .6); m.quad(*P, 'plant', (*tint, lay), uv, None, n1); m.quad(P[1], P[0], P[3], P[2], 'plant', (*tint, lay), [uv[1], uv[0], uv[3], uv[2]], None, n2)
 def flowers(m, f, u0, u1, v, r):
     box(m, f, u0, u1, v, v + .16, .05, .24, 'roof', (190, 110, 80), 'FLRB')
-    c = r.choice([(214, 40, 60), (232, 80, 130), (240, 240, 235), (200, 30, 40), (150, 60, 170)])
+    k = r.choice(['geranium', 'geranium', 'geranium', 'bougain']); n = max(2, round((u1 - u0) / .36))
+    for i in range(n): u = u0 + (u1 - u0) * (i + .5) / n; g = r.uniform(.85, 1.1); t = (int(230 * g), int(232 * g), int(215 * g)); card(m, f, u, v + .30, .17, .58, k, t, 0, r.uniform(-.3, .3), .15); card(m, f, u + r.uniform(-.1, .1), v + .02, .26, r.uniform(.45, .75), 'strand', t, 0, r.uniform(-.3, .3), .05) if r.random() < .7 else None
+    return
     for i in range(int((u1 - u0) * 17)):
         u = r.uniform(u0 - .04, u1 + .04); h = r.uniform(.05, .3); w = r.uniform(.05, .33); s = r.uniform(.05, .1); a = r.uniform(-.9, .9); hang = r.random() < .3; vv = v + .14 + (-h if hang else h * .6); w = .26 if hang else w; g = r.uniform(.6, 1.15); t = c if r.random() < .4 else tuple(int(q * g) for q in (70, 104, 48))
         p = f.P(u, vv, w); dx, dy = f.t[0] * math.cos(a) + f.n[0] * math.sin(a), f.t[1] * math.cos(a) + f.n[1] * math.sin(a); q = r.uniform(-.6, .6)
@@ -63,9 +76,9 @@ def window(m, f, u, v, w, h, s, r, det, kind='rect'):
     """an opening with everything round it; det 2 full, 1 plain"""
     u0, u1, v1 = u - w / 2, u + w / 2, v + h; st = (*s['stone'], 0); d = .2; seed = r.random(); top = v1
     if det == 1:        # a long way off: flat, but every part of it there
-        fr = .13; fquad(m, f, u0 - fr, u1 + fr, v - .1, v1 + fr, .03, 'istrian', st); fquad(m, f, u0, u1, v, v1, .04, 'glass', (200, 200, 200, seed), [(0, 0), (w, 0), (w, h), (0, h)]); box(m, f, u0 - fr - .05, u1 + fr + .05, v - .11, v, 0, .14, 'istrian', st, 'FTB')
+        fr = .13; fquad(m, f, u0 - fr, u1 + fr, v - .1, v1 + fr, .03, 'istrian', st); fquad(m, f, u0, u1, v, v1, .04, 'glass', (120, 120, 120, seed), [(0, 0), (w, 0), (w, h), (0, h)]); box(m, f, u0 - fr - .05, u1 + fr + .05, v - .11, v, 0, .14, 'istrian', st, 'FTB')
         if s['shutters'] and kind != 'gothic':
-            for a, b in (((u0 - fr - w / 2, u0 - fr), (u1 + fr, u1 + fr + w / 2)) if r.random() < .75 else ((u0, u1),)): fquad(m, f, a, b, v, v1, .07, 'paint', (*s['shut'], 0))
+            for a, b in (((u0 - fr - w / 2, u0 - fr), (u1 + fr, u1 + fr + w / 2)) if r.random() < .75 else ((u0, u1),)): fquad(m, f, a, b, v, v1, .07, 'paint', (*s['shut'], .5))
         if kind == 'gothic' or s['grand']: box(m, f, u0 - fr, u1 + fr, v1 + fr, v1 + fr + .1, 0, .12, 'istrian', st, 'FB')
         return
     full = det >= 2
@@ -77,7 +90,7 @@ def window(m, f, u, v, w, h, s, r, det, kind='rect'):
     box(m, f, u0 - fr - .05, u1 + fr + .05, v - .11, v, 0, .15, 'istrian', st, 'FLRTB' if full else 'FTB')
     if kind == 'gothic' and full: lathe(m, f.P(u, v1 + .12, .05), [(0, .0), (.07, .05), (.05, .14), (.1, .2), (.0, .42)], 'istrian', st, 6)
     if s['shutters'] and kind != 'gothic':
-        c = (*s['shut'], 0); q = r.random(); lw = w / 2; hv = top + (0 if kind == 'rect' else 0)
+        c = (*s['shut'], .5); q = r.random(); lw = w / 2; hv = top + (0 if kind == 'rect' else 0)
         if q < .72:     # folded back against the wall
             for a, b in ((u0 - fr - lw + .02, u0 - fr + .02), (u1 + fr - .02, u1 + fr + lw - .02)): o = r.uniform(.055, .1); box(m, f, a, b, v + .01, hv, o - .035, o, 'paint', c, 'FLRTB' if full else 'FLR')
         elif q < .9: fquad(m, f, u0, u1, v, v1, -.05, 'paint', c); box(m, f, u - .01, u + .01, v, v1, -.05, -.03, 'paint', tuple(int(x * .5) for x in s['shut']) + (0,), 'F')
@@ -86,7 +99,7 @@ def window(m, f, u, v, w, h, s, r, det, kind='rect'):
             for k, e in ((u0, -1), (u1, 1)):
                 e2 = (k + e * math.cos(a) * lw, math.sin(a) * lw + .05); P = f.P; A, B, C, D = P(k, v, .05), P(e2[0], v, e2[1]), P(e2[0], hv, e2[1]), P(k, hv, .05); uvq = [(0, v), (lw, v), (lw, hv), (0, hv)]
                 m.quad(A, B, C, D, 'paint', c, uvq); m.quad(B, A, D, C, 'paint', c, uvq)
-    if s['box'] and full and r.random() < .55: flowers(m, f, u0 - .05, u1 + .05, v - .02, r)
+    if s['box'] and full and r.random() < .75: flowers(m, f, u0 - .05, u1 + .05, v - .02, r)
 def balcony(m, f, u0, u1, v, s, r, stone=True):
     st = (*s['stone'], 0); d = .8; box(m, f, u0, u1, v - .16, v, 0, d, 'istrian', st, 'FLRTB')
     for u in (u0 + .25, u1 - .25): box(m, f, u - .09, u + .09, v - .5, v - .16, 0, .55, 'istrian', st, 'FLRB')
@@ -190,7 +203,8 @@ def clutter(m, f, H, g, holes, s, r, bare=False):
             if free(u - .02, u + .02, y, y + .1): tube(m, P(u, y, 0), P(u, y + .02, .10), .009, 'iron', IRON, 5); tube(m, P(u, y + .02, .10), P(u, y + .08, .11), .009, 'iron', IRON, 5)
     if r.random() < (.22 if bare else .10) and L > 2.4 and H > 5: ivy(m, f, r.uniform(.8, L - .8), min(H - .4, g + r.uniform(1.5, 4)), r.uniform(1.0, 2.2), r.uniform(1.6, 3.2), r)
     m.detail = 0
-def front(m, a, b, H, s, r, det, cell, atlas, z0=0., clear=(), canal=False, blind=False):
+def front(*a, **k): f = front_(*a, **k); return f
+def front_(m, a, b, H, s, r, det, cell, atlas, z0=0., clear=(), canal=False, blind=False):
     """one wall of one house. clear: stretches of u (from, to) kept free of anything that sticks out at the bottom"""
     f = Frame(a, b, z0); L = f.L; mat = s['kind']; tint = (*s['tint'], s['peel']) if mat == 'plaster' else (255, 246, 238, s['peel'])
     if L < .35 or blind:
@@ -198,7 +212,7 @@ def front(m, a, b, H, s, r, det, cell, atlas, z0=0., clear=(), canal=False, blin
         if L > .35 and det: cornice(m, f, H, s, r, 1)
         if L > 1.2 and det > 1 and not canal: clutter(m, f, H, s['floors'][0], [], s, r, True)
         return f
-    m.detail = 0; holes, todo = [], []; floors = s['floors']; g = floors[0]; n = max(1, int(L / s['bay'])); step = L / n; tight = L < 1.6; low = det > 1 and not canal
+    m.detail = 0; holes, todo = [], []; f.holes = holes; floors = s['floors']; g = floors[0]; n = max(1, int(L / s['bay'])); step = L / n; tight = L < 1.6; low = det > 1 and not canal
     # ground floor
     if not tight:
         if s['comm'] and det and not canal:

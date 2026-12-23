@@ -1,6 +1,6 @@
 """Geometry store: every piece carries its surface, its tint and where its light is kept (a patch of lightmap, or the corners themselves)."""
 import numpy as np, math
-MATS = ['plaster', 'brick', 'istrian', 'masegni', 'roof', 'planks', 'ply', 'paint', 'gate', 'iron', 'glass', 'cloth', 'algae', 'shop', 'sign', 'gold', 'copper', 'dark', 'leaf', 'worn', 'lampglass', 'rust']
+MATS = ['plaster', 'brick', 'istrian', 'masegni', 'roof', 'planks', 'ply', 'paint', 'gate', 'iron', 'glass', 'cloth', 'algae', 'shop', 'sign', 'gold', 'copper', 'dark', 'leaf', 'worn', 'lampglass', 'rust', 'plant']
 M = {n: i for i, n in enumerate(MATS)}
 class Mesh:
     def __init__(s):

@@ -97,10 +97,13 @@ def roof(polyg, H, r, det):
         else: continue
         z = zt + min(dd + over, 6.5) * sl - .4; hh = r.uniform(1.6, 2.9); w = r.uniform(.28, .42); f = Frame((x - w, y - w), (x + w, y - w), z); br = r.random() < .5; mt, tt = ('brick', (255, 240, 230, .3)) if br else ('plaster', (*r.choice(fa.PAL), .5)); [box(m, Frame(a, b, z), 0, 2 * w, 0, hh, 0, 0, mt, tt, 'F') for a, b in (((x - w, y - w), (x + w, y - w)), ((x + w, y - w), (x + w, y + w)), ((x + w, y + w), (x - w, y + w)), ((x - w, y + w), (x - w, y - w)))]
         lathe(m, (x, y, z + hh), [(w * 1.1, 0), (w * 2.1, .75), (w * 2.1, .85), (w * 1.5, .98), (0, 1.12)], mt, tt, 10)
+    if polyg.area > 62 and r.random() < (.50 if det else .22) and start.distance(polyg) < 150:
+        q = polyg.buffer(-2.4); q = q.representative_point() if q.area > .5 else None
+        if q is not None and start.distance(q) > 4.2: k = int(np.argmax(eL)); ALT.append((q.x, q.y, zt + min(polyg.exterior.distance(q) + over, 6.5) * sl + .75, math.atan2(eD[k][1], eD[k][0])))
     if det and r.random() < .5:
         x, y = polyg.representative_point().coords[0]
         if start.distance(Point(x, y)) > 2: z = zt + 1; tube(m, (x, y, z), (x, y, z + 2.8), .02, 'iron', (120, 120, 120), 5); [tube(m, (x - .5 + .06 * k, y, z + 2.2 + k * .12), (x + .5 - .06 * k, y, z + 2.2 + k * .12), .008, 'iron', (150, 150, 150), 4) for k in range(5)]
-nf = [0, 0, 0]; ei = 0
+nf = [0, 0, 0]; ei = 0; ALT = []
 for i, h in enumerate(houses):
     r = random.Random(h['id'] * 7 + 1); H = h['H']; mids = [edges[k] for k in range(ei, ei + sum(len(g.exterior.coords) - 1 for g in h['cut']))]; anyseen = False; ids = range(ei, ei + len(mids)); ei += len(mids); grand = h['poly'].area > 380 and r.random() < .55; st = fa.style(r, H, False, grand)
     if h['id'] in SPECIAL: continue
@@ -182,6 +185,7 @@ for g in polys(wb):
                 fquad(m, f, 0, f.L, -2.2, -.7, .02, 'algae', (200, 215, 180, 0))
 log('ground', m.k)
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dress.py')).read())
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'green.py')).read())
 log('all', 'verts', m.k, 'tris', len(m.i), 'charts', len(m.charts), 'texels', sum(a * b for a, b in m.charts) / 1e6)
 out = lambda a, t: np.array(a, dtype=t); hi = np.concatenate([np.full(n, d, np.uint8) for n, d in m.hi])
 wv, wt, k = [], [], 0
