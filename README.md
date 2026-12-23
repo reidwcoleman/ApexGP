@@ -1391,6 +1391,10 @@ cast, weapons, art, sounds and music are its own. Solo against bots, or a crew o
   - Whatever the browser or the chip has to make ready the first time it's drawn is drawn once behind the loading screen: `Hud.rehearse()` (a copy of
     the whole HUD at 2% opacity, thrown away) and `Swift.rehearse()`. A new HUD part or a new way of packing a shape belongs in there, or it stalls
     the first match. Everything else that can be made early goes through one queue, `spare()` in `game.ts`, one thing in a picture.
+  - The camera (`boom()` in `game.ts`) is always in the same room as its owner, and nothing solid is ever cut away or hidden for it (an earlier version
+    kept its distance and opened the walls: porches hung in the sky). It plans a third of a second ahead from how fast you turn and run, slips in
+    behind the head at doorways, comes in quickly and goes out slowly. What sticks out from a wall or is thin (`Geo.juts()`) fades right in front of
+    the eye; walls never do. `tools/kitefall/camera.mjs` checks it in every kind of room, but look at pictures too: numbers passed the version that looked broken.
   - Under a house its own floor decides the ground (`applyPads()` in `island.ts`), then its doorstep, then the neighbours.
   - Pictures of the weapons and supplies come packed (`icons.webp`, `icons_lean.webp`): run `node tools/kitefall/icons.mjs` after changing how any
     of them looks. What a match wants made (`listChores()`, everybody's bodies, shapes for the chip) is seen to on the quay and the ferry.

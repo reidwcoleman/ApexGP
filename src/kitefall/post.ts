@@ -109,7 +109,7 @@ export class Post {
         vec2 e = uv - 0.5; float v = dot( e, e );
         x *= 1.0 - v * 0.42;
         x = mix( x, vec3( l * 0.55 + 0.02, l * 0.5, l * 0.75 + 0.05 ), uStorm * ( 0.3 + v * 1.2 ) );
-        x = mix( x, vec3( 0.62, 0.05, 0.03 ) * ( l + 0.25 ), clamp( uHurt * v * 2.6, 0.0, 0.85 ) );
+        x = mix( x, ( uHurt < 0.0 ? vec3( 0.04, 0.32, 0.72 ) : vec3( 0.62, 0.05, 0.03 ) ) * ( l + 0.25 ), clamp( abs( uHurt ) * v * 2.6, 0.0, 0.85 ) );
         x = clamp( mix( x, vec3( l ), uLow * 0.55 ), 0.0, 1.0 );
         x = mix( x * 12.92, 1.055 * pow( x, vec3( 1.0 / 2.4 ) ) - 0.055, step( 0.0031308, x ) );
         o = vec4( x, dot( x, vec3( 0.299, 0.587, 0.114 ) ) );

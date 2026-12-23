@@ -48,8 +48,8 @@ export const U = {
   uBody: { value: new THREE.Vector3(0, -99, 0) },
   /** through a scope, the grass this near the eye lies down out of the way (metres; 0: none does) */
   uClear: { value: 0 },
-  /** the space the camera must see into: its walls west and east, north and south; its floor, its ceiling and how far off it counts; how far gone each of the three is */
-  uCutX: { value: new THREE.Vector2(-1e6, 1e6) }, uCutZ: { value: new THREE.Vector2(-1e6, 1e6) }, uCutY: { value: new THREE.Vector4(-1e6, 1e6, 6, 1e6) }, uCutK: { value: new THREE.Vector3() }, /** and what's nearer the eye than this */ uCutNear: { value: 0 },
+  /** something thin between the eye and its owner: which way they are from it, and how far along that way things fade */
+  uCutDir: { value: new THREE.Vector3(0, 0, 1) }, uCutNear: { value: 0 },
 };
 
 export const ATMOS = /* glsl */ `

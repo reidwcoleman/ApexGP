@@ -115,16 +115,14 @@ export class World {
     // from a way off nothing painted has any shine to speak of
     this.plain = dress(new THREE.MeshLambertMaterial(), { paint: true, state: true, key: 'plain', vert: sway });
     const CUT = `
-        if ( uCutK.x + uCutK.y + uCutK.z + uCutNear > 0.001 ) {
-          // whatever has come between the eye and its owner isn't drawn: the room is seen as if that wall weren't there
-          float cd = distance( vW, cameraPosition ), cn = fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) );
-          float ck = 0.0;
-          if ( vW.y > uCutY.x && vW.y < uCutY.w ) { if ( vW.x < uCutX.x || vW.x > uCutX.y ) ck = uCutK.x; if ( vW.z < uCutZ.x || vW.z > uCutZ.y ) ck = max( ck, uCutK.z ); }
-          if ( vW.y > uCutY.y ) ck = max( ck, uCutK.y );
-          ck *= 1.0 - smoothstep( uCutY.z - 0.5, uCutY.z, cd );
-          if ( vW.y > uCutY.x ) ck = max( ck, 1.0 - smoothstep( uCutNear - 0.25, uCutNear, cd ) * step( 0.01, uCutNear ) - step( uCutNear, 0.01 ) );
+        // what hangs on a wall or stands about, thin enough to look past, fades when it's right in front of the eye. Walls never do
+        float cj = vMat.x - lay;
+        if ( cj > 0.12 ) {
+          vec3 ce = vW - cameraPosition; float ca = dot( ce, uCutDir ), cr = length( ce - uCutDir * ca ), cn = fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) );
+          float ck = 1.0 - smoothstep( 0.55, 1.05, length( ce ) );
+          if ( uCutNear > 0.01 ) ck = max( ck, ( 1.0 - smoothstep( uCutNear - 0.25, uCutNear, ca ) ) * ( 1.0 - smoothstep( 0.35, 0.6, cr ) ) );
           if ( ck > cn ) discard;
-        }`, cutHead = 'uniform vec2 uCutX; uniform vec2 uCutZ; uniform vec4 uCutY; uniform vec3 uCutK; uniform float uCutNear;';
+        }`, cutHead = 'uniform vec3 uCutDir; uniform float uCutNear;';
     this.open = dress(new THREE.MeshStandardMaterial({ roughness: 0.9 }), { paint: true, state: true, key: 'open', vert: sway, fragHead: cutHead, frag: CUT });
     this.fresh = dress(new THREE.MeshStandardMaterial({ roughness: 0.9 }), {
       paint: true, state: true, key: 'fresh',
@@ -232,7 +230,7 @@ export class World {
     const side = p.kind === 'wall' ? p.side ?? 0 : 0, alt = p.alt ?? -1, k = `${p.kind}|${p.skin}|${p.v}|${side}|${alt}`;
     let q = this.pieceP.get(k);
     if (!q) {
-      const far = this.q.lean ? (p.kind === 'ramp' ? 50 : 32) : 36, a = pieceGeo(p.kind, p.skin, p.v, 0, side, alt).build(true), b = pieceGeo(p.kind, p.skin, p.v, 1, side, alt).build(true), inside = p.v === 'stair';
+      const far = this.q.lean ? (p.kind === 'ramp' ? 50 : 32) : 36, jut = (g: Geo) => (p.kind === 'wall' ? g.juts(0.27) : g).build(true), a = jut(pieceGeo(p.kind, p.skin, p.v, 0, side, alt)), b = jut(pieceGeo(p.kind, p.skin, p.v, 1, side, alt)), inside = p.v === 'stair';
       if (alt < 0) q = new Pool(this.still, [[{ geo: a, mat: this.paint, alt: this.fresh, far: inside ? 26 : 44, shadow: true }], [{ geo: b, mat: this.plain, alt: this.fresh, far: inside ? 70 : 900, shadow: true }]], 64);
       else {
         // a house's wall: its own dress close to, and one shape for all of its sort from further off
@@ -318,7 +316,7 @@ export class World {
     const w = l[2] - l[0], skin = p.skin[0] === 'b' && p.skin !== 'brick' ? p.skin : 'house', k = `leaf|${skin}|${w.toFixed(3)}`;
     let q = this.pieceP.get(k);
     if (!q) {
-      q = new Pool(this.still, [[{ geo: pieceGeo('leaf', skin, w.toFixed(3), 0).build(), mat: this.paint, alt: this.fresh, far: 34, shadow: true }], [{ geo: pieceGeo('leaf', skin, w.toFixed(3), 1).build(), mat: this.plain, alt: this.fresh, far: 260, shadow: true }]], 64);
+      q = new Pool(this.still, [[{ geo: pieceGeo('leaf', skin, w.toFixed(3), 0).juts(0.001).build(), mat: this.paint, alt: this.fresh, far: 34, shadow: true }], [{ geo: pieceGeo('leaf', skin, w.toFixed(3), 1).build(), mat: this.plain, alt: this.fresh, far: 260, shadow: true }]], 64);
       this.pieceP.set(k, q);
       this.pools.push(q);
     }
@@ -353,9 +351,9 @@ export class World {
     for (const s of this.isl.trims) {
       let q = pools.get(s.t);
       if (!q) {
-        const def = PROPS[s.t], big = /^(lin|fl|curt)/.test(s.t), g = [0, 1].map((l) => { const e = new Geo(); if (def) def.make(e, l); else kit(e, s.t, l); return e.build(true); });
+        const def = PROPS[s.t], big = /^(lin|fl|curt)/.test(s.t), g = [0, 1].map((l) => { const e = new Geo(); if (def) def.make(e, l); else kit(e, s.t, l); return (/^(lin|fl)/.test(s.t) ? e : e.juts()).build(true); });
         // (walls and floors are plain from across a street; small things simply aren't there)
-        q = new Pool(this.still, big && g[1].index!.count ? [[{ geo: g[0], mat: this.paint, far: 10 * k }], [{ geo: g[1], mat: this.plain, far: 30 * k }]] : [[{ geo: g[0], mat: this.paint, far: 14 * k }]], 32);
+        q = new Pool(this.still, big && g[1].index!.count ? [[{ geo: g[0], mat: this.paint, far: 10 * k }], [{ geo: g[0], mat: this.plain, far: 17 }], [{ geo: g[1], mat: this.plain, far: 30 * k }]] : [[{ geo: g[0], mat: this.paint, far: 14 * k }]], 32);
         pools.set(s.t, q);
         this.pools.push(q);
       }
@@ -376,13 +374,13 @@ export class World {
       let q = this.propP.get(kind);
       if (!q) {
         if (tree) {
-          const tg = [0, 1].map((l) => { const g = new Geo(); tree.trunk(g, l); return g.build(); });
+          const tg = [0, 1].map((l) => { const g = new Geo(); tree.trunk(g, l); return g.juts(1e-6).build(); });
           const lg = [0, 1, 2].map((l) => leafGeo(tree, l)), lm = leafMaterial(), b = s.t === 'bush';
           q = new Pool(this.still, b
             ? [[{ geo: lg[0], mat: lm, far: 34, shadow: true }], [{ geo: lg[2], mat: lm, far: 130 * far }]]
             : [[{ geo: tg[0], mat: trunkMat, far: 44, shadow: true }, { geo: lg[0], mat: lm, far: 44, shadow: true }], [{ geo: tg[1], mat: this.plain, far: 120 * far, shadow: true }, { geo: lg[1], mat: lm, far: 120 * far, shadow: true }], [{ geo: tg[1], mat: this.plain, far: 1100 }, { geo: lg[2], mat: lm, far: 1100 }]], 256);
         } else {
-          const g = [0, 1].map((l) => { const k = new Geo(); def.make(k, l); return k.build(true); });
+          const g = [0, 1].map((l) => { const k = new Geo(); def.make(k, l); return k.juts().build(true); });
           const near = def.r > 6 ? (this.q.lean ? 90 : 150) : Math.min(40, def.far * 0.5);
           // (what stands indoors is out of the sun, and out of sight from any way off)
           if (HOME[kind]) q = new Pool(this.still, g[1].index!.count ? [[{ geo: g[0], mat: this.paint, far: 12 }], [{ geo: g[1], mat: this.plain, far: def.far }]] : [[{ geo: g[0], mat: this.paint, far: 18 }]], 32);

@@ -502,7 +502,7 @@ export class Hud {
     });
     const s = a.slot, W = s && WEAPONS[s.id];
     this.set('ammo', a.build ? '' : W ? `${s!.mag}<small>${a.ammo[W.ammo]}</small>` : s ? `${s.n}` : '');
-    this.set('wname', a.build ? '' : W ? `<span style="color:${TIERS[s!.tier].css}">${TIERS[s!.tier].name}</span> ${W.name}` : s ? ITEMS[s.id].name : '');
+    this.set('wname', a.build ? '' : W ? `<span style="background:${TIERS[s!.tier].css}">${TIERS[s!.tier].name}</span>${W.name}` : s ? ITEMS[s.id].name : '');
   }
   buildBar(on: boolean, kind: string) {
     hide(this.e.bmode, !on);
@@ -627,7 +627,15 @@ export class Hud {
     this.e.prog.querySelector('span')!.textContent = text;
     this.e.prog.querySelector('i')!.style.transform = `scaleX(${clamp(u)})`;
   }
-  say(a: string, b = '') {
+  /** there's something more pressing than a headline: it goes, if it isn't about you or the squall */
+  calm(all = false) {
+    if (!this.soft && !all) return;
+    this.soft = false;
+    for (const o of this.e.say.getAnimations()) if (+(o.currentTime ?? 0) < 3000) o.currentTime = 3000;
+  }
+  private soft = false;
+  say(a: string, b = '', soft = false) {
+    this.soft = soft;
     const e = this.e.say;
     this.saidAt = performance.now();
     e.querySelector('.a')!.textContent = a;
@@ -686,7 +694,7 @@ export class Hud {
   /** something won: a skin, a dance, a kite */
   prize(img: string, how: string, name: string) {
     const e = this.e.prize;
-    e.innerHTML = `${img ? `<img src="${img}" alt="">` : '<i></i>'}<div><span>${esc(how)}</span><b>${esc(name)}</b></div>`;
+    e.innerHTML = `${img.startsWith('<') ? `<i>${img}</i>` : img ? `<img src="${img}" alt="">` : '<i></i>'}<div><span>${esc(how)}</span><b>${esc(name)}</b></div>`;
     e.classList.remove('go');
     void e.offsetWidth;
     e.classList.add('go');
