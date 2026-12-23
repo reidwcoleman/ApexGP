@@ -93,7 +93,7 @@ export class Match {
   }
   /** the kick meter: aim with left and right, one press to start, one for power, one for the line */
   private meter(K: NonNullable<Match['kick']>, dt: number, simple: boolean) {
-    const lim = simple ? 0.3 : 0.5; if (K.step < 2) K.aim = clamp(K.aim + (this.inp.mx * this.d) * -1 * dt * 0.35 * 1, -lim, lim); const go = this.inp.act.some((e) => e.k === 'snap'); if (K.step === 0) { if (go) { K.step = 1; K.cy = 0; } } else if (K.step === 1) { K.cy += dt * 1.05; K.pw = K.cy < 1 ? K.cy : Math.max(0, 2 - K.cy); if (go && K.cy > 0.12) { K.step = 2; K.cy = 0; } else if (K.cy > 1.95) K.step = 0; } else if (K.step === 2) { K.cy += dt * 1.5; K.ac = Math.cos(K.cy * Math.PI) * -1; if (go || K.cy > 4) { K.step = 3; return true; } } return false;
+    const lim = simple ? 0.3 : 0.5; if (K.step < 2) K.aim = clamp(K.aim + (this.inp.mx * this.d) * -1 * dt * 0.35 * 1, -lim, lim); const go = this.inp.act.some((e) => e.k === 'snap'); if (K.step === 0) { if (go || this.eager) { K.step = 1; K.cy = 0; this.eager = false; } } else if (K.step === 1) { K.cy += dt * 1.05; K.pw = K.cy < 1 ? K.cy : Math.max(0, 2 - K.cy); if (go && K.cy > 0.12) { K.step = 2; K.cy = 0; } else if (K.cy > 1.95) K.step = 0; } else if (K.step === 2) { K.cy += dt * 1.5; K.ac = Math.cos(K.cy * Math.PI) * -1; if (go || K.cy > 4) { K.step = 3; return true; } } return false;
   }
   /** snap was asked for before the line was set: go as soon as it is */
   private eager = false;

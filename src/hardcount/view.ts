@@ -65,7 +65,7 @@ export class View {
   private camera(m: Match, dt: number) {
     const P = new THREE.Vector3(), T = new THREE.Vector3(), b = m.sim.ball, by = m.by; let f = 46, k = 3.2, kt = 5; const d = m.user >= 0 ? m.dir(m.user) : m.d;
     if (this.mode === 'menu') { const a = this.t * 0.045 + 2.3; P.set(Math.sin(a) * 25, 5.2 + 2.5 * Math.sin(this.t * 0.1), Math.cos(a) * 34 + m.los); T.set(0, 2.2, m.los); f = 50; k = kt = 2; }
-    else if (this.rp) { const r = this.rp; this.orbit(r.f, r.t, r, P, T); f = 40; k = 9; kt = 11; }
+    else if (this.rp) { const r = this.rp; this.orbit(r.f, r.t, r, P, T); /* somebody is holding this camera */ P.y += Math.sin(r.t * 2.3) * 0.02 + Math.sin(r.t * 5.1) * 0.008; T.x += Math.sin(r.t * 1.9) * 0.03; T.y += Math.sin(r.t * 2.7 + 1) * 0.02; f = 40; k = 9; kt = 11; }
     else if (m.phase === 'over' || this.mode === 'over') { const a = this.t * 0.1; P.set(Math.sin(a) * 14, 4, m.los + Math.cos(a) * 14); T.set(0, 1.6, m.los); }
     else {
       const off = m.user === m.poss || m.user < 0, kick = m.play?.kind === 'fg' || m.play?.kind === 'kickoff' || m.play?.kind === 'punt', me = m.me, z0 = m.los;

@@ -58,9 +58,12 @@ for v in jer.data.vertices:
     n=Vector((v.co.x/.088,(v.co.y-.032)/.098)).length; w=max(S_(1.45,1.05,n) if v.co.z>1.46 else 0,S_(1.012,.992,v.co.z),S_(.352,.372,abs(v.co.x))*.75); vg.add([v.index],w,'REPLACE')
 mod(jer,'SUBSURF',levels=1,render_levels=1)
 pc=pad.modifiers.new('c','COLLISION'); pad.collision.thickness_outer=.004; pad.collision.cloth_friction=12
-cl=jer.modifiers.new('cloth','CLOTH'); s=cl.settings; s.quality=7; s.mass=.22; s.tension_stiffness=18; s.compression_stiffness=9; s.shear_stiffness=6; s.bending_stiffness=.035; s.vertex_group_mass='pin'; s.pin_stiffness=1; s.use_pressure=False; s.shrink_min=-.07; cl.collision_settings.distance_min=.004; cl.collision_settings.use_self_collision=False
-S.frame_start=1;S.frame_end=60; cl.point_cache.frame_start=1; cl.point_cache.frame_end=60
-for f in range(1,61): S.frame_set(f)
+cl=jer.modifiers.new('cloth','CLOTH'); s=cl.settings; s.quality=4; s.mass=.22; s.tension_stiffness=18; s.compression_stiffness=9; s.shear_stiffness=6; s.bending_stiffness=.035; s.vertex_group_mass='pin'; s.pin_stiffness=1; s.use_pressure=False; s.shrink_min=-.07; cl.collision_settings.distance_min=.004; cl.collision_settings.collision_quality=1; cl.collision_settings.use_self_collision=False
+S.frame_start=1;S.frame_end=36; cl.point_cache.frame_start=1; cl.point_cache.frame_end=36
+import time; t0=time.time()
+for f in range(1,37):
+    S.frame_set(f)
+    if f%6==0: print('cloth',f,round(time.time()-t0),'s',flush=True)
 act(jer); bpy.ops.object.modifier_apply(modifier='cloth'); mod(jer,'SMOOTH',factor=.3,iterations=1)
 z=np.array([v.co for v in jer.data.vertices]); print('jersey',len(z),z.min(0),z.max(0))
 # ---- pants: tight, with thigh and knee pads under them and creases behind the knee and at the hip
