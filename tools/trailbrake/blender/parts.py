@@ -3,16 +3,17 @@ import bpy,bmesh,math,os,sys,json,numpy as np
 from mathutils import Vector as Vec,Matrix; from mathutils.bvhtree import BVHTree
 import carkit as K
 # name: kind in the game, colour (as seen), roughness, metal
-MATS={'paint':('paint',(.72,.05,.04),.35,0),'paintdark':('paint',(.72,.05,.04),.4,0),'paint2':('paint2',(.05,.05,.05),.35,0),'black':('solid',(.09,.09,.093),.55,0),'gloss':('solid',(.045,.045,.05),.12,0),'rubber':('solid',(.105,.105,.107),.75,0),'tyre':('solid',(.135,.135,.137),.86,0),'tyretext':('solid',(.24,.24,.24),.8,0),'dark':('solid',(.05,.05,.052),.8,0),'liner':('solid',(.06,.06,.062),.95,0),'carbon':('carbon',(.10,.10,.105),.28,0),'mesh':('mesh',(.08,.08,.082),.5,0),
- 'alu':('solid',(.72,.72,.73),.32,1),'alub':('solid',(.86,.86,.87),.14,1),'chrome':('solid',(.93,.93,.94),.05,1),'steel':('solid',(.55,.54,.53),.38,1),'disc':('solid',(.58,.57,.56),.3,.95),'discc':('solid',(.36,.36,.37),.45,.3),'hole':('solid',(.03,.03,.03),.9,0),'iron':('solid',(.30,.29,.28),.6,.8),'gun':('solid',(.26,.26,.27),.34,.85),'satin':('solid',(.115,.115,.12),.4,.5),'gold':('solid',(.78,.62,.36),.3,1),'magn':('solid',(.62,.55,.42),.4,.9),'exh':('solid',(.62,.57,.52),.25,1),'brass':('solid',(.65,.5,.3),.35,1),
- 'calY':('solid',(.93,.72,.08),.28,0),'calR':('solid',(.75,.05,.04),.28,0),'calK':('solid',(.1,.1,.1),.35,0),'red':('solid',(.72,.05,.04),.35,0),'white':('solid',(.9,.9,.88),.4,0),'orange':('solid',(.95,.42,.05),.14,0),'amber':('solid',(.80,.36,.03),.12,0),'plastic':('solid',(.13,.13,.135),.6,0),'dash':('solid',(.12,.12,.125),.78,0),'leather':('solid',(.10,.10,.105),.62,0),'alcan':('solid',(.09,.09,.095),.95,0),'cloth':('solid',(.16,.16,.17),.95,0),'belt':('solid',(.6,.06,.05),.8,0),'beltk':('solid',(.07,.07,.075),.8,0),'wood':('solid',(.42,.24,.13),.35,0),'tan':('solid',(.45,.32,.2),.7,0),'gauge':('solid',(.02,.02,.022),.3,0),'dial':('solid',(.88,.88,.86),.5,0),'needle':('solid',(.95,.25,.08),.4,0),'screen':('solid',(.03,.05,.07),.08,0),
- 'glass':('glass',(.02,.025,.024),.03,0),'glassd':('glassd',(.01,.01,.012),.03,0),'lens':('lens',(.8,.84,.86),.03,0),'red_l':('lampr',(.45,.01,.012),.1,0),'refl':('solid',(.92,.92,.92),.26,.9),'bulb':('led',(1,.98,.94),.2,0),'smoke':('glassd',(.02,.02,.022),.03,0),'mirror':('solid',(.75,.8,.85),.02,1),'plate':('solid',(.85,.85,.82),.4,0),'num':('solid',(.02,.02,.02),.5,0)}
+MATS={'paint':('paint',(.72,.05,.04),.35,0),'paintdark':('paint',(.72,.05,.04),.4,0),'paint2':('paint2',(.05,.05,.05),.35,0),'black':('solid',(0.115,0.115,0.11845),.55,0),'gloss':('solid',(.045,.045,.05),.12,0),'rubber':('solid',(.105,.105,.107),.75,0),'tyre':('solid',(.135,.135,.137),.86,0),'tyretext':('solid',(.24,.24,.24),.8,0),'dark':('solid',(.05,.05,.052),.8,0),'liner':('solid',(0.085,0.085,0.08755),.95,0),'carbon':('carbon',(.10,.10,.105),.28,0),'mesh':('mesh',(.08,.08,.082),.5,0),
+ 'alu':('solid',(.72,.72,.73),.32,1),'alub':('solid',(.86,.86,.87),.14,1),'chrome':('solid',(.93,.93,.94),.05,1),'steel':('solid',(.55,.54,.53),.38,1),'disc':('disc',(.58,.57,.56),.3,.95),'discc':('disc',(.36,.36,.37),.45,.3),'hole':('solid',(.03,.03,.03),.9,0),'iron':('solid',(.30,.29,.28),.6,.8),'gun':('solid',(.26,.26,.27),.34,.85),'satin':('solid',(.115,.115,.12),.4,.5),'gold':('solid',(.78,.62,.36),.3,1),'magn':('solid',(.62,.55,.42),.4,.9),'exh':('solid',(.62,.57,.52),.25,1),'brass':('solid',(.65,.5,.3),.35,1),
+ 'calY':('solid',(.93,.72,.08),.28,0),'calR':('solid',(.75,.05,.04),.28,0),'calK':('solid',(.1,.1,.1),.35,0),'red':('solid',(.72,.05,.04),.35,0),'white':('solid',(.9,.9,.88),.4,0),'orange':('solid',(.95,.42,.05),.14,0),'amber':('solid',(.80,.36,.03),.12,0),'plastic':('solid',(0.235,0.235,0.24205),.6,0),'dash':('solid',(0.225,0.225,0.23175),.78,0),'leather':('solid',(0.2,0.2,0.206),.62,0),'alcan':('solid',(0.185,0.185,0.19055),.95,0),'cloth':('solid',(0.25,0.25,0.2575),.95,0),'belt':('solid',(.6,.06,.05),.8,0),'beltk':('solid',(0.13,0.13,0.1339),.8,0),'wood':('solid',(.42,.24,.13),.35,0),'tan':('solid',(.45,.32,.2),.7,0),'gauge':('solid',(0.03,0.03,0.0309),.3,0),'dial':('solid',(.88,.88,.86),.5,0),'needle':('solid',(.95,.25,.08),.4,0),'screen':('solid',(.03,.05,.07),.08,0),
+ 'glass':('glass',(.02,.025,.024),.03,0),'glassd':('glassd',(.01,.01,.012),.03,0),'lens':('lens',(.8,.84,.86),.03,0),'red_l':('lampr',(.45,.01,.012),.1,0),'refl':('solid',(.92,.92,.92),.26,.9),'bulb':('led',(1,.98,.94),.2,0),'smoke':('glassd',(.02,.02,.022),.03,0),'mirror':('mirror',(.75,.8,.85),.02,1),'plate':('solid',(.85,.85,.82),.4,0),'num':('solid',(.02,.02,.02),.5,0)}
+GAUGES=[]; DISP=[]; MIRR=[]; LEVER=[]; WARP=[None]; RIM=[.18]   # dials whose needles move, screens that show things, mirrors, the gear lever; WARP: slides the whole body along itself
 DROP=[0.]; HAND=['body']; SW=[]   # HAND: where loose pieces go ('sw': they turn with the steering wheel); SW: its middle and axle
 RAW={}; OBJ=[]; ROOT=None; COL={}
 def lin(c): return tuple(((x+.055)/1.055)**2.4 if x>.04045 else x/12.92 for x in c)
 def start(paint=(.72,.05,.04),paint2=(.05,.05,.05)):
     global ROOT
-    bpy.ops.wm.read_factory_settings(use_empty=True); OBJ.clear(); COL.clear(); RAW.clear(); ROOT=bpy.data.objects.new('car',None); ROOT.rotation_euler=(math.pi/2,0,0); bpy.context.scene.collection.objects.link(ROOT)
+    bpy.ops.wm.read_factory_settings(use_empty=True); OBJ.clear(); COL.clear(); RAW.clear(); [L.clear() for L in(GAUGES,DISP,MIRR,LEVER)]; ROOT=bpy.data.objects.new('car',None); ROOT.rotation_euler=(math.pi/2,0,0); bpy.context.scene.collection.objects.link(ROOT)
     for k in('paint','paintdark'): MATS[k]=(*MATS[k][:1],paint,*MATS[k][2:])
     MATS['paint2']=('paint2',paint2,.35,0)
 def mat(n):
@@ -92,10 +93,11 @@ def plate(C,t,m,g='body',plane='side',bevel=.002,seg=2,at=(0,0,0),rot=None,mir=F
 def aim(o,at,d,up=(0,1,0)):
     """turns a piece made along +x to point along d"""
     x=Vec(d).normalized(); u=Vec(up); z=x.cross(u).normalized(); y=z.cross(x); m=Matrix((x,y,z)).transposed().to_4x4(); m.translation=Vec(at); o.matrix_local=m; return o
+LAST=[None]
 class Skin:
     """a finished skin to throw things at"""
     def __init__(s,out):
-        L=[K.mirror(v) for v in out.values()]; V,N,F=K.join(L); s.t=BVHTree.FromPolygons([Vec(v) for v in V],[tuple(map(int,f)) for f in F])
+        LAST[0]=s; L=[K.mirror(v) for v in out.values()]; V,N,F=K.join(L); s.t=BVHTree.FromPolygons([Vec(v) for v in V],[tuple(map(int,f)) for f in F])
     def hit(s,p,view):
         a,b=p; o,d={'side':((3,b,a),(-1,0,0)),'left':((-3,b,a),(1,0,0)),'top':((b,3,a),(0,-1,0)),'front':((a,b,-4),(0,0,1)),'rear':((a,b,4),(0,0,-1))}[view]; h=s.t.ray_cast(Vec(o),Vec(d)); 
         if h[0] is None: return None
@@ -190,23 +192,39 @@ def seat(at,m='alcan',m2='leather',shell='carbon',g='body',h=.86,w=.52,rake=14,h
     if harness:
         for sx in(-.085,.085): tube([(at[0]+sx*.9,at[1]+.13+.66*h/.86*math.cos(q),at[2]+.17+.66*math.sin(q)),(at[0]+sx,at[1]+.42,at[2]+.13),(at[0]+sx*.7,at[1]+.26,at[2]+.02)],.024,harness,g,seg=6,squash=.12,mir=mir)
 def wheel(at,r=.18,m='alcan',tilt=22,g='sw',sp=3,hub='black',flat=.0,badge=None,thick=.0165,mark='calY',spoke='satin'):
-    c=np.array(at,float); q=math.radians(tilt); U=np.array([0,math.cos(q),math.sin(q)]); X=np.array([1.,0,0]); A=np.cross(X,U); SW[:]=[c.tolist(),A.tolist()]
+    c=np.array(at,float); q=math.radians(tilt); U=np.array([0,math.cos(q),math.sin(q)]); X=np.array([1.,0,0]); A=np.cross(X,U); SW[:]=[c.tolist(),A.tolist()]; RIM[0]=r
     def p(a,rr,d=0): y=math.cos(a)*rr; y=max(y,-r*(1-flat)); return c+X*math.sin(a)*rr+U*y-A*-d
     tube([p(a,r) for a in np.linspace(0,2*np.pi,36,endpoint=False)],thick,m,g,n=72,closed=True)
     if mark: tube([p(a,r) for a in np.linspace(-.06,.06,5)],thick*1.04,mark,g,n=6)
     for i in range(sp):
         a={3:[math.pi/2,-math.pi/2,math.pi],4:[1.2,-1.2,2.2,-2.2],2:[math.pi/2,-math.pi/2]}[sp][i]; tube([p(a,.03,-.02),p(a,r*.6,-.012),p(a,r*.98)],[.026,.017,.013],spoke,g,squash=.4,n=8)
     b=lathe([(0,.018),(r*.22,.018),(r*.30,.010),(r*.32,-.02),(r*.25,-.03)],hub,g,seg=32,ang=40); b.matrix_local=Matrix.Translation(Vec(c))@Matrix([[*map(float,(A[0],X[0],U[0]))],[*map(float,(A[1],X[1],U[1]))],[*map(float,(A[2],X[2],U[2]))]]).to_4x4(); tube([c-A*.0,c+A*-.0+np.array([0,-.10,-.28])],.028,'black')
-def gauge(at,r,tilt=20,marks=11,a=.35,red=0,g='body',bez='gloss',face='gauge',dig=True):
+def gauge(at,r,tilt=20,marks=11,a=.35,red=0,g='body',bez='gloss',face='gauge',dig=True,role=None,top=8,step=1,nums=True,unit=''):
     """a round instrument facing back"""
     q=math.radians(tilt); U=np.array([0,math.cos(q),math.sin(q)*-1]); X=np.array([1.,0,0]); Nn=np.array([0,math.sin(q),math.cos(q)]); c=np.array(at,float); P=lambda x,y,d=0:c+X*x+U*y+Nn*d
     th=np.linspace(0,2*np.pi,40,endpoint=False); obj([P(r*math.cos(t),r*math.sin(t)) for t in th],[tuple(range(40))],face,g); tube([P(r*math.cos(t),r*math.sin(t),.004) for t in th],r*.05,bez,g,n=48,closed=True)
+    if role:
+        marks=int(round(top/step))+1; GAUGES.append(dict(p=c.tolist(),u=U.tolist(),n=Nn.tolist(),r=r,role=role,top=top))
+        pt=lambda w,s,x0,y0,h: label(w,h,lambda u,v:P(x0+u,y0+v,.0012),'dial',g)
+        if nums:
+            for i in range(marks):
+                t=math.radians(225-270*i/(marks-1)); pt('%g'%(i*step),0,r*.60*math.cos(t),r*.60*math.sin(t),r*(.20 if marks<12 else .16))
+        if unit: pt(unit,0,0,-r*.34,r*.13)
     V=[];F=[]
     for i in range(marks*2-1):
         t=math.radians(225-270*i/(marks*2-2)); L=.80 if i%2==0 else .87; w=.018 if i%2==0 else .010; d=np.array([math.cos(t),math.sin(t)]); e=np.array([-d[1],d[0]]); k=len(V)
         for l,s in((L,-1),(L,1),(.95,1),(.95,-1)): z=d*r*l+e*s*r*w; V.append(P(z[0],z[1],.001))
         F.append((k,k+1,k+2,k+3))
-    obj(V,F,'dial',g,clean=False); t=math.radians(225-270*a); d=np.array([math.cos(t),math.sin(t)]); e=np.array([-d[1],d[0]])*r*.022; z=d*r*.82; obj([P(*(-d*r*.15+e),.003),P(*(-d*r*.15-e),.003),P(*(z-e*.4),.003),P(*(z+e*.4),.003)],[(0,1,2,3)],'needle',g,clean=False)
+    obj(V,F,'dial',g,clean=False)
+    if role: return
+    t=math.radians(225-270*a); d=np.array([math.cos(t),math.sin(t)]); e=np.array([-d[1],d[0]])*r*.022; z=d*r*.82; obj([P(*(-d*r*.15+e),.003),P(*(-d*r*.15-e),.003),P(*(z-e*.4),.003),P(*(z+e*.4),.003)],[(0,1,2,3)],'needle',g,clean=False)
+def label(w,h,put,m,g='body',font='/System/Library/Fonts/Supplemental/Arial Bold.ttf'):
+    """flat lettering, centred, put(u,v) gives the place"""
+    cu=bpy.data.curves.new('t','FONT'); cu.body=w; cu.font=bpy.data.fonts.load(font,check_existing=True); cu.size=h/.72; cu.align_x='CENTER'; cu.align_y='CENTER'; cu.resolution_u=2; o=bpy.data.objects.new('t',cu); bpy.context.scene.collection.objects.link(o); dg=bpy.context.evaluated_depsgraph_get(); me=bpy.data.meshes.new_from_object(o.evaluated_get(dg)); bpy.data.objects.remove(o)
+    return obj([put(v.co[0],v.co[1]) for v in me.vertices],[tuple(p.vertices) for p in me.polygons],m,g,clean=False)
+def display(at,w,h,tilt,kind='dash'):
+    """a screen the game draws on"""
+    q=math.radians(tilt); U=[0,math.cos(q),-math.sin(q)]; N=[0,math.sin(q),math.cos(q)]; DISP.append(dict(p=(np.array(at,float)+np.array(N)*.001).tolist(),u=U,n=N,w=w,h=h,kind=kind))
 # ---- pictures and handing over
 def studio(hdr,res=(1280,720),samples=40):
     s=bpy.context.scene; s.render.engine='CYCLES'; p=bpy.context.preferences.addons['cycles'].preferences; p.compute_device_type='METAL'; p.get_devices(); [setattr(d,'use',d.type=='METAL') for d in p.devices]; s.cycles.device='GPU'; s.cycles.samples=samples; s.cycles.use_denoising=True; s.cycles.max_bounces=8; s.cycles.transparent_max_bounces=16; s.render.resolution_x,s.render.resolution_y=res; s.view_settings.view_transform='AgX'; s.view_settings.look='AgX - Medium High Contrast'
@@ -228,18 +246,22 @@ def show_all(W):
 MW={}
 def export(path,info):
     """every piece as plain triangles: position, normal, colour, kind"""
+    wz=WARP[0] or (lambda z:z); mv=lambda p:[p[0],p[1]-DROP[0],float(wz(np.array([p[2]]))[0])]
+    info.update(gauges=[dict(a,p=mv(a['p'])) for a in GAUGES],disp=[dict(a,p=mv(a['p'])) for a in DISP],mirrors=[mv(a) for a in MIRR],lever=mv(LEVER[0]) if LEVER else None,rim=RIM[0])
     bpy.context.view_layer.update(); dg=bpy.context.evaluated_depsgraph_get(); G={}
     for o in OBJ:
         MW[o.name]=[list(r) for r in o.matrix_local]; e=o.evaluated_get(dg); me=e.to_mesh(); me.calc_loop_triangles(); n=len(me.loop_triangles)
         if not n: continue
         V=np.empty(len(me.vertices)*3,'f4'); me.vertices.foreach_get('co',V); V=V.reshape(-1,3); L=np.empty(n*3,'i4'); me.loop_triangles.foreach_get('loops',L); vi=np.empty(len(me.loops),'i4'); me.loops.foreach_get('vertex_index',vi); cn=np.empty(len(me.loops)*3,'f4'); me.corner_normals.foreach_get('vector',cn); cn=cn.reshape(-1,3); mi=np.empty(n,'i4'); me.loop_triangles.foreach_get('material_index',mi); M=np.array(o.matrix_local); P=V[vi[L]]@M[:3,:3].T+M[:3,3]; N=cn[L]@np.linalg.inv(M[:3,:3]); N/=np.maximum(np.linalg.norm(N,axis=1),1e-9)[:,None]
         for k in np.unique(mi):
-            nm=o.material_slots[k].material.name if len(o.material_slots) else 'black'; s=np.repeat(mi==k,3); p,q=P[s],N[s]; p=p-np.array([0,DROP[0] if o['g'] in('body','sw','skin0') else 0,0],'f4'); G.setdefault((o['g'],nm),[]).append((p,q))
+            nm=o.material_slots[k].material.name if len(o.material_slots) else 'black'; s=np.repeat(mi==k,3); p,q=P[s],N[s]; p=p-np.array([0,DROP[0] if o['g'] in('body','sw','skin0') else 0,0],'f4'); 
+            if WARP[0] and o['g'] in('body','sw','skin0','skin1','skin2'): p=np.c_[p[:,:2],wz(p[:,2])]
+            G.setdefault((o['g'],nm),[]).append((p,q))
             if o['mir']: p=p.reshape(-1,3,3)[:,::-1].reshape(-1,3)*[-1,1,1]; q=q.reshape(-1,3,3)[:,::-1].reshape(-1,3)*[-1,1,1]; G[(o['g'],nm)].append((p,q))
         e.to_mesh_clear()
     for g,L in RAW.items():
-        for m,(v,n,f) in L.items(): G[(g,m)]=[((v-np.array([0,DROP[0],0]))[f].reshape(-1,3),n[f].reshape(-1,3))]
-    if SW: info['sw']=[[SW[0][0],SW[0][1]-DROP[0],SW[0][2]],SW[1]]
+        for m,(v,n,f) in L.items(): v=np.c_[v[:,:2],wz(v[:,2])] if WARP[0] else v; G[(g,m)]=[((v-np.array([0,DROP[0],0]))[f].reshape(-1,3),n[f].reshape(-1,3))]
+    if SW: info['sw']=[mv(SW[0]),SW[1]]
     A={}; J=[]
     for i,((g,m),L) in enumerate(G.items()): A[f'v{i}']=np.concatenate([a for a,_ in L]).astype('f4'); A[f'n{i}']=np.concatenate([b for _,b in L]).astype('f4'); J.append((g,m,*MATS[m])); 
     A['j']=np.array(json.dumps(dict(parts=J,info=info))); np.savez(path,**A); return sum(len(A[f'v{i}'])//3 for i in range(len(J)))

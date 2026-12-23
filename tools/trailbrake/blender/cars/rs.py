@@ -1,4 +1,5 @@
 """Porsche 911 GT3 RS (991.2)"""
+import trim as T, math
 ZA,ZB=-1.50,1.55
 K=(-.62,-.19)
 R=[
@@ -93,11 +94,13 @@ def fit(K,P,s,cup=False):
                 p=(.683+.119*r*np.cos(u),.664+.123*r*np.sin(u)); q=s.hit((.683+.117*np.cos(u),.664+.121*np.sin(u)),'front')[0]; zz=q[2]*(r**2)+(h[2]+.01)*(1-r**2); ring.append((p[0],p[1],zz+d))
             S.append(ring)
         P.loft(S,'gloss',caps=False,ang=60,mir=True)
-        z=s.hit((.690,.688),'front')[0][2]+.085; tilt=(0,0,0)
-        P.lathe([(.0,-.026),(.022,-.024),(.031,-.016),(.034,0),(.037,.03),(.043,.034),(.043,.05)],'refl',at=(.690,.688,z+.055),rot=(0,90,0),mir=True,seg=40); P.lathe([(0,-.0285),(.018,-.026),(.029,-.016)],'lens',at=(.690,.688,z+.053),rot=(0,90,0),mir=True,seg=32)
+        def deep(x,y,rx,ry,gap=.010):   # how far back a lamp must sit to stay under the glass all round
+            q=[s.hit((x+rx*math.cos(t),y+ry*math.sin(t)),'front') for t in np.linspace(0,2*np.pi,24,endpoint=False)]; return max(v[0][2] for v in q if v)+gap
+        z=deep(.683,.676,.043,.043)-.027
+        P.lathe([(.0,-.026),(.022,-.024),(.031,-.016),(.034,0),(.037,.03),(.043,.034),(.043,.05)],'refl',at=(.683,.676,z+.055),rot=(0,90,0),mir=True,seg=40); P.lathe([(0,-.0285),(.018,-.026),(.029,-.016)],'lens',at=(.683,.676,z+.053),rot=(0,90,0),mir=True,seg=32)
         for dx,dy in((-.052,.05),(.052,.05),(-.052,-.05),(.052,-.05)):
-            P.box((.036,.022,.012),'bulb',at=(.683+dx,.662+dy,s.hit((.683+dx,.662+dy),'front')[0][2]+.045),bevel=.004,mir=True)
-        P.box((.13,.012,.05),'satin',at=(.683,.638,z+.03),bevel=.003,mir=True); P.lathe([(0,-.012),(.017,-.010),(.021,.0),(.023,.02)],'refl',at=(.683,.598,z-.0),rot=(0,90,0),mir=True,seg=24)
+            P.box((.036,.022,.012),'bulb',at=(.683+dx,.662+dy,deep(.683+dx,.662+dy,.021,.014)+.006),bevel=.004,mir=True)
+        P.box((.13,.010,.03),'satin',at=(.683,.628,z+.075),bevel=.003,mir=True); P.lathe([(0,-.012),(.017,-.010),(.021,.0),(.023,.02)],'refl',at=(.683,.598,deep(.683,.598,.023,.023)+.012),rot=(0,90,0),mir=True,seg=24)
     # daytime lamps
     for y0 in(.386,.404):
         p=[]; 
@@ -175,8 +178,8 @@ def cabin(K,P,s):
     for x in np.linspace(-.70,.70,29):
         b=np.exp(-((x+.36)/.17)**4)*.045; e=(abs(x)/.70)**4*.04; S.append([(x,.862-e*.5,-.80+e*3.2),(x,.885+b*.5-e*.3,-.60+e*2),(x,.888+b-e*.3,-.43+e),(x,.872+b-e*.3,-.385+e*.8),(x,.80+b*.3,-.375+e*.8),(x,.74,-.36+e*.8),(x,.64,-.40),(x,.52,-.50),(x,.42,-.70)])
     P.loft(S,'dash',ang=45)
-    for i,(x,r) in enumerate(((-.36,.056),(-.466,.043),(-.254,.043),(-.553,.036),(-.167,.036))): P.gauge((x,.832,-.362),r,18,marks=9,a=.3+.1*i)
-    P.box((.24,.115,.012),'screen',at=(0,.765,-.352),rot=(-14,0,0),bevel=.004); P.box((.27,.145,.02),'gloss',at=(0,.765,-.360),rot=(-14,0,0),bevel=.008)
+    for i,(x,r) in enumerate(((-.36,.056),(-.466,.043),(-.254,.043),(-.553,.036),(-.167,.036))): P.gauge((x,.832,-.362),r,18,**(dict(role='tach',top=10,unit='x1000'),dict(role='temp',top=4,nums=False),dict(role='speed',top=350,step=50,unit='km/h'),dict(role='fuel',top=4,nums=False),dict(role='press',top=4,nums=False))[i])
+    P.box((.24,.115,.012),'screen',at=(0,.765,-.352),rot=(-14,0,0),bevel=.004); P.display((0,.765,-.3455),.222,.100,14,'info'); T.cabmirror((0,1.150,-.36),.225,.06,.06); P.box((.27,.145,.02),'gloss',at=(0,.765,-.360),rot=(-14,0,0),bevel=.008)
     for x in(-.155,.155,.60,-.62): P.box((.11,.05,.02),'gloss',at=(x,.80,-.363),rot=(-12,0,0),bevel=.006); [P.box((.10,.004,.02),'satin',at=(x,.785+k*.012,-.352),rot=(18,0,0),bevel=.001) for k in range(3)]
     P.wheel((-.36,.735,-.20),.178,'alcan',22); P.box((.05,.10,.05),'alcan',at=(0,.50,-.18),bevel=.015); P.tube([(0,.43,-.18),(0,.52,-.18)],.012,'satin')
     # half cage

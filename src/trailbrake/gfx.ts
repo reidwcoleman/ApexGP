@@ -4,8 +4,8 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js'
 export type Hour = 'noon' | 'golden' | 'overcast'
 export interface Look { sky: string; sunCol: [number, number, number]; sun: number; el?: number; env: number; expo: number; haze: [number, number, number]; hazeSun: [number, number, number]; dens: number; gain: number; sat: number }
 export const LOOKS: Record<Hour, Look> = {
-  noon: { sky: 'noon', sunCol: [1, .92, .78], sun: 19, env: .92, expo: .285, haze: [.62, .78, 1.02], hazeSun: [1.25, 1.12, .92], dens: .00016, gain: 1, sat: 1.06 },
-  golden: { sky: 'golden', sunCol: [1, .66, .36], sun: 11, el: 13, env: .85, expo: .40, haze: [.85, .72, .72], hazeSun: [2.6, 1.55, .75], dens: .00026, gain: 1, sat: 1.08 },
+  noon: { sky: 'noon', sunCol: [1, .92, .78], sun: 19, env: .92, expo: .285, haze: [.62, .78, 1.02], hazeSun: [1.25, 1.12, .92], dens: .00025, gain: 1, sat: .97 },
+  golden: { sky: 'golden', sunCol: [1, .66, .36], sun: 11, el: 13, env: .85, expo: .40, haze: [.85, .72, .72], hazeSun: [2.6, 1.55, .75], dens: .00032, gain: 1, sat: 1.0 },
   overcast: { sky: 'overcast', sunCol: [.95, .98, 1], sun: 1.6, el: 40, env: 1.15, expo: .56, haze: [.86, .92, 1.0], hazeSun: [.98, 1.0, 1.02], dens: .00034, gain: 1, sat: .97 },
 }
 const HAZE = /* glsl */ `

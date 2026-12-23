@@ -1576,6 +1576,9 @@ The eight cars are our own Blender models, no downloaded ones (`tools/trailbrake
 cuts glass, lamps, grilles and shut lines into it along drawn curves; `parts.py` and `trim.py` are the shared pieces (tyres, wheels, brakes, seats, dials, lamps); `cars/<id>.py`
 is one car. Drawings to measure from are in `assets-src/trailbrake/refs` (never shipped). To change a car: `blender -b -P tools/trailbrake/blender/car.py -- rs 0,1 16 900x506`
 (pictures in `/tmp/r_rs_*.jpg`), then `assets-src/trailbrake/venv/bin/python tools/trailbrake/pack.py rs`, then `node tools/trailbrake/looks.mjs rs` for the game's own pictures.
+`rig.ts` is what moves inside a car: the driver (`blender/driver.py`, `pack.py driver`; arms reach for the wheel, the right hand for the lever), needles, screens, and the mirrors,
+which share one picture taken backwards from the car. Dials, screens, mirrors and levers are placed by the car's own Blender file (`P.gauge(role=)`, `P.display`, `T.cabmirror`, `P.LEVER`).
+The tyres have three heat strips and a pressure, the discs heat and fade (`PAD` in `car.ts`), dirt and flat spots stay on the tyre, downforce follows the ride height.
 Credits in `public/trailbrake-credits.html` must stay.
 
 ## Passo Nero (`passo.html`, `src/passo`)

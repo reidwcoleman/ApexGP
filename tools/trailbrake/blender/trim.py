@@ -29,7 +29,13 @@ def mirror(c,w,h,d,mat='paint',p=3.,foot=None,flat=.02,tilt=0,rim='black'):
     S=[]; c=np.array(c,float)
     for z,k in[(-d*.62,.05),(-d*.60,.30),(-d*.48,.62),(-d*.25,.87),(0,.99),(d*.2,1.0),(d*.32,.985)]: o=K.oval(0,0,w/2*k,h/2*k,math.radians(tilt),p,36); S.append(np.c_[c[0]+o[:,0],c[1]+o[:,1],np.full(36,c[2]+z)])
     P.loft(S,mat,mir=True,ang=60); o=K.oval(0,0,w/2-.004,h/2-.004,math.radians(tilt),p,36); e=lambda q,z:np.c_[c[0]+q[:,0],c[1]+q[:,1],np.full(len(q),c[2]+z)]; P.loft([e(o,d*.30),e(o,d*.375),e(o*.94,d*.38),e(o*.92,d*.35)],rim,mir=True,caps=False,ang=40); P.obj(e(o*.935,d*.362),[tuple(range(36))],'mirror',mir=True)
+    P.MIRR+=[[c[0],c[1],c[2]+d*.362],[-c[0],c[1],c[2]+d*.362]]
     if foot is not None: f=np.array(foot,float); P.tube([c+[-w*.36,-h*.30,0],(c+[-w*.42,-h*.45,0]+f)/2,f],[.017,.014,.020],mat if mat!='paint' else 'black',mir=True,squash=1.5,n=10)
+def cabmirror(c,w=.235,h=.062,stalk=.07):
+    """the mirror over the dash, on its stalk from the windscreen"""
+    c=np.array(c,float); S=[]
+    for z,k in((-.022,.55),(-.018,.85),(-.006,1.),(.006,1.)): o=K.oval(0,0,w/2*k,h/2*k,0,3.4,40); S.append(np.c_[c[0]+o[:,0],c[1]+o[:,1]-.004*(o[:,0]/w*2)**2,np.full(40,c[2]+z)])
+    P.loft(S,'black',ang=60); o=K.oval(0,0,w/2-.005,h/2-.005,0,3.4,40); P.obj(np.c_[c[0]+o[:,0],c[1]+o[:,1]-.004*(o[:,0]/w*2)**2,np.full(40,c[2]+.0066)],[tuple(range(40))],'mirror'); h=P.LAST[0].hit((c[2]-.085,.004),'top'); h=h if h and h[0][1]>c[1] else None; e=h[0]*[0,1,1]+[0,-.004,0] if h else c+[0,stalk,-.05]; P.tube([c+[0,.004,-.02],c+[0,.010,-.045],(c+e)/2+[0,-.004,-.012],e],[.011,.008,.008,.015],'black',n=14,seg=10); P.aim(P.lathe([(0,.004),(.018,.003),(.021,-.004)],'black',seg=20),e,-h[1] if h else (0,-1,.02)); P.MIRR.append([c[0],c[1],c[2]+.0066])
 def wiper(s,a,b,y=lambda t:0,up=.012,pivot=None,view='front',m='black'):
     """blade from a to b (x,y in the front view), arm from pivot"""
     q=[]

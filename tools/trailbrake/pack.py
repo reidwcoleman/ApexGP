@@ -16,7 +16,7 @@ def simp(V,N,F,e,w,prune,lock=None):
 def pack(id):
     z=np.load(IN+id+'.npz'); J=json.loads(str(z['j'])); G={}
     for i,(g,m,kind,c,r,me) in enumerate(J['parts']): G.setdefault((g,kind),[]).append((m,z[f'v{i}'],z[f'n{i}'],np.array([*c,r,me])))
-    blob=bytearray(); res=dict(lods=[],wheel=J['info']['wheel'],sw=J['info'].get('sw'),v=2)
+    blob=bytearray(); res=dict(lods=[],wheel=J['info']['wheel'],**{k:J['info'].get(k) for k in('sw','gauges','disp','mirrors','lever','rim')},v=3)
     def put(a): blob.extend(b'\0'*(-len(blob)%4)); o=len(blob); blob.extend(np.ascontiguousarray(a).tobytes()); return [o,int(a.size)]
     def emit(kind,L,li,skin=False):
         L=[q for q in L if q[0] not in SKIP[li]]
@@ -34,5 +34,20 @@ def mo_cache(F,n):
     I=np.ascontiguousarray(F.ravel(),'u4'); D=np.zeros(len(I),'u4')
     try: mo.optimize_vertex_cache(D,I,len(I),n); return D.reshape(-1,3)
     except Exception: return F
+def pack_driver():
+    z=np.load(IN+'driver.npz'); J=json.loads(str(z['j'])); G={}
+    for i,(g,m,kind,c,r,me) in enumerate(J['parts']): G.setdefault(g,{}).setdefault(kind,[]).append((m,z[f'v{i}'],z[f'n{i}'],np.array([*c,r,me])))
+    blob=bytearray(); info={k:v for k,v in J['info'].items() if k in('UA','FA','TH','SH','wrist')}; out=[]
+    def put(a): blob.extend(b'\0'*(-len(blob)%4)); o=len(blob); blob.extend(np.ascontiguousarray(a).tobytes()); return [o,int(a.size)]
+    for li,(e,w) in enumerate(((.00030,.012),(.0030,.03))):
+        L={}; tot=0
+        for g,K in G.items():
+            L[g]=[]
+            for kind,Q in K.items():
+                V=np.concatenate([q[1] for q in Q]); N=np.concatenate([q[2] for q in Q]); m=np.concatenate([np.full(len(q[1]),i) for i,q in enumerate(Q)]); C=np.array([q[3] for q in Q]); i,F=weld(V,N,m); V,N,m=V[i],N[i],m[i]; F=simp(V,N,F,e,w,li>0)
+                if len(F)<2: continue
+                u,inv=np.unique(F,return_inverse=True); F=mo_cache(inv.reshape(-1,3),len(u)); V,N,m=V[u],N[u],m[u]; tot+=len(F); L[g].append(dict(k=kind,p=put(np.round(V*8000).clip(-32767,32767).astype('<i2')),n=put(np.round(N*127).clip(-127,127).astype('i1')),c=put((C[m]*255).round().clip(0,255).astype('u1')),f=put(F.astype('<u4' if len(V)>65535 else '<u2')),v=len(V)))
+        out.append(L); print('  driver lod',li,tot)
+    h=json.dumps(dict(lods=out,info=info),separators=(',',':')).encode(); h+=b' '*(-len(h)%4); open(OUT+'driver.car.gz','wb').write(gzip.compress(struct.pack('<I',len(h))+h+bytes(blob),9)); print('  driver',os.path.getsize(OUT+'driver.car.gz')//1024,'KB')
 if __name__=='__main__':
-    for i in sys.argv[1:]: pack(i)
+    for i in sys.argv[1:]: pack_driver() if i=='driver' else pack(i)
