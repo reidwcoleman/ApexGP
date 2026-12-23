@@ -22,7 +22,7 @@ interface Pt {
 }
 
 /** the ribbon looks (the fragment shader's branches) */
-export const RK = { ENERGY: 0, LIGHTNING: 1, RAINBOW: 2, FIRE: 3, NEON: 4, FROST: 5, OOZE: 6, VOID: 7, PIXEL: 8, PLASMA: 9 } as const;
+export const RK = { ENERGY: 0, LIGHTNING: 1, RAINBOW: 2, FIRE: 3, NEON: 4, FROST: 5, OOZE: 6, VOID: 7, PIXEL: 8, PLASMA: 9, BALL: 10 } as const;
 
 export interface RibbonStyle {
   /** colour at the head and down the body (HDR) */
@@ -164,6 +164,17 @@ export class RibbonBatch {
             k = step(ay, 0.7) * step(a * 1.25, 0.25 + h) * step(0.12, h) * (0.65 + 0.45 * h21(g + floor(uT * 8.0)));
             c = mix(vHead, vBody, step(0.5, h));
             fade = 1.0;
+          } else if (vKind > 9.5) {
+            // the ball's streak: one soft muted band, narrowing back, and fine threads drawn off the
+            // ball's edges that close in on it and are gone in the first quarter
+            float hw = 0.42 - 0.2 * a;
+            float th = 0.0;
+            for (int i = 0; i < 3; i++) {
+              float y0 = (0.88 - 0.3 * float(i)) * (1.0 - a * 1.6);
+              th += exp(-sq((ay - y0) * 34.0));
+            }
+            k = exp(-sq(y / hw) * 1.8) * 0.5 + th * 0.34 * (1.0 - smoothstep(0.08, 0.3, a));
+            fade = (1.0 - a) * smoothstep(0.0, 0.04, a);
           } else {
             // plasma: a tight beam, knots of charge bursting down it, threads round it
             float kn = pow(0.5001 + 0.5 * sin(s * 80.0 + uT * 17.0), 7.0);
@@ -208,11 +219,13 @@ export class RibbonBatch {
       dir.normalize();
       view.set(cam.x - P[i].x, cam.y - P[i].y, cam.z - P[i].z).normalize();
       side.crossVectors(dir, view);
+      // (the ball's streak thins to a line seen from straight behind, instead of covering the ball)
+      const thin = st.kind === RK.BALL ? 0.04 + 0.96 * THREE.MathUtils.smoothstep(side.length(), 0.25, 0.8) : 1;
       if (side.lengthSq() < 1e-6) side.set(0, 0, 1);
       side.normalize();
       const age = Math.min(1, (t - P[i].t) / st.life);
       // (wide: the halo and the wisps fill it, the core stays narrow)
-      const w = (st.w0 + (st.w1 - st.w0) * Math.sqrt(age)) * 1.7;
+      const w = (st.w0 + (st.w1 - st.w0) * Math.sqrt(age)) * 1.7 * thin;
       for (let s = 0; s < 2; s++) {
         const k = s ? 1 : -1;
         const q = v0 + i * 2 + s;

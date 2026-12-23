@@ -286,6 +286,7 @@ export class Game {
     CAM.ANGLE = p.angle;
     CAM.STIFF = p.stiff;
     CAM.TRANS = p.trans;
+    CAM.SWIVEL = p.swivel;
     this.cam.ballCam = p.ballCam;
     this.audio.setVolume(p.volume);
     this.audio.setMusicVolume(p.music ?? 0.5);
@@ -325,6 +326,8 @@ export class Game {
     const m = mapFor(m0, wx);
     const t = lightFor(timeFor(m0, TIMES[asTime(time)]), m0, wx);
     if (this.lookKey === m.id + t.id + wx) return;
+    // (Neo Tokyo's floor is hard: a hit sends no ripple through it)
+    this.fx.grass = m0.id !== 'tokyo';
     this.lookKey = m.id + t.id + wx;
     this.weather = wx;
     this.lookNames = `${m.name} · ${t.name}${wx === 'clear' ? '' : ' · ' + WEATHERS[wx].name}`;
@@ -1708,15 +1711,13 @@ export class Game {
         const c = w.cars[e.car];
         const b = w.ball.pos;
         if (!c) break;
-        const mid = new V3().copy(b).add(c.pos).scale(0.5);
-        if (e.power > 600) this.fx.burst(mid.x, mid.y, mid.z, Math.min(60, 8 + e.power / 50), 900 + e.power * 0.3, new THREE.Color(2.2, 2.2, 2.4), 22, 0.35, 300);
         // (at the ball's surface, on the hitter's side)
         {
           const dx = c.pos.x - b.x;
           const dy = c.pos.y - b.y;
           const dz = c.pos.z - b.z;
           const dl = Math.hypot(dx, dy, dz) || 1;
-          this.fx.impact(b.x + (dx / dl) * BALL.R, b.y + (dy / dl) * BALL.R, b.z + (dz / dl) * BALL.R, e.power, new THREE.Color(w.players[e.car].team === 0 ? 0x4aa0ff : 0xff8a30));
+          this.fx.impact(b.x + (dx / dl) * BALL.R, b.y + (dy / dl) * BALL.R, b.z + (dz / dl) * BALL.R, e.power);
         }
         if (playing) this.audio.hit(e.power, att(b.x, b.y, b.z), pan(b.x, b.y));
         if (e.car === this.me && e.power > 1800 && this.ui.profile.shake) this.cam.shake(14, 0.18);
@@ -1724,7 +1725,7 @@ export class Game {
         break;
       }
       case 'perfect': {
-        // a perfect hit: a white-gold crack at the contact, a ring blown out round it, a hard snap
+        // a perfect hit: a brighter touch, more sparks, a hard snap
         const c = w.cars[e.car];
         const b = w.ball.pos;
         if (!c) break;
@@ -1732,7 +1733,7 @@ export class Game {
         const dy = c.pos.y - b.y;
         const dz = c.pos.z - b.z;
         const dl = Math.hypot(dx, dy, dz) || 1;
-        this.fx.perfect(b.x + (dx / dl) * BALL.R, b.y + (dy / dl) * BALL.R, b.z + (dz / dl) * BALL.R, b.x, b.y, b.z, new THREE.Color(w.players[e.car].team === 0 ? 0x2f7bff : 0xff6a10));
+        this.fx.perfect(b.x + (dx / dl) * BALL.R, b.y + (dy / dl) * BALL.R, b.z + (dz / dl) * BALL.R, b.x, b.y, b.z);
         if (playing) this.audio.perfect(att(b.x, b.y, b.z), pan(b.x, b.y));
         if (e.car === this.me && this.ui.profile.shake) this.cam.shake(22, 0.25);
         if (e.car === this.me && playing) this.controls.rumble(1, 1, 220);
@@ -2035,7 +2036,7 @@ export class Game {
     const w = this.world;
     const c = w.cars[this.me];
     const pos = new V3().copy(c.pos).add(this.visOff[this.me]?.p ?? new V3());
-    return { pos, f: c.rot.f, u: c.rot.u, vel: c.vel, onGround: c.onGround, ball: new V3().copy(w.ball.pos).add(this.ballOff) };
+    return { pos, f: c.rot.f, u: c.rot.u, vel: c.vel, onGround: c.onGround, sonic: c.supersonic, ball: new V3().copy(w.ball.pos).add(this.ballOff) };
   }
 
   private render(dt: number): void {
@@ -2137,18 +2138,17 @@ export class Game {
       }
       // a streak of light behind a hard-hit ball, in the colour of the team that hit it (Heatseeker:
       // a trail of flame whenever it's locked on)
-      if ((sp > 2300 || (hot && sp > 400)) && this.ball.mesh.visible) {
+      if ((sp > 2000 || (hot && sp > 400)) && this.ball.mesh.visible) {
         let rb = this.ribbons.get(BALL_RIBBON);
         if (!rb) {
           rb = { r: [new Ribbon()], fx: this.fx, i: BALL_RIBBON, t: 0, at: new V3() };
           this.ribbons.set(BALL_RIBBON, rb);
         }
-        rb.r[0].push(bp.x, bp.y, bp.z, this.time);
-      }
-      if (sp > 3200 && this.ball.mesh.visible) {
-        const team = w.touches[0] ? w.players[w.touches[0][0]]?.team : -1;
-        const c = team === 0 ? [0.6, 1.2, 2.6] : team === 1 ? [2.6, 1.2, 0.4] : [1.8, 1.8, 2];
-        this.fx.spark({ x: bp.x, y: bp.y, z: bp.z, r: c[0], g: c[1], b: c[2], life: 0.35, size: 120, drag: 0 });
+        // (at most 60 points a second: the streak is as long on a 144 Hz screen)
+        if (this.time - rb.t > 0.0155) {
+          rb.t = this.time;
+          rb.r[0].push(bp.x, bp.y, bp.z, this.time);
+        }
       }
       // cars
       for (let i = 0; i < w.cars.length; i++) {
@@ -2198,11 +2198,11 @@ export class Game {
       else {
         const c = w.cars[this.me];
         if (c.alive) {
-          this.stage.setHFov(CAM.FOV);
           const t = this.camTarget();
           t.pos.set(this.views[this.me].group.position.x, this.views[this.me].group.position.y, this.views[this.me].group.position.z);
           t.ball.copy(bp);
           this.cam.update(t, dt);
+          this.stage.setHFov(this.cam.fov);
         } else {
           // demolished: hold the camera, watch the ball
           this.cam.look.x += (bp.x - this.cam.look.x) * Math.min(1, dt * 3);
@@ -2346,8 +2346,10 @@ export class Game {
         return { head: new THREE.Color(3, 2.6, 1.9), body: new THREE.Color(3, 1.1 + lv * 0.9, 0.2 + lv * 0.4), life: 0.16 + 0.18 * lv, w0: 20 + 16 * lv, w1: 4, kind: RK.ENERGY };
       }
       const t0 = this.world.touches[0] ? this.world.players[this.world.touches[0][0]]?.team : -1;
-      const body = t0 === 0 ? new THREE.Color(0.5, 1.1, 3.0) : t0 === 1 ? new THREE.Color(3.0, 1.2, 0.35) : new THREE.Color(1.6, 1.7, 2.0);
-      return { head: new THREE.Color(1.6, 1.6, 1.7), body, life: 0.35, w0: 60, w1: 20, kind: 0 };
+      // (as wide as the ball, the band in it a bit under half that; muted, and stronger the faster it goes)
+      const s = THREE.MathUtils.smoothstep(this.world.ball.vel.len(), 1700, 3400) * 0.6 + 0.4;
+      const body = (t0 === 0 ? new THREE.Color(0.35, 0.85, 1.9) : t0 === 1 ? new THREE.Color(1.9, 0.85, 0.32) : new THREE.Color(1.1, 1.14, 1.22)).multiplyScalar(this.stage.lean ? s * 1.5 : s);
+      return { head: body, body, life: 0.85, w0: BALL.R / 1.7, w1: BALL.R / 2.1, kind: RK.BALL };
     }
     const view = i < 0 ? this.showcase : this.views[i];
     const lo = view?.loadout ?? unpackLoadout(0);

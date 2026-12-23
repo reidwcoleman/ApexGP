@@ -9,6 +9,9 @@ import { type Emit, Particles, SH } from './particles.ts';
  * match's own (hits, bumps, demolitions, the sound barrier) and the goal explosions (explosions.ts).
  */
 const LEAN = chromebook();
+/** a hit's sparks, and the ripple it sends through the grass */
+const HIT_SPARK = new THREE.Color(2.8, 1.35, 0.35);
+const HIT_RIPPLE = new THREE.Color(0.2, 0.26, 0.18);
 export { type Emit, SH };
 
 export type V3a = [number, number, number];
@@ -41,6 +44,8 @@ export interface BeamOpts {
 
 export class FX {
   readonly group = new THREE.Group();
+  /** the floor is grass: a low hit ripples it */
+  grass = true;
   private readonly lights = new Particles(LEAN ? 2600 : 6000, false);
   private readonly stuff = new Particles(LEAN ? 1100 : 2600, true);
   /** things that happen a moment later */
@@ -173,35 +178,31 @@ export class FX {
     this.embers(x, y, z, Math.round(n * 0.2), speed * 0.8, [c], life, size * 0.7, { grav, drag: 1.5 });
   }
 
-  /** a hard touch of the ball: power as the game measures it */
-  impact(x: number, y: number, z: number, power: number, c: THREE.Color): void {
+  /**
+   * A touch of the ball: power as the game measures it. Sizes from the real game frame by frame: a small
+   * warm glow at the contact, a third to a half as wide as the ball, yellow going red and gone in 0.15 s;
+   * a few fine sparks; and, low down, a pale ripple running out through the grass.
+   */
+  impact(x: number, y: number, z: number, power: number): void {
     const k = Math.min(1, power / 3000);
-    const col = light(c, 2.4);
-    this.flash(x, y, z, 120 + 260 * k, light(c, 2.4, 0.5), 0.14, 0);
-    this.shell(x, y, z, 160 + 460 * k, 0.28 + 0.16 * k, col);
-    this.sparks(x, y, z, Math.round(10 + 34 * k), 900 + 1900 * k, [col, light(c, 2.6, 0.6)], 0.38, { drag: 2.6 });
+    if (k < 0.12) return;
+    this.lights.add({ x, y, z, r: 1.9, g: 0.72, b: 0.1, life: 0.09, size: 40 + 26 * k, sh: SH.GLOW, a: 0.75 }, true);
+    this.lights.add({ x, y, z, r: 1.5, g: 0.3, b: 0.05, life: 0.17, size: 52 + 34 * k, sh: SH.GLOW, a: 0.55 }, true);
+    this.sparks(x, y, z, Math.round(2 + 9 * k), 500 + 900 * k, [HIT_SPARK], 0.26, { drag: 2.4, size: 4.5, len: 0.04 });
+    if (this.grass && z < 230 && k > 0.25) this.shock(x, y, 6, 110 + 130 * k, 0.17, HIT_RIPPLE);
   }
 
-  /** a perfect hit: a crack of light at the contact (x, y, z), round the ball (bx, by, bz) a shell in
-   * the hitter's colour, a ring standing across the line of the hit, sparks thrown on ahead */
-  perfect(x: number, y: number, z: number, bx: number, by: number, bz: number, tc = new THREE.Color(TEAM[0])): void {
-    const team = light(tc, 2.8);
-    const pale = light(tc, 3, 0.5);
+  /** a perfect hit: the same touch at full power, with a pale heart and more sparks thrown on ahead */
+  perfect(x: number, y: number, z: number, bx: number, by: number, bz: number): void {
     const l = Math.hypot(bx - x, by - y, bz - z) || 1;
     const d: V3a = [(bx - x) / l, (by - y) / l, (bz - z) / l];
     const ahead = (r: V3a): V3a => {
-      const v: V3a = [d[0] * 1.7 + r[0], d[1] * 1.7 + r[1], d[2] * 1.7 + r[2]];
+      const v: V3a = [d[0] * 1.2 + r[0], d[1] * 1.2 + r[1], d[2] * 1.2 + r[2]];
       const m = Math.hypot(...v) || 1;
       return [v[0] / m, v[1] / m, v[2] / m];
     };
-    this.flash(x, y, z, 520, pale, 0.2, 3);
-    this.shell(bx, by, bz, 620, 0.34, pale);
-    this.shell(bx, by, bz, 1250, 0.55, team);
-    this.shock(x, y, z, 900, 0.42, pale, d);
-    this.shock(bx, by, bz, 1500, 0.6, team, d, 0.05);
-    this.rays(bx, by, bz, 12, 1100, 90, team, 0.34, ahead);
-    this.sparks(x, y, z, 64, 3400, [pale, team, team], 0.5, { dir: ahead, drag: 2.2, size: 13, len: 0.055 });
-    this.embers(x, y, z, 22, 1500, [team], 0.7, 26, { dir: ahead });
+    this.lights.add({ x, y, z, r: 2.2, g: 1.2, b: 0.4, life: 0.12, size: 84, grow: 120, sh: SH.GLOW, a: 0.7 }, true);
+    this.sparks(x, y, z, 14, 1700, [HIT_SPARK], 0.34, { dir: ahead, drag: 2.2, size: 5.5, len: 0.045 });
   }
 
   /** breaking the sound barrier: a ring snapping out across the car's way (d unit), a second behind

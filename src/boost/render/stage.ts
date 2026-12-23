@@ -485,7 +485,7 @@ export class Stage {
   setHFov(deg: number): void {
     const a = this.camera.aspect;
     const v = 2 * Math.atan(Math.tan((deg * Math.PI) / 360) / a);
-    this.camera.fov = Math.max(50, Math.min(100, (v * 180) / Math.PI));
+    this.camera.fov = Math.max(36, Math.min(100, (v * 180) / Math.PI));
     this.camera.updateProjectionMatrix();
   }
 

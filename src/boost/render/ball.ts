@@ -51,8 +51,7 @@ export class BallView {
   readonly glow: THREE.Mesh;
   /** the shadow straight under the ball on the floor (the real game's read for aerials), whatever the light */
   readonly shadow: THREE.Mesh;
-  /** the ring on the floor straight under the ball while it's in the air (it moves with the ball):
-   * the ball's footprint, a soft shadow inside it, and a fainter ring that spreads with the height */
+  /** the ring on the floor straight under the ball, on the ground or in the air (it moves with it) */
   readonly marker: THREE.Mesh;
   private markA = 0;
   private uT = { value: 0 };
@@ -139,35 +138,24 @@ export class BallView {
     const lm = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { uA: { value: 0 }, uH: { value: 0 }, uT: this.uT },
+      uniforms: { uA: { value: 0 } },
       vertexShader: `varying vec2 vU; void main(){ vU = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `uniform float uA; uniform float uH; uniform float uT; varying vec2 vU;
+      fragmentShader: `uniform float uA; varying vec2 vU;
         void main(){
           float d = length(vU);
-          float aa = fwidth(d) * 1.25;
-          // the ball's footprint (r0 of the quad): a crisp light ring, a fine dark line either side of it
-          // so it reads on bright turf and on snow alike, and a soft shadow filling it, deeper the lower
-          // the ball is
-          float r0 = 0.5;
-          // the shadow: soft, darkest at the middle, deeper the lower the ball is
-          float fill = pow(1.0 - smoothstep(0.0, r0, d), 1.4) * mix(0.3, 0.12, uH);
-          // the footprint ring: crisp and bright, a soft glow either side, a fine dark edge outside it
-          float ring = 1.0 - smoothstep(0.026, 0.026 + aa, abs(d - r0));
-          float glow = exp(-pow((d - r0) / 0.07, 2.0)) * 0.35;
-          float edge = (1.0 - smoothstep(0.05, 0.05 + aa, abs(d - r0 - 0.03))) * 0.35;
-          // the height ring: out toward the edge as the ball climbs, onto the footprint as it comes down
-          float rh = r0 + (0.94 - r0) * uH;
-          float hk = smoothstep(0.03, 0.12, uH);
-          float hr = (1.0 - smoothstep(0.016, 0.016 + aa, abs(d - rh))) * hk * 0.7;
-          float hg = exp(-pow((d - rh) / 0.05, 2.0)) * hk * 0.18;
-          // (a slow shimmer runs round the ring)
-          float sh = 0.88 + 0.12 * sin(atan(vU.y, vU.x) * 2.0 - uT * 2.4);
-          float lit = max(ring * sh, max(hr, max(glow, hg)));
-          vec3 white = vec3(0.92, 0.97, 1.0) * mix(1.3, 1.0, uH);
-          float a = max(lit, max(edge, fill));
-          vec3 col = white * (lit / max(a, 1e-3));
-          a *= uA;
-          gl_FragColor = vec4(col, a);
+          float aa = fwidth(d);
+          // two fine lines round the ball's footprint, at the size the real one measures (1.05 of the
+          // ball's radius, the same at any height): the outer unbroken, the inner in four arcs; a
+          // faint dark edge so they read on snow as on turf. (vU = 1 is 1.1 of the radius)
+          float w = 0.021;
+          float outer = 1.0 - smoothstep(w - aa * 0.5, w + aa * 0.5, abs(d - 0.934));
+          float q = abs(fract(atan(vU.y, vU.x) / 1.5708 + 0.32) - 0.5);
+          float inner = (1.0 - smoothstep(w - aa * 0.5, w + aa * 0.5, abs(d - 0.857))) * (1.0 - smoothstep(0.455, 0.465, q));
+          float lit = max(outer, inner);
+          float edge = (1.0 - smoothstep(0.07, 0.07 + aa, abs(d - 0.897))) * 0.22;
+          float a = max(lit * 0.92, edge);
+          vec3 col = vec3(0.95, 0.98, 1.0) * (lit / max(a, 1e-3));
+          gl_FragColor = vec4(col, a * uA);
         }`,
     });
     lm.polygonOffset = true;
@@ -175,8 +163,7 @@ export class BallView {
     this.marker = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), lm);
     this.marker.renderOrder = 4;
     this.marker.frustumCulled = false;
-    // (the quad's r0 = 0.5 is the footprint: a little wider than the ball, so it reads from the car)
-    this.marker.scale.setScalar((BALL.R * 1.2) / 0.5);
+    this.marker.scale.setScalar(BALL.R * 1.1);
     this.marker.visible = false;
     // Heatseeker's halo
     const halo = new THREE.ShaderMaterial({
@@ -198,9 +185,8 @@ export class BallView {
   /** the ring under the ball: call after update() each frame; show false fades it out */
   mark(show: boolean, dt: number): void {
     const p = this.mesh.position;
-    const h = Math.max(0, p.z - BALL.R);
-    // (only while it's off the floor, and on the flat: it fades out where the floor curves into the walls)
-    const k = show ? THREE.MathUtils.smoothstep(h, 25, 90) * floorEdge(p.x, p.y) : 0;
+    // (there on the floor too, as the real one is; it fades out where the floor curves into the walls)
+    const k = show ? floorEdge(p.x, p.y) : 0;
     this.markA += (k - this.markA) * Math.min(1, dt * (k > this.markA ? 10 : 14));
     this.marker.visible = this.markA > 0.01;
     if (!this.marker.visible) return;
@@ -208,7 +194,6 @@ export class BallView {
     this.marker.position.set(p.x, p.y, chromebook() ? 2.5 : 14);
     const u = (this.marker.material as THREE.ShaderMaterial).uniforms;
     u.uA.value = this.markA;
-    u.uH.value = Math.min(1, h / 1600);
   }
 
   /** Heatseeker: on = locked on to a goal, level 0…1 how hot (both eased in update()) */
