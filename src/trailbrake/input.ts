@@ -1,0 +1,21 @@
+/** Keyboard, gamepad and touch, turned into wheel and pedals. With keys or thumbs the wheel goes no further than the front tyres can use, as in Forza; a slide is met by the wheel's own self-centring */
+import type { Car } from './car.ts'
+const c1 = (v: number, a = 0, b = 1) => (v < a ? a : v > b ? b : v)
+export class Input {
+  k = new Set<string>(); tap = new Set<string>(); t = { l: 0, r: 0, g: 0, b: 0 }; pad = -1; was: boolean[] = []; raw = 0; w = 0; aids = true; kind: 'keys' | 'pad' | 'touch' = 'keys'; on = true
+  constructor() { addEventListener('keydown', (e) => { if (e.metaKey || e.ctrlKey) return; if (/^(Arrow|Space|Tab)/.test(e.code) && this.on) e.preventDefault(); if (!e.repeat) this.tap.add(e.code); this.k.add(e.code); this.kind = 'keys' }); addEventListener('keyup', (e) => this.k.delete(e.code)); addEventListener('blur', () => this.k.clear()) }
+  hit(c: string) { return this.tap.delete(c) }
+  drive(c: Car, dt: number, live: boolean) {
+    const K = (...a: string[]) => a.some((x) => this.k.has(x)); let st = (K('ArrowRight', 'KeyD') ? 1 : 0) - (K('ArrowLeft', 'KeyA') ? 1 : 0), th = K('ArrowUp', 'KeyW') ? 1 : 0, br = K('ArrowDown', 'KeyS') ? 1 : 0, hb = K('Space') ? 1 : 0, an = false
+    if (this.t.l || this.t.r || this.t.g || this.t.b) this.kind = 'touch'; st += this.t.r - this.t.l; th = Math.max(th, this.t.g); br = Math.max(br, this.t.b)
+    const p = [...(navigator.getGamepads?.() ?? [])].find((q) => q && q.connected && q.axes.length > 1); if (p) { const x = p.axes[0], d = Math.abs(x) < .06 ? 0 : (Math.sign(x) * (Math.abs(x) - .06)) / .94, R = p.buttons[7]?.value ?? 0, L = p.buttons[6]?.value ?? 0, B = (i: number) => { const n = !!p.buttons[i]?.pressed, o = this.was[i]; this.was[i] = n; return n && !o }; if (Math.abs(d) > .02 || R > .03 || L > .03) this.kind = 'pad'; if (this.kind === 'pad') { st = Math.sign(d) * Math.abs(d) ** 1.45; th = R; br = L; an = true; hb = p.buttons[0]?.pressed ? 1 : 0 } if (B(5) || B(1)) this.tap.add('KeyE'); if (B(4) || B(2)) this.tap.add('KeyQ'); if (B(3)) this.tap.add('KeyC'); if (B(9)) this.tap.add('Escape'); if (B(8)) this.tap.add('KeyR') }
+    this.raw = st; if (!live) { c.thr = th; c.brk = c.speed < 1 ? .6 : br; c.steer += c1(st * .4 - c.steer, -dt * 2, dt * 2); return }
+    // keys and thumbs ask for a rate of turn; the wheel eases there, never past what the front tyres can use, settles the car and meets a slide. It can only move the wheel: all the grip is the tyres' own
+    const s = c.s, v = c.speed, lock = (s.lock * Math.PI) / 180, m = c.m, fwd = -(m[2] * c.v[0] + m[5] * c.v[1] + m[8] * c.v[2]), lat = m[0] * c.v[0] + m[3] * c.v[1] + m[6] * c.v[2], u = Math.max(4, fwd), yaw = -c.o[1], bf = Math.atan2(lat + c.o[1] * c.w[0].z, u), br2 = Math.atan2(lat + c.o[1] * c.w[2].z, u), pk = (s.tyre.peak * Math.PI) / 180
+    const G = s.tyre.dy * (9.81 + (.6 * (s.clf + s.clr) * v * v) / s.mass) * .97, top = Math.min(G / Math.max(v, 5), (u * Math.tan(lock)) / s.wb); const up = an ? 6 : 1.75 + 1.4 * Math.exp(-v / 14), dn = an ? 9 : 5; const k = st === 0 || st * this.w < 0 || Math.abs(st) < Math.abs(this.w) ? dn : up; this.w += c1(st - this.w, -dt * k, dt * k)
+    const want = this.w * top, damp = fwd > 3 ? Math.min(1, v / 14) * (hb ? .2 : 1) : 0, catch_ = Math.abs(br2) > .05 ? (br2 - Math.sign(br2) * .05) * .9 : 0; let d = Math.atan((s.wb * want) / u) + this.w * pk * .72 * Math.min(1, v / 12) + (want - yaw) * .11 * damp + catch_ * damp; if (v > 6 && fwd > 3) { const lim = pk * 1.12; d = c1(d, bf - lim, bf + lim) } if (fwd < -.5) d = this.w * lock * .8; const tg = c1(d / lock, -1, 1), rate = (9.5 / (s.lock / 36)) * .8; c.steer += c1(tg - c.steer, -dt * rate, dt * rate)
+    // pedals: keys squeeze rather than stamp; from rest, brake means reverse
+    const rev = c.want < 0, go = rev ? br : th, stop = rev ? th : br; if (!rev && br > .5 && th < .1 && v < .7 && c.shiftT <= 0) c.shift(-2); if (rev && th > .5 && v < .9 && c.shiftT <= 0) c.shift(2)
+    c.thr += c1(go - c.thr, -dt * 14, dt * (an ? 14 : 6.5)); const ease = an || !this.aids ? 1 : 1 - .62 * Math.min(1, Math.max(Math.abs(c.ax) * 9.81 / G, Math.abs(br2) / (pk * 1.3))) ** 2; c.brk += c1(stop * ease - c.brk, -dt * 14, dt * (an ? 14 : 7.5)); c.hand = hb; if (s.drs) c.drs = c.thr > .9 && v > 42 && Math.abs(c.steer) < .1 && c.brk < .02
+  }
+}
