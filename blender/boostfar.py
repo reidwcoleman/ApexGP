@@ -163,7 +163,7 @@ def terraces(frame):
             stand('stand_s', sx * 20.4, sy * 55.6, 0 if sy > 0 else math.pi, 11.0, 5)
 
 
-def netpoles(col, cap, light=None):
+def netpoles(col, cap, light=None, extra=None):
     """what holds the net over the pitch: tall blades standing round the wall, bending in over the top"""
     for nm, tc in (('pole_b', TB), ('pole_o', TO)):
         g = G()
@@ -172,6 +172,8 @@ def netpoles(col, cap, light=None):
         loft(g, [[(-w * 0.45, y - w, z), (w * 0.45, y - w, z), (w * 0.45, y + w, z), (-w * 0.45, y + w, z)] for (x, y, z), w in zip(P, W)], 'solid', col, smooth=False)
         g.tube([(x, y - w - 0.03, z) for (x, y, z), w in list(zip(P, W))[:5]], 0.05, 3, 'glow', L_(light or tc, 0.65))
         g.box(0, 0, 0, 1.0, 1.5, 0.7, col=cap)
+        if extra:
+            extra(g, tc)
         mesh(nm, g)
     for x, y, a in ring(0.95, 11.5):
         if abs(x) < 12.5 and abs(y) > 50:
@@ -199,10 +201,10 @@ def blend(a, b, t):
     return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
 
 
-def both(g, q, cols, up):
+def both(g, q, cols, up, m='weed'):
     """a leaf's face, seen from either side"""
-    g.poly([v[:] for v in q], 'weed', cols, None, False, [up] * len(q))
-    g.poly([v[:] for v in q[::-1]], 'weed', cols[::-1], None, False, [up] * len(q))
+    g.poly([v[:] for v in q], m, cols, None, False, [up] * len(q))
+    g.poly([v[:] for v in q[::-1]], m, cols[::-1], None, False, [up] * len(q))
 
 
 def frond(g, base, a, L, lift, droop, w, n, lo, hi, s0=0.1, s1=0.25):
@@ -257,7 +259,7 @@ def mossy(g, A, B, C, D, nu, nv, seed, lo=STONE2, hi=STONE, moss=0.45):
     def tone(p):
         q = Vector((p.x * 0.16 + seed, p.y * 0.16, p.z * 0.2))
         c = blend(lo, hi, 0.5 + 0.9 * NZ.noise(q * 2.3))
-        return (*blend(c, MOSS, (NZ.noise(q) + 0.5 * NZ.noise(q * 3.1) - 0.28 + moss) * 1.5), 0.06)
+        return (*blend(c, MOSS, (NZ.noise(q) + 0.5 * NZ.noise(q * 3.1) - 0.28 + moss) * 1.5), 0.07)  # (0.07: drawn in blocks, see world.ts STONE)
     for i in range(nu):
         for j in range(nv):
             q = [P(i / nu, j / nv), P((i + 1) / nu, j / nv), P((i + 1) / nu, (j + 1) / nv), P(i / nu, (j + 1) / nv)]
@@ -285,10 +287,10 @@ def drape(g, x, y, z, w, drop, r, along=(1, 0), out=(0, -1), k=None):
         u = (i + r.random()) / n - 0.5
         px, py = x + along[0] * u * w + out[0] * 0.12, y + along[1] * u * w + out[1] * 0.12
         L, wd = drop * r.uniform(0.25, 1.0), r.uniform(0.35, 0.8) * (1.5 if LOW else 1)
-        m = 2 if LOW else 4
+        m = 2 if LOW else max(4, min(9, round(L / 0.8)))
         for j in range(m):
-            z0, z1 = z - L * j / m, z - L * (j + 1) / m
-            w0, w1 = wd * (1 - 0.75 * j / m), wd * (1 - 0.75 * (j + 1) / m)
+            z0, z1 = z - L * j / m, z - L * (j + 1.35) / m
+            w0, w1 = wd * (1.25 - 0.8 * j / m), wd * (0.35 - 0.25 * j / m)
             c0, c1 = blend(lo, hi, 0.75 - 0.5 * j / m + r.uniform(-0.2, 0.2)), blend(lo, hi, 0.55 - 0.4 * j / m)
             o0, o1 = 0.3 * math.sin(j * 1.3), 0.3 * math.sin((j + 1) * 1.3)
             A = [Vector((px + along[0] * s * ww + out[0] * o, py + along[1] * s * ww + out[1] * o, zz)) for s, ww, zz, o in ((-0.5, w0, z0, o0), (-0.5, w1, z1, o1), (0.5, w1, z1, o1), (0.5, w0, z0, o0))]
@@ -359,7 +361,50 @@ def jungle():
     JADE, GOLD, FIRE = lin(0x2f9c78, 0.7), lin(0xd39a35, 0.8), (1.0, 0.5, 0.12)
     G0, G1 = lin(0x1d5420), lin(0x9cc03c)
     terraces(lin(0x9a7446, 0.12))
-    netpoles(lin(0x6b4c2a, 0.12), STONE2)
+
+    def totem(g, tc):
+        # a carved mask on every pole, eyes lit in the team's colour, a fan of feathers over it
+        D, C2, RED = lin(0x5a3a1e, 0.12), lin(0x2f9c78, 0.5), lin(0xb5321c, 0.15)
+        g.box(0, -0.2, 6.6, 1.9, 0.7, 2.5, col=D, bottom=True)
+        g.box(0, -0.3, 8.0, 2.1, 0.75, 0.42, col=GOLD, bottom=True)
+        for e in (-1, 1):
+            g.box(e * 0.5, -0.36, 7.5, 0.55, 0.5, 0.36, 'glow', L_(tc, 0.9), bottom=True)
+            g.box(e * 1.12, -0.2, 6.9, 0.36, 0.5, 1.3, col=C2, bottom=True)
+        g.box(0, -0.45, 7.05, 0.4, 0.6, 0.8, col=GOLD, bottom=True)
+        g.box(0, -0.34, 6.72, 1.2, 0.5, 0.24, col=lin(0xe6ddc4, 0.2), bottom=True)
+        n = 5 if LOW else 9
+        for k in range(n):
+            a = (k / (n - 1) - 0.5) * 2.5
+            t, q = Vector((math.sin(a), 0, math.cos(a))), Vector((math.cos(a), 0, -math.sin(a)))
+            p0, L1, w = Vector((0, -0.12 - 0.02 * (k % 2), 8.6)), 2.7 - 0.55 * abs(a), 0.62 if LOW else 0.36
+            for t0, t1, w0, w1, c in ((0.1, 0.55, 0.5, 1.0, C2 if k % 2 else RED), (0.55, 0.85, 1.0, 0.9, (*tc, 0.1)), (0.85, 1.0, 0.9, 0.25, GOLD)):
+                both(g, [p0 + t * L1 * t0 - q * w * w0 / 2, p0 + t * L1 * t0 + q * w * w0 / 2, p0 + t * L1 * t1 + q * w * w1 / 2, p0 + t * L1 * t1 - q * w * w1 / 2], [c] * 4, (0, -1, 0.2), 'solid')
+        for k in range(3 if LOW else 7):  # (a creeper wound up the rest of it)
+            z = 0.8 + k * (1.8 if LOW else 0.8)
+            a = k * 2.1
+            both(g, [(math.cos(a) * 0.3, math.sin(a) * 0.4, z), (math.cos(a) * 1.0, math.sin(a) * 0.65, z + 0.1), (math.cos(a) * 1.1, math.sin(a) * 0.7, z + 0.75), (math.cos(a) * 0.35, math.sin(a) * 0.4, z + 0.55)], [(*lin(0x2c6a22)[:3], 0.02)] * 2 + [(*lin(0x8fc046)[:3], 0.02)] * 2, (math.cos(a), math.sin(a), 0.6), 'solid')
+    netpoles(lin(0x6b4c2a, 0.12), STONE2, None, totem)
+    dragon(True)
+
+    # flowering vines slung across over the roof of the net, lights among the leaves
+    g = G()
+    n = 12 if LOW else 26
+    for y0, x1, sag in ((-37, 41.6, 1.7), (-19, 42.4, 2.0), (19, 42.4, 2.0), (37, 41.6, 1.7)):
+        P = [Vector((x1 * (2 * k / n - 1), y0 + 0.8 * math.sin(k * 1.1), 24.6 - sag * 4 * (k / n) * (1 - k / n))) for k in range(n + 1)]
+        g.tube([p[:] for p in P], 0.13, 5, col=lin(0x4a5a26, 0.02))
+        for k in range(1, n):
+            p = P[k]
+            for j in range(2 if LOW else 5):
+                a = r.random() * TAU
+                d = Vector((math.cos(a), math.sin(a), r.uniform(-0.7, 0.4)))
+                u = Vector((-math.sin(a), math.cos(a), 0)) * 0.3
+                q = p + Vector((r.uniform(-0.8, 0.8), 0, 0))
+                both(g, [q, q + d * 0.6 + u, q + d * 1.25, q + d * 0.6 - u], [(*lin(0x23601f)[:3], 0.02), (*lin(0x5f9a34)[:3], 0.02), (*lin(0xb0d05a)[:3], 0.02), (*lin(0x5f9a34)[:3], 0.02)], (0, 0, 1), 'solid')
+            if k % 2:
+                tc = TB if y0 < 0 else TO
+                g.ball(p.x, p.y, p.z - 0.75, 0.34, 8, 6, 'glow', L_(tc if k % 4 == 1 else (1.0, 0.7, 0.28), 0.75), sz=1.35, least=(6, 4))
+    mesh('garland', g)
+    put('garland')
 
     # ---- plants
     def palm(name, seed, H, n, L):
@@ -579,7 +624,7 @@ def jungle():
     g.cyl(0, 0.4, H + 20.2, 1.7, 1.7, 0.01, 4, col=JADE)
     drape(g, 0, 8.6, H + 11.1, 24, 3.6, q, (1, 0), (0, 1))
     mesh('pyramid', g)
-    put('pyramid', 0, -188, 0, 0)
+    put('pyramid', 0, -204, 0, 0, 1.3)
 
     # a stone bridge over the river at each end, carved stones along the causeway, fallen heads in the leaves
     g = G()
@@ -633,7 +678,7 @@ def jungle():
         t = math.radians(a)
         e = min(1, max(0, (a - 27) / 16)) * min(1, max(0, (153 - a) / 16))
         e = e * e * (3 - 2 * e)
-        top = (66 + 9 * NZ.noise(Vector((a * 0.06, 2.0, 0)))) * e
+        top = (74 + 19 * NZ.noise(Vector((a * 0.055, 2.0, 0))) + 9 * NZ.noise(Vector((a * 0.24, 7.0, 0)))) * e
         gully = 0
         for f, w, low in FALL:
             k = max(0, 1 - abs(a - f) / (math.degrees(w / 165) * 1.7))
@@ -641,12 +686,12 @@ def jungle():
             top -= low * k * (1 - 0) + 3.5 * k
             gully = max(gully, k)
         z = top * CH[j] - (1.5 if j == 0 else 0)
-        N_ = NZ.noise(Vector((a * 0.24, z * 0.05, 5.0))) * 4.6 + NZ.noise(Vector((a * 0.8, z * 0.13, 9.0))) * 2.0
+        N_ = NZ.noise(Vector((a * 0.2, z * 0.04, 5.0))) * 8.5 + NZ.noise(Vector((a * 0.8, z * 0.13, 9.0))) * 3.0
         R1 = 161 - 7 * math.cos(math.radians((a - 90) * 1.7)) + CO[j] * (0.55 + 0.45 * e) + N_ * (1 - 0.8 * gully) + 3.0 * gully - pull
         return Vector((math.cos(t) * R1, math.sin(t) * R1, z))
     g = G()
-    n = 64 if LOW else 128
-    RK, RK2, WETR = lin(0x7d7763, 0.05), lin(0x4a4a3e, 0.05), lin(0x24332c, 0.35)
+    n = 72 if LOW else 170
+    RK, RK2, WETR = lin(0x8f866c, 0.05), lin(0x45443a, 0.05), lin(0x24332c, 0.35)
     A_ = [27 + 126 * k / n for k in range(n + 1)]
     rowsj = [0, 2, 3, 4, 5, 6, 7, 9] if LOW else list(range(10))
     for k in range(n):
@@ -667,7 +712,7 @@ def jungle():
             if j in LEDGE and near > 1.6 and k % (3 if LOW else 2) == 0:
                 p = P[2].lerp(P[3], 0.5)
                 t = Vector((-p.y, p.x, 0)).normalized()
-                drape(g, p.x, p.y, p.z + 0.5, 4.5, r.uniform(4, 10), r, (t.x, t.y), (-p.x / p.length, -p.y / p.length), 3 if LOW else 5)
+                drape(g, p.x, p.y, p.z + 0.5, 4.5, r.uniform(5, 14), r, (t.x, t.y), (-p.x / p.length, -p.y / p.length), 3 if LOW else 5)
         # (the forest floor on top)
         P = [cliff(a1, 9), cliff(a0, 9)]
         back = [Vector((p.x * 1.55, p.y * 1.55, p.z + 5 * min(1, p.z / 20))) for p in P]
@@ -771,7 +816,7 @@ def jungle():
     def free(x, y, gap, o0):
         o = max(abs(x) - HX, abs(y) - HY, (abs(x) + abs(y) - HC) * 0.7071)
         return o > o0 and not wet(x, y, 1.0) and not (abs(x) < 11 and abs(y) < 160) and not (abs(x) < 17 and abs(y) < 80) and min(math.hypot(abs(x) - 58, abs(y) - 46), 99) > 6 \
-            and not (abs(x) < 56 and y < -140) and not (y > 0 and math.hypot(x, y) > 146 and 24 < math.degrees(math.atan2(y, x)) < 156) and all(math.hypot(x - a, y - b) > gap for a, b in placed)
+            and not (abs(x) < 70 and y < -138) and not (y > 0 and math.hypot(x, y) > 146 and 24 < math.degrees(math.atan2(y, x)) < 156) and all(math.hypot(x - a, y - b) > gap for a, b in placed)
 
     def scatter(names, count, d0, d1, gap, o0, s0, s1, pre=''):
         got = tries = 0
@@ -783,10 +828,33 @@ def jungle():
                 placed.append((x, y))
                 got += 1
                 put(names[r.randrange(len(names))], x, y, 0, r.random() * TAU, r.uniform(s0, s1), pre)
-    scatter(['mid0', 'mid1', 'mid2', 'mid0', 'mid2', 'bloom'], 46, 62, 150, 7.5, 21, 0.9, 1.35)
-    scatter(['palm0', 'palm1', 'palm2'], 44, 56, 118, 4.2, 17.5, 0.85, 1.2)
+    scatter(['mid0', 'mid1', 'mid2', 'mid0', 'mid2', 'bloom'], 62 if LOW else 78, 62, 158, 6.6, 21, 0.95, 1.5)
+    scatter(['palm0', 'palm1', 'palm2'], 46 if LOW else 60, 56, 118, 4.2, 17.5, 0.85, 1.2)
     scatter(['tfern', 'banana', 'tfern'], 38, 55, 98, 3.0, 17.5, 0.9, 1.35)
     scatter(['ears', 'fern', 'ears', 'flower0', 'flower1'], 60 if LOW else 110, 54, 92, 1.7, 17.0, 1.1, 1.9)
+
+    # what shines at night: toadstools in clumps, bells hung on stalks, pods let down from the giants' crowns
+    for nm, c0, c1 in (('lume0', (0.1, 0.95, 0.85), 0x1c6f78), ('lume1', (0.95, 0.22, 0.75), 0x6a2460), ('lume2', (0.35, 1.0, 0.3), 0x2b6b2a)):
+        g = G()
+        q = random.Random(nm)
+        for k in range(5):
+            a, d, h = k * 2.4, 0.55 * math.sqrt(k), q.uniform(0.7, 1.9) * (1.3 if k == 0 else 0.8)
+            x, y = math.cos(a) * d, math.sin(a) * d
+            g.tube([(x, y, -0.1), (x * 1.15, y * 1.15, h)], 0.09, 5, col=lin(0xcfc8a8, 0.1))
+            g.cyl(x * 1.15, y * 1.15, h - 0.05, h * 0.42, 0.06, h * 0.34, 9, 'glow', L_(c0, 0.42), cap=False)
+            g.cyl(x * 1.15, y * 1.15, h - 0.07, h * 0.2, h * 0.42, 0.04, 9, col=lin(c1, 0.1), cap=False)
+        mesh(nm, g)
+    scatter(['lume0', 'lume1', 'lume2'], 54 if LOW else 90, 55, 100, 1.5, 17.5, 1.1, 2.4)
+    g = G()
+    q = random.Random(12)
+    for k in range(9 if LOW else 14):
+        a, d = k * 2.4, 3.2 + 2.6 * math.sqrt(k)
+        x, y, z = math.cos(a) * d, math.sin(a) * d, q.uniform(13, 25)
+        g.tube([(x, y, 30), (x, y, z)], 0.05, 3, col=lin(0x4c5a2a, 0.0))
+        g.ball(x, y, z - 0.4, 0.5, 7, 5, 'glow', L_([(0.12, 0.95, 0.8), (1.0, 0.68, 0.25), (0.5, 1.0, 0.3)][k % 3], 0.6), sz=1.5, least=(5, 3))
+    mesh('pods', g)
+    for x, y in GI:
+        put('pods', x, y, 0, r.random() * TAU)
 
     # and out to where it's only a roof of leaves: hills of crowns, then limestone towers standing out of the mist
     for k in range(4):
@@ -804,7 +872,7 @@ def jungle():
         x, y = math.cos(a) * d, math.sin(a) * d
         deg = math.degrees(math.atan2(y, x))
         z = -3.0
-        if y < 0 and abs(x) < 62 and y > -250:
+        if y < 0 and abs(x) < 82 and y > -285:
             continue
         if 27 < deg < 153:
             if d < 186:

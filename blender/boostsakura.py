@@ -91,6 +91,7 @@ def blossom(name, seed, H, W, blobs, per, size, lo, hi, weep=0):
         m = fork.lerp(c, 0.5) + Vector((r.uniform(-0.4, 0.4), r.uniform(-0.4, 0.4), -0.3))
         g.tube([fork[:], m[:], (c * 0.9 + fork * 0.1)[:]], [H * 0.026, H * 0.017, H * 0.007], 5, col=bk)
     a, b = lin(lo), lin(hi)
+    per = per if LOW else round(per * 2.3)
     for c, rr, fl in C:
         for k in range(per):
             z = 1 - 2 * (k + 0.5) / per
@@ -102,8 +103,8 @@ def blossom(name, seed, H, W, blobs, per, size, lo, hi, weep=0):
             o = p - Vector((lx, ly, H * 0.5))
             h = min(1, max(0, (p.z - H * 0.4) / (H * 0.6)))
             m = min(1, max(0, h * 0.55 + 0.4 * d.z + r.uniform(-0.05, 0.3)))
-            s = size * r.uniform(0.82, 1.18)
-            card(g, p, d + Vector((r.uniform(-0.5, 0.5), r.uniform(-0.5, 0.5), r.uniform(-0.1, 0.5))), (r.uniform(-1, 1), r.uniform(-1, 1), 0.6), s, s, 'cherry',
+            s = size * r.uniform(0.7, 1.2) * (1.0 if LOW else 0.68)
+            card(g, p, d + Vector((r.uniform(-0.7, 0.7), r.uniform(-0.7, 0.7), r.uniform(-0.3, 0.6))), (r.uniform(-1, 1), r.uniform(-1, 1), 0.6), s, s, 'cherry',
                  shade([a[i] + (b[i] - a[i]) * m for i in range(3)], 1, min(1, 0.42 + 0.4 * h + 0.22 * max(0, d.z))), (d * 0.7 + o.normalized() * 0.6).normalized())
     for k in range(weep * 2 // 3 if LOW else weep * 2):
         q, u = k * 2.39996, r.uniform(0.45, 1.0)
@@ -126,7 +127,51 @@ def sakura():
     people()
     r = random.Random(7)
     terraces(lin(0xa9764a, 0.15))
-    netpoles(VERM, BLK)
+
+    def nobori(g, tc):
+        # a tall banner in the team's colour off a yard on every pole, a blossom on it; a paper lantern the other side
+        g.tube([(-1.75, 0, 12.7), (2.5, 0, 12.7)], 0.09, 5, col=BLK)
+        g.ball(2.5, 0, 12.7, 0.16, 6, 4, col=GILT)
+        c = (tc[0] * 0.8, tc[1] * 0.42, tc[2] * 0.8, 0.05)
+        m = 3 if LOW else 7
+        X = lambda x, z: 0.16 * math.sin(z * 1.1 + x * 0.9) * (12.6 - z) / 7
+        for i in range(m):
+            z0, z1 = 12.6 - 7.2 * i / m, 12.6 - 7.2 * (i + 1) / m
+            cc = lin(0xf6f1e8, 0.08) if i == 0 else c
+            both(g, [(0.5, X(0.5, z1), z1), (2.3, X(2.3, z1), z1), (2.3, X(2.3, z0), z0), (0.5, X(0.5, z0), z0)], [cc] * 4, (0, -0.35, 0.94), 'solid')
+        n = 20 if LOW else 40
+        for s in (-1, 1):
+            q = []
+            for k in range(n):
+                a = k / n * TAU
+                w = abs(math.cos(a * 2.5))
+                rr = 0.72 * (0.45 + 0.55 * math.sqrt(w) - (0.14 if w > 0.985 else 0))
+                x, z = 1.4 + math.sin(a) * rr, 9.4 + math.cos(a) * rr
+                q.append((x, X(x, z) + s * 0.09, z))
+            g.poly(q[::-1] if s < 0 else q, 'solid', lin(0xffe3ea, 0.05), None, False, [(0, 0.3 * s, 0.95)] * len(q))
+            q = [(1.4 + math.sin(k / 8 * TAU) * 0.15, X(1.4, 9.4) + s * 0.12, 9.4 + math.cos(k / 8 * TAU) * 0.15) for k in range(8)]
+            g.poly(q[::-1] if s < 0 else q, 'solid', GILT)
+        g.tube([(-1.35, 0, 12.7), (-1.35, 0, 11.9)], 0.05, 4, col=BLK)
+        g.ball(-1.35, 0, 11.0, 0.66, 10, 7, 'glow', L_((1.0, 0.55, 0.24), 0.6), sz=1.3, least=(7, 4))
+        g.cyl(-1.35, 0, 11.72, 0.34, 0.34, 0.2, 8, col=BLK)
+        g.cyl(-1.35, 0, 10.08, 0.34, 0.34, 0.2, 8, col=BLK)
+    netpoles(VERM, BLK, None, nobori)
+
+    # strings of paper lanterns slung right across over the roof of the net, the team's and white, petals between
+    g = G()
+    n = 13 if LOW else 17
+    for y0, x1 in ((-37, 41.6), (-19, 42.4), (19, 42.4), (37, 41.6)):
+        P = [(x1 * (2 * k / n - 1), y0, 24.6 - 1.9 * 4 * (k / n) * (1 - k / n)) for k in range(n + 1)]
+        g.tube(P, 0.06, 3, col=BLK)
+        for k in range(1, n):
+            x, y, z = P[k]
+            c = (TB if y0 < 0 else TO) if k % 2 else (1.0, 0.74, 0.5)
+            g.ball(x, y, z - 0.75, 0.46, 9, 6, 'glow', L_(c, 0.66), sz=1.25, least=(7, 4))
+            for zz in (-0.2, -1.42):
+                g.cyl(x, y, z + zz, 0.22, 0.22, 0.12, 7, col=BLK)
+            g.tube([(x, y, z - 1.4), (x, y, z - 1.9)], [0.07, 0.02], 4, col=VERM)
+    mesh('garland', g)
+    put('garland')
 
     # ---- the scoreboards: a great torii over each end, the board hung between its posts, lanterns under the beam
     for nm, tc in (('gate_b', TB), ('gate_o', TO)):
@@ -271,7 +316,7 @@ def sakura():
                 for i in range(n):
                     e = lambda P, Q, u: tuple(P[c] + (Q[c] - P[c]) * u for c in range(3))
                     v = 0.7 + 0.5 * NZ.noise(Vector((i * 1.7 + seed, k * 2.3, s * 5.1))) + 0.12 * (k % 2)
-                    g.poly([e(A[s], A[q], i / n), e(A[s], A[q], (i + 1) / n), e(B[s], B[q], (i + 1) / n), e(B[s], B[q], i / n)], 'solid', tone(blend(GRAN2, GRAN, 0.6) + (0.06,), v))
+                    g.poly([e(A[s], A[q], i / n), e(A[s], A[q], (i + 1) / n), e(B[s], B[q], (i + 1) / n), e(B[s], B[q], i / n)], 'solid', tone(blend(GRAN2, GRAN, 0.6) + (0.07,), v))
         g.poly([(x - w / 2, y - d / 2, z + h), (x + w / 2, y - d / 2, z + h), (x + w / 2, y + d / 2, z + h), (x - w / 2, y + d / 2, z + h)], 'solid', tone(GRAN, 0.9))
     dry(0, 0, -1, 92, 52, CB + 1, 7.0, 1, 40, 7)
     # the wall along its edge, a corner turret at each end, a gatehouse in the middle
@@ -491,7 +536,50 @@ def sakura():
     mesh('far_fuji', g)
     put('far_fuji', 330, -960, 0, 0.3, 1.22)
 
-    # ---- what the game flies itself: a crane, neck out (nose along +y)
+    # ---- what the game flies itself: a great koi, laid out straight (see render/spirits.ts: x runs back from its
+    # nose as a share of its length, y and z are metres out; colour r what it is, b how far out along a fin)
+    g = G()
+    g.whole = True
+    HL = lambda s: 1.5 * HL0(s)
+    HL0 = lambda s: (0.35 + 2.15 * math.sin(math.pi * min(1, s / 0.62) * 0.5) ** 0.8) if s < 0.31 else 0.42 + (2.24 - 0.42) * math.cos(math.pi * 0.5 * min(1, (s - 0.31) / 0.5)) ** 1.15
+    WD = lambda s: HL(s) * (0.86 if s < 0.3 else 0.86 - 0.5 * min(1, (s - 0.3) / 0.5))
+    n, m = (22, 9) if LOW else (40, 16)
+    for i in range(n):
+        for j in range(m):
+            Q, Nn, uu = [], [], []
+            for a, b in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)):
+                s = 0.82 * (a / n) ** 1.25
+                an = b / m * TAU
+                Q.append((s, math.cos(an) * WD(s), math.sin(an) * HL(s) - 0.12 * HL(s)))
+                Nn.append((-0.9 if a == 0 else 0.0, math.cos(an), math.sin(an)))
+                uu.append((s * 27, b / m))
+            g.poly(Q[::-1], 'holo', (0.0, 0, 0, 1), uu[::-1], False, Nn[::-1])
+
+    def fin(P, mu, mv, nr):
+        mu, mv = (max(2, mu // 2), max(2, mv // 2)) if LOW else (mu, mv)
+        for i in range(mu):
+            for j in range(mv):
+                C = ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))
+                g.poly([P(a / mu, b / mv) for a, b in C], 'holo', [(0.7, 0, a / mu, 1) for a, b in C], [(a / mu, b / mv) for a, b in C], False, [nr] * 4)
+    fin(lambda u, v: (0.79 + u * (0.30 * (0.5 + 0.5 * abs(2 * v - 1) ** 0.8)), 0.35 * math.sin(u * 3 + v * 5) * u, (2 * v - 1) * (0.6 + 6.2 * u ** 0.85)), 8, 12, (0, 1, 0))
+    fin(lambda u, v: (0.25 + v * 0.34 + u * (0.07 + 0.05 * v), 0.2 * math.sin(v * 6) * u, HL(0.25 + v * 0.34) * 0.86 + u * 3.6 * (1 - 0.55 * v) * min(1, 0.45 + v * 4)), 5, 12, (0, 1, 0))
+    fin(lambda u, v: (0.6 + v * 0.1 + u * 0.12, 0.15 * u * math.sin(v * 4), -HL(0.6 + v * 0.1) - u * 1.7 * (1 - 0.4 * v)), 4, 5, (0, 1, 0))
+    for s in (-1, 1):
+        fin(lambda u, v: (0.2 + v * 0.055 + u * (0.05 + 0.13 * v), s * (WD(0.21) * 0.88 + u * (6.4 - 2.6 * v)), -1.4 - u * 1.5 - 0.3 * math.sin(v * 5) * u), 6, 7, (0, 0.2 * s, 1))
+        fin(lambda u, v: (0.46 + v * 0.045 + u * (0.04 + 0.08 * v), s * (WD(0.47) * 0.6 + u * (3.3 - 1.2 * v)), -2.6 - u * 1.3), 4, 4, (0, 0.2 * s, 1))
+        for (sx, zz, ln) in ((0.018, -0.55, 0.05), (0.03, -0.75, 0.035)):
+            y0 = s * WD(sx) * 0.75
+            P = [(sx, y0, zz), (sx + ln * 0.3, y0 + s * 0.8, zz - 0.5), (sx + ln, y0 + s * 1.2, zz - 0.8)]
+            for a_, b_ in zip(P, P[1:]):
+                g.poly([a_, b_, (b_[0], b_[1], b_[2] + 0.1), (a_[0], a_[1], a_[2] + 0.16)], 'holo', (0.9, 0, 0, 1), [(0, 0)] * 4, False, [(0, s, 0.3)] * 4)
+        for rr, uu_, off in ((0.36, 0.9, 0.05), (0.23, 0.1, 0.1)):
+            sx = 0.062
+            C = [(sx + math.cos(k / 10 * TAU) * rr / 27, s * (WD(sx) * 0.95 + off), 0.5 + math.sin(k / 10 * TAU) * rr) for k in range(10)]
+            g.poly(C, 'holo', (1.0, 0, 0, 1), [(uu_, 0)] * 10, False, [(0, s, 0.2)] * 10)
+    mesh('koi', g)
+    put('koi', 0, 0, -500)
+
+    # ---- and a crane, neck out (nose along +y)
     g = G()
     g.whole = True
     WH, BK, RD = lin(0xffffff, 0.1), lin(0x15161c, 0.1), lin(0xc8261c, 0.1)

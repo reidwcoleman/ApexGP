@@ -366,15 +366,15 @@ export function lookFor(t: TimeLook, map: MapLook): TimeLook {
   }
   if (map.id === 'jungle') {
     // the same sky through warm wet air: mist in the distance, the light bounced up green off the leaves
-    const mist = mix3(t.fog, t.day > 0.7 ? [0.62, 0.74, 0.66] : t.day > 0.25 ? [0.74, 0.5, 0.36] : [0.035, 0.075, 0.085], 0.6);
+    const mist = mix3(t.fog, t.day > 0.7 ? [0.62, 0.74, 0.66] : t.day > 0.25 ? [0.74, 0.5, 0.36] : [0.03, 0.1, 0.11], 0.6);
     return {
       ...t,
       keyDir: t.id === 'day' ? n3(-0.5, 0.86, 0.42) : t.id === 'morning' ? n3(-0.85, 0.42, 0.4) : t.keyDir,
       keyI: t.keyI * 1.04,
-      hemiGround: mix3(t.hemiGround, t.day > 0.25 ? [0.2, 0.33, 0.1] : [0.06, 0.16, 0.08], 0.6),
+      hemiGround: mix3(t.hemiGround, t.day > 0.25 ? [0.2, 0.33, 0.1] : [0.08, 0.3, 0.2], 0.6),
       fog: mist,
-      fogDensity: t.fogDensity * 1.6,
-      horizon: mix3(t.horizon, mist, 0.45),
+      fogDensity: t.fogDensity * 1.25,
+      horizon: mix3(t.horizon, mist, 0.35),
       cloud: Math.min(1, t.cloud * 1.08),
     };
   }
