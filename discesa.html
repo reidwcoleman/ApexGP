@@ -45,6 +45,13 @@
         <div class="lerr"></div>
       </div>
     </div>
+    <script>
+      // the picture of the place that is about to open
+      try {
+        var at = new URLSearchParams(location.search).get('map') || (JSON.parse(localStorage.getItem('discesa.v1') || '{}').map);
+        if (at === 'desert') { document.getElementById('loading').style.backgroundImage = 'url(/loading/discesa_desert.webp)'; document.querySelector('#loading .lstep').textContent = 'Raking the landings'; }
+      } catch (e) {}
+    </script>
     <script type="module" src="/src/discesa/main.ts"></script>
   </body>
 </html>

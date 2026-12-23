@@ -11,7 +11,7 @@ export class Bot {
     this.want = v;
   }
   drive(b: Bike): Input {
-    const look = 1.6 + b.v * .42 + Math.max(0, b.v - 11) * .42, p = this.t.at(b.s + look), dx = p.x - b.x, dz = p.z - b.z, yaw = Math.atan2(-dx, -dz), e = Math.atan2(Math.sin(yaw - b.yaw), Math.cos(yaw - b.yaw)), L = Math.hypot(dx, dz), a = 2 * Math.sin(e) / Math.max(1, L) * b.v * b.v;
+    const look = 1.6 + b.v * .42 + Math.max(0, b.v - 11) * .85, p = this.t.at(b.s + look), dx = p.x - b.x, dz = p.z - b.z, yaw = Math.atan2(-dx, -dz), e = Math.atan2(Math.sin(yaw - b.yaw), Math.cos(yaw - b.yaw)), L = Math.hypot(dx, dz), a = 2 * Math.sin(e) / Math.max(1, L) * b.v * b.v;
     this.inp.steer = b.air > .1 ? 0 : Math.max(-1, Math.min(1, a / 9.2)); const w = this.want[Math.min(this.t.n - 1, Math.round((b.s + b.v * .24) / this.t.c.step))], over = b.v - w;
     this.inp.pedal = over < .2 ? 1 : 0; this.inp.brake = over > .5 ? Math.min(1, (over - .5) * .7) : 0; this.inp.sprint = over < -2.5 && b.energy > .3; this.inp.hop = false; this.inp.lean = 0; return this.inp;
   }

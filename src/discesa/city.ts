@@ -56,21 +56,25 @@ const DESERT = (hi: boolean) => /* glsl */`
     if (m == 24) { float ly = floor(vT.a * 255. + .5); vec2 ru = vUv / 32.; vec3 c = texture(tA, vec3(ru, ly)).rgb; float l = dot(c, vec3(.33)); alb = mix(c * vT.rgb * 1.75, st * l * 5.2, .5); tn = nor(texture(tN, vec3(ru, ly))); tn.xy *= 1.25; ro = .9; alb = mix(alb, vec3(.42, .215, .115) * (.8 + .4 * n3.g), smoothstep(.72, .95, N.y + (n3.b - .5) * .3) * .55); }
     else {
       own = true; float flat_ = smoothstep(.60, .84, N.y + (n2.b - .5) * .16 + (n3.r - .5) * .10), near = 1. / (1. + dist * .02); vec3 aN2 = abs(N); vec2 cx = vec2(vP.z, vP.y), cz = vec2(vP.x, vP.y); float wx = smoothstep(.35, .65, aN2.x / (aN2.x + aN2.z + 1e-4));
+      vec3 PX = dFdx(vP), PY = dFdy(vP); vec2 gx1 = PX.zy, gx2 = PY.zy, gz1 = PX.xy, gz2 = PY.xy, gy1 = PX.xz, gy2 = PY.xz;      // (slopes taken before the forks, so that each pixel can skip what it does not show)
+#define TX(t, u, s, l, a, b) textureGrad(t, vec3((u) / s, l), a / s, b / s)
       // the walls
       vec3 ca = vec3(0.), cn = vec3(0.); if (flat_ < .995) {
-        ${hi ? `vec3 a1 = texture(tA, vec3(cx / 7.4, 4.)).rgb, a2 = texture(tA, vec3(cz / 7.4, 4.)).rgb, d1 = texture(tA, vec3(cx / 2.1, 5.)).rgb, d2 = texture(tA, vec3(cz / 2.1, 5.)).rgb; vec3 m1 = nor(texture(tN, vec3(cx / 7.4, 4.))), m2 = nor(texture(tN, vec3(cz / 7.4, 4.))), e1 = nor(texture(tN, vec3(cx / 2.1, 5.))), e2 = nor(texture(tN, vec3(cz / 2.1, 5.)));
-        vec3 a = mix(a2, a1, wx), dd = mix(d2, d1, wx); vec2 t1 = mix(m2.xy, m1.xy, wx) * 1.5 + mix(e2.xy, e1.xy, wx) * .8;` : `vec2 cq = wx > .5 ? cx : cz; vec3 a = texture(tA, vec3(cq / 7.4, 4.)).rgb, dd = vec3(.2); vec2 t1 = nor(texture(tN, vec3(cq / 7.4, 4.))).xy * 1.5;`}
+        wx = smoothstep(.42, .58, wx); vec3 a = vec3(0.), dd = vec3(0.); vec2 t1 = vec2(0.);
+        if (wx > .01) { a += wx * TX(tA, cx, 7.4, 4., gx1, gx2).rgb; t1 += wx * nor(TX(tN, cx, 7.4, 4., gx1, gx2)).xy * 1.5; ${hi ? 'dd += wx * TX(tA, cx, 2.1, 5., gx1, gx2).rgb; t1 += wx * nor(TX(tN, cx, 2.1, 5., gx1, gx2)).xy * .8;' : ''} }
+        if (wx < .99) { float w1 = 1. - wx; a += w1 * TX(tA, cz, 7.4, 4., gz1, gz2).rgb; t1 += w1 * nor(TX(tN, cz, 7.4, 4., gz1, gz2)).xy * 1.5; ${hi ? 'dd += w1 * TX(tA, cz, 2.1, 5., gz1, gz2).rgb; t1 += w1 * nor(TX(tN, cz, 2.1, 5., gz1, gz2)).xy * .8;' : ''} }
         float l = dot(a, vec3(.33)) * 6.2, l2 = ${hi ? 'dot(dd, vec3(.33)) * 5.6' : '1.'}; ca = mix(st * l, a * vec3(2.2, 1.9, 1.9), .34) * mix(1., l2, .55); float vs = texture(tNoise, vec2((vP.x + vP.z) * .045, vP.y * .006)).g; ca *= mix(1., .52, smoothstep(.55, .78, vs) * .8);      // (dark streaks where the water runs down)
         cn = vec3(0., t1.y, 0.) + mix(vec3(t1.x, 0., 0.), vec3(0., 0., t1.x), wx); }
       // the ground
-      vec3 s0 = texture(tA, vec3(vP.xz / 2.3, 0.)).rgb, g0 = texture(tA, vec3(vP.xz / 1.9, 2.)).rgb; vec4 sn = texture(tN, vec3(vP.xz / 2.3, 0.)), gn = texture(tN, vec3(vP.xz / 1.9, 2.)); float gr = smoothstep(.40, .62, n2.r * .6 + n3.b * .4), sl = smoothstep(.985, .93, N.y);
-      vec3 ga = mix(s0 * vec3(1.95, 1.68, 1.5), g0 * vec3(1.68, 1.55, 1.48), gr); vec2 gt = mix(nor(sn).xy, nor(gn).xy * 1.2, gr); ga = mix(ga, st * dot(ga, vec3(.33)) * 4.4, .34);
-      float sk_ = smoothstep(.50, .66, n1.b * .5 + n2.a * .3 + sl * .35); if (sk_ > .01) { vec3 r0 = texture(tA, vec3(vP.xz / 4.3, 3.)).rgb; vec3 rn = nor(texture(tN, vec3(vP.xz / 4.3, 3.))); ga = mix(ga, st * dot(r0, vec3(.33)) * 2.6, sk_ * .85); gt = mix(gt, rn.xy * 1.3, sk_); }      // bare slickrock
+      vec3 ga = vec3(0.); vec2 gt = vec2(0.); if (flat_ > .005) { vec2 w = vP.xz; vec3 s0 = TX(tA, w, 2.3, 0., gy1, gy2).rgb, g0 = TX(tA, w, 1.9, 2., gy1, gy2).rgb; vec4 sn = TX(tN, w, 2.3, 0., gy1, gy2), gn = TX(tN, w, 1.9, 2., gy1, gy2); float gr = smoothstep(.40, .62, n2.r * .6 + n3.b * .4), sl = smoothstep(.985, .93, N.y);
+      ga = mix(s0 * vec3(1.95, 1.68, 1.5), g0 * vec3(1.68, 1.55, 1.48), gr); gt = mix(nor(sn).xy, nor(gn).xy * 1.2, gr); ga = mix(ga, st * dot(ga, vec3(.33)) * 4.4, .34);
+      float sk_ = smoothstep(.50, .66, n1.b * .5 + n2.a * .3 + sl * .35); if (sk_ > .01) { vec3 r0 = TX(tA, w, 4.3, 3., gy1, gy2).rgb; vec3 rn = nor(TX(tN, w, 4.3, 3., gy1, gy2)); ga = mix(ga, st * dot(r0, vec3(.33)) * 2.6, sk_ * .85); gt = mix(gt, rn.xy * 1.3, sk_); }      // bare slickrock
       ga = mix(ga, vec3(.17, .165, .085), smoothstep(.46, .68, n1.g * .55 + n2.r * .45) * .5 * smoothstep(45., 260., dist) * (1. - sk_ * .6));      // scrub, from far off
       { float sp_ = texture(tNoise, vP.xz * .19).b * .6 + texture(tNoise, vP.xz * .47 + .3).a * .4; ga = mix(ga, vec3(.105, .11, .058), smoothstep(.60, .68, sp_ + (n1.g - .5) * .22) * smoothstep(60., 170., dist) * .75 * (1. - sk_ * .7)); }
       float tr = smoothstep(.36, .86, vT.a + (n3.g - .5) * .3) * step(.25, vT.a); if (tr > .01) {      // the trail: fine dust over hard earth, cut by tyres
-        vec3 t0 = texture(tA, vec3(vP.xz / 1.7, 1.)).rgb; vec2 tq = nor(texture(tN, vec3(vP.xz / 1.7, 1.))).xy; vec3 ta = mix(t0 * vec3(2.5, 2.5, 2.35), vec3(.50, .285, .165), .45) * (.84 + .3 * n3.r); float s = vUv.y, d = vUv.x, wob = (texture(tNoise, vec2(.2, s * .031)).g - .5) * 1.5, w2 = (texture(tNoise, vec2(.6, s * .023)).b - .5) * 2.1, w3 = (texture(tNoise, vec2(.8, s * .017)).a - .5) * 1.7;
+        vec3 t0 = TX(tA, w, 1.7, 1., gy1, gy2).rgb; vec2 tq = nor(TX(tN, w, 1.7, 1., gy1, gy2)).xy; vec3 ta = mix(t0 * vec3(2.5, 2.5, 2.35), vec3(.50, .285, .165), .45) * (.84 + .3 * n3.r); float s = vUv.y, d = vUv.x, wob = (texture(tNoise, vec2(.2, s * .031)).g - .5) * 1.5, w2 = (texture(tNoise, vec2(.6, s * .023)).b - .5) * 2.1, w3 = (texture(tNoise, vec2(.8, s * .017)).a - .5) * 1.7;
         vec3 q1 = vec3(d - wob, d - w2, d - w3) / .034, cut = exp(-q1 * q1); float ru2 = max(cut.x, max(cut.y * .8, cut.z * .6)) * near, knob = smoothstep(.25, .6, abs(fract(s * 21. + abs(d - wob) * 9.) - .5) * 2.); ta *= 1. - ru2 * (.16 + .20 * knob); vec3 al = vec3(uv.x); ga = mix(ga, ta, tr * .92); gt = mix(gt, tq * .8 + vec2(0.), tr); gt.x += ru2 * (q1.x * cut.x + q1.y * cut.y) * -.10 * tr; }
+      }
       vec3 gn3 = vec3(gt.x, 0., gt.y); alb = mix(ca, ga, flat_) * vT.rgb; wn = normalize(N + mix(cn, gn3, flat_) * (.35 + .65 * near)); ro = .93; float cr = smoothstep(.56, .70, texture(tNoise, vP.xz * .11).a) * flat_; alb *= 1. - .16 * cr;
     }
   }`;

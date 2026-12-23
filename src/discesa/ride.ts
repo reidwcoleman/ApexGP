@@ -57,7 +57,7 @@ export class Ride {
   /** the computer on the bars: speed, time, how far to go */
   private g2: CanvasRenderingContext2D | null = null; private said = '';
   screen(v: number, t: string, km: number, hill: number) {
-    if (!this.g2) { const c = document.createElement('canvas'); c.width = 192; c.height = 288; this.g2 = c.getContext('2d')!; const x = new THREE.CanvasTexture(c); x.colorSpace = THREE.NoColorSpace; x.anisotropy = 4; this.u.tScr.value = x; }
+    if (!this.g2) { const c = document.createElement('canvas'); c.width = 192; c.height = 288; this.g2 = c.getContext('2d', { willReadFrequently: true })!; const x = new THREE.CanvasTexture(c); x.colorSpace = THREE.NoColorSpace; x.anisotropy = 4; this.u.tScr.value = x; }
     const s = Math.round(v), k = `${s}${t}`; if (k === this.said) return; this.said = k; const g = this.g2; g.fillStyle = '#aebfae'; g.fillRect(0, 0, 192, 288); g.fillStyle = '#10181a'; g.textAlign = 'center'; g.font = '700 118px "Barlow Condensed", sans-serif'; g.fillText(String(s), 96, 104); g.font = '600 24px "Barlow Condensed", sans-serif'; g.fillText('km/h', 96, 132); g.fillRect(12, 146, 168, 3); g.font = '600 46px "Barlow Condensed", sans-serif'; g.fillText(t, 96, 194); g.fillRect(12, 208, 168, 2); g.font = '600 34px "Barlow Condensed", sans-serif'; g.textAlign = 'left'; g.fillText(`${km.toFixed(2)} km`, 14, 246); g.fillStyle = '#5f7466'; g.fillRect(14, 262, 164, 12); g.fillStyle = '#10181a'; g.fillRect(14, 262, 164 * Math.max(0, Math.min(1, hill)), 12); (this.u.tScr.value as THREE.CanvasTexture).needsUpdate = true;
   }
   /** what the paint and the metal mirror: the street itself, one side of a small cube each frame */

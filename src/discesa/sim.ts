@@ -53,7 +53,7 @@ export class Bike {
     const q = [{ w: F, off: FRONT - .438 * F.hub, dn: HUB - .899 * F.hub, af: -.438, au: .899, k: FORK, rx: 0, ry: 0, c: 0, n: 0, X: 0 }, { w: B, off: -REAR - .06 * B.hub, dn: HUB - .998 * B.hub, af: -.06, au: .998, k: SHOCK, rx: 0, ry: 0, c: 0, n: 0, X: 0 }];
     let hit = 0; for (const p of q) { p.rx = p.off * cp + p.dn * sp; p.ry = p.off * sp - p.dn * cp; p.c = this.meet(p.w, p.rx, p.ry, p.off, fx, fz); if (p.c > (this.air > .1 && Math.abs(p.w.nx) > .5 ? .10 : .24)) hit = Math.max(hit, p.c); }
     if (hit && this.lift <= 0) {       // the wheel has run into an edge instead of over it
-      if (hit < .98 && speed > 1.5) { this.y += hit - .06; this.ry += hit * .6; const k = 1 - hit * .42; this.vx *= k; this.vz *= k; this.vy = Math.max(this.vy, .4); this.pr *= .3; this.lift = .1; for (const w of [F, B]) { w.vh = this.vy; w.t = 0; } this.say({ t: 'bottom', v: 5 }, .1); this.say({ t: 'land', v: 5 }, .1); return; }
+      if ((hit < .98 || this.air < .03) && speed > 1.5) { hit = Math.min(hit, .98); this.y += hit - .06; this.ry += hit * .6; const k = 1 - hit * .42; this.vx *= k; this.vz *= k; this.vy = Math.max(this.vy, .4); this.pr *= .3; this.lift = .1; for (const w of [F, B]) { w.vh = this.vy; w.t = 0; } this.say({ t: 'bottom', v: 5 }, .1); this.say({ t: 'land', v: 5 }, .1); return; }
       if (speed > 3) return this.crash('case', speed); this.x -= fx * .06; this.z -= fz * .06; this.vx *= .2; this.vz *= .2; this.y += .02;
     } this.lift -= dt;
     let nTot = 0, mu = 0, drag = 0, n0 = 0;
@@ -73,7 +73,7 @@ export class Bike {
     if (popping) { this.pop -= dt; this.leg += (.21 * this.pow - this.leg) * Math.min(1, dt * 26); } else if (tuck) { this.pop -= dt; if (ground && this.pop < .2) this.pop = 0; this.leg += (-.14 * this.pow - this.leg) * Math.min(1, dt * 20); } else if (!inp.hop || !ground) this.leg += ((ground ? 0 : this.togo > .42 ? -.13 : .06) - this.leg) * Math.min(1, dt * (ground ? 5 : this.togo > .42 ? 4 : 8));      // (in the air the bike is drawn up under the body; just before the ground, legs and arms reach out for it)
     // (stopping throws the weight on to the front wheel, driving on to the back; hips go back or forward against it, but a moment late)
     // Everything the rider does goes along the bike or square to it: legs carry, arms and hips only steady.
-    this.acc += (clamp(this.acc0, -14, 10) - this.acc) * Math.min(1, dt * 9); this.heave += (clamp(this.up0, 4, 40) - this.heave) * Math.min(1, dt * 9); this.shift += (clamp(LEG * this.acc / this.heave, -.38, .20) - this.shift) * Math.min(1, dt * 11);
+    this.acc += (clamp(this.acc0, -14, 10) - this.acc) * Math.min(1, dt * 9); this.heave += (clamp(this.up0, 4, 40) - this.heave) * Math.min(1, dt * 9); this.shift += (clamp(LEG * this.acc / this.heave, -.48, .20) - this.shift) * Math.min(1, dt * 11);
     const dy = this.ry - this.y, ry_ = this.rv - this.vy, ha = this.rd * cp + dy * sp, hh = dy * cp - this.rd * sp, va = this.rdv * cp + ry_ * sp + this.pr * hh, vh_ = ry_ * cp - this.rdv * sp - this.pr * ha, level = q[0].c > -.05 && q[1].c > -.05, tilt = level ? Math.atan2(q[0].ry + q[0].c - q[1].ry - q[1].c, q[0].rx - q[1].rx) : Math.atan2(this.vy, Math.max(2, speed)), sway = ground && !popping && !tuck ? 1 : 0; this.roll += ((level && this.flat ? clamp((tilt - this.tilt) / dt, -5, 5) : level ? this.roll : clamp(this.roll, -.5, .5)) - this.roll) * Math.min(1, dt * 30); this.tilt = tilt; this.flat = level; const nose = clamp(tilt - this.pitch, -.6, .6), want_ = -.075 + this.shift - sway * clamp(nose * .9 + (this.roll - this.pr) * .10, -.28, .28) - (popping ? .10 * this.pow : 0) + (tuck ? .08 * this.pow : 0);
     let fL = (popping ? 8800 : tuck ? 8200 : 6200) * (LEG + this.leg - hh) + MR * G * cp * (popping ? 1.1 : ground ? 1 : 0) - (popping ? 560 : vh_ < 0 ? 860 : 700) * vh_;
     fL = clamp(fL, ground && !popping && !tuck ? -180 : -1300, F.on === B.on || popping ? 5900 : 1500); if (hh < .24) fL += (.24 - hh) * 26000 - Math.min(0, vh_) * 500;
@@ -89,7 +89,7 @@ export class Bike {
     if (H > 0 && ground) {
       // (with help on, a key held right down asks for what the way ahead needs and a bit over, not for everything there is; hands off, the bike runs on along the trail)
       if (!slide && Math.abs(this.steer) > .3) { const p = T.at(this.s + 1.6 + speed * .34), px = p.x - this.x, pz = p.z - this.z, e = turn(Math.atan2(-px, -pz) - this.yaw), need = 2 * Math.sin(e) / Math.max(1, Math.hypot(px, pz)) * speed * speed, lim = 5.2 + Math.max(0, need * Math.sign(this.steer)) * 1.2; ask = clamp(ask, -lim, lim); }
-      if (speed > 2) { const a = T.at(this.s + 1 + speed * .16), e = turn(a.yaw - this.yaw), k = Math.max(0, 1 - Math.abs(this.steer) * 2); if (Math.abs(e) < .7) ask += clamp(e * 2.7 * speed, -6, 6) * k * H; }
+      if (speed > 2) { const a = T.at(this.s + 1 + speed * .16), e = turn(a.yaw - this.yaw), k = Math.max(0, 1 - Math.abs(this.steer) * 2); if (Math.abs(e) < .7) ask += clamp(e * 2.7 * Math.min(speed, 9 + (speed - 9) * .25) - this.yr * Math.max(0, speed - 9) * .35, -6, 6) * k * H; }
     }
     ask = clamp(ask, -16.5, 16.5);
     // to turn, a bike must first fall that way: the rider turns the bars a touch the wrong way, then catches it (hips help it along)

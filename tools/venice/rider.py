@@ -31,7 +31,7 @@ d.rectangle([0, 1130, W, N], fill=TE); Y, X = np.mgrid[0:N, 0:W]
 for j in range(34):          # one colour breaks up into the other
     for i in range(33): q = 1 - j / 34; s = 15 * q; x = i * 32 + (16 if j % 2 else 0); y = 1130 - j * 15; d.polygon([(x - s, y), (x, y - s), (x + s, y), (x, y + s)], fill=TE)
 for a, b, col in ((470, 512, CR), (530, 544, CO)): d.rectangle([0, a, W, b], fill=col)
-tx = Image.new('RGBA', (1500, 260), (0, 0, 0, 0)); ImageDraw.Draw(tx).text((20, 10), 'SERENISSIMA', font=f_(210), fill=(*CR, 255)); tx = tx.crop(tx.getbbox())
+tx = Image.new('RGBA', (1500, 260), (0, 0, 0, 0)); ImageDraw.Draw(tx).text((20, 10), 'SERENISSIMA', font=f_(210), fill=(64, 138, 142, 255)); tx = tx.crop(tx.getbbox())
 for x in (256, 768): q = tx.resize((400, 74)).rotate(90, expand=True); J.paste(q, (x - 37, 1390), q)
 sm = Image.new('RGBA', (900, 200), (0, 0, 0, 0)); ImageDraw.Draw(sm).text((10, 10), 'DISCESA', font=f_(150), fill=(*CR, 255)); sm = sm.crop(sm.getbbox()).resize((420, 96))
 for x in (46, 558): J.paste(sm.resize((300, 66)), (x + 60, 572), sm.resize((300, 66)))
