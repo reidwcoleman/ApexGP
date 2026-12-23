@@ -32,7 +32,7 @@ const CAPS: Cap[][] = [
   [[0, -0.06, 0, 0, -0.36, 0, 0.082]], [[0, -0.02, 0, 0, -0.38, -0.02, 0.055], [0, -0.475, -0.03, 0, -0.485, 0.1, 0.042]],
 ];
 export { CAPS };
-const q1 = new Float64Array(4), q2 = new Float64Array(4), v1 = new Float64Array(3), v2 = new Float64Array(3);
+const q3 = new Float64Array(4), vj = { x: 0, y: 0, z: 0 }, q1 = new Float64Array(4), q2 = new Float64Array(4), v1 = new Float64Array(3), v2 = new Float64Array(3);
 /** another body's part held by a hand (or two arms round a waist) */
 export interface Grip { by: Rag; hand: number; to: Rag; part: number; lx: number; ly: number; lz: number; ax: number; ay: number; az: number; max: number; t: number; strain: number }
 export class Rag {
@@ -41,7 +41,7 @@ export class Rag {
   tP = new Float32Array(NB * 3); tG = new Float32Array(NB * 4);
   tone = 1; support = 1; upright = 1; vx = 0; vz = 0; drive = 1; hipT = 0.9; hipY = 0.9; tilt = 0; cm = new Float64Array(3); cv = new Float64Array(3); feetUnder = 1; t = 0; held = 0; arms = 1; low = 0; I: number[] = [];
   /** each foot: where it is on the grass and how much it can carry; how far outside them his weight is */
-  foot = new Float64Array(6); over = 0; /** where each planted foot is, and whether it is */ pin = new Float64Array(6); limp = false;
+  foot = new Float64Array(6); over = 0; /** where each planted foot is, and whether it is */ pin = new Float64Array(6); limp = false; J = new Float64Array(NP * 3); K = new Float64Array(NP * 3); /** each part's middle */ com = new Float64Array(NP * 3);
   /** a new pose to be moved to during the next step */
   go = false;
   /** heights of knees, elbows, hips, chest and head off the grass, least of them */
@@ -97,7 +97,7 @@ export class Bodies {
   /** back to following (the caller takes the pose with `pose` first) */
   settle(r: Rag) { if (r.mode !== 2) return; this.slots[r.slot] = null; r.slot = -1; r.mode = 0; for (const b of r.b) { b.setLinvel({ x: 0, y: 0, z: 0 }, false); b.setAngvel({ x: 0, y: 0, z: 0 }, false); b.setEnabled(false); } this.grips = this.grips.filter((g) => g.by !== r && g.to !== r); }
   read(r: Rag) {
-    let m = 0; r.cm.fill(0); r.cv.fill(0); for (let p = 0; p < NP; p++) { const b = r.b[p], t = b.translation(), q = b.rotation(), v = b.linvel(), w = b.angvel(), o = p * 3; r.pos[o] = t.x; r.pos[o + 1] = t.y; r.pos[o + 2] = t.z; r.rot[p * 4] = q.x; r.rot[p * 4 + 1] = q.y; r.rot[p * 4 + 2] = q.z; r.rot[p * 4 + 3] = q.w; r.lin[o] = v.x; r.lin[o + 1] = v.y; r.lin[o + 2] = v.z; r.ang[o] = w.x; r.ang[o + 1] = w.y; r.ang[o + 2] = w.z; const c = b.worldCom(), M = MASS[p]; m += M; r.cm[0] += c.x * M; r.cm[1] += c.y * M; r.cm[2] += c.z * M; r.cv[0] += v.x * M; r.cv[1] += v.y * M; r.cv[2] += v.z * M; }
+    let m = 0; r.cm.fill(0); r.cv.fill(0); for (let p = 0; p < NP; p++) { const b = r.b[p], t = b.translation(), q = b.rotation(), v = b.linvel(), w = b.angvel(), o = p * 3; r.pos[o] = t.x; r.pos[o + 1] = t.y; r.pos[o + 2] = t.z; r.rot[p * 4] = q.x; r.rot[p * 4 + 1] = q.y; r.rot[p * 4 + 2] = q.z; r.rot[p * 4 + 3] = q.w; r.lin[o] = v.x; r.lin[o + 1] = v.y; r.lin[o + 2] = v.z; r.ang[o] = w.x; r.ang[o + 1] = w.y; r.ang[o + 2] = w.z; const c = b.worldCom(), M = MASS[p]; r.com[o] = c.x; r.com[o + 1] = c.y; r.com[o + 2] = c.z; m += M; r.cm[0] += c.x * M; r.cm[1] += c.y * M; r.cm[2] += c.z * M; r.cv[0] += v.x * M; r.cv[1] += v.y * M; r.cv[2] += v.z * M; }
     for (let k = 0; k < 3; k++) { r.cm[k] /= m; r.cv[k] /= m; }
   }
   grab(by: Rag, hand: number, to: Rag, part: number, x: number, y: number, z: number, max: number) {
@@ -119,23 +119,25 @@ export class Bodies {
     for (const r of dyn) { r.t += dt; this.touch(r); }
   }
   private muscles(r: Rag, h: number) {
+    // everything is added up here and handed over once per part: each call into the engine costs more than the sums do
+    const J = r.J, K = r.K, com = r.com; J.fill(0); K.fill(0); const push = (p: number, x: number, y: number, z: number) => { p *= 3; J[p] += x; J[p + 1] += y; J[p + 2] += z; }, turn = (p: number, x: number, y: number, z: number) => { p *= 3; K[p] += x; K[p + 1] += y; K[p + 2] += z; };
     const b = r.b, { rot, ang, tG, pos } = r, m = r.mass, k100 = (m / 100) * r.str;
     for (let p = 1; p < NP; p++) {
       const u = UP[p], arm = p >= 3 && p <= 6, tn = r.tone * (arm ? r.arms : 1); // the turn from where the joint is to where the movement wants it, in the world
-      qimul(q1, 0, tG, PB[u] * 4, tG, PB[p] * 4); qmul(q2, 0, rot, u * 4, q1, 0); q1[0] = -rot[p * 4]; q1[1] = -rot[p * 4 + 1]; q1[2] = -rot[p * 4 + 2]; q1[3] = rot[p * 4 + 3]; const e = new Float64Array(4); qmul(e, 0, q2, 0, q1, 0); qlog(v1, 0, e, 0);
+      qimul(q1, 0, tG, PB[u] * 4, tG, PB[p] * 4); qmul(q2, 0, rot, u * 4, q1, 0); q1[0] = -rot[p * 4]; q1[1] = -rot[p * 4 + 1]; q1[2] = -rot[p * 4 + 2]; q1[3] = rot[p * 4 + 3]; const e = q3; qmul(e, 0, q2, 0, q1, 0); qlog(v1, 0, e, 0);
       const I = r.I[p], g = GAIN[p] * (0.35 + 0.65 * tn), T = TORQUE[p] * k100 * (0.07 + 0.93 * tn) * h, o = p * 3, uo = u * 3; let jx = I * (v1[0] * g - (ang[o] - ang[uo])) * 0.55, jy = I * (v1[1] * g - (ang[o + 1] - ang[uo + 1])) * 0.55, jz = I * (v1[2] * g - (ang[o + 2] - ang[uo + 2])) * 0.55; const l = Math.hypot(jx, jy, jz); if (l > T) { jx *= T / l; jy *= T / l; jz *= T / l; }
       // ligaments: past the joint's reach it's pushed back whatever the muscles do
       qimul(q1, 0, rot, u * 4, rot, p * 4); qlog(v2, 0, q1, 0); const a = Math.hypot(v2[0], v2[1], v2[2]); let over = a - LIMIT[p];
       if (p === 8 || p === 10) { const back = -0.06 - v2[0]; if (back > 0) { qrot(v2, 0, rot, u * 4, 1, 0, 0); const c = clamp(I * back * 22, 0, 9); jx += v2[0] * c; jy += v2[1] * c; jz += v2[2] * c; over = 0; } }
       if (over > 0 && a > 1e-3) { qrot(v2, 0, rot, u * 4, v2[0] / a, v2[1] / a, v2[2] / a); const wr = (ang[o] - ang[uo]) * v2[0] + (ang[o + 1] - ang[uo + 1]) * v2[1] + (ang[o + 2] - ang[uo + 2]) * v2[2], c = Math.min(I * (over * 26 + Math.max(0, wr) * 0.8), 14); jx -= v2[0] * c; jy -= v2[1] * c; jz -= v2[2] * c; }
-      b[p].applyTorqueImpulse({ x: jx, y: jy, z: jz }, true); b[u].applyTorqueImpulse({ x: -jx, y: -jy, z: -jz }, true);
+      turn(p, jx, jy, jz); turn(u, -jx, -jy, -jz);
     }
     // the turning his trunk wants, to stay as the movement has it
     qrot(v1, 0, rot, 4, 0, 1, 0); qrot(v2, 0, rot, 0, 0, 1, 0); const up = clamp(v1[1] * 0.6 + v2[1] * 0.4, -1, 1); r.tilt = Math.acos(up); r.hipY = pos[1]; const cm = r.cm; let tx = 0, ty = 0, tz = 0;
     // the feet: only what's on the grass can push, and a leg folded right up can't push much
     let c0 = 0, c1 = 0; for (let k = 0; k < 2; k++) { const s = 8 + k * 2, o = s * 3; qrot(v1, 0, rot, s * 4, 0, -0.48 * r.sc, 0.035 * r.sc); const x = pos[o] + v1[0], y = pos[o + 1] + v1[1], z = pos[o + 2] + v1[2], c = clamp((0.125 - y + 0.042 * r.sc) / 0.06, 0, 1) * clamp((Math.hypot(pos[0] - x, pos[1] - y, pos[2] - z) / r.sc - 0.46) / 0.2, 0, 1); r.foot[k * 3] = x; r.foot[k * 3 + 1] = z; r.foot[k * 3 + 2] = c; if (k) c1 = c; else c0 = c; }
     const reach = clamp((pos[1] / r.sc - 0.4) / 0.22, 0, 1), can = r.support * reach * Math.min(1, c0 + c1) * clamp((1.35 - r.tilt) / 0.4, 0, 1); r.feetUnder = can;
-    if (r.upright > 0.01) for (let p = 0; p < 2; p++) { const k = PB[p]; q1[0] = -rot[p * 4]; q1[1] = -rot[p * 4 + 1]; q1[2] = -rot[p * 4 + 2]; q1[3] = rot[p * 4 + 3]; const e = new Float64Array(4); qmul(e, 0, tG, k * 4, q1, 0); qlog(v1, 0, e, 0); const I = 2.2 * k100, T = 260 * k100 * r.upright * h, o = p * 3; let x = I * (v1[0] * 9 - ang[o]) * 0.4, y = I * (v1[1] * 9 - ang[o + 1]) * 0.4, z = I * (v1[2] * 9 - ang[o + 2]) * 0.4; const l = Math.hypot(x, y, z); if (l > T) { x *= T / l; y *= T / l; z *= T / l; } b[p].applyTorqueImpulse({ x, y, z }, true); tx += x / h; ty += y / h; tz += z / h; }
+    if (r.upright > 0.01) for (let p = 0; p < 2; p++) { const k = PB[p]; q1[0] = -rot[p * 4]; q1[1] = -rot[p * 4 + 1]; q1[2] = -rot[p * 4 + 2]; q1[3] = rot[p * 4 + 3]; const e = q3; qmul(e, 0, tG, k * 4, q1, 0); qlog(v1, 0, e, 0); const I = 2.2 * k100, T = 260 * k100 * r.upright * h, o = p * 3; let x = I * (v1[0] * 9 - ang[o]) * 0.4, y = I * (v1[1] * 9 - ang[o + 1]) * 0.4, z = I * (v1[2] * 9 - ang[o + 2]) * 0.4; const l = Math.hypot(x, y, z); if (l > T) { x *= T / l; y *= T / l; z *= T / l; } turn(p, x, y, z); tx += x / h; ty += y / h; tz += z / h; }
     let mx = 0, my = 0, mz = 0;
     if (can > 0.01) {
       const vy = r.lin[1] * 0.5 + r.lin[4] * 0.5, fy = clamp(m * (9.81 + (r.hipT + 0.02 - pos[1]) * 200 - vy * 14), 0, m * 34 * Math.min(1, 0.7 + 0.3 * (c0 + c1))) * can; let fx = (r.vx - r.cv[0]) * 7 * m, fz = (r.vz - r.cv[2]) * 7 * m; const am = Math.hypot(fx, fz), lim = Math.min(8.8 * r.drive * r.str * m * can, fy * 1.12 * this.mu); if (am > lim) { fx *= lim / am; fz *= lim / am; }
@@ -145,7 +147,7 @@ export class Bodies {
       const rx = px - cm[0], rz = pz - cm[2]; mx = -H * fz - rz * fy; mz = rx * fy + H * fx;
       // what the foot can't do, leaning on it does: the push swings toward his weight, as far as the cleats hold
       { const k = 1.05 * r.upright; let gx = fx + ((tz * want - mz) / H) * k, gz = fz - ((tx * want - mx) / H) * k; const l = Math.hypot(gx, gz), L = Math.min(fy * 1.12 * this.mu, 11 * m * can * r.str); if (l > L) { gx *= L / l; gz *= L / l; } fx = gx; fz = gz; mx = -H * fz - rz * fy; mz = rx * fy + H * fx; }
-      b[0].applyImpulse({ x: fx * h * 0.6, y: fy * h * 0.62, z: fz * h * 0.6 }, true); b[1].applyImpulse({ x: fx * h * 0.4, y: fy * h * 0.38, z: fz * h * 0.4 }, true);
+      push(0, fx * h * 0.6, fy * h * 0.62, fz * h * 0.6); push(1, fx * h * 0.4, fy * h * 0.38, fz * h * 0.4);
       my = clamp(ty, -0.12 * fy, 0.12 * fy); const cap = 420 * k100, ml = Math.hypot(mx, mz); if (ml > cap) { mx *= cap / ml; mz *= cap / ml; }
     } else r.over = 0;
     // each foot goes where the step wants it; once it's down with weight on it, it stays there until the step lifts it
@@ -153,11 +155,12 @@ export class Bodies {
       const s = 8 + k * 2, o = s * 3, q = PB[s], tk = k * 3, c = k ? c1 : c0; qrot(v1, 0, tG, q * 4, 0, -0.48 * r.sc, 0.035 * r.sc); const wx = r.tP[q * 3] + v1[0], wy = r.tP[q * 3 + 1] + v1[1], wz = r.tP[q * 3 + 2] + v1[2]; qrot(v2, 0, rot, s * 4, 0, -0.48 * r.sc, 0.035 * r.sc); const x = pos[o] + v2[0], y = pos[o + 1] + v2[1], z = pos[o + 2] + v2[2]; const ux = r.lin[o] + ang[o + 1] * v2[2] - ang[o + 2] * v2[1], uy = r.lin[o + 1] + ang[o + 2] * v2[0] - ang[o] * v2[2], uz = r.lin[o + 2] + ang[o] * v2[1] - ang[o + 1] * v2[0];
       const low = wy < 0.095 * r.sc, d = Math.hypot(wx - r.pin[tk], wz - r.pin[tk + 1]); if (r.pin[tk + 2]) { if (!low || d > 0.42 * r.sc || c < 0.05) r.pin[tk + 2] = 0; } else if (low && c > 0.5 && Math.hypot(wx - x, wz - z) < 0.2) { r.pin[tk] = x; r.pin[tk + 1] = z; r.pin[tk + 2] = 1; }
       const down = r.pin[tk + 2] > 0, gx = down ? r.pin[tk] : wx, gz = down ? r.pin[tk + 1] : wz, bv = down ? 0 : 1, M = 9 * k100 * (0.25 + 0.75 * r.support); let Fx = M * ((gx - x) * 1100 + (r.cv[0] * bv - ux) * 52), Fy = M * ((wy - y) * 1100 + (r.cv[1] - uy) * 52), Fz = M * ((gz - z) * 1100 + (r.cv[2] * bv - uz) * 52); const l = Math.hypot(Fx, Fy, Fz), cap = 950 * k100 * r.support; if (l > cap) { Fx *= cap / l; Fy *= cap / l; Fz *= cap / l; }
-      b[s].applyImpulseAtPoint({ x: Fx * h, y: Fy * h, z: Fz * h }, { x, y, z }, true); if (!down) b[0].applyImpulse({ x: -Fx * h, y: -Fy * h, z: -Fz * h }, true); else b[0].applyImpulse({ x: 0, y: -Fy * h, z: 0 }, true);
+      push(s, Fx * h, Fy * h, Fz * h); { const ax = x - com[o], ay = y - com[o + 1], az = z - com[o + 2]; turn(s, (ay * Fz - az * Fy) * h, (az * Fx - ax * Fz) * h, (ax * Fy - ay * Fx) * h); } if (!down) push(0, -Fx * h, -Fy * h, -Fz * h); else push(0, 0, -Fy * h, 0);
     }
     // whatever's left over turns the whole man about his middle: that's how he topples, and in the air nothing turns him at all
     mx -= tx; my -= ty; mz -= tz; const lw = [1, 1, 1, 1, 1, 1, 1, 1 - can * c0, 1 - can * c0, 1 - can * c1, 1 - can * c1]; let Ih = 1.2, Iy = 0.5; for (let p = 0; p < NP; p++) { const o = p * 3, x = pos[o] - cm[0], y = pos[o + 1] - cm[1], z = pos[o + 2] - cm[2], w = MASS[p] * m * lw[p]; Ih += w * (y * y + 0.5 * (x * x + z * z)); Iy += w * (x * x + z * z); } const wx = (mx / Ih) * h, wy = (my / Math.max(Iy, 1.5)) * h, wz = (mz / Ih) * h;
-    if (Math.abs(wx) + Math.abs(wy) + Math.abs(wz) > 1e-5) for (let p = 0; p < NP; p++) { const o = p * 3, x = pos[o] - cm[0], y = pos[o + 1] - cm[1], z = pos[o + 2] - cm[2], w = MASS[p] * m * lw[p]; b[p].applyImpulse({ x: (wy * z - wz * y) * w, y: (wz * x - wx * z) * w, z: (wx * y - wy * x) * w }, true); }
+    if (Math.abs(wx) + Math.abs(wy) + Math.abs(wz) > 1e-5) for (let p = 0; p < NP; p++) { const o = p * 3, x = pos[o] - cm[0], y = pos[o + 1] - cm[1], z = pos[o + 2] - cm[2], w = MASS[p] * m * lw[p]; push(p, (wy * z - wz * y) * w, (wz * x - wx * z) * w, (wx * y - wy * x) * w); }
+    for (let p = 0; p < NP; p++) { const o = p * 3; if (J[o] || J[o + 1] || J[o + 2]) { vj.x = J[o]; vj.y = J[o + 1]; vj.z = J[o + 2]; b[p].applyImpulse(vj, true); } if (K[o] || K[o + 1] || K[o + 2]) { vj.x = K[o]; vj.y = K[o + 1]; vj.z = K[o + 2]; b[p].applyTorqueImpulse(vj, true); } }
   }
   private hold(h: number) {
     for (const r of this.rags) r.held = 0;

@@ -4,12 +4,13 @@ import bpy,bmesh,os,sys,json,struct,gzip,numpy as np
 from mathutils import Vector; from mathutils.bvhtree import BVHTree
 OUT=os.path.dirname(os.path.abspath(__file__)).rsplit('/blender',1)[0]+'/public/hardcount/'; TMP=os.path.expanduser('~/ApexGP/assets-src/hardcount/'); C=bpy.context; S=C.scene; col=S.collection
 body=bpy.data.objects['SuperHero_Male']; hi=[o for o in bpy.data.objects if 'part' in o.keys()]; TRI=dict(jersey=4200,pants=2300,sock=520,shoe=900,skin=2300,glove=1700,helmet=2700,mask=1500,strap=260,visor=64,sole=420,under=180,belt=300,cap=420,skull=420,eyes=200)
+PART=dict(jersey=0,pants=1,sock=2,shoe=3,skin=4,glove=5,helmet=6,mask=7,strap=8,visor=9,sole=10,under=11,belt=12,cap=13,skull=14,eyes=15); NAMES=[PART[n] for n in TRI]
 for o in list(bpy.data.objects):
     if o.type in('LIGHT','CAMERA'): bpy.data.objects.remove(o)
 def act(o): bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); C.view_layer.objects.active=o
 low=[]
 for o in hi:
-    l=o.copy(); l.data=o.data.copy(); l.name='low_'+o.name; col.objects.link(l); act(l); t=l.modifiers.new('t','TRIANGULATE'); bpy.ops.object.modifier_apply(modifier='t'); n=len(l.data.polygons); k=TRI[o.name.split('.')[0]]
+    l=o.copy(); l.data=o.data.copy(); l.name='low_'+o.name; col.objects.link(l); act(l); t=l.modifiers.new('t','TRIANGULATE'); bpy.ops.object.modifier_apply(modifier='t'); n=len(l.data.polygons); k=list(TRI.values())[NAMES.index(int(o['part']))]
     if n>k: d=l.modifiers.new('d','DECIMATE'); d.ratio=k/n; bpy.ops.object.modifier_apply(modifier='d')
     low.append(l)
 bpy.ops.object.select_all(action='DESELECT'); [l.select_set(True) for l in low]; C.view_layer.objects.active=low[0]; bpy.ops.object.join(); L=C.object; L.name='low'

@@ -5,7 +5,7 @@ import { Controls } from './input.ts';
 import { base, gz } from './load.ts';
 import { clamp } from './m.ts';
 import { Match, type Input } from './match.ts';
-import { Motion } from './motion.ts';
+import { Anim, Motion } from './motion.ts';
 import { CALLS, PLAYS, type Call, type Play } from './plays.ts';
 import { COND, type Sky } from './scene.ts';
 import { Sim, type Ath } from './sim.ts';
@@ -19,7 +19,7 @@ const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: 
 const auto: Grade = chromebook() || (navigator.hardwareConcurrency ?? 8) <= 4 ? 'low' : touch ? 'medium' : 'high', grade: Grade = (Q.get('grade') as Grade) || (S.grade === 'auto' ? auto : S.grade);
 const lb = document.getElementById('lbar')!, ls = document.getElementById('lstep')!; let got = 0; const load = (s: string) => { ls.textContent = s; got += 0.16; lb.style.transform = `scaleX(${Math.min(0.96, got)})`; };
 load('Studying film'); await RAPIER.init(); const mo = new Motion(await gz(base + 'motion.binz', (n) => (lb.style.transform = `scaleX(${Math.min(0.5, (got += n / 5e6))})`)), grade === 'low'); await document.fonts.load('800 40px "Barlow Condensed"').catch(() => {});
-const view = new View(document.getElementById('gl') as HTMLCanvasElement, grade, mo); const hud = new Hud(); await document.fonts.ready; await view.load(load); const snd = new Sound(); snd.vol = S.vol; const ctl = new Controls(), inp: Input = { mx: 0, mz: 0, burst: false, act: [] };
+if (grade === 'low') Anim.every = 0.2; const view = new View(document.getElementById('gl') as HTMLCanvasElement, grade, mo); const hud = new Hud(); await document.fonts.ready; await view.load(load); const snd = new Sound(); snd.vol = S.vol; const ctl = new Controls(), inp: Input = { mx: 0, mz: 0, burst: false, act: [] };
 let m!: Match, state: 'title' | 'game' | 'paused' | 'final' = 'title', acc = 0, last = performance.now(), joy = 0.12, steps = 0, big: { at: number; v: number; x: number; z: number; why: string } | null = null, replayed = false, called: Play | Call | null = null, demo = true, homeT = 0, flips = 1, boardT = 0, busy = false; const fresh = (a: number, b: number, user: number, q: number, sk: number) => { const seed = +(Q.get('seed') ?? Math.floor(Math.random() * 1e6)); return new Match(new Sim(RAPIER, mo), [CLUBS[a], CLUBS[b]], { user, qlen: q, skill: sk, seed }); };
 async function begin(user: number) { busy = true; hud.shut(); view.rp = null; hud.rep.className = ''; const [a, b] = [S.a, S.b]; m = fresh(a, b, user, user < 0 ? 600 : S.q, user < 0 ? 0.7 : HARD[S.hard][1]); homeT = user < 0 || S.home ? 0 : 1; const w = COND[S.sky], r = Math.random() * 6.28, sp = w.rain || w.snow ? 4 : 2 * Math.random(); m.sim.ball.wind = [Math.sin(r) * sp, Math.cos(r) * sp]; await view.start(m, S.sky, homeT); snd.weather(w.rain); demo = user < 0; steps = 0; big = null; called = null; hud.bug.hidden = demo; hud.pz.classList.toggle('go', !demo); hud.tc.classList.toggle('go', touch && !demo); board(); busy = false; }
 /* ---------- menus ---------- */
