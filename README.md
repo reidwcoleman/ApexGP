@@ -1294,7 +1294,16 @@ Realistic American football (`hardcount.html`, `src/hardcount`): eleven a side, 
 - **The match** (`match.ts`, `plays.ts`, `teams.ts`) runs with no picture. `drills.mjs run|pass 80 1 0.6` measures plays, `games.mjs 3 120 0.6` whole games, `chalk.mjs out.png iz cov3 1 0.35` draws one from above. It is tuned to about 63% completions, 8 yards an attempt, 3 to 5 a carry.
 - **The picture** (`view.ts`, `scene.ts`, `folk.ts`): players, stadium and crowd are built in Blender (`blender/hardcount/*.py`), numbers, names, badges and dirt are drawn in the shader. Hands shut finger by finger round whatever they hold (bent in the shader from the rest pose). The field keeps what happens to it: `Place.tread` presses or tears a wear map that the ground, the blades and the snow all read. Five officials (`crew.ts`) run with the play and signal. Low (the default on a Chromebook), medium and high; the picture shrinks a step at a time to hold the frame rate. Replays are the recorded physics, from whichever side has the clearest view.
 - **Checks** (dev server on 5252): `play.mjs outdir` plays it with real keys, `shot.mjs outdir script.json` takes pictures at chosen moments, `perf.mjs low 6` measures frames at a sixth of the speed, `lab.html` is the tackle bench.
-- **Sources**: movement from the CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu, created with funding from NSF EIA-0196217); body from Quaternius (CC0); crowd from Microsoft Rocketbox (MIT); skies from Poly Haven and grass and concrete from ambientCG (CC0).
+- **Sources**: movement from the CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu, created with funding from NSF EIA-0196217); uniforms cut from Quaternius's CC0 body (the players in them are our own); crowd from Microsoft Rocketbox (MIT); skies from Poly Haven and grass and concrete from ambientCG (CC0).
+
+## The people in the ball games
+
+Every player in Back Iron and Hard Count is the same sculpted human, made from nothing in code (the private repo `humans`), with his own face, build, skin, eyes, hair and beard. No scan or downloaded body is used for skin, faces or hair; the uniforms are the ones described under each game.
+
+- `src/people/people.ts` holds it all. `persona(name, skin, big, strong)` gives the same person for the same name every time, from 24 face sliders and four of build. `People` works out his points once as a match starts (about 1 ms each) and keeps them in a texture, so a team still draws in a few calls. `Locks` draws hair: a raised cap at a distance, real strands for the nearest few (never on Low).
+- `public/people/`: `backiron.binz` and `hardcount.binz` (three levels each), `caps.binz`, `strands.binz` (fetched after the game has started), and `m1`/`m2`, the painted face: lips, brows and lashes, beard, hairline, blood, eye shade.
+- To rebuild after changing the human or a kit: put the new kit file in `assets-src/people/<game>_kit.binz` (what `blender/<game>/bake.py` writes as `player.binz`), then run `~/Humans/games/build.sh <this folder>`.
+- Checks: `node tools/people/faces.mjs backiron|hardcount <port> <outdir> [low|medium|high]` takes eight close-ups in a real match; `speed.mjs` times a frame against another build; `dark.mjs` looks for black frames.
 
 ## Back Iron
 
@@ -1304,7 +1313,7 @@ Realistic five-on-five basketball (`backiron.html`, `src/backiron`): an original
 - **Players** (`man.ts`) move with Hard Count's engine (`src/hardcount/motion.ts`, `body.ts`) over captured basketball (`tools/backiron/motion.py`). A dribble is real: pushed, bounced, met by the hand again, and loose in between, so it can be stolen. `handle.mjs` checks the hand stays on it. Captured jumps have their height taken out; the match gives them their own.
 - **The match** (`match.ts`) runs with no picture: spacing, screens, drives, help, box-outs, fouls, free throws, the clocks. `games.mjs 60 0.6 1` plays the computer against itself, `human.mjs` plays your side. Both stop themselves (`CAP=30` seconds).
 - **The picture** (`view.ts`, `hall.ts`, `crew.ts`): players and hall built in Blender (`blender/backiron/player.py`, `bake.py`, `tex.py`, `arena.py`), the floor painted for the home club and mirrored, the net bent round the ball. Light (the default on a Chromebook), Good and Best. The clothes are shaped, not simulated: Blender's cloth took far too long here.
-- **Sources**: movement from the CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu, created with funding from NSF EIA-0196217); body and hair from Quaternius (CC0); crowd from Microsoft Rocketbox (MIT); floor from ambientCG (CC0).
+- **Sources**: movement from the CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu, created with funding from NSF EIA-0196217); uniforms cut from Quaternius's CC0 body (the players in them are our own); crowd from Microsoft Rocketbox (MIT); floor from ambientCG (CC0).
 
 ## Muddy Sunday
 
@@ -1556,9 +1565,14 @@ gearbox, limited-slip differentials), `specs.ts` the cars' figures, `track.ts` t
 `gfx.ts`, `world.ts`, `props.ts`, `carview.ts` draw it.
 
 The circuit is measured, not modelled: `tools/trailbrake/geo.py` fetches the surveys, `unroll.py` finds the painted edges in the photograph, `trace.py` holds the hand-traced
-rails and kerbs, `track.py` and `world.py` write `public/trailbrake/track`. `cars.py` makes the car files, `blender/grow.py` the trees, `blender/props.py` the paddock,
+rails and kerbs, `track.py` and `world.py` write `public/trailbrake/track`. `blender/grow.py` the trees, `blender/props.py` the paddock,
 `sky.py` the skies and surfaces. Sources live in `assets-src/` (not in git). Checks, all in node: `physics.mjs` (against the real cars' figures), `laps.mjs`, `race.mjs` (eight
 rivals), `keys.mjs` (a player with only arrow keys), `calib.mjs` (how hard each rival may push). `?bot=1` lets the computer drive, `?tier=0..3` sets the graphics.
+
+The eight cars are our own Blender models, no downloaded ones (`tools/trailbrake/blender/`). `carkit.py` turns eleven lines a car, sill to roof, into one smooth skin and
+cuts glass, lamps, grilles and shut lines into it along drawn curves; `parts.py` and `trim.py` are the shared pieces (tyres, wheels, brakes, seats, dials, lamps); `cars/<id>.py`
+is one car. Drawings to measure from are in `assets-src/trailbrake/refs` (never shipped). To change a car: `blender -b -P tools/trailbrake/blender/car.py -- rs 0,1 16 900x506`
+(pictures in `/tmp/r_rs_*.jpg`), then `assets-src/trailbrake/venv/bin/python tools/trailbrake/pack.py rs`, then `node tools/trailbrake/looks.mjs rs` for the game's own pictures.
 Credits in `public/trailbrake-credits.html` must stay.
 
 ## Passo Nero (`passo.html`, `src/passo`)
