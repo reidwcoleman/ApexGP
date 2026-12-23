@@ -87,7 +87,7 @@ export class Sim {
       r.support = k ? Math.max(0.14, r.support - dt * (1.5 + 0.7 * k)) : r.support - dt * 0.55; r.upright = k ? Math.max(0.12, r.upright - dt * 1.8) : r.upright; r.drive = 1; r.tone = 1; if (!k && a.hitT > 0.6) r.tone = Math.max(0.35, r.tone - dt * 1.4);
     } else if (up) {
       // hit: he fights to stay on his feet while his balance lasts
-      const h = r.held; r.arms = 1; const st = 0.35 + 0.9 * a.brk; r.support = clamp(r.support - dt * (h ? ((0.62 * h * h ** 0.2) / st) * (0.7 + 0.1 * Math.hypot(r.cv[0], r.cv[2])) * (this.phys.grips.some((g) => g.to === r && g.part >= 7) ? 1.7 : 1) : -0.22) - dt * 0.9 * smooth(0.5, 1.1, r.tilt), 0, 1); r.upright = clamp(r.upright - dt * (h ? 0.6 * h / st : -0.25), 0.05, 1); r.drive = clamp(0.72 - 0.13 * h + a.pow * 0.25, 0.3, 1.0) * a.want; r.tone = 1;
+      const h = r.held; r.arms = 1; const st = 0.35 + 0.9 * a.brk; r.support = clamp(r.support - dt * (h ? ((0.62 * h * h ** 0.2) / st) * (0.7 + 0.1 * Math.hypot(r.cv[0], r.cv[2])) * (this.phys.grips.some((g) => g.to === r && g.part >= 7) ? 1.7 : 1) : -0.22) - dt * 0.9 * smooth(0.5, 1.1, r.tilt), 0, 1); r.upright = clamp(r.upright - dt * (h ? 0.6 * h / st : -0.25), 0.05, 1); r.drive = clamp(0.72 - 0.13 * h + a.pow * 0.25, 0.3, 1.0) * a.want; r.tone = 1; if (a.dive) { /* he left his feet: they can't hold him up again */ r.support = 0; r.upright = Math.min(r.upright, 0.12); }
     }
     if (this.dead) { r.support = Math.max(0, r.support - dt * (r.held ? 1.1 : 0)); if (r.held === 0 && !a.fell && r.tilt < 0.7) { r.support = Math.min(1, r.support + dt * 2); r.upright = 1; } a.wx *= 0.94; a.wz *= 0.94; }
     if (r.ground < 0.02 || r.tilt > 1.25) { a.fell += dt; }
@@ -95,7 +95,7 @@ export class Sim {
   }
   private after(a: Ath, dt: number) {
     const r = a.rag, s = Math.hypot(r.cv[0], r.cv[1], r.cv[2]); if (!a.fell) {
-      const mine = this.phys.grips.some((g) => g.by === r), ok = r.held === 0 && !mine && r.tilt < 0.6 && r.pos[1] > 0.72 * a.sc && a.hitT > 0.25; a.calm = ok ? a.calm + dt : 0; if (a.calm > (a.aim ? 0.3 : 0.24)) { this.stand(a); } return; }
+      const mine = this.phys.grips.some((g) => g.by === r), ok = !a.dive && r.held === 0 && !mine && r.tilt < 0.6 && r.pos[1] > 0.72 * a.sc && a.hitT > 0.25; a.calm = ok ? a.calm + dt : 0; if (a.calm > (a.aim ? 0.3 : 0.24)) { this.stand(a); } return; }
     if (s < 0.55 && r.ground < 0.09) a.calm += dt; else a.calm = Math.max(0, a.calm - dt); if (a.calm > (this.dead ? 0.55 : 0.12) && a.canRise && (r.held === 0 || a.calm > 1.2)) { const over = this.ath.some((c) => c !== a && c.mode === 'hit' && Math.hypot(c.x - a.x, c.z - a.z) < 0.7 && c.rag.pos[4] > r.pos[4] + 0.12); if (!over || a.calm > 1.7) { this.phys.settle(r); a.aim = null; a.fell = 0; a.dive = 0; a.pow = 0; a.rise(this.dead ? 1.25 + (a.id % 5) * 0.08 : 2.3); } }
   }
   /** kept his feet: back to running */

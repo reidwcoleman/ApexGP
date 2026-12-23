@@ -1284,6 +1284,18 @@ passport (gold for 4,500+). Save: `localStorage` `farafield.v1`. `?spot=<id>` st
   is a crop of
   [Mapillary 1329008349193094](https://commons.wikimedia.org/wiki/File:Mapillary_(Hol_Ger)_2024-07-24_14H14M44S000_(1329008349193094_at_182goKXEmPe4JWMLrcIVQN)_taken_with_Arashi_Vision_insta360_x4.jpg) by Hol Ger, CC BY-SA 4.0.
 
+## Hard Count
+
+Realistic American football (`hardcount.html`, `src/hardcount`): eleven a side, eight made-up clubs, five kinds of weather, you call and play every down on both sides of the ball. Nothing about a play is scripted.
+
+- **How a player moves** (`motion.ts`, `body.ts`): motion matching over captured running, cutting, backpedalling, throwing and kicking (`tools/hardcount/motion.py` packs `motion.binz`). Speed, braking and cutting come from what a man that heavy can push out of grass, less when it is wet.
+- **How he is hit** (`ragdoll.ts`, `sim.ts`): eleven rigid parts with real segment weights in Rapier. On contact he is handed to the physics with the speed he had; from then on only muscles with a torque limit, legs, hands that hold until the pull is too much, the grass and other bodies move him. A play ends when a knee, elbow or body touches down. Bodies caught overlapping part slowly (`lengthUnit` in `Bodies`): at the solver's usual speed they were thrown in the air. `tools/hardcount/flight.mjs` checks nobody is.
+- **The ball** (`ball.ts`): a spinning spheroid with drag, lift and the turning moment that makes a spiral's nose follow its path and drift; it bounces, hits posts and can be fumbled.
+- **The match** (`match.ts`, `plays.ts`, `teams.ts`) runs with no picture. `drills.mjs run|pass 80 1 0.6` measures plays, `games.mjs 3 120 0.6` whole games, `chalk.mjs out.png iz cov3 1 0.35` draws one from above. It is tuned to about 63% completions, 8 yards an attempt, 3 to 5 a carry.
+- **The picture** (`view.ts`, `scene.ts`, `folk.ts`): players, stadium and crowd are built in Blender (`blender/hardcount/*.py`), numbers, names, badges and dirt are drawn in the shader. Low (the default on a Chromebook), medium and high; the picture shrinks a step at a time to hold the frame rate. Replays are the recorded physics, from whichever side has the clearest view.
+- **Checks** (dev server on 5252): `play.mjs outdir` plays it with real keys, `shot.mjs outdir script.json` takes pictures at chosen moments, `perf.mjs low 6` measures frames at a sixth of the speed, `lab.html` is the tackle bench.
+- **Sources**: movement from the CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu, created with funding from NSF EIA-0196217); body from Quaternius (CC0); crowd from Microsoft Rocketbox (MIT); skies from Poly Haven and grass and concrete from ambientCG (CC0).
+
 ## Muddy Sunday
 
 An original pixel football game (`muddysunday.html`, `src/muddy`): twelve made-up small towns, a season for the Kettle,
