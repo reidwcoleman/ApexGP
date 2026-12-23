@@ -5,7 +5,7 @@ A Formula 1 racing game in the browser. Three.js + WebGL2, TypeScript, Vite.
 **▶ Play: https://eplnewshub.com/play.html** (the site's front page, https://eplnewshub.com/, is Sports Hub: sports stories + live scores, from tools/news/fetch.mjs and ESPN) (desktop Chrome/Safari/Edge; keyboard or gamepad)
 
 The site opens like a console: logo, the lit stage, press any button, who's playing, then a home screen with one row of tiles, the selected game's art filling the screen and activity cards under it. It's measured off real PS5 footage at 1280x720 (`--u` in `index.html`). The games are **Apex GP** (this racing game), **Boostball** (car soccer),
-**Kickplate** (a siege shooter with friends or bots, in a building that comes apart), **Palmera** (an open-world city sandbox), **Wobble Mania** (a jelly-bean knockout party, online with friends), **Mogul** and **Tracksmith**, and only the game you pick is loaded: the racing game's loader, pictures and bundle
+**Kickplate** (a siege shooter with friends or bots, in a building that comes apart), **Flatline** (a fast survival shooter on a rooftop: every kill keeps your heart going), **Palmera** (an open-world city sandbox), **Wobble Mania** (a jelly-bean knockout party, online with friends), **Mogul** and **Tracksmith**, and only the game you pick is loaded: the racing game's loader, pictures and bundle
 wait behind the picker (`src/boot.ts`); the others are pages of their own. Links with parameters, the test tools and the desktop build skip it. Coming back in the same tab goes straight home, `?pick` does too, and `?pick&boot` forces the startup. Settings can turn the startup off. `tools/pickertest.mjs <dir>` walks it with real keys.
 
 Every push to `main` is built and deployed to GitHub Pages by `.github/workflows/pages.yml`.
@@ -1154,6 +1154,18 @@ Trees: Poly Haven's CC0 scanned / modelled trees — [Jacaranda Tree](https://po
 frames of each full-resolution tree, sprays of its real leaves (every leaf and twig of one k-means cell, seen
 face-on) for the near trees' leaf cards, and three near LODs (the scan's trunk and limbs decimated with
 meshoptimizer + one oriented leaf card per k-means cell of its leaves, with shared wind weights).
+
+## Flatline
+
+`flatline.html`, code in `src/flatline/`. A fast single-player survival shooter in a club on the roof of a skyscraper at sunset. The one bar is a heart that is stopping: it runs down by itself, rounds take beats off it, and every kill gives some back (more with some style). At nothing it stops, and there are five seconds to kill somebody and start it again. Ten waves, one of sixteen upgrades after each, the Broker at the end, then overtime for as long as it lasts.
+
+- **The place** (`level.ts`) is one list of boxes, panes and props. The physics, the ways people find about it and the Blender model all come from it. After changing it: `node tools/flatline/dump.mjs W/level.json`, `python3 tools/flatline/blend/sky.py the_sky_is_on_fire.hdr W` (once), `blender -b -P tools/flatline/blend/arena.py -- W/level.json W --px 2048 --spp 170`, `blender -b -P tools/flatline/blend/denoise.py -- W`, `python3 tools/flatline/blend/light.py W`. The model and its light have to be made together: a new model over the old light is all wrong shadows.
+- **The light** is baked by Cycles: `light.webp` (all but the sun's own beam, which High adds with its shadows), `light_low.webp` (with it, for Chromebooks, which then work nothing out) and `probes.bin` (a grid of points, for whatever moves).
+- **The game** (`sim.ts`, `kit.ts`, `space.ts`) runs with no picture. `node tools/flatline/bot.mjs 10 0.6 [--easy 0.68] [--from 9]` has a player of a given skill play it and prints how far they got: about wave 4 at 0.3, 5 to 7 at 0.6, 6 to 9 at 0.95 on Normal (it does not dodge). `node tools/flatline/space.test.mjs` walks somebody from every door to everywhere.
+- **The picture** (`stage.ts`, `look.ts`, `city.ts`, `fx.ts`): the wet deck and the polished floor give back the scene drawn upside down. Low draws straight to the screen, with no mirror, shadows or finishing.
+- **The music** (`music.ts`) is six parts drawn once with oscillators and looped; the pulse decides how many are heard, and bullet time slows them all like a tape.
+- Guns, hands and armour are Kickplate's, and so is most of its sound. People are the shared Rocketbox ones. The sky is Poly Haven's "The Sky Is On Fire" and the marble is ambientCG's (both CC0).
+- `keys.mjs OUT` plays with real keys and a real mouse, `watch.mjs OUT --wave 3` has a bot play in the page and times the frames (`--query '&tier=0' --slow 6` for a Chromebook), `look.mjs OUT name:x,y,z,yaw,pitch` takes pictures. They want a server: `npx vite --port 5207`.
 
 ## Kickplate
 
