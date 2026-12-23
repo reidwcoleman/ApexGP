@@ -1,6 +1,6 @@
 // Squeezes the city's corners and faces (meshopt, then gzip).
 import fs from 'node:fs'; import zlib from 'node:zlib'; import { MeshoptEncoder as E } from 'meshoptimizer';
-await E.ready; const B = new URL('../../assets-src/venice/build/', import.meta.url), O = new URL('../../public/venice/', import.meta.url), J = JSON.parse(fs.readFileSync(new URL('city.json', O))), v = fs.readFileSync(new URL('city.v', B)), i = fs.readFileSync(new URL('city.i', B)), S = 28, out = []; let at = 0;
+const PL = process.env.PLACE ?? 'venice'; await E.ready; const B = new URL(`../../assets-src/${PL}/build/`, import.meta.url), O = new URL(`../../public/${PL}/`, import.meta.url), J = JSON.parse(fs.readFileSync(new URL('city.json', O))), v = fs.readFileSync(new URL('city.v', B)), i = fs.readFileSync(new URL('city.i', B)), S = 28, out = []; let at = 0;
 const put = (u) => { const q = [at, u.length]; out.push(Buffer.from(u)); at += u.length; return q; };
 for (const c of J.chunks) {
   const n = c.v[1], src = new Uint8Array(v.buffer, v.byteOffset + c.v[0] * S, n * S), ix = new Uint32Array(i.buffer.slice(i.byteOffset + c.i[0] * 4, i.byteOffset + (c.i[0] + c.i[1]) * 4));

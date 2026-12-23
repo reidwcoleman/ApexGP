@@ -32,7 +32,7 @@ for j in range(34):          # one colour breaks up into the other
     for i in range(33): q = 1 - j / 34; s = 15 * q; x = i * 32 + (16 if j % 2 else 0); y = 1130 - j * 15; d.polygon([(x - s, y), (x, y - s), (x + s, y), (x, y + s)], fill=TE)
 for a, b, col in ((470, 512, CR), (530, 544, CO)): d.rectangle([0, a, W, b], fill=col)
 tx = Image.new('RGBA', (1500, 260), (0, 0, 0, 0)); ImageDraw.Draw(tx).text((20, 10), 'SERENISSIMA', font=f_(210), fill=(*CR, 255)); tx = tx.crop(tx.getbbox())
-for x in (256, 768): q = tx.resize((680, 128)).rotate(90, expand=True); J.paste(q, (x - 64, 1230), q)
+for x in (256, 768): q = tx.resize((400, 74)).rotate(90, expand=True); J.paste(q, (x - 37, 1390), q)
 sm = Image.new('RGBA', (900, 200), (0, 0, 0, 0)); ImageDraw.Draw(sm).text((10, 10), 'DISCESA', font=f_(150), fill=(*CR, 255)); sm = sm.crop(sm.getbbox()).resize((420, 96))
 for x in (46, 558): J.paste(sm.resize((300, 66)), (x + 60, 572), sm.resize((300, 66)))
 j = np.asarray(J).astype(np.float32) / 255; rib = (np.sin(X / W * 2 * np.pi * 110) * .5 + .5) * (Y < 120); j *= (1 - .30 * rib)[..., None]; j[118:126] *= .55; st = np.abs(((X / W + .5) % 1) - .5) * W; side = (st < 74) & (Y > 540); mesh = (np.hypot((X % 14) - 7, ((Y + (X // 14 % 2) * 7) % 14) - 7) < 3.4) & side; j[mesh] *= .45

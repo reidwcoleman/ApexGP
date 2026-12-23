@@ -4,14 +4,14 @@
 # from the sky and all the bounces, and apart from it how much of the sun arrives.
 import bpy, sys, os, math, time, runpy
 import numpy as np
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')); B = ROOT + '/assets-src/venice/build'; sys.path.insert(0, ROOT + '/assets-src/venice/blpy'); sys.path.insert(0, ROOT + '/tools/venice'); A = sys.argv[sys.argv.index('--') + 1:]
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..')); PL = os.environ.get('PLACE', 'venice'); B = f'{ROOT}/assets-src/{PL}/build'; PUB = f'{ROOT}/public/{PL}/'; sys.path.insert(0, ROOT + '/assets-src/venice/blpy'); sys.path.insert(0, ROOT + '/tools/venice'); A = sys.argv[sys.argv.index('--') + 1:]
 import warnings; warnings.filterwarnings('ignore'); T0 = time.time(); log = lambda *a: print(f'[{time.time() - T0:6.1f}]', *a, flush=True)
-if 'build' in A: runpy.run_path(ROOT + '/tools/venice/city.py', run_name='city'); log('city built')
+if 'build' in A: sys.argv = sys.argv[:1]; runpy.run_path(ROOT + ('/tools/venice/city.py' if PL == 'venice' else f'/tools/{PL}/land.py'), run_name='city'); log('city built')
 if 'bake' not in A and 'save' not in A: sys.exit()
 import cv2
 from mesh import MATS
 PAGE = 2048; PAD = 2; SPP = int(A[A.index('bake') + 1]) if 'bake' in A else 16
-SUN_AZ, SUN_E = 218., np.array([6.3, 5.55, 4.55])
+import json; K = json.load(open(PUB + 'sky.json')); SUN_AZ, SUN_E = K.get('az', 218.), np.array(K.get('sun', [6.3, 5.55, 4.55]))
 z = np.load(B + '/city.npz'); p, n, uv, tint, mat, lm, idx, ch = (z[k] for k in ('p', 'n', 'uv', 't', 'm', 'lm', 'i', 'charts'))
 # ---- lightmap pages
 order = np.argsort(-ch[:, 1] * 4096 - ch[:, 0]); at = np.zeros((len(ch), 3), int); pg = x = y = rh = 0
@@ -24,7 +24,7 @@ NP = pg + 1; ci = lm[:, 0].astype(int); on = ci >= 0; page = np.where(on, at[ci,
 # ---- what colour things are, for the light they throw on each other
 LIN = lambda c: np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4); MEAN = {}
 for k in MATS:
-    f = f'{ROOT}/assets-src/venice/surf/{k}_c.png'; MEAN[k] = LIN(cv2.imread(f)[::4, ::4, ::-1] / 255.).mean((0, 1)) if os.path.exists(f) else np.array(dict(iron=(.6, .6, .6), glass=(.05, .05, .06), shop=(.25, .2, .15), sign=(.5, .4, .35), gold=(.8, .6, .3), copper=(.3, .5, .42), dark=(.03, .03, .03), leaf=(.8, .8, .8), plant=(.055, .10, .03), lampglass=(.7, .6, .6)).get(k, (.5, .5, .5)))
+    f = f'{ROOT}/assets-src/{PL}/surf/{k}_c.png'; MEAN[k] = LIN(cv2.imread(f)[::4, ::4, ::-1] / 255.).mean((0, 1)) if os.path.exists(f) else np.array(dict(iron=(.6, .6, .6), glass=(.05, .05, .06), shop=(.25, .2, .15), sign=(.5, .4, .35), gold=(.8, .6, .3), copper=(.3, .5, .42), dark=(.03, .03, .03), leaf=(.8, .8, .8), plant=(.055, .10, .03) if PL == 'venice' else (.13, .13, .07), ground=(.40, .20, .10), rock=(.30, .17, .10), rust=(.3, .2, .15), planks=(.35, .27, .19), lampglass=(.7, .6, .6)).get(k, (.5, .5, .5)))
 MM = np.array([MEAN[k] for k in MATS]); col = np.clip(MM[mat] * LIN(tint[:, :3] / 255.) * np.where(mat == MATS.index('masegni'), 1.35, 1.)[:, None], 0, .85)
 bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; sc.render.engine = 'CYCLES'; cy = sc.cycles; pr = bpy.context.preferences.addons['cycles'].preferences; pr.compute_device_type = 'METAL'; pr.get_devices()
 for d in pr.devices: d.use = d.type == 'METAL'
@@ -45,8 +45,8 @@ t = idx[tp < 0]; u, inv = np.unique(t, return_inverse=True); TH = nmat('thing');
 F = t; Pf = p[F]; mid = Pf.mean(1, keepdims=True); fn = np.cross(Pf[:, 1] - Pf[:, 0], Pf[:, 2] - Pf[:, 0]); area = np.linalg.norm(fn, axis=1); fn /= np.maximum(area, 1e-12)[:, None]; SP = mid + (Pf - mid) * .6 + fn[:, None] * .004; spots = mesh('spots', SP.reshape(-1, 3), np.arange(len(F) * 3), np.full((len(F) * 3, 3), .5), n[F].reshape(-1, 3), nmat('spot'))
 for k in ('diffuse', 'glossy', 'transmission', 'volume_scatter', 'shadow'): setattr(spots, 'visible_' + k, False)
 # (and in the air along the course, at the height of the bars, on six small cards and a seventh that faces the sun: how the bike and the hands are lit)
-import json; K = json.load(open(ROOT + '/public/venice/sky.json')); el, az = math.radians(K['el']), math.radians(SUN_AZ); SDN = np.array([math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)])
-LN = z['line']; hd = np.gradient(LN[:, :2], axis=0); hd /= np.linalg.norm(hd, axis=1, keepdims=True); hi = np.array([np.nanmax([z['top'][min(len(z['s']) - 1, i * 10)], LN[i, 2] if i > 112 else 11]) for i in range(len(LN))]); DIR = np.array([[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0], [0, 1, 0], SDN], float); PP, PN = [], []
+el, az = math.radians(K['el']), math.radians(SUN_AZ); SDN = np.array([math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)])
+LN = z['line']; hd = np.gradient(LN[:, :2], axis=0); hd /= np.linalg.norm(hd, axis=1, keepdims=True); hi = np.array([np.nanmax([z['top'][min(len(z['s']) - 1, i * 10)], LN[i, 2] if i > 112 or PL != 'venice' else 11]) for i in range(len(LN))]); DIR = np.array([[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0], [0, 1, 0], SDN], float); PP, PN = [], []
 for i in range(0, len(LN), 2):
     for d in (1., 0., -1.):
         o = np.array([LN[i, 0] - hd[i, 1] * d, LN[i, 1] + hd[i, 0] * d, hi[i] + 1.05])

@@ -1,9 +1,9 @@
 """City + its light -> what the browser loads. Runs after blender/venice/build.py; pack.mjs squeezes the result."""
 import numpy as np, json, os, cv2, sys
-H = os.path.dirname(os.path.abspath(__file__)); B = H + '/../../assets-src/venice/build/'; OUT = H + '/../../public/venice/'; CELL = 24.
+H = os.path.dirname(os.path.abspath(__file__)); PL = os.environ.get('PLACE', 'venice'); B = f'{H}/../../assets-src/{PL}/build/'; OUT = f'{H}/../../public/{PL}/'; CELL = 24. if PL == 'venice' else 32.
 sys.path.insert(0, H); from mesh import MATS
 z = np.load(B + 'city.npz'); L = np.load(B + 'light.npz'); p, n, uv, t, m, i, hi = (z[k] for k in ('p', 'n', 'uv', 't', 'm', 'i', 'hi')); page, luv, F, area = L['page'], L['luv'], L['F'], L['area']; NV = len(p); SCALE, POW = 5., 1 / 2.4
-import json as J; SUN_E = np.array([6.3, 5.55, 4.55]) / np.pi
+import json as J; SUN_E = np.array(J.load(open(OUT + 'sky.json')).get('sun', [6.3, 5.55, 4.55])) / np.pi
 enc = lambda a: np.clip(np.clip(a / SCALE, 0, 1) ** POW * 255 + .5, 0, 255).astype(np.uint8)
 def split(T, S):       # the sky and the bounces, and how much of the sun gets there
     T, S = T.astype(np.float32), S.astype(np.float32); v = (S / SUN_E).mean(-1); return T, np.clip(v, 0, 1)
@@ -23,9 +23,9 @@ for k in range(PG):
         r = im if sz == 2048 else cv2.resize(im, (sz, sz), interpolation=cv2.INTER_AREA); sm = np.clip(s * 255 + .5, 0, 255).astype(np.uint8); sm = sm if sz == 2048 else cv2.resize(sm, (sz, sz), interpolation=cv2.INTER_AREA)
         cv2.imwrite(f'{OUT}lm{k}{f}.webp', r, [cv2.IMWRITE_WEBP_QUALITY, q]); cv2.imwrite(f'{OUT}sun{k}{f}.webp', sm, [cv2.IMWRITE_WEBP_QUALITY, q])
 # what a lean machine can do without: thin bars, tubes, leaves, small mouldings, not windows or doors
-F3 = p[i]; ar = np.linalg.norm(np.cross(F3[:, 1] - F3[:, 0], F3[:, 2] - F3[:, 0]), axis=1) / 2; big = np.isin(m[i[:, 0]], [MATS.index(k) for k in ('glass', 'shop', 'gate', 'sign', 'plaster', 'brick', 'lampglass', 'plant')]); hi = ((hi == 1) & ~big & (ar < .055)).astype(np.uint8); print('small faces', int(hi.sum()), 'of', len(hi))
+F3 = p[i]; ar = np.linalg.norm(np.cross(F3[:, 1] - F3[:, 0], F3[:, 2] - F3[:, 0]), axis=1) / 2; big = np.isin(m[i[:, 0]], [MATS.index(k) for k in ('glass', 'shop', 'gate', 'sign', 'plaster', 'brick', 'lampglass', 'plant', 'ground', 'rock')]); hi = ((hi == 1) & ~big & (ar < .055)).astype(np.uint8); print('small faces', int(hi.sum()), 'of', len(hi))
 # axes: x east, y up, z south; pieces of 24 m
-P = np.c_[p[:, 0], p[:, 2], -p[:, 1]]; N = np.c_[n[:, 0], n[:, 2], -n[:, 1]]; c = P[i].mean(1); key = np.floor(c[:, 0] / CELL).astype(int) * 4096 + np.floor(c[:, 2] / CELL).astype(int); o = np.lexsort((hi, key)); i, hi, key = i[o], hi[o], key[o]
+P = np.c_[p[:, 0], p[:, 2], -p[:, 1]]; N = np.c_[n[:, 0], n[:, 2], -n[:, 1]]; c = P[i].mean(1); wide = np.linalg.norm(F3[:, 1] - F3[:, 0], axis=1); kl = np.where(wide > 34, 2, np.where(wide > 6.5, 1, 0)) if PL != 'venice' else np.zeros(len(i), int); cs = CELL * np.array([1., 4., 32.])[kl]; key = (np.floor(c[:, 0] / cs).astype(int) + 1000) * 4096 + np.floor(c[:, 2] / cs).astype(int) + 1000 + kl * (1 << 26); o = np.lexsort((hi, key)); i, hi, key = i[o], hi[o], key[o]
 keep = None
 if os.path.exists(B + 'unseen.npy') and '--all' not in sys.argv: pass
 u, st = np.unique(key, return_index=True); en = np.r_[st[1:], len(i)]; V, I, C = [], [], []; vo = io = 0
@@ -46,8 +46,10 @@ if 'PA' in L.files:      # probes along the line: every metre, three across; six
     a = L['PA'].astype(np.float32); s = split(L['PA'], L['PS'])[1][:, :, 6]; np.concatenate([enc(a[:, :, :6]).reshape(len(a), 3, 18), np.clip(s * 255, 0, 255).astype(np.uint8)[..., None]], -1).tofile(OUT + 'probes.bin')
 # surfaces
 if '--tex' in sys.argv:
-    from atlas import OUT as T
+    T = f'{H}/../../assets-src/{PL}/surf'
+    if PL == 'venice': from atlas import OUT as T
     names = ['plaster', 'worn', 'brick', 'istrian', 'masegni', 'roof', 'planks', 'ply', 'paint', 'gate', 'rust', 'algae', 'cloth', '_shopA', '_shopB', '_signs', '_race', '_clock', 'plantsA', 'plantsB']
+    if PL != 'venice': names = ['sand', 'dirt', 'gravel', 'sandstone', 'cliff', 'rough', 'planks', 'ply', 'paint', 'rockA', 'rockB', 'rockC', 'cloth', '_race', 'plantsA', 'plantsB']
     for nme in names:
         for k in 'cn':
             f = f'{T}/{nme}_{k}.png' if nme[0] != '_' else f'{T}/{nme}.png'

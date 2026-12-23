@@ -1,5 +1,5 @@
 /** Everything heard, made on the spot: tyres on stone and boards, the hub, wind, knocks, people, bells. */
-import { WOOD, PLY, STEP } from './track';
+import { WOOD, PLY, STEP, DIRT } from './track';
 export class Sound {
   c: AudioContext | null = null; out!: GainNode; vol = .8; private n!: AudioBuffer; private L: Record<string, { g: GainNode; f?: BiquadFilterNode; s: AudioBufferSourceNode }> = {}; private wet!: ConvolverNode; private send!: GainNode;
   start() {
@@ -13,7 +13,7 @@ export class Sound {
   }
   set(k: string, v: number, rate?: number, f?: number) { const l = this.L[k]; if (!l || !this.c) return; const t = this.c.currentTime; l.g.gain.setTargetAtTime(v, t, .03); if (rate) l.s.playbackRate.setTargetAtTime(Math.max(.05, rate), t, .03); if (f && l.f) l.f.frequency.setTargetAtTime(f, t, .04); }
   ride(v: number, on: boolean, k: number, pedal: boolean, skid: number, load: number, crowd: number, brake: number) {
-    if (!this.c) return; const s = Math.min(1, v / 14), wood = k === WOOD || k === PLY, w = on ? Math.min(1.6, load) : 0; this.set('roll', w * s * (wood ? .10 : .17), 1, 260 + v * 55); this.set('stone', on && !wood && k !== STEP ? s * .55 * w : 0, v / 5); this.set('wood', on && wood ? (.15 + s) * .9 * w : 0, v / 5.5, 500 + v * 60); this.set('step', on && k === STEP ? 1.1 * s * w : 0, v / 5.8); this.set('hub', !pedal && v > .6 ? .05 + s * .07 : 0, v / 5.2); this.set('chain', pedal && v > .5 ? .035 : 0, .6 + s); this.set('wind', s * s * .5, 1, 260 + v * 62); this.set('skid', skid * .22 + (brake > .4 && on && v > 3 ? .03 : 0), 1, wood ? 900 : 1700); this.set('people', crowd * .85, 1);
+    if (!this.c) return; const s = Math.min(1, v / 14), wood = k === WOOD || k === PLY, dirt = k >= DIRT, w = on ? Math.min(1.6, load) : 0; this.set('roll', w * s * (wood ? .10 : dirt ? .34 : .17), 1, (dirt ? 420 : 260) + v * 55); this.set('stone', on && !wood && k !== STEP ? s * (dirt ? .26 : .55) * w : 0, v / 5); this.set('wood', on && wood ? (.15 + s) * .9 * w : 0, v / 5.5, 500 + v * 60); this.set('step', on && k === STEP ? 1.1 * s * w : 0, v / 5.8); this.set('hub', !pedal && v > .6 ? .05 + s * .07 : 0, v / 5.2); this.set('chain', pedal && v > .5 ? .035 : 0, .6 + s); this.set('wind', s * s * .5, 1, 260 + v * 62); this.set('skid', skid * .22 + (brake > .4 && on && v > 3 ? .03 : 0), 1, wood ? 900 : dirt ? 620 : 1700); this.set('people', crowd * .85, 1);
   }
   hush() { for (const k in this.L) this.set(k, 0); }
   private burst(dur: number, f: number, type: BiquadFilterType, g: number, q = .8, f2 = f, delay = 0) { const c = this.c; if (!c) return; const t = c.currentTime + delay, s = c.createBufferSource(); s.buffer = this.n; s.playbackRate.value = .8 + Math.random() * .4; const b = c.createBiquadFilter(); b.type = type; b.frequency.setValueAtTime(f, t); b.frequency.exponentialRampToValueAtTime(Math.max(30, f2), t + dur); b.Q.value = q; const a = c.createGain(); a.gain.setValueAtTime(g, t); a.gain.exponentialRampToValueAtTime(.0008, t + dur); s.connect(b).connect(a); a.connect(this.out); a.connect(this.send); s.start(t, Math.random() * 2, dur + .05); }
