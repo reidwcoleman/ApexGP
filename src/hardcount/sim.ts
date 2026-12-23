@@ -1,7 +1,7 @@
 import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { Ball, type Post } from './ball.ts';
-import { Body, stances, type Build, type Stance } from './body.ts';
-import { Rng, clamp, qrot, smooth } from './m.ts';
+import { Body, limb, stances, type Build, type Stance } from './body.ts';
+import { Rng, clamp, lerp, qrot, smooth } from './m.ts';
 import { B, type Motion } from './motion.ts';
 import { Bodies, CAPS, NP, PB, type Rag } from './ragdoll.ts';
 /** Everybody on the grass and the ball: running, blocking, hitting, falling, getting up. Knows nothing of the rules. */
@@ -9,8 +9,9 @@ export interface Block { a: Ath; b: Ath; t: number; shed: number; win: number }
 export interface Bump { a: Ath; b: Ath | null; v: number; x: number; y: number; z: number; kind: 'pads' | 'helmet' | 'ground' }
 export class Ath extends Body {
   team = 0; tk = 0.7; hold = 0.7; brk = 0.7; aim: Ath | null = null; wrapT = 0; hitT = 0; by: Ath | null = null; touched = false; blk: Block | null = null; free = 0; restT = 0; want = 1; stun = 0; pow = 0; stiff: Ath | null = null; calm = 0; lev = 1; canRise = true; dive = 0; fell = 0;
+  held() { return this.rag.held > 0; }
 }
-const W = 0.31, o3 = [0, 0, 0], p3 = [0, 0, 0], T3 = new Float64Array(3);
+const WEAR = +((globalThis as { WEAR?: number }).WEAR ?? 0.35), W = 0.31, o3 = [0, 0, 0], p3 = [0, 0, 0], T3 = new Float64Array(3);
 export class Sim {
   mo: Motion; phys: Bodies; all: Ath[] = []; ath: Ath[] = []; ball = new Ball(); rng = new Rng(7); st: Record<string, Stance>; blocks: Block[] = []; bumps: Bump[] = []; t = 0; mu = 1; posts: Post[] = []; dead = false; dyn = 0;
   constructor(R: typeof RAPIER_T, mo: Motion) { this.mo = mo; this.phys = new Bodies(R, mo.off); this.st = stances(mo.off); }
@@ -31,7 +32,7 @@ export class Sim {
     this.t += dt; this.bumps.length = 0; const A_ = this.ath; for (const a of A_) { a.grip = this.mu; if (a.free > 0) a.free -= dt; if (a.churn > 0 && !a.blk) a.churn = Math.max(0, a.churn - dt * 5); if (a.stun > 0) { a.stun -= dt; a.wx *= 0.3; a.wz *= 0.3; } if (a.mode === 'up') a.move(dt); }
     this.shove(dt);
     for (const a of A_) {
-      if (a.mode === 'hit') { this.fight(a, dt); a.pP.set(a.P); a.pG.set(a.G); const r = a.rag, P = a.P, G = a.G; const keepP = P.slice(), keepG = G.slice(); a.animate(dt, r.pos[0], r.pos[2], clamp(r.cv[0], -9, 9), clamp(r.cv[2], -9, 9)); r.tP.set(P); r.tG.set(G); r.hipT = a.an.hip[1] * a.sc * (a.aim ? 0.86 : 0.97); P.set(keepP); G.set(keepG); }
+      if (a.mode === 'hit') { this.fight(a, dt); a.pP.set(a.P); a.pG.set(a.G); const r = a.rag, P = a.P, G = a.G; const keepP = P.slice(), keepG = G.slice(); a.animate(dt, r.pos[0], r.pos[2], clamp(r.cv[0], -9, 9), clamp(r.cv[2], -9, 9)); this.step2(a, P, G); r.tP.set(P); r.tG.set(G); r.hipT = a.an.hip[1] * a.sc * (a.aim ? 0.86 : 0.97); P.set(keepP); G.set(keepG); }
       else { a.animate(dt); a.rag.tP.set(a.P); a.rag.tG.set(a.G); if (a.mode === 'rise') { a.an.half = Math.max(0.09, a.an.half - dt * 0.2); if (a.an.clipEnd || a.an.f - a.an.clip!.a > a.an.clip!.l * 0.9) { a.an.stop(); a.mode = 'up'; a.face = null; a.an.half = 0.12; a.canRise = true; } } else a.an.half += (0.09 - a.an.half) * dt * 3; }
     }
     // shapes for loose bodies to run into, only near them
@@ -39,6 +40,13 @@ export class Sim {
     if (any) { this.phys.mu = this.mu; this.phys.step(dt); for (const h of this.phys.hits) this.knock(h.a, h.b, h.v, h.pa, h.pb, h.x, h.y, h.z); }
     for (const a of A_) if (a.mode === 'hit') { this.phys.pose(a.rag, this.mo.off, a.lq, a.P, a.G); const r = a.rag; a.x = r.pos[0]; a.z = r.pos[2]; a.vx = r.cv[0]; a.vz = r.cv[2]; this.after(a, dt); }
     this.ball.step(dt, this.posts);
+  }
+  /** the step that saves him: the foot in the air goes to where his weight is heading */
+  private step2(a: Ath, P: Float32Array, G: Float32Array) {
+    const r = a.rag; if (a.fell || a.dive || r.support < 0.08 || r.tilt > 1.2) return; const L = B.footL * 3, R_ = B.footR * 3, c = Math.cos(a.yaw), s = Math.sin(a.yaw), sp = Math.hypot(r.cv[0], r.cv[2]), slow = smooth(4.5, 0.8, sp), tau = 0.3;
+    // running, the capture already steps right for his speed: only the difference matters. Slow, his feet belong under his weight
+    const mxf = (P[L] + P[R_]) / 2 + s * 0.05 * a.sc, mzf = (P[L + 2] + P[R_ + 2]) / 2 + c * 0.05 * a.sc; let ex = lerp((r.cm[0] - r.pos[0]) * 1.1 + (r.cv[0] - a.wx) * 0.14, r.cm[0] + (r.cv[0] - a.wx * 0.6) * tau * 0.7 - mxf, slow), ez = lerp((r.cm[2] - r.pos[2]) * 1.1 + (r.cv[2] - a.wz) * 0.14, r.cm[2] + (r.cv[2] - a.wz * 0.6) * tau * 0.7 - mzf, slow); const l = Math.hypot(ex, ez), k = Math.min(1, (0.5 * a.sc) / (l || 1)); if (l < 0.015) return; ex *= k; ez *= k; const lUp = P[L + 1] > P[R_ + 1], big = smooth(0.1, 0.28, l);
+    for (const [th, sw, sd] of [[B.thighL, lUp, 1], [B.thighR, !lUp, -1]] as [number, boolean, number][]) { const f = (th + 2) * 3, w = sw ? 1 : lerp(0.25, 0.75, slow); limb(this.mo.off, a.lq, P, G, a.sc, th, 0, P[f] + ex * w, P[f + 1] + (sw ? 0.07 * big * slow : 0), P[f + 2] + ez * w, s + c * sd * 0.12, 0.05, c - s * sd * 0.12, 1); }
   }
   private knock(ra: Rag, rb: Rag | null, v: number, pa: number, pb: number, x: number, y: number, z: number) {
     const a = this.all[ra.id], b = rb ? this.all[rb.id] : null; if (this.bumps.length < 24) this.bumps.push({ a, b, v, x, y, z, kind: !b ? 'ground' : pa === 2 || pb === 2 ? 'helmet' : 'pads' });
@@ -80,18 +88,18 @@ export class Sim {
     if (a.aim && a.aim.mode === 'hit' && up && !this.dead) {
       // the tackler: shoulder in, arms round, then his weight
       const c = a.aim, cr = c.rag, k = this.phys.grips.filter((g) => g.by === r).length, dx = cr.pos[3] - r.pos[3], dz = cr.pos[5] - r.pos[5], d = Math.hypot(dx, dz) || 1; a.wrapT += k ? dt : 0; const low = a.dive ? 0.35 : 0;
-      r.vx = cr.cv[0] + (dx / d) * (k ? 1.2 : 2.6); r.vz = cr.cv[2] + (dz / d) * (k ? 1.2 : 2.6); a.spine = 0.6 + low; a.face = Math.atan2(dx, dz); a.elbow = 0.3; const sx = dz / d, sz = -dx / d, y = cr.pos[1] + 0.12 - low * 0.8; for (const [h, s] of [[a.hl, 1], [a.hr, -1]] as const) { const w = k > 1 ? 0.1 : 0.2; h[0] = cr.pos[0] + sx * s * w + (dx / d) * 0.13; h[1] = y; h[2] = cr.pos[2] + sz * s * w + (dz / d) * 0.13; } a.hlT = a.hrT = 1; r.arms = 1.6;
-      if (k < 2 && a.hitT < 1.1) for (const hand of [4, 6]) { const q = hand === 4 ? 0.3 : -0.3; qrot(T3, 0, r.rot, hand * 4, q * r.sc, 0, 0); const hx = r.pos[hand * 3] + T3[0], hy = r.pos[hand * 3 + 1] + T3[1], hz = r.pos[hand * 3 + 2] + T3[2]; let best = 0.24, bp = -1, bx = 0, by = 0, bz = 0; for (const p of [0, 1, 7, 9, 8, 10]) for (const cc of CAPS[p]) { // nearest point on the capsule
+      r.vx = cr.cv[0] + (dx / d) * (k ? 1.2 : 2.6); r.vz = cr.cv[2] + (dz / d) * (k ? 1.2 : 2.6); a.spine = 0.6 + low; a.face = Math.atan2(dx, dz); a.elbow = 0.3; const sx = dz / d, sz = -dx / d, y = cr.pos[1] + 0.12 - low * 0.8; for (const [h, s] of [[a.hl, 1], [a.hr, -1]] as const) { const cl = smooth(0.75, 0.42, d), w = k > 1 ? 0.06 : lerp(0.27, 0.13, cl), in_ = k > 1 ? 0.22 : lerp(0.02, 0.23, cl); /* wide on the way in, then shut behind him */ h[0] = cr.pos[0] + sx * s * w + (dx / d) * in_; h[1] = y + s * 0.03; h[2] = cr.pos[2] + sz * s * w + (dz / d) * in_; } a.hlT = a.hrT = 1; r.arms = 1.6;
+      if (k < 2 && a.hitT < 1.1) for (const hand of [4, 6]) { const q = hand === 4 ? 0.3 : -0.3; qrot(T3, 0, r.rot, hand * 4, q * r.sc, 0, 0); const hx = r.pos[hand * 3] + T3[0], hy = r.pos[hand * 3 + 1] + T3[1], hz = r.pos[hand * 3 + 2] + T3[2]; let best = 0.3, bp = -1, bx = 0, by = 0, bz = 0; for (const p of [0, 1, 7, 9, 8, 10]) for (const cc of CAPS[p]) { // nearest point on the capsule
               qrot(T3, 0, cr.rot, p * 4, cc[0] * cr.sc, cc[1] * cr.sc, cc[2] * cr.sc); const ax = cr.pos[p * 3] + T3[0], ay = cr.pos[p * 3 + 1] + T3[1], az = cr.pos[p * 3 + 2] + T3[2]; qrot(T3, 0, cr.rot, p * 4, (cc[3] - cc[0]) * cr.sc, (cc[4] - cc[1]) * cr.sc, (cc[5] - cc[2]) * cr.sc); const l = T3[0] ** 2 + T3[1] ** 2 + T3[2] ** 2 + 1e-6, t = clamp(((hx - ax) * T3[0] + (hy - ay) * T3[1] + (hz - az) * T3[2]) / l, 0, 1); let nx = hx - ax - T3[0] * t, ny = hy - ay - T3[1] * t, nz = hz - az - T3[2] * t; const e = Math.hypot(nx, ny, nz) || 1e-4, g = e - cc[6] * cr.sc; if (g < best) { best = g; bp = p; const s = (cc[6] * cr.sc) / e; bx = ax + T3[0] * t + nx * s; by = ay + T3[1] * t + ny * s; bz = az + T3[2] * t + nz * s; } }
-            if (bp >= 0) { const rel = Math.hypot(r.cv[0] - cr.cv[0], r.cv[2] - cr.cv[2]), sure = a.tk * (1 - 0.06 * Math.max(0, rel - 2)) * (c.stiff === a ? 0.35 : 1) * (c.spin > 0 ? 0.3 : 1) * (1 - 0.35 * c.pow); if (this.rng.chance(sure * 20 * dt)) this.phys.grab(r, hand, cr, bp, bx, by, bz, (520 + 760 * a.tk) * a.b.str * (0.75 + 0.5 * this.rng.next())); } }
+            if (bp >= 0) { const rel = Math.hypot(r.cv[0] - cr.cv[0], r.cv[2] - cr.cv[2]), sure = a.tk * (1 - 0.06 * Math.max(0, rel - 2)) * (c.stiff === a ? 0.35 : 1) * (c.spin > 0 ? 0.3 : 1) * (1 - 0.35 * c.pow); if (this.rng.chance(sure * 34 * dt)) this.phys.grab(r, hand, cr, bp, bx, by, bz, (520 + 760 * a.tk) * a.b.str * (0.75 + 0.5 * this.rng.next())); } }
       r.support = k ? Math.max(0.14, r.support - dt * (1.5 + 0.7 * k)) : r.support - dt * 0.55; r.upright = k ? Math.max(0.12, r.upright - dt * 1.8) : r.upright; r.drive = 1; r.tone = 1; if (!k && a.hitT > 0.6) r.tone = Math.max(0.35, r.tone - dt * 1.4);
     } else if (up) {
       // hit: he fights to stay on his feet while his balance lasts
-      const h = r.held; r.arms = 1; const st = 0.35 + 0.9 * a.brk; r.support = clamp(r.support - dt * (h ? ((0.62 * h * h ** 0.2) / st) * (0.7 + 0.1 * Math.hypot(r.cv[0], r.cv[2])) * (this.phys.grips.some((g) => g.to === r && g.part >= 7) ? 1.7 : 1) : -0.22) - dt * 0.9 * smooth(0.5, 1.1, r.tilt), 0, 1); r.upright = clamp(r.upright - dt * (h ? 0.6 * h / st : -0.25), 0.05, 1); r.drive = clamp(0.72 - 0.13 * h + a.pow * 0.25, 0.3, 1.0) * a.want; r.tone = 1; if (a.dive) { /* he left his feet: they can't hold him up again */ r.support = 0; r.upright = Math.min(r.upright, 0.12); }
+      const h = r.held; r.arms = 1; const st = 0.35 + 0.9 * a.brk; r.support = clamp(r.support - dt * (h ? ((WEAR * h * h ** 0.2) / st) * (0.7 + 0.1 * Math.hypot(r.cv[0], r.cv[2])) * (this.phys.grips.some((g) => g.to === r && g.part >= 7) ? 1.7 : 1) : -0.22) - dt * 0.9 * smooth(0.5, 1.1, r.tilt), 0, 1); r.upright = clamp(r.upright - dt * (h ? WEAR * 0.8 * h / st : -0.25), 0.05, 1); r.drive = clamp(0.72 - 0.13 * h + a.pow * 0.25, 0.3, 1.0) * a.want; r.tone = 1; if (a.dive) { /* he left his feet: they can't hold him up again */ r.support = 0; r.upright = Math.min(r.upright, 0.12); }
     }
     if (this.dead) { r.support = Math.max(0, r.support - dt * (r.held ? 1.1 : 0)); if (r.held === 0 && !a.fell && r.tilt < 0.7) { r.support = Math.min(1, r.support + dt * 2); r.upright = 1; } a.wx *= 0.94; a.wz *= 0.94; }
     if (r.ground < 0.02 || r.tilt > 1.25) { a.fell += dt; }
-    if (a.fell) { a.restT += dt; r.support = Math.max(0, r.support - dt * 6); r.upright = Math.max(0, r.upright - dt * 6); r.tone = Math.max(0.13, r.tone - dt * 2.2); a.hlT = a.hrT = 0; a.spine *= 0.95; if (a.hitT > 0.5 && a.restT > 0.35) for (const g of this.phys.grips) if (g.by === r) g.max *= Math.exp(-dt * (this.dead ? 5 : 1.2)); a.stiff = null; }
+    r.limp = a.fell > 0 || a.dive > 0 || r.support < 0.05; if (a.fell) { a.restT += dt; r.support = Math.max(0, r.support - dt * 6); r.upright = Math.max(0, r.upright - dt * 6); r.tone = Math.max(0.13, r.tone - dt * 2.2); a.hlT = a.hrT = 0; a.spine *= 0.95; if (a.hitT > 0.5 && a.restT > 0.35) for (const g of this.phys.grips) if (g.by === r) g.max *= Math.exp(-dt * (this.dead ? 5 : 1.2)); a.stiff = null; }
   }
   private after(a: Ath, dt: number) {
     const r = a.rag, s = Math.hypot(r.cv[0], r.cv[1], r.cv[2]); if (!a.fell) {
