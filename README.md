@@ -1529,7 +1529,7 @@ A first-person downhill mountain bike race through the real streets of Venice, a
 ## Trailbrake (`trailbrake.html`)
 
 A page, not a browser game: Trailbrake is a Mac app (its own private repo). The button downloads `Trailbrake-mac.zip` from this repo's release
-`trailbrake-1.0`. For a new version, make a new release and change the link and the size on the page. The car credits on the page must stay.
+`trailbrake-1.1`. For a new version, make a new release and change the link and the size on the page. The car credits on the page must stay.
 
 ## Passo Nero (`passo.html`, `src/passo`)
 
