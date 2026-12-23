@@ -39,6 +39,6 @@ export const SPECS: Spec[] = [
   { id: 'goblin', name: 'Goblin V12', cls: 'Hypercar', year: 2012, mass: 1560, hp: 700, cg: .45, front: .43, wb: 2.70, tf: 1.69, tr: 1.68, rf: .343, rr: .355, wf: .255, wr: .335, len: 4.75, wid: 2.1, hgt: 1.2,
     torque: [[0, 0], [1000, 380], [2000, 480], [3000, 560], [4000, 620], [5500, 690], [6500, 680], [7500, 645], [8250, 604], [8600, 540], [8900, 0]], idle: 950, limit: 8600, shift: 8350, Ie: .19, brakeT: 85, gears: [3.91, 2.44, 1.81, 1.46, 1.19, .97, .84], final: 3.54, rev: 3.3, shiftT: .06, drive: 'A', split: .3, lsd: [.27, .3, 45],
     tyre: T({ dx: 1.26, dy: 1.235, fz0: 4000, peak: 8 }), tyreR: { fz0: 5200, dx: 1.30, dy: 1.27, peak: 7.6, kz: 330e3 }, kf: 92e3, kr: 108e3, cf: [6000, 10400], cr: [7000, 12000], arbf: 32e3, arbr: 42e3, rcf: .04, rcr: .07, anti: .25, travel: .08, unf: 42, unr: 48, camf: -1.4, camr: -1.6, toer: .12,
-    brake: 7000, bias: .62, abs: .115, tc: .10, cda: .85, clf: .22, clr: .5, lock: 34, ratio: 13, inertia: [680, 2250, 2100], paints: [['Black', '#0c0c0e'], ['Arancia', '#e85a08'], ['Verde', '#3f9c22'], ['Bianco', '#e4e4e0'], ['Viola', '#3c1a68']], sound: { cyl: 12, tone: 1, rough: .35 } },
+    brake: 7000, bias: .62, abs: .115, tc: .10, cda: .85, clf: .22, clr: .5, lock: 34, ratio: 13, inertia: [680, 2250, 2100], paints: [['Arancia', '#e85a08'], ['Black', '#0c0c0e'], ['Verde', '#3f9c22'], ['Bianco', '#e4e4e0'], ['Viola', '#3c1a68']], sound: { cyl: 12, tone: 1, rough: .35 } },
 ]
 export const spec = (id: string) => SPECS.find((s) => s.id === id)!

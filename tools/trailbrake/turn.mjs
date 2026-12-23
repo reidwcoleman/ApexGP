@@ -1,0 +1,10 @@
+/** does the steering wheel turn the right way? cockpit straight, left and right. node tools/trailbrake/turn.mjs f1,rs [address] -> /tmp/turn_<car>.jpg */
+import { chromium } from 'playwright-core'
+const [, , ids = 'rs', at = 'http://localhost:5297'] = process.argv
+for (const id of ids.split(',')) {
+  const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }), p = await b.newPage({ viewport: { width: 960, height: 540 } }), S = []
+  await p.goto(`${at}/trailbrake.html?bot=1&fixed=1&tier=2&car=${id}&mode=practice&cam=3`); await p.waitForFunction(() => window.TB && document.querySelector('.go') && TB.cars.length && !TB.busy, null, { timeout: 45000 }); await p.evaluate(() => document.querySelector('.go').click()); await p.waitForFunction(() => TB.state === 'race' && !TB.busy)
+  for (let i = 0; i < 4 && (await p.evaluate(() => TB.views[TB.me].glass.some((g) => g.visible) || TB.views[TB.me].drv && TB.g.cam.position.distanceTo(TB.views[TB.me].root.position) > 1.6)); i++) { await p.keyboard.press('c'); await p.waitForTimeout(400) }
+  for (const st of [0, -.25, .25]) { S.push([st, await p.evaluate((st) => new Promise((ok) => { const v = TB.views[TB.me], u = v.__u ??= v.update; let n = 0; v.update = function (...a) { const w = this.car.w, o = [w[0].steer, w[1].steer]; w[0].steer = w[1].steer = st * .3; u.apply(this, a); [w[0].steer, w[1].steer] = o; if (++n === 12) ok(this.hands[0]?.quaternion.toArray().map((x) => +x.toFixed(2)).join(' ')) } }), st), (await p.screenshot({ type: 'jpeg', quality: 88 })).toString('base64')]) }
+  console.log(id, S.map((s) => s[0] + ': ' + s[1]).join(' | ')); await p.setViewportSize({ width: 1680, height: 320 }); await p.setContent(`<body style="margin:0;display:flex;background:#000">${S.map((s) => `<img style="width:33.3%" src="data:image/jpeg;base64,${s[2]}">`).join('')}`); await p.waitForTimeout(150); await p.screenshot({ path: `/tmp/turn_${id}.jpg`, type: 'jpeg', quality: 88 }); await b.close()
+}

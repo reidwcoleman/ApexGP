@@ -1555,9 +1555,14 @@ gearbox, limited-slip differentials), `specs.ts` the cars' figures, `track.ts` t
 `gfx.ts`, `world.ts`, `props.ts`, `carview.ts` draw it.
 
 The circuit is measured, not modelled: `tools/trailbrake/geo.py` fetches the surveys, `unroll.py` finds the painted edges in the photograph, `trace.py` holds the hand-traced
-rails and kerbs, `track.py` and `world.py` write `public/trailbrake/track`. `cars.py` makes the car files, `blender/grow.py` the trees, `blender/props.py` the paddock,
+rails and kerbs, `track.py` and `world.py` write `public/trailbrake/track`. `blender/grow.py` the trees, `blender/props.py` the paddock,
 `sky.py` the skies and surfaces. Sources live in `assets-src/` (not in git). Checks, all in node: `physics.mjs` (against the real cars' figures), `laps.mjs`, `race.mjs` (eight
 rivals), `keys.mjs` (a player with only arrow keys), `calib.mjs` (how hard each rival may push). `?bot=1` lets the computer drive, `?tier=0..3` sets the graphics.
+
+The eight cars are our own Blender models, no downloaded ones (`tools/trailbrake/blender/`). `carkit.py` turns eleven lines a car, sill to roof, into one smooth skin and
+cuts glass, lamps, grilles and shut lines into it along drawn curves; `parts.py` and `trim.py` are the shared pieces (tyres, wheels, brakes, seats, dials, lamps); `cars/<id>.py`
+is one car. Drawings to measure from are in `assets-src/trailbrake/refs` (never shipped). To change a car: `blender -b -P tools/trailbrake/blender/car.py -- rs 0,1 16 900x506`
+(pictures in `/tmp/r_rs_*.jpg`), then `assets-src/trailbrake/venv/bin/python tools/trailbrake/pack.py rs`, then `node tools/trailbrake/looks.mjs rs` for the game's own pictures.
 Credits in `public/trailbrake-credits.html` must stay.
 
 ## Passo Nero (`passo.html`, `src/passo`)
