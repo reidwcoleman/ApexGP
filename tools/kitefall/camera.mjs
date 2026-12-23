@@ -37,7 +37,7 @@ await ev(() => {
     rep.block = seen ? (rep.block ?? 0) + 1 : 0; if (rep.block > 8) rep.through.push(seen);
     if (S.isl.heightAt(c.x, c.z) > c.y + 0.02) (rep.under ??= []).push(where);
     // (a neighbour's bank right behind the wall, where the camera would stand in the earth: up to 25 cm closer is allowed there and for the half second it eases back, nowhere else)
-    const k = (rep.want || 0) / l, earth = S.isl.heightAt(q.x + d[0] * k, q.z + d[2] * k) + 0.26 > q.y + d[1] * k;
+    const k = (rep.want || 0) - kf.boomL, cp = Math.cos(kf.pitch), earth = k > 0 && S.isl.heightAt(c.x - Math.sin(kf.yaw) * cp * k, c.z - Math.cos(kf.yaw) * cp * k) + 0.27 > c.y - Math.sin(kf.pitch) * k;
     rep.bank = earth ? 30 : Math.max(0, (rep.bank ?? 0) - 1);
     if (rep.want && Math.abs(kf.boomL - rep.want) > (rep.bank ? 0.25 : 0.05)) rep.sliced.push([where, +kf.boomL.toFixed(2), rep.want]);
     // how far the camera sits from the head: a sudden change in that is a lurch
