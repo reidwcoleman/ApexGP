@@ -1,5 +1,5 @@
 # The turf tile for the pitch: blender/boostturf.py's two pictures into public/boost/turf.webp.
-#   python3 tools/boost/turftile.py <folder> [orbit|reef]
+#   python3 tools/boost/turftile.py <folder> [reef]
 # (or of blender/boostdeck.py's, the other arenas' floors, wear worked into them here: same numbers, 512 cm)
 # rgb: each spot's colour as a share of the turf's own average, over 3.2 (so 80 = the same, and the smaller
 # versions a graphics chip makes of it average out right), with
@@ -27,11 +27,9 @@ if which == 'turf':
 else:
     r = np.random.default_rng(5)
     band = lambda lo, hi, sx=1, sy=1: (lambda q: q / q.std())(np.fft.ifft2(np.fft.fft2(r.normal(size=(n, n))) * (lambda g: np.exp(-(g / hi) ** 2) - np.exp(-(g / lo) ** 2))(np.hypot(*np.meshgrid(np.fft.fftfreq(n) * n / sx, np.fft.fftfreq(n) * n / sy)))).real)
-    if which == 'orbit':                                       # (brushed one way, a few scuffs)
-        k = 1 + 0.018 * band(20, 200, 1, 0.12) + 0.02 * band(4, 14) + 0.012 * band(80, 300)
-    else:                                                      # (stone: grain, pits, broad stains)
-        pit = np.clip(band(60, 160) - 1.7, 0, 1.2)
-        k = 1 + 0.045 * band(30, 200) + 0.05 * band(5, 18) - 0.22 * pit
+    # (stone: grain, pits, broad stains)
+    pit = np.clip(band(60, 160) - 1.7, 0, 1.2)
+    k = 1 + 0.045 * band(30, 200) + 0.05 * band(5, 18) - 0.22 * pit
     c = c * np.clip(k, 0.4, 1.6)[..., None]
 c = c / c.reshape(-1, 3).mean(0)                               # each channel's average is exactly 1
 v = np.clip(c, 0, 3.2)

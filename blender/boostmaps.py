@@ -2,7 +2,7 @@
 # (blue's goal at -y, orange's at +y; the walls at x = +-40.96, y = +-51.2, the goals back to 60).
 # Each thing is modelled once and set out as linked duplicates, so the file holds one mesh and many
 # places; the game draws every mesh instanced.
-#   blender -b --python blender/boostmaps.py -- park|tokyo|orbit|reef [low]  ->  blender/out/<map>.glb, <map>_low.glb
+#   blender -b --python blender/boostmaps.py -- park|tokyo|sakura|jungle|reef [low]  ->  blender/out/<map>.glb, <map>_low.glb
 #   node tools/boost/pack.mjs park park_low tokyo tokyo_low        ->  public/boost/*.bin (what ships)
 # `low` is Chromebook mode's: the same place, fewer sides to round things, hair-thin things and d_* left out.
 # The material's NAME says how the game shades it (src/boost/render/world.ts):
@@ -14,8 +14,8 @@
 #   cloth  banners, waving, uv 0..1                         screen the live scoreboard
 #   video  the big city screens, uv 0..1                    people the crowd (alpha 1 = shirt)
 #   holo   holograms                                        hedge  clipped hedges
-#   weed   kelp, swaying (alpha = how far up it)
-# Objects named d_* are left out in Chromebook mode. Orbit and the reef are in boostfar.py.
+#   weed   kelp, fronds: swaying (alpha = how far up it)    fall   falling water, uv in metres, red = across it
+# Objects named d_* are left out in Chromebook mode. The jungle and the reef are in boostfar.py, the castle in boostsakura.py.
 import bpy, sys, os, math, random
 from mathutils import Vector, Matrix
 
@@ -114,9 +114,9 @@ class G:
                 s.poly([A[0], B[0], C[0], D[0]], m, col, [(L, 0), (l2, 0), (l2, 1), (L, 1)], False, [A[1][:], B[1][:], C[1][:], D[1][:]])
             L = l2
 
-    def ball(s, x, y, z, r, seg=10, rings=6, m='solid', col=(0.5, 0.5, 0.5, 0.3), sz=1.0):
+    def ball(s, x, y, z, r, seg=10, rings=6, m='solid', col=(0.5, 0.5, 0.5, 0.3), sz=1.0, least=(4, 2)):
         if LOW and not s.whole:
-            seg, rings = max(4, seg // 2), max(2, rings // 2)
+            seg, rings = max(least[0], seg // 2), max(least[1], rings // 2)
         pt = lambda i, j: (math.sin(j / rings * math.pi) * math.cos(i / seg * TAU), math.sin(j / rings * math.pi) * math.sin(i / seg * TAU), math.cos(j / rings * math.pi))
         for j in range(rings):
             for i in range(seg):
@@ -1327,11 +1327,12 @@ def tokyo():
     put('flyer', 0, 0, -600)
 
 
-def dragon():
+def dragon(plumed=False):
     """a dragon of light, laid out straight: x runs back from the neck as a share of its length (the head
     is at x < 0), y and z are metres out from its spine. The game bends it along the path it flies.
     Colour: (part, share of the way back, spare): 0 back, 0.2 belly, 0.5 horn, claw and tooth, 0.7 fin and
-    mane, 0.9 whisker, 1 eye."""
+    mane, 0.9 whisker, 1 eye. Plumed, it's the jungle's feathered serpent: no legs, horns or whiskers, but a ruff,
+    a fan at its tail and a pair of wings (0.6: they beat); spare: how far out along the feather"""
     L = 92.0
     g = G()
     S = lambda m: -m / L
@@ -1351,19 +1352,19 @@ def dragon():
     def blade(root0, tip, root1, part=0.7):
         g.poly([root0, tip, root1], 'holo', (part, max(0, root0[0]), 0, 1), [(0, 0), (1, 0.5), (0, 1)])
     # the ridge down its back, the mane about its neck, the plume at its tail
-    for k in range(78):
+    for k in range(0 if plumed else 78):
         s = 0.012 + k / 80
         r = prof(s)
         h = r * (1.0 + 0.5 * math.sin(k * 1.7)) * 0.9 + 0.2
         blade((s, 0, r * 0.92), (s + S(-2.2 * 1) * 1.0, 0, r + h), (s + 0.0125, 0, prof(s + 0.0125) * 0.92))
     rr = random.Random(4)
-    for k in range(26):
+    for k in range(0 if plumed else 26):
         an = math.pi * 0.5 + rr.uniform(-1.9, 1.9)
         s = S(rr.uniform(-1.6, 1.0))
         ln = rr.uniform(2.2, 4.4)
         c, q = math.cos(an), math.sin(an)
         blade((s, c * 0.8 - q * 0.22, q * 0.9 + c * 0.22), (s - S(ln), c * (1.5 + ln * 0.34), q * (1.5 + ln * 0.34)), (s, c * 0.8 + q * 0.22, q * 0.9 - c * 0.22))
-    for k in range(9):
+    for k in range(0 if plumed else 9):
         a = (k / 8 - 0.5) * 2.0
         blade((0.965, 0, -0.1), (0.985 + 0.05 * (1 - abs(a) * 0.6), math.sin(a * 2) * 0.3, a * 3.6), (0.99, 0, 0.1))
     # the skull: upper and lower jaw, open, as lofts (ahead of the neck, half width, bottom, top)
@@ -1394,12 +1395,55 @@ def dragon():
                     q = (k + 1) % 5
                     g.poly([prev[k], rg[k], rg[q], prev[q]], 'holo', (part, 0, 0, 1), [(0, 0)] * 4, False, [nn[k], nn[k], nn[q], nn[q]])
             prev = rg
+    if plumed:
+        def feather(root, d, w, ln, part=0.7):
+            # (a long leaf of three quads, its width across `w`)
+            root, d, w = Vector(root), Vector(d).normalized(), Vector(w).normalized()
+            T = ((0, 0.35), (0.35, 1.0), (0.75, 0.95), (1.0, 0.1))
+            P = [[root + d * ln * t + w * ln * 0.13 * b * e for e in (-1, 1)] for t, b in T]
+            nn = d.cross(w).normalized()
+            X = lambda p: (S(p.x), p.y, p.z)
+            for i in range(3):
+                q = [P[i][0], P[i + 1][0], P[i + 1][1], P[i][1]]
+                t0, t1 = T[i][0], T[i + 1][0]
+                g.poly([X(p) for p in q], 'holo', [(part, 0, t0, 1), (part, 0, t1, 1), (part, 0, t1, 1), (part, 0, t0, 1)], [(t0, 0), (t1, 0), (t1, 1), (t0, 1)], False, [(0.0, nn.y, nn.z)] * 4)
+        for ringk, (x, n_, ln, lift) in enumerate(((0.3, 15, 4.6, 1.15), (-1.3, 13, 3.9, 0.85), (-2.9, 11, 3.2, 0.6))):
+            for k in range(n_):
+                an = math.pi * 0.5 + (k / (n_ - 1) - 0.5) * 4.7
+                c, q = math.cos(an), math.sin(an)
+                feather((x, c * 0.85, q * 0.95), (-0.75, c * lift, q * lift), (0, -q, c), ln * (1 - 0.16 * abs(k / (n_ - 1) - 0.5) * 2))
+        for k in range(9):
+            a = (k / 8 - 0.5) * 2.2
+            feather((-L * 0.975, 0, 0), (-1, math.sin(a) * 1.1, 0.25 * math.cos(a)), (0, 1, 0.1), 7.5 - 1.6 * abs(a))
+        for k in range(26):
+            s = 0.2 + k * 0.029
+            r = prof(s)
+            for e in (-1, 1):
+                feather((-s * L, e * r * 0.42, r * 0.84), (-1, e * 0.42, 0.6), (0, 0.75, -e * 0.6), 1.5 + r * 0.6)
+        for s in (-1, 1):
+            # a wing: three rows of feathers off an arm
+            arm = [Vector(p) for p in ((-9.5, s * 1.4, 1.0), (-8.0, s * 5.0, 2.6), (-9.0, s * 9.0, 3.0), (-11.5, s * 12.6, 2.4))]
+            def on(t):
+                i = min(2, int(t * 3))
+                return arm[i].lerp(arm[i + 1], t * 3 - i)
+            for n_, l0, l1, up in ((13, 5.2, 8.6, 0.0), (11, 3.4, 5.0, 0.14), (9, 2.0, 2.6, 0.28)):
+                for k in range(n_):
+                    t = (k + 0.3) / n_
+                    p = on(t) + Vector((0, 0, up))
+                    feather(p, (-1.0, s * (0.12 + 1.25 * t * t), -0.1), (0.3, s, 0), l0 + (l1 - l0) * t, 0.6)
+            for i in range(3):
+                a_, b_ = arm[i], arm[i + 1]
+                for u_, w_ in ((Vector((0.4, 0, 0)), Vector((0, 0, 0.35))), (Vector((0, 0, 0.35)), Vector((-0.4, 0, 0)))):
+                    q = [a_ + u_, b_ + u_ * 0.7, b_ + w_ * 0.7, a_ + w_]
+                    g.poly([(S(p.x), p.y, p.z) for p in q], 'holo', (0.6, 0, 0.1, 1), [(0, 0)] * 4, False, [(0, 0, 1)] * 4)
     for s in (-1, 1):
+      if not plumed:
         horn([(1.5, s * 0.62, 1.35), (0.4, s * 1.0, 2.3), (-1.2, s * 1.25, 3.0), (-3.0, s * 1.2, 3.3), (-4.4, s * 1.5, 4.2)], 0.3)
         horn([(-1.0, s * 1.22, 2.9), (-1.5, s * 1.75, 3.9), (-2.4, s * 1.95, 4.6)], 0.17)
         horn([(-2.4, s * 1.22, 3.2), (-3.0, s * 1.8, 2.9), (-3.9, s * 2.2, 3.1)], 0.13)
         # whiskers, sweeping out from the nose and streaming back
         horn([(5.9, s * 0.55, 0.3), (6.3, s * 1.5, 0.7), (5.2, s * 2.6, 0.9), (2.8, s * 3.3, 0.3), (0.0, s * 3.6, -0.6), (-3.4, s * 3.3, -0.2), (-6.4, s * 3.8, 0.8)], 0.12, 0.9)
+      if True:
         g_eye = (S(2.75), s * 0.93, 0.98)
         for k in range(6):
             q, q2 = k / 6 * TAU, (k + 1) / 6 * TAU
@@ -1410,11 +1454,11 @@ def dragon():
         for x, z, l in ((5.3, -2.3, 0.6), (4.5, -2.08, 0.4), (3.7, -1.85, 0.35)):
             g.poly([(S(x + 0.12), s * 0.36, z), (S(x), s * 0.4, z + l), (S(x - 0.12), s * 0.4, z)], 'holo', (0.5, 0, 0, 1))
         # beard, along the jaw
-        for k in range(5):
+        for k in range(0 if plumed else 5):
             x = 4.6 - k * 0.8
             blade((S(x), s * 0.35, -2.2 + k * 0.28), (S(x - 1.7), s * (0.7 + k * 0.12), -3.7 + k * 0.3), (S(x - 0.6), s * 0.42, -2.1 + k * 0.28))
         # four legs, clawed, reaching
-        for at, fw in ((0.2, 1), (0.56, -1)):
+        for at, fw in () if plumed else ((0.2, 1), (0.56, -1)):
             M0 = -at * L
             r = prof(at)
             horn([(M0, s * r * 0.7, -r * 0.35), (M0 - 1.6 * fw, s * (r + 1.3), -r * 0.7 - 0.9), (M0 + 0.8 * fw, s * (r + 2.0), -r - 2.1), (M0 + 1.5, s * (r + 2.1), -r - 2.7)], 0.72, 0.0)
@@ -1422,12 +1466,14 @@ def dragon():
                 horn([(M0 + 1.3, s * (r + 2.1), -r - 2.5), (M0 + 2.4, s * (r + 2.1) + c * 1.3, -r - 2.6), (M0 + 3.0, s * (r + 2.1) + c * 1.8, -r - 3.3)], 0.17)
             for k in range(3):
                 blade((S(M0 - 0.4), s * (r + 1.2), -r * 0.7 - 0.6 + k * 0.2), (S(M0 - 3.6 + k * 0.5), s * (r + 1.7 + k * 0.5), -r * 0.4 + k * 0.7), (S(M0 - 0.9), s * (r + 1.3), -r * 0.7 - 0.9))
-    mesh('dragon', g)
-    put('dragon', 0, 0, -500)
+    nm = 'serpent' if plumed else 'dragon'
+    mesh(nm, g)
+    put(nm, 0, 0, -500)
 
 
-exec(compile(open(os.path.join(ROOT, 'blender', 'boostfar.py')).read(), 'boostfar.py', 'exec'))
-{'park': park, 'tokyo': tokyo, 'orbit': orbit, 'reef': reef}[WHICH]()
+for f in ('boostfar.py', 'boostsakura.py'):
+    exec(compile(open(os.path.join(ROOT, 'blender', f)).read(), f, 'exec'))
+{'park': park, 'tokyo': tokyo, 'sakura': sakura, 'jungle': jungle, 'reef': reef}[WHICH]()
 tris = {n: sum(len(p.vertices) - 2 for p in m.polygons) for n, m in MESH.items()}
 tot = 0
 for o in SC.objects:

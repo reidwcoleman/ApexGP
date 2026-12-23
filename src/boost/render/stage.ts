@@ -126,7 +126,7 @@ export class Stage {
     uCloudLit: { value: new THREE.Color() },
     uCloudShade: { value: new THREE.Color() },
     uStars: { value: 0 },
-    /** 1 out in space, 2 under the sea (see places.ts) */
+    /** 1 under the sea (see places.ts) */
     uPlace: { value: 0 },
     /** a dome of light over a city (night) */
     uCity: { value: 0 },
@@ -332,9 +332,6 @@ export class Stage {
     u.uPlace.value = map.place ?? 0;
     if (this.skyCube) {
       this.skyCube.dirty = true;
-      // (a sky with a planet in it, drawn once and kept: sharper)
-      const k = map.place === 1 ? 1024 : SKY_CUBE;
-      if (this.skyCube.rt.width !== k) this.skyCube.rt.setSize(k, k);
     }
     const fog = sc.fog as THREE.FogExp2;
     fog.color.setRGB(...t.fog);
@@ -696,10 +693,10 @@ export class Stage {
       }
     } else if (place) {
       // the stands and the dome's ribs: a dark band, pale uprights standing in it
-      wall(2, 10, 44, place === 1 ? new THREE.Color(0.05, 0.06, 0.08) : new THREE.Color(0.02, 0.12, 0.14));
+      wall(2, 10, 44, new THREE.Color(0.02, 0.12, 0.14));
       for (let i = 0; i < 16; i++) {
         const a = (i / 16) * Math.PI * 2;
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 26), new THREE.MeshBasicMaterial({ color: place === 1 ? new THREE.Color(0.9, 0.94, 1.0) : new THREE.Color(0.2, 0.6, 0.55), side: THREE.DoubleSide }));
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 26), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.6, 0.55), side: THREE.DoubleSide }));
         m.position.set(Math.cos(a) * 41, 10, Math.sin(a) * 41);
         m.lookAt(0, 6, 0);
         es.add(m);
@@ -722,7 +719,7 @@ export class Stage {
       m.lookAt(0, 0, 0);
       es.add(m);
     }
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(48, 32), new THREE.MeshBasicMaterial({ color: city ? new THREE.Color(0.02, 0.02, 0.035) : place ? (place === 1 ? new THREE.Color(0.16, 0.18, 0.2) : new THREE.Color(0.18, 0.2, 0.15)) : new THREE.Color(0x0f2a12).lerp(new THREE.Color(0x2e5a1c), dk) }));
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(48, 32), new THREE.MeshBasicMaterial({ color: city ? new THREE.Color(0.02, 0.02, 0.035) : place ? new THREE.Color(0.18, 0.2, 0.15) : new THREE.Color(0x0f2a12).lerp(new THREE.Color(0x2e5a1c), dk) }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = -4;
     es.add(floor);
@@ -768,13 +765,13 @@ export class Stage {
         ${PLACE_SKY}
         void main(){ vec3 d = normalize(vP); float h = d.y;
           if (uPlace > 0.5) {
-            vec3 c = uPlace < 1.5 ? orbitSky(d) : seaSky(d);
+            vec3 c = seaSky(d);
             #ifdef BB_CUBE
             // (kept as it will be shown: Chromebook mode's sky goes straight to the screen)
             c = pow(1.0 - exp(-c * 1.5), vec3(0.4545));
             // (blacks kept black: a square of itself mixed back in low down)
-            c *= mix(c, vec3(1.0), smoothstep(0.05, 0.6, max(c.r, max(c.g, c.b))) * (uPlace < 1.5 ? 0.92 : 0.8));
-            if (uPlace > 1.5) c = max(mix(vec3(dot(c, vec3(0.21, 0.72, 0.07))), c, 1.35), 0.0);
+            c *= mix(c, vec3(1.0), smoothstep(0.05, 0.6, max(c.r, max(c.g, c.b))) * 0.8);
+            c = max(mix(vec3(dot(c, vec3(0.21, 0.72, 0.07))), c, 1.35), 0.0);
             #endif
             gl_FragColor = vec4(c, 0.0);
             return;

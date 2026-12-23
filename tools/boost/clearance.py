@@ -1,5 +1,5 @@
 # Nothing of an arena's surroundings may stand inside the walls, the roof or behind a goal's net (its real
-# measurements): python3 tools/boost/clearance.py park tokyo orbit reef [..._low]
+# measurements): python3 tools/boost/clearance.py park tokyo sakura jungle reef [..._low]
 import json, struct, sys
 import numpy as np
 for w in sys.argv[1:]:

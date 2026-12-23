@@ -6,7 +6,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { ARENA, PADS } from '../sim/arena.ts';
 import { goalSurfaces, quarter, SHAPE, type Station, type TriMesh, wallLoop } from '../sim/shape.ts';
 import { FRAME_W, goalBox } from './goalbox.ts';
-import { CAUSTIC_GLSL, placePaintGLSL } from './places.ts';
+import { goalWall } from './goalwalls.ts';
+import { CAUSTIC_GLSL, junglePaintGLSL, placePaintGLSL, sakuraPaintGLSL } from './places.ts';
 import { MAPS, TIMES, type MapId, type MapLook, type TimeLook } from './looks.ts';
 import { buildSurround, type SurroundView } from './surround.ts';
 import { buildSpectacle, type Spectacle } from './spectacle.ts';
@@ -131,6 +132,21 @@ void bbRamp(vec2 w, float n, out vec3 rc, out float re){
   float notch = step(0.5, fract(id * 0.5 + 0.25)) * (1.0 - smoothstep(74.0, 74.0 + fx, nx + max(0.0, nz - 8.0))) * (1.0 - smoothstep(15.0, 15.0 + fz, nz));
   rc *= 1.0 - 0.42 * notch * far;
   rc *= 1.0 - 0.72 * seam;
+  if (uPattern > 2.5 && uPattern < 3.5) {
+    // (the castle's: a blossom let into every slab in gold, a gold thread over them)
+    vec2 q = vec2((fract(pu) - 0.5) * 512.0, w.y - 184.0);
+    float pr = length(q) - 40.0 * (0.5 + 0.5 * sqrt(abs(cos(atan(q.x, q.y) * 2.5))));
+    float g_ = max(1.0 - smoothstep(-fx, fx, pr), 1.0 - smoothstep(2.5, 2.5 + fz, abs(w.y - 238.0)));
+    rc = mix(rc, vec3(0.75, 0.46, 0.12), g_ * mix(1.0, 0.4, smoothstep(8.0, 40.0, fx)));
+    rc = mix(rc, vec3(0.3, 0.035, 0.02), smoothstep(118.0 + fz, 118.0 - fz, w.y) * 0.75);
+  } else if (uPattern > 1.5 && uPattern < 2.5) {
+    // (the temple's: a stepped fret cut round the upper slabs, moss creeping up from the grass)
+    float t3 = abs(fract(w.x / 128.0) - 0.5) * 2.0, fy = (w.y - 134.0) / 96.0;
+    float fr_ = step(floor(t3 * 5.0) / 5.0, fy) * step(0.0, fy) * step(fy, 1.0) * far;
+    rc *= 1.0 - 0.4 * fr_;
+    float ms = smoothstep(0.55, 0.85, n * 0.7 + 0.6 * (1.0 - smoothstep(0.0, 210.0, w.y)));
+    rc = mix(rc, vec3(0.055, 0.13, 0.022) * (0.7 + 0.7 * n), ms * 0.85);
+  }
   // the kerb at its foot
   rc = mix(rc * 0.42, rc, smoothstep(5.0 - fz, 5.0 + fz, w.y));
   // the rail along the top
@@ -470,7 +486,7 @@ function pitch(): THREE.Mesh {
       // (the blades themselves, from a square of real modelled turf: blender/boostturf.py)
       // (or of whatever the deck's made of: blender/boostdeck.py)
       float tiled = max(1.0 - synth, step(5.5, uPattern));
-      bbTf = texture2D(uTurf, P / (synth < 0.5 ? 320.0 : uPattern < 6.5 ? 1024.0 : 512.0), -0.5).rgb * 3.2;
+      bbTf = texture2D(uTurf, P / (synth < 0.5 ? 320.0 : 512.0), -0.5).rgb * 3.2;
       if (synth < 0.5) col *= bbTf;
       // the blades' relief for the light (not on the goals' floors)
       bbH = (bbTf.g - 1.0) * (synth > 0.5 ? 0.0022 : 0.004) * tiled * (1.0 - smoothstep(0.8, 3.0, fw)) * (1.0 - step(${ARENA.Y.toFixed(1)}, abs(P.y)) * step(abs(P.x), ${ARENA.GOAL_W.toFixed(1)}));
@@ -500,6 +516,8 @@ function pitch(): THREE.Mesh {
       {
         float paa = fw * 0.7 + 1.5;
         ${parkPaintGLSL('bbNoise')}
+        ${junglePaintGLSL('bbNoise', ARENA.Y)}
+        ${sakuraPaintGLSL('bbNoise', ARENA.Y)}
       }
       ${placePaintGLSL('bbNoise', ARENA.Y)}
       #ifndef BB_LEAN
@@ -764,24 +782,9 @@ function pitch(): THREE.Mesh {
       }
       #endif
     }
-    if (uPattern > 6.5) {
+    if (uPattern > 5.5) {
       // light from the surface, wandering over the floor
       col *= 0.86 + 0.62 * bbCaustic(P * 0.01, uClock);
-    } else if (uPattern > 5.5 && gIn < 0.5) {
-      // lights running up the wings, and the station upside down in the polish
-      float ax = abs(abs(P.x) - 3050.0);
-      float ay = (abs(P.y) + ax * 0.75) / 480.0;
-      float inA = step(ax, 170.0) * step(710.0, abs(P.y)) * step(abs(P.y), 3500.0);
-      float beat = pow(0.5 + 0.5 * cos(floor(ay) * 0.72 - uClock * 3.4), 8.0);
-      cityEm += team * inA * (1.0 - smoothstep(18.0 - fw, 18.0 + fw * 1.5, abs(fract(ay) - 0.5) * 480.0)) * (0.1 + 2.2 * beat);
-      if (uCityOn > 0.5) {
-        vec3 vw = vec3(vd.x, vd.z, -vd.y);
-        vec3 rr = reflect(vw, normalize(vec3((bbTf.r - 1.0) * 0.012, 1.0, (bbTf.g - 1.0) * 0.012)));
-        rr.y = max(rr.y, 0.004);
-        vec3 bx = vec3(64.0, 74.0, 78.0), w3 = vec3(P.x, 0.0, -P.y) * 0.01;
-        vec3 tt = (bx * sign(rr) - w3) / (sign(rr) * max(abs(rr), 1e-3));
-        cityEm += textureLod(uCity, w3 + rr * min(tt.x, min(tt.y, tt.z)) - vec3(0.0, 2.5, 0.0), 1.1).rgb * (0.03 + 0.5 * pow(1.0 - clamp(-vw.y, 0.0, 1.0), 4.0)) * (1.0 - L);
-      }
     }
     if (uCityK > 0.5 && gIn < 0.5) {
       // arrows of light let into the deck down each wing, running at the goal they point to
@@ -1021,7 +1024,7 @@ function leanPitch(): THREE.Mesh {
       col *= 1.0 + (0.07 + 0.11 * abs(al)) * (A.a * 2.0 - 1.0) * turf;
       // the grain close in, finer than the bake
       // (grass: the blades themselves, one look-up, as sharp as the screen can show; the deck: its grit)
-      vec4 gr = turf + far > 0.5 ? texture2D(uTurf, P / (turf > 0.5 ? 320.0 : uPattern < 6.5 ? 1024.0 : 512.0), -1.0) : texture2D(uNoise, P * 0.012);
+      vec4 gr = turf + far > 0.5 ? texture2D(uTurf, P / (turf > 0.5 ? 320.0 : 512.0), -1.0) : texture2D(uNoise, P * 0.012);
       float inG = step(${Y.toFixed(1)}, abs(P.y));
       vec3 tf = turf + far > 0.5 ? 0.12 + gr.rgb * 2.816 : vec3(0.8 + 0.4 * mix(gr.r, gr.g * gr.b * 2.0, 0.5));
       col *= mix(tf, vec3(1.0), inG);
@@ -1055,22 +1058,9 @@ function leanPitch(): THREE.Mesh {
       float wk = uWet * (1.0 - snowK) * (1.0 - L * 0.4) * (1.0 - inG);
       col *= mix(1.0, 0.68, wk * turf);
       vec3 em = vec3(0.0);
-      if (uPattern > 6.5) {
+      if (uPattern > 5.5) {
         // light from the surface, wandering over the floor
         col *= 0.86 + 0.62 * bbCaustic(P * 0.01, uClock);
-      } else if (far > 0.5) {
-        // lights running up the wings, and the station upside down in the polish
-        float ax = abs(abs(P.x) - 3050.0);
-        float ay = (abs(P.y) + ax * 0.75) / 480.0;
-        float beat = 0.5 + 0.5 * cos(floor(ay) * 0.72 - uClock * 3.4);
-        beat *= beat;
-        beat *= beat;
-        em = team * step(ax, 170.0) * step(710.0, abs(P.y)) * step(abs(P.y), 3500.0) * (1.0 - smoothstep(18.0 - aa, 18.0 + aa, abs(fract(ay) - 0.5) * 480.0)) * (0.1 + 2.0 * beat * beat);
-        vec3 rr = reflect(vec3(vd.x, vd.z, -vd.y), normalize(vec3((gr.r - 0.31) * 0.04, 1.0, (gr.g - 0.31) * 0.04)));
-        rr.y = max(rr.y, 0.004);
-        float q = 1.0 + min(vd.z, 0.0);
-        q *= q;
-        em += cityIn(vec3(64.0, 74.0, 78.0), vec3(P.x, 0.0, -P.y) * 0.01, rr, 1.1) * (0.03 + 0.5 * q * q) * (1.0 - L) * (1.0 - inG) * uCityOn;
       } else if (uCityK > 0.5) {
         // arrows of light let into the deck down each wing, running at the goal they point to
         float ax = abs(abs(P.x) - 3050.0);
@@ -1197,8 +1187,8 @@ function leanShell(uT: { value: number }): THREE.Group {
           col = mix(col, mix(snowW * vec3(0.78, 0.85, 1.0), snowW, smoothstep(0.2, 0.8, n)), smoothstep(0.0, 0.25, drift) * 0.97);
           if (uSunSh.w > 0.0) col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vSim));
           vec3 em = team * vec3(1.0, 0.72, 1.0) * (smoothstep(14.0, 0.0, abs(z - 330.0)) * 0.9 + dashK * 1.4);
-          if (uCityK > 0.5) {
-            // (the city: a pulse going round the lights)
+          if (uCityK > 0.5 || (uPattern > 1.5 && uPattern < 3.5)) {
+            // (the city, the castle, the temple: a pulse going round the lights)
             float b = 0.5 + 0.5 * sin(vBB.x * 0.0022 - uClock * 2.4);
             b *= b;
             b *= b;
@@ -1329,6 +1319,8 @@ function bladeBake(): { uBladeMap: { value: THREE.Texture | null }; bake: (r: TH
         col = mix(col, col * vec3(0.92, 1.0, 1.08), (1.0 - band) * 0.5);
         float paa = 5.0;
         ${parkPaintGLSL('gn')}
+        ${junglePaintGLSL('gn', ARENA.Y)}
+        ${sakuraPaintGLSL('gn', ARENA.Y)}
         vec3 team = P.y < 0.0 ? vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}) : vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)});
         col = mix(col, col * (0.55 + team * 0.9), smoothstep(800.0, 5000.0, abs(P.y)) * 0.55);
         float L = 1.0 - smoothstep(-2.0, 2.0, bbLineD(P));
@@ -1652,7 +1644,7 @@ function shell(): THREE.Group {
     col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vSim));
     diffuseColor.rgb *= col;
     float stripe = smoothstep(14.0, 0.0, abs(z - 330.0)) ;
-    vec3 bbEmit = teamMix * (stripe * mix(1.6, 0.9, uDay) + dashK * mix(3.2, 2.4, uDay) * (1.0 + uCityK * 1.4 * pow(0.5 + 0.5 * sin(vBB.x * 0.0022 - uClock * 2.4), 10.0)));
+    vec3 bbEmit = teamMix * (stripe * mix(1.6, 0.9, uDay) + dashK * mix(3.2, 2.4, uDay) * (1.0 + max(uCityK, step(1.5, uPattern) * step(uPattern, 3.5)) * 1.4 * pow(0.5 + 0.5 * sin(vBB.x * 0.0022 - uClock * 2.4), 10.0)));
     `,
     {},
     RAMP_GLSL,
@@ -2839,8 +2831,8 @@ export function buildArena(): ArenaView {
   setScreenTexture(scr.tex);
   // the boards round the glass: all the way round in the park, up to the goal armour in the city
   const mouth = ARENA.GOAL_W + SHAPE.BEVEL + FRAME_W - 4;
-  const boards: Record<MapId, { group: THREE.Group; leds: THREE.Material[] }> = { park: { group: new THREE.Group(), leds: [] }, tokyo: { group: new THREE.Group(), leds: [] }, orbit: { group: new THREE.Group(), leds: [] }, reef: { group: new THREE.Group(), leds: [] } };
-  for (const [id, clear] of [['park', mouth], ['tokyo', 4400], ['orbit', mouth], ['reef', mouth]] as [MapId, number][]) {
+  const boards: Record<MapId, { group: THREE.Group; leds: THREE.Material[] }> = { park: { group: new THREE.Group(), leds: [] }, tokyo: { group: new THREE.Group(), leds: [] }, sakura: { group: new THREE.Group(), leds: [] }, jungle: { group: new THREE.Group(), leds: [] }, reef: { group: new THREE.Group(), leds: [] } };
+  for (const [id, clear] of [['park', mouth], ['tokyo', 4400], ['sakura', 4400], ['jungle', 4400], ['reef', mouth]] as [MapId, number][]) {
     const b = ribbon(uT, uEx, 345, 104, clear);
     boards[id].group.add(b.mesh);
     boards[id].leds.push(b.mat);
@@ -2848,6 +2840,12 @@ export function buildArena(): ArenaView {
   }
   const guard = [armour(-1, BLUE, uT, uEx), armour(1, ORANGE, uT, uEx)];
   for (const a of guard) boards.tokyo.group.add(a.mesh);
+  // the castle's screens and the temple's walls, either side of the goals
+  {
+    const { p, len } = perimeter(4, 160), u = { uTime: uT, uEx, uDay, uFrost: TH.uFrost, uNoise: TH.uNoise, uGr: GRADE_U };
+    for (const id of ['sakura', 'jungle'] as const)
+      for (const s of [-1, 1] as const) boards[id].group.add(goalWall(id, s, s < 0 ? BLUE : ORANGE, p, len, R + 4, mouth, u, lean));
+  }
   // the world beyond the walls: built on first use, then only shown or hidden
   const worlds = new Map<MapId, { view: WorldView; far: SurroundView | null; show: Spectacle | null; beams: ReturnType<typeof shafts> }>();
   let hidden: [THREE.Object3D, boolean][] | null = null;
@@ -2895,8 +2893,9 @@ export function buildArena(): ArenaView {
         // (the key light's direction in three's frame → the sim's: x, −z, y)
         const [kx, ky, kz] = t.keyDir;
         const h = Math.hypot(kx, kz) || 1;
-        // (no sun's shadow under the grey of rain or a storm)
-        const k = map.id !== 'park' || t.disc <= 0 ? 0 : t.id === 'morning' ? 0.8 : t.id === 'sunset' ? 0.62 : t.id === 'day' ? 0.85 : 0;
+          // (no sun's shadow under the grey of rain or a storm; a castle or a cliff in front of a low sun would
+        // put the whole pitch in the dark, so theirs is light)
+        const k = (map.id === 'tokyo' || map.id === 'reef') || t.disc <= 0 ? 0 : t.id === 'morning' ? 0.8 : t.id === 'sunset' ? (map.id === 'park' ? 0.62 : 0.24) : t.id === 'day' ? 0.85 : 0;
         TH.uSunSh.value.set(kx / h, -kz / h, Math.max(0.01, ky) / h, k);
       }
       for (const [id, b] of Object.entries(boards)) b.group.visible = id === map.id;
