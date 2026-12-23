@@ -115,7 +115,7 @@ def fit(K,P,s,cup=False):
     S=[]; c=np.array([.905,.905,-.375])
     for x,wy,wz,dy,dz in[(-.092,.030,.030,-.012,.030),(-.085,.052,.050,-.006,.022),(-.05,.066,.068,0,.010),(0,.070,.074,.002,0),(.05,.064,.066,0,-.0),(.085,.048,.046,-.006,.010),(.098,.026,.024,-.012,.022)]:
         o=K.oval(0,0,wz,wy,0,2.7,28); S.append(np.c_[np.full(28,c[0]+x),c[1]+dy+o[:,1],c[2]+dz+np.minimum(o[:,0],.035)])
-    P.loft(S,'paint',sub=1,mir=True); P.loft([np.c_[c[0]+q[:,0]*k,c[1]+q[:,1]*k,np.full(28,c[2]+z)] for q in[K.oval(0,0,.088,.057,0,2.7,28)] for k,z in((1,.036),(1,.043))],'black',mir=True,bevel=.002); P.loft([np.c_[c[0]+q[:,0],c[1]+q[:,1],np.full(28,c[2]+z)] for q in[K.oval(0,0,.080,.050,0,2.7,28)] for z in(.043,.0445)],'mirror',mir=True)
+    P.loft(S,'paint',sub=1,mir=True); P.loft([np.c_[c[0]+q[:,0]*k,c[1]+q[:,1]*k,np.full(28,c[2]+z)] for q in[K.oval(0,0,.088,.057,0,2.7,28)] for k,z in((1,.036),(1,.043))],'black',mir=True,bevel=.002); P.loft([np.c_[c[0]+q[:,0],c[1]+q[:,1],np.full(28,c[2]+z)] for q in[K.oval(0,0,.080,.050,0,2.7,28)] for z in(.043,.0445)],'mirror',mir=True); P.MIRR+=[[c[0],c[1],c[2]+.0445],[-c[0],c[1],c[2]+.0445]]
     P.loft([np.c_[x+0*o[:,0],y+o[:,1],z+o[:,0]] for x,y,z,a,b in((.845,.868,-.36,.030,.010),(.80,.858,-.40,.036,.012),(.735,.872,-.44,.045,.016)) for o in[K.oval(0,0,a,b,0,2.5,20)]],'black',mir=True,sub=1)
     # handles, wipers, badge, letters
     h=s.hit((.41,.722),'side')[0]; P.loft([np.c_[h[0]+x+0*o[:,0],.722+o[:,1]*k,.408+o[:,0]*k] for x,k in((-.004,.9),(.012,1),(.017,.8)) for o in[K.oval(0,0,.098,.017,0,2.8,30)]],'paint',mir=True,bevel=.003)
