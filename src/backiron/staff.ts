@@ -16,7 +16,7 @@ export class Staff {
     const base = squad(m.clubs[0])[0], mk = (id: number, name: string, h: number, kg: number, skin: number): Player => ({ ...base, name, num: 20 + id, band: false, sleeve: false, shoe: 0.5, b: { ...base.b, h, m: kg, spd: 6.2, acc: 4.6, skin } });
     const add = (name: string, h: number, kg: number, team: number, w: number, age: number, x: number, z: number, yaw: number, seat: number | null) => { const i = this.men.length, a = new Man(FIRST_ROW + i, mk(i, name + m.clubs[0].id + m.clubs[1].id, h, kg, this.r.next()), 0, mo); a.put(x, z, yaw); this.men.push(a); this.wears.push(w); this.team.push(team); this.ages.push(age); this.seat.push(seat); };
     for (let i = 0; i < 3; i++) add('referee ' + i, 1.83 + 0.03 * i, 84, 2, wear(5, 4, 3, 0), 38 + i * 6, (i - 1) * 5, i === 1 ? HALF_W + 0.4 : -HALF_W - 0.4, 0, null);
-    for (const s of [-1, 1]) { const suit = wear(5, 5, 0, 0); add('coach ' + s, 1.88, 90, 3, suit, 52 + s * 4, s * 4.6, HALF_W + 0.75, Math.PI, null); for (const k of [0, 1]) add(`assistant ${s} ${k}`, 1.84, 86, 3, suit, 36 + k * 9, s * SEATS[k], 10.5, Math.PI, k); }
+    for (const s of [-1, 1]) { const suit = wear(5, 5, 0, 0); add('coach ' + s, 1.88, 90, 3, suit, 52 + s * 4, s * 4.6, HALF_W + 0.75, Math.PI, null); for (const k of [0, 1]) add(`assistant ${s} ${k}`, 1.84, 86, 3, suit, 36 + k * 9, s * SEATS[k], SEAT_Z, Math.PI, k); }
   }
   step(m: Match, dt: number) {
     if (dt <= 0) return; const b = m.ball.p, d = m.dir(m.poss), over = b[0] * d > -1 ? 1 : 0; this.hold -= dt; if (this.hold <= 0 && Math.abs(b[2]) > 2.5) { this.side = b[2] > 0 ? 1 : -1; this.hold = 4; }
@@ -35,4 +35,6 @@ export class Staff {
   sit(a: Man, k: number) { a.face = a.yaw = Math.PI; a.vx = a.vz = 0; if (!a.an.clip || a.an.clipEnd) a.move_((k * 7 + a.id) % 3 === 0 ? 'sit2' : 'sit', 0.8 + ((a.id * 13) % 5) * 0.06, 0, a.an.clip ? 0 : (a.id * 37) % 100); }
 }
 /** where the chairs are along the bench, m from the middle */
-export const SEATS = [5.0, 5.66, 6.98, 7.64, 8.3, 8.96, 9.62];
+export const SEATS = [5.06, 5.72, 7.04, 7.7, 8.36, 9.02, 9.68];
+/** where hips go: the seats run from 9.70 to 10.25, their backs stand at 10.2 */
+export const SEAT_Z = 9.98;

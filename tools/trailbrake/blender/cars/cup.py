@@ -1,6 +1,6 @@
 """Porsche 911 GT3 Cup (991.2): the RS's shell, widened, stripped and winged"""
 import numpy as np, math
-import rs, trim as T
+import rs, trim as T, cabin as C_
 WB=rs.WB; PAINT=(.91,.91,.89); PAINT2=(.05,.44,.40); W={'f':(.780,.326,-WB/2),'r':(.780,.352,WB/2)}
 R=rs.wide(rs.R); ZA,ZB,K=rs.ZA,rs.ZB,rs.K
 def build(C,P):
@@ -37,11 +37,19 @@ def wheels(C,P):
 def cabin(C,P):
     P.seat((-.37,.17,.18),'alcan','cloth',shell='carbon',h=.92,w=.54,rake=13,harness='belt'); P.box((1.44,.02,1.9),'plate',at=(0,.20,.30)); P.box((.16,.10,1.0),'plate',at=(0,.26,-.05),bevel=.02)
     b=lambda x:.040*np.exp(-((x+.36)/.17)**4)
-    T.dash(np.linspace(-.70,.70,29),lambda x:[(.862-(x/.7)**4*.02,-.80+(x/.7)**4*.12),(.885+b(x)*.5,-.60),(.888+b(x),-.43),(.872+b(x),-.385),(.80,-.375),(.74,-.40),(.66,-.50),(.52,-.62)],'alcan')
+    D=T.dash(np.linspace(-.70,.70,29),lambda x:[(.862-(x/.7)**4*.02,-.80+(x/.7)**4*.12),(.885+b(x)*.5,-.60),(.888+b(x),-.43),(.872+b(x),-.385),(.80,-.375),(.74,-.40),(.66,-.50),(.52,-.62)],'alcan')
     P.box((.20,.115,.02),'black',at=(-.36,.852,-.372),rot=(-14,0,0),bevel=.008); P.box((.175,.090,.006),'screen',at=(-.36,.852,-.360),rot=(-14,0,0),bevel=.002); P.display((-.36,.852,-.3565),.168,.084,14,'race'); T.cabmirror((0,1.150,-.36),.225,.06,.06); P.display((-.36,.906,-.3665),.150,.011,14,'leds')
     P.box((.20,.26,.05),'carbon',at=(-.02,.68,-.40),rot=(-10,0,0),bevel=.01)
     for i in range(12): P.lathe([(0,.012),(.006,.012),(.008,.002)],('calR','calY','satin')[i%3],at=(-.09+.045*(i%4),.76-.055*(i//4),-.372+.010*(i//4)),rot=(0,-90,0),seg=14)
-    P.wheel((-.36,.735,-.20),.160,'alcan',22,sp=2,mark='calY',spoke='carbon',flat=.35,thick=.017); P.HAND[0]='sw'; P.box((.12,.09,.025),'carbon',at=(-.36,.735,-.205),rot=(-22,0,0),bevel=.01); [P.lathe([(0,.012),(.007,.012),(.008,0)],c,at=(-.36+dx,.735+dy,-.196+dy*-.4),rot=(0,-90,0),seg=12) for dx,dy,c in((-.045,.025,'calR'),(.045,.025,'calY'),(-.045,-.025,'satin'),(.045,-.025,'bulb'))]; P.HAND[0]='body'
+    P.wheel((-.36,.695,-.20),.160,'alcan',22,sp=2,mark='calY',spoke='carbon',flat=.35,thick=.017); P.HAND[0]='sw'; P.box((.12,.09,.025),'carbon',at=(-.36,.695,-.205),rot=(-22,0,0),bevel=.01); [P.lathe([(0,.012),(.007,.012),(.008,0)],c,at=(-.36+dx,.695+dy,-.196+dy*-.4),rot=(0,-90,0),seg=12) for dx,dy,c in((-.045,.025,'calR'),(.045,.025,'calY'),(-.045,-.025,'satin'),(.045,-.025,'bulb'))]; P.HAND[0]='body'
+    F=C_.Face(D); L=C_.Face(T.LIN[0]); on=lambda x,y:C_.frame(F.on(x,y)); c=(-.36,.695,-.20); C_.grip(c,22,.160,.017,'threadR',flat=.35); C_.paddles(c,22,.092); C_.pedals(-.36,-.66,.30,n=2); C_.seam([F.top(x,-.47) for x in np.linspace(-.64,.64,90)],'threadR')
+    p=C_.frame((np.array([-.02,.68,-.3745]),np.array([0,.174,.985])))
+    for i,t in enumerate(('PIT','RAIN','RADIO','FLASH','WIPER','LIGHT','FAN','PUMP','DRINK','ABS','TC','MAP')): C_.tag(t,.0056,p,(-.0675+.045*(i%4),.094-.0555*(i//4)-.0165,.0004))
+    C_.tag('BRAKE BIAS',.0062,p,(-.045,-.100,.0004)); C_.knob(p@C_.Matrix.Translation((-.045,-.078,.0)),.013,.018,'alub'); C_.toggle(p@C_.Matrix.Translation((.020,-.072,0)),guard='red'); C_.toggle(p@C_.Matrix.Translation((.055,-.072,0)),guard='red'); C_.tag('IGNITION',.0056,p,(.038,-.100,.0004))
+    P.loft(C_.grid(L,-.60,.32,.32,.80,34,20,.010),'carbon',mir=True,closed=False,caps=False,ang=180); [C_.turned([(.007,0),(.007,.002),(.004,.0035),(0,.0035)],'steel',C_.frame(h,lift=.009),12,mir=True) for z in(-.56,-.30,0,.28) for y in(.35,.77) for h in[L.side(z,y)] if h]
+    h=[L.side(z,.60) for z in(-.42,-.30)]; [P.tube([h[0][0]+[-.012,0,0],(h[0][0]+h[1][0])/2+[-.050,-.03,0],h[1][0]+[-.012,0,0]],.011,'calR',n=26,squash=.18,mir=True)]
+    C_.hose([(.10,.80,-.62),(.02,.60,-.44),(-.03,.42,-.25),(-.10,.36,.10),(-.14,.50,.30)],.026); P.lathe([(0,-.17),(.045,-.17),(.055,-.155),(.055,.13),(.035,.155),(.018,.16),(.018,.185),(0,.185)],'red',at=(.30,.27,-.18),seg=36); [P.lathe([(.0555,z),(.0575,z),(.0575,z+.018),(.0555,z+.018)],'steel',at=(.30,.27,-.18),seg=36) for z in(-.10,.07)]; P.lathe([(.0555,-.05),(.0556,.03)],'plate',at=(.30,.27,-.18),seg=36)
+    P.box((.16,.05,.13),'sheet',at=(.08,.24,-.42),bevel=.004); C_.rivets([(np.array([.08+a*.07,.2655,-.42+b*.055]),np.array([0,1.,0])) for a in(-1,1) for b in(-1,1)])
     # full cage
     for q in([(-.60,.22,.60),(-.60,.80,.62),(-.50,1.14,.62),(-.2,1.215,.62),(.2,1.215,.62),(.50,1.14,.62),(.60,.80,.62),(.60,.22,.62)],): P.tube(q,.021,'plate',n=50)
     for sx in(-1,1):

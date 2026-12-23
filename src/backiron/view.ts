@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { NB, PAR, type Motion } from '../hardcount/motion.ts';
 import { clamp, lerp, qmix, smooth, Rng } from '../hardcount/m.ts';
 import { Crew, wear, type Look } from './crew.ts'; import { Face, calm, glance } from '../people/mood.ts'; import { faceMaps, hash, peopleBase, persona, type Persona } from '../people/people.ts';
-import { Staff, SEATS, FIRST_ROW } from './staff.ts';
+import { Staff, SEATS, SEAT_Z, FIRST_ROW } from './staff.ts';
 import { Hall, base, gz } from './hall.ts';
 import type { Match } from './match.ts';
 import type { Man } from './man.ts';
@@ -39,9 +39,9 @@ export class View {
   }
   staff: Staff | null = null;
   /** the five on each bench, and everybody else who works the game */
-  private sit(m: Match, L: Parameters<Crew['draw']>[0], dt: number) { const on = new Set(m.men), W = this.staff!; for (let t = 0; t < 2; t++) { let i = 0; for (const a of m.all) if (a.team === t && !on.has(a)) { a.x = (t ? 1 : -1) * SEATS[2 + (i % 5)]; a.z = 10.5; const b = m.ball.p; a.look = [b[0], b[1], b[2]]; W.sit(a, i); if ((Math.floor(this.t * 60) + a.id) % 3 === 0 || this.benchT !== m) a.animate(1 / 20); this.face(a, dt); this.crew.bone(a.id, a.P, a.G, a.sc, 0); L.push({ l: { ...this.look(a), wear: wear(5, 5, 2, 0) }, x: a.x, z: a.z }); i++; } } this.crowd(m, dt, L); this.benchT = m; }
+  private sit(m: Match, L: Parameters<Crew['draw']>[0], dt: number) { const on = new Set(m.men), W = this.staff!; for (let t = 0; t < 2; t++) { let i = 0; for (const a of m.all) if (a.team === t && !on.has(a)) { a.x = (t ? 1 : -1) * SEATS[2 + (i % 5)]; a.z = SEAT_Z; const b = m.ball.p; a.look = [b[0], b[1], b[2]]; W.sit(a, i); if ((Math.floor(this.t * 60) + a.id) % 3 === 0 || this.benchT !== m) a.animate(1 / 20); this.face(a, dt); this.crew.bone(a.id, a.P, a.G, a.sc, 0); L.push({ l: { ...this.look(a), wear: wear(5, 5, 2, 0) }, x: a.x, z: a.z, far: true }); i++; } } this.crowd(m, dt, L); this.benchT = m; }
   /** referees, coaches, assistants: live they work, in a replay they hold still */
-  private crowd(m: Match, dt: number, L: Parameters<Crew['draw']>[0]) { const W = this.staff!; if (!this.rp) W.step(m, Math.min(dt, 1 / 30)); W.men.forEach((a, i) => { this.face(a, dt); this.crew.bone(a.id, a.P, a.G, a.sc, 0); L.push({ l: { ...this.look(a), team: W.team[i], wear: W.wears[i], sweat: 0, band: false }, x: a.x, z: a.z }); }); }
+  private crowd(m: Match, dt: number, L: Parameters<Crew['draw']>[0]) { const W = this.staff!; if (!this.rp) W.step(m, Math.min(dt, 1 / 30)); W.men.forEach((a, i) => { this.face(a, dt); this.crew.bone(a.id, a.P, a.G, a.sc, 0); L.push({ l: { ...this.look(a), team: W.team[i], wear: W.wears[i], sweat: 0, band: false }, x: a.x, z: a.z, far: true }); }); }
   private benchT: Match | null = null;
   private camera(m: Match, dt: number) {
     const P = new THREE.Vector3(), T = new THREE.Vector3(), b = m.ball.p, h = m.holder, s = m.shot; let f = 34, k = 2.6, kt = 3.4;
