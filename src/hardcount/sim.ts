@@ -10,6 +10,8 @@ export interface Bump { a: Ath; b: Ath | null; v: number; x: number; y: number; 
 export class Ath extends Body {
   team = 0; tk = 0.7; hold = 0.7; brk = 0.7; aim: Ath | null = null; wrapT = 0; hitT = 0; by: Ath | null = null; touched = false; blk: Block | null = null; free = 0; restT = 0; want = 1; stun = 0; pow = 0; stiff: Ath | null = null; calm = 0; lev = 1; canRise = true; dive = 0; fell = 0;
   held() { return this.rag.held > 0; }
+  /** both arms over the ball */
+  cover() { const h = this.carry > 0 ? this.hr : this.hl; this.at(h, B.chest, this.carry * 0.09, -0.08, 0.29); if (this.carry > 0) this.hrT = 1; else this.hlT = 1; }
 }
 const WEAR = +((globalThis as { WEAR?: number }).WEAR ?? 0.35), W = 0.31, o3 = [0, 0, 0], p3 = [0, 0, 0], T3 = new Float64Array(3);
 export class Sim {
@@ -52,7 +54,7 @@ export class Sim {
     const a = this.all[ra.id], b = rb ? this.all[rb.id] : null; if (this.bumps.length < 24) this.bumps.push({ a, b, v, x, y, z, kind: !b ? 'ground' : pa === 2 || pb === 2 ? 'helmet' : 'pads' });
     if (b && a.team !== b.team) for (const [q, o] of [[a, b], [b, a]] as const) if (q.mode === 'hit' && !q.aim && !q.fell) { const st = 0.55 + 0.75 * q.brk + q.pow * 0.4, k = clamp((v * o.b.m) / q.b.m - 0.5, 0, 6); q.rag.support = Math.max(0, q.rag.support - (0.085 * k) / st); q.rag.upright = Math.max(0.05, q.rag.upright - (0.1 * k) / st); }
     if (!b) return; const s = a.mode === 'hit' ? b : a, by = s === b ? a : b; // somebody on his feet that a loose body ran into: a good knock takes him down too
-    if (s.mode === 'up' && by.mode === 'hit') { const p = s === b ? pb : pa, legs = p >= 7, m = by.b.m / s.b.m; if (v * m > (legs ? 1.5 : 2.6) && s.hop <= 0) { if (this.loose(s)) { s.aim = null; s.rag.support = legs ? 0.45 : 0.85; s.rag.upright = legs ? 0.5 : 0.9; s.by = by; if (by.team !== s.team) s.touched = true; } } else { s.vx += clamp(by.vx - s.vx, -1, 1) * 0.12 * m; s.vz += clamp(by.vz - s.vz, -1, 1) * 0.12 * m; } }
+    if (s.mode === 'up' && by.mode === 'hit') { const p = s === b ? pb : pa, legs = p >= 7, m = by.b.m / s.b.m; if (v * m > (legs ? 1.5 : 2.6) && s.hop <= 0) { if (this.loose(s)) { s.aim = null; s.rag.support = legs ? 0.45 : 0.85; s.rag.upright = legs ? 0.5 : 0.9; s.by = by; if (by.team !== s.team) s.touched = true; } } else { s.jolt((by.vx - s.vx) * 0.35 * m, (by.vz - s.vz) * 0.35 * m); s.vx += clamp(by.vx - s.vx, -1, 1) * 0.12 * m; s.vz += clamp(by.vz - s.vz, -1, 1) * 0.12 * m; } }
     else if (b.team !== a.team) { a.touched = b.touched = true; }
   }
   /** men on their feet can't be in the same place; opponents push */
@@ -60,7 +62,7 @@ export class Sim {
     const A_ = this.ath; for (let i = 0; i < A_.length; i++) for (let j = i + 1; j < A_.length; j++) {
       const a = A_[i], b = A_[j]; if (a.mode !== 'up' || b.mode !== 'up') continue; const dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz, foe = a.team !== b.team, bl = a.blk && a.blk === b.blk, R_ = bl ? 0.8 : foe ? 0.62 : 0.56; if (d2 > R_ * R_ || d2 < 1e-6) continue;
       const d = Math.sqrt(d2), nx = dx / d, nz = dz / d, ma = a.b.m, mb = b.b.m, M = ma + mb, pen = (R_ - d) * (foe ? 0.35 : 0.2); a.x -= nx * pen * (mb / M); a.z -= nz * pen * (mb / M); b.x += nx * pen * (ma / M); b.z += nz * pen * (ma / M);
-      const vn = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz; if (vn < 0) { const J = (-vn * ma * mb) / M * (foe ? 1 : 0.6); a.vx -= (nx * J) / ma; a.vz -= (nz * J) / ma; b.vx += (nx * J) / mb; b.vz += (nz * J) / mb; if (foe && vn < -2.2 && !bl) this.bumps.push({ a, b, v: -vn, x: (a.x + b.x) / 2, y: 1.2, z: (a.z + b.z) / 2, kind: 'pads' }); }
+      const vn = (b.vx - a.vx) * nx + (b.vz - a.vz) * nz; if (vn < 0) { const J = (-vn * ma * mb) / M * (foe ? 1 : 0.6); a.vx -= (nx * J) / ma; a.vz -= (nz * J) / ma; b.vx += (nx * J) / mb; b.vz += (nz * J) / mb; if (vn < -0.8) { const k = Math.min(3.5, -vn) * (bl ? 0.35 : 0.8); a.jolt(-nx * k * (mb / M) * 2, -nz * k * (mb / M) * 2); b.jolt(nx * k * (ma / M) * 2, nz * k * (ma / M) * 2); } if (foe && vn < -2.2 && !bl) this.bumps.push({ a, b, v: -vn, x: (a.x + b.x) / 2, y: 1.2, z: (a.z + b.z) / 2, kind: 'pads' }); }
     }
     for (let i = this.blocks.length - 1; i >= 0; i--) this.wrestle(this.blocks[i], dt);
   }
@@ -95,7 +97,7 @@ export class Sim {
       r.support = k ? Math.max(0.14, r.support - dt * (1.5 + 0.7 * k)) : r.support - dt * 0.55; r.upright = k ? Math.max(0.12, r.upright - dt * 1.8) : r.upright; r.drive = 1; r.tone = 1; if (!k && a.hitT > 0.6) r.tone = Math.max(0.35, r.tone - dt * 1.4);
     } else if (up) {
       // hit: he fights to stay on his feet while his balance lasts
-      const h = r.held; r.arms = 1; const st = 0.35 + 0.9 * a.brk; r.support = clamp(r.support - dt * (h ? ((WEAR * h * h ** 0.2) / st) * (0.7 + 0.1 * Math.hypot(r.cv[0], r.cv[2])) * (this.phys.grips.some((g) => g.to === r && g.part >= 7) ? 1.7 : 1) : -0.22) - dt * 0.9 * smooth(0.5, 1.1, r.tilt), 0, 1); r.upright = clamp(r.upright - dt * (h ? WEAR * 0.8 * h / st : -0.25), 0.05, 1); r.drive = clamp(0.72 - 0.13 * h + a.pow * 0.25, 0.3, 1.0) * a.want; r.tone = 1; if (a.dive) { /* he left his feet: they can't hold him up again */ r.support = 0; r.upright = Math.min(r.upright, 0.12); }
+      const h = r.held; r.arms = 1; if (a.carry && !a.stiff) { a.cover(); r.arms = 1.3; } const st = 0.35 + 0.9 * a.brk; r.support = clamp(r.support - dt * (h ? ((WEAR * h * h ** 0.2) / st) * (0.7 + 0.1 * Math.hypot(r.cv[0], r.cv[2])) * (this.phys.grips.some((g) => g.to === r && g.part >= 7) ? 1.7 : 1) : -0.22) - dt * 0.9 * smooth(0.5, 1.1, r.tilt), 0, 1); r.upright = clamp(r.upright - dt * (h ? WEAR * 0.8 * h / st : -0.25), 0.05, 1); r.drive = clamp(0.72 - 0.13 * h + a.pow * 0.25, 0.3, 1.0) * a.want; r.tone = 1; if (a.dive) { /* he left his feet: they can't hold him up again */ r.support = 0; r.upright = Math.min(r.upright, 0.12); }
     }
     if (this.dead) { r.support = Math.max(0, r.support - dt * (r.held ? 1.1 : 0)); if (r.held === 0 && !a.fell && r.tilt < 0.7) { r.support = Math.min(1, r.support + dt * 2); r.upright = 1; } a.wx *= 0.94; a.wz *= 0.94; }
     if (r.ground < 0.02 || r.tilt > 1.25) { a.fell += dt; }

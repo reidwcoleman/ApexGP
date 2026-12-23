@@ -1,16 +1,17 @@
 """A football player in full kit, modelled round the CC0 base body (Quaternius Universal Base Characters) in its T-pose.
 blender -b --python blender/hardcount/player.py -- [preview]   -> /tmp-like build folder: player.blend ; then bake.py makes the game files
-Parts: 0 jersey 1 pants 2 sock 3 shoe 4 skin 5 glove 6 helmet 7 facemask 8 strap/pads 9 visor 10 sole 11 undershirt 12 belt/towel"""
+Parts: 0 jersey 1 pants 2 sock 3 shoe 4 skin 5 glove 6 helmet 7 facemask 8 strap/pads 9 visor 10 sole 11 undershirt 12 belt 13 official's cap 14 the rest of the head (officials) 15 eyes"""
 import bpy,bmesh,math,os,sys,numpy as np
 from mathutils import Vector,Matrix,noise
 A=os.path.expanduser('~/ApexGP/assets-src/'); OUT=os.path.expanduser('~/ApexGP/assets-src/hardcount/'); os.makedirs(OUT,exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=A+'UBC/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Male_FullBody.gltf')
 C=bpy.context; S=C.scene; col=S.collection
 for o in list(bpy.data.objects):
-    if o.name.startswith(('Icosphere','Eyebrows','Eyes')): bpy.data.objects.remove(o)
-body=bpy.data.objects['SuperHero_Male']; arm=bpy.data.objects['Armature']
+    if o.name.startswith(('Icosphere','Eyebrows')): bpy.data.objects.remove(o)
+body=bpy.data.objects['SuperHero_Male']; arm=bpy.data.objects['Armature']; eyes=next(o for o in bpy.data.objects if o.name.startswith('Eyes'))
 def act(o): bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); C.view_layer.objects.active=o
 act(body); bpy.ops.object.parent_clear(type='CLEAR_KEEP_TRANSFORM'); [body.modifiers.remove(m) for m in list(body.modifiers)]; bpy.ops.object.transform_apply(location=True,rotation=True,scale=True)
+act(eyes); bpy.ops.object.parent_clear(type='CLEAR_KEEP_TRANSFORM'); [eyes.modifiers.remove(m) for m in list(eyes.modifiers)]; bpy.ops.object.transform_apply(location=True,rotation=True,scale=True); EV=np.array([v.co for v in eyes.data.vertices]); print('eyes',EV.min(0),EV.max(0),len(EV))
 bpy.data.objects.remove(arm); V=np.array([v.co for v in body.data.vertices]); print('body',V.min(0),V.max(0)); hd=V[V[:,2]>1.62]; print('head',hd.min(0),hd.max(0)); ft=V[V[:,2]<.1]; print('foot',ft.min(0),ft.max(0))
 # only body vertices joined: weld seams
 bm=bmesh.new(); bm.from_mesh(body.data); bmesh.ops.remove_doubles(bm,verts=bm.verts,dist=1e-5); bm.to_mesh(body.data); bm.free()
@@ -44,31 +45,30 @@ for s in(-1,1):
     pads+=[ball((s*.228,.035,1.492),(.112,.13,.068),(0,s*.32,0)),ball((s*.118,.03,1.505),(.135,.14,.052),(0,s*.14,0)),ball((s*.098,-.072,1.39),(.1,.062,.105),(.1,0,0)),ball((s*.1,.118,1.4),(.115,.062,.128),(-.08,0,0)),ball((s*.315,.045,1.468),(.088,.082,.07))]
 pad=join(pads,'pad'); mod(pad,'REMESH',mode='VOXEL',voxel_size=.011); mod(pad,'SMOOTH',factor=.6,iterations=14)
 jer=pad.copy(); jer.data=pad.data.copy(); jer.name='jersey'; col.objects.link(jer); bm=bmesh.new(); bm.from_mesh(jer.data); bm.normal_update()
-for v in bm.verts: v.co+=v.normal*.009
+for v in bm.verts: v.co+=v.normal*.009*S_(.985,1.035,v.co.z)
 def keepj(c):
-    if c.z<.905: return False
-    if abs(c.x)>.385: return False
     n=Vector((c.x/.088,(c.y-.032)/.098)); return not(n.length<1 and c.z>1.47)
 bmesh.ops.delete(bm,geom=[f for f in bm.faces if not keepj(f.calc_center_median())],context='FACES'); lp=max((c for c in [bm]),key=lambda b:1)
+[bmesh.ops.bisect_plane(bm,geom=bm.verts[:]+bm.edges[:]+bm.faces[:],plane_co=p_,plane_no=n_,clear_outer=True) for p_,n_ in((( 0,0,.978),(0,0,-1)),((.374,0,0),(1,0,.12)),((-.374,0,0),(-1,0,.12)))]
 bm.to_mesh(jer.data); bm.free(); act(jer); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.delete_loose(); bpy.ops.object.mode_set(mode='OBJECT')
 mod(jer,'REMESH',mode='VOXEL',voxel_size=.011) if False else None
 # cloth: a little too big at the waist and arms, held at the collar, so it folds where shirts fold
 vg=jer.vertex_groups.new(name='pin')
 for v in jer.data.vertices:
-    n=Vector((v.co.x/.088,(v.co.y-.032)/.098)).length; w=max(S_(1.45,1.05,n) if v.co.z>1.46 else 0,S_(.965,.935,v.co.z)); vg.add([v.index],w,'REPLACE')
+    n=Vector((v.co.x/.088,(v.co.y-.032)/.098)).length; w=max(S_(1.45,1.05,n) if v.co.z>1.46 else 0,S_(1.012,.992,v.co.z),S_(.352,.372,abs(v.co.x))*.75); vg.add([v.index],w,'REPLACE')
 mod(jer,'SUBSURF',levels=1,render_levels=1)
 pc=pad.modifiers.new('c','COLLISION'); pad.collision.thickness_outer=.004; pad.collision.cloth_friction=12
-cl=jer.modifiers.new('cloth','CLOTH'); s=cl.settings; s.quality=7; s.mass=.22; s.tension_stiffness=18; s.compression_stiffness=9; s.shear_stiffness=6; s.bending_stiffness=.09; s.vertex_group_mass='pin'; s.pin_stiffness=1; s.use_pressure=False; s.shrink_min=-.05; cl.collision_settings.distance_min=.004; cl.collision_settings.use_self_collision=False
-S.frame_start=1;S.frame_end=46; cl.point_cache.frame_start=1; cl.point_cache.frame_end=46
-for f in range(1,47): S.frame_set(f)
-act(jer); bpy.ops.object.modifier_apply(modifier='cloth'); mod(jer,'SMOOTH',factor=.35,iterations=2)
+cl=jer.modifiers.new('cloth','CLOTH'); s=cl.settings; s.quality=7; s.mass=.22; s.tension_stiffness=18; s.compression_stiffness=9; s.shear_stiffness=6; s.bending_stiffness=.035; s.vertex_group_mass='pin'; s.pin_stiffness=1; s.use_pressure=False; s.shrink_min=-.095; cl.collision_settings.distance_min=.004; cl.collision_settings.use_self_collision=False
+S.frame_start=1;S.frame_end=60; cl.point_cache.frame_start=1; cl.point_cache.frame_end=60
+for f in range(1,61): S.frame_set(f)
+act(jer); bpy.ops.object.modifier_apply(modifier='cloth'); mod(jer,'SMOOTH',factor=.3,iterations=1)
 z=np.array([v.co for v in jer.data.vertices]); print('jersey',len(z),z.min(0),z.max(0))
 # ---- pants: tight, with thigh and knee pads under them and creases behind the knee and at the hip
 def pant(c):
     k=.0065; ax=abs(c.x); fr=S_(.03,-.05,c.y-.03)
     k+=.013*math.exp(-(((ax-.125)/.052)**4+((c.z-.76)/.085)**4))*fr; k+=.015*math.exp(-(((ax-.114)/.05)**4+((c.z-.525)/.058)**4))*S_(.05,-.03,c.y)
     k+=.012*math.exp(-(((ax-.17)/.05)**2+((c.z-1.0)/.05)**2)); return k
-pan=slab('pants',[up(.962),dn(.462)],pant,keep=lambda c:abs(c.x)<.3); mod(pan,'SUBSURF',levels=2,render_levels=2)
+pan=slab('pants',[up(.99),dn(.462)],pant,keep=lambda c:abs(c.x)<.3); mod(pan,'SUBSURF',levels=2,render_levels=2)
 for v in pan.data.vertices:
     c=v.co; w=.35+.9*math.exp(-((c.z-.6)/.05)**2)*S_(0,.06,c.y)+.9*math.exp(-((c.z-.9)/.06)**2)+.5*S_(.5,.46,c.z); q=Vector((c.x*9,c.y*9,c.z*34)); v.co+=v.normal*(noise.noise(q)*.0034+noise.noise(q*2.1)*.0014)*w
 sock=slab('sock',[up(.485),dn(.07)],.0035,keep=lambda c:abs(c.x)<.3); mod(sock,'SUBSURF',levels=1,render_levels=1)
@@ -138,13 +138,26 @@ bm=bmesh.new(); N=16; r=[[bm.verts.new((x:=(-1+2*i/N)*.108,hy-.137+(x/.118)**2*.
 for j in range(4):
     for i in range(N): bm.faces.new((r[j][i],r[j+1][i],r[j+1][i+1],r[j][i+1]))
 me=bpy.data.meshes.new('visor'); bm.normal_update(); bm.to_mesh(me); bm.free(); vis=bpy.data.objects.new('visor',me); col.objects.link(vis)
-belt=slab('belt',[up(.985),dn(.95)],.013,keep=lambda c:abs(c.x)<.3)
-parts=dict(jersey=(jer,0),pants=(pan,1),sock=(sock,2),shoe=(shoe,3),skin=(skin,4),glove=(glove,5),helmet=(hel,6),mask=(mask,7),strap=(strap,8),visor=(vis,9),sole=(sole,10),under=(under,11))
+belt=slab('belt',[up(1.0),dn(.962)],.0165,keep=lambda c:abs(c.x)<.3); mod(belt,'SMOOTH',factor=.5,iterations=4); mod(belt,'SOLIDIFY',thickness=.006,offset=0)
+# ---- an official's head: hair at the back, a white cap
+skull=cut('sk',lambda c:c.z>1.595 and (c.z>1.77 or c.y>-.004 or abs(c.x)>.07)); 
+bm=bmesh.new(); NU=36; g=[]
+for j in range(9):
+    w=j/8*math.pi/2; g.append([bm.verts.new((math.sin(2*math.pi*i/NU)*.101*math.cos(w)**.8,.0-math.cos(2*math.pi*i/NU)*.122*math.cos(w)**.8,1.735+.098*math.sin(w))) for i in range(NU)])
+for j in range(8):
+    for i in range(NU): bm.faces.new((g[j][i],g[j][(i+1)%NU],g[j+1][(i+1)%NU],g[j+1][i]))
+pr=None
+for j in range(6):
+    t=j/5; row=[bm.verts.new((x:=(-1+2*i/14)*.085*(1-.25*t*t),-.118+(x/.101)**2*.055-.075*t*(1-(x/.1)**2*.5),1.739-.016*t-.9*x*x*(1+t))) for i in range(15)]
+    if pr: [bm.faces.new((pr[i],pr[i+1],row[i+1],row[i])) for i in range(14)]
+    pr=row
+bmesh.ops.remove_doubles(bm,verts=bm.verts,dist=1e-4); me=bpy.data.meshes.new('cap'); bm.normal_update(); bm.to_mesh(me); bm.free(); cap=bpy.data.objects.new('cap',me); col.objects.link(cap); act(cap); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.normals_make_consistent(); bpy.ops.object.mode_set(mode='OBJECT'); mod(cap,'SOLIDIFY',thickness=.003,offset=0)
+parts=dict(jersey=(jer,0),pants=(pan,1),sock=(sock,2),shoe=(shoe,3),skin=(skin,4),glove=(glove,5),helmet=(hel,6),mask=(mask,7),strap=(strap,8),visor=(vis,9),sole=(sole,10),under=(under,11),belt=(belt,12),cap=(cap,13),skull=(skull,14),eyes=(eyes,15))
 bpy.data.objects.remove(pad)
 for n,(o,i) in parts.items():
     smooth(o); o['part']=i; a=o.data.attributes.new('part','FLOAT','POINT'); a.data.foreach_set('value',[float(i)]*len(o.data.vertices)); print(n,len(o.data.vertices),len(o.data.polygons))
-bpy.data.objects.remove(belt); body.hide_render=True; body.hide_viewport=False
-COL={0:(.06,.2,.14),1:(.75,.72,.62),2:(.9,.9,.88),3:(.05,.05,.05),4:(.5,.3,.2),5:(.85,.85,.83),6:(.03,.12,.09),7:(.6,.42,.15),8:(.9,.9,.9),9:(.05,.05,.07),10:(.8,.8,.8),11:(.05,.05,.05),12:(.05,.05,.05)}
+body.hide_render=True; body.hide_viewport=False
+COL={0:(.06,.2,.14),1:(.75,.72,.62),2:(.9,.9,.88),3:(.05,.05,.05),4:(.5,.3,.2),5:(.85,.85,.83),6:(.03,.12,.09),7:(.6,.42,.15),8:(.9,.9,.9),9:(.05,.05,.07),10:(.8,.8,.8),11:(.05,.05,.05),12:(.05,.05,.05),13:(.9,.9,.9),14:(.1,.07,.05),15:(.9,.9,.9)}
 for n,(o,i) in parts.items():
     m=bpy.data.materials.new(n); m.use_nodes=True; b=m.node_tree.nodes['Principled BSDF']; b.inputs['Base Color'].default_value=(*COL[i],1); b.inputs['Roughness'].default_value=.18 if i in(6,9) else .35 if i==7 else .7
     if i==6: b.inputs['Coat Weight'].default_value=1
@@ -158,4 +171,5 @@ def view(path,cams,res=(1600,1100)):
     for i,(loc,tgt,sc) in enumerate(cams):
         c=bpy.data.objects.new('c',bpy.data.cameras.new('c'));col.objects.link(c);S.camera=c;c.data.type='ORTHO';c.data.ortho_scale=sc;c.location=loc;c.rotation_euler=(Vector(tgt)-Vector(loc)).to_track_quat('-Z','Y').to_euler();S.render.filepath=path+f'{i}.png';bpy.ops.render.render(write_still=True)
 P='/private/tmp/claude-501/s/262836539225/scratchpad/pl'
-view(P,[((-1.6,-3,1.5),(0,0,.95),2.1),((1.8,2.6,1.6),(0,0,.95),2.1),((-.5,-1.2,1.75),(0,0,1.62),.62),((0,-3,.4),(0,0,.45),1.1)],(900,800))
+for o in(cap,skull): o.hide_render=True
+view(P,[((-1.6,-3,1.5),(0,0,.95),2.1),((1.8,2.6,1.6),(0,0,.95),2.1),((-.5,-1.2,1.75),(0,0,1.62),.62),((0,-3,1.15),(0,0,1.15),.95)],(900,800))
