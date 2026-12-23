@@ -31,8 +31,8 @@ class Trail:
         if a is not None: s.to(a)
         for _ in range(int(round(L / DS))): s.put(s.a[-1])
         return s
-    def to(s, a, R=14.):
-        a = rad(a); a0 = s.a[-1] if s.a else a; n = max(1, int(round(abs(a - a0) * R / DS)))
+    def to(s, a, R=None):
+        a = rad(a); a0 = s.a[-1] if s.a else a; R = R or (14. if a > a0 else 42.); n = max(1, int(round(abs(a - a0) * R / DS)))
         for i in range(n): s.put(a0 + (a - a0) * (i + 1) / n)
         return s
     def turn(s, ang, R, bank=1.2, a=-5.):
@@ -70,7 +70,7 @@ def build():
     t.mark('The ledge').set(kind=ROCK, sl=.2, sr=-.6); t.jump(5, 'The ledge', drop=5.5, fill='gap', depth=.1, R=16, after=2, steep=-32); t.set(kind=DIRT, sl=.1, sr=.1); t.go(20, 4)
     t.mark('Switchbacks').set(sl=.0, sr=.4).turn(150, 13.5, 2.0, -3).go(14, -5).set(sl=.4, sr=.0).turn(-150, 13.5, 2.0, -3).go(12, -6)
     t.jump(28, 'Hopper', drop=.9, R=8.5, after=0); t.go(16, 1)
-    t.mark('The spine').set(kind=ROCK, kw=1.35, tw=1.45, sl=-1.25, sr=-1.25).turn(24, 45, 0, -2).turn(-38, 42, 0, -3).to(5, 16).to(-7, 13).turn(22, 45, 0, -3).set(kind=DIRT, kw=1.7, tw=1.8)
+    t.mark('The spine').set(kind=ROCK, kw=1.6, tw=1.75, sl=-1.25, sr=-1.25).turn(22, 62, 0, -2).turn(-36, 58, 0, -3).to(4, 20).to(-6, 24).turn(20, 62, 0, -3).set(kind=DIRT, kw=1.7, tw=1.8)
     t.jump(10, 'Off the spine', drop=4., fill='gap', depth=1.2, R=12, after=0, steep=-31); t.set(sl=.1, sr=.1); t.go(12, 2)
     t.mark('Canyon gap').turn(-40, 34, 1., -3).go(26, -11).set(sl=-.2, sr=-.2); t.go(3, -4); t.jump(28, 'Canyon gap', drop=2.2, fill='gap', depth=26., R=12.5, wood=True, short=.86, after=2, soft=2.5, steep=-37, long=1.22, out=24.); t.set(sl=.1, sr=.15); t.go(26, 4)
     t.set(sl=.5, sr=.1).turn(105, 21, 2.2, -2).go(12, -3)
@@ -92,7 +92,7 @@ def section(t):
     nz = gf(rng.normal(0, 1, (n, ND)), (4, 2)); nz /= nz.std(); nf = gf(rng.normal(0, 1, (n, ND)), (1.5, .8)); nf /= nf.std(); slot = np.clip((np.maximum(sl, sr) - 1) / 6, 0, 1)
     for j, d in enumerate(D):
         a = abs(d); side = sl if d > 0 else sr; u = np.clip(a - tw, 0, None); out = np.clip(u / 1.5, 0, 1); b = np.where(bank * d > 0, np.abs(bank) * np.clip((a - .1) / 3.0, 0, 1.45) ** 1.7, -np.abs(bank) * .12 * np.clip(a / 2, 0, 1)); lip = np.where(bank * d > 0, np.clip((a - 4.7) / 1.2, 0, 1), 0); b = b * (1 - lip) + lip * np.abs(bank) * .55
-        s_ = np.where(side > 1, 0, side); o[:, j] = b + s_ * u * np.where(side < -1, 1 + .25 * u, 1) + out * (.10 * nz[:, j] + .03 * nf[:, j]) - .035 * np.exp(-(a / .7) ** 2); wl = np.clip((a - 2.95 - .22 * np.sin(np.arange(n) * DS * .37 + d) - .10 * nz[:, j]) / .9, 0, 1); o[:, j] += slot * 9.5 * wl ** .7
+        s_ = np.where(side > 1, 0, side); o[:, j] = b + s_ * u * np.where(side < -1, 1 + .25 * u, 1) + out * (.10 * nz[:, j] + .03 * nf[:, j]) * (1 - .93 * np.clip(np.abs(bank) / .5, 0, 1)) - .035 * np.exp(-(a / .7) ** 2); wl = np.clip((a - 2.95 - .22 * np.sin(np.arange(n) * DS * .37 + d) - .10 * nz[:, j]) / .9, 0, 1); o[:, j] += slot * 9.5 * wl ** .7
         o[:, j] += (1 - out) * .008 * nf[:, j] * (np.array(t.kind) != WOOD)
     for jp in t.jumps:      # beside a gap the ground is as far down as in it; beside a table it falls away like a built mound
         a, b = int(jp['s'] / DS), int(jp['s'] / DS + jp['gap'] / DS); i0 = max(0, a - 40); i1 = min(n, int(jp['end'] / DS)); base = np.interp(np.arange(i0, i1), [i0, i1 - 1], [z[i0], z[i1 - 1]]); hgt = np.clip(z[i0:i1] - base, 0, 6)
@@ -111,7 +111,7 @@ def write():
             if slot[i] and slot[i + 10]: a = p[i] + nrm[i] * sd * 2.45; b = p[i + 10] + nrm[i + 10] * sd * 2.45; walls.append([round(float(v), 3) for v in (a[0], -a[1], b[0], -b[1])] + [round(float(z[i] + 8), 1), 0])
     ck = [round(s, 1) for s, _ in t.marks[1:]]; names = [q for _, q in t.marks]
     back = [1.5] + [round(s + d, 1) for s, d in ((j['s'] - 0, 0) for j in [])]
-    J = dict(step=.5, ds=DS, line=[[round(float(a), 3), round(float(-b), 3)] for a, b in zip(X, Y)], left=[2.6] * m, right=[2.6] * m, base=[round(float(v), 3) for v in z], top=[], dl=[], dr=[], surf=t.kind, bank=[round(float(v), 2) for v in t.bank], wet=[], walls=walls, check=ck[:-1] + [round(fin, 1)][:0], finish=round(fin, 1), roof=0, help=.45, edge=5.7,
+    J = dict(step=.5, ds=DS, line=[[round(float(a), 3), round(float(-b), 3)] for a, b in zip(X, Y)], left=[2.6] * m, right=[2.6] * m, base=[round(float(v), 3) for v in z], top=[], dl=[], dr=[], surf=t.kind, bank=[round(float(v), 2) for v in t.bank], wet=[], walls=walls, check=ck[:-1] + [round(fin, 1)][:0], finish=round(fin, 1), roof=0, help=.8, edge=5.7,
              kw=[round(float(v), 2) for v in smooth(t.kw, 1.)], strip=dict(w=W, dd=DD, nd=ND), names=names, jumps=t.jumps, pace=[round(float(v), 1) for v in t.vs[::5]])
     os.makedirs(OUT, exist_ok=True); os.makedirs(B, exist_ok=True); json.dump(J, open(OUT + 'course.json', 'w'), separators=(',', ':')); d = np.diff(ho, axis=0, prepend=np.zeros((1, ND), np.int16)).astype(np.int16)
     open(OUT + 'strip.binz', 'wb').write(gzip.compress(d.T.tobytes(), 9, mtime=0)); np.savez(B + 'course.npz', p=p, h=h, z=z, o=o, kind=np.array(t.kind), kw=smooth(t.kw, 1.), tw=np.array(t.tw), sl=np.array(t.sl), sr=np.array(t.sr), bank=np.array(t.bank), air=np.array(t.air), fin=fin, jumps=json.dumps(t.jumps), marks=json.dumps(t.marks), v=np.array(t.vs))
