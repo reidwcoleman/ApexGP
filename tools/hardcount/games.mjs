@@ -1,8 +1,8 @@
 // Whole games, computer against computer, no picture: node tools/hardcount/games.mjs [games] [quarter seconds] [skill]
 import fs from 'node:fs'; import zlib from 'node:zlib'; import { createRequire } from 'node:module';
 const D = new URL('../../', import.meta.url).pathname, R = createRequire(D + 'package.json')('@dimforge/rapier3d-compat'); await R.init();
-const { Motion } = await import(D + 'src/hardcount/motion.ts'), { Sim } = await import(D + 'src/hardcount/sim.ts'), { Match } = await import(D + 'src/hardcount/match.ts'), { CLUBS } = await import(D + 'src/hardcount/teams.ts');
-const b = zlib.gunzipSync(fs.readFileSync(D + 'public/hardcount/motion.binz')), mo = new Motion(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), true);
+const { Motion, Anim } = await import(D + 'src/hardcount/motion.ts'), { Sim } = await import(D + 'src/hardcount/sim.ts'), { Match } = await import(D + 'src/hardcount/match.ts'), { CLUBS } = await import(D + 'src/hardcount/teams.ts');
+Anim.every = 0.3; const b = zlib.gunzipSync(fs.readFileSync(D + 'public/hardcount/motion.binz')), mo = new Motion(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), true);
 const N = +(process.argv[2] ?? 1), Q = +(process.argv[3] ?? 120), SK = +(process.argv[4] ?? 0.6), V = process.argv.includes('-v'), seed = +(process.env.SEED ?? 1); const S = { plays: 0, pa: 0, pc: 0, py: 0, int: 0, sk: 0, ra: 0, ry: 0, td: 0, fum: 0, pts: 0, fga: 0, fgm: 0, punts: 0, big: 0, drop: 0, tip: 0, stuck: 0, fd: 0 }, res = {}, runs = [], gains = []; let steps = 0, bk = 0, tkl = 0, yac = []; const cl = {}; const t0 = performance.now();
 for (let g = 0; g < N; g++) {
   const m = new Match(new Sim(R, mo), [CLUBS[(g + seed) % 8], CLUBS[(g * 3 + seed + 1) % 8 === (g + seed) % 8 ? (g + seed + 4) % 8 : (g * 3 + seed + 1) % 8]], { user: -1, qlen: Q, skill: SK, seed: g * 101 + seed }); let guard = 0, last = '';
@@ -10,7 +10,7 @@ for (let g = 0; g < N; g++) {
     if (m.phase === 'huddle') { const p = m.choose(); m.ready(p, m.chooseCall(), m.rng.chance(0.5) ? 1 : -1); S.plays++; if (p.kind === 'fg') S.fga++; if (p.kind === 'punt') S.punts++; last = p.id; }
     { const c0 = m.by, was = c0?.mode; m.step(1 / 60); if (c0 && was === 'up' && c0.mode === 'hit') { tkl++; cl.z = c0.z * m.dir(c0.team); cl.a = c0; } if (c0 && was === 'hit' && c0.mode === 'up' && m.phase === 'live') bk++; if (m.phase === 'dead' && cl.a) { yac.push((cl.a.z * m.dir(cl.a.team) - cl.z) / .9144); cl.a = null; } } steps++; for (const e of m.ev) { if (e.k === 'fumble') S.fum++; if (e.k === 'drop') S.drop++; if (e.k === 'tip') S.tip++; if (e.k === 'fg') S.fgm++; }
     for (const a of m.sim.ath) if (!Number.isFinite(a.x + a.P[10] + m.sim.ball.p[1])) { console.log('NaN', g, last, a.mode); process.exit(1); }
-    if (m.phase === 'live' && m.lt > 16) { S.stuck++; console.log('STUCK', last, m.bs, m.by && m.P(m.by).pos, m.by?.mode); m.phase = 'dead'; m.result.kind = 'inc'; m.ends = () => {}; }
+    if (m.phase === 'live' && m.lt > 24) { S.stuck++; console.log('STUCK', last, m.bs, m.by && m.P(m.by).pos, m.by?.mode); m.phase = 'dead'; m.result.kind = 'inc'; m.ends = () => {}; }
     if (m.phase === 'dead' && m.t > 1.6) { const k = m.result.kind; res[k] = (res[k] ?? 0) + 1; if (V) console.log(`Q${m.qtr} ${m.clock.toFixed(0)} ${m.clubs[m.poss].ab} ${m.down}&${m.toGo().toFixed(0)} own${m.own(m.los).toFixed(0)} ${last} v ${m.call.id}: ${m.result.s} ${m.result.yd} (${m.lt.toFixed(1)}s) ${m.score}`); if (m.play.kind === 'run' && k === 'down') runs.push(m.result.yd); if (m.play.kind === 'pass' && k === 'down') gains.push(m.result.yd); m.next(); }
   }
   for (const s of m.st) { S.pa += s.pa; S.pc += s.pc; S.py += s.py; S.int += s.int; S.sk += s.sk; S.ra += s.ra; S.ry += s.ry; S.td += s.ptd + s.rtd; S.big += s.big; S.fd += s.fd; } S.pts += m.score[0] + m.score[1]; console.log(m.clubs[0].ab, m.score.join('-'), m.clubs[1].ab, guard > 140000 ? 'TIMEOUT' : '');
