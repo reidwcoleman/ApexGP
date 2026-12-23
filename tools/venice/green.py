@@ -45,7 +45,12 @@ for f, det, H, dn in FR:
     if L < 1.1 or dn > 45: continue
     s = LINE.project(Point(f.P(L / 2, 0)[:2])); holes = getattr(f, 'holes', []); shopy = any(h[2] == 0 and h[3] < 3 and h[1] - h[0] > 1.35 for h in holes); g = 3.5 if shopy else 0.; bare = len(holes) < 2; r = gr; near2 = dn < 7; p = (.92 if bare else .74) if near2 and not shopy else .80 if bare else .55
     if r.random() < p and H > 4:
-        q = r.random(); eye = near2 and not shopy; top = H - .35 if q < (.30 if eye else .45) else min(H - .4, r.uniform(3.3, 6.2) if eye else r.uniform(4.4, 7.4)); a = r.uniform(0, L * .3) if L > 3 else 0; b = L - (r.uniform(0, L * .3) if L > 3 else 0); climb(f, a + .1, b - .1, top, (r.uniform(5., H) if eye else r.uniform(2.2, 6.5)) if q < (.30 if eye else .45) else r.uniform(2.6, 5.6) if eye else r.uniform(1.4, 4.2), r, 'creeper' if r.random() < .16 else 'ivy', max(g, .25 if r.random() < (.75 if eye else .4) else 1.5), 1. if near2 else .52, 1. if dn < 7 else 1.45 if dn < 18 else 2.1)
+        q = r.random(); eye = near2 and not shopy; top = H - .35 if q < (.30 if eye else .45) else min(H - .4, r.uniform(3.4, 5.4) if eye else r.uniform(4.4, 7.4)); a = r.uniform(0, L * .3) if L > 3 else 0; b = L - (r.uniform(0, L * .3) if L > 3 else 0); climb(f, a + .1, b - .1, top, (r.uniform(H * .8, H * 1.7) if eye else r.uniform(2.2, 6.5)) if q < (.30 if eye else .45) else r.uniform(4.6, 9.) if eye else r.uniform(1.4, 4.2), r, 'creeper' if r.random() < .16 else 'ivy', max(g, .25 if r.random() < (.85 if eye else .4) else 1.2), 1. if near2 else .52, 1. if dn < 7 else 1.45 if dn < 18 else 2.1)
+        if eye and L > 2.4 and r.random() < .55:      # and a bush of it climbing up from the ground to meet it
+            c = r.uniform(.6, L - .6); hh = r.uniform(1.5, 2.9); wd = r.uniform(.5, 1.1)
+            for i in range(int(hh * wd * 13)):
+                v = r.random() ** 1.25 * hh; u = c + r.gauss(0, .42) * wd * (1 - .6 * v / hh)
+                if .15 < u < L - .15 and not inhole(f, u, v, .12): fa.card(m, f, u, v + .12, r.uniform(.03, .12), r.uniform(.6, .92), 'ivy', tone(r), r.uniform(-3, 3), r.uniform(-.3, .3), r.uniform(-.1, .3)); NG[0] += 1
     elif near2 and r.random() < .30 and L > 2.2:       # wisteria or bougainvillea trained along above the doors
         k = r.choice(['wisteria', 'wisteria', 'bougain']); y = (3.75 if shopy else r.uniform(2.9, 3.9)); a, b = .2, L - .2
         for i in range(int((b - a) / .34)): u = a + i * .34 + r.uniform(-.1, .1); fa.card(m, f, u, y + r.uniform(-.22, .3) * wob(u, 2), r.uniform(.06, .30), r.uniform(.8, 1.15), k if r.random() < .8 else 'bush', tone(r), 0 if k == 'wisteria' else r.uniform(-3, 3), r.uniform(-.3, .3), r.uniform(-.1, .4)); NG[1] += 1
