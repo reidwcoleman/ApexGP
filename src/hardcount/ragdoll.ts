@@ -40,6 +40,8 @@ export class Rag {
   /** the movement it's trying to make: world places and turns of the bones from the animation */
   tP = new Float32Array(NB * 3); tG = new Float32Array(NB * 4);
   tone = 1; support = 1; upright = 1; vx = 0; vz = 0; drive = 1; hipT = 0.9; hipY = 0.9; tilt = 0; cm = new Float64Array(3); cv = new Float64Array(3); feetUnder = 1; t = 0; held = 0; arms = 1; low = 0; I: number[] = [];
+  /** a new pose to be moved to during the next step */
+  go = false;
   /** heights of knees, elbows, hips, chest and head off the grass, least of them */
   ground = 9; part = -1; caps: { p: number; c: Cap }[] = []; pos = new Float64Array(NP * 3); rot = new Float64Array(NP * 4); lin = new Float64Array(NP * 3); ang = new Float64Array(NP * 3);
   constructor(id: number, mass: number, sc: number, str: number) { this.id = id; this.mass = mass; this.sc = sc; this.str = str; CAPS.forEach((cs, p) => cs.forEach((c) => this.caps.push({ p, c: c.map((v) => v * sc) as Cap }))); }
@@ -50,7 +52,7 @@ export class Bodies {
   /** knocks this step: who, whom, how hard (m/s), where */
   hits: { a: Rag; b: Rag | null; pa: number; pb: number; v: number; x: number; y: number; z: number }[] = [];
   constructor(R: R, off: Float32Array) {
-    this.R = R; this.off = off; this.w = new R.World({ x: 0, y: -9.81, z: 0 }); this.w.numSolverIterations = 6; this.ev = new R.EventQueue(true);
+    this.R = R; this.off = off; this.w = new R.World({ x: 0, y: -9.81, z: 0 }); this.w.numSolverIterations = 6; { /* bodies caught overlapping part at 1.2 m/s at most, not the usual 10 (which threw men in the air) */ const ip = this.w.integrationParameters, lu = 0.12; ip.lengthUnit = lu; ip.normalizedAllowedLinearError = 0.001 / lu; ip.normalizedPredictionDistance = 0.002 / lu; } this.ev = new R.EventQueue(true);
     const g = this.w.createRigidBody(R.RigidBodyDesc.fixed()); this.w.createCollider(R.ColliderDesc.cuboid(80, 1, 90).setTranslation(0, -1, 0).setFriction(0.85).setRestitution(0.05).setCollisionGroups(0xffffffff), g);
   }
   add(id: number, mass: number, sc: number, str: number) {
@@ -75,8 +77,8 @@ export class Bodies {
   /** follow the animation: only a shape for loose bodies to run into */
   follow(r: Rag, on: boolean) {
     if (r.mode === 2) return; if (!on) { if (r.mode === 1) { for (const b of r.b) b.setEnabled(false); r.mode = 0; } return; }
-    if (r.mode === 0) { for (const c of r.cols) c.setCollisionGroups(0xffffffff); for (let p = 0; p < NP; p++) { const b = r.b[p], k = PB[p]; b.setEnabled(true); b.setBodyType(this.R.RigidBodyType.KinematicPositionBased, false); b.setTranslation({ x: r.tP[k * 3], y: r.tP[k * 3 + 1], z: r.tP[k * 3 + 2] }, false); b.setRotation({ x: r.tG[k * 4], y: r.tG[k * 4 + 1], z: r.tG[k * 4 + 2], w: r.tG[k * 4 + 3] }, false); } r.mode = 1; return; }
-    for (let p = 0; p < NP; p++) { const b = r.b[p], k = PB[p]; b.setNextKinematicTranslation({ x: r.tP[k * 3], y: r.tP[k * 3 + 1], z: r.tP[k * 3 + 2] }); b.setNextKinematicRotation({ x: r.tG[k * 4], y: r.tG[k * 4 + 1], z: r.tG[k * 4 + 2], w: r.tG[k * 4 + 3] }); }
+    if (r.mode === 0) { r.cols.forEach((c, i) => { const p = r.caps[i].p; /* a swinging foot or hand here has no give in it, so it mustn't kick a man on the ground */ c.setCollisionGroups(p === 8 || p === 10 || p === 4 || p === 6 ? 0 : 0xffffffff); }); for (let p = 0; p < NP; p++) { const b = r.b[p], k = PB[p]; b.setEnabled(true); b.setBodyType(this.R.RigidBodyType.KinematicPositionBased, false); b.setTranslation({ x: r.tP[k * 3], y: r.tP[k * 3 + 1], z: r.tP[k * 3 + 2] }, false); b.setRotation({ x: r.tG[k * 4], y: r.tG[k * 4 + 1], z: r.tG[k * 4 + 2], w: r.tG[k * 4 + 3] }, false); } r.mode = 1; return; }
+    r.go = true;
   }
   /** hand a body over to the physics, moving as it was (last step's bones give each part its speed) */
   loose(r: Rag, pP: Float32Array, pG: Float32Array, dt: number, vx: number, vz: number) {
@@ -85,7 +87,7 @@ export class Bodies {
     for (let p = 0; p < NP; p++) {
       const b = r.b[p], k = PB[p], o = k * 3; b.setEnabled(true); b.setBodyType(this.R.RigidBodyType.Dynamic, true); b.setTranslation({ x: r.tP[o], y: r.tP[o + 1], z: r.tP[o + 2] }, true); b.setRotation({ x: r.tG[k * 4], y: r.tG[k * 4 + 1], z: r.tG[k * 4 + 2], w: r.tG[k * 4 + 3] }, true);
       // (limb speed relative to the hips is kept but calmed: legs in mid-stride are fast)
-      const rel = (a: number) => (r.tP[o + a] - pP[o + a] - (r.tP[a] - pP[a])) / dt; b.setLinvel({ x: vx + clamp(rel(0), -6, 6) * 0.7, y: clamp((r.tP[1] - pP[1]) / dt, -2.5, 3.5) + clamp(rel(1), -6, 6) * 0.7, z: vz + clamp(rel(2), -6, 6) * 0.7 }, true);
+      const rel = (a: number) => (r.tP[o + a] - pP[o + a] - (r.tP[a] - pP[a])) / dt; b.setLinvel({ x: vx + clamp(rel(0), -6, 6) * 0.7, y: clamp((r.tP[1] - pP[1]) / dt, -2, 1) + clamp(rel(1), -5, 5) * 0.6, z: vz + clamp(rel(2), -6, 6) * 0.7 }, true);
       for (let i = 0; i < 4; i++) q1[i] = i < 3 ? -pG[k * 4 + i] : pG[k * 4 + 3]; qmul(q2, 0, r.tG, k * 4, q1, 0); qlog(v1, 0, q2, 0); b.setAngvel({ x: clamp(v1[0] / dt, -9, 9) * 0.7, y: clamp(v1[1] / dt, -9, 9) * 0.7, z: clamp(v1[2] / dt, -9, 9) * 0.7 }, true);
     }
     r.mode = 2; r.tone = 1; r.support = 1; r.upright = 1; r.arms = 1; r.t = 0; r.held = 0; r.low = 0; r.ground = 9; this.read(r); return true;
@@ -104,11 +106,13 @@ export class Bodies {
   step(dt: number) {
     this.hits.length = 0; const dyn = this.slots.filter(Boolean) as Rag[]; if (!dyn.length) return; const n = 2, h = dt / n; this.w.timestep = h;
     for (let s = 0; s < n; s++) {
+      // the ones on their feet cover the same ground in every small step, so they hit at the speed they're running
+      const f = 1 / (n - s); for (const r of this.rags) if (r.mode === 1 && r.go) { for (let p = 0; p < NP; p++) { const b = r.b[p], k = PB[p], t = b.translation(), q = b.rotation(); b.setNextKinematicTranslation({ x: t.x + (r.tP[k * 3] - t.x) * f, y: t.y + (r.tP[k * 3 + 1] - t.y) * f, z: t.z + (r.tP[k * 3 + 2] - t.z) * f }); q1[0] = q.x; q1[1] = q.y; q1[2] = q.z; q1[3] = q.w; qmix(q1, 0, q1, 0, r.tG, k * 4, f); b.setNextKinematicRotation({ x: q1[0], y: q1[1], z: q1[2], w: q1[3] }); } if (s === n - 1) r.go = false; }
       for (const r of dyn) this.muscles(r, h); this.hold(h); this.w.step(this.ev);
       this.ev.drainContactForceEvents((e) => {
         const a = this.by.get(e.collider1()), b = this.by.get(e.collider2()); const A_ = a ?? b; if (!A_) return; const O = a ? b : undefined; if (a && b && a[0] === b[0]) return; const F = e.maxForceMagnitude(), ma = A_[0].mass; const v = (F * h) / (ma * 0.35); if (v < 0.5) return; const o = A_[1] * 3; this.hits.push({ a: A_[0], b: O ? O[0] : null, pa: A_[1], pb: O ? O[1] : -1, v, x: A_[0].pos[o], y: A_[0].pos[o + 1], z: A_[0].pos[o + 2] });
       });
-      for (const r of dyn) this.read(r);
+      for (const r of dyn) { this.read(r); const over = r.cv[1] - 2.7; if (over > 0) { for (let p = 0; p < NP; p++) { const o = p * 3; r.lin[o + 1] -= over; r.b[p].setLinvel({ x: r.lin[o], y: r.lin[o + 1], z: r.lin[o + 2] }, true); } r.cv[1] = 2.7; } }
     }
     for (const r of dyn) { r.t += dt; this.touch(r); }
   }

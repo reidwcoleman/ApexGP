@@ -70,7 +70,7 @@ export class Sim {
     // the grip on his pads drags him with the blocker sideways, as long as it lasts
     const tx = -nz, tz = nx, vt = (b.vx - a.vx) * tx + (b.vz - a.vz) * tz, hold = k.shed > 0 ? 0 : clamp(vt, -1, 1) * 4.6 * a.hold * a.b.str * dt; b.vx -= tx * hold; b.vz -= tz * hold; a.vx += tx * hold * 0.7; a.vz += tz * hold * 0.7;
     const dr = Math.exp(-dt * 1.6); a.vx *= dr; a.vz *= dr; b.vx *= dr; b.vz *= dr; if (d > 0.72) { const pull = (d - 0.72) * 5 * dt; a.vx += nx * pull; a.vz += nz * pull; }
-    if (k.shed > 0) { k.shed -= dt; if (k.shed <= 0) { this.unblock(a); b.free = 1.1; a.stun = 0.35; a.hlT = a.hrT = b.hlT = b.hrT = 0; a.spine = b.spine = 0; return; } } else { const e = (b.brk * b.b.str) / (a.hold * a.b.str), rate = (1.15 / a.lev ** 5) * e ** 3 * smooth(0.6, 2.4, k.t) + (Math.abs(vt) > 1.6 ? 0.5 * e : 0); if (this.rng.chance(rate * dt)) k.shed = 0.28; }
+    if (k.shed > 0) { k.shed -= dt; if (k.shed <= 0) { this.unblock(a); b.free = 1.1; a.stun = 0.35; a.hlT = a.hrT = b.hlT = b.hrT = 0; a.spine = b.spine = 0; return; } } else { const e = (b.brk * b.b.str) / (a.hold * a.b.str), rate = (1.8 / a.lev ** 6.5) * e ** 3 * smooth(0.6, 2.4, k.t) + (Math.abs(vt) > 1.6 ? 0.5 * e : 0); if (this.rng.chance(rate * dt)) k.shed = 0.28; }
     // hands to pads
     const lo = 0.02; for (const [p, q] of [[a, b], [b, a]] as const) { q.at(o3, B.chest, -0.13, lo, 0.19); q.at(p3, B.chest, 0.13, lo, 0.19); const l = p.hl, r = p.hr; l[0] = o3[0]; l[1] = o3[1]; l[2] = o3[2]; r[0] = p3[0]; r[1] = p3[1]; r[2] = p3[2]; const sh = k.shed > 0 && p === b; p.hlT = sh ? 0.3 : 0.95; p.hrT = 0.95; if (sh) { r[1] += 0.45; } p.spine = 0.3; p.churn = 1; p.crouch = 0.8; p.crouchW = 0.5; p.face = Math.atan2(q.x - p.x, q.z - p.z); }
   }

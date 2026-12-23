@@ -71,7 +71,7 @@ export class Body {
   /** the change of speed his legs can make in dt toward a wanted velocity; returned in place */
   static push(b: Build, v: number[], wx: number, wz: number, effort: number, grip: number, tired: number, dt: number) {
     const s = Math.hypot(v[0], v[1]), top = b.spd * (1 - 0.13 * tired), w = Math.hypot(wx, wz); if (w > top) { wx *= top / w; wz *= top / w; } const fx = s > 0.3 ? v[0] / s : w > 0.1 ? wx / w : 0, fz = s > 0.3 ? v[1] / s : w > 0.1 ? wz / w : 1; const dx = wx - v[0], dz = wz - v[1]; let f = dx * fx + dz * fz, l = dx * fz - dz * fx;
-    const go = b.acc * (1 - 0.2 * tired) * effort * Math.max(0.05, 1 - s / (top * 1.06)), stop = 7.6 * (0.8 + 0.2 * b.agi) * grip, cut = 7.4 * b.agi * grip * (s < 2 ? 1.2 : 1); f = clamp(f, -stop * dt, go * dt); l = clamp(l, -cut * dt, cut * dt); const e = Math.hypot(f / (stop * dt), l / (cut * dt)); if (e > 1 && f < 0) { f /= e; l /= e; }
+    const go = b.acc * (1 - 0.2 * tired) * effort * Math.max(0.05, 1 - s / (top * 1.06)), stop = 8.6 * (0.8 + 0.2 * b.agi) * grip, cut = 8.8 * b.agi * grip * (s < 2 ? 1.2 : 1); f = clamp(f, -stop * dt, go * dt); l = clamp(l, -cut * dt, cut * dt); const e = Math.hypot(f / (stop * dt), l / (cut * dt)); if (e > 1 && f < 0) { f /= e; l /= e; }
     // turning costs speed: grip spent sideways isn't there to drive
     if (f > 0) f *= 1 - 0.75 * Math.min(1, Math.abs(l) / (cut * dt)) ** 2; v[0] += fx * f + fz * l; v[1] += fz * f - fx * l;
   }
