@@ -146,7 +146,10 @@ const BODY: Record<WallKind, string> = {
       vec2 b = abs(g - 0.5);
       float fr = max(b.x, b.y) * 244.0;
       vec2 cell = vec2(min(floor(b.x * 2.0 * 122.0 / 26.0), 3.0), floor((g.y - 0.5) * 244.0 / 26.0 + 0.5));
-      float on = step(0.47, h2(cell * 1.7 + k * 5.3)) * step(max(b.x * 244.0, b.y * 244.0), 91.0);
+      // (four signs by turns: a square spiral, a stepped diamond, a sun, a stair)
+      float which = mod(k.x, 4.0), cy = abs(cell.y), cm = max(cell.x, cy);
+      float on = which < 0.5 ? step(0.5, mod(cm, 2.0)) : which < 1.5 ? step(abs(cell.x + cy - 3.0), 0.5) + step(cell.x + cy, 0.5) : which < 2.5 ? step(cm, 1.5) * step(0.5, cm) + step(2.5, cm) * step(0.5, mod(cell.x + cy, 2.0)) : step(cell.y + 3.0, 6.0 - cell.x * 2.0) * step(-2.5, cell.y);
+      on = min(on, 1.0) * step(max(b.x * 244.0, b.y * 244.0), 91.0);
       vec2 cf = abs(fract(vec2(b.x * 244.0 / 26.0, (g.y - 0.5) * 244.0 / 26.0 + 0.5)) - 0.5);
       float gr = on * smoothstep(0.5, 0.36, max(cf.x, cf.y));
       gr = mix(gr, on * 0.6, smoothstep(5.0, 16.0, fw));
@@ -188,8 +191,8 @@ const BODY: Record<WallKind, string> = {
     // moss: from the foot, off the ledge, wherever it's damp
     float wet_ = n1 * 0.75 + n2 * 0.35 + 0.4 * smoothstep(640.0, 345.0, z) + 0.34 * smoothstep(80.0, 0.0, up);
     vec3 moss = mix(vec3(0.02, 0.06, 0.01), vec3(0.085, 0.17, 0.025), n3 * 0.6 + n2 * 0.4);
-    float ms = smoothstep(0.8, 0.98, wet_);
-    c = mix(c, moss, ms * 0.92);
+    float ms = smoothstep(0.9, 1.04, wet_);
+    c = mix(c, moss, ms * 0.85);
     lit_ *= 1.0 - 0.75 * ms;
     // creepers down it, in clumps, leaf by leaf
     float vine = 0.0, vs = 0.0;
@@ -252,9 +255,9 @@ const BODY: Record<WallKind, string> = {
     // the boards themselves: joints, a different age of paint on each, bare grey wood where it's gone
     float bu = x / 27.0, id = floor(bu), bx = (0.5 - abs(fract(bu) - 0.5)) * 27.0, far_ = smoothstep(6.0, 20.0, fw);
     vec3 wood = mix(vec3(0.2, 0.155, 0.11), vec3(0.4, 0.34, 0.27), n2) * (0.8 + 0.4 * h1(id));
-    float bare = smoothstep(0.62, 0.72, n1 * 0.5 + n2 * 0.34 + 0.16 * h1(id + 3.0) + 0.12 * smoothstep(120.0, 0.0, h));
-    c = mix(c * (0.86 + 0.18 * h1(id * 1.7)) * (0.9 + 0.2 * n2), wood, bare * 0.5);
-    c *= mix(mix(0.3, 1.0, smoothstep(0.4, 1.6 + fw, bx)), 0.95, far_);
+    float bare = smoothstep(0.62, 0.72, n1 * 0.5 + n2 * 0.34 + 0.16 * h1(id + 3.0) + 0.12 * smoothstep(120.0, 0.0, h)) * 0.35;
+    c = mix(c * (0.95 + 0.07 * h1(id * 1.7)) * (0.97 + 0.06 * n2), wood, bare * 0.5);
+    c *= mix(mix(0.55, 1.0, smoothstep(0.3, 1.2 + fw, bx)), 0.98, far_);
     // posts where it steps, a beam and a rope along the top
     c = mix(c, wood * 0.75, ON(up - 34.0));
     c = mix(c, vec3(0.62, 0.5, 0.32) * (0.6 + 0.5 * step(0.5, fract((a + up * 1.5) / 22.0))), ON(abs(up - 46.0) - 9.0));

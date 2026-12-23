@@ -51,10 +51,10 @@ export const placePaintGLSL = (nz: string, Y: number) => /* glsl */ `if (uPatter
   vec2 a_ = abs(P);
   float gy_ = ${Y.toFixed(1)} - a_.y, r_ = length(P);
   float sc_ = ${nz}(P * 0.0042 + 5.0) * 0.45 + ${nz}(P * 0.02) * 0.33 + ${nz}(P * 0.09) * 0.22;
-  float worn_ = 1.0 - smoothstep(0.58, 0.7, sc_) * 0.55;
+  float worn_ = 1.0 - smoothstep(0.58, 0.7, sc_) * 0.08;
   #define BB_IN(d) (1.0 - smoothstep(-paa, paa, d))
     // sandstone; a glazed border; fish scales of blue-green (and each end's own colour) toward the goals
-    col = mix(uPitchA, uPitchB, n * 0.8) * (0.9 + 0.2 * ${nz}(P * 0.03 + 2.0));
+    col = mix(uPitchA, uPitchB, n * 0.4) * (0.97 + 0.06 * ${nz}(P * 0.03 + 2.0));
     vec3 teal = vec3(0.008, 0.115, 0.125), gold = vec3(0.6, 0.27, 0.035);
     vec3 tm = P.y < 0.0 ? vec3(0.01, 0.07, 0.36) : vec3(0.72, 0.12, 0.008);
     vec2 q = vec2(P.x, a_.y) / 460.0;
@@ -66,14 +66,14 @@ export const placePaintGLSL = (nz: string, Y: number) => /* glsl */ `if (uPatter
     float zone = BB_IN(max(max(a_.x - 1690.0, 1880.0 - a_.y), a_.y - 3900.0)) + BB_IN(max(abs(a_.x - 2950.0) - 700.0, max(900.0 - a_.y, a_.y - 3500.0)));
     zone = min(zone, 1.0);
     float edge_ = 1.0 - smoothstep(0.03, 0.03 + paa / 460.0 * 1.4, abs(d1 - 0.46));
-    vec3 sc = mix(teal, tm, smoothstep(1500.0, 2700.0, a_.y)) * (0.75 + 0.9 * smoothstep(0.1, 0.46, d1)) * (0.85 + 0.3 * mod(jj, 2.0));
-    sc = mix(sc, gold, edge_ * 0.75);
+    vec3 sc = mix(teal, tm, smoothstep(1500.0, 2700.0, a_.y)) * (1.0 + 0.3 * smoothstep(0.1, 0.46, d1)) * (0.94 + 0.12 * mod(jj, 2.0));
+    sc = mix(sc, vec3(0.72, 0.55, 0.26), edge_ * 0.85);
     col = mix(col, sc, zone * 0.9 * worn_);
     // the border: deep glaze, a wave running along it, gold either side
     float ed = -oct - 560.0;
     float bd = BB_IN(ed - 300.0);
     float al = a_.x > a_.y * 0.8 ? P.y : P.x;
-    float wave = BB_IN(abs(ed - 130.0 - 62.0 * sin(al / 74.0)) - 24.0);
+    float wave = BB_IN(abs(ed - 130.0 - 40.0 * sin(al / 118.0)) - 17.0);
     col = mix(col, teal * 0.8, bd * 0.94);
     col = mix(col, vec3(0.55, 0.66, 0.6), wave * bd * 0.8 * worn_);
     col = mix(col, gold, BB_IN(abs(ed - 318.0) - 15.0));
@@ -142,10 +142,10 @@ export const junglePaintGLSL = (nz: string, Y: number) => /* glsl */ `if (uPatte
     float inW = step(480.0, a_.y) * step(a_.y, 3420.0);
     float dia = step(dm, 280.0) * step(125.0, dm) * inW, eye = step(dm, 62.0) * inW;
     float worn = smoothstep(0.6, 0.72, ${nz}(P * 0.0021 + 3.0) * 0.5 + ${nz}(P * 0.009) * 0.32 + ${nz}(P * 0.05) * 0.18);
-    float grain = 0.78 + 0.4 * ${nz}(P * 0.09);
+    float grain = 0.94 + 0.1 * ${nz}(P * 0.09);
     float pk = max(max(inP, sun), max(dia, eye));
     vec3 pp = inP > 0.01 ? pc : sun > 0.01 ? sc_ : eye > 0.5 ? gold : tm;
-    col = mix(col, pp * grain, pk * (0.86 - 0.7 * worn));
+    col = mix(col, pp * grain, pk * (0.95 - 0.1 * worn));
   }`;
 
 /** the castle's painted pitch (pattern 3): a blossom round the centre, waves of scales in each goal area, a line of
@@ -181,9 +181,9 @@ export const sakuraPaintGLSL = (nz: string, Y: number) => /* glsl */ `if (uPatte
     float small = BB_K(sf) * inW;
     vec3 sc_ = mix(mix(tm, pale, 0.25), pale, BB_K(length(w_) - 46.0));
     float worn = smoothstep(0.6, 0.72, ${nz}(P * 0.0021 + 3.0) * 0.5 + ${nz}(P * 0.009) * 0.32 + ${nz}(P * 0.05) * 0.18);
-    float grain = 0.8 + 0.36 * ${nz}(P * 0.09);
+    float grain = 0.94 + 0.1 * ${nz}(P * 0.09);
     vec3 pp = inB > 0.01 ? wc : small > 0.01 ? sc_ : fc;
-    col = mix(col, pp * grain, max(max(pk, inB), small) * (0.88 - 0.62 * worn));
+    col = mix(col, pp * grain, max(max(pk, inB), small) * (0.95 - 0.1 * worn));
     // petals come down on the grass, thickest along the walls
     vec2 c_ = floor(P / 58.0), o_ = fract(P / 58.0) - 0.5;
     vec3 rn = fract(sin(vec3(dot(c_, vec2(127.1, 311.7)), dot(c_, vec2(269.5, 183.3)), dot(c_, vec2(419.2, 371.9)))) * 43758.5453);
@@ -191,7 +191,7 @@ export const sakuraPaintGLSL = (nz: string, Y: number) => /* glsl */ `if (uPatte
     float ca = cos(rn.z * 40.0), sa = sin(rn.z * 40.0);
     pv = vec2(ca * pv.x - sa * pv.y, (sa * pv.x + ca * pv.y) * 1.7);
     float edge_ = max(max(a_.x - 4096.0, a_.y - 5120.0), (a_.x + a_.y - 8064.0) * 0.7071);
-    float lie = smoothstep(0.46, 0.8, ${nz}(P * 0.0024 + 8.0)) * 0.45 + 0.75 * smoothstep(-1300.0, -250.0, edge_);
+    float lie = smoothstep(0.6, 0.9, ${nz}(P * 0.0024 + 8.0)) * 0.1 + 0.6 * smoothstep(-900.0, -250.0, edge_);
     col = mix(col, mix(pink, pale, rn.x) * 1.05, (1.0 - smoothstep(3.4, 4.6 + paa * 0.7, length(pv))) * step(fract(rn.z * 7.0), lie) * min(1.0, 6.0 / (4.5 + paa)));
   }`;
 

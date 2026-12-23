@@ -534,6 +534,8 @@
 .lockhint.on::before { animation: lockpulse 1.6s ease-in-out infinite; }
 .lockhint b { color: var(--volt); font-weight: 800; }
 .lockhint.on { opacity: 1; transform: translate(-50%, 0); }
+/* (a goal's banner has that place while it's up) */
+.banner.on ~ .lockhint { opacity: 0; }
 @keyframes lockpulse { 50% { transform: translateY(-2px); } }
 
 /* Chromebook mode: no live blur behind the panels (each one re-renders the game under it) */

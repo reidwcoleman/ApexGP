@@ -119,8 +119,8 @@ export const GROUND_MIAMI = /* glsl */ `
 export const WAVES = (p: string) => `(${p}.y + step(3.5, uPattern) * step(uPattern, 4.5) * 170.0 * sin(${p}.x * 0.0017))`;
 export const WAVED = '(uPattern < 0.5 || (uPattern > 3.5 && uPattern < 4.5))';
 
-/** the paint on the grass: a compass rose in the middle, swells rolling in at each goal, starfish down the wings, sand
- * blown in along the walls (nz: the noise in scope; P, paa, col too) */
+/** the paint on the grass: a compass rose in the middle, swells rolling in at each goal, starfish down the wings
+ * (nz: the noise in scope; P, paa, col too) */
 export const miamiPaintGLSL = (nz: string, Y: number) => /* glsl */ `if (uPattern > 3.5 && uPattern < 4.5) {
     #define BB_M(d) (1.0 - smoothstep(-paa, paa, d))
     vec2 a_ = abs(P);
@@ -141,9 +141,9 @@ export const miamiPaintGLSL = (nz: string, Y: number) => /* glsl */ `if (uPatter
     // the swells
     float inB = BB_M(max(a_.x - 1690.0, gy - 1050.0)) * step(0.0, gy);
     float sw = gy + 58.0 * sin(P.x / 128.0), sj = floor(sw / 262.0), sf_ = fract(sw / 262.0) * 262.0;
-    vec3 wc_ = mix(mix(tm, aqua, 0.2 + 0.18 * sj), cream, BB_M(abs(sf_ - 131.0) - 26.0));
+    vec3 wc_ = mix(mix(mix(tm, aqua, 0.12 + 0.14 * sj), tm * 0.55, BB_M(abs(sf_ - 131.0) * -1.0 + 86.0)), cream, BB_M(abs(sf_ - 131.0) - 26.0));
     pp = mix(pp, wc_, inB);
-    pk = max(pk, inB * BB_M(abs(sf_ - 131.0) - 92.0));
+    pk = max(pk, inB);
     // starfish
     vec2 w_ = vec2(a_.x - 3150.0, (fract(a_.y / 900.0) - 0.5) * 900.0);
     float sa_ = atan(w_.x, w_.y) + floor(a_.y / 900.0) * 0.5, arm = 0.5 + 0.5 * cos(5.0 * sa_);
@@ -153,11 +153,7 @@ export const miamiPaintGLSL = (nz: string, Y: number) => /* glsl */ `if (uPatter
     pp = mix(pp, mix(mix(tm, cream, 0.18), cream, BB_M(abs(sd_ + 26.0) - 6.0)), st_ * (1.0 - inB));
     pk = max(pk, st_);
     float worn = smoothstep(0.6, 0.72, ${nz}(P * 0.0021 + 3.0) * 0.5 + ${nz}(P * 0.009) * 0.32 + ${nz}(P * 0.05) * 0.18);
-    col = mix(col, pp * (0.8 + 0.36 * ${nz}(P * 0.09)), pk * (0.86 - 0.62 * worn));
-    // the sand
-    float ed_ = max(max(a_.x - 4096.0, a_.y - 5120.0), (a_.x + a_.y - 8064.0) * 0.7071);
-    float blown = smoothstep(-900.0, -240.0, ed_) * 0.34 + ${nz}(P * 0.0033 + 4.0) * 0.5 + ${nz}(P * 0.021) * 0.3 + ${nz}(P * 0.12) * 0.16;
-    col = mix(col, vec3(0.5, 0.42, 0.28), smoothstep(0.72, 0.96, blown) * 0.75);
+    col = mix(col, pp * (0.94 + 0.1 * ${nz}(P * 0.09)), pk * (0.95 - 0.1 * worn));
   }`;
 
 // ------------------------------------------------------------------ what moves
