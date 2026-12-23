@@ -13,6 +13,8 @@ def arcade(a, b, H, kind):
         for i in range(n // 3): c = (i + .5) * bw * 3; holes.append((c - 1.3, c + 1.3, 13.2, 18.4))
         panel_top = g + 5.2; fa.panel(m, f, 0, L, 0, panel_top, holes, 'istrian', tint, cell); fa.panel(m, f, 0, L, panel_top, H, holes, 'worn', (255, 255, 255, 0), cell)
     else: fa.panel(m, f, 0, L, 0, H, holes, 'istrian', tint, cell)
+    if kind != 'duke':        # the walk behind the arches: its floor, its vault, and the shops' long wall
+        fquad(m, f, 0, L, 0, g, -3.02, 'plaster', (214, 200, 176, .1)); m.quad(f.P(0, .01, 0), f.P(L, .01, 0), f.P(L, .01, -3.02), f.P(0, .01, -3.02), 'masegni', (255, 255, 255, .3), [(0, 0), (L, 0), (L, 3), (0, 3)], None, (0, 0, 1)); m.quad(f.P(0, g - .3, -3.02), f.P(L, g - .3, -3.02), f.P(L, g - .3, 0), f.P(0, g - .3, 0), 'plaster', (214, 200, 176, .1), None, None, (0, 0, -1))
     m.detail = 0
     for u0, u1, v0, v1 in holes:
         w = u1 - u0; ground = v0 == 0; rise = w / 2 if kind != 'duke' else w * .62; fa.arch(m, f, u0, u1, v1 - rise, v1, 0, 'istrian', ST, .4, 4 if ground else 2, 1 if kind == 'duke' else 0, (.12, .06, ST) if ground else None); d = 1.2 if ground else .4
@@ -36,7 +38,7 @@ def fronts(hid, H, kind, far=9e9):
         a = list(g.simplify(1.2).exterior.coords)
         for u, v in zip(a, a[1:]):
             if math.dist(u, v) > 8 and LineString([u, v]).distance(Point(256, -420)) < far:
-                f = Frame(u, v); mid = Point(f.P(f.L / 2, 0, 2.5)[:2]); (arcade(u, v, H, kind) if not built.contains(mid) else m.quad((*u, 0), (*v, 0), (*v, H), (*u, H), 'plaster', (214, 190, 160, .4)))
+                f = Frame(u, v); mid = Point(f.P(f.L / 2, 0, 2.5)[:2]); (fa.front(m, u, v, H, dict(fa.style(rr, H, True, False), shutters=True), rr, 2, .08, A) if LINE.distance(mid) < 6 and LINE.project(mid) < 968 else arcade(u, v, H, kind) if not built.contains(mid) else m.quad((*u, 0), (*v, 0), (*v, H), (*u, H), 'plaster', (214, 190, 160, .4)))
             else: m.quad((*u, 0), (*v, 0), (*v, H), (*u, H), 'istrian', ST)
         roof(g, H + .2, rr, 0)
 fronts(410344923, 17.2, 'old'); fronts(138803888, 18.5, 'new'); fronts(206333242, 17, 'new'); fronts(138803915, 23.5, 'duke', 260)

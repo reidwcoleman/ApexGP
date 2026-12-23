@@ -21,6 +21,7 @@ export class Sound {
   land(v: number, wood: boolean) { const g = Math.min(1, v / 7); this.tone(wood ? 105 : 78, .22, .8 * g, 'sine', 42); this.burst(.16, wood ? 420 : 900, 'lowpass', .9 * g, 1, 160); this.burst(.12, 3200, 'bandpass', .16 * g, 3); this.burst(.09, 2600, 'bandpass', .12 * g, 4, 2600, .07); if (wood) this.tone(190, .12, .3 * g, 'triangle', 120); }
   knock(v: number) { this.burst(.05, 700, 'lowpass', Math.min(.5, v * .09), 1); this.burst(.04, 3600, 'bandpass', .05, 4); }
   hit(v: number) { const g = Math.min(1, v / 5); this.burst(.2, 1500, 'bandpass', .7 * g, .8, 500); this.tone(130, .12, .5 * g, 'triangle', 70); }
+  wings(n: number) { for (let i = 0; i < Math.min(16, 5 + n * 2); i++) this.burst(.05, 900 + Math.random() * 900, 'bandpass', .10 * Math.exp(-i * .13), 1.6, 600, i * .052 + Math.random() * .03); }
   hop() { this.burst(.14, 500, 'bandpass', .12, 1, 1200); }
   crash() { this.tone(70, .4, 1, 'sine', 32); this.burst(.5, 1800, 'lowpass', 1, .7, 200); [.08, .17, .29, .46, .7].forEach((d, i) => { this.burst(.12, 2500 - i * 200, 'bandpass', .5 - i * .08, 3, 1500, d); this.tone(900 - i * 90, .1, .1, 'square', 500, d); }); }
   splash() { this.burst(.9, 1200, 'lowpass', 1.1, .6, 250); this.burst(1.6, 3400, 'highpass', .35, .5, 1800, .06); this.tone(90, .5, .6, 'sine', 40); }

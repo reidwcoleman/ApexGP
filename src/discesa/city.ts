@@ -66,7 +66,7 @@ void main() {
     br = mix(vec3(dot(br, vec3(.33))), br, .8); alb = mix(br, pl, on); tn = mix(nor(bn), nor(pn), on); tn.xy *= mix(1.5, 1.25, on);
     // the broken edge of the render stands a finger's width proud of the bricks: it catches the light above and throws a shadow below
     { vec3 dx = dFdx(vP), dy = dFdy(vP), px = cross(dy, N), py = cross(N, dx); vec3 g = (dFdx(f) * px + dFdy(f) * py) / max(abs(dot(dx, px)), 1e-9); float band = smoothstep(thr + .030, thr + .006, f) * smoothstep(thr - .012, thr + .004, f) / (1. + dist * .09); edge = -g / max(length(g), 1e-4) * band * .95; alb *= 1. - .5 * smoothstep(thr - .035, thr - .002, f) * (1. - on) / (1. + dist * .05); } ro = mix(.92, .86, on); alb *= mix(1., .5, damp * smoothstep(.9, .0, q.y + nz.g * .5)); if (q.y < 1.1) alb = mix(alb, alb * vec3(.68, .78, .55), smoothstep(.9, .0, q.y) * smoothstep(.45, .7, nz.a));
-  } else if (m == 2) { vec3 c = texture(tA, vec3(uv / 1.6 + nz.rg * .1, 3.)).rgb; c = mix(vec3(dot(c, vec3(.33))) * vec3(1.02, 1., .95), c, .28); alb = c * vT.rgb * 1.32; float soot = smoothstep(.42, .75, .6 * texture(tNoise, vec2(q.x * .9, q.y * .06)).g + .4 * nz.b); alb *= mix(vec3(1.), vec3(.42, .41, .39), soot * .6); alb *= mix(.74, 1.06, smoothstep(.1, .6, .6 * texture(tNoise, vec2(q.x * .21, q.y * .05)).b + .4 * nz.g)); tn = nor(texture(tN, vec3(uv / 1.6, 3.))); tn.xy *= .7; ro = .62; }
+  } else if (m == 2) { vec3 c = texture(tA, vec3(uv / 1.6 + nz.rg * .1, 3.)).rgb; c = mix(vec3(dot(c, vec3(.33))) * vec3(1.02, 1., .95), c, .14); alb = c * mix(vec3(dot(vT.rgb, vec3(.33))) * vec3(1.03, 1., .94), vT.rgb, vT.g > .2 ? .12 : 1.) * 1.32; float soot = smoothstep(.42, .75, .6 * texture(tNoise, vec2(q.x * .9, q.y * .06)).g + .4 * nz.b); alb *= mix(vec3(1.), vec3(.42, .41, .39), soot * .6); alb *= mix(.74, 1.06, smoothstep(.1, .6, .6 * texture(tNoise, vec2(q.x * .21, q.y * .05)).b + .4 * nz.g)); tn = nor(texture(tN, vec3(uv / 1.6, 3.))); tn.xy *= .7; ro = .62; }
   else if (m == 3) {                  // the paving, polished by feet and never quite dry
     vec4 nr = texture(tN, vec3(uv / 3.2, 4.)); vec3 c = texture(tA, vec3(uv / 3.2, 4.)).rgb; float big = texture(tNoise, vP.xz * .013).r, wet = smoothstep(.58, .74, .6 * texture(tNoise, vP.xz * .031).g + .4 * big + (.5 - nr.b) * .12);
     alb = c * mix(1.3, 1.95, vT.a) * (.8 + .45 * texture(tNoise, vP.xz * .07).r); tn = nor(nr); ro = nr.b * .95 + .06; alb *= mix(1., .5, wet); ro = mix(ro, .1, wet); tn = normalize(mix(tn, vec3(0., 0., 1.), wet * .75)); mirror = wet;
@@ -97,9 +97,9 @@ void main() {
   vec3 c = alb * (1. - metal * .8) * dif + spec + glow; c = min(c, vec3(7.)); oC = vec4(fogged(c, vP, cameraPosition), 1.);
 }`;
 export class City {
-  meta!: CityMeta; group = new THREE.Group(); mat!: THREE.RawShaderMaterial; parts: THREE.Mesh[] = []; pvs: number[][] | null = null; private shown = -1;
+  meta!: CityMeta; group = new THREE.Group(); mat!: THREE.RawShaderMaterial; parts: THREE.Mesh[] = []; pvs: number[][] | null = null; private shown = -1; private low = false; private at = new THREE.Vector3(1e6, 0, 0);
   async load(r: THREE.WebGLRenderer, low: boolean, aniso: number, tick: (f: number) => void) {
-    const [meta, raw, sky] = await Promise.all([json('city.json') as Promise<CityMeta>, gun('city.binz'), json('sky.json'), MeshoptDecoder.ready]); this.meta = meta; tick(.35); const NV = meta.nv, NI = meta.ni, src = new Uint8Array(raw);
+    const [meta, raw, sky] = await Promise.all([json('city.json') as Promise<CityMeta>, gun('city.binz'), json('sky.json'), MeshoptDecoder.ready]); this.meta = meta; this.low = low; tick(.35); const NV = meta.nv, NI = meta.ni, src = new Uint8Array(raw);
     const P = new Int16Array(NV * 4), N = new Int8Array(NV * 4), T = new Int16Array(NV * 2), L = new Uint16Array(NV * 2), C = new Uint8Array(NV * 4), K = new Uint8Array(NV * 4), I = new Uint32Array(NI);
     for (const c of meta.chunks) {
       const n = c.v[1], o = c.v[0], b = new Uint8Array(n * 28); MeshoptDecoder.decodeVertexBuffer(b, n, 28, src.subarray(c.vb[0], c.vb[0] + c.vb[1])); const s = new Int16Array(b.buffer), us = new Uint16Array(b.buffer), i8 = new Int8Array(b.buffer);
@@ -118,7 +118,7 @@ export class City {
     }
   }
   /** only the pieces that can be seen from this stretch of the course */
-  view(s: number) { if (!this.pvs) return; const k = Math.max(0, Math.min(this.pvs.length - 1, Math.floor(s / 4))); if (k === this.shown) return; this.shown = k; const on = new Set(this.pvs[k]); this.parts.forEach((m, i) => { m.visible = on.has(i); }); }
+  view(s: number, at?: THREE.Vector3) { if (at && !this.low && this.at.distanceToSquared(at) > 16) { this.at.copy(at); this.parts.forEach((m, i) => { const c = this.meta.chunks[i], d = Math.hypot(c.c[0] - at.x, c.c[2] - at.z) - 17; m.geometry.setDrawRange(c.i[0], d > 48 ? c.i[2] : c.i[1]); }); } if (!this.pvs) return; const k = Math.max(0, Math.min(this.pvs.length - 1, Math.floor(s / 4))); if (k === this.shown) return; this.shown = k; const on = new Set(this.pvs[k]); this.parts.forEach((m, i) => { m.visible = on.has(i); }); }
 }
 export function skyDome(): THREE.Mesh {
   const m = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, side: THREE.BackSide, depthWrite: false, uniforms: U, vertexShader: 'in vec3 position; uniform mat4 viewMatrix, projectionMatrix; out vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = p.xyww; }',

@@ -5,7 +5,7 @@ PAL = [(206, 142, 112), (218, 166, 116), (224, 198, 154), (200, 128, 104), (230,
 SHUT = [(34, 62, 44), (30, 52, 40), (44, 70, 52), (74, 50, 34), (92, 62, 40), (54, 74, 66), (36, 44, 40), (120, 116, 104)]
 STONE = (222, 217, 204); IRON = (30, 31, 32)
 def style(r, H, comm=False, grand=False):
-    s = dict(tint=r.choice(PAL), kind='brick' if r.random() < .16 else 'plaster', peel=min(1, max(0, r.gauss(.42, .2))), shut=r.choice(SHUT), shutters=r.random() < .82, stone=tuple(int(c * r.uniform(.84, 1.02)) for c in STONE),
+    s = dict(tint=r.choice(PAL), kind='brick' if r.random() < .16 else 'plaster', peel=min(1, max(0, r.gauss(.42, .2))), shut=r.choice(SHUT), shutters=r.random() < .82, stone=(lambda k: tuple(int(c * k * r.uniform(.985, 1.01)) for c in STONE))(r.uniform(.84, 1.02)),
              bay=r.uniform(2.15, 3.0), ww=r.uniform(.84, 1.05), wh=r.uniform(1.35, 1.7), arch=r.random() < .14, gothic=grand and r.random() < .6, comm=comm, grand=grand, box=r.random() < .3, plinth=r.uniform(.5, 1.0), sash=r.choice([(228, 224, 214), (70, 48, 34), (200, 196, 186), (40, 56, 46)]))
     gy = sum(s['tint']) / 3; s['tint'] = tuple(min(255, max(0, int((gy + (c - gy) * .82) * r.uniform(.93, 1.05)))) for c in s['tint']); g = r.uniform(3.35, 3.9) if comm else r.uniform(2.9, 3.6); fl = [g]; left = H - g
     n = max(1, round(left / r.uniform(2.9, 3.3))); fl += [left / n] * n; s['floors'] = fl
