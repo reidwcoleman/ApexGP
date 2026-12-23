@@ -1526,6 +1526,11 @@ A first-person downhill mountain bike race through the real streets of Venice, a
 - **Looks** (`city.ts` is one shader for the whole city, `ride.ts` the bike, `post.ts` the camera). Low is chosen when the page loads (`?q=low|high`, Chromebooks get Low): half-size pictures, no small details, no blur, shadows or water mirror); blur follows the light like a real camera's shutter, short in the sun and long in the alleys.
 - `gpu.mjs` measures what a frame costs without the screen's 60 a second hiding it. `play.mjs keys|run|pace` plays it in a real browser; `shot.mjs out.jpg "q=high" '["D.at(100,9)"]'` takes pictures.
 
+## Trailbrake (`trailbrake.html`)
+
+A page, not a browser game: Trailbrake is a Mac app (its own private repo). The button downloads `Trailbrake-mac.zip` from this repo's release
+`trailbrake-1.0`. For a new version, make a new release and change the link and the size on the page. The car credits on the page must stay.
+
 ## Passo Nero (`passo.html`, `src/passo`)
 
 A realistic driving game in nine places (`places.ts`, the Places menu, `?at=<id>`): six real circuits (Spa, Monza, Zandvoort, Silverstone,
