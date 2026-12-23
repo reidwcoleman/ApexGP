@@ -55,7 +55,7 @@
     <script>
       (function () {
         // everything heavy is stored squeezed (.gz, in pieces if big) and unpacked here while it streams in
-        var DIR = 'trailbrake/', V = '12230008', PARTS = {"game.pck": 4, "game.side.wasm": 1, "game.wasm": 1, "libsim.wasm": 1}, TOTAL = 88264688, got = 0, real = window.fetch.bind(window);
+        var DIR = 'trailbrake/', V = '12230022', PARTS = {"game.pck": 4, "game.side.wasm": 1, "game.wasm": 1, "libsim.wasm": 1}, TOTAL = 88262394, got = 0, real = window.fetch.bind(window);
         var $ = function (id) { return document.getElementById(id); }, fill = $('fill'), say = $('say'), bar = fill.parentNode, failed = false;
         var show = function (p, t) { fill.style.width = p + '%'; bar.setAttribute('aria-valuenow', Math.round(p)); if (t && !failed) say.textContent = t; };
         var fail = function (t) { if (failed) return; failed = true; say.textContent = t; };
@@ -84,7 +84,7 @@
         var s = document.createElement('script'); s.src = DIR + 'game.js?v=' + V;
         s.onerror = function () { fail('The game didn\u2019t load. Check your connection and reload the page.'); };
         s.onload = function () {
-          var e = new Engine({"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": true, "executable": "trailbrake/game", "experimentalVK": false, "fileSizes": {"game.pck": 106185592, "game.wasm": 1508095}, "focusCanvas": true, "gdextensionLibs": ["libsim.wasm"], "godotPoolSize": 4, "mainPack": "trailbrake/game.pck"});
+          var e = new Engine({"args": [], "canvasResizePolicy": 2, "emscriptenPoolSize": 8, "ensureCrossOriginIsolationHeaders": true, "executable": "trailbrake/game", "experimentalVK": false, "fileSizes": {"game.pck": 106180888, "game.wasm": 1508095}, "focusCanvas": true, "gdextensionLibs": ["libsim.wasm"], "godotPoolSize": 4, "mainPack": "trailbrake/game.pck"});
           e.startGame({ onProgress: function () {}, args: args }).then(function () { show(90, 'Laying out the circuit'); }, function (x) { console.error(x); fail('The game didn\u2019t start. Reload the page to try again.'); });
         };
         document.body.appendChild(s);
