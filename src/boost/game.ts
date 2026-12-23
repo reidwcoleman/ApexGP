@@ -152,6 +152,7 @@ export class Game {
   private boardOpen = false;
   // replays
   private frames: Frame[] = [];
+  private workNow = 0;
   private clip: Frame[] = [];
   private clipT = 0;
   /** frames recorded after the ball went in (the blast) */
@@ -425,8 +426,11 @@ export class Game {
     fx.demo(0, 0, 100);
     for (let k = 0; k < 3; k++) fx.update(0.016);
     try {
+      this.stage.leanNow();
       await this.stage.compile(g, this.stage.scene);
       await this.stage.compile(this.field, this.stage.scene);
+      // (and drawn once each, so nothing's first time comes in the middle of play)
+      if (this.stage.lean) this.stage.drawOnce(this.field, g);
     } catch (e) {
       console.warn('[boost] match compile', e);
     }
@@ -2063,7 +2067,7 @@ export class Game {
       tq.set(f.ball[3], f.ball[4], f.ball[5], f.ball[6]).slerp(rq.set(g.ball[3], g.ball[4], g.ball[5], g.ball[6]), fk);
       this.ball.update(tv3.set(bp.x, bp.y, bp.z), tq, dt);
       this.ball.mesh.visible = live;
-      this.ball.glow.visible = live;
+      this.ball.glow.visible = live && this.ball.lit;
       this.ball.shadow.visible = live;
       this.ball.mark(false, dt);
       this.ballPin.visible = false;
@@ -2097,7 +2101,7 @@ export class Game {
       bp.set(this.prevBall.x + (w.ball.pos.x - this.prevBall.x) * alpha, this.prevBall.y + (w.ball.pos.y - this.prevBall.y) * alpha, this.prevBall.z + (w.ball.pos.z - this.prevBall.z) * alpha).add(this.ballOff);
       this.ball.update(tv3.set(bp.x, bp.y, bp.z), this.ballQ, dt);
       this.ball.mesh.visible = w.phase !== 'goal' && w.phase !== 'replay';
-      this.ball.glow.visible = this.ball.mesh.visible;
+      this.ball.glow.visible = this.ball.mesh.visible && this.ball.lit;
       this.ball.shadow.visible = this.ball.mesh.visible;
       this.landMarker(dt);
       // (no pin over the ball: the ring under it is the only marker)
@@ -2254,6 +2258,7 @@ export class Game {
       const att = Math.min(1, 2500 / Math.max(800, Math.hypot(bp.x - cp.x, bp.y - cp.y, bp.z - cp.z)));
       this.audio.heatBurn(live && w.heat.dir ? 0.25 + 0.75 * lv : 0, att, 0);
     }
+    if (this.stage.work !== this.workNow) this.arena.setWork((this.workNow = this.stage.work));
     this.arena.update(this.time, w.pads, this.excite, w.score, this.ui.clockText(w.clock, w.overtime));
     // the weather: lightning (the sky, the arena and the rain lit, thunder after), the rain's hiss
     {

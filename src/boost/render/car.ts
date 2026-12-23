@@ -414,7 +414,8 @@ export class CarView {
       return mesh;
     };
     // (Chromebook mode: all the cars' paint, then all the rest of them: the same shader drawn in a run)
-    add(g.paint, this.paint).renderOrder = LEAN_CAR ? -4 : 0;
+    const paintMesh = add(g.paint, this.paint);
+    paintMesh.renderOrder = LEAN_CAR ? -4 : 0;
     const glassMesh = add(g.glass, glass);
     const carbonMesh = add(g.carbon, carbon);
     add(g.accent, accentM);
@@ -653,6 +654,8 @@ export class CarView {
       all.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 130);
       this.group.add(m);
       this.syncWheels();
+      // (what's left of the wheels is only their pose, worked out by syncWheels: nothing to place in the world)
+      for (const w of this.wheels) w.pivot.updateMatrixWorld = () => {};
     }
     // Chromebook mode: every mesh's corners shared (the models are triangle soups: a corner that
     // several triangles meet at with the same normal was drawn once per triangle), so the GPU
@@ -670,6 +673,25 @@ export class CarView {
         if (m.geometry.boundingSphere) lo.boundingSphere = m.geometry.boundingSphere.clone();
         this.lods.push({ mesh: m, hi: m.geometry, lo });
       });
+      // (far off the paint goes in with the rest of the car: one draw, in its own colour, where the shine and
+      // the decals would be a pixel or two)
+      const rest = this.lods.find((l) => l.hi.attributes.wIdx);
+      if (rest) {
+        const pg = (this.lods.find((l) => l.mesh === paintMesh)?.lo ?? paintMesh.geometry).clone();
+        const n = pg.attributes.position.count, ao = pg.attributes.ao, c = this.paint.color;
+        const col = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b].map((v) => v * (ao ? ao.getX(i) : 1)), i * 3);
+        for (const k of Object.keys(pg.attributes)) if (k !== 'position' && k !== 'normal') pg.deleteAttribute(k);
+        pg.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        pg.setAttribute('wIdx', new THREE.BufferAttribute(new Float32Array(n).fill(4), 1));
+        pg.setAttribute('glw', new THREE.BufferAttribute(new Float32Array(n), 1));
+        const one = mergeGeometries([rest.lo, pg]);
+        if (one) {
+          one.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 130);
+          rest.lo = one;
+          this.farHides = paintMesh;
+        }
+      }
     }
     if (name) this.setName(name);
   }
@@ -679,6 +701,7 @@ export class CarView {
   /** Chromebook mode: the big meshes' near and far geometry, and which is on */
   private lods: { mesh: THREE.Mesh; hi: THREE.BufferGeometry; lo: THREE.BufferGeometry }[] = [];
   private far = false;
+  private farHides: THREE.Mesh | null = null;
   /** Chromebook mode: the camera's distance (cm) picks the near or the far car (with some slack, so
    * it doesn't flicker between them at the line) */
   lod(dist: number): void {
@@ -687,6 +710,7 @@ export class CarView {
     if (far === this.far) return;
     this.far = far;
     for (const l of this.lods) l.mesh.geometry = far ? l.lo : l.hi;
+    if (this.farHides) this.farHides.visible = !far;
   }
 
   /** Chromebook mode: each wheel's pose (in the car) for the one-mesh wheels' shader */

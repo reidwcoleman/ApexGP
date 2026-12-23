@@ -169,6 +169,10 @@ export class Stage {
   private slow = 0;
   private fast = 0;
   private frameAvg = 16;
+  /** Chromebook mode, when it's the processor that can't keep up and not the GPU (fewer pixels would change
+   * nothing): how much decoration to leave out, 0–2 (see ArenaView.setWork). It only goes up, until the next arena */
+  work = 0;
+  private busy = 0;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     // (Chromebook mode draws straight to the screen, so the screen's own multisampling smooths its
@@ -528,6 +532,15 @@ export class Stage {
       this.fast += dt;
       this.slow = 0;
     }
+    // (four seconds of it, one after another: a hitch isn't a slow machine)
+    if (gpu && this.work < 2) {
+      if (this.frameAvg > 19.5 && !slowNow) this.busy += dt;
+      else this.busy = Math.max(0, this.busy - dt * 2);
+      if (this.busy > 4) {
+        this.busy = 0;
+        this.work++;
+      }
+    }
     const floor = chromebook() ? (gpu || this.weakGpu ? 0.6 : 0.75) : 0.55;
     if (this.slow > 1.5 && this.scale > floor) {
       this.scale = Math.max(floor, this.scale - 0.1);
@@ -585,6 +598,53 @@ export class Stage {
     }
   }
 
+  /**
+   * Everything drawn once, small and out of sight, before it's wanted: `field` and `extra` with every hidden,
+   * empty or out-of-view piece of them. Compiling the programs isn't the end of it: a driver finishes each one,
+   * and sends its shape and pictures over, at its first draw, and those firsts came in the middle of play (half a
+   * second in all at 6x slower). The next frame is drawn over it before anything is shown.
+   */
+  drawOnce(field: THREE.Object3D, extra: THREE.Object3D): void {
+    if (this.lost) return;
+    const r = this.renderer, undo: (() => void)[] = [];
+    const show = (o: THREE.Object3D) => {
+      const m = o as THREE.InstancedMesh, was = [o.visible, o.frustumCulled] as const;
+      o.visible = true;
+      o.frustumCulled = false;
+      undo.push(() => ([o.visible, o.frustumCulled] = was));
+      if (m.isInstancedMesh && m.count === 0) {
+        m.count = 1;
+        undo.push(() => (m.count = 0));
+      }
+      const g = m.geometry as unknown as THREE.InstancedBufferGeometry | undefined;
+      if (g?.isInstancedBufferGeometry && g.instanceCount === 0) {
+        g.instanceCount = 1;
+        undo.push(() => (g.instanceCount = 0));
+      }
+    };
+    const size = r.getSize(new THREE.Vector2()), home = extra.parent;
+    this.scene.add(extra);
+    field.traverse(show);
+    extra.traverse(show);
+    try {
+      r.setViewport(0, 0, 8, 8);
+      r.render(this.scene, this.camera);
+    } finally {
+      r.setViewport(0, 0, size.x, size.y);
+      for (const f of undo.reverse()) f();
+      this.scene.remove(extra);
+      home?.add(extra);
+    }
+  }
+
+  /** the new cars' materials made ready for Chromebook mode now, not at the next look round (which would have
+   * compiled them a second time, in play) */
+  leanNow(): void {
+    if (!this.lean) return;
+    this.leanT = 0;
+    this.leanMaterials(0);
+  }
+
   /** Chromebook mode: every clearcoated material in the scene loses the second specular layer (cars
    * and goal frames are added as matches start, so this looks again every couple of seconds) */
   private leanMaterials(dt: number): void {
@@ -615,6 +675,8 @@ export class Stage {
    * the checks stop (any readback, even fenced, stalls Chrome's pipeline: a hitch each time) */
   private litSeen = 0;
   private watch(dt: number): void {
+    // (Chromebook mode has no post chain to go wrong, and each look at the picture stops it for up to a quarter second)
+    if (this.lean) return;
     this.checkT += dt;
     if (this.safe || this.checkT < 1 || this.litSeen >= 4) return;
     this.checkT = 0;

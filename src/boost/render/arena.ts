@@ -6,7 +6,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { ARENA, PADS } from '../sim/arena.ts';
 import { goalSurfaces, quarter, SHAPE, type Station, type TriMesh, wallLoop } from '../sim/shape.ts';
 import { FRAME_W, goalBox } from './goalbox.ts';
-import { goalWall } from './goalwalls.ts';
+import { goalWalls } from './goalwalls.ts';
 import { CAUSTIC_GLSL, junglePaintGLSL, placePaintGLSL, sakuraPaintGLSL } from './places.ts';
 import { MAPS, TIMES, type MapId, type MapLook, type TimeLook } from './looks.ts';
 import { buildSurround, type SurroundView } from './surround.ts';
@@ -312,6 +312,9 @@ function hashStr(s: string): string {
 }
 
 export interface ArenaView {
+  /** Chromebook mode: how much of what only decorates is left out, for a processor that can't keep up (0 nothing,
+   * 1 the birds, the petals and the like, 2 the great creatures over the pitch too) */
+  setWork: (k: number) => void;
   root: THREE.Group;
   setDay(day: boolean): void;
   setLook(t: TimeLook, map: MapLook): void;
@@ -1785,6 +1788,13 @@ function goalPlane(sideSign: number, team: THREE.Color): THREE.Group {
     uTime.value = performance.now() / 1000;
   };
   grp.add(sheet);
+  // (the sheet covers the whole mouth to throw nearly all of itself away: only drawn while the ball is in it;
+  // the first frames keep it, so its shader is ready)
+  let seen = 0;
+  grp.userData.watch = () => {
+    if (seen < 40) seen++;
+    sheet.visible = seen < 40 || Math.abs(uNear.value[0].y - sideSign * GOAL_PLANE_Y) < 95;
+  };
   return grp;
 }
 
@@ -1808,12 +1818,12 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
         if (outside) discard;
       }
     }`;
-  const tc = `vec3(${team.r.toFixed(3)}, ${team.g.toFixed(3)}, ${team.b.toFixed(3)})`;
+  // (whose goal, by which end it's at: so both can be one draw in Chromebook mode)
+  const v3 = (c: THREE.Color) => `vec3(${c.r.toFixed(3)}, ${c.g.toFixed(3)}, ${c.b.toFixed(3)})`;
+  const tc = `(vSim.y < 0.0 ? ${v3(BLUE)} : ${v3(ORANGE)})`;
   // the ribs, the rails and the panels: pale painted metal, a seam every so often
   const metalM = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.46, metalness: 0.15, side: THREE.DoubleSide });
-  simPatch(
-    metalM,
-    /* glsl */ `
+  const metalF = /* glsl */ `
     ${oneWay}
     bool sideWall = abs(vSim.x) > ${(W - SHAPE.R_EDGE * 0.4).toFixed(1)};
     vec2 pq = sideWall ? vec2(abs(vSim.y) - ${ARENA.Y.toFixed(1)}, vSim.z) : vec2(vSim.x + 149.3, abs(vSim.y) - ${ARENA.Y.toFixed(1)});
@@ -1824,8 +1834,8 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
     // the team's light in it: pooled round the rails and low down
     float gl = 1.0 - smoothstep(0.0, 210.0, abs(vSim.z - 290.0));
     vec3 bbEmit = ${tc} * (0.012 + 0.05 * gl * gl) * mix(1.5, 0.7, uDay);
-    `,
-  );
+    `;
+  simPatch(metalM, metalF);
   // (Chromebook mode has no bloom: as bright as that the orange came out yellow)
   const glow = (k: number) => (lean ? team.clone().multiply(new THREE.Color(1.35, 1, 1.35)) : team.clone().multiplyScalar(k));
   const frameM = new THREE.MeshStandardMaterial({ color: 0x14161b, roughness: 0.42, metalness: 0.55, side: THREE.DoubleSide });
@@ -1853,7 +1863,7 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
         vec2 g = abs(dot(a, a) < dot(b, b) ? a : b); return 0.5 - max(dot(g, normalize(s)), g.x); }
       void main(){
         ${oneWay}
-        vec2 q = abs(vSim.x) > ${(W - 2).toFixed(1)} || vSim.y * ${sideSign.toFixed(1)} < ${(ARENA.Y + 60).toFixed(1)} ? vec2(abs(vSim.y) + vSim.x * step(abs(vSim.y), ${(ARENA.Y + 60).toFixed(1)}), vSim.z) : vec2(vSim.x, vSim.z + abs(vSim.y));
+        vec2 q = abs(vSim.x) > ${(W - 2).toFixed(1)} || abs(vSim.y) < ${(ARENA.Y + 60).toFixed(1)} ? vec2(abs(vSim.y) + vSim.x * step(abs(vSim.y), ${(ARENA.Y + 60).toFixed(1)}), vSim.z) : vec2(vSim.x, vSim.z + abs(vSim.y));
         q /= 26.0;
         float fw = length(fwidth(q));
         float w = 1.0 - smoothstep(0.045, 0.045 + fw, hexE(q));
@@ -1891,7 +1901,9 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
   // a goal in this net: every light on the goal strobes in the scorer's colour, then settles back
   const base = { strip: strip.color.clone(), edge: edgeM.color.clone() };
   const tmpC = new THREE.Color();
-  g.add(goalPlane(sideSign, team));
+  const lens = goalPlane(sideSign, team);
+  g.add(lens);
+  g.userData.watch = lens.userData.watch;
   g.userData.flash = (age: number, scorer: THREE.Color | null, lock = 0, lockCol: THREE.Color | null = null, t = 0) => {
     if (!scorer || age > 3.2) {
       strip.color.copy(base.strip);
@@ -1922,18 +1934,26 @@ function goal(sideSign: number, team: THREE.Color): THREE.Group {
   };
   // (Chromebook mode: the frame's pieces that share a material drawn as one: 15 draws a goal to ~7)
   if (chromebook()) {
-    leanGoal(g, [frameM, strip, edgeM], GONE);
+    leanGoal(g, [frameM, strip, edgeM, metalM], glassM);
+    g.userData.metalF = metalF;
+    g.userData.gone = GONE;
   }
   return g;
 }
 
 /** Chromebook mode: a goal's frame and lights as one mesh (gPart: which) with its light at the corners */
-function leanGoal(g: THREE.Group, mats: THREE.Material[], gone: string): void {
+function leanGoal(g: THREE.Group, mats: THREE.Material[], glass: THREE.Material): void {
   const parts: THREE.BufferGeometry[] = [];
   for (const o of [...g.children]) {
     const m = o as THREE.Mesh;
+    if (!m.isMesh) continue;
+    if (m.material === glass) {
+      g.userData.glass = m;
+      m.removeFromParent();
+      continue;
+    }
     const k = mats.indexOf(m.material as THREE.Material);
-    if (!m.isMesh || k < 0) continue;
+    if (k < 0) continue;
     m.updateMatrix();
     const q = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
     for (const a of Object.keys(q.attributes)) if (a !== 'position' && a !== 'normal') q.deleteAttribute(a);
@@ -1942,19 +1962,48 @@ function leanGoal(g: THREE.Group, mats: THREE.Material[], gone: string): void {
     parts.push(q);
     m.removeFromParent();
   }
-  const col = (k: number) => ({ value: (mats[k] as THREE.MeshBasicMaterial).color });
+  g.userData.solid = mergeGeometries(parts)!;
+  g.userData.lights = [mats[1], mats[2]].map((m) => ({ value: (m as THREE.MeshBasicMaterial).color }));
+}
+/** Chromebook mode: both goals as two draws, what's solid and the windows (they were six, two of them in a
+ * shader as dear as a car's). gPart: 0 the frame, 1 and 2 the blue goal's strip and lamps, 3 the panels, 4 and 5
+ * the orange one's lights */
+function leanGoals(a: THREE.Group, b: THREE.Group): void {
+  const part = (b.userData.solid as THREE.BufferGeometry).attributes.gPart as THREE.BufferAttribute;
+  for (let i = 0; i < part.count; i++) {
+    const k = part.getX(i);
+    if (k === 1 || k === 2) part.setX(i, k + 3);
+  }
+  const [la, lb] = [a, b].map((g) => g.userData.lights as { value: THREE.Color }[]);
   const mat = leanMat(
     `vec3 cs = vec3(cameraPosition.x, -cameraPosition.z, cameraPosition.y) * 100.0;
-     vec3 li = mix(uHemiG, uHemiS, 0.5 + 0.5 * normal.z) + uKeyC * max(dot(normal, uKeyD), 0.0);
-     float f = 1.0 - abs(dot(normal, normalize(cs - position)));
-     vL = gPart < 0.5 ? vec3(0.03, 0.033, 0.04) * li + uHemiS * f * f * f * 0.12 : gPart < 1.5 ? uStrip : uEdge;`,
-    `void main(){ gl_FragColor = vec4(vL, 1.0); ${LEAN_TAIL} }`,
+     vec3 to = normalize(cs - position), nn = dot(normal, to) < 0.0 ? -normal : normal;
+     vec3 li = mix(uHemiG, uHemiS, 0.5 + 0.5 * nn.z) + uKeyC * max(dot(nn, uKeyD), 0.0);
+     float f = 1.0 - abs(dot(normal, to));
+     f *= f * f;
+     vPart = gPart;
+     vL = gPart < 0.5 ? vec3(0.03, 0.033, 0.04) * li + uHemiS * f * 0.12 : gPart < 1.5 ? uLa : gPart < 2.5 ? uLb : gPart < 3.5 ? li + uHemiS * (0.12 + f * 0.5) : gPart < 4.5 ? uLc : uLd;`,
+    `varying float vPart;
+     void main(){
+       if (vPart > 2.5 && vPart < 3.5) {
+         vec4 diffuseColor = vec4(1.0);
+         ${a.userData.metalF}
+         gl_FragColor = vec4(diffuseColor.rgb * vL + bbEmit, 1.0);
+       } else gl_FragColor = vec4(vL, 1.0);
+       ${LEAN_TAIL}
+     }`,
     '',
-    {},
-    { uStrip: col(1), uEdge: col(2) },
+    { side: THREE.DoubleSide },
+    { uLa: la[0], uLb: la[1], uLc: lb[0], uLd: lb[1] },
   );
-  mat.vertexShader = mat.vertexShader.replace('void main(){', 'attribute float gPart; uniform vec3 uStrip, uEdge;\nvoid main(){').replace('gl_Position = projectionMatrix * mvPosition;', `gl_Position = projectionMatrix * mvPosition; ${gone}`);
-  g.add(new THREE.Mesh(mergeGeometries(parts)!, mat));
+  mat.vertexShader = mat.vertexShader
+    .replace('void main(){', 'attribute float gPart; varying float vPart; uniform vec3 uLa, uLb, uLc, uLd;\nvoid main(){')
+    .replace('gl_Position = projectionMatrix * mvPosition;', `gl_Position = projectionMatrix * mvPosition;\nif (gPart < 2.5 || gPart > 3.5) { ${a.userData.gone} }`);
+  a.add(new THREE.Mesh(mergeGeometries([a.userData.solid, b.userData.solid])!, mat));
+  const ga = a.userData.glass as THREE.Mesh, gb = b.userData.glass as THREE.Mesh;
+  const glass = new THREE.Mesh(mergeGeometries([ga.geometry, gb.geometry])!, ga.material);
+  glass.renderOrder = 4;
+  a.add(glass);
 }
 
 const PAD_HOT = new THREE.Color(1.0, 0.48, 0.05);
@@ -2280,7 +2329,7 @@ function ledBoard(): THREE.CanvasTexture {
   c.width = 4096 * BS;
   c.height = 64 * BS;
   const CW = 4096;
-  const x = c.getContext('2d')!;
+  const x = c.getContext('2d', { willReadFrequently: true })!;
   x.scale(BS, BS);
   const board = (items: BoardItem[]) => {
     x.fillStyle = '#05060a';
@@ -2424,7 +2473,7 @@ function screens(): { tex: THREE.Texture; draw: (s: [number, number], clock: str
   const c = document.createElement('canvas');
   c.width = 1024 * SS;
   c.height = 384 * SS;
-  const x = c.getContext('2d')!;
+  const x = c.getContext('2d', { willReadFrequently: true })!;
   x.scale(SS, SS);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -2509,6 +2558,8 @@ function centreLogo(): THREE.Mesh {
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
   const m = new THREE.Mesh(new THREE.PlaneGeometry(1150, 1150), new THREE.MeshStandardMaterial({ map: t, transparent: true, opacity: 0.55, depthWrite: false, roughness: 0.8, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.06 }));
+  // (Chromebook mode: paint lit as the flat ground is, not the full shader for two triangles)
+  if (chromebook()) m.material = leanMat('', `uniform sampler2D uLogo; void main(){ vec4 t = texture2D(uLogo, vBB); gl_FragColor = vec4(t.rgb * (uFlat * 0.95 + 0.06), t.a * 0.55); ${LEAN_TAIL} }`, '', { transparent: true, depthWrite: false }, { uLogo: { value: t } }) as unknown as THREE.MeshStandardMaterial;
   m.position.z = 1.5;
   m.rotation.z = -Math.PI / 2;
   m.receiveShadow = true;
@@ -2695,7 +2746,7 @@ function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { v
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 128;
-  const x = c.getContext('2d')!;
+  const x = c.getContext('2d', { willReadFrequently: true })!;
   const tex = new THREE.CanvasTexture(c);
   let shown = -1;
   const score = (v: number) => {
@@ -2818,6 +2869,7 @@ export function buildArena(): ArenaView {
   const sh = shell();
   root.add(sh);
   const goals = { [-1]: goal(-1, BLUE), [1]: goal(1, ORANGE) } as Record<number, THREE.Group>;
+  if (lean) leanGoals(goals[-1], goals[1]);
   root.add(goals[-1], goals[1]);
   // which net last took a goal, and when
   let lastScore: [number, number] | null = null;
@@ -2844,7 +2896,7 @@ export function buildArena(): ArenaView {
   {
     const { p, len } = perimeter(4, 160), u = { uTime: uT, uEx, uDay, uFrost: TH.uFrost, uNoise: TH.uNoise, uGr: GRADE_U };
     for (const id of ['sakura', 'jungle'] as const)
-      for (const s of [-1, 1] as const) boards[id].group.add(goalWall(id, s, s < 0 ? BLUE : ORANGE, p, len, R + 4, mouth, u, lean));
+      boards[id].group.add(goalWalls(id, BLUE, ORANGE, p, len, R + 4, mouth, u, lean));
   }
   // the world beyond the walls: built on first use, then only shown or hidden
   const worlds = new Map<MapId, { view: WorldView; far: SurroundView | null; show: Spectacle | null; beams: ReturnType<typeof shafts> }>();
@@ -2860,8 +2912,17 @@ export function buildArena(): ArenaView {
   let curMap: MapLook = MAPS.park;
   let curTime: TimeLook = TIMES.day;
   let boardNow: BoardItem[] = [];
+  let settled = false, work = 0;
+  const ease = () => {
+    const mv = lean ? worlds.get(curMap.id)?.view.group.getObjectByName('movers') : null;
+    if (mv) for (const o of mv.children) o.visible = work < (o.userData.grand ? 2 : 1);
+  };
   const view: ArenaView = {
     root,
+    setWork(k) {
+      work = k;
+      ease();
+    },
     see: (c) => worlds.get(curMap.id)?.view.see(c),
     movers: [],
     mirrorHides: [field, turf.group, logo, sh, snow, rain.group],
@@ -2912,6 +2973,8 @@ export function buildArena(): ArenaView {
         worlds.set(map.id, w);
         for (const g of [v.group, w.far?.group, w.show?.group, w.beams.group]) if (g) root.add(g);
       }
+      settled = false;
+      ease();
       w.view.setLook(t, map);
       w.far?.setLook(t, t.keyDir);
       // (the floodlights' beams stand out in thick air: solid shafts in fog, bright in the rain;
@@ -2939,6 +3002,7 @@ export function buildArena(): ArenaView {
       heatHot = dir ? 0.6 + 0.4 * k : 0;
     },
     showroom(on) {
+      settled = false;
       // (the pitch and the world round it stay; the walls, goals and pads go, then come back as they were)
       const bowl: THREE.Object3D[] = [sh, goals[-1], goals[1], pd.group, snow, rain.group, ...Object.values(boards).map((b) => b.group), ...[...worlds.values()].map((w) => w.beams.group)];
       if (on) {
@@ -2978,6 +3042,7 @@ export function buildArena(): ArenaView {
       }
       lastScore = [score[0], score[1]];
       for (const s of [-1, 1]) {
+        goals[s].userData.watch();
         // (the lock eases in and out, so a turn-round fades one net and lights the other)
         heatK[s] += ((s === heatDir ? heatHot : 0) - heatK[s]) * 0.12;
         goals[s].userData.flash(t - flashT, s === flashSide ? flashCol : null, heatK[s], s === 1 ? BLUE : ORANGE, t);
@@ -2986,5 +3051,15 @@ export function buildArena(): ArenaView {
     },
   };
   view.setLook(curTime, curMap);
+  // Chromebook mode: nothing in here ever moves (what flies, falls or sways is moved by its own shader), so
+  // where everything is gets worked out when something is added, not a hundred times a frame
+  if (lean) {
+    const all = root.updateMatrixWorld.bind(root);
+    root.updateMatrixWorld = (force) => {
+      if (settled && !force) return;
+      settled = true;
+      all(force);
+    };
+  }
   return view;
 }

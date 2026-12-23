@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { chromebook } from '../../core/chromebook';
 
 /**
@@ -317,7 +318,8 @@ interface Way { rx: number; ry: number; z: number; ph: number; w: number; size: 
  * from side to side, whales up and down; flex under -0.5: birds and butterflies, beating their wings).
  */
 export function swimmers(group: THREE.Group, model: THREE.BufferGeometry, U: Uni, ways: Way[]): void {
-  const g = new THREE.InstancedBufferGeometry();
+  const few = chromebook() && ways.length * model.attributes.position.count < 6000;
+  const g = few ? new THREE.BufferGeometry() : new THREE.InstancedBufferGeometry();
   for (const [k, a] of Object.entries(model.attributes)) if (k !== 'uv') g.setAttribute(k, a);
   g.setIndex(model.index);
   const A: number[] = [], B: number[] = [], C: number[] = [];
@@ -326,19 +328,50 @@ export function swimmers(group: THREE.Group, model: THREE.BufferGeometry, U: Uni
     B.push(w.w, w.size, w.dr, w.dz);
     C.push(...w.col, w.flex);
   }
-  g.setAttribute('iA', new THREE.InstancedBufferAttribute(new Float32Array(A), 4));
-  g.setAttribute('iB', new THREE.InstancedBufferAttribute(new Float32Array(B), 4));
-  g.setAttribute('iC', new THREE.InstancedBufferAttribute(new Float32Array(C), 4));
-  g.instanceCount = ways.length;
   model.computeBoundingBox();
   const len = model.boundingBox!.max.y - model.boundingBox!.min.y;
+  if (few) {
+    // (every one of them written out, and every kind of them in the same mesh: one draw, not one a kind)
+    const n = model.attributes.position.count, ix = model.index ? Array.from(model.index.array) : Array.from({ length: n }, (_, i) => i);
+    const copy = (a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute) => {
+      const out = new Float32Array(n * a.itemSize * ways.length);
+      for (let i = 0; i < n; i++) for (let k = 0; k < a.itemSize; k++) out[i * a.itemSize + k] = a.getComponent(i, k);
+      for (let w = 1; w < ways.length; w++) out.copyWithin(w * n * a.itemSize, 0, n * a.itemSize);
+      return new THREE.BufferAttribute(out, a.itemSize);
+    };
+    for (const [k, a] of Object.entries(model.attributes)) if (k !== 'uv') g.setAttribute(k, copy(a));
+    const each = (from: number[]) => {
+      const out = new Float32Array(n * 4 * ways.length);
+      for (let w = 0; w < ways.length; w++) for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) out[(w * n + i) * 4 + k] = from[w * 4 + k];
+      return new THREE.BufferAttribute(out, 4);
+    };
+    g.setAttribute('iA', each(A));
+    g.setAttribute('iB', each(B));
+    g.setAttribute('iC', each(C));
+    g.setAttribute('iL', new THREE.BufferAttribute(new Float32Array(n * ways.length).fill(len), 1));
+    g.setIndex(ways.flatMap((_, w) => ix.map((i) => i + w * n)));
+    const was = group.children.find((o) => o.name === 'flyers') as THREE.Mesh | undefined;
+    if (was) {
+      was.geometry = mergeGeometries([was.geometry, g])!;
+      return;
+    }
+  } else {
+    const gi = g as THREE.InstancedBufferGeometry;
+    gi.setAttribute('iA', new THREE.InstancedBufferAttribute(new Float32Array(A), 4));
+    gi.setAttribute('iB', new THREE.InstancedBufferAttribute(new Float32Array(B), 4));
+    gi.setAttribute('iC', new THREE.InstancedBufferAttribute(new Float32Array(C), 4));
+    gi.instanceCount = ways.length;
+  }
   const lean = chromebook();
   const mat = new THREE.ShaderMaterial({
     name: 'world-swimmers',
-    defines: { LEN: len.toFixed(3), ...(lean ? { BB_GRADE: '' } : {}) },
+    defines: { LEN: few ? 'iL' : len.toFixed(3), ...(few ? { FEW: '' } : {}), ...(lean ? { BB_GRADE: '' } : {}) },
     uniforms: U,
     vertexShader: /* glsl */ `
       attribute vec4 aCol, iA, iB, iC; attribute float aId;
+      #ifdef FEW
+      attribute float iL;
+      #endif
       uniform float uT, uHaze; uniform vec3 uSunDir, uSunCol, uSky, uGnd, uFogCol;
       varying vec3 vC;
       void main(){
@@ -370,6 +403,7 @@ export function swimmers(group: THREE.Group, model: THREE.BufferGeometry, U: Uni
     }`,
   });
   const m = new THREE.Mesh(g, mat);
+  if (few) m.name = 'flyers';
   m.frustumCulled = false;
   m.renderOrder = 2;
   group.add(m);

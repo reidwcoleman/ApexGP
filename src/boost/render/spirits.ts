@@ -131,5 +131,6 @@ export function spirits(group: THREE.Group, model: THREE.BufferGeometry, kind: '
   const m = new THREE.Mesh(geo, mat);
   m.frustumCulled = false;
   m.renderOrder = 4;
+  m.userData.grand = true;
   group.add(m);
 }

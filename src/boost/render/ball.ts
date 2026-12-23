@@ -191,6 +191,10 @@ export class BallView {
     this.glow.renderOrder = 7;
   }
 
+  private drawn = 0;
+  /** the halo has something to show */
+  lit = true;
+
   /** the ring under the ball: call after update() each frame; show false fades it out */
   mark(show: boolean, dt: number): void {
     const p = this.mesh.position;
@@ -230,6 +234,9 @@ export class BallView {
     const hk = this.uHeatOn.value;
     this.uHalo.value.setRGB(1.0, 0.36 + 0.4 * this.uHeat.value, 0.08 + 0.3 * this.uHeat.value * this.uHeat.value);
     (this.glow.material as THREE.ShaderMaterial).uniforms.uK.value = hk * (0.35 + 0.65 * this.uHeat.value);
+    // (out, it isn't drawn at all; the first frames keep it, so its shader is ready when it's wanted)
+    if (this.drawn < 40) this.drawn++;
+    this.lit = hk > 0.004 || this.drawn < 40;
   }
 }
 

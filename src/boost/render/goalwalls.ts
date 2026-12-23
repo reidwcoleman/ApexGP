@@ -22,7 +22,7 @@ const STEPS: Record<WallKind, [number, number][]> = {
 const LIFT = 46;
 
 const HEAD = /* glsl */ `
-  uniform float uTime, uEx, uDay, uFrost, uToGoal; uniform vec3 uTeam; uniform sampler2D uNoise;
+  uniform float uTime, uEx, uDay, uFrost, uToGoal; varying vec3 uTeam; uniform sampler2D uNoise;
   varying vec2 vB; varying vec2 vTop; varying vec3 vN; varying vec3 vV;
   float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
   float h2(vec2 p){ p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
@@ -208,11 +208,13 @@ const BODY: Record<WallKind, string> = {
 };
 
 /**
- * One goal's pair of walls. `per` walks the foot of the walls (see arena.ts perimeter: x, y and the way out),
+ * Both goals' walls, one draw. `per` walks the foot of the walls (see arena.ts perimeter: x, y and the way out),
  * `len` its length so far, `o` how far out they stand, `mouth` where the goal's own frame ends.
  */
-export function goalWall(kind: WallKind, side: 1 | -1, team: THREE.Color, per: number[][], len: number[], o: number, mouth: number, u: U, lean: boolean): THREE.Mesh {
+export function goalWalls(kind: WallKind, blue: THREE.Color, orange: THREE.Color, per: number[][], len: number[], o: number, mouth: number, u: U, lean: boolean): THREE.Mesh {
   const n = per.length - 1, total = len[n];
+  const pos: number[] = [], nrm: number[] = [], uv: number[] = [], top: number[] = [], idx: number[] = [], whose: number[] = [];
+  for (const side of [-1, 1]) {
   let c0 = 0;
   for (let i = 0; i < n; i++) {
     const xa = per[i][0] + per[i][2] * o, xb = per[i + 1][0] + per[i + 1][2] * o;
@@ -232,7 +234,6 @@ export function goalWall(kind: WallKind, side: 1 | -1, team: THREE.Color, per: n
     const a = cols[i - 1], b = cols[i], t = Math.min(1, Math.max(0, (s - a[0]) / (b[0] - a[0] || 1)));
     return a.map((v, k) => v + (b[k] - v) * t);
   };
-  const pos: number[] = [], nrm: number[] = [], uv: number[] = [], top: number[] = [], idx: number[] = [];
   for (const sg of [-1, 1]) {
     let from = mouth;
     for (const [to, h] of STEPS[kind]) {
@@ -246,6 +247,7 @@ export function goalWall(kind: WallKind, side: 1 | -1, team: THREE.Color, per: n
           uv.push(sg * s, z);
           // (the eave's own line, and the step's height for what's laid out from it)
           top.push(h, T);
+          whose.push(side > 0 ? 1 : 0);
         }
         if (i < m) {
           const b = pos.length / 3 - 2;
@@ -255,19 +257,22 @@ export function goalWall(kind: WallKind, side: 1 | -1, team: THREE.Color, per: n
       from = to;
     }
   }
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.setAttribute('aTop', new THREE.Float32BufferAttribute(top, 2));
+  g.setAttribute('aWho', new THREE.Float32BufferAttribute(whose, 1));
   g.setIndex(idx);
+  const tint = (c: THREE.Color) => (lean ? c.clone().multiply(new THREE.Color(0.85, 0.6, 0.85)) : c.clone());
   const mat = new THREE.ShaderMaterial({
     name: 'goalwall-' + kind,
     side: THREE.DoubleSide,
     defines: lean ? { BB_GRADE: '' } : {},
-    uniforms: { ...u, uTeam: { value: lean ? team.clone().multiply(new THREE.Color(0.85, 0.6, 0.85)) : team.clone() }, uToGoal: { value: 1 } },
-    vertexShader: `attribute vec2 aTop; varying vec2 vB; varying vec2 vTop; varying vec3 vN; varying vec3 vV;
-      void main(){ vB = uv; vTop = aTop; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
+    uniforms: { ...u, uBlue: { value: tint(blue) }, uOrange: { value: tint(orange) }, uToGoal: { value: 1 } },
+    vertexShader: `attribute vec2 aTop; attribute float aWho; uniform vec3 uBlue, uOrange; varying vec3 uTeam; varying vec2 vB; varying vec2 vTop; varying vec3 vN; varying vec3 vV;
+      void main(){ uTeam = aWho < 0.5 ? uBlue : uOrange; vB = uv; vTop = aTop; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `${HEAD}
       void main(){
         if (dot(vN, vV) < 0.0) discard;
