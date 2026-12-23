@@ -15,7 +15,7 @@ export function racingLine(T: Track, margin = 1.15): Line {
   const k = new Float64Array(m), kv = new Float64Array(m), bank = new Float64Array(m), slope = new Float64Array(m), y = new Float64Array(m); for (let i = 0; i < m; i++) y[i] = T.roadH(i * ds, t[i])
   for (let i = 0; i < m; i++) { const a = (i + m - 3) % m, c = (i + 3) % m, ax = x[i] - x[a], az = z[i] - z[a], bx = x[c] - x[i], bz = z[c] - z[i], la = Math.hypot(ax, az), lb = Math.hypot(bx, bz); k[i] = (2 * (ax * bz - az * bx)) / (la * lb * Math.hypot(ax + bx, az + bz)); slope[i] = (y[c] - y[a]) / (la + lb); kv[i] = ((y[c] - y[i]) / lb - (y[i] - y[a]) / la) / ((la + lb) / 2); bank[i] = (T.roadH(i * ds, t[i] - 1) - T.roadH(i * ds, t[i] + 1)) / 2 }
   const q = k.slice(); for (let i = 0; i < m; i++) k[i] = (q[(i + m - 1) % m] + q[i] + q[(i + 1) % m]) / 3
-  return { m, ds, t, x, z, k, kv, bank, slope }
+  T.setGroove(t, ds); return { m, ds, t, x, z, k, kv, bank, slope }
 }
 /** the speed a car can carry at every point: grip, downforce, banking and crests, then braking and power */
 export function profile(L: Line, c: Car, skill = 1): Float64Array {
@@ -39,7 +39,7 @@ export class Driver {
     let st = (Math.atan(cur * s.wb) + cur * sp * sp * .0009) / lock, beta = Math.abs(rear) > .07 ? (rear - Math.sign(rear) * .07) * 1.3 : 0; st += beta / lock + (-c.o[1] - cur * sp) * -.035 / lock * Math.min(1, sp / 15); const lim = (Math.tan((s.tyre.peak * Math.PI) / 180) * 1.05); if (Math.abs(fr) > lim && Math.sign(-fr) === Math.sign(st)) st -= Math.sign(st) * (Math.abs(fr) - lim) * .9 / lock
     c.steer += clamp(clamp(st, -1, 1) - c.steer, -dt * 5, dt * 5); let vt = at(this.v, i0 + (sp * .10) / L.ds) * this.pace * (1 - Math.min(.17, Math.abs(this.off) * .036)) * (others.some((o) => o !== c && Math.abs(o.s0 - c.s0) < 16 && Math.abs(o.t0 - c.t0) < 5) ? .955 : 1); { const er = Math.abs(c.t0 - clamp(at(L.t, i0) + this.off, -T.wL(c.s0) + 1, T.wR(c.s0) - 1)); vt *= 1 - clamp((er - 1.1) * .06, 0, .3) } vt = Math.min(vt, slow); const e = vt - sp, ahead = (at(this.v, i0 + (sp * .35) / L.ds) - at(this.v, i0)) / .35
     const kr = Math.max(c.w[2].sr, c.w[3].sr), kp = s.tyre.kpeak; let th = clamp(.35 + e * .55 + Math.max(0, ahead) * .05, 0, 1); if (e < -.3) th = 0; th *= clamp(1.35 - Math.max(0, kr / kp - .55) * 2.2, .1, 1) * clamp(1.7 - Math.abs(rear) * 6, .15, 1); c.thr += clamp(th - c.thr, -dt * 9, dt * 5)
-    let b = e < -.25 ? clamp(-e * .32 + Math.max(0, -ahead) / (9.81 * s.tyre.dx * 1.15) * .8, 0, 1) : 0; const kf = Math.max(-c.w[0].sr, -c.w[1].sr, -c.w[2].sr, -c.w[3].sr); if (!s.abs) this.hold = clamp(this.hold + (kf > kp * .9 ? -dt * 14 : dt * 3), .15, 1); else this.hold = 1; c.brk = b * this.hold; c.hand = 0; if (s.drs) c.drs = c.thr > .95 && sp > 45 && Math.abs(at(L.k, i0)) < .002
+    let b = e < -.25 ? clamp(-e * .32 + Math.max(0, -ahead) / (9.81 * s.tyre.dx * 1.15) * .8, 0, 1) : 0; const kf = Math.max(-c.w[0].sr, -c.w[1].sr, -c.w[2].sr, -c.w[3].sr); if (!s.abs) this.hold = clamp(this.hold + (kf > kp * .9 ? -dt * 14 : dt * 3), .15, 1); else this.hold = 1; c.brk = b * this.hold * clamp(1.45 - Math.abs(rear) * 5.5, .12, 1); c.hand = 0; if (s.drs) c.drs = c.thr > .95 && sp > 45 && Math.abs(at(L.k, i0)) < .002
     if (sp < 2 && c.time > 4) this.stuck += dt; else this.stuck = Math.max(0, this.stuck - dt * 2)
     if (this.stuck > 3 || (Math.abs(c.t0) > 45)) { c.place(c.s0, clamp(at(L.t, i0), -3, 3), 12); this.stuck = 0; this.off = 0 }
   }

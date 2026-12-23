@@ -55,11 +55,17 @@ export class Track {
   }
   probe(x: number, z: number, h: Hit) {
     const e = .12, i = h.i, y = this.height(x, z, h), k = h.kind, s = h.s, t = h.t, j = h.i; if (k === ROAD) { // on the tarmac the slope comes straight from the survey grid
-      const r = this.roadH(s, t), a = (this.roadH(s + .5, t) - r) * 2, b = (this.roadH(s, t + .5) - r) * 2, tx = this.tx[j], tz = this.tz[j], gx = a * tx - b * tz, gz = a * tz + b * tx, l = 1 / Math.sqrt(gx * gx + gz * gz + 1); h.y = y; h.nx = -gx * l; h.ny = l; h.nz = -gz * l; h.grip = 1; return }
+      const r = this.roadH(s, t), a = (this.roadH(s + .5, t) - r) * 2, b = (this.roadH(s, t + .5) - r) * 2, tx = this.tx[j], tz = this.tz[j], gx = a * tx - b * tz, gz = a * tz + b * tx, l = 1 / Math.sqrt(gx * gx + gz * gz + 1); h.y = y; h.nx = -gx * l; h.ny = l; h.nz = -gz * l; h.grip = this.rubber(j, t); return }
     const hx = this.height(x + e, z, h), hz = this.height(x, z + e, h); h.i = j < 0 ? i : j; h.kind = k; h.s = s; h.t = t; h.y = y
     let nx = -(hx - y) / e, nz = -(hz - y) / e; if (k === KERB) { nx *= .35; nz *= .35 } const l = 1 / Math.sqrt(nx * nx + nz * nz + 1); h.nx = nx * l; h.ny = l; h.nz = nz * l
     h.grip = k === ROAD ? 1 : k === KERB ? .93 : k === PAVED ? .95 : .52
   }
+  /** near enough to the edge of the road that a wide tyre could be half off it */
+  edge(h: Hit) { return h.t < 0 ? -h.t > this.wL(h.s) - .2 : h.t > this.wR(h.s) - .2 }
+  groove: Float32Array | null = null
+  /** the line everybody drives is rubbered in; off it the road is greener, and dusty with crumbs of tyre outside the corners */
+  setGroove(t: Float64Array, ds: number) { const n = this.n, m = t.length, g = (this.groove = new Float32Array(n)); for (let i = 0; i < n; i++) { const u = i / ds, k = Math.floor(u) % m, f = u - Math.floor(u); g[i] = t[k] * (1 - f) + t[(k + 1) % m] * f } }
+  rubber(i: number, t: number) { if (!this.groove) return 1; const d = t - this.groove[i], a = Math.max(0, Math.min(1, (Math.abs(d) - 1.1) / 2.4)), c = this.curv[i]; return 1.004 - .028 * a * a * (3 - 2 * a) - (d * c < 0 ? .022 * a * Math.min(1, Math.abs(c) * 90) : 0) }
   buildWalls() {
     this.walls = []; this.grid.clear()
     const add = (ax: number, az: number, bx: number, bz: number, k: string) => { const l = Math.hypot(bx - ax, bz - az); if (l < .01) return; const m = this.walls.length; this.walls.push({ ax, az, bx, bz, nx: -(bz - az) / l, nz: (bx - ax) / l, k, y: this.ground(ax, az), h: k === 't' ? 1.05 : k === 'x' ? 6 : .95 })
