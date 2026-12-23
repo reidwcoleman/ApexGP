@@ -1,6 +1,6 @@
 """Goblin V12: our own mid-engined twelve-cylinder, drawn for this game (no real car, nobody else's design)"""
 import numpy as np, math
-import trim as T
+import trim as T, cabin as C_
 from common import arch
 WB=2.70; ZA,ZB=-1.66,1.62; K=(-.70,-.06); PAINT=(.86,.28,.03); PAINT2=(.05,.05,.05)
 W={'f':(.838,.343,-WB/2),'r':(.846,.355,WB/2)}
@@ -76,8 +76,13 @@ def cabin(C,P):
     for x in(-.37,.37): P.seat((x,.13,.02),'alcan','leather',shell='carbon',h=.80,w=.50,rake=26,harness=None)
     P.box((1.5,.02,1.6),'cloth',at=(0,.155,-.05)); P.box((.26,.26,1.1),'alcan',at=(0,.29,-.12),bevel=.04)
     b=lambda x:.035*np.exp(-((x+.37)/.19)**6)
-    T.dash(np.linspace(-.72,.72,29),lambda x:[(.835,-.86+abs(x)**3*.35),(.850+b(x),-.68+abs(x)**3*.25),(.848+b(x),-.46+.05*abs(x)),(.830+b(x),-.430+.05*abs(x)),(.755,-.440),(.70,-.41),(.62,-.44),(.50,-.56),(.40,-.70)],'alcan')
+    D=T.dash(np.linspace(-.72,.72,29),lambda x:[(.835,-.86+abs(x)**3*.35),(.850+b(x),-.68+abs(x)**3*.25),(.848+b(x),-.46+.05*abs(x)),(.830+b(x),-.430+.05*abs(x)),(.755,-.440),(.70,-.41),(.62,-.44),(.50,-.56),(.40,-.70)],'alcan')
     P.box((.30,.105,.016),'screen',at=(-.37,.800,-.432),rot=(-14,0,0),bevel=.008); P.gauge((-.37,.802,-.418),.046,14,bez='red',role='tach',top=10,unit='x1000'); [P.gauge((x,.800,-.418),.026,14,bez='satin',role=q,top=4,nums=False) for x,q in((-.475,'fuel'),(-.265,'temp'))]
     P.loft([[(x,.72,-.415),(x,.70,-.395),(x,.45,-.18),(x,.44,-.20),(x,.68,-.44)] for x in np.linspace(-.10,.10,5)],'carbon',bevel=.004); [P.box((.024,.012,.030),'alu',at=(x,.665+.0,-.352),rot=(50,0,0),bevel=.003) for x in np.linspace(-.075,.075,5)]; P.box((.17,.10,.01),'screen',at=(0,.755,-.418),rot=(-20,0,0),bevel=.004); P.display((0,.755,-.4125),.156,.088,20,'info'); T.cabmirror((-.08,1.045,-.27),.21,.055,.05); P.box((.05,.014,.05),'red',at=(0,.585,-.275),rot=(42,0,0),bevel=.006)
-    P.wheel((-.37,.700,-.225),.172,'alcan',24,sp=3,mark='red',spoke='carbon',flat=.22,thick=.017)
+    P.wheel((-.37,.658,-.225),.172,'alcan',24,sp=3,mark='red',spoke='carbon',flat=.22,thick=.017)
+    F=C_.Face(D); L=C_.Face(T.LIN[0]) if T.LIN else None; on=lambda x,y:C_.frame(F.on(x,y)); c=(-.37,.658,-.225); C_.grip(c,24,.172,.017,'threadR',flat=.22); C_.horn(c,24,.054,.044,'alcan','calR','threadR'); C_.paddles(c,24,.098); C_.stalks(c,24,.108); C_.pedals(-.37,-.74,.26,n=2)
+    C_.seam([F.top(x,-.50) for x in np.linspace(-.66,.66,90)],'threadR'); C_.seam([F.on(x,.706) for x in np.linspace(.13,.66,46)],'threadR'); [C_.eyeball(on(x,.792),.036,bez='satin') for x in(-.630,.180,.270,.630)]
+    P.loft([[F.on(x,y)[0]+F.on(x,y)[1]*.004 for y in(.728,.742,.756)] for x in np.linspace(.34,.60,24)],'carbon',closed=False,caps=False,ang=180); C_.tag('GOBLIN V12',.013,on(.47,.742),(0,0,.0052),'alub')
+    p=C_.frame((np.array([0,.560,-.292]),np.array([0,.66,.75]))); C_.turned([(.027,0),(.027,.004),(.022,.006),(.0215,.003)],'alub',p,36); C_.turned([(.021,.003),(.019,.007),(0,.008)],'calR',p,32); C_.tag('START',.0062,p,(0,.002,.0084)); C_.tag('ENGINE',.0040,p,(0,-.007,.0084))
+    if L: C_.door(L,-.52,.26,.74,.24,'alcan','leather','threadR','alu',arm=.50)
 SHOTS=[((3.6,1.15,-4.8),(0,.48,-.05),50),((-3.6,1.35,4.9),(0,.52,.1),50),((7.8,.75,0),(0,.58,0),50),((1.35,.95,-3.7),(.40,.42,-1.8),50),((0,1.4,6.2),(0,.58,1.6),50),((-.37,1.0,.26),(-.30,.82,-1),20)]

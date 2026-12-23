@@ -1,6 +1,6 @@
 """Lotus Elise (series 2, 2008)"""
 import numpy as np, math
-import trim as T
+import trim as T, cabin as C_
 from common import arch
 WB=2.30; ZA,ZB=-1.42,1.42; K=(-.53,-.225); PAINT=(.045,.24,.13)
 W={'f':(.742,.288,-WB/2),'r':(.733,.311,WB/2)}
@@ -83,7 +83,14 @@ def wheels(C,P):
 def cabin(C,P):
     for x in(-.31,.31): P.seat((x,.12,.10),'leather','alcan',shell='black',h=.74,w=.46,rake=24,harness=None)
     P.box((1.2,.02,1.3),'alu',at=(0,.165,.0)); [P.box((.10,.17,1.25),'alu',at=(x,.27,-.02),bevel=.01) for x in(-.585,.585)]; P.box((.10,.15,1.0),'alu',at=(0,.25,.0),bevel=.01)
-    T.dash(np.linspace(-.60,.60,21),lambda x:[(.770,-.70),(.782,-.60),(.778+.025*np.exp(-((x+.32)/.15)**4),-.45),(.765+.025*np.exp(-((x+.32)/.15)**4),-.425),(.735,-.43),(.725,-.46),(.65,-.47),(.60,-.52),(.52,-.60)],'alcan')
-    P.box((.27,.085,.03),'gloss',at=(-.32,.735,-.424),rot=(-12,0,0),bevel=.02); [P.gauge((x,.737,-.405),.036,12,bez='alu',**(dict(role='speed',top=280,step=40,unit='km/h') if x<-.3 else dict(role='tach',top=10,step=2,unit='x1000'))) for x,q in((-.365,.35),(-.278,.55))]; P.box((.9,.012,.03),'alu',at=(.10,.692,-.452),bevel=.004); P.box((.17,.05,.02),'black',at=(.03,.655,-.462),bevel=.004)
+    D=T.dash(np.linspace(-.60,.60,21),lambda x:[(.770,-.70),(.782,-.60),(.778+.025*np.exp(-((x+.32)/.15)**4),-.45),(.765+.025*np.exp(-((x+.32)/.15)**4),-.425),(.735,-.43),(.725,-.46),(.65,-.47),(.60,-.52),(.52,-.60)],'alcan')
+    P.box((.27,.085,.03),'gloss',at=(-.32,.735,-.424),rot=(-12,0,0),bevel=.02); [P.gauge((x,.737,-.405),.036,12,bez='alu',**(dict(role='speed',top=280,step=40,unit='km/h') if x<-.3 else dict(role='tach',top=10,step=2,unit='x1000'))) for x,q in((-.365,.35),(-.278,.55))]; P.box((.9,.012,.03),'alu',at=(.10,.692,-.452),bevel=.004); None
     T.cabmirror((0,.990,-.33),.20,.055,.05); P.LEVER.append([0,.495,-.10]); P.wheel((-.32,.665,-.225),.160,'alcan',22,sp=3,mark=None,spoke='satin',thick=.015); P.tube([(0,.32,-.08),(0,.47,-.10)],.007,'alub'); P.lathe([(0,.022),(.016,.016),(.021,0),(.016,-.016),(0,-.022)],'alub',at=(0,.485,-.10),seg=24); P.tube([(-.50,.20,.52),(-.49,.75,.55),(-.40,.96,.56),(.40,.96,.56),(.49,.75,.55),(.50,.20,.52)],.024,'black',n=40)
+    F=C_.Face(D); on=lambda x,y:C_.frame(F.on(x,y)); c=(-.32,.665,-.225); C_.grip(c,22,.160,.015); C_.horn(c,22,.046,.042,'black','gold'); C_.stalks(c,22,.100); C_.pedals(-.32,-.78,.27)
+    C_.seam([F.top(x,-.462) for x in np.linspace(-.56,.56,80)]); [C_.eyeball(on(x,.738),.030) for x in(-.53,.0,.10,.53)]; m=on(.05,.668); C_.block((.178,.050,.010),'gloss',m,(0,0,.002),.003); C_.block((.090,.018,.002),'screen',m,(.004,.006,.0078),.0008); C_.tag('LRP 102.7',.0085,m,(.004,.006,.0092),'hint'); C_.knob(m@C_.Matrix.Translation((-.068,.0,.0065)),.012,.012,cap='satin'); [C_.block((.016,.006,.004),'satin',m,(-.028+.021*k,-.014,.0085),.001) for k in range(5)]
+    C_.switches(on(-.115,.668),3,.022,.017); [C_.knob(on(x,.640),.0115,.014,cap='alub') for x in(.20,.25,.30)]
+    # the tub is bare aluminium: a deep sill each side, the tunnel, its fixings
+    P.box((.115,.20,1.15),'sheet',at=(.545,.36,-.02),bevel=.010,mir=True); P.box((.175,.15,.95),'sheet',at=(0,.25,-.05),bevel=.012); C_.rivets([(np.array([sx*x,.4605,z]),np.array([0,1.,0])) for sx in(-1,1) for x in(.505,.585) for z in np.linspace(-.54,.50,14)]); C_.rivets([(np.array([x,.3255,z]),np.array([0,1.,0])) for x in(-.072,.072) for z in np.linspace(-.46,.36,10)])
+    P.box((.075,.012,.52),'rubber',at=(.545,.464,-.10),bevel=.003,mir=True); C_.tag('ELISE',.020,C_.frame((np.array([-.545,.4712,.06]),np.array([0,1.,0])),(1,0,0)),(0,0,0),'steel'); P.tube([(.052,.335,.12),(.052,.36,.02),(.052,.385,-.08)],.010,'alub',n=16); P.tube([(.052,.383,-.075),(.052,.392,-.115)],.014,'rubber',n=8)
+    L=C_.Face(T.LIN[0]); C_.door(L,-.46,.34,.76,.48,'alcan','leather',arm=.60,speaker=False,switch=False); C_.visors(L,.31,-.08,.30,.10,'alcan')
 SHOTS=[((3.2,1.15,-4.1),(0,.45,-.05),50),((-3.2,1.3,4.2),(0,.48,.1),50),((6.6,.7,0),(0,.55,0),50),((1.25,.9,-3.1),(.40,.45,-1.5),50),((0,1.25,5.4),(0,.52,1.4),50),((-.32,.93,.27),(-.26,.76,-1),20)]

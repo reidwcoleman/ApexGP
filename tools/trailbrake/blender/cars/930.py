@@ -1,6 +1,6 @@
 """Porsche 911 Turbo (930), 1975"""
 import numpy as np, math
-import trim as T
+import trim as T, cabin as C_
 WB=2.272; ZA,ZB=-1.42,1.46; KK=(-.42,-.03); PAINT=(.72,.06,.06)
 W={'f':(.738,.305,-WB/2),'r':(.758,.314,WB/2)}
 R=[
@@ -78,9 +78,16 @@ def fuchs(P,g,w,rm,lip):
 def wheels(C,P):
     for g,Rr,w,lip,di in(('wf',.305,.185,.028,.145),('wr',.314,.215,.052,.150)): P.tyre(g,Rr,.1955,w,'old',letters=('SPORT 911','VR 15'),bulge=1.03); fuchs(P,g,w*.92,.1905,lip); P.disc(g,di,-.005,'disc',hat=.075,hatm='iron'); P.caliper('h'+g[1],di,-.005,'calK',a=80 if g=='wf' else -80,w=.11,h=.055)
 def cabin(C,P):
-    for x in(-.35,.35): P.seat((x,.19,.20),'leather','leather',shell=None,h=.80,w=.50,rake=20,harness=None)
+    for x in(-.35,.35): P.seat((x,.19,.20),'tan','tan',shell=None,h=.80,w=.50,rake=20,harness=None)
     P.box((1.4,.02,1.7),'cloth',at=(0,.21,.3)); P.box((1.30,.36,.06),'leather',at=(0,.48,.98),rot=(-18,0,0),bevel=.03); P.box((1.30,.14,.42),'leather',at=(0,.42,.80),bevel=.04); P.box((.16,.16,.9),'cloth',at=(0,.27,0),bevel=.03)
-    T.dash(np.linspace(-.66,.66,25),lambda x:[(.878,-.50+abs(x)**3*.25),(.898+.028*np.exp(-((x+.34)/.26)**4),-.40+abs(x)**3*.2),(.892+.028*np.exp(-((x+.34)/.26)**4),-.315),(.872+.028*np.exp(-((x+.34)/.26)**4),-.300),(.80,-.318),(.70,-.325),(.685,-.31),(.665,-.315),(.64,-.36),(.50,-.52)],'leather')
+    D=T.dash(np.linspace(-.66,.66,25),lambda x:[(.878,-.50+abs(x)**3*.25),(.898+.028*np.exp(-((x+.34)/.26)**4),-.40+abs(x)**3*.2),(.892+.028*np.exp(-((x+.34)/.26)**4),-.315),(.872+.028*np.exp(-((x+.34)/.26)**4),-.300),(.80,-.318),(.70,-.325),(.685,-.31),(.665,-.315),(.64,-.36),(.50,-.52)],'leather')
     for i,(x,r) in enumerate(((-.345,.060),(-.470,.050),(-.222,.050),(-.575,.040),(-.128,.040))): P.gauge((x,.800 if i<3 else .795,-.306),r,8,bez='alub',**(dict(role='tach',top=8,unit='x1000'),dict(role='temp',top=4,nums=False),dict(role='speed',top=300,step=30,unit='km/h'),dict(role='fuel',top=4,nums=False),dict(role='clock',top=12,nums=False))[i])
-    T.cabmirror((0,1.155,-.40)); P.LEVER.append([.02,.545,-.063]); P.wheel((-.345,.725,-.135),.19,'leather',20,sp=4,mark=None,spoke='black',thick=.014); P.box((.62,.012,.012),'alu',at=(.32,.70,-.312),bevel=.003); P.box((.18,.05,.02),'black',at=(.05,.755,-.314),bevel=.004); P.tube([(.02,.34,-.02),(.02,.52,-.06)],.008,'satin'); P.lathe([(0,.022),(.015,.018),(.021,.0),(.014,-.018),(0,-.022)],'black',at=(.02,.535,-.063),seg=20)
+    T.cabmirror((0,1.155,-.40)); P.LEVER.append([.02,.545,-.063]); P.wheel((-.345,.725,-.135),.19,'leather',20,sp=4,mark=None,spoke='black',thick=.014); P.box((.62,.012,.012),'alu',at=(.32,.70,-.312),bevel=.003); P.tube([(.02,.34,-.02),(.02,.52,-.06)],.008,'satin'); P.lathe([(0,.022),(.015,.018),(.021,.0),(.014,-.018),(0,-.022)],'black',at=(.02,.535,-.063),seg=20)
+    F=C_.Face(D); L=C_.Face(T.LIN[0]); on=lambda x,y:C_.frame(F.on(x,y)); c=(-.345,.725,-.135); C_.grip(c,20,.19,.014,'thread',pads=False,m='leather'); C_.horn(c,20,.074,.040,'leather','crest'); C_.stalks(c,20,.115); C_.pedals(-.345,-.62,.32)
+    C_.seam([F.top(x,-.345) for x in np.linspace(-.62,.62,90)],'threadT'); C_.seam([F.on(x,.840) for x in np.linspace(.02,.62,50)],'threadT')
+    m=on(.10,.752); C_.block((.178,.050,.010),'gloss',m,(0,0,.002),.003); C_.block((.094,.022,.002),'screen',m,(0,.004,.0078),.0008); C_.tag('88   92   96  100  104  108',.0052,m,(0,.0075,.0091),'hint'); C_.block((.0010,.018,.0006),'needle',m,(.012,.004,.0092),0); [C_.knob(m@C_.Matrix.Translation((x,.002,.0065)),.010,.013,'black',cap='satin') for x in(-.070,.070)]; [C_.block((.014,.006,.005),'satin',m,(-.036+.018*k,-.0155,.0085),.0012) for k in range(5)]
+    [C_.vent(on(x,.785),.12,.022,n=2,knob=False) for x in(.38,.55)]; [C_.knob(on(x,.735),.012,.016,cap='satin') for x in(-.06,-.02)]; [C_.knob(on(x,.668),.0115,.017) for x in(-.60,-.13,-.09)]
+    g=K_(.26,.60,.665,.695); P.tube([h[0]+h[1]*.0004 for h in(F.on(*q) for q in np.r_[g,g[:1]]) if h],.0012,'hole',n=140,seg=6); C_.gaiter((.02,.348,-.02),.11,.055,'leather','threadT',lean=-.02)
+    C_.door(L,-.46,.40,.715,.27,'tan','leather','threadT','chrome',arm=.50)
+def K_(a,b,c,d): import carkit; return carkit.rounded([(a,c),(b,c),(b,d),(a,d)],.008)
 SHOTS=[((3.4,1.25,-4.4),(0,.52,-.05),50),((-3.4,1.35,4.5),(0,.56,.1),50),((7.2,.75,0),(0,.62,0),50),((1.35,.95,-3.4),(.42,.52,-1.6),50),((0,1.3,6.0),(0,.62,1.5),50),((-.34,1.06,.36),(-.28,.88,-1),20)]

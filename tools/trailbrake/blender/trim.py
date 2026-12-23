@@ -1,9 +1,10 @@
 """pieces every car needs, fitted to its own skin: linings, lamps, mirrors, wipers, bumpers, dashboards"""
 import numpy as np, math
 import carkit as K, parts as P
+LIN=[]   # the last cabin lining made
 def lining(m,zc,arches,ybot=.13,xin=.5,mat='dash',ymin=.25,off=(.028,.02,.012),wells='liner'):
     """the inside of the cabin, and a tub over each wheel. arches: (z,y,r,outer x)"""
-    keep=[m.lab(n) for n in('paint','seal','gap','trimb','roof')]; f=m.F[np.isin(m.L,keep)]; c=m.V[f].mean(1); f=f[(c[:,2]>zc[0])&(c[:,2]<zc[1])&(c[:,1]>ymin)]; i,inv=np.unique(f,return_inverse=True); V=m.V[i]-m.N[i]*np.array(off); V[:,0]=np.maximum(V[:,0],0); q=K.mirror((V,-m.N[i],inv.reshape(-1,3)[:,::-1])); P.obj(q[0],q[2],mat,N=q[1])
+    keep=[m.lab(n) for n in('paint','seal','gap','trimb','roof')]; f=m.F[np.isin(m.L,keep)]; c=m.V[f].mean(1); f=f[(c[:,2]>zc[0])&(c[:,2]<zc[1])&(c[:,1]>ymin)]; i,inv=np.unique(f,return_inverse=True); V=m.V[i]-m.N[i]*np.array(off); V[:,0]=np.maximum(V[:,0],0); q=K.mirror((V,-m.N[i],inv.reshape(-1,3)[:,::-1])); LIN[:]=[P.obj(q[0],q[2],mat,N=q[1])]
     for z,y,r,xo in arches: a=np.degrees(np.arccos(np.clip((ybot-y)/r,-1,1))); P.lathe([(r,xo),(r,xin),(r*.5,xin-.01),(.02,xin-.01)],wells,seg=56,a0=-a,a1=a,at=(0,y,z),mir=True,ang=40)
 def floor(G,axles,rw=.42,xin=.52,y=None,mat='liner'):
     b=G[:,0]; V=[]
@@ -60,7 +61,10 @@ def ribbon(path,sec,m,mir=True,bevel=0,ang=35,n=60,caps=True,up=None,**k):
     dy=q[:,2] if q.shape[1]>2 else np.zeros(len(q)); return P.loft([[(p[0]+n_[0]*o,y+d,p[1]+n_[1]*o) for o,y in sec] for p,n_,d in zip(q[:,:2],N,dy)],m,mir=mir,bevel=bevel,ang=ang,caps=caps,**k)
 def dash(xs,prof,m='dash',ang=45):
     """prof(x) -> list of (y,z) from the screen's foot round to the floor side"""
-    P.loft([[(x,y,z) for y,z in prof(x)] for x in xs],m,ang=ang)
+    return fine([[(x,y,z) for y,z in prof(x)] for x in xs],m,ang)
+def fine(S,m,ang=45):
+    """a loft with rounded folds and enough points for soft shadows"""
+    S=np.asarray(S,float); a,b=S.shape[:2]; d=np.r_[0,np.cumsum(np.linalg.norm(np.diff(S,axis=1),axis=2).mean(0))]; t=np.unique(np.concatenate([np.linspace(d[i],d[i+1],max(3,int((d[i+1]-d[i])/.010)+1)) for i in range(b-1)])); S=np.stack([K.pchip(d,r,t) for r in S]); u=np.linspace(0,a-1,(a-1)*4+1); S=np.stack([K.pchip(np.arange(a,dtype=float),S[:,j],u) for j in range(S.shape[1])],1); V,F=P.grid(S); return P.obj(V,F,m,ang=ang)
 def grille(s,pts,m='black',up=.004,r=.003,view='top',n=12,mir=True,seg=6):
     """bars laid over an opening: pts = pairs of ends"""
     for a,b in pts:

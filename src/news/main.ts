@@ -391,7 +391,24 @@ function openHere() {
   f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483647;background:#000';
   document.body.appendChild(f);
   document.documentElement.style.overflow = 'hidden';
+  quietAds(f);
   f.focus();
+}
+/** a game is open over this page: ask for no more ads, and keep the ones here (the banner stuck to the bottom above all) from lying on top of it */
+function quietAds(f: HTMLElement) {
+  const g = ((window as unknown as { adsbygoogle?: unknown[] & { pauseAdRequests?: number } }).adsbygoogle ??= []);
+  g.pauseAdRequests = 1;
+  const hide = () => {
+    for (const e of [...document.body.children, ...document.documentElement.children]) {
+      if (!(e instanceof HTMLElement) || e === f || e === document.body || e === document.head || /^(SCRIPT|STYLE|LINK)$/.test(e.tagName)) continue;
+      if (e.style.display !== 'none' || e.style.getPropertyPriority('display') !== 'important') e.style.setProperty('display', 'none', 'important');
+    }
+  };
+  hide();
+  const o = new MutationObserver(hide);
+  o.observe(document.documentElement, { childList: true });
+  o.observe(document.body, { childList: true, subtree: false });
+  o.observe(document.body, { attributes: true, attributeFilter: ['style'], subtree: true });
 }
 function openBlank() {
   let w: Window | null = null;

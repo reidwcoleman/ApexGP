@@ -1,6 +1,6 @@
 """Lancia Delta HF Integrale Evoluzione"""
 import numpy as np, math
-import trim as T
+import trim as T, cabin as C_
 from common import arch
 WB=2.48; ZA,ZB=-1.52,1.50; K=(-.78,-.305); PAINT=(.69,.06,.09)
 W={'f':(.758,.305,-WB/2),'r':(.760,.305,WB/2)}; XS=1.025
@@ -73,12 +73,18 @@ def wheels(C,P):
         P.lathe([(0,f-.016),(.030,f-.016),(.033,f-.019),(.036,f-.030),(.055,f-.026),(.060,f-.030),(.063,f-.07)],'alu',g,seg=60,ang=30); P.lathe([(0,f-.0145),(.026,f-.0145)],'num',g,seg=32); P.lugs(g,5,.049,f-.034,.009); P.disc(g,.150,.0,'disc',hat=.072,hatm='iron'); P.caliper('h'+g[1],.150,.0,'calR',a=80 if g=='wf' else -80,w=.12,h=.058,name='brembo' if g=='wf' else None)
 def cabin(C,P):
     for x in(-.36,.36): P.seat((x,.24,.05),'alcan','alcan',shell=None,h=.80,w=.50,rake=18,harness=None)
-    P.box((1.45,.02,2.2),'cloth',at=(0,.25,.35)); P.box((1.25,.50,.12),'alcan',at=(0,.62,1.10),rot=(-16,0,0),bevel=.04); P.box((1.25,.16,.48),'alcan',at=(0,.46,.88),bevel=.05); P.box((.18,.16,.9),'dash',at=(0,.33,-.12),bevel=.03)
+    P.box((1.45,.02,2.2),'cloth',at=(0,.25,.35)); P.box((1.25,.50,.12),'grey',at=(0,.62,1.10),rot=(-16,0,0),bevel=.04); P.box((1.25,.16,.48),'grey',at=(0,.46,.88),bevel=.05); P.box((.18,.16,.9),'dash',at=(0,.33,-.12),bevel=.03)
     b=lambda x:.050*np.exp(-((x+.36)/.21)**6)
-    T.dash(np.linspace(-.70,.70,29),lambda x:[(.890,-.86+abs(x)**3*.2),(.905+b(x),-.70+abs(x)**3*.1),(.900+b(x),-.50),(.885+b(x),-.480),(.80,-.500),(.775,-.505),(.72,-.50),(.62,-.52),(.50,-.62)],'plastic')
+    D=T.dash(np.linspace(-.70,.70,29),lambda x:[(.890,-.86+abs(x)**3*.2),(.905+b(x),-.70+abs(x)**3*.1),(.900+b(x),-.50),(.885+b(x),-.480),(.80,-.500),(.775,-.505),(.72,-.50),(.62,-.52),(.50,-.62)],'plastic')
     P.box((.44,.135,.02),'gauge',at=(-.36,.862,-.490),rot=(-14,0,0),bevel=.006)
     for x,r,a in((-.43,.050,.3),(-.31,.050,.45)): P.gauge((x,.868,-.474),r,14,**(dict(role='speed',top=240,step=30,unit='km/h') if x<-.4 else dict(role='tach',top=8,unit='x1000')))
     for i,x in enumerate((-.535,-.225,-.185)): P.gauge((x,.862,-.474),.026,14,role=('boost','temp','press')[i],top=4,nums=False)
-    P.box((.24,.16,.03),'plastic',at=(.02,.73,-.500),bevel=.008); [P.box((.05,.03,.01),'gloss',at=(-.05+.07*i,.77,-.482),bevel=.003) for i in range(3)]; P.box((.18,.05,.01),'gloss',at=(.02,.70,-.482),bevel=.003)
+    P.box((.25,.17,.034),'plastic',at=(.02,.725,-.500),bevel=.008)
     T.cabmirror((-.09,1.215,-.36)); P.LEVER.append([0,.61,-.20]); P.wheel((-.36,.800,-.300),.185,'alcan',24,sp=3,mark=None,spoke='black',thick=.0165); P.tube([(0,.40,-.18),(0,.58,-.20)],.008,'black'); P.lathe([(0,.026),(.020,.018),(.026,0),(.018,-.018),(0,-.022)],'leather',at=(0,.60,-.20),seg=24)
+    F=C_.Face(D); L=C_.Face(T.LIN[0]); on=lambda x,y:C_.frame(F.on(x,y)); c=(-.36,.800,-.300); C_.grip(c,24,.185,.0165,'threadR'); C_.horn(c,24,.056,.046,'leather','calY'); C_.stalks(c,24,.115); C_.pedals(-.36,-.84,.36)
+    m=C_.frame((np.array([.02,.725,-.4828]),np.array([0,0,1.]))); C_.switches(m@C_.Matrix.Translation((0,.062,0)),6,.030,.020,lit=(2,)); C_.block((.178,.050,.006),'gloss',m,(0,.012,.002),.003); C_.block((.080,.016,.002),'screen',m,(.004,.020,.0058),.0008); C_.tag('RDS  FM1  101.4',.0070,m,(.004,.020,.0072),'hint'); C_.block((.070,.0035,.003),'hole',m,(.004,.004,.0055),0); [C_.knob(m@C_.Matrix.Translation((x,.012,.005)),.011,.013,cap='satin') for x in(-.073,.073)]; [C_.knob(m@C_.Matrix.Translation((x,-.050,0)),.017,.016,cap='satin') for x in(-.078,0,.078)]
+    [C_.vent(on(x,.842),.105,.050,n=5) for x in(-.630,.200,.630)]; C_.vent(on(.075,.842),.105,.050,n=5)
+    g=K_(.24,.62,.665,.765); P.tube([h[0]+h[1]*.0004 for h in(F.on(*q) for q in np.r_[g,g[:1]]) if h],.0014,'hole',n=150,seg=6); C_.block((.055,.016,.008),'plastic',on(.43,.750),(0,0,.003),.003); C_.tag('HF integrale',.017,on(.52,.812),(0,0,.0012),'mark')
+    C_.gaiter((0,.412,-.18),.12,.058,'leather','threadR'); C_.door(L,-.62,.44,.86,.32,'grey','plastic','threadR','black',arm=.58); C_.visors(L,.36,-.16,.36,.13,'grey')
+def K_(a,b,c,d): import carkit; return carkit.rounded([(a,c),(b,c),(b,d),(a,d)],.010)
 SHOTS=[((3.4,1.3,-4.4),(0,.55,-.05),50),((-3.4,1.45,4.4),(0,.58,.1),50),((6.9,.8,0),(0,.65,0),50),((1.3,1.0,-3.3),(.40,.55,-1.6),50),((0,1.4,5.6),(0,.65,1.4),50),((-.36,1.12,.20),(-.30,.96,-1),20)]

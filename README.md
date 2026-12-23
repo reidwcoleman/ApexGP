@@ -1580,6 +1580,8 @@ is one car. Drawings to measure from are in `assets-src/trailbrake/refs` (never 
 `rig.ts` is what moves inside a car: the driver (`blender/driver.py`, `pack.py driver`; arms reach for the wheel, the right hand for the lever), needles, screens, and the mirrors,
 which share one picture taken backwards from the car. Dials, screens, mirrors and levers are placed by the car's own Blender file (`P.gauge(role=)`, `P.display`, `T.cabmirror`, `P.LEVER`).
 The tyres have three heat strips and a pressure, the discs heat and fade (`PAD` in `car.ts`), dirt and flat spots stay on the tyre, downforce follows the ride height.
+`blender/cabin.py` is the cabins' trim (seams, vents, knobs, door cards, wheels), laid on the dash and doors by throwing rays at them; `pack.py` bakes soft contact shadows into the points.
+Steering help (`HELP` in `input.ts`, on for keys and touch, off in Settings) only turns the wheel. `keys.mjs` measures it (`HELP=0` without), `pad.mjs` checks the gamepad and its rumble with a pretend one.
 Credits in `public/trailbrake-credits.html` must stay.
 
 ## Passo Nero (`passo.html`, `src/passo`)

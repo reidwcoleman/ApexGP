@@ -1,6 +1,6 @@
 """Toyota 7 (1969), open Group 7 racer. Measured from photographs of the surviving cars"""
 import numpy as np, math
-import trim as T
+import trim as T, cabin as C_
 from common import arch
 WB=2.35; ZA,ZB=-1.45,1.25; K=(); PAINT=(.90,.88,.82); PAINT2=(.78,.12,.10)
 W={'f':(.775,.305,-WB/2),'r':(.735,.335,WB/2)}
@@ -46,9 +46,10 @@ def build(C,P):
     for t in np.linspace(-1,1,41):
         x=.44*np.sin(t*1.45)/np.sin(1.45); z=-.57+.36*(abs(t)**2.6); y=s.hit((min(z,-.3),abs(x)+.02),'top'); y0=y[0][1] if y else .57; h=.125*(1-.45*abs(t)**3); S.append([(x,y0-.004,z),(x*.985,y0+h*.5,z+.055),(x*.95,y0+h,z+.125)])
     P.loft(S,'glass',closed=False,caps=False,ang=180); P.tube([q[2] for q in S],.004,'black',n=60,seg=6)
-    T.dash(np.linspace(-.44,.44,13),lambda x:[(.560,-.52),(.575,-.42),(.560,-.40),(.47,-.41),(.46,-.44)],'black')
+    D=T.dash(np.linspace(-.44,.44,13),lambda x:[(.560,-.52),(.575,-.42),(.560,-.40),(.47,-.41),(.46,-.44)],'sheet')
     for x,r,a in((.24,.045,.45),(.135,.030,.5),(.345,.030,.4),(.40,.024,.6),(.08,.024,.5)): P.gauge((x,.512,-.392),r,8,bez='alu',role={.24:'tach',.135:'temp',.345:'press',.40:'fuel',.08:'press'}[x],top=9 if x==.24 else 4,nums=x==.24)
-    P.LEVER.append([.43,.44,-.14]); P.wheel((.24,.495,-.235),.150,'leather',14,sp=3,mark=None,spoke='alu',thick=.013); P.tube([(.46,.30,-.12),(.43,.42,-.14)],.008,'alu'); P.lathe([(0,.02),(.016,.012),(.02,0),(.012,-.016)],'black',at=(.43,.43,-.14),seg=20)
+    F=C_.Face(D); on=lambda x,y:C_.frame(F.on(x,y)); c=(.24,.495,-.235); C_.rivets([F.on(x,y) for y in(.478,.552) for x in np.linspace(-.42,.42,24)],.0028); [C_.toggle(on(x,.520),name=t) for x,t in((-.02,'IGN'),(-.06,'FUEL L'),(-.10,'FUEL R'),(-.14,'LAMP'))]; C_.turned([(.013,0),(.013,.004),(.010,.006),(0,.007)],'calR',on(-.19,.518),24); C_.tag('START',.0045,on(-.19,.518),(0,-.022,.0008)); [C_.tag(t,.0042,on(x,.512),(0,-r-.0085,.0010)) for x,t,r in((.135,'WATER',.030),(.345,'OIL',.030))]; C_.tag('TOYOTA 7   415 S',.0075,on(-.30,.520),(0,0,.0010))
+    P.LEVER.append([.43,.44,-.14]); P.wheel((.24,.495,-.235),.150,'leather',14,sp=3,mark=None,spoke='alu',thick=.013); C_.grip(c,14,.150,.013,pads=False,m='leather'); C_.bolts(c,14,.036,6); C_.pedals(.24,-.84,.20,arm=.10); P.tube([(.46,.30,-.12),(.43,.42,-.14)],.008,'alu'); P.lathe([(0,.02),(.016,.012),(.02,0),(.012,-.016)],'black',at=(.43,.43,-.14),seg=20)
     # roll hoop
     P.tube([(-.50,.50,.36),(-.49,.74,.38),(-.43,.85,.385),(-.30,.89,.385),(.30,.89,.385),(.43,.85,.385),(.49,.74,.38),(.50,.50,.36)],.023,'chrome',n=80); [P.tube([(x,.865,.39),(x*.92,.52,.92)],.015,'chrome') for x in(-.36,.36)]
     engine(C,P)

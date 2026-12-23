@@ -1,5 +1,5 @@
 """Porsche 911 GT3 RS (991.2)"""
-import trim as T, math
+import trim as T, cabin as C, math
 ZA,ZB=-1.50,1.55
 K=(-.62,-.19)
 R=[
@@ -71,7 +71,7 @@ def build(K,P):
     kit(K,P,s,m); aero(K,P,s); wheels(K,P); cabin(K,P,s); return s
 def common(K,P,m,zc=(-.75,1.55),yb=.80,hw=.62,arches=((-WB/2,.347,.398,.835),(WB/2,.366,.405,.875)),ybot=.13,xin=.52,linc='liner',back=1.0):
     """what hides behind the skin: the cabin's lining, wheel tubs, floor"""
-    keep=[m.lab(n) for n in('paint','seal','gap')]; f=m.F[np.isin(m.L,keep)]; c=m.V[f].mean(1); k=(c[:,2]>zc[0])&(c[:,2]<zc[1])&(c[:,1]>.25)&((c[:,1]<yb)|(c[:,1]>=yb)); f=f[k]; i,inv=np.unique(f,return_inverse=True); V=m.V[i]-m.N[i]*np.array([.028,.02,.012]); V[:,0]=np.maximum(V[:,0],0); q=K.mirror((V,-m.N[i],inv.reshape(-1,3)[:,::-1])); P.obj(q[0],q[2],'dash',N=q[1])
+    keep=[m.lab(n) for n in('paint','seal','gap')]; f=m.F[np.isin(m.L,keep)]; c=m.V[f].mean(1); k=(c[:,2]>zc[0])&(c[:,2]<zc[1])&(c[:,1]>.25)&((c[:,1]<yb)|(c[:,1]>=yb)); f=f[k]; i,inv=np.unique(f,return_inverse=True); V=m.V[i]-m.N[i]*np.array([.028,.02,.012]); V[:,0]=np.maximum(V[:,0],0); q=K.mirror((V,-m.N[i],inv.reshape(-1,3)[:,::-1])); T.LIN[:]=[P.obj(q[0],q[2],'dash',N=q[1])]
     for z,y,r,xout in arches:
         a=np.degrees(np.arccos(np.clip((ybot-y)/r,-1,1))); P.lathe([(r,xout),(r,xin),(r*.5,xin-.01),(.02,xin-.01)],linc,seg=56,a0=-a,a1=a,at=(0,y,z),mir=True,clean=True,ang=40)
 def floor(K,P,G,zf,zr,rw=.42,xin=.55,y=None):
@@ -177,11 +177,16 @@ def cabin(K,P,s):
     S=[]
     for x in np.linspace(-.70,.70,29):
         b=np.exp(-((x+.36)/.17)**4)*.045; e=(abs(x)/.70)**4*.04; S.append([(x,.862-e*.5,-.80+e*3.2),(x,.885+b*.5-e*.3,-.60+e*2),(x,.888+b-e*.3,-.43+e),(x,.872+b-e*.3,-.385+e*.8),(x,.80+b*.3,-.375+e*.8),(x,.74,-.36+e*.8),(x,.64,-.40),(x,.52,-.50),(x,.42,-.70)])
-    P.loft(S,'dash',ang=45)
+    D=T.fine(S,'leather'); F=C.Face(D); L=C.Face(T.LIN[0]); on=lambda x,y:C.frame(F.on(x,y))
     for i,(x,r) in enumerate(((-.36,.056),(-.466,.043),(-.254,.043),(-.553,.036),(-.167,.036))): P.gauge((x,.832,-.362),r,18,**(dict(role='tach',top=10,unit='x1000'),dict(role='temp',top=4,nums=False),dict(role='speed',top=350,step=50,unit='km/h'),dict(role='fuel',top=4,nums=False),dict(role='press',top=4,nums=False))[i])
     P.box((.24,.115,.012),'screen',at=(0,.765,-.352),rot=(-14,0,0),bevel=.004); P.display((0,.765,-.3455),.222,.100,14,'info'); T.cabmirror((0,1.150,-.36),.225,.06,.06); P.box((.27,.145,.02),'gloss',at=(0,.765,-.360),rot=(-14,0,0),bevel=.008)
-    for x in(-.155,.155,.60,-.62): P.box((.11,.05,.02),'gloss',at=(x,.80,-.363),rot=(-12,0,0),bevel=.006); [P.box((.10,.004,.02),'satin',at=(x,.785+k*.012,-.352),rot=(18,0,0),bevel=.001) for k in range(3)]
-    P.wheel((-.36,.735,-.20),.178,'alcan',22); P.box((.05,.10,.05),'alcan',at=(0,.50,-.18),bevel=.015); P.tube([(0,.43,-.18),(0,.52,-.18)],.012,'satin')
+    for x in(-.60,.60): C.vent(on(x,.800),.105,.050)
+    for x in(-.095,.095): C.vent(C.frame(F.on(x,.852)),.150,.034,n=3)
+    C.seam([F.top(x,-.470) for x in np.linspace(-.66,.66,90)]); C.seam([F.on(x,.688) for x in np.linspace(.17,.66,40)])
+    g=K.rounded([(.20,.700),(.56,.700),(.56,.775),(.20,.775)],.012); P.tube([h[0]+h[1]*.0004 for h in(F.on(*q) for q in np.r_[g,g[:1]]) if h],.0012,'hole',n=140,seg=6); C.block((.050,.012,.006),'satin',on(.38,.762),(0,0,.003),.002)
+    C.switches(on(0,.682),6,.026,.017,lit=(1,)); [C.knob(on(x,.655),.012,.014,cap='satin') for x in(-.075,.075)]; C.knob(on(-.560,.742),.017,.012,cap='satin')
+    C.door(L,-.62,.30,.80,.30,'alcan','leather',arm=.56)
+    P.wheel((-.36,.695,-.20),.178,'alcan',22); C.grip((-.36,.695,-.20),22,.178,.0165); C.horn((-.36,.695,-.20),22,.060,.050,'leather','crest','thread'); C.paddles((-.36,.695,-.20),22,.100,'satin'); C.stalks((-.36,.695,-.20),22,.115); C.pedals(-.36,-.70,.30,n=2); P.box((.05,.085,.055),'alcan',at=(0,.505,-.18),bevel=.018,seg=4); C.gaiter((0,.43,-.18),.075,.052); C.switches(C.frame((np.array([0,.431,-.06]),np.array([0,1.,0])),(0,0,-1)),3,.026,.020)
     # half cage
     for p in([(-.58,.25,.62),(-.57,.80,.66),(-.47,1.13,.66),(-.2,1.20,.66),(.2,1.20,.66),(.47,1.13,.66),(.57,.80,.66),(.58,.25,.62)],): P.tube(p,.020,'exh',n=50)
     for p in([(-.45,1.14,.66),(-.38,.72,1.38)],[(.45,1.14,.66),(.38,.72,1.38)],[(-.55,.60,.66),(.44,1.13,.67)],[(-.56,.82,.66),(.56,.82,.66)],[(-.42,1.10,.72),(.36,.74,1.34)]): P.tube(p,.018,'exh')
