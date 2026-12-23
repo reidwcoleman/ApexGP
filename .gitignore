@@ -25,3 +25,4 @@ public/kitefall/isle-*.bin
 
 # (Blender exports: tools/boost/pack.mjs makes what ships)
 blender/out/
+.wrangler/

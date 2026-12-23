@@ -57,6 +57,14 @@ To raise or lower the cap: `gcloud run services update sports-hub-feeds --projec
 
 ## Game rooms (/room/)
 
+**Since 2026-12-23 the games ask the room server on Cloudflare first** (`cloud/rooms.js`, free plan,
+`sports-hub-rooms`): the same addresses and messages, up whether or not this Mac is. The one below, on the
+Mac, stands behind it. Deploy with `cd cloud && npx wrangler deploy` (after `npx wrangler login` once), then
+`node cloud/test.mjs` (every rule, ~50 s). The free plan's day is 100,000 requests, 20 messages counting as
+one: about 7 hours of one Boostball guest who can't link up directly. Past that it says so and the games use
+the Mac's. A change to the rules goes in both files.
+
+
 The same server is also the games' meeting place when two players' browsers can't link up directly (school
 and office networks, managed Chromebooks with WebRTC switched off or blocked): `rooms.js`, plain WebSockets
 on `/room/`. A host keeps a line open there; a guest's link is held until the host answers, then the two

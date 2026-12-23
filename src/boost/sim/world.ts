@@ -1046,7 +1046,7 @@ export class World {
     this.lastGoal = ev;
     this.events.push(ev);
     this.aim = null;
-    this.setPhase('goal', this.opts.freeplay ? 1.6 : 3);
+    this.setPhase('goal', this.opts.freeplay ? 2.6 : 3);
   }
 
   private touch(i: number, power: number, before: Team | -1): void {

@@ -28,6 +28,37 @@ const STUDIO = `
     #endif
     float box = smoothstep(0.52, 0.66, sr.y) * (1.0 - smoothstep(0.84, 0.96, sr.y));
     reflectedLight.indirectSpecular += vec3(0.92, 0.96, 1.0) * box * sf * STUDIO_K * vAo;
+    // the open sky in the clear coat, cut off clean at the horizon, and a thin light where a panel turns
+    // away from you: the edges and the shoulders of the body stand out from the panels
+    float rim = pow(1.0 - clamp(dot(normal, sv), 0.0, 1.0), 3.0);
+    float hz = smoothstep(-0.02, 0.05, sr.y) * (1.0 - 0.45 * smoothstep(0.05, 0.6, sr.y));
+    reflectedLight.indirectSpecular += (vec3(0.5, 0.62, 0.78) * hz * (0.008 + 0.36 * rim) + vec3(0.75, 0.85, 1.0) * rim * rim * 0.2 * smoothstep(-0.5, 0.4, normal.y)) * STUDIO_K * 0.5 * vAo;
+  }`;
+
+/** a tyre's face from its spot in the unit wheel (axis y, radius 1): chevron blocks round the tread, a
+ * moulded ring and a band of raised marks on the sidewall, all fading out as they get finer than a pixel */
+const TYRE = `
+  float tyre(vec3 p){
+    float r = length(p.xz), a = atan(p.z, p.x) / 6.2831853;
+    float k = 1.0 - smoothstep(0.25, 0.8, (fwidth(p.x) + fwidth(p.z)) * 9.0);
+    float tread = smoothstep(0.93, 0.96, r);
+    float cut = smoothstep(0.32, 0.42, abs(fract(a * 30.0 + abs(p.y) * 1.3) - 0.5));
+    float mid = 1.0 - smoothstep(0.03, 0.06, abs(p.y));
+    float block = 1.0 - 0.72 * max(cut, mid);
+    float ring = 1.0 - smoothstep(0.012, 0.024, abs(r - 0.86));
+    float marks = step(0.5, fract(a * 26.0)) * step(0.35, fract(a * 4.0)) * (1.0 - smoothstep(0.022, 0.03, abs(r - 0.78)));
+    return mix(1.0, mix(1.0 + ring * 1.1 + marks * 1.5, block * 1.35, tread), k);
+  }`;
+
+/** a window: near black low down, taking the sky toward its top and its edges, and a pair of slanted
+ * reflections lying across it (p: its spot in the car, sr: the reflected ray, f: how edge-on it is) */
+const GLASS = `
+  vec3 glassLook(vec3 p, vec3 sr, float f, vec3 sky){
+    float up = smoothstep(-0.1, 0.5, sr.y);
+    float t = smoothstep(8.0, 34.0, p.z);
+    float q = fract((p.y * 0.75 + p.z * 1.1 + p.x * 0.35) * 0.021 + 0.12);
+    float lay = smoothstep(0.30, 0.315, q) * (1.0 - smoothstep(0.47, 0.485, q)) + 0.6 * smoothstep(0.52, 0.532, q) * (1.0 - smoothstep(0.565, 0.577, q));
+    return sky * up * (0.015 + 0.09 * t * t + 0.7 * f + lay * (0.05 + 0.09 * t));
   }`;
 
 /** the light held out of a part's crevices: each corner carries how open to the sky it is */
@@ -43,7 +74,7 @@ function crevices<T extends THREE.MeshStandardMaterial>(m: T, key: string, studi
       reflectedLight.directDiffuse *= 0.35 + 0.65 * vAo;
       #ifdef USE_CLEARCOAT
         clearcoatSpecularIndirect *= vAo * vAo;
-      #endif${studio ? STUDIO.replace('STUDIO_K', studio.toFixed(2)) : ''}`,
+      #endif${studio ? STUDIO.replaceAll('STUDIO_K', studio.toFixed(2)) : ''}`,
     );
   };
   m.customProgramCacheKey = () => key;
@@ -124,7 +155,7 @@ const hueGap = (a: number, b: number) => Math.min(Math.abs(a - b), 1 - Math.abs(
  */
 // (each team's family, as hue windows round its colour: the main paint must sit in the narrow one,
 // nothing may sit in the other team's wide one)
-const OWN = [0.11, 0.07];
+const OWN = [0.11, 0.03];
 const WIDE = [0.17, 0.15];
 const inFamily = (h: number, team: number, wide: boolean) => hueGap(h, TEAM_HUE[team]) <= (wide ? WIDE : OWN)[team];
 
@@ -136,7 +167,8 @@ function teamPaint(pt: Paint, look: { accent: number }, team: number): void {
   if (pt.main >= 0) {
     new THREE.Color(pt.main).getHSL(hsl);
     const h = hsl.s > 0.25 && inFamily(hsl.h, team, false) ? hsl.h : th;
-    pt.main = new THREE.Color().setHSL(h, Math.max(hsl.s, 0.7), Math.min(0.58, Math.max(0.2, hsl.l))).getHex();
+    // (never so dark that orange turns to brown, or blue to black, in a corner of the screen)
+    pt.main = new THREE.Color().setHSL(h, Math.max(hsl.s, team === 1 ? 0.9 : 0.75), Math.min(0.58, Math.max(team === 1 ? 0.46 : 0.34, hsl.l))).getHex();
   }
   // a colour in the other team's family turned to a shade of this team's (its lightness kept)
   const toOwn = (c: number): number => {
@@ -221,6 +253,9 @@ export class CarView {
       // chrome: a mirror in the paint's colour
       { metalness: 1, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2.8 },
     ][look.finish] ?? { metalness: 0.35, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.14, envMapIntensity: 1.35 };
+    // (a metal shows only what it reflects, and Chromebook mode has next to nothing for it to: the orange
+    // team's metallic, pearl and chrome cars came out brown)
+    if (LEAN_CAR) fin.metalness = Math.min(fin.metalness, 0.3);
     this.paint = new THREE.MeshPhysicalMaterial({ color: teamC, ...fin });
     const uAcc = { value: accC };
     const uTeam = { value: teamC.clone() };
@@ -337,7 +372,7 @@ export class CarView {
           }`,
         );
     };
-    crevices(this.paint, 'bbcarpaint3' + (look.finish === 3 ? 'i' : '') + (look.finish === 1 ? 'm' : ''), look.finish === 1 ? 0.5 : 2.4);
+    crevices(this.paint, 'bbcarpaint5' + (look.finish === 3 ? 'i' : '') + (look.finish === 1 ? 'm' : ''), look.finish === 1 ? 0.5 : 2.4);
     // woven carbon under a clear coat: a twill of tows, each catching the light across its width
     const carbon = new THREE.MeshPhysicalMaterial({ color: 0x1a1c22, roughness: 0.38, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.16, envMapIntensity: 0.9 });
     carbon.onBeforeCompile = (sh) => {
@@ -373,30 +408,32 @@ export class CarView {
     const glass = new THREE.MeshPhysicalMaterial({ color: TINTS[pt.tint]?.c ?? 0x05070c, roughness: 0.16, metalness: 0.1, envMapIntensity: 0.12, specularIntensity: 1 });
     glass.onBeforeCompile = (sh) => {
       sh.uniforms.uNight = carNight;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGp = position;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uNight;')
+        .replace('#include <common>', `#include <common>\nuniform float uNight;\nvarying vec3 vGp;\n${GLASS}`)
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
           {
             vec3 vv = normalize(vViewPosition);
             vec3 rv = inverseTransformDirection(reflect(-vv, normal), viewMatrix);
-            float fr = 0.06 + 0.94 * pow(1.0 - clamp(dot(normal, vv), 0.0, 1.0), 4.0);
-            vec3 sky = mix(vec3(0.5, 0.62, 0.8), vec3(0.08, 0.1, 0.18), uNight);
-            vec3 below = vec3(0.012, 0.014, 0.02);
-            vec3 refl = mix(below, sky, smoothstep(-0.05, 0.35, rv.y));
-            refl += vec3(1.0) * smoothstep(0.985, 1.0, 1.0 - abs(rv.y - 0.32)) * 0.6 * (1.0 - uNight * 0.5);
-            totalEmissiveRadiance += refl * fr * 0.9;
+            float f = pow(1.0 - clamp(dot(normal, vv), 0.0, 1.0), 4.0);
+            totalEmissiveRadiance += glassLook(vGp, rv, f, mix(vec3(0.62, 0.78, 1.0), vec3(0.2, 0.24, 0.42), uNight));
           }`,
         );
     };
-    glass.customProgramCacheKey = () => 'bbcarglass';
+    glass.customProgramCacheKey = () => 'bbcarglass3';
     const accentM = crevices(new THREE.MeshPhysicalMaterial({ color: accC, metalness: look.finish === 2 ? 0.85 : 0.5, roughness: look.finish === 1 ? 0.55 : 0.26, clearcoat: look.finish === 1 ? 0.1 : 1, clearcoatRoughness: 0.14 }), 'bbaccent2', 1.6);
     // the engine, the bells, the bars: brushed steel, seen inside too
     const metalM = crevices(new THREE.MeshStandardMaterial({ color: 0xa4abb6, roughness: 0.24, metalness: 1, envMapIntensity: 1.7, side: THREE.DoubleSide }), 'bbmetal');
     const grilleM = new THREE.MeshStandardMaterial({ map: grilleTex(), roughness: 0.6, metalness: 0.3 });
     grilleM.map!.repeat.set(1, 1);
-    const rubber = crevices(new THREE.MeshStandardMaterial({ color: 0x1b1b1e, roughness: 0.78, metalness: 0 }), 'bbrubber');
+    const rubberM = new THREE.MeshStandardMaterial({ color: 0x222226, roughness: 0.72, metalness: 0 });
+    rubberM.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTy;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTy = position;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vTy;\n${TYRE}`).replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= tyre(vTy);');
+    };
+    const rubber = crevices(rubberM, 'bbrubber3');
     // gunmetal rims (a painted accent shows on the calipers and the centre caps)
     // machined silver rims, a touch of the accent in them: they read as wheels from the chase camera
     // (dark rims went black at any distance)
@@ -422,7 +459,8 @@ export class CarView {
     const metalMesh = add(g.metal, metalM);
     const grilleMesh = add(g.grille, grilleM, false);
     const headM = add(g.head, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 2.15, 2.35) }), false);
-    const tailM = add(g.tail, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 0.025, 0.02) }), false);
+    // (Chromebook mode has no bloom to spread the light, so a full red there reads as red, not orange)
+    const tailM = add(g.tail, new THREE.MeshBasicMaterial({ color: LEAN_CAR ? new THREE.Color(0.95, 0.008, 0.012) : new THREE.Color(1.9, 0.02, 0.02) }), false);
     // boost nozzles and flames
     this.nozzleGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.035, 0.02, 0.015) });
     // the jet takes the trail's colour
@@ -562,7 +600,7 @@ export class CarView {
       // takes the boost's light, so they still burn when boosting)
       const glows = of(this.nozzleGlow);
       const lampM = new THREE.MeshBasicMaterial({ vertexColors: true });
-      const glowSet = new Set(glows);
+      const glowSet = new Map(glows.map((g) => [g, 1]));
       const lamps = bake(this.group, [headM, tailM, ...glows], lampM, true, new Map(glows.map((g) => [g, new THREE.Color(0, 0, 0)])), glowSet);
       // (the glass, the carbon trim and the grille join them, in flat colours: 3 draws fewer)
       const flat = new Map<THREE.Mesh, THREE.Color>([
@@ -571,7 +609,7 @@ export class CarView {
         [grilleMesh, new THREE.Color(0x16181c)],
         [metalMesh, new THREE.Color(0x8d949f)],
       ]);
-      const trim = bake(this.group, [glassMesh, carbonMesh, grilleMesh, metalMesh, ...of(accentM)], new THREE.MeshBasicMaterial(), true, flat);
+      const trim = bake(this.group, [glassMesh, carbonMesh, grilleMesh, metalMesh, ...of(accentM)], new THREE.MeshBasicMaterial(), true, flat, new Map([glassMesh, carbonMesh, grilleMesh, metalMesh, ...of(accentM)].map((q) => [q, q === glassMesh ? 2 : q === metalMesh ? 3 : -1])));
       this.leanParts = [trim, lamps].filter((m): m is THREE.Mesh => !!m);
     }
     if (!lean) {
@@ -602,6 +640,7 @@ export class CarView {
     // wheels: the right-hand ones mirrored so every rim's face looks out
     const caliperM = new THREE.MeshPhysicalMaterial({ color: accC.clone().lerp(new THREE.Color(0xff2a1a), look.accent === 0xffffff ? 0.8 : 0), roughness: 0.35, metalness: 0.3, clearcoat: 1 });
     const leanWheelGeos: THREE.BufferGeometry[] = [];
+    const leanWheelSizes = Array.from({ length: 5 }, () => new THREE.Vector2(1, 1));
     for (const [wx, wy, wr, z0, w] of R.wheels) {
       const pivot = new THREE.Group();
       const spin = new THREE.Group();
@@ -610,6 +649,7 @@ export class CarView {
       if (lean) {
         // Chromebook mode: tyre and rim baked together and all four wheels in one mesh, each vertex
         // moved by its wheel's matrix in the vertex shader: one draw for the four
+        leanWheelSizes[this.wheels.length]?.set(wr, w);
         const wg = leanWheel(g.tyre, g.rim, g.rimBack, wr, w, side, rimM.color);
         wg.setAttribute('wIdx', new THREE.BufferAttribute(new Float32Array(wg.attributes.position.count).fill(this.wheels.length), 1));
         leanWheelGeos.push(wg);
@@ -639,16 +679,16 @@ export class CarView {
       const parts = [wheels, ...this.leanParts.map((q) => weld(q.geometry))].map((q, i) => {
         const o = q.clone();
         if (i) fill(o, 'wIdx', 4);
-        // (0 lit, 1 its own light, 2 a nozzle, lit by the boost)
+        // (0 lit, 1 its own light, 2 a nozzle, lit by the boost, 3 glass, 4 bright metal, 5 rubber)
         const glw = o.attributes.glw as THREE.BufferAttribute | undefined;
-        if (glw) for (let k = 0; k < glw.count; k++) glw.setX(k, glw.getX(k) + 1);
+        if (glw && i) for (let k = 0; k < glw.count; k++) glw.setX(k, glw.getX(k) + 1);
         fill(o, 'glw', 0);
         for (const k of Object.keys(o.attributes)) if (!['position', 'normal', 'color', 'wIdx', 'glw'].includes(k)) o.deleteAttribute(k);
         return o;
       });
       for (const q of this.leanParts) q.removeFromParent();
       const all = mergeGeometries(parts)!;
-      const m = new THREE.Mesh(all, leanWheelsM(this.wheelMats, { value: this.nozzleGlow.color }));
+      const m = new THREE.Mesh(all, leanWheelsM(this.wheelMats, { value: this.nozzleGlow.color }, leanWheelSizes));
       // (its corners are placed by the wheels' matrices: a sphere round the whole car to be culled by)
       m.renderOrder = -3;
       all.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 130);
@@ -871,7 +911,7 @@ export class CarView {
 
 /** Chromebook mode's wheel: the tyre (dark) and rim (its colour) as one geometry */
 function leanWheel(tyre: THREE.BufferGeometry, rim: THREE.BufferGeometry, back: THREE.BufferGeometry, wr: number, w: number, side: number, rimC: THREE.Color): THREE.BufferGeometry {
-  const part = (src: THREE.BufferGeometry, sy: number, c: THREE.Color) => {
+  const part = (src: THREE.BufferGeometry, sy: number, c: THREE.Color, kind: number) => {
     const g = src.index ? src.toNonIndexed() : src.clone();
     const ao = g.attributes.ao;
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
@@ -881,33 +921,55 @@ function leanWheel(tyre: THREE.BufferGeometry, rim: THREE.BufferGeometry, back: 
     const col = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b].map((v) => v * (ao ? ao.getX(i) : 1)), i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('glw', new THREE.BufferAttribute(new Float32Array(n).fill(kind), 1));
     return g;
   };
-  return mergeGeometries([part(tyre, w, new THREE.Color(0x1c1c1f)), part(rim, w * side, rimC), part(back, w * side, new THREE.Color(0x131417))])!;
+  return mergeGeometries([part(tyre, w, new THREE.Color(0x56565e), 5), part(rim, w * side, rimC, 4), part(back, w * side, new THREE.Color(0x131417), 0)])!;
 }
 /** the four wheels, the trim and the lamps: each vertex placed by its wheel's matrix (uW[wIdx], the last one
  * for what doesn't turn); lamps (glw 1) shine their own colour, the nozzles (2) the boost's */
-function leanWheelsM(mats: THREE.Matrix4[], uGlow: { value: THREE.Color }): THREE.MeshStandardMaterial {
+function leanWheelsM(mats: THREE.Matrix4[], uGlow: { value: THREE.Color }, sizes: THREE.Vector2[]): THREE.MeshStandardMaterial {
   // (double-sided: the mirrored rims' faces are wound the other way once baked)
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.57, side: THREE.DoubleSide });
   const uW = { value: mats };
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uW = uW;
     sh.uniforms.uGlow = uGlow;
+    sh.uniforms.uWh = { value: sizes };
+    sh.uniforms.uNight = carNight;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform mat4 uW[5];\nattribute float wIdx;\nattribute float glw;\nvarying float vGlw;')
+      .replace('#include <common>', '#include <common>\nuniform mat4 uW[5];\nattribute float wIdx;\nattribute float glw;\nvarying float vGlw;\nvarying vec3 vTy;\nuniform vec2 uWh[5];')
       .replace('#include <beginnormal_vertex>', 'mat4 bbW = uW[int(wIdx + 0.5)];\nvec3 objectNormal = mat3(bbW) * normal;')
-      .replace('#include <begin_vertex>', 'vGlw = glw;\nvec3 transformed = (bbW * vec4(position, 1.0)).xyz;');
+      .replace('#include <begin_vertex>', 'vGlw = glw;\nvec2 bbS = uWh[int(wIdx + 0.5)];\nvTy = position / vec3(bbS.x, bbS.y, bbS.x);\nvec3 transformed = (bbW * vec4(position, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uGlow;\nvarying float vGlw;')
-      .replace('#include <opaque_fragment>', 'if (vGlw > 0.5) outgoingLight = vGlw > 1.5 ? uGlow : vColor.rgb;\n#include <opaque_fragment>');
+      .replace('#include <common>', `#include <common>\nuniform vec3 uGlow;\nuniform float uNight;\nvarying float vGlw;\nvarying vec3 vTy;\n${TYRE}\n${GLASS}`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\nif (vGlw > 4.5) diffuseColor.rgb *= tyre(vTy);')
+      .replace(
+        '#include <opaque_fragment>',
+        `if (vGlw > 0.5 && vGlw < 2.5) outgoingLight = vGlw > 1.5 ? uGlow : vColor.rgb;
+        else if (vGlw > 2.5 && vGlw < 4.5) {
+          // the windows and the bright metal: the sky in them, by hand (no capture of the arena to read)
+          vec3 sv = normalize(vViewPosition);
+          vec3 sr = inverseTransformDirection(reflect(-sv, normal), viewMatrix);
+          float f = pow(1.0 - clamp(dot(normal, sv), 0.0, 1.0), 4.0);
+          vec3 sky = mix(vec3(0.55, 0.68, 0.88), vec3(0.16, 0.18, 0.3), uNight);
+          if (vGlw < 3.5) {
+            outgoingLight = vColor.rgb * 0.6 + glassLook(vTy, sr, f, sky);
+          } else {
+            // chrome: bright sky, a dark line at the horizon, the pitch's light from below
+            float hz = smoothstep(0.0, 0.12, sr.y);
+            outgoingLight += vColor.rgb * mix(vec3(0.05, 0.07, 0.04), sky * (0.55 + 0.75 * smoothstep(0.5, 0.75, sr.y)), hz) * (0.8 + f);
+          }
+        }
+        #include <opaque_fragment>`,
+      );
   };
-  m.customProgramCacheKey = () => 'bbwheels5';
+  m.customProgramCacheKey = () => 'bbwheels8';
   return m;
 }
 
 /** bake meshes (their transforms, and their materials' colours per vertex if asked) into one */
-function bake(group: THREE.Group, meshes: THREE.Mesh[], mat: THREE.Material, colours: boolean, flat?: Map<THREE.Mesh, THREE.Color>, glow?: Set<THREE.Mesh>): THREE.Mesh | null {
+function bake(group: THREE.Group, meshes: THREE.Mesh[], mat: THREE.Material, colours: boolean, flat?: Map<THREE.Mesh, THREE.Color>, glow?: Map<THREE.Mesh, number>): THREE.Mesh | null {
   if (meshes.length < 2) return null;
   const geos = meshes.map((m) => {
     m.updateMatrix();
@@ -922,7 +984,7 @@ function bake(group: THREE.Group, meshes: THREE.Mesh[], mat: THREE.Material, col
       for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b].map((v) => v * (ao ? ao.getX(i) : 1)), i * 3);
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     }
-    if (glow) g.setAttribute('glw', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(glow.has(m) ? 1 : 0), 1));
+    if (glow) g.setAttribute('glw', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(glow.get(m) ?? 0), 1));
     return g;
   });
   const merged = mergeGeometries(geos);

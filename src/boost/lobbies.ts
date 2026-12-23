@@ -1,11 +1,11 @@
-import { relays } from '../core/link.ts';
+import { keepUp, relays } from '../core/link.ts';
 
 /**
  * Who's on, and the open lobbies: one line to the room server (feeds/rooms.js, ?watch=boost) from every
  * open Boostball page. It counts the pages and keeps the list of lobbies their hosts made public; a host's
  * listing goes with its line, so a closed tab takes its lobby off the list. A private lobby is never sent.
  *
- * Only the home room server is asked (the paid backup would be held open by every visitor): with it down
+ * Only the first free room server is asked (the paid backup would be held open by every visitor): with it down
  * the count and the list just aren't shown.
  */
 export interface OpenLobby {
@@ -43,6 +43,7 @@ export class Lobbies {
     }
     if (!base) return this.later();
     const ws = (this.ws = new WebSocket(`${base}?watch=${this.game}`));
+    keepUp(ws);
     ws.addEventListener('open', () => {
       this.tries = 0;
       this.sent = '';

@@ -7,6 +7,7 @@
 //   nolist     - a guest with no WebRTC can't read the room-server list on GitHub: the addresses kept from last time
 //   hostblink  - the host's line to the room server drops just as a guest with no WebRTC joins: tried again
 //   both       - nolist + hostblink at once
+//   macoff     - only the room server on Cloudflare is there (this Mac asleep, the backup capped), no WebRTC
 //   moved      - (not run unless named; restarts the live room server on this Mac, ~1 min without one) the host's
 //                room is open when the room server comes back at new addresses; then a guest with no WebRTC
 //                joins: the host must have found the new address on its own
@@ -20,7 +21,7 @@ const arg = (k, d) => {
   return i > 0 ? process.argv[i + 1] : d;
 };
 const port = arg('port', '5191');
-const only = arg('only', 'plain,nortc,nobroker,nolist,hostblink,both').split(',');
+const only = arg('only', 'plain,nortc,nobroker,nolist,hostblink,both,macoff').split(',');
 const runs = Number(arg('runs', 1));
 const url = `http://localhost:${port}/404.html?t=1`;
 const browser = await chromium.launch({ executablePath: CHROME, headless: true });
@@ -40,6 +41,19 @@ const NO_LIST = () => {
   window.fetch = (u, o) => (/gist\.githubusercontent/.test(String(u)) ? Promise.reject(new TypeError('blocked')) : f(u, o));
 };
 
+// (every room server but Cloudflare's: gone)
+const NO_HOME = () => {
+  const gone = /gist\.githubusercontent|trycloudflare\.com|\.lhr\.life|\.run\.app/;
+  const f = window.fetch, W = window.WebSocket;
+  window.fetch = (u, o) => (gone.test(String(u)) ? Promise.reject(new TypeError('gone')) : f(u, o));
+  window.WebSocket = function (u, p) {
+    if (gone.test(String(u))) throw new Error('gone');
+    return new W(u, p);
+  };
+  window.WebSocket.prototype = W.prototype;
+  Object.assign(window.WebSocket, { OPEN: 1, CLOSED: 3, CONNECTING: 0, CLOSING: 2 });
+};
+
 async function one(name) {
   const T0 = Date.now();
   const ctx = { host: await browser.newContext(), guest: await browser.newContext() };
@@ -53,7 +67,8 @@ async function one(name) {
   };
   const guestInits = [];
   const hostInits = [];
-  if (['nortc', 'nolist', 'hostblink', 'both', 'moved'].includes(name)) guestInits.push(NO_RTC);
+  if (['nortc', 'nolist', 'hostblink', 'both', 'moved', 'macoff'].includes(name)) guestInits.push(NO_RTC);
+  if (name === 'macoff') guestInits.push(NO_HOME), hostInits.push(NO_HOME);
   if (name === 'nobroker') guestInits.push(NO_BROKER), hostInits.push(NO_BROKER);
   const A = await page('host', hostInits);
   let B = await page('guest', guestInits);

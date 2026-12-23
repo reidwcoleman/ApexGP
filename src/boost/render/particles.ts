@@ -205,7 +205,7 @@ void main(){
     if (vM.y > 0.5) {
       float h = s.g;
       vec3 f = h < 0.45 ? vC.rgb * (h / 0.45) * (h / 0.45) : mix(vC.rgb, mix(vC.rgb, vec3(peak), 0.28) * 1.15, (h - 0.45) / 0.55);
-      c = f * 0.55 * min(1.0, h * 3.0) + uAir * s.r * vM.z;
+      c = f * 0.55 * min(1.0, h * 3.0) + uAir * mix(vec3(1.0), vC.rgb / max(peak, 0.001), 0.5) * s.r * vM.z;
       // (little soot: it burns away to nothing, not to black)
       a *= mix(min(1.0, h * 3.2), 1.0, min(1.0, vM.z * 2.6));
     } else c = vC.rgb * s.r * 1.7;

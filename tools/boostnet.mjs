@@ -1,6 +1,7 @@
 // Two headless browsers: one hosts a Boostball lobby, the other joins with the code; start a
 // match, drive the guest, check snapshots flow and the guest's car moves on both screens.
-//   node tools/boostnet.mjs [port=5241]
+//   node tools/boostnet.mjs [port=5241] [cloud]     cloud: the guest has no WebRTC, and only the room server on
+//                                                Cloudflare is there (this Mac asleep, the backup capped)
 import { chromium } from 'playwright-core';
 import { CHROME, ANGLE } from './chrome.mjs';
 const port = process.argv[2] ?? '5241';
@@ -10,7 +11,18 @@ const ctxA = await browser.newContext({ viewport: { width: 1280, height: 720 } }
 const ctxB = await browser.newContext({ viewport: { width: 1280, height: 720 } });
 const A = await ctxA.newPage();
 const B = await ctxB.newPage();
+if (process.argv[3] === 'cloud') {
+  const only = (rtc) => {
+    if (!rtc) { delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection; }
+    const gone = /gist\.githubusercontent|trycloudflare\.com|\.lhr\.life|\.run\.app/, f = window.fetch, W = window.WebSocket;
+    window.fetch = (u, o) => (gone.test(String(u)) ? Promise.reject(new TypeError('gone')) : f(u, o));
+    window.WebSocket = class extends W { constructor(u, p) { if (gone.test(String(u))) throw new Error('gone'); super(u, p); } };
+  };
+  await A.addInitScript(only, true);
+  await B.addInitScript(only, false);
+}
 for (const [n, p] of [['host', A], ['guest', B]]) {
+  p.on('console', (m) => /^\[link\].*open/.test(m.text()) && console.log(`[${n}] ${m.text()}`));
   p.on('console', (m) => (m.type() === 'error' || m.text().includes('PeerJS')) && console.log(`[${n}] ${m.type()} ${m.text().slice(0, 200)}`));
   p.on('pageerror', (e) => console.log(`[${n}] pageerror ${e.message}`));
 }

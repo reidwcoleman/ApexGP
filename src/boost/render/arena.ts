@@ -111,6 +111,8 @@ float bbStandShade(vec3 p){
  * panel. w: along the wall, up it (cm); gives `rc` (the colour) and `re` (its light, for the team's).
  */
 const RAMP_GLSL = /* glsl */ `
+// (how much of the team's paint is on it here)
+float bbPaint = 0.0;
 void bbRamp(vec2 w, float n, out vec3 rc, out float re){
   float fx = fwidth(w.x) + 0.01, fz = fwidth(w.y) + 0.01;
   float far = 1.0 - smoothstep(20.0, 70.0, fx);
@@ -131,6 +133,25 @@ void bbRamp(vec2 w, float n, out vec3 rc, out float re){
   float nx = abs(fract(pu) - 0.5) * 512.0, nz = abs(w.y - 186.0);
   float notch = step(0.5, fract(id * 0.5 + 0.25)) * (1.0 - smoothstep(74.0, 74.0 + fx, nx + max(0.0, nz - 8.0))) * (1.0 - smoothstep(15.0, 15.0 + fz, nz));
   rc *= 1.0 - 0.42 * notch * far;
+  // each slab a solid thing: its edges bevelled (one side catching the light, the other turned from it),
+  // the light falling away toward the floor, a bolt at each corner, vents in the lower slabs
+  float side = step(0.5, fract(pu)) * 2.0 - 1.0;
+  rc *= 1.0 - 0.17 * side * exp(-max(du - 2.6, 0.0) / 6.0) * far;
+  rc *= 1.0 + 0.2 * smoothstep(118.0, 121.0, w.y) * (1.0 - smoothstep(121.0, 129.0, w.y)) - 0.16 * smoothstep(100.0, 117.0, w.y) * (1.0 - up);
+  rc *= mix(0.6, 1.0, smoothstep(0.0, 105.0, w.y)) * (0.95 + 0.12 * smoothstep(125.0, 245.0, w.y));
+  float near = 1.0 - smoothstep(1.2, 4.0, fx);
+  if (near > 0.0) {
+    float bolt = length(vec2(du - 17.0, min(abs(w.y - 134.0), abs(w.y - 235.0))));
+    rc *= 1.0 - near * (0.5 * (1.0 - smoothstep(2.6, 2.6 + fx, bolt)) - 0.25 * (1.0 - smoothstep(0.8, 0.8 + fx, length(vec2(bolt - 2.6, 0.0)))));
+  }
+  float vent = step(0.75, fract(id * 0.25)) * (1.0 - smoothstep(66.0, 66.0 + fx, nx)) * (1.0 - smoothstep(24.0, 24.0 + fz, abs(w.y - 62.0)));
+  rc *= 1.0 - vent * far * mix(0.35, 0.62 * smoothstep(0.35, 0.5, abs(fract(w.y / 12.0) - 0.5) * 2.0), 1.0 - smoothstep(2.0, 6.0, fz));
+  // the team's paint: a slanted block on every fourth upper slab, two thin ones beside it
+  if (uPattern < 1.5 || uPattern > 3.5) {
+    float px = (fract(pu * 0.25) - 0.5) * 2048.0 + (w.y - 184.0) * 0.55;
+    float blk = max(1.0 - smoothstep(66.0, 66.0 + fx, abs(px)), 1.0 - smoothstep(9.0, 9.0 + fx, min(abs(abs(px) - 92.0), abs(abs(px) - 124.0))));
+    bbPaint = blk * (1.0 - smoothstep(44.0, 44.0 + fz, abs(w.y - 184.0))) * (0.82 + 0.18 * n);
+  }
   rc *= 1.0 - 0.72 * seam;
   if (uPattern > 2.5 && uPattern < 3.5) {
     // (the castle's: a blossom let into every slab in gold, a gold thread over them)
@@ -502,7 +523,7 @@ function pitch(): THREE.Mesh {
         #else
         // (full mode: the cut as a broadcast shows it: the stripe whose blades lie away from you
         // silvery pale, a little washed out, the one whose blades lie toward you deep and rich)
-        float sh = (0.17 + 0.17 * abs(lean)) * (band * 2.0 - 1.0) * (1.0 - synth);
+        float sh = (0.23 + 0.2 * abs(lean)) * (band * 2.0 - 1.0) * (1.0 - synth);
         stripeK = 1.0 + sh;
         col *= stripeK;
         float sl = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -1184,7 +1205,7 @@ function leanShell(uT: { value: number }): THREE.Group {
           float n = bbNoise(vec2(vBB.x, z) * 0.02);
           vec3 col; float dashK;
           bbRamp(vec2(vBB.x, z), n, col, dashK);
-          col *= mix(0.9, 0.95, uDay);
+          col = mix(col, team * 0.42 * mix(0.5, 1.0, uDay), bbPaint * 0.92) * mix(0.9, 0.95, uDay);
           float drift = uFrost * (1.0 - smoothstep(110.0 + n * 90.0, 230.0 + n * 140.0, z));
           vec3 snowW = vec3(0.6, 0.63, 0.68) * (0.9 + 0.12 * n) * mix(0.8, 1.0, uDay);
           col = mix(col, mix(snowW * vec3(0.78, 0.85, 1.0), snowW, smoothstep(0.2, 0.8, n)), smoothstep(0.0, 0.25, drift) * 0.97);
@@ -1463,7 +1484,7 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           // little (its root shade and its own lean on the light average out into the turf's grain)
           float nearB = 1.0 - smoothstep(200.0, 1100.0, dc);
           // (close in, each blade's own lean on the light is the stripe: the sheen is for further off)
-          float shB = (0.17 + 0.17 * abs(leanV)) * (band * 2.0 - 1.0) * (1.0 - 0.7 * nearB);
+          float shB = (0.23 + 0.2 * abs(leanV)) * (band * 2.0 - 1.0) * (1.0 - 0.7 * nearB);
           col *= 1.0 + shB;
           float slB = dot(col, vec3(0.2126, 0.7152, 0.0722));
           col = mix(col, vec3(slB) * vec3(0.96, 1.04, 0.92), max(shB, 0.0) * 0.6);
@@ -1633,6 +1654,7 @@ function shell(): THREE.Group {
     float n = bbNoise(vec2(vBB.x, z) * 0.02);
     vec3 col; float dashK;
     bbRamp(vec2(vBB.x, z), n, col, dashK);
+    col = mix(col, teamMix * 0.24, bbPaint * 0.92);
     // (by day the far walls stand in the blue of the sky's light alone: a little of the sun's back in)
     col *= mix(vec3(0.9) + 1.3 * uCityK, vec3(2.5, 2.1, 1.65), uDay);
     // snow banked up the ramps to the foot of the walls, in drifts, bluer in their shadow
