@@ -1,8 +1,8 @@
 /**
  * Arenas and times of day. Six arenas, the same pitch, walls and goals in all of them (the real game's
- * measurements, sim/arena.ts): the park, Neo Tokyo, Neon Miami, Jade Falls in the jungle, Hanami Castle in its blossom, Coral Deep under the sea. The arena decides everything round the pitch and
+ * measurements, sim/arena.ts): the park, Neo Tokyo, Miami Keys, Jade Falls in the jungle, Hanami Castle in its blossom, Coral Deep under the sea. The arena decides everything round the pitch and
  * how the pitch is dressed; the time decides the light (sun or floodlights, sky, fog, the image light,
- * bloom). It's always night in the two cities; it never snows in the jungle; under the sea there's one light and no weather.
+ * bloom). It's always night in Neo Tokyo; it never snows in the jungle or on the island; under the sea there's one light and no weather.
  *
  * Colours are linear. Directions are in three's frame (y up); the sim's +y end (orange) is three's −z.
  */
@@ -64,8 +64,8 @@ export interface MapLook {
   warm?: boolean;
   /** 1 under the sea: its own sky, ground and air (see places.ts) */
   place?: 1;
-  /** a neon city by night: 1 Neo Tokyo, 2 Neon Miami */
-  city?: 1 | 2;
+  /** a neon city by night */
+  city?: 1;
   /** the deck mirrors what stands round it */
   mirror?: boolean;
   /** how the arena itself is dressed: pitch, walls, glass, seats */
@@ -81,8 +81,8 @@ export interface ArenaTheme {
   /** the pitch's two mowing colours */
   pitchA: C3;
   pitchB: C3;
-  /** how it's mown: 0 bands, 1 checks (with the park's painted markings), 2 diamonds (with the jungle's), 3 rings (with the castle's); 5: no
-   * grass at all, the city's tarmac deck; (5.2: Miami's) 6 the drowned temple's tiles */
+  /** how it's mown: 0 bands, 1 checks (with the park's painted markings), 2 diamonds (with the jungle's), 3 rings (with the castle's), 4 swells (with the island's); 5: no
+   * grass at all, the city's tarmac deck; 6 the drowned temple's tiles */
   pattern: number;
   /** the painted lines, and how much they glow (0 paint … 1 neon) */
   line: C3;
@@ -270,25 +270,22 @@ export const MAPS: Record<MapId, MapLook> = {
   },
   miami: {
     id: 'miami',
-    name: 'Neon Miami',
-    blurb: 'Art deco hotels, neon palms and a giant sun going down over the sea',
-    always: 'night',
-    hours: 'Always sundown here',
-    city: 2,
-    mirror: true,
+    name: 'Miami Keys',
+    blurb: 'A sunny island in turquoise water: a marina, stilt houses, palms and a long bridge',
+    warm: true,
     snow: 0,
     theme: {
-      pitchA: [0.05, 0.03, 0.058],
-      pitchB: [0.078, 0.046, 0.085],
-      pattern: 5.2,
-      line: [1.1, 0.86, 1.0],
-      lineGlow: 0.85,
-      wall: [0.3, 0.235, 0.3],
-      glass: [0.09, 0.035, 0.08],
-      seat: [0.1, 0.035, 0.08],
+      pitchA: [0.086, 0.242, 0.04],
+      pitchB: [0.052, 0.168, 0.03],
+      pattern: 4,
+      line: [0.96, 0.95, 0.9],
+      lineGlow: 0,
+      wall: [0.54, 0.52, 0.46],
+      glass: [0.05, 0.13, 0.14],
+      seat: [0.05, 0.2, 0.22],
       frost: 0,
-      trim: [0.4, 0.3, 0.4],
-      css: '#c2347f url(./boost/map_miami.webp) center / cover',
+      trim: [0.74, 0.77, 0.73],
+      css: '#39b7c4 url(./boost/map_miami.webp) center / cover',
     },
   },
   sakura: {
@@ -358,7 +355,7 @@ export const MAPS: Record<MapId, MapLook> = {
 type C3m = [number, number, number];
 const mix3 = (a: C3m, b: C3m, k: number): C3m => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 
-/** the time of day an arena is really played at (the cities: night, whatever's picked) */
+/** the time of day an arena is really played at (the city: night, whatever's picked) */
 export const timeFor = (map: MapLook, t: TimeLook): TimeLook => (map.always ? TIMES[map.always] : t);
 
 /** the light an arena actually gets at a time: over the city the night sky is violet with its glow,
@@ -390,31 +387,24 @@ export function lookFor(t: TimeLook, map: MapLook): TimeLook {
     if (map.theme.frost <= 0.5) return c;
     return { ...c, hemiSky: [0.55, 0.55, 1.0], hemiI: 0.62, fog: [0.07, 0.06, 0.15], fogDensity: 0.0026, cloud: 0.7, stars: 0 };
   }
-  if (map.city === 2) {
-    // the sun just down: the sky indigo over magenta over orange, the air warm and pink with it
-    const c: TimeLook = {
+  if (map.id === 'miami') {
+    // sea air: a deep clear blue over a pale bright horizon, high white cloud, light thrown back up off the sand; at
+    // sundown pink and violet over gold
+    const lit = t.day > 0.7, dusk = t.id === 'sunset';
+    return {
       ...t,
-      keyCol: [1.0, 0.88, 0.88],
-      keyI: 2.3,
-      hemiSky: [0.7, 0.45, 0.95],
-      hemiGround: [0.42, 0.18, 0.28],
-      hemiI: 0.75,
-      fillCol: [1.0, 0.55, 0.6],
-      fillI: 0.75,
-      fog: [0.085, 0.026, 0.085],
-      fogDensity: 0.0011,
-      envI: 0.85,
-      bloom: 0.9,
-      bloomThreshold: 0.84,
-      zenith: [0.012, 0.012, 0.075],
-      horizon: [0.3, 0.05, 0.2],
-      glow: [0, 0, 0],
-      cloud: 0.4,
-      cloudLit: [0.42, 0.1, 0.22],
-      cloudShade: [0.06, 0.02, 0.09],
-      stars: 0.3,
+      keyDir: t.id === 'day' ? n3(-0.42, 0.9, -0.36) : t.id === 'morning' ? n3(0.8, 0.42, -0.4) : t.keyDir,
+      keyCol: t.id === 'day' ? [1.0, 0.95, 0.85] : t.keyCol,
+      keyI: t.keyI * (lit ? 1.08 : 1),
+      hemiGround: mix3(t.hemiGround, lit ? [0.44, 0.42, 0.32] : dusk ? [0.4, 0.26, 0.24] : [0.12, 0.18, 0.2], 0.55),
+      zenith: t.id === 'day' ? [0.045, 0.235, 0.82] : dusk ? [0.13, 0.08, 0.42] : t.zenith,
+      horizon: lit ? mix3(t.horizon, [0.66, 0.85, 0.95], 0.6) : dusk ? [1.0, 0.44, 0.4] : t.horizon,
+      glow: dusk ? [1.0, 0.3, 0.42] : t.glow,
+      fog: lit ? mix3(t.fog, [0.62, 0.8, 0.89], 0.65) : dusk ? [0.74, 0.44, 0.46] : t.fog,
+      cloud: t.id === 'day' ? 0.52 : t.cloud,
+      cloudLit: dusk ? [1.5, 0.56, 0.56] : t.cloudLit,
+      cloudShade: dusk ? [0.36, 0.2, 0.4] : t.cloudShade,
     };
-    return map.theme.frost > 0.5 ? { ...c, hemiSky: [0.7, 0.55, 1.0], fog: [0.12, 0.06, 0.14], fogDensity: 0.0026, cloud: 0.65, stars: 0 } : c;
   }
   if (map.id === 'jungle') {
     // the same sky through warm wet air: mist in the distance, the light bounced up green off the leaves
@@ -569,7 +559,7 @@ export const asPick = (v: unknown): WeatherPick => (v === 'random' ? 'random' : 
 const ODDS: Partial<Record<MapId, Record<WeatherId, number>>> = {
   park: { clear: 46, cloudy: 14, fog: 6, rain: 12, storm: 8, snow: 9, blizzard: 5 },
   tokyo: { clear: 42, cloudy: 6, fog: 7, rain: 26, storm: 9, snow: 8, blizzard: 2 },
-  miami: { clear: 58, cloudy: 5, fog: 5, rain: 18, storm: 10, snow: 3, blizzard: 1 },
+  miami: { clear: 64, cloudy: 9, fog: 3, rain: 14, storm: 10, snow: 0, blizzard: 0 },
   sakura: { clear: 54, cloudy: 12, fog: 7, rain: 12, storm: 4, snow: 9, blizzard: 2 },
   jungle: { clear: 46, cloudy: 8, fog: 12, rain: 22, storm: 12, snow: 0, blizzard: 0 },
 };
@@ -584,7 +574,7 @@ export function rollWeather(map: MapId = 'park', rnd = Math.random): WeatherId {
 export const snowing = (w: WeatherId | undefined) => w === 'snow' || w === 'blizzard';
 export const raining = (w: WeatherId | undefined) => w === 'rain' || w === 'storm';
 
-/** a weather as it falls on an arena (none under the sea; in the jungle's heat snow is rain) */
+/** a weather as it falls on an arena (none under the sea; in the jungle's heat and the island's, snow is rain) */
 export const weatherIn = (map: MapLook, w: WeatherId): WeatherId => (map.still ? 'clear' : map.warm && snowing(w) ? (w === 'snow' ? 'rain' : 'storm') : w);
 
 /** the arena dressed for the weather: under snow, the pitch and everything round it go white */
@@ -598,9 +588,8 @@ export function lightFor(t: TimeLook, map: MapLook, w: WeatherId): TimeLook {
   if (w === 'clear' || w === 'snow') return { ...base, wx: w };
   const l = w === 'cloudy' ? overcast(base, 0) : w === 'fog' ? foggy(base, false) : w === 'blizzard' ? foggy(overcast(base, 0.6), true) : rainy(base, w === 'storm');
   if (!map.city) return l;
-  // (the cities light their own weather: the cloud, the fog and the rain glow violet over Tokyo, pink over Miami)
+  // (the city lights its own weather: the cloud, the fog and the rain glow violet with it)
   const thick = w === 'fog' ? 0.0075 : w === 'blizzard' ? 0.007 : w === 'storm' ? 0.0036 : w === 'rain' ? 0.0024 : 0.0016;
-  if (map.city === 2) return { ...l, fog: mix3(base.fog, [0.17, 0.08, 0.15], w === 'fog' || w === 'blizzard' ? 0.8 : 0.25), fogDensity: thick, zenith: mix3(l.zenith, [0.05, 0.02, 0.085], 0.7), horizon: mix3(l.horizon, base.horizon, 0.7), cloudLit: [0.24, 0.07, 0.17], cloudShade: [0.045, 0.02, 0.065], glow: base.glow };
   return { ...l, fog: mix3(base.fog, [0.09, 0.075, 0.17], w === 'fog' || w === 'blizzard' ? 0.8 : 0.25), fogDensity: thick, zenith: mix3(l.zenith, [0.03, 0.018, 0.07], 0.7), horizon: mix3(l.horizon, base.horizon, 0.7), cloudLit: [0.15, 0.075, 0.2], cloudShade: [0.025, 0.018, 0.055], glow: base.glow };
 }
 

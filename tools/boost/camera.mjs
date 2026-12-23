@@ -1,5 +1,5 @@
 // The chase camera against the real game's, measured from recordings with the settings on screen
-// (FOV 110, distance 270, height 100, angle -4). node tools/boost/camera.mjs [base url]
+// (FOV 110, distance 270, height 100, angle -4). node tools/boost/camera.mjs [base url, http://localhost:PORT]
 import { chromium } from 'playwright-core';
 import { ANGLE, CHROME } from '../chrome.mjs';
 const base = process.argv[2] ?? 'http://localhost:5190';

@@ -5,24 +5,27 @@
  *           over them, a crest by the goal, paper lanterns hung from the eave
  *   jungle  the temple's own wall: carved stone in courses, a band of glyphs with the team's light running
  *           through it toward the goal, a sun-faced mask by the goal, moss, creepers hanging down it
+ *   miami   a sea wall of old painted boards: the team's sun coming up behind the goal, palms, a marlin leaping out of
+ *           the swell, the paint worn to the wood, a string of lamps along the top
  * Open over the crossbar, so the scoreboard behind each goal stays in sight. One-way like the rest of the
  * walls. Drawn, not modelled: a strip of quads and one shader each, so it costs a small computer next to nothing.
  */
 import * as THREE from 'three';
 
-export type WallKind = 'sakura' | 'jungle';
+export type WallKind = 'sakura' | 'jungle' | 'miami';
 type U = Record<string, THREE.IUniform>;
 
 /** where each step of the wall ends (cm along it from the goal's middle) and how high it stands */
 const STEPS: Record<WallKind, [number, number][]> = {
   sakura: [[2070, 1290], [3220, 1080], [4370, 900], [5290, 720], [6210, 560]],
   jungle: [[1960, 1300], [2700, 1130], [3440, 980], [4180, 830], [4920, 690], [5660, 560], [6400, 450]],
+  miami: [[2150, 1270], [3100, 1100], [4050, 930], [4950, 770], [5750, 630], [6450, 510]],
 };
 /** the eaves' upturned ends, cm */
 const LIFT = 46;
 
 const HEAD = /* glsl */ `
-  uniform float uTime, uEx, uDay, uFrost, uToGoal; varying vec3 uTeam; uniform sampler2D uNoise;
+  uniform float uTime, uEx, uDay, uFrost, uToGoal; varying vec3 uTeam; uniform sampler2D uNoise, uRoad;
   varying vec2 vB; varying vec2 vTop; varying vec3 vN; varying vec3 vV;
   float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
   float h2(vec2 p){ p = fract(p * vec2(233.34, 851.73)); p += dot(p, p + 23.45); return fract(p.x * p.y); }
@@ -205,6 +208,69 @@ const BODY: Record<WallKind, string> = {
     c += glow * lit_ + uTeam * 0.16 * night * run_ * step(0.0, gz) * step(gz, 244.0);
     // a thread of the team's light along its lip and its foot
     c += uTeam * mix(3.0, 1.5, uDay) * (ON(abs(up - 5.0) - 4.0) + 0.5 * ON(abs(z - 352.0) - 5.0));`,
+  miami: /* glsl */ `
+    float night = 1.0 - uDay, x = vB.x, h = z - 345.0, T = vTop.x - 345.0;
+    vec3 L = mix(vec3(0.46, 0.48, 0.62), vec3(1.2, 1.14, 1.02), uDay);
+    vec3 cream = vec3(0.84, 0.75, 0.55), sea = vec3(0.01, 0.17, 0.2), dark = uTeam * uTeam * 0.12 + vec3(0.004, 0.02, 0.035);
+    float n1 = vn(vec2(x, z) / 85.0), n2 = vn(vec2(x / 5.0, z / 60.0));
+    // the sun behind the goal, its rays, all in the team's colour
+    float sr = length(vec2(a, h * 1.15)), an = atan(h * 1.15, a);
+    float ray = ON((abs(fract(an * 9.55) - 0.5) - 0.25) * 0.1047 * sr);
+    vec3 c = mix(cream, mix(uTeam, cream, 0.3), ray);
+    c = mix(c, cream, ON(sr - 1720.0));
+    c = mix(c, uTeam, ON(sr - 1650.0));
+    c = mix(c, mix(uTeam, vec3(1.0, 0.85, 0.5), 0.45), ON(sr - 1380.0));
+    // palms along it, bending a little in the wind
+    // (a pair to each step of the wall, leaning apart)
+    float mid = a < 3100.0 ? 2625.0 : a < 4050.0 ? 3575.0 : a < 4950.0 ? 4500.0 : a < 5750.0 ? 5350.0 : 6100.0;
+    float side_ = step(mid, a), tall = T * (1.34 - 0.24 * side_);
+    vec2 e = vec2((abs(a - mid) - 215.0) / (tall * 0.5) + 0.5, h / tall);
+    e.x += 0.035 * sin(uTime * 0.8 + mid + side_) * e.y;
+    float in_ = step(0.0, e.x) * step(e.x, 1.0) * step(e.y, 1.0) * step(2150.0, a);
+    float pf = texture2D(uRoad, clamp(e, 0.0, 1.0)).g;
+    c = mix(c, cream, smoothstep(0.3, 0.36, pf) * in_);
+    c = mix(c, dark, smoothstep(0.47, 0.53, pf) * in_);
+    // the swell: three lines of it, each darker and nearer, foam along their tops, running at the goal
+    float ta = a + uTime * 55.0;
+    for (int i = 0; i < 3; i++) {
+      float f = float(i), w = ta * (0.0042 + 0.0011 * f) + f * 2.1, cr = abs(sin(w));
+      float top_ = T * (0.4 - 0.125 * f) + (62.0 - 9.0 * f) * (1.0 - cr) * (1.0 - 0.3 * cr) + 16.0 * sin(a * 0.0017 + uTime * 0.5 + f) - 20.0;
+      vec3 wc = mix(mix(uTeam, sea, 0.18 + 0.3 * f), dark, 0.28 * f);
+      c = mix(c, wc, ON(h - top_));
+      c = mix(c, vec3(0.92, 0.9, 0.82), max(ON(abs(h - top_ + 7.0) - 8.0), ON(abs(h - top_ + 40.0 + 8.0 * cr) - 3.0) * step(0.35, cr)));
+      if (i == 0) {
+        // a marlin out of the first of them, beside the goal
+        vec2 q = vec2(a - 1570.0, h - 545.0 - 18.0 * sin(uTime * 0.9)), s = vec2(0.82, 0.572);
+        q = vec2(-dot(q, s.yx), dot(q, vec2(-s.x, s.y))) / vec2(530.0, 1060.0) + 0.5;
+        if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
+          vec4 fish = texture2D(uRoad, q);
+          c = mix(c, vec3(0.92, 0.9, 0.82), smoothstep(0.24, 0.3, fish.r));
+          c = mix(c, mix(dark * 1.3 + uTeam * 0.1, vec3(0.8, 0.82, 0.78), smoothstep(0.46, 0.54, fish.b)), smoothstep(0.47, 0.53, fish.r));
+        }
+      }
+    }
+    // the boards themselves: joints, a different age of paint on each, bare grey wood where it's gone
+    float bu = x / 27.0, id = floor(bu), bx = (0.5 - abs(fract(bu) - 0.5)) * 27.0, far_ = smoothstep(6.0, 20.0, fw);
+    vec3 wood = mix(vec3(0.2, 0.155, 0.11), vec3(0.4, 0.34, 0.27), n2) * (0.8 + 0.4 * h1(id));
+    float bare = smoothstep(0.62, 0.72, n1 * 0.5 + n2 * 0.34 + 0.16 * h1(id + 3.0) + 0.12 * smoothstep(120.0, 0.0, h));
+    c = mix(c * (0.86 + 0.18 * h1(id * 1.7)) * (0.9 + 0.2 * n2), wood, bare * 0.5);
+    c *= mix(mix(0.3, 1.0, smoothstep(0.4, 1.6 + fw, bx)), 0.95, far_);
+    // posts where it steps, a beam and a rope along the top
+    c = mix(c, wood * 0.75, ON(up - 34.0));
+    c = mix(c, vec3(0.62, 0.5, 0.32) * (0.6 + 0.5 * step(0.5, fract((a + up * 1.5) / 22.0))), ON(abs(up - 46.0) - 9.0));
+    c *= mix(0.55, 1.0, smoothstep(52.0, 110.0, up));
+    c *= L;
+    c += uTeam * night * 0.16;
+    // the lamps on it
+    float hang = 74.0 + 26.0 * (1.0 - pow(abs(fract(a / 760.0) - 0.5) * 2.0, 2.0));
+    vec2 l = vec2((fract(a / 152.0) - 0.5) * 152.0, up - hang - 14.0);
+    c = mix(c, vec3(0.02), ON(abs(up - hang) - 2.0));
+    float lr = length(l);
+    vec3 lc = mix(uTeam, vec3(1.0, 0.8, 0.45), step(0.5, fract(a / 304.0)));
+    c = mix(c, lc * mix(3.2, 1.35, uDay) + 0.15, ON(lr - 12.0));
+    c += lc * (0.1 + 0.4 * night) * exp(-max(lr - 12.0, 0.0) * 0.045);
+    float st = step(0.5, fract(uTime * 5.0 - a / 2600.0));
+    c = mix(c, uTeam * (0.25 + 1.6 * st) + c * 0.2, smoothstep(0.35, 0.7, uEx) * 0.55);`,
 };
 
 /**

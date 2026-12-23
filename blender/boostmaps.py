@@ -15,7 +15,7 @@
 #   video  the big city screens, uv 0..1                    people the crowd (alpha 1 = shirt)
 #   holo   holograms                                        hedge  clipped hedges
 #   weed   kelp, fronds: swaying (alpha = how far up it)    fall   falling water, uv in metres, red = across it
-# Objects named d_* are left out in Chromebook mode. The jungle and the reef are in boostfar.py, the castle in boostsakura.py, Neon Miami in boostmiami.py.
+# Objects named d_* are left out in Chromebook mode. The jungle and the reef are in boostfar.py, the castle in boostsakura.py, Miami Keys in boostmiami.py.
 import bpy, sys, os, math, random
 from mathutils import Vector, Matrix
 

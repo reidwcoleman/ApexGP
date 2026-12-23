@@ -343,7 +343,7 @@ export class Game {
     this.wetK = !this.snowy && raining(wx) ? (wx === 'storm' ? 1 : 0.8) : 0;
     this.dayK = t.day;
     this.dropCol.setRGB(0.75, 0.8, 0.88).multiplyScalar((0.55 + 0.45 * Math.min(1, t.day * 1.5)) * 0.5);
-    this.realTurf = m.theme.pattern < 3.5;
+    this.realTurf = m.theme.pattern < 4.5;
     this.tracks.clear();
     if (this.wear) {
       this.wear.snow = this.snowy;

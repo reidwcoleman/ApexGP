@@ -8,7 +8,7 @@ import { goalSurfaces, quarter, SHAPE, type Station, type TriMesh, wallLoop } fr
 import { FRAME_W, goalBox } from './goalbox.ts';
 import { goalWalls } from './goalwalls.ts';
 import { CAUSTIC_GLSL, junglePaintGLSL, placePaintGLSL, sakuraPaintGLSL } from './places.ts';
-import { DECK_MIAMI, GRID_GLSL, GRID_MIAMI, WALL_MIAMI } from './miami.ts';
+import { miamiPaintGLSL, WAVED, WAVES } from './miami.ts';
 import { MAPS, TIMES, type MapId, type MapLook, type TimeLook } from './looks.ts';
 import { buildSurround, type SurroundView } from './surround.ts';
 import { buildSpectacle, type Spectacle } from './spectacle.ts';
@@ -80,7 +80,6 @@ uniform float uWet;
 float bbHash(vec2 p){ p = fract(p*vec2(233.34,851.73)); p += dot(p, p+23.45); return fract(p.x*p.y); }
 uniform sampler2D uNoise;
 ${CAUSTIC_GLSL}
-${GRID_GLSL}
 #ifdef BB_LEAN
 float bbNoise(vec2 p){ return texture2D(uNoise, p / 32.0).r; }
 #else
@@ -479,7 +478,7 @@ function pitch(): THREE.Mesh {
     float side = sign(P.y);
     vec3 team = side < 0.0 ? vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}) : vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)});
     // the turf, mown to the arena's pattern: bands, checks, diamonds or rings (or synthetic panels)
-    float synth = step(3.5, uPattern);
+    float synth = step(4.5, uPattern);
     float fw = fwidth(P.y) + fwidth(P.x);
     // mown grass changes shade with the way you look along it (each stripe's blades lie the other way)
     vec3 camSim = vec3(cameraPosition.x * 100.0, -cameraPosition.z * 100.0, cameraPosition.y * 100.0);
@@ -492,7 +491,7 @@ function pitch(): THREE.Mesh {
     float stripeK = 1.0;
     {
       float pw = 18.0 + fw;
-      if (uPattern < 0.5) band = smoothstep(-pw, pw, abs(fract(P.y / 1024.0 + 0.25) - 0.5) * 1024.0 - 256.0);
+      if (${WAVED}) band = smoothstep(-pw, pw, abs(fract(${WAVES('P')} / 1024.0 + 0.25) - 0.5) * 1024.0 - 256.0);
       else if (uPattern < 1.5) {
         vec2 c = abs(fract(P / 1024.0) - 0.5) * 1024.0 - 256.0;
         band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y));
@@ -534,7 +533,7 @@ function pitch(): THREE.Mesh {
         #endif
       }
       // each stripe its own faint shade, and a cooler, bluer cast on the dark ones
-      float sid = floor(P.y / 512.0) + floor(P.x / 1024.0) * step(0.5, uPattern) * step(uPattern, 1.5);
+      float sid = floor(${WAVES('P')} / 512.0) + floor(P.x / 1024.0) * step(0.5, uPattern) * step(uPattern, 1.5);
       col *= 0.96 + 0.08 * bbHash(vec2(sid, 3.7)) * (1.0 - synth);
       col = mix(col, col * vec3(0.92, 1.0, 1.08), (1.0 - band) * 0.5 * (1.0 - synth));
       // the turf darkens where it runs up under the walls
@@ -544,6 +543,7 @@ function pitch(): THREE.Mesh {
         ${parkPaintGLSL('bbNoise')}
         ${junglePaintGLSL('bbNoise', ARENA.Y)}
         ${sakuraPaintGLSL('bbNoise', ARENA.Y)}
+        ${miamiPaintGLSL('bbNoise', ARENA.Y)}
       }
       ${placePaintGLSL('bbNoise', ARENA.Y)}
       #ifndef BB_LEAN
@@ -556,9 +556,6 @@ function pitch(): THREE.Mesh {
         vec2 pq = abs(fract(P / 1024.0 + 0.5) - 0.5) * 1024.0;
         float jt = 1.0 - smoothstep(3.0, 5.0 + fw, min(pq.x, pq.y));
         col *= 1.0 - 0.75 * jt;
-        if (uPattern > 5.1) {
-          ${DECK_MIAMI(ARENA.Y)}
-        } else {
         // street paint, scuffed: hazard bars by each goal, chevrons down the wings, a block in the corners
         float paa = fw * 0.7 + 1.5;
         vec2 bq = vec2(abs(P.x), ${ARENA.Y.toFixed(1)} - abs(P.y));
@@ -577,7 +574,6 @@ function pitch(): THREE.Mesh {
         if (k.x > 0.0 && k.x < 1.0 && k.y > 0.0 && k.y < 1.0) {
           float sd = (texture2D(uRoad, k).r - 0.5) * 2.0 * 20.0 * 4.1;
           col = mix(col, tp * 0.9, smoothstep(-paa, paa, sd) * keep);
-        }
         }
       }
       #ifdef BB_LEAN
@@ -824,8 +820,7 @@ function pitch(): THREE.Mesh {
       float cell = floor(ay / 480.0);
       float arrow = inA * (1.0 - smoothstep(22.0 - fw, 22.0 + fw * 1.5, abs(fract(ay / 480.0) - 0.5) * 480.0));
       float beat = pow(0.5 + 0.5 * cos((cell * 0.72 - uClock * 3.4)), 8.0);
-      if (uPattern > 5.1) cityEm += ${GRID_MIAMI('fw')} * (1.0 - snowK) * (1.0 - L);
-      else cityEm += team * arrow * (0.12 + 2.3 * beat) * (1.0 - snowK);
+      cityEm += team * arrow * (0.12 + 2.3 * beat) * (1.0 - snowK);
       // the wet: the towers and the lights upside down in it, sharp in the puddles, smeared on the grit
       #ifdef BB_LEAN
       float pn = bbNoise(P * 0.0017 + 4.0) * 0.68 + bbNoise(P * 0.009) * 0.32;
@@ -1049,7 +1044,7 @@ function leanPitch(): THREE.Mesh {
       vec3 vd = normalize(vSim - camSim);
       vec3 team = P.y < 0.0 ? ${TEAMS.replace('), vec3', ') : vec3')};
       vec3 col = A.rgb * A.rgb * mix(0.85, 1.0, uDay);
-      float turf = step(uPattern, 3.5), far = step(5.5, uPattern);
+      float turf = step(uPattern, 4.5), far = step(5.5, uPattern);
       // the mower's stripes turn with the way you look along them
       float al = uPattern < 1.5 ? vd.x * 0.6 + vd.y * 0.6 : vd.y;
       col *= 1.0 + (0.07 + 0.11 * abs(al)) * (A.a * 2.0 - 1.0) * turf;
@@ -1101,7 +1096,6 @@ function leanPitch(): THREE.Mesh {
         beat *= beat;
         beat *= beat;
         em = team * inA * (1.0 - smoothstep(22.0 - aa, 22.0 + aa, abs(fract(ay) - 0.5) * 480.0)) * (0.12 + 2.3 * beat * beat);
-        if (uPattern > 5.1) em = ${GRID_MIAMI('fwidth(P.x) + fwidth(P.y)')} * (1.0 - L) * (1.0 - inG);
         // and the city upside down in it: sharp in the puddles, smeared over the grit
         float pud = smoothstep(0.55 - uWet * 0.12, 0.66 - uWet * 0.12, B.g) * (1.0 - L) * (1.0 - inG);
         vec2 rip = (uWet > 0.0 ? texture2D(uNoise, P * 0.0011 + uClock * 0.02).gb - 0.5 : gr.gb - 0.5) * (0.014 + 0.05 * uWet);
@@ -1219,8 +1213,8 @@ function leanShell(uT: { value: number }): THREE.Group {
           col = mix(col, mix(snowW * vec3(0.78, 0.85, 1.0), snowW, smoothstep(0.2, 0.8, n)), smoothstep(0.0, 0.25, drift) * 0.97);
           if (uSunSh.w > 0.0) col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vSim));
           vec3 em = team * vec3(1.0, 0.72, 1.0) * (smoothstep(14.0, 0.0, abs(z - 330.0)) * 0.9 + dashK * 1.4);
-          if (uCityK > 0.5 || (uPattern > 1.5 && uPattern < 3.5)) {
-            // (the city, the castle, the temple: a pulse going round the lights)
+          if (uCityK > 0.5 || (uPattern > 1.5 && uPattern < 4.5)) {
+            // (the city, the castle, the temple, the island: a pulse going round the lights)
             float b = 0.5 + 0.5 * sin(vBB.x * 0.0022 - uClock * 2.4);
             b *= b;
             b *= b;
@@ -1337,7 +1331,7 @@ function bladeBake(): { uBladeMap: { value: THREE.Texture | null }; bake: (r: TH
         vec2 P = vP;
         float pw = 18.0;
         float band;
-        if (uPattern < 0.5) band = smoothstep(-pw, pw, abs(fract(P.y / 1024.0 + 0.25) - 0.5) * 1024.0 - 256.0);
+        if (${WAVED}) band = smoothstep(-pw, pw, abs(fract(${WAVES('P')} / 1024.0 + 0.25) - 0.5) * 1024.0 - 256.0);
         else if (uPattern < 1.5) { vec2 c = abs(fract(P / 1024.0) - 0.5) * 1024.0 - 256.0; band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y)); }
         else if (uPattern < 2.5) { vec2 d = vec2(P.x + P.y, P.x - P.y) * 0.7071; vec2 c = abs(fract(d / 1100.0) - 0.5) * 1100.0 - 275.0; band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y)); }
         else band = smoothstep(-pw, pw, abs(fract(length(P) / 1000.0) - 0.5) * 1000.0 - 250.0);
@@ -1346,13 +1340,14 @@ function bladeBake(): { uBladeMap: { value: THREE.Texture | null }; bake: (r: TH
         col *= 0.84 + 0.32 * n;
         ${turfToneGLSL('gn')}
         // each stripe its own faint shade, and a cooler, bluer cast on the dark ones (as the surface)
-        float sid = floor(P.y / 512.0) + floor(P.x / 1024.0) * step(0.5, uPattern) * step(uPattern, 1.5);
+        float sid = floor(${WAVES('P')} / 512.0) + floor(P.x / 1024.0) * step(0.5, uPattern) * step(uPattern, 1.5);
         col *= 0.96 + 0.08 * gh(vec2(sid, 3.7));
         col = mix(col, col * vec3(0.92, 1.0, 1.08), (1.0 - band) * 0.5);
         float paa = 5.0;
         ${parkPaintGLSL('gn')}
         ${junglePaintGLSL('gn', ARENA.Y)}
         ${sakuraPaintGLSL('gn', ARENA.Y)}
+        ${miamiPaintGLSL('gn', ARENA.Y)}
         vec3 team = P.y < 0.0 ? vec3(${BLUE.r.toFixed(3)}, ${BLUE.g.toFixed(3)}, ${BLUE.b.toFixed(3)}) : vec3(${ORANGE.r.toFixed(3)}, ${ORANGE.g.toFixed(3)}, ${ORANGE.b.toFixed(3)});
         col = mix(col, col * (0.55 + team * 0.9), smoothstep(800.0, 5000.0, abs(P.y)) * 0.55);
         float L = 1.0 - smoothstep(-2.0, 2.0, bbLineD(P));
@@ -1459,7 +1454,7 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           vec2 P = (cell + vec2(gh(cell), gh(cell + 17.3))) * ${spacing.toFixed(1)};
           // only on the flat turf: not up the ramps, not in the goals, not on synthetic turf
           float oct = max(max(abs(P.x) - ${ARENA.X.toFixed(1)}, abs(P.y) - ${ARENA.Y.toFixed(1)}), (abs(P.x) + abs(P.y) - ${ARENA.CORNER.toFixed(1)}) * 0.7071);
-          float onTurf = smoothstep(20.0, 140.0, -(oct + ${R.toFixed(1)})) * (1.0 - step(3.5, uPattern));
+          float onTurf = smoothstep(20.0, 140.0, -(oct + ${R.toFixed(1)})) * (1.0 - step(4.5, uPattern));
           // how much of a blade there is here: none off the turf or past the fade (and then none of
           // the work below either)
           float dc = distance(P, uCam);
@@ -1475,7 +1470,7 @@ function grass(): { group: THREE.Group; setQuality: (q: number) => void; setOn: 
           float pw = 18.0;
           float band;
           vec2 leanD;
-          if (uPattern < 0.5) { band = smoothstep(-pw, pw, abs(fract(P.y / 1024.0 + 0.25) - 0.5) * 1024.0 - 256.0); leanD = vec2(0.0, 1.0); }
+          if (${WAVED}) { band = smoothstep(-pw, pw, abs(fract(${WAVES('P')} / 1024.0 + 0.25) - 0.5) * 1024.0 - 256.0); leanD = vec2(0.0, 1.0); }
           else if (uPattern < 1.5) { vec2 c = abs(fract(P / 1024.0) - 0.5) * 1024.0 - 256.0; band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y)); leanD = vec2(0.7071); }
           else if (uPattern < 2.5) { vec2 d = vec2(P.x + P.y, P.x - P.y) * 0.7071; vec2 c = abs(fract(d / 1100.0) - 0.5) * 1100.0 - 275.0; band = abs(smoothstep(-pw, pw, c.x) - smoothstep(-pw, pw, c.y)); leanD = vec2(1.0, 0.0); }
           else { band = smoothstep(-pw, pw, abs(fract(length(P) / 1000.0) - 0.5) * 1000.0 - 250.0); leanD = normalize(P + 0.01); }
@@ -1677,7 +1672,7 @@ function shell(): THREE.Group {
     col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vSim));
     diffuseColor.rgb *= col;
     float stripe = smoothstep(14.0, 0.0, abs(z - 330.0)) ;
-    vec3 bbEmit = teamMix * (stripe * mix(1.6, 0.9, uDay) + dashK * mix(3.2, 2.4, uDay) * (1.0 + max(uCityK, step(1.5, uPattern) * step(uPattern, 3.5)) * 1.4 * pow(0.5 + 0.5 * sin(vBB.x * 0.0022 - uClock * 2.4), 10.0)));
+    vec3 bbEmit = teamMix * (stripe * mix(1.6, 0.9, uDay) + dashK * mix(3.2, 2.4, uDay) * (1.0 + max(uCityK, step(1.5, uPattern) * step(uPattern, 4.5)) * 1.4 * pow(0.5 + 0.5 * sin(vBB.x * 0.0022 - uClock * 2.4), 10.0)));
     `,
     {},
     RAMP_GLSL,
@@ -2725,7 +2720,7 @@ function ribbon(uT: { value: number }, uEx: { value: number }, z0: number, lh: n
  * run across it toward the goal, the team's score is up over the crossbar, a bright edge runs along its
  * top. One-way like the rest of the walls: from a camera out past it, it isn't there.
  */
-function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { value: number }, miami = false): { mesh: THREE.Mesh; score: (n: number) => void } {
+function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { value: number }): { mesh: THREE.Mesh; score: (n: number) => void } {
   const { p: per, len } = perimeter(4, 160);
   const n = per.length - 1;
   const total = len[n];
@@ -2807,13 +2802,13 @@ function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { v
   const lean = chromebook();
   const mat = new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
-    defines: { ...(lean ? { BB_GRADE: '' } : {}), ...(miami ? { MIAMI: '' } : {}) },
+    defines: lean ? { BB_GRADE: '' } : {},
     // (Chromebook mode: a deeper colour, or without the bloom the orange comes out yellow)
-    uniforms: { uTime: uT, uEx, uTeam: { value: lean ? team.clone().multiply(new THREE.Color(0.8, 0.42, 0.8)) : team.clone() }, uScoreT: { value: tex }, uRoad: TH.uRoad, uGr: GRADE_U },
+    uniforms: { uTime: uT, uEx, uTeam: { value: lean ? team.clone().multiply(new THREE.Color(0.8, 0.42, 0.8)) : team.clone() }, uScoreT: { value: tex }, uGr: GRADE_U },
     vertexShader: `attribute float aTop; varying vec2 vB; varying float vTop; varying vec3 vN; varying vec3 vV; varying vec3 vS;
       void main(){ vB = uv; vTop = aTop; vS = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime, uEx; uniform vec3 uTeam; uniform sampler2D uScoreT, uRoad;
+      uniform float uTime, uEx; uniform vec3 uTeam; uniform sampler2D uScoreT;
       varying vec2 vB; varying float vTop; varying vec3 vN; varying vec3 vV; varying vec3 vS;
       void main(){
         // (one-way: gone from behind)
@@ -2838,9 +2833,6 @@ function armour(side: 1 | -1, team: THREE.Color, uT: { value: number }, uEx: { v
         float sweep = 0.35 + 0.65 * smoothstep(0.52, 1.0, ch);
         vec3 deep = uTeam * uTeam * 0.22 + uTeam * 0.05;
         vec3 c = deep + uTeam * chev * sweep * (0.75 + 0.25 * sin(uTime * 2.0));
-        #ifdef MIAMI
-        ${WALL_MIAMI}
-        #endif
         // the score over the crossbar
         vec2 s = vec2((vB.x * ${(-side).toFixed(1)}) / 1900.0 + 0.5, (z - 800.0) / 475.0);
         float board = step(0.0, s.x) * step(s.x, 1.0) * step(0.0, s.y) * step(s.y, 1.0);
@@ -2923,12 +2915,12 @@ export function buildArena(): ArenaView {
     boards[id].leds.push(b.mat);
     root.add(boards[id].group);
   }
-  const guard = [armour(-1, BLUE, uT, uEx), armour(1, ORANGE, uT, uEx), armour(-1, BLUE, uT, uEx, true), armour(1, ORANGE, uT, uEx, true)];
-  guard.forEach((a, i) => boards[i < 2 ? 'tokyo' : 'miami'].group.add(a.mesh));
-  // the castle's screens and the temple's walls, either side of the goals
+  const guard = [armour(-1, BLUE, uT, uEx), armour(1, ORANGE, uT, uEx)];
+  for (const a of guard) boards.tokyo.group.add(a.mesh);
+  // the castle's screens, the temple's walls and the island's painted boards, either side of the goals
   {
-    const { p, len } = perimeter(4, 160), u = { uTime: uT, uEx, uDay, uFrost: TH.uFrost, uNoise: TH.uNoise, uGr: GRADE_U };
-    for (const id of ['sakura', 'jungle'] as const)
+    const { p, len } = perimeter(4, 160), u = { uTime: uT, uEx, uDay, uFrost: TH.uFrost, uNoise: TH.uNoise, uRoad: TH.uRoad, uGr: GRADE_U };
+    for (const id of ['sakura', 'jungle', 'miami'] as const)
       boards[id].group.add(goalWalls(id, BLUE, ORANGE, p, len, R + 4, mouth, u, lean));
   }
   // the world beyond the walls: built on first use, then only shown or hidden
@@ -2967,7 +2959,7 @@ export function buildArena(): ArenaView {
     },
     setLook(t, map) {
       curMap = map;
-      turf.setOn(map.theme.pattern < 3.5 && !lean);
+      turf.setOn(map.theme.pattern < 4.5 && !lean);
       curTime = t;
       uDay.value = t.day;
       const th = map.theme;
