@@ -3,6 +3,7 @@ import { chromebook } from '../../core/chromebook';
 import { GRADE_U } from './grade.ts';
 import type { MapId, MapLook, TimeLook } from './looks.ts';
 import { bubbles, CAUSTIC_GLSL, GROUND_JUNGLE, GROUND_REEF, GROUND_SAKURA, jellies, motes, RIVER_GLSL, spray, swimmers } from './places.ts';
+import { spirits, type Spirit } from './spirits.ts';
 
 /**
  * The worlds round the pitch, modelled in Blender (blender/boostmaps.py, packed to public/boost/<map>.bin):
@@ -477,6 +478,16 @@ void clearView(){
   if (cameraPosition.y > 20.2 && vW.y > 20.6 && distance(cameraPosition, vW) < 11.0) discard;
 }
 #endif
+/** old masonry (gloss 0.07 says so): courses of blocks, no two alike, dark in the joints */
+float stoneAt(float gl, vec3 w, vec3 n){
+  if (abs(gl - 0.07) > 0.003 || abs(n.y) > 0.8) return 1.0;
+  vec2 p = vec2(abs(n.x) > abs(n.z) ? w.z : w.x, w.y) / vec2(2.6, 1.25);
+  float r = floor(p.y);
+  p.x += 0.5 * mod(r, 2.0) + 0.2 * h1(r);
+  vec2 f = 0.5 - abs(fract(p) - 0.5), fw = fwidth(p);
+  float e = min(f.x * 2.08, f.y), w_ = max(fw.x, fw.y);
+  return mix(mix(0.42, 0.78 + 0.45 * h2(vec2(floor(p.x), r)), smoothstep(0.02, 0.07 + w_, e)), 0.93, smoothstep(0.3, 0.9, w_));
+}
 vec3 snowOn(vec3 alb, vec3 n){ return mix(alb, vec3(0.74, 0.78, 0.84), uSnow * smoothstep(0.35, 0.75, n.y)); }
 #define OUT(c) gl_FragColor = vec4(c, 1.0); \n
 `;
@@ -489,7 +500,7 @@ const FRAG: Record<string, string> = {
     clearView();
     vec3 n = normalize(vN);
     float ao = mix(0.62, 1.0, smoothstep(0.0, 1.6, vW.y + 0.35));
-    vec3 alb = snowOn(vCol.rgb, n);
+    vec3 alb = snowOn(vCol.rgb * stoneAt(vCol.a, vW, n), n);
     vec3 c = lit(alb, n, vCol.a, ao);
     // (under the sea, the light from the surface wandering over everything)
     if (uSea > 0.5) c += alb * uSunCol * bbCaustic(vW.xz + vW.y * 0.6, uT) * (0.35 + 0.65 * max(n.y, 0.0)) * 1.1;
@@ -786,7 +797,8 @@ const FRAG_LEAN: Record<string, string> = {
 
 // (all of them in one, by what each triangle is, so a whole city is one thing to draw)
 FRAG_LEAN.flat = `clearView();
-  if (vKind < 2.5 || (vKind > 8.5 && vKind < 9.5)) { ${FLAT} }
+  if (vKind < 0.5) { gl_FragColor = vec4(vL * stoneAt(vCol.a, vW, vN) * vF.a + vF.rgb, 1.0); }
+  else if (vKind < 2.5 || (vKind > 8.5 && vKind < 9.5)) { ${FLAT} }
   else if (vKind < 3.5) { ${FRAG_LEAN.wall}; }
   else if (vKind < 4.5) { ${FRAG.sign}; }
   else if (vKind < 5.5) { ${FRAG.screen}; }
@@ -1191,7 +1203,7 @@ export function buildWorld(id: MapId): WorldView {
         continue;
       }
       const nm = file.meshes[o.mesh].name.replace(/\.\d+$/, '');
-      if (['train', 'dragon', 'flyer', 'person_a', 'person_b', 'whale', 'fish', 'jelly', 'macaw', 'macaw2', 'flutter', 'crane'].includes(nm)) {
+      if (['train', 'dragon', 'flyer', 'person_a', 'person_b', 'whale', 'fish', 'jelly', 'macaw', 'macaw2', 'flutter', 'crane', 'koi', 'serpent'].includes(nm)) {
         kit.set(nm, file.meshes[o.mesh].parts);
         continue;
       }
@@ -1205,7 +1217,7 @@ export function buildWorld(id: MapId): WorldView {
     let copy = 0;
     for (const [k, places] of sets) {
       const { name, parts } = file.meshes[k];
-      const far = /^(sky|far|lattice|keep)/.test(name);
+      const far = /^(sky|far|lattice|keep|garland)/.test(name);
       const ids = places.map(() => copy++);
       // Chromebook mode: every surface of a kind one mesh, whatever it's part of: a small computer spends
       // longer on being told to draw a thing than on drawing it. (Nearest the pitch first, so what's
@@ -1346,7 +1358,18 @@ export function buildWorld(id: MapId): WorldView {
         for (const [rx, z, w, ph] of [[86, 40, 0.075, 0.4], [112, 52, -0.06, 3.3]]) for (let i = 0; i < (lean ? 5 : 9); i++) ways.push({ rx, ry: rx + 14, z, ph: ph - Math.sign(w) * Math.ceil(i / 2) * 0.05, w, size: 2.6, dr: (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 3.4, dz: 0, col: [1, 1, 1] as [number, number, number], flex: -0.8 });
         swimmers(run, whole('crane'), U, ways);
       }
+      if (kit.has('koi')) {
+        // (a great one for each team across the ground from the other, three young trailing it)
+        const list: Spirit[] = [];
+        for (const team of [0, 1] as const) {
+          const ph = team * Math.PI;
+          list.push({ team, ph, size: 1, rx: 33, ry: 43, z: 37 });
+          for (let i = 0; i < (lean ? 2 : 4); i++) list.push({ team, ph: ph - 0.85 - i * 0.2, size: 0.42 - 0.05 * (i % 2), rx: 33 + (i % 2 ? 5 : -4), ry: 43 + (i % 2 ? 5 : -4), z: 34 + (i % 3) * 3.4 });
+        }
+        spirits(run, kit.get('koi')![0].geo, 'koi', 27, U, list);
+      }
     }
+    if (id === 'jungle' && kit.has('serpent')) spirits(run, kit.get('serpent')![0].geo, 'serpent', 92, U, [0, 1].map((team) => ({ team: team as 0 | 1, ph: team * Math.PI, size: 1, rx: 36, ry: 47, z: 37 })));
     if (id === 'jungle' && kit.has('macaw')) {
       const one3: [number, number, number] = [1, 1, 1];
       // macaws in loose flocks, high over the trees and low across the stands
@@ -1437,13 +1460,13 @@ export function buildWorld(id: MapId): WorldView {
       const env = t.envI * 0.42;
       U.uSky.value.setRGB(...t.hemiSky).multiplyScalar(t.hemiI / PI + (lit ? env : env * 0.06));
       U.uGnd.value.setRGB(...t.hemiGround).multiplyScalar(t.hemiI / PI + (lit ? env * 0.8 : env * 0.05));
-      if (!lit) U.uSky.value.multiplyScalar(0.42);
+      if (!lit) U.uSky.value.multiplyScalar(id === 'jungle' ? 2.3 : id === 'sakura' ? 1.5 : 0.42);
       U.uFogCol.value.setRGB(...t.fog);
       U.uZen.value.setRGB(...t.zenith);
       const thick = ({ fog: 22, blizzard: 20, storm: 8, rain: 5, snow: 3, cloudy: 1.6 } as Record<string, number>)[t.wx ?? ''] ?? 1;
-      U.uHaze.value = id === 'reef' ? 0.0046 : id === 'jungle' ? (lit ? 0.0021 : 0.0027) * (1 + (thick - 1) * 0.22) : (id === 'tokyo' ? 0.0021 : lit ? 0.00022 + (1 - t.day) * 0.0003 : 0.0005) * (id === 'tokyo' ? Math.min(thick, 6) * 0.5 + 0.5 : thick);
+      U.uHaze.value = id === 'reef' ? 0.0046 : id === 'jungle' ? (lit ? 0.0011 : 0.0014) * (1 + (thick - 1) * 0.4) : (id === 'tokyo' ? 0.0021 : lit ? 0.00022 + (1 - t.day) * 0.0003 : 0.0005) * (id === 'tokyo' ? Math.min(thick, 6) * 0.5 + 0.5 : thick);
       U.uNight.value = 1 - Math.min(1, Math.max(0, t.day * 1.5 - 0.25));
-      U.uFlood.value = t.floods ? (id === 'tokyo' ? 0.34 : open ? (id === 'sakura' ? 1.0 : 0.62) * (1 - t.day * 0.85) : 0.3) : 0;
+      U.uFlood.value = t.floods ? (id === 'tokyo' ? 0.34 : open ? (id === 'sakura' || id === 'jungle' ? 1.0 : 0.62) * (1 - t.day * 0.85) : 0.3) : 0;
       U.uNeon.value = id === 'tokyo' ? 0.55 : 0;
       U.uSea.value = id === 'reef' ? 1 : 0;
       U.uSnow.value = map.snow;

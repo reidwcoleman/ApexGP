@@ -6,6 +6,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { ARENA, PADS } from '../sim/arena.ts';
 import { goalSurfaces, quarter, SHAPE, type Station, type TriMesh, wallLoop } from '../sim/shape.ts';
 import { FRAME_W, goalBox } from './goalbox.ts';
+import { goalWall } from './goalwalls.ts';
 import { CAUSTIC_GLSL, junglePaintGLSL, placePaintGLSL, sakuraPaintGLSL } from './places.ts';
 import { MAPS, TIMES, type MapId, type MapLook, type TimeLook } from './looks.ts';
 import { buildSurround, type SurroundView } from './surround.ts';
@@ -131,6 +132,21 @@ void bbRamp(vec2 w, float n, out vec3 rc, out float re){
   float notch = step(0.5, fract(id * 0.5 + 0.25)) * (1.0 - smoothstep(74.0, 74.0 + fx, nx + max(0.0, nz - 8.0))) * (1.0 - smoothstep(15.0, 15.0 + fz, nz));
   rc *= 1.0 - 0.42 * notch * far;
   rc *= 1.0 - 0.72 * seam;
+  if (uPattern > 2.5 && uPattern < 3.5) {
+    // (the castle's: a blossom let into every slab in gold, a gold thread over them)
+    vec2 q = vec2((fract(pu) - 0.5) * 512.0, w.y - 184.0);
+    float pr = length(q) - 40.0 * (0.5 + 0.5 * sqrt(abs(cos(atan(q.x, q.y) * 2.5))));
+    float g_ = max(1.0 - smoothstep(-fx, fx, pr), 1.0 - smoothstep(2.5, 2.5 + fz, abs(w.y - 238.0)));
+    rc = mix(rc, vec3(0.75, 0.46, 0.12), g_ * mix(1.0, 0.4, smoothstep(8.0, 40.0, fx)));
+    rc = mix(rc, vec3(0.3, 0.035, 0.02), smoothstep(118.0 + fz, 118.0 - fz, w.y) * 0.75);
+  } else if (uPattern > 1.5 && uPattern < 2.5) {
+    // (the temple's: a stepped fret cut round the upper slabs, moss creeping up from the grass)
+    float t3 = abs(fract(w.x / 128.0) - 0.5) * 2.0, fy = (w.y - 134.0) / 96.0;
+    float fr_ = step(floor(t3 * 5.0) / 5.0, fy) * step(0.0, fy) * step(fy, 1.0) * far;
+    rc *= 1.0 - 0.4 * fr_;
+    float ms = smoothstep(0.55, 0.85, n * 0.7 + 0.6 * (1.0 - smoothstep(0.0, 210.0, w.y)));
+    rc = mix(rc, vec3(0.055, 0.13, 0.022) * (0.7 + 0.7 * n), ms * 0.85);
+  }
   // the kerb at its foot
   rc = mix(rc * 0.42, rc, smoothstep(5.0 - fz, 5.0 + fz, w.y));
   // the rail along the top
@@ -1171,8 +1187,8 @@ function leanShell(uT: { value: number }): THREE.Group {
           col = mix(col, mix(snowW * vec3(0.78, 0.85, 1.0), snowW, smoothstep(0.2, 0.8, n)), smoothstep(0.0, 0.25, drift) * 0.97);
           if (uSunSh.w > 0.0) col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vSim));
           vec3 em = team * vec3(1.0, 0.72, 1.0) * (smoothstep(14.0, 0.0, abs(z - 330.0)) * 0.9 + dashK * 1.4);
-          if (uCityK > 0.5) {
-            // (the city: a pulse going round the lights)
+          if (uCityK > 0.5 || (uPattern > 1.5 && uPattern < 3.5)) {
+            // (the city, the castle, the temple: a pulse going round the lights)
             float b = 0.5 + 0.5 * sin(vBB.x * 0.0022 - uClock * 2.4);
             b *= b;
             b *= b;
@@ -1628,7 +1644,7 @@ function shell(): THREE.Group {
     col *= mix(vec3(1.0), vec3(0.4, 0.46, 0.62), bbStandShade(vSim));
     diffuseColor.rgb *= col;
     float stripe = smoothstep(14.0, 0.0, abs(z - 330.0)) ;
-    vec3 bbEmit = teamMix * (stripe * mix(1.6, 0.9, uDay) + dashK * mix(3.2, 2.4, uDay) * (1.0 + uCityK * 1.4 * pow(0.5 + 0.5 * sin(vBB.x * 0.0022 - uClock * 2.4), 10.0)));
+    vec3 bbEmit = teamMix * (stripe * mix(1.6, 0.9, uDay) + dashK * mix(3.2, 2.4, uDay) * (1.0 + max(uCityK, step(1.5, uPattern) * step(uPattern, 3.5)) * 1.4 * pow(0.5 + 0.5 * sin(vBB.x * 0.0022 - uClock * 2.4), 10.0)));
     `,
     {},
     RAMP_GLSL,
@@ -2816,7 +2832,7 @@ export function buildArena(): ArenaView {
   // the boards round the glass: all the way round in the park, up to the goal armour in the city
   const mouth = ARENA.GOAL_W + SHAPE.BEVEL + FRAME_W - 4;
   const boards: Record<MapId, { group: THREE.Group; leds: THREE.Material[] }> = { park: { group: new THREE.Group(), leds: [] }, tokyo: { group: new THREE.Group(), leds: [] }, sakura: { group: new THREE.Group(), leds: [] }, jungle: { group: new THREE.Group(), leds: [] }, reef: { group: new THREE.Group(), leds: [] } };
-  for (const [id, clear] of [['park', mouth], ['tokyo', 4400], ['sakura', mouth], ['jungle', mouth], ['reef', mouth]] as [MapId, number][]) {
+  for (const [id, clear] of [['park', mouth], ['tokyo', 4400], ['sakura', 4400], ['jungle', 4400], ['reef', mouth]] as [MapId, number][]) {
     const b = ribbon(uT, uEx, 345, 104, clear);
     boards[id].group.add(b.mesh);
     boards[id].leds.push(b.mat);
@@ -2824,6 +2840,12 @@ export function buildArena(): ArenaView {
   }
   const guard = [armour(-1, BLUE, uT, uEx), armour(1, ORANGE, uT, uEx)];
   for (const a of guard) boards.tokyo.group.add(a.mesh);
+  // the castle's screens and the temple's walls, either side of the goals
+  {
+    const { p, len } = perimeter(4, 160), u = { uTime: uT, uEx, uDay, uFrost: TH.uFrost, uNoise: TH.uNoise, uGr: GRADE_U };
+    for (const id of ['sakura', 'jungle'] as const)
+      for (const s of [-1, 1] as const) boards[id].group.add(goalWall(id, s, s < 0 ? BLUE : ORANGE, p, len, R + 4, mouth, u, lean));
+  }
   // the world beyond the walls: built on first use, then only shown or hidden
   const worlds = new Map<MapId, { view: WorldView; far: SurroundView | null; show: Spectacle | null; beams: ReturnType<typeof shafts> }>();
   let hidden: [THREE.Object3D, boolean][] | null = null;
