@@ -7,7 +7,7 @@ import type { Ev, State } from './match.ts';
  * Rooms, browser to browser (src/core/link.ts, with the room server where a network will not allow that). The host's browser
  * runs the match. 'ctl' is reliable JSON (who is in, shots, hits), 'st' is unreliable binary (where everyone is).
  */
-const PREFIX = 'sunny-v5-';
+const PREFIX = 'sunny-v6-';
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 // (these find a browser's public address, enough for nearly every home router; the rest go through link.ts's room server)
 const ICE: RTCIceServer[] = [
