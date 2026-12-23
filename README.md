@@ -1548,13 +1548,6 @@ A first-person downhill mountain bike race through the real streets of Venice, a
 - **Looks** (`city.ts` is one shader for the whole city, `ride.ts` the bike, `post.ts` the camera). Low is chosen when the page loads (`?q=low|high`, Chromebooks get Low): half-size pictures, no small details, no blur, shadows or water mirror); blur follows the light like a real camera's shutter, short in the sun and long in the alleys.
 - `gpu.mjs` measures what a frame costs without the screen's 60 a second hiding it. `play.mjs keys|run|pace` plays it in a real browser; `shot.mjs out.jpg "q=high" '["D.at(100,9)"]'` takes pictures.
 
-## Trailbrake (`trailbrake.html`)
-
-Built in its own private repo (Godot + a C++ simulator compiled to WebAssembly), not here. `tools/web.py` there writes the page and everything in
-`public/trailbrake/` (the engine, the physics and the game's data, squeezed into `.gz` pieces that the page unpacks while they stream in); don't edit
-those by hand. `trailbrake.html?tier=0` starts on the Chromebook settings, `?prof=1` prints what each frame costs. The credits in
-`public/trailbrake-credits.html` must stay.
-
 ## Passo Nero (`passo.html`, `src/passo`)
 
 A realistic driving game in nine places (`places.ts`, the Places menu, `?at=<id>`): six real circuits (Spa, Monza, Zandvoort, Silverstone,
